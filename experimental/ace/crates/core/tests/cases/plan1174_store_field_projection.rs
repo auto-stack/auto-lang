@@ -1,0 +1,280 @@
+//! PLAN-1174: checked Store bare-list (`[]`) projection and optional record
+//! (`?Record` / `Option<Record>`) admission on the AC state-root front door.
+//!
+//! **V-01 (bare list)** — a bare `var xs = []` in a store/widget model projects
+//! to `List<E>` ONLY when all handler push/assign sites prove one unique,
+//! verifiable element type (record or scalar). An untyped bare list with no
+//! inference info, or conflicting element types, stays refused by name.
+//!
+//! **V-02 (optional record)** — `var current ?Article = None` is admitted on
+//! the state-root lane with `None`, `Some(Article { ... })`, and clearing back
+//! to `None`. Passing a record of another nominal type into `?Article` stays a
+//! named front-door `source.type-mismatch` rejection.
+
+use ace_core::source::age_h0::LegacyWidgetAlias;
+use ace_core::source::age_package::compile_age_package_event_program;
+use ace_core::source::packages::{PackageModuleInput, PACKAGES_CAPABILITY};
+
+fn unit(package: &str, id: &str, source: &str) -> PackageModuleInput {
+    PackageModuleInput {
+        package: package.into(),
+        id: id.into(),
+        version: "1.0.0".into(),
+        source: source.into(),
+        provider: None,
+    }
+}
+
+fn compile_units(
+    units: &[PackageModuleInput],
+    entry: &str,
+) -> Result<(), Vec<ace_core::atom_text::Diagnostic>> {
+    compile_age_package_event_program(
+        units,
+        entry,
+        LegacyWidgetAlias::Accept,
+        &[
+            PACKAGES_CAPABILITY.to_string(),
+            "ac.runtime.text.v1".to_string(),
+            "json.value/1".to_string(),
+        ],
+        None,
+        true,
+    )
+    .map(|_| ())
+}
+
+/// V-01 positive: bare store `var items = []` with a unique declared record
+/// pushed in handlers projects cleanly to `[]Contact` / `List<Contact>`.
+#[test]
+fn bare_store_list_with_unique_record_element_projects_cleanly() {
+    let store = r#"
+type Contact {
+    id str
+    name str
+}
+
+store ChatStore {
+    model {
+        var contacts = []
+    }
+    msg { Add }
+    on {
+        .Add -> {
+            .contacts.push(Contact { id: "1", name: "Alice" })
+        }
+    }
+}
+"#;
+    let app = r#"
+use chat_store: ChatStore
+
+type Contact {
+    id str
+    name str
+}
+
+widget App {
+    msg { Add }
+    model {
+        var ready bool = true
+    }
+    view { text "chat" {} }
+    on {
+        .Add -> { store.Add() }
+    }
+}
+"#;
+    compile_units(
+        &[unit("app", "app", app), unit("app", "chat_store", store)],
+        "app::app",
+    )
+    .expect("bare list with unique Contact pushes must project cleanly");
+}
+
+/// V-01 negative control: bare `var contacts = []` with NO inference info stays
+/// refused by name at the checked front door.
+#[test]
+fn bare_store_list_without_inference_info_stays_rejected() {
+    let store = r#"
+store ChatStore {
+    model {
+        var contacts = []
+    }
+    msg { Ping }
+    on {
+        .Ping -> { }
+    }
+}
+"#;
+    let app = r#"
+use chat_store: ChatStore
+
+widget App {
+    msg { Ping }
+    model { var n int = 0 }
+    view { text "chat" {} }
+    on {
+        .Ping -> { store.Ping() }
+    }
+}
+"#;
+    let diags = compile_units(
+        &[unit("app", "app", app), unit("app", "chat_store", store)],
+        "app::app",
+    )
+    .expect_err("bare list with no inference info must fail");
+    assert!(
+        diags
+            .iter()
+            .any(|d| d.code == "source.age.component-unsupported" && d.message.contains("[]")),
+        "expected named [] rejection, got: {diags:?}"
+    );
+}
+
+/// V-01 negative control: bare `var items = []` with conflicting element types
+/// stays refused by name rather than widening to `Dyn`.
+#[test]
+fn bare_store_list_with_conflicting_element_types_stays_rejected() {
+    let store = r#"
+type Contact { id str }
+type Book { title str }
+
+store MixedStore {
+    model {
+        var items = []
+    }
+    msg { AddA, AddB }
+    on {
+        .AddA -> { .items.push(Contact { id: "1" }) }
+        .AddB -> { .items.push(Book { title: "Rust" }) }
+    }
+}
+"#;
+    let app = r#"
+use mixed_store: MixedStore
+
+type Contact { id str }
+type Book { title str }
+
+widget App {
+    msg { AddA, AddB }
+    model { var n int = 0 }
+    view { text "x" {} }
+    on {
+        .AddA -> { store.AddA() }
+        .AddB -> { store.AddB() }
+    }
+}
+"#;
+    let diags = compile_units(
+        &[unit("app", "app", app), unit("app", "mixed_store", store)],
+        "app::app",
+    )
+    .expect_err("conflicting bare list element types must fail");
+    assert!(
+        diags
+            .iter()
+            .any(|d| d.code == "source.age.component-unsupported" && d.message.contains("[]")),
+        "expected named [] rejection on conflict, got: {diags:?}"
+    );
+}
+
+/// V-02 positive: store `var current ?Article = None` supports `None`,
+/// `Some(Article { ... })`, and clearing back to `None`.
+#[test]
+fn optional_record_store_field_compiles_with_none_some_and_clear() {
+    let store = r#"
+type Article {
+    id int
+    title str
+}
+
+store BlogStore {
+    model {
+        var current ?Article = None
+        var loaded bool = false
+    }
+    msg { Select, Clear }
+    on {
+        .Select -> {
+            .current = Some(Article { id: 7, title: "Hello" })
+            .loaded = true
+        }
+        .Clear -> {
+            .current = None
+            .loaded = false
+        }
+    }
+}
+"#;
+    let app = r#"
+use blog_store: BlogStore
+
+type Article {
+    id int
+    title str
+}
+
+widget App {
+    msg { Select, Clear }
+    model { var ok bool = true }
+    view { text "blog" {} }
+    on {
+        .Select -> { store.Select() }
+        .Clear -> { store.Clear() }
+    }
+}
+"#;
+    compile_units(
+        &[unit("app", "app", app), unit("app", "blog_store", store)],
+        "app::app",
+    )
+    .expect("optional record store field must compile cleanly");
+}
+
+/// V-02 negative control: assigning a record of a different nominal type into
+/// `?Article` is rejected by name at the checked front door.
+#[test]
+fn optional_record_store_field_rejects_wrong_record_type() {
+    let store = r#"
+type Article { id int }
+type Other { id int }
+
+store BlogStore {
+    model {
+        var current ?Article = None
+    }
+    msg { Bad }
+    on {
+        .Bad -> {
+            .current = Some(Other { id: 1 })
+        }
+    }
+}
+"#;
+    let app = r#"
+use blog_store: BlogStore
+
+type Article { id int }
+type Other { id int }
+
+widget App {
+    msg { Bad }
+    model { var ok bool = true }
+    view { text "blog" {} }
+    on {
+        .Bad -> { store.Bad() }
+    }
+}
+"#;
+    let diags = compile_units(
+        &[unit("app", "app", app), unit("app", "blog_store", store)],
+        "app::app",
+    )
+    .expect_err("wrong record type in ?Article must fail");
+    assert!(
+        diags.iter().any(|d| d.code == "source.type-mismatch"),
+        "expected source.type-mismatch, got: {diags:?}"
+    );
+}

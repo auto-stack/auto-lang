@@ -112,7 +112,7 @@ fn mark_printing(pg List<int>, ast List<List<int>>, links List<List<int>>, src L
                         let callee = direct_callee(pg, ast, links, r)
                         if (callee >= 0) {
                             let callee_name = spelling(src, ast, callee)
-                            if (callee_name == "print") { hit = true }
+                            if (callee_name == "print" || callee_name == "eprint") { hit = true }
                             if (!hit) {
                                 var g = 0
                                 for (g < count) {

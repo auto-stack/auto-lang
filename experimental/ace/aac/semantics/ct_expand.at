@@ -25,6 +25,9 @@ use app.semantic_tree.first_child
 use app.semantic_tree.kind
 use app.semantic_tree.next_sibling
 use app.semantic_tree.origin_of
+use app.semantic_tree.find_module_name
+use app.semantic_tree.module_package_at
+use app.semantic_tree.source_id
 use app.semantic_tree.parent
 use app.semantic_tree.row_count
 use app.semantic_tree.spelling
@@ -117,6 +120,83 @@ fn parse_int(text Str) int {
     return value
 }
 
+// The target module id and exported-name token that a `use` item in `owner`
+// binds to the local `name` (following the same 1-segment / 2-segment path and
+// optional `as` alias rules as `binding.at::collect_imports`). Pushes
+// `[target_module, exported_token]` into `out` and returns 1 on match, 0 when
+// no import binds `name`, or negative on budget.
+fn imported_target(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, owner int, name int, out List<int>, fuel List<int>, deadline i64) int {
+    let wanted = spelling(src, ast, name)
+    var row = 0
+    for (row < row_count(ast)) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        let node_kind = kind(pg, ast, row)
+        if (source_id(ast, row) == owner && (node_kind == "use-item-p" || node_kind == "use-tail-p")) {
+            let path = child_with_role(pg, ast, links, row, "path")
+            if (path >= 0) {
+                let head = child_with_role(pg, ast, links, path, "head")
+                if (head >= 0) {
+                    var segment = first_child(links, path)
+                    var number = 0
+                    var module_token = head
+                    var exported = -1
+                    for (segment >= 0) {
+                        let part = child_with_role(pg, ast, links, segment, "seg")
+                        if (part >= 0) {
+                            number = number + 1
+                            if (exported >= 0) { module_token = exported }
+                            exported = part
+                        }
+                        segment = next_sibling(links, segment)
+                    }
+                    if ((number == 1 || number == 2) && exported >= 0) {
+                        let alias_node = child_with_kind(pg, ast, links, row, "use-alias")
+                        var local_name = exported
+                        if (alias_node >= 0) {
+                            let alias_tok = child_with_role(pg, ast, links, alias_node, "alias")
+                            if (alias_tok >= 0) { local_name = alias_tok }
+                        }
+                        if (spelling(src, ast, local_name) == wanted) {
+                            var target_package = module_package_at(modules, owner)
+                            if (number == 2) { target_package = spelling(src, ast, head) }
+                            let prefix = target_package + "."
+                            let target = find_module_name(modules, prefix + spelling(src, ast, module_token))
+                            if (target >= 0) {
+                                out.push(target)
+                                out.push(exported)
+                                return 1
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        row = row + 1
+    }
+    return 0
+}
+
+// The scalar value of the constant `module` declares under `name`.
+fn module_const_value(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, cross_modules List<List<int>>, module int, name Str, out List<int>, depth int, fuel List<int>, deadline i64) int {
+    var row = 0
+    for (row < row_count(ast)) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        if (source_id(ast, row) == module && kind(pg, ast, row) == "const-item") {
+            let token = child_with_role(pg, ast, links, row, "name")
+            if (token >= 0 && spelling(src, ast, token) == name) {
+                let value = child_with_role(pg, ast, links, row, "value")
+                if (value < 0) { return 0 }
+                var no_n = paged_new()
+                var no_v = paged_new()
+                var no_k = paged_new()
+                return ct_eval(pg, ast, links, src, no_n, no_v, no_k, cross_modules, value, out, depth + 1, fuel, deadline)
+            }
+        }
+        row = row + 1
+    }
+    return 0
+}
+
 fn wrapper_kind(node_kind Str) bool {
     if (node_kind == "expr" || node_kind == "postfix-expr" || node_kind == "atom-expr") { return true }
     if (node_kind == "int-literal" || node_kind == "in-ct-expr" || node_kind == "in-ct-unary") { return true }
@@ -197,7 +277,7 @@ fn call_argument_rows(pg List<int>, ast List<List<int>>, links List<List<int>>, 
 // Evaluate a compile-time expression to a scalar. Returns 0 when the
 // expression is outside what is expanded here, 1 when `out` holds
 // [kind, value], negative on budget.
-fn ct_eval(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, names List<List<int>>, values List<List<int>>, kinds List<List<int>>, node int, out List<int>, depth int, fuel List<int>, deadline i64) int {
+fn ct_eval(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, names List<List<int>>, values List<List<int>>, kinds List<List<int>>, cross_modules List<List<int>>, node int, out List<int>, depth int, fuel List<int>, deadline i64) int {
     if (node < 0) { return 0 }
     if (depth > depth_budget()) { return ct_frames_hit() }
     if (!take_step(fuel, deadline)) { return bind_budget() }
@@ -220,14 +300,14 @@ fn ct_eval(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Li
         if (first < 0) { return 0 }
         if (kind(pg, ast, first) == "minus") {
             var inner = List<int>.new()
-            let status = ct_eval(pg, ast, links, src, names, values, kinds, next_sibling(links, first), inner, depth, fuel, deadline)
+            let status = ct_eval(pg, ast, links, src, names, values, kinds, cross_modules, next_sibling(links, first), inner, depth, fuel, deadline)
             if (status != 1) { return status }
             if (inner.get(0) != ct_int()) { return 0 }
             out.push(ct_int())
             out.push(-inner.get(1))
             return 1
         }
-        return ct_eval(pg, ast, links, src, names, values, kinds, first, out, depth, fuel, deadline)
+        return ct_eval(pg, ast, links, src, names, values, kinds, cross_modules, first, out, depth, fuel, deadline)
     }
     // A unary operator node: `unary-expr { minus|bang, operand }`.
     if (node_kind == "unary-expr") {
@@ -236,7 +316,7 @@ fn ct_eval(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Li
         let first_kind = kind(pg, ast, first)
         if (first_kind == "minus" || first_kind == "bang") {
             var inner = List<int>.new()
-            let status = ct_eval(pg, ast, links, src, names, values, kinds, next_sibling(links, first), inner, depth, fuel, deadline)
+            let status = ct_eval(pg, ast, links, src, names, values, kinds, cross_modules, next_sibling(links, first), inner, depth, fuel, deadline)
             if (status != 1) { return status }
             if (first_kind == "minus") {
                 if (inner.get(0) != ct_int()) { return 0 }
@@ -249,7 +329,7 @@ fn ct_eval(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Li
             if (inner.get(1) == 0) { out.push(1) } else { out.push(0) }
             return 1
         }
-        return ct_eval(pg, ast, links, src, names, values, kinds, first, out, depth, fuel, deadline)
+        return ct_eval(pg, ast, links, src, names, values, kinds, cross_modules, first, out, depth, fuel, deadline)
     }
     if (arithmetic_operator(node_kind.clone()) || comparison_operator(node_kind.clone())) {
         // A binary node has children (lhs, operator token, rhs); the bare
@@ -260,9 +340,9 @@ fn ct_eval(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Li
         if (rhs < 0) { return 0 }
         var left = List<int>.new()
         var right = List<int>.new()
-        let left_status = ct_eval(pg, ast, links, src, names, values, kinds, lhs, left, depth, fuel, deadline)
+        let left_status = ct_eval(pg, ast, links, src, names, values, kinds, cross_modules, lhs, left, depth, fuel, deadline)
         if (left_status != 1) { return left_status }
-        let right_status = ct_eval(pg, ast, links, src, names, values, kinds, rhs, right, depth, fuel, deadline)
+        let right_status = ct_eval(pg, ast, links, src, names, values, kinds, cross_modules, rhs, right, depth, fuel, deadline)
         if (right_status != 1) { return right_status }
         if (left.get(0) != right.get(0)) { return 0 }
         if (arithmetic_operator(node_kind.clone())) {
@@ -303,10 +383,21 @@ fn ct_eval(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Li
     }
     if (node_kind == "ident") {
         let found = env_lookup(src, ast, names, values, kinds, node)
-        if (found == 0) { return 0 }
-        out.push(found)
-        out.push(env_value(names, values, src, ast, node))
-        return 1
+        if (found != 0) {
+            out.push(found)
+            out.push(env_value(names, values, src, ast, node))
+            return 1
+        }
+        let owner = source_id(ast, node)
+        let local_const = module_const_value(pg, ast, links, src, cross_modules, owner, spelling(src, ast, node), out, depth, fuel, deadline)
+        if (local_const != 0) { return local_const }
+        // A name imported from another module may be a constant there.
+        var resolved = List<int>.new()
+        let imported = imported_target(pg, ast, links, src, cross_modules, owner, node, resolved, fuel, deadline)
+        if (imported < 0) { return imported }
+        if (imported != 1) { return 0 }
+        let export_name = spelling(src, ast, resolved.get(1))
+        return module_const_value(pg, ast, links, src, cross_modules, resolved.get(0), export_name, out, depth, fuel, deadline)
     }
     if (node_kind == "call" || node_kind == "generic-call") {
         // An explicit instance application (`same<int>(42)`) evaluates as the
@@ -338,7 +429,7 @@ fn ct_eval(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Li
             let param = paged_get(params, index)
             let param_name = child_with_role(pg, ast, links, param, "name")
             var one = List<int>.new()
-            let status = ct_eval(pg, ast, links, src, names, values, kinds, paged_get(arguments, index), one, depth, fuel, deadline)
+            let status = ct_eval(pg, ast, links, src, names, values, kinds, cross_modules, paged_get(arguments, index), one, depth, fuel, deadline)
             if (status != 1) { return status }
             paged_push(inner_names, param_name)
             paged_push(inner_values, one.get(1))
@@ -360,10 +451,10 @@ fn ct_eval(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Li
             child = next_sibling(links, child)
         }
         if (statements != 1 || returned < 0) { return 0 }
-        return ct_eval(pg, ast, links, src, inner_names, inner_values, inner_kinds, returned, out, depth + 1, fuel, deadline)
+        return ct_eval(pg, ast, links, src, inner_names, inner_values, inner_kinds, cross_modules, returned, out, depth + 1, fuel, deadline)
     }
     if (wrapper_kind(node_kind.clone())) {
-        return ct_eval(pg, ast, links, src, names, values, kinds, first_child(links, node), out, depth, fuel, deadline)
+        return ct_eval(pg, ast, links, src, names, values, kinds, cross_modules, first_child(links, node), out, depth, fuel, deadline)
     }
     return 0
 }
@@ -377,7 +468,7 @@ fn literal_text(out List<int>) Str {
 }
 
 // The iterations of a literal assembly range, or -1 when not decidable.
-fn range_iterations(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, iter int, fuel List<int>, deadline i64) int {
+fn range_iterations(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, cross_modules List<List<int>>, iter int, fuel List<int>, deadline i64) int {
     if (iter < 0) { return -1 }
     let start = child_with_role(pg, ast, links, iter, "start")
     let finish = child_with_role(pg, ast, links, iter, "end")
@@ -387,8 +478,8 @@ fn range_iterations(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
     var no_kinds = paged_new()
     var low = List<int>.new()
     var high = List<int>.new()
-    if (ct_eval(pg, ast, links, src, no_names, no_values, no_kinds, start, low, 0, fuel, deadline) != 1) { return -1 }
-    if (ct_eval(pg, ast, links, src, no_names, no_values, no_kinds, finish, high, 0, fuel, deadline) != 1) { return -1 }
+    if (ct_eval(pg, ast, links, src, no_names, no_values, no_kinds, cross_modules, start, low, 0, fuel, deadline) != 1) { return -1 }
+    if (ct_eval(pg, ast, links, src, no_names, no_values, no_kinds, cross_modules, finish, high, 0, fuel, deadline) != 1) { return -1 }
     if (low.get(0) != ct_int() || high.get(0) != ct_int() || high.get(1) <= low.get(1)) { return -1 }
     return high.get(1) - low.get(1)
 }
@@ -451,13 +542,12 @@ fn ct_terminal(pg List<int>, ast List<List<int>>, links List<List<int>>, expr in
     return -1
 }
 
-// The type declaration named by an identifier.
-fn type_named(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, name int) int {
-    if (name < 0) { return -1 }
-    let wanted = spelling(src, ast, name)
+// The type declaration in `module` with this spelling, or -1.
+fn module_type_named(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, module int, wanted Str, fuel List<int>, deadline i64) int {
     var row = 0
     for (row < row_count(ast)) {
-        if (kind(pg, ast, row) == "type-item") {
+        if (!take_step(fuel, deadline)) { return -1 }
+        if (source_id(ast, row) == module && kind(pg, ast, row) == "type-item") {
             let candidate = child_with_role(pg, ast, links, row, "name")
             if (candidate >= 0 && spelling(src, ast, candidate) == wanted) { return row }
         }
@@ -466,12 +556,27 @@ fn type_named(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
     return -1
 }
 
+// The type declaration named by an identifier, either local to its module or
+// imported (including aliased imports such as `use lib.Record as Local`).
+fn type_named(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, cross_modules List<List<int>>, name int, fuel List<int>, deadline i64) int {
+    if (name < 0) { return -1 }
+    let owner = source_id(ast, name)
+    let local = module_type_named(pg, ast, links, src, owner, spelling(src, ast, name), fuel, deadline)
+    if (local >= 0) { return local }
+    var resolved = List<int>.new()
+    if (imported_target(pg, ast, links, src, cross_modules, owner, name, resolved, fuel, deadline) == 1) {
+        return module_type_named(pg, ast, links, src, resolved.get(0), spelling(src, ast, resolved.get(1)), fuel, deadline)
+    }
+    return -1
+}
+
 // Whether a type declaration holds a field with this spelling.
 fn has_field(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, owner int, wanted Str) bool {
     let finish = end_of(ast, owner)
+    let owner_mod = source_id(ast, owner)
     var row = owner + 1
     for (row < row_count(ast) && start_of(ast, row) < finish) {
-        if (kind(pg, ast, row) == "field-member") {
+        if (source_id(ast, row) == owner_mod && kind(pg, ast, row) == "field-member") {
             let name = child_with_role(pg, ast, links, row, "name")
             if (name >= 0 && spelling(src, ast, name) == wanted) { return true }
         }
@@ -483,10 +588,11 @@ fn has_field(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<
 // The number of fields a type declaration holds.
 fn field_count(pg List<int>, ast List<List<int>>, owner int) int {
     let finish = end_of(ast, owner)
+    let owner_mod = source_id(ast, owner)
     var count = 0
     var row = owner + 1
     for (row < row_count(ast) && start_of(ast, row) < finish) {
-        if (kind(pg, ast, row) == "field-member") { count = count + 1 }
+        if (source_id(ast, row) == owner_mod && kind(pg, ast, row) == "field-member") { count = count + 1 }
         row = row + 1
     }
     return count
@@ -494,7 +600,7 @@ fn field_count(pg List<int>, ast List<List<int>>, owner int) int {
 
 // One expansion round. Returns 0 with `edits` holding the round's source
 // edits (possibly none), negative on budget.
-pub fn run_ct_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, meta_cap bool, errors List<int>, fuel List<int>, deadline i64) int {
+pub fn run_ct_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, cross_modules List<List<int>>, edits List<List<int>>, arena List<List<int>>, meta_cap bool, errors List<int>, fuel List<int>, deadline i64) int {
     var covered = -1
     var row = 0
     for (row < row_count(ast)) {
@@ -508,7 +614,7 @@ pub fn run_ct_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, src
                 var no_values = paged_new()
                 var no_kinds = paged_new()
                 var out = List<int>.new()
-                let status = ct_eval(pg, ast, links, src, no_names, no_values, no_kinds, expr, out, 0, fuel, deadline)
+                let status = ct_eval(pg, ast, links, src, no_names, no_values, no_kinds, cross_modules, expr, out, 0, fuel, deadline)
                 if (status == ct_frames_hit()) {
                     errors.push(row)
                     return cte_frames()
@@ -530,7 +636,7 @@ pub fn run_ct_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, src
                             if (paged_len(arguments) == 1) {
                                 let arg_terminal = ct_terminal(pg, ast, links, paged_get(arguments, 0))
                                 if (arg_terminal >= 0 && kind(pg, ast, arg_terminal) == "ident") {
-                                    let owner = type_named(pg, ast, links, src, arg_terminal)
+                                    let owner = type_named(pg, ast, links, src, cross_modules, arg_terminal, fuel, deadline)
                                     if (owner >= 0) { counted = field_count(pg, ast, owner) }
                                 }
                             }
@@ -549,7 +655,7 @@ pub fn run_ct_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, src
                                 let t_arg = ct_terminal(pg, ast, links, paged_get(args2, 0))
                                 let n_arg = ct_terminal(pg, ast, links, paged_get(args2, 1))
                                 if (t_arg >= 0 && n_arg >= 0 && kind(pg, ast, n_arg) == "str-lit") {
-                                    let owner2 = type_named(pg, ast, links, src, t_arg)
+                                    let owner2 = type_named(pg, ast, links, src, cross_modules, t_arg, fuel, deadline)
                                     // The literal's spelling keeps its quotes; compare
                                     // against the field name without them.
                                     var wanted = spelling(src, ast, n_arg)
@@ -576,7 +682,7 @@ pub fn run_ct_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, src
     var no_values = paged_new()
     var no_kinds = paged_new()
                 var out = List<int>.new()
-                if (condition >= 0 && ct_eval(pg, ast, links, src, no_names, no_values, no_kinds, condition, out, 0, fuel, deadline) == 1 && out.get(0) == ct_bool()) {
+                if (condition >= 0 && ct_eval(pg, ast, links, src, no_names, no_values, no_kinds, cross_modules, condition, out, 0, fuel, deadline) == 1 && out.get(0) == ct_bool()) {
                     let arm = chosen_arm(pg, ast, links, row, out.get(1) == 1)
                     var text = ""
                     if (arm >= 0) {
@@ -591,7 +697,7 @@ pub fn run_ct_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, src
             }
             if (node_kind == "hash-for-stmt" || node_kind == "ct-for-item") {
                 let iter = child_with_role(pg, ast, links, row, "iter")
-                let iterations = range_iterations(pg, ast, links, src, iter, fuel, deadline)
+                let iterations = range_iterations(pg, ast, links, src, cross_modules, iter, fuel, deadline)
                 let body = child_with_role(pg, ast, links, row, "body")
                 let variable = child_with_role(pg, ast, links, row, "var")
                 if (iterations > 0 && iterations <= loop_budget() && body >= 0 && variable >= 0) {
@@ -634,7 +740,7 @@ pub fn run_ct_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, src
                 var no_values2 = paged_new()
                 var no_kinds2 = paged_new()
                 var out2 = List<int>.new()
-                let status2 = ct_eval(pg, ast, links, src, no_names2, no_values2, no_kinds2, scrutinee, out2, 0, fuel, deadline)
+                let status2 = ct_eval(pg, ast, links, src, no_names2, no_values2, no_kinds2, cross_modules, scrutinee, out2, 0, fuel, deadline)
                 if (status2 == ct_frames_hit()) {
                     errors.push(row)
                     return cte_frames()
@@ -656,7 +762,7 @@ pub fn run_ct_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, src
                                 var scanned_values = paged_new()
                                 var scanned_kinds = paged_new()
                                 var pattern_out = List<int>.new()
-                                if (value >= 0 && ct_eval(pg, ast, links, src, scanned, scanned_values, scanned_kinds, value, pattern_out, 0, fuel, deadline) == 1) {
+                                if (value >= 0 && ct_eval(pg, ast, links, src, scanned, scanned_values, scanned_kinds, cross_modules, value, pattern_out, 0, fuel, deadline) == 1) {
                                     if (pattern_out.get(0) == out2.get(0) && pattern_out.get(1) == out2.get(1)) { chosen = body }
                                 }
                             }
@@ -676,20 +782,44 @@ pub fn run_ct_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, src
                 }
             }
             if (node_kind == "hash-macro-stmt") {
-                // `#name(args)` is the call sugar of a declared function of
-                // the same arity: dropping the `#` leaves the call.
                 let name = child_with_role(pg, ast, links, row, "name")
-                let function = function_named(pg, ast, links, src, name, fuel, deadline)
-                if (function >= 0) {
-                    var arguments = paged_new()
-                    let collected = call_argument_rows(pg, ast, links, row, arguments, fuel, deadline)
-                    if (collected != 0) { return collected }
-                    let params = call_parameter_slots(pg, ast, links, function)
-                    if (paged_len(arguments) == paged_len(params) && paged_len(arguments) > 0) {
-                        let hash = child_with_kind(pg, ast, links, row, "hash")
-                        if (hash >= 0) {
-                            let status = add_edit(edits, start_of(ast, hash), end_of(ast, hash), 0, 0, fuel, deadline)
-                            if (status != 0) { return status }
+                var macro_name = ""
+                if (name >= 0) { macro_name = spelling(src, ast, name) }
+                // Log macros (`#debug`/`#info`/`#warn`/`#error`) expand to the
+                // runtime console streams (`print` on stdout, `eprint` on stderr),
+                // matching the ACE frontend projection (`project.rs`).
+                var log_head = ""
+                if (macro_name == "debug") { log_head = "print(\"[DEBUG] \" + (" }
+                if (macro_name == "info") { log_head = "print(\"[INFO] \" + (" }
+                if (macro_name == "warn") { log_head = "print(\"[WARN] \" + (" }
+                if (macro_name == "error") { log_head = "eprint(\"[ERROR] \" + (" }
+                if (log_head.len() > 0) {
+                    var log_args = paged_new()
+                    let log_got = call_argument_rows(pg, ast, links, row, log_args, fuel, deadline)
+                    if (log_got != 0) { return log_got }
+                    if (paged_len(log_args) == 1) {
+                        let msg = paged_get(log_args, 0)
+                        let body = log_head + span_text(src, start_of(ast, msg), end_of(ast, msg))
+                        let expanded = body + "))"
+                        let status = replace_with(edits, arena, start_of(ast, row), end_of(ast, row), expanded, fuel, deadline)
+                        if (status != 0) { return status }
+                        covered = end_of(ast, row)
+                    }
+                } else {
+                    // `#name(args)` is the call sugar of a declared function of
+                    // the same arity: dropping the `#` leaves the call.
+                    let function = function_named(pg, ast, links, src, name, fuel, deadline)
+                    if (function >= 0) {
+                        var arguments = paged_new()
+                        let collected = call_argument_rows(pg, ast, links, row, arguments, fuel, deadline)
+                        if (collected != 0) { return collected }
+                        let params = call_parameter_slots(pg, ast, links, function)
+                        if (paged_len(arguments) == paged_len(params) && paged_len(arguments) > 0) {
+                            let hash = child_with_kind(pg, ast, links, row, "hash")
+                            if (hash >= 0) {
+                                let status = add_edit(edits, start_of(ast, hash), end_of(ast, hash), 0, 0, fuel, deadline)
+                                if (status != 0) { return status }
+                            }
                         }
                     }
                 }

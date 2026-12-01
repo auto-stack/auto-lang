@@ -2,8 +2,9 @@
 
 > 路径：共享纯 Auto `stdlib/ace/sys/{buffer,bytestream,httpwire,httpfile,http}.at`；
 > 平台端口 `stdlib/ace/sys/sysplat_win.at`、`experimental/ace/crates/av-core/src/platform_io.rs`、
+> `experimental/ace/crates/collections-runtime/src/{pio_1147,pio_net}.rs`、`experimental/ace/crates/native/src/platform_io.rs`、
 > `experimental/ace/crates/a2x-rust/src/rt.rs`、`experimental/ace/crates/a2x-python/src/{ports,runtime}.rs`
-> 状态：active（PLAN-1147 交付，用户 2026-12-01 五项裁定）
+> 状态：active（PLAN-1147 交付 + PLAN-1180 补齐普通 AC 网络体、四端绝对期限与发布提交点取消回收）
 
 本规范只记录**已验**的公共面、错误与边界；未接替的旧 API 保持原归属（见 §8）。
 
@@ -29,16 +30,27 @@ range_read_u8/range_write_u8/range_read_bytes/range_write_bytes
 - 64 KiB 数据含 NUL、0xFF 与无效 UTF-8 前导/续字节时按字节原样往返；长度显式，NUL 不截断。
 - 端序与 varint 符合 B-02（LE/BE 双形；varint 为最小无符号 LEB128，0 编码为单字节 `0x00`）。
 
-## 2. 流复制（`std.bytestream`）
+## 2. 流复制与单调时钟绝对期限（`std.bytestream`）
 
 ```text
 copy_stream(read_h, write_h, region, chunk, limit) -> 0 | 负码
+copy_stream_deadline(read_h, write_h, region, chunk, limit, deadline_lo, deadline_hi) -> >=0 | 负码
+file_{read,write}_some_deadline(h, region, off, len, deadline_lo, deadline_hi) -> >=0 | -10 | -11 | 负码
+net_tcp_{read_into,write_region}_deadline(sock, region, off, len, deadline_lo, deadline_hi) -> >=0 | -10 | -11 | 负码
+file_stage_register_w16(region, off, units) -> 0 | 负码
 ```
 
-- 读 0 为 EOF；负状态是该侧的具名码（`-10` 暂未就绪，短写保留偏移继续）。
-- `-10` 有界重试后报 `-24 STALLED`；零进展的写同样报 STALLED，不忙等。
+- 读 0 为 EOF；负状态是该侧的具名码（`-10` 暂未就绪、`-11` 绝对期限到期、`-7` 负期限等非法参数、`-8` OS 错误；短写保留偏移与已确认字节继续）。
+- 无期限 `copy_stream` 对 `-10` 有界重试后报 `-24 STALLED`；零进展的写同样报 STALLED，不忙等。
+- 带期限入口使用单调时钟绝对毫秒截止点 `(deadline_lo, deadline_hi)`（与 `clock_mono_ms()`/`clock_hi()` 同源，纯 `i32` 拆半，不要求运行态 `i64`）；短读、短写、重试共用同一截止点，逾期重试不得刷新截止点；在四端实际约束等待（TCP 走 `WSAPoll`/非阻塞轮询，Windows 管道文件走 `PeekNamedPipe` 轮询）。
 - `chunk`/`limit` 越界报 `-4 BAD_ARG`；`limit` 0 表示读到 EOF。单次块 ≤64 KiB。
 - 常驻载荷块不超过两个 64 KiB（读缓冲 + 写缓冲），高水位不随流长增长。
+
+### 发布提交点与取消清理责任（PLAN-1180 / D-1147-03 裁定 B）
+
+- 取消保持宿主运行终态 `Cancelled`；发布事务以 `file_publish_w16` 原子提交点划分前后：
+  - **提交前取消 / 期限到期**：停止新派发，等待在途写收口（AV 同步终止并立刻传播 `HostError::Cancelled`；AC/A2R/A2PY 宿主等待子进程退出），先关闭全部打开的文件/socket 句柄，再删除已登记的未提交 staging（`file_stage_register_w16`），保留旧目标字节或缺席状态。清理失败通过可追踪路径与具名错误交付（AV 记于 `Win32PlatformIo.staging_cleanup_errors`，子进程宿主经 `ACE_STAGE_JOURNAL` 核对并报 `staging.cleanup-failed` 与精确路径）。
+  - **提交成功后迟到取消**：`file_publish_w16` 成功后立即清除未提交登记并记 `COMMIT`，迟到取消不回滚、保留目标文件和成功发布结果。
 
 ## 3. 按传输实例计费（`transfer_begin/stat/end`）
 
@@ -121,19 +133,18 @@ transfer_wait(receipt) -> int                 # 0 成功 / 1 状态 / 2 截断 /
 
 ## 7. 逐端范围（已验）
 
-| 端 | 文件事务 | TCP | 协议收据 |
-| --- | --- | --- | --- |
-| AV（AutoVM，进程内） | 全链 | 全链 | 全链 |
-| A2R（真实 rustc） | 全链 | 全链 | 全链 |
-| A2PY（真实 Python） | 全链 | 全链 | 全链 |
-| AC（普通车道 PE） | 文件往返（授权后真实 PE）；HTTP 网络体**未接** | 待显式网络授权路由接入并验收 WinSock（D-1147-04） | 未接 |
+| 端 | 文件事务 | TCP | 绝对期限与取消回收 | 协议收据 |
+| --- | --- | --- | --- | --- |
+| AV（AutoVM，进程内） | 全链 | 全链 | 全链（含 `Win32PlatformIo` 清理失败路径） | 全链 |
+| AC（普通车道真实 Windows PE） | 全链（同源 `std.http`/`std.httpfile`，受检 PE 审计） | 全链（可达且受权时按 `raw-dylib` 实名导入 13 符号，零序号） | 全链（真实 PE + `ACE_STAGE_JOURNAL` 宿主对账） | 全链 |
+| A2R（真实 rustc） | 全链 | 全链 | 全链（真 `rustc` + `ACE_STAGE_JOURNAL` 宿主对账） | 全链 |
+| A2PY（真实 Python） | 全链 | 全链 | 全链（真 Python + `ACE_STAGE_JOURNAL` 宿主对账） | 全链 |
 
-Linux 记具名 `NOT_RUN`（归专用 Linux 环境）。
+Linux 源码按适用域提交，实跑记具名 `NOT_RUN`（归专用 Linux 环境，PLAN-1063）。
 
 ## 8. 边界（具名缺口，不静默）
 
-- AC 普通车道网络体待实现。显式网络授权路由单独审计所需的最小 WinSock 符号集，console 车道只作诊断对照（D-1147-04）。
-- 调用方期限和发布事务取消待实现（D-1147-03）。后继按单调时钟绝对期限区分 `-10` 暂未就绪和 `-11` 超时，宿主取消沿运行终态。发布前需保留旧目标并清理 staging，发布成功后保留已提交结果。
+- 传输预算读侧保持按请求量计费（保守上限，D-1147-02；短读与已计费重试差额可累积），协议收据另记精确头/体/载荷字节。
 - 分帧下载的收据总量在分帧路径上取解帧后长度；`206 + chunked` 不接受（缺 Content-Length）。
 - 旧 `Response` 方法族、builder 链、`options` JSON、异步句柄/进度交付都未接替，保留原归属；
   下载不跟随重定向、不做 TLS/代理/连接池。
@@ -141,5 +152,6 @@ Linux 记具名 `NOT_RUN`（归专用 Linux 环境）。
 
 ## 9. 验证指针
 
-`experimental/ace/crates/av/tests/cases/{buffer_1147,io_1147,io_seam_1147,xfer_1147,publish_1147,same_1147,httpwire_1147,httpfile_1147}.rs`；
-`cargo t ace-av`（日常）与 `cargo t ace-toolchain`（真实 rustc/Python 腿）。
+`experimental/ace/crates/av/tests/cases/{buffer_1147,io_1147,io_seam_1147,xfer_1147,publish_1147,same_1147,httpwire_1147,httpfile_1147,ac_net_1180,ac_http_1180,v05_escape_billing_1180,deadline_cancel_1180}.rs`、
+`experimental/ace/crates/native/src/platform_io.rs::plan1180_pe_audit_tests`；
+`cargo t ace-av`、`cargo t ace-native`（日常）与 `cargo t ace-toolchain`（真实 rustc/Python 腿）。

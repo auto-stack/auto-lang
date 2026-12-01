@@ -633,6 +633,39 @@ pub fn a2x_transfer_stat(what: i32) -> i32 {
     }
 }
 
+/// PLAN-1180 T-03: append `<tag> <path>\n` (flushed) to `ACE_STAGE_JOURNAL`
+/// if configured by the host executor.
+fn stage_journal_append(tag: &str, path: &str) {
+    if let Ok(jpath) = std::env::var("ACE_STAGE_JOURNAL") {
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&jpath)
+        {
+            use std::io::Write as _;
+            let _ = writeln!(f, "{} {}", tag, path);
+            let _ = f.flush();
+        }
+    }
+}
+
+fn combine_deadline_ms(lo: i32, hi: i32) -> i64 {
+    (((hi as u32) as u64) << 32 | ((lo as u32) as u64)) as i64
+}
+
+fn mono_now_ms() -> i64 {
+    mono_start().elapsed().as_millis() as i64
+}
+
+/// PLAN-1180 T-03: register a staging path before writing into it.
+pub fn a2x_file_stage_register_w16(reg: i32, off: i32, n: i32) -> i32 {
+    let Some(path) = (unsafe { region_w16_to_string(reg, off, n) }) else {
+        return -4;
+    };
+    stage_journal_append("STAGE", &path);
+    0
+}
+
 /// PLAN-1147 T-07: publish `src` onto `dst` with an explicit commit mode.
 /// Same-directory staging only; mode 1 is a hard link (atomic no-clobber
 /// commit) followed by removing the staging link, mode 0 a rename.
@@ -646,12 +679,20 @@ pub fn a2x_file_publish_w16(sreg: i32, soff: i32, sn: i32, dreg: i32, doff: i32,
     ) else {
         return -4;
     };
-    if std::path::Path::new(&src).parent() != std::path::Path::new(&dst).parent() {
+    let norm_parent = |p: &str| {
+        std::path::Path::new(p)
+            .parent()
+            .map(|d| d.to_string_lossy().replace('\\', "/").to_lowercase())
+    };
+    if norm_parent(&src) != norm_parent(&dst) {
         return -7;
     }
     if mode == 0 {
         return match std::fs::rename(&src, &dst) {
-            Ok(()) => 0,
+            Ok(()) => {
+                stage_journal_append("COMMIT", &src);
+                0
+            }
             Err(_) => -8,
         };
     }
@@ -660,9 +701,323 @@ pub fn a2x_file_publish_w16(sreg: i32, soff: i32, sn: i32, dreg: i32, doff: i32,
     match std::fs::hard_link(&src, &dst) {
         Ok(()) => {
             let _ = std::fs::remove_file(&src);
+            stage_journal_append("COMMIT", &src);
             0
         }
         Err(_) => -8,
+    }
+}
+
+/// PLAN-1180 T-03: TCP read bounded by monotonic absolute deadline.
+pub fn a2x_net_tcp_read_into_deadline(
+    sid: i32,
+    region: i32,
+    off: i32,
+    len: i32,
+    deadline_lo: i32,
+    deadline_hi: i32,
+) -> i32 {
+    let deadline_ms = combine_deadline_ms(deadline_lo, deadline_hi);
+    if deadline_ms < 0 {
+        return -7;
+    }
+    if off < 0 || len < 0 {
+        return -4;
+    }
+    if len == 0 {
+        return 0;
+    }
+    if mono_now_ms() >= deadline_ms {
+        return -11;
+    }
+    if let Some(err) = xfer_charge(2, len) {
+        return err;
+    }
+    unsafe {
+        if sid <= 0 || sid as usize > PIO_SOCK_SLOTS {
+            return -2;
+        }
+        let Some(stream) = (&mut PIO_SOCKS)[(sid - 1) as usize].as_mut() else {
+            return -2;
+        };
+        let Some(buf) = pio_slot(region) else {
+            return -2;
+        };
+        let start = off as usize;
+        let end = start + len as usize;
+        if end > buf.capacity() {
+            return -4;
+        }
+        while buf.len() < end {
+            buf.push(0);
+        }
+        let mut tmp = vec![0u8; len as usize];
+        loop {
+            match std::io::Read::read(stream, &mut tmp) {
+                Ok(n) => {
+                    buf[start..start + n].copy_from_slice(&tmp[..n]);
+                    let grown = (off + n as i32).max((&PIO_LENS)[(region - 1) as usize]);
+                    (&mut PIO_LENS)[(region - 1) as usize] = grown;
+                    return n as i32;
+                }
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::WouldBlock
+                        || e.kind() == std::io::ErrorKind::TimedOut =>
+                {
+                    let now = mono_now_ms();
+                    if now >= deadline_ms {
+                        return -11;
+                    }
+                    let step = (deadline_ms - now).min(5).max(1) as u64;
+                    std::thread::sleep(std::time::Duration::from_millis(step));
+                }
+                Err(_) => return -8,
+            }
+        }
+    }
+}
+
+/// PLAN-1180 T-03: TCP write bounded by monotonic absolute deadline.
+/// Preserves confirmed partial progress if bytes were accepted before expiry.
+pub fn a2x_net_tcp_write_region_deadline(
+    sid: i32,
+    region: i32,
+    off: i32,
+    len: i32,
+    deadline_lo: i32,
+    deadline_hi: i32,
+) -> i32 {
+    let deadline_ms = combine_deadline_ms(deadline_lo, deadline_hi);
+    if deadline_ms < 0 {
+        return -7;
+    }
+    if off < 0 || len < 0 {
+        return -4;
+    }
+    if len == 0 {
+        return 0;
+    }
+    if mono_now_ms() >= deadline_ms {
+        return -11;
+    }
+    if let Some(err) = xfer_charge(2, len) {
+        return err;
+    }
+    unsafe {
+        if sid <= 0 || sid as usize > PIO_SOCK_SLOTS {
+            return -2;
+        }
+        let Some(stream) = (&mut PIO_SOCKS)[(sid - 1) as usize].as_mut() else {
+            return -2;
+        };
+        let Some(buf) = pio_slot(region) else {
+            return -2;
+        };
+        let start = off as usize;
+        let end = start + len as usize;
+        if end > buf.capacity() {
+            return -4;
+        }
+        while buf.len() < end {
+            buf.push(0);
+        }
+        let data = &buf[start..end];
+        let mut written = 0usize;
+        while written < data.len() {
+            match std::io::Write::write(stream, &data[written..]) {
+                Ok(0) => return if written > 0 { written as i32 } else { -8 },
+                Ok(n) => written += n,
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::WouldBlock
+                        || e.kind() == std::io::ErrorKind::TimedOut =>
+                {
+                    let now = mono_now_ms();
+                    if now >= deadline_ms {
+                        return if written > 0 { written as i32 } else { -11 };
+                    }
+                    let step = (deadline_ms - now).min(5).max(1) as u64;
+                    std::thread::sleep(std::time::Duration::from_millis(step));
+                }
+                Err(_) => return if written > 0 { written as i32 } else { -8 },
+            }
+        }
+        written as i32
+    }
+}
+
+#[cfg(windows)]
+extern "system" {
+    fn PeekNamedPipe(
+        h: *mut core::ffi::c_void,
+        buf: *mut u8,
+        buf_len: u32,
+        read: *mut u32,
+        avail: *mut u32,
+        left: *mut u32,
+    ) -> i32;
+    fn GetLastError() -> u32;
+}
+
+/// PLAN-1180 T-03: file read bounded by monotonic absolute deadline.
+/// On Windows pipes, polls `PeekNamedPipe` so actual waiting is bounded by
+/// `deadline_ms` and returns `-11` on expiry.
+pub fn a2x_file_read_some_deadline(
+    h: i32,
+    region: i32,
+    off: i32,
+    len: i32,
+    deadline_lo: i32,
+    deadline_hi: i32,
+) -> i32 {
+    let deadline_ms = combine_deadline_ms(deadline_lo, deadline_hi);
+    if deadline_ms < 0 {
+        return -7;
+    }
+    if len < 0 || len > 65_536 {
+        return -9;
+    }
+    if len == 0 {
+        return 0;
+    }
+    if mono_now_ms() >= deadline_ms {
+        return -11;
+    }
+    if let Some(err) = xfer_charge(0, len) {
+        return err;
+    }
+    unsafe {
+        if region_bytes(region, off, len).is_none() {
+            return -4;
+        }
+        let Some(sl) = sys_slot(h) else {
+            return -2;
+        };
+        let Some(f) = sl.file.as_mut() else {
+            return -3;
+        };
+        #[cfg(windows)]
+        let mut want = len as usize;
+        #[cfg(not(windows))]
+        let want = len as usize;
+        #[cfg(windows)]
+        {
+            use std::os::windows::io::AsRawHandle as _;
+            let raw = f.as_raw_handle();
+            loop {
+                let mut avail: u32 = 0;
+                let peek_ok = PeekNamedPipe(
+                    raw,
+                    core::ptr::null_mut(),
+                    0,
+                    core::ptr::null_mut(),
+                    &mut avail,
+                    core::ptr::null_mut(),
+                );
+                if peek_ok != 0 {
+                    if avail > 0 {
+                        want = (len as usize).min(avail as usize);
+                        break;
+                    }
+                    let now = mono_now_ms();
+                    if now >= deadline_ms {
+                        return -11;
+                    }
+                    let step = (deadline_ms - now).min(5).max(1) as u64;
+                    std::thread::sleep(std::time::Duration::from_millis(step));
+                    continue;
+                }
+                if GetLastError() == 109 {
+                    return 0;
+                }
+                break;
+            }
+        }
+        let mut tmp = vec![0u8; want];
+        match std::io::Read::read(f, &mut tmp) {
+            Ok(0) => 0,
+            Ok(n) => {
+                let Some(buf) = pio_slot(region) else {
+                    return -2;
+                };
+                for i in 0..n {
+                    let at = off as usize + i;
+                    while buf.len() <= at {
+                        buf.push(0);
+                    }
+                    buf[at] = tmp[i];
+                }
+                set_last_error(0);
+                n as i32
+            }
+            Err(e) => map_io_err(&e),
+        }
+    }
+}
+
+/// PLAN-1180 T-03: file write bounded by monotonic absolute deadline.
+pub fn a2x_file_write_some_deadline(
+    h: i32,
+    region: i32,
+    off: i32,
+    len: i32,
+    deadline_lo: i32,
+    deadline_hi: i32,
+) -> i32 {
+    let deadline_ms = combine_deadline_ms(deadline_lo, deadline_hi);
+    if deadline_ms < 0 {
+        return -7;
+    }
+    if len < 0 || len > 65_536 {
+        return -9;
+    }
+    if len == 0 {
+        return 0;
+    }
+    if mono_now_ms() >= deadline_ms {
+        return -11;
+    }
+    if let Some(err) = xfer_charge(1, len) {
+        return err;
+    }
+    unsafe {
+        let Some(data) = region_bytes(region, off, len) else {
+            return -4;
+        };
+        let Some(sl) = sys_slot(h) else {
+            return -2;
+        };
+        let Some(f) = sl.file.as_mut() else {
+            return -3;
+        };
+        loop {
+            match std::io::Write::write(f, &data) {
+                Ok(n) if n > 0 => {
+                    set_last_error(0);
+                    return n as i32;
+                }
+                Ok(_) => {
+                    let now = mono_now_ms();
+                    if now >= deadline_ms {
+                        return -11;
+                    }
+                    let step = (deadline_ms - now).min(5).max(1) as u64;
+                    std::thread::sleep(std::time::Duration::from_millis(step));
+                }
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::WouldBlock
+                        || e.raw_os_error() == Some(232)
+                        || e.raw_os_error() == Some(231) =>
+                {
+                    let now = mono_now_ms();
+                    if now >= deadline_ms {
+                        return -11;
+                    }
+                    let step = (deadline_ms - now).min(5).max(1) as u64;
+                    std::thread::sleep(std::time::Duration::from_millis(step));
+                }
+                Err(e) => return map_io_err(&e),
+            }
+        }
     }
 }
 

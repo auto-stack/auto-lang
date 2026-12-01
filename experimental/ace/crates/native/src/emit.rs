@@ -724,7 +724,9 @@ pub fn admit_stateful_module(module: &MirModule) -> Result<(), MnError> {
             )
             // PLAN-1167 L1: a list cell holds the collections runtime handle
             // (the element shape is admitted by the root layout).
-            || matches!(cell, Some(MirType::List(_)));
+            // PLAN-1174: an optional record (`Option<T>` variant) shares the
+            // same 16-byte collections Cell carrier.
+            || matches!(cell, Some(MirType::List(_) | MirType::Variant(_)));
         if !carrier {
             return Err(MnError::Unsupported(
                 "acmod.state.unsupported-carrier",

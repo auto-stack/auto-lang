@@ -557,12 +557,31 @@ impl MnDriver {
             obs,
             None,
         )?;
-        // PLAN-1147 T-02b (ruling 6a): the authorized package route links the
-        // SAME platform shim object the console/scheduler lanes use.
+        // PLAN-1180 T-02 (D-1147-04 ruling (a)): detect reachable authorized
+        // network calls ONLY across the pruned units. Unused network
+        // declarations never enable WinSock linking or relax PE import audits.
+        let uses_net = platform
+            && units.iter().any(|u| {
+                u.funcs.iter().any(|f| {
+                    f.blocks.iter().any(|b| {
+                        b.instrs.iter().any(|i| match i {
+                            ace_av_core::mir::MirInstr::PlatformCall { host, .. } => u
+                                .host_imports
+                                .get(*host as usize)
+                                .and_then(|h| ace_av_core::platform_io::lookup_symbol(&h.symbol))
+                                .is_some_and(|s| s.category == ace_av_core::platform_io::CATEGORY_NET),
+                            _ => false,
+                        })
+                    })
+                })
+            });
+        // PLAN-1147 T-02b (ruling 6a) + PLAN-1180 T-02: the authorized package
+        // route links the ordinary platform shim; when `uses_net` is true, the
+        // shim exports ledger hooks and `ws2_32.lib` is added at link time.
         if platform {
             objects.push(link_driver::ObjectInput {
                 name: "mn-platform-shim".into(),
-                bytes: crate::platform_io::emit_platform_shim_coff()?,
+                bytes: crate::platform_io::emit_platform_shim_ordinary(uses_net)?,
             });
         }
         if lang_err {
@@ -685,6 +704,8 @@ impl MnDriver {
             manifest_id,
             obs,
             execute,
+            platform,
+            uses_net,
         )
     }
 
@@ -899,10 +920,13 @@ impl MnDriver {
             None,
             &mut obs,
             true,
+            false,
+            false,
         )
         .map(|r| r.0)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn finish_closures(
         &mut self,
         objects: Vec<link_driver::ObjectInput>,
@@ -915,11 +939,15 @@ impl MnDriver {
         manifest_id: Option<String>,
         obs: &mut Obs,
         execute: bool,
+        platform: bool,
+        uses_net: bool,
     ) -> Result<(MnBuild, Option<link_driver::PeRun>), crate::MnError> {
         self.last_closures_run = None;
         let mut knobs = self.resource_knobs;
         // PLAN-1170 T-03: consume the request's language-error report flag.
         knobs.lang_error = std::mem::take(&mut self.collections_lang_error);
+        knobs.bind_platform_ledger = platform;
+        knobs.net_drain = uses_net;
         let wrapper = obs.span("codegen", |o| {
             o.counter("codegen_emit_wrappers", 1);
             crate::collections_lower::emit_wrapper_coff(symbol, &knobs)
@@ -942,6 +970,11 @@ impl MnDriver {
         let result = (|| {
             let linked = obs.span("link", |o| {
                 o.counter("link_invocations", 1);
+                // PLAN-1180 T-02: never pass Windows SDK `ws2_32.lib` here —
+                // SDK `ws2_32.lib` uses ordinal imports for Berkeley sockets,
+                // whereas `ace-collections-runtime/src/pio_net.rs` uses
+                // `raw-dylib` for 100% named `ws2_32.dll` imports (stripped by
+                // `/OPT:REF` whenever `uses_net == false`).
                 link_driver::link_only(
                     &objects,
                     &wrapper,
@@ -956,6 +989,18 @@ impl MnDriver {
                 )
             })?;
             created_products = Some((linked.exe_path.clone(), linked.receipt_path.clone()));
+            // PLAN-1180 T-02 (D-1147-04 ruling (a)): audit the linked PE's real
+            // imports before any execution or commit — `ws2_32.dll` (minimal
+            // named set only) is admitted iff `uses_net == true`.
+            if platform {
+                let pe_bytes = std::fs::read(&linked.exe_path)
+                    .map_err(|e| crate::MnError::Infra(format!("read linked PE for audit: {e}")))?;
+                if uses_net {
+                    crate::platform_io::audit_ordinary_net_pe_imports(&pe_bytes)?;
+                } else {
+                    crate::platform_io::audit_ordinary_pe_imports(&pe_bytes)?;
+                }
+            }
             let run = if execute {
                 let run = obs.span("run", |o| {
                     o.counter("run_invocations", 1);

@@ -11,6 +11,10 @@ extern crate ac_text_runtime;
 mod arena;
 mod json;
 mod physical;
+#[cfg(windows)]
+mod pio_1147;
+#[cfg(windows)]
+mod pio_net;
 
 use core::ptr::{null_mut, read, write};
 

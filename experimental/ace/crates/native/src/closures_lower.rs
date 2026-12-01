@@ -2177,11 +2177,28 @@ impl Lower<'_, '_> {
             // serves every lane. Admission already rejected an ungranted or
             // unknown import before this point.
             PlatformCall { dst, host, args } if self.platform => {
-                let spec = crate::collections_lower::scalar_platform_import(self.m, *host, args.len())?;
-                let cargs = args
-                    .iter()
-                    .map(|&arg| (self.scalar(arg), types::I32))
-                    .collect::<Vec<_>>();
+                use ace_av_core::mir::MirType;
+                let spec = crate::collections_lower::scalar_platform_import_with_net(
+                    self.m,
+                    *host,
+                    args.len(),
+                    true,
+                )?;
+                let mut cargs: Vec<(Value, Type)> = Vec::with_capacity(args.len());
+                for (arg, param) in args.iter().zip(spec.params.iter()) {
+                    match param {
+                        MirType::Str | MirType::StrView => {
+                            let bits = self.bits(*arg);
+                            let ptr = self
+                                .call("mn_coll_str_data", &[(bits, types::I64)], Some(types::I64))?
+                                .expect("text pointer carrier");
+                            let len = self.checked("mn_coll_str_len_bytes", &[(bits, types::I64)])?;
+                            cargs.push((ptr, types::I64));
+                            cargs.push((len, types::I32));
+                        }
+                        _ => cargs.push((self.scalar(*arg), types::I32)),
+                    }
+                }
                 let name = crate::platform_io::shim_symbol_for(spec.kind);
                 let status = self
                     .call(name, &cargs, Some(types::I32))?

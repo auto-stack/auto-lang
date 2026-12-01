@@ -761,12 +761,13 @@ struct BodyCtx<'a> {
     ids: &'a Sys973Ids,
     loc: &'a LocalIds,
     state: DataId,
+    xfer: DataId,
     flags: MemFlags,
     units: FuncId,
     wru: FuncId,
 }
 
-type Src<'a> = (&'a Sys973Ids, &'a LocalIds, DataId, FuncId, FuncId);
+type Src<'a> = (&'a Sys973Ids, &'a LocalIds, DataId, DataId, FuncId, FuncId);
 
 fn emit_body<F>(
     om: &mut ObjModule,
@@ -784,9 +785,10 @@ where
         ids: src.0,
         loc: src.1,
         state: src.2,
+        xfer: src.3,
         flags: MemFlags::trusted(),
-        units: src.3,
-        wru: src.4,
+        units: src.4,
+        wru: src.5,
     };
     define_fn(om, id, s, |om, fb, entry| build(om, fb, entry, &ctx))
 }
@@ -879,6 +881,7 @@ fn emit_local_region_write_units(om: &mut ObjModule, loc: &LocalIds) -> Result<F
 pub(crate) fn emit_sys973_win_bodies(
     om: &mut ObjModule,
     state: DataId,
+    xfer: DataId,
     loc: &LocalIds,
     conv: CallConv,
     run_bytes_cap: i64,
@@ -887,7 +890,7 @@ pub(crate) fn emit_sys973_win_bodies(
     let ids = declare_sys973_imports(om)?;
     let units = emit_local_units_from_region(om, loc)?;
     let wru = emit_local_region_write_units(om, loc)?;
-    let src = (&ids, loc, state, units, wru);
+    let src = (&ids, loc, state, xfer, units, wru);
 
     // ---- F-IO -----------------------------------------------------------
     emit_file_open_w16(om, src, conv)?;
@@ -1180,9 +1183,33 @@ fn emit_file_read_some(
             fb.switch_to_block(k0);
 
             let st = state_ptr(om, ctx.state, fb);
-            let rt = fb.ins().load(types::I64, flags, st, H_READ_TOTAL);
-            let _t64 = fb.ins().iadd(rt, len64);
+            let xfer = state_ptr(om, ctx.xfer, fb);
+            let xfer_active = fb.ins().load(types::I32, flags, xfer, 0);
+            let is_xfer = fb.ins().icmp_imm(IntCC::NotEqual, xfer_active, 0);
+            let rt_before = fb.ins().load(types::I64, flags, st, H_READ_TOTAL);
 
+            let xfer_blk = fb.create_block();
+            let run_blk = fb.create_block();
+            let do_io = fb.create_block();
+            fb.ins().brif(is_xfer, xfer_blk, &[], run_blk, &[]);
+            fb.seal_block(xfer_blk);
+            fb.seal_block(run_blk);
+
+            fb.switch_to_block(xfer_blk);
+            let xlimit = fb.ins().load(types::I32, flags, xfer, 4);
+            let xused = fb.ins().load(types::I32, flags, xfer, 8);
+            let xrem = fb.ins().isub(xlimit, xused);
+            let xover = fb.ins().icmp(IntCC::SignedGreaterThan, len, xrem);
+            let (xb_bad, xb_ok) = branch2(fb, xover);
+            fb.switch_to_block(xb_bad);
+            ret_code(fb, ERR_BUDGET);
+            fb.switch_to_block(xb_ok);
+            let xnext = fb.ins().iadd(xused, len);
+            fb.ins().store(flags, xnext, xfer, 8);
+            fb.ins().jump(do_io, &[]);
+
+            fb.switch_to_block(run_blk);
+            let _t64 = fb.ins().iadd(rt_before, len64);
             let over_run = fb
                 .ins()
                 .icmp_imm(IntCC::SignedGreaterThan, _t64, run_bytes_cap);
@@ -1190,9 +1217,15 @@ fn emit_file_read_some(
             fb.switch_to_block(b1);
             ret_code(fb, ERR_BUDGET);
             fb.switch_to_block(k1);
+            fb.ins().jump(do_io, &[]);
 
+            fb.seal_block(do_io);
+            fb.switch_to_block(do_io);
             let buf = fb.ins().iadd(base, off64);
             let n = emit_read_call(om, fb, ctx, gle, os_h, buf, len);
+            let rt_after = fb.ins().load(types::I64, flags, st, H_READ_TOTAL);
+            let rt_keep = fb.ins().select(is_xfer, rt_before, rt_after);
+            fb.ins().store(flags, rt_keep, st, H_READ_TOTAL);
             fb.ins().return_(&[n]);
         },
     )
@@ -1240,9 +1273,33 @@ fn emit_file_write_some(
             fb.switch_to_block(k0);
 
             let st = state_ptr(om, ctx.state, fb);
-            let wt = fb.ins().load(types::I64, flags, st, H_WRITTEN_TOTAL);
-            let _t66 = fb.ins().iadd(wt, len64);
+            let xfer = state_ptr(om, ctx.xfer, fb);
+            let xfer_active = fb.ins().load(types::I32, flags, xfer, 0);
+            let is_xfer = fb.ins().icmp_imm(IntCC::NotEqual, xfer_active, 0);
+            let wt_before = fb.ins().load(types::I64, flags, st, H_WRITTEN_TOTAL);
 
+            let xfer_blk = fb.create_block();
+            let run_blk = fb.create_block();
+            let do_io = fb.create_block();
+            fb.ins().brif(is_xfer, xfer_blk, &[], run_blk, &[]);
+            fb.seal_block(xfer_blk);
+            fb.seal_block(run_blk);
+
+            fb.switch_to_block(xfer_blk);
+            let xlimit = fb.ins().load(types::I32, flags, xfer, 4);
+            let xused = fb.ins().load(types::I32, flags, xfer, 8);
+            let xrem = fb.ins().isub(xlimit, xused);
+            let xover = fb.ins().icmp(IntCC::SignedGreaterThan, len, xrem);
+            let (xb_bad, xb_ok) = branch2(fb, xover);
+            fb.switch_to_block(xb_bad);
+            ret_code(fb, ERR_BUDGET);
+            fb.switch_to_block(xb_ok);
+            let xnext = fb.ins().iadd(xused, len);
+            fb.ins().store(flags, xnext, xfer, 8);
+            fb.ins().jump(do_io, &[]);
+
+            fb.switch_to_block(run_blk);
+            let _t66 = fb.ins().iadd(wt_before, len64);
             let over_run = fb
                 .ins()
                 .icmp_imm(IntCC::SignedGreaterThan, _t66, run_bytes_cap);
@@ -1250,7 +1307,10 @@ fn emit_file_write_some(
             fb.switch_to_block(b1);
             ret_code(fb, ERR_BUDGET);
             fb.switch_to_block(k1);
+            fb.ins().jump(do_io, &[]);
 
+            fb.seal_block(do_io);
+            fb.switch_to_block(do_io);
             let buf = fb.ins().iadd(base, off64);
             let _t67 = i64v(fb, H_BYTES_WRITTEN_TMP as i64);
 
@@ -1271,8 +1331,9 @@ fn emit_file_write_some(
             let wt2 = fb.ins().load(types::I64, flags, st, H_WRITTEN_TOTAL);
             let _t71 = fb.ins().uextend(types::I64, clamped);
             let _t70 = fb.ins().iadd(wt2, _t71);
+            let wt_keep = fb.ins().select(is_xfer, wt_before, _t70);
 
-            fb.ins().store(flags, _t70, st, H_WRITTEN_TOTAL);
+            fb.ins().store(flags, wt_keep, st, H_WRITTEN_TOTAL);
             let _t72 = i32v(fb, 0);
 
             fb.ins().store(flags, _t72, st, H_LAST_OS_ERROR);

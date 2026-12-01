@@ -1,55 +1,52 @@
 {
-  "last_covered_plan_id": 1108,
-  "timestamp": "2026-12-01T08:45:32Z",
-  "covered_commit": "e0b30945bc7c5ed9f71bac2b5b857d4d962ee347",
+  "last_covered_plan_id": 1180,
+  "timestamp": "2026-12-02T02:51:00Z",
+  "covered_commit": "b267cf959bb5075cb48fb4fe000b0c276f93ae07",
   "command": "cargo t all --prepare-only --out <prep>; cargo t all --run-prepared <prep>/prepared.json --out <run>",
   "legs": [
     "language-fixed-groups"
   ],
   "counts": {
-    "PASS": 30,
-    "FAIL": 3,
+    "PASS": 29,
+    "FAIL": 4,
     "NOT_APPLICABLE": 3,
-    "executed_atomic_items": 3028,
+    "executed_atomic_items": 3026,
     "invocations": 36
   },
   "preparation": {
-    "command": "cargo t all --prepare-only (second attempt, incremental; --out plan-1108/v06b-batch/prep)",
+    "command": "cargo t all --prepare-only --out <TEMP>/plan1180-gates/batch-prep",
     "exit": 0,
-    "wall_seconds": 31,
+    "wall_seconds": 294,
     "invocations": 36,
-    "first_attempt": "prepare exit 0 in 576 s (cold archive build), then --run-prepared refused with PREPARATION_REQUIRED: source/input state changed since preparation: another session landed on master (2aef5b188f -> e0b30945bc) during the preparation; re-prepared on the new tip",
-    "occupancy": "both attempts started with 0 cargo/rustc/nextest/link processes (waited 0 s). Main checkout carried other sessions' uncommitted docs-only changes (docs/design/**, docs/plans/**), untouched."
+    "first_attempt": "first attempt failed at 253 s with OS error 112 (D: drive 0 bytes free); retried after D: freed to 51.71 GB -> exit 0 in 294 s",
+    "occupancy": "waited 1 s until 0 cargo/rustc/nextest/link/cl processes before starting."
   },
   "execution": {
     "exit": 1,
-    "wall_seconds": 203,
-    "driver_wall_seconds": 201.5,
-    "results": "D:/autostack/plan-artifacts/plan-1108/v06b-batch/run/results.json (scratch, deleted at PLAN-1108 merge)",
-    "results_sha256": "3c6facf8e0b4b025cfbb710ed0bcaccd50c9aebee73b0239f0a27806d9fdefc1",
-    "source_state": "f2659fa5b09bbd92023976f285fbf4084b005e3d93e82f90b3bf6d8413a605a5",
-    "prepared_source_state": "f2659fa5b09bbd92023976f285fbf4084b005e3d93e82f90b3bf6d8413a605a5",
-    "config_sha256": "04d6c3191a613fe9a07a3c8194dfc296ea087de1bd25eb236712d23c5b21ced8",
+    "wall_seconds": 286,
+    "driver_wall_seconds": 283.96,
+    "results": "<TEMP>/plan1180-gates/batch-run/results.json (temporary, deleted after folding)",
+    "results_sha256": "6b3906b1d9ff69f12c94c4cd71db6c36009bc1a11ff29ac86e11ae682f93659b",
+    "source_state": "30a86d4e3aa42c69932c51d2e0ae562a3be0cd3c0b837d1dc539695102cfc1e7",
+    "prepared_source_state": "30a86d4e3aa42c69932c51d2e0ae562a3be0cd3c0b837d1dc539695102cfc1e7",
+    "config_sha256": "919593e26765e9203fd7ae2025a71ae3fa58ba4ad1a6d8f1765b753c5c37b721",
     "discovery_complete": false,
-    "peak_job_bytes": 3114061824
+    "peak_job_bytes": 2659266560
   },
-  "trigger": "PLAN-1108 T-07 / AC-06 (explicit plan acceptance: one normal cargo t all on the main checkout after landing; PLAN-1108 also changed the batch driver itself).",
-  "attempts": [
-    "1: prepared 576 s, run refused (stale manifest, source moved during preparation); 2: prepared 31 s, ran 203 s (exit 1); read directly, no retry."
+  "trigger": "PLAN-1180 delivered (1180 % 10 == 0, due periodic batch regression on main checkout after covered_commit e0b30945bc).",
+  "new_reds": [
+    "auto-lang-core::stdlib_assembly::manifest::plan814_build_input_boundary::declared_path_deps_all_in_identity_sources — path deps missing from IDENTITY_SOURCE_CRATES (update build.rs): [\"auto-ace-session\"]. Unrelated to PLAN-1180; route to auto-ace-session / stdlib_assembly build.rs owner.",
+    "auto-tool-execution::exec_lifecycle::deadline_covers_blocked_stdin_with_unowned_holder — grandchild heartbeat never started within 2s under concurrent batch load; zero changes to auto-tool-execution in window e0b30945bc..b267cf959b."
   ],
-  "new_reds": [],
   "known_reds_seen": [
-    "auto-lang: read-only input discovery failed: vm-cache-inputs - tests::vm_file_tests::inventory_vm_cache_read_only panics at vm_file_tests.rs:198 (vm entry 17_cffi/001_strlen: canonical VM case legacy.17_cffi.001_strlen.strlen is absent). D-1148-02, baseline-red. The batch's former [WinError 2] for this group is gone: PLAN-1108 runs the inventory out of the verified archive.",
-    "auto-lang-core: same 11 atomic failures as the 1162/1150/1140/1126 receipts (aac_baseline v01-v06 identity pins for m2-certification.md and design 59; obligation_ledger p985_* x5 receipt pins for m2-numbers.md). Not a PLAN-1108 target.",
-    "auto-generation-core: same 5 plan988_byte_consumers failures (plan988_bytes_json_values / push_mutation / replace_assignment / typed_context / write_paths). Not a PLAN-1108 target."
+    "auto-lang: read-only input discovery failed: vm-cache-inputs (D-1148-02, same as 1108 receipt).",
+    "auto-lang-core: same 11 atomic pin failures as 1108 receipt (D-1108-03: aac_baseline v01-v06 + obligation_ledger p985_* x5).",
+    "auto-generation-core: same 5 plan988_byte_consumers failures as 1108 receipt (plan988_bytes_json_values / push_mutation / replace_assignment / typed_context / write_paths)."
   ],
   "notes": [
-    "NOT_APPLICABLE: aavm, a2r-actor-tests, auto-vm (original ignore/platform conditions).",
-    "cargo t all now selects 36 groups: ace-aac-bridge (the only ACE-domain group with all = true, PLAN-1051) is explicit-only again per the PLAN-898 ruling (PLAN-1108 G-05); no ACE group is part of the batch.",
-    "infra-meter and infra-fixed are PASS again (11 and 99 executed); the batch driver's prepared segments load the group's own nextest config file (auto-lang-core here) and the manifest binds its bytes (PLAN-1108).",
-    "Linux/WSL legs excluded by the 2026-11-14 Windows-host ruling.",
-    "UI/Man legs remain under their owners.",
-    "covered_commit is the tip the batch ran on (source_state f2659fa5...). master advanced afterwards (eb6c8a70ac at receipt time); commits after e0b30945bc are not covered by this run."
+    "NOT_APPLICABLE: aavm (130 excluded), a2r-actor-tests (17 excluded), auto-vm (original ignore/platform conditions).",
+    "Linux/WSL legs excluded by 2026-11-14 Windows-host ruling; UI/Man legs remain under their owners.",
+    "Companion PLAN-1180 affected ACE+stdlib fixed-group union (8 groups: ace-native, ace-stdlib, ace-av, ace-runtime, ace-a2x, ace-toolchain, stdlib, ace-abi) was run separately in the same closeout (results_sha256 cd18b1d5...; 34/34 PLAN-1180 cases ok; 1 fix-forward regression logged as D-1180-01 in KNOWN-DEBT-AND-RISKS.md)."
   ],
-  "verdict": "known-reds-only"
+  "verdict": "new-reds-attributed-unrelated-to-1180"
 }

@@ -25620,6 +25620,25 @@ impl<'a, 's> FnResolver<'a, 's> {
             }
             let mut arg = rargs.remove(0);
             retag_literal(&mut arg.value, sig.params[0]);
+            // PLAN-1174: a bare `None` passed to `module.global.set` for an
+            // `Option<T>` cell has no call-site expected type until here and
+            // defaulted to `Option<i32>`; retag payload-less `None` to the
+            // cell's declared `Option<T>` (never touching `Some(...)`).
+            if let VT::Variant(want_vi) = sig.params[0] {
+                if let RExprKind::VariantCtor {
+                    variant,
+                    disc: 1,
+                    payload: None,
+                } = &mut arg.value.kind
+                {
+                    if self.coll.variants[*variant].name == "Option"
+                        && self.coll.variants[want_vi].name == "Option"
+                    {
+                        *variant = want_vi;
+                        arg.value.vt = sig.params[0];
+                    }
+                }
+            }
             self.check_args(
                 &callee.name,
                 &sig.param_names,

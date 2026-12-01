@@ -247,6 +247,95 @@ A切片嵌入合同冻结（B-EMBED 实现/V 遵此，不另立）：
 B期登记（只登记不实施）：SHELL/AI/CODER/CODERS/EDIT/CLOSURE 各批输入/oracle/命令见
 §5/§6 原文；开工门=M2A-08 正式收据；OS 产品正文在 OS064。
 
+#### B期开工与 SHELL 诊断记录（2026-12-02，用户指令"982已归档，继续完成984"）
+
+**开工门核实**：M2A-08 成立（985 A批 phase fold 落主 `95c7fbad8`，985 自身登记
+`982-984-B` 解锁）；982/972/974/975/980/981/983/977 全部归档。语言树 resync 至
+master@`90a1e6b75`（零本计划代码改动）。**A 收据漂移复核**：fold 后 A 接口大改
+（`session_bridge`→`shell_bridge`、`ace_entry` +956、m2-build 新增 `rust_project.rs`），
+resync 后 `p984_embed` 4/4 仍绿（0.11–0.87s）——A 切片 fixture 无感，A 收据有效。
+ace-facade 组 133/134：红例 `p969_t02_console_lane_grants_and_capture` 在**主检出
+（纯 master）复放同红**＝969 控制台车道既有基线红，非本计划触面。
+
+**实施树**：auto-shell 权威树 `D:/autostack/.wt/lang-984/auto-shell`
+（分支 `plan-984-dev`，基面 main@`d84635e`；该仓无 AGENTS.md，沿 auto-lang 规约）；
+依赖兄弟 `auto-ai@2f60fb8` detached（仅解析 workspace）。auto-shell 以相对路径
+`../../../auto-lang`、`../../../auto-ai` 解析——组目录下即指向组内语言树，无链接。
+auto-shell 主检出带他会话 WIP（`editor_overlay/mod.rs`、`README.md`），不触碰。
+
+**084 交接证据在当前 master 重验**（V-B-SHELL 消费点）：`ace_script` 22/22 PASS
+（13.9s）；`ace_repl` 首放 4/5——红例 v03 为**脆弱断言**（真实控制台按列宽折行，
+auto-lang 侧诊断加长"in the session's declarations or saves around it"后折点落在
+`` (`u8`): `` 之前，子串匹配确定性失败，隔离复放同红＝主线既有红）；修为匹配前
+还原折行（判据内容不变）后 5/5 PASS（19.7s；v04 取消回收子进程本就通过）。
+`ash/Cargo.lock` 落后于语言主线（缺 `ace-session-host`/`auto-ace-session` 等），
+随构建刷新。auto-shell 提交 `bdea49d`。
+
+**36 个原示例脚本的 `av` 矩阵**（scope `av-matrix-probe.py`/`av-matrix.json`；两引擎
+各在隔离空目录运行，比对 exit/stdout/落盘文件）：**输出一致 1/36**，不一致 35/36
+（唯一一致者 `plugins/deploy-pack/smart/deploy/deploy.ash` 为插件片段）。即 084
+§8.4 的 **ACE-DIALECT-1**（"仓内示例脚本因此都跑不了；完整旧脚本兼容另行验收"）
+＝本批 V-B-SHELL"原脚本闭包/try/catch"的真实剩余工作，owner=auto-lang ACE 前端。
+
+最小复现核出的缺口（language profile，均为规范已定语言项或其推导边）：
+
+| # | 缺口 | 最小复现 | 现状 | 分母/规范身份 |
+|---|---|---|---|---|
+| G1 | 无类型函数里的裸 `return` | `fn f() { return }` | `source.unsupported`：要求返回类型标注（矩阵 21 例首因） | L-47 返回推导（963 T-08） |
+| G2 | `while` | `while i < 3 {}` | `source.unsupported`：不在本 profile（`for <条件>` 可用） | L-26 规范已定 |
+| G3 | 顶层调用脚本自带的 `main()` | `fn main(){…}\nmain()` | `source.duplicate`（不调用则正常）；顶层语句后再声明函数另有一条 `source.list-value-context` 失败路径，与 084 规范"函数声明可出现在顶层语句之后"不符 | 待定位 |
+| G4 | 返回/参数推不出 | 混合返回（`Int vs Void`）、无调用点约束的参数（Dyn 实参） | `source.inference` | 动态方言 vs 静态推导 |
+| G5 | Dyn 流入静态面 | `for d in system(…).lines()`、`for d in > ls …` | `source.iterate-scrutinee`（found `Dyn`/`list`） | 宿主回调返回车道 |
+
+**已确证的规范差异（非缺陷，须具名裁定后登记）**：`try/catch` 不接语言陷阱
+（除零）＝ACE 规范 `m2-control-effects`（语言 catch 只绑本帧词法错误，**不得**吞
+`Trap`/Resource/Cancelled/宿主拒绝）；旧引擎接得住＝已知旧差异。`--read-only` 下
+被拒命令：`av` exit 1 且后续不执行，默认引擎 exit 0 继续（084 §8.9 已记）。
+**漏登消费者**：`auto-shell/ash-gui/ash-server`（经 `auto_lang::vm::backend_abi`
+被 `auto run` merged 模式装载的 cdylib，执行链在宿主 UI 侧）在 980/OS064/
+`apps.manifest` 中**零登记**——B-CLOSURE-I 须追加具名批次，B-SHELL 只做映射。
+
+**G1/G2 修复（2026-12-02，语言树 `.wt/lang-984/auto-lang`，检查点提交 `0660ba2037`
+@plan-984-dev；固定组门待跑，未合入）**
+
+- **G1 无值 `return`**：真因在语法层——共享语法 `auto-source.at` 的 `return-stmt`
+  要求 `return` 后必有表达式，裸 `return` 先产生解析错误节点，错误诊断游走器从
+  `fn` 关键字重新起步、撞上"无返回标注"分支，报出误导性的"函数需要返回类型标注"。
+  修法（沿既有先例、不改既有 profile）：①语法新增 `return-bare-stmt { return }`，
+  仅 `[auto, auto-packages]` 开放，`stmt` 分派的门控备选置于通用规则之后承接其
+  不匹配之形；**规则定义放在规则区段末尾**（见下"语法身份"）；②两套投影器
+  （`cst/project.rs`、`syntax-core/projection_engine.rs`）把裸 `return` 投影为空元组
+  值位的 `Stmt::Return`（聚合面生成器的空返回同形标记），规则种类以 `rk_opt` 登记；
+  ③`infer.rs`：空元组返回贡献 `Void` 且不计入"有返回值"；④`resolve.rs` 的
+  aggregates 分支（Auto 面实际走的分支）：裸 `return` 经 `emit_return_to_out(None)`
+  返回 Unit。语义：返回全为裸 `return` 的函数＝无结果函数；裸与带值混用保持既有
+  具名拒绝 `source.inference`（冲突）；声明了结果类型的函数里裸 `return`＝具名
+  `source.type-mismatch`；脚本顶层裸 `return` 仍 `source.entry-top-return`。
+  永久用例 `crates/auto-lang-ace-host/tests/p984_shell_dialect.rs`（经公开车道
+  `run_shell_script`）。
+- **G2 `while`**（L-26 规范已定）：语法门 `while-stmt` 与语句分派补 `auto,
+  auto-packages`（条件位同 for-cond 的 `condition-expr`）；`cst/project.rs` 两处
+  拒绝门各加"非 Auto 面"条件，其余 scalar-or-wider 面的具名拒绝原样保留。
+  `for <条件>` 本就降为同一 `Stmt::While`，降级器复用。对照用例在
+  `core/tests/cases/scalar_source.rs`（scalar 面仍拒 `while`、`for <条件>` 不变）。
+- **语法身份（逐 profile 实测，scope `p984-grammar-ids{,-base}.txt`）**：新规则定义
+  若插在既有规则之间，会挪动全部规则的位置，14 个冻结 profile 的语法 ID 全部漂移
+  （违反"门控新增不改动邻居"的约定）；定义移到规则区段末尾后，**除 Auto 外全部与
+  master 逐字节一致**。附带发现：`p981_grammar_ids_match_the_recorded_frozen_values`
+  与 `p981_age_package_grammar_id_is_frozen` 在 master 上本就红（Closures/
+  Aggregates/Scheduler/AgeComponent 及 AgePackage 的记录值未随近期改动重基线）。
+- **auto-shell 侧同步**：`docs/specs/script-runtime.md` §7 方言表（`while` 与无值
+  `return` 移入可用）与 084 两条以 `while` 为"profile 外构造"范例的用例已改写
+  （`.wt/lang-984/auto-shell` 工作区，未提交；实测结果见§9）。
+- **矩阵（G1 后实测，`av-matrix-g1.json`）**：输出一致仍 1/36，但失败分布前移——
+  原 21 例"返回标注"中 10 例越过该墙撞到 `main()` 重复声明（3→11 例）；余下 14 例
+  报错行指向含 `while` 的 `main` 体（同属误标的解析错误，G2 预期清除其中大部分；
+  G2 后矩阵待 `ash` 重建后重跑）。
+
+**待用户裁定（阻塞 B-SHELL 后续，见§10）**：G3 `fn main(){…}`+顶层 `main()` 惯用法
+与 PLAN-862 入口矩阵的具名拒绝 `source.entry-ambiguous` 冲突；G4/G5 动态方言
+（裸/带值混合返回、Dyn 实参的无类型参数、Dyn 迭代）是静态类型 profile 的语义边界。
+
 各批I的有界决定门：用该批最小真实正例、同类型非法近邻、一次失败后恢复跑最长producer→consumer链；仅对未决策略比较适用实现再冻结接口，不拿日历/语法深度缩范围。资源由session持候选、generation持已发布产物、在途pin持旧代，last-owner释放；错误/取消/late不得覆盖CURRENT。继承原预算/平台条件，新增资源单位/上限/超限分类在本批I冻结并有边界反例，改变承诺先修合同。
 
 ### 具体输入、类型/代码设计与旧用例映射（2026-11-12，r8当前）
@@ -491,6 +580,28 @@ B收口：所有B work、原全产品/组合及A证据适用性齐→原全包�
 
 ## 9. 复审记录
 
+stage: work | PLAN-984 | r10 | 2026-12-02 | outcome: **waiting**（B-SHELL 进行中，未完成：G1/G2 已闭并提交检查点；G3–G5 待用户裁定） | worktree: auto-lang `D:/autostack/.wt/lang-984/auto-lang`@plan-984-dev（基面 resync 至 master@90a1e6b75；检查点 **0660ba2037**，树 clean）+ auto-shell `D:/autostack/.wt/lang-984/auto-shell`@plan-984-dev（基面 main@d84635e；`bdea49d`+**01d67e4**，树 clean）+ 依赖兄弟 auto-ai@2f60fb8 detached | task_ids: B-SHELL-I/V（进行中，不勾选） | scope: `D:/autostack/plan-artifacts/plan-984/`（owner=本链；consumer/embed-consumer 源+assets、run-sdk-legs.sh、av-matrix-probe.py 与矩阵 JSON、g12-* 与 shell-* 收据日志、`bin/ash-g12.exe`＝语言树 0660ba2037 构建的 ash 可删缓存 81MB；各 target 树已清） | evidence: §5"B期开工与 SHELL 诊断记录"及其 G1/G2 段；矩阵 `av-matrix.json`（修前）/`-g1`/`-g12` | dependency_revisions: M2A-08@95c7fbad8 成立；982/972/974/975/977/980/981/983 归档 | blockers: 见§10 三项裁定 | next: user（裁定后继续 B-SHELL-I/V：闭合剩余缺口→固定组并集门→B-SHELL-R）
+
+stage: goal | plan_id: PLAN-984 | plan_revision: r10 | round: 1 | from: user("982已归档，继续完成984") | to: user | status: executing | outcome: waiting | worktree: 同上 | commit: auto-lang 0660ba2037 / auto-shell 01d67e4 | next: user——§10 裁定（入口矩阵 / 动态方言 / 后四批的推进方式）
+
+本轮会话测试模块表（test-discipline 2026-11-14）：
+
+| 测试模块/实际范围 | 结果与执行数 | 准备/构建 | 运行 | 备注 |
+|---|---|---|---|---|
+| 语言树 `cargo nextest -p auto-lang-ace-host --test p984_shell_dialect`（新） | 9/9 PASS（0.05–0.14s/例） | 冷 ~2m（根 debug 树被清后重建 1m50s） | 0.16s | 结构调整后复跑同绿 |
+| 语言树 ACE workspace `cargo nextest run -p ace-core -E …`（新 scalar 对照 + 正向语料） | 3/3 PASS（0.06–0.08s） | 增量 | 0.09s | |
+| 语言树 ACE workspace 直接 nextest（ace-core/syntax-core/syntax-runtime/syntax-grammar/source-query/av/av-core/lowering，`--lib --tests`） | 3675 例：3640 过 / 35 红 / 2 跳 | 含于 13m17s | 626.0s | **非正式固定组门**（未带组过滤、工具未准备）；35 红归因见下 |
+| 语言树 `cargo t` 固定组并集（ace-source/ace-syntax/case-…927/929/ace-av/ace-facade） | **未执行**（PREPARE 一次成功 23m55s 后因我在其运行期间删除根 debug 树致清单失效；重备报"prepared tool artifact missing"且未重建；随后磁盘 7–13G 可用） | — | — | **待跑** |
+| auto-shell `cargo test -p ash --test ace_script` | 首放 22/22（13.9s）；语言改动后 20/22，2 红为我改写用例的旧预期，修正后的三处预期用同一 `ash.exe` 直接实测核对 | 冷 ~25m（首次）/5m17s（重建） | 13.1s | 整套完整重跑待下次构建 |
+| auto-shell `cargo test -p ash --test ace_repl` | 首放 4/5→修折行断言后 5/5（19.7s） | 同上 | 19.7s | v03/v04 |
+| auto-shell `cargo test -p auto-shell`（V-B-SHELL 点名命令） | 759 过 / 1 红（`test_auto_expression_execution`，084 归档收据登记的同一既有红）+ 集成目标全绿 | 同上 | 4.8s+ | |
+| 36 示例 av 矩阵（两引擎各一遍，隔离空目录） | 一致 1/36（修前、G1 后、G1+G2 后三次） | — | ~1–2m/次 | 分布变化见§5 |
+| 主检出基线复放 `p969_t02_console_lane_grants_and_capture` | 红 | 暖 | 0.05s | 969 既有基线红 |
+
+直接 nextest 的 35 红归因：`::performance::*` 5（裁定不在常规集合）；需准备车道的工具/提供者 20（py_lane 7、c_provider 8、import_fixture 5："prepared provider closure missing"）；基线红 8（以 master 语法文件复放同红：语法 ID 守卫 2、p1072、packages_reject_private_access、age_package_legacy_list、p1100/p1101、p107_chart）；负载抖动 2（v02_d06、bstr_1064 隔离重放 PASS）。局限：基线复放只回退了语法文件，我的 infer/resolve/投影改动仍在位——这 8 例的断言内容（语法 ID、AGE widget 类型、多段路径拒绝码）与返回/循环逻辑无交集，据内容判定。
+
+新增永久用例：`p984_shell_dialect.rs` 9 例（裸 return 提前退出/独占一行/与带值混用具名冲突/声明结果类型时具名不符/带值 return 不变/脚本顶层拒绝/while 与 for <条件> 等价/逐轮重判/循环内裸 return 离环）；`scalar_source.rs` 2 例（scalar 面仍拒 while、for <条件> 不变）。全部 ≤0.15s。
+
 ### 2026-11-17 CONFIG-ACE-B规划交接（r11；非实施验收）
 
 stage: new/revision | outcome: pass（规划合同预检） | 本轮用户仅授权补承接/设计/接口/验收及排程；未work/建树/运行测试/探针/构建/合入/归档/派agent。GAP-982-CONFIG-ACE由982原B-CONFIG两仓端到端承接，能力本身保持未实现；本包按§5–8现任务生产或接收，不新增Plan/任务，不改已验A收据。下一步须未来实施指令，982先B-CONFIG-I全链前探/接口与原输入冻结，再V→独立R→正式phase交接；其他owner按所用正式来源接。
@@ -565,3 +676,40 @@ stage: work | PLAN-984 | r10 | 2026-11-17 | outcome: pass（A批：T-01 + B-EMBE
 Godot是否属于本次M2、是否等Godot环境已由用户明确：不属于、不等待。生产TS闭包由原T-01/实际consumer冻结，规范允许的合法构造不得因没Demo而省略；独立TS额外产品面不自动纳入。本轮不要求再次裁定相同目标范围。
 
 未决接口/工具与源码/Spec差额由具体批次I有界决定；当前批次已具名，不再把拆分推迟给总T-01。959新增consumer须追加有owner/原模式/命令/oracle的批次或当地Plan，逐AC迁移后再实施；不可读项保持阻签。后续实施须用户指令，本轮仅规划。
+
+### B期待裁定（2026-12-02，B-SHELL 诊断后；未裁定不继续实现）
+
+**背景**：36 个 ash 原示例脚本在 `av` 车道上当前输出一致 1/36。已闭两项语言缺口（无值
+`return`、`while`），余下 35 例全部落在下列需要裁定的边界上。auto-lang 的改动是检查点
+提交（未合入），auto-shell 侧同步了规范与用例。
+
+**裁定 1（G3，影响 12 例）——`fn main(){…}` + 顶层 `main()` 惯用法与入口矩阵**。
+ACE 的入口矩阵（[source-entry-unit.md](../specs/auto-ac/source-entry-unit.md)，PLAN-862
+冻结合同）规定"声明 main + 顶层语句并存"是具名拒绝 `source.entry-ambiguous`（Auto 面上
+实际先报通用 `source.duplicate`）。原示例脚本普遍写 `fn main() { … }
+
+main()`（为了能
+用 `return` 提前退出）。可选：
+- (a) 修订入口合同：Auto 语言面上两者并存时，顶层语句序列是入口、声明的 `fn main` 是
+  普通函数（语义无歧义；需为入口与同名函数定 def id 规则，属 862 合同的规范增量）；
+- (b) 合同不动，由 ash 在交给 ACE 前改写脚本（重命名用户的 `main` 及其调用点）——
+  宿主侧兼容垫，诊断里会出现改名后的函数名；
+- (c) 合同不动、不改写：这些脚本判为 ACE 不接受（缩减 B-SHELL 的原脚本验收面，须明示）。
+
+**裁定 2（G4/G5，影响 12+3 例）——动态方言与静态类型 profile**。失败形态：同一函数里
+裸 `return` 与 `return n` 混用（`Int vs Void` 冲突）；无类型参数只接到 Dyn 实参
+（"no call site constrains it"）；对 Dyn 值迭代（`for d in system(…).lines()`、
+`for d in > ls …`）；`system(i32)` 无重载。这是 shell 脚本的动态类型本性与 language
+profile 的推导式静态类型之差，属语言能力设计（964 的动态域是各自显式前门，不在本
+车道）。可选：(a) 为 shell 车道设计并实现一个动态类型层（新语言切片，量级远大于本批
+三个任务行）；(b) 保持静态类型，把这些形态登记为具名不支持并调整验收口径；(c) 先只做
+其中可局部闭合的部分（例如 Dyn 迭代），其余具名挂起。
+
+**裁定 3——其余四批（AI/CODER/CODERS/EDIT）如何推进**。其前置已满足，可开工；但同类
+问题预计更大（coder 用 str/env/fs/HTTP/模板，edit 是 AutoUI 多文件 store）。另有两项
+登记：`auto-shell/ash-gui/ash-server` 是漏登消费者（980/OS064/`apps.manifest` 零登记，
+经 `backend_abi` 被旧宿主 UI 装载），需指定归属批次；auto-coder 主检出带 1246 项生成物
+WIP，开工前需其属主处置。
+
+**环境事实（供安排）**：D 盘本轮多次逼近写满（最低 7G），本计划各构建树已清；`cargo t`
+的准备清单在根 debug 树被删后失效且重备不自动重建——固定组并集门需在磁盘充裕时重跑。

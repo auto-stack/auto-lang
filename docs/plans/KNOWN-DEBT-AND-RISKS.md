@@ -134,13 +134,13 @@ PLAN-1051 的 `a2849cf3d6` 为 `ace-aac-bridge` 设置 `all = true`。在主检�
   M0-CLOSE 子门按 roadmap 恢复。1023 仍 archived，原收据保留。
 - **历史事实（2026-11-19 登记，保留）**：`AceStateEngine::dispatch_impl`追加ops后`refresh`汇总历史并调用场景观察链重新编译/执行；1023对象常驻、外层loads/dispatch_log与最终3/7结果不能证明内部只执行新事件。旧负控主要覆盖外部重装，漏掉同owner内重放。
 
-## GAP-982-CONFIG-ACE — B已明确承接，能力尚未实现（2026-11-17）
+## GAP-982-CONFIG-ACE — ACE 配置文档求值引擎（CLOSED，2026-12-02 PLAN-982 收口）
+
+- **关闭记录**：[PLAN-982](archive/982-ace-m2-man-gen.md) B-CONFIG-I/V/R（lang `0b6d3198d`、man `39bc016` 及后续 round 96/110/114/127，四轮独立复审 PASS）端到端交付配置文档求值：`SourceProfile::ConfigDocument` 单入口投影、`av-core` 会话化文档构建器、`auto-lang-ace-host` 真桥与 `auto-man-runtime::config_engine` 四读点消费；九行 V-CFG + 145 份真实 `pac.at` 0 分歧 + `plan982_ace_config_b` (`engine=av`, `legacy_dispatch=0`) 通过；规范已沉淀于 `docs/specs/ace-migration/config-document-evaluation.md`。以下保留 2026-11-17 原规划记录供追溯。
 
 | 事实/原义务 | 唯一owner与具体任务 | 关闭条件/执行边界 |
 |---|---|---|
-| 982 route C已交A仍用SDK指定legacy配置owner；ACE当前无配置文档profile/运行入口/owned文档公开面，不能据969归档推断已迁移。 | [982/B-CONFIG-I/V/R](982-ace-m2-man-gen.md)两仓端到端：语法/全程序投影/AV文档值与累积原语、SDK/Host、Man真实消费；原T-06可先CONFIG phase fold。不新立Plan，不重开969/979，不等待完整1068。 | [设计九Case/四AC](../design/ace-config-document-evaluation.md)及原完整CONFIG分母真实通过→独立R→正式IF-982-CONFIG-ACE，后继consumer闭环；982全包原产品任务/final齐才归档。无fallback、失败不写state/lock、修复下一读/冷身份/精确类型与资源均须实际验证。 |
-
-本次仅关闭“无人承接”的规划缺口，**不把能力债项标closed**；985 B滚动接收，986/987保安装/退役义务。M2A-08及A route C历史不变。本轮不实施/运行/派agent。
+| 982 route C已交A仍用SDK指定legacy配置owner；ACE当前无配置文档profile/运行入口/owned文档公开面，不能据969归档推断已迁移。 | [982/B-CONFIG-I/V/R](archive/982-ace-m2-man-gen.md)两仓端到端：语法/全程序投影/AV文档值与累积原语、SDK/Host、Man真实消费；原T-06可先CONFIG phase fold。不新立Plan，不重开969/979，不等待完整1068。 | [设计九Case/四AC](../design/ace-config-document-evaluation.md)及原完整CONFIG分母真实通过→独立R→正式IF-982-CONFIG-ACE，后继consumer闭环；982全包原产品任务/final齐才归档。无fallback、失败不写state/lock、修复下一读/冷身份/精确类型与资源均须实际验证。 |
 
 ## D-1070-01 — 9 处 canonical Spec 仍以 `mir_verify.rs` 文件路径指向已目录化模块（2026-11-17 PLAN-1070 复审登记，文档后续）
 
@@ -6505,8 +6505,9 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   元素型退化为 `Dyn`。运行期 `mn_coll_*` 本来能存 `Dyn`（列表节点就是 Cell 数组），
   **阻碍在状态根的宿主值模型**：`acmod_state::layout` 只给 scalar/`str`/record 元素建描述符，
   `dyn` 元素没有可发布的 host 值型（与 D-1097-14 的"动态行列表载体"同族）。
-- **归口**：[1175](1175-ac-w2-dyn-state-and-text-readback.md)。状态根布局的元素描述符须核能否为 `dyn` 元素给出具名宿主值型（参考 D-1097-14 的相邻边界），
+- **归口**：[1175](archive/1175-ac-w2-dyn-state-and-text-readback.md)。状态根布局的元素描述符须核能否为 `dyn` 元素给出具名宿主值型（参考 D-1097-14 的相邻边界），
   要么按合同具名排除该页。前者是能力面，需单独排期；当前无已立项计划。
+- **1175 交付（2026-12-02）**：`List<Dyn>`/`List<Object>` 状态根 JSON UTF-8 读回（`mn_json_stringify_cell` + `acmod_state.rs` + AutoUI `ace_ac_guest.rs`）与 `Dyn` `TextDisplay`（`mn_json_display` + `lower.rs` reason 34）已落主（`auto-lang@740ef62e2e`、`auto-ui@a77bf137`）。**031-paint** AC 入口 `exit=0`（`engine=ac`、`errors=[]`、`applies=13`、27 槽全读回，D-1097-25 关闭）；**028-launcher** 越过 `dyn` 列表元素拒门，推进至 `PaletteItemsRow.keywords (List<Str>)` 嵌套列表字段（D-1175-01）。
 - **关闭条件**：028 越过该拒绝并在 WAVE2 里转绿（或按合同具名排除并记录理由）；有定向用例。
 
 ## D-1097-27 — store 的裸 `[]` 与 `?T` model 字段被 store 投影拒（017/021；OPEN，2026-12-01 PLAN-1097 r39，r40 更正归因）
@@ -6527,7 +6528,8 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   该页仍会停在 `http.client/1`（PLAN-1172 B 层），与 032/025 同族。
 - **为什么本轮没有直接修**：裸 `[]` 若归成 `List<dyn>` 会**放宽元素型**，与 T-03b P-03
   "不放宽为 `dyn`"冲突；`?T` 是否进 W2 分母也无依据。属合同边界。
-- **归口**：[1174](1174-ac-w2-store-field-projection.md) 承接可选记录和无型列表的 store 投影；017 原页另取 1172 HTTP 正式来源。
+- **归口**：[1174](archive/1174-ac-w2-store-field-projection.md) 承接可选记录和无型列表的 store 投影；017 原页另取 1172 HTTP 正式来源。
+- **1174 交付（2026-12-02）**：Store 裸列表唯一元素型推导（`age_component.rs::infer_bare_list_fields` + AutoUI `ace_back_api::project_store_http_lists`）、`?Record` 状态根 `Option<T>` 载体与 0/1 读回（`age_component.rs` + `resolve.rs` + `emit.rs` + `lower.rs` + `acmod_state.rs`）、以及 `DynIs` `uextend(I32)` 修复全部落主（`auto-lang@40269f7374`、`auto-ui@4977f40e`）。017/018 清除 `field st_* is []`（推进至 `try/catch` `mn.invoke`，D-1174-01）；021 清除 `?Article` 并构建出完整 AC PE DLL（推进至 10 字载荷帧上限 `St_AddPost`，D-1174-02）。
 - **关闭条件**：017/021 越过该拒并复验（017 还需 B 层），或按合同具名排除并记录理由；有定向用例。
 
 ## D-1097-25 — `native text display requires an integer input`（031-paint 当前首错；OPEN，2026-12-01 PLAN-1097 r76）
@@ -6546,8 +6548,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   运行期没有可直接用的帮助函数（`mn_coll_str_to_owned`/`mn_coll_str_copy` 都只认 `TEXT` 节点，
   `mn_coll_dyn_take` 要求精确的 4-word 类型描述符）。这与 **D-1097-24**（状态根 `dyn` 元素没有
   宿主值型）是同一个能力面：**dyn 元素的具名值型/读取桥**。
-- **归口（合并）**：与 D-1097-24 一起由 [1175](1175-ac-w2-dyn-state-and-text-readback.md) 处理，
-  当前无已立项计划。不能按"小改"处理。
+- **归口（合并）**：与 D-1097-24 一起由 [1175](archive/1175-ac-w2-dyn-state-and-text-readback.md) 处理（**已关闭 2026-12-02**：`mn_json_display` + `lower.rs` `MirType::Dyn` 臂交付，031-paint AC `--source` 实跑 `exit=0`，`engine=ac`、`errors=[]`）。
 - **关闭条件**：031 越过该处并复验；有定向用例（dyn 元素读入文本叶）。
 
 ## D-1097-21 — 从借用的记录形参取 `str` 字段被 lowering 拒（**已关闭 2026-12-01：PLAN-1170 T-05 已修**）
@@ -7161,34 +7162,44 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 
 
 
-## D-1147-03 — 带期限的 I/O 与发布事务取消（OPEN，2026-12-01 PLAN-1147 T-11 复审登记）
+## D-1147-03 — 带期限的 I/O 与发布事务取消（CLOSED，2026-12-02 PLAN-1180 交付 `ba3dd8e1e7`）
 
 - **现象**：`-10` 只表示"暂未就绪"（静默窗），文件与网络读没有调用方期限，Auto 层看不到取消（只表现为整次运行终止）；因此 AC-02 要求的"暂未就绪/超时/取消/I/O 错误/不支持"五态里，超时与取消两态不可区分，"发布前取消保住目标并清理 staging、发布成功后迟到取消按已提交处理"也没有实现载体。
 - **候选项**（详见计划 §10 T-04 决策记录）：(A) 新增 `platform.cancel.poll.v1` 并给被取消操作一个与旧码不同的具名状态；(B) 新增带调用方期限的读写（超时返回 `-11`），取消维持运行终止语义；(C) 规范裁定取消只在宿主层可观察，Auto 层只需区分暂未就绪/超时/I/O 错误。
 - **裁定**：选 B。带期限的读写用单调时钟绝对期限，重试复用同一截止点。暂未就绪仍为 `-10`，期限到期为 `-11`，I/O 错误和不支持沿原码区分。宿主取消仍表现为本次运行的具名终态。历史异步句柄的取消合同沿原规范。
-- **owner**：[PLAN-1180 T-03/T-05](1180-m2-ac-network-and-transfer-completion.md) 的流式 I/O 与传输事务交付，按 AV/AC/A2R/A2PY 对应实现接线。宿主或执行器负责运行结束后仍需要完成的 staging 清理。
+- **owner**：[PLAN-1180 T-03/T-05](archive/1180-m2-ac-network-and-transfer-completion.md) 的流式 I/O 与传输事务交付，按 AV/AC/A2R/A2PY 对应实现接线。宿主或执行器负责运行结束后仍需要完成的 staging 清理。
 - **关闭条件**：慢源及分块读写测得暂未就绪、到期和 I/O 错误各自的终态；逾期重试不能刷新截止点。提交前取消保留旧目标，等待在途写结束并清理 staging，清理失败报告可追踪路径。原子发布成功后的迟到取消保留已提交结果。到期与取消均有独立时序用例及资源回收证据。
+- **关闭实证（2026-12-02，PLAN-1180 `ba3dd8e1e7`）**：四端（AV/AC 真实 PE/A2R 真 `rustc`/A2PY 真 Python）交付 `file_{read,write}_some_deadline`、`net_tcp_{read_into,write_region}_deadline`、`file_stage_register_w16` 与 `bytestream.copy_stream_deadline`/`http.download_deadline`；`deadline_cancel_1180`（10/10）与 `ac_http_1180` V-03/V-04（2/2）全过，慢 TCP/真命名管道/慢 sink/HTTP 期限 `-11` 与提交前后取消及受控清理失败报路径（AV Win32 err 32、AC/A2R/A2PY `staging.cleanup-failed`）均已验证。
 
-## D-1147-01 — HostConsole 前门拒绝模块 `use`，console 车道两条 TCP 诊断用例红（OPEN，2026-12-01 PLAN-1147 T-10 回放登记，基面既有）
+## D-1147-01 — HostConsole 前门拒绝模块 `use`，console 车道两条 TCP 诊断用例红（CLOSED，2026-12-02 PLAN-1180 T-06 交付 `ba3dd8e1e7`）
 
 - **现象**：`io_seam_1147_av_console_lane_tcp_region_roundtrip` 与 `io_seam_1147_ac_console_lane_controls` 在 `ace_av::console_host::compile` 处报 ``source.syntax: expected statement, found `use` ``（stage text），来自前门准入的 Scalar profile 扫描；探针 `tcp_raw_src` 首行是 `use std.time.sleep_ms`（T-05 为非阻塞读重试加的），而 console 前门不接受模块导入。
 - **已排除**：把 HTTP 模块临时放回常驻 sys 集后两条仍红；`io_seam_1147.rs` 自 `c0ec7035f4` 起未改动，core 的 `adapter.rs`/`cst/project.rs`/grammar 在同期无提交。故与 T-09/T-10 的改动无关，是 T-05 探针与 console 前门 profile 的既存冲突。
-- **owner**：console 车道维护者 / 1147 T-05 探针作者，在 [PLAN-1180 T-06](1180-m2-ac-network-and-transfer-completion.md) 跟踪两例处置。
+- **owner**：console 车道维护者 / 1147 T-05 探针作者，在 [PLAN-1180 T-06](archive/1180-m2-ac-network-and-transfer-completion.md) 跟踪两例处置。
 - **关闭条件**：两条用例按预期通过（AV 侧 exit 6、AC 侧 `native.net-unsupported`），或按裁定把 console TCP 诊断从用例中移除并具名说明。AC 普通车道网络体归 D-1147-04。
+- **关闭实证（2026-12-02，PLAN-1180 `ba3dd8e1e7`）**：`tcp_raw_src` 改用内置 `sleep_ms` 平台原语并在 `net_grants()` 补入 `platform.clock`，保留全部 TCP 字节与关闭断言；冻结提交复跑 `io_seam_1147_av_console_lane_tcp_region_roundtrip`（0.246s PASS exit 6）与 `io_seam_1147_ac_console_lane_controls`（1.677s PASS `native.net-unsupported`）双绿。
 
-## D-1147-02 — 传输预算的读侧按“请求量”计费，等于/大于交付字节（OPEN，2026-12-01 PLAN-1147 T-09 登记）
+## D-1147-02 — 传输预算的读侧按“请求量”计费，等于/大于交付字节（OPEN，2026-12-01 PLAN-1147 T-09 登记；2026-12-02 PLAN-1180 T-04 回归已核）
 
 - **现象**：`platform_io.rs::transfer_charge` 在 net 读点按**请求长度**记账，一次 `read` 请求 4096 而只交付 58 字节时，`transfer_stat(2)` 仍记 4096。该次差额为 4038，单次差额受请求窗口约束，多次短读或已计费的重试会累积。
-- **判定**：这是保守计费（上限不会低估 I/O 量），T-09 用例据此断言 `net ≥ head+body` 且差额 ≤ 8192，不改为按交付字节计。
-- **owner**：平台 I/O 账本维护者。[PLAN-1180 T-04](1180-m2-ac-network-and-transfer-completion.md) 验证现行计费合同。
+- **判定**：这是保守计费（上限不会低估 I/O 量），T-09 用例据此断言 `net ≥ head+body` 且差额 ≤ 8192，不改为按交付字节计。**PLAN-1180 T-04（`ba3dd8e1e7`）实证复核**：`v05_1180_d1147_02_short_read_and_retry_billing_av` 实测分段短读+`-10` 重试累积 `slack=12529` 字节且收据精确记头/体/载荷，`v05_1180_d1147_02_tight_budget_refuses_dispatch_av` 验证 4096 紧限额在读派发前以 `-9`（91409）拒出；维持现行合同 OPEN，等待精确 wire 计费的另案触发条件。
+- **owner**：平台 I/O 账本维护者。[PLAN-1180 T-04](archive/1180-m2-ac-network-and-transfer-completion.md) 已完成现行计费合同回归。
 - **关闭条件**：若将来要求 wire 精确账，改为按实际交付记账并同时提供“请求量”指标；关闭前保持现状与现有断言。
 
-## D-1147-04 — AC 普通车道的 WinSock 链接与导入审计（OPEN，2026-12-01 PLAN-1147 后继）
+## D-1147-04 — AC 普通车道的 WinSock 链接与导入审计（CLOSED，2026-12-02 PLAN-1180 交付 `ba3dd8e1e7`）
 
 - **现象**：同一普通包的授权文件正控已在真实 Windows PE 上通过。网络 shim 未接入该路由，现行 PE 导入审计会拒绝 `ws2_32.dll`。诊断和基面见 [1147 §9](archive/1147-m2-byte-buffers-stream-io-file-transfer.md)。
 - **裁定**：选 (a)。只有实际可达且已显式授权的网络平台调用才选择普通 AC 的网络链接与审计策略。由链接后的真实 PE 核定 `ws2_32.dll` 所需的最小实名符号集，按既有审计纪律拒绝额外 DLL、符号和序号导入。默认及仅文件路由继续使用原策略。
-- **owner**：[PLAN-1180 T-02/T-05](1180-m2-ac-network-and-transfer-completion.md) 的普通 AC 平台 I/O 生产方。同一普通工程验收文件与网络体，console 归 D-1147-01 的诊断用例。
+- **owner**：[PLAN-1180 T-02/T-05](archive/1180-m2-ac-network-and-transfer-completion.md) 的普通 AC 平台 I/O 生产方。同一普通工程验收文件与网络体，console 归 D-1147-01 的诊断用例。
 - **关闭条件**：同一普通包在明确授权下构建并审计真实 PE，先通过 TCP 回环，再验证 1147 的同源 HTTP 下载、续传、上传和提交失败负例。无授权或仅文件授权时在执行前拒绝网络能力，未使用的声明不扩大导入集，额外 WinSock 符号触发审计失败。归档时将实际支持范围写进 stdlib 规范。
+- **关闭实证（2026-12-02，PLAN-1180 `ba3dd8e1e7`）**：`ace-collections-runtime/src/{pio_1147,pio_net}.rs` 通过 `raw-dylib` 实名导入 13 个最小客户端 `ws2_32.dll` 符号（无序号导入），`closures_driver.rs` 按可达且受权网络调用自动选 `audit_ordinary_net_pe_imports` / `audit_ordinary_pe_imports`；`ac_net_1180`（2/2）、`ac_http_1180`（5/5）与 `platform_io::plan1180_pe_audit_tests`（实链 `WSASocketW` 禁止符号与 SDK `bind` 序号导入拒测）全过，规范已沉淀至 `ace-byte-stream-io.md`/`m2-stdlib-network.md`/`http-file-transfer.md`。
+
+## D-1180-01 — `ace-native::collections_paged_coff_hit` 在 `runtime-dev` 下 `Partition::Io` 峰值超 8 MiB 上限 165 KiB（OPEN，2026-12-02 PLAN-1180 合并后固定组门禁发现，fix-forward）
+
+- **现象**：主检出跑冻结触面固定组 `cargo t ace-native … --run-prepared` 时，`collections_driver_tier::collections_paged_coff_hit_keeps_required_closure_and_bounds_page_reads` 报 `mn.resource.managed-memory: partition 'io' peak 8554573 > cap 8388608`（超 165 KiB）。
+- **归因**：`ace_collections_runtime.lib`（`runtime-dev` 带调试信息）随 PLAN-1180 新增 `pio_1147.rs`/`pio_net.rs` 增至 **8,030,272 B**（7.66 MiB）；该用例同时在 `Partition::Io` 持有 524,301 B 的分页 COFF 缓冲，峰值合计 `8,554,573 B` 略越 8 MiB 冻结上限。
+- **owner**：`ace-collections-runtime` / `collections_driver` 维护方（fix-forward）。
+- **关闭条件**：通过流式分块哈希/读取 `runtime.library`（不在 `Partition::Io` 一次性持有整份 8 MiB `.lib`）或缩减 `runtime-dev` 静态库体积，使 `collections_paged_coff_hit_keeps_required_closure_and_bounds_page_reads` 与 `ace-native` 对应门禁复绿。
 
 ## D-1108-01 — `ace-aac-host` 的 nextest 退出后 `vctip.exe` 仍存活，组横幅 FAIL（OPEN，2026-12-01 PLAN-1108 T-05 登记，基面既有）
 
@@ -7335,3 +7346,31 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **现象**：022-kanban 清除 `found future` 首错后，AC 模块已完成构建、导入审计、装载与 `init`（零泄漏），随后 AutoUI 路由壳件检查报 `ace.desktop.view-cond-unsupported: conditional routed shell at byte 2281`（`app.at` 标题栏 `if .dark_mode { text "🌙" } else { text "☀️" }`）。
 - **owner**：AutoUI 路由壳件视图投影（待立项）；985 的 AC W2 022 行保留待交。
 - **关闭条件**：路由壳件视图支持条件文本节点，022 原页复验通过。
+
+## D-982-01 — PLAN-982 收口具名残余与环境测试钩子登记（OPEN，2026-12-02 PLAN-982 T-05 登记）
+
+- **现象与边界**：
+  1. **桌面窗口自动化验证 env 钩子**：`auto-ui-runtime/src/ui/ace_node_desktop.rs`（`run_node_desktop_window`）在产品二进制内暴露 `AUTO_UI_SCRIPT`、`AUTO_UI_EVIDENCE_PATH`、`AUTO_UI_HOLD_MS`、`AUTO_UI_MIN_FRAMES`、`AUTO_UI_INSTANCES` 供 CLI 真窗自动化测试使用（未设时零行为变化）。
+  2. **多单元 Iced CLI 边界**：`auto-ui-tools/src/iced_a2r.rs` 当前服务单入口组件工程（001/002/005/010 等），对 `src/front/` 含兄弟 `.at` 单元的工程前置具名拒绝 `ace.iced/multi-unit-unsupported`（不静默生成不匹配包收据）。
+  3. **既有跨计划残余索引**：Web Vue lane 底稿仍复用 `VueGenerator`/`TypeScriptTrans` 且 `pages/`/`widgets/`/`stores/`、`computed`/`watch`/`setup` 沿 `D-1072-02` 追踪；`clib` 模板 materializes 存量红属 P583 线；`auto gen`/`auto build` 对未迁移目标（jet/ark/vscode）在候选态未设统一拒门（A2Ark/A2Jet 按 2026-11-19 裁定记 Demo，IAR/GHS 延期，PY 产品面按 r7 裁定 N/A）；默认发行切换与旧链退役归 PLAN-986/987。
+- **owner**：AutoMan / AutoUI 后续演进（PLAN-986/987 与多单元 Iced CLI 切片）。
+- **关闭条件**：①桌面测试钩子收归受控 feature/调试开关或写入长期宿主契约；②`iced_a2r` 接入 `build_package_module` 多单元包收据并通过多单元 Iced CLI 验收；③其余跨计划项随 `D-1072-02` 与 PLAN-986/987 关闭。
+- **状态**：open（均已 fail-closed 或具名裁定，不阻塞 PLAN-982 交付）。
+
+## D-1174-01 — 017-chat / 018-book-reader AC 后续卡点：`try/catch` 语言错误展开 `mn.invoke`（OPEN，2026-12-02 PLAN-1174 T-03 实测）
+
+- **现象**：017-chat 与 018-book-reader 清除 `field st_contacts/st_books is []` 并通过全部前端绑定/派生/验证后，AC 入口推进到 `mn.backend.lowering: d___age_ev_on_SendMessage / d___age_ev_on_St_AddBook: mn.invoke: language-error unwind is supported by AV`（来自 `try { Http.post(...) } catch { }`）。
+- **owner**：AC stateful 车道 `try/catch` / `Invoke` 展开面（待立项）；985 的 AC W2 017/018 行保留待交。
+- **关闭条件**：stateful 车道支持 `Invoke` 语言错误捕获或原页改走受检 `back.api` 非 `try` 形态，017/018 原页复验通过。
+
+## D-1174-02 — 021-blog-viewer AC 后续卡点：`St_AddPost` 10 字载荷帧超出 7 字上限（OPEN，2026-12-02 PLAN-1174 T-03 实测）
+
+- **现象**：021-blog-viewer 清除 `found future` 与 `?Article` 并成功构建出完整 AC Windows PE DLL、通过导入审计后，`AcGuestEngine::load_from` 拒绝 `handler 'St_AddPost' has frame (["i64", "i64", "i32", "i64", "i32", "i64", "i32", "i64", "i32", "i64", "i32"]) -> ["i32"]`（5 个 `str` 形参 = 10 载荷字，超过 PLAN-1167 D-1167-07 的 7 载荷字帧上限）。
+- **owner**：AutoUI `AcGuestEngine` 载荷帧上限扩展（待立项）；985 的 AC W2 021 行保留待交。
+- **关闭条件**：`AcGuestEngine` 统一字视图扩展至支持 ≥10 字载荷帧（或 `AddPost` 改用记录载荷），021 原页复验通过。
+
+## D-1175-01 — 028-launcher AC 后续卡点：列表记录元素含嵌套 `List<Str>` 字段 `PaletteItemsRow.keywords`（OPEN，2026-12-02 PLAN-1175 T-03 实测）
+
+- **现象**：028-launcher 越过 `state cell ranked has dyn elements` 后，AC `--source` 入口推进到 `mn.unsupported.acmod.state.unsupported-element: field 'keywords' of list element record 't_rec_t3_appm3_app_PaletteItemsRow' has type List<Str>, which has no host value form`（与 015-notes `D-1173-02` 同族）。
+- **owner**：AC 状态根嵌套列表值模型（与 `D-1173-02` 同族，待立项）；985 的 AC W2 028 行保留待交。
+- **关闭条件**：状态根 `List<Record>` 元素读回支持嵌套 `List<Str>` 字段或按合同具名排除，028 原页复验通过。

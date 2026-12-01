@@ -879,6 +879,12 @@ PORT_SPECS = {
     "net.tcp_close": (1, ("View",), "int"),
     # PLAN-1147 T-07: publish a same-directory staging file (mode 0/1).
     "file.publish_w16": (1, ("View", "View", "View", "View", "View", "View", "View"), "int"),
+    # PLAN-1180 T-03: absolute monotonic deadline I/O + staging register.
+    "file.read_some_deadline": (1, ("View", "View", "View", "View", "View", "View"), "int"),
+    "file.write_some_deadline": (1, ("View", "View", "View", "View", "View", "View"), "int"),
+    "net.tcp_read_into_deadline": (1, ("View", "View", "View", "View", "View", "View"), "int"),
+    "net.tcp_write_region_deadline": (1, ("View", "View", "View", "View", "View", "View"), "int"),
+    "file.stage_register_w16": (1, ("View", "View", "View"), "int"),
     # PLAN-1147 T-06: the transfer budget (ledger state).
     "transfer.begin": (1, ("View",), "int"),
     "transfer.end": (1, (), "int"),
@@ -1146,6 +1152,23 @@ def a2x_port_call(op_id: str, sem_ver: int, modes: tuple, dep_sha: str, *args, s
         if what not in (0, 1, 2):
             return -7
         return _RT.pio_xfer[what]
+    if op_id == "file.stage_register_w16":
+        import os as _os
+        reg = a2x_i32(args[0])
+        off = a2x_i32(args[1])
+        sn = a2x_i32(args[2])
+        path = _region_w16_to_path(reg, off, sn)
+        if path is None:
+            return -4
+        jpath = _os.environ.get("ACE_STAGE_JOURNAL", "")
+        if jpath:
+            try:
+                with open(jpath, "a", encoding="utf-8") as _jf:
+                    _jf.write(f"STAGE {path}\n")
+                    _jf.flush()
+            except OSError:
+                pass
+        return 0
     if op_id == "file.publish_w16":
         import os as _os
         import pathlib as _pl
@@ -1162,7 +1185,9 @@ def a2x_port_call(op_id: str, sem_ver: int, modes: tuple, dep_sha: str, *args, s
         dst = _region_w16_to_path(dreg, doff, dn)
         if src is None or dst is None:
             return -4
-        if _pl.Path(src).parent != _pl.Path(dst).parent:
+        sp = str(_pl.Path(src).parent).replace("\\", "/").lower()
+        dp = str(_pl.Path(dst).parent).replace("\\", "/").lower()
+        if sp != dp:
             return -7
         try:
             if mode == 0:
@@ -1170,9 +1195,172 @@ def a2x_port_call(op_id: str, sem_ver: int, modes: tuple, dep_sha: str, *args, s
             else:
                 _os.link(src, dst)
                 _os.unlink(src)
+            jpath = _os.environ.get("ACE_STAGE_JOURNAL", "")
+            if jpath:
+                try:
+                    with open(jpath, "a", encoding="utf-8") as _jf:
+                        _jf.write(f"COMMIT {src}\n")
+                        _jf.flush()
+                except OSError:
+                    pass
             return 0
         except OSError:
             return -8
+    if op_id in ("net.tcp_read_into_deadline", "net.tcp_write_region_deadline"):
+        import select as _sel
+        import time as _tm
+        sid = a2x_i32(args[0])
+        region = a2x_i32(args[1])
+        off = a2x_i32(args[2])
+        ln = a2x_i32(args[3])
+        dlo = a2x_i32(args[4]) & 0xFFFFFFFF
+        dhi = a2x_i32(args[5]) & 0xFFFFFFFF
+        raw_dl = (dhi << 32) | dlo
+        if raw_dl >= (1 << 63):
+            raw_dl -= (1 << 64)
+        if raw_dl < 0:
+            return -7
+        s = _RT.pio_socks.get(sid)
+        buf = _RT.pio_bufs.get(region)
+        if s is None or buf is None:
+            return -2
+        if off < 0 or ln < 0 or off + ln > len(buf):
+            return -4
+        if ln == 0:
+            return 0
+        if int(_tm.monotonic() * 1000) >= raw_dl:
+            return -11
+        fail = _xfer_charge(2, ln)
+        if fail is not None:
+            return fail
+        if op_id == "net.tcp_read_into_deadline":
+            while True:
+                try:
+                    data = s.recv(ln)
+                    buf[off:off + len(data)] = data
+                    grown = off + len(data)
+                    if grown > _RT.pio_len.get(region, 0):
+                        _RT.pio_len[region] = grown
+                    return len(data)
+                except BlockingIOError:
+                    now_ms = int(_tm.monotonic() * 1000)
+                    if now_ms >= raw_dl:
+                        return -11
+                    wait_s = min((raw_dl - now_ms) / 1000.0, 0.025)
+                    try:
+                        _sel.select([s], [], [], max(wait_s, 0.001))
+                    except OSError:
+                        return -8
+                except OSError:
+                    return -8
+        else:
+            payload = bytes(buf[off:off + ln])
+            written = 0
+            while written < len(payload):
+                try:
+                    n = s.send(payload[written:])
+                    if n <= 0:
+                        return written if written > 0 else -8
+                    written += n
+                except BlockingIOError:
+                    now_ms = int(_tm.monotonic() * 1000)
+                    if now_ms >= raw_dl:
+                        return written if written > 0 else -11
+                    wait_s = min((raw_dl - now_ms) / 1000.0, 0.025)
+                    try:
+                        _sel.select([], [s], [], max(wait_s, 0.001))
+                    except OSError:
+                        return written if written > 0 else -8
+                except OSError:
+                    return written if written > 0 else -8
+            return written
+    if op_id in ("file.read_some_deadline", "file.write_some_deadline"):
+        import sys as _sys
+        import time as _tm
+        hid = a2x_i32(args[0])
+        region = a2x_i32(args[1])
+        off = a2x_i32(args[2])
+        ln = a2x_i32(args[3])
+        dlo = a2x_i32(args[4]) & 0xFFFFFFFF
+        dhi = a2x_i32(args[5]) & 0xFFFFFFFF
+        raw_dl = (dhi << 32) | dlo
+        if raw_dl >= (1 << 63):
+            raw_dl -= (1 << 64)
+        if raw_dl < 0:
+            return -7
+        rec = _RT.sys_files.get(hid)
+        if rec is None:
+            return -2
+        handle = rec["f"]
+        buf = _RT.pio_bufs.get(region)
+        if buf is None or off < 0 or ln < 0 or off + ln > len(buf):
+            return -4
+        if ln == 0:
+            return 0
+        if int(_tm.monotonic() * 1000) >= raw_dl:
+            return -11
+        fail = _xfer_charge(0 if op_id == "file.read_some_deadline" else 1, ln)
+        if fail is not None:
+            return fail
+        if op_id == "file.read_some_deadline":
+            want = ln
+            if _sys.platform == "win32":
+                import ctypes as _ct
+                import msvcrt as _ms
+                k32 = _ct.windll.kernel32
+                k32.PeekNamedPipe.argtypes = [
+                    _ct.c_void_p, _ct.c_void_p, _ct.c_uint32,
+                    _ct.c_void_p, _ct.POINTER(_ct.c_uint32), _ct.c_void_p,
+                ]
+                k32.PeekNamedPipe.restype = _ct.c_int
+                os_h = _ms.get_osfhandle(handle.fileno())
+                while True:
+                    avail = _ct.c_uint32(0)
+                    ok = k32.PeekNamedPipe(os_h, None, 0, None, _ct.byref(avail), None)
+                    if ok != 0:
+                        if avail.value > 0:
+                            want = min(ln, int(avail.value))
+                            break
+                        now_ms = int(_tm.monotonic() * 1000)
+                        if now_ms >= raw_dl:
+                            return -11
+                        _tm.sleep(min((raw_dl - now_ms) / 1000.0, 0.005))
+                        continue
+                    if k32.GetLastError() == 109:
+                        return 0
+                    break
+            try:
+                data = handle.read(want)
+                buf[off:off + len(data)] = data
+                _RT.pio_last_error = 0
+                return len(data)
+            except OSError as e:
+                return _sys_io_error(e)
+        else:
+            data = bytes(buf[off:off + ln])
+            while True:
+                try:
+                    w = handle.write(data)
+                    if w > 0:
+                        _RT.pio_last_error = 0
+                        return w
+                    now_ms = int(_tm.monotonic() * 1000)
+                    if now_ms >= raw_dl:
+                        return -11
+                    _tm.sleep(min((raw_dl - now_ms) / 1000.0, 0.005))
+                except BlockingIOError:
+                    now_ms = int(_tm.monotonic() * 1000)
+                    if now_ms >= raw_dl:
+                        return -11
+                    _tm.sleep(min((raw_dl - now_ms) / 1000.0, 0.005))
+                except OSError as e:
+                    if getattr(e, "winerror", None) in (231, 232):
+                        now_ms = int(_tm.monotonic() * 1000)
+                        if now_ms >= raw_dl:
+                            return -11
+                        _tm.sleep(min((raw_dl - now_ms) / 1000.0, 0.005))
+                        continue
+                    return _sys_io_error(e)
     if op_id == "mem.logical_len":
         b = a2x_i32(args[0])
         buf = _RT.pio_bufs.get(b)

@@ -8,6 +8,8 @@ use std.httpwire.if_range_state
 use std.sysplat_win.pf_open
 use std.sysplat_win.pf_read_some
 use std.sysplat_win.pf_write_some
+use std.sysplat_win.pf_write_some_deadline
+use std.sysplat_win.pf_stage_register
 use std.sysplat_win.pf_delete
 use std.sysplat_win.pf_publish
 use std.sysplat_win.pf_flush
@@ -182,6 +184,8 @@ pub fn download_to_staging(host Str, port int, request List<int>, staging Str, r
     let have = read_head(sock, window, 8192, tmp, 4096, 0, 0)
     if (have < 0) {
         let c3 = net_tcp_close(sock)
+        let _fw = mem_free(window)
+        let _ft = mem_free(tmp)
         return 1400 - have
     }
     let status = status_of(window, have)
@@ -189,6 +193,8 @@ pub fn download_to_staging(host Str, port int, request List<int>, staging Str, r
     let r0b = receipt_progress(receipt, status, 0, ro, hprops)
     if (status != 200) {
         let c4 = net_tcp_close(sock)
+        let _fw = mem_free(window)
+        let _ft = mem_free(tmp)
         return 1500 + status
     }
     let head = hprops
@@ -196,13 +202,18 @@ pub fn download_to_staging(host Str, port int, request List<int>, staging Str, r
     let chunked = chunked_of(window, have)
     if (len < -1) {
         let c5 = net_tcp_close(sock)
+        let _fw = mem_free(window)
+        let _ft = mem_free(tmp)
         return 1600 - len
     }
     let r1 = receipt_progress(receipt, status, len, ro, head)
 
+    let _reg = pf_stage_register(staging.clone())
     let h = pf_open(staging, OPEN_CREATE() + OPEN_TRUNCATE() + OPEN_WRITE())
     if (h < 0) {
         let c6 = net_tcp_close(sock)
+        let _fw = mem_free(window)
+        let _ft = mem_free(tmp)
         return 1700 - h
     }
     var body_err = 0
@@ -956,3 +967,199 @@ fn pump_to_eof(h int, sock int, window int, have int, pos int, tmp int, total in
     }
     return pump_to_eof(h, sock, window, have, pos, tmp, total + w)
 }
+
+// ---- PLAN-1180 T-03: deadline-bounded HTTP download transaction ----------
+
+fn sock_write_all_deadline(sock int, region int, off int, len int, dlo int, dhi int) int {
+    var sent = 0
+    for (sent < len) {
+        let w = net_tcp_write_region_deadline(sock, region, off + sent, len - sent, dlo, dhi)
+        if (w < 0) {
+            if (w == -10) {
+                let _s = sleep_ms(1)
+            } else {
+                return w
+            }
+        } else {
+            if (w == 0) {
+                return -8
+            }
+            sent = sent + w
+        }
+    }
+    return sent
+}
+
+fn file_write_all_deadline(h int, region int, off int, len int, dlo int, dhi int) int {
+    var written = 0
+    for (written < len) {
+        let w = pf_write_some_deadline(h, region, off + written, len - written, dlo, dhi)
+        if (w < 0) {
+            if (w == -10) {
+                let _s = sleep_ms(1)
+            } else {
+                return w
+            }
+        } else {
+            if (w == 0) {
+                return ERR_BODY_WRITE()
+            }
+            written = written + w
+        }
+    }
+    return written
+}
+
+fn read_head_deadline(sock int, window int, cap int, tmp int, tmp_size int, have int, dlo int, dhi int) int {
+    let end = head_end_of(window, have)
+    if (end > 0) {
+        return have
+    }
+    if (have >= cap) {
+        return ERR_HEAD_WINDOW()
+    }
+    var want = cap - have
+    if (want > tmp_size) {
+        want = tmp_size
+    }
+    let got = net_tcp_read_into_deadline(sock, tmp, 0, want, dlo, dhi)
+    if (got < 0) {
+        if (got == -10) {
+            let _s = sleep_ms(1)
+            return read_head_deadline(sock, window, cap, tmp, tmp_size, have, dlo, dhi)
+        }
+        return got
+    }
+    if (got == 0) {
+        return ERR_HEAD_WINDOW()
+    }
+    let _m = copy_slot(window, have, tmp, got, 0)
+    return read_head_deadline(sock, window, cap, tmp, tmp_size, have + got, dlo, dhi)
+}
+
+fn pump_body_deadline(h int, sock int, body int, body_off int, tmp int, len int, written int, avail int, dlo int, dhi int) int {
+    if (written >= len) {
+        return 0
+    }
+    if (written < avail) {
+        var chunk = avail - written
+        if (chunk > len - written) {
+            chunk = len - written
+        }
+        let w = file_write_all_deadline(h, body, body_off + written, chunk, dlo, dhi)
+        if (w < 0) {
+            return w
+        }
+        return pump_body_deadline(h, sock, body, body_off, tmp, len, written + w, avail, dlo, dhi)
+    }
+    var want = len - written
+    if (want > 4096) {
+        want = 4096
+    }
+    let got = net_tcp_read_into_deadline(sock, tmp, 0, want, dlo, dhi)
+    if (got < 0) {
+        if (got == -10) {
+            let _s = sleep_ms(1)
+            return pump_body_deadline(h, sock, body, body_off, tmp, len, written, avail, dlo, dhi)
+        }
+        return got
+    }
+    if (got == 0) {
+        return ERR_TRUNCATED()
+    }
+    let w = file_write_all_deadline(h, tmp, 0, got, dlo, dhi)
+    if (w < 0) {
+        return w
+    }
+    return pump_body_deadline(h, sock, body, body_off, tmp, len, written + w, avail, dlo, dhi)
+}
+
+/// PLAN-1180 T-03: GET download into `staging` bounded by ONE absolute
+/// monotonic deadline `(dlo, dhi)`. Returns 0 on complete write to staging,
+/// `-11` on deadline expiry (closing socket/file and deleting staging before
+/// returning), or a named failure code.
+pub fn download_to_staging_deadline(host Str, port int, request List<int>, staging Str, receipt int, dlo int, dhi int) int {
+    let sock = net_tcp_connect(host, port)
+    if (sock <= 0) {
+        return 1000 - sock
+    }
+    let req = mem_alloc(2048)
+    if (req < 0) {
+        let _c = net_tcp_close(sock)
+        return 1100 - req
+    }
+    let ro = put_request(req, request)
+    let wsn = sock_write_all_deadline(sock, req, 0, ro, dlo, dhi)
+    let _frq = mem_free(req)
+    let _r0 = receipt_progress(receipt, 0, 0, ro, 0)
+    if (wsn != ro) {
+        let _c = net_tcp_close(sock)
+        if (wsn == -11) {
+            return -11
+        }
+        return 1200 + wsn
+    }
+    let window = mem_alloc(8192)
+    let tmp = mem_alloc(4096)
+    if (window < 0 || tmp < 0) {
+        let _c = net_tcp_close(sock)
+        if (window >= 0) { let _fw = mem_free(window) }
+        if (tmp >= 0) { let _ft = mem_free(tmp) }
+        return 1300
+    }
+    let have = read_head_deadline(sock, window, 8192, tmp, 4096, 0, dlo, dhi)
+    if (have < 0) {
+        let _c = net_tcp_close(sock)
+        let _fw = mem_free(window)
+        let _ft = mem_free(tmp)
+        if (have == -11) {
+            return -11
+        }
+        return 1400 - have
+    }
+    let status = status_of(window, have)
+    let head = head_end_of(window, have)
+    let _r0b = receipt_progress(receipt, status, 0, ro, head)
+    if (status != 200) {
+        let _c = net_tcp_close(sock)
+        let _fw = mem_free(window)
+        let _ft = mem_free(tmp)
+        return 1500 + status
+    }
+    let len = content_length_of(window, have)
+    if (len < 0) {
+        let _c = net_tcp_close(sock)
+        let _fw = mem_free(window)
+        let _ft = mem_free(tmp)
+        return 1600 - len
+    }
+    let _r1 = receipt_progress(receipt, status, len, ro, head)
+    let _reg = pf_stage_register(staging.clone())
+    let h = pf_open(staging.clone(), OPEN_CREATE() + OPEN_TRUNCATE() + OPEN_WRITE())
+    if (h < 0) {
+        let _c = net_tcp_close(sock)
+        let _fw = mem_free(window)
+        let _ft = mem_free(tmp)
+        return 1700 - h
+    }
+    let body_err = pump_body_deadline(h, sock, window, head, tmp, len, 0, have - head, dlo, dhi)
+    let fl = pf_flush(h)
+    let ch = pf_close(h)
+    let c7 = net_tcp_close(sock)
+    let _fw = mem_free(window)
+    let _ft = mem_free(tmp)
+    if (body_err != 0) {
+        let _del = pf_delete(staging)
+        if (body_err == -11) {
+            return -11
+        }
+        return 1800 - body_err
+    }
+    if (fl != 0 || ch != 0 || c7 != 0) {
+        let _del = pf_delete(staging)
+        return 2000
+    }
+    let _rb = receipt_body(receipt, len, len)
+    return 0
+}
+

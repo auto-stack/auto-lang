@@ -1109,6 +1109,14 @@ AGE 包 handler 在受检分支内可用 `.field.member = value` 更新可选模
 视图读取通过独立的受检投影保留原模型，分支内的字段更新结果可供后续读取。
 AV 会话和 A2X TS 使用同一受检语义。
 
+### AC 状态根 Store 裸列表与可选记录投影（PLAN-1174）
+
+- **裸列表唯一元素型投影**：在 AC 状态根车道，Store／模型中的裸 `var xs = []` 仅在所有写点可唯一证明同一具体元素型时才投影为 `List<E>`：
+  1. 语言前门（`age_component.rs::infer_bare_list_fields`）：当所有 handler 的 `.xs.push(...)` 与 `.xs = [...]` 均指向同一已声明记录或标量元素型且无歧义项时，投影为 `[]E`；无推导信息、含不可推导 `Dyn`/`Http.get_json` 源、或元素类型冲突时保留 `[]`，由受检前门具名拒（`source.age.component-unsupported`）。
+  2. AutoUI 工程准备（`ace_back_api::project_store_http_lists`）：当 Store 裸 `var xs = []` 的全部赋值均为 `.xs = Http.get_json("<path>")` 且 `src/back/api.at` 存在唯一无参 `GET <path> -> []Record` 受检契约时，投影为 `List<Record>` 并重写为受检 `back.api` 调用（`.xs = <fn>().await`）；无匹配、多端点歧义或类型冲突时保持裸 `[]` 具名拒绝。
+- **可选记录 `?Record` 状态根载体**：AC 状态根准入 `?<T>`（`TypeRef::Optional`，已声明记录与标量叶）；`resolve.rs` 为 `module.global.set` 的裸 `None` 构造子按 cell 声明的 `Option<T>` 重标类型（错型 `Some(Other)` 保持 `source.type-mismatch` 具名拒）；`ace-native`（`emit.rs`、`lower.rs`、`acmod_state.rs`）以 16 字节集合 `Cell`（`TAGGED` 节点，`mn_coll_variant_{pack,disc,project}`）承载 `Option<T>`，沿用 0/1 元素读回与双实例快照隔离（`0`＝`None`，`1`＝`Some(Record)`）。同时修复 stateful 车道 `MirInstr::DynIs` 缺失 `uextend(I32)` 的既有缺陷。
+- **回归绑定**：`ace-core::plan1174_store_field_projection`（5 例）、`ace-native::acmod_state_lane::a_store_bare_list_and_optional_record_roundtrip_with_instance_isolation`、`auto-ui-runtime::ace_back_api::plan1174_store_projection_tests`（2 例）、`auto-ui-runtime::ace_node_desktop_ac::ac_node_desktop_projects_bare_store_list_and_optional_record_with_two_instances`。原页 `017`/`018` 清除 `field st_* is []`（推进至 `try/catch` `mn.invoke`，D-1174-01）；`021` 清除 `?Article` 并构建出完整 AC PE DLL（推进至 10 字载荷帧上限 `St_AddPost`，D-1174-02）。
+
 ## 028 Launcher 与 CommandPalette（AutoUI PLAN-122）
 
 028 通过包导入装配 096 CommandPalette 和两个原辅助模块。AV/Iced 与 A2Vue 消费同一受检包描述。列表重排时使用声明的键关联组件实例与动作。传入的分类和网格控件保持 Launcher 的消息归属，CommandPalette 在当前挂载内处理输入、方向键、确认和关闭。

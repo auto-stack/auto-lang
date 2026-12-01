@@ -58,6 +58,7 @@ sys 模块经 packages-aggregates 装配集冻结：`stdlib_sys_files()` + `is_f
 | `pf_size32` | 32 位文件长度（高 32 位非零即 `-1`），供流式载荷计数；该源码面没有 i64→int 转换 | `sysplat_win.at` |
 | 装配范围 | HTTP 模块移出常驻 `stdlib_sys_files()`，由 `stdlib_http_files()` 按消费者源码选择性装配——装配包的每个平台导入都会在执行前授权，常驻会迫使所有文件程序继承 `platform.net.*`（D-1147-01 的相关回放回归） | `packages/stdlib.rs`、`source-query/modules/packages.rs` |
 | 字节流规范 | 缓冲句柄/受检区间、`copy_stream`、传输计费、HTTP 报文与文件事务的完整合同见 [ace-byte-stream-io](../stdlib/design/ace-byte-stream-io.md) | PLAN-1147 |
+| 绝对期限与取消回收（PLAN-1180） | 四端（AV/AC/A2R/A2PY）新增 `file_{read,write}_some_deadline`、`net_tcp_{read_into,write_region}_deadline`（单调毫秒 `(deadline_lo, deadline_hi)`，到期 `-11`、保留已确认进度、实际约束管道/socket 等待）与 `file_stage_register_w16`；提交前取消/到期先关句柄再删未提交 staging 并报告清理失败路径，提交后迟到取消保目标；传输读侧沿用请求量账本（D-1147-02，短读/重试差额可累积）；修正 `pf_size32` 查询次序 | `av-core/src/platform_io.rs`、`collections-runtime/src/{pio_1147,pio_net}.rs`、`a2x-rust/src/rt.rs`、`a2x-python/src/runtime.rs`、`deadline_cancel_1180`、`ac_http_1180`、`v05_escape_billing_1180` |
 
 ## 6. 覆盖矩阵（SD-COVERAGE，2026-11-16 实跑）
 

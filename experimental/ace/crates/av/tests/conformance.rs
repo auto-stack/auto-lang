@@ -441,3 +441,15 @@ mod httpwire_1147;
 
 #[path = "cases/httpfile_1147.rs"]
 mod httpfile_1147;
+
+#[path = "cases/ac_net_1180.rs"]
+mod ac_net_1180;
+
+#[path = "cases/v05_escape_billing_1180.rs"]
+mod v05_escape_billing_1180;
+
+#[path = "cases/deadline_cancel_1180.rs"]
+mod deadline_cancel_1180;
+
+#[path = "cases/ac_http_1180.rs"]
+mod ac_http_1180;

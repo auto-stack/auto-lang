@@ -155,6 +155,41 @@ pub fn pf_write_some(h int, region int, off int, len int) int {
     return file_write_some(h, region, off, len)
 }
 
+// PLAN-1180 T-03 (D-1147-03 ruling B): deadline-bounded file read/write taking
+// a monotonic-clock absolute deadline `(deadline_lo, deadline_hi)` in ms
+// (same clock epoch as `clock_mono_ms()`/`clock_hi()`). Returns `-11` on expiry.
+pub fn pf_read_some_deadline(h int, region int, off int, len int, deadline_lo int, deadline_hi int) int {
+    return file_read_some_deadline(h, region, off, len, deadline_lo, deadline_hi)
+}
+
+pub fn pf_write_some_deadline(h int, region int, off int, len int, deadline_lo int, deadline_hi int) int {
+    return file_write_some_deadline(h, region, off, len, deadline_lo, deadline_hi)
+}
+
+// Overflow-free 32-bit unsigned-carry helpers for computing an absolute
+// monotonic deadline `(lo, hi) + delta_ms` without requiring `i64` at runtime
+// (so ordinary AC closures lane shares the exact same code as AV/A2R/A2PY).
+pub fn pf_deadline_add_lo(lo int, delta_ms int) int {
+    if (lo >= 0) {
+        let room = 2147483647 - lo
+        if (delta_ms <= room) {
+            return lo + delta_ms
+        }
+        let over = delta_ms - room - 1
+        return (-2147483647 - 1) + over
+    }
+    return lo + delta_ms
+}
+
+pub fn pf_deadline_add_hi(lo int, hi int, delta_ms int) int {
+    if (lo < 0) {
+        if (lo + delta_ms >= 0) {
+            return hi + 1
+        }
+    }
+    return hi
+}
+
 pub fn pf_seek_set(h int, pos i64) int {
     return seek64(h, 0, pos)
 }
@@ -199,13 +234,17 @@ pub fn pf_size(h int) i64 {
     return join64(hi, lo)
 }
 
-// PLAN-1147: a 32-bit size for streaming payloads; a file whose high word is
-// non-zero is out of range for a 32-bit payload count, and -1 says so.
+// PLAN-1147 / PLAN-1180: call `file_size(h)` FIRST so `file_hi(h)` reflects
+// this size query (not a prior 64-bit file query).
 pub fn pf_size32(h int) int {
+    let lo = file_size(h)
+    if (lo < 0) {
+        return lo
+    }
     if (file_hi(h) != 0) {
         return -1
     }
-    return file_size(h)
+    return lo
 }
 
 pub fn pf_mtime_ms(h int) i64 {
@@ -290,6 +329,23 @@ pub fn pf_rmdir(path Str) int {
     }
     let r = dir_delete_w16(region, 0, n)
     let d10_buf_free = buf_free(region)
+    return r
+}
+
+// PLAN-1180 T-03: register a staging path before writing so post-run / cancel
+// teardown unlinks it if atomic publish never succeeded.
+pub fn pf_stage_register(path Str) int {
+    let cap = (path.len() * 2 + 2) * 2
+    let region = buf_alloc(cap)
+    if (region <= 0) {
+        return region
+    }
+    let n = stage_w16(path, region, 0)
+    var r = -4
+    if (n > 0) {
+        r = file_stage_register_w16(region, 0, n)
+    }
+    let _f = buf_free(region)
     return r
 }
 

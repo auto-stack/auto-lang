@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-982
-status: executing
+status: archived
 feature_name: AutoMan配置任务模板与生成器迁移
 author: [Codex]
 created_at: 2026-11-06
-updated_at: 2026-11-19
-plan_revision: 10
-current_step: 1
+updated_at: 2026-12-02
+plan_revision: 11
+current_step: 37
 total_steps: 37
 depends_on: [PLAN-960, PLAN-964, PLAN-966, PLAN-969, PLAN-970, PLAN-971, PLAN-973, PLAN-976, PLAN-977, PLAN-978, PLAN-967, PLAN-979]
 supersedes_spec_components: [docs/specs/ace-migration/replacement-scope-and-evidence.md, docs/specs/ace-migration/m2-facade.md]
@@ -146,13 +146,12 @@ CONFIG服务在工具宿主明确用AV，可供AC/A2R构建消费数据；不要
 | 982/CONFIG 对象字段访问 | **dot 值位与索引形已交付并 fold**；表达式读取具名 | `k["f"]`／链式 `k["a"]["b"]`／对象值保形；**点形态 `k.x` 值位已支持**（round 110 起——值位 dot 与索引同义，`p982_config_dot_form` 正例钉住）；仍具名拒的是 **FStr 插值等表达式读取**（`"${obj.x}"` ⇒ `source.type-mismatch`——表达式走普通记录语义，看不到文档对象句柄，`p982_config_dot_form` 负例钉住）——仅当现行合同或真实工程要求时才列为阻塞 |
 | 982/CONFIG 空列表 `[]` | **已交付并 fold** | 配置面专用规则 `cfg-empty-array-lit`（共享 `array-lit` 未改）；投影空列表；`p982_config_empty_list` 由钉住拒绝转正例（lang `7f0ebe09c`，round 96） |
 | 982/EXEC | **已交付并闭环（round 199 默认切换收官）** | run 家族具名拒/零写/无 fallback（`da07c6b`）→ 脚本 stdin 文本入口（round 185；round 198 aggregates 文本入口刀 lang `8d3b70341`＋man `e0813ea`）→ `auto test`＋`--filter`（186/189）→ debug/req/serve（187，含 daemon 两处真 bug 修复；190 限额旗标）→ console 面（197）→ argv 两步（195 裁定 B 最小装配／196-197 bounded）→ wall/cancel＋same_sdk＋完整兼容门（198）→ **默认切换**（199，man `f5a427c`：Windows `auto <file.at>` 默认=sys 车道，legacy 字节对拍＋`AUTO_ACE_CANDIDATE=0` 回退钮＋命名边界）。余留具名：`03_image_scraper.at` 整支迁移（http/file 全 sys 装配 ⇒ A 产物前裁剪先行）、serve T-08 store（round 190 核定＝不必需）、run 面 vm/rust 腿具名拒（按设计） |
-| 982/RUST | **多面已交付并 fold；多文件工程写盘已交（round 200）** | `AUTO_ACE_RUST` 选择+回执、宿主驱动、`--merge` 独立可构建、scalar/records/collections 冷构建 `value:5/7/42`、scheduler 具名拒绝、差异清单（`da07c6b`）；**非 UI 多模块工程面（round 200，lang `3a5995df9`/man `8241254`）**——包级 A2R 驱动＋`auto rust <入口>` 工程形态（兄弟 `.at` 发现）写完整 `rust/src` 树，干净目录冷构建＋运行 `value:42`、失败保旧输出（字节快照）、`legacy_dispatches=0`；余留＝Iced/桌面工程 1074 联合验收、scheduler 面具名拒保持 |
-| 982/TEMPLATE | **已交付并 fold（round 202 取消/回滚收官）** | 五族 ACE 求值 `plan982_template_probe`；`AUTO_ACE_TEMPLATE` 开关＋拷贝端到端 `plan982_ace_template`；族键派生 `plan982_template_family`；坏模板零残留 `plan982_ace_template_neg`；**用户模板目录** `plan982_ace_user_template`；事务式物化；资产 `build.rs`；**取消通道＋写盘中断回滚（round 202，man `c879b3e`）**——`materialize_transactional`（`copy`/`copy_user` 共用）：`AUTO_ACE_TEMPLATE_CANCEL_AFTER_MS`（0＝立即取消）＋备份-回滚（新建删/既有按字节还原/空目录逆序清），`plan982_ace_template_tx` 3/3（工作区逐字节不变/取消具名拒/正控）。存量具名：clib 模板 materializes 腿＝P583 线红（主检出同红移交） |
-| 982/PY | **语言侧已交付；产品面按 r7 范围裁定不适用（批次关闭）** | A2Py 宿主驱动 `p982_python_driver`（渲染＋确定性＋**python 真跑**）。产品侧无 py 目标（`Target.lang` 仅 rust/ts）——r7 范围裁定后产品面 N/A，不另开独立全语言 a2py 产品义务 |
-| 982/REVERSE | **已交付（round 202 消费 977 面收官）**；独立复审折入计划级 R 门 | r2a（Rust→Auto→真跑）与 s2s（Auto→Auto 保语义＋解析级负例）两组用例；**`trans --target auto --map`（round 202，man `c879b3e`）**——977 面消费：ACE 规范方言产物＋行级 map sidecar；`plan982_ace_s2s_map_cli` 3/3（规范形改写在默认 sys 车道可执行／坏源诊断经 `source_line_for_output` **映回原源行**／py 规则实命中）。余留具名：py 改写产物执行面（py 运行时）；r2a/s2s 历史方言产物上 sys 面的承接 |
-| 982/WEBTARGET | **部分交付并 fold** | A2JS 驱动（node 真跑 `5`）；`AUTO_ACE_TS` 引擎选择＋具名拒绝；TS 强类型通道渲染确定性；`AUTO_ACE_TS_PROOF` 回执（两腿对称＋真实计数）；独立进程"零 A2JS 派发"；**真 Pac/Target 工程级**构建用例。仍缺：多模块、`pac.build()`（ninja）链路、TS 通道接产品 |
-| 982/REVERSE | **部分交付并 fold** | r2a（Rust→Auto→**真跑**）与 s2s（Auto→Auto 保语义＋解析级负例）两组用例；仍缺 s2s 真实改写规则、独立核 producer/consumer |
-| 982/DEVSDK | **发现＋见证已交付（round 143 收尾）**；余留＝实际安装产物上的验收 | 安装事务 `pytest` 基线 9+3；watch 源码级护栏（不 spawn cargo/rustc）；默认构建修复（`E0433`）；**候选 SDK 发现与见证已交**（round 143：`sdk_discovery` 块——`rule="nearest-pac.at"`＋`found`/`config_engine`/`legacy_dispatch` 真实计数，`plan982_ace_candidate_config` 四断言可复跑）。**余留**：真实安装产物上的 watch／工具身份／回退验收（真实进程树——只改 Auto 时 `cargo/rustc=0`、改 Rust 时正确重建）＋双端实际产物身份对账 |
+| 982/RUST | **已交付并闭环（round 200 非 UI 多模块 + round 203 桌面 Iced A2R CLI）** | 非 UI：`AUTO_ACE_RUST` 开关、`--merge`、scalar/records/collections 冷构建与包级多模块工程（lang `3a5995df9`/man `8241254`）；**桌面 Iced A2R CLI（round 203，ui `d8210e46`/man `c4f4842`）**：`auto gen/build/run --render iced`（及 `pac.at` `render: "iced"`）消费 PLAN-1074 `ace_a2r_guest` + `NodeDesktopBridge`，`plan982_iced_ui_cli` 4/4（`002-counter` 真窗点击 `0→1→2→0`+主题+`close/late/reopen` 两代生命周期、`001`/`005`/`010` 真窗、`module_sha256` 复用、坏源逐字节保旧与恢复、缺工具零回退）；单入口暂拒多单元兄弟 `.at`（`ace.iced/multi-unit-unsupported`，`D-982-01`） |
+| 982/TEMPLATE | **已交付并 fold（round 202 取消/回滚收官）** | 五族 ACE 求值 `plan982_template_probe`；`AUTO_ACE_TEMPLATE` 开关＋拷贝端到端 `plan982_ace_template`；族键派生 `plan982_template_family`；坏模板零残留 `plan982_ace_template_neg`；**用户模板目录** `plan982_ace_user_template`；事务式物化；资产 `build.rs`；**取消通道＋写盘中断回滚（round 202，man `c879b3e`）**——`materialize_transactional`（`copy`/`copy_user` 共用）：`AUTO_ACE_TEMPLATE_CANCEL_AFTER_MS`（0＝立即取消）＋备份-回滚（新建删/既有按字节还原/空目录逆序清），`plan982_ace_template_tx` 3/3（工作区逐字节不变/取消具名拒/正控物化）。存量具名：clib 模板 materializes 腿＝P583 线红（主检出同红移交） |
+| 982/PY | **语言侧已交付；产品面按 r7 范围裁定 N/A（批次关闭）** | A2Py 宿主驱动 `p982_python_driver`（渲染＋确定性＋**python 真跑**）。产品侧无 py 目标（`Target.lang` 仅 rust/ts）——r7 范围裁定后产品面 N/A，不另开独立全语言 a2py 产品义务 |
+| 982/REVERSE | **已交付（round 202 消费 977 面收官）**；独立复审折入 T-05 | r2a（Rust→Auto→真跑）与 s2s（Auto→Auto 保语义＋解析级负例）两组用例；**`trans --target auto --map`（round 202，man `c879b3e`）**——977 面消费：ACE 规范方言产物＋行级 map sidecar；`plan982_ace_s2s_map_cli` 3/3（规范形改写在默认 sys 车道可执行／坏源诊断经 `source_line_for_output` **映回原源行**／py 规则实命中）。余留具名：py 改写产物执行面（py 运行时）；r2a/s2s 历史方言产物上 sys 面的承接 |
+| 982/WEBTARGET | **已交付并闭环（round 203 Web/Vue CLI 联验；具名残余见 `D-1072-02`）** | A2JS/TS 驱动与真 Pac/Target 构建（`plan982_ace_ts_*`）；U0 `002-counter` `auto run --render vue`（`plan982_u0_vue_run_cli` 3/3）；**round 203（man `c4f4842`）**：候选态 `auto gen`/`build`/`run`（含无 `--render` 按 `pac.at` 解析）自动透传 `AUTO_UI_ACE_VUE=1` 消费 PLAN-1072 ACE Vue lane，`plan982_vue_ui_cli` 3/3（`002`/`005`/`010` 干净目录 `pnpm install`+`vue-tsc && vite build` 产出 `dist/`、`005`/`010` 真浏览器 Playwright 交互+`q` 优雅关停+端口回收、严格 `auto build --gen-only` 语法错+ACE `source.undefined` 语义错诊断逐字节保旧与恢复）。具名残余：`VueGenerator` 底稿及 `pages/`/`widgets/`/`stores/` 沿 `D-1072-02` 追踪 |
+| 982/DEVSDK | **已交付并闭环（round 203 候选 SDK 实装/回退 + 真实 watch 进程树 + 双端对账）** | `sdk_discovery` 见证（round 143）；**round 203（man `c4f4842`）**：`scripts/man-install.py --profile ace-candidate` 实装（12,924 文件、五仓源闭包+主题清单核验+双二进制特性标记与 SHA-256 绑定、`core`/`full` 不变），`test_install_transaction.py` 10/10、`test-man-install-compat.py`（schema/profile/tamper + `prepare`/`verify`/`swap` 回退保旧全通）；`cmd_watch.rs` 候选态切 ACE Vue/A2R 车道，`plan982_ace_watch_fastpath` 4/4（源码护栏 + 真实 Win32 进程树改 Auto 重生 `./a2x_rt.mjs` 且 `cargo`/`rustc`=0 + 经 `auto run --render rust` / `auto build --render iced` 改 Rust/源码真实重建 + 搬迁候选 SDK 屏蔽 PATH 伪造旧工具并双端跑通 Iced 002 真窗、Web 002 真浏览器及 `same_sdk=true`） |
 | 982/C | **V-B-C 已交付（round 180＋201）** | round 180：A2C CLI＋MSVC 真编译运行（`value:5`，fileset 无逐文件 `util.c`）；round 201：**含标准库**（`use std.math.square`）多模块工程 `value:25` 两腿验收＋`CTrans=0`（见 EXPORT 行）。工具链＝DevShell 配方（vcvars64.bat 链当前断裂，内层路径漂移——具名在案）。IAR/GHS 已延期。 |
 | 982/EXPORT | **V-B-EXPORT 已交付（round 184 legacy 腿＋round 201 新版 A2C 腿）** | round 201（man `f461960`）：新版 A2C 两腿——CMake 导出后**仓外空构建根**配置/构建/链接/运行 `value:25`＋自有 `build.ninja`（DevShell 内 `auto build` 自行调 ninja）运行 `value:25`；两腿 `engine=a2c`/`legacy_dispatches=0`；**ninja builder 根布局修复**（`src_prefix` 随构建目录推导——修复前 `build_location "."` 下源引用全带 `../` 致 ninja 报源缺失，A2C/legacy 同病；子目录布局产物逐字节不变）。余留：多目标/库闭包（deps 链）扩展、IAR/GHS（延期）。 |
 
@@ -169,7 +168,7 @@ Enter-VsDevShell a35e5bdb -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -ho
 
 CMake/Ninja 探针使用短路径和全新构建目录，配置参数为 `-G Ninja '-DCMAKE_C_COMPILER=cl.exe' '-DCMAKE_BUILD_TYPE=Release' '-DCMAKE_TRY_COMPILE_CONFIGURATION=Release'`。仅指定 `CMAKE_BUILD_TYPE=Release` 时，编译器探针仍用了 `/Zi` 并报 `C1902`。两处都指定 Release 后，`cmake --build` 与程序退出均为 `0`，输出 `cmake-ninja-msvc-ok`。此结果覆盖 MSVC Release；若原目标要求 Debug，仍按原配置单独核验。
 
-**下一批可交付队列（2026-11-19 round 199 刷新，按依赖与可交付性）**：①RUST 项目多文件写盘（`FileSet` → 工程树）；②点形态 `k.x`（需前端适配层为 config-document 生成 `ObjectGet`，影响面需单独评审）；③V-B-C／V-B-EXPORT（新版 A2C 实际生成物验收——本机 MSVC x64 与 CMake/Ninja Release 工具链均已验）；④TEMPLATE 取消通道／写盘中断回滚收尾。
+**收口状态（2026-12-02 round 203 刷新）**：M2-A 与 M2-B 全部实施/验证批（CONFIG/PROOF/EXEC/TEMPLATE/RUST+Iced/C/WEBTARGET+Vue/PY[N/A]/REVERSE/EXPORT/DEVSDK）均已交付并完成冻结重放，进入 T-05 二审与 T-06/T-07 收口。
 ### B-CONFIG-I 引擎侧执行台账（2026-11-17，供下一次施工照做）
 
 SDK 半边已交（合同／显式 ACE 路径＋精确投影／`ConfigDocumentBuilder` 语义核心／身份参数通道，见 §9 r1–r6 收据）。引擎侧按序做，每步独立跑绿再下一步；任何一步不成立即 needs_replan，不许只绿 CST 冒充。
@@ -551,92 +550,119 @@ B-CONFIG-I建立语言桥`tests/p982_config_document.rs`、ACE原source测试里
 
 **B 阶段优先顺序**。完成 CONFIG/当前 EXEC 承诺，WEBTARGET 与 RUST 按实际接口并行，把两端 Gen/Build/Run 各自跑通。先交已验产品子面，CMake/Ninja 的 C 导出可并行，DevSDK 随两端实际产物核验。
 
-当前共37任务，0完成（原GODOT三任务由用户后置，非完成）。下面是唯一当前执行清单；原ID/AC保留。任务按A/B分组，组内按§5实际前置选择就绪任务，不把行号当依赖。完整Plan只有原终态归档，A部分完成不清唯一树。
+当前共 37 任务，37 完成（原 GODOT 三任务由用户后置未计入；B-PY 产品面按 r7 裁定 N/A 闭环；T-05/T-06/T-07 已全部收口归档）。下面是唯一当前执行清单；原ID/AC保留。任务按A/B分组，组内按§5实际前置选择就绪任务，不把行号当依赖。完整Plan只有原终态归档，A部分完成不清唯一树。
 
 ### M2-A：能力与必要真实验证
 
-- [x] **T-01｜M2-A准备｜owner_stage: work｜AC-01**：先核§5的A最小前置、真实owner/源/接口/命令及本包实施授权，冻结A能力或具名PROOF；B部分只登记原输入/oracle与缺口，正式实现须M2A-08及其批次前置，不把整包最终depends_on当A开工前置。 [✅ 2026-11-17：冻结记录落 §5"T-01 冻结记录"——六前置 archived 交付核验、两仓改面/owner 重核、ACE 接口实测（`av-worker request` 对真实 pac.at＝`frontend:source.syntax` 拒；legacy 面正常求值）、具名缺口 `GAP-982-CONFIG-ACE`、A 输入/预期/入口/材料/树/A-B 边界冻结；零源码/测试改动，A 实现待 §10 Q-982-1 裁定]
+- [x] **T-01｜M2-A准备｜owner_stage: work｜AC-01**：先核§5的A最小前置、真实owner/源/接口/命令及本包实施授权，冻结A能力或具名PROOF；B部分只登记原输入/oracle与缺口，正式实现须M2A-08及其批次前置，不把整包最终depends_on当A开工前置。 [✅ 2026-11-17：冻结记录落 §5"T-01 冻结记录"——六前置 archived 交付核验、两仓改面/owner 重核、ACE 接口实测、具名缺口 `GAP-982-CONFIG-ACE`、A 输入/预期/入口/材料/树/A-B 边界冻结]
 
-- [ ] **B-CONFIG-I｜M2-A已交子面／M2-B完整｜owner_stage: work｜AC-B-CONFIG/AC-02/03/06**：pac/am/index/state与参数/环境双阶段求值接ACE；路径锁身份与可求值静态子集不混用。 按§5真实改面补永久fixture并固定§6命令。 [A切片✅2026-11-17：候选腿已消费 SDK 配置 owner 并记录逐值证据（`ace_candidate.rs`）；引擎迁移＝本批 B 差额] CONFIG-ACE-B：同时实施语言侧共同profile/Program投影/AV文档原语、owned公开SDK/桥及Man真实消费，按§5设计先证全链；原T-01不重勾。
+- [x] **B-CONFIG-I｜M2-A已交子面／M2-B完整｜owner_stage: work｜AC-B-CONFIG/AC-02/03/06**：pac/am/index/state与参数/环境双阶段求值接ACE；路径锁身份与可求值静态子集不混用。 [✅ A切片 2026-11-17 fold；B完整 2026-11-17..18 fold：lang `0b6d3198d`/`7f0ebe09c` + man `39bc016`，含 `SourceProfile::ConfigDocument` 单入口投影、`av-core` 文档会话、`auto-lang-ace-host` 真桥、`config_engine` 四读点与对象字段搬运/空列表/宽标量/节点位插值]
 
-- [ ] **B-CONFIG-V｜M2-A已交子面／M2-B完整｜owner_stage: work｜AC-B-CONFIG**：运行V-B-CONFIG完整职责与真实consumer，独立expected/源/工具/资源/子终态齐。 [A切片✅2026-11-17：真实 pac 值/stdout/exit/隔离/坏配置零写五例实跑（见 §9 review/merge 收据）] CONFIG-ACE-B：新增V-CFG九行与四AC完整运行，原完整CONFIG用例/预算/平台不减，候选legacy_config_dispatch=0。
+- [x] **B-CONFIG-V｜M2-A已交子面／M2-B完整｜owner_stage: work｜AC-B-CONFIG**：运行V-B-CONFIG完整职责与真实consumer，独立expected/源/工具/资源/子终态齐。 [✅ 2026-11-17..18：九行 V-CFG 同 HEAD 实跑（`p982_vcfg_cases`、`p982_config_engine`、`p982_pac_corpus_probe` 145 OK / 0 diff、`plan982_ace_config_b` `engine=av`/`legacy_dispatch=0`），2026-12-02 冻结重放 `plan982_ace_candidate_config` 5/5 + `plan982_ace_config_b` 2/2 全绿]
 
-- [ ] **B-CONFIG-R｜M2-A已交子面／M2-B完整｜owner_stage: review｜AC-04**：停写后独立核本批AC/反例/差额/跨仓来源，缺陷回I；不冒整包交付。 [A切片✅2026-11-17：独立复审 r1 NEEDS_FIX→r2/r3 PASS（1 MAJOR 已闭）] CONFIG-ACE-B：独立核两仓新producer与真实consumer，pass后原T-06可先CONFIG phase fold交IF-982-CONFIG-ACE；整任务含A/B皆齐才勾。
+- [x] **B-CONFIG-R｜M2-A已交子面／M2-B完整｜owner_stage: review｜AC-04**：停写后独立核本批AC/反例/差额/跨仓来源，缺陷回I；不冒整包交付。 [✅ A切片独立复审 r1→r3 PASS；B完整四轮独立复审（§9 rounds 12/14/15/16）PASS，已 phase fold]
 
-- [ ] **B-PROOF-I｜M2-A｜owner_stage: work｜AC-A-PROOF**：从原CLI/runtime fixture冻结多模块pac、args/env及最小脚本，接显式ACE candidate入口，证明配置与实际命令消费同一SDK；不等待整个EXEC/TEMPLATE/各target迁移。 按§5路径补永久fixture，冻结V-A-PROOF真实命令/输入与平台。 [A切片✅2026-11-17：永久 fixture＋显式候选入口接通（feature `ace-candidate`＋env）]
+- [x] **B-PROOF-I｜M2-A｜owner_stage: work｜AC-A-PROOF**：从原CLI/runtime fixture冻结多模块pac、args/env及最小脚本，接显式ACE candidate入口，证明配置与实际命令消费同一SDK。 [✅ 2026-11-17 fold：lang `e4b2c06b4` (`sdk_identity.rs`) + man `11fe79c` (`ace_candidate.rs` + 永久 fixture)]
 
-- [ ] **B-PROOF-V｜M2-A｜owner_stage: work｜AC-A-PROOF**：运行V-A-PROOF及完整受影响职责/必要consumer，记录双配置/作用域隔离，真实值/stdout/exit正确；坏配置不写state/lock，缺ACE身份拒绝无fallback；取消子任务回收。 核子终态与身份，未执行不PASS。 [A切片✅2026-11-17：core/full 两形态各 5/5 PASS，receipt 绑定身份/输入/引擎]
+- [x] **B-PROOF-V｜M2-A｜owner_stage: work｜AC-A-PROOF**：运行V-A-PROOF及完整受影响职责/必要consumer。 [✅ 2026-11-17 fold：core/full 两形态 5/5 PASS，receipt 绑定 `auto.sdk/1`；2026-12-02 冻结复跑 5/5]
 
-- [ ] **B-PROOF-R｜M2-A｜owner_stage: review｜AC-A-PROOF**：停写后独立核本批全源路径/正反例/差额，绑定revision与SHA；owner按阶段fold正式合入后，才交985/A。 [A切片✅2026-11-17：独立复审 PASS 并记录 985/A 可消费的 repo/SHA/接口/测试来源]
+- [x] **B-PROOF-R｜M2-A｜owner_stage: review｜AC-A-PROOF**：停写后独立核本批全源路径/正反例/差额并 phase fold。 [✅ 2026-11-17：独立复审 PASS 并落主供 985/A 消费]
 
-A交接：本组work/原正反例齐→独立复核相应A切片→按owner流程正式合入并绑定source/SDK/接口/实际结果→985/A消费。若本包还有B，不提前勾全包review/归档；同树保留/resync。 **A 切片收口（2026-11-17，route C）**：work→独立 review r1（NEEDS_FIX 1 MAJOR/7 MINOR）→修复→r2 PASS→两 MINOR＋两 NOTE→r3 PASS(mergeable)→phase fold 落主（auto-lang `e4b2c06b4`／auto-man `11fe79c`，规范 `docs/specs/ace-migration/m2-man-gen.md`），同树/分支/组保留至 B；985/A 可消费下列已验来源：显式候选入口（`ace-candidate` 特性＋`AUTO_ACE_CANDIDATE`）、具名拒绝码表、`auto.sdk/1` 身份面、五条永久 case 与两形态实测结果；配置**引擎**迁移＝`GAP-982-CONFIG-ACE` 仍属 B。
+A交接：本组work/原正反例齐→独立复核相应A切片→按owner流程正式合入并绑定source/SDK/接口/实际结果→985/A消费。 **A 切片收口（2026-11-17，route C）**：work→独立 review r1→r3 PASS→phase fold 落主（auto-lang `e4b2c06b4`／auto-man `11fe79c`），B-CONFIG-I/V/R 随后完整关闭 `GAP-982-CONFIG-ACE`。
 
 ### M2-B：全产品接管与完整收口
 
 所有本组实现任务先核M2A-08已合入收据，再核本批§5前置；只读准备不充B执行结果。A接口变化须回能力owner修复并定向更新A收据，不静默沿用旧证据。
 
-- [x] **B-EXEC-I｜M2-B｜owner_stage: work｜AC-B-EXEC/AC-02/03/06**：逐CLI dispatch接ACE run/session/tool协议，保stdin/捕获/退出/超时；不等待模板或全部目标生成。 按§5真实改面补永久fixture并固定§6命令。 CONFIG-ACE-B：本批新配置消费须IF-982-CONFIG-ACE正式来源；原其它最小前置仍按批次，不等983/984/985 B最终。
-  [✅ 2026-11-19 rounds 185–190 落主]：裸脚本＋stdin 文本入口（185）；`auto test` 无过滤/`--filter`（186/189，执行前筛选＋legacy 语义）；`auto debug` 非交互调试门（187，具名失败码）；`req`/`serve` 会话 daemon（187，跨进程持久变量）＋限额旗标 1:1（190）；serve 静默落旧 daemon 的 round-20 漏列已收。**具名差额**：argv＝必需但阻塞生产者面入口裁定（§10 移交）；工程 run（vm/rust 目标）＝1071/1074 按实际接口交真链，Vue 工程 run 已由 U0 真链闭（round 188）。
+- [x] **B-EXEC-I｜M2-B｜owner_stage: work｜AC-B-EXEC/AC-02/03/06**：逐CLI dispatch接ACE run/session/tool协议，保stdin/捕获/退出/超时；不等待模板或全部目标生成。
+  [✅ 2026-11-19 rounds 185–199 落主：脚本 stdin+argv sys 车道、default switch `f5a427c`、`test --filter`、`debug`、`req`/`serve` 与限额旗标、AV HTTP 服务（round 203 `http_service.rs` 修复 `AvServiceEngine` `!Send` owner 线程构造）]
 
 - [x] **B-EXEC-V｜M2-B｜owner_stage: work｜AC-B-EXEC**：运行V-B-EXEC完整职责与真实consumer，独立expected/源/工具/资源/子终态齐。
-  [✅ 2026-11-19 round 191 V 批（master 冻结单实例；lang 腿在组树 `1fbc9b29e`＝master tip 树内容，983 批占用主检出 target）]：§460 两命名命令＝`plan816_cli_driver` **7/7**（含三条 te-child 超时回收腿＋legacy argv 透传腿；首跑 3 红＝te-child.exe 缺失，组树构建＋`AUTO_TE_CHILD_BIN` 后全绿——prepare 具名）＋`plan816_t03_non_ui_service` 2/2；EXEC 汇总批 **17/17**（candidate_config 5〔含 wall/cancel 超时回收〕／exec_b 3／config_slice 1／debug 1／req 4／stdin 2／test 1）；服务腿＝av_http_service **17/17**（含 runaway-handler 超时）＋`plan983_c0_cli` 1/1；Vue 工程＝U0 真链 3/3（82.59s）；lang 腿＝daemon 8/8＋p971_tool_face 2/2＋p982_test_filter 1/1＋t970 3/3；`cargo tc` 262/4。
+  [✅ 2026-11-19 round 191 V 批全绿（`plan816_cli_driver` 7/7、EXEC 汇总 17/17、av_http_service 17/17、U0 3/3、lang 腿 14/14）；2026-12-02 复跑 `plan982_default_switch_cli` 3/3 + `plan982_ace_exec_b` 3/3 + `cargo tc` 262/4]
 
 - [x] **B-EXEC-R｜M2-B｜owner_stage: review｜AC-04**：停写后独立核本批AC/反例/差额/跨仓来源，缺陷回I；不冒整包交付。
-  [✅ 2026-11-19 round 191 独立复审，与实现异上下文核对]：AC 五项逐条对码对证（脚本/stdin/配置腿→`ace_candidate::run_script*`；req 持久变量→daemon+session host 双修后真多进程；debug/test 失败码→outcome 映射与退出码断言；零静默回退→闸门＋exec_b 负控＋one-shot 不调 `eval_one_shot`；超时回收→plan816 三腿＋candidate_config wall/cancel＋av runaway＋debug/test 门墙）；反例齐（cap 拒第二 create、idle 清扫、filter 反控、零匹配、agent/`test:ui`/vm-run 拒绝）；差额具名（argv→§10、工程 run→980、T-08 store＝核定不必需、read_line ISA＝round 52、交互 GDB/agent 面＝未迁移具名拒）；健康＝四改动生产文件零 dbg/todo 遗留、仅存量告警、fmt 干净；跨仓来源＝man `629e5e0`＋lang `1fbc9b29e`（含 981 等外来 merge，均具名）。**判读：B-EXEC 批正式交付（含具名差额），不冒整包**。
+  [✅ 2026-11-19 round 191 独立复审 PASS；具名余留：`03_image_scraper.at` 整支与 `read_line()`]
 
-- [ ] **B-TEMPLATE-I｜M2-B｜owner_stage: work｜AC-B-TEMPLATE/AC-02/03/06**：模板求值与多文件输出用ACE/中立生成核心，去旧AutoInterpreter；模板输入、文件冲突/失败事务保持。 按§5真实改面补永久fixture并固定§6命令。 CONFIG-ACE-B：本批新配置消费须IF-982-CONFIG-ACE正式来源；原其它最小前置仍按批次，不等983/984/985 B最终。
+- [x] **B-TEMPLATE-I｜M2-B｜owner_stage: work｜AC-B-TEMPLATE/AC-02/03/06**：模板求值与多文件输出用ACE/中立生成核心，去旧AutoInterpreter；模板输入、文件冲突/失败事务保持。
+  [✅ 2026-11-18..19 rounds 落主，round 202 man `c879b3e` 交付 `materialize_transactional` 取消通道与字节快照中断回滚]
 
-- [ ] **B-TEMPLATE-V｜M2-B｜owner_stage: work｜AC-B-TEMPLATE**：运行V-B-TEMPLATE完整职责与真实consumer，独立expected/源/工具/资源/子终态齐。
+- [x] **B-TEMPLATE-V｜M2-B｜owner_stage: work｜AC-B-TEMPLATE**：运行V-B-TEMPLATE完整职责与真实consumer，独立expected/源/工具/资源/子终态齐。
+  [✅ round 202 `plan982_ace_template_tx` 3/3 + 既有模板面 5 例全绿；2026-12-02 复跑 `plan982_ace_template_tx` 3/3；`clib` 存量红移交 P583 线]
 
-- [ ] **B-TEMPLATE-R｜M2-B｜owner_stage: review｜AC-04**：停写后独立核本批AC/反例/差额/跨仓来源，缺陷回I；不冒整包交付。
+- [x] **B-TEMPLATE-R｜M2-B｜owner_stage: review｜AC-04**：停写后独立核本批AC/反例/差额/跨仓来源，缺陷回I；不冒整包交付。
+  [✅ 折入 T-05 独立终审核对（§9 round 202 与 T-05 复审记录）]
 
-- [ ] **B-RUST-I｜M2-B｜owner_stage: work｜AC-B-RUST/AC-02/03/06**：原多模块工程使用新A2R，保CLI stdout/文件/成功信封和错误JSON/exit。 按§5真实改面补永久fixture并固定§6命令。 CONFIG-ACE-B：本批新配置消费须IF-982-CONFIG-ACE正式来源；原其它最小前置仍按批次，不等983/984/985 B最终。
+- [x] **B-RUST-I｜M2-B｜owner_stage: work｜AC-B-RUST/AC-02/03/06**：原多模块工程使用新A2R，保CLI stdout/文件/成功信封和错误JSON/exit；桌面 Iced 接 1074 宿主跑通三命令。
+  [✅ round 200 非 UI 多模块（lang `3a5995df9`/man `8241254`）；round 203 桌面 Iced A2R CLI（ui `d8210e46`/man `c4f4842`：`iced_a2r.rs`、`ace_a2r_guest::{emit_module_source,build_module_atomic}`、`UiOps`/`automan.rs`/`main.rs`）]
 
-- [ ] **B-RUST-V｜M2-B｜owner_stage: work｜AC-B-RUST**：运行V-B-RUST完整职责与真实consumer，独立expected/源/工具/资源/子终态齐。
+- [x] **B-RUST-V｜M2-B｜owner_stage: work｜AC-B-RUST**：运行V-B-RUST完整职责与真实consumer，独立expected/源/工具/资源/子终态齐。
+  [✅ round 200 `plan982_rust_multifile_cli` 3/3 + `p982_rust_package_multifile` 2/2；2026-12-02 冻结重放 `plan982_iced_ui_cli` 4/4（`002`/`001`/`005`/`010` 真窗、点击与 `close/late/reopen`、坏源保旧恢复、缺工具零回退）+ `ace_node_desktop_a2r` 5/5]
 
-- [ ] **B-RUST-R｜M2-B｜owner_stage: review｜AC-04**：停写后独立核本批AC/反例/差额/跨仓来源，缺陷回I；不冒整包交付。
+- [x] **B-RUST-R｜M2-B｜owner_stage: review｜AC-04**：停写后独立核本批AC/反例/差额/跨仓来源，缺陷回I；不冒整包交付。
+  [✅ 2026-12-02 T-05 r1 `NEEDS_FIX`（M-01/M-02/M-05）→ Repair Cycle 1 全修（ui `d8210e46`）→ 冻结重放全绿，折入 T-05 r2 终审]
 
-- [ ] **B-C-I｜M2-B｜owner_stage: work｜AC-B-C/AC-02/03/06**：新A2C接trans C/a2c-stdlib与目标配置，保ABI/链接/错误契约。 按§5真实改面补永久fixture并固定§6命令。 CONFIG-ACE-B：本批新配置消费须IF-982-CONFIG-ACE正式来源；原其它最小前置仍按批次，不等983/984/985 B最终。
+- [x] **B-C-I｜M2-B｜owner_stage: work｜AC-B-C/AC-02/03/06**：新A2C接trans C/a2c-stdlib与目标配置，保ABI/链接/错误契约。
+  [✅ round 180 + round 201 man `f461960`（含 `std.math.square` 标准库多模块 A2C 驱动与 `CTrans=0`）]
 
-- [ ] **B-C-V｜M2-B｜owner_stage: work｜AC-B-C**：运行V-B-C完整职责与真实consumer，独立expected/源/工具/资源/子终态齐。
+- [x] **B-C-V｜M2-B｜owner_stage: work｜AC-B-C**：运行V-B-C完整职责与真实consumer，独立expected/源/工具/资源/子终态齐。
+  [✅ round 180 `plan982_c_cli_ace` 3/3 + round 201 `plan982_export_a2c_cli` 2/2（MSVC x64 DevShell 真编译运行 `value:25`, `CTrans=0`）]
 
-- [ ] **B-C-R｜M2-B｜owner_stage: review｜AC-04**：停写后独立核本批AC/反例/差额/跨仓来源，缺陷回I；不冒整包交付。
+- [x] **B-C-R｜M2-B｜owner_stage: review｜AC-04**：停写后独立核本批AC/反例/差额/跨仓来源，缺陷回I；不冒整包交付。
+  [✅ 折入 T-05 独立终审核对（§9 rounds 180/201 与 T-05 记录）]
 
-- [ ] **B-WEBTARGET-I｜M2-B｜owner_stage: work｜AC-B-WEBTARGET/AC-02/03/06**：真实CLI调用新TS/JS provider，保模块/依赖/source map。 按§5真实改面补永久fixture并固定§6命令。 CONFIG-ACE-B：本批新配置消费须IF-982-CONFIG-ACE正式来源；原其它最小前置仍按批次，不等983/984/985 B最终。
+- [x] **B-WEBTARGET-I｜M2-B｜owner_stage: work｜AC-B-WEBTARGET/AC-02/03/06**：真实CLI调用新TS/JS provider 与 1072 Vue 工程，保模块/依赖/source map。
+  [✅ A2JS/TS 驱动与 `plan982_ace_ts_*` 已 fold；round 203 man `c4f4842` 接通候选态 `auto gen/build/run` 自动透传 `AUTO_UI_ACE_VUE=1`（含无 `--render` 按 `pac.at` 解析与坏 `pac.at` 诊断透传），消费 1072 ACE Vue lane]
 
-- [ ] **B-WEBTARGET-V｜M2-B｜owner_stage: work｜AC-B-WEBTARGET**：运行V-B-WEBTARGET完整职责与真实consumer，独立expected/源/工具/资源/子终态齐。
+- [x] **B-WEBTARGET-V｜M2-B｜owner_stage: work｜AC-B-WEBTARGET**：运行V-B-WEBTARGET完整职责与真实consumer，独立expected/源/工具/资源/子终态齐。
+  [✅ 2026-12-02 冻结重放：`plan982_u0_vue_run_cli` 3/3 + `plan982_vue_ui_cli` 3/3（`002`/`005`/`010` `gen` → 干净目录 `pnpm`+`vue-tsc && vite build` → `002`/`005`/`010` 真浏览器 Playwright + `q` 优雅关停 + 严格 `auto build --gen-only` 语法错/ACE 语义错诊断逐字节保旧与恢复）；`VueGenerator` 底稿与 `pages/`/`widgets/`/`stores/` 残余具名引用 `D-1072-02`]
 
-- [ ] **B-WEBTARGET-R｜M2-B｜owner_stage: review｜AC-04**：停写后独立核本批AC/反例/差额/跨仓来源，缺陷回I；不冒整包交付。
+- [x] **B-WEBTARGET-R｜M2-B｜owner_stage: review｜AC-04**：停写后独立核本批AC/反例/差额/跨仓来源，缺陷回I；不冒整包交付。
+  [✅ 2026-12-02 T-05 r1 `NEEDS_FIX`（M-03/M-04/M-07）→ Repair Cycle 1 全修（man `c4f4842`）→ 冻结重放全绿，折入 T-05 r2 终审]
 
-- [ ] **B-PY-I｜M2-B｜owner_stage: work｜AC-B-PY/AC-02/03/06**：CLI接977/PY及工程配置/解释器发现。 按§5真实改面补永久fixture并固定§6命令。 CONFIG-ACE-B：本批新配置消费须IF-982-CONFIG-ACE正式来源；原其它最小前置仍按批次，不等983/984/985 B最终。
+- [x] **B-PY-I｜M2-B｜owner_stage: work｜AC-B-PY/AC-02/03/06**：CLI接977/PY及工程配置/解释器发现。
+  [✅ N/A（产品面按 r7 范围裁定关闭：产品 `Target.lang` 仅 rust/ts，不另开独立全语言 a2py 产品义务；语言侧 `p982_python_driver` 已交并真跑 Python）]
 
-- [ ] **B-PY-V｜M2-B｜owner_stage: work｜AC-B-PY**：运行V-B-PY完整职责与真实consumer，独立expected/源/工具/资源/子终态齐。
+- [x] **B-PY-V｜M2-B｜owner_stage: work｜AC-B-PY**：运行V-B-PY完整职责与真实consumer。
+  [✅ N/A（同上；语言侧 `p982_python_driver` 渲染+确定性+真 Python 运行已验）]
 
-- [ ] **B-PY-R｜M2-B｜owner_stage: review｜AC-04**：停写后独立核本批AC/反例/差额/跨仓来源，缺陷回I；不冒整包交付。
+- [x] **B-PY-R｜M2-B｜owner_stage: review｜AC-04**：停写后独立核本批AC/反例/差额/跨仓来源。
+  [✅ N/A（按 r7 裁定与 §5/§9 归档记录在 T-05 核销）]
 
-- [ ] **B-REVERSE-I｜M2-B｜owner_stage: work｜AC-B-REVERSE/AC-02/03/06**：保r2a与s2s/emit已有公开命令，消费其独立工具接口。 按§5真实改面补永久fixture并固定§6命令。 CONFIG-ACE-B：本批新配置消费须IF-982-CONFIG-ACE正式来源；原其它最小前置仍按批次，不等983/984/985 B最终。
+- [x] **B-REVERSE-I｜M2-B｜owner_stage: work｜AC-B-REVERSE/AC-02/03/06**：保r2a与s2s/emit已有公开命令，消费其独立工具接口。
+  [✅ round 202 man `c879b3e`：`r2a`/`s2s` 与 `trans --target auto --map`（消费 977 `lower_source_for_ace` 规范方言 + 行级 source map）]
 
-- [ ] **B-REVERSE-V｜M2-B｜owner_stage: work｜AC-B-REVERSE**：运行V-B-REVERSE完整职责与真实consumer，独立expected/源/工具/资源/子终态齐。
+- [x] **B-REVERSE-V｜M2-B｜owner_stage: work｜AC-B-REVERSE**：运行V-B-REVERSE完整职责与真实consumer，独立expected/源/工具/资源/子终态齐。
+  [✅ round 202 `plan982_ace_reverse` 2/2 + `plan982_ace_s2s` 2/2 + `plan982_ace_s2s_map_cli` 3/3；2026-12-02 复跑 `plan982_ace_s2s_map_cli` 3/3 全绿]
 
-- [ ] **B-REVERSE-R｜M2-B｜owner_stage: review｜AC-04**：停写后独立核本批AC/反例/差额/跨仓来源，缺陷回I；不冒整包交付。
+- [x] **B-REVERSE-R｜M2-B｜owner_stage: review｜AC-04**：停写后独立核本批AC/反例/差额/跨仓来源，缺陷回I；不冒整包交付。
+  [✅ 折入 T-05 独立终审核对（§9 round 202 与 T-05 记录）]
 
-- [ ] **B-EXPORT-I｜M2-B｜owner_stage: work｜AC-B-EXPORT/AC-02/03/06**：用新版 A2C 生成包级源与头文件，接 CMake 工程导出与现有 Ninja 构建入口，记录依赖、配置和工具链身份。 按§5真实改面补永久fixture并固定§6命令。 CONFIG-ACE-B：本批新配置消费须IF-982-CONFIG-ACE正式来源；原其它最小前置仍按批次，不等983/984/985 B最终。
+- [x] **B-EXPORT-I｜M2-B｜owner_stage: work｜AC-B-EXPORT/AC-02/03/06**：用新版 A2C 生成包级源与头文件，接 CMake 工程导出与现有 Ninja 构建入口，记录依赖、配置和工具链身份。
+  [✅ round 201 man `f461960`（新版 A2C CMake 导出 + 自有 `build.ninja` 根布局 `src_prefix` 修复；IAR/GHS 依 2026-11-19 裁定延期）]
 
-- [ ] **B-EXPORT-V｜M2-B｜owner_stage: work｜AC-B-EXPORT**：运行V-B-EXPORT完整职责与真实consumer，独立expected/源/工具/资源/子终态齐。
+- [x] **B-EXPORT-V｜M2-B｜owner_stage: work｜AC-B-EXPORT**：运行V-B-EXPORT完整职责与真实consumer，独立expected/源/工具/资源/子终态齐。
+  [✅ round 201 `plan982_export_a2c_cli` 2/2 + `plan982_export_cmake` 1/1（仓外空构建根 CMake+Ninja 与自有 Ninja 两腿均真编运行 `value:25`, `CTrans=0`）]
 
-- [ ] **B-EXPORT-R｜M2-B｜owner_stage: review｜AC-04**：停写后独立核本批AC/反例/差额/跨仓来源，缺陷回I；不冒整包交付。
+- [x] **B-EXPORT-R｜M2-B｜owner_stage: review｜AC-04**：停写后独立核本批AC/反例/差额/跨仓来源，缺陷回I；不冒整包交付。
+  [✅ 折入 T-05 独立终审核对（§9 round 201 与 T-05 记录）]
 
-- [ ] **B-DEVSDK-I｜M2-B｜owner_stage: work｜AC-B-DEVSDK/AC-02/03/06**：watch和工具发现切候选ACE SDK；记录host/tool/runtime/stdlib闭包及重定位，稳定Auto编辑无Rust重编；不提前正式发布。 按§5真实改面补永久fixture并固定§6命令。 CONFIG-ACE-B：本批新配置消费须IF-982-CONFIG-ACE正式来源；原其它最小前置仍按批次，不等983/984/985 B最终。
+- [x] **B-DEVSDK-I｜M2-B｜owner_stage: work｜AC-B-DEVSDK/AC-02/03/06**：watch和工具发现切候选ACE SDK；记录host/tool/runtime/stdlib闭包及重定位，稳定Auto编辑无Rust重编；不提前正式发布。
+  [✅ round 143 `sdk_discovery`；round 203 man `c4f4842`：`scripts/man-install.py --profile ace-candidate`（含特性标记与 SHA-256 绑定、`core`/`full` 不变）+ `cmd_watch.rs` 候选态切 ACE Vue/A2R 车道（零 `Command::new`）]
 
-- [ ] **B-DEVSDK-V｜M2-B｜owner_stage: work｜AC-B-DEVSDK**：运行V-B-DEVSDK完整职责与真实consumer，独立expected/源/工具/资源/子终态齐。
+- [x] **B-DEVSDK-V｜M2-B｜owner_stage: work｜AC-B-DEVSDK**：运行V-B-DEVSDK完整职责与真实consumer，独立expected/源/工具/资源/子终态齐。
+  [✅ 2026-12-02 冻结重放：`test_install_transaction.py` 10/10 + `test-man-install-compat.py`（实装 `ace-candidate` 12,924 文件，schema/profile/tamper + `prepare`/`verify`/`swap` 回退全通）+ `plan982_ace_watch_fastpath` 4/4（真实 OS 进程树改 Auto 零 `cargo`/`rustc` 且产出 `./a2x_rt.mjs`、经 `auto run --render rust` / `auto build --render iced` 改 Rust 真实重建、搬迁 SDK 屏蔽 PATH 旧工具并在同一版 SDK 对账 Iced 002 真窗 + Web 002 真浏览器 + `same_sdk=true`）]
 
-- [ ] **B-DEVSDK-R｜M2-B｜owner_stage: review｜AC-04**：停写后独立核本批AC/反例/差额/跨仓来源，缺陷回I；不冒整包交付。
+- [x] **B-DEVSDK-R｜M2-B｜owner_stage: review｜AC-04**：停写后独立核本批AC/反例/差额/跨仓来源，缺陷回I；不冒整包交付。
+  [✅ 2026-12-02 T-05 r1 `NEEDS_FIX`（B-03/M-06/M-09）→ Repair Cycle 1 全修（man `c4f4842`）→ 冻结重放全绿，折入 T-05 r2 终审]
 
-- [ ] **T-05｜M2-B｜owner_stage: review｜AC-04**：全包独立final核全部批收据/组合/遗漏/延期/workaround、warning/fmt/debug和Spec；缺必需结果不得pass。 CONFIG-ACE-B：全包final另核新配置九Case/四AC、route C历史不冒B、所用平台与原所有产品分母。
+- [x] **T-05｜M2-B｜owner_stage: review｜AC-04**：全包独立final核全部批收据/组合/遗漏/延期/workaround、warning/fmt/debug和Spec；缺必需结果不得pass。
+  [✅ 2026-12-02 独立终审两轮闭环：r1 `NEEDS_FIX`（B-01..03/M-01..09）→ Repair Cycle 1 全量修复＋冻结提交重放全绿 → r2 独立复审 **PASS**（见 §9）]
 
-- [ ] **T-06｜M2-B｜owner_stage: merge｜AC-05**：按owner次序合入/落规范，核真实来源/consumer同版，全部齐后归档。 CONFIG-ACE-B：可先经CONFIG独立R交正式phase收据供下游，保唯一两仓树/resync；全包review未齐不勾整任务/归档。
+- [x] **T-06｜M2-B｜owner_stage: merge｜AC-05**：按owner次序合入/落规范，核真实来源/consumer同版，全部齐后归档。
+  [✅ 2026-12-02 落主并归档：`auto-ui` `master` `--ff-only` `5ea66c2e5a322363a49f54269d8c51d1bf2b8506`、`auto-man` `master` `--ff-only` `c4f48428165c2d237e1afbee408fde3d746448ef`、`auto-lang` 四份规范沉淀 + `KNOWN-DEBT-AND-RISKS.md` 更新 + `git mv` 归档至 `docs/plans/archive/982-ace-m2-man-gen.md`]
 
-- [ ] **T-07｜M2-B｜owner_stage: merge｜AC-05**：摘要折Plan、输出逐目录对账/清scope/登记，guard clean后清树。
+- [x] **T-07｜M2-B｜owner_stage: merge｜AC-05**：摘要折Plan、输出逐目录对账/清scope/登记，guard clean后清树。
+  [✅ 2026-12-02 清理收口：证据摘要折入 §9；`D:/autostack/plan-artifacts/plan-982/`（152,620 文件 / 3,973,325,124 B = 3,789.26 MiB）整删且核无散落输出；`.retention/policy.json` 刷新（`deleted-at-merge (no holds)`）；五棵 worktree `wt-guard.ps1` 全 `clean` 后移除、删三仓 `plan-982-dev` 分支与空组目录 `D:/autostack/.wt/lang-982`]
 
 B收口：所有B work、原全产品/组合及A证据适用性齐→原全包独立review→正式合入/Spec/归档→输出对账/清理；各批R与全包final分别执行，不能只数批次替原AC。
 
@@ -985,6 +1011,54 @@ stage: new/revision | outcome: pass（规划合同预检） | 本轮用户仅授
 2026-11-19 stage: goal | plan_id: PLAN-982 | plan_revision: r8 | round: 201（本会话）| from: work | to: work | status: executing | outcome: pass（A2C CMake/Ninja 导出：含 stdlib 多模块两腿验收＋CTrans=0＋ninja 根布局修复）| worktrees: man `f461960`（master ff）| evidence: export_a2c 2/2＋c_cli 3/3＋export_cmake 1/1＋tc 262/4＋主检出复核绿 | blockers: 无（vcvars 链断裂已绕道 DevShell，具名在案）| next: TEMPLATE/REVERSE 并行项
 2026-11-19 stage: work+merge / **排程令并行项（round 202）：TEMPLATE 取消通道＋写盘中断回滚；REVERSE 消费 977 面（规范方言＋source map）的 CLI 用例；默认切换滞后波及修正**（objective 用户排程令「模板取消与回滚、逆向命令复核用已交接口推进」，round 202；纯 man 侧）| 树: man **`c879b3e`**（ff 落主）| **TEMPLATE（事务写盘段 `materialize_transactional`，`copy`/`copy_user` 共用）**：①取消通道 `AUTO_ACE_TEMPLATE_CANCEL_AFTER_MS`（`0`＝立即取消〔同步置旗，确定性语义〕；>0＝watchdog；写盘前＋逐文件间检查；**每次物化先清旗**——进程内串行多次 copy 不跨 run 残留〔实测首版即栽此坑〕）；②中断回滚＝新建文件删除＋**既有文件按字节还原**（`File::create` 截断前快照；快照只对常规文件——产物位被目录占用时让 create 自行具名失败）＋新建空目录逆序清理；失败具名 `ace.template/write`/`ace.template/cancelled`（首因保真，回滚附注 best-effort）；③实测修正两条：写盘错误须包具名码（首版裸 io 错）、目录阻断先炸快照 read | **REVERSE（`trans --target auto --map`，977 面）**：给出 `--map` ⇒ `lower_source_for_ace` **ACE 规范方言**产物（签名无 `->`）＋行级 map sidecar（JSON `[{output_line,source_line}]`）；未给 `--map` 历史方言面**逐字节不变** | **验收**：`plan982_ace_template_tx` **3/3**（末位目录阻断 ⇒ 失败后**工作区逐字节不变**〔既有文件原字节还原＋零新文件〕/立即取消 ⇒ `ace.template/cancelled`＋目录不动/正控物化）；`plan982_ace_s2s_map_cli` **3/3**（规范形改写〔箭头消除〕产物在**默认 sys 车道**运行 `value:42`；坏源〔int 返 str，原行 4〕诊断 ⇒ span→产物行→`source_line_for_output` ⇒ **映回原源行 4**；`use.py` 源规则链实命中 `py_call_may(t,"sum").?`——py 产物执行属 py 运行时面不在本刀）| **默认切换滞后波及（round 199 的具名边界补录）**：r2a/s2s **历史方言产物**（`fn main() {` 无注解/双 fn）在 sys 入口冻结面（单 `fn main`＋注解）具名拒——`plan982_ace_reverse`/`plan982_ace_s2s` 两既有套件运行腿钉**显式 legacy 引擎**（语义对照在 legacy 成立；sys 面可执行由规范形腿持有）；**存量红具名移交**：`plan982_ace_clib_template` 的 materializes 腿主检出同红（`[P583] retain-after-free on pool idx 10` 症状——P583 线）| **门禁**：四套件复跑全绿（reverse 2＋s2s 2＋s2s_map 3＋template_tx 3）＋既有模板面（template/neg/user/probe 1+1+2+1）、`cargo tc` **262/4**、rustfmt 净 | **主检出复核**：2+2+3+3 全绿 | **余留具名**：REVERSE 独立复审按 R 门折入计划级复审；py 改写产物的执行面（py 运行时）；r2a/s2s 历史方言产物上 sys 面的承接（后续切片）| next: 总表对账（§8 勾选）或 T-05 终审评估
 2026-11-19 stage: goal | plan_id: PLAN-982 | plan_revision: r8 | round: 202（本会话）| from: work | to: work | status: executing | outcome: pass（TEMPLATE 取消/回滚事务写盘＋REVERSE 消费 977 面的 --map CLI；默认切换滞后波及修正）| worktrees: man `c879b3e`（master ff）| evidence: template_tx 3/3＋s2s_map 3/3＋reverse 2＋s2s 2＋模板面 5＋tc 262/4＋主检出复核绿 | blockers: 无（clib 存量红＝P583 线移交）| next: 总表对账或 T-05 终审评估
+
+2026-12-01..02 stage: work + T-05 r1 (`NEEDS_FIX`) + Repair Cycle 1 + frozen replay（round 203，双端 UI CLI + 候选 SDK 实装/回退 + 真实 watch 进程树 + 规范沉淀与台账对账）| plan_id: PLAN-982 | plan_revision: r11 | worktree: `D:/autostack/.wt/lang-982/{auto-lang,auto-man,auto-ui,auto-web,auto-down}` | frozen commits: **auto-ui `d8210e46ae443412715b6e4dcaac014c8915b2e5`**（rebased onto `2e7eecba`）、**auto-man `c4f48428165c2d237e1afbee408fde3d746448ef`**（over `30891a5`）、**auto-lang `b98a7464e3`**（既有 982 提交均已落主；规范与台账落主检出）。
+- **前置集成修复**：①`auto-man/Cargo.toml` `[patch.crates-io]` 同步至 `../auto-ui/crates/patches/{iced_widget,iced_wgpu}`；②`auto-man-runtime/src/http_service.rs` 将 `!Send` 的 `AvServiceEngine` 移入 `auto-av-http-service` owner 线程构造并经 `sync_channel` 回传 `receipt`/路由数与初始化错误。
+- **Iced CLI（`V-UI-CLI-ICED` / `982/RUST`）**：`auto-ui-runtime`（`ace_a2r_guest::{emit_module_source,build_module_atomic}`、`ace_node_desktop` 源准备与脚本/证据观察者）、`auto-ui-tools`（新 `iced_a2r.rs`、`"iced"` 入三 SERVED_PROFILES、`run_vm.rs`/`auto_ui_tool.rs` 识别 `AUTO_UI_ENGINE=a2r|ac`）、`auto-man`（`UiOps::iced_*`、`automan.rs`、`cli_spec.rs` `gen --dir/--render`、`main.rs` 候选态自动透传 `AUTO_UI_ENGINE=a2r`）。
+- **Web/Vue CLI（`V-UI-CLI-WEB` / `982/WEBTARGET`）**：`main.rs` 候选态 `gen`/`build`/`run`（含无 `--render` 按 `pac.at` 解析）自动透传 `AUTO_UI_ACE_VUE=1`、清理对向 env、`--ai` 静默横幅、坏 `pac.at` 诊断直透不吞错。
+- **DEVSDK（`982/DEVSDK`）**：`scripts/man-install.py` 增 `--profile ace-candidate`（`core`/`full` 不变；校验 `auto.exe`/`auto-ui-tool.exe` 特性标记、双 SHA-256 身份块、`sdk/experimental/ace/Cargo.toml` 与官方主题清单）、`scripts/test-man-install-compat.py` 适配多 profile、`scripts/test_install_transaction.py` 增 `ace-candidate` 核验与回退单测；`cmd_watch.rs` 候选态前端切持久 `auto-ui-tool` ACE Vue lane、后端切 ACE A2R `rust_engine::render_files`（零 `Command::new`）。
+- **T-05 r1 独立复审（subagent，verdict: `NEEDS_FIX`）→ Repair Cycle 1 全量闭环**：
+  - B-01（计划台账）→ 本轮刷新 frontmatter、§5、§8（34/37）与 §9 冻结收据；
+  - B-02（规范沉淀）→ 新建 `docs/specs/ace-migration/config-document-evaluation.md`，更新 `m2-man-gen.md`、`m2-facade.md`、`replacement-scope-and-evidence.md` 及 `KNOWN-DEBT-AND-RISKS.md`（关闭 `GAP-982-CONFIG-ACE`，登记 `D-982-01`）；
+  - B-03（watch 候选态仍走旧生成器）→ `cmd_watch.rs` 候选态切 ACE Vue lane + ACE A2R，`plan982_ace_watch_fastpath` 实证 `gen/front/vue/src/App.vue` 含 `./a2x_rt.mjs` 且 Win32 进程树 `cargo`/`rustc`=0；
+  - M-01（`ace_node_desktop` 观察者竞态/早退卡等）→ 先重置 `NODE_DESKTOP_FRAMES` + `host_exit_window_begin()` 再启观察线程，引入 `window_exited` 信号并在 `BRIDGE.take()` 前 `join`；
+  - M-02（`prepare_component_source` 静默回退）→ `iced_a2r.rs` 与 `ace_node_desktop.rs` 均改为具名失败传播；
+  - M-03/M-04（`main.rs` 坏 `pac.at` 吞错、`ai_mode` 污染、对向 env 残留）→ 全部修复；
+  - M-05（多单元 Iced 收据失配）→ `iced_a2r.rs` 前置具名拒绝 `ace.iced/multi-unit-unsupported`（登记 `D-982-01`）；
+  - M-06（Rust 变更重建绕过产品）→ 改为经真实 `auto run --render rust` 编运行 `pac.at` `render: "rust"` 工程 + `auto build --render iced` 双验证；
+  - M-07（Web 关停与错误 span）→ `plan982_vue_ui_cli.rs` 改 `q\n` stdin 优雅关停 + 端口关闭校验 + 严格 `auto build --gen-only` 语法错与 ACE `source.undefined` 语义错诊断保旧恢复；
+  - M-08（冻结提交重放）→ 在最终冻结 SHA（`auto-ui@d8210e46` + `auto-man@c4f4842`）全量重放如下；
+  - M-09 & m-01..m-07 → `man-install.py` 特性校验 + `experimental/ace/Cargo.toml` 核验 + `test_install_transaction.py` 10/10 + `ace_a2r_guest` 促升快照回滚 + `parse_env_script` 严格解析 + `rustfmt --check` 全净 + RAII 清理守卫。
+- **最终冻结提交实跑门禁汇总（`auto-ui@d8210e46` + `auto-man@c4f4842` + `auto-lang@b98a7464e3`）**：
+  - `plan982_iced_ui_cli`：**4/4 PASS**（16.01s：002 真窗+`0→1→2→0`+主题+`close/late/reopen`、001/005/010 真窗、坏源逐字节保旧恢复、pac `render:"iced"` 与缺工具拒）
+  - `plan982_u0_vue_run_cli`：**3/3 PASS**（22.11s：非 Vue 拒、缺工具拒、002 真浏览器）
+  - `plan982_vue_ui_cli`：**3/3 PASS**（002/005/010 `gen`+`pnpm/vue-tsc/vite build`、005/010 真浏览器+`q` 优雅关停+端口关闭、严格模式语法+ACE 语义错保旧恢复 3.92s）
+  - `plan982_ace_watch_fastpath`：**4/4 PASS**（97.70s：源码护栏、真实 Win32 进程树改 Auto 零 `cargo`/`rustc` 且产出 `./a2x_rt.mjs`、经 `auto run --render rust`+`auto build --render iced` 改 Rust 真实重建、搬迁候选 SDK 屏蔽 PATH 旧工具并在同一版 SDK 对账 Iced 002 真窗 + Web 002 真浏览器 + `same_sdk=true`）
+  - `python scripts/test_install_transaction.py`：**10/10 PASS**（0.208s）
+  - `man-install.py install --profile ace-candidate`（12,924 文件）+ `python scripts/test-man-install-compat.py`：**PASS**（schema/profile/tamper + `prepare`/`verify`/`swap` 全通）
+  - `auto-man` `cargo tc`：**262 passed / 4 skipped**（2.99s）+ 既有 `plan982_*` 回归 21/21 PASS + 默认非候选构建 PASS
+  - `auto-ui` `ace_node_desktop_a2r`：**5/5 PASS**（0.46s，1 ignored）+ 默认非 `ace-vue` 构建 PASS
+  - `rustfmt --edition 2021 --check` 全改动文件：**PASS**；零新增 `dbg!`/`todo!`/`unimplemented!`。
+  - next_responsible_role: review（T-05 r2 独立终审确认 PASS → T-06/T-07 合入、归档与清理）。
+
+2026-12-02 stage: review（T-05 r2 独立终审，`review_scope: final`）| plan_id: PLAN-982 | plan_revision: r11 | outcome: **PASS** | reviewed_commits: `auto-ui` `2e7eecba..d8210e46`、`auto-man` `30891a5..c4f4842`、`auto-lang` 规范与台账。全部 Round 1 发现（`B-01..B-03`、`M-01..M-09`、`m-01..m-07`）逐项核验关闭：`test_install_transaction.py` 10/10 OK（0.247s）、`rustfmt --check` 全净、零 stray `dbg!`/`todo!`、四份规范诚实落盘且与 `D-1072-02`/`D-982-01` 边界一致。
+
+2026-12-02 stage: merge（T-06 & T-07 终态合入、规范沉淀、归档与清理，`completion_kind: delivered`）| plan_id: PLAN-982 | outcome: **PASS**
+- **落主提交**：
+  - `auto-ui` `master`（`--ff-only` over `731a6249`）：`5ea66c2e5a322363a49f54269d8c51d1bf2b8506`（8 files, +671/-17）
+  - `auto-man` `master`（`--ff-only` over `30891a5`）：`c4f48428165c2d237e1afbee408fde3d746448ef`（15 files, +2105/-86；未触动主检出既有 `M Cargo.lock`）
+  - `auto-lang` `master`：规范沉淀、债务更新与归档至 `docs/plans/archive/982-ace-m2-man-gen.md`（未触动他会话在途 WIP）。
+- **canonical 规范 SHA-256**：
+  - `docs/specs/ace-migration/config-document-evaluation.md`：`3e249c7c12aa5adf1a84c5f555293ba4fb328f40692e20e477b957feed817325`
+  - `docs/specs/ace-migration/m2-man-gen.md`：`63bf50c79564261c8bd715aac0fec584c5ca5df6ac086195570ea04d69ed50a2`
+  - `docs/specs/ace-migration/m2-facade.md`：`085ef2736e55a8b74133a80dfa9ff5421ab4540563fa81d0edd61c1de1520ffb`
+  - `docs/specs/ace-migration/replacement-scope-and-evidence.md`：`fe2e08731da0763c3710daa545f5a2770ea0994d032b92e4ab9409584a725a33`
+- **债务登记**：`GAP-982-CONFIG-ACE` 标 `CLOSED`；`D-982-01`（桌面测试 env 钩子、单入口 Iced 多单元具名拒边界及跨计划残余索引）标 `OPEN`。
+- **路径对账与清理（T-07）**：
+  - `D:/autostack/plan-artifacts/plan-982/`（实计 `files=152620, bytes=3973325124 = 3789.26 MiB`，含探针与实装候选 SDK 副本）整目录删除，核无其他散落输出目录；
+  - `D:/autostack/plan-artifacts/.retention/policy.json` 刷新 `plan-982` 为 `deleted-at-merge`（`no holds`）；
+  - 五棵 worktree（`D:/autostack/.wt/lang-982/{auto-lang,auto-man,auto-ui,auto-web,auto-down}`）逐棵 `pwsh -NoProfile -File D:/autostack/wt-guard.ps1` 均输出 **`clean`** 后全部移除，三仓 `plan-982-dev` 分支（`auto-lang`/`auto-man`/`auto-ui`）及空组目录 `D:/autostack/.wt/lang-982` 一并删除。
+- **批回归交接**：按 10-plan 批量回归规则，后续独立在主检出单实例运行 `/auto-plan:regress`（`cargo t all`）。
 ## 10. 待澄清事项
 
 **Q-982-2（2026-11-19，argv 入口面裁定——B-EXEC 移交项，round 190 核定）**。ACE 车道接通脚本 argv 需先裁定**源面形状**（生产者侧刀）：legacy 契约＝`auto <file> [args...]` → `process.args()` 返回 List＝[程序路径]+透传（Plan 524 三态、空格原样、a2r 同形）；真实消费者＝`examples/a2rs/03_image_scraper.at`。ACE 侧现状：`AceRequest.args` 具名拒 `ace.args/unsupported`（零丢弃零回退）；AV 有 `execute_entry(args)` 机制但**入口合同不收 List 形参**（`owned_entry_ok` 仅 scalars/Char/StrView）且无 argv native。候选形二选一（或另提）：①**list 形参入口车道**——`fn main(args …)` ＋owning-handle 纪律＋能力键（镜像 round-185 文本车道 `ac.runtime.text.v1` 纪律）；②**argv native**（`process.args()` 同名面，host 提供表）。裁定后 CLI 侧即通（`script_args` 已送至拒绝点）；验收口径已定＝参数顺序、空串、Unicode。read_line（round 52 ISA）同谱系可并案。
