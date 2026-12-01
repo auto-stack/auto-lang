@@ -5,7 +5,7 @@ feature_name: ACE AutoUI 原生 AC 宿主和 W2 交付
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-12-01
-plan_revision: 44
+plan_revision: 45
 current_step: 3
 total_steps: 6
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1078]
@@ -461,6 +461,8 @@ T-02 用已交原例实跑并回填。失败行记录失败阶段、诊断码或
 T-03 的 B 层依赖按实际受影响的 W2 行消费 [1172](1172-ac-host-stateful-services.md) 的正式版本和逐行收据。其余页面可先验证。原例通过并补齐真窗交互证据后进入 T-04，再由 T-09 签发 `UI-W2-AC`。
 
 ## 9. 复审记录
+
+2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r45 | scope: 交互缺口细化到 button 元素过滤 | outcome: 证据（**非** T-04） | 无产品代码改动 | 实测反证: 012-clock 有 **41 处 onclick**（前 3 处在 `button "时钟" { … }` 上）但 `buttons()` 仍空 | 机制（读码）: `shape.buttons.push` 只在 `else if el.tag == "button"`（`ace_node_desktop.rs:1976`）发生——**只有 button 元素进扁平表**；`push_script_click_message` 又只查 package frame → **两条路都不通** | 结论: "重建动作表" = 让 AC 臂把视图树全部事件绑定投影成可寻址动作行，属产品改动，需先定是否算 T-03 | 诚实边界: 本轮补报 counts 的补丁未生效、已复原，**无新数据**；结论来自读码+既有实测 | 未做: 视图→动作索引、62 页真交互、错误/生命周期、T-04/T-09 | **`UI-W2-AC` 未签发**（合同分母 82/104、装载+渲染 71/107、交互 5/71）。
 
 2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r44 | scope: 交互驱动面复核 | outcome: 证据（**非** T-04） | 无产品代码改动 | **更正 r43**: "没有公开的输入驱动 API"错误——`install_script` + `ScriptStep{Click,ClickPage,ClickMessage,Edit,Navigate,Tap}` 是公开的，产品窗口的 `--script` 用的就是它 | 实测: 接到 `install_script` 后，`buttons()`/`inputs()` 在 71 页 `ok_ac` 里**仅 9 页非空**；011-calculator（源码 8 处真实 `onclick`）用 `ClickMessage{"Copy"}` **未命中**、`machine_dispatches` 仍 0 | 根因: `push_script_click_message`（`ace_node_desktop.rs:912`）只在 **package frame** 的动作表查名、依赖 `session.package_frame`；单源组件页没有那份扁平动作表（AC `adopt_engine` 不重建）→ 动作表空 → 静默不派发 | 结论: 逐页交互证据当前**产不出来**；要么让 AC 臂重建动作表，要么把交互证据限定在包车道页面（会改变分母口径）——两者都需先定是否算 T-03 范围 | 未做: AC 动作表重建、62 页真交互、错误/生命周期、T-04/T-09 | **`UI-W2-AC` 未签发**（合同分母 82/104、装载+渲染 71/107、交互 5/71）。
 
@@ -1946,5 +1948,25 @@ auto-ui 提交 `5c355db3`；**协议口径更正见末尾**。
   证据限定在包车道页面（那会改变分母口径）。
 - **未做**：AC 臂的动作表重建（属产品改动，需先定它算不算 T-03 范围）；62 页真交互；
   错误/生命周期逐页；T-04/T-09。
+  **`UI-W2-AC` 仍未签发**——合同分母 82/104、装载+渲染 71/107、交互 5/71。
+
+### 2026-12-01 r45 · 定位到更精确的一层：`shape.buttons` 只收 `<button>` 元素
+
+无产品代码改动。**把 r44 的"动作表为空"细化到确切机制。**
+
+- **实测反证**：012-clock 源码有 **41 处 `onclick`**，其中前 3 处明确挂在
+  `button "时钟" { onclick: .SelectTab("clock") }` 这类 `<button>` 元素上——但我的普查里它
+  仍走 `none` 分支，即 `buttons()` 为空。
+- **机制（读码确认）**：`shape.buttons.push` 只在一个分支里发生——
+  `else if el.tag == "button"`（`ace_node_desktop.rs:1976`）。**只有 `<button>` 元素
+  进扁平按钮表**；挂在 `row`/`col`/`canvas`/`div` 等元素上的 `onclick` 不进去。
+  而 `push_script_click_message` 又只查 package frame 的动作表。
+  → **两条路都不通**：扁平表只有 button 元素，消息名路只走包车道。
+- **所以"重建动作表"不是小修**：需要让 AC 臂把**视图树里的全部事件绑定**（不限 `<button>`）
+  投影成可寻址的动作行，等价于重做一层视图→动作的索引。这属产品改动，**需先定是否算 T-03 范围**。
+- **诚实边界**：本轮我尝试在普查工具里补报 `buttons()`/`inputs()` 的实际计数，补丁位置
+  被后续分支覆盖、未生效；已复原工具，**未得到新数据**。上面两条结论来自读码 + 既有实测，
+  不含猜测。
+- **未做**：视图→动作索引的重建；62 页真交互；错误/生命周期逐页；T-04/T-09。
   **`UI-W2-AC` 仍未签发**——合同分母 82/104、装载+渲染 71/107、交互 5/71。
 
