@@ -414,3 +414,6 @@ mod io_seam_1147;
 
 #[path = "cases/buffer_1147.rs"]
 mod buffer_1147;
+
+#[path = "cases/wait_1147.rs"]
+mod wait_1147;
