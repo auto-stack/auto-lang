@@ -1881,6 +1881,15 @@ pub fn a2x_str_display_bool(value: bool) -> A2xResult<A2xStr> {
     Ok(A2xStr { buf: Some(b) })
 }
 
+/// PLAN-1074: render f32/f64 with Rust's Display (the same decimal form the
+/// native host prints) as an owned Str.
+pub fn a2x_str_display_f32(value: f32) -> A2xResult<A2xStr> {
+    a2x_str_from_lit(&value.to_string())
+}
+pub fn a2x_str_display_f64(value: f64) -> A2xResult<A2xStr> {
+    a2x_str_from_lit(&value.to_string())
+}
+
 /// Explicit free of an owned buffer — the ONLY release path. Returns the
 /// freed byte count to the (test) observer protocol.
 pub fn a2x_str_free(s: &mut A2xStr) {

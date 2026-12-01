@@ -3317,10 +3317,13 @@ impl<'a, 'v> CollLower<'a, 'v> {
                         _ => "a2x_str_display_i32".to_string(),
                     }
                 } else {
-                    if oty == Ty::F32 {
-                        return Err(A2xReject::unsupported_expr("Rust f32 text display"));
+                    match oty {
+                        Ty::U64 => "a2x_str_display_u64".to_string(),
+                        Ty::I64 => "a2x_str_display_i64".to_string(),
+                        Ty::F64 => "a2x_str_display_f64".to_string(),
+                        Ty::F32 => "a2x_str_display_f32".to_string(),
+                        _ => "a2x_str_display_i32".to_string(),
                     }
-                    "a2x_str_display_i32".to_string()
                 };
                 // PLAN-968: the scheduler f-string chain renders an i32
                 // into an owned buffer.

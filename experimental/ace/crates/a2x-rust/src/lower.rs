@@ -1776,6 +1776,8 @@ impl<'v, 'a> FnLowering<'v, 'a> {
                 let func = match ty {
                     Ty::Bool => "a2x_str_display_bool",
                     Ty::I32 => "a2x_str_display_i32",
+                    Ty::F32 => "a2x_str_display_f32",
+                    Ty::F64 => "a2x_str_display_f64",
                     other => {
                         return Err(A2xReject::unsupported_expr(format!(
                             "text display of `{}` is not wired on the Rust lane",
