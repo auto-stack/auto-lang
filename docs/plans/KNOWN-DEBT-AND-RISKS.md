@@ -6296,7 +6296,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   页级：028 与 031 都越过 `T-01b2`（首错分别前移到 D-1097-24／D-1097-25），WAVE2 84/107 无回归；
   `cargo t ace-native` 438/415/23（红集＝基线）。**缺口 2 关闭**；D-1097-15 的缺口 1 已于 r69 关闭，
   本债务整条关闭（031 的后续首错转由 D-1097-25 承接）。
-## D-1097-16 — 记录字面量的嵌套列表字段走 `DynPack/DynTake` 聚合路径（**载体层已落地，构造层与根记录 cell 层仍 OPEN**，2026-11-30 PLAN-1097 T-03b 探测）
+## D-1097-16 — 记录字面量的嵌套列表字段走 `DynPack/DynTake` 聚合路径（**载体层 r70 落地、构造层 r77 关闭**；(b) 根记录 cell 层仍 OPEN）
 
 - **现象**：treeview/filetree 的 `tvNodes List<TreeNode> = [ { … children: [ … ] } ]` 在模型初值
   取得声明元素型后，`mir.clone-type` 消失，但下一关为
@@ -6316,6 +6316,36 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   D-1097-18 的 `Nil` 元素型；该层已于 r72 关闭）。**仍 OPEN** 的两层：(a) 构造层——treeview/filetree 仍停在更早的 `mir.clone-type`
   （声明元素型），尚未走到布局；(b) 根内**记录 cell**的嵌套列表叶尚无形式（现具名拒，`acmod.state.unsupported-carrier`）。
   关闭条件不变：treeview/filetree 原页复验。
+- **构造层关闭记录（2026-12-01 r77，auto-lang `e3a29da70a`）**：根因不是"聚合路径选错"，而是
+  **`model_type` 根本认不得 `List<T>` 这个拼写**——它只覆盖 `[]T`/`[N]T`（`field_ann`）、裸 `List`
+  （`model_list_type`）与标量/记录名三类；`List<TreeNode>` 三类都不匹配，`field_ann` 返回 `None`，
+  于是**字段压根不被当作列表**：初值保持推断出的 `List<Object>`，与全局 cell 声明的
+  `List<TreeNode>` 撞在 `mir.clone-type`。修法是新增 `list_generic_ann`（元素位沿用 `field_ann`
+  的同一映射），**没有**改聚合路径。
+  判别性用例 `ace-core::age_component::a_list_generic_model_field_keeps_its_declared_element`：
+  `List<Row>` → List+Record 元素、`List<int>` → I32；负控钉住 `field_ann`/`model_list_type`
+  **都不**解析该拼写——撤掉分支则字段变成具名的 `component-unsupported` 拒（双向实测）。
+  页级：treeview/filetree 都越过 `mir.clone-type`（WAVE2 84/107 无回归），首错前移到
+  **D-1097-26**。`cargo t ace-native` 438/415/23（红集＝基线）。
+  (b) 根内记录 cell 的嵌套列表叶仍 OPEN，未在本层触及。
+
+## D-1097-26 — 递归记录（经 `List` 自引用）不在 Dyn 可擦除闭包内（treeview/filetree 当前首错；OPEN，2026-12-01 PLAN-1097 r77）
+
+- **现象**：treeview/filetree 在 D-1097-16 构造层关闭后，首错变为
+  `mir.dyn.whitelist: DYN_TAKE type operand 7 is outside the erasable closure`
+  （filetree 是 operand 3，同一形状）。
+- **源码**：`components/tree_util.at` 的 `type TreeNode { … children List<TreeNode> }`——
+  记录**经 List 自引用**。对象字面量转记录时，`record_from_object` 对每个字段发
+  `ObjectGet` + `DynTake`，而 `DynTake` 的 `ty` 操作数必须落在 erasable closure 内。
+- **为什么不能直接放宽**：`dyn_whitelisted` 用**路径环检测**（`path.contains(&idx)`）拒任何回边；
+  运行侧的 `DynType`（`av-core/src/dynamic.rs:197`）是**有限物化树**——`List(Box<DynType>)`
+  没有递归形态。递归 `List<Record>` 的值域有限（叶子处是空列表），但要用它必须换一种承载
+  （例如按引用/句柄而非物化树表示，或让该字段绕过 Dyn 走直接 `ListNew`+`push` 构造）。
+- **归口**：Dyn 承载形态的能力决策（"递归记录经容器的值型"）。与 D-1097-24/25 的 dyn 元素面相邻
+  但**不同**——那两条是"dyn 元素没有宿主值型"，本條是"有值型但无法物化"。属 L2 级设计，
+  需先出设计文档再立项；当前无已立项计划。
+- **关闭条件**：treeview/filetree 越过该拒并在 WAVE2 转绿（或按合同具名排除并记录理由）；
+  有定向用例（一个经 List 自引用的记录，构造+读取均成立）。
 
 ## D-1097-17 — 状态根延迟释放队列的容量估计按槽计数，回收的文本局部会超出（OPEN，2026-11-30 PLAN-1097 T-03b）
 

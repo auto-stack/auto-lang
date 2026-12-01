@@ -5,7 +5,7 @@ feature_name: ACE AutoUI 原生 AC 宿主和 W2 交付
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-12-01
-plan_revision: 33
+plan_revision: 34
 current_step: 3
 total_steps: 6
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1078]
@@ -461,6 +461,8 @@ T-02 用已交原例实跑并回填。失败行记录失败阶段、诊断码或
 T-03 的 B 层依赖按实际受影响的 W2 行消费 [1172](1172-ac-host-stateful-services.md) 的正式版本和逐行收据。其余页面可先验证。原例通过并补齐真窗交互证据后进入 T-04，再由 T-09 签发 `UI-W2-AC`。
 
 ## 9. 复审记录
+
+2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r34 | scope: T-03f（`List<T>` 模型字段解析；D-1097-16 构造层关闭） | outcome: pass（切片就绪，**非** T-04 复核） | worktree: `D:/autostack/.wt/lang-1097/auto-lang`，树 clean（提交 `e3a29da70a`） | task_ids: T-03（部分） | 关闭: **D-1097-16 构造层**（载体层 r70） | 新登记: **D-1097-26**（递归记录经 `List` 自引用不在 Dyn 可擦除闭包内） | evidence: `ace-core::a_list_generic_model_field_keeps_its_declared_element`（`List<Row>`/`List<int>` 正例＋`field_ann`/`model_list_type` 都不解析该拼写的负控；撤分支即具名拒）；`cargo t ace-native` **438/415/23**（红集＝基线）；`ace-core --lib` **129/2**（+1 新用例，2 红为既有 6021/6071）；WAVE2 p34 **84/107**、无页转红、treeview+filetree 首错前移 | 未交: 23 页能力面（4 future＝D-1097-11、4 包单元 widget＝D-1097-23、4 组件前门、3 B 层 PLAN-1172、1 D-1097-24、1 D-1097-25、2 D-1097-26、4 单页）；T-04/T-09 | **`UI-W2-AC` 未签发** | next: D-1097-26 需先出设计（Dyn 承载的递归值型），是 L2 级决策；其后 D-1097-24/25 同面合并；D-1097-17 归 PLAN-1165。
 
 2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r33 | scope: T-03e（列表元素读改走 Cell 桥；D-1097-15 缺口 2 关闭） | outcome: pass（切片就绪，**非** T-04 复核） | worktree: `D:/autostack/.wt/lang-1097/auto-lang`，树 clean（提交 `cbb1b92ad4`） | task_ids: T-03（部分） | 关闭: **D-1097-15**（缺口 1 r69 ＋ 缺口 2 本轮） | 新登记: **D-1097-24**（028 状态根 `dyn` 元素，与 D-1097-14 同族）、**D-1097-25**（031 `TextDisplay` 遇 `Dyn` 槽；`ACE_DUMP_MIR` 实查，与 24 同面） | evidence: `acmod_package_lane::a_dynamic_list_element_reads_into_an_owned_text_cell`（包 fn 收裸 `List`，即 031 的 `px_node` 形状；撤臂即红在原始 `T-01b2`——owned `[]str` 夹具到不了该臂，已删）；`cargo t ace-native` **438/415/23**（红集＝基线，无新增）；WAVE2 p33 **84/107**、无页转红、两页首错前移 | 未交: 23 页能力面（4 future＝D-1097-11、4 包单元 widget＝D-1097-23、4 组件前门、3 B 层 PLAN-1172、1 D-1097-24、1 D-1097-25、2 D-1097-16、4 单页）；T-04/T-09 | **`UI-W2-AC` 未签发** | next: D-1097-24/25 合并为 dyn 元素能力计划（需立项）→ D-1097-16 构造层 → 其余能力面。
 
@@ -1601,7 +1603,7 @@ auto-lang 提交 `48c7f5e4d3`（`plan-1097-dev`，base = 合入 master `0072d136
   | `widget-view-unsupported` / component slice 形状 | 4 | 组件前门能力面 |
   | B 层宿主态（`http.client/1` ×2、`editor.cursor-*` ×1） | 3 | PLAN-1172 |
   | `T-01b2` 列表元素桥（D-1097-15 缺口 2） | 2 | **r76 已关闭**（T-03e）→ 028 转 D-1097-24、031 转 D-1097-25（两者同属 dyn 元素能力面） |
-  | `mir.clone-type`（D-1097-16 构造层） | 2 | 本计划 T-03b |
+  | `mir.clone-type`（D-1097-16 构造层） | 2 | **r77 已关闭**（T-03f）→ 转 D-1097-26（递归记录经容器） |
   | 其余单页（`view-escape`／`module-missing`／`move-required`／`clone`） | 4 | 逐页 |
 - **未做**：上述 23 页的能力面（除已列的 T-03b 两条）；T-04 独立复核与 T-09 签发仍按 r49 用户裁定挂起——
   **`UI-W2-AC` 未签发**，985 也未签收；107 分母尚未清零，真窗帧与交互证据未齐。
@@ -1631,5 +1633,35 @@ auto-lang 提交 `cbb1b92ad4`（`plan-1097-dev`）；auto-ui 无代码改动。
   红集与基线逐名相同（22 `sched_m2_1067`＝D-1129-06、1 `console_out_native_1041`＝D-1142-05）。
 - **关闭**：D-1097-15 整条关闭（缺口 1 r69、缺口 2 本轮）。031 的后续首错转由 D-1097-25 承接。
 - **未做**：D-1097-24（状态根 `dyn` 元素宿主值型，与 D-1097-14 同族）、D-1097-25（`TextDisplay` 的 `Dyn` 源，与 24 同面；初判"缺文本分支"已被 MIR 实测推翻）；
+  T-04/T-09 仍按 r49 挂起。**`UI-W2-AC` 仍未签发**——107 分母尚有 23 页。
+
+### 2026-12-01 r77 · T-03f：`List<T>` 模型字段解析（D-1097-16 构造层关闭）
+
+auto-lang 提交 `e3a29da70a`（`plan-1097-dev`）；auto-ui 无代码改动。
+
+- **根因（与债务原判断不同）**：`D-1097-16` 原文把构造层归为"聚合路径选错（应直接 `ListNew`+`push`）"。
+  实测不是：`model_type` **压根认不得 `List<T>` 这个拼写**——只覆盖 `[]T`/`[N]T`（`field_ann`）、
+  裸 `List`（`model_list_type`）、标量与记录名三类。`List<TreeNode>` 三类都不匹配 → `field_ann`
+  返 `None` → **字段不被当作列表**：初值保持推断的 `List<Object>`，与 cell 声明的
+  `List<TreeNode>` 撞在 `mir.clone-type`。修法是新增 `list_generic_ann`（元素位沿用 `field_ann`
+  的同一映射），**没有**动聚合路径。
+- **判别性用例（双向实测）**：`ace-core::age_component::a_list_generic_model_field_keeps_its_declared_element`
+  —— `List<Row>` → List+Record 元素、`List<int>` → I32；负控钉住 `field_ann` 与 `model_list_type`
+  **都不**解析该拼写。**撤掉分支 → 字段变成具名 `component-unsupported` 拒**。
+  （中途写坏过两版测试：先在单文件 `widget` 车道写 `List<Row>`（那个车道不收该拼写，测的是错的车道），
+  后又在包车道用 `children: []` 触发 `list, found list`——都删了，最终落在 `model_type` 本层，
+  也就是改动所在的那一层。）
+- **页级（WAVE2 p34，107 输入，prepared 运行时）**：**84/107，无页转红**；treeview 与 filetree
+  **都越过 `mir.clone-type`**，首错前移到
+  `mir.dyn.whitelist: DYN_TAKE type operand N is outside the erasable closure`
+  （treeview operand 7、filetree operand 3）。记 **D-1097-26**。
+- **下一层为什么不能顺手放宽**：`TreeNode.children List<TreeNode>` 是**经 List 自引用的记录**；
+  `dyn_whitelisted` 用路径环检测拒回边，运行侧 `DynType` 是**有限物化树**（没有递归形态）。
+  值域是有限的（叶子处空列表），但要支持必须换承载形态——属 L2 设计决策，不是接线修复。
+- **门禁**：`cargo t ace-native` **438 run / 415 过 / 23 红**（红集与基线逐名相同）；
+  `ace-core --lib` **129 过 / 2 红**——129 比基线 128 多 1（新用例），2 红是既有的
+  `source::packages::*` 两条（KNOWN-DEBT 6021/6071，改动前即为红，已实测确认）。
+- **关闭**：D-1097-16 **构造层**关闭；(b) 根内记录 cell 的嵌套列表叶仍 OPEN，未在本层触及。
+- **未做**：D-1097-26（递归记录经容器的值型）、D-1097-24/25、D-1097-17（epoch 队列）；
   T-04/T-09 仍按 r49 挂起。**`UI-W2-AC` 仍未签发**——107 分母尚有 23 页。
 
