@@ -593,13 +593,8 @@ fn render_expr(e: &RExpr) -> String {
                 // scheduled owned local is CLONED into the cell so the
                 // caller's free schedule still owns that local; a fresh
                 // temporary is moved in.
-                let new_value = if *convert_from_borrowed {
-                    format!("a2x_str_to_owned({})?", render_val(value))
-                } else if matches!(value.as_ref(), RExpr::Local(_)) {
-                    format!("a2x_str_clone(({}).as_str())?", render_val(value))
-                } else {
-                    render_val(value)
-                };
+                let _ = convert_from_borrowed;
+                let new_value = format!("({}).a2x_into_owned()?", render_val(value));
                 format!(
                     "{{ let __a2x_gw = {new_value}; unsafe {{ a2x_str_free(&mut {name}); {name} = __a2x_gw; }} 0 }}"
                 )

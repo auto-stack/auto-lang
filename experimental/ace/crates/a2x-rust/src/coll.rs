@@ -1245,8 +1245,29 @@ pub struct A2xStr {
 }
 
 impl A2xStr {
+    /// PLAN-1074: the zero value a module-global `str` cell starts from.
+    pub const fn empty() -> Self {
+        A2xStr { buf: None }
+    }
+
     pub fn as_str(&self) -> &str {
         self.buf.as_deref().unwrap_or("")
+    }
+}
+
+/// PLAN-1074: a `str` cell write accepts both an owned value (moved) and a
+/// borrowed literal (copied), without leaking the temporary.
+pub trait A2xIntoOwnedStr {
+    fn a2x_into_owned(self) -> A2xResult<A2xStr>;
+}
+impl A2xIntoOwnedStr for A2xStr {
+    fn a2x_into_owned(self) -> A2xResult<A2xStr> {
+        Ok(self)
+    }
+}
+impl<'a> A2xIntoOwnedStr for &'a str {
+    fn a2x_into_owned(self) -> A2xResult<A2xStr> {
+        a2x_str_to_owned(self)
     }
 }
 

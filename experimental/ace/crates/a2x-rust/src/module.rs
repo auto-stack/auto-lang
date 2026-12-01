@@ -185,7 +185,14 @@ pub fn assemble_event_program_module(
         // List/record view data is projected by the host from the authored
         // view tree; the module's scalar cell surface skips it (its
         // collections lowering still initializes the module-side value).
-        if program.list_fields.get(ordinal).copied().unwrap_or(false) {
+        let static_name = format!("AGE_GLOBAL_{_symbol}");
+        let is_list_static = lowered
+            .statics
+            .iter()
+            .find(|st| st.name == static_name)
+            .and_then(|st| st.storage.as_deref())
+            .is_some_and(|storage| storage.starts_with("A2xList"));
+        if is_list_static || program.list_fields.get(ordinal).copied().unwrap_or(false) {
             continue;
         }
         let width = cell_width(&spelling.1).ok_or_else(|| {

@@ -2899,7 +2899,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                             value: Box::new(v),
                             str_cell,
                             list_cell,
-                            convert_from_borrowed: false,
+                            convert_from_borrowed: str_cell,
                         });
                     }
                     if !eval_args.is_empty() {
