@@ -405,12 +405,20 @@ pub(crate) fn needs_collections(module: &MirModule) -> bool {
 
 /// Compute the root layout of `module`.
 pub fn layout(module: &MirModule) -> Result<Layout, MnError> {
-    layout_with_lists(module, false)
+    root_layout(module, false, false)
 }
 
-pub(crate) fn layout_with_lists(
+pub(crate) fn generated_layout(
     module: &MirModule,
     transactional_lists: bool,
+) -> Result<Layout, MnError> {
+    root_layout(module, transactional_lists, true)
+}
+
+fn root_layout(
+    module: &MirModule,
+    transactional_lists: bool,
+    allow_internal_rows: bool,
 ) -> Result<Layout, MnError> {
     let mut cells = Vec::with_capacity(module.globals.len());
     let mut at = HEADER_BYTES;
@@ -465,14 +473,24 @@ pub(crate) fn layout_with_lists(
         if let Some(MirType::List(element)) = mirrored {
             // PLAN-1167: a list cell is the collections runtime's Cell image;
             // its element metadata drives the length/element read-back frames.
-            let element = list_element_meta(module, element.elem)?;
+            // Generated worlds expose typed queries instead of root-cell
+            // read-back. Integer rows stay private to the collections runtime.
+            let element = match module.types.get(element.elem as usize) {
+                Some(MirType::List(row))
+                    if allow_internal_rows
+                        && matches!(module.types.get(row.elem as usize), Some(MirType::I32)) =>
+                {
+                    None
+                }
+                _ => Some(list_element_meta(module, element.elem)?),
+            };
             cells.push(CellSlot {
                 offset: at,
                 width: LIST_CELL_BYTES,
                 carrier: None,
                 is_str: false,
                 is_list: true,
-                element: Some(element),
+                element,
                 record_size: 0,
                 str_offsets: Vec::new(),
             });
@@ -702,15 +720,14 @@ pub(crate) fn emit_scalar_read_coff(
 
 /// Emit the state support exports of `module` as a relocatable COFF object.
 pub fn emit_state_support_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
-    emit_state_support_coff_with_lists(module, false)
+    emit_state_support(module, &layout(module)?)
 }
 
-pub(crate) fn emit_state_support_coff_with_lists(
+pub(crate) fn emit_state_support(
     module: &MirModule,
-    transactional_lists: bool,
+    layout: &Layout,
 ) -> Result<Vec<u8>, MnError> {
     emit::admit_stateful_module(module)?;
-    let layout = layout_with_lists(module, transactional_lists)?;
     let isa = emit::make_isa()?;
     let builder = ObjectBuilder::new(isa, "mn8-state-root", default_libcall_names())
         .map_err(|e| MnError::Backend(format!("object builder: {e}")))?;
@@ -1478,28 +1495,33 @@ pub fn emit_entry_wrapper_coff(
     is_init: bool,
     host: &EntryHost,
 ) -> Result<Vec<u8>, MnError> {
-    emit_entry_wrapper(module, target, wrapper, ty, is_init, host, false)
+    let layout = root_layout(module, host.lists, false)?;
+    emit_entry_wrapper(module, target, wrapper, ty, is_init, host, false, &layout)
 }
 
-/// A generated query can update owned root cells and return a scalar. Its
-/// copy-out happens only after the ordinary root and list transaction commits.
-pub(crate) fn emit_scalar_entry_coff(
+/// Generated callbacks use a private collections root. A query's optional
+/// scalar copy-out happens only after the root and list transaction commits.
+pub(crate) fn emit_generated_entry_coff(
     module: &MirModule,
     target: &str,
     wrapper: &str,
     ty: u32,
+    is_init: bool,
+    scalar_copy_out: bool,
+    layout: &Layout,
 ) -> Result<Vec<u8>, MnError> {
     emit_entry_wrapper(
         module,
         target,
         wrapper,
         ty,
-        false,
+        is_init,
         &EntryHost {
             lists: true,
             ..Default::default()
         },
-        true,
+        scalar_copy_out,
+        layout,
     )
 }
 
@@ -1511,6 +1533,7 @@ fn emit_entry_wrapper(
     is_init: bool,
     host: &EntryHost,
     scalar_copy_out: bool,
+    layout: &Layout,
 ) -> Result<Vec<u8>, MnError> {
     let isa = emit::make_isa()?;
     let builder = ObjectBuilder::new(isa, "mn8-state-call", default_libcall_names())
@@ -1574,7 +1597,6 @@ fn emit_entry_wrapper(
             }
         }
     }
-    let layout = layout_with_lists(module, host.lists)?;
     let lists = (host.lists && layout.list_count != 0).then(|| {
         (
             i32_fn(

@@ -254,6 +254,7 @@ pub fn build_with_layout(
         return Err(unsupported("generated world cannot call external services"));
     }
     emit::admit_stateful_module(&module)?;
+    let layout = state::generated_layout(&module, true)?;
     let units = ace_av::cache::split_units(&module).map_err(MnError::Infra)?;
     let mut objects = Vec::with_capacity(units.len() + frames.len() + 2);
     for unit in &units {
@@ -265,7 +266,7 @@ pub fn build_with_layout(
     }
     objects.push(ObjectInput {
         name: "state-root".into(),
-        bytes: state::emit_state_support_coff_with_lists(&module, true)?,
+        bytes: state::emit_state_support(&module, &layout)?,
     });
     let mut exports = [
         state::STATE_SIZE_SYMBOL,
@@ -294,7 +295,15 @@ pub fn build_with_layout(
         let target = symbols::function_symbol(&module.owner, &def);
         let symbol = format!("acmod.world.{ordinal}");
         let bytes = if matches!(frame, Frame::Transaction { .. }) {
-            state::emit_scalar_entry_coff(&module, &target, &symbol, function.sig)?
+            state::emit_generated_entry_coff(
+                &module,
+                &target,
+                &symbol,
+                function.sig,
+                false,
+                true,
+                &layout,
+            )?
         } else if frame.result().is_some() {
             verify_read_only(&module, index, name)?;
             state::emit_scalar_read_coff(
@@ -305,16 +314,14 @@ pub fn build_with_layout(
                 frame.args().expect("verified arity").len(),
             )?
         } else {
-            state::emit_entry_wrapper_coff(
+            state::emit_generated_entry_coff(
                 &module,
                 &target,
                 &symbol,
                 function.sig,
                 is_init,
-                &state::EntryHost {
-                    lists: true,
-                    ..Default::default()
-                },
+                false,
+                &layout,
             )?
         };
         entries.push(json!({
@@ -328,7 +335,7 @@ pub fn build_with_layout(
             bytes,
         });
     }
-    let size = state::layout_with_lists(&module, true)?.total;
+    let size = layout.total;
     let source_sha = sha256_hex(world.as_bytes());
     let manifest: Vec<_> = sources
         .iter()

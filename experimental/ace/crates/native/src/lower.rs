@@ -5178,8 +5178,10 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
 
     /// The state-root slot of `ordinal` (module-owned layout).
     fn stateful_cell(&self, ordinal: u32) -> Result<crate::acmod_state::CellSlot, String> {
-        let layout =
-            crate::acmod_state::layout(self.unit).map_err(|e| format!("state-root layout: {e}"))?;
+        // Addressing only needs cell offsets. Any public read-back contract
+        // is admitted separately when the host exports are emitted.
+        let layout = crate::acmod_state::generated_layout(self.unit, false)
+            .map_err(|e| format!("state-root layout: {e}"))?;
         layout
             .cells
             .get(ordinal as usize)

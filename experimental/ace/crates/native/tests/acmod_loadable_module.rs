@@ -153,6 +153,68 @@ fn update(i int, flag float) int {
     assert_eq!(read(&mut world), [77, 91]);
 }
 
+#[test]
+fn a_generated_integer_row_survives_callback_rollback_and_isolated_release() {
+    use ace_native::acmod::generated_world::{self, Frame, ScalarKind, World, WORLD_ENTRY};
+    use std::collections::BTreeMap;
+
+    const WORLD: &str = r#"
+var rows = [[], []]
+fn app_start() {
+    rows[0] = []
+    rows[0].push(41)
+}
+fn app_update(dt float) {}
+fn replace(slot int) {
+    let text = "AB"
+    var codes = []
+    codes.push(text[1])
+    rows[0] = codes
+    rows[slot].push(7)
+}
+fn len(slot int) int { return rows[slot].len() }
+fn code(slot int, i int) int { return rows[slot][i] }
+"#;
+    let scratch = Scratch::new("generated-integer-rows");
+    let runtime = PathBuf::from(
+        std::env::var_os("ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB")
+            .expect("prepare the collections-runtime-inprocess tool (cargo t ace-native)"),
+    );
+    let sources = [(WORLD_ENTRY.to_owned(), WORLD)];
+    let frames = BTreeMap::from([
+        ("app_start".into(), Frame::Call),
+        ("app_update".into(), Frame::CallFloat),
+        ("replace".into(), Frame::CallInt),
+        ("len".into(), Frame::Read(1)),
+        ("code".into(), Frame::Read(2)),
+    ]);
+    let tables = BTreeMap::from([
+        ("rows".into(), ScalarKind::Int),
+        ("replace::codes".into(), ScalarKind::Int),
+    ]);
+    generated_world::build_with_tables(&sources, &frames, scratch.path(), &runtime, &tables)
+        .unwrap();
+    let open = || {
+        let mut world = World::open_with_tables(scratch.path(), &sources, &frames, &tables)
+            .unwrap();
+        world.command("main", None).unwrap();
+        world.command("app_start", None).unwrap();
+        world
+    };
+    let mut first = open();
+    let mut second = open();
+    assert!(first.command("replace", Some(generated_world::Argument::Int(3))).is_err());
+    assert_eq!(first.read("code", &[0, 0]).unwrap(), 41);
+    assert_eq!(first.read("len", &[1]).unwrap(), 0);
+    first.command("replace", Some(generated_world::Argument::Int(0))).unwrap();
+    assert_eq!(first.read("len", &[0]).unwrap(), 2);
+    assert_eq!(first.read("code", &[0, 0]).unwrap(), 66);
+    assert_eq!(first.read("code", &[0, 1]).unwrap(), 7);
+    drop(first);
+    assert_eq!(second.read("len", &[0]).unwrap(), 1);
+    assert_eq!(second.read("code", &[0, 0]).unwrap(), 41);
+}
+
 fn build(source: &str, scratch: &Scratch) -> acmod::AcmodProduct {
     acmod::build(
         source,

@@ -14571,6 +14571,7 @@ impl<'a, 's> FnResolver<'a, 's> {
         // AGE 组件面（第二趟 collections 编译）由适配器打开该开关；其余域保持
         // 原语义（closures/text_record 的冻结拒绝不受影响）。
         self.coll.aggregates_admission
+            || self.coll.generated_world_dialect
             || self.coll.elem_view_admission
             || matches!(
                 self.profile,
@@ -16473,6 +16474,7 @@ impl<'a, 's> FnResolver<'a, 's> {
         }
         match &value.kind {
             RExprKind::Move { .. } => {}
+            RExprKind::ListNew { .. } if self.coll.generated_world_dialect => {}
             RExprKind::OwnedClone { .. } if self.coll.age_package => {}
             RExprKind::RecordClone { .. } if self.coll.age_package => {}
             // An ordinary call returning the exact nominal record creates an
@@ -19686,6 +19688,24 @@ impl<'a, 's> FnResolver<'a, 's> {
                     return self.py_op_call("py_getitem", e.span, frame);
                 }
                 match recv.vt {
+                    VT::Str | VT::StrOwned if self.coll.generated_world_dialect => {
+                        let method = ast::Ident {
+                            name: "codepoint_at".into(),
+                            span: e.span,
+                        };
+                        self.resolve_method(
+                            &method,
+                            recv,
+                            vec![ResolvedArg {
+                                span: idx.span,
+                                value: idx,
+                                name: None,
+                                moved: false,
+                            }],
+                            None,
+                            e.span,
+                        )
+                    }
                     VT::List(li) => {
                         if idx.vt != VT::I32 {
                             self.bind_err(

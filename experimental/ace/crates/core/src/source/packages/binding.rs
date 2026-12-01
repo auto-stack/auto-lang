@@ -1140,19 +1140,36 @@ fn bind_generated_tables(
         let Some(&element) = tables.get(&store.name.name) else {
             continue;
         };
+        let empty_rows = match &store.value.kind {
+            ExprKind::ArrayLit(values) => values
+                .iter()
+                .all(|row| matches!(&row.kind, ExprKind::ArrayLit(values) if values.is_empty())),
+            _ => false,
+        };
         if !matches!(store.ty.kind, TypeRef::Inferred)
-            || !matches!(&store.value.kind, ExprKind::ArrayLit(values) if values.is_empty())
+            || !empty_rows
             || !declared.insert(store.name.name.clone())
         {
             return Err(fail(
                 module,
                 "source.generated-tables",
-                format!("expected one untyped empty store for {}", store.name.name),
+                format!("expected one untyped empty list or rows for {}", store.name.name),
                 store.span,
             ));
         }
-        store.ty = generated_list_type(element, store.value.span);
-        type_empty_list(&mut store.value, &store.ty);
+        let row_type = generated_list_type(element, store.value.span);
+        let ExprKind::ArrayLit(rows) = &mut store.value.kind else {
+            unreachable!("validated managed table initializer");
+        };
+        if rows.is_empty() {
+            store.ty = row_type;
+            type_empty_list(&mut store.value, &store.ty);
+        } else {
+            for row in rows {
+                type_empty_list(row, &row_type);
+            }
+            store.ty = generated_list_of(row_type, store.value.span);
+        }
     }
     // Function-qualified entries bind an outer local in that function only.
     // Nested declarations and same-named locals in other functions keep their own types.
@@ -1210,16 +1227,23 @@ fn bind_generated_tables(
 }
 
 fn generated_list_type(element: TypeWord, span: Span) -> TypeAnn {
+    generated_list_of(
+        TypeAnn {
+            kind: TypeRef::Builtin(element),
+            span,
+        },
+        span,
+    )
+}
+
+fn generated_list_of(element: TypeAnn, span: Span) -> TypeAnn {
     TypeAnn {
         kind: TypeRef::Generic {
             name: Ident {
                 name: "List".into(),
                 span,
             },
-            args: vec![TypeAnn {
-                kind: TypeRef::Builtin(element),
-                span,
-            }],
+            args: vec![element],
         },
         span,
     }
@@ -3772,6 +3796,41 @@ impl<'a> Walker<'a> {
         }
     }
 
+    fn bind_generated_row_assignment(
+        &self,
+        symbol: &str,
+        value: &mut Expr,
+        locals: &BTreeSet<String>,
+    ) {
+        let Some(global) = self.globals.get(symbol) else {
+            return;
+        };
+        let TypeRef::Generic { name, args } = &global.ty.kind else {
+            return;
+        };
+        let [row] = args.as_slice() else {
+            return;
+        };
+        if name.name != "List"
+            || !matches!(&row.kind, TypeRef::Generic { name, .. } if name.name == "List")
+        {
+            return;
+        }
+        type_empty_list(value, row);
+        if matches!(&value.kind, ExprKind::Var(ident) if locals.contains(&ident.name)) {
+            let span = value.span;
+            value.kind = ExprKind::MethodCall {
+                recv: Box::new(value.clone()),
+                name: Ident {
+                    name: "move".into(),
+                    span,
+                },
+                args: Vec::new(),
+                instance: None,
+            };
+        }
+    }
+
     fn generated_list_push(
         &mut self,
         value: &mut Expr,
@@ -3846,9 +3905,13 @@ impl<'a> Walker<'a> {
             match s {
                 // PLAN-962：索引赋值走读（base 是既有局部）。
                 Stmt::IndexAssign(ia) => {
+                    let store = self.generated_list_store(&ia.base, &locals);
+                    if let Some(symbol) = &store {
+                        self.bind_generated_row_assignment(symbol, &mut ia.value, &locals);
+                    }
                     self.walk_expr(&mut ia.index, &locals)?;
                     self.walk_expr(&mut ia.value, &locals)?;
-                    if let Some(symbol) = self.generated_list_store(&ia.base, &locals) {
+                    if let Some(symbol) = store {
                         *s = self.generated_list_update(
                             symbol,
                             ia.base.span,
@@ -3864,6 +3927,12 @@ impl<'a> Walker<'a> {
                 }
                 // PLAN-1082：place 链赋值走读（base 是既有局部）。
                 Stmt::PlaceAssign(pa) => {
+                    let store = self.generated_list_store(&pa.base, &locals);
+                    if let (Some(symbol), PlaceOp::Set, [PlaceStep::Index(_)]) =
+                        (&store, pa.op, pa.steps.as_slice())
+                    {
+                        self.bind_generated_row_assignment(symbol, &mut pa.value, &locals);
+                    }
                     for st in &mut pa.steps {
                         if let PlaceStep::Index(ix) = st {
                             self.walk_expr(ix, &locals)?;
@@ -3871,7 +3940,7 @@ impl<'a> Walker<'a> {
                     }
                     self.walk_expr(&mut pa.value, &locals)?;
                     if let (PlaceOp::Set, [PlaceStep::Index(index)]) = (pa.op, pa.steps.as_slice()) {
-                        if let Some(symbol) = self.generated_list_store(&pa.base, &locals) {
+                        if let Some(symbol) = store {
                             *s = self.generated_list_update(
                                 symbol,
                                 pa.base.span,
