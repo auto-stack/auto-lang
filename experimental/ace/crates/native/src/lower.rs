@@ -6137,13 +6137,19 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         Ok(self.fb.inst_results(call)[0])
     }
 
-    /// A 16-byte scratch `Cell { bits, owned }` for one element argument.
+    /// A fresh 16-byte `Cell { bits, owned }`. Collection copy-out calls
+    /// release the destination's former owner, so an untouched stack slot
+    /// must present the empty cell before any runtime call can write it.
     fn scratch_cell(&mut self) -> StackSlot {
-        self.fb.create_sized_stack_slot(StackSlotData::new(
+        let cell = self.fb.create_sized_stack_slot(StackSlotData::new(
             cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
             16,
             3,
-        ))
+        ));
+        let address = self.fb.ins().stack_addr(types::I64, cell, 0);
+        let zero = self.fb.ins().iconst(types::I64, 0);
+        self.store_cell(address, zero);
+        cell
     }
 
     /// Copy a 16-byte `Cell { bits, owned }` image.
@@ -6700,6 +6706,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 let (p, l) =
                     self.abic_call("ac_rt_own_from_lit", &[types::I64, types::I32], &[buf, len])?;
                 self.negative_guard(l)?;
+                self.drop_cell(cell)?;
                 self.replace_owned_text(dst, p, l)?;
                 Ok(())
             }
