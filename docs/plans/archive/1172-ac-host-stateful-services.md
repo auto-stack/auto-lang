@@ -402,6 +402,20 @@ T-01 的待澄清项（事件队列与事务的可复用程度、可取消与已
 
 **材料对账（2026-12-01 收尾）。** `plan-artifacts/plan-1172/` 内的原始证据已在 §9 折叠为命令、退出码与关键数字；保留内容：设计稿与四轮评审结论（§9）、页面普查（86/107 与两份基线对照）、真窗证据（`window-evidence.json` 的 250 帧／26 派发／服务端 1 请求；code-editor 净化副本的 90 帧／4 派发）、R-08 三方字节对照（13312＝13312、列表源 55808＝55808）、`run-eutxifbo`／`run-bo_7ne26`／`run-u7chpqk6` 等 gate 结果。构建中间产物随工作树删除，不回收。无具名未解决项需要保留本地作用域（三条债务已入 KNOWN-DEBT）。
 
+**2026-12-01 T-07 清理与收据（最终）。**
+
+| 检查点 | 证据 |
+|---|---|
+| `archived` | `docs/plans/archive/1172-ac-host-stateful-services.md`，`status: archived`，7/7 任务；四个相对链接从 `archive/` 解析通过；引用方（985、KNOWN-DEBT）已指向归档路径并入库 |
+| `cleaned` | 四个工作树移除前 `wt-guard.ps1` 均 clean；两仓开发分支尖端均已是 master 祖先且工作树零脏；`plan-1172-dev`（两仓）已删；组目录 `D:/autostack/.wt/lang-1172/` 已删；`plan-artifacts/plan-1172/`（8.9 GB、11 505 个文件）已删，登记表记 `deleted-at-merge` |
+| 主检出状态 | 本计划的改动均已入库；主检出上其余未提交改动属其他会话，未触碰 |
+
+`stage: merge | plan_id: PLAN-1172 | plan_revision: r1 | outcome: pass | delivery_commit: auto-lang 22625092bd（master 现状 f1aa7d3890 起算已含）、auto-ui a47d2615 | canonical_specs: docs/specs/auto-ac/component-loadable-module.md、docs/specs/auto-ac/native-instance-state.md、docs/specs/ace-migration/m2-ac-guest-host.md | archive: docs/plans/archive/1172-ac-host-stateful-services.md | cleanup: done`
+
+**部署观察（landing ≠ deployment）**：本次未触发任何 release／打包／生产重启——它们不在本计划的授权交付范围内。AC 模块由宿主在使用前从源码构建（`acmod::build_root`），故已落地的代码在下一次装载/构建时即生效；`plan-artifacts` 中曾用的 `runtime-release` 运行时库是仓库既有工具配方产物，随工作树删除，下次 `cargo t` 会按需重建。
+
+**批量回归到期检查**：`cargo t all` 的到期触发条件是「新交付计划编号为 10 的倍数，或达成具名里程碑」。1172 不是 10 的倍数；本次未新增具名里程碑。**不到期**，不触发批量回归（主检出上已跑过 `ace-native` 单组冒烟作为落地主检的可用性检查）。
+
 ## 12. 完成摘要
 
 **已交付（2026-12-01）。** AC 机器码经宿主注入的受控回调表调用宿主态服务，并在真实 Iced 宿主里完成请求、返回值读回与状态发布；宿主按实例与世代管理挂起、恢复、取消与迟到结果。
