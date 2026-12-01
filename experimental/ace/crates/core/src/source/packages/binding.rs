@@ -2029,6 +2029,8 @@ fn bind_package_syntax_inner(
             aggregates: aggregates || face == Faces::Auto || face == Faces::Age,
             asm_lane: (in_face && aggregates) || face == Faces::Auto,
             auto_language: face == Faces::Auto,
+            generated_world: face == Faces::Auto
+                && caps.iter().any(|cap| cap == GENERATED_WORLD_CAPABILITY),
             age: face == Faces::Age,
             shell_host,
         };
@@ -3122,6 +3124,7 @@ struct Walker<'a> {
     /// PLAN-964 的具名拒绝）。
     asm_lane: bool,
     auto_language: bool,
+    generated_world: bool,
     age: bool,
     /// PLAN-1150：嵌入方请求了 `shell.host/1`——Shell 宿主内建（`system`、
     /// `exit` 等裸名）才在包体透传给 resolver；关闭时沿用绑定层自己的
@@ -3186,6 +3189,9 @@ impl<'a> Walker<'a> {
         self.tyvars.extend(f.type_params.iter().filter_map(|p| {
             (p.kind == TypeParamKind::Type).then(|| p.name.name.clone())
         }));
+        if self.generated_world && matches!(f.ret.kind, TypeRef::Inferred) {
+            f.ret.kind = TypeRef::Builtin(TypeWord::Void);
+        }
         self.walk_ann(&mut f.ret)?;
         for p in &mut f.params {
             self.walk_ann(&mut p.ty)?;
@@ -3370,6 +3376,93 @@ impl<'a> Walker<'a> {
             .map(|b| b.symbol.clone())
     }
 
+    fn generated_list_store(&self, base: &Ident, locals: &BTreeSet<String>) -> Option<String> {
+        if !self.generated_world || locals.contains(&base.name) {
+            return None;
+        }
+        let symbol = self.global_of(&base.name)?;
+        let declaration = self.globals.get(&symbol)?;
+        (declaration.mutable
+            && declaration
+                .init
+                .as_ref()
+                .is_some_and(|init| matches!(init.kind, ExprKind::ArrayLit(_))))
+        .then_some(symbol)
+    }
+
+    fn generated_list_update(
+        &mut self,
+        symbol: String,
+        name_span: Span,
+        span: Span,
+        index: Expr,
+        value: Expr,
+    ) -> Stmt {
+        self.record_read(&symbol);
+        self.set_counter += 1;
+        // The block keeps the temporary list and its checked write local
+        // to the assignment. Colon names cannot collide with source names.
+        let local = Ident {
+            name: format!("generated:list:{}", self.set_counter),
+            span: name_span,
+        };
+        let write = Ident {
+            name: format!("generated:write:{}", self.set_counter),
+            span: name_span,
+        };
+        let call = |prefix: &str, args| Expr {
+            kind: ExprKind::Call {
+                callee: Ident {
+                    name: format!("{prefix}{symbol}"),
+                    span: name_span,
+                },
+                args,
+            },
+            span,
+        };
+        Stmt::If {
+            cond: Expr {
+                kind: ExprKind::BoolLit(true),
+                span,
+            },
+            then: Block {
+                stmts: vec![
+                    Stmt::Let {
+                        kw: name_span,
+                        name: local.clone(),
+                        ann: None,
+                        mutable: true,
+                        value: call(GLOBAL_GET_PREFIX, Vec::new()),
+                        span,
+                    },
+                    Stmt::IndexAssign(IndexAssign {
+                        base: local.clone(),
+                        index,
+                        value,
+                        span,
+                    }),
+                    Stmt::Let {
+                        kw: name_span,
+                        name: write,
+                        ann: None,
+                        mutable: false,
+                        value: call(
+                            GLOBAL_SET_PREFIX,
+                            vec![Arg::Pos(Expr {
+                                kind: ExprKind::Var(local),
+                                span,
+                            })],
+                        ),
+                        span,
+                    },
+                ],
+                span,
+            },
+            els: None,
+            span,
+        }
+    }
+
     fn walk_block(
         &mut self,
         b: &mut Block,
@@ -3396,6 +3489,15 @@ impl<'a> Walker<'a> {
                 Stmt::IndexAssign(ia) => {
                     self.walk_expr(&mut ia.index, &locals)?;
                     self.walk_expr(&mut ia.value, &locals)?;
+                    if let Some(symbol) = self.generated_list_store(&ia.base, &locals) {
+                        *s = self.generated_list_update(
+                            symbol,
+                            ia.base.span,
+                            ia.span,
+                            ia.index.clone(),
+                            ia.value.clone(),
+                        );
+                    }
                 }
                 // PLAN-1082：place 链赋值走读（base 是既有局部）。
                 Stmt::PlaceAssign(pa) => {
@@ -3405,6 +3507,17 @@ impl<'a> Walker<'a> {
                         }
                     }
                     self.walk_expr(&mut pa.value, &locals)?;
+                    if let (PlaceOp::Set, [PlaceStep::Index(index)]) = (pa.op, pa.steps.as_slice()) {
+                        if let Some(symbol) = self.generated_list_store(&pa.base, &locals) {
+                            *s = self.generated_list_update(
+                                symbol,
+                                pa.base.span,
+                                pa.span,
+                                index.clone(),
+                                pa.value.clone(),
+                            );
+                        }
+                    }
                 }
                 // PLAN-1081：嵌套 fn 项是独立函数单元（Auto 面专用；包
                 // 面不可达），本包走读不进入其内部。
@@ -3514,6 +3627,11 @@ impl<'a> Walker<'a> {
                 Stmt::If {
                     cond, then, els, ..
                 } => {
+                    if self.generated_world {
+                        if let ExprKind::IntLit(value @ (0 | 1)) = cond.kind {
+                            cond.kind = ExprKind::BoolLit(value == 1);
+                        }
+                    }
                     self.walk_expr(cond, &locals)?;
                     stack.push(Frame {
                         stmts: rest,
@@ -4438,6 +4556,48 @@ mod tests {
             &[PACKAGES_CAPABILITY.into()],
             FrontBudget::WORK_OWNED_64MIB,
         )
+    }
+
+    #[test]
+    fn generated_world_binds_module_list_updates_without_rewriting_shadows() {
+        let source = input(
+            "app",
+            "main",
+            "var table = [0, 0]\nfn event() {\nif 1 { table[0] = 1 }\nvar table = [0, 0]\ntable[1] = 2\n}",
+        );
+        let base_caps = [PACKAGES_CAPABILITY.to_owned()];
+        let generated_caps = [
+            PACKAGES_CAPABILITY.to_owned(),
+            GENERATED_WORLD_CAPABILITY.to_owned(),
+        ];
+        for (caps, generated) in [(&base_caps[..], false), (&generated_caps[..], true)] {
+            let bound = bind_packages_auto(
+                std::slice::from_ref(&source),
+                "app::main",
+                caps,
+                FrontBudget::WORK_OWNED_64MIB,
+            )
+            .unwrap();
+            let event = fn_symbol("app", "main", "event", "app::main");
+            let function = bound
+                .program
+                .items
+                .iter()
+                .find_map(|item| match item {
+                    Item::Fn(function) if function.name.name == event => Some(function),
+                    _ => None,
+                })
+                .unwrap();
+            let [Stmt::If { cond, then, .. }, Stmt::Let { .. }, shadow] =
+                function.body.stmts.as_slice()
+            else {
+                panic!("unexpected generated event: {function:?}");
+            };
+            assert_eq!(matches!(function.ret.kind, TypeRef::Builtin(TypeWord::Void)), generated);
+            assert_eq!(matches!(cond.kind, ExprKind::BoolLit(true)), generated);
+            assert_eq!(matches!(then.stmts.as_slice(), [Stmt::If { .. }]), generated);
+            assert!(matches!(shadow, Stmt::PlaceAssign(_) | Stmt::IndexAssign(_)));
+        }
     }
 
     /// PLAN-1150: the shell host catalog takes part in the package face only

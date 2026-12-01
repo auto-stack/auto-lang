@@ -9,6 +9,8 @@ use crate::atom_text::{Diagnostic, Span, Stage};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const PACKAGES_CAPABILITY: &str = "ac.source.modules.packages/v1";
+/// Checked input convention of the generated mixed-regions world.
+pub const GENERATED_WORLD_CAPABILITY: &str = "ac.source.generated-world/1";
 
 /// PLAN-1097 T-03b: the AC event lane drops the package lane's page-only
 /// computed evaluators after binding. Their inferred signatures may name a
