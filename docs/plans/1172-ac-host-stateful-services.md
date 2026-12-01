@@ -288,9 +288,34 @@ T-01 设计评审。设计稿 r1/r2/r3 在 `plan-artifacts/plan-1172/t01-design-
 
 `stage: goal | plan_id: PLAN-1172 | plan_revision: r1 | round: 3 | from: work | to: review | status: execution_done | outcome: pass | worktree: D:/autostack/.wt/lang-1172/auto-lang | commit: auto-lang 369c867466 / auto-ui 0f197add | next: review`
 
+**2026-12-01 T-06 独立实施复审 r2：`needs_fix`（剩一处有界修复）。**
+
+`stage: review | review_scope: final | reviewer_identity: 独立子代理上下文（与 r1 同一复审上下文；他人构建作业持续占用，未跑 cargo，只直接运行已构建的测试可执行文件）| plan_id: PLAN-1172 | plan_revision: r1 | outcome: needs_fix | worktree_path: D:/autostack/.wt/lang-1172/{auto-lang,auto-ui} | branch: plan-1172-dev | reviewed_commit: auto-lang 369c867466 / auto-ui 0f197add | base_commit: 65153b7cca / 28203cea | dependency_revisions: auto-down 456c86ac8、auto-web 5d974063b | spec_inputs: 8ec0f988037105ed / 4bf01298312eefbf / 4d9a8589b94a07e6 | acceptance_results: AC-01 pass、AC-02 pass、AC-03 pass（已交付边界）、AC-04 fail（R-08 未关）| findings: R-01..R-07、R-09、R-10、R-13、R-16 关闭；R-08 未关；R-12 半关；N-1..N-3；R-15(a)(b)(c) 仍仅推理 | next: work`
+
+- **R-08 未关（修复空转）**：我用 `host_offset().is_some()` 判"有宿主表"，但构建上下文对每个模块都安装（无表时偏移为 0），谓词恒真——规范与计划里"无宿主表的模块保持 `mn_coll_drop`"当时为假。应改用 `host_present()`。
+- **R-12 半关**：`cancel` 把 job 挪进待回收表，但其派发已消失、再无人轮询，槽位永不回收。
+- **N-2（注记）**：重放合法地少发调用（如依赖重读的 `time.now` 的分支）也会被完整性检查拒绝——具名且安全，但规范只归因于交错派发。
+- **R-15**：(a) record 内嵌列表句柄；(b) 原地替换元素文本后挂起；(c) 借另一 cell 的列表后 `GlobalSet`——均"需探针"。
+- 其余：回归对 master 逐名一致；rustfmt 0 差异；无调试残留；新增用例均 ≤10s。
+
+**2026-12-01 T-06 r2 修复（work 回合 2／3）。**
+
+`stage: work | plan_id: PLAN-1172 | plan_revision: r1 | outcome: pass（修复就绪，待 r3 复审）| code_commit: auto-lang 5c270ee518、auto-ui 9a9e442d | task_ids: T-02..T-05 | blockers: 无 | next_responsible_role: review`
+
+| ID | 修复 | 永久用例 | 结果 |
+|---|---|---|---|
+| R-08 | 谓词改 `host_present()` | 纯函数单测不变；一次性实测（`r08-check`，`ACE_DUMP_MIR` 追踪）：无服务的列表源 `LIST-DROP host_table=false symbol=mn_coll_drop`，模块大小回到与 master 相同的 55808 字节（之前多出的 512 字节正是空转修复引入的；我在回合 1 把它归因于文本运行时是**错的**，规范已更正） | 绿 |
+| R-12 | trait 增 `reap()`，`settle()` 每拍先调；`UiAcHostProvider::reap` 回收已结束的待回收 job | 单测 `a_cancelled_job_is_reaped_by_the_next_pump`（真实本机连接，取消后 5s 内回收） | 绿 0.02s |
+| R-15(c) | **真缺陷**：借用句柄的快照只存借用，回滚时拥有它的节点已被释放 → 写回悬垂句柄。改为**按节点拍快照**：同一节点只深克隆一次，其余 cell 经 `mn_coll_share` 各持一个引用；借用句柄经"视为拥有"的视图克隆；前 64 个列表 cell 参与去重 | `a_suspended_attempt_restores_two_cells_naming_one_list`；**突变检查**：换回按 cell 克隆后该用例变红（`a` 未被还原，长度 3≠2），恢复后绿 | 绿 |
+| R-15(b) | 读码：本 epoch 分配的元素文本先被文本清扫释放，节点释放时再释放一次——文本运行时对未知指针只计 `invalid_frees` 并忽略，无二次释放。规范 L7 据此改写（`invalid`／`invalid_frees` 上升是预期，不能当判据） | `an_in_place_element_replace_before_a_pending_call_is_rolled_back`（挂起后元素回到 `seed`，重放后为 `new`） | 绿 |
+| R-15(a) | 读码：根内的 record cell 若含列表字段，`layout()` 在构建期即具名拒（"holds a nested list field, which has no root-cell form"），故根 cell 不会出现；局部 record 不参与还原 | 既有拒绝对照 | 无需新用例 |
+| N-2 | 规范 §9.3 写明"合法少发调用同样被拒" | — | 已改 |
+
+回归：native 车道 11／7／11／11／2／7／13／3 全绿；auto-ui `ace_node_desktop_ac_host` 12/12、`ace_node_desktop_ac_http` 3/3、`ace_node_desktop_ac` 20/20、库内单测 5/5；无新增编译警告；三固定组在 `5c270ee518` 上的重跑见下一条记录。
+
 ## 11. 交接矩阵（向 1097 移交，2026-12-01）
 
-配对版本：auto-lang `369c867466`（代码 `34e92a5254`＋规范更正）；auto-ui `0f197add`。产物 `ac.mod/1`＋`ac.state/1`
+配对版本：auto-lang `5c270ee518`、auto-ui `9a9e442d`。产物 `ac.mod/1`＋`ac.state/1`
 （加法：`host`、`host_services[]`、`acmod.host.bind.v1`、表 `ac.host.table/1`）。复验命令见各行。
 
 | 原页 / 用例 | 源与宿主路径 | 服务签名与权限 | 命令 | 调用／完成观测 | 状态与结果 | 首错 / 剩余 owner |
