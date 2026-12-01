@@ -129,7 +129,7 @@ total_steps: 1
   - `owner_stage=work`，r1 完成。探针 `experimental/ace/crates/av/tests/cases/io_seam_1147.rs`（`0d938f3216`），阶段矩阵与五项停止条件见 §9。未决：四个 A2R 用例 9.2–10.2s、取消未探测，由 T-03、T-04 接手。
 - [ ] T-02 传递 AC 显式能力（部分：入口与反控完成，正控停在闭包车道；裁定 6(a) 已定，由 T-02b 完成）
   - `owner_stage=work`。`MnDriver::build_checked_with_capabilities` 与三组构建期反控已落（`33d4a5f486`、`a70471e4fd`）。
-- [ ] T-02b 闭包发射路径的受检 PlatformCall
+- [ ] T-02b 闭包发射路径的受检 PlatformCall（部分：发射与链接已通，正控停在闭包布局契约，见 §10 裁定 7）
   - `owner_stage=work`，裁定 6(a)。在实际发射接缝补能力（`closures_lower.rs`、`closures_driver.rs`），按所需平台调用链接 `mn-platform-shim`，发射模式、平台调用集合与 shim 身份进产物缓存键；原冻结入口不变。构建期按入口可达平台操作核定能力（含可达闭包与间接调用）。同一普通工程：授权后生成并运行真实 PE，文件写/关/重开/读回逐字节一致；缺授权无 PE、无文件副作用；无关授权被拒；原闭包与容器回归通过。AC-03。
   - `owner_stage=work`。给 `MnDriver::build_checked` 增加能力入口（`native/src/driver.rs`），把能力传到 lowering 与执行期授权；用同一普通工程做文件往返正控与缺授权反控（无文件副作用）。AC-03。
 - [x] T-03 实现缓冲、受检区间与批量写入
@@ -231,6 +231,15 @@ r2 无待裁定项。若接缝要求改变全局授权模型或 MIR/ABI 所有�
 - (a) 给闭包 native 车道加 `PlatformCall` 发射与平台 shim 链接。触及上述三处，影响所有经该车道的原生程序。
 - (b) 让带平台导入的包工程改走已有平台调用的车道（language 发射）。未提交的试验里同样的拒绝仍在，需进一步定位。
 - (c) 首包的 AC 文件腿只认 console 车道证据，AC-03 的"普通工程"放宽。与裁定 4 相悖，不建议。
+
+### 裁定 7（2026-12-01 T-02b 停点，待用户）
+
+按裁定 6(a) 补齐受检 `PlatformCall` 后，同一普通工程的授权构建依次越过：能力边界（`host.unauthorized` 消失）、MIR 准入、闭包指令白名单（不再报 `PlatformCall` 不支持）、容器域与程序级 stdlib 类型/签名（`I64` 作为声明出现），最后停在 `type outside closure layout contract`。闭包车道的 `descriptors`（`closures_layout`）还没有程序级 stdlib 签名的布局描述符。
+- (a) 给闭包布局契约补这些描述符（大体是声明而未调用的 stdlib 函数签名），使授权路由能生成 PE。需要确认描述符语义与该车道 ABI 一致，属布局/类型域扩展。
+- (b) 只装配入口工程实际可达的 def 与类型，避免把整张程序类型表纳入布局。触及 `units_from_checked_*` 与类型表裁剪，可能影响其他车道。
+- (c) 授权路由改走已有平台调用的 language 车道（其布局契约已覆盖容器）。需要先证明同一工程在该车道能通过 `PlatformCall` 与 std 类型域。
+
+2026-12-01，T-02b 记录（提交 `54099650c3`）：`build_arm` 在调用方给了能力且模块确有平台导入时置授权路由；`admit_layouts_platform` / `emit_unit_coff_platform` 新增，授权路由承载放宽的容器域；`units_from_checked_with_platform` 与 `check_closures_interfaces` 传递平台标志；`CoffMeta::for_closures_unit_with_platform` 让缓存身份带上平台调用集合轴（`platform=1:<hash>`）；链接加入 `mn-platform-shim`（与 console/调度器车道同一对象）。冻结入口全部 `platform=false`，逐字节不变。用例 `io_seam_1147_file_roundtrip_ac_explicit_capabilities_stop_at_layout_contract` 钉住剩余布局墙（断言不含 `host.unauthorized` 与 `PlatformCall`），三个反控与 `stdlib_assembly_1043` 默认路径回归均通过（4/4，1.24–3.76s）。
 
 另两项同点事实：授权粒度是整个 std sys 面（包装配把整套 sys973 操作声明为平台导入），无法只授 `main` 用到的能力；该车道没有运行期授权作用域，`platform.file` 同时覆盖读写删。执行期边界因此无 PE 可验。
 
