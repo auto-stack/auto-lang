@@ -76,9 +76,13 @@ impl ModuleEntryKind {
 pub struct ModuleCell {
     pub name: String,
     pub spelling: String,
-    /// Carrier width in bytes (`1` bool, `4` 32-bit carriers, `8` 64-bit).
+    /// Carrier width in bytes (`1` bool, `4` 32-bit carriers, `8` 64-bit,
+    /// `16` a `str` cell read through its byte-copy export).
     pub width: u32,
     pub symbol: String,
+    /// A model `str` cell: the host copies bytes through the getter instead
+    /// of reading a scalar word.
+    pub str_cell: bool,
 }
 
 /// The assembled module source plus the metadata a receipt is written from.
@@ -99,6 +103,7 @@ fn cell_width(spelling: &str) -> Option<u32> {
         "bool" => Some(1),
         "int" | "i32" | "u32" | "i8" | "u8" | "char" | "float" | "f32" => Some(4),
         "i64" | "u64" | "double" | "f64" => Some(8),
+        "str" => Some(16),
         _ => None,
     }
 }
@@ -156,7 +161,12 @@ pub fn assemble_event_program_module(
             name: spelling.0.clone(),
             spelling: spelling.1.clone(),
             width,
-            symbol: format!("a2r.cell.{ordinal}.v1"),
+            symbol: if spelling.1 == "str" {
+                format!("a2r.str.{ordinal}.v1")
+            } else {
+                format!("a2r.cell.{ordinal}.v1")
+            },
+            str_cell: spelling.1 == "str",
         });
     }
 
@@ -194,17 +204,11 @@ pub fn assemble_event_program_module(
         .map(|(field, _)| field)
         .collect();
     let mut seed_params = Vec::new();
+    let mut seed_specs = Vec::new();
     for field in &seed_fields {
-        let carrier = scalar_param(&field.1).ok_or_else(|| {
-            reject(
-                "a2r.module.payload",
-                format!(
-                    "seed field `{}` has type `{}` — this slice carries `int` only",
-                    field.0, field.1
-                ),
-            )
-        })?;
-        seed_params.push(carrier.to_string());
+        let spec = seed_spec(&field.0, &field.1)?;
+        seed_params.extend(spec.carriers.iter().map(|c| c.to_string()));
+        seed_specs.push(spec);
     }
     entries.push(ModuleEntry {
         ordinal: 1,
@@ -292,7 +296,7 @@ pub fn assemble_event_program_module(
         "#[export_name = \"a2r.init.v1\"]\npub extern \"C\" fn a2r_init() -> i32 {{\n    \
          match {init_name}() {{ Ok(_) => 0, Err(_) => -1 }}\n}}\n\n"
     ));
-    lib.push_str(&seed_wrapper(&seed_name, seed_params.len()));
+    lib.push_str(&seed_wrapper(&seed_name, &seed_specs));
     for entry in entries
         .iter()
         .filter(|e| e.kind == ModuleEntryKind::Handler)
@@ -318,15 +322,21 @@ pub fn assemble_event_program_module(
     }
     for (ordinal, cell) in cells.iter().enumerate() {
         let static_name = format!("AGE_GLOBAL_{}", program.cell_names[ordinal]);
-        let expr = getter_expr(&cell.spelling, &static_name).ok_or_else(|| {
-            reject(
-                "a2r.module.cell-type",
-                format!("cell `{}` has no getter form", cell.name),
-            )
-        })?;
-        lib.push_str(&format!(
-            "#[export_name = \"a2r.cell.{ordinal}.v1\"]\npub extern \"C\" fn a2r_cell_{ordinal}() -> i64 {{\n    {expr}\n}}\n\n"
-        ));
+        if cell.str_cell {
+            lib.push_str(&format!(
+                "#[export_name = \"a2r.str.{ordinal}.v1\"]\npub extern \"C\" fn a2r_str_{ordinal}(out: *mut u8, cap: i32) -> i32 {{\n    let bytes = unsafe {{ {static_name}.as_str() }}.as_bytes();\n    let len = bytes.len();\n    if len > cap as usize {{ return -(len as i32); }}\n    if len > 0 && !out.is_null() {{\n        unsafe {{ std::ptr::copy_nonoverlapping(bytes.as_ptr(), out, len); }}\n    }}\n    len as i32\n}}\n\n"
+            ));
+        } else {
+            let expr = getter_expr(&cell.spelling, &static_name).ok_or_else(|| {
+                reject(
+                    "a2r.module.cell-type",
+                    format!("cell `{}` has no getter form", cell.name),
+                )
+            })?;
+            lib.push_str(&format!(
+                "#[export_name = \"a2r.cell.{ordinal}.v1\"]\npub extern \"C\" fn a2r_cell_{ordinal}() -> i64 {{\n    {expr}\n}}\n\n"
+            ));
+        }
     }
 
     Ok(EventModuleSource {
@@ -336,22 +346,69 @@ pub fn assemble_event_program_module(
     })
 }
 
-fn seed_wrapper(name: &str, params: usize) -> String {
-    let args: String = (0..params)
-        .map(|i| format!("p{i}: i32"))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let call_args: String = (0..params)
-        .map(|i| format!("p{i}"))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let call = if params == 0 {
-        format!("{name}()")
-    } else {
-        format!("{name}({call_args})")
-    };
+struct SeedSpec {
+    carriers: Vec<&'static str>,
+    /// How the C word(s) become the lowered function's argument.
+    convert: String,
+}
+
+fn seed_spec(name: &str, ty: &str) -> Result<SeedSpec, A2xReject> {
+    match ty {
+        "int" | "i32" => Ok(SeedSpec {
+            carriers: vec!["i32"],
+            convert: "p".to_string(),
+        }),
+        "bool" => Ok(SeedSpec {
+            carriers: vec!["i32"],
+            convert: "(p != 0)".to_string(),
+        }),
+        "str" => Ok(SeedSpec {
+            carriers: vec!["i64", "i32"],
+            convert: "str_arg".to_string(),
+        }),
+        other => Err(reject(
+            "a2r.module.payload",
+            format!(
+                "seed field `{name}` has type `{other}` — this slice carries int/bool/str only"
+            ),
+        )),
+    }
+}
+
+fn seed_wrapper(name: &str, specs: &[SeedSpec]) -> String {
+    let mut params = Vec::new();
+    let mut args = Vec::new();
+    let mut str_bindings = Vec::new();
+    for (index, spec) in specs.iter().enumerate() {
+        match spec.carriers.as_slice() {
+            ["i32"] => {
+                params.push(format!("p{index}: i32"));
+                if spec.convert == "(p != 0)" {
+                    args.push(format!("(p{index} != 0)"));
+                } else {
+                    args.push(format!("p{index}"));
+                }
+            }
+            ["i64", "i32"] => {
+                params.push(format!("ptr{index}: i64"));
+                params.push(format!("len{index}: i32"));
+                str_bindings.push(format!(
+                    "    let s{index}: &str = unsafe {{ std::str::from_utf8_unchecked(std::slice::from_raw_parts(ptr{index} as *const u8, len{index} as usize)) }};"
+                ));
+                args.push(format!("s{index}"));
+            }
+            _ => {}
+        }
+    }
     format!(
-        "#[export_name = \"a2r.seed.v1\"]\npub extern \"C\" fn a2r_seed({args}) -> i32 {{\n    match {call} {{ Ok(_) => 0, Err(_) => -1 }}\n}}\n\n"
+        "#[export_name = \"a2r.seed.v1\"]\npub extern \"C\" fn a2r_seed({}) -> i32 {{\n{}    match {name}({}) {{ Ok(_) => 0, Err(_) => -1 }}\n}}\n\n",
+        params.join(", "),
+        if str_bindings.is_empty() {
+            String::new()
+        } else {
+            format!("{}\n", str_bindings.join("\n"))
+        },
+        args.join(", ")
     )
 }
 

@@ -18,8 +18,8 @@ use ace_core::collections_facts::{CollectionsBodyFacts, FreeRef, OwnedKind};
 use ace_core::hir;
 
 use crate::lower::{
-    rust_fn_name, rust_record_name, rust_variant_name, sanitize, CmpOp, RExpr, RStmt, RustFn,
-    RustParam, RustProgram, RustVariant, RStatic,
+    rust_fn_name, rust_record_name, rust_variant_name, sanitize, CmpOp, RExpr, RStatic, RStmt,
+    RustFn, RustParam, RustProgram, RustVariant,
 };
 
 /// Rust type text of a view type (collections surface).
@@ -377,23 +377,34 @@ pub fn lower_coll_fn_channel(
 fn pack_to_dyn(view: &SemanticView<'_>, v: RExpr, ty: Ty) -> RExpr {
     match ty {
         Ty::Dyn | Ty::Nil | Ty::Object(_) => v,
-        Ty::I32 => RExpr::PlainCall { func: "a2x_dyn_int".into(), args: vec![v] },
-        Ty::Bool => RExpr::PlainCall { func: "a2x_dyn_bool".into(), args: vec![v] },
-        Ty::Char => RExpr::PlainCall { func: "a2x_dyn_char".into(), args: vec![v] },
+        Ty::I32 => RExpr::PlainCall {
+            func: "a2x_dyn_int".into(),
+            args: vec![v],
+        },
+        Ty::Bool => RExpr::PlainCall {
+            func: "a2x_dyn_bool".into(),
+            args: vec![v],
+        },
+        Ty::Char => RExpr::PlainCall {
+            func: "a2x_dyn_char".into(),
+            args: vec![v],
+        },
         // owned text packs as a COPY (read semantics — the operand local
         // stays live; AV value reads never alias the source buffer); a
         // borrowed LITERAL packs through the view (it is not an A2xStr
         // binding).
-        Ty::StrOwned if matches!(v, RExpr::StrLit(_)) => {
-            RExpr::Call { func: "a2x_dyn_str_view".into(), args: vec![v] }
-        }
-        Ty::StrOwned => {
-            RExpr::Call {
-                func: "a2x_dyn_str_share".into(),
-                args: vec![RExpr::Ref { inner: Box::new(v) }],
-            }
-        }
-        Ty::Str => RExpr::Call { func: "a2x_dyn_str_view".into(), args: vec![v] },
+        Ty::StrOwned if matches!(v, RExpr::StrLit(_)) => RExpr::Call {
+            func: "a2x_dyn_str_view".into(),
+            args: vec![v],
+        },
+        Ty::StrOwned => RExpr::Call {
+            func: "a2x_dyn_str_share".into(),
+            args: vec![RExpr::Ref { inner: Box::new(v) }],
+        },
+        Ty::Str => RExpr::Call {
+            func: "a2x_dyn_str_view".into(),
+            args: vec![v],
+        },
         // a list packs through the element-typed helper (the dyn-element
         // helper is only for lists that already hold A2xDyn).
         Ty::List(id) => {
@@ -440,7 +451,9 @@ fn key_lit(k: &ace_core::hir::ObjectKey) -> RExpr {
 
 /// The i-th param type of a view fn (an arg-classification helper).
 fn param_ty_cache(w: &CollLower<'_, '_>, target: usize, i: usize) -> Option<Ty> {
-    w.view.fn_by_def(target).and_then(|t| t.params.get(i).map(|p| p.ty))
+    w.view
+        .fn_by_def(target)
+        .and_then(|t| t.params.get(i).map(|p| p.ty))
 }
 
 fn local_name(name: &str, id: u32) -> String {
@@ -603,13 +616,17 @@ impl<'a, 'v> CollLower<'a, 'v> {
             return false;
         };
         matches!(d.role, hir::LocalRole::Param)
-            && !matches!(d.param_mode, hir::ParamMode::MutBorrow | hir::ParamMode::MoveOwn)
+            && !matches!(
+                d.param_mode,
+                hir::ParamMode::MutBorrow | hir::ParamMode::MoveOwn
+            )
             && matches!(self.view.resolve_use_ty(d.ty), Ok(Ty::Record(_)))
     }
 
     /// PLAN-1168 T-02 (D-1145-01): the resolver's nested index-place base
     /// temp (`__agg_pl_b_*`) — it holds an ELEMENT PLACE, never a value.
-    fn is_index_place_base(&self, id: hir::LocalId) -> bool {        self.locals
+    fn is_index_place_base(&self, id: hir::LocalId) -> bool {
+        self.locals
             .get(id.0 as usize)
             .is_some_and(|l| l.name.starts_with("__agg_pl_b_"))
     }
@@ -1015,8 +1032,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     // PLAN-1168 T-03: an OWNED record/variant slot bound from
                     // a list-element READ receives the borrow view — clone
                     // through the record/variant deep-clone helper.
-                    if matches!(ty, Ty::Record(_) | Ty::Variant(_))
-                        && matches!(&v, RExpr::Local(_))
+                    if matches!(ty, Ty::Record(_) | Ty::Variant(_)) && matches!(&v, RExpr::Local(_))
                     {
                         if let hir::ExprKind::ListGet { list, .. } =
                             &self.f.body.exprs[value.0 as usize].kind
@@ -1024,23 +1040,20 @@ impl<'a, 'v> CollLower<'a, 'v> {
                             if matches!(self.list_elem_of(*list), Ok(e) if e == ty) {
                                 let helper = match ty {
                                     Ty::Record(id) => self.view.record(id).map(|r| {
-                                        format!(
-                                            "a2x_coll_clone_{}",
-                                            rust_record_name(&r.name)
-                                        )
+                                        format!("a2x_coll_clone_{}", rust_record_name(&r.name))
                                     }),
                                     Ty::Variant(id) => self.view.variant(id).map(|x| {
-                                        format!(
-                                            "a2x_coll_clone_{}",
-                                            rust_variant_name(&x.name)
-                                        )
+                                        format!("a2x_coll_clone_{}", rust_variant_name(&x.name))
                                     }),
                                     _ => None,
                                 };
                                 if let Some(func) = helper {
                                     v = self.wrap(
                                         *value,
-                                        RExpr::Call { func, args: vec![v] },
+                                        RExpr::Call {
+                                            func,
+                                            args: vec![v],
+                                        },
                                     );
                                 }
                             }
@@ -1120,8 +1133,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                         &self.f.body.exprs[value.0 as usize].kind
                     {
                         if let Some(d) = self.f.body.locals.get(local.0 as usize) {
-                            let is_view =
-                                matches!(self.view.resolve_use_ty(d.ty), Ok(Ty::Str));
+                            let is_view = matches!(self.view.resolve_use_ty(d.ty), Ok(Ty::Str));
                             if is_view
                                 && !matches!(
                                     d.role,
@@ -1129,16 +1141,11 @@ impl<'a, 'v> CollLower<'a, 'v> {
                                 )
                             {
                                 if let Some(root) = self.let_view_root(*local) {
-                                    let rooted_in_frame = self
-                                        .f
-                                        .body
-                                        .locals
-                                        .get(root.0 as usize)
-                                        .is_some_and(|rd| {
+                                    let rooted_in_frame =
+                                        self.f.body.locals.get(root.0 as usize).is_some_and(|rd| {
                                             !matches!(
                                                 rd.role,
-                                                hir::LocalRole::Param
-                                                    | hir::LocalRole::Capture
+                                                hir::LocalRole::Param | hir::LocalRole::Capture
                                             )
                                         });
                                     if rooted_in_frame {
@@ -1210,10 +1217,12 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     // temp must not be freed after it moves into the
                     // active slot). Copy scalars/views keep plain reads.
                     let src_read = match &self.f.body.exprs[value.0 as usize].kind {
-                        hir::ExprKind::ReadLocal { local } if Some(*local) != (match &p_pre.kind {
-                            hir::PlaceKind::Local => Some(p_pre.local),
-                            _ => None,
-                        }) =>
+                        hir::ExprKind::ReadLocal { local }
+                            if Some(*local)
+                                != (match &p_pre.kind {
+                                    hir::PlaceKind::Local => Some(p_pre.local),
+                                    _ => None,
+                                }) =>
                         {
                             Some(local.0)
                         }
@@ -1338,10 +1347,8 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     // intercept the language error into (kind, message).
                     let saved = self.protected.take();
                     if let (true, Some(u)) = (self.lang_channel, unwind) {
-                        self.protected = Some((
-                            self.local_name_of(u.kind),
-                            self.local_name_of(u.message),
-                        ));
+                        self.protected =
+                            Some((self.local_name_of(u.kind), self.local_name_of(u.message)));
                     }
                     // PLAN-1053: a kill inside the loop body executes only
                     // if the body runs, so it must not escape past the
@@ -1368,17 +1375,21 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 }
                 hir::Stmt::Break { .. } => {
                     if let Some(frees) = self.facts.exit_frees.get(&(block.0, Some(si))) {
-                        out.extend(self.free_stmts(frees).into_iter().filter(|s| {
-                            !free_targets_error_slot(s)
-                        }));
+                        out.extend(
+                            self.free_stmts(frees)
+                                .into_iter()
+                                .filter(|s| !free_targets_error_slot(s)),
+                        );
                     }
                     out.push(RStmt::Break);
                 }
                 hir::Stmt::Continue { target } => {
                     if let Some(frees) = self.facts.exit_frees.get(&(block.0, Some(si))) {
-                        out.extend(self.free_stmts(frees).into_iter().filter(|s| {
-                            !free_targets_error_slot(s)
-                        }));
+                        out.extend(
+                            self.free_stmts(frees)
+                                .into_iter()
+                                .filter(|s| !free_targets_error_slot(s)),
+                        );
                     }
                     // PLAN-1036 (F35): every `continue` IS a back edge — it
                     // pays the same 1-WU poll and cancel check the
@@ -1485,7 +1496,11 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     };
                     out.push(RStmt::Return {
                         value: RExpr::Wrap {
-                            inner: Box::new(RExpr::CollCall { func, turbo: None, args }),
+                            inner: Box::new(RExpr::CollCall {
+                                func,
+                                turbo: None,
+                                args,
+                            }),
                             frees,
                         },
                     });
@@ -1567,10 +1582,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
             .resolve_use_ty(decl.ty)
             .ok()
             .and_then(|ty| match ty {
-                Ty::Record(rec) => self
-                    .view
-                    .record(rec)
-                    .map(|r| r.name.contains("__ace_iter")),
+                Ty::Record(rec) => self.view.record(rec).map(|r| r.name.contains("__ace_iter")),
                 _ => None,
             })
             .unwrap_or(false)
@@ -1601,16 +1613,14 @@ impl<'a, 'v> CollLower<'a, 'v> {
     /// state struct parameter (`&(state.field)` — the `__gen_r*`
     /// initializer shape), returning (state local name, field name).
     fn state_field_of_expr(&self, value: hir::ExprId) -> Option<(String, String)> {
-        let hir::ExprKind::FieldGet { base, path } =
-            &self.f.body.exprs[value.0 as usize].kind
+        let hir::ExprKind::FieldGet { base, path } = &self.f.body.exprs[value.0 as usize].kind
         else {
             return None;
         };
         if path.len() != 1 {
             return None;
         }
-        let hir::ExprKind::ReadLocal { local: bl } =
-            &self.f.body.exprs[base.0 as usize].kind
+        let hir::ExprKind::ReadLocal { local: bl } = &self.f.body.exprs[base.0 as usize].kind
         else {
             return None;
         };
@@ -1628,7 +1638,12 @@ impl<'a, 'v> CollLower<'a, 'v> {
     }
 
     /// A reference to a local's value place (for &list / &mut list args).
-    fn place_ref(&mut self, e: hir::ExprId, mut_: bool, out: &mut Vec<RStmt>) -> Result<RExpr, A2xReject> {
+    fn place_ref(
+        &mut self,
+        e: hir::ExprId,
+        mut_: bool,
+        out: &mut Vec<RStmt>,
+    ) -> Result<RExpr, A2xReject> {
         let inner = match &self.f.body.exprs[e.0 as usize].kind {
             hir::ExprKind::ReadLocal { local } => {
                 if self.moved_locals.contains(&local.0) {
@@ -1768,12 +1783,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
     /// live (a second argument / later read). Returns `None` when the type
     /// has no copy helper on this lane — the caller then keeps the plain
     /// read (and the existing move bookkeeping applies).
-    fn copy_for_live_source(
-        &mut self,
-        id: hir::ExprId,
-        local: u32,
-        v: RExpr,
-    ) -> Option<RExpr> {
+    fn copy_for_live_source(&mut self, id: hir::ExprId, local: u32, v: RExpr) -> Option<RExpr> {
         let ty = self.local_ty(hir::LocalId(local)).ok()?;
         match ty {
             Ty::Record(r) => {
@@ -1819,7 +1829,11 @@ impl<'a, 'v> CollLower<'a, 'v> {
     fn let_view_root(&self, local: hir::LocalId) -> Option<hir::LocalId> {
         for block in &self.f.body.blocks {
             for stmt in &block.stmts {
-                let hir::Stmt::Let { local: bound, value } = stmt else {
+                let hir::Stmt::Let {
+                    local: bound,
+                    value,
+                } = stmt
+                else {
                     continue;
                 };
                 if *bound != local {
@@ -1889,7 +1903,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 }
                 Ok(RExpr::Local(name))
             }
-            hir::ExprKind::Constant { value } => Ok(RExpr::I32Lit(value)),            // PLAN-1115 (T-02): the zero-width unit value — the return
+            hir::ExprKind::Constant { value } => Ok(RExpr::I32Lit(value)), // PLAN-1115 (T-02): the zero-width unit value — the return
             // operand of a Unit-result function on the ordinary face.
             hir::ExprKind::Unit => Ok(RExpr::UnitExpr),
             // PLAN-972 (T-03): typed numeric constants ride the shared
@@ -2006,8 +2020,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                                 // hoist the exclusive borrow OUTSIDE the
                                 // literal: a `move` closure must capture the
                                 // reference, not re-borrow its own copy.
-                                let temp =
-                                    format!("__cap_ref_{}_{}", id.0, env_args.len());
+                                let temp = format!("__cap_ref_{}_{}", id.0, env_args.len());
                                 out.push(RStmt::CollLet {
                                     name: temp.clone(),
                                     ty_str: format!("&mut {}", rust_ty_str(self.view, ty)),
@@ -2059,13 +2072,11 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     params.push((name, decl));
                     args.push(arg);
                 }
-                Ok(RExpr::ClosureLit(Box::new(
-                    crate::lower::ClosureLitData {
-                        func,
-                        params,
-                        args,
-                    },
-                )))
+                Ok(RExpr::ClosureLit(Box::new(crate::lower::ClosureLitData {
+                    func,
+                    params,
+                    args,
+                })))
             }
             // PLAN-972 (T-03): the char expression surface (scalar-indexed
             // codepoints; invalid scalars are the typed trap).
@@ -2193,12 +2204,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     return if eq {
                         self.coll_temp_plain(id, "bool".into(), call, out)
                     } else {
-                        self.coll_temp_plain(
-                            id,
-                            "bool".into(),
-                            RExpr::Not(Box::new(call)),
-                            out,
-                        )
+                        self.coll_temp_plain(id, "bool".into(), RExpr::Not(Box::new(call)), out)
                     };
                 }
                 let l = self.expr(lhs, out)?;
@@ -2323,11 +2329,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
         // (`impl Trait` is not a binding type). PLAN-1168 T-02: a closure
         // temp is called through a mutable binding (`impl FnMut`).
         let closure = ty_str.starts_with("impl Fn");
-        let ty_str = if closure {
-            String::new()
-        } else {
-            ty_str
-        };
+        let ty_str = if closure { String::new() } else { ty_str };
         let m = self.temp_needs_mut(id) || closure;
         out.push(RStmt::CollLet {
             name: name.clone(),
@@ -2351,11 +2353,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
         // PLAN-1168 T-02: a closure temp is called through a mutable
         // binding (`impl FnMut`).
         let closure = ty_str.starts_with("impl Fn");
-        let ty_str = if closure {
-            String::new()
-        } else {
-            ty_str
-        };
+        let ty_str = if closure { String::new() } else { ty_str };
         let m = self.temp_needs_mut(id) || closure;
         out.push(RStmt::CollLet {
             name: name.clone(),
@@ -2592,7 +2590,13 @@ impl<'a, 'v> CollLower<'a, 'v> {
             let sig = &rest["future_".len()..];
             let name: String = sig
                 .chars()
-                .map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' })
+                .map(|c| {
+                    if c.is_ascii_alphanumeric() || c == '_' {
+                        c
+                    } else {
+                        '_'
+                    }
+                })
                 .collect();
             let thunk_expr = self
                 .f
@@ -2605,9 +2609,10 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     "`{symbol}` requires a literal async body"
                 )));
             };
-            let f = self.view.fn_by_def(callee.0 as usize).ok_or_else(|| {
-                A2xReject::new("a2x.internal", "future thunk def not in view")
-            })?;
+            let f = self
+                .view
+                .fn_by_def(callee.0 as usize)
+                .ok_or_else(|| A2xReject::new("a2x.internal", "future thunk def not in view"))?;
             let mut env_tys: Vec<Ty> = Vec::new();
             let mut env_vals: Vec<RExpr> = Vec::new();
             for c in captures {
@@ -2808,7 +2813,11 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     );
                     let ty = self.view.resolve_use_ty(e.ty)?;
                     let _ = ty;
-                    let ty_str = if bool_ret { "bool".to_string() } else { "i32".to_string() };
+                    let ty_str = if bool_ret {
+                        "bool".to_string()
+                    } else {
+                        "i32".to_string()
+                    };
                     return self.coll_temp(
                         id,
                         ty_str,
@@ -2868,12 +2877,23 @@ impl<'a, 'v> CollLower<'a, 'v> {
                             )
                         })?;
                         let v = self.expr(value, out)?;
+                        let str_cell = self
+                            .view
+                            .globals_model()?
+                            .into_iter()
+                            .find(|g| g.symbol == sym)
+                            .map(|g| {
+                                matches!(g.ty, ace_a2x_core::Ty::Str | ace_a2x_core::Ty::StrOwned)
+                            })
+                            .unwrap_or(false);
                         // the setter contract yields i32 (the write expr
                         // renders as an assignment producing 0) — the
                         // compute lane's shape.
                         return Ok(RExpr::GlobalWrite {
                             name,
                             value: Box::new(v),
+                            str_cell,
+                            convert_from_borrowed: false,
                         });
                     }
                     if !eval_args.is_empty() {
@@ -2886,10 +2906,11 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     // declared type (the static is emitted with it) — a u64
                     // global read must not be typed i32.
                     let ty = self.view.resolve_use_ty(e.ty)?;
+                    let owned_clone = matches!(ty, ace_a2x_core::Ty::StrOwned);
                     return self.coll_temp_plain(
                         id,
                         rust_ty_str(self.view, ty),
-                        RExpr::GlobalRead { name },
+                        RExpr::GlobalRead { name, owned_clone },
                         out,
                     );
                 }
@@ -3014,7 +3035,6 @@ impl<'a, 'v> CollLower<'a, 'v> {
                             // produced `&mut (&mut ...)` behind `&self`.
                             || matches!(&v, RExpr::RefMut { .. });
                         if !bare_param {
-
                             if self.field_of_view_record_param(*a) {
                                 // PLAN-1168 T-03: a `&self` receiver cannot
                                 // lend `&mut` to its fields. The callee's
@@ -3028,8 +3048,9 @@ impl<'a, 'v> CollLower<'a, 'v> {
                                         inner: Box::new(other),
                                     },
                                 };
-                                let list_ty =
-                                    self.view.resolve_use_ty(self.f.body.exprs[a.0 as usize].ty)?;
+                                let list_ty = self
+                                    .view
+                                    .resolve_use_ty(self.f.body.exprs[a.0 as usize].ty)?;
                                 if let Ty::List(list_id) = list_ty {
                                     let elem = self.view.list_elem(list_id)?;
                                     let call = RExpr::CollCall {
@@ -3047,7 +3068,9 @@ impl<'a, 'v> CollLower<'a, 'v> {
                                         inner: Box::new(temp),
                                     });
                                 } else {
-                                    args.push(RExpr::RefMut { inner: Box::new(place) });
+                                    args.push(RExpr::RefMut {
+                                        inner: Box::new(place),
+                                    });
                                 }
                             } else {
                                 args.push(RExpr::RefMut { inner: Box::new(v) });
@@ -3144,7 +3167,11 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     // PLAN-1115 (T-02): named/reordered calls place by the
                     // HIR binding map — `sub(b: f(), a: g())` evaluates in
                     // source order (the temps above) but binds by NAME.
-                    let n = bindings.iter().map(|b| b.param as usize + 1).max().unwrap_or(0);
+                    let n = bindings
+                        .iter()
+                        .map(|b| b.param as usize + 1)
+                        .max()
+                        .unwrap_or(0);
                     let mut placed: Vec<Option<RExpr>> = (0..n).map(|_| None).collect();
                     for b in bindings {
                         let v = args.get(b.arg as usize).cloned().ok_or_else(|| {
@@ -3152,9 +3179,12 @@ impl<'a, 'v> CollLower<'a, 'v> {
                         })?;
                         placed[b.param as usize] = Some(v);
                     }
-                    args = placed.into_iter().collect::<Option<Vec<_>>>().ok_or_else(|| {
-                        A2xReject::new("a2x.internal", "call binding missing a param slot")
-                    })?;
+                    args = placed
+                        .into_iter()
+                        .collect::<Option<Vec<_>>>()
+                        .ok_or_else(|| {
+                            A2xReject::new("a2x.internal", "call binding missing a param slot")
+                        })?;
                 }
                 if let Some(name) = trace_name {
                     // PLAN-1115 (T-02): the authorized trace marks are the
@@ -3250,8 +3280,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 let option_display = if self.lang_channel {
                     match oty {
                         Ty::Variant(vid) => self.view.variant(vid).and_then(|v| {
-                            let names: Vec<&str> =
-                                v.arms.iter().map(|a| a.name.as_str()).collect();
+                            let names: Vec<&str> = v.arms.iter().map(|a| a.name.as_str()).collect();
                             let some_i32 = v
                                 .arms
                                 .iter()
@@ -3287,9 +3316,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 let o = self.expr(operand, out)?;
                 let o = if option_func {
                     // the synthesized helper takes the variant by reference
-                    RExpr::Ref {
-                        inner: Box::new(o),
-                    }
+                    RExpr::Ref { inner: Box::new(o) }
                 } else {
                     o
                 };
@@ -3511,8 +3538,8 @@ impl<'a, 'v> CollLower<'a, 'v> {
                         .find(|b| eval_args.get(b.arg as usize) == Some(a))
                         .and_then(|b| rec.fields.get(b.field as usize))
                         .map(|f| f.ty);
-                    let promoted = matches!(field_ty, Some(Ty::StrOwned))
-                        && self.text_operand_is_view(*a);
+                    let promoted =
+                        matches!(field_ty, Some(Ty::StrOwned)) && self.text_operand_is_view(*a);
                     arg_vals.push(if promoted {
                         RExpr::StrFn {
                             func: "a2x_str_to_owned".into(),
@@ -3546,11 +3573,10 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     if !field_owned {
                         continue;
                     }
-                    if let (
-                        Some(hir::ExprKind::ReadLocal { local }),
-                        Some(RExpr::Local(_)),
-                    ) = (
-                        eval_args.get(b.arg as usize).map(|a| &self.f.body.exprs[a.0 as usize].kind),
+                    if let (Some(hir::ExprKind::ReadLocal { local }), Some(RExpr::Local(_))) = (
+                        eval_args
+                            .get(b.arg as usize)
+                            .map(|a| &self.f.body.exprs[a.0 as usize].kind),
                         arg_vals.get(b.arg as usize),
                     ) {
                         self.moved_locals.insert(local.0);
@@ -3607,17 +3633,16 @@ impl<'a, 'v> CollLower<'a, 'v> {
                             let call = RExpr::CollCall {
                                 func: "a2x_coll_list_clone".into(),
                                 turbo: Some(rust_ty_str(self.view, elem)),
-                                args: vec![RExpr::Ref { inner: Box::new(fp) }],
+                                args: vec![RExpr::Ref {
+                                    inner: Box::new(fp),
+                                }],
                             };
-                            return self.coll_temp(
-                                id,
-                                rust_ty_str(self.view, list_ty),
-                                call,
-                                out,
-                            );
+                            return self.coll_temp(id, rust_ty_str(self.view, list_ty), call, out);
                         }
                     }
-                    return Ok(RExpr::RefMut { inner: Box::new(fp) });
+                    return Ok(RExpr::RefMut {
+                        inner: Box::new(fp),
+                    });
                 }
                 // PLAN-1115 (T-05): an OWNED field read (text / record /
                 // variant) CLONES — a partial move out of the record would
@@ -3634,7 +3659,10 @@ impl<'a, 'v> CollLower<'a, 'v> {
                             "A2xStr".into(),
                             RExpr::Call {
                                 func: "a2x_str_clone".into(),
-                                args: vec![RExpr::AsStr { val: Box::new(fp), owned: true }],
+                                args: vec![RExpr::AsStr {
+                                    val: Box::new(fp),
+                                    owned: true,
+                                }],
                             },
                             out,
                         );
@@ -3655,7 +3683,9 @@ impl<'a, 'v> CollLower<'a, 'v> {
                                 rust_ty_str(self.view, fty),
                                 RExpr::Call {
                                     func: format!("a2x_coll_clone_{name}"),
-                                    args: vec![RExpr::Ref { inner: Box::new(fp) }],
+                                    args: vec![RExpr::Ref {
+                                        inner: Box::new(fp),
+                                    }],
                                 },
                                 out,
                             );
@@ -3832,7 +3862,10 @@ impl<'a, 'v> CollLower<'a, 'v> {
             hir::ExprKind::ListLen { list } => {
                 // PLAN-1115 (T-05): a DYNAMIC list operand routes through
                 // the dyn helpers (the shared-list len reads the buffer).
-                if matches!(root_ty_of(self, list).ok(), Some(Ty::Dyn) | Some(Ty::Object(_))) {
+                if matches!(
+                    root_ty_of(self, list).ok(),
+                    Some(Ty::Dyn) | Some(Ty::Object(_))
+                ) {
                     let b = self.expr(list, out)?;
                     return self.coll_temp(
                         id,
@@ -3908,7 +3941,10 @@ impl<'a, 'v> CollLower<'a, 'v> {
             hir::ExprKind::ListGet { list, index } => {
                 // PLAN-1115 (T-05): a DYNAMIC list operand routes through
                 // the dyn get (the shared handle semantics).
-                if matches!(root_ty_of(self, list).ok(), Some(Ty::Dyn) | Some(Ty::Object(_))) {
+                if matches!(
+                    root_ty_of(self, list).ok(),
+                    Some(Ty::Dyn) | Some(Ty::Object(_))
+                ) {
                     let b = self.expr(list, out)?;
                     let i = self.expr(index, out)?;
                     let ity = root_ty_of(self, index)?;
@@ -3937,7 +3973,9 @@ impl<'a, 'v> CollLower<'a, 'v> {
                         inner.to_string(),
                         RExpr::Call {
                             func: rec,
-                            args: vec![RExpr::Ref { inner: Box::new(got) }],
+                            args: vec![RExpr::Ref {
+                                inner: Box::new(got),
+                            }],
                         },
                         out,
                     );
@@ -4153,12 +4191,11 @@ impl<'a, 'v> CollLower<'a, 'v> {
         // must skip it. Marked moved AFTER the read is lowered (the
         // use-after-move guard must not see this very read).
         let moved_owned_read = match &ce.kind {
-            hir::ExprKind::ReadLocal { local } => {
-                self.local_ty(*local)
-                    .ok()
-                    .and_then(|ty| self.owned_kind_of_ty(ty))
-                    .map(|_| local.0)
-            }
+            hir::ExprKind::ReadLocal { local } => self
+                .local_ty(*local)
+                .ok()
+                .and_then(|ty| self.owned_kind_of_ty(ty))
+                .map(|_| local.0),
             _ => None,
         };
         let lowered = self.expr(child, out)?;
@@ -4317,9 +4354,7 @@ fn multi_project_roots(body: &hir::Body) -> std::collections::HashSet<u32> {
 /// re-assignment drops the previous buffer like any other value.
 fn free_targets_error_slot(stmt: &RStmt) -> bool {
     match stmt {
-        RStmt::Free { name, .. } | RStmt::FreeSlot { name, .. } => {
-            name.contains("___agg_ce_")
-        }
+        RStmt::Free { name, .. } | RStmt::FreeSlot { name, .. } => name.contains("___agg_ce_"),
         _ => false,
     }
 }
@@ -4392,8 +4427,13 @@ fn field_path_in(e: &RExpr) -> Option<(String, String)> {
         RExpr::CollCall { args, .. } | RExpr::Call { args, .. } | RExpr::PlainCall { args, .. } => {
             args.iter().find_map(field_path_in)
         }
-        RExpr::Local(_) | RExpr::I32Lit(_) | RExpr::BoolLit(_) | RExpr::StrLit(_)
-        | RExpr::CharLit(_) | RExpr::GlobalRead { .. } | RExpr::GlobalWrite { .. }
+        RExpr::Local(_)
+        | RExpr::I32Lit(_)
+        | RExpr::BoolLit(_)
+        | RExpr::StrLit(_)
+        | RExpr::CharLit(_)
+        | RExpr::GlobalRead { .. }
+        | RExpr::GlobalWrite { .. }
         | RExpr::UnitExpr => None,
         _ => None,
     }
@@ -4402,7 +4442,8 @@ fn field_path_in(e: &RExpr) -> Option<(String, String)> {
 /// PLAN-968: the synthesized `fn(Vec<SchedValue>)` adapter that runs a
 /// task's driver with typed initializers (built by plain concatenation —
 /// no brace escaping).
-fn sched_task_adapter_text(task: &str, field_tys: &[Ty]) -> String {    let mut b = String::new();
+fn sched_task_adapter_text(task: &str, field_tys: &[Ty]) -> String {
+    let mut b = String::new();
     b.push_str("fn __sched_task_adapter_");
     b.push_str(task);
     b.push_str("(a: ::std::vec::Vec<crate::a2x_runtime::SchedValue>) {");

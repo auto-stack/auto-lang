@@ -1774,6 +1774,11 @@ pub struct A2xStr {
 }
 
 impl A2xStr {
+    /// PLAN-1074 T-02: the zero value a module-global `str` cell starts from.
+    pub const fn empty() -> Self {
+        A2xStr { buf: None }
+    }
+
     pub fn as_str(&self) -> &str {
         self.buf.as_deref().unwrap_or("")
     }
