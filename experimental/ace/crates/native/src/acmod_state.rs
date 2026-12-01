@@ -1405,6 +1405,8 @@ pub fn emit_entry_wrapper_coff(
             let post_fail = fb.create_block();
             fb.append_block_param(post_fail, types::I32);
             let post_suspend = fb.create_block();
+            let committed_fail = fb.create_block();
+            fb.append_block_param(committed_fail, types::I32);
             macro_rules! call0 {
                 ($id:expr) => {{
                     let f = om.declare_func_in_func($id, fb.func);
@@ -1488,7 +1490,7 @@ pub fn emit_entry_wrapper_coff(
             {
                 let begin = om.declare_func_in_func(begin_id, fb.func);
                 let call = fb.ins().call(begin, &[state]);
-                negative!(fb.inst_results(call)[0], pre_fail);
+                open_failed!(fb.inst_results(call)[0], None);
             }
             if let Some((begin, _, _)) = storage {
                 let begin = om.declare_func_in_func(begin, fb.func);
@@ -1538,8 +1540,13 @@ pub fn emit_entry_wrapper_coff(
                 fb.ins().call(commit, &[state, snap, count]);
             }
             if let Some((_, commit, _)) = storage {
+                // The root is committed by now: a failed apply (a full
+                // table) is answered as-is and never restores anything.
                 let status = call0!(commit);
-                negative!(status, post_fail);
+                let bad = fb.ins().icmp_imm(IntCC::SignedLessThan, status, 0);
+                let keep = fb.create_block();
+                fb.ins().brif(bad, committed_fail, &[status.into()], keep, &[]);
+                fb.switch_to_block(keep);
             }
             let ok = fb.ins().iconst(types::I32, 0);
             fb.ins().return_(&[ok]);
@@ -1558,6 +1565,11 @@ pub fn emit_entry_wrapper_coff(
             if let Some(id) = storage_rollback!() {
                 call0!(id);
             }
+            fb.ins().return_(&[status]);
+            // After a commit nothing is restored: the status is the answer.
+            fb.switch_to_block(committed_fail);
+            fb.seal_block(committed_fail);
+            let status = fb.block_params(committed_fail)[0];
             fb.ins().return_(&[status]);
             // A suspension restores like a failure and answers `1`.
             fb.switch_to_block(post_suspend);

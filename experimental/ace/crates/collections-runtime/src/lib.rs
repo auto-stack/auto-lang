@@ -1319,6 +1319,11 @@ pub unsafe extern "system" fn mn_coll_epoch_lists_rollback(
 ) -> i32 {
     let open = LISTS_OPEN;
     LISTS_OPEN = false;
+    // Without an open snapshot the cells are not restored: a second call
+    // after a commit would write emptied slots over live cells.
+    if !open {
+        return INVALID;
+    }
     for index in 0..count.max(0) as usize {
         let entry = snap.add(index * SNAP_ENTRY).cast::<Cell>();
         let cell = state.add(read_u64(entry.cast::<u8>().add(16)) as usize) as *mut Cell;

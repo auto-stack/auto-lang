@@ -1179,10 +1179,10 @@ fn entry_host(
     // an `Init` *message* handler is an ordinary entry and may suspend.
     if kind != AcmodEntryKind::Handler {
         return Err(MnError::Unsupported(
-            if kind == AcmodEntryKind::Init {
-                "ac.host.suspend-in-init"
-            } else {
-                "ac.host.suspend-in-text-leaf"
+            match kind {
+                AcmodEntryKind::Init => "ac.host.suspend-in-init",
+                AcmodEntryKind::Seed => "ac.host.suspend-in-seed",
+                _ => "ac.host.suspend-in-text-leaf",
             },
             format!(
                 "{def_id}: a {} entry cannot reach a pending host call (nothing replays it)",
