@@ -466,3 +466,141 @@ fn t05_uppercase_full_unicode_sweep() {
         started.elapsed().as_secs_f64()
     );
 }
+
+fn lower(text: &str) -> String {
+    let mut out = vec![0u8; text.len() * 3 + 4];
+    let n = case_table::lower_into(text.as_bytes(), &mut out).expect("valid UTF-8");
+    String::from_utf8(out[..n].to_vec()).expect("valid UTF-8 out")
+}
+
+/// PLAN-1097 T-03d: the lowercase mirror, pinned against the AV
+/// interpreter's own reference (`av-core/src/av.rs:6910` —
+/// `text.to_lowercase()`, i.e. `str::to_lowercase` with Final_Sigma).
+#[test]
+fn t03d_lowercase_full_unicode_sweep() {
+    let started = std::time::Instant::now();
+    let mut scratch = [0u8; 4];
+    let mut mapped = 0usize;
+    let mut multi = 0usize;
+    let mut final_sigma = 0usize;
+    for cp in 0..=0x10FFFFu32 {
+        if (0xD800..=0xDFFF).contains(&cp) {
+            continue;
+        }
+        let c = char::from_u32(cp).unwrap();
+        // The per-scalar mapping is compared THROUGH the whole-string path so
+        // the Final_Sigma state machine runs at its "start of text" state.
+        let want: String = c.to_string().to_lowercase();
+        let single = lower(&c.to_string());
+        assert_eq!(single, want, "scalar U+{cp:04X}");
+        if want != c.to_string() {
+            mapped += 1;
+        }
+        if want.chars().count() > 1 {
+            multi += 1;
+        }
+        // Per-scalar `char::to_lowercase` must agree outside the context rule
+        // (Σ is the only scalar whose answer depends on the context).
+        if cp != 0x3A3 {
+            let scalar: String = c.to_lowercase().collect();
+            assert_eq!(
+                std::str::from_utf8(case_table::lowercase_one(cp, &mut scratch)).unwrap(),
+                scalar,
+                "per-scalar U+{cp:04X}"
+            );
+        }
+    }
+    // Whole strings, including every Final_Sigma outcome the corpus can hit.
+    let samples = [
+        "ΟΔΟΣ",
+        "ΣΟΦΟΣ",
+        "Σ",
+        "AΣ",
+        "aΣ",
+        "1Σ",
+        " Σ",
+        "ΣΣ",
+        "AΣΣ",
+        "ΑΣ.",
+        "ΣΑ",
+        "Straße café Ωﬃy",
+        "ÄÖÜ ǅ ǈ ǋ ẞ",
+        "ŉ ǰ ΐ ΰ ẖ",
+        "ᾈ Ὰ ῼ",
+        "日本語テキスト ἙΛΛΗΝΙΚῊ 日本",
+        "𐐀𐐨 ﬀ ﬁ ﬂ ﬃ ﬄ ﬅ ﬆ",
+        "",
+        "a\u{7F}\u{80}\u{A1}\u{24D6}\u{1E9E}",
+        // Case_Ignorable runes between the cased scalar and the sigma.
+        "Α\u{0301}\u{00AD}Σ",
+        "Α\u{0301}Σ",
+        "\u{00AD}Σ",
+    ];
+    for s in samples {
+        let want = s.to_lowercase();
+        assert_eq!(lower(s), want, "sample {s:?}");
+        assert_eq!(
+            case_table::lower_len(s.as_bytes()),
+            Some(want.len()),
+            "length sample {s:?}"
+        );
+        if s.contains('\u{03A3}') {
+            final_sigma += 1;
+        }
+    }
+    // The Final_Sigma rows are discriminative: a context-free lowercase would
+    // answer σ everywhere and cannot produce these.
+    assert_eq!(lower("ΟΔΟΣ"), "οδος");
+    assert_eq!(lower("ΣΟΦΟΣ"), "σοφος");
+    assert_ne!(lower("ΟΔΟΣ"), "οδοσ");
+    // Malformed UTF-8 is refused (never mapped blindly).
+    for bad in [
+        &[0x80u8][..],
+        &[0xC0, 0x80],
+        &[0xC2],
+        &[0xE0, 0x80, 0x80],
+        &[0xED, 0xA0, 0x80],
+        &[0xF0, 0x80, 0x80, 0x80],
+        &[0xF4, 0x90, 0x80, 0x80],
+        &[b'a', 0xFF],
+        &[0xE2, 0x82],
+    ] {
+        assert_eq!(case_table::lower_len(bad), None, "malformed {bad:?}");
+        assert_eq!(
+            case_table::lower_into(bad, &mut [0u8; 64]),
+            None,
+            "malformed {bad:?}"
+        );
+    }
+    // A short output buffer is refused, not overrun.
+    assert_eq!(case_table::lower_into("ẞ".as_bytes(), &mut [0u8; 1]), None);
+    // Negative control: an ASCII-only lowercaser is NOT the reference.
+    let ascii_only: String = "ΟΔΟΣ Straße".to_lowercase_compat_ascii();
+    assert_ne!(ascii_only, lower("ΟΔΟΣ Straße"));
+    eprintln!(
+        "t03d lowercase: {} scalars ({} mapped, {} multi-character, {} final-sigma rows) in {:.2}s",
+        0x110000 - 0x800,
+        mapped,
+        multi,
+        final_sigma,
+        started.elapsed().as_secs_f64()
+    );
+}
+
+trait AsciiLower {
+    fn to_lowercase_compat_ascii(&self) -> String;
+}
+
+impl AsciiLower for str {
+    fn to_lowercase_compat_ascii(&self) -> String {
+        self.chars()
+            .map(|c| {
+                if c.is_ascii() {
+                    c.to_ascii_lowercase()
+                } else {
+                    c
+                }
+            })
+            .collect()
+    }
+}
