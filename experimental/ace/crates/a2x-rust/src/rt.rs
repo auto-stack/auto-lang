@@ -431,6 +431,20 @@ pub fn a2x_mem_write_u8(b: i32, off: i32, v: i32) -> i32 {
     }
 }
 
+/// PLAN-1147 T-04: the region's allocated length (the AV ledger's
+/// `logical_len` shape: the bytes `mem_alloc` reserved), -2 for a bad handle.
+pub fn a2x_mem_logical_len(b: i32) -> i32 {
+    if b <= 0 || b as usize > PIO_BUF_SLOTS {
+        return -2;
+    }
+    unsafe {
+        if !(&PIO_SEEN)[(b - 1) as usize] {
+            return -2;
+        }
+        (&PIO_CAPS)[(b - 1) as usize]
+    }
+}
+
 pub fn a2x_mem_free(b: i32) -> i32 {
     unsafe {
         if b <= 0 || b as usize > PIO_BUF_SLOTS {

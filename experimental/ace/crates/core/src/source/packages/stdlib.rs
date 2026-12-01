@@ -226,6 +226,8 @@ const SYS_ZIP: &str = include_str!("../../../../../../../stdlib/ace/sys/zip.at")
 /// generation-checked ranges, cursor / endianness / varint, bulk byte
 /// lists). Same frozen identity: the accepted source is this repo file.
 const SYS_BUFFER: &str = include_str!("../../../../../../../stdlib/ace/sys/buffer.at");
+/// PLAN-1147 T-04: the streaming I/O contract (copy over the platform ports).
+const SYS_BYTESTREAM: &str = include_str!("../../../../../../../stdlib/ace/sys/bytestream.at");
 
 const ASM_LIST_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/list.at");
 const ASM_MATH_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/math.at");
@@ -271,6 +273,7 @@ pub fn stdlib_sys_files() -> Vec<(String, String)> {
         ("storage.at".to_string(), SYS_STORAGE.to_string()),
         ("zip.at".to_string(), SYS_ZIP.to_string()),
         ("buffer.at".to_string(), SYS_BUFFER.to_string()),
+        ("bytestream.at".to_string(), SYS_BYTESTREAM.to_string()),
     ]
 }
 
@@ -291,7 +294,8 @@ pub fn is_frozen_std_sys_module(id: &str, version: &str, source: &str) -> bool {
             || matches!(id, "rand" if source == SYS_RAND)
             || matches!(id, "storage" if source == SYS_STORAGE)
             || matches!(id, "zip" if source == SYS_ZIP)
-            || matches!(id, "buffer" if source == SYS_BUFFER))
+            || matches!(id, "buffer" if source == SYS_BUFFER)
+            || matches!(id, "bytestream" if source == SYS_BYTESTREAM))
 }
 
 /// PLAN-982 (Q-982-2 裁定 B): the narrow argv provider's frozen source (the

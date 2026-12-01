@@ -1938,6 +1938,8 @@ fn platform_port_id(symbol: &str) -> Result<String, A2xReject> {
         "io.console_write16" => "io.console_write16",
         "io.last_error" => "io.last_error",
         "mem.alloc" => "mem.alloc",
+        // PLAN-1147 T-04: the region length of a mem handle.
+        "mem.logical_len" => "mem.logical_len",
         "mem.write_u8" => "mem.write_u8",
         "mem.read_u8" => "mem.read_u8",
         "mem.free" => "mem.free",

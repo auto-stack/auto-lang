@@ -417,3 +417,6 @@ mod buffer_1147;
 
 #[path = "cases/wait_1147.rs"]
 mod wait_1147;
+
+#[path = "cases/io_1147.rs"]
+mod io_1147;

@@ -1211,6 +1211,19 @@ pub fn default_stdlib_port_catalog(runtime_source: &str) -> StdlibPortCatalog {
                 "int",
                 "None",
             ),
+
+            // PLAN-1147 T-04: the region length of a mem handle.
+            mk(
+                "mem.logical_len",
+                "std.platform",
+                "mem_logical_len",
+                vec![PortParamSpec {
+                    ty: "int",
+                    direction: ParamDirection::View,
+                }],
+                "int",
+                "None",
+            ),
             mk(
                 "mem.write_u8",
                 "std.platform",

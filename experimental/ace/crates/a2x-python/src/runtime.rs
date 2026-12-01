@@ -842,6 +842,8 @@ PORT_SPECS = {
     "io.last_error": (1, (), "int"),
     "io.stdin": (1, (), "int"),
     "mem.alloc": (1, ("View",), "int"),
+    # PLAN-1147 T-04: the allocated length of a region (the AV ledger shape).
+    "mem.logical_len": (1, ("View",), "int"),
     "mem.write_u8": (1, ("View", "View", "View"), "int"),
     "mem.read_u8": (1, ("View", "View"), "int"),
     "mem.free": (1, ("View",), "int"),
@@ -1000,6 +1002,12 @@ def a2x_port_call(op_id: str, sem_ver: int, modes: tuple, dep_sha: str, *args, s
         _RT.pio_len[bid] = 0
         _RT.pio_pos[bid] = 0
         return bid
+    if op_id == "mem.logical_len":
+        b = a2x_i32(args[0])
+        buf = _RT.pio_bufs.get(b)
+        if buf is None:
+            return -2
+        return len(buf)
     if op_id == "mem.write_u8":
         b = a2x_i32(args[0])
         off = a2x_i32(args[1])
