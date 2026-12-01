@@ -103,7 +103,7 @@ fn http_peer(
 fn http_peer_range(
     full: Vec<u8>,
     start: usize,
-) -> (std::net::SocketAddr, std::thread::JoinHandle<usize>) {
+) -> (std::net::SocketAddr, std::thread::JoinHandle<(usize, Vec<u8>)>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
     let handle = std::thread::spawn(move || {
@@ -138,7 +138,7 @@ fn http_peer_range(
         let _ = conn.write_all(&head);
         let _ = conn.write_all(&body);
         let _ = conn.flush();
-        body.len()
+        (body.len(), req)
     });
     (addr, handle)
 }
@@ -158,21 +158,63 @@ fn resume_src(port: u16, staging: &str, dst: &str, offset: i32) -> String {
     request.extend_from_slice(&[13, 10]);
     request.extend_from_slice(b"Accept-Encoding: identity");
     request.extend_from_slice(&[13, 10, 13, 10]);
+    resume_program(&request, port, staging, dst, offset, "resume_into_staging")
+}
+
+/// The If-Range resume: `resume_checked` refuses to send anything without a
+/// strong validator, so the whole request (including the validator) is built
+/// here and the entry inspects those exact bytes.
+fn resume_if_src(
+    port: u16,
+    staging: &str,
+    dst: &str,
+    offset: i32,
+    validator: Option<&str>,
+    entry: &str,
+) -> String {
+    let mut request: Vec<u8> = Vec::new();
+    request.extend_from_slice(b"GET /f HTTP/1.1");
+    request.extend_from_slice(&[13, 10]);
+    request.extend_from_slice(b"Host: 127.0.0.1:");
+    request.extend_from_slice(port.to_string().as_bytes());
+    request.extend_from_slice(&[13, 10]);
+    request.extend_from_slice(b"Range: bytes=");
+    request.extend_from_slice(offset.to_string().as_bytes());
+    request.extend_from_slice(b"-");
+    request.extend_from_slice(&[13, 10]);
+    if let Some(v) = validator {
+        request.extend_from_slice(b"If-Range: ");
+        request.extend_from_slice(v.as_bytes());
+        request.extend_from_slice(&[13, 10]);
+    }
+    request.extend_from_slice(b"Accept-Encoding: identity");
+    request.extend_from_slice(&[13, 10, 13, 10]);
+    resume_program(&request, port, staging, dst, offset, entry)
+}
+
+fn resume_program(
+    request: &[u8],
+    port: u16,
+    staging: &str,
+    dst: &str,
+    offset: i32,
+    entry: &str,
+) -> String {
     let mut pushes = String::new();
-    for b in &request {
+    for b in request {
         pushes.push_str(&format!("    req.push({b})
 "));
     }
     format!(
         "use std.httpfile.copy_prefix
-use std.httpfile.resume_into_staging
+use std.httpfile.{entry}
 use std.sysplat_win.pf_publish
 use std.sysplat_win.pf_delete
 fn main() int {{
     let pre = copy_prefix(\"{dst}\", \"{staging}\", {offset})
     if (pre != {offset}) {{ return 1000 + pre }}
     let req = List<int>.new()
-{pushes}    let got = resume_into_staging(\"127.0.0.1\", {port}, req, \"{staging}\", {offset})
+{pushes}    let got = {entry}(\"127.0.0.1\", {port}, req, \"{staging}\", {offset})
     if (got < 0) {{
         // A refused resume aborts the transaction: the half-built staging copy
         // must not survive (the target itself is untouched).
@@ -440,7 +482,7 @@ fn httpfile_1147_resume_206_commits_the_complete_file_av() {
     let (addr, peer) = http_peer_range(full.clone(), 100);
     let prod = compile(&resume_src(addr.port(), &fwd(&staging), &fwd(&dst), 100));
     let v = run_av(&prod, "resume_store");
-    let served = peer.join().unwrap();
+    let (served, _req) = peer.join().unwrap();
     let disk = std::fs::read(&dst).unwrap_or_default();
     let staged = staging.exists();
     eprintln!("[httpfile_1147] resume v={v:?} served={served} disk={} staged={staged}", disk.len());
@@ -480,11 +522,12 @@ fn httpfile_1147_resume_206_commits_a2r() {
     std::fs::write(&dst, &full[..100]).unwrap();
     let (addr, peer) = http_peer_range(full.clone(), 100);
     let text = run_a2r(&resume_src(addr.port(), &fwd(&staging), &fwd(&dst), 100), "a2r_resume");
-    let served = peer.join().unwrap();
+    let (served, req) = peer.join().unwrap();
     let disk = std::fs::read(&dst).unwrap_or_default();
     let staged = staging.exists();
     eprintln!("[httpfile_1147] A2R resume {text} served={served} disk={} staged={staged}", disk.len());
     let _ = std::fs::remove_dir_all(&dir);
+    assert!(req.windows(12).any(|w| w == b"Range: bytes"), "the resume request carries Range");
     assert!(text.contains("value:0"), "A2R 206 resume commits: {text}");
     assert_eq!(served, 200, "the peer served the remaining bytes");
     assert_eq!(disk, full, "A2R target is the complete file");
@@ -501,11 +544,12 @@ fn httpfile_1147_resume_206_commits_a2py() {
     std::fs::write(&dst, &full[..100]).unwrap();
     let (addr, peer) = http_peer_range(full.clone(), 100);
     let text = run_a2py(&resume_src(addr.port(), &fwd(&staging), &fwd(&dst), 100), "a2py_resume");
-    let served = peer.join().unwrap();
+    let (served, req) = peer.join().unwrap();
     let disk = std::fs::read(&dst).unwrap_or_default();
     let staged = staging.exists();
     eprintln!("[httpfile_1147] A2PY resume {text} served={served} disk={} staged={staged}", disk.len());
     let _ = std::fs::remove_dir_all(&dir);
+    assert!(req.windows(12).any(|w| w == b"Range: bytes"), "the resume request carries Range");
     assert!(text.contains("value:0"), "A2PY 206 resume commits: {text}");
     assert_eq!(served, 200, "the peer served the remaining bytes");
     assert_eq!(disk, full, "A2PY target is the complete file");
@@ -549,4 +593,138 @@ fn httpfile_1147_resume_wrong_range_start_is_refused_av() {
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(v, Value::I32(3000 + 29), "a wrong range start is BAD_RANGE (-29)");
     assert_eq!(disk, full[..100].to_vec(), "the existing target is untouched");
+}
+
+// ---- If-Range: the validator must be strong, and a mismatch is not spliced --
+
+#[test]
+fn httpfile_1147_resume_if_range_strong_commits_av() {
+    let dir = scratch("ifrange");
+    let dst = dir.join("target.bin");
+    let staging = dir.join("target.bin.part");
+    let full = body(300);
+    std::fs::write(&dst, &full[..100]).unwrap();
+    let (addr, peer) = http_peer_range(full.clone(), 100);
+    let src = resume_if_src(addr.port(), &fwd(&staging), &fwd(&dst), 100, Some("\"v1\""), "resume_checked");
+    let prod = compile(&src);
+    let v = run_av(&prod, "ifrange_store");
+    let (served, req) = peer.join().unwrap();
+    let disk = std::fs::read(&dst).unwrap_or_default();
+    let staged = staging.exists();
+    eprintln!("[httpfile_1147] if-range v={v:?} served={served} disk={} staged={staged}", disk.len());
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(v, Value::I32(0), "a strong If-Range resume commits");
+    assert_eq!(served, 200);
+    assert!(
+        req.windows(14).any(|w| w.eq_ignore_ascii_case(b"If-Range: \"v1\"")),
+        "the request carries the strong validator"
+    );
+    assert_eq!(disk, full, "the target is the complete file");
+    assert!(!staged, "the staging file is consumed");
+}
+
+#[test]
+fn httpfile_1147_resume_weak_validator_is_refused_before_connect_av() {
+    let dir = scratch("ifrangeweak");
+    let dst = dir.join("target.bin");
+    let staging = dir.join("target.bin.part");
+    let full = body(300);
+    std::fs::write(&dst, &full[..100]).unwrap();
+    // No peer at all: the refusal must happen before a socket is opened.
+    let src = resume_if_src(9, &fwd(&staging), &fwd(&dst), 100, Some("W/\"v1\""), "resume_checked");
+    let prod = compile(&src);
+    let v = run_av(&prod, "ifrangeweak_store");
+    let disk = std::fs::read(&dst).unwrap_or_default();
+    let staged = staging.exists();
+    eprintln!("[httpfile_1147] weak-validator v={v:?} disk={} staged={staged}", disk.len());
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(v, Value::I32(3000 + 30), "a weak validator is WEAK_RANGE_VALIDATOR (-30)");
+    assert_eq!(disk, full[..100].to_vec(), "the target is untouched");
+    assert!(!staged, "the aborted staging copy is deleted");
+}
+
+#[test]
+fn httpfile_1147_resume_missing_validator_is_refused_av() {
+    let dir = scratch("ifrangenone");
+    let dst = dir.join("target.bin");
+    let staging = dir.join("target.bin.part");
+    let full = body(300);
+    std::fs::write(&dst, &full[..100]).unwrap();
+    let src = resume_if_src(9, &fwd(&staging), &fwd(&dst), 100, None, "resume_checked");
+    let prod = compile(&src);
+    let v = run_av(&prod, "ifrangenone_store");
+    let disk = std::fs::read(&dst).unwrap_or_default();
+    let staged = staging.exists();
+    eprintln!("[httpfile_1147] no-validator v={v:?} disk={} staged={staged}", disk.len());
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(v, Value::I32(3000 + 31), "no validator is NO_RANGE_VALIDATOR (-31)");
+    assert_eq!(disk, full[..100].to_vec(), "the target is untouched");
+    assert!(!staged, "the aborted staging copy is deleted");
+}
+
+#[test]
+fn httpfile_1147_resume_if_range_mismatch_200_is_not_committed_av() {
+    let dir = scratch("ifrangemiss");
+    let dst = dir.join("target.bin");
+    let staging = dir.join("target.bin.part");
+    let full = body(300);
+    std::fs::write(&dst, &full[..100]).unwrap();
+    // The validator no longer matches, so a real server re-sends the whole
+    // representation with 200; splicing that onto the prefix is forbidden.
+    let (addr, peer) = http_peer(Some(full.clone()));
+    let src = resume_if_src(addr.port(), &fwd(&staging), &fwd(&dst), 100, Some("\"v2\""), "resume_checked");
+    let prod = compile(&src);
+    let v = run_av(&prod, "ifrangemiss_store");
+    let _ = peer.join().unwrap();
+    let disk = std::fs::read(&dst).unwrap_or_default();
+    let staged = staging.exists();
+    eprintln!("[httpfile_1147] if-range-mismatch v={v:?} disk={} staged={staged}", disk.len());
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(v, Value::I32(3000 + 28), "200 is NOT_PARTIAL (-28), wrapped");
+    assert_eq!(disk, full[..100].to_vec(), "the stale target is untouched");
+    assert!(!staged, "the aborted staging copy is deleted");
+}
+
+#[cfg(feature = "test-toolchain")]
+#[test]
+fn httpfile_1147_resume_if_range_strong_a2r() {
+    let dir = scratch("a2r_ifrange");
+    let dst = dir.join("target.bin");
+    let staging = dir.join("target.bin.part");
+    let full = body(300);
+    std::fs::write(&dst, &full[..100]).unwrap();
+    let (addr, peer) = http_peer_range(full.clone(), 100);
+    let src = resume_if_src(addr.port(), &fwd(&staging), &fwd(&dst), 100, Some("\"v1\""), "resume_checked");
+    let text = run_a2r(&src, "a2r_ifrange");
+    let (served, req) = peer.join().unwrap();
+    let disk = std::fs::read(&dst).unwrap_or_default();
+    let staged = staging.exists();
+    eprintln!("[httpfile_1147] A2R if-range {text} served={served} disk={} staged={staged}", disk.len());
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(text.contains("value:0"), "A2R If-Range resume commits: {text}");
+    assert!(req.windows(14).any(|w| w.eq_ignore_ascii_case(b"If-Range: \"v1\"")), "A2R sends the validator");
+    assert_eq!(disk, full, "A2R target is the complete file");
+    assert!(!staged, "A2R staging consumed");
+}
+
+#[cfg(feature = "test-toolchain")]
+#[test]
+fn httpfile_1147_resume_if_range_strong_a2py() {
+    let dir = scratch("a2py_ifrange");
+    let dst = dir.join("target.bin");
+    let staging = dir.join("target.bin.part");
+    let full = body(300);
+    std::fs::write(&dst, &full[..100]).unwrap();
+    let (addr, peer) = http_peer_range(full.clone(), 100);
+    let src = resume_if_src(addr.port(), &fwd(&staging), &fwd(&dst), 100, Some("\"v1\""), "resume_checked");
+    let text = run_a2py(&src, "a2py_ifrange");
+    let (served, req) = peer.join().unwrap();
+    let disk = std::fs::read(&dst).unwrap_or_default();
+    let staged = staging.exists();
+    eprintln!("[httpfile_1147] A2PY if-range {text} served={served} disk={} staged={staged}", disk.len());
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(text.contains("value:0"), "A2PY If-Range resume commits: {text}");
+    assert!(req.windows(14).any(|w| w.eq_ignore_ascii_case(b"If-Range: \"v1\"")), "A2PY sends the validator");
+    assert_eq!(disk, full, "A2PY target is the complete file");
+    assert!(!staged, "A2PY staging consumed");
 }

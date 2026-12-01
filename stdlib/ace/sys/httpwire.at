@@ -286,6 +286,65 @@ fn range_scan(region int, n int, at int, p int, phase int) int {
     return -1
 }
 
+// "if-range:" search: 0 absent, 1 strong validator, 2 weak (`W/`) validator.
+// A resume must not carry a weak validator (RFC 7233), and this face refuses
+// to send one at all.
+fn is_if_range(region int, at int, n int) int {
+    if (at + 9 > n) { return 0 }
+    if (lower_byte(region, at, n) != 105) { return 0 }
+    if (lower_byte(region, at + 1, n) != 102) { return 0 }
+    if (lower_byte(region, at + 2, n) != 45) { return 0 }
+    if (lower_byte(region, at + 3, n) != 114) { return 0 }
+    if (lower_byte(region, at + 4, n) != 97) { return 0 }
+    if (lower_byte(region, at + 5, n) != 110) { return 0 }
+    if (lower_byte(region, at + 6, n) != 103) { return 0 }
+    if (lower_byte(region, at + 7, n) != 101) { return 0 }
+    if (lower_byte(region, at + 8, n) != 58) { return 0 }
+    return 1
+}
+
+// First non-space byte at or after `at`.
+fn value_start(region int, n int, at int) int {
+    if (at >= n) {
+        return -1
+    }
+    let b = wb(region, at, n)
+    if (b == 32) {
+        return value_start(region, n, at + 1)
+    }
+    if (b == 13 || b == 10) {
+        return -1
+    }
+    return at
+}
+
+fn if_range_scan(region int, n int, end int, k int) int {
+    if (k >= end) {
+        return 0
+    }
+    if (is_if_range(region, k, end) == 1) {
+        let v = value_start(region, end, k + 9)
+        if (v < 0) {
+            return 0
+        }
+        if (wb(region, v, end) == 87 && wb(region, v + 1, end) == 47) {
+            return 2
+        }
+        return 1
+    }
+    return if_range_scan(region, n, end, k + 1)
+}
+
+/// 0 when the request carries no `If-Range`, 1 for a strong validator, 2 for
+/// a weak (`W/`) one.
+pub fn if_range_state(region int, n int) int {
+    let end = head_end_of(region, n)
+    if (end < 0) {
+        return 0
+    }
+    return if_range_scan(region, n, end, 0)
+}
+
 // `Content-Range: bytes S-E/T` -> S, or -1 when absent/malformed.
 pub fn content_range_start(region int, n int) int {
     let end = head_end_of(region, n)

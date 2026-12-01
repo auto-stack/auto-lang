@@ -3,6 +3,7 @@ use std.httpwire.head_end_of
 use std.httpwire.status_of
 use std.httpwire.content_length_of
 use std.httpwire.content_range_start
+use std.httpwire.if_range_state
 use std.sysplat_win.pf_open
 use std.sysplat_win.pf_read_some
 use std.sysplat_win.pf_write_some
@@ -216,6 +217,8 @@ pub fn download_to_staging(host Str, port int, request List<int>, staging Str) i
 //
 //   -28  the server answered 200 instead of 206 (the caller must re-download)
 //   -29  the 206 range does not start at the requested offset
+//   -30  the request carries a weak (`W/`) If-Range validator
+//   -31  the request carries no If-Range validator at all
 
 pub fn ERR_NOT_PARTIAL() int {
     return -28
@@ -223,6 +226,14 @@ pub fn ERR_NOT_PARTIAL() int {
 
 pub fn ERR_BAD_RANGE() int {
     return -29
+}
+
+pub fn ERR_WEAK_RANGE_VALIDATOR() int {
+    return -30
+}
+
+pub fn ERR_NO_RANGE_VALIDATOR() int {
+    return -31
 }
 
 /// Copies the first `n` bytes of `src` into `dst` (the staging prefix).
@@ -285,21 +296,14 @@ pub fn copy_prefix(src Str, dst Str, n int) int {
     return moved
 }
 
-/// Appends the 206 body of `request` to `staging`, requiring the range to
-/// start at `offset`. Returns the appended length (>= 0) or a named status.
-pub fn resume_into_staging(host Str, port int, request List<int>, staging Str, offset int) int {
+// The shared body of both resume entries: the request bytes already sit in
+// `req[0..ro)`, so validation can inspect them before any socket exists.
+fn resume_core(host Str, port int, req int, ro int, staging Str, offset int) int {
     let sock = net_tcp_connect(host, port)
     if (sock <= 0) {
         return 1000 - sock
     }
-    let req = mem_alloc(2048)
-    if (req < 0) {
-        let c0 = net_tcp_close(sock)
-        return 1100 - req
-    }
-    let ro = put_request(req, request)
     let wsn = net_tcp_write_region(sock, req, 0, ro)
-    let frq = mem_free(req)
     if (wsn != ro) {
         let c1 = net_tcp_close(sock)
         return 1200 + wsn
@@ -354,4 +358,42 @@ pub fn resume_into_staging(host Str, port int, request List<int>, staging Str, o
         return 2100
     }
     return len
+}
+
+/// Appends the 206 body of `request` to `staging`, requiring the range to
+/// start at `offset`. Returns the appended length (>= 0) or a named status.
+/// The primitive entry: the caller is responsible for carrying a validator.
+pub fn resume_into_staging(host Str, port int, request List<int>, staging Str, offset int) int {
+    let req = mem_alloc(2048)
+    if (req < 0) {
+        return 1100 - req
+    }
+    let ro = put_request(req, request)
+    let rc = resume_core(host, port, req, ro, staging, offset)
+    let frq = mem_free(req)
+    return rc
+}
+
+/// The contract-complete resume: the request MUST carry `If-Range` with a
+/// strong validator. A weak (`W/`) validator is refused before any socket is
+/// opened, so a server that cannot honour the range can never hand back bytes
+/// that get spliced onto a stale prefix.
+pub fn resume_checked(host Str, port int, request List<int>, staging Str, offset int) int {
+    let req = mem_alloc(2048)
+    if (req < 0) {
+        return 1100 - req
+    }
+    let ro = put_request(req, request)
+    let st = if_range_state(req, ro)
+    if (st == 0) {
+        let f0 = mem_free(req)
+        return ERR_NO_RANGE_VALIDATOR()
+    }
+    if (st == 2) {
+        let f1 = mem_free(req)
+        return ERR_WEAK_RANGE_VALIDATOR()
+    }
+    let rc = resume_core(host, port, req, ro, staging, offset)
+    let frq = mem_free(req)
+    return rc
 }
