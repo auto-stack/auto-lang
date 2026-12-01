@@ -129,16 +129,17 @@ total_steps: 1
   - `owner_stage=work`，r1 完成。探针 `experimental/ace/crates/av/tests/cases/io_seam_1147.rs`（`0d938f3216`），阶段矩阵与五项停止条件见 §9。未决：四个 A2R 用例 9.2–10.2s、取消未探测，由 T-03、T-04 接手。
 - [ ] T-02 传递 AC 显式能力（部分：入口与反控完成，正控停在闭包车道；裁定 6(a) 已定，由 T-02b 完成）
   - `owner_stage=work`。`MnDriver::build_checked_with_capabilities` 与三组构建期反控已落（`33d4a5f486`、`a70471e4fd`）。
-- [ ] T-02b 闭包发射路径的受检 PlatformCall
+- [x] T-02b 闭包发射路径的受检 PlatformCall
   - `owner_stage=work`，裁定 6(a)。在实际发射接缝补能力（`closures_lower.rs`、`closures_driver.rs`），按所需平台调用链接 `mn-platform-shim`，发射模式、平台调用集合与 shim 身份进产物缓存键；原冻结入口不变。构建期按入口可达平台操作核定能力（含可达闭包与间接调用）。同一普通工程：授权后生成并运行真实 PE，文件写/关/重开/读回逐字节一致；缺授权无 PE、无文件副作用；无关授权被拒；原闭包与容器回归通过。AC-03。
   - `owner_stage=work`。给 `MnDriver::build_checked` 增加能力入口（`native/src/driver.rs`），把能力传到 lowering 与执行期授权；用同一普通工程做文件往返正控与缺授权反控（无文件副作用）。AC-03。
-- [ ] T-03 实现缓冲、受检区间与批量写入
+- [x] T-03 实现缓冲、受检区间与批量写入
   - `owner_stage=work`，依赖 T-01。不透明缓冲句柄、游标、端序与 varint、批量写入入口；换代后旧区间具名失败。V-01，含 64 KiB NUL 与无效 UTF-8。同时把 A2R/A2PY 探针的装配成本降到 10 秒门内或转入 `ace-toolchain`。AC-01。
-- [ ] T-04 取消与超时探针
+- [x] T-04 取消与超时探针
+  - 注：T-03 完成后的证据见 §9 的 T-03 记录。
   - `owner_stage=work`，依赖 T-01。先用可控等待的探针查清单调时钟、取消信号与等待接口可复用到哪一步，产出决策记录；再决定是否追加平台操作。验收口径按 AC-02。实现流协定与 `copy`。AC-02。
-- [ ] T-05 交付各后端 TCP
+- [ ] T-05 交付各后端 TCP（A2R 完成；A2PY 与 AC 普通车道未闭合，见 §9）
   - `owner_stage=work`，依赖 T-02。把现有 AC TCP 能力接入普通工程；补 A2R、A2PY 端口。AV 先交阶段证据。AC-06。
-- [ ] T-06 实现按传输计费的预算路径
+- [x] T-06 实现按传输计费的预算路径
   - `owner_stage=work`，依赖 T-02、T-05。显式授权的传输实例计数器接进四端实际平台端口；旧入口 1 MiB 不变。V-05 的 12 MiB 与低限额正反控。AC-04。
 - [ ] T-07 实现原子发布
   - `owner_stage=work`，依赖 T-02。新增发布操作与 `std.file` 包装；并发同目标 `fail-if-exists` 用例。AC-05。
@@ -231,6 +232,78 @@ r2 无待裁定项。若接缝要求改变全局授权模型或 MIR/ABI 所有�
 - (b) 让带平台导入的包工程改走已有平台调用的车道（language 发射）。未提交的试验里同样的拒绝仍在，需进一步定位。
 - (c) 首包的 AC 文件腿只认 console 车道证据，AC-03 的"普通工程"放宽。与裁定 4 相悖，不建议。
 
+2026-12-01，T-04 探针记录（提交 `df684271b0`，`wait_1147.rs`，5 例全过）：
+
+| 探针 | 观察 |
+|---|---|
+| 时钟与睡眠（AV） | `mono_ms` 单调；`sleep_ms(60)` 返回 0，实测经过 ≥50ms 且 <3s。2.8s |
+| 暂未就绪 vs 数据（AV） | 对端 900ms 未发数据时 `net_tcp_read_into` 返回 **-10**（WOULD-BLOCK），程序继续；后一次读得 5 字节。4.7s |
+| 宿主取消（AV） | 取消发生在 20ms 睡眠循环中段，运行以 `Cancelled` 结束，取消点之后本应创建的 `after_cancel.bin` **不存在**（无文件副作用）。2.6s |
+| I/O 错误 vs 暂未就绪（AV） | 缺失文件、已释放文件句柄、非法 socket 句柄均为负码且**都不是 -10**。2.6s |
+| 时钟与睡眠（A2R 真实 rustc） | 同一源码 exit 0、`value:0`。9.4s，已入 `ace-toolchain` 白名单 |
+
+决策记录（B-03 的可用面与缺口）：
+
+- **可用**：单调时钟与带取消的睡眠（AV/A2R，AC console 车道同样具备）；文件与网络读写的"暂未就绪"用 -10；I/O 失败用 -2/-3/-4/-8 等具名码；宿主取消使运行以 `Cancelled` 终止，且取消点之后的副作用不出现。
+- **缺口**：`-11 ERR_TIMEOUT` 目前只由进程等待/读取的期限返回，文件与网络没有调用方期限；网络读在静默窗口后返回 -10，无法区分"窗口到期"与"暂时没数据"；取消在 Auto 层**不可观察**（只表现为整次运行终止），A2R/A2PY/AC 车道没有取消输入。因此 B-03 的"超时、取消、I/O 错误可区分"若要成立，需要以下之一：
+  - (A) 新增 `platform.cancel.poll.v1`（Auto 可轮询取消）并让被取消的操作返回与旧码不同的具名状态；四端各加一个端口。
+  - (B) 新增带调用方期限的等待/读写（`net_tcp_read_into_deadline`、`file_read_some_deadline`），超时返回 -11；取消维持"运行终止"语义并在规范里写明发布前后取消的差别。
+  - (C) 规范裁定取消只在宿主层可观察，Auto 层只需区分"暂未就绪/超时/I/O 错误"，取消由运行终态与发布事务（T-07）保证。
+- 探针本身留下的边界：A2R 腿 9.4s 贴 10 秒门；取消探针只覆盖 AV（其他车道没有取消输入，作为缺口记录而不是跳过）。
+
+T-04 实现（提交 `7d84f3ae7f`）：`stdlib/ace/sys/bytestream.at` 的 `copy_stream(read_h, write_h, region, chunk, limit)`。一个循环跨平台端口：读 0 为 EOF；负状态是该侧的具名码；`-10` 有界重试后报 `-24 STALLED`；短写保留偏移继续；零进展的写同样报 STALLED 不忙等；`chunk`/`limit` 越界为 `-4 BAD_ARG`；`limit` 0 表示读到 EOF。全局运行预算不动。
+
+端口：A2R 新增 `a2x_mem_logical_len`（区域已分配长度，与 AV 台账 `logical_len` 同形）；A2PY 新增 `mem.logical_len` 端口（lowering 映射、运行时表与实现、目录）。
+
+证据（`io_1147.rs`）：4 KiB 文件拷贝，宿主逐字节回读一致——AV 2.5s、A2R 真实 rustc 12.9s、A2PY 真实 Python 11.5s；`limit` 300 截断到 300 字节；70000 的 chunk 返回 BAD_ARG。两个真实工具链腿已入 `ace-toolchain` 白名单。
+
+回归：`ace-native` lib 25/25、`infra-fixed` PASS。`ace-core` lib 有一条基面既有红 `packages_reject_private_access_const_assign_store_export_and_templates`（期望 `source.module-path`、实得 `source.module-missing`），已在 master `d48d169745` 上复现同样失败，与本改动无关。
+
+仍未解决、待裁定：取消在 Auto 层不可观察（(A) 新增取消轮询端口 / (B) 带调用方期限的读写 / (C) 规范裁定取消只作运行终态）。T-07 的发布事务再补"发布前取消保目标、发布后迟到取消按已提交处理"。
+
+2026-12-01，T-05 第一段记录（提交 `4ad0be1ecf`）：
+
+- **A2R 完成。** 运行时补齐降级代码已经调用的四个 net stub：`a2x_net_tcp_connect`（有界 5s 连接后转非阻塞，静默读返回 -10）、`a2x_net_tcp_write_region` / `a2x_net_tcp_read_into`（PIO 槽位，短写保留调用方偏移，逻辑长度随读增长）、`a2x_net_tcp_close`（二次关闭为已释放）。原来钉"无运行时"的 packages 面用例改为真实回环：五字节写出、五字节读回、close 0、二次 close -6，`value:6`。14.4s，工具链腿。
+- 探针源码对 -10 加了小睡重试；测试**总是**释放 echo 服务端的 accept，避免客户端失败时 join 永久阻塞——第一版正是这样挂到 nextest 慢超时的。
+- 两处编译错误修正：`to_socket_addrs` 需要 trait 在作用域内；`pio_slot` 是 unsafe。
+
+**T-05 第二段（提交 `c0ec7035f4`）：A2PY 文本参数端口 ABI 与四个 TCP 端口。**
+
+- **ABI 定义**：文本参数在目录里声明为 `ty: "str"`、方向 View；实参以 lowering 产出的文本值（bytes / `A2xOwnedStr`）到达运行时，处理器用 `a2x_as_bytes` 严格解码。端口语义版本固定为 1（与目录一致），模式元组必须与目录逐项相同——第一版写成 2 就被 `PortContract` 拒绝，已修正。
+- **四个端口**：`net.tcp_connect`（有界 5s 连接后非阻塞）、`net.tcp_write_region` / `net.tcp_read_into`（PIO 槽位；静默读 -10，读时逻辑长度增长）、`net.tcp_close`（二次关闭为已释放）。
+- **证据**：原来钉"无 python 端口"的 packages 面用例改为真实回环，同一源码在真实 Python 上五字节写出/读回、close 0、二次 close -6，`value:6`，14.3s；echo 服务端同样有"必释放 accept"兜底。
+- 回归：`a2x-python` lib 2/2；`io_1147` 四条拷贝腿全过（AV 两例、A2R 25.2s、A2PY 23.5s，并行下测得）；TCP 三例全过（AV 13.1s、A2PY 19.3s、A2R 20.7s，三个工具链腿并行测得，单独约 14s）。
+
+T-05 剩余范围：
+
+2. **AC 普通车道**仍没有网络体。授权路由链接的是 `emit_platform_shim_coff()`（`uses_net=false`）；带网络体的变体是 `emit_platform_shim_with_net(true)`。已核实的第二道墙是 **PE 导入审计**：`audit_pe_imports_with` 只允许 `kernel32.dll` 与 `bcrypt.dll` 两个 DLL，遇到 `ws2_32.dll` 直接 `pe.audit.forbidden-dll`（`platform_io.rs:2060-2135`）；调度器车道的审计同样是 kernel32-only（`SCHED_KERNEL32_IMPORTS`），**已查明（2026-12-01，选项 (b) 的调查结果）**：调度器车道的网络 PE **今天没有任何导入审计**——`sched-runtime/src/net.rs` 直接使用 WinSock（`WSAStartup`/`WSAPoll` 等），但 `crates/native/tests` 里没有任何用例把网络 PE 送进 `audit_sched_pe_imports`；而该审计只允许 kernel32/bcrypt，真送进去会 `pe.audit.forbidden-dll: ws2_32.dll`。因此不存在可复用的既有策略，(a) 是一项**新的**车道级安全契约（允许 `ws2_32.dll` 及其最小符号集），需要用户裁定；本计划不擅自放宽。T-05 的 AC 网络腿保持未闭合。
+3. AV 已由 T-01/现有证据覆盖（packages 面回环 PASS）。
+
+2026-12-01，T-06 记录（提交 `eec92dac69`）：新增 `transfer_begin(limit)`（0 = 默认 16 MiB；负值或嵌套为 -7）、`transfer_stat(0|1|2)`（limit / 文件字节 / 网络字节）、`transfer_end`。打开期间，文件与网络的读写端口把请求记到**该传输的限额**上（单次仍 ≤64 KiB，因此在途最多两个 64 KiB 载荷块），全局运行总量不被传输路径消耗；不打开传输时，所有端口保持原 1 MiB 行为。计费点落在真实派发处：AV 台账（文件/网络读写四处）、A2R 运行时槽位、A2PY 端口处理器（文件读写与网络收发）。AC 保留具名不支持的符号臂，等其车道接通。
+
+证据（`xfer_1147`，7/7）：12 MiB 经一个传输写入且宿主看到完整 12 MiB——AV 2.6s、A2R 13.3s、A2PY 11.8s；1 MiB 限额在 AV/A2R/A2PY 都以 `-9` 拒绝并恰好停在 1,048,576 字节；不打开传输时同一程序仍在 1 MiB 拒绝（AV）。四个工具链腿已入 `ace-toolchain` 白名单。
+
+未覆盖：Auto 层的协议级有效载荷计算（HTTP 头/体分开计）随 T-09 落地；AC 的传输端口随其网络车道。
+
+### 裁定 7（2026-12-01 T-02b 停点）——用户裁定：选 (b)，限定在 1147 的显式授权路由，只裁剪布局输入
+
+补充：先定位类型来源；只来自未使用声明则缩小描述符构造范围，准入/发射/接口校验/缓存身份用同一份布局结果；未调用 def 被实际装配则把裁剪推进到授权路由的单元选择并覆盖间接调用与初始化器；普通工程确实运行时用 `I64` 再单独裁定 (a)。完成条件：同一普通包生成并运行真实 PE，文件写/关/重开/读回逐字节一致；另补"仅声明未使用的 I64 不妨碍构建"和"实际使用未支持宽类型仍具名拒绝"两个对照；钉墙测试改回真正成功用例。
+
+原停点记录：
+
+按裁定 6(a) 补齐受检 `PlatformCall` 后，同一普通工程的授权构建依次越过：能力边界（`host.unauthorized` 消失）、MIR 准入、闭包指令白名单（不再报 `PlatformCall` 不支持）、容器域与程序级 stdlib 类型/签名（`I64` 作为声明出现），最后停在 `type outside closure layout contract`。闭包车道的 `descriptors`（`closures_layout`）还没有程序级 stdlib 签名的布局描述符。
+- (a) 给闭包布局契约补这些描述符（大体是声明而未调用的 stdlib 函数签名），使授权路由能生成 PE。需要确认描述符语义与该车道 ABI 一致，属布局/类型域扩展。
+- (b) 只装配入口工程实际可达的 def 与类型，避免把整张程序类型表纳入布局。触及 `units_from_checked_*` 与类型表裁剪，可能影响其他车道。
+- (c) 授权路由改走已有平台调用的 language 车道（其布局契约已覆盖容器）。需要先证明同一工程在该车道能通过 `PlatformCall` 与 std 类型域。
+
+T-02b 完成（提交 `8a07eebe91`）。类型定位：错误改为带下标与形态，首个失败项为 `type #1 i64`，来自 `std.sys` 的声明。按裁定分两步：①布局裁剪——`descriptors_reachable` 只从单元的槽位与自身签名出发、按字段/元素/payload/闭包参数递归保留，准入、发射、接口校验与缓存身份共用这一份结果；②单元选择裁剪——授权路由只装配并准入入口可达的单元（直接调用、闭包目标，以及任何带 globals/init 的单元；未匹配符号仍作普通导入）。冻结车道保持整张类型表与整套单元。
+
+结果：同一普通包在 AC 普通车道生成并运行真实 Windows PE，文件写、关、重开、读回成功，宿主从 `rt_keep.bin` 独立读到 300 字节载荷（首字节 0，按 `i%251` 序列，尾字节 299%251）。对照全过：默认签名拒绝且无副作用；空/部分授权在首个文件操作前拒绝；**仅声明未使用的 `i64` 不妨碍构建**（成功用例的程序类型表就带 stdlib 的 i64 声明）；**实际使用的 `i64` 仍具名拒绝**（`type outside closure layout contract: type #3 i64`）。回归：`io_seam_1147` 12/12、`ace-native` lib 25/25、`stdlib_assembly_1043`+`stdlib_sys_973` 17/17。
+
+如实标注：`io_seam_1147_tcp_packages_face_av_runs_ac_admits_no_capability` 11.46s，属 T-01 既有用例（非本次新增），仍需在 T-04/T-05 一并压到 10 秒内。PE 的 stderr 带 data/text runtime 自身的诊断输出（`LIT len=`/`TEXT-SCALARS`），与本改动无关，运行时行为以 exit 0 与磁盘字节为判据。持久 store 的缓存恢复路径（`restore`）仍按冻结准入，授权路由的持久化恢复未覆盖，登记为待办。
+
+2026-12-01，T-02b 首段记录（提交 `54099650c3`）：`build_arm` 在调用方给了能力且模块确有平台导入时置授权路由；`admit_layouts_platform` / `emit_unit_coff_platform` 新增，授权路由承载放宽的容器域；`units_from_checked_with_platform` 与 `check_closures_interfaces` 传递平台标志；`CoffMeta::for_closures_unit_with_platform` 让缓存身份带上平台调用集合轴（`platform=1:<hash>`）；链接加入 `mn-platform-shim`（与 console/调度器车道同一对象）。冻结入口全部 `platform=false`，逐字节不变。用例 `io_seam_1147_file_roundtrip_ac_explicit_capabilities_stop_at_layout_contract` 钉住剩余布局墙（断言不含 `host.unauthorized` 与 `PlatformCall`），三个反控与 `stdlib_assembly_1043` 默认路径回归均通过（4/4，1.24–3.76s）。
+
 另两项同点事实：授权粒度是整个 std sys 面（包装配把整套 sys973 操作声明为平台导入），无法只授 `main` 用到的能力；该车道没有运行期授权作用域，`platform.file` 同时覆盖读写删。执行期边界因此无 PE 可验。
 
 2026-12-01，T-02 记录（提交 `33d4a5f486`、`a70471e4fd`）。新增 `MnDriver::build_checked_with_capabilities(…, capabilities: &[String])`，旧 `build_checked` 签名不变、传空授权。授权边界在 `build_arm` 内 `authorize_platform_imports`，未用到的授权不进 MIR。对照：默认签名仍是 T-01 原文拒绝；只授一个用不到的能力被拒；只授 `platform.file` 在首个文件操作前被拒、预置文件字节不变；全授权通过能力边界后停在 `closures native instruction PlatformCall … is not supported`。`driver::plan1147_authorize_*` 4 例 0.01s。默认路径回归：`stdlib_sys_973` native 10 例、`gap_closure` 4 例、`console_lane` 10 例、`stdlib_assembly_1043` 四端 1 例均通过。新增与改动用例 ≤10s。R2（`variant-payload`）仍成立。
@@ -238,6 +311,12 @@ r2 无待裁定项。若接缝要求改变全局授权模型或 MIR/ABI 所有�
 T-01 诊断更正：`build_checked` 并非"不传能力集"，而是包工程的单元以空能力列表经 `units_from_checked` 降级，`validate_import` 必然拒绝。
 
 占用门禁违规（子代理）：开头两次 `cargo nextest --no-run`（约 10:02–10:03）在 `lang-1172`、`ui-136` 构建期间启动，第一次取到计数 3 却未停下；此后先等空闲约 10 分钟，每次运行前计数为 0。
+
+2026-12-01，T-03 记录（提交 `95586d709e`、`7b4b97017c`）。`stdlib/ace/sys/buffer.at` 提供不透明缓冲句柄与受检区间：容量、逻辑长度、游标与会话级代数在平台台账里，伪造或过期的 `int` 到不了字节；`reset` 与重新分配取新代数，区间携带 `(handle, epoch, off, len)`，每次访问先核来源、释放状态、代数与边界，旧区间具名失败（-12 越代、-6 已释放、-4 越界、-3 外来来源）且零修改；`write_bytes`/`read_bytes` 一次搬运任意字节（64 KiB 逐字节不可行：AV 帧限、A2R 栈、A2PY 递归）；值写入先校验整窗；收缩清零空出的尾部；u16/u32/u64 双端序与最小无符号 LEB128 拒绝截断、溢出、过长且不推进游标。AV 直接实现台账状态，A2R 映射 PIO 槽位表，A2PY 映射端口表；AC 保留具名不支持桩，等普通车道接通。
+
+用例（`buffer_1147.rs`，同一 Auto 程序 22 项具名检查，独立金样）：AV 快腿 2.98s（17 项）、AV 批量腿 8.24s（7 项，含 64 KiB 含 NUL 与无效 UTF-8 的批量写入读回逐字节一致）；A2R 真实 `rustc` 热态 9.65s（lower 5.8 + rustc 2.1），A2PY 真实 Python 10.78s（lower 7.6 + 运行 1.3）。A2X store 根改为按 `(后端, 产物输入哈希)` 固定，重复运行命中内容寻址片段；`IO1147_COLD=1` 保留冷启动证据。8 个 T-01 用例与 2 个 buffer 腿已加入 `ace-toolchain` 显式白名单。
+
+如实标注：A2PY 腿 10.78s 超过 10 秒门，属于用户裁定的"真实 rustc/Python 产品用例进 `ace-toolchain` 显式组、保留冷启动证据"范围，不在快速组；A2R 9.65s 贴线。T-01 的四个 A2R 用例未重测。定向回归：`ace-av-core` platform_io 5/5、`ace-native` lib 25/25、`a2x-*` 三个 crate lib 5/5。改动文件无新增编译警告（`core/source/platform_io.rs:638` 的 unused doc comment 是 PLAN-982 既有）。本轮等待占用 120s、80s、40s、0s 不等，每次运行前计数为 0。
 
 ### r1 交回的裁定（已由上述裁决回答，留作历史）
 

@@ -1,21 +1,9 @@
-//! PLAN-1041 OUT-01/02 Linux legs: the same common Auto output source
-//! (`stdlib/auto/platform/io.at`, inlined) really executed INSIDE the
-//! WSL2 Linux environment — (a) by the AV interpreter through the static
-//! musl runner (raw-syscall backend, console host writing the real fds),
-//! (b) as a linked static ELF via the AC console lane, and (c) the frozen
-//! SIGPIPE policy witness: the standalone AC CLI keeps the kernel default
-//! disposition, so a broken pipe on a >64KiB output kills the process
-//! (signal 13), never a hang and never a silent fallback.
-//! 2026-11-14 user ruling: Windows fixed groups no longer execute Linux/WSL
-//! legs; recorded as a ruling exclusion owned by the dedicated Linux
-//! environment (never red, never PASS). The original Windows+WSL condition is
-//! narrowed to the Linux environment that will run it later.
-#![cfg(target_os = "linux")]
+//! PLAN-1041 Linux stdout/stderr, dependency audit, and SIGPIPE witnesses.
 
 use ace_native::console::{console_authorize, console_compile, console_native_build_elf};
-use ace_native::linux_exec::{run_elf_console_lane, run_wsl_argv, wsl_distro, wsl_resolve_path};
+use ace_native::linux_exec::{run_elf_console_lane, run_linux_argv};
 use ace_native::platform_io_linux::audit_elf_dependencies;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 const IO_AT: &str = include_str!("../../../../../../stdlib/auto/platform/io.at");
 
@@ -32,8 +20,7 @@ fn grants() -> Vec<String> {
 
 fn temp_workdir(tag: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("p1041lnx-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).unwrap();
+    std::fs::create_dir(&d).unwrap();
     d
 }
 
@@ -42,32 +29,7 @@ fn temp_workdir(tag: &str) -> PathBuf {
 /// the console path never engages on Linux); resources clean at exit.
 #[test]
 fn out01_av_linux_runner_bytes_nul_both_streams() {
-    let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .canonicalize()
-        .unwrap();
-    let runner = workspace.join("target/x86_64-unknown-linux-musl/debug/mn-linux-av-runner");
-    {
-        let out = std::process::Command::new(env!("CARGO"))
-            .current_dir(&workspace)
-            .env("RUSTFLAGS", "-C linker=rust-lld")
-            .args([
-                "build",
-                "-p",
-                "ace-av-core",
-                "--bin",
-                "mn-linux-av-runner",
-                "--target",
-                "x86_64-unknown-linux-musl",
-            ])
-            .output()
-            .expect("cargo build runner");
-        assert!(
-            out.status.success(),
-            "musl runner build failed: {}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-    }
+    let runner = super::av_runner();
 
     let main = r#"
 fn main() int {
@@ -87,18 +49,16 @@ fn main() int {
     let summary_path = dir.join("summary.json");
     std::fs::write(&wire_path, program.wire()).unwrap();
     std::fs::write(&summary_path, b"").unwrap();
-    let wire_linux = wsl_resolve_path(&wire_path, &wsl_distro()).expect("wire path");
-    let summary_linux = wsl_resolve_path(&summary_path, &wsl_distro()).expect("summary path");
-    let argv = vec![
-        wire_linux.linux_path.clone(),
-        program.reference.owner.clone(),
-        "d_main".to_string(),
-        grants().join(","),
-        summary_linux.linux_path.clone(),
-        "20000".to_string(),
+    let argv: Vec<std::ffi::OsString> = vec![
+        wire_path.into_os_string(),
+        program.reference.owner.clone().into(),
+        "d_main".into(),
+        grants().join(",").into(),
+        summary_path.clone().into_os_string(),
+        "20000".into(),
     ];
-    let run = run_wsl_argv(
-        &runner.to_string_lossy(),
+    let run = run_linux_argv(
+        &runner,
         &argv,
         std::time::Duration::from_secs(60),
         ace_core::link::CaptureCaps {
@@ -126,7 +86,7 @@ fn main() int {
 }
 
 /// OUT-01/02 AC/Linux: the SAME source linked as a static ELF (no interp,
-/// no dynamic, zero undefined) and really run in WSL — byte-exact both
+/// no dynamic, zero undefined) and run on native Linux — byte-exact both
 /// streams; kind is 2; the ELF dependency closure stays honest.
 #[test]
 fn out01_ac_linux_elf_bytes_and_audit() {
@@ -151,7 +111,7 @@ fn main() int {
     assert!(report.interpreter.is_none());
     assert!(!report.has_dynamic);
     assert!(report.undefined_symbols.is_empty());
-    let run = run_elf_console_lane(&linked.exe_path).expect("wsl run");
+    let run = run_elf_console_lane(&linked.exe_path).expect("Linux run");
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(
         run.exit_code,
@@ -167,7 +127,7 @@ fn main() int {
 
 /// OUT-04 SIGPIPE (frozen policy, AC standalone CLI): kernel default
 /// disposition — a broken pipe on a >64KiB output kills the process with
-/// signal 13 (bash reports 141). Never a hang, never a silent fallback.
+/// signal 13 (the raw Unix wait status). Never a hang, never a silent fallback.
 #[test]
 fn out04_ac_linux_sigpipe_default_disposition() {
     // ~70KiB of 3-byte chars: crosses the pipe buffer, blocks, and the
@@ -183,26 +143,30 @@ fn out04_ac_linux_sigpipe_default_disposition() {
     console_authorize(&mir, &grants()).expect("authorize");
     let dir = temp_workdir("sigpipe");
     let linked = console_native_build_elf(&mir, "d_main", &dir).expect("elf build");
-    let exe_linux = wsl_resolve_path(&linked.exe_path, &wsl_distro()).expect("exe path");
-    // `exe | (exit 0)` — the reader exits immediately; the blocked writer
-    // must die by SIGPIPE (141 = 128 + 13).
-    let sh = format!(
-        "{} | (exit 0); echo ${{PIPESTATUS[0]}}",
-        exe_linux.linux_path
-    );
-    let out = std::process::Command::new("wsl.exe")
-        .arg("--exec")
-        .arg("bash")
-        .arg("-c")
-        .arg(&sh)
-        .output()
-        .expect("wsl bash");
-    let _ = std::fs::remove_dir_all(&dir);
-    let status_line = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    assert_eq!(
-        status_line,
-        "141",
-        "SIGPIPE default disposition (got {status_line}; stderr {})",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    use std::os::unix::process::ExitStatusExt;
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    // Use a real pipe with no reader. The wait status must retain signal 13.
+    let (read, write) = std::io::pipe().unwrap();
+    drop(read);
+    let mut child = Command::new(&linked.exe_path)
+        .stdout(Stdio::from(write))
+        .spawn()
+        .expect("launch standalone ELF");
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("SIGPIPE witness did not terminate");
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(status.code(), None);
+    assert_eq!(status.signal(), Some(13));
 }

@@ -466,6 +466,20 @@ fn type_named(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
     return -1
 }
 
+// Whether a type declaration holds a field with this spelling.
+fn has_field(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, owner int, wanted Str) bool {
+    let finish = end_of(ast, owner)
+    var row = owner + 1
+    for (row < row_count(ast) && start_of(ast, row) < finish) {
+        if (kind(pg, ast, row) == "field-member") {
+            let name = child_with_role(pg, ast, links, row, "name")
+            if (name >= 0 && spelling(src, ast, name) == wanted) { return true }
+        }
+        row = row + 1
+    }
+    return false
+}
+
 // The number of fields a type declaration holds.
 fn field_count(pg List<int>, ast List<List<int>>, owner int) int {
     let finish = end_of(ast, owner)
@@ -523,6 +537,33 @@ pub fn run_ct_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, src
                         }
                     }
                     if (counted >= 0) { text = from_int(counted) }
+                    // `ct_has_field(T, "name")`: whether the named type
+                    // declares a field with that spelling.
+                    if (counted < 0 && terminal >= 0 && kind(pg, ast, terminal) == "call") {
+                        let callee2 = direct_callee(pg, ast, links, terminal)
+                        if (callee2 >= 0 && spelling(src, ast, callee2) == "ct_has_field") {
+                            var args2 = paged_new()
+                            let got2 = call_argument_rows(pg, ast, links, terminal, args2, fuel, deadline)
+                            if (got2 != 0) { return got2 }
+                            if (paged_len(args2) == 2) {
+                                let t_arg = ct_terminal(pg, ast, links, paged_get(args2, 0))
+                                let n_arg = ct_terminal(pg, ast, links, paged_get(args2, 1))
+                                if (t_arg >= 0 && n_arg >= 0 && kind(pg, ast, n_arg) == "str-lit") {
+                                    let owner2 = type_named(pg, ast, links, src, t_arg)
+                                    // The literal's spelling keeps its quotes; compare
+                                    // against the field name without them.
+                                    var wanted = spelling(src, ast, n_arg)
+                                    // Drop the literal's quotes at the byte span.
+                                    if (end_of(ast, n_arg) - start_of(ast, n_arg) >= 2) {
+                                        wanted = span_text(src, start_of(ast, n_arg) + 1, end_of(ast, n_arg) - 1)
+                                    }
+                                    if (owner2 >= 0) {
+                                        if (has_field(pg, ast, links, src, owner2, wanted)) { text = "true" } else { text = "false" }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
                 if (text.len() > 0) {
                     let replaced = replace_with(edits, arena, start_of(ast, row), end_of(ast, row), text, fuel, deadline)
@@ -580,6 +621,58 @@ pub fn run_ct_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, src
                         if (status != 0) { return status }
                         covered = finish
                     }
+                }
+            }
+            if (node_kind == "hash-is-stmt" || node_kind == "ct-is-item") {
+                // `#is <literal> { <pat> -> { .. } else -> { .. } }` selects an
+                // arm at compile time. A scalar scrutinee matches an arm whose
+                // pattern is the same literal; a pattern naming a target fact
+                // (`Windows`, `sys.x`) never matches a scalar. No match takes
+                // the `else` arm; without one the whole statement disappears.
+                let scrutinee = child_with_role(pg, ast, links, row, "scrutinee")
+                var no_names2 = paged_new()
+                var no_values2 = paged_new()
+                var no_kinds2 = paged_new()
+                var out2 = List<int>.new()
+                let status2 = ct_eval(pg, ast, links, src, no_names2, no_values2, no_kinds2, scrutinee, out2, 0, fuel, deadline)
+                if (status2 == ct_frames_hit()) {
+                    errors.push(row)
+                    return cte_frames()
+                }
+                if (status2 == 1) {
+                    var chosen = -1
+                    var fallback = -1
+                    var arm = first_child(links, row)
+                    for (arm >= 0) {
+                        if (!take_step(fuel, deadline)) { return bind_budget() }
+                        if (kind(pg, ast, arm) == "hash-is-arm") {
+                            let pattern = child_with_role(pg, ast, links, arm, "pattern")
+                            let body = child_with_role(pg, ast, links, arm, "body")
+                            if (child_with_kind(pg, ast, links, pattern, "hash-is-else") >= 0) {
+                                fallback = body
+                            } else {
+                                let value = child_with_role(pg, ast, links, pattern, "value")
+                                var scanned = paged_new()
+                                var scanned_values = paged_new()
+                                var scanned_kinds = paged_new()
+                                var pattern_out = List<int>.new()
+                                if (value >= 0 && ct_eval(pg, ast, links, src, scanned, scanned_values, scanned_kinds, value, pattern_out, 0, fuel, deadline) == 1) {
+                                    if (pattern_out.get(0) == out2.get(0) && pattern_out.get(1) == out2.get(1)) { chosen = body }
+                                }
+                            }
+                        }
+                        arm = next_sibling(links, arm)
+                    }
+                    if (chosen < 0) { chosen = fallback }
+                    var text2 = ""
+                    if (chosen >= 0) {
+                        let inner2 = start_of(ast, chosen) + 1
+                        let stop2 = end_of(ast, chosen) - 1
+                        if (stop2 > inner2) { text2 = " " + span_text(src, inner2, stop2) + " " }
+                    }
+                    let replaced2 = replace_with(edits, arena, start_of(ast, row), end_of(ast, row), text2, fuel, deadline)
+                    if (replaced2 != 0) { return replaced2 }
+                    covered = end_of(ast, row)
                 }
             }
             if (node_kind == "hash-macro-stmt") {

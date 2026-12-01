@@ -327,7 +327,7 @@ v0.6 面积（29 任务）的分母/来源/命令/oracle 单表——各批实�
 W3 签收以 PLAN-1168 的语言收据为前提：A2R 视图 **533 行**（194 基线 + 339 新增）、
 429 AV-only = **337 已采纳 + 91 待办 + 1 AV 红（D-1145-06）**；冻结组
 `cargo t case-a2r-language-parity` **533 PASS / 520 SKIP / 956 NOT_RUN，exit 0**；收据
-`plan-artifacts/plan-1168/parity-receipt.json` 记录 suite/whitelist/run/config/tool 哈希与
+身份取 [1168 归档的证据折叠](../../plans/archive/1168-ace-a2r-av-autodown-parity.md)，包括原收据的 suite/whitelist/run/config/tool 哈希与
 `freeze_union`（a2r/ace-a2x/auto-test-case PASS，AV 组具名排除）。图形实证与语言收据并行接收：
 语言收据不替代 Iced 工程/真窗口证据；§8 的 AXR0 i32 `value:` 岛边界不变。
 
@@ -821,7 +821,7 @@ text (style: "text-base md:text-lg text-muted-foreground max-w-2xl mx-auto") {
 - **025-sys-monitor 具名移出**（2026-11-27 用户裁定）：112 明写 `ace_node_desktop` 不再是 025 的 AV 入口，走 VM 桌面路线；对真实源 `--package`/`--source` 均退出 4。本页不计入「已收」。
 - 每行的「收据」只记**收据落点**（归档计划 §9 或本规范节＋交付提交）；实跑细节在各自计划里，985 §5「W1 AV 收据对账」按行对账。
 
-**AC W2 的对应入口（2026-12-01）**：`UI-W2-AC` 由 [1097 §0 r60](../../plans/archive/1097-ace-ac-autoui-w2-and-age-host.md) 签发，985 在 `m2-certification` 计划 §0 r43 接收。**本台账的 W1 行不动**；AC W2 的分母与边界以 [`native-instance-state.md` §8](../auto-ac/native-instance-state.md) 为准：**104 = 82 通 ＋ 2 合同排除（treeview/filetree）＋ 20 转出**（五类能力面，交付时按原 W1 行在 AC 入口复验后回补）。W1 走 AV 入口已收，不等于 AC 入口已收——这是两套分母，不得互相抵扣。
+**AC W2 的对应入口（2026-12-01）**：`UI-W2-AC` 由 [1097 §0 r60](../../plans/archive/1097-ace-ac-autoui-w2-and-age-host.md) 签发，985 在 `m2-certification` 计划 §0 r43 接收。**本台账的 W1 行不动**；AC W2 的分母与边界以 [`native-instance-state.md` §8](../auto-ac/native-instance-state.md) 为准：**104 = 82 通 ＋ 2 合同排除（treeview/filetree）＋ 20 转出**（五类能力面，交付时按原 W1 行在 AC 入口复验后回补）。W1 走 AV 入口已收，不等于 AC 入口已收——这是两套分母，不得互相抵扣。W2 转出项和原入口真窗复验按 [985 r44](../../plans/985-ace-m2-certification.md) 逐行接收，W3 使用 [1074](../../plans/1074-autoui-w3-a2r.md) 自己的 A2R 证据。
 
 **示例（35 例）**
 

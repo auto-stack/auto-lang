@@ -232,6 +232,8 @@ Dyn 节点或文本视图**，lowering 不需要再做类型桥：
 
 ## 5. B 层设计方向（宿主态服务，另评审后实施）
 
+实施与设计评审归 [PLAN-1172](../plans/1172-ac-host-stateful-services.md)。专项取 1097 已交宿主与 A 层阶段成果，向 1097 T-03 交付相关原页的正式服务和复验收据。
+
 - **回调表**：`AcGuestEngine::load_package` 在装载成功后、首个 handler 之前，向模块实例注入一张
   `HostServiceTable { count, fn ptrs[], ctx }`（经模块导出的 `__ac_host_bind` 入口，一次性的、
   受回执约束的绑定）。模块内的 `PlatformCall` 对 B 族符号改为"查表→调用"，表未绑定即具名拒
@@ -257,8 +259,8 @@ Dyn 节点或文本视图**，lowering 不需要再做类型桥：
 |---|---|---|---|
 | **S1** | A 层运行时：`mn_json_*` 四函数 ＋ 预算；**第一步**是 Windows in-process 模块实链 `core` 的 `f64` `Display`/`FromStr` 并核对导入审计 | 本设计 r2 | 无（仅运行时） |
 | **S2** | A 层 lowering（`JsonWords` ＋ 类型表）＋ `needs_collections` 判定 ＋ 定向用例 ＋ 负控 ＋ 容量用例 | S1 | **实测（p25）**：028 越过 json 段、首错前移到 `palette_rank` 的 `FieldGet`（D-1097-21）；025 越过 `json.stringify`、停在 `http.client/1`（B 层）；031 不动（缺口 2 在先） |
-| **S3** | B 层独立设计（回调表 ＋ await 桥合并 ＋ §5 的四件事） | **另立计划、独立评审** | — |
-| **S4** | B 层实施：装载绑定 ＋ `back.api` Http ＋ editor action | S3 | 025、code-editor |
+| **S3** | B 层独立设计（回调表 ＋ await 桥合并 ＋ §5 的四件事） | PLAN-1172 T-01 独立评审 | — |
+| **S4** | B 层实施：装载绑定 ＋ `back.api` HTTP ＋ editor action ＋ 原页所需 router/file | S3，PLAN-1172 T-02～T-07 | 025、code-editor 及实际受影响原页 |
 
 **2026-12-01 用户裁定**：保留浮点支持；Design 67 修订（r2）后**立即在 PLAN-1097 的 T-03c 实施 A 层**；
 B 层另立计划、独立评审。

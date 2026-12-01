@@ -1,6 +1,6 @@
 # Design 58：ACE Python 互操作与标准 Auto 语法
 
-> 2026-11-24 · target-state r9。本版优先让日常 Auto 代码通过 ACE AV＋PyO3 直接调用 Python 库，缩短从修改到验证的时间。A2PY 保留同源运行和兼容验证入口，现行交付见 [Python 生态规范](../specs/auto-a2x/python-ecosystem-integration.md)。未来有两条路线。一条由 Auto 提供张量框架、LibTorch 执行，再由 ACE 编译张量图，见 §10。另一条让同一份 Auto 源在开发时调用 Python，在发布时编译胶水代码并将已验证的库调用降到原生 FFI，见 §11。
+> 2026-11-25 · target-state r11。本版优先让日常 Auto 代码通过 ACE AV＋PyO3 直接调用 Python 库，缩短从修改到验证的时间。A2PY 保留同源运行和兼容验证入口，现行交付见 [Python 生态规范](../specs/auto-a2x/python-ecosystem-integration.md)。未来张量框架与同源原生发布见 §10–11。共享算术绑定与 Python 反向运算分别由 [PLAN-1136](../plans/1136-ace-arithmetic-operator-overloads.md) 和 [PLAN-1137](../plans/1137-ace-python-reflected-arithmetic.md) 承担，见 §12。
 
 ## 1. 目标与当前事实
 
@@ -152,6 +152,8 @@ NumPy 和 CPU PyTorch 用一份 Auto 正例在两端实跑，与独立手写 Pyt
 - r7（2026-11-23）：同步 1107/1110/1126/1127 的已交状态。新增 1129 的运行时浮点计划、后继次序与可选 C ABI 优化设计。
 - r8（2026-11-24）：登记 Auto 原生张量与训练方向，确定 LibTorch 为首个执行后端、ACE 负责张量图编译，并同步 1129 归档。
 - r9（2026-11-24）：确立本版直接调用 Python 的开发优先级，将原生张量框架与同源原生发布列为两条未来路线。
+- r10（2026-11-25）：登记 ACE 共享算术绑定、Auto 扩展操作符和 PyTorch 梯度回归。Python 反向运算留独立后继。
+- r11（2026-11-25）：登记 PLAN-1137 的双侧操作数、CPython 反向分派及同源验收，与 1136 单向交接。
 
 ## 8. Python 后继路线
 
@@ -240,3 +242,23 @@ CPU 闭环同时报告 Python/PyTorch eager、C++ LibTorch、Auto＋LibTorch 三
 发布配置从输入、中间值到输出均采用原生表示时，可省掉 Auto↔Python 及 Python↔原生库的对象封送。以 LibTorch 为例，张量由原生 provider 创建并持有，ACE 跨 ABI 传句柄与必要元数据，数据留在原设备。库所需的 dtype 转换、复制、设备迁移或同步仍按算子语义发生。若一段使用 Python 回调或 NumPy 的 `ndarray` C API，该段仍依赖 Python。无 Python 发布使用可独立装配的原生实现。[LibTorch 独立分发](https://docs.pytorch.org/cppdocs/installing.html) · [NumPy C API 初始化](https://numpy.org/doc/stable/reference/c-api/array.html#including-and-importing-the-c-api)
 
 首个候选为同一份 Auto `Linear + MSE + SGD` 在开发配置和原生发布配置真实运行。固定输入与初始参数，对照 Python/PyTorch 与手写 C++ LibTorch，核对梯度、逐步 loss 和最终参数。同时验证发布物在无 Python 环境构建和运行，核实际加载依赖、跨 FFI 次数、数据复制、设备同步以及冷启动和预热后耗时。在底层内核、布局与调度粒度相同的条件下，以接近手写 C++ 的性能为验证目标。
+
+## 12. 共享前端的算术操作符绑定
+
+[PLAN-1136](../plans/1136-ace-arithmetic-operator-overloads.md) 首版覆盖二元 `+ - * /`。解析保留中缀结构、现有优先级、结合性和原始操作符范围。共享语义层可将 `a + b` 视为 `OperatorCall("+", a, b)`，以两个已受检的操作数统一选择目标。左右操作数按源序各算一次，AV、A2PY 与适用原生目标沿同一个已绑定结果降层。
+
+| 操作数 | 绑定 |
+|---|---|
+| 已支持的基本类型 | 复用当前内建算术与底层指令，保留数值和错误语义。 |
+| Auto 自定义 Tensor | 候选声明采用 `ext Tensor` 下的反引号运算符方法。绑定使用可见的接收者、运算符和右参静态类型。`Tensor + Tensor` 与 `Tensor + float` 可匹配不同方法，缺失或歧义指向原操作符。 |
+| 现有 Python 对象域 | 左侧 Python 对象沿已交的 `PyOpFact::BinOp`。PyTorch 梯度由实际 Python 计算。 |
+
+同源验收包含两个场景。自定义 Auto `Tensor` 用例验证四种扩展方法和选择。PyTorch 用例以 `x1=2.0`、`x2=3.0` 运行 `relu(x1 * x2 + 1.0)` 并调用 `backward()`，在 AV、A2PY 与独立 Python 上核对 `y=7.0`、`dy/dx1=3.0`、`dy/dx2=2.0`。
+
+§10 的框架可消费共享绑定结果。框架、LibTorch 与张量编译按各自路线交付。
+
+### 12.1 Python 反向算术
+
+[PLAN-1137](../plans/1137-ace-python-reflected-arithmetic.md) 在 1136 已交的共享入口上，扩展二元 `+ - * /` 的 Python 域，允许右侧是唯一的 Python 对象。受检事实保源码左右值与各自范围，左右各求值一次。AV 按原顺序调用 CPython 数值协议，A2PY 消费相同左右事实执行原生中缀表达式。由 Python 决定正向、反向、真实子类覆盖的优先级及 `NotImplemented` 回退，最终失败沿 1110 保留原类和 Auto 源码位置。[Python 数值方法](https://docs.python.org/3.14/reference/datamodel.html#emulating-numeric-types) · [CPython 数值协议](https://docs.python.org/3.14/c-api/number.html)
+
+同源验收覆盖减法、除法两种方向及副作用顺序，用原生 Python 核结果与实际方法事件。1136 按自己的范围维持现有右侧拒例，先独立复审和合入。1137 在其正式合入后接手该拒例，关闭新能力、版本兼容和双端验收。

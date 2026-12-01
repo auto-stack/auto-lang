@@ -5577,6 +5577,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **与 PLAN-1142 的关系**：本轮在基线 worktree（`a5eb5836f` 独立检出）复跑同一用例，同样失败，与本计划的改动无关；本计划未改该白名单或文本运行库探针。
 - **owner**：控制台车道 / 文本运行库（1041 与 1054 后继）。
 - **关闭条件**：车道审计转绿（改调 W 变体、或把 ANSI 变体列入具名允许集），并在 1142 §9 记录基线对照。
+- **2026-12-01 PLAN-1061 复核**：当前基线同一符号同时阻断 OUT-01 控制台和 1067 的调度 PE 候选导入审计。两项实跑结果和基线回执见 PLAN-1061 §7.4。
 
 ## D-985-W1-01 — 015-notes 原样 AV 回放仍不可装载（**已关闭 2026-11-27**，2026-11-26 PLAN-985 W1 对账登记；承接 AutoUI PLAN-105 具名债务）
 
@@ -6211,7 +6212,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   的首错即落在本条，是当前 AC 事件车道最大的单一面。
 - **r67 追加（2026-11-30）**：015-notes 的 owned 文本 push 解除后，32 处
   `expected list, found future` 同落本条——015/019/023 由 future 面共同阻塞。
-- **归口**：[PLAN-1172](1172-ac-host-stateful-services.md) 负责 AC 事件车道的宿主请求与异步接线，复用已交调度和状态根合同。
+- **归口**：[1172](archive/1172-ac-host-stateful-services.md) 负责原生宿主请求协议及异步生命周期。[1173](1173-ac-w2-page-await-wiring.md) 负责 015/019/022/023 的页面派生与显式 await；以 1172 落地版本实跑，并核 031-image 的 future 接收者语义。
 - **关闭条件**：逐条对照受影响原例的 AC 派发、挂起、恢复及读回，能运行的行满足 AV 同源预期，其他已裁定边界具名记录。1097 T-03 核原页结果。
 
 ## D-1097-12 — 016-calendar 需要 AGE 面返回注解推断与 owned 元素所有权（**已关闭 2026-11-30 r59**，PLAN-1097 T-03b）
@@ -6266,7 +6267,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   **页级实测（WAVE2 p25）**：84/107 持平、无页转红。028 的 `palette_commands` 越过 json 段，首错前移到
   `palette_rank` 的 `FieldGet`（**D-1097-21**）；025 越过 `json.stringify`，停在 `http.client/1`（B 层）；
   031 不动（首错本就是 D-1097-15 缺口 2，在 `json.parse` 之前）。
-- **仍 OPEN**：B 层（`back.api` HTTP、`editor.cursor-*`、原页所需 router/file）由 [PLAN-1172](1172-ac-host-stateful-services.md) 独立评审实施，和 D-1097-11 的 await 桥一并交付。1097 复验对应原页。
+- **仍 OPEN**：B 层（`back.api` HTTP、`editor.cursor-*`、原页所需 router/file）由 [PLAN-1172](archive/1172-ac-host-stateful-services.md) 独立评审实施，和 D-1097-11 的 await 桥一并交付。1097 复验对应原页。
   **A 层在 handler 里的实际可用性受 D-1097-17 约束**（见该条）。
 
 ## D-1097-15 — 031-paint 需要的两处 lowering 前置（**已关闭 2026-12-01 r76：两处均已落地**）
@@ -6428,7 +6429,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **已知范围**：只在**失败路径**出现（通过的派发 0 次）；状态车道原有的失败用例（`acmod_state_lane`）没有隐藏 cell，
   所以此前没暴露。
 - **未核实**：失败后那些隐藏 cell 的值是否被正确回滚——克隆失败后写回的是 `(null, -2)` 还是快照值，尚未查。
-- **归口**：`acmod_state` 的回滚路径——隐藏 cell 不应走文本克隆分支。
+- **归口**：[1178](1178-ac-w2-hidden-cell-rollback.md) 接 `acmod_state` 回滚路径；先核 1172 同面的快照修复，再按隐藏 cell 的真实种类和失败前快照判定。
 - **关闭条件**：带载荷 handler 失败后隐藏 cell 与快照一致，且无 `RT-FAIL`；有定向用例。
 
 ## D-1097-23 — 018/020/030/041 的 `expected fn, found widget`：**三种独立根因，"多组件派生"定性作废**（GAP-A/GAP-B **已于 r56 修复**；两页各自转入下一阻塞；020/030 归 B 层）
@@ -6483,7 +6484,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 ## D-1097-28 — 视图内事件绑定 / view-escape / move-required / `clone` on future（003/005/026/029/031-image；**AC W2 转出 2026-12-01 r58**）
 
 - **现象**（WAVE2 逐页首错）：003/005 = `source.age.widget-view-unsupported: cannot execute this event binding in a widget view`（`oninput: () => { … }` 内联事件 lambda）；026 = `source.view-escape` ＋ `source.move-required`；029 = `source.move-required`×3；031-image = `no builtin method clone on receiver type future`。
-- **归口**：组件前门能力面——视图内事件绑定的执行面、借用视图的 whole-element 读、以及 `future` 接收者上的方法（与 D-1097-11 相邻）。本计划内不可修；需新计划。
+- **归口**：[1176](1176-ac-w2-inline-view-events.md) 接 003/005 的视图内事件；[1177](1177-ac-w2-owned-view-elements.md) 接 026/029 的借用视图与 move；[1173](1173-ac-w2-page-await-wiring.md) 的 T-01 负责 031-image 的 future 归因与后续接线。
 - **AC W2 转出（2026-12-01 r58，用户裁定「全部转出、按现状结项」）**：五页自 AC W2 分母转出；`native-instance-state.md` §8 已载明为具名边界。不计 PASS、不充红；交付时按原 W1 行在 AC 入口复验后回补。
 - **关闭条件**：五页在 AC 入口越过各自首错；有定向用例（视图内 lambda 派发、借用 whole-element 读、future 接收者方法）。
 
@@ -6498,7 +6499,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   元素型退化为 `Dyn`。运行期 `mn_coll_*` 本来能存 `Dyn`（列表节点就是 Cell 数组），
   **阻碍在状态根的宿主值模型**：`acmod_state::layout` 只给 scalar/`str`/record 元素建描述符，
   `dyn` 元素没有可发布的 host 值型（与 D-1097-14 的"动态行列表载体"同族）。
-- **归口**：状态根布局的元素描述符——要么为 `dyn` 元素给出具名宿主值型（与 D-1097-14 合并设计），
+- **归口**：[1175](1175-ac-w2-dyn-state-and-text-readback.md)。状态根布局的元素描述符须核能否为 `dyn` 元素给出具名宿主值型（参考 D-1097-14 的相邻边界），
   要么按合同具名排除该页。前者是能力面，需单独排期；当前无已立项计划。
 - **关闭条件**：028 越过该拒绝并在 WAVE2 里转绿（或按合同具名排除并记录理由）；有定向用例。
 
@@ -6520,7 +6521,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   该页仍会停在 `http.client/1`（PLAN-1172 B 层），与 032/025 同族。
 - **为什么本轮没有直接修**：裸 `[]` 若归成 `List<dyn>` 会**放宽元素型**，与 T-03b P-03
   "不放宽为 `dyn`"冲突；`?T` 是否进 W2 分母也无依据。属合同边界。
-- **归口**：store 投影面的可选/无型列表（PLAN-1166 线的后续）；017 另有 PLAN-1172 依赖。
+- **归口**：[1174](1174-ac-w2-store-field-projection.md) 承接可选记录和无型列表的 store 投影；017 原页另取 1172 HTTP 正式来源。
 - **关闭条件**：017/021 越过该拒并复验（017 还需 B 层），或按合同具名排除并记录理由；有定向用例。
 
 ## D-1097-25 — `native text display requires an integer input`（031-paint 当前首错；OPEN，2026-12-01 PLAN-1097 r76）
@@ -6539,7 +6540,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   运行期没有可直接用的帮助函数（`mn_coll_str_to_owned`/`mn_coll_str_copy` 都只认 `TEXT` 节点，
   `mn_coll_dyn_take` 要求精确的 4-word 类型描述符）。这与 **D-1097-24**（状态根 `dyn` 元素没有
   宿主值型）是同一个能力面：**dyn 元素的具名值型/读取桥**。
-- **归口（合并）**：与 D-1097-24 合并为一个能力计划（"dyn 元素的状态根值型与读取"），
+- **归口（合并）**：与 D-1097-24 一起由 [1175](1175-ac-w2-dyn-state-and-text-readback.md) 处理，
   当前无已立项计划。不能按"小改"处理。
 - **关闭条件**：031 越过该处并复验；有定向用例（dyn 元素读入文本叶）。
 
@@ -7221,3 +7222,10 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 
 - **D-1145-04**（AV `verify/mir.ownership-required` vs A2R 真实运行）：`1145.move-transfer-value`、`1145.repeat-move-keeps-source-live` 在 A2R 视图为值运行、AV 视图为拒；本计划未重新裁定，SD-01 需引用。
 - **D-1145-06**（AV 自身红）：`legacy.cookbook.asynchronous.002_timeout` 的 AV oracle 以 `verify.type-mismatch` 失败，已从 A2R 义务分母排除（429 → 428 规范分母）。
+
+
+## D-1068-C-RUNTIME-PIN — A2C scalar C runtime 认证固定值漂移（OPEN，2026-12-01）
+
+- **现象**：`ace-a2c-abi` 的 `admitted_text::tests::runtime_admission_preserves_bytes_and_the_certification_pin` 冻结组 8/9，阶段前主分支 `b3f3faf9b9` 单项重放同样失败。实际哈希 `0a4f68e30d7c445f2772ba480b4ac828c9dc6e27489e39af27ba40dc5a440299`，认证固定值 `bd260a8b7d62f2b2956488fdeabffcf027605da89608ff81865cf8a8151de12d`。原 scalar runtime、准入测试和 ABI 固定值文件在 T-06 Linux 控制台阶段逐字节一致。
+- **owner**：A2C/ABI 认证，供 [PLAN-1068](1068-ace-m2b-three-backend-parity-and-aac-proof.md) 总体验收追踪。最近 scalar runtime 变更来自 PLAN-972。
+- **关闭条件**：复核旧认证适用的 runtime 和来源版本，重新取得有效认证及 oracle，`cargo t ace-a2c-abi` 全绿。

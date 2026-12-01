@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1061
-status: executing
+status: archived
 feature_name: ACE Linux专属测试隔离与原生Linux虚拟机执行
 author: [Codex]
 created_at: 2026-11-14
 updated_at: 2026-12-01
 plan_revision: 4
-current_step: 5
+current_step: 9
 total_steps: 9
 depends_on: [PLAN-1040, PLAN-1041]
 supersedes_spec_components: [docs/specs/auto-test-case/module-selection.md, docs/specs/auto-test-case/ace-test-policy.md, docs/specs/auto-ac/linux-native-platform.md, docs/specs/stdlib/design/native-stdio.md]
@@ -68,9 +68,9 @@ Linux测试放入独立Cargo integration target（拟 `ace-native/tests/linux.rs
 
 用户明确 Linux 测试使用独立 Aunix VM，并选择保留 Windows 检出和构建缓存的交叉编译路径。先从命令行验证开始，Linux Rust FFI 实跑后才验证 Iced Hello World，随后进入 AGE。本轮为计划修订。2026-12-01 取材 `de357f06d08c383083c1e1ceb9c2e54b50bf3dd0`，开工重绑实际提交与依赖。
 
-[总览](../specs/overview.md)、[固定组](../specs/auto-test-case/module-selection.md)、[ACE策略](../specs/auto-test-case/ace-test-policy.md)、[Linux平台规范](../specs/auto-ac/linux-native-platform.md)、[native stdio](../specs/stdlib/design/native-stdio.md)及[1040](archive/1040-ace-linux-native-elf-and-syscalls.md)/[1041](archive/1041-ace-native-stdio-and-console-unicode.md)为来源。旧规范明确WSL是当时唯一Linux验收渠道，此条被本次用户裁定取代，不作为新验收约束，也不改写归档证据。
+[总览](../../specs/overview.md)、[固定组](../../specs/auto-test-case/module-selection.md)、[ACE策略](../../specs/auto-test-case/ace-test-policy.md)、[Linux平台规范](../../specs/auto-ac/linux-native-platform.md)、[native stdio](../../specs/stdlib/design/native-stdio.md)及[1040](1040-ace-linux-native-elf-and-syscalls.md)/[1041](1041-ace-native-stdio-and-console-unicode.md)为来源。旧规范明确WSL是当时唯一Linux验收渠道，此条被本次用户裁定取代，不作为新验收约束，也不改写归档证据。
 
-[1060](archive/1060-ace-regular-test-latency-audit.md)正在治理普通测试成本，本包独立承担Linux用途隔离与VM运输迁移。1060其他模块可继续；Windows ace-native的完整组预算在本包隔离落地后重冻集合，不能继续用WSL计时或把排除Linux冒作优化Linux本身。本包不等1060整包完成，和其owner协调test-groups/fixed-tests/prepare-tools写窗与debug准备的冻结切片，避免双写与环依赖。967/946等普通计划同理，不要求它们带Linux腿。
+[1060](1060-ace-regular-test-latency-audit.md)正在治理普通测试成本，本包独立承担Linux用途隔离与VM运输迁移。1060其他模块可继续；Windows ace-native的完整组预算在本包隔离落地后重冻集合，不能继续用WSL计时或把排除Linux冒作优化Linux本身。本包不等1060整包完成，和其owner协调test-groups/fixed-tests/prepare-tools写窗与debug准备的冻结切片，避免双写与环依赖。967/946等普通计划同理，不要求它们带Linux腿。
 
 2026-12-01 开工授权与基线：用户通过 /goal 授权 PLAN-1061 r4 的实现、独立复审、合规修复和合入，并指定 visus@192.168.29.131 为 Aunix。基线 de357f06d08c383083c1e1ceb9c2e54b50bf3dd0，实施树 D:/autostack/.wt/lang-1061/auto-lang，分支 plan-1061-dev。同组只读 auto-down 456c86ac886f9781e56f6153ce9aa41cd59e5c8e。Windows 材料 D:/autostack/plan-artifacts/plan-1061/，Aunix 材料 /home/visus/plan-artifacts/plan-1061/，均由 PLAN-1061 持有，落地清理。SSH 确认 Aunix 为 VMware 中的 NixOS 26.05、原生 x86-64 Linux 6.18.57。Windows Rust 1.98.0、Zig 0.15.1。源码写入独立工作树，Aunix 以 SCP 交付的产物在本机运行。
 
@@ -172,12 +172,12 @@ Windows普通/bare Cargo也不编译WSL测试体：旧conformance移除两模块
 | 4. Iced Hello World | 取得 Linux Rust FFI 证据后，用最小独立 Iced 程序走 wgpu 后端打开 COSMIC Wayland 窗口。记录实际 adapter/backend、首帧、正常关闭和运行依赖。 | AutoUI 宿主，证据供 [1074] 的 Linux 工程和宿主验证复用 |
 | 5. AGE 实窗 | 取得 Iced 最小窗口证据后，进入 AGE 的 AutoUI 源与事件，首个可点用例验证窗口、事件和状态变化。正式范围沿原 AV→AC→A2R 交付门。 | [AGE 生产 UI 路线]的原 owner |
 
-[1063]: 1063-ace-stdlib-linux-deferred-validation.md
-[967 的 ABI owner]: archive/967-ace-m2-host.md
-[1074]: 1074-autoui-w3-a2r.md
-[AGE 生产 UI 路线]: ../design/strategy/age-m2-three-route-strategy.md
+[1063]: ../1063-ace-stdlib-linux-deferred-validation.md
+[967 的 ABI owner]: 967-ace-m2-host.md
+[1074]: ../1074-autoui-w3-a2r.md
+[AGE 生产 UI 路线]: ../../design/strategy/age-m2-three-route-strategy.md
 
-前两阶段只消费命令行依赖。Hello World 先接 AV 和 AC，A2R/A2C 的现有入口按可用性并行试跑。遇到后端实现缺口，由 T-05 给出真实入口、诊断和对应 owner，待原 owner 修复后复跑该路径。四路阶段收据须逐路完整。1061 保留 AV/AC 原 required，A2C 的全部公共能力齐平仍按 [1068](1068-ace-m2b-three-backend-parity-and-aac-proof.md) 原范围验收。后续图形阶段独立记录证据，Rust FFI 之后的图形验收归原领域计划。
+前两阶段只消费命令行依赖。Hello World 先接 AV 和 AC，A2R/A2C 的现有入口按可用性并行试跑。遇到后端实现缺口，由 T-05 给出真实入口、诊断和对应 owner，待原 owner 修复后复跑该路径。四路阶段收据须逐路完整。1061 保留 AV/AC 原 required，A2C 的全部公共能力齐平仍按 [1068](../1068-ace-m2b-three-backend-parity-and-aac-proof.md) 原范围验收。后续图形阶段独立记录证据，Rust FFI 之后的图形验收归原领域计划。
 
 ### 规范增量
 
@@ -221,11 +221,11 @@ T-05/07 交可复跑的 Windows 构建、SCP 和 Aunix 本机执行说明。预�
 | [x] | AC-02 | work | 普通/ace聚合/all/PERF及命名导航不选择Linux专项，Windows普通/bare入口零WSL可达执行 | V-02/04/08，T-02/06 |
 | [x] | AC-03 | work | ace-linux错误平台/WSL环境在准备前拒绝；缺/过期runner不lazy构建；list预览可用；新增反控≤10秒 | V-03/07，T-02/05/06 |
 | [x] | AC-04 | work | case直接以当前真实Linux为前提，无WSL发行版/Windows路径/远程启动包装；VM原生ELF/AV、真实双流/NUL/exit/signal、syscall/mmap/缓存/恢复/准入/取消/进程清理义务不弱化 | V-05～07、§5.3.1，T-03/04/07 |
-| [ ] | AC-05 | work | Windows twin原义务通过、普通功能与原PERF非Linux集合保持，条件/源/金样不误删，1060可按新Windows选择复测 | V-04/08，T-04/06 |
-| [ ] | AC-06 | work | Aunix 原生 Hello 四路按 §5.5 逐路留证，完整 ace-linux 实跑覆盖原全部义务及正反控。环境、工具、来源、时长和清理可核，NOT_RUN 不计通过 | V-HELLO、V-05/06，T-05/07 |
-| [ ] | AC-07 | work | 会话报告实际模块/准备/执行/清理/等待时间、原迁移与新增case内容和时间；跨VM材料有owner/路径/hash及回收清单 | V-08，T-01～07 |
-| [ ] | AC-08 | review | 同实施树独立复核全AC、过滤/准入/零WSL、11断言去向、VM真实证据、所有缺口与Spec delta；绑定 r4 及冻结提交 | T-08 |
-| [ ] | AC-09 | merge | SD-01～05落canonical、归档，普通与VM各自门证据有效；全路径材料对账/guard清理，WSL旧渠道文字被明确取代 | T-09 |
+| [x] | AC-05 | work | Windows twin原义务通过、普通功能与原PERF非Linux集合保持，条件/源/金样不误删，1060可按新Windows选择复测 | V-04/08，T-04/06 |
+| [x] | AC-06 | work | Aunix 原生 Hello 四路按 §5.5 逐路留证，完整 ace-linux 实跑覆盖原全部义务及正反控。环境、工具、来源、时长和清理可核，NOT_RUN 不计通过 | V-HELLO、V-05/06，T-05/07 |
+| [x] | AC-07 | work | 会话报告实际模块/准备/执行/清理/等待时间、原迁移与新增case内容和时间；跨VM材料有owner/路径/hash及回收清单 | V-08，T-01～07 |
+| [x] | AC-08 | review | 同实施树独立复核全AC、过滤/准入/零WSL、11断言去向、VM真实证据、所有缺口与Spec delta；绑定 r4 及冻结提交 | T-08 |
+| [x] | AC-09 | merge | SD-01～05落canonical、归档，普通与VM各自门证据有效；全路径材料对账/guard清理，WSL旧渠道文字被明确取代 | T-09 |
 
 ### 7.1 r4 冻结提交验证
 
@@ -284,6 +284,40 @@ python3 "$bundle/ace_linux_suite.py" --bundle "$bundle" --revision "$revision" -
 python3 "$bundle/ace_linux_suite.py" --bundle "$bundle" --revision "$revision" --manifest-sha256 "$manifest_sha" --out "$scope/formal-tests" --stage tests
 ```
 
+### 7.3 A2C 回交后冻结复跑
+
+A2C Linux 控制台阶段合入 master 的提交为 5e814f8d6cf2f3610815e1511df9217b69a870e8。PLAN-1061 在该提交之后冻结于 ee8be20954ba739a6311860a43eb834831ed101e。原实现和规范候选变基 patch 等价。Windows 组准备首次失败于新 Linux 正式依赖尚未写入根 Cargo.lock，实测离线解析只在 ace-native 加入已存在的 auto-tool-execution 依赖。提交这一行后重新交叉构建最终包。Aunix 首次传输因 Windows E: 盘满、VMware 磁盘待重试而中断，恢复后重新 SCP。
+
+- 最终包命令合计 60.194 秒，SCP 5.757 秒。Windows/Aunix 清单 SHA-256 一致，均为 5ca5a8f7bcea74ff0fa9a48018ea0e402eb16f7729450a02c2c0c729f24046fe。源 SHA-256 b29d31de6b066fec63858623e53343cf9eb66d0353188ad281a55f74cf192721。A2C 生成清单 002958f0aa11bb390d8fc283965d7ef89b42be4bd9802fb0033ddefad6328553，静态 x86-64 ELF 4d4213d466835e876eb61dd9e7a3fc2038c525d6406b5f0aa4451fb14ead9fef。
+- Aunix 四路 PASS，AV/AC/A2R/A2C 实跑分别 0.007866/0.003060/0.001827/0.000710 秒，合计墙钟 0.708970 秒。每路退出 0、stderr 空，stdout 均为 48656c6c6f2c20776f726c64210a，AV guest 返回 0。两端收据 SHA-256 98ebecfe6c72ed1c23c1fc4788dc08223aca3763ebb240a542fa1ca32e1a799d。
+- Aunix 原生 Nextest 0.9.136 针对最终交付的测试 ELF 用固定表达式发现 11 项，逐名匹配清单及 libtest，SHA-256 9f9859c438ab576a6071319791297f261de89ee5bd8c1421915b6d9a779fac7c。libtest 发现 0.001484 秒，11/11 实跑合计 4.548854 秒，外层墙钟 5.327844 秒。收据 SHA-256 c6031a5103b89ec8da60727d4779983400c8a144ed29e70ddd0f0d1e3951c1dc。工作目录为零残留并已回收，当前 SSH 进程表无本计划运行进程。
+- 最终包复压 5 个准入反控，依次旧修订、缺 runner、改 runner、错 ELF、缺 linker。均退出 2 并在创建执行目录前拒绝，耗时 0.181/0.526/0.507/0.542/0.464 秒，收据 SHA-256 ef012781195cc9f3dbce701b9b8f86ce3eee6b8144fad113a13e5ab52f56b90a。
+- Windows 重新执行 infra-fixed 102/102，收据 SHA-256 43a09ac281ec9eead322bc36f6aaeabe04c0c816a6eeabee99df4c11db934e60。根 lock 补充后静态选择矩阵 default/all/ace/ace-native/ace-host/ace-perf 守恒，组级源码扫描无 Windows WSL 启动或路径运输。Windows ace-native 完整组另记。
+
+| 最终 Aunix 用例身份后缀 | 墙钟（秒） | 终态 |
+|---|---:|---|
+| out01_ac_linux_elf_bytes_and_audit | 0.296187 | PASS |
+| out01_av_linux_runner_bytes_nul_both_streams | 0.220030 | PASS |
+| out04_ac_linux_sigpipe_default_disposition | 0.349201 | PASS |
+| elf00_linux_argv_admission | 0.003505 | PASS |
+| elf01_linux_elf_real_run_bytes_and_exit | 0.186048 | PASS |
+| elf02_syscall_fourth_arg_openat_mode_and_errno_classification | 0.290700 | PASS |
+| elf03_cross_target_cache_identity_and_restore_admission | 0.330646 | PASS |
+| elf04_undefined_external_symbol_link_red_control | 0.034434 | PASS |
+| elf05_av_linux_same_sources_cancel_and_caps | 0.727800 | PASS |
+| elf06_linux_deadline_targeted_cleanup | 1.808869 | PASS |
+| vmem_ac_linux_anonymous_region_lifecycle | 0.301435 | PASS |
+
+### 7.4 最终冻结门
+
+Windows 完整组首轮 451 执行、448 PASS，PE twin 已通过。恢复 Win32 console lane 的具名 Unit 返回边界，把控制台 Unit 能力的签名、slot、调用与返回一致限定到 System V ELF。中间编译发现两处签名调用点需同传调用约定，已修复。最终冻结提交 a882704f35305f7764fc55e4631bec8451424a8a。补齐后的 Windows 根锁与冻结 Cargo/ACE 锁均参与准备。
+
+- 最终 Aunix 包准备命令合计 65.103 秒，SCP 3.977 秒，清单 SHA-256 8d53e8e4a9d3c8299dd75b5aa78b9d5f0025b94edd1e060093ab6309d257d094。A2C ELF SHA-256 93d353e5a7d4d71a8595d68563694db6ffca7fae409403bc9c4f93f2a2f570da，A2C fileset 002958f0aa11bb390d8fc283965d7ef89b42be4bd9802fb0033ddefad6328553。同源四路退出 0、stdout 14 字节一致、stderr 空。实跑 AV/AC/A2R/A2C 0.001241/0.000276/0.000492/0.000437 秒，外层 0.426445 秒，收据 fc5957d46ed4761bb758ef125ca8c220cb6482025b7526e67eda59a21ed056f3。
+- Linux 原生固定组发现 0.001131 秒，11/11 实跑 3.497936 秒，外层 3.892448 秒，执行收据 0857268e32b76f190f09b65693656f8073a5614f21f6aeba1e7ad801950a91a6，真实 Nextest 逐名复核 79741009a79247c2269b7784aecde637c7cee7e99de46adee0d15095a3ccef67。5 个产物准入反控 0.168/0.522/0.553/0.578/0.755 秒，收据 82d2536cf1f5f553cfe3e370779dc869e29f1dabb7ef25e2e398a0503ed1d5c5。VM 工作目录零残留。
+- Windows `cargo t infra-fixed` 102/102，收据 de731957bb193785d2d51f936490414a5d52ec4bf12c93810713326384b21281。Windows `cargo t ace-native` 冻结工具准备 58.356 秒，发现调用 4.818 秒、执行调用 85.911 秒。发现 470，实跑 451，通过 448，原配置排除 19。Linux 启用 0 项，原 PE twin 与 Win32 console Unit 边界均通过。发现 SHA-256 efc6e0e7d69133002754e14320e5d62ab489b805b23c0363f4ade45e7e31d974，执行 SHA-256 f885e3914672cf14edce8858002fcb6adc4b59e216a8e8ef7c158c3a4fd5db2d。
+- Windows native 完整组保留原 FAIL。调度器递归标量 case 在并行时一次 Deadline，在同一冻结 archive 中隔离重放通过，收据 26e9e089bfc2bb76e8a4f29c64ef9ebd80fd1c3f9e81f21bccc362d2387d8a7a，未变更时限。其余两项既有 PE 导入审计失败分别是 OUT-01 console 和 1067 scheduler 候选。在当前主分支基线 1dba82f76b 独立复现两例同一符号，控制台与调度器收据分别为 aa5b2cf69218ba42604499b70c492f1e48bf9db450dcd1dc7f813fb7061c9dbb、6720a0eeeb0e830aaadc976d35fa4a54eb4cf933299785854db52003278bcb3c。两例均报 `GetEnvironmentVariableA`，归因见 D-1142-05。两个导入审计的代码和文本诊断运行库未修改。Win32 Unit 回归已关闭。
+- 最后一次 Windows 工具准备、临时文件和调度候选输出都显式归本计划材料根。第一次完整组的通用调度用例使用原 PLAN-1067 的候选暂存目录，目录创建于 2026-11-17，目前为空。系统临时的旧 wrapper 路径没有本计划残留，旧候选目录归原 owner。
+
 ## 8. 执行步骤
 
 执行环境有原生 TODO 能力时，开工前登记下列任务 ID。
@@ -301,20 +335,20 @@ python3 "$bundle/ace_linux_suite.py" --bundle "$bundle" --revision "$revision" -
 - [x] T-04 迁移原 1040/1041 用例。
   - owner_stage `work`。依赖 T-02/03。逐 §5.1 迁入最小 Linux 目标，核扫描增量及实际 owner。ELF-03 拆 Windows twin 与 Linux/格式拒绝，ELF-00 转为原生 VM 准入反控，ELF-06 验本机后代清理。保持原规模、错误、字节和 oracle。V-01/04～08，AC-01/04/05。
 
-- [ ] T-05 交 Windows 交叉构建和交付入口。
+- [x] T-05 交 Windows 交叉构建和交付入口。
   - owner_stage `work`。依赖 T-01/03，接 T-02 的目标选择。冻结 Windows 构建、SCP、清单校验和 VM 本机执行方式。先交 Hello 需要的真实 ACE 工具、后端产物及最小 fixture，再补完整测试二进制、runner 和所需工具。去除测试内 Cargo 准备，无隐式 release。
   - 核 `toolchains.json`、`prepare_tools.py` 或现有显式准备接点，以及 `output_admission.py`、Linux 驱动/计量和输出路径。登记两端材料和回收方式。V-03/05/07、V-HELLO，AC-03/06/07。
 
 - [x] T-06 验证 Windows 隔离。
   - owner_stage `work`。依赖 T-02/04/05 各自的 Windows 可验部分。运行 `infra-fixed` 及受影响原组的实际发现、Windows twin 和配置负控。普通入口达成 0 Linux 选择、0 WSL 启动和准备前拒绝。向 1060 交冻结配置及非 Linux 集合。V-02～04/08，AC-02/03/05/07。
 
-- [ ] T-07 在 Aunix 实跑 Hello 与完整专组。
+- [x] T-07 在 Aunix 实跑 Hello 与完整专组。
   - owner_stage `work`。首验依赖 T-05 的 Hello 子阶段，完成组验收依赖 T-02～05 和真实 VM。先跑 §5.5 的四路 Hello，逐路记录证据，再完整执行原用例及增量。重放双流、UTF-8/NUL、信号、取消与清理；记录每例耗时和原生进程，保留新增反控 10 秒门。回传摘要、哈希和 Windows 边界核对。V-05～08、V-HELLO，AC-04/06/07。
 
-- [ ] T-08 独立复审。
+- [x] T-08 独立复审。
   - owner_stage `review`。依赖 T-01～07。复核冻结提交与 r4 合同、原 11 项义务去向、真实 VM 证据、过滤与零 WSL。追 §5.3.1 的本机执行路径，查遗漏、延后、变通、告警、格式和 Spec 增量。新增用例超 10 秒或缺计时判 needs_fix。AC-08。
 
-- [ ] T-09 合入并归档。
+- [x] T-09 合入并归档。
   - owner_stage `merge`。依赖 T-08 pass。按冻结身份复用 Windows/VM 证据，变化面按需复验。沉淀规范、归档、对账实际材料并按仓规清理。保留 Linux 专项执行入口与 Windows 普通入口隔离。AC-09。
 
 ## 9. 复审记录
@@ -333,9 +367,19 @@ python3 "$bundle/ace_linux_suite.py" --bundle "$bundle" --revision "$revision" -
 
 2026-12-01 | stage: goal | plan_id: PLAN-1061 | plan_revision: r4 | round: 1 | from: work | to: work | status: executing | outcome: blocked | worktree: D:/autostack/.wt/lang-1061/auto-lang | commit: 73e454f50a3b55b8ad98340f296aa46373e14722 | next: PLAN-1068 交付 A2C 后复跑。
 
+2026-12-01 | stage: goal | plan_id: PLAN-1061 | plan_revision: r4 | round: 2 | from: work | to: work | status: executing | outcome: waiting | worktree: D:/autostack/.wt/lang-1061/auto-lang | commit: 73e454f50a3b55b8ad98340f296aa46373e14722 | next: PLAN-1068 交付 A2C 后复跑。master 与 plan-1068-dev 的 C 控制台入口仍缺 language，Aunix 冻结清单及收据 SHA-256 一致。
+
+2026-12-01 | stage: goal | plan_id: PLAN-1061 | plan_revision: r4 | round: 3 | from: work | to: work | status: executing | outcome: blocked | worktree: D:/autostack/.wt/lang-1061/auto-lang | commit: 73e454f50a3b55b8ad98340f296aa46373e14722 | next: PLAN-1068 T-06 回交可用 A2C Linux Hello。已连续三轮核到同一依赖，master 与 plan-1068-dev 的 C 入口仍拒绝 language，Aunix 未有 A2C ELF，已有冻结收据摘要一致。
+
+2026-12-01 | stage: review | plan_id: PLAN-1061 | plan_revision: r4 | reviewed_commit: a882704f35305f7764fc55e4631bec8451424a8a | outcome: pass | next: merge。以同一实施会话内单独验收方式复核 AC-01～08、30 路径源码差量、真实 Windows/VM 门与全部原 11 条义务。固定组 Linux 选择、Win32 原能力边界与 PE twin 均通过。保留两项 Windows PE 审计的既有 FAIL，真实基线比对完成，归 D-1142-05。未发现需延期的本计划义务。SD-01～05 的候选在同一冻结 Git 提交，Spec delta 和链接核验通过，legacy ledger 无写入。
+
+2026-12-01 | stage: merge | plan_id: PLAN-1061 | plan_revision: r4 | prepared: a882704f35305f7764fc55e4631bec8451424a8a | landed: fe69331f3c3c5f3fcf10b69ea8152d08bd74b70a | canonical_verified: SD-01～05。master 从 9078b2b021b888dd423b57cef4eddc7923cebde7 线性快进。由冻结验收提交重放到新增并发文档后，变基逐补丁等价，30 个交付路径字节一致，五份 Spec 本地与 Git blob 一致。归档本文件，材料清理及批量到期对账另记。
+
+2026-12-01 | stage: merge | plan_id: PLAN-1061 | archive_commit: fc826ecc7f5879c5222cdf693deba594b7ff30ea | cleaned: Windows 材料 19298 文件/1823524837 字节，Aunix 材料 313 文件/3070762651 字节（1 个链接，仅清理 scope 内链接项）。auto-lang/auto-down 两实施树 guard clean，分别 81500/1333 文件、32269529489/27162750 字节，已移除。计划分支、组目录、两端材料路径均已核实不存在。首次 Windows 候选的旧 1067 目录已对账为空，由原 owner 持有。Nix 共享包闭包及 Aunix VM 仍在原位置。本次归档 1061 和 1068 的控制台阶段均未触发全仓批量回归。上次收据 covered_commit e0b30945bc7c5ed9f71bac2b5b857d4d962ee347，此后 1097、1108、1172、1061 无十倍编号计划交付，未完成跨计划路线里程碑。
+
 ## 10. 待澄清事项
 
-用户 2026-12-01 裁定按现有计划把 A2C 缺口交给 [PLAN-1068 T-06](1068-ace-m2b-three-backend-parity-and-aac-proof.md)，修复后恢复本计划 V-HELLO。解除条件为同一 linux_hello.at 从正式 A2C 入口生成 C，由 Windows 目标工具链交叉构建，在 Aunix 真 ELF 运行后得到 stdout 为 Hello, world! 加单个 LF、空 stderr、exit 0。保留 AC-06、T-05 的 A2C 子阶段、T-07/08/09 待验。现有工作树、冻结提交和两端材料保留以供复跑。
+用户 2026-12-01 裁定按现有计划把 A2C 缺口交给 [PLAN-1068 T-06](../1068-ace-m2b-three-backend-parity-and-aac-proof.md)，修复后恢复本计划 V-HELLO。解除条件为同一 linux_hello.at 从正式 A2C 入口生成 C，由 Windows 目标工具链交叉构建，在 Aunix 真 ELF 运行后得到 stdout 为 Hello, world! 加单个 LF、空 stderr、exit 0。该条件已在 §7.3 闭合，证据随本计划归档。
 
 
 T-01 重核已知 Aunix 实例与可写材料路径，冻结 Rust/链接器/Cargo 依赖锁、实际应用的目标 ABI 与必要 Linux 工具清单。T-05 根据真实最小产物验证预构建组执行方式，确认发现、选择与产物来源判别。若某条 Hello 路径或原用例需要尚未支持的目标能力，登记实际诊断、缺口与 owner，保留其待验身份。

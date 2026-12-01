@@ -138,3 +138,14 @@ a2x-probe  → 以上全部（+windows-sys 仅 cfg(windows) 内存计数、serde
   （g01 不进 A2R）；模块级 `const`/`var` 触 `module.global.*` 拒绝（RUST 批）；
   AGE-L03 五 view 仅实现 3 个。
 - 领域事实/边界详见 [ace-migration/m2-schema.md](../ace-migration/m2-schema.md)。
+
+### A2C 普通语言控制台（PLAN-1068）
+
+| 接口 | 合同 |
+|---|---|
+| 生成入口 | `a2xworker/1` 的 `daily-emit-c`，`profile: language`。普通语言前端验证单一源码模块，C 输出经现有 record/text lowering 生成。 |
+| 产物身份 | `ac-a2c/hir-language-console-emit-v1`，manifest `auto.a2x.c.language-console.fileset/1` 绑定源码、生成片段和各文件的 SHA-256。可用 C11 工具链独立构建 `main.c` 和 `generated.c`，生成阶段不编译目标程序。 |
+| 控制台 | Checked HIR 符号决定输出通道，生成前核对 `console.stdout` 或 `console.stderr`。文本、i32、布尔和 Unicode 标量保留字节内容，每次调用追加 LF。单次输出加 LF 至多 64 KiB，单次进程总输出至多 1 MiB。 |
+| 进程 | 无参 `void` 入口正常退出 0。支持 i32 返回状态，trap 由 stderr 报出并返回非零。Linux 使用标准 C 流，Windows 包装入口将两流设为二进制。包、外部绑定和该通道未覆盖的操作由各自入口或能力诊断处理。 |
+
+既有 scalar、record/text 和 collections 的 fileset、认证收据及缓存键保持各自版本。

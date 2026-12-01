@@ -1,6 +1,6 @@
 # Design 60 · ACE Rust 路线
 
-2026-11-20，规划稿。按用户指定顺序先交 AV/RS（含 `*.rs.at` 标准库），再交 A2R 并替换 v0.5 A2R。本文和五份 Plan 记录实施分工与验收，支持状态以 current Spec 和正式交付为准。
+2026-11-30 更新。按用户指定顺序先交 AV/RS（含 `*.rs.at` 标准库），再交 A2R 并替换 v0.5 A2R。本文记录原五批及公共语言齐平后续的实施分工与验收，支持状态以 current Spec 和正式交付为准。
 
 ## 1. 两条执行链
 
@@ -24,13 +24,17 @@ Rust provider 的实现语言、执行后端和目标平台各自有身份。AV/
 
 | 顺序 | Plan | 交付接口 | 验收重点 |
 |---|---|---|---|
-| 1 | [1113 普通工程与 Rust FFI](../plans/1113-ace-av-rs-foreign-projects.md) | `IF-ACE-AV-RS-PROJECT/1` | 普通 AV 执行真实 Rust，含 ABI、回调/资源错误和预编译 SDK。 |
-| 2 | [1114 AV/RS 标准库](../plans/1114-ace-av-rs-stdlib-providers.md) | `IF-ACE-AV-RS-STDLIB/1` | 清点标准库全部 `*.rs.at` 与公共 required 操作，按 core/text/math/collections、I/O/系统/网络、数据/显式外库逐批交付。 |
-| 3 | [1115 A2R 普通语言与标准库](../plans/1115-ace-a2r-language-and-stdlib.md) | `IF-ACE-A2R-LANGUAGE/1` | 在先交 AV/RS 后消费 892/902/904 与后续正式共享切片，生成 Rust 并真编译运行；按特性启用 A2R 检查。 |
-| 4 | [1116 A2R 运行时、外库与工程](../plans/1116-ace-a2r-foreign-and-project-delivery.md) | `IF-ACE-A2R-PROJECT/1` | 任务和资源生命周期、同源 `use.rs`、Cargo/SDK 在仓外构建、执行、重定位及恢复。 |
-| 5 | [1117 v0.5 接管与替换验收](../plans/1117-ace-a2r-v05-replacement-readiness.md) | `IF-ACE-A2R-V05-REPLACEMENT/1` | 冻结原对外分母，接入旧用户操作的新路由，验证真实消费者、数据兼容及回滚，交发行链。 |
+| 1 | [1113 普通工程与 Rust FFI](../plans/archive/1113-ace-av-rs-foreign-projects.md) | `IF-ACE-AV-RS-PROJECT/1` | 普通 AV 执行真实 Rust，含 ABI、回调/资源错误和预编译 SDK。 |
+| 2 | [1114 AV/RS 标准库](../plans/archive/1114-ace-av-rs-stdlib-providers.md) | `IF-ACE-AV-RS-STDLIB/1` | 清点标准库全部 `*.rs.at` 与公共 required 操作，按 core/text/math/collections、I/O/系统/网络、数据/显式外库逐批交付。 |
+| 3 | [1115 A2R 普通语言与标准库](../plans/archive/1115-ace-a2r-language-and-stdlib.md) | `IF-ACE-A2R-LANGUAGE/1` | 消费 892/902/904 与后续正式共享切片，生成 Rust 并真编译运行，按特性启用 A2R 检查。 |
+| 4 | [1116 A2R 运行时、外库与工程](../plans/archive/1116-ace-a2r-foreign-and-project-delivery.md) | `IF-ACE-A2R-PROJECT/1` | 任务和资源生命周期、同源 `use.rs`、Cargo/SDK 在仓外构建、执行、重定位及恢复。 |
+| 5 | [1117 v0.5 接管与替换验收](../plans/archive/1117-ace-a2r-v05-replacement-readiness.md) | `IF-ACE-A2R-V05-REPLACEMENT/1` | 冻结原对外分母，接入旧用户操作的新路由，验证真实消费者、数据兼容及回滚，交发行链。 |
 
 1114 可先对账标准库，正式生产验证消费 1113 的实际交付。AV/RS 出口是本路线新增 A2R 实施的起点。A2R 各能力可消费上一批已审落主的正式切片，整批验收须核本批完整分母。切片包含合同版本、源码与产物哈希、构建身份、平台、owner、逐 Case 结果及缺口。已交的 A2R/M2-A 基线可按原范围复用，原阶段 required 与产品顺序继续按原合同推进。
+
+### 同源语料齐平与 W3 签收
+
+[1145](../plans/archive/1145-ace-a2r-language-corpus-parity.md) 已交首批 A2R 同源语料结果。[1168](../plans/1168-ace-a2r-av-autodown-parity.md) 逐项对账 AV 公共语言义务，补齐适用 A2R 检查及生产缺口，交 `IF-ACE-A2R-AV-LANGUAGE-PARITY/1`。1097 的正式 W2 继续解锁 1074 的图形端到端实施。1074 同时核正式齐平收据和原 Iced 工程/图形证据后签发 W3，982 据此做桌面 CLI 联验。1068 直接接 1168 的语言结果，并独立接收 W3 的图形结果。
 
 ## 4. 标准库实施和 v0.5 接管边界
 

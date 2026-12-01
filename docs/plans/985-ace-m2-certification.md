@@ -5,7 +5,7 @@ feature_name: M2两阶段验收与完整义务联合认证
 author: [Codex]
 created_at: 2026-11-06
 updated_at: 2026-12-01
-plan_revision: 43
+plan_revision: 44
 current_step: 6
 total_steps: 14
 depends_on: [PLAN-971, PLAN-972, PLAN-973, PLAN-974, PLAN-975, PLAN-976, PLAN-977, PLAN-978, PLAN-984, PLAN-941, PLAN-1064, PLAN-1065, PLAN-1068, PLAN-1071, PLAN-1072, PLAN-1073, PLAN-1074, PLAN-1075, PLAN-1076, PLAN-1077, PLAN-1097, PLAN-1099, PLAN-1100, PLAN-1101, PLAN-1102, PLAN-1103, PLAN-1104, PLAN-1105]
@@ -20,6 +20,25 @@ touched_goals: [GOAL-002]
 
 2026-11-19。B 最终按 [AGE 交付表](../design/strategy/age-m2-three-route-strategy.md#后继交付与消费) 逐域接收 AV、AC、A2R 和两游戏发行。源、行为、oracle 和两个 ZIP 原分母保持；已签 A 冻结收据及任务进度保持。
 
+### 2026-12-01 r44 · W2 補證分工與 W3 接續
+
+r43 簽收維持 **104 = 82 頁級通過 + 2 合同排除 + 20 轉出**。宿主態六個分母內原頁是 020／030／032／027／code-editor／041。025 已移出共同分母，只在 1172 的可追溯宿主服務驗證中使用。W1 與 W2 的原簽收各保留其適用版本。
+
+| 原 W2 賬項 | 交付責任與最小前置 |
+|---|---|
+| 020／030／032／027／code-editor／041 | [1172](archive/1172-ac-host-stateful-services.md) 完成複審與落主後，接實際已交宿主能力逐頁對帳。032 的已實跑真窗可核身份後接收。027／041 等仍遇前門、部件包或供應者差額的，保留原行待辦，按首個可證根因派給實際責任方。 |
+| 015／019／022／023、031-image | [1173](1173-ac-w2-page-await-wiring.md) 承接 D-1097-11 及 D-1097-28 的 031-image 歸因。原頁 await 接線正式驗收取 1172 落主版；先核生成源、獨立預期和 031-image 的 future 所有權。 |
+| 017／018／021 | [1174](1174-ac-w2-store-field-projection.md) 承接 D-1097-27。Store 投影可並行，017 原頁 HTTP 另核 1172。 |
+| 028／031-paint | [1175](1175-ac-w2-dyn-state-and-text-readback.md) 合併承接 D-1097-24／25。實測值表示與讀回，原例再次碰到延遲釋放容量時保留 D-1097-17 的既有責任。 |
+| 003／005 | [1176](1176-ac-w2-inline-view-events.md) 承接 D-1097-28 的視圖內事件，按原頁證明實際機器派發與業務讀回。 |
+| 026／029 | [1177](1177-ac-w2-owned-view-elements.md) 承接 D-1097-28 的借用視圖與 owned 消費；保留真正外逃和移動後使用的拒絕。 |
+| D-1097-20 | [1178](1178-ac-w2-hidden-cell-rollback.md) 承接隱藏 cell 的回滾缺陷，由 985 在 B 期債務賬接收。工作前核 1172 的快照修復與實際寫入範圍。 |
+| treeview／filetree | 保留 r43 合同排除。若後續恢復這兩行，依 [Design 69](../design/69-age-object-value-domain-and-recursive-records.md) 承接遞迴記錄設計與產品實證。 |
+
+- **真窗三頁與收據身份**：011／024／038 先按原 W1 登記入口復放，綁同版配對產物，分別記錄頁級、Iced 真帧、機器派發、應變狀態與錯誤。原失敗來自 1097 的產品探測，T-08[B] 按實際根因接正式修復或另列責任。68/71 的真帧和 11/11 的派發計數各保留原口徑；完整業務判據、已記的三頁代表性生命週期與需補的驗收行逐一對帳。
+- **041 W1**：先比對已簽源與當前源，按登記 AV/Iced 原入口復驗。按結果重簽，或記載實際阻塞和責任。1172 的 AC 結果另記本表。
+- **W3**：[1074 T-01](1074-autoui-w3-a2r.md#8-执行步骤) 可接 W2 與 1168 的已交資料。W2 轉出及排除行按原 W1 行保留，1074 各行仍須取自己的 A2R 結果。補證計畫逐行交 985/B，按實際失效的依賴重驗。階段接收不提前完成 T-08 整項。
+
 ### 2026-12-01 r43 · `UI-W2-AC` 接收（T-08[B] W2 切片；用户授权 985 侧写入）
 
 **PLAN-1097 已签发 `UI-W2-AC`，985 按其声明的边界接收。** T-08 整项仍不勾（跨 W2-W3-OS 最终）。
@@ -28,7 +47,7 @@ touched_goals: [GOAL-002]
 - **接收边界**：分母 **104**（35 示例 ＋ 70 Widgets 页，025 具名移出）= **82 通 ＋ 2 合同排除 ＋ 20 转出**。
   - **82 通的证据面**：页级 census（`wave2-p35-107.json`）；产品窗口真帧 **68/71**（`ace_node_desktop_window --script`，`engine=ac`、`frames≥2`）；交互 **11/11**（有交互面的页，`machine_dispatches>0`）；错误 **零非预期**（68 页）；生命周期 **3 页代表页**（close→reopen 代次 1→2、late-drop）。57 页为纯展示页（源码 0 `onclick`/`oninput`，不收交互）。
   - **2 合同排除**：treeview/filetree（递归记录经容器；`native-instance-state.md` §8 已载明，D-1097-26）。
-  - **20 转出**（§8 五类表，不计 PASS、不充红；交付时按原 W1 行在 AC 入口复验后回补）：`auto.*` B 层 ×6（含 041）→ [1172](1172-ac-host-stateful-services.md)；D-1097-11 future ×4 → 新计划；D-1097-27 store ×3（含 018）→ 新计划；D-1097-24/25 dyn ×2 → 新计划；组件前门 ×5 → D-1097-28。
+  - **20 转出**（§8 五类表，不计 PASS、不充红；交付时按原 W1 行在 AC 入口复验后回补）：`auto.*` B 层 ×6（含 041）→ [1172](archive/1172-ac-host-stateful-services.md)；D-1097-11 future ×4 → 新计划；D-1097-27 store ×3（含 018）→ 新计划；D-1097-24/25 dyn ×2 → 新计划；组件前门 ×5 → D-1097-28。
 - **随收据披露（在册，不阻断接收）**：① **D-1097-20**——失败路径回滚把隐藏 cell 当文本克隆（1097 r74 发现，**未修**）；② **041 的 W1 收据陈旧**——源在签收后漂移 190 行，现 AV 车道亦拒，**需 985 核对 041 行是否重签**；③ **`Str` 载荷拒**是 `IF-1068-AC-DESKTOP` 既有边界，本轮未扩。
 - **合并后门禁（985 复核）**：`ace-syntax-grammar` 55/55、`ace-core --lib` 129/2（既有 `source::packages::*` 两条）、`cargo t ace-native` 438/415/23（红集＝基线：22 D-1129-06 ＋ 1 D-1142-05）、auto-ui `ace_node_desktop_ac` 20/20。**零新增红。**
 - **1097 侧 T-04 复核 pass**（25 例判别性用例全绿，无 dbg/TODO/HACK/`#[ignore]`，触碰文件 rustfmt 干净）。
@@ -1477,6 +1496,8 @@ T-02依赖T-01；T-03依赖T-02；T-04在所有work能力完成后；T-05→06�
 
 
 ## 9. 复审记录
+
+2026-12-01 stage: new/revision | PLAN-985 r44 | outcome: pass（補證責任和 W3 接續對帳） | next: T-08[B] 按實際收據接收 1172、1173–1178，復驗 011／024／038 和 041；本輪為計畫簿記，原簽收、任務完成數及驗收分母沿 r43。
 
 - 2026-11-29 r42：`stage: merge`（W1 切片，非整包归档）| `outcome: pass` | `receipt: UI-W1-AV` **签发** | `next: work`（W2/W3/OS 与 §5 其余 B 义务按原计划续行；T-08 整项不勾）。交付链：[PLAN-1162](archive/1162-age-view-text-leaf-attr-literal-body.md) 实现 `28a636eb5` → 独立复审 pass（findings F-1/F-7/F-8 已修、F-5 在本轮翻行）→ 复审补丁 `8610fcff7` → ff-only 落 master（master tip=`8610fcff7`，线性无合并提交）。签发依据：1071 §9 T-01 冻结分母（35 示例 + 70 Widgets 页 + 981 W1 五组）逐行有收据（§5 表、`m2-autoui.md` §14 台账）；index 行 `--source` 退出 0、`errors=[]`（20/21 帧）、两段文案读回；相邻九页 `errors=[]`；`cargo t ace-av` PASS（1959）、`cargo t ace-source` 1190/1192（两红＝D-1154-03 存量，干净 master 复跑同红）。具名边界在册：D-1153-01、D-1153-04、D-1154-01、D-1159-02、D-1162-01、D-985-W1-05 G。证据 `plan-artifacts/plan-1162/`（merge 收尾折叠后删除）。债务：D-985-W1-06 **关闭**、D-985-W1-02 **关闭**。
 

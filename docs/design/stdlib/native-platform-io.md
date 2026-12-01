@@ -16,7 +16,7 @@
 
 本专题原生底座的平台分母仍为 Windows x86-64/AV-native、Windows x86-64/AC、Linux x86-64/AV-native、Linux x86-64/AC；公共能力另保AV/C、AV/Rust、A2R、A2PY及原A2C。**2026-11-15用户裁定取代此前Linux必须当期实跑的排程：当前实现Linux分支及保留用例，但不执行Linux测试；Windows验证照常。** Linux新增/变化行标记`deferred-required / NOT_RUN`并移交[1063](../../plans/1063-ace-stdlib-linux-deferred-validation.md)，实现状态与验证状态分开，不能由Windows绿/交叉编译升为verified；原分母与独立oracle不减。
 
-[1061](../../plans/1061-ace-linux-suite-isolation.md)负责入口隔离与去WSL、未来原生Linux VM本地执行；环境完善后1063验证后续完整库，不反向阻塞当前建设包或Windows认证。1040/1041已跑的WSL2收据只作为其原范围历史证据保留，不重开、不要求当期重跑。未来基线沿Linux x86-64，发行版/kernel/工具以真实环境核定；arm64/macOS不自动加入支持范围。
+[1061](../../plans/archive/1061-ace-linux-suite-isolation.md)负责入口隔离与去WSL、未来原生Linux VM本地执行；环境完善后1063验证后续完整库，不反向阻塞当前建设包或Windows认证。1040/1041已跑的WSL2收据只作为其原范围历史证据保留，不重开、不要求当期重跑。未来基线沿Linux x86-64，发行版/kernel/工具以真实环境核定；arm64/macOS不自动加入支持范围。
 
 ## 1.1 当前AC阶段边界
 
@@ -182,7 +182,7 @@ Windows首批使用VirtualAlloc(NULL,size,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE)
 
 ### 10.3 Linux先实现、后专项验证（2026-11-15当前）
 
-本节取代此前“当前只能WSL、四格当期必跑”的排程。[1061](../../plans/1061-ace-linux-suite-isolation.md)隔离Linux测试、提供未来原生Linux VM本地执行；[1063](../../plans/1063-ace-stdlib-linux-deferred-validation.md)在环境完善后统一验证标准库Linux分支。当前不启动WSL/VM、不执行Linux专属测试，所有ACE标准库建设包仍提交Linux代码和原完整fixture/expected、逐操作移交NOT_RUN及来源。Windows完整组与共享算法测试照常。
+本节取代此前“当前只能WSL、四格当期必跑”的排程。[1061](../../plans/archive/1061-ace-linux-suite-isolation.md)隔离Linux测试、提供未来原生Linux VM本地执行；[1063](../../plans/1063-ace-stdlib-linux-deferred-validation.md)在环境完善后统一验证标准库Linux分支。当前不启动WSL/VM、不执行Linux专属测试，所有ACE标准库建设包仍提交Linux代码和原完整fixture/expected、逐操作移交NOT_RUN及来源。Windows完整组与共享算法测试照常。
 
 建设包可在Linux实现/移交审查和当前Windows门满足后完成；Linux支持认证仍pending，未来实际验证失败由1063修复/回归后关闭。1063依赖能力来源，不是它们的反向前置。1040/1041等旧收据保持历史，不以设计新规抹掉已验事实，也不自动为后续改变背书。
 
