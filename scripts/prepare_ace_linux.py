@@ -246,7 +246,7 @@ def _prepare_language_corpus(output, prep, *, modules, cases, win_lld, worker, c
         cdir = lang_work / f'{idx:03d}-{backend}'
         cdir.mkdir(parents=True, exist_ok=True)
         src_path = cdir / case['source']['virtual_path']
-        src_path.write_text(case['source']['text'], encoding='utf-8')
+        src_path.write_bytes(case['source']['text'].encode('utf-8'))
 
         if backend == 'av':
             row_entry['prepared'] = {'status': 'native_worker', 'worker': AV_WORKER_BINARY}
