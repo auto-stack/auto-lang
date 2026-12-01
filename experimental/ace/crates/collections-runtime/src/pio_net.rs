@@ -5,8 +5,8 @@
 //! for an authorized, net-reachable build.
 
 use crate::pio_1147::{
-    combine_deadline_ms, mn_pio_local_find_slot, mn_pio_state_address, mn_pio_xfer_state_address,
-    PioRecord,
+    combine_deadline_ms, mn_pio_local_alloc_slot, mn_pio_local_find_slot, mn_pio_state_address,
+    mn_pio_xfer_state_address, PioRecord,
 };
 use core::mem::size_of;
 use core::ptr::{addr_of_mut, null, null_mut};
@@ -74,13 +74,6 @@ struct AddrInfoW {
 }
 
 extern "system" {
-    fn mn_pio_local_alloc_slot(
-        kind: i32,
-        address: usize,
-        logical: u64,
-        mapped: u64,
-        extra: i32,
-    ) -> i32;
     fn QueryPerformanceCounter(out: *mut i64) -> i32;
     fn QueryPerformanceFrequency(out: *mut i64) -> i32;
 }

@@ -2788,6 +2788,9 @@ pub struct WrapperKnobs {
     /// wrapper reports an uncaught one (`MN-LANG-ERROR: …`, exit 70) right
     /// after the entry returns, before any drain or audit.
     pub lang_error: bool,
+    /// PLAN-1180 T-02: the ordinary AC build links `mn-platform-shim` —
+    /// bind its 4 ledger hooks into `ace-collections-runtime` before `entry`.
+    pub bind_platform_ledger: bool,
     /// PLAN-1180 T-02: the ordinary AC build uses authorized WinSock calls —
     /// drain open sockets and call `WSACleanup` before `ExitProcess`.
     pub net_drain: bool,
@@ -3076,6 +3079,65 @@ fn emit_wrapper(
             let ops = om.declare_func_in_func(ops, fb.func);
             let off = fb.ins().iconst(types::I32, 0);
             fb.ins().call(ops, &[off]);
+        }
+        if knobs.bind_platform_ledger {
+            let fn_sig = Signature {
+                call_conv: CallConv::WindowsFastcall,
+                params: vec![],
+                returns: vec![AbiParam::new(types::I64)],
+            };
+            let find_sig = Signature {
+                call_conv: CallConv::WindowsFastcall,
+                params: vec![AbiParam::new(types::I32), AbiParam::new(types::I32)],
+                returns: vec![AbiParam::new(types::I64)],
+            };
+            let alloc_sig = Signature {
+                call_conv: CallConv::WindowsFastcall,
+                params: vec![
+                    AbiParam::new(types::I32),
+                    AbiParam::new(types::I64),
+                    AbiParam::new(types::I64),
+                    AbiParam::new(types::I64),
+                    AbiParam::new(types::I32),
+                ],
+                returns: vec![AbiParam::new(types::I32)],
+            };
+            let bind_sig = Signature {
+                call_conv: CallConv::WindowsFastcall,
+                params: vec![
+                    AbiParam::new(types::I64),
+                    AbiParam::new(types::I64),
+                    AbiParam::new(types::I64),
+                    AbiParam::new(types::I64),
+                ],
+                returns: vec![],
+            };
+            let st_id = om
+                .declare_function("mn_pio_state_address", Linkage::Import, &fn_sig)
+                .map_err(backend)?;
+            let xf_id = om
+                .declare_function("mn_pio_xfer_state_address", Linkage::Import, &fn_sig)
+                .map_err(backend)?;
+            let fd_id = om
+                .declare_function("mn_pio_local_find_slot", Linkage::Import, &find_sig)
+                .map_err(backend)?;
+            let al_id = om
+                .declare_function("mn_pio_local_alloc_slot", Linkage::Import, &alloc_sig)
+                .map_err(backend)?;
+            let bind_id = om
+                .declare_function("mn_pio_bind_ledger", Linkage::Import, &bind_sig)
+                .map_err(backend)?;
+            let st_ref = om.declare_func_in_func(st_id, fb.func);
+            let xf_ref = om.declare_func_in_func(xf_id, fb.func);
+            let fd_ref = om.declare_func_in_func(fd_id, fb.func);
+            let al_ref = om.declare_func_in_func(al_id, fb.func);
+            let bind_ref = om.declare_func_in_func(bind_id, fb.func);
+            let st_addr = fb.ins().func_addr(types::I64, st_ref);
+            let xf_addr = fb.ins().func_addr(types::I64, xf_ref);
+            let fd_addr = fb.ins().func_addr(types::I64, fd_ref);
+            let al_addr = fb.ins().func_addr(types::I64, al_ref);
+            fb.ins()
+                .call(bind_ref, &[st_addr, xf_addr, fd_addr, al_addr]);
         }
         let r = om.declare_func_in_func(entry, fb.func);
         fb.ins().call(r, &[out]);

@@ -362,6 +362,7 @@ fn serve() -> Result<(), String> {
                 fail_text_nth: knob("fail_text_nth")?,
                 fail_ledger_nth: knob("fail_ledger_nth")?,
                 lang_error: false,
+                bind_platform_ledger: false,
                 net_drain: false,
             };
             let mut driver =

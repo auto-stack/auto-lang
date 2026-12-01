@@ -946,6 +946,7 @@ impl MnDriver {
         let mut knobs = self.resource_knobs;
         // PLAN-1170 T-03: consume the request's language-error report flag.
         knobs.lang_error = std::mem::take(&mut self.collections_lang_error);
+        knobs.bind_platform_ledger = platform;
         knobs.net_drain = uses_net;
         let wrapper = obs.span("codegen", |o| {
             o.counter("codegen_emit_wrappers", 1);

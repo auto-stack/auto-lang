@@ -77,10 +77,71 @@ const _: () = {
     assert!(size_of::<PioXferState>() == 16);
 };
 
+pub(crate) type StateAddrFn = unsafe extern "system" fn() -> *mut PioHeader;
+pub(crate) type XferAddrFn = unsafe extern "system" fn() -> *mut PioXferState;
+pub(crate) type FindSlotFn = unsafe extern "system" fn(i32, i32) -> isize;
+pub(crate) type AllocSlotFn = unsafe extern "system" fn(i32, usize, u64, u64, i32) -> i32;
+
+static mut LEDGER_STATE: Option<StateAddrFn> = None;
+static mut LEDGER_XFER: Option<XferAddrFn> = None;
+static mut LEDGER_FIND: Option<FindSlotFn> = None;
+static mut LEDGER_ALLOC: Option<AllocSlotFn> = None;
+
+/// PLAN-1180: bind the 4 `mn-platform-shim` ledger hooks from the startup
+/// wrapper when `platform == true`. Keeps `ace_collections_runtime.lib` free
+/// of unresolved `mn_pio_*` symbols for non-platform closures/collections PEs.
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_bind_ledger(
+    state: StateAddrFn,
+    xfer: XferAddrFn,
+    find: FindSlotFn,
+    alloc: AllocSlotFn,
+) {
+    LEDGER_STATE = Some(state);
+    LEDGER_XFER = Some(xfer);
+    LEDGER_FIND = Some(find);
+    LEDGER_ALLOC = Some(alloc);
+}
+
+#[inline]
+pub(crate) unsafe fn mn_pio_state_address() -> *mut PioHeader {
+    match LEDGER_STATE {
+        Some(f) => f(),
+        None => core::ptr::null_mut(),
+    }
+}
+
+#[inline]
+pub(crate) unsafe fn mn_pio_xfer_state_address() -> *mut PioXferState {
+    match LEDGER_XFER {
+        Some(f) => f(),
+        None => core::ptr::null_mut(),
+    }
+}
+
+#[inline]
+pub(crate) unsafe fn mn_pio_local_find_slot(handle: i32, kind: i32) -> isize {
+    match LEDGER_FIND {
+        Some(f) => f(handle, kind),
+        None => ERR_INVALID_HANDLE as isize,
+    }
+}
+
+#[inline]
+pub(crate) unsafe fn mn_pio_local_alloc_slot(
+    kind: i32,
+    address: usize,
+    logical: u64,
+    mapped: u64,
+    extra: i32,
+) -> i32 {
+    match LEDGER_ALLOC {
+        Some(f) => f(kind, address, logical, mapped, extra),
+        None => ERR_OS_FAILED,
+    }
+}
+
 extern "system" {
-    pub(crate) fn mn_pio_state_address() -> *mut PioHeader;
-    pub(crate) fn mn_pio_xfer_state_address() -> *mut PioXferState;
-    pub(crate) fn mn_pio_local_find_slot(handle: i32, kind: i32) -> isize;
     fn MoveFileExW(existing: *const u16, new_name: *const u16, flags: u32) -> i32;
     fn GetLastError() -> u32;
     fn ReadFile(
