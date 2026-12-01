@@ -1244,6 +1244,24 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     } else {
                         self.expr(*value, &mut out)?
                     };
+                    // PLAN-1074: an owned-text target assigned a borrowed
+                    // value needs the owned conversion (a `&str` cannot be
+                    // stored in an `A2xStr` local).
+                    let v = if owned_place {
+                        let value_ty = self
+                            .view
+                            .resolve_use_ty(self.f.body.exprs[value.0 as usize].ty)?;
+                        if matches!(value_ty, Ty::Str) {
+                            RExpr::StrFn {
+                                func: "a2x_str_to_owned".into(),
+                                args: vec![v],
+                            }
+                        } else {
+                            v
+                        }
+                    } else {
+                        v
+                    };
                     // PLAN-1116 (T-02): `tmp_val = take(state.field)` —
                     // the target temp becomes the state field's alias;
                     // mutations through it are written back after the
