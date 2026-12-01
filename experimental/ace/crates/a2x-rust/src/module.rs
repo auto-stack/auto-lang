@@ -299,11 +299,11 @@ pub fn assemble_event_program_module(
             params.extend(carriers.iter().map(|c| c.to_string()));
             payload.push(payload_name(*ty).to_string());
         }
-        if params.len() > 3 {
+        if params.len() > 6 {
             return Err(reject(
                 "a2r.module.payload",
                 format!(
-                    "handler `{}` takes {} call words; the A2R call frames carry at most three",
+                    "handler `{}` takes {} call words; the A2R call frames carry at most six",
                     handler.msg,
                     params.len()
                 ),
