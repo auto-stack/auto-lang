@@ -5,7 +5,7 @@ feature_name: AutoUI W3 与公共 A2R 工程宿主链
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-12-01
-plan_revision: 12
+plan_revision: 13
 current_step: 1
 total_steps: 5
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1097, PLAN-1078, PLAN-1168]
@@ -17,6 +17,10 @@ touched_goals: [GOAL-002]
 # [PLAN-1074] AutoUI W3 与公共 A2R 工程宿主链
 
 ## 0. 变更摘要
+
+### 2026-12-01 r13 · W3 台账 77/82：Widgets 67/67 全通，示例余 5
+
+A2R 改为**包视图 + A2R 覆盖层**：package 引擎保留整页 view/text 投影，A2R 模块只接管 state/handlers；collections 模块车道补 list static、owned-str 转换、list cell 跳过。四个图表页与 flow-diagram **真窗通过**（engine=a2r、41 帧、errors 0），Widgets W2-82 分母 **67/67 全通**。示例仍 10/15：011（视图 prop 条件/裸标签）、012/013（列表业务 + storage/Time/6-word payload）、024（package 源 `self`）、038（view-escape）。W3 合计 **77/82**。
 
 ### 2026-12-01 r12 · List/record 模块底座落地；W3 仍 72/82，待验收边界裁定
 
@@ -139,6 +143,7 @@ AC 的轉出與真窗補證按 [985 r44](985-ace-m2-certification.md) 並行追�
 - **r11 W3 台账**：保持 **72/82**（示例 10/15、Widgets 62/67）。余 10 页 = List/record 状态面 7（012/013/024/area/bar/donut/line-chart/flow-diagram）＋ 011（视图 prop 条件/裸标签）＋ 038（view-escape）＋ …（按 r10 清单逐页核）。
 - **r11 语言组重放（grammar 后）**：`cargo t case-a2r-language-parity ace-a2x` → 两替 PASS（parity 533 PASS；ace-a2x 421/421）。
 - **r12 底座（未签收）**：`a2x-rust` 支持 List/Str 模块 static（`A2xList::empty()`）、List 全局读克隆/写前释放、owned `Str` 形参 `mut`、事件视图准入 collections 种类；`auto-ui` A2R 引擎把模块 cell 合并到宿主 view-data 状态。flow-diagram 包模块可装载（41 帧/errors 0）但 texts/states 空，**不充 PASS**；`a2x-rust` 全量与 A2R 宿主 5/5 仍绿。
+- **r13 覆盖层与台账**：`BridgeEngine` 包页保留 package 引擎，新增 `a2r_overlay`；`states()` 合并、`dispatch_event()` 优先 A2R handler、evidence `engine=a2r`/`module_sha256`/`guest_dispatches`。Widgets 真窗 **67/67**（`sweep-widgets-windows.json` sha256 `b4b5404313bd7d8d15b341e5b180931dcd5dacc4821c2b857efc588573805446`）；示例 12/13 宽口径通过（`sweep-windows.json` `4b191c8a6c87d7056d4fd9cb0cb3cad247544bddf5de4a645a758c0bac7a7b90`），余 024。W3 = **67 ＋ 10 = 77/82**。
 - **分支提交（追加）**：auto-lang `bc100e197c`；auto-ui `886a4709`。
 
 ## 6. 测试设计
@@ -190,6 +195,8 @@ AC 的轉出與真窗補證按 [985 r44](985-ace-m2-certification.md) 並行追�
 2026-12-01 stage: work | PLAN-1074 r11 | outcome: partial（flow-diagram 语法关闭，装载仍拒 List；W3 72/82） | next: List/record 状态面；011/038 视图面。
 
 2026-12-01 stage: work | PLAN-1074 r12 | outcome: partial（List 模块底座落地；flow 装载但 texts/states 空；W3 72/82） | next: 验收边界裁定（完整 List/record 状态 + view 通道 vs 正式转出）。
+
+2026-12-01 stage: work | PLAN-1074 r13 | outcome: partial（Widgets 67/67；W3 77/82；示例余 5） | next: 011/012/013/024/038。
 
 - 2026-11-30 r6，stage=new/revision。按用户裁定增加 W3 签收前提，更新 AC-03、T-04/T-05 和 V-W3-LANGUAGE-RECEIPT。outcome=pass（合同预检），next=按原前置实施，正式签收取 1168 落主收据。
 
