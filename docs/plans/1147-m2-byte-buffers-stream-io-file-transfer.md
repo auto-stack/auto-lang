@@ -137,7 +137,7 @@ total_steps: 1
 - [x] T-04 取消与超时探针
   - 注：T-03 完成后的证据见 §9 的 T-03 记录。
   - `owner_stage=work`，依赖 T-01。先用可控等待的探针查清单调时钟、取消信号与等待接口可复用到哪一步，产出决策记录；再决定是否追加平台操作。验收口径按 AC-02。实现流协定与 `copy`。AC-02。
-- [ ] T-05 交付各后端 TCP
+- [ ] T-05 交付各后端 TCP（A2R 完成；A2PY 与 AC 普通车道未闭合，见 §9）
   - `owner_stage=work`，依赖 T-02。把现有 AC TCP 能力接入普通工程；补 A2R、A2PY 端口。AV 先交阶段证据。AC-06。
 - [ ] T-06 实现按传输计费的预算路径
   - `owner_stage=work`，依赖 T-02、T-05。显式授权的传输实例计数器接进四端实际平台端口；旧入口 1 MiB 不变。V-05 的 12 MiB 与低限额正反控。AC-04。
@@ -260,6 +260,18 @@ T-04 实现（提交 `7d84f3ae7f`）：`stdlib/ace/sys/bytestream.at` 的 `copy_
 回归：`ace-native` lib 25/25、`infra-fixed` PASS。`ace-core` lib 有一条基面既有红 `packages_reject_private_access_const_assign_store_export_and_templates`（期望 `source.module-path`、实得 `source.module-missing`），已在 master `d48d169745` 上复现同样失败，与本改动无关。
 
 仍未解决、待裁定：取消在 Auto 层不可观察（(A) 新增取消轮询端口 / (B) 带调用方期限的读写 / (C) 规范裁定取消只作运行终态）。T-07 的发布事务再补"发布前取消保目标、发布后迟到取消按已提交处理"。
+
+2026-12-01，T-05 第一段记录（提交 `4ad0be1ecf`）：
+
+- **A2R 完成。** 运行时补齐降级代码已经调用的四个 net stub：`a2x_net_tcp_connect`（有界 5s 连接后转非阻塞，静默读返回 -10）、`a2x_net_tcp_write_region` / `a2x_net_tcp_read_into`（PIO 槽位，短写保留调用方偏移，逻辑长度随读增长）、`a2x_net_tcp_close`（二次关闭为已释放）。原来钉"无运行时"的 packages 面用例改为真实回环：五字节写出、五字节读回、close 0、二次 close -6，`value:6`。14.4s，工具链腿。
+- 探针源码对 -10 加了小睡重试；测试**总是**释放 echo 服务端的 accept，避免客户端失败时 join 永久阻塞——第一版正是这样挂到 nextest 慢超时的。
+- 两处编译错误修正：`to_socket_addrs` 需要 trait 在作用域内；`pio_slot` 是 unsafe。
+
+T-05 剩余范围：
+
+1. **A2PY** 需要 Str 参数的端口 ABI：现有端口只收 region（`file.delete` 等按 `startswith` 处理），`net.tcp_connect(Str, i32)` 没有先例；需要先定 Str 参数如何穿过 `platform_port_id` 与 `a2x_port_call`。
+2. **AC 普通车道**仍没有网络体：`MnDriver::build_checked` 的授权路由已经能发射 `PlatformCall` 并链接 `mn-platform-shim`，但该 shim 是无网络体（`uses_net=false`）；接真实网络需要把 `sched-runtime` 的 WinSock 体引入普通车道并扩展 PE 导入审计（`ALLOWED_KERNEL32_IMPORTS` / `ws2_32`）。
+3. AV 已由 T-01/现有证据覆盖（packages 面回环 PASS）。
 
 ### 裁定 7（2026-12-01 T-02b 停点）——用户裁定：选 (b)，限定在 1147 的显式授权路由，只裁剪布局输入
 
