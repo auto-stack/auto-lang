@@ -89,6 +89,7 @@ fn net_grants() -> Vec<String> {
         "platform.net.close".into(),
         "platform.mem".into(),
         "platform.io.write".into(),
+        "platform.clock".into(),
     ]
 }
 
@@ -764,8 +765,7 @@ fn main() int {{
 /// (c = close status, again = second close) once the 5 bytes echoed back.
 fn tcp_raw_src(port: u16) -> String {
     format!(
-        r#"use std.time.sleep_ms
-fn main() int {{
+        r#"fn main() int {{
     let s = net_tcp_connect("127.0.0.1", {port})
     if (s <= 0) {{
         return 1000 + s
