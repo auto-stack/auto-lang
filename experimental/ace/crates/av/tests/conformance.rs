@@ -420,3 +420,6 @@ mod wait_1147;
 
 #[path = "cases/io_1147.rs"]
 mod io_1147;
+
+#[path = "cases/xfer_1147.rs"]
+mod xfer_1147;

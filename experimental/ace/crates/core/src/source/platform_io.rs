@@ -234,6 +234,32 @@ pub const PLATFORM_SOURCE_OPS: &[PlatformSourceOp] = &[
         result: VT::I32,
         capability: CAP_MEM,
     },
+    // PLAN-1147 T-06 (ruling 1): the explicitly authorized per-transfer
+    // budget path. `transfer_begin(limit)` = 0 for the default 16 MiB,
+    // otherwise the caller's byte limit; while open, file and network I/O
+    // charge THAT limit instead of the frozen 1 MiB run budget.
+    PlatformSourceOp {
+        callee: "transfer_begin",
+        symbol: "auto.platform.transfer.begin.v1",
+        params: P_I32,
+        result: VT::I32,
+        capability: CAP_MEM,
+    },
+    PlatformSourceOp {
+        callee: "transfer_end",
+        symbol: "auto.platform.transfer.end.v1",
+        params: P_EMPTY,
+        result: VT::I32,
+        capability: CAP_MEM,
+    },
+    // `what`: 0 = limit, 1 = file bytes moved, 2 = net bytes moved.
+    PlatformSourceOp {
+        callee: "transfer_stat",
+        symbol: "auto.platform.transfer.stat.v1",
+        params: P_I32,
+        result: VT::I32,
+        capability: CAP_MEM,
+    },
     PlatformSourceOp {
         callee: "mem_view_write_u8",
         symbol: "auto.platform.mem.view_write_u8.v1",

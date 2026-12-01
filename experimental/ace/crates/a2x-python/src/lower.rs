@@ -1945,6 +1945,10 @@ fn platform_port_id(symbol: &str) -> Result<String, A2xReject> {
         "net.tcp_write_region" => "net.tcp_write_region",
         "net.tcp_read_into" => "net.tcp_read_into",
         "net.tcp_close" => "net.tcp_close",
+        // PLAN-1147 T-06: the transfer budget.
+        "transfer.begin" => "transfer.begin",
+        "transfer.end" => "transfer.end",
+        "transfer.stat" => "transfer.stat",
         "mem.write_u8" => "mem.write_u8",
         "mem.read_u8" => "mem.read_u8",
         "mem.free" => "mem.free",

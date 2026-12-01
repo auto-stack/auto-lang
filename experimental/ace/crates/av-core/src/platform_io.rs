@@ -248,6 +248,10 @@ pub enum PlatformOpKind {
     MemViewReadU8,
     /// (handle, epoch, off, byte) -> 0 or ERR_*.
     MemViewWriteU8,
+    // PLAN-1147 T-06: the explicitly authorized per-transfer budget path.
+    TransferBegin,
+    TransferEnd,
+    TransferStat,
     /// PLAN-1040 probe seam: raw `openat(dirfd, path, flags, mode)` —
     /// returns a raw positive fd or the raw negative Linux errno.
     ProbeOpenat,
@@ -791,6 +795,45 @@ pub const PLATFORM_OPS: &[PlatformOpSpec] = &[
         param_dirs: D_4,
         len_unit: LenUnit::ByteCount,
         origin: HandleOrigin::OsMemRegion,
+        max_call_bytes: 0,
+    },
+    // PLAN-1147 T-06 (ruling 1): the transfer budget is ledger state; no
+    // handle origin, no byte charge of its own (the charged I/O still goes
+    // through the file/net specs above).
+    PlatformOpSpec {
+        kind: PlatformOpKind::TransferBegin,
+        callee: "transfer_begin",
+        symbol: "auto.platform.transfer.begin.v1",
+        category: CATEGORY_MEM,
+        capability: CAP_MEM,
+        params: P_I32,
+        param_dirs: D_1,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::TransferEnd,
+        callee: "transfer_end",
+        symbol: "auto.platform.transfer.end.v1",
+        category: CATEGORY_MEM,
+        capability: CAP_MEM,
+        params: P_EMPTY,
+        param_dirs: D_0,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::TransferStat,
+        callee: "transfer_stat",
+        symbol: "auto.platform.transfer.stat.v1",
+        category: CATEGORY_MEM,
+        capability: CAP_MEM,
+        params: P_I32,
+        param_dirs: D_1,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
         max_call_bytes: 0,
     },
     // ---- PLAN-1040 Linux direct-syscall internal probe seam -------------
@@ -5219,6 +5262,26 @@ pub struct PlatformResourceLedger {
     pub read_total_bytes: usize,
     /// PLAN-973: high 32 bits of the last clock result (`clock_hi`).
     pub last_clock_hi: u32,
+    /// PLAN-1147 T-06: the active explicitly authorized transfer. While one
+    /// is open, file and network I/O charge ITS limit (default 16 MiB)
+    /// instead of the frozen 1 MiB run budget; the global totals stay
+    /// observable. No transfer open = exactly the old behavior.
+    transfer: Option<TransferBudget>,
+}
+
+/// PLAN-1147 T-06 (ruling 1): one transfer instance — the default payload
+/// limit, the bytes moved per kind, and the per-call ceiling the ports
+/// already enforce (<= 64 KiB).
+#[derive(Clone, Copy, Debug)]
+pub struct TransferBudget {
+    pub limit: usize,
+    pub file_bytes: usize,
+    pub net_bytes: usize,
+}
+
+impl TransferBudget {
+    pub const DEFAULT_LIMIT: usize = 16 << 20;
+    pub const MAX_CALL: usize = MAX_PLATFORM_CALL_BYTES;
 }
 
 impl PlatformResourceLedger {
@@ -5236,6 +5299,7 @@ impl PlatformResourceLedger {
             net_bytes_total: 0,
             read_total_bytes: 0,
             last_clock_hi: 0,
+            transfer: None,
         }
     }
 
@@ -5401,6 +5465,9 @@ impl PlatformResourceLedger {
             PlatformOpKind::MemViewReadU8 => {
                 self.op_mem_view_read_u8(as_i32(&args[0])?, as_i32(&args[1])?, as_i32(&args[2])?)
             }
+            PlatformOpKind::TransferBegin => self.op_transfer_begin(as_i32(&args[0])?),
+            PlatformOpKind::TransferEnd => self.op_transfer_end(),
+            PlatformOpKind::TransferStat => self.op_transfer_stat(as_i32(&args[0])?),
             PlatformOpKind::MemViewWriteU8 => self.op_mem_view_write_u8(
                 as_i32(&args[0])?,
                 as_i32(&args[1])?,
@@ -5853,7 +5920,11 @@ impl PlatformResourceLedger {
         let Ok(socket) = self.net_socket_of(handle) else {
             return self.net_socket_of(handle).unwrap_err();
         };
-        if self.net_bytes_total.saturating_add(bytes.len()) > MAX_NET_RUN_BYTES {
+        if self.transfer.is_some() {
+            if let Some(err) = self.transfer_charge(2, bytes.len()) {
+                return err;
+            }
+        } else if self.net_bytes_total.saturating_add(bytes.len()) > MAX_NET_RUN_BYTES {
             return ERR_BUDGET;
         }
         match backend.net_write_some(socket, bytes, cancel) {
@@ -5904,7 +5975,11 @@ impl PlatformResourceLedger {
             Some(e) if e <= logical_len => e,
             _ => return ERR_INVALID_BOUNDS,
         };
-        if self.net_bytes_total.saturating_add(len) > MAX_NET_RUN_BYTES {
+        if self.transfer.is_some() {
+            if let Some(err) = self.transfer_charge(2, len as usize) {
+                return err;
+            }
+        } else if self.net_bytes_total.saturating_add(len) > MAX_NET_RUN_BYTES {
             return ERR_BUDGET;
         }
         // SAFETY: the region stays mapped and exclusively owned by this
@@ -5958,7 +6033,11 @@ impl PlatformResourceLedger {
             Some(e) if e <= logical_len => e,
             _ => return ERR_INVALID_BOUNDS,
         };
-        if self.net_bytes_total.saturating_add(len) > MAX_NET_RUN_BYTES {
+        if self.transfer.is_some() {
+            if let Some(err) = self.transfer_charge(2, len as usize) {
+                return err;
+            }
+        } else if self.net_bytes_total.saturating_add(len) > MAX_NET_RUN_BYTES {
             return ERR_BUDGET;
         }
         // SAFETY: region stays mapped and session-owned for the call.
@@ -6523,6 +6602,70 @@ impl PlatformResourceLedger {
         }
     }
 
+    // ---- PLAN-1147 T-06: the explicitly authorized transfer budget --------
+
+    /// Opens one transfer instance. `limit` 0 selects the default 16 MiB; a
+    /// negative limit or a nested open is named refusal. While open, file
+    /// and network I/O charge THIS limit instead of the frozen 1 MiB run
+    /// budget (the global totals are not consumed by the transfer path).
+    fn op_transfer_begin(&mut self, limit: i32) -> i32 {
+        if self.transfer.is_some() || limit < 0 {
+            return ERR_INVALID_VALUE;
+        }
+        let limit = if limit == 0 {
+            TransferBudget::DEFAULT_LIMIT
+        } else {
+            limit as usize
+        };
+        self.transfer = Some(TransferBudget {
+            limit,
+            file_bytes: 0,
+            net_bytes: 0,
+        });
+        0
+    }
+
+    fn op_transfer_end(&mut self) -> i32 {
+        if self.transfer.take().is_some() {
+            0
+        } else {
+            ERR_INVALID_VALUE
+        }
+    }
+
+    /// `what`: 0 = limit, 1 = file bytes moved, 2 = net bytes moved.
+    fn op_transfer_stat(&mut self, what: i32) -> i32 {
+        let Some(t) = self.transfer.as_ref() else {
+            return ERR_INVALID_VALUE;
+        };
+        let value = match what {
+            0 => t.limit,
+            1 => t.file_bytes,
+            2 => t.net_bytes,
+            _ => return ERR_INVALID_VALUE,
+        };
+        i32::try_from(value).unwrap_or(i32::MAX)
+    }
+
+    /// Charges a request against the active transfer; `Some(err)` means the
+    /// request must fail. Returns `None` when no transfer is open (the caller
+    /// then applies the frozen run budget). `kind`: 0 file read, 1 file
+    /// write, 2 network.
+    fn transfer_charge(&mut self, kind: u8, requested: usize) -> Option<i32> {
+        let t = self.transfer.as_mut()?;
+        let used = if kind == 2 { t.net_bytes } else { t.file_bytes };
+        let next = used.saturating_add(requested);
+        if next > t.limit {
+            return Some(ERR_BUDGET);
+        }
+        if kind == 2 {
+            t.net_bytes = next;
+        } else {
+            t.file_bytes = next;
+        }
+        None
+    }
+
     /// `what`: 0 = capacity, 1 = length, 2 = cursor.
     fn op_mem_buf_stat(&mut self, handle: i32, what: i32) -> i32 {
         let payload = match self.live_region(handle) {
@@ -6942,11 +7085,17 @@ impl PlatformResourceLedger {
         if len_us == 0 {
             return 0; // a zero-capacity read never implies EOF
         }
-        let Some(next_total) = self.read_total_bytes.checked_add(len_us) else {
-            return ERR_BUDGET;
-        };
-        if next_total > MAX_PLATFORM_RUN_BYTES {
-            return ERR_BUDGET;
+        if self.transfer.is_some() {
+            if let Some(err) = self.transfer_charge(0, len_us) {
+                return err;
+            }
+        } else {
+            let Some(next_total) = self.read_total_bytes.checked_add(len_us) else {
+                return ERR_BUDGET;
+            };
+            if next_total > MAX_PLATFORM_RUN_BYTES {
+                return ERR_BUDGET;
+            }
         }
         let slice = unsafe { core::slice::from_raw_parts_mut(base.add(off as usize), len_us) };
         match backend.file_read_some(os_handle, slice, cancel) {
@@ -6990,11 +7139,17 @@ impl PlatformResourceLedger {
         if len_us == 0 {
             return 0;
         }
-        let Some(next_total) = self.written_total_bytes.checked_add(len_us) else {
-            return ERR_BUDGET;
-        };
-        if next_total > MAX_PLATFORM_RUN_BYTES {
-            return ERR_BUDGET;
+        if self.transfer.is_some() {
+            if let Some(err) = self.transfer_charge(1, len_us) {
+                return err;
+            }
+        } else {
+            let Some(next_total) = self.written_total_bytes.checked_add(len_us) else {
+                return ERR_BUDGET;
+            };
+            if next_total > MAX_PLATFORM_RUN_BYTES {
+                return ERR_BUDGET;
+            }
         }
         let slice = unsafe { core::slice::from_raw_parts(base.add(off as usize), len_us) };
         match backend.file_write_some(os_handle, slice, cancel) {
@@ -7613,11 +7768,17 @@ impl PlatformResourceLedger {
             Some(e) if e <= logical => {}
             _ => return ERR_INVALID_BOUNDS,
         }
-        let Some(next_total) = self.read_total_bytes.checked_add(len_us) else {
-            return ERR_BUDGET;
-        };
-        if next_total > MAX_PLATFORM_RUN_BYTES {
-            return ERR_BUDGET;
+        if self.transfer.is_some() {
+            if let Some(err) = self.transfer_charge(0, len_us) {
+                return err;
+            }
+        } else {
+            let Some(next_total) = self.read_total_bytes.checked_add(len_us) else {
+                return ERR_BUDGET;
+            };
+            if next_total > MAX_PLATFORM_RUN_BYTES {
+                return ERR_BUDGET;
+            }
         }
         let slice = unsafe { core::slice::from_raw_parts_mut(base.add(off as usize), len_us) };
         match backend.rand_fill(slice) {

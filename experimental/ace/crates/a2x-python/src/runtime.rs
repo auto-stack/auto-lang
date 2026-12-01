@@ -303,6 +303,8 @@ class _RuntimeLedger:
         # PLAN-1147 T-05: TCP sockets by port handle (1-based ids).
         self.pio_socks = {}
         self.pio_sock_next = 1
+        # PLAN-1147 T-06: the open transfer (limit, file_bytes, net_bytes).
+        self.pio_xfer = None
         # PLAN-1147 T-03: byte-buffer state per buffer id (generation,
         # logical length, cursor) and the released-id set.
         self.pio_epoch = {}
@@ -551,6 +553,27 @@ def a2x_as_bytes(v) -> bytes:
         _decode_utf8_strict(b)
         return b
     raise A2xTrap("InvalidScalar", "expected bytes/A2xOwnedStr text value")
+
+
+def _xfer_charge(kind: int, n: int):
+    """PLAN-1147 T-06: charge an I/O request to the open transfer.
+
+    Returns None when no transfer is open (the caller keeps its fixed
+    behavior) or the negative status the caller must return.
+    """
+    if n < 0:
+        return -4
+    if _RT.pio_xfer is None:
+        return None
+    used = _RT.pio_xfer[2] if kind == 2 else _RT.pio_xfer[1]
+    nxt = used + n
+    if nxt > _RT.pio_xfer[0]:
+        return -9
+    if kind == 2:
+        _RT.pio_xfer[2] = nxt
+    else:
+        _RT.pio_xfer[1] = nxt
+    return None
 
 
 def a2x_str_view_lit(b: bytes) -> bytes:
@@ -854,6 +877,10 @@ PORT_SPECS = {
     "net.tcp_write_region": (1, ("View", "View", "View", "View"), "int"),
     "net.tcp_read_into": (1, ("View", "View", "View", "View"), "int"),
     "net.tcp_close": (1, ("View",), "int"),
+    # PLAN-1147 T-06: the transfer budget (ledger state).
+    "transfer.begin": (1, ("View",), "int"),
+    "transfer.end": (1, (), "int"),
+    "transfer.stat": (1, ("View",), "int"),
     "mem.write_u8": (1, ("View", "View", "View"), "int"),
     "mem.read_u8": (1, ("View", "View"), "int"),
     "mem.free": (1, ("View",), "int"),
@@ -1049,6 +1076,9 @@ def a2x_port_call(op_id: str, sem_ver: int, modes: tuple, dep_sha: str, *args, s
             return -2
         if off < 0 or ln < 0 or off + ln > len(buf):
             return -4
+        fail = _xfer_charge(2, ln)
+        if fail is not None:
+            return fail
         try:
             return s.send(bytes(buf[off:off + ln]))
         except BlockingIOError:
@@ -1069,6 +1099,9 @@ def a2x_port_call(op_id: str, sem_ver: int, modes: tuple, dep_sha: str, *args, s
             return -2
         if off < 0 or ln < 0 or off + ln > len(buf):
             return -4
+        fail = _xfer_charge(2, ln)
+        if fail is not None:
+            return fail
         try:
             data = s.recv(ln)
         except BlockingIOError:
@@ -1092,6 +1125,25 @@ def a2x_port_call(op_id: str, sem_ver: int, modes: tuple, dep_sha: str, *args, s
         except OSError:
             return -8
         return 0
+    # PLAN-1147 T-06: the explicitly authorized per-transfer budget.
+    if op_id == "transfer.begin":
+        limit = a2x_i32(args[0])
+        if limit < 0 or _RT.pio_xfer is not None:
+            return -7
+        _RT.pio_xfer = [16 << 20 if limit == 0 else limit, 0, 0]
+        return 0
+    if op_id == "transfer.end":
+        if _RT.pio_xfer is None:
+            return -7
+        _RT.pio_xfer = None
+        return 0
+    if op_id == "transfer.stat":
+        if _RT.pio_xfer is None:
+            return -7
+        what = a2x_i32(args[0])
+        if what not in (0, 1, 2):
+            return -7
+        return _RT.pio_xfer[what]
     if op_id == "mem.logical_len":
         b = a2x_i32(args[0])
         buf = _RT.pio_bufs.get(b)
@@ -1838,6 +1890,9 @@ def _sys_file_io(op_id, args):
         return -4
     if n == 0:
         return 0
+    fail = _xfer_charge(0 if op_id == "file.read_some" else 1, n)
+    if fail is not None:
+        return fail
     try:
         if op_id == "file.read_some":
             data = handle.read(n)

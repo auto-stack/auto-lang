@@ -483,6 +483,9 @@ fn net_sock(id: i32) -> Option<&'static mut std::net::TcpStream> {
 /// Writes the region window; a short write is the caller's value (the reader
 /// keeps its own offset), WOULD-BLOCK is -10, an I/O failure is -8.
 pub fn a2x_net_tcp_write_region(sock: i32, region: i32, off: i32, len: i32) -> i32 {
+    if let Some(err) = xfer_charge(2, len) {
+        return err;
+    }
     if off < 0 || len < 0 {
         return -4;
     }
@@ -508,6 +511,9 @@ pub fn a2x_net_tcp_write_region(sock: i32, region: i32, off: i32, len: i32) -> i
 /// Reads into the region window (at most `len` bytes); 0 is EOF, -10 is
 /// WOULD-BLOCK, -8 an I/O failure. The region's logical length grows.
 pub fn a2x_net_tcp_read_into(sock: i32, region: i32, off: i32, len: i32) -> i32 {
+    if let Some(err) = xfer_charge(2, len) {
+        return err;
+    }
     if off < 0 || len < 0 {
         return -4;
     }
@@ -555,6 +561,74 @@ pub fn a2x_net_tcp_close(sock: i32) -> i32 {
             0
         } else {
             -6
+        }
+    }
+}
+
+// ---- PLAN-1147 T-06: the explicitly authorized per-transfer budget -----
+//
+// A2R has no global run cap; an open transfer enforces ITS limit on the file
+// and network reads/writes below. `(limit, file_bytes, net_bytes)` with
+// limit 0 meaning "not open" is not enough (a legitimate limit could be 0),
+// so the tuple is wrapped in Option.
+static mut PIO_XFER: Option<(i32, i32, i32)> = None;
+
+fn xfer_charge(kind: u8, n: i32) -> Option<i32> {
+    if n < 0 {
+        return Some(-4);
+    }
+    unsafe {
+        let Some(t) = PIO_XFER.as_mut() else {
+            return None;
+        };
+        let used = if kind == 2 { t.2 } else { t.1 };
+        let next = used.saturating_add(n);
+        if next > t.0 {
+            return Some(-9);
+        }
+        if kind == 2 {
+            t.2 = next;
+        } else {
+            t.1 = next;
+        }
+    }
+    None
+}
+
+pub fn a2x_transfer_begin(limit: i32) -> i32 {
+    if limit < 0 {
+        return -7;
+    }
+    unsafe {
+        if PIO_XFER.is_some() {
+            return -7;
+        }
+        let limit = if limit == 0 { 16 << 20 } else { limit };
+        PIO_XFER = Some((limit, 0, 0));
+    }
+    0
+}
+
+pub fn a2x_transfer_end() -> i32 {
+    unsafe {
+        if PIO_XFER.take().is_some() {
+            0
+        } else {
+            -7
+        }
+    }
+}
+
+pub fn a2x_transfer_stat(what: i32) -> i32 {
+    unsafe {
+        let Some(t) = PIO_XFER else {
+            return -7;
+        };
+        match what {
+            0 => t.0,
+            1 => t.1,
+            2 => t.2,
+            _ => -7,
         }
     }
 }
@@ -955,6 +1029,9 @@ pub fn a2x_file_open_bytes(path: &str, flags: i32) -> i32 {
 }
 
 pub fn a2x_file_read_some(h: i32, region: i32, off: i32, len: i32) -> i32 {
+    if let Some(err) = xfer_charge(0, len) {
+        return err;
+    }
     unsafe {
         if len == 0 {
             return 0;
@@ -991,6 +1068,9 @@ pub fn a2x_file_read_some(h: i32, region: i32, off: i32, len: i32) -> i32 {
 }
 
 pub fn a2x_file_write_some(h: i32, region: i32, off: i32, len: i32) -> i32 {
+    if let Some(err) = xfer_charge(1, len) {
+        return err;
+    }
     unsafe {
         if len == 0 {
             return 0;

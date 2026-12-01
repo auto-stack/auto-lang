@@ -166,6 +166,11 @@ pub fn shim_symbol_for(kind: PlatformOpKind) -> &'static str {
         PlatformOpKind::MemViewCheck => "mn_pio_mem_view_check",
         PlatformOpKind::MemViewReadU8 => "mn_pio_mem_view_read_u8",
         PlatformOpKind::MemViewWriteU8 => "mn_pio_mem_view_write_u8",
+        // PLAN-1147 T-06: the transfer budget is ledger state; the AC shim
+        // keeps the named-unsupported stub until the lane carries it.
+        PlatformOpKind::TransferBegin => "mn_pio_transfer_begin",
+        PlatformOpKind::TransferEnd => "mn_pio_transfer_end",
+        PlatformOpKind::TransferStat => "mn_pio_transfer_stat",
         // PLAN-1040 Linux probe seam shims (raw syscall marshalling).
         PlatformOpKind::ProbeOpenat => "mn_pio_probe_openat",
         PlatformOpKind::ProbeWriteFd => "mn_pio_probe_write_fd",

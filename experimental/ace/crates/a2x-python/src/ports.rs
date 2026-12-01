@@ -1224,6 +1224,37 @@ pub fn default_stdlib_port_catalog(runtime_source: &str) -> StdlibPortCatalog {
                 "int",
                 "None",
             ),
+            // PLAN-1147 T-06: the transfer budget (ledger state).
+            mk(
+                "transfer.begin",
+                "std.platform",
+                "transfer_begin",
+                vec![PortParamSpec {
+                    ty: "int",
+                    direction: ParamDirection::View,
+                }],
+                "int",
+                "None",
+            ),
+            mk(
+                "transfer.end",
+                "std.platform",
+                "transfer_end",
+                vec![],
+                "int",
+                "None",
+            ),
+            mk(
+                "transfer.stat",
+                "std.platform",
+                "transfer_stat",
+                vec![PortParamSpec {
+                    ty: "int",
+                    direction: ParamDirection::View,
+                }],
+                "int",
+                "None",
+            ),
             // PLAN-1147 T-05: TCP ports. `host` is a TEXT parameter — the
             // Str-parameter port ABI: it is declared `ty: "str"` with the
             // View direction and reaches the runtime as the lowered text
