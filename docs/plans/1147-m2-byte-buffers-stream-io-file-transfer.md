@@ -143,7 +143,7 @@ total_steps: 1
   - `owner_stage=work`，依赖 T-02、T-05。显式授权的传输实例计数器接进四端实际平台端口；旧入口 1 MiB 不变。V-05 的 12 MiB 与低限额正反控。AC-04。
 - [x] T-07 实现原子发布
   - `owner_stage=work`，依赖 T-02。新增发布操作与 `std.file` 包装；并发同目标 `fail-if-exists` 用例。AC-05。
-- [ ] T-08 闭合最小同源工程
+- [x] T-08 闭合最小同源工程
   - `owner_stage=work`，依赖 T-03…T-07。一个普通多文件工程经同一正式包入口在三端完成缓冲 → 文件 → TCP → 关闭的往返，磁盘与回环数据由独立对端核对。AC-02…AC-05。
 - [ ] T-09 实现 HTTP 文件事务与兼容入口
   - `owner_stage=work`，依赖 T-08。HTTP 报文、raw/multipart、续传、原子提交，`download`/`download_resume`/`upload`/同步 `transfer` 入口；`examples/stdlib/file-transfer/` 作为真实客户端工程。V-03、V-04，规模档进 `::performance::`。AC-06。
@@ -292,6 +292,12 @@ T-05 剩余范围：
 **T-07 收尾（提交 `54baa66c0d`）**：A2R 的"返回 0 无效果"是**探针错误**而非运行时错误——A2R 程序把结果打印为 `value:N` 且进程恒 exit 0，之前按进程退出码判读把拒绝读成了成功。改为解析 stdout 后，A2R 的拒绝恰为 `value:1008`（-8），覆盖消耗 staging、fail-if-exists 保留 staging 且目标不变。A2PY 缺的是 `file.publish_w16` 的目录行（lowering 与运行时表已有），补齐后两条腿均通过：覆盖 `value:0` 且目标为 staging 字节，拒绝 `value:1008` 且目标完整、staging 存活。两条腿已入 `ace-toolchain` 白名单。临时诊断已从运行时移除。
 
 未完成的小项：Auto 层 `std.file.publish` 公开包装（`file.at` 已导入 `pf_publish`），待随 T-09 一起补。
+
+2026-12-01，T-08 记录（提交 `efbe956e42`）：普通两文件工程（`main.at` + 辅助模块 `wire.at`）经同一正式包入口与 std 系统集装配。流程：`std.buffer` 建载荷 → 写文件 → 重开读回并逐字节校验 → 连接回环对端、发送同一缓冲区域、把回显读入第二个缓冲并校验 → 关闭。宿主是独立对端：echo 服务端断言收到的 300 字节等于载荷，测试再独立读回程序留下的文件。
+
+证据：AV 3.2s、A2R 14.2s、A2PY 18.4s 均 `value:0`，对端载荷与磁盘文件逐字节一致。两个工具链腿已入 `ace-toolchain` 白名单。
+
+过程中修正的三处（均为探针/装配问题，非产品缺陷）：多文件必须走 `assemble_stdlib_sys_inputs`（1043 的 provider 源路径不装配 std 系统集）；`main` 需显式 `use wire.check`；`pump` 把 `check` 的成功返回值 `-1` 当结果返回，已改为成功返回 0。
 
 ### 裁定 7（2026-12-01 T-02b 停点）——用户裁定：选 (b)，限定在 1147 的显式授权路由，只裁剪布局输入
 
