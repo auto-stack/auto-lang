@@ -16,7 +16,7 @@
 //! release a state root. Those are the host backend's duties (PLAN-1161).
 
 use crate::{acmod, MnError};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 /// PLAN-1165 B-3: symbols no module of this lane may import. A failure
@@ -116,6 +116,29 @@ pub struct SceneRead {
     pub symbol: String,
 }
 
+#[derive(Clone, Debug)]
+pub struct EntryFrame {
+    pub kind: acmod::AcmodEntryKind,
+    pub message: Option<String>,
+    pub params: Vec<String>,
+    pub result: Vec<String>,
+    pub symbol: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct CellFrame {
+    pub name: String,
+    pub type_name: String,
+    pub width: u32,
+    pub symbol: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct PackageSources {
+    entry: String,
+    modules: BTreeMap<String, String>,
+}
+
 impl HostBinding {
     /// A resource constructor runs inside the module initializer.
     pub fn bind_before_init(&self) -> bool {
@@ -140,6 +163,9 @@ pub struct Receipt {
     pub scene_reads: Vec<SceneRead>,
     /// Every state cell's export, in receipt order.
     pub cell_symbols: Vec<String>,
+    pub entries: Vec<EntryFrame>,
+    pub cells: Vec<CellFrame>,
+    package: Option<PackageSources>,
     symbols: BTreeSet<String>,
 }
 
@@ -147,6 +173,33 @@ impl Receipt {
     /// Every symbol the module must export: the entries and the cells.
     pub fn symbols(&self) -> &BTreeSet<String> {
         &self.symbols
+    }
+
+    /// Verify the actual authored modules before loading a prebuilt product.
+    pub fn verify_package_sources(
+        &self,
+        entry: &str,
+        sources: &[(String, &str)],
+    ) -> Result<(), MnError> {
+        let package = self
+            .package
+            .as_ref()
+            .ok_or_else(|| mismatch("receipt has no package source manifest"))?;
+        if package.entry != entry || package.modules.len() != sources.len() {
+            return Err(mismatch(format!("unexpected package graph for {entry}")));
+        }
+        let mut seen = BTreeSet::new();
+        for (key, source) in sources {
+            if !seen.insert(key)
+                || package
+                    .modules
+                    .get(key)
+                    .is_none_or(|expected| *expected != sha256_hex(source.as_bytes()))
+            {
+                return Err(mismatch(format!("package source differs for {key}")));
+            }
+        }
+        Ok(())
     }
 }
 
@@ -267,6 +320,7 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
     }
     let mut entry_symbols = Vec::with_capacity(entries.len());
     let mut candidate_symbols = Vec::with_capacity(entries.len());
+    let mut entry_frames = Vec::with_capacity(entries.len());
     let mut thunk_symbols = BTreeSet::new();
     for (index, entry) in entries.iter().enumerate() {
         let list = "entries";
@@ -276,11 +330,17 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
             )));
         }
         let kind = row_field(entry, list, "kind")?.as_str().unwrap_or("");
-        if !matches!(kind, "init" | "seed" | "handler" | "text") {
-            return Err(mismatch(format!(
-                "receipt `entries[{index}].kind` is `{kind}`, not an entry kind"
-            )));
-        }
+        let frame_kind = match kind {
+            "init" => acmod::AcmodEntryKind::Init,
+            "seed" => acmod::AcmodEntryKind::Seed,
+            "handler" => acmod::AcmodEntryKind::Handler,
+            "text" => acmod::AcmodEntryKind::Text,
+            _ => {
+                return Err(mismatch(format!(
+                    "receipt `entries[{index}].kind` is `{kind}`, not an entry kind"
+                )))
+            }
+        };
         for field in ["def_id", "symbol"] {
             if row_field(entry, list, field)?
                 .as_str()
@@ -321,8 +381,8 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
             (_, true) => {}
         }
         string_list(entry, list, "payload", false)?;
-        string_list(entry, list, "params", true)?;
-        string_list(entry, list, "result", true)?;
+        let params = string_list(entry, list, "params", true)?;
+        let result = string_list(entry, list, "result", true)?;
         // PLAN-1165: in root mode every entry frame leads with the state
         // word; a receipt that says otherwise is refused before any machine
         // code runs.
@@ -334,7 +394,15 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
                 "receipt `entries[{index}].params` does not lead with the state word in root mode"
             )));
         }
-        entry_symbols.push(entry["symbol"].as_str().unwrap_or("").to_string());
+        let symbol = entry["symbol"].as_str().unwrap_or("").to_string();
+        entry_symbols.push(symbol.clone());
+        entry_frames.push(EntryFrame {
+            kind: frame_kind,
+            message: msg.as_str().map(str::to_owned),
+            params,
+            result,
+            symbol,
+        });
         let candidate = entry
             .get("candidate_entry")
             .map(|symbol| {
@@ -355,6 +423,7 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
     }
     let cells = rows("cells")?;
     let mut cell_symbols = Vec::with_capacity(cells.len());
+    let mut cell_frames = Vec::with_capacity(cells.len());
     let mut element_symbols: Vec<String> = Vec::new();
     for (index, cell) in cells.iter().enumerate() {
         let list = "cells";
@@ -391,7 +460,14 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
         } else {
             "symbol"
         };
-        cell_symbols.push(cell[key].as_str().unwrap_or("").to_string());
+        let symbol = cell[key].as_str().unwrap_or("").to_string();
+        cell_symbols.push(symbol.clone());
+        cell_frames.push(CellFrame {
+            name: cell["name"].as_str().unwrap_or("").to_string(),
+            type_name: cell["type"].as_str().unwrap_or("").to_string(),
+            width: width as u32,
+            symbol,
+        });
         // PLAN-1167 T-02: a list cell also exports its per-element frame.
         if state_mode == STATE_MODE_ROOT {
             if let Some(element) = cell.get("element_entry").and_then(|v| v.as_str()) {
@@ -535,6 +611,7 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
             "candidate entries require an assets-only host table",
         ));
     }
+    let package = parse_package_sources(&value)?;
     Ok(Receipt {
         host,
         module_sha256,
@@ -544,8 +621,57 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
         candidate_symbols,
         scene_reads,
         cell_symbols,
+        entries: entry_frames,
+        cells: cell_frames,
+        package,
         symbols,
     })
+}
+
+fn parse_package_sources(value: &serde_json::Value) -> Result<Option<PackageSources>, MnError> {
+    let (entry, modules) = match (value.get("entry"), value.get("modules")) {
+        (None, None) => return Ok(None),
+        (Some(entry), Some(modules)) => (
+            entry
+                .as_str()
+                .filter(|entry| !entry.is_empty())
+                .ok_or_else(|| mismatch("invalid package entry"))?,
+            modules
+                .as_array()
+                .ok_or_else(|| mismatch("invalid package module list"))?,
+        ),
+        _ => return Err(mismatch("incomplete package source manifest")),
+    };
+    let mut sources = BTreeMap::new();
+    for module in modules {
+        let key = row_field(module, "modules", "key")?
+            .as_str()
+            .filter(|key| !key.is_empty())
+            .ok_or_else(|| mismatch("invalid package key"))?;
+        let sha = row_field(module, "modules", "source_sha256")?
+            .as_str()
+            .filter(|sha| {
+                sha.len() == 64
+                    && sha
+                        .bytes()
+                        .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+            })
+            .ok_or_else(|| mismatch(format!("invalid package digest for {key}")))?;
+        if sources.insert(key.to_owned(), sha.to_owned()).is_some() {
+            return Err(mismatch(format!("duplicate package source {key}")));
+        }
+    }
+    if sources.get(entry).map(String::as_str) != value["source_sha256"].as_str()
+        || !sources.contains_key(entry)
+    {
+        return Err(mismatch(
+            "package entry digest differs from the receipt source digest",
+        ));
+    }
+    Ok(Some(PackageSources {
+        entry: entry.into(),
+        modules: sources,
+    }))
 }
 
 fn parse_scene_reads(
