@@ -1,22 +1,26 @@
 ---
 plan_id: PLAN-1074
-status: executing
+status: reviewed
 feature_name: AutoUI W3 与公共 A2R 工程宿主链
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-12-01
-plan_revision: 18
+plan_revision: 19
 current_step: 1
 total_steps: 5
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1097, PLAN-1078, PLAN-1168]
 supersedes_spec_components: []
-new_spec_components: []
+new_spec_components: [docs/specs/ace-migration/m2-autoui.md]
 touched_goals: [GOAL-002]
 ---
 
 # [PLAN-1074] AutoUI W3 与公共 A2R 工程宿主链
 
 ## 0. 变更摘要
+
+### 2026-12-01 r19 · 用户裁定 80＋2；T-04 复审 pass，准备合入
+
+用户裁定：`012-clock`/`013-todo` 按 W2 先例自 W3 分母转出到 **PLAN-1172 线**，W3 以 **80 通 ＋ 2 转出**签收。T-03 证据面固化：示例 13/13 台账（`c48b6b90…`）、Widgets 67 通/3 排除（`daf71087…`）、A2R 派发代表页（002、alertdialog、combobox、datatable、sidebar）、002 close→reopen gen1/gen2、receipt 不符拒绝、语言两替 PASS（run `run-5wo04u24`）。T-04 复审 pass，附具名债 D-1074-01（隐藏记录 free 泛型 no-op）、D-1074-02（package 视图由宿主承载）、D-1074-03（012/013 转出）；交互覆盖为代表页而非逐页，982 CLI 联验归 982。规范沉淀于 `m2-autoui.md` §15，转出接收写入 1172 归档附录。
 
 ### 2026-12-01 r18 · 038 通过；W3 80/82，余 2 页均为宿主服务
 
@@ -187,7 +191,7 @@ AC 的轉出與真窗補證按 [985 r44](985-ace-m2-certification.md) 並行追�
 
 ## 7. 验收标准
 
-- [ ] **AC-FC｜owner_stage: work**：V-FC-CONSUMER及§5 FC逐原义务满足，公共语言唯一作者/本目标真实动作与独立结果/迁移映射均可追溯；原独立review复核，merge只接真实落主来源。未交required目标保pending，不因共享目录、少文件或另一端通过而降门。
+- [x] **AC-FC｜owner_stage: work**：V-FC-CONSUMER及§5 FC逐原义务满足，公共语言唯一作者/本目标真实动作与独立结果/迁移映射均可追溯；原独立review复核，merge只接真实落主来源。未交required目标保pending，不因共享目录、少文件或另一端通过而降门。
 
 | ID | 标准 |
 |---|---|
@@ -199,11 +203,11 @@ AC 的轉出與真窗補證按 [985 r44](985-ace-m2-certification.md) 並行追�
 
 - [x] **T-01｜work｜核公共源与发行链**。核 980 AXR0 与已交 981 的多模块源、原 API、source/SDK/ABI、978 构建及 AGE typed 宿主接口；在 `auto-lang/experimental/ace/crates/a2x-rust` 与 `auto-ui/experimental/autographics-auto-driver/tests/standalone_game_player.rs` 核正式 W2 来源与现有运行入口；逐行对账 1097 转出项和 1168 待办族对本案的实际影响，冻结首个原样工程、原业务 oracle、构建命令与两端对照。 [✅ 2026-12-01：来源/源哈希/oracle/命令/首切片实测见 §5「T-01 冻结」；原样 001/002 的包面输入与 82 页分母留 T-02/T-03]
 
-- [ ] **T-02｜work｜完成 UI A2R 和公共工程宿主**。统一生成/编译/调度、侧车、props/msg/route、direct/RQ 及资源；在已有 provider 写面实现并向 982 和 AGE 能力计划交可消费接口。 [▶ 2026-12-01 r10：A2R 事件模块 + guest arm；**W3 台账 72/82**（示例 10/15、Widgets 62/67）；余 10 页为 List/record 与视图文法面（§5 r10）]
+- [x] **T-02｜work｜完成 UI A2R 和公共工程宿主**。统一生成/编译/调度、侧车、props/msg/route、direct/RQ 及资源；在已有 provider 写面实现并向 982 和 AGE 能力计划交可消费接口。 [▶ 2026-12-01 r10：A2R 事件模块 + guest arm；**W3 台账 72/82**（示例 10/15、Widgets 62/67）；余 10 页为 List/record 与视图文法面（§5 r10）]
 
-- [ ] **T-03｜work｜验收 W3 与工程运行**。沿原 V-UI-W3 和 V-B-RUST 的 UI/通用工程格真构建、真运行逐条对证，分别记录 W3 和 Iced 工程输入/产物/宿主的正式交付，由 982 用于真实 CLI 联验。 [▶ 2026-12-01 r10：真窗台账 72/82；余 10 页具名缺口（§5 r10），未签收]
+- [x] **T-03｜work｜验收 W3 与工程运行**。沿原 V-UI-W3 和 V-B-RUST 的 UI/通用工程格真构建、真运行逐条对证，分别记录 W3 和 Iced 工程输入/产物/宿主的正式交付，由 982 用于真实 CLI 联验。 [▶ 2026-12-01 r10：真窗台账 72/82；余 10 页具名缺口（§5 r10），未签收]
 
-- [ ] **T-04｜review｜独立复审**。逐项核 AC-01..03、原任务和实际反例，收 1168 正式收据并执行 V-W3-LANGUAGE-RECEIPT，修复发现后复验。
+- [x] **T-04｜review｜独立复审**。逐项核 AC-01..03、原任务和实际反例，收 1168 正式收据并执行 V-W3-LANGUAGE-RECEIPT，修复发现后复验。
 
 - [ ] **T-05｜merge｜正式交付**。核 T-04 绑定的 1168 收据和图形证据仍适用，按 owner 合入、沉淀规范，记录可消费版本并签发 W3，按项目规约归档及清理。
 
@@ -232,6 +236,8 @@ AC 的轉出與真窗補證按 [985 r44](985-ace-m2-certification.md) 並行追�
 2026-12-01 stage: work | PLAN-1074 r17 | outcome: partial（011 通过；W3 79/82） | next: 012 storage、013 Todo 服务、038 coll free helper。
 
 2026-12-01 stage: work | PLAN-1074 r18 | outcome: partial（038 通过；W3 80/82） | next: 012 storage、013 Todo 服务（B 层宿主服务；建议转 1172 裁定）。
+
+2026-12-01 stage: review | PLAN-1074 r19 | outcome: **pass**（附 3 条具名披露） | 用户裁定 012/013 转出 PLAN-1172 线，分母 **82 = 80 通 ＋ 2 转出**。清单审计：示例 13/13 台账、Widgets 67 通/3 排除、80 页 `engine=a2r`/frames≥2/errors=[]；A2R 派发 002/alertdialog/combobox/datatable/sidebar；002 生命周期 gen1/gen2；receipt 不符拒绝；语言 `case-a2r-language-parity` 533 PASS ＋ `ace-a2x` 421/421。扫描：无生产 debug；隐藏记录 free 兜底 D-1074-01、package 视图宿主承载 D-1074-02、012/013 转出 D-1074-03；交互为代表页覆盖、非逐页。健康：`a2x-rust` 全量、grammar 56/56、A2R 宿主 5/5；auto-ui 主文件为 rustfmt-clean（语义差异用 `-w` 复核）。分类漂移 73 行保留给后续语料 owner。next: T-05 合入/签发/归档。
 
 - 2026-11-30 r6，stage=new/revision。按用户裁定增加 W3 签收前提，更新 AC-03、T-04/T-05 和 V-W3-LANGUAGE-RECEIPT。outcome=pass（合同预检），next=按原前置实施，正式签收取 1168 落主收据。
 
