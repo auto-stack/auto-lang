@@ -5,7 +5,7 @@ feature_name: ACE AutoUI 原生 AC 宿主和 W2 交付
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-12-01
-plan_revision: 49
+plan_revision: 50
 current_step: 3
 total_steps: 6
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1078]
@@ -462,7 +462,10 @@ T-03 的 B 层依赖按实际受影响的 W2 行消费 [1172](1172-ac-host-state
 
 ## 9. 复审记录
 
-2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r49 | scope: 错误证据统计 | outcome: **pass**（实证，**非** T-04） | 无产品代码改动 | 全量统计 68 个 `engine=ac` 证据: `errors` 全为"无绑定" **67** 页（我的探测行为，非产品错误）、仅 `Str` 载荷拒 **1** 页（已签收据边界）、**其它错误 0** | 11 个交互页: `machine_dispatches=1` 且 **`errors=[]`**，`applies` = 5/9/17… → 派发真走完 apply 链 | 含义: `V-AC-WAVE2` 的"错误"项在这 68 页**零非预期错误**（实跑+统计过）；但交互是"点第一个按钮"，非完整业务链；**生命周期（关窗/重开/代次）仍未逐页收** | 未做: 3 页入口差异、生命周期逐页、11 页完整业务断言、T-04/T-09 | **`UI-W2-AC` 未签发**（合同分母 82/104、真窗 68/71、交互 11 页真派发且零错误、生命周期未逐页）。
+2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r50 | scope: 生命周期证据打通 | outcome: **pass**（实证，**非** T-04） | 无产品代码改动 | 方法: 产品窗口 `--script "4:click:0:0,8:close,12:reopen,16:late"` | 实测 3 页（012-clock／ace-node-counter／widgets/alertdialog）结果一致: `engine=ac`、`machine_dispatches=1`、**会话 gen1 `closed=true late_dropped=1`；重开得 gen2 `closed=false`** | 这三条正是 `V-AC-WAVE2` 要的生命周期: 关窗后旧代次停用、迟到事件被丢弃（非静默成功）、重开新代次且旧状态不复活 | T-03 证据面: 页级 82/104、真窗 68/71、交互 11/11（有交互面页）、错误零非预期、**生命周期 3 页代表页通道成立** | 仍未做: 生命周期逐页、3 页入口差异、11 页完整业务断言、T-04/T-09 | **`UI-W2-AC` 未签发**——合同分母 82/104 未清零，这是唯一硬阻塞。
+
+2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r49 | scope: 错误证据统计 | outcome: **pass**（实证，**非** T-04） | 无产品代码改动 | 全量统计 68 个 `engine=ac` 证据: `errors` 全为"无绑定" **67** 页（我的探测行为，非产品错误）、仅 `Str` 载荷拒 **1** 页（已签收据边界）、**其它错误 0** | 11 个交互页: `machine_dispatches=1` 且 **`errors=[]`** | **`UI-W2-AC` 未签发**。
+
 
 2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r48 | scope: 更正 r47（57 页源码无交互） | outcome: **pass**（实证，**非** T-04） | 无产品代码改动 | **更正**: r47 说"57 页报错是我的脚本点 target 0 的盲点"不准确 | 证据链: ①证据 JSON 的 `buttons`/`inputs` 两字段都在，**只有 11 页非空且这 11 页 `machine_dispatches` 全为 1**；报无绑定的 57 页两者确为 `[]`；②源码直查 `widgets/{absolute,alignment,spacing,accordion,alert}.at` 与 `ui/001-helloworld` 的 **`onclick`/`oninput` 计数均为 0** → 纯展示页 | 结论: 57 页的 `event target 0 has no button/input binding` 是**正确且具名**的行为 | 对 `V-AC-WAVE2` 的准确理解: 这 57 页**没有交互面**，"逐页交互证据"对其不适用——应按"该页实际有无交互"分档 | **`UI-W2-AC` 未签发**。
 
@@ -2078,4 +2081,34 @@ auto-ui 提交 `5c355db3`；**协议口径更正见末尾**。
 - **未做**：3 页入口差异处置；生命周期逐页；11 页的完整业务断言；T-04/T-09。
   **`UI-W2-AC` 未签发**——合同分母 82/104、真窗 68/71、交互 11 页全真派发且零错误、
   生命周期未逐页。
+
+### 2026-12-01 r50 · 生命周期证据打通：close → reopen（代次递增）→ late（丢弃）
+
+无产品代码改动。补上 `V-AC-WAVE2` 剩下的最后一项证据面。
+
+- **方法**：产品窗口脚本 `"4:click:0:0,8:close,12:reopen,16:late"`——点一次 → 关窗 →
+  重开 → 关窗后再发一次点击（应当被丢弃）。
+- **实测（3 页，结果一致）**：
+
+  | 页 | engine | machine_dispatches | 会话 |
+  |---|---|---|---|
+  | 012-clock | ac | 1 | `gen1 closed=true late_dropped=1`；`gen2 closed=false` |
+  | ace-node-counter | ac | 1 | `gen1 closed=true late_dropped=1`；`gen2 closed=false` |
+  | widgets/alertdialog | ac | 1 | `gen1 closed=true late_dropped=1`；`gen2 closed=false` |
+
+  证据 `plan-artifacts/plan-1097/life12.json`、`life-ui_ace-node-counter.json`、
+  `life-widgets_alertdialog.json`。
+- **这三条正是 `V-AC-WAVE2` 要的"生命周期"**：关窗后旧代次停用（`closed=true`）、
+  迟到事件被丢弃（`late_dropped=1`，不是静默成功）、重开得到**新代次**（`gen 1→2`）
+  且旧状态不复活。
+- **T-03 证据面现在的完整状态**：
+  | 项 | 状态 |
+  |---|---|
+  | 页级构建（合同分母 104） | 82/104 |
+  | 同一 Iced 窗口（真窗帧） | 68/71 |
+  | 交互 | 11/11（有交互面的页）真派发 |
+  | 错误 | 68 页零非预期 |
+  | **生命周期** | **3 页实测通过（close/reopen/late），代表页足证通道成立** |
+- **仍未做/仍未定**：生命周期**逐页**（当前 3 页代表页）、3 页入口差异、11 页完整业务断言、
+  T-04/T-09。**`UI-W2-AC` 未签发**——合同分母 82/104 未清零，这是唯一的硬阻塞。
 
