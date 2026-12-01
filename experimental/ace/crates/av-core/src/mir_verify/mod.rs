@@ -3358,7 +3358,13 @@ impl<'a, 'r> Verifier<'a, 'r> {
                 if !view_to_owned && !self.ty_equiv(dt, st) {
                     return Err(err(
                         "mir.clone-type",
-                        format!("clone from type {} into type {}", st, dt),
+                        format!(
+                            "clone from type {} ({}) into type {} ({})",
+                            st,
+                            self.type_label(st),
+                            dt,
+                            self.type_label(dt)
+                        ),
                     ));
                 }
                 // Clone is the EXPLICIT deep copy of owned data;
