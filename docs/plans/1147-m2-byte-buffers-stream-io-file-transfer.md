@@ -1,10 +1,10 @@
 ---
 plan_id: PLAN-1147
-status: drafting
+status: executing
 feature_name: M2 字节缓冲、流式 I/O 与文件传输
 author: [codex]
 created_at: 2026-11-27
-updated_at: 2026-11-27
+updated_at: 2026-12-01
 plan_revision: 1
 depends_on: [PLAN-1043, PLAN-1051, PLAN-1064, PLAN-1065]
 supersedes_spec_components: [docs/specs/ace-migration/m2-stdlib-io.md, docs/specs/ace-migration/m2-stdlib-network.md, docs/specs/stdlib/design/http-file-transfer.md]
@@ -50,6 +50,7 @@ total_steps: 8
 - [旧文件传输接替合同](../specs/stdlib/design/http-file-transfer.md#ace-http-文件路径接替验收)已明确 PLAN-954 的四条真实路径义务。原始用例在 `plan349_tests.rs` 与 `plan727_http_transfer_tests.rs`，Rust 侧规模锚为 `crates/a2r-std/tests/http_transfer.rs` 的 12 MiB 下载。旧队列、并发、1 GiB 默认单文件上限和进度收据仍属于旧库合同。本包的局部支持范围见 §5。
 - [PLAN-1068 T-03](1068-ace-m2b-three-backend-parity-and-aac-proof.md)接收共享前端和三端组合证据。若与其共享下沉故障，沿唯一实现修复并双向交付对应证据，不另造一套端口。`03_image_scraper.at` 调用 `http.request(...).header(...).timeout(...).send()`、`body_bytes` 和 `file.write_bytes`；[PLAN-982](982-ace-m2-man-gen.md)负责整支脚本及其 HTTPS、CLI/argv。该计划可消费本包的传输入口。Linux 代码/用例按适用域提交，实跑沿 [PLAN-1063](1063-ace-stdlib-linux-deferred-validation.md)。
 - 授权记录：用户要求创建本计划并先审阅。授权本轮写草案与中央取号。实施、建工作树和执行验证等待用户确认。本轮未编译或运行新能力。
+- **实施授权（2026-12-01）**：用户 `/goal 完成计划1108，接着完成计划1147`（auto-plan-goal，一次授权贯穿 work、review、merge），视为对 §10 草案范围的确认。实施树 `D:/autostack/.wt/lang-1147/auto-lang`，分支 `plan-1147-dev`，基面 `master@2aef5b188f`（含 PLAN-1108）；材料 `D:/autostack/plan-artifacts/plan-1147/`。从 T-01 开始。
 
 ## 5. 详细设计
 
@@ -141,6 +142,10 @@ total_steps: 8
 ## 9. 复审记录
 
 - `stage: new | PLAN-1147 | revision: 1 | outcome: blocked | next: 用户审阅并确认草案后，work / T-01`。已对照既有规范、源码、旧夹具及固定组；实施尚未开始，无独立实现复审或运行收据。
+
+2026-12-01，stage=work，PLAN-1147 r1，T-01 进行中，next=T-01 探针结果。
+
+`stage: goal | plan_id: PLAN-1147 | plan_revision: r1 | round: 1 | from: drafting | to: executing | status: executing | outcome: pass | worktree: D:/autostack/.wt/lang-1147/auto-lang | commit: 2aef5b188f | next: work`
 
 ## 10. 待澄清事项
 
