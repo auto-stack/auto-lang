@@ -4600,6 +4600,25 @@ mod tests {
         }
     }
 
+    #[test]
+    fn auto_packages_distinguishes_list_iteration_from_named_range_bounds() {
+        let source = input(
+            "app",
+            "main",
+            "fn main() int {\nvar total = 0\nlet count = 3\nlet values = [10, 20]\nfor i in 0..count { total = total + i }\nfor value in values { total = total + value }\nreturn total\n}",
+        );
+        let caps = [PACKAGES_CAPABILITY.to_owned()];
+        let bound = bind_packages_auto(
+            &[source],
+            "app::main",
+            &caps,
+            FrontBudget::WORK_OWNED_64MIB,
+        )
+        .unwrap();
+        let resolved = crate::source::adapter::resolve_auto_package(&bound.program, &caps).unwrap();
+        crate::source::typecheck_with(&resolved, crate::source::SourceProfile::Auto).unwrap();
+    }
+
     /// PLAN-1150: the shell host catalog takes part in the package face only
     /// when the embedder requested `shell.host/1`. Its callees are bare,
     /// ordinary-looking names, so with the capability off an undefined
