@@ -501,7 +501,10 @@ fn literal_type(src List<List<int>>, ast List<List<int>>, row int, node_kind Str
 fn value_wrapper(node_kind Str) bool {
     let expression = node_kind == "expr" || node_kind == "atom-expr" || node_kind == "unary-expr" || node_kind == "postfix-expr" || node_kind == "int-literal"
     let condition = node_kind == "condition-expr" || node_kind == "condition-atom" || node_kind == "condition-unary" || node_kind == "condition-postfix" || node_kind == "if-cond"
-    return expression || condition || node_kind == "expr-stmt" || node_kind == "return-stmt" || node_kind == "stmt"
+    // PLAN-1153 wraps a conditional arm's value in `age-if-value`; the
+    // wrapper carries no lane of its own, its child does.
+    let arm = node_kind == "age-if-value"
+    return expression || condition || arm || node_kind == "expr-stmt" || node_kind == "return-stmt" || node_kind == "stmt"
 }
 
 fn matching_operator(node_kind Str) bool {
@@ -589,6 +592,11 @@ fn conditional_value(pg List<int>, ast List<List<int>>, links List<List<int>>, f
 // A conditional list element (`[if c { v }]`) parses as an else-less shared
 // conditional value, which is no value of its own and stays untyped; the
 // element's lane is the guarded value's lane.
+// A conditional list element (`[if c { v }]`) parses as an else-less shared
+// conditional value, which is no value of its own and stays untyped; the
+// element's lane is the guarded value's lane. The guarded value's role is
+// `age-if-value` on the current grammar (PLAN-1153 renamed the arm's value
+// role); `value` is kept for the older spelling.
 fn conditional_element_lane(pg List<int>, ast List<List<int>>, links List<List<int>>, facts List<List<int>>, expr int) int {
     var node = expr
     var guard = 0
@@ -598,9 +606,11 @@ fn conditional_element_lane(pg List<int>, ast List<List<int>>, links List<List<i
             if (child_with_kind(pg, ast, links, node, "age-if-else") >= 0) { return paged_get(facts, node) }
             let then_row = child_with_role(pg, ast, links, node, "then")
             if (then_row < 0) { return 0 }
-            let value = child_with_role(pg, ast, links, then_row, "value")
-            if (value < 0) { return 0 }
-            return paged_get(facts, value)
+            let value = child_with_role(pg, ast, links, then_row, "age-if-value")
+            if (value >= 0) { return paged_get(facts, value) }
+            let older = child_with_role(pg, ast, links, then_row, "value")
+            if (older < 0) { return 0 }
+            return paged_get(facts, older)
         }
         node = first_child(links, node)
         guard = guard + 1
