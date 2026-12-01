@@ -2182,7 +2182,11 @@ pub(crate) fn project_packages_front_with_widget_lists(
                             attr.key.as_str(),
                         ) {
                             return Err(vec![crate::source::age_h0::text_diag(
-                                "source.age.scene-attr",
+                                if crate::source::age_resources::is_opaque_pbr_row(&scene.kind) {
+                                    "source.age.pbr-unsupported"
+                                } else {
+                                    "source.age.scene-attr"
+                                },
                                 format!("`{}` does not apply to `{}`", attr.key, scene.kind),
                                 attr.span,
                             )]);
@@ -2311,6 +2315,16 @@ pub(crate) fn project_packages_front_with_widget_lists(
                                 // 不伪造值类型，也不降级成函数（目标声明决定其类型）。
                             }
                             AttrValueKind::TileMapScalar => {}
+                            AttrValueKind::PbrMaterialRef => {}
+                            AttrValueKind::PbrFloat | AttrValueKind::PbrVec3 | AttrValueKind::PbrIndex => {
+                                let evaluators = crate::source::age_package::pbr_scene_value_functions(
+                                    &node, node_index, state_instances, scene, attr, kind, &name,
+                                )?;
+                                for (value, function) in evaluators {
+                                    scene_fns.push(value);
+                                    items.push(crate::source::ast::Item::Fn(function));
+                                }
+                            }
                             AttrValueKind::SceneAssetSelection
                                 if !matches!(&attr.value.kind, crate::source::ast::ExprKind::StrLit(_)) =>
                             {
@@ -2342,6 +2356,7 @@ pub(crate) fn project_packages_front_with_widget_lists(
                                                     component: is_tuple.then_some(ci),
                                                     fn_name: f.name.name.clone(),
                                                     params: f.params.len(),
+                                                    pbr_instance: None,
                                                 },
                                             );
                                         }

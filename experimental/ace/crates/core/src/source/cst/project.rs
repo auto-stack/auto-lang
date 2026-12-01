@@ -6148,7 +6148,19 @@ impl<'a> Engine<'a> {
                                 span: self.cx.span_of(a),
                             });
                         }
-                        if !is_view_3d && kind == "model3d"
+                        if !is_view_3d && (crate::source::age_resources::is_opaque_pbr_row(&kind)
+                            || (kind == "model3d" && attrs.iter().any(|attr| attr.key == "pbr")))
+                        {
+                            let span = self.cx.span_of(kind_leaf);
+                            self.cx.reject(span, move || {
+                                Diagnostic::new(
+                                    Stage::Text,
+                                    "source.age.pbr-exit",
+                                    "opaque PBR requires a view-3d exit",
+                                    span,
+                                )
+                            });
+                        } else if !is_view_3d && kind == "model3d"
                             && attrs.iter().any(|attr| matches!(attr.key.as_str(), "asset" | "instance"))
                         {
                             let span = self.cx.span_of(kind_leaf);

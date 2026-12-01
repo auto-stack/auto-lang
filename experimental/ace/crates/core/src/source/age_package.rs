@@ -33,6 +33,8 @@ use crate::atom_text::{Diagnostic, Span};
 use crate::verify::CheckedModule;
 
 mod live_view;
+mod pbr;
+pub(crate) use pbr::pbr_scene_value_functions;
 pub(crate) mod text_input;
 pub(crate) mod widget_lists;
 mod widget_runtime;
@@ -278,6 +280,8 @@ pub struct AgeSceneValueFn {
     /// 形参数。`>0` = 参数化行（引用 node 参数），AV 观察通道**不执行**、
     /// 具名跳过（不猜实参、不填默认值）。
     pub params: usize,
+    /// PBR state-bound values have one checked evaluator per AV instance.
+    pub pbr_instance: Option<usize>,
 }
 
 /// 一个 node 的 **view 出口**（M1：一个 node 恰有一个出口）。
@@ -535,6 +539,9 @@ pub enum AgeSceneElement {
     TileMap(AgeTileMapProjection),
     /// A checked selection of a named node in a static scene asset.
     SceneAsset(AgeSceneAssetProjection),
+    PbrMaterial,
+    PbrDirectionalLight,
+    PbrDirectionalSet,
     /// 冻结 3D 叶（`cylinder3d` / `model3d` / `group3d`）。
     Element3d,
     /// 作者定义的 AGE node 实例化，已解析到声明模块。
@@ -565,6 +572,7 @@ pub struct AgeSceneAssetProjection {
     pub instance: String,
     pub instance_span: Span,
     pub has_position: bool,
+    pub pbr_material: Option<String>,
 }
 
 /// 一个场景属性的 CPU 已解析值。
@@ -5966,7 +5974,17 @@ fn hidden_fn_scene_value(
             span: p.span,
         });
     }
-    Some(FnItem {
+    Some(typed_scene_fn(name, expr, span, params, ret))
+}
+
+fn typed_scene_fn(
+    name: &str,
+    expr: &Expr,
+    span: Span,
+    params: Vec<crate::source::ast::Param>,
+    ret: TypeRef,
+) -> FnItem {
+    FnItem {
         name: Ident {
             name: name.to_string(),
             span,
@@ -5987,7 +6005,7 @@ fn hidden_fn_scene_value(
         script: false,
         proto: false,
         test_attribute: None,
-    })
+    }
 }
 
 /// 场景属性值的类型（按语法形状；不是推断引擎）。
@@ -6075,6 +6093,8 @@ fn resolve_scene_elements(
     let mut out: std::collections::BTreeMap<(String, String), Vec<AgeSceneElement>> =
         std::collections::BTreeMap::new();
     for comp in packaged {
+        pbr::check_profile(&comp.node.view.scene_components, capabilities)
+            .map_err(|diagnostic| vec![diagnostic])?;
         let mut rows: Vec<AgeSceneElement> = Vec::new();
         for row in &comp.node.view.scene_components {
             let element = if row.kind == "shape2d" {
@@ -6096,8 +6116,14 @@ fn resolve_scene_elements(
                     )]);
                 }
                 AgeSceneElement::TileMap(resolve_tilemap_projection(row, &comp.node.fields)?)
+            } else if row.kind == "pbrMaterial" {
+                AgeSceneElement::PbrMaterial
+            } else if row.kind == "directionalLight" {
+                AgeSceneElement::PbrDirectionalLight
+            } else if row.kind == "directionalSet" {
+                AgeSceneElement::PbrDirectionalSet
             } else if row.kind == "model3d"
-                && row.attrs.iter().any(|attr| matches!(attr.key.as_str(), "asset" | "instance"))
+                && row.attrs.iter().any(|attr| matches!(attr.key.as_str(), "asset" | "instance" | "pbr"))
             {
                 if !capabilities.iter().any(|cap| cap == super::age_resources::CAP_AGE3D_SCENE_ASSET) {
                     return Err(vec![text_diag(
@@ -6165,6 +6191,7 @@ fn resolve_scene_asset_projection(
     let mut instance = None;
     let mut has_asset = false;
     let mut has_position = false;
+    let mut pbr_material = None;
     for attr in &row.attrs {
         match attr.key.as_str() {
             "asset" if !has_asset => has_asset = true,
@@ -6185,6 +6212,12 @@ fn resolve_scene_asset_projection(
                 }
                 has_position = true;
             }
+            "pbr" if pbr_material.is_none() => {
+                let ExprKind::Var(id) = &attr.value.kind else {
+                    return Err(text_diag("source.age.pbr-material", "pbr must name a material row", attr.value.span));
+                };
+                pbr_material = Some(id.name.clone());
+            }
             other => {
                 return Err(text_diag(
                     "source.age.scene-asset-attr",
@@ -6199,6 +6232,7 @@ fn resolve_scene_asset_projection(
             instance,
             instance_span,
             has_position,
+            pbr_material,
         }),
         _ => Err(text_diag(
             "source.age.scene-asset-attr",

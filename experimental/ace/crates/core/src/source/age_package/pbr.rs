@@ -1,0 +1,181 @@
+use super::{typed_scene_fn, AgeSceneValueFn};
+use crate::atom_text::Diagnostic;
+use crate::source::age_component::{
+    rename_expr, ComponentNode, ComponentSceneAttr, ComponentSceneInstance, FieldBinding,
+};
+use crate::source::age_h0::text_diag;
+use crate::source::age_resources::{
+    is_opaque_pbr_row, AttrValueKind, CAP_AGE3D_OPAQUE_PBR, MAX_PBR_LIGHTS, MAX_PBR_MATERIALS,
+};
+use crate::source::ast::{ExprKind, FnItem, TypeRef, TypeWord};
+use std::collections::BTreeSet;
+
+pub(crate) fn pbr_scene_value_functions(
+    node: &ComponentNode,
+    node_index: usize,
+    instances: usize,
+    row: &ComponentSceneInstance,
+    attr: &ComponentSceneAttr,
+    kind: AttrValueKind,
+    name: &str,
+) -> Result<Vec<(AgeSceneValueFn, FnItem)>, Vec<Diagnostic>> {
+    let values = match (kind, &attr.value.kind) {
+        (AttrValueKind::PbrVec3, ExprKind::TupleLit(parts)) if parts.len() == 3 => parts
+            .iter()
+            .enumerate()
+            .map(|(i, expr)| (Some(i), expr))
+            .collect(),
+        (AttrValueKind::PbrVec3, _) => {
+            return Err(vec![text_diag(
+                "source.age.pbr-value",
+                format!("`{}` requires three Float expressions", attr.key),
+                attr.value.span,
+            )])
+        }
+        _ => vec![(None, &attr.value)],
+    };
+    let ty = if kind == AttrValueKind::PbrIndex {
+        TypeWord::I32
+    } else {
+        TypeWord::Float
+    };
+    let mut evaluators = Vec::new();
+    for instance in 0..instances {
+        let binding = FieldBinding::state_at(node_index, instance, node);
+        for &(component, value) in &values {
+            let value = rename_expr(value, binding, &node.fields)?;
+            let fn_name = format!("{name}_pbr_{instance}_{}", component.unwrap_or(0));
+            let function = typed_scene_fn(
+                &fn_name,
+                &value,
+                value.span,
+                Vec::new(),
+                TypeRef::Builtin(ty),
+            );
+            evaluators.push((
+                AgeSceneValueFn {
+                    row: row.name.clone(),
+                    attr: attr.key.clone(),
+                    component,
+                    fn_name,
+                    params: 0,
+                    pbr_instance: Some(instance),
+                },
+                function,
+            ));
+        }
+    }
+    Ok(evaluators)
+}
+
+/// Validate the topology in the shared front door, before any host sees it.
+pub(super) fn check_profile(
+    rows: &[ComponentSceneInstance],
+    capabilities: &[String],
+) -> Result<(), Diagnostic> {
+    let Some(profile) = rows.iter().find(|row| {
+        is_opaque_pbr_row(&row.kind)
+            || (row.kind == "model3d" && row.attrs.iter().any(|attr| attr.key == "pbr"))
+    }) else {
+        return Ok(());
+    };
+    let diagnostic = |row: &ComponentSceneInstance, detail: &str| {
+        text_diag("source.age.pbr-unsupported", detail, row.span)
+    };
+    if !capabilities.iter().any(|cap| cap == CAP_AGE3D_OPAQUE_PBR) {
+        return Err(text_diag(
+            "source.age.pbr-capability",
+            "opaque PBR requires age3d.opaque-pbr.v1",
+            profile.span,
+        ));
+    }
+    let materials: BTreeSet<_> = rows
+        .iter()
+        .filter(|row| row.kind == "pbrMaterial")
+        .map(|row| row.name.as_str())
+        .collect();
+    if materials.len() > MAX_PBR_MATERIALS {
+        return Err(text_diag(
+            "source.age.pbr-budget",
+            "opaque PBR material count exceeds its budget",
+            profile.span,
+        ));
+    }
+    let mut names = BTreeSet::new();
+    let mut lights = 0;
+    let mut set = false;
+    let mut models = 0;
+    for row in rows {
+        if !names.insert(row.name.as_str()) {
+            return Err(diagnostic(row, "PBR scene row names must be unique"));
+        }
+        let required: &[_] = match row.kind.as_str() {
+            "pbrMaterial" => &["base_color_linear", "metallic", "roughness", "emissive"],
+            "directionalLight" => {
+                lights += 1;
+                if lights > MAX_PBR_LIGHTS {
+                    return Err(diagnostic(row, "unsupported fifth directional light"));
+                }
+                &["direction", "color", "energy"]
+            }
+            "directionalSet" => {
+                if std::mem::replace(&mut set, true) {
+                    return Err(diagnostic(
+                        row,
+                        "unsupported multiple directional sets or shadow casters",
+                    ));
+                }
+                &["ambient", "eye"]
+            }
+            "model3d" => {
+                models += 1;
+                let Some(material) = row.attrs.iter().find(|attr| attr.key == "pbr") else {
+                    return Err(text_diag(
+                        "source.age.pbr-material",
+                        "model3d in a PBR scene requires a material binding",
+                        row.span,
+                    ));
+                };
+                if !matches!(&material.value.kind, ExprKind::Var(id) if materials.contains(id.name.as_str()))
+                {
+                    return Err(text_diag(
+                        "source.age.pbr-material",
+                        "pbr must bind a declared pbrMaterial row",
+                        material.value.span,
+                    ));
+                }
+                &["asset", "instance"]
+            }
+            _ => {
+                return Err(diagnostic(
+                    row,
+                    "opaque PBR requires static scene asset rows",
+                ))
+            }
+        };
+        let mut attributes = BTreeSet::new();
+        for attr in &row.attrs {
+            if !attributes.insert(attr.key.as_str()) {
+                return Err(text_diag(
+                    "source.age.pbr-unsupported",
+                    "unsupported repeated PBR attribute or shadow caster",
+                    attr.span,
+                ));
+            }
+        }
+        if let Some(missing) = required.iter().find(|key| !attributes.contains(**key)) {
+            return Err(text_diag(
+                "source.age.pbr-field",
+                format!("`{}` requires `{missing}`", row.name),
+                row.span,
+            ));
+        }
+    }
+    if !set || lights == 0 || models == 0 {
+        return Err(diagnostic(
+            profile,
+            "opaque PBR requires one directionalSet, one to four lights and at least one model",
+        ));
+    }
+    Ok(())
+}

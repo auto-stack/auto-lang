@@ -24,9 +24,11 @@ use ace_core::source::age_package::{
 };
 
 mod live_view;
+mod opaque_pbr;
 mod scene_asset;
 mod tilemap;
 pub use scene_asset::{observe_scene_asset_rows, ObservedSceneAssetRow};
+pub use opaque_pbr::{observe_opaque_pbr, ObservedDirectionalLight, ObservedOpaquePbr, ObservedPbrMaterial};
 pub use tilemap::{observe_tilemap_rows, ObservedTileMapRow};
 pub mod live_session;
 pub use live_view::{WidgetElement, WidgetEvent, WidgetTimer, WidgetViewItem};
@@ -301,6 +303,9 @@ fn observe_scene_values(
 ) -> Result<Vec<ObservedSceneValue>, String> {
     let mut out = Vec::new();
     for f in &c.scene_values {
+        if f.pbr_instance.is_some_and(|instance| instance != 0) {
+            continue;
+        }
         // The versioned scene asset projection consumes the typed node label.
         if f.attr == "instance" && c.scene.iter().any(|row| {
             f.row == row.name && matches!(row.element, ace_core::source::age_package::AgeSceneElement::SceneAsset(_))

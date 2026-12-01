@@ -27,6 +27,9 @@ pub const TILE_MAP_PORT: &str = "TileMapAsset";
 pub const CAP_AGE3D_SCENE_ASSET: &str = "age3d.scene-asset.v1";
 pub const SCENE_ASSET_LOAD_SYMBOL: &str = "age.scene3d.load.v1";
 pub const SCENE_ASSET_PORT: &str = "SceneAsset";
+pub const CAP_AGE3D_OPAQUE_PBR: &str = "age3d.opaque-pbr.v1";
+pub const MAX_PBR_LIGHTS: usize = 4;
+pub const MAX_PBR_MATERIALS: usize = 512;
 
 /// 一条 AGE 资源服务声明。
 #[derive(Clone, Copy, Debug)]
@@ -451,7 +454,9 @@ pub const AGE_GEOMETRY_KINDS: &[&str] = &["circle", "quad"];
 /// `view-3d` 的**冻结叶种类**（AGE 规范：3D 叶是 `cylinder3d` / `model3d` /
 /// `group3d`，**不是** `shape3d`——2D 的 kind 符号表与 3D 的叶种类是两套东西，
 /// 不能互相套用）。
-pub const AGE_3D_ELEMENT_KINDS: &[&str] = &["cylinder3d", "model3d", "group3d"];
+pub const AGE_3D_ELEMENT_KINDS: &[&str] = &[
+    "cylinder3d", "model3d", "group3d", "pbrMaterial", "directionalLight", "directionalSet",
+];
 
 /// 属性名的**值类别**（决定该怎么校验它，而不是猜一个值类型）。
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -469,6 +474,10 @@ pub enum AttrValueKind {
     /// A tile-map scalar projected by the package binder.
     TileMapScalar,
     SceneAssetSelection,
+    PbrFloat,
+    PbrVec3,
+    PbrIndex,
+    PbrMaterialRef,
 }
 
 /// PLAN-981（G1）：`layer:` 的唯一冻结值拼写。
@@ -500,10 +509,30 @@ pub fn attr_value_kind(key: &str) -> Option<AttrValueKind> {
 
 /// Classify tile-map keys along the same scene-column path as other leaves.
 pub fn scene_attr_value_kind(element: &str, key: &str) -> Option<AttrValueKind> {
+    use AttrValueKind::{PbrFloat, PbrIndex, PbrMaterialRef, PbrVec3};
+    match element {
+        "pbrMaterial" => return match key {
+            "base_color_linear" | "emissive" => Some(PbrVec3),
+            "alpha" | "metallic" | "roughness" => Some(PbrFloat),
+            _ => None,
+        },
+        "directionalLight" => return match key {
+            "direction" | "color" => Some(PbrVec3),
+            "energy" => Some(PbrFloat),
+            _ => None,
+        },
+        "directionalSet" => return match key {
+            "ambient" | "eye" => Some(PbrVec3),
+            "shadow_caster" => Some(PbrIndex),
+            _ => None,
+        },
+        _ => {}
+    }
     if element == "model3d" {
         match key {
             "asset" => return Some(AttrValueKind::ResourceRef),
             "instance" => return Some(AttrValueKind::SceneAssetSelection),
+            "pbr" => return Some(PbrMaterialRef),
             _ => {}
         }
     }
@@ -515,6 +544,10 @@ pub fn scene_attr_value_kind(element: &str, key: &str) -> Option<AttrValueKind> 
         "layer" | "order" | "camera_x" => Some(AttrValueKind::TileMapScalar),
         _ => None,
     }
+}
+
+pub fn is_opaque_pbr_row(kind: &str) -> bool {
+    matches!(kind, "pbrMaterial" | "directionalLight" | "directionalSet")
 }
 
 /// 该 3D 叶种类拼写是否合法（`cylinder3d`/`model3d`/`group3d`）。
@@ -534,7 +567,7 @@ pub fn is_3d_element(kind: &str) -> bool {
 /// 实测确认。故现在只有 `shape2d` 与冻结 3D 元素走本表；组件实例一律放行，
 /// 其参数类型由 `check_scene_resource_refs` 按**端口**校验（`tint` 等）。
 pub fn attr_applies_to(element: &str, key: &str) -> bool {
-    if element == "tilemap" {
+    if element == "tilemap" || is_opaque_pbr_row(element) {
         return scene_attr_value_kind(element, key).is_some();
     }
     let is_2d_leaf = element == "shape2d";
@@ -545,7 +578,7 @@ pub fn attr_applies_to(element: &str, key: &str) -> bool {
     }
     match key {
         "kind" => is_2d_leaf,
-        "asset" | "instance" => element == "model3d",
+        "asset" | "instance" | "pbr" => element == "model3d",
         // 3D 专属
         "yaw" | "pitch" | "model" | "scale" => is_3d,
         // 2D 专属（`image`/`frame`/`flip`/`layer` 是 2D 作者面属性，不进 3D）

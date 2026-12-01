@@ -410,6 +410,8 @@ mod plan1101_platformer3d_av;
 mod plan099_tilemap;
 #[path = "cases/plan100_scene_asset.rs"]
 mod plan100_scene_asset;
+#[path = "cases/plan101_opaque_pbr.rs"]
+mod plan101_opaque_pbr;
 
 #[path = "cases/io_seam_1147.rs"]
 mod io_seam_1147;

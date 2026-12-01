@@ -17,6 +17,7 @@ pub struct ObservedSceneAssetRow {
     pub instance: String,
     pub instance_span: Span,
     pub position: [f32; 3],
+    pub pbr_material: Option<String>,
 }
 
 pub fn observe_scene_asset_rows(
@@ -128,6 +129,7 @@ pub fn observe_scene_asset_rows(
                 instance,
                 instance_span: selection.instance_span,
                 position,
+                pbr_material: selection.pbr_material.clone(),
             })
         })
         .collect()
