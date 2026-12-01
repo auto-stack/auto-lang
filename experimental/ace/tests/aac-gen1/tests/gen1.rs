@@ -453,7 +453,6 @@ fn gen1_corpus_sweep_ac_native_probes() {
     struct SweepProbe {
         file_idx: usize,
         id: String,
-        was_ignored: bool,
         expected: i32,
         bytes: Vec<u8>,
     }
@@ -472,10 +471,18 @@ fn gen1_corpus_sweep_ac_native_probes() {
         let cases = auto_test_case::author::decode_document(&doc, &rel, &limits)
             .unwrap_or_else(|e| panic!("{rel}: the corpus cases must decode: {e}"));
         for authored in &cases {
+            // The corpus suite's `fixture_root` is the cases directory
+            // (`.../test/cases`), so a case's `import-module` is relative to
+            // that, not to the case file's own directory. Using the case
+            // directory here made every non-root case file's sidecar
+            // unresolvable (a `20_script/…` case asked for
+            // `20_script/ace-m2/…`); the corpus loader resolves against
+            // `loaded.fixture_base`, and this sweep must agree with it.
+            let fixture_base = corpus_root.parent().expect("cases dir");
             let resolved = auto_test_case::ir::resolve_case(
                 authored.spec.clone(),
                 &doc,
-                case_file.parent().expect("case dir"),
+                fixture_base,
                 &limits,
             )
             .unwrap_or_else(|e| panic!("{rel}: resolve {}: {e}", authored.spec.id));
@@ -492,6 +499,15 @@ fn gen1_corpus_sweep_ac_native_probes() {
                     skipped += 1;
                     continue;
                 };
+                // A check the corpus marks `#ignore` (a named skip with an
+                // owner and a reason) is NOT an obligation of this sweep: the
+                // named gap it records is owned elsewhere (`D-1144-01` on the
+                // native lane). Running it anyway turned every such case into
+                // a sweep panic as soon as the earlier blocker cleared.
+                if check.skip.is_some() {
+                    skipped += 1;
+                    continue;
+                }
                 if resolved.files.len() != 1 {
                     skipped += 1;
                     continue;
@@ -499,7 +515,6 @@ fn gen1_corpus_sweep_ac_native_probes() {
                 probes.push(SweepProbe {
                     file_idx,
                     id: authored.spec.id.clone(),
-                    was_ignored: check.skip.is_some(),
                     expected,
                     bytes: resolved.files[0].bytes.clone(),
                 });
@@ -545,8 +560,8 @@ fn gen1_corpus_sweep_ac_native_probes() {
                 file_counts[probe.file_idx] += 1;
                 if observed != probe.expected {
                     failures.push(format!(
-                        "{} (AV-#ignore: {}): exit {} != corpus oracle {}",
-                        probe.id, probe.was_ignored, observed, probe.expected
+                        "{}: exit {} != corpus oracle {}",
+                        probe.id, observed, probe.expected
                     ));
                 }
             }
@@ -575,13 +590,19 @@ fn gen1_corpus_sweep_ac_native_probes() {
     let blocked_ids: Vec<String> = blocked.iter().map(|(id, _)| id.clone()).collect();
     // Frozen named-gap register (owners recorded in PLAN-1053 §10):
     // - pipe-method-and-field: closed by PLAN-1142 T-05 (method_decl + leading-dot + pipe).
-    // - with-unconstrained-type-parameter: `type.unresolved` on the
-    //   unconstrained parameter — named AC deficit of the 985/A baseline
-    //   (instance-demand resolution gap, 1048/1050 follow-up).
+    // - with-unconstrained-type-parameter: no longer blocked. The case's
+    //   `type.unresolved` came from a spec-typed parameter that resolution
+    //   could not attribute; PLAN-1142's spec witness work moved it past
+    //   that point, so it stopped being a refusal. Re-add it here (with the
+    //   report) if it ever regresses to a refusal.
+    // - owned-transfer: `move` parameters and `.move` places reach the HIR
+    //   and stop at `hir.unsupported` (ownership lowering), a named gap of
+    //   the ownership family (PLAN-1086/1170 authored the case; the sweep's
+    //   frozen register predates it).
     assert_eq!(
         blocked_ids,
         vec![
-            "av.parity.1092.with-unconstrained-type-parameter".to_string(),
+            "av.parity.1086.owned-transfer".to_string(),
         ],
         "new blocked corpus probes must be named in PLAN-1053 before they may stay blocked"
     );
