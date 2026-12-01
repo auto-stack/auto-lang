@@ -20,6 +20,7 @@ use super::resolve::VT;
 pub const CAP_AGE2D_RESOURCE: &str = "age2d.resource";
 /// 3D 资源服务的能力键（与 2D 分开：3D 资源有独立的 GLB 身份规则）。
 pub const CAP_AGE3D_RESOURCE: &str = "age3d.resource";
+pub const MODEL3D_GLB_SYMBOL: &str = "age.model3d.glb.v1";
 /// Admission of a content-addressed tile map through the AGE asset host.
 pub const CAP_AGE2D_TILEMAP: &str = "age2d.tilemap.v1";
 pub const TILE_MAP_LOAD_SYMBOL: &str = "age.map2d.load.v1";
@@ -160,7 +161,7 @@ pub const AGE_RESOURCE_OPS: &[AgeResourceOp] = &[
     // 3D：静态平色 GLB。参数是**文件路径**（字符串），身份由内容决定。
     AgeResourceOp {
         callee: "model3d.glb",
-        symbol: "age.model3d.glb.v1",
+        symbol: MODEL3D_GLB_SYMBOL,
         params: P_STR,
         result_port: "Model3D",
         capability: CAP_AGE3D_RESOURCE,

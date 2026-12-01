@@ -255,7 +255,7 @@ Dyn 节点或文本视图**，lowering 不需要再做类型桥：
 
 ### 5.1 AGE 资源身份与初始化顺序（PLAN-1102）
 
-图形宿主接收受检的 `age.map2d.load.v1` 与 `age.scene3d.load.v1`。
+图形宿主接收受检的 `age.map2d.load.v1`、`age.scene3d.load.v1` 与 `age.model3d.glb.v1`。
 资源路径的授权、格式、上限与内容身份由同一 AGE 图形宿主判定。AC 的
 state-root 接收各自的名义 record，字段为 SHA-256 与资源字节长。
 
@@ -292,6 +292,11 @@ MAP 的普通作者图形函数可由 `graphics_hook` 绑定到机器回调。�
 token 世代及实机算法仍由同一图形宿主判定。回调读取本 Tick 的候选地图，
 其移动和绘制效果在 GPU 准入与机器事务都成功后一起发布。没有显式
 `Life.Tick` 的源码也走同一候选事务，由宿主触发作者回调。
+
+`ac.host.table/4` 保留前三版服务的编号和帧，追加 `model3d.glb` 的
+`(str) → Model3D`。它按同一身份帧返回原 GLB 内容的 SHA-256 和字节长度。
+Gallery 静态模型的路径相对于源码闭包解析，约束在同一生成产品内。渲染
+器与 AC 资源宿主共用通过原 GLB 准入的几何数据。
 
 ## 6. 阶段与计划拆分
 

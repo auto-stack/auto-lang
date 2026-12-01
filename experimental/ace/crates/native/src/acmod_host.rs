@@ -21,12 +21,16 @@ pub const TABLE_ABI: u32 = 1;
 pub const ASSET_TABLE_ABI: u32 = 2;
 /// Adds the typed 2D graphics frame, keeping both earlier catalog prefixes.
 pub const GRAPHICS_TABLE_ABI: u32 = 3;
+/// Adds the typed Model3D GLB content identity to the existing catalog.
+pub const MODEL_TABLE_ABI: u32 = 4;
 /// The frozen v1 prefix. Extending the catalog cannot change this count.
 pub const LEGACY_SERVICE_COUNT: u32 = 27;
 pub const ASSET_SERVICE_COUNT: u32 = 29;
+pub const GRAPHICS_SERVICE_COUNT: u32 = 44;
 pub const LEGACY_TABLE_ABI_NAME: &str = "ac.host.table/1";
 pub const ASSET_TABLE_ABI_NAME: &str = "ac.host.table/2";
 pub const GRAPHICS_TABLE_ABI_NAME: &str = "ac.host.table/3";
+pub const MODEL_TABLE_ABI_NAME: &str = "ac.host.table/4";
 /// One binding per instance. An AGE resource initializer needs it before init.
 pub const BIND_SYMBOL: &str = "acmod.host.bind.v1";
 /// The entry's answer when the attempt suspended (rolled back, replayable).
@@ -416,6 +420,14 @@ pub const SERVICES: &[ServiceSpec] = &[
         "(i32,str,i32,i32)->i32",
         "age2d.sprite",
     ),
+    s(
+        ace_core::source::age_resources::MODEL3D_GLB_SYMBOL,
+        "(str)->Model3D",
+        ace_core::source::age_resources::CAP_AGE3D_RESOURCE,
+        false,
+        false,
+        Shape::AssetIdentity { port: "Model3D" },
+    ),
 ];
 
 const fn graphics(
@@ -546,6 +558,16 @@ impl HostTable {
     ) -> Self {
         Self {
             abi: GRAPHICS_TABLE_ABI,
+            ..Self::new(GRAPHICS_SERVICE_COUNT, ctx, call)
+        }
+    }
+
+    pub fn with_model_assets(
+        ctx: i64,
+        call: unsafe extern "system" fn(i64, u32, u32, *mut HostFrame) -> i32,
+    ) -> Self {
+        Self {
+            abi: MODEL_TABLE_ABI,
             ..Self::new(SERVICES.len() as u32, ctx, call)
         }
     }
@@ -578,10 +600,12 @@ impl Profile {
     }
 
     pub fn table_contract(&self) -> (u32, u32, &'static str) {
-        if self.uses_graphics() {
+        if self.services.iter().any(|&id| id >= GRAPHICS_SERVICE_COUNT) {
+            (MODEL_TABLE_ABI, SERVICES.len() as u32, MODEL_TABLE_ABI_NAME)
+        } else if self.uses_graphics() {
             (
                 GRAPHICS_TABLE_ABI,
-                SERVICES.len() as u32,
+                GRAPHICS_SERVICE_COUNT,
                 GRAPHICS_TABLE_ABI_NAME,
             )
         } else if self.uses_assets() {

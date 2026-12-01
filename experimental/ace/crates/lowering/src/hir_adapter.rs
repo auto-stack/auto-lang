@@ -1765,6 +1765,18 @@ pub fn lower_checked_owned_with_init(
     Ok(out)
 }
 
+/// Lower the AC state-root package with its file-identity host imports.
+pub fn lower_checked_ac_package_with_init(
+    checked: &CheckedModule,
+    entry_name: &str,
+    source_snapshot: u64,
+    init_names: &[String],
+) -> Result<MirModule, AdapterError> {
+    let mut out = lower_checked_owned_module(checked, entry_name, source_snapshot, false, true)?;
+    append_init_chain(&mut out, init_names)?;
+    Ok(out)
+}
+
 /// PLAN-946（T-02）：aggregates packages 线的 AV 降落——closures-superset
 /// 家族域（与 `lower_checked_closures` 同域，962 aggregates 经此家族）+
 /// 包模块 init 链（镜像 `lower_checked_owned_with_init` 的拼装）。
@@ -1809,7 +1821,7 @@ pub fn lower_checked_owned(
     entry_name: &str,
     source_snapshot: u64,
 ) -> Result<MirModule, AdapterError> {
-    lower_checked_owned_module(checked, entry_name, source_snapshot, false)
+    lower_checked_owned_module(checked, entry_name, source_snapshot, false, false)
 }
 
 /// Lower an already checked AGE package with its authored text display surface.
@@ -1853,7 +1865,7 @@ pub fn lower_checked_age_package(
             "AGE package lowering requires checked text-record HIR".into(),
         ));
     }
-    lower_checked_owned_module(checked, entry_name, source_snapshot, true)
+    lower_checked_owned_module(checked, entry_name, source_snapshot, true, false)
 }
 
 fn lower_checked_owned_module(
@@ -1861,6 +1873,7 @@ fn lower_checked_owned_module(
     entry_name: &str,
     source_snapshot: u64,
     age_text_display: bool,
+    ac_file_identity: bool,
 ) -> Result<MirModule, AdapterError> {
     // This public shared entry also admits console HIR. Keep its source-entry
     // policy here so callers cannot bypass it via the owned/text front door.
@@ -2034,10 +2047,11 @@ fn lower_checked_owned_module(
             // PLAN-981 B-W1（IF-981-PROOF-AV）：AGE typed 端口**构造器**是纯值
             // 构造（`material2d.color(r,g,b,a)` = 端口 record 的字段实参）——
             // 按声明准入为 import，调用点 lower 成 Aggregate；`model3d.glb`
-            // 的身份是文件内容哈希（IO），不在此车道（保持具名拒）。
+            // 的身份由 AC 状态根的受控文件宿主提供。
             hir::DefKind::Intrinsic { symbol, effect, ty }
                 if (ace_core::source::age_resources::by_symbol(symbol).is_some()
-                    && symbol != "age.model3d.glb.v1")
+                    && (ac_file_identity
+                        || symbol != ace_core::source::age_resources::MODEL3D_GLB_SYMBOL))
                     || ace_core::source::age_resources::gfx_by_symbol(symbol).is_some() =>
             {
                 let sig = owned_fn_sig_for_def(module, di as u32, *ty, &mut out, &BTreeMap::new())?;
@@ -6141,12 +6155,6 @@ k 0
                             // 调用 = 端口 record 的 Aggregate（实参与
                             // AGE_PORT_FIELDS 一一对应；上游 verify 已核参数型）。
                             if let Some(op) = ace_core::source::age_resources::by_symbol(&symbol) {
-                                if symbol == "age.model3d.glb.v1" {
-                                    return Err(AdapterError::uns(
-                                        "lower.intrinsic",
-                                        "model3d.glb carries file-content identity and is outside the av.owned/1 observation lane".to_string(),
-                                    ));
-                                }
                                 let sig = self.out.imports[imp as usize].sig;
                                 let result_ty =
                                     self.out.sig_of(sig).map(|f| f.result).ok_or_else(|| {
@@ -6155,6 +6163,18 @@ k 0
                                             "port constructor signature".into(),
                                         )
                                     })?;
+                                if symbol == ace_core::source::age_resources::MODEL3D_GLB_SYMBOL {
+                                    let dst = self.temp_ty(result_ty)?;
+                                    self.emit(
+                                        MirInstr::Call {
+                                            dst,
+                                            callee: CalleeRef::Import(imp),
+                                            args: arg_slots.clone(),
+                                        },
+                                        sp,
+                                    )?;
+                                    return Ok(dst);
+                                }
                                 let want = ace_core::source::age_resources::AGE_PORT_FIELDS
                                     .iter()
                                     .find(|(n, _)| *n == op.result_port)

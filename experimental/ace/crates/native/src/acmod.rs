@@ -25,7 +25,10 @@ use ace_core::source::age_component::{
     compile_component_event_program_allow_stateless, compile_component_event_program_root,
 };
 use ace_core::source::age_h0::LegacyWidgetAlias;
-use ace_lowering::{lower_checked_auto_language_with_init, lower_checked_owned_with_init};
+use ace_lowering::{
+    lower_checked_ac_package_with_init, lower_checked_auto_language_with_init,
+    lower_checked_owned_with_init,
+};
 use std::path::Path;
 
 /// Numbers the scratch dirs of one process so two concurrent builds
@@ -545,6 +548,8 @@ fn build_root_from_program(
             0,
             &init_names,
         )
+    } else if package.is_some() {
+        lower_checked_ac_package_with_init(&program.checked, &program.init_def_id, 0, &init_names)
     } else {
         lower_checked_owned_with_init(&program.checked, &program.init_def_id, 0, &init_names)
     }

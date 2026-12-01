@@ -875,6 +875,9 @@ impl<'a, 'r> Verifier<'a, 'r> {
                                 // 存活 import）。
                                 | "age.frame2d.at.v1"
                         )
+                        // The AC package lowerer emits this checked file
+                        // identity call for its versioned native host table.
+                        || imp.symbol == "age.model3d.glb.v1"
                         // PLAN-981（IF-981-GFX-HOST-PORT）：AGE 图形服务的宿主
                         // 派发 op 以**存活 import 调用**到达 AV——调用点在 callee
                         // 解析前按 symbol 分流到注册 provider（未注册即具名拒），
