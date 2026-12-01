@@ -35,6 +35,8 @@ use crate::verify::CheckedModule;
 mod live_view;
 mod pbr;
 pub(crate) use pbr::stateful_scene_value_functions;
+pub(crate) use pbr::event_scene_value_functions;
+pub use pbr::EventSceneValue;
 pub(crate) mod text_input;
 pub(crate) mod widget_lists;
 mod widget_runtime;
@@ -865,6 +867,7 @@ pub struct PackageEventChecked {
     pub fields: Vec<(String, String)>,
     pub handlers: Vec<crate::source::age_component::ComponentEventHandlerOut>,
     pub text_def_ids: Vec<String>,
+    pub scene_values: Vec<EventSceneValue>,
     pub cell_names: Vec<String>,
     pub text_leaf_count: usize,
     pub list_fields: Vec<bool>,
@@ -1873,6 +1876,7 @@ pub fn compile_age_package_event_program(
         fields: derived.fields,
         handlers: derived.handlers,
         text_def_ids: derived.text_def_ids,
+        scene_values: derived.scene_values,
         cell_names: derived.cell_names,
         text_leaf_count: derived.text_leaf_count,
         list_fields: derived.list_fields,

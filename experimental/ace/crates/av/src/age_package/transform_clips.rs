@@ -1,7 +1,9 @@
 use std::collections::BTreeMap;
 
 use ace_core::atom_text::Span;
-use ace_core::source::age_package::{AgePackageCompilation, AgeSceneElement};
+use ace_core::source::age_package::{
+    AgePackageCompilation, AgePackageComponent, AgePackageDescription, AgeSceneElement,
+};
 
 use super::scene_values::{has, SceneValues};
 use super::{ExecLimits, Value};
@@ -30,6 +32,26 @@ pub fn observe_transform_clips(
         .get(component_index)
         .ok_or("source.age.clip-component: unknown package component")?;
     let mut values = SceneValues::new(compiled, component, instance, limits, "clip");
+    project_values(component, &mut values)
+}
+
+pub fn project_transform_clips(
+    description: &AgePackageDescription,
+    component_index: usize,
+    mut read: impl FnMut(&str, &str, Option<usize>) -> Result<Value, String>,
+) -> Result<BTreeMap<String, ObservedTransformClip>, String> {
+    let component = description
+        .components
+        .get(component_index)
+        .ok_or("source.age.clip-component: unknown package component")?;
+    let mut values = SceneValues::host(component, "clip", &mut read);
+    project_values(component, &mut values)
+}
+
+fn project_values(
+    component: &AgePackageComponent,
+    values: &mut SceneValues<'_>,
+) -> Result<BTreeMap<String, ObservedTransformClip>, String> {
     component
         .scene
         .iter()

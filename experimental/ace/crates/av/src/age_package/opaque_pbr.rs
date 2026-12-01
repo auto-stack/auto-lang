@@ -1,7 +1,9 @@
 use std::collections::BTreeMap;
 
 use ace_core::atom_text::Span;
-use ace_core::source::age_package::{AgePackageCompilation, AgeSceneElement};
+use ace_core::source::age_package::{
+    AgePackageCompilation, AgePackageComponent, AgePackageDescription, AgeSceneElement,
+};
 
 use super::scene_values::{has, SceneValues};
 use super::{ExecLimits, Value};
@@ -48,6 +50,27 @@ pub fn observe_opaque_pbr(
         .components
         .get(component_index)
         .ok_or("source.age.pbr-component: unknown package component")?;
+    let mut values = SceneValues::new(compiled, component, instance, limits, "pbr");
+    project_values(component, &mut values)
+}
+
+pub fn project_opaque_pbr(
+    description: &AgePackageDescription,
+    component_index: usize,
+    mut read: impl FnMut(&str, &str, Option<usize>) -> Result<Value, String>,
+) -> Result<Option<ObservedOpaquePbr>, String> {
+    let component = description
+        .components
+        .get(component_index)
+        .ok_or("source.age.pbr-component: unknown package component")?;
+    let mut values = SceneValues::host(component, "pbr", &mut read);
+    project_values(component, &mut values)
+}
+
+fn project_values(
+    component: &AgePackageComponent,
+    values: &mut SceneValues<'_>,
+) -> Result<Option<ObservedOpaquePbr>, String> {
     let Some(set) = component
         .scene
         .iter()
@@ -55,7 +78,6 @@ pub fn observe_opaque_pbr(
     else {
         return Ok(None);
     };
-    let mut values = SceneValues::new(compiled, component, instance, limits, "pbr");
     let ambient = values.vector(set, "ambient")?;
     let eye = values.vector(set, "eye")?;
     let shadow_caster = if has(set, "shadow_caster") {

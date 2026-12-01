@@ -169,6 +169,10 @@ pub fn candidate_entry_symbol(ordinal: u32) -> String {
     format!("acmod.candidate.{ordinal}.v1")
 }
 
+pub fn scene_read_symbol(ordinal: usize) -> String {
+    format!("acmod.scene.{ordinal}.v1")
+}
+
 /// The deferred-free queue must hold every release one call can issue: the
 /// superseded values of `GlobalSet`/`GlobalTake`, the exiting owned
 /// temporaries of the function, and the str cells the release pass walks. A
@@ -575,6 +579,82 @@ macro_rules! define_export {
 fn entry_params(fb: &cranelift_frontend::FunctionBuilder) -> Vec<Value> {
     let entry = fb.current_block().expect("entry block");
     fb.block_params(entry).to_vec()
+}
+
+/// Publish a scalar evaluator as `(state, out, cap) -> i32`. A successful
+/// call writes four bytes and returns 4. Failure leaves the host buffer alone.
+pub fn emit_scene_scalar_coff(
+    module: &MirModule,
+    target: &str,
+    ty: u32,
+    wrapper: &str,
+) -> Result<Vec<u8>, MnError> {
+    let signature = emit::cranelift_sig_of_stateful(module, ty, conv())?;
+    let params: Vec<_> = signature
+        .params
+        .iter()
+        .map(|param| param.value_type)
+        .collect();
+    let results: Vec<_> = signature
+        .returns
+        .iter()
+        .map(|param| param.value_type)
+        .collect();
+    if params != [types::I64] || results != [types::I32, types::I32] {
+        return Err(MnError::Unsupported(
+            "acmod.scene.frame",
+            format!("invalid stateful scene evaluator {target}"),
+        ));
+    }
+    let isa = emit::make_isa()?;
+    let builder = ObjectBuilder::new(isa, "acmod-scene-read", default_libcall_names())
+        .map_err(|error| MnError::Backend(format!("object builder: {error}")))?;
+    let mut om = ObjectModule::new(builder);
+    let callee = om
+        .declare_function(target, Linkage::Import, &signature)
+        .map_err(|error| MnError::Backend(format!("declare {target}: {error}")))?;
+    define_export!(
+        om,
+        wrapper,
+        [types::I64, types::I64, types::I32]
+            .map(AbiParam::new)
+            .to_vec(),
+        vec![AbiParam::new(types::I32)],
+        |fb| {
+            let args = entry_params(&fb);
+            let (state, out, cap) = (args[0], args[1], args[2]);
+            let rejected = fb.create_block();
+            fb.append_block_param(rejected, types::I32);
+            let execute = fb.create_block();
+            let store = fb.create_block();
+            let n = fb.ins().iconst(types::I32, 4);
+            let bad_cap = fb.ins().icmp(IntCC::SignedLessThan, cap, n);
+            let null = fb.ins().icmp_imm(IntCC::Equal, out, 0);
+            let invalid = fb.ins().bor(bad_cap, null);
+            let status = fb
+                .ins()
+                .iconst(types::I32, i64::from(FIELD_CAPACITY_STATUS));
+            fb.ins()
+                .brif(invalid, rejected, &[status.into()], execute, &[]);
+            fb.switch_to_block(execute);
+            let callee = om.declare_func_in_func(callee, fb.func);
+            let call = fb.ins().call(callee, &[state]);
+            let status = fb.inst_results(call)[0];
+            let value = fb.inst_results(call)[1];
+            let failed = fb.ins().icmp_imm(IntCC::NotEqual, status, 0);
+            fb.ins()
+                .brif(failed, rejected, &[status.into()], store, &[]);
+            fb.switch_to_block(store);
+            fb.ins().store(MemFlags::new(), value, out, 0);
+            fb.ins().return_(&[n]);
+            fb.switch_to_block(rejected);
+            let status = fb.block_params(rejected)[0];
+            fb.ins().return_(&[status]);
+        }
+    )?;
+    om.finish()
+        .emit()
+        .map_err(|error| MnError::Backend(error.to_string()))
 }
 
 /// Emit the state support exports of `module` as a relocatable COFF object.

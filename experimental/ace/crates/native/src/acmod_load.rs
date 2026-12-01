@@ -77,6 +77,45 @@ pub struct HostBinding {
     pub services: Vec<crate::acmod_host::HostServiceReceipt>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SceneReadKind {
+    Int,
+    Float,
+    Bool,
+    Text,
+}
+
+impl SceneReadKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Int => "int",
+            Self::Float => "float",
+            Self::Bool => "bool",
+            Self::Text => "str",
+        }
+    }
+
+    fn parse(name: &str) -> Option<Self> {
+        match name {
+            "int" => Some(Self::Int),
+            "float" => Some(Self::Float),
+            "bool" => Some(Self::Bool),
+            "str" => Some(Self::Text),
+            _ => None,
+        }
+    }
+}
+
+/// An authored property evaluated from the current root by machine code.
+#[derive(Clone, Debug)]
+pub struct SceneRead {
+    pub row: String,
+    pub attr: String,
+    pub axis: Option<usize>,
+    pub kind: SceneReadKind,
+    pub symbol: String,
+}
+
 impl HostBinding {
     /// A resource constructor runs inside the module initializer.
     pub fn bind_before_init(&self) -> bool {
@@ -98,6 +137,7 @@ pub struct Receipt {
     /// If provided, the entry has a validation frame with two additional
     /// `i64` words (context, callback). Indices are entry ordinals.
     pub candidate_symbols: Vec<Option<String>>,
+    pub scene_reads: Vec<SceneRead>,
     /// Every state cell's export, in receipt order.
     pub cell_symbols: Vec<String>,
     symbols: BTreeSet<String>,
@@ -375,6 +415,7 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
             )));
         }
     }
+    let scene_reads = parse_scene_reads(&value, &mut symbols, &state_mode)?;
     // The two state exports are part of the module's identity in root mode.
     if let Some(root) = &root {
         for entry in [&root.size_entry, &root.open_entry, &root.release_entry] {
@@ -501,9 +542,68 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
         state: root,
         entry_symbols,
         candidate_symbols,
+        scene_reads,
         cell_symbols,
         symbols,
     })
+}
+
+fn parse_scene_reads(
+    value: &serde_json::Value,
+    symbols: &mut BTreeSet<String>,
+    state_mode: &str,
+) -> Result<Vec<SceneRead>, MnError> {
+    let Some(rows) = value.get("scene_reads") else {
+        return Ok(Vec::new());
+    };
+    if state_mode != STATE_MODE_ROOT {
+        return Err(mismatch("scene reads require a state root"));
+    }
+    let rows = rows
+        .as_array()
+        .ok_or_else(|| mismatch("scene_reads is not an array"))?;
+    let mut reads = Vec::with_capacity(rows.len());
+    let mut seen = BTreeSet::new();
+    for (ordinal, read) in rows.iter().enumerate() {
+        let text = |key| {
+            row_field(read, "scene_reads", key)?
+                .as_str()
+                .filter(|text| !text.is_empty())
+                .ok_or_else(|| mismatch(format!("empty or invalid scene_reads[].{key}")))
+        };
+        let row = text("row")?;
+        let attr = text("attr")?;
+        let axis = row_field(read, "scene_reads", "axis")?;
+        let axis = if axis.is_null() {
+            None
+        } else {
+            Some(
+                axis.as_u64()
+                    .filter(|axis| *axis < 3)
+                    .ok_or_else(|| mismatch("scene read axis is outside 0..3"))?
+                    as usize,
+            )
+        };
+        let kind = SceneReadKind::parse(text("kind")?)
+            .ok_or_else(|| mismatch("unknown scene read value kind"))?;
+        let symbol = crate::acmod_state::scene_read_symbol(ordinal);
+        if text("symbol")? != symbol
+            || !symbols.insert(symbol.clone())
+            || !seen.insert((row, attr, axis))
+        {
+            return Err(mismatch(format!(
+                "invalid or repeated scene read {ordinal}"
+            )));
+        }
+        reads.push(SceneRead {
+            row: row.into(),
+            attr: attr.into(),
+            axis,
+            kind,
+            symbol,
+        });
+    }
+    Ok(reads)
 }
 
 /// Check the module bytes against the receipt: fingerprint, export set (no

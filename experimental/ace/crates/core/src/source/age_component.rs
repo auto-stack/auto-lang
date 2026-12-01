@@ -7477,6 +7477,7 @@ pub struct ComponentEventProgram {
     pub handlers: Vec<ComponentEventHandlerOut>,
     /// 文本叶求值函数（`emit_texts=true` 时按叶声明序；纯读 cell）。
     pub text_def_ids: Vec<String>,
+    pub scene_values: Vec<super::age_package::EventSceneValue>,
     /// `d___age_ev_init`：写声明初值（每会话代次一次）。
     pub init_def_id: String,
     /// `d___age_ev_seed`：按字段全量覆盖（props 种子；形参=字段声明序）。
@@ -9791,6 +9792,7 @@ pub struct PackageEventDerivation {
     pub fields: Vec<(String, String)>,
     pub handlers: Vec<ComponentEventHandlerOut>,
     pub text_def_ids: Vec<String>,
+    pub scene_values: Vec<super::age_package::EventSceneValue>,
     pub cell_names: Vec<String>,
     pub text_leaf_count: usize,
     pub list_fields: Vec<bool>,
@@ -9904,11 +9906,17 @@ pub fn derive_component_event_items_for_package(
             .items
             .extend(node.inferred_records.iter().cloned().map(Item::Type));
     }
+    let mut scene_values = Vec::new();
+    for (read, function) in super::age_package::event_scene_value_functions(&node)? {
+        scene_values.push(read);
+        derived.items.push(Item::Fn(function));
+    }
     Ok(PackageEventDerivation {
         items: derived.items,
         fields: derived.fields,
         handlers: derived.handlers,
         text_def_ids: derived.text_def_ids,
+        scene_values,
         cell_names: derived.cell_names,
         text_leaf_count: derived.text_leaf_count,
         list_fields: derived.list_fields,
@@ -10061,6 +10069,7 @@ fn compile_component_event_program_inner(
         fields,
         handlers: handlers_out,
         text_def_ids,
+        scene_values: Vec::new(),
         init_def_id,
         seed_def_id,
         cell_names,

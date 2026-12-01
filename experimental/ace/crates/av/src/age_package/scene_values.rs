@@ -9,12 +9,24 @@ pub(super) fn has(row: &AgeSceneRow, key: &str) -> bool {
 }
 
 pub(super) struct SceneValues<'a> {
+    source: ValueSource<'a>,
+    component: &'a AgePackageComponent,
+    profile: &'static str,
+}
+
+type ReadValue<'a> = dyn FnMut(&str, &str, Option<usize>) -> Result<Value, String> + 'a;
+
+enum ValueSource<'a> {
+    Av(AvSceneValues<'a>),
+    Host(&'a mut ReadValue<'a>),
+}
+
+struct AvSceneValues<'a> {
     compiled: &'a AgePackageCompilation,
     component: &'a AgePackageComponent,
     instance: usize,
     limits: &'a ExecLimits,
     mir: Option<MirModule>,
-    profile: &'static str,
 }
 
 impl<'a> SceneValues<'a> {
@@ -26,11 +38,26 @@ impl<'a> SceneValues<'a> {
         profile: &'static str,
     ) -> Self {
         Self {
-            compiled,
+            source: ValueSource::Av(AvSceneValues {
+                compiled,
+                component,
+                instance,
+                limits,
+                mir: None,
+            }),
             component,
-            instance,
-            limits,
-            mir: None,
+            profile,
+        }
+    }
+
+    pub(super) fn host(
+        component: &'a AgePackageComponent,
+        profile: &'static str,
+        read: &'a mut ReadValue<'a>,
+    ) -> Self {
+        Self {
+            source: ValueSource::Host(read),
+            component,
             profile,
         }
     }
@@ -53,42 +80,11 @@ impl<'a> SceneValues<'a> {
         key: &str,
         axis: Option<usize>,
     ) -> Result<Value, String> {
-        let value_fn = self
-            .component
-            .scene_values
-            .iter()
-            .find(|value| {
-                value.pbr_instance == Some(self.instance)
-                    && value.row == row.name
-                    && value.attr == key
-                    && value.component == axis
-            })
-            .ok_or_else(|| self.error(row, key, "missing checked AV evaluator"))?;
-        let symbol = self
-            .compiled
-            .symbol_of_in(&self.component.module, &value_fn.fn_name)
-            .ok_or_else(|| self.error(row, key, "missing module-local AV symbol"))?;
-        let definition = format!("d_{symbol}");
-        if self.mir.is_none() {
-            self.mir = Some(
-                lower_checked_age_package(&self.compiled.checked, &definition, 0x981)
-                    .map_err(|error| self.error(row, key, &format!("lower: {error:?}")))?,
-            );
+        match &mut self.source {
+            ValueSource::Av(source) => source.read(row, key, axis),
+            ValueSource::Host(read) => read(&row.name, key, axis),
         }
-        let result = self
-            .mir
-            .as_mut()
-            .and_then(|mir| {
-                mir.funcs
-                    .iter()
-                    .position(|function| function.name == definition)
-                    .map(|entry| {
-                        mir.entry = entry as u32;
-                        execute_value_module(mir, &definition, self.limits)
-                    })
-            })
-            .ok_or_else(|| self.error(row, key, "missing lowered AV evaluator"))?;
-        result.map_err(|error| self.error(row, key, &error))
+        .map_err(|error| self.error(row, key, &error))
     }
 
     pub(super) fn float(
@@ -99,8 +95,8 @@ impl<'a> SceneValues<'a> {
     ) -> Result<f32, String> {
         match self.read(row, key, axis)? {
             Value::F32(value) if value.is_finite() => Ok(value),
-            Value::F32(_) => Err(self.error(row, key, "non-finite AV Float")),
-            _ => Err(self.error(row, key, "expected AV Float")),
+            Value::F32(_) => Err(self.error(row, key, "non-finite Float")),
+            _ => Err(self.error(row, key, "expected Float")),
         }
     }
 
@@ -110,5 +106,44 @@ impl<'a> SceneValues<'a> {
             self.float(row, key, Some(1))?,
             self.float(row, key, Some(2))?,
         ])
+    }
+}
+
+impl AvSceneValues<'_> {
+    fn read(&mut self, row: &AgeSceneRow, key: &str, axis: Option<usize>) -> Result<Value, String> {
+        let value_fn = self
+            .component
+            .scene_values
+            .iter()
+            .find(|value| {
+                value.pbr_instance == Some(self.instance)
+                    && value.row == row.name
+                    && value.attr == key
+                    && value.component == axis
+            })
+            .ok_or("missing checked AV evaluator")?;
+        let symbol = self
+            .compiled
+            .symbol_of_in(&self.component.module, &value_fn.fn_name)
+            .ok_or("missing module-local AV symbol")?;
+        let definition = format!("d_{symbol}");
+        if self.mir.is_none() {
+            self.mir = Some(
+                lower_checked_age_package(&self.compiled.checked, &definition, 0x981)
+                    .map_err(|error| format!("lower: {error:?}"))?,
+            );
+        }
+        self.mir
+            .as_mut()
+            .and_then(|mir| {
+                mir.funcs
+                    .iter()
+                    .position(|function| function.name == definition)
+                    .map(|entry| {
+                        mir.entry = entry as u32;
+                        execute_value_module(mir, &definition, self.limits)
+                    })
+            })
+            .ok_or("missing lowered AV evaluator")?
     }
 }

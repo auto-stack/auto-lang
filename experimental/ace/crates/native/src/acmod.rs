@@ -808,6 +808,47 @@ fn build_root_from_program(
         });
         entry.thunk = Some(thunk);
     }
+    for (ordinal, read) in program.scene_values.iter().enumerate() {
+        let function = module
+            .funcs
+            .iter()
+            .find(|f| f.name == read.def_id)
+            .ok_or_else(|| {
+                MnError::Unsupported(
+                    "acmod.scene.frame",
+                    format!(
+                        "scene evaluator {} is absent from the lowered closure",
+                        read.def_id
+                    ),
+                )
+            })?;
+        entry_host(
+            &module,
+            &host,
+            &root_layout,
+            &read.def_id,
+            AcmodEntryKind::Text,
+        )?;
+        let target = symbols::function_symbol(&module.owner, &read.def_id);
+        let symbol = crate::acmod_state::scene_read_symbol(ordinal);
+        let bytes = match scene_read_kind(read.ty) {
+            crate::acmod_load::SceneReadKind::Text => {
+                crate::acmod_thunk::emit_text_thunk_coff_stateful(
+                    &module,
+                    &read.def_id,
+                    &target,
+                    &symbol,
+                )?
+            }
+            _ => {
+                crate::acmod_state::emit_scene_scalar_coff(&module, &target, function.sig, &symbol)?
+            }
+        };
+        objects.push(ObjectInput {
+            name: symbol,
+            bytes,
+        });
+    }
     objects.push(ObjectInput {
         name: "acmod-state".to_string(),
         bytes: crate::acmod_state::emit_state_support_coff(&module)?,
@@ -816,6 +857,7 @@ fn build_root_from_program(
     let mut exports: Vec<String> = entries.iter().map(|e| e.symbol.clone()).collect();
     exports.extend(entries.iter().filter_map(|e| e.thunk.clone()));
     exports.extend(entries.iter().filter_map(|e| e.candidate.clone()));
+    exports.extend((0..program.scene_values.len()).map(crate::acmod_state::scene_read_symbol));
     exports.extend(cells.iter().map(|c| c.symbol.clone()));
     // PLAN-1167 D-1167-03: the element frame is emitted per GLOBAL ordinal
     // (the state-root layout order), so the export names that ordinal.
@@ -975,6 +1017,7 @@ pub fn build_root_package(
         fields: checked.fields,
         handlers: checked.handlers,
         text_def_ids: checked.text_def_ids,
+        scene_values: checked.scene_values,
         init_def_id: "d___age_ev_init".to_string(),
         seed_def_id: "d___age_ev_seed".to_string(),
         cell_names: checked.cell_names,
@@ -1042,6 +1085,21 @@ fn receipt_json_root(
                 json_escape(key),
                 sha,
                 if index + 1 == manifest.len() { "" } else { "," }
+            ));
+        }
+        out.push_str("  ],\n");
+    }
+    if !program.scene_values.is_empty() {
+        out.push_str("  \"scene_reads\": [\n");
+        for (ordinal, read) in program.scene_values.iter().enumerate() {
+            out.push_str(&format!(
+                "    {{\"row\": \"{}\", \"attr\": \"{}\", \"axis\": {}, \"kind\": \"{}\", \"symbol\": \"{}\"}}{}\n",
+                json_escape(&read.row),
+                json_escape(&read.attr),
+                read.axis.map_or_else(|| "null".to_string(), |axis| axis.to_string()),
+                scene_read_kind(read.ty).as_str(),
+                crate::acmod_state::scene_read_symbol(ordinal),
+                if ordinal + 1 == program.scene_values.len() { "" } else { "," }
             ));
         }
         out.push_str("  ],\n");
@@ -1220,6 +1278,18 @@ fn receipt_json_root(
     out.push_str("  ]\n");
     out.push_str("}\n");
     out
+}
+
+fn scene_read_kind(ty: ace_core::source::ast::TypeWord) -> crate::acmod_load::SceneReadKind {
+    use crate::acmod_load::SceneReadKind;
+    use ace_core::source::ast::TypeWord;
+    match ty {
+        TypeWord::I32 => SceneReadKind::Int,
+        TypeWord::Float => SceneReadKind::Float,
+        TypeWord::Bool => SceneReadKind::Bool,
+        TypeWord::StrOwned => SceneReadKind::Text,
+        _ => unreachable!("scene evaluator types are selected by the package front door"),
+    }
 }
 
 /// PLAN-1172: one entry's host transaction. An entry suspends when its body

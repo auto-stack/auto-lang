@@ -5,20 +5,16 @@ use crate::source::age_component::{
 };
 use crate::source::age_h0::text_diag;
 use crate::source::age_resources::{
-    is_opaque_pbr_row, AttrValueKind, CAP_AGE3D_OPAQUE_PBR, MAX_PBR_LIGHTS, MAX_PBR_MATERIALS,
+    is_opaque_pbr_row, scene_attr_value_kind, AttrValueKind, CAP_AGE3D_OPAQUE_PBR, MAX_PBR_LIGHTS,
+    MAX_PBR_MATERIALS,
 };
-use crate::source::ast::{ExprKind, FnItem, TypeRef, TypeWord};
+use crate::source::ast::{Expr, ExprKind, FnItem, TypeRef, TypeWord};
 use std::collections::BTreeSet;
 
-pub(crate) fn stateful_scene_value_functions(
-    node: &ComponentNode,
-    node_index: usize,
-    instances: usize,
-    row: &ComponentSceneInstance,
+fn typed_parts(
     attr: &ComponentSceneAttr,
     kind: AttrValueKind,
-    name: &str,
-) -> Result<Vec<(AgeSceneValueFn, FnItem)>, Vec<Diagnostic>> {
+) -> Result<Vec<(Option<usize>, &Expr)>, Vec<Diagnostic>> {
     let values = match (kind, &attr.value.kind) {
         (AttrValueKind::PbrVec3, ExprKind::TupleLit(parts)) if parts.len() == 3 => parts
             .iter()
@@ -34,14 +30,31 @@ pub(crate) fn stateful_scene_value_functions(
         }
         _ => vec![(None, &attr.value)],
     };
-    let (ty, profile) = match kind {
+    Ok(values)
+}
+
+fn value_type(kind: AttrValueKind) -> (TypeWord, &'static str) {
+    match kind {
         AttrValueKind::ClipText => (TypeWord::StrOwned, "clip"),
         AttrValueKind::ClipFlag => (TypeWord::Bool, "clip"),
         AttrValueKind::ClipFloat => (TypeWord::Float, "clip"),
         AttrValueKind::ClipIndex => (TypeWord::I32, "clip"),
         AttrValueKind::PbrIndex => (TypeWord::I32, "pbr"),
         _ => (TypeWord::Float, "pbr"),
-    };
+    }
+}
+
+pub(crate) fn stateful_scene_value_functions(
+    node: &ComponentNode,
+    node_index: usize,
+    instances: usize,
+    row: &ComponentSceneInstance,
+    attr: &ComponentSceneAttr,
+    kind: AttrValueKind,
+    name: &str,
+) -> Result<Vec<(AgeSceneValueFn, FnItem)>, Vec<Diagnostic>> {
+    let values = typed_parts(attr, kind)?;
+    let (ty, profile) = value_type(kind);
     let mut evaluators = Vec::new();
     for instance in 0..instances {
         let binding = FieldBinding::state_at(node_index, instance, node);
@@ -69,6 +82,61 @@ pub(crate) fn stateful_scene_value_functions(
         }
     }
     Ok(evaluators)
+}
+
+/// Source coordinates and the type of one read from an event-program root.
+#[derive(Clone, Debug)]
+pub struct EventSceneValue {
+    pub row: String,
+    pub attr: String,
+    pub axis: Option<usize>,
+    pub def_id: String,
+    pub ty: TypeWord,
+}
+
+pub(crate) fn event_scene_value_functions(
+    node: &ComponentNode,
+) -> Result<Vec<(EventSceneValue, FnItem)>, Vec<Diagnostic>> {
+    let mut values = Vec::new();
+    for row in &node.view.scene_components {
+        for attr in &row.attrs {
+            let Some(
+                kind @ (AttrValueKind::PbrVec3
+                | AttrValueKind::PbrFloat
+                | AttrValueKind::PbrIndex
+                | AttrValueKind::ClipText
+                | AttrValueKind::ClipFlag
+                | AttrValueKind::ClipFloat
+                | AttrValueKind::ClipIndex),
+            ) = scene_attr_value_kind(&row.kind, &attr.key)
+            else {
+                continue;
+            };
+            let (ty, _) = value_type(kind);
+            for (axis, expression) in typed_parts(attr, kind)? {
+                let expression = rename_expr(expression, FieldBinding::GlobalCell, &node.fields)?;
+                let name = format!("__age_ev_scene_{}", values.len());
+                let function = typed_scene_fn(
+                    &name,
+                    &expression,
+                    expression.span,
+                    Vec::new(),
+                    TypeRef::Builtin(ty),
+                );
+                values.push((
+                    EventSceneValue {
+                        row: row.name.clone(),
+                        attr: attr.key.clone(),
+                        axis,
+                        def_id: crate::source::adapter::free_fn_def_id(&name),
+                        ty,
+                    },
+                    function,
+                ));
+            }
+        }
+    }
+    Ok(values)
 }
 
 /// Validate the topology in the shared front door, before any host sees it.
