@@ -6505,8 +6505,9 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   元素型退化为 `Dyn`。运行期 `mn_coll_*` 本来能存 `Dyn`（列表节点就是 Cell 数组），
   **阻碍在状态根的宿主值模型**：`acmod_state::layout` 只给 scalar/`str`/record 元素建描述符，
   `dyn` 元素没有可发布的 host 值型（与 D-1097-14 的"动态行列表载体"同族）。
-- **归口**：[1175](1175-ac-w2-dyn-state-and-text-readback.md)。状态根布局的元素描述符须核能否为 `dyn` 元素给出具名宿主值型（参考 D-1097-14 的相邻边界），
+- **归口**：[1175](archive/1175-ac-w2-dyn-state-and-text-readback.md)。状态根布局的元素描述符须核能否为 `dyn` 元素给出具名宿主值型（参考 D-1097-14 的相邻边界），
   要么按合同具名排除该页。前者是能力面，需单独排期；当前无已立项计划。
+- **1175 交付（2026-12-02）**：`List<Dyn>`/`List<Object>` 状态根 JSON UTF-8 读回（`mn_json_stringify_cell` + `acmod_state.rs` + AutoUI `ace_ac_guest.rs`）与 `Dyn` `TextDisplay`（`mn_json_display` + `lower.rs` reason 34）已落主（`auto-lang@740ef62e2e`、`auto-ui@a77bf137`）。**031-paint** AC 入口 `exit=0`（`engine=ac`、`errors=[]`、`applies=13`、27 槽全读回，D-1097-25 关闭）；**028-launcher** 越过 `dyn` 列表元素拒门，推进至 `PaletteItemsRow.keywords (List<Str>)` 嵌套列表字段（D-1175-01）。
 - **关闭条件**：028 越过该拒绝并在 WAVE2 里转绿（或按合同具名排除并记录理由）；有定向用例。
 
 ## D-1097-27 — store 的裸 `[]` 与 `?T` model 字段被 store 投影拒（017/021；OPEN，2026-12-01 PLAN-1097 r39，r40 更正归因）
@@ -6547,8 +6548,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   运行期没有可直接用的帮助函数（`mn_coll_str_to_owned`/`mn_coll_str_copy` 都只认 `TEXT` 节点，
   `mn_coll_dyn_take` 要求精确的 4-word 类型描述符）。这与 **D-1097-24**（状态根 `dyn` 元素没有
   宿主值型）是同一个能力面：**dyn 元素的具名值型/读取桥**。
-- **归口（合并）**：与 D-1097-24 一起由 [1175](1175-ac-w2-dyn-state-and-text-readback.md) 处理，
-  当前无已立项计划。不能按"小改"处理。
+- **归口（合并）**：与 D-1097-24 一起由 [1175](archive/1175-ac-w2-dyn-state-and-text-readback.md) 处理（**已关闭 2026-12-02**：`mn_json_display` + `lower.rs` `MirType::Dyn` 臂交付，031-paint AC `--source` 实跑 `exit=0`，`engine=ac`、`errors=[]`）。
 - **关闭条件**：031 越过该处并复验；有定向用例（dyn 元素读入文本叶）。
 
 ## D-1097-21 — 从借用的记录形参取 `str` 字段被 lowering 拒（**已关闭 2026-12-01：PLAN-1170 T-05 已修**）
@@ -7368,3 +7368,9 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **现象**：021-blog-viewer 清除 `found future` 与 `?Article` 并成功构建出完整 AC Windows PE DLL、通过导入审计后，`AcGuestEngine::load_from` 拒绝 `handler 'St_AddPost' has frame (["i64", "i64", "i32", "i64", "i32", "i64", "i32", "i64", "i32", "i64", "i32"]) -> ["i32"]`（5 个 `str` 形参 = 10 载荷字，超过 PLAN-1167 D-1167-07 的 7 载荷字帧上限）。
 - **owner**：AutoUI `AcGuestEngine` 载荷帧上限扩展（待立项）；985 的 AC W2 021 行保留待交。
 - **关闭条件**：`AcGuestEngine` 统一字视图扩展至支持 ≥10 字载荷帧（或 `AddPost` 改用记录载荷），021 原页复验通过。
+
+## D-1175-01 — 028-launcher AC 后续卡点：列表记录元素含嵌套 `List<Str>` 字段 `PaletteItemsRow.keywords`（OPEN，2026-12-02 PLAN-1175 T-03 实测）
+
+- **现象**：028-launcher 越过 `state cell ranked has dyn elements` 后，AC `--source` 入口推进到 `mn.unsupported.acmod.state.unsupported-element: field 'keywords' of list element record 't_rec_t3_appm3_app_PaletteItemsRow' has type List<Str>, which has no host value form`（与 015-notes `D-1173-02` 同族）。
+- **owner**：AC 状态根嵌套列表值模型（与 `D-1173-02` 同族，待立项）；985 的 AC W2 028 行保留待交。
+- **关闭条件**：状态根 `List<Record>` 元素读回支持嵌套 `List<Str>` 字段或按合同具名排除，028 原页复验通过。
