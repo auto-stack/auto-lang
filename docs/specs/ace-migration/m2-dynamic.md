@@ -105,3 +105,21 @@ AGE 包面的无类型列表（`List`）里，行有三种装法，来源决定�
 - **动态数只做无损加宽**：`I32 → F32/F64`、`F32/I64 → F64`；收窄（浮点交给 int 形参）保持 `DynTypeMismatch` 陷阱。
 - **共享 store 的值模型携带对象行**：按条目序以（标量键，值）成对传输，恢复成对象并按布局装箱；此前 `List` 字段一有行就以「值与受检布局不符」挡住同步。
 
+
+## 受检元素视图的显式 owned 取得（PLAN-1177，2026-12-01）
+
+AGE 面（包面与组件事件面）的整元素记录视图是只读借用。取得独立 owned 值的拼写是
+`list[i].clone()` 或 `row.clone()`：受检为 `RecordClone` 深拷贝（owned 字段逐个 clone、
+标量复制），可落在 owned 局部或 owned 元素槽；源元素保持原位，列表顺序与值不变，取得后
+即使 `remove(i)` 掉源元素，副本仍持有自己的文本。`remove(i)` 仍是元素转移的既有通道。
+
+隐式把整元素视图当值绑定、存进 owned 槽或 `return` 仍按 PLAN-1146/PLAN-962 具名拒
+（`source.view-escape` / `source.move-required`），文字列表槽保持元素型拒绝（`List<Str>`
+不收记录或记录副本）。TextRecord 面既有的记录 `.clone()` 与 collections／窄面行为不变。
+
+证据：`ace-core::plan1177_owned_view_elements`（7 例：显式副本正例、隐式绑定／文字槽／
+return／异型槽负控）；`ace-native::acmod_state_lane` 的
+`a_whole_element_record_view_clone_is_an_independent_copy`（真 PE：`.clone()` 后 `remove`
+源元素，副本仍读自己的文本；下一元素仍为 `beta`）与两条前门负控。为让元素视图副本在状态根
+车道成立，元素读桥按目标记录类型逐字段解包记录节点（标量直拷、owned 文本
+`mn_coll_str_copy`＋`ac_rt_own_from_lit`、嵌套记录递归、嵌套列表 `mn_coll_clone`）。
