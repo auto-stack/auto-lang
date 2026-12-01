@@ -19,10 +19,14 @@ use ace_av_core::mir::{CalleeRef, MirInstr, MirModule};
 pub const TABLE_ABI: u32 = 1;
 /// Same frame layout with the AGE identity services appended to the catalog.
 pub const ASSET_TABLE_ABI: u32 = 2;
+/// Adds the typed 2D graphics frame, keeping both earlier catalog prefixes.
+pub const GRAPHICS_TABLE_ABI: u32 = 3;
 /// The frozen v1 prefix. Extending the catalog cannot change this count.
 pub const LEGACY_SERVICE_COUNT: u32 = 27;
+pub const ASSET_SERVICE_COUNT: u32 = 29;
 pub const LEGACY_TABLE_ABI_NAME: &str = "ac.host.table/1";
 pub const ASSET_TABLE_ABI_NAME: &str = "ac.host.table/2";
+pub const GRAPHICS_TABLE_ABI_NAME: &str = "ac.host.table/3";
 /// One binding per instance. An AGE resource initializer needs it before init.
 pub const BIND_SYMBOL: &str = "acmod.host.bind.v1";
 /// The entry's answer when the attempt suspended (rolled back, replayable).
@@ -84,7 +88,10 @@ pub enum Shape {
     /// `(Str, I32) -> Bool`
     TextIntBool,
     /// A confined AGE loader returning the nominal (SHA-256, byte length) port.
-    AssetIdentity { port: &'static str },
+    AssetIdentity {
+        port: &'static str,
+    },
+    Graphics,
 }
 
 /// Asset result: `a` borrows exactly 64 hex bytes through the call, and `b`
@@ -378,7 +385,46 @@ pub const SERVICES: &[ServiceSpec] = &[
             port: ace_core::source::age_resources::SCENE_ASSET_PORT,
         },
     ),
+    graphics(
+        "age.query2d.segment.v1",
+        "(i32,bool,f32,f32,f32,f32)->Cast2D",
+        "age2d.query",
+    ),
+    graphics(
+        "age.query2d.sweep.v1",
+        "(i32,bool,f32,f32)->Sweep2D",
+        "age2d.query",
+    ),
+    graphics("age.input.space.v1", "()->i32", "age2d.input"),
+    graphics("age.input.x.v1", "()->f32", "age2d.input"),
+    graphics("age.input.y.v1", "()->f32", "age2d.input"),
+    graphics("age.input.pressed.v1", "(i32)->bool", "age2d.input"),
+    graphics("age.tick.dt.v1", "()->f32", "age2d.input"),
+    graphics("age.row.place.v1", "(i32,f32,f32)->i32", "age2d.scene"),
+    graphics("age.row.shift.v1", "(i32,f32,f32)->i32", "age2d.scene"),
+    graphics("age.row.show.v1", "(i32,bool)->i32", "age2d.scene"),
+    graphics("age.row.world.v1", "(i32,i32)->f32", "age2d.scene"),
+    graphics("age.row.local.v1", "(i32,i32)->f32", "age2d.scene"),
+    graphics(
+        "age.render2d.spawn.v1",
+        "(str,f32,f32)->i32",
+        "age2d.sprite",
+    ),
+    graphics("age.render2d.despawn.v1", "(i32)->i32", "age2d.sprite"),
+    graphics(
+        "age.render2d.frame.v1",
+        "(i32,str,i32,i32)->i32",
+        "age2d.sprite",
+    ),
 ];
+
+const fn graphics(
+    symbol: &'static str,
+    sig: &'static str,
+    capability: &'static str,
+) -> ServiceSpec {
+    s(symbol, sig, capability, false, false, Shape::Graphics)
+}
 
 /// The id of a host service symbol, or `None` when it is not one.
 pub fn service_id(symbol: &str) -> Option<u32> {
@@ -393,6 +439,14 @@ pub fn service_id(symbol: &str) -> Option<u32> {
 pub(crate) fn asset_service_id(symbol: &str) -> Option<u32> {
     service_id(symbol)
         .filter(|&id| matches!(SERVICES[id as usize].shape, Shape::AssetIdentity { .. }))
+}
+
+pub fn graphics_service_id(symbol: &str) -> Option<u32> {
+    service_id(symbol).filter(|&id| SERVICES[id as usize].shape == Shape::Graphics)
+}
+
+pub(crate) fn age_service_id(symbol: &str) -> Option<u32> {
+    asset_service_id(symbol).or_else(|| graphics_service_id(symbol))
 }
 
 /// One argument or result word of a frame.
@@ -431,6 +485,28 @@ pub const FRAME_BYTES: u32 = 8 + 5 * 24;
 /// `HostArg`'s size in bytes.
 pub const ARG_BYTES: u32 = 24;
 
+pub const GRAPHICS_MAX_ARGS: usize = 6;
+pub const GRAPHICS_MAX_RESULTS: usize = 8;
+pub const GRAPHICS_F32: u32 = 6;
+
+/// Only graphics service IDs use this frame. Asset and legacy IDs keep HostFrame.
+/// Result words are i32, f32 bits, or 0/1 bool according to the shared port.
+#[repr(C)]
+pub struct GraphicsFrame {
+    pub argc: u32,
+    pub result_count: u32,
+    pub args: [HostArg; GRAPHICS_MAX_ARGS],
+    pub results: [u32; GRAPHICS_MAX_RESULTS],
+}
+
+pub(crate) const GRAPHICS_RESULT_OFFSET: i32 = std::mem::offset_of!(GraphicsFrame, results) as i32;
+pub(crate) const GRAPHICS_FRAME_BYTES: u32 = std::mem::size_of::<GraphicsFrame>() as u32;
+const _: () = {
+    assert!(std::mem::offset_of!(GraphicsFrame, argc) == 0);
+    assert!(std::mem::offset_of!(GraphicsFrame, result_count) == 4);
+    assert!(std::mem::offset_of!(GraphicsFrame, args) == 8);
+};
+
 /// The table the host injects: `call(ctx, service, seq, frame)`.
 #[repr(C)]
 pub struct HostTable {
@@ -460,6 +536,16 @@ impl HostTable {
     ) -> Self {
         Self {
             abi: ASSET_TABLE_ABI,
+            ..Self::new(ASSET_SERVICE_COUNT, ctx, call)
+        }
+    }
+
+    pub fn with_graphics(
+        ctx: i64,
+        call: unsafe extern "system" fn(i64, u32, u32, *mut HostFrame) -> i32,
+    ) -> Self {
+        Self {
+            abi: GRAPHICS_TABLE_ABI,
             ..Self::new(SERVICES.len() as u32, ctx, call)
         }
     }
@@ -484,6 +570,25 @@ impl Profile {
         self.services
             .iter()
             .any(|&id| matches!(SERVICES[id as usize].shape, Shape::AssetIdentity { .. }))
+    }
+    pub fn uses_graphics(&self) -> bool {
+        self.services
+            .iter()
+            .any(|&id| SERVICES[id as usize].shape == Shape::Graphics)
+    }
+
+    pub fn table_contract(&self) -> (u32, u32, &'static str) {
+        if self.uses_graphics() {
+            (
+                GRAPHICS_TABLE_ABI,
+                SERVICES.len() as u32,
+                GRAPHICS_TABLE_ABI_NAME,
+            )
+        } else if self.uses_assets() {
+            (ASSET_TABLE_ABI, ASSET_SERVICE_COUNT, ASSET_TABLE_ABI_NAME)
+        } else {
+            (TABLE_ABI, LEGACY_SERVICE_COUNT, LEGACY_TABLE_ABI_NAME)
+        }
     }
     pub fn suspends(&self) -> bool {
         !self.suspend_symbols.is_empty()
@@ -541,7 +646,7 @@ pub fn profile(module: &MirModule) -> Profile {
                     } => module
                         .imports
                         .get(*import as usize)
-                        .and_then(|spec| asset_service_id(&spec.symbol)),
+                        .and_then(|spec| age_service_id(&spec.symbol)),
                     MirInstr::Call { callee, .. } | MirInstr::CreateClosure { callee, .. } => {
                         if let CalleeRef::Func(t) = callee {
                             callers.push((fi, *t as usize));

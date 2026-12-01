@@ -145,7 +145,8 @@ impl AgeGfxSession {
             ace_lowering::lower_checked_age_package(checked, def_id, 0x981)
         } else {
             lower_checked_owned(checked, def_id, 0x981)
-        }.map_err(|e| format!("lower `{def_id}`: {e:?}"))?;
+        }
+        .map_err(|e| format!("lower `{def_id}`: {e:?}"))?;
         mir_verify::verify_mir(&mir).map_err(|e| format!("verify MIR `{def_id}`: {e:?}"))?;
         let wire = encode_abc(&mir).map_err(|e| format!("encode `{def_id}`: {e:?}"))?;
         let flat = wire.to_flat();
@@ -153,25 +154,10 @@ impl AgeGfxSession {
         let loaded = abc_verify::verify_abc(decoded, &mir.owner)
             .map_err(|e| format!("admit `{def_id}`: {e:?}"))?;
 
-        let host = LedgerHost {
-            provider: self.provider.clone(),
-            ledger: self.ledger.clone(),
-            // PLAN-981（宿主动态 token/世代）：每次 run_def = 新 callback——
-            // epoch 换新格（归零）、callback 序号 +1；tick 取会话当前值
-            //（begin_tick 只在回调间调用，本 callback 内不变）。
-            tick: self.tick,
-            callback: {
-                self.callback_seq += 1;
-                self.callback_seq
-            },
-            query_epoch: {
-                self.query_epoch = Rc::new(RefCell::new(0));
-                self.query_epoch.clone()
-            },
-        };
+        let host = self.begin_callback()?;
         // 注册到本线程（已成对 install/uninstall；嵌套 run 会被 AV 的 host
         // reentry 检查拦住）。
-        let previous = ace_av_core::age_gfx::install(Box::new(host));
+        let previous = ace_av_core::age_gfx::install(host);
         debug_assert!(previous.is_none(), "nested AGE graphics host registration");
         let (outcome, _trace) =
             execute_with_age_gfx(&loaded, &ExecLimits::default(), &CancelFlag::new(false));
@@ -183,6 +169,25 @@ impl AgeGfxSession {
                 "execution of `{def_id}` did not succeed: {other:?}"
             )),
         }
+    }
+
+    /// Open the same metered callback for a checked native caller.
+    pub fn begin_callback(&mut self) -> Result<Box<dyn AgeGfxHost>, String> {
+        if self.stopped || self.provider.borrow().is_none() {
+            return Err("age-gfx.provider-missing: no live graphics host provider".into());
+        }
+        self.callback_seq = self
+            .callback_seq
+            .checked_add(1)
+            .ok_or("age-gfx.callback: callback sequence exhausted")?;
+        self.query_epoch = Rc::new(RefCell::new(0));
+        Ok(Box::new(LedgerHost {
+            provider: self.provider.clone(),
+            ledger: self.ledger.clone(),
+            tick: self.tick,
+            callback: self.callback_seq,
+            query_epoch: self.query_epoch.clone(),
+        }))
     }
 }
 

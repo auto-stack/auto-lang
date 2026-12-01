@@ -479,6 +479,7 @@ pub fn build_root(
         out_dir,
         support_libs,
         None,
+        None,
     )
 }
 
@@ -531,6 +532,7 @@ fn build_root_from_program(
     out_dir: &Path,
     support_libs: &[std::path::PathBuf],
     package: Option<(&str, &[(String, String)])>,
+    graphics_hook: Option<(&str, String)>,
 ) -> Result<AcmodProduct, MnError> {
     if std::env::var("ACE_DUMP_MIR").is_ok() {
         eprintln!("BUILD_ROOT_ENTER funcs_hint={}", program.cell_names.len());
@@ -572,7 +574,7 @@ fn build_root_from_program(
         }
     }
     let host = crate::acmod_host::profile(&module);
-    if host.uses_assets() {
+    if host.uses_assets() || host.uses_graphics() {
         let globals = program.checked.module_globals().ok_or_else(|| {
             MnError::Unsupported(
                 "acmod.state.asset-initializer",
@@ -627,7 +629,7 @@ fn build_root_from_program(
     let entry_defs = entry_defs(&program);
     // An assets-only host lends read-only input. The validation wrapper
     // need not coordinate irreversible effects from unrelated services.
-    let asset_only = host.uses_assets()
+    let age_only = (host.uses_assets() || host.uses_graphics())
         && host
             .services
             .iter()
@@ -679,7 +681,7 @@ fn build_root_from_program(
             msg,
             payload,
             thunk: None,
-            candidate: (kind == AcmodEntryKind::Handler && asset_only)
+            candidate: (kind == AcmodEntryKind::Handler && age_only)
                 .then(|| crate::acmod_state::candidate_entry_symbol(ordinal as u32)),
         });
     }
@@ -849,6 +851,45 @@ fn build_root_from_program(
             bytes,
         });
     }
+    if let Some((name, def)) = &graphics_hook {
+        let function = module
+            .funcs
+            .iter()
+            .find(|function| function.name == *def)
+            .ok_or_else(|| {
+                MnError::Unsupported(
+                    "acmod.graphics-hook",
+                    format!("missing checked entry hook {name:?}"),
+                )
+            })?;
+        entry_host(&module, &host, &root_layout, def, AcmodEntryKind::Text)?;
+        let target = symbols::function_symbol(&module.owner, def);
+        let symbol = crate::acmod_state::GRAPHICS_HOOK_SYMBOL;
+        let bytes =
+            crate::acmod_state::emit_scene_scalar_coff(&module, &target, function.sig, symbol)?;
+        objects.push(ObjectInput {
+            name: symbol.into(),
+            bytes,
+        });
+        let symbol = crate::acmod_state::GRAPHICS_CANDIDATE_SYMBOL;
+        let bytes = crate::acmod_state::emit_entry_wrapper_coff(
+            &module,
+            &target,
+            symbol,
+            function.sig,
+            false,
+            &crate::acmod_state::EntryHost {
+                candidate: true,
+                candidate_only: true,
+                lists: root_layout.cells.iter().any(|cell| cell.is_list),
+                ..Default::default()
+            },
+        )?;
+        objects.push(ObjectInput {
+            name: symbol.into(),
+            bytes,
+        });
+    }
     objects.push(ObjectInput {
         name: "acmod-state".to_string(),
         bytes: crate::acmod_state::emit_state_support_coff(&module)?,
@@ -858,6 +899,10 @@ fn build_root_from_program(
     exports.extend(entries.iter().filter_map(|e| e.thunk.clone()));
     exports.extend(entries.iter().filter_map(|e| e.candidate.clone()));
     exports.extend((0..program.scene_values.len()).map(crate::acmod_state::scene_read_symbol));
+    if graphics_hook.is_some() {
+        exports.push(crate::acmod_state::GRAPHICS_HOOK_SYMBOL.into());
+        exports.push(crate::acmod_state::GRAPHICS_CANDIDATE_SYMBOL.into());
+    }
     exports.extend(cells.iter().map(|c| c.symbol.clone()));
     // PLAN-1167 D-1167-03: the element frame is emitted per GLOBAL ordinal
     // (the state-root layout order), so the export names that ordinal.
@@ -921,6 +966,7 @@ fn build_root_from_program(
         source_sha256,
         size,
         package,
+        graphics_hook.as_ref().map(|(name, _)| *name),
     );
     let verified = crate::acmod_load::parse_receipt(&receipt)
         .and_then(|parsed| crate::acmod_load::verify(&parsed, &staged_bytes));
@@ -982,6 +1028,26 @@ pub fn build_root_package(
     out_dir: &Path,
     support_libs: &[std::path::PathBuf],
 ) -> Result<AcmodProduct, MnError> {
+    build_root_package_with_hook(
+        units,
+        entry,
+        alias,
+        capabilities,
+        out_dir,
+        support_libs,
+        None,
+    )
+}
+
+pub fn build_root_package_with_hook(
+    units: &[ace_core::source::packages::PackageModuleInput],
+    entry: &str,
+    alias: LegacyWidgetAlias,
+    capabilities: &[String],
+    out_dir: &Path,
+    support_libs: &[std::path::PathBuf],
+    hook: Option<&str>,
+) -> Result<AcmodProduct, MnError> {
     if std::env::var("ACE_DUMP_MIR").is_ok() {
         eprintln!(
             "BUILD_ROOT_PACKAGE_ENTER entry={entry} units={}",
@@ -1028,6 +1094,11 @@ pub fn build_root_package(
     };
     // The product's own file stem cannot carry the `::` of a module key.
     let stem_path = entry.rsplit("::").next().unwrap_or(entry);
+    let graphics_hook = hook.map(|name| {
+        let (package, module) = entry.split_once("::").unwrap_or((entry, entry));
+        let symbol = ace_core::source::packages::fn_symbol(package, module, name, entry);
+        (name, format!("d_{symbol}"))
+    });
     build_root_from_program(
         program,
         &source_sha256,
@@ -1035,6 +1106,7 @@ pub fn build_root_package(
         out_dir,
         support_libs,
         Some((entry, &manifest)),
+        graphics_hook,
     )
 }
 
@@ -1054,6 +1126,7 @@ fn receipt_json_root(
     source_sha256: &str,
     size: u32,
     package: Option<(&str, &[(String, String)])>,
+    graphics_hook: Option<&str>,
 ) -> String {
     let mut out = String::new();
     out.push_str("{\n");
@@ -1076,6 +1149,14 @@ fn receipt_json_root(
         json_escape(&module.profile)
     ));
     out.push_str(&format!("  \"source_sha256\": \"{source_sha256}\",\n"));
+    if let Some(name) = graphics_hook {
+        out.push_str(&format!(
+            "  \"graphics_hook\": {{\"name\": \"{}\", \"body\": \"{}\", \"candidate\": \"{}\"}},\n",
+            json_escape(name),
+            crate::acmod_state::GRAPHICS_HOOK_SYMBOL,
+            crate::acmod_state::GRAPHICS_CANDIDATE_SYMBOL,
+        ));
+    }
     if let Some((entry, manifest)) = package {
         out.push_str(&format!("  \"entry\": \"{}\",\n", json_escape(entry)));
         out.push_str("  \"modules\": [\n");
@@ -1223,11 +1304,7 @@ fn receipt_json_root(
             out.push_str(&format!(
                 "  \"host\": {{\"bind_entry\": \"{}\", \"table_abi\": \"{}\", \"suspend_status\": {}}},\n",
                 crate::acmod_host::BIND_SYMBOL,
-                if host.uses_assets() {
-                    crate::acmod_host::ASSET_TABLE_ABI_NAME
-                } else {
-                    crate::acmod_host::LEGACY_TABLE_ABI_NAME
-                },
+                host.table_contract().2,
                 crate::acmod_host::SUSPENDED
             ));
             out.push_str(&format!("  \"host_services\": [{}],\n", rows.join(", ")));
@@ -1303,7 +1380,8 @@ fn entry_host(
     kind: AcmodEntryKind,
 ) -> Result<crate::acmod_state::EntryHost, MnError> {
     let mut out = crate::acmod_state::EntryHost {
-        bind_before_init: kind == AcmodEntryKind::Init && host.uses_assets(),
+        bind_before_init: kind == AcmodEntryKind::Init
+            && (host.uses_assets() || host.uses_graphics()),
         ..Default::default()
     };
     if !host

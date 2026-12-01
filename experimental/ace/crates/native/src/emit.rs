@@ -610,7 +610,7 @@ fn admit_unit_shape(unit: &MirModule, mode: lower::LowerMode) -> Result<(), MnEr
         }
     }
     for imp in &unit.imports {
-        if stateful_asset_import(mode, &imp.symbol) {
+        if stateful_age_import(mode, &imp.symbol) {
             continue;
         }
         symbols::import_symbol(&unit.owner, &imp.symbol)?;
@@ -632,10 +632,10 @@ fn admit_unit_shape(unit: &MirModule, mode: lower::LowerMode) -> Result<(), MnEr
     Ok(())
 }
 
-fn stateful_asset_import(mode: lower::LowerMode, symbol: &str) -> bool {
+fn stateful_age_import(mode: lower::LowerMode, symbol: &str) -> bool {
     mode == lower::LowerMode::Stateful
         && crate::acmod_host::host_present()
-        && crate::acmod_host::asset_service_id(symbol).is_some()
+        && crate::acmod_host::age_service_id(symbol).is_some()
 }
 
 /// One emitted unit object: the COFF bytes plus the declared identities
@@ -1170,7 +1170,7 @@ fn emit_unit_coff_mode(
     for (ii, imp) in unit.imports.iter().enumerate() {
         // A table call has no imported object symbol. Leave its MIR index
         // reserved so other call indices remain unchanged.
-        if stateful_asset_import(mode, &imp.symbol) {
+        if stateful_age_import(mode, &imp.symbol) {
             import_ids.push(None);
             continue;
         }

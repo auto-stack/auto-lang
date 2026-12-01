@@ -142,7 +142,7 @@ struct PackageSources {
 impl HostBinding {
     /// A resource constructor runs inside the module initializer.
     pub fn bind_before_init(&self) -> bool {
-        self.table_abi == crate::acmod_host::ASSET_TABLE_ABI_NAME
+        self.table_abi != crate::acmod_host::LEGACY_TABLE_ABI_NAME
     }
 }
 
@@ -161,6 +161,7 @@ pub struct Receipt {
     /// `i64` words (context, callback). Indices are entry ordinals.
     pub candidate_symbols: Vec<Option<String>>,
     pub scene_reads: Vec<SceneRead>,
+    pub graphics_hook: Option<String>,
     /// Every state cell's export, in receipt order.
     pub cell_symbols: Vec<String>,
     pub entries: Vec<EntryFrame>,
@@ -492,6 +493,24 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
         }
     }
     let scene_reads = parse_scene_reads(&value, &mut symbols, &state_mode)?;
+    let graphics_hook = value
+        .get("graphics_hook")
+        .map(|hook| {
+            let name = row_field(hook, "graphics_hook", "name")?
+                .as_str()
+                .filter(|name| !name.is_empty())
+                .ok_or_else(|| mismatch("graphics hook has no authored name"))?;
+            if state_mode != STATE_MODE_ROOT
+                || hook["body"].as_str() != Some(crate::acmod_state::GRAPHICS_HOOK_SYMBOL)
+                || hook["candidate"].as_str() != Some(crate::acmod_state::GRAPHICS_CANDIDATE_SYMBOL)
+                || !symbols.insert(crate::acmod_state::GRAPHICS_HOOK_SYMBOL.into())
+                || !symbols.insert(crate::acmod_state::GRAPHICS_CANDIDATE_SYMBOL.into())
+            {
+                return Err(mismatch("invalid graphics hook frame"));
+            }
+            Ok(name.to_owned())
+        })
+        .transpose()?;
     // The two state exports are part of the module's identity in root mode.
     if let Some(root) = &root {
         for entry in [&root.size_entry, &root.open_entry, &root.release_entry] {
@@ -546,7 +565,7 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
                         "receipt `host_services[]` names `{symbol}`, which is not a catalog service"
                     )));
                 }
-                if let Some(id) = crate::acmod_host::asset_service_id(symbol) {
+                if let Some(id) = crate::acmod_host::age_service_id(symbol) {
                     let spec = &crate::acmod_host::SERVICES[id as usize];
                     if (sig, capability, suspend) != (spec.sig, spec.capability, spec.suspend) {
                         return Err(mismatch(format!("invalid host signature for `{symbol}`")));
@@ -567,14 +586,14 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
             if list.is_empty() {
                 return Err(mismatch("receipt `host_services` is empty"));
             }
-            let uses_assets = list
-                .iter()
-                .any(|service| crate::acmod_host::asset_service_id(&service.symbol).is_some());
-            let expected_abi = if uses_assets {
-                crate::acmod_host::ASSET_TABLE_ABI_NAME
-            } else {
-                crate::acmod_host::LEGACY_TABLE_ABI_NAME
+            let profile = crate::acmod_host::Profile {
+                services: list
+                    .iter()
+                    .filter_map(|service| crate::acmod_host::service_id(&service.symbol))
+                    .collect(),
+                ..Default::default()
             };
+            let (_, _, expected_abi) = profile.table_contract();
             if table_abi != expected_abi {
                 return Err(mismatch(format!(
                     "receipt host services require `{expected_abi}`"
@@ -604,12 +623,10 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
                 && binding
                     .services
                     .iter()
-                    .all(|service| crate::acmod_host::asset_service_id(&service.symbol).is_some())
+                    .all(|service| crate::acmod_host::age_service_id(&service.symbol).is_some())
         })
     {
-        return Err(mismatch(
-            "candidate entries require an assets-only host table",
-        ));
+        return Err(mismatch("candidate entries require an AGE host table"));
     }
     let package = parse_package_sources(&value)?;
     Ok(Receipt {
@@ -620,6 +637,7 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
         entry_symbols,
         candidate_symbols,
         scene_reads,
+        graphics_hook,
         cell_symbols,
         entries: entry_frames,
         cells: cell_frames,

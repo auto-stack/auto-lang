@@ -3512,7 +3512,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     .imports
                     .get(*ii as usize)
                     .ok_or_else(|| format!("out-of-range import {ii}"))?;
-                if let Some(service) = crate::acmod_host::asset_service_id(&imp.symbol)
+                if let Some(service) = crate::acmod_host::age_service_id(&imp.symbol)
                     .filter(|_| self.mode == LowerMode::Stateful)
                 {
                     return self.emit_host_call(service, imp.sig, args, *dst);

@@ -64,6 +64,8 @@ pub fn status_name(status: i32) -> Option<&'static str> {
 pub const STATE_SIZE_SYMBOL: &str = "acmod.state.size.v1";
 pub const STATE_OPEN_SYMBOL: &str = "acmod.state.open.v1";
 pub const STATE_RELEASE_SYMBOL: &str = "acmod.state.release.v1";
+pub const GRAPHICS_HOOK_SYMBOL: &str = "acmod.graphics-hook.v1";
+pub const GRAPHICS_CANDIDATE_SYMBOL: &str = "acmod.graphics-candidate.v1";
 
 // Epoch header field offsets — the text runtime reads these (`epoch.rs`).
 pub const H_MAGIC: u32 = 0;
@@ -881,18 +883,7 @@ pub fn emit_state_support_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
     // it once per opened instance: the table's shape is checked, then its
     // pointer is written into the root's host region.
     if layout.host_off != 0 {
-        let uses_assets = crate::acmod_host::profile(module).uses_assets();
-        let (table_abi, service_count) = if uses_assets {
-            (
-                crate::acmod_host::ASSET_TABLE_ABI,
-                crate::acmod_host::SERVICES.len() as u32,
-            )
-        } else {
-            (
-                crate::acmod_host::TABLE_ABI,
-                crate::acmod_host::LEGACY_SERVICE_COUNT,
-            )
-        };
+        let (table_abi, service_count, _) = crate::acmod_host::profile(module).table_contract();
         define_export!(
             om,
             crate::acmod_host::BIND_SYMBOL,
@@ -1422,6 +1413,8 @@ pub struct EntryHost {
     /// Append `(context, check)` to the exported frame. The check receives
     /// `(context, state)` once the body has succeeded, before commit.
     pub candidate: bool,
+    /// A graphics-only Tick opens the epoch around the callback itself.
+    pub candidate_only: bool,
 }
 
 /// Emit the host-visible entry `wrapper` around the MIR function `target`.
@@ -1671,38 +1664,40 @@ pub fn emit_entry_wrapper_coff(
                 let call = fb.ins().call(initializer, &[state]);
                 negative!(fb.inst_results(call)[0], post_fail);
             }
-            let body = om.declare_func_in_func(target_id, fb.func);
-            // The body's leading return is its status word: a negative
-            // status rolls the call back and is the entry's answer; the
-            // suspend word rolls back and answers `1`. A body whose MIR
-            // result is a text pair carries no status word.
-            let call = fb.ins().call(body, body_args);
-            let mut body_status = None;
-            if crate::emit::stateful_carries_status(module, ty) {
-                let status = fb.inst_results(call)[0];
-                body_status = Some(status);
-                if host.suspend {
-                    let one = fb
-                        .ins()
-                        .iconst(types::I32, i64::from(crate::acmod_host::SUSPENDED));
-                    let suspended = fb.ins().icmp(IntCC::Equal, status, one);
+            if !host.candidate_only {
+                let body = om.declare_func_in_func(target_id, fb.func);
+                // The body's leading return is its status word: a negative
+                // status rolls the call back and is the entry's answer; the
+                // suspend word rolls back and answers `1`. A body whose MIR
+                // result is a text pair carries no status word.
+                let call = fb.ins().call(body, body_args);
+                let mut body_status = None;
+                if crate::emit::stateful_carries_status(module, ty) {
+                    let status = fb.inst_results(call)[0];
+                    body_status = Some(status);
+                    if host.suspend {
+                        let one = fb
+                            .ins()
+                            .iconst(types::I32, i64::from(crate::acmod_host::SUSPENDED));
+                        let suspended = fb.ins().icmp(IntCC::Equal, status, one);
+                        let after = fb.create_block();
+                        fb.ins().brif(suspended, post_suspend, &[], after, &[]);
+                        fb.switch_to_block(after);
+                    }
+                    negative!(status, post_fail);
+                } else if host.suspend {
+                    // A text-leaf frame reports its suspension through the flag.
+                    let flags = MemFlags::new();
+                    let host_at = fb.ins().iadd_imm(state, i64::from(layout.host_off));
+                    let word = fb.ins().load(types::I32, flags, host_at, HOST_FLAGS_OFF);
+                    let bit = fb.ins().band_imm(word, i64::from(HOST_FLAG_SUSPEND));
+                    let suspended = fb.ins().icmp_imm(IntCC::NotEqual, bit, 0);
                     let after = fb.create_block();
                     fb.ins().brif(suspended, post_suspend, &[], after, &[]);
                     fb.switch_to_block(after);
                 }
-                negative!(status, post_fail);
-            } else if host.suspend {
-                // A text-leaf frame reports its suspension through the flag.
-                let flags = MemFlags::new();
-                let host_at = fb.ins().iadd_imm(state, i64::from(layout.host_off));
-                let word = fb.ins().load(types::I32, flags, host_at, HOST_FLAGS_OFF);
-                let bit = fb.ins().band_imm(word, i64::from(HOST_FLAG_SUSPEND));
-                let suspended = fb.ins().icmp_imm(IntCC::NotEqual, bit, 0);
-                let after = fb.create_block();
-                fb.ins().brif(suspended, post_suspend, &[], after, &[]);
-                fb.switch_to_block(after);
+                let _ = body_status;
             }
-            let _ = body_status;
             if let Some((context, address)) = validator {
                 let signature = fb.func.import_signature(sig(
                     vec![AbiParam::new(types::I64); 2],

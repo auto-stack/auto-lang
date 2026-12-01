@@ -12,6 +12,8 @@
 use super::*;
 use crate::acmod_host::{self as host, Shape};
 use crate::acmod_state::{HOST_FLAGS_OFF, HOST_FLAG_SUSPEND, HOST_SEQ_OFF, HOST_TABLE_OFF};
+use ace_core::source::age_resources::{gfx_by_symbol, AgeGfxResult, AGE_PORT_FIELDS};
+use ace_core::source::resolve::VT;
 
 const KIND_TEXT: u64 = 1;
 const KIND_I64: u64 = 2;
@@ -140,9 +142,14 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             .ok_or_else(|| "host service call without a state root".to_string())?;
         let host_offset = crate::acmod_host::host_offset()
             .ok_or_else(|| "ac.host.no-table: the module declares no host service".to_string())?;
-        if args.len() > 4 {
+        let (max_args, frame_bytes) = if shape == Shape::Graphics {
+            (host::GRAPHICS_MAX_ARGS, host::GRAPHICS_FRAME_BYTES)
+        } else {
+            (4, host::FRAME_BYTES)
+        };
+        if args.len() > max_args {
             return Err(format!(
-                "ac.host.frame: `{}` takes at most four arguments",
+                "ac.host.frame: `{}` takes at most {max_args} arguments",
                 spec.symbol
             ));
         }
@@ -187,12 +194,12 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         // The frame: zeroed, then the arguments by their MIR type.
         let frame_slot = self.fb.create_sized_stack_slot(StackSlotData::new(
             cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
-            host::FRAME_BYTES,
+            frame_bytes,
             3,
         ));
         let frame = self.fb.ins().stack_addr(types::I64, frame_slot, 0);
         let zero64 = self.fb.ins().iconst(types::I64, 0);
-        for word in 0..(host::FRAME_BYTES / 8) {
+        for word in 0..(frame_bytes / 8) {
             self.fb.ins().store(flags, zero64, frame, (word * 8) as i32);
         }
         let sig = self
@@ -245,6 +252,14 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     (KIND_I64, self.fb.use_var(self.v_wide(*arg)?), None)
                 }
                 MirType::F64 => (KIND_F64, self.fb.use_var(self.v_wide(*arg)?), None),
+                MirType::F32 if shape == Shape::Graphics => {
+                    let value = self.v_num(*arg)?;
+                    (
+                        u64::from(host::GRAPHICS_F32),
+                        self.fb.ins().uextend(types::I64, value),
+                        None,
+                    )
+                }
                 other => {
                     return Err(format!(
                         "ac.host.frame: argument type {other:?} of `{}` is outside the frame",
@@ -312,6 +327,9 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         self.fb.switch_to_block(ok);
 
         // Adopt the result by the service's shape.
+        if shape == Shape::Graphics {
+            return self.emit_graphics_result(spec.symbol, dst, result_type, status, frame);
+        }
         let out = self.fb.ins().iadd_imm(frame, i64::from(F_OUT));
         let a = self.fb.ins().load(types::I64, flags, out, A_A);
         match shape {
@@ -348,6 +366,99 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             }
             Shape::AssetIdentity { port } => {
                 self.emit_asset_identity(dst, result_type, port, status, out, a)?;
+            }
+            Shape::Graphics => unreachable!("graphics frames are handled above"),
+        }
+        Ok(())
+    }
+
+    fn emit_graphics_result(
+        &mut self,
+        symbol: &str,
+        dst: u32,
+        result_type: u32,
+        status: Value,
+        frame: Value,
+    ) -> Result<(), String> {
+        let spec =
+            gfx_by_symbol(symbol).ok_or_else(|| format!("missing graphics signature {symbol}"))?;
+        let result_type_info = self.mir_type(result_type)?.clone();
+        let flags = MemFlags::new();
+        let fields = match spec.result {
+            AgeGfxResult::Port(port) => {
+                let MirType::Record(record) = &result_type_info else {
+                    return Err(format!("ac.host.shape: {symbol} must return {port}"));
+                };
+                let expected = AGE_PORT_FIELDS
+                    .iter()
+                    .find(|(name, _)| *name == port)
+                    .map(|(_, fields)| *fields)
+                    .ok_or_else(|| format!("unknown graphics port {port}"))?;
+                if record.name != format!("t_rec_{port}") || record.fields.len() != expected.len() {
+                    return Err(format!("ac.host.shape: invalid graphics record {port}"));
+                }
+                for (field, (name, ty)) in record.fields.iter().zip(expected) {
+                    if field.name != *name
+                        || !matches!(
+                            (self.mir_type(field.ty)?, *ty),
+                            (MirType::I32, "i32") | (MirType::Bool, "bool") | (MirType::F32, "f32")
+                        )
+                    {
+                        return Err(format!(
+                            "ac.host.shape: invalid graphics field {port}.{name}"
+                        ));
+                    }
+                }
+                let layout =
+                    layout::record_layout(self.unit, result_type, record, &mut self.layouts)
+                        .map_err(|error| format!("graphics record layout: {error:?}"))?;
+                Some(layout.field_off)
+            }
+            AgeGfxResult::Scalar(ty) => {
+                if !matches!(
+                    (result_type_info, ty),
+                    (MirType::I32, VT::I32) | (MirType::Bool, VT::Bool) | (MirType::F32, VT::F32)
+                ) {
+                    return Err(format!(
+                        "ac.host.shape: invalid graphics scalar result for {symbol}"
+                    ));
+                }
+                None
+            }
+        };
+        let expected = fields.as_ref().map_or(1, |fields| fields.len()) as i64;
+        let count = self.fb.ins().load(types::I32, flags, frame, 4);
+        let bad_count = self.fb.ins().icmp_imm(IntCC::NotEqual, count, expected);
+        let bad_status = self.fb.ins().icmp_imm(IntCC::NotEqual, status, 0);
+        let invalid = self.fb.ins().bor(bad_count, bad_status);
+        let fail = self.ensure_status_fail_block();
+        let valid = self.fb.create_block();
+        let reason = self.fb.ins().iconst(types::I32, i64::from(host::ST_FRAME));
+        self.fb
+            .ins()
+            .brif(invalid, fail, &[reason.into()], valid, &[]);
+        self.fb.seal_block(valid);
+        self.fb.switch_to_block(valid);
+        if let Some(fields) = fields {
+            let address = self.agg_addr(dst)?;
+            for (index, field) in fields.into_iter().enumerate() {
+                let value = self.fb.ins().load(
+                    types::I32,
+                    flags,
+                    frame,
+                    host::GRAPHICS_RESULT_OFFSET + (4 * index) as i32,
+                );
+                self.fb.ins().store(flags, value, address, field as i32);
+            }
+        } else {
+            let value = self
+                .fb
+                .ins()
+                .load(types::I32, flags, frame, host::GRAPHICS_RESULT_OFFSET);
+            if matches!(spec.result, AgeGfxResult::Scalar(VT::F32)) {
+                self.def_num(dst, value)?;
+            } else {
+                self.def_scalar(dst, value)?;
             }
         }
         Ok(())
