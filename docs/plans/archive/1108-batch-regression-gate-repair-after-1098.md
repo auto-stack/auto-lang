@@ -258,7 +258,10 @@ F-02：SD-01 的 prepared 输入清单一条改为"清单二进制本身零构�
 | prepared | 复审基线 `da59b3b25c`；规范增量 SD-01（module-selection.md）、SD-02（ace-regular-test-budget.md）；交付提交 `2aef5b188f` |
 | landed | `plan-1108-dev` 变基到 `master@4921bbf7a5`：`7c4348b6b7 → b53e851ca9`、`da59b3b25c → 2aef5b188f`，`git range-diff` 两项全等；master 的改动未触及本计划的 7 个文件。`git merge --ff-only` 后 master tip = `2aef5b188f647bca13aaa78a9ea4c0ac3faa7efb`，无合并提交。`wt-guard.ps1` 对 worktree 报 clean |
 | canonical_verified | master 上 `docs/specs/auto-test-case/module-selection.md` SHA256 `610388bbf9a6160f1d4cdac2efa50357cd337cfb4616d0dc6a554fad3de0f51a`，`docs/specs/auto-test-case/ace-regular-test-budget.md` SHA256 `c2df8e032a032deb4cdcca45611459ace4b16988c523432355f47d532f604d48`，均含各自的 PLAN-1108 小节 |
-| archived、cleaned | 见下方 T-07 记录 |
+| archived | `docs/plans/archive/1108-batch-regression-gate-repair-after-1098.md`，`status: archived`，7/7 任务；归档提交 `e8ae328cc0`、`a76fb87c79`，相对链接已按归档位置修正并逐一核对可达 |
+| cleaned | 两个工作树（含组内 auto-down 兄弟树）`wt-guard.ps1` 均 clean 后移除；分支 `plan-1108-dev` 删除（tip `2aef5b188f` 已在 master 上）；组目录 `D:/autostack/.wt/lang-1108` 已删；`D:/autostack/plan-artifacts/plan-1108/`（1.7 GB）整体删除，无具名持有；登记表 `.retention/policy.json` 已刷新 |
+
+路径对账：本计划所有 `--out` 都在上述暂存区内，没有其他盘符或仓外输出目录。worktree 的 `target` 树随工作树删除。观察到的非本计划遗留：系统临时目录里两个 `nextest-archive-*`（2026-11-29 19:34 创建，各约 448 MB），归属未知，未处理。部署观察：本计划不涉及面向产物的发布件，未做任何 release 构建或重启。
 
 T-07 / V-06，主检出周期批量（2026-12-01 08:31–08:45，两次尝试都以 0 个 cargo/rustc 进程启动，等待 0s）：
 
@@ -282,3 +285,7 @@ AC-06 判定：通过。一次正常批量取得当前周期收据，六组各�
 2. **auto-lang-core 的 11 个内容 pin 红**需要 `m2-certification.md`、`m2-numbers.md`、design 59 的 owner 重新钉定。重新钉定是确认行为，本计划没有代为改写。
 3. **ace-aac-host 的 `vctip.exe` 存活（D-1108-01）。** 22 例全过而横幅 FAIL。可走的两条路：让该组原生腿的编译步骤不留下编译器辅助进程，或由用户裁定是否把"仅准备阶段"的辅助进程放行扩到测试体内含编译的运行段。后者与策略文件现行的"Never a workload exception"相抵触，本计划没有自行放宽。
 4. **T-07 / V-06 需要在主检出跑一次 `cargo t all`。** 基于上面第 1、2 项，预期 auto-lang、auto-lang-core 仍红；收据将如实记录。
+
+`stage: goal | plan_id: PLAN-1108 | plan_revision: r1 | round: 3 | from: review | to: archived | status: archived | outcome: pass | worktree: removed | commit: 2aef5b188f | next: done`
+
+`stage: merge | plan_id: PLAN-1108 | plan_revision: 1 | outcome: pass | delivery_commit: 2aef5b188f647bca13aaa78a9ea4c0ac3faa7efb | canonical: docs/specs/auto-test-case/module-selection.md 610388bbf9a6160f…、docs/specs/auto-test-case/ace-regular-test-budget.md c2df8e032a032deb… | archive: docs/plans/archive/1108-batch-regression-gate-repair-after-1098.md | cleanup: worktree、分支、组目录、plan-artifacts 作用域均已移除，无持有 | pending_merge_owned_gates: 无（V-06 已执行）`
