@@ -31,7 +31,7 @@ use crate::seed;
 use crate::seed_coll;
 use ace_a2x_core::sha256::sha256_hex;
 use ace_a2x_core::target::{Family, FileSet, FilesetRequest, TargetDescriptor, TargetProvider};
-use ace_a2x_core::{A2xReject, FnFacts};
+use ace_a2x_core::{A2xReject, FnFacts, SemanticView, Ty};
 
 /// The C backend version constant (cert/manifest identity source).
 pub const C_BACKEND_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -175,7 +175,7 @@ impl TargetProvider for CTargetProvider {
     fn assemble_fileset(&self, req: FilesetRequest<'_>) -> Result<FileSet, A2xReject> {
         match req.family {
             Family::Scalar => self.assemble_scalar_fileset(req),
-            Family::RecordText => assemble_record_text_fileset(req),
+            Family::RecordText => assemble_record_text_fileset(req, false),
             Family::Collections => assemble_collections_fileset(req),
         }
     }
@@ -458,13 +458,66 @@ pub(crate) fn record_table_block(recs: &[seed::SeedRecord]) -> Result<String, A2
     Ok(out)
 }
 
+pub const C_CONSOLE_RECIPE: &str = "ac-a2c/hir-language-console-emit-v1";
+const C_CONSOLE_FILESET_SCHEMA: &str = "auto.a2x.c.language-console.fileset/1";
+
+pub fn assemble_console_fileset(
+    view: &SemanticView<'_>,
+    entry: &str,
+    grants: &[String],
+    input_hash: &str,
+    source_sha256: &str,
+) -> Result<FileSet, A2xReject> {
+    let entry_fn = view.entry_language(entry)?;
+    if !matches!(entry_fn.result, Ty::Unit | Ty::I32) {
+        return Err(A2xReject::entry(
+            "C language console entry must return void or i32",
+        ));
+    }
+    let prepared = view
+        .functions()
+        .iter()
+        .map(|facts| {
+            let function = lower_rt::lower_fn_rt_with_console(view, facts, Some(grants))?;
+            let text = lower_rt::print_fragment_rt(&function);
+            Ok((sha256_hex(text.as_bytes()), text))
+        })
+        .collect::<Result<Vec<_>, A2xReject>>()?;
+    let fragments: Vec<_> = view
+        .functions()
+        .iter()
+        .zip(&prepared)
+        .map(|(facts, (sha256, text))| ace_a2x_core::target::FragmentText {
+            def_index: facts.def_index,
+            source_name: facts.source_name,
+            sem_fp: sha256,
+            text,
+        })
+        .collect();
+    let runtime = rt_runtime::record_text_runtime_source(&[]);
+    assemble_record_text_fileset(
+        FilesetRequest {
+            entry,
+            input_hash,
+            family: Family::RecordText,
+            fragments: &fragments,
+            view: Some(view),
+            runtime: &runtime,
+            prelude_seed: None,
+            origins: None,
+            source_sha256: Some(source_sha256),
+        },
+        true,
+    )
+}
+
 /// The record-text channel's file set: `main.c` (the frozen observation
 /// wrapper) + `a2x_c_rt_runtime.h` (the typed resource runtime) +
 /// `generated.c` (the seed-derived record table + forward-declaration
 /// block + fragment definitions) + manifest
 /// (`auto.a2x.c.record-text.fileset/1`). Deterministic: the same
 /// fragments + runtime + seed assemble to identical bytes.
-fn assemble_record_text_fileset(req: FilesetRequest<'_>) -> Result<FileSet, A2xReject> {
+fn assemble_record_text_fileset(req: FilesetRequest<'_>, console: bool) -> Result<FileSet, A2xReject> {
     let FilesetRequest {
         entry,
         input_hash,
@@ -474,6 +527,7 @@ fn assemble_record_text_fileset(req: FilesetRequest<'_>) -> Result<FileSet, A2xR
         runtime,
         prelude_seed,
         origins,
+        source_sha256,
         ..
     } = req;
     // the record table: the SEED is the assembly's single source (the
@@ -496,6 +550,9 @@ fn assemble_record_text_fileset(req: FilesetRequest<'_>) -> Result<FileSet, A2xR
         entry
     ));
     generated.push_str("#include \"a2x_c_rt_runtime.h\"\n\n");
+    if console {
+        generated.push_str("#include \"a2x_c_console_runtime.h\"\n\n");
+    }
     generated.push_str(&record_table_block(&recs)?);
     for r in fragments {
         let proto = prototype_line(r.text).ok_or_else(|| {
@@ -533,18 +590,47 @@ fn assemble_record_text_fileset(req: FilesetRequest<'_>) -> Result<FileSet, A2xR
         "// AUTO-GENERATED (PLAN-925 CA-B) — DO NOT EDIT.\n#include <fcntl.h>\n#include <inttypes.h>\n#include <io.h>\n#include <stdint.h>\n#include <stdio.h>\n#include \"a2x_c_rt_runtime.h\"\n\na2x_result {entry}(void);\n\nint main(void) {{\n    _setmode(_fileno(stdout), _O_BINARY);\n    _setmode(_fileno(stderr), _O_BINARY);\n    a2x_result outcome = {entry}();\n    if (outcome.trap == A2X_TRAP_NONE) {{\n        printf(\"value:%\" PRId32 \"\\n\", outcome.value);\n    }} else {{\n        printf(\"trap:%s\\n\", a2x_trap_name(outcome.trap));\n    }}\n    return 0;\n}}\n",
         entry = entry_c
     );
-    let files = vec![
+    let wrapper = if console {
+        include_str!("console_main.c").replace("A2X_ENTRY", &entry_c)
+    } else {
+        wrapper
+    };
+    let mut files = vec![
         ("main.c".to_string(), wrapper),
         ("a2x_c_rt_runtime.h".to_string(), runtime.to_string()),
         ("generated.c".to_string(), generated),
     ];
+    if console {
+        files.push((
+            "a2x_c_console_runtime.h".into(),
+            include_str!("console_runtime.h").into(),
+        ));
+    }
     let mut manifest = String::new();
-    manifest.push_str(&format!("{{\n  \"schema\": \"{}\",\n", C_RT_FILESET_SCHEMA));
+    let schema = if console {
+        C_CONSOLE_FILESET_SCHEMA
+    } else {
+        C_RT_FILESET_SCHEMA
+    };
+    manifest.push_str(&format!("{{\n  \"schema\": \"{schema}\",\n"));
+    if console {
+        manifest.push_str(&format!(
+            "  \"source_sha256\": \"{}\",\n",
+            source_sha256.ok_or_else(|| {
+                A2xReject::new("a2x.assembly", "console source identity missing")
+            })?
+        ));
+    }
     manifest.push_str(&format!("  \"input_hash\": \"{}\",\n", input_hash));
     manifest.push_str(&format!(
         "  \"entry\": \"{}\",\n  \"functions\": [\n",
         entry
     ));
+    let fingerprint_key = if console {
+        "fragment_sha256"
+    } else {
+        "sem_fp"
+    };
     for (i, r) in fragments.iter().enumerate() {
         let comma = if i + 1 < fragments.len() { "," } else { "" };
         let origin_opt = if let Some(v) = view {
@@ -556,12 +642,12 @@ fn assemble_record_text_fileset(req: FilesetRequest<'_>) -> Result<FileSet, A2xR
         };
         if let Some(origin) = origin_opt {
             manifest.push_str(&format!(
-                "    {{ \"decl\": \"{}\", \"sem_fp\": \"{}\", \"origin\": [{}, {}] }}{}\n",
+                "    {{ \"decl\": \"{}\", \"{fingerprint_key}\": \"{}\", \"origin\": [{}, {}] }}{}\n",
                 r.source_name, r.sem_fp, origin.0, origin.1, comma
             ));
         } else {
             manifest.push_str(&format!(
-                "    {{ \"decl\": \"{}\", \"sem_fp\": \"{}\" }}{}\n",
+                "    {{ \"decl\": \"{}\", \"{fingerprint_key}\": \"{}\" }}{}\n",
                 r.source_name, r.sem_fp, comma
             ));
         }

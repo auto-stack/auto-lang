@@ -20,6 +20,8 @@ import time
 import tomllib
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / 'scripts'))
+from ace_linux_suite import NAMESPACE as LINUX_NAMESPACE, check_platform as check_linux_platform, run_bundle
 sys.path.insert(0, str(ROOT / 'scripts/test-governance'))
 from process_capture import capture
 from output_admission import admit_output, audit_suite_outputs
@@ -55,6 +57,13 @@ def configuration(path=None):
             raise ValueError('workspace escapes repository')
         if g['domain'] != 'ace' and (g['workspace'].startswith('experimental/') or g['tools']):
             raise ValueError('ACE tools/workspace in a legacy group')
+    linux = next((g for g in groups if g['name'] == 'ace-linux'), None)
+    if linux is not None and (
+            linux['domain'] != 'ace' or linux['runner'] != 'nextest'
+            or linux.get('all') is not False or linux['tools']
+            or 'ace-linux' in value['default']
+            or any('ace-linux' in members for members in value.get('sets', {}).values())):
+        raise ValueError('ace-linux must be an explicit-only ACE nextest group without local tool preparation')
     return value, {g['name']: g for g in groups}
 
 
@@ -78,13 +87,15 @@ def invocations(groups, test_name=None):
     for g in groups:
         key = (g['runner'], g['workspace'], tuple(g['args']), g['domain'], tuple(g['tools']),
                g.get('file'), g.get('suite'), g.get('check'), g.get('target'),
-               bool(g.get('respect_default_filter')), g.get('timeout_seconds'))
+               bool(g.get('respect_default_filter')), g.get('timeout_seconds'), g['name'] == 'ace-linux')
         if key not in merged:
             merged[key] = {**g, 'groups': [], 'expressions': [], 'config_file': config_file(g)}
         merged[key]['groups'].append(g['name'])
         merged[key]['expressions'].append(g['expression'])
     for g in merged.values():
         expression = ' or '.join('(' + e + ')' for e in dict.fromkeys(g['expressions']))
+        if g['domain'] == 'ace' and g['runner'] == 'nextest' and g['groups'] != ['ace-linux']:
+            expression = '(' + expression + f') and not test(/{LINUX_NAMESPACE}/)'
         if os.environ.get('T3_MILESTONE') != '1':
             expression = '(' + expression + ') and not test(=tests::aavm2_t3::test_aavm2_t3_tower_milestone)'
         if test_name:
@@ -676,6 +687,8 @@ def prepare_plan(plan, output, summary, args):
 
 
 def verify_prepared(manifest):
+    if any('ace-linux' in segment.get('groups', ()) for segment in manifest.get('invocations', ())):
+        raise ValueError('ace-linux uses a Windows-prepared bundle')
     """Fail closed with a named preparation error; never rebuild or fall back."""
     from prepare_tools import configured_tools, tool_identity, toolchain_marker
     value, _groups = configuration()
@@ -775,6 +788,9 @@ def main(argv=None):
                     help='prepare debug workers and runtime-dev static libraries for explicit --run-prepared')
     ap.add_argument('--run-prepared', type=Path,
                     help='execute only, consuming a prepared manifest; never builds (named failure on drift)')
+    ap.add_argument('--linux-bundle', type=Path, help='cross-built bundle for ace-linux')
+    ap.add_argument('--linux-revision', help='expected Git revision of the Linux bundle')
+    ap.add_argument('--linux-manifest-sha256', help='expected SHA-256 from Windows preparation')
     args = ap.parse_args(argv)
     if args.debug_tools and not args.prepare_only:
         ap.error('--debug-tools requires --prepare-only')
@@ -794,11 +810,35 @@ def main(argv=None):
         for name, g in groups.items():
             print(name + ': ' + g['title'])
         return 0
+    selected = select(args.groups, value, groups)
+    linux_selected = any(g['name'] == 'ace-linux' for g in selected)
+    if linux_selected and not args.select_only:
+        try:
+            check_linux_platform()
+        except (OSError, ValueError) as error:
+            ap.error(str(error))
+        if args.groups != ['ace-linux']:
+            ap.error('ace-linux must be invoked separately')
+    linux_arguments = (args.linux_bundle, args.linux_revision, args.linux_manifest_sha256)
+    if not linux_selected and any(linux_arguments):
+        ap.error('Linux bundle arguments require ace-linux')
+    if linux_selected and not args.select_only:
+        if args.prepare_only or args.run_prepared or args.debug_tools or args.ignored:
+            ap.error('ace-linux uses a Windows-prepared bundle')
+        if not all(linux_arguments) or args.out is None:
+            ap.error('ace-linux requires --linux-bundle, --linux-revision, --linux-manifest-sha256 and --out')
+        if args.test_name and not all(c.isalnum() or c in '_:-./' for c in args.test_name):
+            ap.error('unsupported test-name characters')
+        try:
+            return run_bundle(*linux_arguments, args.out,
+                              stage='discover' if args.discover_only else 'tests',
+                              test_name=args.test_name)
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            ap.error(str(error))
     try:
         owned_target_override()
     except ValueError as error:
         ap.error(str(error))
-    selected = select(args.groups, value, groups)
     # 2026-10-31 ruling: bulk ignored-only replay is the aavm discipline's
     # explicit manual entry. PLAN-1000 I10: a NAMED single-test ignored
     # replay (--test-name) is the same explicit-manual-entry discipline for

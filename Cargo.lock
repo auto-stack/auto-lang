@@ -206,6 +206,7 @@ dependencies = [
  "ace-foreign-contract",
  "ace-lowering",
  "ace-source-query",
+ "auto-tool-execution",
  "base64 0.22.1",
  "blake3",
  "cranelift-codegen",

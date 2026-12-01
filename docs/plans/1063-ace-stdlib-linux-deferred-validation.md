@@ -21,7 +21,7 @@ affects: [stdlib, auto-ac, auto-test-case]
 
 执行用户2026-11-15裁定：**整个ACE标准库路线先实现Linux分支，当前不执行Linux测试；环境完善后由本计划统一验证。** Windows验证继续作为各建设包的当前完成门；Linux行保留原分母、源与独立oracle，标记`deferred-required / NOT_RUN`，不改为PASS/NA，不由交叉编译或Windows结果替代。本计划所有任务未执行，不启动WSL/VM、不编译或运行Linux程序。
 
-[1061](1061-ace-linux-suite-isolation.md)负责测试隔离、去WSL运输与Linux本地执行设施；本计划负责972–975等后续标准库的完整Linux能力验收，两者不重复。1040/1041历史已跑收据保留，不重开归档。本计划不反向阻塞建设包和985当前Windows交付，不授权发布未验证的Linux支持声明。
+[1061](archive/1061-ace-linux-suite-isolation.md)负责测试隔离、去WSL运输与Linux本地执行设施；本计划负责972–975等后续标准库的完整Linux能力验收，两者不重复。1040/1041历史已跑收据保留，不重开归档。本计划不反向阻塞建设包和985当前Windows交付，不授权发布未验证的Linux支持声明。
 
 ## 1. 目标
 

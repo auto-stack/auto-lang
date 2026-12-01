@@ -1132,8 +1132,8 @@ fn daily_emit(v: &serde_json::Value) -> serde_json::Value {
 
 /// PLAN-921: the C scalar emit — the SAME provider path the session uses
 /// (pure functions: byte-identical to a session cold assembly), without
-/// a store. Serves `core`/`scalar` only; other profiles are named
-/// rejections (the C channel never widens silently).
+/// a store. The language console profile admits a checked single source
+/// module and emits a separate portable fileset.
 fn emit_c(v: &serde_json::Value) -> EmitOutcome {
     use ace_a2x_core::target::{Family, FilesetRequest, FragmentText, TargetProvider};
     let (src, source_sha256) = read_source(v);
@@ -1148,6 +1148,17 @@ fn emit_c(v: &serde_json::Value) -> EmitOutcome {
         })
         .unwrap_or_default();
     let compiled = match profile.as_str() {
+        "language" => {
+            if !v["package"].is_null() || !v["foreign"].is_null() {
+                fail("a2x.domain: the C language console profile accepts a single source module");
+            }
+            let module_path = v["source_path"]
+                .as_str()
+                .and_then(|path| Path::new(path).file_name())
+                .and_then(|name| name.to_str())
+                .unwrap_or("a2x-worker.at");
+            ace_core::source::compile_language_source(&src, module_path, &caps)
+        }
         "core" => compile_source(&src, "a2x-worker", &caps),
         "scalar" => compile_scalar_product_934(&src, &caps),
         // PLAN-925: the record/text/text-record source domains ride the
@@ -1159,7 +1170,7 @@ fn emit_c(v: &serde_json::Value) -> EmitOutcome {
         // channel
         "collections" => compile_collections_source(&src, "a2x-worker", &caps),
         other => fail(&format!(
-            "a2x.domain: the C channel serves core/scalar/record/text/text-record/collections, not `{}`",
+            "a2x.domain: the C channel serves core/scalar/record/text/text-record/collections/language, not `{}`",
             other
         )),
     };
@@ -1185,6 +1196,23 @@ fn emit_c(v: &serde_json::Value) -> EmitOutcome {
         Ok(v) => v,
         Err(e) => fail(&format!("{}: {}", e.code, e.detail)),
     };
+    if profile == "language" {
+        use ace_a2x_c::provider::{assemble_console_fileset, C_CONSOLE_RECIPE};
+        let fileset =
+            assemble_console_fileset(&view, &entry, &caps, &compiled.input_hash, &source_sha256)
+                .unwrap_or_else(|e| fail_at("lowering", &format!("{}: {}", e.code, e.detail)));
+        return EmitOutcome {
+            files: fileset.files,
+            manifest: fileset.manifest,
+            input_hash: compiled.input_hash,
+            entry_fn: ace_a2x_c::c_fn_name(&entry),
+            profile,
+            source_sha256,
+            recipe: C_CONSOLE_RECIPE.into(),
+            hir_domain: compiled.checked.bundle().domain.as_str().into(),
+            foreign_lib: None,
+        };
+    }
     let provider = ace_a2x_c::CTargetProvider::v1();
     let family = match profile.as_str() {
         "record" | "text" | "text-record" => Family::RecordText,
@@ -1290,6 +1318,9 @@ fn certify_c(v: &serde_json::Value) -> serde_json::Value {
     use ace_a2x_c::cert::{
         BoundFile, CCertDraft, C_CERT_SCHEMA, C_COLL_CERT_SCHEMA, C_RT_CERT_SCHEMA,
     };
+    if v["profile"] == "language" {
+        fail("a2x.domain: use daily-emit-c and a target C toolchain for the language console profile");
+    }
     let out_dir = v["out_dir"]
         .as_str()
         .unwrap_or_else(|| fail("out_dir required"));

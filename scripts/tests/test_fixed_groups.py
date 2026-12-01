@@ -255,12 +255,61 @@ class FixedGroups(unittest.TestCase):
     def test_ace_module_groups_exclude_formal_performance(self):
         regular = [g for g in self.groups.values()
                    if g['runner'] == 'nextest' and g['workspace'] == 'experimental/ace'
-                   and g['name'] != 'ace-perf']
+                   and g['name'] not in ('ace-perf', 'ace-linux')]
         self.assertTrue(regular)
         for group in regular:
             with self.subTest(group=group['name']):
                 self.assertTrue(group['expression'].endswith('and not test(/(^|::)performance::/)'),
                                 group['expression'])
+
+    def test_linux_is_only_selected_explicitly_and_navigation_keeps_exclusion(self):
+        for selection in ([], ['all'], ['ace'], ['ace-native', 'ace-perf']):
+            selected = fixed.select(selection, self.value, self.groups)
+            self.assertNotIn('ace-linux', [group['name'] for group in selected])
+            invocations = fixed.invocations(selected, 'linux::elf01')
+            for group in invocations:
+                if group['domain'] == 'ace' and group['runner'] == 'nextest':
+                    self.assertIn('and not test(/(^|::)linux::/)', group['expression'])
+                    self.assertTrue(group['expression'].endswith('and test(linux::elf01)'))
+        linux, = fixed.invocations(fixed.select(['ace-linux'], self.value, self.groups))
+        self.assertNotIn('not test(/(^|::)linux::/)', linux['expression'])
+        self.assertEqual(linux['args'], ['-p', 'ace-native', '--test', 'linux'])
+
+    def test_linux_group_cannot_join_default_all_or_alias(self):
+        for axis in ('default', 'all', 'alias'):
+            value = copy.deepcopy(self.value)
+            if axis == 'default':
+                value['default'].append('ace-linux')
+            elif axis == 'all':
+                next(g for g in value['group'] if g['name'] == 'ace-linux')['all'] = True
+            else:
+                value['sets']['ace'].append('ace-linux')
+            # Mock the parser result, keeping the real configuration validator.
+            with mock.patch.object(fixed.tomllib, 'loads', return_value=value):
+                with self.assertRaisesRegex(ValueError, 'explicit-only'):
+                    fixed.configuration()
+
+    def test_linux_platform_refuses_before_preparation_or_discovery(self):
+        base = {'system': 'Linux', 'machine': 'x86_64', 'release': '6.18', 'version': ''}
+        rejected = [({**base, 'system': 'Windows'}, {}),
+                    ({**base, 'machine': 'aarch64'}, {}),
+                    ({**base, 'release': '6.18-microsoft-WSL2'}, {}),
+                    (base, {'WSL_INTEROP': '/run/WSL/1_interop'})]
+        for host, environment in rejected:
+            with (mock.patch('ace_linux_suite.platform.uname', return_value=type('Uname', (), host)()),
+                  mock.patch.dict(os.environ, environment, clear=True),
+                  mock.patch.object(fixed, 'owned_target_override') as target,
+                  mock.patch.object(fixed, 'run_bundle') as bundle,
+                  mock.patch.object(fixed, 'prepare_plan') as prep,
+                  mock.patch.object(fixed, 'execute_plan') as execute):
+                for suffix in ([], ['--discover-only'], ['--prepare-only']):
+                    with contextlib.redirect_stderr(io.StringIO()) as stderr:
+                        with self.assertRaises(SystemExit) as exit:
+                            fixed.main(['ace-linux', *suffix])
+                    self.assertEqual(exit.exception.code, 2)
+                    self.assertIn('requires native Linux x86-64', stderr.getvalue())
+                for producer in (target, bundle, prep, execute):
+                    producer.assert_not_called()
 
     def test_ace_formal_suite_is_explicit_and_keeps_original_conditions(self):
         formal = self.groups['ace-perf']
@@ -1513,7 +1562,8 @@ class PerformanceSelection(unittest.TestCase):
             # design and own no formal performance cases; the ACE workspace
             # groups must exclude performance:: from their daily entry.
             if (group['domain'] == 'ace' and group['runner'] == 'nextest'
-                    and group['workspace'] == 'experimental/ace' and group['name'] != 'ace-perf'):
+                    and group['workspace'] == 'experimental/ace'
+                    and group['name'] not in ('ace-perf', 'ace-linux')):
                 self.assertIn('not test(/(^|::)performance::/)', group['expression'], group['name'])
 
 

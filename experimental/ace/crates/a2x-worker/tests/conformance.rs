@@ -1,3 +1,5 @@
+#[path = "cases/a2c_language_console.rs"]
+mod a2c_language_console;
 #[path = "cases/a2c_cert.rs"]
 mod a2c_cert;
 #[path = "cases/a2c_coll.rs"]

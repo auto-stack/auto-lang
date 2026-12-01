@@ -13,7 +13,8 @@
 - `cargo t ace`：独立ACE workspace常规自动测试与必要SDK私有桥接；不叠加语言日常包。
 - ACE模块组（`ace-syntax`、`ace-semantics`、`ace-comptime`等）：完整常规正确性集合，排除`::performance::`正式性能/压力。
 - `cargo t ace-perf`：显式专项套件（原ace-performance改名），平时及普通Plan收尾不执行；明确保留原正式计量/资源campaign，原样本、阈值、ignore及平台条件保持；占用当前nextest全池，避免同轮其他测试干扰。 成本验收合同（≤3600s 负载上限、逐模块分跑口径与预算，PLAN-1017 r6）见 [ace-perf-cost-and-reproduction](ace-perf-cost-and-reproduction.md)。
-- `cargo t all`：显式语言仓全部固定组，不含UI/Man外仓批次，仍保ignore/平台/里程碑条件。
+- `cargo t all`：显式语言仓固定组全集，排除独立 Linux、UI/Man 外仓批次，保留 ignore、平台与里程碑条件。
+- `cargo t ace-linux`：显式原生 Linux x86-64 专组。从已校验交付包运行，在 Windows、WSL 或其他架构上于准备前拒绝。默认、`all`、`ace` 和 `ace-perf` 均排除该组。常规 ACE 与正式 PERF 选择均排除根及嵌套的 `linux::` 命名空间，命名导航只收窄既有选择。见 [ACE Linux 原生专组](ace-linux-suite.md)。
 - `cargo t --list`：只读配置组名，不触发Cargo元数据、发现或构建。
 - `cargo t <组> --select-only [--out <新目录>]`：只输出固定调用计划，不认证实际发现/通过。Case组静态预览只输出stdout，不支持--out，以免绕过需真实owner工具的输出域审查。
 - `cargo t aavm --ignored [--test-name <名字>]`：明确手动重放已忽略实验；原平台/T3条件保持。
@@ -181,7 +182,7 @@ CTE常规小修订使用8fn/3修订验证相同值、居民generation与未修�
   [ace-regular-test-budget.md](ace-regular-test-budget.md)）；`::performance::` 由
   `cargo t ace-perf` 独立串行运行，不进入日常/收尾门。
 - 模块选择仍由 `scripts/test-groups.toml` 固定组决定，不新增发现式选择或第二目录；本计划只
-  补了 `ace-a2x` 的工具声明（`tools = ["a2x"]`）与 Linux/WSL 腿的平台门（PLAN-1061 承接）。
+  补了 `ace-a2x` 的工具声明（`tools = ["a2x"]`）。Linux 验收由 [原生专组](ace-linux-suite.md) 承接。
 - 有效证据复用：driver 的 `source_state` 校验源码/工具/输入/配置身份；纯文档改动不使测量失效，
   负载窗口差异与数字一并记录。
 

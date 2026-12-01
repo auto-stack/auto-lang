@@ -1,6 +1,6 @@
 //! PLAN-1040: the Linux AV runner (`mn-linux-av-runner`).
 //!
-//! A static musl binary that runs INSIDE the WSL2 Linux environment and
+//! A static musl binary that runs in a native Linux environment and
 //! executes the SAME checked facts the AC/ELF lane consumes: the
 //! console-lane ABC wire (produced on the Windows host by the shared
 //! front door), re-verified from bytes by the shared av-core admission
@@ -20,17 +20,26 @@
 //! summary — one JSON object (see `write_summary`)
 
 // The runner is a Linux-only product (built for x86_64-unknown-linux-musl
-// and executed inside the WSL2 acceptance environment); every item is
+// and executed on native Linux); every item is
 // cfg-gated so a Windows workspace build stays warning-clean with a stub.
 
+#[cfg(target_os = "linux")]
 use ace_av_core::av::{execute_platform, CancelFlag, ExecLimits};
+#[cfg(target_os = "linux")]
 use ace_av_core::contract::ExecOutcome;
+#[cfg(target_os = "linux")]
 use ace_av_core::contract::{Value, MIR_HOST_CONSOLE_SCHEMA};
+#[cfg(target_os = "linux")]
 use ace_av_core::host::{ConsoleHost, HostError, Stream};
+#[cfg(target_os = "linux")]
 use ace_av_core::host::{MAX_CALL_BYTES, MAX_RUN_BYTES};
+#[cfg(target_os = "linux")]
 use ace_av_core::mir::OwnerScope;
+#[cfg(target_os = "linux")]
 use ace_av_core::platform_io::LinuxPlatformIo;
+#[cfg(target_os = "linux")]
 use ace_av_core::verify_abc_bytes;
+#[cfg(target_os = "linux")]
 use std::io::Write as _;
 
 #[cfg(target_os = "linux")]
@@ -73,13 +82,11 @@ impl ConsoleHost for RealConsole {
         // delegate to libc stdio; use the same raw-syscall helper module.
         let mut off = 0usize;
         while off < bytes.len() {
-            let n = unsafe {
-                ace_av_core::platform_io::linux_raw_write(
-                    fd,
-                    bytes[off..].as_ptr() as usize,
-                    bytes.len() - off,
-                )
-            };
+            let n = ace_av_core::platform_io::linux_raw_write(
+                fd,
+                bytes[off..].as_ptr() as usize,
+                bytes.len() - off,
+            );
             if n < 0 {
                 let errno = -n;
                 if errno == 4 {
@@ -161,12 +168,15 @@ fn main() {
     };
     // Deadline watchdog: flips the shared cancel flag at the budget; the
     // executor's own wall limit is the hard backstop.
+    let (finish, wait_for_finish) = std::sync::mpsc::channel::<()>();
     let watchdog = {
         let flag = std::sync::Arc::clone(&cancel);
         let dur = std::time::Duration::from_millis(budget_ms);
         std::thread::spawn(move || {
-            std::thread::sleep(dur);
-            flag.store(true, std::sync::atomic::Ordering::SeqCst);
+            if wait_for_finish.recv_timeout(dur) == Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+            {
+                flag.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
         })
     };
     let mut console = RealConsole::default();
@@ -182,11 +192,13 @@ fn main() {
         Ok(triple) => triple,
         Err(e) => fail_infra(&summary_path, format!("admission: {e:?}")),
     };
-    let _ = watchdog.join();
+    drop(finish);
+    watchdog.join().expect("cancel watchdog");
 
     let exit_value = match &outcome {
         ExecOutcome::Success { value, .. } => match value {
             Value::I32(n) => *n,
+            Value::Unit => 0,
             _ => i32::MAX,
         },
         ExecOutcome::Exit { code } => *code,
