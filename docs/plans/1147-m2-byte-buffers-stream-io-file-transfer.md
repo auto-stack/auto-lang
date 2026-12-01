@@ -267,9 +267,15 @@ T-04 实现（提交 `7d84f3ae7f`）：`stdlib/ace/sys/bytestream.at` 的 `copy_
 - 探针源码对 -10 加了小睡重试；测试**总是**释放 echo 服务端的 accept，避免客户端失败时 join 永久阻塞——第一版正是这样挂到 nextest 慢超时的。
 - 两处编译错误修正：`to_socket_addrs` 需要 trait 在作用域内；`pio_slot` 是 unsafe。
 
+**T-05 第二段（提交 `c0ec7035f4`）：A2PY 文本参数端口 ABI 与四个 TCP 端口。**
+
+- **ABI 定义**：文本参数在目录里声明为 `ty: "str"`、方向 View；实参以 lowering 产出的文本值（bytes / `A2xOwnedStr`）到达运行时，处理器用 `a2x_as_bytes` 严格解码。端口语义版本固定为 1（与目录一致），模式元组必须与目录逐项相同——第一版写成 2 就被 `PortContract` 拒绝，已修正。
+- **四个端口**：`net.tcp_connect`（有界 5s 连接后非阻塞）、`net.tcp_write_region` / `net.tcp_read_into`（PIO 槽位；静默读 -10，读时逻辑长度增长）、`net.tcp_close`（二次关闭为已释放）。
+- **证据**：原来钉"无 python 端口"的 packages 面用例改为真实回环，同一源码在真实 Python 上五字节写出/读回、close 0、二次 close -6，`value:6`，14.3s；echo 服务端同样有"必释放 accept"兜底。
+- 回归：`a2x-python` lib 2/2；`io_1147` 四条拷贝腿全过（AV 两例、A2R 25.2s、A2PY 23.5s，并行下测得）；TCP 三例全过（AV 13.1s、A2PY 19.3s、A2R 20.7s，三个工具链腿并行测得，单独约 14s）。
+
 T-05 剩余范围：
 
-1. **A2PY** 需要 Str 参数的端口 ABI：现有端口只收 region（`file.delete` 等按 `startswith` 处理），`net.tcp_connect(Str, i32)` 没有先例；需要先定 Str 参数如何穿过 `platform_port_id` 与 `a2x_port_call`。
 2. **AC 普通车道**仍没有网络体：`MnDriver::build_checked` 的授权路由已经能发射 `PlatformCall` 并链接 `mn-platform-shim`，但该 shim 是无网络体（`uses_net=false`）；接真实网络需要把 `sched-runtime` 的 WinSock 体引入普通车道并扩展 PE 导入审计（`ALLOWED_KERNEL32_IMPORTS` / `ws2_32`）。
 3. AV 已由 T-01/现有证据覆盖（packages 面回环 PASS）。
 
