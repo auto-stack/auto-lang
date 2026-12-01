@@ -434,3 +434,22 @@ GPU/CUDA、跨线程/回调 Python、async 中 Python 抢占、模型序列化�
 本切片。v1 前端边界：动态浮点关键字实参已证拒绝（`source.py-domain`；PLAN-1129 起经
 `p967.frame/2` 交付运行时浮点实参，见 [python-interop](../auto-av/python-interop.md)），嵌套
 调用结果直接作位置实参未验证（既不主张支持也不主张拒绝）。
+
+## PLAN-982 增量：AutoMan 配置、命令、模板、生成器与双端 UI CLI 替换闭环（SD-02 / SD-TARGET-SCOPE，2026-12-02）
+
+PLAN-982（M2-A + M2-B 全案交付）完成 AutoMan 侧 ACE 候选生产路径替换，规范落点：
+[m2-man-gen.md](m2-man-gen.md) 与 [config-document-evaluation.md](config-document-evaluation.md)。
+
+| 职责面 / producer→consumer | 交付状态 | 证据与边界 |
+|---|---|---|
+| CONFIG（配置文档求值：`SourceProfile::ConfigDocument` → AV → `AutoConfig::from_*_with_engine` → `auto-man-runtime::config_engine`） | `implemented-verified` | 九行 V-CFG + 145 份真实 `pac.at` 0 分歧 + `plan982_ace_config_b` (`engine=av`, `legacy_dispatch=0`)；无桥环境可观测落 legacy，显式 ACE 具名拒 |
+| EXEC（裸脚本默认 sys 车道 stdin+argv、`test --filter`、`debug`、`req`/`serve`、AV HTTP 服务） | `implemented-verified` | round 185–199 全链与 B-EXEC-R 复审 PASS；`03_image_scraper.at` 整支与 `read_line()` 具名余留 |
+| TEMPLATE（五族 ACE 求值、用户模板、事务写盘与取消/中断回滚） | `implemented-verified` | `plan982_ace_template_tx` 3/3 + 既有模板面 5 例；`clib` materializes 存量红移交 P583 线 |
+| RUST + 桌面 Iced CLI（多模块非 UI A2R + `auto gen/build/run --render iced` 消费 PLAN-1074 A2R 宿主） | `implemented-verified` | `plan982_rust_multifile_cli` 3/3 + `plan982_iced_ui_cli` 4/4（002/001/005/010 真窗、`close/late/reopen`、坏源保旧、零旧回退）；单入口暂拒兄弟 `.at` 多单元（`ace.iced/multi-unit-unsupported`） |
+| C + EXPORT（新版 A2C 含 stdlib + CMake 仓外 Ninja 构建 + AutoMan 自有 `build.ninja`） | `implemented-verified` | `plan982_export_a2c_cli` 2/2（MSVC x64 Release 真编译运行 `value:25`, `CTrans=0`）；IAR/GHS 依 2026-11-19 裁定延期 |
+| WEBTARGET + Web Vue CLI（`auto gen/build/run` 消费 PLAN-1072 ACE Vue lane + `pnpm`/Vite/Playwright） | `implemented-verified`（具名残余见 `D-1072-02`） | `plan982_u0_vue_run_cli` 3/3 + `plan982_vue_ui_cli` 3/3（002/005/010 `gen`/`vue-tsc && vite build`/真浏览器/`q` 优雅关停/严格诊断保旧恢复）；`VueGenerator` 底稿与 `pages/`/`widgets/`/`stores/` 沿 `D-1072-02` 追踪 |
+| PY（语言侧 `p982_python_driver`；产品面依 r7 范围裁定 N/A） | `not-applicable`（产品面） / `implemented-verified`（语言驱动） | 产品侧无 py 目标，不另开独立全语言 a2py 产品义务 |
+| REVERSE（`r2a`、`s2s` 与 `trans --target auto --map` 消费 PLAN-977 规范方言 + 行级 source map） | `implemented-verified` | `plan982_ace_reverse` / `plan982_ace_s2s` / `plan982_ace_s2s_map_cli` 3/3；py 产物执行归 py 运行时 |
+| DEVSDK（`man-install.py --profile ace-candidate` 安装/回退/重定位、候选 watch 零 `cargo`/`rustc`、Rust 变更重建、双端同版 SDK 对账） | `implemented-verified` | `test_install_transaction.py` 10/10 + `test-man-install-compat.py` + `plan982_ace_watch_fastpath` 4/4；默认发行切换与旧链退役归 PLAN-986/987 |
+
+**范围裁定一致性（SD-TARGET-SCOPE）**：Godot 后置（r7）、A2Ark/A2Jet 移动端 Demo 记（2026-11-19）、IAR/GHS C 导出延期（2026-11-19）、Tauri 归 PLAN-1073 独立产品义务；生产 Vue Web 与桌面 Iced 双端闭环已按现行用户裁定交付。

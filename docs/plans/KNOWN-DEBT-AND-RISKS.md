@@ -134,13 +134,13 @@ PLAN-1051 的 `a2849cf3d6` 为 `ace-aac-bridge` 设置 `all = true`。在主检�
   M0-CLOSE 子门按 roadmap 恢复。1023 仍 archived，原收据保留。
 - **历史事实（2026-11-19 登记，保留）**：`AceStateEngine::dispatch_impl`追加ops后`refresh`汇总历史并调用场景观察链重新编译/执行；1023对象常驻、外层loads/dispatch_log与最终3/7结果不能证明内部只执行新事件。旧负控主要覆盖外部重装，漏掉同owner内重放。
 
-## GAP-982-CONFIG-ACE — B已明确承接，能力尚未实现（2026-11-17）
+## GAP-982-CONFIG-ACE — ACE 配置文档求值引擎（CLOSED，2026-12-02 PLAN-982 收口）
+
+- **关闭记录**：[PLAN-982](archive/982-ace-m2-man-gen.md) B-CONFIG-I/V/R（lang `0b6d3198d`、man `39bc016` 及后续 round 96/110/114/127，四轮独立复审 PASS）端到端交付配置文档求值：`SourceProfile::ConfigDocument` 单入口投影、`av-core` 会话化文档构建器、`auto-lang-ace-host` 真桥与 `auto-man-runtime::config_engine` 四读点消费；九行 V-CFG + 145 份真实 `pac.at` 0 分歧 + `plan982_ace_config_b` (`engine=av`, `legacy_dispatch=0`) 通过；规范已沉淀于 `docs/specs/ace-migration/config-document-evaluation.md`。以下保留 2026-11-17 原规划记录供追溯。
 
 | 事实/原义务 | 唯一owner与具体任务 | 关闭条件/执行边界 |
 |---|---|---|
-| 982 route C已交A仍用SDK指定legacy配置owner；ACE当前无配置文档profile/运行入口/owned文档公开面，不能据969归档推断已迁移。 | [982/B-CONFIG-I/V/R](982-ace-m2-man-gen.md)两仓端到端：语法/全程序投影/AV文档值与累积原语、SDK/Host、Man真实消费；原T-06可先CONFIG phase fold。不新立Plan，不重开969/979，不等待完整1068。 | [设计九Case/四AC](../design/ace-config-document-evaluation.md)及原完整CONFIG分母真实通过→独立R→正式IF-982-CONFIG-ACE，后继consumer闭环；982全包原产品任务/final齐才归档。无fallback、失败不写state/lock、修复下一读/冷身份/精确类型与资源均须实际验证。 |
-
-本次仅关闭“无人承接”的规划缺口，**不把能力债项标closed**；985 B滚动接收，986/987保安装/退役义务。M2A-08及A route C历史不变。本轮不实施/运行/派agent。
+| 982 route C已交A仍用SDK指定legacy配置owner；ACE当前无配置文档profile/运行入口/owned文档公开面，不能据969归档推断已迁移。 | [982/B-CONFIG-I/V/R](archive/982-ace-m2-man-gen.md)两仓端到端：语法/全程序投影/AV文档值与累积原语、SDK/Host、Man真实消费；原T-06可先CONFIG phase fold。不新立Plan，不重开969/979，不等待完整1068。 | [设计九Case/四AC](../design/ace-config-document-evaluation.md)及原完整CONFIG分母真实通过→独立R→正式IF-982-CONFIG-ACE，后继consumer闭环；982全包原产品任务/final齐才归档。无fallback、失败不写state/lock、修复下一读/冷身份/精确类型与资源均须实际验证。 |
 
 ## D-1070-01 — 9 处 canonical Spec 仍以 `mir_verify.rs` 文件路径指向已目录化模块（2026-11-17 PLAN-1070 复审登记，文档后续）
 
@@ -7335,3 +7335,13 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **现象**：022-kanban 清除 `found future` 首错后，AC 模块已完成构建、导入审计、装载与 `init`（零泄漏），随后 AutoUI 路由壳件检查报 `ace.desktop.view-cond-unsupported: conditional routed shell at byte 2281`（`app.at` 标题栏 `if .dark_mode { text "🌙" } else { text "☀️" }`）。
 - **owner**：AutoUI 路由壳件视图投影（待立项）；985 的 AC W2 022 行保留待交。
 - **关闭条件**：路由壳件视图支持条件文本节点，022 原页复验通过。
+
+## D-982-01 — PLAN-982 收口具名残余与环境测试钩子登记（OPEN，2026-12-02 PLAN-982 T-05 登记）
+
+- **现象与边界**：
+  1. **桌面窗口自动化验证 env 钩子**：`auto-ui-runtime/src/ui/ace_node_desktop.rs`（`run_node_desktop_window`）在产品二进制内暴露 `AUTO_UI_SCRIPT`、`AUTO_UI_EVIDENCE_PATH`、`AUTO_UI_HOLD_MS`、`AUTO_UI_MIN_FRAMES`、`AUTO_UI_INSTANCES` 供 CLI 真窗自动化测试使用（未设时零行为变化）。
+  2. **多单元 Iced CLI 边界**：`auto-ui-tools/src/iced_a2r.rs` 当前服务单入口组件工程（001/002/005/010 等），对 `src/front/` 含兄弟 `.at` 单元的工程前置具名拒绝 `ace.iced/multi-unit-unsupported`（不静默生成不匹配包收据）。
+  3. **既有跨计划残余索引**：Web Vue lane 底稿仍复用 `VueGenerator`/`TypeScriptTrans` 且 `pages/`/`widgets/`/`stores/`、`computed`/`watch`/`setup` 沿 `D-1072-02` 追踪；`clib` 模板 materializes 存量红属 P583 线；`auto gen`/`auto build` 对未迁移目标（jet/ark/vscode）在候选态未设统一拒门（A2Ark/A2Jet 按 2026-11-19 裁定记 Demo，IAR/GHS 延期，PY 产品面按 r7 裁定 N/A）；默认发行切换与旧链退役归 PLAN-986/987。
+- **owner**：AutoMan / AutoUI 后续演进（PLAN-986/987 与多单元 Iced CLI 切片）。
+- **关闭条件**：①桌面测试钩子收归受控 feature/调试开关或写入长期宿主契约；②`iced_a2r` 接入 `build_package_module` 多单元包收据并通过多单元 Iced CLI 验收；③其余跨计划项随 `D-1072-02` 与 PLAN-986/987 关闭。
+- **状态**：open（均已 fail-closed 或具名裁定，不阻塞 PLAN-982 交付）。

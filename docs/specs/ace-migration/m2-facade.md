@@ -35,12 +35,16 @@ daily 组不构建 ACE）。
 
 - E0=**同步一次执行**＋宿主owner创建/关闭；跨请求暖会话、编辑、async/daemon/
   热更新未交付（原 T-02/03 与 970 后续）。
-- **argv/stdin 车道**：AV 无输入面——请求携带 args/input 时为具名拒（
-  `ace.args/unsupported`/`ace.input/unsupported`），AV 输入车道为具名开放项
-  （后续计划/970 域）。
+- **argv/stdin 车道**：通用 `AceRequest.args/input` 前门保持具名拒（
+  `ace.args/unsupported`/`ace.input/unsupported`）；产品 CLI 脚本面（Windows）已由
+  PLAN-982 经 sys/Aggregates 车道交付 `fn main(input str)` 文本输入与 `process.args()`
+  （`platform.process.argv`），见 [m2-man-gen.md](m2-man-gen.md) §2。
 - 兼容前门行为面：run_with_mode=compile-only（legacy owner，unified_api_tests
-  钉住）、run_abt=legacy owner（ACE门受控拒）、eval_config_with_vm=legacy
-  owner（pac.at）、cwd/退出码映射=CLI层（auto-man）——均未在ACE门复制。
+  钉住）、run_abt=legacy owner（ACE 门受控拒）、cwd/退出码映射=CLI 层（auto-man）；
+  配置文档求值（`pac.at`）已由 PLAN-982 B-CONFIG-I/V/R 在 `AceExecutor::eval_config`
+  与 `AutoConfig::from_{code,file}_with_engine(.., AceAv)` 上交付 ACE 实现，合同见
+  [config-document-evaluation.md](config-document-evaluation.md)（`eval_config_with_vm`
+  仅保留为显式 legacy 对照/无桥环境回退）。
 - 撤权与在途 run 的竞态：E0 同步单线程合同下无影响（零 thread::spawn），
   async 切片须重定义（T-E0-R F-E0R-05 边界）。
 - 桥 crate 整体 Windows-only（ace-abi 模式：非 Windows 编译为空 crate）；
