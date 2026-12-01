@@ -65,8 +65,8 @@
   `clock_gettime`/`openat` 实现，补齐 Linux LLVM 所需的 `bcmp` 与 `panic=abort` 下的 `rust_eh_personality` 桩）。
   产物经 `audit_elf_dependencies` 核验零 `PT_INTERP`/动态段/未解析符号；前端拒绝沿 `mn.source-diagnostic/1` 返回。
   当前首批已核实 `01_controls` 与 `02_basics` 全部 21 条活跃直接 AC 检查（15 通用 + 4 集合/语言错误 + 2 解析诊断）；
-  非标量返回值无进程退出出口（`D-1144-N3`）、闭包车道（`closures_lower`）与调度器运行时（`sched-runtime`）的
-  Linux 适配归后续批次。
+  `closures_lower`（闭包车道）与 `sched-runtime`（调度器语言路由）的 Linux 臂**尚未适配**，
+  其适用模块（`05_calls`、`06_functions`、`17_async` 等）归后续批次。
 - console 车道 ELF 源含浮点 `%`（fmod CRT 引用）时链接失败关闭——不支持而非静默；
   完整跨平台 runtime/线程/信号/动态加载非本包目标。
 - AV 宿主进程本身可为 musl/glibc 程序（依赖分账第③级）；guest 平台原语链零 libc。

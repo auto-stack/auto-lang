@@ -391,8 +391,9 @@ Windows x64，CPython 3.14.2，torch 2.14.0+cpu，rustc 1.98.0。
 - **分母与适用性**：24 Case / 72 条三端检查（`av` 24 启用、`ac-direct` 21 启用 + 3 具名跳过、`a2r` 24 启用），
   Linux 与 Windows 对照基线均为 69/69 启用行 PASS、0 FAIL。
 - **具名跳过保原归属**：`040-if-with-bool` 与 `070-if-in-array` 保留 `D-1144-N3`（`PLAN-1144`，直接 AC
-  进程退出车道无文本/集合返回值通道）；`070-let-asn-error` 保留 `D-1144-C2`（`PLAN-1068`，实测当前
-  `ac/mir-native-scalar-v1` 与 `ac/mir-native-language-v1` 前端已产出 `verify/verify.immutable-write`，
-  待 `PLAN-1068` 统一解除跳过）。跳过行不执行、不充 PASS。
+  进程退出车道无文本/集合返回值通道）；`070-let-asn-error` 保留 `D-1144-C2`（`PLAN-1068`）。跳过行在 Linux 上
+  **未执行**、不充 PASS。附带观察（仅 Windows `mn-worker case-run`，未在 Linux 复现）：该行在
+  `ac/mir-native-scalar-v1` 与 `ac/mir-native-language-v1` 下当前均返回 `mn.source-diagnostic/1`，首因
+  `verify/verify.immutable-write`，与原跳过理由（`mn.unsupported.frontend`）不同；是否解除跳过归 `PLAN-1068` 裁定。
 - **执行与反控**：普通 Windows 选组仍无隐式 Linux/WSL 执行；Linux 交叉构建与 Aunix 实跑入口见
   [ACE Linux 原生专组](ace-linux-suite.md)。来源见 [PLAN-1181](../../plans/archive/1181-ace-linux-language-basics-controls.md)。
