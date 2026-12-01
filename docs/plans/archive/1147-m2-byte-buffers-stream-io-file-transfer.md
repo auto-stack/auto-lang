@@ -115,7 +115,7 @@ total_steps: 1
 - [x] **AC-03 · owner_stage=work**。AC 能力接线（裁定 4）：显式能力经 `MnDriver::build_checked` 传到 lowering。同一普通工程在授权后文件往返成功，缺授权时拒绝且无文件副作用。V-02a。（§9 复审：满足，T-02b 真实 PE + 三组反控）
 - [x] **AC-04 · owner_stage=work**。传输预算（裁定 1）：新增显式授权、按传输实例计费的 I/O 路径，平台层分别约束文件与网络 I/O，Auto 层算有效载荷。每笔默认 16 MiB、单次 ≤64 KiB、最多两个载荷块。三端真实 12 MiB 通过，低限额具名拒绝，旧入口仍在 1 MiB 拒绝。V-05。（§9 复审：满足，`xfer_1147` 7 例；读侧按请求量计费见 D-1147-02）
 - [x] **AC-05 · owner_stage=work**。原子发布（裁定 3）：新增发布操作，区分 `fail-if-exists` 与 `overwrite`，沿用 `replace` 签名，两种模式都从目标同目录的 staging 提交。并发同目标的 `fail-if-exists` 至多一个成功，已有目标内容完整，失败方清理 staging。V-04。（§9 复审：满足，`publish_1147` 7 例含跨进程同目标至多一成功）
-- [ ] **AC-06 · owner_stage=work——具名部分（待用户裁定）**。Windows AV/AC/A2R 三端真实下载、续传、raw/multipart 上传主链，C-01 至 C-04 有原用例到新入口和实际文件/报文结果的映射；A2PY 跑代表用例。Linux 记具名 `NOT_RUN`。V-03、V-06。**已满足**：AV/A2R/A2PY 下载、续传（含 If-Range）、raw/multipart 上传、chunked/EOF 分帧、C-01…C-04 与差异映射、A2PY 代表用例，Linux 记 `NOT_RUN`。**未满足**：AC 端网络体——待 §10 的 **AC 普通车道 `ws2_32` 审计（a/b/c）用户裁定**；AC 文件正控已在授权普通车道交付，不冒充 AC 下载腿。
+- [ ] **AC-06 · owner_stage=work——具名部分（待用户裁定）**。Windows AV/AC/A2R 三端真实下载、续传、raw/multipart 上传主链，C-01 至 C-04 有原用例到新入口和实际文件/报文结果的映射；A2PY 跑代表用例。Linux 记具名 `NOT_RUN`。V-03、V-06。**已满足**：AV/A2R/A2PY 下载、续传（含 If-Range）、raw/multipart 上传、chunked/EOF 分帧、C-01…C-04 与差异映射、A2PY 代表用例，Linux 记 `NOT_RUN`。**未满足**：AC 端网络体——待 §10「T-05 剩余范围」的 **AC 普通车道 `ws2_32` 导入审计用户裁定**（选项 (a) 是一项新的车道级安全契约；(b) 的调查已完成，结论是不存在可复用的既有策略）；AC 文件正控已在授权普通车道交付，不冒充 AC 下载腿。
 - [x] **AC-07 · owner_stage=review**。独立复审逐条核 AC-01 至 AC-06，重放三端代表性的成功与失败控制，绑定冻结提交和证据身份。
 - [x] **AC-08 · owner_stage=merge**。冻结验证通过后落主并沉淀 Spec，回链 PLAN-1068、PLAN-982 与 Linux 交接，归档并清理。
 
