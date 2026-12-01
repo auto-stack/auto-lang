@@ -10001,7 +10001,7 @@ fn compile_component_event_program_inner(
         Ok(p) => p,
         Err(ds) => return Err(relabel_leaf_diags(ds, &candidates)),
     };
-    let checked = match if hir_profile == SourceProfile::Auto {
+    let mut checked = match if hir_profile == SourceProfile::Auto {
         crate::verify::verify_auto_language_age_elem_view(parts.bundle)
     } else if hir_profile == SourceProfile::Collections {
         crate::verify::verify_collection_family_age_elem_view(
@@ -10014,13 +10014,38 @@ fn compile_component_event_program_inner(
         Ok(c) => c,
         Err(ds) => return Err(relabel_leaf_diags(ds, &candidates)),
     };
+    // PLAN-1074 T-02 (W3): the binder facts are already decided by this
+    // front door (`cell_names` are the model fields in declaration order),
+    // so pin them onto the checked module — the same `ModuleGlobalsPlan`
+    // the package lane publishes. Without it `SemanticView` refuses every
+    // `module.global` accessor, which is the A2R lane's only cell shape.
+    // The AC lane ignores the plan; attaching it changes no verified HIR.
+    let init_def_id = super::adapter::free_fn_def_id("__age_ev_init");
+    let seed_def_id = super::adapter::free_fn_def_id("__age_ev_seed");
+    let facts = cell_names
+        .iter()
+        .enumerate()
+        .map(|(index, symbol)| {
+            let field = node.fields.get(index);
+            crate::verify::GlobalFact {
+                symbol: symbol.clone(),
+                name: field.map(|f| f.name.clone()).unwrap_or_else(|| symbol.clone()),
+                mutable: field.map(|f| f.mutable).unwrap_or(true),
+            }
+        })
+        .collect();
+    checked.set_module_globals(crate::verify::ModuleGlobalsPlan {
+        init_order: cell_names.clone(),
+        init_fns: vec![init_def_id.clone()],
+        facts,
+    });
     Ok(ComponentEventProgram {
         checked,
         fields,
         handlers: handlers_out,
         text_def_ids,
-        init_def_id: super::adapter::free_fn_def_id("__age_ev_init"),
-        seed_def_id: super::adapter::free_fn_def_id("__age_ev_seed"),
+        init_def_id,
+        seed_def_id,
         cell_names,
         text_leaf_count,
         list_fields,

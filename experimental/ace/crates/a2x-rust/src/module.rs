@@ -1,0 +1,390 @@
+//! PLAN-1074 T-02 (W3): the A2R **event-program module** producer.
+//!
+//! The shared component front door (`compile_component_event_program_*`)
+//! already reduces a `node` page to one `CheckedModule` whose defs are the
+//! init/seed functions, one function per handler and one per text leaf, with
+//! the model fields as module globals (`__age_ev_g_<field>`). This module
+//! lowers that SAME checked module through `SemanticView` and prints it as a
+//! Rust **cdylib** source with a stable C surface:
+//!
+//! * `a2r.init.v1 () -> i32`
+//! * `a2r.seed.v1 (i32…) -> i32` (model fields in declaration order)
+//! * `a2r.call.<ord>.v1 (i32…) -> i32` (one per handler)
+//! * `a2r.text.<ord>.v1 (out: *mut u8, cap: i32) -> i32` (one per text leaf;
+//!   the byte length, `-len` when the buffer is too small, or `i32::MIN + c`)
+//! * `a2r.cell.<ord>.v1 () -> i64` (one per scalar cell; the carrier word)
+//!
+//! Nothing here is UI semantics: the host keeps the view/state/window/session
+//! machinery, exactly as the AC arm does. The difference is the producer —
+//! generated Rust executing the shared lowering instead of machine code.
+//!
+//! Named boundary (first slice, PLAN-1074 T-02): owned/container module
+//! globals (`str`/`List`/record model fields) are refused with
+//! `a2r.module.cell-type`; the language emitter's static support currently
+//! covers the compute-surface scalars only (PLAN-981
+//! D-981-MODULE-GLOBAL-A2R). Payloads beyond a single `int` are refused with
+//! `a2r.module.payload`; no payload is silently dropped.
+
+use ace_a2x_core::{A2xReject, SemanticView};
+use ace_core::source::age_component::ComponentEventProgram;
+
+use crate::lower::{lower_functions, rust_fn_name};
+use crate::print::print_program;
+use crate::rt::record_text_runtime_source;
+
+/// ABI tag of the generated Rust module.
+pub const A2R_MODULE_ABI: &str = "a2r.mod/1";
+
+/// One callable export of the generated module.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModuleEntry {
+    pub ordinal: u32,
+    pub symbol: String,
+    pub def_id: String,
+    pub kind: ModuleEntryKind,
+    pub msg: Option<String>,
+    /// Source type spellings of the payload (empty for unit messages).
+    pub payload: Vec<String>,
+    /// C-frame parameter carriers (`i32` in this slice).
+    pub params: Vec<String>,
+    pub result: Vec<String>,
+    /// Text leaves: the thunk export the host actually calls.
+    pub thunk: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ModuleEntryKind {
+    Init,
+    Seed,
+    Handler,
+    Text,
+}
+
+impl ModuleEntryKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ModuleEntryKind::Init => "init",
+            ModuleEntryKind::Seed => "seed",
+            ModuleEntryKind::Handler => "handler",
+            ModuleEntryKind::Text => "text",
+        }
+    }
+}
+
+/// One scalar model cell and the getter the host reads it through.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModuleCell {
+    pub name: String,
+    pub spelling: String,
+    /// Carrier width in bytes (`1` bool, `4` 32-bit carriers, `8` 64-bit).
+    pub width: u32,
+    pub symbol: String,
+}
+
+/// The assembled module source plus the metadata a receipt is written from.
+#[derive(Clone, Debug)]
+pub struct EventModuleSource {
+    /// The complete `lib.rs` text (runtime + generated functions + exports).
+    pub lib_rs: String,
+    pub entries: Vec<ModuleEntry>,
+    pub cells: Vec<ModuleCell>,
+}
+
+fn reject(code: &'static str, detail: impl Into<String>) -> A2xReject {
+    A2xReject::new(code, detail.into())
+}
+
+fn cell_width(spelling: &str) -> Option<u32> {
+    match spelling {
+        "bool" => Some(1),
+        "int" | "i32" | "u32" | "i8" | "u8" | "char" | "float" | "f32" => Some(4),
+        "i64" | "u64" | "double" | "f64" => Some(8),
+        _ => None,
+    }
+}
+
+fn getter_expr(spelling: &str, static_name: &str) -> Option<String> {
+    let value = match spelling {
+        "bool" => format!("if unsafe {{ {static_name} }} {{ 1i64 }} else {{ 0i64 }}"),
+        "float" | "f32" => format!("(unsafe {{ {static_name} }}).to_bits() as i64"),
+        "double" | "f64" => format!("(unsafe {{ {static_name} }}).to_bits() as i64"),
+        "int" | "i32" | "u32" | "i8" | "u8" | "char" | "i64" | "u64" => {
+            format!("(unsafe {{ {static_name} }}) as i64")
+        }
+        _ => return None,
+    };
+    Some(value)
+}
+
+fn scalar_param(spelling: &str) -> Option<&'static str> {
+    match spelling {
+        "int" | "i32" => Some("i32"),
+        _ => None,
+    }
+}
+
+/// Lower one checked event program into the module source.
+///
+/// `source_sha256` and `input_hash` are carried by the caller's receipt; they
+/// are not needed to print the Rust text.
+pub fn assemble_event_program_module(
+    program: &ComponentEventProgram,
+    source_sha256: &str,
+    input_hash: &str,
+) -> Result<EventModuleSource, A2xReject> {
+    let view = SemanticView::from_checked(&program.checked)?;
+    let lowered = lower_functions(&view)?;
+
+    let mut cells = Vec::with_capacity(program.cell_names.len());
+    for (ordinal, (_symbol, spelling)) in program
+        .cell_names
+        .iter()
+        .zip(program.fields.iter())
+        .enumerate()
+    {
+        let width = cell_width(&spelling.1).ok_or_else(|| {
+            reject(
+                "a2r.module.cell-type",
+                format!(
+                    "model field `{}` has type `{}` — the A2R module surface carries scalar cells only \
+                     (str/List/record cells are a named boundary)",
+                    spelling.0, spelling.1
+                ),
+            )
+        })?;
+        cells.push(ModuleCell {
+            name: spelling.0.clone(),
+            spelling: spelling.1.clone(),
+            width,
+            symbol: format!("a2r.cell.{ordinal}.v1"),
+        });
+    }
+
+    let init_name = rust_fn_name(
+        program
+            .init_def_id
+            .strip_prefix("d_")
+            .unwrap_or(&program.init_def_id),
+    );
+    let seed_name = rust_fn_name(
+        program
+            .seed_def_id
+            .strip_prefix("d_")
+            .unwrap_or(&program.seed_def_id),
+    );
+
+    let mut entries = Vec::new();
+    entries.push(ModuleEntry {
+        ordinal: 0,
+        symbol: "a2r.init.v1".to_string(),
+        def_id: program.init_def_id.clone(),
+        kind: ModuleEntryKind::Init,
+        msg: None,
+        payload: Vec::new(),
+        params: Vec::new(),
+        result: vec!["i32".to_string()],
+        thunk: None,
+    });
+
+    let seed_fields: Vec<&(String, String)> = program
+        .fields
+        .iter()
+        .zip(program.list_fields.iter())
+        .filter(|(_, is_list)| !**is_list)
+        .map(|(field, _)| field)
+        .collect();
+    let mut seed_params = Vec::new();
+    for field in &seed_fields {
+        let carrier = scalar_param(&field.1).ok_or_else(|| {
+            reject(
+                "a2r.module.payload",
+                format!(
+                    "seed field `{}` has type `{}` — this slice carries `int` only",
+                    field.0, field.1
+                ),
+            )
+        })?;
+        seed_params.push(carrier.to_string());
+    }
+    entries.push(ModuleEntry {
+        ordinal: 1,
+        symbol: "a2r.seed.v1".to_string(),
+        def_id: program.seed_def_id.clone(),
+        kind: ModuleEntryKind::Seed,
+        msg: None,
+        payload: seed_fields.iter().map(|f| f.1.clone()).collect(),
+        params: seed_params.clone(),
+        result: vec!["i32".to_string()],
+        thunk: None,
+    });
+
+    let mut next_ordinal = 2u32;
+    for handler in &program.handlers {
+        let mut params = Vec::new();
+        for ty in &handler.payload {
+            let carrier = scalar_param(ty).ok_or_else(|| {
+                reject(
+                    "a2r.module.payload",
+                    format!(
+                        "handler `{}` carries `{ty}` — this slice crosses `int` payloads only",
+                        handler.msg
+                    ),
+                )
+            })?;
+            params.push(carrier.to_string());
+        }
+        if params.len() > 3 {
+            return Err(reject(
+                "a2r.module.payload",
+                format!(
+                    "handler `{}` takes {} values; the A2R call frames carry at most three words",
+                    handler.msg,
+                    params.len()
+                ),
+            ));
+        }
+        entries.push(ModuleEntry {
+            ordinal: next_ordinal,
+            symbol: format!("a2r.call.{next_ordinal}.v1"),
+            def_id: handler.def_id.clone(),
+            kind: ModuleEntryKind::Handler,
+            msg: Some(handler.msg.clone()),
+            payload: handler.payload.clone(),
+            params,
+            result: vec!["i32".to_string()],
+            thunk: None,
+        });
+        next_ordinal += 1;
+    }
+
+    let mut text_names = Vec::new();
+    for def_id in &program.text_def_ids {
+        let source_name = def_id.strip_prefix("d_").unwrap_or(def_id);
+        let name = rust_fn_name(source_name);
+        entries.push(ModuleEntry {
+            ordinal: next_ordinal,
+            symbol: format!("a2r.text.{next_ordinal}.v1"),
+            def_id: def_id.clone(),
+            kind: ModuleEntryKind::Text,
+            msg: None,
+            payload: Vec::new(),
+            params: vec!["i64".to_string(), "i32".to_string()],
+            result: vec!["i32".to_string()],
+            thunk: Some(format!("a2r.text.{next_ordinal}.v1")),
+        });
+        text_names.push(name);
+        next_ordinal += 1;
+    }
+
+    let mut lib = String::new();
+    lib.push_str(&format!(
+        "// AUTO-GENERATED by ace-a2x-rust ({} A2R event module) — DO NOT EDIT.\n\
+         // source: a2r-event-program | input hash: {input_hash} | source sha256: {source_sha256}\n\n",
+        A2R_MODULE_ABI
+    ));
+    lib.push_str(&record_text_runtime_source(&lowered.marks));
+    lib.push('\n');
+    lib.push_str(&print_program(&lowered));
+    lib.push('\n');
+
+    // C surface.
+    lib.push_str(&format!(
+        "#[export_name = \"a2r.init.v1\"]\npub extern \"C\" fn a2r_init() -> i32 {{\n    \
+         match {init_name}() {{ Ok(_) => 0, Err(_) => -1 }}\n}}\n\n"
+    ));
+    lib.push_str(&seed_wrapper(&seed_name, seed_params.len()));
+    for entry in entries
+        .iter()
+        .filter(|e| e.kind == ModuleEntryKind::Handler)
+    {
+        let name = rust_fn_name(
+            program
+                .handlers
+                .iter()
+                .find(|h| h.def_id == entry.def_id)
+                .map(|h| h.fn_name.as_str())
+                .unwrap_or(entry.def_id.trim_start_matches("d_")),
+        );
+        lib.push_str(&handler_wrapper(&name, entry));
+    }
+    for (index, name) in text_names.iter().enumerate() {
+        let symbol = entries
+            .iter()
+            .filter(|e| e.kind == ModuleEntryKind::Text)
+            .nth(index)
+            .map(|e| e.symbol.as_str())
+            .unwrap_or("a2r.text.0.v1");
+        lib.push_str(&text_wrapper(name, symbol));
+    }
+    for (ordinal, cell) in cells.iter().enumerate() {
+        let static_name = format!("AGE_GLOBAL_{}", program.cell_names[ordinal]);
+        let expr = getter_expr(&cell.spelling, &static_name).ok_or_else(|| {
+            reject(
+                "a2r.module.cell-type",
+                format!("cell `{}` has no getter form", cell.name),
+            )
+        })?;
+        lib.push_str(&format!(
+            "#[export_name = \"a2r.cell.{ordinal}.v1\"]\npub extern \"C\" fn a2r_cell_{ordinal}() -> i64 {{\n    {expr}\n}}\n\n"
+        ));
+    }
+
+    Ok(EventModuleSource {
+        lib_rs: lib,
+        entries,
+        cells,
+    })
+}
+
+fn seed_wrapper(name: &str, params: usize) -> String {
+    let args: String = (0..params)
+        .map(|i| format!("p{i}: i32"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let call_args: String = (0..params)
+        .map(|i| format!("p{i}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let call = if params == 0 {
+        format!("{name}()")
+    } else {
+        format!("{name}({call_args})")
+    };
+    format!(
+        "#[export_name = \"a2r.seed.v1\"]\npub extern \"C\" fn a2r_seed({args}) -> i32 {{\n    match {call} {{ Ok(_) => 0, Err(_) => -1 }}\n}}\n\n"
+    )
+}
+
+fn handler_wrapper(name: &str, entry: &ModuleEntry) -> String {
+    let args: String = entry
+        .params
+        .iter()
+        .enumerate()
+        .map(|(i, ty)| format!("p{i}: {ty}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let call_args: String = (0..entry.params.len())
+        .map(|i| format!("p{i}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let call = if entry.params.is_empty() {
+        format!("{name}()")
+    } else {
+        format!("{name}({call_args})")
+    };
+    format!(
+        "#[export_name = \"{}\"]\npub extern \"C\" fn a2r_call_{}({args}) -> i32 {{\n    match {call} {{ Ok(_) => 0, Err(_) => -1 }}\n}}\n\n",
+        entry.symbol, entry.ordinal
+    )
+}
+
+fn text_wrapper(name: &str, symbol: &str) -> String {
+    let ordinal = symbol
+        .strip_prefix("a2r.text.")
+        .and_then(|rest| rest.strip_suffix(".v1"))
+        .unwrap_or("0");
+    format!(
+        "#[export_name = \"{symbol}\"]\npub extern \"C\" fn a2r_text_{ordinal}(out: *mut u8, cap: i32) -> i32 {{\n    \
+         match {name}() {{\n        Ok(mut s) => {{\n            let bytes = s.as_str().as_bytes();\n            let len = bytes.len();\n            if len > cap as usize {{ return -(len as i32); }}\n            if len > 0 && !out.is_null() {{ unsafe {{ std::ptr::copy_nonoverlapping(bytes.as_ptr(), out, len); }} }}\n            a2x_str_free(&mut s);\n            len as i32\n        }}\n        Err(_) => i32::MIN + 1,\n    }}\n}}\n\n"
+    )
+}
