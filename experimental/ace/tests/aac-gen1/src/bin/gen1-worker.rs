@@ -644,7 +644,9 @@ fn run_chain(
     }
     if let Some(project) = project {
         cmd.env("AAC1047_PROJECT", &project.root)
-            .env("AAC1047_PACKAGE", "app")
+            // Match the AV language oracle (`language_source_worker.rs`): the
+            // unqualified CL project root belongs to package `auto`.
+            .env("AAC1047_PACKAGE", "auto")
             .env("AAC1047_INVENTORY", project.inventory())
             .env("AAC1047_SYS_TARGET", "Windows");
     } else {

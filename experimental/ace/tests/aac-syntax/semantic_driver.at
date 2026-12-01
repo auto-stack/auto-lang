@@ -96,6 +96,7 @@ use app.control.lazy_report_line
 use app.resources.use_after_move
 use app.domains.domain_node_report
 use app.domains.project_sys_imports
+use app.domains.project_target_attributes
 use app.domains.system_target
 use app.nominal_layout.type_recursive_layout_error
 use app.patterns.type_exhaustive_error
@@ -659,6 +660,17 @@ fn load_source(pg List<int>, path Str, id int, src List<List<int>>, ast List<Lis
             page = projected
         }
     }
+    if (get("AAC1048_META") != "1") {
+        var target_projected = paged_new()
+        let stripped = project_target_attributes(pg, page, rows, target_projected)
+        if (stripped < 0) { return "ERROR source.projection\n" }
+        if (stripped > 0) {
+            rows = paged_new()
+            let target_error = source_rows(pg, target_projected, id, rows, firsts, nullable)
+            if (target_error.len() > 0) { return target_error }
+            page = target_projected
+        }
+    }
     if (!append_source(page, rows, src, ast, bases, roots)) { return "ERROR resource.source\n" }
     return ""
 }
@@ -819,7 +831,7 @@ fn expand_instances(pg List<int>, src List<List<int>>, ast List<List<int>>, base
 // round produced source edits (the modules were rewritten and re-parsed into
 // the `new_*` stores), "none" when there was nothing to expand, and an error
 // report otherwise.
-fn expand_compile_time(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, new_src List<List<int>>, new_ast List<List<int>>, new_bases List<List<int>>, new_roots List<List<int>>, steps int, firsts List<List<int>>, nullable List<List<int>>) Str {
+fn expand_compile_time(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, names List<List<int>>, new_src List<List<int>>, new_ast List<List<int>>, new_bases List<List<int>>, new_roots List<List<int>>, steps int, firsts List<List<int>>, nullable List<List<int>>) Str {
     var links = paged_new()
     if (!build_child_index(ast, links)) { return "ERROR resource.ast\n" }
     var fuel = List<int>.new()
@@ -830,7 +842,7 @@ fn expand_compile_time(pg List<int>, src List<List<int>>, ast List<List<int>>, b
     var edits = paged_new()
     var arena = paged_new()
     var ct_errors = List<int>.new()
-    let status = run_ct_pass(pg, ast, links, src, edits, arena, cap_granted("cte.meta.fields/v1"), ct_errors, fuel, deadline)
+    let status = run_ct_pass(pg, ast, links, src, names, edits, arena, cap_granted("cte.meta.fields/v1"), ct_errors, fuel, deadline)
     if (status != 0) {
         // A budget verdict carries no row; report it at the module start.
         var at = 0
@@ -1039,7 +1051,7 @@ fn project(steps int) Str {
     var ct_bases = paged_new()
     var ct_roots = paged_new()
     if (paged_len(roots) > 0 && caps_stated() && cap_granted("ac.source.cte.scalar/v1")) {
-        let expanded = expand_compile_time(pg, src, ast, bases, roots, ct_src, ct_ast, ct_bases, ct_roots, steps, firsts, nullable)
+        let expanded = expand_compile_time(pg, src, ast, bases, roots, names, ct_src, ct_ast, ct_bases, ct_roots, steps, firsts, nullable)
         if (expanded.len() > 0 && expanded != "none") { return expanded }
         if (expanded.len() == 0) {
             return project_tail(pg, ct_src, ct_ast, ct_bases, ct_roots, names, package.clone(), directory.clone(), mode.clone(), steps, ct_deadline, firsts, nullable)

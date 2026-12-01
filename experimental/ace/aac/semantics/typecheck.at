@@ -1941,7 +1941,7 @@ fn validate(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<L
                     // The console builtin has no function type: its call is
                     // validated by `console_print_call` in `derive`.
                     let print_callee = direct_callee(pg, ast, links, row)
-                    let printed = print_callee >= 0 && console_print_kind(paged_get(uses, print_callee)) == 1
+                    let printed = print_callee >= 0 && console_print_kind(paged_get(uses, print_callee)) > 0
                     if (!printed && builtin_member_call(pg, ast, links, src, facts, types, row, fuel, deadline) == -1) {
                         let status = validate_indirect(pg, ast, links, facts, types, row, errors, fuel, deadline)
                         if (status != 0) { return status }
