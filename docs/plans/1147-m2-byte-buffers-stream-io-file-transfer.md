@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1147
-status: executing
+status: reviewed
 feature_name: M2 字节缓冲、流式 I/O 与文件传输
 author: [codex]
 created_at: 2026-11-27
