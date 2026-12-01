@@ -408,3 +408,6 @@ mod plan1101_platformer3d_av;
 
 #[path = "cases/plan099_tilemap.rs"]
 mod plan099_tilemap;
+
+#[path = "cases/io_seam_1147.rs"]
+mod io_seam_1147;
