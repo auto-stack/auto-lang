@@ -4,8 +4,8 @@ status: drafting
 feature_name: AutoUI W3 与公共 A2R 工程宿主链
 author: [Codex]
 created_at: 2026-11-19
-updated_at: 2026-11-19
-plan_revision: 5
+updated_at: 2026-11-30
+plan_revision: 6
 current_step: 0
 total_steps: 5
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1097, PLAN-1078]
@@ -17,6 +17,10 @@ touched_goals: [GOAL-002]
 # [PLAN-1074] AutoUI W3 与公共 A2R 工程宿主链
 
 ## 0. 变更摘要
+
+### 2026-11-30 r6 · W3 签收增加 A2R 同源语料齐平收据
+
+按用户裁定，W3 正式签收须接 [1168](1168-ace-a2r-av-autodown-parity.md) 的 `IF-ACE-A2R-AV-LANGUAGE-PARITY/1`。图形实现与阶段取证按 1097 的正式 W2 及实际接口推进，齐平收据在 T-04 最终复审、T-05 正式签发时核验。
 
 2026-11-19。本计划独立签发 UI-W3-A2R 与 Iced 工程生成/宿主交付。AGE 公共图形 A2R 格迁 [1103](1103-age-a2r-gallery-fusion-and-capabilities.md)。原 Iced 三命令联合验收由 982 接收本计划交付后在生产 CLI 完成。
 
@@ -64,6 +68,10 @@ A2R公共语言测试复用language按特性Case，在同Case加生成/真实rus
 
 **前置**。新增图形端到端需 1097 正式 UI-W2-AC，使用 1071 与 [AutoUI 逐例交付表](../../../auto-ui/docs/plans/README.md#u04u06-逐例交付) 所定的同源 UI/Widgets。非图形工具能力可按已交接口先行。
 
+**前置已交（2026-12-01）**：1097 已签发 `UI-W2-AC`（master `36f19bdbe9`，[1097 §0 r60](1097-ace-ac-autoui-w2-and-age-host.md)）。**消费边界**：分母 104 = **82 通 ＋ 2 合同排除 ＋ 20 转出**；82 通的证据面为页级 census ＋ 产品窗口真帧 68/71 ＋ 交互 11/11（有交互面页）＋ 错误零非预期 ＋ 生命周期 3 页代表页。**随收据披露**：D-1097-20（回滚隐藏 cell，未修）、041 的 W1 收据陈旧（源漂移 190 行）、`Str` 载荷拒为既有边界。W3 若触及转出的 20 页或上述披露项，须按原 W1 行在 AC 入口复验，不据本收据自动计 PASS。985 的接收仍待其按本边界确认。
+
+**W3 签收前提**。正式签发 `UI-W3-A2R` 前，接 [1168](1168-ace-a2r-av-autodown-parity.md) 已审落主的齐平收据，核其适用范围和必需项终态，核 W3 候选使用的语言/运行时、源码及目标工件身份与其相容。若相关输入或实现已变，补实际受影响行的同版证据。1168 交普通语言的证据，本包在 Iced 工程和 UI/Widgets 上完成图形、宿主、真实窗口及资源等原有验收。
+
 **接手范围**。接 980 B-RUST 的 UI/Widgets、普通 Node 及跨工程共用生成、编译、调度端口，保真实窗口、传统 UI 和全分母。[1103](1103-age-a2r-gallery-fusion-and-capabilities.md) 消费公共接口并拥有 981 B-RUST 的 AGE 共用宿主接线、域格与原公共失败验证。
 
 每组开工确认精确输入源、对应原用例、接口 owner 及身份。共享语义和 ABI 由原 owner 串行写入，变化时重验实际受影响格。已有阶段收据保留其验收边界。
@@ -73,6 +81,8 @@ A2R公共语言测试复用language按特性Case，在同Case加生成/真实rus
 ### V-FC-CONSUMER（work / 原T-01/T-02/T-03，未执行）
 
 同一canonical source变化必须使本包实际目标/代际依赖失效并用独立oracle重验；单目标oracle变异、遗留旧活入口、删原义务映射、零选中/缺required检查和emit冒run分别判红。公共语言输入去重不减少旧资源/错误/恢复/平台条件；typed IR/后端专项及外仓完整产品保原owner。实际结果按Case＋check＋编译器/目标/动作＋source/SDK/provider身份记录，不以AV或其它代结果回填。
+
+**V-W3-LANGUAGE-RECEIPT（T-04，拟验证）**。取 1168 正式收据验证 W3 候选身份和适用项。缺收据、未落地主线、必需行缺失/未过或受影响结果仍绑旧身份时，W3 签收须保持待办；完整相容凭据加本包原图形实证后才可签发。用缺收据和错身份各作反控。
 
 先用原样 Iced UI 工程验证生成、冷构建和真实窗口，并交付可消费版本。982 接受该来源后联合验公开 CLI 的 `auto gen`（A2R Rust 产物）、`auto build`（干净目录编译链接）、`auto run`（真实 Iced 窗口、事件及关闭）。1074 交生成、宿主及行为依据，982 验公开 CLI 与工具派发，联合结果供 985/B。
 
@@ -88,7 +98,7 @@ A2R公共语言测试复用language按特性Case，在同Case加生成/真实rus
 |---|---|
 | AC-01 | §5 对应原分母齐，输入、原独立预期、负控及实际依赖可追溯。 |
 | AC-02 | §6 真产品入口及全部适用原检查通过，故障、恢复、资源和来源身份对证。 |
-| AC-03 | 同树冻结独立复审，正式交付 source/SDK/ABI 与验收证据，消费者可按约定接口接收。 |
+| AC-03 | 同树冻结独立复审，V-W3-LANGUAGE-RECEIPT 通过，正式交付 source/SDK/ABI 与验收证据，消费者可按约定接口接收。 |
 
 ## 8. 执行步骤
 
@@ -98,11 +108,13 @@ A2R公共语言测试复用language按特性Case，在同Case加生成/真实rus
 
 - [ ] **T-03｜work｜验收 W3 与工程运行**。沿原 V-UI-W3 和 V-B-RUST 的 UI/通用工程格真构建、真运行逐条对证，分别记录 W3 和 Iced 工程输入/产物/宿主的正式交付，由 982 用于真实 CLI 联验。
 
-- [ ] **T-04｜review｜独立复审**。逐项核 AC-01..03、原任务和实际反例，修复发现后复验。
+- [ ] **T-04｜review｜独立复审**。逐项核 AC-01..03、原任务和实际反例，收 1168 正式收据并执行 V-W3-LANGUAGE-RECEIPT，修复发现后复验。
 
-- [ ] **T-05｜merge｜正式交付**。按 owner 合入、沉淀规范，记录可消费版本，按项目规约归档及清理。
+- [ ] **T-05｜merge｜正式交付**。核 T-04 绑定的 1168 收据和图形证据仍适用，按 owner 合入、沉淀规范，记录可消费版本并签发 W3，按项目规约归档及清理。
 
 ## 9. 复审记录
+
+- 2026-11-30 r6，stage=new/revision。按用户裁定增加 W3 签收前提，更新 AC-03、T-04/T-05 和 V-W3-LANGUAGE-RECEIPT。outcome=pass（合同预检），next=按原前置实施，正式签收取 1168 落主收据。
 
 - 2026-11-19 r4规划交接：明确AV路线只选AV，非AV#ignore由本目标实施阶段逐项恢复；原任务/状态/进度、完整门与原预期保持，本轮没有实现或运行。
 
