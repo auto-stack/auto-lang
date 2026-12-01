@@ -18,7 +18,7 @@ touched_goals: [GOAL-002]
 
 ## 0. 变更摘要
 
-2026-11-19。图形 W2 及实际 AC 域结果由 [1097](1097-ace-ac-autoui-w2-and-age-host.md) 交付。W1 完整范围取 1071 已交子面及其后继完整 AV 收据，W3 取 1074，1068 交三端最终验收。
+2026-11-19。图形 W2 及实际 AC 域结果由 [1097](archive/1097-ace-ac-autoui-w2-and-age-host.md) 交付。W1 完整范围取 1071 已交子面及其后继完整 AV 收据，W3 取 1074，1068 交三端最终验收。
 
 ### 2026-11-19 · AutoMan 退役范围接收
 
@@ -26,7 +26,7 @@ touched_goals: [GOAL-002]
 
 ### 2026-11-19 · 980/981 后继接口
 
-沿 [985](985-ace-m2-certification.md) 和安装链消费实际后继交付。[1071](archive/1071-autoui-w1-av.md)及后继 AV 来源/[1097](1097-ace-ac-autoui-w2-and-age-host.md)/[1074](1074-autoui-w3-a2r.md) 分别签 UI 三波，985/B 同时核实际 Vue/Tauri、AGE、CLI 和 OS064 的模式覆盖，再按实际职责验旧路径退役。
+沿 [985](985-ace-m2-certification.md) 和安装链消费实际后继交付。[1071](archive/1071-autoui-w1-av.md)及后继 AV 来源/[1097](archive/1097-ace-ac-autoui-w2-and-age-host.md)/[1074](1074-autoui-w3-a2r.md) 分别签 UI 三波，985/B 同时核实际 Vue/Tauri、AGE、CLI 和 OS064 的模式覆盖，再按实际职责验旧路径退役。
 
 2026-11-16 r10：最终M2按AV/AC/A2R完整公共能力一致验收，A2C完整对齐增强；A期AC后延必须在B关闭，收1068正式来源及AAC阶段实证，不要求AAC完整代际签章。原任务/进度保持，只规划。
 

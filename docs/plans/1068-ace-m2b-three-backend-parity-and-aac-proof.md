@@ -4,8 +4,8 @@ status: executing
 feature_name: ACE M2-B 多后端总体验收与 AAC 实证收口
 author: [Codex]
 created_at: 2026-11-16
-updated_at: 2026-11-26
-plan_revision: 13
+updated_at: 2026-11-30
+plan_revision: 14
 current_step: 5
 total_steps: 17
 depends_on: [PLAN-1067, PLAN-1064, PLAN-974, PLAN-975, PLAN-978, PLAN-1044, PLAN-1045]
@@ -18,6 +18,10 @@ affects: [ace, auto-ac, stdlib]
 # [PLAN-1068] ACE M2-B 多后端总体验收与 AAC 实证收口
 
 ## 0. 变更摘要
+
+### 2026-11-30 r14 · 接收 A2R 同源语料齐平
+
+[1145](archive/1145-ace-a2r-language-corpus-parity.md) 已交首批 A2R 证据，[1168](1168-ace-a2r-av-autodown-parity.md) 接续补齐适用的 AV 同源检查及 A2R 残红。T-02 按实际交付接收分批证据，T-06/T-08 最终验收核 `IF-ACE-A2R-AV-LANGUAGE-PARITY/1`。1074 也在 W3 签收时接该收据。
 
 ### 2026-11-26 r13 · 分出 AC 与 A2R 用例对账和修复
 
@@ -60,7 +64,7 @@ T-02..T-09。原 T-01..T-10、AC/语言/库/UI/AGE/AAC 义务全部保留，原 
 
 ### 2026-11-19 r7 · 实施与验收交接
 
-1068 负责冻结差额验收范围、接收正式证据、复跑 AV/AC/A2R 和 AAC 阶段实证并交 985/B。原 T-02/T-03 的源代码修改归 [Design59 实施归属表](../design/59-aac-native-bootstrap-and-compiler-subject.md#现有-ac-差额的实施归属)中的 AAC、库和 ABI 生产任务。原 T-04 的当时的图形实现及阶段收据归 [1097](1097-ace-ac-autoui-w2-and-age-host.md)。T-02/03/04 转为接收核验，各生产计划管理自己的实现进度。各旧变更摘要和复审记录保留当时口径。原 10 个任务与 0 进度保持。
+1068 负责冻结差额验收范围、接收正式证据、复跑 AV/AC/A2R 和 AAC 阶段实证并交 985/B。原 T-02/T-03 的源代码修改归 [Design59 实施归属表](../design/59-aac-native-bootstrap-and-compiler-subject.md#现有-ac-差额的实施归属)中的 AAC、库和 ABI 生产任务。原 T-04 的当时的图形实现及阶段收据归 [1097](archive/1097-ace-ac-autoui-w2-and-age-host.md)。T-02/03/04 转为接收核验，各生产计划管理自己的实现进度。各旧变更摘要和复审记录保留当时口径。原 10 个任务与 0 进度保持。
 
 ### 2026-11-19 r7 · AV语言producer正式拆批
 
@@ -131,7 +135,7 @@ T-01 重绑源码、规范、工具、ABI 与 SDK 身份。源或合同变化按
 | 证据入口 | 来源 | 1068 关闭条件 |
 |---|---|---|
 | T-01 差额基线 | 985/A 后延账和原 required 矩阵 | 每行冻结 Case/source/平台/预期和正式生产任务，缺证留待验，最终差额为 0。 |
-| T-02 语言 | 1096 的 AV 证据、[1144](1144-ace-ac-language-corpus-parity.md) 的直接 AC、[1145](1145-ace-a2r-language-corpus-parity.md) 的 A2R，以及 1046–1051 等 [相关生产结果](../design/59-aac-native-bootstrap-and-compiler-subject.md#现有-ac-差额的实施归属) | 核泛型、标注、CTE、~T/?T/!T、动态、对象、全局、闭包和资源/调度组合的正式结果，保 AAC 自身未用的 required 行。 |
+| T-02 语言 | 1096 的 AV 证据、[1144](archive/1144-ace-ac-language-corpus-parity.md) 及相关直接 AC 交付、[1145](archive/1145-ace-a2r-language-corpus-parity.md) 首批 A2R 证据与 [1168](1168-ace-a2r-av-autodown-parity.md) 的正式齐平收据，以及 1046–1051 等 [相关生产结果](../design/59-aac-native-bootstrap-and-compiler-subject.md#现有-ac-差额的实施归属) | 核泛型、标注、CTE、~T/?T/!T、动态、对象、全局、闭包和资源/调度组合的正式结果，保 AAC 自身未用的 required 行。 |
 | T-03 库、ABI 和配置 | 1045/1051/1052/1056、1064/1065/1067、974/975、967、982/B-CONFIG 按实际输入 | 收真 Windows OS、File/net/DB/FFI/profile 组合、权限、诊断与资源，保既有 A2PY、AV provider 和 Linux 1063 边界。 |
 | T-04 UI 与 AGE | 1071/AutoUI 104–108 完整 W1、1097 W2、1074 W3，以及 AGE 交付表按域给出的 1075、1099–1105、1076/1077 | 接 IF-1068-AC-DESKTOP、UI-W2-AC、适用 AC/A2R 能力与同源 AV/产品实证。核 W2 独立覆盖，最终收同源三端。 |
 | T-05 AAC 真模块 | 1044/1045 和所用 1046–1052 已正式交付阶段 | 复跑真实 Auto 编译器宿主及至少一个源码/模块处理链，验实际源版本、诊断、文件、符号和失败恢复；后续可纳入真实泛型/CT/构建模块。 |
@@ -564,13 +568,13 @@ T-14 的 HIR 面完成：char/owned_text 纳入 `core_value_type`、op 23/24 的
 原 T-01..T-10 全部 0/10；2026-11-24 并入的 AAC CL 生产 T-11..T-17 现为 **11/14（T-11/T-12/T-13/T-14/T-15 完成，T-16 完成语言原语面、宿主面分期）**，T-17 阻塞于 1054 分页 + parse trap。
 
 - [ ] **T-01｜work｜AC-01**：核 985/A 与原 required 矩阵，冻结原源/Case、独立判据、适用平台与生产任务。缺证仅登记验收状态。
-- [ ] **T-02｜work｜AC-02**：按 §5 收 1096、1144、1145 及适用生产计划的正式结果。核共享源、目标产物、运行、诊断和资源身份，交 V-02/V-CL-OWNER 的语言部分。AC/A2R 缺用例或实现问题回到 1144/1145 或已有责任计划处理。
+- [ ] **T-02｜work｜AC-02**：按 §5 收 1096、1144、1145、1168 及适用生产计划的正式结果。核共享源、目标产物、运行、诊断和资源身份，交 V-02/V-CL-OWNER 的语言部分。缺用例或实现问题回当前对应生产计划，A2R 公共语料差额由 1168 对账和收口。
 - [ ] **T-03｜work｜AC-02**：按 §5 收库、调度、配置与 ABI 的正式结果，核真实 File/net/DB/FFI/OS、权限、资源、错误和配置宿主/目标区分。
 - [ ] **T-04｜work｜AC-02/03**：消费 1097 正式宿主/W2、1102/1104/1105 的 AGE AC 和各端域来源，核真机器 guest、UI/Widgets 全分母、生命周期与资源，保 V-03、V-AC-DESKTOP* 和 NOCYCLE。
 - [ ] **T-05｜work｜AC-03**：消费 1044/1045 及所用正式 AAC 模块，复跑实际宿主和源码/模块处理链，按 V-04 验预期与来源；独立核源码矫正后恢复。
-- [ ] **T-06｜work｜AC-01/02/04**：收齐 1144/1145 正式结果后，在同一候选上按原适用范围验 AV/AC/A2R/A2C/A2PY 和 AV provider。保 AAC 自身未用的语言、库、FFI 与组合，图形并集接 W3 和各自领域证据。生成、构建、运行逐类取证，缺 required 行按归属回交。
+- [ ] **T-06｜work｜AC-01/02/04**：收齐 1144/1145 的正式结果和 1168 齐平收据后，在同一候选上按原适用范围验 AV/AC/A2R/A2C/A2PY 和 AV provider。保 AAC 自身未用的语言、库、FFI 与组合，图形并集接 W3 和各自领域证据。生成、构建、运行逐类取证，缺 required 行按归属回交。
 - [ ] **T-07｜work｜AC-04**：用 978 同版候选 SDK 在仓外复验真实构建/运行、依赖、ABI/配置变化、坏输入、旧产物和恢复。图形含真实 Windows AC 产品；Linux 记 1063 NOT_RUN。
-- [ ] **T-08｜work｜AC-01..04**：核 V-01..05、1096 分母、1144/1145 及各后端适用的实际结果、W1/W2/W3 与领域证据。原 required 差额为 0 后冻结五后端支持范围、同版身份及正式结果，交 985/B。
+- [ ] **T-08｜work｜AC-01..04**：核 V-01..05、1096 分母、1144/1145、1168 齐平收据与各后端适用的实际结果、W1/W2/W3 与领域证据。原 required 差额为 0 后冻结五后端支持范围、同版身份及正式结果，交 985/B。
 - [ ] **T-09｜review｜AC-REVIEW**：独立核五后端适用范围、生产证据、真实运行与逐行 oracle，复核分母、AAC 子集、fallback、领域与资源观察边界。
 - [ ] **T-10｜merge｜AC-LAND**：正式合入验收结果、支持范围及证据簿记，交 985/B/986/987；沿原流程清理阶段材料和工作树。
 - [x] **T-11｜work｜AC-11**：AAC CL 基线与 parser 缺口决策（**master 现有前端**：256KiB 模块准入/64K 列表；std 闭包单模块 ≤41KB 全部可测，S 的 341KB grammar_data 留 T-17）。重绑 master S/std 闭包身份并重跑可达模块门面清单（std 18 + S 中 ≤256KiB 的模块）；判定 `for x in <collection>` 属 profile 缺生产 / 投影未接 / 形状不匹配，落 `plan-artifacts/plan-1068/aaccl-gap-decision.md`（含 grammar data 生成器命令）；同步在 Design59 §3 归属表补记 1068 承接。验证：清单与 1054 证据逐条对齐、`prepare-native` 双 driver rc=0。
@@ -601,6 +605,8 @@ T-01 冻结验收分母。T-02–05 按实际输入签收，T-06/07 最终复验
 T-11..T-17 为 AAC CL 生产实现（2026-11-24 并入）：T-11 决策/基线 → T-12 parser → T-13 checker（可与 T-12 并行）→ T-14 HIR → T-15 MIR/ABC → T-16 std 闭包 → T-17 全树门；其证据随 T-08 汇总、T-09 独立复审、T-10 落主交接，供 PLAN-1054 重绑 S 身份续跑 T-02..T-09 消费。
 
 ## 9. 复审记录
+
+- 2026-11-30，stage=new/revision，PLAN-1068 r14。按用户裁定登记 1168 的正式语言收据，涉及 T-02/T-06/T-08。outcome=pass（合同预检），next=按已交来源继续收证，最终验收核完整收据。
 
 - 2026-11-26，`stage: new | plan_id: PLAN-1068 | plan_revision: 13 | outcome: pass | next: work`。T-02/T-06/T-08/T-09 更新生产交接和最终矩阵。可继续接收现有证据及执行已认领 AAC 任务，最终验收消费 1144/1145 正式结果。本次为合同修订。
 

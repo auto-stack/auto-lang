@@ -18,7 +18,7 @@ touched_goals: [GOAL-002]
 
 ## 0. 变更摘要
 
-2026-11-19。图形 W2 由 [1097](1097-ace-ac-autoui-w2-and-age-host.md) 交付。W1 完整范围取 1071 已交子面及其后继完整 AV 收据，W3 取 1074，1068 交三端最终验收。
+2026-11-19。图形 W2 由 [1097](archive/1097-ace-ac-autoui-w2-and-age-host.md) 交付。W1 完整范围取 1071 已交子面及其后继完整 AV 收据，W3 取 1074，1068 交三端最终验收。
 
 ### 2026-11-19 · AutoMan UI 与导出接收范围
 
@@ -26,7 +26,7 @@ AutoMan UI 交接查 [982 的 Vue/Iced 双端](982-ace-m2-man-gen.md)：Web 取 
 
 ### 2026-11-19 · 980/981 后继接口
 
-980/981 作为已验基础来源。B 的 UI 接收 [1071](archive/1071-autoui-w1-av.md) 的 UI-W1-AV、[1097](1097-ace-ac-autoui-w2-and-age-host.md) 的 UI-W2-AC 和 [1074](1074-autoui-w3-a2r.md) 的 UI-W3-A2R。实际 Vue/Tauri 模式取 [1072](1072-autoui-vue-web.md)/[1073](1073-autoui-tauri.md)，所用 AGE 产品域按[AGE 交付表](../design/strategy/age-m2-three-route-strategy.md#后继交付与消费)取实际来源/[1076](1076-age-a2r-game-2d.md)/[1077](1077-age-a2r-game-3d.md)。全量 OS 桌面仍由 OS064 独立交付。跨仓接收点是 auto-os/PLAN-064 的 §5 HOST/B-OS 和 A05..07 原 980/RUST 引用，分别按上述三波和 1074 工程接口核对；本计划保留正式收据消费与交接责任。
+980/981 作为已验基础来源。B 的 UI 接收 [1071](archive/1071-autoui-w1-av.md) 的 UI-W1-AV、[1097](archive/1097-ace-ac-autoui-w2-and-age-host.md) 的 UI-W2-AC 和 [1074](1074-autoui-w3-a2r.md) 的 UI-W3-A2R。实际 Vue/Tauri 模式取 [1072](1072-autoui-vue-web.md)/[1073](1073-autoui-tauri.md)，所用 AGE 产品域按[AGE 交付表](../design/strategy/age-m2-three-route-strategy.md#后继交付与消费)取实际来源/[1076](1076-age-a2r-game-2d.md)/[1077](1077-age-a2r-game-3d.md)。全量 OS 桌面仍由 OS064 独立交付。跨仓接收点是 auto-os/PLAN-064 的 §5 HOST/B-OS 和 A05..07 原 980/RUST 引用，分别按上述三波和 1074 工程接口核对；本计划保留正式收据消费与交接责任。
 
 2026-11-16 r9（Godot/TS 范围历史）：依用户本轮裁定及[Design55 §5.1](../design/55-ace-m2-complete-language-and-product-replacement.md#51-m2目标范围裁定godot后置ts按生产消费闭包2026-11-16当前优先)，本包与OS064仍覆盖本版实际桌面/App/服务及required A/B职责；目标维度按本轮范围，不把Godot/TSCN或独立无消费的a2ts目标作为全App迁移的额外阻塞。现用 Vue Web、Iced、独立现役产品模式及 AGE 自有 2D/3D 仍完整保留，25任务不变。 本次只修订规划，未实施/测试/合入或恢复目标；新增验收尚未执行。
 
