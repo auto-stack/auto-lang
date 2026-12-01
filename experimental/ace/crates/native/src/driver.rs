@@ -949,6 +949,7 @@ impl MnDriver {
                     obs,
                     true,
                     arm == Arm::Language,
+                    false,
                 )?;
                 let run = run.ok_or_else(|| {
                     MnError::Infra("closures candidate did not execute".to_string())
@@ -1132,10 +1133,16 @@ impl MnDriver {
                 // (`platform_io::validate_import`) sees them on every unit.
                 let mut caps = ace_lowering::hir_adapter::base_capabilities(checked);
                 caps.extend(granted_caps.iter().cloned());
-                closures::units_from_checked_with(checked, snapshot, &caps, false)?
+                closures::units_from_checked_with_platform(checked, snapshot, &caps, false, true)?
             } else {
                 closures::units_from_checked(checked, snapshot)?
             };
+            // PLAN-1147 T-02b (ruling 6a): the ordinary package project takes
+            // the checked platform-call route only when the caller supplied
+            // capabilities AND the module actually carries platform imports;
+            // the default entry (no grants) stays frozen byte-for-byte.
+            let platform_route =
+                capability_lane && !module.host_imports.is_empty();
             let (build, _) = self.closures_units_inner(
                 &units,
                 "",
@@ -1145,6 +1152,7 @@ impl MnDriver {
                 obs,
                 false,
                 arm == Arm::Language,
+                platform_route,
             )?;
             return Ok(build);
         }

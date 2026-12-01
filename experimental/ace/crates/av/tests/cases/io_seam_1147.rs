@@ -922,40 +922,55 @@ fn io_seam_1147_file_roundtrip_ac_partial_grant_rejected_before_first_file_op() 
     assert!(!keep, "rt_keep.bin must not exist");
 }
 
-/// AUTHORIZED control (capability boundary): the SAME source with the sys
-/// surface granted passes the T-02 authorization check AND MIR capability
-/// admission — the T-01 `host.unauthorized` wall is gone — and then stops
-/// at the NEXT wall of the ordinary native lane, named exactly: the std sys
-/// set routes the project through the closures native lane, whose frozen
-/// instruction whitelist carries no `PlatformCall`
-/// (`native/src/closures_lower.rs`, `closures native instruction ... is not
-/// supported`). No exe, no file. The round trip itself therefore does NOT
-/// run on this lane yet (AC-03 positive leg OPEN — see PLAN-1147 T-02
-/// report); this test pins the wall instead of hiding it.
+/// AUTHORIZED control (rulings 6a + the T-02b evidence chain). The SAME
+/// source with the sys surface granted now passes the capability boundary,
+/// MIR admission, the closures instruction whitelist (checked `PlatformCall`
+/// is emitted through the platform shim), the container domain and the
+/// stdlib i64 type/signature table — and stops at the closures LAYOUT
+/// contract (`type outside closure layout contract`): the lane has no
+/// descriptor for the program-level stdlib signatures yet. That is a
+/// layout/type-domain extension of the frozen lane, reported for a ruling;
+/// no PE, no file side effect is claimed here.
 #[test]
-fn io_seam_1147_file_roundtrip_ac_explicit_capabilities_admitted_then_closures_wall() {
+fn io_seam_1147_file_roundtrip_ac_explicit_capabilities_stop_at_layout_contract() {
     let t0 = Instant::now();
     let dir = scratch("rt_ac_granted_data");
     let observed = compile_sys(&file_roundtrip_src(&fwd(&dir)), AssemblyBackend::Ac)
         .map(|p| run_ac_detailed(&p, &ac_file_grants(), "rt_ac_granted_build"));
+    let surviving = std::fs::read(dir.join("rt.bin")).ok();
+    let keep = std::fs::read(dir.join("rt_keep.bin")).ok();
+    let names = data_dir_names(&dir);
     eprintln!(
         "[io_seam_1147] file_roundtrip AC granted elapsed={:.3}s observed={:?} build_dir={:?}",
         t0.elapsed().as_secs_f64(),
         observed.as_ref().map(|o| &o.result),
         observed.as_ref().map(|o| &o.build_dir_files)
     );
-    let names = data_dir_names(&dir);
     let _ = std::fs::remove_dir_all(&dir);
     let observed = observed.expect("AC assemble+compile");
-    let reached_wall = match &observed.result {
-        Err(e) => e.contains("closures native instruction PlatformCall") && !e.contains("host.unauthorized"),
-        Ok(_) => false,
-    };
-    // Past the capability wall (no `host.unauthorized`), stopped at the
-    // closures native lane's instruction whitelist.
-    assert!(reached_wall, "AC authorized build reaches the closures native wall: {:?}", observed.result);
-    assert!(!observed.exe_emitted(), "no PE is linked on this lane yet: {:?}", observed.build_dir_files);
-    assert_eq!(names, Vec::<String>::new(), "no file side effect: data dir is empty");
+    match &observed.result {
+        Err(e) => {
+            assert!(
+                e.contains("type outside closure layout contract"),
+                "the authorized build stops at the closures layout contract: {e}"
+            );
+            assert!(
+                !e.contains("host.unauthorized"),
+                "the capability wall is gone: {e}"
+            );
+            assert!(
+                !e.contains("PlatformCall"),
+                "the checked platform call is emitted now: {e}"
+            );
+        }
+        Ok(run) => panic!(
+            "the closures layout contract now admits the project (drop this pin and              assert the byte-exact round trip): {run}"
+        ),
+    }
+    assert!(!observed.exe_emitted(), "no PE: {:?}", observed.build_dir_files);
+    assert_eq!(surviving, None, "no file side effect");
+    assert_eq!(keep, None, "no file side effect");
+    assert_eq!(names, Vec::<String>::new(), "no file side effect: data dir empty");
 }
 
 #[cfg(feature = "test-toolchain")]

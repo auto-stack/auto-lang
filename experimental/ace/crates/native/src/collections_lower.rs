@@ -310,7 +310,7 @@ pub(crate) fn admit_layouts(
 /// The hosted collections lane uses the same Windows I32 status/handle
 /// carriers as the syscall shim. Text-bearing operations require their own
 /// length-aware marshalling and are still refused at admission.
-fn scalar_platform_import(
+pub(crate) fn scalar_platform_import(
     module: &MirModule,
     host: u32,
     argc: usize,

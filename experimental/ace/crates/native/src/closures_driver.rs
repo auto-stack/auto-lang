@@ -56,6 +56,17 @@ pub(crate) fn units_from_checked_with(
     capabilities: &[String],
     language: bool,
 ) -> Result<Vec<MirModule>, crate::MnError> {
+    units_from_checked_with_platform(checked, snapshot, capabilities, language, false)
+}
+
+/// PLAN-1147 T-02b (ruling 6a): the explicit authorized platform-call route.
+pub(crate) fn units_from_checked_with_platform(
+    checked: &ace_core::verify::CheckedModule,
+    snapshot: u64,
+    capabilities: &[String],
+    language: bool,
+    platform: bool,
+) -> Result<Vec<MirModule>, crate::MnError> {
     let bundle = checked.bundle();
     let module = bundle
         .modules
@@ -93,7 +104,7 @@ pub(crate) fn units_from_checked_with(
             )
             .map_err(|e| crate::MnError::Backend(format!("{e:?}")))?
         };
-        crate::closures_lower::admit_layouts_with(&unit, language)?;
+        crate::closures_lower::admit_layouts_platform(&unit, language, platform)?;
         units.push(unit);
     }
     Ok(units)
@@ -212,11 +223,12 @@ fn check_closures_interfaces(
     entry: &str,
     unit_entry: bool,
     language: bool,
+    platform: bool,
 ) -> Result<Entry, crate::MnError> {
     let mut functions = std::collections::HashMap::new();
     let mut owner = None;
     for unit in units {
-        let shapes = lower::admit_layouts_with(unit, language)?;
+        let shapes = lower::admit_layouts_platform(unit, language, platform)?;
         let interface = closures_interface_parts(unit, &shapes)?;
         if owner.as_ref().is_some_and(|o| o != &interface.owner)
             || functions
@@ -315,7 +327,7 @@ impl MnDriver {
         })?;
         let units = cold.units;
         self.closures_units_inner(
-            &units, source, entry, workdir, support, &mut obs, false, false,
+            &units, source, entry, workdir, support, &mut obs, false, false, false,
         )
         .map(|r| r.0)
     }
@@ -361,7 +373,7 @@ impl MnDriver {
             })?;
             let units = cold.units;
             let (build, run) = self.closures_units_inner(
-                &units, source, entry, workdir, support, &mut obs, true, false,
+                &units, source, entry, workdir, support, &mut obs, true, false, false,
             )?;
             let run = run.ok_or_else(|| bad("missing candidate execution"))?;
             Ok((
@@ -393,8 +405,9 @@ impl MnDriver {
         obs: &mut Obs,
         execute: bool,
         unit_entry: bool,
+        platform: bool,
     ) -> Result<(MnBuild, Option<link_driver::PeRun>), crate::MnError> {
-        let entry_meta = check_closures_interfaces(units, entry, unit_entry, unit_entry)?;
+        let entry_meta = check_closures_interfaces(units, entry, unit_entry, unit_entry, platform)?;
         let mir_bytes: u64 = units.iter().map(|u| u.heap_estimate() as u64).sum();
         if mir_bytes > crate::resources::PARTITION_CAPS[0] {
             return Err(crate::MnError::Resource(
@@ -417,15 +430,26 @@ impl MnDriver {
         let (mut objects, entries) = self.collect_objects(
             units,
             &|u, fp| {
-                let mut meta = CoffMeta::for_closures_unit_with(u, fp, &identity, unit_entry)?;
+                let mut meta = CoffMeta::for_closures_unit_with_platform(
+                    u, fp, &identity, unit_entry, platform,
+                )?;
                 if lang_err {
                     meta.flags.push(';');
                     meta.flags.push_str(crate::console::LANG_ERROR_CACHE_AXIS);
                 }
+                // PLAN-1147 T-02b: the granted module's platform call set is
+                // part of the object identity — a unit emitted with shim
+                // calls never aliases the frozen object (and vice versa).
+                if platform {
+                    meta.flags.push(';');
+                    meta.flags.push_str(&lower::platform_cache_axis(u));
+                }
                 Ok(meta)
             },
             &|u| {
-                if unit_entry {
+                if platform {
+                    lower::emit_unit_coff_platform(u, lang_err)
+                } else if unit_entry {
                     lower::emit_unit_coff_language_with(u, lang_err)
                 } else {
                     lower::emit_unit_coff(u)
@@ -434,6 +458,14 @@ impl MnDriver {
             obs,
             None,
         )?;
+        // PLAN-1147 T-02b (ruling 6a): the authorized package route links the
+        // SAME platform shim object the console/scheduler lanes use.
+        if platform {
+            objects.push(link_driver::ObjectInput {
+                name: "mn-platform-shim".into(),
+                bytes: crate::platform_io::emit_platform_shim_coff()?,
+            });
+        }
         if lang_err {
             crate::console::admit_lang_error_channel(
                 units
