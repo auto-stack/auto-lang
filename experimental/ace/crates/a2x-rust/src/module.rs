@@ -161,7 +161,11 @@ pub fn assemble_event_program_module(
     // values the host projects from the authored view; the scalar module lane
     // skips them (and the container globals only they read) instead of
     // rejecting the whole page.
-    let has_view_data_lists = program.list_fields.iter().any(|is_list| *is_list);
+    let has_view_data_lists = program.list_fields.iter().any(|is_list| *is_list)
+        // The package front door also synthesizes list-building helpers
+        // (`eval_expr`); any list type in the module rides the collections
+        // lane, not only declared list model fields.
+        || !view.list_types().is_empty();
     let lowered = if has_view_data_lists {
         // The collections lane carries the list/record initializers and
         // operations the view-data pages need; the scalar lane would reject
