@@ -426,3 +426,6 @@ mod xfer_1147;
 
 #[path = "cases/publish_1147.rs"]
 mod publish_1147;
+
+#[path = "cases/same_1147.rs"]
+mod same_1147;
