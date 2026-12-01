@@ -6527,7 +6527,8 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   该页仍会停在 `http.client/1`（PLAN-1172 B 层），与 032/025 同族。
 - **为什么本轮没有直接修**：裸 `[]` 若归成 `List<dyn>` 会**放宽元素型**，与 T-03b P-03
   "不放宽为 `dyn`"冲突；`?T` 是否进 W2 分母也无依据。属合同边界。
-- **归口**：[1174](1174-ac-w2-store-field-projection.md) 承接可选记录和无型列表的 store 投影；017 原页另取 1172 HTTP 正式来源。
+- **归口**：[1174](archive/1174-ac-w2-store-field-projection.md) 承接可选记录和无型列表的 store 投影；017 原页另取 1172 HTTP 正式来源。
+- **1174 交付（2026-12-02）**：Store 裸列表唯一元素型推导（`age_component.rs::infer_bare_list_fields` + AutoUI `ace_back_api::project_store_http_lists`）、`?Record` 状态根 `Option<T>` 载体与 0/1 读回（`age_component.rs` + `resolve.rs` + `emit.rs` + `lower.rs` + `acmod_state.rs`）、以及 `DynIs` `uextend(I32)` 修复全部落主（`auto-lang@40269f7374`、`auto-ui@4977f40e`）。017/018 清除 `field st_* is []`（推进至 `try/catch` `mn.invoke`，D-1174-01）；021 清除 `?Article` 并构建出完整 AC PE DLL（推进至 10 字载荷帧上限 `St_AddPost`，D-1174-02）。
 - **关闭条件**：017/021 越过该拒并复验（017 还需 B 层），或按合同具名排除并记录理由；有定向用例。
 
 ## D-1097-25 — `native text display requires an integer input`（031-paint 当前首错；OPEN，2026-12-01 PLAN-1097 r76）
@@ -7348,3 +7349,15 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **owner**：AutoMan / AutoUI 后续演进（PLAN-986/987 与多单元 Iced CLI 切片）。
 - **关闭条件**：①桌面测试钩子收归受控 feature/调试开关或写入长期宿主契约；②`iced_a2r` 接入 `build_package_module` 多单元包收据并通过多单元 Iced CLI 验收；③其余跨计划项随 `D-1072-02` 与 PLAN-986/987 关闭。
 - **状态**：open（均已 fail-closed 或具名裁定，不阻塞 PLAN-982 交付）。
+
+## D-1174-01 — 017-chat / 018-book-reader AC 后续卡点：`try/catch` 语言错误展开 `mn.invoke`（OPEN，2026-12-02 PLAN-1174 T-03 实测）
+
+- **现象**：017-chat 与 018-book-reader 清除 `field st_contacts/st_books is []` 并通过全部前端绑定/派生/验证后，AC 入口推进到 `mn.backend.lowering: d___age_ev_on_SendMessage / d___age_ev_on_St_AddBook: mn.invoke: language-error unwind is supported by AV`（来自 `try { Http.post(...) } catch { }`）。
+- **owner**：AC stateful 车道 `try/catch` / `Invoke` 展开面（待立项）；985 的 AC W2 017/018 行保留待交。
+- **关闭条件**：stateful 车道支持 `Invoke` 语言错误捕获或原页改走受检 `back.api` 非 `try` 形态，017/018 原页复验通过。
+
+## D-1174-02 — 021-blog-viewer AC 后续卡点：`St_AddPost` 10 字载荷帧超出 7 字上限（OPEN，2026-12-02 PLAN-1174 T-03 实测）
+
+- **现象**：021-blog-viewer 清除 `found future` 与 `?Article` 并成功构建出完整 AC Windows PE DLL、通过导入审计后，`AcGuestEngine::load_from` 拒绝 `handler 'St_AddPost' has frame (["i64", "i64", "i32", "i64", "i32", "i64", "i32", "i64", "i32", "i64", "i32"]) -> ["i32"]`（5 个 `str` 形参 = 10 载荷字，超过 PLAN-1167 D-1167-07 的 7 载荷字帧上限）。
+- **owner**：AutoUI `AcGuestEngine` 载荷帧上限扩展（待立项）；985 的 AC W2 021 行保留待交。
+- **关闭条件**：`AcGuestEngine` 统一字视图扩展至支持 ≥10 字载荷帧（或 `AddPost` 改用记录载荷），021 原页复验通过。
