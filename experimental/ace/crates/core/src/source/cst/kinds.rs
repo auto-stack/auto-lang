@@ -62,6 +62,8 @@ pub struct SourceKinds {
     pub path_assign_stmt: Option<u32>,
     pub path_seg: Option<u32>,
     pub return_stmt: u32,
+    /// auto 语法独有（无值 `return`，PLAN-984）。
+    pub return_bare_stmt: Option<u32>,
     pub if_stmt: u32,
     pub else_block: u32,
     pub while_stmt: Option<u32>,
@@ -482,6 +484,7 @@ impl SourceKinds {
             path_assign_stmt: rk_opt(p, "path-assign-stmt"),
             path_seg: rk_opt(p, "path-seg"),
             return_stmt: rk("return-stmt"),
+            return_bare_stmt: rk_opt(p, "return-bare-stmt"),
             if_stmt: rk("if-stmt"),
             else_block: rk("else-block"),
             while_stmt: rk_opt(p, "while-stmt"),

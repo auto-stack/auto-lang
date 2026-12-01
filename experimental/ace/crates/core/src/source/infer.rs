@@ -555,14 +555,21 @@ fn writes_self(body: &Block) -> bool {
 
 /// A body "returns a value" when it has a trailing expression statement or
 /// any `return <expr>` — used to distinguish Unit mains from unresolved
-/// returns.
+/// returns. A valueless `return` returns no value (PLAN-984).
 fn returns_value(b: &Block) -> bool {
     block_tail(b).is_some() || has_return(b)
 }
 
+/// The value position a valueless `return` carries (the empty tuple literal
+/// the projection synthesizes) — the same empty-return spelling the
+/// aggregates generators use.
+pub(crate) fn is_bare_return(value: &Expr) -> bool {
+    matches!(&value.kind, ExprKind::TupleLit(xs) if xs.is_empty())
+}
+
 fn has_return(b: &Block) -> bool {
     b.stmts.iter().any(|s| match s {
-        Stmt::Return { .. } => true,
+        Stmt::Return { value, .. } => !is_bare_return(value),
         Stmt::If { then, els, .. } => has_return(then) || els.as_ref().is_some_and(has_return),
         Stmt::While { body, .. } | Stmt::Loop { body, .. } => has_return(body),
         _ => false,
@@ -1032,7 +1039,14 @@ fn collect_block_value(
                 let ty = ann.as_ref().map_or(inferred, Ty::of_ann);
                 env.0.insert(name.name.clone(), ty);
             }
-            Stmt::Return { value, .. } => tails.push(estimate(value, &env, ctx, sites)),
+            // A valueless `return` is a Unit tail: every return bare = a
+            // function with no result; bare mixed with a value keeps the
+            // conflicting-return-types rejection below.
+            Stmt::Return { value, .. } => tails.push(if is_bare_return(value) {
+                Ty::Concrete(TypeRef::Builtin(TypeWord::Void))
+            } else {
+                estimate(value, &env, ctx, sites)
+            }),
             Stmt::ExprStmt { value, .. } => {
                 // Only the trailing statement is the tail value.
                 if std::ptr::eq(s, b.stmts.last().expect("checked in loop")) {

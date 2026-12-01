@@ -25,6 +25,8 @@ pub(super) enum Frame {
     StmtWrap(u32),
     /// 实语句节点（kind 分派）。
     Stmt(u32),
+    /// 无值 `return`（auto 面，PLAN-984）：无值表达式，直接组装 Return。
+    BareReturn(u32),
     /// let/var：value 表达式完成后组装（span 到 value 尾）。
     LetFinish {
         node: u32,
@@ -228,6 +230,18 @@ pub(super) fn run(
                     end: value.span.end,
                 };
                 vals.push(Val::Stmt(Stmt::Return { value, span: sp }));
+            }
+            Frame::BareReturn(node) => {
+                // PLAN-984 (B-SHELL): a valueless `return` — the empty
+                // tuple value position is the bare-return marker.
+                let sp = span_of(cx.tree, node);
+                vals.push(Val::Stmt(Stmt::Return {
+                    value: Expr {
+                        kind: ExprKind::TupleLit(Vec::new()),
+                        span: sp,
+                    },
+                    span: sp,
+                }));
             }
             Frame::IfCond {
                 then_n,
@@ -436,6 +450,10 @@ fn step_stmt(p: &GrammarProgram, cx: &mut Cx, stack: &mut Vec<Frame>, node: u32)
         };
         stack.push(Frame::AssignFinish { node, name });
         stack.push(Frame::ExprEnter(val_n));
+    } else if Some(kind) == cx.k.return_bare_stmt {
+        // PLAN-984 (B-SHELL): a valueless `return`, assembled in the main
+        // loop (same empty-tuple marker as the core projector).
+        stack.push(Frame::BareReturn(node));
     } else if kind == cx.k.return_stmt {
         let value_f = p.field_id("value").unwrap();
         let val_n = tree_field_child(cx, node, value_f, "return value")?;

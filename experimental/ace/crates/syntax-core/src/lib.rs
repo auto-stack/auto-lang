@@ -44,6 +44,8 @@ pub struct CoreKinds {
     var_stmt: u32,
     assign_stmt: u32,
     return_stmt: u32,
+    /// auto 语法独有（无值 `return`，PLAN-984）。
+    return_bare_stmt: Option<u32>,
     if_stmt: u32,
     /// core 语法独有（scalar 拒绝 `while`）。
     while_stmt: Option<u32>,
@@ -127,6 +129,7 @@ impl CoreKinds {
             var_stmt: rk(p, "var-stmt"),
             assign_stmt: rk(p, "assign-stmt"),
             return_stmt: rk(p, "return-stmt"),
+            return_bare_stmt: rk_opt(p, "return-bare-stmt"),
             if_stmt: rk(p, "if-stmt"),
             while_stmt: rk_opt(p, "while-stmt"),
             for_stmt: rk_opt(p, "for-stmt"),

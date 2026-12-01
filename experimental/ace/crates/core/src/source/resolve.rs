@@ -18295,6 +18295,31 @@ impl<'a, 's> FnResolver<'a, 's> {
                             continue;
                         }
                         self.expr_diverged = false;
+                        // PLAN-984 (B-SHELL): a valueless `return` (the
+                        // Auto face's bare form) returns Unit, through the
+                        // same return path as a value. In a function that
+                        // has a result type it is a named mismatch, never
+                        // a silent zero.
+                        if super::infer::is_bare_return(value) {
+                            if self.fn_result != VT::Unit {
+                                self.bind_err(
+                                    "source.type-mismatch",
+                                    format!(
+                                        "a valueless `return` in a function whose result is `{}`",
+                                        self.fn_result.as_str()
+                                    ),
+                                    *span,
+                                );
+                            }
+                            let mut ret_stmts = Vec::new();
+                            self.emit_return_to_out(None, *span, &mut ret_stmts);
+                            stack
+                                .last_mut()
+                                .expect("resolve frame")
+                                .stmts
+                                .extend(ret_stmts);
+                            continue;
+                        }
                         let mut value = self.expr_with_expect(value, Some(self.fn_result));
                         if self.expr_diverged {
                             if self.coll.script_errors {

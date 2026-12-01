@@ -1037,7 +1037,13 @@ fn structural_first_diag(cx: &Cx, tree: &CstTree) -> Option<Diagnostic> {
         in_stmt = true;
     }
     if let Some(g) = kind {
-        if g == cx.k.tok_while && cx.profile.surface_is_scalar_or_wider() && in_stmt {
+        // PLAN-984 (B-SHELL): the Auto language face takes plain `while`
+        // (L-26); the other scalar-or-wider faces keep the named refusal.
+        if g == cx.k.tok_while
+            && cx.profile.surface_is_scalar_or_wider()
+            && !cx.profile.is_auto_language()
+            && in_stmt
+        {
             return Some(Diagnostic::new(
                 Stage::Text,
                 "source.unsupported",
@@ -2302,7 +2308,9 @@ impl<'c, 'a> Walker<'c, 'a> {
                 self.sep_check()
             }
             "while" => {
-                if wide {
+                // PLAN-984 (B-SHELL): plain `while` is part of the Auto
+                // language face; the other wide faces keep the refusal.
+                if wide && !self.cx.profile.is_auto_language() {
                     return Some(self.unsupported(
                         "`while` is not part of this source profile; conditional loops use `for <condition> { ... }`".into(),
                         sp,
@@ -11937,6 +11945,33 @@ impl<'a> Engine<'a> {
             let name = ident_of(&mut self.cx, name_leaf);
             self.enter_place_assign_like(inner, name, None);
             return;
+        } else if Some(kind) == self.cx.k.return_bare_stmt {
+            // PLAN-984 (B-SHELL): a valueless `return` on the Auto face —
+            // the empty tuple value position is the bare-return marker
+            // (the aggregates generators spell an empty return the same
+            // way); inference types it Unit and binding returns Unit.
+            let kw = self
+                .cx
+                .child_of_kind(inner, self.cx.k.tok_return)
+                .map(|l| self.cx.span_of(l))
+                .unwrap_or(Span { start: 0, end: 0 });
+            if script_top {
+                self.cx.reject(kw, || {
+                    Diagnostic::new(
+                        Stage::Text,
+                        "source.entry-top-return",
+                        "a script's result is its trailing expression; `return` is not part of the script form (use a declared `fn main` for an explicit exit)",
+                        kw,
+                    )
+                });
+            }
+            self.vals.push(Val::S(Stmt::Return {
+                value: Expr {
+                    kind: ExprKind::TupleLit(Vec::new()),
+                    span: kw,
+                },
+                span: kw,
+            }));
         } else if kind == self.cx.k.return_stmt {
             let kw = self
                 .cx

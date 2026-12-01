@@ -256,3 +256,28 @@ fn deep_unclosed_structures_are_controlled_rejections() {
         );
     }
 }
+
+// -- PLAN-984 (B-SHELL): plain `while` joined the Auto language face; the
+// narrow scalar face keeps its named refusal and the conditional `for`.
+
+#[test]
+fn scalar_face_still_refuses_plain_while_by_name() {
+    let src = "fn main() int {\n    var n = 0\n    while n < 3 {\n        n = n + 1\n    }\n    return n\n}\n";
+    let err = compile_scalar_source(src, "p984-while.at", &no_caps())
+        .err()
+        .unwrap_or_else(|| panic!("the scalar face must refuse `while`"));
+    assert_eq!(codes(&err), vec!["source.unsupported"], "{err:?}");
+    assert!(
+        err[0]
+            .message
+            .contains("`while` is not part of this source profile"),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn scalar_face_conditional_for_is_unchanged() {
+    let src = "fn main() int {\n    var n = 0\n    for n < 3 {\n        n = n + 1\n    }\n    return n\n}\n";
+    compile_scalar_source(src, "p984-for-cond.at", &no_caps())
+        .unwrap_or_else(|err| panic!("the conditional `for` must still compile: {err:?}"));
+}
