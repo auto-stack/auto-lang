@@ -432,3 +432,6 @@ mod same_1147;
 
 #[path = "cases/httpwire_1147.rs"]
 mod httpwire_1147;
+
+#[path = "cases/httpfile_1147.rs"]
+mod httpfile_1147;

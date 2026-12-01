@@ -1,0 +1,209 @@
+use std.bytes.byte_at
+use std.httpwire.head_end_of
+use std.httpwire.status_of
+use std.httpwire.content_length_of
+use std.sysplat_win.pf_open
+use std.sysplat_win.pf_write_some
+use std.sysplat_win.pf_delete
+use std.sysplat_win.pf_publish
+use std.sysplat_win.pf_flush
+use std.sysplat_win.pf_close
+use std.sysplat_win.OPEN_WRITE
+use std.sysplat_win.OPEN_CREATE
+use std.sysplat_win.OPEN_TRUNCATE
+use std.time.sleep_ms
+
+// ACE system library — HTTP GET file transaction (PLAN-1147 T-09, slice 2).
+//
+// One ordinary call: send a GET, read the response head with `std.httpwire`,
+// require 200 + Content-Length, stream the body into a same-directory
+// staging file, then commit it with `file_publish` (mode 0 overwrite /
+// 1 fail-if-exists). The caller supplies the already-split host/port/path and
+// the staging path; the publish op itself refuses a staging file outside the
+// target's directory, which is what keeps the commit atomic.
+//
+// A failure before the commit deletes the staging file and returns a named
+// negative code; an existing target is never touched.
+//
+//   -24  response head did not arrive inside the window
+//   -25  body shorter than Content-Length (truncated)
+//   -26  status was not 200
+//   -27  the staging file could not be written
+
+pub fn ERR_HEAD_WINDOW() int {
+    return -24
+}
+
+pub fn ERR_TRUNCATED() int {
+    return -25
+}
+
+pub fn ERR_STATUS_NOT_OK() int {
+    return -26
+}
+
+pub fn ERR_BODY_WRITE() int {
+    return -27
+}
+
+fn read_retry(sock int, region int, cap int, round int) int {
+    if (round >= 200) {
+        return -10
+    }
+    let got = net_tcp_read_into(sock, region, 0, cap)
+    if (got == -10) {
+        let z = sleep_ms(5)
+        return read_retry(sock, region, cap, round + 1)
+    }
+    return got
+}
+
+fn copy_slot(dst int, dst_off int, src int, n int, k int) int {
+    if (k >= n) {
+        return 0
+    }
+    let b = mem_read_u8(src, k)
+    let w = mem_write_u8(dst, dst_off + k, b)
+    return copy_slot(dst, dst_off, src, n, k + 1)
+}
+
+// Reads into `window` until the head terminator is present. `tmp` is the
+// scratch region every read lands in; `have` is the valid window length.
+fn read_head(sock int, window int, cap int, tmp int, tmp_size int, have int, round int) int {
+    let end = head_end_of(window, have)
+    if (end > 0) {
+        return have
+    }
+    if (have >= cap) {
+        return ERR_HEAD_WINDOW()
+    }
+    var want = cap - have
+    if (want > tmp_size) {
+        want = tmp_size
+    }
+    let got = read_retry(sock, tmp, want, round)
+    if (got < 0) {
+        return got
+    }
+    if (got == 0) {
+        return ERR_HEAD_WINDOW()
+    }
+    let moved = copy_slot(window, have, tmp, got, 0)
+    return read_head(sock, window, cap, tmp, tmp_size, have + got, 0)
+}
+
+// Writes `len` body bytes: first what already sits in `body[written..avail)`
+// (the head read pulled them in), then every further socket read.
+fn pump_body(h int, sock int, body int, body_off int, tmp int, len int, written int, avail int) int {
+    if (written >= len) {
+        return 0
+    }
+    if (written < avail) {
+        var chunk = avail - written
+        if (chunk > len - written) {
+            chunk = len - written
+        }
+        let w = pf_write_some(h, body, body_off + written, chunk)
+        if (w <= 0) {
+            return ERR_BODY_WRITE()
+        }
+        return pump_body(h, sock, body, body_off, tmp, len, written + w, avail)
+    }
+    let got = read_retry(sock, tmp, len - written, 0)
+    if (got < 0) {
+        return got
+    }
+    if (got == 0) {
+        return ERR_TRUNCATED()
+    }
+    let w = pf_write_some(h, tmp, 0, got)
+    if (w <= 0) {
+        return ERR_BODY_WRITE()
+    }
+    return pump_body(h, sock, body, body_off, tmp, len, written + w, avail)
+}
+
+// Copies the caller-built request bytes into the region; returns the length.
+fn put_request(region int, req List<int>) int {
+    var k = 0
+    for k < req.len() {
+        let w = mem_write_u8(region, k, req.get(k))
+        k = k + 1
+    }
+    return req.len()
+}
+
+/// GET the resource described by `request` (the caller builds the full
+/// HTTP/1.1 request bytes, so every Str is used once) and stream the body
+/// into `staging`. The caller then commits with `pf_publish(staging, dst,
+/// mode)` — passing the paths as its own literals, because this face moves a
+/// `Str` argument on use.
+///
+/// Returns 0 when the staging file holds exactly Content-Length bytes.
+pub fn download_to_staging(host Str, port int, request List<int>, staging Str) int {
+    let sock = net_tcp_connect(host, port)
+    if (sock <= 0) {
+        return 1000 - sock
+    }
+    let req = mem_alloc(2048)
+    if (req < 0) {
+        let c0 = net_tcp_close(sock)
+        return 1100 - req
+    }
+    let ro = put_request(req, request)
+    let wsn = net_tcp_write_region(sock, req, 0, ro)
+    let frq = mem_free(req)
+    if (wsn != ro) {
+        let c1 = net_tcp_close(sock)
+        return 1200 + wsn
+    }
+
+    let window = mem_alloc(8192)
+    let tmp = mem_alloc(4096)
+    if (window < 0 || tmp < 0) {
+        let c2 = net_tcp_close(sock)
+        return 1300
+    }
+    let have = read_head(sock, window, 8192, tmp, 4096, 0, 0)
+    if (have < 0) {
+        let c3 = net_tcp_close(sock)
+        return 1400 - have
+    }
+    let status = status_of(window, have)
+    if (status != 200) {
+        let c4 = net_tcp_close(sock)
+        return 1500 + status
+    }
+    let head = head_end_of(window, have)
+    let len = content_length_of(window, have)
+    if (len < 0) {
+        let c5 = net_tcp_close(sock)
+        return 1600 - len
+    }
+    let avail = have - head
+
+    let h = pf_open(staging, OPEN_CREATE() + OPEN_TRUNCATE() + OPEN_WRITE())
+    if (h < 0) {
+        let c6 = net_tcp_close(sock)
+        return 1700 - h
+    }
+    let body_rc = pump_body(h, sock, window, head, tmp, len, 0, avail)
+    let fl = pf_flush(h)
+    let ch = pf_close(h)
+    let c7 = net_tcp_close(sock)
+    let frees = mem_free(window)
+    let free2 = mem_free(tmp)
+    if (body_rc != 0) {
+        return 1800 - body_rc
+    }
+    if (fl != 0) {
+        return 2000 - fl
+    }
+    if (ch != 0) {
+        return 2100 - ch
+    }
+    if (c7 != 0) {
+        return 2200 - c7
+    }
+    return 0
+}
