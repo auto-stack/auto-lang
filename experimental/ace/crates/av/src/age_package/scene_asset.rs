@@ -1,7 +1,9 @@
 use ace_av_core::contract::StrViewSrc;
 use ace_av_core::owned_text::view_bytes;
 use ace_core::atom_text::Span;
-use ace_core::source::age_package::{AgePackageCompilation, AgeResourceTarget, AgeSceneElement};
+use ace_core::source::age_package::{
+    AgePackageCompilation, AgePbrMaterialBinding, AgeResourceTarget, AgeSceneElement,
+};
 use ace_core::source::age_resources::{SCENE_ASSET_LOAD_SYMBOL, SCENE_ASSET_PORT};
 
 use super::{execute_value, resolve_symbol, Value};
@@ -17,7 +19,7 @@ pub struct ObservedSceneAssetRow {
     pub instance: String,
     pub instance_span: Span,
     pub position: [f32; 3],
-    pub pbr_material: Option<String>,
+    pub pbr_material: Option<AgePbrMaterialBinding>,
 }
 
 pub fn observe_scene_asset_rows(

@@ -572,7 +572,13 @@ pub struct AgeSceneAssetProjection {
     pub instance: String,
     pub instance_span: Span,
     pub has_position: bool,
-    pub pbr_material: Option<String>,
+    pub pbr_material: Option<AgePbrMaterialBinding>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AgePbrMaterialBinding {
+    Named(String),
+    Imported,
 }
 
 /// 一个场景属性的 CPU 已解析值。
@@ -6216,7 +6222,11 @@ fn resolve_scene_asset_projection(
                 let ExprKind::Var(id) = &attr.value.kind else {
                     return Err(text_diag("source.age.pbr-material", "pbr must name a material row", attr.value.span));
                 };
-                pbr_material = Some(id.name.clone());
+                pbr_material = Some(if id.name == "imported" {
+                    AgePbrMaterialBinding::Imported
+                } else {
+                    AgePbrMaterialBinding::Named(id.name.clone())
+                });
             }
             other => {
                 return Err(text_diag(

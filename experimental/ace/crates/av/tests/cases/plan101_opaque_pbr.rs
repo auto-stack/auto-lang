@@ -1,7 +1,9 @@
 use ace_av::age_package::{observe_opaque_pbr, observe_scene_asset_rows, ExecLimits};
 use ace_core::source::age_component::{ComponentScenario, ScenarioOp};
 use ace_core::source::age_h0::LegacyWidgetAlias;
-use ace_core::source::age_package::{compile_age_package_with_scenario, AgePackageCompilation};
+use ace_core::source::age_package::{
+    compile_age_package_with_scenario, AgePackageCompilation, AgePbrMaterialBinding,
+};
 use ace_core::source::age_resources::{CAP_AGE3D_OPAQUE_PBR, CAP_AGE3D_SCENE_ASSET};
 use ace_core::source::packages::{PackageModuleInput, PACKAGES_CAPABILITY};
 
@@ -42,7 +44,7 @@ node PbrDemo {
         model3d right {
             asset: room
             instance: "right"
-            pbr: silver
+            pbr: imported
         }
     }
 }
@@ -95,8 +97,11 @@ fn authored_values_are_checked_and_execute_in_the_selected_av_instance() {
     assert_eq!(changed.materials["white"].emissive, [0.0, 0.75, 0.0]);
     assert_eq!(changed.materials["silver"], initial.materials["silver"]);
     let rows = observe_scene_asset_rows(&compiled, 0).unwrap();
-    assert_eq!(rows[0].pbr_material.as_deref(), Some("white"));
-    assert_eq!(rows[1].pbr_material.as_deref(), Some("silver"));
+    assert_eq!(
+        rows[0].pbr_material,
+        Some(AgePbrMaterialBinding::Named("white".into()))
+    );
+    assert_eq!(rows[1].pbr_material, Some(AgePbrMaterialBinding::Imported));
     compiled.description.components[0]
         .scene_values
         .retain(|entry| entry.attr != "energy" || entry.pbr_instance != Some(1));

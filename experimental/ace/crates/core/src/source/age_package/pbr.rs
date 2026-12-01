@@ -110,7 +110,15 @@ pub(super) fn check_profile(
             return Err(diagnostic(row, "PBR scene row names must be unique"));
         }
         let required: &[_] = match row.kind.as_str() {
-            "pbrMaterial" => &["base_color_linear", "metallic", "roughness", "emissive"],
+            "pbrMaterial" => {
+                if row.name == "imported" {
+                    return Err(diagnostic(
+                        row,
+                        "imported is reserved for the asset material",
+                    ));
+                }
+                &["base_color_linear", "metallic", "roughness", "emissive"]
+            }
             "directionalLight" => {
                 lights += 1;
                 if lights > MAX_PBR_LIGHTS {
@@ -136,11 +144,12 @@ pub(super) fn check_profile(
                         row.span,
                     ));
                 };
-                if !matches!(&material.value.kind, ExprKind::Var(id) if materials.contains(id.name.as_str()))
+                if !matches!(&material.value.kind, ExprKind::Var(id)
+                    if id.name == "imported" || materials.contains(id.name.as_str()))
                 {
                     return Err(text_diag(
                         "source.age.pbr-material",
-                        "pbr must bind a declared pbrMaterial row",
+                        "pbr must bind a declared pbrMaterial row or imported",
                         material.value.span,
                     ));
                 }
