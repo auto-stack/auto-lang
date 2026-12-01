@@ -6,7 +6,7 @@ author: [Codex]
 created_at: 2026-12-01
 updated_at: 2026-12-01
 plan_revision: 2
-current_step: 4
+current_step: 5
 total_steps: 5
 depends_on: [PLAN-1097, PLAN-1166, PLAN-1167]
 supersedes_spec_components: [docs/specs/ace-migration/m2-dynamic.md]
@@ -105,8 +105,9 @@ AutoLang 共用視圖／所有權檢查與 AC lowering，AutoUI 用於原頁驗�
   - [✅ 已完成（兩頁待交具名）] 2026-12-01 r2。029 AC 入口（`AUTO_UI_ENGINE=ac`，18 單元）：首錯仍 `move-required` `534:27/551:27/1177:22`（D-1177-01，歸 1175）。026 AC 入口：`source.syntax: expected fn, found widget`，與未改動主檢出建出的 exe（sha256 `a9e73e3534ba5dfc…`）同錯（D-1177-02）。029 同源 AV（`engine=package`）`errors=[]`、`frames_rendered=0`（非互動桌面，與 W1 同因）。
 - [ ] T-04 獨立複審
   - owner_stage: review。依 T-01～T-03，按 AC-04 逐行核原結果與正式身份。
-- [ ] T-05 合入與交付
+- [x] T-05 合入與交付
   - owner_stage: merge。依 T-04，凍結回歸、沉澱已審規範，按 AC-05 交 985 並歸檔清理。
+  - [✅ 已完成] 2026-12-01。合併 `29f8706704`（`--no-ff`）、規範增量落主；合併後樹門禁四組（`ace-source` 1211/1206/5、`ace-native` 454/431/23、`ace-lowering` PASS、`ace-av` 2002/1979/23，皆基線）；985 §0 移交註記（026/029 待交 D-1177-01/02）；歸檔 `d492540e7f`；worktree×4／分支／組目錄／`plan-artifacts/plan-1177`（47 檔、155,823,538 B）清理並刷新 registry。
 
 ## 9. 复审记录
 
