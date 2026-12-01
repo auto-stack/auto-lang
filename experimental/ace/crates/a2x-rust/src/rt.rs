@@ -1852,6 +1852,19 @@ pub fn a2x_str_display_i32(value: i32) -> A2xResult<A2xStr> {
     Ok(A2xStr { buf: Some(b) })
 }
 
+/// PLAN-1074: render a bool as `true`/`false` (the FStr interpolation's
+/// boolean leaf; the i32 helper is the integer leaf).
+pub fn a2x_str_display_bool(value: bool) -> A2xResult<A2xStr> {
+    let rendered = if value { "true" } else { "false" };
+    let mut b = String::new();
+    if b.try_reserve(rendered.len()).is_err() {
+        return Err(AutoTrap::Resource);
+    }
+    rt_alloc(rendered.len())?;
+    b.push_str(rendered);
+    Ok(A2xStr { buf: Some(b) })
+}
+
 /// Explicit free of an owned buffer — the ONLY release path. Returns the
 /// freed byte count to the (test) observer protocol.
 pub fn a2x_str_free(s: &mut A2xStr) {

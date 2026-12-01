@@ -1731,12 +1731,19 @@ impl<'v, 'a> FnLowering<'v, 'a> {
             // PLAN-964 (L-22/FStr): I32 → decimal owned Str.
             hir::ExprKind::TextDisplay { operand } => {
                 let (v, ty) = self.lower_pure(*operand, out)?;
-                if ty == Ty::F32 {
-                    return Err(A2xReject::unsupported_expr("Rust f32 text display"));
-                }
+                let func = match ty {
+                    Ty::Bool => "a2x_str_display_bool",
+                    Ty::I32 => "a2x_str_display_i32",
+                    other => {
+                        return Err(A2xReject::unsupported_expr(format!(
+                            "text display of `{}` is not wired on the Rust lane",
+                            other.as_str()
+                        )))
+                    }
+                };
                 Ok((
                     RExpr::StrFn {
-                        func: "a2x_str_display_i32".to_string(),
+                        func: func.to_string(),
                         args: vec![v],
                     },
                     Ty::StrOwned,
