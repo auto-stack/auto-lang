@@ -165,6 +165,10 @@ pub fn call_entry_symbol(ordinal: u32) -> String {
     format!("acmod.call.{ordinal}.v1")
 }
 
+pub fn candidate_entry_symbol(ordinal: u32) -> String {
+    format!("acmod.candidate.{ordinal}.v1")
+}
+
 /// The deferred-free queue must hold every release one call can issue: the
 /// superseded values of `GlobalSet`/`GlobalTake`, the exiting owned
 /// temporaries of the function, and the str cells the release pass walks. A
@@ -1326,6 +1330,9 @@ pub struct EntryHost {
     pub lists: bool,
     /// Suspend-capable and the body can call `storage.set`: stage it.
     pub storage: bool,
+    /// Append `(context, check)` to the exported frame. The check receives
+    /// `(context, state)` once the body has succeeded, before commit.
+    pub candidate: bool,
 }
 
 /// Emit the host-visible entry `wrapper` around the MIR function `target`.
@@ -1353,11 +1360,14 @@ pub fn emit_entry_wrapper_coff(
         .map_err(|e| MnError::Backend(format!("object builder: {e}")))?;
     let mut om = ObjectModule::new(builder);
     let target_sig = emit::cranelift_sig_of_stateful(module, ty, conv())?;
-    let wrapper_sig = Signature {
+    let mut wrapper_sig = Signature {
         call_conv: conv(),
         params: target_sig.params.clone(),
         returns: vec![AbiParam::new(types::I32)],
     };
+    if host.candidate {
+        wrapper_sig.params.extend([AbiParam::new(types::I64); 2]);
+    }
     let i32_fn = |om: &mut ObjectModule, name: &'static str, params: Vec<types::Type>| {
         om.declare_function(
             name,
@@ -1437,6 +1447,7 @@ pub fn emit_entry_wrapper_coff(
         |fb| {
             let args = entry_params(&fb);
             let state = args[0];
+            let body_args = &args[..target_sig.params.len()];
             // The failure exits take the status word as their only param.
             let pre_fail = fb.create_block();
             fb.append_block_param(pre_fail, types::I32);
@@ -1487,6 +1498,21 @@ pub fn emit_entry_wrapper_coff(
                     storage.map(|(_, _, rollback)| rollback)
                 };
             }
+            let validator = if host.candidate {
+                let context = args[body_args.len()];
+                let address = args[body_args.len() + 1];
+                let absent = fb.ins().icmp_imm(IntCC::Equal, address, 0);
+                let reason = fb
+                    .ins()
+                    .iconst(types::I32, i64::from(crate::acmod_host::ST_FRAME));
+                let ready = fb.create_block();
+                fb.ins()
+                    .brif(absent, pre_fail, &[reason.into()], ready, &[]);
+                fb.switch_to_block(ready);
+                Some((context, address))
+            } else {
+                None
+            };
             // The restore names the root, the snapshot and the count.
             macro_rules! lists_restore {
                 () => {
@@ -1561,7 +1587,7 @@ pub fn emit_entry_wrapper_coff(
             // status rolls the call back and is the entry's answer; the
             // suspend word rolls back and answers `1`. A body whose MIR
             // result is a text pair carries no status word.
-            let call = fb.ins().call(body, &args);
+            let call = fb.ins().call(body, body_args);
             let mut body_status = None;
             if crate::emit::stateful_carries_status(module, ty) {
                 let status = fb.inst_results(call)[0];
@@ -1588,6 +1614,16 @@ pub fn emit_entry_wrapper_coff(
                 fb.switch_to_block(after);
             }
             let _ = body_status;
+            if let Some((context, address)) = validator {
+                let signature = fb.func.import_signature(sig(
+                    vec![AbiParam::new(types::I64); 2],
+                    vec![AbiParam::new(types::I32)],
+                ));
+                let call = fb
+                    .ins()
+                    .call_indirect(signature, address, &[context, state]);
+                negative!(fb.inst_results(call)[0], post_fail);
+            }
             let commit_status = call0!(commit_id);
             let bad = fb.ins().icmp_imm(IntCC::SignedLessThan, commit_status, 0);
             let done = fb.create_block();

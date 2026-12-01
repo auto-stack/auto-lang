@@ -60,6 +60,8 @@ pub struct AcmodEntry {
     /// A text leaf's host-callable thunk (`(out: i64, cap: i32) -> i32`, see
     /// `acmod_thunk`); `None` for every other kind.
     pub thunk: Option<String>,
+    /// Asset-root handler with a host validation callback before commit.
+    pub candidate: Option<String>,
     /// State-root mode: the MIR function the exported `symbol` wraps (the
     /// wrapper opens and closes the call epoch). `None` in module mode.
     pub target: Option<String>,
@@ -255,6 +257,7 @@ pub fn build(
             msg,
             payload,
             thunk: None,
+            candidate: None,
         });
     }
 
@@ -622,6 +625,13 @@ fn build_root_from_program(
 
     // Entries: the same defs, with the state word leading every frame.
     let entry_defs = entry_defs(&program);
+    // An assets-only host lends read-only input. The validation wrapper
+    // need not coordinate irreversible effects from unrelated services.
+    let asset_only = host.uses_assets()
+        && host
+            .services
+            .iter()
+            .all(|id| *id >= crate::acmod_host::LEGACY_SERVICE_COUNT);
     let mut entries = Vec::with_capacity(entry_defs.len());
     for (ordinal, (kind, def_id, msg, payload)) in entry_defs.into_iter().enumerate() {
         let func = module
@@ -669,6 +679,8 @@ fn build_root_from_program(
             msg,
             payload,
             thunk: None,
+            candidate: (kind == AcmodEntryKind::Handler && asset_only)
+                .then(|| crate::acmod_state::candidate_entry_symbol(ordinal as u32)),
         });
     }
 
@@ -743,18 +755,37 @@ fn build_root_from_program(
                     format!("entry target `{target}` is absent from the lowered closure"),
                 )
             })?;
+        let transaction = entry_host(&module, &host, &root_layout, &entry.def_id, entry.kind)?;
         let bytes = crate::acmod_state::emit_entry_wrapper_coff(
             &module,
             &target,
             &entry.symbol,
             func.sig,
             entry.kind == AcmodEntryKind::Init,
-            &entry_host(&module, &host, &root_layout, &entry.def_id, entry.kind)?,
+            &transaction,
         )?;
         objects.push(ObjectInput {
             name: entry.symbol.clone(),
             bytes,
         });
+        if let Some(candidate) = &entry.candidate {
+            let bytes = crate::acmod_state::emit_entry_wrapper_coff(
+                &module,
+                &target,
+                candidate,
+                func.sig,
+                false,
+                &crate::acmod_state::EntryHost {
+                    candidate: true,
+                    lists: root_layout.cells.iter().any(|cell| cell.is_list),
+                    ..transaction
+                },
+            )?;
+            objects.push(ObjectInput {
+                name: candidate.clone(),
+                bytes,
+            });
+        }
     }
     for entry in entries
         .iter_mut()
@@ -784,6 +815,7 @@ fn build_root_from_program(
 
     let mut exports: Vec<String> = entries.iter().map(|e| e.symbol.clone()).collect();
     exports.extend(entries.iter().filter_map(|e| e.thunk.clone()));
+    exports.extend(entries.iter().filter_map(|e| e.candidate.clone()));
     exports.extend(cells.iter().map(|c| c.symbol.clone()));
     // PLAN-1167 D-1167-03: the element frame is emitted per GLOBAL ordinal
     // (the state-root layout order), so the export names that ordinal.
@@ -1145,8 +1177,13 @@ fn receipt_json_root(
     }
     out.push_str("  \"entries\": [\n");
     for (index, entry) in entries.iter().enumerate() {
+        let candidate = entry
+            .candidate
+            .as_deref()
+            .map(|symbol| format!(", \"candidate_entry\": \"{}\"", json_escape(symbol)))
+            .unwrap_or_default();
         out.push_str(&format!(
-            "    {{\"ordinal\": {}, \"kind\": \"{}\", \"def_id\": \"{}\", \"symbol\": \"{}\", \"msg\": {}, \"payload\": [{}], \"params\": [{}], \"result\": [{}], \"thunk\": {}}}{}\n",
+            "    {{\"ordinal\": {}, \"kind\": \"{}\", \"def_id\": \"{}\", \"symbol\": \"{}\", \"msg\": {}, \"payload\": [{}], \"params\": [{}], \"result\": [{}], \"thunk\": {}{candidate}}}{}\n",
             entry.ordinal,
             entry.kind.as_str(),
             json_escape(&entry.def_id),

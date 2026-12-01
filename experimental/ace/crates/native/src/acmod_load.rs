@@ -95,6 +95,9 @@ pub struct Receipt {
     pub state: Option<StateRoot>,
     /// Every entry's export, in receipt order.
     pub entry_symbols: Vec<String>,
+    /// If provided, the entry has a validation frame with two additional
+    /// `i64` words (context, callback). Indices are entry ordinals.
+    pub candidate_symbols: Vec<Option<String>>,
     /// Every state cell's export, in receipt order.
     pub cell_symbols: Vec<String>,
     symbols: BTreeSet<String>,
@@ -223,6 +226,7 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
         return Err(mismatch("receipt names no entry"));
     }
     let mut entry_symbols = Vec::with_capacity(entries.len());
+    let mut candidate_symbols = Vec::with_capacity(entries.len());
     let mut thunk_symbols = BTreeSet::new();
     for (index, entry) in entries.iter().enumerate() {
         let list = "entries";
@@ -291,6 +295,23 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
             )));
         }
         entry_symbols.push(entry["symbol"].as_str().unwrap_or("").to_string());
+        let candidate = entry
+            .get("candidate_entry")
+            .map(|symbol| {
+                let name = crate::acmod_state::candidate_entry_symbol(index as u32);
+                if kind != "handler"
+                    || state_mode != STATE_MODE_ROOT
+                    || symbol.as_str() != Some(name.as_str())
+                    || entry["result"] != serde_json::json!(["i32"])
+                {
+                    return Err(mismatch(format!(
+                        "receipt `entries[{index}].candidate_entry` has an invalid frame"
+                    )));
+                }
+                Ok(name)
+            })
+            .transpose()?;
+        candidate_symbols.push(candidate);
     }
     let cells = rows("cells")?;
     let mut cell_symbols = Vec::with_capacity(cells.len());
@@ -343,6 +364,7 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
     let mut symbols = BTreeSet::new();
     for symbol in entry_symbols
         .iter()
+        .chain(candidate_symbols.iter().flatten())
         .chain(&cell_symbols)
         .chain(&element_symbols)
         .chain(&thunk_symbols)
@@ -459,12 +481,26 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
             ))
         }
     };
+    if candidate_symbols.iter().any(Option::is_some)
+        && !host.as_ref().is_some_and(|binding| {
+            binding.bind_before_init()
+                && binding
+                    .services
+                    .iter()
+                    .all(|service| crate::acmod_host::asset_service_id(&service.symbol).is_some())
+        })
+    {
+        return Err(mismatch(
+            "candidate entries require an assets-only host table",
+        ));
+    }
     Ok(Receipt {
         host,
         module_sha256,
         state_mode,
         state: root,
         entry_symbols,
+        candidate_symbols,
         cell_symbols,
         symbols,
     })
