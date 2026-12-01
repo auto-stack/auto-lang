@@ -129,6 +129,107 @@ pub fn project_sys_imports(pg List<int>, src List<List<int>>, ast List<List<int>
     return 1
 }
 
+// PLAN-1142 T-07: target-attribute selection on attributed items and methods,
+// matching `ace-core::source::cst::project::attribute_targets_av`: a
+// declaration annotated only with distinct no-arg `#[c]`/`#[rs]`/`#[vm]`
+// target selectors on a valid fn/type/method owner is either excluded as a
+// whole (when `c`/`rs` is present without `vm`) or kept with its pure-target
+// `declaration-attribute` headers stripped so downstream passes see the plain
+// declaration. Any unknown/duplicate/misplaced/argument-bearing attribute is
+// left untouched for `declarations.at` to diagnose.
+fn target_owner_allowed(pg List<int>, ast List<List<int>>, links List<List<int>>, wrapper int) bool {
+    let declared = child_with_role(pg, ast, links, wrapper, "owner")
+    if (declared < 0) { return false }
+    var actual = first_child(links, declared)
+    if (actual < 0) { return false }
+    if (kind(pg, ast, actual) == "public-item") {
+        let body = child_with_role(pg, ast, links, actual, "body")
+        if (body < 0) { return false }
+        actual = first_child(links, body)
+        if (actual < 0) { return false }
+    }
+    let owner_kind = kind(pg, ast, actual)
+    return owner_kind == "fn-item" || owner_kind == "type-item" || owner_kind == "static-method" || owner_kind == "view-method"
+}
+
+// Returns 1 to exclude `wrapper`, 2 to strip its pure-target attributes, 0 to
+// leave it untouched.
+fn classify_target_attributes(pg List<int>, src List<List<int>>, ast List<List<int>>, links List<List<int>>, wrapper int) int {
+    if (!target_owner_allowed(pg, ast, links, wrapper)) { return 0 }
+    var seen_c = 0
+    var seen_rs = 0
+    var seen_vm = 0
+    var attr = first_child(links, wrapper)
+    for (attr >= 0) {
+        if (kind(pg, ast, attr) == "declaration-attribute") {
+            var child = first_child(links, attr)
+            for (child >= 0) {
+                var entry = -1
+                let child_kind = kind(pg, ast, child)
+                if (child_kind == "attribute-entry") { entry = child }
+                if (child_kind == "attribute-entry-tail") { entry = child_with_role(pg, ast, links, child, "entry") }
+                if (entry >= 0) {
+                    if (child_with_role(pg, ast, links, entry, "args") >= 0) { return 0 }
+                    let name = child_with_role(pg, ast, links, entry, "name")
+                    if (name < 0) { return 0 }
+                    let word = spelling(src, ast, name)
+                    if (word == "c") {
+                        seen_c = seen_c + 1
+                    } else {
+                        if (word == "rs") {
+                            seen_rs = seen_rs + 1
+                        } else {
+                            if (word == "vm") {
+                                seen_vm = seen_vm + 1
+                            } else {
+                                return 0
+                            }
+                        }
+                    }
+                }
+                child = next_sibling(links, child)
+            }
+        }
+        attr = next_sibling(links, attr)
+    }
+    if (seen_c > 1 || seen_rs > 1 || seen_vm > 1) { return 0 }
+    if (seen_c == 0 && seen_rs == 0 && seen_vm == 0) { return 0 }
+    if (seen_vm == 0) { return 1 }
+    return 2
+}
+
+pub fn project_target_attributes(pg List<int>, src List<List<int>>, ast List<List<int>>, projected List<List<int>>) int {
+    var links = paged_new()
+    var cuts = paged_new()
+    var covered = -1
+    var row = 0
+    for (row < row_count(ast)) {
+        let node_kind = kind(pg, ast, row)
+        if ((node_kind == "attributed-item" || node_kind == "attributed-method") && (covered < 0 || start_of(ast, row) >= covered)) {
+            if (paged_len(links) == 0 && !build_child_index(ast, links)) { return -1 }
+            let action = classify_target_attributes(pg, src, ast, links, row)
+            if (action == 1) {
+                add_cut(cuts, start_of(ast, row), end_of(ast, row))
+                covered = end_of(ast, row)
+            } else {
+                if (action == 2) {
+                    var attr = first_child(links, row)
+                    for (attr >= 0) {
+                        if (kind(pg, ast, attr) == "declaration-attribute") {
+                            add_cut(cuts, start_of(ast, attr), end_of(ast, attr))
+                        }
+                        attr = next_sibling(links, attr)
+                    }
+                }
+            }
+        }
+        row = row + 1
+    }
+    if (paged_len(cuts) == 0) { return 0 }
+    copy_with_cuts(src, cuts, projected)
+    return 1
+}
+
 // `#in sys { if current == X { use .. } else-use .. }`: the statements are
 // literal target tests, so which ones hold is a property of `target`. A test
 // that holds keeps its uses; the `#in sys` head, every `if` head and the
@@ -161,7 +262,7 @@ pub fn record_sys_block(pg List<int>, src List<List<int>>, ast List<List<int>>, 
                 }
                 if (verdict > 0 && lb >= 0 && rb >= 0) {
                     add_cut(cuts, start_of(ast, stmt), start_of(ast, lb) + 1)
-                    add_cut(cuts, end_of(ast, lb) - 1, end_of(ast, rb))
+                    add_cut(cuts, start_of(ast, rb), end_of(ast, rb))
                 } else {
                     add_cut(cuts, start_of(ast, stmt), end_of(ast, stmt))
                 }

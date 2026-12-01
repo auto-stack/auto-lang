@@ -644,18 +644,22 @@ fn builtin_choice_ref(name Str) int {
     return bind_unresolved()
 }
 
-/// PLAN-1142 T-04: the console builtin `print`. It carries no declaration row
-/// and no host symbol table entry; the checker types each printable lane and
-/// the HIR lowers the call to the declared platform writes.
+/// PLAN-1142 T-04/T-07: the console builtins `print` (stdout) and `eprint`
+/// (stderr). They carry no declaration row and no host symbol table entry;
+/// the checker types each printable lane and the HIR lowers the call to the
+/// declared platform writes.
 pub fn console_print_ref() int { return -110 }
+pub fn console_eprint_ref() int { return -111 }
 
 pub fn console_print_name_ref(name Str) int {
     if (name == "print") { return console_print_ref() }
+    if (name == "eprint") { return console_eprint_ref() }
     return bind_unresolved()
 }
 
 pub fn console_print_kind(reference int) int {
     if (reference == console_print_ref()) { return 1 }
+    if (reference == console_eprint_ref()) { return 2 }
     return 0
 }
 
