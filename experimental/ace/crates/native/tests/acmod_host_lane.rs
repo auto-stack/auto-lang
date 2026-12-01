@@ -58,12 +58,13 @@ node FetchProbe {
 /// pending call: a suspended attempt must leave all three untouched, and
 /// the replay must apply each change exactly once.
 const TX: &str = r#"
-node TxProbe {
-    msg { Go }
+widget TxProbe {
+    msg { Go, Peek, Reset }
     model {
         var rows []str = ["seed"]
         var n int = 0
         var saved str = ""
+        var note str = ""
     }
     view { col { text "tx" } }
     on {
@@ -73,7 +74,50 @@ node TxProbe {
             .n = .n + 1
             .saved = Http.get("auto:back:/tx")
         }
+        .Peek -> { .note = storage.get("tx") }
+        .Reset -> { .rows = ["seed"] }
     }
+}
+"#;
+
+/// A list cell in a module that names no host service.
+const PLAIN_LIST: &str = r#"
+widget PlainList {
+    msg { Go }
+    model { var rows []int = [1, 2] }
+    view { col { text "list" } }
+    on { .Go -> { .rows = [3, 4] } }
+}
+"#;
+
+/// A text leaf and a model initializer that reach a pending call: neither
+/// has a replay path.
+const LEAF_HTTP: &str = r#"
+pub fn title() Str {
+    return Http.get("auto:back:/title")
+}
+
+widget LeafProbe {
+    msg { Go }
+    model { var n int = 0 }
+    view { col { text title() } }
+    on { .Go -> { .n = 1 } }
+}
+"#;
+
+const SEED_HTTP: &str = r#"
+pub fn title() Str {
+    return Http.get("auto:back:/title")
+}
+
+widget SeedProbe {
+    msg { Go }
+    model {
+        var s str = title()
+        var n int = 0
+    }
+    view { col { text "seed" } }
+    on { .Go -> { .n = 1 } }
 }
 "#;
 
@@ -328,6 +372,13 @@ impl Lane {
             .expect("init entry")
             .symbol
             .clone();
+        self.call_symbol(&symbol)
+    }
+
+    /// Dispatch `msg` outside the journaled dispatch: the in-flight one
+    /// and its journal are left alone.
+    fn probe(&mut self, msg: &str) -> i32 {
+        let symbol = self.entry(msg);
         self.call_symbol(&symbol)
     }
 
@@ -591,6 +642,14 @@ fn a_suspended_attempt_rolls_back_lists_storage_and_scalars() {
     assert_eq!(lane.list_len("rows"), 1, "the push was rolled back");
     assert_eq!(lane.read_int("n"), 0);
     assert_eq!(lane.read_str("saved"), "");
+    // The storage write was staged with the attempt and dropped with it: a
+    // separate dispatch reads the key as absent.
+    assert_eq!(lane.probe("Peek"), 0, "Peek");
+    assert_eq!(
+        lane.read_str("note"),
+        "",
+        "storage.set was not applied by the suspended attempt"
+    );
     with_host(|h| {
         h.journal.insert((1, 1), 0);
         h.results.insert((1, 1), "done".to_string());
@@ -599,6 +658,51 @@ fn a_suspended_attempt_rolls_back_lists_storage_and_scalars() {
     assert_eq!(lane.list_len("rows"), 2, "applied exactly once");
     assert_eq!(lane.read_int("n"), 1);
     assert_eq!(lane.read_str("saved"), "done");
+    assert_eq!(lane.probe("Peek"), 0);
+    assert_eq!(
+        lane.read_str("note"),
+        "v",
+        "the replay applied the write once"
+    );
+}
+
+/// R-08 (review r1): a module with list cells but no host service declares
+/// no host binding and replaces its list as before. (Which drop the
+/// lowering picks is `lower::list_drop_symbol`, unit-tested; the runtime
+/// is linked statically, so the symbol is not visible in the module bytes.
+/// The byte-for-byte comparison against master is a one-off record in the
+/// Plan.)
+#[test]
+fn a_module_with_lists_but_no_host_service_declares_no_binding() {
+    if skip_if_unprepared() {
+        return;
+    }
+    let mut lane = Lane::built(PLAIN_LIST, "plain_list");
+    assert!(lane.receipt.host.is_none());
+    assert!(!lane.receipt.symbols().contains(acmod_host::BIND_SYMBOL));
+    assert_eq!(lane.init(), 0);
+    assert_eq!(lane.call("Go"), 0, "the list is replaced as before");
+    assert_eq!(lane.list_len("rows"), 2);
+}
+
+/// R-05b (review r1): the entries without a replay path are refused when
+/// they build, by name — never inside a handler.
+#[test]
+fn a_text_leaf_and_an_initializer_cannot_reach_a_pending_call() {
+    if skip_if_unprepared() {
+        return;
+    }
+    let leaf = Lane::build(LEAF_HTTP, "leaf_http")
+        .err()
+        .expect("the leaf is refused");
+    assert!(leaf.contains("ac.host.suspend-in-text-leaf"), "{leaf}");
+    let seed = Lane::build(SEED_HTTP, "seed_http")
+        .err()
+        .expect("the initializer is refused");
+    assert!(
+        seed.contains("ac.host.suspend-in-init") || seed.contains("ac.host.suspend-in-seed"),
+        "{seed}"
+    );
 }
 
 /// A module without a host service keeps its exact receipt: no binding,

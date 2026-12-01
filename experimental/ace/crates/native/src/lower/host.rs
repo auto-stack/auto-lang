@@ -338,7 +338,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 let v = self.fb.ins().ireduce(types::I32, a);
                 self.def_scalar(dst, v)?;
             }
-            Shape::TextBool | Shape::TextIntBool => {
+            Shape::TextBool | Shape::Text2Bool | Shape::TextIntBool => {
                 let bit = self.fb.ins().band_imm(a, 1);
                 let v = self.fb.ins().ireduce(types::I32, bit);
                 self.def_scalar(dst, v)?;

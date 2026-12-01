@@ -69,6 +69,8 @@ pub enum Shape {
     TextInt,
     /// `(Str) -> Bool`
     TextBool,
+    /// `(Str, Str) -> Bool`
+    Text2Bool,
     /// `(Str, Str) -> Unit` (status only)
     Text2Unit,
     /// `(Str, I32) -> Str`
@@ -86,212 +88,262 @@ pub struct ServiceSpec {
     pub capability: &'static str,
     /// The call may come back pending (the attempt suspends).
     pub suspend: bool,
+    /// The call changes something outside the state root (a request, a
+    /// file, the editor). A rollback does not undo it, so a dispatch that
+    /// has to give way must not issue it.
+    pub effect: bool,
     pub shape: Shape,
 }
 
-macro_rules! service {
-    ($symbol:literal, $sig:literal, $cap:literal, $suspend:expr, $shape:ident) => {
+impl ServiceSpec {
+    const fn new(
+        symbol: &'static str,
+        sig: &'static str,
+        capability: &'static str,
+        suspend: bool,
+        effect: bool,
+        shape: Shape,
+    ) -> Self {
         ServiceSpec {
-            symbol: $symbol,
-            sig: $sig,
-            capability: $cap,
-            suspend: $suspend,
-            shape: Shape::$shape,
+            symbol,
+            sig,
+            capability,
+            suspend,
+            effect,
+            shape,
         }
-    };
+    }
+}
+
+const fn s(
+    symbol: &'static str,
+    sig: &'static str,
+    capability: &'static str,
+    suspend: bool,
+    effect: bool,
+    shape: Shape,
+) -> ServiceSpec {
+    ServiceSpec::new(symbol, sig, capability, suspend, effect, shape)
 }
 
 /// The catalog. A service's id is its index here, so ids are stable across
 /// module builds and both sides derive them from the same list.
 pub const SERVICES: &[ServiceSpec] = &[
-    service!(
+    s(
         "auto.http.get.v1",
         "(str)->str",
         "http.client/1",
         true,
-        TextText
+        true,
+        Shape::TextText,
     ),
-    service!(
+    s(
         "auto.http.get-json.v1",
         "(str)->json",
         "http.client/1",
         true,
-        TextJson
+        true,
+        Shape::TextJson,
     ),
-    service!(
+    s(
         "auto.http.post.v1",
         "(str,str)->str",
         "http.client/1",
         true,
-        Text2Text
+        true,
+        Shape::Text2Text,
     ),
-    service!(
+    s(
         "auto.http.post-json.v1",
         "(str,str)->str",
         "http.client/1",
         true,
-        Text2Text
+        true,
+        Shape::Text2Text,
     ),
-    service!(
+    s(
         "auto.http.put.v1",
         "(str,str)->str",
         "http.client/1",
         true,
-        Text2Text
+        true,
+        Shape::Text2Text,
     ),
-    service!(
+    s(
         "auto.http.put-json.v1",
         "(str,str)->str",
         "http.client/1",
         true,
-        Text2Text
+        true,
+        Shape::Text2Text,
     ),
-    service!(
+    s(
         "auto.http.patch.v1",
         "(str,str)->str",
         "http.client/1",
         true,
-        Text2Text
+        true,
+        Shape::Text2Text,
     ),
-    service!(
+    s(
         "auto.http.patch-json.v1",
         "(str,str)->str",
         "http.client/1",
         true,
-        Text2Text
+        true,
+        Shape::Text2Text,
     ),
-    service!(
+    s(
         "auto.http.delete.v1",
         "(str)->str",
         "http.client/1",
         true,
-        TextText
+        true,
+        Shape::TextText,
     ),
-    service!(
+    s(
         "auto.widget.editor.cursor-line.v1",
         "(str)->i32",
         "widget.editor/1",
         false,
-        TextInt
+        false,
+        Shape::TextInt,
     ),
-    service!(
+    s(
         "auto.widget.editor.cursor-col.v1",
         "(str)->i32",
         "widget.editor/1",
         false,
-        TextInt
+        false,
+        Shape::TextInt,
     ),
-    service!(
+    s(
         "auto.widget.editor.text.v1",
         "(str)->str",
         "widget.editor/1",
         false,
-        TextText
+        false,
+        Shape::TextText,
     ),
-    service!(
+    s(
         "auto.widget.editor.set-text.v1",
         "(str,str)->bool",
         "widget.editor/1",
         false,
-        Text2Unit
+        true,
+        Shape::Text2Bool,
     ),
-    service!(
+    s(
         "auto.widget.editor.selection-len.v1",
         "(str)->i32",
         "widget.editor/1",
         false,
-        TextInt
+        false,
+        Shape::TextInt,
     ),
-    service!(
+    s(
         "auto.widget.editor.undo.v1",
         "(str)->bool",
         "widget.editor/1",
         false,
-        TextBool
+        true,
+        Shape::TextBool,
     ),
-    service!(
+    s(
         "auto.widget.editor.redo.v1",
         "(str)->bool",
         "widget.editor/1",
         false,
-        TextBool
+        true,
+        Shape::TextBool,
     ),
-    service!(
+    s(
         "auto.widget.editor.select-all.v1",
         "(str)->bool",
         "widget.editor/1",
         false,
-        TextBool
+        true,
+        Shape::TextBool,
     ),
-    service!(
+    s(
         "auto.widget.editor.cut.v1",
         "(str)->bool",
         "widget.editor/1",
         false,
-        TextBool
+        true,
+        Shape::TextBool,
     ),
-    service!(
+    s(
         "auto.widget.editor.copy.v1",
         "(str)->bool",
         "widget.editor/1",
         false,
-        TextBool
+        true,
+        Shape::TextBool,
     ),
-    service!(
+    s(
         "auto.widget.editor.paste.v1",
         "(str)->bool",
         "widget.editor/1",
         false,
-        TextBool
+        true,
+        Shape::TextBool,
     ),
-    service!(
+    s(
         "auto.widget.editor.fold-toggle.v1",
         "(str,i32)->bool",
         "widget.editor/1",
         false,
-        TextIntBool
+        true,
+        Shape::TextIntBool,
     ),
-    service!(
+    s(
         "auto.widget.editor.fold-hidden-count.v1",
         "(str)->i32",
         "widget.editor/1",
         false,
-        TextInt
+        false,
+        Shape::TextInt,
     ),
-    service!(
+    s(
         "auto.widget.file.exists.v1",
         "(str)->bool",
         "widget.host/1",
         false,
-        TextBool
+        false,
+        Shape::TextBool,
     ),
-    service!(
+    s(
         "auto.widget.file.read-text.v1",
         "(str)->str",
         "widget.host/1",
         false,
-        TextText
+        false,
+        Shape::TextText,
     ),
-    service!(
+    s(
         "auto.widget.file.write-text.v1",
         "(str,str)->unit",
         "widget.host/1",
         false,
-        Text2Unit
+        true,
+        Shape::Text2Unit,
     ),
-    service!(
+    s(
         "auto.widget.fs.join.v1",
         "(str,str)->str",
         "widget.host/1",
         false,
-        Text2Text
+        false,
+        Shape::Text2Text,
     ),
-    service!(
+    s(
         "auto.widget.fs.tree.v1",
         "(str,i32)->str",
         "widget.host/1",
         false,
-        TextIntText
+        false,
+        Shape::TextIntText,
     ),
 ];
 

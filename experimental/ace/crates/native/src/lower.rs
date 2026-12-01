@@ -4923,8 +4923,10 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     self.fb.switch_to_block(drop_old);
                     self.fb.seal_block(drop_old);
                     // PLAN-1172: under an open list snapshot the old node
-                    // is retired, not freed.
-                    let drop = self.rt_ref("mn_coll_drop_deferred", &[types::I64], &[])?;
+                    // is retired, not freed. Only a module with a host table
+                    // opens one; every other module keeps its exact imports.
+                    let host_table = crate::acmod_host::host_offset().is_some();
+                    let drop = self.rt_ref(list_drop_symbol(host_table), &[types::I64], &[])?;
                     self.fb.ins().call(drop, &[address]);
                     self.fb.ins().jump(keep, &[]);
                     self.fb.switch_to_block(keep);
@@ -6997,5 +6999,26 @@ fn trace_call_sig(conv: cranelift_codegen::isa::CallConv) -> cranelift_codegen::
         call_conv: conv,
         params: vec![],
         returns: vec![cranelift_codegen::ir::AbiParam::new(types::I32)],
+    }
+}
+
+/// PLAN-1172: the runtime entry a root list's replaced node is dropped
+/// through. Only a module with a host table opens list snapshots (its
+/// suspend-capable entries), so only such a module retires the node; every
+/// other module keeps the drop it always had.
+pub(crate) fn list_drop_symbol(host_table: bool) -> &'static str {
+    if host_table {
+        "mn_coll_drop_deferred"
+    } else {
+        "mn_coll_drop"
+    }
+}
+
+#[cfg(test)]
+mod plan1172_tests {
+    #[test]
+    fn the_deferred_drop_is_chosen_only_for_a_module_with_a_host_table() {
+        assert_eq!(super::list_drop_symbol(false), "mn_coll_drop");
+        assert_eq!(super::list_drop_symbol(true), "mn_coll_drop_deferred");
     }
 }
