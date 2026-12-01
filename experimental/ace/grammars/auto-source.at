@@ -1227,6 +1227,20 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
                 assign() {}
                 age-view-data-lit(field: "init") {}
             }
+            // PLAN-1097 T-03i（D-1097-23 GAP-A）：an untyped field whose
+            // initializer is NOT a list literal (`var book = null`, 018's
+            // `book_detail.at`). Before this alternative such a field matched
+            // neither arm above and the whole `widget` block fell back to
+            // `expected fn, found widget`. Ordered after the list arm so
+            // `[ … ]` keeps its view-data projection; the projector gives
+            // this arm a dynamic (`Dyn`) state slot because the field is
+            // assigned later in a handler (it is not display-only).
+            alt {
+                opt { var(field: "kw") {} }
+                ident(field: "field") {}
+                assign() {}
+                pratt(of: "wide-ops", field: "init") {}
+            }
         }
         // The projector retains the original list span. A record field can
         // contain another list, as in the gallery's children field.
@@ -4203,6 +4217,25 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         object-key(profiles: [aggregates, auto, closures, scheduler, age-component, age-package, config-document, auto-packages]) {
             alt { ident(field: "key") }
             alt { str-lit(field: "key") }
+            // PLAN-1097 T-03i（D-1097-23 GAP-B）：hard keywords are lexed to
+            // dedicated token kinds, so `ident()` never matches them and an
+            // object literal keyed by one (`{type: operation, …}`, 041's
+            // `.ActConsole`) made the whole `widget` block fall back to
+            // `expected fn, found widget`. Object keys are DATA, not
+            // declarations — the core declaration keywords are admitted here
+            // in key position. Not exhaustive: a key that is some other
+            // reserved word still needs its own alternative.
+            alt { type-kw(field: "key") }
+            alt { fn(field: "key") }
+            alt { let(field: "key") }
+            alt { var(field: "key") }
+            alt { if(field: "key") }
+            alt { else(field: "key") }
+            alt { while(field: "key") }
+            alt { for(field: "key") }
+            alt { return(field: "key") }
+            alt { true-kw(field: "key") }
+            alt { false-kw(field: "key") }
             alt(profiles: [auto, auto-packages]) { int-lit(field: "key") }
             alt(profiles: [auto, auto-packages]) { signed-object-key(field: "key") {} }
             alt(profiles: [auto, auto-packages]) { true-kw(field: "key") }
