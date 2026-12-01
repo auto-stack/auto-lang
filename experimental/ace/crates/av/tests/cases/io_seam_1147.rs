@@ -176,6 +176,45 @@ fn a2x_store(tag: &str, backend: &str, prod: &PackageProduct) -> PathBuf {
         .join(format!("store-{backend}-{}", &hash[..16]))
 }
 
+/// PLAN-1147 T-05: build the A2R fileset with rustc and stop before running
+/// (the compile boundary only).
+#[cfg(feature = "test-toolchain")]
+fn run_a2r_compile_only(prod: &PackageProduct, tag: &str) -> Result<String, String> {
+    use ace_a2x_rust::RustTargetProvider;
+    use ace_a2x_store::modules::packages::PackageA2xTarget;
+    let bdir = scratch(tag);
+    let store = a2x_store(tag, "a2r", prod);
+    let r_t = PackageA2xTarget::cold_aggregates(
+        &store, "io1147c", "app", 16 << 20, RustTargetProvider::v1(), prod,
+    )
+    .map_err(|e| format!("a2r lower: {e}"))?;
+    for (p, c) in &r_t.current.files {
+        let path = bdir.join(p);
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        std::fs::write(path, c).unwrap();
+    }
+    let exe = bdir.join("probe.exe");
+    let mut cmd = std::process::Command::new(rustc_exe());
+    cmd.args(["--edition", "2021", "main.rs", "-o"])
+        .arg(&exe)
+        .current_dir(&bdir);
+    let compile = auto_tool_execution::run_command_capture(
+        cmd,
+        auto_tool_execution::TreeScope::ProcessTree,
+        None,
+    )
+    .unwrap();
+    Ok(match compile.kind {
+        auto_tool_execution::ExitKind::Success => "rustc ok".to_string(),
+        _ => format!(
+            "A2R rustc failed: {}",
+            String::from_utf8_lossy(compile.stderr.as_deref().unwrap_or(&[]))
+        ),
+    })
+}
+
 /// Real `rustc` leg. Output: `exit=.. stdout=.. stderr=.. phases[lower=..s/// rustc=..s run=..s]`, or the first hard `rustc` errors.
 #[cfg(feature = "test-toolchain")]
 fn run_a2r(prod: &PackageProduct, tag: &str) -> Result<String, String> {
@@ -725,7 +764,8 @@ fn main() int {{
 /// (c = close status, again = second close) once the 5 bytes echoed back.
 fn tcp_raw_src(port: u16) -> String {
     format!(
-        r#"fn main() int {{
+        r#"use std.time.sleep_ms
+fn main() int {{
     let s = net_tcp_connect("127.0.0.1", {port})
     if (s <= 0) {{
         return 1000 + s
@@ -738,7 +778,18 @@ fn tcp_raw_src(port: u16) -> String {
     let d4 = mem_write_u8(region, 4, 69)
     let w = net_tcp_write_region(s, region, 0, 5)
     let inr = mem_alloc(8)
-    let n = net_tcp_read_into(s, inr, 0, 8)
+    // PLAN-1147 T-05: a non-blocking read may report WOULD-BLOCK first; retry
+    // a bounded number of times before judging the round trip.
+    var n = 0
+    var round = 0
+    for round < 40 {{
+        n = net_tcp_read_into(s, inr, 0, 8)
+        if (n == -10) {{
+            let z = sleep_ms(5)
+        }}
+        if (n != -10) {{ round = 40 }}
+        round = round + 1
+    }}
     let c = net_tcp_close(s)
     let again = net_tcp_close(s)
     if (w != 5) {{
@@ -1222,32 +1273,36 @@ fn io_seam_1147_tcp_packages_face_av_runs_ac_admits_no_capability() {
 
 #[cfg(feature = "test-toolchain")]
 #[test]
-fn io_seam_1147_tcp_packages_face_a2r_no_runtime_stub() {
+fn io_seam_1147_tcp_packages_face_a2r_roundtrip() {
+    // PLAN-1147 T-05: the A2R runtime defines the four net stubs, and the
+    // packages-face source reaches the loopback on real rustc.
     let t0 = Instant::now();
     let (addr, server) = spawn_echo(5);
     let raw = tcp_raw_src(addr.port());
-    let observed = if rustc_available() {
-        compile_sys(&raw, AssemblyBackend::A2R).and_then(|p| run_a2r(&p, "tcp_a2r"))
+    let observed: Option<Result<String, String>> = if rustc_available() {
+        Some(compile_sys(&raw, AssemblyBackend::A2R).and_then(|p| run_a2r(&p, "tcp_a2r")))
     } else {
         eprintln!("[io_seam_1147] SKIP: rustc not available");
-        drop(std::net::TcpStream::connect(addr));
-        let _ = server.join();
-        return;
+        None
     };
-    drop(std::net::TcpStream::connect(addr)); // release the accept (no client ever connects)
+    // Always release the echo server's accept: if the client never connected
+    // (compile/run failure) the accept would otherwise block this join
+    // forever — that is exactly how the first attempt hung to the nextest
+    // slow-timeout.
+    drop(std::net::TcpStream::connect(addr));
     let served = server.join().unwrap();
-    eprintln!("[io_seam_1147] tcp packages A2R={observed:?} served={served} elapsed={:.3}s", t0.elapsed().as_secs_f64());
-    // Assembles, compiles AND lowers; the generated Rust calls
-    // `a2x_net_tcp_*`, which the A2R runtime does not define -> rustc E0425.
-    assert_eq!(served, 2, "no A2R client reached the loopback");
+    eprintln!(
+        "[io_seam_1147] tcp packages A2R={observed:?} served={served} elapsed={:.3}s",
+        t0.elapsed().as_secs_f64()
+    );
+    let Some(observed) = observed else { return };
+    assert_eq!(served, 0, "the echo server saw the client's bytes and its EOF");
     match observed {
-        Err(e) => {
-            assert!(e.starts_with("A2R rustc failed"), "{e}");
-            for sym in ["a2x_net_tcp_connect", "a2x_net_tcp_write_region", "a2x_net_tcp_read_into", "a2x_net_tcp_close"] {
-                assert!(e.contains(&format!("cannot find function `{sym}` in this scope")), "missing {sym} in: {e}");
-            }
-        }
-        other => panic!("expected rustc E0425 on the A2R net stubs, got {other:?}"),
+        Ok(out) => assert!(
+            out.contains("value:6"),
+            "A2R TCP round trip: 5 echoed bytes, close 0, double close -6 -> 6: {out}"
+        ),
+        other => panic!("A2R TCP round trip: {other:?}"),
     }
 }
 

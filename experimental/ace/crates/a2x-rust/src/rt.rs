@@ -433,6 +433,132 @@ pub fn a2x_mem_write_u8(b: i32, off: i32, v: i32) -> i32 {
 
 /// PLAN-1147 T-04: the region's allocated length (the AV ledger's
 /// `logical_len` shape: the bytes `mem_alloc` reserved), -2 for a bad handle.
+// ---- PLAN-1147 T-05: TCP ports (std::net, non-blocking; WOULD-BLOCK = -10) ----
+
+const PIO_SOCK_SLOTS: usize = 16;
+static mut PIO_SOCKS: [Option<std::net::TcpStream>; PIO_SOCK_SLOTS] = [const { None }; PIO_SOCK_SLOTS];
+
+/// Connect with a bounded (5 s) timeout, then switch the stream to
+/// non-blocking so a read with no data reports WOULD-BLOCK instead of
+/// stalling the whole program.
+pub fn a2x_net_tcp_connect(host: &str, port: i32) -> i32 {
+    use std::net::ToSocketAddrs;
+    if !(0..=65535).contains(&port) {
+        return -4;
+    }
+    let addr = format!("{host}:{port}");
+    let Ok(mut addrs) = addr.to_socket_addrs() else {
+        return -8;
+    };
+    let Some(first) = addrs.next() else {
+        return -8;
+    };
+    let Ok(stream) =
+        std::net::TcpStream::connect_timeout(&first, std::time::Duration::from_secs(5))
+    else {
+        return -8;
+    };
+    let _ = stream.set_nodelay(true);
+    if stream.set_nonblocking(true).is_err() {
+        return -8;
+    }
+    unsafe {
+        for (i, slot) in (&mut PIO_SOCKS).iter_mut().enumerate() {
+            if slot.is_none() {
+                *slot = Some(stream);
+                return (i + 1) as i32;
+            }
+        }
+    }
+    -9
+}
+
+fn net_sock(id: i32) -> Option<&'static mut std::net::TcpStream> {
+    if id <= 0 || id as usize > PIO_SOCK_SLOTS {
+        return None;
+    }
+    unsafe { (&mut PIO_SOCKS)[(id - 1) as usize].as_mut() }
+}
+
+/// Writes the region window; a short write is the caller's value (the reader
+/// keeps its own offset), WOULD-BLOCK is -10, an I/O failure is -8.
+pub fn a2x_net_tcp_write_region(sock: i32, region: i32, off: i32, len: i32) -> i32 {
+    if off < 0 || len < 0 {
+        return -4;
+    }
+    let Some(stream) = net_sock(sock) else {
+        return -2;
+    };
+    let Some(buf) = (unsafe { pio_slot(region) }) else {
+        return -2;
+    };
+    let end = off as usize + len as usize;
+    if end > buf.capacity() {
+        return -4;
+    }
+    let start = off as usize;
+    let data = &buf[start..end];
+    match stream.write(data) {
+        Ok(n) => n as i32,
+        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => -10,
+        Err(_) => -8,
+    }
+}
+
+/// Reads into the region window (at most `len` bytes); 0 is EOF, -10 is
+/// WOULD-BLOCK, -8 an I/O failure. The region's logical length grows.
+pub fn a2x_net_tcp_read_into(sock: i32, region: i32, off: i32, len: i32) -> i32 {
+    if off < 0 || len < 0 {
+        return -4;
+    }
+    let Some(stream) = net_sock(sock) else {
+        return -2;
+    };
+    let Some(buf) = (unsafe { pio_slot(region) }) else {
+        return -2;
+    };
+    let start = off as usize;
+    let end = start + len as usize;
+    if end > buf.capacity() {
+        return -4;
+    }
+    while buf.len() < end {
+        buf.push(0);
+    }
+    match stream.read(&mut buf[start..end]) {
+        Ok(n) => {
+            if off as usize + n > buf.len() {
+                buf.resize(off as usize + n, 0);
+            }
+            unsafe {
+                if region > 0 && (region as usize) <= PIO_BUF_SLOTS {
+                    let l = (&PIO_LENS)[(region - 1) as usize];
+                    let grown = (off as usize + n) as i32;
+                    if grown > l {
+                        (&mut PIO_LENS)[(region - 1) as usize] = grown;
+                    }
+                }
+            }
+            n as i32
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => -10,
+        Err(_) => -8,
+    }
+}
+
+pub fn a2x_net_tcp_close(sock: i32) -> i32 {
+    if sock <= 0 || sock as usize > PIO_SOCK_SLOTS {
+        return -2;
+    }
+    unsafe {
+        if (&mut PIO_SOCKS)[(sock - 1) as usize].take().is_some() {
+            0
+        } else {
+            -6
+        }
+    }
+}
+
 pub fn a2x_mem_logical_len(b: i32) -> i32 {
     if b <= 0 || b as usize > PIO_BUF_SLOTS {
         return -2;
