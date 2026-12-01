@@ -295,3 +295,6 @@ mod plan1156_age_029_checked_page;
 
 #[path = "cases/plan1162_text_attrs_literal_body.rs"]
 mod plan1162_text_attrs_literal_body;
+
+#[path = "cases/plan1177_owned_view_elements.rs"]
+mod plan1177_owned_view_elements;

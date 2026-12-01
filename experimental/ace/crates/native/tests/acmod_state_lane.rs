@@ -128,6 +128,104 @@ node Doubles {
 }
 "#;
 
+/// PLAN-1177: the explicit owned copy of a whole-element record view
+/// (`rows[i].clone()`). `dup` reads the copy, removes the source element, then
+/// reads the copy again — an aliasing clone would read freed text.
+const RECORD_COPY: &str = r#"
+type Item {
+    name str
+    count int
+}
+
+widget RecordCopy {
+    msg { Fill, Dup }
+    model {
+        var rows []Item = []
+        var kept_name str = ""
+        var after_name str = ""
+        var first_count int = 0
+    }
+    view {
+        col {
+            text "probe"
+        }
+    }
+    on {
+        .Fill -> {
+            .rows.push(Item { name: "alpha", count: 1 })
+        }
+        .Dup -> {
+            var one Item = Item { name: "gamma", count: 3 }
+            let two Item = one.clone()
+            .rows.push(one)
+            .kept_name = two.name
+            .first_count = two.count
+            let gone Item = .rows.remove(1)
+            .after_name = two.name
+        }
+    }
+}
+"#;
+
+/// PLAN-1177 V-02: the implicit bind of a whole-element view as a value keeps
+/// its named rejection on the real front door (no silent clone at lowering).
+const RECORD_IMPLICIT: &str = r#"
+type Item {
+    name str
+    count int
+}
+
+widget RecordImplicit {
+    msg { Fill, Dup }
+    model {
+        var rows []Item = []
+        var kept_name str = ""
+    }
+    view {
+        col {
+            text "probe"
+        }
+    }
+    on {
+        .Fill -> { .rows.push(Item { name: "alpha", count: 1 }) }
+        .Dup -> {
+            let one Item = .rows[0]
+            .kept_name = one.name
+        }
+    }
+}
+"#;
+
+/// PLAN-1177 V-02: a moved local read afterwards is the named use-after-move
+/// rejection on the real lowerer, not a silent re-read.
+const MOVED_READ: &str = r#"
+type Item {
+    name str
+    count int
+}
+
+widget MovedRead {
+    msg { Fill, Dup }
+    model {
+        var rows []Item = []
+        var kept_name str = ""
+    }
+    view {
+        col {
+            text "probe"
+        }
+    }
+    on {
+        .Fill -> { .rows.push(Item { name: "alpha", count: 1 }) }
+        .Dup -> {
+            var one Item = .rows[0].clone()
+            let two Item = one.move
+            .kept_name = one.name
+        }
+    }
+}
+"#;
+
 fn runtime() -> String {
     std::env::var("ACE_TEXT_RUNTIME_LIB").unwrap_or_else(|_| {
         panic!(
@@ -207,6 +305,17 @@ impl Lane {
         self.receipt.cell_symbols[ordinal].clone()
     }
 
+    /// The receipt ordinal of a model field's cell (the cell table's
+    /// `ordinal`, not the program field index).
+    fn ordinal(&self, name: &str) -> usize {
+        self.product
+            .cells
+            .iter()
+            .find(|cell| cell.name == name)
+            .unwrap_or_else(|| panic!("no cell named `{name}`"))
+            .ordinal
+    }
+
     fn read(&self, ordinal: usize, root: &mut Vec<u64>, cap: usize) -> Result<Vec<u8>, i32> {
         let s = self
             .module
@@ -265,6 +374,49 @@ impl Drop for Lane {
             let _ = std::fs::remove_dir_all(dir);
         }
     }
+}
+
+/// Build the same state-root front door and return its named rejection text
+/// (PLAN-1177 V-02 negatives are checked before any module exists).
+fn build_error(source: &str, stem: &str) -> String {
+    let dir = std::env::temp_dir().join(format!(
+        "acmod-state-lane-err-{}-{stem}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    let capabilities = ["ac.runtime.text.v1".to_string(), "json.value/1".to_string()];
+    let mut support_libs = vec![std::path::PathBuf::from(runtime())];
+    if let Ok(collections) = std::env::var("ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB") {
+        support_libs.push(std::path::PathBuf::from(collections));
+    }
+    let result = acmod::build_root(
+        source,
+        &format!("{stem}.at"),
+        LegacyWidgetAlias::Accept,
+        &capabilities,
+        &dir,
+        &support_libs,
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+    match result {
+        Ok(_) => panic!("{stem}: expected a named rejection, the module built"),
+        Err(error) => error.to_string(),
+    }
+}
+
+#[test]
+fn an_implicit_whole_element_bind_refuses_on_the_root_front_door() {
+    let error = build_error(RECORD_IMPLICIT, "record_implicit");
+    assert!(error.contains("source.view-escape"), "{error}");
+}
+
+#[test]
+fn a_moved_local_read_is_the_named_use_after_move() {
+    let error = build_error(MOVED_READ, "moved_read");
+    assert!(
+        error.contains("use-after-move"),
+        "expected the named use-after-move rejection, got: {error}"
+    );
 }
 
 #[test]
@@ -397,6 +549,38 @@ fn a_record_cell_round_trips_and_rolls_back() {
         (0xDEAD_BEEF_DEAD_BEEF, 0xDEAD_BEEF_DEAD_BEEF),
         "release wrote past state.size"
     );
+}
+
+/// PLAN-1177 V-01: `row.clone()` on the stateful lane materializes an
+/// independent deep copy. The source is moved into a list cell and that
+/// element is later removed (freeing its text); the copy still reads its own
+/// text, so an aliasing clone would fail here.
+///
+/// The *list-element* spelling (`rows[i].clone()`) is accepted by the front
+/// door (core test) but its stateful read path still returns the element Cell
+/// image into a record slot — the typed record element-read bridge is
+/// D-1177-03.
+#[test]
+fn a_record_clone_binds_as_an_independent_copy() {
+    let lane = Lane::build(RECORD_COPY, "record_copy");
+    let init = lane.entry("init", None);
+    let fill = lane.entry("handler", Some("Fill"));
+    let dup = lane.entry("handler", Some("Dup"));
+    let mut a = lane.root();
+    assert_eq!(lane.call(&init, &mut a), 0);
+    assert_eq!(lane.call(&fill, &mut a), 0);
+    let kept_name = lane.ordinal("kept_name");
+    let after_name = lane.ordinal("after_name");
+    let first_count = lane.ordinal("first_count");
+    assert_eq!(lane.call(&dup, &mut a), 0);
+    assert_eq!(lane.read(kept_name, &mut a, 64).unwrap(), b"gamma");
+    assert_eq!(
+        lane.read(after_name, &mut a, 64).unwrap(),
+        b"gamma",
+        "the copy still reads its own text after the moved source element is removed"
+    );
+    assert_eq!(lane.read_int(first_count, &mut a), 3);
+    assert_eq!(lane.release(&mut a), 0);
 }
 
 #[test]

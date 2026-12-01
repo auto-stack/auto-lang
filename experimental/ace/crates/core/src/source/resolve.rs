@@ -20633,7 +20633,14 @@ impl<'a, 's> FnResolver<'a, 's> {
             // profile keeps its 771 face (`type X has no method named
             // clone`, N06). User `clone` methods on records are rejected
             // at declaration registration, so the builtin owns the name.
-            if name.name == "clone" && rargs.is_empty() && self.profile == SourceProfile::TextRecord
+            // PLAN-1177: the AGE surfaces (package / component event lane)
+            // admit it for an owning record too — `rows[i].clone()` is the
+            // explicit owned copy of a whole-element record view.
+            if name.name == "clone"
+                && rargs.is_empty()
+                && (self.profile == SourceProfile::TextRecord
+                    || ((self.coll.age_package || self.coll.elem_view_admission)
+                        && self.vt_is_coll_owned(VT::Rec(ri))))
             {
                 return ResolvedExpr {
                     span,
