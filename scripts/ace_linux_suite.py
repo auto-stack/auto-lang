@@ -331,8 +331,11 @@ def judge_language_av(row, bundle, output, work, env, tag):
                 mismatches.append(f'exit mismatch: expected {expect["exit"]!r}, actual {step.get("value")!r}')
             if expect.get('av_channel') is not None and step.get('channel') != expect['av_channel']:
                 mismatches.append(f'channel mismatch: expected {expect["av_channel"]!r}, actual {step.get("channel")!r}')
-            if expect.get('result') is not None and step.get('value_text') != expect['result']:
-                mismatches.append(f'result mismatch: expected {expect["result"]!r}, actual {step.get("value_text")!r}')
+            if expect.get('result') is not None:
+                want_res = expect['result']
+                want_text = want_res['text'] if isinstance(want_res, dict) else want_res
+                if step.get('value_text') != want_text:
+                    mismatches.append(f'result mismatch: expected {want_text!r}, actual {step.get("value_text")!r}')
             want_out = (expect['stdout']['text'].encode('utf-8') if expect.get('stdout') else b'')
             want_err = (expect['stderr']['text'].encode('utf-8') if expect.get('stderr') else b'')
             if raw_stdout != want_out:

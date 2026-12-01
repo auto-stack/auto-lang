@@ -563,6 +563,45 @@ class FixedGroups(unittest.TestCase):
                 self.assertEqual(res['result'], 'FAIL')
                 self.assertTrue(any('stdout mismatch' in m for m in res['mismatches']))
 
+            # AV text-channel result object ({format, text}) passes on match and fails on mutation.
+            import base64
+            av_src = 'print("I won!")\n"succ"\n'
+            av_sha = hashlib.sha256(av_src.encode('utf-8')).hexdigest()
+            av_row = {
+                'case': 'legacy.04_control_flow.004_if_with_bool', 'check': 'av', 'backend': 'av',
+                'recipe': 'ac-av/language-source-run-v1', 'virtual_path': 'if_with_bool.at',
+                'entry': 'd_main', 'caps': ['ac.source.language.av/v1', 'console.stdout', 'console.stderr'],
+                'source_text': av_src, 'source_sha256': av_sha,
+                'expect': {
+                    'completion': {'kind': 'success'}, 'exit': None, 'av_channel': 'text',
+                    'result': {'format': 'legacy-display', 'text': 'succ'},
+                    'stdout': {'text': 'I won!\n'}, 'stderr': {'text': ''},
+                },
+            }
+            def fake_av(argv, cwd, env, timeout, *, input_bytes=None):
+                req = json.loads(input_bytes.decode('utf-8'))
+                resp = {
+                    'schema': 'avworker/1', 'nonce': req['nonce'], 'request_hash': req['request_hash'],
+                    'ok': {
+                        'recipe': req['recipe'], 'av_core_version': 'av.closures/1',
+                        'steps': [{
+                            'outcome': 'success', 'channel': 'text', 'value_text': 'succ',
+                            'console': {
+                                'stdout_b64': base64.b64encode(b'I won!\n').decode('ascii'),
+                                'stderr_b64': '',
+                            },
+                        }],
+                    },
+                }
+                return (0, (json.dumps(resp) + '\n').encode('utf-8'), b'', 0.01)
+            with mock.patch.object(suite, 'invoke', side_effect=fake_av):
+                self.assertEqual(suite.judge_language_av(av_row, out, out, out, {}, 't6')['result'], 'PASS')
+                mut_av = copy.deepcopy(av_row)
+                mut_av['expect']['result']['text'] = 'failed'
+                bad_av = suite.judge_language_av(mut_av, out, out, out, {}, 't7')
+                self.assertEqual(bad_av['result'], 'FAIL')
+                self.assertTrue(any('result mismatch' in m for m in bad_av['mismatches']))
+
 
     def test_incompatible_packages_remain_separate(self):
         self.assertEqual(len(fixed.invocations(fixed.select(['lexer', 'parser'], self.value, self.groups))), 2)
