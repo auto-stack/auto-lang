@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1172
-status: execution_done
+status: executing
 feature_name: AC 模块宿主态服务与异步执行（AC-HOST B 层）
 author: [Codex]
 created_at: 2026-12-01
 updated_at: 2026-12-01
 plan_revision: 1
-current_step: 5
+current_step: 1
 total_steps: 7
 depends_on: [PLAN-1067, PLAN-1097, PLAN-1165, PLAN-1166]
 supersedes_spec_components: [docs/specs/auto-ac/component-loadable-module.md, docs/specs/auto-ac/native-instance-state.md, docs/specs/ace-migration/m2-ac-guest-host.md]
@@ -86,11 +86,11 @@ Windows x64，ACE native/Cranelift、`ac.mod/1`、`ac.state/1`、AutoUI `AcGuest
   - 独立评审四轮（只读代理，逐条对代码）：r1 `needs_revision`（列表/`storage` 不在事务内）→ r2 `needs_revision`（快照时序等 5 条）→ r3 `needs_revision`（提交后二次还原等 2 条）→ r4 **`pass`**（auto-lang `63bdf39f46`、auto-ui `4d4a3eae`）。
   - 具名限制（评审确认可接受）：L7 `GlobalTake` 之后回滚使运行时 `invalid` 计数上升（查找落空、无二次释放）；L8 两个根 cell 共享同一列表节点时，回滚后各自持有快照克隆、别名关系丢失（无重复释放）。
   - 待 T-03 核实：storage 提交失败在宿主侧的报错文案（根已提交却报"rolled back"）；借读另一根 cell 的列表后 `GlobalSet` 是否形成双重持有。
-- [x] T-02 实现两侧服务目录与绑定。接通最小即时调用，运行兼容、未绑定、错签名、权限和重入负控。依赖 T-01，V-01，AC-01。
+- [ ] T-02 实现两侧服务目录与绑定。接通最小即时调用，运行兼容、未绑定、错签名、权限和重入负控。依赖 T-01，V-01，AC-01。
   - auto-lang `4a43dbc467`（3 提交）：`acmod_host.rs`（目录 27 项/`HostFrame`/`HostTable`/状态字/挂起能力分析）、回执 `host`+`host_services[]` 与装载解析、导出 `acmod.host.bind.v1`、根宿主区与列表快照区、入口包装的挂起/列表快照/storage 暂存、`lower/host.rs` 的表调用与挂起传播、集合运行时 `mn_coll_epoch_lists_*`/`mn_coll_drop_deferred`/`mn_coll_storage_*`、文本运行时回滚补释放与 `ac_rt_epoch_poison`。新用例 `acmod_host_lane` 6/6（0.7s）。
   - auto-ui `d2756867`：`ace_ac_host.rs`（`AcHostProvider`、按派发日志、`HostRuntime`）与引擎集成（`set_host_provider` 校验、`run_init` 后逐实例绑定、`dispatch` 的 InFlight/HttpBusy、`poll_host`）、桥的 `stage_ac_host` 与 `step_ac_host` 泵。新用例 `ace_node_desktop_ac_host` 5/5（0.6s）。
   - 回归：`acmod_state_lane` 7、`acmod_list_cell_lane` 11、`acmod_json_lane` 11、`acmod_storage_host` 2、`acmod_package_lane` 7、`acmod_loadable_module` 13、`acmod_publish` 3 全过；`ace_node_desktop_ac` 20/20。
-- [x] T-03 实现 HTTP 和异步请求生命周期。用 025 与 D-1097-11 原例取机器调用、响应、真窗和取消证据。依赖 T-02，V-02/V-03，AC-02。
+- [ ] T-03 实现 HTTP 和异步请求生命周期。用 025 与 D-1097-11 原例取机器调用、响应、真窗和取消证据。依赖 T-02，V-02/V-03，AC-02。
   - auto-lang `a25314c8a7`：`HttpCall` 在 Stateful 车道落为可挂起的宿主调用；挂起穿过被调帧传播（挂起集合同时收录链接名 `fn:<name>`；宿主区偏移由构建上下文传入，不再按函数单元布局推导——两者在 helper 持有 HTTP 调用的页面上必错，032 因调用直接在 handler 里才未暴露）。顺带修 A 层 `json.number-f32` 的结果载体（Design 67 §4.6 记为"未验"，025 首次走到）。
   - auto-ui `5453ce9b`、`6aaf6d07`、`074cc842`：真实 provider `UiAcHostProvider`（HTTP 经受检 `UiHttpProvider` 与受检超时，编辑器经共享 `UiWidgetHostProvider`）， adoption 时默认提供；撤权（`revoke_ac_host`）与关窗（`close_lane`）取消在途；AC 臂合成 Tick 的载荷按 handler 帧决定（此前不收载荷的 Tick handler 每拍被拒）。
   - **V-02**：`ace_node_desktop_ac_http::an_async_http_handler_keeps_the_instance_live_and_commits_once`——原异步探针页 `ui/032-handler-async-probe` 经真实桥与本机 HTTP 服务：`Load` 的 `POST /slow`（body `q=1`）在途时派发挂起零提交；`Bump` 立即提交、Tick 持续计数；应答后重放提交一次，`result` 落账，`Load` 仅发布一次，服务端请求数恒为 1。显式 `await`：`acmod_host_lane::an_await_and_a_text_helper_suspend_through_the_callee`（`~int` 延迟函数被 `await`，及无状态通道的文本 helper；7 次表调用、3 次尝试）。
@@ -98,11 +98,11 @@ Windows x64，ACE native/Cranelift、`ac.mod/1`、`ac.state/1`、AutoUI `AcGuest
   - 新用例耗时：async 0.54s、timeout 1.05s、close-lane ≈0.6s、宿主侧 6 条合计 0.6s。
   - **025 真页**：首错自 `http.client/1 calls are outside the native surface` 前移到 `PLAN-1167 T-01b2: str/record list elements need the owned-node bridge`（D-1097-15 缺口 2，归属不变）。其 HTTP 调用形状（`Http.get_json` → 解码为记录）由受控夹具覆盖；带 `await` 的 015/019/022/023 仍停在前门 `expected … found future`（D-1097-11：生成的页面源缺 `.await`），未到 await。
   - 全量普查（装载+init，宿主表可用，`plan-artifacts/plan-1172/wave2-1172.txt`）：84 → **86/107**，新增 `widgets/code-editor`、`ui/032-handler-async-probe`，零回退。
-- [x] T-04 接入编辑器和原页所需的 router/file 服务。即时服务完成 T-02 后可与 T-03 并行，异步服务消费 T-03 的正式接口。V-04，AC-03。
+- [ ] T-04 接入编辑器和原页所需的 router/file 服务。即时服务完成 T-02 后可与 T-03 并行，异步服务消费 T-03 的正式接口。V-04，AC-03。
   - 逐页核定（107 输入源码扫描）：router 在 W2 原页里只以隐藏 navigation cell 出现，**无需宿主服务**；`File.read_text`/`write_text` 只出现在 027-file-manager 与 041-auto-edit，两页均在更早处被其它债务挡住（027：`module components::native_directory` 缺失；041：前门 `expected fn, found widget`），未到文件调用。
   - auto-ui `a89ff0b7`、`5e1381c2`：编辑器经共享 `UiWidgetHostProvider`；文件服务在 `UiAcHostProvider` 内按实例持 `FileSession`（`grant_read`/`grant`/`revoke`），模块给的相对路径按授权根补全后经受检 `with_open_target`，新建文件走会话的 `CreateFile`（需 `create` 权限）。桥的 `grant_ac_file_read`/`grant_ac_file_writes`/`revoke_ac_file`。
   - **V-04**：`the_code_editor_page_reads_the_real_cursor_through_the_host`——原页 `widgets/code-editor` 的 `CursorMoved` 经宿主表调用生产编辑器注册表，读回 `Ln 8, Col 3`，移动游标后再派发读回 `Ln 3, Col 4`（每次派发 2 次宿主调用；需 `code-editor` feature）。`file_services_follow_the_checked_grant_of_the_instance`——隔离夹具：无授权拒绝、按实例授权（i0 可读、i1 拒绝）、只读授权下写入被拒且不产生文件、`../` 越界拒绝、授权后新建文件内容正确、撤权后再次拒绝。
-- [x] T-05 冻结回归和交接矩阵，补齐组门及原页复验。依赖 T-03/T-04，V-05，AC-03。
+- [ ] T-05 冻结回归和交接矩阵，补齐组门及原页复验。依赖 T-03/T-04，V-05，AC-03。
   - **V-05 固定组**（`cargo t ace-native ace-source ace-abi`，工作树，预备清单后单实例；结果 `target/test-groups/run-8cqt912y`）：ace-native 442 跑／419 过／23 红／19 跳过（65.6s 级）；ace-source 1203／1201／2／1；ace-abi 380／351／29／8。**master 基线对照**（`822d2a6921`，主检出，`run-wmy8lquj`）：435／412／23／19、1203／1201／2／1、380／351／29／8。逐名比对：**0 条新增失败、0 条被修掉**（23 条＝22 `sched_m2_1067`＋1 `console_out_native_1041`；2 条 `ace-core source::packages`；29 条 `source_foreign::*`＋`py_binop_1137`，均既有红，与本计划无关）；唯一差异＝新增 7 条 `acmod_host_lane`，全绿。机器占用：起跑前等待他人 `cargo test -p auto-ui-runtime` 作业结束（3 轮 × 20s）。
   - **V-05 auto-ui**：`ace_node_desktop_ac_host` 8/8（`ace-bridge,code-editor`）、`ace_node_desktop_ac_http` 3/3、`ace_node_desktop_ac` 20/20。
   - **真窗**（`ace_node_desktop_window --source …/032-handler-async-probe/src/front/app.at --instances 1 --hold-ms 12000 --script "20:click:0:0,70:click:0:1,110:click:0:1,260:click:0:1"`，本机慢服务持 2s；证据 `plan-artifacts/plan-1172/window-evidence.json`）：`engine=ac`、`frames_rendered=250`、`machine_dispatches=26`、`errors=[]`、`applies=60`；服务端恰 1 个 `POST /slow`（12:07:48 收、12:07:50 答）；`dispatch_log` 依次 `Bump(ticks 5)`、`Bump(ticks 8)`、`Load(result=window-answer, ticks 11)`、`Bump(ticks 20)`；窗口显示模型 `result: window-answer / bumps: 3 / ticks: 22`。窗口工具在脚本走完时即退出，脚本需留尾步让窗口活到应答之后（前两次试跑因此只见请求、连接被进程退出重置）。
@@ -210,6 +210,33 @@ T-01 设计评审。设计稿 r1/r2/r3 在 `plan-artifacts/plan-1172/t01-design-
 
 
 `stage: goal | plan_id: PLAN-1172 | plan_revision: r1 | round: 2 | from: work | to: review | status: execution_done | outcome: pass | worktree: D:/autostack/.wt/lang-1172/auto-lang | commit: auto-lang 2aa277c6bc / auto-ui f4130ddf | next: review`
+
+**2026-12-01 T-06 独立实施复审 r1：`needs_fix`。**
+
+`stage: review | review_scope: final | reviewer_identity: 独立子代理上下文（与实现上下文分离；只读两树，探针置于 `plan-artifacts/plan-1172/review-r06-probe/`）| plan_id: PLAN-1172 | plan_revision: r1 | outcome: needs_fix | worktree_path: D:/autostack/.wt/lang-1172/{auto-lang,auto-ui} | branch: plan-1172-dev | reviewed_commit: auto-lang 2aa277c6bc1bd76ab333b6cb0321d8528b50899e / auto-ui f4130ddf5047f463e5d8b5d7c2ac2ea8423b34c4 | base_commit: 65153b7cca / 28203cea | dependency_revisions: auto-down 456c86ac8、auto-web 5d974063b | spec_inputs: component-loadable-module c83bc01860a22b01、native-instance-state 9caef48396a0a9e7、m2-ac-guest-host 8ff24291edc976c0 | acceptance_results: AC-01 partial、AC-02 partial、AC-03 fail、AC-04 fail、AC-05 未评（merge 负责）| pending_closeout_gates: 修复后对新冻结对复审；真窗 code-editor 复跑；规范文本更正；KNOWN-DEBT 记账 | findings: R-01..R-16 | evidence: 复审者重放 native 7 个目标 54 条全过、auto-ui 三套件 8/8、3/3；逐名比对两份 results.json 确认 54 条失败集合与 master 相同 | next: work`
+
+复审确认成立的部分：挂起传播覆盖全部 `Call` 形态；入口包装的开启/还原顺序、二次还原空操作、storage 提交失败不还原；退役表溢出毒化；旧车道全绿；健康检查无新增警告、rustfmt 干净、无调试残留；18 条新用例均 ≤10s；统一回归证据与"仅格式化"的差异声明属实；支持边界（025 不绿、带 `await` 的四页未到 await）在 §11 如实陈述，不构成未批准的缩减。
+
+发现（文件行号以被审提交为准）：
+
+| ID | 级别 | 影响 | 发现 | 最小复现 / 修复方向 |
+|---|---|---|---|---|
+| R-01 | **阻断** | AC-03/T-04 | `ace_ac_host.rs:736-758`：只读授权下 `File.write_text` 覆盖**已存在**文件并提交（`CreateFile` 是唯一权限门；已有文件经 `with_open_target` 只校验读打开在根内，随后按路径写） | 探针 P1：只读授权 + 写已存在文件 → `Delivered`、文件被改。修复：已有目标也须写权限；补"已存在文件"用例 |
+| R-02 | 应修 | AC-02/T-03 | `ace_ac_host.rs:294-305,403-416`：`Fetch` 挂起（日志 {1}）→ 交错 `Bump` 提交 → 重放因条件变化跳过该调用并**提交**：副作用已发生、结果被丢、无具名错误 | P2。修复：记录本次尝试到达的最大 `seq`，提交时若日志里有未重访的条目 → `ac.host.journal-mismatch` |
+| R-03 | 应修 | AC-01/T-03 | `services()` 报 13 个编辑器服务，`start()` 只服务 3 个，其余在 handler 内才 `-1107` | 修复：`services()` 只列真正服务的 |
+| R-04 | 应修 | AC-03 | `lower/host.rs:346-349`：`set-text.v1` 签名 `(str,str)->bool` 却按 `Text2Unit` 存常量 0 | 增 `Text2Bool` 形状 |
+| R-05 | 应修 | AC-01/02 | (a) 事务用例没读回 storage；(b) 缺负控：重入、`ac.host.signature`、journal-mismatch、attempt-limit、budget、三个构建期拒绝 | 补断言与用例 |
+| R-06 | 应修 | AC-03 | code-editor 用例默认读仓外绝对路径，缺文件时静默算通过 | 页面入夹具 |
+| R-07 | 应修（具名） | AC-02 | 即时外部副作用不在事务内：超限派发仍向 provider 发即时调用；文件写后挂起失败则文件已写而状态回滚。规范 §9.3"外部副作用恰一次"表述过强 | 有副作用的即时调用在超限派发中让位；规范写明限制 |
+| R-08 | 应修 | AC-01/兼容 | `lower.rs:4925`：所有 stateful 模块的 `GlobalSet` 列表臂都改导入 `mn_coll_drop_deferred`，带列表的无服务模块回执不再字节不变 | 按是否有宿主表选符号 |
+| R-09 | 注记 | — | `dispatch()` 里 `runtime.begin(..)?` 出错会丢掉 runtime | 先归还再 `?` |
+| R-10 | 注记 | 规范 | §10 写"按符号升序"，实为目录序 | 更正 |
+| R-11 | 注记（用户决定） | — | adoption 默认授予三项能力，能力检查因此空转 | 与 AV 臂同一策略；登记为 D5 供复核 |
+| R-12 | 注记 | — | `UiAcHostProvider` 未实现 `cancel()`，被取消 job 的 `issued` 条目不回收 | 实现 cancel |
+| R-13 | 注记 | — | `fs.join` 处注释不实 | 更正 |
+| R-14 | 注记 | — | `LISTS_OPEN`/`RETIRED`/`STAGING` 为进程级静态 | 规范写明（单线程派发前提既有） |
+| R-15 | 未检 | — | record 内嵌列表句柄、原地替换元素文本后挂起、"借读后 GlobalSet 双重持有" | 仅推理未探；T-06 r2 复审者声明 |
+| R-16 | 注记 | 计划 | §10 为 T-01 前旧文；§11 配对提交号过期 | 更新 |
 
 ## 11. 交接矩阵（向 1097 移交，2026-12-01）
 
