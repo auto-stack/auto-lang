@@ -145,7 +145,7 @@ total_steps: 1
   - `owner_stage=work`，依赖 T-02。新增发布操作与 `std.file` 包装；并发同目标 `fail-if-exists` 用例。AC-05。
 - [x] T-08 闭合最小同源工程
   - `owner_stage=work`，依赖 T-03…T-07。一个普通多文件工程经同一正式包入口在三端完成缓冲 → 文件 → TCP → 关闭的往返，磁盘与回环数据由独立对端核对。AC-02…AC-05。
-- [ ] T-09 实现 HTTP 文件事务与兼容入口（第一片报文解析三端通过；第二片 GET→staging→原子发布 AV 通过；续传/上传/C-01…C-04/A2R·A2PY 下载腿未做）
+- [ ] T-09 实现 HTTP 文件事务与兼容入口（报文解析与 GET→staging→原子发布均三端通过；续传/上传/C-01…C-04/协议级计费未做）
   - `owner_stage=work`，依赖 T-08。HTTP 报文、raw/multipart、续传、原子提交，`download`/`download_resume`/`upload`/同步 `transfer` 入口；`examples/stdlib/file-transfer/` 作为真实客户端工程。V-03、V-04，规模档进 `::performance::`。AC-06。
 - [ ] T-10 接替旧用例并定稿交付矩阵
   - `owner_stage=work`，依赖 T-09。C-01 至 C-04 的映射，V-06 来源审计，回放 `bstr_1064`、`stdlib_sys_973`、`net_974` 与 `io_seam_1147`，把真实 `rustc`/Python 产品用例接入 `ace-toolchain`，整理 SD-01…SD-04 差量。AC-06。
@@ -315,6 +315,10 @@ T-09 剩余：socket 接线（GET 下载到同目录 staging、按 Content-Lengt
 调试记录：探针请求必须用**数字字节**构造——Rust 字符串字面量里的 CRLF 转义会被源码规范成 LF，真实 HTTP 对端因此等不到终止符，直到墙钟预算触发。
 
 T-09 剩余：本片的 A2R/A2PY 腿；正偏移续传（Range/206/If-Range）；raw 与 multipart 上传；C-01…C-04 兼容入口与原用例映射；Auto 层协议级有效载荷计费（头/体分开）。
+
+2026-12-01，T-09 第三片（提交 `0242ab11f1`）：把 GET 下载腿扩到 A2R 与 A2PY——同一程序（`download_to_staging` + `pf_publish`）对同一宿主 HTTP 对端运行。200/300 字节：目标逐字节一致、staging 被提交消耗；404：`1500+404` 具名返回、不留目标与 staging。三端全过（AV 2.7s、A2R 15.6s、A2PY 13.3s，404 腿 A2R 14.3s），三条工具链腿已入 `ace-toolchain` 白名单。
+
+T-09 剩余：正偏移续传（Range/206/If-Range）；raw 与 multipart 上传；C-01…C-04 兼容入口与原用例映射；Auto 层协议级有效载荷计费（头/体分开）。
 
 ### 裁定 7（2026-12-01 T-02b 停点）——用户裁定：选 (b)，限定在 1147 的显式授权路由，只裁剪布局输入
 
