@@ -5,7 +5,7 @@ feature_name: ACE AutoUI 原生 AC 宿主和 W2 交付
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-12-01
-plan_revision: 36
+plan_revision: 37
 current_step: 3
 total_steps: 6
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1078]
@@ -462,7 +462,10 @@ T-03 的 B 层依赖按实际受影响的 W2 行消费 [1172](1172-ac-host-state
 
 ## 9. 复审记录
 
-2026-12-01 stage: goal | plan_id: PLAN-1097 | plan_revision: r36 | scope: 真窗证据量化（V-AC-WAVE2 第二半） | outcome: blocked（等用户裁定验收边界） | 无代码改动 | 实测: `ace_node_desktop_ac` **20/20**（prepared 环境；**r28/r30 已记录，本轮仅复确认，不算推进**）；真窗套件只引用 4 源，其中 003 在 census 仍失败且其用例**未断言 `engine=ac`**（读的是 AV 状态）→ 84 通过页里**仅 3 页有真窗引用、81 页没有** | 口径更正: 不得据"003 在真窗测试里装载成功"把 003 记为通过；census 判定正确 | 结论: 即使 107 分母清零，`V-AC-WAVE2` 的"同一 Iced 窗口/交互/错误/生命周期"仍缺 81 页，与页级同量级 | 未做: 81 页真窗（取样口径需合同裁定）、任何排除、§8 扩写、分母调整；T-04/T-09 挂起 | **`UI-W2-AC` 未签发**（页级 84/107、真窗 3/84） | next: user（裁定 D-1097-26 立项/排除、其余 21 页归属、真窗取样口径）。
+2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r37 | scope: 逐页真窗普查工具 + 一处真实 panic 修复 | outcome: pass（切片就绪，**非** T-04 复核） | auto-ui 提交 `5c355db3` | **口径更正**: 取样口径**不是**待裁项——合同三处都写"全量/全部"（T-03 对账、985 W2 接收、V-AC-WAVE2） | 修复: `adopt_engine` 索引空 `last_states` 越界 panic（`ace_node_desktop.rs:3001`；包车道 checked view 下 `last_states` 为空）→ 补齐到 identity 数；001 修前 panic、修后 `ok_ac` | evidence: `window-p4.json` **71/107 `ok_ac`**、`ok_not_ac=0`、13 页"页级过/真窗不过"、**0 页反向**（严格子集）；`ace_node_desktop_ac` **20/20** 不变 | **边界（不作完成证据）**: `frames_rendered` 恒 0——无 Iced 事件循环，本普查只证"装载+AC 引擎+状态读回"，**不证**真帧/交互 | 未做: 真 Iced 帧与交互（需交互桌面）；T-04/T-09 | **`UI-W2-AC` 未签发**（页级 84/107、装载层 71/107、真帧 0） | next: 真帧证据需交互桌面；D-1097-26 与其余页面归属仍待裁定。
+
+2026-12-01 stage: goal | plan_id: PLAN-1097 | plan_revision: r36 | scope: 真窗证据量化（V-AC-WAVE2 第二半） | outcome: blocked（等用户裁定验收边界） | 无代码改动 | 实测: `ace_node_desktop_ac` **20/20**（prepared 环境；**r28/r30 已记录，本轮仅复确认，不算推进**）；真窗套件只引用 4 源，其中 003 在 census 仍失败且其用例**未断言 `engine=ac`**（读的是 AV 状态）→ 84 通过页里**仅 3 页有真窗引用、81 页没有** | 口径更正: 不得据"003 在真窗测试里装载成功"把 003 记为通过；census 判定正确 | 结论: 即使 107 分母清零，`V-AC-WAVE2` 的"同一 Iced 窗口/交互/错误/生命周期"仍缺 81 页，与页级同量级 | 未做: 81 页真窗、任何排除、§8 扩写、分母调整；T-04/T-09 挂起 | **`UI-W2-AC` 未签发**（页级 84/107、真窗 3/84） | next: user（裁定 D-1097-26 立项/排除、其余 21 页归属；取样口径已由合同确定为全量）。
+
 
 2026-12-01 stage: goal | plan_id: PLAN-1097 | plan_revision: r35 | scope: D-1097-26 根因实测 + L2 设计（Design 69 r1） | outcome: blocked（等用户裁定） | 无代码改动 | 实测: `ACE_DUMP_MIR` 链 `ListNew(40)` → `DynPack(19)` → `ObjectNew` → `DynPack(20)` → `DynTake(ty=7)` → `Aggregate`，拒在最后一跳；两处根因＝resolver 的 `Object(Dyn)` 单元素型 ＋ 运行期 `DynType` 有限物化树 | 设计: Design 69（已登记 `00-intro.md`），A/B/C 三路线，建议 B 另立计划 | 裁定: 已问用户「立项 or 具名排除」，**未获答复**（不视为拒绝，未臆造偏好） | 合同事实: §8 现有边界不含递归记录，排除须扩写 §8（合同变更）；treeview/filetree 在已签发 W1 的 70 Widgets 分母内 | 未做: 排除、§8 扩写、任何分母调整；T-04/T-09 仍挂起 | **`UI-W2-AC` 未签发**（84/107） | next: user（裁定 D-1097-26 走立项还是排除）。
 
@@ -1717,4 +1720,37 @@ auto-lang 提交 `e3a29da70a`（`plan-1097-dev`）；auto-ui 无代码改动。
 - **未做**：81 页真窗证据（需先确定逐页真窗的取样口径：全部 107 页还是代表页集合——
   这是合同层面的问题，需要用户裁定）；T-04/T-09 仍挂起。
   **`UI-W2-AC` 仍未签发**：页级 84/107、真窗 3/84。
+
+### 2026-12-01 r37 · 逐页真窗普查落地，抓到一处真实 panic 并修复
+
+auto-ui 提交 `5c355db3`；**协议口径更正见末尾**。
+
+- **取样口径不是待裁项**：重读合同，三处都写"全量/全部"——T-03 是"对账 W1 **全量**，逐项跑
+  原组件、示例/Widgets 的机器路径与**交互**"；985 W2 接收是"**全部**同源组件/示例 AC 机码/真实窗/
+  错误/资源齐"；`V-AC-WAVE2` 是"**全** U 组和 Widgets 机器业务＋同一 Iced 窗口/交互/错误/生命周期"。
+  因此按全 107 逐页做，不再把取样口径当裁定项。
+- **新增普查工具**（`plan-artifacts/plan-1097/wave2_window.rs`，不入库）：按页形选入口——
+  含 `use` 的页走产品包车道 `load_app`，纯单源页走 `load_ac`（**必须** `load_ac`：`load` 在环境
+  未选 AC 时会静默落到 AV 臂，把 AV 状态当 AC 证据）。然后 `open()` + 一步 `step()` + 读证据面
+  （`engine` / `machine_dispatches` / `frames_rendered` / 状态 cell）。
+- **抓到的真实缺陷（auto-ui `5c355db3`）**：`adopt_engine` 按 `identities` 索引 `last_states`，
+  而包车道在 checked view 下 `if checked { break }` 使 `last_states` 保持空 → 首个 stateless 页命中
+  `index out of bounds: the len is 0 but the index is 0`（`ace_node_desktop.rs:3001`），
+  被 `on_widget_stack` 折成 "widget compile thread panicked"——**panic 而非具名拒绝**。
+  修法：进循环前把两个逐实例向量补齐到 identity 数（空行是 stateless 组件的合法起点，
+  循环随即用引擎读回覆盖）。**验证**：001-helloworld 修前 panic、修后 `ok_ac`；
+  `ace_node_desktop_ac` 仍 **20/20**。
+- **普查结果（`window-p4.json`，107 输入）**：**71 / 107 `ok_ac`**（修前 64，修复带回 7 页），
+  `ok_not_ac=0`（**没有**一页落到 AV 臂）、`refused=36`。
+  **结构性事实**：页级通过但真窗未通过 **13 页**，反向（页级失败却真窗通过）**0 页**——
+  真窗普查是页级 census 的严格子集，两个入口不矛盾。13 页的成因是**入口更严**：
+  5 页 `alertdialog: unknown function toast`（P-01 串扰类，单源 `load_ac` 未走 P-01 的页级闭包）、
+  3 页 `verify widget runtime MIR: type #1 (Unit)`、1 页 `style-call` 具名待办、1 页 `inference`、
+  1 页 `no local named self`、1 页 `checked backend requires a desktop package`、1 页 `lex`。
+- **必须说明的边界（不能当完成证据）**：该普查的 `frames_rendered` 恒为 0——帧计数只在真实 Iced
+  `view()` 里递增，而非交互会话没有事件循环。所以它证明的是**装载 + AC 引擎 + 状态读回**，
+  **不是**"同一 Iced 窗口/交互/生命周期"本身。真窗帧仍须交互桌面复跑（§8 已载明该边界）。
+  因此本轮**不改变** r79 的结论：V-AC-WAVE2 的第二半仍未收齐。
+- **未做**：真 Iced 帧/交互证据（需交互桌面）；T-04/T-09 仍挂起。
+  **`UI-W2-AC` 仍未签发**——页级 84/107、AC 装载层 71/107、真帧 0。
 
