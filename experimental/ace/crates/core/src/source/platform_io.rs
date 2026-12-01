@@ -182,6 +182,65 @@ pub const PLATFORM_SOURCE_OPS: &[PlatformSourceOp] = &[
         result: VT::I32,
         capability: CAP_MEM,
     },
+    // PLAN-1147 T-03: byte-buffer ledger state and generation-checked
+    // range access (i32 in/out; see av-core platform_io.rs for the contract:
+    // a range is (handle, epoch, off, len); epoch mismatch is ERR_STALE).
+    PlatformSourceOp {
+        callee: "mem_buf_stat",
+        symbol: "auto.platform.mem.buf_stat.v1",
+        params: P_2I32,
+        result: VT::I32,
+        capability: CAP_MEM,
+    },
+    PlatformSourceOp {
+        callee: "mem_buf_set_len",
+        symbol: "auto.platform.mem.buf_set_len.v1",
+        params: P_2I32,
+        result: VT::I32,
+        capability: CAP_MEM,
+    },
+    PlatformSourceOp {
+        callee: "mem_buf_set_pos",
+        symbol: "auto.platform.mem.buf_set_pos.v1",
+        params: P_2I32,
+        result: VT::I32,
+        capability: CAP_MEM,
+    },
+    PlatformSourceOp {
+        callee: "mem_buf_epoch",
+        symbol: "auto.platform.mem.buf_epoch.v1",
+        params: P_I32,
+        result: VT::I32,
+        capability: CAP_MEM,
+    },
+    PlatformSourceOp {
+        callee: "mem_buf_reset",
+        symbol: "auto.platform.mem.buf_reset.v1",
+        params: P_I32,
+        result: VT::I32,
+        capability: CAP_MEM,
+    },
+    PlatformSourceOp {
+        callee: "mem_view_check",
+        symbol: "auto.platform.mem.view_check.v1",
+        params: P_4I32,
+        result: VT::I32,
+        capability: CAP_MEM,
+    },
+    PlatformSourceOp {
+        callee: "mem_view_read_u8",
+        symbol: "auto.platform.mem.view_read_u8.v1",
+        params: P_3I32,
+        result: VT::I32,
+        capability: CAP_MEM,
+    },
+    PlatformSourceOp {
+        callee: "mem_view_write_u8",
+        symbol: "auto.platform.mem.view_write_u8.v1",
+        params: P_4I32,
+        result: VT::I32,
+        capability: CAP_MEM,
+    },
     // ---- PLAN-1040 Linux direct-syscall internal probe seam -------------
     PlatformSourceOp {
         callee: "probe_openat",

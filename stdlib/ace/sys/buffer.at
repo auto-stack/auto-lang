@@ -1,0 +1,714 @@
+// ACE system library — byte buffer module (PLAN-1147 T-03, ruling 2). Opaque
+// byte-buffer handles over the platform ledger plus GENERATION-CHECKED
+// ranges. This is a RUN-TIME guarantee (no language-level lifetime): every
+// access is re-checked by the platform layer before a byte is touched.
+//
+// ## Model
+//
+// * A buffer is an opaque `int` handle (a `platform.mem` region). Capacity,
+//   logical length, cursor and the generation live in the platform ledger —
+//   never in Auto state — so a forged or stale `int` cannot reach bytes.
+// * Storage is `capacity` zero bytes. Writers address STORAGE: `write_u8`,
+//   `write_bytes` and the cursor `put_*` entry points need their window
+//   inside the capacity. Readers of VALUES (`get_*`, ranges) need it inside
+//   the logical `length`: a cursor `put_*` raises the length to the new
+//   cursor, `set_length` sets it explicitly. A shrink (`set_length` lower
+//   than the current length) zeroes the vacated tail, so a later growth
+//   exposes zeros and never bytes of earlier contents.
+// * A RANGE (checked view) is the four-tuple `(handle, epoch, off, n)`.
+//   `range_open` returns the buffer's epoch for a window INSIDE the logical
+//   length; the caller keeps `(epoch, off, n)`. The epoch is a SESSION-wide
+//   generation number: every allocation and every `reset` takes a fresh
+//   one, so an epoch identifies exactly one live buffer generation. Every
+//   `range_*` call passes the whole tuple and the platform layer checks
+//   handle validity, release state, origin, generation and bounds again:
+//   after `reset`, after `free`, after the slot was re-allocated, or with
+//   the handle of ANOTHER buffer, or when the logical length shrank
+//   below it, an old range fails BY NAME
+//   (ERR_STALE_RANGE / ERR_ALREADY_RELEASED) and modifies nothing. The
+//   storage and cursor entry points always use the current generation of
+//   their own handle.
+//
+// ## Named failures (negative `int`; a successful byte/count is >= 0)
+//
+//   -2  ERR_INVALID_HANDLE    not a ledger handle
+//   -3  ERR_WRONG_ORIGIN      handle of another resource kind (file, socket,
+//                             stream): a foreign instance
+//   -4  ERR_OUT_OF_BOUNDS     offset/length/cursor outside the buffer, or a
+//                             value that does not fit its width
+//   -6  ERR_ALREADY_RELEASED  use after `free`, or a second `free`
+//   -7  ERR_INVALID_BYTE      a byte value outside 0..255
+//   -12 ERR_STALE_RANGE       range epoch != the handle's current generation
+//                             (reset / re-allocation / another buffer)
+//   -21 ERR_VARINT_TRUNCATED  the encoding runs past the logical length
+//   -22 ERR_VARINT_OVERFLOW   a value of 2^63 or more (any 10th byte except
+//                             an empty one)
+//   -23 ERR_VARINT_OVERLONG   non-minimal encoding (an empty last group)
+//
+// Every rejected call leaves the bytes AND the cursor unchanged: a value
+// write pre-checks its whole destination window and every byte value before
+// the first store; a value read advances the cursor only once the value is
+// complete. `write_bytes` never reports a short positive count: it returns
+// the full byte count or a negative code. The `int`-result entry points
+// return the code itself; the u32/u64/varint readers return it as a
+// NEGATIVE i64 beside the non-negative value.
+//
+// Value carriers: u8/u16 are `int`; u32/u64 and the varint are the
+// non-negative half of `i64` (0..2^63-1 — the widest unsigned value this
+// face's A2X targets admit; 2^63..2^64-1 is refused as ERR_OUT_OF_BOUNDS on
+// a write and ERR_VARINT_OVERFLOW on a varint read). Endianness is a pair of
+// entry points per width (`_le` / `_be`). The unsigned LEB128 is minimal
+// form, 1..9 bytes for the representable range.
+//
+// NUL and 0x80..0xFF are ordinary bytes; a byte list is never read as text.
+
+// ---- named failure codes -----------------------------------------------------
+
+pub fn ERR_INVALID_HANDLE() int {
+    return -2
+}
+
+pub fn ERR_WRONG_ORIGIN() int {
+    return -3
+}
+
+pub fn ERR_OUT_OF_BOUNDS() int {
+    return -4
+}
+
+pub fn ERR_ALREADY_RELEASED() int {
+    return -6
+}
+
+pub fn ERR_INVALID_BYTE() int {
+    return -7
+}
+
+pub fn ERR_STALE_RANGE() int {
+    return -12
+}
+
+pub fn ERR_VARINT_TRUNCATED() int {
+    return -21
+}
+
+pub fn ERR_VARINT_OVERFLOW() int {
+    return -22
+}
+
+pub fn ERR_VARINT_OVERLONG() int {
+    return -23
+}
+
+// ---- create / query / reuse / release -----------------------------------------
+
+// create(capacity) -> handle (> 0), or ERR_OUT_OF_BOUNDS (capacity <= 0) or
+// the platform's budget / OS failure. The new buffer is empty (length 0,
+// cursor 0) and all `capacity` bytes read as 0.
+pub fn create(capacity int) int {
+    if (capacity <= 0) {
+        return ERR_OUT_OF_BOUNDS()
+    }
+    return mem_alloc(capacity)
+}
+
+// capacity(h) -> the byte capacity fixed at create.
+pub fn capacity(h int) int {
+    return mem_buf_stat(h, 0)
+}
+
+// length(h) -> the logical byte extent (0..capacity); 0 on a new buffer.
+pub fn length(h int) int {
+    return mem_buf_stat(h, 1)
+}
+
+// cursor(h) -> the value read/write cursor (0..length).
+pub fn cursor(h int) int {
+    return mem_buf_stat(h, 2)
+}
+
+// epoch(h) -> the current generation a range has to carry.
+pub fn epoch(h int) int {
+    return mem_buf_epoch(h)
+}
+
+// set_cursor(h, pos) -> 0, or ERR_OUT_OF_BOUNDS unless 0 <= pos <= length.
+pub fn set_cursor(h int, pos int) int {
+    return mem_buf_set_pos(h, pos)
+}
+
+// set_length(h, n) -> 0, or ERR_OUT_OF_BOUNDS unless 0 <= n <= capacity. A
+// shrink zeroes the vacated tail and clamps the cursor; a growth exposes
+// what was written into the storage beyond the old length.
+pub fn set_length(h int, n int) int {
+    return mem_buf_set_len(h, n)
+}
+
+// reset(h) -> 0: reuses the SAME handle as an empty buffer (all bytes 0,
+// length 0, cursor 0) under a fresh generation, so every range taken before
+// the reset now fails with ERR_STALE_RANGE. The ledger's named failures
+// (released / foreign handle) pass through.
+pub fn reset(h int) int {
+    let e = mem_buf_reset(h)
+    if (e < 0) {
+        return e
+    }
+    return 0
+}
+
+// free(h) -> 0; ERR_ALREADY_RELEASED for a second `free`, and for every
+// later access through h or through a range over h.
+pub fn free(h int) int {
+    return mem_free(h)
+}
+
+// ---- storage access (current generation) --------------------------------------
+
+fn cur(h int) int {
+    return mem_buf_epoch(h)
+}
+
+// read_u8(h, off) -> the byte 0..255 at STORAGE offset off (unwritten bytes
+// are 0), or a named failure (0 <= off < capacity).
+pub fn read_u8(h int, off int) int {
+    return mem_view_read_u8(h, cur(h), off)
+}
+
+// write_u8(h, off, v) -> 0. The byte domain is checked first (-7), then the
+// offset (-4); a rejected write modifies nothing.
+pub fn write_u8(h int, off int, v int) int {
+    return mem_view_write_u8(h, cur(h), off, v)
+}
+
+// First index whose value is outside 0..255, or -1.
+fn bad_byte(data List<int>) int {
+    var i = 0
+    var bad = -1
+    for (i < data.len()) {
+        let v = data.get(i)
+        if (v < 0 || v > 255) {
+            bad = i
+        }
+        i = i + 1
+    }
+    return bad
+}
+
+// Writes data at base..base+len. The caller has already validated the byte
+// domain and the window; the first failed store stops the run.
+fn put_byte_run(h int, e int, base int, data List<int>) int {
+    var i = 0
+    var rc = 0
+    for (rc == 0 && i < data.len()) {
+        rc = mem_view_write_u8(h, e, base + i, data.get(i))
+        i = i + 1
+    }
+    return rc
+}
+
+// Appends the n bytes at base..base+n to `out`; returns the first negative
+// read, or 0.
+fn get_byte_run(h int, e int, base int, n int, out List<int>) int {
+    var i = 0
+    var rc = 0
+    for (rc == 0 && i < n) {
+        let v = mem_view_read_u8(h, e, base + i)
+        if (v < 0) {
+            rc = v
+        } else {
+            out.push(v)
+        }
+        i = i + 1
+    }
+    return rc
+}
+
+// write_bytes(h, off, data) -> data.len(), or a named failure with ZERO
+// modification: the byte domain of the whole list (-7) and the destination
+// window [off, off + len) inside the capacity (-4) are both checked before
+// the first store. Never a short count.
+pub fn write_bytes(h int, off int, data List<int>) int {
+    let e = cur(h)
+    if (e < 0) {
+        return e
+    }
+    let n = data.len()
+    if (bad_byte(data) >= 0) {
+        return ERR_INVALID_BYTE()
+    }
+    let c = mem_view_check(h, e, off, n)
+    if (c != 0) {
+        return c
+    }
+    let rc = put_byte_run(h, e, off, data)
+    if (rc != 0) {
+        return rc
+    }
+    return n
+}
+
+// read_bytes(h, off, n, out) -> n; appends the n bytes at STORAGE offset
+// `off` (0..255 each) to `out`, or a named failure with nothing appended:
+// the window [off, off + n) is checked first (off == capacity, n == 0 is in
+// bounds).
+pub fn read_bytes(h int, off int, n int, out List<int>) int {
+    let e = cur(h)
+    if (e < 0) {
+        return e
+    }
+    let c = mem_view_check(h, e, off, n)
+    if (c != 0) {
+        return c
+    }
+    let rc = get_byte_run(h, e, off, n, out)
+    if (rc != 0) {
+        return rc
+    }
+    return n
+}
+
+// ---- fixed-width values ---------------------------------------------------------
+
+// 256^k for k in 0..7 (the byte weights of a u64).
+fn pow256(k int) i64 {
+    if (k == 0) { return 1i64 }
+    if (k == 1) { return 256i64 }
+    if (k == 2) { return 65536i64 }
+    if (k == 3) { return 16777216i64 }
+    if (k == 4) { return 4294967296i64 }
+    if (k == 5) { return 1099511627776i64 }
+    if (k == 6) { return 281474976710656i64 }
+    return 72057594037927936i64
+}
+
+// Byte k (0 = least significant) of a non-negative v as 0..255.
+fn byte_k(v i64, k int) int {
+    let q i64 = v / pow256(k)
+    let m i64 = q % 256i64
+    return m.to(i32)
+}
+
+// Writes `width` (1..8) bytes of v at `off`; `be` = 1 selects big endian.
+fn put_fixed(h int, e int, off int, width int, v i64, be int) int {
+    let c = mem_view_check(h, e, off, width)
+    if (c != 0) {
+        return c
+    }
+    var i = 0
+    var rc = 0
+    for (rc == 0 && i < width) {
+        var k = i
+        if (be == 1) {
+            k = width - 1 - i
+        }
+        rc = mem_view_write_u8(h, e, off + i, byte_k(v, k))
+        i = i + 1
+    }
+    return rc
+}
+
+// Reads `width` bytes at `off` as a non-negative i64; `be` = 1 selects
+// big endian. Returns the value, or a named failure code as a NEGATIVE i64
+// (codes are small, values are >= 0: the two never overlap).
+fn get_fixed(h int, e int, off int, width int, be int) i64 {
+    let c = mem_view_check(h, e, off, width)
+    if (c != 0) {
+        return c.to(i64)
+    }
+    var acc = 0i64
+    var i = 0
+    for (i < width) {
+        let b = mem_view_read_u8(h, e, off + i)
+        if (b < 0) {
+            return b.to(i64)
+        }
+        var k = i
+        if (be == 1) {
+            k = width - 1 - i
+        }
+        acc = acc + b.to(i64) * pow256(k)
+        i = i + 1
+    }
+    return acc
+}
+
+// Raises the length to cover [0, pos + width) when needed, then moves the
+// cursor to pos + width.
+fn advance(h int, pos int, width int) int {
+    let n = length(h)
+    if (n < 0) {
+        return n
+    }
+    if (pos + width > n) {
+        let rc = mem_buf_set_len(h, pos + width)
+        if (rc != 0) {
+            return rc
+        }
+    }
+    return mem_buf_set_pos(h, pos + width)
+}
+
+// Common body of the cursor `put_*`: window inside the CAPACITY.
+fn put_value(h int, width int, v i64, be int) int {
+    let e = cur(h)
+    if (e < 0) {
+        return e
+    }
+    let pos = cursor(h)
+    if (pos < 0) {
+        return pos
+    }
+    let rc = put_fixed(h, e, pos, width, v, be)
+    if (rc != 0) {
+        return rc
+    }
+    return advance(h, pos, width)
+}
+
+// Common body of the cursor `get_*`: window inside the LENGTH; the value
+// (>= 0) or the named failure code (< 0) as an i64.
+fn get_value(h int, width int, be int) i64 {
+    let e = cur(h)
+    if (e < 0) {
+        return e.to(i64)
+    }
+    let pos = cursor(h)
+    if (pos < 0) {
+        return pos.to(i64)
+    }
+    let n = length(h)
+    if (n < 0) {
+        return n.to(i64)
+    }
+    if (pos + width > n) {
+        return ERR_OUT_OF_BOUNDS().to(i64)
+    }
+    let v = get_fixed(h, e, pos, width, be)
+    if (v < 0i64) {
+        return v
+    }
+    let rc = mem_buf_set_pos(h, pos + width)
+    if (rc != 0) {
+        return rc.to(i64)
+    }
+    return v
+}
+
+// ---- u8 / u16 (int results) ----------------------------------------------------
+
+// get_u8(h) -> the byte 0..255 at the cursor, then cursor += 1; a named
+// failure leaves the cursor unchanged.
+pub fn get_u8(h int) int {
+    return get_value(h, 1, 0).to(i32)
+}
+
+// put_u8(h, v) -> 0; writes v (0..255) at the cursor, then cursor += 1.
+pub fn put_u8(h int, v int) int {
+    if (v < 0 || v > 255) {
+        return ERR_INVALID_BYTE()
+    }
+    return put_value(h, 1, v.to(i64), 0)
+}
+
+// get_u16le(h) / get_u16be(h) -> 0..65535; cursor += 2 on success only.
+pub fn get_u16le(h int) int {
+    return get_value(h, 2, 0).to(i32)
+}
+
+pub fn get_u16be(h int) int {
+    return get_value(h, 2, 1).to(i32)
+}
+
+// put_u16le(h, v) / put_u16be(h, v) -> 0; 0 <= v <= 65535, cursor += 2.
+pub fn put_u16le(h int, v int) int {
+    if (v < 0 || v > 65535) {
+        return ERR_OUT_OF_BOUNDS()
+    }
+    return put_value(h, 2, v.to(i64), 0)
+}
+
+pub fn put_u16be(h int, v int) int {
+    if (v < 0 || v > 65535) {
+        return ERR_OUT_OF_BOUNDS()
+    }
+    return put_value(h, 2, v.to(i64), 1)
+}
+
+// ---- u32 / u64 (i64 carriers) ---------------------------------------------------
+
+// get_u32le(h) / get_u32be(h) -> the value 0..2^32-1 as an i64, cursor += 4;
+// or a named failure code as a negative i64 with the cursor unchanged.
+pub fn get_u32le(h int) i64 {
+    return get_value(h, 4, 0)
+}
+
+pub fn get_u32be(h int) i64 {
+    return get_value(h, 4, 1)
+}
+
+// put_u32le(h, v) / put_u32be(h, v) -> 0; 0 <= v <= 2^32-1, cursor += 4.
+pub fn put_u32le(h int, v i64) int {
+    if (v < 0i64 || v > 4294967295i64) {
+        return ERR_OUT_OF_BOUNDS()
+    }
+    return put_value(h, 4, v, 0)
+}
+
+pub fn put_u32be(h int, v i64) int {
+    if (v < 0i64 || v > 4294967295i64) {
+        return ERR_OUT_OF_BOUNDS()
+    }
+    return put_value(h, 4, v, 1)
+}
+
+// get_u64le(h) / get_u64be(h) -> the value 0..2^63-1 as an i64, cursor += 8;
+// or a named failure code as a negative i64 with the cursor unchanged.
+pub fn get_u64le(h int) i64 {
+    return get_value(h, 8, 0)
+}
+
+pub fn get_u64be(h int) i64 {
+    return get_value(h, 8, 1)
+}
+
+// put_u64le(h, v) / put_u64be(h, v) -> 0 for 0 <= v <= 2^63-1 (a negative v
+// is ERR_OUT_OF_BOUNDS); cursor += 8 on success only.
+pub fn put_u64le(h int, v i64) int {
+    if (v < 0i64) {
+        return ERR_OUT_OF_BOUNDS()
+    }
+    return put_value(h, 8, v, 0)
+}
+
+pub fn put_u64be(h int, v i64) int {
+    if (v < 0i64) {
+        return ERR_OUT_OF_BOUNDS()
+    }
+    return put_value(h, 8, v, 1)
+}
+
+// ---- unsigned LEB128 ---------------------------------------------------------------
+
+// Encoding length of v in minimal unsigned LEB128 (1..9).
+fn varint_len(v i64) int {
+    var rem = v
+    var k = 1
+    for (rem >= 128i64) {
+        rem = rem / 128i64
+        k = k + 1
+    }
+    return k
+}
+
+// put_varint(h, v) -> 0; minimal unsigned LEB128 (7 bits per byte, high
+// bit = continuation), cursor += the encoding length on success only.
+pub fn put_varint(h int, v i64) int {
+    let e = cur(h)
+    if (e < 0) {
+        return e
+    }
+    let pos = cursor(h)
+    if (pos < 0) {
+        return pos
+    }
+    let width = varint_len(v)
+    let c = mem_view_check(h, e, pos, width)
+    if (c != 0) {
+        return c
+    }
+    var rem = v
+    var k = 0
+    var rc = 0
+    for (rc == 0 && rem >= 128i64) {
+        let m i64 = rem % 128i64
+        rc = mem_view_write_u8(h, e, pos + k, 128 + m.to(i32))
+        rem = rem / 128i64
+        k = k + 1
+    }
+    if (rc != 0) {
+        return rc
+    }
+    let last i64 = rem % 128i64
+    let rc2 = mem_view_write_u8(h, e, pos + k, last.to(i32))
+    if (rc2 != 0) {
+        return rc2
+    }
+    return advance(h, pos, width)
+}
+
+// get_varint(h) -> the value 0..2^63-1 as an i64, cursor += the encoding
+// length; or a named failure code as a NEGATIVE i64 with the cursor
+// unchanged. Distinguishable failures: ERR_VARINT_TRUNCATED (the encoding
+// runs past the logical length), ERR_VARINT_OVERFLOW (a value of 2^63 or
+// more: any 10th byte except an empty one), ERR_VARINT_OVERLONG
+// (minimal-form violation: an empty last group), plus the ledger's.
+pub fn get_varint(h int) i64 {
+    let e = cur(h)
+    if (e < 0) {
+        return e.to(i64)
+    }
+    let pos = cursor(h)
+    if (pos < 0) {
+        return pos.to(i64)
+    }
+    let n = length(h)
+    if (n < 0) {
+        return n.to(i64)
+    }
+    var acc = 0i64
+    var mul = 1i64
+    var k = 0
+    var state = 0
+    for (state == 0) {
+        if (pos + k >= n) {
+            state = ERR_VARINT_TRUNCATED()
+        } else {
+            let b = mem_view_read_u8(h, e, pos + k)
+            if (b < 0) {
+                state = b
+            } else {
+                if (k == 9) {
+                    // 9 groups already hold all 63 representable bits: a
+                    // 10th byte is an empty (overlong) or an overflowing group.
+                    if (b == 0) {
+                        state = ERR_VARINT_OVERLONG()
+                    } else {
+                        state = ERR_VARINT_OVERFLOW()
+                    }
+                } else {
+                    if (b < 128) {
+                        if (b == 0 && k > 0) {
+                            state = ERR_VARINT_OVERLONG()
+                        } else {
+                            acc = acc + b.to(i64) * mul
+                            k = k + 1
+                            state = 1
+                        }
+                    } else {
+                        acc = acc + (b - 128).to(i64) * mul
+                        if (k < 8) {
+                            // 128^9 would leave the i64 range; a 10th group
+                            // never contributes (see above).
+                            mul = mul * 128i64
+                        }
+                        k = k + 1
+                    }
+                }
+            }
+        }
+    }
+    if (state < 0) {
+        return state.to(i64)
+    }
+    let rc = mem_buf_set_pos(h, pos + k)
+    if (rc != 0) {
+        return rc.to(i64)
+    }
+    return acc
+}
+
+// ---- ranges: generation-checked views -----------------------------------------------
+
+// range_open(h, off, n) -> the epoch of a range [off, off + n) that lies
+// inside the logical length, or ERR_OUT_OF_BOUNDS (negative off/n, or
+// off + n > length), or the ledger's named failure for h. Keep the returned
+// epoch together with (off, n) and pass all of it to the `range_*` entry
+// points. n == 0 at off == length is a valid empty range.
+pub fn range_open(h int, off int, n int) int {
+    let e = cur(h)
+    if (e < 0) {
+        return e
+    }
+    let len = length(h)
+    if (len < 0) {
+        return len
+    }
+    if (off < 0 || n < 0) {
+        return ERR_OUT_OF_BOUNDS()
+    }
+    if (off + n > len) {
+        return ERR_OUT_OF_BOUNDS()
+    }
+    return e
+}
+
+// The re-check of a whole range tuple before every range access. The
+// platform layer owns the handle / release / origin / generation / storage
+// checks (-2 / -6 / -3 / -12 / -4); the logical-length bound of a range is
+// checked here against the live length, so a range cannot reach storage
+// beyond `length` even when the length shrank after the range was opened.
+fn range_check(h int, re int, off int, n int) int {
+    let c = mem_view_check(h, re, off, n)
+    if (c != 0) {
+        return c
+    }
+    let len = length(h)
+    if (len < 0) {
+        return len
+    }
+    if (off + n > len) {
+        return ERR_OUT_OF_BOUNDS()
+    }
+    return 0
+}
+
+// range_read_u8(h, re, off, n, i) -> the byte at range index i (0 <= i < n)
+// or a named failure; the range epoch must be the handle's generation.
+pub fn range_read_u8(h int, re int, off int, n int, i int) int {
+    let c = range_check(h, re, off, n)
+    if (c != 0) {
+        return c
+    }
+    if (i < 0 || i >= n) {
+        return ERR_OUT_OF_BOUNDS()
+    }
+    return mem_view_read_u8(h, re, off + i)
+}
+
+// range_write_u8(h, re, off, n, i, v) -> 0 or a named failure with zero
+// modification (epoch, range index, then byte domain).
+pub fn range_write_u8(h int, re int, off int, n int, i int, v int) int {
+    let c = range_check(h, re, off, n)
+    if (c != 0) {
+        return c
+    }
+    if (i < 0 || i >= n) {
+        return ERR_OUT_OF_BOUNDS()
+    }
+    return mem_view_write_u8(h, re, off + i, v)
+}
+
+// range_read_bytes(h, re, off, n, out) -> n; appends the range's n bytes to
+// `out`, or a named failure with nothing appended.
+pub fn range_read_bytes(h int, re int, off int, n int, out List<int>) int {
+    let c = range_check(h, re, off, n)
+    if (c != 0) {
+        return c
+    }
+    let rc = get_byte_run(h, re, off, n, out)
+    if (rc != 0) {
+        return rc
+    }
+    return n
+}
+
+// range_write_bytes(h, re, off, n, data) -> n: data must hold exactly n
+// bytes in 0..255, written into the whole range; any other case is a named
+// failure with zero modification.
+pub fn range_write_bytes(h int, re int, off int, n int, data List<int>) int {
+    let c = range_check(h, re, off, n)
+    if (c != 0) {
+        return c
+    }
+    if (data.len() != n) {
+        return ERR_OUT_OF_BOUNDS()
+    }
+    if (bad_byte(data) >= 0) {
+        return ERR_INVALID_BYTE()
+    }
+    let rc = put_byte_run(h, re, off, data)
+    if (rc != 0) {
+        return rc
+    }
+    return n
+}

@@ -1941,6 +1941,15 @@ fn platform_port_id(symbol: &str) -> Result<String, A2xReject> {
         "mem.write_u8" => "mem.write_u8",
         "mem.read_u8" => "mem.read_u8",
         "mem.free" => "mem.free",
+        // PLAN-1147 T-03: byte-buffer state / generation-checked ranges.
+        "mem.buf_stat" => "mem.buf_stat",
+        "mem.buf_set_len" => "mem.buf_set_len",
+        "mem.buf_set_pos" => "mem.buf_set_pos",
+        "mem.buf_epoch" => "mem.buf_epoch",
+        "mem.buf_reset" => "mem.buf_reset",
+        "mem.view_check" => "mem.view_check",
+        "mem.view_read_u8" => "mem.view_read_u8",
+        "mem.view_write_u8" => "mem.view_write_u8",
         // PLAN-973 system-resource families (python target runtime)
         "file.open_w16" => "file.open_w16",
         "file.open_bytes" => "file.open_bytes",

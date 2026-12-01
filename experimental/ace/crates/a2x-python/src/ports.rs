@@ -1243,6 +1243,158 @@ pub fn default_stdlib_port_catalog(runtime_source: &str) -> StdlibPortCatalog {
                 "int",
                 "None",
             ),
+            // PLAN-1147 T-03: byte-buffer state / checked-range port.
+            mk(
+                "mem.buf_stat",
+                "std.platform",
+                "mem_buf_stat",
+                vec![
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                ],
+                "int",
+                "None",
+            ),
+            // PLAN-1147 T-03: byte-buffer state / checked-range port.
+            mk(
+                "mem.buf_set_len",
+                "std.platform",
+                "mem_buf_set_len",
+                vec![
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                ],
+                "int",
+                "ByteCount",
+            ),
+            // PLAN-1147 T-03: byte-buffer state / checked-range port.
+            mk(
+                "mem.buf_set_pos",
+                "std.platform",
+                "mem_buf_set_pos",
+                vec![
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                ],
+                "int",
+                "ByteCount",
+            ),
+            // PLAN-1147 T-03: byte-buffer state / checked-range port.
+            mk(
+                "mem.buf_epoch",
+                "std.platform",
+                "mem_buf_epoch",
+                vec![PortParamSpec {
+                    ty: "int",
+                    direction: ParamDirection::View,
+                }],
+                "int",
+                "None",
+            ),
+            // PLAN-1147 T-03: byte-buffer state / checked-range port.
+            mk(
+                "mem.buf_reset",
+                "std.platform",
+                "mem_buf_reset",
+                vec![PortParamSpec {
+                    ty: "int",
+                    direction: ParamDirection::View,
+                }],
+                "int",
+                "None",
+            ),
+            // PLAN-1147 T-03: byte-buffer state / checked-range port.
+            mk(
+                "mem.view_check",
+                "std.platform",
+                "mem_view_check",
+                vec![
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                ],
+                "int",
+                "ByteCount",
+            ),
+            // PLAN-1147 T-03: byte-buffer state / checked-range port.
+            mk(
+                "mem.view_read_u8",
+                "std.platform",
+                "mem_view_read_u8",
+                vec![
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                ],
+                "int",
+                "ByteCount",
+            ),
+            // PLAN-1147 T-03: byte-buffer state / checked-range port.
+            mk(
+                "mem.view_write_u8",
+                "std.platform",
+                "mem_view_write_u8",
+                vec![
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                ],
+                "int",
+                "ByteCount",
+            ),
             mk(
                 "console.say",
                 "std.io",

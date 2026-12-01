@@ -222,6 +222,10 @@ const SYS_TIME: &str = include_str!("../../../../../../../stdlib/ace/sys/time.at
 const SYS_RAND: &str = include_str!("../../../../../../../stdlib/ace/sys/rand.at");
 const SYS_STORAGE: &str = include_str!("../../../../../../../stdlib/ace/sys/storage.at");
 const SYS_ZIP: &str = include_str!("../../../../../../../stdlib/ace/sys/zip.at");
+/// PLAN-1147 T-03: the byte-buffer module (opaque ledger handles,
+/// generation-checked ranges, cursor / endianness / varint, bulk byte
+/// lists). Same frozen identity: the accepted source is this repo file.
+const SYS_BUFFER: &str = include_str!("../../../../../../../stdlib/ace/sys/buffer.at");
 
 const ASM_LIST_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/list.at");
 const ASM_MATH_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/math.at");
@@ -266,6 +270,7 @@ pub fn stdlib_sys_files() -> Vec<(String, String)> {
         ("rand.at".to_string(), SYS_RAND.to_string()),
         ("storage.at".to_string(), SYS_STORAGE.to_string()),
         ("zip.at".to_string(), SYS_ZIP.to_string()),
+        ("buffer.at".to_string(), SYS_BUFFER.to_string()),
     ]
 }
 
@@ -285,7 +290,8 @@ pub fn is_frozen_std_sys_module(id: &str, version: &str, source: &str) -> bool {
             || matches!(id, "time" if source == SYS_TIME)
             || matches!(id, "rand" if source == SYS_RAND)
             || matches!(id, "storage" if source == SYS_STORAGE)
-            || matches!(id, "zip" if source == SYS_ZIP))
+            || matches!(id, "zip" if source == SYS_ZIP)
+            || matches!(id, "buffer" if source == SYS_BUFFER))
 }
 
 /// PLAN-982 (Q-982-2 裁定 B): the narrow argv provider's frozen source (the

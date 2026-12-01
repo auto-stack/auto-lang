@@ -354,6 +354,34 @@ pub fn a2x_io_last_error() -> i32 {
     unsafe { PIO_LAST_ERROR }
 }
 
+// PLAN-1147 T-03: byte-buffer state per PIO_BUFS slot. The legacy region
+// handle is still `slot + 1` (a freed slot is re-used by the next alloc, so
+// the legacy handle value alone cannot tell generations apart); the epoch
+// below is the generation a checked range carries: a SESSION-wide counter
+// (`PIO_EPOCH_NEXT`), advanced at every alloc and every reset. `PIO_CAPS`
+// keeps the requested capacity (Vec's capacity may exceed it); `PIO_SEEN`
+// tells "released" (-6) from "never a buffer" (-2) for the ops that name
+// use-after-free.
+static mut PIO_EPOCH: [u32; PIO_BUF_SLOTS] = [0; PIO_BUF_SLOTS];
+static mut PIO_CAPS: [i32; PIO_BUF_SLOTS] = [0; PIO_BUF_SLOTS];
+static mut PIO_SEEN: [bool; PIO_BUF_SLOTS] = [false; PIO_BUF_SLOTS];
+static mut PIO_CURSORS: [i32; PIO_BUF_SLOTS] = [0; PIO_BUF_SLOTS];
+// The logical byte length of a buffer. It is NOT the Vec length: the Vec
+// grows lazily, and storage written beyond the logical length keeps its
+// bytes across a shrink (only [len, old_len) is zeroed), like the AV ledger.
+static mut PIO_LENS: [i32; PIO_BUF_SLOTS] = [0; PIO_BUF_SLOTS];
+static mut PIO_EPOCH_NEXT: u32 = 1;
+
+// The epoch is session-wide (one counter for every buffer), so a range
+// epoch identifies exactly one live buffer generation: pairing a range with
+// another buffer's handle is a mismatch, like a reset or a re-allocation.
+unsafe fn pio_bump_epoch(i: usize) -> u32 {
+    let e = PIO_EPOCH_NEXT;
+    PIO_EPOCH_NEXT = if e >= 2147483647 { 2 } else { e + 1 };
+    (&mut PIO_EPOCH)[i] = e;
+    e
+}
+
 pub fn a2x_mem_alloc(n: i32) -> i32 {
     if n < 0 {
         return -4;
@@ -362,6 +390,12 @@ pub fn a2x_mem_alloc(n: i32) -> i32 {
         for (i, slot) in (&mut PIO_BUFS).iter_mut().enumerate() {
             if slot.is_none() {
                 *slot = Some(Vec::with_capacity(n as usize));
+                (&mut PIO_CAPS)[i] = n;
+                (&mut PIO_LENS)[i] = 0;
+                // a re-used slot is a FRESH buffer: no cursor survives
+                (&mut PIO_CURSORS)[i] = 0;
+                (&mut PIO_SEEN)[i] = true;
+                pio_bump_epoch(i);
                 return (i + 1) as i32;
             }
         }
@@ -402,10 +436,187 @@ pub fn a2x_mem_free(b: i32) -> i32 {
         if b <= 0 || b as usize > PIO_BUF_SLOTS {
             return -2;
         }
+        // PLAN-1147 T-03: a number that never was a buffer but names a
+        // live file/dir/process handle is a foreign instance (-3); a
+        // released buffer keeps the sharper -6 below.
+        if (&PIO_BUFS)[(b - 1) as usize].is_none()
+            && !(&PIO_SEEN)[(b - 1) as usize]
+            && (&SYS_HANDLES)[(b - 1) as usize].is_some()
+        {
+            return -3;
+        }
         match (&mut PIO_BUFS)[(b - 1) as usize].take() {
             Some(_) => 0,
+            // PLAN-1147 T-03: a second release of a buffer slot is
+            // "already released" (-6, the AV ledger's class), not a
+            // never-seen handle.
+            None if (&PIO_SEEN)[(b - 1) as usize] => -6,
             None => -2,
         }
+    }
+}
+
+// ---- PLAN-1147 T-03: byte-buffer state + generation-checked ranges ----
+// Mirrors the AV ledger contract (av-core platform_io.rs): a buffer is a
+// region slot plus (epoch, len, cursor) with a session-wide epoch counter; a
+// range is (handle, epoch, off, len) re-checked on every access in the order
+// -2 invalid handle, -6 already released, -12 stale, -4 bounds, -7 value. A
+// rejected access touches no byte. Unwritten bytes read as 0 (the Vec grows
+// lazily on write).
+unsafe fn pio_buf_named(b: i32) -> Result<usize, i32> {
+    if b <= 0 || b as usize > PIO_BUF_SLOTS {
+        return Err(-2);
+    }
+    let i = (b - 1) as usize;
+    if (&PIO_BUFS)[i].is_some() {
+        return Ok(i);
+    }
+    // A released buffer keeps its class: "already released" (-6) wins over
+    // the foreign-instance class below (the legacy A2R runtime keeps
+    // regions and sys handles in separate tables whose numbers overlap).
+    if (&PIO_SEEN)[i] {
+        return Err(-6);
+    }
+    // A number that never was a buffer but names a live file/dir/process
+    // handle is a foreign instance (-3).
+    if (&SYS_HANDLES)[i].is_some() {
+        return Err(-3);
+    }
+    Err(-2)
+}
+
+pub fn a2x_mem_buf_stat(b: i32, what: i32) -> i32 {
+    unsafe {
+        let i = match pio_buf_named(b) {
+            Ok(i) => i,
+            Err(code) => return code,
+        };
+        let buf = (&PIO_BUFS)[i].as_ref().unwrap();
+        match what {
+            0 => (&PIO_CAPS)[i],
+            1 => (&PIO_LENS)[i],
+            2 => (&PIO_CURSORS)[i],
+            _ => -7,
+        }
+    }
+}
+
+pub fn a2x_mem_buf_set_len(b: i32, len: i32) -> i32 {
+    unsafe {
+        let i = match pio_buf_named(b) {
+            Ok(i) => i,
+            Err(code) => return code,
+        };
+        if len < 0 || len > (&PIO_CAPS)[i] {
+            return -4;
+        }
+        // a shrink zeroes exactly the vacated tail [len, old_len); bytes
+        // written beyond the old length keep their value for a later growth.
+        let old = (&PIO_LENS)[i];
+        let buf = (&mut PIO_BUFS)[i].as_mut().unwrap();
+        for k in (len as usize)..((old as usize).min(buf.len())) {
+            buf[k] = 0;
+        }
+        (&mut PIO_LENS)[i] = len;
+        if (&PIO_CURSORS)[i] > len {
+            (&mut PIO_CURSORS)[i] = len;
+        }
+        0
+    }
+}
+
+pub fn a2x_mem_buf_set_pos(b: i32, pos: i32) -> i32 {
+    unsafe {
+        let i = match pio_buf_named(b) {
+            Ok(i) => i,
+            Err(code) => return code,
+        };
+        if pos < 0 || pos > (&PIO_LENS)[i] {
+            return -4;
+        }
+        (&mut PIO_CURSORS)[i] = pos;
+        0
+    }
+}
+
+pub fn a2x_mem_buf_epoch(b: i32) -> i32 {
+    unsafe {
+        match pio_buf_named(b) {
+            Ok(i) => (&PIO_EPOCH)[i] as i32,
+            Err(code) => code,
+        }
+    }
+}
+
+pub fn a2x_mem_buf_reset(b: i32) -> i32 {
+    unsafe {
+        let i = match pio_buf_named(b) {
+            Ok(i) => i,
+            Err(code) => return code,
+        };
+        (&mut PIO_BUFS)[i].as_mut().unwrap().clear();
+        (&mut PIO_LENS)[i] = 0;
+        (&mut PIO_CURSORS)[i] = 0;
+        pio_bump_epoch(i) as i32
+    }
+}
+
+unsafe fn pio_region_at_epoch(b: i32, epoch: i32) -> Result<usize, i32> {
+    let i = pio_buf_named(b)?;
+    if epoch <= 0 || (&PIO_EPOCH)[i] as i32 != epoch {
+        return Err(-12);
+    }
+    Ok(i)
+}
+
+pub fn a2x_mem_view_check(b: i32, epoch: i32, off: i32, len: i32) -> i32 {
+    unsafe {
+        let i = match pio_region_at_epoch(b, epoch) {
+            Ok(i) => i,
+            Err(code) => return code,
+        };
+        if off < 0 || len < 0 || off as i64 + len as i64 > (&PIO_CAPS)[i] as i64 {
+            return -4;
+        }
+        0
+    }
+}
+
+pub fn a2x_mem_view_read_u8(b: i32, epoch: i32, off: i32) -> i32 {
+    unsafe {
+        let i = match pio_region_at_epoch(b, epoch) {
+            Ok(i) => i,
+            Err(code) => return code,
+        };
+        if off < 0 || off >= (&PIO_CAPS)[i] {
+            return -4;
+        }
+        let buf = (&PIO_BUFS)[i].as_ref().unwrap();
+        if off as usize >= buf.len() {
+            return 0;
+        }
+        buf[off as usize] as i32
+    }
+}
+
+pub fn a2x_mem_view_write_u8(b: i32, epoch: i32, off: i32, v: i32) -> i32 {
+    if !(0..=255).contains(&v) {
+        return -7;
+    }
+    unsafe {
+        let i = match pio_region_at_epoch(b, epoch) {
+            Ok(i) => i,
+            Err(code) => return code,
+        };
+        if off < 0 || off >= (&PIO_CAPS)[i] {
+            return -4;
+        }
+        let buf = (&mut PIO_BUFS)[i].as_mut().unwrap();
+        while buf.len() <= off as usize {
+            buf.push(0);
+        }
+        buf[off as usize] = v as u8;
+        0
     }
 }
 

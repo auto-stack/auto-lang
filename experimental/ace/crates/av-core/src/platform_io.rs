@@ -144,6 +144,12 @@ pub const ERR_UNSUPPORTED: i32 = -10;
 /// PLAN-973: wait deadline expired (process still running; the ledger has
 /// already killed the job tree per the V-03 contract before returning).
 pub const ERR_TIMEOUT: i32 = -11;
+/// PLAN-1147 T-03: a generation-checked range/view access whose epoch no
+/// longer matches the owner region's current generation (the owner was
+/// reset or its slot re-allocated since the range was taken). Checked
+/// AFTER the released/origin classes, so a range over a freed buffer keeps
+/// the sharper `ERR_ALREADY_RELEASED`.
+pub const ERR_STALE: i32 = -12;
 
 /// PLAN-973 uniform open-flags bit set (mapped to OS flags per backend;
 /// read/write/create/truncate/exclusive/append are separate switches per
@@ -225,6 +231,23 @@ pub enum PlatformOpKind {
     MemUnborrow,
     MemWriteU8,
     MemReadU8,
+    /// PLAN-1147 T-03 byte-buffer ledger state: (handle, what) ->
+    /// capacity | length | cursor (what = 0 | 1 | 2).
+    MemBufStat,
+    /// (handle, len) -> 0; a shrink zeroes the vacated tail, cursor clamps.
+    MemBufSetLen,
+    /// (handle, pos) -> 0; 0..=len only.
+    MemBufSetPos,
+    /// (handle) -> current epoch (generation, >= 1).
+    MemBufEpoch,
+    /// (handle) -> new epoch; zeroes the bytes, len = 0, cursor = 0.
+    MemBufReset,
+    /// (handle, epoch, off, len) -> 0: generation + bounds pre-check only.
+    MemViewCheck,
+    /// (handle, epoch, off) -> 0..=255 or ERR_*.
+    MemViewReadU8,
+    /// (handle, epoch, off, byte) -> 0 or ERR_*.
+    MemViewWriteU8,
     /// PLAN-1040 probe seam: raw `openat(dirfd, path, flags, mode)` —
     /// returns a raw positive fd or the raw negative Linux errno.
     ProbeOpenat,
@@ -662,6 +685,110 @@ pub const PLATFORM_OPS: &[PlatformOpSpec] = &[
         capability: CAP_MEM,
         params: P_2I32,
         param_dirs: D_2,
+        len_unit: LenUnit::ByteCount,
+        origin: HandleOrigin::OsMemRegion,
+        max_call_bytes: 0,
+    },
+    // PLAN-1147 T-03: byte-buffer state / generation-checked range ops.
+    PlatformOpSpec {
+        kind: PlatformOpKind::MemBufStat,
+        callee: "mem_buf_stat",
+        symbol: "auto.platform.mem.buf_stat.v1",
+        category: CATEGORY_MEM,
+        capability: CAP_MEM,
+        params: P_2I32,
+        param_dirs: D_2,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::OsMemRegion,
+        max_call_bytes: 0,
+    },
+    // PLAN-1147 T-03: byte-buffer state / generation-checked range ops.
+    PlatformOpSpec {
+        kind: PlatformOpKind::MemBufSetLen,
+        callee: "mem_buf_set_len",
+        symbol: "auto.platform.mem.buf_set_len.v1",
+        category: CATEGORY_MEM,
+        capability: CAP_MEM,
+        params: P_2I32,
+        param_dirs: D_2,
+        len_unit: LenUnit::ByteCount,
+        origin: HandleOrigin::OsMemRegion,
+        max_call_bytes: 0,
+    },
+    // PLAN-1147 T-03: byte-buffer state / generation-checked range ops.
+    PlatformOpSpec {
+        kind: PlatformOpKind::MemBufSetPos,
+        callee: "mem_buf_set_pos",
+        symbol: "auto.platform.mem.buf_set_pos.v1",
+        category: CATEGORY_MEM,
+        capability: CAP_MEM,
+        params: P_2I32,
+        param_dirs: D_2,
+        len_unit: LenUnit::ByteCount,
+        origin: HandleOrigin::OsMemRegion,
+        max_call_bytes: 0,
+    },
+    // PLAN-1147 T-03: byte-buffer state / generation-checked range ops.
+    PlatformOpSpec {
+        kind: PlatformOpKind::MemBufEpoch,
+        callee: "mem_buf_epoch",
+        symbol: "auto.platform.mem.buf_epoch.v1",
+        category: CATEGORY_MEM,
+        capability: CAP_MEM,
+        params: P_I32,
+        param_dirs: D_1,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::OsMemRegion,
+        max_call_bytes: 0,
+    },
+    // PLAN-1147 T-03: byte-buffer state / generation-checked range ops.
+    PlatformOpSpec {
+        kind: PlatformOpKind::MemBufReset,
+        callee: "mem_buf_reset",
+        symbol: "auto.platform.mem.buf_reset.v1",
+        category: CATEGORY_MEM,
+        capability: CAP_MEM,
+        params: P_I32,
+        param_dirs: D_1,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::OsMemRegion,
+        max_call_bytes: 0,
+    },
+    // PLAN-1147 T-03: byte-buffer state / generation-checked range ops.
+    PlatformOpSpec {
+        kind: PlatformOpKind::MemViewCheck,
+        callee: "mem_view_check",
+        symbol: "auto.platform.mem.view_check.v1",
+        category: CATEGORY_MEM,
+        capability: CAP_MEM,
+        params: P_4I32,
+        param_dirs: D_4,
+        len_unit: LenUnit::ByteCount,
+        origin: HandleOrigin::OsMemRegion,
+        max_call_bytes: 0,
+    },
+    // PLAN-1147 T-03: byte-buffer state / generation-checked range ops.
+    PlatformOpSpec {
+        kind: PlatformOpKind::MemViewReadU8,
+        callee: "mem_view_read_u8",
+        symbol: "auto.platform.mem.view_read_u8.v1",
+        category: CATEGORY_MEM,
+        capability: CAP_MEM,
+        params: P_3I32,
+        param_dirs: D_3,
+        len_unit: LenUnit::ByteCount,
+        origin: HandleOrigin::OsMemRegion,
+        max_call_bytes: 0,
+    },
+    // PLAN-1147 T-03: byte-buffer state / generation-checked range ops.
+    PlatformOpSpec {
+        kind: PlatformOpKind::MemViewWriteU8,
+        callee: "mem_view_write_u8",
+        symbol: "auto.platform.mem.view_write_u8.v1",
+        category: CATEGORY_MEM,
+        capability: CAP_MEM,
+        params: P_4I32,
+        param_dirs: D_4,
         len_unit: LenUnit::ByteCount,
         origin: HandleOrigin::OsMemRegion,
         max_call_bytes: 0,
@@ -5023,6 +5150,16 @@ enum LedgerPayload {
         mapped_len: usize,
         borrow_count: u32,
         released: bool,
+        /// PLAN-1147 T-03: generation of the byte-buffer state below, from
+        /// the session-wide counter at allocation and again on every
+        /// `mem_buf_reset`; a range records the epoch it was taken under
+        /// and every range access re-checks it (`ERR_STALE` on mismatch).
+        epoch: u32,
+        /// PLAN-1147 T-03: logical byte length of the buffer (<= logical_len
+        /// = capacity); the legacy region ops keep reading raw bytes.
+        buf_len: usize,
+        /// PLAN-1147 T-03: read/write cursor, always <= buf_len.
+        cursor: usize,
     },
     /// PLAN-974: the socket lives in the backend; the ledger tracks the
     /// backend id + release state (the single ownership account).
@@ -5063,6 +5200,9 @@ struct LedgerEntry {
 pub struct PlatformResourceLedger {
     session_id: u64,
     next_gen: u16,
+    /// PLAN-1147 T-03: the session-wide buffer-generation counter (see
+    /// `bump_epoch`).
+    next_epoch: u32,
     entries: Vec<LedgerEntry>,
     grants: BTreeSet<String>,
     pub last_os_error: u32,
@@ -5086,6 +5226,7 @@ impl PlatformResourceLedger {
         Self {
             session_id,
             next_gen: 1,
+            next_epoch: 1,
             entries: Vec::new(),
             grants: grants.iter().cloned().collect(),
             last_os_error: 0,
@@ -5137,6 +5278,17 @@ impl PlatformResourceLedger {
         let g = if self.next_gen == 0 { 1 } else { self.next_gen };
         self.next_gen = self.next_gen.wrapping_add(1).max(1);
         g
+    }
+
+    /// PLAN-1147 T-03: take the next buffer generation. Session-wide (not
+    /// per slot), so a range epoch identifies exactly one live buffer
+    /// generation: pairing a range with the handle of ANOTHER buffer is a
+    /// generation mismatch like a reset or a re-allocation. Monotonic for
+    /// 2^32 - 2 events per session (the wrap re-uses 2 onward).
+    fn bump_epoch(&mut self) -> u32 {
+        let e = self.next_epoch;
+        self.next_epoch = self.next_epoch.wrapping_add(1).max(2);
+        e
     }
 
     fn encode_handle(idx: usize, gen: u16) -> Result<i32, i32> {
@@ -5228,6 +5380,33 @@ impl PlatformResourceLedger {
                 self.op_mem_write_u8(as_i32(&args[0])?, as_i32(&args[1])?, as_i32(&args[2])?)
             }
             PlatformOpKind::MemReadU8 => self.op_mem_read_u8(as_i32(&args[0])?, as_i32(&args[1])?),
+            // ---- PLAN-1147 T-03 byte-buffer / checked-range ops ----------
+            PlatformOpKind::MemBufStat => {
+                self.op_mem_buf_stat(as_i32(&args[0])?, as_i32(&args[1])?)
+            }
+            PlatformOpKind::MemBufSetLen => {
+                self.op_mem_buf_set_len(as_i32(&args[0])?, as_i32(&args[1])?)
+            }
+            PlatformOpKind::MemBufSetPos => {
+                self.op_mem_buf_set_pos(as_i32(&args[0])?, as_i32(&args[1])?)
+            }
+            PlatformOpKind::MemBufEpoch => self.op_mem_buf_epoch(as_i32(&args[0])?),
+            PlatformOpKind::MemBufReset => self.op_mem_buf_reset(as_i32(&args[0])?),
+            PlatformOpKind::MemViewCheck => self.op_mem_view_check(
+                as_i32(&args[0])?,
+                as_i32(&args[1])?,
+                as_i32(&args[2])?,
+                as_i32(&args[3])?,
+            ),
+            PlatformOpKind::MemViewReadU8 => {
+                self.op_mem_view_read_u8(as_i32(&args[0])?, as_i32(&args[1])?, as_i32(&args[2])?)
+            }
+            PlatformOpKind::MemViewWriteU8 => self.op_mem_view_write_u8(
+                as_i32(&args[0])?,
+                as_i32(&args[1])?,
+                as_i32(&args[2])?,
+                as_i32(&args[3])?,
+            ),
             PlatformOpKind::ProbeOpenat => self.op_probe_openat(
                 backend,
                 as_i32(&args[0])?,
@@ -6125,6 +6304,7 @@ impl PlatformResourceLedger {
                 self.live_mapped_bytes = next_live;
                 self.last_os_error = 0;
                 let gen = self.bump_gen();
+                let epoch = self.bump_epoch();
                 let idx = self.entries.len();
                 self.entries.push(LedgerEntry {
                     generation: gen,
@@ -6136,6 +6316,9 @@ impl PlatformResourceLedger {
                         mapped_len: aligned,
                         borrow_count: 0,
                         released: false,
+                        epoch,
+                        buf_len: 0,
+                        cursor: 0,
                     },
                 });
                 Self::encode_handle(idx, gen).unwrap_or(ERR_BUDGET)
@@ -6285,6 +6468,249 @@ impl PlatformResourceLedger {
             }
             _ => ERR_WRONG_ORIGIN,
         }
+    }
+
+    // -----------------------------------------------------------------------
+    // PLAN-1147 T-03: byte-buffer ledger state + generation-checked ranges.
+    //
+    // A byte buffer IS an OS memory region (opaque `int` handle) plus three
+    // ledger fields: `epoch` (generation), `buf_len` (logical length, always
+    // <= the region's capacity) and `cursor`. A "range" (checked view) is the
+    // four-tuple `(handle, epoch, off, len)`; the platform layer re-checks
+    // handle validity, release state, origin, generation AND bounds on every
+    // access, in that order, before touching a byte:
+    //   -2 invalid handle, -6 already released, -3 wrong origin (file /
+    //      socket / stream handle), -12 stale (epoch mismatch), -4 bounds,
+    //      -7 value. A rejected access never reads or writes a byte.
+    // -----------------------------------------------------------------------
+
+    /// The live memory region behind `handle` (released / foreign origin
+    /// named before anything else).
+    fn live_region(&mut self, handle: i32) -> Result<&mut LedgerPayload, i32> {
+        let Ok((idx, _)) = self.decode_handle(handle) else {
+            return Err(ERR_INVALID_HANDLE);
+        };
+        let payload = &mut self.entries[idx].payload;
+        match payload {
+            LedgerPayload::OsMemRegion { released: true, .. } => Err(ERR_ALREADY_RELEASED),
+            LedgerPayload::OsMemRegion { .. } => Ok(payload),
+            _ => Err(ERR_WRONG_ORIGIN),
+        }
+    }
+
+    /// The live region behind `handle` whose generation equals `epoch`
+    /// (a range access with a range taken under another generation is
+    /// `ERR_STALE`).
+    fn region_at_epoch(&mut self, handle: i32, epoch: i32) -> Result<&mut LedgerPayload, i32> {
+        let payload = self.live_region(handle)?;
+        if let LedgerPayload::OsMemRegion { epoch: cur, .. } = payload {
+            if epoch <= 0 || *cur != epoch as u32 {
+                return Err(ERR_STALE);
+            }
+        }
+        Ok(payload)
+    }
+
+    /// Bounds of `[off, off + len)` against the region capacity (a
+    /// zero-length range at `off == capacity` is in bounds).
+    fn range_in_bounds(cap: usize, off: i32, len: i32) -> bool {
+        if off < 0 || len < 0 {
+            return false;
+        }
+        match (off as usize).checked_add(len as usize) {
+            Some(end) => end <= cap,
+            None => false,
+        }
+    }
+
+    /// `what`: 0 = capacity, 1 = length, 2 = cursor.
+    fn op_mem_buf_stat(&mut self, handle: i32, what: i32) -> i32 {
+        let payload = match self.live_region(handle) {
+            Ok(p) => p,
+            Err(err) => return err,
+        };
+        let LedgerPayload::OsMemRegion {
+            logical_len: cap,
+            buf_len,
+            cursor,
+            ..
+        } = payload
+        else {
+            return ERR_WRONG_ORIGIN;
+        };
+        let v = match what {
+            0 => *cap,
+            1 => *buf_len,
+            2 => *cursor,
+            _ => return ERR_INVALID_VALUE,
+        };
+        i32::try_from(v).unwrap_or(ERR_INVALID_BOUNDS)
+    }
+
+    fn op_mem_buf_set_len(&mut self, handle: i32, len: i32) -> i32 {
+        let payload = match self.live_region(handle) {
+            Ok(p) => p,
+            Err(err) => return err,
+        };
+        let LedgerPayload::OsMemRegion {
+            base,
+            logical_len: cap,
+            buf_len,
+            cursor,
+            ..
+        } = payload
+        else {
+            return ERR_WRONG_ORIGIN;
+        };
+        if len < 0 || len as usize > *cap {
+            return ERR_INVALID_BOUNDS;
+        }
+        let len = len as usize;
+        // A shrink zeroes the vacated tail so a later re-growth exposes
+        // zeros, never bytes of the previous contents.
+        if len < *buf_len {
+            // SAFETY: `[len, buf_len)` lies inside the mapped `cap` bytes.
+            unsafe {
+                core::ptr::write_bytes(base.add(len), 0, *buf_len - len);
+            }
+        }
+        *buf_len = len;
+        if *cursor > len {
+            *cursor = len;
+        }
+        0
+    }
+
+    fn op_mem_buf_set_pos(&mut self, handle: i32, pos: i32) -> i32 {
+        let payload = match self.live_region(handle) {
+            Ok(p) => p,
+            Err(err) => return err,
+        };
+        let LedgerPayload::OsMemRegion {
+            buf_len, cursor, ..
+        } = payload
+        else {
+            return ERR_WRONG_ORIGIN;
+        };
+        if pos < 0 || pos as usize > *buf_len {
+            return ERR_INVALID_BOUNDS;
+        }
+        *cursor = pos as usize;
+        0
+    }
+
+    fn op_mem_buf_epoch(&mut self, handle: i32) -> i32 {
+        let payload = match self.live_region(handle) {
+            Ok(p) => p,
+            Err(err) => return err,
+        };
+        let LedgerPayload::OsMemRegion { epoch, .. } = payload else {
+            return ERR_WRONG_ORIGIN;
+        };
+        *epoch as i32
+    }
+
+    fn op_mem_buf_reset(&mut self, handle: i32) -> i32 {
+        let Ok((idx, _)) = self.decode_handle(handle) else {
+            return ERR_INVALID_HANDLE;
+        };
+        let payload = match &mut self.entries[idx].payload {
+            LedgerPayload::OsMemRegion { released: true, .. } => return ERR_ALREADY_RELEASED,
+            LedgerPayload::OsMemRegion { .. } => &mut self.entries[idx].payload,
+            _ => return ERR_WRONG_ORIGIN,
+        };
+        let LedgerPayload::OsMemRegion {
+            base,
+            logical_len: cap,
+            borrow_count,
+            buf_len,
+            cursor,
+            ..
+        } = payload
+        else {
+            return ERR_WRONG_ORIGIN;
+        };
+        if *borrow_count > 0 {
+            return ERR_BORROWED;
+        }
+        // SAFETY: the whole `cap` range is mapped for this region.
+        unsafe {
+            // `*base`: the region's base pointer itself (passing the
+            // `&mut *mut u8` binding would coerce to `*mut *mut u8` and
+            // zero the LEDGER ENTRY, not the region).
+            core::ptr::write_bytes(*base, 0, *cap);
+        }
+        *buf_len = 0;
+        *cursor = 0;
+        let next = self.bump_epoch();
+        if let LedgerPayload::OsMemRegion { epoch, .. } = &mut self.entries[idx].payload {
+            *epoch = next;
+        }
+        next as i32
+    }
+
+    fn op_mem_view_check(&mut self, handle: i32, epoch: i32, off: i32, len: i32) -> i32 {
+        let payload = match self.region_at_epoch(handle, epoch) {
+            Ok(p) => p,
+            Err(err) => return err,
+        };
+        let LedgerPayload::OsMemRegion {
+            logical_len: cap, ..
+        } = payload
+        else {
+            return ERR_WRONG_ORIGIN;
+        };
+        if Self::range_in_bounds(*cap, off, len) {
+            0
+        } else {
+            ERR_INVALID_BOUNDS
+        }
+    }
+
+    fn op_mem_view_read_u8(&mut self, handle: i32, epoch: i32, off: i32) -> i32 {
+        let payload = match self.region_at_epoch(handle, epoch) {
+            Ok(p) => p,
+            Err(err) => return err,
+        };
+        let LedgerPayload::OsMemRegion {
+            base,
+            logical_len: cap,
+            ..
+        } = payload
+        else {
+            return ERR_WRONG_ORIGIN;
+        };
+        if off < 0 || off as usize >= *cap {
+            return ERR_INVALID_BOUNDS;
+        }
+        // SAFETY: the region is mapped for `cap` bytes and `off < cap`.
+        unsafe { core::ptr::read(base.add(off as usize)) as i32 }
+    }
+
+    fn op_mem_view_write_u8(&mut self, handle: i32, epoch: i32, off: i32, byte: i32) -> i32 {
+        if !(0..=255).contains(&byte) {
+            return ERR_INVALID_VALUE;
+        }
+        let payload = match self.region_at_epoch(handle, epoch) {
+            Ok(p) => p,
+            Err(err) => return err,
+        };
+        let LedgerPayload::OsMemRegion {
+            base,
+            logical_len: cap,
+            ..
+        } = payload
+        else {
+            return ERR_WRONG_ORIGIN;
+        };
+        if off < 0 || off as usize >= *cap {
+            return ERR_INVALID_BOUNDS;
+        }
+        // SAFETY: the region is mapped for `cap` bytes and `off < cap`.
+        unsafe {
+            core::ptr::write(base.add(off as usize), byte as u8);
+        }
+        0
     }
 
     // -----------------------------------------------------------------------
@@ -7628,5 +8054,211 @@ fn as_str_bytes<'a>(v: &'a Value) -> Result<&'a [u8], HostError> {
             "platform op expected str, got {}",
             other.type_name()
         ))),
+    }
+}
+
+/// PLAN-1147 T-03: the byte-buffer ledger contract, exercised on the ledger
+/// itself (no Auto program): named classes, generation checks and the
+/// "rejected access touches no byte" rule.
+#[cfg(all(test, windows))]
+mod plan1147_ledger_tests {
+    use super::*;
+    use crate::contract::Value;
+
+    fn ledger() -> PlatformResourceLedger {
+        PlatformResourceLedger::new(7, &[CAP_MEM.to_string(), CAP_STDOUT.to_string()])
+    }
+
+    fn call(
+        l: &mut PlatformResourceLedger,
+        b: &mut dyn PlatformIoBackend,
+        symbol: &str,
+        args: &[i32],
+    ) -> i32 {
+        let spec = lookup_symbol(symbol).expect("platform symbol");
+        let vals: Vec<Value> = args.iter().map(|v| Value::I32(*v)).collect();
+        l.dispatch(b, spec, &vals, &CancelFlag::new(false))
+            .expect("ledger dispatch")
+    }
+
+    const ALLOC: &str = "auto.platform.mem.alloc.v1";
+    const FREE: &str = "auto.platform.mem.free.v1";
+    const STAT: &str = "auto.platform.mem.buf_stat.v1";
+    const SET_LEN: &str = "auto.platform.mem.buf_set_len.v1";
+    const SET_POS: &str = "auto.platform.mem.buf_set_pos.v1";
+    const EPOCH: &str = "auto.platform.mem.buf_epoch.v1";
+    const RESET: &str = "auto.platform.mem.buf_reset.v1";
+    const CHECK: &str = "auto.platform.mem.view_check.v1";
+    const READ: &str = "auto.platform.mem.view_read_u8.v1";
+    const WRITE: &str = "auto.platform.mem.view_write_u8.v1";
+
+    #[test]
+    fn plan1147_ledger_empty_buffer_bounds_and_value_domain() {
+        let mut l = ledger();
+        let mut b = Win32PlatformIo::default();
+        assert_eq!(call(&mut l, &mut b, ALLOC, &[0]), ERR_INVALID_BOUNDS);
+        let h = call(&mut l, &mut b, ALLOC, &[16]);
+        assert!(h > 0);
+        let e = call(&mut l, &mut b, EPOCH, &[h]);
+        assert!(e >= 1);
+        assert_eq!(call(&mut l, &mut b, STAT, &[h, 0]), 16);
+        assert_eq!(call(&mut l, &mut b, STAT, &[h, 1]), 0);
+        assert_eq!(call(&mut l, &mut b, STAT, &[h, 2]), 0);
+        assert_eq!(call(&mut l, &mut b, READ, &[h, e, 0]), 0);
+        assert_eq!(call(&mut l, &mut b, READ, &[h, e, 15]), 0);
+        // bounds: [14, 16) and the empty range at 16 are in, [15, 17) is out
+        assert_eq!(call(&mut l, &mut b, CHECK, &[h, e, 14, 2]), 0);
+        assert_eq!(call(&mut l, &mut b, CHECK, &[h, e, 16, 0]), 0);
+        assert_eq!(
+            call(&mut l, &mut b, CHECK, &[h, e, 15, 2]),
+            ERR_INVALID_BOUNDS
+        );
+        assert_eq!(
+            call(&mut l, &mut b, CHECK, &[h, e, -1, 0]),
+            ERR_INVALID_BOUNDS
+        );
+        assert_eq!(
+            call(&mut l, &mut b, WRITE, &[h, e, 16, 1]),
+            ERR_INVALID_BOUNDS
+        );
+        assert_eq!(call(&mut l, &mut b, READ, &[h, e, 16]), ERR_INVALID_BOUNDS);
+        // the byte domain is named before the offset, and nothing is stored
+        assert_eq!(
+            call(&mut l, &mut b, WRITE, &[h, e, 0, 256]),
+            ERR_INVALID_VALUE
+        );
+        assert_eq!(
+            call(&mut l, &mut b, WRITE, &[h, e, 16, 300]),
+            ERR_INVALID_VALUE
+        );
+        assert_eq!(call(&mut l, &mut b, READ, &[h, e, 0]), 0);
+        // NUL and 0xFF are ordinary bytes
+        assert_eq!(call(&mut l, &mut b, WRITE, &[h, e, 3, 0]), 0);
+        assert_eq!(call(&mut l, &mut b, WRITE, &[h, e, 4, 255]), 0);
+        assert_eq!(call(&mut l, &mut b, READ, &[h, e, 4]), 255);
+        // length / cursor domain
+        assert_eq!(call(&mut l, &mut b, SET_LEN, &[h, 17]), ERR_INVALID_BOUNDS);
+        assert_eq!(call(&mut l, &mut b, SET_POS, &[h, 1]), ERR_INVALID_BOUNDS);
+        assert_eq!(call(&mut l, &mut b, STAT, &[h, 3]), ERR_INVALID_VALUE);
+        assert_eq!(call(&mut l, &mut b, SET_LEN, &[h, 5]), 0);
+        assert_eq!(call(&mut l, &mut b, SET_POS, &[h, 5]), 0);
+        assert_eq!(call(&mut l, &mut b, SET_POS, &[h, 6]), ERR_INVALID_BOUNDS);
+        // a shrink zeroes exactly the vacated tail [2, 5)
+        assert_eq!(call(&mut l, &mut b, WRITE, &[h, e, 6, 9]), 0);
+        assert_eq!(call(&mut l, &mut b, SET_LEN, &[h, 2]), 0);
+        assert_eq!(call(&mut l, &mut b, STAT, &[h, 2]), 2);
+        assert_eq!(call(&mut l, &mut b, SET_LEN, &[h, 5]), 0);
+        assert_eq!(call(&mut l, &mut b, READ, &[h, e, 4]), 0);
+        assert_eq!(call(&mut l, &mut b, READ, &[h, e, 6]), 9);
+        assert_eq!(call(&mut l, &mut b, FREE, &[h]), 0);
+    }
+
+    #[test]
+    fn plan1147_ledger_reset_bumps_the_generation_and_refuses_old_ranges() {
+        let mut l = ledger();
+        let mut b = Win32PlatformIo::default();
+        let h = call(&mut l, &mut b, ALLOC, &[16]);
+        let e1 = call(&mut l, &mut b, EPOCH, &[h]);
+        assert_eq!(call(&mut l, &mut b, WRITE, &[h, e1, 2, 77]), 0);
+        assert_eq!(call(&mut l, &mut b, SET_LEN, &[h, 4]), 0);
+        let e2 = call(&mut l, &mut b, RESET, &[h]);
+        assert!(e2 >= 1 && e2 != e1, "reset returns a fresh epoch: {e2}");
+        // the SAME handle is a fresh, empty buffer under the new generation
+        assert_eq!(call(&mut l, &mut b, EPOCH, &[h]), e2);
+        assert_eq!(call(&mut l, &mut b, STAT, &[h, 1]), 0);
+        assert_eq!(call(&mut l, &mut b, STAT, &[h, 2]), 0);
+        assert_eq!(call(&mut l, &mut b, READ, &[h, e2, 2]), 0);
+        // every access of the old generation is refused by name
+        assert_eq!(call(&mut l, &mut b, CHECK, &[h, e1, 0, 4]), ERR_STALE);
+        assert_eq!(call(&mut l, &mut b, READ, &[h, e1, 0]), ERR_STALE);
+        assert_eq!(call(&mut l, &mut b, WRITE, &[h, e1, 0, 5]), ERR_STALE);
+        assert_eq!(call(&mut l, &mut b, CHECK, &[h, 0, 0, 0]), ERR_STALE);
+        assert_eq!(call(&mut l, &mut b, CHECK, &[h, -7, 0, 0]), ERR_STALE);
+        assert_eq!(call(&mut l, &mut b, READ, &[h, e2, 0]), 0);
+        // and the new generation is writable again
+        assert_eq!(call(&mut l, &mut b, WRITE, &[h, e2, 0, 1]), 0);
+        assert_eq!(call(&mut l, &mut b, READ, &[h, e2, 0]), 1);
+        assert_eq!(call(&mut l, &mut b, FREE, &[h]), 0);
+    }
+
+    #[test]
+    fn plan1147_ledger_epoch_is_session_wide_so_a_range_of_a_is_stale_on_b() {
+        let mut l = ledger();
+        let mut b = Win32PlatformIo::default();
+        let a = call(&mut l, &mut b, ALLOC, &[8]);
+        let bb = call(&mut l, &mut b, ALLOC, &[8]);
+        let ea = call(&mut l, &mut b, EPOCH, &[a]);
+        let eb = call(&mut l, &mut b, EPOCH, &[bb]);
+        assert_ne!(ea, eb, "two live buffers never share a generation");
+        assert_eq!(call(&mut l, &mut b, WRITE, &[bb, eb, 0, 5]), 0);
+        // a range of A handed to B (or a forged epoch) is refused
+        assert_eq!(call(&mut l, &mut b, CHECK, &[bb, ea, 0, 0]), ERR_STALE);
+        assert_eq!(call(&mut l, &mut b, READ, &[bb, ea, 0]), ERR_STALE);
+        assert_eq!(call(&mut l, &mut b, WRITE, &[bb, ea, 0, 9]), ERR_STALE);
+        // a forged epoch (not B's own consecutive one) is refused too
+        assert_eq!(call(&mut l, &mut b, WRITE, &[bb, eb + 1, 0, 9]), ERR_STALE);
+        assert_eq!(call(&mut l, &mut b, READ, &[bb, eb, 0]), 5);
+    }
+
+    #[test]
+    fn plan1147_ledger_release_double_release_and_reallocation() {
+        let mut l = ledger();
+        let mut b = Win32PlatformIo::default();
+        let h = call(&mut l, &mut b, ALLOC, &[8]);
+        let e = call(&mut l, &mut b, EPOCH, &[h]);
+        assert_eq!(call(&mut l, &mut b, FREE, &[h]), 0);
+        // use after free and a second free are "already released"
+        assert_eq!(call(&mut l, &mut b, FREE, &[h]), ERR_ALREADY_RELEASED);
+        assert_eq!(call(&mut l, &mut b, EPOCH, &[h]), ERR_ALREADY_RELEASED);
+        assert_eq!(call(&mut l, &mut b, STAT, &[h, 0]), ERR_ALREADY_RELEASED);
+        assert_eq!(call(&mut l, &mut b, SET_LEN, &[h, 1]), ERR_ALREADY_RELEASED);
+        assert_eq!(
+            call(&mut l, &mut b, CHECK, &[h, e, 0, 0]),
+            ERR_ALREADY_RELEASED
+        );
+        assert_eq!(call(&mut l, &mut b, READ, &[h, e, 0]), ERR_ALREADY_RELEASED);
+        assert_eq!(
+            call(&mut l, &mut b, WRITE, &[h, e, 0, 1]),
+            ERR_ALREADY_RELEASED
+        );
+        assert_eq!(call(&mut l, &mut b, RESET, &[h]), ERR_ALREADY_RELEASED);
+        // a buffer allocated afterwards is another generation: the old
+        // range is stale against it and its bytes are its own
+        let h2 = call(&mut l, &mut b, ALLOC, &[8]);
+        let e2 = call(&mut l, &mut b, EPOCH, &[h2]);
+        assert_ne!(e2, e);
+        assert_eq!(call(&mut l, &mut b, CHECK, &[h2, e, 0, 0]), ERR_STALE);
+        assert_eq!(call(&mut l, &mut b, WRITE, &[h2, e, 0, 1]), ERR_STALE);
+        assert_eq!(call(&mut l, &mut b, READ, &[h2, e2, 0]), 0);
+    }
+
+    #[test]
+    fn plan1147_ledger_foreign_origin_and_unknown_handles() {
+        let mut l = ledger();
+        let mut b = Win32PlatformIo::default();
+        let out = call(&mut l, &mut b, "auto.platform.io.stdout.v1", &[]);
+        assert!(out > 0);
+        // a stream handle is a foreign instance for every buffer entry point
+        assert_eq!(call(&mut l, &mut b, STAT, &[out, 0]), ERR_WRONG_ORIGIN);
+        assert_eq!(call(&mut l, &mut b, EPOCH, &[out]), ERR_WRONG_ORIGIN);
+        assert_eq!(call(&mut l, &mut b, SET_LEN, &[out, 1]), ERR_WRONG_ORIGIN);
+        assert_eq!(
+            call(&mut l, &mut b, CHECK, &[out, 1, 0, 0]),
+            ERR_WRONG_ORIGIN
+        );
+        assert_eq!(call(&mut l, &mut b, READ, &[out, 1, 0]), ERR_WRONG_ORIGIN);
+        assert_eq!(
+            call(&mut l, &mut b, WRITE, &[out, 1, 0, 1]),
+            ERR_WRONG_ORIGIN
+        );
+        assert_eq!(call(&mut l, &mut b, RESET, &[out]), ERR_WRONG_ORIGIN);
+        // `free` refuses it, so the stream stays open
+        assert_eq!(call(&mut l, &mut b, FREE, &[out]), ERR_WRONG_ORIGIN);
+        assert!(call(&mut l, &mut b, "auto.platform.io.stdout.v1", &[]) > 0);
+        // numbers that are no handle at all
+        for bad in [0, -5, 999_999] {
+            assert_eq!(call(&mut l, &mut b, STAT, &[bad, 0]), ERR_INVALID_HANDLE);
+            assert_eq!(call(&mut l, &mut b, FREE, &[bad]), ERR_INVALID_HANDLE);
+        }
     }
 }

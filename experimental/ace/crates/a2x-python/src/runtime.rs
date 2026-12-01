@@ -300,6 +300,14 @@ class _RuntimeLedger:
         # PLAN-1041 platform-op state: conversion buffers + last raw error.
         self.pio_bufs = {}
         self.pio_next = 1000
+        # PLAN-1147 T-03: byte-buffer state per buffer id (generation,
+        # logical length, cursor) and the released-id set.
+        self.pio_epoch = {}
+        self.pio_len = {}
+        self.pio_pos = {}
+        self.pio_released = set()
+        # the session-wide generation counter (one counter for every buffer)
+        self.pio_epoch_next = 1
         self.pio_last_error = 0
         # PLAN-973 system-resource state: files/dirs/procs/clock-hi.
         self.sys_next = 2000
@@ -837,6 +845,15 @@ PORT_SPECS = {
     "mem.write_u8": (1, ("View", "View", "View"), "int"),
     "mem.read_u8": (1, ("View", "View"), "int"),
     "mem.free": (1, ("View",), "int"),
+    # PLAN-1147 T-03: byte-buffer state / generation-checked ranges.
+    "mem.buf_stat": (1, ("View", "View"), "int"),
+    "mem.buf_set_len": (1, ("View", "View"), "int"),
+    "mem.buf_set_pos": (1, ("View", "View"), "int"),
+    "mem.buf_epoch": (1, ("View",), "int"),
+    "mem.buf_reset": (1, ("View",), "int"),
+    "mem.view_check": (1, ("View", "View", "View", "View"), "int"),
+    "mem.view_read_u8": (1, ("View", "View", "View"), "int"),
+    "mem.view_write_u8": (1, ("View", "View", "View", "View"), "int"),
     # PLAN-973 system-resource families (python target runtime)
     "file.open_w16": (1, ("View", "View", "View", "View"), "int"),
     "file.open_bytes": (1, ("View", "View"), "int"),
@@ -976,6 +993,12 @@ def a2x_port_call(op_id: str, sem_ver: int, modes: tuple, dep_sha: str, *args, s
         _RT.pio_next += 1
         bid = _RT.pio_next
         _RT.pio_bufs[bid] = bytearray(n)
+        # PLAN-1147 T-03: a fresh buffer takes the next session-wide
+        # generation and starts empty.
+        _RT.pio_epoch[bid] = _RT.pio_epoch_next
+        _RT.pio_epoch_next = 2 if _RT.pio_epoch_next >= 2147483647 else _RT.pio_epoch_next + 1
+        _RT.pio_len[bid] = 0
+        _RT.pio_pos[bid] = 0
         return bid
     if op_id == "mem.write_u8":
         b = a2x_i32(args[0])
@@ -990,10 +1013,110 @@ def a2x_port_call(op_id: str, sem_ver: int, modes: tuple, dep_sha: str, *args, s
         return 0
     if op_id == "mem.free":
         b = a2x_i32(args[0])
+        # PLAN-1147 T-03: a live sys handle is a foreign instance (-3)
+        if b not in _RT.pio_bufs and (b in _RT.sys_files or b in _RT.sys_dirs or b in _RT.sys_procs):
+            return -3
         if _RT.pio_bufs.pop(b, None) is None:
+            # PLAN-1147 T-03: a second release names "already released" (-6,
+            # the AV ledger's class) instead of a never-seen handle.
+            if b in _RT.pio_released:
+                return -6
             return -2
+        _RT.pio_released.add(b)
+        _RT.pio_len.pop(b, None)
+        _RT.pio_pos.pop(b, None)
         return 0
 
+
+    # ---- PLAN-1147 T-03: byte-buffer state + generation-checked ranges ----
+    # Mirrors the AV ledger contract (av-core platform_io.rs): a buffer is a
+    # region id plus (epoch, len, cursor) with a SESSION-wide epoch counter;
+    # a range is (handle, epoch, off,
+    # len) re-checked on every access in the order -2 invalid handle, -6
+    # already released, -12 stale, -4 bounds, -7 value. A rejected access
+    # touches no byte.
+    def _pio_buf_named(b):
+        if b in _RT.pio_bufs:
+            return b
+        # a live sys handle (file/dir/process) is a foreign instance (-3)
+        if b in _RT.sys_files or b in _RT.sys_dirs or b in _RT.sys_procs:
+            return -3
+        return -6 if b in _RT.pio_released else -2
+
+    if op_id == "mem.buf_stat":
+        i = _pio_buf_named(a2x_i32(args[0]))
+        if i < 0:
+            return i
+        what = a2x_i32(args[1])
+        if what == 0:
+            return len(_RT.pio_bufs[i])
+        if what == 1:
+            return _RT.pio_len.get(i, 0)
+        if what == 2:
+            return _RT.pio_pos.get(i, 0)
+        return -7
+    if op_id == "mem.buf_set_len":
+        i = _pio_buf_named(a2x_i32(args[0]))
+        if i < 0:
+            return i
+        n = a2x_i32(args[1])
+        if n < 0 or n > len(_RT.pio_bufs[i]):
+            return -4
+        # a shrink zeroes the vacated tail so a later re-growth sees zeros
+        buf = _RT.pio_bufs[i]
+        old = _RT.pio_len.get(i, 0)
+        if n < old:
+            buf[n:old] = bytes(old - n)
+        _RT.pio_len[i] = n
+        if _RT.pio_pos.get(i, 0) > n:
+            _RT.pio_pos[i] = n
+        return 0
+    if op_id == "mem.buf_set_pos":
+        i = _pio_buf_named(a2x_i32(args[0]))
+        if i < 0:
+            return i
+        pos = a2x_i32(args[1])
+        if pos < 0 or pos > _RT.pio_len.get(i, 0):
+            return -4
+        _RT.pio_pos[i] = pos
+        return 0
+    if op_id == "mem.buf_epoch":
+        i = _pio_buf_named(a2x_i32(args[0]))
+        if i < 0:
+            return i
+        return _RT.pio_epoch.get(i, 0)
+    if op_id == "mem.buf_reset":
+        i = _pio_buf_named(a2x_i32(args[0]))
+        if i < 0:
+            return i
+        _RT.pio_bufs[i][:] = bytes(len(_RT.pio_bufs[i]))
+        _RT.pio_len[i] = 0
+        _RT.pio_pos[i] = 0
+        e = _RT.pio_epoch_next
+        _RT.pio_epoch_next = 2 if _RT.pio_epoch_next >= 2147483647 else _RT.pio_epoch_next + 1
+        _RT.pio_epoch[i] = e
+        return e
+    if op_id in ("mem.view_check", "mem.view_read_u8", "mem.view_write_u8"):
+        i = _pio_buf_named(a2x_i32(args[0]))
+        if i < 0:
+            return i
+        if op_id == "mem.view_write_u8" and not 0 <= a2x_i32(args[3]) <= 255:
+            return -7
+        if a2x_i32(args[1]) != _RT.pio_epoch.get(i, 0):
+            return -12
+        cap = len(_RT.pio_bufs[i])
+        off = a2x_i32(args[2])
+        if op_id == "mem.view_check":
+            n = a2x_i32(args[3])
+            if off < 0 or n < 0 or off + n > cap:
+                return -4
+            return 0
+        if off < 0 or off >= cap:
+            return -4
+        if op_id == "mem.view_read_u8":
+            return _RT.pio_bufs[i][off]
+        _RT.pio_bufs[i][off] = a2x_i32(args[3])
+        return 0
 
     # ---- PLAN-973 system-resource ports (python target runtime) --------
     if op_id == "io.stdin":
