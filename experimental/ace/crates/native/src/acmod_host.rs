@@ -201,7 +201,9 @@ impl HostTable {
 pub struct Profile {
     /// Catalog ids of the services the module's code touches, ascending.
     pub services: Vec<u32>,
-    /// Export symbols of the functions that can reach a pending call.
+    /// The functions that can reach a pending call, each under every name
+    /// a call site can import it by: the export symbol (`ac8.<axis>.<name>`)
+    /// and the link name (`fn:<name>`).
     pub suspend_symbols: BTreeSet<String>,
 }
 
@@ -290,6 +292,17 @@ pub fn profile(module: &MirModule) -> Profile {
             }
         }
     }
+    // The call sites of a split unit import a callee by its link name.
+    let by_name: Vec<(String, String)> = module
+        .funcs
+        .iter()
+        .map(|f| (name_of(module.funcs.iter().position(|g| std::ptr::eq(g, f)).unwrap_or(0)), f.name.clone()))
+        .collect();
+    for (symbol, name) in by_name {
+        if suspend.contains(&symbol) {
+            suspend.insert(format!("fn:{name}"));
+        }
+    }
     Profile {
         services: services.into_iter().collect(),
         suspend_symbols: suspend,
@@ -299,12 +312,18 @@ pub fn profile(module: &MirModule) -> Profile {
 thread_local! {
     // The root build sets it for the duration of unit emission: the
     // lowering of one function-unit cannot see the other units.
-    static CONTEXT: std::cell::RefCell<Option<Profile>> = const { std::cell::RefCell::new(None) };
+    static CONTEXT: std::cell::RefCell<Option<(Profile, u32)>> =
+        const { std::cell::RefCell::new(None) };
 }
 
 /// Run `f` with `profile` as the host context of the stateful lowering.
-pub fn with_context<R>(profile: &Profile, f: impl FnOnce() -> R) -> R {
-    CONTEXT.with(|c| c.replace(Some(profile.clone())));
+///
+/// `host_off` is the host region's offset in the MODULE's root layout (0
+/// when the module has no table). The lowering of one function-unit must
+/// not derive it from the unit: a unit holds one function, so its queue
+/// capacity — and everything placed after the queue — can differ.
+pub fn with_context<R>(profile: &Profile, host_off: u32, f: impl FnOnce() -> R) -> R {
+    CONTEXT.with(|c| c.replace(Some((profile.clone(), host_off))));
     let out = f();
     CONTEXT.with(|c| c.borrow_mut().take());
     out
@@ -316,11 +335,17 @@ pub fn symbol_suspends(symbol: &str) -> bool {
     CONTEXT.with(|c| {
         c.borrow()
             .as_ref()
-            .is_some_and(|p| p.suspend_symbols.contains(symbol))
+            .is_some_and(|(p, _)| p.suspend_symbols.contains(symbol))
     })
 }
 
 /// Whether the current context carries a host table at all.
 pub fn host_present() -> bool {
-    CONTEXT.with(|c| c.borrow().as_ref().is_some_and(Profile::uses_host))
+    CONTEXT.with(|c| c.borrow().as_ref().is_some_and(|(p, _)| p.uses_host()))
+}
+
+/// The host region's offset in the module's root layout under the current
+/// context (`None` outside a root build).
+pub fn host_offset() -> Option<u32> {
+    CONTEXT.with(|c| c.borrow().as_ref().map(|(_, offset)| *offset))
 }

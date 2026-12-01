@@ -89,6 +89,36 @@ node InitHttp {
 }
 "#;
 
+/// Two client shapes of the `back.api` family. `code` is a deferred (`~T`)
+/// function the handler awaits — the callee answers an `int`, so its
+/// suspension travels as the status word. `title` is a plain text-returning
+/// helper (no status channel): its suspension travels through the root
+/// flag, and the caller must not adopt the zero value.
+const AWAIT: &str = r#"
+pub fn code() ~int {
+    let wire = Http.get("auto:back:/code")
+    return wire.len()
+}
+
+pub fn title() Str {
+    return Http.get("auto:back:/title")
+}
+
+widget AwaitProbe {
+    msg { Load, Double, Plain }
+    model {
+        var n int = 0
+        var s str = ""
+    }
+    view { col { text "await" } }
+    on {
+        .Load -> { .n = code().await }
+        .Double -> { .n = code().await + code().await }
+        .Plain -> { .s = title() }
+    }
+}
+"#;
+
 fn libs() -> Option<(String, String)> {
     let text = std::env::var("ACE_TEXT_RUNTIME_LIB").ok()?;
     let collections = std::env::var("ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB").ok()?;
@@ -560,4 +590,71 @@ fn a_module_without_host_services_is_unchanged() {
     assert_eq!(lane.call("Go"), 0);
     assert_eq!(lane.read_int("n"), 1);
     assert!(with_host(|h| h.calls.is_empty()));
+}
+
+/// An explicit `await` of a deferred client and a call into a text-returning
+/// helper: both suspend through the callee, the caller adopts nothing, and
+/// each replay commits.
+#[test]
+fn an_await_and_a_text_helper_suspend_through_the_callee() {
+    if skip_if_unprepared() {
+        return;
+    }
+    let mut lane = Lane::built(AWAIT, "await");
+    let services: Vec<&str> = lane
+        .receipt
+        .host
+        .as_ref()
+        .expect("host binding")
+        .services
+        .iter()
+        .map(|s| s.symbol.as_str())
+        .collect();
+    assert_eq!(services, ["auto.http.get.v1"]);
+    assert_eq!(lane.init(), 0);
+    assert_eq!(lane.bind(), 0);
+    let get = acmod_host::service_id("auto.http.get.v1").unwrap();
+
+    // The awaited deferred client.
+    assert_eq!(lane.call("Load"), acmod_host::SUSPENDED);
+    assert_eq!(lane.read_int("n"), 0, "nothing adopted while pending");
+    with_host(|h| {
+        h.journal.insert((1, 1), 0);
+        h.results.insert((1, 1), "12345".to_string());
+    });
+    assert_eq!(lane.call("Load"), 0, "the replay commits");
+    assert_eq!(lane.read_int("n"), 5, "the awaited value reached the handler");
+
+    // Two awaits in one expression: two sequence numbers, two suspensions.
+    assert_eq!(lane.call("Double"), acmod_host::SUSPENDED);
+    with_host(|h| {
+        h.journal.insert((2, 1), 0);
+        h.results.insert((2, 1), "a".to_string());
+    });
+    assert_eq!(lane.call("Double"), acmod_host::SUSPENDED, "the second await is new");
+    assert_eq!(lane.read_int("n"), 5, "still the last committed value");
+    with_host(|h| {
+        h.journal.insert((2, 2), 0);
+        h.results.insert((2, 2), "cde".to_string());
+    });
+    assert_eq!(lane.call("Double"), 0);
+    assert_eq!(lane.read_int("n"), 4, "1 + 3 from the two awaited values");
+    let issued = with_host(|h| h.calls.len());
+    assert_eq!(
+        with_host(|h| h.calls.iter().all(|(service, _, _)| *service == get)),
+        true
+    );
+    // Load: 2 (pending, replayed); Double: 1 + 2 + 2 across three attempts.
+    assert_eq!(issued, 7, "every call of every attempt asks the journal");
+
+    // The text-returning helper has no status channel: the flag carries
+    // the suspension and the handler adopts nothing.
+    assert_eq!(lane.call("Plain"), acmod_host::SUSPENDED);
+    assert_eq!(lane.read_str("s"), "", "the helper's zero value was not adopted");
+    with_host(|h| {
+        h.journal.insert((3, 1), 0);
+        h.results.insert((3, 1), "title".to_string());
+    });
+    assert_eq!(lane.call("Plain"), 0);
+    assert_eq!(lane.read_str("s"), "title");
 }

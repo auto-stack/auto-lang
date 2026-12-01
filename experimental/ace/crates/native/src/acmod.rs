@@ -689,7 +689,7 @@ fn build_root_from_program(
         .map_err(|e| MnError::Unsupported("component-units", e))?;
     let mut objects: Vec<ObjectInput> = Vec::with_capacity(units.len() + 3);
     // PLAN-1172: the units share one host context while they lower.
-    let emitted_units = crate::acmod_host::with_context(&host, || {
+    let emitted_units = crate::acmod_host::with_context(&host, root_layout.host_off, || {
         units
             .iter()
             .map(emit::emit_program_unit_stateful)
@@ -741,7 +741,7 @@ fn build_root_from_program(
         let thunk = crate::acmod_thunk::text_thunk_symbol(entry.ordinal);
         // Nothing replays a text leaf: it may not suspend.
         entry_host(&module, &host, &root_layout, &entry.def_id, entry.kind)?;
-        let bytes = crate::acmod_host::with_context(&host, || {
+        let bytes = crate::acmod_host::with_context(&host, root_layout.host_off, || {
             crate::acmod_thunk::emit_text_thunk_coff_stateful(
                 &module,
                 &entry.def_id,

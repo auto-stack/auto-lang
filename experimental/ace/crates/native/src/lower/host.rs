@@ -35,12 +35,12 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         let state = self
             .state
             .ok_or_else(|| "host service call without a state root".to_string())?;
-        let layout = crate::acmod_state::layout(self.unit)
-            .map_err(|e| format!("state-root layout: {e}"))?;
-        if layout.host_off == 0 {
-            return Err("ac.host.no-table: the module declares no host service".to_string());
-        }
-        Ok(self.fb.ins().iadd_imm(state, i64::from(layout.host_off)))
+        // The region's offset comes from the root build (the MODULE's
+        // layout), never from this unit's.
+        let offset = crate::acmod_host::host_offset().ok_or_else(|| {
+            "ac.host.no-table: the module declares no host service".to_string()
+        })?;
+        Ok(self.fb.ins().iadd_imm(state, i64::from(offset)))
     }
 
     /// Leave through the suspend exit: the attempt is marked in the root
@@ -77,18 +77,16 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         if self.mode != LowerMode::Stateful || self.state.is_none() {
             return Ok(());
         }
-        let layout = crate::acmod_state::layout(self.unit)
-            .map_err(|e| format!("state-root layout: {e}"))?;
-        if layout.host_off == 0 {
+        let Some(offset) = crate::acmod_host::host_offset() else {
             return Ok(());
-        }
+        };
         let flags = MemFlags::new();
         let at = self
             .fb
             .ins()
             .iadd_imm(
             self.state.unwrap(),
-            i64::from(layout.host_off) + i64::from(HOST_FLAGS_OFF),
+            i64::from(offset) + i64::from(HOST_FLAGS_OFF),
         );
         let word = self.fb.ins().load(types::I32, flags, at, 0);
         let bit = self.fb.ins().band_imm(word, i64::from(HOST_FLAG_SUSPEND));
@@ -147,13 +145,14 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         let state = self
             .state
             .ok_or_else(|| "host service call without a state root".to_string())?;
-        let layout = crate::acmod_state::layout(self.unit)
-            .map_err(|e| format!("state-root layout: {e}"))?;
+        let host_offset = crate::acmod_host::host_offset().ok_or_else(|| {
+            "ac.host.no-table: the module declares no host service".to_string()
+        })?;
         if args.len() > 4 {
             return Err(format!("ac.host.frame: `{}` takes at most four arguments", spec.symbol));
         }
         let flags = MemFlags::new();
-        let host_region = self.fb.ins().iadd_imm(state, i64::from(layout.host_off));
+        let host_region = self.fb.ins().iadd_imm(state, i64::from(host_offset));
 
         // The bound table, or the named unbound failure.
         let table = self
