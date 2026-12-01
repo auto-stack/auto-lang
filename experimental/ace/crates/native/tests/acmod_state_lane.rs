@@ -144,6 +144,7 @@ widget RecordCopy {
         var kept_name str = ""
         var after_name str = ""
         var first_count int = 0
+        var second_name str = ""
     }
     view {
         col {
@@ -153,15 +154,15 @@ widget RecordCopy {
     on {
         .Fill -> {
             .rows.push(Item { name: "alpha", count: 1 })
+            .rows.push(Item { name: "beta", count: 2 })
         }
         .Dup -> {
-            var one Item = Item { name: "gamma", count: 3 }
-            let two Item = one.clone()
-            .rows.push(one)
-            .kept_name = two.name
-            .first_count = two.count
-            let gone Item = .rows.remove(1)
-            .after_name = two.name
+            let one Item = .rows[0].clone()
+            .kept_name = one.name
+            .first_count = one.count
+            let gone Item = .rows.remove(0)
+            .after_name = one.name
+            .second_name = .rows[0].clone().name
         }
     }
 }
@@ -551,17 +552,13 @@ fn a_record_cell_round_trips_and_rolls_back() {
     );
 }
 
-/// PLAN-1177 V-01: `row.clone()` on the stateful lane materializes an
-/// independent deep copy. The source is moved into a list cell and that
-/// element is later removed (freeing its text); the copy still reads its own
-/// text, so an aliasing clone would fail here.
-///
-/// The *list-element* spelling (`rows[i].clone()`) is accepted by the front
-/// door (core test) but its stateful read path still returns the element Cell
-/// image into a record slot — the typed record element-read bridge is
-/// D-1177-03.
+/// PLAN-1177 V-01: `rows[i].clone()` on the stateful lane materializes an
+/// independent deep copy of the whole-element record view. The source element
+/// is later removed (freeing its text); the copy still reads its own text and
+/// the next element keeps its order and value, so an aliasing clone would
+/// fail here.
 #[test]
-fn a_record_clone_binds_as_an_independent_copy() {
+fn a_whole_element_record_view_clone_is_an_independent_copy() {
     let lane = Lane::build(RECORD_COPY, "record_copy");
     let init = lane.entry("init", None);
     let fill = lane.entry("handler", Some("Fill"));
@@ -572,14 +569,20 @@ fn a_record_clone_binds_as_an_independent_copy() {
     let kept_name = lane.ordinal("kept_name");
     let after_name = lane.ordinal("after_name");
     let first_count = lane.ordinal("first_count");
+    let second_name = lane.ordinal("second_name");
     assert_eq!(lane.call(&dup, &mut a), 0);
-    assert_eq!(lane.read(kept_name, &mut a, 64).unwrap(), b"gamma");
+    assert_eq!(lane.read(kept_name, &mut a, 64).unwrap(), b"alpha");
     assert_eq!(
         lane.read(after_name, &mut a, 64).unwrap(),
-        b"gamma",
-        "the copy still reads its own text after the moved source element is removed"
+        b"alpha",
+        "the copy still reads its own text after the source element is removed"
     );
-    assert_eq!(lane.read_int(first_count, &mut a), 3);
+    assert_eq!(lane.read_int(first_count, &mut a), 1);
+    assert_eq!(
+        lane.read(second_name, &mut a, 64).unwrap(),
+        b"beta",
+        "the surviving element keeps its order and value"
+    );
     assert_eq!(lane.release(&mut a), 0);
 }
 

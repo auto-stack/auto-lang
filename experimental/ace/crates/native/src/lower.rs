@@ -6676,6 +6676,19 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 Ok(())
             }
             SlotRep::Agg { .. } => {
+                // PLAN-1177: a TYPED record destination unpacks the record
+                // node field by field (owned text cloned, scalars copied,
+                // nested records/lists followed). Copying the Cell image
+                // into a record slot was the pre-1177 behavior and only
+                // suits list/Dyn destinations.
+                let ty = self.slot_ty(dst);
+                if matches!(self.mir_type(ty)?, MirType::Record(_)) {
+                    let to = self.agg_addr(dst)?;
+                    let bits = self.fb.ins().load(types::I64, MemFlags::new(), cell, 0);
+                    self.def_record_node(to, bits, ty)?;
+                    self.drop_cell(cell)?;
+                    return Ok(());
+                }
                 // A list/Dyn destination takes the runtime Cell image as-is
                 // (DynTake transfers the reference; the exit sweep drops it).
                 let to = self.agg_addr(dst)?;
@@ -6684,6 +6697,102 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             }
             _ => Err("PLAN-1167 T-02b: record list elements need the host value model".to_string()),
         }
+    }
+
+    /// PLAN-1177: materialize a RECORD node's fields into the record buffer at
+    /// `dst_addr`. Each field is one `mn_coll_field_get` (a retained Cell);
+    /// owned text is copied out (`mn_coll_str_copy` + `ac_rt_own_from_lit`),
+    /// scalars are copied, nested records recurse on the field's node bits and
+    /// nested lists clone their reference. Every field Cell is released after
+    /// the extraction (the node keeps its own reference).
+    fn def_record_node(&mut self, dst_addr: Value, bits: Value, ty: u32) -> Result<(), String> {
+        let r = match self.mir_type(ty)? {
+            MirType::Record(r) => r.clone(),
+            _ => return Err(format!("record element type {ty} is not a record")),
+        };
+        for (index, field) in r.fields.iter().enumerate() {
+            let off = self.path_offset_of(ty, &[index as u16])? as i32;
+            let field_cell = self.scratch_cell();
+            let field_addr = self.fb.ins().stack_addr(types::I64, field_cell, 0);
+            let at = self.fb.ins().iconst(types::I64, index as i64);
+            let status = self.coll_i32_call(
+                "mn_coll_field_get",
+                &[types::I64, types::I64, types::I64],
+                &[field_addr, bits, at],
+            )?;
+            self.negative_guard(status)?;
+            match self.mir_type(field.ty)?.clone() {
+                MirType::I32
+                | MirType::Bool
+                | MirType::Char
+                | MirType::I8
+                | MirType::U8
+                | MirType::U32
+                | MirType::F32 => {
+                    let w = self.fb.ins().load(types::I32, MemFlags::new(), field_addr, 0);
+                    self.fb.ins().store(MemFlags::trusted(), w, dst_addr, off);
+                }
+                MirType::I64 | MirType::U64 | MirType::F64 => {
+                    let w = self.fb.ins().load(types::I64, MemFlags::new(), field_addr, 0);
+                    self.fb.ins().store(MemFlags::trusted(), w, dst_addr, off);
+                }
+                MirType::Str | MirType::StrView => {
+                    let node = self.fb.ins().load(types::I64, MemFlags::new(), field_addr, 0);
+                    const SCRATCH: u32 = 4096;
+                    let ss = self.fb.create_sized_stack_slot(
+                        cranelift_codegen::ir::StackSlotData::new(
+                            cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
+                            SCRATCH,
+                            3,
+                        ),
+                    );
+                    let buf = self.fb.ins().stack_addr(types::I64, ss, 0);
+                    let cap = self.fb.ins().iconst(types::I32, i64::from(SCRATCH));
+                    let len = self.coll_i32_call(
+                        "mn_coll_str_copy",
+                        &[types::I64, types::I32, types::I64],
+                        &[buf, cap, node],
+                    )?;
+                    self.negative_guard(len)?;
+                    let (p, l) = self.abic_call(
+                        "ac_rt_own_from_lit",
+                        &[types::I64, types::I32],
+                        &[buf, len],
+                    )?;
+                    self.negative_guard(l)?;
+                    self.fb.ins().store(MemFlags::trusted(), p, dst_addr, off);
+                    self.fb.ins().store(MemFlags::trusted(), l, dst_addr, off + 8);
+                }
+                MirType::Record(_) => {
+                    let sub_bits = self.fb.ins().load(types::I64, MemFlags::new(), field_addr, 0);
+                    let sub = self.fb.ins().iadd_imm(dst_addr, i64::from(off));
+                    self.def_record_node(sub, sub_bits, field.ty)?;
+                }
+                MirType::List(_) => {
+                    let sub = self.fb.ins().iadd_imm(dst_addr, i64::from(off));
+                    let r = self.coll_i32_call(
+                        "mn_coll_clone",
+                        &[types::I64, types::I64],
+                        &[sub, field_addr],
+                    )?;
+                    self.negative_guard_reason(r, 24)?;
+                }
+                other => {
+                    return Err(format!(
+                        "record field {index} of {ty} has type {other:?} outside the record element read bridge"
+                    ))
+                }
+            }
+            self.drop_cell(field_addr)?;
+        }
+        Ok(())
+    }
+
+    /// Release one retained runtime Cell (scratch reads hand back `owned=1`).
+    fn drop_cell(&mut self, addr: Value) -> Result<(), String> {
+        let drop = self.rt_ref("mn_coll_drop", &[types::I64], &[])?;
+        self.fb.ins().call(drop, &[addr]);
+        Ok(())
     }
 
     /// Land a scalar element's `bits` word into its slot.

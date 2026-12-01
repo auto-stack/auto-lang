@@ -119,6 +119,7 @@ AGE 面（包面与组件事件面）的整元素记录视图是只读借用。�
 
 证据：`ace-core::plan1177_owned_view_elements`（7 例：显式副本正例、隐式绑定／文字槽／
 return／异型槽负控）；`ace-native::acmod_state_lane` 的
-`a_record_clone_binds_as_an_independent_copy`（真 PE：把源记录移进列表并 `remove` 后，副本
-仍读自己的文本与字段）与两条前门负控。**具名边界**：`rows[i].clone()` 在状态根车道仍受
-记录列表元素读桥缺口影响（`PlaceGet` 把元素 Cell 映像写进记录槽），见 D-1177-03。
+`a_whole_element_record_view_clone_is_an_independent_copy`（真 PE：`.clone()` 后 `remove`
+源元素，副本仍读自己的文本；下一元素仍为 `beta`）与两条前门负控。为让元素视图副本在状态根
+车道成立，元素读桥按目标记录类型逐字段解包记录节点（标量直拷、owned 文本
+`mn_coll_str_copy`＋`ac_rt_own_from_lit`、嵌套记录递归、嵌套列表 `mn_coll_clone`）。
