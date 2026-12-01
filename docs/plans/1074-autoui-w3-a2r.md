@@ -5,7 +5,7 @@ feature_name: AutoUI W3 与公共 A2R 工程宿主链
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-12-01
-plan_revision: 9
+plan_revision: 10
 current_step: 1
 total_steps: 5
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1097, PLAN-1078, PLAN-1168]
@@ -17,6 +17,10 @@ touched_goals: [GOAL-002]
 # [PLAN-1074] AutoUI W3 与公共 A2R 工程宿主链
 
 ## 0. 变更摘要
+
+### 2026-12-01 r10 · W3 验收台账 72/82（Widgets 62/67 ＋ 示例 10/15）
+
+按 1097 `UI-W2-AC` 的正式 82 通分母（15 示例 ＋ 67 Widgets；treeview/filetree 合同排除、code-editor 等 20 页转出）逐页跑 A2R 真窗：**72 通**。Widgets 70 页中 **66 页产出 A2R 模块**、**62 页真窗通过**（4 图表页装载期拒、code-editor/filetree/flow-diagram/treeview 模块期拒）；示例 15 页中 **10 通**。本轮转绿：010-contact-form（loop-expanded 静态文本由宿主权威、A2R 供状态/事件）、menubar（bool FStr display）。余 **10 页**：011 视图 prop 条件/裸标签、012/013 `[]str`/`[]int` 列表、024 与 area/bar/donut/line 图表 record 列表、038 view-escape 列表、flow-diagram 视图数据记录列表语法；均为 List/record 或视图文法面，未充 PASS。
 
 ### 2026-12-01 r9 · 原样 001/002 经 A2R 真窗通过 + 38 页模块普查
 
@@ -119,6 +123,10 @@ AC 的轉出與真窗補證按 [985 r44](985-ace-m2-certification.md) 並行追�
 - **r9 语言组（冻结来源重放）**：`cargo t case-a2r-language-parity ace-a2x`（prepared `ee1fb920e671e8df`，run `run-vr6wraux`）→ **两替均为 PASS**。parity：2009 = **533 PASS / 447 SKIP / 1029 NOT_RUN**（exit 0，wall 50.7s）；`ace-a2x`：**421/421 PASS，9 skipped**（wall 113.0s）。**复审判定点**：SKIP/NOT_RUN 相对 1168 归档（520/956）有 73 行分类漂移（PASS 533 与总数 2009 不变），T-04 须核漂移来源（并发主线语料/白名单变化或本包改动），不得直接以“533 PASS”抹平分类差异。
 - **包 lane**：`build_package_module`/`load_package` 已用两 unit（app+helper）实测构建、装载、状态 `count` 与文本 `label`；event cell facts 合并进 package globals plan。该 lane 未被 001/002 使用（产品 prep 已剥离 `use themes`），保留给 props/多 unit 的后续 T-02。
 - **分支提交（未合 master）**：auto-lang `8669b45d8a`/`d437cdc9a9`/`2b802e18fa`/`7c51a89d90`；auto-ui `8f3fec67`/`d7b6146a`/`84b65497`/`6919fe22`/`a7bffa4e`/`94aec881`。worktree `D:/autostack/.wt/lang-1074`（auto-lang/auto-ui/auto-web/auto-down），基线 master 8c7278afe5（已 merge master a823be2584 与 auto-ui a47d2615）。
+- **r10 W3 台账（2026-12-01）**：分母取 1097 `UI-W2-AC` 的 82 通（15 示例 ＋ 67 Widgets）。**A2R 真窗 72/82**：示例 **10/15**（001/002/004/006/007/008/009/010/014/016；005 为转出页不计），Widgets **62/67**（70 页减 treeview/filetree/code-editor）。证据：示例 `sweep-windows.json` sha256 `8bb86d60c31dddc46326cd667d0508453d306cb97ccd51c5f88d65f98f31b37d`（12/13 宽口径通过，仅 024 load_fail）；Widgets `sweep-widgets-windows.json` sha256 `e74ffe6c68f4ecf3f400eb1061cb83abc699d5ae286935d65b0da618770a3908`（62 ok / 4 load_fail / 4 no_module）。Widgets 模块普查：70 页 **66 产模块**，拒：code-editor（重复 on）、filetree/treeview（model 结构）、flow-diagram（视图数据记录列表语法）；menubar 已由 bool FStr display 转绿。
+- **r10 未通 10 页（W3 分母内，保持 pending）**：011（视图 prop 条件/裸标签）、012/013（`[]str`/`[]int` 列表 cell）、024 与 area/bar/donut/line 图表（record 列表视图数据）、038（view-escape/列表）、flow-diagram（视图数据记录列表语法）。这些页在 W2 计入 82 通，W3 不得用 AV/AC 结果回填；需 List/record cell 与视图文法面交付后复验。
+- **r10 已闭合**：010 的 loop-expanded 文本叶由宿主展开文本权威（A2R 仍供 init/state/handlers），真窗 8 行 FAQ 文本、41 帧、errors 0；menubar 的 bool 文本插值走 `a2x_str_display_bool`，真窗 41 帧、errors 0。
+- **分支提交（追加）**：auto-lang `bc100e197c`；auto-ui `886a4709`。
 
 ## 6. 测试设计
 
@@ -148,9 +156,9 @@ AC 的轉出與真窗補證按 [985 r44](985-ace-m2-certification.md) 並行追�
 
 - [x] **T-01｜work｜核公共源与发行链**。核 980 AXR0 与已交 981 的多模块源、原 API、source/SDK/ABI、978 构建及 AGE typed 宿主接口；在 `auto-lang/experimental/ace/crates/a2x-rust` 与 `auto-ui/experimental/autographics-auto-driver/tests/standalone_game_player.rs` 核正式 W2 来源与现有运行入口；逐行对账 1097 转出项和 1168 待办族对本案的实际影响，冻结首个原样工程、原业务 oracle、构建命令与两端对照。 [✅ 2026-12-01：来源/源哈希/oracle/命令/首切片实测见 §5「T-01 冻结」；原样 001/002 的包面输入与 82 页分母留 T-02/T-03]
 
-- [ ] **T-02｜work｜完成 UI A2R 和公共工程宿主**。统一生成/编译/调度、侧车、props/msg/route、direct/RQ 及资源；在已有 provider 写面实现并向 982 和 AGE 能力计划交可消费接口。 [▶ 2026-12-01 r9：A2R 事件模块 `a2r.mod/1` + guest arm + **原样 001/002 真窗**通过、11/38 页真窗通过；List/record/props/route/侧车/宿主服务与 82 页 W3 分母仍待续（§5 r9 普查）]
+- [ ] **T-02｜work｜完成 UI A2R 和公共工程宿主**。统一生成/编译/调度、侧车、props/msg/route、direct/RQ 及资源；在已有 provider 写面实现并向 982 和 AGE 能力计划交可消费接口。 [▶ 2026-12-01 r10：A2R 事件模块 + guest arm；**W3 台账 72/82**（示例 10/15、Widgets 62/67）；余 10 页为 List/record 与视图文法面（§5 r10）]
 
-- [ ] **T-03｜work｜验收 W3 与工程运行**。沿原 V-UI-W3 和 V-B-RUST 的 UI/通用工程格真构建、真运行逐条对证，分别记录 W3 和 Iced 工程输入/产物/宿主的正式交付，由 982 用于真实 CLI 联验。
+- [ ] **T-03｜work｜验收 W3 与工程运行**。沿原 V-UI-W3 和 V-B-RUST 的 UI/通用工程格真构建、真运行逐条对证，分别记录 W3 和 Iced 工程输入/产物/宿主的正式交付，由 982 用于真实 CLI 联验。 [▶ 2026-12-01 r10：真窗台账 72/82；余 10 页具名缺口（§5 r10），未签收]
 
 - [ ] **T-04｜review｜独立复审**。逐项核 AC-01..03、原任务和实际反例，收 1168 正式收据并执行 V-W3-LANGUAGE-RECEIPT，修复发现后复验。
 
@@ -163,6 +171,8 @@ AC 的轉出與真窗補證按 [985 r44](985-ace-m2-certification.md) 並行追�
 2026-12-01 stage: work | PLAN-1074 r8 | outcome: partial（T-01 冻结完成；T-02 首切片实跑，未勾） | next: T-02 续（包面与 001/002 原样输入）→ T-03 分母。首切片证据见 §5；T-04 的语言收据重放待冻结提交。
 
 2026-12-01 stage: work | PLAN-1074 r9 | outcome: partial（原样 001/002 A2R 真窗通过；11/38 页真窗，25 页具名缺口；T-02/T-03 未勾） | next: List/record/props/route/服务与 82 页分母。
+
+2026-12-01 stage: work | PLAN-1074 r10 | outcome: partial（W3 台账 72/82；余 10 页具名） | next: List/record cell、011/038/flow-diagram 视图面；T-04 复审。
 
 - 2026-11-30 r6，stage=new/revision。按用户裁定增加 W3 签收前提，更新 AC-03、T-04/T-05 和 V-W3-LANGUAGE-RECEIPT。outcome=pass（合同预检），next=按原前置实施，正式签收取 1168 落主收据。
 
@@ -179,3 +189,5 @@ AC 的轉出與真窗補證按 [985 r44](985-ace-m2-certification.md) 並行追�
 2026-12-01 T-01/T-02 首切片后待决：①原样 001/002 的 `use themes.themes` 包面与设计块（theme/mode 绑定）如何进入 W3 A2R 宿主；②`str`/`bool` model cell 的状态回读与生命周期；③List/record、props/seed、route/侧车/宿主服务的接线顺序；④82 页分母（1097 收据 82 通＋2 排除＋20 转出）逐页 A2R 复验归属。
 
 2026-12-01 r9 更新：①②已闭（001/002 真窗通过；str/bool 回读与释放路径实测）。余：③（List/record/props/route/服务/Tick/loop-expanded 文本叶）与 ④；另 024 的源 `self` 拒与 010 的 loop-expanded 文本叶需在 T-03 逐页归因。
+
+2026-12-01 r10 更新：010 已通（loop-expanded 文本宿主权威），menubar 已通（bool FStr）。W3 台账 72/82；余 10 页 = 011（视图 prop 条件/裸标签）、012/013（标量列表 cell）、024/area/bar/donut/line（record 列表）、038（view-escape）、flow-diagram（视图数据记录列表语法）。
