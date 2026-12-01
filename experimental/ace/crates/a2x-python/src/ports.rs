@@ -1211,6 +1211,125 @@ pub fn default_stdlib_port_catalog(runtime_source: &str) -> StdlibPortCatalog {
                 "int",
                 "None",
             ),
+
+            // PLAN-1147 T-04: the region length of a mem handle.
+            mk(
+                "mem.logical_len",
+                "std.platform",
+                "mem_logical_len",
+                vec![PortParamSpec {
+                    ty: "int",
+                    direction: ParamDirection::View,
+                }],
+                "int",
+                "None",
+            ),
+            // PLAN-1147 T-07: publish a same-directory staging file.
+            mk(
+                "file.publish_w16",
+                "std.platform",
+                "file_publish_w16",
+                vec![
+                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                ],
+                "int",
+                "None",
+            ),
+            // PLAN-1147 T-06: the transfer budget (ledger state).
+            mk(
+                "transfer.begin",
+                "std.platform",
+                "transfer_begin",
+                vec![PortParamSpec {
+                    ty: "int",
+                    direction: ParamDirection::View,
+                }],
+                "int",
+                "None",
+            ),
+            mk(
+                "transfer.end",
+                "std.platform",
+                "transfer_end",
+                vec![],
+                "int",
+                "None",
+            ),
+            mk(
+                "transfer.stat",
+                "std.platform",
+                "transfer_stat",
+                vec![PortParamSpec {
+                    ty: "int",
+                    direction: ParamDirection::View,
+                }],
+                "int",
+                "None",
+            ),
+            // PLAN-1147 T-05: TCP ports. `host` is a TEXT parameter — the
+            // Str-parameter port ABI: it is declared `ty: "str"` with the
+            // View direction and reaches the runtime as the lowered text
+            // view (bytes / A2xOwnedStr); the handler decodes it strictly.
+            mk(
+                "net.tcp_connect",
+                "std.platform",
+                "net_tcp_connect",
+                vec![
+                    PortParamSpec {
+                        ty: "str",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                ],
+                "int",
+                "None",
+            ),
+            mk(
+                "net.tcp_write_region",
+                "std.platform",
+                "net_tcp_write_region",
+                vec![
+                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                ],
+                "int",
+                "None",
+            ),
+            mk(
+                "net.tcp_read_into",
+                "std.platform",
+                "net_tcp_read_into",
+                vec![
+                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                ],
+                "int",
+                "None",
+            ),
+            mk(
+                "net.tcp_close",
+                "std.platform",
+                "net_tcp_close",
+                vec![PortParamSpec {
+                    ty: "int",
+                    direction: ParamDirection::View,
+                }],
+                "int",
+                "None",
+            ),
             mk(
                 "mem.write_u8",
                 "std.platform",
@@ -1242,6 +1361,158 @@ pub fn default_stdlib_port_catalog(runtime_source: &str) -> StdlibPortCatalog {
                 }],
                 "int",
                 "None",
+            ),
+            // PLAN-1147 T-03: byte-buffer state / checked-range port.
+            mk(
+                "mem.buf_stat",
+                "std.platform",
+                "mem_buf_stat",
+                vec![
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                ],
+                "int",
+                "None",
+            ),
+            // PLAN-1147 T-03: byte-buffer state / checked-range port.
+            mk(
+                "mem.buf_set_len",
+                "std.platform",
+                "mem_buf_set_len",
+                vec![
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                ],
+                "int",
+                "ByteCount",
+            ),
+            // PLAN-1147 T-03: byte-buffer state / checked-range port.
+            mk(
+                "mem.buf_set_pos",
+                "std.platform",
+                "mem_buf_set_pos",
+                vec![
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                ],
+                "int",
+                "ByteCount",
+            ),
+            // PLAN-1147 T-03: byte-buffer state / checked-range port.
+            mk(
+                "mem.buf_epoch",
+                "std.platform",
+                "mem_buf_epoch",
+                vec![PortParamSpec {
+                    ty: "int",
+                    direction: ParamDirection::View,
+                }],
+                "int",
+                "None",
+            ),
+            // PLAN-1147 T-03: byte-buffer state / checked-range port.
+            mk(
+                "mem.buf_reset",
+                "std.platform",
+                "mem_buf_reset",
+                vec![PortParamSpec {
+                    ty: "int",
+                    direction: ParamDirection::View,
+                }],
+                "int",
+                "None",
+            ),
+            // PLAN-1147 T-03: byte-buffer state / checked-range port.
+            mk(
+                "mem.view_check",
+                "std.platform",
+                "mem_view_check",
+                vec![
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                ],
+                "int",
+                "ByteCount",
+            ),
+            // PLAN-1147 T-03: byte-buffer state / checked-range port.
+            mk(
+                "mem.view_read_u8",
+                "std.platform",
+                "mem_view_read_u8",
+                vec![
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                ],
+                "int",
+                "ByteCount",
+            ),
+            // PLAN-1147 T-03: byte-buffer state / checked-range port.
+            mk(
+                "mem.view_write_u8",
+                "std.platform",
+                "mem_view_write_u8",
+                vec![
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                ],
+                "int",
+                "ByteCount",
             ),
             mk(
                 "console.say",

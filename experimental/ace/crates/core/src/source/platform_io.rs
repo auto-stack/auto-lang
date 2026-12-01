@@ -52,6 +52,7 @@ const P_I32_STR_NET: &[VT] = &[VT::I32, VT::Str];
 // PLAN-973 shapes.
 const P_5I32: &[VT] = &[VT::I32, VT::I32, VT::I32, VT::I32, VT::I32];
 const P_6I32: &[VT] = &[VT::I32, VT::I32, VT::I32, VT::I32, VT::I32, VT::I32];
+const P_7I32: &[VT] = &[VT::I32; 7];
 const P_STR: &[VT] = &[VT::Str];
 const P_2STR: &[VT] = &[VT::Str, VT::Str];
 const P_STR_2I32: &[VT] = &[VT::Str, VT::I32, VT::I32];
@@ -179,6 +180,91 @@ pub const PLATFORM_SOURCE_OPS: &[PlatformSourceOp] = &[
         callee: "mem_read_u8",
         symbol: "auto.platform.mem.read_u8.v1",
         params: P_2I32,
+        result: VT::I32,
+        capability: CAP_MEM,
+    },
+    // PLAN-1147 T-03: byte-buffer ledger state and generation-checked
+    // range access (i32 in/out; see av-core platform_io.rs for the contract:
+    // a range is (handle, epoch, off, len); epoch mismatch is ERR_STALE).
+    PlatformSourceOp {
+        callee: "mem_buf_stat",
+        symbol: "auto.platform.mem.buf_stat.v1",
+        params: P_2I32,
+        result: VT::I32,
+        capability: CAP_MEM,
+    },
+    PlatformSourceOp {
+        callee: "mem_buf_set_len",
+        symbol: "auto.platform.mem.buf_set_len.v1",
+        params: P_2I32,
+        result: VT::I32,
+        capability: CAP_MEM,
+    },
+    PlatformSourceOp {
+        callee: "mem_buf_set_pos",
+        symbol: "auto.platform.mem.buf_set_pos.v1",
+        params: P_2I32,
+        result: VT::I32,
+        capability: CAP_MEM,
+    },
+    PlatformSourceOp {
+        callee: "mem_buf_epoch",
+        symbol: "auto.platform.mem.buf_epoch.v1",
+        params: P_I32,
+        result: VT::I32,
+        capability: CAP_MEM,
+    },
+    PlatformSourceOp {
+        callee: "mem_buf_reset",
+        symbol: "auto.platform.mem.buf_reset.v1",
+        params: P_I32,
+        result: VT::I32,
+        capability: CAP_MEM,
+    },
+    PlatformSourceOp {
+        callee: "mem_view_check",
+        symbol: "auto.platform.mem.view_check.v1",
+        params: P_4I32,
+        result: VT::I32,
+        capability: CAP_MEM,
+    },
+    PlatformSourceOp {
+        callee: "mem_view_read_u8",
+        symbol: "auto.platform.mem.view_read_u8.v1",
+        params: P_3I32,
+        result: VT::I32,
+        capability: CAP_MEM,
+    },
+    // PLAN-1147 T-06 (ruling 1): the explicitly authorized per-transfer
+    // budget path. `transfer_begin(limit)` = 0 for the default 16 MiB,
+    // otherwise the caller's byte limit; while open, file and network I/O
+    // charge THAT limit instead of the frozen 1 MiB run budget.
+    PlatformSourceOp {
+        callee: "transfer_begin",
+        symbol: "auto.platform.transfer.begin.v1",
+        params: P_I32,
+        result: VT::I32,
+        capability: CAP_MEM,
+    },
+    PlatformSourceOp {
+        callee: "transfer_end",
+        symbol: "auto.platform.transfer.end.v1",
+        params: P_EMPTY,
+        result: VT::I32,
+        capability: CAP_MEM,
+    },
+    // `what`: 0 = limit, 1 = file bytes moved, 2 = net bytes moved.
+    PlatformSourceOp {
+        callee: "transfer_stat",
+        symbol: "auto.platform.transfer.stat.v1",
+        params: P_I32,
+        result: VT::I32,
+        capability: CAP_MEM,
+    },
+    PlatformSourceOp {
+        callee: "mem_view_write_u8",
+        symbol: "auto.platform.mem.view_write_u8.v1",
+        params: P_4I32,
         result: VT::I32,
         capability: CAP_MEM,
     },
@@ -405,6 +491,13 @@ pub const PLATFORM_SOURCE_OPS: &[PlatformSourceOp] = &[
         callee: "file_replace_w16",
         symbol: "auto.platform.file.replace_w16.v1",
         params: P_6I32,
+        result: VT::I32,
+        capability: CAP_PATH,
+    },
+    PlatformSourceOp {
+        callee: "file_publish_w16",
+        symbol: "auto.platform.file.publish_w16.v1",
+        params: P_7I32,
         result: VT::I32,
         capability: CAP_PATH,
     },

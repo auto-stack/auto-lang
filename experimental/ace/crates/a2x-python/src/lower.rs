@@ -1938,9 +1938,31 @@ fn platform_port_id(symbol: &str) -> Result<String, A2xReject> {
         "io.console_write16" => "io.console_write16",
         "io.last_error" => "io.last_error",
         "mem.alloc" => "mem.alloc",
+        // PLAN-1147 T-04: the region length of a mem handle.
+        "mem.logical_len" => "mem.logical_len",
+        // PLAN-1147 T-05: TCP ports (host is a text parameter; see ports.rs).
+        "net.tcp_connect" => "net.tcp_connect",
+        "net.tcp_write_region" => "net.tcp_write_region",
+        "net.tcp_read_into" => "net.tcp_read_into",
+        "net.tcp_close" => "net.tcp_close",
+        // PLAN-1147 T-07: the publish operation.
+        "file.publish_w16" => "file.publish_w16",
+        // PLAN-1147 T-06: the transfer budget.
+        "transfer.begin" => "transfer.begin",
+        "transfer.end" => "transfer.end",
+        "transfer.stat" => "transfer.stat",
         "mem.write_u8" => "mem.write_u8",
         "mem.read_u8" => "mem.read_u8",
         "mem.free" => "mem.free",
+        // PLAN-1147 T-03: byte-buffer state / generation-checked ranges.
+        "mem.buf_stat" => "mem.buf_stat",
+        "mem.buf_set_len" => "mem.buf_set_len",
+        "mem.buf_set_pos" => "mem.buf_set_pos",
+        "mem.buf_epoch" => "mem.buf_epoch",
+        "mem.buf_reset" => "mem.buf_reset",
+        "mem.view_check" => "mem.view_check",
+        "mem.view_read_u8" => "mem.view_read_u8",
+        "mem.view_write_u8" => "mem.view_write_u8",
         // PLAN-973 system-resource families (python target runtime)
         "file.open_w16" => "file.open_w16",
         "file.open_bytes" => "file.open_bytes",

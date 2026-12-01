@@ -1,0 +1,137 @@
+use std.sysplat_win.pf_read_some
+use std.sysplat_win.pf_write_some
+use std.time.sleep_ms
+
+// ACE system library — streaming I/O contract (PLAN-1147 T-04, ruling 5).
+// One copy loop over the existing platform ports. The status contract is the
+// one the platform layer can actually distinguish today (see the plan's T-04
+// decision record): a negative status is the failing side's own code, -10 is
+// WOULD-BLOCK (retried a bounded number of times, then named STALLED), EOF is
+// a read returning 0, a short write keeps its offset and continues, and a
+// write that makes no progress is named STALLED instead of spinning.
+//
+// Cancellation is NOT an Auto-visible status: a host cancel ends the whole
+// run (`Cancelled`), and the operations after the cancel point never run —
+// the publish transaction (T-07) relies on exactly that ordering.
+//
+// Limits: one call moves at most `chunk` bytes per read (<= 64 KiB) and at
+// most `limit` bytes in total (0 = until EOF); the global per-run platform
+// budget is untouched and still applies.
+
+// WOULD-BLOCK: the port cannot make progress right now (retryable).
+pub fn ERR_WOULD() int {
+    return -10
+}
+
+// No progress: bounded retries or zero-byte writes exhausted (distinct from
+// a would-block and from any I/O failure).
+pub fn ERR_STALLED() int {
+    return -24
+}
+
+// Caller argument outside the contract (chunk/limit).
+pub fn ERR_BAD_ARG() int {
+    return -4
+}
+
+pub fn MAX_CHUNK() int {
+    return 65536
+}
+
+fn MAX_STALLS() int {
+    return 64
+}
+
+fn MAX_ZERO_WRITES() int {
+    return 8
+}
+
+// copy_stream(read_h, write_h, region, chunk, limit) -> bytes copied (>= 0), or a
+// negative status: the failing read/write code, WOULD-BLOCK exhausted
+// (STALLED), or BAD_ARG for chunk/limit outside the contract. `region` is a
+// mem region of capacity >= chunk. `limit` 0 means "until EOF".
+pub fn copy_stream(read_h int, write_h int, region int, chunk int, limit int) int {
+    if (chunk <= 0 || chunk > 65536 || limit < 0) {
+        return ERR_BAD_ARG()
+    }
+    var region_len = mem_logical_len(region)
+    if (region_len < chunk) {
+        return ERR_BAD_ARG()
+    }
+    var total = 0
+    var stalls = 0
+    var done = 0
+    for (done == 0) {
+        var want = chunk
+        if (limit > 0 && limit - total < want) {
+            want = limit - total
+        }
+        if (want == 0) {
+            done = 1
+        } else {
+            let n = pf_read_some(read_h, region, 0, want)
+            if (n < 0) {
+                if (n == -10) {
+                    stalls = stalls + 1
+                    if (stalls > 64) {
+                        return ERR_STALLED()
+                    }
+                    let s = sleep_ms(1)
+                    if (s != 0) {
+                        return s
+                    }
+                } else {
+                    return n
+                }
+            } else {
+                if (n == 0) {
+                    done = 1
+                } else {
+                    stalls = 0
+                    let w = write_block(write_h, region, n)
+                    if (w != n) {
+                        return w
+                    }
+                    total = total + n
+                }
+            }
+        }
+    }
+    return total
+}
+
+// write_block(write_h, region, n) -> n, or a negative status. A short write
+// keeps its offset and continues; zero-byte writes are bounded (STALLED),
+// never a busy spin.
+fn write_block(write_h int, region int, n int) int {
+    var written = 0
+    var zeros = 0
+    for (written < n) {
+        let w = pf_write_some(write_h, region, written, n - written)
+        if (w <= 0) {
+            if (w == -10) {
+                zeros = zeros + 1
+                if (zeros > 8) {
+                    return ERR_STALLED()
+                }
+                let s = sleep_ms(1)
+                if (s != 0) {
+                    return s
+                }
+            } else {
+                if (w == 0) {
+                    zeros = zeros + 1
+                    if (zeros > 8) {
+                        return ERR_STALLED()
+                    }
+                } else {
+                    return w
+                }
+            }
+        } else {
+            zeros = 0
+            written = written + w
+        }
+    }
+    return n
+}

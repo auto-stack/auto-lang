@@ -410,3 +410,30 @@ mod plan1101_platformer3d_av;
 mod plan099_tilemap;
 #[path = "cases/plan100_scene_asset.rs"]
 mod plan100_scene_asset;
+
+#[path = "cases/io_seam_1147.rs"]
+mod io_seam_1147;
+
+#[path = "cases/buffer_1147.rs"]
+mod buffer_1147;
+
+#[path = "cases/wait_1147.rs"]
+mod wait_1147;
+
+#[path = "cases/io_1147.rs"]
+mod io_1147;
+
+#[path = "cases/xfer_1147.rs"]
+mod xfer_1147;
+
+#[path = "cases/publish_1147.rs"]
+mod publish_1147;
+
+#[path = "cases/same_1147.rs"]
+mod same_1147;
+
+#[path = "cases/httpwire_1147.rs"]
+mod httpwire_1147;
+
+#[path = "cases/httpfile_1147.rs"]
+mod httpfile_1147;

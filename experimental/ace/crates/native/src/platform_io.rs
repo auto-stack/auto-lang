@@ -156,6 +156,21 @@ pub fn shim_symbol_for(kind: PlatformOpKind) -> &'static str {
         PlatformOpKind::MemUnborrow => "mn_pio_mem_unborrow",
         PlatformOpKind::MemWriteU8 => "mn_pio_mem_write_u8",
         PlatformOpKind::MemReadU8 => "mn_pio_mem_read_u8",
+        // PLAN-1147 T-03: byte-buffer / checked-range ops — symbol-shape
+        // only on this lane; the shim below is the named-unsupported stub.
+        PlatformOpKind::MemBufStat => "mn_pio_mem_buf_stat",
+        PlatformOpKind::MemBufSetLen => "mn_pio_mem_buf_set_len",
+        PlatformOpKind::MemBufSetPos => "mn_pio_mem_buf_set_pos",
+        PlatformOpKind::MemBufEpoch => "mn_pio_mem_buf_epoch",
+        PlatformOpKind::MemBufReset => "mn_pio_mem_buf_reset",
+        PlatformOpKind::MemViewCheck => "mn_pio_mem_view_check",
+        PlatformOpKind::MemViewReadU8 => "mn_pio_mem_view_read_u8",
+        PlatformOpKind::MemViewWriteU8 => "mn_pio_mem_view_write_u8",
+        // PLAN-1147 T-06: the transfer budget is ledger state; the AC shim
+        // keeps the named-unsupported stub until the lane carries it.
+        PlatformOpKind::TransferBegin => "mn_pio_transfer_begin",
+        PlatformOpKind::TransferEnd => "mn_pio_transfer_end",
+        PlatformOpKind::TransferStat => "mn_pio_transfer_stat",
         // PLAN-1040 Linux probe seam shims (raw syscall marshalling).
         PlatformOpKind::ProbeOpenat => "mn_pio_probe_openat",
         PlatformOpKind::ProbeWriteFd => "mn_pio_probe_write_fd",
@@ -193,6 +208,7 @@ pub fn shim_symbol_for(kind: PlatformOpKind) -> &'static str {
         PlatformOpKind::DirDeleteW16 => "mn_pio_dir_delete_w16",
         PlatformOpKind::DirDeleteBytes => "mn_pio_dir_delete_bytes",
         PlatformOpKind::FileReplaceW16 => "mn_pio_file_replace_w16",
+        PlatformOpKind::FilePublishW16 => "mn_pio_file_publish_w16",
         PlatformOpKind::FileReplaceBytes => "mn_pio_file_replace_bytes",
         PlatformOpKind::CanonicalW16 => "mn_pio_canonical_w16",
         PlatformOpKind::CanonicalBytes => "mn_pio_canonical_bytes",
@@ -288,6 +304,16 @@ pub fn is_sys973_kind(kind: PlatformOpKind) -> bool {
             | ProcCwdBytes
             | ProcChdirW16
             | ProcChdirBytes
+            // PLAN-1147 T-03: scalar-only (i32 in/out) — marshalled straight
+            // from the frozen op table like the other scalar sys973 kinds.
+            | MemBufStat
+            | MemBufSetLen
+            | MemBufSetPos
+            | MemBufEpoch
+            | MemBufReset
+            | MemViewCheck
+            | MemViewReadU8
+            | MemViewWriteU8
     )
 }
 
@@ -365,6 +391,24 @@ pub const SYS973_WINDOWS_N_KINDS: &[PlatformOpKind] = &[
     PlatformOpKind::ProcChdirBytes,
 ];
 
+/// PLAN-1147 T-03: the byte-buffer / checked-range ops of the AC native
+/// shim. The AC ordinary-project lane is blocked before any platform call
+/// (PLAN-1147 T-02, ruling 6 pending), so these keep the honest
+/// named-unsupported stub (`ERR_UNSUPPORTED`) — never a silent fallback
+/// or a link hole. The real ledger bodies ship with the AC lane decision.
+pub const BUF_1147_KINDS: &[PlatformOpKind] = &[
+    PlatformOpKind::MemBufStat,
+    PlatformOpKind::MemBufSetLen,
+    PlatformOpKind::MemBufSetPos,
+    PlatformOpKind::MemBufEpoch,
+    PlatformOpKind::MemBufReset,
+    PlatformOpKind::MemViewCheck,
+    PlatformOpKind::MemViewReadU8,
+    PlatformOpKind::MemViewWriteU8,
+    // PLAN-1147 T-07: named-unsupported stub until the lane carries it.
+    PlatformOpKind::FilePublishW16,
+];
+
 /// PLAN-973: the shim signature for a sys973 kind, derived from the
 /// frozen op table (each StrView param lowers to an I64 pointer + I32
 /// byte-length pair, exactly like `IoWriteSome`).
@@ -410,11 +454,14 @@ pub fn cranelift_shim_sig(kind: PlatformOpKind) -> Signature {
 
 /// PLAN-1040: the shim signature under the target's call convention
 /// (`WindowsFastcall` for COFF, `SystemV` for the Linux ELF shim).
+/// PLAN-1147 T-07: publish carries 7 i32 params (two w16 windows + mode).
 pub fn cranelift_shim_sig_for(
     kind: PlatformOpKind,
     conv: cranelift_codegen::isa::CallConv,
 ) -> Signature {
     let params = match kind {
+        // PLAN-1147 T-07: two w16 windows (region, off, units each) + mode.
+        PlatformOpKind::FilePublishW16 => vec![AbiParam::new(types::I32); 7],
         PlatformOpKind::IoStdout
         | PlatformOpKind::IoStderr
         | PlatformOpKind::IoLastError
@@ -1636,6 +1683,10 @@ fn emit_platform_shim_inner(uses_net: bool, run_bytes_cap: i64) -> Result<Vec<u8
     // stub — never a silent fallback or a link hole. The Linux legs of the
     // shared table ship with PLAN-1063 (Windows runs none of them).
     for kind in SYS973_WINDOWS_N_KINDS {
+        emit_sys973_stub(&mut om, *kind, WINCALL)?;
+    }
+    // PLAN-1147 T-03: byte-buffer ops — named-unsupported stubs on AC.
+    for kind in BUF_1147_KINDS {
         emit_sys973_stub(&mut om, *kind, WINCALL)?;
     }
     crate::platform_io_sys973::emit_sys973_win_bodies(

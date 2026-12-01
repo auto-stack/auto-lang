@@ -199,6 +199,15 @@ pub fn pf_size(h int) i64 {
     return join64(hi, lo)
 }
 
+// PLAN-1147: a 32-bit size for streaming payloads; a file whose high word is
+// non-zero is out of range for a 32-bit payload count, and -1 says so.
+pub fn pf_size32(h int) int {
+    if (file_hi(h) != 0) {
+        return -1
+    }
+    return file_size(h)
+}
+
 pub fn pf_mtime_ms(h int) i64 {
     let lo = file_mtime_ms(h)
     let hi = file_hi(h)
@@ -281,6 +290,32 @@ pub fn pf_rmdir(path Str) int {
     }
     let r = dir_delete_w16(region, 0, n)
     let d10_buf_free = buf_free(region)
+    return r
+}
+
+// PLAN-1147 T-07: publish `src` onto `dst` with an explicit commit mode
+// (0 = overwrite, 1 = fail-if-exists). The source must be staged in the
+// target's own directory; the platform commit is one atomic rename.
+pub fn pf_publish(src Str, dst Str, mode int) int {
+    let scap = (src.len() * 2 + 2) * 2
+    let dcap = (dst.len() * 2 + 2) * 2
+    let sregion = buf_alloc(scap)
+    if (sregion <= 0) {
+        return sregion
+    }
+    let dregion = buf_alloc(dcap)
+    if (dregion <= 0) {
+        let d0_buf_free = buf_free(sregion)
+        return dregion
+    }
+    let sn = stage_w16(src, sregion, 0)
+    let dn = stage_w16(dst, dregion, 0)
+    var r = -4
+    if (sn > 0 && dn > 0) {
+        r = file_publish_w16(sregion, 0, sn, dregion, 0, dn, mode)
+    }
+    let d1_buf_free = buf_free(sregion)
+    let d2_buf_free = buf_free(dregion)
     return r
 }
 

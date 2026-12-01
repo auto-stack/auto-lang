@@ -354,6 +354,34 @@ pub fn a2x_io_last_error() -> i32 {
     unsafe { PIO_LAST_ERROR }
 }
 
+// PLAN-1147 T-03: byte-buffer state per PIO_BUFS slot. The legacy region
+// handle is still `slot + 1` (a freed slot is re-used by the next alloc, so
+// the legacy handle value alone cannot tell generations apart); the epoch
+// below is the generation a checked range carries: a SESSION-wide counter
+// (`PIO_EPOCH_NEXT`), advanced at every alloc and every reset. `PIO_CAPS`
+// keeps the requested capacity (Vec's capacity may exceed it); `PIO_SEEN`
+// tells "released" (-6) from "never a buffer" (-2) for the ops that name
+// use-after-free.
+static mut PIO_EPOCH: [u32; PIO_BUF_SLOTS] = [0; PIO_BUF_SLOTS];
+static mut PIO_CAPS: [i32; PIO_BUF_SLOTS] = [0; PIO_BUF_SLOTS];
+static mut PIO_SEEN: [bool; PIO_BUF_SLOTS] = [false; PIO_BUF_SLOTS];
+static mut PIO_CURSORS: [i32; PIO_BUF_SLOTS] = [0; PIO_BUF_SLOTS];
+// The logical byte length of a buffer. It is NOT the Vec length: the Vec
+// grows lazily, and storage written beyond the logical length keeps its
+// bytes across a shrink (only [len, old_len) is zeroed), like the AV ledger.
+static mut PIO_LENS: [i32; PIO_BUF_SLOTS] = [0; PIO_BUF_SLOTS];
+static mut PIO_EPOCH_NEXT: u32 = 1;
+
+// The epoch is session-wide (one counter for every buffer), so a range
+// epoch identifies exactly one live buffer generation: pairing a range with
+// another buffer's handle is a mismatch, like a reset or a re-allocation.
+unsafe fn pio_bump_epoch(i: usize) -> u32 {
+    let e = PIO_EPOCH_NEXT;
+    PIO_EPOCH_NEXT = if e >= 2147483647 { 2 } else { e + 1 };
+    (&mut PIO_EPOCH)[i] = e;
+    e
+}
+
 pub fn a2x_mem_alloc(n: i32) -> i32 {
     if n < 0 {
         return -4;
@@ -362,6 +390,12 @@ pub fn a2x_mem_alloc(n: i32) -> i32 {
         for (i, slot) in (&mut PIO_BUFS).iter_mut().enumerate() {
             if slot.is_none() {
                 *slot = Some(Vec::with_capacity(n as usize));
+                (&mut PIO_CAPS)[i] = n;
+                (&mut PIO_LENS)[i] = 0;
+                // a re-used slot is a FRESH buffer: no cursor survives
+                (&mut PIO_CURSORS)[i] = 0;
+                (&mut PIO_SEEN)[i] = true;
+                pio_bump_epoch(i);
                 return (i + 1) as i32;
             }
         }
@@ -397,15 +431,439 @@ pub fn a2x_mem_write_u8(b: i32, off: i32, v: i32) -> i32 {
     }
 }
 
+/// PLAN-1147 T-04: the region's allocated length (the AV ledger's
+/// `logical_len` shape: the bytes `mem_alloc` reserved), -2 for a bad handle.
+// ---- PLAN-1147 T-05: TCP ports (std::net, non-blocking; WOULD-BLOCK = -10) ----
+
+const PIO_SOCK_SLOTS: usize = 16;
+static mut PIO_SOCKS: [Option<std::net::TcpStream>; PIO_SOCK_SLOTS] = [const { None }; PIO_SOCK_SLOTS];
+
+/// Connect with a bounded (5 s) timeout, then switch the stream to
+/// non-blocking so a read with no data reports WOULD-BLOCK instead of
+/// stalling the whole program.
+pub fn a2x_net_tcp_connect(host: &str, port: i32) -> i32 {
+    use std::net::ToSocketAddrs;
+    if !(0..=65535).contains(&port) {
+        return -4;
+    }
+    let addr = format!("{host}:{port}");
+    let Ok(mut addrs) = addr.to_socket_addrs() else {
+        return -8;
+    };
+    let Some(first) = addrs.next() else {
+        return -8;
+    };
+    let Ok(stream) =
+        std::net::TcpStream::connect_timeout(&first, std::time::Duration::from_secs(5))
+    else {
+        return -8;
+    };
+    let _ = stream.set_nodelay(true);
+    if stream.set_nonblocking(true).is_err() {
+        return -8;
+    }
+    unsafe {
+        for (i, slot) in (&mut PIO_SOCKS).iter_mut().enumerate() {
+            if slot.is_none() {
+                *slot = Some(stream);
+                return (i + 1) as i32;
+            }
+        }
+    }
+    -9
+}
+
+fn net_sock(id: i32) -> Option<&'static mut std::net::TcpStream> {
+    if id <= 0 || id as usize > PIO_SOCK_SLOTS {
+        return None;
+    }
+    unsafe { (&mut PIO_SOCKS)[(id - 1) as usize].as_mut() }
+}
+
+/// Writes the region window; a short write is the caller's value (the reader
+/// keeps its own offset), WOULD-BLOCK is -10, an I/O failure is -8.
+pub fn a2x_net_tcp_write_region(sock: i32, region: i32, off: i32, len: i32) -> i32 {
+    if let Some(err) = xfer_charge(2, len) {
+        return err;
+    }
+    if off < 0 || len < 0 {
+        return -4;
+    }
+    let Some(stream) = net_sock(sock) else {
+        return -2;
+    };
+    let Some(buf) = (unsafe { pio_slot(region) }) else {
+        return -2;
+    };
+    let end = off as usize + len as usize;
+    if end > buf.capacity() {
+        return -4;
+    }
+    let start = off as usize;
+    let data = &buf[start..end];
+    match stream.write(data) {
+        Ok(n) => n as i32,
+        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => -10,
+        Err(_) => -8,
+    }
+}
+
+/// Reads into the region window (at most `len` bytes); 0 is EOF, -10 is
+/// WOULD-BLOCK, -8 an I/O failure. The region's logical length grows.
+pub fn a2x_net_tcp_read_into(sock: i32, region: i32, off: i32, len: i32) -> i32 {
+    if let Some(err) = xfer_charge(2, len) {
+        return err;
+    }
+    if off < 0 || len < 0 {
+        return -4;
+    }
+    let Some(stream) = net_sock(sock) else {
+        return -2;
+    };
+    let Some(buf) = (unsafe { pio_slot(region) }) else {
+        return -2;
+    };
+    let start = off as usize;
+    let end = start + len as usize;
+    if end > buf.capacity() {
+        return -4;
+    }
+    while buf.len() < end {
+        buf.push(0);
+    }
+    match stream.read(&mut buf[start..end]) {
+        Ok(n) => {
+            if off as usize + n > buf.len() {
+                buf.resize(off as usize + n, 0);
+            }
+            unsafe {
+                if region > 0 && (region as usize) <= PIO_BUF_SLOTS {
+                    let l = (&PIO_LENS)[(region - 1) as usize];
+                    let grown = (off as usize + n) as i32;
+                    if grown > l {
+                        (&mut PIO_LENS)[(region - 1) as usize] = grown;
+                    }
+                }
+            }
+            n as i32
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => -10,
+        Err(_) => -8,
+    }
+}
+
+pub fn a2x_net_tcp_close(sock: i32) -> i32 {
+    if sock <= 0 || sock as usize > PIO_SOCK_SLOTS {
+        return -2;
+    }
+    unsafe {
+        if (&mut PIO_SOCKS)[(sock - 1) as usize].take().is_some() {
+            0
+        } else {
+            -6
+        }
+    }
+}
+
+// ---- PLAN-1147 T-06: the explicitly authorized per-transfer budget -----
+//
+// A2R has no global run cap; an open transfer enforces ITS limit on the file
+// and network reads/writes below. `(limit, file_bytes, net_bytes)` with
+// limit 0 meaning "not open" is not enough (a legitimate limit could be 0),
+// so the tuple is wrapped in Option.
+static mut PIO_XFER: Option<(i32, i32, i32)> = None;
+
+fn xfer_charge(kind: u8, n: i32) -> Option<i32> {
+    if n < 0 {
+        return Some(-4);
+    }
+    unsafe {
+        let Some(t) = PIO_XFER.as_mut() else {
+            return None;
+        };
+        let used = if kind == 2 { t.2 } else { t.1 };
+        let next = used.saturating_add(n);
+        if next > t.0 {
+            return Some(-9);
+        }
+        if kind == 2 {
+            t.2 = next;
+        } else {
+            t.1 = next;
+        }
+    }
+    None
+}
+
+pub fn a2x_transfer_begin(limit: i32) -> i32 {
+    if limit < 0 {
+        return -7;
+    }
+    unsafe {
+        if PIO_XFER.is_some() {
+            return -7;
+        }
+        let limit = if limit == 0 { 16 << 20 } else { limit };
+        PIO_XFER = Some((limit, 0, 0));
+    }
+    0
+}
+
+pub fn a2x_transfer_end() -> i32 {
+    unsafe {
+        if PIO_XFER.take().is_some() {
+            0
+        } else {
+            -7
+        }
+    }
+}
+
+pub fn a2x_transfer_stat(what: i32) -> i32 {
+    unsafe {
+        let Some(t) = PIO_XFER else {
+            return -7;
+        };
+        match what {
+            0 => t.0,
+            1 => t.1,
+            2 => t.2,
+            _ => -7,
+        }
+    }
+}
+
+/// PLAN-1147 T-07: publish `src` onto `dst` with an explicit commit mode.
+/// Same-directory staging only; mode 1 is a hard link (atomic no-clobber
+/// commit) followed by removing the staging link, mode 0 a rename.
+pub fn a2x_file_publish_w16(sreg: i32, soff: i32, sn: i32, dreg: i32, doff: i32, dn: i32, mode: i32) -> i32 {
+    if !(0..=1).contains(&mode) {
+        return -7;
+    }
+    let (Some(src), Some(dst)) = (
+        unsafe { region_w16_to_string(sreg, soff, sn) },
+        unsafe { region_w16_to_string(dreg, doff, dn) },
+    ) else {
+        return -4;
+    };
+    if std::path::Path::new(&src).parent() != std::path::Path::new(&dst).parent() {
+        return -7;
+    }
+    if mode == 0 {
+        return match std::fs::rename(&src, &dst) {
+            Ok(()) => 0,
+            Err(_) => -8,
+        };
+    }
+    // fail-if-exists: the link creation is atomic; a pre-existing target
+    // leaves BOTH files untouched.
+    match std::fs::hard_link(&src, &dst) {
+        Ok(()) => {
+            let _ = std::fs::remove_file(&src);
+            0
+        }
+        Err(_) => -8,
+    }
+}
+
+pub fn a2x_mem_logical_len(b: i32) -> i32 {
+    if b <= 0 || b as usize > PIO_BUF_SLOTS {
+        return -2;
+    }
+    unsafe {
+        if !(&PIO_SEEN)[(b - 1) as usize] {
+            return -2;
+        }
+        (&PIO_CAPS)[(b - 1) as usize]
+    }
+}
+
 pub fn a2x_mem_free(b: i32) -> i32 {
     unsafe {
         if b <= 0 || b as usize > PIO_BUF_SLOTS {
             return -2;
         }
+        // PLAN-1147 T-03: a number that never was a buffer but names a
+        // live file/dir/process handle is a foreign instance (-3); a
+        // released buffer keeps the sharper -6 below.
+        if (&PIO_BUFS)[(b - 1) as usize].is_none()
+            && !(&PIO_SEEN)[(b - 1) as usize]
+            && (&SYS_HANDLES)[(b - 1) as usize].is_some()
+        {
+            return -3;
+        }
         match (&mut PIO_BUFS)[(b - 1) as usize].take() {
             Some(_) => 0,
+            // PLAN-1147 T-03: a second release of a buffer slot is
+            // "already released" (-6, the AV ledger's class), not a
+            // never-seen handle.
+            None if (&PIO_SEEN)[(b - 1) as usize] => -6,
             None => -2,
         }
+    }
+}
+
+// ---- PLAN-1147 T-03: byte-buffer state + generation-checked ranges ----
+// Mirrors the AV ledger contract (av-core platform_io.rs): a buffer is a
+// region slot plus (epoch, len, cursor) with a session-wide epoch counter; a
+// range is (handle, epoch, off, len) re-checked on every access in the order
+// -2 invalid handle, -6 already released, -12 stale, -4 bounds, -7 value. A
+// rejected access touches no byte. Unwritten bytes read as 0 (the Vec grows
+// lazily on write).
+unsafe fn pio_buf_named(b: i32) -> Result<usize, i32> {
+    if b <= 0 || b as usize > PIO_BUF_SLOTS {
+        return Err(-2);
+    }
+    let i = (b - 1) as usize;
+    if (&PIO_BUFS)[i].is_some() {
+        return Ok(i);
+    }
+    // A released buffer keeps its class: "already released" (-6) wins over
+    // the foreign-instance class below (the legacy A2R runtime keeps
+    // regions and sys handles in separate tables whose numbers overlap).
+    if (&PIO_SEEN)[i] {
+        return Err(-6);
+    }
+    // A number that never was a buffer but names a live file/dir/process
+    // handle is a foreign instance (-3).
+    if (&SYS_HANDLES)[i].is_some() {
+        return Err(-3);
+    }
+    Err(-2)
+}
+
+pub fn a2x_mem_buf_stat(b: i32, what: i32) -> i32 {
+    unsafe {
+        let i = match pio_buf_named(b) {
+            Ok(i) => i,
+            Err(code) => return code,
+        };
+        let buf = (&PIO_BUFS)[i].as_ref().unwrap();
+        match what {
+            0 => (&PIO_CAPS)[i],
+            1 => (&PIO_LENS)[i],
+            2 => (&PIO_CURSORS)[i],
+            _ => -7,
+        }
+    }
+}
+
+pub fn a2x_mem_buf_set_len(b: i32, len: i32) -> i32 {
+    unsafe {
+        let i = match pio_buf_named(b) {
+            Ok(i) => i,
+            Err(code) => return code,
+        };
+        if len < 0 || len > (&PIO_CAPS)[i] {
+            return -4;
+        }
+        // a shrink zeroes exactly the vacated tail [len, old_len); bytes
+        // written beyond the old length keep their value for a later growth.
+        let old = (&PIO_LENS)[i];
+        let buf = (&mut PIO_BUFS)[i].as_mut().unwrap();
+        for k in (len as usize)..((old as usize).min(buf.len())) {
+            buf[k] = 0;
+        }
+        (&mut PIO_LENS)[i] = len;
+        if (&PIO_CURSORS)[i] > len {
+            (&mut PIO_CURSORS)[i] = len;
+        }
+        0
+    }
+}
+
+pub fn a2x_mem_buf_set_pos(b: i32, pos: i32) -> i32 {
+    unsafe {
+        let i = match pio_buf_named(b) {
+            Ok(i) => i,
+            Err(code) => return code,
+        };
+        if pos < 0 || pos > (&PIO_LENS)[i] {
+            return -4;
+        }
+        (&mut PIO_CURSORS)[i] = pos;
+        0
+    }
+}
+
+pub fn a2x_mem_buf_epoch(b: i32) -> i32 {
+    unsafe {
+        match pio_buf_named(b) {
+            Ok(i) => (&PIO_EPOCH)[i] as i32,
+            Err(code) => code,
+        }
+    }
+}
+
+pub fn a2x_mem_buf_reset(b: i32) -> i32 {
+    unsafe {
+        let i = match pio_buf_named(b) {
+            Ok(i) => i,
+            Err(code) => return code,
+        };
+        (&mut PIO_BUFS)[i].as_mut().unwrap().clear();
+        (&mut PIO_LENS)[i] = 0;
+        (&mut PIO_CURSORS)[i] = 0;
+        pio_bump_epoch(i) as i32
+    }
+}
+
+unsafe fn pio_region_at_epoch(b: i32, epoch: i32) -> Result<usize, i32> {
+    let i = pio_buf_named(b)?;
+    if epoch <= 0 || (&PIO_EPOCH)[i] as i32 != epoch {
+        return Err(-12);
+    }
+    Ok(i)
+}
+
+pub fn a2x_mem_view_check(b: i32, epoch: i32, off: i32, len: i32) -> i32 {
+    unsafe {
+        let i = match pio_region_at_epoch(b, epoch) {
+            Ok(i) => i,
+            Err(code) => return code,
+        };
+        if off < 0 || len < 0 || off as i64 + len as i64 > (&PIO_CAPS)[i] as i64 {
+            return -4;
+        }
+        0
+    }
+}
+
+pub fn a2x_mem_view_read_u8(b: i32, epoch: i32, off: i32) -> i32 {
+    unsafe {
+        let i = match pio_region_at_epoch(b, epoch) {
+            Ok(i) => i,
+            Err(code) => return code,
+        };
+        if off < 0 || off >= (&PIO_CAPS)[i] {
+            return -4;
+        }
+        let buf = (&PIO_BUFS)[i].as_ref().unwrap();
+        if off as usize >= buf.len() {
+            return 0;
+        }
+        buf[off as usize] as i32
+    }
+}
+
+pub fn a2x_mem_view_write_u8(b: i32, epoch: i32, off: i32, v: i32) -> i32 {
+    if !(0..=255).contains(&v) {
+        return -7;
+    }
+    unsafe {
+        let i = match pio_region_at_epoch(b, epoch) {
+            Ok(i) => i,
+            Err(code) => return code,
+        };
+        if off < 0 || off >= (&PIO_CAPS)[i] {
+            return -4;
+        }
+        let buf = (&mut PIO_BUFS)[i].as_mut().unwrap();
+        while buf.len() <= off as usize {
+            buf.push(0);
+        }
+        buf[off as usize] = v as u8;
+        0
     }
 }
 
@@ -604,6 +1062,9 @@ pub fn a2x_file_open_bytes(path: &str, flags: i32) -> i32 {
 }
 
 pub fn a2x_file_read_some(h: i32, region: i32, off: i32, len: i32) -> i32 {
+    if let Some(err) = xfer_charge(0, len) {
+        return err;
+    }
     unsafe {
         if len == 0 {
             return 0;
@@ -640,6 +1101,9 @@ pub fn a2x_file_read_some(h: i32, region: i32, off: i32, len: i32) -> i32 {
 }
 
 pub fn a2x_file_write_some(h: i32, region: i32, off: i32, len: i32) -> i32 {
+    if let Some(err) = xfer_charge(1, len) {
+        return err;
+    }
     unsafe {
         if len == 0 {
             return 0;

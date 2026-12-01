@@ -1,0 +1,380 @@
+use std.bytes.byte_at
+
+// ACE system library — HTTP/1.x wire parsing (PLAN-1147 T-09, first slice).
+//
+// Pure Auto over a buffer region. The face moves `Str` parameters, so the
+// matchers compare against explicit ASCII byte constants instead of string
+// patterns; callers pass `(region, n)` with `n` the valid byte count.
+//
+// Named failures:
+//   -21  malformed status line (not `HTTP/1.x SP ddd`)
+//   -22  malformed Content-Length (only digits, at most 8)
+//   -23  no header terminator inside the window
+
+pub fn ERR_STATUS() int {
+    return -21
+}
+
+pub fn ERR_LENGTH() int {
+    return -22
+}
+
+pub fn ERR_HEAD() int {
+    return -23
+}
+
+fn wb(region int, i int, n int) int {
+    if (i < 0 || i >= n) {
+        return -1
+    }
+    return mem_read_u8(region, i)
+}
+
+pub fn head_end_of(region int, n int) int {
+    return scan_head(region, 0, n)
+}
+
+fn scan_head(region int, k int, n int) int {
+    if (k + 3 >= n) {
+        return ERR_HEAD()
+    }
+    if (wb(region, k, n) == 13 && wb(region, k + 1, n) == 10 && wb(region, k + 2, n) == 13 && wb(region, k + 3, n) == 10) {
+        return k + 4
+    }
+    return scan_head(region, k + 1, n)
+}
+
+pub fn status_of(region int, n int) int {
+    let end = head_end_of(region, n)
+    if (end < 0) {
+        return end
+    }
+    if (n < 12) {
+        return ERR_STATUS()
+    }
+    if (wb(region, 0, n) != 72 || wb(region, 1, n) != 84 || wb(region, 2, n) != 84 || wb(region, 3, n) != 80) {
+        return ERR_STATUS()
+    }
+    if (wb(region, 4, n) != 47 || wb(region, 5, n) != 49 || wb(region, 6, n) != 46) {
+        return ERR_STATUS()
+    }
+    if (wb(region, 8, n) != 32) {
+        return ERR_STATUS()
+    }
+    let h = wb(region, 9, n)
+    let t = wb(region, 10, n)
+    let u = wb(region, 11, n)
+    if (h < 48 || h > 57 || t < 48 || t > 57 || u < 48 || u > 57) {
+        return ERR_STATUS()
+    }
+    return (h - 48) * 100 + (t - 48) * 10 + (u - 48)
+}
+
+// Lower-cased byte at `i` (ASCII only), -1 out of range.
+fn lower_byte(region int, i int, n int) int {
+    let b = wb(region, i, n)
+    if (b >= 65 && b <= 90) {
+        return b + 32
+    }
+    return b
+}
+
+// Matches the 15-byte literal "content-length:" at `at`.
+fn is_content_length(region int, at int, n int) int {
+    if (at + 15 > n) {
+        return 0
+    }
+    if (lower_byte(region, at, n) != 99) { return 0 }
+    if (lower_byte(region, at + 1, n) != 111) { return 0 }
+    if (lower_byte(region, at + 2, n) != 110) { return 0 }
+    if (lower_byte(region, at + 3, n) != 116) { return 0 }
+    if (lower_byte(region, at + 4, n) != 101) { return 0 }
+    if (lower_byte(region, at + 5, n) != 110) { return 0 }
+    if (lower_byte(region, at + 6, n) != 116) { return 0 }
+    if (lower_byte(region, at + 7, n) != 45) { return 0 }
+    if (lower_byte(region, at + 8, n) != 108) { return 0 }
+    if (lower_byte(region, at + 9, n) != 101) { return 0 }
+    if (lower_byte(region, at + 10, n) != 110) { return 0 }
+    if (lower_byte(region, at + 11, n) != 103) { return 0 }
+    if (lower_byte(region, at + 12, n) != 116) { return 0 }
+    if (lower_byte(region, at + 13, n) != 104) { return 0 }
+    if (lower_byte(region, at + 14, n) != 58) { return 0 }
+    return 1
+}
+
+// Matches the 18-byte literal "transfer-encoding:" at `at`.
+fn is_transfer_encoding(region int, at int, n int) int {
+    if (at + 18 > n) {
+        return 0
+    }
+    if (lower_byte(region, at, n) != 116) { return 0 }
+    if (lower_byte(region, at + 1, n) != 114) { return 0 }
+    if (lower_byte(region, at + 2, n) != 97) { return 0 }
+    if (lower_byte(region, at + 3, n) != 110) { return 0 }
+    if (lower_byte(region, at + 4, n) != 115) { return 0 }
+    if (lower_byte(region, at + 5, n) != 102) { return 0 }
+    if (lower_byte(region, at + 6, n) != 101) { return 0 }
+    if (lower_byte(region, at + 7, n) != 114) { return 0 }
+    if (lower_byte(region, at + 8, n) != 45) { return 0 }
+    if (lower_byte(region, at + 9, n) != 101) { return 0 }
+    if (lower_byte(region, at + 10, n) != 110) { return 0 }
+    if (lower_byte(region, at + 11, n) != 99) { return 0 }
+    if (lower_byte(region, at + 12, n) != 111) { return 0 }
+    if (lower_byte(region, at + 13, n) != 100) { return 0 }
+    if (lower_byte(region, at + 14, n) != 105) { return 0 }
+    if (lower_byte(region, at + 15, n) != 110) { return 0 }
+    if (lower_byte(region, at + 16, n) != 103) { return 0 }
+    if (lower_byte(region, at + 17, n) != 58) { return 0 }
+    return 1
+}
+
+// Offset just past the first line (after its CRLF).
+fn first_line_end(region int, n int, k int) int {
+    if (k + 1 >= n) {
+        return ERR_HEAD()
+    }
+    if (wb(region, k, n) == 13 && wb(region, k + 1, n) == 10) {
+        return k + 2
+    }
+    return first_line_end(region, n, k + 1)
+}
+
+// Search for `which` (1 = content-length, 2 = transfer-encoding) below the
+// header terminator `end`; returns the offset just past the colon, or -1.
+fn find_header(region int, n int, end int, which int, k int) int {
+    if (k >= end) {
+        return -1
+    }
+    if (which == 1) {
+        if (is_content_length(region, k, end) == 1) {
+            return k + 15
+        }
+    } else {
+        if (which == 2) {
+            if (is_transfer_encoding(region, k, end) == 1) {
+                return k + 18
+            }
+        } else {
+            if (is_content_range(region, k, end) == 1) {
+                return k + 14
+            }
+        }
+    }
+    return find_header(region, n, end, which, k + 1)
+}
+
+fn parse_decimal(region int, n int, at int, k int, acc int) int {
+    let b = wb(region, at + k, n)
+    if (b == 32 && k == 0) {
+        return parse_decimal(region, n, at, k + 1, acc)
+    }
+    if (b < 48 || b > 57) {
+        if (k == 0) {
+            return -1
+        }
+        // The run must end at a space or CR; anything else is malformed.
+        if (b == 32 || b == 13) {
+            return acc
+        }
+        return -2
+    }
+    if (k >= 8) {
+        return -2
+    }
+    return parse_decimal(region, n, at, k + 1, acc * 10 + (b - 48))
+}
+
+pub fn content_length_of(region int, n int) int {
+    let end = head_end_of(region, n)
+    if (end < 0) {
+        return end
+    }
+    let at = find_header(region, n, end, 1, 0)
+    if (at < 0) {
+        return -1
+    }
+    let v = parse_decimal(region, end, at, 0, 0)
+    if (v < 0) {
+        return ERR_LENGTH()
+    }
+    return v
+}
+
+// 1 when a Transfer-Encoding line names chunked, else 0.
+fn scan_chunked(region int, n int, at int, k int) int {
+    if (at + k + 7 > n) {
+        return 0
+    }
+    if (lower_byte(region, at + k, n) != 99) { return scan_chunked(region, n, at, k + 1) }
+    if (lower_byte(region, at + k + 1, n) != 104) { return scan_chunked(region, n, at, k + 1) }
+    if (lower_byte(region, at + k + 2, n) != 117) { return scan_chunked(region, n, at, k + 1) }
+    if (lower_byte(region, at + k + 3, n) != 110) { return scan_chunked(region, n, at, k + 1) }
+    if (lower_byte(region, at + k + 4, n) != 107) { return scan_chunked(region, n, at, k + 1) }
+    if (lower_byte(region, at + k + 5, n) != 101) { return scan_chunked(region, n, at, k + 1) }
+    if (lower_byte(region, at + k + 6, n) != 100) { return scan_chunked(region, n, at, k + 1) }
+    return 1
+}
+
+pub fn chunked_of(region int, n int) int {
+    let end = head_end_of(region, n)
+    if (end < 0) {
+        return end
+    }
+    let at = find_header(region, n, end, 2, 0)
+    if (at < 0) {
+        return 0
+    }
+    let line = first_line_end(region, end, at)
+    if (line < 0) {
+        return 0
+    }
+    return scan_chunked(region, end, at, 0)
+}
+
+// "content-range:" search (same byte-constant discipline as above).
+fn is_content_range(region int, at int, n int) int {
+    if (at + 14 > n) { return 0 }
+    if (lower_byte(region, at, n) != 99) { return 0 }
+    if (lower_byte(region, at + 1, n) != 111) { return 0 }
+    if (lower_byte(region, at + 2, n) != 110) { return 0 }
+    if (lower_byte(region, at + 3, n) != 116) { return 0 }
+    if (lower_byte(region, at + 4, n) != 101) { return 0 }
+    if (lower_byte(region, at + 5, n) != 110) { return 0 }
+    if (lower_byte(region, at + 6, n) != 116) { return 0 }
+    if (lower_byte(region, at + 7, n) != 45) { return 0 }
+    if (lower_byte(region, at + 8, n) != 114) { return 0 }
+    if (lower_byte(region, at + 9, n) != 97) { return 0 }
+    if (lower_byte(region, at + 10, n) != 110) { return 0 }
+    if (lower_byte(region, at + 11, n) != 103) { return 0 }
+    if (lower_byte(region, at + 12, n) != 101) { return 0 }
+    if (lower_byte(region, at + 13, n) != 58) { return 0 }
+    return 1
+}
+
+// Walks to the first digit after the `bytes` unit word (spaces skipped).
+fn range_unit_at(region int, n int, at int) int {
+    return range_scan(region, n, at, at, 0)
+}
+
+// phase 0: leading spaces; 1: the unit word; 2: spaces before the number.
+fn range_scan(region int, n int, at int, p int, phase int) int {
+    if (p >= n) {
+        return -1
+    }
+    let b = wb(region, p, n)
+    if (b == 13 || b == 10) {
+        return -1
+    }
+    if (phase == 0) {
+        if (b == 32) {
+            return range_scan(region, n, at, p + 1, 0)
+        }
+        return range_scan(region, n, at, p, 1)
+    }
+    if (phase == 1) {
+        if (b == 32) {
+            return range_scan(region, n, at, p, 2)
+        }
+        return range_scan(region, n, at, p + 1, 1)
+    }
+    if (b == 32) {
+        return range_scan(region, n, at, p + 1, 2)
+    }
+    if (b >= 48 && b <= 57) {
+        return p
+    }
+    return -1
+}
+
+// "if-range:" search: 0 absent, 1 strong validator, 2 weak (`W/`) validator.
+// A resume must not carry a weak validator (RFC 7233), and this face refuses
+// to send one at all.
+fn is_if_range(region int, at int, n int) int {
+    if (at + 9 > n) { return 0 }
+    if (lower_byte(region, at, n) != 105) { return 0 }
+    if (lower_byte(region, at + 1, n) != 102) { return 0 }
+    if (lower_byte(region, at + 2, n) != 45) { return 0 }
+    if (lower_byte(region, at + 3, n) != 114) { return 0 }
+    if (lower_byte(region, at + 4, n) != 97) { return 0 }
+    if (lower_byte(region, at + 5, n) != 110) { return 0 }
+    if (lower_byte(region, at + 6, n) != 103) { return 0 }
+    if (lower_byte(region, at + 7, n) != 101) { return 0 }
+    if (lower_byte(region, at + 8, n) != 58) { return 0 }
+    return 1
+}
+
+// First non-space byte at or after `at`.
+fn value_start(region int, n int, at int) int {
+    if (at >= n) {
+        return -1
+    }
+    let b = wb(region, at, n)
+    if (b == 32) {
+        return value_start(region, n, at + 1)
+    }
+    if (b == 13 || b == 10) {
+        return -1
+    }
+    return at
+}
+
+fn if_range_scan(region int, n int, end int, k int) int {
+    if (k >= end) {
+        return 0
+    }
+    if (is_if_range(region, k, end) == 1) {
+        let v = value_start(region, end, k + 9)
+        if (v < 0) {
+            return 0
+        }
+        if (wb(region, v, end) == 87 && wb(region, v + 1, end) == 47) {
+            return 2
+        }
+        return 1
+    }
+    return if_range_scan(region, n, end, k + 1)
+}
+
+/// 0 when the request carries no `If-Range`, 1 for a strong validator, 2 for
+/// a weak (`W/`) one.
+pub fn if_range_state(region int, n int) int {
+    let end = head_end_of(region, n)
+    if (end < 0) {
+        return 0
+    }
+    return if_range_scan(region, n, end, 0)
+}
+
+// `Content-Range: bytes S-E/T` -> S, or -1 when absent/malformed.
+pub fn content_range_start(region int, n int) int {
+    let end = head_end_of(region, n)
+    if (end < 0) { return end }
+    let at = find_header(region, n, end, 3, 0)
+    if (at < 0) { return -1 }
+    let u = range_unit_at(region, end, at)
+    if (u < 0) { return -1 }
+    let v = parse_range_decimal(region, end, u, 0, 0)
+    if (v < 0) { return -1 }
+    return v
+}
+
+// Range numbers end at `-` or `/` (or a space/CR), unlike Content-Length.
+fn parse_range_decimal(region int, n int, at int, k int, acc int) int {
+    let b = wb(region, at + k, n)
+    if (b == 32 && k == 0) {
+        return parse_range_decimal(region, n, at, k + 1, acc)
+    }
+    if (b < 48 || b > 57) {
+        if (k == 0) {
+            return -1
+        }
+        if (b == 32 || b == 13 || b == 45 || b == 47) {
+            return acc
+        }
+        return -2
+    }
+    if (k >= 8) {
+        return -2
+    }
+    return parse_range_decimal(region, n, at, k + 1, acc * 10 + (b - 48))
+}

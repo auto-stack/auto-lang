@@ -1,0 +1,958 @@
+use std.bytes.byte_at
+use std.httpwire.head_end_of
+use std.httpwire.status_of
+use std.httpwire.content_length_of
+use std.httpwire.content_range_start
+use std.httpwire.chunked_of
+use std.httpwire.if_range_state
+use std.sysplat_win.pf_open
+use std.sysplat_win.pf_read_some
+use std.sysplat_win.pf_write_some
+use std.sysplat_win.pf_delete
+use std.sysplat_win.pf_publish
+use std.sysplat_win.pf_flush
+use std.sysplat_win.pf_size32
+use std.sysplat_win.pf_close
+use std.sysplat_win.OPEN_READ
+use std.sysplat_win.OPEN_WRITE
+use std.sysplat_win.OPEN_APPEND
+use std.sysplat_win.OPEN_CREATE
+use std.sysplat_win.OPEN_TRUNCATE
+use std.time.sleep_ms
+
+// ACE system library — HTTP GET file transaction (PLAN-1147 T-09, slice 2).
+//
+// One ordinary call: send a GET, read the response head with `std.httpwire`,
+// require 200 + Content-Length, stream the body into a same-directory
+// staging file, then commit it with `file_publish` (mode 0 overwrite /
+// 1 fail-if-exists). The caller supplies the already-split host/port/path and
+// the staging path; the publish op itself refuses a staging file outside the
+// target's directory, which is what keeps the commit atomic.
+//
+// A failure before the commit deletes the staging file and returns a named
+// negative code; an existing target is never touched.
+//
+//   -24  response head did not arrive inside the window
+//   -25  body shorter than Content-Length (truncated)
+//   -26  status was not 200
+//   -27  the staging file could not be written
+
+pub fn ERR_HEAD_WINDOW() int {
+    return -24
+}
+
+pub fn ERR_TRUNCATED() int {
+    return -25
+}
+
+pub fn ERR_STATUS_NOT_OK() int {
+    return -26
+}
+
+pub fn ERR_BODY_WRITE() int {
+    return -27
+}
+
+fn read_retry(sock int, region int, cap int, round int) int {
+    if (round >= 200) {
+        return -10
+    }
+    let got = net_tcp_read_into(sock, region, 0, cap)
+    if (got == -10) {
+        let z = sleep_ms(5)
+        return read_retry(sock, region, cap, round + 1)
+    }
+    return got
+}
+
+fn copy_slot(dst int, dst_off int, src int, n int, k int) int {
+    if (k >= n) {
+        return 0
+    }
+    let b = mem_read_u8(src, k)
+    let w = mem_write_u8(dst, dst_off + k, b)
+    return copy_slot(dst, dst_off, src, n, k + 1)
+}
+
+// Reads into `window` until the head terminator is present. `tmp` is the
+// scratch region every read lands in; `have` is the valid window length.
+fn read_head(sock int, window int, cap int, tmp int, tmp_size int, have int, round int) int {
+    let end = head_end_of(window, have)
+    if (end > 0) {
+        return have
+    }
+    if (have >= cap) {
+        return ERR_HEAD_WINDOW()
+    }
+    var want = cap - have
+    if (want > tmp_size) {
+        want = tmp_size
+    }
+    let got = read_retry(sock, tmp, want, round)
+    if (got < 0) {
+        return got
+    }
+    if (got == 0) {
+        return ERR_HEAD_WINDOW()
+    }
+    let moved = copy_slot(window, have, tmp, got, 0)
+    return read_head(sock, window, cap, tmp, tmp_size, have + got, 0)
+}
+
+// Writes `len` body bytes: first what already sits in `body[written..avail)`
+// (the head read pulled them in), then every further socket read.
+fn pump_body(h int, sock int, body int, body_off int, tmp int, len int, written int, avail int) int {
+    if (written >= len) {
+        return 0
+    }
+    if (written < avail) {
+        var chunk = avail - written
+        if (chunk > len - written) {
+            chunk = len - written
+        }
+        let w = pf_write_some(h, body, body_off + written, chunk)
+        if (w <= 0) {
+            return ERR_BODY_WRITE()
+        }
+        return pump_body(h, sock, body, body_off, tmp, len, written + w, avail)
+    }
+    let got = read_retry(sock, tmp, len - written, 0)
+    if (got < 0) {
+        return got
+    }
+    if (got == 0) {
+        return ERR_TRUNCATED()
+    }
+    let w = pf_write_some(h, tmp, 0, got)
+    if (w <= 0) {
+        return ERR_BODY_WRITE()
+    }
+    return pump_body(h, sock, body, body_off, tmp, len, written + w, avail)
+}
+
+// Copies `data` into `region` at `off`; returns the offset just past it.
+fn put_at(region int, off int, data List<int>) int {
+    var k = 0
+    for k < data.len() {
+        let w = mem_write_u8(region, off + k, data.get(k))
+        k = k + 1
+    }
+    return off + data.len()
+}
+
+// Copies the caller-built request bytes into the region; returns the length.
+fn put_request(region int, req List<int>) int {
+    return put_at(region, 0, req)
+}
+
+/// GET the resource described by `request` (the caller builds the full
+/// HTTP/1.1 request bytes, so every Str is used once) and stream the body
+/// into `staging`. The caller then commits with `pf_publish(staging, dst,
+/// mode)` — passing the paths as its own literals, because this face moves a
+/// `Str` argument on use.
+///
+/// Returns 0 when the staging file holds exactly Content-Length bytes.
+/// `receipt` (0 = none) receives the protocol facts as they become known:
+/// status, declared total, request head bytes and response head bytes.
+pub fn download_to_staging(host Str, port int, request List<int>, staging Str, receipt int) int {
+    let sock = net_tcp_connect(host, port)
+    if (sock <= 0) {
+        return 1000 - sock
+    }
+    let req = mem_alloc(2048)
+    if (req < 0) {
+        let c0 = net_tcp_close(sock)
+        return 1100 - req
+    }
+    let ro = put_request(req, request)
+    let wsn = net_tcp_write_region(sock, req, 0, ro)
+    let frq = mem_free(req)
+    let r0 = receipt_progress(receipt, 0, 0, ro, 0)
+    if (wsn != ro) {
+        let c1 = net_tcp_close(sock)
+        return 1200 + wsn
+    }
+
+    let window = mem_alloc(8192)
+    let tmp = mem_alloc(4096)
+    if (window < 0 || tmp < 0) {
+        let c2 = net_tcp_close(sock)
+        return 1300
+    }
+    let have = read_head(sock, window, 8192, tmp, 4096, 0, 0)
+    if (have < 0) {
+        let c3 = net_tcp_close(sock)
+        return 1400 - have
+    }
+    let status = status_of(window, have)
+    let hprops = head_end_of(window, have)
+    let r0b = receipt_progress(receipt, status, 0, ro, hprops)
+    if (status != 200) {
+        let c4 = net_tcp_close(sock)
+        return 1500 + status
+    }
+    let head = hprops
+    let len = content_length_of(window, have)
+    let chunked = chunked_of(window, have)
+    if (len < -1) {
+        let c5 = net_tcp_close(sock)
+        return 1600 - len
+    }
+    let r1 = receipt_progress(receipt, status, len, ro, head)
+
+    let h = pf_open(staging, OPEN_CREATE() + OPEN_TRUNCATE() + OPEN_WRITE())
+    if (h < 0) {
+        let c6 = net_tcp_close(sock)
+        return 1700 - h
+    }
+    var body_err = 0
+    var body_len = len
+    if (chunked == 1) {
+        let r = chunk_size(h, sock, window, have, head, 0, tmp, 8192, 0, 0)
+        if (r < 0) { body_err = r } else { body_len = r }
+    } else {
+        if (len >= 0) {
+            body_err = pump_body(h, sock, window, head, tmp, len, 0, have - head)
+        } else {
+            let r = pump_to_eof(h, sock, window, have, head, tmp, 0)
+            if (r < 0) { body_err = r } else { body_len = r }
+        }
+    }
+    let fl = pf_flush(h)
+    let ch = pf_close(h)
+    let c7 = net_tcp_close(sock)
+    let frees = mem_free(window)
+    let free2 = mem_free(tmp)
+    if (body_err != 0) {
+        return 1800 - body_err
+    }
+    if (fl != 0) {
+        return 2000 - fl
+    }
+    if (ch != 0) {
+        return 2100 - ch
+    }
+    if (c7 != 0) {
+        return 2200 - c7
+    }
+    if (len >= 0) {
+        let rb0 = receipt_body(receipt, len, len)
+    } else {
+        let r1b = receipt_progress(receipt, status, body_len, ro, head)
+        let rb1 = receipt_body(receipt, body_len, body_len)
+    }
+    return 0
+}
+
+// Reads the protocol facts of a transaction into a receipt (0 = none).
+fn receipt_progress(receipt int, status int, total int, head_out int, head_in int) int {
+    if (receipt == 0) {
+        return 0
+    }
+    let a = put_le32(receipt, 0, status)
+    let b = put_le32(receipt, 8, total)
+    let c = put_le32(receipt, 20, head_out)
+    let d = put_le32(receipt, 24, head_in)
+    return 0
+}
+
+/// The error class of a named transaction status: 0 ok, 1 HTTP status,
+/// 2 truncated/not-partial, 3 head window, 4 I/O, 5 bad range, 6 validator,
+/// 7 limit.
+pub fn err_class(code int) int {
+    if (code == 0) { return 0 }
+    if (code == ERR_STATUS_NOT_OK() || code == ERR_NOT_PARTIAL() || code == ERR_UPLOAD_STATUS()) { return 1 }
+    if (code == ERR_TRUNCATED()) { return 2 }
+    if (code == ERR_HEAD_WINDOW() || code == ERR_UPLOAD_HEAD()) { return 3 }
+    if (code == ERR_BAD_RANGE()) { return 5 }
+    if (code == ERR_WEAK_RANGE_VALIDATOR() || code == ERR_NO_RANGE_VALIDATOR()) { return 6 }
+    if (code == ERR_UPLOAD_RESPONSE_OVER() || code == ERR_UPLOAD_SIZE()) { return 7 }
+    return 4
+}
+
+// ---- positive-offset resume (PLAN-1147 T-09, slice 4) --------------------
+//
+//   -28  the server answered 200 instead of 206 (the caller must re-download)
+//   -29  the 206 range does not start at the requested offset
+//   -30  the request carries a weak (`W/`) If-Range validator
+//   -31  the request carries no If-Range validator at all
+
+pub fn ERR_NOT_PARTIAL() int {
+    return -28
+}
+
+pub fn ERR_BAD_RANGE() int {
+    return -29
+}
+
+pub fn ERR_WEAK_RANGE_VALIDATOR() int {
+    return -30
+}
+
+pub fn ERR_NO_RANGE_VALIDATOR() int {
+    return -31
+}
+
+/// Copies the first `n` bytes of `src` into `dst` (the staging prefix).
+/// `src`/`dst` are used once each; `n` 0 is allowed (an empty prefix).
+pub fn copy_prefix(src Str, dst Str, n int) int {
+    let hs = pf_open(src, OPEN_READ())
+    if (hs < 0) {
+        return 1000 - hs
+    }
+    let hd = pf_open(dst, OPEN_CREATE() + OPEN_TRUNCATE() + OPEN_WRITE())
+    if (hd < 0) {
+        let c0 = pf_close(hs)
+        return 1100 - hd
+    }
+    let r = mem_alloc(4096)
+    if (r < 0) {
+        let c1 = pf_close(hs)
+        let c2 = pf_close(hd)
+        return 1200 - r
+    }
+    var moved = 0
+    var rc = 0
+    for (rc == 0 && moved < n) {
+        var want = 4096
+        if (n - moved < want) {
+            want = n - moved
+        }
+        let got = pf_read_some(hs, r, 0, want)
+        if (got < 0) {
+            rc = got
+        } else {
+            if (got == 0) {
+                rc = ERR_TRUNCATED()
+            } else {
+                var off = 0
+                for (rc == 0 && off < got) {
+                    let w = pf_write_some(hd, r, off, got - off)
+                    if (w <= 0) {
+                        rc = ERR_BODY_WRITE()
+                    } else {
+                        off = off + w
+                    }
+                }
+                if (rc == 0) {
+                    moved = moved + got
+                }
+            }
+        }
+    }
+    let f1 = mem_free(r)
+    let c3 = pf_flush(hd)
+    let c4 = pf_close(hd)
+    let c5 = pf_close(hs)
+    if (rc != 0) {
+        return 1300 - rc
+    }
+    if (c3 != 0 || c4 != 0 || c5 != 0) {
+        return 1400
+    }
+    return moved
+}
+
+// The shared body of both resume entries: the request bytes already sit in
+// `req[0..ro)`, so validation can inspect them before any socket exists.
+fn resume_core(host Str, port int, req int, ro int, staging Str, offset int, receipt int) int {
+    let sock = net_tcp_connect(host, port)
+    if (sock <= 0) {
+        return 1000 - sock
+    }
+    let r0 = receipt_progress(receipt, 0, 0, ro, 0)
+    let wsn = net_tcp_write_region(sock, req, 0, ro)
+    if (wsn != ro) {
+        let c1 = net_tcp_close(sock)
+        return 1200 + wsn
+    }
+    let window = mem_alloc(8192)
+    let tmp = mem_alloc(4096)
+    if (window < 0 || tmp < 0) {
+        let c2 = net_tcp_close(sock)
+        return 1300
+    }
+    let have = read_head(sock, window, 8192, tmp, 4096, 0, 0)
+    if (have < 0) {
+        let c3 = net_tcp_close(sock)
+        return 1400 - have
+    }
+    let status = status_of(window, have)
+    if (status == 200) {
+        let c4 = net_tcp_close(sock)
+        return ERR_NOT_PARTIAL()
+    }
+    if (status != 206) {
+        let c5 = net_tcp_close(sock)
+        return 1500 + status
+    }
+    let start = content_range_start(window, have)
+    if (start != offset) {
+        let c6 = net_tcp_close(sock)
+        return ERR_BAD_RANGE()
+    }
+    let head = head_end_of(window, have)
+    let len = content_length_of(window, have)
+    if (len < 0) {
+        let c7 = net_tcp_close(sock)
+        return 1600 - len
+    }
+    let avail = have - head
+    let r1 = receipt_progress(receipt, status, offset + len, ro, head)
+    let h = pf_open(staging, OPEN_APPEND())
+    if (h < 0) {
+        let c8 = net_tcp_close(sock)
+        return 1700 - h
+    }
+    let body_rc = pump_body(h, sock, window, head, tmp, len, 0, avail)
+    let fl = pf_flush(h)
+    let ch = pf_close(h)
+    let c9 = net_tcp_close(sock)
+    let frees = mem_free(window)
+    let free2 = mem_free(tmp)
+    if (body_rc != 0) {
+        return 1800 - body_rc
+    }
+    if (fl != 0 || ch != 0 || c9 != 0) {
+        return 2100
+    }
+    let rb = receipt_body(receipt, len, len)
+    return 0
+}
+
+/// Appends the 206 body of `request` to `staging`, requiring the range to
+/// start at `offset`. Returns the appended length (>= 0) or a named status.
+/// The primitive entry: the caller is responsible for carrying a validator.
+pub fn resume_into_staging(host Str, port int, request List<int>, staging Str, offset int, receipt int) int {
+    let req = mem_alloc(2048)
+    if (req < 0) {
+        return 1100 - req
+    }
+    let ro = put_request(req, request)
+    let rc = resume_core(host, port, req, ro, staging, offset, receipt)
+    let frq = mem_free(req)
+    return rc
+}
+
+/// The contract-complete resume: the request MUST carry `If-Range` with a
+/// strong validator. A weak (`W/`) validator is refused before any socket is
+/// opened, so a server that cannot honour the range can never hand back bytes
+/// that get spliced onto a stale prefix.
+pub fn resume_checked(host Str, port int, request List<int>, staging Str, offset int, receipt int) int {
+    let req = mem_alloc(2048)
+    if (req < 0) {
+        return 1100 - req
+    }
+    let ro = put_request(req, request)
+    let st = if_range_state(req, ro)
+    if (st == 0) {
+        let f0 = mem_free(req)
+        return ERR_NO_RANGE_VALIDATOR()
+    }
+    if (st == 2) {
+        let f1 = mem_free(req)
+        return ERR_WEAK_RANGE_VALIDATOR()
+    }
+    let rc = resume_core(host, port, req, ro, staging, offset, receipt)
+    let frq = mem_free(req)
+    return rc
+}
+
+// ---- streaming upload with a protocol receipt (PLAN-1147 T-09) ------------
+//
+//   -32  the response head did not arrive inside the window
+//   -33  the source file could not be read
+//   -34  the server answered a non-2xx status
+//   -35  the response body exceeded the 64 KiB upload cap
+//   -36  the source file is larger than a 32-bit payload count
+//
+// The caller supplies the request line and every header except
+// `Content-Length` (the library computes it as part + file + tail), the
+// optional multipart part head, and the tail. Each `List` is used once, so
+// the face's move rule is satisfied without splitting the transaction.
+//
+// Receipt (six little-endian u32 at `receipt`, skipped when 0):
+//   0 status, 4 request head bytes, 8 request payload bytes (file only),
+//   12 response head bytes, 16 response body bytes, 20 reserved 0.
+
+pub fn ERR_UPLOAD_HEAD() int {
+    return -32
+}
+
+pub fn ERR_UPLOAD_SOURCE() int {
+    return -33
+}
+
+pub fn ERR_UPLOAD_STATUS() int {
+    return -34
+}
+
+pub fn ERR_UPLOAD_RESPONSE_OVER() int {
+    return -35
+}
+
+pub fn ERR_UPLOAD_SIZE() int {
+    return -36
+}
+
+pub fn UPLOAD_CHUNK() int {
+    return 16384
+}
+
+pub fn UPLOAD_RESPONSE_CAP() int {
+    return 65536
+}
+
+fn put_le32(region int, off int, v int) int {
+    let a = mem_write_u8(region, off, v % 256)
+    let b = mem_write_u8(region, off + 1, (v / 256) % 256)
+    let c = mem_write_u8(region, off + 2, (v / 65536) % 256)
+    let d = mem_write_u8(region, off + 3, (v / 16777216) % 256)
+    return 0
+}
+
+/// Delivered payload and response body bytes.
+fn receipt_body(receipt int, bytes int, body_in int) int {
+    if (receipt == 0) {
+        return 0
+    }
+    let a = put_le32(receipt, 4, bytes)
+    let b = put_le32(receipt, 28, body_in)
+    return 0
+}
+
+/// Terminal fields: error class and the done flag.
+pub fn receipt_finish(receipt int, class int, done int) int {
+    if (receipt == 0) {
+        return 0
+    }
+    let a = put_le32(receipt, 12, class)
+    let b = put_le32(receipt, 16, done)
+    return 0
+}
+
+fn put_decimal(region int, off int, v int) int {
+    if (v >= 10) {
+        let o = put_decimal(region, off, v / 10)
+        let w = mem_write_u8(region, o, 48 + v % 10)
+        return o + 1
+    }
+    let w = mem_write_u8(region, off, 48 + v)
+    return off + 1
+}
+
+// "Content-Length: " — a fixed ASCII run, written byte by byte.
+fn put_content_length_label(region int, off int) int {
+    var p = off
+    p = p + put_c(region, p, 67)
+    p = p + put_c(region, p, 111)
+    p = p + put_c(region, p, 110)
+    p = p + put_c(region, p, 116)
+    p = p + put_c(region, p, 101)
+    p = p + put_c(region, p, 110)
+    p = p + put_c(region, p, 116)
+    p = p + put_c(region, p, 45)
+    p = p + put_c(region, p, 76)
+    p = p + put_c(region, p, 101)
+    p = p + put_c(region, p, 110)
+    p = p + put_c(region, p, 103)
+    p = p + put_c(region, p, 116)
+    p = p + put_c(region, p, 104)
+    p = p + put_c(region, p, 58)
+    p = p + put_c(region, p, 32)
+    return p
+}
+
+fn put_c(region int, off int, b int) int {
+    let w = mem_write_u8(region, off, b)
+    return 1
+}
+
+fn put_crlf(region int, off int) int {
+    let a = put_c(region, off, 13)
+    let b = put_c(region, off + 1, 10)
+    return off + 2
+}
+
+fn sock_write_all(sock int, region int, off int, len int) int {
+    if (len <= 0) {
+        return 0
+    }
+    let w = net_tcp_write_region(sock, region, off, len)
+    if (w <= 0) {
+        return -10
+    }
+    return sock_write_all(sock, region, off + w, len - w)
+}
+
+fn stream_file(h int, sock int, left int, region int) int {
+    if (left <= 0) {
+        return 0
+    }
+    var want = UPLOAD_CHUNK()
+    if (left < want) {
+        want = left
+    }
+    let got = pf_read_some(h, region, 0, want)
+    if (got <= 0) {
+        return ERR_UPLOAD_SOURCE()
+    }
+    let w = sock_write_all(sock, region, 0, got)
+    if (w != 0) {
+        return w
+    }
+    return stream_file(h, sock, left - got, region)
+}
+
+// Counts the response body up to `want`; `have - head` bytes already sit in
+// the window. A short body is not an upload failure — the request is already
+// committed — so the count reflects what actually arrived.
+fn drain_body(sock int, tmp int, want int, got int, round int) int {
+    if (got >= want) {
+        return got
+    }
+    if (round >= 200) {
+        return got
+    }
+    var ask = want - got
+    if (ask > 4096) {
+        ask = 4096
+    }
+    let n = read_retry(sock, tmp, ask, 0)
+    if (n <= 0) {
+        return got
+    }
+    return drain_body(sock, tmp, want, got + n, round + 1)
+}
+
+fn drain_to_eof(sock int, tmp int, total int, round int) int {
+    if (total > UPLOAD_RESPONSE_CAP()) {
+        return ERR_UPLOAD_RESPONSE_OVER()
+    }
+    if (round >= 4000) {
+        return total
+    }
+    let n = read_retry(sock, tmp, 4096, 0)
+    if (n <= 0) {
+        return total
+    }
+    return drain_to_eof(sock, tmp, total + n, round + 1)
+}
+
+/// Streams `path` to `host:port` as one HTTP request. `head` carries the
+/// request line and connection header (it must end with CRLF); `part` is the
+/// optional multipart part head; `tail` is the closing delimiter. Returns 0
+/// on a 2xx answer, a named status otherwise, and fills `receipt` (0 = none).
+pub fn upload_file(host Str, port int, path Str, head List<int>, part List<int>, tail List<int>, receipt int) int {
+    let h = pf_open(path, OPEN_READ())
+    if (h < 0) {
+        return 1000 - h
+    }
+    let size = pf_size32(h)
+    if (size < 0) {
+        let c0 = pf_close(h)
+        return ERR_UPLOAD_SOURCE()
+    }
+    var payload = part.len() + size + tail.len()
+    // One region carries the head and then the streamed payload (the head is
+    // already on the wire when the file bytes start landing there).
+    var cap = head.len() + 64
+    if (cap < UPLOAD_CHUNK()) {
+        cap = UPLOAD_CHUNK()
+    }
+    let req = mem_alloc(cap)
+    if (req < 0) {
+        let c2 = pf_close(h)
+        return 1020 - req
+    }
+    let tailreg = mem_alloc(tail.len() + 8)
+    if (tailreg < 0) {
+        let c3 = pf_close(h)
+        let f0 = mem_free(req)
+        return 1030 - tailreg
+    }
+    var ro = put_at(req, 0, head)
+    var p = put_content_length_label(req, ro)
+    p = put_decimal(req, p, payload)
+    p = put_crlf(req, p)
+    p = put_crlf(req, p)
+    ro = put_at(req, p, part)
+    let tl = put_at(tailreg, 0, tail)
+
+    let sock = net_tcp_connect(host, port)
+    if (sock <= 0) {
+        let c4 = pf_close(h)
+        let f1 = mem_free(req)
+        let f2 = mem_free(tailreg)
+        return 1100 - sock
+    }
+    let wh = sock_write_all(sock, req, 0, ro)
+    var body_rc = 0
+    if (wh == 0) {
+        body_rc = stream_file(h, sock, size, req)
+    } else {
+        body_rc = wh
+    }
+    if (body_rc == 0) {
+        let wt = sock_write_all(sock, tailreg, 0, tl)
+        body_rc = wt
+    }
+    let c5 = pf_close(h)
+    let f3 = mem_free(tailreg)
+    if (body_rc != 0) {
+        let c6 = net_tcp_close(sock)
+        let f4 = mem_free(req)
+        return 1200 - body_rc
+    }
+
+    let window = mem_alloc(8192)
+    let tmp = mem_alloc(4096)
+    if (window < 0 || tmp < 0) {
+        let c7 = net_tcp_close(sock)
+        let f5 = mem_free(req)
+        return 1300
+    }
+    let have = read_head(sock, window, 8192, tmp, 4096, 0, 0)
+    if (have < 0) {
+        let c8 = net_tcp_close(sock)
+        let f6 = mem_free(req)
+        let f7 = mem_free(window)
+        let f8 = mem_free(tmp)
+        return 1400 - have
+    }
+    let status = status_of(window, have)
+    let head_in = head_end_of(window, have)
+    if (status < 0 || head_in < 0) {
+        let c9 = net_tcp_close(sock)
+        let f9 = mem_free(req)
+        let f10 = mem_free(window)
+        let f11 = mem_free(tmp)
+        return 1500
+    }
+    let declared = content_length_of(window, have)
+    var body_in = 0
+    if (declared > UPLOAD_RESPONSE_CAP()) {
+        let c10 = net_tcp_close(sock)
+        let f12 = mem_free(req)
+        let f13 = mem_free(window)
+        let f14 = mem_free(tmp)
+        return ERR_UPLOAD_RESPONSE_OVER()
+    }
+    if (declared >= 0) {
+        var have_body = have - head_in
+        if (have_body < 0) {
+            have_body = 0
+        }
+        if (have_body > declared) {
+            have_body = declared
+        }
+        body_in = drain_body(sock, tmp, declared, have_body, 0)
+    } else {
+        var have_body = have - head_in
+        if (have_body < 0) {
+            have_body = 0
+        }
+        body_in = drain_to_eof(sock, tmp, have_body, 0)
+    }
+    let c11 = net_tcp_close(sock)
+    let f15 = mem_free(req)
+    let f16 = mem_free(window)
+    let f17 = mem_free(tmp)
+    if (body_in == ERR_UPLOAD_RESPONSE_OVER()) {
+        return body_in
+    }
+    let rp = receipt_progress(receipt, status, size, ro, head_in)
+    let rb = receipt_body(receipt, size, body_in)
+    var uclass = 0
+    if (status < 200 || status >= 300) {
+        uclass = 1
+    }
+    let rf = receipt_finish(receipt, uclass, 1)
+    if (status >= 200 && status < 300) {
+        return 0
+    }
+    return ERR_UPLOAD_STATUS()
+}
+
+// ---- response framing: chunked and EOF-delimited bodies (T-09) ------------
+//
+// A `Content-Length` body is the plain path above. `Transfer-Encoding:
+// chunked` is decoded here (size lines, CRLF per chunk, trailers) and a
+// response with neither header is accepted as an EOF-delimited body because
+// every request this library sends carries `Connection: close`.
+//
+//   -25 truncated/malformed framing (reused)
+
+fn hex_digit(b int) int {
+    if (b >= 48 && b <= 57) {
+        return b - 48
+    }
+    if (b >= 65 && b <= 70) {
+        return b - 55
+    }
+    if (b >= 97 && b <= 102) {
+        return b - 87
+    }
+    return -1
+}
+
+// Pulls more bytes into `window`; returns the new valid length or a negative
+// status (0 from the socket = peer closed).
+fn refill(sock int, window int, cap int, tmp int, tmp_size int) int {
+    let got = read_retry(sock, tmp, tmp_size, 0)
+    if (got < 0) {
+        return got
+    }
+    if (got == 0) {
+        return ERR_TRUNCATED()
+    }
+    if (got > cap) {
+        return ERR_TRUNCATED()
+    }
+    let moved = copy_slot(window, 0, tmp, got, 0)
+    return got
+}
+
+// Writes `left` chunk bytes from the window first, then from the socket.
+fn chunk_data(h int, sock int, window int, have int, pos int, left int, total int, tmp int, cap int) int {
+    if (left <= 0) {
+        return chunk_crlf(h, sock, window, have, pos, total, tmp, cap)
+    }
+    if (pos >= have) {
+        let more = refill(sock, window, cap, tmp, 4096)
+        if (more < 0) {
+            return more
+        }
+        return chunk_data(h, sock, window, more, 0, left, total, tmp, cap)
+    }
+    var n = have - pos
+    if (n > left) {
+        n = left
+    }
+    let w = pf_write_some(h, window, pos, n)
+    if (w <= 0) {
+        return ERR_BODY_WRITE()
+    }
+    return chunk_data(h, sock, window, have, pos + w, left - w, total + w, tmp, cap)
+}
+
+// The CRLF that closes a chunk's data.
+fn chunk_crlf(h int, sock int, window int, have int, pos int, total int, tmp int, cap int) int {
+    if (have - pos < 2) {
+        let more = refill(sock, window, cap, tmp, 4096)
+        if (more < 0) {
+            return more
+        }
+        return chunk_crlf(h, sock, window, more, 0, total, tmp, cap)
+    }
+    if (mem_read_u8(window, pos) != 13 || mem_read_u8(window, pos + 1) != 10) {
+        return ERR_TRUNCATED()
+    }
+    return chunk_size(h, sock, window, have, pos + 2, total, tmp, cap, 0, 0)
+}
+
+// Skips trailer lines up to (and including) the empty line.
+fn chunk_trailers(sock int, window int, have int, pos int, tmp int, cap int, rounds int) int {
+    if (rounds >= 32) {
+        return ERR_TRUNCATED()
+    }
+    if (pos >= have) {
+        let more = refill(sock, window, cap, tmp, 4096)
+        if (more < 0) {
+            return more
+        }
+        return chunk_trailers(sock, window, more, 0, tmp, cap, rounds)
+    }
+    let b = mem_read_u8(window, pos)
+    if (b == 13) {
+        if (have - pos < 2) {
+            let more = refill(sock, window, cap, tmp, 4096)
+            if (more < 0) {
+                return more
+            }
+            return chunk_trailers(sock, window, more, 0, tmp, cap, rounds)
+        }
+        if (mem_read_u8(window, pos + 1) != 10) {
+            return ERR_TRUNCATED()
+        }
+        return 0
+    }
+    return skip_line(sock, window, have, pos, tmp, cap, rounds)
+}
+
+fn skip_line(sock int, window int, have int, pos int, tmp int, cap int, rounds int) int {
+    if (pos >= have) {
+        let more = refill(sock, window, cap, tmp, 4096)
+        if (more < 0) {
+            return more
+        }
+        return skip_line(sock, window, more, 0, tmp, cap, rounds)
+    }
+    if (mem_read_u8(window, pos) == 13) {
+        return chunk_trailers(sock, window, have, pos, tmp, cap, rounds + 1)
+    }
+    return skip_line(sock, window, have, pos + 1, tmp, cap, rounds)
+}
+
+// A hex size line; `acc` is the size so far, `digits` how many digits seen.
+fn chunk_size(h int, sock int, window int, have int, pos int, total int, tmp int, cap int, acc int, digits int) int {
+    if (pos >= have) {
+        let more = refill(sock, window, cap, tmp, 4096)
+        if (more < 0) {
+            return more
+        }
+        return chunk_size(h, sock, window, more, 0, total, tmp, cap, acc, digits)
+    }
+    let b = mem_read_u8(window, pos)
+    let d = hex_digit(b)
+    if (d >= 0) {
+        if (digits >= 8) {
+            return ERR_TRUNCATED()
+        }
+        return chunk_size(h, sock, window, have, pos + 1, total, tmp, cap, acc * 16 + d, digits + 1)
+    }
+    if (b != 13 || digits == 0) {
+        return ERR_TRUNCATED()
+    }
+    if (have - pos < 2) {
+        let more = refill(sock, window, cap, tmp, 4096)
+        if (more < 0) {
+            return more
+        }
+        return chunk_size(h, sock, window, more, 0, total, tmp, cap, acc, digits)
+    }
+    if (mem_read_u8(window, pos + 1) != 10) {
+        return ERR_TRUNCATED()
+    }
+    if (acc == 0) {
+        let t = chunk_trailers(sock, window, have, pos + 2, tmp, cap, 0)
+        if (t != 0) {
+            return t
+        }
+        return total
+    }
+    return chunk_data(h, sock, window, have, pos + 2, acc, total, tmp, cap)
+}
+
+// Writes everything still in the window, then every byte until EOF.
+fn pump_to_eof(h int, sock int, window int, have int, pos int, tmp int, total int) int {
+    if (pos < have) {
+        let w = pf_write_some(h, window, pos, have - pos)
+        if (w <= 0) {
+            return ERR_BODY_WRITE()
+        }
+        return pump_to_eof(h, sock, window, have, pos + w, tmp, total + w)
+    }
+    let got = read_retry(sock, tmp, 4096, 0)
+    if (got < 0) {
+        return got
+    }
+    if (got == 0) {
+        return total
+    }
+    let w = pf_write_some(h, tmp, 0, got)
+    if (w <= 0) {
+        return ERR_BODY_WRITE()
+    }
+    return pump_to_eof(h, sock, window, have, pos, tmp, total + w)
+}

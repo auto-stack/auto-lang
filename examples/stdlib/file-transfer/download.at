@@ -1,0 +1,15 @@
+// ACE standard library example — HTTP download to a same-directory staging
+// file and an atomic commit (PLAN-1147 T-09, compatibility entry C-01).
+//
+// The URL is the legacy shape (`http://host[:port]/path`); the target may be
+// any Windows path (Unicode included) and is replaced only after the whole
+// body has arrived. Point it at a local server, then run it with the ordinary
+// packages entry.
+use std.http.download
+
+fn main() int {
+    if (download("http://127.0.0.1:8080/data.bin", "data.bin")) {
+        return 0
+    }
+    return 1
+}

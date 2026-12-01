@@ -361,7 +361,7 @@ pub(crate) fn admit_layouts_lane(
 /// console write needs: a `Str`/`StrView` argument becomes the TEXT node's
 /// byte pointer plus its byte length (`io_write_some`'s pointer/length pair);
 /// every other lane keeps the all-I32 rule.
-fn scalar_platform_import(
+pub(crate) fn scalar_platform_import(
     module: &MirModule,
     host: u32,
     argc: usize,

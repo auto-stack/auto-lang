@@ -137,13 +137,27 @@ impl CoffMeta {
         runtime: &crate::collections_runtime::Identity,
         language: bool,
     ) -> Result<Self, MnError> {
+        Self::for_closures_unit_with_platform(unit, fp, runtime, language, false)
+    }
+
+    /// PLAN-1147 T-02b (ruling 6a): `platform` admits the explicit
+    /// authorized platform-call route on the ordinary package lane. The
+    /// cache identity then carries the platform axis (see the driver), so a
+    /// unit emitted with the shim calls never aliases the frozen object.
+    pub fn for_closures_unit_with_platform(
+        unit: &MirModule,
+        fp: String,
+        runtime: &crate::collections_runtime::Identity,
+        language: bool,
+        platform: bool,
+    ) -> Result<Self, MnError> {
         if runtime.abi != crate::collections_runtime::ABI {
             return Err(MnError::Admit(
                 "runtime-abi",
                 "closures runtime ABI mismatch".into(),
             ));
         }
-        let layouts = crate::closures_lower::admit_layouts_with(unit, language)?;
+        let layouts = crate::closures_lower::admit_layouts_platform(unit, language, platform)?;
         let mut meta = Self::base(unit, fp)?;
         meta.abi = crate::closures_lower::ABI.into();
         meta.backend = format!(

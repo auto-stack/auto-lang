@@ -104,7 +104,7 @@ fn lambda_signature_domain(m: &MirModule, sig: &FnSig, language: bool) -> Result
         }
         return Ok(());
     }
-    fn_signature_domain(m, sig, language).map_err(|e| match e {
+    fn_signature_domain(m, sig, language, false).map_err(|e| match e {
         MnError::Unsupported(kind, message) => unsupported(
             if kind == "param" {
                 "closure-sig-param"
@@ -124,7 +124,12 @@ fn lambda_signature_domain(m: &MirModule, sig: &FnSig, language: bool) -> Result
 /// PLAN-1170 (T-04): `language` widens the value domain to the container /
 /// view / char carriers (a frozen caller keeps "no container
 /// parameters/results").
-fn fn_signature_domain(m: &MirModule, sig: &FnSig, language: bool) -> Result<(), MnError> {
+fn fn_signature_domain(
+    m: &MirModule,
+    sig: &FnSig,
+    language: bool,
+    platform: bool,
+) -> Result<(), MnError> {
     let check = |t: TypeIdx, face: &'static str| -> Result<(), MnError> {
         match m.types.get(t as usize) {
             Some(MirType::I32)
@@ -139,6 +144,10 @@ fn fn_signature_domain(m: &MirModule, sig: &FnSig, language: bool) -> Result<(),
             {
                 Ok(())
             }
+            // PLAN-1147 T-02b: the program type table's stdlib signatures
+            // (e.g. the i64-returning file queries) are declared, not called,
+            // by an ordinary package project.
+            Some(MirType::I64) if platform => Ok(()),
             // PLAN-1170 (T-04): read-only view params (a method's text
             // slice argument) and the char scalar ride the same carrier.
             Some(MirType::StrView) | Some(MirType::RecordView(_)) | Some(MirType::Char)
@@ -172,12 +181,37 @@ pub fn admit_layouts(m: &MirModule) -> Result<Vec<Descriptor>, MnError> {
     admit_layouts_with(m, false)
 }
 
+/// PLAN-1147 T-02b (ruling 6a): the explicit authorized platform-call route
+/// of the ordinary package lane. `language` still selects the widened
+/// container domain; `platform` additionally admits `PlatformCall`, which
+/// every frozen caller (and the default entry) keeps rejecting by name.
+pub fn admit_layouts_platform(
+    m: &MirModule,
+    language: bool,
+    platform: bool,
+) -> Result<Vec<Descriptor>, MnError> {
+    admit_layouts_impl(m, language, platform)
+}
+
 /// PLAN-1170 (T-04): `language` selects the ordinary-language route's
 /// widened domain (container cells next to closures). Every frozen caller —
 /// the closures tiers, the incremental session, the cold producer, the cache
 /// re-admission — keeps the pre-1170 whitelist: a container there is still
 /// the named type-face rejection its suites pin.
 pub fn admit_layouts_with(m: &MirModule, language: bool) -> Result<Vec<Descriptor>, MnError> {
+    admit_layouts_impl(m, language, false)
+}
+
+fn admit_layouts_impl(
+    m: &MirModule,
+    language: bool,
+    platform: bool,
+) -> Result<Vec<Descriptor>, MnError> {
+    // PLAN-1147 T-02b (ruling 6a): the authorized platform-call route is the
+    // CLOSURE/CONTAINER emitter path — it rides the widened domain that
+    // PLAN-1170 put on the ordinary-language route (the std.file face returns
+    // `?List<int>`), plus the checked platform calls below.
+    let language = language || platform;
     if m.profile != AV_CLOSURES_PROFILE {
         return Err(unsupported(
             "profile",
@@ -205,6 +239,12 @@ pub fn admit_layouts_with(m: &MirModule, language: bool) -> Result<Vec<Descripto
             // arms below read and write it.
             => {}
             MirType::Char if language => {}
+            // PLAN-1147 T-02b: the program-level type table of an authorized
+            // package project carries the stdlib module signatures (e.g. the
+            // i64-returning file queries) even when this unit never uses
+            // them; no instruction reads such a type here, so admission lets
+            // the table through on the authorized route only.
+            MirType::I64 if platform => {}
             // PLAN-1170 (T-04): the container surface a closures-lane unit
             // may carry next to its closure vocabulary (ported from the
             // collections lane's `admit_layouts`; same cells, same
@@ -288,7 +328,7 @@ pub fn admit_layouts_with(m: &MirModule, language: bool) -> Result<Vec<Descripto
                     }
                 }
             }
-            MirType::Fn(s) => fn_signature_domain(m, s, language)?,
+            MirType::Fn(s) => fn_signature_domain(m, s, language, platform)?,
             MirType::Closure(s) => lambda_signature_domain(m, s, language)?,
             MirType::List(l) if language => {
                 let elem = m.types.get(l.elem as usize);
@@ -420,7 +460,11 @@ pub fn admit_layouts_with(m: &MirModule, language: bool) -> Result<Vec<Descripto
                         | MirInstr::StrTrim { .. }
                         | MirInstr::TextDisplay { .. }
                 );
-            if !frozen && !widened {
+            // PLAN-1147 T-02b (ruling 6a): ONLY the explicitly authorized
+            // ordinary-package route admits platform calls; every frozen
+            // caller keeps the named rejection below.
+            let platform_call = platform && matches!(i, MirInstr::PlatformCall { .. });
+            if !frozen && !widened && !platform_call {
                 return Err(unsupported(
                     "instruction",
                     format!("closures native instruction {i:?} is not supported"),
@@ -441,6 +485,18 @@ pub fn admit_layouts_with(m: &MirModule, language: bool) -> Result<Vec<Descripto
             }
         }
     }
+    if platform {
+        // PLAN-1147 T-02b (ruling 7b): the authorized route lays out only the
+        // types its unit uses (slots + own signature, closed under children);
+        // an unused stdlib declaration never reaches the layout contract.
+        let f = &m.funcs[0];
+        let mut roots: Vec<TypeIdx> = f.slots.iter().map(|s| s.ty).collect();
+        if let Some(sig) = m.sig_of(f.sig) {
+            roots.extend(sig.params.iter().copied());
+            roots.push(sig.result);
+        }
+        return crate::closures_layout::descriptors_reachable(m, Some(&roots));
+    }
     crate::closures_layout::descriptors(m)
 }
 
@@ -457,7 +513,14 @@ fn signature(count: usize) -> Signature {
 
 pub fn emit_unit_coff(m: &MirModule) -> Result<emit::UnitObject, MnError> {
     let layouts = admit_layouts(m)?;
-    emit_admitted(m, &layouts, false, false)
+    emit_admitted(m, &layouts, false, false, false)
+}
+
+/// PLAN-1147 T-02b: the authorized ordinary-package unit object (the widened
+/// container domain plus checked platform calls).
+pub fn emit_unit_coff_platform(m: &MirModule, lang_err: bool) -> Result<emit::UnitObject, MnError> {
+    let layouts = admit_layouts_platform(m, true, true)?;
+    emit_admitted(m, &layouts, lang_err, true, true)
 }
 
 /// PLAN-1170 (T-04): the ordinary-language route's unit object (the widened
@@ -474,7 +537,20 @@ pub fn emit_unit_coff_language_with(
     lang_err: bool,
 ) -> Result<emit::UnitObject, MnError> {
     let layouts = admit_layouts_with(m, true)?;
-    emit_admitted(m, &layouts, lang_err, true)
+    emit_admitted(m, &layouts, lang_err, true, false)
+}
+
+/// PLAN-1147 T-02b: the platform axis of the object cache identity — the
+/// granted module's platform import set. A unit with a different call set
+/// (or none) never aliases this object.
+pub fn platform_cache_axis(unit: &MirModule) -> String {
+    let mut symbols: Vec<&str> = unit.host_imports.iter().map(|h| h.symbol.as_str()).collect();
+    symbols.sort_unstable();
+    symbols.dedup();
+    format!(
+        "platform=1:{}",
+        &crate::cache::content_hash(symbols.join(",").as_bytes())[..16]
+    )
 }
 /// `language` is the route: the ordinary-language route's emission may
 /// carry the widened container/text domain; a frozen caller (`false`) is
@@ -484,7 +560,10 @@ fn emit_admitted(
     layouts: &[Descriptor],
     lang_err: bool,
     language: bool,
+    platform: bool,
 ) -> Result<emit::UnitObject, MnError> {
+    // PLAN-1147 T-02b: the authorized route emits the widened domain too.
+    let language = language || platform;
     let mut om = ObjectModule::new(
         ObjectBuilder::new(emit::make_isa()?, "mn-closures", default_libcall_names())
             .map_err(backend)?,
@@ -563,6 +642,7 @@ fn emit_admitted(
             scratch: f.slots.len() as u32,
             descriptors: layouts.to_vec(),
             language,
+            platform,
             lang_err: None,
             lang_fail,
             lang_invoke: None,
@@ -832,6 +912,10 @@ struct Lower<'a, 'b> {
     /// emission that differs from the frozen admission (`BorrowEnd` drops
     /// the token cell there instead of only zeroing it).
     language: bool,
+    /// PLAN-1147 T-02b (ruling 6a): the explicit authorized platform-call
+    /// route. Only this route emits `PlatformCall` (through the same
+    /// `mn-platform-shim` symbols the console/scheduler lanes link).
+    platform: bool,
     /// PLAN-1170 T-03: the link's language-error record address (`None` on
     /// every frozen admission — that emission stays byte-identical).
     lang_err: Option<Value>,
@@ -2086,6 +2170,23 @@ impl Lower<'_, '_> {
                         ))
                     }
                 }
+            }
+            // PLAN-1147 T-02b (ruling 6a): the checked platform call of the
+            // explicitly authorized package route — the same resolver and
+            // shim symbol the collections lane uses, so one call convention
+            // serves every lane. Admission already rejected an ungranted or
+            // unknown import before this point.
+            PlatformCall { dst, host, args } if self.platform => {
+                let spec = crate::collections_lower::scalar_platform_import(self.m, *host, args.len())?;
+                let cargs = args
+                    .iter()
+                    .map(|&arg| (self.scalar(arg), types::I32))
+                    .collect::<Vec<_>>();
+                let name = crate::platform_io::shim_symbol_for(spec.kind);
+                let status = self
+                    .call(name, &cargs, Some(types::I32))?
+                    .expect("platform status carrier");
+                self.scalar_to(*dst, status);
             }
             _ => {
                 return Err(unsupported(

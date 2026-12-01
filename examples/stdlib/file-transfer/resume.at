@@ -1,0 +1,14 @@
+// ACE standard library example — positive-offset resume (C-02).
+//
+// The target must already hold exactly `offset` bytes. A 206 answer is
+// spliced onto a copy of that prefix in a staging file and committed; a 200
+// answer (server ignored the range) restarts the whole download; a wrong
+// range never commits.
+use std.http.download_resume
+
+fn main() int {
+    if (download_resume("http://127.0.0.1:8080/data.bin", "data.bin", 100)) {
+        return 0
+    }
+    return 1
+}
