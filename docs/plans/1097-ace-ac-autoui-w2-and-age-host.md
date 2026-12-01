@@ -5,7 +5,7 @@ feature_name: ACE AutoUI 原生 AC 宿主和 W2 交付
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-12-01
-plan_revision: 42
+plan_revision: 43
 current_step: 3
 total_steps: 6
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1078]
@@ -462,7 +462,10 @@ T-03 的 B 层依赖按实际受影响的 W2 行消费 [1172](1172-ac-host-state
 
 ## 9. 复审记录
 
-2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r42 | scope: 交互证据首测 | outcome: pass（证据，**非** T-04 复核） | 无产品代码改动 | 方法: 每页 `push_event(0,0)` + 2×`step()`，比较 `machine_dispatches` | 结果 `window-p6.json`（71 `ok_ac`）: 声明按钮 **9** 页；点击后 `0→1` 真跑机器码 **5** 页（ace-node-counter／alertdialog／combobox／datatable／sidebar）；`0→0` 文档页 4 页；**无按钮 62 页** | **暴露的问题**: 多数 W1 页的交互不在按钮上（`oninput`／路由／定时器／store／拖拽），"点第一个按钮"只覆盖 9/71，**不是可用的逐页交互口径**；62 页的取样形态需先由合同确定 | 边界: 5 页是真实交互证据（派发计数增量不可伪造），但**不能代表 71 页** | 未做: 62 页按形态的交互、逐页错误/生命周期、36 页拒绝归口、T-04/T-09 | **`UI-W2-AC` 未签发**（合同分母 82/104、装载+渲染 71/107、交互 5/71 仅按钮形） | next: user（裁定 D-1097-26、分母 104、**交互取样规则**）。
+2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r43 | scope: 取样规则据 W1 先例确定 ＋ tick 驱动尝试作废 | outcome: pass（口径确定）／**失败**（tick 证据无效） | 无产品代码改动 | **好**: 第 4 项不需裁定——`m2-autoui.md` §14 的 W1 台账**逐行**都记了该页自己的交互形态与帧数（011 五次 click／012 `a_h 7→6→5`／027 9 个 BootTick 159 帧／131 系列 勾选/键入/浮层／toast 13 处理器 2s 到期），T-03 也写"每行复验"→ 既有先例是**逐页按各自形态**（与 r37 的全量结论一致）；我此前把它列为待裁项是多余的 | **坏（必须作废）**: 我按"声明 tick 就推 8 次 `step()`"覆盖 62 页产出 `tick20ms x8, state_changed=false, dispatch 0->0`——但 `step()` **只递增 `self.tick_no`（`ace_node_desktop.rs:4084`）、不消费定时器**，`tick20ms` 也只是默认值。**`window-p7.json` 的 tick 行全部无效**，`state_changed=false` 是空转结果 | 有效交互证据仍只有 r42 的 **5 页** | 真缺口: `ace_node_desktop` **没有公开的输入/路由/定时器驱动 API**（只有按钮形 `push_event` 与 `push_late_event`）；需先补驱动面 | 未做: 驱动面、62 页真交互、错误/生命周期、36 页拒绝归口、T-04/T-09 | **`UI-W2-AC` 未签发**（合同分母 82/104、装载+渲染 71/107、交互 5/71） | next: 补交互驱动面；或按裁定处置 D-1097-26 与分母。
+
+2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r42 | scope: 交互证据首测 | outcome: pass（证据，**非** T-04 复核） | 无产品代码改动 | 方法: 每页 `push_event(0,0)` + 2×`step()`，比较 `machine_dispatches` | 结果 `window-p6.json`（71 `ok_ac`）: 声明按钮 **9** 页；点击后 `0→1` 真跑机器码 **5** 页（ace-node-counter／alertdialog／combobox／datatable／sidebar）；`0→0` 文档页 4 页；**无按钮 62 页** | 暴露: 多数 W1 页的交互不在按钮上，"点第一个按钮"只覆盖 9/71 | 边界: 5 页是真实交互证据，但**不能代表 71 页** | 未做: 62 页交互、错误/生命周期、36 页拒绝归口、T-04/T-09 | **`UI-W2-AC` 未签发**（合同分母 82/104、装载+渲染 71/107、交互 5/71）。
+
 
 2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r41 | scope: 真帧证据产出路径打通 | outcome: pass（工具/证据，**非** T-04 复核） | 无产品代码改动 | **更正 r36/r37**: "非交互会话不可产出真帧"不准确——`frames_rendered` 的递增点在 `Component::view`（普通函数，不需窗口/事件循环），我此前只走 `open()`+`step()`、从未调 `view()` | 方法: 零大小 `AceNodeDesktopWindow.view()` + 前后 `NODE_DESKTOP_FRAMES` 差值 | 结果 `window-p5.json`: **71 `ok_ac`、71 页全部 >=1 帧、帧数 0 的页 = 0**、`ok_not_ac=0`；每页独立累加（001 total=1／014 total=5／024 total=6）且读回真实 AC 状态 | 意义: V-AC-WAVE2 的"同一 Iced 渲染"对 71 页有可复现证据 | 印证: `ace_node_desktop_ac` 从不调 `view()`、不断言帧 → 真帧证据从未被收录 | 未做: 逐页交互、错误/生命周期、36 页拒绝归口、T-04/T-09 | **`UI-W2-AC` 未签发**（合同分母 82/104、装载+渲染 71/107）。
 
@@ -1891,4 +1894,29 @@ auto-ui 提交 `5c355db3`；**协议口径更正见末尾**。
 - **未做**：62 页按形态的交互证据；逐页错误/生命周期证据；36 页拒绝归口；T-04/T-09。
   **`UI-W2-AC` 仍未签发**——合同分母 82/104、装载+渲染 71/107、交互 5/71（按钮形）、
   错误/生命周期未收。
+
+### 2026-12-01 r43 · 取样规则不是待裁项（W1 有先例），但 tick 驱动尝试**失败**
+
+无产品代码改动。两件事，一好一坏，都如实记。
+
+- **好消息：第 4 项（62 页交互取样规则）不需要你裁定**。`m2-autoui.md` §14 的 W1 台账
+  **逐行都写了该页自己的交互形态与帧数**——不是统一"点按钮"：011"五次 click 回放"、
+  012"两次 `ADnH` `a_h 7→6→5`"、015"六类 handler 链回放"、027"9 个 `BootTick`、159 帧"、
+  131 系列"勾选/按下/互斥/选项推进/浮层开关/键入"、toast"13 处理器全派发、2 s 到期"。
+  T-03 合同也写"**每行**复验结果"。所以既有先例是**逐页、按各自形态**——与 r37 得出的
+  "全量"一致。**我此前把它列为待裁项是多余的。**
+- **坏消息：我这一轮的 tick 驱动是无效的，必须作废**。我按"页面声明了 tick 就推 8 次
+  `step()`"覆盖了 62 页，产出 `tick20ms x8, state_changed=false, dispatch 0->0`。
+  **但 `step()` 只递增 `self.tick_no`（`ace_node_desktop.rs:4084`），不消费定时器**；
+  `tick20ms` 也只是 `tick_interval_ms()` 的默认值，不是页面的真实声明。
+  所以这 62 条"交互"**什么都没测**，`state_changed=false` 是空转的结果，**不能当证据**。
+  该轮 `window-p7.json` 的 tick 行全部作废。
+- **仍然有效的交互证据只有 r42 的 5 页**（按钮点击 → `machine_dispatches 0→1`）。
+- **真正的缺口（更正后）**：62 页的交互需要真正的驱动通道——`Component::on(Msg)` 或
+  `fire_due_timers()`（trait 里有，但我没有可构造的 `Msg` 值），以及输入/路由/拖拽的
+  公开入口。当前 `ace_node_desktop` **没有公开的输入驱动 API**（只有 `push_event` 的按钮形
+  与 `push_late_event`）。这是**工具/API 缺口**，需要先补驱动面，才能谈逐页交互证据。
+- **未做**：输入/路由/定时器的公开驱动面；62 页真交互；错误/生命周期逐页；36 页拒绝归口；
+  T-04/T-09。**`UI-W2-AC` 仍未签发**——合同分母 82/104、装载+渲染 71/107、
+  交互 5/71（且这 5 页是唯一有效交互证据）。
 
