@@ -2162,7 +2162,7 @@ pub(crate) fn project_packages_front_with_widget_lists(
                         let is_2d_leaf = scene.kind == "shape2d";
                         // 3D 叶种类必须属于冻结集合（`cylinder3d`/`model3d`/`group3d`）；
                         // 2D 场景只允许 `shape2d`（以及 `Disc` 这类组件实例名）。
-                        if !matches!(scene.kind.as_str(), "shape2d" | "tilemap")
+                        if !matches!(scene.kind.as_str(), "shape2d" | "group2d" | "tilemap")
                             && !scene
                                 .kind
                                 .chars()
@@ -2201,7 +2201,7 @@ pub(crate) fn project_packages_front_with_widget_lists(
                         // 按普通值处理；`shape2d` / 3D 元素仍只接受已知属性。
                         let is_component_instance =
                             !crate::source::age_resources::is_3d_element(scene.kind.as_str())
-                                && !matches!(scene.kind.as_str(), "shape2d" | "tilemap");
+                                && !matches!(scene.kind.as_str(), "shape2d" | "group2d" | "tilemap");
                         let kind = match crate::source::age_resources::scene_attr_value_kind(
                             &scene.kind,
                             &attr.key,

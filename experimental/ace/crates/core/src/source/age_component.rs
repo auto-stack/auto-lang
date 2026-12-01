@@ -928,6 +928,8 @@ pub struct ComponentSceneInstance {
     /// 实例名（`red_disc`）。
     pub name: String,
     pub attrs: Vec<ComponentSceneAttr>,
+    /// Index of the enclosing group in this component's scene rows.
+    pub parent_row: Option<usize>,
     pub span: Span,
 }
 

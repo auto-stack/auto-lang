@@ -1655,8 +1655,12 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             ident(field: "kind") {}
             ident(field: "name") {}
             lbrace(same-line: true) {}
-            list-nl { age-attr() {} }
+            list-nl { age-comp-member() {} }
             rbrace() {}
+        }
+        age-comp-member(profiles: [age-package]) {
+            alt { age-attr() {} }
+            alt { age-comp-item() {} }
         }
         // 属性行：`<name>: <value>`。值是普通 Auto 表达式（数/元组/资源路径/bool）。
         // PLAN-981（G1，2026-11-18 用户裁定）：`layer: render-only` 是**冻结符号行**

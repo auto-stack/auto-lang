@@ -6062,24 +6062,21 @@ impl<'a> Engine<'a> {
                     while text_exits.len() < texts.len() {
                         text_exits.push(Some(kind.clone()));
                     }
-                    for raw in self.cx.children(member) {
-                        let c = self
-                            .cx
-                            .children(raw)
-                            .into_iter()
-                            .find(|&x| {
-                                self.cx.tree.node(x).flags & ace_syntax_runtime::cst::FLAG_TRIVIA
-                                    == 0
-                            })
-                            .unwrap_or(raw);
-                        let is_comp = self.cx.p.rules.iter().enumerate().any(|(i, r)| {
-                            r.name == "age-comp-item"
-                                && ace_syntax_runtime::program::RULE_KIND_BASE + i as u32
-                                    == self.cx.tree.kind(c)
-                        });
-                        if !is_comp {
-                            continue;
-                        }
+                    let mut pending: Vec<_> = self
+                        .cx
+                        .children(member)
+                        .into_iter()
+                        .rev()
+                        .filter(|&raw| self.rule_name_of(raw) == "age-scene-item")
+                        .filter_map(|raw| {
+                            self.cx
+                                .children(raw)
+                                .into_iter()
+                                .find(|&child| self.rule_name_of(child) == "age-comp-item")
+                                .map(|child| (child, None))
+                        })
+                        .collect();
+                    while let Some((c, parent_row)) = pending.pop() {
                         // 组件实例 → 一条场景行：kind + name + 属性值表达式。
                         let kind_leaf = self.cx.field_child(c, "kind").expect("component kind");
                         let name_leaf = self.cx.field_child(c, "name").expect("component name");
@@ -6099,15 +6096,25 @@ impl<'a> Engine<'a> {
                         }
                         let cname = self.cx.spelling(name_leaf);
                         let mut attrs = Vec::new();
-                        for a in self.cx.children(c) {
-                            let is_attr = self.cx.p.rules.iter().enumerate().any(|(i, r)| {
-                                r.name == "age-attr"
-                                    && ace_syntax_runtime::program::RULE_KIND_BASE + i as u32
-                                        == self.cx.tree.kind(a)
-                            });
-                            if !is_attr {
+                        let mut children = Vec::new();
+                        for raw in self.cx.children(c) {
+                            if self.rule_name_of(raw) != "age-comp-member" {
                                 continue;
                             }
+                            let child = self.cx.children(raw).into_iter()
+                                .find(|&child| {
+                                    self.cx.tree.node(child).flags
+                                        & ace_syntax_runtime::cst::FLAG_TRIVIA == 0
+                                })
+                                .unwrap_or(raw);
+                            let a = match self.rule_name_of(child).as_str() {
+                                "age-attr" => child,
+                                "age-comp-item" => {
+                                    children.push(child);
+                                    continue;
+                                }
+                                _ => continue,
+                            };
                             // PLAN-981（G1）：`age-attr` 现在是双臂包装——内层
                             // 是 `age-layer-attr`（冻结 `layer: render-only` 行，
                             // 值是单 token）或 `age-attr-generic`（普通值）。
@@ -6174,13 +6181,40 @@ impl<'a> Engine<'a> {
                                 )
                             });
                         }
+                        let group = matches!(kind.as_str(), "group2d" | "group3d");
+                        if !group && !children.is_empty() {
+                            let span = self.cx.span_of(children[0]);
+                            self.cx.reject(span, move || {
+                                Diagnostic::new(
+                                    Stage::Text, "source.age.scene-group",
+                                    "only group2d and group3d may contain scene rows", span,
+                                )
+                            });
+                        } else if (!is_view_2d && kind == "group2d")
+                            || (!is_view_2d && kind == "shape2d" && parent_row.is_some())
+                            || (!is_view_3d
+                                && matches!(kind.as_str(), "group3d" | "player3d" | "mob3d"))
+                        {
+                            let span = self.cx.span_of(kind_leaf);
+                            self.cx.reject(span, move || {
+                                Diagnostic::new(
+                                    Stage::Text, "source.age.scene-dimension",
+                                    "scene row does not match its view dimension", span,
+                                )
+                            });
+                        }
+                        let group_row = scene_components.len();
                         scene_components.push(
                             crate::source::age_component::ComponentSceneInstance {
                                 kind,
                                 name: cname,
                                 attrs,
+                                parent_row,
                                 span: self.cx.span_of(c),
                             },
+                        );
+                        pending.extend(
+                            children.into_iter().rev().map(|child| (child, Some(group_row))),
                         );
                     }
                 }

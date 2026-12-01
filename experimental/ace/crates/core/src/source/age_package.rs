@@ -505,6 +505,8 @@ pub struct AgeSceneRow {
     pub element: AgeSceneElement,
     /// 实例名（`red_disc`）。
     pub name: String,
+    /// Index of the enclosing group in this component's scene rows.
+    pub parent_row: Option<usize>,
     /// 属性名 → 属性值（作者表达式；按书写序）。
     pub attrs: Vec<(String, Expr)>,
     /// 该行在原模块源里的跨度。
@@ -524,6 +526,11 @@ pub struct AgeSceneRow {
     pub layer: Option<AgeRowLayer>,
 }
 
+/// Receipt identity for a typed hierarchy row, including its declaration ordinal.
+pub fn hierarchy_scene_read_name(ordinal: usize, name: &str) -> String {
+    format!("{ordinal}:{name}")
+}
+
 /// PLAN-981（G1）：场景行的 layer 事实（typed，不 stringly）。
 /// 本批只有一个冻结值：`render-only`（可见不碰撞）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -537,6 +544,7 @@ pub enum AgeRowLayer {
 pub enum AgeSceneElement {
     /// 冻结 2D 叶（`shape2d`）。
     Shape2d,
+    Group2d,
     /// A verified tile-map projection with a separately resolved resource reference.
     TileMap(AgeTileMapProjection),
     /// A checked selection of a named node in a static scene asset.
@@ -1560,6 +1568,13 @@ pub fn compile_age_package_event_program(
     })?;
     let mut derived = derived;
     let mut product = derived.product;
+    if let Some(component) = product
+        .age_components
+        .iter()
+        .find(|component| component.module == entry)
+    {
+        append_hierarchy_reads(&component.node, &mut derived.items, &mut derived.scene_values)?;
+    }
     if capabilities
         .iter()
         .any(|cap| cap == super::age_resources::CAP_AGE2D_RESOURCE)
@@ -3070,6 +3085,7 @@ fn read_back_components(
                         .cloned()
                         .expect("scene elements are resolved in row order"),
                     name: row.name.clone(),
+                    parent_row: row.parent_row,
                     attrs: row
                         .attrs
                         .iter()
@@ -5998,6 +6014,74 @@ fn hidden_fn_scene_value(
     Some(typed_scene_fn(name, expr, span, params, ret))
 }
 
+fn append_hierarchy_reads(
+    node: &ComponentNode,
+    items: &mut Vec<Item>,
+    reads: &mut Vec<EventSceneValue>,
+) -> Result<(), Vec<Diagnostic>> {
+    use super::age_component::{rename_expr, FieldBinding};
+
+    let rows = &node.view.scene_components;
+    if !rows.iter().any(|row| matches!(row.kind.as_str(), "group2d" | "group3d")) {
+        return Ok(());
+    }
+    for (ordinal, row) in rows.iter().enumerate() {
+        let name = hierarchy_scene_read_name(ordinal, &row.name);
+        for attr in &row.attrs {
+            let (ty, expressions) = match attr.key.as_str() {
+                "visible" => (TypeWord::Bool, vec![(None, &attr.value)]),
+                "position" => {
+                    let dimensions = if super::age_resources::is_3d_element(&row.kind) {
+                        3
+                    } else {
+                        2
+                    };
+                    let ExprKind::TupleLit(parts) = &attr.value.kind else {
+                        return Err(vec![text_diag(
+                            "source.age.scene-group-position",
+                            "a hierarchy position requires individual coordinate expressions",
+                            attr.value.span,
+                        )]);
+                    };
+                    if parts.len() != dimensions {
+                        return Err(vec![text_diag(
+                            "source.age.scene-group-position",
+                            format!("a hierarchy position requires {dimensions} coordinates"),
+                            attr.value.span,
+                        )]);
+                    }
+                    let axes = parts
+                        .iter()
+                        .enumerate()
+                        .map(|(axis, part)| (Some(axis), part))
+                        .collect();
+                    (TypeWord::Float, axes)
+                }
+                _ => continue,
+            };
+            for (axis, value) in expressions {
+                let expression = rename_expr(value, FieldBinding::GlobalCell, &node.fields)?;
+                let function = format!("__age_ev_scene_{}", reads.len());
+                items.push(Item::Fn(typed_scene_fn(
+                    &function,
+                    &expression,
+                    expression.span,
+                    Vec::new(),
+                    TypeRef::Builtin(ty),
+                )));
+                reads.push(EventSceneValue {
+                    row: name.clone(),
+                    attr: attr.key.clone(),
+                    axis,
+                    def_id: super::adapter::free_fn_def_id(&function),
+                    ty,
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
 fn append_material_reads(
     bound: &super::packages::BoundPackages,
     items: &mut Vec<Item>,
@@ -6173,6 +6257,8 @@ fn resolve_scene_elements(
         for row in &comp.node.view.scene_components {
             let element = if row.kind == "shape2d" {
                 AgeSceneElement::Shape2d
+            } else if row.kind == "group2d" {
+                AgeSceneElement::Group2d
             } else if row.kind == "tilemap" {
                 if comp
                     .node

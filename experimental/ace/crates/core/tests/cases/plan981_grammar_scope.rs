@@ -398,5 +398,9 @@ fn p981_age_package_grammar_id_is_frozen() {
         // { "<label>" }`，两 AGE 面同开）——77cf35fc… → 本值；age-component
         // 见上表；12 个非 AGE 邻居逐字节不变（逐行冻结在
         // `p981_grammar_ids_match_the_recorded_frozen_values` 的表里）。
-        "29f47f82f07bca03504ff786779e394aecc539b58a5fcae5615e6048b3fa147f"    );
+        // PLAN-1102 accepts nested scene members under group2d/group3d.
+        // On this base, the live package profile moved 14cc1b30… → 885e50ac….
+        // Compiling both grammar sources verified all 16 neighboring profiles retain their bytes.
+        "885e50ac2760fc7a06c2a3c8b6c74f7d65ed49be72e42b849d00c49483712f2c"
+    );
 }

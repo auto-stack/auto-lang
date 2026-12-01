@@ -459,7 +459,14 @@ pub const AGE_GEOMETRY_KINDS: &[&str] = &["circle", "quad"];
 /// `group3d`，**不是** `shape3d`——2D 的 kind 符号表与 3D 的叶种类是两套东西，
 /// 不能互相套用）。
 pub const AGE_3D_ELEMENT_KINDS: &[&str] = &[
-    "cylinder3d", "model3d", "group3d", "pbrMaterial", "directionalLight", "directionalSet",
+    "cylinder3d",
+    "model3d",
+    "group3d",
+    "player3d",
+    "mob3d",
+    "pbrMaterial",
+    "directionalLight",
+    "directionalSet",
 ];
 
 /// 属性名的**值类别**（决定该怎么校验它，而不是猜一个值类型）。
@@ -588,6 +595,9 @@ pub fn is_3d_element(kind: &str) -> bool {
 /// 实测确认。故现在只有 `shape2d` 与冻结 3D 元素走本表；组件实例一律放行，
 /// 其参数类型由 `check_scene_resource_refs` 按**端口**校验（`tint` 等）。
 pub fn attr_applies_to(element: &str, key: &str) -> bool {
+    if matches!(element, "group2d" | "player3d" | "mob3d") {
+        return matches!(key, "position" | "visible");
+    }
     if element == "tilemap" || is_opaque_pbr_row(element) {
         return scene_attr_value_kind(element, key).is_some();
     }
