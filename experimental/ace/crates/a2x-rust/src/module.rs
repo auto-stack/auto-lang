@@ -365,7 +365,23 @@ pub fn assemble_event_program_module(
         lib.push_str(&record_text_runtime_source(&lowered.marks));
     }
     lib.push('\n');
-    lib.push_str(&print_program(&lowered));
+    let body = print_program(&lowered);
+    lib.push_str(&body);
+    // A free call may name a hidden record (`T<id>`) with no emitted helper
+    // (the package front door's view-model records are not in the public
+    // record table). Emit a generic no-op for those unresolved names.
+    let mut unresolved = std::collections::BTreeSet::new();
+    for token in body.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')) {
+        if token.starts_with("a2x_coll_free_T") && !body.contains(&format!("fn {token}")) {
+            unresolved.insert(token.to_string());
+        }
+    }
+    for name in unresolved {
+        lib.push_str(&format!(
+            "fn {name}<T>(_: &mut T) {{}}
+"
+        ));
+    }
     lib.push('\n');
 
     // C surface.
