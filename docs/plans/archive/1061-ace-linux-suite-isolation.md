@@ -375,6 +375,8 @@ Windows 完整组首轮 451 执行、448 PASS，PE twin 已通过。恢复 Win32
 
 2026-12-01 | stage: merge | plan_id: PLAN-1061 | plan_revision: r4 | prepared: a882704f35305f7764fc55e4631bec8451424a8a | landed: fe69331f3c3c5f3fcf10b69ea8152d08bd74b70a | canonical_verified: SD-01～05。master 从 9078b2b021b888dd423b57cef4eddc7923cebde7 线性快进。由冻结验收提交重放到新增并发文档后，变基逐补丁等价，30 个交付路径字节一致，五份 Spec 本地与 Git blob 一致。归档本文件，材料清理及批量到期对账另记。
 
+2026-12-01 | stage: merge | plan_id: PLAN-1061 | archive_commit: fc826ecc7f5879c5222cdf693deba594b7ff30ea | cleaned: Windows 材料 19298 文件/1823524837 字节，Aunix 材料 313 文件/3070762651 字节（1 个链接，仅清理 scope 内链接项）。auto-lang/auto-down 两实施树 guard clean，分别 81500/1333 文件、32269529489/27162750 字节，已移除。计划分支、组目录、两端材料路径均已核实不存在。首次 Windows 候选的旧 1067 目录已对账为空，由原 owner 持有。Nix 共享包闭包及 Aunix VM 仍在原位置。本次归档 1061 和 1068 的控制台阶段均未触发全仓批量回归。上次收据 covered_commit e0b30945bc7c5ed9f71bac2b5b857d4d962ee347，此后 1097、1108、1172、1061 无十倍编号计划交付，未完成跨计划路线里程碑。
+
 ## 10. 待澄清事项
 
 用户 2026-12-01 裁定按现有计划把 A2C 缺口交给 [PLAN-1068 T-06](../1068-ace-m2b-three-backend-parity-and-aac-proof.md)，修复后恢复本计划 V-HELLO。解除条件为同一 linux_hello.at 从正式 A2C 入口生成 C，由 Windows 目标工具链交叉构建，在 Aunix 真 ELF 运行后得到 stdout 为 Hello, world! 加单个 LF、空 stderr、exit 0。该条件已在 §7.3 闭合，证据随本计划归档。
