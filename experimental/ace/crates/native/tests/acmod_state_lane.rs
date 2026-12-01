@@ -273,6 +273,93 @@ impl Lane {
         }
     }
 
+    fn build_package(
+        units: &[ace_core::source::packages::PackageModuleInput],
+        entry: &str,
+        stem: &str,
+    ) -> Self {
+        let dir =
+            std::env::temp_dir().join(format!("acmod-state-lane-{}-{stem}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let capabilities = [
+            "ac.runtime.text.v1".to_string(),
+            "json.value/1".to_string(),
+            ace_core::source::packages::PACKAGES_CAPABILITY.to_string(),
+        ];
+        let mut support_libs = vec![std::path::PathBuf::from(runtime())];
+        if let Ok(collections) = std::env::var("ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB") {
+            support_libs.push(std::path::PathBuf::from(collections));
+        }
+        let product = acmod::build_root_package(
+            units,
+            entry,
+            LegacyWidgetAlias::Accept,
+            &capabilities,
+            &dir,
+            &support_libs,
+        )
+        .unwrap_or_else(|e| panic!("build_root_package {stem}: {e}"));
+        let receipt = acmod_load::parse_receipt(&product.receipt_json)
+            .unwrap_or_else(|e| panic!("receipt {stem}: {e}"));
+        let module = acmod_load::LoadedModule::load(&product.module_path, &receipt)
+            .unwrap_or_else(|e| panic!("load {stem}: {e}"));
+        Self {
+            product,
+            receipt,
+            module: Some(module),
+        }
+    }
+
+    fn read_elem(
+        &self,
+        ordinal: usize,
+        index: i32,
+        root: &mut Vec<u64>,
+        cap: usize,
+    ) -> Result<Vec<u8>, i32> {
+        let symbol = format!("acmod.list.{ordinal}.elem.v1");
+        let s = self
+            .module
+            .as_ref()
+            .expect("module loaded")
+            .symbol(&symbol)
+            .unwrap_or_else(|_| panic!("missing element export {symbol}"));
+        let mut buf = vec![0u8; cap.max(1)];
+        let mut status: i32 = 0;
+        // Safety: `(state, index, out, cap, status) -> i32`.
+        let written = unsafe {
+            let f: extern "C" fn(i64, i32, i64, i32, i64) -> i32 = std::mem::transmute(s.address());
+            f(
+                root.as_mut_ptr() as i64,
+                index,
+                buf.as_mut_ptr() as i64,
+                cap as i32,
+                &mut status as *mut i32 as i64,
+            )
+        };
+        if status != 0 {
+            return Err(status);
+        }
+        if written < 0 {
+            return Err(written);
+        }
+        buf.truncate(written as usize);
+        Ok(buf)
+    }
+
+    fn cell_record_size(&self, name: &str) -> u64 {
+        let v: serde_json::Value =
+            serde_json::from_str(&self.product.receipt_json).expect("receipt json");
+        v["cells"]
+            .as_array()
+            .expect("cells array")
+            .iter()
+            .find(|row| row["name"].as_str() == Some(name))
+            .expect("named cell")["elements"]["record_size"]
+            .as_u64()
+            .expect("record_size")
+    }
+
     fn root(&self) -> Vec<u64> {
         let state = self.receipt.state.as_ref().expect("root mode state block");
         vec![0u64; (state.size as usize).div_ceil(8)]
@@ -718,4 +805,122 @@ fn the_case_instructions_lower_on_the_stateful_lane() {
     assert_eq!(lane.call(&upper, &mut root), 0);
     assert_eq!(text(&lane, &mut root), "ΟΔΟΣ STRASSE");
     assert_eq!(lane.release(&mut root), 0);
+}
+
+/// PLAN-1174 (V-01/V-02 real native PE): a package-derived page with BOTH a
+/// bare store list `var items = []` (uniquely inferred to `List<Article>`) and
+/// an optional record `var current ?Article = None`.
+/// Verifies on two isolated state roots (A and B):
+/// - Initial state: both `st_items` and `st_current` read len=0 (`[]` / `None`).
+/// - After `Select` on A: `st_items` len=1 (`Article{7, "Hello"}`) and
+///   `st_current` len=1 (`Some(Article{7, "Hello"})`), while B remains `(0, 0)`.
+/// - After `Clear` on A: `st_current` returns to len=0 (`None`), `st_items`
+///   stays len=1, and B remains untouched.
+#[test]
+fn a_store_bare_list_and_optional_record_roundtrip_with_instance_isolation() {
+    let store = r#"
+pub type Article {
+    id int
+    title str
+}
+
+store BlogStore {
+    model {
+        var items = []
+        var current ?Article = None
+    }
+    msg { Select, Clear }
+    on {
+        .Select -> {
+            .items.push(Article { id: 7, title: "Hello" })
+            .current = Some(Article { id: 7, title: "Hello" })
+        }
+        .Clear -> {
+            .current = None
+        }
+    }
+}
+"#;
+    let app = r#"
+use blog_store: BlogStore, Article
+
+widget App {
+    msg { Select, Clear }
+    model {
+        var ready bool = true
+    }
+    view { text "blog" {} }
+    on {
+        .Select -> { store.Select() }
+        .Clear -> { store.Clear() }
+    }
+}
+"#;
+    let units = vec![
+        ace_core::source::packages::PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: "app".into(),
+            source: app.into(),
+            provider: None,
+        },
+        ace_core::source::packages::PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: "blog_store".into(),
+            source: store.into(),
+            provider: None,
+        },
+    ];
+    let lane = Lane::build_package(&units, "app::app", "p1174-store-opt");
+    let init = lane.entry("init", None);
+    let select = lane.entry("handler", Some("Select"));
+    let clear = lane.entry("handler", Some("Clear"));
+    let items_idx = lane.ordinal("st_items");
+    let current_idx = lane.ordinal("st_current");
+
+    let mut root_a = lane.root();
+    let mut root_b = lane.root();
+    assert_eq!(lane.call(&init, &mut root_a), 0);
+    assert_eq!(lane.call(&init, &mut root_b), 0);
+
+    let read_i32 = |cell: usize, root: &mut Vec<u64>| -> i32 {
+        let bytes = lane.read(cell, root, 4).expect("list/option len read");
+        i32::from_le_bytes(bytes.try_into().unwrap())
+    };
+    let read_article_title = |cell_name: &str, cell: usize, idx: i32, root: &mut Vec<u64>| -> (i32, String) {
+        let bytes = lane
+            .read_elem(cell, idx, root, 256)
+            .expect("record element read");
+        let rec_size = lane.cell_record_size(cell_name) as usize;
+        let id = i32::from_le_bytes(bytes[0..4].try_into().unwrap());
+        let len = u32::from_le_bytes(bytes[rec_size..rec_size + 4].try_into().unwrap()) as usize;
+        let title =
+            String::from_utf8(bytes[rec_size + 4..rec_size + 4 + len].to_vec()).expect("utf8");
+        (id, title)
+    };
+
+    // 1) Initial empty / None state on both instances.
+    assert_eq!(read_i32(items_idx, &mut root_a), 0);
+    assert_eq!(read_i32(current_idx, &mut root_a), 0);
+    assert_eq!(read_i32(items_idx, &mut root_b), 0);
+    assert_eq!(read_i32(current_idx, &mut root_b), 0);
+
+    // 2) Select on A: both bare list and optional record carry Article{7, "Hello"}; B untouched.
+    assert_eq!(lane.call(&select, &mut root_a), 0);
+    assert_eq!(read_i32(items_idx, &mut root_a), 1);
+    assert_eq!(read_i32(current_idx, &mut root_a), 1);
+    assert_eq!(read_article_title("st_items", items_idx, 0, &mut root_a), (7, "Hello".to_string()));
+    assert_eq!(read_article_title("st_current", current_idx, 0, &mut root_a), (7, "Hello".to_string()));
+    assert_eq!(read_i32(items_idx, &mut root_b), 0, "instance B isolated");
+    assert_eq!(read_i32(current_idx, &mut root_b), 0, "instance B isolated");
+
+    // 3) Clear on A: optional record returns to None (len=0); items stays 1; B untouched.
+    assert_eq!(lane.call(&clear, &mut root_a), 0);
+    assert_eq!(read_i32(current_idx, &mut root_a), 0);
+    assert_eq!(read_i32(items_idx, &mut root_a), 1);
+    assert_eq!(read_i32(current_idx, &mut root_b), 0);
+
+    assert_eq!(lane.release(&mut root_a), 0);
+    assert_eq!(lane.release(&mut root_b), 0);
 }

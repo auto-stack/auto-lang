@@ -105,9 +105,12 @@ pub struct CellSlot {
     pub width: u32,
     pub carrier: Option<Type>,
     pub is_str: bool,
-    /// A `List` cell (the collections runtime's `Cell` image).
+    /// A `List` (or `Option<T>` variant, PLAN-1174) cell (the collections runtime's `Cell` image).
     pub is_list: bool,
-    /// The list element read-back shape (None for non-list cells).
+    /// PLAN-1174: `Some(some_disc)` when this 16-byte collections cell holds
+    /// an `Option<T>` variant (`0` elements = `None`, `1` element = `Some`).
+    pub option_some_disc: Option<u32>,
+    /// The list / option element read-back shape (None for scalar/str/record cells).
     pub element: Option<ListElement>,
     /// A record cell's byte size (0 otherwise).
     pub record_size: u32,
@@ -398,6 +401,7 @@ pub fn layout(module: &MirModule) -> Result<Layout, MnError> {
                 carrier: None,
                 is_str: true,
                 is_list: false,
+                option_some_disc: None,
                 element: None,
                 record_size: 0,
                 str_offsets: Vec::new(),
@@ -429,6 +433,7 @@ pub fn layout(module: &MirModule) -> Result<Layout, MnError> {
                 carrier: None,
                 is_str: false,
                 is_list: false,
+                option_some_disc: None,
                 element: None,
                 record_size: size,
                 str_offsets: str_offsets.into_iter().map(|o| at + o).collect(),
@@ -446,12 +451,50 @@ pub fn layout(module: &MirModule) -> Result<Layout, MnError> {
                 carrier: None,
                 is_str: false,
                 is_list: true,
+                option_some_disc: None,
                 element: Some(element),
                 record_size: 0,
                 str_offsets: Vec::new(),
             });
             at += LIST_CELL_BYTES;
             continue;
+        }
+        if let Some(MirType::Variant(v)) = mirrored {
+            // PLAN-1174: `Option<T>` state cell — two arms (`Some(inner)` and
+            // payload-less `None`), using the same 16-byte collections Cell
+            // carrier and element read-back metadata as a 0/1-element list.
+            let some_arm = v.arms.iter().enumerate().find_map(|(idx, arm)| {
+                (arm.name == "Some").then_some((idx as u32, arm.payload?))
+            });
+            let has_none = v
+                .arms
+                .iter()
+                .any(|arm| arm.name == "None" && arm.payload.is_none());
+            if v.arms.len() == 2 && has_none {
+                if let Some((some_disc, inner_ty)) = some_arm {
+                    let element = list_element_meta(module, inner_ty)?;
+                    cells.push(CellSlot {
+                        offset: at,
+                        width: LIST_CELL_BYTES,
+                        carrier: None,
+                        is_str: false,
+                        is_list: true,
+                        option_some_disc: Some(some_disc),
+                        element: Some(element),
+                        record_size: 0,
+                        str_offsets: Vec::new(),
+                    });
+                    at += LIST_CELL_BYTES;
+                    continue;
+                }
+            }
+            return Err(MnError::Unsupported(
+                "acmod.state.unsupported-carrier",
+                format!(
+                    "variant cell `{}` is outside the Option<T> state-root carrier",
+                    global.name
+                ),
+            ));
         }
         let carrier = emit::scalar_global_carrier(mirrored).ok_or_else(|| {
             MnError::Unsupported(
@@ -468,6 +511,7 @@ pub fn layout(module: &MirModule) -> Result<Layout, MnError> {
             carrier: Some(carrier),
             is_str: false,
             is_list: false,
+            option_some_disc: None,
             element: None,
             record_size: 0,
             str_offsets: Vec::new(),
@@ -923,6 +967,36 @@ pub fn emit_state_support_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
     } else {
         None
     };
+    let option_runtime = if layout.cells.iter().any(|c| c.option_some_disc.is_some()) {
+        let disc = om
+            .declare_function(
+                "mn_coll_variant_disc",
+                Linkage::Import,
+                &sig(
+                    vec![AbiParam::new(types::I64)],
+                    vec![AbiParam::new(types::I32)],
+                ),
+            )
+            .map_err(|e| MnError::Backend(format!("declare mn_coll_variant_disc: {e}")))?;
+        let project = om
+            .declare_function(
+                "mn_coll_variant_project",
+                Linkage::Import,
+                &sig(
+                    vec![
+                        AbiParam::new(types::I64),
+                        AbiParam::new(types::I64),
+                        AbiParam::new(types::I64),
+                        AbiParam::new(types::I64),
+                    ],
+                    vec![AbiParam::new(types::I32)],
+                ),
+            )
+            .map_err(|e| MnError::Backend(format!("declare mn_coll_variant_project: {e}")))?;
+        Some((disc, project))
+    } else {
+        None
+    };
     let needs_memcpy = layout.cells.iter().any(|c| c.is_str || c.record_size > 0);
     let memcpy_id = if needs_memcpy {
         Some(
@@ -969,12 +1043,26 @@ pub fn emit_state_support_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
                     // PLAN-1167 T-02: a list cell's field frame answers the
                     // element count (i32 at `out`); the bytes come from the
                     // per-element frame.
-                    let (len_id, ..) =
-                        list_runtime.expect("a list cell implies the runtime imports");
+                    // PLAN-1174: an `Option<T>` cell answers 0 for `None` and
+                    // 1 for `Some` by reading its variant discriminant.
                     let bits = fb.ins().load(types::I64, flags, at, 0);
-                    let len_fn = om.declare_func_in_func(len_id, fb.func);
-                    let call = fb.ins().call(len_fn, &[bits]);
-                    let len = fb.inst_results(call)[0];
+                    let len = if let Some(some_disc) = cell.option_some_disc {
+                        let (disc_id, _) =
+                            option_runtime.expect("an option cell implies variant imports");
+                        let disc_fn = om.declare_func_in_func(disc_id, fb.func);
+                        let call = fb.ins().call(disc_fn, &[bits]);
+                        let disc = fb.inst_results(call)[0];
+                        let okay = fb.ins().icmp_imm(IntCC::SignedGreaterThanOrEqual, disc, 0);
+                        let is_some = fb.ins().icmp_imm(IntCC::Equal, disc, i64::from(some_disc));
+                        let count = fb.ins().uextend(types::I32, is_some);
+                        fb.ins().select(okay, count, disc)
+                    } else {
+                        let (len_id, ..) =
+                            list_runtime.expect("a list cell implies the runtime imports");
+                        let len_fn = om.declare_func_in_func(len_id, fb.func);
+                        let call = fb.ins().call(len_fn, &[bits]);
+                        fb.inst_results(call)[0]
+                    };
                     let okay = fb.ins().icmp_imm(IntCC::SignedGreaterThanOrEqual, len, 0);
                     let fail = fb.create_block();
                     let fits = fb.create_block();
@@ -1107,9 +1195,32 @@ pub fn emit_state_support_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
                         3,
                     ));
                 let scratch_addr = fb.ins().stack_addr(types::I64, scratch, 0);
-                let get = om.declare_func_in_func(get_id, fb.func);
-                let call = fb.ins().call(get, &[scratch_addr, bits, index]);
-                let runtime_status = fb.inst_results(call)[0];
+                let runtime_status = if let Some(some_disc) = cell.option_some_disc {
+                    // PLAN-1174: Option<T> only has element 0 (when `Some`);
+                    // out-of-range index returns a negative status cleanly.
+                    let idx_zero = fb.ins().icmp_imm(IntCC::Equal, index, 0);
+                    let bad_idx = fb.create_block();
+                    let do_proj = fb.create_block();
+                    fb.ins().brif(idx_zero, do_proj, &[], bad_idx, &[]);
+                    fb.switch_to_block(bad_idx);
+                    let oob = fb.ins().iconst(types::I32, -1);
+                    fb.ins().store(flags, oob, status, 0);
+                    fb.ins().return_(&[oob]);
+                    fb.switch_to_block(do_proj);
+                    let (_, proj_id) =
+                        option_runtime.expect("an option cell implies variant imports");
+                    let proj = om.declare_func_in_func(proj_id, fb.func);
+                    let disc_val = fb.ins().iconst(types::I64, i64::from(some_disc));
+                    let zero64 = fb.ins().iconst(types::I64, 0);
+                    let call = fb
+                        .ins()
+                        .call(proj, &[scratch_addr, bits, disc_val, zero64]);
+                    fb.inst_results(call)[0]
+                } else {
+                    let get = om.declare_func_in_func(get_id, fb.func);
+                    let call = fb.ins().call(get, &[scratch_addr, bits, index]);
+                    fb.inst_results(call)[0]
+                };
                 let okay = fb
                     .ins()
                     .icmp_imm(IntCC::SignedGreaterThanOrEqual, runtime_status, 0);

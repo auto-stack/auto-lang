@@ -8603,6 +8603,174 @@ pub(crate) fn event_list_type(f: &ComponentField) -> Option<TypeAnn> {
 
 /// PLAN-131 T-20：事件车道的字段 cell 类型——标量 builtin、列表 `List<T>`，
 /// 或（PLAN-1165 B-4，仅状态根车道）已声明的 record 类型。
+/// PLAN-1174: `?<T>` / `Option<T>` on the state-root lane (declared records
+/// and scalar leaves only; unknown or nested optional shapes stay refused).
+fn root_option_ann(f: &ComponentField, records: &[String]) -> Option<TypeAnn> {
+    let ty = f.ty.trim();
+    let inner = ty
+        .strip_prefix('?')
+        .or_else(|| ty.strip_prefix("Option<")?.strip_suffix('>'))?
+        .trim();
+    if inner.is_empty() || inner.starts_with('?') || inner.starts_with("Option<") {
+        return None;
+    }
+    let inner_ref = if records.iter().any(|name| name == inner) {
+        TypeRef::Record(Ident {
+            name: inner.to_string(),
+            span: f.ty_span,
+        })
+    } else {
+        match inner {
+            "int" | "i32" => TypeRef::Builtin(TypeWord::Int),
+            "bool" => TypeRef::Builtin(TypeWord::Bool),
+            "str" | "Str" => TypeRef::Builtin(TypeWord::StrOwned),
+            "f32" | "float" => TypeRef::Builtin(TypeWord::Float),
+            "f64" | "double" => TypeRef::Builtin(TypeWord::F64),
+            _ => return None,
+        }
+    };
+    Some(TypeAnn {
+        kind: TypeRef::Optional(Box::new(TypeAnn {
+            kind: inner_ref,
+            span: f.ty_span,
+        })),
+        span: f.ty_span,
+    })
+}
+
+/// PLAN-1174: project a bare `[]` model/store list on the state-root lane ONLY
+/// when all handler push/assign sites prove one unique, verifiable concrete
+/// element type (declared record or scalar). Untyped, ambiguous, or conflicting
+/// lists stay `"[]"` and are refused by name at the checked front door.
+fn infer_bare_list_fields(node: &mut ComponentNode, records: &[String]) {
+    if !root_record_fields() {
+        return;
+    }
+    fn expr_elem_type(
+        e: &Expr,
+        params: &[(String, String)],
+        records: &[String],
+    ) -> Option<String> {
+        match &e.kind {
+            ExprKind::CtorNamed { ty, .. } if records.iter().any(|r| r == &ty.name) => {
+                Some(ty.name.clone())
+            }
+            ExprKind::Var(v) => params
+                .iter()
+                .find(|(p, _)| p == &v.name)
+                .map(|(_, ty)| ty.clone())
+                .filter(|ty| {
+                    records.iter().any(|r| r == ty)
+                        || matches!(ty.as_str(), "int" | "i32" | "bool" | "str" | "Str" | "f32" | "f64")
+                }),
+            ExprKind::StrLit(_) => Some("str".to_string()),
+            ExprKind::IntLit(_) => Some("int".to_string()),
+            ExprKind::BoolLit(_) => Some("bool".to_string()),
+            _ => None,
+        }
+    }
+    fn walk_stmts(
+        stmts: &[ComponentStmt],
+        field: &str,
+        params: &[(String, String)],
+        records: &[String],
+        inferred: &mut Option<String>,
+        ambiguous: &mut bool,
+    ) {
+        for st in stmts {
+            if *ambiguous {
+                return;
+            }
+            match st {
+                ComponentStmt::Call { call, .. } | ComponentStmt::Effect { value: call, .. } => {
+                    if let ExprKind::Method { recv, name, args }
+                    | ExprKind::MethodCall { recv, name, args, .. } = &call.kind
+                    {
+                        let is_target = name.name == "push"
+                            && matches!(
+                                &recv.kind,
+                                ExprKind::Field { base, name: f }
+                                    if f.name == field
+                                        && matches!(&base.kind, ExprKind::Var(v) if v.name == "self")
+                            );
+                        if is_target {
+                            if let [crate::source::ast::Arg::Pos(arg)
+                            | crate::source::ast::Arg::MovePos(arg)] = args.as_slice()
+                            {
+                                match expr_elem_type(arg, params, records) {
+                                    Some(ty) => match inferred {
+                                        None => *inferred = Some(ty),
+                                        Some(prev) if prev == &ty => {}
+                                        Some(_) => *ambiguous = true,
+                                    },
+                                    None => *ambiguous = true,
+                                }
+                            } else {
+                                *ambiguous = true;
+                            }
+                        }
+                    }
+                }
+                ComponentStmt::Assign(a) if a.field == field => match &a.rhs.kind {
+                    ExprKind::ArrayLit(items) => {
+                        for item in items {
+                            match expr_elem_type(item, params, records) {
+                                Some(ty) => match inferred {
+                                    None => *inferred = Some(ty),
+                                    Some(prev) if prev == &ty => {}
+                                    Some(_) => *ambiguous = true,
+                                },
+                                None => *ambiguous = true,
+                            }
+                        }
+                    }
+                    _ => *ambiguous = true,
+                },
+                ComponentStmt::If { then, els, .. } => {
+                    walk_stmts(then, field, params, records, inferred, ambiguous);
+                    if let Some(e) = els {
+                        walk_stmts(e, field, params, records, inferred, ambiguous);
+                    }
+                }
+                ComponentStmt::For { body, .. } | ComponentStmt::While { body, .. } => {
+                    walk_stmts(body, field, params, records, inferred, ambiguous);
+                }
+                ComponentStmt::Try { body, catch, .. } => {
+                    walk_stmts(body, field, params, records, inferred, ambiguous);
+                    walk_stmts(catch, field, params, records, inferred, ambiguous);
+                }
+                _ => {}
+            }
+        }
+    }
+    let handlers = node.handlers.clone();
+    for f in &mut node.fields {
+        if f.ty.trim() != "[]"
+            || !matches!(&f.init.kind, ExprKind::ArrayLit(items) if items.is_empty())
+        {
+            continue;
+        }
+        let mut inferred: Option<String> = None;
+        let mut ambiguous = false;
+        for h in &handlers {
+            let params: Vec<(String, String)> = h
+                .params
+                .iter()
+                .zip(h.param_annotations.iter())
+                .filter_map(|((name, _), ann)| {
+                    ann.as_ref().map(|(ty, _)| (name.clone(), ty.trim().to_string()))
+                })
+                .collect();
+            walk_stmts(&h.stmts, &f.name, &params, records, &mut inferred, &mut ambiguous);
+        }
+        if !ambiguous {
+            if let Some(elem) = inferred {
+                f.ty = format!("[]{elem}");
+            }
+        }
+    }
+}
+
 fn event_cell_type(f: &ComponentField, records: &[String]) -> Option<TypeAnn> {
     if records.iter().any(|name| f.ty.trim() == name.as_str()) {
         return Some(TypeAnn {
@@ -8623,17 +8791,16 @@ fn event_cell_type(f: &ComponentField, records: &[String]) -> Option<TypeAnn> {
         // via the collection annotation) through the same component fields.
         .or_else(|| {
             // Only the state-root lane (single source or package) takes the
-            // collection spellings; the AV component slice keeps its gate.
+            // collection and optional-record spellings; the AV component slice
+            // keeps its gate.
             if root_record_fields() {
                 model_list_type(f)
                     .map(|kind| TypeAnn {
                         kind,
                         span: f.ty_span,
                     })
-                    // `[]T`/`[N]T` only: `field_ann` also answers `?T`/`Option<T>`
-                    // and bare record names, which this lane does not carry (an
-                    // admitted optional has no cell carrier and no seed value).
                     .or_else(|| root_list_ann(f))
+                    .or_else(|| root_option_ann(f, records))
             } else {
                 None
             }
@@ -8673,6 +8840,13 @@ fn cell_placeholder(f: &ComponentField, ty: &TypeAnn) -> Option<Expr> {
     match &ty.kind {
         TypeRef::Record(_) => Some(f.init.clone()),
         TypeRef::Builtin(word) => Some(zero_literal(*word, f.span)),
+        TypeRef::Optional(_) => Some(Expr {
+            span: f.span,
+            kind: ExprKind::Var(Ident {
+                name: "None".to_string(),
+                span: f.span,
+            }),
+        }),
         _ => list_elem_ann(ty).map(|elem| {
             list_new_from_array(
                 Expr {
@@ -8927,6 +9101,9 @@ fn derive_event_items(
         }
         seen_fields.push(&f.name);
     }
+    // PLAN-1174: infer bare `[]` list fields on the state-root lane when all
+    // handler push/assign sites prove one unique concrete element type.
+    infer_bare_list_fields(node, &record_names);
     for f in &node.fields {
         if event_cell_type(f, &record_names).is_none() {
             return Err(vec![text_diag(
@@ -9251,18 +9428,21 @@ fn derive_event_items(
         .fields
         .iter()
         .map(|f| {
-            event_list_type(f).is_some() || (root_record_fields() && model_list_type(f).is_some())
+            event_list_type(f).is_some()
+                || (root_record_fields()
+                    && (model_list_type(f).is_some()
+                        || root_option_ann(f, &record_names).is_some()))
         })
         .collect();
-    // PLAN-1165 B-4: a record field is not a seed parameter (the whole record
-    // is written by the init/handler surface, like a list).
+    // PLAN-1165 B-4 / PLAN-1174: a record or optional field is not a seed
+    // parameter (written by the init/handler surface, like a list).
     let record_fields: Vec<bool> = node
         .fields
         .iter()
         .map(|f| {
             matches!(
                 event_cell_type(f, &record_names).map(|ty| ty.kind),
-                Some(TypeRef::Record(_))
+                Some(TypeRef::Record(_) | TypeRef::Optional(_))
             )
         })
         .collect();

@@ -300,3 +300,5 @@ mod plan1162_text_attrs_literal_body;
 mod plan1177_owned_view_elements;
 #[path = "cases/plan1173_page_await_wiring.rs"]
 mod plan1173_page_await_wiring;
+#[path = "cases/plan1174_store_field_projection.rs"]
+mod plan1174_store_field_projection;
