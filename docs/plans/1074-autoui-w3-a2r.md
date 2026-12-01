@@ -5,7 +5,7 @@ feature_name: AutoUI W3 与公共 A2R 工程宿主链
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-12-01
-plan_revision: 17
+plan_revision: 18
 current_step: 1
 total_steps: 5
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1097, PLAN-1078, PLAN-1168]
@@ -17,6 +17,10 @@ touched_goals: [GOAL-002]
 # [PLAN-1074] AutoUI W3 与公共 A2R 工程宿主链
 
 ## 0. 变更摘要
+
+### 2026-12-01 r18 · 038 通过；W3 80/82，余 2 页均为宿主服务
+
+hidden-record free 兜底（未解析 `T<id>` 生成泛型 no-op helper）后，038-minesweeper 经 `--project` A2R 覆盖层真窗通过（engine=a2r、43 帧、errors 0）。示例 **13/15**、Widgets **67/67**，W3 **80/82**。余 2 页均为 B 层宿主服务：012 `auto.widget.storage.get.v1`、013 `ace.desktop.todo-binding`（本地 Todo 服务未授权）。二者与 W2 转出 1172 的 storage/http 同族。
 
 ### 2026-12-01 r17 · 011 通过；W3 79/82，余 3 宿主/collections 面
 
@@ -164,6 +168,7 @@ AC 的轉出與真窗補證按 [985 r44](985-ace-m2-certification.md) 並行追�
 - **r15**：f32/f64 text display（`a2x_str_display_f32/f64`，coll/record-text 两运行时）与六字 handler frame（module 侧 ≤6、host `call_words` 六字臂）已落；011/013 未过，首错分别前移到赋值强转与 package state cell 类型。`a2x-rust` 全量与 A2R 宿主 5/5 绿。
 - **r16 cell 派生**：`ModuleCell.static_name` + getter 按 symbol ordinal；013 通过 cell 阶段，装载到 `open` 时拒 Todo 本地服务未授权（宿主服务面）。`a2x-rust` 全量与 A2R 宿主 5/5 绿。
 - **r17**：`lower_coll` 赋值对 `StrOwned` 目标接纳 borrowed `Str`（`a2x_str_to_owned`）；011 产品入口通过，W3 **79/82**。余 3 首错：012 storage intrinsic、013 Todo 服务、038 `a2x_coll_free_T17`。
+- **r18**：038 的 `a2x_coll_free_T17` 由 hidden-record free 兜底（泛型 no-op；未解析隐藏记录假定无可释放负载，具名边界）解决，038 产品入口通过。W3 **80/82**；余 012/013 宿主服务，建议按 W2 先例转 PLAN-1172（需裁定）。
 - **分支提交（追加）**：auto-lang `bc100e197c`；auto-ui `886a4709`。
 
 ## 6. 测试设计
@@ -225,6 +230,8 @@ AC 的轉出與真窗補證按 [985 r44](985-ace-m2-certification.md) 並行追�
 2026-12-01 stage: work | PLAN-1074 r16 | outcome: partial（cell static 派生；013 前移 Todo 服务；W3 78/82） | next: 011 赋值强转、012 storage、013 Todo 服务、038 coll free helper。
 
 2026-12-01 stage: work | PLAN-1074 r17 | outcome: partial（011 通过；W3 79/82） | next: 012 storage、013 Todo 服务、038 coll free helper。
+
+2026-12-01 stage: work | PLAN-1074 r18 | outcome: partial（038 通过；W3 80/82） | next: 012 storage、013 Todo 服务（B 层宿主服务；建议转 1172 裁定）。
 
 - 2026-11-30 r6，stage=new/revision。按用户裁定增加 W3 签收前提，更新 AC-03、T-04/T-05 和 V-W3-LANGUAGE-RECEIPT。outcome=pass（合同预检），next=按原前置实施，正式签收取 1168 落主收据。
 
