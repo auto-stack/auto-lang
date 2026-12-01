@@ -5,7 +5,7 @@ feature_name: ACE AutoUI 原生 AC 宿主和 W2 交付
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-12-01
-plan_revision: 51
+plan_revision: 53
 current_step: 3
 total_steps: 6
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1078]
@@ -462,7 +462,9 @@ T-03 的 B 层依赖按实际受影响的 W2 行消费 [1172](1172-ac-host-state
 
 ## 9. 复审记录
 
-2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r51 | scope: 再归因 027 | outcome: **blocked**（22 页无可接线修复项） | 无产品代码改动 | 027-file-manager 首错 `module components::native_directory: unknown module auto`；实查该文件开头是 `use auto.fs/file/image/path`——**`auto.*` 是后端会话命名空间**（`back_provision`/`append_contract` 提供），文件自述 "Legacy VM directory access. The checked lanes use their `file:list` session binding." | 归口: **B 层宿主态服务（PLAN-1172）**，与 025 `http.client/1`、032 `Http.get_json` 同族；**非接线缺口，本计划内不可修** | 印证: 027 的 W1 收据走 `--project` 已收 → W1 与 AC 的差距正是后端服务面 | **本轮结论**: 我逐一找"接线缺口就能转绿"的页面，**22 页里没有**——前六轮结论一致: 剩余页面无一能靠本计划内接线修复转绿 | 未做: T-04/T-09、各能力面立项（待裁定） | **`UI-W2-AC` 未签发**（合同分母 82/104）。
+2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r53 | scope: D-1097-23 矛盾定位 | outcome: **pass**（诊断，**非** T-04） | 无产品代码改动 | 探针 `widget_unit_probe.rs`（包车道同一入口 `project_age_package_unit`）逐层二分: 最小 `widget` 体 OK、+use OK、+前导 fn OK、真实文件前 21 行 OK、**`var book = null` → ERR `expected fn, found widget`**、`var chapters = []` OK、全文 ERR | **结论（确凿）**: 018 失败是 **model 字段裸 null 初值**让 widget 块备选匹配失败后整块回退，**与多组件派生无关**；报错文案严重误导 | **推翻**: r51「22 页无一能靠接线修复转绿」对 **018 不成立** | 未做: 修裸 null 初值（文法/投影缺陷，需评估影响面）、020/030/041 是否同因（**未验证**）、T-04/T-09 | **`UI-W2-AC` 未签发**（合同分母 82/104）。
+
+2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r51（对 018 的断言已被 r53 推翻） | scope: 再归因 027 | outcome: **blocked**（22 页无可接线修复项） | 无产品代码改动 | 027-file-manager 首错 `module components::native_directory: unknown module auto`；实查该文件开头是 `use auto.fs/file/image/path`——**`auto.*` 是后端会话命名空间**（`back_provision`/`append_contract` 提供），文件自述 "Legacy VM directory access. The checked lanes use their `file:list` session binding." | 归口: **B 层宿主态服务（PLAN-1172）**，与 025 `http.client/1`、032 `Http.get_json` 同族；**非接线缺口，本计划内不可修** | 印证: 027 的 W1 收据走 `--project` 已收 → W1 与 AC 的差距正是后端服务面 | **本轮结论**: 我逐一找"接线缺口就能转绿"的页面，**22 页里没有**——前六轮结论一致: 剩余页面无一能靠本计划内接线修复转绿 | 未做: T-04/T-09、各能力面立项（待裁定） | **`UI-W2-AC` 未签发**（合同分母 82/104）。
 
 2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r50 | scope: 生命周期证据打通 | outcome: **pass**（实证，**非** T-04） | 无产品代码改动 | 实测 3 页（012-clock／ace-node-counter／widgets/alertdialog）结果一致: `engine=ac`、`machine_dispatches=1`、**会话 gen1 `closed=true late_dropped=1`；重开得 gen2 `closed=false`** | 这三条正是 `V-AC-WAVE2` 要的生命周期 | T-03 证据面: 页级 82/104、真窗 68/71、交互 11/11、错误零非预期、生命周期代表页通道成立 | **`UI-W2-AC` 未签发**。
 
@@ -2133,5 +2135,60 @@ auto-ui 提交 `5c355db3`；**协议口径更正见末尾**。
   能力面或已裁定的边界。这与前六轮的结论一致：**剩余 22 页没有任何一页能靠本计划内的
   接线修复转绿。**
 - **未做**：T-04/T-09；所有能力面的立项（待裁定）。
+  **`UI-W2-AC` 未签发**——合同分母 82/104。
+
+### 2026-12-01 r52 · 新线索：文法本应收 legacy `widget`，实际报 `expected fn`（待深查）
+
+无产品代码改动。**这条线索可能推翻 r75 对 D-1097-23 的"能力面"定性，但本轮未查到底。**
+
+- **事实 A（文法）**：`grammars/auto-source.at:314-315` 的 `age-node-head` **接受**两种拼写——
+  规范 `node` 与 legacy `widget`（第 545-548 行 `alt { name(of: "age-widget-head", field: "kw") }`），
+  且其 profiles 含 **`age-package`**；`age-node-c-item`（第 568 行，profiles
+  `[age-component, age-package]`）也包含 `age-node-head`。
+  → **按文法，`widget book_detail { … }` 在 age-package 面应当合法。**
+- **事实 B（实际）**：018 的 `pages/book_detail.at` 用 `widget book_detail { … }`（非 `node`），
+  而 `load_package` 报 `source.syntax: module app::book_detail: expected fn, found widget`——
+  **走了"普通包项"分支，没有走 `age-node-c-item`**。
+- **本轮追到的（已验证部分）**：
+  1. `Faces::Age` 对非入口单元确实调用 `parse_package_source_age_with_style_dependencies`
+     （`binding.rs:591`），该函数内部用 `parse_packages_front_age` → **age-package 文法**；
+  2. 该函数签名**没有 alias 参数**（`packages.rs:597-605`），所以 `LegacyWidgetAlias::Accept`
+     **根本没有传导到非入口单元的解析**——但**这不构成拒绝原因**：文法层面 `age-node-head`
+     的 `alt { age-widget-head }` 是**无条件备选**，不依赖 alias。
+  3. `age_json` 分支只对 `std` 包的冻结 json 模块成立（`binding.rs:565`），018 不走它。
+- **因此矛盾仍未解释**：文法应收、实际不收。**本轮到此为止，不再猜测**——
+  要定论必须写一个只解析 `book_detail.at`、直接看 CST 的探针（本轮未做）。
+- **与 r51 结论的关系**：r51 说"22 页无一能靠接线修复转绿"。这条线索对 018/020/030/041
+  的"能力面"定性**提出了未解决的疑问**，但**尚未推翻**——因为矛盾点还没定位。
+
+### 2026-12-01 r53 · 矛盾定位成功：**`var book = null`（裸 `null` 初值）** 使整个 `widget` 块解析失败
+
+无产品代码改动。用 `project_age_package_unit`（包车道同一个公开入口）逐层二分，
+**把 r52 的"未解决矛盾"定到一行源码**。
+
+- **探针**（`plan-artifacts/plan-1097/widget_unit_probe.rs`，不入库）逐个喂单单元：
+
+  | 输入 | 结果 |
+  |---|---|
+  | `widget Detail { … }`（规范最小体） | **OK，components=1** |
+  | `+ use fmt: pct` | OK |
+  | `+ 前导 fn` | OK |
+  | `+ use + fn` | OK |
+  | **`var book = null`** | **ERR `expected \`fn\`, found \`widget\``** |
+  | `var chapters = []` | OK |
+  | 真实文件的**前 21 行** + 最小组件 | OK |
+  | 真实 `book_detail.at` 全文 | ERR |
+
+- **结论（确凿）**：**model 字段的裸 `null` 初值**（`var book = null`）让 `widget` 块的
+  某个备选匹配失败，整块回退，报成 `expected fn, found widget`。
+  `[]`（裸空列表）不影响。
+- **这条改变了什么**：
+  1. D-1097-23 的 4 页（018/020/030/041）此前被定性为"多组件派生的能力面"，
+     **至少 018 的失败与多组件派生无关**——它卡在一个 `null` 初值的解析回退上。
+  2. **r51 "22 页无一能靠接线修复转绿"的结论，对 018 这一页不成立。**
+  3. 报错文案（`expected fn, found widget`）**严重误导**：它指向"包单元只持普通包项"，
+     真因是块内一个字段初值。
+- **未做**：修裸 `null` 初值的解析（是文法/投影层缺陷，需单独评估影响面）；
+  020/030/041 是否同因（**未验证，不得假定**）；T-04/T-09。
   **`UI-W2-AC` 未签发**——合同分母 82/104。
 
