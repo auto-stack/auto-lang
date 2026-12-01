@@ -5,7 +5,7 @@ feature_name: ACE AutoUI 原生 AC 宿主和 W2 交付
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-12-01
-plan_revision: 40
+plan_revision: 41
 current_step: 3
 total_steps: 6
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1078]
@@ -461,6 +461,8 @@ T-02 用已交原例实跑并回填。失败行记录失败阶段、诊断码或
 T-03 的 B 层依赖按实际受影响的 W2 行消费 [1172](1172-ac-host-stateful-services.md) 的正式版本和逐行收据。其余页面可先验证。原例通过并补齐真窗交互证据后进入 T-04，再由 T-09 签发 `UI-W2-AC`。
 
 ## 9. 复审记录
+
+2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r41 | scope: 真帧证据产出路径打通 | outcome: pass（工具/证据，**非** T-04 复核） | 无产品代码改动 | **更正 r36/r37**: "非交互会话不可产出真帧"不准确——`frames_rendered` 的递增点在 `Component::view`（普通函数，不需窗口/事件循环），我此前只走 `open()`+`step()`、从未调 `view()` | 方法: 零大小 `AceNodeDesktopWindow.view()` + 前后 `NODE_DESKTOP_FRAMES` 差值 | 结果 `window-p5.json`: **71 `ok_ac`、71 页全部 >=1 帧、帧数 0 的页 = 0**、`ok_not_ac=0`；每页独立累加（001 total=1／014 total=5／024 total=6）且读回真实 AC 状态 | 意义: V-AC-WAVE2 的"同一 Iced 渲染"对 71 页有可复现证据；**交互与错误/生命周期仍未逐页收** | 印证: `ace_node_desktop_ac` 从不调 `view()`、不断言帧 → 真帧证据从未被收录 | 未做: 逐页交互（push_event 后的帧/状态变化）、错误/生命周期逐页、36 页拒绝归口、T-04/T-09 | **`UI-W2-AC` 未签发**（合同分母 82/104、装载+渲染 71/107、交互未收） | next: user（裁定 D-1097-26 与分母 104）。
 
 2026-12-01 stage: goal | plan_id: PLAN-1097 | plan_revision: r40 | scope: 更正 r39 归因（017/021 是 store 字段） | outcome: blocked（验收边界待裁定） | 无代码改动 | **更正**: `st_contacts`/`st_current` 来自 `chat_store.at:14` 的 `store ChatStore { model { var contacts = [] } }` 与 `blog_store.at:8` 的 `var current ?Article = None`——是 **store 的 model 字段**，缺口在 **store 投影面**（PLAN-1166 线），不在组件 `model_type`；r39 的"组件车道拼写缺口"归因作废 | 017 另叠 B 层: `contacts` 由 `Http.get_json(...)` 填充 → 即便 store 修好仍停 `http.client/1`（PLAN-1172），**不会因 D-1097-27 转绿** | 附带核实: 003 在 W1 台账**已收**（`--source` 入口）但 AC 包车道报 `widget-view-unsupported`（`oninput: () => {…}` 内联 lambda）→ **W1 已收 ≠ AC 包车道可装载**，W2 须按 AC 入口重收 | 修正后拆分: 8 页 = **2 store 投影（D-1097-27，017 另需 B 层）＋ 6 视图/未来值能力面** | 未做: store 投影修法、分母改写；T-04/T-09 挂起 | **`UI-W2-AC` 未签发**（合同分母 82/104、AC 装载层 71/107、真帧 0） | next: user（裁定 D-1097-26、D-1097-27、其余 16 页归属、分母是否按 104 记账）。
 
@@ -1837,4 +1839,30 @@ auto-ui 提交 `5c355db3`；**协议口径更正见末尾**。
   ＋ 6 页视图/未来值能力面**。D-1097-26 的 2 页不受影响。
 - **未做**：store 投影修法；T-04/T-09 仍挂起。
   **`UI-W2-AC` 仍未签发**（合同分母 82/104、AC 装载层 71/107、真帧 0）。
+
+### 2026-12-01 r41 · 真帧证据产出路径打通：71/107 页各渲染出真实帧
+
+无产品代码改动（仅普查工具）。**这是 V-AC-WAVE2 第二半第一次有可复现的产出路径。**
+
+- **此前的错误结论**：r36/r37 我记"非交互会话没有 Iced 事件循环，`frames_rendered` 恒 0，
+  真帧证据不可产出"。**这不准确**——`frames_rendered` 的递增点在
+  `impl Component for AceNodeDesktopWindow` 的 `fn view(&self)`（`ace_node_desktop.rs:6138`），
+  那是一个**普通函数**，不需要窗口、不需要事件循环。我此前只走了 `open()` + `step()`，
+  从未调用 `view()`。
+- **方法**：`AceNodeDesktopWindow` 是零大小结构；在普查工具里
+  `use auto_ui_runtime::ui::Component; AceNodeDesktopWindow.view();` 即走完真实渲染路径。
+  以调用前后的 `NODE_DESKTOP_FRAMES` 差值确认本页确实产出了一帧。
+- **结果（`window-p5.json`，107 输入）**：`ok_ac` **71**，`refused` 36，`ok_not_ac` 0。
+  **71 页全部产出 >= 1 帧，帧数为 0 的页数 = 0**（无人为填充）。每页独立累加
+  （如 001 `total=1`、014 `total=5`、024 `total=6`），且同时从 AC 状态根读回真实模型值
+  （如 024 `chartType=Str("line")`）。
+- **这改变了什么**：`V-AC-WAVE2` 要求的"同一 Iced 窗口/交互/错误/生命周期"中，
+  **"同一 Iced 渲染"这一项现在对 71 页有可复现证据**。仍缺的是**交互**（输入事件驱动
+  handler 派发后画面变化）与**错误/生命周期**的逐页证据——这三项尚未做。
+- **既有套件印证**：`ace_node_desktop_ac` 从不调用 `view()`、也不断言帧——所以"真帧证据
+  从未被收录"这个判断成立，而不是"收过但没记录"。
+- **未做**：逐页**交互**证据（`push_event` 后帧与状态的变化）、错误/生命周期的逐页证据；
+  36 页拒绝的归口（与 r38 的 22 页合同分母内失败不同，这里含 2 个 fixture 与入口更严的页）；
+  T-04/T-09 仍挂起。
+  **`UI-W2-AC` 仍未签发**——合同分母 82/104、AC 装载+渲染 71/107、交互与错误/生命周期未逐页收。
 
