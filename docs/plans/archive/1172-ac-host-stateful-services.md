@@ -428,3 +428,14 @@ T-01 的待澄清项（事件队列与事务的可复用程度、可取消与已
 - 三轮独立复审后 `pass`；两仓快进落地、规范逐字节校验、守卫 clean、材料已对账删除。
 
 **未覆盖／转出**：025 真页首错前移至 D-1097-15 缺口 2（归属不变）；带 `await` 的四页（015/019/022/023）仍停在前门（D-1097-11），本计划的 await 通路以同形夹具验证；`code-editor` 游标移动需真实输入，真窗只验到装载与按钮派发；router 在 W2 走隐藏 navigation cell，无需服务；文件服务在 027/041 两页因更早的其它债务未到调用点。债务登记见 KNOWN-DEBT `D-1172-01..03`。
+
+## 附录：PLAN-1074 W3 转出接收（2026-12-01 用户裁定）
+
+PLAN-1074 `UI-W3-A2R` 以 **80 通 ＋ 2 转出**签收；下列两页自 W3 分母转出到本计划（AC-HOST B 层）线，原 W3 证据不充 PASS：
+
+| 页 | 首错 | 需要的 B 层面 |
+|---|---|---|
+| `012-clock` | `auto.widget.storage.get.v1` 在 A2R compute surface 外 | A2R/宿主的 storage get/set 桥接与作用域 |
+| `013-todo` | `ace.desktop.todo-binding: host has not granted the local Todo service` | 本地 Todo 服务授权（ASE M0 ServiceBinding）接入产品窗口/包桥 |
+
+两页的 A2R 模块已能构建（012 走 collections lane；013 的 state cell 已由模块 static 派生），卡在宿主服务。接收方须按 W1/W2 原行在原产品入口真窗复验（帧、交互、错误、资源），完成后回补 W3 台账；本计划已归档，实际执行由后续 host-service 计划承接。债务登记见 `KNOWN-DEBT-AND-RISKS.md` D-1074-03。

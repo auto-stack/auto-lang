@@ -188,11 +188,22 @@ pub enum RExpr {
     /// （`static mut` 读——按值拷贝，unsafe 块内）。
     GlobalRead {
         name: String,
+        /// PLAN-1074: a `str` cell read materializes an owned `A2xStr`
+        /// (the caller's free schedule owns it).
+        owned_clone: bool,
+        /// A list cell read materializes a cloned `A2xList<E>`.
+        list_clone: bool,
     },
     /// PLAN-981：写模块级 global 的 static 并产出 0（setter 合同：i32）。
     GlobalWrite {
         name: String,
         value: Box<RExpr>,
+        /// PLAN-1074: a `str` cell: free the old buffer before the assignment.
+        str_cell: bool,
+        /// A list cell: free the old list before the assignment.
+        list_cell: bool,
+        /// The RHS is a borrowed `Str`; convert it to owned before storing.
+        convert_from_borrowed: bool,
     },
     /// Checked arithmetic helper call (`a2x_add`/`a2x_sub`/`a2x_mul`/
     /// `a2x_neg`/`a2x_div`/`a2x_rem`) — fallible.
@@ -456,6 +467,9 @@ pub struct RStatic {
     pub ty: Ty,
     /// 默认初值文本（init 链在 main 前写真实值）。
     pub init: &'static str,
+    /// PLAN-1074: the exact Rust storage type when it differs from `ty`
+    /// (a `str` cell stores `A2xStr`, a list cell `A2xList<E>`).
+    pub storage: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -553,9 +567,30 @@ pub fn rust_variant_name(name: &str) -> String {
 
 /// Lower a whole module for the given explicit entry function name.
 pub fn lower_functions<'a>(view: &SemanticView<'a>) -> Result<RustProgram, A2xReject> {
+    lower_functions_filtered(view, |_| true, false)
+}
+
+/// Lower the module's functions with a caller-supplied filter.
+///
+/// PLAN-1074: the A2R event module skips the package front door's
+/// `__age_state_<i>_<field>` view-data selectors when the page's list data is
+/// host-projected; those selectors carry `ListNew`/collection values the
+/// scalar module lane does not serve. `skip_container_globals` likewise drops
+/// the container globals only those selectors read.
+pub fn lower_functions_filtered<'a, F>(
+    view: &SemanticView<'a>,
+    keep: F,
+    skip_container_globals: bool,
+) -> Result<RustProgram, A2xReject>
+where
+    F: Fn(&FnFacts<'_>) -> bool,
+{
     let mut functions = Vec::new();
     let mut clones: Vec<u32> = Vec::new();
     for f in view.functions() {
+        if !keep(f) {
+            continue;
+        }
         let (rf, used) = lower_fn(view, f)?;
         for c in used {
             if !clones.contains(&c) {
@@ -580,7 +615,13 @@ pub fn lower_functions<'a>(view: &SemanticView<'a>) -> Result<RustProgram, A2xRe
             Ty::I32 | Ty::I8 | Ty::U8 | Ty::U32 | Ty::I64 | Ty::U64 => "0",
             Ty::F32 | Ty::F64 => "0.0",
             Ty::Bool => "false",
+            // PLAN-1074 T-02: a cell holding a model `str` starts empty; the
+            // init/seed chain writes the declared value before any read.
+            Ty::Str | Ty::StrOwned => "A2xStr::empty()",
             other => {
+                if skip_container_globals {
+                    continue;
+                }
                 return Err(A2xReject::unsupported_expr(format!(
                     "module global `{}` has type `{}` — only compute-surface scalar                      globals lower to Rust statics in this slice (owned/record globals                      are a named boundary)",
                     g.name,
@@ -592,6 +633,7 @@ pub fn lower_functions<'a>(view: &SemanticView<'a>) -> Result<RustProgram, A2xRe
             name: global_static_name(&g.symbol),
             ty: g.ty,
             init,
+            storage: None,
         });
     }
     let init_fns = view
@@ -1181,6 +1223,81 @@ impl<'v, 'a> FnLowering<'v, 'a> {
     /// (fallible roots) are pinned into temporaries at their source-order
     /// position — EXCEPT inside a short-circuit RHS, whose preludes land in
     /// that side's own lazy block.
+    /// PLAN-1074: the module-global accessor branch lives outside the hot
+    /// recursive `lower_expr_inner` frame — its locals must not inflate the
+    /// depth-budgeted call frame (500-deep fixtures flip on a few extra
+    /// bytes).
+    #[inline(never)]
+    fn lower_global_accessor(
+        &mut self,
+        sym: &str,
+        is_set: bool,
+        eval_args: &[hir::ExprId],
+        out: &mut Vec<RStmt>,
+    ) -> Result<(RExpr, Ty), A2xReject> {
+        let name = global_static_name(sym);
+        if is_set {
+            let value = eval_args.first().copied().ok_or_else(|| {
+                A2xReject::new(
+                    "a2x.internal",
+                    "module.global.set call without exactly one argument",
+                )
+            })?;
+            let (v, rhs_ty) = self.lower_expr(value, out)?;
+            let global_ty = self
+                .view
+                .globals_model()?
+                .into_iter()
+                .find(|g| g.symbol == sym)
+                .map(|g| g.ty);
+            let str_cell = matches!(global_ty, Some(Ty::Str | Ty::StrOwned));
+            let list_cell = matches!(global_ty, Some(Ty::List(_)));
+            let convert_from_borrowed = matches!(rhs_ty, Ty::Str);
+            return Ok((
+                RExpr::GlobalWrite {
+                    name,
+                    value: Box::new(v),
+                    str_cell,
+                    list_cell,
+                    convert_from_borrowed,
+                },
+                Ty::I32,
+            ));
+        }
+        if !eval_args.is_empty() {
+            return Err(A2xReject::new(
+                "a2x.internal",
+                "module.global.get call carries arguments",
+            ));
+        }
+        let ty = self
+            .view
+            .globals_model()?
+            .into_iter()
+            .find(|g| g.symbol == sym)
+            .map(|g| g.ty)
+            .ok_or_else(|| {
+                A2xReject::new(
+                    "a2x.internal",
+                    format!("module.global `{sym}` model missing"),
+                )
+            })?;
+        // A `str` cell is stored owned; the read materializes an owned
+        // `A2xStr` (the caller's free schedule owns it), so the reported type
+        // is `StrOwned` even though the accessor signature spells `Str`.
+        let owned_clone = matches!(ty, Ty::Str | Ty::StrOwned);
+        let list_clone = matches!(ty, Ty::List(_));
+        let ret_ty = if owned_clone { Ty::StrOwned } else { ty };
+        Ok((
+            RExpr::GlobalRead {
+                name,
+                owned_clone,
+                list_clone,
+            },
+            ret_ty,
+        ))
+    }
+
     fn lower_expr(
         &mut self,
         id: hir::ExprId,
@@ -1476,42 +1593,8 @@ impl<'v, 'a> FnLowering<'v, 'a> {
                 // PLAN-981（D-981-MODULE-GLOBAL-A2R）：module.global 访问器 →
                 // static 读/写（放行以 facts plan 在场为前提，见视图）。
                 if let Some((sym, is_set)) = self.view.global_accessor(target_id) {
-                    let name = global_static_name(sym);
-                    if is_set {
-                        let value = eval_args.first().copied().ok_or_else(|| {
-                            A2xReject::new(
-                                "a2x.internal",
-                                "module.global.set call without exactly one argument",
-                            )
-                        })?;
-                        let (v, _) = self.lower_expr(value, out)?;
-                        return Ok((
-                            RExpr::GlobalWrite {
-                                name,
-                                value: Box::new(v),
-                            },
-                            Ty::I32,
-                        ));
-                    }
-                    if !eval_args.is_empty() {
-                        return Err(A2xReject::new(
-                            "a2x.internal",
-                            "module.global.get call carries arguments",
-                        ));
-                    }
-                    let ty = self
-                        .view
-                        .globals_model()?
-                        .into_iter()
-                        .find(|g| g.symbol == sym)
-                        .map(|g| g.ty)
-                        .ok_or_else(|| {
-                            A2xReject::new(
-                                "a2x.internal",
-                                format!("module.global `{sym}` model missing"),
-                            )
-                        })?;
-                    return Ok((RExpr::GlobalRead { name }, ty));
+                    let sym = sym.to_string();
+                    return self.lower_global_accessor(&sym, is_set, eval_args, out);
                 }
                 // Internal function/method or fragment external.
                 let (rust_name, target_params, result_ty) =
@@ -1690,12 +1773,21 @@ impl<'v, 'a> FnLowering<'v, 'a> {
             // PLAN-964 (L-22/FStr): I32 → decimal owned Str.
             hir::ExprKind::TextDisplay { operand } => {
                 let (v, ty) = self.lower_pure(*operand, out)?;
-                if ty == Ty::F32 {
-                    return Err(A2xReject::unsupported_expr("Rust f32 text display"));
-                }
+                let func = match ty {
+                    Ty::Bool => "a2x_str_display_bool",
+                    Ty::I32 => "a2x_str_display_i32",
+                    Ty::F32 => "a2x_str_display_f32",
+                    Ty::F64 => "a2x_str_display_f64",
+                    other => {
+                        return Err(A2xReject::unsupported_expr(format!(
+                            "text display of `{}` is not wired on the Rust lane",
+                            other.as_str()
+                        )))
+                    }
+                };
                 Ok((
                     RExpr::StrFn {
-                        func: "a2x_str_display_i32".to_string(),
+                        func: func.to_string(),
                         args: vec![v],
                     },
                     Ty::StrOwned,

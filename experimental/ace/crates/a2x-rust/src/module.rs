@@ -1,0 +1,610 @@
+//! PLAN-1074 T-02 (W3): the A2R **event-program module** producer.
+//!
+//! The shared component front door (`compile_component_event_program_*`)
+//! already reduces a `node` page to one `CheckedModule` whose defs are the
+//! init/seed functions, one function per handler and one per text leaf, with
+//! the model fields as module globals (`__age_ev_g_<field>`). This module
+//! lowers that SAME checked module through `SemanticView` and prints it as a
+//! Rust **cdylib** source with a stable C surface:
+//!
+//! * `a2r.init.v1 () -> i32`
+//! * `a2r.seed.v1 (i32…) -> i32` (model fields in declaration order)
+//! * `a2r.call.<ord>.v1 (i32…) -> i32` (one per handler)
+//! * `a2r.text.<ord>.v1 (out: *mut u8, cap: i32) -> i32` (one per text leaf;
+//!   the byte length, `-len` when the buffer is too small, or `i32::MIN + c`)
+//! * `a2r.cell.<ord>.v1 () -> i64` (one per scalar cell; the carrier word)
+//!
+//! Nothing here is UI semantics: the host keeps the view/state/window/session
+//! machinery, exactly as the AC arm does. The difference is the producer —
+//! generated Rust executing the shared lowering instead of machine code.
+//!
+//! Named boundary (first slice, PLAN-1074 T-02): owned/container module
+//! globals (`str`/`List`/record model fields) are refused with
+//! `a2r.module.cell-type`; the language emitter's static support currently
+//! covers the compute-surface scalars only (PLAN-981
+//! D-981-MODULE-GLOBAL-A2R). Payloads beyond a single `int` are refused with
+//! `a2r.module.payload`; no payload is silently dropped.
+
+use ace_a2x_core::{A2xReject, SemanticView, Ty};
+use ace_core::source::age_component::ComponentEventProgram;
+
+use crate::lower::{lower_functions, rust_fn_name};
+use crate::print::print_program;
+use crate::rt::record_text_runtime_source;
+
+/// ABI tag of the generated Rust module.
+pub const A2R_MODULE_ABI: &str = "a2r.mod/1";
+
+/// One callable export of the generated module.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModuleEntry {
+    pub ordinal: u32,
+    pub symbol: String,
+    pub def_id: String,
+    pub kind: ModuleEntryKind,
+    pub msg: Option<String>,
+    /// Source type spellings of the payload (empty for unit messages).
+    pub payload: Vec<String>,
+    /// C-frame parameter carriers (`i32` / `i64` words).
+    pub params: Vec<String>,
+    /// The lowered function's parameter types (the wrapper's conversion
+    /// source; not serialized).
+    pub param_tys: Vec<Ty>,
+    pub result: Vec<String>,
+    /// Text leaves: the thunk export the host actually calls.
+    pub thunk: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ModuleEntryKind {
+    Init,
+    Seed,
+    Handler,
+    Text,
+}
+
+impl ModuleEntryKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ModuleEntryKind::Init => "init",
+            ModuleEntryKind::Seed => "seed",
+            ModuleEntryKind::Handler => "handler",
+            ModuleEntryKind::Text => "text",
+        }
+    }
+}
+
+/// One scalar model cell and the getter the host reads it through.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModuleCell {
+    pub name: String,
+    pub spelling: String,
+    /// Carrier width in bytes (`1` bool, `4` 32-bit carriers, `8` 64-bit,
+    /// `16` a `str` cell read through its byte-copy export).
+    pub width: u32,
+    pub symbol: String,
+    /// A model `str` cell: the host copies bytes through the getter instead
+    /// of reading a scalar word.
+    pub str_cell: bool,
+    /// The module static this cell reads (never serialized).
+    pub static_name: String,
+}
+
+/// The assembled module source plus the metadata a receipt is written from.
+#[derive(Clone, Debug)]
+pub struct EventModuleSource {
+    /// The complete `lib.rs` text (runtime + generated functions + exports).
+    pub lib_rs: String,
+    pub entries: Vec<ModuleEntry>,
+    pub cells: Vec<ModuleCell>,
+}
+
+fn reject(code: &'static str, detail: impl Into<String>) -> A2xReject {
+    A2xReject::new(code, detail.into())
+}
+
+fn is_str_spelling(spelling: &str) -> bool {
+    matches!(spelling, "str" | "Str" | "text")
+}
+
+fn cell_width(spelling: &str) -> Option<u32> {
+    match spelling {
+        "bool" => Some(1),
+        "int" | "i32" | "u32" | "i8" | "u8" | "char" | "float" | "f32" => Some(4),
+        "i64" | "u64" | "double" | "f64" => Some(8),
+        "str" | "Str" | "text" => Some(16),
+        _ => None,
+    }
+}
+
+fn getter_expr(spelling: &str, static_name: &str) -> Option<String> {
+    let value = match spelling {
+        "bool" => format!("if unsafe {{ {static_name} }} {{ 1i64 }} else {{ 0i64 }}"),
+        "float" | "f32" => format!("(unsafe {{ {static_name} }}).to_bits() as i64"),
+        "double" | "f64" => format!("(unsafe {{ {static_name} }}).to_bits() as i64"),
+        "int" | "i32" | "u32" | "i8" | "u8" | "char" | "i64" | "u64" => {
+            format!("(unsafe {{ {static_name} }}) as i64")
+        }
+        _ => return None,
+    };
+    Some(value)
+}
+
+fn param_carriers(ty: Ty) -> Option<Vec<&'static str>> {
+    match ty {
+        Ty::I32 | Ty::I8 | Ty::U8 | Ty::U32 | Ty::Bool | Ty::Char | Ty::F32 => Some(vec!["i32"]),
+        Ty::I64 | Ty::U64 | Ty::F64 => Some(vec!["i64"]),
+        Ty::Str => Some(vec!["i64", "i32"]),
+        _ => None,
+    }
+}
+
+fn payload_name(ty: Ty) -> &'static str {
+    match ty {
+        Ty::Bool => "bool",
+        Ty::F32 => "float",
+        Ty::F64 => "double",
+        Ty::Str => "str",
+        _ => "int",
+    }
+}
+
+/// Lower one checked event program into the module source.
+///
+/// `source_sha256` and `input_hash` are carried by the caller's receipt; they
+/// are not needed to print the Rust text.
+pub fn assemble_event_program_module(
+    program: &ComponentEventProgram,
+    source_sha256: &str,
+    input_hash: &str,
+) -> Result<EventModuleSource, A2xReject> {
+    let view = SemanticView::from_checked_event_program(&program.checked)?;
+    // Package/view-data selectors (`__age_state_<i>_<field>`) carry the list
+    // values the host projects from the authored view; the scalar module lane
+    // skips them (and the container globals only they read) instead of
+    // rejecting the whole page.
+    let has_view_data_lists = program.list_fields.iter().any(|is_list| *is_list)
+        // The package front door also synthesizes list-building helpers
+        // (`eval_expr`); any list type in the module rides the collections
+        // lane, not only declared list model fields.
+        || !view.list_types().is_empty();
+    let lowered = if has_view_data_lists {
+        // The collections lane carries the list/record initializers and
+        // operations the view-data pages need; the scalar lane would reject
+        // `ListNew` before the module could build.
+        let entry = program
+            .init_def_id
+            .strip_prefix("d_")
+            .unwrap_or(&program.init_def_id);
+        crate::lower_coll::lower_collections_program(&view, entry)?
+    } else {
+        lower_functions(&view)?
+    };
+
+    // Cells are derived from the lowered module statics, not from the
+    // program's field spelling table: package pages mix store fields and
+    // view-data state, and the two tables can be ordered differently. A list
+    // static is host-projected view data (no scalar cell); an `A2xStr`
+    // static is read through its byte-copy export.
+    let mut cells = Vec::new();
+    for (ordinal, st) in lowered.statics.iter().enumerate() {
+        let Some(cell_name) = st.name.strip_prefix("AGE_GLOBAL___age_ev_g_") else {
+            continue;
+        };
+        let storage = st.storage.as_deref();
+        if storage.is_some_and(|s| s.starts_with("A2xList"))
+            || matches!(st.ty, Ty::List(_) | Ty::Record(_))
+        {
+            continue;
+        }
+        let str_cell = storage == Some("A2xStr") || matches!(st.ty, Ty::Str | Ty::StrOwned);
+        if str_cell {
+            cells.push(ModuleCell {
+                name: cell_name.to_string(),
+                spelling: "str".to_string(),
+                width: 16,
+                symbol: format!("a2r.str.{ordinal}.v1"),
+                str_cell: true,
+                static_name: st.name.clone(),
+            });
+            continue;
+        }
+        let width = cell_width(st.ty.as_str()).ok_or_else(|| {
+            reject(
+                "a2r.module.cell-type",
+                format!(
+                    "module static `{}` has type `{}` — the A2R module surface carries scalar cells only",
+                    st.name,
+                    st.ty.as_str()
+                ),
+            )
+        })?;
+        cells.push(ModuleCell {
+            name: cell_name.to_string(),
+            spelling: st.ty.as_str().to_string(),
+            width,
+            symbol: format!("a2r.cell.{ordinal}.v1"),
+            str_cell: false,
+            static_name: st.name.clone(),
+        });
+    }
+
+    let init_name = rust_fn_name(
+        program
+            .init_def_id
+            .strip_prefix("d_")
+            .unwrap_or(&program.init_def_id),
+    );
+    let seed_name = rust_fn_name(
+        program
+            .seed_def_id
+            .strip_prefix("d_")
+            .unwrap_or(&program.seed_def_id),
+    );
+
+    let mut entries = Vec::new();
+    entries.push(ModuleEntry {
+        ordinal: 0,
+        symbol: "a2r.init.v1".to_string(),
+        def_id: program.init_def_id.clone(),
+        kind: ModuleEntryKind::Init,
+        msg: None,
+        payload: Vec::new(),
+        params: Vec::new(),
+        param_tys: Vec::new(),
+        result: vec!["i32".to_string()],
+        thunk: None,
+    });
+
+    let seed_fields: Vec<&(String, String)> = program
+        .fields
+        .iter()
+        .zip(program.list_fields.iter())
+        .filter(|(_, is_list)| !**is_list)
+        .map(|(field, _)| field)
+        .collect();
+    let mut seed_params = Vec::new();
+    let mut seed_specs = Vec::new();
+    for field in &seed_fields {
+        let spec = seed_spec(&field.0, &field.1)?;
+        seed_params.extend(spec.carriers.iter().map(|c| c.to_string()));
+        seed_specs.push(spec);
+    }
+    entries.push(ModuleEntry {
+        ordinal: 1,
+        symbol: "a2r.seed.v1".to_string(),
+        def_id: program.seed_def_id.clone(),
+        kind: ModuleEntryKind::Seed,
+        msg: None,
+        payload: seed_fields.iter().map(|f| f.1.clone()).collect(),
+        params: seed_params.clone(),
+        param_tys: Vec::new(),
+        result: vec!["i32".to_string()],
+        thunk: None,
+    });
+
+    let mut next_ordinal = 2u32;
+    for handler in &program.handlers {
+        let rust_name = rust_fn_name(&handler.fn_name);
+        let func = lowered.functions.iter().find(|f| f.name == rust_name);
+        let param_tys: Vec<Ty> = func
+            .map(|f| f.params.iter().map(|p| p.ty).collect())
+            .unwrap_or_default();
+        let mut params = Vec::new();
+        let mut payload = Vec::new();
+        for ty in &param_tys {
+            let carriers = param_carriers(*ty).ok_or_else(|| {
+                reject(
+                    "a2r.module.payload",
+                    format!(
+                        "handler `{}` parameter type `{}` is not supported by the A2R call frames",
+                        handler.msg,
+                        ty.as_str()
+                    ),
+                )
+            })?;
+            params.extend(carriers.iter().map(|c| c.to_string()));
+            payload.push(payload_name(*ty).to_string());
+        }
+        if params.len() > 6 {
+            return Err(reject(
+                "a2r.module.payload",
+                format!(
+                    "handler `{}` takes {} call words; the A2R call frames carry at most six",
+                    handler.msg,
+                    params.len()
+                ),
+            ));
+        }
+        entries.push(ModuleEntry {
+            ordinal: next_ordinal,
+            symbol: format!("a2r.call.{next_ordinal}.v1"),
+            def_id: handler.def_id.clone(),
+            kind: ModuleEntryKind::Handler,
+            msg: Some(handler.msg.clone()),
+            payload,
+            params,
+            param_tys,
+            result: vec!["i32".to_string()],
+            thunk: None,
+        });
+        next_ordinal += 1;
+    }
+
+    let mut text_names = Vec::new();
+    for def_id in &program.text_def_ids {
+        let source_name = def_id.strip_prefix("d_").unwrap_or(def_id);
+        let name = rust_fn_name(source_name);
+        entries.push(ModuleEntry {
+            ordinal: next_ordinal,
+            symbol: format!("a2r.text.{next_ordinal}.v1"),
+            def_id: def_id.clone(),
+            kind: ModuleEntryKind::Text,
+            msg: None,
+            payload: Vec::new(),
+            params: vec!["i64".to_string(), "i32".to_string()],
+            param_tys: Vec::new(),
+            result: vec!["i32".to_string()],
+            thunk: Some(format!("a2r.text.{next_ordinal}.v1")),
+        });
+        text_names.push(name);
+        next_ordinal += 1;
+    }
+
+    let mut lib = String::new();
+    lib.push_str(&format!(
+        "// AUTO-GENERATED by ace-a2x-rust ({} A2R event module) — DO NOT EDIT.\n\
+         // source: a2r-event-program | input hash: {input_hash} | source sha256: {source_sha256}\n\n",
+        A2R_MODULE_ABI
+    ));
+    if lowered.coll {
+        // The language channel's runtime carries the dynamic/object surface
+        // the package view-data records use, on top of the collections one.
+        lib.push_str(&crate::coll::language_runtime_source(&lowered.marks));
+    } else {
+        lib.push_str(&record_text_runtime_source(&lowered.marks));
+    }
+    lib.push('\n');
+    let body = print_program(&lowered);
+    lib.push_str(&body);
+    // A free call may name a hidden record (`T<id>`) with no emitted helper
+    // (the package front door's view-model records are not in the public
+    // record table). Emit a generic no-op for those unresolved names.
+    let mut unresolved = std::collections::BTreeSet::new();
+    for token in body.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')) {
+        if token.starts_with("a2x_coll_free_T") && !body.contains(&format!("fn {token}")) {
+            unresolved.insert(token.to_string());
+        }
+    }
+    for name in unresolved {
+        lib.push_str(&format!(
+            "fn {name}<T>(_: &mut T) {{}}
+"
+        ));
+    }
+    lib.push('\n');
+
+    // C surface.
+    lib.push_str(&format!(
+        "#[export_name = \"a2r.init.v1\"]\npub extern \"C\" fn a2r_init() -> i32 {{\n    \
+         match {init_name}() {{ Ok(_) => 0, Err(_) => -1 }}\n}}\n\n"
+    ));
+    lib.push_str(&seed_wrapper(&seed_name, &seed_specs));
+    for entry in entries
+        .iter()
+        .filter(|e| e.kind == ModuleEntryKind::Handler)
+    {
+        let name = rust_fn_name(
+            program
+                .handlers
+                .iter()
+                .find(|h| h.def_id == entry.def_id)
+                .map(|h| h.fn_name.as_str())
+                .unwrap_or(entry.def_id.trim_start_matches("d_")),
+        );
+        lib.push_str(&handler_wrapper(&name, entry));
+    }
+    for (index, name) in text_names.iter().enumerate() {
+        let symbol = entries
+            .iter()
+            .filter(|e| e.kind == ModuleEntryKind::Text)
+            .nth(index)
+            .map(|e| e.symbol.as_str())
+            .unwrap_or("a2r.text.0.v1");
+        lib.push_str(&text_wrapper(name, symbol));
+    }
+    for cell in cells.iter() {
+        let static_name = cell.static_name.clone();
+        let mut parts = cell.symbol.split('.');
+        let _ = parts.next();
+        let kind = parts.next().unwrap_or("cell");
+        let ordinal = parts.next().unwrap_or("0");
+        let fn_name = format!("a2r_{kind}_{ordinal}");
+        if cell.str_cell {
+            lib.push_str(&format!(
+                "#[export_name = \"a2r.str.{ordinal}.v1\"]\npub extern \"C\" fn a2r_str_{ordinal}(out: *mut u8, cap: i32) -> i32 {{\n    let bytes = unsafe {{ {static_name}.as_str() }}.as_bytes();\n    let len = bytes.len();\n    if len > cap as usize {{ return -(len as i32); }}\n    if len > 0 && !out.is_null() {{\n        unsafe {{ std::ptr::copy_nonoverlapping(bytes.as_ptr(), out, len); }}\n    }}\n    len as i32\n}}\n\n"
+            ));
+        } else {
+            let expr = getter_expr(&cell.spelling, &static_name).ok_or_else(|| {
+                reject(
+                    "a2r.module.cell-type",
+                    format!("cell `{}` has no getter form", cell.name),
+                )
+            })?;
+            lib.push_str(&format!(
+                "#[export_name = \"a2r.cell.{ordinal}.v1\"]\npub extern \"C\" fn a2r_cell_{ordinal}() -> i64 {{\n    {expr}\n}}\n\n"
+            ));
+        }
+    }
+
+    Ok(EventModuleSource {
+        lib_rs: lib,
+        entries,
+        cells,
+    })
+}
+
+struct SeedSpec {
+    carriers: Vec<&'static str>,
+    /// How the C word(s) become the lowered function's argument.
+    convert: String,
+}
+
+fn seed_spec(name: &str, ty: &str) -> Result<SeedSpec, A2xReject> {
+    match ty {
+        "int" | "i32" => Ok(SeedSpec {
+            carriers: vec!["i32"],
+            convert: "p".to_string(),
+        }),
+        "bool" => Ok(SeedSpec {
+            carriers: vec!["i32"],
+            convert: "(p != 0)".to_string(),
+        }),
+        "str" | "Str" | "text" => Ok(SeedSpec {
+            carriers: vec!["i64", "i32"],
+            convert: "str_arg".to_string(),
+        }),
+        other => Err(reject(
+            "a2r.module.payload",
+            format!(
+                "seed field `{name}` has type `{other}` — this slice carries int/bool/str only"
+            ),
+        )),
+    }
+}
+
+fn seed_wrapper(name: &str, specs: &[SeedSpec]) -> String {
+    let mut params = Vec::new();
+    let mut args = Vec::new();
+    let mut str_bindings = Vec::new();
+    for (index, spec) in specs.iter().enumerate() {
+        match spec.carriers.as_slice() {
+            ["i32"] => {
+                params.push(format!("p{index}: i32"));
+                if spec.convert == "(p != 0)" {
+                    args.push(format!("(p{index} != 0)"));
+                } else {
+                    args.push(format!("p{index}"));
+                }
+            }
+            ["i64", "i32"] => {
+                params.push(format!("ptr{index}: i64"));
+                params.push(format!("len{index}: i32"));
+                str_bindings.push(format!(
+                    "    let s{index}: &str = unsafe {{ std::str::from_utf8_unchecked(std::slice::from_raw_parts(ptr{index} as *const u8, len{index} as usize)) }};"
+                ));
+                args.push(format!("s{index}"));
+            }
+            _ => {}
+        }
+    }
+    format!(
+        "#[export_name = \"a2r.seed.v1\"]\npub extern \"C\" fn a2r_seed({}) -> i32 {{\n{}    match {name}({}) {{ Ok(_) => 0, Err(_) => -1 }}\n}}\n\n",
+        params.join(", "),
+        if str_bindings.is_empty() {
+            String::new()
+        } else {
+            format!("{}\n", str_bindings.join("\n"))
+        },
+        args.join(", ")
+    )
+}
+
+fn handler_wrapper(name: &str, entry: &ModuleEntry) -> String {
+    let mut params = Vec::new();
+    let mut args = Vec::new();
+    let mut bindings = Vec::new();
+    for (index, ty) in entry.param_tys.iter().enumerate() {
+        match ty {
+            Ty::I32 => {
+                params.push(format!("p{index}: i32"));
+                args.push(format!("p{index}"));
+            }
+            Ty::I8 => {
+                params.push(format!("p{index}: i32"));
+                args.push(format!("p{index} as i8"));
+            }
+            Ty::U8 => {
+                params.push(format!("p{index}: i32"));
+                args.push(format!("p{index} as u8"));
+            }
+            Ty::U32 => {
+                params.push(format!("p{index}: i32"));
+                args.push(format!("p{index} as u32"));
+            }
+            Ty::Bool => {
+                params.push(format!("p{index}: i32"));
+                args.push(format!("p{index} != 0"));
+            }
+            Ty::Char => {
+                params.push(format!("p{index}: i32"));
+                args.push(format!("char::from_u32(p{index} as u32).unwrap_or(' ')"));
+            }
+            Ty::F32 => {
+                params.push(format!("p{index}: i32"));
+                args.push(format!("f32::from_bits(p{index} as u32)"));
+            }
+            Ty::F64 => {
+                params.push(format!("p{index}: i64"));
+                args.push(format!("f64::from_bits(p{index} as u64)"));
+            }
+            Ty::I64 => {
+                params.push(format!("p{index}: i64"));
+                args.push(format!("p{index}"));
+            }
+            Ty::U64 => {
+                params.push(format!("p{index}: i64"));
+                args.push(format!("p{index} as u64"));
+            }
+            Ty::Str => {
+                params.push(format!("ptr{index}: i64"));
+                params.push(format!("len{index}: i32"));
+                bindings.push(format!(
+                    "    let s{index}: &str = unsafe {{ std::str::from_utf8_unchecked(std::slice::from_raw_parts(ptr{index} as *const u8, len{index} as usize)) }};"
+                ));
+                args.push(format!("s{index}"));
+            }
+            other => {
+                params.push(format!("p{index}: i32"));
+                args.push(format!("p{index}"));
+                let _ = other;
+            }
+        }
+    }
+    let binding_text = if bindings.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "{}
+",
+            bindings.join(
+                "
+"
+            )
+        )
+    };
+    format!(
+        "#[export_name = \"{}\"]
+pub extern \"C\" fn a2r_call_{}({}) -> i32 {{
+{}    match {name}({}) {{ Ok(_) => 0, Err(_) => -1 }}
+}}
+
+",
+        entry.symbol,
+        entry.ordinal,
+        params.join(", "),
+        binding_text,
+        args.join(", ")
+    )
+}
+
+fn text_wrapper(name: &str, symbol: &str) -> String {
+    let ordinal = symbol
+        .strip_prefix("a2r.text.")
+        .and_then(|rest| rest.strip_suffix(".v1"))
+        .unwrap_or("0");
+    format!(
+        "#[export_name = \"{symbol}\"]\npub extern \"C\" fn a2r_text_{ordinal}(out: *mut u8, cap: i32) -> i32 {{\n    \
+         match {name}() {{\n        Ok(mut s) => {{\n            let bytes = s.as_str().as_bytes();\n            let len = bytes.len();\n            if len > cap as usize {{ return -(len as i32); }}\n            if len > 0 && !out.is_null() {{ unsafe {{ std::ptr::copy_nonoverlapping(bytes.as_ptr(), out, len); }} }}\n            a2x_str_free(&mut s);\n            len as i32\n        }}\n        Err(_) => i32::MIN + 1,\n    }}\n}}\n\n"
+    )
+}

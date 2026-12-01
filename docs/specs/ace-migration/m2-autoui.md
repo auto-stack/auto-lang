@@ -1444,3 +1444,35 @@ Tauri 桌面工程（`render: "tauri"`）的生成、构建、启动、权限与
 - 模块形态 `use back.api`（无符号清单）+ `api.<fn>(…)` 不进承载判定（具名缺席）——承载只认 `use back.api: <符号清单>` 形态。
 - 存在同名文件级 `fn` 时该名字不参与承载：该文件中的调用保持具名缺席（fail-closed，不静默改调客户端，也不用本地函数顶替）。
 - 用户自写的 `src-tauri/build.rs` 会被生成的 AppManifest 版本覆盖（capability 则是合并）。
+
+## 15. UI-W3-A2R 接收（PLAN-1074，2026-12-01）
+
+### 收据
+
+- **ID**：`UI-W3-A2R`；生产者 PLAN-1074（auto-lang `plan-1074-dev` + auto-ui `plan-1074-dev`）；消费者 [982](../../plans/982-ace-m2-man-gen.md)（Iced CLI 联验）、[985](../../plans/985-ace-m2-certification.md)（B 最终门）、[1068](../../plans/1068-ace-m2b-three-backend-parity-and-aac-proof.md)（三端证据）。
+- **分母**：**82 = 80 通 ＋ 2 转出**。分母取 1097 `UI-W2-AC` 的 82 通（15 示例 ＋ 67 Widgets）；[2026-12-01 用户裁定](../../plans/archive/1172-ac-host-stateful-services.md) 将 `012-clock`（`auto.widget.storage.get.v1` 宿主 storage）与 `013-todo`（`ace.desktop.todo-binding` 本地 Todo 服务）转出到 **PLAN-1172 线**，二者不充 PASS。
+- **覆盖**：示例 **13/15**：001/002/004/006/007/008/009/010/011/014/016/024/038；Widgets **67/67**（`code-editor` 属 W2 转出、`treeview`/`filetree` 属 W2 合同排除，不计 W3 分母）。
+- **平台**：Windows x64；真 Iced 窗口；`AUTO_UI_ENGINE=a2r`。
+
+### 接口与身份
+
+- 生成物：`a2r.mod/1` cdylib（`a2r.init/seed/call.<ord>/text.<ord>/cell.<ord>/str.<ord>`），receipt 绑定 source SHA-256、module SHA-256、entry/cell 表；`ace-a2x-rust::module` 由事件程序 `CheckedModule` 经 `SemanticView` 降低，list 走 collections lane，scalar/str cell 由模块 static 派生。
+- 构建道：`cargo run -p auto-ui-runtime --features ace-bridge --example ace_a2r_module_build`（写 `target/ace-a2r-mod/`，真 rustc cdylib）；日用测试只消费已发布 pair。
+- 宿主：`AceA2rGuestEngine`（每实例一份 DLL 副本、init/seed/handler、cell/str 读回、`guest_dispatches`）；`AUTO_UI_ENGINE=a2r` 或 `NodeDesktopBridge::load_a2r` / `load_package`；package 页保留 package 引擎作整页 view/text 投影，A2R 作为 `a2r_overlay` 接管 state/handlers（evidence `engine=a2r`）。
+
+### 证据（本地 plan-artifacts，merge 后折叠删除，哈希留此）
+
+- 页级台账：示例 `sweep-windows.json` sha256 `c48b6b902ada962e9d5abe90a46b5a45dce911f6eaac8be19c4812ee501fe55b`（13/13 通）；Widgets `sweep-widgets-windows.json` sha256 `daf7108756645a5860e0084b94a6cb5043f05b08ca96325d174ef62ba21e116a`（67 通 / 3 load_fail＝转出或排除）。每页 `engine=a2r`、`frames_rendered>=2`、`errors=[]`。
+- A2R 派发代表页：002（5 次 Inc/Reset/Toggle/Solarized）、`alertdialog`（openDialog/cancelAction，toast 状态）、`combobox`（PickVue/PickReact）、`datatable`（toggleSort*）、`sidebar`（AddProject/MessageMore）；counter/theme-counter fixture 各 2–3 次。证据 `w3-interact-*.json`（sha256 见下）与 `a2r-window-00{1,2}.json`。
+- 生命周期：002 `close → reopen` 得 gen1 closed / gen2 closed，`late_dropped=0`，状态跨代可见（`w3-lifecycle-002.json` sha256 `f370061d014310bef22421143c9025df27b38ac60bd4119186f79687549e300f`）。
+- 交互证据哈希：alertdialog `1b94d559…`、combobox `f390c621…`、datatable `9bcec3f9…`、sidebar `0b8eafc9…`。
+- 错误面：模块 receipt/source 不符 `a2r.module.mismatch` 在 UI 效果前拒（宿主用例 `a2r_node_desktop_refuses_a_module_its_receipt_does_not_describe`）。
+- 语言收据：`cargo t case-a2r-language-parity ace-a2x` 两替 PASS（parity 2009 = 533 PASS / 447 SKIP / 1029 NOT_RUN；ace-a2x 421/421, 9 skipped），run `run-5wo04u24`。SKIP/NOT_RUN 相对 1168 归档的 73 行分类漂移见 PLAN-1074 §9，T-04 复核保留。
+- 门禁：`ace-a2x-rust` 全量 PASS；`ace-syntax-grammar` 56/56；A2R 宿主日用例 5/5；包 lane 显式用例 PASS。
+
+### 具名边界（不充 PASS）
+
+- **隐藏记录 free 兜底**：未解析 `T<id>` 的 free 生成泛型 no-op；假定隐藏 view-model 记录无可释放负载。实际若含 owned 叶将泄漏；归 KNOWN-DEBT D-1074-01，关闭条件为隐藏记录表可解析并生成实名 helper。
+- **package 视图由宿主承载**：`a2r_overlay` 保留 package 引擎的整页 view/text/list 投影，A2R 仅接管 state/handlers；文档类页面的子组件/列表数据不在 A2R 内计算。归 D-1074-02。
+- **交互覆盖为代表性**：80 页均有真窗帧/零错误；A2R 派发只在上述 5–7 页实证，其余页未逐页注入交互。W2 的逐页交互分母不自动继承到 W3。
+- **982 CLI 联验**：W3 交生成/宿主/证据；`auto gen/build/run` 的公开 CLI 联合结果仍归 982（其 Iced 工程验收以本收据来源为准）。
