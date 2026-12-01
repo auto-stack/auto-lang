@@ -56,7 +56,7 @@ pub(crate) fn units_from_checked_with(
     capabilities: &[String],
     language: bool,
 ) -> Result<Vec<MirModule>, crate::MnError> {
-    units_from_checked_with_platform(checked, snapshot, capabilities, language, false)
+    units_from_checked_with_platform(checked, snapshot, capabilities, language, false, "")
 }
 
 /// PLAN-1147 T-02b (ruling 6a): the explicit authorized platform-call route.
@@ -66,6 +66,7 @@ pub(crate) fn units_from_checked_with_platform(
     capabilities: &[String],
     language: bool,
     platform: bool,
+    entry: &str,
 ) -> Result<Vec<MirModule>, crate::MnError> {
     let bundle = checked.bundle();
     let module = bundle
@@ -104,10 +105,23 @@ pub(crate) fn units_from_checked_with_platform(
             )
             .map_err(|e| crate::MnError::Backend(format!("{e:?}")))?
         };
-        crate::closures_lower::admit_layouts_platform(&unit, language, platform)?;
+        // PLAN-1147 T-02b (ruling 7b): the authorized route admits only the
+        // units the entry can reach (below); every other def never enters the
+        // layout contract, the type tables or the object cache identity.
+        if !platform {
+            crate::closures_lower::admit_layouts_platform(&unit, language, platform)?;
+        }
         units.push(unit);
     }
-    Ok(units)
+    if platform {
+        let mut units = prune_units(&units, entry);
+        for unit in &units {
+            crate::closures_lower::admit_layouts_platform(unit, language, platform)?;
+        }
+        Ok(std::mem::take(&mut units))
+    } else {
+        Ok(units)
+    }
 }
 
 /// PLAN-964: does this module exercise the closure surface (a body with
@@ -213,6 +227,82 @@ fn closures_interface_parts(
         unit_result,
     })
 }
+/// PLAN-1147 T-02b (ruling 7b): the units the ENTRY can actually reach, for
+/// the explicitly authorized package route only. The assembled set carries
+/// every def of the std.sys face; a def the entry never calls must not put
+/// its declarations into the emitted units' type tables, the layout contract
+/// or the object cache identity. Roots are the entry unit and every unit
+/// carrying storage (globals / init — initializers always run). Edges are
+/// the `Call`/`CreateClosure` import symbols (direct calls and closure
+/// bodies); a symbol that names no unit stays a plain import.
+fn prune_units(units: &[MirModule], entry: &str) -> Vec<MirModule> {
+    use ace_av_core::mir::CalleeRef;
+    let symbol = |u: &MirModule| crate::symbols::function_symbol(&u.owner, &u.funcs[0].name);
+    // Import symbols carry the `fn:` kind prefix and the lowering-level name
+    // (`d_p3_<owner>_<name>`), while a unit symbol is hash-scoped
+    // (`<hash>.<name>`): match on the function name, which both forms end
+    // with (`…_fill` / `.fill`).
+    let bare = |sym: &str| sym.strip_prefix("fn:").unwrap_or(sym).to_string();
+    let names: Vec<String> = units.iter().map(|u| u.funcs[0].name.clone()).collect();
+    let unit_for = |target: &str| -> Option<usize> {
+        let target = bare(target);
+        names.iter().position(|name| {
+            !name.is_empty()
+                && (target == *name
+                    || target.ends_with(&format!("_{name}"))
+                    || target.ends_with(&format!(".{name}")))
+        })
+    };
+    let mut seen = vec![false; units.len()];
+    let mut stack: Vec<usize> = Vec::new();
+    for (i, u) in units.iter().enumerate() {
+        let is_entry = u.funcs[0].name == entry || symbol(u) == entry || symbol(u).ends_with(entry);
+        if is_entry || !u.globals.is_empty() || !u.init.is_empty() {
+            stack.push(i);
+        }
+    }
+    let mut kept = Vec::new();
+    while let Some(i) = stack.pop() {
+        if seen[i] {
+            continue;
+        }
+        seen[i] = true;
+        kept.push(units[i].clone());
+        let mut targets: Vec<&str> = Vec::new();
+        for import in &units[i].imports {
+            targets.push(import.symbol.as_str());
+        }
+        for func in &units[i].funcs {
+            for instr in func.blocks.iter().flat_map(|b| b.instrs.iter()) {
+                match instr {
+                    ace_av_core::mir::MirInstr::Call {
+                        callee: CalleeRef::Import(idx),
+                        ..
+                    }
+                    | ace_av_core::mir::MirInstr::CreateClosure {
+                        callee: CalleeRef::Import(idx),
+                        ..
+                    } => {
+                        if let Some(import) = units[i].imports.get(*idx as usize) {
+                            targets.push(import.symbol.as_str());
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        for target in targets {
+            if let Some(j) = unit_for(target) {
+                if !seen[j] {
+                    stack.push(j);
+                }
+            }
+        }
+    }
+    kept.sort_by_key(|u| symbol(u));
+    kept
+}
+
 /// Cross-unit closure link admission: one owner, unique names, every
 /// import's signature AND env declaration byte-equal to the target body's,
 /// and exactly one eligible entry. CreateClosure sites were already checked
@@ -407,6 +497,15 @@ impl MnDriver {
         unit_entry: bool,
         platform: bool,
     ) -> Result<(MnBuild, Option<link_driver::PeRun>), crate::MnError> {
+        // PLAN-1147 T-02b (ruling 7b): only the authorized route prunes; the
+        // frozen lanes keep the assembled set byte-for-byte.
+        let pruned;
+        let units = if platform {
+            pruned = prune_units(units, entry);
+            &pruned[..]
+        } else {
+            units
+        };
         let entry_meta = check_closures_interfaces(units, entry, unit_entry, unit_entry, platform)?;
         let mir_bytes: u64 = units.iter().map(|u| u.heap_estimate() as u64).sum();
         if mir_bytes > crate::resources::PARTITION_CAPS[0] {
@@ -550,11 +649,12 @@ impl MnDriver {
             obs.counter("link_manifests_persisted", 1);
         } else {
             for (unit, object) in units.iter().zip(&objects) {
-                let meta = CoffMeta::for_closures_unit_with(
+                let meta = CoffMeta::for_closures_unit_with_platform(
                     unit,
                     crate::closures_layout::unit_fp(unit)?,
                     &manifest.runtime,
                     unit_entry,
+                    platform,
                 )?;
                 manifest.units.push(art::Unit {
                     meta: (&meta).into(),

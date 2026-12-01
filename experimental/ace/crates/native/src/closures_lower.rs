@@ -485,6 +485,18 @@ fn admit_layouts_impl(
             }
         }
     }
+    if platform {
+        // PLAN-1147 T-02b (ruling 7b): the authorized route lays out only the
+        // types its unit uses (slots + own signature, closed under children);
+        // an unused stdlib declaration never reaches the layout contract.
+        let f = &m.funcs[0];
+        let mut roots: Vec<TypeIdx> = f.slots.iter().map(|s| s.ty).collect();
+        if let Some(sig) = m.sig_of(f.sig) {
+            roots.extend(sig.params.iter().copied());
+            roots.push(sig.result);
+        }
+        return crate::closures_layout::descriptors_reachable(m, Some(&roots));
+    }
     crate::closures_layout::descriptors(m)
 }
 

@@ -78,7 +78,32 @@ fn children(ty: &MirType) -> Vec<TypeIdx> {
 /// whitelist (`closures_lower::admit_layouts`). This bounds references and
 /// cycles defensively for direct descriptor consumers.
 pub fn descriptors(m: &MirModule) -> Result<Vec<Descriptor>, MnError> {
+    descriptors_reachable(m, None)
+}
+
+/// PLAN-1147 T-02b (ruling 7b): descriptors for the types the UNIT actually
+/// uses — its slots and its own signature, closed under fields, elements,
+/// variant payloads and closure/fn parameters. Only the explicitly
+/// authorized package route passes a root set; every other caller keeps the
+/// whole-table walk (`None`).
+pub fn descriptors_reachable(
+    m: &MirModule,
+    roots: Option<&[TypeIdx]>,
+) -> Result<Vec<Descriptor>, MnError> {
     let n = m.types.len();
+    let reachable: Option<Vec<bool>> = roots.map(|roots| {
+        let mut seen = vec![false; n];
+        let mut stack: Vec<TypeIdx> = roots.to_vec();
+        while let Some(i) = stack.pop() {
+            let i = i as usize;
+            if i >= n || seen[i] {
+                continue;
+            }
+            seen[i] = true;
+            stack.extend(children(&m.types[i]));
+        }
+        seen
+    });
     let mut remaining = vec![0usize; n];
     let mut parents = vec![Vec::new(); n];
     for (i, ty) in m.types.iter().enumerate() {
@@ -104,6 +129,12 @@ pub fn descriptors(m: &MirModule) -> Result<Vec<Descriptor>, MnError> {
     let mut result = vec![empty; n];
     let mut completed = 0;
     while let Some(i) = ready.pop_front() {
+        if reachable.as_ref().is_some_and(|seen| !seen[i]) {
+            // Unused declaration: it gets no layout (and cannot be rejected
+            // for a shape the unit never touches).
+            completed += 1;
+            continue;
+        }
         let mut h = blake3::Hasher::new();
         text(&mut h, LAYOUT);
         let (kind, arity) = match &m.types[i] {
@@ -185,10 +216,21 @@ pub fn descriptors(m: &MirModule) -> Result<Vec<Descriptor>, MnError> {
                 h.update(&result[s.result as usize].fingerprint);
                 (5, s.params.len() as u32)
             }
-            _ => {
+            other => {
+                // PLAN-1147 T-02b: name the offending entry — an index and a
+                // short shape, never the whole recursive type.
+                let shape = match other {
+                    MirType::I8 => "i8",
+                    MirType::U8 => "u8",
+                    MirType::I64 => "i64",
+                    MirType::U64 => "u64",
+                    MirType::F32 => "f32",
+                    MirType::F64 => "f64",
+                    _ => "other",
+                };
                 return Err(MnError::Unsupported(
                     "type",
-                    "type outside closure layout contract".into(),
+                    format!("type outside closure layout contract: type #{i} {shape}"),
                 ))
             }
         };

@@ -1133,7 +1133,9 @@ impl MnDriver {
                 // (`platform_io::validate_import`) sees them on every unit.
                 let mut caps = ace_lowering::hir_adapter::base_capabilities(checked);
                 caps.extend(granted_caps.iter().cloned());
-                closures::units_from_checked_with_platform(checked, snapshot, &caps, false, true)?
+                closures::units_from_checked_with_platform(
+                    checked, snapshot, &caps, false, true, entry,
+                )?
             } else {
                 closures::units_from_checked(checked, snapshot)?
             };

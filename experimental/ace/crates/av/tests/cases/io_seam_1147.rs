@@ -922,55 +922,79 @@ fn io_seam_1147_file_roundtrip_ac_partial_grant_rejected_before_first_file_op() 
     assert!(!keep, "rt_keep.bin must not exist");
 }
 
-/// AUTHORIZED control (rulings 6a + the T-02b evidence chain). The SAME
-/// source with the sys surface granted now passes the capability boundary,
-/// MIR admission, the closures instruction whitelist (checked `PlatformCall`
-/// is emitted through the platform shim), the container domain and the
-/// stdlib i64 type/signature table — and stops at the closures LAYOUT
-/// contract (`type outside closure layout contract`): the lane has no
-/// descriptor for the program-level stdlib signatures yet. That is a
-/// layout/type-domain extension of the frozen lane, reported for a ruling;
-/// no PE, no file side effect is claimed here.
+/// AUTHORIZED control (rulings 6a/6a(b)/7b): the SAME source with the sys
+/// surface granted builds a real Windows PE on the ordinary package lane and
+/// runs the full round trip — write, flush, close, reopen, read back —
+/// byte-exact. The authorized route carries the checked `PlatformCall`
+/// through the closures emitter and the shared platform shim, lays out only
+/// the types its reachable units use, and links only the units the entry can
+/// reach. The two declaration controls below pin the boundary: an unused i64
+/// declaration does not block, an actually used unsupported wide type does.
 #[test]
-fn io_seam_1147_file_roundtrip_ac_explicit_capabilities_stop_at_layout_contract() {
+fn io_seam_1147_file_roundtrip_ac_explicit_capabilities_roundtrip() {
     let t0 = Instant::now();
     let dir = scratch("rt_ac_granted_data");
     let observed = compile_sys(&file_roundtrip_src(&fwd(&dir)), AssemblyBackend::Ac)
         .map(|p| run_ac_detailed(&p, &ac_file_grants(), "rt_ac_granted_build"));
     let surviving = std::fs::read(dir.join("rt.bin")).ok();
     let keep = std::fs::read(dir.join("rt_keep.bin")).ok();
-    let names = data_dir_names(&dir);
     eprintln!(
-        "[io_seam_1147] file_roundtrip AC granted elapsed={:.3}s observed={:?} build_dir={:?}",
+        "[io_seam_1147] file_roundtrip AC granted elapsed={:.3}s observed={:?} build_dir={:?} keep={:?}",
         t0.elapsed().as_secs_f64(),
         observed.as_ref().map(|o| &o.result),
-        observed.as_ref().map(|o| &o.build_dir_files)
+        observed.as_ref().map(|o| &o.build_dir_files),
+        keep.as_ref().map(|b| b.len())
     );
     let _ = std::fs::remove_dir_all(&dir);
     let observed = observed.expect("AC assemble+compile");
     match &observed.result {
-        Err(e) => {
-            assert!(
-                e.contains("type outside closure layout contract"),
-                "the authorized build stops at the closures layout contract: {e}"
-            );
-            assert!(
-                !e.contains("host.unauthorized"),
-                "the capability wall is gone: {e}"
-            );
-            assert!(
-                !e.contains("PlatformCall"),
-                "the checked platform call is emitted now: {e}"
-            );
-        }
-        Ok(run) => panic!(
-            "the closures layout contract now admits the project (drop this pin and              assert the byte-exact round trip): {run}"
+        Ok(run) => assert!(
+            run.starts_with("exit=Some(0) "),
+            "AC authorized round trip exits 0: {run}"
         ),
+        Err(e) => panic!("AC authorized build must produce a PE: {e}"),
     }
-    assert!(!observed.exe_emitted(), "no PE: {:?}", observed.build_dir_files);
-    assert_eq!(surviving, None, "no file side effect");
-    assert_eq!(keep, None, "no file side effect");
-    assert_eq!(names, Vec::<String>::new(), "no file side effect: data dir empty");
+    assert!(
+        observed.exe_emitted(),
+        "a real PE is linked: {:?}",
+        observed.build_dir_files
+    );
+    assert_eq!(surviving, None, "the program deletes rt.bin after its read-back");
+    let keep = keep.expect("the PE left rt_keep.bin with the payload");
+    assert_eq!(keep.len(), 300, "host reads the payload length: {keep:?}");
+    assert_eq!(keep.first().copied(), Some(0), "payload keeps its NUL byte");
+    assert_eq!(keep.get(1).copied(), Some(1), "payload keeps its i%251 sequence");
+    assert_eq!(keep.get(250).copied(), Some(250), "payload keeps its i%251 sequence");
+    assert_eq!(keep.get(299).copied(), Some((299u32 % 251) as u8), "payload tail byte");
+}
+
+/// Control (ruling 7b): a DECLARED but unused i64 signature does not block —
+/// that is the success case above, whose program type table carries the
+/// stdlib's i64 file queries. An ACTUALLY USED wide value is still refused by
+/// name before any PE exists.
+#[test]
+fn io_seam_1147_ac_used_wide_type_still_rejected() {
+    let dir = scratch("wide_ac_data");
+    let src = "fn widen() int { return 0 }
+fn main() int { let v = 40i64 + 2i64
+ return 0 }
+";
+    let observed = compile_sys(src, AssemblyBackend::Ac)
+        .map(|p| run_ac_detailed(&p, &ac_file_grants(), "wide_ac_build"));
+    eprintln!(
+        "[io_seam_1147] wide AC observed={:?}",
+        observed.as_ref().map(|o| &o.result)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+    let observed = observed.expect("AC assemble+compile");
+    match &observed.result {
+        Err(e) => assert!(
+            e.contains("i64") || e.contains("I64"),
+            "a used wide type is refused by name: {e}"
+        ),
+        Ok(run) => panic!("a used i64 must not build: {run}"),
+    }
+    assert!(!observed.exe_emitted(), "no PE for a used wide type");
 }
 
 #[cfg(feature = "test-toolchain")]
