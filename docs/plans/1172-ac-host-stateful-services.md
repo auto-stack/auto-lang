@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1172
-status: executing
+status: execution_done
 feature_name: AC 模块宿主态服务与异步执行（AC-HOST B 层）
 author: [Codex]
 created_at: 2026-12-01
@@ -263,6 +263,30 @@ T-01 设计评审。设计稿 r1/r2/r3 在 `plan-artifacts/plan-1172/t01-design-
 未处理（转 r2 复审者）：R-15 的三项（record 内嵌列表句柄；原地替换元素文本后挂起；借读后 `GlobalSet` 是否双重持有）仅推理未探。
 
 修复后的回归（冻结 auto-lang `369c867466`）：`cargo t ace-native ace-source ace-abi`（`run-h4cfoqq9`）445／422／23／19、1203／1201／2／1、380／351／29／8；对 master 基线逐名 **0 新增失败**，ace-native 多出的 10 条为 `acmod_host_lane` 9 条＋单测 1 条，全绿（单条 0.04–0.79s）。auto-ui：`ace_node_desktop_ac_host` 12/12（2.1s）、`ace_node_desktop_ac_http` 3/3（2.3s）、`ace_node_desktop_ac` 20/20（4.9s）、库内 `ace_ac_host::tests` 4/4（0.4s，单条 0.08–0.10s）。起跑前机器空闲（0 个 cargo 进程）；写记录时机器上有三位他人作业在跑，未再起新的构建。
+
+修复回合新增用例的逐条实测（debug/test profile，含各自夹具与清理）：
+
+| 用例 | 行为与判据 | 实测秒 | 结果 |
+|---|---|---|---|
+| `acmod_host_lane$a_suspended_attempt_rolls_back_lists_storage_and_scalars`（扩展） | 增 storage 读回：挂起后为空、重放后为 `v` | 0.79 | ✓ |
+| `…$a_module_with_lists_but_no_host_service_declares_no_binding` | 带列表的无服务模块无绑定、列表照常替换 | 0.78 | ✓ |
+| `…$a_text_leaf_and_an_initializer_cannot_reach_a_pending_call` | 文本叶与模型初始化器到达挂起点即具名拒 | 0.26 | ✓ |
+| `ace_native::lower::plan1172_tests::the_deferred_drop_is_chosen_only_for_a_module_with_a_host_table` | 符号选择 | 0.04 | ✓ |
+| `ui::ace_ac_host::tests::a_table_call_outside_a_dispatch_is_refused_as_reentry` | 派发外的表调用 `-1104` | 0.10 | ✓ |
+| `…::admission_refuses_a_foreign_signature_an_ungranted_capability_and_an_unserved_service` | 三种准入拒绝逐字 | 0.09 | ✓ |
+| `…::an_argument_past_the_text_budget_is_refused_before_the_host` | 超 1 MiB 实参 `-1109`，宿主零调用 | 0.08 | ✓ |
+| `…::the_default_host_serves_exactly_what_it_lists` | 默认宿主恰服务 16 项 | 0.10 | ✓ |
+| `ace_node_desktop_ac_host::a_replay_that_skips_a_journaled_call_is_refused_by_name` | 跳过日志调用的提交被拒，对照提交 | 0.47 | ✓ |
+| `…::a_replay_that_changes_a_journaled_call_argument_is_refused_by_name` | 实参不符 `-1110` | 0.40 | ✓ |
+| `…::a_dispatch_that_suspends_past_the_attempt_limit_is_refused_by_name` | 第 64 次重放后 `ac.host.attempt-limit` | 0.51 | ✓ |
+| `…::a_dispatch_that_must_give_way_issues_no_external_effect` | 让位派发零副作用，纯读仍应答 | 0.30 | ✓ |
+| `…::file_services_follow_the_checked_grant_of_the_instance`（扩展） | 增"只读下覆盖已存在文件被拒；授权后可替换" | 0.28 | ✓ |
+| `…::the_code_editor_page_reads_the_real_cursor_through_the_host` | 改读入库夹具 | 0.83 | ✓ |
+| `ace_node_desktop_ac_http` 三条（重测） | 原页 0.67、超时 1.11、关窗 0.63 | ≤1.11 | ✓ |
+
+（auto-ui 集成用例的逐条数字取自已构建可执行文件的直接运行——距冻结提交仅差一处未用导入清理；逐条 ≤1.11s。）
+
+`stage: goal | plan_id: PLAN-1172 | plan_revision: r1 | round: 3 | from: work | to: review | status: execution_done | outcome: pass | worktree: D:/autostack/.wt/lang-1172/auto-lang | commit: auto-lang 369c867466 / auto-ui 0f197add | next: review`
 
 ## 11. 交接矩阵（向 1097 移交，2026-12-01）
 
