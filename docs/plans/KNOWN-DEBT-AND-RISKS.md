@@ -6460,6 +6460,24 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   要么按合同具名排除该页。前者是能力面，需单独排期；当前无已立项计划。
 - **关闭条件**：028 越过该拒绝并在 WAVE2 里转绿（或按合同具名排除并记录理由）；有定向用例。
 
+## D-1097-27 — 组件车道的裸 `[]` 与 `?T` model 字段拼写被拒（017/021；OPEN，2026-12-01 PLAN-1097 r39）
+
+- **现象**（本轮取到的**完整**首错，此前一直只见截断文本）：
+  - **017-chat**：`source.age.component-unsupported: … field `st_contacts` is `[]``
+  - **021-blog-viewer**：`… field `st_current` is `?Article``
+- **根因（读码确认）**：`model_type` 的 `empty_dynamic_list` 分支**要求 `package_lists == true`**
+  （`age_component.rs:7412`），而这两页走的是**组件/单源车道**（`package_lists=false`）。
+  同时 `or_else(... field.ty.trim() == "List")` 只认字面 `List`，不认裸 `[]`；`?T` 则三个分支
+  全不覆盖（`field_type` 只认标量、`model_list_type` 只认 `List`、`field_ann` 只认 `[]T`/`[N]T`）。
+  结果字段落到 `field_ann` → `None` → 具名拒。
+- **与 T-03f 同类**：这正是我在 D-1097-16 构造层修的 `List<T>` 拼写缺口的**同族**——
+  都是"`model_type` 不认某个合法拼写"，而不是聚合/载体能力不足。
+- **为什么本轮没有直接修**：把裸 `[]` 在组件车道归成 `List<dyn>` 会**放宽元素型**，而 T-03b P-03
+  明写"无法判定保持具名拒，**不放宽为 `dyn`**"；`?T` 是否进 W2 分母也没有依据。
+  这属于合同边界，不是可以顺手做的接线修复。
+- **归口**：T-03b P-03 的后续（裸 `[]` 的组件车道语义）＋ `?T` model 字段的能力决策。
+- **关闭条件**：017/021 越过该拒并复验（或按合同具名排除并记录理由）；有定向用例。
+
 ## D-1097-25 — `native text display requires an integer input`（031-paint 当前首错；OPEN，2026-12-01 PLAN-1097 r76）
 
 - **现象**：031-paint 在 D-1097-15 缺口 2 关闭后，首错变为

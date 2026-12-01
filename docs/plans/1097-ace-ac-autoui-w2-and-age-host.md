@@ -5,7 +5,7 @@ feature_name: ACE AutoUI 原生 AC 宿主和 W2 交付
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-12-01
-plan_revision: 38
+plan_revision: 39
 current_step: 3
 total_steps: 6
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1078]
@@ -462,7 +462,10 @@ T-03 的 B 层依赖按实际受影响的 W2 行消费 [1172](1172-ac-host-state
 
 ## 9. 复审记录
 
+2026-12-01 stage: goal | plan_id: PLAN-1097 | plan_revision: r39 | scope: 8 页"组件前门"逐条取完整首错 | outcome: blocked（验收边界待裁定） | 无代码改动 | **新事实**: 017=`st_contacts is []`、021=`st_current is ?Article`——`model_type` 的 `empty_dynamic_list` 要求 `package_lists=true`（这两页是组件车道）且只认字面 `List`，`?T` 三支全不覆盖；**与 T-03f 的 `List<T>` 同族（拼写缺口，非能力不足）**，但修它要放宽元素型为 `dyn`，而 P-03 明写"不放宽为 dyn"→ 属合同边界，未擅自修，记 **D-1097-27** | 另 6 页完整首错: 003/005 `widget-view-unsupported`、026 `view-escape`+`move-required`、027 `unknown module auto`、029 `move-required`×3、031-image `clone on future`——均为视图/未来值能力面 | 影响: 8 页拆成 **2 页拼写缺口 ＋ 6 页能力面**；需裁仍是 20 页，但其中 2 页已有明确依据 | 未做: D-1097-27（待 P-03 边界）、分母正式改写；T-04/T-09 挂起 | **`UI-W2-AC` 未签发**（合同分母 82/104、AC 装载层 71/107、真帧 0） | next: user（裁定 D-1097-26、D-1097-27 与其余 18 页归属；分母是否按 104 记账）。
+
 2026-12-01 stage: goal | plan_id: PLAN-1097 | plan_revision: r38 | scope: 分母口径更正（107 → 104） | outcome: blocked（验收边界待裁定） | 无代码改动 | **更正**: 合同分母是 **104**（35 示例 ＋ 70 页，`025-sys-monitor` 按 2026-11-27 用户裁定具名移出——见 `m2-autoui.md` §14 台账与 985 §0 r42「36 示例按 35 计」）；census 的 107 多算了 3 个：`ace-hello-minimal`/`ace-node-counter` 是 **AC 线 fixture**（非 W1 示例）＋ 025 已裁定移出 | **真实进度 82/104**（非 84/107）：两 fixture 都过 → 分子多算 2；025 本就失败 → 移出不改变分子 | 22 页未通过归口: 组件前门 8（003/005/017/021/026/027/029/031-image）、D-1097-11 4（015/019/022/023）、D-1097-23 4（018/020/030/041）、PLAN-1172 2（032/code-editor）、D-1097-26 2（filetree/treeview）、D-1097-24 1（028）、D-1097-25 1（031-paint） | 口径: 分母正式改写属验收边界，未擅自改；T-04/T-09 挂起 | **`UI-W2-AC` 未签发**（合同分母 82/104、AC 装载层 71/107、真帧 0） | next: user（裁定 D-1097-26 立项/排除、其余 20 页归属、分母是否按 104 记账）。
+
 
 2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r37 | scope: 逐页真窗普查工具 + 一处真实 panic 修复 | outcome: pass（切片就绪，**非** T-04 复核） | auto-ui 提交 `5c355db3` | **口径更正**: 取样口径**不是**待裁项——合同三处都写"全量/全部"（T-03 对账、985 W2 接收、V-AC-WAVE2） | 修复: `adopt_engine` 索引空 `last_states` 越界 panic（`ace_node_desktop.rs:3001`；包车道 checked view 下 `last_states` 为空）→ 补齐到 identity 数；001 修前 panic、修后 `ok_ac` | evidence: `window-p4.json` **71/107 `ok_ac`**、`ok_not_ac=0`、13 页"页级过/真窗不过"、**0 页反向**（严格子集）；`ace_node_desktop_ac` **20/20** 不变 | **边界（不作完成证据）**: `frames_rendered` 恒 0——无 Iced 事件循环，本普查只证"装载+AC 引擎+状态读回"，**不证**真帧/交互 | 未做: 真 Iced 帧与交互（需交互桌面）；T-04/T-09 | **`UI-W2-AC` 未签发**（页级 84/107、装载层 71/107、真帧 0） | next: 真帧证据需交互桌面；D-1097-26 与其余页面归属仍待裁定。
 
@@ -1786,4 +1789,26 @@ auto-ui 提交 `5c355db3`；**协议口径更正见末尾**。
   D-1097-26 仍是 2 页；其余 20 页归 6 个面。
 - **未做**：任何排除、§8 扩写、分母正式改写（改写分母属验收边界，需你与 985 确认）；
   T-04/T-09 仍挂起。**`UI-W2-AC` 仍未签发**（合同分母 82/104、AC 装载层 71/107、真帧 0）。
+
+### 2026-12-01 r39 · 8 页"组件前门"逐条取到完整首错；其中 2 页是拼写缺口
+
+无代码改动。此前 census 的 `result` 字段对这两页被截断，只能读到前半句；本轮单页重跑拿到完整文本。
+
+- **017-chat**：`field st_contacts is []` —— **裸 `[]`** 拼写。
+- **021-blog-viewer**：`field st_current is ?Article` —— **可选记录**拼写。
+- **根因（读码确认）**：`model_type` 的 `empty_dynamic_list` 分支**要求 `package_lists == true`**，
+  这两页走组件/单源车道（`package_lists=false`）；同时 `field.ty.trim() == "List"` 只认字面 `List`，
+  不认裸 `[]`；`?T` 三支全不覆盖。字段落到 `field_ann` → `None` → 具名拒。
+- **与 T-03f 同族**：都是"`model_type` 不认某个合法拼写"，不是聚合/载体能力不足。
+- **为什么没有直接修**：把裸 `[]` 在组件车道归成 `List<dyn>` 会**放宽元素型**，而 T-03b P-03 明写
+  "无法判定保持具名拒，**不放宽为 `dyn`**"；`?T` 是否进 W2 分母也无依据。属合同边界。
+  记 **D-1097-27**。
+- **其余 6 页的完整首错（同轮取到）**：003/005 = `widget-view-unsupported`（视图内事件绑定）、
+  026 = `view-escape`＋`move-required`、027 = `module components::native_directory: unknown module auto`、
+  029 = `move-required`×3、031-image = `no builtin method clone on receiver future`。
+  这 6 条都不是拼写问题，是视图投影/视角/未来值的能力面。
+- **对裁定的细化**：8 页"组件前门"拆成 **2 页拼写缺口（D-1097-27）＋ 6 页能力面**。
+  需你裁的仍是 20 页，但其中 2 页的处置现在有了明确依据（P-03 的既有约束）。
+- **未做**：D-1097-27 的修法（待 P-03 边界确认）；T-04/T-09 仍挂起。
+  **`UI-W2-AC` 仍未签发**（合同分母 82/104、AC 装载层 71/107、真帧 0）。
 
