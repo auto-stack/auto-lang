@@ -9,7 +9,7 @@ use ace_core::source::{
     ast::TypeWord,
     cst::FrontBudget,
     packages::{
-        bind_generated_world, fn_symbol, PackageModuleInput, GENERATED_WORLD_CAPABILITY,
+        bind_generated_world_with_locals, fn_symbol, PackageModuleInput, GENERATED_WORLD_CAPABILITY,
         PACKAGES_CAPABILITY,
     },
     typecheck_with, SourceProfile,
@@ -151,6 +151,17 @@ pub fn build_with_tables(
     collections_lib: &Path,
     tables: &BTreeMap<String, ScalarKind>,
 ) -> Result<(), MnError> {
+    build_with_layout(sources, frames, out, collections_lib, tables, &[])
+}
+
+pub fn build_with_layout(
+    sources: &[(String, &str)],
+    frames: &BTreeMap<String, Frame>,
+    out: &Path,
+    collections_lib: &Path,
+    tables: &BTreeMap<String, ScalarKind>,
+    float_locals: &[&str],
+) -> Result<(), MnError> {
     let world = sources
         .iter()
         .find(|(key, _)| key == WORLD_ENTRY)
@@ -172,7 +183,7 @@ pub fn build_with_tables(
         .iter()
         .map(|(name, ty)| (name.clone(), ty.source()))
         .collect();
-    let bound = bind_generated_world(
+    let bound = bind_generated_world_with_locals(
         PackageModuleInput {
             package: "world".into(),
             version: "1.0.0".into(),
@@ -184,6 +195,7 @@ pub fn build_with_tables(
         &caps,
         FrontBudget::WORK_OWNED_64MIB,
         &table_types,
+        float_locals,
     )
     .map_err(|error| front_door_error(&[error.diagnostic]))?;
     let resolved =
@@ -316,6 +328,7 @@ pub fn build_with_tables(
             json!({
                 "abi": ACMOD_ABI, "world_abi": WORLD_ABI, "entry": WORLD_ENTRY,
                 "managed_tables": table_identity(tables),
+                "float_locals": float_locals,
                 "source_sha256": source_sha, "modules": manifest,
                 "module": {"file": file, "sha256": sha, "state_mode": "root"},
                 "state": {
@@ -440,6 +453,16 @@ impl World {
         frames: &BTreeMap<String, Frame>,
         tables: &BTreeMap<String, ScalarKind>,
     ) -> Result<Self, MnError> {
+        Self::open_with_layout(dir, sources, frames, tables, &[])
+    }
+
+    pub fn open_with_layout(
+        dir: &Path,
+        sources: &[(String, &str)],
+        frames: &BTreeMap<String, Frame>,
+        tables: &BTreeMap<String, ScalarKind>,
+        float_locals: &[&str],
+    ) -> Result<Self, MnError> {
         use crate::acmod_load::{mismatch, parse_receipt, LoadedModule};
 
         let read = |file: &str| {
@@ -458,6 +481,8 @@ impl World {
         if value["world_abi"] != WORLD_ABI
             || !(tables.is_empty() && value["managed_tables"].is_null()
                 || value["managed_tables"] == table_identity(tables))
+            || !(float_locals.is_empty() && value["float_locals"].is_null()
+                || value["float_locals"] == json!(float_locals))
             || state.align != 8
             || state.size_entry != state::STATE_SIZE_SYMBOL
             || state.open_entry != state::STATE_OPEN_SYMBOL

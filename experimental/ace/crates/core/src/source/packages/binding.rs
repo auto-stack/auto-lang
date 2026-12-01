@@ -373,13 +373,27 @@ pub fn bind_packages_auto_with_context(
 }
 
 /// Bind the compiler-generated world with the types of its managed empty
-/// module tables. The declaration and reset expressions keep their source spans.
+/// tables. The declaration and reset expressions keep their source spans.
 pub fn bind_generated_world(
     input: PackageModuleInput,
     entry: &str,
     caps: &[String],
     budget: FrontBudget,
     tables: &BTreeMap<String, TypeWord>,
+) -> Result<BoundPackages, PackageDiagnostic> {
+    bind_generated_world_with_locals(input, entry, caps, budget, tables, &[])
+}
+
+/// Bind generated storage and the mutable scalar locals that use the host's
+/// Float arithmetic from their initializer onward. Each local is identified
+/// by its outer declaration in `function::local` form.
+pub fn bind_generated_world_with_locals(
+    input: PackageModuleInput,
+    entry: &str,
+    caps: &[String],
+    budget: FrontBudget,
+    tables: &BTreeMap<String, TypeWord>,
+    float_locals: &[&str],
 ) -> Result<BoundPackages, PackageDiagnostic> {
     if !caps.iter().any(|cap| cap == GENERATED_WORLD_CAPABILITY) {
         return Err(fail(
@@ -401,7 +415,7 @@ pub fn bind_generated_world(
         },
         None,
         Some(&super::PackageAssemblyContext::local_av()),
-        Some(tables),
+        Some((tables, float_locals)),
     )
 }
 
@@ -536,7 +550,7 @@ fn bind_packages_face_with(
     scenario: &crate::source::age_component::ComponentScenario,
     mut age_out: Option<AgeBindingOutput<'_>>,
     context: Option<&super::PackageAssemblyContext>,
-    generated_tables: Option<&BTreeMap<String, TypeWord>>,
+    generated_types: Option<(&BTreeMap<String, TypeWord>, &[&str])>,
 ) -> Result<BoundPackages, PackageDiagnostic> {
     let zero = Span { start: 0, end: 0 };
     let mut units = BTreeMap::new();
@@ -643,7 +657,7 @@ fn bind_packages_face_with(
                 )
             }
             Faces::Plain => parse_package_source(&input.source, caps, budget),
-            Faces::Auto if generated_tables.is_some() => {
+            Faces::Auto if generated_types.is_some() => {
                 crate::source::cst::parse_packages_front_generated_world(&input.source, budget)
             }
             Faces::Auto => crate::source::cst::parse_packages_front_auto(&input.source, budget),
@@ -652,9 +666,10 @@ fn bind_packages_face_with(
             module: key.clone(),
             diagnostic: ds.remove(0),
         })?;
-        if let Some(tables) = generated_tables {
+        if let Some((tables, float_locals)) = generated_types {
             fold_generated_startup(&key, &mut syntax.program)?;
             bind_generated_tables(&key, &mut syntax.program, tables)?;
+            bind_generated_float_locals(&key, &mut syntax.program, float_locals)?;
         }
         // PLAN-981：本模块的 AGE 候选（未受信）+ 其隐藏函数源名，收进产物。
         if let Some(out) = age_out.as_mut() {
@@ -1208,6 +1223,51 @@ fn generated_list_type(element: TypeWord, span: Span) -> TypeAnn {
         },
         span,
     }
+}
+
+fn bind_generated_float_locals(
+    module: &str,
+    program: &mut Program,
+    locals: &[&str],
+) -> Result<(), PackageDiagnostic> {
+    for selector in locals {
+        let target = selector.split_once("::").and_then(|(owner, local)| {
+            program.items.iter_mut().find_map(|item| match item {
+                Item::Fn(function) if function.name.name == owner => {
+                    function.body.stmts.iter_mut().find(|stmt| matches!(
+                        stmt, Stmt::Let { name, .. } if name.name == local
+                    ))
+                }
+                _ => None,
+            })
+        });
+        let Some(Stmt::Let {
+            ann,
+            mutable: true,
+            span,
+            ..
+        }) = target else {
+            return Err(fail(
+                module,
+                "source.generated-locals",
+                format!("missing mutable local {selector}"),
+                Span { start: 0, end: 0 },
+            ));
+        };
+        if ann.is_some() {
+            return Err(fail(
+                module,
+                "source.generated-locals",
+                format!("expected untyped local {selector}"),
+                *span,
+            ));
+        }
+        *ann = Some(TypeAnn {
+            kind: TypeRef::Builtin(TypeWord::Float),
+            span: *span,
+        });
+    }
+    Ok(())
 }
 
 fn type_empty_list(value: &mut Expr, ty: &TypeAnn) {
@@ -4954,6 +5014,28 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(error.diagnostic.code, "source.generated-tables");
+    }
+
+    #[test]
+    fn generated_world_keeps_fractional_movement_in_a_declared_scalar_local() {
+        let source = input("app", "main", "fn axis(right int, left int) float {\nvar x = (right-left)\nvar scale = 0.70710678\nx = (x * scale)\nreturn x\n}\nfn main() float { return axis(1,0) }");
+        let caps = [PACKAGES_CAPABILITY, GENERATED_WORLD_CAPABILITY].map(str::to_owned);
+        let bind = |selector: &[&str]| {
+            bind_generated_world_with_locals(
+                source.clone(), "app::main", &caps, FrontBudget::WORK_OWNED_64MIB,
+                &BTreeMap::new(), selector,
+            )
+        };
+        let check = |bound: BoundPackages| {
+            let resolved = crate::source::adapter::resolve_auto_package(&bound.program, &caps).unwrap();
+            crate::source::typecheck_with(&resolved, crate::source::SourceProfile::Auto)
+        };
+        check(bind(&["axis::x"]).unwrap()).unwrap();
+        assert!(check(bind(&[]).unwrap()).is_err());
+        let missing = bind(&["main::x"]).unwrap_err();
+        assert_eq!(missing.diagnostic.code, "source.generated-locals");
+        let duplicate = bind(&["axis::x", "axis::x"]).unwrap_err();
+        assert_eq!(duplicate.diagnostic.code, "source.generated-locals");
     }
 
     #[test]
