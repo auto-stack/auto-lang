@@ -5,7 +5,7 @@ feature_name: AutoUI W3 与公共 A2R 工程宿主链
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-12-01
-plan_revision: 11
+plan_revision: 12
 current_step: 1
 total_steps: 5
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1097, PLAN-1078, PLAN-1168]
@@ -17,6 +17,10 @@ touched_goals: [GOAL-002]
 # [PLAN-1074] AutoUI W3 与公共 A2R 工程宿主链
 
 ## 0. 变更摘要
+
+### 2026-12-01 r12 · List/record 模块底座落地；W3 仍 72/82，待验收边界裁定
+
+为剩余 List 缺口落地底座：collections lowering 支持 **List/Str 模块 static**、List 全局读克隆/写前释放、owned `Str` 形参 `mut` 绑定、事件程序视图准入 collections 种类；A2R 模块对 list 字段跳过 scalar cell，由宿主 view-data 状态合并。flow-diagram 包模块现可构建并装载（engine=a2r、41 帧、errors 0），但 **texts/states 为空**（package 全视图文本仍由被替换的 package 引擎承载），**不计 PASS**。W3 台账保持 **72/82**；余 10 页需 i) 完整 List/record 状态导出与宿主读回、ii) package 全视图文本保留（host view 通道），或 iii) 正式转出裁定。
 
 ### 2026-12-01 r11 · flow-diagram 语法缺口关闭；W3 台账保持 72/82
 
@@ -134,6 +138,7 @@ AC 的轉出與真窗補證按 [985 r44](985-ace-m2-certification.md) 並行追�
 - **r11 flow-diagram 语法**：`grammars/auto-source.at` `object-key` 增 `r-to` 备选（`to` 在键位是数据）；新增 `p1074_range_keyword_object_key_parses`（age-component/age-package 双 profile）；`cargo test -p ace-syntax-grammar` **56/56**。flow-diagram 模块构建通过，窗口装载仍拒 `ListNew`（package 状态函数 `sf_…_flowNodes`）——列入 List 缺口。Widgets 模块普查据此为 **67/70**（原 66）。
 - **r11 W3 台账**：保持 **72/82**（示例 10/15、Widgets 62/67）。余 10 页 = List/record 状态面 7（012/013/024/area/bar/donut/line-chart/flow-diagram）＋ 011（视图 prop 条件/裸标签）＋ 038（view-escape）＋ …（按 r10 清单逐页核）。
 - **r11 语言组重放（grammar 后）**：`cargo t case-a2r-language-parity ace-a2x` → 两替 PASS（parity 533 PASS；ace-a2x 421/421）。
+- **r12 底座（未签收）**：`a2x-rust` 支持 List/Str 模块 static（`A2xList::empty()`）、List 全局读克隆/写前释放、owned `Str` 形参 `mut`、事件视图准入 collections 种类；`auto-ui` A2R 引擎把模块 cell 合并到宿主 view-data 状态。flow-diagram 包模块可装载（41 帧/errors 0）但 texts/states 空，**不充 PASS**；`a2x-rust` 全量与 A2R 宿主 5/5 仍绿。
 - **分支提交（追加）**：auto-lang `bc100e197c`；auto-ui `886a4709`。
 
 ## 6. 测试设计
@@ -183,6 +188,8 @@ AC 的轉出與真窗補證按 [985 r44](985-ace-m2-certification.md) 並行追�
 2026-12-01 stage: work | PLAN-1074 r10 | outcome: partial（W3 台账 72/82；余 10 页具名） | next: List/record cell、011/038/flow-diagram 视图面；T-04 复审。
 
 2026-12-01 stage: work | PLAN-1074 r11 | outcome: partial（flow-diagram 语法关闭，装载仍拒 List；W3 72/82） | next: List/record 状态面；011/038 视图面。
+
+2026-12-01 stage: work | PLAN-1074 r12 | outcome: partial（List 模块底座落地；flow 装载但 texts/states 空；W3 72/82） | next: 验收边界裁定（完整 List/record 状态 + view 通道 vs 正式转出）。
 
 - 2026-11-30 r6，stage=new/revision。按用户裁定增加 W3 签收前提，更新 AC-03、T-04/T-05 和 V-W3-LANGUAGE-RECEIPT。outcome=pass（合同预检），next=按原前置实施，正式签收取 1168 落主收据。
 
