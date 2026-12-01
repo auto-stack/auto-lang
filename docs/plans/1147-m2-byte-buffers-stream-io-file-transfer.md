@@ -145,7 +145,7 @@ total_steps: 1
   - `owner_stage=work`，依赖 T-02。新增发布操作与 `std.file` 包装；并发同目标 `fail-if-exists` 用例。AC-05。
 - [x] T-08 闭合最小同源工程
   - `owner_stage=work`，依赖 T-03…T-07。一个普通多文件工程经同一正式包入口在三端完成缓冲 → 文件 → TCP → 关闭的往返，磁盘与回环数据由独立对端核对。AC-02…AC-05。
-- [ ] T-09 实现 HTTP 文件事务与兼容入口
+- [ ] T-09 实现 HTTP 文件事务与兼容入口（第一片：报文解析三端通过；socket 接线/续传/上传/C-01…C-04 未开始）
   - `owner_stage=work`，依赖 T-08。HTTP 报文、raw/multipart、续传、原子提交，`download`/`download_resume`/`upload`/同步 `transfer` 入口；`examples/stdlib/file-transfer/` 作为真实客户端工程。V-03、V-04，规模档进 `::performance::`。AC-06。
 - [ ] T-10 接替旧用例并定稿交付矩阵
   - `owner_stage=work`，依赖 T-09。C-01 至 C-04 的映射，V-06 来源审计，回放 `bstr_1064`、`stdlib_sys_973`、`net_974` 与 `io_seam_1147`，把真实 `rustc`/Python 产品用例接入 `ace-toolchain`，整理 SD-01…SD-04 差量。AC-06。
@@ -298,6 +298,15 @@ T-05 剩余范围：
 证据：AV 3.2s、A2R 14.2s、A2PY 18.4s 均 `value:0`，对端载荷与磁盘文件逐字节一致。两个工具链腿已入 `ace-toolchain` 白名单。
 
 过程中修正的三处（均为探针/装配问题，非产品缺陷）：多文件必须走 `assemble_stdlib_sys_inputs`（1043 的 provider 源路径不装配 std 系统集）；`main` 需显式 `use wire.check`；`pump` 把 `check` 的成功返回值 `-1` 当结果返回，已改为成功返回 0。
+
+2026-12-01，T-09 第一片（提交 `31707688e1`）：`std.httpwire` 提供共享的 HTTP/1.x 头部解析——CRLFCRLF 终止位置、`HTTP/1.x ddd` 状态（畸形为 -21）、Content-Length（只允许数字、至多 8 位、尾字节必须是空格或 CR，否则 -22）、以及大小写不敏感的 `Transfer-Encoding: chunked` 判定。源码面会移动 `Str` 实参，因此匹配器用显式 ASCII 字节常量而不是字符串模式。AC 侧未接入（其车道仍待裁定）。
+
+证据（`httpwire_1147`，AV/A2R/A2PY 三端 `value:0`，2.6s / 14.7s / 12.3s）：206 + Content-Length 300、chunked 200 无长度、畸形状态行（-21）、缺终止符（-23）、`Content-Length: 3x`（-22）。
+
+调试中修正的三处（均为实现/探针问题）：`byte_of` 取的是打包整数而非 `Str` 字节，改用 `byte_at`；模块内本地 `byte_at` 与导入同名冲突（改名 `wire_byte`）；测试字面量里写成了真换行而非 `
+` 转义，以及 Content-Length 未拒绝尾随垃圾。
+
+T-09 剩余：socket 接线（GET 下载到同目录 staging、按 Content-Length 计长、原子发布）；正偏移续传（Range/206/If-Range）；raw 与 multipart 上传；C-01…C-04 兼容入口与原用例映射；Auto 层协议级有效载荷计费（头/体分开）。
 
 ### 裁定 7（2026-12-01 T-02b 停点）——用户裁定：选 (b)，限定在 1147 的显式授权路由，只裁剪布局输入
 
