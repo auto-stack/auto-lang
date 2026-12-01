@@ -7200,3 +7200,10 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 
 - **D-1145-04**（AV `verify/mir.ownership-required` vs A2R 真实运行）：`1145.move-transfer-value`、`1145.repeat-move-keeps-source-live` 在 A2R 视图为值运行、AV 视图为拒；本计划未重新裁定，SD-01 需引用。
 - **D-1145-06**（AV 自身红）：`legacy.cookbook.asynchronous.002_timeout` 的 AV oracle 以 `verify.type-mismatch` 失败，已从 A2R 义务分母排除（429 → 428 规范分母）。
+
+
+## D-1068-C-RUNTIME-PIN — A2C scalar C runtime 认证固定值漂移（OPEN，2026-12-01）
+
+- **现象**：`ace-a2c-abi` 的 `admitted_text::tests::runtime_admission_preserves_bytes_and_the_certification_pin` 冻结组 8/9，阶段前主分支 `b3f3faf9b9` 单项重放同样失败。实际哈希 `0a4f68e30d7c445f2772ba480b4ac828c9dc6e27489e39af27ba40dc5a440299`，认证固定值 `bd260a8b7d62f2b2956488fdeabffcf027605da89608ff81865cf8a8151de12d`。原 scalar runtime、准入测试和 ABI 固定值文件在 T-06 Linux 控制台阶段逐字节一致。
+- **owner**：A2C/ABI 认证，供 [PLAN-1068](1068-ace-m2b-three-backend-parity-and-aac-proof.md) 总体验收追踪。最近 scalar runtime 变更来自 PLAN-972。
+- **关闭条件**：复核旧认证适用的 runtime 和来源版本，重新取得有效认证及 oracle，`cargo t ace-a2c-abi` 全绿。

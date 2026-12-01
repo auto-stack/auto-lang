@@ -809,7 +809,13 @@ stage: new/revision | outcome: pass（规划合同预检） | 本轮用户仅授
 
 生成端 daily-emit-c / language，源码 SHA-256 b29d31de6b066fec63858623e53343cf9eb66d0353188ad281a55f74cf192721，Hello C 清单 SHA-256 9d272d5d3f524f4e0fb54a65c284a72e143cda0bdfc6487dc34f7b23987e7723，generated.c SHA-256 4ff75e8872c298e1294eb1739af6111205ce85991a4c7ec8104ff89cc72c4459。Windows 调试 worker→Zig 0.15.1 cc -target x86_64-linux-musl -std=c11→SCP→Aunix x86_64 6.18.57 本机直接运行。额外告警门使用 -Wall -Wextra -Werror 和 -Wno-unused-function（既有共享 runtime 会声明本个产物未使用的静态函数）。首次严格门只触发该既有类别。冷 C 工具准备 21.103 秒，暖编译补充件 0.108/0.121 秒。Hello ELF SHA-256 9a128061b7e59bd96e69cfa9555167cf5e1996399dd0bff24cb1b44b828dc3f7，运行 0.021081 秒，exit 0，stdout 48656c6c6f2c20776f726c64210a，stderr 空。补充 native 两案分别验证中文/NUL/双流与 emoji/i32，运行 0.002562/0.000530 秒。回传 Aunix 收据 SHA-256 2c16beef84101f038b0c06ecb9a2551541a4c93a127416560c412bb575f08f9e。
 
-新增 Nextest 用例 emits_console_calls_from_checked_language_and_binds_the_fileset 和 missing_console_grant_rejects_checked_calls_before_writing，调试档分别 0.094 和 0.088 秒，验证受检调用与产物绑定及缺权限时不生成文件。第一次跑发现旧 compute 语义指纹不接收 Unit。新 fileset 以明确的 fragment_sha256 字段记录生成 C 片段摘要，旧通道保留原 sem_fp。阶段复核以同一实施会话中冻结后的代码和产物为依据。固定组门与 landing 收据另记。
+新增 Nextest 用例 emits_console_calls_from_checked_language_and_binds_the_fileset 和 missing_console_grant_rejects_checked_calls_before_writing，调试档分别 0.094 和 0.088 秒，验证受检调用与产物绑定及缺权限时不生成文件。第一次跑发现旧 compute 语义指纹不接收 Unit。新 fileset 以明确的 fragment_sha256 字段记录生成 C 片段摘要，旧通道保留原 sem_fp。阶段复核以同一实施会话中冻结后的代码和产物为依据。固定组门与合入见下。
+
+2026-12-01 | stage: review | PLAN-1068:r14 | slice: T-06 A2C Linux 控制台 | reviewed_commit: 5e814f8d6cf2f3610815e1511df9217b69a870e8 | outcome: pass（阶段范围） | next: phase merge。本实施会话按阶段验收另行复核。系统重启时变基写入中断，保全损坏的工作树元数据与 11 个全零文件后从 Git 恢复，原 7b8c49906f 与新提交的八个阶段文件逐字节一致。检查正式 worker、能力拒绝、产物身份、Linux 静态 ELF、双流与终态。Aunix 原生 GCC 补查 64 KiB 单次与恰满 1 MiB 累计边界、越界无额外输出，构建 0.411 秒、运行 0.005 秒。架构规范落 docs/specs/auto-a2x/architecture.md。编译器输出仅现有位置告警，阶段文件无新增告警，git diff --check 通过。
+
+冻结 Windows 正式 cargo t ace-a2x ace-a2c-abi 分准备与执行。ace-a2x 实跑 423/423，Nextest 102.158 秒，发现/运行外层 3.712/106.102 秒。ace-a2c-abi 实跑 9、通过 8，0.016 秒，有 1 条原 scalar runtime 认证断言失败，实际 0a4f68e30d7c445f2772ba480b4ac828c9dc6e27489e39af27ba40dc5a440299，预期 bd260a8b7d62f2b2956488fdeabffcf027605da89608ff81865cf8a8151de12d。主分支父提交 b3f3faf9b9640b995b967adf7a170845ffc58838 定向独立运行同一例 exit 100，复现同一哈希对。认证相关源逐字节一致，登记 D-1068-C-RUNTIME-PIN。固定组结果保留 FAIL；阶段新增行为及受影响 A2X 正确性门通过。准备清单 SHA-256 a9a0d9eb2b3cebfc0129c80213ac6a613dd75a10f60fef9ef88de70d4decb2ce，执行收据 500ff9edbaaba6079f7fba6a53e1180fd7769b8dc274c25ac73382196507e543，父提交重放日志 a42c92111c93fe2e8b334369495c3f8bdbb4684e8a49684a910abca861b35515.
+
+2026-12-01 | stage: merge | PLAN-1068:r14 | slice: T-06 A2C Linux 控制台 | landed: 5e814f8d6cf2f3610815e1511df9217b69a870e8 | master 以 --ff-only 合入，核对 canonical docs/specs/auto-a2x/architecture.md 与 Git 提交一致。阶段产物与 raw 收据归在途 PLAN-1068 原 scope。
 
 ## 10. 待澄清事项
 
