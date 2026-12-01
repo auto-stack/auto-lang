@@ -395,7 +395,7 @@ fn rust_end(tag: &str, src: &str, want: i32) {
     cmd.args(["--edition", "2021", "main.rs", "-o"])
         .arg(&exe)
         .current_dir(&dir);
-    let built = cmd.output().expect("rustc run");
+    let built = auto_tool_execution::run_command_output(cmd).expect("rustc run");
     assert!(
         built.status.success(),
         "rustc failed: {}",
@@ -1074,7 +1074,7 @@ fn stdlib_list_946_rust_end_fault_env_traps_typed() {
     cmd.args(["--edition", "2021", "main.rs", "-o"])
         .arg(&exe)
         .current_dir(&dir);
-    let built = cmd.output().expect("rustc run");
+    let built = auto_tool_execution::run_command_output(cmd).expect("rustc run");
     assert!(
         built.status.success(),
         "{}",
