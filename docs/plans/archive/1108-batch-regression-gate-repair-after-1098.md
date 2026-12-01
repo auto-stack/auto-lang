@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1108
-status: reviewed
+status: archived
 feature_name: PLAN-1098 后续批量回归门恢复
 author: [Codex]
 created_at: 2026-11-20
@@ -11,7 +11,7 @@ supersedes_spec_components: [docs/specs/auto-test-case/module-selection.md, docs
 new_spec_components: []
 touched_goals: []  # 仅测试基础设施与驱动修复，不触及产品目标
 affects: [auto-test-case, auto-lang-tests, auto-ac]
-current_step: 6
+current_step: 7
 total_steps: 7
 ---
 
@@ -40,7 +40,7 @@ Python 固定驱动与治理测试、Cargo/nextest、Windows Job 和现有租约
 
 ## 4. 需求分析与背景调查
 
-用户授权基于 1098 分析和规划。取材基面 5089d3de01d5f028fa6c545698662d15ab73c983。参照[总览](../specs/overview.md)、[固定组](../specs/auto-test-case/module-selection.md)、[预算](../specs/auto-test-case/ace-regular-test-budget.md)、[工具链认证](../specs/auto-test-case/ace-toolchain-certification.md)和[已知债务](KNOWN-DEBT-AND-RISKS.md)。1098 合并 8a9f2816d，归档 b067fc060，归档内任务已标完成。frontmatter 的 current_step: 0 与该收据不一致，此处据交付与验证记录判断。[1098 归档](archive/1098-ace-daily-regression-purpose-and-cost.md)
+用户授权基于 1098 分析和规划。取材基面 5089d3de01d5f028fa6c545698662d15ab73c983。参照[总览](../../specs/overview.md)、[固定组](../../specs/auto-test-case/module-selection.md)、[预算](../../specs/auto-test-case/ace-regular-test-budget.md)、[工具链认证](../../specs/auto-test-case/ace-toolchain-certification.md)和[已知债务](../KNOWN-DEBT-AND-RISKS.md)。1098 合并 8a9f2816d，归档 b067fc060，归档内任务已标完成。frontmatter 的 current_step: 0 与该收据不一致，此处据交付与验证记录判断。[1098 归档](1098-ace-daily-regression-purpose-and-cost.md)
 
 ### 4.1 1098 最终验收
 
@@ -48,7 +48,7 @@ Python 固定驱动与治理测试、Cargo/nextest、Windows Job 和现有租约
 
 ### 4.2 批量回归失败的原始证据
 
-主检出 target/test-groups 下 run-amzo64ib 用时 439.038s，run-753_hof3 用时 179.068s。两次均为 36 组，28 PASS / 6 FAIL / 2 N/A。后者 results.json SHA256 为 eaedf0fd77d3443fac18a92ad82ad5d7f00515a32245fb1a4fb2b05dbf3f1507，source_state 为 03344bf382251e452a9cc6650b92f6a15195b8c54744a119daf6c6aaf1d0b556。[现有批量收据](.last-batch-regression.json)
+主检出 target/test-groups 下 run-amzo64ib 用时 439.038s，run-753_hof3 用时 179.068s。两次均为 36 组，28 PASS / 6 FAIL / 2 N/A。后者 results.json SHA256 为 eaedf0fd77d3443fac18a92ad82ad5d7f00515a32245fb1a4fb2b05dbf3f1507，source_state 为 03344bf382251e452a9cc6650b92f6a15195b8c54744a119daf6c6aaf1d0b556。[现有批量收据](../.last-batch-regression.json)
 
 | ID | 实际组/用例 | 原始结果与原因 |
 |---|---|---|
@@ -69,7 +69,7 @@ Python 固定驱动与治理测试、Cargo/nextest、Windows Job 和现有租约
 | 4 | 剩余准备与用例成本 | 先更新同机同输入基线，按组墙和实际原因排序。核 abi/a2x/store-gc 及 text/data runtime 的 release 准备是否有时限、ABI 或材料签章要求。1098 的 a2x debug 超时证据早于 30 秒探针调整，适合用具名编译腿做小范围 A/B。原有慢例受组预算约束，新增例继续用 10 秒硬门 |
 | 专用环境 | 1061 / 1063 | 原生 Linux VM 分别负责入口隔离和标准库验收。Windows bind-only 结果保留其绑定角色 |
 
-1045 所记 v05 真实工具链腿入显式认证组仍归 AAC owner。[954](archive/954-batch-fixture-path-and-readiness.md) 的 HTTP 路径验证由 [ACE 接替用例](../specs/stdlib/design/http-file-transfer.md#ace-http-文件路径接替验收)承接，stdin 就绪问题由 [auto-tool-execution 债务](KNOWN-DEBT-AND-RISKS.md#d-954-2--auto-tool-execution-非拥有后代就绪证据)跟踪。
+1045 所记 v05 真实工具链腿入显式认证组仍归 AAC owner。[954](954-batch-fixture-path-and-readiness.md) 的 HTTP 路径验证由 [ACE 接替用例](../../specs/stdlib/design/http-file-transfer.md#ace-http-文件路径接替验收)承接，stdin 就绪问题由 [auto-tool-execution 债务](../KNOWN-DEBT-AND-RISKS.md#d-954-2--auto-tool-execution-非拥有后代就绪证据)跟踪。
 
 **实施授权（2026-12-01）**：用户 `/goal 完成计划1108，接着完成计划1147`（auto-plan-goal，一次授权贯穿 work、review、merge）。实施树 `D:/autostack/.wt/lang-1108/auto-lang`，分支 `plan-1108-dev`，基面 `master@9ff9c8078c`，冻结提交 `7c4348b6b7`；材料 `D:/autostack/plan-artifacts/plan-1108/`。未改目标、验收、阈值和兼容承诺。
 
@@ -169,7 +169,7 @@ nextest 0.9.138 实测（微型工作区探测，材料已删）：任一 `packa
   - 预算分母：日常 28 组（27 个 `experimental/ace` 模块组加 `ase-m0`），显式 3 组与聚合 4 组另报，写入 SD-02。
 - [x] T-06 独立复审
   - owner_stage review，依赖 T-05。核有效配置、原选择、pin 与租约负控、分母和证据身份。AC-05。
-- [ ] T-07 主检出周期复验与归档
+- [x] T-07 主检出周期复验与归档
   - owner_stage merge，依赖 T-06 通过及合入授权。V-06 归主检出周期机制，复用同身份且覆盖完整的有效收据。更新债务、规范和归档，按守卫清理。AC-06。
 
 ## 9. 复审记录
@@ -250,6 +250,27 @@ F-02：SD-01 的 prepared 输入清单一条改为"清单二进制本身零构�
 `stage: goal | plan_id: PLAN-1108 | plan_revision: r1 | round: 2 | from: review | to: execution_done | status: execution_done | outcome: pass | worktree: D:/autostack/.wt/lang-1108/auto-lang | commit: da59b3b25c | next: review`
 
 `stage: goal | plan_id: PLAN-1108 | plan_revision: r1 | round: 3 | from: review | to: merge | status: reviewed | outcome: pass | worktree: D:/autostack/.wt/lang-1108/auto-lang | commit: da59b3b25c | next: merge`
+
+2026-12-01，stage=merge，PLAN-1108:r1，进行中。合并归属的冻结组门禁复用 g1…g4（`da59b3b25c`，输入未变），并在变基后的提交上复跑 infra-meter 11/11、infra-fixed 99/99（25.7s，等待 0s，`source_state 47700c3edb32b299`）。
+
+| 检查点 | 证据 |
+|---|---|
+| prepared | 复审基线 `da59b3b25c`；规范增量 SD-01（module-selection.md）、SD-02（ace-regular-test-budget.md）；交付提交 `2aef5b188f` |
+| landed | `plan-1108-dev` 变基到 `master@4921bbf7a5`：`7c4348b6b7 → b53e851ca9`、`da59b3b25c → 2aef5b188f`，`git range-diff` 两项全等；master 的改动未触及本计划的 7 个文件。`git merge --ff-only` 后 master tip = `2aef5b188f647bca13aaa78a9ea4c0ac3faa7efb`，无合并提交。`wt-guard.ps1` 对 worktree 报 clean |
+| canonical_verified | master 上 `docs/specs/auto-test-case/module-selection.md` SHA256 `610388bbf9a6160f1d4cdac2efa50357cd337cfb4616d0dc6a554fad3de0f51a`，`docs/specs/auto-test-case/ace-regular-test-budget.md` SHA256 `c2df8e032a032deb4cdcca45611459ace4b16988c523432355f47d532f604d48`，均含各自的 PLAN-1108 小节 |
+| archived、cleaned | 见下方 T-07 记录 |
+
+T-07 / V-06，主检出周期批量（2026-12-01 08:31–08:45，两次尝试都以 0 个 cargo/rustc 进程启动，等待 0s）：
+
+- 第一次：`cargo t all --prepare-only` 576s（冷归档构建）成功，随后 `--run-prepared` 被拒：`PREPARATION_REQUIRED: source/input state changed since preparation`。准备期间另一会话向 master 落了代码（`2aef5b188f → e0b30945bc`），这是驱动的身份校验按设计工作。
+- 第二次：准备 31s（增量）+ 运行 203s，覆盖提交 `e0b30945bc7c5ed9f71bac2b5b857d4d962ee347`，`source_state f2659fa5b09bbd92…`，`results.json` SHA256 `3c6facf8e0b4b025cfbb710ed0bcaccd50c9aebee73b0239f0a27806d9fdefc1`，Job 峰值约 2.9 GiB。
+- 结果：**36 组，30 PASS / 3 FAIL / 3 N/A**，执行 3028 项。上一份收据（覆盖 1162）是 37 组、29/5/3。`all` 里不再有 ACE 组。
+- 六个原失败组：infra-meter PASS 11、infra-fixed PASS 99、auto-playground PASS 16、aavm N/A（130 例原 ignore 条件）；auto-lang 停在输入清单（D-1148-02，批量的 `[WinError 2]` 已消失）；auto-lang-core 执行 1689、11 个内容 pin 红。两组的 G-01（exit 96）都已闭环，剩余红项按真实阶段具名归属。
+- 其余：auto-generation-core 51 执行、5 个 `plan988_bytes_*` 既有红，不在六组之内，同样基面既有。N/A 另两组为 a2r-actor-tests、auto-vm。
+- 配置生效范围：本次 32 个有运行段的调用里只有 auto-lang-core 声明了 `nextest-full.toml`，其运行命令带 `--config-file`；其余语言包组本来就不加载该配置，不受本计划影响。本计划修复的是"声明了配置文件的组在 prepared 路径丢失配置"。
+- 周期收据已更新：`docs/plans/.last-batch-regression.json`（`last_covered_plan_id` 1162 → 1108）。master 在批量之后又前进到 `eb6c8a70ac`，其后的提交不在本次覆盖范围内。
+
+AC-06 判定：通过。一次正常批量取得当前周期收据，六组各有真实终态；未关闭任何债务（D-1148-02、D-1108-01、D-1108-02 保持 OPEN，auto-lang-core 的 pin 由文档 owner 处理）；Spec 落地与归档、守卫清理各有收据。
 
 ## 10. 待澄清事项
 
