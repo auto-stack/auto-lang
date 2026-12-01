@@ -421,7 +421,7 @@ AC/AAC自举仍独立后续v0.7，技术上可在稳定基线后另评并行，�
 
 2026-11-14 普通测试成本后继：[PLAN-1060](../../plans/archive/1060-ace-regular-test-latency-audit.md) 对当前21个普通职责组、36个workspace成员与71个ACE域case组逐模块实测/扫描：性能漏标迁显式ace-perf，功能慢例保原oracle并优化。完整warm模块调用以60秒为目标、120秒为验收上限，首次冷编译单列、测试体真实冷构建仍计入；聚合入口另报总时长，保原正式规模/阈值与串行纪律。计划含逐模块任务、用途判决、预算负控、覆盖守恒和review/merge证据复用；不重开1017的M2后正式深层优化。r2已只读定位946的8组Group union与source单项235.6秒、967宿主发现202.1秒/执行243.2秒，并补具体组/当前阶段可读性验收；这些共享负载观测不冒1060的干净预算成绩。当前executing，发现/准备进行中，0/29验收完成；建议先于1059实施以减少迁移验收成本。
 
-2026-11-14 Linux测试环境新裁定：[PLAN-1061](../../plans/1061-ace-linux-suite-isolation.md) 隔离1040/1041首批11个真实身份并扫描其余Linux专属义务；新ace-linux只在原生Linux VM显式执行，Windows普通/ace聚合/ace-perf不选择、不准备Linux腿、不启动WSL。需要将WSL路径/执行/定点清理改成本机Linux，前置debug runner构建，保原ELF/AV/双流/信号/资源与跨格式拒绝。当前drafting 0/9；允许Windows隔离切片独立phase review/门禁后先落，VM实际验证仍pending且全包不提前完成。1060已按r3增加native完整组前置（2/29已完成保持），不再将WSL启动/截止当Windows日常预算的一部分。
+2026-11-14 Linux测试环境新裁定：[PLAN-1061](../../plans/archive/1061-ace-linux-suite-isolation.md) 隔离1040/1041首批11个真实身份并扫描其余Linux专属义务；新ace-linux只在原生Linux VM显式执行，Windows普通/ace聚合/ace-perf不选择、不准备Linux腿、不启动WSL。需要将WSL路径/执行/定点清理改成本机Linux，前置debug runner构建，保原ELF/AV/双流/信号/资源与跨格式拒绝。r4 已交付 Windows 隔离与 Aunix 原生执行，四后端同源 Hello 和首批 11 项实跑均通过。1060已按r3增加native完整组前置（2/29已完成保持），不再将WSL启动/截止当Windows日常预算的一部分。
 
 1061 r2补充确认：Linux用例直接假设当前已在真实Linux，使用本地路径/argv/信号/进程清理；VM创建/连接/工具准备在测试外，不保留WSL发行版、Windows路径转换或远程启动包装。此约束已绑定T-03/T-08及AC-04/08，仍未实施或认证VM运行。
 

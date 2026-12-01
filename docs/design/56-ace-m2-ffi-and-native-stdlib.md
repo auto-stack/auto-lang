@@ -106,7 +106,7 @@ W1由980 B-AV/981域owner完整跑示例与Widgets，UI-W1-AV正式后1097补AC�
 
 本节按用户最新裁定优先于前文/历史快照中Linux必须当期实跑、WSL渠道及待执行底座状态：1039–1043、946/948、967现已归档。当前主序972→973→974/975，973另需968；本轮不实施代码或测试。
 
-Linux分支继续写代码、保完整用例/oracle，但当前不执行Linux测试；建设包以Windows required门＋Linux实现/移交审查完成。Linux格保deferred-required/NOT_RUN交[1063](../plans/1063-ace-stdlib-linux-deferred-validation.md)，环境完善后承[1061](../plans/1061-ace-linux-suite-isolation.md)原生Linux VM显式入口实跑。1063不反向卡能力包/Windows认证，未验Linux不升verified、不删分母；1040/1041已验历史保留，不重开。
+Linux分支继续写代码、保完整用例/oracle，但当前不执行Linux测试；建设包以Windows required门＋Linux实现/移交审查完成。Linux格保deferred-required/NOT_RUN交[1063](../plans/1063-ace-stdlib-linux-deferred-validation.md)，环境完善后承[1061](../plans/archive/1061-ace-linux-suite-isolation.md)原生Linux VM显式入口实跑。1063不反向卡能力包/Windows认证，未验Linux不升verified、不删分母；1040/1041已验历史保留，不重开。
 
 Windows系统DLL既可PE导入由loader启动时解析，也可LoadLibraryExW/GetProcAddress按需解析并缓存；AC固定OS入口优先PE导入，AV复用宿主薄入口/既有受检loader。系统DLL/C ABI不是C标准库，详[平台设计§4](stdlib/native-platform-io.md)。
 

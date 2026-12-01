@@ -154,7 +154,7 @@ AAC专需精确摘要/codec是1056，归AAC，不反加为本标准库M2-A新前
 | [1059 AutoDown复合用例第二批推广](../../plans/archive/1059-autodown-composite-cases-migration.md) | 已归档 | 真实merge/归档/清理收据已齐；不是当前待执行项 |
 | [1062 剩余代码式用例迁入AutoDown](../../plans/archive/1062-remaining-code-cases-to-autodown.md) | 已归档 | 正式交付42a1b19d1已在主线；不再列实施队列，后继复用已交用例迁移结果 |
 | [1060 ACE常规测试时延审计](../../plans/archive/1060-ace-regular-test-latency-audit.md) | 已归档 | 复用最终交付范围，不据历史未闭记录重开；不替1061真实Linux VM验收 |
-| [1061 ACE Linux测试隔离与原生运行](../../plans/1061-ace-linux-suite-isolation.md) | 草案 0/9 | 0/9 r3；原生Linux VM访问与材料路径仍未给出，不回退WSL，不列可无阻整包候选 |
+| [1061 ACE Linux测试隔离与原生运行](../../plans/archive/1061-ace-linux-suite-isolation.md) | 已归档 9/9 | Aunix 四后端同源 Hello、11 项原生 Linux 专组；标准库扩围归 PLAN-1063 |
 | [1016 ACE comptime short reproduction and measured cost repair](../../plans/archive/1016-ace-comptime-short-repro-and-cost-repair.md) | 已归档 | 已归档的短复现/计量成本修复，保原有限收据边界 |
 | [1017 M2 ace-perf串行套件成本与压力负载优化](../../plans/archive/1017-ace-perf-m2-cost-and-workload-optimization.md) | 已归档 | 已归档的ace-perf成本/压力负载专项，不变成每Plan日常门 |
 | [1024 ACE M2 已实现代码质量、架构与复用审计](../../plans/archive/1024-ace-m2-code-quality-and-refactoring-audit.md) | 已交付归档 5/5 | 2026-11-17 T-05收据：落主f046f4ae4+归档c2f3b2aa9。交审计发现与任务归属，不代表发现已修复 |
