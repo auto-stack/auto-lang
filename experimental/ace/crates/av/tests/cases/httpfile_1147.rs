@@ -1486,3 +1486,23 @@ fn http_1147_c02_resume_416_is_false_and_keeps_target_av() {
     assert_eq!(disk, full[..100].to_vec(), "C-02: the target is untouched");
     assert!(!staged, "C-02: no staging file survives");
 }
+
+#[test]
+fn http_1147_c01_rnt_segments_path_av() {
+    // The handover contract asks for real Windows paths whose segments start
+    // with r/n/t, plus Unicode: these are the shapes that legacy escaping got
+    // wrong.
+    let dir = scratch("c01_rnt");
+    let sub = dir.join("r1147").join("n1147").join("t1147");
+    std::fs::create_dir_all(&sub).unwrap();
+    let dst = sub.join("数据-1147.bin");
+    let (addr, peer) = http_peer(Some(body(300)));
+    let prod = compile(&compat_download_src(addr.port(), &fwd(&dst)));
+    let v = run_av(&prod, "c01_rnt_store");
+    let served = peer.join().unwrap();
+    let disk = std::fs::read(&dst).unwrap_or_default();
+    eprintln!("[httpfile_1147] C-01 rnt v={v:?} served={served} disk={}", disk.len());
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(v, Value::I32(0), "r/n/t-prefixed Unicode path publishes");
+    assert_eq!(disk, body(300), "r/n/t-prefixed target byte-exact");
+}
