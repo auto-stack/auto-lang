@@ -285,9 +285,26 @@ fn target_error(ast List<List<int>>, row int, error List<int>, code int) int {
     return code
 }
 
+// Cuts are kept sorted by start: `copy_with_cuts` walks them with a single
+// forward cursor, so an out-of-order cut makes it blank the wrong span (the
+// `#in sys` block cut added its head first, then each arm, then the braces —
+// which is not source order).
 fn add_cut(cuts List<List<int>>, start int, end int) int {
-    paged_push(cuts, start)
-    paged_push(cuts, end)
+    var at = 0
+    for (at < paged_len(cuts)) {
+        if (paged_get(cuts, at) > start) { break }
+        at = at + 2
+    }
+    paged_push(cuts, 0)
+    paged_push(cuts, 0)
+    var moving = paged_len(cuts) - 2
+    for (moving > at) {
+        paged_set(cuts, moving, paged_get(cuts, moving - 2))
+        paged_set(cuts, moving + 1, paged_get(cuts, moving - 1))
+        moving = moving - 2
+    }
+    paged_set(cuts, at, start)
+    paged_set(cuts, at + 1, end)
     return 0
 }
 
