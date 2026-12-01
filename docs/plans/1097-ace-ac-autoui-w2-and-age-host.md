@@ -5,7 +5,7 @@ feature_name: ACE AutoUI 原生 AC 宿主和 W2 交付
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-12-01
-plan_revision: 46
+plan_revision: 47
 current_step: 3
 total_steps: 6
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1078]
@@ -462,7 +462,10 @@ T-03 的 B 层依赖按实际受影响的 W2 行消费 [1172](1172-ac-host-state
 
 ## 9. 复审记录
 
-2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r46 | scope: 真实产品窗口驱动交互 | outcome: **pass**（实证，**非** T-04） | 无产品代码改动 | **实测（产品窗口 `--script`，即 W1 收据同一路径）**: 012-clock → `engine=ac`、**`machine_dispatches=2`**、**`frames_rendered=42`**、`applies=177`，证据 `plan-artifacts/plan-1097/w12.json`（含 `module_sha256`）| 20 条错误全为 `the handler takes 0 value(s), the event carries 1`＝点了带 `str` 载荷的 `SelectTab`，而 **`Str` 载荷拒是 `IF-1068-AC-DESKTOP` 收据已具名边界**（§0 r13）→ 边界内行为，非回归 | **更正 r43/r44/r45**: "交互证据产不出来／需重建视图→动作索引"**不成立**——产品窗口带脚本即可驱动；我自造普查工具失败是因为没走产品窗口的事件泵 | 新问题: 024-charts 走产品窗口 `load failed: no local named self`（与 r39 六页同族，入口更严）→ 逐页跑会暴露与 census 不同的一层拒绝，需逐页归因 | 未做: 71/107 全量逐页跑产品窗口 + 归因（**可做，不依赖裁定**）、错误/生命周期、T-04/T-09 | **`UI-W2-AC` 未签发**（合同分母 82/104、装载+渲染 71/107、交互实测 1 页可达） | next: 逐页跑产品窗口建交互证据。
+2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r47 | scope: 71 页产品窗口全量跑 | outcome: **pass**（实证，**非** T-04） | 无产品代码改动 | 命令: `ace_node_desktop_window --source <page> --script "5:click:0:0" --min-frames 2 --hold-ms 12000`，逐页 71 个 `ok_ac` 页 | 结果（`plan-artifacts/plan-1097/product-window/`）: **68 页有证据（engine=ac、frames>=2）**、**11 页真跑机器派发**、57 页报 `event target 0 has no button/input binding`、3 页 load exit4 | 结论1: 57 页的报错**不是产品缺陷**，是我的脚本一律点 `target 0` 而页面无 button → 交互取样须按页取目标；通道本身已被 11 页证实 | 结论2（3 页入口更严，**只在产品窗口出现**，页级 census 里是通过的）: 011 `expected spacer at bare-tag slot`、024 `no local named self`、038 `view-escape: whole owned element is a view` → 与「W1 已收 ≠ AC 包车道可装载」同性质 | 未做: 57 页按页取目标重跑、3 页入口差异处置、错误/生命周期、T-04/T-09 | **`UI-W2-AC` 未签发**（合同分母 82/104、真窗 68/71、真交互 11/71）。
+
+2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r46 | scope: 真实产品窗口驱动交互 | outcome: **pass**（实证，**非** T-04） | 无产品代码改动 | **实测（产品窗口 `--script`，即 W1 收据同一路径）**: 012-clock → `engine=ac`、**`machine_dispatches=2`**、**`frames_rendered=42`**、`applies=177`，证据 `plan-artifacts/plan-1097/w12.json`（含 `module_sha256`）| 20 条错误全为 `the handler takes 0 value(s), the event carries 1`＝点了带 `str` 载荷的 `SelectTab`，而 **`Str` 载荷拒是 `IF-1068-AC-DESKTOP` 收据已具名边界**（§0 r13）→ 边界内行为，非回归 | **更正 r43/r44/r45**: "交互证据产不出来／需重建视图→动作索引"**不成立**——产品窗口带脚本即可驱动；我自造普查工具失败是因为没走产品窗口的事件泵 | **`UI-W2-AC` 未签发**。
+
 
 2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r45 | scope: 交互缺口细化到 button 元素过滤（**结论已被 r46 推翻**） | outcome: 证据（**非** T-04） | 无产品代码改动 | 实测反证: 012-clock 有 41 处 onclick 但 `buttons()` 仍空 | 机制（读码）: `shape.buttons.push` 只在 `else if el.tag == "button"`（`ace_node_desktop.rs:1976`）发生——只有 button 元素进扁平表；`push_script_click_message` 又只查 package frame | 结论（**r46 推翻**）: "需重建视图→动作索引"——实际产品窗口脚本可驱动 | 诚实边界: 本轮补报 counts 的补丁未生效、已复原，无新数据 | **`UI-W2-AC` 未签发**。
 
@@ -2000,4 +2003,33 @@ auto-ui 提交 `5c355db3`；**协议口径更正见末尾**。
 - **未做**：用产品窗口逐页跑 71/107 页并归因（这是可以做的，不依赖裁定）；错误/生命周期
   逐页；T-04/T-09。**`UI-W2-AC` 未签发**——合同分母 82/104、装载+渲染 71/107、
   交互实测 1 页已验证可达（012），全量未跑。
+
+### 2026-12-01 r47 · 71 页产品窗口全量跑完：68 页有真窗证据，11 页真跑机器派发
+
+无产品代码改动。**用产品窗口（`--script "5:click:0:0"`）逐页跑完 r41 的 71 个 `ok_ac` 页。**
+
+- **结果（`plan-artifacts/plan-1097/product-window/`，71 行 `rows.tsv` + 68 个证据 JSON）**：
+
+  | 项 | 页数 |
+  |---|---|
+  | 跑出证据、`engine=ac`、`frames>=2` | **68** |
+  | 交互真实到达机器码（`machine_dispatches > 0`） | **11** |
+  | 页面无按钮绑定（`event target 0 has no button/input binding`） | 57 |
+  | 产品窗口 load 失败（exit 4） | 3 |
+
+- **57 页的"无按钮绑定"不是产品缺陷，是我的脚本盲点**：脚本一律点 `target 0`，
+  而这些页没有可点的 button。**这说明交互取样必须按页取目标**（读 `buttons()`/视图树），
+  不能统一点 0 号——但**交互通道本身是通的**（11 页已证）。
+- **3 页产品窗口 load 失败的精确归因（"入口更严"的实证）**：
+  | 页 | 首错 |
+  |---|---|
+  | 011-calculator | `source.age.structure: expected \`spacer\` at the declared \`bare-tag\` slot` |
+  | 024-charts | `source.undefined: app::app:140:26: no local named \`self\` in scope` |
+  | 038-minesweeper | `source.view-escape: a whole owned element is a view, not a value` |
+  这三条**只在产品窗口入口出现**，页级 census（`ac_page_units`）里它们是通过的——
+  与 r36/r39 记录的"W1 已收 ≠ AC 包车道可装载"同性质：**两个入口的门槛不同**。
+- **对 T-03 的意义**：`V-AC-WAVE2` 的"同一 Iced 窗口/交互"现在有 **68 页真窗 + 11 页真交互**
+  的证据，**但 57 页的交互仍缺**（需要按页取目标重跑），且 3 页在产品窗口入口被拒。
+- **未做**：57 页按页取目标重跑交互；3 页入口差异的归因/处置；错误/生命周期逐页；
+  T-04/T-09。**`UI-W2-AC` 未签发**——合同分母 82/104、真窗 68/71、真交互 11/71。
 
