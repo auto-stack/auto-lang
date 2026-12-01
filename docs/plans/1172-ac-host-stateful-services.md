@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1172
-status: execution_done
+status: reviewed
 feature_name: AC 模块宿主态服务与异步执行（AC-HOST B 层）
 author: [Codex]
 created_at: 2026-12-01
 updated_at: 2026-12-01
 plan_revision: 1
-current_step: 5
+current_step: 6
 total_steps: 7
 depends_on: [PLAN-1067, PLAN-1097, PLAN-1165, PLAN-1166]
 supersedes_spec_components: [docs/specs/auto-ac/component-loadable-module.md, docs/specs/auto-ac/native-instance-state.md, docs/specs/ace-migration/m2-ac-guest-host.md]
@@ -106,7 +106,7 @@ Windows x64，ACE native/Cranelift、`ac.mod/1`、`ac.state/1`、AutoUI `AcGuest
   - **V-05 固定组**（`cargo t ace-native ace-source ace-abi`，工作树，预备清单后单实例；结果 `target/test-groups/run-8cqt912y`）：ace-native 442 跑／419 过／23 红／19 跳过（65.6s 级）；ace-source 1203／1201／2／1；ace-abi 380／351／29／8。**master 基线对照**（`822d2a6921`，主检出，`run-wmy8lquj`）：435／412／23／19、1203／1201／2／1、380／351／29／8。逐名比对：**0 条新增失败、0 条被修掉**（23 条＝22 `sched_m2_1067`＋1 `console_out_native_1041`；2 条 `ace-core source::packages`；29 条 `source_foreign::*`＋`py_binop_1137`，均既有红，与本计划无关）；唯一差异＝新增 7 条 `acmod_host_lane`，全绿。机器占用：起跑前等待他人 `cargo test -p auto-ui-runtime` 作业结束（3 轮 × 20s）。
   - **V-05 auto-ui**：`ace_node_desktop_ac_host` 8/8（`ace-bridge,code-editor`）、`ace_node_desktop_ac_http` 3/3、`ace_node_desktop_ac` 20/20。
   - **真窗**（`ace_node_desktop_window --source …/032-handler-async-probe/src/front/app.at --instances 1 --hold-ms 12000 --script "20:click:0:0,70:click:0:1,110:click:0:1,260:click:0:1"`，本机慢服务持 2s；证据 `plan-artifacts/plan-1172/window-evidence.json`）：`engine=ac`、`frames_rendered=250`、`machine_dispatches=26`、`errors=[]`、`applies=60`；服务端恰 1 个 `POST /slow`（12:07:48 收、12:07:50 答）；`dispatch_log` 依次 `Bump(ticks 5)`、`Bump(ticks 8)`、`Load(result=window-answer, ticks 11)`、`Bump(ticks 20)`；窗口显示模型 `result: window-answer / bumps: 3 / ticks: 22`。窗口工具在脚本走完时即退出，脚本需留尾步让窗口活到应答之后（前两次试跑因此只见请求、连接被进程退出重置）。
-- [ ] T-06 独立实施复审。核机器调用、ABI 兼容、错误前无效果、迟到结果和运行资源。依赖 T-05，AC-04。
+- [x] T-06 独立实施复审。核机器调用、ABI 兼容、错误前无效果、迟到结果和运行资源。依赖 T-05，AC-04。
 - [ ] T-07 合入、规范沉淀、收据交接与归档。向 1097 逐行移交正式证据，依赖 T-06，AC-05。
 
 ## 9. 复审记录
@@ -326,6 +326,16 @@ T-01 设计评审。设计稿 r1/r2/r3 在 `plan-artifacts/plan-1172/t01-design-
 自查每一闭包行现在都有一条"去掉修复就会红"的检查：R-01、R-02 的用例以复审者的探针 P1／P2 为蓝本（修复前必红）；R-03 的单测断言精确清单；R-08 有实测追踪；R-12、R-15(b)(c) 有新增用例。
 
 `stage: goal | plan_id: PLAN-1172 | plan_revision: r1 | round: 4 | from: work | to: review | status: execution_done | outcome: pass | worktree: D:/autostack/.wt/lang-1172/auto-lang | commit: auto-lang 5c270ee518 / auto-ui 9a9e442d | next: review`
+
+**2026-12-01 T-06 独立实施复审 r3：`pass`。**
+
+`stage: review | review_scope: final | reviewer_identity: 独立子代理上下文（与 r1／r2 同一复审上下文；他人构建作业在场，未跑 cargo，直接运行已构建的测试可执行文件）| plan_id: PLAN-1172 | plan_revision: r1 | outcome: pass | worktree_path: D:/autostack/.wt/lang-1172/{auto-lang,auto-ui} | branch: plan-1172-dev | reviewed_commit: auto-lang 5c270ee518 / auto-ui 9a9e442d | base_commit: 65153b7cca / 28203cea | dependency_revisions: auto-down 456c86ac8、auto-web 5d974063b | spec_inputs: component-loadable-module 285398e2b1d41b54、native-instance-state c5bf5ccc523bdade、m2-ac-guest-host 3e0a66006b59929b | acceptance_results: AC-01 pass、AC-02 pass、AC-03 pass（交付边界见 §11）、AC-04 pass、AC-05 归 merge | pending_closeout_gates: code-editor 真窗复跑；D5 用户复核；KNOWN-DEBT 记账（D-1097-17／-20、64 cell 去重上限、L7 的 FREE-INVALID 计数）；向 1097 移交 | findings: R-01..R-16 全部关闭或登记；修复 2 未引入新缺陷 | evidence: 复审者重放 acmod_host_lane 11/11（1.17s）、ace_node_desktop_ac_host 12/12（2.05s）、ace_node_desktop_ac_http 3/3（1.77s）、库内单测 5/5（0.02s）；逐名比对 `run-bo_7ne26` 与 master 基线：54 条失败集合相同、0 新增；rustfmt 0 差异；仅有的新增打印是 `ACE_DUMP_MIR` 门控的 `LIST-DROP` 行 | next: merge`
+
+闭包核对（复审者逐项对代码）：R-08 谓词 `host_present()` 与 `layout()` 的 `host_off` 同源；R-12 `reap()` 每拍先调；R-15(c) 按节点快照的引用计数在提交与回滚两条路径上都精确、失败路径无半成品、`mn_coll_share` 前置条件成立、单一拥有者路径行为不变；R-15(b) 良性（清扫与节点释放之间无分配，地址不会被重用）；R-15(a) 构建期已拒；N-2 已入规范。
+
+**遗留（均归 merge 或用户，不阻断）：** code-editor 的真窗复跑；D5（adoption 默认授予）待用户复核；KNOWN-DEBT 记账；向 1097 移交；`ace_node_desktop_ac` 20/20 为 work 在修复 2 后的实跑数字（复审者未重跑）。
+
+`stage: goal | plan_id: PLAN-1172 | plan_revision: r1 | round: 4 | from: review | to: merge | status: reviewed | outcome: pass | worktree: D:/autostack/.wt/lang-1172/auto-lang | commit: auto-lang 5c270ee518 / auto-ui 9a9e442d | next: merge`
 
 ## 11. 交接矩阵（向 1097 移交，2026-12-01）
 
