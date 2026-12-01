@@ -450,3 +450,6 @@ mod v05_escape_billing_1180;
 
 #[path = "cases/deadline_cancel_1180.rs"]
 mod deadline_cancel_1180;
+
+#[path = "cases/ac_http_1180.rs"]
+mod ac_http_1180;
