@@ -5,7 +5,7 @@ feature_name: ACE AutoUI 原生 AC 宿主和 W2 交付
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-12-01
-plan_revision: 59
+plan_revision: 60
 current_step: 3
 total_steps: 6
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1078]
@@ -456,11 +456,13 @@ T-02 用已交原例实跑并回填。失败行记录失败阶段、诊断码或
 | [ ] T-03b AC 包派生面 | work | T-03 页级 census | 承接 T-03 剩余的前门/包派生失败（r64 基线 21 页待清；用户 2026-11-30 裁定：作为本计划 phase，不另开计划；P-01～P-04 与 r48/r50/r51 的接线修复已落地）。P-01 页级单元闭包（`ui::ac_page_units`/`front_route_modules` 不再整包收 `front/pages/**`；入口页传递闭包，`routes{}` 多页 app 按显式路由集合）：修 4 个图表 widget 的 `app::alertdialog: unknown function toast` 串扰。P-02 兄弟部件模块（`use components.<mod>` 走 `append_widget_packages` 的 `LoadedPackage` 链，非普通 fn 单元）：018/027/038/041。P-03 裸 `[]` model 字段元素类型推断（初值字面量/使用；无法判定保持具名拒，不放宽为 `dyn`）：017/020/030。P-04 前导函数与具名边界（`print` 计次回执或具名边界、`toast` 宿主效果具名边界；其余 stdlib/future/move/routing/style-call/视图类逐页登记）。1 页 `http.client/1`（032）按原生面外具名排除，真窗帧仍归 T-03/T-04。 **2026-11-30 r49 接线面收口（不勾）**：可平权的装配缺口已补（P-01～P-04＋split/imports/promotion），剩 28 页全部归能力/车道面；页面未全绿，本行保持 open。 **2026-12-01 r75**：本行剩余 = `T-01b2` 列表元素桥（031-paint、028 当前首错；D-1097-15 缺口 2）＋ `mir.clone-type`（treeview/filetree；D-1097-16 构造层）共 4 页；其余 19 页已归 D-1097-11（4）、包单元 `widget` 声明（4）、组件前门（4）、PLAN-1172 B 层（3）、单页（4）。本行仍 open。 |
 | [x] T-03c AC-HOST A 层 | work | T-03b（D-1097-13） | 模块内 JSON 值服务：`json.parse/stringify/has_key` 由集合运行时在模块内服务（Design 67 §4），与 AV 逐字节一致（`acmod_json_lane` 11/11），输出跨 4 KiB/1 MiB，`core` 浮点实链并通过装载导入审计。页级：028 越过 json 段（首错→D-1097-21），025 越过 json 段（→B 层 HTTP），031 不动；WAVE2 84/107 持平。**边界**：handler 的实际运行受 D-1097-17 约束（解析值的字符串数超过队列估计即在收尾 `-31`）。B 层另立计划。 |
 | [x] T-04 W2 复核 | review | T-03 | 独立阶段复核 T-03 的全量结果。**2026-11-30 r49 挂起（用户裁定）**：剩余 28 页全部是能力/车道面（D-1097-08/09/10/11、D-1097-13 AC-HOST（含 025 的 json stringify）、verify 参数提升、view-escape、MIR clone-type 等；f32 文本显示与 1167 `list_remove` 已于 r64 回收），**不启动复核**；待这些面回收后连同真窗收据一起复核。 |
-| [ ] T-09 W2 合入与归档 | merge | T-04 | 落主并签发完整 `UI-W2-AC`，引用正式宿主收据，登记消费者版本并归档清理。**2026-11-30 r49 挂起（用户裁定）**：前置为 T-04 复核通过且能力面回收；当前 79/107 页级结果与代表页真窗不足以签 `UI-W2-AC`，不得提前合入/归档。 |
+| [x] T-09 W2 合入与归档 | merge | T-04 | 落主并签发完整 `UI-W2-AC`，引用正式宿主收据，登记消费者版本并归档清理。**2026-11-30 r49 挂起（用户裁定）**：前置为 T-04 复核通过且能力面回收；当前 79/107 页级结果与代表页真窗不足以签 `UI-W2-AC`，不得提前合入/归档。 |
 
 T-03 的 B 层依赖按实际受影响的 W2 行消费 [1172](1172-ac-host-stateful-services.md) 的正式版本和逐行收据。其余页面可先验证。原例通过并补齐真窗交互证据后进入 T-04，再由 T-09 签发 `UI-W2-AC`。
 
 ## 9. 复审记录
+
+2026-12-01 stage: merge | plan_id: PLAN-1097 | plan_revision: r60 | scope: T-09 落主并签发 `UI-W2-AC` | outcome: **pass** | master: auto-lang **`36f19bdbe9`**（`--no-ff` 合并 `plan-1097-dev@078936487f`，14 文件 +4229/−1322；`mir_verify` 相邻 hunk 自动合并；master 既有 17 个脏文档未动）| receipt: **`UI-W2-AC` 已签**——Windows x64、`state.mode: root`；分母 **104 = 82 通 ＋ 2 合同排除 ＋ 20 转出**；证据面: census `wave2-p35-107` ＋ 真帧 68/71 ＋ 交互 11/11 ＋ 错误零非预期 ＋ 生命周期 3 页代表页 | 披露: D-1097-20 未修、041 W1 收据陈旧、`Str` 载荷拒为既有边界 | gate（**合并后 master 树实跑**）: `ace-syntax-grammar` **55/55**、`ace-core --lib` 129/2（既有）、`cargo t ace-native` **438/415/23**（红集＝基线：22 D-1129-06 ＋ 1 D-1142-05），**零新增红** | 消费者: PLAN-1074 已登记消费边界（追加，未动其既有脏改）| 复审: T-04 r59 pass | spec 增量: `native-instance-state.md` §8（递归记录边界 ＋ 20 页转出表）、`design/69`、frontmatter spec-impact 已填 | 985 签收: **待 985 按本边界确认**（1097 不代签）| 未 push | next: wt-guard 清理 worktree、归档。
 
 2026-12-01 stage: review | plan_id: PLAN-1097 | plan_revision: r59 | round: 1（T-04，对象 `plan-1097-dev` 相对 master 基） | outcome: **pass**（附 1 条具名未关闭） | 四步: ①清单审计 25 例判别性用例全绿（state_lane 8／package_lane 8／t05_text 5／ace-core list_generic 1／grammar p1097 3），每条收据对得上测试或 §8 | ②扫描: 无 dbg/println/TODO/FIXME/HACK/todo!，两处 eprintln 在测试文件，无 #[ignore]，auto-ui 干净；**具名未关闭 D-1097-20**（回滚隐藏 cell，r74 发现，未修）| ③健康: 触碰的 6 文件 rustfmt 干净（3 个是本计划弄脏、`078936487f` 修掉）；`lower.rs:1311` 等 diff 在 master 同样存在，非本计划引入 | ④spec-impact: frontmatter 已填 | 门禁（`078936487f`）: grammar 55/55、ace-core 129/2、ace-native 438/415/23（均基线）| 结论: **T-04 pass**；W2 边界 = 82 通 ＋ 2 排除 ＋ 20 转出，附 D-1097-20 与 041 陈旧收据两条披露 | next: T-09
 2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r58 | scope: T-03 结项（用户裁定「全部转出、按现状结项」） | outcome: **pass** | 无产品代码改动 | §8 新增「其余 20 页按能力面转出」表（5 类／页面／首错／去向）| 债务: D-1097-11/23/24/25/27 加转出注记，新建 D-1097-28 | T-03 标 `[x]`；分母 = 104 = 82 ＋ 2 ＋ 20 | next: T-04
@@ -2282,6 +2284,21 @@ auto-lang `083f8d661d`。用户裁定「立项修文法」。**这是本会话�
 - **4. spec-impact**：`supersedes_spec_components` ＋ `native-instance-state.md`；`new_spec_components` ＋ `native-instance-state.md`、`design/69`。已写入 frontmatter。
 - **门禁（冻结提交 `078936487f`）**：`ace-syntax-grammar` 55/55；`ace-core --lib` 129/2（既有两条红）；`ace-native` 438/415/23（红集＝基线）。
 - **结论**：T-03 的交付物与证据一致，**T-04 pass**；`UI-W2-AC` 的边界 = 82 通 ＋ 2 排除 ＋ 20 转出，附 D-1097-20 与 041 陈旧收据两条披露。转 T-09。
+
+### 2026-12-01 r60 · T-09：落主并签发 `UI-W2-AC`
+
+- **落主**：master **`36f19bdbe9`**（`--no-ff` 合并 `plan-1097-dev@078936487f`；`mir_verify` 两侧相邻 hunk 自动合并；master 工作区既有的 17 个脏文档未被触及）。
+- **合并后 master 树门禁（实跑）**：`ace-syntax-grammar` **55/55**；`ace-core --lib` **129 过 / 2 红**（既有 `source::packages::*` 两条，KNOWN-DEBT 6021/6071）；`cargo t ace-native` **438 run / 415 过 / 23 红**（红集＝基线：22 `sched_m2_1067`＝D-1129-06、1 `console_out_native_1041`＝D-1142-05）。**零新增红。**
+- **收据 `UI-W2-AC`**（2026-12-01 签发；owner PLAN-1097；来源 `IF-1068-AC-DESKTOP`（T-02）＋本次 T-03 四切片）：
+  - **平台**：Windows x64；`state.mode: root`（每实例一个状态根）；装载导入审计通过（模块只导入 kernel32/bcrypt）。
+  - **分母**：**104**（35 示例 ＋ 70 Widgets 页，025 具名移出）= **82 通 ＋ 2 合同排除 ＋ 20 转出**。
+  - **82 通的证据面**：页级 census（`wave2-p35-107.json`）；产品窗口真帧 **68/71**（`product-window/`）；交互 **11/11**（有交互面的页，`machine_dispatches>0`）；错误 **零非预期**（68 页）；生命周期 **3 页代表页**（close→reopen 代次 1→2、late-drop）。57 页为纯展示页（源码 0 `onclick`/`oninput`，不收交互）。
+  - **2 合同排除**：treeview/filetree（递归记录经容器，§8 已载明，D-1097-26）。
+  - **20 转出**：5 类能力面（§8 表格），不计 PASS、不充红；交付时按原 W1 行在 AC 入口复验后回补。
+  - **披露（不阻断签发，随收据带出）**：① **D-1097-20**——失败路径回滚把隐藏 cell 当文本克隆（r74 发现，未修）；② **041 的 W1 收据陈旧**——源在签收后漂移 190 行，现 AV 车道亦拒，需 985 核对；③ **`Str` 载荷拒**是 `IF-1068-AC-DESKTOP` 既有边界，本轮未扩。
+  - **消费者**：PLAN-1074（图形 W3 A2R）——`UI-W3-A2R` 的前置 `UI-W2-AC` 自此可引用本收据。
+- **985 签收**：本收据由 1097 签发；985 的接收（`m2-certification.md` §9 W2 行）**待 985 按本边界确认**，1097 不代签。
+- **未 push**；worktree 清理与归档见下一条记录。
 
 ### 2026-12-01 r54 · 041 定位到第三个根因（软关键字对象键）＋ 两个缺口的精确影响面
 
