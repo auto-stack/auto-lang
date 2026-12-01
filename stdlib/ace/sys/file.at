@@ -25,6 +25,7 @@
         use std.sysplat_win.pf_mkdir
         use std.sysplat_win.pf_rmdir
         use std.sysplat_win.pf_replace
+        use std.sysplat_win.pf_publish
         use std.sysplat_win.pf_dir_names
         use std.sysplat_win.buf_alloc
         use std.sysplat_win.buf_free

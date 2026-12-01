@@ -50,19 +50,7 @@ fn compile(src: &str) -> PackageProduct {
         assemble_stdlib_sys_inputs(&[("main.at".to_string(), src.clone())], "app::main", &mut ctx)
             .unwrap();
     compile_assembled_aggregates_inputs(&inputs, "app::main", FrontBudget::WORK_OWNED_64MIB, &ctx)
-        .unwrap_or_else(|ds| {
-            let mut at = 0usize;
-            for i in &inputs {
-                let next = at + i.source.len();
-                if (1764) >= at && (1764) < next + 1 {
-                    let rel = 1764 - at;
-                    eprintln!("[pub_1147] span in input {:?} rel={rel} text={:?}", i.id, &i.source[rel.saturating_sub(60)..(rel + 80).min(i.source.len())]);
-                }
-                at = next;
-                eprintln!("[pub_1147] input {:?} len={} at={at}", i.id, i.source.len());
-            }
-            panic!("compile: {} {} @{:?}", ds[0].module, ds[0].diagnostic.message, ds[0].diagnostic.span)
-        })
+        .unwrap_or_else(|ds| panic!("compile: {} {}", ds[0].module, ds[0].diagnostic.message))
 }
 
 fn run_av(src: &str, tag: &str) -> Value {
