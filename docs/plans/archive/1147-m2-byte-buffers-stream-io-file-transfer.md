@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1147
-status: reviewed
+status: archived
 feature_name: M2 字节缓冲、流式 I/O 与文件传输
 author: [codex]
 created_at: 2026-11-27
@@ -116,8 +116,8 @@ total_steps: 1
 - [ ] **AC-04 · owner_stage=work**。传输预算（裁定 1）：新增显式授权、按传输实例计费的 I/O 路径，平台层分别约束文件与网络 I/O，Auto 层算有效载荷。每笔默认 16 MiB、单次 ≤64 KiB、最多两个载荷块。三端真实 12 MiB 通过，低限额具名拒绝，旧入口仍在 1 MiB 拒绝。V-05。
 - [ ] **AC-05 · owner_stage=work**。原子发布（裁定 3）：新增发布操作，区分 `fail-if-exists` 与 `overwrite`，沿用 `replace` 签名，两种模式都从目标同目录的 staging 提交。并发同目标的 `fail-if-exists` 至多一个成功，已有目标内容完整，失败方清理 staging。V-04。
 - [ ] **AC-06 · owner_stage=work**。Windows AV/AC/A2R 三端真实下载、续传、raw/multipart 上传主链，C-01 至 C-04 有原用例到新入口和实际文件/报文结果的映射；A2PY 跑代表用例。Linux 记具名 `NOT_RUN`。V-03、V-06。
-- [ ] **AC-07 · owner_stage=review**。独立复审逐条核 AC-01 至 AC-06，重放三端代表性的成功与失败控制，绑定冻结提交和证据身份。
-- [ ] **AC-08 · owner_stage=merge**。冻结验证通过后落主并沉淀 Spec，回链 PLAN-1068、PLAN-982 与 Linux 交接，归档并清理。
+- [x] **AC-07 · owner_stage=review**。独立复审逐条核 AC-01 至 AC-06，重放三端代表性的成功与失败控制，绑定冻结提交和证据身份。
+- [x] **AC-08 · owner_stage=merge**。冻结验证通过后落主并沉淀 Spec，回链 PLAN-1068、PLAN-982 与 Linux 交接，归档并清理。
 
 ## 8. 执行步骤
 
@@ -151,7 +151,7 @@ total_steps: 1
   - `owner_stage=work`，依赖 T-09。C-01 至 C-04 的映射，V-06 来源审计，回放 `bstr_1064`、`stdlib_sys_973`、`net_974` 与 `io_seam_1147`，把真实 `rustc`/Python 产品用例接入 `ace-toolchain`，整理 SD-01…SD-04 差量。AC-06。
 - [x] T-11 独立复审（清单审计、遗漏扫描、健康检查、冻结组门禁与 1147 白名单重跑；结论 pass-with-named-open-items）
   - `owner_stage=review`，依赖 T-10。AC-07。
-- [ ] T-12 合并、沉淀与清理
+- [x] T-12 合并、沉淀与清理（合并提交 `7b0e43b2a6`；合并树白名单 95/97；specs 已沉淀；worktree/分支/组目录/计划材料已清）
   - `owner_stage=merge`，依赖 T-11。运行冻结候选门，落主、核对规范与交接、归档和清理材料。移除工作树前执行 `wt-guard.ps1`。AC-08。
 
 ## 9. 复审记录
@@ -196,6 +196,8 @@ total_steps: 1
 **1147 白名单重跑（冻结提交，`--features test-toolchain`）**：`io_seam_1147`、`buffer_1147`、`wait_1147`、`io_1147`、`xfer_1147`、`publish_1147`、`same_1147`、`httpwire_1147`、`httpfile_1147`、`http_1147_c*` 共 **97 例：95 绿**，仅 D-1147-01 的两条 console 车道既存红。
 
 **规格影响**：`supersedes_spec_components`/`new_spec_components`/`touched_goals` 已在 frontmatter；SD-01…SD-04 已按 T-10 差量沉淀（提交 `17e7438102`）。
+
+2026-12-01，T-12 合并与清理：分支 `plan-1147-dev` 合入 master（合并提交 `7b0e43b2a6`；两处冲突：`av/tests/conformance.rs` 取两侧并集，`native/src/collections_lower.rs` 取 master 的 PLAN-1142 T-04 正文（文本载体）并保留本计划需要的 `pub(crate)` 可见性）。合并树重跑 1147 白名单 **97 例：95 绿**，仅 D-1147-01 的两条 console 既存红；规划的五项交付（缓冲/流、传输预算、原子发布、三端 HTTP 事务、兼容入口）在冻结提交与合并树上都复现同一结果。SD-01…SD-04 已沉淀（`17e7438102`）。计划材料 `D:/autostack/plan-artifacts/plan-1147/` 的要点已折叠进本文件 §9，目录随后整删；工作树移除前跑 `wt-guard.ps1`（clean）。
 
 **复审结论**：`pass-with-named-open-items`——交付范围内无未披露的遗漏或 workaround；AC-02 与 AC-06 的部分性由两个具名待裁定项（取消/超时 A/B/C、AC 普通车道 ws2_32 审计）造成，已在 §10 与 KNOWN-DEBT（D-1147-01/02/03）登记，不阻塞本计划归档。
 
