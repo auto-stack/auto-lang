@@ -1,11 +1,11 @@
 ---
 plan_id: PLAN-1097
-status: executing
+status: archived
 feature_name: ACE AutoUI 原生 AC 宿主和 W2 交付
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-12-01
-plan_revision: 60
+plan_revision: 61
 current_step: 3
 total_steps: 6
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1078]
@@ -463,6 +463,10 @@ T-03 的 B 层依赖按实际受影响的 W2 行消费 [1172](1172-ac-host-state
 ## 9. 复审记录
 
 2026-12-01 stage: merge | plan_id: PLAN-1097 | plan_revision: r60 | scope: T-09 落主并签发 `UI-W2-AC` | outcome: **pass** | master: auto-lang **`36f19bdbe9`**（`--no-ff` 合并 `plan-1097-dev@078936487f`，14 文件 +4229/−1322；`mir_verify` 相邻 hunk 自动合并；master 既有 17 个脏文档未动）| receipt: **`UI-W2-AC` 已签**——Windows x64、`state.mode: root`；分母 **104 = 82 通 ＋ 2 合同排除 ＋ 20 转出**；证据面: census `wave2-p35-107` ＋ 真帧 68/71 ＋ 交互 11/11 ＋ 错误零非预期 ＋ 生命周期 3 页代表页 | 披露: D-1097-20 未修、041 W1 收据陈旧、`Str` 载荷拒为既有边界 | gate（**合并后 master 树实跑**）: `ace-syntax-grammar` **55/55**、`ace-core --lib` 129/2（既有）、`cargo t ace-native` **438/415/23**（红集＝基线：22 D-1129-06 ＋ 1 D-1142-05），**零新增红** | 消费者: PLAN-1074 已登记消费边界（追加，未动其既有脏改）| 复审: T-04 r59 pass | spec 增量: `native-instance-state.md` §8（递归记录边界 ＋ 20 页转出表）、`design/69`、frontmatter spec-impact 已填 | 985 签收: **待 985 按本边界确认**（1097 不代签）| 未 push | next: wt-guard 清理 worktree、归档。
+
+2026-12-01 stage: merge | plan_id: PLAN-1097 | plan_revision: r61 | scope: T-09 补漏——auto-ui 合入 ＋ 清理归档 | outcome: **pass** | **补漏**: auto-ui 的 `plan-1097-dev@5c355db3`（r37 的 `adopt_engine` 越界 panic 修复）**此前从未合入 auto-ui master**——T-09 r60 只合了 auto-lang；本轮 `git branch -d` 拒删才发现。已 `--no-ff` 合入 auto-ui master **`3db70f9d`**（1 文件 +13）。 | gate（合并后 auto-ui master 实跑）: `ace_node_desktop_ac` **20/20**（单线程；首次 19 红是 master 冷 target 的 `prepared Rust provider missing`，`--prep-only` ＋ 用 prepared 清单的 lib 路径后转绿）| worktree 清理: wt-guard 四树全 clean → 移除 `auto-lang`/`auto-ui`/`auto-down`/`auto-web`，删两仓 `plan-1097-dev` 分支，`rmdir D:/autostack/.wt/lang-1097`；四仓 `worktree list` 均无 lang-1097 残留。**修了两处 WSL 坏指针**：`.git/worktrees/auto-lang20/gitdir` 与 `down14/gitdir`（`/mnt/d/...` → `D:/...`），以及 `auto-down/.git` 文件——否则 `worktree remove` 报 prunable/validation failed | spec 增量: 无新增（沿用 r60）| 未 push | next: 归档。
+
+**归档附注（2026-12-01）**：① `UI-W2-AC` 已签、两仓落主、四 worktree 清理、跨链接已改。② **一处提交归属偏差须披露**：`ee4f870790`（登记 1074 消费边界）用 `git add <file>` 提交了整个 `1074-autoui-w3-a2r.md`，**连带提交了该文件会话开始时就存在的用户未提交改动**（r6 记录：1168 收据前提、AC-03 措辞、`plan_revision` 5→6）。内容完整保留、未丢失；仅提交信息未提及这部分。未重写历史。③ 985 签收仍待其确认，本计划以 1097 侧 `UI-W2-AC` 已签、T-04 pass 归档。
 
 2026-12-01 stage: review | plan_id: PLAN-1097 | plan_revision: r59 | round: 1（T-04，对象 `plan-1097-dev` 相对 master 基） | outcome: **pass**（附 1 条具名未关闭） | 四步: ①清单审计 25 例判别性用例全绿（state_lane 8／package_lane 8／t05_text 5／ace-core list_generic 1／grammar p1097 3），每条收据对得上测试或 §8 | ②扫描: 无 dbg/println/TODO/FIXME/HACK/todo!，两处 eprintln 在测试文件，无 #[ignore]，auto-ui 干净；**具名未关闭 D-1097-20**（回滚隐藏 cell，r74 发现，未修）| ③健康: 触碰的 6 文件 rustfmt 干净（3 个是本计划弄脏、`078936487f` 修掉）；`lower.rs:1311` 等 diff 在 master 同样存在，非本计划引入 | ④spec-impact: frontmatter 已填 | 门禁（`078936487f`）: grammar 55/55、ace-core 129/2、ace-native 438/415/23（均基线）| 结论: **T-04 pass**；W2 边界 = 82 通 ＋ 2 排除 ＋ 20 转出，附 D-1097-20 与 041 陈旧收据两条披露 | next: T-09
 2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r58 | scope: T-03 结项（用户裁定「全部转出、按现状结项」） | outcome: **pass** | 无产品代码改动 | §8 新增「其余 20 页按能力面转出」表（5 类／页面／首错／去向）| 债务: D-1097-11/23/24/25/27 加转出注记，新建 D-1097-28 | T-03 标 `[x]`；分母 = 104 = 82 ＋ 2 ＋ 20 | next: T-04
