@@ -244,26 +244,123 @@ fn run_a2py(prod: &PackageProduct, tag: &str) -> Result<String, String> {
     Ok(out)
 }
 
+/// What one AC ordinary-lane build left behind: the run line on success
+/// (`exit=.. stdout=.. stderr=..`) or the exact build error text, plus the
+/// files the BUILD directory holds (a rejected build must hold no exe).
+#[derive(Debug)]
+struct AcOutcome {
+    result: Result<String, String>,
+    build_dir_files: Vec<String>,
+}
+
+impl AcOutcome {
+    fn exe_emitted(&self) -> bool {
+        self.build_dir_files.iter().any(|f| f.ends_with(".exe"))
+    }
+}
+
 /// AC ordinary project lane: native codegen + link + run exe. Output:
 /// `exit=.. stdout=.. stderr=..`, or the exact build error text.
 fn run_ac(prod: &PackageProduct, tag: &str) -> Result<String, String> {
+    run_ac_detailed(prod, &[], tag).result
+}
+
+/// PLAN-1147 T-02: the SAME ordinary lane through
+/// `MnDriver::build_checked_with_capabilities(grants)`. An empty grant list
+/// goes through the unchanged `build_checked` signature (the default).
+fn run_ac_detailed(prod: &PackageProduct, grants: &[String], tag: &str) -> AcOutcome {
     let dir = scratch(tag);
     let mut driver = ace_native::driver::MnDriver::ephemeral();
-    let built = driver
-        .build_checked(&prod.compiled.checked, "d_main", &dir, None, None, 1147)
-        .map_err(|e| format!("AC build_checked: {e:?}"))?;
-    let st = std::process::Command::new(&built.exe_path)
-        .current_dir(&dir)
-        .output()
-        .expect("run mn exe");
-    let out = format!(
-        "exit={:?} stdout={:?} stderr={:?}",
-        st.status.code(),
-        String::from_utf8_lossy(&st.stdout),
-        String::from_utf8_lossy(&st.stderr)
-    );
+    let built = if grants.is_empty() {
+        driver.build_checked(&prod.compiled.checked, "d_main", &dir, None, None, 1147)
+    } else {
+        driver.build_checked_with_capabilities(
+            &prod.compiled.checked,
+            "d_main",
+            &dir,
+            None,
+            None,
+            1147,
+            grants,
+        )
+    }
+    .map_err(|e| format!("AC build_checked: {e:?}"));
+    let build_dir_files = |d: &Path| -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(d)
+            .map(|rd| {
+                rd.filter_map(|e| e.ok())
+                    .filter(|e| e.path().is_file())
+                    .map(|e| e.file_name().to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        names.sort();
+        names
+    };
+    let result = match &built {
+        Err(e) => Err(e.clone()),
+        Ok(b) => {
+            let st = std::process::Command::new(&b.exe_path)
+                .current_dir(&dir)
+                .output()
+                .expect("run mn exe");
+            Ok(format!(
+                "exit={:?} stdout={:?} stderr={:?}",
+                st.status.code(),
+                String::from_utf8_lossy(&st.stdout),
+                String::from_utf8_lossy(&st.stderr)
+            ))
+        }
+    };
+    let files = build_dir_files(&dir);
     let _ = std::fs::remove_dir_all(&dir);
-    Ok(out)
+    AcOutcome {
+        result,
+        build_dir_files: files,
+    }
+}
+
+/// PLAN-1147 T-02: the file names a rejected build must not have touched
+/// (checked in the program's DATA directory, which is separate from the
+/// build directory).
+const RT_FILES: [&str; 2] = ["rt.bin", "rt_keep.bin"];
+
+fn data_dir_names(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .map(|rd| {
+            rd.filter_map(|e| e.ok())
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    names
+}
+
+/// `host.unauthorized` as the AC ordinary lane reports it: the T-01 text at
+/// MIR admission (default signature) and the T-02 authorization text.
+fn is_ac_unauthorized(result: &Result<String, String>) -> bool {
+    match result {
+        Err(e) => {
+            e.contains("AC build_checked:")
+                && e.contains("host.unauthorized")
+                && !e.contains("ASSEMBLE")
+                && !e.contains("COMPILE")
+        }
+        Ok(_) => false,
+    }
+}
+
+/// Grants for the authorized control: the caller's explicit platform
+/// capabilities. The lane authorizes capabilities the built module declares
+/// AND the caller granted; the assembled std sys set declares the whole
+/// sys973 platform surface regardless of what `main` calls, so authorizing
+/// this project means granting that surface as a whole (`sys_grants()` plus
+/// `platform.process.argv`).
+fn ac_file_grants() -> Vec<String> {
+    let mut grants = sys_grants();
+    grants.push("platform.process.argv".into());
+    grants
 }
 
 // ---------------------------------------------------------------------------
@@ -346,8 +443,10 @@ const VERIFY: &str = r#"fn verify(region int, n int, k int) int {
 /// File round trip through the platform-op layer of the assembled sys set
 /// (`std.sysplat_win.pf_*`): open(create|trunc|write) -> write 300 bytes
 /// (incl. NUL and 0xFF) -> flush -> close -> reopen(read) -> read back ->
-/// EOF probe -> close -> exclusive-create-over-existing (must be refused)
-/// -> delete. Exit 0 only on the full round trip; distinct codes per stage.
+/// -> EOF probe -> close -> exclusive-create-over-existing (must be refused)
+/// -> write the read-back region to `rt_keep.bin` (stays on disk for the
+/// test's independent byte check) -> delete `rt.bin`. Exit 0 only on the
+/// full round trip; distinct codes per stage.
 fn file_roundtrip_src(dir: &str) -> String {
     format!(
         "{USE_PF}{FILL}{VERIFY}{}",
@@ -411,6 +510,18 @@ fn file_roundtrip_src(dir: &str) -> String {
     if (hx >= 0) {{
         let cx = pf_close(hx)
         return 9700 + hx + cx * 100
+    }}
+    let hk = pf_open("{dir}/rt_keep.bin", OPEN_CREATE() + OPEN_TRUNCATE() + OPEN_WRITE())
+    if (hk < 0) {{
+        return 9600 - hk
+    }}
+    let wk = pf_write_some(hk, region2, 0, 300)
+    if (wk != 300) {{
+        return 9650 + wk
+    }}
+    let ck = pf_close(hk)
+    if (ck != 0) {{
+        return 9675 - ck
     }}
     let d = pf_delete("{dir}/rt.bin")
     if (d != 0) {{
@@ -704,19 +815,129 @@ fn io_seam_1147_file_roundtrip_av() {
     assert!(!rt_exists, "exclusive-create probe refused, then delete removed rt.bin");
 }
 
-/// AC ordinary project lane: the formal-entry program assembles and compiles
-/// for `Ac`, but `MnDriver::build_checked` admits WITHOUT a capability set,
-/// so every `platform.file` op stops at admission. The stage-wise file I/O
-/// on AC exists only on the console lane (a different source profile; see
-/// `io_seam_1147_ac_console_lane_controls` and native `stdlib_sys_973`).
+/// NEGATIVE + DEFAULT control (PLAN-1147 T-02): the formal-entry program
+/// assembles and compiles for `Ac`, but the UNCHANGED
+/// `MnDriver::build_checked` signature carries no capabilities, so the
+/// platform ops stop at admission with the T-01 text — and nothing ran:
+/// no exe was emitted and the data directory holds no program file.
 #[test]
 fn io_seam_1147_file_roundtrip_ac_ordinary_lane_rejected() {
     let t0 = Instant::now();
     let dir = scratch("rt_ac_data");
-    let observed = compile_sys(&file_roundtrip_src(&fwd(&dir)), AssemblyBackend::Ac).and_then(|p| run_ac(&p, "rt_ac_build"));
-    eprintln!("[io_seam_1147] file_roundtrip AC elapsed={:.3}s observed={observed:?}", t0.elapsed().as_secs_f64());
+    let observed = compile_sys(&file_roundtrip_src(&fwd(&dir)), AssemblyBackend::Ac)
+        .map(|p| run_ac_detailed(&p, &[], "rt_ac_build"));
+    eprintln!(
+        "[io_seam_1147] file_roundtrip AC default elapsed={:.3}s observed={:?} build_dir={:?}",
+        t0.elapsed().as_secs_f64(),
+        observed.as_ref().map(|o| &o.result),
+        observed.as_ref().map(|o| &o.build_dir_files)
+    );
+    let on_disk = data_dir_names(&dir);
     let _ = std::fs::remove_dir_all(&dir);
-    assert_eq!(observed, Err(AC_UNAUTHORIZED.into()), "AC ordinary lane stops at admission");
+    let observed = observed.expect("AC assemble+compile");
+    assert_eq!(observed.result, Err(AC_UNAUTHORIZED.into()), "AC ordinary lane default stops at admission");
+    assert!(!observed.exe_emitted(), "no PE for an unauthorized build: {:?}", observed.build_dir_files);
+    assert_eq!(on_disk, Vec::<String>::new(), "no file side effect: data dir is empty");
+    for name in RT_FILES {
+        assert!(!dir.join(name).exists(), "{name} must not exist");
+    }
+}
+
+/// NEGATIVE control, explicit entry with an EMPTY grant list: the same
+/// rejection text as the default signature (the additive entry does not
+/// widen anything), no exe, no file.
+#[test]
+fn io_seam_1147_file_roundtrip_ac_explicit_empty_grants_rejected() {
+    let t0 = Instant::now();
+    let dir = scratch("rt_ac_empty_data");
+    let observed = compile_sys(&file_roundtrip_src(&fwd(&dir)), AssemblyBackend::Ac)
+        .map(|p| run_ac_detailed(&p, &["platform.clock".to_string()], "rt_ac_empty_build"));
+    eprintln!(
+        "[io_seam_1147] file_roundtrip AC wrong-grant elapsed={:.3}s observed={:?} build_dir={:?}",
+        t0.elapsed().as_secs_f64(),
+        observed.as_ref().map(|o| &o.result),
+        observed.as_ref().map(|o| &o.build_dir_files)
+    );
+    let on_disk = data_dir_names(&dir);
+    let _ = std::fs::remove_dir_all(&dir);
+    let observed = observed.expect("AC assemble+compile");
+    assert!(
+        is_ac_unauthorized(&observed.result),
+        "a grant the program does not use authorizes nothing: {:?}",
+        observed.result
+    );
+    assert!(!observed.exe_emitted(), "no PE: {:?}", observed.build_dir_files);
+    assert_eq!(on_disk, Vec::<String>::new(), "no file side effect: data dir is empty");
+}
+
+/// PARTIAL-grant control. The program's FIRST platform op is
+/// `pf_open(rt.bin, CREATE|TRUNC|WRITE)` (`platform.file`), its second is
+/// `mem_alloc` (`platform.mem`). Granting ONLY the file capability must be
+/// refused BEFORE the first op — so `rt.bin` is never created (a lazy,
+/// per-op run-time check would have created and truncated it first).
+#[test]
+fn io_seam_1147_file_roundtrip_ac_partial_grant_rejected_before_first_file_op() {
+    let t0 = Instant::now();
+    let dir = scratch("rt_ac_partial_data");
+    // A pre-existing target makes "bytes unchanged" checkable too: a run
+    // would have truncated it.
+    std::fs::write(dir.join("rt.bin"), b"PRE-EXISTING-SENTINEL").unwrap();
+    let observed = compile_sys(&file_roundtrip_src(&fwd(&dir)), AssemblyBackend::Ac)
+        .map(|p| run_ac_detailed(&p, &["platform.file".to_string()], "rt_ac_partial_build"));
+    eprintln!(
+        "[io_seam_1147] file_roundtrip AC partial elapsed={:.3}s observed={:?} build_dir={:?}",
+        t0.elapsed().as_secs_f64(),
+        observed.as_ref().map(|o| &o.result),
+        observed.as_ref().map(|o| &o.build_dir_files)
+    );
+    let sentinel = std::fs::read(dir.join("rt.bin")).ok();
+    let keep = dir.join("rt_keep.bin").exists();
+    let _ = std::fs::remove_dir_all(&dir);
+    let observed = observed.expect("AC assemble+compile");
+    assert!(
+        is_ac_unauthorized(&observed.result),
+        "a partial grant is refused: {:?}",
+        observed.result
+    );
+    assert!(!observed.exe_emitted(), "no PE: {:?}", observed.build_dir_files);
+    assert_eq!(sentinel, Some(b"PRE-EXISTING-SENTINEL".to_vec()), "the pre-existing target's bytes are unchanged");
+    assert!(!keep, "rt_keep.bin must not exist");
+}
+
+/// AUTHORIZED control (capability boundary): the SAME source with the sys
+/// surface granted passes the T-02 authorization check AND MIR capability
+/// admission — the T-01 `host.unauthorized` wall is gone — and then stops
+/// at the NEXT wall of the ordinary native lane, named exactly: the std sys
+/// set routes the project through the closures native lane, whose frozen
+/// instruction whitelist carries no `PlatformCall`
+/// (`native/src/closures_lower.rs`, `closures native instruction ... is not
+/// supported`). No exe, no file. The round trip itself therefore does NOT
+/// run on this lane yet (AC-03 positive leg OPEN — see PLAN-1147 T-02
+/// report); this test pins the wall instead of hiding it.
+#[test]
+fn io_seam_1147_file_roundtrip_ac_explicit_capabilities_admitted_then_closures_wall() {
+    let t0 = Instant::now();
+    let dir = scratch("rt_ac_granted_data");
+    let observed = compile_sys(&file_roundtrip_src(&fwd(&dir)), AssemblyBackend::Ac)
+        .map(|p| run_ac_detailed(&p, &ac_file_grants(), "rt_ac_granted_build"));
+    eprintln!(
+        "[io_seam_1147] file_roundtrip AC granted elapsed={:.3}s observed={:?} build_dir={:?}",
+        t0.elapsed().as_secs_f64(),
+        observed.as_ref().map(|o| &o.result),
+        observed.as_ref().map(|o| &o.build_dir_files)
+    );
+    let names = data_dir_names(&dir);
+    let _ = std::fs::remove_dir_all(&dir);
+    let observed = observed.expect("AC assemble+compile");
+    let reached_wall = match &observed.result {
+        Err(e) => e.contains("closures native instruction PlatformCall") && !e.contains("host.unauthorized"),
+        Ok(_) => false,
+    };
+    // Past the capability wall (no `host.unauthorized`), stopped at the
+    // closures native lane's instruction whitelist.
+    assert!(reached_wall, "AC authorized build reaches the closures native wall: {:?}", observed.result);
+    assert!(!observed.exe_emitted(), "no PE is linked on this lane yet: {:?}", observed.build_dir_files);
+    assert_eq!(names, Vec::<String>::new(), "no file side effect: data dir is empty");
 }
 
 #[cfg(feature = "test-toolchain")]
