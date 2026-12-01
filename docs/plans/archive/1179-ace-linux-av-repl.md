@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1179
-status: reviewed
+status: archived
 feature_name: ACE Linux AV 交互 REPL 与持续验证
 author: [Codex]
 created_at: 2026-12-01
 updated_at: 2026-12-01
 plan_revision: 1
-current_step: 3
+current_step: 4
 total_steps: 4
 depends_on: [PLAN-970, PLAN-1061]
 supersedes_spec_components: [docs/specs/ace-migration/m2-sessions.md, docs/specs/auto-test-case/ace-linux-suite.md]
@@ -66,7 +66,7 @@ Rust/Cargo、Windows Zig 的 `x86_64-unknown-linux-musl` 调试构建、SCP、Au
 - [x] T-01 复用会话契约与宿主，实现 av-repl。owner_stage `work`，V-01/03，AC-01。
 - [x] T-02 更新交付包与回归，Aunix 上传实测。owner_stage `work`，依赖 T-01，V-01/02，AC-02。
 - [x] T-03 复审冻结交付与 Spec 增量。owner_stage `review`，依赖 T-02，AC-03。
-- [ ] T-04 合入归档和材料对账。owner_stage `merge`，依赖 T-03，AC-04。
+- [x] T-04 合入归档和材料对账。owner_stage `merge`，依赖 T-03，AC-04。
 
 ## 9. 复审记录
 
@@ -75,6 +75,8 @@ Rust/Cargo、Windows Zig 的 `x86_64-unknown-linux-musl` 调试构建、SCP、Au
 2026-12-01，`stage: work`，冻结提交 `8fa8a10d2d1eebf17bd0c99c197bbeb94797dc92`。Windows `t970_sessions` 12/12、`t970_consumers` 3/3、会话契约 5/5、会话宿主单测 1/1。Windows 进程重放取得 14、42、true、错误后 42 并正常清空。交叉构建首次复现 1147 的 Win32 文件发布方法未按平台隔离，五处 win32 解析失败。以与邻接方法一致的 Windows 编译条件恢复 Linux 构建，Windows 实现保留。
 
 2026-12-01，`stage: review`，`review_scope: final`，`outcome: pass`。`reviewed_commit: 8fa8a10d2d1eebf17bd0c99c197bbeb94797dc92`。复审在实施会话内由冻结产物和版本差异重建。原会话契约和会话宿主除 crate 路径外逐字一致，原入口重导出同一注册表。核验了 SD-01/02、格式和引用。Aunix 实际 PTY 验提示符、跨行求值、重置、退出；管道回归 2/2、原生组 11/11、同源 Hello 4/4，工作目录零残留。独立拒绝移除和替换 REPL 两种交付缺口，先拒绝再写输出。新版驱动对已有 /1 包复跑 4/4 和 11/11，REPL 模式具名拒绝。Windows `infra-fixed` 在当前进程禁用无关 Git 注入配置后为 PASS。Aunix 用户试用包 `/home/visus/plan-artifacts/plan-1061/bundle-av-repl-20261201`，清单 SHA-256 `f466e5391f54afb5310c02de6841f3d40e61332b0361e7cfded4ac7ce06f63e3`，av-repl SHA-256 `67c3668aea3760797d6a159bee5c578cf05e16aafc8f9ec1b9509952d3f8d7a2`。当前挂起仅合入与清理。
+
+2026-12-01，`stage: merge`，`outcome: pass`，`landed: e86394f690d0e163062c8ad1f1dff30ba147c52d`。主线与冻结复审的 20 个路径完全一致，含两份 canonical Specs。两检出和分支经 guard 后移除，Windows 的 plan-1179 实施材料移入回收站。Aunix 用户试用包与通过的复跑收据保留在既有 plan-1061 发布目录。1179 无十倍编号或独立路线里程碑触发。
 
 ## 10. 待澄清事项
 
