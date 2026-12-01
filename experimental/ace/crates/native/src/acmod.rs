@@ -31,6 +31,8 @@ use ace_lowering::{
 };
 use std::path::Path;
 
+pub mod generated_world;
+
 /// Numbers the scratch dirs of one process so two concurrent builds
 /// never share one.
 static SCRATCH_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -932,6 +934,46 @@ fn build_root_from_program(
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_else(|| "module".to_string());
+    let size = crate::acmod_state::state_size(&module)?;
+    let (dll_path, receipt_path, receipt) =
+        publish_root(out_dir, &stem, &objects, &exports, &libs, |filename, sha| {
+            receipt_json_root(
+                &program,
+                &module,
+                &entries,
+                &cells,
+                filename,
+                sha,
+                units.len(),
+                text_lib_id.as_deref(),
+                source_sha256,
+                size,
+                package,
+                graphics_hook.as_ref().map(|(name, _)| *name),
+            )
+        })?;
+
+    Ok(AcmodProduct {
+        module_path: dll_path,
+        receipt_path,
+        receipt_json: receipt,
+        entries,
+        cells,
+        owner_axis: symbols::owner_axis(&module.owner),
+        hir_profile: format!("{:?}", program.hir_profile),
+        mir_profile: module.profile.clone(),
+        unit_count: units.len(),
+    })
+}
+
+fn publish_root(
+    out_dir: &Path,
+    stem: &str,
+    objects: &[ObjectInput],
+    exports: &[String],
+    libs: &[std::path::PathBuf],
+    make_receipt: impl FnOnce(&str, &str) -> String,
+) -> Result<(std::path::PathBuf, std::path::PathBuf, String), MnError> {
     std::fs::create_dir_all(out_dir)
         .map_err(|e| MnError::Infra(format!("create {}: {e}", out_dir.display())))?;
     let dll_path = out_dir.join(format!("{stem}.acmod.dll"));
@@ -946,7 +988,7 @@ fn build_root_from_program(
     ));
     let _ = std::fs::remove_dir_all(&workdir);
     let staged_dll = workdir.join(format!("{stem}.acmod.dll"));
-    if let Err(error) = link_driver::link_dll(&objects, &exports, &staged_dll, &workdir, &libs) {
+    if let Err(error) = link_driver::link_dll(objects, exports, &staged_dll, &workdir, libs) {
         let _ = std::fs::remove_dir_all(&workdir);
         return Err(error);
     }
@@ -961,21 +1003,7 @@ fn build_root_from_program(
         }
     };
     let dll_sha = sha256_hex(&staged_bytes);
-    let size = crate::acmod_state::state_size(&module)?;
-    let receipt = receipt_json_root(
-        &program,
-        &module,
-        &entries,
-        &cells,
-        &format!("{stem}.acmod.dll"),
-        &dll_sha,
-        units.len(),
-        text_lib_id.as_deref(),
-        source_sha256,
-        size,
-        package,
-        graphics_hook.as_ref().map(|(name, _)| *name),
-    );
+    let receipt = make_receipt(&format!("{stem}.acmod.dll"), &dll_sha);
     let verified = crate::acmod_load::parse_receipt(&receipt)
         .and_then(|parsed| crate::acmod_load::verify(&parsed, &staged_bytes));
     if let Err(error) = verified {
@@ -1008,17 +1036,7 @@ fn build_root_from_program(
     }
     published.map_err(|failure| MnError::Infra(failure.message))?;
 
-    Ok(AcmodProduct {
-        module_path: dll_path,
-        receipt_path,
-        receipt_json: receipt,
-        entries,
-        cells,
-        owner_axis: symbols::owner_axis(&module.owner),
-        hir_profile: format!("{:?}", program.hir_profile),
-        mir_profile: module.profile.clone(),
-        unit_count: units.len(),
-    })
+    Ok((dll_path, receipt_path, receipt))
 }
 
 /// PLAN-1166 T-03: build the state-root module of a **package** entry.

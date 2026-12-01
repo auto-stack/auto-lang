@@ -405,6 +405,13 @@ pub(crate) fn needs_collections(module: &MirModule) -> bool {
 
 /// Compute the root layout of `module`.
 pub fn layout(module: &MirModule) -> Result<Layout, MnError> {
+    layout_with_lists(module, false)
+}
+
+pub(crate) fn layout_with_lists(
+    module: &MirModule,
+    transactional_lists: bool,
+) -> Result<Layout, MnError> {
     let mut cells = Vec::with_capacity(module.globals.len());
     let mut at = HEADER_BYTES;
     let mut record_layouts = std::collections::BTreeMap::new();
@@ -517,14 +524,19 @@ pub fn layout(module: &MirModule) -> Result<Layout, MnError> {
     // PLAN-1172: only a module that touches a host service carries the
     // host region, so every other root keeps its exact layout.
     let host = crate::acmod_host::profile(module);
-    let (host_off, list_snap_off, list_count, total) = if host.uses_host() {
-        let host_off = desc_off + desc_len * 8;
-        let list_count = cells.iter().filter(|c| c.is_list).count() as u32;
-        let list_snap_off = host_off + HOST_REGION_BYTES;
-        let end = list_snap_off + list_count * (LIST_CELL_BYTES + 8);
-        (host_off, list_snap_off, list_count, end.max(CELL_STRIDE))
+    let desc_end = desc_off + desc_len * 8;
+    let host_off = if host.uses_host() { desc_end } else { 0 };
+    let after_host = if host_off == 0 {
+        desc_end
     } else {
-        (0, 0, 0, (desc_off + desc_len * 8).max(CELL_STRIDE))
+        host_off + HOST_REGION_BYTES
+    };
+    let (list_snap_off, list_count, total) = if host_off != 0 || transactional_lists {
+        let list_count = cells.iter().filter(|c| c.is_list).count() as u32;
+        let end = after_host + list_count * (LIST_CELL_BYTES + 8);
+        (after_host, list_count, end.max(CELL_STRIDE))
+    } else {
+        (0, 0, after_host.max(CELL_STRIDE))
     };
     Ok(Layout {
         cells,
@@ -600,6 +612,18 @@ pub fn emit_scene_scalar_coff(
     ty: u32,
     wrapper: &str,
 ) -> Result<Vec<u8>, MnError> {
+    emit_scalar_read_coff(module, target, ty, wrapper, 0)
+}
+
+/// Publish a typed scalar getter with up to three i32 arguments.
+/// The copy-out pointer and its capacity follow the arguments.
+pub(crate) fn emit_scalar_read_coff(
+    module: &MirModule,
+    target: &str,
+    ty: u32,
+    wrapper: &str,
+    arity: usize,
+) -> Result<Vec<u8>, MnError> {
     let signature = emit::cranelift_sig_of_stateful(module, ty, conv())?;
     let params: Vec<_> = signature
         .params
@@ -611,7 +635,12 @@ pub fn emit_scene_scalar_coff(
         .iter()
         .map(|param| param.value_type)
         .collect();
-    if params != [types::I64] || results != [types::I32, types::I32] {
+    if arity > 3
+        || params.first() != Some(&types::I64)
+        || params.len() != arity + 1
+        || params[1..].iter().any(|param| *param != types::I32)
+        || results != [types::I32, types::I32]
+    {
         return Err(MnError::Unsupported(
             "acmod.scene.frame",
             format!("invalid stateful scene evaluator {target}"),
@@ -627,13 +656,16 @@ pub fn emit_scene_scalar_coff(
     define_export!(
         om,
         wrapper,
-        [types::I64, types::I64, types::I32]
+        params
+            .into_iter()
+            .chain([types::I64, types::I32])
             .map(AbiParam::new)
-            .to_vec(),
+            .collect(),
         vec![AbiParam::new(types::I32)],
         |fb| {
             let args = entry_params(&fb);
-            let (state, out, cap) = (args[0], args[1], args[2]);
+            let (body, copy_out) = args.split_at(arity + 1);
+            let (out, cap) = (copy_out[0], copy_out[1]);
             let rejected = fb.create_block();
             fb.append_block_param(rejected, types::I32);
             let execute = fb.create_block();
@@ -649,7 +681,7 @@ pub fn emit_scene_scalar_coff(
                 .brif(invalid, rejected, &[status.into()], execute, &[]);
             fb.switch_to_block(execute);
             let callee = om.declare_func_in_func(callee, fb.func);
-            let call = fb.ins().call(callee, &[state]);
+            let call = fb.ins().call(callee, body);
             let status = fb.inst_results(call)[0];
             let value = fb.inst_results(call)[1];
             let failed = fb.ins().icmp_imm(IntCC::NotEqual, status, 0);
@@ -670,8 +702,15 @@ pub fn emit_scene_scalar_coff(
 
 /// Emit the state support exports of `module` as a relocatable COFF object.
 pub fn emit_state_support_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
+    emit_state_support_coff_with_lists(module, false)
+}
+
+pub(crate) fn emit_state_support_coff_with_lists(
+    module: &MirModule,
+    transactional_lists: bool,
+) -> Result<Vec<u8>, MnError> {
     emit::admit_stateful_module(module)?;
-    let layout = layout(module)?;
+    let layout = layout_with_lists(module, transactional_lists)?;
     let isa = emit::make_isa()?;
     let builder = ObjectBuilder::new(isa, "mn8-state-root", default_libcall_names())
         .map_err(|e| MnError::Backend(format!("object builder: {e}")))?;
@@ -787,6 +826,8 @@ pub fn emit_state_support_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
                     let host = fb.ins().iadd_imm(state, i64::from(layout.host_off));
                     fb.ins().store(flags, zero, host, 0);
                     fb.ins().store(flags, zero, host, 8);
+                }
+                if layout.list_count != 0 {
                     let list_offsets: Vec<u32> = layout
                         .cells
                         .iter()
@@ -1406,7 +1447,7 @@ pub struct EntryHost {
     pub bind_before_init: bool,
     /// The body can reach a pending host call (it may answer `SUSPENDED`).
     pub suspend: bool,
-    /// Suspend-capable and the root holds list cells: snapshot them.
+    /// The root has list cells that must be rolled back on failure.
     pub lists: bool,
     /// Suspend-capable and the body can call `storage.set`: stage it.
     pub storage: bool,
@@ -1485,8 +1526,8 @@ pub fn emit_entry_wrapper_coff(
             }
         }
     }
-    let layout = layout(module)?;
-    let lists = host.lists.then(|| {
+    let layout = layout_with_lists(module, host.lists)?;
+    let lists = (host.lists && layout.list_count != 0).then(|| {
         (
             i32_fn(
                 &mut om,
