@@ -116,8 +116,13 @@ impl RetKind {
     }
 }
 
-fn ret_kind_of(view: &SemanticView<'_>, ty: Ty) -> Result<RetKind, A2xReject> {
+fn ret_kind_of(
+    view: &SemanticView<'_>,
+    ty: Ty,
+    console: bool,
+) -> Result<RetKind, A2xReject> {
     match ty {
+        Ty::Unit if console => Ok(RetKind::I32),
         Ty::I32 | Ty::Bool => Ok(RetKind::I32),
         Ty::Char => Ok(RetKind::Char),
         Ty::Str => Ok(RetKind::StrView),
@@ -210,6 +215,7 @@ fn param_pass(mode: hir::ParamMode, ty: Ty) -> ParamPass {
 struct FnLoweringRt<'v, 'a> {
     view: &'v SemanticView<'a>,
     facts: &'v FnFacts<'a>,
+    console_grants: Option<&'v [String]>,
     ret: RetKind,
     local_names: HashMap<u32, String>,
     local_tys: HashMap<u32, Ty>,
@@ -256,6 +262,7 @@ impl<'v, 'a> FnLoweringRt<'v, 'a> {
     /// wrappers).
     fn pinned_decl_ty(&self, ty: Ty) -> Result<String, A2xReject> {
         match ty {
+            Ty::Unit if self.console_grants.is_some() => Ok("int32_t".into()),
             Ty::Str => Ok("a2x_str_view".to_string()),
             Ty::Char => Ok("uint32_t".to_string()),
             Ty::Bool => Ok("bool".to_string()),
@@ -417,6 +424,11 @@ impl<'v, 'a> FnLoweringRt<'v, 'a> {
                 self.drain_frees();
                 self.out.push(format!("{} = {};", name, v));
             }
+            hir::Stmt::Eval { value } if self.console_grants.is_some() => {
+                let (value, _) = self.lower_expr(*value)?;
+                self.out.push(format!("(void)({value});"));
+                self.drain_frees();
+            }
             hir::Stmt::Return { value } => {
                 let (mut v, vty) = self.lower_move_value(*value)?;
                 let result_ty = self.facts.result;
@@ -562,6 +574,9 @@ impl<'v, 'a> FnLoweringRt<'v, 'a> {
     /// Render the final return payload for the function's result type.
     fn return_value(&self, expr: String, ty: Ty) -> Result<String, A2xReject> {
         match (&self.ret, ty) {
+            (RetKind::I32, Ty::Unit) if self.console_grants.is_some() => {
+                Ok("a2x_value(0)".into())
+            }
             (RetKind::I32, Ty::I32) => Ok(format!("a2x_value({})", expr)),
             (RetKind::I32, Ty::Bool) => Ok(format!("a2x_value((int32_t)({}))", expr)),
             (RetKind::Char, Ty::Char) => Ok(format!("a2x_char_value({})", expr)),
@@ -993,6 +1008,7 @@ impl<'v, 'a> FnLoweringRt<'v, 'a> {
 
     fn lower_expr_kind(&mut self, kind: &hir::ExprKind, ty: Ty) -> Result<(String, Ty), A2xReject> {
         match kind {
+            hir::ExprKind::Unit if self.console_grants.is_some() => Ok(("0".into(), Ty::Unit)),
             hir::ExprKind::ReadLocal { local } => {
                 let lty = self.local_ty(local.0)?;
                 // text view/mut params pass CONTENT (a2x_str_view at the
@@ -1207,6 +1223,7 @@ impl<'v, 'a> FnLoweringRt<'v, 'a> {
                 let mut side = FnLoweringRt {
                     view: self.view,
                     facts: self.facts,
+                    console_grants: self.console_grants,
                     ret: self.ret.clone(),
                     local_names: clone_map(&self.local_names),
                     local_tys: self.local_tys.clone(),
@@ -1250,6 +1267,11 @@ impl<'v, 'a> FnLoweringRt<'v, 'a> {
                 bindings,
             } => {
                 let target_id = callee.0 as usize;
+                if let Some(grants) = self.console_grants {
+                    if let Some(symbol) = self.view.sched_symbol(target_id) {
+                        return self.lower_console_call(symbol, eval_args, ty, grants);
+                    }
+                }
                 if let Some(sym) = self.view.trace_symbol(target_id) {
                     if !eval_args.is_empty() {
                         return Err(A2xReject::new(
@@ -1572,7 +1594,8 @@ impl<'v, 'a> FnLoweringRt<'v, 'a> {
                     ));
                 }
                 let args = args.join(", ");
-                let callee_ret = ret_kind_of(self.view, result_ty)?;
+                let callee_ret =
+                    ret_kind_of(self.view, result_ty, self.console_grants.is_some())?;
                 let t = self.fresh_temp();
                 self.out.push(format!(
                     "{} {} = {}({});",
@@ -1886,6 +1909,54 @@ impl<'v, 'a> FnLoweringRt<'v, 'a> {
         }
     }
 
+    fn lower_console_call(
+        &mut self,
+        symbol: &str,
+        args: &[hir::ExprId],
+        result: Ty,
+        grants: &[String],
+    ) -> Result<(String, Ty), A2xReject> {
+        use ace_core::source::{console, resolve::VT};
+
+        let (operand, capability) = console::signature(symbol).ok_or_else(|| {
+            A2xReject::unsupported_op(format!("unsupported C language intrinsic {symbol}"))
+        })?;
+        if !grants.iter().any(|grant| grant == capability) {
+            return Err(A2xReject::new(
+                "host.unauthorized",
+                format!("{capability} required for {symbol}"),
+            ));
+        }
+        let [arg] = args else {
+            return Err(A2xReject::unsupported_expr("console calls require one argument"));
+        };
+        let writer = match operand {
+            VT::Str => "a2x_console_text",
+            VT::I32 => "a2x_console_i32",
+            VT::Bool => "a2x_console_bool",
+            VT::Char => "a2x_console_char",
+            _ => {
+                return Err(A2xReject::unsupported_op(format!(
+                    "unsupported C console operand for {symbol}"
+                )))
+            }
+        };
+        let stream = if capability == console::STDOUT {
+            "stdout"
+        } else {
+            "stderr"
+        };
+        let mark = self.pending_frees.len();
+        let (value, ty) = self.lower_view_value(*arg)?;
+        let value = self.as_view_form(value, ty);
+        let temp = self.fresh_temp();
+        self.out
+            .push(format!("a2x_result {temp} = {writer}({stream}, {value});"));
+        self.check_trap(&temp);
+        self.drain_since(mark);
+        Ok((format!("{temp}.value"), result))
+    }
+
     /// Lower + pin a side-effect-free value (fallible roots pin at their
     /// source-order position; pure roots pass through).
     fn lower_pure(&mut self, id: hir::ExprId) -> Result<(String, Ty), A2xReject> {
@@ -1965,6 +2036,14 @@ fn is_c_ident_byte(b: u8) -> bool {
 
 /// Lower ONE record-text function of the view to its [`CFnRt`].
 pub fn lower_fn_rt(view: &SemanticView<'_>, facts: &FnFacts<'_>) -> Result<CFnRt, A2xReject> {
+    lower_fn_rt_with_console(view, facts, None)
+}
+
+pub(crate) fn lower_fn_rt_with_console(
+    view: &SemanticView<'_>,
+    facts: &FnFacts<'_>,
+    console_grants: Option<&[String]>,
+) -> Result<CFnRt, A2xReject> {
     let mut local_names = HashMap::new();
     for (idx, local) in facts.body.locals.iter().enumerate() {
         let s = sanitize(&local.name);
@@ -2016,11 +2095,12 @@ pub fn lower_fn_rt(view: &SemanticView<'_>, facts: &FnFacts<'_>) -> Result<CFnRt
         params.push((cty, local_names[&id].clone()));
         param_passes.insert(id, pass);
     }
-    let ret = ret_kind_of(view, facts.result)?;
+    let ret = ret_kind_of(view, facts.result, console_grants.is_some())?;
     let plan = view.body_plan(facts);
     let mut lowering = FnLoweringRt {
         view,
         facts,
+        console_grants,
         ret: ret.clone(),
         local_names,
         local_tys,
@@ -2045,6 +2125,7 @@ pub fn lower_fn_rt(view: &SemanticView<'_>, facts: &FnFacts<'_>) -> Result<CFnRt
         let ty = view.resolve_use_ty(local.ty)?;
         let cty = match ty {
             Ty::Str => "a2x_str_view".to_string(),
+            Ty::Unit if console_grants.is_some() => "int32_t".into(),
             other => c_value_ty(view, other)?,
         };
         lowering
