@@ -5,7 +5,7 @@ feature_name: ACE AutoUI 原生 AC 宿主和 W2 交付
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-12-01
-plan_revision: 35
+plan_revision: 36
 current_step: 3
 total_steps: 6
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1078]
@@ -461,6 +461,8 @@ T-02 用已交原例实跑并回填。失败行记录失败阶段、诊断码或
 T-03 的 B 层依赖按实际受影响的 W2 行消费 [1172](1172-ac-host-stateful-services.md) 的正式版本和逐行收据。其余页面可先验证。原例通过并补齐真窗交互证据后进入 T-04，再由 T-09 签发 `UI-W2-AC`。
 
 ## 9. 复审记录
+
+2026-12-01 stage: goal | plan_id: PLAN-1097 | plan_revision: r36 | scope: 真窗证据量化（V-AC-WAVE2 第二半） | outcome: blocked（等用户裁定验收边界） | 无代码改动 | 实测: `ace_node_desktop_ac` **20/20**（prepared 环境；**r28/r30 已记录，本轮仅复确认，不算推进**）；真窗套件只引用 4 源，其中 003 在 census 仍失败且其用例**未断言 `engine=ac`**（读的是 AV 状态）→ 84 通过页里**仅 3 页有真窗引用、81 页没有** | 口径更正: 不得据"003 在真窗测试里装载成功"把 003 记为通过；census 判定正确 | 结论: 即使 107 分母清零，`V-AC-WAVE2` 的"同一 Iced 窗口/交互/错误/生命周期"仍缺 81 页，与页级同量级 | 未做: 81 页真窗（取样口径需合同裁定）、任何排除、§8 扩写、分母调整；T-04/T-09 挂起 | **`UI-W2-AC` 未签发**（页级 84/107、真窗 3/84） | next: user（裁定 D-1097-26 立项/排除、其余 21 页归属、真窗取样口径）。
 
 2026-12-01 stage: goal | plan_id: PLAN-1097 | plan_revision: r35 | scope: D-1097-26 根因实测 + L2 设计（Design 69 r1） | outcome: blocked（等用户裁定） | 无代码改动 | 实测: `ACE_DUMP_MIR` 链 `ListNew(40)` → `DynPack(19)` → `ObjectNew` → `DynPack(20)` → `DynTake(ty=7)` → `Aggregate`，拒在最后一跳；两处根因＝resolver 的 `Object(Dyn)` 单元素型 ＋ 运行期 `DynType` 有限物化树 | 设计: Design 69（已登记 `00-intro.md`），A/B/C 三路线，建议 B 另立计划 | 裁定: 已问用户「立项 or 具名排除」，**未获答复**（不视为拒绝，未臆造偏好） | 合同事实: §8 现有边界不含递归记录，排除须扩写 §8（合同变更）；treeview/filetree 在已签发 W1 的 70 Widgets 分母内 | 未做: 排除、§8 扩写、任何分母调整；T-04/T-09 仍挂起 | **`UI-W2-AC` 未签发**（84/107） | next: user（裁定 D-1097-26 走立项还是排除）。
 
@@ -1691,4 +1693,28 @@ auto-lang 提交 `e3a29da70a`（`plan-1097-dev`）；auto-ui 无代码改动。
 - **另需注意**：treeview/filetree 都在已签发 `UI-W1-AV` 的 70 Widgets 分母内。若排除，
   是在 W2 层对 W1 已收页开例外——这一层语义要在裁定里说清。
 - **未做**：任何代码改动；T-04/T-09 仍按 r49 挂起。**`UI-W2-AC` 仍未签发**——107 分母尚有 23 页。
+
+### 2026-12-01 r79 · 真窗证据的量化缺口（V-AC-WAVE2 的第二半）
+
+无代码改动；本轮只做实测与量化，**不构成推进**（20/20 是 r28/r30 已记录结果的复确认）。
+
+- **复确认真窗套件**：`ace_node_desktop_ac` **20/20**（单线程，`ACE_NODE_DESKTOP_PREPARED_RUSTC`
+  与 prepared 运行时齐备后；未准备时 14 红全是 `PREPARATION_REQUIRED`，与 r28 记录一致）。
+  原始输出 `plan-artifacts/plan-1097/realwindow-1097-r79.log`。**注意这是既有证据的复跑**，
+  r28/r30 已登记 20/20，本轮没有新增覆盖。
+- **量化缺口（本轮唯一新事实）**：把真窗套件引用的页面与 WAVE2 的 84 个通过页对账——
+  - 套件只引用 4 个源：`001-helloworld`、`003-converter`、`ace-hello-minimal`、`ace-node-counter`；
+  - 其中 **003-converter 在 census 里是失败的**（`widget-view-unsupported`），且它的用例
+    **没有断言 `engine=ac`**——它读的是 AV 状态，不是 AC 机器码证据；
+  - 因此 84 个通过页里**只有 3 页**（001 / ace-hello-minimal / ace-node-counter）有真窗引用，
+    **81 页没有**。
+- **这意味着什么**：`V-AC-WAVE2` 的通过条件是"全 U 组和 Widgets 机器业务 **＋ 同一 Iced
+  窗口/交互/错误/生命周期**"。当前是**前半半成、后半只覆盖 3/84**。即使 107 分母清零，
+  真窗这一半仍需 81 页的窗口/交互/错误/生命周期证据——那是与页级构建**同等量级**的工作，
+  不是收尾动作。
+- **同时更正一处口径风险**：曾出现"003 在真窗测试里通过了包车道"的读法，实测该用例未断言
+  AC 引擎，不能据此把 003 记为通过；census 的失败判定是对的。
+- **未做**：81 页真窗证据（需先确定逐页真窗的取样口径：全部 107 页还是代表页集合——
+  这是合同层面的问题，需要用户裁定）；T-04/T-09 仍挂起。
+  **`UI-W2-AC` 仍未签发**：页级 84/107、真窗 3/84。
 
