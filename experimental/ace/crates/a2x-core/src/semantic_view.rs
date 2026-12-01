@@ -23,8 +23,8 @@
 //! cache keys must not move).
 
 use ace_core::hir;
-use ace_core::source::{http_ops, json_ops, widget_host_ops};
 use ace_core::source::SourceParts;
+use ace_core::source::{http_ops, json_ops, widget_host_ops};
 use ace_core::text_resources::TextResourcePlan;
 use ace_core::verify::{CheckedFunction, CheckedModule, ModuleGlobalsPlan};
 use std::collections::{BTreeMap, BTreeSet};
@@ -306,6 +306,9 @@ pub struct SemanticView<'a> {
     global_defs: Vec<(usize, String, bool)>,
     /// PLAN-981：绑定器钉进 CheckedModule 的全局事实（可变性/init 链）。
     globals_plan: Option<&'a ModuleGlobalsPlan>,
+    /// PLAN-1074: a component event program's text leaves interpolate
+    /// values with `TextDisplay`; the ordinary compute view stays narrow.
+    event_text_display: bool,
     /// PLAN-1107 T-02: the shared verified Python-operation facts (the py
     /// lane's front door pins them onto `CheckedModule`). Present only for
     /// modules compiled through the py lane; targets consume the facts and
@@ -323,25 +326,38 @@ impl<'a> SemanticView<'a> {
     /// since PLAN-902). `CheckedModule` construction is private to the
     /// verifier — a view can only be built over genuinely verified content.
     pub fn from_checked(checked: &'a CheckedModule) -> Result<Self, A2xReject> {
-        Self::from_checked_module(checked, false)
+        Self::from_checked_module(checked, false, false)
+    }
+
+    /// PLAN-1074 (W3): the component event-program view. Same admission as
+    /// `from_checked`, plus the `TextDisplay` leaf an f-string text leaf
+    /// carries (the AC lane already executes it; the A2R emitter lowers it).
+    pub fn from_checked_event_program(checked: &'a CheckedModule) -> Result<Self, A2xReject> {
+        Self::from_checked_module(checked, false, true)
     }
 
     /// Admit the checked expressions used by the AGE package fragment.
     pub fn from_checked_age_package(checked: &'a CheckedModule) -> Result<Self, A2xReject> {
         if checked.domain() == hir::HirDomain::Closures
-            && checked.required_capabilities().iter().any(|cap| cap == "av.aggregates/1")
+            && checked
+                .required_capabilities()
+                .iter()
+                .any(|cap| cap == "av.aggregates/1")
         {
-            return Self::from_checked_module(checked, true);
+            return Self::from_checked_module(checked, true, true);
         }
         if checked.domain() != hir::HirDomain::TextRecord {
-            return Err(A2xReject::domain("AGE package view requires checked text-record HIR"));
+            return Err(A2xReject::domain(
+                "AGE package view requires checked text-record HIR",
+            ));
         }
-        Self::from_checked_module(checked, true)
+        Self::from_checked_module(checked, true, true)
     }
 
     fn from_checked_module(
         checked: &'a CheckedModule,
         age_package: bool,
+        event_text_display: bool,
     ) -> Result<Self, A2xReject> {
         let domain = checked.domain();
         // PLAN-962: the aggregates surface binds under the closures domain
@@ -386,6 +402,7 @@ impl<'a> SemanticView<'a> {
             }
         }
         let view = SemanticView {
+            event_text_display,
             module,
             domain,
             profile,
@@ -508,6 +525,7 @@ impl<'a> SemanticView<'a> {
             .foreign_rows()
             .map(|rows| (rows, functions[0].body_index));
         let view = SemanticView {
+            event_text_display: false,
             module,
             domain,
             profile,
@@ -696,7 +714,10 @@ impl<'a> SemanticView<'a> {
     }
 
     pub fn def_name_for_diagnostic(&self, def_index: usize) -> Option<&str> {
-        self.module.defs.get(def_index).map(hir::Def::name_for_diagnostic)
+        self.module
+            .defs
+            .get(def_index)
+            .map(hir::Def::name_for_diagnostic)
     }
 
     /// The signature-only external owning `def_index`, if any.
@@ -773,16 +794,22 @@ impl<'a> SemanticView<'a> {
     }
 
     pub fn age_widget_http_op(&self, def_index: usize) -> Option<&'static http_ops::HttpSourceOp> {
-        self.age_package.then(|| widget_http_op(self.module, def_index)).flatten()
+        self.age_package
+            .then(|| widget_http_op(self.module, def_index))
+            .flatten()
     }
 
     pub fn is_age_widget_uuid(&self, def_index: usize) -> bool {
-        self.age_package && matches!(self.module.defs.get(def_index).map(|def| &def.kind),
+        self.age_package
+            && matches!(self.module.defs.get(def_index).map(|def| &def.kind),
             Some(hir::DefKind::Intrinsic { symbol, .. })
                 if symbol == ace_core::source::age_package::WIDGET_UUID_SYMBOL)
     }
 
-    pub fn age_widget_host_op(&self, def_index: usize) -> Option<&'static widget_host_ops::WidgetHostOp> {
+    pub fn age_widget_host_op(
+        &self,
+        def_index: usize,
+    ) -> Option<&'static widget_host_ops::WidgetHostOp> {
         if !self.age_package {
             return None;
         }
@@ -1038,8 +1065,7 @@ impl<'a> SemanticView<'a> {
             )));
         }
         if f.result != Ty::I32
-            && !(allow_unit
-                && matches!(f.result, Ty::Unit | Ty::Dyn | Ty::Str | Ty::StrOwned))
+            && !(allow_unit && matches!(f.result, Ty::Unit | Ty::Dyn | Ty::Str | Ty::StrOwned))
         {
             return Err(A2xReject::entry(format!(
                 "entry `{}` must result in i32 (found {})",
@@ -1339,7 +1365,8 @@ impl<'a> SemanticView<'a> {
                 // PLAN-904: the collections node surface.
                 if let Some(family) = self.text_record_family(self.domain) {
                     if kind_in_family(other, family)
-                        || (self.age_package && matches!(other, hir::ExprKind::TextDisplay { .. }))
+                        || ((self.age_package || self.event_text_display)
+                            && matches!(other, hir::ExprKind::TextDisplay { .. }))
                     {
                         return Ok(());
                     }
@@ -1896,7 +1923,11 @@ fn collect_trace_defs(
         if let hir::DefKind::Intrinsic { symbol, .. } = &def.kind {
             use ace_core::source::age_package::{WIDGET_UUID_CAPABILITY, WIDGET_UUID_SYMBOL};
             if age_package && symbol == WIDGET_UUID_SYMBOL {
-                if !bundle.requires.iter().any(|capability| capability == WIDGET_UUID_CAPABILITY) {
+                if !bundle
+                    .requires
+                    .iter()
+                    .any(|capability| capability == WIDGET_UUID_CAPABILITY)
+                {
                     return Err(A2xReject::unauthorized_intrinsic(format!(
                         "Widget identity intrinsic `{symbol}` requires `{WIDGET_UUID_CAPABILITY}`",
                     )));
@@ -1904,10 +1935,14 @@ fn collect_trace_defs(
                 continue;
             }
             if age_package && http_ops::is_widget_http_symbol(symbol) {
-                for required in std::iter::once(http_ops::HTTP_CAPABILITY)
-                    .chain(http_ops::is_get_json_symbol(symbol).then_some(json_ops::JSON_CAPABILITY))
-                {
-                    if !bundle.requires.iter().any(|capability| capability == required) {
+                for required in std::iter::once(http_ops::HTTP_CAPABILITY).chain(
+                    http_ops::is_get_json_symbol(symbol).then_some(json_ops::JSON_CAPABILITY),
+                ) {
+                    if !bundle
+                        .requires
+                        .iter()
+                        .any(|capability| capability == required)
+                    {
                         return Err(A2xReject::unauthorized_intrinsic(format!(
                             "HTTP intrinsic `{symbol}` requires `{required}`",
                         )));
@@ -1916,18 +1951,28 @@ fn collect_trace_defs(
                 continue;
             }
             if age_package && json_ops::by_symbol(symbol).is_some() {
-                if !bundle.requires.iter().any(|capability| capability == json_ops::JSON_CAPABILITY) {
+                if !bundle
+                    .requires
+                    .iter()
+                    .any(|capability| capability == json_ops::JSON_CAPABILITY)
+                {
                     return Err(A2xReject::unauthorized_intrinsic(format!(
-                        "JSON intrinsic `{symbol}` requires `{}`", json_ops::JSON_CAPABILITY,
+                        "JSON intrinsic `{symbol}` requires `{}`",
+                        json_ops::JSON_CAPABILITY,
                     )));
                 }
                 continue;
             }
             if age_package {
                 if let Some(op) = widget_host_ops::by_symbol(symbol) {
-                    if !bundle.requires.iter().any(|capability| capability == op.capability) {
+                    if !bundle
+                        .requires
+                        .iter()
+                        .any(|capability| capability == op.capability)
+                    {
                         return Err(A2xReject::unauthorized_intrinsic(format!(
-                            "Widget host intrinsic `{symbol}` requires `{}`", op.capability,
+                            "Widget host intrinsic `{symbol}` requires `{}`",
+                            op.capability,
                         )));
                     }
                     continue;
@@ -1974,8 +2019,7 @@ fn collect_trace_defs(
             // lowers them onto the runtime text helpers.
             if matches!(
                 symbol.as_str(),
-                "__ace_text_find" | "__ace_text_trim" | "__ace_text_trim_len"
-                    | "__ace_text_upper"
+                "__ace_text_find" | "__ace_text_trim" | "__ace_text_trim_len" | "__ace_text_upper"
             ) {
                 trace_defs.push((def_index, "hir.text.scan"));
                 continue;
@@ -1999,7 +2043,14 @@ fn collect_trace_defs(
             trace_defs.push((def_index, sym));
         }
     }
-    Ok((trace_defs, platform_defs, sched_defs, global_defs, gfx_defs, py_defs))
+    Ok((
+        trace_defs,
+        platform_defs,
+        sched_defs,
+        global_defs,
+        gfx_defs,
+        py_defs,
+    ))
 }
 
 fn fn_sig(module: &hir::Module, ty: hir::TypeId) -> Result<&hir::FnSig, A2xReject> {
@@ -2129,6 +2180,7 @@ fn kind_name(k: &hir::ExprKind) -> &'static str {
         hir::ExprKind::TextLenBytes { .. } => "TextLenBytes",
         hir::ExprKind::TextCharAt { .. } => "TextCharAt",
         hir::ExprKind::TextSlice { .. } => "TextSlice",
+        hir::ExprKind::TextDisplay { .. } => "TextDisplay",
         hir::ExprKind::TextConcat { .. } => "TextConcat",
         hir::ExprKind::TextClone { .. } => "TextClone",
         hir::ExprKind::ClosureClone { .. } => "ClosureClone",

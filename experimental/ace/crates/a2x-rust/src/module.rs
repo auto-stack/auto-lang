@@ -25,7 +25,7 @@
 //! D-981-MODULE-GLOBAL-A2R). Payloads beyond a single `int` are refused with
 //! `a2r.module.payload`; no payload is silently dropped.
 
-use ace_a2x_core::{A2xReject, SemanticView};
+use ace_a2x_core::{A2xReject, SemanticView, Ty};
 use ace_core::source::age_component::ComponentEventProgram;
 
 use crate::lower::{lower_functions, rust_fn_name};
@@ -45,8 +45,11 @@ pub struct ModuleEntry {
     pub msg: Option<String>,
     /// Source type spellings of the payload (empty for unit messages).
     pub payload: Vec<String>,
-    /// C-frame parameter carriers (`i32` in this slice).
+    /// C-frame parameter carriers (`i32` / `i64` words).
     pub params: Vec<String>,
+    /// The lowered function's parameter types (the wrapper's conversion
+    /// source; not serialized).
+    pub param_tys: Vec<Ty>,
     pub result: Vec<String>,
     /// Text leaves: the thunk export the host actually calls.
     pub thunk: Option<String>,
@@ -98,12 +101,16 @@ fn reject(code: &'static str, detail: impl Into<String>) -> A2xReject {
     A2xReject::new(code, detail.into())
 }
 
+fn is_str_spelling(spelling: &str) -> bool {
+    matches!(spelling, "str" | "Str" | "text")
+}
+
 fn cell_width(spelling: &str) -> Option<u32> {
     match spelling {
         "bool" => Some(1),
         "int" | "i32" | "u32" | "i8" | "u8" | "char" | "float" | "f32" => Some(4),
         "i64" | "u64" | "double" | "f64" => Some(8),
-        "str" => Some(16),
+        "str" | "Str" | "text" => Some(16),
         _ => None,
     }
 }
@@ -121,10 +128,22 @@ fn getter_expr(spelling: &str, static_name: &str) -> Option<String> {
     Some(value)
 }
 
-fn scalar_param(spelling: &str) -> Option<&'static str> {
-    match spelling {
-        "int" | "i32" => Some("i32"),
+fn param_carriers(ty: Ty) -> Option<Vec<&'static str>> {
+    match ty {
+        Ty::I32 | Ty::I8 | Ty::U8 | Ty::U32 | Ty::Bool | Ty::Char | Ty::F32 => Some(vec!["i32"]),
+        Ty::I64 | Ty::U64 | Ty::F64 => Some(vec!["i64"]),
+        Ty::Str => Some(vec!["i64", "i32"]),
         _ => None,
+    }
+}
+
+fn payload_name(ty: Ty) -> &'static str {
+    match ty {
+        Ty::Bool => "bool",
+        Ty::F32 => "float",
+        Ty::F64 => "double",
+        Ty::Str => "str",
+        _ => "int",
     }
 }
 
@@ -137,7 +156,7 @@ pub fn assemble_event_program_module(
     source_sha256: &str,
     input_hash: &str,
 ) -> Result<EventModuleSource, A2xReject> {
-    let view = SemanticView::from_checked(&program.checked)?;
+    let view = SemanticView::from_checked_event_program(&program.checked)?;
     let lowered = lower_functions(&view)?;
 
     let mut cells = Vec::with_capacity(program.cell_names.len());
@@ -161,12 +180,12 @@ pub fn assemble_event_program_module(
             name: spelling.0.clone(),
             spelling: spelling.1.clone(),
             width,
-            symbol: if spelling.1 == "str" {
+            symbol: if is_str_spelling(&spelling.1) {
                 format!("a2r.str.{ordinal}.v1")
             } else {
                 format!("a2r.cell.{ordinal}.v1")
             },
-            str_cell: spelling.1 == "str",
+            str_cell: is_str_spelling(&spelling.1),
         });
     }
 
@@ -192,6 +211,7 @@ pub fn assemble_event_program_module(
         msg: None,
         payload: Vec::new(),
         params: Vec::new(),
+        param_tys: Vec::new(),
         result: vec!["i32".to_string()],
         thunk: None,
     });
@@ -218,30 +238,39 @@ pub fn assemble_event_program_module(
         msg: None,
         payload: seed_fields.iter().map(|f| f.1.clone()).collect(),
         params: seed_params.clone(),
+        param_tys: Vec::new(),
         result: vec!["i32".to_string()],
         thunk: None,
     });
 
     let mut next_ordinal = 2u32;
     for handler in &program.handlers {
+        let rust_name = rust_fn_name(&handler.fn_name);
+        let func = lowered.functions.iter().find(|f| f.name == rust_name);
+        let param_tys: Vec<Ty> = func
+            .map(|f| f.params.iter().map(|p| p.ty).collect())
+            .unwrap_or_default();
         let mut params = Vec::new();
-        for ty in &handler.payload {
-            let carrier = scalar_param(ty).ok_or_else(|| {
+        let mut payload = Vec::new();
+        for ty in &param_tys {
+            let carriers = param_carriers(*ty).ok_or_else(|| {
                 reject(
                     "a2r.module.payload",
                     format!(
-                        "handler `{}` carries `{ty}` — this slice crosses `int` payloads only",
-                        handler.msg
+                        "handler `{}` parameter type `{}` is not supported by the A2R call frames",
+                        handler.msg,
+                        ty.as_str()
                     ),
                 )
             })?;
-            params.push(carrier.to_string());
+            params.extend(carriers.iter().map(|c| c.to_string()));
+            payload.push(payload_name(*ty).to_string());
         }
         if params.len() > 3 {
             return Err(reject(
                 "a2r.module.payload",
                 format!(
-                    "handler `{}` takes {} values; the A2R call frames carry at most three words",
+                    "handler `{}` takes {} call words; the A2R call frames carry at most three",
                     handler.msg,
                     params.len()
                 ),
@@ -253,8 +282,9 @@ pub fn assemble_event_program_module(
             def_id: handler.def_id.clone(),
             kind: ModuleEntryKind::Handler,
             msg: Some(handler.msg.clone()),
-            payload: handler.payload.clone(),
+            payload,
             params,
+            param_tys,
             result: vec!["i32".to_string()],
             thunk: None,
         });
@@ -273,6 +303,7 @@ pub fn assemble_event_program_module(
             msg: None,
             payload: Vec::new(),
             params: vec!["i64".to_string(), "i32".to_string()],
+            param_tys: Vec::new(),
             result: vec!["i32".to_string()],
             thunk: Some(format!("a2r.text.{next_ordinal}.v1")),
         });
@@ -362,7 +393,7 @@ fn seed_spec(name: &str, ty: &str) -> Result<SeedSpec, A2xReject> {
             carriers: vec!["i32"],
             convert: "(p != 0)".to_string(),
         }),
-        "str" => Ok(SeedSpec {
+        "str" | "Str" | "text" => Ok(SeedSpec {
             carriers: vec!["i64", "i32"],
             convert: "str_arg".to_string(),
         }),
@@ -413,25 +444,90 @@ fn seed_wrapper(name: &str, specs: &[SeedSpec]) -> String {
 }
 
 fn handler_wrapper(name: &str, entry: &ModuleEntry) -> String {
-    let args: String = entry
-        .params
-        .iter()
-        .enumerate()
-        .map(|(i, ty)| format!("p{i}: {ty}"))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let call_args: String = (0..entry.params.len())
-        .map(|i| format!("p{i}"))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let call = if entry.params.is_empty() {
-        format!("{name}()")
+    let mut params = Vec::new();
+    let mut args = Vec::new();
+    let mut bindings = Vec::new();
+    for (index, ty) in entry.param_tys.iter().enumerate() {
+        match ty {
+            Ty::I32 => {
+                params.push(format!("p{index}: i32"));
+                args.push(format!("p{index}"));
+            }
+            Ty::I8 => {
+                params.push(format!("p{index}: i32"));
+                args.push(format!("p{index} as i8"));
+            }
+            Ty::U8 => {
+                params.push(format!("p{index}: i32"));
+                args.push(format!("p{index} as u8"));
+            }
+            Ty::U32 => {
+                params.push(format!("p{index}: i32"));
+                args.push(format!("p{index} as u32"));
+            }
+            Ty::Bool => {
+                params.push(format!("p{index}: i32"));
+                args.push(format!("p{index} != 0"));
+            }
+            Ty::Char => {
+                params.push(format!("p{index}: i32"));
+                args.push(format!("char::from_u32(p{index} as u32).unwrap_or(' ')"));
+            }
+            Ty::F32 => {
+                params.push(format!("p{index}: i32"));
+                args.push(format!("f32::from_bits(p{index} as u32)"));
+            }
+            Ty::F64 => {
+                params.push(format!("p{index}: i64"));
+                args.push(format!("f64::from_bits(p{index} as u64)"));
+            }
+            Ty::I64 => {
+                params.push(format!("p{index}: i64"));
+                args.push(format!("p{index}"));
+            }
+            Ty::U64 => {
+                params.push(format!("p{index}: i64"));
+                args.push(format!("p{index} as u64"));
+            }
+            Ty::Str => {
+                params.push(format!("ptr{index}: i64"));
+                params.push(format!("len{index}: i32"));
+                bindings.push(format!(
+                    "    let s{index}: &str = unsafe {{ std::str::from_utf8_unchecked(std::slice::from_raw_parts(ptr{index} as *const u8, len{index} as usize)) }};"
+                ));
+                args.push(format!("s{index}"));
+            }
+            other => {
+                params.push(format!("p{index}: i32"));
+                args.push(format!("p{index}"));
+                let _ = other;
+            }
+        }
+    }
+    let binding_text = if bindings.is_empty() {
+        String::new()
     } else {
-        format!("{name}({call_args})")
+        format!(
+            "{}
+",
+            bindings.join(
+                "
+"
+            )
+        )
     };
     format!(
-        "#[export_name = \"{}\"]\npub extern \"C\" fn a2r_call_{}({args}) -> i32 {{\n    match {call} {{ Ok(_) => 0, Err(_) => -1 }}\n}}\n\n",
-        entry.symbol, entry.ordinal
+        "#[export_name = \"{}\"]
+pub extern \"C\" fn a2r_call_{}({}) -> i32 {{
+{}    match {name}({}) {{ Ok(_) => 0, Err(_) => -1 }}
+}}
+
+",
+        entry.symbol,
+        entry.ordinal,
+        params.join(", "),
+        binding_text,
+        args.join(", ")
     )
 }
 
