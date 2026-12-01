@@ -61,7 +61,7 @@ r2 合同的显式可选 provider 道由 AV/Rust 标准库的 `tls` 层承接
 | 证据 | 同一源码在三端回环写 5 读 5、`close` 0、二次 `close` `-6`，`value:6` | `io_seam_1147`、`same_1147` |
 | HTTP 文件事务 | 共享纯 Auto `std.httpwire`（头/状态/Content-Length/chunked/Content-Range/If-Range）+ `std.httpfile`（GET→同目录 staging→原子发布；206 续传；chunked 与 EOF 分帧；流式上传）+ `std.http`（C-01…C-04 兼容入口）；AV/A2R/A2PY 全链，AC 网络体待裁定 | `ace-byte-stream-io.md`、`httpfile_1147` |
 | 计费 | 传输实例预算的 net 侧按**请求量**记账（保守，D-1147-02）；Auto 层收据把请求头/响应头/响应体/载荷分开计数 | 同上 |
-| 边界 | AC 普通车道网络体待 `ws2_32` 导入审计裁定；取消/超时在 Auto 层不可区分（A/B/C 裁定未决）；HTTP 切片不跟随重定向、无 TLS/代理/连接池；URL 只接受 `http://` ASCII host | 同上 §8 |
+| 边界 | AC 普通车道网络体待显式授权路由的 WinSock 导入审计与真实 PE 验证（D-1147-04）；调用方期限与发布事务取消待实现（D-1147-03）；HTTP 切片不跟随重定向、无 TLS/代理/连接池；URL 只接受 `http://` ASCII host | 同上 §8 |
 
 ## 边界(具名开放项,非静默)
 

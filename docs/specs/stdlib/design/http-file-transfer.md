@@ -117,7 +117,7 @@ If-Range/416/12MiB/chunked/队列饱和回基线）+ VM 腿（plan727_http_trans
 [PLAN-954](../../../plans/archive/954-batch-fixture-path-and-readiness.md) 的 Windows 路径验证由
 [ACE 网络标准库](../../ace-migration/m2-stdlib-network.md)的文件传输用例接替。
 **2026-12-01 已接替（PLAN-1147 T-09/T-10）**：四项义务各有新入口与真实文件/报文结果，
-AV/A2R/A2PY 三端真跑；AC 端网络体待 `ws2_32` 导入审计裁定（文件正控已在授权普通车道交付）。
+AV/A2R/A2PY 三端真跑。AC 文件正控已在授权普通车道交付，网络体待显式网络授权路由的 WinSock 导入审计及真实 PE 验证（D-1147-04）。
 完整字节流合同见 [ace-byte-stream-io](ace-byte-stream-io.md)，兼容入口见其 §6。
 
 | 旧测试义务 | ACE 接替用例应观察的结果 |
