@@ -6203,6 +6203,8 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 
 ## D-1097-11 — future/调度面在 AC 事件车道不可承载（OPEN，2026-11-30 PLAN-1097 T-03b 最小复现）
 
+- **AC W2 转出（2026-12-01 r58，用户裁定「全部转出、按现状结项」）**：015/019/022/023 四页自 AC W2 分母转出至本债务的后续计划；§8 已载明为具名边界。不计 PASS、不充红；交付时按原 W1 行在 AC 入口复验后回补。
+
 - **现象**：022-kanban `expected list, found future`；031-image `future.clone` 未实现。
 - **r66 追加（2026-11-30）**：019-video-app（7 处 `expected list, found future`）与
   023-realworld（20 处 `expected list/record, found future`）在导航语言面解除后（D-1097-10）
@@ -6474,10 +6476,20 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
     各自转入真实下一阻塞：**018 → store 裸 `[]`（D-1097-27）**；
     **041 → `packages/dock-layout` 的 `use auto.json`（B 层）**。
     → 修复是**必要的，不是充分的**。
-  - **仍未关闭**：018 待 D-1097-27；041 待 B 层（且其 W1 收据因源漂移已陈旧）；
-    020/030 待 B 层。四页仍不计 PASS——**`UI-W2-AC` 不得签发**。
+  - **AC W2 转出（2026-12-01 r58，用户裁定「全部转出、按现状结项」）**：四页全部转出——
+    018 → D-1097-27（store 投影）；041 → PLAN-1172（`auto.*` B 层，且其 W1 收据因源漂移
+    已陈旧，需 985 核对）；020/030 → PLAN-1172。§8 已载明为具名边界。不计 PASS、不充红。
+
+## D-1097-28 — 视图内事件绑定 / view-escape / move-required / `clone` on future（003/005/026/029/031-image；**AC W2 转出 2026-12-01 r58**）
+
+- **现象**（WAVE2 逐页首错）：003/005 = `source.age.widget-view-unsupported: cannot execute this event binding in a widget view`（`oninput: () => { … }` 内联事件 lambda）；026 = `source.view-escape` ＋ `source.move-required`；029 = `source.move-required`×3；031-image = `no builtin method clone on receiver type future`。
+- **归口**：组件前门能力面——视图内事件绑定的执行面、借用视图的 whole-element 读、以及 `future` 接收者上的方法（与 D-1097-11 相邻）。本计划内不可修；需新计划。
+- **AC W2 转出（2026-12-01 r58，用户裁定「全部转出、按现状结项」）**：五页自 AC W2 分母转出；`native-instance-state.md` §8 已载明为具名边界。不计 PASS、不充红；交付时按原 W1 行在 AC 入口复验后回补。
+- **关闭条件**：五页在 AC 入口越过各自首错；有定向用例（视图内 lambda 派发、借用 whole-element 读、future 接收者方法）。
 
 ## D-1097-24 — 状态根不接受 `dyn` 元素的状态 cell（028 当前首错；OPEN，2026-12-01 PLAN-1097 r76）
+
+- **AC W2 转出（2026-12-01 r58）**：028 自 AC W2 分母转出至 dyn 值型后续计划；§8 已载明。不计 PASS、不充红。
 
 - **现象**：028-launcher 在 D-1097-15 缺口 2 关闭后，首错变为
   `state cell `ranked` has `dyn` elements; the host value model carries scalar/str/record list elements only`
@@ -6491,6 +6503,8 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **关闭条件**：028 越过该拒绝并在 WAVE2 里转绿（或按合同具名排除并记录理由）；有定向用例。
 
 ## D-1097-27 — store 的裸 `[]` 与 `?T` model 字段被 store 投影拒（017/021；OPEN，2026-12-01 PLAN-1097 r39，r40 更正归因）
+
+- **AC W2 转出（2026-12-01 r58）**：017/021/018 三页自 AC W2 分母转出至本债务的后续计划；§8 已载明。018 在 r56 GAP-A 修复后转入本条。
 
 - **现象**（完整首错，此前 census 只截到前半句）：
   - **017-chat**：`source.age.component-unsupported: … field `st_contacts` is `[]``
@@ -6510,6 +6524,8 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **关闭条件**：017/021 越过该拒并复验（017 还需 B 层），或按合同具名排除并记录理由；有定向用例。
 
 ## D-1097-25 — `native text display requires an integer input`（031-paint 当前首错；OPEN，2026-12-01 PLAN-1097 r76）
+
+- **AC W2 转出（2026-12-01 r58）**：031-paint 自 AC W2 分母转出至 dyn 值型后续计划；§8 已载明。不计 PASS、不充红。
 
 - **现象**：031-paint 在 D-1097-15 缺口 2 关闭后，首错变为
   `mn.backend.lowering: d___age_ev_on_PaintHit: native text display requires an integer input`

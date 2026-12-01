@@ -112,6 +112,22 @@ Win64 整数槽同形，state + 7 字）。`Tick` 由宿主泵派发（`.Tick` +
   根因实测与三条候选路线（A 对象值域改声明型 / B `DynType` 句柄节点 / C 状态根 record-cell 镜像）
   见 [Design 69](../../design/69-age-object-value-domain-and-recursive-records.md)；
   后续如需支持应按 Design 69 另立计划，不在此扩写。
+- **AC W2 的其余 20 页按能力面转出**（2026-12-01 PLAN-1097 r58 用户裁定「全部转出、按现状结项」）：
+  下列五类在 WAVE2 census（107 输入，合同分母 104）里**未通过且本计划内不可修**，
+  自 AC W2 分母转出至各自后续计划，不计 PASS、不充红；每类的首错与根因实测见 PLAN-1097 r53–r57。
+
+  | 能力面 | 页 | 首错（实测） | 去向 |
+  |---|---|---|---|
+  | `auto.*` 后端会话命名空间（B 层宿主态） | 020/030/025/032/027/code-editor/041 | `http.client/1 outside the native surface`、`unknown module auto`、`auto.widget.editor.cursor-line.v1` | PLAN-1172（已立项） |
+  | `future` 值（await 桥） | 015/019/022/023 | `expected list/record, found future` | D-1097-11，需新计划 |
+  | store 投影的裸 `[]` / `?T` | 017/021/018 | `field st_contacts is []`、`field st_current is ?Article`、`field st_books is []` | D-1097-27，需新计划 |
+  | `dyn` 元素的状态根值型 / `Dyn` 进文本叶 | 028/031-paint | `state cell ranked has dyn elements`、`native text display requires an integer input` | D-1097-24/25，需新计划 |
+  | 视图内事件 / view-escape / move-required / `clone` on future | 003/005/026/029/031-image | `widget-view-unsupported`、`source.view-escape`、`source.move-required`、`no builtin method clone on receiver future` | 组件前门，需新计划 |
+
+  **边界语义**：这 20 页在已签发 `UI-W1-AV` 的分母内（W1 走 AV 入口已收），
+  但在 **AC 入口**上落在上述能力面外。AC W2 收据的分母据此为
+  **104 = 82 通 ＋ 2 合同排除（treeview/filetree，上一条）＋ 20 转出**。
+  任一面后续交付时，须按原 W1 行在 AC 入口复验后回补，不自动计 PASS。
 - 宿主 `state_mode: module` 路径在本计划后失去自动化覆盖（固定组用例全走根模式）。
 - List 写回"释放恰一次"未以运行时计数器直接断言（epoch 队列 + 回滚/重写用例间接覆盖；D-1167-09）。
 - 所有权计数（`invalid_frees`/`live_bytes`）只在非门禁探针的 stderr 轨迹里；门禁用例断言值与隔离，
