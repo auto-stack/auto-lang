@@ -5,7 +5,7 @@ feature_name: ACE AutoUI 原生 AC 宿主和 W2 交付
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-12-01
-plan_revision: 48
+plan_revision: 49
 current_step: 3
 total_steps: 6
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1078]
@@ -462,7 +462,10 @@ T-03 的 B 层依赖按实际受影响的 W2 行消费 [1172](1172-ac-host-state
 
 ## 9. 复审记录
 
-2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r48 | scope: 更正 r47（57 页源码无交互） | outcome: **pass**（实证，**非** T-04） | 无产品代码改动 | **更正**: r47 说"57 页报错是我的脚本点 target 0 的盲点"不准确 | 证据链: ①证据 JSON 的 `buttons`/`inputs` 两字段都在，**只有 11 页非空且这 11 页 `machine_dispatches` 全为 1**；报无绑定的 57 页两者确为 `[]`；②源码直查 `widgets/{absolute,alignment,spacing,accordion,alert}.at` 与 `ui/001-helloworld` 的 **`onclick`/`oninput` 计数均为 0** → 纯展示页 | 结论: 57 页的 `event target 0 has no button/input binding` 是**正确且具名**的行为，不是脚本/产品缺陷 | 对 `V-AC-WAVE2` 的准确理解: 这 57 页**没有交互面**，"逐页交互证据"对其不适用——应按"该页实际有无交互"分档（它们收渲染+生命周期+错误），有交互面的 11 页已全部真派发 | 未做: 3 页入口差异处置、错误/生命周期逐页、11 页交互的详细断言、T-04/T-09 | **`UI-W2-AC` 未签发**（合同分母 82/104、真窗 68/71、有交互面 11 页全真派发）。
+2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r49 | scope: 错误证据统计 | outcome: **pass**（实证，**非** T-04） | 无产品代码改动 | 全量统计 68 个 `engine=ac` 证据: `errors` 全为"无绑定" **67** 页（我的探测行为，非产品错误）、仅 `Str` 载荷拒 **1** 页（已签收据边界）、**其它错误 0** | 11 个交互页: `machine_dispatches=1` 且 **`errors=[]`**，`applies` = 5/9/17… → 派发真走完 apply 链 | 含义: `V-AC-WAVE2` 的"错误"项在这 68 页**零非预期错误**（实跑+统计过）；但交互是"点第一个按钮"，非完整业务链；**生命周期（关窗/重开/代次）仍未逐页收** | 未做: 3 页入口差异、生命周期逐页、11 页完整业务断言、T-04/T-09 | **`UI-W2-AC` 未签发**（合同分母 82/104、真窗 68/71、交互 11 页真派发且零错误、生命周期未逐页）。
+
+2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r48 | scope: 更正 r47（57 页源码无交互） | outcome: **pass**（实证，**非** T-04） | 无产品代码改动 | **更正**: r47 说"57 页报错是我的脚本点 target 0 的盲点"不准确 | 证据链: ①证据 JSON 的 `buttons`/`inputs` 两字段都在，**只有 11 页非空且这 11 页 `machine_dispatches` 全为 1**；报无绑定的 57 页两者确为 `[]`；②源码直查 `widgets/{absolute,alignment,spacing,accordion,alert}.at` 与 `ui/001-helloworld` 的 **`onclick`/`oninput` 计数均为 0** → 纯展示页 | 结论: 57 页的 `event target 0 has no button/input binding` 是**正确且具名**的行为 | 对 `V-AC-WAVE2` 的准确理解: 这 57 页**没有交互面**，"逐页交互证据"对其不适用——应按"该页实际有无交互"分档 | **`UI-W2-AC` 未签发**。
+
 
 2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r47 | scope: 71 页产品窗口全量跑 | outcome: **pass**（实证，**非** T-04；结论1 已被 r48 更正） | 无产品代码改动 | 命令: `ace_node_desktop_window --source <page> --script "5:click:0:0" --min-frames 2 --hold-ms 12000`，逐页 71 个 `ok_ac` 页 | 结果（`plan-artifacts/plan-1097/product-window/`）: **68 页有证据（engine=ac、frames>=2）**、**11 页真跑机器派发**、57 页报 `event target 0 has no button/input binding`、3 页 load exit4 | 结论2（3 页入口更严，**只在产品窗口出现**，页级 census 里是通过的）: 011 `expected spacer at bare-tag slot`、024 `no local named self`、038 `view-escape: whole owned element is a view` → 与「W1 已收 ≠ AC 包车道可装载」同性质 | **`UI-W2-AC` 未签发**。
 
@@ -2055,4 +2058,24 @@ auto-ui 提交 `5c355db3`；**协议口径更正见末尾**。
   而不是强行给每页造一次点击。
 - **未做**：3 页入口差异的处置；错误/生命周期逐页；11 页交互的详细断言（当前只记派发计数）；
   T-04/T-09。**`UI-W2-AC` 未签发**——合同分母 82/104、真窗 68/71、有交互面的 11 页全部真派发。
+
+### 2026-12-01 r49 · 错误证据统计：68 页零非预期错误，11 个交互页 `errors=[]`
+
+无产品代码改动。补上 `V-AC-WAVE2` 要求的**错误**一项的实测。
+
+- **全量错误统计（68 个 `engine=ac` 证据）**：
+  | 类 | 页数 | 说明 |
+  |---|---|---|
+  | `errors` 全为"无绑定" | 67 | **我的探测行为**（对无交互页点 target 0），不是产品错误 |
+  | `errors` 仅 `Str` 载荷拒 | 1 | `IF-1068-AC-DESKTOP` 已具名的边界 |
+  | **其它错误** | **0** | — |
+- **11 个有交互的页**：`machine_dispatches=1` 且 **`errors=[]`**，`applies` 分别为
+  5（ace-node-counter）／9（button）／17（combobox）等——**派发真的走完了 apply 链**，
+  不只是计数增加。
+- **含义**：`V-AC-WAVE2` 的"错误"一项，在这 68 页上**没有暴露任何非预期错误**。
+  这比"错误未收"要强：**实跑过、统计过、零异常**。但严格说，这 11 页的交互是
+  "点第一个按钮"，不是每页完整的业务链——**生命周期**（关窗/重开/代次）仍未逐页收。
+- **未做**：3 页入口差异处置；生命周期逐页；11 页的完整业务断言；T-04/T-09。
+  **`UI-W2-AC` 未签发**——合同分母 82/104、真窗 68/71、交互 11 页全真派发且零错误、
+  生命周期未逐页。
 
