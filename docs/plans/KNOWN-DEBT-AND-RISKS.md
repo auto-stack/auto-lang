@@ -6329,7 +6329,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   **D-1097-26**。`cargo t ace-native` 438/415/23（红集＝基线）。
   (b) 根内记录 cell 的嵌套列表叶仍 OPEN，未在本层触及。
 
-## D-1097-26 — 递归记录（经 `List` 自引用）不在 Dyn 可擦除闭包内（treeview/filetree 当前首错；OPEN，2026-12-01 PLAN-1097 r77）
+## D-1097-26 — 递归记录（经 `List` 自引用）不在 Dyn 可擦除闭包内（**已关闭 2026-12-01 r55：合同具名排除**）
 
 - **现象**：treeview/filetree 在 D-1097-16 构造层关闭后，首错变为
   `mir.dyn.whitelist: DYN_TAKE type operand 7 is outside the erasable closure`
@@ -6363,6 +6363,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   §8** 把"递归记录经容器"写成具名边界（合同变更），不能只援引既有条款。
 - **关闭条件**：treeview/filetree 越过该拒并在 WAVE2 转绿（或按合同具名排除并记录理由，
   且 §8 已扩写）；有定向用例（一个经 List 自引用的记录，构造+读取均成立）。
+- **关闭记录（2026-12-01 r55，用户裁定「扩写 §8 后排除」）**：`native-instance-state.md` §8 已新增条目「**经容器自引用的递归记录仍无 Dyn 承载**」，写明形状（`TreeNode { … children List<TreeNode> }`）、根因（`DynType` 有限物化树 ＋ `dyn_whitelisted` 路径环检测拒回边）、影响面（treeview/filetree，均在已签发 `UI-W1-AV` 的 70 Widgets 分母内）与排除性质（**AC W2 合同具名排除，不计 PASS**，与 D-1097-14 同族）。三条候选路线与取舍留在 Design 69，后续如需支持按该设计另立计划。treeview/filetree 在 104 分母内转为例外，不再计为未通过；关闭条件以「按合同具名排除并记录理由，且 §8 已扩写」一支满足。
 
 ## D-1097-17 — 状态根延迟释放队列的容量估计按槽计数，回收的文本局部会超出（OPEN，2026-11-30 PLAN-1097 T-03b）
 
