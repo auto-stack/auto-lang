@@ -50,18 +50,18 @@ r2 合同的显式可选 provider 道由 AV/Rust 标准库的 `tls` 层承接
 | 部署依赖 | provider DLL 的真实 PE 导入(12 个系统库:advapi32、api-ms-win-core-synch-l1-2-0、api-ms-win-crt-{heap,runtime,string}-l1-1-0、bcrypt、bcryptprimitives、crypt32、kernel32、ntdll、vcruntime140、ws2_32)由 SDK 打包记为 `system-lib` 运行依赖;`trust system` 读取当前用户的 ROOT 证书库,经 Crypt32——已是上述 12 个静态导入之一;单元不引用任何 SSPI 接口(TLS 由 rustls 完成)。运行期 Windows 仍会按需映射若干操作系统自带的辅助库(getaddrinfo 侧的 mswsock/DNSAPI/NSI/rasadhlp/fwpuclnt/DSPARSE/IPHLPAPI,`trust system` 侧另有 MSASN1;panic 回溯路径另有 dbghelp),均无需随 SDK 声明或分发。12 个库中 vcruntime140.dll 属 VC++ 运行库而非操作系统组件,目标机须已安装 | `tls_project_1123` |
 | 分发 | 普通工程 build→run→SDK pack→重定位→删除开发缓存→自迁出 SDK 运行,同一退出码;对端记录两次(各直连+隧道)请求与两次 CONNECT | `tls_project_1123::p1123_tls_project_builds_runs_and_sdk_relocates_from_the_prepared_closure` |
 
-## ACE 字节流切片：A2R/A2PY TCP 端口与 HTTP 文件事务（PLAN-1147，2026-12-01）
+## ACE 字节流切片：四端 TCP 端口、普通 AC WinSock 审计与 HTTP 文件事务（PLAN-1147 + PLAN-1180）
 
-同一 `platform.net/1` 词汇在 A2R/A2PY 目标端口落地，配额与错误语义与 AV 一致：
+同一 `platform.net/1` 词汇与绝对期限端口在 AV、普通 AC（真实 PE）、A2R、A2PY 四端落地，配额与错误语义一致：
 
 | 面 | 事实 | 来源 |
 |---|---|---|
-| A2R 端口 | `a2x_net_tcp_connect`（有界 5s 连接后非阻塞，静默读 `-10`）、`a2x_net_tcp_write_region` / `a2x_net_tcp_read_into`（PIO 槽位，短写保留调用方偏移，逻辑长度随读增长）、`a2x_net_tcp_close`（二次关闭为已释放 `-6`） | `a2x-rust/src/rt.rs` |
-| A2PY 端口 | 同四端口；文本参数 ABI 声明为 `ty:"str"`、方向 View，语义版本 1；处理器用 `a2x_as_bytes` 严格解码 | `a2x-python/src/{ports,runtime}.rs` |
-| 证据 | 同一源码在三端回环写 5 读 5、`close` 0、二次 `close` `-6`，`value:6` | `io_seam_1147`、`same_1147` |
-| HTTP 文件事务 | 共享纯 Auto `std.httpwire`（头/状态/Content-Length/chunked/Content-Range/If-Range）+ `std.httpfile`（GET→同目录 staging→原子发布；206 续传；chunked 与 EOF 分帧；流式上传）+ `std.http`（C-01…C-04 兼容入口）；AV/A2R/A2PY 全链，AC 网络体待裁定 | `ace-byte-stream-io.md`、`httpfile_1147` |
-| 计费 | 传输实例预算的 net 侧按**请求量**记账（保守，D-1147-02）；Auto 层收据把请求头/响应头/响应体/载荷分开计数 | 同上 |
-| 边界 | AC 普通车道网络体待显式授权路由的 WinSock 导入审计与真实 PE 验证（D-1147-04）；调用方期限与发布事务取消待实现（D-1147-03）；HTTP 切片不跟随重定向、无 TLS/代理/连接池；URL 只接受 `http://` ASCII host | 同上 §8 |
+| 普通 AC 路径选择与 WinSock 审计（PLAN-1180，D-1147-04 裁定 a） | `MnDriver::build_checked_with_capabilities` 按入口可达 `PlatformCall` 授权；仅实际可达且显式授权的网络调用启用普通 AC 网络路径（`uses_net=true`）与 `audit_ordinary_net_pe_imports`。`ace-collections-runtime/src/pio_net.rs` 通过 `raw-dylib` 实名导入 13 个最小客户端 WinSock 符号（`WSAStartup`/`WSACleanup`/`WSAGetLastError`/`WSAPoll`/`GetAddrInfoW`/`FreeAddrInfoW`/`socket`/`connect`/`getsockopt`/`ioctlsocket`/`send`/`recv`/`closesocket`），拒绝额外 DLL、额外符号（如 `WSASocketW`）与序号导入（如 SDK `ws2_32.lib!bind`）。默认、纯文件及含未使用网络声明的产物零 `ws2_32.dll` 导入，仍走 `audit_ordinary_pe_imports`；冻结 console 与调度器审计保持不变。 | `native/src/{driver,closures_driver,closures_lower,platform_io}.rs`、`collections-runtime/src/{pio_1147,pio_net}.rs`、`ac_net_1180`、`ac_http_1180` |
+| A2R 端口 | `a2x_net_tcp_connect`（有界 5s 连接后非阻塞，静默读 `-10`）、`a2x_net_tcp_write_region` / `a2x_net_tcp_read_into`、`a2x_net_tcp_{read_into,write_region}_deadline`（单调绝对期限，到期 `-11`）、`a2x_net_tcp_close`（二次关闭为已释放 `-6`） | `a2x-rust/src/rt.rs` |
+| A2PY 端口 | 同六端口；文本参数 ABI 声明为 `ty:"str"`、方向 View，语义版本 1；处理器用 `a2x_as_bytes` 严格解码；期限端口用 `select` 约束等待并返 `-11` | `a2x-python/src/{ports,runtime}.rs` |
+| 证据 | 同源工程在 AV/AC/A2R/A2PY 四端通过文件往返、TCP 回环、HTTP 下载/206 续传（含强 If-Range）/200 重下/raw+multipart 上传/坏 206·416·发布失败保旧及期限/取消回归 | `io_seam_1147`、`same_1147`、`httpfile_1147`、`ac_net_1180`、`ac_http_1180`、`deadline_cancel_1180` |
+| 计费 | 传输实例预算的 net 侧按**请求量**记账（保守，D-1147-02；短读与 `-10` 重试差额可累积，`v05_escape_billing_1180` 正反验证）；Auto 层收据把请求头/响应头/响应体/载荷分开计数 | 同上、`v05_escape_billing_1180` |
+| 边界 | HTTP 切片不跟随重定向、无 TLS/代理/连接池；URL 只接受 `http://` ASCII host；Linux 实跑归 PLAN-1063（`NOT_RUN`） | `ace-byte-stream-io.md` §8 |
 
 ## 边界(具名开放项,非静默)
 

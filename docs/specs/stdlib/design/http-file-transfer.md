@@ -116,9 +116,9 @@ If-Range/416/12MiB/chunked/队列饱和回基线）+ VM 腿（plan727_http_trans
 
 [PLAN-954](../../../plans/archive/954-batch-fixture-path-and-readiness.md) 的 Windows 路径验证由
 [ACE 网络标准库](../../ace-migration/m2-stdlib-network.md)的文件传输用例接替。
-**2026-12-01 已接替（PLAN-1147 T-09/T-10）**：四项义务各有新入口与真实文件/报文结果，
-AV/A2R/A2PY 三端真跑。AC 文件正控已在授权普通车道交付，网络体待显式网络授权路由的 WinSock 导入审计及真实 PE 验证（D-1147-04）。
-完整字节流合同见 [ace-byte-stream-io](ace-byte-stream-io.md)，兼容入口见其 §6。
+**2026-12-01/02 已完整接替（PLAN-1147 + PLAN-1180）**：四项义务各有新入口与真实文件/报文结果，
+AV/AC（真实 PE 经受检 `ws2_32.dll` 13 符号实名导入审计）/A2R/A2PY 四端真跑。
+完整字节流、绝对期限与发布提交点取消合同见 [ace-byte-stream-io](ace-byte-stream-io.md)，兼容入口见其 §6。
 
 | 旧测试义务 | ACE 接替用例应观察的结果 |
 |---|---|
@@ -127,14 +127,14 @@ AV/A2R/A2PY 三端真跑。AC 文件正控已在授权普通车道交付，网�
 | `plan349_tests::test_multipart_file_functional` | 从真实路径读取待上传文件，回环服务收到含文件内容的 multipart 请求 |
 | `plan727_vm_transfer_download_wait_success` | 等待返回成功收据，目标文件的旧内容被响应字节替换 |
 
-| 义务 | 新用例（`experimental/ace/crates/av/tests/cases/httpfile_1147.rs`） | 差异 |
+| 义务 | 新用例（`httpfile_1147.rs` + `ac_http_1180.rs` + `v05_escape_billing_1180.rs`） | 差异 |
 |---|---|---|
-| `test_http_download` | `http_1147_c01_download_true_and_file_exact_av`、`http_1147_c01_download_a2r`、`http_1147_c01_download_a2py`、`http_1147_c01_unicode_target_path_av`、`http_1147_c01_rnt_segments_path_av`、`http_1147_c01_download_404_is_false_av` | 新入口多 staging + 原子发布；旧车道仍直写 |
-| `test_http_download_resume` | `http_1147_c02_resume_206_completes_av`、`http_1147_c02_resume_200_restarts_whole_av`、`http_1147_c02_offset_mismatch_is_false_av`、`http_1147_c02_resume_416_is_false_and_keeps_target_av` | 目标须恰为 offset 字节；200 改为整体重下 |
-| `test_multipart_file_functional` | `http_1147_c03_upload_multipart_and_status_av`、`http_1147_c03_upload_a2py` | 返回类型化收据，不给旧 `Response` 方法族 |
-| `plan727_vm_transfer_download_wait_success` | `http_1147_c04_transfer_download_and_wait_av`、`http_1147_c04_failure_keeps_the_existing_target_av`、`http_1147_c04_chunked_totals_av` | **同步终态 + 8×u32 收据**，不是非阻塞提交/options JSON/进度/future；这些义务仍保留在 §1–§6 |
+| `test_http_download` | `http_1147_c01_*`（AV/A2R/A2PY/Unicode/rnt）、`ac_1180_v01_http_c01_download_and_c04_transfer_pe`（AC PE）、`v05_1180_path_escape_{ordinary,unicode,rnt_segments,rnt_silent_mangle}_av` | 新入口多 staging + 原子发布；旧车道仍直写 |
+| `test_http_download_resume` | `http_1147_c02_*`（AV 206/200/offset/416）、`ac_1180_v01_http_c02_resume_if_range_200_416_and_bad206_pe`（AC PE） | 目标须恰为 offset 字节；200 改为整体重下 |
+| `test_multipart_file_functional` | `http_1147_c03_*`（AV/A2PY）、`ac_1180_v01_http_c03_upload_raw_multipart_and_publish_fail_pe`（AC PE） | 返回类型化收据，不给旧 `Response` 方法族 |
+| `plan727_vm_transfer_download_wait_success` | `http_1147_c04_*`（AV 替换/404 保旧/chunked 总量）、`ac_1180_v01_http_c01_download_and_c04_transfer_pe`（AC PE） | **同步终态 + 8×u32 收据**，不是非阻塞提交/options JSON/进度/future；这些义务仍保留在 §1–§6 |
 
-四项覆盖 Windows 真实临时路径，含以 `r`、`n`、`t` 开头的路径段与 Unicode 对照
-（`http_1147_c01_rnt_segments_path_av`）。**仍待**：夹具生成 Auto 源时"去掉必要转义的负例"
-（证明能检出旧误拼接）未做具名用例，登记为开放项；四项旧用例在其 legacy 车道继续运行，
-退役清单须等该负例补齐后再登记"已由新用例覆盖"。
+四项覆盖 Windows 真实临时路径（普通、Unicode、`root\run\notes\transfer\payload.bin`），
+并已由 `v05_escape_billing_1180.rs` 补齐同一原始 Windows 路径生成的“正确转义 vs 少一层转义”正反对照
+（含父目录已转义、仅尾部 `\r/\n/\t` 绕过词法白名单而在运行期拒出且目标零提交的静默误拼接负例）。
+四项旧用例在其 legacy 车道继续保留运行，未接替的旧异步句柄/队列/builder 义务仍归 §1–§6。
