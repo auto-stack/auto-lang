@@ -1406,3 +1406,35 @@ fn httpfile_1147_get_chunked_body_a2r() {
     assert!(text.contains("value:0"), "A2R chunked commit: {text}");
     assert_eq!(disk, full, "A2R de-chunked target");
 }
+
+#[test]
+fn http_1147_c01_unicode_target_path_av() {
+    // The URL stays ASCII; the *target* path is a real Windows Unicode name
+    // (the publish path crosses the UTF-16 boundary in the platform port).
+    let dir = scratch("c01_uni");
+    let dst = dir.join("数据-1147.bin");
+    let (addr, peer) = http_peer(Some(body(300)));
+    let prod = compile(&compat_download_src(addr.port(), &fwd(&dst)));
+    let v = run_av(&prod, "c01_uni_store");
+    let served = peer.join().unwrap();
+    let disk = std::fs::read(&dst).unwrap_or_default();
+    eprintln!("[httpfile_1147] C-01 unicode v={v:?} served={served} disk={}", disk.len());
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(v, Value::I32(0), "C-01 publishes a Unicode target path");
+    assert_eq!(disk, body(300), "Unicode target byte-exact");
+}
+
+#[test]
+fn http_1147_examples_compile_av() {
+    // The example client project is a real program, so it must keep compiling
+    // through the same packages face the tests use.
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../../examples/stdlib/file-transfer");
+    for name in ["download.at", "resume.at", "upload.at"] {
+        let text = std::fs::read_to_string(root.join(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let prod = compile(&text);
+        // A cold AV target proves the module assembles end to end.
+        let store = scratch(&format!("ex_{}", name.replace('.', "_")));
+        let _target = PackageAvTarget::cold(&store, &prod).expect("av cold");
+        let _ = std::fs::remove_dir_all(&store);
+    }
+}

@@ -1,0 +1,37 @@
+// ACE standard library example — multipart upload with a typed receipt
+// (PLAN-1147 T-09, compatibility entry C-03).
+//
+// The file rides the default `file` part under its own base name; the receipt
+// keeps the HTTP status, the payload bytes, the request/response head sizes
+// and the bounded response body (eight little-endian u32, 32 bytes).
+use std.http.upload
+
+fn rd32(r int, off int) int {
+    let a = mem_read_u8(r, off)
+    let b = mem_read_u8(r, off + 1)
+    let c = mem_read_u8(r, off + 2)
+    let d = mem_read_u8(r, off + 3)
+    if (a < 0 || b < 0 || c < 0 || d < 0) {
+        return -1
+    }
+    return a + b * 256 + c * 65536 + d * 16777216
+}
+
+fn main() int {
+    let receipt = mem_alloc(32)
+    if (receipt < 0) {
+        return 2
+    }
+    let class = upload("http://127.0.0.1:8080/upload", "data.bin", receipt)
+    if (class != 0) {
+        // 1 = HTTP status, 2 = truncated, 3 = head window, 4 = I/O, 7 = limit
+        return 10 + class
+    }
+    let status = rd32(receipt, 0)
+    let moved = rd32(receipt, 4)
+    let total = rd32(receipt, 8)
+    if (status < 200 || status >= 300 || moved != total) {
+        return 3
+    }
+    return 0
+}
