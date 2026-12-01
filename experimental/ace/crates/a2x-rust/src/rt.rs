@@ -1774,8 +1774,29 @@ pub struct A2xStr {
 }
 
 impl A2xStr {
+    /// PLAN-1074 T-02: the zero value a module-global `str` cell starts from.
+    pub const fn empty() -> Self {
+        A2xStr { buf: None }
+    }
+
     pub fn as_str(&self) -> &str {
         self.buf.as_deref().unwrap_or("")
+    }
+}
+
+/// PLAN-1074: a `str` cell write accepts both an owned value (moved) and a
+/// borrowed literal (copied), without leaking the temporary.
+pub trait A2xIntoOwnedStr {
+    fn a2x_into_owned(self) -> A2xResult<A2xStr>;
+}
+impl A2xIntoOwnedStr for A2xStr {
+    fn a2x_into_owned(self) -> A2xResult<A2xStr> {
+        Ok(self)
+    }
+}
+impl<'a> A2xIntoOwnedStr for &'a str {
+    fn a2x_into_owned(self) -> A2xResult<A2xStr> {
+        a2x_str_to_owned(self)
     }
 }
 
@@ -1845,6 +1866,28 @@ pub fn a2x_str_display_i32(value: i32) -> A2xResult<A2xStr> {
     rt_alloc(rendered.len())?;
     b.push_str(&rendered);
     Ok(A2xStr { buf: Some(b) })
+}
+
+/// PLAN-1074: render a bool as `true`/`false` (the FStr interpolation's
+/// boolean leaf; the i32 helper is the integer leaf).
+pub fn a2x_str_display_bool(value: bool) -> A2xResult<A2xStr> {
+    let rendered = if value { "true" } else { "false" };
+    let mut b = String::new();
+    if b.try_reserve(rendered.len()).is_err() {
+        return Err(AutoTrap::Resource);
+    }
+    rt_alloc(rendered.len())?;
+    b.push_str(rendered);
+    Ok(A2xStr { buf: Some(b) })
+}
+
+/// PLAN-1074: render f32/f64 with Rust's Display (the same decimal form the
+/// native host prints) as an owned Str.
+pub fn a2x_str_display_f32(value: f32) -> A2xResult<A2xStr> {
+    a2x_str_from_lit(&value.to_string())
+}
+pub fn a2x_str_display_f64(value: f64) -> A2xResult<A2xStr> {
+    a2x_str_from_lit(&value.to_string())
 }
 
 /// Explicit free of an owned buffer — the ONLY release path. Returns the

@@ -137,11 +137,11 @@ total_steps: 1
 - [x] T-04 取消与超时探针
   - 注：T-03 完成后的证据见 §9 的 T-03 记录。
   - `owner_stage=work`，依赖 T-01。先用可控等待的探针查清单调时钟、取消信号与等待接口可复用到哪一步，产出决策记录；再决定是否追加平台操作。验收口径按 AC-02。实现流协定与 `copy`。AC-02。
-- [ ] T-05 交付各后端 TCP
+- [ ] T-05 交付各后端 TCP（A2R 完成；A2PY 与 AC 普通车道未闭合，见 §9）
   - `owner_stage=work`，依赖 T-02。把现有 AC TCP 能力接入普通工程；补 A2R、A2PY 端口。AV 先交阶段证据。AC-06。
-- [ ] T-06 实现按传输计费的预算路径
+- [x] T-06 实现按传输计费的预算路径
   - `owner_stage=work`，依赖 T-02、T-05。显式授权的传输实例计数器接进四端实际平台端口；旧入口 1 MiB 不变。V-05 的 12 MiB 与低限额正反控。AC-04。
-- [ ] T-07 实现原子发布
+- [x] T-07 实现原子发布
   - `owner_stage=work`，依赖 T-02。新增发布操作与 `std.file` 包装；并发同目标 `fail-if-exists` 用例。AC-05。
 - [ ] T-08 闭合最小同源工程
   - `owner_stage=work`，依赖 T-03…T-07。一个普通多文件工程经同一正式包入口在三端完成缓冲 → 文件 → TCP → 关闭的往返，磁盘与回环数据由独立对端核对。AC-02…AC-05。
@@ -260,6 +260,38 @@ T-04 实现（提交 `7d84f3ae7f`）：`stdlib/ace/sys/bytestream.at` 的 `copy_
 回归：`ace-native` lib 25/25、`infra-fixed` PASS。`ace-core` lib 有一条基面既有红 `packages_reject_private_access_const_assign_store_export_and_templates`（期望 `source.module-path`、实得 `source.module-missing`），已在 master `d48d169745` 上复现同样失败，与本改动无关。
 
 仍未解决、待裁定：取消在 Auto 层不可观察（(A) 新增取消轮询端口 / (B) 带调用方期限的读写 / (C) 规范裁定取消只作运行终态）。T-07 的发布事务再补"发布前取消保目标、发布后迟到取消按已提交处理"。
+
+2026-12-01，T-05 第一段记录（提交 `4ad0be1ecf`）：
+
+- **A2R 完成。** 运行时补齐降级代码已经调用的四个 net stub：`a2x_net_tcp_connect`（有界 5s 连接后转非阻塞，静默读返回 -10）、`a2x_net_tcp_write_region` / `a2x_net_tcp_read_into`（PIO 槽位，短写保留调用方偏移，逻辑长度随读增长）、`a2x_net_tcp_close`（二次关闭为已释放）。原来钉"无运行时"的 packages 面用例改为真实回环：五字节写出、五字节读回、close 0、二次 close -6，`value:6`。14.4s，工具链腿。
+- 探针源码对 -10 加了小睡重试；测试**总是**释放 echo 服务端的 accept，避免客户端失败时 join 永久阻塞——第一版正是这样挂到 nextest 慢超时的。
+- 两处编译错误修正：`to_socket_addrs` 需要 trait 在作用域内；`pio_slot` 是 unsafe。
+
+**T-05 第二段（提交 `c0ec7035f4`）：A2PY 文本参数端口 ABI 与四个 TCP 端口。**
+
+- **ABI 定义**：文本参数在目录里声明为 `ty: "str"`、方向 View；实参以 lowering 产出的文本值（bytes / `A2xOwnedStr`）到达运行时，处理器用 `a2x_as_bytes` 严格解码。端口语义版本固定为 1（与目录一致），模式元组必须与目录逐项相同——第一版写成 2 就被 `PortContract` 拒绝，已修正。
+- **四个端口**：`net.tcp_connect`（有界 5s 连接后非阻塞）、`net.tcp_write_region` / `net.tcp_read_into`（PIO 槽位；静默读 -10，读时逻辑长度增长）、`net.tcp_close`（二次关闭为已释放）。
+- **证据**：原来钉"无 python 端口"的 packages 面用例改为真实回环，同一源码在真实 Python 上五字节写出/读回、close 0、二次 close -6，`value:6`，14.3s；echo 服务端同样有"必释放 accept"兜底。
+- 回归：`a2x-python` lib 2/2；`io_1147` 四条拷贝腿全过（AV 两例、A2R 25.2s、A2PY 23.5s，并行下测得）；TCP 三例全过（AV 13.1s、A2PY 19.3s、A2R 20.7s，三个工具链腿并行测得，单独约 14s）。
+
+T-05 剩余范围：
+
+2. **AC 普通车道**仍没有网络体。授权路由链接的是 `emit_platform_shim_coff()`（`uses_net=false`）；带网络体的变体是 `emit_platform_shim_with_net(true)`。已核实的第二道墙是 **PE 导入审计**：`audit_pe_imports_with` 只允许 `kernel32.dll` 与 `bcrypt.dll` 两个 DLL，遇到 `ws2_32.dll` 直接 `pe.audit.forbidden-dll`（`platform_io.rs:2060-2135`）；调度器车道的审计同样是 kernel32-only（`SCHED_KERNEL32_IMPORTS`），**已查明（2026-12-01，选项 (b) 的调查结果）**：调度器车道的网络 PE **今天没有任何导入审计**——`sched-runtime/src/net.rs` 直接使用 WinSock（`WSAStartup`/`WSAPoll` 等），但 `crates/native/tests` 里没有任何用例把网络 PE 送进 `audit_sched_pe_imports`；而该审计只允许 kernel32/bcrypt，真送进去会 `pe.audit.forbidden-dll: ws2_32.dll`。因此不存在可复用的既有策略，(a) 是一项**新的**车道级安全契约（允许 `ws2_32.dll` 及其最小符号集），需要用户裁定；本计划不擅自放宽。T-05 的 AC 网络腿保持未闭合。
+3. AV 已由 T-01/现有证据覆盖（packages 面回环 PASS）。
+
+2026-12-01，T-06 记录（提交 `eec92dac69`）：新增 `transfer_begin(limit)`（0 = 默认 16 MiB；负值或嵌套为 -7）、`transfer_stat(0|1|2)`（limit / 文件字节 / 网络字节）、`transfer_end`。打开期间，文件与网络的读写端口把请求记到**该传输的限额**上（单次仍 ≤64 KiB，因此在途最多两个 64 KiB 载荷块），全局运行总量不被传输路径消耗；不打开传输时，所有端口保持原 1 MiB 行为。计费点落在真实派发处：AV 台账（文件/网络读写四处）、A2R 运行时槽位、A2PY 端口处理器（文件读写与网络收发）。AC 保留具名不支持的符号臂，等其车道接通。
+
+证据（`xfer_1147`，7/7）：12 MiB 经一个传输写入且宿主看到完整 12 MiB——AV 2.6s、A2R 13.3s、A2PY 11.8s；1 MiB 限额在 AV/A2R/A2PY 都以 `-9` 拒绝并恰好停在 1,048,576 字节；不打开传输时同一程序仍在 1 MiB 拒绝（AV）。四个工具链腿已入 `ace-toolchain` 白名单。
+
+未覆盖：Auto 层的协议级有效载荷计算（HTTP 头/体分开计）随 T-09 落地；AC 的传输端口随其网络车道。
+
+2026-12-01，T-07 记录（提交 `e9ff124549`、`fd6001627d`）：新增 `file_publish_w16(src窗口, dst窗口, mode)`——0 = 覆盖（原子替换 + OS write-through），1 = fail-if-exists（原子不覆盖提交）。AV 台账拒绝跨目录的 staging（-7），提交因此是同文件系统的一次 rename；A2R 用 rename / hard-link-then-unlink 镜像，A2PY 用 `os.replace` / `os.link+unlink`；AC 保留具名不支持符号、7×i32 shim 签名与桩。`std.sysplat_win` 增加 `pf_publish` 包装。
+
+证据（`publish_1147`，5/5，AV）：覆盖把既有目标替换为 staging 字节并消耗 staging；fail-if-exists 对既有目标返回 `-8`、目标逐字节不变、staging 保留给调用方清理；目标缺失时提交成功；跨目录 staging 返回 `-7` 且不产生目标；**并发对照用两个真实进程**同时向同一目标做 fail-if-exists——恰好一个提交成功、目标为胜者载荷逐字节一致、恰好一个 staging 存活（另一个被提交消耗）。并发用例用 `#[ignore]` 的 helper + `--exact` 子进程实现（AV 执行器不是 `Send`）。
+
+**T-07 收尾（提交 `54baa66c0d`）**：A2R 的"返回 0 无效果"是**探针错误**而非运行时错误——A2R 程序把结果打印为 `value:N` 且进程恒 exit 0，之前按进程退出码判读把拒绝读成了成功。改为解析 stdout 后，A2R 的拒绝恰为 `value:1008`（-8），覆盖消耗 staging、fail-if-exists 保留 staging 且目标不变。A2PY 缺的是 `file.publish_w16` 的目录行（lowering 与运行时表已有），补齐后两条腿均通过：覆盖 `value:0` 且目标为 staging 字节，拒绝 `value:1008` 且目标完整、staging 存活。两条腿已入 `ace-toolchain` 白名单。临时诊断已从运行时移除。
+
+未完成的小项：Auto 层 `std.file.publish` 公开包装（`file.at` 已导入 `pf_publish`），待随 T-09 一起补。
 
 ### 裁定 7（2026-12-01 T-02b 停点）——用户裁定：选 (b)，限定在 1147 的显式授权路由，只裁剪布局输入
 

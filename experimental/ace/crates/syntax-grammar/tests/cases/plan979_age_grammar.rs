@@ -391,3 +391,33 @@ fn p1097_a_hard_keyword_object_key_parses() {
     let out = g.parse("widget App {\n    on {\n        .Go -> {\n            let x = {a: 1, type: 2}\n        }\n    }\n}\n");
     assert!(out.tree.diags.is_empty(), "{:?}", out.tree.diags);
 }
+
+/// PLAN-1074 T-03：`to` is the range token (`for i to n`); in object-key
+/// position it is DATA — flow-diagram's `{ from: …, to: … }` edge records.
+/// Before the alternative the whole view-data list fell back with
+/// `unexpected token in a [ … ] view-data list literal`.
+#[test]
+fn p1074_range_keyword_object_key_parses() {
+    let source = "widget Flow {
+    model {
+        flowEdges = [
+            { from: \"start\", to: \"check\", label: \"\" }
+        ]
+    }
+    view {
+        col {
+            text \"probe\"
+        }
+    }
+}
+";
+    for profile in ["age-component", "age-package"] {
+        let g = Grammar::load(profile);
+        let out = g.parse(source);
+        assert!(out.tree.diags.is_empty(), "{profile}: {:?}", out.tree.diags);
+        assert!(
+            !out.tree.has_errors(),
+            "{profile}: a `to` object key must parse"
+        );
+    }
+}

@@ -54,8 +54,8 @@ fn manifest_face_only_sanctioned_dependencies() {
         "serde_json", // probe-only: the a2xworker/1 JSON protocol (the same
         // crate the 783 store already depends on)
         "sha2", // PLAN-1034: pyrun interpreter content hash — STREAMED
-                // 64KiB chunks (never caching the binary whole); the
-                // same pure hash primitive ace-native already uses
+        // 64KiB chunks (never caching the binary whole); the
+        // same pure hash primitive ace-native already uses
         "auto-bindgen", // PLAN-1116 T-03: the language lane's prepared
         // foreign closure binds the SAME shared Rust importer the AV
         // lane uses (no second importer path)
@@ -64,6 +64,8 @@ fn manifest_face_only_sanctioned_dependencies() {
         "tempfile", // PLAN-1110: the python-script run observation temp
         // dir + native error-run scratch — rust-lang utility crate,
         // no backend/frontend/executor stack
+        "libloading", // PLAN-1074: test-only loader for the A2R event-module build
+                      // lane (a dev-dependency; no backend/frontend/executor stack)
     ];
     let members = [
         "crates/a2x-c",

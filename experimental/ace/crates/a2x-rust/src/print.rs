@@ -102,12 +102,16 @@ pub fn print_program(p: &RustProgram) -> String {
     // const/var 同形 `static mut`（const-性由语言层保证；Rust 侧可变性是
     // 实现细节），零值初值 + init 链在 main 前写真实值。
     for st in &p.statics {
+        // PLAN-1074: a model `str` cell is stored owned (`A2xStr`); the read
+        // side renders a borrowed view.
+        let storage_ty = st.storage.as_deref().unwrap_or_else(|| match st.ty {
+            Ty::Str | Ty::StrOwned => "A2xStr",
+            other => other.as_str(),
+        });
         out.push_str(&format!(
             "static mut {}: {} = {};
 ",
-            st.name,
-            st.ty.as_str(),
-            st.init
+            st.name, storage_ty, st.init
         ));
     }
     for r in &p.records {
@@ -344,7 +348,7 @@ fn render_param(ctx: &PrintCtx<'_>, p: &RustParam) -> String {
     // (unused-mut is a benign generated-code warning otherwise).
     // PLAN-1168 T-02 (D-1145-03): a closure param is `impl FnMut`, which
     // must be called through a mutable binding.
-    if (matches!(p.mode, ParamMode::MoveOwn) && matches!(p.ty, Ty::Record(_))
+    if (matches!(p.mode, ParamMode::MoveOwn) && matches!(p.ty, Ty::Record(_) | Ty::StrOwned)
         || matches!(p.ty, Ty::Closure(_)))
         && !p.name.trim_start().starts_with("mut ")
     {
@@ -561,11 +565,59 @@ fn render_expr(e: &RExpr) -> String {
         }
         RExpr::BoolLit(b) => format!("{}", b),
         // PLAN-981：static 读/写——unsafe 块内按值拷贝/直写（不取引用）。
-        RExpr::GlobalRead { name } => format!("unsafe {{ {name} }}"),
-        RExpr::GlobalWrite { name, value } => format!(
-            "{{ unsafe {{ {name} = {}; }} 0 }}",
-            render_val(value)
-        ),
+        RExpr::GlobalRead {
+            name,
+            owned_clone,
+            list_clone,
+        } => {
+            if *owned_clone {
+                // An owned copy: the caller's free schedule owns it.
+                format!("a2x_str_clone(unsafe {{ {name}.as_str() }})?")
+            } else if *list_clone {
+                format!("a2x_coll_list_clone(unsafe {{ &{name} }})?")
+            } else {
+                format!("unsafe {{ {name} }}")
+            }
+        }
+        RExpr::GlobalWrite {
+            name,
+            value,
+            str_cell,
+            list_cell,
+            convert_from_borrowed,
+        } => {
+            if *str_cell {
+                // Allocate/own the new buffer before freeing the old one: a
+                // checked allocation failure leaves the cell at its previous
+                // value rather than a freed one. A value read from a
+                // scheduled owned local is CLONED into the cell so the
+                // caller's free schedule still owns that local; a fresh
+                // temporary is moved in.
+                let _ = convert_from_borrowed;
+                // A value read into a scheduled local is cloned into the cell
+                // (the caller's free schedule still owns the local); literals
+                // and temporaries are moved/converted.
+                let new_value = if matches!(value.as_ref(), RExpr::Local(_)) {
+                    format!("a2x_str_clone(({}).as_str())?", render_val(value))
+                } else {
+                    format!("({}).a2x_into_owned()?", render_val(value))
+                };
+                format!(
+                    "{{ let __a2x_gw = {new_value}; unsafe {{ a2x_str_free(&mut {name}); {name} = __a2x_gw; }} 0 }}"
+                )
+            } else if *list_cell {
+                let new_value = if matches!(value.as_ref(), RExpr::Local(_)) {
+                    format!("a2x_coll_list_clone(&{})?", render_val(value))
+                } else {
+                    render_val(value)
+                };
+                format!(
+                    "{{ let __a2x_gw = {new_value}; unsafe {{ a2x_coll_list_free(&mut {name}); {name} = __a2x_gw; }} 0 }}"
+                )
+            } else {
+                format!("{{ unsafe {{ {name} = {}; }} 0 }}", render_val(value))
+            }
+        }
         RExpr::StrLit(s) => format!("\"{}\"", escape_str_lit(s)),
         RExpr::CharLit(c) => escape_char_lit(*c),
         RExpr::Local(n) => n.clone(),
@@ -636,8 +688,10 @@ fn render_expr(e: &RExpr) -> String {
                 if user_local {
                     continue;
                 }
-                frees.push_str(&format!("            {call}(&mut {name});
-"));
+                frees.push_str(&format!(
+                    "            {call}(&mut {name});
+"
+                ));
             }
             format!(
                 "match {} {{ Ok(v) => v, Err(e) => {{
@@ -647,7 +701,10 @@ fn render_expr(e: &RExpr) -> String {
                 break;
             }} else {{ return Err(e) }}
         }} }}",
-                render_expr(&d.inner), frees, d.kind, d.msg
+                render_expr(&d.inner),
+                frees,
+                d.kind,
+                d.msg
             )
         }
         // PLAN-972 (T-03): indirect call through a closure value.
@@ -890,7 +947,8 @@ fn option_display_helper(v: &crate::lower::RustVariant) -> Option<String> {
     ))
 }
 
-fn print_variant(ctx: &PrintCtx<'_>, v: &crate::lower::RustVariant) -> String {    let arms: Vec<String> = v
+fn print_variant(ctx: &PrintCtx<'_>, v: &crate::lower::RustVariant) -> String {
+    let arms: Vec<String> = v
         .arms
         .iter()
         .map(|(name, payload)| match payload {

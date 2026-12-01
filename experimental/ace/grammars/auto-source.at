@@ -4236,6 +4236,10 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt { return(field: "key") }
             alt { true-kw(field: "key") }
             alt { false-kw(field: "key") }
+            // PLAN-1074: `to` is a range token (`for i to n`) but is DATA in
+            // object-key position — flow-diagram's `{ from: …, to: … }` edge
+            // records otherwise fell back out of the whole model list.
+            alt { r-to(field: "key") }
             alt(profiles: [auto, auto-packages]) { int-lit(field: "key") }
             alt(profiles: [auto, auto-packages]) { signed-object-key(field: "key") {} }
             alt(profiles: [auto, auto-packages]) { true-kw(field: "key") }
