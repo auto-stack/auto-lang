@@ -239,7 +239,9 @@ nextest 的 `[test-groups]` 限流只在加载了声明它的配置文件时生�
   --archive-file` 不带 `--config-file` 时按 nextest 默认配置执行，且没有任何告警，组限流、内存分档、
   slow-timeout 全部失效（实测 3×600ms 用例：不带配置 826ms 并行，带配置 2106ms 串行）。驱动在
   prepared 的发现与运行两段都传入与普通段相同的 `--config-file`，普通、准备与 prepared 运行因此
-  使用等价的有效配置。
+  使用等价的有效配置。唯一的例外是 `T3_MILESTONE=1` 下的 `aavm`：普通段换用
+  `.config/nextest-t3.toml`，prepared 运行仍用组声明的 `nextest-full.toml`。塔里程碑只经显式手动入口
+  执行，不走 prepared 路径。
 - **配置进入准备身份**：`prepared.json` 的每个 nextest 条目记录 `config_file`（相对工作区；无配置的
   组为 `null`）与 `nextest_config`（绝对路径与 SHA256）。`--run-prepared` 先核对当前文件字节，不一致
   即 `PREPARATION_REQUIRED`（`predates the nextest configuration binding`、
@@ -247,6 +249,7 @@ nextest 的 `[test-groups]` 限流只在加载了声明它的配置文件时生�
   退出码 2，不回落、不重建。早于该绑定的旧清单一律失效。
 - **prepared 输入清单**：包装器族（`vm_file_tests` 等）的只读输入清单运行 `auto-lang` 的 lib 测试
   二进制，而 prepared 列表给出的路径位于 nextest 的临时解压目录，`list` 结束即消失。prepared 运行
-  改为经 nextest 从同一已校验的 archive 运行该清单用例（`--run-ignored only -E test(=…)`），零构建；
-  普通路径仍直接运行列表给出的二进制。
+  改为经 nextest 从同一已校验的 archive 运行该清单用例（`--run-ignored only -E test(=…)`），清单二进制
+  本身零构建；普通路径仍直接运行列表给出的二进制。同一函数开头对 `case-parent` 的 `prepare` 调用在
+  没有有效收据时仍会构建，见 D-1108-02。
 
