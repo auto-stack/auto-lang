@@ -1,0 +1,6 @@
+[package]
+name = "auto-ace-session"
+version = "0.1.0"
+edition = "2021"
+description = "Neutral ACE session contract and process-local host registry"
+license = "MIT OR Apache-2.0"

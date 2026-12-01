@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import time
 
-from ace_linux_suite import CONFIG, SCHEMA, TARGET, check_elf, load_group, sha256
+from ace_linux_suite import CONFIG, REPL_BINARY, SCHEMA, TARGET, check_elf, load_group, sha256
 
 ROOT = Path(__file__).resolve().parents[1]
 ACE = ROOT / 'experimental' / 'ace'
@@ -159,6 +159,9 @@ def prepare(output, zig, elf_linker):
         av = prep.cargo(['build', '--target', TARGET, '-p', 'ace-av-core', '--bin',
                          'mn-linux-av-runner'], 'mn-linux-av-runner', env=env)
         shutil.copyfile(av, output / 'mn-linux-av-runner')
+        repl = prep.cargo(['build', '--target', TARGET, '-p', 'ace-session-host', '--bin', REPL_BINARY],
+                          REPL_BINARY, env=env)
+        shutil.copyfile(repl, output / REPL_BINARY)
         worker = prep.cargo(['build', '-p', 'ace-a2x-worker', '--bin', 'a2x-worker'], 'a2x-worker')
         generated = {'av': {'status': 'ready'}, 'ac': {'status': 'ready'}}
         for route in ('a2r', 'a2c'):
@@ -168,7 +171,7 @@ def prepare(output, zig, elf_linker):
         shutil.copyfile(tests, output / 'ace-native-linux')
         for path in output.glob('*.elf'):
             check_elf(path)
-        for name in ('ace-native-linux', 'mn-linux-av-runner'):
+        for name in ('ace-native-linux', 'mn-linux-av-runner', REPL_BINARY):
             check_elf(output / name)
         check_elf(text_object, relocatable=True)
         if (prep.checked(['git', 'rev-parse', 'HEAD']) != revision

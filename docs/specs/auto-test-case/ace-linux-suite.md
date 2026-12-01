@@ -16,9 +16,9 @@ python -B scripts/prepare_ace_linux.py --out <绝对交付包路径> --zig <Zig�
 ```
 
 输出路径是计划材料目录内的新目录。准备入口使用 Rust 的 `x86_64-unknown-linux-musl` 调试/测试目标、
-Zig 和明确给定的 Linux 链接器，输出 `ace-linux-bundle/1` 清单。清单绑定源码修订、Cargo.lock、
+Zig 和明确给定的 Linux 链接器，输出 `ace-linux-bundle/2` 清单。清单绑定源码修订、Cargo.lock、
 工具身份、组配置、预期测试名、命令结果及各交付文件的 SHA-256。
-交付内容包括同源 Hello、AV ABC 与 runner、AC ELF、A2R/A2C 可用的 ELF、Linux 集成测试程序、
+交付内容包括同源 Hello、AV ABC 与 runner、AV 交互入口 `av-repl`、AC ELF、A2R/A2C 可用的 ELF、Linux 集成测试程序、
 目标运行时对象与 VM 链接器。外层通过 SCP 交付。准备和传输时间与 VM 用例时间分开记录。
 
 在原生 Linux x86-64 环境用 Python 3.11 或更高版本执行：
@@ -37,6 +37,12 @@ Hello 四路同源分别核对退出 0、stdout 为 `Hello, world!` 加单个 LF
 AV 另核宿主执行摘要和 guest 返回值。准备阶段报告受阻的路径记 `NOT_RUN`。
 完整组核对真实 libtest 发现与清单逐名一致，逐条实跑并保存独立的原始双流、终态、时长与收尾。
 过程使用本地绝对路径与受管进程组。截止时定点清理专项进程组。
+
+## AV 交互入口与回归（PLAN-1179）
+
+进入交付包目录运行 `./av-repl`。在提示符输入 `2 + 3 * 4` 得到 `14`，再输入 `var n = 41` 和 `n + 1` 得到 `42`。交互命令与支持范围见 [ACE 会话规范](../ace-migration/m2-sessions.md)。
+
+`ace-linux-bundle/2` 的完整测试运行同包中的 REPL 进程，检查算术、布尔、跨行变量、错误后的继续执行、重置、退出及 EOF。用 `--stage repl` 单独重放。纯发现或具名测试过滤维持原选择。执行入口继续接收 `ace-linux-bundle/1` 的原有阶段。
 
 ## 首批迁移义务
 

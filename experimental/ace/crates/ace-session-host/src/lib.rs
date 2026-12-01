@@ -43,7 +43,7 @@ use ace_core::atom_text::Span;
 use ace_core::source::ast::{Block, Item, Program, Stmt, TypeRef, TypeWord};
 use ace_core::source::parser::parse_program;
 
-use auto_lang_core::{
+use auto_ace_session::{
     AceSessionDiag, AceSessionHost, AceSessionLimits, AceSessionOp, AceSessionOutcome,
     AceSessionReport, AceSessionValue, AceSessionVar,
 };
@@ -1881,7 +1881,7 @@ impl SessionHostGuard {
         if let Some(j) = self.join.take() {
             let _ = j.join();
         }
-        auto_lang_core::shutdown_ace_session_host();
+        auto_ace_session::shutdown_ace_session_host();
     }
 }
 
@@ -1915,7 +1915,7 @@ fn install_session_host_inner(
         .name("ace-session-host".into())
         .spawn(move || run_owner(rx, limits, state_dir))
         .map_err(|e| format!("session owner thread: {e}"))?;
-    match auto_lang_core::install_ace_session_host(Arc::new(SessionHostShim { tx: tx.clone() })) {
+    match auto_ace_session::install_ace_session_host(Arc::new(SessionHostShim { tx: tx.clone() })) {
         Ok(()) => Ok(SessionHostGuard {
             tx,
             join: Some(join),

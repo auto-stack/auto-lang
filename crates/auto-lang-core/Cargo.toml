@@ -30,6 +30,7 @@ streaming-http = ["dep:tokio-util"]
 mem-profile = []
 
 [dependencies]
+auto-ace-session = { path = "../auto-ace-session" }
 # Data-only assembly contract; no ACE compiler, worker, store or backend.
 ace-semantics-contract = { path = "../../experimental/ace/crates/semantics-contract" }
 # Pure domain contract only; never the Web runtime.

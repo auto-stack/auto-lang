@@ -16,10 +16,12 @@ import time
 import tomllib
 
 TARGET = 'x86_64-unknown-linux-musl'
-SCHEMA = 'ace-linux-bundle/1'
+SCHEMA = 'ace-linux-bundle/2'
+LEGACY_SCHEMA = 'ace-linux-bundle/1'
 NAMESPACE = r'(^|::)linux::'
 EXPECTED_HELLO = b'Hello, world!\n'
 BINARIES = ('ace-native-linux', 'mn-linux-av-runner', 'elf-linker')
+REPL_BINARY = 'av-repl'
 HELLO_FILES = ('hello.at', 'hello.abc', 'av-owner.txt', 'hello-ac.elf')
 CONFIG = 'test-groups.toml'
 
@@ -82,11 +84,12 @@ def admit_bundle(bundle, revision, manifest_sha256):
     if not manifest_path.is_file() or sha256(manifest_path) != manifest_sha256:
         raise ValueError('PREPARATION_REQUIRED: missing or changed Linux bundle manifest')
     manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
-    if (manifest['schema'] != SCHEMA or manifest['revision'] != revision
+    if (manifest['schema'] not in (SCHEMA, LEGACY_SCHEMA) or manifest['revision'] != revision
             or manifest['target'] != TARGET or manifest['profile'] != 'debug/test'):
         raise ValueError('PREPARATION_REQUIRED: Linux bundle revision/ABI/profile mismatch')
     files = manifest['files']
-    roots = {*BINARIES, *HELLO_FILES, 'linux-text.o', CONFIG, 'ace_linux_suite.py'}
+    runnable = (*BINARIES, REPL_BINARY) if manifest['schema'] == SCHEMA else BINARIES
+    roots = {*runnable, *HELLO_FILES, 'linux-text.o', CONFIG, 'ace_linux_suite.py'}
     for backend, result in manifest['generated'].items():
         if backend in ('a2r', 'a2c') and result['status'] == 'ready':
             roots.add(f'hello-{backend}.elf')
@@ -100,20 +103,21 @@ def admit_bundle(bundle, revision, manifest_sha256):
         if not path.is_file() or sha256(path) != digest:
             raise ValueError(f'PREPARATION_REQUIRED: missing or changed {name}')
     load_group(bundle / CONFIG)
-    for name in BINARIES + tuple(name for name in roots if name.endswith('.elf')):
+    for name in runnable + tuple(name for name in roots if name.endswith('.elf')):
         path = bundle / name
         check_elf(path, static=name != 'elf-linker')
     check_elf(bundle / 'linux-text.o', relocatable=True)
     return manifest
 
 
-def invoke(argv, cwd, env, timeout):
+def invoke(argv, cwd, env, timeout, *, input_bytes=None):
     started = time.monotonic()
     with subprocess.Popen(argv, cwd=cwd, env=env, start_new_session=True,
-                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stdin=subprocess.PIPE if input_bytes is not None else subprocess.DEVNULL,
+                          stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE) as child:
         try:
-            stdout, stderr = child.communicate(timeout=timeout)
+            stdout, stderr = child.communicate(input=input_bytes, timeout=timeout)
         except subprocess.TimeoutExpired as error:
             try:
                 os.killpg(child.pid, signal.SIGKILL)
@@ -165,11 +169,35 @@ def run_hello(bundle, output, work, env, manifest):
     return rows
 
 
+def run_repl(bundle, output, work, env):
+    cases = (
+        ('state-and-recovery',
+         b'2 + 3 * 4\nvar n = 41\nn + 1\nn == 41\nvar broken = 1 +\nn + 1\n'
+         b':vars\n:reset\n:vars\n2 + 2\n:quit\n999\n',
+         b'14\n42\ntrue\n42\nn = 41\nsession reset\n4\n', b'source.syntax'),
+        ('eof', b'var n = 1\nn + 4\n', b'5\n', b''),
+    )
+    rows = []
+    for name, source, expected_stdout, diagnostic in cases:
+        code, stdout, stderr, elapsed = invoke(
+            [bundle / REPL_BINARY], work, env, 10, input_bytes=source)
+        (output / f'repl-{name}.stdout').write_bytes(stdout)
+        (output / f'repl-{name}.stderr').write_bytes(stderr)
+        expected_diagnostic = diagnostic in stderr if diagnostic else not stderr
+        rows.append({'name': name, 'exit': code, 'wall_seconds': elapsed,
+                     'result': 'PASS' if code == 0 and stdout == expected_stdout
+                     and expected_diagnostic else 'FAIL'})
+    return rows
+
+
 def run_bundle(bundle, revision, manifest_sha256, output, *, stage, test_name=None):
     started = time.monotonic()
     host = check_platform()
     bundle = local_path(bundle)
     manifest = admit_bundle(bundle, revision, manifest_sha256)
+    has_repl = manifest['schema'] == SCHEMA
+    if stage == 'repl' and not has_repl:
+        raise ValueError('PREPARATION_REQUIRED: REPL requires an ACE Linux bundle version 2')
     output = local_path(output)
     if not output.is_relative_to(bundle.parent) or output.is_relative_to(bundle) or output.exists():
         raise ValueError('output must be a fresh path in the bundle parent scope, outside the bundle')
@@ -177,7 +205,7 @@ def run_bundle(bundle, revision, manifest_sha256, output, *, stage, test_name=No
     work = output / 'work'
     work.mkdir()
     for name in manifest['files']:
-        if name in BINARIES or name.endswith('.elf'):
+        if name in BINARIES or (has_repl and name == REPL_BINARY) or name.endswith('.elf'):
             path = bundle / name
             path.chmod(path.stat().st_mode | stat.S_IXUSR)
     env = {**os.environ, 'TMPDIR': str(work), 'RUST_MIN_STACK': '16777216',
@@ -193,7 +221,11 @@ def run_bundle(bundle, revision, manifest_sha256, output, *, stage, test_name=No
             raise ValueError(f'PREPARATION_REQUIRED: staged ELF linker is unusable ({code}): {stderr!r}')
         receipt['elf_linker'] = stdout.decode('utf-8', 'replace').splitlines()[0]
         receipt['tool_admission_seconds'] = elapsed
-        if stage == 'hello':
+        if stage == 'repl' or (stage == 'tests' and has_repl and test_name is None):
+            receipt['repl'] = run_repl(bundle, output, work, env)
+        if stage == 'repl':
+            receipt['passed'] = all(row['result'] == 'PASS' for row in receipt['repl'])
+        elif stage == 'hello':
             receipt['hello'] = run_hello(bundle, output, work, env, manifest)
             receipt['passed'] = all(row['result'] == 'PASS' for row in receipt['hello'])
         else:
@@ -211,7 +243,8 @@ def run_bundle(bundle, revision, manifest_sha256, output, *, stage, test_name=No
                     passed = code == 0 and b'1 passed; 0 failed; 0 ignored;' in stdout
                     receipt['tests'].append({'name': name, 'exit': code, 'wall_seconds': elapsed,
                                              'result': 'PASS' if passed else 'FAIL'})
-            receipt['passed'] = all(row['result'] == 'PASS' for row in receipt['tests'])
+            receipt['passed'] = all(row['result'] == 'PASS'
+                                    for row in receipt['tests'] + receipt.get('repl', []))
     finally:
         receipt['work_leftovers'] = sorted(path.name for path in work.iterdir())
         if not receipt['work_leftovers']:
@@ -228,7 +261,7 @@ def main():
     parser.add_argument('--revision', required=True)
     parser.add_argument('--manifest-sha256', required=True)
     parser.add_argument('--out', required=True, type=Path)
-    parser.add_argument('--stage', choices=('hello', 'discover', 'tests'), default='tests')
+    parser.add_argument('--stage', choices=('hello', 'discover', 'tests', 'repl'), default='tests')
     parser.add_argument('--test-name')
     args = parser.parse_args()
     try:
