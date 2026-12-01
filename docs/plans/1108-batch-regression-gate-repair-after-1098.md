@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1108
-status: execution_done
+status: reviewed
 feature_name: PLAN-1098 后续批量回归门恢复
 author: [Codex]
 created_at: 2026-11-20
@@ -9,9 +9,9 @@ plan_revision: 1
 depends_on: [PLAN-1098, PLAN-1056, PLAN-1045]
 supersedes_spec_components: [docs/specs/auto-test-case/module-selection.md, docs/specs/auto-test-case/ace-regular-test-budget.md]
 new_spec_components: []
-touched_goals: []
+touched_goals: []  # 仅测试基础设施与驱动修复，不触及产品目标
 affects: [auto-test-case, auto-lang-tests, auto-ac]
-current_step: 5
+current_step: 6
 total_steps: 7
 ---
 
@@ -140,7 +140,7 @@ nextest 0.9.138 实测（微型工作区探测，材料已删）：任一 `packa
 
 - [x] T-01 重冻六组和配置实际路径
   - owner_stage work。证据见 §4.4。基面 `9ff9c8078c`，nextest 0.9.138。三个工作区自身的包图分别为 29、45、1 个包（`cargo metadata --no-deps --offline`，各约 0.04s）。普通、archive 与 prepared 的实际接口已写入 SD-01。AC-01/04。
-- [x] T-02 限定 AAC 资源规则作用域
+- [x] T-02 限定 AAC 资源规则作用域（复审 F-01 后在新冻结提交 `da59b3b25c` 上重放，见 §9 修复记录）
   - owner_stage work，依赖 T-01。G-01 的无匹配错误在基面已不存在，选择器未改。修改面见 §5 的 prepared 配置与 prepared 输入清单两行。AC-01。
   - V-01：`cargo t auto-lang auto-lang-core --prepare-only`（8s，增量）后 `--run-prepared`（55s）。auto-lang-core 执行 1689，发现与运行命令都含 `--config-file .config/nextest-full.toml`，执行段 36.5s，与普通段的 36.9s 一致，无补构建。auto-lang 在 prepared 路径到达与普通路径相同的产品侧终态（D-1148-02），不再是 `[WinError 2]`。
   - V-02：`cargo t ace-aac ace-aac-host --prepare-only`（86s，冷）后 `--run-prepared`（58s）。ace-aac PASS 26/26，`max_parallel_tests_observed=4`，逐例最大 9.55s；运行命令含 `--config-file ../../.config/nextest-full.toml`。对照：同一 archive 去掉 `--config-file` 后峰值并发 20。
@@ -167,7 +167,7 @@ nextest 0.9.138 实测（微型工作区探测，材料已删）：任一 `packa
   - 新增与改动用例逐例耗时（含准备与清理，单独运行，均 ≤10s）：`test_preparation_rejects_leak_despite_existing_artifact_then_accepts_clean_build` 3.083s；`test_pin_survives_shared_path_rewrite_but_pin_rewrite_refuses_reuse` 1.059s；`test_ordinary_ace_entry_requires_preparation_before_any_run` 0.574s；`test_same_root_lease_collision_is_refused_and_keeps_the_holder_intact` 0.672s；`test_verified_preparation_enters_execution_and_releases_the_lease` 0.973s；`test_shared_nextest_config_package_operators_match_every_workspace_that_loads_it` 0.385s；`test_aac_groups_keep_their_bounded_group_and_its_binding` 0.259s；`test_prepared_segments_load_the_ordinary_nextest_configuration` 0.265s；`test_prepared_manifest_binds_the_nextest_configuration` 1.865s；`test_prepared_input_inventory_runs_out_of_the_archive_not_the_extraction_dir` 0.255s。
   - 等待与占用：07:32 起有另一会话在 lang-1097 构建（`cargo test -p ace-native --test acmod_state_lane`），期间只做只读调查与编辑，未启动构建；07:41 机器空闲后开始。每次运行前复核 cargo/rustc 进程数为 0。
   - 预算分母：日常 28 组（27 个 `experimental/ace` 模块组加 `ase-m0`），显式 3 组与聚合 4 组另报，写入 SD-02。
-- [ ] T-06 独立复审
+- [x] T-06 独立复审
   - owner_stage review，依赖 T-05。核有效配置、原选择、pin 与租约负控、分母和证据身份。AC-05。
 - [ ] T-07 主检出周期复验与归档
   - owner_stage merge，依赖 T-06 通过及合入授权。V-06 归主检出周期机制，复用同身份且覆盖完整的有效收据。更新债务、规范和归档，按守卫清理。AC-06。
@@ -198,14 +198,58 @@ work 归属的验收结果：
 
 | 模块/范围 | 结果与执行数 | 准备 | 发现 | 运行 | 总墙钟 |
 |---|---|---|---|---|---|
-| 普通路径 aavm、auto-lang、auto-lang-core、auto-playground、infra-meter、infra-fixed（一次调用） | 3 PASS、2 FAIL（既有红）、1 N/A；1689+16+11+99 执行，131 条件排除 | 含于发现 | 8.0s 合计 | 61.8s 合计 | 87.6s |
+| 普通路径 aavm、auto-lang、auto-lang-core、auto-playground、infra-meter、infra-fixed（一次调用） | 3 PASS、2 FAIL（既有红）、1 N/A；1689+16+11+99 执行，141 条件排除（aavm 130、auto-lang-core 11） | 含于发现 | 8.0s 合计 | 61.8s 合计 | 87.6s |
 | prepared auto-lang、auto-lang-core | auto-lang-core 执行 1689；auto-lang 停在输入清单 | 8s（增量） | 4.5s | 36.6s | 准备 8s + 运行 55s |
-| prepared ace-aac、ace-aac-host | 26 + 22 执行，全部 `ok`；ace-aac-host 横幅 FAIL（vctip） | 86s（冷） | 1.6s | 56.6s | 准备 86s + 运行 58s |
+| prepared ace-aac、ace-aac-host | 26 + 22 执行，全部 `ok`；ace-aac-host 横幅 FAIL（vctip） | 86s（冷） | 1.6s | 56.5s | 准备 86s + 运行 58s |
 | vctip 归因重放（同一 archive） | 6 次各 22 `ok` | — | — | 每次 24.8–32.2s | 约 3 分钟 |
 
 冷预热：根组测试二进制 `cargo test --no-run` 约 2 分钟，nextest 首次 `list` 另有部分冷编译（aavm 发现 125s，auto-lang-core 66s），均单列为 T_cold，不计入日常判据。复用的证据：无。统一回归（冻结提交上六组并集）已由 work 执行，上表第一行即其结果；merge 归属的 V-06（主检出 `cargo t all`）仍待执行。
 
-`stage: goal | plan_id: PLAN-1108 | plan_revision: r1 | round: 1 | from: drafting | to: execution_done | status: execution_done | outcome: pass | worktree: D:/autostack/.wt/lang-1108/auto-lang | commit: 7c4348b6b7 | next: review`
+2026-12-01，stage=review，review_scope=final，reviewer=独立子代理（独立上下文，同一 worktree），PLAN-1108 r1，outcome=needs_fix，next=work（修复周期 1/3）。
+
+`stage: review | review_scope: final | plan_id: PLAN-1108 | plan_revision: 1 | outcome: needs_fix | worktree_path: D:/autostack/.wt/lang-1108/auto-lang | branch: plan-1108-dev | reviewed_commit: 7c4348b6b7 | base_commit: 9ff9c8078c | dependency_revisions: 无 | spec_inputs: module-selection.md、ace-regular-test-budget.md 冻结副本 | acceptance_results: AC-01 partial（代码通过，收据未绑定冻结提交）；AC-02/03/04 pass；AC-05 本次；AC-06 merge 归属，未宣称 | pending_closeout_gates: 主检出 cargo t all (V-06) | next: work`
+
+复审发现：
+
+- F-01（must-fix，仅证据；AC-01/05、T-02）：v7、v8 两份 prepared 收据的 `source_state` 为 `2bdc3ae9…`，早于冻结提交（08:07 提交，收据 07:57–07:58）。`checkout_state()` 含 HEAD，所以它们不可能产自 `7c4348b6b7`，在冻结提交上被驱动拒绝。更正：在冻结提交上重放两组 prepared 运行。
+- F-02（非阻断，SD-01 措辞）：prepared 输入清单一条写"零构建"，只对清单二进制成立；`discover_inputs` 开头的 `prepare(case-parent)` 在无有效收据时仍会构建（D-1108-02，基面既有，复审已核实基面版本相同）。
+- F-03（非阻断，§9 数字）：条件排除数应为 141（aavm 130 + auto-lang-core 11），v8 运行墙钟 56.5s。
+- F-04（非阻断，SD-01）：`T3_MILESTONE=1` 时普通 aavm 用 `nextest-t3.toml`，prepared 运行用 `nextest-full.toml`。不是回归（基面的 prepared 路径本来不加载任何配置），但"等价配置"的表述需写明这一排除。
+- 观察（无需更正）：`verify_prepared` 不校验清单里 `nextest_config.path` 位于仓内；`unmatched_package_operators` 忽略正则标志位（偏向失败安全）。
+
+复审自跑：infra-meter 11/11、infra-fixed 99/99 PASS（一次调用 25.7s）；十个新增或改动的用例逐例两遍，最大 2.980s；清单变异七种（接受、SHA 置零、缺身份、缺键、仓外路径、路径不符）；真实旧收据被拒 exit 2。
+
+`stage: goal | plan_id: PLAN-1108 | plan_revision: r1 | round: 2 | from: drafting | to: execution_done | status: execution_done | outcome: pass | worktree: D:/autostack/.wt/lang-1108/auto-lang | commit: 7c4348b6b7 | next: review`
+
+2026-12-01，stage=work，PLAN-1108 r1，修复周期 1/3，outcome=pass，next=review（定向重审 F-01…F-04）。
+
+F-01 的更正。仅改 SD-01 两处措辞后提交 `da59b3b25c`（`7c4348b6b7` 之后只有文档改动），`source_state 98dec019d8ef47f5`。在新冻结提交上重放，收据都在 `D:/autostack/plan-artifacts/plan-1108/`：
+
+| 收据 | 路径与墙钟 | 结果 |
+|---|---|---|
+| g1-ordinary | `cargo t aavm auto-lang auto-lang-core auto-playground infra-meter infra-fixed`，103.7s | 与 f1 逐组相同：N/A、FAIL（D-1148-02）、FAIL 1689 执行/11 红、PASS 16、PASS 11、PASS 99；条件排除 141 |
+| g2-root-prepared | 准备 4s + 运行 53.1s | auto-lang 停在输入清单（D-1148-02）；auto-lang-core 执行 1689/11 红，发现与运行命令都带 `--config-file` |
+| g3-aac-prepared | 准备 2.1s + 运行 81.8s | ace-aac PASS 26、峰值并发 4；ace-aac-host 22 全 `ok`、vctip 横幅 FAIL、峰值并发 4 |
+| g4-aac-prepared | 等待 210s 至机器空闲后重跑，准备 1.8s + 运行 80.0s | 终态同 g3 |
+
+三份 prepared 清单的 `source_state` 都是 `98dec019…`，与冻结提交的检出状态一致。
+
+负载披露：g1…g3 启动时机器上有另一会话（lang-1097）的 6 个 cargo/rustc 进程，我没有等待就开始了，违反了测试纪律里"先等待"的要求。g4 为此在空闲后重跑，但运行中途的负载未能排除。因此这几次的耗时只作记录，不作预算证据：ace-aac 运行段 38.6s（g3）、53.1s（g4），g4 中 nextest 汇总的单例最大 20.59s；最早一次 08:00 的运行（启动时 0 进程）为 31.1s、单例最大 9.55s。终态与并发观测值不随负载变化。
+
+F-02：SD-01 的 prepared 输入清单一条改为"清单二进制本身零构建"并指向 D-1108-02。F-04：SD-01 写明 `T3_MILESTONE=1` 下 aavm 的 prepared 运行仍用 `nextest-full.toml`。F-03：本文件的条件排除数与 v8 运行墙钟已更正。`touched_goals` 为空的理由：本计划只修测试基础设施与驱动，不触及产品目标。
+
+
+2026-12-01，stage=review，review_scope=final，reviewer=独立子代理（独立上下文，同一 worktree），PLAN-1108 r1，修复周期 1/3，outcome=pass，next=merge。
+
+`stage: review | review_scope: final | reviewer_identity: 独立子代理，独立上下文；未自行重跑 prepared 对，而是核验执行者的收据并对三份清单重跑 verify_prepared | plan_id: PLAN-1108 | plan_revision: 1 | outcome: pass | worktree_path: D:/autostack/.wt/lang-1108/auto-lang | branch: plan-1108-dev | reviewed_commit: da59b3b25c | base_commit: 9ff9c8078c | dependency_revisions: 无 | spec_inputs: module-selection.md、ace-regular-test-budget.md 冻结副本 | acceptance_results: AC-01…AC-05 pass；AC-06 merge 归属，未宣称 | pending_closeout_gates: 主检出 cargo t all (V-06) | findings: F-01…F-04 全部关闭，无新发现 | evidence: g1…g4 收据，见上节修复记录；本轮未跑 cargo，复用上一轮 infra-meter 11/11、infra-fixed 99/99 与逐例计时（测试代码未变） | next: merge`
+
+未核实项：vctip 存活没有基面提交上的收据；SD-01 里 826ms/2106ms 的探测数字不可重放；"塔里程碑不走 prepared 路径"是规范陈述，驱动未强制，也未实测 T3 的 prepared 运行。
+
+`stage: goal | plan_id: PLAN-1108 | plan_revision: r1 | round: 2 | from: review | to: executing | status: executing | outcome: needs_fix | worktree: D:/autostack/.wt/lang-1108/auto-lang | commit: 7c4348b6b7 | next: work`
+
+`stage: goal | plan_id: PLAN-1108 | plan_revision: r1 | round: 2 | from: review | to: execution_done | status: execution_done | outcome: pass | worktree: D:/autostack/.wt/lang-1108/auto-lang | commit: da59b3b25c | next: review`
+
+`stage: goal | plan_id: PLAN-1108 | plan_revision: r1 | round: 3 | from: review | to: merge | status: reviewed | outcome: pass | worktree: D:/autostack/.wt/lang-1108/auto-lang | commit: da59b3b25c | next: merge`
 
 ## 10. 待澄清事项
 
