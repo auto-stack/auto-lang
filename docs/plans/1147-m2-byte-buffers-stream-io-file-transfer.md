@@ -143,10 +143,57 @@ total_steps: 8
 
 - `stage: new | PLAN-1147 | revision: 1 | outcome: blocked | next: 用户审阅并确认草案后，work / T-01`。已对照既有规范、源码、旧夹具及固定组；实施尚未开始，无独立实现复审或运行收据。
 
-2026-12-01，stage=work，PLAN-1147 r1，T-01 进行中，next=T-01 探针结果。
+2026-12-01，stage=work，PLAN-1147 r1，T-01 探针完成，outcome=blocked（计划 §5 停止条件被实证触发），next=用户范围裁定。
+
+`stage: work | plan_id: PLAN-1147 | plan_revision: 1 | outcome: blocked | worktree_path: D:/autostack/.wt/lang-1147/auto-lang | branch: plan-1147-dev | base_commit: 2aef5b188f | code_commit: 0d938f3216 | dependency_revisions: 无 | task_ids: T-01 探针已提交但未勾选（见下） | evidence: 本节 | blockers: §10 的五项裁定 | next_responsible_role: user`
+
+### T-01 探针结果（2026-12-01）
+
+探针文件 `experimental/ace/crates/av/tests/cases/io_seam_1147.rs`（1199 行，16 个测试，提交 `0d938f3216`），已挂到 `av/tests/conformance.rs`。同一正式包入口，各端实际通过的阶段：
+
+| 阶段 | AV | AC 普通工程车道 | A2R（rustc） | A2PY |
+|---|---|---|---|---|
+| 文件 open/write/flush/close/reopen/read/close | PASS | 准入拒绝（R1） | PASS | PASS |
+| 已存在文件上的排他创建 | 拒绝 | 未到达 | 拒绝 | 拒绝 |
+| 1 MiB 上限，写 | 第 16 块后 `-9`，磁盘 1,048,576 字节 | 准入拒绝（R1） | 无上限，20/20 块，1,310,720 字节 | 无上限，20/20 块 |
+| 1 MiB 上限，读 | 第 16 块后 `-9` | 准入拒绝（R1）；console 车道 15 块后 `-9` | 无上限 | 无上限 |
+| replace 覆盖已有目标 | PASS（无条件覆盖） | lower 拒绝（R2） | PASS（无条件覆盖） | PASS（无条件覆盖） |
+| TCP connect/write region/read region/close | PASS，exit 6 | 准入拒绝（R1）；console 车道 native.net-unsupported（R5） | rustc 拒绝（R3） | lower 拒绝（R4） |
+
+原文：R1 `host.unauthorized: platform capability requirement is missing`；R2 `mir.type.variant-payload: type #6 uses a nested List as an element/payload kind`；R3 `error[E0425]: cannot find function 'a2x_net_tcp_connect' in this scope`（另 4 个同类）；R4 `a2x.unsupported-expr: platform operation net.tcp_connect has no python port`；R5 `native.net-unsupported: platform.net auto.platform.net.tcp_connect.v1 is outside the native support domain`。
+
+逐例耗时（单线程，含准备与清理）：AV 与 AC 各例 0.08–3.36s；`tcp_packages_face_av…` 8.72s；A2PY 四例 1.27–8.47s；**A2R 四例 9.22–9.90s**，在 16 并发下为 9.45–10.20s，其中 `io_seam_1147_replace_a2r` 10.204s，**超过 10 秒门**。时间主要在 `PackageA2xTarget::cold_aggregates`（每例 6.4–7.7s）。探针构建 1m06s。
+
+探针自身的限度：
+- 公开 `std.file` 没有分段的 open/read_some/write_some，逐段往返用的是它内部绑定的 `std.sysplat_win.pf_*`。
+- sys 包集合里没有 `std.net`，TCP 只能写原始 `net_tcp_*` 名字。
+- packages 入口没有条件 `for`，探针用了标准库的 8 路展开尾递归。
+- AC 的运行证据来自 console 车道对照，不是正式入口。
+- 这 8 个 `_a2r`/`_a2py` 用例今天不被任何固定组选中（`ace-toolchain` 是显式白名单）。
+- 取消/超时未探测，只有静态结论：Auto 里没有可观察的取消或超时 API，`-10` 同时表示 would-block 与 unsupported。
+
+### 触发的停止条件
+
+1. **全局预算。** 1 MiB 运行上限在 AV（`av-core/src/platform_io.rs:6519`、`:6567`）按请求长度预检，A2R/A2PY 没有任何上限。B-04 的 16 MiB 单笔限额与"超限必须具名失败"在现有平台层不成立：AV 上所有传输停在 1 MiB，A2R/A2PY 上永远不会失败。
+2. **64 KiB 块无法从 `List<int>` 逐字节填充。** 用标准库递归写法（深度 8192）：AV `platform call exceeds call depth`（max_frames 1024），A2R 栈溢出（exit -1073741571），A2PY `RecursionError`。
+3. **没有不覆盖的发布原语。** `file_replace_w16` 只有两个路径参数，三端都无条件覆盖，也能发布到不存在的路径。
+4. **TCP 只在 AV 有实现。** A2R 缺 `a2x_net_tcp_*` 运行时，A2PY 缺端口，AC 的网络体只在调度器车道。
+5. **AC 普通工程车道连文件操作都被准入拒绝。** `MnDriver::build_checked` 不传能力集，比计划 §4 预期的"WinSock 车道"低一层。
+6. **语言层没有带生命周期的 owned 缓冲/视图。** region 是普通 `int` 句柄，越界与来源只在运行期检查。另：AV 上 `let` 绑定的 `Str` 局部变量作实参被判 use-after-move，同一源码在 A2R/A2PY 可运行。
 
 `stage: goal | plan_id: PLAN-1147 | plan_revision: r1 | round: 1 | from: drafting | to: executing | status: executing | outcome: pass | worktree: D:/autostack/.wt/lang-1147/auto-lang | commit: 2aef5b188f | next: work`
 
 ## 10. 待澄清事项
+
+### 2026-12-01 T-01 交回的范围裁定（阻塞 T-02 及之后）
+
+- **裁定 1：传输预算。** (a) 新增按传输计数的账本维度（四端各加 `transfer.limit(n)`/`transfer.used()`），不动全局 1 MiB；(b) 在具名能力下把文件运行上限提到 ≥16 MiB，这会突破 B-04"不提高其他平台调用的 1 MiB 默认值"；(c) A2R/A2PY 不设上限，只在 Auto 侧计数。建议 (a)。
+- **裁定 2：缓冲与视图。** (a) 缓冲 = 不透明句柄 + Auto 侧游标结构，视图 = `(handle, off, len)`，生命周期降为运行期拒绝，B-01"视图不能活过 owner"相应放宽；(b) 真正的语言级视图类型，触及语法、语义、MIR、ABI。建议 (a)，并另加一个批量填充操作（如 `mem_fill` 或 `mem_write_block`）让 64 KiB 块可表达。
+- **裁定 3：不覆盖发布。** (a) 新增 `file_publish_w16(src, dst, mode)` 与 `std.file.publish`，纯追加；(b) 给现有 replace 加第三个参数，改变已有操作签名。建议 (a)。
+- **裁定 4：三端范围。** (a) 给 A2R/A2PY 补 TCP 端口，并给 `MnDriver::build_checked` 加能力入口、把网络体引入普通车道，这是 T-03 未列出的前置工作；(b) 首包 TCP 只做 AV，A2R/A2PY/AC 记具名 NOT_RUN，这会放宽 AC-03 的"三端真实下载"。建议先做 (a) 里的 `build_checked` 能力入口（它同时解锁 AC 文件腿），TCP 端口按端分片交付。
+- **裁定 5：取消与超时。** 需要决定是否新增 Auto 可见的取消轮询操作，否则 B-03"超时、取消可区分"无法满足。未探测，待裁定后再做。
+- **探针本身：** 四个 A2R 用例超 10 秒门，成本在 A2X store 装配而非探针程序；这些用例目前不被固定组选中。需要决定是拆减装配、标为显式工具链组，还是在裁定后随实现一起重写。
+
+### 原草案待确认
 
 - 请审阅首包范围，特别是四项旧行为迁移、首版 16 MiB 局部限额、显式 HTTP 首片和旧 `FileTransfer` 异步 ABI 保留。若认可这些范围，T-01 核定局部预算实现与端口签名；遇到超出 §5 的架构变动再带证据交回。
