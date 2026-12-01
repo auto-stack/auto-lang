@@ -167,12 +167,18 @@ fn resume_src(port: u16, staging: &str, dst: &str, offset: i32) -> String {
         "use std.httpfile.copy_prefix
 use std.httpfile.resume_into_staging
 use std.sysplat_win.pf_publish
+use std.sysplat_win.pf_delete
 fn main() int {{
     let pre = copy_prefix(\"{dst}\", \"{staging}\", {offset})
     if (pre != {offset}) {{ return 1000 + pre }}
     let req = List<int>.new()
 {pushes}    let got = resume_into_staging(\"127.0.0.1\", {port}, req, \"{staging}\", {offset})
-    if (got < 0) {{ return 3000 - got }}
+    if (got < 0) {{
+        // A refused resume aborts the transaction: the half-built staging copy
+        // must not survive (the target itself is untouched).
+        let gone = pf_delete(\"{staging}\")
+        return 3000 - got
+    }}
     return pf_publish(\"{staging}\", \"{dst}\", 0)
 }}"
     )
@@ -462,6 +468,68 @@ fn httpfile_1147_resume_200_is_not_partial_av() {
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(v, Value::I32(3000 + 28), "200 is NOT_PARTIAL (-28), wrapped");
     assert_eq!(disk, full[..100].to_vec(), "the existing target is untouched");
+}
+
+#[cfg(feature = "test-toolchain")]
+#[test]
+fn httpfile_1147_resume_206_commits_a2r() {
+    let dir = scratch("a2r_resume");
+    let dst = dir.join("target.bin");
+    let staging = dir.join("target.bin.part");
+    let full = body(300);
+    std::fs::write(&dst, &full[..100]).unwrap();
+    let (addr, peer) = http_peer_range(full.clone(), 100);
+    let text = run_a2r(&resume_src(addr.port(), &fwd(&staging), &fwd(&dst), 100), "a2r_resume");
+    let served = peer.join().unwrap();
+    let disk = std::fs::read(&dst).unwrap_or_default();
+    let staged = staging.exists();
+    eprintln!("[httpfile_1147] A2R resume {text} served={served} disk={} staged={staged}", disk.len());
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(text.contains("value:0"), "A2R 206 resume commits: {text}");
+    assert_eq!(served, 200, "the peer served the remaining bytes");
+    assert_eq!(disk, full, "A2R target is the complete file");
+    assert!(!staged, "A2R staging consumed");
+}
+
+#[cfg(feature = "test-toolchain")]
+#[test]
+fn httpfile_1147_resume_206_commits_a2py() {
+    let dir = scratch("a2py_resume");
+    let dst = dir.join("target.bin");
+    let staging = dir.join("target.bin.part");
+    let full = body(300);
+    std::fs::write(&dst, &full[..100]).unwrap();
+    let (addr, peer) = http_peer_range(full.clone(), 100);
+    let text = run_a2py(&resume_src(addr.port(), &fwd(&staging), &fwd(&dst), 100), "a2py_resume");
+    let served = peer.join().unwrap();
+    let disk = std::fs::read(&dst).unwrap_or_default();
+    let staged = staging.exists();
+    eprintln!("[httpfile_1147] A2PY resume {text} served={served} disk={} staged={staged}", disk.len());
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(text.contains("value:0"), "A2PY 206 resume commits: {text}");
+    assert_eq!(served, 200, "the peer served the remaining bytes");
+    assert_eq!(disk, full, "A2PY target is the complete file");
+    assert!(!staged, "A2PY staging consumed");
+}
+
+#[cfg(feature = "test-toolchain")]
+#[test]
+fn httpfile_1147_resume_200_is_not_partial_a2r() {
+    let dir = scratch("a2r_resume200");
+    let dst = dir.join("target.bin");
+    let staging = dir.join("target.bin.part");
+    let full = body(300);
+    std::fs::write(&dst, &full[..100]).unwrap();
+    let (addr, peer) = http_peer(Some(full.clone()));
+    let text = run_a2r(&resume_src(addr.port(), &fwd(&staging), &fwd(&dst), 100), "a2r_resume200");
+    let _ = peer.join().unwrap();
+    let disk = std::fs::read(&dst).unwrap_or_default();
+    let staged = staging.exists();
+    eprintln!("[httpfile_1147] A2R resume-200 {text} disk={} staged={staged}", disk.len());
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(text.contains("value:3028"), "A2R 200 is NOT_PARTIAL: {text}");
+    assert_eq!(disk, full[..100].to_vec(), "A2R target untouched");
+    assert!(!staged, "A2R staging is cleaned up by the probe");
 }
 
 #[test]
