@@ -1478,11 +1478,56 @@ pub fn emit_entry_wrapper_coff(
     is_init: bool,
     host: &EntryHost,
 ) -> Result<Vec<u8>, MnError> {
+    emit_entry_wrapper(module, target, wrapper, ty, is_init, host, false)
+}
+
+/// A generated query can update owned root cells and return a scalar. Its
+/// copy-out happens only after the ordinary root and list transaction commits.
+pub(crate) fn emit_scalar_entry_coff(
+    module: &MirModule,
+    target: &str,
+    wrapper: &str,
+    ty: u32,
+) -> Result<Vec<u8>, MnError> {
+    emit_entry_wrapper(
+        module,
+        target,
+        wrapper,
+        ty,
+        false,
+        &EntryHost {
+            lists: true,
+            ..Default::default()
+        },
+        true,
+    )
+}
+
+fn emit_entry_wrapper(
+    module: &MirModule,
+    target: &str,
+    wrapper: &str,
+    ty: u32,
+    is_init: bool,
+    host: &EntryHost,
+    scalar_copy_out: bool,
+) -> Result<Vec<u8>, MnError> {
     let isa = emit::make_isa()?;
     let builder = ObjectBuilder::new(isa, "mn8-state-call", default_libcall_names())
         .map_err(|e| MnError::Backend(format!("object builder: {e}")))?;
     let mut om = ObjectModule::new(builder);
     let target_sig = emit::cranelift_sig_of_stateful(module, ty, conv())?;
+    if scalar_copy_out
+        && (target_sig.params.first().map(|p| p.value_type) != Some(types::I64)
+            || target_sig.params.len() > 4
+            || target_sig.params[1..].iter().any(|p| p.value_type != types::I32)
+            || !target_sig.returns.iter().map(|p| p.value_type).eq([types::I32, types::I32]))
+    {
+        return Err(MnError::Unsupported(
+            "acmod.scene.frame",
+            format!("invalid stateful scalar transaction {target}"),
+        ));
+    }
     let mut wrapper_sig = Signature {
         call_conv: conv(),
         params: target_sig.params.clone(),
@@ -1490,6 +1535,9 @@ pub fn emit_entry_wrapper_coff(
     };
     if host.candidate {
         wrapper_sig.params.extend([AbiParam::new(types::I64); 2]);
+    }
+    if scalar_copy_out {
+        wrapper_sig.params.extend([AbiParam::new(types::I64), AbiParam::new(types::I32)]);
     }
     let i32_fn = |om: &mut ObjectModule, name: &'static str, params: Vec<types::Type>| {
         om.declare_function(
@@ -1579,6 +1627,20 @@ pub fn emit_entry_wrapper_coff(
             let post_suspend = fb.create_block();
             let committed_fail = fb.create_block();
             fb.append_block_param(committed_fail, types::I32);
+            let copy_out = if scalar_copy_out {
+                let out = args[body_args.len()];
+                let cap = args[body_args.len() + 1];
+                let null = fb.ins().icmp_imm(IntCC::Equal, out, 0);
+                let bad_cap = fb.ins().icmp_imm(IntCC::SignedLessThan, cap, 4);
+                let invalid = fb.ins().bor(bad_cap, null);
+                let status = fb.ins().iconst(types::I32, i64::from(FIELD_CAPACITY_STATUS));
+                let ready = fb.create_block();
+                fb.ins().brif(invalid, pre_fail, &[status.into()], ready, &[]);
+                fb.switch_to_block(ready);
+                Some(out)
+            } else {
+                None
+            };
             macro_rules! call0 {
                 ($id:expr) => {{
                     let f = om.declare_func_in_func($id, fb.func);
@@ -1705,6 +1767,7 @@ pub fn emit_entry_wrapper_coff(
                 let call = fb.ins().call(initializer, &[state]);
                 negative!(fb.inst_results(call)[0], post_fail);
             }
+            let mut scalar = None;
             if !host.candidate_only {
                 let body = om.declare_func_in_func(target_id, fb.func);
                 // The body's leading return is its status word: a negative
@@ -1725,7 +1788,15 @@ pub fn emit_entry_wrapper_coff(
                         fb.ins().brif(suspended, post_suspend, &[], after, &[]);
                         fb.switch_to_block(after);
                     }
-                    negative!(status, post_fail);
+                    if scalar_copy_out {
+                        let failed = fb.ins().icmp_imm(IntCC::NotEqual, status, 0);
+                        let ready = fb.create_block();
+                        fb.ins().brif(failed, post_fail, &[status.into()], ready, &[]);
+                        fb.switch_to_block(ready);
+                        scalar = Some(fb.inst_results(call)[1]);
+                    } else {
+                        negative!(status, post_fail);
+                    }
                 } else if host.suspend {
                     // A text-leaf frame reports its suspension through the flag.
                     let flags = MemFlags::new();
@@ -1772,7 +1843,12 @@ pub fn emit_entry_wrapper_coff(
                     .brif(bad, committed_fail, &[status.into()], keep, &[]);
                 fb.switch_to_block(keep);
             }
-            let ok = fb.ins().iconst(types::I32, 0);
+            let ok = if let Some(out) = copy_out {
+                fb.ins().store(MemFlags::new(), scalar.expect("verified scalar result"), out, 0);
+                fb.ins().iconst(types::I32, 4)
+            } else {
+                fb.ins().iconst(types::I32, 0)
+            };
             fb.ins().return_(&[ok]);
             // Before `begin` there is no epoch to roll back.
             fb.switch_to_block(pre_fail);

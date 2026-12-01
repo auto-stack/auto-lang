@@ -9761,6 +9761,21 @@ impl<'a, 's> FnResolver<'a, 's> {
                 false_value
             }
             VT::Dyn => self.resolve_dyn_coalesce(value, Vec::new(), false_value, false, span),
+            // The generated SDK uses Float-backed enable flags. Its VM uses a
+            // strictly positive test, so negative and zero values stay false.
+            VT::F32 if self.coll.generated_world_dialect => ResolvedExpr {
+                span,
+                vt: VT::Bool,
+                kind: RExprKind::Binary {
+                    op: BinOp::Gt,
+                    lhs: Box::new(value),
+                    rhs: Box::new(ResolvedExpr {
+                        span,
+                        vt: VT::F32,
+                        kind: RExprKind::TypedLit { vt: VT::F32, bits: 0 },
+                    }),
+                },
+            },
             _ => value,
         }
     }

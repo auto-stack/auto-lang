@@ -64,6 +64,10 @@ pub enum Frame {
         args: &'static [ScalarKind],
         result: Option<ScalarKind>,
     },
+    Transaction {
+        args: &'static [ScalarKind],
+        result: ScalarKind,
+    },
 }
 
 impl Frame {
@@ -77,7 +81,8 @@ impl Frame {
             Self::Scalar { args, result } if args.len() <= if result.is_some() { 3 } else { 4 } => {
                 Some(args)
             }
-            Self::Scalar { .. } => None,
+            Self::Transaction { args, .. } if args.len() <= 3 => Some(args),
+            Self::Scalar { .. } | Self::Transaction { .. } => None,
         }
     }
 
@@ -85,6 +90,7 @@ impl Frame {
         match self {
             Self::Read(_) => Some(ScalarKind::Int),
             Self::Scalar { result, .. } => result,
+            Self::Transaction { result, .. } => Some(result),
             _ => None,
         }
     }
@@ -113,6 +119,14 @@ impl Frame {
                     .collect::<Vec<_>>()
                     .join(","),
                 result.map_or("unit", ScalarKind::name),
+            ),
+            Self::Transaction { args, result } => format!(
+                "transaction({})->{}",
+                args.iter()
+                    .map(|kind| kind.name())
+                    .collect::<Vec<_>>()
+                    .join(","),
+                result.name(),
             ),
         }
     }
@@ -279,7 +293,9 @@ pub fn build_with_layout(
         }
         let target = symbols::function_symbol(&module.owner, &def);
         let symbol = format!("acmod.world.{ordinal}");
-        let bytes = if frame.result().is_some() {
+        let bytes = if matches!(frame, Frame::Transaction { .. }) {
+            state::emit_scalar_entry_coff(&module, &target, &symbol, function.sig)?
+        } else if frame.result().is_some() {
             verify_read_only(&module, index, name)?;
             state::emit_scalar_read_coff(
                 &module,

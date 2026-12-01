@@ -96,6 +96,63 @@ fn text_runtime() -> PathBuf {
     ))
 }
 
+#[test]
+fn a_generated_scalar_transaction_copies_out_only_a_committed_result() {
+    use ace_native::acmod::generated_world::{self, Argument, Frame, ScalarKind, World, WORLD_ENTRY};
+    use std::collections::BTreeMap;
+
+    const WORLD: &str = r#"
+var count = 0
+var rows List<int> = List<int>.new()
+fn app_start() { rows.push(0); rows.push(0) }
+fn app_update(dt float) {}
+fn count_value() int { return count }
+fn first_row() int { return rows[0] }
+fn update(i int, flag float) int {
+    if flag { count = 77 }
+    rows[0] = 91
+    rows[i] = 5
+    return count + rows[0]
+}
+"#;
+    let scratch = Scratch::new("generated-scalar-transaction");
+    let runtime = PathBuf::from(std::env::var_os("ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB")
+        .expect("prepare the collections-runtime-inprocess tool (cargo t ace-native)"));
+    let sources = [(WORLD_ENTRY.to_owned(), WORLD)];
+    let args = &[ScalarKind::Int, ScalarKind::Float];
+    let mut frames = BTreeMap::from([
+        ("app_start".into(), Frame::Call),
+        ("app_update".into(), Frame::CallFloat),
+        ("count_value".into(), Frame::Read(0)),
+        ("first_row".into(), Frame::Read(0)),
+        ("update".into(), Frame::Scalar { args, result: Some(ScalarKind::Int) }),
+    ]);
+    let err = generated_world::build(&sources, &frames, scratch.path(), &runtime).unwrap_err();
+    assert!(err.to_string().contains("generated getter \"update\" has effects"));
+    let read_frames = frames.clone();
+    frames.insert("update".into(), Frame::Transaction { args, result: ScalarKind::Int });
+    generated_world::build(&sources, &frames, scratch.path(), &runtime).unwrap();
+    assert!(World::open(scratch.path(), &sources, &read_frames).is_err());
+    let mut world = World::open(scratch.path(), &sources, &frames).unwrap();
+    world.command("main", None).unwrap();
+    world.command("app_start", None).unwrap();
+    let read = |world: &mut World| {
+        ["count_value", "first_row"].map(|name| world.read(name, &[]).unwrap())
+    };
+    assert!(world.invoke("update", &[Argument::Int(9), Argument::Float(1.0)]).is_err());
+    assert_eq!(read(&mut world), [0, 0]);
+    assert!(matches!(
+        world.invoke("update", &[Argument::Int(1), Argument::Float(-1.0)]).unwrap(),
+        Some(Argument::Int(91)),
+    ));
+    assert_eq!(read(&mut world), [0, 91]);
+    assert!(matches!(
+        world.invoke("update", &[Argument::Int(1), Argument::Float(1.0)]).unwrap(),
+        Some(Argument::Int(168)),
+    ));
+    assert_eq!(read(&mut world), [77, 91]);
+}
+
 fn build(source: &str, scratch: &Scratch) -> acmod::AcmodProduct {
     acmod::build(
         source,
