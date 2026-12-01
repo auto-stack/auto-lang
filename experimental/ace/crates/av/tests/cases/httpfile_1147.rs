@@ -1438,3 +1438,51 @@ fn http_1147_examples_compile_av() {
         let _ = std::fs::remove_dir_all(&store);
     }
 }
+
+/// A 416 peer: the range is unsatisfiable.
+fn http_peer_416() -> (std::net::SocketAddr, std::thread::JoinHandle<usize>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let handle = std::thread::spawn(move || {
+        let (mut conn, _) = listener.accept().unwrap();
+        let mut req = Vec::new();
+        let mut buf = [0u8; 1024];
+        while !req.windows(4).any(|w| w == [13, 10, 13, 10]) {
+            match conn.read(&mut buf) {
+                Ok(0) => break,
+                Ok(k) => req.extend_from_slice(&buf[..k]),
+                Err(_) => break,
+            }
+        }
+        let mut head: Vec<u8> = Vec::new();
+        head.extend_from_slice(b"HTTP/1.1 416 Range Not Satisfiable");
+        head.extend_from_slice(&[13, 10]);
+        head.extend_from_slice(b"Content-Length: 0");
+        head.extend_from_slice(&[13, 10]);
+        head.extend_from_slice(b"Connection: close");
+        head.extend_from_slice(&[13, 10, 13, 10]);
+        let _ = conn.write_all(&head);
+        let _ = conn.flush();
+        0
+    });
+    (addr, handle)
+}
+
+#[test]
+fn http_1147_c02_resume_416_is_false_and_keeps_target_av() {
+    let dir = scratch("c02_416");
+    let dst = dir.join("c02.bin");
+    let full = body(300);
+    std::fs::write(&dst, &full[..100]).unwrap();
+    let (addr, peer) = http_peer_416();
+    let prod = compile(&compat_resume_src(addr.port(), &fwd(&dst), 100));
+    let v = run_av(&prod, "c02_416_store");
+    let _ = peer.join().unwrap();
+    let disk = std::fs::read(&dst).unwrap_or_default();
+    let staged = dir.join("c02.bin.part").exists();
+    eprintln!("[httpfile_1147] C-02 416 v={v:?} disk={} staged={staged}", disk.len());
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(v, Value::I32(1), "C-02: 416 is a failure");
+    assert_eq!(disk, full[..100].to_vec(), "C-02: the target is untouched");
+    assert!(!staged, "C-02: no staging file survives");
+}

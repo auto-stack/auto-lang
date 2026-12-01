@@ -417,7 +417,7 @@ fn resume_core(host Str, port int, req int, ro int, staging Str, offset int, rec
         return 2100
     }
     let rb = receipt_body(receipt, len, len)
-    return len
+    return 0
 }
 
 /// Appends the 206 body of `request` to `staging`, requiring the range to

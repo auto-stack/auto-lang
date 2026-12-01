@@ -412,7 +412,7 @@ pub fn download_resume(url Str, path Str, offset int) bool {
         let restarted = restart_download(url.clone(), path.clone(), staging, 0)
         return restarted == 0
     }
-    if (rc < 0) {
+    if (rc != 0) {
         let d2 = pf_delete(staging.clone())
         return false
     }
