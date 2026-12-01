@@ -4,8 +4,8 @@ status: executing
 feature_name: M2两阶段验收与完整义务联合认证
 author: [Codex]
 created_at: 2026-11-06
-updated_at: 2026-11-29
-plan_revision: 42
+updated_at: 2026-12-01
+plan_revision: 43
 current_step: 6
 total_steps: 14
 depends_on: [PLAN-971, PLAN-972, PLAN-973, PLAN-974, PLAN-975, PLAN-976, PLAN-977, PLAN-978, PLAN-984, PLAN-941, PLAN-1064, PLAN-1065, PLAN-1068, PLAN-1071, PLAN-1072, PLAN-1073, PLAN-1074, PLAN-1075, PLAN-1076, PLAN-1077, PLAN-1097, PLAN-1099, PLAN-1100, PLAN-1101, PLAN-1102, PLAN-1103, PLAN-1104, PLAN-1105]
@@ -19,6 +19,22 @@ touched_goals: [GOAL-002]
 ## 0. 变更摘要
 
 2026-11-19。B 最终按 [AGE 交付表](../design/strategy/age-m2-three-route-strategy.md#后继交付与消费) 逐域接收 AV、AC、A2R 和两游戏发行。源、行为、oracle 和两个 ZIP 原分母保持；已签 A 冻结收据及任务进度保持。
+
+### 2026-12-01 r43 · `UI-W2-AC` 接收（T-08[B] W2 切片；用户授权 985 侧写入）
+
+**PLAN-1097 已签发 `UI-W2-AC`，985 按其声明的边界接收。** T-08 整项仍不勾（跨 W2-W3-OS 最终）。
+
+- **来源与落主**：1097 [§0 r60](archive/1097-ace-ac-autoui-w2-and-age-host.md)，master auto-lang **`36f19bdbe9`**（`--no-ff` 合并 `plan-1097-dev@078936487f`）、auto-ui **`3db70f9d`**（`adopt_engine` 越界 panic 修复）。1097 已归档（`status: archived`），worktree 与 plan-artifacts 已清理。
+- **接收边界**：分母 **104**（35 示例 ＋ 70 Widgets 页，025 具名移出）= **82 通 ＋ 2 合同排除 ＋ 20 转出**。
+  - **82 通的证据面**：页级 census（`wave2-p35-107.json`）；产品窗口真帧 **68/71**（`ace_node_desktop_window --script`，`engine=ac`、`frames≥2`）；交互 **11/11**（有交互面的页，`machine_dispatches>0`）；错误 **零非预期**（68 页）；生命周期 **3 页代表页**（close→reopen 代次 1→2、late-drop）。57 页为纯展示页（源码 0 `onclick`/`oninput`，不收交互）。
+  - **2 合同排除**：treeview/filetree（递归记录经容器；`native-instance-state.md` §8 已载明，D-1097-26）。
+  - **20 转出**（§8 五类表，不计 PASS、不充红；交付时按原 W1 行在 AC 入口复验后回补）：`auto.*` B 层 ×6（含 041）→ [1172](1172-ac-host-stateful-services.md)；D-1097-11 future ×4 → 新计划；D-1097-27 store ×3（含 018）→ 新计划；D-1097-24/25 dyn ×2 → 新计划；组件前门 ×5 → D-1097-28。
+- **随收据披露（在册，不阻断接收）**：① **D-1097-20**——失败路径回滚把隐藏 cell 当文本克隆（1097 r74 发现，**未修**）；② **041 的 W1 收据陈旧**——源在签收后漂移 190 行，现 AV 车道亦拒，**需 985 核对 041 行是否重签**；③ **`Str` 载荷拒**是 `IF-1068-AC-DESKTOP` 既有边界，本轮未扩。
+- **合并后门禁（985 复核）**：`ace-syntax-grammar` 55/55、`ace-core --lib` 129/2（既有 `source::packages::*` 两条）、`cargo t ace-native` 438/415/23（红集＝基线：22 D-1129-06 ＋ 1 D-1142-05）、auto-ui `ace_node_desktop_ac` 20/20。**零新增红。**
+- **1097 侧 T-04 复核 pass**（25 例判别性用例全绿，无 dbg/TODO/HACK/`#[ignore]`，触碰文件 rustfmt 干净）。
+- **消费者**：PLAN-1074 已登记本收据的消费边界；`UI-W3-A2R` 可引用。
+- **与 W1 台账的关系**：`m2-autoui.md` §14 的 W1 分母台账不动；AC W2 的分母与边界以 `native-instance-state.md` §8 ＋ 本行为准。
+- **985 待办**：核 041 行是否需按当前源重签 W1 收据；D-1097-20 转入 985 的 B 期债务视图。
 
 ### 2026-11-29 r42 · index 行转绿，`UI-W1-AV` 签发（T-08[B] W1 切片完成）
 

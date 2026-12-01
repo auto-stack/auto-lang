@@ -821,6 +821,8 @@ text (style: "text-base md:text-lg text-muted-foreground max-w-2xl mx-auto") {
 - **025-sys-monitor 具名移出**（2026-11-27 用户裁定）：112 明写 `ace_node_desktop` 不再是 025 的 AV 入口，走 VM 桌面路线；对真实源 `--package`/`--source` 均退出 4。本页不计入「已收」。
 - 每行的「收据」只记**收据落点**（归档计划 §9 或本规范节＋交付提交）；实跑细节在各自计划里，985 §5「W1 AV 收据对账」按行对账。
 
+**AC W2 的对应入口（2026-12-01）**：`UI-W2-AC` 由 [1097 §0 r60](../../plans/archive/1097-ace-ac-autoui-w2-and-age-host.md) 签发，985 在 `m2-certification` 计划 §0 r43 接收。**本台账的 W1 行不动**；AC W2 的分母与边界以 [`native-instance-state.md` §8](../auto-ac/native-instance-state.md) 为准：**104 = 82 通 ＋ 2 合同排除（treeview/filetree）＋ 20 转出**（五类能力面，交付时按原 W1 行在 AC 入口复验后回补）。W1 走 AV 入口已收，不等于 AC 入口已收——这是两套分母，不得互相抵扣。
+
 **示例（35 例）**
 
 | 示例 | owner 计划 | 登记入口 | 收据 / 状态 |
