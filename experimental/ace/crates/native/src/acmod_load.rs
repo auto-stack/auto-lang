@@ -717,8 +717,11 @@ fn parse_scene_reads(
         };
         let row = text("row")?;
         let attr = text("attr")?;
-        let material = attr == ace_core::source::age_resources::MATERIAL2D_SCENE_RGBA;
-        let axis_count = if material { 4 } else { 3 };
+        let rgba = matches!(
+            attr,
+            "rgba" | ace_core::source::age_resources::MATERIAL2D_SCENE_RGBA
+        );
+        let axis_count = if rgba { 4 } else { 3 };
         let axis = row_field(read, "scene_reads", "axis")?;
         let axis = if axis.is_null() {
             None
@@ -732,8 +735,8 @@ fn parse_scene_reads(
         };
         let kind = SceneReadKind::parse(text("kind")?)
             .ok_or_else(|| mismatch("unknown scene read value kind"))?;
-        if material && (axis.is_none() || kind != SceneReadKind::Float) {
-            return Err(mismatch("material2d read requires a Float channel"));
+        if rgba && (axis.is_none() || kind != SceneReadKind::Float) {
+            return Err(mismatch("RGBA read requires a Float channel"));
         }
         let symbol = crate::acmod_state::scene_read_symbol(ordinal);
         if text("symbol")? != symbol

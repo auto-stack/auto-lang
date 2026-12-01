@@ -543,6 +543,9 @@ pub fn scene_attr_value_kind(element: &str, key: &str) -> Option<AttrValueKind> 
         },
         _ => {}
     }
+    if element == "shape2d" && key == "rgba" {
+        return Some(AttrValueKind::Value);
+    }
     if element == "model3d" {
         if let Some(kind) = clip_attr_kind(key) {
             return Some(kind);
@@ -612,9 +615,10 @@ pub fn attr_applies_to(element: &str, key: &str) -> bool {
         "asset" | "instance" | "pbr" => element == "model3d",
         key if clip_attr_kind(key).is_some() => element == "model3d",
         // 3D 专属
-        "yaw" | "pitch" | "model" | "scale" => is_3d,
+        "yaw" | "pitch" | "model" => is_3d,
+        "scale" => is_3d || is_2d_leaf,
         // 2D 专属（`image`/`frame`/`flip`/`layer` 是 2D 作者面属性，不进 3D）
-        "size" | "material" | "mesh" | "image" | "frame" | "flip" | "layer" => is_2d_leaf,
+        "size" | "material" | "mesh" | "image" | "frame" | "flip" | "layer" | "rgba" => is_2d_leaf,
         // 两类都可用
         "position" | "visible" | "tint" | "x" | "y" | "diameter" => true,
         _ => false,

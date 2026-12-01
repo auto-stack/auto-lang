@@ -526,7 +526,7 @@ pub struct AgeSceneRow {
     pub layer: Option<AgeRowLayer>,
 }
 
-/// Receipt identity for a typed hierarchy row, including its declaration ordinal.
+/// Receipt identity for a typed scene row, including its declaration ordinal.
 pub fn hierarchy_scene_read_name(ordinal: usize, name: &str) -> String {
     format!("{ordinal}:{name}")
 }
@@ -1573,7 +1573,7 @@ pub fn compile_age_package_event_program(
         .iter()
         .find(|component| component.module == entry)
     {
-        append_hierarchy_reads(&component.node, &mut derived.items, &mut derived.scene_values)?;
+        append_static_scene_reads(&component.node, &mut derived.items, &mut derived.scene_values)?;
     }
     if capabilities
         .iter()
@@ -6014,7 +6014,7 @@ fn hidden_fn_scene_value(
     Some(typed_scene_fn(name, expr, span, params, ret))
 }
 
-fn append_hierarchy_reads(
+fn append_static_scene_reads(
     node: &ComponentNode,
     items: &mut Vec<Item>,
     reads: &mut Vec<EventSceneValue>,
@@ -6022,7 +6022,17 @@ fn append_hierarchy_reads(
     use super::age_component::{rename_expr, FieldBinding};
 
     let rows = &node.view.scene_components;
-    if !rows.iter().any(|row| matches!(row.kind.as_str(), "group2d" | "group3d")) {
+    let has_hierarchy = rows
+        .iter()
+        .any(|row| matches!(row.kind.as_str(), "group2d" | "group3d"));
+    let editor_scene = node.view.exits.len() == 2
+        && node.view.exits.iter().all(|exit| {
+            matches!(exit.kind.as_str(), "view-2d" | "view-3d")
+        })
+        && rows.iter().any(|row| {
+            row.kind == "shape2d" && row.attrs.iter().any(|attr| attr.key == "rgba")
+        });
+    if !has_hierarchy && !editor_scene {
         return Ok(());
     }
     for (ordinal, row) in rows.iter().enumerate() {
@@ -6030,23 +6040,29 @@ fn append_hierarchy_reads(
         for attr in &row.attrs {
             let (ty, expressions) = match attr.key.as_str() {
                 "visible" => (TypeWord::Bool, vec![(None, &attr.value)]),
-                "position" => {
-                    let dimensions = if super::age_resources::is_3d_element(&row.kind) {
-                        3
-                    } else {
-                        2
+                "position" | "scale" | "rgba" => {
+                    let dimensions = match attr.key.as_str() {
+                        "rgba" if editor_scene => 4,
+                        "scale" if editor_scene => 3,
+                        "position"
+                            if editor_scene || super::age_resources::is_3d_element(&row.kind) =>
+                        {
+                            3
+                        }
+                        "position" => 2,
+                        _ => continue,
                     };
                     let ExprKind::TupleLit(parts) = &attr.value.kind else {
                         return Err(vec![text_diag(
-                            "source.age.scene-group-position",
-                            "a hierarchy position requires individual coordinate expressions",
+                            "source.age.scene-static-vector",
+                            format!("`{}` needs individual coordinate expressions", attr.key),
                             attr.value.span,
                         )]);
                     };
                     if parts.len() != dimensions {
                         return Err(vec![text_diag(
-                            "source.age.scene-group-position",
-                            format!("a hierarchy position requires {dimensions} coordinates"),
+                            "source.age.scene-static-vector",
+                            format!("`{}` needs {dimensions} coordinates", attr.key),
                             attr.value.span,
                         )]);
                     }
