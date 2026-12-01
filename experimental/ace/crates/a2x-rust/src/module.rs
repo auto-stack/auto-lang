@@ -86,6 +86,8 @@ pub struct ModuleCell {
     /// A model `str` cell: the host copies bytes through the getter instead
     /// of reading a scalar word.
     pub str_cell: bool,
+    /// The module static this cell reads (never serialized).
+    pub static_name: String,
 }
 
 /// The assembled module source plus the metadata a receipt is written from.
@@ -179,46 +181,51 @@ pub fn assemble_event_program_module(
         lower_functions(&view)?
     };
 
-    let mut cells = Vec::with_capacity(program.cell_names.len());
-    for (ordinal, (_symbol, spelling)) in program
-        .cell_names
-        .iter()
-        .zip(program.fields.iter())
-        .enumerate()
-    {
-        // List/record view data is projected by the host from the authored
-        // view tree; the module's scalar cell surface skips it (its
-        // collections lowering still initializes the module-side value).
-        let static_name = format!("AGE_GLOBAL_{_symbol}");
-        let is_list_static = lowered
-            .statics
-            .iter()
-            .find(|st| st.name == static_name)
-            .and_then(|st| st.storage.as_deref())
-            .is_some_and(|storage| storage.starts_with("A2xList"));
-        if is_list_static || program.list_fields.get(ordinal).copied().unwrap_or(false) {
+    // Cells are derived from the lowered module statics, not from the
+    // program's field spelling table: package pages mix store fields and
+    // view-data state, and the two tables can be ordered differently. A list
+    // static is host-projected view data (no scalar cell); an `A2xStr`
+    // static is read through its byte-copy export.
+    let mut cells = Vec::new();
+    for (ordinal, st) in lowered.statics.iter().enumerate() {
+        let Some(cell_name) = st.name.strip_prefix("AGE_GLOBAL___age_ev_g_") else {
+            continue;
+        };
+        let storage = st.storage.as_deref();
+        if storage.is_some_and(|s| s.starts_with("A2xList"))
+            || matches!(st.ty, Ty::List(_) | Ty::Record(_))
+        {
             continue;
         }
-        let width = cell_width(&spelling.1).ok_or_else(|| {
+        let str_cell = storage == Some("A2xStr") || matches!(st.ty, Ty::Str | Ty::StrOwned);
+        if str_cell {
+            cells.push(ModuleCell {
+                name: cell_name.to_string(),
+                spelling: "str".to_string(),
+                width: 16,
+                symbol: format!("a2r.str.{ordinal}.v1"),
+                str_cell: true,
+                static_name: st.name.clone(),
+            });
+            continue;
+        }
+        let width = cell_width(st.ty.as_str()).ok_or_else(|| {
             reject(
                 "a2r.module.cell-type",
                 format!(
-                    "model field `{}` has type `{}` — the A2R module surface carries scalar cells only \
-                     (str/List/record cells are a named boundary)",
-                    spelling.0, spelling.1
+                    "module static `{}` has type `{}` — the A2R module surface carries scalar cells only",
+                    st.name,
+                    st.ty.as_str()
                 ),
             )
         })?;
         cells.push(ModuleCell {
-            name: spelling.0.clone(),
-            spelling: spelling.1.clone(),
+            name: cell_name.to_string(),
+            spelling: st.ty.as_str().to_string(),
             width,
-            symbol: if is_str_spelling(&spelling.1) {
-                format!("a2r.str.{ordinal}.v1")
-            } else {
-                format!("a2r.cell.{ordinal}.v1")
-            },
-            str_cell: is_str_spelling(&spelling.1),
+            symbol: format!("a2r.cell.{ordinal}.v1"),
+            str_cell: false,
+            static_name: st.name.clone(),
         });
     }
 
@@ -390,8 +397,13 @@ pub fn assemble_event_program_module(
             .unwrap_or("a2r.text.0.v1");
         lib.push_str(&text_wrapper(name, symbol));
     }
-    for (ordinal, cell) in cells.iter().enumerate() {
-        let static_name = format!("AGE_GLOBAL_{}", program.cell_names[ordinal]);
+    for cell in cells.iter() {
+        let static_name = cell.static_name.clone();
+        let mut parts = cell.symbol.split('.');
+        let _ = parts.next();
+        let kind = parts.next().unwrap_or("cell");
+        let ordinal = parts.next().unwrap_or("0");
+        let fn_name = format!("a2r_{kind}_{ordinal}");
         if cell.str_cell {
             lib.push_str(&format!(
                 "#[export_name = \"a2r.str.{ordinal}.v1\"]\npub extern \"C\" fn a2r_str_{ordinal}(out: *mut u8, cap: i32) -> i32 {{\n    let bytes = unsafe {{ {static_name}.as_str() }}.as_bytes();\n    let len = bytes.len();\n    if len > cap as usize {{ return -(len as i32); }}\n    if len > 0 && !out.is_null() {{\n        unsafe {{ std::ptr::copy_nonoverlapping(bytes.as_ptr(), out, len); }}\n    }}\n    len as i32\n}}\n\n"
