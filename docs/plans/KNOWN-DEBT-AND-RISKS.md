@@ -7158,6 +7158,21 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **owner**：PLAN-1116（工程入口）/ PLAN-1168 T-04 后续。
 - **关闭条件**：`#in sys` 死臂的模块解析补齐（或规范把两臂选择后的模块解析列为具名边界）；列表全局按标量域边界记录，不需额外实现。
 
+
+## D-1147-01 — HostConsole 前门拒绝模块 `use`，console 车道两条 TCP 诊断用例红（OPEN，2026-12-01 PLAN-1147 T-10 回放登记，基面既有）
+
+- **现象**：`io_seam_1147_av_console_lane_tcp_region_roundtrip` 与 `io_seam_1147_ac_console_lane_controls` 在 `ace_av::console_host::compile` 处报 `source.syntax: expected statement, found \`use\``（stage text），来自前门准入的 Scalar profile 扫描；探针 `tcp_raw_src` 首行是 `use std.time.sleep_ms`（T-05 为非阻塞读重试加的），而 console 前门不接受模块导入。
+- **已排除**：把 HTTP 模块临时放回常驻 sys 集后两条仍红；`io_seam_1147.rs` 自 `c0ec7035f4` 起未改动，core 的 `adapter.rs`/`cst/project.rs`/grammar 在同期无提交。故与 T-09/T-10 的改动无关，是 T-05 探针与 console 前门 profile 的既存冲突。
+- **owner**：console 车道维护者 / T-05 探针作者。
+- **关闭条件**：两条用例按预期通过（AV 侧 exit 6、AC 侧 `native.net-unsupported`），或按裁定把 console TCP 诊断从用例中移除并具名说明。AC 普通车道网络体本身另有裁定依赖（§10 ws2_32 审计），本条不构成其替代。
+
+## D-1147-02 — 传输预算的读侧按“请求量”计费，等于/大于交付字节（OPEN，2026-12-01 PLAN-1147 T-09 登记）
+
+- **现象**：`platform_io.rs::transfer_charge` 在 net 读点按**请求长度**记账，一次 `read` 请求 4096 而只交付 58 字节时，`transfer_stat(2)` 仍记 4096。T-09 的收据把协议头/体分开计数，两者相差最多一个读窗口（实测 4038）。
+- **判定**：这是保守计费（上限不会低估 I/O 量），T-09 用例据此断言 `net ≥ head+body` 且差额 ≤ 8192，不改为按交付字节计。
+- **owner**：平台 I/O 账本维护者。
+- **关闭条件**：若将来要求 wire 精确账，改为按实际交付记账并同时提供“请求量”指标；关闭前保持现状与现有断言。
+
 ## D-1108-01 — `ace-aac-host` 的 nextest 退出后 `vctip.exe` 仍存活，组横幅 FAIL（OPEN，2026-12-01 PLAN-1108 T-05 登记，基面既有）
 
 - **现象**：prepared 路径下 `ace-aac-host` 22 例全部 `ok`、nextest 退出 0，驱动按进程树计量判 FAIL：`descendants live after workload exit`，存活进程为 `C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/VC/Tools/MSVC/14.44.35207/bin/Hostx64/x64/vctip.exe`，Job 回收完成（`cleanup_complete=true`、`remaining_active=0`）。
