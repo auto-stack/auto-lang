@@ -1172,7 +1172,7 @@ fn emit_unit_coff_mode(
         // every import signature, exactly like the unit's own entry.
         // PLAN-1165: the stateful lane threads the leading state word
         // through every callee signature.
-        let sig = if mode.allows_unit_result() {
+        let sig = if mode.allows_unit_result(conv) {
             cranelift_sig_of_language(unit, imp.sig, conv)?
         } else if mode == lower::LowerMode::Stateful {
             cranelift_sig_of_stateful(unit, imp.sig, conv)?
@@ -1239,7 +1239,7 @@ fn emit_unit_coff_mode(
         }
     }
 
-    let fn_sig = if mode.allows_unit_result() {
+    let fn_sig = if mode.allows_unit_result(conv) {
         cranelift_sig_of_language(unit, f.sig, conv)?
     } else if mode == lower::LowerMode::Stateful {
         cranelift_sig_of_stateful(unit, f.sig, conv)?

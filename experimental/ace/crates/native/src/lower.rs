@@ -131,8 +131,9 @@ impl LowerMode {
         matches!(self, LowerMode::Typed | LowerMode::TrapProbe)
     }
 
-    pub fn allows_unit_result(self) -> bool {
-        matches!(self, LowerMode::Console | LowerMode::Language)
+    pub(crate) fn allows_unit_result(self, conv: cranelift_codegen::isa::CallConv) -> bool {
+        self == LowerMode::Language
+            || (self == LowerMode::Console && conv == cranelift_codegen::isa::CallConv::SystemV)
     }
 
     /// The lane admits console/1 host calls (console/1 lane, the scheduler
@@ -371,7 +372,7 @@ pub fn emit_function_with(
             // print intrinsics' call slots). No instruction may READ a
             // Unit slot — verify already forces every consumer to be
             // unit-typed; the token simply carries no machine value.
-            Some(MirType::Unit) if mode.allows_unit_result() => SlotRep::Token,
+            Some(MirType::Unit) if mode.allows_unit_result(conv) => SlotRep::Token,
             // PLAN-891 typed carriers: I64/U64/F64 ride I64, F32 rides
             // I32 (low 32 bits, 4-byte storage). Logical kinds stay
             // distinct in admission/fingerprints; the carrier is machine
@@ -3622,7 +3623,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     // value — the language lane's script-body calls. The
                     // dst slot is a zero-representation token, so nothing
                     // is stored; verify keeps every consumer unit-typed.
-                    MirType::Unit if self.mode.allows_unit_result() => {
+                    MirType::Unit if self.mode.allows_unit_result(self.conv) => {
                         self.fb.ins().call(r, &argv);
                     }
                     _ => {
@@ -6904,7 +6905,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     }
                     // PLAN-1163 (T-03): a Unit return carries no value —
                     // the language lane's script bodies return nothing.
-                    MirType::Unit if self.mode.allows_unit_result() => {
+                    MirType::Unit if self.mode.allows_unit_result(self.conv) => {
                         self.fb.ins().return_(&[]);
                     }
                     other => {
