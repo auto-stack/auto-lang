@@ -4942,9 +4942,17 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     let old_bits = self.fb.ins().load(types::I64, flags, address, 0);
                     let new_bits = self.fb.ins().load(types::I64, flags, src_addr, 0);
                     let same = self.fb.ins().icmp(IntCC::Equal, old_bits, new_bits);
-                    let keep = self.fb.create_block();
+                    let same_handle = self.fb.create_block();
                     let drop_old = self.fb.create_block();
-                    self.fb.ins().brif(same, keep, &[], drop_old, &[]);
+                    let stored = self.fb.create_block();
+                    self.fb.ins().brif(same, same_handle, &[], drop_old, &[]);
+                    self.fb.switch_to_block(same_handle);
+                    self.fb.seal_block(same_handle);
+                    // A borrowed place write-back must leave the root's
+                    // owning cell intact. Only the incoming slot is cleared.
+                    let clear = self.rt_ref("mn_coll_drop", &[types::I64], &[])?;
+                    self.fb.ins().call(clear, &[src_addr]);
+                    self.fb.ins().jump(stored, &[]);
                     self.fb.switch_to_block(drop_old);
                     self.fb.seal_block(drop_old);
                     // PLAN-1172: under an open list snapshot the old node
@@ -4959,14 +4967,14 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     }
                     let drop = self.rt_ref(list_drop_symbol(host_table), &[types::I64], &[])?;
                     self.fb.ins().call(drop, &[address]);
-                    self.fb.ins().jump(keep, &[]);
-                    self.fb.switch_to_block(keep);
-                    self.fb.seal_block(keep);
                     self.copy_cell(src_addr, address);
                     let flags = MemFlags::new();
                     let zero = self.fb.ins().iconst(types::I64, 0);
                     self.fb.ins().store(flags, zero, src_addr, 0);
                     self.fb.ins().store(flags, zero, src_addr, 8);
+                    self.fb.ins().jump(stored, &[]);
+                    self.fb.switch_to_block(stored);
+                    self.fb.seal_block(stored);
                 } else if slot.is_str {
                     // Write: clone the source first, then replace — the old
                     // cell value is released exactly once, through the epoch
