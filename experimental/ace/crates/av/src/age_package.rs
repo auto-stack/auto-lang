@@ -30,7 +30,7 @@ mod scene_values;
 mod transform_clips;
 pub use transform_clips::{observe_transform_clips, ObservedTransformClip};
 mod tilemap;
-pub use scene_asset::{observe_scene_asset_rows, ObservedSceneAssetRow};
+pub use scene_asset::{observe_scene_asset_rows, project_scene_asset_rows, ObservedSceneAssetRow};
 pub use opaque_pbr::{observe_opaque_pbr, ObservedDirectionalLight, ObservedOpaquePbr, ObservedPbrMaterial};
 pub use tilemap::{observe_tilemap_rows, project_tilemap_rows, ObservedTileMapRow};
 pub mod live_session;
