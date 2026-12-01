@@ -256,3 +256,133 @@ fn pub_1147_concurrent_same_target_at_most_one_commit() {
     assert_eq!(got, Some(expected), "the target is the winner's payload, byte-exact");
     assert!(staged.0 ^ staged.1, "exactly one staging file survives");
 }
+
+#[cfg(feature = "test-toolchain")]
+fn build_a2r_exe(src: &str, tag: &str) -> std::path::PathBuf {
+    use ace_a2x_rust::RustTargetProvider;
+    use ace_a2x_store::modules::packages::PackageA2xTarget;
+    let prod = compile(src);
+    let store = scratch(&format!("{tag}_store"));
+    let target = PackageA2xTarget::cold_aggregates(
+        &store, "pub1147", "app", 16 << 20, RustTargetProvider::v1(), &prod,
+    )
+    .unwrap();
+    let bdir = scratch(&format!("{tag}_build"));
+    for (p, c) in &target.current.files {
+        let path = bdir.join(p);
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        std::fs::write(path, c).unwrap();
+    }
+    let exe = bdir.join("pub.exe");
+    let mut cmd =
+        std::process::Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()));
+    cmd.args(["--edition", "2021", "main.rs", "-o"])
+        .arg(&exe)
+        .current_dir(&bdir);
+    let compile = auto_tool_execution::run_command_capture(
+        cmd,
+        auto_tool_execution::TreeScope::ProcessTree,
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        compile.kind,
+        auto_tool_execution::ExitKind::Success,
+        "{}",
+        String::from_utf8_lossy(compile.stderr.as_deref().unwrap_or(&[]))
+    );
+    let _ = std::fs::remove_dir_all(&store);
+    exe
+}
+
+#[cfg(feature = "test-toolchain")]
+fn run_a2py(src: &str, tag: &str) -> String {
+    use ace_a2x_python::PythonTargetProvider;
+    use ace_a2x_store::modules::packages::PackageA2xTarget;
+    let prod = compile(src);
+    let store = scratch(&format!("{tag}_store"));
+    let target = PackageA2xTarget::cold_aggregates(
+        &store, "pub1147", "app", 16 << 20, PythonTargetProvider, &prod,
+    )
+    .unwrap();
+    let pdir = scratch(&format!("{tag}_build"));
+    for (p, c) in &target.current.files {
+        std::fs::write(pdir.join(p), c).unwrap();
+    }
+    let rt = ace_a2x_python::python_runtime_source(&[]);
+    let rt_hash = ace_core::runtime_contract::sha256_hex(rt.as_bytes());
+    let tool = ace_a2x_worker::pyrun::resolve_python(&rt_hash).expect("python");
+    let run = ace_a2x_worker::pyrun::run_py_fileset(&tool, &pdir, &[]).unwrap();
+    let _ = std::fs::remove_dir_all(&store);
+    let _ = std::fs::remove_dir_all(&pdir);
+    format!(
+        "exit={:?} stdout={:?}",
+        run.exit_code,
+        String::from_utf8_lossy(&run.stdout).trim()
+    )
+}
+
+#[cfg(feature = "test-toolchain")]
+#[test]
+fn pub_1147_a2r_overwrite_and_fail_legs() {
+    let dir = scratch("a2r_legs");
+    let dst = dir.join("target.bin");
+    std::fs::write(&dst, b"OLD").unwrap();
+    let ov = build_a2r_exe(
+        &publish_src(&fwd(&dir.join("ov.tmp")), &fwd(&dst), 0, 300, 5),
+        "a2r_ov",
+    );
+    let ov_out = std::process::Command::new(&ov).output().unwrap();
+    let ov_text = String::from_utf8_lossy(&ov_out.stdout).trim().to_string();
+    let after_ov = std::fs::read(&dst).unwrap();
+    let ov_staged = dir.join("ov.tmp").exists();
+    std::fs::write(&dst, b"KEEP").unwrap();
+    let fl = build_a2r_exe(
+        &publish_src(&fwd(&dir.join("fl.tmp")), &fwd(&dst), 1, 300, 6),
+        "a2r_fl",
+    );
+    let fl_out = std::process::Command::new(&fl).output().unwrap();
+    let fl_text = String::from_utf8_lossy(&fl_out.stdout).trim().to_string();
+    let after_fl = std::fs::read(&dst).unwrap();
+    let fl_staged = dir.join("fl.tmp").exists();
+    eprintln!("[pub_1147] A2R ov={ov_text} fl={fl_text} staged=({ov_staged},{fl_staged})");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(ov_text.contains("value:0"), "A2R overwrite: {ov_text}");
+    assert_eq!(after_ov, payload(5, 300), "A2R overwrite carries the staged bytes");
+    assert!(!ov_staged, "A2R overwrite consumes the staging file");
+    assert!(fl_text.contains("value:1008"), "A2R fail-if-exists refuses (-8): {fl_text}");
+    assert_eq!(after_fl, b"KEEP", "A2R keeps the existing target");
+    assert!(fl_staged, "A2R keeps the staging file on refusal");
+}
+
+#[cfg(feature = "test-toolchain")]
+#[test]
+fn pub_1147_a2py_overwrite_and_fail_legs() {
+    let dir = scratch("a2py_legs");
+    let dst = dir.join("target.bin");
+    std::fs::write(&dst, b"OLD").unwrap();
+    let ov = run_a2py(
+        &publish_src(&fwd(&dir.join("ov.tmp")), &fwd(&dst), 0, 300, 5),
+        "a2py_ov",
+    );
+    let after_ov = std::fs::read(&dst).unwrap();
+    let ov_staged = dir.join("ov.tmp").exists();
+    std::fs::write(&dst, b"KEEP").unwrap();
+    let fl = run_a2py(
+        &publish_src(&fwd(&dir.join("fl.tmp")), &fwd(&dst), 1, 300, 6),
+        "a2py_fl",
+    );
+    let after_fl = std::fs::read(&dst).unwrap();
+    let fl_staged = dir.join("fl.tmp").exists();
+    eprintln!("[pub_1147] A2PY ov={ov} fl={fl} staged=({ov_staged},{fl_staged})");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(ov.contains("value:"), "A2PY overwrite ran: {ov}");
+    assert!(ov.contains("value:0"), "A2PY overwrite succeeds: {ov}");
+    assert_eq!(after_ov, payload(5, 300), "A2PY overwrite carries the staged bytes");
+    assert!(!ov_staged, "A2PY overwrite consumes the staging file");
+    assert!(fl.contains("value:1008"), "A2PY fail-if-exists refuses (-8): {fl}");
+    assert_eq!(after_fl, b"KEEP", "A2PY keeps the existing target");
+    assert!(fl_staged, "A2PY keeps the staging file on refusal");
+}

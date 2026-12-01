@@ -1224,6 +1224,23 @@ pub fn default_stdlib_port_catalog(runtime_source: &str) -> StdlibPortCatalog {
                 "int",
                 "None",
             ),
+            // PLAN-1147 T-07: publish a same-directory staging file.
+            mk(
+                "file.publish_w16",
+                "std.platform",
+                "file_publish_w16",
+                vec![
+                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                ],
+                "int",
+                "None",
+            ),
             // PLAN-1147 T-06: the transfer budget (ledger state).
             mk(
                 "transfer.begin",
