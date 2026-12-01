@@ -127,7 +127,7 @@ total_steps: 1
 
 - [x] T-01 核定正式入口与平台接缝
   - `owner_stage=work`，r1 完成。探针 `experimental/ace/crates/av/tests/cases/io_seam_1147.rs`（`0d938f3216`），阶段矩阵与五项停止条件见 §9。未决：四个 A2R 用例 9.2–10.2s、取消未探测，由 T-03、T-04 接手。
-- [ ] T-02 传递 AC 显式能力
+- [ ] T-02 传递 AC 显式能力（部分：入口与反控完成，正控停在闭包车道，见 §10 裁定 6）
   - `owner_stage=work`。给 `MnDriver::build_checked` 增加能力入口（`native/src/driver.rs`），把能力传到 lowering 与执行期授权；用同一普通工程做文件往返正控与缺授权反控（无文件副作用）。AC-03。
 - [ ] T-03 实现缓冲、受检区间与批量写入
   - `owner_stage=work`，依赖 T-01。不透明缓冲句柄、游标、端序与 varint、批量写入入口；换代后旧区间具名失败。V-01，含 64 KiB NUL 与无效 UTF-8。同时把 A2R/A2PY 探针的装配成本降到 10 秒门内或转入 `ace-toolchain`。AC-01。
@@ -211,6 +211,21 @@ total_steps: 1
 ## 10. 待澄清事项
 
 r2 无待裁定项。若接缝要求改变全局授权模型或 MIR/ABI 所有权合同，在该点单独评审后交回。
+
+### 裁定 6（2026-12-01 T-02 停点，待用户）
+
+授权通过后，普通包工程的路由是闭包 native 车道（HIR 域 Closures，`Arm::Numeric`），该车道三处都不支持平台调用：`closures_lower.rs:362-426` 的指令白名单（冻结集与 language 扩展集都无 `PlatformCall`）、`closures_driver.rs:429` 的冻结 `emit_unit_coff`、`closures_driver.rs:436-446` 的链接输入（无 `mn-platform-shim`）。这不是全局授权模型，也不是 MIR/ABI 所有权合同，但改动等于让冻结的闭包车道新增平台调用指令与链接输入。
+- (a) 给闭包 native 车道加 `PlatformCall` 发射与平台 shim 链接。触及上述三处，影响所有经该车道的原生程序。
+- (b) 让带平台导入的包工程改走已有平台调用的车道（language 发射）。未提交的试验里同样的拒绝仍在，需进一步定位。
+- (c) 首包的 AC 文件腿只认 console 车道证据，AC-03 的"普通工程"放宽。与裁定 4 相悖，不建议。
+
+另两项同点事实：授权粒度是整个 std sys 面（包装配把整套 sys973 操作声明为平台导入），无法只授 `main` 用到的能力；该车道没有运行期授权作用域，`platform.file` 同时覆盖读写删。执行期边界因此无 PE 可验。
+
+2026-12-01，T-02 记录（提交 `33d4a5f486`、`a70471e4fd`）。新增 `MnDriver::build_checked_with_capabilities(…, capabilities: &[String])`，旧 `build_checked` 签名不变、传空授权。授权边界在 `build_arm` 内 `authorize_platform_imports`，未用到的授权不进 MIR。对照：默认签名仍是 T-01 原文拒绝；只授一个用不到的能力被拒；只授 `platform.file` 在首个文件操作前被拒、预置文件字节不变；全授权通过能力边界后停在 `closures native instruction PlatformCall … is not supported`。`driver::plan1147_authorize_*` 4 例 0.01s。默认路径回归：`stdlib_sys_973` native 10 例、`gap_closure` 4 例、`console_lane` 10 例、`stdlib_assembly_1043` 四端 1 例均通过。新增与改动用例 ≤10s。R2（`variant-payload`）仍成立。
+
+T-01 诊断更正：`build_checked` 并非"不传能力集"，而是包工程的单元以空能力列表经 `units_from_checked` 降级，`validate_import` 必然拒绝。
+
+占用门禁违规（子代理）：开头两次 `cargo nextest --no-run`（约 10:02–10:03）在 `lang-1172`、`ui-136` 构建期间启动，第一次取到计数 3 却未停下；此后先等空闲约 10 分钟，每次运行前计数为 0。
 
 ### r1 交回的裁定（已由上述裁决回答，留作历史）
 
