@@ -34,7 +34,7 @@ use crate::verify::CheckedModule;
 
 mod live_view;
 mod pbr;
-pub(crate) use pbr::pbr_scene_value_functions;
+pub(crate) use pbr::stateful_scene_value_functions;
 pub(crate) mod text_input;
 pub(crate) mod widget_lists;
 mod widget_runtime;
@@ -280,7 +280,7 @@ pub struct AgeSceneValueFn {
     /// 形参数。`>0` = 参数化行（引用 node 参数），AV 观察通道**不执行**、
     /// 具名跳过（不猜实参、不填默认值）。
     pub params: usize,
-    /// PBR state-bound values have one checked evaluator per AV instance.
+    /// Stateful scene values have one checked evaluator per AV instance.
     pub pbr_instance: Option<usize>,
 }
 
@@ -572,6 +572,7 @@ pub struct AgeSceneAssetProjection {
     pub instance: String,
     pub instance_span: Span,
     pub has_position: bool,
+    pub has_clip: bool,
     pub pbr_material: Option<AgePbrMaterialBinding>,
 }
 
@@ -6129,7 +6130,8 @@ fn resolve_scene_elements(
             } else if row.kind == "directionalSet" {
                 AgeSceneElement::PbrDirectionalSet
             } else if row.kind == "model3d"
-                && row.attrs.iter().any(|attr| matches!(attr.key.as_str(), "asset" | "instance" | "pbr"))
+                && row.attrs.iter().any(|attr| matches!(attr.key.as_str(), "asset" | "instance" | "pbr")
+                    || super::age_resources::clip_attr_kind(&attr.key).is_some())
             {
                 if !capabilities.iter().any(|cap| cap == super::age_resources::CAP_AGE3D_SCENE_ASSET) {
                     return Err(vec![text_diag(
@@ -6145,7 +6147,7 @@ fn resolve_scene_elements(
                         flat_to_module(&bound_sources(bound), row.span),
                     )]);
                 }
-                let mut projection = resolve_scene_asset_projection(row).map_err(|mut diagnostic| {
+                let mut projection = resolve_scene_asset_projection(row, capabilities).map_err(|mut diagnostic| {
                     diagnostic.span = flat_to_module(&bound_sources(bound), diagnostic.span);
                     vec![diagnostic]
                 })?;
@@ -6193,11 +6195,13 @@ fn resolve_scene_elements(
 
 fn resolve_scene_asset_projection(
     row: &crate::source::age_component::ComponentSceneInstance,
+    capabilities: &[String],
 ) -> Result<AgeSceneAssetProjection, Diagnostic> {
     let mut instance = None;
     let mut has_asset = false;
     let mut has_position = false;
     let mut pbr_material = None;
+    let mut clip_fields = std::collections::BTreeSet::new();
     for attr in &row.attrs {
         match attr.key.as_str() {
             "asset" if !has_asset => has_asset = true,
@@ -6228,6 +6232,17 @@ fn resolve_scene_asset_projection(
                     AgePbrMaterialBinding::Named(id.name.clone())
                 });
             }
+            field if super::age_resources::clip_attr_kind(field).is_some()
+                && clip_fields.insert(field) =>
+            {
+                if !capabilities.iter().any(|cap| cap == super::age_resources::CAP_AGE3D_TRANSFORM_CLIPS) {
+                    return Err(text_diag(
+                        "source.age.clip-capability",
+                        "clip playback requires age3d.transform-clips.v1",
+                        attr.span,
+                    ));
+                }
+            }
             other => {
                 return Err(text_diag(
                     "source.age.scene-asset-attr",
@@ -6237,11 +6252,22 @@ fn resolve_scene_asset_projection(
             }
         }
     }
+    let has_clip = clip_fields.contains("clip");
+    if (!clip_fields.is_empty() && !has_clip)
+        || clip_fields.contains("seek") != clip_fields.contains("seek_serial")
+    {
+        return Err(text_diag(
+            "source.age.clip-fields",
+            "playback fields require clip; seek and seek_serial must be present together",
+            row.span,
+        ));
+    }
     match (has_asset, instance) {
         (true, Some((instance, instance_span))) => Ok(AgeSceneAssetProjection {
             instance,
             instance_span,
             has_position,
+            has_clip,
             pbr_material,
         }),
         _ => Err(text_diag(

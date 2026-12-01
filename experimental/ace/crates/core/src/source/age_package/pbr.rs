@@ -10,7 +10,7 @@ use crate::source::age_resources::{
 use crate::source::ast::{ExprKind, FnItem, TypeRef, TypeWord};
 use std::collections::BTreeSet;
 
-pub(crate) fn pbr_scene_value_functions(
+pub(crate) fn stateful_scene_value_functions(
     node: &ComponentNode,
     node_index: usize,
     instances: usize,
@@ -34,17 +34,20 @@ pub(crate) fn pbr_scene_value_functions(
         }
         _ => vec![(None, &attr.value)],
     };
-    let ty = if kind == AttrValueKind::PbrIndex {
-        TypeWord::I32
-    } else {
-        TypeWord::Float
+    let (ty, profile) = match kind {
+        AttrValueKind::ClipText => (TypeWord::StrOwned, "clip"),
+        AttrValueKind::ClipFlag => (TypeWord::Bool, "clip"),
+        AttrValueKind::ClipFloat => (TypeWord::Float, "clip"),
+        AttrValueKind::ClipIndex => (TypeWord::I32, "clip"),
+        AttrValueKind::PbrIndex => (TypeWord::I32, "pbr"),
+        _ => (TypeWord::Float, "pbr"),
     };
     let mut evaluators = Vec::new();
     for instance in 0..instances {
         let binding = FieldBinding::state_at(node_index, instance, node);
         for &(component, value) in &values {
             let value = rename_expr(value, binding, &node.fields)?;
-            let fn_name = format!("{name}_pbr_{instance}_{}", component.unwrap_or(0));
+            let fn_name = format!("{name}_{profile}_{instance}_{}", component.unwrap_or(0));
             let function = typed_scene_fn(
                 &fn_name,
                 &value,

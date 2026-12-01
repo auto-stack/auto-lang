@@ -2320,8 +2320,10 @@ pub(crate) fn project_packages_front_with_widget_lists(
                             }
                             AttrValueKind::TileMapScalar => {}
                             AttrValueKind::PbrMaterialRef => {}
-                            AttrValueKind::PbrFloat | AttrValueKind::PbrVec3 | AttrValueKind::PbrIndex => {
-                                let evaluators = crate::source::age_package::pbr_scene_value_functions(
+                            AttrValueKind::PbrFloat | AttrValueKind::PbrVec3 | AttrValueKind::PbrIndex
+                            | AttrValueKind::ClipText | AttrValueKind::ClipFlag
+                            | AttrValueKind::ClipFloat | AttrValueKind::ClipIndex => {
+                                let evaluators = crate::source::age_package::stateful_scene_value_functions(
                                     &node, node_index, state_instances, scene, attr, kind, &name,
                                 )?;
                                 for (value, function) in evaluators {

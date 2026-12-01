@@ -26,6 +26,9 @@ use ace_core::source::age_package::{
 mod live_view;
 mod opaque_pbr;
 mod scene_asset;
+mod scene_values;
+mod transform_clips;
+pub use transform_clips::{observe_transform_clips, ObservedTransformClip};
 mod tilemap;
 pub use scene_asset::{observe_scene_asset_rows, ObservedSceneAssetRow};
 pub use opaque_pbr::{observe_opaque_pbr, ObservedDirectionalLight, ObservedOpaquePbr, ObservedPbrMaterial};
@@ -139,6 +142,9 @@ pub fn observe_age_package_layout_inputs(
                 matches!(&row.element,
                     ace_core::source::age_package::AgeSceneElement::TileMap(_)
                     | ace_core::source::age_package::AgeSceneElement::PbrDirectionalSet)
+                    || matches!(&row.element,
+                        ace_core::source::age_package::AgeSceneElement::SceneAsset(asset)
+                        if asset.has_clip)
             }) {
                 let instance_scalar_states = (0..instances.max(1))
                     .map(|inst| observe_package_scalar_states(compiled, component_index, inst))
@@ -309,7 +315,7 @@ fn observe_scene_values(
             continue;
         }
         // The versioned scene asset projection consumes the typed node label.
-        if f.attr == "instance" && c.scene.iter().any(|row| {
+        if (f.attr == "instance" || ace_core::source::age_resources::clip_attr_kind(&f.attr).is_some()) && c.scene.iter().any(|row| {
             f.row == row.name && matches!(row.element, ace_core::source::age_package::AgeSceneElement::SceneAsset(_))
         }) {
             continue;

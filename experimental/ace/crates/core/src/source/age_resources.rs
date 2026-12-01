@@ -28,6 +28,7 @@ pub const CAP_AGE3D_SCENE_ASSET: &str = "age3d.scene-asset.v1";
 pub const SCENE_ASSET_LOAD_SYMBOL: &str = "age.scene3d.load.v1";
 pub const SCENE_ASSET_PORT: &str = "SceneAsset";
 pub const CAP_AGE3D_OPAQUE_PBR: &str = "age3d.opaque-pbr.v1";
+pub const CAP_AGE3D_TRANSFORM_CLIPS: &str = "age3d.transform-clips.v1";
 pub const MAX_PBR_LIGHTS: usize = 4;
 pub const MAX_PBR_MATERIALS: usize = 512;
 
@@ -478,6 +479,10 @@ pub enum AttrValueKind {
     PbrVec3,
     PbrIndex,
     PbrMaterialRef,
+    ClipText,
+    ClipFlag,
+    ClipFloat,
+    ClipIndex,
 }
 
 /// PLAN-981（G1）：`layer:` 的唯一冻结值拼写。
@@ -529,6 +534,9 @@ pub fn scene_attr_value_kind(element: &str, key: &str) -> Option<AttrValueKind> 
         _ => {}
     }
     if element == "model3d" {
+        if let Some(kind) = clip_attr_kind(key) {
+            return Some(kind);
+        }
         match key {
             "asset" => return Some(AttrValueKind::ResourceRef),
             "instance" => return Some(AttrValueKind::SceneAssetSelection),
@@ -542,6 +550,16 @@ pub fn scene_attr_value_kind(element: &str, key: &str) -> Option<AttrValueKind> 
     match key {
         "asset" => Some(AttrValueKind::ResourceRef),
         "layer" | "order" | "camera_x" => Some(AttrValueKind::TileMapScalar),
+        _ => None,
+    }
+}
+
+pub fn clip_attr_kind(key: &str) -> Option<AttrValueKind> {
+    match key {
+        "clip" => Some(AttrValueKind::ClipText),
+        "playing" | "looping" => Some(AttrValueKind::ClipFlag),
+        "rate" | "fade" | "seek" => Some(AttrValueKind::ClipFloat),
+        "seek_serial" => Some(AttrValueKind::ClipIndex),
         _ => None,
     }
 }
@@ -579,6 +597,7 @@ pub fn attr_applies_to(element: &str, key: &str) -> bool {
     match key {
         "kind" => is_2d_leaf,
         "asset" | "instance" | "pbr" => element == "model3d",
+        key if clip_attr_kind(key).is_some() => element == "model3d",
         // 3D 专属
         "yaw" | "pitch" | "model" | "scale" => is_3d,
         // 2D 专属（`image`/`frame`/`flip`/`layer` 是 2D 作者面属性，不进 3D）

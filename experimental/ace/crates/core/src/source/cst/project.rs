@@ -6161,7 +6161,8 @@ impl<'a> Engine<'a> {
                                 )
                             });
                         } else if !is_view_3d && kind == "model3d"
-                            && attrs.iter().any(|attr| matches!(attr.key.as_str(), "asset" | "instance"))
+                            && attrs.iter().any(|attr| matches!(attr.key.as_str(), "asset" | "instance")
+                                || crate::source::age_resources::clip_attr_kind(&attr.key).is_some())
                         {
                             let span = self.cx.span_of(kind_leaf);
                             self.cx.reject(span, move || {
