@@ -832,6 +832,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             rbrace() {}
         }
         age-on-widget-handler(profiles: [age-component, age-package]) {
+            opt(profiles: [age-package]) { ident(field: "msg_prefix") {} }
             dot() {}
             ident(field: "msg")
             // PLAN-980 WEB #6i：带参 handler `.Msg(param) -> { … }`——参数

@@ -108,6 +108,42 @@ fn p981_event_a_unknown_handler_message_is_rejected() {
 }
 
 #[test]
+fn p981_event_a_qualified_lifecycle_binds_the_host_duration() {
+    use ace_core::source::age_package::compile_age_package_event_program;
+    use ace_core::source::age_resources::CAP_AGE2D_INPUT;
+
+    let source = r#"
+node Clock {
+    model { var elapsed = 0.0 }
+    view-2d {}
+    on {
+        Life.Start -> { .elapsed = 0.0 }
+        Life.Tick(dt) -> { .elapsed = .elapsed + dt }
+    }
+}
+"#;
+    let compile = |source| {
+        compile_age_package_event_program(
+            &[input(source)],
+            "app::main",
+            LegacyWidgetAlias::Reject,
+            &[PACKAGES_CAPABILITY.to_owned(), CAP_AGE2D_INPUT.to_owned()],
+            None,
+            true,
+        )
+    };
+    let checked = compile(source).expect("qualified scene lifecycle is checked");
+    assert_eq!(checked.fields, [("elapsed".into(), "float".into())]);
+    let messages: Vec<_> = checked.handlers.iter().map(|handler| handler.msg.as_str()).collect();
+    assert_eq!(messages, ["Life.Start", "Life.Tick"]);
+    assert!(checked.absent_handlers.is_empty());
+
+    let invalid = source.replace("Life.Tick(dt)", "Life.Tick(dt, unused)");
+    let diagnostics = compile(&invalid).err().expect("one Float duration at most");
+    assert_eq!(diagnostics[0].code, "source.age.lifecycle-parameters");
+}
+
+#[test]
 fn p107_view_entries_check_loop_value_and_index_types() {
     let source = r#"
 node Chart {

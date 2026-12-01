@@ -6021,6 +6021,9 @@ fn append_static_scene_reads(
 ) -> Result<(), Vec<Diagnostic>> {
     use super::age_component::{rename_expr, FieldBinding};
 
+    if !node.fields.is_empty() || !node.handlers.is_empty() || !node.params.is_empty() {
+        return Ok(());
+    }
     let rows = &node.view.scene_components;
     let has_hierarchy = rows
         .iter()
@@ -6193,7 +6196,7 @@ fn expr_mentions(e: &Expr, name: &str) -> bool {
     }
 }
 
-fn scene_value_type(
+pub(crate) fn scene_value_type(
     e: &Expr,
     node_params: &[crate::source::age_component::ComponentParam],
 ) -> Option<TypeRef> {

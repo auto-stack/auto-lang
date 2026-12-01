@@ -6818,9 +6818,38 @@ impl<'a> Engine<'a> {
             }
         }
         let mut records: Vec<TypeItem> = Vec::new();
+        let scene_lifecycle = view
+            .exits
+            .iter()
+            .any(|exit| matches!(exit.kind.as_str(), "view-2d" | "view-3d"))
+            && handlers.iter().any(|handler| handler.msg.starts_with("Life."));
+        let mut inferred_scalars = false;
         for (index, (data, (initial, mutable))) in
             std::mem::take(view_data).into_iter().zip(initializers).enumerate()
         {
+            if scene_lifecycle && mutable && self.rule_name_of(initial) != "age-view-data-lit" {
+                let init = self.project_expr_sync(initial);
+                let ty = match crate::source::age_package::scene_value_type(&init, &[]) {
+                    Some(TypeRef::Builtin(TypeWord::I32 | TypeWord::Int)) => Some("int"),
+                    Some(TypeRef::Builtin(TypeWord::Float)) => Some("float"),
+                    Some(TypeRef::Builtin(TypeWord::Bool)) => Some("bool"),
+                    Some(TypeRef::Builtin(TypeWord::Str)) => Some("str"),
+                    _ => None,
+                };
+                if let Some(ty) = ty {
+                    fields.push(ComponentField {
+                        name: data.name,
+                        ty: ty.to_owned(),
+                        ty_span: init.span,
+                        collection_type: None,
+                        init,
+                        mutable,
+                        span: data.span,
+                    });
+                    inferred_scalars = true;
+                    continue;
+                }
+            }
             let widget_input = widget_lists.is_some_and(|projection| projection.model_fields.contains(&data.span.start));
             let dynamic_widget_input = widget_lists.is_some_and(|projection| projection.dynamic_model_fields.contains(&data.span.start));
             if mutable
@@ -6931,6 +6960,9 @@ impl<'a> Engine<'a> {
             });
         }
         fields.sort_by_key(|field| field.span.start);
+        if inferred_scalars {
+            fields.sort_by_key(|field| field.span.start);
+        }
         records
     }
 
@@ -8435,6 +8467,24 @@ impl<'a> Engine<'a> {
                 continue;
             }
             let msg = self.cx.field_child(c, "msg").expect("widget handler msg");
+            let spelling = self.cx.spelling(msg);
+            let prefix = self.cx.field_child(c, "msg_prefix");
+            if let Some(prefix) = prefix {
+                if self.cx.spelling(prefix) != "Life"
+                    || !matches!(spelling.as_str(), "Start" | "Tick")
+                {
+                    let span = self.cx.span_of(prefix);
+                    self.cx.reject(span, move || {
+                        Diagnostic::new(
+                            Stage::Text,
+                            "source.age.qualified-handler",
+                            "qualified handlers support Life.Start and Life.Tick",
+                            span,
+                        )
+                    });
+                    continue;
+                }
+            }
             let mut body_foreign = false;
             let mut channel_calls = Vec::new();
             // PLAN-981（on-if 组件面刀）：handler 体语句 = age-on-widget-stmt
@@ -8482,8 +8532,53 @@ impl<'a> Engine<'a> {
             // 兼容面：赋值子集 = stmts **全深度**收平（与直接形同一条
             // flat_handler_assigns——分支里的赋值不消失；执行语义以 stmts
             // 为准；980 view-if 兜底臂的 If 同经此收平）。
-            let (params, param_annotations): (Vec<_>, Vec<_>) =
+            let (mut params, mut param_annotations): (Vec<_>, Vec<_>) =
                 self.handler_params(c).into_iter().unzip();
+            if prefix.is_some() && !params.is_empty() {
+                let (parameter, span) = &params[0];
+                let span = *span;
+                if spelling != "Tick"
+                    || params.len() != 1
+                    || param_annotations[0].as_ref().is_some_and(|(ty, _)| {
+                        !matches!(ty.as_str(), "float" | "f32")
+                    })
+                {
+                    self.cx.reject(span, move || {
+                        Diagnostic::new(
+                            Stage::Text,
+                            "source.age.lifecycle-parameters",
+                            "Life.Start takes no parameters and Life.Tick may bind one Float duration",
+                            span,
+                        )
+                    });
+                    continue;
+                }
+                // The original lifecycle binds the duration supplied by the
+                // same host that opened this Tick. It is read once per call.
+                stmts.insert(
+                    0,
+                    crate::source::age_component::ComponentStmt::Let {
+                        name: Ident { name: parameter.clone(), span },
+                        ann: None,
+                        mutable: false,
+                        value: Expr {
+                            kind: ExprKind::MethodCall {
+                                recv: Box::new(Expr {
+                                    kind: ExprKind::Var(Ident { name: "tick".into(), span }),
+                                    span,
+                                }),
+                                name: Ident { name: "dt".into(), span },
+                                args: Vec::new(),
+                                instance: None,
+                            },
+                            span,
+                        },
+                        span,
+                    },
+                );
+                params.clear();
+                param_annotations.clear();
+            }
             let mut locals = params.iter().map(|(name, _)| name.clone()).collect();
             let scope_foreign = Self::resolve_handler_scope(&mut stmts, &mut locals, true);
             body_foreign |= scope_foreign;
@@ -8495,12 +8590,16 @@ impl<'a> Engine<'a> {
             let body_foreign = unprojected_body
                 || crate::source::age_component::has_foreign_handler_calls(&stmts);
             handlers.push(ComponentHandler {
-                msg: self.cx.spelling(msg),
+                msg: if prefix.is_some() {
+                    format!("Life.{spelling}")
+                } else {
+                    spelling
+                },
                 params,
                 param_annotations,
                 // PLAN-118：`.Msg() ->` 显式空参数表（0 参、载荷丢弃）。
                 empty_params: self.cx.field_child(c, "empty_params").is_some(),
-                from_widget: true,
+                from_widget: prefix.is_none(),
                 body_foreign,
                 unprojected_body,
                 channel_calls,

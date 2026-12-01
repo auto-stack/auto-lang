@@ -6070,6 +6070,15 @@ pub(crate) fn rename_expr_with_params(
                     .collect::<Result<Vec<_>, _>>()?,
             ),
         },
+        ExprKind::TupleLit(items) => Expr {
+            span: expr.span,
+            kind: ExprKind::TupleLit(
+                items
+                    .iter()
+                    .map(|item| rename_expr_with_params(item, binding, fields, param_locals))
+                    .collect::<Result<Vec<_>, _>>()?,
+            ),
+        },
         ExprKind::ObjectLit { fields: entries } => Expr {
             kind: ExprKind::ObjectLit {
                 fields: entries
