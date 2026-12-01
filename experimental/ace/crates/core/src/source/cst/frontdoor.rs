@@ -2135,7 +2135,11 @@ pub(crate) fn project_packages_front_with_widget_lists(
                                 attr.key, scene.name, first.start, attr.span.start
                             );
                             return Err(vec![crate::source::age_h0::text_diag(
-                                "source.age.scene-attr-duplicate",
+                                if crate::source::age_resources::is_opaque_pbr_row(&scene.kind) {
+                                    "source.age.pbr-unsupported"
+                                } else {
+                                    "source.age.scene-attr-duplicate"
+                                },
                                 msg,
                                 attr.span,
                             )]);

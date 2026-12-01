@@ -102,6 +102,16 @@ fn authored_values_are_checked_and_execute_in_the_selected_av_instance() {
         Some(AgePbrMaterialBinding::Named("white".into()))
     );
     assert_eq!(rows[1].pbr_material, Some(AgePbrMaterialBinding::Imported));
+    let closing = ace_av::age_package::observe_age_package(&compiled, 2).unwrap();
+    let component = &closing.components[0];
+    assert_eq!(component.instance_scalar_states.len(), 2);
+    assert_eq!(
+        component.instance_scalar_states[1],
+        [(
+            "level".into(),
+            ace_av::age_component::ComponentFieldValue::F32(0.75)
+        )]
+    );
     compiled.description.components[0]
         .scene_values
         .retain(|entry| entry.attr != "energy" || entry.pbr_instance != Some(1));

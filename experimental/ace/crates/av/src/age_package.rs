@@ -136,7 +136,9 @@ pub fn observe_age_package_layout_inputs(
     for (component_index, c) in compiled.description.components.iter().enumerate() {
         if c.texts.is_empty() {
             if c.scene.iter().any(|row| {
-                matches!(&row.element, ace_core::source::age_package::AgeSceneElement::TileMap(_))
+                matches!(&row.element,
+                    ace_core::source::age_package::AgeSceneElement::TileMap(_)
+                    | ace_core::source::age_package::AgeSceneElement::PbrDirectionalSet)
             }) {
                 let instance_scalar_states = (0..instances.max(1))
                     .map(|inst| observe_package_scalar_states(compiled, component_index, inst))
