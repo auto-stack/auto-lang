@@ -5,7 +5,7 @@ feature_name: AutoUI W3 与公共 A2R 工程宿主链
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-12-01
-plan_revision: 10
+plan_revision: 11
 current_step: 1
 total_steps: 5
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1097, PLAN-1078, PLAN-1168]
@@ -17,6 +17,10 @@ touched_goals: [GOAL-002]
 # [PLAN-1074] AutoUI W3 与公共 A2R 工程宿主链
 
 ## 0. 变更摘要
+
+### 2026-12-01 r11 · flow-diagram 语法缺口关闭；W3 台账保持 72/82
+
+`to` 是范围 token（`for i to n`），在对象键位却是数据：flow-diagram 的 `{ from: …, to: … }` 边记录此前让整个 view-data 列表回退。`object-key` 增 `r-to` 备选后，flow-diagram **A2R 模块可产出**（Widgets 模块普查 66→**67/70**），新增 grammar 回归 `p1074_range_keyword_object_key_parses`，`ace-syntax-grammar` **56/56**。但产品窗口装载仍拒：package 车道的状态函数 `sf_…_flowNodes` 含 `ListNew`，A2R 的 List 状态面未接。**W3 台账保持 72/82**；余 10 页全部落在 List/record 状态面或 011/038 视图面。
 
 ### 2026-12-01 r10 · W3 验收台账 72/82（Widgets 62/67 ＋ 示例 10/15）
 
@@ -127,6 +131,8 @@ AC 的轉出與真窗補證按 [985 r44](985-ace-m2-certification.md) 並行追�
 - **r10 未通 10 页（W3 分母内，保持 pending）**：011（视图 prop 条件/裸标签）、012/013（`[]str`/`[]int` 列表 cell）、024 与 area/bar/donut/line 图表（record 列表视图数据）、038（view-escape/列表）、flow-diagram（视图数据记录列表语法）。这些页在 W2 计入 82 通，W3 不得用 AV/AC 结果回填；需 List/record cell 与视图文法面交付后复验。
 - **r10 已闭合**：010 的 loop-expanded 文本叶由宿主展开文本权威（A2R 仍供 init/state/handlers），真窗 8 行 FAQ 文本、41 帧、errors 0；menubar 的 bool 文本插值走 `a2x_str_display_bool`，真窗 41 帧、errors 0。
 - **r10 语言组重放（bool display 后冻结）**：`cargo t case-a2r-language-parity ace-a2x`（run `run-zm25qere`）→ 两替 PASS。parity **2009 = 533 PASS / 447 SKIP / 1029 NOT_RUN**（exit 0）；`ace-a2x` **421/421 PASS，9 skipped**（wall 61.4s）。SKIP/NOT_RUN 与 1168 归档的 73 行分类漂移仍在，T-04 复核。
+- **r11 flow-diagram 语法**：`grammars/auto-source.at` `object-key` 增 `r-to` 备选（`to` 在键位是数据）；新增 `p1074_range_keyword_object_key_parses`（age-component/age-package 双 profile）；`cargo test -p ace-syntax-grammar` **56/56**。flow-diagram 模块构建通过，窗口装载仍拒 `ListNew`（package 状态函数 `sf_…_flowNodes`）——列入 List 缺口。Widgets 模块普查据此为 **67/70**（原 66）。
+- **r11 W3 台账**：保持 **72/82**（示例 10/15、Widgets 62/67）。余 10 页 = List/record 状态面 7（012/013/024/area/bar/donut/line-chart/flow-diagram）＋ 011（视图 prop 条件/裸标签）＋ 038（view-escape）＋ …（按 r10 清单逐页核）。
 - **分支提交（追加）**：auto-lang `bc100e197c`；auto-ui `886a4709`。
 
 ## 6. 测试设计
@@ -174,6 +180,8 @@ AC 的轉出與真窗補證按 [985 r44](985-ace-m2-certification.md) 並行追�
 2026-12-01 stage: work | PLAN-1074 r9 | outcome: partial（原样 001/002 A2R 真窗通过；11/38 页真窗，25 页具名缺口；T-02/T-03 未勾） | next: List/record/props/route/服务与 82 页分母。
 
 2026-12-01 stage: work | PLAN-1074 r10 | outcome: partial（W3 台账 72/82；余 10 页具名） | next: List/record cell、011/038/flow-diagram 视图面；T-04 复审。
+
+2026-12-01 stage: work | PLAN-1074 r11 | outcome: partial（flow-diagram 语法关闭，装载仍拒 List；W3 72/82） | next: List/record 状态面；011/038 视图面。
 
 - 2026-11-30 r6，stage=new/revision。按用户裁定增加 W3 签收前提，更新 AC-03、T-04/T-05 和 V-W3-LANGUAGE-RECEIPT。outcome=pass（合同预检），next=按原前置实施，正式签收取 1168 落主收据。
 
