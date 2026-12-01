@@ -579,11 +579,14 @@ fn build_root_from_program(
         }
     }
     let host = crate::acmod_host::profile(&module);
-    if host.uses_assets() || host.uses_graphics() {
+    let reads_materials = program.scene_values.iter().any(|read| {
+        read.attr == ace_core::source::age_resources::MATERIAL2D_SCENE_RGBA
+    });
+    if host.uses_assets() || host.uses_graphics() || reads_materials {
         let globals = program.checked.module_globals().ok_or_else(|| {
             MnError::Unsupported(
                 "acmod.state.asset-initializer",
-                "AGE asset calls require a checked package initialization order".into(),
+                "AGE resources require a checked package initialization order".into(),
             )
         })?;
         let mut package_init = Vec::with_capacity(globals.init_fns.len());

@@ -1560,6 +1560,16 @@ pub fn compile_age_package_event_program(
     })?;
     let mut derived = derived;
     let mut product = derived.product;
+    if capabilities
+        .iter()
+        .any(|cap| cap == super::age_resources::CAP_AGE2D_RESOURCE)
+    {
+        append_material_reads(
+            &product.bound,
+            &mut derived.items,
+            &mut derived.scene_values,
+        );
+    }
     // The package lane's AGE-component evaluation functions (view texts,
     // computed properties) belong to the AV/widget runtime; the AC event lane
     // derives its own entries and cells, and those functions carry slot shapes
@@ -5986,6 +5996,59 @@ fn hidden_fn_scene_value(
         });
     }
     Some(typed_scene_fn(name, expr, span, params, ret))
+}
+
+fn append_material_reads(
+    bound: &super::packages::BoundPackages,
+    items: &mut Vec<Item>,
+    reads: &mut Vec<EventSceneValue>,
+) {
+    use super::age_resources::{MATERIAL2D_COLOR_SYMBOL, MATERIAL2D_SCENE_RGBA};
+    for resource in collect_age_resources(bound)
+        .into_iter()
+        .filter(|resource| resource.op == MATERIAL2D_COLOR_SYMBOL)
+    {
+        let (package, module) = resource.module.split_once("::").expect("bound module key");
+        let symbol = super::packages::global_symbol(package, module, &resource.name);
+        let row = format!("{}::{}", resource.module, resource.name);
+        let span = Span { start: 0, end: 0 };
+        for (axis, field) in ["r", "g", "b", "a"].into_iter().enumerate() {
+            let name = format!("__age_ev_scene_{}", reads.len());
+            let expression = Expr {
+                kind: ExprKind::Field {
+                    base: Box::new(Expr {
+                        kind: ExprKind::Call {
+                            callee: Ident {
+                                name: format!("{}{symbol}", super::packages::GLOBAL_GET_PREFIX),
+                                span,
+                            },
+                            args: Vec::new(),
+                        },
+                        span,
+                    }),
+                    name: Ident {
+                        name: field.to_owned(),
+                        span,
+                    },
+                },
+                span,
+            };
+            items.push(Item::Fn(typed_scene_fn(
+                &name,
+                &expression,
+                span,
+                Vec::new(),
+                TypeRef::Builtin(TypeWord::Float),
+            )));
+            reads.push(EventSceneValue {
+                row: row.clone(),
+                attr: MATERIAL2D_SCENE_RGBA.to_owned(),
+                axis: Some(axis),
+                def_id: super::adapter::free_fn_def_id(&name),
+                ty: TypeWord::Float,
+            });
+        }
+    }
 }
 
 fn typed_scene_fn(

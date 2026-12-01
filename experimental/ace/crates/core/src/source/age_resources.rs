@@ -18,6 +18,8 @@ use super::resolve::VT;
 
 /// AGE 2D 资源服务的能力键（与其它平台服务同风格；进入身份/准入）。
 pub const CAP_AGE2D_RESOURCE: &str = "age2d.resource";
+pub const MATERIAL2D_COLOR_SYMBOL: &str = "age.material2d.color.v1";
+pub const MATERIAL2D_SCENE_RGBA: &str = "material2d.rgba";
 /// 3D 资源服务的能力键（与 2D 分开：3D 资源有独立的 GLB 身份规则）。
 pub const CAP_AGE3D_RESOURCE: &str = "age3d.resource";
 pub const MODEL3D_GLB_SYMBOL: &str = "age.model3d.glb.v1";
@@ -139,7 +141,7 @@ pub const AGE_PORT_FIELDS: &[(&str, &[(&str, &str)])] = &[
 pub const AGE_RESOURCE_OPS: &[AgeResourceOp] = &[
     AgeResourceOp {
         callee: "material2d.color",
-        symbol: "age.material2d.color.v1",
+        symbol: MATERIAL2D_COLOR_SYMBOL,
         params: P_4F32,
         result_port: "Material2D",
         capability: CAP_AGE2D_RESOURCE,

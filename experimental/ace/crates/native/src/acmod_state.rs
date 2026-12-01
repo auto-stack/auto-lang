@@ -1470,7 +1470,7 @@ pub fn emit_entry_wrapper_coff(
     let commit_id = i32_fn(&mut om, "ac_rt_epoch_commit", no_args.clone())?;
     let rollback_id = i32_fn(&mut om, "ac_rt_epoch_rollback", no_args.clone())?;
     let mut package_init = Vec::new();
-    if host.bind_before_init {
+    if is_init {
         for &ordinal in &module.init {
             let function = &module.funcs[ordinal as usize];
             let symbol = crate::symbols::function_symbol(&module.owner, &function.name);
