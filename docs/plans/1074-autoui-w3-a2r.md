@@ -1,14 +1,14 @@
 ---
 plan_id: PLAN-1074
-status: drafting
+status: executing
 feature_name: AutoUI W3 与公共 A2R 工程宿主链
 author: [Codex]
 created_at: 2026-11-19
-updated_at: 2026-11-30
-plan_revision: 6
-current_step: 0
+updated_at: 2026-12-01
+plan_revision: 8
+current_step: 1
 total_steps: 5
-depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1097, PLAN-1078]
+depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1097, PLAN-1078, PLAN-1168]
 supersedes_spec_components: []
 new_spec_components: []
 touched_goals: [GOAL-002]
@@ -18,9 +18,17 @@ touched_goals: [GOAL-002]
 
 ## 0. 变更摘要
 
+### 2026-12-01 r8 · T-01 冻结与 T-02 首切片交付
+
+worktree 组 `D:/autostack/.wt/lang-1074`（auto-lang `plan-1074-dev` 8669b45d8a→35a2278570，auto-ui `plan-1074-dev` 8f3fec67，auto-web detached 5d97406）。T-01 冻结 001/002/计数器夹具与 W2/1168 收据身份。T-02 首切片落地 **A2R 事件程序模块**（`ace-a2x-rust` `a2r.mod/1`，binder globals plan 入受检模块）与 auto-ui **A2R guest arm**（`AceA2rGuestEngine`）：真 rustc cdylib、真 Iced 窗口，002 派生计数器轨迹 0→1→0→0、两实例 2:1、`guest_dispatches=3`、帧 43、errors 0、关闭重开会话。**未完成（保持 T-02/T-03 待验）**：原样 001/002 的 `use themes.themes` 包面、str/bool 单元、List/record、props/route/侧车/宿主服务，以及 82 页 W3 分母。
+
+### 2026-12-01 r7 · W2 接收後的 W3 就緒排程
+
+W2 正式來源與 1168 語言收據已落主。明確 T-01 首輪輸入、同源產品驗證與各下游的分批入場。驗收分母、5 個任務與 0/5 進度維持。
+
 ### 2026-11-30 r6 · W3 签收增加 A2R 同源语料齐平收据
 
-按用户裁定，W3 正式签收须接 [1168](1168-ace-a2r-av-autodown-parity.md) 的 `IF-ACE-A2R-AV-LANGUAGE-PARITY/1`。图形实现与阶段取证按 1097 的正式 W2 及实际接口推进，齐平收据在 T-04 最终复审、T-05 正式签发时核验。
+按用户裁定，W3 正式签收须接 [1168](archive/1168-ace-a2r-av-autodown-parity.md) 的 `IF-ACE-A2R-AV-LANGUAGE-PARITY/1`。图形实现与阶段取证按 1097 的正式 W2 及实际接口推进，齐平收据在 T-04 最终复审、T-05 正式签发时核验。
 
 2026-11-19。本计划独立签发 UI-W3-A2R 与 Iced 工程生成/宿主交付。AGE 公共图形 A2R 格迁 [1103](1103-age-a2r-gallery-fusion-and-capabilities.md)。原 Iced 三命令联合验收由 982 接收本计划交付后在生产 CLI 完成。
 
@@ -70,11 +78,38 @@ A2R公共语言测试复用language按特性Case，在同Case加生成/真实rus
 
 **前置已交（2026-12-01）**：1097 已签发 `UI-W2-AC`（master `36f19bdbe9`，[1097 §0 r60](archive/1097-ace-ac-autoui-w2-and-age-host.md)）。**消费边界**：分母 104 = **82 通 ＋ 2 合同排除 ＋ 20 转出**；82 通的证据面为页级 census ＋ 产品窗口真帧 68/71 ＋ 交互 11/11（有交互面页）＋ 错误零非预期 ＋ 生命周期 3 页代表页。**随收据披露**：D-1097-20（回滚隐藏 cell，未修）、041 的 W1 收据陈旧（源漂移 190 行）、`Str` 载荷拒为既有边界。W3 若触及转出的 20 页或上述披露项，须按原 W1 行在 AC 入口复验，不据本收据自动计 PASS。985 已于 §0 r43 按本边界接收（`m2-certification` 计划）。
 
-**W3 签收前提**。正式签发 `UI-W3-A2R` 前，接 [1168](1168-ace-a2r-av-autodown-parity.md) 已审落主的齐平收据，核其适用范围和必需项终态，核 W3 候选使用的语言/运行时、源码及目标工件身份与其相容。若相关输入或实现已变，补实际受影响行的同版证据。1168 交普通语言的证据，本包在 Iced 工程和 UI/Widgets 上完成图形、宿主、真实窗口及资源等原有验收。
+**W3 签收前提**。正式签发 `UI-W3-A2R` 前，接 [1168](archive/1168-ace-a2r-av-autodown-parity.md) 已审落主的齐平收据，核其适用范围和必需项终态，核 W3 候选使用的语言/运行时、源码及目标工件身份与其相容。若相关输入或实现已变，补实际受影响行的同版证据。1168 交普通语言的证据，本包在 Iced 工程和 UI/Widgets 上完成图形、宿主、真实窗口及资源等原有验收。
 
 **接手范围**。接 980 B-RUST 的 UI/Widgets、普通 Node 及跨工程共用生成、编译、调度端口，保真实窗口、传统 UI 和全分母。[1103](1103-age-a2r-gallery-fusion-and-capabilities.md) 消费公共接口并拥有 981 B-RUST 的 AGE 共用宿主接线、域格与原公共失败验证。
 
 每组开工确认精确输入源、对应原用例、接口 owner 及身份。共享语义和 ABI 由原 owner 串行写入，变化时重验实际受影响格。已有阶段收据保留其验收边界。
+
+### W3 就緒狀態與執行順序（2026-12-01）
+
+| 順序 | 計畫／狀態 | 下一個可執行項目 |
+|---|---|---|
+| 已交輸入 | [1097](archive/1097-ace-ac-autoui-w2-and-age-host.md) W2、[1168](archive/1168-ace-a2r-av-autodown-parity.md) A2R 語言，均已歸檔 | 取 985 r43 簽收版與 1168 歸檔的正式收據。語言視圖 533 PASS，並列 91 個待辦和 1 個 AV 紅，T-01 按本案實際輸入核其適用性。 |
+| 1 | **1074 草案 0/5，就緒** | T-01 凍結原樣 Iced 工程、同源 UI／Widgets、工具、SDK／ABI 與真窗/錯誤基準。T-02 先沿公開入口走通原樣 001 或 002 的生成、Rust 冷編譯和真窗行為，再擴到原分母；T-04/T-05 按同版 W3 與語言證據簽收。 |
+| 並行上游 | [1102](1102-age-ac-gallery-fusion-and-capabilities.md) 執行中 0/5；[1105](1105-age-ac-game-3d.md) 草案 0/5 | 1102 先接 Gallery、Showcase 和各自來源已齊的 MAP 行。ASSET／PBR／CLIP 各取 100／101／102 的正式 AV。1105 先核 1097 宿主、1101 有界 AV 和實際使用的 3D 公共接口。這些行逐項向其 A2R 消費者交接。 |
+| 2 | [1103](1103-age-a2r-gallery-fusion-and-capabilities.md) 草案 0/5 | 等本案 W3／公共宿主正式來源及相應 1102 AC 行，按能力驗 Gallery、混合場景及各擴充。各 cap 可獨立交付。 |
+| 3，可並行 | [1076](1076-age-a2r-game-2d.md)、[1077](1077-age-a2r-game-3d.md)，均為草案 0/5 | 兩案各取本案 W3／公共工程、同源 AV／AC 及實際所用的 1103 端口。1076 的 1104 是有界 AC 收據，按原行核未覆蓋部分；1077 仍需 1105。輸入齊後各自冷構建、出 ZIP、驗倉外執行。 |
+| 隨宿主交付並行 | [982](982-ace-m2-man-gen.md) Iced CLI、[1068](1068-ace-m2b-three-backend-parity-and-aac-proof.md) 證據接收 | 982 用正式 Iced 工程及同版工具跑 Gen／Build／Run。1068 與 [985](985-ace-m2-certification.md) 滾動接收正式來源。 |
+
+AC 的轉出與真窗補證按 [985 r44](985-ace-m2-certification.md) 並行追蹤。T-01 把涉及新缺口的 W3 原行、實際依賴和原 oracle 列清。W3 的 A2R 正式驗收保留原分母，按 A2R 實際結果記錄。
+
+
+### T-01 冻结（2026-12-01，实核）
+
+- **正式来源身份**：1097 W2 收据分母 **104 = 82 通 ＋ 2 合同排除 ＋ 20 转出**（master `36f19bdbe9`；985 §0 r43 已接收）；1168 `IF-ACE-A2R-AV-LANGUAGE-PARITY/1` 语言收据 = A2R 视图 **533 行**（194 基线＋339 新增）、429 AV-only = **337 已采纳 ＋ 91 待办 ＋ 1 AV 红（D-1145-06）**，冻结组 `cargo t case-a2r-language-parity` **533 PASS / 520 SKIP / 956 NOT_RUN，exit 0**；证据折叠与哈希见 1168 归档。W3 图形实证不因语言收据免除。
+- **原样源身份（auto-ui master `a47d2615`）**：001 `examples/ui/001-helloworld/src/front/app.at` sha256 `b2763be5178fa040253add0c20dfc6521582636b8468125dea7488a383dacd8a`、`pac.at` `7114311ea7d673ab6c3c9f0dda76f637ca767285a437a7900068dba74454b0ec`；002 `examples/ui/002-counter/src/front/app.at` `04937c35325faa74ac790dee8ca97eef5cb34715badaeecc04eb1a3fe26d0d69`（与 m2-autoui §10.1 冻结 sha16 一致）、`pac.at` `4eb18e850efd9169d77602083e83ce4b90cafef67fe62d6f6e2dc9f979abef51`；首个工程宿主夹具 `examples/ui/ace-node-counter/src/front/app.at` `6016eb863f94499e50ffa95d25f693d84c36f7ba638e3758f890f1761c4d78a9`（002 计数业务派生，AC W2 已用同一夹具）。001/002 均带 `use themes.themes: Auto, Solarized`（包面输入），**纯单源前门不足以原样装载**——包/route/侧车接线属 T-02 后续。
+- **原 oracle 与现有入口**：AC/AV 桥测试 `tests/ace_node_desktop_ac.rs` 冻结 002 派生计数轨迹 0→1→0→0、两实例定向 2:1、显示模型回读与 machine dispatch 计数；A2R 首切片以同一夹具、同一轨迹独立对拍（`tests/ace_node_desktop_a2r.rs`）。公开 CLI 入口：`auto build`/`auto run`（pac `render`）与包级 A2R `auto rust <entry.at>`（982 round 200）；W3 的 Iced 宿主入口为 `ace_node_desktop_window --source <app.at>`（`AUTO_UI_ENGINE` 选臂）。
+- **冻结命令**：构建道 `cargo run -p auto-ui-runtime --features ace-bridge --example ace_a2r_module_build`（写 `target/ace-a2r-mod/`）；日常 `cargo test -p auto-ui-runtime --features ace-bridge --test ace_node_desktop_a2r -- --test-threads=1`（消费已发布 pair，不触发 rustc）；窗口档 `AUTO_UI_ENGINE=a2r AUTO_UI_A2RMOD_DIR=target/ace-a2r-mod ace_node_desktop_window --script ...`；语言侧 `cargo t case-a2r-language-parity`（T-04 冻结提交重放）。前置 `ace_node_desktop_window --prep-only` 与 `ACE_NODE_DESKTOP_PREPARED_RUSTC`。
+- **首切片实测（2026-12-01）**：AXR0 发射/构建道 4/4 PASS（`value:2`/`value:9`，窗口腿同跑）；A2R 事件模块显式构建道 `plan1074_event_module`（ignored，真 rustc cdylib）通过；宿主 case 2/2 PASS；真窗证据 `D:/autostack/plan-artifacts/plan-1074/a2r-window-ce.json`（sha256 `21700fa209df519695a3420f7bf2b1ea82a5b575c9311de89fd1b02ef9db080a`）：`engine=a2r`、`module_sha256=0c5c81e0403d98a58322a07af444b48abfabda303e6702a569df289b0dafd177`、`guest_dispatches=3`、final states `[count=2, count=1]`、texts `["Counter"]`、frames 43、errors 0、session closed。
+
+### T-02 首切片进度（2026-12-01，未勾）
+
+- **已交**：`ace-core` 事件程序前门把已决定的 model 字段事实钉成 `ModuleGlobalsPlan`（AC 车道忽略该元数据）；`ace-a2x-rust::module` 把同一 `ComponentEventProgram` 经 `SemanticView`/`lower_functions` 打印为 **cdylib**，导出 `a2r.init.v1`/`a2r.seed.v1`/`a2r.call.<ord>.v1`/`a2r.text.<ord>.v1`/`a2r.cell.<ord>.v1`，源/模块 SHA-256 与 entry/cell 表入 `a2r.mod/1` 收据；auto-ui `AceA2rGuestEngine` 按每实例一份 DLL 副本装载、init/seed/handler/状态/文本回读、`guest_dispatches` 计数；`NodeDesktopBridge::load_a2r`、`AUTO_UI_ENGINE=a2r`、evidence `engine=a2r`/`module_sha256`/`guest_dispatches`。
+- **具名边界（本切片拒或未接）**：`str`/`List`/record model cell（`a2r.module.cell-type`）；`int` 之外的 handler payload（`a2r.module.payload`）；root/package lane、props/route/侧车/宿主服务（`a2r.module.host-services`）；Tick 合成；无 model 的静态面。原样 001/002 与 82 页分母未验，AC W2 收据不自动计 PASS。
 
 ## 6. 测试设计
 
@@ -102,9 +137,9 @@ A2R公共语言测试复用language按特性Case，在同Case加生成/真实rus
 
 ## 8. 执行步骤
 
-- [ ] **T-01｜work｜核公共源与发行链**。核 980 AXR0 与已交 981 的多模块源、原 API、source/SDK/ABI、978 构建及 AGE typed 宿主接口；在 `auto-lang/experimental/ace/crates/a2x-rust` 与 `auto-ui/experimental/autographics-auto-driver/tests/standalone_game_player.rs` 核正式 W2 来源与现有运行入口。
+- [x] **T-01｜work｜核公共源与发行链**。核 980 AXR0 与已交 981 的多模块源、原 API、source/SDK/ABI、978 构建及 AGE typed 宿主接口；在 `auto-lang/experimental/ace/crates/a2x-rust` 与 `auto-ui/experimental/autographics-auto-driver/tests/standalone_game_player.rs` 核正式 W2 来源与现有运行入口；逐行对账 1097 转出项和 1168 待办族对本案的实际影响，冻结首个原样工程、原业务 oracle、构建命令与两端对照。 [✅ 2026-12-01：来源/源哈希/oracle/命令/首切片实测见 §5「T-01 冻结」；原样 001/002 的包面输入与 82 页分母留 T-02/T-03]
 
-- [ ] **T-02｜work｜完成 UI A2R 和公共工程宿主**。统一生成/编译/调度、侧车、props/msg/route、direct/RQ 及资源；在已有 provider 写面实现并向 982 和 AGE 能力计划交可消费接口。
+- [ ] **T-02｜work｜完成 UI A2R 和公共工程宿主**。统一生成/编译/调度、侧车、props/msg/route、direct/RQ 及资源；在已有 provider 写面实现并向 982 和 AGE 能力计划交可消费接口。 [▶ 2026-12-01 首切片：A2R 事件模块 `a2r.mod/1` + A2R guest arm + 真窗计数轨迹通过（§5「T-02 首切片进度」）；包面/str/List/record/props/route/服务与 82 页分母待续]
 
 - [ ] **T-03｜work｜验收 W3 与工程运行**。沿原 V-UI-W3 和 V-B-RUST 的 UI/通用工程格真构建、真运行逐条对证，分别记录 W3 和 Iced 工程输入/产物/宿主的正式交付，由 982 用于真实 CLI 联验。
 
@@ -113,6 +148,10 @@ A2R公共语言测试复用language按特性Case，在同Case加生成/真实rus
 - [ ] **T-05｜merge｜正式交付**。核 T-04 绑定的 1168 收据和图形证据仍适用，按 owner 合入、沉淀规范，记录可消费版本并签发 W3，按项目规约归档及清理。
 
 ## 9. 复审记录
+
+2026-12-01 stage: new/revision | PLAN-1074 r7 | outcome: pass（前置与并行排程已核） | next: work/T-01。核实 985 r43 与 1168 归档，T-01～T-05 保持待验。
+
+2026-12-01 stage: work | PLAN-1074 r8 | outcome: partial（T-01 冻结完成；T-02 首切片实跑，未勾） | next: T-02 续（包面与 001/002 原样输入）→ T-03 分母。首切片证据见 §5；T-04 的语言收据重放待冻结提交。
 
 - 2026-11-30 r6，stage=new/revision。按用户裁定增加 W3 签收前提，更新 AC-03、T-04/T-05 和 V-W3-LANGUAGE-RECEIPT。outcome=pass（合同预检），next=按原前置实施，正式签收取 1168 落主收据。
 
@@ -125,3 +164,5 @@ A2R公共语言测试复用language按特性Case，在同Case加生成/真实rus
 ## 10. 待澄清事项
 
 由 T-01 核实原用例位置、实际依赖接口与待冻结的生产入口。
+
+2026-12-01 T-01/T-02 首切片后待决：①原样 001/002 的 `use themes.themes` 包面与设计块（theme/mode 绑定）如何进入 W3 A2R 宿主；②`str`/`bool` model cell 的状态回读与生命周期（首切片只开标量 `int`/数值与 `bool` 宽度，`str` 拒）；③List/record、props/seed、route/侧车/宿主服务的接线顺序；④82 页分母（1097 收据 82 通＋2 排除＋20 转出）逐页 A2R 复验归属。

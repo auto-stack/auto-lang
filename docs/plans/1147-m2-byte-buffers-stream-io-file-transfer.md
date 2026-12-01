@@ -132,9 +132,10 @@ total_steps: 1
 - [ ] T-02b 闭包发射路径的受检 PlatformCall
   - `owner_stage=work`，裁定 6(a)。在实际发射接缝补能力（`closures_lower.rs`、`closures_driver.rs`），按所需平台调用链接 `mn-platform-shim`，发射模式、平台调用集合与 shim 身份进产物缓存键；原冻结入口不变。构建期按入口可达平台操作核定能力（含可达闭包与间接调用）。同一普通工程：授权后生成并运行真实 PE，文件写/关/重开/读回逐字节一致；缺授权无 PE、无文件副作用；无关授权被拒；原闭包与容器回归通过。AC-03。
   - `owner_stage=work`。给 `MnDriver::build_checked` 增加能力入口（`native/src/driver.rs`），把能力传到 lowering 与执行期授权；用同一普通工程做文件往返正控与缺授权反控（无文件副作用）。AC-03。
-- [ ] T-03 实现缓冲、受检区间与批量写入
+- [x] T-03 实现缓冲、受检区间与批量写入
   - `owner_stage=work`，依赖 T-01。不透明缓冲句柄、游标、端序与 varint、批量写入入口；换代后旧区间具名失败。V-01，含 64 KiB NUL 与无效 UTF-8。同时把 A2R/A2PY 探针的装配成本降到 10 秒门内或转入 `ace-toolchain`。AC-01。
 - [ ] T-04 取消与超时探针
+  - 注：T-03 完成后的证据见 §9 的 T-03 记录。
   - `owner_stage=work`，依赖 T-01。先用可控等待的探针查清单调时钟、取消信号与等待接口可复用到哪一步，产出决策记录；再决定是否追加平台操作。验收口径按 AC-02。实现流协定与 `copy`。AC-02。
 - [ ] T-05 交付各后端 TCP
   - `owner_stage=work`，依赖 T-02。把现有 AC TCP 能力接入普通工程；补 A2R、A2PY 端口。AV 先交阶段证据。AC-06。
@@ -238,6 +239,12 @@ r2 无待裁定项。若接缝要求改变全局授权模型或 MIR/ABI 所有�
 T-01 诊断更正：`build_checked` 并非"不传能力集"，而是包工程的单元以空能力列表经 `units_from_checked` 降级，`validate_import` 必然拒绝。
 
 占用门禁违规（子代理）：开头两次 `cargo nextest --no-run`（约 10:02–10:03）在 `lang-1172`、`ui-136` 构建期间启动，第一次取到计数 3 却未停下；此后先等空闲约 10 分钟，每次运行前计数为 0。
+
+2026-12-01，T-03 记录（提交 `95586d709e`、`7b4b97017c`）。`stdlib/ace/sys/buffer.at` 提供不透明缓冲句柄与受检区间：容量、逻辑长度、游标与会话级代数在平台台账里，伪造或过期的 `int` 到不了字节；`reset` 与重新分配取新代数，区间携带 `(handle, epoch, off, len)`，每次访问先核来源、释放状态、代数与边界，旧区间具名失败（-12 越代、-6 已释放、-4 越界、-3 外来来源）且零修改；`write_bytes`/`read_bytes` 一次搬运任意字节（64 KiB 逐字节不可行：AV 帧限、A2R 栈、A2PY 递归）；值写入先校验整窗；收缩清零空出的尾部；u16/u32/u64 双端序与最小无符号 LEB128 拒绝截断、溢出、过长且不推进游标。AV 直接实现台账状态，A2R 映射 PIO 槽位表，A2PY 映射端口表；AC 保留具名不支持桩，等普通车道接通。
+
+用例（`buffer_1147.rs`，同一 Auto 程序 22 项具名检查，独立金样）：AV 快腿 2.98s（17 项）、AV 批量腿 8.24s（7 项，含 64 KiB 含 NUL 与无效 UTF-8 的批量写入读回逐字节一致）；A2R 真实 `rustc` 热态 9.65s（lower 5.8 + rustc 2.1），A2PY 真实 Python 10.78s（lower 7.6 + 运行 1.3）。A2X store 根改为按 `(后端, 产物输入哈希)` 固定，重复运行命中内容寻址片段；`IO1147_COLD=1` 保留冷启动证据。8 个 T-01 用例与 2 个 buffer 腿已加入 `ace-toolchain` 显式白名单。
+
+如实标注：A2PY 腿 10.78s 超过 10 秒门，属于用户裁定的"真实 rustc/Python 产品用例进 `ace-toolchain` 显式组、保留冷启动证据"范围，不在快速组；A2R 9.65s 贴线。T-01 的四个 A2R 用例未重测。定向回归：`ace-av-core` platform_io 5/5、`ace-native` lib 25/25、`a2x-*` 三个 crate lib 5/5。改动文件无新增编译警告（`core/source/platform_io.rs:638` 的 unused doc comment 是 PLAN-982 既有）。本轮等待占用 120s、80s、40s、0s 不等，每次运行前计数为 0。
 
 ### r1 交回的裁定（已由上述裁决回答，留作历史）
 

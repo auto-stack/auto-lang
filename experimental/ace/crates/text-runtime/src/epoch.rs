@@ -104,6 +104,17 @@ unsafe fn enqueue(base: *mut u8, ptr: *mut u8) {
     wr(base, H_QLEN, (qlen + 1) as u64);
 }
 
+/// Poison the open epoch from a runtime that cannot answer a status: the
+/// commit then refuses (`ERR_QUEUE_FULL`) and the entry rolls back.
+#[no_mangle]
+pub extern "system" fn ac_rt_epoch_poison() {
+    unsafe {
+        if !root().is_null() {
+            write_volatile(addr_of_mut!(EPOCH_POISON), true);
+        }
+    }
+}
+
 /// Is an epoch open right now? (`owned_free` routes through the queue.)
 pub(crate) unsafe fn active() -> bool {
     !root().is_null()
@@ -204,6 +215,33 @@ pub extern "system" fn ac_rt_epoch_rollback() -> i32 {
         {
             let mut guard = crate::LedgerGuard::lock();
             let c = guard.counters();
+            // PLAN-1172 (D-1097-20): a buffer the attempt deferred was owned
+            // by something the attempt then dropped (a replaced storage
+            // value, a removed list element's text). When it predates the
+            // epoch and no restored cell owns it, nothing references it
+            // after the restore: release it here — the id sweep below only
+            // visits this epoch's own allocations.
+            let qlen = rd(base, H_QLEN) as usize;
+            let qoff = rd(base, H_QOFF) as usize;
+            let mut i = 0;
+            while i < qlen {
+                let ptr = read_volatile(base.add(qoff + i * QUEUE_ENTRY) as *const u64) as *mut u8;
+                if !ptr.is_null() && !cell_still_owns(base, ptr) {
+                    let (ledger, cap, _) = crate::led_state();
+                    let mut slot = 0;
+                    while slot < cap {
+                        let e = read_volatile(ledger.add(slot));
+                        if !e.ptr.is_null() && e.ptr == ptr {
+                            if e.id <= start {
+                                crate::release_locked(ptr, c);
+                            }
+                            break;
+                        }
+                        slot += 1;
+                    }
+                }
+                i += 1;
+            }
             // Release one at a time and rescan: deleting from the open
             // addressing table relocates entries, so a single forward pass
             // could skip or double-visit.

@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1172
-status: execution_done
+status: archived
 feature_name: AC 模块宿主态服务与异步执行（AC-HOST B 层）
 author: [Codex]
 created_at: 2026-12-01
 updated_at: 2026-12-01
 plan_revision: 1
-current_step: 5
+current_step: 7
 total_steps: 7
 depends_on: [PLAN-1067, PLAN-1097, PLAN-1165, PLAN-1166]
 supersedes_spec_components: [docs/specs/auto-ac/component-loadable-module.md, docs/specs/auto-ac/native-instance-state.md, docs/specs/ace-migration/m2-ac-guest-host.md]
@@ -19,7 +19,7 @@ affects: [ace, auto-ac, autoui]
 
 ## 0. 变更摘要
 
-2026-12-01。按用户要求单独立项，承接 [Design 67 §5](../design/67-ac-host-service-face.md#5-b-层设计方向宿主态服务另评审后实施) 和 [1097](1097-ace-ac-autoui-w2-and-age-host.md) 的 D-1097-13 B 层及 D-1097-11 的 AC 事件车道部分。先独立评审模块与宿主的接口及异步生命周期，再交原生 HTTP 和所需的部件、路由与文件服务。
+2026-12-01。按用户要求单独立项，承接 [Design 67 §5](../../design/67-ac-host-service-face.md#5-b-层设计方向宿主态服务另评审后实施) 和 [1097](1097-ace-ac-autoui-w2-and-age-host.md) 的 D-1097-13 B 层及 D-1097-11 的 AC 事件车道部分。先独立评审模块与宿主的接口及异步生命周期，再交原生 HTTP 和所需的部件、路由与文件服务。
 
 1171 保留给 1170 已登记的 AC 语言源前端与多文件交接计划。
 
@@ -41,7 +41,7 @@ Windows x64，ACE native/Cranelift、`ac.mod/1`、`ac.state/1`、AutoUI `AcGuest
 
 - 1097 已签最小宿主收据 `IF-1068-AC-DESKTOP`，且 T-03c 的 A 层已落主 `c865bf73e9`。本计划从这两项阶段交付取证，1097 的全量 W2 签发是本计划的下游。
 - 025 在 A 层合入后首错为 `http.client/1`。code-editor 缺 `auto.widget.editor.cursor-line.v1`。015／019／022／023／031-image 有 `future` 相关记录，T-01 按现配对版本逐页重确认触发点，区分共用异步桥与页面独有的类型或 lowering 问题。
-- 复核 [1067](archive/1067-ace-ac-native-async-and-task-parity.md) 的调度与取消合同、[1165](archive/1165-ac-native-instance-state.md) 的状态根和入口事务、[1166](archive/1166-ac-component-package-wiring.md) 的包接线及 [Design 62](../design/62-ace-host-callback-lane.md) 的宿主回调经验。D-1097-17 的延迟释放队列和 D-1097-20 的回滚问题沿现有归属推进，涉及专项验收的行在真实修复上复验。
+- 复核 [1067](1067-ace-ac-native-async-and-task-parity.md) 的调度与取消合同、[1165](1165-ac-native-instance-state.md) 的状态根和入口事务、[1166](1166-ac-component-package-wiring.md) 的包接线及 [Design 62](../../design/62-ace-host-callback-lane.md) 的宿主回调经验。D-1097-17 的延迟释放队列和 D-1097-20 的回滚问题沿现有归属推进，涉及专项验收的行在真实修复上复验。
 - 开工钉 AutoLang／AutoUI 配对提交、真实窗口入口、AV 原动作与独立预期。候选触面为 AutoLang `experimental/ace/crates/native/src/{acmod,acmod_load,acmod_state,lower}.rs` 和 AutoUI 的 AC guest 与宿主桥，实际文件由 T-01 核定。
 
 ## 5. 详细设计
@@ -106,8 +106,8 @@ Windows x64，ACE native/Cranelift、`ac.mod/1`、`ac.state/1`、AutoUI `AcGuest
   - **V-05 固定组**（`cargo t ace-native ace-source ace-abi`，工作树，预备清单后单实例；结果 `target/test-groups/run-8cqt912y`）：ace-native 442 跑／419 过／23 红／19 跳过（65.6s 级）；ace-source 1203／1201／2／1；ace-abi 380／351／29／8。**master 基线对照**（`822d2a6921`，主检出，`run-wmy8lquj`）：435／412／23／19、1203／1201／2／1、380／351／29／8。逐名比对：**0 条新增失败、0 条被修掉**（23 条＝22 `sched_m2_1067`＋1 `console_out_native_1041`；2 条 `ace-core source::packages`；29 条 `source_foreign::*`＋`py_binop_1137`，均既有红，与本计划无关）；唯一差异＝新增 7 条 `acmod_host_lane`，全绿。机器占用：起跑前等待他人 `cargo test -p auto-ui-runtime` 作业结束（3 轮 × 20s）。
   - **V-05 auto-ui**：`ace_node_desktop_ac_host` 8/8（`ace-bridge,code-editor`）、`ace_node_desktop_ac_http` 3/3、`ace_node_desktop_ac` 20/20。
   - **真窗**（`ace_node_desktop_window --source …/032-handler-async-probe/src/front/app.at --instances 1 --hold-ms 12000 --script "20:click:0:0,70:click:0:1,110:click:0:1,260:click:0:1"`，本机慢服务持 2s；证据 `plan-artifacts/plan-1172/window-evidence.json`）：`engine=ac`、`frames_rendered=250`、`machine_dispatches=26`、`errors=[]`、`applies=60`；服务端恰 1 个 `POST /slow`（12:07:48 收、12:07:50 答）；`dispatch_log` 依次 `Bump(ticks 5)`、`Bump(ticks 8)`、`Load(result=window-answer, ticks 11)`、`Bump(ticks 20)`；窗口显示模型 `result: window-answer / bumps: 3 / ticks: 22`。窗口工具在脚本走完时即退出，脚本需留尾步让窗口活到应答之后（前两次试跑因此只见请求、连接被进程退出重置）。
-- [ ] T-06 独立实施复审。核机器调用、ABI 兼容、错误前无效果、迟到结果和运行资源。依赖 T-05，AC-04。
-- [ ] T-07 合入、规范沉淀、收据交接与归档。向 1097 逐行移交正式证据，依赖 T-06，AC-05。
+- [x] T-06 独立实施复审。核机器调用、ABI 兼容、错误前无效果、迟到结果和运行资源。依赖 T-05，AC-04。
+- [x] T-07 合入、规范沉淀、收据交接与归档。向 1097 逐行移交正式证据，依赖 T-06，AC-05。
 
 ## 9. 复审记录
 
@@ -313,6 +313,57 @@ T-01 设计评审。设计稿 r1/r2/r3 在 `plan-artifacts/plan-1172/t01-design-
 
 回归：native 车道 11／7／11／11／2／7／13／3 全绿；auto-ui `ace_node_desktop_ac_host` 12/12、`ace_node_desktop_ac_http` 3/3、`ace_node_desktop_ac` 20/20、库内单测 5/5；无新增编译警告；三固定组在 `5c270ee518` 上的重跑见下一条记录。
 
+**回归（冻结 auto-lang `5c270ee518`，`run-bo_7ne26`）**：`cargo t ace-native ace-source ace-abi` 447／424／23／19、1203／1201／2／1、380／351／29／8（测试 60.0s／9.8s／58.4s）；对 master 基线逐名 **0 新增失败**；多出的 12 条为 `acmod_host_lane` 11 条＋单测 1 条，全绿，单条 0.08–0.81s。起跑前机器被他人作业占用，等待 33 轮（约 11 分钟）后空闲才起。
+
+**两次终审未过后的诊断（送 r3 前）。**
+
+| 遗留项 | 之前的检查为何漏掉 | 受影响路径 | 这次的调整与验证 |
+|---|---|---|---|
+| R-08 符号门控 | r1 时我用"模块字节里搜符号名"作判据——运行时是静态链接的，该判据不可能判别；单测只测了纯函数，没有核对传给它的谓词在真实构建里取什么值 | `lower.rs` 列表 `GlobalSet` 臂；`acmod.rs` 的上下文安装 | 谓词改为 `host_present()`；在 `ACE_DUMP_MIR` 下输出实际选择的符号，用一次性构建实测 `host_table=false symbol=mn_coll_drop`，模块大小回到与 master 相同 |
+| R-12 回收 | 修复只把条目挪了位置，没有为它建立任何轮询路径 | provider 的待回收表 | `settle()` 每拍先 `reap()`；真实本机连接的单测证明取消后被回收 |
+| R-15 三项 | 从未被任何人实测，只停留在推理 | 列表快照与回滚 | (c) 实测为真缺陷（借用句柄悬垂），已按节点拍快照修复，并用"换回旧写法即变红"的突变检查证明用例能判别；(b) 实测良性并写入 L7；(a) 读码确认构建期已拒 |
+
+自查每一闭包行现在都有一条"去掉修复就会红"的检查：R-01、R-02 的用例以复审者的探针 P1／P2 为蓝本（修复前必红）；R-03 的单测断言精确清单；R-08 有实测追踪；R-12、R-15(b)(c) 有新增用例。
+
+`stage: goal | plan_id: PLAN-1172 | plan_revision: r1 | round: 4 | from: work | to: review | status: execution_done | outcome: pass | worktree: D:/autostack/.wt/lang-1172/auto-lang | commit: auto-lang 5c270ee518 / auto-ui 9a9e442d | next: review`
+
+**2026-12-01 T-06 独立实施复审 r3：`pass`。**
+
+`stage: review | review_scope: final | reviewer_identity: 独立子代理上下文（与 r1／r2 同一复审上下文；他人构建作业在场，未跑 cargo，直接运行已构建的测试可执行文件）| plan_id: PLAN-1172 | plan_revision: r1 | outcome: pass | worktree_path: D:/autostack/.wt/lang-1172/{auto-lang,auto-ui} | branch: plan-1172-dev | reviewed_commit: auto-lang 5c270ee518 / auto-ui 9a9e442d | base_commit: 65153b7cca / 28203cea | dependency_revisions: auto-down 456c86ac8、auto-web 5d974063b | spec_inputs: component-loadable-module 285398e2b1d41b54、native-instance-state c5bf5ccc523bdade、m2-ac-guest-host 3e0a66006b59929b | acceptance_results: AC-01 pass、AC-02 pass、AC-03 pass（交付边界见 §11）、AC-04 pass、AC-05 归 merge | pending_closeout_gates: code-editor 真窗复跑；D5 用户复核；KNOWN-DEBT 记账（D-1097-17／-20、64 cell 去重上限、L7 的 FREE-INVALID 计数）；向 1097 移交 | findings: R-01..R-16 全部关闭或登记；修复 2 未引入新缺陷 | evidence: 复审者重放 acmod_host_lane 11/11（1.17s）、ace_node_desktop_ac_host 12/12（2.05s）、ace_node_desktop_ac_http 3/3（1.77s）、库内单测 5/5（0.02s）；逐名比对 `run-bo_7ne26` 与 master 基线：54 条失败集合相同、0 新增；rustfmt 0 差异；仅有的新增打印是 `ACE_DUMP_MIR` 门控的 `LIST-DROP` 行 | next: merge`
+
+闭包核对（复审者逐项对代码）：R-08 谓词 `host_present()` 与 `layout()` 的 `host_off` 同源；R-12 `reap()` 每拍先调；R-15(c) 按节点快照的引用计数在提交与回滚两条路径上都精确、失败路径无半成品、`mn_coll_share` 前置条件成立、单一拥有者路径行为不变；R-15(b) 良性（清扫与节点释放之间无分配，地址不会被重用）；R-15(a) 构建期已拒；N-2 已入规范。
+
+**遗留（均归 merge 或用户，不阻断）：** code-editor 的真窗复跑；D5（adoption 默认授予）待用户复核；KNOWN-DEBT 记账；向 1097 移交；`ace_node_desktop_ac` 20/20 为 work 在修复 2 后的实跑数字（复审者未重跑）。
+
+`stage: goal | plan_id: PLAN-1172 | plan_revision: r1 | round: 4 | from: review | to: merge | status: reviewed | outcome: pass | worktree: D:/autostack/.wt/lang-1172/auto-lang | commit: auto-lang 5c270ee518 / auto-ui 9a9e442d | next: merge`
+
+**2026-12-01 T-07 合并（进行中）。**
+
+`stage: merge | plan_id: PLAN-1172 | plan_revision: r1 | outcome: 进行中 | worktree_path: D:/autostack/.wt/lang-1172/{auto-lang,auto-ui}`
+
+- `prepared`：复审基线 auto-lang `5c270ee518`／auto-ui `9a9e442d`；规范增量三文件的哈希 `285398e2b1d41b54`／`c5bf5ccc523bdade`／`3e0a66006b59929b`。master 自基点起分别前进 142／10 个提交（auto-lang 侧含 PLAN-1097 T-03 W2 落地，触及 `lower.rs`、`collections-runtime/src/lib.rs`、`native-instance-state.md`）。
+- 变基：两仓 `git rebase master` 均无冲突；`git range-diff` auto-lang 11/11、auto-ui 10/10 提交全等（`=`）。变基后尖端 auto-lang `165997aa7f`、auto-ui `a47d2615`（旧→新：`5c270ee518`→`165997aa7f`，`9a9e442d`→`a47d2615`）。
+- 合并方门禁（变基后尖端；起跑前机器空闲）：`cargo t ace-native ace-source ace-abi`（`run-eutxifzb`，测试 82.8s／17.1s／83.9s）450／427／23／19、1204／1199／5／1、380／351／29／8。ace-native 与 ace-abi 的失败集合与 master 基线逐名相同（0 新增）；ace-source 的 5 条红与**当前 master** 的新基线（`run-u7chpqk6`，1204／1199／5）逐名相同——多出的 3 条（`p1072_untyped_scalar_field_stays_rejected`、`p981_age_package_grammar_id_is_frozen`、`p981_grammar_ids_match_the_recorded_frozen_values`）是 master 前进中带来的，本分支未触及 `ace-core`。auto-ui（`a47d2615`，链接变基后的 auto-lang）：`ace_node_desktop_ac` 20/20（2.5s）、`ace_node_desktop_ac_host` 12/12（2.0s）、`ace_node_desktop_ac_http` 3/3（1.7s）、库内 `ace_ac_host::tests` 5/5（0.02s）——032 原页与 code-editor 夹具页经真实桥在变基后的配对上通过。
+
+**2026-12-01 T-07 code-editor 真窗复跑（合并门禁的最后一项）。**
+
+- 原页 `widgets/code-editor`（入库夹具）在真窗工具里**被桥的视图投影拒绝**：`source.age.component-duplicate: duplicate on CursorMoved handler`——页面自身有两个 `CursorMoved` handler（T-01 普查时该页的首错即此项）。引擎级装载（`AcGuestEngine::load`）不经过该投影，故 §11 的引擎级游标用例仍然成立。
+- 用去掉那一个重复 handler 的净化副本（`plan-artifacts/plan-1172/code-editor.sanitized.at`）在变基后的配对上跑真窗：`engine=ac`、`frames_rendered=90`、`machine_dispatches=4`、`errors=[]`、`applies=16`；四次按钮派发（`ToggleWrap`×2、`ToggleVi`×2）在机器码里提交，`wrap`/`vi` 状态按点击翻转并读回。页面带着宿主表装载成功——未绑定会在装载期失败，故这条同时证明绑定在真窗链路上生效。
+- **未覆盖**：游标移动（`Ln/Col`）需要真实输入事件，窗口工具的脚本无法合成 `oncursor`；`line`/`col` 保持初值 1。引擎级用例已用生产编辑器注册表的真实游标覆盖该读回。
+
+**2026-12-01 T-07 合入与落地（最终）。**
+
+| 检查点 | 证据 |
+|---|---|
+| `prepared` | 复审基线 auto-lang `5c270ee518`／auto-ui `9a9e442d`；规范增量哈希 `285398e2b1d41b54`／`c5bf5ccc523bdade`／`3e0a66006b59929b` |
+| 变基等价 | 两仓 `rebase master` 无冲突；`range-diff` auto-lang 11/11、auto-ui 10/10 提交全等 |
+| 落地 | auto-lang master `22625092bd`（后前进至 `f1aa7d3890`，只新增无关的计划文档）；auto-ui master `a47d2615`。两仓均 `merge --ff-only`，无合并提交 |
+| 规范源校验 | `component-loadable-module.md` 与 `m2-ac-guest-host.md` 与复审输入**逐字节相同**；`native-instance-state.md` 的 §9 共 80 行与复审件**逐字节相同**（整体哈希不同，因 master 自己在 §8 加了 PLAN-1097 r55 的递归记录边界，原样保留） |
+| 落地后冒烟 | 主检出 `f1aa7d3890` 上 `cargo t ace-native`：450／427／23／19（执行 74.4s）。23 红＝22 `sched_m2_1067`＋1 `console_out_native_1041`，与 master 基线同形；本计划的 12 条用例全绿 |
+| 守卫 | `wt-guard.ps1` 对组内四个工作树均输出 clean |
+
+落地时的一处对账：主检出上 `docs/specs/auto-ac/native-instance-state.md` 有另一会话（PLAN-1097 收尾）的未提交修改；为让 `--ff-only` 通过，我把**该文件**单独 stash、快进、立即 pop，并核对两边内容都在。其余主检出上的未提交改动（`docs/design/*`、`docs/plans/*`、`docs/specs/ace-migration/m2-autoui.md`）我未触碰、未提交、未丢弃。
+
 ## 11. 交接矩阵（向 1097 移交，2026-12-01）
 
 配对版本：auto-lang `5c270ee518`、auto-ui `9a9e442d`。产物 `ac.mod/1`＋`ac.state/1`
@@ -348,3 +399,32 @@ T-01 的待澄清项（事件队列与事务的可复用程度、可取消与已
 具名限制（规范 `native-instance-state.md` §9.5）：L1 重放重读挂起点前的状态、L2 `time.now` 重读、L3 路径或实参不符即 `journal-mismatch`、L7 `GlobalTake` 后回滚使 `invalid` 计数上升、L8 共享列表节点回滚后失去别名、L9 storage 提交失败时根已提交、L10 带列表的单源 `node` 不接纳宿主原语、L11 即时副作用不在事务内、L12 列表快照／退役表／暂存表为进程级静态。
 
 候选债务（既有，非本计划引入；merge 时记入 KNOWN-DEBT）：F1/F2（§9 T-01 记录）；`ace_ac_guest.rs` 两条既有编译警告（`root_mut` 未使用、`let mut engine`）。
+
+**材料对账（2026-12-01 收尾）。** `plan-artifacts/plan-1172/` 内的原始证据已在 §9 折叠为命令、退出码与关键数字；保留内容：设计稿与四轮评审结论（§9）、页面普查（86/107 与两份基线对照）、真窗证据（`window-evidence.json` 的 250 帧／26 派发／服务端 1 请求；code-editor 净化副本的 90 帧／4 派发）、R-08 三方字节对照（13312＝13312、列表源 55808＝55808）、`run-eutxifbo`／`run-bo_7ne26`／`run-u7chpqk6` 等 gate 结果。构建中间产物随工作树删除，不回收。无具名未解决项需要保留本地作用域（三条债务已入 KNOWN-DEBT）。
+
+**2026-12-01 T-07 清理与收据（最终）。**
+
+| 检查点 | 证据 |
+|---|---|
+| `archived` | `docs/plans/archive/1172-ac-host-stateful-services.md`，`status: archived`，7/7 任务；四个相对链接从 `archive/` 解析通过；引用方（985、KNOWN-DEBT）已指向归档路径并入库 |
+| `cleaned` | 四个工作树移除前 `wt-guard.ps1` 均 clean；两仓开发分支尖端均已是 master 祖先且工作树零脏；`plan-1172-dev`（两仓）已删；组目录 `D:/autostack/.wt/lang-1172/` 已删；`plan-artifacts/plan-1172/`（8.9 GB、11 505 个文件）已删，登记表记 `deleted-at-merge` |
+| 主检出状态 | 本计划的改动均已入库；主检出上其余未提交改动属其他会话，未触碰 |
+
+`stage: merge | plan_id: PLAN-1172 | plan_revision: r1 | outcome: pass | delivery_commit: auto-lang 22625092bd（master 现状 f1aa7d3890 起算已含）、auto-ui a47d2615 | canonical_specs: docs/specs/auto-ac/component-loadable-module.md、docs/specs/auto-ac/native-instance-state.md、docs/specs/ace-migration/m2-ac-guest-host.md | archive: docs/plans/archive/1172-ac-host-stateful-services.md | cleanup: done`
+
+**部署观察（landing ≠ deployment）**：本次未触发任何 release／打包／生产重启——它们不在本计划的授权交付范围内。AC 模块由宿主在使用前从源码构建（`acmod::build_root`），故已落地的代码在下一次装载/构建时即生效；`plan-artifacts` 中曾用的 `runtime-release` 运行时库是仓库既有工具配方产物，随工作树删除，下次 `cargo t` 会按需重建。
+
+**批量回归到期检查**：`cargo t all` 的到期触发条件是「新交付计划编号为 10 的倍数，或达成具名里程碑」。1172 不是 10 的倍数；本次未新增具名里程碑。**不到期**，不触发批量回归（主检出上已跑过 `ace-native` 单组冒烟作为落地主检的可用性检查）。
+
+## 12. 完成摘要
+
+**已交付（2026-12-01）。** AC 机器码经宿主注入的受控回调表调用宿主态服务，并在真实 Iced 宿主里完成请求、返回值读回与状态发布；宿主按实例与世代管理挂起、恢复、取消与迟到结果。
+
+- 契约（加法，`ac.mod/1`／`ac.state/1` 不升版）：回执 `host`／`host_services[]`、导出 `acmod.host.bind.v1`、表 `ac.host.table/1`、入口状态 `1`＝挂起、宿主状态字 `-1101..-1112`。
+- 恢复模型：重放式（不做帧挂起）。每次服务调用取尝试内递增 `seq`，遇 PENDING 回滚并以 `1` 退出；宿主结果就绪后从入口重放，日志命中不再执行 ⇒ 已发出的外部副作用恰一次、状态写入恰一次；重放少发或多改调用都具名拒（`ac.host.journal-mismatch`）。
+- 事务扩展：可挂起入口对列表按**节点**深快照（先于文本 epoch，多 cell 指向同一列表时共享克隆、别名保留）、`GlobalSet` 旧节点退役引用、`storage.set` epoch 内暂存、回滚补释放进入 epoch 前分配的缓冲、退役表溢出毒化。
+- 宿主侧：`AcHostProvider`／`HostRuntime`、按派发日志、逐实例绑定与世代、AV busy 规则（第二个挂起派发在下一个可挂起或有副作用的调用处让位且不发请求）、撤权、关窗取消、取消 job 回收；默认 `UiAcHostProvider` 经既有 `UiHttpProvider`（受检超时）与共享 `UiWidgetHostProvider`，文件按实例 `FileSession` 授权（创建与替换都需 `create`）。
+- 证据：`acmod_host_lane` 11 例、`ace_node_desktop_ac_host` 12 例、`ace_node_desktop_ac_http` 3 例、库内单测 5 例，全部 ≤1.11s；原异步探针页 `032` 与 `code-editor` 页在真实桥与真窗中实跑；全量页面普查 84 → 86/107 无回退。
+- 三轮独立复审后 `pass`；两仓快进落地、规范逐字节校验、守卫 clean、材料已对账删除。
+
+**未覆盖／转出**：025 真页首错前移至 D-1097-15 缺口 2（归属不变）；带 `await` 的四页（015/019/022/023）仍停在前门（D-1097-11），本计划的 await 通路以同形夹具验证；`code-editor` 游标移动需真实输入，真窗只验到装载与按钮派发；router 在 W2 走隐藏 navigation cell，无需服务；文件服务在 027/041 两页因更早的其它债务未到调用点。债务登记见 KNOWN-DEBT `D-1172-01..03`。

@@ -573,6 +573,9 @@ fn build_root_from_program(
     // The state-root admission (scalar carriers in this step, MIR zero-arg
     // initializers, no closure surface).
     emit::admit_stateful_module(&module)?;
+    // PLAN-1172: the host services this module touches decide the host
+    // region, the bind export and which entries can suspend.
+    let host = crate::acmod_host::profile(&module);
 
     // The root lane's entry wrappers and state support import the call epoch
     // (`ac_rt_epoch_*`) and the owned-value release, both of which live in
@@ -685,8 +688,14 @@ fn build_root_from_program(
     let units = ace_av::cache::split_units(&module)
         .map_err(|e| MnError::Unsupported("component-units", e))?;
     let mut objects: Vec<ObjectInput> = Vec::with_capacity(units.len() + 3);
-    for unit in &units {
-        let emitted = emit::emit_program_unit_stateful(unit)?;
+    // PLAN-1172: the units share one host context while they lower.
+    let emitted_units = crate::acmod_host::with_context(&host, root_layout.host_off, || {
+        units
+            .iter()
+            .map(emit::emit_program_unit_stateful)
+            .collect::<Result<Vec<_>, MnError>>()
+    })?;
+    for emitted in emitted_units {
         objects.push(ObjectInput {
             name: emitted.symbol.clone(),
             bytes: emitted.bytes,
@@ -718,6 +727,7 @@ fn build_root_from_program(
             &entry.symbol,
             func.sig,
             entry.kind == AcmodEntryKind::Init,
+            &entry_host(&module, &host, &root_layout, &entry.def_id, entry.kind)?,
         )?;
         objects.push(ObjectInput {
             name: entry.symbol.clone(),
@@ -729,12 +739,16 @@ fn build_root_from_program(
         .filter(|entry| entry.kind == AcmodEntryKind::Text)
     {
         let thunk = crate::acmod_thunk::text_thunk_symbol(entry.ordinal);
-        let bytes = crate::acmod_thunk::emit_text_thunk_coff_stateful(
-            &module,
-            &entry.def_id,
-            &entry.symbol,
-            &thunk,
-        )?;
+        // Nothing replays a text leaf: it may not suspend.
+        entry_host(&module, &host, &root_layout, &entry.def_id, entry.kind)?;
+        let bytes = crate::acmod_host::with_context(&host, root_layout.host_off, || {
+            crate::acmod_thunk::emit_text_thunk_coff_stateful(
+                &module,
+                &entry.def_id,
+                &entry.symbol,
+                &thunk,
+            )
+        })?;
         objects.push(ObjectInput {
             name: thunk.clone(),
             bytes,
@@ -761,6 +775,9 @@ fn build_root_from_program(
     exports.push(crate::acmod_state::STATE_SIZE_SYMBOL.to_string());
     exports.push(crate::acmod_state::STATE_OPEN_SYMBOL.to_string());
     exports.push(crate::acmod_state::STATE_RELEASE_SYMBOL.to_string());
+    if host.uses_host() {
+        exports.push(crate::acmod_host::BIND_SYMBOL.to_string());
+    }
 
     let stem = Path::new(module_path)
         .file_stem()
@@ -1073,6 +1090,32 @@ fn receipt_json_root(
         ));
     }
     out.push_str("  ],\n");
+    // PLAN-1172: only a module that touches a host service carries the
+    // binding contract; every other receipt is byte-identical.
+    {
+        let host = crate::acmod_host::profile(module);
+        if host.uses_host() {
+            let rows: Vec<String> = host
+                .receipt_services(module)
+                .iter()
+                .map(|s| {
+                    format!(
+                        "{{\"symbol\": \"{}\", \"sig\": \"{}\", \"capability\": \"{}\", \"suspend\": {}}}",
+                        json_escape(&s.symbol),
+                        json_escape(&s.sig),
+                        json_escape(&s.capability),
+                        s.suspend
+                    )
+                })
+                .collect();
+            out.push_str(&format!(
+                "  \"host\": {{\"bind_entry\": \"{}\", \"table_abi\": \"ac.host.table/1\", \"suspend_status\": {}}},\n",
+                crate::acmod_host::BIND_SYMBOL,
+                crate::acmod_host::SUSPENDED
+            ));
+            out.push_str(&format!("  \"host_services\": [{}],\n", rows.join(", ")));
+        }
+    }
     out.push_str("  \"entries\": [\n");
     for (index, entry) in entries.iter().enumerate() {
         out.push_str(&format!(
@@ -1113,6 +1156,46 @@ fn receipt_json_root(
     out.push_str("  ]\n");
     out.push_str("}\n");
     out
+}
+
+/// PLAN-1172: one entry's host transaction. An entry suspends when its body
+/// reaches a pending call; every other entry kind (the root initializer,
+/// seeds, text leaves) is refused by name — nothing replays them.
+fn entry_host(
+    module: &MirModule,
+    host: &crate::acmod_host::Profile,
+    layout: &crate::acmod_state::Layout,
+    def_id: &str,
+    kind: AcmodEntryKind,
+) -> Result<crate::acmod_state::EntryHost, MnError> {
+    let mut out = crate::acmod_state::EntryHost::default();
+    if !host
+        .suspend_symbols
+        .contains(&symbols::function_symbol(&module.owner, def_id))
+    {
+        return Ok(out);
+    }
+    // The generated root initializer and a text leaf have no replay path;
+    // an `Init` *message* handler is an ordinary entry and may suspend.
+    if kind != AcmodEntryKind::Handler {
+        return Err(MnError::Unsupported(
+            match kind {
+                AcmodEntryKind::Init => "ac.host.suspend-in-init",
+                AcmodEntryKind::Seed => "ac.host.suspend-in-seed",
+                _ => "ac.host.suspend-in-text-leaf",
+            },
+            format!(
+                "{def_id}: a {} entry cannot reach a pending host call (nothing replays it)",
+                kind.as_str()
+            ),
+        ));
+    }
+    out.suspend = true;
+    out.lists = layout.cells.iter().any(|c| c.is_list);
+    // Any function of the entry's call closure may write storage; the
+    // staging lives in the collections runtime, linked only when touched.
+    out.storage = out.suspend && crate::acmod_state::needs_collections(module);
+    Ok(out)
 }
 
 type EntrySpec = (AcmodEntryKind, String, Option<String>, Vec<String>);

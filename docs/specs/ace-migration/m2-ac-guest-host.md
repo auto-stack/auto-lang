@@ -1,6 +1,7 @@
 # ace-migration: m2-ac-guest-host — Node 桌面桥的 AC 宿主臂
 
-> Status: active（2026-11-29 PLAN-1097 T-02 交付，PLAN-1161 范围；Design 63 阶段 2）。
+> Status: active（2026-11-29 PLAN-1097 T-02 交付，PLAN-1161 范围；Design 63 阶段 2；
+> 2026-12-01 PLAN-1172 增补 §8 宿主服务与异步派发）。
 > 同一份 Node 源在同一个 Iced 窗口里由 **AC 机器码**执行计数类业务：窗口、会话、代际、
 > UI 提交与证据记录沿用 980/981 已交的宿主面，AV 臂本身不改。本文只记录已实现并有回归
 > 绑定的事实；§7 列明未交项。
@@ -117,3 +118,48 @@ AV 控制面（`p980_node_desktop_*` 五例）在加入第三臂后保持绿。
 - 视图解析仍借道 AV 前门（`AceStateEngine::new`）；是否改为纯解析入口待定。
 - `Tick` 拒装与循环体文本叶拒装两条只有代码路径，没有夹具用例（仓内没有现成的最小源）。
 - 进程退出不走析构时，本次的实例副本留到下一次其它进程装载时才被清扫。
+
+## 8. 宿主服务与异步派发（PLAN-1172）
+
+模块经**受控回调表**调用已授权的宿主服务（不让模块导入宿主 DLL；导入白名单不变）。
+`AcGuestEngine` 在 `run_init` 之后、首个 handler 之前逐实例绑定；装载 `adopt_engine` 时若线程上
+有 `NodeDesktopBridge::stage_ac_host(provider, grants)` 的提供则用它，否则提供默认的
+`UiAcHostProvider` 与 `default_grants()`（`http.client/1`、`widget.editor/1`、`widget.host/1`）。
+模块需要服务而宿主未提供 → `ac.host.no-provider`，装载在 `init` 处具名失败。**默认授予是一项设计决定
+（D5）**：与 AV 臂装载时默认装 HTTP／控件 provider 同一策略；需要收紧时由宿主先 `stage_ac_host` 提供自己的
+provider 与授予集。
+
+### 8.1 提供面
+
+| 面 | 契约 |
+|---|---|
+| `AcHostProvider` | `services()`（当前可提供的目录 id）、`start(instance, service, args)`（即时 `Done`／作业 `Job`）、`poll(job)`、`cancel(job)`、文件授予三方法 |
+| HTTP | 经 AV 臂同一 `UiHttpProvider`（每请求一线程；`auto:back:` 作用域 URL 进受检后端）；超过 `AUTO_UI_CHECKED_TIMEOUT_MS`（默认 30s）结算 `-1105 ac.host.deadline`，迟到的应答丢弃 |
+| 编辑器 | 经共享 `UiWidgetHostProvider`（生产编辑器注册表）。默认宿主只服务 `cursor-line`、`cursor-col`、`selection-len` 三个读服务；其余编辑器服务与 `fs.tree` **不服务**，在准入处以 `ac.host.service-missing` 拒绝——`services()` 只列真正服务的，不会在 handler 里才失败 |
+| 文件 | 每实例一份 `FileSession`：无授予不可读；模块给的相对路径按授权根补全后经受检 `with_open_target`；`write-text` **创建或替换都需要 `create` 授权**（新建文件是会话的 `CreateFile`，已有文件经授权目标写入）；越界、无权一律 `-1103 ac.host.denied`。桥：`grant_ac_file_read`／`grant_ac_file_writes`／`revoke_ac_file` |
+
+### 8.2 派发生命周期
+
+- **日志按派发分册**（每实例独立）：命中时校验 `(service, 实参哈希)`，不符 `-1110`；提交时若日志里有
+  本次尝试未重访的调用，同样拒为 `ac.host.journal-mismatch`（不发布）。provider 对每次调用恰被问一次；重放读日志。上限：日志 4096 条、每尝试 64 次重放（`ac.host.attempt-limit`）、
+  文本 1 MiB。
+- 入口答 `1` → `DispatchOutcome::InFlight`（本拍不发布）；桥的 `step_ac_host`（`step_inner` 内，
+  与 `step_component_ticks` 相邻）每拍结算作业并重放，提交后与直接派发同样 `refresh_texts`、
+  `dispatch_log`、`diff_and_apply`；失败具名入 `errors` 并留一条空快照记录（同 AV 的丢弃完成记录）。
+- **与 AV 一致**：挂起期间同实例其它派发照常提交；每实例 1 个在途挂起派发，第二个在其下一个
+  **可挂起或有外部副作用**（目录 `effect`）的调用处让位——`Dropped(HttpBusy)`，静默，且不向 provider
+  发出该调用（纯读仍应答）。即时副作用不在事务内（见 `native-instance-state` §9.5 L11）。
+- 取消的 job 线程无法中止：其应答在结束后被丢弃，槽位由下一次泵回收（`settle` 先调 provider 的 `reap`）。
+- AC 臂的文件服务比 AV 臂的 `File.*` 内建更严：后者没有任何授权。
+- 撤权 `revoke_ac_host(instance?)`：在途派发丢弃、job 取消，后续调用 `-1103`，直至 `grant_ac_host`。
+- 关窗 `close_lane`：取消全部在途；旧会话的迟到应答无日志可落，不写状态不发布。引擎释放同理。
+- AC 臂合成 Tick 的载荷按 handler 帧决定（不收载荷的 Tick handler 此前每拍被拒）。
+
+### 8.3 证据面
+
+`AcGuestEngine::host_in_flight(identity)`、`host_provider_calls()`、`host_services()`、`needs_host()`。
+回归绑定：`ace_node_desktop_ac_host`（绑定校验、在途/重放、busy、两实例、释放、撤权、编辑器真实游标、
+文件授权）、`ace_node_desktop_ac_http`（原异步探针页 `032` 经真实桥与本机 HTTP：挂起期间可交互、
+恰一次提交、受检超时、关窗迟到）；auto-lang `acmod_host_lane`（绑定、即时、挂起重放、事务回滚、
+`Init` 消息、显式 `await` 与文本 helper 的两级传播、无服务模块不变）。
+全量普查（装载+init）：84 → 86/107，新增 `widgets/code-editor`、`ui/032-handler-async-probe`，零回退。

@@ -1,0 +1,353 @@
+//! PLAN-1172 (AC-HOST B layer): the host service call in the stateful
+//! lane, and the suspension it can raise.
+//!
+//! A `PlatformCall`/`HttpCall` on a catalog service becomes "look the table
+//! up in the root's host region, fill a [`HostFrame`] on the stack, call".
+//! A pending answer (or a callee that came back suspended) marks the
+//! attempt in the root and leaves through the function's suspend exit —
+//! the status-failure block with word `1`, or a zero return when the frame
+//! has no status channel. The entry wrapper rolls back and answers
+//! [`SUSPENDED`](crate::acmod_host::SUSPENDED).
+
+use super::*;
+use crate::acmod_host::{self as host, Shape};
+use crate::acmod_state::{HOST_FLAGS_OFF, HOST_FLAG_SUSPEND, HOST_SEQ_OFF, HOST_TABLE_OFF};
+
+const KIND_TEXT: u64 = 1;
+const KIND_I64: u64 = 2;
+const KIND_F64: u64 = 3;
+
+/// Offsets inside a `HostFrame` (`repr(C)`).
+const F_ARGC: i32 = 0;
+const F_ARGS: i32 = 8;
+const F_OUT: i32 = 8 + 4 * 24;
+const A_KIND: i32 = 0;
+const A_A: i32 = 8;
+const A_B: i32 = 16;
+/// Offsets inside a `HostTable` (`repr(C)`).
+const T_COUNT: i32 = 4;
+const T_CTX: i32 = 8;
+const T_CALL: i32 = 16;
+
+impl<'a, 'b> FnLowerer<'a, 'b> {
+    /// The root's host region: only a module with a host table has one.
+    fn host_at(&mut self) -> Result<Value, String> {
+        let state = self
+            .state
+            .ok_or_else(|| "host service call without a state root".to_string())?;
+        // The region's offset comes from the root build (the MODULE's
+        // layout), never from this unit's.
+        let offset = crate::acmod_host::host_offset()
+            .ok_or_else(|| "ac.host.no-table: the module declares no host service".to_string())?;
+        Ok(self.fb.ins().iadd_imm(state, i64::from(offset)))
+    }
+
+    /// Leave through the suspend exit: the attempt is marked in the root
+    /// first, then the function exits exactly as a failure does.
+    fn go_suspend(&mut self) -> Result<(), String> {
+        let flags = MemFlags::new();
+        let host = self.host_at()?;
+        let at = self.fb.ins().iadd_imm(host, i64::from(HOST_FLAGS_OFF));
+        let word = self.fb.ins().load(types::I32, flags, at, 0);
+        let marked = self.fb.ins().bor_imm(word, i64::from(HOST_FLAG_SUSPEND));
+        self.fb.ins().store(flags, marked, at, 0);
+        if self.status_channel {
+            let fail = self.ensure_status_fail_block();
+            let one = self.fb.ins().iconst(types::I32, i64::from(host::SUSPENDED));
+            self.fb.ins().jump(fail, &[one.into()]);
+        } else {
+            let exit = *self
+                .suspend_exit
+                .get_or_insert_with(|| self.fb.create_block());
+            self.fb.ins().jump(exit, &[]);
+        }
+        // The continuation is unreachable; the builder still needs a block.
+        let dead = self.fb.create_block();
+        self.fb.seal_block(dead);
+        self.fb.switch_to_block(dead);
+        Ok(())
+    }
+
+    /// After a call to a suspend-capable callee: did it suspend?
+    pub(super) fn emit_suspend_check(&mut self) -> Result<(), String> {
+        if self.mode != LowerMode::Stateful || self.state.is_none() {
+            return Ok(());
+        }
+        let Some(offset) = crate::acmod_host::host_offset() else {
+            return Ok(());
+        };
+        let flags = MemFlags::new();
+        let at = self.fb.ins().iadd_imm(
+            self.state.unwrap(),
+            i64::from(offset) + i64::from(HOST_FLAGS_OFF),
+        );
+        let word = self.fb.ins().load(types::I32, flags, at, 0);
+        let bit = self.fb.ins().band_imm(word, i64::from(HOST_FLAG_SUSPEND));
+        let suspended = self.fb.ins().icmp_imm(IntCC::NotEqual, bit, 0);
+        let continue_on = self.fb.create_block();
+        let gone = self.fb.create_block();
+        self.fb.ins().brif(suspended, gone, &[], continue_on, &[]);
+        self.fb.seal_block(gone);
+        self.fb.seal_block(continue_on);
+        self.fb.switch_to_block(gone);
+        self.go_suspend()?;
+        self.fb.switch_to_block(continue_on);
+        Ok(())
+    }
+
+    /// The suspend exit of a frame without a status channel: the same exit
+    /// sweep as the failure block, then zero values.
+    pub(super) fn finalize_suspend_exit(&mut self, f: &MirFunction) -> Result<(), String> {
+        let Some(block) = self.suspend_exit.take() else {
+            return Ok(());
+        };
+        self.fb.switch_to_block(block);
+        self.fb.seal_block(block);
+        self.emit_exit_sweep(None)
+            .map_err(|e| format!("{}: suspend sweep: {e}", f.name))?;
+        let widths: Vec<types::Type> = self
+            .fb
+            .func
+            .signature
+            .returns
+            .iter()
+            .map(|r| r.value_type)
+            .collect();
+        let rets: Vec<Value> = widths
+            .into_iter()
+            .map(|ty| match ty {
+                types::F32 => self.fb.ins().f32const(0.0),
+                types::F64 => self.fb.ins().f64const(0.0),
+                other => self.fb.ins().iconst(other, 0),
+            })
+            .collect();
+        self.fb.ins().return_(&rets);
+        Ok(())
+    }
+
+    /// One host service call through the bound table.
+    pub(super) fn emit_host_call(
+        &mut self,
+        service: u32,
+        shape: Shape,
+        host_import: u32,
+        args: &[u32],
+        dst: u32,
+    ) -> Result<(), String> {
+        let spec = &host::SERVICES[service as usize];
+        let state = self
+            .state
+            .ok_or_else(|| "host service call without a state root".to_string())?;
+        let host_offset = crate::acmod_host::host_offset()
+            .ok_or_else(|| "ac.host.no-table: the module declares no host service".to_string())?;
+        if args.len() > 4 {
+            return Err(format!(
+                "ac.host.frame: `{}` takes at most four arguments",
+                spec.symbol
+            ));
+        }
+        let flags = MemFlags::new();
+        let host_region = self.fb.ins().iadd_imm(state, i64::from(host_offset));
+
+        // The bound table, or the named unbound failure.
+        let table = self
+            .fb
+            .ins()
+            .load(types::I64, flags, host_region, HOST_TABLE_OFF);
+        let unbound = self.fb.ins().icmp_imm(IntCC::Equal, table, 0);
+        let fail = self.ensure_status_fail_block();
+        let bound_block = self.fb.create_block();
+        let unbound_word = self
+            .fb
+            .ins()
+            .iconst(types::I32, i64::from(host::ST_UNBOUND));
+        self.fb
+            .ins()
+            .brif(unbound, fail, &[unbound_word.into()], bound_block, &[]);
+        self.fb.seal_block(bound_block);
+        self.fb.switch_to_block(bound_block);
+
+        // The service id must be inside the bound catalog.
+        let count = self.fb.ins().load(types::I32, flags, table, T_COUNT as i32);
+        let outside =
+            self.fb
+                .ins()
+                .icmp_imm(IntCC::UnsignedLessThanOrEqual, count, i64::from(service));
+        let in_range = self.fb.create_block();
+        let unsupported = self
+            .fb
+            .ins()
+            .iconst(types::I32, i64::from(host::ST_UNSUPPORTED));
+        self.fb
+            .ins()
+            .brif(outside, fail, &[unsupported.into()], in_range, &[]);
+        self.fb.seal_block(in_range);
+        self.fb.switch_to_block(in_range);
+
+        // The frame: zeroed, then the arguments by their MIR type.
+        let frame_slot = self.fb.create_sized_stack_slot(StackSlotData::new(
+            cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
+            host::FRAME_BYTES,
+            3,
+        ));
+        let frame = self.fb.ins().stack_addr(types::I64, frame_slot, 0);
+        let zero64 = self.fb.ins().iconst(types::I64, 0);
+        for word in 0..(host::FRAME_BYTES / 8) {
+            self.fb.ins().store(flags, zero64, frame, (word * 8) as i32);
+        }
+        let sig = self
+            .unit
+            .host_imports
+            .get(host_import as usize)
+            .and_then(|h| self.unit.sig_of(h.sig))
+            .ok_or_else(|| format!("host import {host_import} signature missing"))?;
+        // The catalog's shape and the call's MIR signature must agree.
+        let wants_text = matches!(
+            shape,
+            Shape::TextText | Shape::Text2Text | Shape::TextIntText | Shape::TextJson
+        );
+        let is_text = matches!(
+            self.mir_type(sig.result)?,
+            MirType::Str | MirType::StrView | MirType::Dyn
+        );
+        if wants_text != is_text {
+            return Err(format!(
+                "ac.host.shape: `{}` is {} in the catalog but its result slot is {:?}",
+                spec.symbol,
+                if wants_text { "text" } else { "scalar" },
+                self.mir_type(sig.result)?
+            ));
+        }
+        if sig.params.len() != args.len() {
+            return Err(format!(
+                "ac.host.frame: `{}` takes {} arguments, the call has {}",
+                spec.symbol,
+                sig.params.len(),
+                args.len()
+            ));
+        }
+        let argc = self.fb.ins().iconst(types::I32, args.len() as i64);
+        self.fb.ins().store(flags, argc, frame, F_ARGC);
+        for (index, (arg, pty)) in args.iter().zip(sig.params.iter()).enumerate() {
+            let at = self.fb.ins().iadd_imm(
+                frame,
+                i64::from(F_ARGS + index as i32 * host::ARG_BYTES as i32),
+            );
+            let mir = self.mir_type(*pty)?.clone();
+            let (kind, a, b): (u64, Value, Option<Value>) = match mir {
+                MirType::Str | MirType::StrView => {
+                    (KIND_TEXT, self.use_ptr(*arg)?, Some(self.use_len(*arg)?))
+                }
+                MirType::I32 | MirType::Bool | MirType::Char => {
+                    let v = self.fb.use_var(self.v_scalar(*arg)?);
+                    (KIND_I64, self.fb.ins().uextend(types::I64, v), None)
+                }
+                MirType::I64 | MirType::U64 => {
+                    (KIND_I64, self.fb.use_var(self.v_wide(*arg)?), None)
+                }
+                MirType::F64 => (KIND_F64, self.fb.use_var(self.v_wide(*arg)?), None),
+                other => {
+                    return Err(format!(
+                        "ac.host.frame: argument type {other:?} of `{}` is outside the frame",
+                        spec.symbol
+                    ))
+                }
+            };
+            let kind = self.fb.ins().iconst(types::I64, kind as i64);
+            self.fb.ins().store(flags, kind, at, A_KIND);
+            self.fb.ins().store(flags, a, at, A_A);
+            if let Some(b) = b {
+                self.fb.ins().store(flags, b, at, A_B);
+            }
+        }
+
+        // Every call takes the next sequence number of this attempt.
+        let seq_at = self.fb.ins().iadd_imm(host_region, i64::from(HOST_SEQ_OFF));
+        let seq = self.fb.ins().load(types::I32, flags, seq_at, 0);
+        let next = self.fb.ins().iadd_imm(seq, 1);
+        self.fb.ins().store(flags, next, seq_at, 0);
+
+        // call(ctx, service, seq, frame)
+        let signature = Signature {
+            call_conv: self.conv,
+            params: vec![
+                AbiParam::new(types::I64),
+                AbiParam::new(types::I32),
+                AbiParam::new(types::I32),
+                AbiParam::new(types::I64),
+            ],
+            returns: vec![AbiParam::new(types::I32)],
+        };
+        let sig_ref = self.fb.func.import_signature(signature);
+        let ctx = self.fb.ins().load(types::I64, flags, table, T_CTX);
+        let call = self.fb.ins().load(types::I64, flags, table, T_CALL);
+        let service = self.fb.ins().iconst(types::I32, i64::from(service));
+        // The call carries the number it took, not the previous one.
+        let inst = self
+            .fb
+            .ins()
+            .call_indirect(sig_ref, call, &[ctx, service, next, frame]);
+        let status = self.fb.inst_results(inst)[0];
+
+        // `1` is pending: the attempt suspends here.
+        if spec.suspend {
+            let pending =
+                self.fb
+                    .ins()
+                    .icmp_imm(IntCC::Equal, status, i64::from(host::HOST_PENDING));
+            let answered = self.fb.create_block();
+            let gone = self.fb.create_block();
+            self.fb.ins().brif(pending, gone, &[], answered, &[]);
+            self.fb.seal_block(gone);
+            self.fb.seal_block(answered);
+            self.fb.switch_to_block(gone);
+            self.go_suspend()?;
+            self.fb.switch_to_block(answered);
+        }
+        // A negative answer is the call's named failure.
+        let fail = self.ensure_status_fail_block();
+        let ok = self.fb.create_block();
+        let failed = self.fb.ins().icmp_imm(IntCC::SignedLessThan, status, 0);
+        self.fb.ins().brif(failed, fail, &[status.into()], ok, &[]);
+        self.fb.seal_block(ok);
+        self.fb.switch_to_block(ok);
+
+        // Adopt the result by the service's shape.
+        let out = self.fb.ins().iadd_imm(frame, i64::from(F_OUT));
+        let a = self.fb.ins().load(types::I64, flags, out, A_A);
+        match shape {
+            Shape::TextText | Shape::Text2Text | Shape::TextIntText => {
+                let len = self.fb.ins().load(types::I32, flags, out, A_B);
+                let (ptr, len) =
+                    self.abic_call("ac_rt_own_from_lit", &[types::I64, types::I32], &[a, len])?;
+                self.negative_guard(len)?;
+                self.replace_owned_text(dst, ptr, len)?;
+            }
+            Shape::TextJson => {
+                let len = self.fb.ins().load(types::I32, flags, out, A_B);
+                let (words, _, _) = self.json_statics()?;
+                let out_addr = self.agg_addr(dst)?;
+                let r = self.coll_i32_call(
+                    "mn_json_parse",
+                    &[types::I64, types::I32, types::I64, types::I64],
+                    &[a, len, out_addr, words],
+                )?;
+                self.negative_guard_reason(r, 32)?;
+            }
+            Shape::TextInt => {
+                let v = self.fb.ins().ireduce(types::I32, a);
+                self.def_scalar(dst, v)?;
+            }
+            Shape::TextBool | Shape::Text2Bool | Shape::TextIntBool => {
+                let bit = self.fb.ins().band_imm(a, 1);
+                let v = self.fb.ins().ireduce(types::I32, bit);
+                self.def_scalar(dst, v)?;
+            }
+            Shape::Text2Unit => {
+                let zero = self.fb.ins().iconst(types::I32, 0);
+                self.def_scalar(dst, zero)?;
+            }
+        }
+        Ok(())
+    }
+}
