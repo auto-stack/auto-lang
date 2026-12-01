@@ -251,7 +251,7 @@ AC 的轉出與真窗補證按 [985 r44](../985-ace-m2-certification.md) 並行�
 
 2026-11-19 stage: new，规划与交接基面 78b375bf4，实施与复审待执行。
 
-2026-12-01 stage: merge | PLAN-1074 r20 | outcome: **pass** | master auto-lang `d538a06b66`、auto-ui `95b5dd93` | master 实跑: Widgets 67/67（`b2aaadd9…`）、示例 13/13（`1e2ad70d…`）、`cargo t case-a2r-language-parity ace-a2x` 两替 PASS（run `run-krppa89s`）、A2R 宿主 5/5 | 签发: `UI-W3-A2R`（m2-autoui §15，分母 82 = 80 通 ＋ 2 转出 PLAN-1172 线）| 规范/债: §15、1172 附录、D-1074-01/02/03 | 清理: 待 worktree/plan-artifacts 收尾（见 r20 收据）| archived。
+2026-12-01 stage: merge | PLAN-1074 r20 | outcome: **pass** | master auto-lang `d538a06b66`、auto-ui `95b5dd93` | master 实跑: Widgets 67/67（`b2aaadd9…`）、示例 13/13（`1e2ad70d…`）、`cargo t case-a2r-language-parity ace-a2x` 两替 PASS（run `run-krppa89s`）、A2R 宿主 5/5 | 签发: `UI-W3-A2R`（m2-autoui §15，分母 82 = 80 通 ＋ 2 转出 PLAN-1172 线）| 规范/债: §15、1172 附录、D-1074-01/02/03 | 清理: plan-artifacts 259 MB/1193 files 已删；4 个 worktree + 2 分支 + 组目录 guard clean 后移除 | archived。
 
 ## 10. 待澄清事项
 
