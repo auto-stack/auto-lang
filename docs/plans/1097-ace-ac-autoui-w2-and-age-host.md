@@ -5,7 +5,7 @@ feature_name: ACE AutoUI 原生 AC 宿主和 W2 交付
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-12-01
-plan_revision: 41
+plan_revision: 42
 current_step: 3
 total_steps: 6
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1078]
@@ -462,7 +462,10 @@ T-03 的 B 层依赖按实际受影响的 W2 行消费 [1172](1172-ac-host-state
 
 ## 9. 复审记录
 
-2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r41 | scope: 真帧证据产出路径打通 | outcome: pass（工具/证据，**非** T-04 复核） | 无产品代码改动 | **更正 r36/r37**: "非交互会话不可产出真帧"不准确——`frames_rendered` 的递增点在 `Component::view`（普通函数，不需窗口/事件循环），我此前只走 `open()`+`step()`、从未调 `view()` | 方法: 零大小 `AceNodeDesktopWindow.view()` + 前后 `NODE_DESKTOP_FRAMES` 差值 | 结果 `window-p5.json`: **71 `ok_ac`、71 页全部 >=1 帧、帧数 0 的页 = 0**、`ok_not_ac=0`；每页独立累加（001 total=1／014 total=5／024 total=6）且读回真实 AC 状态 | 意义: V-AC-WAVE2 的"同一 Iced 渲染"对 71 页有可复现证据；**交互与错误/生命周期仍未逐页收** | 印证: `ace_node_desktop_ac` 从不调 `view()`、不断言帧 → 真帧证据从未被收录 | 未做: 逐页交互（push_event 后的帧/状态变化）、错误/生命周期逐页、36 页拒绝归口、T-04/T-09 | **`UI-W2-AC` 未签发**（合同分母 82/104、装载+渲染 71/107、交互未收） | next: user（裁定 D-1097-26 与分母 104）。
+2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r42 | scope: 交互证据首测 | outcome: pass（证据，**非** T-04 复核） | 无产品代码改动 | 方法: 每页 `push_event(0,0)` + 2×`step()`，比较 `machine_dispatches` | 结果 `window-p6.json`（71 `ok_ac`）: 声明按钮 **9** 页；点击后 `0→1` 真跑机器码 **5** 页（ace-node-counter／alertdialog／combobox／datatable／sidebar）；`0→0` 文档页 4 页；**无按钮 62 页** | **暴露的问题**: 多数 W1 页的交互不在按钮上（`oninput`／路由／定时器／store／拖拽），"点第一个按钮"只覆盖 9/71，**不是可用的逐页交互口径**；62 页的取样形态需先由合同确定 | 边界: 5 页是真实交互证据（派发计数增量不可伪造），但**不能代表 71 页** | 未做: 62 页按形态的交互、逐页错误/生命周期、36 页拒绝归口、T-04/T-09 | **`UI-W2-AC` 未签发**（合同分母 82/104、装载+渲染 71/107、交互 5/71 仅按钮形） | next: user（裁定 D-1097-26、分母 104、**交互取样规则**）。
+
+2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r41 | scope: 真帧证据产出路径打通 | outcome: pass（工具/证据，**非** T-04 复核） | 无产品代码改动 | **更正 r36/r37**: "非交互会话不可产出真帧"不准确——`frames_rendered` 的递增点在 `Component::view`（普通函数，不需窗口/事件循环），我此前只走 `open()`+`step()`、从未调 `view()` | 方法: 零大小 `AceNodeDesktopWindow.view()` + 前后 `NODE_DESKTOP_FRAMES` 差值 | 结果 `window-p5.json`: **71 `ok_ac`、71 页全部 >=1 帧、帧数 0 的页 = 0**、`ok_not_ac=0`；每页独立累加（001 total=1／014 total=5／024 total=6）且读回真实 AC 状态 | 意义: V-AC-WAVE2 的"同一 Iced 渲染"对 71 页有可复现证据 | 印证: `ace_node_desktop_ac` 从不调 `view()`、不断言帧 → 真帧证据从未被收录 | 未做: 逐页交互、错误/生命周期、36 页拒绝归口、T-04/T-09 | **`UI-W2-AC` 未签发**（合同分母 82/104、装载+渲染 71/107）。
+
 
 2026-12-01 stage: goal | plan_id: PLAN-1097 | plan_revision: r40 | scope: 更正 r39 归因（017/021 是 store 字段） | outcome: blocked（验收边界待裁定） | 无代码改动 | **更正**: `st_contacts`/`st_current` 来自 `chat_store.at:14` 的 `store ChatStore { model { var contacts = [] } }` 与 `blog_store.at:8` 的 `var current ?Article = None`——是 **store 的 model 字段**，缺口在 **store 投影面**（PLAN-1166 线），不在组件 `model_type`；r39 的"组件车道拼写缺口"归因作废 | 017 另叠 B 层: `contacts` 由 `Http.get_json(...)` 填充 → 即便 store 修好仍停 `http.client/1`（PLAN-1172），**不会因 D-1097-27 转绿** | 附带核实: 003 在 W1 台账**已收**（`--source` 入口）但 AC 包车道报 `widget-view-unsupported`（`oninput: () => {…}` 内联 lambda）→ **W1 已收 ≠ AC 包车道可装载**，W2 须按 AC 入口重收 | 修正后拆分: 8 页 = **2 store 投影（D-1097-27，017 另需 B 层）＋ 6 视图/未来值能力面** | 未做: store 投影修法、分母改写；T-04/T-09 挂起 | **`UI-W2-AC` 未签发**（合同分母 82/104、AC 装载层 71/107、真帧 0） | next: user（裁定 D-1097-26、D-1097-27、其余 16 页归属、分母是否按 104 记账）。
 
@@ -1865,4 +1868,27 @@ auto-ui 提交 `5c355db3`；**协议口径更正见末尾**。
   36 页拒绝的归口（与 r38 的 22 页合同分母内失败不同，这里含 2 个 fixture 与入口更严的页）；
   T-04/T-09 仍挂起。
   **`UI-W2-AC` 仍未签发**——合同分母 82/104、AC 装载+渲染 71/107、交互与错误/生命周期未逐页收。
+
+### 2026-12-01 r42 · 交互证据首测：只有 9 页声明按钮，5 页真跑机器码
+
+无产品代码改动（普查工具加一步点击）。**这一轮的目的是量出"交互证据"到底要多少工作，而不是宣称收齐。**
+
+- **方法**：每页 `push_event(0, 0)`（点第一个按钮）→ 两次 `step()` → 比较
+  `machine_dispatches`（AC 臂自己计的、真到达机器码的 handler 调用数）。
+- **结果（`window-p6.json`，71 页 `ok_ac`）**：
+  | 项 | 页数 |
+  |---|---|
+  | 声明了按钮并点击 | **9** |
+  | 点击后 `machine_dispatches 0→1`（真跑 AC 机器码） | **5**（ace-node-counter、alertdialog、combobox、datatable、sidebar） |
+  | 点击后 `0→0`（文档页，按钮无状态效果） | 4（button、menubar、sonner、toast） |
+  | **没有按钮，交互无法以点击驱动** | **62** |
+- **这暴露了一个我之前没算进计划的问题**：`V-AC-WAVE2` 要求"交互"证据，但**多数 W1 页面
+  的交互不在按钮上**——是输入框（`oninput`）、路由导航、定时器、store 写回、拖拽等。
+  "点第一个按钮"只覆盖 9/71，**不是可用的逐页交互口径**。
+- **必须说清的边界**：本轮的 5 页是**真实交互证据**（机器派发计数增量是不可伪造的），
+  但**不能代表 71 页**。剩余 62 页需要按各自的交互形态取样（输入／路由／定时器／拖拽），
+  那是新的工作量，且形状需要先定——属合同层面的取样规则，不是我能单方面决定。
+- **未做**：62 页按形态的交互证据；逐页错误/生命周期证据；36 页拒绝归口；T-04/T-09。
+  **`UI-W2-AC` 仍未签发**——合同分母 82/104、装载+渲染 71/107、交互 5/71（按钮形）、
+  错误/生命周期未收。
 
