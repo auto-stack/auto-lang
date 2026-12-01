@@ -3382,12 +3382,12 @@ impl<'a> Walker<'a> {
         }
         let symbol = self.global_of(&base.name)?;
         let declaration = self.globals.get(&symbol)?;
-        (declaration.mutable
-            && declaration
+        let is_list = matches!(&declaration.ty.kind, TypeRef::Generic { name, .. } if name.name == "List")
+            || declaration
                 .init
                 .as_ref()
-                .is_some_and(|init| matches!(init.kind, ExprKind::ArrayLit(_))))
-        .then_some(symbol)
+                .is_some_and(|init| matches!(init.kind, ExprKind::ArrayLit(_)));
+        (declaration.mutable && is_list).then_some(symbol)
     }
 
     fn generated_list_update(
@@ -3395,8 +3395,7 @@ impl<'a> Walker<'a> {
         symbol: String,
         name_span: Span,
         span: Span,
-        index: Expr,
-        value: Expr,
+        operation: impl FnOnce(Ident) -> Stmt,
     ) -> Stmt {
         self.record_read(&symbol);
         self.set_counter += 1;
@@ -3435,12 +3434,7 @@ impl<'a> Walker<'a> {
                         value: call(GLOBAL_GET_PREFIX, Vec::new()),
                         span,
                     },
-                    Stmt::IndexAssign(IndexAssign {
-                        base: local.clone(),
-                        index,
-                        value,
-                        span,
-                    }),
+                    operation(local.clone()),
                     Stmt::Let {
                         kw: name_span,
                         name: write,
@@ -3461,6 +3455,56 @@ impl<'a> Walker<'a> {
             els: None,
             span,
         }
+    }
+
+    fn generated_list_push(
+        &mut self,
+        value: &mut Expr,
+        span: Span,
+        locals: &BTreeSet<String>,
+    ) -> Result<Option<Stmt>, PackageDiagnostic> {
+        let ExprKind::MethodCall {
+            recv,
+            name,
+            args,
+            instance: None,
+        } = &mut value.kind
+        else {
+            return Ok(None);
+        };
+        let ExprKind::Var(base) = &recv.kind else {
+            return Ok(None);
+        };
+        if name.name != "push" {
+            return Ok(None);
+        }
+        let Some(symbol) = self.generated_list_store(base, locals) else {
+            return Ok(None);
+        };
+        let receiver_span = base.span;
+        self.walk_args(args, locals)?;
+        let name = name.clone();
+        let args = std::mem::take(args);
+        Ok(Some(self.generated_list_update(
+            symbol,
+            receiver_span,
+            span,
+            |local| Stmt::ExprStmt {
+                value: Expr {
+                    kind: ExprKind::MethodCall {
+                        recv: Box::new(Expr {
+                            kind: ExprKind::Var(local),
+                            span: receiver_span,
+                        }),
+                        name,
+                        args,
+                        instance: None,
+                    },
+                    span,
+                },
+                span,
+            },
+        )))
     }
 
     fn walk_block(
@@ -3494,8 +3538,12 @@ impl<'a> Walker<'a> {
                             symbol,
                             ia.base.span,
                             ia.span,
-                            ia.index.clone(),
-                            ia.value.clone(),
+                            |local| Stmt::IndexAssign(IndexAssign {
+                                base: local,
+                                index: ia.index.clone(),
+                                value: ia.value.clone(),
+                                span: ia.span,
+                            }),
                         );
                     }
                 }
@@ -3513,8 +3561,12 @@ impl<'a> Walker<'a> {
                                 symbol,
                                 pa.base.span,
                                 pa.span,
-                                index.clone(),
-                                pa.value.clone(),
+                                |local| Stmt::IndexAssign(IndexAssign {
+                                    base: local,
+                                    index: index.clone(),
+                                    value: pa.value.clone(),
+                                    span: pa.span,
+                                }),
                             );
                         }
                     }
@@ -3621,7 +3673,14 @@ impl<'a> Walker<'a> {
                     }
                     self.walk_expr(value, &locals)?;
                 }
-                Stmt::ExprStmt { value, .. } | Stmt::Return { value, .. } => {
+                Stmt::ExprStmt { value, span } => {
+                    if let Some(push) = self.generated_list_push(value, *span, &locals)? {
+                        *s = push;
+                    } else {
+                        self.walk_expr(value, &locals)?;
+                    }
+                }
+                Stmt::Return { value, .. } => {
                     self.walk_expr(value, &locals)?;
                 }
                 Stmt::If {
@@ -4598,6 +4657,24 @@ mod tests {
             assert_eq!(matches!(then.stmts.as_slice(), [Stmt::If { .. }]), generated);
             assert!(matches!(shadow, Stmt::PlaceAssign(_) | Stmt::IndexAssign(_)));
         }
+    }
+
+    #[test]
+    fn generated_world_types_push_and_index_write_on_the_same_module_list() {
+        let source = input(
+            "app", "main",
+            "var table List<int> = List<int>.new()\nfn add(n int) { table.push(n) }\nfn main() int { add(10); table[0] = 11; return table[0] }",
+        );
+        let caps = [PACKAGES_CAPABILITY, GENERATED_WORLD_CAPABILITY].map(str::to_owned);
+        let bound = bind_packages_auto(
+            &[source],
+            "app::main",
+            &caps,
+            FrontBudget::WORK_OWNED_64MIB,
+        )
+        .unwrap();
+        let resolved = crate::source::adapter::resolve_auto_package(&bound.program, &caps).unwrap();
+        crate::source::typecheck_with(&resolved, crate::source::SourceProfile::Auto).unwrap();
     }
 
     #[test]
