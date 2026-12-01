@@ -57,6 +57,16 @@
 
 ## 5. 边界与未交项
 
+- **普通语言直接 AC Linux 车道（PLAN-1181）**：`native/src/linux_lang.rs` 复用同一普通语言前端与 lowering
+  （`compile_language` / `compile_escalating` + `lower_checked_auto_language`），支持通用语言与集合/动态值两条
+  System V ELF64 臂（`emit_language_unit_elf_with`、`emit_language_wrapper_elf`、`emit_lang_error_shim_elf`、
+  `collections_lower` `MnOsTarget::LinuxGnu`），并链接零 libc 的 Linux `no_std` 静态运行时
+  （`text-runtime` 与 `collections-runtime` 经裸 `write`/`mmap`/`mprotect`/`madvise`/`munmap`/`exit_group`/
+  `clock_gettime`/`openat` 实现，补齐 Linux LLVM 所需的 `bcmp` 与 `panic=abort` 下的 `rust_eh_personality` 桩）。
+  产物经 `audit_elf_dependencies` 核验零 `PT_INTERP`/动态段/未解析符号；前端拒绝沿 `mn.source-diagnostic/1` 返回。
+  当前首批已核实 `01_controls` 与 `02_basics` 全部 21 条活跃直接 AC 检查（15 通用 + 4 集合/语言错误 + 2 解析诊断）；
+  非标量返回值无进程退出出口（`D-1144-N3`）、闭包车道（`closures_lower`）与调度器运行时（`sched-runtime`）的
+  Linux 适配归后续批次。
 - console 车道 ELF 源含浮点 `%`（fmod CRT 引用）时链接失败关闭——不支持而非静默；
   完整跨平台 runtime/线程/信号/动态加载非本包目标。
 - AV 宿主进程本身可为 musl/glibc 程序（依赖分账第③级）；guest 平台原语链零 libc。

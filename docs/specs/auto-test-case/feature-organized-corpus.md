@@ -380,3 +380,19 @@ Windows x64，CPython 3.14.2，torch 2.14.0+cpu，rustc 1.98.0。
 `02_basics`。迁移只改标题行，617 个 Case 块体字节逐一相同；`(case, check)` 集、源码/oracle
 摘要、期望与状态与迁移前 1003/1003 零差异（`auto-case inventory` 对账），套件与直接读者
 按新路径读取。
+
+## Linux 原生三端普通语言首批（PLAN-1181）
+
+共享 `language.suite.ad` 的 `01_controls/branches-loops.case.ad`（13 Case）与
+`02_basics/expressions.case.ad`（11 Case）通过 `auto-case migration-inventory --schema-version 2`
+按唯一 Auto 源、原 Check ID 与原 oracle 无损投影到原生 Linux x86-64（`x86_64-unknown-linux-musl`）
+执行，结果以 **Case ID × Check ID × 后端 × 平台** 独立记录，不改动既有 Windows 视图与作者源字节：
+
+- **分母与适用性**：24 Case / 72 条三端检查（`av` 24 启用、`ac-direct` 21 启用 + 3 具名跳过、`a2r` 24 启用），
+  Linux 与 Windows 对照基线均为 69/69 启用行 PASS、0 FAIL。
+- **具名跳过保原归属**：`040-if-with-bool` 与 `070-if-in-array` 保留 `D-1144-N3`（`PLAN-1144`，直接 AC
+  进程退出车道无文本/集合返回值通道）；`070-let-asn-error` 保留 `D-1144-C2`（`PLAN-1068`，实测当前
+  `ac/mir-native-scalar-v1` 与 `ac/mir-native-language-v1` 前端已产出 `verify/verify.immutable-write`，
+  待 `PLAN-1068` 统一解除跳过）。跳过行不执行、不充 PASS。
+- **执行与反控**：普通 Windows 选组仍无隐式 Linux/WSL 执行；Linux 交叉构建与 Aunix 实跑入口见
+  [ACE Linux 原生专组](ace-linux-suite.md)。来源见 [PLAN-1181](../../plans/archive/1181-ace-linux-language-basics-controls.md)。
