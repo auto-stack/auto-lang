@@ -172,9 +172,9 @@ def run_hello(bundle, output, work, env, manifest):
 def run_repl(bundle, output, work, env):
     cases = (
         ('state-and-recovery',
-         b'2 + 3 * 4\nvar n = 41\nn + 1\nn == 41\nvar broken = 1 +\nn + 1\n'
+         b'2 + 3 * 4\nvar n = 41\nn + 1\nn == 41\nmissing_name + 1\nn + 1\n'
          b':vars\n:reset\n:vars\n2 + 2\n:quit\n999\n',
-         b'14\n42\ntrue\n42\nn = 41\nsession reset\n4\n', b'source.syntax'),
+         b'14\n42\ntrue\n42\nn = 41\nsession reset\n4\n', b'bind/source.undefined'),
         ('eof', b'var n = 1\nn + 4\n', b'5\n', b''),
     )
     rows = []
