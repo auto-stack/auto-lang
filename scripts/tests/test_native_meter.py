@@ -188,24 +188,26 @@ class ProcessCapture(unittest.TestCase):
             checked_output(['original-producer'])
 
     def test_preparation_rejects_leak_despite_existing_artifact_then_accepts_clean_build(self):
-        import tempfile
+        import hashlib, tempfile
         from unittest.mock import patch
         from process_capture import capture
-        from prepare_tools import prepare
+        from prepare_tools import prepare, receipt_path, tool_identity
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             binary = root / 'tools/release/tool.exe'
             binary.parent.mkdir(parents=True)
-            binary.write_bytes(b'fixture artifact: existence alone is not successful preparation')
-            document = {'schema': 'test-module-tools/1', 'tools': {'fixture': {
-                'workspace': '.', 'target': 'tools', 'package': 'fixture', 'binaries': ['tool'],
-                'profile': 'release', 'env': 'FIXTURE_WORKER'}}}
+            stale = b'stale shared artifact: existence alone is not successful preparation'
+            binary.write_bytes(stale)
+            tool = {'workspace': '.', 'target': 'tools', 'package': 'fixture', 'binaries': ['tool'],
+                    'profile': 'release', 'env': 'FIXTURE_WORKER'}
+            document = {'schema': 'test-module-tools/1', 'tools': {'fixture': tool}}
             prepared = set()
             def execute(program):
                 def run(argv, **kwargs):
                     self.assertEqual(argv[:3], ['cargo', 'build', '--locked'])
                     return capture([sys.executable, '-c', program], **kwargs)
                 return run
+            receipt_file = receipt_path(root / 'tools', 'fixture')
             with patch('prepare_tools.load', return_value=document):
                 with patch('prepare_tools.capture', side_effect=execute(self.leaky_helper())):
                     with self.assertRaisesRegex(ValueError, 'preparation failed'):
@@ -214,11 +216,77 @@ class ProcessCapture(unittest.TestCase):
                 failed = json.loads((root / 'negative/fixture-build.meter.json').read_text())
                 self.assertEqual(failed['exit'], 0)
                 self.assertEqual(failed['error'], 'descendants live after workload exit')
-                with patch('prepare_tools.capture', side_effect=execute("print('built')")):
+                self.assertTrue(failed['live_after_exit']['cleanup_complete'],
+                                'the rejected build must record the reaping of its descendant')
+                # A rejected build publishes no successful preparation.
+                self.assertFalse(receipt_file.exists())
+                self.assertFalse((root / 'tools/test-groups').exists())
+                self.assertEqual(binary.read_bytes(), stale)
+                # The clean build rewrites the shared path, as a real build does.
+                built = b'freshly built fixture artifact'
+                clean = "open(%r,'wb').write(%r); print('built')" % (str(binary), built)
+                with patch('prepare_tools.capture', side_effect=execute(clean)):
                     env, receipt = prepare(root, ['fixture'], root / 'positive', prepared)
-                self.assertEqual(env['FIXTURE_WORKER'], str(binary))
+                self.assertEqual(binary.read_bytes(), built)
                 self.assertEqual(prepared, {'fixture'})
+                # PLAN-1108 G-02: the environment, the tool rows and the receipt
+                # all name the identity-scoped pin, which holds the built bytes.
+                pinned = Path(env['FIXTURE_WORKER'])
+                self.assertNotEqual(pinned, binary)
+                self.assertEqual(pinned.name, 'tool.exe')
+                self.assertTrue(pinned.is_relative_to(root / 'tools/test-groups/prepared'), pinned)
+                self.assertEqual(pinned.read_bytes(), built)
+                digest = hashlib.sha256(built).hexdigest()
+                published = json.loads(receipt_file.read_text())
+                self.assertEqual(published['identity'], tool_identity(tool, root / 'tools', None))
+                self.assertEqual(published['artifacts'], [{'path': str(pinned), 'sha256': digest}])
+                self.assertEqual([row for row in receipt if row['tool'] == 'fixture' and 'path' in row],
+                                 [{'tool': 'fixture', 'path': str(pinned), 'sha256': digest}])
                 self.assertTrue(any(row.get('meter', {}).get('error') is None for row in receipt if 'meter' in row))
+
+    def test_pin_survives_shared_path_rewrite_but_pin_rewrite_refuses_reuse(self):
+        import hashlib, tempfile
+        from unittest.mock import patch
+        from process_capture import capture
+        from prepare_tools import prepare, receipt_path
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            binary = root / 'tools/release/tool.exe'
+            binary.parent.mkdir(parents=True)
+            tool = {'workspace': '.', 'target': 'tools', 'package': 'fixture', 'binaries': ['tool'],
+                    'profile': 'release', 'env': 'FIXTURE_WORKER'}
+            document = {'schema': 'test-module-tools/1', 'tools': {'fixture': tool}}
+            def execute(program):
+                def run(argv, **kwargs):
+                    return capture([sys.executable, '-c', program], **kwargs)
+                return run
+            built = b'freshly built fixture artifact'
+            clean = "open(%r,'wb').write(%r); print('built')" % (str(binary), built)
+            with patch('prepare_tools.load', return_value=document):
+                with patch('prepare_tools.capture', side_effect=execute(clean)):
+                    env, _ = prepare(root, ['fixture'], root / 'first', set())
+                pinned = Path(env['FIXTURE_WORKER'])
+                receipt_file = receipt_path(root / 'tools', 'fixture')
+                published = receipt_file.read_text()
+                # Another preparation rebuilding the shared build path is not a
+                # change of this identity: the pin is still the valid artifact.
+                binary.write_bytes(b'rewritten by a different feature set or profile')
+                with patch('prepare_tools.capture',
+                           side_effect=AssertionError('a valid pin must be reused without a build')):
+                    reused_env, reused = prepare(root, ['fixture'], root / 'second', set())
+                self.assertEqual(reused_env, env)
+                self.assertTrue(any(row.get('reused') for row in reused))
+                self.assertEqual(pinned.read_bytes(), built)
+                self.assertEqual(receipt_file.read_text(), published)
+                # Rewriting the pin itself is tampering with the bound artifact.
+                pinned.write_bytes(b'tampered pin')
+                with patch('prepare_tools.capture', side_effect=execute(clean)) as rebuild:
+                    _, receipts = prepare(root, ['fixture'], root / 'third', set())
+                self.assertEqual(rebuild.call_count, 1, 'a tampered pin must not be reused')
+                self.assertFalse(any(row.get('reused') for row in receipts))
+                self.assertEqual(Path(receipts[-1]['path']), pinned)
+                self.assertEqual(receipts[-1]['sha256'], hashlib.sha256(built).hexdigest())
+                self.assertEqual(pinned.read_bytes(), built)
 
     def test_output_overflow_is_not_truncated_success(self):
         from process_capture import capture

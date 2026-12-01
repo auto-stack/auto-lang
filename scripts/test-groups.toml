@@ -1820,7 +1820,7 @@ args = ["-p", "ace-aac-bridge", "--lib", "--test", "conformance", "--config-file
 expression = "(all()) and not test(/(^|::)performance::/)"
 tools = []
 domain = "ace"
-all = true
+all = false
 
 [[group]]
 name = "ace-aac-syntax"

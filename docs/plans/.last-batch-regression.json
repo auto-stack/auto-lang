@@ -1,55 +1,55 @@
 {
-  "last_covered_plan_id": 1162,
-  "timestamp": "2026-11-29T15:14:39Z",
-  "covered_commit": "2b7d1b474e1aaef55f475e4f7610c49c35a9d011",
+  "last_covered_plan_id": 1108,
+  "timestamp": "2026-12-01T08:45:32Z",
+  "covered_commit": "e0b30945bc7c5ed9f71bac2b5b857d4d962ee347",
   "command": "cargo t all --prepare-only --out <prep>; cargo t all --run-prepared <prep>/prepared.json --out <run>",
   "legs": [
     "language-fixed-groups"
   ],
   "counts": {
-    "PASS": 29,
-    "FAIL": 5,
+    "PASS": 30,
+    "FAIL": 3,
     "NOT_APPLICABLE": 3,
-    "executed_atomic_items": 3025
+    "executed_atomic_items": 3028,
+    "invocations": 36
   },
   "preparation": {
-    "command": "cargo t all --prepare-only (single attempt, --out batch-regression-1100/prep)",
+    "command": "cargo t all --prepare-only (second attempt, incremental; --out plan-1108/v06b-batch/prep)",
     "exit": 0,
-    "wall_seconds": 511.0,
-    "invocations": 37,
-    "manifest": "D:/autostack/plan-artifacts/batch-regression-1100/prep/prepared.json",
-    "occupancy": "waited 120 s for another agent's lang-1165 release build (cargo build -p ace-a2x-worker / ace-native) to finish; started with 0 rustc/cargo/nextest/link processes. Main checkout carried other sessions' uncommitted docs-only changes (docs/design/**, docs/plans/1097-*.md, untracked docs/design/65-*), untouched."
+    "wall_seconds": 31,
+    "invocations": 36,
+    "first_attempt": "prepare exit 0 in 576 s (cold archive build), then --run-prepared refused with PREPARATION_REQUIRED: source/input state changed since preparation: another session landed on master (2aef5b188f -> e0b30945bc) during the preparation; re-prepared on the new tip",
+    "occupancy": "both attempts started with 0 cargo/rustc/nextest/link processes (waited 0 s). Main checkout carried other sessions' uncommitted docs-only changes (docs/design/**, docs/plans/**), untouched."
   },
   "execution": {
     "exit": 1,
-    "wall_seconds": 205.0,
-    "driver_wall_seconds": 204.4,
-    "results": "D:/autostack/plan-artifacts/batch-regression-1100/run/results.json",
-    "results_sha256": "29d937e2e6d86ee17eae212e6a176ee87a8d456a6326f689d0019d2a95e42870",
-    "source_state": "ed56c38d5d3b7501a1ef60ab5b6d7e0c9a761bb2f3275109bff23900eaf58a12",
-    "prepared_source_state": "ed56c38d5d3b7501a1ef60ab5b6d7e0c9a761bb2f3275109bff23900eaf58a12",
-    "config_sha256": "ca31748ed7ee8533bf85b87f089c0fc6f9741ff3762e22461698619acd50d2bb",
+    "wall_seconds": 203,
+    "driver_wall_seconds": 201.5,
+    "results": "D:/autostack/plan-artifacts/plan-1108/v06b-batch/run/results.json (scratch, deleted at PLAN-1108 merge)",
+    "results_sha256": "3c6facf8e0b4b025cfbb710ed0bcaccd50c9aebee73b0239f0a27806d9fdefc1",
+    "source_state": "f2659fa5b09bbd92023976f285fbf4084b005e3d93e82f90b3bf6d8413a605a5",
+    "prepared_source_state": "f2659fa5b09bbd92023976f285fbf4084b005e3d93e82f90b3bf6d8413a605a5",
+    "config_sha256": "04d6c3191a613fe9a07a3c8194dfc296ea087de1bd25eb236712d23c5b21ced8",
     "discovery_complete": false,
-    "peak_job_bytes": 2659020800
+    "peak_job_bytes": 3114061824
   },
-  "trigger": "PLAN-1100 (ID % 10 == 0) delivered 2026-11-29 out of numeric order (landing 8e8d00e12, archive 2026bafcf, cleanup 5665b6ba5), inside the commit window after the previous covered_commit 607e8cd19 (PLAN-1150); highest delivered plan id at run time = 1162.",
+  "trigger": "PLAN-1108 T-07 / AC-06 (explicit plan acceptance: one normal cargo t all on the main checkout after landing; PLAN-1108 also changed the batch driver itself).",
   "attempts": [
-    "1: prepared 511 s, ran 205 s (exit 1); read directly, no retry."
+    "1: prepared 576 s, run refused (stale manifest, source moved during preparation); 2: prepared 31 s, ran 203 s (exit 1); read directly, no retry."
   ],
   "new_reds": [],
   "known_reds_seen": [
-    "auto-lang: same [WinError 2] before atomic execution as the 1150/1140/1126 receipts (no preparation record; discovery inputs only).",
-    "auto-lang-core: same 11 atomic failures (aac_baseline v01-v06: identity sha256 pins for m2-certification.md and design 59; obligation_ledger p985_* x5: receipt sha256 pin for m2-numbers.md). None of the three pinned files changed in the window 607e8cd19..HEAD.",
-    "auto-generation-core: same 5 plan988_byte_consumers failures (plan988_bytes_json_values / push_mutation / replace_assignment / typed_context / write_paths).",
-    "infra-meter: same ProcessCapture.test_preparation_rejects_leak_despite_existing_artifact_then_accepts_clean_build assertion (prepared tool path != release tool path).",
-    "infra-fixed: same FixedGroups.test_all_is_explicit_language_only and PreparedRunGate.test_ordinary_ace_entry_requires_preparation_before_any_run (the latter reads the batch driver's own live lease)."
+    "auto-lang: read-only input discovery failed: vm-cache-inputs - tests::vm_file_tests::inventory_vm_cache_read_only panics at vm_file_tests.rs:198 (vm entry 17_cffi/001_strlen: canonical VM case legacy.17_cffi.001_strlen.strlen is absent). D-1148-02, baseline-red. The batch's former [WinError 2] for this group is gone: PLAN-1108 runs the inventory out of the verified archive.",
+    "auto-lang-core: same 11 atomic failures as the 1162/1150/1140/1126 receipts (aac_baseline v01-v06 identity pins for m2-certification.md and design 59; obligation_ledger p985_* x5 receipt pins for m2-numbers.md). Not a PLAN-1108 target.",
+    "auto-generation-core: same 5 plan988_byte_consumers failures (plan988_bytes_json_values / push_mutation / replace_assignment / typed_context / write_paths). Not a PLAN-1108 target."
   ],
   "notes": [
     "NOT_APPLICABLE: aavm, a2r-actor-tests, auto-vm (original ignore/platform conditions).",
+    "cargo t all now selects 36 groups: ace-aac-bridge (the only ACE-domain group with all = true, PLAN-1051) is explicit-only again per the PLAN-898 ruling (PLAN-1108 G-05); no ACE group is part of the batch.",
+    "infra-meter and infra-fixed are PASS again (11 and 99 executed); the batch driver's prepared segments load the group's own nextest config file (auto-lang-core here) and the manifest binds its bytes (PLAN-1108).",
     "Linux/WSL legs excluded by the 2026-11-14 Windows-host ruling.",
-    "new_reds is empty: the five red groups carry the same atomic identities (16 distinct failing tests) and failure shapes as the 1150 receipt.",
-    "cargo t all selects 37 groups; among the ace groups only ace-aac-bridge is in the selection, so PLAN-1100's changed groups (ace-lowering, ace-av) were not part of this batch. Their evidence is the review-time union on the rebased-equivalent commit: ace-lowering PASS, ace-av 1956 passed / 20 failed (foreign.prepared, D-1156-03) / 33 skipped.",
-    "UI/Man legs remain under their owners."
+    "UI/Man legs remain under their owners.",
+    "covered_commit is the tip the batch ran on (source_state f2659fa5...). master advanced afterwards (eb6c8a70ac at receipt time); commits after e0b30945bc are not covered by this run."
   ],
   "verdict": "known-reds-only"
 }

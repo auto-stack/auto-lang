@@ -6209,8 +6209,8 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   的首错即落在本条，是当前 AC 事件车道最大的单一面。
 - **r67 追加（2026-11-30）**：015-notes 的 owned 文本 push 解除后，32 处
   `expected list, found future` 同落本条——015/019/023 由 future 面共同阻塞。
-- **归口**：**能力面**——A2R/调度车道的 async/future 语义；不是包派生装配。
-- **关闭条件**：两页在 AC 车道按 AV 同源预期完成读回，或按合同具名排除。
+- **归口**：[PLAN-1172](1172-ac-host-stateful-services.md) 负责 AC 事件车道的宿主请求与异步接线，复用已交调度和状态根合同。
+- **关闭条件**：逐条对照受影响原例的 AC 派发、挂起、恢复及读回，能运行的行满足 AV 同源预期，其他已裁定边界具名记录。1097 T-03 核原页结果。
 
 ## D-1097-12 — 016-calendar 需要 AGE 面返回注解推断与 owned 元素所有权（**已关闭 2026-11-30 r59**，PLAN-1097 T-03b）
 
@@ -6241,7 +6241,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   evaluator 的跨单元记录类型在入口绑定期不可见。剩余：局部列表元素类型推断 + page-only evaluator 的
   跨单元类型可见性。
 
-## D-1097-13 — AC-HOST 服务面：json 值族与宿主态服务（**A 层已落地**，B 层 OPEN；Design 68；2026-11-30 PLAN-1097 T-03b）
+## D-1097-13 — AC-HOST 服务面：json 值族与宿主态服务（**A 层已落地**，B 层 OPEN；Design 67；2026-11-30 PLAN-1097 T-03b）
 
 - **现象**：重复 `on` handler 合并后，`widgets/code-editor` 首错为
   `mn.unsupported.widget-host: auto.widget.editor.cursor-line.v1 needs the hosted widget-host service (AC-HOST)`。
@@ -6250,7 +6250,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   `mn.unsupported.widget-host: auto.json.stringify.v1 needs the hosted widget-host service (AC-HOST)`
   （`api_kill_process`）——同一 AC-HOST 服务面的另一 action，归入本条范围（025 未转绿）。
 - **关闭条件**：AC 臂提供对应 host action（cursor line/col、json stringify 等）并有原页复验；否则按合同具名排除。
-- **进展（2026-12-01 r73，设计草案）**：[Design 68](../design/67-ac-host-service-face.md) 把 AC-HOST 拆成两层——
+- **进展（2026-12-01 r73，设计草案）**：[Design 67](../design/67-ac-host-service-face.md) 把 AC-HOST 拆成两层——
   **A 模块内值服务**（`json.parse/stringify/has_key/number_f32` → 集合运行时 `mn_json_*`，与 storage/clock 同纪律，
   不改装载契约；清 028/031 的 json 段与 025 的 json 段）与 **B 宿主态服务**（`back.api` Http、`editor.cursor-*`、
   router/file → 受控回调表；同步取值与 D-1097-11 的 await 桥合并设计）。A 层拟作 PLAN-1097 T-03c，B 层另立计划。
@@ -6264,10 +6264,10 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   **页级实测（WAVE2 p25）**：84/107 持平、无页转红。028 的 `palette_commands` 越过 json 段，首错前移到
   `palette_rank` 的 `FieldGet`（**D-1097-21**）；025 越过 `json.stringify`，停在 `http.client/1`（B 层）；
   031 不动（首错本就是 D-1097-15 缺口 2，在 `json.parse` 之前）。
-- **仍 OPEN**：B 层（`back.api` Http、`editor.cursor-*`、router/file → 受控回调表，与 D-1097-11 的 await 桥合并设计），
-  另立计划、独立评审。**A 层在 handler 里的实际可用性受 D-1097-17 约束**（见该条）。
+- **仍 OPEN**：B 层（`back.api` HTTP、`editor.cursor-*`、原页所需 router/file）由 [PLAN-1172](1172-ac-host-stateful-services.md) 独立评审实施，和 D-1097-11 的 await 桥一并交付。1097 复验对应原页。
+  **A 层在 handler 里的实际可用性受 D-1097-17 约束**（见该条）。
 
-## D-1097-15 — 031-paint 需要的两处 lowering 前置（**试做已验证、按无页转绿回退**；OPEN，2026-11-30 PLAN-1097 T-03b）
+## D-1097-15 — 031-paint 需要的两处 lowering 前置（**已关闭 2026-12-01 r76：两处均已落地**）
 
 - **缺口 1**：Auto profile 的 owned `str` 局部**值拷贝绑定**。`var up1 str = ch1`（whole-local read）
   在 `hir_adapter.rs` 的 Let/Assign 里走 `Move`，源局部被转移，后续读即
@@ -6284,7 +6284,19 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   `mir.use-after-move: read of moved slot __age_hl_0_0_51_group` 消除、031-paint 越过 `ch1`；
   两页均未转绿（WAVE2 84/107 无回归），031 现停在缺口 2
   （`PLAN-1167 T-01b2: str/record list elements need the owned-node bridge`）。缺口 2 仍 OPEN。
-## D-1097-16 — 记录字面量的嵌套列表字段走 `DynPack/DynTake` 聚合路径（**载体层已落地，构造层与根记录 cell 层仍 OPEN**，2026-11-30 PLAN-1097 T-03b 探测）
+- **缺口 2 关闭记录（2026-12-01 r76，auto-lang `cbb1b92ad4`）**：`ListGet` 原先把元素的**裸 bits 字**
+  交给 `def_element`（只认标量），现改为把 `mn_coll_list_get` 写出的完整
+  `Cell { bits, owned }` 交给 `def_element_from_cell`——与 `ListRemove`/`PlaceGet`/`DynTake`/
+  `ListFieldGet` 同一条桥：`str` 元素拷成新 owned 缓冲，`List`/`Dyn` 元素采纳已 retain 的引用；
+  索引也改用 `index_i32` 与其邻居一致。
+  判别性用例 `acmod_package_lane::a_dynamic_list_element_reads_into_an_owned_text_cell` 取**真实形状**：
+  包 fn 收裸 `List` 参数、读一个元素到 owned `Str`（031 的 `paint_color.px_node`）。
+  注：owned `[]str` 元素走 place 路径、**到不了**该臂，所以必须用裸 `List`（元素型 `Dyn`）钉。
+  **双向实测**：撤掉该臂 → 同一用例红在原始 `T-01b2` 拒。
+  页级：028 与 031 都越过 `T-01b2`（首错分别前移到 D-1097-24／D-1097-25），WAVE2 84/107 无回归；
+  `cargo t ace-native` 438/415/23（红集＝基线）。**缺口 2 关闭**；D-1097-15 的缺口 1 已于 r69 关闭，
+  本债务整条关闭（031 的后续首错转由 D-1097-25 承接）。
+## D-1097-16 — 记录字面量的嵌套列表字段走 `DynPack/DynTake` 聚合路径（**载体层 r70 落地、构造层 r77 关闭**；(b) 根记录 cell 层仍 OPEN）
 
 - **现象**：treeview/filetree 的 `tvNodes List<TreeNode> = [ { … children: [ … ] } ]` 在模型初值
   取得声明元素型后，`mir.clone-type` 消失，但下一关为
@@ -6304,6 +6316,53 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   D-1097-18 的 `Nil` 元素型；该层已于 r72 关闭）。**仍 OPEN** 的两层：(a) 构造层——treeview/filetree 仍停在更早的 `mir.clone-type`
   （声明元素型），尚未走到布局；(b) 根内**记录 cell**的嵌套列表叶尚无形式（现具名拒，`acmod.state.unsupported-carrier`）。
   关闭条件不变：treeview/filetree 原页复验。
+- **构造层关闭记录（2026-12-01 r77，auto-lang `e3a29da70a`）**：根因不是"聚合路径选错"，而是
+  **`model_type` 根本认不得 `List<T>` 这个拼写**——它只覆盖 `[]T`/`[N]T`（`field_ann`）、裸 `List`
+  （`model_list_type`）与标量/记录名三类；`List<TreeNode>` 三类都不匹配，`field_ann` 返回 `None`，
+  于是**字段压根不被当作列表**：初值保持推断出的 `List<Object>`，与全局 cell 声明的
+  `List<TreeNode>` 撞在 `mir.clone-type`。修法是新增 `list_generic_ann`（元素位沿用 `field_ann`
+  的同一映射），**没有**改聚合路径。
+  判别性用例 `ace-core::age_component::a_list_generic_model_field_keeps_its_declared_element`：
+  `List<Row>` → List+Record 元素、`List<int>` → I32；负控钉住 `field_ann`/`model_list_type`
+  **都不**解析该拼写——撤掉分支则字段变成具名的 `component-unsupported` 拒（双向实测）。
+  页级：treeview/filetree 都越过 `mir.clone-type`（WAVE2 84/107 无回归），首错前移到
+  **D-1097-26**。`cargo t ace-native` 438/415/23（红集＝基线）。
+  (b) 根内记录 cell 的嵌套列表叶仍 OPEN，未在本层触及。
+
+## D-1097-26 — 递归记录（经 `List` 自引用）不在 Dyn 可擦除闭包内（treeview/filetree 当前首错；OPEN，2026-12-01 PLAN-1097 r77）
+
+- **现象**：treeview/filetree 在 D-1097-16 构造层关闭后，首错变为
+  `mir.dyn.whitelist: DYN_TAKE type operand 7 is outside the erasable closure`
+  （filetree 是 operand 3，同一形状）。
+- **源码**：`components/tree_util.at` 的 `type TreeNode { … children List<TreeNode> }`——
+  记录**经 List 自引用**。对象字面量转记录时，`record_from_object` 对每个字段发
+  `ObjectGet` + `DynTake`，而 `DynTake` 的 `ty` 操作数必须落在 erasable closure 内。
+- **为什么不能直接放宽**：`dyn_whitelisted` 用**路径环检测**（`path.contains(&idx)`）拒任何回边；
+  运行侧的 `DynType`（`av-core/src/dynamic.rs:197`）是**有限物化树**——`List(Box<DynType>)`
+  没有递归形态。递归 `List<Record>` 的值域有限（叶子处是空列表），但要用它必须换一种承载
+  （例如按引用/句柄而非物化树表示，或让该字段绕过 Dyn 走直接 `ListNew`+`push` 构造）。
+- **归口**：Dyn 承载形态的能力决策（"递归记录经容器的值型"）。与 D-1097-24/25 的 dyn 元素面相邻
+  但**不同**——那两条是"dyn 元素没有宿主值型"，本條是"有值型但无法物化"。属 L2 级设计，
+  需先出设计文档再立项；当前无已立项计划。
+- **根因实测（2026-12-01 r78，`ACE_DUMP_MIR` 取 `d___age_ev_init`）**：**两处**独立边界叠加，
+  缺一不可：
+  1. **resolver 侧**——对象字面量的值域是 `Object(Dyn)`（`resolve.rs` 自注"AGE 对象字面量仍是
+     单元素型，heterogeneous 装载是 S1 后续件"），所以 `children: [ … ]` 在 HIR 里已被 `DynCast`
+     成 `Dyn`，lowering 只能照发 `DynPack`。到了 `ObjectNew` 时字段类型已不在，**lowering 无从自救**。
+  2. **运行期侧**——`DynType`（`av-core/src/dynamic.rs:197`）是**有限物化树**，递归记录没有
+     有限展开。
+  MIR 实证链：`ListNew list_ty=40`（`List<TreeNode>`）→ `DynPack src=19` →
+  `ObjectNew` → `DynPack src=20` → `DynTake ty=7`（`TreeNode` 递归）→ `Aggregate`；拒在最后一跳。
+- **设计已出**：[Design 69](../design/69-age-object-value-domain-and-recursive-records.md)
+  （L2 草案 r1，已登记 `00-intro.md`）。三条路线：A 对象值域改声明型（缺口：要把整条构造链
+  一起改，碰 026/029 动态行语义）、B `DynType` 引入句柄节点（唯一同时满足递归与既有语义）、
+  C 状态根 record-cell 镜像（依赖 D-1097-16 (b) 层，最终仍回到 B）。**建议 B，且另立计划**——
+  1097 在收 W2 收据，不宜开新的运行时能力。
+- **关键裁定点（需用户）**：`native-instance-state.md` §8 现有边界写的是"`dyn`/`object` 列表元素
+  与嵌套 `List`/变体元素仍无宿主值型"，**递归记录不在其射程内**。若要以排除收尾，必须**扩写
+  §8** 把"递归记录经容器"写成具名边界（合同变更），不能只援引既有条款。
+- **关闭条件**：treeview/filetree 越过该拒并在 WAVE2 转绿（或按合同具名排除并记录理由，
+  且 §8 已扩写）；有定向用例（一个经 List 自引用的记录，构造+读取均成立）。
 
 ## D-1097-17 — 状态根延迟释放队列的容量估计按槽计数，回收的文本局部会超出（OPEN，2026-11-30 PLAN-1097 T-03b）
 
@@ -6369,7 +6428,76 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **归口**：`acmod_state` 的回滚路径——隐藏 cell 不应走文本克隆分支。
 - **关闭条件**：带载荷 handler 失败后隐藏 cell 与快照一致，且无 `RT-FAIL`；有定向用例。
 
-## D-1097-21 — 从借用的记录形参取 `str` 字段被 lowering 拒（028 当前首错；OPEN，2026-12-01 PLAN-1097 T-03c）
+## D-1097-23 — 非入口包单元里的 `widget` 声明在 AC 包车道被拒（OPEN，2026-12-01 PLAN-1097 r75 定位）
+
+- **现象**：018/020/030/041 四页在 WAVE2 里报
+  `mn.unsupported.component-frontdoor: text source.syntax: module `app::<id>`: expected `fn`, found `widget``
+  （041 是入口单元自己的 `widget App`，其余三页是 `use <module>: <Widget>` 引到的手写部件单元）。
+- **定位**：`age-package` 文法里**包单元只能持普通包项**（`fn`/`type`/`store`/`use`），
+  AGE 组件声明只在**入口模块**经 `derive_component_event_items_for_package` 取出；
+  `project_age_package_unit` → `parse_packages_front_age` 对每个非入口单元的全文按包项解析，
+  于是任何 `widget`/`node` 声明都先被语法拒在 `expected fn, found widget`，走不到组件前门。
+  多层路由页（018 的 `pages/book_detail.at` 等）与多部件页（020/030/041 的手写部件）都落在这一条。
+- **不是接线缺口**：P-01～P-04（r49）已把可达闭包、兄弟部件包、类型推断、前导函数接完；
+  本条的阻碍是**"一个 AC 模块承载多个组件"**这个能力面的缺失——`age_component` 的
+  `candidates.len() != 1` 约束（`age_component.rs:3412/9864`）也印证同一形状。
+- **归口**：AC 包车道的多组件派生（每单元一个组件实例，或按路由表逐页派生模块）。
+  体量属能力面而非接线修复，需与 D-1097-11（await 桥）/PLAN-1172（B 层）一并排期；
+  当前无已立项计划。
+- **关闭条件**：上述四页在 WAVE2 里越过该语法拒；有定向用例（一个入口单元 + 一个声明组件的兄弟单元）。
+- **现状**：四页在 107 分母内计为未通过，不充 PASS，也未按合同排除——**`UI-W2-AC` 不得签发**。
+
+## D-1097-24 — 状态根不接受 `dyn` 元素的状态 cell（028 当前首错；OPEN，2026-12-01 PLAN-1097 r76）
+
+- **现象**：028-launcher 在 D-1097-15 缺口 2 关闭后，首错变为
+  `state cell `ranked` has `dyn` elements; the host value model carries scalar/str/record list elements only`
+  （`acmod_state` 的 state-root 布局拒绝）。
+- **源码**：`var ranked = []` 之后按 `.push({i, name, title, icon, category, …})` 逐条填**异构行对象**；
+  元素型退化为 `Dyn`。运行期 `mn_coll_*` 本来能存 `Dyn`（列表节点就是 Cell 数组），
+  **阻碍在状态根的宿主值模型**：`acmod_state::layout` 只给 scalar/`str`/record 元素建描述符，
+  `dyn` 元素没有可发布的 host 值型（与 D-1097-14 的"动态行列表载体"同族）。
+- **归口**：状态根布局的元素描述符——要么为 `dyn` 元素给出具名宿主值型（与 D-1097-14 合并设计），
+  要么按合同具名排除该页。前者是能力面，需单独排期；当前无已立项计划。
+- **关闭条件**：028 越过该拒绝并在 WAVE2 里转绿（或按合同具名排除并记录理由）；有定向用例。
+
+## D-1097-27 — store 的裸 `[]` 与 `?T` model 字段被 store 投影拒（017/021；OPEN，2026-12-01 PLAN-1097 r39，r40 更正归因）
+
+- **现象**（完整首错，此前 census 只截到前半句）：
+  - **017-chat**：`source.age.component-unsupported: … field `st_contacts` is `[]``
+  - **021-blog-viewer**：`… field `st_current` is `?Article``
+- **归因更正（r40）**：这两条**不是组件 model 字段**，是 **`store` 的 model 字段**——
+  `017-chat/src/front/chat_store.at:14` 的 `var contacts = []`（裸 `[]`，且随后被
+  `.contacts = Http.get_json("/api/contacts")` 赋值）与
+  `021-blog-viewer/src/front/blog_store.at:8` 的 `var current ?Article = None`。
+  前缀 `st_` 是 store 字段注入后的投影名。**r39 把它们记为"组件车道拼写缺口"是不准确的**。
+- **真正的根因**：store 投影面（D-1097-03 / PLAN-1166 交付的 store→cell 链）没有覆盖
+  ①裸 `[]`（无元素型的可变列表）与 ②`?T`（可选记录）。缺口在 store 投影，不在 `model_type`。
+- **017 还叠加 B 层**：`contacts`/`messages` 由 `Http.get_json(...)` 填充——即使 store 投影修好，
+  该页仍会停在 `http.client/1`（PLAN-1172 B 层），与 032/025 同族。
+- **为什么本轮没有直接修**：裸 `[]` 若归成 `List<dyn>` 会**放宽元素型**，与 T-03b P-03
+  "不放宽为 `dyn`"冲突；`?T` 是否进 W2 分母也无依据。属合同边界。
+- **归口**：store 投影面的可选/无型列表（PLAN-1166 线的后续）；017 另有 PLAN-1172 依赖。
+- **关闭条件**：017/021 越过该拒并复验（017 还需 B 层），或按合同具名排除并记录理由；有定向用例。
+
+## D-1097-25 — `native text display requires an integer input`（031-paint 当前首错；OPEN，2026-12-01 PLAN-1097 r76）
+
+- **现象**：031-paint 在 D-1097-15 缺口 2 关闭后，首错变为
+  `mn.backend.lowering: d___age_ev_on_PaintHit: native text display requires an integer input`
+  （`lower.rs` 的 `TextDisplay` 臂）。
+- **定位（r76 实查，更正初判）**：`TextDisplay` **确实有**文本分支（`Str|StrView` → `ac_rt_own_clone`），
+  所以不是"缺文本分支"。用 `ACE_DUMP_MIR` 取 `PaintHit` 的 MIR：命中的两条是
+  `ListGet { dst: 216, base: 5, index: 28 }` → `TextDisplay { dst: 217, src: 216 }`，
+  而 216 的槽型是 **`Dyn`**（`ty=1`）——元素的动态值直接送进文本显示叶。
+  其余 4 条 `TextDisplay` 的 src 都是 `ty=5`（文本），本来就能走。
+- **归口**：`TextDisplay`（以及同族的 Dyn 消费点）需要"`Dyn` → 文本"的具名物化——
+  运行期没有可直接用的帮助函数（`mn_coll_str_to_owned`/`mn_coll_str_copy` 都只认 `TEXT` 节点，
+  `mn_coll_dyn_take` 要求精确的 4-word 类型描述符）。这与 **D-1097-24**（状态根 `dyn` 元素没有
+  宿主值型）是同一个能力面：**dyn 元素的具名值型/读取桥**。
+- **归口（合并）**：与 D-1097-24 合并为一个能力计划（"dyn 元素的状态根值型与读取"），
+  当前无已立项计划。不能按"小改"处理。
+- **关闭条件**：031 越过该处并复验；有定向用例（dyn 元素读入文本叶）。
+
+## D-1097-21 — 从借用的记录形参取 `str` 字段被 lowering 拒（**已关闭 2026-12-01：PLAN-1170 T-05 已修**）
 
 - **现象**：WAVE2 p25 起 028-launcher 的首错为
   `palette_search.palette_rank: mn.unsupported.instruction: owned field extraction must use FieldMove`
@@ -6378,6 +6506,35 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **归口**：状态车道 `FieldGet` 对 `RecordView` 的 `Str` 叶——应发"借用读＋按值拷贝"（与 r69 给 owned `str` 局部
   补的 `Clone` 同族），而不是要求 `FieldMove`（形参不可移动）。
 - **关闭条件**：028 越过该处并由 WAVE2 普查复验；有定向用例。
+- **关闭记录（2026-12-01，PLAN-1097 r75 复核）**：**不是本计划修的**——PLAN-1170 T-05（master
+  `0072d136d3`）已把该臂改成"读字段对 → `ac_rt_own_clone` → `replace_owned_text`"（代码注释即写
+  "a Str field read that lands in an OWNED Str slot … is a fresh owned copy"），拒绝文案也随之改为
+  "a Str field read must land in an owned Str or a StrView slot"。本轮把 worktree 合到该 master 后复跑
+  WAVE2 107 输入，028 越过 `palette_rank`，首错前移到 `d___age_ev_on_Init` 的
+  `PLAN-1167 T-01b2: str/record list elements need the owned-node bridge`（即 **D-1097-15 缺口 2**）。
+  复验证据：`plan-artifacts/plan-1097/wave2-p30-107.json`（84/107，与 p25 逐页同一失败集合、无新增红）。
+  定向用例由 1170 自己的车道用例承担；本计划不再另建。
+
+## D-1097-22 — `av.text.case/1` 在 AC 状态车道被拒（**已关闭 2026-12-01 r75：PLAN-1097 T-03d 已修**）
+
+- **现象**：D-1097-21 关闭后 028-launcher 的首错变为
+  `mn.backend.lowering: d___age_ev_on_Init: av.text.case/1 instructions are outside the native profile`
+  ——`.q.lower()` 在 handler 里。原 `StrUpper` 只有 `LowerMode::Language` 一支臂，`StrLower` 无臂，
+  且文本运行时只有 `ac_rt_own_upper`、没有小写实现。
+- **修法（auto-lang `48c7f5e4d3`）**：
+  - 运行时：`ac_rt_own_lower`（与 upper 同 ABI 形状）；`case_table::lower_len`/`lower_into` 走
+    `generated/lower_table.inc`（1488 条，按 **AV 自己的参考** `av-core/src/av.rs:6910`
+    = `str::to_lowercase` 全 Unicode 扫描生成）；`generated/sigma_tables.inc` 由 **Final_Sigma 规则本身**
+    反推 `Cased` / `Case_Ignorable` 两个属性集（不是抄 Unicode dump），因此 `ΟΔΟΣ`→`οδος`、`AΣΣ`→`aσς`。
+  - lowering：`StrUpper`/`StrLower` 同时接纳 `LowerMode::Stateful`。
+- **判别力**：`plan1170_t05_text::t03d_lowercase_full_unicode_sweep`（逐 scalar ＋ 22 个整串样本对
+  `str::to_lowercase`，含畸形 UTF-8／短缓冲拒绝与 ASCII-only 负控）；
+  `acmod_state_lane::the_case_instructions_lower_on_the_stateful_lane`（真 PE：`build_root` → 装载 →
+  派发 → 读回模型 cell）。**双向实测**：撤掉 lowering 臂，该用例红在原始
+  `av.text.case/1 instructions are outside the native profile`。
+- **页级**：WAVE2 仍 84/107（无页转红、无页翻转）；028 再前移到 D-1097-15 缺口 2。
+- **写实现时抓到的一个真缺陷（留作教训）**：首版只查"前面有 Cased"就判 final sigma，`AΣΣ` 会错成
+  `aςς`；补上前向 `cased_follows` 才与 `str::to_lowercase` 对齐。这条是测试先红后修，不是事后推断。
 
 ## D-1097-14 — fn 局部列表的元素型未从循环/JSON 元素传播（**已关闭 2026-11-30 r63：合同边界**）
 
@@ -6448,7 +6605,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **owner**：PLAN-1068（消费方台账）；根因归属 CST Auto 前端→Typed MIR→原生 的桥接设计（若成立，应另立 L2 设计文档再拆计划）。
 - **关闭条件**：要么把普通语言源的 CST 前端产物接到 `ace-native` 的原生链路，要么按语言族（泛型 1088/枚举 1083/异步 1090/属性 1091-1092/所有权 1086/动态 1084）逐族在标量面补齐并由各 owner 交证据；每关闭一族，对应 `D-1144-C1/C2` 行的 `#ignore` 移除、行转 PASS。
 - **PARTIAL（2026-11-30 PLAN-1163 T-03）**：CST 语言前端已接到原生链路（`ac/mir-native-language-v1`，规范 [auto-ac/language-native-lane.md](../specs/auto-ac/language-native-lane.md)），直接 AC 从 21 行扩到 **264 PASS**（445 条单文件正例探针 260 条真实 PE exit 对齐，其余族级具名）。剩余具名族清单与两列计数见 PLAN-1163 §8 T-03 结果与规范 §4：`mn.invoke` 错误展开 17 行（owner 后续计划/1068）、调度族 34 行（独立调度臂）、closures List/Variant 17、frontend 78、float 打印/FieldMove/ListFieldView/text.scan 等 instruction 码；FFI/auto-script（PLAN-1164）。本债仍 OPEN，关闭条件收缩为上述具名族逐族清零或按已接受差异记档。
-- **生产 owner 补充（2026-11-30）**：1068 为**验收** owner（缺实现时回退生产计划）；原生后端语义族（A 类约 102 行：调度 33、`mn.invoke` 17、closures+容器 21、其余指令/类型 31）由 **PLAN-1170** 承接（`docs/plans/1170-ac-native-semantic-families.md`）；frontend/packages 面（B 类 78 + E 类约 128）待 PLAN-1171 审计/立项；N1/N3/F1（D 类 44）归 PLAN-1164。
+- **生产 owner 补充（2026-11-30）**：1068 为**验收** owner（缺实现时回退生产计划）；原生后端语义族（A 类约 102 行：调度 33、`mn.invoke` 17、closures+容器 21、其余指令/类型 31）由 **PLAN-1170** 承接（`docs/plans/1170-ac-native-semantic-families.md`）；frontend/packages 面（B 类 78 + E 类约 128）待审计立项，保留 **PLAN-1171** 编号；N1/N3/F1（D 类 44）归 PLAN-1164。
 - **PARTIAL（2026-12-01 PLAN-1170）**：原生后端语义族已接线——直接 AC 视图 **337 RUN / 286 SKIP**（1163 为 264 / 359，本计划翻转 73 行：调度 21、闭包容器/方法单元/文本/字段/float 28、错误展开 24）。族表见 [language-native-lane.md](../specs/auto-ac/language-native-lane.md) §4，决策见 [Design 68](../design/68-ac-native-scheduler-and-unwind.md)。**交 PLAN-1164（面域）**：N1 auto-script（含 5 条曾被判`mn.unsupported.param` 的行，实为 auto-script 源）、N3 文本返回值观测（`legacy.14_borrow.*` 的 `Dyn entry has no i32 descriptor` 10 行与 `collections-observation`）、F1 FFI 16 行、运行期 trap 观测（8 行 `D-1144-04`，原生 exit 70 对 AV 的 run 阶段 trap 种类）。**交前端面计划（1171，待立）**：`mn.unsupported.frontend` 约 178 行（`source.undefined`、CTE、nested-fn、nil-op 等）与 packages/多文件行。**仍归原生后端（本计划具名边界，规范 `native-scheduler-and-unwind.md` §4）**：future/deferred/detach 15 行、singleton 1、RecordView 形参 1、未回复 ask 1、closures 车道 owned 元素 place 7、`Dyn(List)` 动态下标 5、`mir.profile-type` 1、`D-1163-02` 五行及同类生成器 3 行。
 
 ## D-1144-02 — 脚本形态主体在原生面缺尾部返回（OPEN，2026-11-29 PLAN-1144 T-03 实测登记）
@@ -6947,6 +7104,22 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **现象**：`av.parity.1091.assembly-namespace-package`（`#in sys` 两臂条件 + `use auto.math.answer` + `#{answer(40)}`）在包车道报 `source.module-missing: unknown module auto.math`；单臂变体同源可解析并返回 `value:42`，故缺口是**死臂的分支内模块解析**，不是缺工程上下文。`av.parity.1085.list-global` 实际被**标量域类型检查**拒绝（`module global items has type list — only compute-surface scalar globals`），不存在 list-operand 路径。
 - **owner**：PLAN-1116（工程入口）/ PLAN-1168 T-04 后续。
 - **关闭条件**：`#in sys` 死臂的模块解析补齐（或规范把两臂选择后的模块解析列为具名边界）；列表全局按标量域边界记录，不需额外实现。
+
+## D-1108-01 — `ace-aac-host` 的 nextest 退出后 `vctip.exe` 仍存活，组横幅 FAIL（OPEN，2026-12-01 PLAN-1108 T-05 登记，基面既有）
+
+- **现象**：prepared 路径下 `ace-aac-host` 22 例全部 `ok`、nextest 退出 0，驱动按进程树计量判 FAIL：`descendants live after workload exit`，存活进程为 `C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/VC/Tools/MSVC/14.44.35207/bin/Hostx64/x64/vctip.exe`，Job 回收完成（`cleanup_complete=true`、`remaining_active=0`）。
+- **归因**：基面 `9ff9c8078c` 既有，与 PLAN-1108 的配置改动无关。同一 archive 重放 6/6 复现：带 `--config-file`（峰值并发 4）3 次、不带（峰值并发 20）3 次，全部出现。PLAN-1142 在其自身分支上记录该组 PASS，差异未定位。
+- **影响**：`cargo t ace-aac-host` 的组横幅在这棵树上恒为 FAIL，只能按名对账判定回归。该组既有的 `v05_host_diag_scenario` 本次为 16.68s，一并留档。
+- **owner**：`ace-aac-host` 原生腿（PLAN-1045，测试体内链接真实 PE）与进程树计量策略的维护者。
+- **关闭条件**：该组运行段不再留下编译器辅助进程且横幅转绿；或者由用户裁定把"仅准备阶段"的辅助进程放行扩到测试体内含编译的运行段并同步修改 `compiler-auxiliaries.json` 的"Never a workload exception"。
+
+## D-1108-02 — prepared 输入清单在没有有效收据的树上于运行期触发真实构建（OPEN，2026-12-01 PLAN-1108 work 登记）
+
+- **现象**：包装器族的只读输入清单（`input_inventory.discover_inputs`）开头调用 `prepare(ROOT, ["case-parent"], …, set())`，传入的是全新集合，只在存在有效收据时复用。冷 worktree 的首次普通运行在此处执行了 `cargo build`（本树实测 83.7s）。使用包装器的固定组（`auto-lang`、`corpus` 等）声明 `tools: []`，准备阶段并不准备 `case-parent`。
+- **归因**：PLAN-1098 准备/执行分离的遗留：prepared 路径要求运行段零构建，但这条发现路径仍按有界收据懒构建。PLAN-1108 未改这条路径。
+- **影响**：prepared 运行在冷树或收据失效时会在执行段编译，墙钟与"零 lazy build"的合同不符；热树上是复用，不触发。
+- **owner**：`scripts/fixed-tests.py` 与 `input_inventory.py` 的维护者。
+- **关闭条件**：使用包装器的固定组在准备阶段显式准备 `case-parent`，发现路径只消费已备产物；缺件时给出具名准备错误而不是构建。
 
 ## 相关既有债
 

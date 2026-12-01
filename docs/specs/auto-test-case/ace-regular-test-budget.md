@@ -50,3 +50,19 @@
   聚合 `ace-workspace` 255.8s。真实编译组（`ace-native`/`ace-a2x`）在连续批次下受 CPU 争用污染时，
   采用**单组空闲复跑**并同时记录两个数字。
 
+## 分母对齐（PLAN-1108 SD-02，2026-12-01）
+
+- **日常分母按固定选择推导，不按某一次测量表**：`domain = ace`、`runner = nextest`、不属于聚合集合
+  （`ace-workspace`、`ace-facade`、`ace-adapters`、`ace-batch`）且不是显式组的固定组。当前为 **28 组**，
+  即 `experimental/ace` 的 27 个模块组加 `ase-m0`（独立 workspace，经自身入口归属，单列）。
+- **显式组不计入日常分母**：`ace-toolchain`（真实工具链认证）、`ace-host-suites`（宿主原始套件重放）、
+  `ace-perf`（正式性能），三者的墙钟另报。上一节"24 组 = 22 个模块组 + `ace-toolchain` + `ase-m0`"
+  把显式认证组混进了日常集合，自本节起以 28 为准。该节的冻结基线（提交 `5f04e1d50`）作为历史记录
+  保留，其中 `ace-toolchain` 64.2s 应读作显式组数值。
+- **聚合组另报**：`ace-workspace`、`ace-facade`、`ace-adapters` 的墙钟不摊入任何单组预算。
+- 60/120 秒规则与"新增 item ≤10 秒"照 2026-11-19 裁定不变。既有的超时 item（如本次观测到的
+  `ace-aac-host` `v05_host_diag_scenario` 16.68s）按既有身份受组预算约束并留档，不判为新 item 违规。
+- **有效配置是计时的前提**：限额未生效时测得的模块墙钟与逐例时间不作为该组的预算证据，并发 20 下的
+  逐例膨胀是资源争用，不是用例成本。配置作用域与 prepared 等价见
+  [module-selection.md](module-selection.md)的"组专属资源配置的作用域与 prepared 等价"一节。
+
