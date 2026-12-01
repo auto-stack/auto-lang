@@ -4912,7 +4912,7 @@ mod tests {
     #[test]
     fn generated_world_preserves_ignored_scalar_call_effects() {
         use crate::source::resolve::{RExprKind, RStmt};
-        let source = "var calls = 0\nfn note(n int) int { calls = calls + n; return calls }\nfn app_start() {\n note(1)\n note(2)\n}\nfn main() { app_start() }";
+        let source = "var calls = 0\nfn note(n int) int { calls = calls + n; return calls }\nfn app_start() {\n note(1)\n note(2) * 1.0\n}\nfn main() { app_start() }";
         let caps = [PACKAGES_CAPABILITY, GENERATED_WORLD_CAPABILITY].map(str::to_owned);
         let bound = bind_generated_world(
             input("app", "main", source),
@@ -4925,12 +4925,12 @@ mod tests {
         let resolved = crate::source::adapter::resolve_auto_package(&bound.program, &caps).unwrap();
         let name = fn_symbol("app", "main", "app_start", "app::main");
         let start = resolved.fns.iter().find(|function| function.name == name).unwrap();
-        assert_eq!(
-            start.body.stmts.iter().filter(|stmt| matches!(
-                stmt, RStmt::Let { value, .. } if matches!(value.kind, RExprKind::CallFn { .. })
-            )).count(),
-            2,
-        );
+        assert!(start.body.stmts.iter().any(|stmt| matches!(
+            stmt, RStmt::Let { value, .. } if matches!(value.kind, RExprKind::CallFn { .. })
+        )));
+        assert!(start.body.stmts.iter().any(|stmt| matches!(
+            stmt, RStmt::Let { value, .. } if matches!(value.kind, RExprKind::Binary { .. })
+        )));
     }
 
     #[test]

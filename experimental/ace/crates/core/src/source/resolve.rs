@@ -18436,12 +18436,11 @@ impl<'a, 's> FnResolver<'a, 's> {
                             *span,
                         );
                     }
-                    // Older generated callbacks can ignore a numeric service return.
-                    // Keep the invocation and its side effects in evaluation order.
-                    let generated_scalar_call = self.coll.generated_world_dialect
+                    // Older generated callbacks also discard scalar expressions,
+                    // including service invocations wrapped in numeric promotion.
+                    let generated_scalar_statement = self.coll.generated_world_dialect
                         && (!is_root_tail || self.fn_result == VT::Unit)
-                        && matches!(value.vt, VT::I32 | VT::F32 | VT::Bool)
-                        && matches!(&value.kind, RExprKind::CallFn { .. });
+                        && matches!(value.vt, VT::I32 | VT::F32 | VT::Bool);
                     let stmt = if is_iter_close || sched_effect {
                         let local = self.agg_temp("it_close", VT::I32, false, *span);
                         RStmt::Let {
@@ -18449,7 +18448,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                             value,
                             span: *span,
                         }
-                    } else if generated_scalar_call
+                    } else if generated_scalar_statement
                         || (self.profile.is_aggregates()
                             && !is_root_tail
                             && value.vt != VT::Unit
