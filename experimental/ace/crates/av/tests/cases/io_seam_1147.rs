@@ -1308,12 +1308,15 @@ fn io_seam_1147_tcp_packages_face_a2r_roundtrip() {
 
 #[cfg(feature = "test-toolchain")]
 #[test]
-fn io_seam_1147_tcp_packages_face_a2py_no_port() {
+fn io_seam_1147_tcp_packages_face_a2py_roundtrip() {
+    // PLAN-1147 T-05: the A2PY runtime carries the four TCP ports (host is a
+    // TEXT parameter — see the plan's Str-parameter port ABI), so the SAME
+    // packages-face source reaches the loopback on real Python.
     let t0 = Instant::now();
     let (addr, server) = spawn_echo(5);
     let raw = tcp_raw_src(addr.port());
     let observed = match compile_sys(&raw, AssemblyBackend::A2Py) {
-        Err(e) => Err(e),
+        Err(e) => Some(Err(e)),
         Ok(p) => match run_a2py(&p, "tcp_a2py") {
             Err(e) if e.starts_with("PYTHON_MISSING") => {
                 eprintln!("[io_seam_1147] SKIP: {e}");
@@ -1321,17 +1324,25 @@ fn io_seam_1147_tcp_packages_face_a2py_no_port() {
                 let _ = server.join();
                 return;
             }
-            other => other,
+            other => Some(other),
         },
     };
-    drop(std::net::TcpStream::connect(addr)); // release the accept (no client ever connects)
+    // Always release the accept so a failed client cannot hang the join.
+    drop(std::net::TcpStream::connect(addr));
     let served = server.join().unwrap();
-    eprintln!("[io_seam_1147] tcp packages A2PY={observed:?} served={served} elapsed={:.3}s", t0.elapsed().as_secs_f64());
-    assert_eq!(served, 2);
-    assert_eq!(
-        observed,
-        Err("a2py lower: Reject(A2xReject { code: \"a2x.unsupported-expr\", detail: \"platform operation `net.tcp_connect` has no python port\" })".into())
+    eprintln!(
+        "[io_seam_1147] tcp packages A2PY={observed:?} served={served} elapsed={:.3}s",
+        t0.elapsed().as_secs_f64()
     );
+    let observed = observed.expect("A2PY compile");
+    assert_eq!(served, 0, "the echo server saw the client's bytes and its EOF");
+    match observed {
+        Ok(out) => assert!(
+            out.contains("value:6"),
+            "A2PY TCP round trip: 5 echoed bytes, close 0, double close -6 -> 6: {out}"
+        ),
+        other => panic!("A2PY TCP round trip: {other:?}"),
+    }
 }
 
 // ===========================================================================

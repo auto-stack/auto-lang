@@ -1940,6 +1940,11 @@ fn platform_port_id(symbol: &str) -> Result<String, A2xReject> {
         "mem.alloc" => "mem.alloc",
         // PLAN-1147 T-04: the region length of a mem handle.
         "mem.logical_len" => "mem.logical_len",
+        // PLAN-1147 T-05: TCP ports (host is a text parameter; see ports.rs).
+        "net.tcp_connect" => "net.tcp_connect",
+        "net.tcp_write_region" => "net.tcp_write_region",
+        "net.tcp_read_into" => "net.tcp_read_into",
+        "net.tcp_close" => "net.tcp_close",
         "mem.write_u8" => "mem.write_u8",
         "mem.read_u8" => "mem.read_u8",
         "mem.free" => "mem.free",

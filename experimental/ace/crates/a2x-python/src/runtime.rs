@@ -300,6 +300,9 @@ class _RuntimeLedger:
         # PLAN-1041 platform-op state: conversion buffers + last raw error.
         self.pio_bufs = {}
         self.pio_next = 1000
+        # PLAN-1147 T-05: TCP sockets by port handle (1-based ids).
+        self.pio_socks = {}
+        self.pio_sock_next = 1
         # PLAN-1147 T-03: byte-buffer state per buffer id (generation,
         # logical length, cursor) and the released-id set.
         self.pio_epoch = {}
@@ -844,6 +847,13 @@ PORT_SPECS = {
     "mem.alloc": (1, ("View",), "int"),
     # PLAN-1147 T-04: the allocated length of a region (the AV ledger shape).
     "mem.logical_len": (1, ("View",), "int"),
+    # PLAN-1147 T-05: the TCP ports. `host` is a TEXT parameter: it arrives as
+    # the lowered text view (bytes / A2xOwnedStr) and is decoded strictly by
+    # the handler — this is the Str-parameter port ABI for A2PY (see ports.rs).
+    "net.tcp_connect": (1, ("View", "View"), "int"),
+    "net.tcp_write_region": (1, ("View", "View", "View", "View"), "int"),
+    "net.tcp_read_into": (1, ("View", "View", "View", "View"), "int"),
+    "net.tcp_close": (1, ("View",), "int"),
     "mem.write_u8": (1, ("View", "View", "View"), "int"),
     "mem.read_u8": (1, ("View", "View"), "int"),
     "mem.free": (1, ("View",), "int"),
@@ -1002,6 +1012,86 @@ def a2x_port_call(op_id: str, sem_ver: int, modes: tuple, dep_sha: str, *args, s
         _RT.pio_len[bid] = 0
         _RT.pio_pos[bid] = 0
         return bid
+    # PLAN-1147 T-05: TCP ports (non-blocking; WOULD-BLOCK is -10).
+    if op_id == "net.tcp_connect":
+        import socket as _sock
+        host = a2x_as_bytes(args[0]).decode("utf-8")
+        port = a2x_i32(args[1])
+        if port < 0 or port > 65535:
+            return -4
+        try:
+            s = _sock.create_connection((host, port), timeout=5.0)
+        except OSError:
+            return -8
+        try:
+            s.setblocking(False)
+        except OSError:
+            try:
+                s.close()
+            except OSError:
+                pass
+            return -8
+        sid = _RT.pio_sock_next
+        _RT.pio_sock_next += 1
+        _RT.pio_socks[sid] = s
+        return sid
+    if op_id == "net.tcp_write_region":
+        import socket as _sock
+        sid = a2x_i32(args[0])
+        region = a2x_i32(args[1])
+        off = a2x_i32(args[2])
+        ln = a2x_i32(args[3])
+        s = _RT.pio_socks.get(sid)
+        buf = _RT.pio_bufs.get(region)
+        if s is None:
+            return -2
+        if buf is None:
+            return -2
+        if off < 0 or ln < 0 or off + ln > len(buf):
+            return -4
+        try:
+            return s.send(bytes(buf[off:off + ln]))
+        except BlockingIOError:
+            return -10
+        except OSError:
+            return -8
+    if op_id == "net.tcp_read_into":
+        import socket as _sock
+        sid = a2x_i32(args[0])
+        region = a2x_i32(args[1])
+        off = a2x_i32(args[2])
+        ln = a2x_i32(args[3])
+        s = _RT.pio_socks.get(sid)
+        buf = _RT.pio_bufs.get(region)
+        if s is None:
+            return -2
+        if buf is None:
+            return -2
+        if off < 0 or ln < 0 or off + ln > len(buf):
+            return -4
+        try:
+            data = s.recv(ln)
+        except BlockingIOError:
+            return -10
+        except OSError:
+            return -8
+        buf[off:off + len(data)] = data
+        grown = off + len(data)
+        cur = _RT.pio_len.get(region, 0)
+        if grown > cur:
+            _RT.pio_len[region] = grown
+        return len(data)
+    if op_id == "net.tcp_close":
+        sid = a2x_i32(args[0])
+        s = _RT.pio_socks.get(sid)
+        if s is None:
+            return -6
+        del _RT.pio_socks[sid]
+        try:
+            s.close()
+        except OSError:
+            return -8
+        return 0
     if op_id == "mem.logical_len":
         b = a2x_i32(args[0])
         buf = _RT.pio_bufs.get(b)

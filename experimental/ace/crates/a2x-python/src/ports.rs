@@ -1224,6 +1224,64 @@ pub fn default_stdlib_port_catalog(runtime_source: &str) -> StdlibPortCatalog {
                 "int",
                 "None",
             ),
+            // PLAN-1147 T-05: TCP ports. `host` is a TEXT parameter — the
+            // Str-parameter port ABI: it is declared `ty: "str"` with the
+            // View direction and reaches the runtime as the lowered text
+            // view (bytes / A2xOwnedStr); the handler decodes it strictly.
+            mk(
+                "net.tcp_connect",
+                "std.platform",
+                "net_tcp_connect",
+                vec![
+                    PortParamSpec {
+                        ty: "str",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                ],
+                "int",
+                "None",
+            ),
+            mk(
+                "net.tcp_write_region",
+                "std.platform",
+                "net_tcp_write_region",
+                vec![
+                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                ],
+                "int",
+                "None",
+            ),
+            mk(
+                "net.tcp_read_into",
+                "std.platform",
+                "net_tcp_read_into",
+                vec![
+                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                ],
+                "int",
+                "None",
+            ),
+            mk(
+                "net.tcp_close",
+                "std.platform",
+                "net_tcp_close",
+                vec![PortParamSpec {
+                    ty: "int",
+                    direction: ParamDirection::View,
+                }],
+                "int",
+                "None",
+            ),
             mk(
                 "mem.write_u8",
                 "std.platform",
