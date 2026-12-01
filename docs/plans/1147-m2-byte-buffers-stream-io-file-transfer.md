@@ -145,7 +145,7 @@ total_steps: 1
   - `owner_stage=work`，依赖 T-02。新增发布操作与 `std.file` 包装；并发同目标 `fail-if-exists` 用例。AC-05。
 - [x] T-08 闭合最小同源工程
   - `owner_stage=work`，依赖 T-03…T-07。一个普通多文件工程经同一正式包入口在三端完成缓冲 → 文件 → TCP → 关闭的往返，磁盘与回环数据由独立对端核对。AC-02…AC-05。
-- [ ] T-09 实现 HTTP 文件事务与兼容入口（报文解析与 GET→staging→原子发布均三端通过；续传/上传/C-01…C-04/协议级计费未做）
+- [ ] T-09 实现 HTTP 文件事务与兼容入口（报文解析与 GET→staging→发布三端通过；续传 AV 通过、A2R/A2PY 与 If-Range 未做；上传/C-01…C-04/协议级计费未做）
   - `owner_stage=work`，依赖 T-08。HTTP 报文、raw/multipart、续传、原子提交，`download`/`download_resume`/`upload`/同步 `transfer` 入口；`examples/stdlib/file-transfer/` 作为真实客户端工程。V-03、V-04，规模档进 `::performance::`。AC-06。
 - [ ] T-10 接替旧用例并定稿交付矩阵
   - `owner_stage=work`，依赖 T-09。C-01 至 C-04 的映射，V-06 来源审计，回放 `bstr_1064`、`stdlib_sys_973`、`net_974` 与 `io_seam_1147`，把真实 `rustc`/Python 产品用例接入 `ace-toolchain`，整理 SD-01…SD-04 差量。AC-06。
@@ -319,6 +319,14 @@ T-09 剩余：本片的 A2R/A2PY 腿；正偏移续传（Range/206/If-Range）�
 2026-12-01，T-09 第三片（提交 `0242ab11f1`）：把 GET 下载腿扩到 A2R 与 A2PY——同一程序（`download_to_staging` + `pf_publish`）对同一宿主 HTTP 对端运行。200/300 字节：目标逐字节一致、staging 被提交消耗；404：`1500+404` 具名返回、不留目标与 staging。三端全过（AV 2.7s、A2R 15.6s、A2PY 13.3s，404 腿 A2R 14.3s），三条工具链腿已入 `ace-toolchain` 白名单。
 
 T-09 剩余：正偏移续传（Range/206/If-Range）；raw 与 multipart 上传；C-01…C-04 兼容入口与原用例映射；Auto 层协议级有效载荷计费（头/体分开）。
+
+2026-12-01，T-09 第四片（提交 `3772c4819b`）：正偏移续传。`std.httpwire` 新增 Content-Range 起点解析（跳过 `bytes` 单位词）；`std.httpfile` 新增 `copy_prefix`（把目标前缀复制进 staging）与 `resume_into_staging`（只接受 206、起点必须等于请求偏移、以追加模式写入 staging 并返回长度）。200 返回 `-28 NOT_PARTIAL`（调用方应重新整体下载），错起点返回 `-29 BAD_RANGE`，两者都不提交。
+
+证据（AV，3/3）：300 字节文件从 100 续传，目标最终 300 字节逐字节一致、staging 被消耗；200 响应使目标保持原 100 字节（-28）；请求 100 而服务端给 50 起点时目标不变（-29）。另有 `httpwire_1147` 直接钉住 206 头的 Content-Range 起点/长度。
+
+调试记录（均为探针/实现细节）：请求与响应头里的 CRLF 必须用数字字节（源码会规范化转义的 CRLF）；该面不支持 `else if`；Range 数字以 `-`/`/` 结尾，需要单独的区间小数解析；续传体必须以 APPEND 打开 staging，否则覆盖前缀。
+
+未完成：A2R/A2PY 的续传腿；If-Range（当前请求不发 If-Range，弱 ETag 拒绝无从验证，如实记录为缺口）。
 
 ### 裁定 7（2026-12-01 T-02b 停点）——用户裁定：选 (b)，限定在 1147 的显式授权路由，只裁剪布局输入
 
