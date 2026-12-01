@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1179
-status: drafting
+status: reviewed
 feature_name: ACE Linux AV 交互 REPL 与持续验证
 author: [Codex]
 created_at: 2026-12-01
 updated_at: 2026-12-01
 plan_revision: 1
-current_step: 0
+current_step: 3
 total_steps: 4
 depends_on: [PLAN-970, PLAN-1061]
 supersedes_spec_components: [docs/specs/ace-migration/m2-sessions.md, docs/specs/auto-test-case/ace-linux-suite.md]
@@ -39,7 +39,7 @@ Rust/Cargo、Windows Zig 的 `x86_64-unknown-linux-musl` 调试构建、SCP、Au
 
 ## 5. 详细设计
 
-`av-repl` 在 TTY 打印提示并刷新；管道模式只打印值与显式命令结果。空行跳过，EOF 和 `:quit` 关闭会话，`:vars`、`:reset` 调原接口。求值失败向 stderr 打印具名诊断并继续，宿主初始化与 I/O 失败非零退出。包的新清单版本要求 REPL 和两 workspace 锁身份，旧交付包可按原规则执行原用例。新包的完整测试附带最小多行脚本，并有可单独运行的 `--stage repl`。
+`av-repl` 在 TTY 打印提示并刷新；管道模式只打印值与显式命令结果。空行跳过，EOF 和 `:quit` 关闭会话，`:vars`、`:reset` 调原接口。求值失败向 stderr 打印具名诊断并继续，宿主初始化与 I/O 失败非零退出。包的新清单版本要求 REPL，沿用 ACE workspace 锁身份，旧交付包可按原规则执行原用例。新包的完整测试附带最小多行脚本，并有可单独运行的 `--stage repl`。
 
 ### 规范增量
 
@@ -56,21 +56,25 @@ Rust/Cargo、Windows Zig 的 `x86_64-unknown-linux-musl` 调试构建、SCP、Au
 
 ## 7. 验收标准
 
-- AC-01 `work`。Aunix 真实 AV REPL 满足 V-01，980/AutoMan 无参数入口由其原计划处理，原 970 宿主的类型和身份一致。
+- AC-01 `work`。Aunix 真实 AV REPL 满足 V-01，AutoMan 无参数入口由其原计划处理，原 970 宿主的类型和身份一致。
 - AC-02 `work`。交付脚本与新包长效验证满足 V-02，Aunix 保留用户可执行包。
 - AC-03 `review`。绑定冻结提交、执行证据及 SD-01/02，核 Windows 消费者保持和 Linux 真实使用。
 - AC-04 `merge`。合入、规范、归档与临时材料处理；保留用户点名的 Aunix 可执行包。
 
 ## 8. 执行步骤
 
-- [ ] T-01 复用会话契约与宿主，实现 av-repl。owner_stage `work`，V-01/03，AC-01。
-- [ ] T-02 更新交付包与回归，Aunix 上传实测。owner_stage `work`，依赖 T-01，V-01/02，AC-02。
-- [ ] T-03 复审冻结交付与 Spec 增量。owner_stage `review`，依赖 T-02，AC-03。
+- [x] T-01 复用会话契约与宿主，实现 av-repl。owner_stage `work`，V-01/03，AC-01。
+- [x] T-02 更新交付包与回归，Aunix 上传实测。owner_stage `work`，依赖 T-01，V-01/02，AC-02。
+- [x] T-03 复审冻结交付与 Spec 增量。owner_stage `review`，依赖 T-02，AC-03。
 - [ ] T-04 合入归档和材料对账。owner_stage `merge`，依赖 T-03，AC-04。
 
 ## 9. 复审记录
 
 2026-12-01，`stage: new`，`outcome: pass`，`next: work / T-01`。用户授权增加 REPL、上传到 Aunix，并使后续交付包常态携带及执行回归；初始取材仅静态读取。
+
+2026-12-01，`stage: work`，冻结提交 `8fa8a10d2d1eebf17bd0c99c197bbeb94797dc92`。Windows `t970_sessions` 12/12、`t970_consumers` 3/3、会话契约 5/5、会话宿主单测 1/1。Windows 进程重放取得 14、42、true、错误后 42 并正常清空。交叉构建首次复现 1147 的 Win32 文件发布方法未按平台隔离，五处 win32 解析失败。以与邻接方法一致的 Windows 编译条件恢复 Linux 构建，Windows 实现保留。
+
+2026-12-01，`stage: review`，`review_scope: final`，`outcome: pass`。`reviewed_commit: 8fa8a10d2d1eebf17bd0c99c197bbeb94797dc92`。复审在实施会话内由冻结产物和版本差异重建。原会话契约和会话宿主除 crate 路径外逐字一致，原入口重导出同一注册表。核验了 SD-01/02、格式和引用。Aunix 实际 PTY 验提示符、跨行求值、重置、退出；管道回归 2/2、原生组 11/11、同源 Hello 4/4，工作目录零残留。独立拒绝移除和替换 REPL 两种交付缺口，先拒绝再写输出。新版驱动对已有 /1 包复跑 4/4 和 11/11，REPL 模式具名拒绝。Windows `infra-fixed` 在当前进程禁用无关 Git 注入配置后为 PASS。Aunix 用户试用包 `/home/visus/plan-artifacts/plan-1061/bundle-av-repl-20261201`，清单 SHA-256 `f466e5391f54afb5310c02de6841f3d40e61332b0361e7cfded4ac7ce06f63e3`，av-repl SHA-256 `67c3668aea3760797d6a159bee5c578cf05e16aafc8f9ec1b9509952d3f8d7a2`。当前挂起仅合入与清理。
 
 ## 10. 待澄清事项
 
