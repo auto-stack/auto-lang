@@ -208,6 +208,7 @@ pub fn shim_symbol_for(kind: PlatformOpKind) -> &'static str {
         PlatformOpKind::DirDeleteW16 => "mn_pio_dir_delete_w16",
         PlatformOpKind::DirDeleteBytes => "mn_pio_dir_delete_bytes",
         PlatformOpKind::FileReplaceW16 => "mn_pio_file_replace_w16",
+        PlatformOpKind::FilePublishW16 => "mn_pio_file_publish_w16",
         PlatformOpKind::FileReplaceBytes => "mn_pio_file_replace_bytes",
         PlatformOpKind::CanonicalW16 => "mn_pio_canonical_w16",
         PlatformOpKind::CanonicalBytes => "mn_pio_canonical_bytes",
@@ -404,6 +405,8 @@ pub const BUF_1147_KINDS: &[PlatformOpKind] = &[
     PlatformOpKind::MemViewCheck,
     PlatformOpKind::MemViewReadU8,
     PlatformOpKind::MemViewWriteU8,
+    // PLAN-1147 T-07: named-unsupported stub until the lane carries it.
+    PlatformOpKind::FilePublishW16,
 ];
 
 /// PLAN-973: the shim signature for a sys973 kind, derived from the
@@ -451,11 +454,14 @@ pub fn cranelift_shim_sig(kind: PlatformOpKind) -> Signature {
 
 /// PLAN-1040: the shim signature under the target's call convention
 /// (`WindowsFastcall` for COFF, `SystemV` for the Linux ELF shim).
+/// PLAN-1147 T-07: publish carries 7 i32 params (two w16 windows + mode).
 pub fn cranelift_shim_sig_for(
     kind: PlatformOpKind,
     conv: cranelift_codegen::isa::CallConv,
 ) -> Signature {
     let params = match kind {
+        // PLAN-1147 T-07: two w16 windows (region, off, units each) + mode.
+        PlatformOpKind::FilePublishW16 => vec![AbiParam::new(types::I32); 7],
         PlatformOpKind::IoStdout
         | PlatformOpKind::IoStderr
         | PlatformOpKind::IoLastError

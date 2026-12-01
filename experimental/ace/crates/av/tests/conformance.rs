@@ -423,3 +423,6 @@ mod io_1147;
 
 #[path = "cases/xfer_1147.rs"]
 mod xfer_1147;
+
+#[path = "cases/publish_1147.rs"]
+mod publish_1147;

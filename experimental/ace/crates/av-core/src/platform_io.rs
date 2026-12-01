@@ -252,6 +252,8 @@ pub enum PlatformOpKind {
     TransferBegin,
     TransferEnd,
     TransferStat,
+    // PLAN-1147 T-07: the publish operation (fail-if-exists / overwrite).
+    FilePublishW16,
     /// PLAN-1040 probe seam: raw `openat(dirfd, path, flags, mode)` —
     /// returns a raw positive fd or the raw negative Linux errno.
     ProbeOpenat,
@@ -459,6 +461,7 @@ const D_3: &[ParamDir] = &[ParamDir::In, ParamDir::In, ParamDir::In];
 const D_4: &[ParamDir] = &[ParamDir::In, ParamDir::In, ParamDir::In, ParamDir::In];
 const D_5: &[ParamDir] = &[ParamDir::In; 5];
 const D_6: &[ParamDir] = &[ParamDir::In; 6];
+const D_7: &[ParamDir] = &[ParamDir::In; 7];
 
 const P_EMPTY: &[MirType] = &[];
 const P_I32: &[MirType] = &[MirType::I32];
@@ -469,6 +472,15 @@ const P_3I32: &[MirType] = &[MirType::I32, MirType::I32, MirType::I32];
 const P_4I32: &[MirType] = &[MirType::I32, MirType::I32, MirType::I32, MirType::I32];
 const P_STR_I32: &[MirType] = &[MirType::StrView, MirType::I32];
 const P_5I32: &[MirType] = &[
+    MirType::I32,
+    MirType::I32,
+    MirType::I32,
+    MirType::I32,
+    MirType::I32,
+];
+const P_7I32: &[MirType] = &[
+    MirType::I32,
+    MirType::I32,
     MirType::I32,
     MirType::I32,
     MirType::I32,
@@ -1199,6 +1211,18 @@ pub const PLATFORM_OPS: &[PlatformOpSpec] = &[
         max_call_bytes: 0,
     },
     PlatformOpSpec {
+        kind: PlatformOpKind::FilePublishW16,
+        callee: "file_publish_w16",
+        symbol: "auto.platform.file.publish_w16.v1",
+        category: CATEGORY_FILE,
+        capability: CAP_PATH,
+        params: P_7I32,
+        param_dirs: D_7,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
         kind: PlatformOpKind::FileReplaceBytes,
         callee: "file_replace_bytes",
         symbol: "auto.platform.file.replace_bytes.v1",
@@ -1841,6 +1865,11 @@ pub trait PlatformIoBackend {
     fn file_replace_w16(&mut self, _src: &[u16], _dst: &[u16]) -> Result<(), u32> {
         Err(PROBE_UNSUPPORTED)
     }
+    /// PLAN-1147 T-07: publish with an explicit commit mode (0 overwrite,
+    /// 1 fail-if-exists).
+    fn file_publish_w16(&mut self, _src: &[u16], _dst: &[u16], _mode: u32) -> Result<(), u32> {
+        Err(PROBE_UNSUPPORTED)
+    }
     fn file_replace_bytes(&mut self, _src: &[u8], _dst: &[u8]) -> Result<(), u32> {
         Err(PROBE_UNSUPPORTED)
     }
@@ -2002,6 +2031,8 @@ mod win32 {
     pub const FILE_READ_ATTRIBUTES: u32 = 0x0080;
     pub const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
     pub const MOVEFILE_REPLACE_EXISTING: u32 = 0x1;
+    /// PLAN-1147 T-07: flush the commit through to disk before returning.
+    pub const MOVEFILE_WRITE_THROUGH: u32 = 0x8;
     pub const STARTF_USESTDHANDLES: u32 = 0x100;
     pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     pub const INFINITE_U32: u32 = 0xFFFF_FFFF;
@@ -3034,6 +3065,25 @@ impl PlatformIoBackend for Win32PlatformIo {
         d.push(0);
         let ok =
             unsafe { win32::MoveFileExW(s.as_ptr(), d.as_ptr(), win32::MOVEFILE_REPLACE_EXISTING) };
+        if ok == 0 {
+            let err = unsafe { win32::GetLastError() };
+            return Err(if err == 0 { 5 } else { err });
+        }
+        Ok(())
+    }
+
+    fn file_publish_w16(&mut self, src: &[u16], dst: &[u16], mode: u32) -> Result<(), u32> {
+        self.dispatches.sys += 1;
+        let mut s = src.to_vec();
+        s.push(0);
+        let mut d = dst.to_vec();
+        d.push(0);
+        let flags = match mode {
+            0 => win32::MOVEFILE_REPLACE_EXISTING | win32::MOVEFILE_WRITE_THROUGH,
+            1 => win32::MOVEFILE_WRITE_THROUGH,
+            _ => return Err(87),
+        };
+        let ok = unsafe { win32::MoveFileExW(s.as_ptr(), d.as_ptr(), flags) };
         if ok == 0 {
             let err = unsafe { win32::GetLastError() };
             return Err(if err == 0 { 5 } else { err });
@@ -5465,6 +5515,16 @@ impl PlatformResourceLedger {
             PlatformOpKind::MemViewReadU8 => {
                 self.op_mem_view_read_u8(as_i32(&args[0])?, as_i32(&args[1])?, as_i32(&args[2])?)
             }
+            PlatformOpKind::FilePublishW16 => self.op_file_publish_w16(
+                backend,
+                as_i32(&args[0])?,
+                as_i32(&args[1])?,
+                as_i32(&args[2])?,
+                as_i32(&args[3])?,
+                as_i32(&args[4])?,
+                as_i32(&args[5])?,
+                as_i32(&args[6])?,
+            ),
             PlatformOpKind::TransferBegin => self.op_transfer_begin(as_i32(&args[0])?),
             PlatformOpKind::TransferEnd => self.op_transfer_end(),
             PlatformOpKind::TransferStat => self.op_transfer_stat(as_i32(&args[0])?),
@@ -7347,6 +7407,63 @@ impl PlatformResourceLedger {
             return ERR_INVALID_BOUNDS;
         }
         match backend.file_replace_w16(&src, &dst) {
+            Ok(()) => {
+                self.last_os_error = 0;
+                0
+            }
+            Err(err) => self.os_fail(err),
+        }
+    }
+
+    /// PLAN-1147 T-07 (ruling 3): publish `src` onto `dst`.
+    /// `mode` 0 = overwrite (atomic replace), 1 = fail-if-exists (atomic
+    /// no-clobber commit). The source MUST be a staging file next to the
+    /// target: publishing across directories is refused (-7), which is what
+    /// keeps the commit atomic on one filesystem.
+    #[allow(clippy::too_many_arguments)]
+    fn op_file_publish_w16(
+        &mut self,
+        backend: &mut dyn PlatformIoBackend,
+        s_region: i32,
+        s_off: i32,
+        s_len: i32,
+        d_region: i32,
+        d_off: i32,
+        d_len: i32,
+        mode: i32,
+    ) -> i32 {
+        if !(0..=1).contains(&mode) {
+            return ERR_INVALID_VALUE;
+        }
+        let Ok(src) = self.units_from_region(s_region, s_off, s_len, true) else {
+            return ERR_INVALID_BOUNDS;
+        };
+        let Ok(dst) = self.units_from_region(d_region, d_off, d_len, true) else {
+            return ERR_INVALID_BOUNDS;
+        };
+        if !self.check_path_units(&src) || !self.check_path_units(&dst) {
+            return ERR_INVALID_BOUNDS;
+        }
+        // Same-directory staging: compare the parent directories textually
+        // (case-insensitively on Windows, where both spellings are /-free
+        // here). A relative/absolute mix is refused, not guessed.
+        let parent = |units: &[u16]| -> Option<String> {
+            let mut cut = None;
+            for (i, unit) in units.iter().enumerate() {
+                if *unit == 0 {
+                    break;
+                }
+                if *unit == 92u16 || *unit == u16::from(b'/') {
+                    cut = Some(i);
+                }
+            }
+            cut.map(|i| String::from_utf16_lossy(&units[..i]).to_lowercase())
+        };
+        match (parent(&src), parent(&dst)) {
+            (Some(a), Some(b)) if a == b => {}
+            _ => return ERR_INVALID_VALUE,
+        }
+        match backend.file_publish_w16(&src, &dst, mode as u32) {
             Ok(()) => {
                 self.last_os_error = 0;
                 0

@@ -1945,6 +1945,8 @@ fn platform_port_id(symbol: &str) -> Result<String, A2xReject> {
         "net.tcp_write_region" => "net.tcp_write_region",
         "net.tcp_read_into" => "net.tcp_read_into",
         "net.tcp_close" => "net.tcp_close",
+        // PLAN-1147 T-07: the publish operation.
+        "file.publish_w16" => "file.publish_w16",
         // PLAN-1147 T-06: the transfer budget.
         "transfer.begin" => "transfer.begin",
         "transfer.end" => "transfer.end",

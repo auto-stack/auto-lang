@@ -633,6 +633,39 @@ pub fn a2x_transfer_stat(what: i32) -> i32 {
     }
 }
 
+/// PLAN-1147 T-07: publish `src` onto `dst` with an explicit commit mode.
+/// Same-directory staging only; mode 1 is a hard link (atomic no-clobber
+/// commit) followed by removing the staging link, mode 0 a rename.
+pub fn a2x_file_publish_w16(sreg: i32, soff: i32, sn: i32, dreg: i32, doff: i32, dn: i32, mode: i32) -> i32 {
+    if !(0..=1).contains(&mode) {
+        return -7;
+    }
+    let (Some(src), Some(dst)) = (
+        unsafe { region_w16_to_string(sreg, soff, sn) },
+        unsafe { region_w16_to_string(dreg, doff, dn) },
+    ) else {
+        return -4;
+    };
+    if std::path::Path::new(&src).parent() != std::path::Path::new(&dst).parent() {
+        return -7;
+    }
+    if mode == 0 {
+        return match std::fs::rename(&src, &dst) {
+            Ok(()) => 0,
+            Err(_) => -8,
+        };
+    }
+    // fail-if-exists: the link creation is atomic; a pre-existing target
+    // leaves BOTH files untouched.
+    match std::fs::hard_link(&src, &dst) {
+        Ok(()) => {
+            let _ = std::fs::remove_file(&src);
+            0
+        }
+        Err(_) => -8,
+    }
+}
+
 pub fn a2x_mem_logical_len(b: i32) -> i32 {
     if b <= 0 || b as usize > PIO_BUF_SLOTS {
         return -2;

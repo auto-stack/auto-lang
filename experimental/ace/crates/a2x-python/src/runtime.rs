@@ -877,6 +877,8 @@ PORT_SPECS = {
     "net.tcp_write_region": (1, ("View", "View", "View", "View"), "int"),
     "net.tcp_read_into": (1, ("View", "View", "View", "View"), "int"),
     "net.tcp_close": (1, ("View",), "int"),
+    # PLAN-1147 T-07: publish a same-directory staging file (mode 0/1).
+    "file.publish_w16": (1, ("View", "View", "View", "View", "View", "View", "View"), "int"),
     # PLAN-1147 T-06: the transfer budget (ledger state).
     "transfer.begin": (1, ("View",), "int"),
     "transfer.end": (1, (), "int"),
@@ -1144,6 +1146,33 @@ def a2x_port_call(op_id: str, sem_ver: int, modes: tuple, dep_sha: str, *args, s
         if what not in (0, 1, 2):
             return -7
         return _RT.pio_xfer[what]
+    if op_id == "file.publish_w16":
+        import os as _os
+        import pathlib as _pl
+        sreg = a2x_i32(args[0])
+        soff = a2x_i32(args[1])
+        sn = a2x_i32(args[2])
+        dreg = a2x_i32(args[3])
+        doff = a2x_i32(args[4])
+        dn = a2x_i32(args[5])
+        mode = a2x_i32(args[6])
+        if mode not in (0, 1):
+            return -7
+        src = _region_w16_to_path(sreg, soff, sn)
+        dst = _region_w16_to_path(dreg, doff, dn)
+        if src is None or dst is None:
+            return -4
+        if _pl.Path(src).parent != _pl.Path(dst).parent:
+            return -7
+        try:
+            if mode == 0:
+                _os.replace(src, dst)
+            else:
+                _os.link(src, dst)
+                _os.unlink(src)
+            return 0
+        except OSError:
+            return -8
     if op_id == "mem.logical_len":
         b = a2x_i32(args[0])
         buf = _RT.pio_bufs.get(b)

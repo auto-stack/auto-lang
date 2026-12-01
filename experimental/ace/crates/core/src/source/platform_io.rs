@@ -52,6 +52,7 @@ const P_I32_STR_NET: &[VT] = &[VT::I32, VT::Str];
 // PLAN-973 shapes.
 const P_5I32: &[VT] = &[VT::I32, VT::I32, VT::I32, VT::I32, VT::I32];
 const P_6I32: &[VT] = &[VT::I32, VT::I32, VT::I32, VT::I32, VT::I32, VT::I32];
+const P_7I32: &[VT] = &[VT::I32; 7];
 const P_STR: &[VT] = &[VT::Str];
 const P_2STR: &[VT] = &[VT::Str, VT::Str];
 const P_STR_2I32: &[VT] = &[VT::Str, VT::I32, VT::I32];
@@ -490,6 +491,13 @@ pub const PLATFORM_SOURCE_OPS: &[PlatformSourceOp] = &[
         callee: "file_replace_w16",
         symbol: "auto.platform.file.replace_w16.v1",
         params: P_6I32,
+        result: VT::I32,
+        capability: CAP_PATH,
+    },
+    PlatformSourceOp {
+        callee: "file_publish_w16",
+        symbol: "auto.platform.file.publish_w16.v1",
+        params: P_7I32,
         result: VT::I32,
         capability: CAP_PATH,
     },
