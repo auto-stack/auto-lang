@@ -5,21 +5,21 @@ feature_name: M2 字节缓冲、流式 I/O 与文件传输
 author: [codex]
 created_at: 2026-11-27
 updated_at: 2026-12-01
-plan_revision: 1
+plan_revision: 2
 depends_on: [PLAN-1043, PLAN-1051, PLAN-1064, PLAN-1065]
 supersedes_spec_components: [docs/specs/ace-migration/m2-stdlib-io.md, docs/specs/ace-migration/m2-stdlib-network.md, docs/specs/stdlib/design/http-file-transfer.md]
 new_spec_components: [docs/specs/stdlib/design/ace-byte-stream-io.md]
 touched_goals: [GOAL-002, GOAL-003]
 affects: [stdlib, ace-migration, auto-av, auto-ac, auto-a2r]
 current_step: 0
-total_steps: 8
+total_steps: 1
 ---
 
 # [PLAN-1147] M2 字节缓冲、流式 I/O 与文件传输
 
 ## 0. 变更摘要
 
-2026-11-27 r1。用一套 Auto 字节缓冲与流式 I/O 串起真实磁盘和 TCP，在普通多文件 Auto 工程交付 HTTP/1.1 文件下载、续传、raw 与 multipart 上传。接替旧库文件传输规范列明的四条 Windows 用例。确认前保持草案。
+2026-12-01 r2。用一套 Auto 字节缓冲与流式 I/O 串起真实磁盘和 TCP，在普通多文件 Auto 工程交付 HTTP/1.1 文件下载、续传、raw 与 multipart 上传。接替旧库文件传输规范列明的四条 Windows 用例。确认前保持草案。
 
 ## 1. 目标
 
@@ -110,34 +110,45 @@ total_steps: 8
 
 ## 7. 验收标准
 
-- [ ] **AC-01 · owner_stage=work**。正式包入口上的字节缓冲与视图、端序和 varint 符合 B-01/B-02，V-01 的正反例和原 bytes 近邻通过。
-- [ ] **AC-02 · owner_stage=work**。文件和 socket 消费同一 Auto 流算法。V-02 的短读/短写/EOF/期限/取消、错句柄、资源与授权结果满足 B-03/B-04；V-05 证明有界缓冲。
-- [ ] **AC-03 · owner_stage=work**。Windows AV/AC/A2R 三端真实下载、续传、raw/multipart 上传主链及 Windows 路径对照通过，提交前失败/取消按 V-03/V-04 收口。
-- [ ] **AC-04 · owner_stage=work**。C-01 至 C-04 均有原用例到新入口和实际文件/报文结果的映射。未承接的 ABI、旧 API 和生命周期具名保留。
-- [ ] **AC-05 · owner_stage=work**。V-05/V-06 绑定同源产物，覆盖三端和适用的 A2PY、AV 多来源与原 A2C。默认来源通过真实调用链审计，Linux 保延期状态。相关旧近邻证据和冻结候选的完整组清单齐备。
-- [ ] **AC-06 · owner_stage=review**。独立复审逐条核 AC-01 至 AC-05、四个旧用例、预算、清理和 Spec 增量；重放三端有代表性的成功与失败控制，绑定冻结提交和证据身份。
-- [ ] **AC-07 · owner_stage=merge**。冻结验证通过后落主并沉淀 Spec；回链 PLAN-1068、PLAN-982 与 Linux 交接，归档并按仓规清理同一实施树和材料。
+- [ ] **AC-01 · owner_stage=work**。缓冲与视图是运行期保证（裁定 2）：不透明缓冲句柄加受检区间，有可批量写入任意字节的入口。释放、复用或换代后，旧区间访问具名失败且零修改；覆盖越界、错实例、重复释放，以及含 NUL 和无效 UTF-8 的 64 KiB 数据。端序与 varint 符合 B-02。V-01。
+- [ ] **AC-02 · owner_stage=work**。流状态可区分暂未就绪、超时、取消、I/O 错误和不支持（裁定 5）；发布前取消保住目标并清理 staging，发布成功后的迟到取消按已提交处理。V-02。
+- [ ] **AC-03 · owner_stage=work**。AC 能力接线（裁定 4）：显式能力经 `MnDriver::build_checked` 传到 lowering。同一普通工程在授权后文件往返成功，缺授权时拒绝且无文件副作用。V-02a。
+- [ ] **AC-04 · owner_stage=work**。传输预算（裁定 1）：新增显式授权、按传输实例计费的 I/O 路径，平台层分别约束文件与网络 I/O，Auto 层算有效载荷。每笔默认 16 MiB、单次 ≤64 KiB、最多两个载荷块。三端真实 12 MiB 通过，低限额具名拒绝，旧入口仍在 1 MiB 拒绝。V-05。
+- [ ] **AC-05 · owner_stage=work**。原子发布（裁定 3）：新增发布操作，区分 `fail-if-exists` 与 `overwrite`，沿用 `replace` 签名，两种模式都从目标同目录的 staging 提交。并发同目标的 `fail-if-exists` 至多一个成功，已有目标内容完整，失败方清理 staging。V-04。
+- [ ] **AC-06 · owner_stage=work**。Windows AV/AC/A2R 三端真实下载、续传、raw/multipart 上传主链，C-01 至 C-04 有原用例到新入口和实际文件/报文结果的映射；A2PY 跑代表用例。Linux 记具名 `NOT_RUN`。V-03、V-06。
+- [ ] **AC-07 · owner_stage=review**。独立复审逐条核 AC-01 至 AC-06，重放三端代表性的成功与失败控制，绑定冻结提交和证据身份。
+- [ ] **AC-08 · owner_stage=merge**。冻结验证通过后落主并沉淀 Spec，回链 PLAN-1068、PLAN-982 与 Linux 交接，归档并清理。
 
 ## 8. 执行步骤
 
-确认后从 T-01 开始。当前 harness 若提供原生 TODO，先登记以下任务 ID。实际证据写入任务及 §9，独立复审和归档各自计步。
+确认后从第一个未勾选的任务开始。当前 harness 若提供原生 TODO，先登记以下任务 ID。r2 的执行顺序：AC 能力接线与文件正反控、内存缓冲、取消探针并行推进；然后 TCP 端口、传输预算、原子发布；再用最小同源工程证明磁盘与回环闭合；最后做下载、续传、上传与规模档。接缝若要求改变全局授权模型或 MIR/ABI 所有权合同，在该点单独评审后停下。
 
-- [ ] T-01 核定正式入口与平台接缝
-  - `owner_stage=work`。在计划工作树重验基线和 1043/1051/1064/1065。写最短跨端路径与局部预算实证，确定所需端口、错误表、路径身份、取消和提交流程。记录 AC-01/02/05 的入场证据、适用矩阵及任何必须交回的阻断。依据 §5 停止条件放行 T-02/03。
-- [ ] T-02 实现纯 Auto 字节缓冲与流算法
-  - `owner_stage=work`，依赖 T-01。落正式装配、内存流、端序、varint、read-exact/write-all/copy，做 V-01 和 V-02 内存负控。对应 AC-01/02、SD-01。
-- [ ] T-03 接入文件与 socket 薄原语
-  - `owner_stage=work`，依赖 T-01/02。复用平台操作及同源句柄台账；打通普通工程三端及适用端口来源。真实文件和 TCP 重放 V-02，核既有操作限制与取消、失败后资源清理。对应 AC-02/05、SD-02。
-- [ ] T-04 实现 Auto HTTP 文件事务与兼容入口
-  - `owner_stage=work`，依赖 T-02/03。交 HTTP 报文、raw/multipart、续传和原子提交，经公共模块接入 C-01 至 C-04。拟新增 `examples/stdlib/file-transfer/` 作为真实客户端工程，由 conformance 直接复用源码并提供独立回环对端。对应 AC-03/04、SD-03/04。
-- [ ] T-05 接替旧用例并验证有界传输
-  - `owner_stage=work`，依赖 T-04。执行 V-03 至 V-05，覆盖真实 Windows 路径、磁盘结果、回环上传、断点续传与错误分态；保存逐端原用例映射和规模高水位。对应 AC-02 至 AC-05。
-- [ ] T-06 复验后端来源与交付矩阵
-  - `owner_stage=work`，依赖 T-03/05。完成 V-06，重放受影响近邻，按真实改动选定完整职责组与必要消费者组供 T-08 执行。记录每个适用端口和构建/运行结果，整理拟沉淀的规范差量与交接。对应 AC-05。
-- [ ] T-07 独立复审
-  - `owner_stage=review`，依赖 T-06。基于同一工作树与冻结提交重验 AC-06，记录判定和具名差额，完成实际 Spec 影响对账。
-- [ ] T-08 合并、沉淀与清理
-  - `owner_stage=merge`，依赖 T-07。运行冻结候选门，落主、核对规范与交接、归档和清理材料。移除工作树前执行 `wt-guard.ps1`。对应 AC-07。
+测试安排：保留 10 秒门。先在空闲机器复测；按后端复用身份固定、可核验的 A2X 装配，把纯 I/O 语义检查留在快速组；确需真实 `rustc`/Python 的产品用例接入现有 `ace-toolchain` 显式组，保留真正的冷启动证据。
+
+- [x] T-01 核定正式入口与平台接缝
+  - `owner_stage=work`，r1 完成。探针 `experimental/ace/crates/av/tests/cases/io_seam_1147.rs`（`0d938f3216`），阶段矩阵与五项停止条件见 §9。未决：四个 A2R 用例 9.2–10.2s、取消未探测，由 T-03、T-04 接手。
+- [ ] T-02 传递 AC 显式能力
+  - `owner_stage=work`。给 `MnDriver::build_checked` 增加能力入口（`native/src/driver.rs`），把能力传到 lowering 与执行期授权；用同一普通工程做文件往返正控与缺授权反控（无文件副作用）。AC-03。
+- [ ] T-03 实现缓冲、受检区间与批量写入
+  - `owner_stage=work`，依赖 T-01。不透明缓冲句柄、游标、端序与 varint、批量写入入口；换代后旧区间具名失败。V-01，含 64 KiB NUL 与无效 UTF-8。同时把 A2R/A2PY 探针的装配成本降到 10 秒门内或转入 `ace-toolchain`。AC-01。
+- [ ] T-04 取消与超时探针
+  - `owner_stage=work`，依赖 T-01。先用可控等待的探针查清单调时钟、取消信号与等待接口可复用到哪一步，产出决策记录；再决定是否追加平台操作。验收口径按 AC-02。实现流协定与 `copy`。AC-02。
+- [ ] T-05 交付各后端 TCP
+  - `owner_stage=work`，依赖 T-02。把现有 AC TCP 能力接入普通工程；补 A2R、A2PY 端口。AV 先交阶段证据。AC-06。
+- [ ] T-06 实现按传输计费的预算路径
+  - `owner_stage=work`，依赖 T-02、T-05。显式授权的传输实例计数器接进四端实际平台端口；旧入口 1 MiB 不变。V-05 的 12 MiB 与低限额正反控。AC-04。
+- [ ] T-07 实现原子发布
+  - `owner_stage=work`，依赖 T-02。新增发布操作与 `std.file` 包装；并发同目标 `fail-if-exists` 用例。AC-05。
+- [ ] T-08 闭合最小同源工程
+  - `owner_stage=work`，依赖 T-03…T-07。一个普通多文件工程经同一正式包入口在三端完成缓冲 → 文件 → TCP → 关闭的往返，磁盘与回环数据由独立对端核对。AC-02…AC-05。
+- [ ] T-09 实现 HTTP 文件事务与兼容入口
+  - `owner_stage=work`，依赖 T-08。HTTP 报文、raw/multipart、续传、原子提交，`download`/`download_resume`/`upload`/同步 `transfer` 入口；`examples/stdlib/file-transfer/` 作为真实客户端工程。V-03、V-04，规模档进 `::performance::`。AC-06。
+- [ ] T-10 接替旧用例并定稿交付矩阵
+  - `owner_stage=work`，依赖 T-09。C-01 至 C-04 的映射，V-06 来源审计，回放 `bstr_1064`、`stdlib_sys_973`、`net_974` 与 `io_seam_1147`，把真实 `rustc`/Python 产品用例接入 `ace-toolchain`，整理 SD-01…SD-04 差量。AC-06。
+- [ ] T-11 独立复审
+  - `owner_stage=review`，依赖 T-10。AC-07。
+- [ ] T-12 合并、沉淀与清理
+  - `owner_stage=merge`，依赖 T-11。运行冻结候选门，落主、核对规范与交接、归档和清理材料。移除工作树前执行 `wt-guard.ps1`。AC-08。
 
 ## 9. 复审记录
 
@@ -183,7 +194,25 @@ total_steps: 8
 
 `stage: goal | plan_id: PLAN-1147 | plan_revision: r1 | round: 1 | from: drafting | to: executing | status: executing | outcome: pass | worktree: D:/autostack/.wt/lang-1147/auto-lang | commit: 2aef5b188f | next: work`
 
+### r2 修订记录（2026-12-01，用户裁决）
+
+- 裁定 1 预算：新增显式授权、按传输实例计费的 I/O 路径，旧入口保留 1 MiB。默认载荷上限 16 MiB、单次 ≤64 KiB、最多两个载荷块；平台层分别约束文件与网络 I/O，Auto 层按协议算有效载荷。附加计数器必须接进实际平台端口。
+- 裁定 2 缓冲：首版用不透明缓冲句柄和受检区间，加批量写入入口。B-01 明确为运行期保证；语言级静态生命周期另行设计。
+- 裁定 3 发布：新增发布操作，区分 `fail-if-exists` 与 `overwrite`，沿用 `replace` 签名，都从目标同目录的 staging 提交。加并发同目标用例。
+- 裁定 4 后端：先把显式能力经 `MnDriver::build_checked` 传到 lowering 并验证执行期授权边界，再把 AC TCP 接入普通工程，补 A2R、A2PY 端口。保留三端验收和 A2PY 代表用例。
+- 裁定 5 取消：保留 B-03，先补可控等待探针再决定是否追加平台操作。
+- 验收保留 Windows AV/AC/A2R 三端与 A2PY 代表用例；10 秒门保留。
+
+2026-12-01，stage=new，PLAN-1147 r2，outcome=pass，next=work / T-02。
+
+`stage: new | PLAN-1147 | revision: 2 | outcome: pass | changed: AC-01…AC-08、T-01…T-12 重排，§10 五项裁决写入合同 | authorization: 用户 2026-12-01 裁决，保留三端验收与 A2PY 代表用例 |
+`stage: goal | plan_id: PLAN-1147 | plan_revision: r2 | round: 2 | from: work | to: executing | status: executing | outcome: pass | worktree: D:/autostack/.wt/lang-1147/auto-lang | commit: 0d938f3216 | next: work`
+
 ## 10. 待澄清事项
+
+r2 无待裁定项。若接缝要求改变全局授权模型或 MIR/ABI 所有权合同，在该点单独评审后交回。
+
+### r1 交回的裁定（已由上述裁决回答，留作历史）
 
 ### 2026-12-01 T-01 交回的范围裁定（阻塞 T-02 及之后）
 
