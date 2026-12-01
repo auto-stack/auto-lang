@@ -1,6 +1,6 @@
 # auto-ac 原生实例状态（`ac.state/1` 状态根车道）
 
-> Status: active（2026-11-30 PLAN-1165 交付，Design 65）。一份 AC 机器模块在**同一进程内**服务
+> Status: active（2026-11-30 PLAN-1165 交付，Design 65；2026-12-01 PLAN-1172 增补 §9 宿主区、挂起与重放）。一份 AC 机器模块在**同一进程内**服务
 > 多个实例：每实例一块宿主分配、模块布局的**状态根**；`model` 字段（标量、`str`、已声明 record）
 > 在根内按实例持久化，可读、可写、可覆盖、可释放；失败调用返回具名状态、根停在上一次提交，
 > 不结束宿主进程。本文只记录已实现且有探针/宿主套件绑定的契约；§8 列明未交项。
@@ -135,3 +135,70 @@ Win64 整数槽同形，state + 7 字）。`Tick` 由宿主泵派发（`.Tick` +
 - 单源两实例无法制造"仅一个 init 失败"：缺按实例的故障注入通道，宿主用例只能见证两个实例同时停用
   （D-1165-04）。
 - delay-import 表的符号解析无 fixture/负控；解析按 PE32+/8 字节 INT，VA-based 表 fail-closed（D-1165-05）。
+
+## 9. 宿主区、挂起与重放（PLAN-1172，Design 67 §5 B 层）
+
+### 9.1 根内宿主区（模块私有布局，不进回执）
+
+仅含宿主表的模块在描述符表之后追加：`host { table: i64, flags: u32, seq: u32 }`（16B）与列表快照区
+（每个列表 cell 24B：`Cell` 像 + 根内偏移）。`open` 把宿主区清零（世代之初恒未绑定）并清空快照槽；
+`release` 全部清零。**lowering 取宿主区偏移只经构建上下文**（整模块布局），不得按函数单元布局推导
+——单元只含一个函数，其队列容量及其后一切偏移都可能与模块不同。
+
+### 9.2 绑定
+
+`acmod.host.bind.v1 (state, table:i64) -> i32`：核 `abi == 1`、`count == 27`、`call != null`（否则 `-1108`），
+每实例一次（再次绑定 `-1112`），把表指针写进根。宿主在调用 `bind` **之前**完成目录核对：
+回执每个 `host_services[i]` 必须可提供、签名相等、能力在宿主授予集内（`ac.host.service-missing`／
+`ac.host.signature`／`ac.host.unauthorized`），失败即不调任何 handler。未绑定调用 `-1101`。
+
+### 9.3 挂起与重放
+
+**不做帧挂起。** 每次服务调用取本次尝试内递增的 `seq`（入口调用开头清零）并经表发出；表答 `1`
+（PENDING）时函数置根标志 `flags.bit1` 并走"挂起出口"——有状态通道的帧复用状态失败块、状态字 `1`，
+无状态通道的帧走零值返回块（同一套出口清扫）。调用方在每次调用**可挂起的被调方**之后检查该标志
+（挂起能力按调用图闭包计算；闭包同时收录导出符号与链接名 `fn:<name>` 两种形式）。入口包装见体
+状态 `1` 即回滚并返回 `1`。宿主保留载荷，结果就绪后**从入口重放**同一派发：重放中 `seq` 命中日志
+的调用不再执行，直到跑完提交。⇒ 外部副作用恰一次、状态写入恰一次；未完成的尝试零状态写入、零帧发布。
+
+| 入口状态 | 含义 |
+|---|---|
+| `0` | 提交 |
+| `1` | 挂起：已回滚，宿主须重放 |
+| `<0` | 失败：已回滚（既有） |
+
+宿主状态字（负值经状态失败块回滚后原样成为入口状态；`-1100` 段与既有空间不重叠）：
+`-1101` unbound、`-1102` unsupported-service、`-1103` denied、`-1104` reentry、`-1105` deadline、
+`-1106` cancelled、`-1107` host-failure、`-1108` frame、`-1109` budget、`-1110` journal-mismatch、
+`-1111` attempt-limit、`-1112` already-bound。
+
+### 9.4 可挂起入口的事务扩展
+
+对"可达挂起点"的入口，包装把列表与 storage 纳入事务（其余入口行为与成本不变）：
+
+1. **列表快照先于文本 epoch 开启**（`mn_coll_epoch_lists_begin`）：快照克隆的文本因此早于 epoch 的
+   start id，回滚清扫不会释放将被写回的东西。克隆失败则整体释放、不开任何东西。
+2. `ac_rt_epoch_begin` → `mn_coll_storage_begin`（仅当模块链接了集合运行时）。
+3. 成功：`ac_rt_epoch_commit` → `mn_coll_epoch_lists_commit`（释放快照与退役引用）→
+   `mn_coll_storage_commit`（把暂存写入按序落地；失败**直接返回状态**，根已提交，不做任何还原）。
+4. 失败／挂起：`ac_rt_epoch_rollback` → `mn_coll_epoch_lists_rollback`（cell 字节已还原，逐 cell 释放
+   现持节点、写回快照、释放退役引用；无开启的快照时为空操作）→ `mn_coll_storage_rollback`（只清暂存，
+   新值由清扫释放）。
+5. `GlobalSet` 列表臂改调 `mn_coll_drop_deferred`：快照开启时对旧节点 `retain` 后入退役表再清 cell
+   （净效果：退役表持一个引用），提交与回滚各释放恰一次；退役表满或 `retain` 失败时
+   `ac_rt_epoch_poison()`（提交拒绝、入口回滚），不再静默退化。
+6. `storage.set` 在暂存开启时只记 `(key, value 克隆)`，`storage.get` 先查暂存；同一 attempt 内被替换的
+   暂存值立即释放（epoch 内走延迟队列）。
+7. `ac_rt_epoch_rollback` 补释放"进入 epoch 之前分配、attempt 内被延迟丢弃、且还原后的 cell 不再拥有"
+   的缓冲（D-1097-20 的泄漏面）。
+
+### 9.5 具名限制
+
+- L1 重放重算挂起点之前的纯计算；对状态 cell 的读会读到交错派发提交后的新值（AV 保留帧内局部值）。
+- L2 `time.now-sec` 不入日志，重放重读。
+- L3 重放走到与日志不符的调用（服务或实参不同）→ `ac.host.journal-mismatch`，回滚。
+- L7 `GlobalTake` 之后回滚使运行时 `invalid` 计数上升（查找落空，无二次释放）。
+- L8 两个根 cell 共享同一列表节点时，回滚后各持快照克隆，别名关系丢失（无重复释放）。
+- L9 storage 提交失败时根已提交、暂存只落地了一部分；宿主文案需与"回滚"区分（T-06 复核项）。
+- L10 单源 `node` 一旦 model 含列表 cell，front door 翻成 `Auto` profile，`storage`/`Http`/`json`
+  原语不再被接纳（既有行为，`widget` 节点经包车道不受影响）。
