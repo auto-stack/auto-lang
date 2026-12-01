@@ -651,6 +651,12 @@ fn load_source(pg List<int>, path Str, id int, src List<List<int>>, ast List<Lis
             rows = paged_new()
             let error = source_rows(pg, projected, id, rows, firsts, nullable)
             if (error.len() > 0) { return error }
+            // The projected bytes are what the rows describe: their spans are
+            // offsets into the projection, not into the raw page. Carrying the
+            // raw page here made every later rewrite (the instance pass, the
+            // compile-time expansion) overwrite the projection with source
+            // that still held the cut item.
+            page = projected
         }
     }
     if (!append_source(page, rows, src, ast, bases, roots)) { return "ERROR resource.source\n" }
