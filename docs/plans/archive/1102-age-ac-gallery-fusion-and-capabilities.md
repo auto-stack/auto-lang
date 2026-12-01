@@ -7,7 +7,7 @@ author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-12-02
 plan_revision: 3
-current_step: 4
+current_step: 5
 total_steps: 5
 depends_on: [PLAN-1097, PLAN-1075, PLAN-1099, PLAN-981, PLAN-978, PLAN-1078]
 supersedes_spec_components: [docs/specs/ace-migration/m2-age.md]
@@ -88,7 +88,7 @@ T-02/T-03 的区分性检查沿用 AC-02。原 MAP/ASSET 构造由已绑定机�
 - [x] **T-02｜work｜接通正式入口（AC-02）**。在 §2 所列项目复用现有宿主、资源与执行链，必要的共享改动归实际 provider，保独立预期和错误语义。
 - [x] **T-03｜work｜跑实际行为与负控（AC-02）**。原入口、差异负控及同源 Case 通过，受影响组已定向复验。完整固定组以同一冻结版本留作合入门。
 - [x] **T-04｜review｜独立复审（AC-03）**。原产品证据保持，AV 编译过程修复的定向复审通过。
-- [ ] **T-05｜merge｜正式交付（AC-04）**。合入、沉淀、发布具名收据，归档及清理。
+- [x] **T-05｜merge｜正式交付（AC-04）**。三仓落地、规范 §16、六具名收据、归档和守卫清理均已验证。
 
 ### T-01 来源与验收对账（2026-11-30，部分完成）
 
@@ -524,6 +524,12 @@ Windows native x64。共同来源是 1097 W2、978 SDK 和 §8 四个已交的 A
 原 HOLD 交给其既有 owner。AG018 D-02 与 AG021 D-02 的真实 OS 输入仍以各原协议验收，AutoUI/034 HOLD① 的三项像素以可出像素设备重放。四扩展冷包正反结果 `21229e498796d99f2d7335254454ba665eeaf5910bdb1a6dbe2715c6c50be931`。本收据包含各能力窗口、GPU、素材与机器状态的已验证边界。
 
 2026-12-02 stage: merge | plan_id: PLAN-1102 | plan_revision: r3 | checkpoint: archived | completion_kind: delivered | archive_path: `docs/plans/archive/1102-age-ac-gallery-fusion-and-capabilities.md` | next: guarded cleanup。已在实际归档位置对账规范回链、计划相对链接和六个正式交接接口。T-05 的清理与最终计数仍待登记。
+
+收尾路径对账。专属组 `D:/autostack/.wt/lang-1102` 的 `auto-lang`、`auto-ui`、`age-examples`、`auto-down` 四树分别在 `wt-guard` clean 且 HEAD 已落地后移除。删除 286647 文件、25886399228 逻辑字节，含所有专属 target、SDK 副本及本地中间物，未搬往其它缓存。三条已合入分支及空组目录已移除。原路径和数量收据 SHA256 `cd5e06462be9be09d35bb020e6741a4e214eb5e44d1d33f9b510fe3b546f98ae`。实际执行的仓外 A/B、联编、探针、发布 ZIP、副本和报告目录都在独占 `D:/autostack/plan-artifacts/plan-1102` 下。根与已知系统临时路径对账未发现本计划另存的目录。该暂存树经守卫 clean，待删 32815 文件、4830106377 逻辑字节。所需收据已经折叠进本计划，无本计划的具名持有。
+
+2026-12-02 stage: merge | plan_id: PLAN-1102 | plan_revision: r3 | checkpoint: cleaned | completion_kind: delivered | outcome: pass | archive_commit_before_cleanup: `7b1d37b35660b5350fe7cde6793cd1d45274b1d9` | next: done。于 07:46:42+08:00 用已核绝对路径清理 `D:/autostack/plan-artifacts/plan-1102`，守卫 clean、退出 0、随后 `Test-Path` 为 false。实际整树 32815 文件、4830106377 逻辑字节。官方 `plan-artifacts/.retention/policy.json` 记录 `deleted-at-merge`，无持有。四个专属工作树、三个分支、组目录及暂存目录已不存在。交接支持范围见 §16，固定组仍保留 59 个已归因基线失败及 Windows 排除；此次严格 AV 门无残留、无新增失败。
+
+2026-12-02 stage: goal | plan_id: PLAN-1102 | plan_revision: r3 | round: 54（续跑） | from: merge | to: done | status: archived | outcome: pass | delivery: `1ee0408220`／`920cc555ef`／`ae5a3682cb` | next: done。
 
 ## 10. 待澄清事项
 
