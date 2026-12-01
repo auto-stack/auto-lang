@@ -999,7 +999,17 @@ impl MnDriver {
                 ));
             }
         }
-        let build = self.build_arm(arm, checked, entry, workdir, trace_lib, None, snapshot, obs)?;
+        let build = self.build_arm(
+            arm,
+            checked,
+            entry,
+            workdir,
+            trace_lib,
+            None,
+            snapshot,
+            &[],
+            obs,
+        )?;
         let run = obs.span("run", |o| {
             o.counter("run_invocations", 1);
             link_driver::run_pe(
@@ -1034,6 +1044,7 @@ impl MnDriver {
         trace_lib: Option<&Path>,
         support_override: Option<&Path>,
         snapshot: u64,
+        grants: &[String],
         obs: &mut Obs,
     ) -> Result<MnBuild, MnError> {
         // PLAN-964: the Numeric lane also links the text runtime — FStr
@@ -1054,7 +1065,7 @@ impl MnDriver {
         };
 
         // ---- HIR → MIR (798 public adapter) + verify ---------------------
-        let module = obs.span("mir_lower", |o| {
+        let mut module = obs.span("mir_lower", |o| {
             let r = match arm {
                 Arm::Scalar => ace_lowering::lower_checked(checked, entry, snapshot),
                 Arm::Data => ace_lowering::lower_checked_data(checked, entry, snapshot),
@@ -1077,6 +1088,29 @@ impl MnDriver {
                 }
             })
         })?;
+        // PLAN-1147 T-02: the AUTHORIZATION boundary of the ordinary native
+        // lane (the closures-family arms — an ordinary package project lowers
+        // through `Arm::Numeric`). Every platform import the checked program
+        // lowers to must be covered by an explicit caller grant; a missing one
+        // is the named `host.unauthorized` rejection BEFORE any unit is
+        // lowered, admitted, emitted, linked or run (no PE exists, so no
+        // file/memory/process side effect can). Only the GRANTED-AND-NEEDED
+        // capabilities ride on (an unused grant never enters the MIR): they
+        // join the module capability list here and the per-function units
+        // below, so MIR admission (`platform_io::validate_import`) re-checks
+        // every platform import against them. No grants = the default: the
+        // check stays where it was (MIR admission, exact T-01 diagnostic).
+        let capability_lane = matches!(arm, Arm::Numeric | Arm::Language) && !grants.is_empty();
+        let granted_caps: Vec<String> = if capability_lane {
+            authorize_platform_imports(&module, grants)?
+        } else {
+            Vec::new()
+        };
+        for cap in &granted_caps {
+            if !module.capabilities.iter().any(|c| c == cap) {
+                module.capabilities.push(cap.clone());
+            }
+        }
         // PLAN-964: a Numeric module that exercises the CLOSURE surface
         // (create/indirect-call/env instructions) routes through the
         // closures lane — the collections runtime + closures emitter own
@@ -1088,8 +1122,17 @@ impl MnDriver {
                 || closures::module_has_container_instructions(&module))
         {
             let units = if arm == Arm::Language {
-                let caps = ace_lowering::hir_adapter::base_capabilities(checked);
+                let mut caps = ace_lowering::hir_adapter::base_capabilities(checked);
+                caps.extend(granted_caps.iter().cloned());
                 closures::units_from_checked_with(checked, snapshot, &caps, true)?
+            } else if capability_lane {
+                // PLAN-1147 T-02: the ordinary project's per-function units
+                // carry the whole module's base capabilities plus the
+                // granted-and-needed platform capabilities, so MIR admission
+                // (`platform_io::validate_import`) sees them on every unit.
+                let mut caps = ace_lowering::hir_adapter::base_capabilities(checked);
+                caps.extend(granted_caps.iter().cloned());
+                closures::units_from_checked_with(checked, snapshot, &caps, false)?
             } else {
                 closures::units_from_checked(checked, snapshot)?
             };
@@ -1748,6 +1791,39 @@ impl MnDriver {
         support_override: Option<&Path>,
         snapshot: u64,
     ) -> Result<MnBuild, MnError> {
+        self.build_checked_with_capabilities(
+            checked,
+            entry,
+            workdir,
+            trace_lib,
+            support_override,
+            snapshot,
+            &[],
+        )
+    }
+
+    /// PLAN-1147 T-02: [`Self::build_checked`] with the caller's EXPLICIT
+    /// platform capabilities (`platform.file`, `platform.mem`, ... — the
+    /// console lane's grant spelling). On the closures-family arms every
+    /// platform import of the checked program lowers to must be covered by a
+    /// grant or the build stops at `host.unauthorized` before anything is
+    /// emitted; the granted-and-needed capabilities then ride the module and
+    /// its units into MIR admission (`platform_io::validate_import`).
+    /// Additive: with an empty list this IS `build_checked` (same rejection
+    /// as before). Authorizing capabilities does not by itself make the
+    /// closures native lane EMIT a `PlatformCall` (its instruction whitelist
+    /// carries none) — see PLAN-1147 T-02.
+    #[allow(clippy::too_many_arguments)]
+    pub fn build_checked_with_capabilities(
+        &mut self,
+        checked: &ace_core::verify::CheckedModule,
+        entry: &str,
+        workdir: &Path,
+        trace_lib: Option<&Path>,
+        support_override: Option<&Path>,
+        snapshot: u64,
+        capabilities: &[String],
+    ) -> Result<MnBuild, MnError> {
         let mut obs = Obs::default();
         let arm = arm_of_domain(checked.bundle().domain).ok_or_else(|| {
             MnError::Unsupported(
@@ -1766,9 +1842,41 @@ impl MnDriver {
             trace_lib,
             support_override,
             snapshot,
+            capabilities,
             &mut obs,
         )
     }
+}
+
+/// PLAN-1147 T-02: the ordinary native lane's authorization check. Returns
+/// the granted capabilities the lowered module actually needs (its platform
+/// imports' capability keys, in first-use order, deduplicated). A platform
+/// import whose capability is not granted is `host.unauthorized` — the code
+/// the MIR admission uses — naming the first unauthorized symbol.
+fn authorize_platform_imports(
+    module: &MirModule,
+    grants: &[String],
+) -> Result<Vec<String>, MnError> {
+    let mut needed: Vec<String> = Vec::new();
+    for h in &module.host_imports {
+        let Some(spec) = ace_av_core::platform_io::lookup_symbol(&h.symbol) else {
+            continue;
+        };
+        if needed.iter().any(|c| c == spec.capability) {
+            continue;
+        }
+        if !grants.iter().any(|g| g == spec.capability) {
+            return Err(MnError::Unsupported(
+                "host.unauthorized",
+                format!(
+                    "platform capability `{}` (for `{}`) is not granted",
+                    spec.capability, h.symbol
+                ),
+            ));
+        }
+        needed.push(spec.capability.to_string());
+    }
+    Ok(needed)
 }
 
 /// The committed products of one mn build: the exe, its link receipt and
@@ -1801,6 +1909,96 @@ fn sha256_hex(bytes: &[u8]) -> String {
     let mut h = Sha256::new();
     h.update(bytes);
     format!("{:x}", h.finalize())
+}
+
+#[cfg(test)]
+mod plan1147_capability_tests {
+    use super::*;
+    use ace_av_core::mir::OwnerScope;
+
+    /// A module whose host imports are exactly the platform ops the T-02
+    /// ordinary-project probe uses (file open/write, mem alloc) plus one
+    /// non-platform console import that the authorization ignores.
+    fn module() -> MirModule {
+        let mut m = MirModule::new_collections(OwnerScope {
+            schema: "test".into(),
+            module: "p1147".into(),
+        });
+        for symbol in [
+            "auto.platform.file.open_w16.v1",
+            "auto.platform.file.write_some.v1",
+            "auto.platform.file.open_w16.v1",
+            "auto.platform.mem.alloc.v1",
+        ] {
+            let spec = ace_av_core::platform_io::lookup_symbol(symbol).expect("platform symbol");
+            m.host_imports.push(ace_av_core::mir::MirHostImport {
+                category: spec.category.to_string(),
+                symbol: symbol.to_string(),
+                sig: 0,
+                capability: spec.capability.to_string(),
+                max_call_bytes: spec.max_call_bytes,
+            });
+        }
+        m
+    }
+
+    fn grants(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn plan1147_authorize_returns_granted_and_needed_in_first_use_order() {
+        let got = authorize_platform_imports(
+            &module(),
+            &grants(&["platform.clock", "platform.mem", "platform.file"]),
+        )
+        .expect("fully granted");
+        // Deduplicated, first-use order, and the UNUSED `platform.clock`
+        // grant never enters the MIR.
+        assert_eq!(got, grants(&["platform.file", "platform.mem"]));
+    }
+
+    #[test]
+    fn plan1147_authorize_partial_grant_is_unauthorized_naming_the_symbol() {
+        // The file ops are granted; the later mem op is not -> refused.
+        let err = authorize_platform_imports(&module(), &grants(&["platform.file"])).unwrap_err();
+        assert!(
+            matches!(&err, MnError::Unsupported(code, m)
+                if *code == "host.unauthorized"
+                    && m.contains("platform.mem") && m.contains("auto.platform.mem.alloc.v1")),
+            "{err:?}"
+        );
+        // The first file op is not granted -> refused on the FIRST op.
+        let err = authorize_platform_imports(&module(), &grants(&["platform.mem"])).unwrap_err();
+        assert!(
+            matches!(&err, MnError::Unsupported(code, m)
+                if *code == "host.unauthorized"
+                    && m.contains("platform.file") && m.contains("auto.platform.file.open_w16.v1")),
+            "{err:?}"
+        );
+    }
+
+    #[test]
+    fn plan1147_authorize_grantless_platform_module_is_unauthorized() {
+        let err = authorize_platform_imports(&module(), &[]).unwrap_err();
+        assert!(matches!(&err, MnError::Unsupported(code, _) if *code == "host.unauthorized"));
+    }
+
+    #[test]
+    fn plan1147_authorize_module_without_platform_imports_needs_nothing() {
+        let m = MirModule::new_collections(OwnerScope {
+            schema: "test".into(),
+            module: "p1147".into(),
+        });
+        assert_eq!(
+            authorize_platform_imports(&m, &[]).unwrap(),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            authorize_platform_imports(&m, &grants(&["platform.file"])).unwrap(),
+            Vec::<String>::new()
+        );
+    }
 }
 
 #[cfg(test)]
