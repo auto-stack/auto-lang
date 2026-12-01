@@ -1,0 +1,444 @@
+use std.text.char_code_at
+use std.bytes.decode_utf8
+use std.httpfile.download_to_staging
+use std.httpfile.resume_into_staging
+use std.httpfile.upload_file
+use std.httpfile.copy_prefix
+use std.httpfile.err_class
+use std.httpfile.receipt_finish
+use std.httpfile.ERR_NOT_PARTIAL
+use std.sysplat_win.pf_open
+use std.sysplat_win.pf_size32
+use std.sysplat_win.pf_close
+use std.sysplat_win.pf_delete
+use std.sysplat_win.pf_publish
+use std.sysplat_win.OPEN_READ
+
+// ACE system library — HTTP file transfer compatibility entries (PLAN-1147
+// T-09, C-01..C-04).
+//
+// The legacy surface took a URL (`http://host[:port]/path`), so these entries
+// own the URL split and the request bytes; every transaction itself is the
+// one in `std.httpfile`, so the same source runs on AV, A2R and A2PY and the
+// staging/publish commit rule is shared.
+//
+// Derived `Str` slices only stay valid while their parent lives on this face,
+// so the URL is walked once per request: host bytes and the request go into
+// lists, and the host `Str` is decoded last, immediately before the call.
+// URLs are ASCII; the host is the 1..256 bytes after `http://`.
+//
+// Receipt (eight little-endian u32, 0 = none), shared with std.httpfile:
+//   0 status, 4 bytes moved, 8 total, 12 error class, 16 done,
+//   20 request head bytes, 24 response head bytes, 28 response body bytes.
+
+// ---- scalar helpers ------------------------------------------------------
+
+// The scalar at `i`, or -1 past the end. ASCII URLs: the code is the byte.
+fn at_char(s Str, i int) int {
+    if (i < 0 || i >= s.len()) {
+        return -1
+    }
+    return char_code_at(s.clone(), i)
+}
+
+fn match_at(s Str, needle Str, at int, k int) int {
+    if (k >= needle.len()) {
+        return 1
+    }
+    if (at_char(s.clone(), at + k) != at_char(needle.clone(), k)) {
+        return 0
+    }
+    return match_at(s, needle, at, k + 1)
+}
+
+fn push_s(acc List<int>, s Str, i int) int {
+    let b = at_char(s.clone(), i)
+    if (b >= 0) {
+        acc.push(b)
+        return push_s(acc, s, i + 1)
+    }
+    return 0
+}
+
+fn push_range(acc List<int>, s Str, from int, stop int) int {
+    if (from >= stop) {
+        return 0
+    }
+    let b = at_char(s.clone(), from)
+    if (b < 0) {
+        return 0
+    }
+    acc.push(b)
+    return push_range(acc, s, from + 1, stop)
+}
+
+fn push_lit(acc List<int>, lit Str) int {
+    return push_s(acc, lit, 0)
+}
+
+fn push_crlf(acc List<int>) int {
+    acc.push(13)
+    acc.push(10)
+    return 0
+}
+
+fn push_quote(acc List<int>) int {
+    acc.push(34)
+    return 0
+}
+
+fn push_uint(acc List<int>, v int) int {
+    if (v >= 10) {
+        push_uint(acc, v / 10)
+        acc.push(48 + v % 10)
+        return 0
+    }
+    acc.push(48 + v)
+    return 0
+}
+
+fn str_or(o ?Str, d Str) Str {
+    var out = d.clone()
+    is o {
+        Some(v) -> { out = v }
+        None -> {}
+    }
+    return out
+}
+
+// ---- URL walk ------------------------------------------------------------
+
+fn scan_byte(s Str, i int, want int) int {
+    let b = at_char(s.clone(), i)
+    if (b < 0) {
+        return -1
+    }
+    if (b == want) {
+        return i
+    }
+    return scan_byte(s, i + 1, want)
+}
+
+fn scan_range(s Str, i int, stop int, want int) int {
+    if (i >= stop) {
+        return -1
+    }
+    let b = at_char(s.clone(), i)
+    if (b < 0) {
+        return -1
+    }
+    if (b == want) {
+        return i
+    }
+    return scan_range(s, i + 1, stop, want)
+}
+
+fn digit_of(b int) int {
+    if (b < 48 || b > 57) {
+        return -1
+    }
+    return b - 48
+}
+
+fn port_range(s Str, i int, stop int, acc int) int {
+    if (i >= stop) {
+        if (acc <= 0 || acc > 65535) {
+            return -1
+        }
+        return acc
+    }
+    let d = digit_of(at_char(s.clone(), i))
+    if (d < 0) {
+        return -1
+    }
+    return port_range(s, i + 1, stop, acc * 10 + d)
+}
+
+fn host_range(s Str) int {
+    let slash = scan_byte(s.clone(), 7, 47)
+    if (slash < 0) {
+        return s.len()
+    }
+    return slash
+}
+
+// `http://host[:port]/path` -> port; the host bytes go to `hostb` and the
+// method plus start line and Host header go to `req`. -1 = malformed.
+fn build_request(url Str, method Str, req List<int>, hostb List<int>) int {
+    if (url.len() < 8) {
+        return -1
+    }
+    if (match_at(url.clone(), "http://", 0, 0) != 1) {
+        return -1
+    }
+    let hp_end = host_range(url.clone())
+    let colon = scan_range(url.clone(), 7, hp_end, 58)
+    var host_end = hp_end
+    var port = 80
+    if (colon >= 0) {
+        host_end = colon
+        port = port_range(url.clone(), colon + 1, hp_end, 0)
+        if (port <= 0) {
+            return -1
+        }
+    }
+    if (host_end <= 7) {
+        return -1
+    }
+    let rs = push_range(hostb, url.clone(), 7, host_end)
+    let a = push_lit(req, method)
+    let b = push_lit(req, " ")
+    let slash = scan_byte(url.clone(), 7, 47)
+    if (slash >= 0) {
+        let c = push_range(req, url.clone(), slash, url.len())
+    } else {
+        let c = push_lit(req, "/")
+    }
+    let d = push_lit(req, " HTTP/1.1")
+    let e = push_crlf(req)
+    let f = push_lit(req, "Host: ")
+    let g = push_range(req, url.clone(), 7, hp_end)
+    let h = push_crlf(req)
+    return port
+}
+
+fn push_connection_close(req List<int>) int {
+    let a = push_lit(req, "Connection: close")
+    let b = push_crlf(req)
+    return 0
+}
+
+fn get_request(url Str, req List<int>, hostb List<int>) int {
+    let port = build_request(url, "GET", req, hostb)
+    let a = push_connection_close(req)
+    let b = push_lit(req, "Accept-Encoding: identity")
+    let c = push_crlf(req)
+    let d = push_crlf(req)
+    return port
+}
+
+fn range_request(url Str, req List<int>, hostb List<int>, offset int) int {
+    let port = build_request(url, "GET", req, hostb)
+    let a = push_lit(req, "Range: bytes=")
+    let b = push_uint(req, offset)
+    let c = push_lit(req, "-")
+    let d = push_crlf(req)
+    let e = push_connection_close(req)
+    let f = push_lit(req, "Accept-Encoding: identity")
+    let g = push_crlf(req)
+    let h = push_crlf(req)
+    return port
+}
+
+fn upload_head(url Str, req List<int>, hostb List<int>) int {
+    let port = build_request(url, "PUT", req, hostb)
+    let a = push_connection_close(req)
+    return port
+}
+
+// ---- multipart framing ---------------------------------------------------
+
+fn scan_basename(path Str, i int, last int) int {
+    if (i >= path.len()) {
+        return last
+    }
+    let b = at_char(path.clone(), i)
+    if (b == 47 || b == 92) {
+        return scan_basename(path, i + 1, i + 1)
+    }
+    return scan_basename(path, i + 1, last)
+}
+
+fn multipart_part(path Str, part List<int>) int {
+    let a = push_lit(part, "--ACE1147BND")
+    let b = push_crlf(part)
+    let c = push_lit(part, "Content-Disposition: form-data; name=")
+    let d = push_quote(part)
+    let e = push_lit(part, "file")
+    let f = push_quote(part)
+    let g = push_lit(part, "; filename=")
+    let h = push_quote(part)
+    let from = scan_basename(path.clone(), 0, 0)
+    let i = push_range(part, path.clone(), from, path.len())
+    let j = push_quote(part)
+    let k = push_crlf(part)
+    let l = push_lit(part, "Content-Type: application/octet-stream")
+    let m = push_crlf(part)
+    let n = push_crlf(part)
+    return 0
+}
+
+fn multipart_tail(tail List<int>) int {
+    let a = push_crlf(tail)
+    let b = push_lit(tail, "--ACE1147BND--")
+    let c = push_crlf(tail)
+    return 0
+}
+
+// ---- receipt reads -------------------------------------------------------
+
+fn rd32(r int, off int) int {
+    let a = mem_read_u8(r, off)
+    let b = mem_read_u8(r, off + 1)
+    let c = mem_read_u8(r, off + 2)
+    let d = mem_read_u8(r, off + 3)
+    if (a < 0 || b < 0 || c < 0 || d < 0) {
+        return -1
+    }
+    return a + b * 256 + c * 65536 + d * 16777216
+}
+
+// A parsed HTTP status dominates the class: any non-2xx answer is class 1.
+fn dl_class(rc int, receipt int) int {
+    let st = rd32(receipt, 0)
+    if (st >= 100 && st < 600) {
+        return 1
+    }
+    return err_class(rc)
+}
+
+fn file_len(path Str) int {
+    let h = pf_open(path.clone(), OPEN_READ())
+    if (h < 0) {
+        return -1
+    }
+    let n = pf_size32(h)
+    let c = pf_close(h)
+    return n
+}
+
+// ---- C-01 / C-04: the synchronous download -------------------------------
+
+fn download_into(url Str, path Str, receipt int) int {
+    let req = List<int>.new()
+    let hostb = List<int>.new()
+    let port = get_request(url.clone(), req, hostb)
+    if (port <= 0) {
+        return -1
+    }
+    let staging = path.clone() + ".part"
+    let host = str_or(decode_utf8(hostb), "")
+    if (host.len() == 0) {
+        return -1
+    }
+    let rc = download_to_staging(host, port, req, staging.clone(), receipt)
+    if (rc != 0) {
+        let d = pf_delete(staging.clone())
+        return dl_class(rc, receipt)
+    }
+    let done_ok = pf_publish(staging, path, 0)
+    if (done_ok != 0) {
+        return 4
+    }
+    return 0
+}
+
+/// C-01: `http.download(url, path) -> bool` — 2xx and published is true.
+pub fn download(url Str, path Str) bool {
+    return download_into(url, path, 0) == 0
+}
+
+/// C-04 submit: the synchronous download already reached its terminal state
+/// and wrote it into the receipt; the return value is the error class.
+pub fn transfer_download(url Str, path Str, receipt int) int {
+    let class = download_into(url, path, receipt)
+    let f = receipt_finish(receipt, class, 1)
+    return class
+}
+
+/// C-04 wait: the terminal class of a receipt (3 = not done; this entry is
+/// synchronous and always finished, 4 = unusable receipt).
+pub fn transfer_wait(receipt int) int {
+    if (receipt <= 0) {
+        return 4
+    }
+    if (rd32(receipt, 16) != 1) {
+        return 3
+    }
+    return rd32(receipt, 12)
+}
+
+// ---- C-02: resume --------------------------------------------------------
+
+fn restart_download(url Str, path Str, staging Str, receipt int) int {
+    // The server answered 200 to the range request: re-download it whole.
+    let req = List<int>.new()
+    let hostb = List<int>.new()
+    let port = get_request(url.clone(), req, hostb)
+    if (port <= 0) {
+        return -1
+    }
+    let host = str_or(decode_utf8(hostb), "")
+    let rc = download_to_staging(host, port, req, staging.clone(), receipt)
+    if (rc != 0) {
+        let d = pf_delete(staging.clone())
+        return dl_class(rc, receipt)
+    }
+    let done_ok = pf_publish(staging, path, 0)
+    if (done_ok != 0) {
+        return 4
+    }
+    return 0
+}
+
+/// C-02: `http.download_resume(url, path, offset) -> bool` — the target must
+/// already hold exactly `offset` bytes; a 206 splices, a 200 restarts whole.
+pub fn download_resume(url Str, path Str, offset int) bool {
+    if (offset < 0) {
+        return false
+    }
+    if (offset == 0) {
+        return download(url, path)
+    }
+    let req = List<int>.new()
+    let hostb = List<int>.new()
+    let port = range_request(url.clone(), req, hostb, offset)
+    if (port <= 0) {
+        return false
+    }
+    if (file_len(path.clone()) != offset) {
+        return false
+    }
+    let staging = path.clone() + ".part"
+    let pre = copy_prefix(path.clone(), staging.clone(), offset)
+    if (pre != offset) {
+        let d0 = pf_delete(staging.clone())
+        return false
+    }
+    let host = str_or(decode_utf8(hostb), "")
+    let rc = resume_into_staging(host, port, req, staging.clone(), offset, 0)
+    if (rc == ERR_NOT_PARTIAL()) {
+        let d1 = pf_delete(staging.clone())
+        let restarted = restart_download(url.clone(), path.clone(), staging, 0)
+        return restarted == 0
+    }
+    if (rc < 0) {
+        let d2 = pf_delete(staging.clone())
+        return false
+    }
+    let done_ok = pf_publish(staging, path, 0)
+    return done_ok == 0
+}
+
+// ---- C-03: multipart upload ---------------------------------------------
+
+/// C-03: `http.upload(url, path, receipt) -> int` — the file rides the
+/// default `file` part under its own base name; the class (0 ok) is returned
+/// and the status, payload and bounded response body land in the receipt.
+pub fn upload(url Str, path Str, receipt int) int {
+    let head = List<int>.new()
+    let hostb = List<int>.new()
+    let port = upload_head(url.clone(), head, hostb)
+    if (port <= 0) {
+        return 4
+    }
+    let part = List<int>.new()
+    let pl = multipart_part(path.clone(), part)
+    let tail = List<int>.new()
+    let tl = multipart_tail(tail)
+    let host = str_or(decode_utf8(hostb), "")
+    let rc = upload_file(host, port, path, head, part, tail, receipt)
+    let class = err_class(rc)
+    let f = receipt_finish(receipt, class, 1)
+    return class
+}

@@ -51,7 +51,7 @@ fn src(port: u16, staging: &str, dst: &str, mode: i32) -> String {
     format!(
         "{PRELUDE}fn main() int {{
     let req = List<int>.new()
-{pushes}    let rc = download_to_staging(\"127.0.0.1\", {port}, req, \"{staging}\")
+{pushes}    let rc = download_to_staging(\"127.0.0.1\", {port}, req, \"{staging}\", 0)
     if (rc != 0) {{ return 3000 + rc }}
     return pf_publish(\"{staging}\", \"{dst}\", {mode})
 }}
@@ -214,7 +214,7 @@ fn main() int {{
     let pre = copy_prefix(\"{dst}\", \"{staging}\", {offset})
     if (pre != {offset}) {{ return 1000 + pre }}
     let req = List<int>.new()
-{pushes}    let got = {entry}(\"127.0.0.1\", {port}, req, \"{staging}\", {offset})
+{pushes}    let got = {entry}(\"127.0.0.1\", {port}, req, \"{staging}\", {offset}, 0)
     if (got < 0) {{
         // A refused resume aborts the transaction: the half-built staging copy
         // must not survive (the target itself is untouched).
@@ -783,12 +783,16 @@ fn main() int {{
     if (e != 0) {{ return 300 - e }}
     if (rc != 0) {{ return 3000 - rc }}
     let status = rd32(rec, 0)
-    let ho = rd32(rec, 4)
-    let bo = rd32(rec, 8)
-    let hi = rd32(rec, 12)
-    let bi = rd32(rec, 16)
+    let bo = rd32(rec, 4)
+    let total = rd32(rec, 8)
+    let done = rd32(rec, 16)
+    let ho = rd32(rec, 20)
+    let hi = rd32(rec, 24)
+    let bi = rd32(rec, 28)
     if (status != {receipt_status}) {{ return 4000 + status }}
     if (bo != {file_len}) {{ return 4100 + bo }}
+    if (total != {file_len}) {{ return 4150 + total }}
+    if (done != 1) {{ return 4170 + done }}
     if (ho <= 0) {{ return 4200 }}
     if (hi <= 0) {{ return 4300 }}
     if (bi != 2) {{ return 4400 + bi }}
@@ -950,4 +954,316 @@ fn httpfile_1147_upload_multipart_a2py() {
     expected.extend_from_slice(&full);
     expected.extend_from_slice(&tail);
     assert_eq!(&req[req.len() - expected.len()..], &expected[..], "A2PY part + file + tail");
+}
+
+// ---- C-01 .. C-04: the legacy-shaped compatibility entries ----------------
+
+fn compat_download_src(port: u16, dst: &str) -> String {
+    format!(
+        "use std.http.download
+fn main() int {{
+    if (download(\"http://127.0.0.1:{port}/f\", \"{dst}\")) {{ return 0 }}
+    return 1
+}}
+"
+    )
+}
+
+fn compat_resume_src(port: u16, dst: &str, offset: i32) -> String {
+    format!(
+        "use std.http.download_resume
+fn main() int {{
+    if (download_resume(\"http://127.0.0.1:{port}/f\", \"{dst}\", {offset})) {{ return 0 }}
+    return 1
+}}
+"
+    )
+}
+
+const RD32: &str = r#"
+fn rd32(r int, off int) int {
+    let a = mem_read_u8(r, off)
+    let b = mem_read_u8(r, off + 1)
+    let c = mem_read_u8(r, off + 2)
+    let d = mem_read_u8(r, off + 3)
+    if (a < 0 || b < 0 || c < 0 || d < 0) { return -1 }
+    return a + b * 256 + c * 65536 + d * 16777216
+}
+"#;
+
+fn compat_c04_src(port: u16, dst: &str, status: i32, bytes: i32, cls: i32, wait: i32) -> String {
+    format!(
+        "use std.http.transfer_download
+use std.http.transfer_wait
+{RD32}
+fn main() int {{
+    let rec = mem_alloc(32)
+    if (rec < 0) {{ return 100 - rec }}
+    let c = transfer_download(\"http://127.0.0.1:{port}/f\", \"{dst}\", rec)
+    let w = transfer_wait(rec)
+    let status = rd32(rec, 0)
+    let moved = rd32(rec, 4)
+    let total = rd32(rec, 8)
+    let done = rd32(rec, 16)
+    if (c != {cls}) {{ return 1000 + c }}
+    if (w != {wait}) {{ return 2000 + w }}
+    if (status != {status}) {{ return 3000 + status }}
+    if (moved != {bytes}) {{ return 4000 + moved }}
+    if (done != 1) {{ return 5000 }}
+    if ({cls} == 0 && total != {bytes}) {{ return 6000 + total }}
+    return 0
+}}
+"
+    )
+}
+
+fn compat_upload_src(port: u16, src: &str, len: i32) -> String {
+    format!(
+        "use std.http.upload
+{RD32}
+fn main() int {{
+    let rec = mem_alloc(32)
+    if (rec < 0) {{ return 100 - rec }}
+    let cls = upload(\"http://127.0.0.1:{port}/up\", \"{src}\", rec)
+    if (cls != 0) {{ return 1000 + cls }}
+    let status = rd32(rec, 0)
+    let bytes = rd32(rec, 4)
+    let total = rd32(rec, 8)
+    let done = rd32(rec, 16)
+    let bi = rd32(rec, 28)
+    if (status != 201) {{ return 2000 + status }}
+    if (bytes != {len}) {{ return 3000 + bytes }}
+    if (total != {len}) {{ return 4000 + total }}
+    if (done != 1) {{ return 5000 }}
+    if (bi != 2) {{ return 6000 + bi }}
+    return 0
+}}
+"
+    )
+}
+
+/// Serves the same 200 body on two successive connections; returns both
+/// request heads.
+fn http_peer_twice(full: Vec<u8>) -> (std::net::SocketAddr, std::thread::JoinHandle<Vec<Vec<u8>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let handle = std::thread::spawn(move || {
+        let mut seen = Vec::new();
+        for _ in 0..2 {
+            let (mut conn, _) = listener.accept().unwrap();
+            let mut req = Vec::new();
+            let mut buf = [0u8; 1024];
+            while !req.windows(4).any(|w| w == [13, 10, 13, 10]) {
+                match conn.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(k) => req.extend_from_slice(&buf[..k]),
+                    Err(_) => break,
+                }
+            }
+            let mut head: Vec<u8> = Vec::new();
+            head.extend_from_slice(b"HTTP/1.1 200 OK");
+            head.extend_from_slice(&[13, 10]);
+            head.extend_from_slice(b"Content-Length: ");
+            head.extend_from_slice(full.len().to_string().as_bytes());
+            head.extend_from_slice(&[13, 10]);
+            head.extend_from_slice(b"Connection: close");
+            head.extend_from_slice(&[13, 10, 13, 10]);
+            let _ = conn.write_all(&head);
+            let _ = conn.write_all(&full);
+            let _ = conn.flush();
+            seen.push(req);
+        }
+        seen
+    });
+    (addr, handle)
+}
+
+#[test]
+fn http_1147_c01_download_true_and_file_exact_av() {
+    let dir = scratch("c01");
+    let dst = dir.join("c01.bin");
+    let (addr, peer) = http_peer(Some(body(300)));
+    let prod = compile(&compat_download_src(addr.port(), &fwd(&dst)));
+    let v = run_av(&prod, "c01_store");
+    let served = peer.join().unwrap();
+    let disk = std::fs::read(&dst).unwrap_or_default();
+    let staged = dir.join("c01.bin.part").exists();
+    eprintln!("[httpfile_1147] C-01 v={v:?} served={served} disk={} staged={staged}", disk.len());
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(v, Value::I32(0), "C-01: 2xx and published is true");
+    assert_eq!(disk, body(300), "C-01: the target is the body byte-exact");
+    assert!(!staged, "C-01: no staging file survives");
+}
+
+#[test]
+fn http_1147_c01_download_404_is_false_av() {
+    let dir = scratch("c01_404");
+    let dst = dir.join("c01.bin");
+    let (addr, peer) = http_peer(None);
+    let prod = compile(&compat_download_src(addr.port(), &fwd(&dst)));
+    let v = run_av(&prod, "c01_404_store");
+    let _ = peer.join().unwrap();
+    let exists = dst.exists();
+    let staged = dir.join("c01.bin.part").exists();
+    eprintln!("[httpfile_1147] C-01 404 v={v:?} target={exists} staged={staged}");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(v, Value::I32(1), "C-01: a non-2xx answer is false");
+    assert!(!exists && !staged, "C-01: nothing is left behind");
+}
+
+#[test]
+fn http_1147_c02_resume_206_completes_av() {
+    let dir = scratch("c02");
+    let dst = dir.join("c02.bin");
+    let full = body(300);
+    std::fs::write(&dst, &full[..100]).unwrap();
+    let (addr, peer) = http_peer_range(full.clone(), 100);
+    let prod = compile(&compat_resume_src(addr.port(), &fwd(&dst), 100));
+    let v = run_av(&prod, "c02_store");
+    let (served, req) = peer.join().unwrap();
+    let disk = std::fs::read(&dst).unwrap_or_default();
+    eprintln!("[httpfile_1147] C-02 v={v:?} served={served} disk={}", disk.len());
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(v, Value::I32(0), "C-02: a 206 splices and commits");
+    assert!(req.windows(14).any(|w| w == b"Range: bytes=1"), "the request carries the offset");
+    assert_eq!(disk, full, "C-02: the target is the complete file");
+}
+
+#[test]
+fn http_1147_c02_resume_200_restarts_whole_av() {
+    let dir = scratch("c02_200");
+    let dst = dir.join("c02.bin");
+    let full = body(300);
+    std::fs::write(&dst, &full[..100]).unwrap();
+    let (addr, peer) = http_peer_twice(full.clone());
+    let prod = compile(&compat_resume_src(addr.port(), &fwd(&dst), 100));
+    let v = run_av(&prod, "c02_200_store");
+    let seen = peer.join().unwrap();
+    let disk = std::fs::read(&dst).unwrap_or_default();
+    eprintln!("[httpfile_1147] C-02 200-restart v={v:?} requests={} disk={}", seen.len(), disk.len());
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(v, Value::I32(0), "C-02: a 200 restarts the whole download");
+    assert_eq!(seen.len(), 2, "the range attempt and the restart");
+    assert!(seen[0].windows(14).any(|w| w == b"Range: bytes=1"));
+    assert!(!seen[1].windows(14).any(|w| w == b"Range: bytes=1"), "the restart is a plain GET");
+    assert_eq!(disk, full, "C-02: the restart leaves the complete file");
+}
+
+#[test]
+fn http_1147_c02_offset_mismatch_is_false_av() {
+    let dir = scratch("c02_off");
+    let dst = dir.join("c02.bin");
+    std::fs::write(&dst, body(100)).unwrap();
+    // No peer: a target that is not exactly `offset` bytes must be refused
+    // before any request.
+    let prod = compile(&compat_resume_src(9, &fwd(&dst), 120));
+    let v = run_av(&prod, "c02_off_store");
+    let disk = std::fs::read(&dst).unwrap_or_default();
+    eprintln!("[httpfile_1147] C-02 offset v={v:?} disk={}", disk.len());
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(v, Value::I32(1), "C-02: the target length must equal the offset");
+    assert_eq!(disk, body(100), "the target is untouched");
+}
+
+#[test]
+fn http_1147_c03_upload_multipart_and_status_av() {
+    let dir = scratch("c03");
+    let src = dir.join("payload.bin");
+    let full = body(300);
+    std::fs::write(&src, &full).unwrap();
+    let (addr, peer) = upload_peer(201);
+    let prod = compile(&compat_upload_src(addr.port(), &fwd(&src), 300));
+    let v = run_av(&prod, "c03_store");
+    let (req, body_len) = peer.join().unwrap();
+    eprintln!("[httpfile_1147] C-03 v={v:?} wire={} body={body_len}", req.len());
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(v, Value::I32(0), "C-03: class, status, counts and done");
+    assert!(req.starts_with(b"PUT /up HTTP/1.1\r\n"));
+    let text = String::from_utf8_lossy(&req);
+    assert!(text.contains("filename=\"payload.bin\""), "the file part carries the base name");
+    let body_start = req.windows(4).position(|w| w == [13, 10, 13, 10]).unwrap() + 4;
+    let body = &req[body_start..];
+    assert!(body.windows(300).any(|w| w == &full[..]), "the part carries the file bytes");
+    assert!(String::from_utf8_lossy(body).contains("--ACE1147BND--"), "the closing delimiter");
+}
+
+#[test]
+fn http_1147_c04_transfer_download_and_wait_av() {
+    let dir = scratch("c04");
+    let dst = dir.join("c04.bin");
+    std::fs::write(&dst, b"OLD").unwrap();
+    let (addr, peer) = http_peer(Some(body(300)));
+    let prod = compile(&compat_c04_src(addr.port(), &fwd(&dst), 200, 300, 0, 0));
+    let v = run_av(&prod, "c04_store");
+    let _ = peer.join().unwrap();
+    let disk = std::fs::read(&dst).unwrap_or_default();
+    eprintln!("[httpfile_1147] C-04 v={v:?} disk={}", disk.len());
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(v, Value::I32(0), "C-04: terminal status, bytes/total, done and wait agree");
+    assert_eq!(disk, body(300), "C-04: the existing target is replaced byte-exact");
+}
+
+#[test]
+fn http_1147_c04_failure_keeps_the_existing_target_av() {
+    let dir = scratch("c04_404");
+    let dst = dir.join("c04.bin");
+    std::fs::write(&dst, b"OLD").unwrap();
+    let (addr, peer) = http_peer(None);
+    let prod = compile(&compat_c04_src(addr.port(), &fwd(&dst), 404, 0, 1, 1));
+    let v = run_av(&prod, "c04_404_store");
+    let _ = peer.join().unwrap();
+    let disk = std::fs::read(&dst).unwrap_or_default();
+    let staged = dir.join("c04.bin.part").exists();
+    eprintln!("[httpfile_1147] C-04 404 v={v:?} disk={} staged={staged}", disk.len());
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(v, Value::I32(0), "C-04: the failure terminal state is reported");
+    assert_eq!(disk, b"OLD".to_vec(), "C-04: a failed transfer never replaces the target");
+    assert!(!staged, "C-04: no staging file survives");
+}
+
+#[cfg(feature = "test-toolchain")]
+#[test]
+fn http_1147_c01_download_a2r() {
+    let dir = scratch("a2r_c01");
+    let dst = dir.join("c01.bin");
+    let (addr, peer) = http_peer(Some(body(300)));
+    let text = run_a2r(&compat_download_src(addr.port(), &fwd(&dst)), "a2r_c01");
+    let served = peer.join().unwrap();
+    let disk = std::fs::read(&dst).unwrap_or_default();
+    eprintln!("[httpfile_1147] A2R C-01 {text} served={served} disk={}", disk.len());
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(text.contains("value:0"), "A2R C-01: {text}");
+    assert_eq!(disk, body(300), "A2R C-01 target byte-exact");
+}
+
+#[cfg(feature = "test-toolchain")]
+#[test]
+fn http_1147_c01_download_a2py() {
+    let dir = scratch("a2py_c01");
+    let dst = dir.join("c01.bin");
+    let (addr, peer) = http_peer(Some(body(300)));
+    let text = run_a2py(&compat_download_src(addr.port(), &fwd(&dst)), "a2py_c01");
+    let served = peer.join().unwrap();
+    let disk = std::fs::read(&dst).unwrap_or_default();
+    eprintln!("[httpfile_1147] A2PY C-01 {text} served={served} disk={}", disk.len());
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(text.contains("value:0"), "A2PY C-01: {text}");
+    assert_eq!(disk, body(300), "A2PY C-01 target byte-exact");
+}
+
+#[cfg(feature = "test-toolchain")]
+#[test]
+fn http_1147_c03_upload_a2py() {
+    let dir = scratch("a2py_c03");
+    let src = dir.join("payload.bin");
+    let full = body(300);
+    std::fs::write(&src, &full).unwrap();
+    let (addr, peer) = upload_peer(201);
+    let text = run_a2py(&compat_upload_src(addr.port(), &fwd(&src), 300), "a2py_c03");
+    let (req, body_len) = peer.join().unwrap();
+    eprintln!("[httpfile_1147] A2PY C-03 {text} body={body_len}");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(text.contains("value:0"), "A2PY C-03: {text}");
+    let body_start = req.windows(4).position(|w| w == [13, 10, 13, 10]).unwrap() + 4;
+    assert!(req[body_start..].windows(300).any(|w| w == &full[..]), "A2PY part carries the file");
 }

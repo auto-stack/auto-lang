@@ -151,7 +151,9 @@ fn put_request(region int, req List<int>) int {
 /// `Str` argument on use.
 ///
 /// Returns 0 when the staging file holds exactly Content-Length bytes.
-pub fn download_to_staging(host Str, port int, request List<int>, staging Str) int {
+/// `receipt` (0 = none) receives the protocol facts as they become known:
+/// status, declared total, request head bytes and response head bytes.
+pub fn download_to_staging(host Str, port int, request List<int>, staging Str, receipt int) int {
     let sock = net_tcp_connect(host, port)
     if (sock <= 0) {
         return 1000 - sock
@@ -164,6 +166,7 @@ pub fn download_to_staging(host Str, port int, request List<int>, staging Str) i
     let ro = put_request(req, request)
     let wsn = net_tcp_write_region(sock, req, 0, ro)
     let frq = mem_free(req)
+    let r0 = receipt_progress(receipt, 0, 0, ro, 0)
     if (wsn != ro) {
         let c1 = net_tcp_close(sock)
         return 1200 + wsn
@@ -181,12 +184,15 @@ pub fn download_to_staging(host Str, port int, request List<int>, staging Str) i
         return 1400 - have
     }
     let status = status_of(window, have)
+    let hprops = head_end_of(window, have)
+    let r0b = receipt_progress(receipt, status, 0, ro, hprops)
     if (status != 200) {
         let c4 = net_tcp_close(sock)
         return 1500 + status
     }
-    let head = head_end_of(window, have)
+    let head = hprops
     let len = content_length_of(window, have)
+    let r1 = receipt_progress(receipt, status, len, ro, head)
     if (len < 0) {
         let c5 = net_tcp_close(sock)
         return 1600 - len
@@ -216,7 +222,34 @@ pub fn download_to_staging(host Str, port int, request List<int>, staging Str) i
     if (c7 != 0) {
         return 2200 - c7
     }
+    let rb = receipt_body(receipt, len, len)
     return 0
+}
+
+// Reads the protocol facts of a transaction into a receipt (0 = none).
+fn receipt_progress(receipt int, status int, total int, head_out int, head_in int) int {
+    if (receipt == 0) {
+        return 0
+    }
+    let a = put_le32(receipt, 0, status)
+    let b = put_le32(receipt, 8, total)
+    let c = put_le32(receipt, 20, head_out)
+    let d = put_le32(receipt, 24, head_in)
+    return 0
+}
+
+/// The error class of a named transaction status: 0 ok, 1 HTTP status,
+/// 2 truncated/not-partial, 3 head window, 4 I/O, 5 bad range, 6 validator,
+/// 7 limit.
+pub fn err_class(code int) int {
+    if (code == 0) { return 0 }
+    if (code == ERR_STATUS_NOT_OK() || code == ERR_NOT_PARTIAL() || code == ERR_UPLOAD_STATUS()) { return 1 }
+    if (code == ERR_TRUNCATED()) { return 2 }
+    if (code == ERR_HEAD_WINDOW() || code == ERR_UPLOAD_HEAD()) { return 3 }
+    if (code == ERR_BAD_RANGE()) { return 5 }
+    if (code == ERR_WEAK_RANGE_VALIDATOR() || code == ERR_NO_RANGE_VALIDATOR()) { return 6 }
+    if (code == ERR_UPLOAD_RESPONSE_OVER() || code == ERR_UPLOAD_SIZE()) { return 7 }
+    return 4
 }
 
 // ---- positive-offset resume (PLAN-1147 T-09, slice 4) --------------------
@@ -304,11 +337,12 @@ pub fn copy_prefix(src Str, dst Str, n int) int {
 
 // The shared body of both resume entries: the request bytes already sit in
 // `req[0..ro)`, so validation can inspect them before any socket exists.
-fn resume_core(host Str, port int, req int, ro int, staging Str, offset int) int {
+fn resume_core(host Str, port int, req int, ro int, staging Str, offset int, receipt int) int {
     let sock = net_tcp_connect(host, port)
     if (sock <= 0) {
         return 1000 - sock
     }
+    let r0 = receipt_progress(receipt, 0, 0, ro, 0)
     let wsn = net_tcp_write_region(sock, req, 0, ro)
     if (wsn != ro) {
         let c1 = net_tcp_close(sock)
@@ -346,6 +380,7 @@ fn resume_core(host Str, port int, req int, ro int, staging Str, offset int) int
         return 1600 - len
     }
     let avail = have - head
+    let r1 = receipt_progress(receipt, status, offset + len, ro, head)
     let h = pf_open(staging, OPEN_APPEND())
     if (h < 0) {
         let c8 = net_tcp_close(sock)
@@ -363,19 +398,20 @@ fn resume_core(host Str, port int, req int, ro int, staging Str, offset int) int
     if (fl != 0 || ch != 0 || c9 != 0) {
         return 2100
     }
+    let rb = receipt_body(receipt, len, len)
     return len
 }
 
 /// Appends the 206 body of `request` to `staging`, requiring the range to
 /// start at `offset`. Returns the appended length (>= 0) or a named status.
 /// The primitive entry: the caller is responsible for carrying a validator.
-pub fn resume_into_staging(host Str, port int, request List<int>, staging Str, offset int) int {
+pub fn resume_into_staging(host Str, port int, request List<int>, staging Str, offset int, receipt int) int {
     let req = mem_alloc(2048)
     if (req < 0) {
         return 1100 - req
     }
     let ro = put_request(req, request)
-    let rc = resume_core(host, port, req, ro, staging, offset)
+    let rc = resume_core(host, port, req, ro, staging, offset, receipt)
     let frq = mem_free(req)
     return rc
 }
@@ -384,7 +420,7 @@ pub fn resume_into_staging(host Str, port int, request List<int>, staging Str, o
 /// strong validator. A weak (`W/`) validator is refused before any socket is
 /// opened, so a server that cannot honour the range can never hand back bytes
 /// that get spliced onto a stale prefix.
-pub fn resume_checked(host Str, port int, request List<int>, staging Str, offset int) int {
+pub fn resume_checked(host Str, port int, request List<int>, staging Str, offset int, receipt int) int {
     let req = mem_alloc(2048)
     if (req < 0) {
         return 1100 - req
@@ -399,7 +435,7 @@ pub fn resume_checked(host Str, port int, request List<int>, staging Str, offset
         let f1 = mem_free(req)
         return ERR_WEAK_RANGE_VALIDATOR()
     }
-    let rc = resume_core(host, port, req, ro, staging, offset)
+    let rc = resume_core(host, port, req, ro, staging, offset, receipt)
     let frq = mem_free(req)
     return rc
 }
@@ -457,16 +493,23 @@ fn put_le32(region int, off int, v int) int {
     return 0
 }
 
-fn receipt_put(receipt int, status int, ho int, bo int, hi int, bi int) int {
+/// Delivered payload and response body bytes.
+fn receipt_body(receipt int, bytes int, body_in int) int {
     if (receipt == 0) {
         return 0
     }
-    let a = put_le32(receipt, 0, status)
-    let b = put_le32(receipt, 4, ho)
-    let c = put_le32(receipt, 8, bo)
-    let d = put_le32(receipt, 12, hi)
-    let e = put_le32(receipt, 16, bi)
-    let f = put_le32(receipt, 20, 0)
+    let a = put_le32(receipt, 4, bytes)
+    let b = put_le32(receipt, 28, body_in)
+    return 0
+}
+
+/// Terminal fields: error class and the done flag.
+pub fn receipt_finish(receipt int, class int, done int) int {
+    if (receipt == 0) {
+        return 0
+    }
+    let a = put_le32(receipt, 12, class)
+    let b = put_le32(receipt, 16, done)
     return 0
 }
 
@@ -700,7 +743,13 @@ pub fn upload_file(host Str, port int, path Str, head List<int>, part List<int>,
     if (body_in == ERR_UPLOAD_RESPONSE_OVER()) {
         return body_in
     }
-    let rp = receipt_put(receipt, status, ro, size, head_in, body_in)
+    let rp = receipt_progress(receipt, status, size, ro, head_in)
+    let rb = receipt_body(receipt, size, body_in)
+    var uclass = 0
+    if (status < 200 || status >= 300) {
+        uclass = 1
+    }
+    let rf = receipt_finish(receipt, uclass, 1)
     if (status >= 200 && status < 300) {
         return 0
     }
