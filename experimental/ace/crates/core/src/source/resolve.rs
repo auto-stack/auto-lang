@@ -18870,6 +18870,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                 // elements bind a checked read-only projection context.
                 Stmt::ForIn {
                     var,
+                    value,
                     iter,
                     body,
                     span,
@@ -19057,6 +19058,104 @@ impl<'a, 's> FnResolver<'a, 's> {
                             .expect("resolve frame")
                             .stmts
                             .extend(prologue);
+                        continue;
+                    }
+                    // PLAN-1182（裁定 6）：`for (k, v) in <map>` —— 绑定在
+                    // 类型检查之后按容器的静态值类型降级为等价的单名列表
+                    // 迭代：`for k in <map>.keys { var v = <map>.get_int(k) …
+                    // }`。键存储的顺序就是容器的插入序；取值走既有的
+                    // `get_int`/`get_str`（值面决定用哪个，不钉死成文本），
+                    // 键是已绑定的局部，不会二次求值。值面未知则具名拒绝。
+                    if let Some(value_ident) = value {
+                        let recv_local = match &iter.kind {
+                            ast::ExprKind::Var(id) => self.lookup(&id.name),
+                            _ => None,
+                        };
+                        let is_map = recv_local.is_some_and(|l| {
+                            matches!(self.locals[l.0].vt, VT::Rec(ri)
+                                if self.records[ri].name == "__std_HashMap")
+                        });
+                        if !is_map {
+                            self.bind_err(
+                                "source.iterate-scrutinee",
+                                "`for (k, v) in ..` iterates a HashMap in this profile"
+                                    .to_string(),
+                                iter.span,
+                            );
+                            continue;
+                        }
+                        let getter = match self.mapset_known_face(recv_local) {
+                            Some(1) => "get_int",
+                            Some(2) => "get_str",
+                            _ => {
+                                self.bind_err(
+                                    "source.map-face-unknown",
+                                    "the value face of this map is not known yet; insert before iterating it"
+                                        .to_string(),
+                                    value_ident.span,
+                                );
+                                continue;
+                            }
+                        };
+                        let map_id = match &iter.kind {
+                            ast::ExprKind::Var(id) => id.clone(),
+                            _ => unreachable!("checked above"),
+                        };
+                        let keys_iter = ast::Expr {
+                            span: iter.span,
+                            kind: ast::ExprKind::Field {
+                                base: Box::new(iter.clone()),
+                                name: ast::Ident {
+                                    name: "keys".into(),
+                                    span: iter.span,
+                                },
+                            },
+                        };
+                        let read_value = ast::Stmt::Let {
+                            kw: value_ident.span,
+                            name: value_ident.clone(),
+                            ann: None,
+                            mutable: false,
+                            value: ast::Expr {
+                                span: value_ident.span,
+                                kind: ast::ExprKind::MethodCall {
+                                    recv: Box::new(ast::Expr {
+                                        span: iter.span,
+                                        kind: ast::ExprKind::Var(map_id),
+                                    }),
+                                    name: ast::Ident {
+                                        name: getter.into(),
+                                        span: value_ident.span,
+                                    },
+                                    args: vec![ast::Arg::Pos(ast::Expr {
+                                        span: var.span,
+                                        kind: ast::ExprKind::Var(var.clone()),
+                                    })],
+                                    instance: None,
+                                },
+                            },
+                            span: value_ident.span,
+                        };
+                        let mut inner = body.clone();
+                        inner.stmts.insert(0, read_value);
+                        let lowered = ast::Stmt::ForIn {
+                            var: var.clone(),
+                            value: None,
+                            iter: keys_iter,
+                            body: inner,
+                            span: *span,
+                        };
+                        let wrapper = ast::Block {
+                            stmts: vec![lowered],
+                            span: *span,
+                        };
+                        let mut resolved = self.resolve_body(&wrapper, false);
+                        let lowered_stmts = std::mem::take(&mut resolved.stmts);
+                        stack
+                            .last_mut()
+                            .expect("resolve frame")
+                            .stmts
+                            .extend(lowered_stmts);
                         continue;
                     }
                     let list_var = match &iter.kind {
@@ -27024,6 +27123,31 @@ impl<'a, 's> FnResolver<'a, 's> {
     /// owning formal (D-03 / AP-4): the same contextual typing a `let s Str`
     /// initializer gets, applied to METHOD call arguments — regular function
     /// calls retag in their own arm; `from` skips the receiver param.
+    /// PLAN-1182（裁定 6）：把 `<record>.<field>` 读成一个字段投影路径
+    /// （map 的 `keys`/`ivals`/`svals` 存储）。未知字段原样返回，让下游的
+    /// 常规诊断接管。
+    fn map_field_get(&self, base: ResolvedExpr, field: &str, span: Span) -> ResolvedExpr {
+        let VT::Rec(ri) = base.vt else {
+            return base;
+        };
+        let Some((idx, decl)) = self.records[ri]
+            .fields
+            .iter()
+            .enumerate()
+            .find(|(_, f)| f.name == field)
+        else {
+            return base;
+        };
+        ResolvedExpr {
+            span,
+            vt: decl.vt,
+            kind: RExprKind::FieldGet {
+                base: Box::new(base),
+                path: vec![(ri, idx)],
+            },
+        }
+    }
+
     fn implicit_record_field(&self, name: &ast::Ident) -> Option<ResolvedExpr> {
         if !self.implicit_record_fields {
             return None;

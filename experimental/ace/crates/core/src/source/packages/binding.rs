@@ -2748,11 +2748,15 @@ fn shift_stmt(s: &mut Stmt, offset: usize) {
         }
         Stmt::ForIn {
             var,
+            value,
             iter,
             body,
             span,
         } => {
             sh(&mut var.span, offset);
+            if let Some(v) = value {
+                sh(&mut v.span, offset);
+            }
             shift_expr(iter, offset);
             shift_block(body, offset);
             sh(span, offset);
@@ -6125,6 +6129,7 @@ fn expand_ct_nested(
         }
         Stmt::ForIn {
             var,
+            value,
             iter,
             mut body,
             span,
@@ -6132,6 +6137,7 @@ fn expand_ct_nested(
             expand_ct_block(key, &mut body, facts, env)?;
             Stmt::ForIn {
                 var,
+                value,
                 iter,
                 body,
                 span,

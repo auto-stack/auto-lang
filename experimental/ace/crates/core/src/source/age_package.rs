@@ -3674,6 +3674,7 @@ fn wrap_view_check_loops(mut body: Vec<Stmt>, loops: Vec<ViewCheckLoop>) -> Vec<
             },
             Stmt::ForIn {
                 var: value,
+                value: None,
                 iter: Expr {
                     kind: ExprKind::Var(source),
                     span,
@@ -3874,6 +3875,7 @@ impl<'a> ViewScope<'a> {
                 },
                 Stmt::ForIn {
                     var: value,
+                    value: None,
                     iter: Expr {
                         kind: ExprKind::Var(source),
                         span,

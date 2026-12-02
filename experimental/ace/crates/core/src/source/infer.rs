@@ -756,14 +756,27 @@ fn walk_block(
             }
             Stmt::Loop { body, .. } => walk_block(body, &env, ctx, sites),
             Stmt::ForIn {
-                var, iter, body, ..
+                var,
+                value,
+                iter,
+                body,
+                ..
             } => {
                 // PLAN-1182: the loop variable carries the element type of a
                 // statically known list (or of a range), so the calls made in
-                // the body constrain their untyped parameters.
+                // the body constrain their untyped parameters. In the
+                // `for (k, v) in <map>` form the key is text and the value is
+                // left to the binder's face-based degradation.
                 let it = estimate(iter, &env, ctx, sites);
                 let mut inner = env.clone();
-                inner.0.insert(var.name.clone(), loop_element(iter, &it));
+                inner
+                    .0
+                    .insert(var.name.clone(), loop_element(iter, &it, value.is_some()));
+                if let Some(v) = value {
+                    // The value binding's face is the binder's call; here it
+                    // simply must not read as a free name.
+                    inner.0.insert(v.name.clone(), Ty::Unknown);
+                }
                 walk_block(body, &inner, ctx, sites);
             }
             // PLAN-1182: a call inside `try`/`with`/`is` is still a call site
@@ -820,7 +833,11 @@ fn walk_block(
 
 /// What `for v in <iter>` binds `v` to when that is statically known:
 /// a list's element, a range's integer; otherwise unknown.
-fn loop_element(iter: &Expr, iter_ty: &Ty) -> Ty {
+fn loop_element(iter: &Expr, iter_ty: &Ty, pair_key: bool) -> Ty {
+    // PLAN-1182 (ruling 6): the key of `for (k, v) in <map>` is text.
+    if pair_key {
+        return Ty::Concrete(TypeRef::Builtin(TypeWord::Str));
+    }
     if matches!(iter.kind, ExprKind::Range { .. }) {
         return Ty::Concrete(TypeRef::Builtin(TypeWord::Int));
     }
@@ -992,11 +1009,17 @@ fn collect_list_pushes(
                 }
             }
             Stmt::ForIn {
-                var, iter, body, ..
+                var,
+                value,
+                iter,
+                body,
+                ..
             } => {
                 let it = estimate(iter, &env, ctx, &mut sites);
                 let mut inner = env.clone();
-                inner.0.insert(var.name.clone(), loop_element(iter, &it));
+                inner
+                    .0
+                    .insert(var.name.clone(), loop_element(iter, &it, value.is_some()));
                 collect_list_pushes(body, ctx, pending, &inner);
             }
             _ => {}
@@ -1686,11 +1709,17 @@ fn collect_block_value(
             }
             Stmt::Loop { body, .. } => collect_loop_value(body, &env, ctx, sites, tails),
             Stmt::ForIn {
-                var, iter, body, ..
+                var,
+                value,
+                iter,
+                body,
+                ..
             } => {
                 let it = estimate(iter, &env, ctx, sites);
                 let mut inner = env.clone();
-                inner.0.insert(var.name.clone(), loop_element(iter, &it));
+                inner
+                    .0
+                    .insert(var.name.clone(), loop_element(iter, &it, value.is_some()));
                 collect_loop_value(body, &inner, ctx, sites, tails);
             }
             Stmt::Assign { value, .. } => {

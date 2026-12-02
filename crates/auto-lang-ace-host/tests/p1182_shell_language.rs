@@ -815,3 +815,102 @@ fn p1182_a_call_inside_try_constrains_its_callee() {
     ));
     assert_eq!(success_stdout(&report), "3\n3\n");
 }
+
+/// PLAN-1182 (ruling 6): `for (k, v) in <map>` walks the container's own key
+/// storage — insertion order — and reads the value at the same position. The
+/// value face comes from the container's static type: an int map yields ints,
+/// a text map yields text.
+#[test]
+fn p1182_a_map_iterates_in_insertion_order_with_both_bindings() {
+    let report = run(concat!(
+        "var m = HashMap.new()\n",
+        "m.insert_str(\"z\", \"1\")\n",
+        "m.insert_str(\"a\", \"2\")\n",
+        "m.insert_str(\"m\", \"3\")\n",
+        "for (k, v) in m {\n    print(k + \"=\" + v)\n}\n",
+    ));
+    assert_eq!(success_stdout(&report), "z=1\na=2\nm=3\n");
+
+    let report = run(concat!(
+        "var m = HashMap.new()\n",
+        "m.insert_int(\"a\", 1)\n",
+        "m.insert_int(\"b\", 2)\n",
+        "for (k, v) in m {\n    print(k)\n    print(v)\n}\n",
+    ));
+    assert_eq!(success_stdout(&report), "a\n1\nb\n2\n");
+}
+
+/// Overwriting a key keeps its position; deleting and re-inserting moves it
+/// to the end; an emptied map runs zero rounds.
+#[test]
+fn p1182_map_iteration_order_follows_the_storage() {
+    let report = run(concat!(
+        "var m = HashMap.new()\n",
+        "m.insert_str(\"z\", \"1\")\n",
+        "m.insert_str(\"a\", \"2\")\n",
+        "m.insert_str(\"z\", \"9\")\n",
+        "for (k, v) in m {\n    print(k + \"=\" + v)\n}\n",
+    ));
+    assert_eq!(success_stdout(&report), "z=9\na=2\n");
+
+    let report = run(concat!(
+        "var m = HashMap.new()\n",
+        "m.insert_str(\"z\", \"1\")\n",
+        "m.insert_str(\"a\", \"2\")\n",
+        "m.remove(\"z\")\n",
+        "m.insert_str(\"z\", \"3\")\n",
+        "for (k, v) in m {\n    print(k + \"=\" + v)\n}\n",
+    ));
+    assert_eq!(success_stdout(&report), "a=2\nz=3\n");
+
+    let report = run(concat!(
+        "var m = HashMap.new()\n",
+        "m.insert_str(\"seed\", \"0\")\n",
+        "m.remove(\"seed\")\n",
+        "var rounds = 0\n",
+        "for (k, v) in m {\n    rounds = rounds + 1\n}\n",
+        "print(rounds)\n",
+    ));
+    assert_eq!(success_stdout(&report), "0\n");
+}
+
+/// The value binding is not pinned to text: the same form works over an int
+/// map without naming `get_int` anywhere.
+#[test]
+fn p1182_a_map_value_keeps_its_static_face() {
+    let report = run(concat!(
+        "var m = HashMap.new()\n",
+        "m.insert_int(\"a\", 40)\n",
+        "m.insert_int(\"b\", 2)\n",
+        "var total = 0\n",
+        "for (k, v) in m {\n    total = total + v\n}\n",
+        "print(total)\n",
+    ));
+    assert_eq!(success_stdout(&report), "42\n");
+}
+
+/// A plain list still iterates with one binding; the pair form is not the
+/// only shape and does not steal it.
+#[test]
+fn p1182_plain_list_iteration_is_unchanged() {
+    let report = run(concat!(
+        "var xs = List.new()\n",
+        "xs.push(\"a\")\n",
+        "xs.push(\"b\")\n",
+        "for x in xs {\n    print(x)\n}\n",
+    ));
+    assert_eq!(success_stdout(&report), "a\nb\n");
+}
+
+/// A pair form over something that is not a map is refused by name, and a
+/// map whose value face is unknown is refused too (nothing is guessed).
+#[test]
+fn p1182_pair_iteration_names_its_refusals() {
+    let report = run("var xs = List.new()\nxs.push(\"a\")\nfor (k, v) in xs {\n    print(k)\n}");
+    let (where_, message) = diagnostic(&report);
+    assert!(where_.ends_with("/source.iterate-scrutinee"), "{where_}: {message}");
+
+    let report = run("var m = HashMap.new()\nfor (k, v) in m {\n    print(k)\n}");
+    let (where_, message) = diagnostic(&report);
+    assert!(where_.ends_with("/source.map-face-unknown"), "{where_}: {message}");
+}

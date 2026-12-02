@@ -1129,6 +1129,7 @@ fn emit_for(
                 name: index_name,
                 span: f.var.span,
             },
+            value: None,
             iter: Expr {
                 span: f.span,
                 kind: super::ast::ExprKind::Range {

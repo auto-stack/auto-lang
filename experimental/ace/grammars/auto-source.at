@@ -3405,6 +3405,10 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [age-package]) { for-in-stmt() {} }
             alt(profiles: [age-package]) { for-range-stmt() {} }
             alt(profiles: [scalar, scalar-instances, scalar-ct, text, record, record-instances, text-record, age-h0, age-component, text-record-instances, entry-unit, host-console, scalar-modules, packages-modules, packages-ct, aggregates, auto, scheduler, packages-aggregates-ct, age-package, config-document, auto-packages]) { for-cond-stmt() {} }
+            // PLAN-1182（裁定 6）：`for (k, v) in <map> { .. }` —— 容器键值
+            // 迭代。置于 for-in 之前：两者在 `for` 之后的 FIRST 集重叠，
+            // 只有元组形先试，`for (` 才不会被条件形吞掉后撞 `in` 硬错。
+            alt(profiles: [auto, auto-packages]) { for-pair-stmt() {} }
             alt(profiles: [collections, closures, numeric, aggregates, auto, packages-aggregates, scheduler, packages-aggregates-ct, packages-aggregates-ct, auto-packages]) { for-in-stmt() {} }
             // PLAN-962：`for i in a..b / a..=b { }`（i32 计数循环）。
             alt(profiles: [aggregates, auto, scheduler, auto-packages]) { for-range-stmt() {} }
@@ -4415,6 +4419,19 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         return-bare-stmt(profiles: [auto, auto-packages]) {
             return(field: "kw")
         }
+    // PLAN-1182（裁定 6）：`for (k, v) in <容器> { .. }` —— 键值迭代。
+    // 定义置于规则段末尾：新增规则不挤动既有规则的位置（GrammarId 稳定）。
+    for-pair-stmt(profiles: [auto, auto-packages]) {
+        for(field: "kw")
+        lparen() {}
+        ident(field: "key") {}
+        comma() {}
+        ident(field: "value") {}
+        rparen() {}
+        in(field: "in")
+        condition-expr(field: "iter")
+        block(field: "body")
+    }
     }
     pratt(core-ops, profiles: [core]) {
         primary: "unary-expr"

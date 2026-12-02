@@ -5168,6 +5168,7 @@ fn snapshot_legacy_list_input(
     });
     out.push(Stmt::ForIn {
         var: item.clone(),
+        value: None,
         iter: input.clone(),
         body: Block {
             stmts: vec![Stmt::ExprStmt {
@@ -5553,6 +5554,7 @@ fn hook_stmts_lower(
                         name: local,
                         span: name.span,
                     },
+                    value: None,
                     iter,
                     body: Block { stmts, span: *span },
                     span: *span,

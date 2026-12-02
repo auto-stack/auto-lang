@@ -144,6 +144,8 @@ pub struct SourceKinds {
     pub self_place_assign_stmt: Option<u32>,
     pub is_stmt: Option<u32>,
     pub for_in_stmt: Option<u32>,
+    /// PLAN-1182 (ruling 6): `for (k, v) in <container> { .. }`.
+    pub for_pair_stmt: Option<u32>,
     pub for_range_stmt: Option<u32>,
     pub range_iter: Option<u32>,
     pub array_lit: Option<u32>,
@@ -538,6 +540,7 @@ impl SourceKinds {
             self_place_assign_stmt: rk_opt(p, "self-place-assign-stmt"),
             is_stmt: rk_opt(p, "is-stmt"),
             for_in_stmt: rk_opt(p, "for-in-stmt"),
+            for_pair_stmt: rk_opt(p, "for-pair-stmt"),
             for_range_stmt: rk_opt(p, "for-range-stmt"),
             range_iter: rk_opt(p, "range-iter"),
             array_lit: rk_opt(p, "array-lit"),
