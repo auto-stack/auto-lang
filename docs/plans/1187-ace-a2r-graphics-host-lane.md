@@ -34,8 +34,10 @@ host-table 服务调用；guest 复用 `AgeSession` 业务，图形 hook 走 A2R
 
 ## 需求分析与背景调查
 
-- PLAN-1103 已交：HostAlgorithm lowering、`a2x_age_host_call`、端口 record、CPU
-  `query2d.sweep` 对拍、`a2r.hook.v1` 导出与 `A2rAssetGuest::call_hook`。
+- 基础面已随 PLAN-1103 落地（auto-lang `da89db4ad4`/`d81d0aacd2`/`10fe3bea0b`、
+  auto-ui `206a9b5d`/`449b635b`）：HostAlgorithm lowering、`a2x_age_host_call`、端口
+  record、CPU `query2d.sweep` 对拍、`a2r.hook.v1` 导出与 `A2rAssetGuest::call_hook`。
+  本计划的 T-01/T-02 部分消费这些基础，不重复实现。
 - 仍缺：camera 导出/求值、map_files admission、tick/update_module、玩家臂。
 - AC 参考：`AcAssetGuest` 的 camera/map_files/tick/candidate；A2C `acmod` hook。
 

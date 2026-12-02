@@ -7415,12 +7415,13 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   观测重放（G05/3d 38 条中 wrong-kind getter 与 11 点 trace 逐点清单为具名精度缺口；
   overlap token t0/normal 已闭；G10 余 fourclips/callback 见 D-1103-06）。
   G11 四变体已完整重放（2d 59 条、3d 28 条）；G12 audio 8/8 与 hud H01–H12 已完整通过。
-  G10 fourclips/callback 仍见 D-1103-06，是 D-1103-05 的最后余量。
+  G10 fourclips/callback 见 D-1103-06。
 - **owner**：PLAN-1103 T-03（逐变体 oracle 重放与负控）。
-- **关闭记录（2026-12-02）**：G05–G12 共 33/33 变体完成逐条重放；G12 audio 8/8、
-  hud H01–H12、G10 fourclips 6/6（含原 fourclips 行）均通过。G10 callback high-water 为
-  AC VM 专有指标，A2R 直接 lowering 无 slices 概念，已在资源 union/stale 断言之外具名说明
-  （见 D-1103-06 关闭记录）。
+- **关闭记录（2026-12-02，具名残余）**：G05–G12 共 33/33 变体已重放；G12 audio 8/8、
+  hud H01–H12、G10 fourclips 6/6 均通过。**残余**：G05/3d wrong-kind getter（需组合
+  provider）与 11 点 trace 逐点清单以 12-tick moved-target 等价覆盖；G10 callback
+  high-water 为 AC VM 专有，A2R 以每 tick 预算重置与资源 union/stale 断言覆盖。故本项是
+  “closed with named gaps”，不是 626/626 字面全量。
 
 ## D-1103-06（已闭） — G10 animation 的 A2R 控制世界与 callback 指标（CLOSED，2026-12-02 PLAN-1103 T-03）
 

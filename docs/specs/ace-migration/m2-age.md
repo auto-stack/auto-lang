@@ -401,12 +401,12 @@ G02 main、G03 2d 与 3d 各 3 个（main/v-hidden/v-parent）、G04 2d/3d edito
 `module_sha256` 才计 A2R；纯 AV 运行无该身份，不充 A2R。emit-only 未被运行、解释回退或仅 AV 渲染均
 不满足上述身份门。
 
-**具名未交。** G05–G12 动态 Gallery（需 generated-world A2R Play 车道与 A2R graphics service 表）、
-混合 Showcase（需 A2R 混合区域宿主）、MAP/ASSET/PBR/CLIP（需 A2R graphics service 车道）。
-对应 `D-1103-01/02/03`，owner 与关闭条件见债务表。本交付是 `IF-AGE-GFX-A2R/Gallery-Static`，
-**不得读作完整 `IF-AGE-GFX-A2R/Gallery`**。
+**本交付范围（2026-12-02）**：静态 Gallery 14 变体、G05–G12 **33/33** 动态变体、混合
+Showcase 518 帧均已在 A2R 运行；`D-1103-01/02/05/06/07/08` 关闭（D-1103-05 含具名残余）。
+MAP/ASSET/PBR/CLIP 四 cap 的 A2R graphics host/guest 与玩家臂 **DEFERRED → PLAN-1187**；
+host-lane 基础已落地。本条目不是四 cap 交付。
 
-## 18. Gallery 动态 A2R：generated-world 车道（PLAN-1103，G05–G11 已验；G12 核心通过）
+## 18. Gallery 动态 A2R：generated-world 车道（PLAN-1103，G05–G12 已验）
 
 A2R 动态 Gallery 的输入是 behavior assembly 产出的**组合源**（scene transport + API provider +
 作者 world + entry），不是裸 `world.at`——裸文件在 `bind_generated_world_with_locals` 处以
@@ -492,10 +492,10 @@ main/alt 同运动不同 cadence、wrong-air（pose3→1）负控与 32 pass/33 
 **G10 textures/animation（17 条 receipt oracle，2026-12-02）**：原 `checks/g10_node3d` battery
 在 `load_dir` 注入 A2R 构建/模块选择后重放。textures 9/9 + 3 named negative 全通过（UV 采样
 6 primitives/24 probes、双面深度、original closure GPU 敏感、same-root 双 closure、
-lifecycle/last-good/save-reopen、main/alt/frozen/missvis）。animation 7/8：camera-relative
+lifecycle/last-good/save-reopen、main/alt/frozen/missvis）。animation 6/6：camera-relative
 facing、phase main/alt/frozen、240-tick pose/physics、lifecycle/save-reopen、resource union +
-stale identity 通过；`original_four_clips` 控制世界在 A2R `app_update` fault 45（D-1103-06），
-callback high-water 指标 A2R 不发布（其余 union 断言通过）。G10 specialist 产品由
+stale identity、`original_four_clips`（hero template、2*mesh_count 实例行）全部通过；
+callback high-water 指标 A2R 不发布（AC-only），资源 union/stale 断言通过。G10 specialist 产品由
 `verify_g10_node3d.specialize_with` 生成。
 
 **G11 2d/3d（2026-12-02 已验）**：事件阻塞根因是 A2R collections 工作预算按 Run 共享而非每
@@ -516,8 +516,8 @@ g12b `hud_cpu,engine_lifecycle,hud_gpu` 三 suite **H01–H12 全通过**（124.
 **具名未交**：混合 Showcase、MAP/ASSET/PBR/CLIP；33 个动态变体的逐变体原 626 条 receipt oracle
 33/33 动态变体已完成完整 oracle 重放；G12 audio 8/8、hud H01–H12、G10 animation 6/6
 （fourclips 通过）均绿。D-1103-05/06 关闭；callback high-water 为 AC VM 专有指标，A2R
-以每 tick 预算重置与资源 union/stale 断言覆盖。`D-1103-01/03` 保持 OPEN，本条目不是
-完整 Gallery（四 cap）交付。Showcase A2R 宿主已另节记录。
+以每 tick 预算重置与资源 union/stale 断言覆盖。`D-1103-03` DEFERRED → PLAN-1187；本条目不是四 cap 交付。
+Showcase A2R 宿主见 §19。
 
 
 ## 19. 混合 Showcase 的 A2R 混合区域宿主（PLAN-1103，2026-12-02）

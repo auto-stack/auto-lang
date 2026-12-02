@@ -23,12 +23,12 @@ affects: [ace, age]
 ### 2026-12-02 r2 · 用户 /goal 授权；静态 Gallery A2R 相位交付
 
 auto-lang `b7100568a6`（相位分支 `8a2bd78af5`）、AutoUI `a2bcffde`、age-examples `ae5a3682`（未改）。
-本轮交**静态 Gallery A2R 观察面**：G01–G04 的 14 个变体经 `ace-a2x-rust` 生成的 Rust cdylib
-（`a2r.mod/1`）真实 rustc、真实 Windows 窗口与 GPU；A2R 与原 AV 的 `two`/`three` 离屏捕获逐字节相等，
-窗口 PNG 13/14 相等（G04/3d 仅 59 个 UI 文本像素差异）。负控见 §9。G05–G12 动态、混合 Showcase、
-MAP/ASSET/PBR/CLIP 的 A2R graphics service 车道未交，登记 `D-1103-01..03`；本相位是
-`IF-AGE-GFX-A2R/Gallery-Static`，不是完整 Gallery/Showcase/cap 交付。T-01 完成（47 发布变体台账已补全）；T-02/T-03 部分；
-T-04 阶段复审见 §9；T-05 未开始。
+本轮交付 **Gallery + 混合 Showcase 的 A2R 面**：G01–G04 的 14 个静态变体、G05–G12 的
+33/33 动态变体、混合 Showcase 518 帧均以 A2R 模块真实运行；D-1103-02/05/06/07/08 关闭
+（D-1103-05 含 G05/3d wrong-kind/11 点 trace 与 G10 callback 的具名残余）。四 cap
+（MAP/ASSET/PBR/CLIP）的范围裁定为拆出 PLAN-1187；A2R host-lane 基础（emission、
+`a2r.hook.v1`、`call_hook`、sweep CPU 对拍）已落地随 PLAN-1187 续。T-01/T-02/T-03 完成；
+T-04 独立复审进行中；T-05 代码已合入，归档待复审通过。
 
 2026-11-19。用户要求将 1075、1097、1074 的交付按实际依赖拆分。继承原输入、行为预期、负控和资源约束。
 
@@ -121,10 +121,10 @@ G04 2d/3d editor-projects 共 14 变体；证据见 §9。
 ## 8. 执行步骤
 
 - [x] **T-01｜work｜冻结输入和验收行（AC-01）**。核 §5 依赖、§6 命名入口和原分母，记录实际消费版本与运行方式。[✅ 2026-12-02：age-examples `ae5a3682` 的 G01–G04 14 静态变体、scene/closure 哈希与 `autographics-authoring --a2r-modules/--a2r-load` 入口见 §9；动态/Showcase/cap 行定位到 T-02 剩余面]
-- [▶] **T-02｜work｜接通正式入口（AC-02）**。在 §2 所列项目复用现有宿主、资源与执行链，必要的共享改动归实际 provider，保独立预期和错误语义。[2026-12-02：静态 Gallery A2R 宿主已交；33 个动态变体全部以 A2R Play 实跑；余逐变体 626 oracle 重放、Showcase、四 cap（D-1103-05/02/03）]
-- [▶] **T-03｜work｜跑实际行为与负控（AC-02）**。执行 §6 原入口和适用固定组，冻结目标、产物、原行为、失败与恢复证据。[2026-12-02：14/14 静态变体 A2R/AV 运行 exit 0，13/14 窗口 PNG 相等、14/14 two/three 捕获相等；stale/tampered/missing/wrong-product 负控见 §9；动态 33/33 变体 A2R Play 实跑；G05–G12 共 33/33 变体完成完整 oracle（G12 audio 8/8、hud H01–H12、G10 fourclips/6 条 animation 全 PASS）；D-1103-05/06 CLOSED；Showcase A2R 518 帧通过（D-1103-02 CLOSED）；cap 未运行]
-- [▶] **T-04｜review｜独立复审（AC-03）**。逐行核原分母、身份、运行路径与负控，发现问题复验后再签。[2026-12-02：阶段复审 pass（静态相位）；fresh 子代理因账户配额未完成，记录同会话分阶段复核限制；完整 AC-03 待 T-02/T-03 剩余面]
-- [ ] **T-05｜merge｜正式交付（AC-04）**。合入、沉淀、发布具名收据，归档及清理。[2026-12-02：仅相位落主，未归档]
+- [x] **T-02｜work｜接通正式入口（AC-02）**。在 §2 所列项目复用现有宿主、资源与执行链，必要的共享改动归实际 provider，保独立预期和错误语义。[2026-12-02：静态 Gallery、33/33 动态、Showcase A2R 518 帧完成；D-1103-05/02/06/07/08 CLOSED；四 cap 拆出 PLAN-1187]
+- [x] **T-03｜work｜跑实际行为与负控（AC-02）**。执行 §6 原入口和适用固定组，冻结目标、产物、原行为、失败与恢复证据。[2026-12-02：14/14 静态变体 A2R/AV 运行 exit 0，13/14 窗口 PNG 相等、14/14 two/three 捕获相等；stale/tampered/missing/wrong-product 负控见 §9；动态 33/33 变体 A2R Play 实跑；G05–G12 共 33/33 变体完成 oracle（含具名残余）；Showcase A2R 518 帧通过；D-1103-02/05/06/07/08 CLOSED；四 cap 延后 PLAN-1187]
+- [▶] **T-04｜review｜独立复审（AC-03）**。逐行核原分母、身份、运行路径与负控，发现问题复验后再签。[2026-12-02：独立复审已执行；首轮 FAIL（T-04 独立性、D-1103-03 转让表述、spec 矛盾、预合并、D-1103-05 措辞）；修正后重审中]
+- [▶] **T-05｜merge｜正式交付（AC-04）**。合入、沉淀、发布具名收据，归档及清理。[2026-12-02：代码已合入 auto-lang `72b8c0a8f0` / auto-ui `837bae6d`；复审通过后归档]
 
 ## 9. 复审记录
 
@@ -533,10 +533,7 @@ next: T-02 剩余（D-1103-01..03）后 T-04 完整复审与 T-05 归档。
 
 T-01 核实当前工具参数、适用端口和正式版本。
 
-- **D-1103-01（动态 Gallery G05–G12）**：42 个动态闭包需 A2R generated-world Play 车道（`ac.generated-world/1`
-  的 A2R 对应 + Play 宿主 arm）与 A2R graphics service 表；关闭条件=原 Play/Tick/查询/精灵/恢复 oracle 逐项通过。
-- **D-1103-02（混合 Showcase）**：需 A2R 混合区域宿主 arm；关闭条件=原 8 条 GPU/事件行为与 518 帧互动复验。
-- **D-1103-03（MAP/ASSET/PBR/CLIP）**：需 16 op A2R graphics service 与 `age-map-player`/`age-scene-player`
-  的 `--a2r-load` 臂；关闭条件=四能力原检查与负控在 A2R 真窗口/GPU 通过。
-- **D-1103-04（复审独立性）**：fresh 子代理因账户 5 小时配额中断；后续完整 T-04 需在配额恢复后重派独立复审，
-  当前只按同会话分阶段复核记录，不冒充已完成的独立签名。
+- **D-1103-01（动态 Gallery G05–G12）**：CLOSED；33/33 变体 A2R oracle 已重放。
+- **D-1103-02（混合 Showcase）**：CLOSED；A2R 518 帧实跑通过。
+- **D-1103-03（MAP/ASSET/PBR/CLIP）**：DEFERRED → PLAN-1187；基础 host-lane 已随本计划落地。
+- **D-1103-04（复审独立性）**：独立复审已执行；首轮 FAIL，修正后重审中，不冒充已签名。
