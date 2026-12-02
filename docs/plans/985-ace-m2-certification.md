@@ -24,6 +24,10 @@ touched_goals: [GOAL-002]
 
 用户授权先盘点并更新计划，待候选就绪后实施。T-02/03 现在可按规范盘点、对账和分派缺口，T-04 汇总冻结候选的实际验证，T-05 独立复审。§4 保留本次盘点，§5–8 定义 M2-B 验收及与 1068、986、987、1063 的交接。原 M2A-08 收据及当前任务进度保持。
 
+### 2026-12-02 · W2/W3 補證承接
+
+[UI-144](../../../auto-ui/docs/plans/144-w2-original-page-window-repair.md) 承接 W2 首批九頁，[UI-145](../../../auto-ui/docs/plans/145-w2-remaining-original-pages.md) 承接其餘 13 頁裝載差額、14 頁待補轉出和原業務/生命週期證據。[1190](1190-ace-w2-w3-desktop-closeout.md) 分階段交付狀態根和異常、服務、載荷、組件包及 Design 69 遞迴記錄。W3 D-1074-03 取 1190 服務階段，D-1074-01/02 取 [1192](1192-ace-a2r-w3-lifecycle-and-view.md) 及 1068 的合同判定。以同一原頁證據逐行回填 985/T-08[B] 和 1068/T-04。保留原分母和簽收條文。
+
 ### 2026-12-01 r44 · W2 補證分工與 W3 接續
 
 r43 簽收維持 **104 = 82 頁級通過 + 2 合同排除 + 20 轉出**。宿主態六個分母內原頁是 020／030／032／027／code-editor／041。025 已移出共同分母，只在 1172 的可追溯宿主服務驗證中使用。W1 與 W2 的原簽收各保留其適用版本。
@@ -1696,3 +1700,9 @@ Godot是否属于本次M2、是否等Godot环境已由用户明确：不属于�
 
 T-01负责未决实现策略/平台provider/真实入口和资源门，缺决定不得进入依赖实现；无需为等价内部实现重复审批。若领域现行Spec与原行为冲突，记录最小输入、双方结果与建议，不私改expected。
 本包涉及批量产品/目标时，T-01按独立可验证consumer拆执行批次；若需要多个中等Plan承载，必须在本Plan修订中逐AC迁移到正式后继，保持本包终验责任和分母，不能以一份盘点替全部交付。
+
+### 2026-12-03 `auto-ui/PLAN-144` W2 首批九页原页真窗收据回填（供 T-08[B]）
+
+- **交付提交**：`auto-ui@c8027975`（独立复审 r2 `pass`；配对 `auto-lang@4519c99ff5`；归档 `auto-ui/docs/plans/archived/144-w2-original-page-window-repair.md`）。
+- **已闭合 7/9 页**：`032-handler-async-probe`（1172 真窗 250 帧/26 派发/1 HTTP 核对 + 当前配对 `ace_node_desktop_ac_http` 4/4 2.06s）、`011-calculator`（`--project`, `frames=44`, `dispatches=2`, `gen 1→2`, `late_dropped=1`）、`024-charts`（`--project`, `frames=42`, `dispatches=9`, `gen 1→2`, `late_dropped=1`）、`038-minesweeper`（`--project`, `frames=44`, `dispatches=10`, `gen 1→2`, `late_dropped=1`）、`031-image-viewer`（`--project`, `frames=43`, `dispatches=2`, `gen 1→2`, `late_dropped=1`）、`031-paint`（`--source`, `frames=42`, `dispatches=2`, `gen 1→2`, `late_dropped=1`）、`005-login`（`--project`, `frames=43`, `dispatches=2`, `gen 1→2`, `late_dropped=1`），均 `engine=ac`、`errors=[]`。
+- **仍待验 2/9 页（附首错与归属）**：`029-photo-gallery`（`--project` AC/AV 同报 `source.unsupported: module search_filter::search_filter_util: fn is not part of this source profile`，归跨仓 AGE package profile + `packages/search-filter`）；`widgets/code-editor`（`auto-os/widgets-gallery/src/front/pages/code-editor.at:135` 重复 `.CursorMoved -> { }`，`D-1172-03` 归 `auto-os/widgets-gallery` 维护方）。
