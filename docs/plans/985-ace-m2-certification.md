@@ -4,8 +4,8 @@ status: executing
 feature_name: M2两阶段验收与完整义务联合认证
 author: [Codex]
 created_at: 2026-11-06
-updated_at: 2026-12-01
-plan_revision: 44
+updated_at: 2026-12-02
+plan_revision: 45
 current_step: 6
 total_steps: 14
 depends_on: [PLAN-971, PLAN-972, PLAN-973, PLAN-974, PLAN-975, PLAN-976, PLAN-977, PLAN-978, PLAN-984, PLAN-941, PLAN-1064, PLAN-1065, PLAN-1068, PLAN-1071, PLAN-1072, PLAN-1073, PLAN-1074, PLAN-1075, PLAN-1076, PLAN-1077, PLAN-1097, PLAN-1099, PLAN-1100, PLAN-1101, PLAN-1102, PLAN-1103, PLAN-1104, PLAN-1105]
@@ -20,6 +20,10 @@ touched_goals: [GOAL-002]
 
 2026-11-19。B 最终按 [AGE 交付表](../design/strategy/age-m2-three-route-strategy.md#后继交付与消费) 逐域接收 AV、AC、A2R 和两游戏发行。源、行为、oracle 和两个 ZIP 原分母保持；已签 A 冻结收据及任务进度保持。
 
+### 2026-12-02 r45 · M2-B 合并前全量测试审计
+
+用户授权先盘点并更新计划，待候选就绪后实施。T-02/03 现在可按规范盘点、对账和分派缺口，T-04 汇总冻结候选的实际验证，T-05 独立复审。§4 保留本次盘点，§5–8 定义 M2-B 验收及与 1068、986、987、1063 的交接。原 M2A-08 收据及当前任务进度保持。
+
 ### 2026-12-01 r44 · W2 補證分工與 W3 接續
 
 r43 簽收維持 **104 = 82 頁級通過 + 2 合同排除 + 20 轉出**。宿主態六個分母內原頁是 020／030／032／027／code-editor／041。025 已移出共同分母，只在 1172 的可追溯宿主服務驗證中使用。W1 與 W2 的原簽收各保留其適用版本。
@@ -32,11 +36,12 @@ r43 簽收維持 **104 = 82 頁級通過 + 2 合同排除 + 20 轉出**。宿主
 | 015／019／022／023、031-image | [1173](archive/1173-ac-w2-page-await-wiring.md) 承接 D-1097-11 及 D-1097-28 的 031-image 歸因。**2026-12-01 已交付**（auto-lang `b25b51df21`、auto-ui `2e7eecba`）：顯式 `.await` 接線能力面已交；031-image AC 入口 `exit=0`，015／019／022／023 全清 `found future` 首錯，後續非 await 卡點轉 D-1173-01～04 保留待交。 |
 | 017／018／021 | [1174](archive/1174-ac-w2-store-field-projection.md) 承接 D-1097-27。**2026-12-02 已交付**（auto-lang `40269f7374`、auto-ui `4977f40e`）：Store 裸列表唯一元素投影與 `?Record` 狀態根載體／雙實例讀回已交；017／018 清 `[]` 卡點（推進至 `try/catch` `mn.invoke`，D-1174-01），021 清 `?Article` 並構出完整 AC PE DLL（推進至 10 字載荷上限 `St_AddPost`，D-1174-02），三頁後續卡點保留待交。 |
 | 028／031-paint | [1175](archive/1175-ac-w2-dyn-state-and-text-readback.md) 合併承接 D-1097-24／25。**2026-12-02 已交付**（auto-lang `740ef62e2e`、auto-ui `a77bf137`）：`List<Dyn>` 狀態根 JSON 讀回與 `Dyn` `TextDisplay` 已交；**031-paint** AC `--source` `exit=0`（`engine=ac`、`errors=[]`、D-1097-25 關閉）；028 越過 `dyn` 列表拒門，推進至 `PaletteItemsRow.keywords` 嵌套列表字段（D-1175-01 保留待交）。 |
-| 003／005 | [1176](1176-ac-w2-inline-view-events.md) 承接 D-1097-28 的視圖內事件，按原頁證明實際機器派發與業務讀回。 |
+| 003／005 | [1176](archive/1176-ac-w2-inline-view-events.md) 承接 D-1097-28 的視圖內事件。**2026-12-02 已交付**（auto-lang `38c6199787`、auto-ui `9d4f90d2`）：視圖內聯 lambda 在包面綁定到合成 handler；**005-login** `--project` AC `exit=0` 並實際派發；003 越過視圖綁定拒絕，餘 `math.round` 未接線與 `float` 載荷幀兩道先於本計畫的門（D-1176-01 保留待交）。 |
 | 026／029 | [1177](archive/1177-ac-w2-owned-view-elements.md) 承接 D-1097-28 的借用視圖與 owned 消費；保留真正外逃和移動後使用的拒絕。 |
 | D-1097-20 | [1178](1178-ac-w2-hidden-cell-rollback.md) 承接隱藏 cell 的回滾缺陷，由 985 在 B 期債務賬接收。工作前核 1172 的快照修復與實際寫入範圍。 |
 | treeview／filetree | 保留 r43 合同排除。若後續恢復這兩行，依 [Design 69](../design/69-age-object-value-domain-and-recursive-records.md) 承接遞迴記錄設計與產品實證。 |
 
+- **1176 交付（2026-12-02）**：視圖內聯事件 lambda 的包面綁定（`age_component::synthesize_view_lambda_handlers` 冪等合成，`packages/binding.rs` 與事件派生共用；`live_view::event` 發射合成消息的 `event` 行）落主（auto-lang `38c6199787`、auto-ui `9d4f90d2`）。**005-login** `--project` AC `exit=0`（`engine=ac`、`errors=[]`），合成 handler 經橋直接派發並讀回機器狀態；**003-converter** 越過 `widget-view-unsupported`，後續卡 `math.round` 未接線與 `float`/`double` 載荷超出 AC 載荷幀合同（D-1176-01 保留待交）。真窗畫面未取（非互動會話）。規範 `m2-autoui.md` 增量落主。
 - **1175 交付（2026-12-02）**：`List<Dyn>`／`List<Object>` 狀態根 JSON UTF-8 讀回（`mn_json_stringify_cell` ＋ `acmod_state.rs` ＋ AutoUI `ace_ac_guest.rs`）與 `Dyn` `TextDisplay`（`mn_json_display` ＋ `lower.rs` reason 34，原樣葉型不掩蓋）落主（auto-lang `740ef62e2e`、auto-ui `a77bf137`）。**031-paint** AC `--source` `exit=0`（`engine=ac`、`errors=[]`、`applies=13`、27 槽讀回，D-1097-25 關閉）；**028-launcher** 越過 `dyn` 列表元素門，後續卡 `PaletteItemsRow.keywords (List<Str>)` 嵌套列表（D-1175-01 保留待交）。規範 `native-instance-state.md` §3a 落主。
 - **1174 交付（2026-12-02）**：Store 裸列表唯一元素型投影（`age_component.rs::infer_bare_list_fields` ＋ AutoUI `ace_back_api::project_store_http_lists`）、`?Record` 狀態根 `Option<T>` 載體與 0/1 讀回（`resolve.rs` 裸 `None` 重標、`emit.rs`／`lower.rs`／`acmod_state.rs` `TAGGED` 節點降級與雙實例隔離）及 `DynIs` `uextend(I32)` 修復落主（auto-lang `40269f7374`、auto-ui `4977f40e`）。017／018 清 `field st_* is []` 首錯，推進至 `try/catch` `mn.invoke`（D-1174-01）；021 清 `?Article` 並構出完整 AC PE DLL，推進至 `St_AddPost` 10 字載荷上限（D-1174-02）。規範 `m2-autoui.md` 增量落主。
 - **1173 交付（2026-12-01）**：受檢頁面派生顯式 `.await` 接線（裸語句 `.await` 投影、`resolve` 拒未等待丟棄、`lower` `Str` 輔助函數負狀態傳播、AutoUI `clone_store_handler_field_reads` 保留 `.await`、`BridgeEngine::Ac` 進程內受檢後端會話、5 頁補顯式 `.await`）落主（auto-lang `b25b51df21`、auto-ui `2e7eecba`）。**031-image-viewer** 證實 `future.clone` 同根因並在 AC 入口 `exit=0`（`engine=ac`、`errors=[]`、`applies=23`）；**015／019／022／023** 全清 `found future` 首錯，後續非 await 卡點保留待交：015 `Note.tags` 嵌套列表（D-1173-02）、019／023 `Option<T>` lowering（D-1173-03）、022 路由殼條件視圖（D-1173-04）；另記單 handler 連兩次 JSON 解碼重放（D-1173-01）。規範 `m2-ac-guest-host.md` §8.4 落主。
@@ -309,7 +314,36 @@ Godot排除粒度是目标/consumer腿；同一旧源的普通Auto语义、AV/A2
 
 补读原冻结身份测试`experimental/ace/crates/core/tests/cases/plan981_grammar_scope.rs`，SHA256前16 `9bd4c795284c0da4`；属原SOURCE/LANGUAGE的防漂移用例，新增r41取材未运行或修改该文件。
 
+### 2026-12-02 M2-B 测试盘点快照
+
+读取主线 `c877e077b3` 的 `scripts/test-groups.toml`、共享语料及已落库收据。本轮只做只读枚举和规划，以下分母不能等同于实际编译、发现或测试通过。
+
+| 盘点面 | 已核实际来源 | 候选验收仍需补齐 |
+|---|---|---|
+| 固定组 | 配置注册 180 组，`all` 选 36 组。ACE 域登记 78 个 Case、36 个 nextest、2 个 Python 组，包含显式专项和外部职责。`ace` 集合为 `ace-workspace`、`ace-adapters`、`ace-batch`、`ace-facade` | T-02 按实际 workspace/平台/目标分类，覆盖新增及仅显式可达义务。`all` 与 `ace` 都不能独自代替完整分母，配置组数不算实际测试数 |
+| 公共语料 | `crates/auto-lang/test/cases/language.suite.ad` 直接引用 37 份不同文档、23 个家族目录，均存在。围栏外标题扫描为 625 Case、2,009 个检查段（1,850 Probe + 159 VM）。同源入口为 `case-av-language-parity`、`case-ac-language-parity`、`case-a2r-language-parity`、`case-a2py-language-parity`，另有 AAC Gen1 视图 `case-aac-gen1-language-parity` | T-02/03 用真实加载清单核 Case/check/target、`#ignore`、条件、旧作者映射及正反例。按语言语法、语义和标准库 API 从规范反查；不能用共享文档数推断覆盖比例或通过率 |
+| 后端覆盖 | [1096](archive/1096-av-parity-full-language-certification.md)已交 AV 侧。AC 的 [1144](archive/1144-ace-ac-language-corpus-parity.md)历史基线为 625 行中 21 PASS、604 具名缺口，后续已有 [1163](archive/1163-ace-cst-language-native-bridge.md)、[1170](archive/1170-ac-native-semantic-families.md)等交付。[1168](archive/1168-ace-a2r-av-autodown-parity.md)冻结 A2R 533 PASS / 520 SKIP / 956 NOT_RUN | [1068](1068-ace-m2b-three-backend-parity-and-aac-proof.md) T-02 核当前有效差集，T-06/08 收原 required。AC 入口、文本结果、provider 差额见[1164](1164-ace-language-corpus-expansion.md)，A2PY 适用同源见[1169](1169-ace-a2py-av-autodown-parity.md)。不同目标、修订与选择的计数分别保留，不能相加或互相代签 |
+| 系统与测试结果 | [1180 周期收据](.last-batch-regression.json)基面 `b267cf959b`，36 组 = 29 PASS / 4 FAIL / 3 N/A，执行 3,026 项。准备 294s，运行 286s，运行峰值 Job 2,659,266,560 B | 失败组分别为 `auto-lang`（`vm-cache-inputs`）、`auto-lang-core`（11 条内容 pin 加 1 条 `auto-ace-session` 依赖身份）、`auto-generation-core`（5 条 rlib 读取）、`auto-tool-execution`（进程心跳）。T-02/03 按当前收据与 owner 复核，原周期结果保留 |
+| ACE 时长与资源 | [1098 §5.28](archive/1098-ace-daily-regression-purpose-and-cost.md)最终表为历史比较，`ace-av` 47.2s、`ace-native` 41.3s、`ace-host` 42.8s。正式组、认证组和聚合另有入口 | T-04 核当前完整普通组及阶段开销，复用现有 meter。`D-1180-01` 的被测 `Partition::Io` 越 8 MiB 与测试进程峰值内存分列，原资源上限照验 |
+| 平台与产品 | [1061](archive/1061-ace-linux-suite-isolation.md)已交原生 Linux 专组与首批证据；[1063](1063-ace-stdlib-linux-deferred-validation.md)仍承接完整库 Linux 实跑。原 UI、AGE、Web、OS、Man 产品已经按波分工 | Windows 发现/执行排除 Linux/WSL，Linux 实跑证据按平台签收。外仓逐产品接本身真实入口，AG 全量在里程碑独立运行，保 985/B 与发行分工 |
+
+重点测试债务入口：[已知债务](KNOWN-DEBT-AND-RISKS.md)中的 `D-1098-02`（`ace-batch` 仍读旧围栏，历史 12 中 8 红）、`D-1148-02`（输入发现）、`D-1108-02`（prepared 的 `input_inventory.discover_inputs` 仍调用 `prepare(case-parent)`，冷树可能构建）、`D-1108-03`（内容 pin）和 `D-1180-01`（真实资源越界）。T-02/03 先确认当前是否已修、是否属于 B-required、责任入口和关闭证据。输入发现/懒构建交固定驱动和 inventory owner，吞掉文档式 batch 的问题交 Case/AV batch owner，签章内容 pin 经文档 owner 确认，产品资源越界交原生 runtime/collections owner。当前运维环境或可达性未知的行据实保留，历史失败不直接当当前复现。
+
 ## 5. 详细设计
+
+### M2-B 合并前全量测试审计与候选验收
+
+1. **先盘点和补缺。** T-02 合并现有 L/S/FFI/LIB、MIX、REP/V06、产品矩阵与原用例迁移清单，按义务逐行关联 `规范条目/原义务 → Case/check 或 Rust/Python/产品测试身份 → 后端/平台/入口/动作 → 独立 oracle → 原适用条件 → owner/关闭证据`。T-03 核实际消费者、公共同源身份、必验后端和过期/未选差集。对每个实际活跃测试家族与用例记录用途、可达性、所属义务或保留原因。另保 Rust 非法 IR、ABI、缓存、取消/恢复、资源和框架负控，公共语言语料复用 canonical 作者。
+2. **分母双账。** 完整义务与唯一执行身份分别计数，跨固定组重复执行只计一次证明。对账规范所需、源码声明、真实发现/选择、实际终态四层，明确缺用例、未注册、未选、SKIP、N/A、失败、已批准延期、失效证据。批准仅限具体目标/平台和原边界，不影响同一 Case 的其他 required 腿。必验项未跑、错目标、误跳过、只有 emit 或没有真判决均阻签。对已覆盖语法/API 至少核合法输入、能区分误实现的错误/边界；跨特性、返回值、provider、平台、取消及恢复按真实合同补组合，不按目录名猜覆盖。
+3. **冻结候选。** T-04 绑定涉及仓与依赖 SHA、锁/工具/profile/features、配置/选择/平台、源码闭包与 oracle、产物与报告身份。仅在作用域、真实动作、产物和各身份可证相同的情况下复用有效结果；有变化补跑失效检查和受影响消费者。正式结果要求每个适用端独立对预期判决，并比较共同语义。1068 接 AV/AC/A2R 与适用 A2C/A2PY/AV provider，TS/JS 与其他发布义务沿相应真实 owner，AAC Gen1 证据单独归属。Toolchain/会话中的编译仅按正式验证职责执行，普通执行只消费预备产物。
+4. **按入口分批验。** 终验对完整分母取真实证据：主检出单实例的周期 `cargo t all` 收据、ACE 的 `cargo t ace` 及未被聚合覆盖的职责组/文档视图、`ace-host-suites` / `ace-toolchain`、独立 `ace-perf`、外仓真实产品和平台专组。T-04 先用实际选择对账列出唯一的需执行并集与可复用证据，注明命令和选择理由。已有最新同身份周期收据可引用。符合每十号交付/具名里程碑到期规则的批量门只主检出执行，计划实施树运行其余应验项。正式压力规模、阈值、平台、串行和原采样数沿原合同。Linux 归 1061/1063 适用切片，保 985/B Windows、986/987 与 Linux 发布声明的原边界。
+5. **成本与测试缺陷。** 用现有 `cargo t --out` 收据、`ace_cost_report.py` 及进程树 meter，逐组列选择/执行/原条件排除、等待、冷准备/构建、发现/准入、运行、清理、总体墙钟、工作 CPU 时间、峰值 Job 内存与并发/进程残留。逐例核新增项完整时长≤10s，普通组 warm≤120s、目标≤60s，旧慢例沿组预算。对已有产品资源/正式性能阈值逐项判定，对无统一上限的 CPU/MEM 报同机、同配置基线与可解释差额；无法单独观察的阶段明记。普通准备与执行分开，等待单列。优先具名解决假绿、输入发现阻断、隐式构建、首红/flaky、签章/产物身份和真实超限；区分产品、用例、框架、环境原因，保原首红和复跑证据。B-required 阻断项关闭后才交 T-05。
+
+T-04 提交一份验收摘要，链接原义务表、有效来源与具名缺口，分开报告「必验覆盖」「测试结果」「时间与资源」「测试缺陷」。后继 986 消费候选来源做隔离安装验证，987 对退役后变化的闭包实施重建并补验。T-05 独立查分母、oracle、失效与真实终态，T-06核最终证据适用性。所有材料沿本计划既有 scope，最终结论与关键日志摘要折回本计划。
+
+| delta_id | 类型 | 规范目标 | 交付后沉淀 | 验收 |
+|---|---|---|---|---|
+| SD-B-TEST-AUDIT | modify | `docs/specs/ace-migration/m2-certification.md` | B 候选收据字段、义务与唯一执行双账、成本/缺陷判定及 986/987 变化后证据复核。用已有 A 规范与预算，不新增执行器 | AC-B-TEST-AUDIT |
 
 ### AV-ONLY接收与本目标启用
 
@@ -1195,6 +1229,15 @@ A原required的实际语言/库/FFI/非GUIA2R仍要真实关闭；旧载体可�
 
 ## 6. 测试设计
 
+### M2-B 测试审计的区分性验证（待执行，owner_stage: work）
+
+| ID | 入口和输入 | 通过与负控必须能区分的结果 |
+|---|---|---|
+| V-B-TEST-CENSUS | T-02/03 用真实固定选择、TestCase inventory 和 Rust/Python 终态与原矩阵对账。删除一条 required 或重复映射为两个 PASS，再用真实漏注册/零选择控制复核 | 缺格、重复、漏选择被发现；原合法排除、平台 N/A、尚未执行分别显示。聚合父结果不能替代内部检查 |
+| V-B-TEST-PARITY | T-03/T-04 以 1096 `source-mutation-sensitive` / `uncaught-not-success` 和适用同源后端检查为控制，另接现有标准库正例及错误/恢复例 | 原正例、精确错误和恢复通过。变更源或 oracle、替换目标/旧产物、把真 run 换成仅 emit 都在相应行失败或拒收。真实 AV/AC/A2X 收据按适用范围各自绑定 |
+| V-B-TEST-COST | T-04 读原阶段计量和终态，观察一次同身份常规执行。用原报告器的 10.000/10.001s 边界、缺终态、陈旧收据和冷 case-parent 缺件控制 | 新增项超时红，缺数据不通过，准备成本不混入 warm，超 CPU/MEM 的原合同不因运行快而绿。仅预备运行遇缺件给明确错误，进程记录确认无补构建。正式采样完整性仍按 `ace-perf` 合同另验 |
+| V-B-TEST-DEFECT | T-03/T-04 对当前必验阻断至少一条走旧失败/修复/回归，优先 `ace-batch` 文档输入或 `vm-cache-inputs`；保原语料和独立预期 | 恢复真实执行与原判据；改错预期、破坏原输入或失效来源仍可辨。环境负载首红保留，隔离重放各记状态 |
+
 ### V-FC-CONSUMER（work / 原原B期T-02..07与T-08[B]及完整性审计，未执行）
 
 同一canonical source变化必须使本包实际目标/代际依赖失效并用独立oracle重验；单目标oracle变异、遗留旧活入口、删原义务映射、零选中/缺required检查和emit冒run分别判红。公共语言输入去重不减少旧资源/错误/恢复/平台条件；typed IR/后端专项及外仓完整产品保原owner。实际结果按Case＋check＋编译器/目标/动作＋source/SDK/provider身份记录，不以AV或其它代结果回填。
@@ -1378,6 +1421,8 @@ A原required的实际语言/库/FFI/非GUIA2R仍要真实关闭；旧载体可�
 
 ## 7. 验收标准
 
+- [ ] **AC-B-TEST-AUDIT｜work + 独立 review**：T-02/03 完成所需与实际的对照及具名修复归属，T-04 在冻结候选提供上述四类结果、V-B-TEST 全部适用证据和当前必要固定组/产品去向。B-required 无未解释缺口、未执行、弱判决、陈旧收据或未闭阻断。T-05 独立核验并绑定 revision 与候选，T-06核并入结果及合并失效影响。原平台延期按既定边界，与 PASS 分列。
+
 - [ ] **AC-FC｜owner_stage: work**：V-FC-CONSUMER及§5 FC逐原义务满足，公共语言唯一作者/本目标真实动作与独立结果/迁移映射均可追溯；原独立review复核，merge只接真实落主来源。未交required目标保pending，不因共享目录、少文件或另一端通过而降门。
 
 - [ ] **AC-CFG-HANDOFF / work**：§5本包实际配置consumer/阶段的正式来源和V-CFG-HANDOFF闭合，区分宿主AV与目标业务、原A与完整B；不以未交接口/上游状态或peer-equal代真实consumer与独立oracle。原工作任务负责，原final独立复审核验。
@@ -1473,6 +1518,8 @@ A交接：本组work/原正反例齐→独立复核相应A切片→按owner流�
 
 ### M2-B：全产品接管与完整收口
 
+§5「M2-B 合并前全量测试审计」是原任务的执行合同。T-02/03 立即可做库存、交付收据接收与归属核对，修复交原 owner。T-08[B] 收跨特性和产品组合，T-04 在冻结候选关闭 AC-B-TEST-AUDIT 的工作项，T-05 独立复审，T-06 验最终并集及来源失效。无需另建统一 runner 或另设一轮重复的全套执行。
+
 所有本组实现任务先核M2A-08已合入收据，再核本批§5前置；只读准备不充B执行结果。A接口变化须回能力owner修复并定向更新A收据，不静默沿用旧证据。
 
 - [ ] **T-02｜M2-B｜work｜AC-02**：在§4对应producer实现§5主能力与永久正反例；先共享事实/类型/资源合同，再接实际后端，不创建平行语义分析。 EVENT-SPLIT：B核IF-981-EVENT-PAYLOAD-B/MSG-B/PARAMS-B与实际完整consumer，不把#6i语法当语义已交。 CFG-HANDOFF：落实§5配置接收与V-CFG-HANDOFF/AC-CFG-HANDOFF，按真实所用接口分阶段接，不等待不相干整包。
@@ -1503,6 +1550,8 @@ T-02依赖T-01；T-03依赖T-02；T-04在所有work能力完成后；T-05→06�
 
 
 ## 9. 复审记录
+
+2026-12-02 `stage: new/revision`，`PLAN-985 r45`，`outcome: pass`（规划静态核对），`next: T-02/03 盘点续作，T-04 候选实跑`。用户授权盘点和计划更新，测试实施留既有步骤。新增 AC-B-TEST-AUDIT、V-B-TEST-*、SD-B-TEST-AUDIT；对照当前固定组、共享语料、1180 批量收据与已知债务。保 6/14、既有任务 ID 与 A 收据。本轮没有编译或运行测试。
 
 2026-12-01 stage: new/revision | PLAN-985 r44 | outcome: pass（補證責任和 W3 接續對帳） | next: T-08[B] 按實際收據接收 1172、1173–1178，復驗 011／024／038 和 041；本輪為計畫簿記，原簽收、任務完成數及驗收分母沿 r43。
 

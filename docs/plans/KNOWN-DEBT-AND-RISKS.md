@@ -7374,3 +7374,10 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **现象**：028-launcher 越过 `state cell ranked has dyn elements` 后，AC `--source` 入口推进到 `mn.unsupported.acmod.state.unsupported-element: field 'keywords' of list element record 't_rec_t3_appm3_app_PaletteItemsRow' has type List<Str>, which has no host value form`（与 015-notes `D-1173-02` 同族）。
 - **owner**：AC 状态根嵌套列表值模型（与 `D-1173-02` 同族，待立项）；985 的 AC W2 028 行保留待交。
 - **关闭条件**：状态根 `List<Record>` 元素读回支持嵌套 `List<Str>` 字段或按合同具名排除，028 原页复验通过。
+
+## D-1176-01 — 003-converter AC 后续卡点：`math.round` 未接线与 `float` 载荷帧（OPEN，2026-12-02 PLAN-1176 T-03 实测）
+
+- **现象**：003-converter 越过视图事件绑定拒绝（`source.age.widget-view-unsupported: cannot execute this event binding`）后，AC `--project` 入口推进到 `source.module-symbol: unknown function std::age_math.round`（`app.at` 两个 `oninput` lambda 体内的 `math.round(...)`）。即使补上该内建，其 `oninput` lambda 绑定的是 `double` 字段，载荷为 `f64`，而 AC 派发帧只载 `i32` 标量与借用 `Str`（PLAN-1167 D-1167-07），派发时将以 `acmod.call.rejected: a F64(..) cannot cross as i32` 具名拒（同一拒绝已在 `ac_node_desktop_dispatches_inline_view_lambdas_from_the_package_face` 以 `F32` 载荷钉住）。
+- **先于本计划**：PLAN-1176 之前 003 在更早的视图绑定处即失败，这两道门从未被触达。`age_math` 在 AutoUI `crates/auto-ui-runtime/src/ui/` 中无任何接线（`grep age_math` 零命中）。
+- **owner**：① AutoUI prep 的 `math.round` 接线（待立项）；② AC 载荷帧的浮点载荷（与 `D-1173-03` 的 `Option<T>` 同属 native 值面扩展，待立项）。985 的 AC W2 003 行保留待交。
+- **关闭条件**：`math.round` 在 AC 包面可解析，且 `double`/`float` 绑定字段的 `oninput` lambda 可从窗口键入派发并读回换算结果；003 原页在 `--project` AC 入口 `exit=0`。
