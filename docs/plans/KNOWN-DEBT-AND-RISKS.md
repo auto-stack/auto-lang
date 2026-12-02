@@ -7069,33 +7069,26 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **owner**：AGE 组件面 / 事件车道（binding materialization）。
 - **关闭条件**：该形态的叶能被物化为读 cell 的表达式并构建/读回（011 在宿主 AC 引擎上装载且文本正确）。
 
-## D-1104-G2-AC-01 — platformer-2d 完整 G2 玩法面在 AC 组件通道之外（OPEN，2026-11-30 PLAN-1104 merge 登记）
+## D-1104-G2-AC-01 — platformer-2d 完整 G2 玩法面在 AC 组件通道之外（PARTIALLY CLOSED / PRODUCT LANE CLOSED，2026-12-03 PLAN-1191 更新；规范：`m2-age.md` §15/§22）
 
-- **现象**：AC 通道（`acmod`/`acmod_load`）只收单文件、单 `node`、`int` 状态的组件。原 G2-01..09 中 0 行完整可达、5 行部分（状态机/纯逻辑/文本面）；位移/输入快照/物理跳/碰撞（G2-01/02/03）、巡逻与触敌（G2-05）、相机（G2-07）、音频 cue 与音画预算（G2-09）、`emit` relay 与真销毁（G2-04）、终局 fresh Enter（G2-06）、`hud`/`atlas` 槽、场景行/实例行/17 资源均不可达（计划 §9 T-03 P-01..P-08）。规范：`m2-age.md` §15。
-- **影响**：原合同 IF-AGE-GFX-AC 的 G2 行只以有界形态交付；「漏原玩法行使验收失败」对这些行未闭合。
-- **owner**：能力生产方分三家——(a) AGE 包车道 → AC 可加载模块（`compile_age_package` → `acmod`，`use`/`view-2d`/资源/`Life.Tick`）：AC 宿主线（1097 后继 / 1102 公共域）；(b) float 状态 cell 与 float 运算的机器载体：1160 后继（Design 63）；(c) 物理/输入/巡逻/相机/音频/`components2d` 块/Enter：与 D-1100-G2-AV-01 同源。
-- **关闭条件**：以上能力任一交付后，在 AC 通道按 PLAN-1100 迁移闭包（非 AC 方言再迁移）验收对应 G2 行并有永久 oracle；各行分别具名关闭，不以一行代全。
+- **产品车道已闭（2026-12-03 PLAN-1191，`auto-lang 1f5f5c754d` / `auto-ui 9757f98a25` / `age-examples ff06d1b1ff`）**：未改原 8 单元 Platformer 2D 产品闭包已通过 `ac.generated-world/1` 车道（`world.acmod.dll`，零 AutoVM 回退）完整跑通全部 G2-01..09（物理/输入/碰撞/巡逻/2D 相机/音频与 bit-exact PCM16/场景资源/触发快照与批销毁/Enter 新局/精灵 4 帧与翻转/HUD/32-credit 预算钉/6 项真重生源变异）；同时 8 单元受检包 `fixtures_plan1100` 已通 `ac.mod/1` state-root + F5 回执（`acmod_plan1191_root_receipt`）。
+- **残余边界（OPEN，不混淆）**：单文件组件通道（非 `ac.generated-world/1`、非包车道）仍只服务单 `node` 组件；若未来要求直连 `ac.mod/1` 组件车道承载完整 2D 物理/渲染宿主端口，另按组件车道立项。
 
-## D-1104-G2-AC-02 — `acmod` 对 `body_foreign` handler 静默省略，构建期不告警（OPEN，2026-11-30 PLAN-1104 merge 登记，债务候选）
+## D-1104-G2-AC-02 — `acmod` 对 `body_foreign` handler 静默省略，构建期不告警（CLOSED，2026-12-03 PLAN-1191 `1f5f5c754d` 修复）
 
-- **现象**：含 `emit`（或其它域外调用）的 handler 属 `body_foreign`（PLAN-980 #6o：不铸检查函数）。`ac-native build-module` / `acmod::build` 对这种源 **exit 0**，回执 `entries` 里没有该 handler，产物照常发布；AV 车道对同一派发给的是具名拒 `source.age.component-unsupported`。实测：`fixtures/plan1104_ac/shard_emit.at` 回执 0 个 handler（`shard_guard.at` 1 个）；边界由 `acmod_plan1104_game2d::p1104_shard_with_emit_has_no_machine_entry` 钉住。
-- **影响**：作者看不出 handler 被丢；宿主只能在派发时按「无入口」拒，运行期才暴露。
-- **owner**：`experimental/ace/crates/native/src/acmod.rs` 与组件前门 `handler_check_fn` 的合同持有方（980 #6o / 事件会话线，1106 同源）。
-- **关闭条件**：构建回执逐 handler 标注「省略 + 原因」，或 `emit` 走 host 车道产生真实入口；`p1104_shard_with_emit_has_no_machine_entry` 随之改写为对新行为的断言。
+- **关闭**：`derive_event_items` 将 `retain` 过滤的 `body_foreign`（`emit`/外部调用）、通道调用与纯投影 handler 记录为 `absent_handlers`，`acmod.rs` 在 module 与 state-root 回执统一输出 `"absent_handlers": [{"msg": ..., "reason": ...}]`，`acmod_load.rs` 解析并拒绝畸形行。永久用例：`acmod_plan1191_root_receipt::absent_foreign_handlers_are_listed_in_the_receipt`（覆盖 `shard_emit.at` `Grab` 与 `coin_emit.at` `Hit`）；原有 `p1104_shard_with_emit_has_no_machine_entry` 继续通过。
 
-## D-1104-G2-AC-03 — AC 组件面前门的三处弱诊断/弱拒绝（OPEN，2026-11-30 PLAN-1104 merge 登记，债务候选）
+## D-1104-G2-AC-03 — AC 组件面前门的三处弱诊断/弱拒绝（OPEN，2026-11-30 PLAN-1104 merge 登记，PLAN-1191 保持诚实未关）
 
 - **未赋值的 float cell 出 rc=0 回执**：`vy float = 0.0`（从不赋值/比较）在组件面构建成功，回执 `type: float`、`width: 4`、seed 载体 `i32`——载体与类型不符而不报错；只有被赋值或参与比较时才在 verify 被拒 `source.type-mismatch: expected i32, found f32`。owner：组件前门 model 类型准入（`age-model-ty` 组件面臂）。
 - **结构诊断未具名到构造**：`Life.Tick`、指令形带载荷 handler `on Got(ph) {}`、置于 `node` 之前的 `fn`，都只给 `source.age.structure: expected <X> at the declared <slot> slot`。能定位但不能据码判断「该构造只在 age-package 面」。owner：ace-core 组件面 CST 投影。
 - **PLAN-1100 Hero 的拒因易被误读**：它的结构诊断来自 `view-2d` 块而非 float（PLAN-1104 T-01 初稿即误记，复审 R1-01 订正）。属上一条的同源，单列以免再误判。
 - **关闭条件**：float cell 在类型处即具名拒（或载体与类型一致并有读回）；上述三类构造各给出指明「组件面不支持、见 age-package 面」的具名诊断码，并有永久负控。
 
-## D-1104-G2-AC-04 — G2 根组件真窗口、宿主后端派发与 AC 游戏发行包未验（OPEN，2026-11-30 PLAN-1104 merge 登记）
+## D-1104-G2-AC-04 — G2 根组件真窗口、宿主后端派发与 AC 游戏发行包未验（CLOSED ON PRODUCT PLAYER LANE，2026-12-03 PLAN-1191 `9757f98a25` / `ff06d1b1ff` 交付）
 
-- **现象**：(a) auto-ui 验收 example `ace_node_desktop_window` 对单文件 `--source` 只走 AV 臂（`NodeDesktopBridge::load`），AC 运行通道吃多单元工程夹具；G2 根组件未在真实窗口里由机器码出帧（计划 P-09）。(b) 宿主后端 `AcGuestEngine`（1161）对 G2 源的派发未单测——语言侧用例的成帧前 arity 检查是测试侧镜像，产品宿主的同类检查只由 1097 的 Adder 用例承担。(c) 无 AC 游戏发行包产物，V-R-PACK / V-R-FAIL 的发行包故障注入未运行（P-10）。
-- **影响**：§6「机器行为、GPU/输入、错 ABI、关闭及仓外冷包」中，GPU 帧、真实输入、发行包三格在 AC 上未实测。
-- **owner**：(a)(b) 1097 宿主线（example 加引擎开关或新增 G2 多单元夹具）；(c) 978/AG SDK 线，依赖 (a)。
-- **关闭条件**：G2 根组件在 `AUTO_UI_ENGINE=ac` 真窗口出帧（`engine=ac`、`frames_rendered≥4`、`errors=[]`）并有宿主侧用例；或发行包路径产出 AC 游戏包并通过 V-R-PACK/V-R-FAIL。
+- **已闭（2026-12-03 PLAN-1191，规范 `m2-age.md` §22）**：独立玩家 `age-game-player` 通过 `player.json` `ac_modules` + `Storage::load_project_for_ac` + 启动/逐帧 `backend_name() == "ac"` 硬断言直接运行原生 AC `world.acmod.dll`；AG028 冷便携发行 ZIP（`platformer-2d-windows-x64-20261203-ac-807e958d.zip`，`5e456afe...`）已通过生产者不可见净化环境、中文空格路径、只读根、10/10 篡改拒收（含 AC DLL/回执/缺目录）、资产与 DLL 双修复重启、真窗+真设备音频 `--qa-chain` 与真 60 Hz OS 按键 `--play-win`。
+- **说明**：上述交付沿 `age-game-player` + `ac.generated-world/1` 产品路径闭环；`ace_node_desktop_window` / `AcGuestEngine` 单文件组件桌面示例不承担整游戏运行。
 
 ## D-1073-01 — 契约调用 handler 无 lane 原生派生（收窄；OPEN，2026-11-30 PLAN-1073 登记，同日按用户裁定部分闭合）
 
@@ -7597,33 +7590,27 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   对应测试；(b) 默认引擎不再重试已执行过的命令，或随 986/987 删除 AutoVM 路径而消失；
   (c) 不需要关闭（合同）。
 
-## D-1105-G3-AC-01 — platformer-3d 的 G3 运行面：包车道已通，宿主 typed op 未交（OPEN，2026-12-02 PLAN-1105 登记；T-06 后重述）
+## D-1105-G3-AC-01 — platformer-3d 的 G3 运行面：包车道已通，宿主 typed op 未交（PARTIALLY CLOSED / PRODUCT LANE CLOSED，2026-12-03 PLAN-1191 更新；规范：`m2-age.md` §20/§22）
 
-- **现状（T-06 之后）**：PLAN-1101 原闭包（不重写）已能经 AGE 包车道（`acmod::build_root_package_with_node`）编成 state-root AC 模块，根回合状态机与 HUD 文本面**可运行**（G3-04 的计数/胜闸、G3-08 的 HUD 文本）。规范：`m2-age.md` §20。
-- **缺口**：模块内这些调用解析为宿主服务 id，但**没有 AC 侧 typed op 与真实宿主实现**——`input.pressed/held`、`camera3d.yaw/forward_*/right_*`、`refs.body.move3d/grounded/pose`、`clips.*`、`sfx.play`、`round.request`、`events.snapshot/phase/pair/source`、`objects.despawn_batch`、`spawn`/`bind`。因此 G3-01/02/03（相机相对位移、物理跳、碰撞）、G3-03/04 的运行真值（真实触发、整批销毁、一次性收集）、G3-05 的 Enter 新局、G3-06（跟随相机）、G3-07（GLB/纹理/动画播放）、G3-08（音效 cue、音画预算）**仍不可运行**。
-- **另有单文件组件面的有界缺口**（保留）：`use`/`view-3d`/裸 `msg` 标签/`Life.Tick`/资源模块在**单文件组件通道**仍被拒——该通道只服务单 node 组件，3D 游戏应走包车道（§19）。计划 §9 T-02/T-03 的 18 例即该通道的可达基线。
-- **owner**：AV/AC 宿主端口线（与 D-1101-G3-AV-01 同源）+ AC 服务表与真实图形/音频宿主。
-- **关闭条件**：上列服务在 AC 包车道有 typed op 与可运行宿主；随后按 PLAN-1101 原闭包逐行验收 G3-01..08 并有永久 oracle。各行分别具名关闭，不以一行代全。
+- **产品车道与 8 单元 typed 3D host 已闭（2026-12-03 PLAN-1191，`auto-lang 1f5f5c754d` / `auto-ui 9757f98a25` / `age-examples ff06d1b1ff`）**：
+  - 未改原 8 单元 Platformer 3D 产品闭包已通过 `ac.generated-world/1` 车道（`world.acmod.dll`，零 AutoVM 回退）完整跑通全部 G3-01..08（`platformer3d_runtime` 13/13：相机相对移动/单跳轨迹/3 币一次性收集与整批销毁/早到终点不胜/陷阱与坠落败/20 局 Enter 轮换/GLB+外置 `Textures/colormap.png`/音频 bit-exact PCM16/HUD/保存重开另存往返 + 断纹理与误投相机两项显式区分控制 + 6/6 三步真重生源变异）。
+  - 包车道（`ac.mod/1`）：交付 F5 `root_component` 回执与验证，扩展 8 单元 G3 受检包实证 `ac.host.table/4`（`age.model3d.glb.v1`）typed 3D host 绑定、`ST_UNBOUND` 负控与机码状态机（`acmod_plan1191_root_receipt::g3_8unit_checked_package_builds_runs_and_verifies_root_component`）。
+- **残余边界（OPEN，不混淆）**：单文件组件通道与非 `ac.generated-world/1` 直连包车道的 3D 物理/相机/音频宿主服务仍未在包车道实现，保持诚实登记。
 
-## D-1105-G3-AC-02 — `acmod` 对 `body_foreign` handler 静默省略，构建期不告警（OPEN，2026-12-02 PLAN-1105 登记；复审 R14c 扩为全域）
+## D-1105-G3-AC-02 — `acmod` 对 `body_foreign` handler 静默省略，构建期不告警（CLOSED，2026-12-03 PLAN-1191 `1f5f5c754d` 修复）
 
-- **现象**：`body_foreign` handler（含 `emit`，或含 `hero.Hit()` 这类父→子实例调用）不铸检查函数（PLAN-980 #6o）。`ac-native build-module` / `acmod::build` 对这种源 **exit 0**，回执 `entries` 里没有该 handler，产物照常发布。实测：`fixtures/plan1105_ac/coin_emit.at` 回执 0 个 handler（`coin.at` 1 个）；独立复审又实测实例调用形同样 rc=0 且无入口。**AV 车道对同一派发给的是具名拒 `source.age.component-unsupported`**——两条通道行为不一致，AC 侧静默。
-- **影响**：作者看不出 handler 被丢；宿主只能在派发时按「无入口」拒，运行期才暴露。
-- **owner**：`acmod.rs` 与组件前门 `handler_check_fn` 的合同持有方（980 #6o / 事件会话线）。与 D-1104-G2-AC-02 同一缺陷，本计划独立复现并扩展。
-- **关闭条件**：构建回执逐 handler 标注「省略 + 原因」，或 `emit`/实例调用走 host 车道产生真实入口；相关边界用例改写为对新行为的断言。
+- **关闭**：同 `D-1104-G2-AC-02`。`acmod.rs` 在 module 与 state-root 回执输出 `absent_handlers`（`msg` + `reason`），`acmod_load.rs` 解析校验。永久用例：`acmod_plan1191_root_receipt::absent_foreign_handlers_are_listed_in_the_receipt`（含 `coin_emit.at` `Hit`）。
 
-## D-1105-G3-AC-03 — AC 组件面 `float` 不能作 helper 形参；f32 是对原 f64 状态的精度收窄（OPEN，2026-12-02 PLAN-1105 登记，债务候选）
+## D-1105-G3-AC-03 — AC 组件面 `float` 不能作 helper 形参；f32 是对原 f64 状态的精度收窄（OPEN，2026-12-02 PLAN-1105 登记，PLAN-1191 保持诚实未关）
 
 - **现象**：`float` model cell 在 AC 组件面是**真 IEEE f32 载体**（`vy = 8.0` 后位模式读回 `7.6666665`；`p1105_player_tick_jump_gate_and_gravity`）。但 `fn f(vy float)` 形参在 bind 被拒 `bind source.undefined: no record type named float`（`p1105_closure_original_shape_is_refused_by_the_ac_door` 钉住）。原 `player.at` 本无 helper，故迁移保持内联语句、未损失语义；但需要 float 形参的 3D 源在当前前门不可写。
 - **精度边界（复审 R2/R3，重要）**：原 VM 的 float **状态**算术在 **f64**（`Value::Float(f64)`，f32 只出现在字面量）。AC 的 f32 cell 复现的是**原源语句序与常量**，**不是**原 VM 的数值宽度：`8 − 20·dt` 自第 1 tick 起即偏离（复测口径 = 每 tick 一次 `f32(20.0)*f32(dt)` 乘积后相减：tick 1 偏离 1.4e-7、tick 10 偏离 1.4e-6、tick 60 偏离 2.0e-6 且反号；绝对偏离量可复核，ulp 倍数随基数敏感）；八向朝向在 f32 下「两次加法 ≠ 一次合并」是真命题，但那是 f32 投影造出的性质（f64 下两者相同）。f32 仍严格优于 1104 的 int 投影，但**必须按「语句序/常量忠实、精度收窄到 f32」表述**，不得写成「原算术」。任何要求 f64 位级一致的验收需另行立项。
 - **owner**：ACE 组件前门类型面（`age-model-ty` 组件臂 / bind 记录类型注册）；f64 状态若需支持则属 1160 后继（Design 63）。
 - **关闭条件**：float 作为 helper 形参可用（或给具名引导）；若需 f64 状态，另有具名交付并有位级对照 oracle。
 
-## D-1105-G3-AC-04 — G3 根组件真窗口、宿主后端派发与 AC 游戏发行包未验（OPEN，2026-12-02 PLAN-1105 登记）
+## D-1105-G3-AC-04 — G3 根组件真窗口、宿主后端派发与 AC 游戏发行包未验（CLOSED ON PRODUCT PLAYER LANE，2026-12-03 PLAN-1191 `9757f98a25` / `ff06d1b1ff` 交付）
 
-- **现象**：(a) auto-ui 验收 example `ace_node_desktop_window` 对单文件 `--source` 只走 AV 臂；G3 根组件未在真实窗口里由机器码出帧。(b) 宿主后端 `AcGuestEngine`（1161）对 G3 源的派发未单测——语言侧用例的成帧前 arity 检查是测试侧镜像。(c) 无 AC 游戏发行包产物，V-R-PACK / V-R-FAIL 未运行。
-- **owner**：(a)(b) 1097 宿主线；(c) 978/AG SDK 线，依赖 (a)。与 D-1104-G2-AC-04 同源。
-- **关闭条件**：G3 根组件在 `AUTO_UI_ENGINE=ac` 真窗口出帧（`engine=ac`、`frames_rendered≥4`、`errors=[]`）并有宿主侧用例；或发行包产出 AC 游戏包并通过 V-R-PACK/V-R-FAIL。
+- **已闭（2026-12-03 PLAN-1191，规范 `m2-age.md` §22）**：同 `D-1104-G2-AC-04`。`age-game-player` 直接运行原生 AC 3D `world.acmod.dll`；AG028 冷便携发行 ZIP（`platformer-3d-windows-x64-20261203-ac-807e958d.zip`，`23195cbe...`）已通过生产者不可见净化环境、中文空格路径、只读根、10/10 篡改拒收、资产与 DLL 双修复重启、真窗+真设备音频+轨道拖动/滚轮缩放 `--qa-chain` 与真 60 Hz OS 按键 `--play-win`。
 
 ## D-1105-G3-AC-05 — 1101 的 `coin.at` 夹具已被 AC 组件前门准入（信息，2026-12-02 PLAN-1105 登记）
 
@@ -7636,11 +7623,9 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **关闭**：`0a3b99047b` + `358830fceb`。入口组件按 (module, name) 选择（`entry_node: Option<&str>`，经 `compile_age_package_event_program_with_node` / `acmod::build_root_package_with_node` 透传）；未指名且入口模块多组件 ⇒ 具名拒并列出全部组件名；指名不存在的组件 ⇒ 列出已声明者；**同名多组件 ⇒ 具名拒**（`declares N components named X; the root must be declared once`）。旧签名以 `None` 委托，单组件调用者零改动。
 - **永久负控**：`acmod_plan1105_package::{p1105pkg_an_ambiguous_entry_module_is_a_named_refusal, p1105pkg_naming_a_non_root_component_selects_it_literally, p1105pkg_a_root_name_may_collide_with_an_import_name}`、`ace-core::{a_multi_component_entry_module_must_name_its_root, a_duplicated_root_name_is_refused}`。
 
-## D-1105-G3-AC-07 — 包车道的 `view-3d` 场景行只准入、未渲染/碰撞（OPEN，2026-12-02 PLAN-1105 T-06 后）
+## D-1105-G3-AC-07 — 包车道的 `view-3d` 场景行只准入、未渲染/碰撞（PARTIALLY CLOSED / PRODUCT LANE CLOSED，2026-12-03 PLAN-1191 更新；规范：`m2-age.md` §22）
 
-- **现象**：包车道现在**准入** `view-3d` 场景行与实例行（`cylinder3d` 平台/坑/标记、`model3d` 资源行、`Platform`/`Coin` 实例参数）——构建通过、模块承载这些声明；**实测本闭包的 `Game` 根节点自身无 `view-3d`，故回执 `scene_reads` 为 0**（场景行属 `Platform`/`Boundary` 等其它组件，不产生根级读值）。且**运行真值**（碰撞体积、可见性、渲染）仍属图形宿主，未在 AC 车道上验证。计划 §9 T-03 P-07 原文「`acmod` 无 AGE 包车道」已被 T-06 取代（复审 R5）。
-- **owner**：图形宿主线（与 D-1102/§16 的 `IF-AGE-GFX-AC` 面衔接）。
-- **关闭条件**：场景行经 AC 包车道进入真实图形宿主并复验几何/可见性/碰撞，或原游戏场景由 AV/A2R 面承接且明文记录分工。
+- **分工闭环（2026-12-03 PLAN-1191）**：原 3D 游戏的真实渲染/GLB+纹理/碰撞/相机/触发由 `ac.generated-world/1` 原生 AC 产品车道（`auto-ui 9757f98a25` / `age-examples ff06d1b1ff`）全量承接并经 `platformer3d_runtime` 13/13 与 AG028 真窗冷包实证；直连 `ac.mod/1` 包车道（非 `ac.generated-world/1`）的 `view-3d` 渲染/碰撞仍属后续图形宿主扩展，不混淆。
 
 ## D-1190-01 — master `ace-native` 固定组既有 23 红：sched 车道链接缺 `mn_pio_*`、console 导入审计拒 `GetEnvironmentVariableA`（OPEN，2026-12-03 PLAN-1190 T-02 实测）
 
