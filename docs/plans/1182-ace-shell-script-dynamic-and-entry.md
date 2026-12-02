@@ -6,7 +6,7 @@ author: [ZCode]
 created_at: 2026-12-02
 updated_at: 2026-12-02
 plan_revision: 2
-current_step: 2
+current_step: 4
 total_steps: 10
 depends_on: [PLAN-984]
 supersedes_spec_components: [docs/specs/auto-ac/source-entry-unit.md]
@@ -289,6 +289,18 @@ final`。覆盖边界：Windows x64；Linux 腿归专用环境。
 - [ ] **T-04 脚本 profile 与 Dyn 派发**：work｜AC-03/04/05｜显式脚本 profile 启用；
   Checked HIR/MIR 明确装箱、取值、动态派发；仅依赖运行时标签的形参降级 `Dyn`；混合实参
   用例（调用点顺序/新增调用不改既有静态调用）。
+
+  [进行中 2026-12-02] 已交付：**显式脚本方言**＝能力 `shell.script-dialect/1`
+  （`689924101`）：车道随宿主能力一并请求，解析器经 `CollTables.script_dialect` 感知；
+  普通 Auto 不带该能力，规则不变（对照用例钉住）。方言下已交：文本与数字相加为文本
+  （复用 `TextDisplay`）；**Dyn 值迭代**（`a941ef481`）——`for r in <Dyn>` 经既有
+  `DynCast` 物化为 `List<Dyn>` 再迭代，元素保持动态；非列表在循环头处
+  `av.trap/DynTypeMismatch`、循环体零执行；元素缺字段在该次读取处 `av.trap/ObjectMissing`、
+  此前各轮输出保留（4 例）。**未做**：无类型形参在所有调用点都是 Dyn 时降级为 `Dyn`
+  （矩阵里 cron-list/validate/functions 三例）——按 r2 只在"确实依赖运行时标签"时降级，
+  不采用"任一调用点传 Dyn 即整体推 Dyn"；具体规则（全部调用点均为动态才降级、混合
+  调用点如何不改变静态调用）仍待 T-03 决定件。装箱/取值的冗余消除（`Pack → Take`）
+  未做。
 - [ ] **T-05 混用返回**：work｜AC-03｜按 T-03 证据冻结合流规则（`Option<T>` 或 `Dyn`）并
   实现；调用方观察结果与退出码；984 的混用冲突用例按新合同改写，旧断言留§9。
 - [ ] **T-06 静态文本链与 Dyn 列表迭代**：work｜AC-03/04｜修 `system().lines()`；为
@@ -304,9 +316,24 @@ final`。覆盖边界：Windows x64；Linux 腿归专用环境。
   矩阵：推导失败层 12→9→6（`av-matrix-a1.json`、`av-matrix-t06.json`），一致数仍 4/36。
   回归：改动所在 crate 直接 nextest 3676 例 3643 过，33 红与上一轮同集，新增 1 例
   `kv_zip_1064` 隔离复放 2/2 通过。
+
+  [续 2026-12-02] 另交付：**计算列表的迭代与循环变量类型**（`689924101`）——推导器此前
+  完全跳过 `for … in`；Auto 面可迭代计算得到的列表（`for l in text.lines()`），列表只求值
+  一次；**元素文本视图作实参/绑定局部变量时复制为值**（`689924101`、`7e6c5d3df`，方言
+  下）；**`Str.replace`**（`87e80227d`，标准库已有各端验证的 `replace`，只接方法清单与
+  嫁接触发）；**空 `List.new()` 由同一函数内 push 的实参类型推出元素类型**
+  （`afe16f689`；从不 push 或类型不一致者保持具名拒绝 `source.list-new-empty`）；
+  **尾部结果未知的方法调用不算返回值**（同上）。`system(i32)`：`deploy.ash` 实为文本
+  拼接，文本拼整数放开后该例已一致，未新增 Shell 内建的数字实参转换。
 - [ ] **T-07 冗余装箱消除与矩阵用例**：work｜AC-06/07｜消掉可证明冗余的 `Pack → Take`、
   循环内容器标签只检一次；复测 V-PERF；auto-shell 新增 `examples_av`（36 例逐个比对、
   具名差异清单，每例 ≤10s）。
+
+  [进行中 2026-12-02] auto-shell `examples_av`（`5574c52` 生成、`91459b5` 重生成）：每脚本
+  一例；SAME 表必须与默认引擎的 exit/stdout/落盘文件一致，DIFFERENT 表钉住当前停在哪
+  （变好或停到别处都红，直到重新生成）；未分类的新脚本也红。37/37，每例 <0.4s；受控
+  变异（把 SAME 改成"应停在诊断上"）即红。当前 SAME 9、DIFFERENT 27。冗余装箱消除与
+  性能复测未做。
 - [ ] **T-08 独立复审**：review｜AC-08｜停写后在同一树上独立核 AC/反例判别力/健康。
 - [ ] **T-09 固定组并集门与 phase fold**：merge｜AC-09｜在冻结提交上跑
   `cargo t ace-source ace-syntax ace-av ace-facade case-ace-source-syntax-927
@@ -315,6 +342,48 @@ final`。覆盖边界：Windows x64；Linux 腿归专用环境。
   一并 ff-only 落主。
 - [ ] **T-10 Spec 沉淀与交接**：merge｜AC-09｜落 SD-01…04，绑定 revision/SHA/矩阵与
   性能收据交 984 B-SHELL；清树前 `wt-guard.ps1` clean。
+
+### 执行进展（2026-12-02，auto-lang `plan-1182-dev` @ `afe16f689`；auto-shell @ `91459b5`）
+
+**矩阵：36 个原示例在 `av` 上输出一致 9/36**（开工时 1/36）：csv2json、disk-clean、
+jq-like、deploy、deploy 插件、batch-rename、batch-replace、du-top、user-activity。
+逐批：入口并存 1→4；`exit`+文本链（推导层前移）；方言文本拼接+计算列表迭代 →5；视图
+元素复制 →6；`replace` →8；Dyn 迭代 →9；空列表推导（一致数不变，deps-check/fmt-check
+前移）。
+
+**语言侧提交**（auto-lang，自 `0660ba2037` 起）：`89034e306` `67177f132c`（T-01）、
+`c5eb0b87b` `b85faf94d` `b257ff74dd`（exit/文本链）、`7b91e2869`（owned 文本归一）、
+`689924101`（脚本方言能力）、`7e6c5d3df`（视图元素）、`87e80227d`（replace）、
+`a941ef481`（Dyn 迭代）、`afe16f689`（空列表）。永久用例 `p1182_shell_language` 22 例
+（每例 ≤0.3s）。
+
+**回归**（语言树）：每批后 `-p auto-lang-ace-host` 全量，现 159/160（1 红＝969 console
+lane 既有基线红，主检出同红）；共享核心的直接 nextest 全量在 `c5eb0b87b` 之后跑过一次
+（3676 例 3643 过，33 红均非本改动），其后各批的全量复跑见§9 收据。auto-shell：
+`ace_script` 22/22、`ace_repl` 5/5、`examples_av` 37/37、`-p auto-shell` 759 过/1 红
+（既有红）。
+
+**剩余 27 例的去向**（按当前停层）：
+
+| 层 | 例数 | 脚本 | 需要什么 |
+|---|---|---|---|
+| `for (k, v) in map` | 7 | biglog、csvsum、diagnose、filestats、loccount、svc-status、topn | 语法+降级新特性；且旧 VM 的映射迭代序是哈希序（实测非插入序），输出不可能逐字一致——须裁定为具名差异 |
+| 保留字 `copy` | 1 | switch-env | 裁定 1 |
+| 混用返回 | 2 | loggrep、watch-proc | 裁定 3（`None` 的承载） |
+| `find` 返回 `?int` | 1 | bump-version | 旧 VM 的 `find` 返回整数（未找到为 -1）；标准库返回可选——须裁定 |
+| 文本比较 `<=` | 1 | synctree | 文本的大小比较（旧 VM 支持） |
+| `.to_uint()` | 2 | dedupe、dirdu-alert | 裁定 4 |
+| Dyn 形参 | 3 | cron-list、validate、functions | Dyn 降级规则（T-03 决定件） |
+| 对无结果值调 `.str()` | 3 | bigfiles、buildtest、git-batch | 脚本对"不返回值的函数的结果"调方法；旧 VM 得 `None` 的字符串 |
+| 空列表推不出 | 1 | smart-commit | push 的实参类型未知 |
+| 失败后是否继续 | 2 | cleanup、finish-worktree | 裁定 2 |
+
+另探得待修的语法缺口：`for i in 0..n {`（上界为变量）——Auto 面把 `n {` 当成记录构造，
+包面已有修正而 Auto 面未采用。
+
+**未完成的任务**：T-03（峰值内存/分配未测；Dyn 降级与 trap 口径的决定件未出）、T-04 余项、
+T-05、T-06 余项、T-07 性能部分、T-08 独立复审、T-09 固定组门与 phase fold、T-10 Spec
+沉淀与交接。
 
 ## 9. 复审记录
 
