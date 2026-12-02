@@ -6,7 +6,7 @@ author: [ZCode]
 created_at: 2026-12-02
 updated_at: 2026-12-02
 plan_revision: 2
-current_step: 0
+current_step: 1
 total_steps: 10
 depends_on: [PLAN-984]
 supersedes_spec_components: [docs/specs/auto-ac/source-entry-unit.md]
@@ -217,10 +217,22 @@ final`。覆盖边界：Windows x64；Linux 腿归专用环境。
 `D:/autostack/.wt/lang-1182/auto-lang`（分支 `plan-1182-dev`）**自 `0660ba2037` 建立**以
 承接 984 的语言切片；auto-shell 兄弟树同组（`plan-1182-dev`，自 main）。
 
-- [ ] **T-01 入口并存**：work｜AC-01/02/05｜独立脚本入口 DefId、按入口角色选取；声明的
+- [x] **T-01 入口并存**：work｜AC-01/02/05｜独立脚本入口 DefId、按入口角色选取；声明的
   `main` 保留名称/签名/跨度。把入口选择与 `shell_bridge.rs` 写死的 `d_main` 一起验证并
   冻结 def id 拼写与对外入口合同；永久用例 `crates/auto-lang-ace-host/tests/
   p1182_shell_language.rs`（新，含 shell bridge 真调用）；回放 `case-ace-m1-entry-862`。
+  [✅ 2026-12-02] 提交 `89034e306`@plan-1182-dev。实现：`adapter.rs` 在签名补全前
+  `separate_script_entry`（仅当存在自由的非脚本 `fn main` 时把脚本项改名为保留名
+  `__script__`，def id `d___script__`）＋公开 `auto_language_entry_def_id(checked)` 按角色
+  给入口；`shell_bridge.rs` 经它取入口。永久用例 `p1182_shell_language` 7 例
+  （0.07–0.10s）：红阶段 5 失败→7/7。回归 `-p auto-lang-ace-host` 全部 144/145（1 红＝
+  969 console lane 既有基线红）。**冻结**：def id 拼写 `d___script__`；对外 `AceRequest.
+  entry_def_id` 仍以 `d_main` 表示"脚本自身的入口"。`case-ace-m1-entry-862` 组的回放
+  并入 T-09 固定组门。遗留两项转 T-02：①`av/src/language_source_worker.rs` 的
+  `entry=d_main` 属其请求/结果协议字段，未改——并存脚本在该 worker 上会选到声明的
+  `main`；②顶层**首条语句之后**的未标注返回类型的 `fn` 按 PLAN-1081 前导声明规则作
+  嵌套项处理、要求标注（`source.list-value-context`，984 二进制同样复现；带返回类型
+  标注者正常）——与入口并存无关。
 - [ ] **T-02 分层复验**：work｜AC-06｜T-01 后重跑 36 例矩阵，按 `main` 重名/解析失败/
   推导失败分别记每个脚本越过的层；定位仍被误标的解析错误与 `finish-worktree` 的 exit
   差异。
