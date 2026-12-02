@@ -466,6 +466,19 @@ code_commit: auto-lang 本记录 | task_ids: T-03。
 - **G12 hud**：12 条 oracle 依赖 g12b 的大型故障/夹具 battery，尚未逐条移植；当前仅 walk
   通过。G12 四变体不计入完成，D-1103-05 维持 29/33。
 
+2026-12-02 stage: work | plan_id: PLAN-1103 | plan_revision: r2 | outcome: progress（G12 全量 + audio2d 契约） |
+code_commit: auto-ui `29c8944f` / `ee367068` | task_ids: T-03。
+
+- **audio2d A2R 契约**：`admitted_api` 加入 `Audio2V1/Audio3V1`；原始 audio2d scene 注入
+  behavior 块后启动，g12a **8/8 PASS**（57.37s）。**D-1103-08 CLOSED**。
+- **G12 hud**：移植 g12b battery，`host_for/host_start_source` 改 A2R 构建 + 源重写；
+  `hud_cpu,engine_lifecycle,hud_gpu` 三 suite **H01–H12 全 PASS**（124.04s）。G12 四变体完成。
+- **D-1103-06 诊断**：fourclips 控制 world 的 `ag_object_spawn(0,2,...)` 指向无动画 ground
+  template，`_ag_vis_refresh` 无映射 → fault 45；改用对象 1 后可越过 45，但
+  `content.instances` 13 行 vs oracle 12（2*mesh_count），实例行/文档叶去重语义仍不一致。
+  该行继续 `#[ignore]`，D-1103-06 OPEN。
+- **状态**：33/33 变体进入完整 oracle；唯 G10 fourclips/callback 余量。D-1103-02/03 未推进。
+
 2026-12-02 stage: review | review_scope: phase（静态 Gallery） | reviewer_identity: 同会话分阶段复核
 （fresh 子代理启动后因账户 5 小时配额中断，未产出判定，如实记录为独立性与配额限制） |
 plan_id: PLAN-1103 | plan_revision: r2 | outcome: pass（静态相位） | reviewed_commit: auto-lang `8a2bd78af5` / AutoUI `a2bcffde` | next: phase merge/T-05 完整交付待续。

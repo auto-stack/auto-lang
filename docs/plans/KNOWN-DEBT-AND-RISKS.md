@@ -7423,7 +7423,11 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 ## D-1103-06 — G10 animation 的 A2R 控制世界与 callback 指标（OPEN，2026-12-02 PLAN-1103 T-03）
 
 - **现象**：G10 animation battery 移植到 A2R 后，`original_four_clips_source_gpu` 的控制世界
-  在 `app_update` 以 API error 45 失败（node 1048577 argument 1），该行 `#[ignore]` 并具名；
+  在 `app_update` 以 API error 45 失败（node 524289 argument 1）；诊断显示 `ag_visual_pose(1,
+  slot,...)` 的 slot 由 `ag_object_spawn(0,2,...)` 创建，而 scene 对象 2 是无动画的 ground
+  cylinder，`_ag_vis_refresh` 找不到该 template 的 visual 映射。将模板改成对象 1（hero model）
+  后可越过 fault 45，但 `content.instances` 为 13 行而 oracle 期望 12（2*mesh_count），
+  A2R 的实例行/文档叶去重语义仍与原控制不一致。该行仍 `#[ignore]`；
   `resource_union_budget` 的 callback high-water 指标在 A2R 直接 lowering 下不发布，其余
   resource-union/stale-identity 断言通过。textures 9/9 与 animation 其余 7 条通过。
 - **owner**：PLAN-1103 T-03。
