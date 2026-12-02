@@ -122,7 +122,7 @@ G04 2d/3d editor-projects 共 14 变体；证据见 §9。
 
 - [x] **T-01｜work｜冻结输入和验收行（AC-01）**。核 §5 依赖、§6 命名入口和原分母，记录实际消费版本与运行方式。[✅ 2026-12-02：age-examples `ae5a3682` 的 G01–G04 14 静态变体、scene/closure 哈希与 `autographics-authoring --a2r-modules/--a2r-load` 入口见 §9；动态/Showcase/cap 行定位到 T-02 剩余面]
 - [▶] **T-02｜work｜接通正式入口（AC-02）**。在 §2 所列项目复用现有宿主、资源与执行链，必要的共享改动归实际 provider，保独立预期和错误语义。[2026-12-02：静态 Gallery A2R 宿主已交；33 个动态变体全部以 A2R Play 实跑；余逐变体 626 oracle 重放、Showcase、四 cap（D-1103-05/02/03）]
-- [▶] **T-03｜work｜跑实际行为与负控（AC-02）**。执行 §6 原入口和适用固定组，冻结目标、产物、原行为、失败与恢复证据。[2026-12-02：14/14 静态变体 A2R/AV 运行 exit 0，13/14 窗口 PNG 相等、14/14 two/three 捕获相等；stale/tampered/missing/wrong-product 负控见 §9；动态 33/33 变体 A2R Play 实跑；G05–G09 共 21/33 变体已逐条重放 receipt oracle；余 G10–G12、Showcase/cap 未运行]
+- [▶] **T-03｜work｜跑实际行为与负控（AC-02）**。执行 §6 原入口和适用固定组，冻结目标、产物、原行为、失败与恢复证据。[2026-12-02：14/14 静态变体 A2R/AV 运行 exit 0，13/14 窗口 PNG 相等、14/14 two/three 捕获相等；stale/tampered/missing/wrong-product 负控见 §9；动态 33/33 变体 A2R Play 实跑；G05–G10 共 25/33 变体进入逐条重放（G10 余 fourclips/callback 具名缺口 D-1103-06）；余 G11–G12、Showcase/cap 未运行]
 - [▶] **T-04｜review｜独立复审（AC-03）**。逐行核原分母、身份、运行路径与负控，发现问题复验后再签。[2026-12-02：阶段复审 pass（静态相位）；fresh 子代理因账户配额未完成，记录同会话分阶段复核限制；完整 AC-03 待 T-02/T-03 剩余面]
 - [ ] **T-05｜merge｜正式交付（AC-04）**。合入、沉淀、发布具名收据，归档及清理。[2026-12-02：仅相位落主，未归档]
 
@@ -372,6 +372,25 @@ code_commit: auto-ui `51298638`（测试）/ auto-lang 本记录 | task_ids: T-0
 - **证据**：`plan-artifacts/plan-1103/{g09-a2r.log,g09-evidence.json}` SHA256
   `92d89b1b…`/`ebea6dd3…`；测试源 SHA256 `3d889a61…`。
 - **D-1103-05 余量**：21/33 动态变体已逐条重放；G10–G12 共 12 个变体待续。
+
+2026-12-02 stage: work | plan_id: PLAN-1103 | plan_revision: r2 | outcome: progress（D-1103-05：G10 纹理/动画 battery） |
+code_commit: auto-ui `2f4889ae`（测试）/ auto-lang 本记录 | task_ids: T-03。
+
+- **G10 textures**：`plan1103_g10_textures` 移植原 `checks/g10_node3d` battery 并在 `load_dir`
+  注入 A2R 构建/模块选择；4/4 通过（31.07s）。9 条 receipt oracle 与 3 条 named negative
+  全部以 A2R 观测重放：UV 采样/材质 6 primitives 24 probes、双面/深度、3 个 original
+  closure 的 GPU 敏感性、same-root 双 closure、pause/Step/Stop/fresh/last-good/save/reopen、
+  main/alt/frozen/missvis 控制。
+- **G10 animation**：`plan1103_g10_animation` 移植原 battery（控制源改为重写 scene 源哈希 +
+  A2R 模块）；5 passed / 1 ignored（94.90s）。camera-relative facing、phase main/alt/frozen、
+  240-tick pose/physics、pause/Step/Stop/fresh/save/reopen、resource union + stale identity
+  均通过；`original_four_clips_source_gpu` 的控制世界在 A2R app_update fault 45，具名为
+  D-1103-06；resource-union 的 callback high-water 指标 A2R 不发布，其余断言通过（具名部分）。
+- **证据**：`plan-artifacts/plan-1103/g10-{textures,animation}-a2r.log` SHA256
+  `3ad6a4fd…`/`f2fab1d9…`；测试源 SHA256 `9f8c6e2e…`/`17d3a05a…`；G10 specialist 产品由
+  `verify_g10_node3d.specialize_with`（node2d-lower + resource_meta）生成。
+- **D-1103-05 余量**：25/33 动态变体已进入逐条重放；G10 的 fourclips 1 条与 callback 指标
+  为具名缺口（D-1103-06），G11–G12 共 8 个变体待续。
 
 2026-12-02 stage: review | review_scope: phase（静态 Gallery） | reviewer_identity: 同会话分阶段复核
 （fresh 子代理启动后因账户 5 小时配额中断，未产出判定，如实记录为独立性与配额限制） |

@@ -406,7 +406,7 @@ G02 main、G03 2d 与 3d 各 3 个（main/v-hidden/v-parent）、G04 2d/3d edito
 对应 `D-1103-01/02/03`，owner 与关闭条件见债务表。本交付是 `IF-AGE-GFX-A2R/Gallery-Static`，
 **不得读作完整 `IF-AGE-GFX-A2R/Gallery`**。
 
-## 18. Gallery 动态 A2R：generated-world 车道（PLAN-1103，G05–G09 已验）
+## 18. Gallery 动态 A2R：generated-world 车道（PLAN-1103，G05–G10 已验）
 
 A2R 动态 Gallery 的输入是 behavior assembly 产出的**组合源**（scene transport + API provider +
 作者 world + entry），不是裸 `world.at`——裸文件在 `bind_generated_world_with_locals` 处以
@@ -489,6 +489,15 @@ fixture 源重新生成后下发为 A2R 模块。character main/alt 的 idle/run
 land、7 姿态 GPU 像素与独立 sheet 合成、复用捕获负控、camera/碰撞、pause/Stop/fresh、
 main/alt 同运动不同 cadence、wrong-air（pose3→1）负控与 32 pass/33 fault 10 预算控制均通过。
 
+**G10 textures/animation（17 条 receipt oracle，2026-12-02）**：原 `checks/g10_node3d` battery
+在 `load_dir` 注入 A2R 构建/模块选择后重放。textures 9/9 + 3 named negative 全通过（UV 采样
+6 primitives/24 probes、双面深度、original closure GPU 敏感、same-root 双 closure、
+lifecycle/last-good/save-reopen、main/alt/frozen/missvis）。animation 7/8：camera-relative
+facing、phase main/alt/frozen、240-tick pose/physics、lifecycle/save-reopen、resource union +
+stale identity 通过；`original_four_clips` 控制世界在 A2R `app_update` fault 45（D-1103-06），
+callback high-water 指标 A2R 不发布（其余 union 断言通过）。G10 specialist 产品由
+`verify_g10_node3d.specialize_with` 生成。
+
 **具名未交**：混合 Showcase、MAP/ASSET/PBR/CLIP；33 个动态变体的逐变体原 626 条 receipt oracle
-已完成 21/33（G05–G09），其余 12 个变体（G10–G12）尚未逐条重放。
-`D-1103-01/02/03` 保持 OPEN，本条目不是完整动态 Gallery 交付。
+已完成 25/33（G05–G10，G10 余 D-1103-06 的 fourclips/callback），其余 8 个变体（G11–G12）
+尚未逐条重放。`D-1103-01/02/03/06` 保持 OPEN，本条目不是完整动态 Gallery 交付。
