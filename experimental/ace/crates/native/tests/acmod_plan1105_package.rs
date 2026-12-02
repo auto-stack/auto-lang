@@ -177,7 +177,7 @@ impl Rooted {
     /// `(state: i64, out: i64, cap: i32, status: i64) -> i32` (the same shape
     /// `acmod_package_lane` reads text cells with; an `int` cell writes four
     /// bytes).
-    fn cell(&self, index: usize, root: &mut [u64]) -> i32 {
+    fn cell(&self, index: usize, root: &[u64]) -> i32 {
         let s = self.symbol(&self.receipt.cell_symbols[index]);
         let mut buffer = vec![0u8; 8];
         let mut status: i32 = 0;
@@ -186,7 +186,7 @@ impl Rooted {
         let written = unsafe {
             let f: extern "C" fn(i64, i64, i32, i64) -> i32 = std::mem::transmute(s.address());
             f(
-                root.as_mut_ptr() as i64,
+                root.as_ptr() as i64,
                 buffer.as_mut_ptr() as i64,
                 buffer.len() as i32,
                 &mut status as *mut i32 as i64,
@@ -201,7 +201,7 @@ impl Rooted {
     }
 
     /// Read a text leaf through its receipt-named host thunk.
-    fn text(&self, product: &acmod::AcmodProduct, ordinal: usize, root: &mut [u64]) -> String {
+    fn text(&self, product: &acmod::AcmodProduct, ordinal: usize, root: &[u64]) -> String {
         let entry = product
             .entries
             .iter()
@@ -214,7 +214,7 @@ impl Rooted {
             let f: extern "C" fn(i64, i64, i32) -> i32 =
                 std::mem::transmute(self.symbol(thunk).address());
             f(
-                root.as_mut_ptr() as i64,
+                root.as_ptr() as i64,
                 buffer.as_mut_ptr() as i64,
                 buffer.len() as i32,
             )
@@ -334,7 +334,7 @@ fn p1105pkg_the_original_3d_closure_builds_as_a_state_root_module() {
 fn p1105pkg_the_original_root_state_machine_runs() {
     let scratch = Scratch::new("machine");
     let product = build(&scratch, &closure(), Some("Game")).expect("build");
-    let mut rooted = Rooted::open(&product, &product.module_path);
+    let rooted = Rooted::open(&product, &product.module_path);
     let init = rooted.entry(&product, "init", None);
     let trigger = rooted.entry(&product, "handler", Some("Trigger"));
 
@@ -432,7 +432,7 @@ fn p1105pkg_the_original_root_state_machine_runs() {
 fn p1105pkg_the_original_hud_text_follows_the_round() {
     let scratch = Scratch::new("hud");
     let product = build(&scratch, &closure(), Some("Game")).expect("build");
-    let mut rooted = Rooted::open(&product, &product.module_path);
+    let rooted = Rooted::open(&product, &product.module_path);
     let init = rooted.entry(&product, "init", None);
     let trigger = rooted.entry(&product, "handler", Some("Trigger"));
 
@@ -565,6 +565,9 @@ node Game {
 ";
     let units = vec![unit("main", main), unit("player", player)];
     let product = build(&scratch, &units, Some("Game")).expect("the root resolves");
+    // `Game`'s field is `taken`; the entry's own `Player` declares `m` and the
+    // imported `Player` declares `n`. Only `taken` proves the named root was
+    // selected in preference to both.
     assert_eq!(
         product
             .cells
@@ -572,14 +575,26 @@ node Game {
             .map(|c| c.name.as_str())
             .collect::<Vec<_>>(),
         ["taken"],
-        "the entry's own Game is the root, not the imported Player"
+        "the entry's own Game is the root — neither local Player (`m`) nor imported Player (`n`)"
     );
     assert!(
         product
             .entries
             .iter()
             .any(|e| e.msg.as_deref() == Some("Trigger")),
-        "the root's handler is present"
+        "the root's handler is present (only Game declares one)"
+    );
+    // And the components stay distinguishable: naming the local `Player` picks
+    // the entry's `m`, naming nothing but a two-component module refuses.
+    let local_player = build(&scratch, &units, Some("Player")).expect("the local Player builds");
+    assert_eq!(
+        local_player
+            .cells
+            .iter()
+            .map(|c| c.name.as_str())
+            .collect::<Vec<_>>(),
+        ["m"],
+        "naming Player picks the entry-module Player, not the imported one"
     );
 }
 
