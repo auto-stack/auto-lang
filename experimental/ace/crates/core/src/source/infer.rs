@@ -1442,6 +1442,20 @@ fn text_method_type(name: &str, rt: &Ty, argc: usize, span: Span) -> Option<Ty> 
         "split" if text && argc == 1 => Some(list(TypeWord::Str)),
         "lines" if text && argc == 0 => Some(list(TypeWord::Str)),
         "replace" if text && argc == 2 => Some(of(TypeWord::Str)),
+        // PLAN-984 (B-SHELL): `text.sub(from, to)` is a text slice — a
+        // borrowed view like `trim`, so the same element rules apply.
+        "sub" if text && argc == 2 => Some(of(TypeWord::Str)),
+        // `s.find(needle)` answers the first index, or nothing.
+        "find" if text && argc == 1 => Some(Ty::Concrete(TypeRef::Generic {
+            name: super::ast::Ident {
+                name: "Option".into(),
+                span,
+            },
+            args: vec![TypeAnn {
+                kind: TypeRef::Builtin(TypeWord::Int),
+                span,
+            }],
+        })),
         // PLAN-1182 (ruling 7): the legacy `to_uint` teaches an explicit
         // `?u64`; `parse_u64` yields that optional, whose value is a U64.
         "to_uint" if text && argc == 0 => Some(of(TypeWord::U64)),

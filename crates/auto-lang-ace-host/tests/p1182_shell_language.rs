@@ -352,10 +352,11 @@ fn p1182_mixed_text_arguments_do_not_conflict() {
 }
 
 /// Nothing is guessed: a method whose result the binder does not type
-/// keeps the parameter unconstrained, as before.
+/// keeps the parameter unconstrained, as before. (`find` is typed now — it
+/// answers an optional — so the witness here is a method that still is not.)
 #[test]
 fn p1182_an_untyped_method_result_still_leaves_the_parameter_unconstrained() {
-    let report = run("fn g(x) { print(x) }\ng(\"abc\".find(\"b\"))");
+    let report = run("fn g(x) { print(x) }\ng(\"abc\".char_at(0))");
     let (where_, message) = diagnostic(&report);
     assert!(where_.ends_with("/source.inference"), "{where_}: {message}");
 }
@@ -1008,4 +1009,56 @@ fn p1182_a_dynamic_row_member_read_stays_refused() {
         }
         other => panic!("expected a named refusal, got {other:?}"),
     }
+}
+
+/// PLAN-984 (B-SHELL): the list predicate scripts reach for — `is_empty()` is
+/// `len == 0` spelled as a boolean.
+#[test]
+fn p1182_a_list_answers_is_empty() {
+    let report = run(concat!(
+        "fn main() {\n",
+        "    var xs = List.new()\n",
+        "    print(xs.is_empty())\n",
+        "    xs.push(\"a\")\n",
+        "    print(xs.is_empty())\n",
+        "}\n",
+        "main()\n",
+    ));
+    assert_eq!(success_stdout(&report), "true\nfalse\n");
+}
+
+/// A text slice carries the element type of its source, so a value pushed
+/// from one reaches the list's element type (`sub` and `find` are typed).
+#[test]
+fn p1182_a_text_slice_and_a_find_are_typed() {
+    let report = run(concat!(
+        "fn show(v) {\n    print(\"[\" + v + \"]\")\n}\n",
+        "fn f() {\n",
+        "    var xs = List.new()\n",
+        "    var s = \"abcdef\"\n",
+        "    var t = s.sub(0, 2)\n",
+        "    xs.push(t.move)\n",
+        "    show(xs.get(0))\n",
+        "}\n",
+        "f()\n",
+    ));
+    assert_eq!(success_stdout(&report), "[ab]\n");
+
+    let report = run(concat!(
+        "fn main() {\n",
+        "    var hit = -1\n",
+        "    is \"abcdef\".find(\"cd\") {\n",
+        "        Some(i) -> { hit = i }\n",
+        "        None -> { hit = -1 }\n",
+        "    }\n",
+        "    print(hit)\n",
+        "    is \"abcdef\".find(\"zz\") {\n",
+        "        Some(i) -> { hit = i }\n",
+        "        None -> { hit = -1 }\n",
+        "    }\n",
+        "    print(hit)\n",
+        "}\n",
+        "main()\n",
+    ));
+    assert_eq!(success_stdout(&report), "2\n-1\n");
 }

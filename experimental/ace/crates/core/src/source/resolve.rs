@@ -14809,6 +14809,24 @@ impl<'a, 's> FnResolver<'a, 's> {
                 return self.std_list_hof(name, *list, rargs, span);
             }
             "len" if rargs.is_empty() => mk(VT::I32, RExprKind::ListLen { list }),
+            // PLAN-984 (B-SHELL): `xs.is_empty()` — the list predicate every
+            // script reaches for. It is `len == 0` spelled as a boolean; no
+            // new opcode, the same length the `len` branch already emits.
+            "is_empty" if rargs.is_empty() => {
+                let len = mk(VT::I32, RExprKind::ListLen { list });
+                mk(
+                    VT::Bool,
+                    RExprKind::Binary {
+                        op: ast::BinOp::Eq,
+                        lhs: Box::new(len),
+                        rhs: Box::new(ResolvedExpr {
+                            span,
+                            vt: VT::I32,
+                            kind: RExprKind::IntLit(0),
+                        }),
+                    },
+                )
+            }
             // PLAN-118（用户裁定①）：`xs.join(sep)`——文本列表连接。与 clear
             // 同一脱糖路线（不新增 opcode）：`out = ""`，`i < len` 循环里
             // 先补分隔符（i > 0）再拼元素视图，返回 owned 文本。
@@ -14829,7 +14847,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                 self.bind_err(
                     "source.undefined",
                     format!(
-                        "no list method `{}` with {} argument(s) in this profile (legal: new/push/insert/get/set/remove/len/clear/join)",
+                        "no list method `{}` with {} argument(s) in this profile (legal: new/push/insert/get/set/remove/len/is_empty/clear/join)",
                         name.name,
                         rargs.len()
                     ),
