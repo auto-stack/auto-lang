@@ -351,15 +351,27 @@ fn specialize_legacy_vm_handlers(
     fn visit(stmts: &mut [ComponentStmt], mut shadowed: bool, inactive: &mut Vec<Span>) {
         for stmt in stmts {
             match stmt {
-                ComponentStmt::Assign(assign) if !shadowed && is_legacy_track(&assign.rhs) => {
-                    assign.rhs.kind = ExprKind::StrLit(CHECKED_TRACK.into());
+                ComponentStmt::Assign(assign) if !shadowed => {
+                    if let Some(checked) = checked_guard(&assign.rhs) {
+                        assign.rhs.kind = ExprKind::BoolLit(checked);
+                    } else if is_legacy_track(&assign.rhs) {
+                        assign.rhs.kind = ExprKind::StrLit(CHECKED_TRACK.into());
+                    }
                 }
-                ComponentStmt::AssignLocal { value, .. } if !shadowed && is_legacy_track(value) => {
-                    value.kind = ExprKind::StrLit(CHECKED_TRACK.into());
+                ComponentStmt::AssignLocal { value, .. } if !shadowed => {
+                    if let Some(checked) = checked_guard(value) {
+                        value.kind = ExprKind::BoolLit(checked);
+                    } else if is_legacy_track(value) {
+                        value.kind = ExprKind::StrLit(CHECKED_TRACK.into());
+                    }
                 }
                 ComponentStmt::Let { name, value, .. } => {
-                    if !shadowed && is_legacy_track(value) {
-                        value.kind = ExprKind::StrLit(CHECKED_TRACK.into());
+                    if !shadowed {
+                        if let Some(checked) = checked_guard(value) {
+                            value.kind = ExprKind::BoolLit(checked);
+                        } else if is_legacy_track(value) {
+                            value.kind = ExprKind::StrLit(CHECKED_TRACK.into());
+                        }
                     }
                     shadowed |= name.name == "Env";
                 }
@@ -1888,6 +1900,13 @@ pub(super) fn inline_package_handler_computed_members(
 ) -> Result<(), Vec<Diagnostic>> {
     let computed = computed_expressions(&node.members);
     if !computed.is_empty() {
+        for member in &mut node.members {
+            if member.role == "computed" {
+                if let Some(expr) = &mut member.value {
+                    inline_computed_expr(expr, &computed, 0)?;
+                }
+            }
+        }
         for handler in &mut node.handlers {
             inline_computed_stmts(&mut handler.stmts, &computed)?;
         }
@@ -1900,6 +1919,13 @@ pub(crate) fn inline_computed_members(node: &mut ComponentNode) -> Result<(), Ve
     let computed = computed_expressions(&node.members);
     if computed.is_empty() {
         return Ok(());
+    }
+    for member in &mut node.members {
+        if member.role == "computed" {
+            if let Some(expr) = &mut member.value {
+                inline_computed_expr(expr, &computed, 0)?;
+            }
+        }
     }
     for t in &mut node.view.texts {
         inline_computed_expr(&mut t.expr, &computed, 0)?;
@@ -8823,11 +8849,38 @@ fn infer_bare_list_fields(node: &mut ComponentNode, records: &[String]) {
         dyn_assigned: &mut bool,
     ) {
         fn dynamic_source(e: &Expr) -> bool {
-            // PLAN-1175: a whole-list assignment whose RHS is a dynamic
-            // producer (`json.parse(..)`, `Http.get_json(..)`, a `Dyn`/`List`
-            // local that came from one) carries `Dyn` elements.
+            // PLAN-1175 / PLAN-1190 (020/030 `st_playlist = data.entries ?? []`):
+            // a whole-list assignment whose RHS is a dynamic producer
+            // (`json.parse(..)`, `Http.get_json(..)`, a field/index read on a
+            // local dynamic object, or a coalesce over one) carries `Dyn` elements.
             match &e.kind {
                 ExprKind::Await(inner) => dynamic_source(inner),
+                ExprKind::Binary {
+                    op: crate::source::ast::BinOp::NullCoalesce,
+                    lhs,
+                    rhs,
+                } => {
+                    dynamic_source(lhs)
+                        || matches!(&lhs.kind, ExprKind::Var(v) if v.name != "self")
+                        || dynamic_source(rhs)
+                }
+                ExprKind::Field { base, .. } => {
+                    dynamic_source(base)
+                        || matches!(&base.kind, ExprKind::Var(v) if v.name != "self")
+                }
+                ExprKind::Index { base, .. } => {
+                    dynamic_source(base)
+                        || matches!(&base.kind, ExprKind::Var(v) if v.name != "self")
+                }
+                ExprKind::Method { recv, name, .. } | ExprKind::MethodCall { recv, name, .. } => {
+                    matches!(
+                        (&recv.kind, name.name.as_str()),
+                        (ExprKind::Var(v), "parse") if v.name == "json"
+                    ) || matches!(
+                        (&recv.kind, name.name.as_str()),
+                        (ExprKind::Var(v), "get_json" | "get") if v.name == "Http"
+                    )
+                }
                 ExprKind::Call { callee, .. } => {
                     let name = callee.name.as_str();
                     name == "json.parse"

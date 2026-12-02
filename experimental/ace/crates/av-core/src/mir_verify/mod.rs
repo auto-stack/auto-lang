@@ -4661,7 +4661,8 @@ impl<'a, 'r> Verifier<'a, 'r> {
                     // collections 家族域而不是 owned 面；此前只认 owned profile，
                     // 包面的 bool 插值在执行前被 `mir.text-display` 拒。
                     || ((self.module.profile == crate::contract::AV_OWNED_PROFILE
-                        || self.elem_view_surface())
+                        || self.elem_view_surface()
+                        || self.language_values())
                         && matches!(source, Some(MirType::Bool)))
                     || (self.is_closures
                         && matches!(

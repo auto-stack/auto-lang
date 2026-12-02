@@ -30,6 +30,30 @@ pub fn widget_timer_fn_name_at(node: usize, instance: usize, timer: usize) -> St
 
 pub(super) fn is_input_text_argument(expr: &Expr) -> bool {
     matches!(&expr.kind, ExprKind::Var(id) if id.name == "$event")
+        || matches!(
+            &expr.kind,
+            ExprKind::Field { base, name }
+                if name.name == "value"
+                    && matches!(
+                        &base.kind,
+                        ExprKind::Field { base: root, name: mid }
+                            if mid.name == "target"
+                                && matches!(
+                                    &root.kind,
+                                    ExprKind::Var(id)
+                                        if id.name == "nevent" || id.name == "$event"
+                                )
+                    )
+        )
+}
+
+/// PLAN-1190（020/030 真语料）：原生媒体/进度条视图事件位置实参 `$0`
+/// （CST 投影为 `n0`）——`video.onmediaobserved` 携带 JSON 文本，`progress.onseek`
+/// 携带浮点比例。
+pub(super) fn is_positional_event_arg(element_tag: &str, key: &str, expr: &Expr) -> bool {
+    matches!(&expr.kind, ExprKind::Var(id) if id.name == "n0")
+        && ((element_tag == "video" && key == "onmediaobserved")
+            || (element_tag == "progress" && key == "onseek"))
 }
 
 /// Input supplied by the native image surface when the event fires.
@@ -790,6 +814,10 @@ impl ViewBody<'_> {
                 };
                 if is_input_text_argument(value) {
                     self.emit(stmts, "input-text", [literal("", value.span)]);
+                    continue;
+                }
+                if is_positional_event_arg(element_tag, &entry.key, value) {
+                    self.emit(stmts, "event-arg-0", [literal(&entry.key, value.span)]);
                     continue;
                 }
                 let value = scope.rename(value)?;

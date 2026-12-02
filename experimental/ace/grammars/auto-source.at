@@ -878,6 +878,9 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [age-package]) { age-on-message() {} }
             alt(profiles: [age-package]) { age-on-focus() {} }
             alt { age-on-if() {} }
+            // PLAN-1190（020/030 真语料 `for i in 0..length`）：handler 范围循环
+            // 先于通用 `age-on-for`，避免 `0..length` 被 `condition-expr` 截断。
+            alt(profiles: [age-package]) { age-on-for-range() {} }
             alt(profiles: [age-package]) { age-on-for() {} }
             alt(profiles: [age-component, age-package]) { age-on-while() {} }
             alt(profiles: [age-package]) { age-on-push() {} }
@@ -1367,6 +1370,9 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             // 按 981 语义 reconcile（见 plan981_g2_hooks）。
             alt { age-on-let() {} }
             alt { age-on-if() {} }
+            // PLAN-1190（020/030 真语料 `for i in 0..length`）：handler 范围循环
+            // 先于通用 `age-on-for`，避免 `0..length` 被 `condition-expr` 截断。
+            alt(profiles: [age-package]) { age-on-for-range() {} }
             alt(profiles: [age-package]) { age-on-for() {} }
             alt(profiles: [age-component]) { age-component-on-for() {} }
             alt { age-on-for-cond() {} }
@@ -1497,6 +1503,9 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [age-package]) { age-on-message() {} }
             alt(profiles: [age-package]) { age-on-focus() {} }
             alt { age-on-if() {} }
+            // PLAN-1190（020/030 真语料 `for i in 0..length`）：handler 范围循环
+            // 先于通用 `age-on-for`，避免 `0..length` 被 `condition-expr` 截断。
+            alt(profiles: [age-package]) { age-on-for-range() {} }
             alt(profiles: [age-package]) { age-on-for() {} }
             alt(profiles: [age-component, age-package]) { age-on-while() {} }
             alt(profiles: [age-component, age-package]) { age-on-index-set() {} }
@@ -1506,6 +1515,15 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt { age-on-for-cond() {} }
             alt { age-view-call-stmt() {} }
             alt(profiles: [age-component, age-package]) { age-on-try() {} }
+        }
+        age-on-for-range(profiles: [age-package]) {
+            for(field: "kw") {}
+            ident(field: "name") {}
+            in() {}
+            range-iter(field: "range") {}
+            lbrace(same-line: true) {}
+            list-nl { age-on-branch-stmt() {} }
+            rbrace() {}
         }
         age-on-for(profiles: [age-package]) {
             for(field: "kw") {}
@@ -2644,7 +2662,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             // （`fn add(a, b) { … }`）——注解步可选，形参类型由投影/resolve
             // 按体内推导与调用点一致性检查得出；冻结窄面保持必选注解形
             //（本臂在 auto 外整臂裁剪，编译产物逐字节不变）。
-            alt(profiles: [auto, auto-packages]) {
+            alt(profiles: [auto, auto-packages, age-package]) {
                 opt { r-move(field: "mode") }
                 opt { mut(field: "mode") }
                 ident(field: "name")
@@ -3376,7 +3394,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [record, record-instances, text-record, age-h0, age-component, text-record-instances, collections, closures, packages-modules, packages-ct, aggregates, auto, packages-aggregates, scheduler, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, config-document, auto-packages]) { path-assign-stmt() {} }
             // PLAN-962（L-48）：索引赋值 `xs[i] = v`。PLAN-964：closures 面
             // 同样接受（共享对象单元格 `cell[k] = v` 动态键写）。
-            alt(profiles: [aggregates, auto, closures, scheduler, auto-packages]) { index-assign-stmt() {} }
+            alt(profiles: [aggregates, auto, closures, scheduler, auto-packages, age-package]) { index-assign-stmt() {} }
             // PLAN-1082（T-02，L-19/L-48）：place 链赋值/复合赋值——置于
             // path-assign/index-assign 之后，仅承接旧规则不匹配之形（字段×
             // 索引混合链、多级索引链、任意复合 op，含裸名 `a += 1`）。
@@ -3506,7 +3524,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         // PLAN-962（L-48）：`xs[i] = v`——元素替换（list-set 语义，等价
         // `.set(i, v)`；旧引擎 SET_ELEM 同形）。PLAN-964：closures 面同样
         // 接受（共享对象单元格 `cell[k] = v` 动态键写）。
-        index-assign-stmt(profiles: [aggregates, auto, closures, scheduler, auto-packages]) {
+        index-assign-stmt(profiles: [aggregates, auto, closures, scheduler, auto-packages, age-package]) {
             ident(field: "name")
             lbracket(same-line: true) {}
             expr(field: "index")
@@ -4012,6 +4030,9 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             // PLAN-117（U05 029 真语料）：`if saved != null { … }`——条件
             // primary 同样承载 nil/null 字面量（与 atom-expr 同款）。
             alt(profiles: [age-component, age-package]) { nil-lit() {} }
+            // PLAN-1190（026 真语料 `if f"${record.id}" == id`）：条件 primary 位
+            // 同样承载 AGE f-string（与 atom-expr 同款）。
+            alt(profiles: [age-package]) { age-format-string() {} }
             alt { str-lit(field: "lit") }
             alt { char-lit(field: "lit") }
             alt { affix-num(field: "lit") }

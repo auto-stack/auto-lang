@@ -2224,6 +2224,22 @@ fn bind_package_syntax_inner(
                 // One public declaration of that name in the package binds it.
                 let (package, module) = split_key(owner);
                 type_symbol(package, module, &name.name)
+            } else if let [(owner, _)] = decls
+                .iter()
+                .filter(|(owner, declarations)| {
+                    declarations.types.contains_key(&name.name)
+                        && edges
+                            .get(source)
+                            .is_some_and(|deps| deps.contains(*owner))
+                })
+                .collect::<Vec<_>>()
+                .as_slice()
+            {
+                // PLAN-1190（treeview/filetree 真语料 `flatten_tree(...) -> List<TreeRow>`）：
+                // 导出函数返回其所在模块的非 pub 记录型时，直接导入该模块的 widget
+                // 单元按该导入模块绑定唯一记录符号。
+                let (package, module) = split_key(owner);
+                type_symbol(package, module, &name.name)
             } else {
                 return Err(fail(source, "source.module-symbol", format!("unknown type `{}`", name.name), name.span));
             };
@@ -3641,10 +3657,7 @@ impl<'a> Walker<'a> {
         {
             return Ok(name.name.clone());
         }
-        if self.age && name.name == "List" {
-            return Ok(name.name.clone());
-        }
-        if self.age && name.name == "List" {
+        if self.age && (name.name == "List" || name.name == "Val") {
             return Ok(name.name.clone());
         }
         // PLAN-1134（T-02）：AGE 两面的 `~T` 投影成 `Future<T>` 文档类型；答案
@@ -3695,6 +3708,49 @@ impl<'a> Walker<'a> {
                 .map(|(owner, _)| owner.clone())
                 .collect::<Vec<_>>();
             if let [owner] = owners.as_slice() {
+                let (package, module) = split_key(owner);
+                return Ok(type_symbol(package, module, &name.name));
+            }
+            // PLAN-1190（treeview/filetree 真语料 `flatten_tree(...) -> List<TreeRow>`）：
+            // 直接导入的模块导出函数返回该模块内部记录型时，按该直接导入模块
+            // 绑定唯一记录符号（避免误报 `unknown type TreeRow`）。
+            let imported_stems: BTreeSet<String> = self
+                .units
+                .get(self.key)
+                .into_iter()
+                .flat_map(|unit| unit.imports.iter())
+                .filter_map(|imp| {
+                    let mod_parts = imp.path.get(..imp.path.len().saturating_sub(1))?;
+                    if mod_parts.is_empty() {
+                        None
+                    } else {
+                        Some(mod_parts.join("."))
+                    }
+                })
+                .collect();
+            let imported_owners = self
+                .decls
+                .iter()
+                .filter(|(owner, declarations)| {
+                    if !declarations.types.contains_key(&name.name) {
+                        return false;
+                    }
+                    let (pkg, module) = split_key(owner);
+                    imported_stems.contains(module)
+                        || imported_stems.contains(&format!("{pkg}.{module}"))
+                })
+                .map(|(owner, _)| owner.clone())
+                .collect::<Vec<_>>();
+            if let [owner] = imported_owners.as_slice() {
+                let (package, module) = split_key(owner);
+                return Ok(type_symbol(package, module, &name.name));
+            }
+            let same_pkg_owners: Vec<_> = imported_owners
+                .iter()
+                .filter(|owner| split_key(owner).0 == self.pkg())
+                .cloned()
+                .collect();
+            if let [owner] = same_pkg_owners.as_slice() {
                 let (package, module) = split_key(owner);
                 return Ok(type_symbol(package, module, &name.name));
             }

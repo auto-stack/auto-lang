@@ -1589,6 +1589,30 @@ fn derive_returns(program: &Program, ctx: &mut Ctx, diags: &mut Vec<Diagnostic>)
                 match &agreed {
                     None => agreed = Some(Ty::Concrete(tr)),
                     Some(Ty::Concrete(prev)) if prev == &tr => {}
+                    Some(Ty::Concrete(TypeRef::Generic { name: a, args: aa }))
+                        if matches!(
+                            &tr,
+                            TypeRef::Generic { name: b, args: ba }
+                                if a.name == b.name && aa.is_empty() && ba.is_empty()
+                        ) => {}
+                    Some(Ty::Concrete(TypeRef::Record(a)))
+                        if matches!(&tr, TypeRef::Record(b) if a.name == b.name) => {}
+                    // PLAN-1190（041 `dock_without_group`）：匿名对象字面量（`<inferred-object>`）
+                    // 与动态 `Val` 在 AGE 包面同归动态值 `Val`。
+                    Some(Ty::Concrete(TypeRef::Generic { name: a, args: aa }))
+                        if a.name == super::resolve::INFERRED_OBJECT_TYPE
+                            && aa.is_empty()
+                            && matches!(&tr, TypeRef::Record(b) if b.name == "Val") =>
+                    {
+                        agreed = Some(Ty::Concrete(tr));
+                    }
+                    Some(Ty::Concrete(TypeRef::Record(a)))
+                        if a.name == "Val"
+                            && matches!(
+                                &tr,
+                                TypeRef::Generic { name: b, args: ba }
+                                    if b.name == super::resolve::INFERRED_OBJECT_TYPE && ba.is_empty()
+                            ) => {}
                     Some(Ty::Concrete(TypeRef::Builtin(prev)))
                         if matches!(&tr, TypeRef::Builtin(next)
                             if super::resolve::vt_of_word(*prev) == super::resolve::vt_of_word(*next)) => {}

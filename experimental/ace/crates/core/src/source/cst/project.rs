@@ -9980,6 +9980,19 @@ impl<'a> Engine<'a> {
             // 类型。冻结窄面文法必选注解，此分支不可达。
             let ty = match self.cx.field_child(param_n, "ty") {
                 Some(ty_n) => self.classify_word(ty_n, false, true),
+                None if self.cx.age_face || self.cx.profile == SourceProfile::AgePackage => {
+                    // PLAN-1190（027/041 真语料 `fn sf_object(sf_val) bool` /
+                    // `fn dock_has(record, field str) bool`）：AGE 包面无注解
+                    // helper 形参承载动态值 `Val`（`VT::Dyn`），不波及 auto 面推导。
+                    let span = name.span;
+                    TypeAnn {
+                        kind: TypeRef::Record(Ident {
+                            name: "Val".to_string(),
+                            span,
+                        }),
+                        span,
+                    }
+                }
                 None => {
                     let span = name.span;
                     TypeAnn {
@@ -10716,6 +10729,86 @@ impl<'a> Engine<'a> {
                         span,
                     })
                 }
+            }
+            "age-on-for-range" => {
+                // PLAN-1190（020/030 真语料 `for i in 0..length`）：脱糖为受限
+                // 作用域内的 `while` 计数循环（上界求值一次，循环变量不外泄）。
+                let span = self.cx.span_of(inner);
+                let name_node = self.cx.field_child(inner, "name").expect("on for-range binding");
+                let name = ident_of(&mut self.cx, name_node);
+                let range = self.cx.field_child(inner, "range").expect("on for-range iter");
+                let start_node = self.cx.field_child(range, "start").expect("range start");
+                let end_node = self.cx.field_child(range, "end").expect("range end");
+                let dots_node = self.cx.field_child(range, "dots").expect("range dots");
+                let inclusive = self.cx.spelling(dots_node).trim() == "..=";
+                let start = self.project_expr_sync(start_node);
+                let end = self.project_expr_sync(end_node);
+                let end_ident = Ident {
+                    name: format!("__age_range_end_{}", span.start),
+                    span: end.span,
+                };
+                let mut loop_body = self.project_handler_loop_body(inner);
+                loop_body.push(ComponentStmt::AssignLocal {
+                    name: name.clone(),
+                    value: Expr {
+                        kind: ExprKind::Binary {
+                            op: BinOp::Add,
+                            lhs: Box::new(Expr {
+                                kind: ExprKind::Var(name.clone()),
+                                span: name.span,
+                            }),
+                            rhs: Box::new(Expr {
+                                kind: ExprKind::IntLit(1),
+                                span: name.span,
+                            }),
+                        },
+                        span: name.span,
+                    },
+                    span: name.span,
+                });
+                let cond = Expr {
+                    kind: ExprKind::Binary {
+                        op: if inclusive { BinOp::Le } else { BinOp::Lt },
+                        lhs: Box::new(Expr {
+                            kind: ExprKind::Var(name.clone()),
+                            span: name.span,
+                        }),
+                        rhs: Box::new(Expr {
+                            kind: ExprKind::Var(end_ident.clone()),
+                            span: end_ident.span,
+                        }),
+                    },
+                    span,
+                };
+                Some(ComponentStmt::If {
+                    cond: Expr {
+                        kind: ExprKind::BoolLit(true),
+                        span,
+                    },
+                    then: vec![
+                        ComponentStmt::Let {
+                            name,
+                            ann: None,
+                            mutable: true,
+                            value: start,
+                            span,
+                        },
+                        ComponentStmt::Let {
+                            name: end_ident,
+                            ann: None,
+                            mutable: false,
+                            value: end,
+                            span,
+                        },
+                        ComponentStmt::While {
+                            cond,
+                            body: loop_body,
+                            span,
+                        },
+                    ],
+                    els: None,
+                    span,
+                })
             }
             "age-on-for" | "age-component-on-for" => {
                 let name = self.cx.field_child(inner, "name").expect("on for binding");

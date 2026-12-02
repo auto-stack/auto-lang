@@ -853,7 +853,12 @@ fn graft_fns() -> Vec<&'static str> {
 }
 
 pub(super) fn needs_linked_text_predicates(src: &str) -> bool {
-    src.contains(".starts_with") || src.contains(".ends_with") || src.contains(".trim(")
+    src.contains(".starts_with")
+        || src.contains(".ends_with")
+        || src.contains(".trim(")
+        || src.contains(".to_int(")
+        || src.contains(".to_float(")
+        || src.contains(".parse_float(")
 }
 
 pub(super) fn needs_text_predicates(src: &str) -> bool {
@@ -868,6 +873,14 @@ pub(super) fn graft_package_text_predicates(
     let mut source = mangle_stdlib_functions(STDLIB_ASM_TEXT_AT, &graft_fns(), STDLIB_TEXT_MANGLE);
     if split {
         source.push_str(AV_TEXT_HELPERS);
+    }
+    let needs_num_parse = bound.segments.iter().any(|s| {
+        s.source.contains(".to_int(")
+            || s.source.contains(".to_float(")
+            || s.source.contains(".parse_float(")
+    });
+    if needs_num_parse {
+        source.push_str(AV_TEXT_NUM_PARSE_HELPERS);
     }
     let mut helpers = super::parse_program_with(&source, SourceProfile::Auto)?;
     let flat_start = bound.source_len() + 1;
@@ -891,6 +904,85 @@ pub(super) fn graft_package_text_predicates(
     bound.segments.push(super::packages::PackageSegment { package, module, source, start: flat_start });
     Ok(super::age_package::AgeModuleSource { key, source_len, flat_start })
 }
+
+// PLAN-1190（020/026/030 真语料）：纯 Auto 文本数值解析 helper，经包面
+// 接枝共享给 AV / AC / A2R 三端（零新内建、按需接枝）。
+const AV_TEXT_NUM_PARSE_HELPERS: &str = r#"
+fn __std_text_to_int(s str) int {
+    let n = s.len()
+    var i = 0
+    for i < n && (s.char_at(i).to_codepoint() == 32 || s.char_at(i).to_codepoint() == 9) {
+        i = i + 1
+    }
+    var neg = false
+    if i < n {
+        let c0 = s.char_at(i).to_codepoint()
+        if c0 == 45 {
+            neg = true
+            i = i + 1
+        } else if c0 == 43 {
+            i = i + 1
+        }
+    }
+    var acc = 0
+    for i < n {
+        let p = s.char_at(i).to_codepoint()
+        if p < 48 || p > 57 {
+            i = n
+        } else {
+            acc = acc * 10 + (p - 48)
+            i = i + 1
+        }
+    }
+    if neg { return -acc }
+    return acc
+}
+
+fn __std_text_parse_float(s str) f32 {
+    let n = s.len()
+    var i = 0
+    for i < n && (s.char_at(i).to_codepoint() == 32 || s.char_at(i).to_codepoint() == 9) {
+        i = i + 1
+    }
+    var neg = false
+    if i < n {
+        let c0 = s.char_at(i).to_codepoint()
+        if c0 == 45 {
+            neg = true
+            i = i + 1
+        } else if c0 == 43 {
+            i = i + 1
+        }
+    }
+    var acc f32 = 0.0f32
+    var frac = false
+    var scale f32 = 0.1f32
+    for i < n {
+        let p = s.char_at(i).to_codepoint()
+        if p == 46 && !frac {
+            frac = true
+            i = i + 1
+        } else if p >= 48 && p <= 57 {
+            let d = (p - 48).to(f32)
+            if frac {
+                acc = acc + d * scale
+                scale = scale * 0.1f32
+            } else {
+                acc = acc * 10.0f32 + d
+            }
+            i = i + 1
+        } else {
+            i = n
+        }
+    }
+    if neg { return -acc }
+    return acc
+}
+
+fn __std_text_to_float(s str) f32 {
+    return __std_text_parse_float(s)
+}
+"#;
 
 // The assembly helpers use exact checked intrinsic signatures. Portable
 // stdlib consumers still compile the shared source implementations.

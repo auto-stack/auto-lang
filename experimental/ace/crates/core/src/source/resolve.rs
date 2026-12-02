@@ -6078,8 +6078,10 @@ fn vt_of_ann_coll(
             })
         {
             Some(i) => VT::Rec(i),
-            // Legacy AGE helpers leave the element type unspecified.
+            // Legacy AGE helpers leave the element type unspecified, or spell
+            // a dynamic JSON/record parameter as `Val` (PLAN-1190: 026/027/041).
             None if coll.age_package && id.name == "List" => VT::List(coll.intern_list(VT::Dyn)),
+            None if coll.age_package && id.name == "Val" => VT::Dyn,
             None if coll.variant_by_name(&id.name).is_some() => {
                 if matches!(pos, TypePos::Field | TypePos::Param) && !coll.aggregates_admission {
                     return reject(
@@ -16559,6 +16561,57 @@ impl<'a, 's> FnResolver<'a, 's> {
             } if value.vt == VT::StrOwned => {}
             RExprKind::FStr { .. }
                 if value.vt == VT::StrOwned && self.coll.legacy_age_widget_at(value.span) => {}
+            // PLAN-1190（026 `data_table_view.at`: `parts.push(columns.len().str())`,
+            // `parts.push(column.key)`, `parts.push(if ... { "a" } else { "b" })`）：
+            // `TextDisplay` 产出新鲜 owned Str；AGE 包面把借用文本字段或分支文本
+            // push 进 `List<Str>` 时自动克隆一份拥有副本。
+            RExprKind::TextDisplay { .. } if value.vt == VT::StrOwned => {
+                value.vt = *elem;
+            }
+            RExprKind::If { .. }
+                if self.coll.age_package && *elem == VT::StrOwned && value.vt.is_text() =>
+            {
+                let inner = std::mem::replace(
+                    value,
+                    ResolvedExpr {
+                        span,
+                        vt: VT::Unit,
+                        kind: RExprKind::Unit,
+                    },
+                );
+                *value = ResolvedExpr {
+                    span,
+                    vt: VT::StrOwned,
+                    kind: RExprKind::Method {
+                        recv: Box::new(inner),
+                        method: BuiltinMethod::Clone,
+                        to: None,
+                        args: Vec::new(),
+                    },
+                };
+            }
+            RExprKind::FieldGet { .. }
+                if self.coll.age_package && *elem == VT::StrOwned && value.vt.is_text() =>
+            {
+                let inner = std::mem::replace(
+                    value,
+                    ResolvedExpr {
+                        span,
+                        vt: VT::Unit,
+                        kind: RExprKind::Unit,
+                    },
+                );
+                *value = ResolvedExpr {
+                    span,
+                    vt: VT::StrOwned,
+                    kind: RExprKind::Method {
+                        recv: Box::new(inner),
+                        method: BuiltinMethod::Clone,
+                        to: None,
+                        args: Vec::new(),
+                    },
+                };
+            }
             // PLAN-105 T-02（U03 真语料 012）：**文本拼接/计算出的 owned 文本**
             // 也是新值（`push(a + " " + b)` 不该要求 `.move`）。
             RExprKind::Binary { .. }
@@ -24587,7 +24640,10 @@ impl<'a, 's> FnResolver<'a, 's> {
                         | "starts_with"
                         | "ends_with"
                         | "lines"
-                        | "replace",
+                        | "replace"
+                        | "to_int"
+                        | "to_float"
+                        | "parse_float",
                 ) {
                     return self.resolve_std_text_method(name, recv, args, span);
                 }

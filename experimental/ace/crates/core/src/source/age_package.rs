@@ -3579,6 +3579,24 @@ pub(crate) fn check_view_message_call(
             }
             continue;
         }
+        if live_view::is_positional_event_arg(element_tag, &entry.key, expr) {
+            let expected = if element_tag == "video" {
+                TypeWord::StrOwned
+            } else {
+                TypeWord::Float
+            };
+            if ty != expected {
+                return Err(vec![text_diag(
+                    "source.age.event-payload-type",
+                    format!(
+                        "`$0` on `{element_tag}.{}` expects `{expected:?}` payload",
+                        entry.key
+                    ),
+                    expr.span,
+                )]);
+            }
+            continue;
+        }
         let value = rename_expr_with_params(expr, binding, &node.fields, &visible)?;
         let span = expr.span;
         // Give a dynamic value the declared text context before checking it.
