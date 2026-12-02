@@ -381,11 +381,43 @@ lane 既有基线红，主检出同红）；共享核心的直接 nextest 全量
 另探得待修的语法缺口：`for i in 0..n {`（上界为变量）——Auto 面把 `n {` 当成记录构造，
 包面已有修正而 Auto 面未采用。
 
+另已修（矩阵不变，缺口真实）：`for i in 0..n {` 上界为变量（`d7f5d81ef`；Auto 面同采包面
+的"边界用条件表达式"规则；逐 profile 实测除 Auto 外语法身份与 master 逐字节一致）。
+
+语言树 @ `d7f5d81ef`（auto-shell @ `91459b5`）。共享核心直接 nextest 全量在
+`afe16f689` 上复跑：3676 例 3645 过、31 红全在已知集合内（性能 3/C 提供者 8/导入夹具
+5/AGE 基线 3/Python 车道 7/core 基线 5），无新增。
+
 **未完成的任务**：T-03（峰值内存/分配未测；Dyn 降级与 trap 口径的决定件未出）、T-04 余项、
 T-05、T-06 余项、T-07 性能部分、T-08 独立复审、T-09 固定组门与 phase fold、T-10 Spec
-沉淀与交接。
+沉淀与交接。**AC-06 未达**（9/36），其余 27 例逐项依赖§10 的裁定 1–9。
 
 ## 9. 复审记录
+
+stage: work | PLAN-1182 | r2 | 2026-12-02 | outcome: **waiting**（未完成：矩阵 9/36；余 27 例依赖用户裁定） | worktree: auto-lang `D:/autostack/.wt/lang-1182/auto-lang`@plan-1182-dev @ `d7f5d81ef`（clean，自 984 检查点 `0660ba2037` 起 12 个提交）；auto-shell `.wt/lang-1182/auto-shell`@plan-1182-dev @ `91459b5`（clean）；依赖兄弟 auto-ai@2f60fb8 detached | scope: `D:/autostack/plan-artifacts/plan-1182/`（owner=本计划；矩阵 JSON 七轮、chains/ 三条链路与墙钟基线、probe/、gen_examples_av.py、各批回归与门日志） | task_ids: T-01、T-02 完成；T-03/T-04/T-06/T-07 进行中 | evidence: §5 各任务行、§8 前"执行进展" | dependency_revisions: 984 语言检查点 `0660ba2037` 已承接 | blockers: §10 裁定 1–9 | next: user（裁定）→ work（T-03 决定件→T-04/05/06 余项→T-07）→ review → merge
+
+本轮会话测试模块表（test-discipline 2026-11-14）：
+
+| 测试模块/实际范围 | 结果与执行数 | 准备/构建 | 运行 |
+|---|---|---|---|
+| 语言树 `cargo nextest run -p auto-lang-ace-host --test p1182_shell_language`（新，逐批扩到 23 例） | 23/23 PASS，每例 0.05–0.3s | 冷 1m50s，其后增量 0.3–1m | ≤0.6s |
+| 语言树 `cargo nextest run -p auto-lang-ace-host --lib --tests`（每批后） | 160/161；1 红＝`p969_t02_console_lane_grants_and_capture`（主检出同红的既有基线红，失败原文："wrong console entry is a typed rejection, got Success"） | 同上 | ~4s |
+| 语言树 ACE workspace 直接 nextest（8 个 crate，`--lib --tests`，`afe16f689`） | 3676 例 3645 过/31 红/2 跳；31 红全在已知集合 | 含于 5m04s | 304.0s |
+| 语言树 `cargo t` 固定组门（9 组，`d7f5d81ef`） | 见下一条收据（本轮末启动） | — | — |
+| auto-shell `cargo test -p ash --test ace_script` | 22/22 | 与下两行共享一次构建 ~45s | 4.7s |
+| auto-shell `cargo test -p ash --test ace_repl` | 5/5 | 同上 | 19.6s |
+| auto-shell `cargo test -p ash --test examples_av`（新，37 例） | 37/37，每例 <0.4s | 同上 | 2.4s |
+| auto-shell `cargo test -p auto-shell` | 759 过/1 红（`test_auto_expression_execution`，084 归档收据登记的既有红） | 冷 2m56s | ~7s |
+| 36 示例 av 矩阵（两引擎各一遍，隔离空目录） | 一致 9/36（七轮：t01、a1、t06、b2…b7） | — | ~1–2m/轮 |
+| 性能基线（链①、链②可用变体，各 15 次） | 默认引擎 49.6/53.5、51.7/54.2 ms（min/中位）；`av` 147.2/157.6、150.5/205.5 ms；峰值内存与分配 NOT_RUN | — | ~1m |
+
+新增永久用例（语言侧 23 例，全部 ≤0.3s）：入口并存 7 例（T-01）；exit 不是结果值、
+文本链约束无类型形参、未知方法仍不约束（3）；混合文本实参不冲突（1）；方言文本拼接、
+普通 Auto 混合 `+` 仍不符、计算列表迭代（3）；元素绑定局部变量（1）；`replace`（1）；
+Dyn 列表迭代、空列表零轮、非列表陷阱、缺字段陷阱（4）；空列表由 push 推型、未约束仍拒
+（2）；范围上界为变量（1）。另 worker 回归 1 例（`ace-av`，受控变异即红）、scalar 面对照
+2 例（`ace-core`）。auto-shell 新增 37 例矩阵用例（受控变异即红）。
+
 
 stage: new | PLAN-1182 | r2 | 2026-12-02 | outcome: pass（修订后可开工；非实现/认证 PASS）| 修订：动态类型取一等 `Dyn`＋显式脚本 profile、取消"任一调用点传 Dyn 即推 Dyn"；四类问题分开；入口定为独立脚本入口 DefId；AC-04 改"不产生自身副作用"；T-03 交付＝语义矩阵＋真实链路＋性能基线；实施树自 `0660ba2037` 建立以承接 984 切片，固定组门并入 T-09 | 任务 9→10（AC 8→9），全部未执行 | 性能表为源码对比，无 1182 实测 | next: work（T-01；用户已示"修订后开工"）
 
@@ -413,3 +445,15 @@ stage: new | PLAN-1182 | r1 | 2026-12-02 | outcome: pass（规划可执行合同
    `Str.replace`（需在标准库五个执行端新增）。
 5. **性能门**：首轮基线只有墙钟（`av` 约为默认引擎的 3–4 倍，含编译）；峰值内存与分配
    未测。是否立门待有可分离的冷/热测量后再定。
+6. **映射的元组迭代（7 例）**：`for (k, v) in map { … }` 需要新的语法与降级（现有
+   `__std_HashMap` 只是嫁接的记录，无可迭代面）。且旧 VM 的映射迭代序是哈希序（实测：
+   插入 b、a、c 后迭代得 a、c、b，非插入序），输出不可能逐字一致。可选：(a) 实现该
+   特性，迭代序按插入序，并把"映射迭代序"列入具名差异清单；(b) 脚本改写为对 keys
+   列表迭代；(c) 不支持。
+7. **`Str.find` 的返回**：旧 VM 返回整数（未找到为 -1）；标准库 `find` 返回 `?int`
+   （可选）。`bump-version` 把它直接用在 `< 0` 上。可选：(a) 方言下 `find` 返回整数；
+   (b) 保持可选并要求脚本处理。
+8. **文本的大小比较**：`"a" <= "b"`（`synctree`）旧 VM 支持，ACE 未实现。是否实现。
+9. **对无结果值调用方法**（bigfiles、buildtest、git-batch）：脚本对"不返回值的函数的
+   结果"调 `.str()`/`.to_int()`，旧 VM 得到的是 `None` 的文本或出错。这是脚本自身的
+   边界写法——保持拒绝，还是赋予确定的语义。
