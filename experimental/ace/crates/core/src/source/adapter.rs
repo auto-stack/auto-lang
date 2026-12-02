@@ -1204,7 +1204,7 @@ fn graft_stdlib_text(user_source: &str, mut src: String, legacy_text: bool) -> S
     if legacy_text
         || needs_text_predicates(user_source)
         || user_source.contains(".lines(")
-        || [".find(", ".trim(", ".split(", ".substr("]
+        || [".find(", ".trim(", ".split(", ".substr(", ".replace("]
             .iter()
             .any(|name| user_source.contains(name))
     {

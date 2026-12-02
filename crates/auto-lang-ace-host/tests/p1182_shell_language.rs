@@ -252,6 +252,18 @@ fn p1182_text_chain_constrains_an_untyped_parameter() {
     assert_eq!(stdout_of(&report), "[x]\n1\na\n");
 }
 
+/// `Str.replace` is a method over the text standard library's `replace`
+/// (already verified on every backend); its result is text for inference.
+#[test]
+fn p1182_str_replace_is_a_text_method() {
+    let report = run(concat!(
+        "fn swap(s) { print(s.replace(\"-\", \"_\")) }\n",
+        "swap(\"a-b-c\")\n",
+        "print(\"x.y\".replace(\".\", \"-\"))\n",
+    ));
+    assert_eq!(stdout_of(&report), "a_b_c\nx-y\n", "{:?}", report.outcome);
+}
+
 /// One untyped parameter fed by a literal and by host text: borrowed and
 /// owned text both constrain it as text — the two call sites must not read
 /// as a conflict, whichever comes first.

@@ -991,6 +991,7 @@ fn text_method_type(name: &str, rt: &Ty, argc: usize, span: Span) -> Option<Ty> 
         }
         "split" if text && argc == 1 => Some(list(TypeWord::Str)),
         "lines" if text && argc == 0 => Some(list(TypeWord::Str)),
+        "replace" if text && argc == 2 => Some(of(TypeWord::Str)),
         "contains" | "starts_with" | "ends_with" if text => Some(of(TypeWord::Bool)),
         _ => None,
     }

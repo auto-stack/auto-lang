@@ -24281,7 +24281,14 @@ impl<'a, 's> FnResolver<'a, 's> {
                 }
                 if matches!(
                     name.name.as_str(),
-                    "find" | "trim" | "split" | "substr" | "starts_with" | "ends_with" | "lines",
+                    "find"
+                        | "trim"
+                        | "split"
+                        | "substr"
+                        | "starts_with"
+                        | "ends_with"
+                        | "lines"
+                        | "replace",
                 ) {
                     return self.resolve_std_text_method(name, recv, args, span);
                 }
