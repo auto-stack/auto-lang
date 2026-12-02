@@ -403,17 +403,86 @@ fn complete_once(
     }
 }
 
+/// Whether every return/tail expression in a block is either a string literal
+/// or a `Call` / `MethodCall` (such as `__fstr(...)`, `.join(...)`, or an
+/// owned-returning helper), with at least one call. Plain literals stay
+/// borrowed `str`; binary `+` concatenations and bare locals stay refused under
+/// `-> str` (PLAN-116 `p116_borrowed_str_result_refuses_owned_text_by_name`).
+fn has_owning_call_return(block: &Block) -> bool {
+    fn walk(b: &Block, allow_tail: bool, saw_call: &mut bool) -> bool {
+        let last = b.stmts.last();
+        for s in &b.stmts {
+            match s {
+                Stmt::Return { value, .. } => {
+                    if is_bare_return(value) {
+                        return false;
+                    }
+                    match &value.kind {
+                        ExprKind::Call { .. } | ExprKind::MethodCall { .. } => *saw_call = true,
+                        ExprKind::StrLit(_) => {}
+                        _ => return false,
+                    }
+                }
+                Stmt::ExprStmt { value, .. }
+                    if allow_tail && last.is_some_and(|l| std::ptr::eq(s, l)) =>
+                {
+                    if !is_no_result_call(value) {
+                        match &value.kind {
+                            ExprKind::Call { .. } | ExprKind::MethodCall { .. } => {
+                                *saw_call = true;
+                            }
+                            ExprKind::StrLit(_) => {}
+                            _ => return false,
+                        }
+                    }
+                }
+                Stmt::If { then, els, .. } => {
+                    if !walk(then, false, saw_call) {
+                        return false;
+                    }
+                    if let Some(e) = els {
+                        if !walk(e, false, saw_call) {
+                            return false;
+                        }
+                    }
+                }
+                Stmt::While { body, .. } | Stmt::Loop { body, .. } | Stmt::ForIn { body, .. } => {
+                    if !walk(body, false, saw_call) {
+                        return false;
+                    }
+                }
+                Stmt::IsMatch { arms, .. } => {
+                    for a in arms {
+                        if !walk(&a.body, false, saw_call) {
+                            return false;
+                        }
+                    }
+                }
+                Stmt::AggIsMatch { arms, .. } => {
+                    for a in arms {
+                        if let super::ast::AggArmBody::Block(inner) = &a.body {
+                            if !walk(inner, false, saw_call) {
+                                return false;
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        true
+    }
+    let mut saw_call = false;
+    walk(block, true, &mut saw_call) && saw_call
+}
+
 /// Legacy str result annotations can describe an owning expression body.
 /// Determine the ABI before binding callers, preserving borrowed results.
 fn complete_owned_text_results(program: &mut Program) {
     let candidate = |function: &FnItem| {
         !function.proto
             && function.ret.kind == TypeRef::Builtin(TypeWord::Str)
-            && matches!(
-                function.body.stmts.as_slice(),
-                [Stmt::Return { value, .. } | Stmt::ExprStmt { value, .. }]
-                    if matches!(&value.kind, ExprKind::Call { .. } | ExprKind::MethodCall { .. })
-            )
+            && has_owning_call_return(&function.body)
     };
     if !program.items.iter().any(|item| match item {
         Item::Fn(f) => candidate(f),
@@ -442,17 +511,26 @@ fn complete_owned_text_results(program: &mut Program) {
         }
         let mut promoted = Vec::new();
         for (item_index, item) in program.items.iter().enumerate() {
-            let functions = match item {
-                Item::Fn(f) => std::slice::from_ref(f),
-                Item::Type(t) => &t.methods,
-                Item::Enum(e) => &e.methods,
+            let (owner, functions): (Option<&str>, &[FnItem]) = match item {
+                Item::Fn(f) => (None, std::slice::from_ref(f)),
+                Item::Type(t) => (Some(t.name.name.as_str()), &t.methods),
+                Item::Enum(e) => (Some(e.name.name.as_str()), &e.methods),
                 _ => continue,
             };
             for (index, f) in functions.iter().enumerate().filter(|(_, f)| candidate(f)) {
-                let env = fn_env(f, &ctx);
+                let mut env = fn_env(f, &ctx);
+                if let Some(owner_name) = owner {
+                    env.0.insert(
+                        "self".into(),
+                        Ty::Concrete(TypeRef::Record(super::ast::Ident {
+                            name: owner_name.into(),
+                            span: f.span,
+                        })),
+                    );
+                }
                 let mut tails = Vec::new();
                 collect_block_value(&f.body, &env, &mut ctx, &mut Vec::new(), &mut tails);
-                if tails == [owned.clone()] {
+                if !tails.is_empty() && tails.iter().all(|t| *t == owned) {
                     promoted.push((item_index, index));
                 }
             }
@@ -1435,6 +1513,13 @@ fn text_method_type(name: &str, rt: &Ty, argc: usize, span: Span) -> Option<Ty> 
     match name {
         "len" if text && argc == 0 => Some(of(TypeWord::Int)),
         "len" if list_len => Some(of(TypeWord::Int)),
+        "join"
+            if argc == 1
+                && matches!(rt, Ty::Concrete(TypeRef::Generic { name, .. }) if name.name == "List") =>
+        {
+            Some(of(TypeWord::StrOwned))
+        }
+        "clone" if text && argc == 0 => Some(of(TypeWord::StrOwned)),
         "trim" if text && argc == 0 => Some(of(TypeWord::Str)),
         "to_upper" | "to_lower" | "upper" | "lower" if text && argc == 0 => {
             Some(of(TypeWord::StrOwned))
@@ -1661,6 +1746,23 @@ fn collect_loop_value(
                 collect_loop_value(body, env, ctx, sites, tails);
             }
             Stmt::ForIn { body, .. } => collect_loop_value(body, env, ctx, sites, tails),
+            Stmt::IsMatch { arms, .. } => {
+                for a in arms {
+                    collect_loop_value(&a.body, env, ctx, sites, tails);
+                }
+            }
+            Stmt::AggIsMatch { arms, .. } => {
+                for a in arms {
+                    match &a.body {
+                        super::ast::AggArmBody::Block(inner) => {
+                            collect_loop_value(inner, env, ctx, sites, tails);
+                        }
+                        super::ast::AggArmBody::Expr(expr) => {
+                            estimate(expr, env, ctx, sites);
+                        }
+                    }
+                }
+            }
             // Everything else is walked for call sites only (no value).
             Stmt::ExprStmt { value, .. } | Stmt::Assign { value, .. } => {
                 estimate(value, env, ctx, sites);
@@ -1741,6 +1843,24 @@ fn collect_block_value(
             }
             Stmt::Assign { value, .. } => {
                 estimate(value, &env, ctx, sites);
+            }
+            Stmt::IsMatch { arms, .. } => {
+                for a in arms {
+                    collect_loop_value(&a.body, &env, ctx, sites, tails);
+                }
+            }
+            Stmt::AggIsMatch { scrutinee, arms, .. } => {
+                estimate(scrutinee, &env, ctx, sites);
+                for a in arms {
+                    match &a.body {
+                        super::ast::AggArmBody::Block(inner) => {
+                            collect_loop_value(inner, &env, ctx, sites, tails);
+                        }
+                        super::ast::AggArmBody::Expr(expr) => {
+                            estimate(expr, &env, ctx, sites);
+                        }
+                    }
+                }
             }
             _ => {}
         }

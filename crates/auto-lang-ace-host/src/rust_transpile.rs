@@ -240,28 +240,46 @@ pub(crate) fn source_sha256_hex(bytes: &[u8]) -> String {
     digest.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// PLAN-982（982/RUST · round 200）：**包级 A2R 渲染**——把整个多模块工程
-/// 一次编译成一个完整 file set（镜像 A2C 的 `transpile_package_c`）。
+/// PLAN-982（982/RUST · round 200）→ PLAN-1188（T-05）：**包级 A2R 渲染**——
+/// 把整个多模块（含嵌套目录、空/纯重导出 `mod.at`、反引号 FStr、`pub enum`、
+/// `mut fn`、`str`/`?T`/`List<T>`）工程一次编译成完整 file set。
 ///
-/// `modules` = `(模块名, 源码)` 列表（工程全部 `.at`），`entry` = 入口模块名
-/// （如 `"main"`）。标准库（`std.math`/`std.text`）由本驱动按冻结输入注入，
-/// 调用方只给用户模块；跨模块 `use` 由 packages 绑定图承载。链路：packages
-/// 前门（`compile_package_product`）→ `PackageA2xTarget::cold` ＋
-/// `RustTargetProvider`（HIR→Rust，RecordText 家族）→ fileset（`generated.rs`
-/// ＋`a2x_runtime.rs`＋`main.rs` 包装＋manifest）。非 UI 面——Iced 工程另留
-/// 1074 联合验收。
+/// `modules` = `(模块 id, 源码)` 列表（点分层级 id 如 `tools.registry`），`entry` =
+/// 入口模块 id（如 `"main"`）。标准库（`std.math`/`std.text`）按冻结输入注入。
+/// 链路：普通语言包前门（`compile_package_product_auto_prepared` + `ModuleGlobalsPlan`）
+/// → `SemanticView::from_checked` → `lower_language_program` →
+/// `assemble_language_file_set`（`generated.rs` + `a2x_runtime.rs` + `main.rs` +
+/// manifest）。同输入（含不同模块传入序）逐字节确定；坏模块具名拒绝，不写半成品。
 pub fn transpile_package_rust(
     modules: &[(String, String)],
     entry: &str,
 ) -> Result<AceRustFileSet, (&'static str, String)> {
-    use ace_a2x_rust::RustTargetProvider;
-    use ace_a2x_store::modules::packages::PackageA2xTarget;
     use ace_core::source::cst::FrontBudget;
     use ace_core::source::packages::{PackageModuleInput, PACKAGES_CAPABILITY};
-    use ace_source_query::modules::packages::{compile_package_product, stdlib_inputs};
+    use ace_source_query::modules::packages::{compile_package_product_auto_prepared, stdlib_inputs};
+
+    // 按模块 id 规范排序，确保产物对遍历/输入顺序无关；重名 id 具名拒绝。
+    let mut ordered: Vec<&(String, String)> = modules.iter().collect();
+    ordered.sort_by(|a, b| a.0.cmp(&b.0));
+    for pair in ordered.windows(2) {
+        if pair[0].0 == pair[1].0 {
+            return Err((
+                "ace.rust/compile",
+                format!("duplicate module id `{}`", pair[0].0),
+            ));
+        }
+    }
 
     let mut inputs = stdlib_inputs();
-    for (id, source) in modules {
+    let mut any_ct = false;
+    let mut entry_src = String::new();
+    for (id, source) in ordered {
+        if source.contains('#') {
+            any_ct = true;
+        }
+        if id == entry {
+            entry_src = source.clone();
+        }
         inputs.push(PackageModuleInput {
             package: "app".into(),
             version: "1.0.0".into(),
@@ -271,11 +289,37 @@ pub fn transpile_package_rust(
         });
     }
     let entry_id = format!("app::{entry}");
-    let product = compile_package_product(
+    let mut caps = vec![
+        PACKAGES_CAPABILITY.to_string(),
+        ace_core::source::AUTO_SOURCE_ADMISSION_CAP.to_string(),
+    ];
+    if any_ct {
+        caps.push(ace_core::source::cst::CT_CAPABILITY.to_string());
+    }
+    let ct_caps = caps.clone();
+    let ct_path = entry_id.clone();
+    let mut product = compile_package_product_auto_prepared(
         &inputs,
         &entry_id,
-        &[PACKAGES_CAPABILITY.into()],
+        &caps,
         FrontBudget::WORK_OWNED_64MIB,
+        move |bound| {
+            if !any_ct {
+                return Ok(());
+            }
+            let mut service = ace_source_cte::CtService::for_auto(
+                ace_source_cte::MemoryEnvelopeSink::new(),
+                ct_caps.clone(),
+            );
+            let _counters = service.counters();
+            ace_source_cte::product::prepare_auto_ct(
+                &mut service,
+                &mut bound.program,
+                &entry_src,
+                &ct_path,
+                &ct_caps,
+            )
+        },
     )
     .map_err(|diags| {
         let first = diags.first();
@@ -289,40 +333,54 @@ pub fn transpile_package_rust(
         ("ace.rust/compile", message)
     })?;
 
-    // store 冷启动：同输入 ⇒ 同 fileset（与 A2C 驱动同一纪律）。
-    let store = std::env::temp_dir().join(format!("ace-a2r-store-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&store);
-    std::fs::create_dir_all(&store).map_err(|e| {
-        (
-            "ace.rust/emit",
-            format!("scratch store dir {}: {e}", store.display()),
-        )
-    })?;
-    let target = PackageA2xTarget::cold(
-        &store,
-        "auto-a2r",
-        "app",
-        16 << 20,
-        RustTargetProvider::v1(),
-        &product,
-    )
-    .map_err(|e| ("ace.rust/emit", e))?;
-    let files: Vec<AceRustFile> = target
-        .current
-        .files
-        .iter()
-        .map(|(name, text)| AceRustFile {
-            name: name.clone(),
-            text: text.clone(),
-        })
-        .collect();
-    let fileset = AceRustFileSet {
-        files,
-        manifest: target.current.manifest.clone(),
-        entry: entry.to_string(),
+    // 把包绑定层的模块全局初始化序和事实挂到受检模块上（与 a2x-worker 包车道一致）。
+    let plan = ace_core::verify::ModuleGlobalsPlan {
+        init_order: product.bound.init_order.clone(),
+        init_fns: product
+            .bound
+            .module_init_order
+            .iter()
+            .filter_map(|k| product.bound.module_init_fns.get(k).cloned())
+            .collect(),
+        facts: product
+            .bound
+            .globals
+            .iter()
+            .map(|(sym, decl)| ace_core::verify::GlobalFact {
+                symbol: sym.clone(),
+                name: decl.name.clone(),
+                mutable: decl.mutable,
+            })
+            .collect(),
     };
-    let _ = std::fs::remove_dir_all(&store);
-    Ok(fileset)
+    product.compiled.checked.set_module_globals(plan);
+
+    let view = SemanticView::from_checked(&product.compiled.checked)
+        .map_err(|reject| ("ace.rust/view", format!("{reject:?}")))?;
+    let program = ace_a2x_rust::lower_language_program(&view, "main")
+        .map_err(|reject| ("ace.rust/lower", format!("{reject:?}")))?;
+    let source_sha256 = product.bound.input_hash.clone();
+    let input_hash: String = source_sha256.chars().take(16).collect();
+    let config =
+        ace_a2x_rust::canonical_execution_config("transpile", u64::MAX, None, false, false);
+    let set = ace_a2x_rust::assemble_language_file_set(
+        &view,
+        &program,
+        &input_hash,
+        &source_sha256,
+        &config,
+        "main",
+    );
+    let files: Vec<AceRustFile> = set
+        .files
+        .into_iter()
+        .map(|(name, text)| AceRustFile { name, text })
+        .collect();
+    Ok(AceRustFileSet {
+        files,
+        manifest: set.manifest,
+        entry: entry.to_string(),
+    })
 }
 
 fn fnv1a(bytes: &[u8]) -> u64 {

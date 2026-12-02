@@ -1975,7 +1975,7 @@ fn bind_package_syntax_inner(
                             cross_key
                         } else if has_intra {
                             intra_key
-                        } else if n >= 4 && face != Faces::Auto {
+                        } else if n >= 4 && !matches!(face, Faces::Auto | Faces::Age) {
                             return Err(fail(
                                 owner,
                                 "source.module-path",
@@ -4684,6 +4684,13 @@ impl<'a> Walker<'a> {
                             v.span,
                         ));
                     }
+                }
+                // PLAN-1188（T-05）：限定变体构造 `Enum.Variant[..]` 的基名是
+                // 类型名——enum 项已改名为包符号，基名必须同样 mangle（与上方
+                // 方法调用分支的 `Type.static_fn()` 同一处理），否则共享
+                // resolver 以 `no local named` 拒绝。局部变量/类型变量不在此列。
+                if self.is_type_name(&v.name) && !self.tyvars.contains(&v.name) {
+                    v.name = self.type_name(v)?;
                 }
                 // 类型名作值、未知名：交 resolver 给出其诊断。
                 Ok(())

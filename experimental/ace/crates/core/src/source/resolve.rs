@@ -14231,8 +14231,18 @@ impl<'a, 's> FnResolver<'a, 's> {
                     if self.coll.variants[vi].name == "Option" {
                         if let Some(Some(pvt)) = self.coll.variants[vi].arms.get(0).map(|a| &a.1) {
                             retag_literal(&mut pl, *pvt);
+                            if self.profile.is_auto_language() {
+                                retag_integer_literal(&mut pl, *pvt);
+                            }
                         }
                     }
+                } else if self.profile.is_auto_language()
+                    && pl.vt == VT::Str
+                    && matches!(pl.kind, RExprKind::StrLit(_))
+                {
+                    // PLAN-1188（T-05）：无期望类型时的 `Some("lit")` 载荷归 owned `Str`
+                    //（与下方 `Err("lit")` 同律），避免产出无生命周期的 `Option<&str>`。
+                    pl.vt = VT::StrOwned;
                 }
                 let t = pl.vt;
                 let vi = match expect {
@@ -14919,14 +14929,14 @@ impl<'a, 's> FnResolver<'a, 's> {
         let read_index = || expr(VT::I32, RExprKind::ReadLocal(index));
         let owned = self.vt_is_coll_owned(elem);
         let element = if owned {
-            expr(
+            Self::clone_text_element(expr(
                 elem,
                 RExprKind::ElemView {
                     list: Box::new(list.clone()),
                     index: Box::new(read_index()),
                     path: Vec::new(),
                 },
-            )
+            ))
         } else if elem == VT::Dyn {
             // 未定型列表（VM 轨 `var px = []`）的元素按运行时文本收窄——
             // 非文本 Dyn 值在 DynCast 处 fail-closed（不静默转数字串）。
@@ -23217,6 +23227,9 @@ impl<'a, 's> FnResolver<'a, 's> {
                                 {
                                     let mut value = rargs.remove(0).value;
                                     retag_literal(&mut value, single_vt);
+                                    if self.profile.is_auto_language() {
+                                        retag_integer_literal(&mut value, single_vt);
+                                    }
                                     Some(Box::new(value))
                                 }
                                 (Some(VT::Tuple(ti)), n) if n >= 1 => {
@@ -23231,6 +23244,9 @@ impl<'a, 's> FnResolver<'a, 's> {
                                         for (i, mut ra) in rargs.drain(..).enumerate() {
                                             if let Some(evt) = elem_vts.get(i) {
                                                 retag_literal(&mut ra.value, *evt);
+                                                if self.profile.is_auto_language() {
+                                                    retag_integer_literal(&mut ra.value, *evt);
+                                                }
                                             }
                                             elems.push(ra.value);
                                         }
@@ -23267,6 +23283,9 @@ impl<'a, 's> FnResolver<'a, 's> {
                                                 .map(|(_, vt)| *vt);
                                             if let Some(evt) = evt {
                                                 retag_literal(&mut ra.value, evt);
+                                                if self.profile.is_auto_language() {
+                                                    retag_integer_literal(&mut ra.value, evt);
+                                                }
                                             }
                                             pairs.push((fname, ra.value));
                                         }
@@ -23288,6 +23307,9 @@ impl<'a, 's> FnResolver<'a, 's> {
                                             for (i, ra) in rargs.iter_mut().enumerate() {
                                                 if let Some(evt) = elems_vt.get(i).copied() {
                                                     retag_literal(&mut ra.value, evt);
+                                                    if self.profile.is_auto_language() {
+                                                        retag_integer_literal(&mut ra.value, evt);
+                                                    }
                                                 }
                                             }
                                             Some(Box::new(ResolvedExpr {
@@ -27393,6 +27415,42 @@ impl<'a, 's> FnResolver<'a, 's> {
                 to: Some(VT::Str),
                 args: Vec::new(),
             };
+        }
+        // PLAN-1188（T-05）：实参位 `None`/`Some`/`Ok`/`Err` 构造在求值时尚无
+        // 形参期望类型（如 `st.record("b", None)`），按目标 `Option`/`Result`
+        // 形参重标变体（载荷类型不符时不重标，保留原类型失配诊断）。
+        if let VT::Variant(want_vi) = want {
+            let want_name = self.coll.variants[want_vi].name.clone();
+            if matches!(want_name.as_str(), "Option" | "Result") {
+                if let RExprKind::VariantCtor {
+                    variant,
+                    disc,
+                    payload,
+                } = &mut value.kind
+                {
+                    if *variant != want_vi && self.coll.variants[*variant].name == want_name {
+                        let expected_arm_vt = self.coll.variants[want_vi]
+                            .arms
+                            .get(*disc as usize)
+                            .and_then(|(_, vt)| *vt);
+                        let compatible = match (payload.as_deref_mut(), expected_arm_vt) {
+                            (None, None) => true,
+                            (Some(pl), Some(evt)) => {
+                                retag_literal(pl, evt);
+                                if self.profile.is_auto_language() {
+                                    retag_integer_literal(pl, evt);
+                                }
+                                pl.vt == evt
+                            }
+                            _ => false,
+                        };
+                        if compatible {
+                            *variant = want_vi;
+                            value.vt = want;
+                        }
+                    }
+                }
+            }
         }
     }
 
