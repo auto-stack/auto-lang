@@ -236,6 +236,27 @@ final`。覆盖边界：Windows x64；Linux 腿归专用环境。
 - [ ] **T-02 分层复验**：work｜AC-06｜T-01 后重跑 36 例矩阵，按 `main` 重名/解析失败/
   推导失败分别记每个脚本越过的层；定位仍被误标的解析错误与 `finish-worktree` 的 exit
   差异。
+  [进行中 2026-12-02] T-01 后重跑矩阵（scope `av-matrix-t01.json`，`ash`@lang-1182 组）：
+**输出一致 4/36**（csv2json、disk-clean、jq-like、deploy 插件），不一致 32。逐层：
+  - **入口并存层（原 12 例）已由 T-01 清除**，全部前移到下层。
+  - **推导失败 12**：无类型形参接 Dyn 实参 8（buildtest、bump-version、cron-list、deploy-ai、
+    git-batch、functions.ash、validate、watch-proc）→ T-03/T-04 动态；`main` 返回类型推不出
+    3（bigfiles、dirdu-alert、query-block）；混用返回 1（loggrep）→ T-05。
+  - **解析 8**：7 例（biglog、csvsum、diagnose、filestats、loccount、svc-status、topn）含
+    `for (k, v) in map { … }`——语法不接受元组解构的 for-in（顶层报 `source.syntax`
+    "expected iteration binding, found `(`"；在函数体内被错误游走器误标为"缺返回类型
+    标注"）；`switch-env` 的构造**未定位**（待二分）。
+  - **文本/集合静态缺口 7**：`Str.replace` 2（batch-rename、batch-replace：`source.undefined`）；
+    `List.new()` 空列表推不出元素类型 3（deps-check、fmt-check、smart-commit：
+    `source.list-new-empty`）；`.to_uint()` 1（dedupe：`source.legacy-to-uint`）；
+    `view-escape` 1（user-activity）；`type-mismatch` 1（synctree：expected i32, found Str）。
+  - **Dyn 相关 2**：Dyn 迭代 1（du-top）；`system` 实参 (i32) 1（deploy）→ T-06。
+  - **行为差异 2**：`cleanup`——输出**顺序**不同（av 把三行空行输出排在"扫描…"之前，
+    默认引擎穿插；宿主管道输出与脚本 print 的先后）；`finish-worktree`——av exit 0、
+    默认引擎 exit 1（末尾宿主管道失败时脚本的退出码）。二者均属语义观察项→T-03。
+  - 另探得两项不在首因里但会拦路的缺口：函数体内 `exit(1)` 使 `main` 返回类型推不出
+    （`exit` 是发散内建却被计入值尾）；`for … in <方法返回的列表>` 的循环体里出现
+    `continue` 时报 `source.iterate-scrutinee`（无 `continue` 则正常）。
 - [ ] **T-03 语义矩阵与真实链路**：work｜AC-03/04/07｜§5B 四类问题各自的 AutoVM 调用方
   观测与 ACE 现值；三条链路（混合调用对照、`system().lines()` 静态文本链、`shell_query →
   Dyn 列表 → 字段 → 过滤/打印`）跑通并测冷编译/热运行/分配/峰值内存；交决定件：`Dyn`
