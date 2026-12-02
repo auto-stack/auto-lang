@@ -19073,6 +19073,18 @@ impl<'a, 's> FnResolver<'a, 's> {
                             matches!(&iter.kind, ast::ExprKind::Call { .. }).then_some(iter.span);
                         let iter_val = self.expr_iterative(iter);
                         self.scoped_iter_site = old_site;
+                        // PLAN-1182 (script dialect): a dynamic value iterates
+                        // when it IS a list — the structured result of
+                        // `shell_query`. It is materialized through the
+                        // checked cast, so a value that is not a list is the
+                        // cast's own runtime failure, and each element stays
+                        // dynamic.
+                        let iter_val = if self.coll.script_dialect && iter_val.vt == VT::Dyn {
+                            let dyn_list = self.coll.intern_list(VT::Dyn);
+                            Self::coerce_dynamic(iter_val, VT::List(dyn_list))
+                        } else {
+                            iter_val
+                        };
                         if self.coll.script_errors && iter_val.vt == VT::Nil {
                             self.eval_for_effect(iter_val);
                             self.script_type_error(

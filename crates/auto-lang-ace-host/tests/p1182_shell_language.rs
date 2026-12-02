@@ -378,6 +378,98 @@ fn p1182_element_bound_to_a_local_is_a_value() {
     assert_eq!(stdout_of(&report), "a\nb!\n", "{:?}", report.outcome);
 }
 
+/// A host whose `shell_query` answers from a table: the structured result
+/// of a pipeline, as the real shell hands it over (a JSON array).
+struct RecordHost;
+
+impl ShellHost for RecordHost {
+    fn run(&mut self, cmd: &str) -> Result<ShellRun, ShellHostError> {
+        let body: &[u8] = match cmd {
+            "emit" => br#"[{"name":"a","kind":"svc"},{"name":"b","kind":"web"},{"name":"c","kind":"svc"}]"#,
+            "none" => b"[]",
+            "object" => br#"{"name":"a"}"#,
+            "mixed" => br#"[{"name":"a"},{"other":1}]"#,
+            _ => b"",
+        };
+        Ok(ShellRun {
+            status: 0,
+            stdout: body.to_vec(),
+            stderr: Vec::new(),
+        })
+    }
+
+    fn last_status(&mut self) -> i32 {
+        0
+    }
+
+    fn export(&mut self, _key: &str, _value: &str) -> Result<(), ShellHostError> {
+        Ok(())
+    }
+}
+
+fn structured(query: &str, body: &str) -> String {
+    format!(
+        "var rows = shell_query(\"{query}\")\nvar n = 0\nfor r in rows {{\n    {body}\n    n = n + 1\n}}\nprint(\"count=\" + n)\n"
+    )
+}
+
+/// The structured chain — `shell_query` → a dynamic list → field → filter →
+/// print: the dynamic value iterates as the list it is, each element stays
+/// dynamic, a field read flows on as text.
+#[test]
+fn p1182_a_dynamic_list_iterates() {
+    let source = structured("emit", "if r.kind == \"svc\" { print(\"svc: \" + r.name) }");
+    let report = run_with_host(&source, &mut RecordHost);
+    assert_eq!(
+        stdout_of(&report),
+        "svc: a\nsvc: c\ncount=3\n",
+        "{:?}",
+        report.outcome
+    );
+}
+
+/// An empty dynamic list runs the body zero times.
+#[test]
+fn p1182_an_empty_dynamic_list_runs_zero_rounds() {
+    let report = run_with_host(
+        &structured("none", "print(\"unreachable\")"),
+        &mut RecordHost,
+    );
+    assert_eq!(stdout_of(&report), "count=0\n", "{:?}", report.outcome);
+}
+
+fn trap_code(report: &AceRunReport) -> String {
+    match &report.outcome {
+        AceOutcome::Diagnostic { stage, code, .. } => format!("{stage}/{code}"),
+        other => panic!("expected a runtime trap, got {other:?}"),
+    }
+}
+
+/// A dynamic value that is not a list does not iterate: the loop head is a
+/// named runtime failure and nothing of the body ran.
+#[test]
+fn p1182_a_dynamic_non_list_does_not_iterate() {
+    let report = run_with_host(
+        &structured("object", "print(\"unreachable\")"),
+        &mut RecordHost,
+    );
+    assert_eq!(trap_code(&report), "run/av.trap/DynTypeMismatch");
+    assert_eq!(stdout_of(&report), "");
+}
+
+/// An element without the field is a named runtime failure at that read; the
+/// rounds that completed before it keep their output, and the failing round
+/// adds nothing.
+#[test]
+fn p1182_an_element_missing_the_field_traps_at_that_read() {
+    let report = run_with_host(
+        &structured("mixed", "print(\"row: \" + r.name)"),
+        &mut RecordHost,
+    );
+    assert_eq!(trap_code(&report), "run/av.trap/ObjectMissing");
+    assert_eq!(stdout_of(&report), "row: a\n");
+}
+
 /// Ordinary Auto source — compiled without the dialect capability — keeps
 /// its rule: a mixed text/number `+` is a type mismatch. The same source
 /// with the capability compiles.
