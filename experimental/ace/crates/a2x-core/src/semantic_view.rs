@@ -619,6 +619,24 @@ impl<'a> SemanticView<'a> {
         }
     }
 
+    /// PLAN-1192 (D-1074-01): whether `type_index` is an anonymous dynamic or
+    /// object type (`A2xDyn` in `a2x-rust`).
+    pub fn is_dyn_or_object(&self, type_index: u32) -> bool {
+        matches!(
+            self.module.types.get(type_index as usize).map(|t| &t.kind),
+            Some(hir::TypeKind::Object { .. } | hir::TypeKind::Dyn)
+        )
+    }
+
+    /// PLAN-1192 (D-1074-01): whether the module's type table contains any
+    /// `Object` or `Dyn` entry (which requires the collections/language lane).
+    pub fn has_dyn_or_object_types(&self) -> bool {
+        self.module
+            .types
+            .iter()
+            .any(|t| matches!(t.kind, hir::TypeKind::Object { .. } | hir::TypeKind::Dyn))
+    }
+
     /// All list type-table entries, in table order (PLAN-926: the C
     /// target's typed list instantiations are seed-derived; a read-only
     /// projection — no policy, no analysis).

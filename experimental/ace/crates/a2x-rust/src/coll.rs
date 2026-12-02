@@ -678,8 +678,36 @@ pub fn a2x_lang_note_index(index: i32) {
     });
 }
 
+/// PLAN-1192 (D-1074-01): release a dynamic/object value and any owned
+/// `A2xStr` or uniquely-owned (`Rc::strong_count == 1`) nested containers.
+pub fn a2x_coll_dyn_free(v: &mut A2xDyn) {
+    let taken = std::mem::replace(v, A2xDyn::Nil);
+    match taken {
+        A2xDyn::Str(mut s) => a2x_str_free(&mut s),
+        A2xDyn::List(l) => {
+            if std::rc::Rc::strong_count(&l) == 1 {
+                let items: std::vec::Vec<A2xDyn> = l.borrow_mut().drain(..).collect();
+                for mut e in items {
+                    a2x_coll_dyn_free(&mut e);
+                }
+            }
+        }
+        A2xDyn::Object(o) => {
+            if std::rc::Rc::strong_count(&o) == 1 {
+                let vals: std::vec::Vec<A2xDyn> = std::mem::take(&mut *o.borrow_mut())
+                    .into_values()
+                    .collect();
+                for mut e in vals {
+                    a2x_coll_dyn_free(&mut e);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 impl A2xCollElem for A2xDyn {
-    fn a2x_elem_free(&mut self) { *self = A2xDyn::Nil }
+    fn a2x_elem_free(&mut self) { a2x_coll_dyn_free(self) }
     fn a2x_elem_deep_clone(&self) -> A2xResult<Self> {
         match self {
             A2xDyn::List(l) => {
@@ -1331,6 +1359,12 @@ pub fn a2x_str_free(s: &mut A2xStr) {
         coll_with(|st| {
             st.live_str_bytes -= b.len() as i64;
         });
+    }
+}
+
+impl Drop for A2xStr {
+    fn drop(&mut self) {
+        a2x_str_free(self);
     }
 }
 

@@ -276,9 +276,10 @@ pub fn assemble_event_program_module(
     // rejecting the whole page.
     let has_view_data_lists = program.list_fields.iter().any(|is_list| *is_list)
         // The package front door also synthesizes list-building helpers
-        // (`eval_expr`); any list type in the module rides the collections
-        // lane, not only declared list model fields.
-        || !view.list_types().is_empty();
+        // (`eval_expr`); any list or object/dyn type in the module rides the
+        // collections lane, not only declared list model fields.
+        || !view.list_types().is_empty()
+        || view.has_dyn_or_object_types();
     let lowered = if has_view_data_lists {
         // The collections lane carries the list/record initializers and
         // operations the view-data pages need; the scalar lane would reject
@@ -537,21 +538,9 @@ pub fn assemble_event_program_module(
     }
     let body = print_program(&lowered);
     lib.push_str(&body);
-    // A free call may name a hidden record (`T<id>`) with no emitted helper
-    // (the package front door's view-model records are not in the public
-    // record table). Emit a generic no-op for those unresolved names.
-    let mut unresolved = std::collections::BTreeSet::new();
-    for token in body.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')) {
-        if token.starts_with("a2x_coll_free_T") && !body.contains(&format!("fn {token}")) {
-            unresolved.insert(token.to_string());
-        }
-    }
-    for name in unresolved {
-        lib.push_str(&format!(
-            "fn {name}<T>(_: &mut T) {{}}
-"
-        ));
-    }
+    // PLAN-1192 (D-1074-01): fail closed if any unresolved `a2x_coll_free_T*`
+    // call remains instead of emitting a silent generic no-op.
+    reject_unresolved_free_helpers(&body)?;
     lib.push('\n');
 
     // C surface. PLAN-1103: the package resource/global initializers run
@@ -846,6 +835,36 @@ pub extern \"C\" fn a2r_call_{}({}) -> i32 {{
         binding_text,
         args.join(", ")
     )
+}
+
+fn reject_unresolved_free_helpers(body: &str) -> Result<(), A2xReject> {
+    let mut unresolved = std::collections::BTreeSet::new();
+    for token in body.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')) {
+        if token.starts_with("a2x_coll_free_T") && !body.contains(&format!("fn {token}")) {
+            unresolved.insert(token.to_string());
+        }
+    }
+    if !unresolved.is_empty() {
+        let names: Vec<String> = unresolved.into_iter().collect();
+        return Err(reject(
+            "a2r.module.unresolved-free",
+            format!("unresolved free helper(s) in A2R module: {}", names.join(", ")),
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::reject_unresolved_free_helpers;
+
+    #[test]
+    fn p1192_unresolved_free_helper_is_rejected_not_emitted_as_noop() {
+        let err = reject_unresolved_free_helpers("fn f() { a2x_coll_free_T99(&mut x); }")
+            .expect_err("unresolved a2x_coll_free_T* must fail closed");
+        assert_eq!(err.code, "a2r.module.unresolved-free");
+        assert!(err.detail.contains("a2x_coll_free_T99"));
+    }
 }
 
 fn text_wrapper(name: &str, symbol: &str) -> String {
