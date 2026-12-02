@@ -134,7 +134,7 @@ Windows 原生 AC 跑同源 G3 完整游戏，交 G3 的 IF-AGE-GFX-AC/<cap> 和
 | 场景行、实例行、`Platform`/`Marker`/`Boundary` 几何 | 单文件组件面：无；**包车道（T-06）：可建** | 1101 `scene_rows_observe_frozen_level_values` | 单文件面**不可达**（`view-3d`/实例行/资源只在 age-package 面）；**T-06 起包车道准入这些构造**，但场景行运行真值（碰撞/渲染）仍待 P-07/宿主 |
 | V-R-PACK / 仓外 AC 冷包、关闭回收、错 ABI | `acmod_load` 回执绑定 + 模块副本 | 1160/1161 负控 | **可达**（对根/Player/Coin 模块） |
 
-**结论（单文件组件面）**：8 个玩法行中 **0 行整行可达、7 行部分可达、G3-06 完全不可达**；另加冷包/回收/错 ABI 一族可达。**T-06 更新**：包车道准入原闭包后，G3-04 的计数/胜闸与 G3-08 的 HUD 文本面转为**可达**（见 §9 T-06 收据）；其余行仍受宿主 typed op 限制（`D-1105-G3-AC-07`）。§6「断开纹理或误投相机控制必须被捕获」在本交付**无可达判别面**（GLB 纹理归 P-05、相机归 P-04）。
+**结论（单文件组件面）**：8 个玩法行中 **0 行整行可达、7 行部分可达、G3-06 完全不可达**；另加冷包/回收/错 ABI 一族可达。**T-06 更新**：包车道准入原闭包后，G3-04 的**计数/胜闸**与 G3-08 的 **HUD 文本面**可达；但 G3-04 的「首触各 +1 / 一次性收集」与 G3-08 的音频 cue 半面仍 pending（不当整行）；其余行仍受宿主 typed op 限制（`D-1105-G3-AC-07`）。§6「断开纹理或误投相机控制必须被捕获」在本交付**无可达判别面**（GLB 纹理归 P-05、相机归 P-04）。
 
 **⑥ 缺失依赖 → 生产方 / 所需交付**：
 - **3D 服务调用**（`input.*`、`camera3d.*`、`refs.body.*`、`clips.*`、`sfx.play`、`round.request`、`events.*`、`objects.despawn_batch`、`spawn`/`bind`）：1101 P-01..P-08 同源；owner = AV/AC 宿主端口线。
@@ -286,14 +286,18 @@ Windows 原生 AC 跑同源 G3 完整游戏，交 G3 的 IF-AGE-GFX-AC/<cap> 和
 - `compile_age_package_event_program_with_node`（`age_package.rs`）透传该选择器；`compile_age_package_event_program` 以 `None` 委托，旧调用者零改动。`append_static_scene_reads` 的组件查找同步按名过滤。
 - `acmod::build_root_package_with_node`（`acmod.rs`）透传；`build_root_package`/`build_root_package_with_hook` 以 `None` 委托。
 
-**② 原闭包直通（不重写游戏）**。用 **PLAN-1101 原 5 文件闭包逐字节**（`av/tests/fixtures_plan1101/{main,player,coin,boundary,hudmap}.at`，即 AV 车道跑的同一源）建 state-root 模块，`entry_node = Some("Game")`：
+**② 1101 的 A 有界迁移闭包直通（**不是**原游戏工程）**。用 **PLAN-1101 的 5 文件 A 有界迁移闭包逐字节**（`av/tests/fixtures_plan1101/{main,player,coin,boundary,hudmap}.at`，即 AV 车道跑的那一份）建 state-root 模块，`entry_node = Some("Game")`。
+
+> **⚠ 复审 F1/F2 更正（重要，2026-12-02 复测确认）**：上一稿本表把 `objects3d`/`triggers`/`presentation3d`/`camera3d`/`model3d` 资源模块列为「本闭包被准入的构造」——**这是错的**。这些词在该 fixture 里**只出现在注释头**（`main.at:17-31` 自己写着这些块「pending」），代码里**一个都没有**（`use resources` 也不在）。
+> 更关键：**真正的原游戏工程（age-examples `games/platformer-3d/src/*.at` 8 个单元，含 `resources.at`/`hazard.at`/`goal.at`）在包车道仍然失败**——实测 `FULL-8-units: ERR source.syntax: expected fn, found node`，且逐单元单测显示 `main`/`player`/`coin`/`hazard`/`boundary` 各自都在 parse 处失败（包面模块里的 `node` 声明不被接受），`resources.at` 另报 `source.module-let-inference`（模块级 `let` 无类型注解）。
+> 因此本交付的正确表述是：**T-06 让「1101 的 A 有界迁移闭包」可经包车道建为 state-root AC 模块**，而不是「原 3D 游戏工程现在能建」。真正的原工程仍缺包面 `node`/`objects3d`/`presentation3d`/资源 `let` 的准入（并入 `D-1105-G3-AC-01`）。
 
 | 事实 | 实测 |
 |---|---|
 | 包身份 | 回执 `entry: "app::main"` + 5 个 `modules[]` 键（`app::{main,player,coin,boundary,hudmap}`）；`hir_profile: AgePackage`；`state_mode: "root"` |
 | 根状态 | `cells = [taken, status, b1, b2, b3, bn]`（声明序，全 4 字节）、`state.size = 416` |
 | 入口 | `init`、`seed`(6 值)、`handler Trigger(payload ["int"], params ["i64","i32"])`、两个 HUD `text` 叶（各有 thunk `acmod.text.{3,4}.v1`） |
-| 被准入的原构造 | 多模块 `use`、`view-3d` 场景行与**实例行**、`Life.Tick(dt)`、`objects3d`/`triggers`/`presentation3d`、`camera3d`、`model3d` 资源模块、`hudmap` 跨模块 `pub fn` 文本叶。**注意**：`Game` 根节点自身不声明 `view-3d`，实测回执 `scene_reads` 为 **0**（场景行属 `Platform`/`Boundary` 等其它组件，不产生根级读值） |
+| 被准入的构造（**实测，仅此**） | 多模块 `use`（5 单元同包）、`view-3d` 场景行与**实例行**、`cylinder3d`、`Life.Tick(dt)`（即本 fixture 已迁移成的 `.Trigger(pr)` 形）、`hudmap` 跨模块 `pub fn` 文本叶。**不在本闭包内、也未验证**：`objects3d`、`triggers`、`presentation3d`、`camera3d`、`model3d`、`use resources`（这些词只在 fixture 注释里；原游戏的 8 单元闭包实测仍在 parse 处失败）。`Game` 根节点自身不声明 `view-3d`，实测回执 `scene_reads` 为 **0** |
 
 **③ 新增永久 oracle**：`acmod_plan1105_package.rs`（**6 例**）——`p1105pkg_the_original_3d_closure_builds_as_a_state_root_module`（身份 + 六 cell + 入口 + 两 HUD 叶 + `verify`）｜`p1105pkg_the_original_root_state_machine_runs`（三币+抵终点 ⇒ Won；两币/零币不胜；hazard/两个坑 ⇒ Failed；Won 后 hazard 不改局；门是 `status==0` 而非「非 Won」，Failed 后币不计且 flags 全零；`release` 归还）｜`p1105pkg_the_original_hud_text_follows_the_round`（`0/3 Playing`→`2/3`→`3/3 Won`、`0/3 Failed`）｜`p1105pkg_an_ambiguous_entry_module_is_a_named_refusal`（未指名 3 组件具名拒并列出三者；指名不存在者拒并列出已声明者；单组件入口无需选择器仍可建）｜`p1105pkg_naming_a_non_root_component_selects_it_literally`（指名 `Platform` 即服务 deck 行：无 cell 无 handler——选择器只选择、不校验意图）｜`p1105pkg_a_root_name_may_collide_with_an_import_name`（入口自有 `node Player` 与 `use player: Player` 并存时仍取入口的 `Game`，导入仍是导入）。另在 `ace-core` 增单测 `a_multi_component_entry_module_must_name_its_root` 与 `a_duplicated_root_name_is_refused`（**2 例**）（未指名拒 + 指名 Game 得 `__age_ev_g_taken` 与 `Hit` + 指名 Deck 无状态）。
 
@@ -308,7 +312,7 @@ Windows 原生 AC 跑同源 G3 完整游戏，交 G3 的 IF-AGE-GFX-AC/<cap> 和
 | ID | 级别 | 内容 | 处置 |
 |---|---|---|---|
 | R1 | P2 | 「根 node Game 与 1101 删 `view-3d` 后逐字节相同」只在 **node 粒度**成立；整文件另删 4 行 `use` + `node Platform`/`Marker` | 已在本条与 T-02 ③ 表写明粒度，并列出整文件层面的删除 |
-| R2 | P2 | 「原算术」超出实际：原 VM 的 float **状态**在 **f64**（`Value::Float(f64)`），f32 自第 1 tick 起即偏离（本 agent 复测：tick 1 约 0.3 ulp、tick 10 约 3 ulp、tick 20 约 8.8 ulp、tick 60 约 2 ulp 反号） | 已改为「忠实于原源**语句序与常量**，精度收窄到 f32」，并在测试注释同步（`8858d60879`） |
+| R2 | P2 | 「原算术」超出实际：原 VM 的 float **状态**在 **f64**（`Value::Float(f64)`），f32 自第 1 tick 起即偏离（本 agent 复测，口径 = 每 tick 一次 `f32(20.0)*f32(dt)` 乘积后相减、与原 f64 同序累加比较：tick 1 偏离 1.4e-7、tick 10 偏离 1.4e-6、tick 20 偏离 1.0e-6（反号翻转点附近，ulp 换算随基数而敏感）、tick 60 偏离 2.0e-6 且反号；绝对偏离量比 ulp 倍数更可复核） | 已改为「忠实于原源**语句序与常量**，精度收窄到 f32」，并在测试注释同步（`8858d60879`） |
 | R3 | P2 | 八向「两次加法 ≠ 一次合并」是 **f32 投影造出的性质**（f64 下两者相同），非原程序性质；复审实测 17/64 格与 f32(f64-原) 不符 | 已在该用例注释写明「钉的是本迁移的源操作序，不是 f64 位级一致」 |
 | R4 | P2 | 复审期间分支前进到新提交，目标漂移 | 已重派**第 2 轮**审新 HEAD，并把新增提交逐条纳入范围 |
 | R5 | P2 | P-07「acmod 无 AGE 包车道」在基面即假（`build_root_package` 一直存在） | 已划改该行并指向 T-06 |
@@ -319,10 +323,25 @@ Windows 原生 AC 跑同源 G3 完整游戏，交 G3 的 IF-AGE-GFX-AC/<cap> 和
 | R10 | P3 | `coin.at` 行漏记「参数头被丢」 | 已补 |
 | R14c | info | 父→子实例调用是**静默丢 handler**（rc=0 无入口），比具名拒更差 | 已登记并入 `D-1105-G3-AC-02`（扩为 `body_foreign` 全域） |
 
-- **第 2 轮**：审含 T-06 的完整 HEAD（`cf13da2b85` 起）。范围已含 `0a3b99047b`（T-06 选择器）、`8858d60879`（f32 表述订正）、`358830fceb`（同名重组件具名拒）、`cf13da2b85`（根名与导入名并存的用例）。**本轮结论见 §9 末条收据**；判据为三套件自跑数与选择性变异复放。
+- **第 2 轮**（审含 T-06 的完整 HEAD）：outcome **needs_fix**（工程本身成立、变异已证，问题仍在证据表述）。复审自跑：`acmod_plan1105_package` **6/6**、`acmod_plan1105_game3d` **18/18**、`ace-core` 派生单测 **4/4**。变异：把选择器退回「取第一个」⇒ 包车道 **4/6 红**、core **1/4 红**；只退回同名重组件守卫 ⇒ 恰好 `a_duplicated_root_name_is_refused` 红（守卫是承重的）。findings 与处置：
+
+| ID | 级别 | 内容 | 处置 |
+|---|---|---|---|
+| **F1** | **P2** | 上一稿把 `objects3d`/`triggers`/`presentation3d`/`camera3d`/`model3d` 资源模块列为「本闭包被准入的构造」——**错**。这些词只在 fixture **注释头**，代码里一个都没有 | **已实测确认并更正**：本 agent 复测该 fixture 代码内这些构造全部 ABSENT；表行改为「实测仅此」清单，并把整段改为更正块 |
+| **F2** | **P2** | 「原闭包逐字节直通 / 不重写游戏」过述：那 5 个文件是 1101 的 **A 有界迁移闭包**，不是原游戏 | **已实测确认并更正**：本 agent 用 age-examples 原 8 单元闭包建包车道 ⇒ `ERR source.syntax: expected fn, found node`；逐单元单测显示 main/player/coin/hazard/boundary 各自 parse 失败，`resources.at` 另报 `module-let-inference`。计划已写明「T-06 让 1101 迁移闭包可建，**不等于**原工程可建」 |
+| **F3** | **P2** | 489 run 的结果完全没写进计划 | 已在本轮重跑并记录（见 ⑧） |
+| **F4** | **P2** | 那次 run 不绑定提交、`discovery_complete:false`、且早于审阅 tip（只含 23 个 plan1105 用例） | 已在最终 HEAD 重跑并记录提交号与 clean-tree 声明（见 ⑧） |
+| **F5** | P3 | T-06 拟交付项 2「回执登记被选中 node 名与源 span」未交付（回执无该字段） | **划掉该子项**（不在本轮补一个晚期 ABI 字段），并在 ⑦ 注明「选择器不记录所选 node，宿主无法事后确认」 |
+| **F6** | P3 | 「G3-04/G3-08 在 T-06 后可达**整行**」过述 | 已改为「计数/胜闸与 HUD 文本面可达；一次性收集与音频仍 pending」 |
+| **F7** | P3 | tick 20 的 ulp 数字不可复现（取基数不同） | 已改为**口径明确**的绝对偏离量（每 tick 一次 `f32(20)*f32(dt)` 乘积后相减：tick1 1.4e-7 / tick10 1.4e-6 / tick60 2.0e-6 且反号） |
+| **F8** | P3 | 根名与导入名冲突的用例只断言「构建成功」，未区分选中了哪个 node | 已加强：断言选中 `Game` 的 `taken`（非本地 Player 的 `m`、非导入 Player 的 `n`），并另断言指名 `Player` 得 `m`（`9b667700c5`） |
+| **F9** | P3 | 新测试文件有 2 个 `unused_mut` 警告 | 已清（读侧改共享指针），新文件零警告（`9b667700c5`） |
+| F10 | info | R2/R3 方向已如实；「两次加法 ≠ 一次」在 f32 下成立、f64 下不成立 | 仅 F7 数字需订正，已订正 |
+| F11 | info | 仓库外两个生产消费者（auto-ui `ace_ac_guest.rs:335`、`autographics-auto-driver/src/ac_asset.rs:293`）都走 `None` 路径；单组件行为不变，**多组件入口现在会具名拒**（此前静默空模块） | 已在 ⑨ 记录「auto-ui 零改动 ≠ 已验证不受影响」 |
+
 
 - **复审期间由本 agent 自查并修正的三处自述错误**（不待复审指出）：① f32「原算术」→ 精度收窄（同上 R2）；② 具名选择器原用 `find`，同名重组件会静默取第一个（`358830fceb`）；③ spec 草稿称「回执登记场景读值」，实测本闭包根节点无 `view-3d`、`scene_reads` 为 **0**（`b79be8b6ec`）。
 
-**⑥ 仍未交（T-06 不解）**：宿主 typed op 全集（`input.*`/`camera3d.*`/`refs.body.*`/`clips.*`/`sfx.play`/`round.request`/`events.*`/`objects.despawn_batch`/`spawn`/`bind`）。因此「原闭包能编译并跑根状态机」≠「完整 G3 跑通」：玩家物理、相机、触发池、音频、GLB/纹理播放仍需 P-01..P-06。**这是 T-06 之后最关键的剩余事项。**
+**⑥ 仍未交（T-06 不解）**：宿主 typed op 全集（`input.*`/`camera3d.*`/`refs.body.*`/`clips.*`/`sfx.play`/`round.request`/`events.*`/`objects.despawn_batch`/`spawn`/`bind`）。因此「1101 迁移闭包能编译并跑根状态机」≠「完整 G3 跑通」，也**不等于**「原游戏工程能建」：玩家物理、相机、触发池、音频、GLB/纹理播放仍需 P-01..P-06，且原工程的包面 `node`/`objects3d`/`presentation3d`/资源 `let` 尚未准入。**这是 T-06 之后最关键的剩余事项。**
 
 
