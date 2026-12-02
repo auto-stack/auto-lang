@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1182
-status: drafting
+status: executing
 feature_name: Auto语言面shell脚本动态类型与入口并存
 author: [ZCode]
 created_at: 2026-12-02
@@ -60,7 +60,13 @@ Rust ACE workspace；auto-shell 的 `ash`（组内兄弟树 `.wt/lang-<NNN>/auto
 ## 4. 需求分析与背景调查
 
 **授权**：用户裁定如§0，并于 r2 审查后示"方向合理，建议修订后开工"——授权在专属树实施（含建树）；
-独立复审、合入按本仓工作流与 auto-plan 范式执行。不授权改其他 profile、阈值或验收口径。
+独立复审、合入按本仓工作流与 auto-plan 范式执行。
+
+**work 开工记录（2026-12-02）**：用户 r2 审查结论"建议修订后开工"＝实施授权（专属树内实施与
+建树）；未授权改目标/验收/阈值/兼容承诺。实施树：auto-lang 
+@plan-1182-dev（自 984 检查点 `0660ba2037` 建立，基面 master@90a1e6b75）；auto-shell
+@plan-1182-dev（自 `01d67e4`，含 984 未合入的两提交）；依赖兄弟
+auto-ai@2f60fb8 detached。scope `D:/autostack/plan-artifacts/plan-1182/`（owner=本计划）。不授权改其他 profile、阈值或验收口径。
 
 **前置**：PLAN-984 B-SHELL 的语言检查点 **`0660ba2037`**（`plan-984-dev`，未合入：无值
 `return` 与 `while` 进入 Auto 面）——本计划在其上续做；该提交的固定组并集门与 phase fold
