@@ -914,3 +914,98 @@ fn p1182_pair_iteration_names_its_refusals() {
     let (where_, message) = diagnostic(&report);
     assert!(where_.ends_with("/source.map-face-unknown"), "{where_}: {message}");
 }
+
+/// A host that answers one query with two rows — `shell_query` goes through
+/// the host, so these cases cannot use `NoHost`.
+struct TwoRowHost;
+
+impl ShellHost for TwoRowHost {
+    fn run(&mut self, _cmd: &str) -> Result<ShellRun, ShellHostError> {
+        Ok(ShellRun {
+            stdout: b"[{\"n\":1},{\"n\":2}]".to_vec(),
+            stderr: Vec::new(),
+            status: 0,
+        })
+    }
+
+    fn last_status(&mut self) -> i32 {
+        0
+    }
+
+    fn export(&mut self, _key: &str, _value: &str) -> Result<(), ShellHostError> {
+        Ok(())
+    }
+}
+
+fn run_with(host: &mut dyn ShellHost, source: &str) -> AceRunReport {
+    let request = AceRequest {
+        source,
+        entry_def_id: "d_main",
+        capabilities: &[],
+        grants: &[],
+        provider: None,
+        wall: None,
+        cancel: None,
+        console: true,
+        args: &[],
+        input: None,
+    };
+    run_shell_script(&request, host)
+}
+
+/// PLAN-984 (B-SHELL): `shell_query` hands back an erased list, so its shape
+/// is not in the static type — but `.len()` is a shape-agnostic read a list
+/// answers either way. The value crosses into `List<Dyn>` through the checked
+/// cast, so a non-list is that cast's own runtime failure.
+#[test]
+fn p1182_a_dynamic_value_answers_its_length() {
+    let report = run_with(
+        &mut TwoRowHost,
+        concat!(
+            "fn main() {
+",
+            "    var rows = shell_query(\"query rows\")
+",
+            "    print(rows.len())
+",
+            "}
+",
+            "main()
+",
+        ),
+    );
+    assert_eq!(success_stdout(&report), "2
+");
+}
+
+/// A field name still means nothing without the row schema: reading one stays
+/// a named rejection rather than a guess.
+#[test]
+fn p1182_a_dynamic_row_member_read_stays_refused() {
+    let report = run_with(
+        &mut TwoRowHost,
+        concat!(
+            "fn main() {
+",
+            "    var rows = shell_query(\"query rows\")
+",
+            "    for r in rows {
+        print(r.size)
+    }
+",
+            "}
+",
+            "main()
+",
+        ),
+    );
+    match &report.outcome {
+        AceOutcome::Diagnostic { code, .. } => {
+            assert!(
+                code == "source.console-argument" || code == "source.undefined",
+                "{code}"
+            );
+        }
+        other => panic!("expected a named refusal, got {other:?}"),
+    }
+}

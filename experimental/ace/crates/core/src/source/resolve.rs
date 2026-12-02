@@ -24461,6 +24461,28 @@ impl<'a, 's> FnResolver<'a, 's> {
                     self.resolve_std_text_method(name, view, args, span)
                 };
             }
+            // PLAN-984 (B-SHELL): `shell_query` hands back an erased list, so
+            // its shape is not in the static type — but `.len()` is a
+            // shape-agnostic read a list answers either way. Take the value
+            // as a `List<Dyn>` through the checked crossing (a non-list is
+            // that cast's own runtime failure) and answer the length. Member
+            // reads stay refused: a field name means nothing without the row
+            // schema, and guessing one is worse than the named rejection.
+            if recv.vt == VT::Dyn
+                && to_word.is_none()
+                && name.name == "len"
+                && args.is_empty()
+            {
+                let dyn_list = self.coll.intern_list(VT::Dyn);
+                let list = Self::coerce_dynamic(recv, VT::List(dyn_list));
+                return ResolvedExpr {
+                    span,
+                    vt: VT::I32,
+                    kind: RExprKind::ListLen {
+                        list: Box::new(list),
+                    },
+                };
+            }
             if recv.vt.is_text() && to_word.is_none() {
                 if name.name == "parse_u64"
                     && self.sigs.contains_key(super::adapter::STDLIB_PARSE_U64)
