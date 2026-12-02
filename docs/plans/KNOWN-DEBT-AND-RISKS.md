@@ -7482,8 +7482,9 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **现象**：四能力的 AC 玩家与 A2R 静态资源身份已存在。2026-12-02 进展：a2x-rust 已发射
   `AgeGfxLane::HostAlgorithm` 调用（`RExpr::AgeHost` + `a2x_age_host_call` + 端口 record
   字段 getter），`A2rHostFrame` 扩为 args[8]/results[32] 并由 `a2r_call` 转接 asset/graphics
-  表；`query2d.sweep` 最小 CPU 对拍返回 node=42。尚缺 `age-map-player`/`age-scene-player` 的
-  `--a2r-load` 臂、A2R tilemap/scene guest 与四能力原动态 oracle。
+  表；`query2d.sweep` 最小 CPU 对拍返回 node=42；`assemble_event_program_module_with_hook`
+  导出 `a2r.hook.v1`，`A2rAssetGuest` 可 `call_hook`。尚缺 A2R tilemap/scene guest 的
+  camera/map_files/tick/state-root 语义、`--a2r-load` 玩家臂与四能力原 oracle。
 - **owner**：PLAN-1103 T-02 剩余面（16 op 的 A2R host bridge + 各 player arm）。
 - **关闭条件**：四能力以同源 AV/AC 输入经 A2R 真窗口/GPU 通过 §6 原检查与负控，并交
   `IF-AGE-GFX-A2R/{MAP,ASSET,PBR,CLIP}`。

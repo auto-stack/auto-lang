@@ -494,8 +494,11 @@ code_commit: auto-lang `d81d0aacd2` / auto-ui `206a9b5d` | task_ids: T-02/T-03�
   转接原 `HostFrame`/`GraphicsFrame`，A2R static/asset 路径回归 G09 atlas 通过。
 - **CPU 对拍**：`query2d.sweep` 最小源经 lower/print + rustc 运行，mock host 返回
   node=42，stdout 断言 42（`p1103_gfx_host_lane_cpu_sweep`，显式 lane）。
-- **剩余**：`age-map-player`/`age-scene-player --a2r-load`、A2R tilemap/scene guest 与
-  MAP/ASSET/PBR/CLIP 原动态 oracle。D-1103-03 仍 OPEN。
+- **Hookup（续）**：`assemble_event_program_module_with_hook` 为 lowered hook 函数生成
+  `a2r.hook.v1` 导出；`A2rAssetModule::build_with_hook` 与 `A2rAssetGuest::call_hook`
+  已落（auto-lang `10fe3bea0b`、auto-ui `449b635b`）。
+- **剩余**：A2R tilemap/scene guest 的 camera/map_files/tick/state-root 语义、
+  `age-map-player`/`age-scene-player --a2r-load` 与四能力原 oracle。D-1103-03 仍 OPEN。
 
 2026-12-02 stage: work | plan_id: PLAN-1103 | plan_revision: r2 | outcome: progress（Showcase A2R host） |
 code_commit: auto-ui `43b52618` | task_ids: T-02。
