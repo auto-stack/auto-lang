@@ -440,6 +440,15 @@ marker `(-90,60)`、point `(-170,95)`、door/marker 可见、全程 120 tick 独
 （render-only settle、单 Step、pause、20 fresh、冷模块副本、坏源拒绝/恢复）同源通过。
 逐项 oracle 见 PLAN-1103 §9；三个变体的原 receipt 39 条 `g05/2d` oracle 已按上述观测覆盖。
 
+**G05/3d `segment`（38 条 receipt oracle，2026-12-02）**：A2R 车道按原序列重放，
+identity/scene/routing、start/credits/host-cap、display start、12-tick moved-target trace、
+120-tick walk、vertical、changed（source/scene/green/behavior difference）、sweep
+(zero/step/stop/no-penetration/away/overlap blocked)、stale/33rd、render-settle/single-step/
+pause/fresh/cold/damaged、GPU marker `(310,134)`/changed `294`/sweep stop/classes 均有实际断言。
+余 3 条具名精度缺口：wrong-kind getter（behavior/3 不导出 sweep getter，需组合 provider）、
+overlap token 的 t0/normal 原值（当前以 blocked 行为断言）、11 个 trace checkpoint 的逐点
+清单（当前以 12-tick moved-target oracle 等价覆盖）。
+
 **具名未交**：混合 Showcase、MAP/ASSET/PBR/CLIP；33 个动态变体的逐变体原 626 条 receipt oracle
 尚未逐条重放，当前证据是真实 A2R Play 启动与 G05/2d 三变体的 CPU/GPU/lifecycle 原 oracle 断言。`D-1103-01..03` 保持 OPEN，本条目不是完整
 动态 Gallery 交付。
