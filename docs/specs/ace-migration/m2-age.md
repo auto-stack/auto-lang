@@ -406,7 +406,7 @@ G02 main、G03 2d 与 3d 各 3 个（main/v-hidden/v-parent）、G04 2d/3d edito
 对应 `D-1103-01/02/03`，owner 与关闭条件见债务表。本交付是 `IF-AGE-GFX-A2R/Gallery-Static`，
 **不得读作完整 `IF-AGE-GFX-A2R/Gallery`**。
 
-## 18. Gallery 动态 A2R：generated-world 车道（PLAN-1103，G05/2d、G05/3d、G06 layout-a 已验）
+## 18. Gallery 动态 A2R：generated-world 车道（PLAN-1103，G05 与 G06 全变体已验）
 
 A2R 动态 Gallery 的输入是 behavior assembly 产出的**组合源**（scene transport + API provider +
 作者 world + entry），不是裸 `world.at`——裸文件在 `bind_generated_world_with_locals` 处以
@@ -458,6 +458,14 @@ layout-a/b 文档与 ground 几何不同；walk tick 状态 0（30/32），第 3
 A2R 按同一口径核序。原 receipt B06-01 detail 的 “70 ticks” 与实际离散飞行/观测的 90 tick
 不一致，证据按 90 tick 全量对齐并如实记录（非样本裁剪）。
 
+**G06 layout-a-fast / layout-b（B06-09/10 与 3 条 layout-b oracle，2026-12-02）**：
+layout-b 在 tick97 走出 6.4 地面边缘（x=6.467）、tick109 落到 y<0、tick40 起跳；
+pre-edge 独立 f32 oracle `max err <1e-3`、pit 可见、Stop 还原、阶段序
+started→input-right-held→jumped→moved-right→input-cleared→stopped→completed，Stop 后 fresh
+Run 回 `(0,1)`。layout-a-fast 30 tick 位移 `2.5000`，跳边后 20 tick 右持飞行逐 tick 对齐、
+无错误，与 speed-4 差 `0.5000=30*dt`。原 receipt 无独立 fast subentry，B06-09/10 即其
+快速孪生 oracle。
+
 **具名未交**：混合 Showcase、MAP/ASSET/PBR/CLIP；33 个动态变体的逐变体原 626 条 receipt oracle
-已完成 7/33（G05 2d/3d 六变体 + G06 layout-a），其余 26 个变体（G06 fast/layout-b、G07–G12）
-尚未逐条重放。`D-1103-01/02/03` 保持 OPEN，本条目不是完整动态 Gallery 交付。
+已完成 9/33（G05 六变体 + G06 三变体），其余 24 个变体（G07–G12）尚未逐条重放。
+`D-1103-01/02/03` 保持 OPEN，本条目不是完整动态 Gallery 交付。
