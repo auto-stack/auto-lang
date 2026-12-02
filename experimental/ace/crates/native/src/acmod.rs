@@ -1393,7 +1393,11 @@ fn receipt_json_root(
                 "    {{\"msg\": \"{}\", \"reason\": \"{}\"}}{}\n",
                 json_escape(msg),
                 json_escape(reason),
-                if index + 1 == program.absent_handlers.len() { "" } else { "," }
+                if index + 1 == program.absent_handlers.len() {
+                    ""
+                } else {
+                    ","
+                }
             ));
         }
         out.push_str("  ],\n");
@@ -1705,7 +1709,11 @@ fn receipt_json(input: &ReceiptInput) -> String {
                 "    {{\"msg\": \"{}\", \"reason\": \"{}\"}}{}\n",
                 json_escape(msg),
                 json_escape(reason),
-                if index + 1 == program.absent_handlers.len() { "" } else { "," }
+                if index + 1 == program.absent_handlers.len() {
+                    ""
+                } else {
+                    ","
+                }
             ));
         }
         out.push_str("  ],\n");
