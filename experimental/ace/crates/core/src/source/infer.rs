@@ -1148,11 +1148,36 @@ fn estimate(
             if let Some(t) = text_method_type(&name.name, &rt, args.len(), e.span) {
                 return t;
             }
+            // PLAN-1182: `list.get(i)` reads an element — its type is the
+            // list's element type, the same as `list[i]`.
+            if name.name == "get" && args.len() == 1 {
+                if let Some(t) = list_element_of(&rt) {
+                    return t;
+                }
+            }
             Ty::Unknown
+        }
+        // PLAN-1182 (Dyn-parameter line): reading an element of a statically
+        // known list carries that element's type, so a call site can constrain
+        // an untyped parameter (`fields.get(0)`, `fields[0]`).
+        ExprKind::Index { base, index } => {
+            let bt = estimate(base, env, ctx, sites);
+            estimate(index, env, ctx, sites);
+            list_element_of(&bt).unwrap_or(Ty::Unknown)
         }
         ExprKind::Go(_) => Ty::Concrete(TypeRef::Builtin(TypeWord::Void)),
         ExprKind::MutArg { .. } | ExprKind::ViewArg { .. } => Ty::Unknown,
         _ => Ty::Unknown,
+    }
+}
+
+/// PLAN-1182: the element type of a statically known list.
+fn list_element_of(ty: &Ty) -> Option<Ty> {
+    match ty {
+        Ty::Concrete(TypeRef::Generic { name, args }) if name.name == "List" => args
+            .first()
+            .map(|a| Ty::Concrete(a.kind.clone())),
+        _ => None,
     }
 }
 

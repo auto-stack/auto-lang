@@ -381,6 +381,88 @@ fn p1182_script_dialect_concatenates_text_and_number() {
     );
 }
 
+/// The first regression for the Dyn-parameter line: one function that takes
+/// a static argument and a dynamic one — adding the dynamic call, or swapping
+/// the call order, leaves the static call's binding and result unchanged.
+#[test]
+fn p1182_static_and_dynamic_callers_of_one_function_agree() {
+    let static_first = run_with_host(
+        concat!(
+            "fn show(label, value) { print(label + \"=\" + value) }
+",
+            "show(\"static\", \"lit\")
+",
+            "show(\"host\", system(\"echo dyn\").trim())
+",
+        ),
+        &mut EchoHost,
+    );
+    let dynamic_first = run_with_host(
+        concat!(
+            "fn show(label, value) { print(label + \"=\" + value) }
+",
+            "show(\"host\", system(\"echo dyn\").trim())
+",
+            "show(\"static\", \"lit\")
+",
+        ),
+        &mut EchoHost,
+    );
+    assert_eq!(
+        stdout_of(&static_first),
+        "static=lit
+host=dyn
+",
+        "{:?}",
+        static_first.outcome
+    );
+    assert_eq!(
+        stdout_of(&dynamic_first),
+        "host=dyn
+static=lit
+",
+        "{:?}",
+        dynamic_first.outcome
+    );
+    // The static call's own result is the same text either way.
+    let only_static = run("fn show(label, value) { print(label + \"=\" + value) }
+show(\"static\", \"lit\")");
+    assert_eq!(
+        stdout_of(&only_static),
+        "static=lit
+"
+    );
+}
+
+/// Reading an element of a statically known list carries its type, so a call
+/// site constrains an untyped parameter — by index and by `.get`.
+#[test]
+fn p1182_list_element_reads_carry_their_type() {
+    let report = run(concat!(
+        "fn show(v) { print(\"[\" + v + \"]\") }
+",
+        "var parts = \"a b\".split(\" \")
+",
+        "show(parts[0])
+",
+        "show(parts.get(1))
+",
+        "var literal = [\"x\", \"y\"]
+",
+        "show(literal.get(0))
+",
+    ));
+    assert_eq!(
+        stdout_of(&report),
+        "[a]
+[b]
+[x]
+",
+        "{:?}",
+        report.outcome
+    );
+}
+
 /// A loop body or an `if` arm that ends in a print is not a return value: a
 /// function that returns a value on its other paths keeps that value type.
 #[test]
