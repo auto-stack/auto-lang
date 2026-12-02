@@ -2,6 +2,8 @@
 
 **状态**　r1 待评审，2026-12-02。首个宿主为 AutoEdit，首个扩展点为 `editor.syntax/v1`。实施合同见 [PLAN-1183](../plans/1183-ape-autoedit-syntax.md)。
 
+阶段依赖、后续候选与立项状态见 [APE 交付路线](strategy/ape-delivery-roadmap.md)。
+
 ## 1. 设计动机与已有能力
 
 AutoEdit 应能在用户打开文件时才装入匹配的语言包，更新时保留正在编辑的缓冲区。插件作者可以先发布一份声明式语法，再为同一个扩展点编写 Auto 函数。宿主只依赖扩展点的输入、输出和生命周期约定。
