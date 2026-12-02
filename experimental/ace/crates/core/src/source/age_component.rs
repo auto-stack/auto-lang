@@ -9413,13 +9413,43 @@ fn derive_event_items(
                 })
         })
         .collect();
+    let mut pre_absent_handlers: Vec<(String, String)> = Vec::new();
     node.handlers.retain(|handler| {
-        !handler.body_foreign
-            && handler.channel_calls.is_empty()
-            && !handler_reads_view_data(&handler.stmts, view_data)
-                .into_iter()
-                .zip(&scalar_lists)
-                .any(|(read, scalar_list)| read && !scalar_list)
+        if handler.body_foreign {
+            pre_absent_handlers.push((
+                handler.msg.clone(),
+                format!(
+                    "handler `{}` uses a foreign host effect; the event lane leaves it absent",
+                    handler.msg
+                ),
+            ));
+            return false;
+        }
+        if !handler.channel_calls.is_empty() {
+            pre_absent_handlers.push((
+                handler.msg.clone(),
+                format!(
+                    "handler `{}` invokes a widget channel; the event lane leaves it absent",
+                    handler.msg
+                ),
+            ));
+            return false;
+        }
+        if handler_reads_view_data(&handler.stmts, view_data)
+            .into_iter()
+            .zip(&scalar_lists)
+            .any(|(read, scalar_list)| read && !scalar_list)
+        {
+            pre_absent_handlers.push((
+                handler.msg.clone(),
+                format!(
+                    "handler `{}` reads projection-only view data; the event lane leaves it absent",
+                    handler.msg
+                ),
+            ));
+            return false;
+        }
+        true
     });
 
     {
@@ -9722,7 +9752,7 @@ fn derive_event_items(
     // “载荷不可承载 ⇒ 该 handler 不铸、fail-closed”同一纪律；此前这里是整程序
     // 拒绝，一条带记录载荷的 handler 会让其余可执行 handler 一起消失。缺席
     // 的消息与原因进 `absent_handlers`，派发时具名拒绝。
-    let mut absent_handlers: Vec<(String, String)> = Vec::new();
+    let mut absent_handlers: Vec<(String, String)> = pre_absent_handlers;
     'handler: for (hi, h) in node.handlers.iter().enumerate() {
         // PLAN-1097 T-03b P-04: a handler whose body is a foreign host effect
         // is **absent** on this lane — the AV and Vue lanes record the same
@@ -10072,6 +10102,31 @@ fn derive_event_items(
 /// `units` are the host-resolved module inputs (entry included); `entry` names
 /// the entry module key. Returns the derived items, the bound product (its
 /// merged program is the base the caller appends to) and the derivation parts.
+/// PLAN-1191 F5: selected root component identity and source location inside
+/// the entry module (`start..end` byte span and 1-based `line`/`col`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RootComponentLocation {
+    pub name: String,
+    pub span: Span,
+    pub line: u32,
+    pub col: u32,
+}
+
+/// 1-based `(line, col)` of `byte_offset` in `source` (counting UTF-8 chars
+/// after the preceding `\n`, stripping a trailing `\r` if any).
+pub fn line_col_at(source: &str, byte_offset: usize) -> (u32, u32) {
+    let clamped = byte_offset.min(source.len());
+    let mut prefix_end = clamped;
+    while prefix_end > 0 && !source.is_char_boundary(prefix_end) {
+        prefix_end -= 1;
+    }
+    let prefix = &source[..prefix_end];
+    let line = prefix.bytes().filter(|&b| b == b'\n').count() as u32 + 1;
+    let line_start = prefix.rfind('\n').map_or(0, |idx| idx + 1);
+    let col = prefix[line_start..].chars().count() as u32 + 1;
+    (line, col)
+}
+
 pub struct PackageEventDerivation {
     pub items: Vec<Item>,
     pub fields: Vec<(String, String)>,
@@ -10083,6 +10138,9 @@ pub struct PackageEventDerivation {
     pub list_fields: Vec<bool>,
     pub absent_handlers: Vec<(String, String)>,
     pub hir_profile: SourceProfile,
+    /// PLAN-1191 F5: the selected root component's name and source span in the
+    /// entry module so AC receipts can bind root identity for host verification.
+    pub root_component: RootComponentLocation,
     /// The bound product (merged program WITHOUT the derived items yet).
     pub product: crate::source::packages::PackagedAge,
     /// The entry module's source text (span re-anchoring / literal rewrite).
@@ -10235,9 +10293,20 @@ pub fn derive_component_event_items_for_package(
     let entry_imports = product.age_components[entry_index].module_imports.clone();
     let entry_src = units
         .iter()
-        .find(|unit| unit.id == entry)
+        .find(|unit| format!("{}::{}", unit.package, unit.id) == entry || unit.id == entry)
         .map(|unit| unit.source.clone())
         .unwrap_or_default();
+    let root_span = Span {
+        start: node.head_span.start,
+        end: node.name.span.end.max(node.head_span.end),
+    };
+    let (root_line, root_col) = line_col_at(&entry_src, root_span.start);
+    let root_component = RootComponentLocation {
+        name: node.name.name.clone(),
+        span: root_span,
+        line: root_line,
+        col: root_col,
+    };
     // 4) The declared record names the root lane admits (across every unit).
     // Take them from the binder's type origins: a package unit with `use`
     // lines or a store body does not parse through the single-source item
@@ -10285,6 +10354,7 @@ pub fn derive_component_event_items_for_package(
         list_fields: derived.list_fields,
         absent_handlers: derived.absent_handlers,
         hir_profile: derived.hir_profile,
+        root_component,
         product,
         entry_src,
         entry_module,

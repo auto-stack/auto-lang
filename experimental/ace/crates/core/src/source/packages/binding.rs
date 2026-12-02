@@ -1050,87 +1050,136 @@ fn bind_packages_face_with(
 /// declarations as a script tail. Restore the package shape after checking
 /// that folding the overwrite cannot change any initializer evaluation.
 fn fold_generated_startup(module: &str, program: &mut Program) -> Result<(), PackageDiagnostic> {
-    let Some(index) = program
+    if let Some(index) = program
         .items
         .iter()
         .position(|item| matches!(item, Item::Fn(function) if function.script))
-    else {
-        return Ok(());
-    };
-    let Item::Fn(mut script) = program.items.remove(index) else {
-        unreachable!();
-    };
-    let failure = |span| {
-        fail(
-            module,
-            "source.generated-startup",
-            "expected declarations and literal startup overwrites in a generated world",
-            span,
-        )
-    };
-    fn independent(value: &Expr) -> bool {
-        match &value.kind {
-            ExprKind::IntLit(_) | ExprKind::BoolLit(_) | ExprKind::TypedLit { .. } => true,
-            ExprKind::ArrayLit(values) => values.iter().all(independent),
-            _ => false,
+    {
+        let Item::Fn(mut script) = program.items.remove(index) else {
+            unreachable!();
+        };
+        let failure = |span| {
+            fail(
+                module,
+                "source.generated-startup",
+                "expected declarations and literal startup overwrites in a generated world",
+                span,
+            )
+        };
+        fn independent(value: &Expr) -> bool {
+            match &value.kind {
+                ExprKind::IntLit(_) | ExprKind::BoolLit(_) | ExprKind::TypedLit { .. } => true,
+                ExprKind::ArrayLit(values) => values.iter().all(independent),
+                _ => false,
+            }
+        }
+        for item in &program.items {
+            match item {
+                Item::Store(store) if !independent(&store.value) => return Err(failure(store.span)),
+                Item::Const(item) if !independent(&item.value) => return Err(failure(item.span)),
+                _ => {}
+            }
+        }
+        let mut stores: BTreeMap<String, usize> = program
+            .items
+            .iter()
+            .enumerate()
+            .filter_map(|(index, item)| match item {
+                Item::Store(store) => Some((store.name.name.clone(), index)),
+                _ => None,
+            })
+            .collect();
+        for stmt in std::mem::take(&mut script.body.stmts) {
+            match stmt {
+                Stmt::Let {
+                    name,
+                    ann,
+                    mutable: true,
+                    value,
+                    span,
+                    ..
+                } if independent(&value) => {
+                    if stores.insert(name.name.clone(), program.items.len()).is_some() {
+                        return Err(failure(span));
+                    }
+                    let ty = ann.unwrap_or(TypeAnn {
+                        kind: TypeRef::Inferred,
+                        span: name.span,
+                    });
+                    program.items.push(Item::Store(StoreItem { name, ty, value, span }));
+                }
+                Stmt::Assign { target, value, span }
+                    if target.path.is_empty() && matches!(value.kind, ExprKind::IntLit(_)) =>
+                {
+                    let Some(&index) = stores.get(&target.base.name) else {
+                        return Err(failure(span));
+                    };
+                    let Item::Store(store) = &mut program.items[index] else {
+                        unreachable!();
+                    };
+                    if !matches!(store.value.kind, ExprKind::IntLit(_)) {
+                        return Err(failure(span));
+                    }
+                    store.value = value;
+                }
+                Stmt::NestedFn { item }
+                    if item.name.name != "main" || item.body.stmts.is_empty() =>
+                {
+                    program.items.push(Item::Fn(item));
+                }
+                other => return Err(failure(stmt_span(&other))),
+            }
         }
     }
-    for item in &program.items {
-        match item {
-            Item::Store(store) if !independent(&store.value) => return Err(failure(store.span)),
-            Item::Const(item) if !independent(&item.value) => return Err(failure(item.span)),
+    // Hoist helper functions emitted inside `app_update` by the frozen PLAN-035
+    // presentation3d generator (e.g. `sfx_play`, `ah_pose`, `ah_closeout`),
+    // keeping original spans so cross-function calls bind without rewriting
+    // frozen world bytes.
+    let mut hoisted = Vec::new();
+    for item in &mut program.items {
+        if let Item::Fn(function) = item {
+            if function.name.name == "app_update" {
+                let mut kept = Vec::with_capacity(function.body.stmts.len());
+                for stmt in std::mem::take(&mut function.body.stmts) {
+                    match stmt {
+                        Stmt::NestedFn { item: nested }
+                            if nested.name.name != "main" && nested.name.name != "app_update" =>
+                        {
+                            hoisted.push(Item::Fn(nested));
+                        }
+                        other => kept.push(other),
+                    }
+                }
+                function.body.stmts = kept;
+            }
+        }
+    }
+    program.items.extend(hoisted);
+    Ok(())
+}
+
+/// Rewrite legacy generated-world `return 0` early exits inside an
+/// implicit-void function to unit returns without altering explicit return
+/// types or non-zero return values.
+fn normalize_generated_void_returns(block: &mut Block) {
+    for stmt in &mut block.stmts {
+        match stmt {
+            Stmt::Return { value, .. } if matches!(value.kind, ExprKind::IntLit(0)) => {
+                value.kind = ExprKind::TupleLit(Vec::new());
+            }
+            Stmt::If { then, els, .. } => {
+                normalize_generated_void_returns(then);
+                if let Some(els) = els {
+                    normalize_generated_void_returns(els);
+                }
+            }
+            Stmt::While { body, .. }
+            | Stmt::Loop { body, .. }
+            | Stmt::ForIn { body, .. }
+            | Stmt::Hold { body, .. } => normalize_generated_void_returns(body),
             _ => {}
         }
     }
-    let mut stores: BTreeMap<String, usize> = program
-        .items
-        .iter()
-        .enumerate()
-        .filter_map(|(index, item)| match item {
-            Item::Store(store) => Some((store.name.name.clone(), index)),
-            _ => None,
-        })
-        .collect();
-    for stmt in std::mem::take(&mut script.body.stmts) {
-        match stmt {
-            Stmt::Let {
-                name,
-                ann,
-                mutable: true,
-                value,
-                span,
-                ..
-            } if independent(&value) => {
-                if stores.insert(name.name.clone(), program.items.len()).is_some() {
-                    return Err(failure(span));
-                }
-                let ty = ann.unwrap_or(TypeAnn {
-                    kind: TypeRef::Inferred,
-                    span: name.span,
-                });
-                program.items.push(Item::Store(StoreItem { name, ty, value, span }));
-            }
-            Stmt::Assign { target, value, span }
-                if target.path.is_empty() && matches!(value.kind, ExprKind::IntLit(_)) =>
-            {
-                let Some(&index) = stores.get(&target.base.name) else {
-                    return Err(failure(span));
-                };
-                let Item::Store(store) = &mut program.items[index] else {
-                    unreachable!();
-                };
-                if !matches!(store.value.kind, ExprKind::IntLit(_)) {
-                    return Err(failure(span));
-                }
-                store.value = value;
-            }
-            Stmt::NestedFn { item } if item.name.name != "main" || item.body.stmts.is_empty() => {
-                program.items.push(Item::Fn(item));
-            }
-            other => return Err(failure(stmt_span(&other))),
-        }
-    }
-    Ok(())
 }
 
 fn bind_generated_tables(
@@ -3540,6 +3589,7 @@ impl<'a> Walker<'a> {
         }));
         if self.generated_world && matches!(f.ret.kind, TypeRef::Inferred) {
             f.ret.kind = TypeRef::Builtin(TypeWord::Void);
+            normalize_generated_void_returns(&mut f.body);
         }
         self.walk_ann(&mut f.ret)?;
         for p in &mut f.params {
@@ -5115,6 +5165,75 @@ mod tests {
         assert_eq!(missing.diagnostic.code, "source.generated-locals");
         let duplicate = bind(&["axis::x", "axis::x"]).unwrap_err();
         assert_eq!(duplicate.diagnostic.code, "source.generated-locals");
+    }
+
+    #[test]
+    fn generated_world_hoists_app_update_helpers_and_void_zero_returns() {
+        let source = input(
+            "app",
+            "main",
+            "var r_ord=0\nfn main_lifetick(dt float) {\nif (r_ord != 0) {\nreturn 0\n}\nsfx_play(1)\n}\nfn app_update(dt float) {\nmain_lifetick(dt)\nfn sfx_play(c int) {\nr_ord = r_ord + c\n}\n}\n",
+        );
+        let caps = [PACKAGES_CAPABILITY, GENERATED_WORLD_CAPABILITY].map(str::to_owned);
+        let bound = bind_generated_world(
+            source.clone(),
+            "app::main",
+            &caps,
+            FrontBudget::WORK_OWNED_64MIB,
+            &BTreeMap::new(),
+        )
+        .unwrap();
+        let resolved = crate::source::adapter::resolve_auto_package(&bound.program, &caps).unwrap();
+        crate::source::typecheck_with(&resolved, crate::source::SourceProfile::Auto).unwrap();
+        let parts = crate::source::adapter::emit_resolved_packages_parts_profile(
+            &resolved,
+            &bound,
+            "packages",
+            crate::source::SourceProfile::Auto,
+        )
+        .unwrap();
+        crate::verify::verify_auto_language(parts.bundle).unwrap();
+
+        // Negative control 1: non-zero `return 1` in an implicit-void function
+        // is NOT rewritten and still fails verification with type-mismatch.
+        let bad_ret = input(
+            "app",
+            "main",
+            "fn tick() {\nif 1 {\nreturn 1\n}\n}\nfn app_update(dt float) { tick() }\n",
+        );
+        let bound_bad = bind_generated_world(
+            bad_ret,
+            "app::main",
+            &caps,
+            FrontBudget::WORK_OWNED_64MIB,
+            &BTreeMap::new(),
+        )
+        .unwrap();
+        let resolved_bad =
+            crate::source::adapter::resolve_auto_package(&bound_bad.program, &caps).unwrap();
+        let parts_bad = crate::source::adapter::emit_resolved_packages_parts_profile(
+            &resolved_bad,
+            &bound_bad,
+            "packages",
+            crate::source::SourceProfile::Auto,
+        )
+        .unwrap();
+        assert!(
+            crate::verify::verify_auto_language(parts_bad.bundle).is_err(),
+            "non-zero return in implicit-void function must stay rejected"
+        );
+
+        // Negative control 2: ordinary packages without GENERATED_WORLD_CAPABILITY
+        // never hoist helpers out of `app_update`.
+        let plain_caps = [PACKAGES_CAPABILITY].map(str::to_owned);
+        let plain_err = bind_packages_auto(
+            &[source],
+            "app::main",
+            &plain_caps,
+            FrontBudget::WORK_OWNED_64MIB,
+        )
+        .unwrap_err();
+        assert_eq!(plain_err.diagnostic.code, "source.module-symbol");
     }
 
     #[test]

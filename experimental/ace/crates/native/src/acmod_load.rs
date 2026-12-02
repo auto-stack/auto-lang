@@ -139,6 +139,26 @@ struct PackageSources {
     modules: BTreeMap<String, String>,
 }
 
+/// PLAN-1191 F5: the root component name and source location recorded in a
+/// package-lane `ac.mod/1` receipt. Legacy receipts omit this field (`None`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RootComponentReceipt {
+    pub name: String,
+    pub start: usize,
+    pub end: usize,
+    pub line: u32,
+    pub col: u32,
+}
+
+/// PLAN-1191 / D-1104-G2-AC-02 / D-1105-G3-AC-02: a handler intentionally
+/// omitted from the machine export table (e.g. `body_foreign` / `emit` or
+/// unsupported payload), recorded in the receipt with its named reason.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AbsentHandlerReceipt {
+    pub msg: String,
+    pub reason: String,
+}
+
 impl HostBinding {
     /// A resource constructor runs inside the module initializer.
     pub fn bind_before_init(&self) -> bool {
@@ -166,6 +186,8 @@ pub struct Receipt {
     pub cell_symbols: Vec<String>,
     pub entries: Vec<EntryFrame>,
     pub cells: Vec<CellFrame>,
+    pub root_component: Option<RootComponentReceipt>,
+    pub absent_handlers: Vec<AbsentHandlerReceipt>,
     package: Option<PackageSources>,
     symbols: BTreeSet<String>,
 }
@@ -174,6 +196,89 @@ impl Receipt {
     /// Every symbol the module must export: the entries and the cells.
     pub fn symbols(&self) -> &BTreeSet<String> {
         &self.symbols
+    }
+
+    /// PLAN-1191 F5: confirm the receipt's recorded root component identity
+    /// and source span against the entry module source.
+    ///
+    /// Legacy-receipt contract:
+    /// - A legacy receipt (`root_component == None`) passes when `expected_name`
+    ///   is `None` (caller did not ask for explicit root verification), and is
+    ///   rejected by name when `expected_name` is `Some(...)`.
+    /// - A receipt carrying `root_component` must match `expected_name` (when
+    ///   given) AND its `start..end` / `(line, col)` must match an actual
+    ///   `node <name>` / `widget <name>` header in `entry_source`.
+    pub fn verify_root_component(
+        &self,
+        expected_name: Option<&str>,
+        entry_source: &str,
+    ) -> Result<(), MnError> {
+        let Some(root) = &self.root_component else {
+            if let Some(want) = expected_name {
+                return Err(mismatch(format!(
+                    "legacy receipt has no `root_component`; cannot confirm root `{want}`"
+                )));
+            }
+            return Ok(());
+        };
+        if let Some(want) = expected_name {
+            if root.name != want {
+                return Err(mismatch(format!(
+                    "receipt `root_component.name` is `{}`, expected `{want}`",
+                    root.name
+                )));
+            }
+        }
+        if root.start >= root.end
+            || root.end > entry_source.len()
+            || !entry_source.is_char_boundary(root.start)
+            || !entry_source.is_char_boundary(root.end)
+        {
+            return Err(mismatch(format!(
+                "receipt `root_component.span` {}..{} is out of bounds for entry source ({} bytes)",
+                root.start,
+                root.end,
+                entry_source.len()
+            )));
+        }
+        let slice = &entry_source[root.start..root.end];
+        let mut parts = slice.split_whitespace();
+        let head_ok = match (parts.next(), parts.next(), parts.next()) {
+            (Some("node" | "widget"), Some(name), None) => name == root.name,
+            _ => false,
+        };
+        if !head_ok {
+            return Err(mismatch(format!(
+                "receipt `root_component.span` {}..{} (`{}`) does not match component header `{}`",
+                root.start, root.end, slice, root.name
+            )));
+        }
+        let (actual_line, actual_col) =
+            ace_core::source::age_component::line_col_at(entry_source, root.start);
+        if (actual_line, actual_col) != (root.line, root.col) {
+            return Err(mismatch(format!(
+                "receipt `root_component.span` location {}:{} disagrees with entry source {}:{}",
+                root.line, root.col, actual_line, actual_col
+            )));
+        }
+        Ok(())
+    }
+
+    /// Verify both package source hashes and the selected root component
+    /// identity (name + source span) against the entry module.
+    pub fn verify_package_root(
+        &self,
+        entry: &str,
+        expected_node: Option<&str>,
+        sources: &[(String, &str)],
+    ) -> Result<(), MnError> {
+        self.verify_package_sources(entry, sources)?;
+        let entry_source = sources
+            .iter()
+            .find(|(key, _)| key == entry)
+            .map(|(_, src)| *src)
+            .ok_or_else(|| mismatch(format!("missing entry module source `{entry}`")))?;
+        self.verify_root_component(expected_node, entry_source)
     }
 
     /// Verify the actual authored modules before loading a prebuilt product.
@@ -629,6 +734,8 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
         return Err(mismatch("candidate entries require an AGE host table"));
     }
     let package = parse_package_sources(&value)?;
+    let root_component = parse_root_component(&value)?;
+    let absent_handlers = parse_absent_handlers(&value)?;
     Ok(Receipt {
         host,
         module_sha256,
@@ -641,9 +748,89 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
         cell_symbols,
         entries: entry_frames,
         cells: cell_frames,
+        root_component,
+        absent_handlers,
         package,
         symbols,
     })
+}
+
+fn parse_root_component(
+    value: &serde_json::Value,
+) -> Result<Option<RootComponentReceipt>, MnError> {
+    let Some(root) = value.get("root_component") else {
+        return Ok(None);
+    };
+    let name = row_field(root, "root_component", "name")?
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| mismatch("receipt `root_component.name` must be a non-empty string"))?;
+    let span = row_field(root, "root_component", "span")?;
+    let start = row_field(span, "root_component.span", "start")?
+        .as_u64()
+        .and_then(|v| usize::try_from(v).ok())
+        .ok_or_else(|| mismatch("receipt `root_component.span.start` is invalid"))?;
+    let end = row_field(span, "root_component.span", "end")?
+        .as_u64()
+        .and_then(|v| usize::try_from(v).ok())
+        .ok_or_else(|| mismatch("receipt `root_component.span.end` is invalid"))?;
+    if start >= end {
+        return Err(mismatch(format!(
+            "receipt `root_component.span` {start}..{end} must have start < end"
+        )));
+    }
+    let line = row_field(span, "root_component.span", "line")?
+        .as_u64()
+        .and_then(|v| u32::try_from(v).ok())
+        .filter(|&v| v >= 1)
+        .ok_or_else(|| mismatch("receipt `root_component.span.line` must be >= 1"))?;
+    let col = row_field(span, "root_component.span", "col")?
+        .as_u64()
+        .and_then(|v| u32::try_from(v).ok())
+        .filter(|&v| v >= 1)
+        .ok_or_else(|| mismatch("receipt `root_component.span.col` must be >= 1"))?;
+    Ok(Some(RootComponentReceipt {
+        name: name.to_string(),
+        start,
+        end,
+        line,
+        col,
+    }))
+}
+
+fn parse_absent_handlers(
+    value: &serde_json::Value,
+) -> Result<Vec<AbsentHandlerReceipt>, MnError> {
+    let Some(rows) = value.get("absent_handlers") else {
+        return Ok(Vec::new());
+    };
+    let list = rows
+        .as_array()
+        .ok_or_else(|| mismatch("receipt `absent_handlers` is not an array"))?;
+    let mut out = Vec::with_capacity(list.len());
+    for (index, row) in list.iter().enumerate() {
+        let msg = row_field(row, "absent_handlers", "msg")?
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| {
+                mismatch(format!(
+                    "receipt `absent_handlers[{index}].msg` must be a non-empty string"
+                ))
+            })?;
+        let reason = row_field(row, "absent_handlers", "reason")?
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| {
+                mismatch(format!(
+                    "receipt `absent_handlers[{index}].reason` must be a non-empty string"
+                ))
+            })?;
+        out.push(AbsentHandlerReceipt {
+            msg: msg.to_string(),
+            reason: reason.to_string(),
+        });
+    }
+    Ok(out)
 }
 
 fn parse_package_sources(value: &serde_json::Value) -> Result<Option<PackageSources>, MnError> {
