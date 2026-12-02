@@ -7397,3 +7397,38 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **owner**：固定组准备基础设施（`scripts/test-governance/prepare_tools.py`、`collections_runtime.rs` 身份轴）。
 - **关闭条件**：默认档与 `--debug-tools` 档钉住目录按工具档隔离，且 `--debug-tools` 档生成的 `ace_collections_runtime.identity.json` 与测试进程一致，`cargo t ace-native --run-prepared <debug-manifest>` 零 `PREPARATION_REQUIRED`。
 
+
+## D-1103-01 — 动态 Gallery G05–G12 的 A2R Play 车道（OPEN，2026-12-02 PLAN-1103 静态相位边界）
+
+- **现象**：G01–G04 的 14 个静态变体已由真 rustc A2R 模块驱动并通过同源 GPU 捕获；G05–G12 的原
+  `generated/*/closure` 仍用 `camera2d`/`character2d`/`solid2d`/`trigger2d` 等原生成方言，共享前门具名拒。
+  AC 动态入口经 `ac.generated-world/1` 机器世界与 Play 队列执行；A2R 暂无对应生成世界 Play 车道与
+  A2R graphics service 表。
+- **owner**：PLAN-1103 T-02 剩余面（A2R generated-world Play 车道 + AutoUI Play 宿主 arm）。
+- **关闭条件**：42 个动态闭包以同源生成世界经 A2R 模块在真实窗口/GPU 运行，原 Play/Tick/查询/精灵/
+  恢复 oracle 逐项通过，`IF-AGE-GFX-A2R/Gallery` 才可签完整分母。
+
+## D-1103-02 — 混合 Showcase 的 A2R 混合区域宿主（OPEN，2026-12-02 PLAN-1103 静态相位边界）
+
+- **现象**：1099/1102 已交 Showcase 的 AC 混合区域窗口（`mixed_regions_window --ac-load`）与迁移闭包；
+  A2R 侧没有混合区域宿主 arm，A2R graphics service 表也未交；显式 Tick、区域挂卸/重挂、2:1 实例与
+  组合 GPU 未在 A2R 上运行。
+- **owner**：PLAN-1103 T-02 剩余面（AutoUI `mixed_regions_window` 的 A2R arm）。
+- **关闭条件**：原 054 生成世界经 A2R 模块进入同窗，原 8 条 GPU/事件行为与 518 帧互动在 A2R 下复验。
+
+## D-1103-03 — MAP/ASSET/PBR/CLIP 的 A2R graphics service 车道（OPEN，2026-12-02 PLAN-1103 静态相位边界）
+
+- **现象**：四能力的 AC 玩家与 A2R 静态资源身份已存在，但 A2R 生成代码尚未发射 `age.query2d.*`/
+  `age.input.*`/`age.tick.dt.v1`/`age.row.*`/`age.render2d.*` 的 GraphicsFrame 主机调用，也没有
+  `age-map-player`/`age-scene-player` 的 `--a2r-load` 臂与 graphics hook 导出；四能力原动态 oracle
+  未在 A2R 上运行。
+- **owner**：PLAN-1103 T-02 剩余面（16 op 的 A2R host bridge + 各 player arm）。
+- **关闭条件**：四能力以同源 AV/AC 输入经 A2R 真窗口/GPU 通过 §6 原检查与负控，并交
+  `IF-AGE-GFX-A2R/{MAP,ASSET,PBR,CLIP}`。
+
+## D-1103-04 — 静态 Gallery 相位的独立复审独立性（OPEN，2026-12-02 配额中断）
+
+- **现象**：PLAN-1103 阶段复审的 fresh 子代理启动后因账户 5 小时配额中断，未产出判定；当前
+  `docs/plans/1103-*.md` §9 只记录同会话分阶段复核及其限制，不冒充已完成独立签名。
+- **owner**：PLAN-1103 T-04 完整复审（配额恢复后重派独立 reviewer）。
+- **关闭条件**：独立 reviewer 对 T-02/T-03 完整分母与阶段代码给出可复核判定并记录。
