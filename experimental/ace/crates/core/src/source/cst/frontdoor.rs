@@ -1244,7 +1244,16 @@ pub(crate) fn project_packages_front_with_widget_lists(
     };
     let use_item_p = rule("use-item-p");
     let use_tail_p = rule("use-tail-p");
+    let auto_use_tail_p = rule("auto-use-tail-p");
+    let auto_use_super_item = rule("auto-use-super-item");
+    let auto_use_super_sym = rule("auto-use-super-sym-item");
     let use_alias = rule("use-alias");
+    let tok_r_super = cached
+        .program
+        .tokens
+        .iter()
+        .position(|t| t.name == "r-super")
+        .map(|i| ace_syntax_runtime::program::TOKEN_KIND_BASE + i as u32);
     let public_item = rule("public-item");
     let const_item = rule("const-item");
     let var_item = rule("var-item");
@@ -1276,12 +1285,13 @@ pub(crate) fn project_packages_front_with_widget_lists(
                 .find(|&c| tree.node(c).flags & ace_syntax_runtime::cst::FLAG_TRIVIA == 0)
         })
     };
-    // 收集 use-path 节点内按源序排列的全部 ident 叶（head + 各 seg）。
+    // 收集 use-path 节点内按源序排列的全部 ident / super 叶（head + 各 seg）。
     let path_segments = |tree: &CstTree, path_node: u32| -> Vec<String> {
         let mut idents: Vec<(u64, String)> = Vec::new();
         let mut stack = vec![path_node];
         while let Some(n) = stack.pop() {
-            if tree.kind(n) == cached.kinds.tok_ident {
+            let k = tree.kind(n);
+            if k == cached.kinds.tok_ident || Some(k) == tok_r_super {
                 let (a, _) = tree.abs_range(n);
                 idents.push((a, text(tree, n)));
             }
@@ -1334,15 +1344,26 @@ pub(crate) fn project_packages_front_with_widget_lists(
         } else {
             SourceProfile::TextRecord
         };
-        let (program, metadata) = project::project_program_deferring_templates(
-            &cached.program,
-            &cached.kinds,
-            tree,
-            &snap,
-            proj_profile,
-            // PLAN-981：AGE 作者面（age-package 裁剪）——浮点字面量等合法。
-            matches!(face, PackagesFace::Age { .. }),
-        )?;
+        let (program, metadata) = if super::lex::collect_leaves(tree).is_empty()
+            && !tree.has_error_nodes()
+        {
+            // PLAN-1188（T-03）：空包模块（0 字节 / 仅空白或注释的目录入口 `mod.at`）
+            // 在包前门合法，投影为空项列表；单文件非包前门仍保持原空文件拒绝合同。
+            (
+                crate::source::ast::Program { items: Vec::new() },
+                super::SourceMetadata::default(),
+            )
+        } else {
+            project::project_program_deferring_templates(
+                &cached.program,
+                &cached.kinds,
+                tree,
+                &snap,
+                proj_profile,
+                // PLAN-981：AGE 作者面（age-package 裁剪）——浮点字面量等合法。
+                matches!(face, PackagesFace::Age { .. }),
+            )?
+        };
         source_metadata
             .pragmas
             .merge(metadata.pragmas)
@@ -2868,10 +2889,65 @@ pub(crate) fn project_packages_front_with_widget_lists(
                     (a as usize, b as usize)
                 });
             }
-            let use_node = if Some(kind) == use_item_p {
+            if Some(kind) == auto_use_super_sym {
+                if saw_decl {
+                    return Err(err(
+                        "source.module-import-order",
+                        "imports must precede declarations".into(),
+                        node_span(tree, node),
+                    ));
+                }
+                let path_node = field(tree, node, "path").expect("use super path");
+                let module_path = path_segments(tree, path_node);
+                let mut syms: Vec<(String, u64)> = Vec::new();
+                if let Some(head) = field(tree, node, "import") {
+                    let (a, _) = tree.abs_range(head);
+                    syms.push((text(tree, head), a));
+                }
+                for c in tree.children(node) {
+                    if Some(tree.kind(c)) != age_use_import_tail {
+                        continue;
+                    }
+                    if let Some(leaf) = field(tree, c, "import") {
+                        let (a, _) = tree.abs_range(leaf);
+                        syms.push((text(tree, leaf), a));
+                    }
+                }
+                for (sym, at) in syms {
+                    let span = Span {
+                        start: at as usize,
+                        end: at as usize + sym.len(),
+                    };
+                    if imports
+                        .iter()
+                        .any(|i: &PackageImport| i.bound_name() == sym)
+                    {
+                        return Err(err(
+                            "source.module-duplicate-import",
+                            format!("duplicate imported name `{sym}`"),
+                            span,
+                        ));
+                    }
+                    let mut path = module_path.clone();
+                    path.push(sym);
+                    imports.push(PackageImport {
+                        path,
+                        alias: None,
+                        reexport: false,
+                        span,
+                    });
+                }
+                import_spans.push({
+                    let (a, b) = tree.abs_range(node);
+                    (a as usize, b as usize)
+                });
+            }
+            let use_node = if Some(kind) == use_item_p || Some(kind) == auto_use_super_item {
                 Some(node)
             } else if Some(kind) == public_item {
-                public_body(tree, node).filter(|&b| Some(tree.kind(b)) == use_tail_p)
+                public_body(tree, node).filter(|&b| {
+                    Some(tree.kind(b)) == use_tail_p || Some(tree.kind(b)) == auto_use_tail_p
+                })
             } else {
                 None
             };

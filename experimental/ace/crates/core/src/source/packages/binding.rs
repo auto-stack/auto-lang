@@ -159,14 +159,66 @@ fn valid_id(id: &str) -> bool {
 }
 
 fn valid_module_id(id: &str, face: Faces) -> bool {
+    if id.is_empty() || id.contains("..") {
+        return false;
+    }
     if face == Faces::Age {
         // PLAN-120（T-14）：包内多级模块路径的 id 是点分标识符
         // （`navigation.filetree.tree_util`），各段仍须是合法标识符；
         // 前导/尾随/连续点是空段，按非法拒绝。
-        id.split(['-', '.']).all(valid_id) && !id.contains("..")
+        id.split(['-', '.']).all(valid_id)
     } else {
-        valid_id(id)
+        // PLAN-1188（T-03）：非 AGE 包面同样接受点分层级模块 id
+        // （`tools.registry`、`runtime.agent`），各段仍须是合法标识符。
+        id.split('.').all(valid_id)
     }
+}
+
+/// PLAN-1188（T-03）：将相对路径 `super.<rest>` 展开为同包候选模块路径列表。
+///
+/// 语义取自原工程实际写法（`auto-coder/coder/relay/mod.at`、`forge/mod.at`）：
+/// - **目录入口 `mod.at`**（id 无父级段，如 `relay`）：`super.flow.GateType` 指同目录的
+///   兄弟模块 `relay.flow`——即 `super` = 该目录自身的包内前缀，**不上溯到根**；
+///   真正的根模块由无前缀路径（`use relay.profession`）表达。
+/// - **普通文件**（id 有父级段，如 `tools.bash`）：`super.errors` 上溯到父目录
+///   （根），即 `errors`；也保留同父目录的兄弟候选（`tools.errors`）。
+///
+/// 无圆点的 id 既可能是根文件（`main.at`）也可能是目录入口，binder 无法从 id 区分，
+/// 因此两种候选都给出，由调用方按**实际存在的模块**裁决：根文件里写 `super.x`
+/// 不会命中任何模块而具名拒，目录入口则命中兄弟模块。
+fn resolve_super_candidates(owner_module: &str, path: &[String]) -> Option<Vec<Vec<String>>> {
+    let ups = path.iter().take_while(|s| s.as_str() == "super").count();
+    if ups != 1 {
+        // 仅支持单个 `super`；`super.super` 越出本层，具名拒。
+        return None;
+    }
+    let rest = &path[ups..];
+    if rest.is_empty() || rest.iter().any(|s| s == "super") {
+        return None;
+    }
+    let parts: Vec<&str> = owner_module.split('.').collect();
+    let mut cands: Vec<Vec<String>> = Vec::new();
+    let mut push = |prefix: &[&str]| {
+        let mut c: Vec<String> = prefix.iter().map(|s| (*s).to_string()).collect();
+        c.extend(rest.iter().cloned());
+        if !cands.contains(&c) {
+            cands.push(c);
+        }
+    };
+    if parts.len() <= 1 {
+        // 目录入口：`super` = 自身前缀（兄弟模块）。根文件则无候选命中。
+        push(&parts);
+    } else {
+        let enclosing = &parts[..parts.len() - 1];
+        // 普通文件：先上溯到父目录，再试同父目录的兄弟。
+        if enclosing.len() >= 2 {
+            push(&enclosing[..enclosing.len() - 1]);
+        } else {
+            push(&[]);
+        }
+        push(enclosing);
+    }
+    Some(cands)
 }
 
 /// 扁平坐标诊断归位到所属模块（用于尚未构造 `BoundPackages` 的收尾遍）。
@@ -1843,10 +1895,51 @@ fn bind_package_syntax_inner(
     // ---- 路径解析与公共可见性（含重导出链；V-02 私有重导出拒绝）----
     let resolve_path =
         |owner: &str, path: &[String], span: Span| -> Result<(String, String), PackageDiagnostic> {
-            let (owner_pkg, _) = split_key(owner);
+            let (owner_pkg, owner_mod) = split_key(owner);
+            if path.first().map(|s| s.as_str()) == Some("super") {
+                let Some(cands) = resolve_super_candidates(owner_mod, path) else {
+                    return Err(fail(
+                        owner,
+                        "source.module-path",
+                        format!("invalid `super` module path `{}` from `{owner}`", path.join(".")),
+                        span,
+                    ));
+                };
+                let mut matched: Vec<(String, String)> = Vec::new();
+                for cand in cands {
+                    if cand.len() < 2 {
+                        continue;
+                    }
+                    let target_key = unit_key(owner_pkg, &cand[..cand.len() - 1].join("."));
+                    if units.contains_key(&target_key)
+                        && !matched.iter().any(|(k, _)| k == &target_key)
+                    {
+                        matched.push((target_key, cand[cand.len() - 1].clone()));
+                    }
+                }
+                return match matched.len() {
+                    0 => Err(fail(
+                        owner,
+                        "source.module-missing",
+                        format!("unknown module `{}`", path[..path.len() - 1].join(".")),
+                        span,
+                    )),
+                    1 => Ok(matched.remove(0)),
+                    _ => Err(fail(
+                        owner,
+                        "source.module-path-ambiguous",
+                        format!(
+                            "relative import `{}` matches multiple modules ({}, {})",
+                            path.join("."),
+                            matched[0].0,
+                            matched[1].0
+                        ),
+                        span,
+                    )),
+                };
+            }
             let (mut target_key, item) = match path.len() {
                 2 => (unit_key(owner_pkg, &path[0]), path[1].clone()),
-                3 => (unit_key(&path[0], &path[1]), path[2].clone()),
                 4 if face == Faces::Auto
                     && path[0] == super::stdlib::STDLIB_PACKAGE
                     && path[1] == "encoding"
@@ -1854,19 +1947,52 @@ fn bind_package_syntax_inner(
                 {
                     (unit_key(&path[0], "csv"), path[3].clone())
                 }
-                // PLAN-120（T-14）：包内多级模块路径（041 的
-                // `use bps.navigation.filetree.tree_util: toggle_id`）——
-                // 首段为包名，末段为符号，中间各段拼成点分模块 id（与 VM
-                // use 扫描器的模块路径同义）。
-                n if n >= 4 => (
-                    unit_key(&path[0], &path[1..n - 1].join(".")),
-                    path[n - 1].clone(),
-                ),
+                n if n >= 3 => {
+                    // PLAN-1188（T-03）：跨包 `pkg.mod[.sub].item` 与本包层级
+                    // `dir.mod[.sub].item` 显式消歧：`std` 保留给冻结标准库，
+                    // 其余若两者同时命中具名拒 `source.module-path-ambiguous`。
+                    let cross_key = unit_key(&path[0], &path[1..n - 1].join("."));
+                    let intra_key = unit_key(owner_pkg, &path[..n - 1].join("."));
+                    let item = path[n - 1].clone();
+                    let chosen = if path[0] == super::stdlib::STDLIB_PACKAGE {
+                        cross_key
+                    } else {
+                        let has_cross = units.contains_key(&cross_key);
+                        let has_intra = units.contains_key(&intra_key);
+                        if has_cross && has_intra && cross_key != intra_key {
+                            return Err(fail(
+                                owner,
+                                "source.module-path-ambiguous",
+                                format!(
+                                    "import path `{}` matches both external package `{}` and local module `{}`",
+                                    path.join("."),
+                                    cross_key,
+                                    intra_key
+                                ),
+                                span,
+                            ));
+                        } else if has_cross {
+                            cross_key
+                        } else if has_intra {
+                            intra_key
+                        } else if n >= 4 && face != Faces::Auto {
+                            return Err(fail(
+                                owner,
+                                "source.module-path",
+                                "module paths are `mod.item` or `pkg.mod.item`",
+                                span,
+                            ));
+                        } else {
+                            cross_key
+                        }
+                    };
+                    (chosen, item)
+                }
                 _ => {
                     return Err(fail(
                         owner,
                         "source.module-path",
-                        "module paths are `mod.item` or `pkg.mod.item`",
+                        "module paths are `mod.item`, `dir.mod.item`, or `pkg.mod.item`",
                         span,
                     ))
                 }
@@ -2142,6 +2268,137 @@ fn bind_package_syntax_inner(
                     continue;
                 }
             }
+            // PLAN-1188（T-03）：层级模块导入（`use tools.registry`、`use super.errors`）
+            // 与条目导入消歧：若同时命中一个完整子模块与另一个模块的既有成员，具名拒。
+            let module_has_member = |target_key: &str, item: &str| -> bool {
+                let Some(d) = decls.get(target_key) else {
+                    return false;
+                };
+                let Some(u) = units.get(target_key) else {
+                    return false;
+                };
+                d.fns.contains_key(item)
+                    || d.types.contains_key(item)
+                    || d.consts.contains_key(item)
+                    || d.stores.contains_key(item)
+                    || u.imports
+                        .iter()
+                        .any(|imp| imp.reexport && imp.bound_name() == item)
+                    || u.age_components
+                        .iter()
+                        .any(|(n, _, _)| n.name.name == item)
+                    || u.age_deferred_styles.contains_key(item)
+            };
+            if i.path.first().map(|s| s.as_str()) == Some("super") {
+                let (owner_pkg, owner_mod) = split_key(key);
+                let Some(cands) = resolve_super_candidates(owner_mod, &i.path) else {
+                    return Err(fail(
+                        key,
+                        "source.module-path",
+                        format!(
+                            "invalid `super` module path `{}` from `{key}`",
+                            i.path.join(".")
+                        ),
+                        i.span,
+                    ));
+                };
+                let mut mod_matches: Vec<String> = Vec::new();
+                for cand in &cands {
+                    let candidate_key = unit_key(owner_pkg, &cand.join("."));
+                    if units.contains_key(&candidate_key) && !mod_matches.contains(&candidate_key) {
+                        mod_matches.push(candidate_key);
+                    }
+                }
+                let item_matches = resolve_path(key, &i.path, i.span)
+                    .ok()
+                    .is_some_and(|(tk, item)| module_has_member(&tk, &item));
+                if !mod_matches.is_empty() {
+                    if mod_matches.len() > 1 || item_matches {
+                        return Err(fail(
+                            key,
+                            "source.module-path-ambiguous",
+                            format!("relative import `{}` is ambiguous", i.path.join(".")),
+                            i.span,
+                        ));
+                    }
+                    if i.reexport {
+                        return Err(fail(
+                            key,
+                            "source.module-path",
+                            "a whole module cannot be re-exported; re-export its items",
+                            i.span,
+                        ));
+                    }
+                    let target_key = mod_matches.remove(0);
+                    if target_key == *key {
+                        return Err(fail(
+                            key,
+                            "source.module-path",
+                            "a module cannot import from itself",
+                            i.span,
+                        ));
+                    }
+                    binds.insert(
+                        i.bound_name().to_string(),
+                        BoundImport {
+                            symbol: target_key.clone(),
+                            is_type: false,
+                            is_const: false,
+                            is_module: true,
+                        },
+                    );
+                    edges.get_mut(key).unwrap().insert(target_key);
+                    continue;
+                }
+            }
+            if i.path.len() >= 2 && i.path[0] != super::stdlib::STDLIB_PACKAGE {
+                let (owner_pkg, _) = split_key(key);
+                let intra_mod = unit_key(owner_pkg, &i.path.join("."));
+                if units.contains_key(&intra_mod) {
+                    let item_matches = resolve_path(key, &i.path, i.span)
+                        .ok()
+                        .is_some_and(|(tk, item)| module_has_member(&tk, &item));
+                    if item_matches {
+                        return Err(fail(
+                            key,
+                            "source.module-path-ambiguous",
+                            format!(
+                                "import `{}` matches both local module `{}` and a module member",
+                                i.path.join("."),
+                                intra_mod
+                            ),
+                            i.span,
+                        ));
+                    }
+                    if i.reexport {
+                        return Err(fail(
+                            key,
+                            "source.module-path",
+                            "a whole module cannot be re-exported; re-export its items",
+                            i.span,
+                        ));
+                    }
+                    if intra_mod == *key {
+                        return Err(fail(
+                            key,
+                            "source.module-path",
+                            "a module cannot import from itself",
+                            i.span,
+                        ));
+                    }
+                    binds.insert(
+                        i.bound_name().to_string(),
+                        BoundImport {
+                            symbol: intra_mod.clone(),
+                            is_type: false,
+                            is_const: false,
+                            is_module: true,
+                        },
+                    );
+                    edges.get_mut(key).unwrap().insert(intra_mod);
+                    continue;
+                }
+            }
             let (target_key, item) = resolve_path(key, &i.path, i.span)?;
             if target_key == *key {
                 return Err(fail(
@@ -2359,6 +2616,7 @@ fn bind_package_syntax_inner(
             units: &units,
             decls: &decls,
             binds: &binds_by_unit[key],
+            all_binds: &binds_by_unit,
             globals: &globals,
             styles: &styles,
             current_owner: String::new(),
@@ -3452,6 +3710,7 @@ struct Walker<'a> {
     units: &'a BTreeMap<String, PackageSyntax>,
     decls: &'a BTreeMap<String, UnitDecls>,
     binds: &'a BTreeMap<String, BoundImport>,
+    all_binds: &'a BTreeMap<String, BTreeMap<String, BoundImport>>,
     globals: &'a BTreeMap<String, GlobalDecl>,
     /// 当前改写项的符号（fn / `type.method` / 全局伪 owner）。
     current_owner: String,
@@ -4639,9 +4898,9 @@ impl<'a> Walker<'a> {
                         self.walk_ann(ty)?;
                     }
                 }
-                // `mod.item(..)` / `pkg.mod.item(..)` -> 裸调用；类型静态调用 mangle；
-                // 其余为实例方法。
-                if let Some((target_key, head_span)) = self.module_prefix(recv, locals) {
+                // `mod.item(..)` / `dir.mod.item(..)` / `pkg.mod.item(..)` -> 裸调用；
+                // 类型静态调用 mangle；其余为实例方法。
+                if let Some((target_key, head_span)) = self.module_prefix(recv, locals)? {
                     let sym = self.cross_call(&target_key, &name.name, name.span)?;
                     self.record_call(&sym);
                     let mut taken = std::mem::take(args);
@@ -4672,8 +4931,8 @@ impl<'a> Walker<'a> {
                 self.walk_args(args, locals)
             }
             ExprKind::Field { base, name } => {
-                // `mod.CONST` / `pkg.mod.CONST` 常量读取；局部记录字段保留。
-                if let Some((target_key, head_span)) = self.module_prefix(base, locals) {
+                // `mod.CONST` / `dir.mod.CONST` / `pkg.mod.CONST` 常量读取；局部记录字段保留。
+                if let Some((target_key, head_span)) = self.module_prefix(base, locals)? {
                     let sym = self.cross_const(&target_key, &name.name, name.span)?;
                     if let Some(literal) = self.styles.get(&sym) {
                         e.kind = ExprKind::StrLit(literal.clone());
@@ -4820,42 +5079,67 @@ impl<'a> Walker<'a> {
         Ok(arm_locals)
     }
 
-    /// 识别模块前缀形状：`Var(mod)`（同包）或 `Field{Var(pkg), mod}`（跨包）。
-    /// 局部名、类型名优先于模块名（显式声明的名字遮蔽隐式模块名）。
-    fn module_prefix(&self, recv: &Expr, locals: &BTreeSet<String>) -> Option<(String, Span)> {
-        match &recv.kind {
-            ExprKind::Var(m) => {
-                if locals.contains(&m.name)
-                    || self.is_type_name(&m.name)
-                    || self.global_of(&m.name).is_some()
-                {
-                    return None;
+    /// 识别模块前缀形状：`Var(mod)`（同包或已导入嵌套模块别名）、`Field{...}`
+    /// （同包层级 `dir.mod` 或跨包 `pkg.mod[.sub]`）。
+    /// 局部名、类型名、全局名优先于模块名；跨包与本包层级同时命中具名拒。
+    fn module_prefix(
+        &self,
+        recv: &Expr,
+        locals: &BTreeSet<String>,
+    ) -> Result<Option<(String, Span)>, PackageDiagnostic> {
+        let mut chain: Vec<(&str, Span)> = Vec::new();
+        let mut cursor = recv;
+        loop {
+            match &cursor.kind {
+                ExprKind::Var(id) => {
+                    chain.push((id.name.as_str(), id.span));
+                    break;
                 }
-                self.binds
-                    .get(&m.name)
-                    .filter(|binding| binding.is_module)
-                    .map(|binding| binding.symbol.clone())
-                    .or_else(|| self.same_package_module(&m.name))
-                    .map(|k| (k, m.span))
+                ExprKind::Field { base, name } => {
+                    chain.push((name.name.as_str(), name.span));
+                    cursor = base;
+                }
+                _ => return Ok(None),
             }
-            ExprKind::Field { base, name: mid } => {
-                let ExprKind::Var(pkg) = &base.kind else {
-                    return None;
-                };
-                if locals.contains(&pkg.name)
-                    || self.is_type_name(&pkg.name)
-                    || self.global_of(&pkg.name).is_some()
-                {
-                    return None;
-                }
-                if !self.is_package_name(&pkg.name) {
-                    return None;
-                }
-                let k = unit_key(&pkg.name, &mid.name);
-                self.units.contains_key(&k).then_some((k, pkg.span))
-            }
-            _ => None,
         }
+        chain.reverse();
+        let (head, head_span) = chain[0];
+        if locals.contains(head) || self.is_type_name(head) || self.global_of(head).is_some() {
+            return Ok(None);
+        }
+        if chain.len() == 1 {
+            return Ok(self
+                .binds
+                .get(head)
+                .filter(|binding| binding.is_module)
+                .map(|binding| binding.symbol.clone())
+                .or_else(|| self.same_package_module(head))
+                .map(|k| (k, head_span)));
+        }
+        let names: Vec<&str> = chain.iter().map(|(s, _)| *s).collect();
+        let cross_key = self
+            .is_package_name(names[0])
+            .then(|| unit_key(names[0], &names[1..].join(".")))
+            .filter(|k| self.units.contains_key(k));
+        let intra_key =
+            Some(unit_key(self.pkg(), &names.join("."))).filter(|k| self.units.contains_key(k));
+        if names[0] == super::stdlib::STDLIB_PACKAGE {
+            return Ok(cross_key.map(|k| (k, head_span)));
+        }
+        if let (Some(c), Some(i)) = (&cross_key, &intra_key) {
+            if c != i {
+                return Err(fail(
+                    self.key,
+                    "source.module-path-ambiguous",
+                    format!(
+                        "qualified module `{}` matches both external package `{c}` and local module `{i}`",
+                        names.join(".")
+                    ),
+                    head_span,
+                ));
+            }
+        }
+        Ok(cross_key.or(intra_key).map(|k| (k, head_span)))
     }
 
     fn cross_call(
@@ -4893,19 +5177,23 @@ impl<'a> Walker<'a> {
                 span,
             ));
         }
-        // 重导出项经链解析。
-        if let Some(re) = self.units[target]
+        // 重导出项经绑定表解析（可见性与环已在导入绑定期核验）。
+        if self.units[target]
             .imports
             .iter()
-            .find(|i| i.reexport && i.bound_name() == item)
+            .any(|i| i.reexport && i.bound_name() == item)
         {
-            let _ = re;
-            return Err(fail(
-                self.key,
-                "source.module-symbol",
-                format!("qualified access to re-export `{target}.{item}` is not supported; import it with `use`"),
-                span,
-            ));
+            if let Some(bound) = self.all_binds.get(target).and_then(|m| m.get(item)) {
+                if !bound.is_type && !bound.is_const && !bound.is_module {
+                    return Ok(bound.symbol.clone());
+                }
+                return Err(fail(
+                    self.key,
+                    "source.module-symbol",
+                    format!("re-exported `{target}.{item}` is not a callable function"),
+                    span,
+                ));
+            }
         }
         // PLAN-945：`std.math` i64 公共族的具名未支持（限定调用同样先拒）。
         if let Some(reason) = super::stdlib::unwired_reason(target, item) {
@@ -4945,6 +5233,23 @@ impl<'a> Walker<'a> {
                 format!("module store `{target}.{item}` is private"),
                 span,
             ));
+        }
+        if self.units[target]
+            .imports
+            .iter()
+            .any(|i| i.reexport && i.bound_name() == item)
+        {
+            if let Some(bound) = self.all_binds.get(target).and_then(|m| m.get(item)) {
+                if bound.is_const {
+                    return Ok(bound.symbol.clone());
+                }
+                return Err(fail(
+                    self.key,
+                    "source.module-symbol",
+                    format!("re-exported `{target}.{item}` is not a constant"),
+                    span,
+                ));
+            }
         }
         // PLAN-945：`std.math` i64 公共族限定值引用同样具名未支持。
         if let Some(reason) = super::stdlib::unwired_reason(target, item) {
@@ -5014,6 +5319,222 @@ mod tests {
             &[PACKAGES_CAPABILITY.into()],
             FrontBudget::WORK_OWNED_64MIB,
         )
+    }
+
+    /// PLAN-1188（T-03）：层级模块面运行在普通语言包面（`auto-packages` 裁剪）。
+    fn bind_auto(
+        inputs: &[PackageModuleInput],
+        entry: &str,
+    ) -> Result<BoundPackages, PackageDiagnostic> {
+        bind_packages_auto(
+            inputs,
+            entry,
+            &[PACKAGES_CAPABILITY.into()],
+            FrontBudget::WORK_OWNED_64MIB,
+        )
+    }
+
+    /// PLAN-1188（T-03）：层级模块闭包——`tools.registry`/`relay.registry` 同叶不同目录
+    /// 各自独立；空 `mod.at` 与纯重导出 `mod.at` 为合法单元；`use super.x`、
+    /// `use runtime`（模块导入）、`pub use super.a.Y`（重导出）与限定重导出访问均绑定。
+    #[test]
+    fn plan1188_nested_modules_super_imports_and_reexport_units_bind() {
+        let inputs = [
+            input("app", "errors", "pub fn msg() int { return 7 }"),
+            // 空目录入口（`runtime/mod.at` 与 `tools/mod.at` 0 字节）。
+            input("app", "runtime", ""),
+            input("app", "tools", ""),
+            input(
+                "app",
+                "runtime.agent",
+                "use super.errors\npub type Agent { n int }\npub fn make() Agent { return Agent { n: errors.msg() } }",
+            ),
+            // 纯重导出目录入口（`relay/mod.at` 只含 `pub use`）。
+            // 语义取自原工程：目录入口里的 `super.X` 指同目录兄弟模块 `relay.X`。
+            input(
+                "app",
+                "relay",
+                "pub use super.flow.gate\npub use super.flow.GateType",
+            ),
+            input(
+                "app",
+                "relay.flow",
+                "pub type GateType { v int }\npub fn gate() int { return 5 }",
+            ),
+            // 同叶不同目录：tools.registry 与 relay.registry 互不遮蔽。
+            input("app", "tools.registry", "pub fn reg() int { return 3 }"),
+            input("app", "relay.registry", "pub fn reg() int { return 4 }"),
+            input(
+                "app",
+                "tools.bash",
+                "use super.errors\npub fn run() int { return errors.msg() }",
+            ),
+            input(
+                "app",
+                "main",
+                "use relay: GateType\nuse runtime.agent: Agent, make\nuse tools.registry\nuse tools.bash: run\nfn main() int { let a = make()\n return a.n + registry.reg() + run() }",
+            ),
+        ];
+        let bound = bind_auto(&inputs, "app::main").expect("nested package binds");
+        // 符号：平铺 id 保持 `m{len}_{mod}`，点分 id 走 `mh{len}_{hex}`，不冲突。
+        assert!(bound.origins.contains_key("p3_appm6_errors_msg"));
+        let reg_syms: Vec<&String> = bound
+            .origins
+            .keys()
+            .filter(|k| k.ends_with("_reg"))
+            .collect();
+        assert_eq!(reg_syms.len(), 2, "two distinct `reg` symbols: {reg_syms:?}");
+        assert_ne!(reg_syms[0], reg_syms[1]);
+        // 模块键保留层级身份（空 `runtime`/`tools` 与纯重导出 `relay` 均为合法单元）。
+        for key in [
+            "app::tools",
+            "app::tools.registry",
+            "app::relay",
+            "app::relay.flow",
+            "app::relay.registry",
+            "app::runtime",
+            "app::runtime.agent",
+        ] {
+            assert!(bound.units.contains_key(key), "missing unit {key}");
+        }
+        // `main` 的 `use relay: GateType` 经重导出链解析到 `relay.flow` 的类型符号。
+        let gate_types = bound
+            .type_origins
+            .keys()
+            .filter(|k| k.ends_with("_GateType"))
+            .count();
+        assert_eq!(gate_types, 1, "exactly one GateType type symbol");
+    }
+
+    /// PLAN-1188（T-03）：`use a.b` 同时命中本包层级模块与另一模块成员 ⇒ 具名拒
+    /// `source.module-path-ambiguous`；根模块的 `super` 与越层 `super` 具名拒
+    /// `source.module-path`。
+    #[test]
+    fn plan1188_nested_module_paths_reject_ambiguity_and_bad_super() {
+        // `use tools.registry` 可解析为模块 `app::tools.registry`；但若同时存在
+        // 模块 `app::tools` 的导出函数 `registry` 则歧义。
+        let ambiguous = [
+            input("app", "tools", "pub fn registry() int { return 1 }"),
+            input("app", "tools.registry", "pub fn reg() int { return 2 }"),
+            input("app", "main", "use tools.registry\nfn main() int { return 1 }"),
+        ];
+        let e = bind_auto(&ambiguous, "app::main").unwrap_err();
+        assert_eq!(e.diagnostic.code, "source.module-path-ambiguous", "{e:?}");
+
+        let root_super = [
+            input("app", "errors", "pub fn msg() int { return 1 }"),
+            input("app", "main", "use super.errors\nfn main() int { return 1 }"),
+        ];
+        let e = bind_auto(&root_super, "app::main").unwrap_err();
+        assert_eq!(e.diagnostic.code, "source.module-path", "{e:?}");
+
+        // 多重 super 越出根层。
+        let too_deep = [
+            input("app", "tools.bash", "pub fn run() int { return 1 }"),
+            input("app", "tools.grep", "use super.super.nowhere\nfn main() int { return 1 }"),
+        ];
+        let e = bind_auto(&too_deep, "app::tools.grep").unwrap_err();
+        assert_eq!(e.diagnostic.code, "source.module-path", "{e:?}");
+
+        // 3 段路径 `lib.util.t` 同时命中跨包模块 `lib::util` 与本包嵌套模块
+        // `app::lib.util` ⇒ 具名拒歧义（本包与跨包各有一个 `t`）。
+        let cross_vs_intra = [
+            input("lib", "util", "pub fn t() int { return 1 }"),
+            input("app", "lib.util", "pub fn t() int { return 2 }"),
+            input("app", "main", "use lib.util.t\nfn main() int { return 1 }"),
+        ];
+        let e = bind_auto(&cross_vs_intra, "app::main").unwrap_err();
+        assert_eq!(e.diagnostic.code, "source.module-path-ambiguous", "{e:?}");
+
+        // 仅跨包存在 `lib::util` 时照常解析（无歧义），不误拒。
+        let cross_only = [
+            input("lib", "util", "pub fn t() int { return 1 }"),
+            input("app", "main", "use lib.util.t\nfn main() int { return t() }"),
+        ];
+        assert!(bind_auto(&cross_only, "app::main").is_ok());
+    }
+
+    /// PLAN-1188（T-03）：限定访问重导出（`relay.gate()`）沿绑定表解析，
+    /// 不再以"unsupported"拒绝；私有目标的可见性拒绝保持。
+    #[test]
+    fn plan1188_qualified_access_through_reexport_units_resolves() {
+        let inputs = [
+            input("app", "relay.flow", "pub type GateType { v int }\npub fn gate() int { return 5 }"),
+            input("app", "relay", "pub use super.flow.gate\npub use super.flow.GateType"),
+            input(
+                "app",
+                "main",
+                "use relay\nfn main() int { return relay.gate() }",
+            ),
+        ];
+        let bound = bind_auto(&inputs, "app::main").expect("qualified re-export binds");
+        let main_fn = bound
+            .program
+            .items
+            .iter()
+            .find_map(|i| match i {
+                Item::Fn(f) if f.name.name == "main" => Some(f),
+                _ => None,
+            })
+            .expect("main");
+        let calls = crate::source::packages::binding::tests::collect_call_names(&main_fn.body);
+        assert!(
+            calls
+                .iter()
+                .any(|c| c.ends_with("_gate") && c.starts_with("p3_app")),
+            "qualified re-export call rewrites to the relay.flow symbol: {calls:?}"
+        );
+
+        // 私有目标不能经重导出暴露：仍以 source.module-reexport-private 拒绝。
+        let private = [
+            input("app", "relay.flow", "fn secret() int { return 9 }"),
+            input("app", "relay", "pub use super.flow.secret"),
+            input("app", "main", "use relay\nfn main() int { return relay.secret() }"),
+        ];
+        let e = bind_auto(&private, "app::main").unwrap_err();
+        assert_eq!(e.diagnostic.code, "source.module-reexport-private", "{e:?}");
+
+        // 限定访问私有函数仍以 source.module-private 拒绝。
+        let private_qual = [
+            input("app", "relay.flow", "fn secret() int { return 9 }"),
+            input(
+                "app",
+                "main",
+                "use relay.flow\nfn main() int { return flow.secret() }",
+            ),
+        ];
+        let e = bind_auto(&private_qual, "app::main").unwrap_err();
+        assert_eq!(e.diagnostic.code, "source.module-private", "{e:?}");
+    }
+
+    /// 收集函数体内全部裸调用名（测试助手）。
+    fn collect_call_names(block: &Block) -> Vec<String> {
+        fn walk(e: &Expr, out: &mut Vec<String>) {
+            match &e.kind {
+                ExprKind::Call { callee, args } => {
+                    out.push(callee.name.clone());
+                    for a in args {
+                        if let Arg::Pos(x) = a {
+                            walk(x, out);
+                        }
+                    }
+                }
+                ExprKind::Binary { lhs, rhs, .. } => {
+                    walk(lhs, out);
+                    walk(rhs, out);
+                }
+                _ => {}
+            }
+        }
+        let mut out = Vec::new();
+        for s in &block.stmts {
+            match s {
+                Stmt::Return { value, .. } | Stmt::ExprStmt { value, .. } => walk(value, &mut out),
+                Stmt::Let { value, .. } => walk(value, &mut out),
+                _ => {}
+            }
+        }
+        out
     }
 
     #[test]

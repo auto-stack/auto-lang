@@ -416,6 +416,10 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [auto-packages]) { auto-var-item() {} }
             alt(profiles: [age-package]) { age-let-item() {} }
             alt(profiles: [age-package, auto-packages]) { age-use-sym-item() {} }
+            // PLAN-1188（T-03）：普通包面的相对父级导入 `use super.a[.b][: X, Y]`
+            //（仅 auto-packages 裁剪；其余冻结 profile 的 grammar id 逐字节不变）。
+            alt(profiles: [auto-packages]) { auto-use-super-sym-item() {} }
+            alt(profiles: [auto-packages]) { auto-use-super-item() {} }
             alt(profiles: [packages-modules, packages-ct, packages-aggregates, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, auto-packages]) { use-item-p() {} }
             alt(profiles: [record, record-instances, text-record, age-h0, age-component, text-record-instances, collections, packages-modules, packages-ct, packages-aggregates, aggregates, auto, scheduler, age-package, config-document, auto-packages]) { type-item() {} }
             // PLAN-1043（T-03）/PLAN-966（T-02）：项位编译期选择（仅
@@ -2268,7 +2272,8 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt { type-item(field: "type") }
             alt(profiles: [auto, auto-packages]) { enum-item(field: "type") }
             alt(profiles: [packages-modules, packages-ct, packages-aggregates, packages-aggregates-ct, age-package, auto-packages]) { const-item(field: "const") }
-            alt(profiles: [packages-modules, packages-ct, packages-aggregates, packages-aggregates-ct, age-package, auto-packages]) { use-tail-p(field: "use") }
+            alt(profiles: [packages-modules, packages-ct, packages-aggregates, packages-aggregates-ct, age-package]) { use-tail-p(field: "use") }
+            alt(profiles: [auto-packages]) { auto-use-tail-p(field: "use") }
             // PLAN-980 P3：pub style（age-package 公共面；首 token style 与 fn/type/const/use 互异）。
             alt(profiles: [age-package]) { style-item(field: "style") }
             // PLAN-1043（T-02）：公共必需实现声明（无块；首 token `spec` 与
@@ -2319,10 +2324,44 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             use-path(field: "path")
             opt { use-alias() {} }
         }
-        use-tail-p(profiles: [packages-modules, packages-ct, packages-aggregates, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, auto-packages]) {
+        use-tail-p(profiles: [packages-modules, packages-ct, packages-aggregates, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package]) {
             r-use(field: "kw") {}
             use-path(field: "path")
             opt { use-alias() {} }
+        }
+        // PLAN-1188（T-03）：auto-packages 专用相对父级导入与重导出（`use super.…` / `pub use super.…`）。
+        auto-use-tail-p(profiles: [auto-packages]) {
+            r-use(field: "kw") {}
+            auto-use-path(field: "path")
+            opt { use-alias() {} }
+        }
+        auto-use-super-sym-item(profiles: [auto-packages], expect: "a `use super.<path>: Item, …` import") {
+            r-use(field: "kw") {}
+            auto-use-super-path(field: "path")
+            colon() {}
+            ident(field: "import") {}
+            many { age-use-import-tail() {} }
+        }
+        auto-use-super-item(profiles: [auto-packages]) {
+            r-use(field: "kw") {}
+            auto-use-super-path(field: "path")
+            opt { use-alias() {} }
+        }
+        auto-use-super-path(profiles: [auto-packages]) {
+            r-super(field: "head") {}
+            many { auto-use-seg() {} }
+        }
+        auto-use-path(profiles: [auto-packages]) {
+            auto-use-head(field: "head")
+            many { auto-use-seg() {} }
+        }
+        auto-use-head(profiles: [auto-packages]) {
+            alt { ident(field: "seg") {} }
+            alt { r-super(field: "seg") {} }
+        }
+        auto-use-seg(profiles: [auto-packages]) {
+            dot(same-line: true) {}
+            auto-use-head(field: "seg")
         }
         use-alias(profiles: [packages-modules, packages-ct, packages-aggregates, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, auto-packages, auto]) {
             r-as(field: "kw") {}
