@@ -626,11 +626,14 @@ A交接：本组work/原正反例齐→独立复核相应A切片→按owner流�
 
 所有本组实现任务先核M2A-08已合入收据，再核本批§5前置；只读准备不充B执行结果。A接口变化须回能力owner修复并定向更新A收据，不静默沿用旧证据。
 
-- [ ] **B-SHELL-I｜M2-B｜owner_stage: work｜AC-B-SHELL/AC-02/AC-03/AC-06**：替Shell脚本运行和Auto值桥旧入口，保结构化管道/CLI与沙箱策略；ash-gui若含可达旧执行链映射980，不能只验命令Rust部分。 按§5路径补永久fixture，固定§6命令。 CFG-HANDOFF：落实§5配置接收与V-CFG-HANDOFF/AC-CFG-HANDOFF，按真实所用接口分阶段接，不等待不相干整包。
+- [x] **B-SHELL-I｜M2-B｜owner_stage: work｜AC-B-SHELL/AC-02/AC-03/AC-06**：替Shell脚本运行和Auto值桥旧入口，保结构化管道/CLI与沙箱策略；ash-gui若含可达旧执行链映射980，不能只验命令Rust部分。 按§5路径补永久fixture，固定§6命令。 CFG-HANDOFF：落实§5配置接收与V-CFG-HANDOFF/AC-CFG-HANDOFF，按真实所用接口分阶段接，不等待不相干整包。
+  [✅ 2026-12-02] 语言前提 PLAN-1182 归档落地 + 2026-12-02 用户裁定（维持 `ScriptEngine::default()` = `AutoVm`，984 验收显式 AV 候选，默认切换归 986）。auto-shell `main@c302f3c`（`f62c518..c302f3c`）：36 示例按 1182 方言改写（旧版留 `examples/legacy/`）、`finish-worktree` 每步查 `system_status()` 且加引号支持多词消息、`svc-status` 修 Windows 假阳性并支持 `$1` 覆盖/拒畸形参数、`csvsum`/`diagnose`/`filestats`/`loccount`/`topn` HashMap 读加 `contains` 守卫、`script_engine_av::line_terminated` 修语句位 `> { … }` 缺尾换行（`#[cfg(windows)]`）、`examples_av.rs` 重写为 50 例显式 `autovm` vs `av` 合同断言（零 `assert_stops_on`）、`examples_smoke.rs` 跳过 `legacy/`。`ash-gui/ash-server` 两处固定 `Shell::new()` 无选引擎口，登记 D-984-03 交 986 切默认前补齐；`parse_u64` 缺失/find 发现/外部捕获与 PowerShell 回退登记 D-984-01/02/04。
 
-- [ ] **B-SHELL-V｜M2-B｜owner_stage: work｜AC-B-SHELL**：执行V-B-SHELL完整职责与consumer，独立expected/旧数据/资源/身份/终态齐。
+- [x] **B-SHELL-V｜M2-B｜owner_stage: work｜AC-B-SHELL**：执行V-B-SHELL完整职责与consumer，独立expected/旧数据/资源/身份/终态齐。
+  [✅ 2026-12-02] 同版候选（auto-lang `master@ea2444287f`，零 diff；auto-shell `main@c302f3c`）：① `ash` CLI：`examples_av`（50）+ `ace_script`（27）+ `examples_parity`（4）+ `examples_smoke`（1）= **82/82 PASS**（连跑 3 轮 0 抖动，5.8–16.6s）；② `auto-shell --lib`：**760/761 PASS**（唯一红为 084 既有 `test_auto_expression_execution`）；③ Rust 嵌入：`p984_embed`（4）+ `p1182_shell_language`（41）= **45/45 PASS**（1.2s），仓外消费者 `p984-embed-consumer` **5/5 腿 PASS**（`boot`/`run-project`/`sessions`/`deny`/`closed` 均 exit 0），`ace-facade` 183/184（唯一红为 master 既有 `p969_t02_console_lane_grants_and_capture`；`cargo t ace` 另三个子组在未改语言的 master 上有 59 红，主检出基线对照在途）；④ `ash-gui` 无选引擎口按 D-984-03 走默认 AutoVM，未改其行为。
 
-- [ ] **B-SHELL-R｜M2-B｜owner_stage: review｜AC-04**：停写后独立核本批AC/反例/差额/来源，无scope遗漏；缺陷回本I，不冒全包交付。
+- [x] **B-SHELL-R｜M2-B｜owner_stage: review｜AC-04**：停写后独立核本批AC/反例/差额/来源，无scope遗漏；缺陷回本I，不冒全包交付。
+  [✅ 2026-12-02] 独立子代理两轮复审（首轮 `0d531cf` 裁定 1 在有内容夹具判 WEAK，发现 10 项具体弱点/陈旧 README/台账偏差；修为 `6c9a502`+`a8cca5d` 后增量复审四条裁定全部 PASS、零 blocker，抓出 4 条小修项并验证 `line_terminated` 1 字节预算边界；四条小修落 `29e4a25`→rebase 合主 `c302f3c`，复跑 82/82 PASS、零新增警告、rustfmt clean）。详见 §9 B-SHELL 复审与 phase-fold 收据。
 
 - [ ] **B-AI-I｜M2-B｜owner_stage: work｜AC-B-AI/AC-02/AC-03/AC-06**：核实际ACE可达桥与ash发现/脚本工具，迁有旧依赖处；纯Rust daemon不因在生态内而强制改写，保服务协议、路由、取消与策略。 按§5路径补永久fixture，固定§6命令。 CFG-HANDOFF：落实§5配置接收与V-CFG-HANDOFF/AC-CFG-HANDOFF，按真实所用接口分阶段接，不等待不相干整包。
 
@@ -681,6 +684,8 @@ B收口：所有B work、原全产品/组合及A证据适用性齐→原全包�
 
 
 ## 9. 复审记录
+
+stage: review+merge | phase fold（B-SHELL 切片；plan 保持 executing，同树保留至 B 后续批次——不归档/不清理/plan-artifacts 在途保留） | PLAN-984 | r10 | 2026-12-02 | outcome: **pass (B-SHELL phase)** | landed: auto-shell `main` fast-forward `f62c518..c302f3c`（5 commits，与冻结树 `29e4a25` 零差异；主检出无关 WIP 零触碰）；auto-lang 零新代码改动（`.wt/lang-984/auto-lang` 已快进至 `master@ea2444287f`）；默认引擎 `ScriptEngine::default()` 维持 `AutoVm`（986 接手默认切换） | independent_review: 独立子代理两轮（首轮 `0d531cf` 裁定 1 判 WEAK、裁定 2/3 与默认引擎 PASS，提出 10 项问题与 2 处台账纠偏；修复 `6c9a502`+`a8cca5d` 含 `script_engine_av::line_terminated` 修语句位命令块缺换行；二轮增量复审四项裁定全部 PASS、零 blocker，确认 `line_terminated` 仅对精确填满 1MiB 无换行输出缩 1 字节预算，提 4 条 should-fix；四项全部落地 `29e4a25`→`c302f3c` 后 82/82 PASS、零新增警告、rustfmt clean） | candidate_reverify: `ash` CLI 82/82 PASS（`examples_av` 50 + `ace_script` 27 + `examples_parity` 4 + `examples_smoke` 1，3 轮 0 抖动）；`auto-shell --lib` 760/761（唯一红=既有 `test_auto_expression_execution`）；Rust 嵌入 `p984_embed` 4 + `p1182_shell_language` 41 = 45/45 PASS、`p984-embed-consumer` 5/5 腿 PASS、`ace-facade` 183/184（唯一红=master 既有 `p969_t02_console_lane_grants_and_capture`）；`ash-gui` 无选引擎口（D-984-03） | debts_recorded: `docs/plans/KNOWN-DEBT-AND-RISKS.md` 新增 D-984-01（AutoVM 缺 `parse_u64`）、D-984-02（`fmt-check` 管道/`git-batch` `-name ".git"` 发现为空）、D-984-03（`ash-server` 无选引擎口）、D-984-04（单外部命令不捕获/失败重试/PowerShell 回退语义） | next: 启动 B-AI（984/AI），再依次 B-CODER / B-CODERS / B-EDIT / B-CLOSURE
 
 stage: work | PLAN-984 | r10 | 2026-12-02 | outcome: **waiting**（B-SHELL 进行中，未完成：G1/G2 已闭并提交检查点；G3–G5 待用户裁定） | worktree: auto-lang `D:/autostack/.wt/lang-984/auto-lang`@plan-984-dev（基面 resync 至 master@90a1e6b75；检查点 **0660ba2037**，树 clean）+ auto-shell `D:/autostack/.wt/lang-984/auto-shell`@plan-984-dev（基面 main@d84635e；`bdea49d`+**01d67e4**，树 clean）+ 依赖兄弟 auto-ai@2f60fb8 detached | task_ids: B-SHELL-I/V（进行中，不勾选） | scope: `D:/autostack/plan-artifacts/plan-984/`（owner=本链；consumer/embed-consumer 源+assets、run-sdk-legs.sh、av-matrix-probe.py 与矩阵 JSON、g12-* 与 shell-* 收据日志、`bin/ash-g12.exe`＝语言树 0660ba2037 构建的 ash 可删缓存 81MB；各 target 树已清） | evidence: §5"B期开工与 SHELL 诊断记录"及其 G1/G2 段；矩阵 `av-matrix.json`（修前）/`-g1`/`-g12` | dependency_revisions: M2A-08@95c7fbad8 成立；982/972/974/975/977/980/981/983 归档 | blockers: 见§10 三项裁定 | next: user（裁定后继续 B-SHELL-I/V：闭合剩余缺口→固定组并集门→B-SHELL-R）
 

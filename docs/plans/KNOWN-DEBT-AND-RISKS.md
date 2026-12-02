@@ -7518,6 +7518,70 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **owner**：PLAN-1182 后续批次。
 - **关闭条件**：加计数器并以同一批三条基线取数入计划。
 
+## D-984-01 — 默认引擎 AutoVM 没有实现 `parse_u64`，按 1182 方言改写的示例在默认引擎上数字为 0（OPEN，2026-12-02 PLAN-984 B-SHELL 有内容夹具实测）
+
+- **现象**：PLAN-1182 裁定 7 让脚本用 `"7".parse_u64()` + `is` 匹配取代退役的 `.to_uint()`。
+  `av` 上得到 7；默认引擎 AutoVM 的方法表只有 `parse_int`（非 Option），`parse_u64` 静默落到
+  `None` 分支。实测 `csvsum sales.csv region amount`：`av` = `west | 17 | 2`，默认引擎 =
+  `west | 0 | 1`；`filestats` 的"总计"在默认引擎上由原版 legacy 的 1 变成 0（legacy 的其余聚合
+  脚本在默认引擎上本就输出错位或 0）。两引擎没有共同的字符串转整数方法（`av` 不认
+  `parse_int`，报 `source.undefined`）。空目录下两边都一致，所以只跑空目录的矩阵看不到。
+- **现状**：`examples_av` 的 `contract__csvsum_sums_each_group_on_av` / `…filestats…` 固定了
+  `av` 的正确数值，并把默认引擎的 0 写成具名断言；默认切换（PLAN-986）之前默认引擎用户
+  跑这些示例拿到的是错数。
+- **owner**：语言侧 AutoVM（给 AutoVM 补 `parse_u64`，返回可被 `is` 匹配的 Option 值）；或在
+  986 切默认时随切换消失。不是脚本缺陷，不在 B-SHELL 内顺手改。
+- **关闭条件**：默认引擎上上述两个 `contract__` 的默认引擎腿给出与 `av` 相同的数值，断言
+  改为两引擎同值；或 986 切默认后删除默认引擎腿并把本条记为随切换关闭。
+
+## D-984-02 — `system("find …")` 在 Windows ash 上返回空，git-batch / fmt-check 找不到东西（OPEN，2026-12-02 PLAN-984 B-SHELL 有内容夹具实测）
+
+- **现象**：夹具里放两个真实 git 仓库，`git-batch .` 在两个引擎上都输出"没有找到 git 仓库"
+  并 `exit(1)`；`fmt-check` 对含两个 `.rs` 的 `src/` 输出"没有找到 .rs 文件"。`find` 经
+  `system()` 并非普遍返回空（`find src -name "*.rs" -type f` 有结果，`examples_parity` 的
+  find 用例通过），是两处各自的原因：(a) `fmt-check` 的 `find … 2>/dev/null | sort || true`
+  这条链在 ash 上输出为空；(b) ash 内建 `find` 对 `-name ".git"` 返回空（同样的查询换成普通
+  目录名能列出）。两引擎行为一致，不是引擎差异，是示例在 ash 上的既有局限（原版脚本的发现行
+  未改写，但原版在有内容夹具上的输出本轮未复测）。
+- **现状**：`examples_av` 的 `contract__git_batch_finds_no_repository_on_either_engine` 与
+  `contract__fmt_check_finds_no_file_on_either_engine` 固定了当前行为。
+- **owner**：auto-shell（`find` 经 `system()` 的可达性），或示例改用 `ls … | where type == dir`
+  做目录发现。B-SHELL 未改发现逻辑。
+- **关闭条件**：`find` 经 `system()` 返回与平台 find 相同的条目，或示例改写后该 `contract__`
+  断言两仓库被各报告一次、汇总为 `2 成功`。
+
+## D-984-03 — `ash-gui/ash-server` 没有选择脚本引擎的入口，默认切换前无法在 GUI 入口显式验 `av`（OPEN，2026-12-02 PLAN-984 B-SHELL 入口复验）
+
+- **现象**：`ash-gui/ash-server/src/worker.rs` 两处都以 `auto_shell::Shell::new()` 建壳，没有
+  环境变量或请求字段能把引擎设为 `av`；引擎只能经 `--script-engine`（CLI）或
+  `Shell::set_script_engine` 选择。因此"同版候选复验 `ash-gui`"只能确认它按构造走默认引擎
+  （AutoVM），无法用显式 `av` 跑一遍脚本入口。
+- **影响**：当前默认保持 AutoVm，GUI 入口行为不变，不阻塞 B-SHELL；但 PLAN-986 在安装产物上
+  验证默认切换时，GUI 入口要么跟随 `ScriptEngine::default()` 一起切、要么需要显式选择口，
+  两者都得先有可观测的引擎标识。
+- **owner**：PLAN-986（默认切换）与 auto-shell GUI owner；`designs/041-ace-script-runtime.md`
+  的 GUI/外部嵌入消费者阶段。
+- **关闭条件**：ash-server 有具名的引擎选择与可观测的引擎标识，并在 986 的安装产物上留出
+  GUI 入口跑改写后示例的收据。
+
+## D-984-04 — `system()` 不捕获单个外部命令的 stdout；默认引擎把失败的外部命令再经 PowerShell 跑一遍（OPEN，2026-12-02 PLAN-984 B-SHELL 实测，信息）
+
+- **现象**：(a) `system("git version")` 在两个引擎上都把 git 的输出直接写到控制台、返回空串
+  （`shell.rs` 的外部命令路径固定 `capture_output = false`）；带管道的命令（`curl … | cat`）
+  才能捕回。所以 `finish-worktree` 的 stdout 里夹着 git 自己的报告，测试只断言脚本自己打印的
+  行。(b) 默认引擎下，已执行且返回非零的外部命令会再经 PowerShell/CMD 重试：不是 git 仓库时
+  `fatal:` 在 stderr 出现两次；`av` 下不重试（PLAN-084 T-03）。(c) `cleanup` 的 `read` 不是本机
+  程序：**两个引擎**都会把不存在的命令交给 PowerShell（stderr 上是同一条 PowerShell 报错），
+  区别在之后——默认引擎拿到状态继续往下跑（退出 0、"已取消"），`av` 视为
+  `shell.failed: program not found` 结束脚本（退出 1）。两引擎都不删文件，
+  `contract__cleanup_declines…` 把两边各自的退出码写明。
+- **影响**：(a)(b) 是 ash 宿主的既有行为，与引擎无关；"重试可能让副作用发生两次"只在默认
+  引擎上存在。(c) 是 084 合同的差异，已作为具名合同固定，不是缺陷。
+- **owner**：auto-shell。B-SHELL 未改宿主行为。
+- **关闭条件**：(a) `system()` 对单个外部命令的捕获语义有明文规范（捕获或明确不捕获）并有
+  对应测试；(b) 默认引擎不再重试已执行过的命令，或随 986/987 删除 AutoVM 路径而消失；
+  (c) 不需要关闭（合同）。
+
 ## D-1105-G3-AC-01 — platformer-3d 的 G3 运行面：包车道已通，宿主 typed op 未交（OPEN，2026-12-02 PLAN-1105 登记；T-06 后重述）
 
 - **现状（T-06 之后）**：PLAN-1101 原闭包（不重写）已能经 AGE 包车道（`acmod::build_root_package_with_node`）编成 state-root AC 模块，根回合状态机与 HUD 文本面**可运行**（G3-04 的计数/胜闸、G3-08 的 HUD 文本）。规范：`m2-age.md` §20。
