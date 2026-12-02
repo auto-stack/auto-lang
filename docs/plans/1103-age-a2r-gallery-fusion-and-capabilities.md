@@ -122,7 +122,7 @@ G04 2d/3d editor-projects 共 14 变体；证据见 §9。
 
 - [x] **T-01｜work｜冻结输入和验收行（AC-01）**。核 §5 依赖、§6 命名入口和原分母，记录实际消费版本与运行方式。[✅ 2026-12-02：age-examples `ae5a3682` 的 G01–G04 14 静态变体、scene/closure 哈希与 `autographics-authoring --a2r-modules/--a2r-load` 入口见 §9；动态/Showcase/cap 行定位到 T-02 剩余面]
 - [▶] **T-02｜work｜接通正式入口（AC-02）**。在 §2 所列项目复用现有宿主、资源与执行链，必要的共享改动归实际 provider，保独立预期和错误语义。[2026-12-02：静态 Gallery A2R 宿主已交；33 个动态变体全部以 A2R Play 实跑；余逐变体 626 oracle 重放、Showcase、四 cap（D-1103-05/02/03）]
-- [▶] **T-03｜work｜跑实际行为与负控（AC-02）**。执行 §6 原入口和适用固定组，冻结目标、产物、原行为、失败与恢复证据。[2026-12-02：14/14 静态变体 A2R/AV 运行 exit 0，13/14 窗口 PNG 相等、14/14 two/three 捕获相等；stale/tampered/missing/wrong-product 负控见 §9；动态 33/33 变体 A2R Play 实跑；G05–G07 共 13/33 变体已逐条重放 receipt oracle；余 G08–G12、Showcase/cap 未运行]
+- [▶] **T-03｜work｜跑实际行为与负控（AC-02）**。执行 §6 原入口和适用固定组，冻结目标、产物、原行为、失败与恢复证据。[2026-12-02：14/14 静态变体 A2R/AV 运行 exit 0，13/14 窗口 PNG 相等、14/14 two/three 捕获相等；stale/tampered/missing/wrong-product 负控见 §9；动态 33/33 变体 A2R Play 实跑；G05–G08 共 17/33 变体已逐条重放 receipt oracle；余 G09–G12、Showcase/cap 未运行]
 - [▶] **T-04｜review｜独立复审（AC-03）**。逐行核原分母、身份、运行路径与负控，发现问题复验后再签。[2026-12-02：阶段复审 pass（静态相位）；fresh 子代理因账户配额未完成，记录同会话分阶段复核限制；完整 AC-03 待 T-02/T-03 剩余面]
 - [ ] **T-05｜merge｜正式交付（AC-04）**。合入、沉淀、发布具名收据，归档及清理。[2026-12-02：仅相位落主，未归档]
 
@@ -336,6 +336,24 @@ code_commit: auto-ui `85bd22f3`（测试）/ auto-lang 本记录 | task_ids: T-0
 - **证据**：`plan-artifacts/plan-1103/{g07-a2r.log,g07-evidence.json}` SHA256
   `1a8af338…`/`a7142fce…`；测试源 SHA256 `ff79ecea…`。
 - **D-1103-05 余量**：13/33 动态变体已逐条重放；G08–G12 共 20 个变体待续。
+
+2026-12-02 stage: work | plan_id: PLAN-1103 | plan_revision: r2 | outcome: progress（D-1103-05：G08 22 oracle） |
+code_commit: auto-ui `0b9c5153`（测试）/ auto-lang 本记录 | task_ids: T-03。
+
+- **G08 四变体 A2R 重放**：真实 Play 宿主 `plan1103_g08_a2r` 6/6（13.91s）。
+  2d main（8 条）：tick0 rect/view/follow clamp、letterbox 47.5/570x380/115、60 tick follow
+  clamp、camera 与 frame 同 tick、windowless 800x380 PNG、paused/neutral 静止 + Stop 还原、
+  alt 投影 506.67x380（clamp 8）与 bars 146.67≠115。
+- **3d main/alt（14 条）**：orbit yaw0/pitch45/dist8、tick0 VP 与独立 glam oracle 相等、
+  10 tick forward 共发布 VP、yaw90 VP、orbit 后前进转 +x、yaw 前后 PNG 不同、paused zoom
+  丢弃、zoom clamp 12、Stop 还原、fresh spawn、alt dist6/pitch30/ortho16 与其正交 VP、
+  20 次 fresh lifecycle。
+- **world-axis 负控**：把 `ag_cam3_{forward,right}_{x,z}` 替换为世界常量后，重新生成组合源、
+  独立 A2R 模块与重哈希 scene script；该世界在 90° orbit 后仍沿 +z 前进（dz>0.05, dx≈0），
+  与真实源的 +x 旋转可区分。
+- **证据**：`plan-artifacts/plan-1103/{g08-a2r.log,g08-evidence.json}` SHA256
+  `dd853444…`/`ab94651e…`；测试源 SHA256 `613bb7b3…`。
+- **D-1103-05 余量**：17/33 动态变体已逐条重放；G09–G12 共 16 个变体待续。
 
 2026-12-02 stage: review | review_scope: phase（静态 Gallery） | reviewer_identity: 同会话分阶段复核
 （fresh 子代理启动后因账户 5 小时配额中断，未产出判定，如实记录为独立性与配额限制） |
