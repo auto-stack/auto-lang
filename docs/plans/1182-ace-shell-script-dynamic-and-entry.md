@@ -289,6 +289,18 @@ final`。覆盖边界：Windows x64；Linux 腿归专用环境。
 - [ ] **T-04 脚本 profile 与 Dyn 派发**：work｜AC-03/04/05｜显式脚本 profile 启用；
   Checked HIR/MIR 明确装箱、取值、动态派发；仅依赖运行时标签的形参降级 `Dyn`；混合实参
   用例（调用点顺序/新增调用不改既有静态调用）。
+
+  [进行中 2026-12-02] 已交付：**显式脚本方言**＝能力 `shell.script-dialect/1`
+  （`689924101`）：车道随宿主能力一并请求，解析器经 `CollTables.script_dialect` 感知；
+  普通 Auto 不带该能力，规则不变（对照用例钉住）。方言下已交：文本与数字相加为文本
+  （复用 `TextDisplay`）；**Dyn 值迭代**（`a941ef481`）——`for r in <Dyn>` 经既有
+  `DynCast` 物化为 `List<Dyn>` 再迭代，元素保持动态；非列表在循环头处
+  `av.trap/DynTypeMismatch`、循环体零执行；元素缺字段在该次读取处 `av.trap/ObjectMissing`、
+  此前各轮输出保留（4 例）。**未做**：无类型形参在所有调用点都是 Dyn 时降级为 `Dyn`
+  （矩阵里 cron-list/validate/functions 三例）——按 r2 只在"确实依赖运行时标签"时降级，
+  不采用"任一调用点传 Dyn 即整体推 Dyn"；具体规则（全部调用点均为动态才降级、混合
+  调用点如何不改变静态调用）仍待 T-03 决定件。装箱/取值的冗余消除（`Pack → Take`）
+  未做。
 - [ ] **T-05 混用返回**：work｜AC-03｜按 T-03 证据冻结合流规则（`Option<T>` 或 `Dyn`）并
   实现；调用方观察结果与退出码；984 的混用冲突用例按新合同改写，旧断言留§9。
 - [ ] **T-06 静态文本链与 Dyn 列表迭代**：work｜AC-03/04｜修 `system().lines()`；为
@@ -304,9 +316,24 @@ final`。覆盖边界：Windows x64；Linux 腿归专用环境。
   矩阵：推导失败层 12→9→6（`av-matrix-a1.json`、`av-matrix-t06.json`），一致数仍 4/36。
   回归：改动所在 crate 直接 nextest 3676 例 3643 过，33 红与上一轮同集，新增 1 例
   `kv_zip_1064` 隔离复放 2/2 通过。
+
+  [续 2026-12-02] 另交付：**计算列表的迭代与循环变量类型**（`689924101`）——推导器此前
+  完全跳过 `for … in`；Auto 面可迭代计算得到的列表（`for l in text.lines()`），列表只求值
+  一次；**元素文本视图作实参/绑定局部变量时复制为值**（`689924101`、`7e6c5d3df`，方言
+  下）；**`Str.replace`**（`87e80227d`，标准库已有各端验证的 `replace`，只接方法清单与
+  嫁接触发）；**空 `List.new()` 由同一函数内 push 的实参类型推出元素类型**
+  （`afe16f689`；从不 push 或类型不一致者保持具名拒绝 `source.list-new-empty`）；
+  **尾部结果未知的方法调用不算返回值**（同上）。`system(i32)`：`deploy.ash` 实为文本
+  拼接，文本拼整数放开后该例已一致，未新增 Shell 内建的数字实参转换。
 - [ ] **T-07 冗余装箱消除与矩阵用例**：work｜AC-06/07｜消掉可证明冗余的 `Pack → Take`、
   循环内容器标签只检一次；复测 V-PERF；auto-shell 新增 `examples_av`（36 例逐个比对、
   具名差异清单，每例 ≤10s）。
+
+  [进行中 2026-12-02] auto-shell `examples_av`（`5574c52` 生成、`91459b5` 重生成）：每脚本
+  一例；SAME 表必须与默认引擎的 exit/stdout/落盘文件一致，DIFFERENT 表钉住当前停在哪
+  （变好或停到别处都红，直到重新生成）；未分类的新脚本也红。37/37，每例 <0.4s；受控
+  变异（把 SAME 改成"应停在诊断上"）即红。当前 SAME 9、DIFFERENT 27。冗余装箱消除与
+  性能复测未做。
 - [ ] **T-08 独立复审**：review｜AC-08｜停写后在同一树上独立核 AC/反例判别力/健康。
 - [ ] **T-09 固定组并集门与 phase fold**：merge｜AC-09｜在冻结提交上跑
   `cargo t ace-source ace-syntax ace-av ace-facade case-ace-source-syntax-927
@@ -316,7 +343,81 @@ final`。覆盖边界：Windows x64；Linux 腿归专用环境。
 - [ ] **T-10 Spec 沉淀与交接**：merge｜AC-09｜落 SD-01…04，绑定 revision/SHA/矩阵与
   性能收据交 984 B-SHELL；清树前 `wt-guard.ps1` clean。
 
+### 执行进展（2026-12-02，auto-lang `plan-1182-dev` @ `afe16f689`；auto-shell @ `91459b5`）
+
+**矩阵：36 个原示例在 `av` 上输出一致 9/36**（开工时 1/36）：csv2json、disk-clean、
+jq-like、deploy、deploy 插件、batch-rename、batch-replace、du-top、user-activity。
+逐批：入口并存 1→4；`exit`+文本链（推导层前移）；方言文本拼接+计算列表迭代 →5；视图
+元素复制 →6；`replace` →8；Dyn 迭代 →9；空列表推导（一致数不变，deps-check/fmt-check
+前移）。
+
+**语言侧提交**（auto-lang，自 `0660ba2037` 起）：`89034e306` `67177f132c`（T-01）、
+`c5eb0b87b` `b85faf94d` `b257ff74dd`（exit/文本链）、`7b91e2869`（owned 文本归一）、
+`689924101`（脚本方言能力）、`7e6c5d3df`（视图元素）、`87e80227d`（replace）、
+`a941ef481`（Dyn 迭代）、`afe16f689`（空列表）。永久用例 `p1182_shell_language` 22 例
+（每例 ≤0.3s）。
+
+**回归**（语言树）：每批后 `-p auto-lang-ace-host` 全量，现 159/160（1 红＝969 console
+lane 既有基线红，主检出同红）；共享核心的直接 nextest 全量在 `c5eb0b87b` 之后跑过一次
+（3676 例 3643 过，33 红均非本改动），其后各批的全量复跑见§9 收据。auto-shell：
+`ace_script` 22/22、`ace_repl` 5/5、`examples_av` 37/37、`-p auto-shell` 759 过/1 红
+（既有红）。
+
+**剩余 27 例的去向**（按当前停层）：
+
+| 层 | 例数 | 脚本 | 需要什么 |
+|---|---|---|---|
+| `for (k, v) in map` | 7 | biglog、csvsum、diagnose、filestats、loccount、svc-status、topn | 语法+降级新特性；且旧 VM 的映射迭代序是哈希序（实测非插入序），输出不可能逐字一致——须裁定为具名差异 |
+| 保留字 `copy` | 1 | switch-env | 裁定 1 |
+| 混用返回 | 2 | loggrep、watch-proc | 裁定 3（`None` 的承载） |
+| `find` 返回 `?int` | 1 | bump-version | 旧 VM 的 `find` 返回整数（未找到为 -1）；标准库返回可选——须裁定 |
+| 文本比较 `<=` | 1 | synctree | 文本的大小比较（旧 VM 支持） |
+| `.to_uint()` | 2 | dedupe、dirdu-alert | 裁定 4 |
+| Dyn 形参 | 3 | cron-list、validate、functions | Dyn 降级规则（T-03 决定件） |
+| 对无结果值调 `.str()` | 3 | bigfiles、buildtest、git-batch | 脚本对"不返回值的函数的结果"调方法；旧 VM 得 `None` 的字符串 |
+| 空列表推不出 | 1 | smart-commit | push 的实参类型未知 |
+| 失败后是否继续 | 2 | cleanup、finish-worktree | 裁定 2 |
+
+另探得待修的语法缺口：`for i in 0..n {`（上界为变量）——Auto 面把 `n {` 当成记录构造，
+包面已有修正而 Auto 面未采用。
+
+另已修（矩阵不变，缺口真实）：`for i in 0..n {` 上界为变量（`d7f5d81ef`；Auto 面同采包面
+的"边界用条件表达式"规则；逐 profile 实测除 Auto 外语法身份与 master 逐字节一致）。
+
+语言树 @ `d7f5d81ef`（auto-shell @ `91459b5`）。共享核心直接 nextest 全量在
+`afe16f689` 上复跑：3676 例 3645 过、31 红全在已知集合内（性能 3/C 提供者 8/导入夹具
+5/AGE 基线 3/Python 车道 7/core 基线 5），无新增。
+
+**未完成的任务**：T-03（峰值内存/分配未测；Dyn 降级与 trap 口径的决定件未出）、T-04 余项、
+T-05、T-06 余项、T-07 性能部分、T-08 独立复审、T-09 固定组门与 phase fold、T-10 Spec
+沉淀与交接。**AC-06 未达**（9/36），其余 27 例逐项依赖§10 的裁定 1–9。
+
 ## 9. 复审记录
+
+stage: work | PLAN-1182 | r2 | 2026-12-02 | outcome: **waiting**（未完成：矩阵 9/36；余 27 例依赖用户裁定） | worktree: auto-lang `D:/autostack/.wt/lang-1182/auto-lang`@plan-1182-dev @ `d7f5d81ef`（clean，自 984 检查点 `0660ba2037` 起 12 个提交）；auto-shell `.wt/lang-1182/auto-shell`@plan-1182-dev @ `91459b5`（clean）；依赖兄弟 auto-ai@2f60fb8 detached | scope: `D:/autostack/plan-artifacts/plan-1182/`（owner=本计划；矩阵 JSON 七轮、chains/ 三条链路与墙钟基线、probe/、gen_examples_av.py、各批回归与门日志） | task_ids: T-01、T-02 完成；T-03/T-04/T-06/T-07 进行中 | evidence: §5 各任务行、§8 前"执行进展" | dependency_revisions: 984 语言检查点 `0660ba2037` 已承接 | blockers: §10 裁定 1–9 | next: user（裁定）→ work（T-03 决定件→T-04/05/06 余项→T-07）→ review → merge
+
+本轮会话测试模块表（test-discipline 2026-11-14）：
+
+| 测试模块/实际范围 | 结果与执行数 | 准备/构建 | 运行 |
+|---|---|---|---|
+| 语言树 `cargo nextest run -p auto-lang-ace-host --test p1182_shell_language`（新，逐批扩到 23 例） | 23/23 PASS，每例 0.05–0.3s | 冷 1m50s，其后增量 0.3–1m | ≤0.6s |
+| 语言树 `cargo nextest run -p auto-lang-ace-host --lib --tests`（每批后） | 160/161；1 红＝`p969_t02_console_lane_grants_and_capture`（主检出同红的既有基线红，失败原文："wrong console entry is a typed rejection, got Success"） | 同上 | ~4s |
+| 语言树 ACE workspace 直接 nextest（8 个 crate，`--lib --tests`，`afe16f689`） | 3676 例 3645 过/31 红/2 跳；31 红全在已知集合 | 含于 5m04s | 304.0s |
+| 语言树 `cargo t` 固定组门（9 组，`d7f5d81ef`） | 见下一条收据（本轮末启动） | — | — |
+| auto-shell `cargo test -p ash --test ace_script` | 22/22 | 与下两行共享一次构建 ~45s | 4.7s |
+| auto-shell `cargo test -p ash --test ace_repl` | 5/5 | 同上 | 19.6s |
+| auto-shell `cargo test -p ash --test examples_av`（新，37 例） | 37/37，每例 <0.4s | 同上 | 2.4s |
+| auto-shell `cargo test -p auto-shell` | 759 过/1 红（`test_auto_expression_execution`，084 归档收据登记的既有红） | 冷 2m56s | ~7s |
+| 36 示例 av 矩阵（两引擎各一遍，隔离空目录） | 一致 9/36（七轮：t01、a1、t06、b2…b7） | — | ~1–2m/轮 |
+| 性能基线（链①、链②可用变体，各 15 次） | 默认引擎 49.6/53.5、51.7/54.2 ms（min/中位）；`av` 147.2/157.6、150.5/205.5 ms；峰值内存与分配 NOT_RUN | — | ~1m |
+
+新增永久用例（语言侧 23 例，全部 ≤0.3s）：入口并存 7 例（T-01）；exit 不是结果值、
+文本链约束无类型形参、未知方法仍不约束（3）；混合文本实参不冲突（1）；方言文本拼接、
+普通 Auto 混合 `+` 仍不符、计算列表迭代（3）；元素绑定局部变量（1）；`replace`（1）；
+Dyn 列表迭代、空列表零轮、非列表陷阱、缺字段陷阱（4）；空列表由 push 推型、未约束仍拒
+（2）；范围上界为变量（1）。另 worker 回归 1 例（`ace-av`，受控变异即红）、scalar 面对照
+2 例（`ace-core`）。auto-shell 新增 37 例矩阵用例（受控变异即红）。
+
 
 stage: new | PLAN-1182 | r2 | 2026-12-02 | outcome: pass（修订后可开工；非实现/认证 PASS）| 修订：动态类型取一等 `Dyn`＋显式脚本 profile、取消"任一调用点传 Dyn 即推 Dyn"；四类问题分开；入口定为独立脚本入口 DefId；AC-04 改"不产生自身副作用"；T-03 交付＝语义矩阵＋真实链路＋性能基线；实施树自 `0660ba2037` 建立以承接 984 切片，固定组门并入 T-09 | 任务 9→10（AC 8→9），全部未执行 | 性能表为源码对比，无 1182 实测 | next: work（T-01；用户已示"修订后开工"）
 
@@ -344,3 +445,15 @@ stage: new | PLAN-1182 | r1 | 2026-12-02 | outcome: pass（规划可执行合同
    `Str.replace`（需在标准库五个执行端新增）。
 5. **性能门**：首轮基线只有墙钟（`av` 约为默认引擎的 3–4 倍，含编译）；峰值内存与分配
    未测。是否立门待有可分离的冷/热测量后再定。
+6. **映射的元组迭代（7 例）**：`for (k, v) in map { … }` 需要新的语法与降级（现有
+   `__std_HashMap` 只是嫁接的记录，无可迭代面）。且旧 VM 的映射迭代序是哈希序（实测：
+   插入 b、a、c 后迭代得 a、c、b，非插入序），输出不可能逐字一致。可选：(a) 实现该
+   特性，迭代序按插入序，并把"映射迭代序"列入具名差异清单；(b) 脚本改写为对 keys
+   列表迭代；(c) 不支持。
+7. **`Str.find` 的返回**：旧 VM 返回整数（未找到为 -1）；标准库 `find` 返回 `?int`
+   （可选）。`bump-version` 把它直接用在 `< 0` 上。可选：(a) 方言下 `find` 返回整数；
+   (b) 保持可选并要求脚本处理。
+8. **文本的大小比较**：`"a" <= "b"`（`synctree`）旧 VM 支持，ACE 未实现。是否实现。
+9. **对无结果值调用方法**（bigfiles、buildtest、git-batch）：脚本对"不返回值的函数的
+   结果"调 `.str()`/`.to_int()`，旧 VM 得到的是 `None` 的文本或出错。这是脚本自身的
+   边界写法——保持拒绝，还是赋予确定的语义。

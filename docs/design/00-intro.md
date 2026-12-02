@@ -135,6 +135,7 @@ plans 记录过程并在收尾时经 `/auto-plan:merge` 把知识沉淀回 specs
 | 67 | [AC-HOST 服务面](67-ac-host-service-face.md) | 状态根车道的宿主服务分两层：模块内值服务（`json.*` → 集合运行时 `mn_json_*`）与宿主态服务（`back.api` Http、部件 action → 受控回调表，与 await 桥合并设计） | 2026-12-01 设计 r2（r1 评审 `needs_revision` 后修订）；**A 层已落地**（PLAN-1097 T-03c，与 AV 逐字节一致）；B 层另立计划、独立评审 |
 | 68 | [AC 原生语义面加法决策](68-ac-native-scheduler-and-unwind.md) | 语言调度路由（lane 表 + 宽整数 tag）、错误展开（失败值 + 显式分支，无 landing pad）与剩余指令族的取舍、分母冻结与具名边界 | 2026-11-30，PLAN-1170 T-01 决策记录；承接 Design 64 与 1163 冻结的 359 条具名缺口 |
 | 69 | [AGE 对象值域与递归记录承载](69-age-object-value-domain-and-recursive-records.md) | 对象字面量值域的 `Object(Dyn)` 单元素型限制、`DynType` 有限物化树与递归记录的三条候选路线 | 2026-12-01，PLAN-1097 D-1097-26 定位；草案 r1 待评审 |
+| 70 | [Auto Plugin Engine（APE）](70-auto-plugin-engine.md) · [交付路线](strategy/ape-delivery-roadmap.md) | Auto/Atom 声明、Host 扩展点、ABC 准入与按代发布；AutoEdit 高亮包首期 | 2026-12-02，设计 r1 待审；[PLAN-1183](../plans/1183-ape-autoedit-syntax.md) |
 
 专题设计：[ACE原生平台I/O：Windows/Linux无libc基础库](stdlib/native-platform-io.md)——Draft 0.7（2026-11-16）；Zig/Go固定源码、Windows DLL装载/按需加载、直接syscall及Auto算法分层；1039–1043已交，Linux后续分支先实现不测试，1061隔离入口、1063待环境完善后验证。
 
