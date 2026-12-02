@@ -1,16 +1,17 @@
 ---
 plan_id: PLAN-1183
-status: execution_done
+status: archived
+completion_kind: delivered
 feature_name: APE 首期与 AutoEdit 语言高亮包
 author: [Codex]
 created_at: 2026-12-02
 updated_at: 2026-12-02
 plan_revision: 1
-current_step: 6
+current_step: 8
 total_steps: 8
 supersedes_spec_components: []
 new_spec_components: [docs/specs/ace-migration/ape-host.md]
-touched_goals: []
+touched_goals: [GOAL-002]
 affects: [ace-migration, auto-ui, auto-edit]
 ---
 
@@ -18,7 +19,7 @@ affects: [ace-migration, auto-ui, auto-edit]
 
 ## 0. 变更摘要
 
-交付 [Design 70](../design/70-auto-plugin-engine.md) 的首个纵向切片。A 阶段在独立 AutoEdit 的真实编辑区用本地 TOML 资源包走通安装、按需加载、更新失败保旧、主动回滚和卸载。A 阶段验收通过后，B 阶段用同一个 `editor.syntax/v1` 接入 Auto 源码及独立 ABC 发行包。
+交付 [Design 70](../../design/70-auto-plugin-engine.md) 的首个纵向切片。A 阶段在独立 AutoEdit 的真实编辑区用本地 TOML 资源包走通安装、按需加载、更新失败保旧、主动回滚和卸载。A 阶段验收通过后，B 阶段用同一个 `editor.syntax/v1` 接入 Auto 源码及独立 ABC 发行包。
 
 ## 1. 目标
 
@@ -36,10 +37,10 @@ Auto 静态声明、Atom 数据、Rust 宿主管理、ACE 包前门与 AV/ABC、
 
 | 基线 | 已核事实与执行入口 |
 |---|---|
-| auto-lang `adcd3b77f` | [总览](../specs/overview.md)、[模块包](../specs/ace-migration/m2-modules.md)、[宿主授权与异步端口](../specs/ace-migration/m2-host.md)。[ABC 校验器](../../experimental/ace/crates/av-core/src/abc_verify.rs)要求 owner/profile 匹配及闭包准入；[常驻运行器](../../experimental/ace/crates/av/src/resident.rs)有旧代引用。两者都需补插件级装配与管理。 |
-| auto-ui `e9d4212a3` | [原生高亮](../../../auto-ui/crates/auto-ui-runtime/src/ui/code_editor/core/highlight.rs)有整套 syntax 默认加载及进程期缓存。[Tree-sitter 路由](../../../auto-ui/crates/auto-ui-runtime/src/ui/code_editor/core/treesitter.rs)有静态配置。需沿可编辑控件的实际绘制路径验收，单独调用只读高亮函数不足以覆盖产品。 |
-| auto-edit `b19029736` | [产品入口](../../../auto-edit/specs/auto-edit/src/front/app.at)读 `.store.lang_active`；[SyncByteMeta](../../../auto-edit/specs/auto-edit/src/front/editor_store.at)普通页取 auto，大文件取 plain。需要补后缀匹配及文档身份绑定。[产品运行配置](../../../auto-edit/specs/auto-edit/pac.at)与[真窗测试](../../../auto-edit/specs/auto-edit/tests/desktop_mcp.py)是消费入口。041 demo 可辅助定位。 |
-| 历史约束 | [供⑭ §9](../../../auto-edit/docs/upstream/2026-09-m4-perf-unblock-supply.md)提出按需下载、签名和离线回退，本计划交付本地生命周期。远程分发和体积目标继续由其原里程碑跟踪。 |
+| auto-lang `adcd3b77f` | [总览](../../specs/overview.md)、[模块包](../../specs/ace-migration/m2-modules.md)、[宿主授权与异步端口](../../specs/ace-migration/m2-host.md)。[ABC 校验器](../../../experimental/ace/crates/av-core/src/abc_verify.rs)要求 owner/profile 匹配及闭包准入；[常驻运行器](../../../experimental/ace/crates/av/src/resident.rs)有旧代引用。两者都需补插件级装配与管理。 |
+| auto-ui `e9d4212a3` | [原生高亮](../../../../auto-ui/crates/auto-ui-runtime/src/ui/code_editor/core/highlight.rs)有整套 syntax 默认加载及进程期缓存。[Tree-sitter 路由](../../../../auto-ui/crates/auto-ui-runtime/src/ui/code_editor/core/treesitter.rs)有静态配置。需沿可编辑控件的实际绘制路径验收，单独调用只读高亮函数不足以覆盖产品。 |
+| auto-edit `b19029736` | [产品入口](../../../../auto-edit/specs/auto-edit/src/front/app.at)读 `.store.lang_active`；[SyncByteMeta](../../../../auto-edit/specs/auto-edit/src/front/editor_store.at)普通页取 auto，大文件取 plain。需要补后缀匹配及文档身份绑定。[产品运行配置](../../../../auto-edit/specs/auto-edit/pac.at)与[真窗测试](../../../../auto-edit/specs/auto-edit/tests/desktop_mcp.py)是消费入口。041 demo 可辅助定位。 |
+| 历史约束 | [供⑭ §9](../../../../auto-edit/docs/upstream/2026-09-m4-perf-unblock-supply.md)提出按需下载、签名和离线回退，本计划交付本地生命周期。远程分发和体积目标继续由其原里程碑跟踪。 |
 
 用户授权架构文档与首期建计划，并指定 A→B 顺序。2026-12-02 已确认实施。预计使用 `D:/autostack/.wt/lang-1183/{auto-lang,auto-ui,auto-edit}` 各仓独立 worktree、分支 `plan-1183-dev`，按仓基线补齐实际必需的同组依赖。开工登记 `D:/autostack/plan-artifacts/plan-1183/`。主检出只维护计划簿记。
 
@@ -73,7 +74,7 @@ Auto 静态声明、Atom 数据、Rust 宿主管理、ACE 包前门与 AV/ABC、
 | V-06 / AC-05 | 真窗分别安装仅源码与仅 ABC 包。相同样本包含 Unicode、空文档和编辑后文本，如 `é = true` 的 true 应在 UTF-8 字节 [5,9) | 两包共用同一扩展点，各自命中真实导出，token 与手写类别、边界全等且绘制可见。ABC 包无源、无编译缓存，前端编译次数为 0；更改函数逻辑后两路按预期变色。 |
 | V-07 / AC-06 | 代码包含未授权导入、无效 ABC、越界 token、超预算执行；共用校验器检查坏结果 | 对应阶段具名拒绝，未授权调用数为 0，旧结果或基础显示仍可用；坏候选不能取代可用版，UI 继续接收编辑。 |
 
-产品命令取 [pac.at](../../../auto-edit/specs/auto-edit/pac.at) 的 `auto run -r vm`（产品目录）；从同组构建并确认实际 runtime 身份。以现有 desktop_mcp 驱动真实动作，加命名的 APE 专项用例。T-01 登记可重复的构建、安装与探针命令，验收记录应含每项观察、退出码及提交。AutoLang 已核 `cargo t --list`，冻结验证候选为 `cargo t ace-av ace-source` 加新增 APE 实现所在组；若变更 Atom 解析或 artifact 层，分别加入 `auto-atom` 或 `ace-artifacts`。AutoUI/AutoEdit 各跑实际修改模块及真窗集成。Windows 排除 Linux/WSL 腿，时间与数量分列。独立 review 在同组冻结提交复核，merge 核冻结组并集及各仓基面。
+产品命令取 [pac.at](../../../../auto-edit/specs/auto-edit/pac.at) 的 `auto run -r vm`（产品目录）；从同组构建并确认实际 runtime 身份。以现有 desktop_mcp 驱动真实动作，加命名的 APE 专项用例。T-01 登记可重复的构建、安装与探针命令，验收记录应含每项观察、退出码及提交。AutoLang 已核 `cargo t --list`，冻结验证候选为 `cargo t ace-av ace-source` 加新增 APE 实现所在组；若变更 Atom 解析或 artifact 层，分别加入 `auto-atom` 或 `ace-artifacts`。AutoUI/AutoEdit 各跑实际修改模块及真窗集成。Windows 排除 Linux/WSL 腿，时间与数量分列。独立 review 在同组冻结提交复核，merge 核冻结组并集及各仓基面。
 
 ## 7. 验收标准
 
@@ -110,9 +111,9 @@ Auto 静态声明、Atom 数据、Rust 宿主管理、ACE 包前门与 AV/ABC、
 - [x] T-06 完成代码路径及权限负控
   - work，依赖 T-05；在产品内运行 V-06/07，记录独立金样、调用计数、预算拒绝和 A 阶段回归，提交各仓 revision 给复审。对应 AC-05/06。
   - [✅ 已完成] 真窗 V-06/07 两条路径的越界 token、AV 超预算和后续正常输入均通过。代码准入测试拒 Host 导入及截断 ABC，原 p982_text_entry_exec 6/6。带 AV 的构建重跑资源 V-02–05，另以实际 worker 的双排队请求和迟到结果补足负控。
-- [ ] T-07 独立复审
+- [x] T-07 独立复审
   - review；按 §6 逐项审查冻结提交、负控和规范增量，记录遗漏及裁定。对应 AC-07。
-- [ ] T-08 合入、沉淀与清理
+- [x] T-08 合入、沉淀与清理
   - merge；核实际影响组，在各仓落实 SD-01–03，按 auto-lang → auto-ui → auto-edit 验证消费身份；归档并按 guard 清理 worktree 和材料。对应 AC-08。
 
 ## 9. 复审记录
@@ -147,6 +148,75 @@ stage: work · PLAN-1183 r1 · outcome: pass · next: review（T-07）。执行 
 - `D:/autostack/plan-artifacts/plan-1183/final-abc.log` SHA-256 `1770e2a680439f49d2d04da759fd401f56a76b73d0630a88186a8f52ae5a37ca`。
 
 保留首次红证据。资源阶段首跑发现 plain 大文件被首帧提前激活，加入 loaded 判定后真窗重放通过。撤销探针改用真实按键入口，替换不加入撤销的旧 IME 注入后重放通过。ACE 首次拒绝旧文本入口的列表结果，新增显式 ABI；负控初次用了解码占位 owner，后用宿主 owner 重放得到 `mir.entry-sig`。编译日志有基线 warning，续审核对改动范围。
+
+### 最终复审首轮
+
+stage: review · scope: final · outcome: needs_fix · PLAN-1183 r1。沿用原会话，从已提交补丁与实际入口重建证据，未使用独立会话。首轮绑定 auto-lang 2c07a50d18、auto-ui ce164daa、auto-edit cb1a727，原交接依赖不变。
+
+- F-1183-01 / AC-04 T-04：卸载已提交后若 Windows 文件句柄暂阻删除，幂等卸载提前返回。用排除 FILE_SHARE_DELETE 的本地句柄证实路由撤除和回收重试是两条路径。
+- F-1183-02 / AC-02 T-03：worker 只按 LF 算全局区间的行起点，而真实绘制器支持 CR/CRLF；核第二行及后继行的 UTF-8 区间。
+- 两个工作分支向当前主线重放，原两提交各自 range-diff 等价。保留其他验收用例并复查受影响的真窗。
+
+### 最终复审核验
+
+stage: review · scope: final · outcome: pass · PLAN-1183 r1 · next: merge。以实际代码、失败反例和三条产品入口重新取证。复审与修复共用会话，未另开复审会话。冻结 auto-lang `fd7f6b9caff4b9dc98779fd9c6244384ad371197`、auto-ui `bfd65657b2f615762fa9943b17e31642762c9f4f`、auto-edit `4797f0ffd52599697c2a25ea7df6a91ed976f513`。AutoUI 基面已包含 FontPicker 代码并重建，随后仅其归档文档基面前移，range-diff 等价且运行输入未变。
+
+- AC-01/06。审查 Auto 声明投影、纯索引启动、载荷路径与摘要约束、资源上限、ABC owner/profile 和入口校验、导入许可、AV 预算。复用未改动 ABI 输入的 p982 6/6；真窗两路确认越界与超预算的具名诊断及后续输入。源路径实际编译执行，独立 ABC 包源码编译 0 次。
+- AC-02/03。复跑三窗探针中的资源窗口。大文件旁路零读，两个普通 TOML 共一次激活，热更新保持正文、选择与撤销，坏更新保留 v2，重启仍为 v2，回滚为新一代 v1。
+- AC-04。两项观察均保留首次红。F-1183-01 以 Windows 不共享删除的打开句柄复现已提交卸载后的残留载荷，释放句柄后幂等重试回收成功且修订号不变（已准备精确用例 0.163 s）。F-1183-02 用混合 CR、CRLF 与多字节字符复现高亮错位；复用绘制器分行，精确用例 0.128 s。AutoUI 目标 3/3（过滤 2678，准备 222 s，执行 0.03 s），覆盖并发复用及拒绝迟到结果。真窗重复卸载、活动资源归零及继续编辑通过。
+- AC-05。分开开始 Auto 源码与 ABC 产品进程，`editor.syntax/v1` 的 UTF-8 金样、编辑后范围、切换类别与空文档一致。AutoEdit 真窗探针只调整等待大文件状态及 HTTP 写入确认的时限，保留所有断言。早期重放在合作任务并行编译时遇首帧/大文件状态超时；一次隔离重放因 fixture 写入确认的 0.5 s 超时退出，改为按写操作最多等 2 s 后三路复跑全绿。
+- AC-07。重新核查八条验收及 SD-01–03 的明确归属；未发现遗漏、擅自延后或需另列未解决事项的范围内缺陷。AutoUI 编译有基线告警，复核 APE 修改范围。AC-08 由合入阶段填写。
+
+| 真窗复跑 | 子命令测得耗时（秒，按执行顺序） | 结果 |
+|---|---|---|
+| 资源 10 项 | prepare 0.072，launch 2.935，plain 2.768，activate 4.831，update 0.613，stop 0.231，launch 3.058，rollback 0.375，uninstall 0.154，stop 0.237 | exit 0 |
+| Auto 5 项 | prepare-code 0.295，launch 4.362，code 4.995，code-negative 3.475，stop 0.251 | exit 0 |
+| ABC 5 项 | prepare-code 0.208，launch 3.324，code 3.676，code-negative 4.117，stop 0.232 | exit 0 |
+
+外置 dev UI 重建 159 s。真窗探针为同组 AutoEdit `specs/auto-edit/tests/ape_highlight.py`，各阶段独立发行与 profile，均用 `auto run -r vm` 驱动。复跑资源、Auto、ABC 原日志（`review8-{resource,source,abc}.log`）依次为 SHA-256 `b3a675e05356f790795eacbaa0d51c826a75550bd71a47ccd264ed7917e13f13`、`2e58de67daef097721a1f46c5936886c351c8d6c3f36dd2b5448bd9527cce894`、`7ad6ecd07422b56817811db1c1149bf673b2cb5589f0a036f6076c7971d67189`。
+
+### Merge 冻结验证
+
+stage: merge · gate: pass（零新增失败；保留原始整组 exit 1）· PLAN-1183 r1。选择两个 APE 入口、AV 执行器及 ACE 源码前端。使用 Windows 原生 dev/test 工具与各组原 nextest 配置，Linux/WSL 腿按仓库裁定排除，正式压力用例维持配置过滤。
+
+- 准备：`cargo t --prepare-only --debug-tools --out <scope>/merge-prepared auto-ape ace-ape ace-av ace-source`。
+- 执行：`cargo t --run-prepared <scope>/merge-prepared/prepared.json --out <scope>/merge-gate auto-ape ace-ape ace-av ace-source`。
+- 身份：固定组配置 SHA-256 `a5f4f7d130973d197508ec7595c5864ec50fba7f8dc8ebf38e79941fa7a076bb`，冻结源状态 `d8143f48df64cfeee2eb765b27a59c40fa7275ff55cd33ecc49f123e457f4b3e`，准备清单 SHA-256 `a53d552035c1af792a3205a742cbeafc15a341d17b99523b05082b7a2e3d5eee`，结果回执 SHA-256 `58bbe428df79f5c41b2f13278a1eb605dcdbbe8543ccbb57e7d5f06491f2af19`。
+- 准备外层 563.573 s（含调用工具准备），执行外层 251.950 s（含发现、执行和回收，原始 exit 1）。准备排队等共享编译时段空闲，最终启动前一轮等待 157.492 s。
+
+| 固定组 | 列出 | 实际 | 通过 | 首跑失败 | 原条件排除 | 归档准备（s） | 发现（s） | 执行含清理（s） |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| auto-ape | 5 | 5 | 5 | 0 | 0 | 2.181 | 1.098 | 1.555 |
+| ace-ape | 7 | 7 | 7 | 0 | 0 | 3.380 | 0.892 | 0.604 |
+| ace-av | 2127 | 2093 | 2068 | 25 | 34 | 106.702 | 2.842 | 232.881 |
+| ace-source | 1238 | 1237 | 1233 | 4 | 1 | 63.305 | 0.666 | 11.207 |
+
+整组首跑 29 条失败保留原终态，逐名和原诊断对账。ACE AV 3 条现存基线为 p1100/p1101 原方言诊断及 p107 chart 列表形状，见 PLAN-1180、PLAN-1102 和 D-1097-19。ACE Source 4 条为包路径诊断、列表默认类型、未定型标量及 Closures 冻结语法签，见 D-1156-03、PLAN-1172 与 PLAN-1102。同名基线继续计为失败。失败均已执行，严格进程计量无残留。
+
+ACE AV 余下 22 条以同一源码复跑 22/22。用 `cargo t ace-av ace-python --prepare-only --debug-tools` 准备外部 provider（准备 72.083 s），保留原 AV 配置与断言；`ace-python` 仅供准备。原 20 条外部 provider 缺件在绑定 C/Python 准备件后通过，原 2 条 `ExecutionWall`（ZIP 与 spawn，D-1037-02 和 D-1139-PARALLEL-SPAWN-WALL）在单线程重放通过。发现 2.508 s，执行及回收 10.853 s，外层 13.391 s，原始 exit 0，结果 SHA-256 `2dbf66681b11ba34018674e01f0bd6fe2df8d7a33cc58ce8f3c6c8e6fa74c1a7`。按冻结门禁的已知基线差分判断为零新增失败。
+
+AutoUI 目标单测和 AutoEdit 真窗证据按最终复审记录复用，单独核对绑定的代码、依赖和输入。三个仓库保留各自原有开发分支外的未提交改动；AutoUI 主检出未暂存锁表的变动逐包核对为交付锁表已含的四项，恢复前的文件 SHA-256 `ecd6a5d6578b45d0be54ea550f3861c90a7c9e369ca4ef90777ffedd021c86be`。
+
+最终快进前同步新基面。auto-lang fd7f6b9caff4b9dc98779fd9c6244384ad371197 → 2437499d081e6e7c26db300a4d619ec571285ef9（基面 81dd7e1c92bc5c436ff74f2f3eca8819cd7c06e6）；auto-ui bfd65657b2f615762fa9943b17e31642762c9f4f → 7fe963e54c604c91ef573edfcc35e386f9436263（基面 2b038e6f777a98e84d4c33f61dd916a2deb08cff）。两仓逐补丁 range-diff 全等，整树差异只含 AutoLang 的 PLAN-1103 文档与 AutoUI 的独立 AutoGraphics driver workspace。后者使用自己的 Cargo 锁和 SDK 快照，未进入 AutoUI 根 workspace、APE 编译链或 AutoEdit 真窗输入；AutoEdit 候选提交不变。冻结证据按上述输入对账复用。
+
+合入后从 AutoLang 默认检出调用已验证同源的 dev 管理工具读取独立空目录，status exit 0、catalog revision 0。随后核验三仓默认分支与 canonical Spec 字节。
+
+### Merge 交付与归档
+
+stage: merge · PLAN-1183 r1 · completion_kind: delivered。三仓按依赖顺序快进，已验证默认分支、canonical spec 与复审交付树一致。归档后进行工作树及证据清理，T-08 暂留待办。
+
+- auto-lang `2437499d081e6e7c26db300a4d619ec571285ef9` · `docs/specs/ace-migration/ape-host.md` SHA-256 `33eb8ffc4f7178e6c97fb596cec16d5eb2dd7ef780c65b326e8440abb67779c2`。
+- auto-ui `7fe963e54c604c91ef573edfcc35e386f9436263` · `docs/specs/runtime/ace-package-widgets.md` SHA-256 `c2a5ed216f10486e801cb866934f41daea3a5057f682dc3a8ea4f13447cca129`。
+- auto-edit `4797f0ffd52599697c2a25ea7df6a91ed976f513` · `docs/specs/modules/editor-store.md` SHA-256 `aece09a70bd6925cf9c007526a4d91048532c22da8ce01d74c7f31e940ba6a36`。
+
+### Merge 清理
+
+stage: merge · outcome: pass · checkpoint: cleaned · 2026-12-02T14:21:51+08:00。当前归档正文、八个任务、导航链接与三份正在生效的规范均已回查。
+
+- `D:/autostack/.wt/lang-1183/` 内 6 个检出在各仓核对工作树登记、提交可达和干净状态，逐一通过 `wt-guard.ps1` 后移除；该组及三个已合入的 `plan-1183-dev` 分支已删除。检出树计量合计 20356833942 B（含正常构建缓存与检出文件）。
+- `D:/autostack/plan-artifacts/plan-1183/` 是本计划的探针、隔离 profile、插件样本、临时目录、外置编译缓存、固定组归档及日志所有权范围。复核产物路径只落在该目录或计划工作树；未发现外部散落或具名保留。折叠证据后 guard 清洁，经 Windows 回收站移除 61437 个文件 / 32848143706 B，核原目录已不存在。
+- 批量门禁按 PLAN-898 检查上次收据 `b267cf959bb5075cb48fb4fe000b0c276f93ae07`（覆盖 PLAN-1180）以来的交付。PLAN-1183 不新增整十编号或完整路线里程碑，本轮固定组并集为本计划合入门禁。
+- 合入使用本地默认分支。PATH 上的 Auto 仍解析至 2026-11-19 12:27（UTC+08:00）的既有 AutoMan dev 工具，产品发行及运行中的安装件沿用部署流程。
 
 ## 10. 待澄清事项
 

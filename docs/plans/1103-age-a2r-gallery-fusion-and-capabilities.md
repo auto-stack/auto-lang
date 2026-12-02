@@ -121,7 +121,7 @@ G04 2d/3d editor-projects 共 14 变体；证据见 §9。
 ## 8. 执行步骤
 
 - [x] **T-01｜work｜冻结输入和验收行（AC-01）**。核 §5 依赖、§6 命名入口和原分母，记录实际消费版本与运行方式。[✅ 2026-12-02：age-examples `ae5a3682` 的 G01–G04 14 静态变体、scene/closure 哈希与 `autographics-authoring --a2r-modules/--a2r-load` 入口见 §9；动态/Showcase/cap 行定位到 T-02 剩余面]
-- [▶] **T-02｜work｜接通正式入口（AC-02）**。在 §2 所列项目复用现有宿主、资源与执行链，必要的共享改动归实际 provider，保独立预期和错误语义。[2026-12-02：静态 Gallery A2R 宿主已交；G05–G11 的 29 个动态变体已以 A2R Play 实跑；G12 audio/hud 4 变体与 Showcase、四 cap 未交（D-1103-01..03）]
+- [▶] **T-02｜work｜接通正式入口（AC-02）**。在 §2 所列项目复用现有宿主、资源与执行链，必要的共享改动归实际 provider，保独立预期和错误语义。[2026-12-02：静态 Gallery A2R 宿主已交；33 个动态变体全部以 A2R Play 实跑；余逐变体 626 oracle 重放、Showcase、四 cap（D-1103-05/02/03）]
 - [▶] **T-03｜work｜跑实际行为与负控（AC-02）**。执行 §6 原入口和适用固定组，冻结目标、产物、原行为、失败与恢复证据。[2026-12-02：14/14 静态变体 A2R/AV 运行 exit 0，13/14 窗口 PNG 相等、14/14 two/three 捕获相等；stale/tampered/missing/wrong-product 负控见 §9；动态 G05/2d 已实跑；其余动态/Showcase/cap 未运行]
 - [▶] **T-04｜review｜独立复审（AC-03）**。逐行核原分母、身份、运行路径与负控，发现问题复验后再签。[2026-12-02：阶段复审 pass（静态相位）；fresh 子代理因账户配额未完成，记录同会话分阶段复核限制；完整 AC-03 待 T-02/T-03 剩余面]
 - [ ] **T-05｜merge｜正式交付（AC-04）**。合入、沉淀、发布具名收据，归档及清理。[2026-12-02：仅相位落主，未归档]
@@ -258,8 +258,10 @@ code_commit: auto-lang `5caff9b60e` / AutoUI `3a386a95` | task_ids: T-02/T-03 �
   --frames 3 --report`：**29/33** 报告 `behavior_backend=a2r`、`state=Running`、`accepted=1`、
   `error=null`。覆盖 G05 2d/3d 各三变体、G06 layout-a/b、G07 layout-a/b、G08 2d/3d、G09
   atlas/character、G10 textures/animation、G11 2d/3d。矩阵 `dynamic-matrix.json` SHA256 `1e74e40a…`。
-- **G12 audio/hud 4 变体**构建阻断：产品目录缺 `assets/4444…ttf`（在 platformer generated assets）
-  与 G12 音频闭包；属资产闭包定位，不是 A2R 语言/宿主缺陷。保留 D-1103-01 的这四行。
+- **G12 audio/hud 4 变体**已闭：A2R collections lowering 的嵌套 list 排他 place 修复后，
+  `List<List<int>>` 的 `push`/下标写与 `_ag_*` 模块全局基址可发射；补齐 `assets/4444…ttf` 后四变体
+  `behavior_backend=a2r`、Running、accepted=1。动态矩阵现为 **33/33**（`dynamic-matrix.json`
+  SHA256 `bc062f23…`）。
 - 逐变体 receipt 的 626 条 oracle 尚未逐条重放；G05/2d 三变体的 39 条已按 §9 上一记录用
   CPU f32 oracle、真实 GPU 像素、Play 生命周期与负控断言覆盖。
 

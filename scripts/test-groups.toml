@@ -233,6 +233,28 @@ domain = "legacy"
 all = true
 
 [[group]]
+name = "auto-ape"
+title = "Cargo包 auto-ape"
+runner = "nextest"
+workspace = "."
+args = ["-p", "auto-ape", "--tests", "--lib"]
+expression = "all()"
+tools = []
+domain = "legacy"
+all = true
+
+[[group]]
+name = "ace-ape"
+title = "APE Auto 源码和 ABC 受检入口"
+runner = "nextest"
+workspace = "."
+args = ["-p", "auto-ape", "--features", "av", "--tests", "--lib"]
+expression = "all()"
+tools = []
+domain = "legacy"
+all = true
+
+[[group]]
 name = "auto-atom"
 title = "Cargo包 auto-atom"
 runner = "nextest"

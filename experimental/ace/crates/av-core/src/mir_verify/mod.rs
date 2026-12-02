@@ -917,6 +917,7 @@ impl<'a, 'r> Verifier<'a, 'r> {
                 || (self.is_dynamic && c == crate::contract::SHARED_COLLECTION_ARGS_CAPABILITY)
                 || (self.accepts_language_values() && c == crate::contract::LANGUAGE_VALUES_CAPABILITY)
                 || (self.is_closures && c == crate::contract::GLOBAL_TAKE_CAPABILITY)
+                || (self.is_closures && c == crate::contract::TEXT_I32_LIST_ENTRY_CAPABILITY)
                 || ((self.is_closures || (self.is_dynamic && self.module.shares_collection_arguments()))
                     && c == crate::contract::TEXT_SCAN_CAPABILITY)
                 || (self.accepts_language_values() && c == crate::contract::TEXT_CASE_CAPABILITY)
@@ -1259,7 +1260,18 @@ impl<'a, 'r> Verifier<'a, 'r> {
                         )
                     })
                     && self.module.type_shape(entry_sig.result).is_some();
-                if !scalar_ok && !checked_text_entry {
+                let requests_i32_list = self.module.capabilities.iter()
+                    .any(|cap| cap == crate::contract::TEXT_I32_LIST_ENTRY_CAPABILITY);
+                let checked_text_list_entry = requests_i32_list
+                    && self.module.has_text_entry_capability()
+                    && matches!(entry_sig.params.as_slice(), [param]
+                        if self.module.types.get(*param as usize) == Some(&MirType::StrView))
+                    && matches!(self.module.types.get(entry_sig.result as usize),
+                        Some(MirType::List(list))
+                            if self.module.types.get(list.elem as usize) == Some(&MirType::I32));
+                if (requests_i32_list && !checked_text_list_entry)
+                    || (!scalar_ok && !checked_text_entry && !checked_text_list_entry)
+                {
                     return Err(MirVerifyError::inv(
                         "mir.entry-sig",
                         "collections/closures-family module entry params/result must be scalar"

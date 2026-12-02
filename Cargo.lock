@@ -596,6 +596,23 @@ name = "auto-ace-session"
 version = "0.1.0"
 
 [[package]]
+name = "auto-ape"
+version = "0.1.0"
+dependencies = [
+ "ace-av-core",
+ "ace-core",
+ "ace-lowering",
+ "ace-source-query",
+ "auto-atom",
+ "auto-val",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "auto-api-gen"
 version = "0.1.0"
 dependencies = [
