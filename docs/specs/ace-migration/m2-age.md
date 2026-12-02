@@ -504,7 +504,12 @@ geometry/generation+budget），main/alt walk 在约 tick 108 首次事件交付
 walk 中 `_ag_tick` 返回 -1。阻塞点为 `ag_event_*` + `ag_object_spawn/despawn` +
 `ag_trigger_bind` 的 trigger/collection 事件路径（D-1103-07），G11 四变体不计入完成。
 
+**G12 audio/hud（接入但阻塞，2026-12-02）**：audio main/main-alt 与 hud main/alt 均从 dyn
+产品在 A2R Play 启动并渲染（PNG 7043/11737 bytes）；audio packet/PCM 与 hud glyph 测试已写，
+但 walk 首次 collection 事件即 `_ag_tick` 返回 -1（audio source 42456729…、hud `_ag_trg_b4`），
+与 G11 同根（D-1103-07），两测试 ignored，四变体不计入完成。
+
 **具名未交**：混合 Showcase、MAP/ASSET/PBR/CLIP；33 个动态变体的逐变体原 626 条 receipt oracle
-已完成 25/33（G05–G10，G10 余 D-1103-06 的 fourclips/callback）；G11 因事件/集合宿主
-阻塞（D-1103-07）不计入，G12 4 个变体尚未逐条重放。`D-1103-01/02/03/06/07` 保持 OPEN，
+已完成 25/33（G05–G10，G10 余 D-1103-06 的 fourclips/callback）；G11/G12 共 8 个变体被
+首次 trigger/collection 事件交付阻塞（D-1103-07）。`D-1103-01/02/03/06/07` 保持 OPEN，
 本条目不是完整动态 Gallery 交付。
