@@ -349,6 +349,23 @@ fn p1182_for_in_over_a_computed_list() {
     );
 }
 
+/// An element of a list of owned text bound to a local — by a declaration
+/// and by an assignment — is an ordinary value in the script dialect.
+#[test]
+fn p1182_element_bound_to_a_local_is_a_value() {
+    let report = run_with_host(
+        concat!(
+            "var parts = (system(\"echo a\") + \" \" + system(\"echo b\")).split(\" \")\n",
+            "var user = parts[0]\n",
+            "print(user)\n",
+            "user = parts[1]\n",
+            "print(user + \"!\")\n",
+        ),
+        &mut EchoHost,
+    );
+    assert_eq!(stdout_of(&report), "a\nb!\n", "{:?}", report.outcome);
+}
+
 /// Ordinary Auto source — compiled without the dialect capability — keeps
 /// its rule: a mixed text/number `+` is a type mismatch. The same source
 /// with the capability compiles.

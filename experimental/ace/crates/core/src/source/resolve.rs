@@ -13993,6 +13993,19 @@ impl<'a, 's> FnResolver<'a, 's> {
         Self::clone_text_element(value)
     }
 
+    /// PLAN-1182 (script dialect): a whole element of owned text is a view
+    /// the binder otherwise refuses to materialize; a shell script uses it
+    /// as an ordinary value, so copy it. Outside the dialect — or for
+    /// anything that is not text — the value is returned untouched and the
+    /// view-escape rule applies.
+    fn copy_script_text_view(&self, value: ResolvedExpr) -> ResolvedExpr {
+        if self.coll.script_dialect && value.vt.is_text() && Self::is_whole_elem_view(&value) {
+            Self::clone_owned_text(value)
+        } else {
+            value
+        }
+    }
+
     fn reject_elem_view_use(&mut self, e: &ResolvedExpr, what: &str) {
         if Self::is_whole_elem_view(e) {
             self.bind_err(
@@ -17985,6 +17998,9 @@ impl<'a, 's> FnResolver<'a, 's> {
                             },
                         };
                     }
+                    // PLAN-1182 (script dialect): an element of owned text
+                    // bound to a local is copied — `var user = parts[0]`.
+                    value = self.copy_script_text_view(value);
                     self.reject_elem_view_use(&value, "the bound value");
                     // PLAN-117（round-32 ②）：AGE 执行面上注解 `str` 而初值
                     // 已是 owned `Str` 的局部——注解随值提升（借用 str 在这
@@ -18151,6 +18167,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                     }
                     // PLAN-962: storing a whole-element view into a local
                     // is a view escape (the alias must not materialize).
+                    value = self.copy_script_text_view(value);
                     self.reject_elem_view_use(&value, "the assigned value");
                     // PLAN-1146: a list or owned text read out of a synthesized
                     // read-only slot (state snapshot, widget input parameter)
