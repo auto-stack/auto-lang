@@ -3947,7 +3947,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 self.coll_temp_plain(id, "i32".into(), call, out)
             }
             hir::ExprKind::ListPush { list, value } => {
-                let l = self.place_ref(list, true, out)?;
+                let l = self.place_mut_chain(list, out)?;
                 let v = self.owned_or_plain_child(value, out)?;
                 out.push(RStmt::EvalExpr {
                     expr: self.wrap_consume(
@@ -3963,7 +3963,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 Ok(RExpr::UnitExpr)
             }
             hir::ExprKind::ListInsert { list, index, value } => {
-                let l = self.place_ref(list, true, out)?;
+                let l = self.place_mut_chain(list, out)?;
                 let i = self.expr(index, out)?;
                 let v = self.owned_or_plain_child(value, out)?;
                 out.push(RStmt::EvalExpr {
@@ -4071,7 +4071,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 }
             }
             hir::ExprKind::ListRemove { list, index } => {
-                let l = self.place_ref(list, true, out)?;
+                let l = self.place_mut_chain(list, out)?;
                 let i = self.expr(index, out)?;
                 let ty = self.view.resolve_use_ty(e.ty)?;
                 let call = RExpr::CollCall {
@@ -4082,7 +4082,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 self.coll_temp(id, rust_ty_str(self.view, ty), call, out)
             }
             hir::ExprKind::ListClear { list } => {
-                let l = self.place_ref(list, true, out)?;
+                let l = self.place_mut_chain(list, out)?;
                 out.push(RStmt::EvalExpr {
                     expr: RExpr::CollCall {
                         func: "a2x_coll_list_clear".into(),
