@@ -368,3 +368,40 @@ Windows x64 的 AC 交付消费 [UI-W2-AC](../../plans/archive/1097-ace-ac-autou
 生成世界的调用帧绑定到原入口的标量载体与签名。读帧经递归效果核验。效果型标量输出先完成根状态和集合事务再复制。HUD 的整数行留在机器状态内，通过受检查询读回。静态根包通过 `ac.mod/1` 和逐资产回执验证同一闭包，发布器校验 DLL、机器回执、入口和素材清单。发布锁同时校验运行器和被选中的原变体，冷启动用仓外包内模块和经锁绑定的 Windows 运行器。
 
 原上游具名 HOLD 保留 `AG018 D-02` 编辑器真实 OS、`AG021 D-02` 混合场景真实 SendInput/焦点/DPI 和 `AutoUI/034 HOLD①` 三个共享贴图离屏像素。真实系统输入与可出像素设备复验分别由原 owner 接续。原公开行为、GPU、音频取证、格式和负控见 [PLAN-1102 §9](../../plans/archive/1102-age-ac-gallery-fusion-and-capabilities.md)。
+
+## 17. Gallery 静态 A2R 与公共 AGE 宿主桥（PLAN-1103）
+
+Windows x64。A2R 侧执行入口为 AutoUI `autographics-authoring` 的 `--a2r-modules <dir>`（构建）与
+`--a2r-load <dir>`（预编译）；入口/变体由 `--ac-entry` 指定。此面复用 §16 的静态工程 binder、
+资源准入与图形宿主 GPU 路径，只替换业务执行者（机器码 → 生成 Rust）。
+
+**生成面。** 受检包经 `compile_age_package_event_program`（`PACKAGES_CAPABILITY` + profile 能力 +
+`ac.source.generated-world/1`）后由 `ace-a2x-rust` 装配为 `a2r.mod/1` cdylib。模块面在本计划扩展：
+
+- `a2r.init.v1` 先按 checked `globals.init_fns` 顺序执行包资源初始化，再执行事件 init（与 AC 状态根的
+  init 顺序同源；此前 UI 组件面只有事件 init）。
+- `a2r.scene.<ord>.v1` 导出受检 `EventSceneValue`：f32 返回 IEEE bits（`i64`），bool 0/1，文本走
+  `(out, cap)` 复制；宿主按 receipt 的 row/attr/axis 读取。材质 RGBA、层级平移/可见性与编辑器
+  position/scale/rgba 都经此读回。
+- `acmod.host.bind.v1`（别名 `a2r.host.bind.v1`）注入 A2R host table；生成代码按符号 resolve 服务 id，
+  经与 AC 相同的 `HostTable.call` 派发。`age.model3d.glb.v1` 返回原 GLB 内容身份（SHA-256+字节长），
+  宿主仍由原 `AssetHost` 准入并渲染。
+- AGE 资源构造器在生成代码内为 nominal record 值（`material2d.color`、`mesh2d.quad/circle`、
+  `frame2d.at`）；`mesh2d.circle` 的直径填 `(w,h)` 两字段。`model3d.glb` 是 host-identity 调用。
+
+**已验范围。** G01–G04 的 14 个静态变体：G01 5 个（main/v-color/v-order/v-position/v-visible）、
+G02 main、G03 2d 与 3d 各 3 个（main/v-hidden/v-parent）、G04 2d/3d editor-projects。每变体由真
+`rustc` 生成 cdylib，真实 Windows 窗口 5 帧；A2R 与 AV 的 `two`/`three` 离屏捕获 SHA-256 全部相等；
+窗口 PNG 13/14 相等，G04/3d 仅 59 个 UI 文本像素不同（离屏捕获相等，归 UI 字形/时序，不作场景差异）。
+逐变体模块 SHA、命令与证据见 [PLAN-1103 §9](../../plans/1103-age-a2r-gallery-fusion-and-capabilities.md)。
+
+**负控。** 改 closure 任一单元 → `a2r.module.mismatch: unit ... was built from another source`，exit 1；
+篡改模块 DLL 1 字节 → `module bytes differ`，exit 1；缺模块目录 → exit 1；恢复原字节 → exit 0。
+报告必须带 `ac_material_project`/`ac_hierarchy_project`/`ac_editor_project`/`ac_model_project` 的
+`module_sha256` 才计 A2R；纯 AV 运行无该身份，不充 A2R。emit-only 未被运行、解释回退或仅 AV 渲染均
+不满足上述身份门。
+
+**具名未交。** G05–G12 动态 Gallery（需 generated-world A2R Play 车道与 A2R graphics service 表）、
+混合 Showcase（需 A2R 混合区域宿主）、MAP/ASSET/PBR/CLIP（需 A2R graphics service 车道）。
+对应 `D-1103-01/02/03`，owner 与关闭条件见债务表。本交付是 `IF-AGE-GFX-A2R/Gallery-Static`，
+**不得读作完整 `IF-AGE-GFX-A2R/Gallery`**。
