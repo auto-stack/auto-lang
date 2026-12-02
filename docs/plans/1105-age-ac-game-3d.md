@@ -299,6 +299,8 @@ Windows 原生 AC 跑同源 G3 完整游戏，交 G3 的 IF-AGE-GFX-AC/<cap> 和
 
 **④ 验证**：`acmod_plan1105_package` **5/5**（0.66–0.95s）；T-02 的 `acmod_plan1105_game3d` **18/18**（组件面通道零回归）；`ace-core` 三个派生单测 **3/3**。`rustfmt --check` exit 0（仅格式化新测试文件；两次尝试中 rustfmt 曾把两个 core 文件的大量无关代码重排，已整体回退后**只重放本计划的 3 处语义编辑**，最终 diff 为 5 文件 +773/−20，无格式化夹带）。**基面既有红（与本批无关，已核）**：`acmod_package_lane` 5 红（缺 `ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB` / release 档 `forbidden-import: ExitProcess`，**在 stash 掉本批改动后逐一复现**）；`ace-core --lib` 2 红（`packages_reject_private_access…`、`age_package_legacy_list_default_types…`，同样在基面复现）。
 
-**⑤ 仍未交（T-06 不解）**：宿主 typed op 全集（`input.*`/`camera3d.*`/`refs.body.*`/`clips.*`/`sfx.play`/`round.request`/`events.*`/`objects.despawn_batch`/`spawn`/`bind`）。因此「原闭包能编译并跑根状态机」≠「完整 G3 跑通」：玩家物理、相机、触发池、音频、GLB/纹理播放仍需 P-01..P-06。**这是 T-06 之后最关键的剩余事项。**
+**⑤ 自审补强（2026-12-02，`358830fceb`）**：具名选择器原用 `find`，若入口模块声明两个同名 node 会**静默取第一个**——与本阶段要消灭的缺陷同类；绑定器并不拒绝同模块重名 node，故可达。已改为「名字必须恰好解析到一个组件」：零匹配保留「declares no component named X; it declares …」，多匹配给 `declares N components named X; the root must be declared once`。永久负控 `a_duplicated_root_name_is_refused`（`ace-core` 4 个派生单测全绿）。
+
+**⑥ 仍未交（T-06 不解）**：宿主 typed op 全集（`input.*`/`camera3d.*`/`refs.body.*`/`clips.*`/`sfx.play`/`round.request`/`events.*`/`objects.despawn_batch`/`spawn`/`bind`）。因此「原闭包能编译并跑根状态机」≠「完整 G3 跑通」：玩家物理、相机、触发池、音频、GLB/纹理播放仍需 P-01..P-06。**这是 T-06 之后最关键的剩余事项。**
 
 
