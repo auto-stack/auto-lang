@@ -545,6 +545,18 @@ plan_id: PLAN-1103 | plan_revision: r2 | outcome: pass | reviewed_commit: auto-l
 - AC-03 接受的具名残余：G05/3d wrong-kind getter、11 点 trace 以 12-tick moved-target 等价覆盖、
   G10 callback high-water 为 AC VM 专有。D-1103-03 不计入本计划 PASS，PLAN-1187 续。
 
+2026-12-02 stage: merge | scope: full | outcome: archived | AC-04 receipt:
+- repo versions: auto-lang `8fa225a5dc`（merge `e44fcf22e0`+`72b8c0a8f0`）、auto-ui `837bae6d`/
+  `525a7017`、age-examples `ae5a3682`（未改）。
+- support scope: `IF-AGE-GFX-A2R/Gallery-Static` + `Gallery-Dynamic`（33/33）+ 混合 Showcase
+  A2R 518 帧；spec `docs/specs/ace-migration/m2-age.md` §17–§19。
+- named gaps accepted by AC-03: G05/3d wrong-kind getter、11 点 trace 等价、
+  G10 callback high-water AC-only；D-1103-05 closed with named gaps。
+- deferred: MAP/ASSET/PBR/CLIP 四 cap → PLAN-1187（D-1103-03；host-lane foundation 已随
+  auto-lang `da89db4ad4`/`d81d0aacd2`/`10fe3bea0b`、auto-ui `206a9b5d`/`449b635b` 落地）。
+- cleanup: `D:/autostack/plan-artifacts/plan-1103` 已删除；worktrees `.wt/lang-1103/*`
+  wt-guard clean 后移除，组目录删除；分支 `plan-1103-dev` 已删除。
+
 ## 10. 待澄清事项
 
 T-01 核实当前工具参数、适用端口和正式版本。
