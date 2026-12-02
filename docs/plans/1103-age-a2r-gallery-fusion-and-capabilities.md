@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1103
-status: executing
+status: archived
 feature_name: AGE Gallery、混合场景与扩展能力 A2R
 author: [Codex]
 created_at: 2026-11-19
@@ -124,8 +124,8 @@ AC-04 代码已合入（auto-lang `72b8c0a8f0`、auto-ui `837bae6d`），归档�
 - [x] **T-01｜work｜冻结输入和验收行（AC-01）**。核 §5 依赖、§6 命名入口和原分母，记录实际消费版本与运行方式。[✅ 2026-12-02：age-examples `ae5a3682` 的 G01–G04 14 静态变体、scene/closure 哈希与 `autographics-authoring --a2r-modules/--a2r-load` 入口见 §9；动态/Showcase/cap 行定位到 T-02 剩余面]
 - [x] **T-02｜work｜接通正式入口（AC-02）**。在 §2 所列项目复用现有宿主、资源与执行链，必要的共享改动归实际 provider，保独立预期和错误语义。[2026-12-02：静态 Gallery、33/33 动态、Showcase A2R 518 帧完成；D-1103-05/02/06/07/08 CLOSED；四 cap 拆出 PLAN-1187]
 - [x] **T-03｜work｜跑实际行为与负控（AC-02）**。执行 §6 原入口和适用固定组，冻结目标、产物、原行为、失败与恢复证据。[2026-12-02：14/14 静态变体 A2R/AV 运行 exit 0，13/14 窗口 PNG 相等、14/14 two/three 捕获相等；stale/tampered/missing/wrong-product 负控见 §9；动态 33/33 变体 A2R Play 实跑；G05–G12 共 33/33 变体完成 oracle（含具名残余）；Showcase A2R 518 帧通过；D-1103-02/05/06/07/08 CLOSED；四 cap 延后 PLAN-1187]
-- [▶] **T-04｜review｜独立复审（AC-03）**。逐行核原分母、身份、运行路径与负控，发现问题复验后再签。[2026-12-02：独立复审已执行；首轮 FAIL（T-04 独立性、D-1103-03 转让表述、spec 矛盾、预合并、D-1103-05 措辞）；修正后重审中]
-- [▶] **T-05｜merge｜正式交付（AC-04）**。合入、沉淀、发布具名收据，归档及清理。[2026-12-02：代码已合入 auto-lang `72b8c0a8f0` / auto-ui `837bae6d`；复审通过后归档]
+- [x] **T-04｜review｜独立复审（AC-03）**。逐行核原分母、身份、运行路径与负控，发现问题复验后再签。[2026-12-02：独立复审首轮 FAIL（5 项）；修正后重审 PASS（static 14/14、dynamic 33/33、Showcase 518、无 ignored；spec/§7/§10 已修；D-1103-03 记为 partial foundation + 1187 续；D-1103-05 closed with named gaps）]
+- [x] **T-05｜merge｜正式交付（AC-04）**。合入、沉淀、发布具名收据，归档及清理。[2026-12-02：代码已合入 auto-lang `e44fcf22e0`+`72b8c0a8f0` / auto-ui `837bae6d`；独立复审 PASS；归档]
 
 ## 9. 复审记录
 
@@ -530,6 +530,21 @@ plan_id: PLAN-1103 | plan_revision: r2 | outcome: pass（静态相位） | revie
 （ff 自 `plan-1103-dev`，含 master 文档合并） | AutoUI master `a2bcffde`（ff） | age-examples 未改 |
 next: T-02 剩余（D-1103-01..03）后 T-04 完整复审与 T-05 归档。
 
+2026-12-02 stage: review | review_scope: full | reviewer_identity: 独立子代理（非本会话）
+plan_id: PLAN-1103 | plan_revision: r2 | outcome: pass | reviewed_commit: auto-lang `48aec35a41` / auto-ui `525a7017` | next: T-05 archive。
+
+- 首轮判决 FAIL：T-04 独立性未签、D-1103-03 转让表述与已落地 foundation 不符、spec §17/§18/§19
+  自相矛盾、代码在 T-05 前合入、D-1103-05 措辞夸大为 626/626。
+- 修正：§0/§7/§8/§10 重写；D-1103-03 记为“partial foundation landed under 1103，completion
+  PLAN-1187”；spec 去掉 stale “未交/完整 oracle/7/8/fault45”；D-1103-05 改为 closed with
+  named gaps；T-05 记录 merge `e44fcf22e0`+`72b8c0a8f0`。
+- 重审 PASS：静态 14/14（`static_variants a6616a54…`、`matrix-summary c883b414…`、负控
+  `5da82aa8…/4b9b8366…/096e8f47…/38f178d9…`）；动态 33/33（`dynamic-matrix bc062f23…`，
+  全 a2r/Running/accepted=1/error=null）；Showcase `mixed-regions-native.json` backend=a2r/
+  frames=518/passed=true（`539f182e…`）；**ignored tests: none**。
+- AC-03 接受的具名残余：G05/3d wrong-kind getter、11 点 trace 以 12-tick moved-target 等价覆盖、
+  G10 callback high-water 为 AC VM 专有。D-1103-03 不计入本计划 PASS，PLAN-1187 续。
+
 ## 10. 待澄清事项
 
 T-01 核实当前工具参数、适用端口和正式版本。
@@ -537,4 +552,4 @@ T-01 核实当前工具参数、适用端口和正式版本。
 - **D-1103-01（动态 Gallery G05–G12）**：CLOSED；33/33 变体 A2R oracle 已重放。
 - **D-1103-02（混合 Showcase）**：CLOSED；A2R 518 帧实跑通过。
 - **D-1103-03（MAP/ASSET/PBR/CLIP）**：DEFERRED → PLAN-1187；基础 host-lane 已随本计划落地。
-- **D-1103-04（复审独立性）**：独立复审已执行；首轮 FAIL，修正后重审中，不冒充已签名。
+- **D-1103-04（复审独立性）**：CLOSED；独立复审首轮 FAIL、修正后 PASS，见 §9 记录。
