@@ -5,9 +5,9 @@ feature_name: Auto语言面shell脚本动态类型与入口并存
 author: [ZCode]
 created_at: 2026-12-02
 updated_at: 2026-12-02
-plan_revision: 1
+plan_revision: 2
 current_step: 0
-total_steps: 9
+total_steps: 10
 depends_on: [PLAN-984]
 supersedes_spec_components: [docs/specs/auto-ac/source-entry-unit.md]
 new_spec_components: [docs/specs/ace-migration/shell-script-dynamic.md]
@@ -22,15 +22,21 @@ affects: [auto-lang/experimental/ace/crates/core, auto-lang/crates/auto-lang-ace
 依用户 2026-12-02 裁定（PLAN-984 §10）：①`fn main` 与顶层语句**两者均支持**；②shell
 脚本**改 profile 支持动态类型**——属语言级任务，独立立项，984 等待本计划。本计划改
 **Auto 源码车道**（`run_shell_script` 所走的 language profile）两处：入口并存、动态类型，
-使 auto-shell 的 36 个原示例脚本在 `av` 车道上按默认引擎的输出运行。本次仅起草，未实施。
+使 auto-shell 的 36 个原示例脚本在 `av` 车道上按默认引擎的输出运行。
+
+r2（2026-12-02，用户审查后修订）：动态类型采用一等 `Dyn`（显式脚本 profile 启用，普通
+Auto 保持静态推导），**取消"任一调用点传 Dyn 即把形参推成 Dyn"**；四类问题分开处理；
+入口直接选"独立脚本入口 DefId、按入口角色选取"；AC-04 改为"失败操作不产生自身副作用"；
+T-03 交付定为语义矩阵＋一条真实链路（含性能基线）。用户结论："方向合理，修订后开工"。
 
 ## 1. 目标
 
 - Auto 语言面上，声明的 `fn main` 与顶层语句序列可并存：顶层语句是入口，`fn main`
   是普通函数（`fn main() { … }\n\nmain()` 惯用法成立）；仅有声明、无顶层语句时 `fn main`
   仍是入口（现行行为不变）。
-- Auto 语言面上，shell 脚本的动态类型形态可运行：无类型参数接收 Dyn 实参、同一函数内
-  无值 `return` 与带值 `return` 混用、对 Dyn 值迭代、把 int 实参传给文本形位。
+- 显式**脚本 profile**（shell 车道启用；普通 Auto 源不变）上，脚本方言的动态形态可运行：
+  确实依赖运行时标签的形参降级为 `Dyn` 并动态派发；经标签检查的 `shell_query` 列表迭代；
+  混用返回按调用方可观察的结果合流。静态可证明的调用保持静态，不被动态调用改变。
 - 36 个原示例脚本（`auto-shell/examples/*/*.ash`）在 `--script-engine av` 上的 exit/
   stdout/落盘文件与默认引擎一致；不一致者须属于 T-07 冻结的具名差异清单并各有规范依据。
 - 非目标：其他 profile 的入口矩阵（entry-unit/host-console 等保持 `source.entry-ambiguous`）；
@@ -58,7 +64,9 @@ Rust ACE workspace；auto-shell 的 `ash`（组内兄弟树 `.wt/lang-<NNN>/auto
 
 **前置**：PLAN-984 B-SHELL 的语言检查点 **`0660ba2037`**（`plan-984-dev`，未合入：无值
 `return` 与 `while` 进入 Auto 面）——本计划在其上续做；该提交的固定组并集门与 phase fold
-由 984 负责（见 984 §9）。**本计划开工前须它已落主**，否则本计划树先承接该提交。
+由 984 负责（见 984 §9）。r2 定：**本计划实施树明确承接该
+提交**（自 `0660ba2037` 建 `plan-1182-dev`）；它的固定组并集门并入本计划的门一次跑，
+phase fold 时连同 984 的该切片一并落主（984 §9 记录）。
 
 **已观察事实**（PLAN-984 §5，矩阵 `av-matrix-g12.json`，2026-12-02，语言树基面
 master@`90a1e6b75`＋984 检查点）：36 例中输出一致 1/36；不一致 35 例＝
@@ -76,6 +84,10 @@ Dyn 迭代 1、行为差异 1（`finish-worktree`：av exit 0、默认引擎 exi
 - 规范身份：`while`/`break`/`continue`＝L-26、返回推导/方法分派＝L-47（规范已定）；
   `try/catch` 不接语言陷阱＝[m2-control-effects.md](../specs/ace-migration/m2-control-effects.md)
   规范行为（非缺陷，进具名差异清单）。
+- 已核源码事实（r2）：`core/src/source/shell_ops.rs` 的 `system` 只收文本（`VT::Str`/
+  `StrOwned`，`I32` 无重载）；`stdlib/ace/asm/text.at` 的 `lines` 返回 `List<Str>`；
+  `deploy.ash` 写的是 `system("echo [health] check " + attempt)`（文本拼接）；AV 的
+  `DynPack`/`DynIs`/`DynTake` 在 `av-core/src/av.rs`，各会解析/比较类型描述并构造 `Rc`。
 - **语法身份纪律**（984 实测）：新规则定义若插在既有规则之间，14 个冻结 profile 的语法
   ID 全部漂移；置于规则区段末尾则除 Auto 外逐字节不变。
   `p981_grammar_ids_match_the_recorded_frozen_values` 在 master 上本就红（4 个 profile 的
@@ -87,10 +99,11 @@ Dyn 迭代 1、行为差异 1（`finish-worktree`：av exit 0、默认引擎 exi
 
 合同：Auto 面上脚本项与声明的 `fn main` 并存时，**脚本项是入口，`main` 是普通函数**；
 不再出 `source.duplicate`/`source.entry-ambiguous`。仅声明无语句＝入口为 `main`（不变）。
-两个同名函数需各自的 def id——车道与降级入口现写死 `d_main`（`shell_bridge.rs`
-`lower_checked_auto_language(…, "d_main", 0)` 与 `AceRequest.entry_def_id`）。**机制未定**，
-T-01 用有界探针比较后冻结：(i) 脚本项取独立于名字的入口 def id、车道按角色取入口；
-(ii) 并存时给声明函数换内部名并同步改写调用点。判据：诊断里的名字与行号保持用户原文；
+机制（r2 定）：**独立脚本入口 DefId，按入口角色选取**——声明的 `main` 保留名称、
+签名和跨度，顶层语句按原顺序运行；脚本项取独立于名字的入口 def id。车道与降级入口现
+写死 `d_main`（`shell_bridge.rs` `lower_checked_auto_language(…, "d_main", 0)` 与
+`AceRequest.entry_def_id`），T-01 把入口选择与它一起验证，实测后冻结 def id 的拼写与
+`run_ace` 对外的入口合同。判据：诊断里的名字与行号保持用户原文；
 `fn main() int` 带结果类型的声明在并存时按普通函数处理；其他 profile 的入口矩阵用例
 （`case-ace-m1-entry-862`）不变。
 
@@ -102,17 +115,46 @@ T-01 用有界探针比较后冻结：(i) 脚本项取独立于名字的入口 d
 |---|---|---|
 | 无类型参数接 Dyn 实参 | Dyn 源作实参调用 `fn run(m) {…}`（`buildtest` 的 `build(mode)`） | `source.inference`：no call site constrains it |
 | 无值与带值返回混用 | `fn f(n int) { if n == 0 { return }\nreturn n }` | `source.inference`：bInt vs bVoid |
-| Dyn 迭代 | `for d in system(…).lines()`；`for d in > ls …` | `source.iterate-scrutinee` |
-| int 实参进文本形位 | `system(7)`（`deploy`） | `source.shell-host-argument`：no overload for (i32) |
+| 文本/结构化结果迭代 | `for l in system(…).lines()`；`for d in > ls …` | `source.iterate-scrutinee`（found `list`/`Dyn`） |
+| 文本拼接后的 `system` 实参 | `system("echo … " + attempt)`（`deploy`） | `source.shell-host-argument`：no overload for (i32) |
 | `main` 返回类型推不出 | `bigfiles` 等 | `source.inference` |
 
-**策略未定**，T-03 先做全路径可行性探针并交决定件：(a) 把 Dyn 作为 Auto 面一等结果类型
-——任一调用点传 Dyn 则无类型参数取 Dyn，Dyn 上的操作运行期按标签分派、不符＝具名 trap
-（复用 964 `DynType`/`DYN_TAKE`）；(b) 给 shell 车道整段函数的动态层。探针须在最长链
-（示例脚本→回调→迭代→打印）上走通，并给出两种方案对各消费后端（a2r/native/a2c/a2py）
-的影响。语义以默认引擎为对照、以语言规范为准：旧引擎与规范冲突处**具名裁定后登记**，
+**策略（r2 定）**：脚本方言使用 ACE 现有一等 `Dyn`，在 Checked HIR/MIR 里明确装箱、
+取值与动态派发；由**显式脚本 profile** 启用，普通 Auto 的静态推导保留。四类问题**分开**
+处理（984 矩阵只记每个脚本的首个问题；`main` 重名、解析失败、推导失败须分别复验后，
+才知道哪些原例真正需要动态派发）：
+
+1. **无类型形参**：显式形参类型优先；静态可证明的形参继续走静态调用；只有形参确实依赖
+   运行时标签时才在脚本 profile 中降级为 `Dyn`。**不采用**"任一调用点传入 Dyn 即把整个
+   形参推成 Dyn"（会让一个动态调用改变其他静态调用的编译结果，并扩大后端兼容范围）。
+   用同一函数同时收到静态实参与 Dyn 实参的用例，验证调用点顺序或新增调用不改变已有
+   静态调用的行为。
+2. **裸/带值 `return` 混用**：先观察 AutoVM 在**调用方**实际暴露什么（`Unit`、`nil`、
+   `None` 各有含义），再冻结 ACE 的合流规则。证据支持"同一 `T` 或无结果"时用
+   `Option<T>` 承载；确属混合多个运行时值类型时才用 `Dyn`。验收在调用方观察结果与
+   退出码。
+3. **迭代**：文本与结构化结果分开。`system()` 的宿主签名已返回 owned 文本、`lines`
+   返回 `List<Str>`——先修这条**静态链**；`shell_query()` 才返回 `Dyn`，首版为它支持
+   经标签检查的列表迭代，并规定空列表、异构元素、非列表三种陷阱。
+4. **`system(i32)` 拒绝**：先查原脚本改写与 HIR（`deploy.ash` 实为文本拼接，应验证
+   拼接结果类型与最终命令）。旧 VM 确实支持数字命令实参时，再为 Shell 内建**逐项**定义
+   转换规则。
+
+T-03 的交付＝一份**语义矩阵**＋一条**真实链路**，并给出对各消费后端（a2r/native/a2c/
+a2py）的口径供裁定。语义以默认引擎为对照、以语言规范为准：旧引擎与规范冲突处**具名裁定后登记**，
 不静默改 expected（984 已确认的规范差异：`try/catch` 不接陷阱；`--read-only` 下被拒
 命令 av exit 1 且后续不执行、默认引擎 exit 0 继续）。不从 Rust 默认行为猜 Auto 语义。
+
+### 性能对照（无 1182 实测；均为源码对比，T-03 起测）
+
+| 部位 | 源码对比 | 优先级 |
+|---|---|---|
+| 标量与执行槽 | 旧 AutoVM 执行槽为 64 位 `NanoValue`（NaN-boxing，`crates/auto-val/src/nano_value.rs`）；ACE 的 `DynPack` 解析类型描述、检查值形状并构造 `Rc<DynValue>`，`DynIs`/`DynTake` 解析并比较描述 | **第一优先**：保住静态路径；消掉可证明冗余的 `Pack → Take`；动态列表进入循环时只检查一次容器标签。实测描述符构造成热点后再评估按已验证模块共享描述符；保留名义类型身份、预算与取消检查 |
+| 结构化管道边界 | AV Shell 路径先把旧 `Value` 序列化为 JSON 文本再解析为 ACE 动态值（`av-core/src/shell_host.rs`、auto-shell `to_json.rs`）；旧序列化器对部分类型走文本兜底、非有限浮点转 `null` | **优先测量**：固定行集拆测序列化、解析、脚本消费。占主导再单独评估受检的结构化行传递（验证数值标签、字段顺序、缺键与 `nil`） |
+| 动态对象字段查找 | 旧 `auto_val::Obj` 用 `IndexMap`；AV 对象为有序 `Vec` 线性扫描 | 先测真实管道的列数与访问密度；出现热点再评估固定字段索引快路或宽对象辅助索引（保留插入顺序） |
+
+首版沿用 ACE 现有值表示；NaN-boxing 留到实测证明动态槽密度或标量装箱已成主要瓶颈之后
+评估。T-03 分开记录冷编译、热运行、分配与峰值内存。
 
 ### 具体输入与独立预期
 
@@ -126,7 +168,7 @@ T-01 用有界探针比较后冻结：(i) 脚本项取独立于名字的入口 d
 | delta_id | add/modify/retire | docs/specs target | before/after rule | rationale | acceptance IDs |
 |---|---|---|---|---|---|
 | SD-01 | modify | docs/specs/auto-ac/source-entry-unit.md | 并存＝`source.entry-ambiguous`→Auto 语言面例外：并存时脚本项为入口、`main` 为普通函数；其余 profile 不变 | 用户裁定两者均支持 | AC-01、AC-02 |
-| SD-02 | add | docs/specs/ace-migration/shell-script-dynamic.md | 仅 964 显式前门→Auto 面动态形态的已验语义、具名 trap 与其他后端口径 | 用户裁定 shell 脚本支持动态类型 | AC-03…AC-05 |
+| SD-02 | add | docs/specs/ace-migration/shell-script-dynamic.md | 仅 964 显式前门→显式脚本 profile 的已验语义（`Dyn` 装箱/取值/派发、静态优先规则、`Option<T>` 合流、`shell_query` 列表迭代与陷阱）、其他后端口径 | 用户裁定 shell 脚本支持动态类型 | AC-03…AC-05 |
 | SD-03 | modify | docs/specs/ace-migration/shell-script-dynamic.md | 仅能力→36 原脚本的具名差异清单（逐条附规范依据） | 不以清单缩验收 | AC-06 |
 | SD-04 | modify | auto-shell `docs/specs/script-runtime.md` §7 | 方言子集表→并入本计划交付的形态（跨仓指针，owner auto-shell） | 单一知识源 | AC-06 |
 
@@ -137,14 +179,15 @@ T-01 用有界探针比较后冻结：(i) 脚本项取独立于名字的入口 d
 
 | Case | AC | 入口 | 独立判据 |
 |---|---|---|---|
-| V-ENTRY | AC-01/02 | `cargo nextest run -p auto-lang-ace-host --test p1182_shell_language`；`cargo t case-ace-m1-entry-862 ace-facade` | `fn main(){…}\nmain()` 运行；仅声明时 `main` 仍为入口；顶层语句在声明前后均按序执行；诊断含用户原函数名与行号；entry-unit 面仍 `source.entry-ambiguous` |
-| V-DYN | AC-03/04/05 | 同上＋`cargo t case-ace-m2-dynamic-964 case-ace-m2-control-effects-965` | 上表五形态各有正例与非法近邻（标签不符＝具名 trap、零部分输出）；一条失败后合法近邻仍运行 |
-| V-MATRIX | AC-06 | auto-shell：`cargo test --manifest-path ash/Cargo.toml -p ash --test examples_av`（新）；`--test ace_script`、`--test ace_repl`；`-p auto-shell` | 36 例逐个与默认引擎比对；不在具名清单内的不一致＝红；删任一清单条目或改错预期＝红 |
+| V-ENTRY | AC-01/02 | `cargo nextest run -p auto-lang-ace-host --test p1182_shell_language`（含 shell bridge 入口选择的真调用）；`cargo t case-ace-m1-entry-862 ace-facade` | `fn main(){…}\nmain()` 运行；仅声明时 `main` 仍为入口；顶层语句在声明前后均按序执行；诊断含用户原函数名与行号；entry-unit 面仍 `source.entry-ambiguous` |
+| V-DYN | AC-03/04/05 | 同上＋`cargo t case-ace-m2-dynamic-964 case-ace-m2-control-effects-965` | 四类问题各有正例与非法近邻；同一函数混合静态/Dyn 实参时调用点顺序与新增调用不改变已有静态调用；混用返回在调用方观察结果与退出码；`system().lines()` 静态链与 `shell_query → Dyn 列表 → 字段 → 过滤/打印` 结构化链各一条；失败操作不产生自身副作用（检查失败则命令不派发，此前已完成的打印保留），其后合法近邻仍运行 |
+| V-MATRIX | AC-06 | auto-shell：`cargo test --manifest-path ash/Cargo.toml -p ash --test examples_av`（新）；`--test ace_script`、`--test ace_repl`；`-p auto-shell` | 36 例逐个与默认引擎比对（`main` 重名/解析/推导三类分别复验，记每个脚本越过的层）；不在具名清单内的不一致＝红；删任一清单条目或改错预期＝红 |
+| V-PERF | AC-07 | T-03 基线脚本（scope 内）：无外部进程的混合调用对照、`system().lines()` 静态文本链、`shell_query → Dyn 列表 → 字段 → 过滤/打印` 结构化链，各对默认引擎 | 冷编译/热运行/分配/峰值内存分列；数字入§9，不设未裁定的硬阈值 |
 | V-GRAMMAR | AC-05 | `cargo t case-ace-source-syntax-927 case-ace-unified-source-929 ace-source ace-syntax ace-av` | 除 Auto 外各 profile 语法 ID 与改前逐字节一致；基线既有红具名分列 |
 
 不变量与判别力：入口并存须由"`fn main`+语句运行、仅声明仍入口、entry-unit 面仍拒"三例
-共同区分"一律放行"与"一律拒绝"两种错实现；Dyn 须由"合法近邻通过、不符 trap 且无部分
-输出"区分"静默按零处理"。复审角色：独立上下文复审（非实施会话自评），`review_scope:
+共同区分"一律放行"与"一律拒绝"两种错实现；Dyn 须由"合法近邻通过、不符操作不产生自身副作用、
+此前输出保留"区分"静默按零处理"，并由混合实参用例区分"按调用点整体推 Dyn"。复审角色：独立上下文复审（非实施会话自评），`review_scope:
 final`。覆盖边界：Windows x64；Linux 腿归专用环境。
 
 ## 7. 验收标准
@@ -153,50 +196,60 @@ final`。覆盖边界：Windows x64；Linux 腿归专用环境。
 |---|---|---|---|
 | AC-01 | work | Auto 面并存：脚本项为入口、`fn main` 为普通函数，惯用法成立 | V-ENTRY |
 | AC-02 | work | 仅声明时入口不变；其他 profile 入口矩阵不变；诊断保持用户原名/行号 | V-ENTRY |
-| AC-03 | work | 无类型参数接 Dyn、混用返回、Dyn 迭代、int→文本形位可运行且语义按 T-03 冻结 | V-DYN |
-| AC-04 | work | Dyn 上不符操作＝具名 trap、零部分输出；其他后端口径已定并具名 | V-DYN |
+| AC-03 | work | 脚本 profile 上四类形态可运行且语义按 T-03 矩阵冻结；静态可证明的调用不被动态调用改变 | V-DYN |
+| AC-04 | work | 不符操作＝具名 trap 且**不产生自身副作用**（命令不派发，此前已完成的输出保留）；其他后端口径已定并具名 | V-DYN |
 | AC-05 | work | 非 Auto profile 行为与语法 ID 不变 | V-GRAMMAR |
 | AC-06 | work | 36 原示例在 av 上与默认引擎一致，例外仅在具名清单且各有规范依据 | V-MATRIX |
-| AC-07 | review | 独立复审逐项核 AC、反例判别力、健康（零新增警告/fmt/无调试打印） | T-08 |
-| AC-08 | merge | Spec 增量落盘、交接 984（repo/SHA/接口/矩阵收据） | T-09 |
+| AC-07 | work | T-03 性能基线落账；可证明冗余的 `Pack → Take` 已消除、循环内容器标签只检一次 | V-PERF |
+| AC-08 | review | 独立复审逐项核 AC、反例判别力、健康（零新增警告/fmt/无调试打印） | T-08 |
+| AC-09 | merge | Spec 增量落盘、连同 984 语言切片 phase fold 落主、交接 984（repo/SHA/接口/矩阵与性能收据） | T-09/T-10 |
 
 ## 8. 执行步骤
 
-当前共 9 任务，0 完成。开工前在当前 harness 登记任务 ID。先核 §4 前置（984 检查点已
-落主，或本树承接）。
+当前共 10 任务，0 完成。开工前在当前 harness 登记任务 ID。实施树
+`D:/autostack/.wt/lang-1182/auto-lang`（分支 `plan-1182-dev`）**自 `0660ba2037` 建立**以
+承接 984 的语言切片；auto-shell 兄弟树同组（`plan-1182-dev`，自 main）。
 
-- [ ] **T-01 入口并存探针与冻结**：work｜AC-01/02｜有界比较§5A 的 (i)/(ii)，在
-  `cst/project.rs`/`resolve.rs`/`shell_bridge.rs` 真调用上出决定件（def id 规则、对
-  `AceRequest.entry_def_id` 的影响），冻结最小正例/非法近邻/恢复链。
-- [ ] **T-02 入口并存实现**：work｜AC-01/02｜按 T-01 决定实现；永久用例
-  `crates/auto-lang-ace-host/tests/p1182_shell_language.rs`（新）；回放
-  `case-ace-m1-entry-862` 与 984 的 `p984_shell_dialect`。
-- [ ] **T-03 动态类型可行性探针与冻结**：work｜AC-03/04｜§5B 五形态各一条最小复现，
-  在最长链上比较 (a)/(b)，交决定件：Dyn 的来源与传播规则、trap 命名、其他后端的具名
-  拒绝口径、与 964 动态域的边界。未决语义（旧引擎 vs 规范）列具名裁定项交用户。
-- [ ] **T-04 Dyn 参数与调用点推导**：work｜AC-03｜`infer.rs` 无类型参数在 Dyn 实参下的
-  取型与冲突规则；正反例入 `p1182_shell_language`。
-- [ ] **T-05 混用返回**：work｜AC-03｜同一函数内无值/带值返回的语义按 T-03 冻结实现；
-  984 的混用冲突用例按新合同改写并在§9保留旧断言。
-- [ ] **T-06 Dyn 迭代与实参转换**：work｜AC-03/04｜`for … in` 对 Dyn 列表、int 实参进
-  文本形位的转换/trap 口径；正反例。
-- [ ] **T-07 余下缺口分诊与矩阵用例**：work｜AC-06｜定位 8 例被误标的解析错误与
-  `finish-worktree` 行为差异；可闭合者并入 T-04…T-06，属规范差异者入具名清单；
-  auto-shell 新增 `examples_av`（36 例逐个比对，每例 ≤10s）。
-- [ ] **T-08 独立复审**：review｜AC-06/07｜停写后在同一树上独立核 AC/反例判别力/健康。
-- [ ] **T-09 Spec 沉淀与交接**：merge｜AC-08｜落 SD-01…04，绑定 revision/SHA/矩阵收据
-  交 984 B-SHELL；清树前 `wt-guard.ps1` clean。
+- [ ] **T-01 入口并存**：work｜AC-01/02/05｜独立脚本入口 DefId、按入口角色选取；声明的
+  `main` 保留名称/签名/跨度。把入口选择与 `shell_bridge.rs` 写死的 `d_main` 一起验证并
+  冻结 def id 拼写与对外入口合同；永久用例 `crates/auto-lang-ace-host/tests/
+  p1182_shell_language.rs`（新，含 shell bridge 真调用）；回放 `case-ace-m1-entry-862`。
+- [ ] **T-02 分层复验**：work｜AC-06｜T-01 后重跑 36 例矩阵，按 `main` 重名/解析失败/
+  推导失败分别记每个脚本越过的层；定位仍被误标的解析错误与 `finish-worktree` 的 exit
+  差异。
+- [ ] **T-03 语义矩阵与真实链路**：work｜AC-03/04/07｜§5B 四类问题各自的 AutoVM 调用方
+  观测与 ACE 现值；三条链路（混合调用对照、`system().lines()` 静态文本链、`shell_query →
+  Dyn 列表 → 字段 → 过滤/打印`）跑通并测冷编译/热运行/分配/峰值内存；交决定件：`Dyn`
+  的来源与传播规则（静态优先）、trap 命名、其他后端口径——未决语义列具名裁定项交用户。
+- [ ] **T-04 脚本 profile 与 Dyn 派发**：work｜AC-03/04/05｜显式脚本 profile 启用；
+  Checked HIR/MIR 明确装箱、取值、动态派发；仅依赖运行时标签的形参降级 `Dyn`；混合实参
+  用例（调用点顺序/新增调用不改既有静态调用）。
+- [ ] **T-05 混用返回**：work｜AC-03｜按 T-03 证据冻结合流规则（`Option<T>` 或 `Dyn`）并
+  实现；调用方观察结果与退出码；984 的混用冲突用例按新合同改写，旧断言留§9。
+- [ ] **T-06 静态文本链与 Dyn 列表迭代**：work｜AC-03/04｜修 `system().lines()`；为
+  `shell_query` 支持经标签检查的列表迭代（空列表/异构元素/非列表陷阱）；`system` 实参
+  转换逐项规则（先查改写与 HIR）。
+- [ ] **T-07 冗余装箱消除与矩阵用例**：work｜AC-06/07｜消掉可证明冗余的 `Pack → Take`、
+  循环内容器标签只检一次；复测 V-PERF；auto-shell 新增 `examples_av`（36 例逐个比对、
+  具名差异清单，每例 ≤10s）。
+- [ ] **T-08 独立复审**：review｜AC-08｜停写后在同一树上独立核 AC/反例判别力/健康。
+- [ ] **T-09 固定组并集门与 phase fold**：merge｜AC-09｜在冻结提交上跑
+  `cargo t ace-source ace-syntax ace-av ace-facade case-ace-source-syntax-927
+  case-ace-unified-source-929 case-ace-m1-entry-862 case-ace-m2-dynamic-964
+  case-ace-m2-control-effects-965`（含 984 切片应跑未跑的门）；连同 984 的 `0660ba2037`
+  一并 ff-only 落主。
+- [ ] **T-10 Spec 沉淀与交接**：merge｜AC-09｜落 SD-01…04，绑定 revision/SHA/矩阵与
+  性能收据交 984 B-SHELL；清树前 `wt-guard.ps1` clean。
 
 ## 9. 复审记录
+
+stage: new | PLAN-1182 | r2 | 2026-12-02 | outcome: pass（修订后可开工；非实现/认证 PASS）| 修订：动态类型取一等 `Dyn`＋显式脚本 profile、取消"任一调用点传 Dyn 即推 Dyn"；四类问题分开；入口定为独立脚本入口 DefId；AC-04 改"不产生自身副作用"；T-03 交付＝语义矩阵＋真实链路＋性能基线；实施树自 `0660ba2037` 建立以承接 984 切片，固定组门并入 T-09 | 任务 9→10（AC 8→9），全部未执行 | 性能表为源码对比，无 1182 实测 | next: work（T-01；用户已示"修订后开工"）
 
 stage: new | PLAN-1182 | r1 | 2026-12-02 | outcome: pass（规划可执行合同；非实现/认证 PASS）| 授权仅限立项与规划，实施待用户指令 | 前置：984 检查点 `0660ba2037` 落主（其固定组门待跑）| 两项机制未定（入口 def id、动态类型策略），各由 T-01/T-03 有界探针冻结 | 新增验证全部未执行 | next: user（实施指令）→ work（T-01）
 
 ## 10. 待澄清事项
 
-- **实施指令**：用户裁定为"独立立项，984 等待"，未含实施指令；以 `/goal 完成计划1182`
-  或 `/auto-plan:work` 续行。
-- **前置落主**：984 的 `0660ba2037` 需先过固定组并集门并 phase fold（磁盘充裕时重备），
-  或由本计划树承接该提交——T-01 开工时核。
+- **性能阈值**：V-PERF 首版只落账不设硬阈值；是否立门待 T-03 实测后由用户裁定。
 - **待 T-03 呈报的语义裁定**：Dyn 上不符操作的 trap 口径；动态脚本在 a2r/native/a2c/
   a2py 的处理口径；`finish-worktree` 的 exit 差异。
 - **漏登消费者**（984 移交）：`auto-shell/ash-gui/ash-server`（经 `backend_abi` 被旧宿主
