@@ -406,7 +406,7 @@ G02 main、G03 2d 与 3d 各 3 个（main/v-hidden/v-parent）、G04 2d/3d edito
 对应 `D-1103-01/02/03`，owner 与关闭条件见债务表。本交付是 `IF-AGE-GFX-A2R/Gallery-Static`，
 **不得读作完整 `IF-AGE-GFX-A2R/Gallery`**。
 
-## 18. Gallery 动态 A2R：generated-world 车道（PLAN-1103，G05/2d 已验）
+## 18. Gallery 动态 A2R：generated-world 车道（PLAN-1103，G05/2d、G05/3d、G06 layout-a 已验）
 
 A2R 动态 Gallery 的输入是 behavior assembly 产出的**组合源**（scene transport + API provider +
 作者 world + entry），不是裸 `world.at`——裸文件在 `bind_generated_world_with_locals` 处以
@@ -445,10 +445,19 @@ identity/scene/routing、start/credits/host-cap、display start、12-tick moved-
 120-tick walk、vertical、changed（source/scene/green/behavior difference）、sweep
 (zero/step/stop/no-penetration/away/overlap blocked)、stale/33rd、render-settle/single-step/
 pause/fresh/cold/damaged、GPU marker `(310,134)`/changed `294`/sweep stop/classes 均有实际断言。
-余 3 条具名精度缺口：wrong-kind getter（behavior/3 不导出 sweep getter，需组合 provider）、
-overlap token 的 t0/normal 原值（当前以 blocked 行为断言）、11 个 trace checkpoint 的逐点
-清单（当前以 12-tick moved-target oracle 等价覆盖）。
+余 2 条具名精度缺口：wrong-kind getter（behavior/3 不导出 sweep getter，需组合 provider）、
+11 个 trace checkpoint 的逐点清单（当前以 12-tick moved-target oracle 等价覆盖）；overlap token
+的 t0/normal 原值已通过自定义 sweep 世界读回本地量闭口。
+
+**G06/2d layout-a（11 条 receipt oracle，2026-12-02）**：真实 Play 宿主 + CPU A2R 两侧重放。
+30 tick 右持行走位移 `2.0000`；tick31 跳边 `vy=7.6667`；实际 90 个交互 tick 每 tick 与独立
+f32 oracle `max err <1e-3`；apex rise 1.6 界内；释放冻结、无二段跳、Stop 还原；21 次
+Run/Stop 均回 spawn `(0,1)`；快速孪生 30 tick 位移 `2.5000`、与 speed-4 差 `0.5000`；
+layout-a/b 文档与 ground 几何不同；walk tick 状态 0（30/32），第 32 次 charged call 接受、
+第 33 次 fault 10；篡改世界源在加载处拒绝。B06-02 为宿主侧阶段序映射（无 OS 事件），
+A2R 按同一口径核序。原 receipt B06-01 detail 的 “70 ticks” 与实际离散飞行/观测的 90 tick
+不一致，证据按 90 tick 全量对齐并如实记录（非样本裁剪）。
 
 **具名未交**：混合 Showcase、MAP/ASSET/PBR/CLIP；33 个动态变体的逐变体原 626 条 receipt oracle
-尚未逐条重放，当前证据是真实 A2R Play 启动与 G05/2d 三变体的 CPU/GPU/lifecycle 原 oracle 断言。`D-1103-01..03` 保持 OPEN，本条目不是完整
-动态 Gallery 交付。
+已完成 7/33（G05 2d/3d 六变体 + G06 layout-a），其余 26 个变体（G06 fast/layout-b、G07–G12）
+尚未逐条重放。`D-1103-01/02/03` 保持 OPEN，本条目不是完整动态 Gallery 交付。

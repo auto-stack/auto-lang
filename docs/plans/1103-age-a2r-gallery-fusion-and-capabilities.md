@@ -122,7 +122,7 @@ G04 2d/3d editor-projects 共 14 变体；证据见 §9。
 
 - [x] **T-01｜work｜冻结输入和验收行（AC-01）**。核 §5 依赖、§6 命名入口和原分母，记录实际消费版本与运行方式。[✅ 2026-12-02：age-examples `ae5a3682` 的 G01–G04 14 静态变体、scene/closure 哈希与 `autographics-authoring --a2r-modules/--a2r-load` 入口见 §9；动态/Showcase/cap 行定位到 T-02 剩余面]
 - [▶] **T-02｜work｜接通正式入口（AC-02）**。在 §2 所列项目复用现有宿主、资源与执行链，必要的共享改动归实际 provider，保独立预期和错误语义。[2026-12-02：静态 Gallery A2R 宿主已交；33 个动态变体全部以 A2R Play 实跑；余逐变体 626 oracle 重放、Showcase、四 cap（D-1103-05/02/03）]
-- [▶] **T-03｜work｜跑实际行为与负控（AC-02）**。执行 §6 原入口和适用固定组，冻结目标、产物、原行为、失败与恢复证据。[2026-12-02：14/14 静态变体 A2R/AV 运行 exit 0，13/14 窗口 PNG 相等、14/14 two/three 捕获相等；stale/tampered/missing/wrong-product 负控见 §9；动态 G05/2d 已实跑；其余动态/Showcase/cap 未运行]
+- [▶] **T-03｜work｜跑实际行为与负控（AC-02）**。执行 §6 原入口和适用固定组，冻结目标、产物、原行为、失败与恢复证据。[2026-12-02：14/14 静态变体 A2R/AV 运行 exit 0，13/14 窗口 PNG 相等、14/14 two/three 捕获相等；stale/tampered/missing/wrong-product 负控见 §9；动态 33/33 变体 A2R Play 实跑；G05 2d/3d 与 G06 layout-a 共 7/33 变体已逐条重放 receipt oracle；余 G06 fast/b、G07–G12、Showcase/cap 未运行]
 - [▶] **T-04｜review｜独立复审（AC-03）**。逐行核原分母、身份、运行路径与负控，发现问题复验后再签。[2026-12-02：阶段复审 pass（静态相位）；fresh 子代理因账户配额未完成，记录同会话分阶段复核限制；完整 AC-03 待 T-02/T-03 剩余面]
 - [ ] **T-05｜merge｜正式交付（AC-04）**。合入、沉淀、发布具名收据，归档及清理。[2026-12-02：仅相位落主，未归档]
 
@@ -285,6 +285,26 @@ code_commit: auto-ui `e25bdcf4`（测试）/ auto-lang `c33b4a89ca`（规范） 
   t0/normal 原值（当前以 blocked 行为断言）、11 个 trace checkpoint 逐点清单（当前以
   12-tick moved-target oracle 等价覆盖）。G05/2d 的 39 条此前已覆盖。
 - **D-1103-05 余量**：G05/3d 其余两变体、G06–G12 的 30 个变体的逐 receipt oracle 尚未重放。
+
+2026-12-02 stage: work | plan_id: PLAN-1103 | plan_revision: r2 | outcome: progress（D-1103-05：G06 layout-a 11 oracle） |
+code_commit: auto-ui `53028c8d`（测试）/ auto-lang 本记录 | task_ids: T-03。
+
+- **G06/2d layout-a A2R 重放**：真实 Play 宿主 `plan1103_g06_a2r` 2/2（6.23s）+
+  CPU A2R `plan1103_g06_a2r_cpu` 1/1（1.66s）。原 11 条 receipt oracle 逐条映射：
+  B06-08 位移区间、B06-01 全程轨迹、B06-03 输入事件、B06-07 几何差异、B06-09/B06-10 快速孪生、
+  V05-tick-cost、neg_budget_33rd、V05-lifecycle、neg_tampered 均以实际 A2R 观测断言；
+  B06-02 按原检查同为宿主侧阶段映射（无 OS 事件）的口径，按序核
+  started→input-right-held→moved-right→jumped→apex-bounded→input-cleared→stopped→completed。
+- **轨迹**：30 tick 行走 `x=2.0000`（`30*4*dt`）；tick31 `vy=7.6667`（`dy=7.6667*dt`）；
+  实际 90 个交互 tick 每 tick 与独立 f32 oracle `max err <1e-3`；apex rise 1.6 界内；
+  释放冻结、无二段跳、Stop 还原文档；21 次 Run/Stop 均回声明 spawn `(0,1)`。
+- **receipt 文本差异**：B06-01 detail 写 “70 ticks”，但原检查的离散飞行循环与本次 A2R 观测
+  均为 90 tick（30 走 + 1 跳 + 46 飞 + 13 释放/停止）；按实际 90 tick 全量对齐，未裁剪样本。
+- **预算负控**：walk tick 状态 0（30/32）；第 32 次 charged call 接受；第 33 次 fault 10，未抬预算。
+- **证据**：`plan-artifacts/plan-1103/g06-a2r/{host.log,cpu.log,evidence.json}` SHA256
+  `2cffdbbf…`/`52a5cacc…`/`b478abd5…`；测试源 SHA256 `7545aceb…`/`a5490654…`。
+- **D-1103-05 余量**：7/33 动态变体已逐条重放；G06 layout-a-fast/layout-b 与 G07–G12
+  共 26 个变体待续。
 
 2026-12-02 stage: review | review_scope: phase（静态 Gallery） | reviewer_identity: 同会话分阶段复核
 （fresh 子代理启动后因账户 5 小时配额中断，未产出判定，如实记录为独立性与配额限制） |
