@@ -363,7 +363,7 @@ deploy、disk-clean、du-top、jq-like、user-activity、validate。
 | `source.inference`（无注解形参 / 从未被调用的函数） | 3 | 脚本自身问题（如 `biglog` 的 `classify` 从未被调用）；**非语言缺陷**，须在逐例清单具名 |
 | `move-required` | 2 | 既有所有权规则（临时值 push 须先绑局部再 `.move`）；**规范已定**，须改写脚本 |
 | `?int` 当 int 用 | 2 | 裁定 3 要求显式两臂；**规范已定**，须改写脚本 |
-| Dyn 成员读 | 2 | 具名缺口（行元素不做成员投影）；待定是否进 B-SHELL 范围 |
+| Dyn 成员读 | 2 | **`.len()` 已放开**（`6bf74fae`，动态值经受检跨越取成 `List<Dyn>` 后回答长度）；**字段读仍具名拒绝**（无行 schema 时字段名无意义）。`query-block` 两引擎已算出同一总数，只剩语句位 `> {}` 的前导空行差异 |
 | 空表无 push | 1 | 具名拒绝的正确行为；脚本须给元素类型 |
 | view-escape | 1 | D-962 规范（整个 owned 元素当值用）；须投影字段或 `remove` |
 | 行为差异 | 3 | 已各附独立预期（管道失败后是否继续、`print` 与宿主管道输出的交错顺序） |
