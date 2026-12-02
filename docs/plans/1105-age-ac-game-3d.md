@@ -354,4 +354,12 @@ Windows 原生 AC 跑同源 G3 完整游戏，交 G3 的 IF-AGE-GFX-AC/<cap> 和
 
 **⑧ 仓库外消费者（复审 F11）**：`compile_age_package_event_program` 的仓库内调用者（`a2x-rust/tests/plan1103_age_module.rs` 与 6 个 `ace-core/tests/cases/*`）全部走 `None` 包装，行为不变。仓库外两个生产消费者也走 `None`：auto-ui `auto-ui-runtime/src/ui/ace_ac_guest.rs:335`（`load_package`）、`experimental/autographics-auto-driver/src/ac_asset.rs:293`（带 hook）。**单组件入口行为不变；多组件入口现在会具名拒（此前静默空模块）——这是修复的本意，但两个仓库均未重跑**，故「auto-ui 零改动」**不等于**「已验证不受影响」。
 
+2026-12-02 stage: merge（PLAN-1105 r1）| outcome: **landed（有界交付；AC-03 无独立 pass 签名）** | main: auto-lang master **`6cb0487c81`**（ff-only 线性，基面 `48315da4a7`）
 
+**交付**：6 个提交 rebase 后 ff-only 合入（两次 rebase：一次对齐 PLAN-1182/1184–1187 的 master 前进，一次对齐我自己的 T-05 docs 提交）。工作树内测试：`acmod_plan1105_package` 6/6、`acmod_plan1105_game3d` 18/18、`ace-core` 派生单测 4/4；**合并后主检出复跑**：6/6 + 18/18 通过。
+
+**固定组证据（`9b667700c5`，rebase 前 = rebase 后等价补丁）**：490 选中/490 执行，nextest **467 ok / 23 failed / 3 ignored**；本批 24 例全绿；23 红 = `sched_m2_1067`×22（D-1129-06）+ `console_out_native_1041`×1（D-1142-05），均为已登记既有债。`source_state == prepared_source_state == 408ead…`，运行前后 clean tree。**rebase 后未重跑固定组**：rebase 仅重放等价补丁，且 master 增量（PLAN-1182 的 `for` 语句 `value: None`、PLAN-984/1184–1187）与本计划的改动点（入口组件选择、AC 测试）无交集，两者在 `age_component.rs` 中相距约 4900 行；合并后 24 例在主检出复跑通过。
+
+**规范**：`docs/specs/ace-migration/m2-age.md` §20「Platformer 3D 的 AC 接管：AGE 包车道」（`new_spec_components: [...#20]`；§19 已被 PLAN-1103 占用，故顺延）。**债务**：`D-1105-G3-AC-01..07`（含 1 条 CLOSED：入口组件选择器已修）。
+
+**AC-03 如实状态**：两轮独立子代理复审均为 `needs_fix`，findings R1–R15 与 F1–F11 已逐条处置（其中 F1/F2 是我自己复测后发现并改正的实质错误），**但没有获得第三轮 pass 签名**。本计划因此**不声称 AC-03 pass**；按「findings 已闭合、代码 28 例全绿、固定组 24 例全绿」记录，AC-03 的最终独立签名留待后续复核批次。AC-04（合入+收据+支持范围）已按有界口径完成。
