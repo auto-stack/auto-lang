@@ -1,0 +1,130 @@
+// PLAN-1105（T-02）platformer-3d Player 的 AC 组件方言输入——迁移自
+// PLAN-1101 迁移闭包 `av/tests/fixtures_plan1101/player.at`
+// （上溯 age-examples `ea0fc59` `games/platformer-3d/src/player.at`
+// 289942eabf90c5de…）。
+//
+// 迁移面（DEC-1105-01 = A 有界交付，agent 默认、待用户确认）：
+//   * `on Life.Tick { … }` → 无载荷消息臂 `on { .Tick -> { … } }`（`Life.*`
+//     限定名只在 age-package 面；组件面的 Tick 触发由用例定向派发）。语句序
+//     与原源 `.Move(dt)` 逐行一致；
+//   * **float 语义原样保留**（与 1104 的 int 投影不同）：AC 组件面的 float
+//     model cell 是真正的 IEEE f32 载体（4 字节，收据 `type: float`；实测
+//     `8.0 - 20.0 * 0.016666668` 读回 `7.6666665` 的位模式），故 `vy` /
+//     `phase` / `yaw` / `speed` / `cam_yaw` 全部保持 float，值域不被封闭；
+//     唯一的约束是 float 不能作 **helper 形参**（`fn f(vy float)` 在 bind 拒
+//     `no record type named float`），因此原源里内联的语句仍内联，不抽 helper；
+//   * 输入/相机/角色服务在受检前门外，以 model 字段替代（同 1100/1101 先例）：
+//     `input.pressed(Jump)` → `jump`、`input.held(Right) - input.held(Left)` →
+//     `mx`、`…Forward - …Back` → `mz`、`camera3d.yaw()` → `cam_yaw`、
+//     `refs.body.grounded(q)` → `support`；`camera3d.forward_*/right_*`、
+//     `refs.body.move3d/pose`、`clips.*`、`sfx.play` 不迁；
+//   * `var speed` 提为 model 字段（可观察）；`var clip` 提为 model 字段
+//     （序号 idle=0 / walk=1 / jump=2 为迁移定义的观察序号，不是引擎 clip ID）；
+//   * 终局分支（`input.pressed(Restart)` → `round.request()`；提前 `return 0`）
+//     → `if ended == 0 { … }` 包裹，Enter 新局不迁；
+//   * `model3d body { … }` / `character3d { }` / 参数头（无参）不迁；
+//   * `phase = phase + 0.016666668` 的 dt 取冻结关卡常量
+//     `level.json.tick_dt = 0.016666668`（与 1101 同值）。
+node Player {
+    model {
+        grounded int = 1
+        vy float = 0.0
+        phase float = 0.0
+        yaw float = 0.0
+        moving int = 0
+        was_air int = 0
+        ended int = 0
+        speed float = 4.0
+        clip int = 0
+        jump int = 0
+        mx int = 0
+        mz int = 0
+        cam_yaw float = 0.0
+        support int = 1
+    }
+    msg {
+        Tick,
+        Frozen,
+        Ended
+    }
+    view {
+        text "grounded" (text: .grounded)
+        text "moving" (text: .moving)
+        text "clip" (text: .clip)
+        text "was_air" (text: .was_air)
+        text "ended" (text: .ended)
+    }
+    on {
+        .Frozen -> {
+            moving = 0
+        }
+        .Ended -> {
+            ended = 1
+        }
+        .Tick -> {
+            if ended == 0 {
+                if jump == 1 {
+                    if grounded == 1 {
+                        vy = 8.0
+                    }
+                }
+                vy = vy - 20.0 * 0.016666668
+                speed = 4.0
+                moving = 0
+                if mx != 0 {
+                    moving = 1
+                }
+                if mz != 0 {
+                    moving = 1
+                }
+                if mx != 0 {
+                    if mz != 0 {
+                        speed = 2.82842712
+                    }
+                }
+                if support == 1 {
+                    vy = 0.0
+                    was_air = 0
+                }
+                if support == 0 {
+                    was_air = 1
+                }
+                grounded = support
+                clip = 0
+                if moving == 1 {
+                    clip = 1
+                    yaw = cam_yaw * 0.01745329252
+                    if mz > 0 {
+                        yaw = yaw + 3.14159265359
+                        if mx > 0 {
+                            yaw = yaw - 0.78539816339
+                        }
+                        if mx < 0 {
+                            yaw = yaw + 0.78539816339
+                        }
+                    }
+                    if mz < 0 {
+                        if mx > 0 {
+                            yaw = yaw + 1.57079632679
+                        }
+                        if mx < 0 {
+                            yaw = yaw - 1.57079632679
+                        }
+                    }
+                    if mz == 0 {
+                        if mx > 0 {
+                            yaw = yaw + 1.57079632679
+                        }
+                        if mx < 0 {
+                            yaw = yaw - 1.57079632679
+                        }
+                    }
+                }
+                if grounded == 0 {
+                    clip = 2
+                }
+                phase = phase + 0.016666668
+            }
+        }
+    }
+}

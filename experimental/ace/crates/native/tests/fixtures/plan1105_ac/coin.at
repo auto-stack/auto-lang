@@ -1,0 +1,32 @@
+// PLAN-1105（T-02）platformer-3d Coin 的 AC 组件方言输入（`alive` 闸形）——
+// 迁移自 PLAN-1101 迁移闭包 `av/tests/fixtures_plan1101/coin.at`
+// （上溯 age-examples `ea0fc59` `games/platformer-3d/src/coin.at`
+// 9ca7eaacd7e357ba…）。
+//
+// 迁移面（DEC-1105-01 = A 有界交付，agent 默认、待用户确认）：
+//   * `use resources: coin_glb`、`model { var h/vx/vy/vz }`、`Life.Start` 里的
+//     `spawn`/`bind`、`view-3d { model3d coin { … } }` 均不迁（对象池/触发池、
+//     Model3D 资源服务都在受检前门外）；保留 `alive int = 1` 的唯一状态语义；
+//   * 原 `.Hit() -> { .alive = 0  .vx = -50.0 }` 保留**空括号块形**（组件面
+//     `.Hit() ->` 合法，实测构建通过）与 `vx` 的 float 赋值：float cell 是真
+//     f32 载体，`-50.0` 逐位可读；
+//   * 参数头 `px/py/pz: float` 不迁（场景侧实例属性；组件面 handler 内也不可
+//     引用 node 参数），币位由 1101 的场景行冻结值承载。
+node Coin {
+    model {
+        alive int = 1
+        vx float = 0.0
+    }
+    msg {
+        Hit
+    }
+    view {
+        text "alive" (text: .alive)
+    }
+    on {
+        .Hit() -> {
+            alive = 0
+            vx = -50.0
+        }
+    }
+}

@@ -1,0 +1,25 @@
+// PLAN-1105（T-02）platformer-3d Coin 的逐字 `emit` 形（边界用例，不是通过）。
+// 与 `coin.at` 的唯一差别是保留原根账里的 relay 语义：把「币被取走」回发给根。
+// 原源的回发是 `objects.despawn_batch` + pair 触发，这里用组件面可写的
+// `emit .Got(1)` 表达同类回发。用途是钉住一条如实边界：AC 模块构建成功
+// （exit 0）但回执里**没有**该 handler 入口——`body_foreign` handler 不铸检查
+// 函数（PLAN-980 #6o 合同），宿主按「无入口」处理，不执行部分体，也不告警。
+node Coin {
+    model {
+        alive int = 1
+    }
+    msg {
+        Hit(int)
+    }
+    view {
+        text "alive" (text: .alive)
+    }
+    on {
+        .Hit(ph) -> {
+            if alive == 1 {
+                alive = 0
+                emit .Got(1)
+            }
+        }
+    }
+}

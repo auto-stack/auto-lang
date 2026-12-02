@@ -1,0 +1,93 @@
+// PLAN-1105（T-02）platformer-3d 根组件的 AC 组件方言输入——迁移自
+// PLAN-1101 迁移闭包 `av/tests/fixtures_plan1101/main.at`
+// （上溯 age-examples `ea0fc59` `games/platformer-3d/src/main.at`
+// c24f2e86cf5c71f1…）。
+//
+// 迁移面（DEC-1105-01 = A 有界交付，agent 默认、待用户确认）：
+//   * `use player/coin/boundary/hudmap` 与 `node Platform` / `node Marker` 不迁：
+//     组件面 `source.unsupported: use is not part of this source profile`，且
+//     静态 `view-3d` 场景行只在 age-package 面；`hudmap` 的两个 HUD 字形函数
+//     **函数体逐字**并入本模块（仅去掉包面 `pub`），同 1104 `textkit` 先例；
+//   * `node Game` 的 `model`/`msg`/`view`/`on` 逐字等于 1101 根去掉 `use` 与
+//     `view-3d` 场景块（用例按字节对账）；`view` 的 `count_text`/`status_text`
+//     文本叶保持原形（AC 车道由宿主 thunk 读出）。
+node Game {
+    model {
+        taken int = 0
+        status int = 0
+        b1 int = 0
+        b2 int = 0
+        b3 int = 0
+        bn int = 0
+    }
+    msg {
+        Trigger(int)
+    }
+    view {
+        text count_text(taken) {}
+        text status_text(status) {}
+    }
+    on {
+        .Trigger(pr) -> {
+            if .status == 0 {
+                .bn = 0
+                .b1 = 0
+                .b2 = 0
+                .b3 = 0
+                if pr == 0 {
+                    .b1 = 1
+                    .bn = .bn + 1
+                }
+                if pr == 1 {
+                    .b2 = 1
+                    .bn = .bn + 1
+                }
+                if pr == 2 {
+                    .b3 = 1
+                    .bn = .bn + 1
+                }
+                if pr == 3 {
+                    .status = 2
+                }
+                if pr == 4 {
+                    if .taken == 3 {
+                        .status = 1
+                    }
+                }
+                if pr == 5 {
+                    .status = 2
+                }
+                if pr == 6 {
+                    .status = 2
+                }
+                .taken = .taken + .bn
+            }
+        }
+    }
+}
+
+// 以下两个函数体逐字等于 age-examples `src/hudmap.at`
+// （9978a991fe853e6a…），仅 `pub fn` → `fn`。
+// platformer-3d HUD helpers: the author owns count and end-state text.
+fn count_text(n int) str {
+    if n == 0 {
+        return "0/3"
+    }
+    if n == 1 {
+        return "1/3"
+    }
+    if n == 2 {
+        return "2/3"
+    }
+    return "3/3"
+}
+
+fn status_text(s int) str {
+    if s == 1 {
+        return "Won"
+    }
+    if s == 2 {
+        return "Failed"
+    }
+    return "Playing"
+}
