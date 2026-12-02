@@ -70,7 +70,8 @@ Windows 原生 AC 跑同源 G3 完整游戏，交 G3 的 IF-AGE-GFX-AC/<cap> 和
   [✅ 已完成 2026-12-02] 身份冻结 + AC 前门逐构造普查（26 构造）+ G3-01..08 逐行映射：闭包 5 文件仅 `coin.at` 直接过门，其余 4 个具名拒；可达集 = 根回合状态机 + HUD 字形 + Player 的 float 语义纯逻辑面 + Coin `alive`/`vx` 闸，其余逐项具名到生产方，见 §9（T-01 收据）。**关键实测：AC 组件面的 float cell 是真 IEEE f32**（`vy float` + `vy = 8.0` 构建通过，读回位模式 `7.6666665`），与 1104 的 int 投影不同。
 - [x] **T-02｜work｜接通正式入口（AC-02）**。在 §2 所列项目复用现有宿主、资源与执行链，必要的共享改动归实际 provider，保独立预期和错误语义。
   [✅ 已完成 2026-12-02（有界：DEC-1105-01 = A，agent 默认、待用户确认）] 4 个 AC 方言迁移夹具 + 18 个语言侧 AC 机器 oracle（`acmod_plan1105_game3d`）；共享改动为零（宿主/lowering/前门未动），auto-ui / auto-down / age-examples 零改动，见 §9（T-02 收据）。
-- [ ] **T-03｜work｜跑实际行为与负控（AC-02）**。执行 §6 原入口和适用固定组，冻结目标、产物、原行为、失败与恢复证据。
+- [x] **T-03｜work｜跑实际行为与负控（AC-02）**。执行 §6 原入口和适用固定组，冻结目标、产物、原行为、失败与恢复证据。
+  [✅ 已完成 2026-12-02（有界：DEC-1105-01 = A，agent 默认、待用户确认）] 冻结提交 `5f3b17b68` 上 `cargo t ace-native` 484 run：**461 passed / 23 failed / 19 skipped**——本批 18 例全 ok（最慢 1.65s）；23 红全部为已登记既有债（`sched_m2_1067` ×22 = D-1129-06 `rust-lld: undefined symbol: mn_pio_state_address`；`console_out_native_1041` ×1 = `pe.audit.forbidden-symbol: GetEnvironmentVariableA`），与 PLAN-1104 记录的同一 23 例逐一相同，不充 PASS；冷包/回收/篡改恢复与六变异负控齐，见 §9（T-03 收据）。
 - [ ] **T-04｜review｜独立复审（AC-03）**。逐行核原分母、身份、运行路径与负控，发现问题复验后再签。
 - [ ] **T-05｜merge｜正式交付（AC-04）**。合入、沉淀、发布具名收据，归档及清理。
 
@@ -211,6 +212,24 @@ Windows 原生 AC 跑同源 G3 完整游戏，交 G3 的 IF-AGE-GFX-AC/<cap> 和
 **本会话测试时间表（T-02）**：`ac-native` dev 构建 54.2s（首次）；测试目标编译 37.6s + 增量；18 例迭代 8 轮，每轮 1.7–2.7s；`rustfmt --edition 2021 --check` exit 0；新文件零警告（库的 7 条预存 dead-code 警告非本批）。未运行图形/GPU/窗口用例。
 
 **Work-AC 结果（T-02）**：AC-02 的可达格全部有机器 oracle；不可达格逐项具名。**next**：work（T-03，冻结组并集）。
+
+2026-12-02 stage: work（T-03 跑实际行为与负控）| PLAN-1105 r1 | outcome: pass（有界：DEC-1105-01 = A，agent 默认、**待用户确认**）| worktree: `D:/autostack/.wt/lang-1105/auto-lang` @ plan-1105-dev（clean）| code_commit: auto-lang `5f3b17b68` | task_ids: T-03
+
+**固定组（冻结提交 `5f3b17b68`，worktree 单实例，启动时机器 0 个外部构建进程）**：
+
+| 组 | 结果 | 准备 / 运行 |
+|---|---|---|
+| `cargo t ace-native` | 484 run：**461 passed / 23 failed / 19 skipped**；`acmod_plan1105_game3d` **18/18 ok** | 准备 `python scripts/fixed-tests.py ace-native --prepare-only` exit 0 / **~11min**（新 worktree 冷建：archive 51.6s + 16 tools）；执行 `--run-prepared …/prepared.json --out …` exit 1 / **59.5s** |
+
+**23 红归属（具名，不充 PASS；与本批 diff 无关——本批只新增一个测试目标、一组夹具和一条 `[[test]]`）**：`sched_m2_1067` ×22 = **D-1129-06**（`rust-lld: undefined symbol: mn_pio_state_address`，由 `ac_sched_runtime.lib` 引用；调试工具档下转绿）；`conformance$console_out_native_1041::out01_ac_windows_pe_import_closure_includes_console_api` ×1 = 基面即红（`pe.audit.forbidden-symbol: unexpected Win32 import GetEnvironmentVariableA from KERNEL32.dll`，KNOWN-DEBT 已记）。**与 PLAN-1104 §9 T-03 记录的 23 例红逐一相同**（同一 D-1129-06 22 例 + 同一 console 1 例），是本机默认工具档的既有状态，非本批触面。
+
+**本批 18 例组内计时（nextest 并行 profile，含进程启动）**：最慢 `p1105_named_mutations_break_the_original_oracle` 1.65s，次慢 `root_receipt_matches_the_source_oracle` 0.78s、`root_hit_flags_follow_each_trigger` 0.77s；其余 ≤0.50s。全部远低于 10s 门。
+
+**组选择理由**：改动触面 = `crates/native` 的测试目标与 manifest → 完整职责组 `ace-native`。`ace-abi`、`ace-av`、`ace-lowering`、根 crate **不选**：库源、共享 AST/语义/IR、前门、lowering 零改动；1101 的 AV oracle（`av/tests/cases/plan1101_platformer3d_av.rs`）与夹具只被本批 `include_str!` 读取、未被改写。
+
+**Work-AC 结果（T-03）**：AC-01 **pass**（T-01）；AC-02 **有界 pass**（适用集 18 例 + 负控齐；P-01..P-10 具名 pending，其中「断开纹理或误投相机控制必须被捕获」与「场景行/真窗口/发行包」未闭合）；AC-03/AC-04 归 review/merge。**规范增量（定稿，merge 落盘）**：add `docs/specs/ace-migration/m2-age.md` §19「Platformer 3D 的 AC 有界接管（PLAN-1105）」（全文见 `plan-artifacts/plan-1105/spec-section-19.md`，merge 时折入本计划 §9）。**债务草稿**：`D-1105-G3-AC-01..05`（`plan-artifacts/plan-1105/debt-entries-draft.md`）。
+
+**handoff**：stage: work | plan_id: PLAN-1105 | plan_revision: r1 | outcome: pass（有界，DEC-1105-01 = A 待用户确认）| worktree_path: `D:/autostack/.wt/lang-1105/auto-lang` | branch: plan-1105-dev | base_commit: `48315da4a7` | code_commit: `5f3b17b68` | dependency_revisions: auto-ui `d12a0865`（只读，零改动）/ auto-down `456c86a` / age-examples `ae5a368`（只读）| task_ids: T-01, T-02, T-03 | evidence: §9 三份收据；原始日志 `plan-artifacts/plan-1105/` | blockers: 无执行阻塞；**DEC-1105-01 待用户裁定（阻 T-05）** | next_responsible_role: review（T-04，review_scope: final；重点：① 3D AC 迁移的忠实度——**float 保持真 f32**是正确的（与 1104 int 投影不同）还是漏了原 1104 的约束；② 适用集是否如实、P-01..P-10 有无被静默省略的可达行；③ 八向朝向用例的「源操作序两次加法」断言是否只是拟合实现；④ §6「断开纹理或误投相机控制必须被捕获」明文未满足是否写清）。
 
 ## 10. 待澄清事项
 
