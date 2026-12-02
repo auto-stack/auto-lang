@@ -667,14 +667,17 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 let i = self.expr(*index, out)?;
                 // the element view is a fallible runtime call — carry its
                 // `?` at this level so a nested chain composes.
-                Ok(self.wrap(
-                    e,
-                    RExpr::CollCall {
+                // The exclusive element view carries no owned temporaries:
+                // an empty free schedule keeps a prior statement's temps
+                // out of this error path.
+                Ok(RExpr::Wrap {
+                    inner: Box::new(RExpr::CollCall {
                         func: "a2x_coll_list_borrow_elem_mut".into(),
                         turbo: None,
                         args: vec![l, i],
-                    },
-                ))
+                    }),
+                    frees: Vec::new(),
+                })
             }
             hir::ExprKind::Call { callee, .. } => {
                 if let Some((sym, false)) = self.view.global_accessor(callee.0 as usize) {
