@@ -678,7 +678,18 @@ pub fn emit_program_unit_coff(unit: &MirModule) -> Result<UnitObject, MnError> {
 /// PLAN-1165: emit one unit on the stateful lane (cells addressed through
 /// the leading `state` parameter; no module data object for cells).
 pub fn emit_program_unit_stateful(unit: &MirModule) -> Result<UnitObject, MnError> {
-    emit_unit_coff_impl(
+    emit_program_unit_stateful_with(unit, false)
+}
+
+/// PLAN-1190 (D-1174-01): `emit_program_unit_stateful` for a unit with
+/// error edges — its `Invoke`-guarded blocks then catch their own failures
+/// (the unwind edge) and `Raise` delivers in-frame. A unit without error
+/// edges emits exactly as before.
+pub fn emit_program_unit_stateful_with(
+    unit: &MirModule,
+    lang_err: bool,
+) -> Result<UnitObject, MnError> {
+    emit_unit_coff_mode(
         unit,
         None,
         None,
@@ -686,6 +697,7 @@ pub fn emit_program_unit_stateful(unit: &MirModule) -> Result<UnitObject, MnErro
         false,
         crate::mn_target::MnOsTarget::WinMsvc,
         None,
+        lang_err,
     )
     .map(|(object, _)| object)
 }

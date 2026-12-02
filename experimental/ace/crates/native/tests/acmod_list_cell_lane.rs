@@ -583,6 +583,63 @@ fn a_record_element_list_reads_back() {
     assert_eq!(&packed[28..], b"Jan", "str bytes after the image");
 }
 
+/// PLAN-1190 (D-1173-02 / D-1175-01): a record element with a nested `[]str`
+/// field builds (015 `Note.tags` / 028 `PaletteItemsRow.keywords`), and the
+/// nested list answers `(u32 LE length, JSON UTF-8)` in the trailing section.
+#[test]
+fn a_record_element_with_a_nested_list_field_reads_back_as_json() {
+    if skip_if_unprepared() {
+        return;
+    }
+    let lane = ListLane::build(NESTED_LIST_RECORD, "list_read_nested");
+    let mut root = lane.root();
+    assert_eq!(lane.init(&mut root), 0, "init");
+    assert_eq!(lane.len(0, &mut root), 1, "one element");
+    // Note: `title` str, `tags` []str, `pinned` bool. After the record image
+    // the trailing section is title (4 + 3) then tags (4 + JSON bytes), in
+    // declaration order.
+    let json = br#"["work","home"]"#;
+    let mut tail = vec![3, 0, 0, 0];
+    tail.extend_from_slice(b"key");
+    tail.extend_from_slice(&(json.len() as u32).to_le_bytes());
+    tail.extend_from_slice(json);
+    let Err(probe) = lane.elem(0, 0, &mut root, 0) else {
+        panic!("the probe answers -needed");
+    };
+    let needed = (-probe) as usize;
+    assert!(needed > tail.len(), "a record image precedes the trailing section: {needed}");
+    let packed = lane.elem(0, 0, &mut root, needed).expect("element 0");
+    assert_eq!(packed.len(), needed, "the fill answers the probed size");
+    assert_eq!(&packed[needed - tail.len()..], &tail[..], "title then the nested list JSON");
+    assert_eq!(
+        packed[needed - tail.len() + 7..needed - tail.len() + 11],
+        (json.len() as u32).to_le_bytes(),
+        "nested list length word"
+    );
+    // The probe released its buffer: a full read on the same root answers the
+    // same bytes again.
+    let again = lane.elem(0, 0, &mut root, needed as usize).expect("element 0 again");
+    assert_eq!(again, packed, "stable read-back");
+}
+
+const NESTED_LIST_RECORD: &str = r#"
+type Note {
+    title str
+    tags []str
+    pinned bool
+}
+
+node ListCell {
+    msg { Tick }
+    model {
+        var notes []Note = [Note { title: "key", tags: ["work", "home"], pinned: true }]
+        var n int = 0
+    }
+    view { col { text "probe" } }
+    on { .Tick -> { .n = .n + 1 } }
+}
+"#;
+
 
 const VIEW_SOURCE: &str = r#"
 node ViewProbe {

@@ -93,6 +93,10 @@ pub enum ListElemKind {
     Dyn,
     /// A shared mutable object element: no host value form yet.
     Object,
+    /// A nested `List<T>` field of a record element (PLAN-1190, D-1173-02 /
+    /// D-1175-01): the element frame serializes it as JSON UTF-8, the same
+    /// representation `Dyn`/`Object` elements answer.
+    List,
 }
 
 #[derive(Clone, Debug)]
@@ -297,10 +301,17 @@ fn list_element_meta(module: &MirModule, elem: u32) -> Result<ListElement, MnErr
             let offs = record_str_offsets(module, elem)?;
             // PLAN-1167 T-02b: the host reads a record element back field by
             // field; scalar and `str` leaves are the admitted surface (a
-            // nested record/collection leaf needs its own value form).
+            // nested record leaf needs its own value form). A nested
+            // `List<T>` leaf (PLAN-1190) answers JSON; its element type must
+            // itself have a host value form, so a list of lists stays a
+            // named rejection.
             let mut fields = Vec::with_capacity(r.fields.len());
             for (index, field) in r.fields.iter().enumerate() {
                 let (kind, width, type_name) = match module.types.get(field.ty as usize) {
+                    Some(MirType::List(nested)) => {
+                        list_element_meta(module, nested.elem)?;
+                        (ListElemKind::List, 0, "list")
+                    }
                     Some(MirType::F32) => (ListElemKind::Scalar, 4, "float"),
                     Some(MirType::F64) => (ListElemKind::Scalar, 8, "f64"),
                     Some(MirType::I64) => (ListElemKind::Scalar, 8, "i64"),
@@ -1147,10 +1158,12 @@ pub(crate) fn emit_state_support(
     } else {
         None
     };
+    // A record element with a nested list field takes the same JSON path.
     let has_dyn_elem = layout.cells.iter().any(|c| {
-        c.element
-            .as_ref()
-            .is_some_and(|e| matches!(e.kind, ListElemKind::Dyn | ListElemKind::Object))
+        c.element.as_ref().is_some_and(|e| {
+            matches!(e.kind, ListElemKind::Dyn | ListElemKind::Object)
+                || e.fields.iter().any(|f| f.kind == ListElemKind::List)
+        })
     });
     let dyn_runtime = if has_dyn_elem {
         let words_bytes = crate::collections_layout::json_words(module)?.bytes();
@@ -1500,21 +1513,71 @@ pub(crate) fn emit_state_support(
                             fb.ins().store(flags, zero, addr, 8);
                             cells.push((slot, addr));
                         }
-                        let mut lens: Vec<Option<cranelift_codegen::ir::StackSlot>> =
+                        // Each trailing field keeps its length (and a nested
+                        // list its JSON buffer) in a slot.
+                        let mut lens: Vec<Option<(cranelift_codegen::ir::StackSlot, Option<cranelift_codegen::ir::StackSlot>)>> =
                             Vec::with_capacity(element.fields.len());
+                        let json = element.fields.iter().any(|f| f.kind == ListElemKind::List);
+                        fn slot(
+                            fb: &mut cranelift_frontend::FunctionBuilder,
+                            size: u32,
+                        ) -> cranelift_codegen::ir::StackSlot {
+                            fb.create_sized_stack_slot(
+                                cranelift_codegen::ir::StackSlotData::new(
+                                    cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
+                                    size,
+                                    3,
+                                ),
+                            )
+                        }
                         for field in &element.fields {
-                            if field.kind == ListElemKind::Str {
-                                let slot = fb.create_sized_stack_slot(
-                                    cranelift_codegen::ir::StackSlotData::new(
-                                        cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
-                                        4,
-                                        2,
-                                    ),
-                                );
-                                lens.push(Some(slot));
-                            } else {
-                                lens.push(None);
+                            match field.kind {
+                                ListElemKind::Str => lens.push(Some((slot(&mut fb, 4), None))),
+                                ListElemKind::List => {
+                                    lens.push(Some((slot(&mut fb, 4), Some(slot(&mut fb, 8)))))
+                                }
+                                _ => lens.push(None),
                             }
+                        }
+                        let own_free_fn = json.then(|| {
+                            let (_, _, _, _, own_free_id) = dyn_runtime.expect("json imports");
+                            om.declare_func_in_func(own_free_id, fb.func)
+                        });
+                        // A nested list's JSON buffer starts unallocated so
+                        // every exit can release it unconditionally.
+                        for (len_slot, ptr_slot) in lens.iter().flatten() {
+                            if let Some(ptr_slot) = ptr_slot {
+                                let at_ptr = fb.ins().stack_addr(types::I64, *ptr_slot, 0);
+                                let at_len = fb.ins().stack_addr(types::I64, *len_slot, 0);
+                                let zero = fb.ins().iconst(types::I64, 0);
+                                let zero32 = fb.ins().iconst(types::I32, 0);
+                                fb.ins().store(flags, zero, at_ptr, 0);
+                                fb.ins().store(flags, zero32, at_len, 0);
+                            }
+                        }
+                        macro_rules! release_lists {
+                            () => {
+                                if let Some(own_free_fn) = own_free_fn {
+                                    for (_, ptr_slot) in lens.iter().flatten() {
+                                        if let Some(ptr_slot) = ptr_slot {
+                                            let at_ptr =
+                                                fb.ins().stack_addr(types::I64, *ptr_slot, 0);
+                                            let buf = fb.ins().load(types::I64, flags, at_ptr, 0);
+                                            let held = fb.ins().icmp_imm(IntCC::NotEqual, buf, 0);
+                                            let free = fb.create_block();
+                                            let done = fb.create_block();
+                                            fb.ins().brif(held, free, &[], done, &[]);
+                                            fb.switch_to_block(free);
+                                            fb.ins().call(own_free_fn, &[buf]);
+                                            fb.ins().jump(done, &[]);
+                                            fb.switch_to_block(done);
+                                            fb.seal_block(done);
+                                            let zero = fb.ins().iconst(types::I64, 0);
+                                            fb.ins().store(flags, zero, at_ptr, 0);
+                                        }
+                                    }
+                                }
+                            };
                         }
                         for (index, (_, addr)) in cells.iter().enumerate() {
                             let at_index = fb.ins().iconst(types::I64, index as i64);
@@ -1525,23 +1588,59 @@ pub(crate) fn emit_state_support(
                             fb.ins().brif(bad, fail, &[answer.into()], cont, &[]);
                             fb.switch_to_block(cont);
                             fb.seal_block(cont);
-                            if let Some(slot) = lens[index] {
-                                let text = fb.ins().load(types::I64, flags, *addr, 0);
-                                let len_call = fb.ins().call(str_len, &[text]);
-                                let len = fb.inst_results(len_call)[0];
-                                let bad_len = fb.ins().icmp_imm(IntCC::SignedLessThan, len, 0);
-                                let next = fb.create_block();
-                                fb.ins().brif(bad_len, fail, &[len.into()], next, &[]);
-                                fb.switch_to_block(next);
-                                fb.seal_block(next);
-                                let at_len = fb.ins().stack_addr(types::I64, slot, 0);
-                                fb.ins().store(flags, len, at_len, 0);
+                            match element.fields[index].kind {
+                                ListElemKind::Str => {
+                                    let slot = lens[index].expect("str field keeps a length slot").0;
+                                    let text = fb.ins().load(types::I64, flags, *addr, 0);
+                                    let len_call = fb.ins().call(str_len, &[text]);
+                                    let len = fb.inst_results(len_call)[0];
+                                    let bad_len = fb.ins().icmp_imm(IntCC::SignedLessThan, len, 0);
+                                    let next = fb.create_block();
+                                    fb.ins().brif(bad_len, fail, &[len.into()], next, &[]);
+                                    fb.switch_to_block(next);
+                                    fb.seal_block(next);
+                                    let at_len = fb.ins().stack_addr(types::I64, slot, 0);
+                                    fb.ins().store(flags, len, at_len, 0);
+                                }
+                                ListElemKind::List => {
+                                    // PLAN-1190: serialize the nested list
+                                    // cell as JSON; the buffer is released on
+                                    // every exit of this frame.
+                                    let (len_slot, ptr_slot) =
+                                        lens[index].expect("list field keeps its buffer slots");
+                                    let ptr_slot = ptr_slot.expect("list field keeps a buffer slot");
+                                    let (_, _, _, stringify_id, _) =
+                                        dyn_runtime.expect("a nested list field implies json stringify imports");
+                                    let stringify_fn = om.declare_func_in_func(stringify_id, fb.func);
+                                    let (words_id, table_id, table_len, _, _) =
+                                        dyn_runtime.expect("json imports");
+                                    let words_gv = om.declare_data_in_func(words_id, fb.func);
+                                    let words_addr = fb.ins().symbol_value(types::I64, words_gv);
+                                    let table_gv = om.declare_data_in_func(table_id, fb.func);
+                                    let table_addr = fb.ins().symbol_value(types::I64, table_gv);
+                                    let table_len_v =
+                                        fb.ins().iconst(types::I32, i64::from(table_len));
+                                    let out_ptr = fb.ins().stack_addr(types::I64, ptr_slot, 0);
+                                    let out_len = fb.ins().stack_addr(types::I64, len_slot, 0);
+                                    let call = fb.ins().call(
+                                        stringify_fn,
+                                        &[*addr, table_addr, table_len_v, out_ptr, out_len, words_addr],
+                                    );
+                                    let st = fb.inst_results(call)[0];
+                                    let bad = fb.ins().icmp_imm(IntCC::SignedLessThan, st, 0);
+                                    let next = fb.create_block();
+                                    fb.ins().brif(bad, fail, &[st.into()], next, &[]);
+                                    fb.switch_to_block(next);
+                                    fb.seal_block(next);
+                                }
+                                _ => {}
                             }
                         }
-                        // `needed = record_size + Σ (4 + len)`.
+                        // `needed = record_size + Σ (4 + len)` over the `str`
+                        // and nested-list trailing fields, declaration order.
                         let mut total = fb.ins().iconst(types::I32, i64::from(element.record_size));
-                        for slot in lens.iter().flatten() {
-                            let at_len = fb.ins().stack_addr(types::I64, *slot, 0);
+                        for (len_slot, _) in lens.iter().flatten() {
+                            let at_len = fb.ins().stack_addr(types::I64, *len_slot, 0);
                             let len = fb.ins().load(types::I32, flags, at_len, 0);
                             total = fb.ins().iadd(total, len);
                             total = fb.ins().iadd_imm(total, 4);
@@ -1553,6 +1652,7 @@ pub(crate) fn emit_state_support(
                         fb.switch_to_block(short);
                         fb.seal_block(short);
                         let need = fb.ins().ineg(total);
+                        release_lists!();
                         for (_, addr) in &cells {
                             fb.ins().call(drop_fn, &[*addr]);
                         }
@@ -1573,22 +1673,53 @@ pub(crate) fn emit_state_support(
                                 fb.ins().store(flags, word, at_field, 0);
                             }
                         }
-                        // Then each `str` as (u32 LE length, bytes).
+                        // Then each `str` as (u32 LE length, bytes) and each
+                        // nested list as (u32 LE length, JSON UTF-8 bytes).
+                        let memcpy_fn = json.then(|| {
+                            om.declare_func_in_func(memcpy_id.expect("json field implies memcpy"), fb.func)
+                        });
                         let mut cursor =
                             fb.ins().iconst(types::I32, i64::from(element.record_size));
-                        for ((_, addr), slot) in cells.iter().zip(lens.iter()) {
-                            let Some(slot) = slot else { continue };
-                            let text = fb.ins().load(types::I64, flags, *addr, 0);
-                            let at_len = fb.ins().stack_addr(types::I64, *slot, 0);
-                            let len = fb.ins().load(types::I32, flags, at_len, 0);
+                        for (((_, addr), slots), field) in
+                            cells.iter().zip(lens.iter()).zip(element.fields.iter())
+                        {
+                            let Some((len_slot, ptr_slot)) = slots else { continue };
+                            let (len, source) = match field.kind {
+                                ListElemKind::Str => {
+                                    let text = fb.ins().load(types::I64, flags, *addr, 0);
+                                    let at_len = fb.ins().stack_addr(types::I64, *len_slot, 0);
+                                    (fb.ins().load(types::I32, flags, at_len, 0), text)
+                                }
+                                ListElemKind::List => {
+                                    let ptr_slot = ptr_slot.expect("list field keeps a buffer slot");
+                                    let at_ptr = fb.ins().stack_addr(types::I64, ptr_slot, 0);
+                                    let at_len = fb.ins().stack_addr(types::I64, *len_slot, 0);
+                                    (fb.ins().load(types::I32, flags, at_len, 0), fb.ins().load(types::I64, flags, at_ptr, 0))
+                                }
+                                _ => continue,
+                            };
                             let wide = fb.ins().uextend(types::I64, cursor);
                             let at_cursor = fb.ins().iadd(out, wide);
                             fb.ins().store(flags, len, at_cursor, 0);
                             let after = fb.ins().iadd_imm(at_cursor, 4);
-                            fb.ins().call(text_copy, &[after, len, text]);
+                            if field.kind == ListElemKind::Str {
+                                fb.ins().call(text_copy, &[after, len, source]);
+                            } else {
+                                let non_empty = fb.ins().icmp_imm(IntCC::SignedGreaterThan, len, 0);
+                                let do_copy = fb.create_block();
+                                let done = fb.create_block();
+                                fb.ins().brif(non_empty, do_copy, &[], done, &[]);
+                                fb.switch_to_block(do_copy);
+                                let len64 = fb.ins().uextend(types::I64, len);
+                                fb.ins().call(memcpy_fn.expect("json field implies memcpy"), &[after, source, len64]);
+                                fb.ins().jump(done, &[]);
+                                fb.switch_to_block(done);
+                                fb.seal_block(done);
+                            }
                             cursor = fb.ins().iadd(cursor, len);
                             cursor = fb.ins().iadd_imm(cursor, 4);
                         }
+                        release_lists!();
                         for (_, addr) in &cells {
                             fb.ins().call(drop_fn, &[*addr]);
                         }
@@ -1599,9 +1730,16 @@ pub(crate) fn emit_state_support(
                         fb.seal_block(fail);
                         let code = fb.block_params(fail)[0];
                         fb.ins().store(flags, code, status, 0);
+                        release_lists!();
                         for (_, addr) in &cells {
                             fb.ins().call(drop_fn, &[*addr]);
                         }
+                        let neg = fb.ins().iconst(types::I32, -1);
+                        fb.ins().return_(&[neg]);
+                    }
+                    // A nested list is only a record field kind, never an
+                    // element; an element frame never reaches this arm.
+                    ListElemKind::List => {
                         let neg = fb.ins().iconst(types::I32, -1);
                         fb.ins().return_(&[neg]);
                     }
@@ -2160,7 +2298,9 @@ fn emit_entry_wrapper(
 mod tests {
     use super::*;
     use ace_av_core::contract::MIR_OWNED_SCHEMA;
-    use ace_av_core::mir::{ListTypeRef, MirGlobal, OwnerScope};
+    use ace_av_core::mir::{
+        ListTypeRef, MirFieldDef, MirGlobal, OwnerScope, RecordTypeRef, TypeIdx,
+    };
 
     fn module_with(types: Vec<MirType>, globals: Vec<MirGlobal>) -> MirModule {
         let mut mir = MirModule::new(OwnerScope {
@@ -2210,6 +2350,62 @@ mod tests {
             }],
         );
         let error = layout(&mir).expect_err("nested list elements are refused");
+        assert!(
+            format!("{error}").contains("acmod.state.unsupported-element"),
+            "{error}"
+        );
+    }
+
+    /// PLAN-1190 (D-1173-02 / D-1175-01): a record element with a nested
+    /// `List<str>` field lays out and publishes the field as a `list` leaf.
+    #[test]
+    fn a_nested_list_field_of_a_record_element_is_a_list_leaf() {
+        let record = |fields: Vec<MirFieldDef>| {
+            MirType::Record(RecordTypeRef {
+                owner_module: "p1190".into(),
+                name: "Note".into(),
+                fields,
+            })
+        };
+        let field = |name: &str, ty: TypeIdx| MirFieldDef {
+            name: name.into(),
+            ty,
+        };
+        // 0 I32, 1 Str, 2 List<Str>, 3 Note { n int, tags List<Str> },
+        // 4 List<Note>.
+        let mir = module_with(
+            vec![
+                MirType::I32,
+                MirType::Str,
+                MirType::List(ListTypeRef { elem: 1 }),
+                record(vec![field("n", 0), field("tags", 2)]),
+                MirType::List(ListTypeRef { elem: 3 }),
+            ],
+            vec![MirGlobal {
+                name: "notes".into(),
+                ty: 4,
+                mutable: true,
+            }],
+        );
+        let laid = layout(&mir).expect("a nested str list lays out");
+        let element = laid.cells[0].element.as_ref().expect("list element");
+        assert_eq!(element.kind, ListElemKind::Record);
+        let tags = element
+            .fields
+            .iter()
+            .find(|f| f.name == "tags")
+            .expect("tags field");
+        assert_eq!((tags.kind, tags.type_name), (ListElemKind::List, "list"));
+        assert!(
+            element.fields.iter().any(|f| f.name == "n" && f.kind == ListElemKind::Scalar),
+            "the scalar sibling keeps its form"
+        );
+
+        // 5 List<List<Str>>: a list of lists stays a named rejection.
+        let mut nested = mir.clone();
+        nested.types.push(MirType::List(ListTypeRef { elem: 2 }));
+        nested.types[3] = record(vec![field("n", 0), field("grid", 5)]);
+        let error = layout(&nested).expect_err("a list of lists is refused");
         assert!(
             format!("{error}").contains("acmod.state.unsupported-element"),
             "{error}"

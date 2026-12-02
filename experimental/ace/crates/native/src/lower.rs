@@ -255,6 +255,10 @@ pub fn emit_function_with(
     lang_err: bool,
 ) -> Result<(), String> {
     let f = &unit.funcs[0];
+    // PLAN-1190 (D-1174-01): the state-root lane's catchable form. A unit
+    // with error edges routes every failure of an `Invoke`-guarded block to
+    // that `Invoke`'s unwind edge instead of the frame's status exit.
+    let catchable = lang_err && mode == LowerMode::Stateful;
     let lang_err = lang_err && mode == LowerMode::Language;
 
     let mut fb_ctx = FunctionBuilderContext::new();
@@ -300,6 +304,11 @@ pub fn emit_function_with(
             Terminator::Invoke { normal, unwind, .. } => {
                 remaining[*normal as usize] += 1;
                 if unwind != normal {
+                    remaining[*unwind as usize] += 1;
+                }
+                // PLAN-1190: on the stateful lane the guarded block's catch
+                // exit is one more predecessor of the unwind edge.
+                if catchable {
                     remaining[*unwind as usize] += 1;
                 }
             }
@@ -523,6 +532,10 @@ pub fn emit_function_with(
         sched_refs: BTreeMap::new(),
         sched_callee_refs: BTreeMap::new(),
         lang_err,
+        catchable,
+        catch_exit: None,
+        catch_exits: Vec::new(),
+        catch_msgs: Vec::new(),
         lang_error_ref: None,
         lang_sweep_block: None,
         lang_zero_block: None,
@@ -659,6 +672,32 @@ pub fn emit_function_with(
         } else {
             fx.fb.switch_to_block(fx.blocks[bi]);
         }
+        // PLAN-1190: an `Invoke`-guarded block catches its own failures.
+        if fx.catchable {
+            if let Terminator::Invoke { unwind, message, .. } = b.term {
+                if let Some(last) = b.instrs.last() {
+                    if matches!(
+                        last,
+                        MirInstr::Call { .. }
+                            | MirInstr::CallClosure { .. }
+                            | MirInstr::ListGet { .. }
+                            | MirInstr::ListPlace { .. }
+                            | MirInstr::ForeignCall { .. }
+                            | MirInstr::HttpCall { .. }
+                            | MirInstr::SchedAwait { .. }
+                    ) {
+                        let block = fx.fb.create_block();
+                        fx.fb.append_block_param(block, types::I32);
+                        fx.catch_exit = Some(CatchExit {
+                            block,
+                            unwind,
+                            message,
+                            result: None,
+                        });
+                    }
+                }
+            }
+        }
         for instr in &b.instrs {
             if report_spans {
                 fx.sched_span = if spans.peek().is_some_and(|entry| entry.0 == flat) {
@@ -705,6 +744,12 @@ pub fn emit_function_with(
             },
             _ => None,
         };
+        if let Some(exit) = fx.catch_exit.as_mut() {
+            exit.result = fx.lang_invoke_result;
+        }
+        if let Some(exit) = fx.catch_exit.take() {
+            fx.catch_exits.push(exit);
+        }
         if fx.lang_err {
             if let (Terminator::Invoke { .. }, Some(last)) = (&b.term, b.instrs.last()) {
                 if matches!(
@@ -761,6 +806,12 @@ pub fn emit_function_with(
             }
             Terminator::Return { .. } | Terminator::LangFail { .. } => {}
         }
+    }
+    // PLAN-1190: each guarded block's catch exit, once every block is
+    // lowered (a block in progress cannot be switched away from).
+    while let Some(exit) = fx.catch_exits.pop() {
+        fx.fill_catch_exit(exit)
+            .map_err(|e| format!("`{}`: {e}", f.name))?;
     }
     // Defensive: every block's predecessors are declared by now (all
     // blocks were emitted) — seal anything left (a block no terminator
@@ -1025,6 +1076,18 @@ fn sweep_order(
 
 mod host;
 
+/// PLAN-1190: one `Invoke`-guarded block's catch exit.
+struct CatchExit {
+    /// The block every failure of the guarded block jumps to (status param).
+    block: cranelift_codegen::ir::Block,
+    /// The `Invoke`'s unwind edge (MIR block index).
+    unwind: u32,
+    /// The handler's message slot (the caught status's name lands in it).
+    message: u32,
+    /// The guarded instruction's result slot, killed on the exceptional edge.
+    result: Option<u32>,
+}
+
 struct FnLowerer<'a, 'b> {
     fb: &'a mut FunctionBuilder<'b>,
     om: &'a mut cranelift_object::ObjectModule,
@@ -1096,6 +1159,16 @@ struct FnLowerer<'a, 'b> {
     /// PLAN-1170 T-03: this unit propagates language errors (the ordinary-
     /// language route of a program with error edges).
     lang_err: bool,
+    /// PLAN-1190: this stateful unit catches failures (error edges present).
+    catchable: bool,
+    /// PLAN-1190: the catch exit of the `Invoke`-guarded block being lowered
+    /// — every status failure in it lands here (created at a guarded
+    /// block's first failure site, filled once its instructions are done).
+    catch_exit: Option<CatchExit>,
+    /// PLAN-1190: the catch exits to fill once the block loop is done.
+    catch_exits: Vec<CatchExit>,
+    /// PLAN-1190: the catch-message data objects already declared.
+    catch_msgs: Vec<(&'static str, cranelift_module::DataId)>,
     /// PLAN-1170 T-03: the link's language-error record accessor.
     lang_error_ref: Option<FuncRef>,
     /// PLAN-1170 T-03: the shared pending-failure exit of a return — the
@@ -1437,6 +1510,11 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
     /// stateful function jumps here with a negative status word; the block
     /// returns `(status, zero…)` — never `ExitProcess`.
     fn ensure_status_fail_block(&mut self) -> cranelift_codegen::ir::Block {
+        // PLAN-1190: inside an `Invoke`-guarded block a failure is caught,
+        // not returned — the frame goes on.
+        if let Some(exit) = &self.catch_exit {
+            return exit.block;
+        }
         if let Some(b) = self.status_fail {
             return b;
         }
@@ -7097,6 +7175,100 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         }
     }
 
+    /// PLAN-1190: fill a guarded block's catch exit. The failing status
+    /// becomes the handler's message (its named text; the previous buffer
+    /// dies), the guarded result slot looks moved-out, and control takes the
+    /// `Invoke`'s unwind edge. No sweep: the frame goes on.
+    fn fill_catch_exit(&mut self, exit: CatchExit) -> Result<(), String> {
+        let CatchExit {
+            block,
+            unwind,
+            message,
+            result,
+        } = exit;
+        self.fb.switch_to_block(block);
+        self.fb.seal_block(block);
+        let status = self.fb.block_params(block)[0];
+        let (p, l) = self.status_text(status)?;
+        self.replace_owned_text(message, p, l)?;
+        if let Some(result) = result {
+            self.kill_slot(result)?;
+        }
+        let unwind = self.blocks[unwind as usize];
+        self.fb.ins().jump(unwind, &[]);
+        Ok(())
+    }
+
+    /// PLAN-1190: an owned copy of a static text (one data object per name).
+    fn static_text(&mut self, name: &'static str, bytes: &[u8]) -> Result<(Value, Value), String> {
+        let id = match self.catch_msgs.iter().find(|(n, _)| *n == name) {
+            Some((_, id)) => *id,
+            None => {
+                let symbol = format!("mn1190_msg_{name}");
+                let id = self
+                    .om
+                    .declare_data(&symbol, Linkage::Local, false, false)
+                    .map_err(|e| format!("declare {symbol}: {e}"))?;
+                let mut desc = cranelift_module::DataDescription::new();
+                desc.define(bytes.to_vec().into_boxed_slice());
+                desc.set_align(1);
+                self.om
+                    .define_data(id, &desc)
+                    .map_err(|e| format!("define {symbol}: {e}"))?;
+                self.catch_msgs.push((name, id));
+                id
+            }
+        };
+        let gv = self.om.declare_data_in_func(id, self.fb.func);
+        let ptr = self.fb.ins().symbol_value(types::I64, gv);
+        let len = self.fb.ins().iconst(types::I32, bytes.len() as i64);
+        self.abic_call("ac_rt_own_from_lit", &[types::I64, types::I32], &[ptr, len])
+    }
+
+    /// PLAN-1190: the handler message for a caught status — the status's
+    /// name when it has one (`DivByZero`, `ac.host.deadline`, …), else
+    /// `error`. (AV words the message at the failing site; the state lane
+    /// carries only the status word.)
+    fn status_text(&mut self, status: Value) -> Result<(Value, Value), String> {
+        // Typed trap guards (`-1000 - reason`, PLAN-960 reasons 1..=6)
+        // and the host-service words carry names; later guard families and
+        // unnamed statuses answer the fallback.
+        let mut named: Vec<(i32, &'static str)> = (1..=6)
+            .filter_map(|reason| {
+                crate::typed_entry::trap_label(reason)
+                    .map(|label| (crate::config::STATUS_TRAP_BASE - reason as i32, label))
+            })
+            .collect();
+        named.extend(
+            (-1112..=-1101)
+                .filter_map(|code| crate::acmod_state::status_name(code).map(|name| (code, name))),
+        );
+        if let Some(name) = crate::acmod_state::status_name(crate::config::STATUS_LANG_FAIL) {
+            named.push((crate::config::STATUS_LANG_FAIL, name));
+        }
+        let done = self.fb.create_block();
+        self.fb.append_block_param(done, types::I64);
+        self.fb.append_block_param(done, types::I32);
+        for (code, name) in named {
+            let hit = self.fb.create_block();
+            let next = self.fb.create_block();
+            let eq = self.fb.ins().icmp_imm(IntCC::Equal, status, i64::from(code));
+            self.fb.ins().brif(eq, hit, &[], next, &[]);
+            self.fb.switch_to_block(hit);
+            self.fb.seal_block(hit);
+            let (p, l) = self.static_text(name, name.as_bytes())?;
+            self.fb.ins().jump(done, &[p.into(), l.into()]);
+            self.fb.switch_to_block(next);
+            self.fb.seal_block(next);
+        }
+        let (p, l) = self.static_text("error", b"error")?;
+        self.fb.ins().jump(done, &[p.into(), l.into()]);
+        self.fb.switch_to_block(done);
+        self.fb.seal_block(done);
+        let params = self.fb.block_params(done);
+        Ok((params[0], params[1]))
+    }
+
     fn emit_term(&mut self, t: &Terminator) -> Result<(), String> {
         match t {
             Terminator::Jump { target } => {
@@ -7190,6 +7362,13 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 unwind,
                 message,
             } => {
+                // PLAN-1190: the stateful lane caught the failure at its
+                // site; a block that reaches its `Invoke` succeeded.
+                if self.catchable {
+                    let normal = self.blocks[*normal as usize];
+                    self.fb.ins().jump(normal, &[]);
+                    return Ok(());
+                }
                 if !self.lang_err {
                     return Err("mn.invoke: language-error unwind is supported by AV".into());
                 }
@@ -7222,7 +7401,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 destination,
                 ..
             } => {
-                if !self.lang_err {
+                if !self.lang_err && !self.catchable {
                     return Err("mn.invoke: language-error unwind is supported by AV".into());
                 }
                 // Same-frame delivery: the owned message moves into the

@@ -1149,3 +1149,103 @@ widget App {
     assert_eq!(lane.release(&mut root_b), 0);
 }
 
+
+const CAUGHT: &str = r#"
+widget App {
+    msg { Run, Bad }
+    model {
+        var rows []int = [7, 9]
+        var note str = "none"
+        var n int = 3
+    }
+    view { col { text "probe" } }
+    on {
+        .Run -> {
+            try { .n = .rows[5] } catch { .note = "caught" }
+        }
+        .Bad -> { .n = .rows[5] }
+    }
+}
+"#;
+
+/// PLAN-1190 (D-1174-01): on the state-root lane a `try`/`catch` around a
+/// failing call takes the handler instead of failing the entry — the guarded
+/// write does not land, the handler's writes commit, the same entry succeeds
+/// again, and the same failure without a `try` still fails and rolls back.
+#[test]
+fn a_caught_failure_takes_the_handler_and_commits_on_the_stateful_lane() {
+    let lane = Lane::build(CAUGHT, "caught");
+    let run = lane.entry("handler", Some("Run"));
+    let bad = lane.entry("handler", Some("Bad"));
+    let (rows, note, n) = (
+        lane.ordinal("rows"),
+        lane.ordinal("note"),
+        lane.ordinal("n"),
+    );
+    let mut a = lane.root();
+    let mut b = lane.root();
+    let init = lane.entry("init", None);
+    assert_eq!(lane.call(&init, &mut a), 0, "init");
+    assert_eq!(lane.call(&init, &mut b), 0, "init");
+    assert_eq!(lane.read_int(n, &mut a), 3);
+    // The unguarded failure keeps its named status and the last commit.
+    let status = lane.call(&bad, &mut a);
+    assert!(status < 0, "the unguarded read fails: {status}");
+    assert_eq!(lane.read_int(n, &mut a), 3, "rolled back to the last commit");
+    // The guarded failure takes the handler and the entry commits.
+    assert_eq!(lane.call(&run, &mut a), 0, "the caught entry succeeds");
+    assert_eq!(
+        String::from_utf8(lane.read(note, &mut a, 32).expect("note read")).unwrap(),
+        "caught",
+        "the handler ran"
+    );
+    assert_eq!(lane.read_int(n, &mut a), 3, "the guarded write did not land");
+    // The failure is consumed: the same entry succeeds again.
+    assert_eq!(lane.call(&run, &mut a), 0, "the caught entry succeeds again");
+    assert_eq!(lane.read_int(n, &mut a), 3);
+    // The other instance is untouched.
+    assert_eq!(
+        String::from_utf8(lane.read(note, &mut b, 32).expect("note read")).unwrap(),
+        "none"
+    );
+    assert_eq!(lane.read_int(n, &mut b), 3);
+    let _ = rows;
+    assert_eq!(lane.release(&mut a), 0);
+    assert_eq!(lane.release(&mut b), 0);
+}
+
+const CAUGHT_BOUND: &str = r#"
+widget App {
+    msg { Run }
+    model {
+        var note str = "none"
+        var zero int = 0
+        var n int = 6
+    }
+    view { col { text "probe" } }
+    on {
+        .Run -> {
+            try {
+                .n = .n / .zero
+            } catch (err) {
+                .note = err
+            }
+        }
+    }
+}
+"#;
+
+/// PLAN-1190 (D-1174-01): the component statement surface is the unbound
+/// `try { … } catch { … }` of PLAN-117 — a bound `catch (err)` has no
+/// component form and is refused by the front door before any lane runs.
+/// (017/018 use the unbound form.) This pins that boundary: no handler
+/// message wording is contracted on this lane, so there is no AC/AV
+/// message divergence to reconcile for the pages this plan owns.
+#[test]
+fn a_bound_catch_is_outside_the_component_statement_surface() {
+    let error = build_error(CAUGHT_BOUND, "caught_bound");
+    assert!(
+        error.contains("component-frontdoor") && error.contains("source.age.structure"),
+        "{error}"
+    );
+}

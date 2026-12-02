@@ -739,7 +739,14 @@ fn build_root_from_program(
     let emitted_units = crate::acmod_host::with_context(&host, root_layout.host_off, || {
         units
             .iter()
-            .map(emit::emit_program_unit_stateful)
+            // PLAN-1190: a unit with error edges catches its guarded
+            // failures; every other unit keeps its frozen emission.
+            .map(|unit| {
+                emit::emit_program_unit_stateful_with(
+                    unit,
+                    crate::collections_lower::module_has_error_edges(unit),
+                )
+            })
             .collect::<Result<Vec<_>, MnError>>()
     })?;
     for emitted in emitted_units {
@@ -1291,6 +1298,7 @@ fn receipt_json_root(
                         crate::acmod_state::ListElemKind::Record => "record",
                         crate::acmod_state::ListElemKind::Dyn => "dyn",
                         crate::acmod_state::ListElemKind::Object => "object",
+                        crate::acmod_state::ListElemKind::List => "list",
                     };
                     // PLAN-1167 T-02b: a record element publishes its field
                     // descriptors (name/kind/width/image offset, declaration
@@ -1301,6 +1309,9 @@ fn receipt_json_root(
                         .map(|field| {
                             let kind = match field.kind {
                                 crate::acmod_state::ListElemKind::Str => "str",
+                                // PLAN-1190: a nested `List<T>` leaf answers
+                                // (u32 LE length, JSON UTF-8) like a `str`.
+                                crate::acmod_state::ListElemKind::List => "list",
                                 _ => "scalar",
                             };
                             format!(
