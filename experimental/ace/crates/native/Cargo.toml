@@ -95,6 +95,10 @@ name = "acmod_plan1105_package"
 path = "tests/acmod_plan1105_package.rs"
 
 [[test]]
+name = "acmod_plan1189_topdown_png"
+path = "tests/acmod_plan1189_topdown_png.rs"
+
+[[test]]
 name = "conformance"
 path = "tests/conformance.rs"
 

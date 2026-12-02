@@ -142,10 +142,10 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             .ok_or_else(|| "host service call without a state root".to_string())?;
         let host_offset = crate::acmod_host::host_offset()
             .ok_or_else(|| "ac.host.no-table: the module declares no host service".to_string())?;
-        let (max_args, frame_bytes) = if shape == Shape::Graphics {
-            (host::GRAPHICS_MAX_ARGS, host::GRAPHICS_FRAME_BYTES)
-        } else {
-            (4, host::FRAME_BYTES)
+        let (max_args, frame_bytes) = match shape {
+            Shape::Graphics => (host::GRAPHICS_MAX_ARGS, host::GRAPHICS_FRAME_BYTES),
+            Shape::Image2DIdentity => (4, host::IMAGE2D_FRAME_BYTES),
+            _ => (4, host::FRAME_BYTES),
         };
         if args.len() > max_args {
             return Err(format!(
@@ -367,6 +367,9 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             Shape::AssetIdentity { port } => {
                 self.emit_asset_identity(dst, result_type, port, status, out, a)?;
             }
+            Shape::Image2DIdentity => {
+                self.emit_image2d_identity(dst, result_type, status, frame, out, a)?;
+            }
             Shape::Graphics => unreachable!("graphics frames are handled above"),
         }
         Ok(())
@@ -537,6 +540,113 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         self.fb
             .ins()
             .store(flags, len32, address, layout.field_off[1] as i32);
+        Ok(())
+    }
+
+    fn emit_image2d_identity(
+        &mut self,
+        dst: u32,
+        result_type: u32,
+        status: Value,
+        frame: Value,
+        out: Value,
+        digest: Value,
+    ) -> Result<(), String> {
+        let MirType::Record(record) = self.mir_type(result_type)?.clone() else {
+            return Err("ac.host.shape: Image2D must return a nominal record".into());
+        };
+        let expected = AGE_PORT_FIELDS
+            .iter()
+            .find_map(|(name, fields)| (*name == "Image2D").then_some(*fields))
+            .ok_or_else(|| "unknown Image2D port".to_string())?;
+        if record.name != "t_rec_Image2D" || record.fields.len() != expected.len() {
+            return Err(format!("ac.host.shape: invalid Image2D result {record:?}"));
+        }
+        for (field, (name, ty)) in record.fields.iter().zip(expected) {
+            if field.name != *name
+                || !matches!(
+                    (self.mir_type(field.ty)?, *ty),
+                    (MirType::Str, "Str") | (MirType::I32, "i32")
+                )
+            {
+                return Err(format!(
+                    "ac.host.shape: invalid Image2D field Image2D.{name}"
+                ));
+            }
+        }
+        let flags = MemFlags::new();
+        let kind = self.fb.ins().load(types::I32, flags, out, A_KIND);
+        let length = self.fb.ins().load(types::I64, flags, out, A_B);
+        let width = self
+            .fb
+            .ins()
+            .load(types::I32, flags, frame, host::IMAGE2D_WIDTH_OFFSET);
+        let height = self
+            .fb
+            .ins()
+            .load(types::I32, flags, frame, host::IMAGE2D_HEIGHT_OFFSET);
+        let bad_kind = self.fb.ins().icmp_imm(
+            IntCC::NotEqual,
+            kind,
+            i64::from(host::IMAGE2D_IDENTITY_RESULT),
+        );
+        let null_digest = self.fb.ins().icmp_imm(IntCC::Equal, digest, 0);
+        let zero_length = self.fb.ins().icmp_imm(IntCC::Equal, length, 0);
+        let over_length =
+            self.fb
+                .ins()
+                .icmp_imm(IntCC::UnsignedGreaterThan, length, i64::from(i32::MAX));
+        // Signed `<= 0` rejects both zero and values above `i32::MAX`.
+        let bad_width = self
+            .fb
+            .ins()
+            .icmp_imm(IntCC::SignedLessThanOrEqual, width, 0);
+        let bad_height = self
+            .fb
+            .ins()
+            .icmp_imm(IntCC::SignedLessThanOrEqual, height, 0);
+        let bad_status = self.fb.ins().icmp_imm(IntCC::NotEqual, status, 0);
+        let invalid = self.fb.ins().bor(bad_kind, null_digest);
+        let invalid = self.fb.ins().bor(invalid, zero_length);
+        let invalid = self.fb.ins().bor(invalid, over_length);
+        let invalid = self.fb.ins().bor(invalid, bad_width);
+        let invalid = self.fb.ins().bor(invalid, bad_height);
+        let invalid = self.fb.ins().bor(invalid, bad_status);
+        let fail = self.ensure_status_fail_block();
+        let valid = self.fb.create_block();
+        let reason = self.fb.ins().iconst(types::I32, i64::from(host::ST_FRAME));
+        self.fb
+            .ins()
+            .brif(invalid, fail, &[reason.into()], valid, &[]);
+        self.fb.seal_block(valid);
+        self.fb.switch_to_block(valid);
+
+        let digest_len = self
+            .fb
+            .ins()
+            .iconst(types::I32, i64::from(host::ASSET_DIGEST_BYTES));
+        let (owned_digest, owned_len) = self.abic_call(
+            "ac_rt_own_from_lit",
+            &[types::I64, types::I32],
+            &[digest, digest_len],
+        )?;
+        self.negative_guard(owned_len)?;
+        let layout = layout::record_layout(self.unit, result_type, &record, &mut self.layouts)
+            .map_err(|error| format!("Image2D identity layout: {error:?}"))?;
+        let address = self.agg_addr(dst)?;
+        let len32 = self.fb.ins().ireduce(types::I32, length);
+        let hash_off = layout.field_off[0] as i32;
+        self.fb.ins().store(flags, owned_digest, address, hash_off);
+        self.fb.ins().store(flags, owned_len, address, hash_off + 8);
+        self.fb
+            .ins()
+            .store(flags, len32, address, layout.field_off[1] as i32);
+        self.fb
+            .ins()
+            .store(flags, width, address, layout.field_off[2] as i32);
+        self.fb
+            .ins()
+            .store(flags, height, address, layout.field_off[3] as i32);
         Ok(())
     }
 }

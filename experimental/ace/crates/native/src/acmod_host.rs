@@ -23,14 +23,18 @@ pub const ASSET_TABLE_ABI: u32 = 2;
 pub const GRAPHICS_TABLE_ABI: u32 = 3;
 /// Adds the typed Model3D GLB content identity to the existing catalog.
 pub const MODEL_TABLE_ABI: u32 = 4;
+/// Adds the typed Image2D PNG content identity to the existing catalog.
+pub const IMAGE_TABLE_ABI: u32 = 5;
 /// The frozen v1 prefix. Extending the catalog cannot change this count.
 pub const LEGACY_SERVICE_COUNT: u32 = 27;
 pub const ASSET_SERVICE_COUNT: u32 = 29;
 pub const GRAPHICS_SERVICE_COUNT: u32 = 44;
+pub const MODEL_SERVICE_COUNT: u32 = 45;
 pub const LEGACY_TABLE_ABI_NAME: &str = "ac.host.table/1";
 pub const ASSET_TABLE_ABI_NAME: &str = "ac.host.table/2";
 pub const GRAPHICS_TABLE_ABI_NAME: &str = "ac.host.table/3";
 pub const MODEL_TABLE_ABI_NAME: &str = "ac.host.table/4";
+pub const IMAGE_TABLE_ABI_NAME: &str = "ac.host.table/5";
 /// One binding per instance. An AGE resource initializer needs it before init.
 pub const BIND_SYMBOL: &str = "acmod.host.bind.v1";
 /// The entry's answer when the attempt suspended (rolled back, replayable).
@@ -95,12 +99,18 @@ pub enum Shape {
     AssetIdentity {
         port: &'static str,
     },
+    /// A confined AGE PNG loader returning the nominal `Image2D`
+    /// `(sha256, byte_length, width, height)` port through [`Image2DFrame`].
+    Image2DIdentity,
     Graphics,
 }
 
 /// Asset result: `a` borrows exactly 64 hex bytes through the call, and `b`
 /// is the nonnegative file/closure byte count. The guest copies the digest.
 pub const ASSET_IDENTITY_RESULT: u32 = 5;
+/// Image2D result: `out.a` borrows 64 hex bytes, `out.b` is the PNG byte count,
+/// and `Image2DFrame::{width, height}` carry the positive PNG IHDR extents.
+pub const IMAGE2D_IDENTITY_RESULT: u32 = 7;
 pub const ASSET_DIGEST_BYTES: u32 = 64;
 
 /// One host service: symbol, signature and capability declared together.
@@ -428,6 +438,14 @@ pub const SERVICES: &[ServiceSpec] = &[
         false,
         Shape::AssetIdentity { port: "Model3D" },
     ),
+    s(
+        "age.image2d.png.v1",
+        "(str)->Image2D",
+        ace_core::source::age_resources::CAP_AGE2D_SPRITE,
+        false,
+        false,
+        Shape::Image2DIdentity,
+    ),
 ];
 
 const fn graphics(
@@ -449,8 +467,12 @@ pub fn service_id(symbol: &str) -> Option<u32> {
 /// These calls already lower as typed logical imports for the AGE host lane.
 /// The AC state-root emitter binds them through its table, without DLL imports.
 pub(crate) fn asset_service_id(symbol: &str) -> Option<u32> {
-    service_id(symbol)
-        .filter(|&id| matches!(SERVICES[id as usize].shape, Shape::AssetIdentity { .. }))
+    service_id(symbol).filter(|&id| {
+        matches!(
+            SERVICES[id as usize].shape,
+            Shape::AssetIdentity { .. } | Shape::Image2DIdentity
+        )
+    })
 }
 
 pub fn graphics_service_id(symbol: &str) -> Option<u32> {
@@ -496,6 +518,33 @@ const _: () = {
 pub const FRAME_BYTES: u32 = 8 + 5 * 24;
 /// `HostArg`'s size in bytes.
 pub const ARG_BYTES: u32 = 24;
+
+/// Extended asset identity frame for `age.image2d.png.v1`: keeps the exact
+/// [`HostFrame`] prefix and appends the positive PNG IHDR extents (`width`,
+/// `height`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Image2DFrame {
+    pub argc: u32,
+    pub status: i32,
+    pub args: [HostArg; 4],
+    pub out: HostArg,
+    pub width: u32,
+    pub height: u32,
+}
+
+const _: () = {
+    assert!(std::mem::offset_of!(Image2DFrame, argc) == 0);
+    assert!(std::mem::offset_of!(Image2DFrame, status) == 4);
+    assert!(std::mem::offset_of!(Image2DFrame, args) == 8);
+    assert!(std::mem::offset_of!(Image2DFrame, out) == 8 + 4 * 24);
+    assert!(std::mem::offset_of!(Image2DFrame, width) == 8 + 5 * 24);
+    assert!(std::mem::offset_of!(Image2DFrame, height) == 8 + 5 * 24 + 4);
+    assert!(std::mem::size_of::<Image2DFrame>() == 8 + 5 * 24 + 8);
+};
+pub(crate) const IMAGE2D_WIDTH_OFFSET: i32 = std::mem::offset_of!(Image2DFrame, width) as i32;
+pub(crate) const IMAGE2D_HEIGHT_OFFSET: i32 = std::mem::offset_of!(Image2DFrame, height) as i32;
+pub(crate) const IMAGE2D_FRAME_BYTES: u32 = std::mem::size_of::<Image2DFrame>() as u32;
 
 pub const GRAPHICS_MAX_ARGS: usize = 6;
 pub const GRAPHICS_MAX_RESULTS: usize = 8;
@@ -568,6 +617,16 @@ impl HostTable {
     ) -> Self {
         Self {
             abi: MODEL_TABLE_ABI,
+            ..Self::new(MODEL_SERVICE_COUNT, ctx, call)
+        }
+    }
+
+    pub fn with_image_assets(
+        ctx: i64,
+        call: unsafe extern "system" fn(i64, u32, u32, *mut HostFrame) -> i32,
+    ) -> Self {
+        Self {
+            abi: IMAGE_TABLE_ABI,
             ..Self::new(SERVICES.len() as u32, ctx, call)
         }
     }
@@ -589,9 +648,12 @@ impl Profile {
         !self.services.is_empty()
     }
     pub fn uses_assets(&self) -> bool {
-        self.services
-            .iter()
-            .any(|&id| matches!(SERVICES[id as usize].shape, Shape::AssetIdentity { .. }))
+        self.services.iter().any(|&id| {
+            matches!(
+                SERVICES[id as usize].shape,
+                Shape::AssetIdentity { .. } | Shape::Image2DIdentity
+            )
+        })
     }
     pub fn uses_graphics(&self) -> bool {
         self.services
@@ -600,8 +662,10 @@ impl Profile {
     }
 
     pub fn table_contract(&self) -> (u32, u32, &'static str) {
-        if self.services.iter().any(|&id| id >= GRAPHICS_SERVICE_COUNT) {
-            (MODEL_TABLE_ABI, SERVICES.len() as u32, MODEL_TABLE_ABI_NAME)
+        if self.services.iter().any(|&id| id >= MODEL_SERVICE_COUNT) {
+            (IMAGE_TABLE_ABI, SERVICES.len() as u32, IMAGE_TABLE_ABI_NAME)
+        } else if self.services.iter().any(|&id| id >= GRAPHICS_SERVICE_COUNT) {
+            (MODEL_TABLE_ABI, MODEL_SERVICE_COUNT, MODEL_TABLE_ABI_NAME)
         } else if self.uses_graphics() {
             (
                 GRAPHICS_TABLE_ABI,
@@ -770,4 +834,71 @@ pub fn host_present() -> bool {
 /// context (`None` outside a root build).
 pub fn host_offset() -> Option<u32> {
     CONTEXT.with(|c| c.borrow().as_ref().map(|(_, offset)| *offset))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn table_contract_preserves_legacy_tiers_and_admits_image2d_table_v5() {
+        let legacy = Profile {
+            services: vec![service_id("auto.widget.editor.cursor-line.v1").unwrap()],
+            ..Default::default()
+        };
+        assert_eq!(
+            legacy.table_contract(),
+            (TABLE_ABI, LEGACY_SERVICE_COUNT, LEGACY_TABLE_ABI_NAME)
+        );
+
+        let asset = Profile {
+            services: vec![service_id("age.map2d.load.v1").unwrap()],
+            ..Default::default()
+        };
+        assert_eq!(
+            asset.table_contract(),
+            (ASSET_TABLE_ABI, ASSET_SERVICE_COUNT, ASSET_TABLE_ABI_NAME)
+        );
+
+        let gfx = Profile {
+            services: vec![service_id("age.query2d.sweep.v1").unwrap()],
+            ..Default::default()
+        };
+        assert_eq!(
+            gfx.table_contract(),
+            (
+                GRAPHICS_TABLE_ABI,
+                GRAPHICS_SERVICE_COUNT,
+                GRAPHICS_TABLE_ABI_NAME
+            )
+        );
+
+        let model = Profile {
+            services: vec![service_id("age.model3d.glb.v1").unwrap()],
+            ..Default::default()
+        };
+        assert_eq!(
+            model.table_contract(),
+            (MODEL_TABLE_ABI, MODEL_SERVICE_COUNT, MODEL_TABLE_ABI_NAME)
+        );
+
+        let png_id = service_id("age.image2d.png.v1").expect("image2d.png registered");
+        assert_eq!(asset_service_id("age.image2d.png.v1"), Some(png_id));
+        assert_eq!(age_service_id("age.image2d.png.v1"), Some(png_id));
+        assert_eq!(graphics_service_id("age.image2d.png.v1"), None);
+        assert_eq!(SERVICES[png_id as usize].sig, "(str)->Image2D");
+        assert_eq!(SERVICES[png_id as usize].capability, "age2d.sprite");
+        assert!(!SERVICES[png_id as usize].suspend);
+
+        let image = Profile {
+            services: vec![service_id("age.query2d.sweep.v1").unwrap(), png_id],
+            ..Default::default()
+        };
+        assert!(image.uses_assets());
+        assert!(image.uses_graphics());
+        assert_eq!(
+            image.table_contract(),
+            (IMAGE_TABLE_ABI, SERVICES.len() as u32, IMAGE_TABLE_ABI_NAME)
+        );
+    }
 }
