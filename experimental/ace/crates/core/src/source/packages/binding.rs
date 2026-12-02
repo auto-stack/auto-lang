@@ -2900,6 +2900,7 @@ fn bind_package_syntax_inner(
             .iter()
             .filter_map(|i| match i {
                 Item::Type(t) => Some(t.name.name.clone()),
+                Item::Enum(e) => Some(e.name.name.clone()),
                 _ => None,
             })
             .collect();
@@ -5505,6 +5506,46 @@ mod tests {
         ];
         let e = bind_auto(&private_qual, "app::main").unwrap_err();
         assert_eq!(e.diagnostic.code, "source.module-private", "{e:?}");
+    }
+
+    /// PLAN-1188（T-04）：`auto-packages` 统一承接反引号 FStr、`f"..."`、`pub enum`
+    /// 多载荷 `str`、空格/逗号分隔 `is` 解构、`var x str`、`mut fn`、`[]T` 及 `?str` 字段；
+    /// 畸形 FStr 保留精确原 span，冻结 `packages-modules` 面仍拒绝反引号。
+    #[test]
+    fn plan1188_auto_packages_backtick_fstr_enum_mut_and_str_storage_bind() {
+        let inputs = [
+            input(
+                "app",
+                "errors",
+                "pub enum ApiError {\n    Http str\n    Api(uint, str, bool)\n}\npub fn fmt_err(e ApiError) str {\n    is e {\n        ApiError.Http(msg) -> return f\"Http: $msg\",\n        ApiError.Api(code msg retry) -> return `{\"code\":${code},\"msg\":\"${msg}\"}`\n    }\n    return \"\"\n}\n",
+            ),
+            input(
+                "app",
+                "state",
+                "pub type Counter {\n    label str\n    note ?str\n    items List<str>\n    mut fn set_label(s str) void {\n        self.label = s\n    }\n}\n",
+            ),
+            input(
+                "app",
+                "main",
+                "use errors: ApiError, fmt_err\nuse state: Counter\nfn main() int {\n    var msg str = fmt_err(ApiError.Http(\"ok\"))\n    var items List<str> = [\"a\", \"b\"]\n    let json = `{\"m\":\"${msg}\",\"n\":${items.len()}}`\n    return json.len()\n}\n",
+            ),
+        ];
+        let bound = bind_auto(&inputs, "app::main").expect("auto-packages T-04 shapes bind");
+        assert!(bound.origins.contains_key("p3_appm6_errors_fmt_err"));
+        assert!(bound.type_origins.contains_key("t3_appm6_errors_ApiError"));
+        assert!(bound.type_origins.contains_key("t3_appm5_state_Counter"));
+
+        // 畸形反引号 FStr 在包前门报 source.fstr-syntax 且保留原 span。
+        let bad_src = "fn main() int {\n    let s = `unterminated ${x}\n    return 0\n}\n";
+        let bad = [input("app", "main", bad_src)];
+        let e = bind_auto(&bad, "app::main").unwrap_err();
+        assert_eq!(e.diagnostic.code, "source.fstr-syntax", "{e:?}");
+        assert_eq!(e.diagnostic.span.start, bad_src.find('`').unwrap());
+
+        // 冻结 packages-modules 面仍以 source.lex 拒绝反引号（零泄漏）。
+        let frozen = [input("app", "main", "fn main() int { let s = `hi`\n return 0 }")];
+        let e = bind(&frozen, "app::main").unwrap_err();
+        assert_eq!(e.diagnostic.code, "source.lex", "{e:?}");
     }
 
     /// 收集函数体内全部裸调用名（测试助手）。

@@ -38,6 +38,13 @@ pub(crate) enum Part {
     Expr(Range<usize>),
 }
 
+/// PLAN-1188（T-04）：f-string 词法/语法脱糖失败，携带原源码精确字节 span。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct FStrError {
+    pub message: String,
+    pub span: crate::atom_text::Span,
+}
+
 /// Split one inline formatted literal while retaining its original byte ranges.
 pub(crate) fn split_fstring(src: &str) -> Result<Vec<Part>, String> {
     split_fstring_dialect(src, 0, false, false).map(|(parts, _)| parts)
@@ -57,6 +64,7 @@ fn split_fstring_dialect(
     let bytes = src.as_bytes();
     debug_assert!(bytes[i] == b'f');
     split_quoted_dialect(src, i + 2, b'"', bare_braces, quoted_interpolations, i)
+        .map_err(|e| e.message)
 }
 
 /// PLAN-980（B-DIALECT-I）：widget 方言反引号 f-string 的分割（`` `text ${expr}` `
@@ -64,7 +72,7 @@ fn split_fstring_dialect(
 fn split_widget_fstring(src: &str, start: usize) -> Result<(Vec<Part>, usize), String> {
     let bytes = src.as_bytes();
     debug_assert!(bytes[start - 1] == b'`');
-    split_quoted_dialect(src, start, b'`', false, false, start - 1)
+    split_quoted_dialect(src, start, b'`', false, false, start - 1).map_err(|e| e.message)
 }
 
 fn split_quoted_dialect(
@@ -74,7 +82,32 @@ fn split_quoted_dialect(
     bare_braces: bool,
     quoted_interpolations: bool,
     origin: usize,
-) -> Result<(Vec<Part>, usize), String> {
+) -> Result<(Vec<Part>, usize), FStrError> {
+    split_quoted_dialect_inner(
+        src,
+        start,
+        quote,
+        bare_braces,
+        quoted_interpolations,
+        false,
+        origin,
+    )
+}
+
+fn split_quoted_dialect_inner(
+    src: &str,
+    start: usize,
+    quote: u8,
+    bare_braces: bool,
+    quoted_interpolations: bool,
+    auto_backtick: bool,
+    origin: usize,
+) -> Result<(Vec<Part>, usize), FStrError> {
+    use crate::atom_text::Span;
+    let err = |message: &str, s: usize, e: usize| FStrError {
+        message: message.to_string(),
+        span: Span { start: s, end: e },
+    };
     let bytes = src.as_bytes();
     let mut j = start;
     let mut parts: Vec<Part> = Vec::new();
@@ -85,9 +118,31 @@ fn split_quoted_dialect(
         let c = bytes[j];
         match c {
             b'\\' => {
-                // escape: copy the escape verbatim (preserves the original
-                // decoding); `\$` becomes a literal-dollar pair `\\$`.
-                if j + 1 < bytes.len() && bytes[j + 1] == b'$' {
+                if auto_backtick && j + 1 < bytes.len() {
+                    match bytes[j + 1] {
+                        b'`' => {
+                            text.push('`');
+                            j += 2;
+                        }
+                        b'$' => {
+                            text.push('$');
+                            j += 2;
+                        }
+                        b'"' => {
+                            text.push('\\');
+                            text.push('"');
+                            j += 2;
+                        }
+                        _ => {
+                            let ch = src[j + 1..].chars().next().unwrap();
+                            text.push('\\');
+                            text.push(ch);
+                            j += 1 + ch.len_utf8();
+                        }
+                    }
+                } else if j + 1 < bytes.len() && bytes[j + 1] == b'$' {
+                    // escape: copy the escape verbatim (preserves the original
+                    // decoding); `\$` becomes a literal-dollar pair `\\$`.
                     text.push('\\');
                     text.push('\\');
                     text.push('$');
@@ -100,6 +155,21 @@ fn split_quoted_dialect(
                 } else {
                     j += 1;
                 }
+            }
+            b'"' if auto_backtick => {
+                text.push('\\');
+                text.push('"');
+                j += 1;
+            }
+            b'\n' if auto_backtick => {
+                text.push('\\');
+                text.push('n');
+                j += 1;
+            }
+            b'\r' if auto_backtick => {
+                text.push('\\');
+                text.push('r');
+                j += 1;
             }
             b'$' => {
                 if !text.is_empty() {
@@ -133,7 +203,11 @@ fn split_quoted_dialect(
                             }
                             q @ (b'"' | b'\'') if quoted_interpolations => {
                                 let end = quoted_end(src, k, q).ok_or_else(|| {
-                                    "unterminated quoted literal in an FStr interpolation".to_owned()
+                                    err(
+                                        "unterminated quoted literal in an FStr interpolation",
+                                        k,
+                                        bytes.len(),
+                                    )
                                 })?;
                                 k = end;
                                 continue;
@@ -142,10 +216,11 @@ fn split_quoted_dialect(
                                 // no string literals inside `${...}` in this
                                 // slice (a plain quote would fight the outer
                                 // closing-quote scan).
-                                return Err(
-                                    "a quoted string inside an FStr interpolation is not in this profile"
-                                        .to_string(),
-                                );
+                                return Err(err(
+                                    "a quoted string inside an FStr interpolation is not in this profile",
+                                    k,
+                                    k + 1,
+                                ));
                             }
                             _ => {}
                         }
@@ -153,7 +228,18 @@ fn split_quoted_dialect(
                         k += ch.len_utf8();
                     }
                     if depth != 0 || k >= bytes.len() {
-                        return Err("unterminated `${` interpolation in an FStr".to_string());
+                        return Err(err(
+                            "unterminated `${` interpolation in an FStr",
+                            j,
+                            bytes.len(),
+                        ));
+                    }
+                    if src[j + 2..k].trim().is_empty() {
+                        return Err(err(
+                            "empty `${}` interpolation in an FStr",
+                            j,
+                            k + 1,
+                        ));
                     }
                     parts.push(Part::Expr(j + 2..k));
                     j = k + 1;
@@ -199,10 +285,15 @@ fn split_quoted_dialect(
         }
     }
     if !closed {
-        return Err("unterminated f-string".to_string());
+        let msg = if quote == b'`' {
+            "unterminated backtick f-string"
+        } else {
+            "unterminated f-string"
+        };
+        return Err(err(msg, origin, bytes.len()));
     }
     if parts.is_empty() {
-        // An empty f-string `f""` still yields one empty literal part.
+        // An empty f-string `f""` / `` `` still yields one empty literal part.
         parts.push(Part::Text(String::new(), start..start));
     }
     Ok((parts, j - origin))
@@ -214,19 +305,20 @@ fn split_quoted_dialect(
 /// PLAN-968: the scheduler face's f-string desugar (adds the legacy
 /// bare-brace `{ident}` interpolation of the task sources).
 pub fn desugar_fstrings_sched(src: &str) -> Result<String, String> {
-    desugar_fstrings_dialect(src, true, false, None)
+    desugar_fstrings_dialect(src, true, false, false, None).map_err(|e| e.message)
 }
 
 pub fn desugar_fstrings(src: &str) -> Result<String, String> {
-    desugar_fstrings_dialect(src, false, false, None)
+    desugar_fstrings_dialect(src, false, false, false, None).map_err(|e| e.message)
 }
 
-pub(super) struct SourceRewrite {
+#[derive(Debug)]
+pub(crate) struct SourceRewrite {
     original: std::ops::Range<usize>,
     projected: std::ops::Range<usize>,
 }
 
-pub(super) fn restore_span(
+pub(crate) fn restore_span(
     edits: &[SourceRewrite],
     span: crate::atom_text::Span,
 ) -> crate::atom_text::Span {
@@ -253,10 +345,24 @@ pub(super) fn restore_span(
     }
 }
 
-pub(super) fn desugar_fstrings_auto(src: &str) -> Result<(String, Vec<SourceRewrite>), String> {
+/// PLAN-1188（T-04）：Auto 与 AutoPackages 面的统一 FStr 脱糖——接受 `f"..."` 与
+/// 反引号 `` `...` ``（同时保留紧跟 `fn` 关键字的反引号运算符名如 ``fn `+` ``），
+/// 记录 `SourceRewrite` 映射并在格式/插值非法时带原源码精确 span 拒绝。
+pub(crate) fn desugar_fstrings_auto(src: &str) -> Result<(String, Vec<SourceRewrite>), FStrError> {
     let mut edits = Vec::new();
-    let output = desugar_fstrings_dialect(src, false, true, Some(&mut edits))?;
+    let output = desugar_fstrings_dialect(src, false, true, true, Some(&mut edits))?;
     Ok((output, edits))
+}
+
+/// PLAN-1188（T-04）：判断 `pos` 处的反引号是否紧跟 `fn` 关键字（即 PLAN-1136 的
+/// `op-name` 运算符方法名 ``fn `+` ``），非重叠分流避免破坏运算符方法语法与诊断。
+fn preceded_by_fn_keyword(src: &str, pos: usize) -> bool {
+    let bytes = src.as_bytes();
+    let mut k = pos;
+    while k > 0 && matches!(bytes[k - 1], b' ' | b'\t' | b'\r' | b'\n') {
+        k -= 1;
+    }
+    k >= 2 && &bytes[k - 2..k] == b"fn" && (k == 2 || !is_ident_char(bytes[k - 3]))
 }
 
 fn quoted_end(src: &str, start: usize, quote: u8) -> Option<usize> {
@@ -383,8 +489,9 @@ fn desugar_fstrings_dialect(
     src: &str,
     bare_braces: bool,
     quoted_interpolations: bool,
+    allow_backtick: bool,
     mut edits: Option<&mut Vec<SourceRewrite>>,
-) -> Result<String, String> {
+) -> Result<String, FStrError> {
     let bytes = src.as_bytes();
     let mut out = String::with_capacity(src.len());
     let mut i = 0;
@@ -400,7 +507,7 @@ fn desugar_fstrings_dialect(
             i = end;
             continue;
         }
-        // plain string literal — copy verbatim (may contain `f"` text)
+        // plain string literal — copy verbatim (may contain `f"` or `` ` `` text)
         if c == b'"' {
             let mut j = i + 1;
             while j < bytes.len() {
@@ -425,14 +532,54 @@ fn desugar_fstrings_dialect(
             i = j;
             continue;
         }
-        // f-string start: `f"` with a non-ident char before the `f`
-        if c == b'f' && bytes.get(i + 1) == Some(&b'"') && (i == 0 || !is_ident_char(bytes[i - 1]))
-        {
-            let (parts, len) =
-                match split_fstring_dialect(src, i, bare_braces, quoted_interpolations) {
-                    Ok(x) => x,
-                    Err(e) => return Err(e),
-                };
+        // char literal — copy verbatim (may contain `'` escapes or `` ` ``)
+        if c == b'\'' {
+            let mut j = i + 1;
+            while j < bytes.len() {
+                match bytes[j] {
+                    b'\\' => {
+                        j += 1;
+                        if j < bytes.len() {
+                            j += src[j..].chars().next().unwrap().len_utf8();
+                        }
+                    }
+                    b'\'' => {
+                        j += 1;
+                        break;
+                    }
+                    b'\n' => break,
+                    _ => j += 1,
+                }
+            }
+            let j = j.min(bytes.len());
+            out.push_str(&src[i..j]);
+            i = j;
+            continue;
+        }
+        // PLAN-1188（T-04）：Auto / AutoPackages 面的反引号 FStr `` `...` ``
+        //（紧跟 `fn` 的运算符名 ``fn `+` `` 原样保留给 `op-name` 词法规则）。
+        if allow_backtick && c == b'`' {
+            if preceded_by_fn_keyword(src, i) {
+                let mut j = i + 1;
+                while j < bytes.len() && bytes[j] != b'`' && bytes[j] != b'\n' {
+                    j += 1;
+                }
+                if j < bytes.len() && bytes[j] == b'`' {
+                    j += 1;
+                }
+                out.push_str(&src[i..j]);
+                i = j;
+                continue;
+            }
+            let (parts, len) = split_quoted_dialect_inner(
+                src,
+                i + 1,
+                b'`',
+                bare_braces,
+                quoted_interpolations,
+                true,
+                i,
+            )?;
             let projected_start = out.len();
             out.push_str("__fstr(");
             let mut first = true;
@@ -447,7 +594,87 @@ fn desugar_fstrings_dialect(
                         out.push_str(&t);
                         out.push('"');
                     }
-                    Part::Expr(range) => out.push_str(&src[range]),
+                    Part::Expr(range) => {
+                        let inner = &src[range.clone()];
+                        if inner.contains('`') || inner.contains("f\"") {
+                            let nested = desugar_fstrings_dialect(
+                                inner,
+                                bare_braces,
+                                quoted_interpolations,
+                                allow_backtick,
+                                None,
+                            )
+                            .map_err(|mut e| {
+                                e.span.start += range.start;
+                                e.span.end += range.start;
+                                e
+                            })?;
+                            out.push_str(&nested);
+                        } else {
+                            out.push_str(inner);
+                        }
+                    }
+                }
+            }
+            if first {
+                out.push_str("\"\"");
+            }
+            out.push(')');
+            if let Some(edits) = edits.as_deref_mut() {
+                edits.push(SourceRewrite {
+                    original: i..i + len,
+                    projected: projected_start..out.len(),
+                });
+            }
+            i += len;
+            continue;
+        }
+        // f-string start: `f"` with a non-ident char before the `f`
+        if c == b'f' && bytes.get(i + 1) == Some(&b'"') && (i == 0 || !is_ident_char(bytes[i - 1]))
+        {
+            let (parts, len) = split_quoted_dialect_inner(
+                src,
+                i + 2,
+                b'"',
+                bare_braces,
+                quoted_interpolations,
+                false,
+                i,
+            )?;
+            let projected_start = out.len();
+            out.push_str("__fstr(");
+            let mut first = true;
+            for p in parts {
+                if !first {
+                    out.push_str(", ");
+                }
+                first = false;
+                match p {
+                    Part::Text(t, _) => {
+                        out.push('"');
+                        out.push_str(&t);
+                        out.push('"');
+                    }
+                    Part::Expr(range) => {
+                        let inner = &src[range.clone()];
+                        if allow_backtick && (inner.contains('`') || inner.contains("f\"")) {
+                            let nested = desugar_fstrings_dialect(
+                                inner,
+                                bare_braces,
+                                quoted_interpolations,
+                                allow_backtick,
+                                None,
+                            )
+                            .map_err(|mut e| {
+                                e.span.start += range.start;
+                                e.span.end += range.start;
+                                e
+                            })?;
+                            out.push_str(&nested);
+                        } else {
+                            out.push_str(inner);
+                        }
+                    }
                 }
             }
             if first {
@@ -578,7 +805,8 @@ pub fn desugar_config_templates(src: &str) -> Result<String, String> {
                 i = j;
                 continue;
             }
-            let (parts, len) = split_quoted_dialect(src, i + 1, b'"', false, false, i)?;
+            let (parts, len) = split_quoted_dialect(src, i + 1, b'"', false, false, i)
+                .map_err(|e| e.message)?;
             out.push_str("__fstr(");
             let mut first = true;
             for p in parts {
@@ -739,6 +967,63 @@ mod tests {
             out,
             "fn main() int {\n print('界')\n eprint('😀')\n let s = __fstr(\"你好 \", x, \" 😀\")\n return 0\n}\n"
         );
+    }
+
+    /// PLAN-1188（T-04）：Auto/AutoPackages 反引号 FStr —— 内置 `"`、`\n`、`` \` ``、`\$`、
+    /// `${expr}` 内嵌引号与嵌套 FStr，同时不重叠 PLAN-1136 的 ``fn `+` `` 运算符名和 `'`'` 字符字面量。
+    #[test]
+    fn plan1188_backtick_fstr_escapes_interpolations_and_preserves_op_names() {
+        // 原工程典型 JSON 反引号 FStr（含未转义双引号、\n 与 `${...}` 内引号）
+        let src = "let j = `{\"role\":\"${role}\",\"items\":[${parts.join(\",\")}]}\\n`\n";
+        let (out, edits) = desugar_fstrings_auto(src).unwrap();
+        assert_eq!(
+            out,
+            "let j = __fstr(\"{\\\"role\\\":\\\"\", role, \"\\\",\\\"items\\\":[\", parts.join(\",\"), \"]}\\n\")\n"
+        );
+        assert_eq!(edits.len(), 1);
+        // 转义 `` \` `` 与 `\$` 产生字面反引号与字面美元符号（不闭合/不插值）
+        let esc = "let s = `tick \\` and cost \\$5 and $x`";
+        let (out, _) = desugar_fstrings_auto(esc).unwrap();
+        assert_eq!(out, "let s = __fstr(\"tick ` and cost $5 and \", x)");
+        // 空反引号 FStr
+        let (empty, _) = desugar_fstrings_auto("let e = ``").unwrap();
+        assert_eq!(empty, "let e = __fstr(\"\")");
+        // PLAN-1136 `fn `+`` 与字符字面量 `'`'` 均原样保留
+        let op = "ext T { fn `+`(rhs T) T { return self } }\nlet c = '`'\nlet s = `ok $x`";
+        let (out, edits) = desugar_fstrings_auto(op).unwrap();
+        assert!(out.contains("fn `+`(rhs T)"), "op-name untouched: {out}");
+        assert!(out.contains("let c = '`'"), "char literal untouched: {out}");
+        assert!(out.contains("let s = __fstr(\"ok \", x)"), "fstr desugared: {out}");
+        assert_eq!(edits.len(), 1);
+        // 外部字节经 restore_span 还原回原位置
+        let after_pos = out.len();
+        let restored = restore_span(
+            &edits,
+            crate::atom_text::Span {
+                start: after_pos,
+                end: after_pos,
+            },
+        );
+        assert_eq!(restored.start, op.len());
+    }
+
+    /// PLAN-1188（T-04）：畸形反引号 FStr、未闭合 `${` 与空 `${}` 均携原源码精确 span 具名拒绝。
+    #[test]
+    fn plan1188_backtick_fstr_errors_preserve_original_spans() {
+        let unterminated = "let a = 1\nlet s = `hello ${x}";
+        let err = desugar_fstrings_auto(unterminated).unwrap_err();
+        assert_eq!(err.span.start, unterminated.find('`').unwrap());
+        assert_eq!(err.span.end, unterminated.len());
+
+        let unclosed_interp = "let s = `hello ${a + b`";
+        let err = desugar_fstrings_auto(unclosed_interp).unwrap_err();
+        assert_eq!(err.span.start, unclosed_interp.find("${").unwrap());
+
+        let empty_interp = "let s = `hello ${ }`";
+        let err = desugar_fstrings_auto(empty_interp).unwrap_err();
+        assert_eq!(err.span.start, empty_interp.find("${").unwrap());
+        assert_eq!(err.span.end, empty_interp.find('}').unwrap() + 1);
+        assert!(err.message.contains("empty"));
     }
 }
 

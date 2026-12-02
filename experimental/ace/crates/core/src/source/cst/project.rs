@@ -10037,7 +10037,7 @@ impl<'a> Engine<'a> {
                     .cx
                     .child_of_kind(head, self.cx.k.ann_ty)
                     .unwrap_or(head);
-                args.push(self.classify_word(hw, false, false));
+                args.push(self.classify_storage_word(hw));
             }
             // tail ann-ty children of tuple-ty-tail nodes, absolute order
             let tail_kind = self.cx.k.tuple_ty_tail.unwrap_or(u32::MAX);
@@ -10055,7 +10055,7 @@ impl<'a> Engine<'a> {
                     .into_iter()
                     .find(|&c| self.cx.tree.kind(c) == self.cx.k.ann_ty)
                 {
-                    args.push(self.classify_word(a, false, false));
+                    args.push(self.classify_storage_word(a));
                 }
             }
             let _ = ret_pos;
@@ -10084,7 +10084,7 @@ impl<'a> Engine<'a> {
         if let Some(l) = self.cx.field_child(node, "list") {
             let span = self.cx.span_of(l);
             let elem_node = self.cx.field_child(l, "elem").unwrap_or(l);
-            let mut elem = self.classify_word(elem_node, false, false);
+            let mut elem = self.classify_storage_word(elem_node);
             // 元素位用 owned 文本（`[]str` → `List<Str>`；822 元素域不收借用 str）。
             if matches!(elem.kind, TypeRef::Builtin(crate::source::ast::TypeWord::Str)) {
                 elem.kind = TypeRef::Builtin(crate::source::ast::TypeWord::StrOwned);
@@ -10958,7 +10958,7 @@ impl<'a> Engine<'a> {
             let fname_leaf = self.cx.field_child(f, "name").expect("field name");
             let fname = ident_of(&mut self.cx, fname_leaf);
             let fty_leaf = self.cx.field_child(f, "ty").expect("field type");
-            let fty = self.classify_word(fty_leaf, false, false);
+            let fty = self.classify_storage_word(fty_leaf);
             fields.push((fname, fty));
         }
         // Explicit scalar discriminant `Arm = N`.
@@ -10993,7 +10993,7 @@ impl<'a> Engine<'a> {
                     .into_iter()
                     .find(|&c| self.cx.tree.kind(c) == ann_kind)
                 {
-                    elems.push(self.classify_word(ty, false, false));
+                    elems.push(self.classify_storage_word(ty));
                 }
             }
             let span = self.cx.span_of(a);
@@ -11172,8 +11172,8 @@ impl<'a> Engine<'a> {
     /// PLAN-965 (M2-A): `!T` error type sugar -> `TypeRef::ResultBang`.
     fn project_err_ty(&mut self, node: u32) -> TypeAnn {
         let inner = match self.cx.field_child(node, "inner") {
-            Some(i) => self.classify_word(i, false, false),
-            None => self.classify_word(node, false, false),
+            Some(i) => self.classify_storage_word(i),
+            None => self.classify_storage_word(node),
         };
         TypeAnn {
             span: self.cx.span_of(node),
@@ -11231,7 +11231,7 @@ impl<'a> Engine<'a> {
         let ann = self
             .cx
             .field_child(node, "ty")
-            .map(|n| self.classify_word(n, false, false))
+            .map(|n| self.classify_storage_word(n))
             .unwrap_or(TypeAnn {
                 kind: TypeRef::Inferred,
                 span: name.span,
@@ -11943,7 +11943,7 @@ impl<'a> Engine<'a> {
             let ann = self
                 .cx
                 .field_child(inner, "ann")
-                .map(|n| self.classify_word(n, false, false));
+                .map(|n| self.classify_storage_word(n));
             let mutable = kind == self.cx.k.var_stmt;
             let value_n = self.cx.field_child(inner, "value").expect("let value");
             self.stack.push(Frame::LetFinish {

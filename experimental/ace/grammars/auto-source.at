@@ -2751,7 +2751,8 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [age-package]) { optional-ty(field: "optional") }
             // PLAN-105 T-02（U03 真语料 012）：三层面的注解类型也收列表形
             //（`var rows []str = []` 在 handler 体里）与泛型形（`List<str>`）。
-            alt(profiles: [age-component, age-package]) { age-list-ty(field: "list") }
+            // PLAN-1188（T-04）：与 ret-ty 对齐，auto-packages 同样放行 `[]T`。
+            alt(profiles: [age-component, age-package, auto-packages]) { age-list-ty(field: "list") }
             alt(profiles: [age-component]) { generic-ty(field: "generic") }
             alt { int-kw(field: "word") }
             alt { i32(field: "word") }
@@ -3721,10 +3722,10 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             many(profiles: [auto, auto-packages]) { arm-binding-tail() {} }
             rparen() {}
         }
-        // PLAN-1083（auto 面）：多绑定解构尾（`Arm(a, b, ...)`）——按载荷
-        // 声明序绑定（命名载荷=字段序，元组载荷=元素序）。
+        // PLAN-1083（auto 面）：多绑定解构尾（`Arm(a, b, ...)`）；PLAN-1188（T-04）：
+        // 兼容原工程空格分隔形 `Arm(a b ...)`（仅 auto / auto-packages）。
         arm-binding-tail(profiles: [auto, auto-packages]) {
-            comma() {}
+            opt { comma() {} }
             ident() {}
         }
         // PLAN-965 (M2-A): `is` statement & expression, `try/catch/finally`, `yield` (aggregates, auto only).

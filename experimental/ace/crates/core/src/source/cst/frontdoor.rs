@@ -682,11 +682,32 @@ fn parse_packages_with_stores(
     store_imports: Option<crate::source::packages::AgeStoreImports<'_>>,
 ) -> Result<crate::source::packages::PackageSyntax, Vec<Diagnostic>> {
     let cached = face.grammar().map_err(infra_err)?;
+    let (parsed_src, rewrites) = if face == PackagesFace::Auto {
+        crate::source::fstr::desugar_fstrings_auto(src).map_err(|err| {
+            vec![Diagnostic::new(
+                crate::atom_text::Stage::Text,
+                "source.fstr-syntax",
+                err.message,
+                err.span,
+            )]
+        })?
+    } else {
+        (src.to_string(), Vec::new())
+    };
     let pages = std::rc::Rc::new(PageStore::new());
-    let snap = Snapshot::from_text(&pages, src);
-    let parsed = parse_package_tree(face, cached, &snap, src.len(), budget)?;
-    project_packages_front_with_widget_lists(
-        src,
+    let snap = Snapshot::from_text(&pages, &parsed_src);
+    let parsed = parse_package_tree(face, cached, &snap, parsed_src.len(), budget).map_err(
+        |mut diags| {
+            if !rewrites.is_empty() {
+                for d in &mut diags {
+                    d.span = crate::source::fstr::restore_span(&rewrites, d.span);
+                }
+            }
+            diags
+        },
+    )?;
+    let mut syntax = project_packages_front_with_widget_lists(
+        &parsed_src,
         vec![parsed.tree],
         Some(parsed.tokens),
         face,
@@ -695,6 +716,32 @@ fn parse_packages_with_stores(
         None,
         store_imports,
     )
+    .map_err(|mut diags| {
+        if !rewrites.is_empty() {
+            for d in &mut diags {
+                d.span = crate::source::fstr::restore_span(&rewrites, d.span);
+            }
+        }
+        diags
+    })?;
+    if !rewrites.is_empty() {
+        let restore = |span| crate::source::fstr::restore_span(&rewrites, span);
+        syntax.source_hash = crate::runtime_contract::sha256_hex(src.as_bytes());
+        for span in [
+            &mut syntax.source_metadata.pragmas.script,
+            &mut syntax.source_metadata.pragmas.rust,
+        ] {
+            *span = span.map(restore);
+        }
+        for annotation in &mut syntax.source_metadata.annotations {
+            annotation.span = restore(annotation.span);
+            annotation.owner_span = restore(annotation.owner_span);
+            if let super::SourceAnnotationKind::Rust { arguments, .. } = &mut annotation.kind {
+                *arguments = arguments.map(restore);
+            }
+        }
+    }
+    Ok(syntax)
 }
 
 pub(crate) fn parse_age_store_declarations(
