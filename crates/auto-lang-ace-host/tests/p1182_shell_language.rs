@@ -470,6 +470,43 @@ fn p1182_an_element_missing_the_field_traps_at_that_read() {
     assert_eq!(stdout_of(&report), "row: a\n");
 }
 
+/// `var xs = List.new()` — an empty list with no type argument — takes its
+/// element type from what the same function pushes into it.
+#[test]
+fn p1182_an_empty_list_takes_its_element_type_from_its_pushes() {
+    let report = run(concat!(
+        "fn fill(prefix) {\n",
+        "    var names = List.new()\n",
+        "    var sizes = List.new()\n",
+        "    for i in 0..3 {\n",
+        "        names.push(prefix + i)\n",
+        "        sizes.push(i * 2)\n",
+        "    }\n",
+        "    print(names.len() + sizes.len())\n",
+        "    print(names[1])\n",
+        "}\n",
+        "fill(\"id\")\n",
+    ));
+    assert_eq!(stdout_of(&report), "6\nid1\n", "{:?}", report.outcome);
+}
+
+/// Nothing is guessed for an empty list: one that is never pushed to, or
+/// that receives more than one element type, keeps the named refusal.
+#[test]
+fn p1182_an_unconstrained_empty_list_is_still_refused() {
+    for source in [
+        "fn f() {\n    var xs = List.new()\n    print(xs.len())\n}\nf()",
+        "fn g() {\n    var xs = List.new()\n    xs.push(\"a\")\n    xs.push(1)\n}\ng()",
+    ] {
+        let report = run(source);
+        let (where_, message) = diagnostic(&report);
+        assert!(
+            where_.ends_with("/source.list-new-empty"),
+            "{where_}: {message}"
+        );
+    }
+}
+
 /// Ordinary Auto source — compiled without the dialect capability — keeps
 /// its rule: a mixed text/number `+` is a type mismatch. The same source
 /// with the capability compiles.

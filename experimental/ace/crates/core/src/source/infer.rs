@@ -55,6 +55,7 @@ impl Ty {
 
 /// Per untyped free function (methods keep the typed record face in this
 /// batch): param slots + return slot, keyed by flat item index.
+#[derive(Clone)]
 struct UntypedFn {
     name: String,
     param_names: Vec<String>,
@@ -261,6 +262,15 @@ pub(crate) fn complete_with_seed(
         .into_iter()
         .map(|(index, accessor)| (index, ctx.typed_rets.get(&accessor).cloned()))
         .collect();
+    // PLAN-1182: with every signature now known, an empty `List.new()` can
+    // take its element type from what is pushed into it. The pass rewrites
+    // the program, so it gets owned copies of the signatures, not `ctx`
+    // (which borrows the program through its record table).
+    let mut signatures = Ctx::default();
+    signatures.typed_rets = ctx.typed_rets.clone();
+    signatures.method_rets = ctx.method_rets.clone();
+    signatures.untyped_idx = ctx.untyped_idx.clone();
+    signatures.untyped = ctx.untyped.clone();
     let untyped = ctx.untyped;
     for (index, ty) in inferred_global_types {
         let Item::Store(store) = &mut program.items[index] else {
@@ -277,6 +287,8 @@ pub(crate) fn complete_with_seed(
             ));
         }
     }
+
+    infer_empty_lists(program, &mut signatures);
 
     // Rewrite annotations + reject unresolved/conflicting slots.
     for (idx, u) in untyped {
@@ -733,6 +745,184 @@ fn loop_element(iter: &Expr, iter_ty: &Ty) -> Ty {
     }
 }
 
+/// `List.new()` with no type argument and no elements — the form a script
+/// fills later with `push`.
+fn is_empty_list_new(e: &Expr) -> bool {
+    matches!(
+        &e.kind,
+        ExprKind::MethodCall {
+            recv,
+            name,
+            args,
+            instance: None,
+        } if matches!(&recv.kind, ExprKind::Var(id) if id.name == "List")
+            && name.name == "new"
+            && args.is_empty()
+    )
+}
+
+/// What one function pushes into each of its empty `List.new()` locals:
+/// the element type of every `xs.push(e)`, in source order.
+fn collect_list_pushes(
+    b: &Block,
+    ctx: &mut Ctx,
+    pending: &mut BTreeMap<String, Option<Vec<TypeRef>>>,
+    outer: &Env,
+) {
+    let mut env = outer.clone();
+    let mut sites = Vec::new();
+    for s in &b.stmts {
+        match s {
+            Stmt::Let { name, value, .. } => {
+                if is_empty_list_new(value) {
+                    pending.entry(name.name.clone()).or_insert(Some(Vec::new()));
+                } else {
+                    pending.remove(&name.name);
+                }
+                let inferred = estimate(value, &env, ctx, &mut sites);
+                env.0.insert(name.name.clone(), inferred);
+            }
+            Stmt::Assign { target, value, .. } => {
+                // A local re-bound to something else no longer names the
+                // empty list.
+                pending.remove(&target.base.name);
+                estimate(value, &env, ctx, &mut sites);
+            }
+            Stmt::ExprStmt { value, .. } => {
+                if let ExprKind::MethodCall {
+                    recv,
+                    name,
+                    args,
+                    instance: None,
+                } = &value.kind
+                {
+                    if name.name == "push" && args.len() == 1 {
+                        if let ExprKind::Var(id) = &recv.kind {
+                            if let Some(Some(pushes)) = pending.get_mut(&id.name) {
+                                if let Arg::Pos(e) = &args[0] {
+                                    // Borrowed and owned text are one element
+                                    // type here (`List<Str>`).
+                                    pushes.push(match estimate(e, &env, ctx, &mut sites) {
+                                        Ty::Concrete(TypeRef::Builtin(
+                                            TypeWord::Str | TypeWord::StrOwned,
+                                        )) => TypeRef::Builtin(TypeWord::Str),
+                                        Ty::Concrete(tr) => tr,
+                                        Ty::Unknown => TypeRef::Inferred,
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+                estimate(value, &env, ctx, &mut sites);
+            }
+            Stmt::If { then, els, .. } => {
+                collect_list_pushes(then, ctx, pending, &env);
+                if let Some(e) = els {
+                    collect_list_pushes(e, ctx, pending, &env);
+                }
+            }
+            Stmt::While { body, .. } | Stmt::Loop { body, .. } => {
+                collect_list_pushes(body, ctx, pending, &env);
+            }
+            Stmt::ForIn {
+                var, iter, body, ..
+            } => {
+                let it = estimate(iter, &env, ctx, &mut sites);
+                let mut inner = env.clone();
+                inner.0.insert(var.name.clone(), loop_element(iter, &it));
+                collect_list_pushes(body, ctx, pending, &inner);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Rewrite the empty `List.new()` of a local whose pushes agreed on one
+/// element type into `List<T>.new()`.
+fn patch_empty_lists(b: &mut Block, element: &BTreeMap<String, TypeRef>) {
+    for s in &mut b.stmts {
+        match s {
+            Stmt::Let { name, value, .. } => {
+                if is_empty_list_new(value) {
+                    if let Some(tr) = element.get(&name.name) {
+                        let span = value.span;
+                        if let ExprKind::MethodCall { recv, .. } = &mut value.kind {
+                            recv.kind = ExprKind::GenericType {
+                                name: super::ast::Ident {
+                                    name: "List".into(),
+                                    span,
+                                },
+                                args: vec![TypeAnn {
+                                    kind: tr.clone(),
+                                    span,
+                                }],
+                            };
+                        }
+                    }
+                }
+            }
+            Stmt::If { then, els, .. } => {
+                patch_empty_lists(then, element);
+                if let Some(e) = els {
+                    patch_empty_lists(e, element);
+                }
+            }
+            Stmt::While { body, .. } | Stmt::Loop { body, .. } => {
+                patch_empty_lists(body, element);
+            }
+            Stmt::ForIn { body, .. } => patch_empty_lists(body, element),
+            _ => {}
+        }
+    }
+}
+
+/// PLAN-1182: `var xs = List.new()` — an empty list with no type argument —
+/// takes its element type from what the same function pushes into it, when
+/// every push agrees on one type. A local that is never pushed to, or that
+/// receives more than one type, is left as written: the binder's named
+/// `source.list-new-empty` refusal then stands. Aliases, other functions
+/// and re-bound locals are not followed.
+fn infer_empty_lists(program: &mut Program, ctx: &mut Ctx) {
+    for (index, item) in program.items.iter_mut().enumerate() {
+        let Item::Fn(f) = item else {
+            continue;
+        };
+        // The parameters are known by now — annotated, or inferred from the
+        // call sites — so a pushed parameter has a type to offer.
+        let mut outer = Env::default();
+        for (pi, param) in f.params.iter().enumerate() {
+            let ty = ctx
+                .untyped
+                .get(&index)
+                .and_then(|u| u.params.get(pi))
+                .cloned()
+                .unwrap_or_else(|| Ty::of_ann(&param.ty));
+            outer.0.insert(param.name.name.clone(), ty);
+        }
+        let mut pending: BTreeMap<String, Option<Vec<TypeRef>>> = BTreeMap::new();
+        collect_list_pushes(&f.body, ctx, &mut pending, &outer);
+        let element: BTreeMap<String, TypeRef> = pending
+            .into_iter()
+            .filter_map(|(name, pushes)| {
+                let mut pushes = pushes?;
+                let first = pushes.pop()?;
+                if first == TypeRef::Inferred
+                    || pushes
+                        .iter()
+                        .any(|tr| *tr != first || *tr == TypeRef::Inferred)
+                {
+                    return None;
+                }
+                Some((name, first))
+            })
+            .collect();
+        if !element.is_empty() {
+            patch_empty_lists(&mut f.body, &element);
+        }
+    }
+}
+
 /// Estimate an expression's type under the environment, recording call
 /// sites of untyped functions along the way. Unknown shapes return
 /// `Ty::Unknown` (deferred to a later fixed-point round).
@@ -1107,7 +1297,7 @@ fn derive_returns(program: &Program, ctx: &mut Ctx, diags: &mut Vec<Diagnostic>)
         let mut tails: Vec<Ty> = Vec::new();
         collect_block_value(&f.body, &env, ctx, &mut dummy_sites, &mut tails);
         let mut agreed: Option<Ty> = None;
-        for t in tails {
+        for t in tails.iter().cloned() {
             if let Ty::Concrete(tr) = t {
                 match &agreed {
                     None => agreed = Some(Ty::Concrete(tr)),
@@ -1131,6 +1321,23 @@ fn derive_returns(program: &Program, ctx: &mut Ctx, diags: &mut Vec<Diagnostic>)
                     _ => {}
                 }
             }
+        }
+        // PLAN-1182: a function that ends in a method call whose result is
+        // not known (`xs.push(e)` on a list the binder could not type) and
+        // produces no other value returns nothing — it is not "a value of
+        // an unknown type".
+        let ends_in_a_method_call = matches!(
+            block_tail(&f.body),
+            Some(Expr {
+                kind: ExprKind::MethodCall { .. },
+                ..
+            })
+        );
+        if agreed.is_none()
+            && ends_in_a_method_call
+            && !tails.iter().any(|t| matches!(t, Ty::Concrete(_)))
+        {
+            agreed = Some(Ty::Concrete(TypeRef::Builtin(TypeWord::Void)));
         }
         if let Some(Ty::Concrete(tr)) = agreed {
             if let Some(u) = ctx.untyped.get_mut(&idx) {
