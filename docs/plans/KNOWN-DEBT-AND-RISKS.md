@@ -7401,14 +7401,18 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 ## D-1103-01 — 动态 Gallery G05–G12 的 A2R Play 车道（OPEN，2026-12-02 PLAN-1103 静态相位边界）
 
 - **现象**：47 个发布变体已对账为 14 静态 + 33 动态（47 个唯一 closure；另 9 个 g11 辅助闭包不计发布分母）。
-  G01–G04 的 14 个静态变体已由真 rustc A2R 模块驱动并通过同源 GPU 捕获；G05–G12 的 33 个动态变体原
-  `generated/*/closure` 仍用 `camera2d`/`character2d`/`solid2d`/`trigger2d` 等原生成方言，共享前门具名拒。
-  首个候选为 G05/2d `segment`（39 条原 passed oracle），其 `world.at` 是 generated-world 程序。
+  G01–G04 的 14 个静态变体已由真 rustc A2R 模块驱动并通过同源 GPU 捕获；动态 33 个中 **29 个**
+  已由 `a2r.world/1` 组合源车道在 Play 实跑（`behavior_backend=a2r`、Running、accepted=1）：
+  G05 2d/3d 全三变体、G06–G11 全部。G05/2d 三变体的 39 条 receipt oracle 已由 CPU f32 oracle、
+  GPU 像素、Play 生命周期与负控断言覆盖。**G12 audio/hud 4 变体**在 A2R lowering 以
+  `a2x.unsupported-expr: nested list element is immutable through a borrow view` 具名拒（HUD 整数行），
+  且其 `assets/4444…ttf` 不在产品目录。
   AC 动态入口经 `ac.generated-world/1` 机器世界与 Play 队列执行；A2R 暂无对应生成世界 Play 车道与
   A2R graphics service 表。
-- **owner**：PLAN-1103 T-02 剩余面（A2R generated-world Play 车道 + AutoUI Play 宿主 arm）。
-- **关闭条件**：42 个动态闭包以同源生成世界经 A2R 模块在真实窗口/GPU 运行，原 Play/Tick/查询/精灵/
-  恢复 oracle 逐项通过，`IF-AGE-GFX-A2R/Gallery` 才可签完整分母。
+- **owner**：A2R collections lowering 的嵌套 list 元素可变借用（G12 HUD 行）+ G12 资产闭包定位；
+  其余 29 变体的逐收据 oracle 重放归 PLAN-1103 T-03。
+- **关闭条件**：G12 四变体经 A2R 真实窗口/GPU 运行且原 HUD/音频 oracle 通过；29 个已启动变体的
+  逐变体 receipt oracle 按原分母重放；`IF-AGE-GFX-A2R/Gallery` 才可签完整分母。
 
 ## D-1103-02 — 混合 Showcase 的 A2R 混合区域宿主（OPEN，2026-12-02 PLAN-1103 静态相位边界）
 
