@@ -508,16 +508,12 @@ audio2d scene（注入 behavior 块）在 A2R 启动；g12a **8/8** oracle 通�
 one-shot PCM、held/stay、native stream、lifecycle、alt gain、named rejections、32/33）。
 g12b `hud_cpu,engine_lifecycle,hud_gpu` 三 suite **H01–H12 全通过**（124.04s）。D-1103-08 关闭。
 
-**A2R graphics host lane（2026-12-02 部分）**：HostAlgorithm op 现由 `RExpr::AgeHost` 发射
-`a2x_age_host_call`，端口按 AGE_PORT_FIELDS 组装 record；`A2rHostFrame` 扩为 args[8]/results[32]
-并由 `a2r_call` 转接 GraphicsFrame。`query2d.sweep` CPU 对拍通过（node=42）；graphics hook
-导出与 `call_hook` 已落。玩家 `--a2r-load` 臂与四 cap oracle 延后 PLAN-1187。
+**A2R graphics host lane（2026-12-02 交付，见 §21）**：HostAlgorithm 全 15 op（含 `str` 参数与端口 record）及 `map2d.load`/`scene3d.load` 宿主身份桥、hook/camera 导出、`A2rAssetGuest` 与玩家 `--a2r-load` 臂均已由 PLAN-1187 交付并完成四能力实跑（见 §21）。
 
-**本交付范围**：Gallery 静态 14 + 动态 33/33 + 混合 Showcase 518 帧均已在 A2R 运行；
+**本交付范围（PLAN-1103 历史边界；四能力已由 PLAN-1187 见 §21 接续关闭）**：Gallery 静态 14 + 动态 33/33 + 混合 Showcase 518 帧均已在 A2R 运行；
 D-1103-02/05/06/07/08 关闭。D-1103-05 是 **closed with named gaps**：G05/3d wrong-kind
 getter 与 11 点 trace 用 12-tick moved-target 等价覆盖，G10 callback high-water 为 AC VM
-专有；不是 626/626 字面全量。MAP/ASSET/PBR/CLIP 四 cap DEFERRED → PLAN-1187（host-lane
-基础已落地），本条目不是四 cap 交付。Showcase 见 §19。
+专有；不是 626/626 字面全量。Showcase 见 §19；MAP/ASSET/PBR/CLIP 四能力 A2R 交付见 §21。
 
 
 ## 19. 混合 Showcase 的 A2R 混合区域宿主（PLAN-1103，2026-12-02）
@@ -591,3 +587,27 @@ tick 60 偏离 2.0e-6 且反号）。八向朝向「两次加法 ≠ 一次合�
 音效 cue 与音画预算（G3-08 的音频半面）仍需上列服务。原工程的包面 `node`/`objects3d`/
 `presentation3d`/资源 `let` 亦未准入。原 `verify_game3d.py --controls` 验旧 VM 链，按 AG016/AG026
 收据复用。
+
+## 21. A2R 图形宿主车道与四能力交付（PLAN-1187）
+
+Windows x64。拆自 PLAN-1103 D-1103-03，补齐 `ace-a2x-rust` 图形宿主车道与 AutoUI 四能力 A2R guest/玩家臂（设计见 `docs/design/71-a2r-graphics-host-lane.md`）。
+
+**语言与模块生成面（`ace-a2x-rust`）**：
+- **全部 15 个 HostAlgorithm op**（`query2d.segment`/`sweep`、`input.space`/`x`/`y`/`pressed`、`tick.dt`、`row.place`/`shift`/`show`/`world`/`local`、`render2d.spawn`/`despawn`/`frame`）均经 `RExpr::AgeHost` 发射 `a2x_age_host_call`，实参由 `a2x_age_arg_{i32,bool,f32,str}` 编码为与 `acmod_host` 对齐的 `A2rHostArg`（`1=str (ptr,len)`、`2=i32/bool (u32 zero-extended)`、`6=f32 bits`），端口结果按 `AGE_PORT_FIELDS` 组装 `Cast2D`/`Sweep2D`。标量车道（`lower.rs`）与集合车道（`lower_coll.rs`，覆盖如 Plan 099 含 `List<int>` 的 `actor_tile()`）同合同支持。
+- **HostIdentity 资源桥**：`age.model3d.glb.v1`、`age.map2d.load.v1`、`age.scene3d.load.v1` 经 `a2r_host_asset_identity` 走宿主表准入并构造对应名义端口 record；**未支持 op**（`age.image2d.png.v1`）保持具名拒（`A2xReject::unsupported_op`），不伪造宿主行为。
+- **组件事件模块导出（`assemble_event_program_module_with_exports`）**：在 `a2r.mod/1` 上新增 `a2r.hook.v1`（无参图形回调，同时记入 `graphics_hook`）、`a2r.camera.<name>.v1`（整模型字段相机读导出，非 int/缺字段具名拒 `a2r.camera`）、`TypeWord::Int | TypeWord::I32` 场景读（`seek_serial`/`shadow_caster`）、`float` 种子参数（`a2r.seed.v1` 走 `f32::from_bits`），以及 owned `Str` 场景读显式 `a2x_str_free` 防泄漏。
+
+**宿主、Guest 与状态语义（AutoUI `autographics-auto-driver`）**：
+- `A2rHostFrame` 与 `rt.rs` 逐字段对齐（`args[8]`/`results[32]`/`result_count`），`a2r_call` 对 `Shape::Graphics` 转接 `acmod_host::GraphicsFrame` 调用同一 `AssetHost` + `NeutralGfxHost` + `AgeGfxSession`（保留 tick/seq/query epoch/32-credit 预算）。
+- `A2rAssetModule::build_with_exports` / `load` 校验 `a2r.mod/1`、DLL SHA-256、全部单元源码 SHA-256 及冻结资产清单 `{stem}.a2r-assets.json`。`A2rAssetGuest` 每个实例拷贝为唯一 `{stem}.{pid}.{seq}.a2rmod.dll` 隔离 per-DLL 静态状态，并在 `Drop` 时先 unload 再删副本。
+- **与 AC candidate/root 的差异裁定**：A2R 无 state-root 缓冲。`send` 每次在独立 `reopen` 副本上重放已接受消息并试跑新事件，投影/准入失败则丢弃副本，live DLL 实例零污染；`tick` 失败则 `reopen` 并重放已接受 tick 恢复；`update_module` 采用临时 revision 目录重建模块并重放已接受历史（失败保留旧模块与帧），预构建 `--a2r-load` 模块对热编辑具名拒 `prebuilt A2R module cannot compile source edits`。
+
+| 交接接口 | 正式入口 | 已验范围与实测证据 |
+|---|---|---|
+| `IF-AGE-GFX-A2R/MAP` | `age-map-player --a2r-load <dir>`（及 `--gfx-tick`、`--a2r-modules`） | Plan 099 原 oracle：相机 `a2r.camera.x.v1`、`map2d.load` 真实准入、GPU 像素红/绿翻转、resident budget 拒、空视口与外部 pin 释放；`graphics_tick`（含 `List<int>` + `sweep`/`shift`/`world`/`spawn`/`frame`/`segment`）`world[0]=15.8`、`sweep.t=0.3`、`segment.node=2144`、`credits_used=28`、GPU 蓝/绿像素；真 wgpu 窗口 20 轮 60 presentations（`backend=a2r module_sha256=...`）；33-credit 超预算/错 hook/坏资源/错模块负控全红拒。 |
+| `IF-AGE-GFX-A2R/ASSET` | `age-scene-player --a2r-load <dir>` | Plan 100 原 oracle：`scene3d.load` 准入、4 实例/2 网格/1 贴图、5 点 GPU 像素、缺 `green.png` 负控、stale generation candidate 拒、外部 pin 释放与 0 活槽；CLI 480x320 PNG 与 AV 基准逐字节 SHA-256 相等（`backend=a2r module_sha256=...`）。 |
+| `IF-AGE-GFX-A2R/PBR` | `age-scene-player --pbr --a2r-load <dir>` | Plan 101 原 sRGB 闭式物理 oracle：初始/`Boost`/`Glow` 四 ROI ±3 sRGB、零额外 pipeline 创建；`Reject`（`roughness=0.039`）拒并原子回滚使后续 `Glow` 仍见 `roughness=1.0`；stale candidate 与跨 device epoch 拒；CLI PNG 与 AV 逐字节 SHA-256 相等（`backend=a2r`）。 |
+| `IF-AGE-GFX-A2R/CLIP` | `age-scene-player --clips --a2r-load <dir>` | Plan 102 原动画时钟与红三角栅格 oracle：`Move`/`Pause`/`step`/`Seek`/`Resume` 全轨迹 `(0,0)→(7.5,1.25)→(7.5,2.5)→(11.25,3.125)→(12.1875,3.125)→(16.25,3.75)→(10,5.625)→(12,10)`；`Reject`/NaN tick/缺 `actor.bin`/篡改 `actor.bin` 被冻结清单拒/stale candidate/closed 拒；CLI PNG 与 AV 逐字节 SHA-256 相等（`backend=a2r`）。 |
+
+**永久用例**：`auto-lang` `ace-a2x-rust` `plan1187_a2r_gfx_host.rs`（4 日常 + 1 显式 15-op CPU 对拍）、`ace-a2x-worker` `plan981_gfx_a2c.rs`；`auto-ui` `autographics-auto-driver` `tests/plan1187_a2r_capabilities.rs`（6 日常消费预构建模块 + 1 显式 `update_module` 热更新集成 + 1 显式 pre-test 构建准备）。
+
