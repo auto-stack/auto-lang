@@ -1005,6 +1005,14 @@ fn estimate(
             {
                 return Ty::Concrete(TypeRef::Builtin(TypeWord::StrOwned));
             }
+            // PLAN-1182 (ruling 9): `system_status()` is the host's last exit
+            // status — an int; a function returning it is not "uninferable".
+            if callee.name == "system_status"
+                && !ctx.typed_rets.contains_key(&callee.name)
+                && !ctx.untyped_idx.contains_key(&callee.name)
+            {
+                return Ty::Concrete(TypeRef::Builtin(TypeWord::Int));
+            }
             if ctx.untyped_idx.contains_key(&callee.name) {
                 // Record the site: positional by index, named by name.
                 let names: Vec<String> = ctx
