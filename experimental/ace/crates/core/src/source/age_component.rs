@@ -10156,24 +10156,46 @@ pub fn derive_component_event_items_for_package(
                 Span { start: 0, end: 0 },
             )])
         }
-        (Some(name), candidates) => *candidates
-            .iter()
-            .find(|&&index| product.age_components[index].node.name.name == name)
-            .ok_or_else(|| {
-                let declared: Vec<&str> = candidates
-                    .iter()
-                    .map(|&index| product.age_components[index].node.name.name.as_str())
-                    .collect();
-                vec![text_diag(
-                    "source.age.component-shape",
-                    format!(
-                        "the entry module `{entry}` declares no component named `{name}`; \
-                         it declares {}",
-                        declared.join(", ")
-                    ),
-                    Span { start: 0, end: 0 },
-                )]
-            })?,
+        (Some(name), candidates) => {
+            // A name must resolve to exactly one component. The binder does not
+            // reject two same-named nodes in one module, so a plain "find"
+            // would silently take the first — the same class of defect as the
+            // unnamed case this selector exists to fix.
+            let named: Vec<usize> = candidates
+                .iter()
+                .copied()
+                .filter(|&index| product.age_components[index].node.name.name == name)
+                .collect();
+            match named.as_slice() {
+                [only] => *only,
+                [] => {
+                    let declared: Vec<&str> = candidates
+                        .iter()
+                        .map(|&index| product.age_components[index].node.name.name.as_str())
+                        .collect();
+                    return Err(vec![text_diag(
+                        "source.age.component-shape",
+                        format!(
+                            "the entry module `{entry}` declares no component named `{name}`; \
+                             it declares {}",
+                            declared.join(", ")
+                        ),
+                        Span { start: 0, end: 0 },
+                    )]);
+                }
+                many => {
+                    return Err(vec![text_diag(
+                        "source.age.component-shape",
+                        format!(
+                            "the entry module `{entry}` declares {} components named `{name}`; \
+                             the root must be declared once",
+                            many.len()
+                        ),
+                        product.age_components[many[0]].node.head_span,
+                    )]);
+                }
+            }
+        }
         (None, []) => {
             return Err(vec![text_diag(
                 "source.age.component-shape",
@@ -10637,6 +10659,42 @@ node Game {
         .expect("deck derivation");
         assert!(deck.cell_names.is_empty(), "{:?}", deck.cell_names);
         assert!(deck.handlers.is_empty(), "the deck declares no handler");
+    }
+
+    /// A name that resolves to more than one component is refused, not
+    /// silently narrowed to the first — the same failure class as the unnamed
+    /// case.
+    #[test]
+    fn a_duplicated_root_name_is_refused() {
+        const TWICE: &str = r#"
+node Game {
+    model { a int = 0 }
+}
+
+node Game {
+    model { b int = 0 }
+}
+"#;
+        let mut twice = units();
+        twice[1].source = TWICE.to_string();
+        let refused = derive_component_event_items_for_package(
+            &twice,
+            ENTRY_KEY,
+            LegacyWidgetAlias::Accept,
+            &test_caps(),
+            None,
+            true,
+            Some("Game"),
+        )
+        .map_err(|ds| format!("{ds:?}"));
+        let text = match refused {
+            Ok(_) => panic!("a duplicated root name must refuse"),
+            Err(text) => text,
+        };
+        assert!(
+            text.contains("named `Game`") && text.contains("declared once"),
+            "{text}"
+        );
     }
 }
 
