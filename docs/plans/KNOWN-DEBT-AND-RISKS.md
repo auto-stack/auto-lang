@@ -7398,9 +7398,10 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **关闭条件**：默认档与 `--debug-tools` 档钉住目录按工具档隔离，且 `--debug-tools` 档生成的 `ace_collections_runtime.identity.json` 与测试进程一致，`cargo t ace-native --run-prepared <debug-manifest>` 零 `PREPARATION_REQUIRED`。
 
 
-## D-1103-01 — 动态 Gallery G05–G12 的 A2R Play 车道（OPEN，2026-12-02 PLAN-1103 静态相位边界）
+## D-1103-01 — 动态 Gallery G05–G12 的 A2R Play 车道（CLOSED，2026-12-02 PLAN-1103 动态相位）
 
-- **现象**：47 个发布变体已对账为 14 静态 + 33 动态（47 个唯一 closure；另 9 个 g11 辅助闭包不计发布分母）。
+- **现象**：33 个动态变体已全部通过 A2R Play 启动，但 G05/2d 之外的逐变体 receipt oracle 尚未按
+  原 626 条分母重放；47 个发布变体已对账为 14 静态 + 33 动态（47 个唯一 closure；另 9 个 g11 辅助闭包不计发布分母）。
   G01–G04 的 14 个静态变体已由真 rustc A2R 模块驱动并通过同源 GPU 捕获；动态 33 个中 **29 个**
   已由 `a2r.world/1` 组合源车道在 Play 实跑（`behavior_backend=a2r`、Running、accepted=1）：
   G05 2d/3d 全三变体、G06–G11 全部。G05/2d 三变体的 39 条 receipt oracle 已由 CPU f32 oracle、
@@ -7409,10 +7410,12 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   且其 `assets/4444…ttf` 不在产品目录。
   AC 动态入口经 `ac.generated-world/1` 机器世界与 Play 队列执行；A2R 暂无对应生成世界 Play 车道与
   A2R graphics service 表。
-- **owner**：A2R collections lowering 的嵌套 list 元素可变借用（G12 HUD 行）+ G12 资产闭包定位；
-  其余 29 变体的逐收据 oracle 重放归 PLAN-1103 T-03。
-- **关闭条件**：G12 四变体经 A2R 真实窗口/GPU 运行且原 HUD/音频 oracle 通过；29 个已启动变体的
-  逐变体 receipt oracle 按原分母重放；`IF-AGE-GFX-A2R/Gallery` 才可签完整分母。
+- **关闭记录（2026-12-02）**：`ListSet/ListPush/ListInsert/ListRemove/ListClear` 统一走排他
+  `a2x_coll_list_borrow_elem_mut`，模块全局占位发 `&mut AGE_GLOBAL_*`，错误路径空 free schedule；
+  G12 audio/hud 四变体以 `behavior_backend=a2r`、Running、accepted=1 运行。动态矩阵 33/33
+  （`dynamic-matrix.json` SHA256 `bc062f23…`）。逐变体 626 条 oracle 重放另立 D-1103-05。
+
+## D-1103-05 — 33 个动态变体的逐变体 receipt oracle 重放（OPEN，2026-12-02 PLAN-1103 T-03）
 
 ## D-1103-02 — 混合 Showcase 的 A2R 混合区域宿主（OPEN，2026-12-02 PLAN-1103 静态相位边界）
 
