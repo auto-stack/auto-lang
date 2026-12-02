@@ -1,3 +1,20 @@
+## D-1188-01 — `auto-code-rs/auto` 与 `auto-coder/coder` 原工程依赖 28–50 项旧 `a2r-std` 运行时 API 与 `Map<K,V>`（OPEN，2026-12-03 PLAN-1188 T-01/T-06/T-07 实证登记）
+
+- **现象**：PLAN-1188 P1+P2 共用前门（`auto-lang@799ee2247e` + `auto-man@190e263`）已跑通嵌套多文件工程发现、点分/`super`/空与纯重导出 `mod.at` 绑定、反引号 FStr、`pub enum`/`mut fn`/`str`/`?T`/`List<T>` 普通语言包 A2R 冷构建与真跑（V-01/V-02/V-03/V-06 全绿），但原工程可达闭包仍直接调用大量尚未进入 ACE A2R 宿主/标准库的旧 `a2r-std` 原语与 `Map<K,V>`：
+  - `auto-code-rs/auto@e9c5af6`（18 可达文件）：28 项 / 288 处旧 API（`http.post_sync`/`post_bearer_sync`/`last_status`、`fs.read_text`/`write_text`/`append_text`/`create_dir`/`exists`/`file_size`/`is_binary`/`is_dir`/`walk`、`json.parse`/`get`/`get_at`/`get_str`/`as_string`/`as_int`/`has_key`/`len`/`to_string`、`env.args`/`get`/`set`、`io.read_line`、`shell.exec`、`regex.match`、`time.sleep`）＋ 5 处 `Map<K,V>`/`Map.new()`。
+  - `auto-coder/coder@32dca46`（39 可达文件）：50 项 / 483 处旧 API（另增 `http.get`/`http.listen` 服务端、`fs.cwd`/`list_dir`/`mkdir_all`/`parent_dir`/`remove_file`/`filename`、`env.home_dir`/`local_data_dir`、`shell.capture`/`capture_in_dir`、`time.now_secs`/`now_millis` 等）＋ 53 处 `Map<K,V>`/`Map.new()`。
+- **owner**：纯 Auto 新类型化基础库已由 [PLAN-1184](archive/1184-m2-url-and-http-client.md)（`74544ddc4e`，`std.url`/`std.httpclient` 明文客户端，明确不含 HTTPS/TLS、`http.listen` 服务端与 SSE）、[PLAN-1185](archive/1185-m2-filesystem-path-and-temp.md)（`214e63f43e`，`std.fs` 类型化 metadata/walk/glob/temp）与 [PLAN-1186](archive/1186-m2-streaming-digests-and-checksums.md)（`848c075155`，`std.digest`/`std.filedigest`）落入 `assembled std` 车道，但不提供两原工程直接调用的旧 `a2r-std` 兼容签名；HTTPS 客户端、`http.listen`、`Map<K,V>`、句柄式 JSON、`env`/`shell`/`regex`/`time`/`io.read_line` 及两原工程的库接口迁移/兼容策略待独立立项或由 984 B-CODER/B-CODERS 裁定收口。
+- **关闭条件**：上述依赖在 ACE A2R 标准库/宿主落地或由用户裁定替换边界后，两个原工程在隔离目录下经公开 `auto rust main.at` / `auto build` 零旧派发生成可冷构建并运行的 Rust 工程（AC-04/AC-05）。
+
+## D-1188-02 — 两原工程源码自身存在不可达参考文件、跨模块非 `pub` 调用及旧方言语法冲突（OPEN，2026-12-03 PLAN-1188 T-01/T-06/T-07 实证登记）
+
+- **现象**：
+  1. 不可达参考文件位于工程根目录树内：`api/anthropic.at`（文件头自注 `reference implementation only; NOT transpiled to Rust`）、`api/openai.at`，及 `auto-coder/coder` 下 18 个 `test_*.at` 与 `main_merged.at`；全树递归发现先在 `app::api.anthropic` 失败。
+  2. 跨模块无限定调用非 `pub` 函数（`auto-code-rs` 2 处：`main.at -> settings.at::ensure_template`、`runtime/agent.at -> json_helpers.at::is_retryable`；`auto-coder` 7 处），与 [m2-modules.md](../specs/ace-migration/m2-modules.md) 严格可见性合同冲突。
+  3. 其余旧方言语法：5 处实例方法显式 `(self)` 形参（`settings.at`、`runtime/agent.at`）、`tools/spec_test.at` 位置构造与 `[]Tool` trait-object 列表、`auto-coder/coder/relay/*` 中 231 处 `mod.Type` 限定类型注解、`forge/tools.at:22` `Result(str, ToolError)` 及 `relay/api.at:21` 多行 `return [`。
+- **owner**：产品仓可见性/不可达文件清理归 [PLAN-984](984-ace-m2-os-apps.md)（B-CODER / B-CODERS）；是否按入口可达闭包裁剪发现或放行 `mod.Type` 归用户架构裁定。
+- **关闭条件**：两原工程入口在严格模块可见性下零非法引用且全部语法落在受检 Auto 面内，AC-04/AC-05 实测通过。
+
 ## D-1153-01 — 011 `--source`：组件入口差四项组件面能力（OPEN，2026-11-28 PLAN-1153 首轮登记，2026-11-29 用户裁定：011 按包面收据结案）
 
 - **现象**：`examples/ui/011-calculator/src/front/app.at` 的组件入口 `--source` 退出 4；视图本身已可解析（含嵌套条件样式），剩下四项都是组件面没有的能力：① 模块级函数体里的 `while`/`break`（文法不收）；② `List<str>`（`element type str is not in the 822 element domain`）；③ `xs.remove(…)` 这类列表变更语句（`AGE expression statements must perform a unit effect`）；④ `math.pow`（组件面只给 `math.round` 铸了 f64 执行体，前门不收 `float`）。包面 `--project` 已装载并取得状态级＋画面收据（PLAN-1153 V-01）。
@@ -7248,19 +7265,17 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **影响**：引擎级装载与该页的游标读回用例不受影响（不经该投影）；真窗只能以去掉重复项的净化副本运行，且游标移动需真实输入、脚本无法合成。
 - **归口**：页面自身问题（owner：widgets-gallery 页维护）。去掉那个空的重复 handler 即可让真窗装载通过。
 
-## D-1074-01 — 隐藏 view-model 记录的 free 生成泛型 no-op（OPEN，2026-12-01 PLAN-1074 r18 复审登记）
+## D-1074-01 — 隐藏 view-model 记录的 free 生成泛型 no-op（CLOSED，2026-12-03 PLAN-1192）
 
 - **现象**：模块 codegen 对未解析的 `T<id>` free 调用生成 `fn a2x_coll_free_T<id><T>(_: &mut T) {}`；038-minesweeper 的 DFS 栈因此通过。隐藏记录不在 `SemanticView` 的公开 record 表中。
-- **影响**：若隐藏记录含 owned 叶（str/record/list），这些值不会被释放，形成泄漏；当前 038 的隐藏栈记录为标量形状，未观察到错误。
-- **owner**：`ace-a2x-rust` module 车道的维护方。
-- **关闭条件**：隐藏记录进入可解析记录表并生成实名 free helper；删除泛型兜底，重跑 038 与 W3 页级台账。
+- **关闭**：PLAN-1192（`3342814bfe`）为 `Object`/`Dyn` 接入 `a2x_coll_dyn_free` 与幂等 `Drop for A2xStr`，并在 `module.rs` 移除泛型 no-op 兜底改为 `a2r.module.unresolved-free` 失败关闭；`plan1192_hidden_record_free`（5 轮 `live_str_bytes == 0`，2.97s）、`cargo t ace-a2x`（432/432）与 `038-minesweeper` A2R 真窗（`frames=42`, `errors=0`）均通过。
 
-## D-1074-02 — package 页的整页视图/文本/列表仍由 package 引擎承载（OPEN，2026-12-01 PLAN-1074 r13 复审登记）
+## D-1074-02 — package 页的整页视图/文本/列表仍由 package 引擎承载（OPEN，2026-12-01 PLAN-1074 r13 复审登记；2026-12-03 PLAN-1192 交归属实证）
 
 - **现象**：`a2r_overlay` 保留 package 引擎的 view/text/list 投影，A2R 模块只接管 state/handlers；文档类页面的子组件和列表数据不在 A2R 内计算。
-- **影响**：W3 的 A2R 证据对这类页面是“A2R 状态 ＋ 宿主视图”，不是纯 A2R 视图；若后续要求 A2R 承担视图/列表值，需要新的状态导出与读回。
+- **影响**：W3 的 A2R 证据对这类页面是“A2R 状态 ＋ 宿主视图”，不是纯 A2R 视图；若后续要求 A2R 承担视图/列表值，需要新的状态导出与读回。PLAN-1192 已提交 `038-minesweeper` A2R 真窗实证（`engine=a2r`, `module_sha256=bfd23db3384946356d8b51240a1437270fd8a9c01f682b3ceb3b54be1fed777b`, `frames_rendered=42`, `elements=175`, `states=17`, `dispatch_log=2`, `errors=0`），交 PLAN-1068 核定 required 口径。
 - **owner**：`auto-ui` A2R 宿主与 A2R List/record 状态面。
-- **关闭条件**：A2R 模块导出 list/record 状态并由宿主读回，package 视图依赖移除；按 80 页台账复验。
+- **关闭条件**：A2R 模块导出 list/record 状态并由宿主读回，package 视图依赖移除；按 80 页台账复验（或由 PLAN-1068 正式裁定 `a2r_overlay` 口径可接受）。
 
 ## D-1074-03 — `012-clock`/`013-todo` 转出 PLAN-1172 线（OPEN，2026-12-01 用户裁定）
 
@@ -7626,3 +7641,17 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **现象**：包车道现在**准入** `view-3d` 场景行与实例行（`cylinder3d` 平台/坑/标记、`model3d` 资源行、`Platform`/`Coin` 实例参数）——构建通过、模块承载这些声明；**实测本闭包的 `Game` 根节点自身无 `view-3d`，故回执 `scene_reads` 为 0**（场景行属 `Platform`/`Boundary` 等其它组件，不产生根级读值）。且**运行真值**（碰撞体积、可见性、渲染）仍属图形宿主，未在 AC 车道上验证。计划 §9 T-03 P-07 原文「`acmod` 无 AGE 包车道」已被 T-06 取代（复审 R5）。
 - **owner**：图形宿主线（与 D-1102/§16 的 `IF-AGE-GFX-AC` 面衔接）。
 - **关闭条件**：场景行经 AC 包车道进入真实图形宿主并复验几何/可见性/碰撞，或原游戏场景由 AV/A2R 面承接且明文记录分工。
+
+## D-1190-01 — master `ace-native` 固定组既有 23 红：sched 车道链接缺 `mn_pio_*`、console 导入审计拒 `GetEnvironmentVariableA`（OPEN，2026-12-03 PLAN-1190 T-02 实测）
+
+- **现象**：`cargo t ace-native`（清单 `bbcb23a0b08b410f`，基 `b13ae9dcaf`）整组 497 例中 24 红，其中 23 例与 PLAN-1190 无关：`sched_m2_1067` 22 例报 `mn.infra: rust-lld: undefined symbol: mn_pio_state_address / mn_pio_local_alloc_slot / mn_pio_local_find_slot`（由 `ac_sched_runtime.lib` 的 `net::own`、`mn_pio_net_accept/connect/close/local_port` 引用）；`conformance::console_out_native_1041::out01_ac_windows_pe_import_closure_includes_console_api` 报 `pe.audit.forbidden-symbol: unexpected Win32 import GetEnvironmentVariableA from KERNEL32.dll in the native platform-io lane`。
+- **先于本计划**：在 `lang-1190` 工作树用 `git stash` 暂存 native 改动（即 master 的 native 源码）、同一套准备工件重放 `scheduler_zero_capacity_is_a_named_error` 与 `out01_…`，同样失败、同一诊断；`collections-runtime/src/pio_1147.rs`（`mn_pio_state_address` 为 `pub(crate)`）与 `native/src/platform_io.rs` 在 master 与本分支逐字节一致。最近触及二者的提交为 PLAN-1180 的 `b264e5ac8f`（bind platform ledger hooks dynamically from startup wrapper）；`docs/plans/.last-batch-regression.json`（覆盖 `b267cf959b`，PLAN-1180 批量）未列这组红，故疑在其后的提交引入——**未经逐提交二分，属推断**。
+- **owner**：PLAN-1180 的 platform-io / sched 车道负责方。
+- **关闭条件**：`cargo t ace-native` 整组在 master 上这 23 例恢复绿，或具名排除并写明理由。
+
+## D-1190-02 — 组件语句面没有带绑定的 `catch`，且前门诊断误导（OPEN，2026-12-03 PLAN-1190 T-02 实测）
+
+- **现象**：`try { … } catch (err) { … }` 在 AC 组件前门被拒，诊断是 `mn.unsupported.component-frontdoor: text source.age.structure: expected \`spacer\` at the declared \`bare-tag\` slot`，与真实原因无关。根因：`ComponentStmt::Try`（PLAN-117）只有 `catch: Vec<ComponentStmt>`、无绑定字段，降级恒写 `bind: None`（`age_component.rs` 的 `hook_stmts_lower`）。钉住现状的用例：`acmod_state_lane::a_bound_catch_is_outside_the_component_statement_surface`。
+- **影响**：017/018 用的是无绑定 `catch { }`，不受影响。AC Stateful 车道给 `Invoke` 消息槽写的是状态名（受检陷阱 1..=6 用 `typed_entry::trap_label`，宿主字用 `acmod_host::status_name`，其余 `error`），该槽当前无消费者，也不是合同行为。
+- **owner**：AGE 组件语句面负责方（PLAN-117 后继）。
+- **关闭条件**：带绑定 `catch` 进入组件语句面并有消息措辞合同（与 AV 对齐或具名差异），或明文记录"组件面只支持无绑定 catch"并修正该形态的诊断。

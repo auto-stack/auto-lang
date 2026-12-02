@@ -1489,7 +1489,7 @@ Tauri 桌面工程（`render: "tauri"`）的生成、构建、启动、权限与
 
 ### 具名边界（不充 PASS）
 
-- **隐藏记录 free 兜底**：未解析 `T<id>` 的 free 生成泛型 no-op；假定隐藏 view-model 记录无可释放负载。实际若含 owned 叶将泄漏；归 KNOWN-DEBT D-1074-01，关闭条件为隐藏记录表可解析并生成实名 helper。
-- **package 视图由宿主承载**：`a2r_overlay` 保留 package 引擎的整页 view/text/list 投影，A2R 仅接管 state/handlers；文档类页面的子组件/列表数据不在 A2R 内计算。归 D-1074-02。
+- **隐藏记录 free 兜底**（**已由 PLAN-1192 关闭**）：原未解析 `T<id>` 的 free 泛型 no-op 兜底已移除，现由 `a2x_coll_dyn_free` 实名释放 `Object`/`Dyn`（含 owned `Str` 与唯一持有的 `List`/`Object`），未解析 `a2x_coll_free_T*` 在模块构建期以 `a2r.module.unresolved-free` 失败关闭。
+- **package 视图由宿主承载**：`a2r_overlay` 保留 package 引擎的整页 view/text/list 投影，A2R 仅接管 state/handlers；文档类页面的子组件/列表数据不在 A2R 内计算。归 D-1074-02（PLAN-1192 已交 `038-minesweeper` A2R 真窗 `engine=a2r`/`frames_rendered=42`/`elements=175` 归属实证，待 `1068` 核定 required 口径）。
 - **交互覆盖为代表性**：80 页均有真窗帧/零错误；A2R 派发只在上述 5–7 页实证，其余页未逐页注入交互。W2 的逐页交互分母不自动继承到 W3。
 - **982 CLI 联验**：W3 交生成/宿主/证据；`auto gen/build/run` 的公开 CLI 联合结果仍归 982（其 Iced 工程验收以本收据来源为准）。
