@@ -37,7 +37,7 @@ AutoLang native 狀態根事務。AutoUI 用於驗證實際派發與生命週期
 ## 4. 需求分析与背景调查
 
 - D-1097-20 的失敗派發追蹤出現 `RT-FAIL code=-2`。帶長度哨兵的隱藏 cell 被當成文字克隆。歸檔尚未驗明該次恢復寫入的是快照還是錯值。1172 另有掛起和列表快照修復。
-- 取 [狀態根事務規範](../specs/auto-ac/native-instance-state.md#6-调用事务入口级)、[1165](archive/1165-ac-native-instance-state.md)、[985 r43](985-ace-m2-certification.md) 與 [債務帳](KNOWN-DEBT-AND-RISKS.md)。
+- 取 [狀態根事務規範](../../specs/auto-ac/native-instance-state.md#6-调用事务入口级)、[1165](1165-ac-native-instance-state.md)、[985 r43](../985-ace-m2-certification.md) 與 [債務帳](../KNOWN-DEBT-AND-RISKS.md)。
 - 取材基面 auto-lang `de357f06d0`、AutoUI `3db70f9d`。工作階段重釘配對提交、原頁來源與產物身份。2026-12-01 的授權為立項、修訂與排程。本輪交草案。
 
 ## 5. 详细设计
@@ -116,6 +116,10 @@ AutoLang native 狀態根事務。AutoUI 用於驗證實際派發與生命週期
 |---|---|---|---|---|
 | `ace-native::acmod_state_lane::a_failed_dispatch_restores_text_and_hidden_queue_cells_to_the_snapshot` | V-01／V-02：`str` 載荷 handler 改文本、克隆、壓隱藏隊列後越界失敗；文本／隊列長度／隊列行回到快照，同根再派發成功，實例 B 不動，release 0 | debug/test | <0.35s（套件計） | Pass (<=10s) |
 | `ace-native::acmod_host_lane::a_suspended_attempt_restores_the_hidden_queue_and_text_then_commits_once` | V-03：掛起路徑同樣恢復隱藏隊列與文本；重放恰一次提交 | debug/test | <1.00s（套件計） | Pass (<=10s) |
+
+2026-12-02 stage: merge (archive verification) | PLAN-1178:r1 | outcome: pass | `git range-diff` 確認 `4f00fb9118 = c9b84add4d`，交付在 `master` 第一父鏈，原歸檔提交 `be8d00351d`；已審、落地及當前規範的 SHA-256 相同。修正歸檔相對鏈接及債務帳回鏈；Python 路徑／錨點／任務數檢查（6 條鏈接，5/5 任務）及 `git diff --check` 通過。四倉無 1178 工作樹或分支，組目錄與暫存目錄均不存在，保留登記為 `deleted-at-merge`。本次僅修歸檔簿記，沿用凍結測試證據，未重跑 Rust 測試或部署。
+
+2026-12-02 stage: goal | plan_id: PLAN-1178 | plan_revision: r1 | round: 1 | from: merge | to: done | status: archived | outcome: pass | worktree: `D:/autostack/.wt/lang-1178/auto-lang` (removed) | commit: `c9b84add4d` | next: done
 
 ## 10. 待澄清事项
 
