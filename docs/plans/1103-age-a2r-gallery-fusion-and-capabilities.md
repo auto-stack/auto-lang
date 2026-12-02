@@ -274,6 +274,11 @@ code_commit: auto-ui `e25bdcf4`（测试）/ auto-lang `c33b4a89ca`（规范） 
   lifecycle 测试（settle/step/pause/20 fresh、cold、damaged/restore）。全部 PASS：
   `plan1103_g05_3d_a2r_cpu` 6/6（9.34s）、`plan1103_g05_a2r_gpu` 5/5（11.43s）、
   `plan1103_g05_a2r_lifecycle` 5/5（14.07s）。
+- **sweep/segment-changed 两变体补全（2026-12-02 续）**：sweep 的 zero marker/door、dx10 step
+  `-1.3454`、door 命中、stop/no-penetration/away、overlap 阻塞、stale/33rd、GPU stop/classes；
+  changed 的 source SHA、same scene rows、green、marker `-105`、door 0、stale point `(-150,100)`、
+  GPU marker `294`。原 38 条现 36 条精确断言，余 2 组精度缺口（wrong-kind getter、overlap token
+  t0/normal 原值；11 点 trace 以 12-tick moved-target oracle 等价覆盖）。
 - **38 条 receipt oracle 覆盖**：35 条以实际 A2R 观测断言；3 条具名精度缺口：
   wrong-kind getter（behavior/3 不导出 sweep getter，需组合 provider）、overlap token 的
   t0/normal 原值（当前以 blocked 行为断言）、11 个 trace checkpoint 逐点清单（当前以

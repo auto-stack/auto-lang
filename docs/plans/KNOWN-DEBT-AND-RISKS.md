@@ -7409,10 +7409,10 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 
 ## D-1103-05 — 33 个动态变体的逐变体 receipt oracle 重放（OPEN，2026-12-02 PLAN-1103 T-03）
 
-- **现象**：33 个动态变体已全部通过 A2R Play 启动；G05/2d 三变体的 39 条与 G05/3d `segment`
-  的 38 条已按 A2R 观测重放（38 条中 35 条精确；wrong-kind、overlap token 原值、11 个 trace
-  checkpoint 逐点清单为具名精度缺口）。G05/3d 其余两变体与 G06–G12 的 30 个变体（约 550 条口径）
-  尚未逐条重放。
+- **现象**：33 个动态变体已全部通过 A2R Play 启动；G05/2d 三变体的 39 条与 G05/3d
+  `segment`/`sweep`/`segment-changed` 的 38 条已按 A2R 观测重放（38 条中 36 条精确；
+  wrong-kind getter 与 overlap token t0/normal 原值、11 点 trace 逐点清单为具名精度缺口）。
+  G06–G12 的 30 个变体（约 550 条口径）尚未逐条重放。
 - **owner**：PLAN-1103 T-03（逐变体 oracle 重放与负控）。
 - **关闭条件**：33 个动态变体的原 receipt oracle 逐条以 A2R 观测重放（含 HUD/音频/触发/相机），
   `IF-AGE-GFX-A2R/Gallery` 才可签完整分母。
