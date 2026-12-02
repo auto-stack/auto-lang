@@ -406,7 +406,7 @@ G02 main、G03 2d 与 3d 各 3 个（main/v-hidden/v-parent）、G04 2d/3d edito
 对应 `D-1103-01/02/03`，owner 与关闭条件见债务表。本交付是 `IF-AGE-GFX-A2R/Gallery-Static`，
 **不得读作完整 `IF-AGE-GFX-A2R/Gallery`**。
 
-## 18. Gallery 动态 A2R：generated-world 车道（PLAN-1103，G05–G10 已验；G11 阻塞于事件宿主）
+## 18. Gallery 动态 A2R：generated-world 车道（PLAN-1103，G05–G11 已验；G12 核心通过）
 
 A2R 动态 Gallery 的输入是 behavior assembly 产出的**组合源**（scene transport + API provider +
 作者 world + entry），不是裸 `world.at`——裸文件在 `bind_generated_world_with_locals` 处以
@@ -498,18 +498,16 @@ stale identity 通过；`original_four_clips` 控制世界在 A2R `app_update` f
 callback high-water 指标 A2R 不发布（其余 union 断言通过）。G10 specialist 产品由
 `verify_g10_node3d.specialize_with` 生成。
 
-**G11 2d/3d（接入但阻塞，2026-12-02）**：原 `checks/g11_node2d|node3d` battery 在
-`start_with/start` 写入 world、构建 A2R 模块并选择后运行。3d 4/6 通过（import/triple/
-geometry/generation+budget），main/alt walk 在约 tick 108 首次事件交付时 fault；2d 单测在
-walk 中 `_ag_tick` 返回 -1。阻塞点为 `ag_event_*` + `ag_object_spawn/despawn` +
-`ag_trigger_bind` 的 trigger/collection 事件路径（D-1103-07），G11 四变体不计入完成。
+**G11 2d/3d（2026-12-02 已验）**：事件阻塞根因是 A2R collections 工作预算按 Run 共享而非每
+callback 重置；`_ag_tick` 入口调用 `a2x_coll_reset_budget()` 后（auto-lang `6640d0b9a5`、
+driver `3d64e249`），G11 2d 59 条与 3d 28 条 receipt oracle 全量通过（100.73s / 129.15s），
+D-1103-07 关闭。
 
-**G12 audio/hud（接入但阻塞，2026-12-02）**：audio main/main-alt 与 hud main/alt 均从 dyn
-产品在 A2R Play 启动并渲染（PNG 7043/11737 bytes）；audio packet/PCM 与 hud glyph 测试已写，
-但 walk 首次 collection 事件即 `_ag_tick` 返回 -1（audio source 42456729…、hud `_ag_trg_b4`），
-与 G11 同根（D-1103-07），两测试 ignored，四变体不计入完成。
+**G12 audio/hud（核心通过，2026-12-02）**：audio main/main-alt 与 hud main/alt 在 A2R Play
+启动渲染；预算修复后 audio cue packet/PCM（含 alt gain 0.5）与 hud walk 通过（2/2，37.18s）。
+完整 8 audio + 12 hud receipt oracle 尚未逐条移植，仍归 D-1103-05。
 
 **具名未交**：混合 Showcase、MAP/ASSET/PBR/CLIP；33 个动态变体的逐变体原 626 条 receipt oracle
-已完成 25/33（G05–G10，G10 余 D-1103-06 的 fourclips/callback）；G11/G12 共 8 个变体被
-首次 trigger/collection 事件交付阻塞（D-1103-07）。`D-1103-01/02/03/06/07` 保持 OPEN，
-本条目不是完整动态 Gallery 交付。
+已完成 29/33（G05–G11；G10 余 D-1103-06 的 fourclips/callback）；G12 四变体 walk/核心
+音频通过，完整 receipt oracle 待补。`D-1103-01/02/03/05/06` 保持 OPEN，本条目不是完整
+动态 Gallery 交付。
