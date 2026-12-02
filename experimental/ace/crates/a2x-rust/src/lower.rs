@@ -199,6 +199,12 @@ pub enum RExpr {
         /// moved out of the static.
         record_read: bool,
     },
+    /// PLAN-1103: an EXCLUSIVE place over a module global (a nested list
+    /// element write through `_ag_*[i].push(...)`). Lives only in place
+    /// position; the call mutates the static directly.
+    GlobalPlace {
+        name: String,
+    },
     /// PLAN-981：写模块级 global 的 static 并产出 0（setter 合同：i32）。
     GlobalWrite {
         name: String,
@@ -379,6 +385,7 @@ impl RExpr {
             RExpr::Local(_) => "local",
             RExpr::GlobalRead { .. } => "global-read",
             RExpr::GlobalWrite { .. } => "global-write",
+            RExpr::GlobalPlace { .. } => "global-place",
             RExpr::Checked { func, .. } => func,
             RExpr::Cmp { .. } => "cmp",
             RExpr::Not(_) => "not",

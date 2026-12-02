@@ -676,6 +676,14 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     },
                 ))
             }
+            hir::ExprKind::Call { callee, .. } => {
+                if let Some((sym, false)) = self.view.global_accessor(callee.0 as usize) {
+                    return Ok(RExpr::GlobalPlace {
+                        name: crate::lower::global_static_name(&sym),
+                    });
+                }
+                self.place_ref(e, true, out)
+            }
             _ => self.place_ref(e, true, out),
         }
     }

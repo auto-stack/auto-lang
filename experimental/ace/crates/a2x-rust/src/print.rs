@@ -584,6 +584,7 @@ fn render_expr(e: &RExpr) -> String {
                 format!("unsafe {{ {name} }}")
             }
         }
+        RExpr::GlobalPlace { name } => format!("unsafe {{ &mut {name} }}"),
         RExpr::GlobalWrite {
             name,
             value,
