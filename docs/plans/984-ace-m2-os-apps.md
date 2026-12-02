@@ -168,6 +168,12 @@ marker
 - 部分覆盖：原脚本闭包（带类型的闭包可用；无类型`fn(x)`是`text/source.syntax`）；try/catch（可运行、`try/finally`可用；除零这类语言陷阱接不住，以`run/av.trap/DivByZero`结束）。
 - 未覆盖：仓内35个示例脚本在`av`上的逐个可用性；其他平台（只有Windows x64，`auto-lang-ace-host`只在该平台编译）；`av`仍是非默认候选——默认引擎仍是AutoVM，发布默认切换未验收；AI/CODER/CODERS/EDIT/CLOSURE不在本收据内。
 
+085/SHELL 交付收据（2026-12-02，Windows 显式 AV）：
+
+- AutoShell `main` 已合入 `cf0c6b6b3c8e`，归档提交 `fcce9d3ffd02`。归档位于 [AutoShell PLAN-085](../../../auto-shell/docs/plans/archive/085-ace-av-windows-entrypoints.md)，当前规范位于 [AutoShell 脚本运行时](../../../auto-shell/docs/specs/script-runtime.md)。复验锁定 auto-lang `718fd3ec58fc` 与 auto-ai `2f60fb88bb6e`。
+- Windows CLI 27/27、真实控制台 6/6、AI 工具线程专项 1/1。同一二进制实跑 AutoVM 的初始化、注册、派发各 1 次，显式 AV 的 startup、插件、`source`、自动加载、提示符、编辑器、脚本、命令、嵌入和工具验证均无旧生命周期事件。
+- 隔离的 36 个示例含两份插件脚本，35 项存在差额，1 项在两个引擎上均因前置条件退出。逐项结果见归档 §8。语言首次诊断 34 项，覆盖返回标注、推断、入口重名、`while`、`Dyn` 迭代。余下一项为 `--no-exec` 的宿主策略呈现差异。依照 PLAN-1182 的脚本 profile 和入口并存合同复跑适用样例，再由 B-SHELL 验收剩余兼容要求。跨平台默认切换、GUI/外部嵌入消费者和彻底删除 AutoVM 见 [AutoShell 设计 041](../../../auto-shell/designs/041-ace-script-runtime.md)。
+
 ### 984/AI：AI服务与工具执行桥
 改面（核存在）：`D:/autostack/auto-ai/Cargo.toml`；`D:/autostack/auto-ai/docs/specs/auto-ai-cli/shell-execution.md`。
 I实现：核实际ACE可达桥与ash发现/脚本工具，迁有旧依赖处；纯Rust daemon不因在生态内而强制改写，保服务协议、路由、取消与策略。
