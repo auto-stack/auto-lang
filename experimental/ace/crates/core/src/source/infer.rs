@@ -561,6 +561,18 @@ fn returns_value(b: &Block) -> bool {
     block_tail(b).is_some_and(|e| !is_no_result_call(e)) || has_return(b)
 }
 
+/// Owned text offered as an argument constrains a parameter as text, not
+/// as owned text: the parameter keeps the borrowed spelling and the binder
+/// adapts an owned argument to it.
+fn as_borrowed_text(ty: Ty) -> Ty {
+    match ty {
+        Ty::Concrete(TypeRef::Builtin(TypeWord::StrOwned)) => {
+            Ty::Concrete(TypeRef::Builtin(TypeWord::Str))
+        }
+        other => other,
+    }
+}
+
 /// A call that never returns to its caller, so it has no result value and
 /// is not a tail: the shell host's `exit` (PLAN-1182). Scripts end a
 /// function's branch with `exit(1)`; typing that branch as "a value of
@@ -785,7 +797,11 @@ fn estimate(
                             Arg::Pos(x) | Arg::MovePos(x) => x,
                             Arg::Named { value, .. } => value,
                         };
-                        Some((pos, estimate(val, env, ctx, sites)))
+                        // A text parameter takes borrowed and owned text
+                        // alike (the binder adapts), so a call site offers
+                        // one text type — a literal and host text must not
+                        // read as a conflict (PLAN-1182 T-03 chain 1).
+                        Some((pos, as_borrowed_text(estimate(val, env, ctx, sites))))
                     })
                     .collect();
                 sites.push((callee.name.clone(), slots, e.span));

@@ -252,6 +252,47 @@ fn p1182_text_chain_constrains_an_untyped_parameter() {
     assert_eq!(stdout_of(&report), "[x]\n1\na\n");
 }
 
+/// One untyped parameter fed by a literal and by host text: borrowed and
+/// owned text both constrain it as text — the two call sites must not read
+/// as a conflict, whichever comes first.
+#[test]
+fn p1182_mixed_text_arguments_do_not_conflict() {
+    let show = "fn show(label, value) { print(label + \"=\" + value) }\n";
+    for (calls, expected) in [
+        (
+            concat!(
+                "show(\"literal\", \"lit\")\n",
+                "show(\"host\", system(\"echo txt\").trim())\n"
+            ),
+            "literal=lit\nhost=txt\n",
+        ),
+        (
+            concat!(
+                "show(\"host\", system(\"echo txt\").trim())\n",
+                "show(\"literal\", \"lit\")\n"
+            ),
+            "host=txt\nliteral=lit\n",
+        ),
+        // Owned host text with nothing between it and the parameter.
+        (
+            concat!(
+                "show(\"host\", system(\"echo txt\"))\n",
+                "show(\"literal\", \"lit\")\n"
+            ),
+            "host=txt\nliteral=lit\n",
+        ),
+    ] {
+        let source = format!("{show}{calls}");
+        let report = run_with_host(&source, &mut EchoHost);
+        assert!(
+            matches!(report.outcome, AceOutcome::Success { .. }),
+            "{:?}",
+            report.outcome
+        );
+        assert_eq!(stdout_of(&report), expected);
+    }
+}
+
 /// Nothing is guessed: a method whose result the binder does not type
 /// keeps the parameter unconstrained, as before.
 #[test]
