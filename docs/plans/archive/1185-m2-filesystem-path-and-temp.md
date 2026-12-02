@@ -153,6 +153,7 @@ T-01 在正式包入口探查 Windows 目录枚举能否返回可信类型、链
 
 `stage: merged | plan_id: PLAN-1185 | plan_revision: r1 | base_commit: b13ae9dcaf | tested_commit: 214e63f43ebeea9698af0e1733d1f577a02cc796 | merged_commit: 214e63f43ebeea9698af0e1733d1f577a02cc796 | merge_mode: ff-only | outcome: pass | next: archive & cleanup`
 `stage: archived | plan_id: PLAN-1185 | plan_revision: r1 | completion_kind: delivered | archived_path: docs/plans/archive/1185-m2-filesystem-path-and-temp.md | outcome: pass`
+`stage: cleaned | plan_id: PLAN-1185 | wt_guard: clean | worktree_removed: D:/autostack/.wt/lang-1185/auto-lang | branch_deleted: plan-1185-dev | group_dir_removed: D:/autostack/.wt/lang-1185 | artifacts_removed: D:/autostack/plan-artifacts/plan-1185 | retention_policy: not_registered | scattered_outputs: none | outcome: pass`
 
 ## 10. 待澄清事项
 
