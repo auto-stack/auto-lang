@@ -393,6 +393,44 @@ T-05、T-06 余项、T-07 性能部分、T-08 独立复审、T-09 固定组门�
 沉淀与交接。**AC-06 未达**（9/36），其余 27 例逐项依赖§10 的裁定 1–9。
 
 ## 9. 复审记录
+stage: work | PLAN-1182 | r4 | 2026-12-02 | outcome: **reconciliation recorded** | 36 例逐例对账与具名差异清单（矩阵 `av-matrix-b13.json`，auto-lang @`cfeee3c` 段 + auto-shell @`9c4a19d`）
+
+### 逐例对账（36 例）
+
+**输出与退出码一致（12）**：batch-rename, batch-replace, buildtest, csv2json, deploy-ai, deploy, disk-clean, du-top, jq-like, plugins/deploy-pack/smart/deploy/deploy, user-activity, validate。
+
+**具名拒绝（22），每条都是一个独立的、可复现的边界，不是"跑不过"**：
+
+| 具名码 | 例 | 触发条件 / 独立预期 |
+|---|---|---|
+| `source.legacy-to-uint` | csvsum, dedupe, diagnose, dirdu-alert, filestats, loccount, loggrep, topn, watch-proc（9） | 裁定 7：`.to_uint()` 退役，改用 `.parse_u64()` 并处理 `?u64`。**迁移版已交付**：9/11 跑通，其中 8 个与原引擎输出+退出码完全一致（见上一条回执） |
+| `source.inference` | biglog, svc-status, plugins/deploy-pack/functions（3） | 无注解形参没有调用点约束。biglog 的 `classify` 在脚本里从未被调用（死代码）；svc-status 的 `check_port(name, port)`、functions 的 `deploy_msg(env)` 同理 |
+| `source.move-required` | cron-list, fmt-check（2） | 把临时值（`p.trim()`）push 进 owned 元素表；须先绑局部再 `.move`（既有所有权规则） |
+| `source.type-mismatch` | bump-version, deps-check（2） | `slice` 第二参是 `?int`（`find` 的返回值），脚本直接当 int 用；裁定 3 的显式处理可解（filestats 迁移版即此写法） |
+| `source.undefined` | bigfiles, query-block（2） | `to_int` 不在文本方法表（bigfiles）；`len` 打在 Dyn 行上（query-block，`List` 元素为 `Dyn` 的行读） |
+| `source.list-new-empty` | smart-commit（1） | 空表没有任何 push 能定元素类型（与已交付的"从 push 推型"同一套规则的另一端） |
+| `source.unsupported` | switch-env（1） | **裁定 1 迁移版已交付**：`copy` 保留硬关键字，局部改 `copy_output`；改名后推进到 switch-env 自身下一条拒绝（见下） |
+| `verify.view-escape` | synctree（1） | 整个 owned 元素当值用；须投影字段或 `remove` 取出（D-962） |
+
+**行为差异（3），非诊断类**：
+
+| 例 | 差异 | 独立预期 |
+|---|---|---|
+| finish-worktree | `av` 退出 0，默认引擎退出 1 | 首条 `git add -A` 失败（128）后默认引擎即退出，`av` 按 084 合同"命令已启动并返回非零则继续、状态可读"跑完全部三步。**这是合同要求的行为**，逐项在案（触发条件：管道失败；后续语句是否执行已分别验证） |
+| cleanup | 两引擎退出码相同、内容相同，仅宿主管道输出与 `print` 的交错顺序不同 | 同类具名差异：`print` 缓冲与宿主管道输出的相对顺序不作承诺 |
+| git-batch | 两引擎退出码相同（1），差异在输出文本 | 同上：交错顺序 |
+
+### 迁移版对账（11 个 `.migrated.ash`）
+
+8 个与原引擎完全一致并各有永久用例：csvsum、dedupe、diagnose、disk-clean、loccount、loggrep、topn、watch-proc。
+`filestats` 仅一个空行位置不同（同类交错差异）。
+`biglog` / `dirdu-alert` 迁移后仍停在各自独立缺口（死代码形参 / Dyn 行字段 `.len`），**不是 `to_uint` 遗留**。
+`switch-env` 的 `copy_output` 改名生效，推进到 `source.view-escape`（`env` 路径列表元素当值用），属该脚本自身的下一步。
+
+### 尚未完成
+
+T-03 的性能取证（峰值内存、分配次数）仍为 NOT_RUN；T-08 独立复审、T-09 固定组门禁与相位折入、T-10 规范沉淀与移交 984 未开始。
+
 stage: work | PLAN-1182 | r3 | 2026-12-02 | outcome: **in progress**（裁定 6/7 落地，矩阵 12/36）| auto-lang @plan-1182-dev `cfeee3c` 段 | 本轮三批：
 
 **① 空表推型接进固定点（`04f268da79`）** —— 脚本里 `var xs = List.new()` 的元素类型来自 push，而 push 的类型常要等固定点里的调用点（`xs.push(x); g(xs.get(0))`），一遍看不到两头。补全遍改为改写后重跑（每改写一个空表，裸 `List.new()` 计数单调减少，必然收敛）。附带：`has_inferred` 快速路径让纯脚本也进这一遍；`estimate` 认识 `t.move`、`GenericType`、`List<T>.new()`；`walk_block`/`collect_list_pushes` 补 `try`/`catch`/`finally`、`with`、`is`/`is-match` 分支；`to_uint`→u64、`parse_u64`→`?u64`。矩阵 11/36 → **12/36**（validate 转绿）。
