@@ -338,6 +338,40 @@ auto-lang 侧诊断加长"in the session's declarations or saves around it"后�
   报错行指向含 `while` 的 `main` 体（同属误标的解析错误，G2 预期清除其中大部分；
   G2 后矩阵待 `ash` 重建后重跑）。
 
+**1182 交付后在 master 复跑（2026-12-02；语言 `a62de8bba7`，auto-shell `9b9a141`）**
+
+PLAN-1182（已归档）把 B-SHELL 的全部语言侧阻塞一次落地，本包据此复跑矩阵：
+
+| 项 | 前 | 后 |
+|---|---|---|
+| 36 例输出+退出码一致 | 1/36 | **12/36** |
+| `.to_uint()` 具名拒绝 | 9 例阻塞 | **9 例全部有 `<name>.migrated.ash` 迁移版**，其中 8 个与原引擎完全一致 |
+| G1 裸 `return` | `source.unsupported`（21 例首因） | 已消除 |
+| G2 `while` | `source.unsupported` | 已消除 |
+| G3 `fn main()` + 顶层 `main()` | `source.duplicate` | 已消除（入口按角色选取） |
+| G4 混合返回 / Dyn 实参无类型参数 | `source.inference` | 大部分消除；仍余 3 例（见下） |
+| G5 Dyn 流入迭代 | `source.iterate-scrutinee` | 已消除（Dyn 列表按标签检查迭代） |
+
+新达成一致的 11 例：batch-rename、batch-replace、buildtest、csv2json、deploy-ai、
+deploy、disk-clean、du-top、jq-like、user-activity、validate。
+
+**剩余 24 例逐条分类**（与 1182 §9 的具名差异表同源，此处只记 984 侧处置）：
+
+| 类别 | 例数 | 984 侧处置 |
+|---|---|---|
+| `legacy-to-uint` | 9 | **已由 1182 的迁移版覆盖**（8 例与默认引擎逐例对账全绿）；本批不再作为缺陷计 |
+| `source.inference`（无注解形参 / 从未被调用的函数） | 3 | 脚本自身问题（如 `biglog` 的 `classify` 从未被调用）；**非语言缺陷**，须在逐例清单具名 |
+| `move-required` | 2 | 既有所有权规则（临时值 push 须先绑局部再 `.move`）；**规范已定**，须改写脚本 |
+| `?int` 当 int 用 | 2 | 裁定 3 要求显式两臂；**规范已定**，须改写脚本 |
+| Dyn 成员读 | 2 | 具名缺口（行元素不做成员投影）；待定是否进 B-SHELL 范围 |
+| 空表无 push | 1 | 具名拒绝的正确行为；脚本须给元素类型 |
+| view-escape | 1 | D-962 规范（整个 owned 元素当值用）；须投影字段或 `remove` |
+| 行为差异 | 3 | 已各附独立预期（管道失败后是否继续、`print` 与宿主管道输出的交错顺序） |
+
+**结论**：B-SHELL 的语言侧剩余只有一条真正的实现项（Dyn 行元素的成员读），其余都是
+"脚本要按规范改写"或"已具名并各附独立预期"的类别。逐例清单与独立预期见归档的
+`docs/plans/archive/1182-ace-shell-script-dynamic-and-entry.md` §9。
+
 **待用户裁定（阻塞 B-SHELL 后续，见§10）**：G3 `fn main(){…}`+顶层 `main()` 惯用法
 与 PLAN-862 入口矩阵的具名拒绝 `source.entry-ambiguous` 冲突；G4/G5 动态方言
 （裸/带值混合返回、Dyn 实参的无类型参数、Dyn 迭代）是静态类型 profile 的语义边界。
