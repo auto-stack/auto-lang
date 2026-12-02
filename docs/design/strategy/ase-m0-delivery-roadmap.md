@@ -47,6 +47,7 @@ M0 不切换现有 Gallery 默认入口，不启动专用 HTTP 服务，不修�
 | [1118：本地浏览器七区外壳](../../plans/archive/1118-autoscape-native-browser-shell.md) | Windows 真窗用 Counter、Clock、Gallery 验地址栏、历史、收藏及导航生命周期 | 已归档 8/8（2026-11-22） | [本地浏览器外壳规范](../../specs/ase/local-browser-shell.md)记录公共导航、取消和视口；真窗自动面已验，物理输入和真人走查按原收据 |
 | [1119：HTTPS 只读访问](../../plans/archive/1119-autoweb-https-readonly-navigation.md) | 真实 HTTPS 与 `autoweb://`、部署描述、原生 AutoDown 文档、条件缓存及取消 | 已归档 8/8（2026-11-23） | [HTTPS 只读导航规范](../../specs/ase/autoweb-https-readonly.md)记录 Windows TLS、只读准入、`304` 复验和取消边界。远程制品与业务服务按后继合同 |
 | [1128：AutoScape 原生 Gallery 首批整合](../../plans/archive/1128-autoscape-native-gallery-first-integration.md) | 七区同窗打开原 013 Todo、按需装载、持久化和真实教程/源码版本核验 | 已归档 8/8（2026-11-25） | [原生 Gallery 整合规范](../../specs/ase/native-gallery-integration.md)记录三项冻结登记、懒准备计量、包视图输入、显式根跨进程重启与修订核验负控。全目录与混合样例按后继合同 |
+| 1138：AutoScape 独立应用迁移 | 独立 Windows 应用消费固定的 ACE/ASE、AGE/AutoUI、AutoWeb 和 AutoDown 源码 | 已交付（2026-12-03） | [独立应用与上游边界](../../specs/ase/autoscape-application-boundary.md)记录源码装配、原生 Gallery、Todo 持久化和 HTTPS 只读范围 |
 
 ASE 原型计划正文由语言仓持有，UI 宿主实现归 AutoUI，实验样例在语言仓实验 workspace。AutoOS 桌面、安装与原 Gallery 产品接线由后续产品计划在主责仓登记。
 
