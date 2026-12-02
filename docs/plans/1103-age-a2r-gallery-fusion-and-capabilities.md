@@ -122,7 +122,7 @@ G04 2d/3d editor-projects 共 14 变体；证据见 §9。
 
 - [x] **T-01｜work｜冻结输入和验收行（AC-01）**。核 §5 依赖、§6 命名入口和原分母，记录实际消费版本与运行方式。[✅ 2026-12-02：age-examples `ae5a3682` 的 G01–G04 14 静态变体、scene/closure 哈希与 `autographics-authoring --a2r-modules/--a2r-load` 入口见 §9；动态/Showcase/cap 行定位到 T-02 剩余面]
 - [▶] **T-02｜work｜接通正式入口（AC-02）**。在 §2 所列项目复用现有宿主、资源与执行链，必要的共享改动归实际 provider，保独立预期和错误语义。[2026-12-02：静态 Gallery A2R 宿主已交；33 个动态变体全部以 A2R Play 实跑；余逐变体 626 oracle 重放、Showcase、四 cap（D-1103-05/02/03）]
-- [▶] **T-03｜work｜跑实际行为与负控（AC-02）**。执行 §6 原入口和适用固定组，冻结目标、产物、原行为、失败与恢复证据。[2026-12-02：14/14 静态变体 A2R/AV 运行 exit 0，13/14 窗口 PNG 相等、14/14 two/three 捕获相等；stale/tampered/missing/wrong-product 负控见 §9；动态 33/33 变体 A2R Play 实跑；G05 2d/3d 与 G06 三变体共 9/33 变体已逐条重放 receipt oracle；余 G07–G12、Showcase/cap 未运行]
+- [▶] **T-03｜work｜跑实际行为与负控（AC-02）**。执行 §6 原入口和适用固定组，冻结目标、产物、原行为、失败与恢复证据。[2026-12-02：14/14 静态变体 A2R/AV 运行 exit 0，13/14 窗口 PNG 相等、14/14 two/three 捕获相等；stale/tampered/missing/wrong-product 负控见 §9；动态 33/33 变体 A2R Play 实跑；G05–G07 共 13/33 变体已逐条重放 receipt oracle；余 G08–G12、Showcase/cap 未运行]
 - [▶] **T-04｜review｜独立复审（AC-03）**。逐行核原分母、身份、运行路径与负控，发现问题复验后再签。[2026-12-02：阶段复审 pass（静态相位）；fresh 子代理因账户配额未完成，记录同会话分阶段复核限制；完整 AC-03 待 T-02/T-03 剩余面]
 - [ ] **T-05｜merge｜正式交付（AC-04）**。合入、沉淀、发布具名收据，归档及清理。[2026-12-02：仅相位落主，未归档]
 
@@ -321,6 +321,21 @@ code_commit: auto-ui `8be2e898`（测试）/ auto-lang 本记录 | task_ids: T-0
 - **证据**：`plan-artifacts/plan-1103/g06-a2r/{b.log,evidence-b.json}` SHA256
   `9619a78b…`/`6a807f91…`；测试源 SHA256 `3069127f…`。
 - **D-1103-05 余量**：9/33 动态变体已逐条重放；G07–G12 共 24 个变体待续。
+
+2026-12-02 stage: work | plan_id: PLAN-1103 | plan_revision: r2 | outcome: progress（D-1103-05：G07 15 oracle） |
+code_commit: auto-ui `85bd22f3`（测试）/ auto-lang 本记录 | task_ids: T-03。
+
+- **G07 character3d 四变体 A2R 重放**：真实 Play 宿主 `plan1103_g07_a2r` 6/6（组合 50.94s，
+  逐用例 ≤6.04s）。layout-a 的 11 条：import（3 个 Cylinder）、60 tick forward（|z|>3.5）、
+  ground 支撑 y=0.5、windowless 3D PNG 800x400/>10KB、frozen 60 tick 静止、speed4→5
+  敏感（>1.2×）、diagonal 与轴步等长、200 tick 右推停在 `x=5.498±0.02`、jump edge 单次
+  （apex>1.5，落地 0.5，持键不再触发）、simultaneous right+forward 负控归一化、
+  20 次 fresh lifecycle 无漂移。
+- **layout-b 的 4 条**：import 4 objects（pit 多一 solid）、60 tick forward 落入 pit
+  （y<-3）、fast 孪生同样落入且 |z| 更远（几何主导）、20 次 fresh lifecycle。
+- **证据**：`plan-artifacts/plan-1103/{g07-a2r.log,g07-evidence.json}` SHA256
+  `1a8af338…`/`a7142fce…`；测试源 SHA256 `ff79ecea…`。
+- **D-1103-05 余量**：13/33 动态变体已逐条重放；G08–G12 共 20 个变体待续。
 
 2026-12-02 stage: review | review_scope: phase（静态 Gallery） | reviewer_identity: 同会话分阶段复核
 （fresh 子代理启动后因账户 5 小时配额中断，未产出判定，如实记录为独立性与配额限制） |

@@ -406,7 +406,7 @@ G02 main、G03 2d 与 3d 各 3 个（main/v-hidden/v-parent）、G04 2d/3d edito
 对应 `D-1103-01/02/03`，owner 与关闭条件见债务表。本交付是 `IF-AGE-GFX-A2R/Gallery-Static`，
 **不得读作完整 `IF-AGE-GFX-A2R/Gallery`**。
 
-## 18. Gallery 动态 A2R：generated-world 车道（PLAN-1103，G05 与 G06 全变体已验）
+## 18. Gallery 动态 A2R：generated-world 车道（PLAN-1103，G05–G07 已验）
 
 A2R 动态 Gallery 的输入是 behavior assembly 产出的**组合源**（scene transport + API provider +
 作者 world + entry），不是裸 `world.at`——裸文件在 `bind_generated_world_with_locals` 处以
@@ -466,6 +466,13 @@ Run 回 `(0,1)`。layout-a-fast 30 tick 位移 `2.5000`，跳边后 20 tick 右�
 无错误，与 speed-4 差 `0.5000=30*dt`。原 receipt 无独立 fast subentry，B06-09/10 即其
 快速孪生 oracle。
 
+**G07/3d layout-a/layout-b（15 条 receipt oracle，2026-12-02）**：layout-a 的 11 条在 A2R
+真实 Play 宿主重放：3 个 Cylinder import、60 tick forward（|z|>3.5）、ground 支撑 y=0.5、
+windowless 3D PNG 800x400、frozen 静止、speed4→5 敏感、diagonal 与轴步等长、右推墙
+`x=5.498±0.02`、jump edge 单次（apex>1.5/落地 0.5/持键不重触发）、simultaneous 键归一化负控、
+20 次 fresh lifecycle。layout-b 的 4 条：4-object pit import、60 tick forward 落 pit（y<-3）、
+fast 孪生同落且 |z| 更远、20 次 fresh lifecycle。A2R 世界按场景声明序识别 actor（a: id3，b: id4）。
+
 **具名未交**：混合 Showcase、MAP/ASSET/PBR/CLIP；33 个动态变体的逐变体原 626 条 receipt oracle
-已完成 9/33（G05 六变体 + G06 三变体），其余 24 个变体（G07–G12）尚未逐条重放。
+已完成 13/33（G05–G07），其余 20 个变体（G08–G12）尚未逐条重放。
 `D-1103-01/02/03` 保持 OPEN，本条目不是完整动态 Gallery 交付。
