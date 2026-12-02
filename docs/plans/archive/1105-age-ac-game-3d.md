@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1105
-status: executing
+status: archived
 feature_name: Platformer 3D 完整项目原生 AC
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-12-02
 plan_revision: 1
-current_step: 4
+current_step: 6
 total_steps: 6
 depends_on: [PLAN-1097, PLAN-1101, PLAN-981, PLAN-978, PLAN-1078, auto-ui/PLAN-072, ag-examples/PLAN-028]
 supersedes_spec_components: []
