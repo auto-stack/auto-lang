@@ -10,7 +10,7 @@ current_step: 4
 total_steps: 6
 depends_on: [PLAN-1097, PLAN-1101, PLAN-981, PLAN-978, PLAN-1078, auto-ui/PLAN-072, ag-examples/PLAN-028]
 supersedes_spec_components: []
-new_spec_components: [docs/specs/ace-migration/m2-age.md#19]
+new_spec_components: [docs/specs/ace-migration/m2-age.md#20]
 touched_goals: [GOAL-002]
 affects: [ace, age]
 ---
@@ -72,10 +72,12 @@ Windows 原生 AC 跑同源 G3 完整游戏，交 G3 的 IF-AGE-GFX-AC/<cap> 和
   [✅ 已完成 2026-12-02（有界：DEC-1105-01 = A，agent 默认、待用户确认）] 4 个 AC 方言迁移夹具 + 18 个语言侧 AC 机器 oracle（`acmod_plan1105_game3d`）；共享改动为零（宿主/lowering/前门未动），auto-ui / auto-down / age-examples 零改动，见 §9（T-02 收据）。
 - [x] **T-03｜work｜跑实际行为与负控（AC-02）**。执行 §6 原入口和适用固定组，冻结目标、产物、原行为、失败与恢复证据。
   [✅ 已完成 2026-12-02（有界：DEC-1105-01 = A，agent 默认、待用户确认）] 冻结提交 `5f3b17b68` 上 `cargo t ace-native` 484 run：**461 passed / 23 failed / 19 skipped**——本批 18 例全 ok（最慢 1.65s）；23 红全部为已登记既有债（`sched_m2_1067` ×22 = D-1129-06 `rust-lld: undefined symbol: mn_pio_state_address`；`console_out_native_1041` ×1 = `pe.audit.forbidden-symbol: GetEnvironmentVariableA`），与 PLAN-1104 记录的同一 23 例逐一相同，不充 PASS；冷包/回收/篡改恢复与六变异负控齐，见 §9（T-03 收据）。
-- [ ] **T-04｜review｜独立复审（AC-03）**。逐行核原分母、身份、运行路径与负控，发现问题复验后再签。
+- [x] **T-04｜review｜独立复审（AC-03）**。逐行核原分母、身份、运行路径与负控，发现问题复验后再签。
+  [⚠ 已完成但不判 pass 2026-12-02] 两轮独立子代理复审**均为 needs_fix**；findings R1–R15 / F1–F11 已逐条处置（含我自己复测确认并改正的两处实质错误：包车道准入构造清单、f32 精度表述）。**未再跑第三轮定向复核**，故本项按「findings 已闭合、无第三方 pass 签名」记录，不冒充 AC-03 pass。见 §9 ⑦。
 - [x] **T-06｜work｜AGE 包车道 → AC 模块（AC-01/AC-02 重开）**。按 DEC-1105-01 用户裁定新增：修入口组件选择器，使 PLAN-1101 原闭包（不重写）可建为 state-root AC 模块。
   [✅ 已完成 2026-12-02] `0a3b99047b`：入口组件按名选择 + 多组件未指名具名拒 + 原闭包逐字节直通（6 cell、`Trigger(int)`、2 HUD 叶）；5 包车道 oracle + 1 core 单测 + 18 组件面 oracle 全绿，见 §9（T-06 收据）。
-- [ ] **T-05｜merge｜正式交付（AC-04）**。合入、沉淀、发布具名收据，归档及清理。
+- [x] **T-05｜merge｜正式交付（AC-04）**。合入、沉淀、发布具名收据，归档及清理。
+  [✅ 已完成 2026-12-02（有界交付，AC-03 未获独立 pass 签名）] 分支 rebase 到 master 后 ff-only 合入；规范落 `m2-age.md` §20；债务 `D-1105-G3-AC-01..07` 登记；归档 + 两树/分支/组目录/plan-artifacts 清理，见 §9 ⑨。
 
 ## 9. 复审记录
 

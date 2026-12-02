@@ -528,3 +528,66 @@ world 模块，NodeUiApp 的 `Behavior::A2r` 用 `A2rWorld::invoke/read` 适配 
 （`showcases/ui-2d-3d/generated/mixed-regions`）以 A2R 模块进入同窗，518 帧实跑输出
 `behavior_backend=a2r`、4 个活区域、7 次回调、texts `["0","0","推进","复位"]`、
 `passed=true`。D-1103-02 关闭。
+
+## 20. Platformer 3D 的 AC 接管：AGE 包车道（PLAN-1105）
+
+Windows x64。3D 的 AC 交付有两条通道，准入面不同，必须分清：
+
+- **单文件组件面**（`acmod::build`）：只收单文件、单 `node`、组件方言。PLAN-1101 迁移闭包 5 文件中
+  4 个被具名拒（`use`、裸 `msg` 标签、只有 `view-3d`、纯函数模块）。可达集见本计划 §9 T-02/T-03 的
+  18 例（AC 方言迁移闭包），**它不得读作 3D 游戏的 AC 接管**。
+- **AGE 包车道**（`acmod::build_root_package*` → `compile_age_package_event_program*` →
+  `ac_lowering` → **state-root** 可加载模块）：绑定整张 `use` 图，产出根状态模块。
+
+**输入**：PLAN-1101 的 **5 文件 A 有界迁移闭包逐字节原样**
+（`experimental/ace/crates/av/tests/fixtures_plan1101/{main,player,coin,boundary,hudmap}.at`）。
+**它不是原游戏工程**：`age-examples` 的 8 单元原闭包（含 `resources.at`/`hazard.at`/`goal.at`）
+在本交付下**仍然失败**——实测 `source.syntax: expected fn, found node`（包面模块里的 `node`
+声明不被接受），`resources.at` 另报 `source.module-let-inference`（模块级 `let` 无类型注解）。
+**本交付不得读作「原 3D 游戏工程已可建为 AC」。**
+
+**本闭包被准入的构造（实测，仅此）**：多模块 `use`（5 单元同包）、`view-3d` 场景行与实例行、
+`cylinder3d`、`Life.Tick` 形 handler、跨模块 `pub fn` 文本叶。**不在本闭包内、也未验证**：
+`objects3d`、`triggers`、`presentation3d`、`camera3d`、`model3d`、`use resources`。`Game` 根节点
+自身不声明 `view-3d`，故根回执 `scene_reads` 为 0（场景行属 `Platform`/`Boundary` 等其它组件）。
+
+**根组件选择（本交付的代码改动）**。入口模块可声明多个组件（`main.at` 的 `Platform` 与 `Marker`
+在 `Game` 之前）。`derive_component_event_items_for_package` 原先按模块键取**第一个**组件，于是根
+状态机被静默丢弃：构建 exit 0、`state_mode: "root"`、`entry: "app::main"` 全对，而 `cells: []`、
+`entries: [init, seed]`。现由调用方具名指定根组件（`entry_node: Option<&str>`，经
+`compile_age_package_event_program_with_node` 与 `acmod::build_root_package_with_node` 透传）：
+
+- 未指名且入口模块恰好一个组件 → 照旧；
+- 未指名且多组件 → 具名拒 `source.age.component-shape: the entry module \`<key>\` declares N
+  components (…); name the root node`（列出全部组件名）；
+- 指名不存在的组件 → 列出已声明者；
+- 同名多组件 → 具名拒 `declares N components named X; the root must be declared once`。
+
+候选集先按 `module == entry` 过滤，再比名字，故**导入的同名组件不可能被选中**，跨模块遮蔽不构成
+歧义。旧签名以 `None` 委托，单组件调用者行为不变。**已知限制（不是缺陷掩饰）**：选择器只做字面
+选择、不校验意图（指名非根组件仍 exit 0 得空模块），且**回执不记录被选中的 node**，宿主事后无法
+确认拿到了哪个组件；闭环需在回执加字段（本轮未做）。
+
+**已验（AC 机器码，`entry_node = "Game"`）**：回执登记 `entry` 与全部绑定模块的 `source_sha256`、
+`hir_profile: AgePackage`、`state_mode: "root"`、`state.size = 416`；根状态为 `main.at` 的六个字段
+`taken/status/b1/b2/b3/bn`（声明序，4 字节载体）；根回合状态机（`Trigger(int)`）——三枚 + 抵终点
+⇒ Won、两枚/零枚抵终点不获胜、hazard 与两个坑 ⇒ Failed、Won 后 hazard 不改局、门为 `status == 0`
+（「Playing」而非「非 Won」，Failed 后币不计且 flag 块全零）、同定义实例隔离；HUD 文本经宿主 thunk
+随回合变化（`0/3`→`2/3`→`3/3`，`Playing`/`Won`/`Failed`）；`release` 归还根区。永久 oracle：
+`cargo t ace-native` 的 `acmod_plan1105_package`（6 例）与 `ace-core` 的
+`a_multi_component_entry_module_must_name_its_root` / `a_duplicated_root_name_is_refused`。
+
+**float 精度（如实边界）**：AC 的 float cell 是真 IEEE f32；原 VM 的 float **状态**算术在 f64。
+故 f32 复现的是原源**语句序与常量**，**不是**原 VM 的数值宽度——`8 − 20·dt` 自首 tick 即偏离
+（复测口径：每 tick 一次 `f32(20)*f32(dt)` 乘积后相减，tick 1 偏离 1.4e-7、tick 10 偏离 1.4e-6、
+tick 60 偏离 2.0e-6 且反号）。八向朝向「两次加法 ≠ 一次合并」是 **f32 投影造出的性质**（f64 下
+两者相同），用例钉的是本迁移的源操作序，不是 f64 位级一致。f32 仍严格优于 int 投影。
+
+**具名未交**：宿主 typed op 仍缺 `input.*`、`camera3d.*`、`refs.body.move3d|grounded|pose`、
+`clips.*`、`sfx.play`、`round.request`、`events.snapshot|phase|pair|source`、`objects.despawn_batch`、
+`spawn`/`bind`。因此本交付只证明**迁移闭包编译、映射并跑通根状态机与 HUD 文本面**：
+玩家物理与相机相对位移（G3-01/02/03）、真实触发与整批销毁/一次性收集（G3-03/04 运行真值，
+故 G3-04 **不是整行**）、Enter 新局（G3-05）、跟随相机（G3-06）、GLB/纹理/动画播放（G3-07）、
+音效 cue 与音画预算（G3-08 的音频半面）仍需上列服务。原工程的包面 `node`/`objects3d`/
+`presentation3d`/资源 `let` 亦未准入。原 `verify_game3d.py --controls` 验旧 VM 链，按 AG016/AG026
+收据复用。
