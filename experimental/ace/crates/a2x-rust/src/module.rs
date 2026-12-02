@@ -382,6 +382,40 @@ pub fn assemble_event_program_module(
     }
     lib.push('\n');
     lib.push_str(&crate::rt::age_host_runtime_source());
+    // PLAN-1103: one host bridge per used host-identity resource. The
+    // runtime carries the frame/dispatch; the wrapper names the port record
+    // this module actually declares.
+    let mut emitted_host = std::collections::BTreeSet::new();
+    for symbol in view.resource_symbols() {
+        let Some(op) = view.age_resource_op(symbol) else { continue };
+        if !op.params.iter().any(|p| *p == ace_core::source::resolve::VT::Str) {
+            continue;
+        }
+        let func = match op.symbol {
+            "age.model3d.glb.v1" => "a2r_age_model3d_glb",
+            "age.map2d.load.v1" => "a2r_age_map2d_load",
+            "age.scene3d.load.v1" => "a2r_age_scene3d_load",
+            _ => continue,
+        };
+        if !emitted_host.insert(func) {
+            continue;
+        }
+        let record = view
+            .records()
+            .iter()
+            .find(|record| record.name == op.result_port)
+            .map(|record| crate::lower::rust_record_name(&record.name))
+            .ok_or_else(|| {
+                reject(
+                    "a2r.module.host-port",
+                    format!("AGE port `{}` has no checked record", op.result_port),
+                )
+            })?;
+        lib.push_str(&format!(
+            "pub fn {func}(path: &str) -> A2xResult<{record}> {{\n    let (f_sha256, f_byte_length) = a2r_host_asset_identity(\"{}\", path)?;\n    Ok({record} {{ f_sha256, f_byte_length }})\n}}\n\n",
+            op.symbol
+        ));
+    }
     let body = print_program(&lowered);
     lib.push_str(&body);
     // A free call may name a hidden record (`T<id>`) with no emitted helper

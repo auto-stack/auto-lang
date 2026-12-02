@@ -1016,6 +1016,14 @@ impl<'a> SemanticView<'a> {
             .map(|(_, s)| s.as_str())
     }
 
+    /// PLAN-1103: every admitted AGE resource/value-constructor symbol.
+    pub fn resource_symbols(&self) -> Vec<&str> {
+        self.resource_defs
+            .iter()
+            .map(|(_, symbol)| symbol.as_str())
+            .collect()
+    }
+
     /// PLAN-1103: the checked AGE resource declaration for a symbol.
     pub fn age_resource_op(
         &self,
