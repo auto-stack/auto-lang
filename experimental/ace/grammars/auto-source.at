@@ -3628,12 +3628,13 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         range-iter(profiles: [aggregates, auto, scheduler, auto-packages, age-package]) {
             // PLAN-118：包面边界表达式走 condition-ops（不含记录构造提交）——
             // `for i in 0..n { … }` 的 `n {` 不得被当成 ctor 吞掉块体。
-            alt(profiles: [age-package]) {
+            // PLAN-1182：auto 面同采此规则（脚本的上界多为变量/形参）。
+            alt(profiles: [age-package, auto, auto-packages]) {
                 condition-expr(field: "start") range-dots(field: "dots") condition-expr(field: "end")
             }
             // Keep the wide-expression constructor cut out of AGE range
             // lookahead so `for item in items { … }` reaches the list rule.
-            alt(profiles: [aggregates, auto, scheduler, auto-packages]) {
+            alt(profiles: [aggregates, scheduler]) {
                 expr(field: "start") range-dots(field: "dots") expr(field: "end")
             }
         }

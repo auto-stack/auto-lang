@@ -470,6 +470,33 @@ fn p1182_an_element_missing_the_field_traps_at_that_read() {
     assert_eq!(stdout_of(&report), "row: a\n");
 }
 
+/// A counting range whose bound is a variable or a parameter: the name right
+/// before the block is the bound, not a record constructor.
+#[test]
+fn p1182_a_range_bound_may_be_a_variable() {
+    let report = run(concat!(
+        "fn sum_to(n) {\n",
+        "    var total = 0\n",
+        "    for i in 0..n {\n",
+        "        total = total + i\n",
+        "    }\n",
+        "    print(\"sum=\" + total)\n",
+        "}\n",
+        "var limit = 3\n",
+        "sum_to(limit)\n",
+        "sum_to(4)\n",
+        "for i in limit..5 {\n",
+        "    print(\"from \" + i)\n",
+        "}\n",
+    ));
+    assert_eq!(
+        stdout_of(&report),
+        "sum=3\nsum=6\nfrom 3\nfrom 4\n",
+        "{:?}",
+        report.outcome
+    );
+}
+
 /// `var xs = List.new()` — an empty list with no type argument — takes its
 /// element type from what the same function pushes into it.
 #[test]
