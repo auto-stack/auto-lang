@@ -233,6 +233,8 @@ const SYS_HTTPWIRE: &str = include_str!("../../../../../../../stdlib/ace/sys/htt
 const SYS_HTTPFILE: &str = include_str!("../../../../../../../stdlib/ace/sys/httpfile.at");
 /// PLAN-1147 T-09: the legacy-shaped compatibility entries (C-01..C-04).
 const SYS_HTTP: &str = include_str!("../../../../../../../stdlib/ace/sys/http.at");
+/// PLAN-1184 T-03: pure-Auto streaming HTTP/1.1 client over std.httpwire.
+const SYS_HTTPCLIENT: &str = include_str!("../../../../../../../stdlib/ace/sys/httpclient.at");
 const SYS_BYTESTREAM: &str = include_str!("../../../../../../../stdlib/ace/sys/bytestream.at");
 
 const ASM_LIST_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/list.at");
@@ -243,6 +245,8 @@ const ASM_CONV_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/
 const ASM_HASH_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/hash.at");
 const ASM_BYTES_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/bytes.at");
 const ASM_MAP_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/map.at");
+/// PLAN-1184 T-02: RFC 3986 typed URL parser, resolver, and percent-codec.
+const ASM_URL_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/url.at");
 
 /// 装配标准库集的平铺文件闭包（discover/assemble 消费；按名排序由调用方
 /// 的 assemble 逻辑负责）。纯 Auto 模块无来源候选（provider 选择面允许
@@ -257,6 +261,7 @@ pub fn stdlib_assembled_files() -> Vec<(String, String)> {
         ("hash.at".to_string(), ASM_HASH_PUBLIC.to_string()),
         ("bytes.at".to_string(), ASM_BYTES_PUBLIC.to_string()),
         ("map.at".to_string(), ASM_MAP_PUBLIC.to_string()),
+        ("url.at".to_string(), ASM_URL_PUBLIC.to_string()),
     ]
 }
 
@@ -291,6 +296,7 @@ pub fn stdlib_http_files() -> Vec<(String, String)> {
     vec![
         ("httpwire.at".to_string(), SYS_HTTPWIRE.to_string()),
         ("httpfile.at".to_string(), SYS_HTTPFILE.to_string()),
+        ("httpclient.at".to_string(), SYS_HTTPCLIENT.to_string()),
         ("http.at".to_string(), SYS_HTTP.to_string()),
     ]
 }
@@ -316,6 +322,7 @@ pub fn is_frozen_std_sys_module(id: &str, version: &str, source: &str) -> bool {
             || matches!(id, "bytestream" if source == SYS_BYTESTREAM)
             || matches!(id, "httpwire" if source == SYS_HTTPWIRE)
             || matches!(id, "httpfile" if source == SYS_HTTPFILE)
+            || matches!(id, "httpclient" if source == SYS_HTTPCLIENT)
             || matches!(id, "http" if source == SYS_HTTP))
 }
 
@@ -350,6 +357,7 @@ pub fn is_frozen_std_assembled_module(
         || matches!(id, "hash" if source == ASM_HASH_PUBLIC)
         || matches!(id, "bytes" if source == ASM_BYTES_PUBLIC)
         || matches!(id, "map" if source == ASM_MAP_PUBLIC)
+        || matches!(id, "url" if source == ASM_URL_PUBLIC)
 }
 
 #[cfg(test)]

@@ -663,11 +663,13 @@ pub fn assemble_stdlib_sys_inputs(
     let mentions = |needle: &str| app_files.iter().any(|(_, src)| src.contains(needle));
     let uses_wire = mentions("std.httpwire");
     let uses_file = mentions("std.httpfile");
+    let uses_httpclient = mentions("std.httpclient");
     let uses_http = mentions("std.http.");
     for (name, content) in ace_core::source::packages::stdlib_http_files() {
         let needed = match name.as_str() {
-            "httpwire.at" => uses_wire || uses_file || uses_http,
+            "httpwire.at" => uses_wire || uses_file || uses_http || uses_httpclient,
             "httpfile.at" => uses_file || uses_http,
+            "httpclient.at" => uses_httpclient || uses_http,
             "http.at" => uses_http,
             _ => true,
         };

@@ -443,11 +443,10 @@ static mut PIO_SOCKS: [Option<std::net::TcpStream>; PIO_SOCK_SLOTS] = [const { N
 /// stalling the whole program.
 pub fn a2x_net_tcp_connect(host: &str, port: i32) -> i32 {
     use std::net::ToSocketAddrs;
-    if !(0..=65535).contains(&port) {
+    let Ok(port_u16) = u16::try_from(port) else {
         return -4;
-    }
-    let addr = format!("{host}:{port}");
-    let Ok(mut addrs) = addr.to_socket_addrs() else {
+    };
+    let Ok(mut addrs) = (host, port_u16).to_socket_addrs() else {
         return -8;
     };
     let Some(first) = addrs.next() else {

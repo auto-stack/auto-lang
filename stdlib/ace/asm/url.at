@@ -1,0 +1,938 @@
+// ACE assembled stdlib URL module (PLAN-1184 T-02):
+// Pure-Auto RFC 3986 URI / URI-reference parser, relative resolver,
+// component-wise percent-codec, ordered query/form pairs, and IPv6 literal
+// handling. All integer arithmetic avoids infix bitwise ops per the ACE
+// single-source discipline.
+
+use std.bytes.utf8_len
+use std.bytes.byte_of
+use std.bytes.decode_utf8
+use std.text.lower_ascii
+
+pub type Url {
+    ok bool
+    err int
+    scheme Str
+    has_authority bool
+    userinfo Str
+    has_userinfo bool
+    host Str
+    is_ipv6 bool
+    port int
+    path Str
+    query Str
+    has_query bool
+    fragment Str
+    has_fragment bool
+}
+
+pub type UrlDecodeResult {
+    ok bool
+    err int
+    value Str
+}
+
+pub type UrlDecodeBytesResult {
+    ok bool
+    err int
+    bytes List<int>
+}
+
+pub type UrlQuery {
+    raw Str
+}
+
+pub fn URL_OK() int { return 0 }
+pub fn URL_ERR_SYNTAX() int { return -1 }
+pub fn URL_ERR_SCHEME() int { return -2 }
+pub fn URL_ERR_HOST() int { return -3 }
+pub fn URL_ERR_PORT() int { return -4 }
+pub fn URL_ERR_PERCENT() int { return -5 }
+pub fn URL_ERR_UTF8() int { return -6 }
+
+fn url_fail(code int) Url {
+    return Url {
+        ok: false,
+        err: code,
+        scheme: "",
+        has_authority: false,
+        userinfo: "",
+        has_userinfo: false,
+        host: "",
+        is_ipv6: false,
+        port: -1,
+        path: "",
+        query: "",
+        has_query: false,
+        fragment: "",
+        has_fragment: false
+    }
+}
+
+fn is_alpha(c int) bool {
+    if (c >= 65 && c <= 90) { return true }
+    if (c >= 97 && c <= 122) { return true }
+    return false
+}
+
+fn is_digit(c int) bool {
+    return c >= 48 && c <= 57
+}
+
+fn is_hex(c int) bool {
+    if (c >= 48 && c <= 57) { return true }
+    if (c >= 65 && c <= 70) { return true }
+    if (c >= 97 && c <= 102) { return true }
+    return false
+}
+
+fn hex_val(c int) int {
+    if (c >= 48 && c <= 57) { return c - 48 }
+    if (c >= 65 && c <= 70) { return c - 55 }
+    if (c >= 97 && c <= 102) { return c - 87 }
+    return -1
+}
+
+fn is_scheme_char(c int) bool {
+    if (is_alpha(c) || is_digit(c)) { return true }
+    return c == 43 || c == 45 || c == 46
+}
+
+fn is_unreserved(c int) bool {
+    if (is_alpha(c) || is_digit(c)) { return true }
+    return c == 45 || c == 46 || c == 95 || c == 126
+}
+
+fn is_sub_delim(c int) bool {
+    return c == 33 || c == 36 || c == 38 || c == 39 || c == 40 || c == 41 || c == 42 || c == 43 || c == 44 || c == 59 || c == 61
+}
+
+fn is_pchar_plain(c int) bool {
+    return is_unreserved(c) || is_sub_delim(c) || c == 58 || c == 64
+}
+
+fn str_or(o ?Str, d Str) Str {
+    var out = d.clone()
+    is o {
+        Some(v) -> { out = v }
+        None -> {}
+    }
+    return out
+}
+
+fn push_hex_byte(out List<int>, b int) int {
+    let hex Str = "0123456789ABCDEF"
+    let hi = (b / 16) % 16
+    let lo = b % 16
+    out.push(37)
+    out.push(hex.char_at(hi).to_codepoint())
+    out.push(hex.char_at(lo).to_codepoint())
+    return 0
+}
+
+fn encode_with(s Str, mode int) Str {
+    // mode 0: unreserved only
+    // mode 1: path segment (unreserved + sub-delims + ':' + '@')
+    // mode 2: query component (unreserved only, ' ' -> %20)
+    // mode 3: form component (unreserved only, ' ' -> '+')
+    let out = List<int>.new()
+    let n = s.len()
+    var i = 0
+    for (i < n) {
+        let cp = s.char_at(i).to_codepoint()
+        if (mode == 3 && cp == 32) {
+            out.push(43)
+        } else {
+            var plain = is_unreserved(cp)
+            if (!plain && mode == 1) {
+                plain = is_sub_delim(cp) || cp == 58 || cp == 64
+            }
+            if (plain) {
+                out.push(cp)
+            } else {
+                let ulen = utf8_len(cp)
+                var k = 0
+                for (k < ulen) {
+                    let _p = push_hex_byte(out, byte_of(cp, k))
+                    k = k + 1
+                }
+            }
+        }
+        i = i + 1
+    }
+    return str_or(decode_utf8(out), "")
+}
+
+pub fn url_encode(s Str) Str {
+    return encode_with(s, 0)
+}
+
+pub fn url_encode_path_segment(s Str) Str {
+    return encode_with(s, 1)
+}
+
+pub fn url_encode_query_component(s Str) Str {
+    return encode_with(s, 2)
+}
+
+pub fn url_encode_form_component(s Str) Str {
+    return encode_with(s, 3)
+}
+
+pub fn url_decode_bytes(s Str, plus_as_space bool) UrlDecodeBytesResult {
+    let out = List<int>.new()
+    let n = s.len()
+    var i = 0
+    for (i < n) {
+        let cp = s.char_at(i).to_codepoint()
+        if (cp == 37) {
+            if (i + 2 >= n) {
+                return UrlDecodeBytesResult { ok: false, err: URL_ERR_PERCENT(), bytes: List<int>.new() }
+            }
+            let h1 = hex_val(s.char_at(i + 1).to_codepoint())
+            let h2 = hex_val(s.char_at(i + 2).to_codepoint())
+            if (h1 < 0 || h2 < 0) {
+                return UrlDecodeBytesResult { ok: false, err: URL_ERR_PERCENT(), bytes: List<int>.new() }
+            }
+            out.push(h1 * 16 + h2)
+            i = i + 3
+        } else {
+            if (plus_as_space && cp == 43) {
+                out.push(32)
+            } else {
+                let ulen = utf8_len(cp)
+                var k = 0
+                for (k < ulen) {
+                    out.push(byte_of(cp, k))
+                    k = k + 1
+                }
+            }
+            i = i + 1
+        }
+    }
+    return UrlDecodeBytesResult { ok: true, err: URL_OK(), bytes: out }
+}
+
+pub fn url_decode(s Str) UrlDecodeResult {
+    let raw = url_decode_bytes(s, false)
+    if (!raw.ok) {
+        return UrlDecodeResult { ok: false, err: raw.err, value: "" }
+    }
+    let raw_bs = raw.bytes
+    let decoded = decode_utf8(raw_bs)
+    var ok = false
+    var val Str = ""
+    is decoded {
+        Some(v) -> {
+            ok = true
+            val = v
+        }
+        None -> {}
+    }
+    if (!ok) {
+        return UrlDecodeResult { ok: false, err: URL_ERR_UTF8(), value: "" }
+    }
+    return UrlDecodeResult { ok: true, err: URL_OK(), value: val.clone() }
+}
+
+pub fn url_decode_form(s Str) UrlDecodeResult {
+    let raw = url_decode_bytes(s, true)
+    if (!raw.ok) {
+        return UrlDecodeResult { ok: false, err: raw.err, value: "" }
+    }
+    let raw_bs = raw.bytes
+    let decoded = decode_utf8(raw_bs)
+    var ok = false
+    var val Str = ""
+    is decoded {
+        Some(v) -> {
+            ok = true
+            val = v
+        }
+        None -> {}
+    }
+    if (!ok) {
+        return UrlDecodeResult { ok: false, err: URL_ERR_UTF8(), value: "" }
+    }
+    return UrlDecodeResult { ok: true, err: URL_OK(), value: val.clone() }
+}
+
+// Validates percent-encoding and rejects control chars / whitespace in a URL slice.
+fn validate_percent_run(s Str, start int, stop int) bool {
+    var i = start
+    for (i < stop) {
+        let c = s.char_at(i).to_codepoint()
+        if (c <= 32 || c == 127) {
+            return false
+        }
+        if (c == 37) {
+            if (i + 2 >= stop) { return false }
+            if (!is_hex(s.char_at(i + 1).to_codepoint()) || !is_hex(s.char_at(i + 2).to_codepoint())) {
+                return false
+            }
+            i = i + 3
+        } else {
+            i = i + 1
+        }
+    }
+    return true
+}
+
+// Validates an IPv6 literal body (between '[' and ']').
+fn is_valid_ipv6_body(s Str, start int, stop int) bool {
+    if (stop <= start) { return false }
+    var colons = 0
+    var i = start
+    for (i < stop) {
+        let c = s.char_at(i).to_codepoint()
+        if (c == 58) {
+            colons = colons + 1
+        } else {
+            if (!is_hex(c) && c != 46) {
+                return false
+            }
+        }
+        i = i + 1
+    }
+    return colons >= 2
+}
+
+fn find_char_range(s Str, start int, stop int, want int) int {
+    var i = start
+    for (i < stop) {
+        if (s.char_at(i).to_codepoint() == want) {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn find_last_char_range(s Str, start int, stop int, want int) int {
+    var i = stop - 1
+    for (i >= start) {
+        if (s.char_at(i).to_codepoint() == want) {
+            return i
+        }
+        i = i - 1
+    }
+    return -1
+}
+
+fn parse_port_slice(s Str, start int, stop int) int {
+    if (start >= stop) {
+        return -1
+    }
+    var acc = 0
+    var i = start
+    for (i < stop) {
+        let c = s.char_at(i).to_codepoint()
+        if (!is_digit(c)) {
+            return -2
+        }
+        acc = acc * 10 + (c - 48)
+        if (acc > 65535) {
+            return -2
+        }
+        i = i + 1
+    }
+    return acc
+}
+
+pub fn url_parse(input Str) Url {
+    let n = input.len()
+    if (n == 0) {
+        return Url {
+            ok: true, err: URL_OK(), scheme: "", has_authority: false,
+            userinfo: "", has_userinfo: false, host: "", is_ipv6: false,
+            port: -1, path: "", query: "", has_query: false,
+            fragment: "", has_fragment: false
+        }
+    }
+    if (!validate_percent_run(input.clone(), 0, n)) {
+        // Distinguish malformed percent-encoding from general syntax
+        var k = 0
+        for (k < n) {
+            let c = input.char_at(k).to_codepoint()
+            if (c == 37) {
+                if (k + 2 >= n || !is_hex(input.char_at(k + 1).to_codepoint()) || !is_hex(input.char_at(k + 2).to_codepoint())) {
+                    return url_fail(URL_ERR_PERCENT())
+                }
+            }
+            k = k + 1
+        }
+        return url_fail(URL_ERR_SYNTAX())
+    }
+
+    // 1. Fragment ('#')
+    var limit = n
+    var fragment Str = ""
+    var has_fragment = false
+    let hash_pos = find_char_range(input.clone(), 0, limit, 35)
+    if (hash_pos >= 0) {
+        has_fragment = true
+        fragment = input.slice(hash_pos + 1, limit).clone()
+        limit = hash_pos
+    }
+
+    // 2. Query ('?')
+    var query Str = ""
+    var has_query = false
+    let q_pos = find_char_range(input.clone(), 0, limit, 63)
+    if (q_pos >= 0) {
+        has_query = true
+        query = input.slice(q_pos + 1, limit).clone()
+        limit = q_pos
+    }
+
+    // 3. Scheme (RFC 3986: ALPHA *( ALPHA / DIGIT / "+" / "-" / "." ) ":")
+    var pos = 0
+    var scheme Str = ""
+    let colon_pos = find_char_range(input.clone(), 0, limit, 58)
+    let slash_pos = find_char_range(input.clone(), 0, limit, 47)
+    if (colon_pos >= 0 && (slash_pos < 0 || colon_pos < slash_pos)) {
+        if (colon_pos == 0 || !is_alpha(input.char_at(0).to_codepoint())) {
+            return url_fail(URL_ERR_SCHEME())
+        }
+        var si = 1
+        for (si < colon_pos) {
+            if (!is_scheme_char(input.char_at(si).to_codepoint())) {
+                return url_fail(URL_ERR_SCHEME())
+            }
+            si = si + 1
+        }
+        scheme = lower_ascii(input.slice(0, colon_pos).clone())
+        pos = colon_pos + 1
+    }
+
+    // 4. Authority ("//")
+    var has_authority = false
+    var userinfo Str = ""
+    var has_userinfo = false
+    var host Str = ""
+    var is_ipv6 = false
+    var port = -1
+
+    if (pos + 1 < limit && input.char_at(pos).to_codepoint() == 47 && input.char_at(pos + 1).to_codepoint() == 47) {
+        has_authority = true
+        let auth_start = pos + 2
+        var auth_end = find_char_range(input.clone(), auth_start, limit, 47)
+        if (auth_end < 0) {
+            auth_end = limit
+        }
+        pos = auth_end
+
+        // Userinfo ('@')
+        let at_pos = find_last_char_range(input.clone(), auth_start, auth_end, 64)
+        var hostport_start = auth_start
+        if (at_pos >= 0) {
+            has_userinfo = true
+            userinfo = input.slice(auth_start, at_pos).clone()
+            hostport_start = at_pos + 1
+        }
+
+        if (hostport_start < auth_end) {
+            if (input.char_at(hostport_start).to_codepoint() == 91) {
+                // Bracketed IPv6 literal
+                let close_br = find_char_range(input.clone(), hostport_start + 1, auth_end, 93)
+                if (close_br < 0) {
+                    return url_fail(URL_ERR_HOST())
+                }
+                if (!is_valid_ipv6_body(input.clone(), hostport_start + 1, close_br)) {
+                    return url_fail(URL_ERR_HOST())
+                }
+                is_ipv6 = true
+                host = lower_ascii(input.slice(hostport_start + 1, close_br).clone())
+                if (close_br + 1 < auth_end) {
+                    if (input.char_at(close_br + 1).to_codepoint() != 58) {
+                        return url_fail(URL_ERR_HOST())
+                    }
+                    let p = parse_port_slice(input.clone(), close_br + 2, auth_end)
+                    if (p == -2) {
+                        return url_fail(URL_ERR_PORT())
+                    }
+                    port = p
+                }
+            } else {
+                let p_colon = find_char_range(input.clone(), hostport_start, auth_end, 58)
+                var host_end = auth_end
+                if (p_colon >= 0) {
+                    host_end = p_colon
+                    let p = parse_port_slice(input.clone(), p_colon + 1, auth_end)
+                    if (p == -2) {
+                        return url_fail(URL_ERR_PORT())
+                    }
+                    port = p
+                }
+                // Reject unbracketed ':' or '['/']' in reg-name
+                var hi = hostport_start
+                for (hi < host_end) {
+                    let hc = input.char_at(hi).to_codepoint()
+                    if (hc == 58 || hc == 91 || hc == 93) {
+                        return url_fail(URL_ERR_HOST())
+                    }
+                    hi = hi + 1
+                }
+                host = lower_ascii(input.slice(hostport_start, host_end).clone())
+            }
+        }
+    }
+
+    // 5. Path
+    let path Str = input.slice(pos, limit).clone()
+
+    return Url {
+        ok: true,
+        err: URL_OK(),
+        scheme: scheme.clone(),
+        has_authority: has_authority,
+        userinfo: userinfo.clone(),
+        has_userinfo: has_userinfo,
+        host: host.clone(),
+        is_ipv6: is_ipv6,
+        port: port,
+        path: path.clone(),
+        query: query.clone(),
+        has_query: has_query,
+        fragment: fragment.clone(),
+        has_fragment: has_fragment
+    }
+}
+
+pub fn url_parse_absolute(input Str) Url {
+    let u = url_parse(input)
+    if (!u.ok) { return u }
+    if (u.scheme.len() == 0) {
+        return url_fail(URL_ERR_SCHEME())
+    }
+    return u
+}
+
+fn int_to_dec(v int) Str {
+    if (v == 0) { return "0" }
+    let rev = List<int>.new()
+    var x = v
+    for (x > 0) {
+        rev.push(48 + x % 10)
+        x = x / 10
+    }
+    let out = List<int>.new()
+    var i = rev.len() - 1
+    for (i >= 0) {
+        out.push(rev.get(i))
+        i = i - 1
+    }
+    return str_or(decode_utf8(out), "")
+}
+
+pub fn url_authority(u Url) Str {
+    if (!u.has_authority) { return "" }
+    var out Str = ""
+    if (u.is_ipv6) {
+        let lb Str = "["
+        let rb Str = "]"
+        out = lb + u.host.clone() + rb
+    } else {
+        out = u.host.clone()
+    }
+    if (u.port >= 0) {
+        let col Str = ":"
+        out = out + col + int_to_dec(u.port)
+    }
+    return out
+}
+
+pub fn url_request_target(u Url) Str {
+    var p Str = u.path.clone()
+    if (p.len() == 0) {
+        p = "/"
+    }
+    if (u.has_query) {
+        let qm Str = "?"
+        return p + qm + u.query.clone()
+    }
+    return p
+}
+
+pub fn url_format(u Url) Str {
+    if (!u.ok) { return "" }
+    var out Str = ""
+    if (u.scheme.len() > 0) {
+        let col Str = ":"
+        out = out + u.scheme.clone() + col
+    }
+    if (u.has_authority) {
+        let sl Str = "//"
+        out = out + sl
+        if (u.has_userinfo) {
+            let at Str = "@"
+            out = out + u.userinfo.clone() + at
+        }
+        out = out + url_authority(u)
+    }
+    out = out + u.path.clone()
+    if (u.has_query) {
+        let qm Str = "?"
+        out = out + qm + u.query.clone()
+    }
+    if (u.has_fragment) {
+        let hs Str = "#"
+        out = out + hs + u.fragment.clone()
+    }
+    return out
+}
+
+pub fn url_effective_port(u Url) int {
+    if (u.port >= 0) { return u.port }
+    if (u.scheme == "http") { return 80 }
+    if (u.scheme == "https") { return 443 }
+    return -1
+}
+
+pub fn url_same_origin(a Url, b Url) bool {
+    if (!a.ok || !b.ok) { return false }
+    if (a.scheme != b.scheme) { return false }
+    if (a.host != b.host) { return false }
+    return url_effective_port(a) == url_effective_port(b)
+}
+
+// RFC 3986 §5.2.4 remove_dot_segments over raw encoded path (never decodes %2F).
+fn remove_dot_segments(path Str) Str {
+    let seg_spans = List<int>.new()
+    var lead_slash = false
+    if (path.len() > 0 && path.char_at(0).to_codepoint() == 47) {
+        lead_slash = true
+    }
+    var trailing_slash = false
+    let n = path.len()
+    var i = 0
+    if (lead_slash) { i = 1 }
+    for (i <= n) {
+        var next = find_char_range(path.clone(), i, n, 47)
+        if (next < 0) { next = n }
+        let seg Str = path.slice(i, next).clone()
+        let is_last = next == n
+        if (seg == ".") {
+            if (is_last) { trailing_slash = true }
+        } else {
+            if (seg == "..") {
+                if (seg_spans.len() >= 2) {
+                    let _r1 = seg_spans.remove(seg_spans.len() - 1)
+                    let _r2 = seg_spans.remove(seg_spans.len() - 1)
+                }
+                if (is_last) { trailing_slash = true }
+            } else {
+                if (seg.len() > 0 || !is_last) {
+                    if (seg.len() > 0) {
+                        seg_spans.push(i)
+                        seg_spans.push(next)
+                        trailing_slash = false
+                    } else {
+                        if (is_last) { trailing_slash = true }
+                    }
+                }
+            }
+        }
+        i = next + 1
+        if (next == n) {
+            i = n + 1
+        }
+    }
+    var out Str = ""
+    if (lead_slash) { out = "/" }
+    var k = 0
+    for (k + 1 < seg_spans.len()) {
+        if (k > 0) {
+            let sl Str = "/"
+            out = out + sl
+        }
+        let s0 = seg_spans.get(k)
+        let s1 = seg_spans.get(k + 1)
+        out = out + path.slice(s0, s1).clone()
+        k = k + 2
+    }
+    if (trailing_slash && out != "/" && (out.len() == 0 || out.char_at(out.len() - 1).to_codepoint() != 47)) {
+        let sl Str = "/"
+        out = out + sl
+    }
+    return out
+}
+
+fn merge_paths(base_has_auth bool, base_path Str, rel_path Str) Str {
+    if (base_has_auth && base_path.len() == 0) {
+        let sl Str = "/"
+        return sl + rel_path
+    }
+    let last_sl = find_last_char_range(base_path.clone(), 0, base_path.len(), 47)
+    if (last_sl < 0) {
+        return rel_path.clone()
+    }
+    return base_path.slice(0, last_sl + 1).clone() + rel_path
+}
+
+// RFC 3986 §5.2.2 Transform References
+pub fn url_resolve(base Url, rel_str Str) Url {
+    if (!base.ok) { return url_fail(base.err) }
+    let r = url_parse(rel_str)
+    if (!r.ok) { return r }
+
+    var t_scheme Str = ""
+    var t_has_auth = false
+    var t_userinfo Str = ""
+    var t_has_userinfo = false
+    var t_host Str = ""
+    var t_is_ipv6 = false
+    var t_port = -1
+    var t_path Str = ""
+    var t_query Str = ""
+    var t_has_query = false
+
+    if (r.scheme.len() > 0) {
+        t_scheme = r.scheme.clone()
+        t_has_auth = r.has_authority
+        t_userinfo = r.userinfo.clone()
+        t_has_userinfo = r.has_userinfo
+        t_host = r.host.clone()
+        t_is_ipv6 = r.is_ipv6
+        t_port = r.port
+        t_path = remove_dot_segments(r.path.clone())
+        t_query = r.query.clone()
+        t_has_query = r.has_query
+    } else {
+        if (r.has_authority) {
+            t_has_auth = true
+            t_userinfo = r.userinfo.clone()
+            t_has_userinfo = r.has_userinfo
+            t_host = r.host.clone()
+            t_is_ipv6 = r.is_ipv6
+            t_port = r.port
+            t_path = remove_dot_segments(r.path.clone())
+            t_query = r.query.clone()
+            t_has_query = r.has_query
+        } else {
+            if (r.path.len() == 0) {
+                t_path = base.path.clone()
+                if (r.has_query) {
+                    t_query = r.query.clone()
+                    t_has_query = true
+                } else {
+                    t_query = base.query.clone()
+                    t_has_query = base.has_query
+                }
+            } else {
+                if (r.path.char_at(0).to_codepoint() == 47) {
+                    t_path = remove_dot_segments(r.path.clone())
+                } else {
+                    t_path = remove_dot_segments(merge_paths(base.has_authority, base.path.clone(), r.path.clone()))
+                }
+                t_query = r.query.clone()
+                t_has_query = r.has_query
+            }
+            t_has_auth = base.has_authority
+            t_userinfo = base.userinfo.clone()
+            t_has_userinfo = base.has_userinfo
+            t_host = base.host.clone()
+            t_is_ipv6 = base.is_ipv6
+            t_port = base.port
+        }
+        t_scheme = base.scheme.clone()
+    }
+
+    return Url {
+        ok: true,
+        err: URL_OK(),
+        scheme: t_scheme.clone(),
+        has_authority: t_has_auth,
+        userinfo: t_userinfo.clone(),
+        has_userinfo: t_has_userinfo,
+        host: t_host.clone(),
+        is_ipv6: t_is_ipv6,
+        port: t_port,
+        path: t_path.clone(),
+        query: t_query.clone(),
+        has_query: t_has_query,
+        fragment: r.fragment.clone(),
+        has_fragment: r.has_fragment
+    }
+}
+
+pub fn url_query_new() UrlQuery {
+    return UrlQuery { raw: "" }
+}
+
+pub fn url_query_add(q UrlQuery, key Str, value Str) UrlQuery {
+    let ek Str = url_encode_query_component(key)
+    let ev Str = url_encode_query_component(value)
+    let eq Str = "="
+    let amp Str = "&"
+    if (q.raw.len() == 0) {
+        return UrlQuery { raw: ek + eq + ev }
+    }
+    return UrlQuery { raw: q.raw.clone() + amp + ek + eq + ev }
+}
+
+pub fn url_query_count(q UrlQuery) int {
+    if (q.raw.len() == 0) { return 0 }
+    var c = 1
+    var i = 0
+    for (i < q.raw.len()) {
+        if (q.raw.char_at(i).to_codepoint() == 38) { c = c + 1 }
+        i = i + 1
+    }
+    return c
+}
+
+fn parse_query_with(q Str, plus_as_space bool) UrlQuery {
+    var out Str = ""
+    if (q.len() == 0) { return UrlQuery { raw: out } }
+    let n = q.len()
+    var i = 0
+    var count = 0
+    for (i <= n) {
+        var amp = find_char_range(q.clone(), i, n, 38)
+        if (amp < 0) { amp = n }
+        let eq = find_char_range(q.clone(), i, amp, 61)
+        var raw_k Str = ""
+        var raw_v Str = ""
+        if (eq >= 0) {
+            raw_k = q.slice(i, eq).clone()
+            raw_v = q.slice(eq + 1, amp).clone()
+        } else {
+            raw_k = q.slice(i, amp).clone()
+        }
+        var dk = url_decode(raw_k.clone())
+        var dv = url_decode(raw_v.clone())
+        if (plus_as_space) {
+            dk = url_decode_form(raw_k.clone())
+            dv = url_decode_form(raw_v.clone())
+        }
+        var pk Str = raw_k
+        var pv Str = raw_v
+        if (dk.ok) { pk = dk.value.clone() }
+        if (dv.ok) { pv = dv.value.clone() }
+        let ek Str = url_encode_query_component(pk)
+        let ev Str = url_encode_query_component(pv)
+        if (count > 0) {
+            let sep Str = "&"
+            out = out + sep
+        }
+        let eqs Str = "="
+        out = out + ek + eqs + ev
+        count = count + 1
+        if (amp == n) {
+            i = n + 1
+        } else {
+            i = amp + 1
+        }
+    }
+    return UrlQuery { raw: out.clone() }
+}
+
+pub fn url_parse_query(q Str) UrlQuery {
+    return parse_query_with(q, false)
+}
+
+pub fn url_parse_form(q Str) UrlQuery {
+    return parse_query_with(q, true)
+}
+
+pub fn url_query_get(pairs UrlQuery, key Str) ?Str {
+    let raw Str = pairs.raw.clone()
+    let n = raw.len()
+    if (n == 0) { return None }
+    var i = 0
+    for (i <= n) {
+        var amp = find_char_range(raw.clone(), i, n, 38)
+        if (amp < 0) { amp = n }
+        let eq = find_char_range(raw.clone(), i, amp, 61)
+        if (eq >= 0) {
+            let dk = url_decode(raw.slice(i, eq).clone())
+            if (dk.ok && dk.value == key) {
+                let dv = url_decode(raw.slice(eq + 1, amp).clone())
+                if (dv.ok) { return Some(dv.value) }
+                return Some(raw.slice(eq + 1, amp).clone())
+            }
+        }
+        if (amp == n) { i = n + 1 } else { i = amp + 1 }
+    }
+    return None
+}
+
+pub fn url_query_get_all(pairs UrlQuery, key Str) List<Str> {
+    let out = List<Str>.new()
+    let raw Str = pairs.raw.clone()
+    let n = raw.len()
+    if (n == 0) { return out }
+    var i = 0
+    for (i <= n) {
+        var amp = find_char_range(raw.clone(), i, n, 38)
+        if (amp < 0) { amp = n }
+        let eq = find_char_range(raw.clone(), i, amp, 61)
+        if (eq >= 0) {
+            let dk = url_decode(raw.slice(i, eq).clone())
+            if (dk.ok && dk.value == key) {
+                let dv = url_decode(raw.slice(eq + 1, amp).clone())
+                if (dv.ok) { out.push(dv.value.clone()) } else { out.push(raw.slice(eq + 1, amp).clone()) }
+            }
+        }
+        if (amp == n) { i = n + 1 } else { i = amp + 1 }
+    }
+    return out
+}
+
+fn encode_pairs_with(pairs UrlQuery, form bool) Str {
+    if (!form) {
+        return pairs.raw.clone()
+    }
+    let raw Str = pairs.raw.clone()
+    let n = raw.len()
+    if (n == 0) { return "" }
+    var out Str = ""
+    var i = 0
+    var count = 0
+    for (i <= n) {
+        var amp = find_char_range(raw.clone(), i, n, 38)
+        if (amp < 0) { amp = n }
+        let eq = find_char_range(raw.clone(), i, amp, 61)
+        if (eq >= 0) {
+            let dk = url_decode(raw.slice(i, eq).clone())
+            let dv = url_decode(raw.slice(eq + 1, amp).clone())
+            var pk Str = raw.slice(i, eq).clone()
+            var pv Str = raw.slice(eq + 1, amp).clone()
+            if (dk.ok) { pk = dk.value }
+            if (dv.ok) { pv = dv.value }
+            if (count > 0) {
+                let sep Str = "&"
+                out = out + sep
+            }
+            let eqs Str = "="
+            out = out + url_encode_form_component(pk) + eqs + url_encode_form_component(pv)
+            count = count + 1
+        }
+        if (amp == n) { i = n + 1 } else { i = amp + 1 }
+    }
+    return out
+}
+
+pub fn url_encode_query_pairs(pairs UrlQuery) Str {
+    return encode_pairs_with(pairs, false)
+}
+
+pub fn url_encode_form_pairs(pairs UrlQuery) Str {
+    return encode_pairs_with(pairs, true)
+}
+
+pub fn url_join_path(a Str, b Str) Str {
+    if (a.len() == 0) { return b.clone() }
+    if (b.len() == 0) { return a.clone() }
+    let a_slash = a.char_at(a.len() - 1).to_codepoint() == 47
+    let b_slash = b.char_at(0).to_codepoint() == 47
+    if (a_slash && b_slash) {
+        return a.clone() + b.slice(1, b.len()).clone()
+    }
+    if (a_slash || b_slash) {
+        return a.clone() + b.clone()
+    }
+    let sep Str = "/"
+    return a.clone() + sep + b.clone()
+}

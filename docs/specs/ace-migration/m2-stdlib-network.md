@@ -2,7 +2,8 @@
 
 > Status: **PLAN-974 整包 A 交付**(T-01..T-08,2026-11-16;lang `206fdf901` 谱系);
 > **PLAN-1123 增量**(2026-11-23):Windows AV 的 HTTPS/代理=显式 `tls` provider 层
-> (见下"HTTPS/代理:显式 tls provider(PLAN-1123)")。
+> (见下"HTTPS/代理:显式 tls provider(PLAN-1123)");
+> **PLAN-1184 增量**(2026-12-02):纯 Auto `std.url`（RFC 3986）与 `std.httpclient`（HTTP/1.1 流式客户端）在 AV／AC PE／A2R／A2PY 四端交付（详规见 [ace-url-and-http-client.md](../stdlib/design/ace-url-and-http-client.md)）。
 > 本文件只记录**已验**支持、接口、拒绝与边界;其余具名 pending 见"边界"。Linux
 > 实跑取证归 1063(r8 裁定);Windows x64 实证。
 
@@ -62,6 +63,15 @@ r2 合同的显式可选 provider 道由 AV/Rust 标准库的 `tls` 层承接
 | 证据 | 同源工程在 AV/AC/A2R/A2PY 四端通过文件往返、TCP 回环、HTTP 下载/206 续传（含强 If-Range）/200 重下/raw+multipart 上传/坏 206·416·发布失败保旧及期限/取消回归 | `io_seam_1147`、`same_1147`、`httpfile_1147`、`ac_net_1180`、`ac_http_1180`、`deadline_cancel_1180` |
 | 计费 | 传输实例预算的 net 侧按**请求量**记账（保守，D-1147-02；短读与 `-10` 重试差额可累积，`v05_escape_billing_1180` 正反验证）；Auto 层收据把请求头/响应头/响应体/载荷分开计数 | 同上、`v05_escape_billing_1180` |
 | 边界 | HTTP 切片不跟随重定向、无 TLS/代理/连接池；URL 只接受 `http://` ASCII host；Linux 实跑归 PLAN-1063（`NOT_RUN`） | `ace-byte-stream-io.md` §8 |
+
+## 纯 Auto URL 与流式 HTTP/1.1 客户端（PLAN-1184）
+
+| 面 | 已验事实 | 来源 |
+|---|---|---|
+| `std.url` | RFC 3986 解析/格式化、相对引用解算（保留 `%2F`）、括号 IPv6、`url_encode*` / `url_decode*`（拒绝畸形 `%` 与无效 UTF-8）、有序重复键 `UrlQuery`（query `+` 保留 vs form `+` 转空格） | `stdlib/ace/asm/url.at`、`ace_core::source::packages::stdlib` |
+| `std.httpclient` & `std.httpwire` | 32 KiB 响应头解析（`1xx` 跳过、`101` 拒、`HEAD`/`204`/`304` 无体、冲突 framing 拒）、`Content-Length` / `chunked` / EOF 体、单属主 `body_handle`（`requested`/`received` 计数与 `transport_kind` TLS 接缝）、可配置重定向（`301`/`302`/`303`/`307`/`308` + 跨源剥离 `Authorization`/`Cookie`）与跨跳单调绝对期限 | `stdlib/ace/sys/{httpwire,httpclient}.at`、`source-query/src/modules/packages.rs` |
+| IPv6 TCP 修复 | `Win32PlatformIo::net_connect` 与 `a2x_net_tcp_connect` 改用 `(host, port_u16).to_socket_addrs()` 支持无括号 IPv6 字面量（如 `"::1"`）；`closures_layout::descriptors_reachable` 修复不可达类型拓扑传播 | `av-core/src/platform_io.rs`、`a2x-rust/src/rt.rs`、`native/src/closures_layout.rs` |
+| 四端实证 | Windows AV（V-01..V-04）、普通 AC PE（`audit_ordinary_net_pe_imports` 仅 13 个 `ws2_32.dll` 导入）、`rustc` A2R 与 Python A2PY 全通过；974/1147/1180 回归零退步 | `httpclient_1184` |
 
 ## 边界(具名开放项,非静默)
 

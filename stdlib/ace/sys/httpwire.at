@@ -1,4 +1,6 @@
 use std.bytes.byte_at
+use std.bytes.decode_utf8
+use std.text.lower_ascii
 
 // ACE system library — HTTP/1.x wire parsing (PLAN-1147 T-09, first slice).
 //
@@ -377,4 +379,301 @@ fn parse_range_decimal(region int, n int, at int, k int, acc int) int {
         return -2
     }
     return parse_range_decimal(region, n, at, k + 1, acc * 10 + (b - 48))
+}
+
+// ---- PLAN-1184 T-03: Request validation & strict response head parsing ----
+
+pub fn ERR_HEADER_SYNTAX() int {
+    return -24
+}
+
+pub fn ERR_CONFLICT_FRAMING() int {
+    return -25
+}
+
+pub type HttpHeaders {
+    raw Str
+}
+
+pub type WireHead {
+    ok bool
+    err int
+    status int
+    head_end int
+    headers HttpHeaders
+    framing_mode int
+    content_length int
+}
+
+fn wire_head_fail(code int) WireHead {
+    return WireHead {
+        ok: false,
+        err: code,
+        status: 0,
+        head_end: 0,
+        headers: HttpHeaders { raw: "" },
+        framing_mode: 0,
+        content_length: -1
+    }
+}
+
+fn is_tchar(c int) bool {
+    if (c >= 65 && c <= 90) { return true }
+    if (c >= 97 && c <= 122) { return true }
+    if (c >= 48 && c <= 57) { return true }
+    if (c == 33 || c == 35 || c == 36 || c == 37 || c == 38 || c == 39 || c == 42) { return true }
+    if (c == 43 || c == 45 || c == 46 || c == 94 || c == 95 || c == 96 || c == 124 || c == 126) { return true }
+    return false
+}
+
+pub fn is_valid_method(s Str) bool {
+    let n = s.len()
+    if (n == 0) { return false }
+    var i = 0
+    for (i < n) {
+        if (!is_tchar(s.char_at(i).to_codepoint())) { return false }
+        i = i + 1
+    }
+    return true
+}
+
+pub fn is_valid_header_name(s Str) bool {
+    return is_valid_method(s)
+}
+
+pub fn is_valid_header_value(s Str) bool {
+    let n = s.len()
+    var i = 0
+    for (i < n) {
+        let c = s.char_at(i).to_codepoint()
+        if (c == 0 || c == 10 || c == 13) { return false }
+        if (c < 32 && c != 9) { return false }
+        if (c == 127) { return false }
+        i = i + 1
+    }
+    return true
+}
+
+pub fn is_valid_request_target(s Str) bool {
+    let n = s.len()
+    if (n == 0) { return false }
+    var i = 0
+    for (i < n) {
+        let c = s.char_at(i).to_codepoint()
+        if (c <= 32 || c >= 127) { return false }
+        i = i + 1
+    }
+    return true
+}
+
+pub fn is_no_body_status(status int) bool {
+    if (status >= 100 && status <= 199) { return true }
+    return status == 204 || status == 304
+}
+
+pub fn head_end_iter(region int, n int) int {
+    var k = 0
+    for (k + 3 < n) {
+        if (mem_read_u8(region, k) == 13 && mem_read_u8(region, k + 1) == 10 && mem_read_u8(region, k + 2) == 13 && mem_read_u8(region, k + 3) == 10) {
+            return k + 4
+        }
+        k = k + 1
+    }
+    return ERR_HEAD()
+}
+
+fn find_crlf(region int, start int, stop int) int {
+    var k = start
+    for (k + 1 < stop) {
+        if (mem_read_u8(region, k) == 13 && mem_read_u8(region, k + 1) == 10) {
+            return k
+        }
+        if (mem_read_u8(region, k) == 10 || mem_read_u8(region, k) == 13) {
+            return -2
+        }
+        k = k + 1
+    }
+    return -1
+}
+
+fn read_region_str(region int, start int, stop int) ?Str {
+    let bs = List<int>.new()
+    var i = start
+    for (i < stop) {
+        let b = mem_read_u8(region, i)
+        if (b == 0 || b == 10 || b == 13) { return None }
+        bs.push(b)
+        i = i + 1
+    }
+    return decode_utf8(bs)
+}
+
+fn str_or_empty(o ?Str) Str {
+    var out Str = ""
+    is o {
+        Some(v) -> { out = v }
+        None -> {}
+    }
+    return out
+}
+
+fn parse_cl_strict(v Str) int {
+    let n = v.len()
+    if (n == 0) { return -1 }
+    var acc = 0
+    var i = 0
+    for (i < n) {
+        let c = v.char_at(i).to_codepoint()
+        if (c < 48 || c > 57) { return -1 }
+        if (acc > 200000000) { return -1 }
+        acc = acc * 10 + (c - 48)
+        i = i + 1
+    }
+    return acc
+}
+
+pub fn parse_response_head(region int, n int, is_head_req bool) WireHead {
+    let end = head_end_iter(region, n)
+    if (end < 0) {
+        return wire_head_fail(end)
+    }
+    let line0_end = find_crlf(region, 0, end)
+    if (line0_end < 12) {
+        return wire_head_fail(ERR_STATUS())
+    }
+    // Check "HTTP/1." SP ddd
+    if (mem_read_u8(region, 0) != 72 || mem_read_u8(region, 1) != 84 || mem_read_u8(region, 2) != 84 || mem_read_u8(region, 3) != 80) {
+        return wire_head_fail(ERR_STATUS())
+    }
+    if (mem_read_u8(region, 4) != 47 || mem_read_u8(region, 5) != 49 || mem_read_u8(region, 6) != 46 || mem_read_u8(region, 8) != 32) {
+        return wire_head_fail(ERR_STATUS())
+    }
+    let minor = mem_read_u8(region, 7)
+    if (minor != 48 && minor != 49) {
+        return wire_head_fail(ERR_STATUS())
+    }
+    let h = mem_read_u8(region, 9)
+    let t = mem_read_u8(region, 10)
+    let u = mem_read_u8(region, 11)
+    if (h < 48 || h > 57 || t < 48 || t > 57 || u < 48 || u > 57) {
+        return wire_head_fail(ERR_STATUS())
+    }
+    if (line0_end > 12 && mem_read_u8(region, 12) != 32) {
+        return wire_head_fail(ERR_STATUS())
+    }
+    let status = (h - 48) * 100 + (t - 48) * 10 + (u - 48)
+
+    var hdr_raw Str = ""
+    var has_te = false
+    var is_chunked = false
+    var cl_val = -1
+    var pos = line0_end + 2
+    let hdr_limit = end - 2
+
+    for (pos < hdr_limit) {
+        let le = find_crlf(region, pos, end)
+        if (le < 0) {
+            return wire_head_fail(ERR_HEADER_SYNTAX())
+        }
+        if (le == pos) {
+            pos = hdr_limit
+        } else {
+            // Reject obs-fold
+            let first_b = mem_read_u8(region, pos)
+            if (first_b == 32 || first_b == 9) {
+                return wire_head_fail(ERR_HEADER_SYNTAX())
+            }
+            // Find ':'
+            var col = -1
+            var k = pos
+            for (k < le && col < 0) {
+                if (mem_read_u8(region, k) == 58) {
+                    col = k
+                }
+                k = k + 1
+            }
+            if (col <= pos) {
+                return wire_head_fail(ERR_HEADER_SYNTAX())
+            }
+            let name_opt = read_region_str(region, pos, col)
+            let name Str = str_or_empty(name_opt)
+            if (name.len() == 0 || !is_valid_header_name(name.clone())) {
+                return wire_head_fail(ERR_HEADER_SYNTAX())
+            }
+            // Trim OWS around value
+            var vs = col + 1
+            for (vs < le && (mem_read_u8(region, vs) == 32 || mem_read_u8(region, vs) == 9)) {
+                vs = vs + 1
+            }
+            var ve = le
+            for (ve > vs && (mem_read_u8(region, ve - 1) == 32 || mem_read_u8(region, ve - 1) == 9)) {
+                ve = ve - 1
+            }
+            let val_opt = read_region_str(region, vs, ve)
+            var val_ok = false
+            var val Str = ""
+            is val_opt {
+                Some(v) -> {
+                    val_ok = true
+                    val = v
+                }
+                None -> {}
+            }
+            if (!val_ok) {
+                return wire_head_fail(ERR_HEADER_SYNTAX())
+            }
+            let lname Str = lower_ascii(name.clone())
+            if (lname == "content-length") {
+                let parsed_cl = parse_cl_strict(val.clone())
+                if (parsed_cl < 0) {
+                    return wire_head_fail(ERR_LENGTH())
+                }
+                if (cl_val >= 0 && cl_val != parsed_cl) {
+                    return wire_head_fail(ERR_CONFLICT_FRAMING())
+                }
+                cl_val = parsed_cl
+            } else {
+                if (lname == "transfer-encoding") {
+                    has_te = true
+                    let lval Str = lower_ascii(val.clone())
+                    if (lval == "chunked") {
+                        is_chunked = true
+                    } else {
+                        return wire_head_fail(ERR_CONFLICT_FRAMING())
+                    }
+                }
+            }
+            let tab Str = "\t"
+            let nl Str = "\n"
+            hdr_raw = hdr_raw + name + tab + val + nl
+            pos = le + 2
+        }
+    }
+
+    if (has_te && cl_val >= 0) {
+        return wire_head_fail(ERR_CONFLICT_FRAMING())
+    }
+
+    var mode = 3 // EOF-delimited
+    if (is_head_req || is_no_body_status(status)) {
+        mode = 0
+    } else {
+        if (is_chunked) {
+            mode = 2
+        } else {
+            if (cl_val >= 0) {
+                mode = 1
+            }
+        }
+    }
+
+    return WireHead {
+        ok: true,
+        err: 0,
+        status: status,
+        head_end: end,
+        headers: HttpHeaders { raw: hdr_raw.clone() },
+        framing_mode: mode,
+        content_length: cl_val
+    }
 }

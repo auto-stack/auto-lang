@@ -453,3 +453,6 @@ mod deadline_cancel_1180;
 
 #[path = "cases/ac_http_1180.rs"]
 mod ac_http_1180;
+
+#[path = "cases/httpclient_1184.rs"]
+mod httpclient_1184;

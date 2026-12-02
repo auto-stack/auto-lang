@@ -131,8 +131,16 @@ pub fn descriptors_reachable(
     while let Some(i) = ready.pop_front() {
         if reachable.as_ref().is_some_and(|seen| !seen[i]) {
             // Unused declaration: it gets no layout (and cannot be rejected
-            // for a shape the unit never touches).
+            // for a shape the unit never touches). Still propagate completion
+            // to parents so unreachable parent types do not stall topological
+            // ordering and trigger a false cyclic-layout error.
             completed += 1;
+            for &parent in &parents[i] {
+                remaining[parent] -= 1;
+                if remaining[parent] == 0 {
+                    ready.push_back(parent);
+                }
+            }
             continue;
         }
         let mut h = blake3::Hasher::new();

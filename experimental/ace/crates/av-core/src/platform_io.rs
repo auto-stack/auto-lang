@@ -2546,8 +2546,8 @@ impl PlatformIoBackend for Win32PlatformIo {
         self.dispatches.net_connect += 1;
         use std::net::ToSocketAddrs as _;
         let host = std::str::from_utf8(host).map_err(|_| 87u32)?;
-        let addr = std::format!("{host}:{port}");
-        let target = addr
+        let port_u16 = u16::try_from(port).map_err(|_| 87u32)?;
+        let target = (host, port_u16)
             .to_socket_addrs()
             .map_err(io_err_code)?
             .next()
