@@ -297,9 +297,31 @@ Windows 原生 AC 跑同源 G3 完整游戏，交 G3 的 IF-AGE-GFX-AC/<cap> 和
 
 **③ 新增永久 oracle**：`acmod_plan1105_package.rs`（**6 例**）——`p1105pkg_the_original_3d_closure_builds_as_a_state_root_module`（身份 + 六 cell + 入口 + 两 HUD 叶 + `verify`）｜`p1105pkg_the_original_root_state_machine_runs`（三币+抵终点 ⇒ Won；两币/零币不胜；hazard/两个坑 ⇒ Failed；Won 后 hazard 不改局；门是 `status==0` 而非「非 Won」，Failed 后币不计且 flags 全零；`release` 归还）｜`p1105pkg_the_original_hud_text_follows_the_round`（`0/3 Playing`→`2/3`→`3/3 Won`、`0/3 Failed`）｜`p1105pkg_an_ambiguous_entry_module_is_a_named_refusal`（未指名 3 组件具名拒并列出三者；指名不存在者拒并列出已声明者；单组件入口无需选择器仍可建）｜`p1105pkg_naming_a_non_root_component_selects_it_literally`（指名 `Platform` 即服务 deck 行：无 cell 无 handler——选择器只选择、不校验意图）｜`p1105pkg_a_root_name_may_collide_with_an_import_name`（入口自有 `node Player` 与 `use player: Player` 并存时仍取入口的 `Game`，导入仍是导入）。另在 `ace-core` 增单测 `a_multi_component_entry_module_must_name_its_root` 与 `a_duplicated_root_name_is_refused`（**2 例**）（未指名拒 + 指名 Game 得 `__age_ev_g_taken` 与 `Hit` + 指名 Deck 无状态）。
 
-**④ 验证**：`acmod_plan1105_package` **5/5**（0.66–0.95s）；T-02 的 `acmod_plan1105_game3d` **18/18**（组件面通道零回归）；`ace-core` 三个派生单测 **3/3**。`rustfmt --check` exit 0（仅格式化新测试文件；两次尝试中 rustfmt 曾把两个 core 文件的大量无关代码重排，已整体回退后**只重放本计划的 3 处语义编辑**，最终 diff 为 5 文件 +773/−20，无格式化夹带）。**基面既有红（与本批无关，已核）**：`acmod_package_lane` 5 红（缺 `ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB` / release 档 `forbidden-import: ExitProcess`，**在 stash 掉本批改动后逐一复现**）；`ace-core --lib` 2 红（`packages_reject_private_access…`、`age_package_legacy_list_default_types…`，同样在基面复现）。
+**④ 验证**：`acmod_plan1105_package` **6/6**（0.70–0.95s，含后续补的碰撞用例）；T-02 的 `acmod_plan1105_game3d` **18/18**（组件面通道零回归）；`ace-core` 派生单测 **4/4**。`rustfmt --check` exit 0（仅格式化新测试文件；两次尝试中 rustfmt 曾把两个 core 文件的大量无关代码重排，已整体回退后**只重放本计划的 3 处语义编辑**，最终 diff 为 5 文件 +773/−20，无格式化夹带）。**基面既有红（与本批无关，已核）**：`acmod_package_lane` 5 红（缺 `ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB` / release 档 `forbidden-import: ExitProcess`，**在 stash 掉本批改动后逐一复现**）；`ace-core --lib` 2 红（`packages_reject_private_access…`、`age_package_legacy_list_default_types…`，同样在基面复现）。
 
 **⑤ 自审补强（2026-12-02，`358830fceb`）**：具名选择器原用 `find`，若入口模块声明两个同名 node 会**静默取第一个**——与本阶段要消灭的缺陷同类；绑定器并不拒绝同模块重名 node，故可达。已改为「名字必须恰好解析到一个组件」：零匹配保留「declares no component named X; it declares …」，多匹配给 `declares N components named X; the root must be declared once`。永久负控 `a_duplicated_root_name_is_refused`（`ace-core` 4 个派生单测全绿）。
+
+**⑦ 独立复审（T-04，两轮，独立子代理 / 独立上下文）**：
+
+- **第 1 轮**（审 `5f3b17b68`，即 T-02 基线）：outcome **needs_fix**，结论「工程本身成立，问题在证据表述」——18 例由复审自跑 18/18；`node Game` 体确为 1101 节点去 `view-3d`；两字形函数体逐字；6 个变异名与原 verifier 一致；5 条如实边界全部成立；f32 cell 确为真 IEEE f32。findings 与处置：
+
+| ID | 级别 | 内容 | 处置 |
+|---|---|---|---|
+| R1 | P2 | 「根 node Game 与 1101 删 `view-3d` 后逐字节相同」只在 **node 粒度**成立；整文件另删 4 行 `use` + `node Platform`/`Marker` | 已在本条与 T-02 ③ 表写明粒度，并列出整文件层面的删除 |
+| R2 | P2 | 「原算术」超出实际：原 VM 的 float **状态**在 **f64**（`Value::Float(f64)`），f32 自第 1 tick 起差约 1 ulp、tick 30 约 4 ulp | 已改为「忠实于原源**语句序与常量**，精度收窄到 f32」，并在测试注释同步（`8858d60879`） |
+| R3 | P2 | 八向「两次加法 ≠ 一次合并」是 **f32 投影造出的性质**（f64 下两者相同），非原程序性质；复审实测 17/64 格与 f32(f64-原) 不符 | 已在该用例注释写明「钉的是本迁移的源操作序，不是 f64 位级一致」 |
+| R4 | P2 | 复审期间分支前进到新提交，目标漂移 | 已重派**第 2 轮**审新 HEAD，并把新增提交逐条纳入范围 |
+| R5 | P2 | P-07「acmod 无 AGE 包车道」在基面即假（`build_root_package` 一直存在） | 已划改该行并指向 T-06 |
+| R6 | P3 | 「六变异负控齐」混淆了「用例内建 6 变异」与「独立复放 2 轮」 | 已分开表述 |
+| R7 | P3 | 19 skipped 来自 nextest 过滤而非 `#[ignore]`，results.json 不逐条列出 | 已注明口径 |
+| R8 | P3 | 记录的准备 ~11min 与 meter 4.5s 口径不同 | 已注明两次口径 |
+| R9 | P3 | frontmatter 未更新 | 已改 `status: executing` / `current_step: 4` / `total_steps: 6` / `updated_at: 2026-12-02` |
+| R10 | P3 | `coin.at` 行漏记「参数头被丢」 | 已补 |
+| R14c | info | 父→子实例调用是**静默丢 handler**（rc=0 无入口），比具名拒更差 | 已登记并入 `D-1105-G3-AC-02`（扩为 `body_foreign` 全域） |
+
+- **第 2 轮**：审含 T-06 的完整 HEAD（`cf13da2b85` 起）。范围已含 `0a3b99047b`（T-06 选择器）、`8858d60879`（f32 表述订正）、`358830fceb`（同名重组件具名拒）、`cf13da2b85`（根名与导入名并存的用例）。**本轮结论见 §9 末条收据**；判据为三套件自跑数与选择性变异复放。
+
+- **复审期间由本 agent 自查并修正的三处自述错误**（不待复审指出）：① f32「原算术」→ 精度收窄（同上 R2）；② 具名选择器原用 `find`，同名重组件会静默取第一个（`358830fceb`）；③ spec 草稿称「回执登记场景读值」，实测本闭包根节点无 `view-3d`、`scene_reads` 为 **0**（`b79be8b6ec`）。
 
 **⑥ 仍未交（T-06 不解）**：宿主 typed op 全集（`input.*`/`camera3d.*`/`refs.body.*`/`clips.*`/`sfx.play`/`round.request`/`events.*`/`objects.despawn_batch`/`spawn`/`bind`）。因此「原闭包能编译并跑根状态机」≠「完整 G3 跑通」：玩家物理、相机、触发池、音频、GLB/纹理播放仍需 P-01..P-06。**这是 T-06 之后最关键的剩余事项。**
 
