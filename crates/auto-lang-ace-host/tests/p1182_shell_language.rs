@@ -434,6 +434,33 @@ show(\"static\", \"lit\")");
     );
 }
 
+/// A grafted library helper that happens to call a same-named function is not
+/// a call of the user's function: one untyped function plus an annotated
+/// library use must not make that function's parameter "conflict".
+#[test]
+fn p1182_grafted_library_calls_do_not_constrain_a_users_parameter() {
+    let report = run(concat!(
+        "fn f(line) { print(line) }
+",
+        "var xs List<Str> = List<Str>.new()
+",
+        "xs.push(\"x\")
+",
+        "f(\"a\")
+",
+        "print(xs.len())
+",
+    ));
+    assert_eq!(
+        stdout_of(&report),
+        "a
+1
+",
+        "{:?}",
+        report.outcome
+    );
+}
+
 /// Reading an element of a statically known list carries its type, so a call
 /// site constrains an untyped parameter — by index and by `.get`.
 #[test]

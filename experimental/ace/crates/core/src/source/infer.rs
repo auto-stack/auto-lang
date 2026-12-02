@@ -75,6 +75,11 @@ struct Ctx<'p> {
     /// Item index of each untyped free function by name.
     untyped_idx: BTreeMap<String, usize>,
     untyped: BTreeMap<usize, UntypedFn>,
+    /// PLAN-1182: the first source offset that belongs to GRAFTED library
+    /// text rather than the submitted source. Call sites past it are never
+    /// recorded for a same-named function the user wrote — a grafted helper's
+    /// `f(...)` is not a call of the user's `f`. `None` = no graft.
+    grafted_from: Option<usize>,
 }
 
 pub(crate) fn complete(program: &mut Program) -> Result<(), Vec<Diagnostic>> {
@@ -137,6 +142,17 @@ pub(crate) fn complete_with_seed(
     }
 
     let mut ctx = Ctx::default();
+    // PLAN-1182: grafted library items are shifted past the submitted source;
+    // the earliest such item marks where the user's own text ends.
+    ctx.grafted_from = program
+        .items
+        .iter()
+        .filter(|item| matches!(item, Item::Fn(f) if f.span.start > 0 && f.name.name.starts_with("__std_")))
+        .map(|item| match item {
+            Item::Fn(f) => f.span.start,
+            _ => usize::MAX,
+        })
+        .min();
     for (idx, item) in program.items.iter().enumerate() {
         match item {
             Item::Fn(f) => {
@@ -1040,7 +1056,10 @@ fn estimate(
                         Some((pos, as_borrowed_text(estimate(val, env, ctx, sites))))
                     })
                     .collect();
-                sites.push((callee.name.clone(), slots, e.span));
+                let in_graft = ctx.grafted_from.is_some_and(|from| e.span.start >= from);
+                if !in_graft {
+                    sites.push((callee.name.clone(), slots, e.span));
+                }
                 let ret = ctx
                     .untyped_idx
                     .get(&callee.name)
@@ -1166,7 +1185,12 @@ fn estimate(
             list_element_of(&bt).unwrap_or(Ty::Unknown)
         }
         ExprKind::Go(_) => Ty::Concrete(TypeRef::Builtin(TypeWord::Void)),
-        ExprKind::MutArg { .. } | ExprKind::ViewArg { .. } => Ty::Unknown,
+        // PLAN-1182: `.move t` / `t.view` name a local to hand over — the
+        // argument's type is that local's, so `xs.push(t.move)` offers a real
+        // element type instead of "unknown".
+        ExprKind::MutArg { name } | ExprKind::ViewArg { name } => {
+            env.0.get(&name.name).cloned().unwrap_or(Ty::Unknown)
+        }
         _ => Ty::Unknown,
     }
 }
