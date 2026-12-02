@@ -7381,3 +7381,16 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **先于本计划**：PLAN-1176 之前 003 在更早的视图绑定处即失败，这两道门从未被触达。`age_math` 在 AutoUI `crates/auto-ui-runtime/src/ui/` 中无任何接线（`grep age_math` 零命中）。
 - **owner**：① AutoUI prep 的 `math.round` 接线（待立项）；② AC 载荷帧的浮点载荷（与 `D-1173-03` 的 `Option<T>` 同属 native 值面扩展，待立项）。985 的 AC W2 003 行保留待交。
 - **关闭条件**：`math.round` 在 AC 包面可解析，且 `double`/`float` 绑定字段的 `oninput` lambda 可从窗口键入派发并读回换算结果；003 原页在 `--project` AC 入口 `exit=0`。
+
+## D-1181-01 — 直接 AC Linux 普通语言车道尚未适配 `closures_lower` 与 `sched-runtime` 臂（OPEN，2026-12-02 PLAN-1181 交付边界）
+
+- **现象**：PLAN-1181 在 `native/src/linux_lang.rs` 与 `no_std` Linux 运行时中交付了直接 AC 普通语言的通用臂与集合/动态值臂（覆盖 `01_controls` 与 `02_basics` 全部 21 条活跃直接 AC 检查），但 `closures_lower`（闭包车道）与 `sched-runtime`（调度器语言路由）仍仅实现 Windows COFF/Win32 腿。
+- **owner**：ACE Linux 后续语言批次（建议 Batch B `05_calls`+`06_functions`+`09_patterns` 与 `17_async` 独立批次，待立项）。
+- **关闭条件**：`closures_lower` 参数化 `MnOsTarget::LinuxGnu` 且 `sched-runtime` 具备 Linux 静态运行时，对应模块活跃直接 AC 检查在 Aunix 原生通过。
+
+## D-1181-02 — 固定组 `--prepare-only --debug-tools` 与默认档准备共用工具钉住目录导致哈希冲突及 `runtime-dev` 身份戳不符（OPEN，2026-12-02 PLAN-1181 merge 门观测）
+
+- **现象**：同一工作树先后执行默认档与 `--debug-tools` 档 `scripts/fixed-tests.py --prepare-only` 时，两档对 `mn-worker`/`prepare-av-providers` 等工具落入同一 `experimental/ace/target/test-groups/prepared/<key>/tools/<name>` 钉住目录，后一次准备覆盖副本而前一次收据仍保留旧哈希，导致 `verify_prepared` 报 `tool artifact missing or tampered`；此外 `--debug-tools` 档运行 `ace-native` 时，测试进程对 `ace_collections_runtime.lib` 报 `PREPARATION_REQUIRED: missing or stale runtime-dev runtime`（身份戳与测试进程计算值不符）。
+- **owner**：固定组准备基础设施（`scripts/test-governance/prepare_tools.py`、`collections_runtime.rs` 身份轴）。
+- **关闭条件**：默认档与 `--debug-tools` 档钉住目录按工具档隔离，且 `--debug-tools` 档生成的 `ace_collections_runtime.identity.json` 与测试进程一致，`cargo t ace-native --run-prepared <debug-manifest>` 零 `PREPARATION_REQUIRED`。
+
