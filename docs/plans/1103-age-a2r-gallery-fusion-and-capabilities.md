@@ -73,7 +73,10 @@ G04 2d/3d editor-projects 共 14 变体；证据见 §9。
 
 首个用例固定为 G05/2d `segment`（`g05-2d/generated/segment`，39 条原 passed oracle）。实现分四层：
 
-1. **A2R generated-world 模块**：复用 `bind_generated_world_with_locals` 的 checked Auto 包与
+1. **A2R generated-world 模块**：输入必须是 behavior assembly 产出的**组合源**（API provider units +
+   world），不是裸 `world.at`；2026-12-02 探针直接用裸文件已实测 `source.generated-tables: missing managed
+   table _ag_dimensions`（探针留档 `plan-artifacts/plan-1103/plan1103_world_probe.rs`）。复用
+   `bind_generated_world_with_locals` 的 checked Auto 包与
    `resolve_auto_package`/`typecheck_with`，由 `ace-a2x-rust` 发射 Rust cdylib；导出按 world 入口名
    索引的 `a2r.world.call.v1`/`a2r.world.read.N.v1`/`a2r.world.scalar.v1` 帧，帧形与
    `ac.generated-world/1` 的 `Frame`（call/call.int/call.float/read/scalar/transaction）一一对应。
