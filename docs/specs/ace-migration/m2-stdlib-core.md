@@ -192,3 +192,8 @@ merge 级门。
 - 普通 AV 单文件和工程源码的 `str/Str.parse_u64()` 借用文本，通过同一纯 Auto
   解析函数返回 Option。工程的解析器来源纳入编译身份和诊断坐标。显示接面见
   [AV 语言齐平](../auto-av/language-parity.md)。[PLAN-1122](../../plans/archive/1122-av-stdlib-wide-unsigned-conversion.md)。
+
+## PLAN-1186 · 公共流式摘要与校验（`std.digest` / `std.filedigest`）
+
+- 新增纯 Auto `std.digest`（`stdlib/ace/asm/digest.at`）：FIPS 180-4 SHA-256（一次性/增量，32 原始字节 + 64 位小写 hex）与 IEEE CRC-32（`0xEDB88320`，`0xCBF43926` for `"123456789"`）。与 `std.hash.codepoint_hash` / `std.bytes.byte_hash` 区分，未迁移的 MD5 / SHA-1 / SHA-512 / HMAC / BLAKE3 公共面保持原责任不变。
+- 新增 `std.filedigest`（`stdlib/ace/sys/filedigest.at`）：4 KiB 有界流式文件摘要与 `file_sha256` 兼容包装；`max_bytes > 1_048_576` 显式走 `transfer_begin`/`transfer_end`。完整合同见 [ace-digests-and-checksums](../stdlib/design/ace-digests-and-checksums.md)。

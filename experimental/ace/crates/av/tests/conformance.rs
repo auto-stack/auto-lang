@@ -458,3 +458,5 @@ mod ac_http_1180;
 mod httpclient_1184;
 #[path = "cases/fs_1185.rs"]
 mod fs_1185;
+#[path = "cases/digest_1186.rs"]
+mod digest_1186;

@@ -18,6 +18,7 @@ use std.file.write_bytes
 use std.file.delete
 use std.file.replace_atomic
 use std.bytes.decode_utf8
+use std.digest.crc32_verify
 use std.syscommon.min_i
 
 fn ZIP_MAX_ARCHIVE_BYTES() int {
@@ -150,119 +151,10 @@ fn make_ticks64() List<int> {
     return t
 }
 
-// ---- IEEE CRC-32 via 4-bit nibble XOR + 16-entry nibble table (16x4 shifts) -
-
-fn build_xor4_table(xt List<int>) int {
-    var a = 0
-    var ticks = List<int>.new()
-    let d1 = push_zeros(ticks, 16)
-    for ta in ticks {
-        var b = 0
-        for tb in ticks {
-            let x0 = (a % 2 != b % 2)
-            let x1 = ((a / 2) % 2 != (b / 2) % 2)
-            let x2 = ((a / 4) % 2 != (b / 4) % 2)
-            let x3 = ((a / 8) % 2 != (b / 8) % 2)
-            var v = 0
-            if (x0) { v = v + 1 }
-            if (x1) { v = v + 2 }
-            if (x2) { v = v + 4 }
-            if (x3) { v = v + 8 }
-            xt.push(v)
-            b = b + 1
-        }
-        a = a + 1
-    }
-    return 0
-}
-
-fn build_crc_tables16(xt List<int>, th List<int>, tl List<int>) int {
-    var i = 0
-    var ticks16 = List<int>.new()
-    let d16 = push_zeros(ticks16, 16)
-    for t0 in ticks16 {
-        var hi = 0
-        var lo = i
-        var t4 = List<int>.new()
-        t4.push(0); t4.push(0); t4.push(0); t4.push(0)
-        for ts in t4 {
-            let odd = lo % 2
-            lo = (lo / 2) + (hi % 2) * 32768
-            hi = hi / 2
-            if (odd == 1) {
-                let h0 = xt.get((hi % 16) * 16 + 8)
-                let h1 = xt.get(((hi / 16) % 16) * 16 + 11)
-                let h2 = xt.get(((hi / 256) % 16) * 16 + 13)
-                let h3 = xt.get((hi / 4096) * 16 + 14)
-                hi = ((h3 * 16 + h2) * 16 + h1) * 16 + h0
-                let l0 = xt.get((lo % 16) * 16 + 0)
-                let l1 = xt.get(((lo / 16) % 16) * 16 + 2)
-                let l2 = xt.get(((lo / 256) % 16) * 16 + 3)
-                let l3 = xt.get((lo / 4096) * 16 + 8)
-                lo = ((l3 * 16 + l2) * 16 + l1) * 16 + l0
-            }
-        }
-        th.push(hi)
-        tl.push(lo)
-        i = i + 1
-    }
-    return 0
-}
-
-// Process up to 64 bytes per call inside one `for` loop with zero helper calls (AV-step minimal).
-fn crc_update_range(data List<int>, lo int, hi int, xt List<int>, th List<int>, tl List<int>, st List<int>, ticks64 List<int>) int {
-    let seg = hi - lo
-    if (seg <= 0) {
-        return 0
-    }
-    if (seg <= 64) {
-        var pos = lo
-        var c_hi = st.get(0)
-        var c_lo = st.get(1)
-        for tx in ticks64 {
-            if (pos < hi) {
-                let byte_val = data.get(pos)
-                let idx0 = xt.get((c_lo % 16) * 16 + (byte_val % 16))
-                let s0_lo = (c_lo / 16) + (c_hi % 16) * 4096
-                let s0_hi = c_hi / 16
-                let t0_lo = tl.get(idx0)
-                let t0_hi = th.get(idx0)
-                c_lo = ((xt.get((s0_lo / 4096) * 16 + (t0_lo / 4096)) * 16 + xt.get(((s0_lo / 256) % 16) * 16 + ((t0_lo / 256) % 16))) * 16 + xt.get(((s0_lo / 16) % 16) * 16 + ((t0_lo / 16) % 16))) * 16 + xt.get((s0_lo % 16) * 16 + (t0_lo % 16))
-                c_hi = ((xt.get((s0_hi / 4096) * 16 + (t0_hi / 4096)) * 16 + xt.get(((s0_hi / 256) % 16) * 16 + ((t0_hi / 256) % 16))) * 16 + xt.get(((s0_hi / 16) % 16) * 16 + ((t0_hi / 16) % 16))) * 16 + xt.get((s0_hi % 16) * 16 + (t0_hi % 16))
-
-                let idx1 = xt.get((c_lo % 16) * 16 + (byte_val / 16))
-                let s1_lo = (c_lo / 16) + (c_hi % 16) * 4096
-                let s1_hi = c_hi / 16
-                let t1_lo = tl.get(idx1)
-                let t1_hi = th.get(idx1)
-                c_lo = ((xt.get((s1_lo / 4096) * 16 + (t1_lo / 4096)) * 16 + xt.get(((s1_lo / 256) % 16) * 16 + ((t1_lo / 256) % 16))) * 16 + xt.get(((s1_lo / 16) % 16) * 16 + ((t1_lo / 16) % 16))) * 16 + xt.get((s1_lo % 16) * 16 + (t1_lo % 16))
-                c_hi = ((xt.get((s1_hi / 4096) * 16 + (t1_hi / 4096)) * 16 + xt.get(((s1_hi / 256) % 16) * 16 + ((t1_hi / 256) % 16))) * 16 + xt.get(((s1_hi / 16) % 16) * 16 + ((t1_hi / 16) % 16))) * 16 + xt.get((s1_hi % 16) * 16 + (t1_hi % 16))
-                pos = pos + 1
-            }
-        }
-        st.set(0, c_hi)
-        st.set(1, c_lo)
-        return 0
-    }
-    let mid = lo + seg / 2
-    let d1 = crc_update_range(data, lo, mid, xt, th, tl, st, ticks64)
-    return crc_update_range(data, mid, hi, xt, th, tl, st, ticks64)
-}
+// ---- IEEE CRC-32 delegated to shared std.digest (PLAN-1186 T-03) ------------
 
 fn verify_crc32(data List<int>, want_hi int, want_lo int) bool {
-    var xt = List<int>.new()
-    let d1 = build_xor4_table(xt)
-    var th = List<int>.new()
-    var tl = List<int>.new()
-    let d2 = build_crc_tables16(xt, th, tl)
-    var st = List<int>.new()
-    st.push(65535)
-    st.push(65535)
-    var ticks64 = make_ticks64()
-    let d3 = crc_update_range(data, 0, data.len(), xt, th, tl, st, ticks64)
-    let got_hi = 65535 - st.get(0)
-    let got_lo = 65535 - st.get(1)
-    return got_hi == want_hi && got_lo == want_lo
+    return crc32_verify(data, want_hi, want_lo)
 }
 
 // ---- EOCD + Central Directory parsing --------------------------------------

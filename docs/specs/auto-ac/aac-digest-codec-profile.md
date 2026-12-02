@@ -265,3 +265,7 @@ schema 表的读取规则：`nodes { node TAG { … } }` 下每个 `node` 的第
   固定组用例：摘要向量、帧 55 组、manifest 12/13/7/10/11/14/15 + 编码器同键不同值 0、
   atom 准入 6 与合法近邻、schema 槽位→字段映射、内联节点重复 8、真实 HIR 双模式定点）。
 - V-05 的"全部覆盖腿"义务**不触发**（未新增公共 std 操作，见 §2）。
+
+## 11. PLAN-1186 共享摘要源增量（2026-12-03）
+
+- `experimental/ace/aac/support/digest.at` 移除重复的 SHA-256 常量与压缩轮实现，直接消费公共 `std.digest`（`stdlib/ace/asm/digest.at`）的一次性与增量 SHA-256 状态机；`sha256_hex`、`sha256_hex_bytes`、`sha256_hex_parts` 签名、输出及 BLAKE3/帧业务保持不变，改共享 `std.digest` 源即同步变更 AAC 闭包与摘要身份。

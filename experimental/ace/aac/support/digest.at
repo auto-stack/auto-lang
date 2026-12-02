@@ -33,6 +33,11 @@ use app.paged.paged_read_range
 use app.paged.paged_set
 use std.bytes.byte_of
 use std.bytes.utf8_len
+use std.digest.sha256_finalize_hex
+use std.digest.sha256_hex as std_sha256_hex
+use std.digest.sha256_hex_bytes as std_sha256_hex_bytes
+use std.digest.sha256_new
+use std.digest.sha256_update_str
 
 // ---------------------------------------------------------------------------
 // 32-bit word discipline
@@ -259,240 +264,27 @@ pub fn hex_bytes_paged(bs List<List<int>>) Str {
 }
 
 // ---------------------------------------------------------------------------
-// SHA-256 (FIPS 180-4). The round constants are the standard's table (the
-// same values the A2X product reference carries); the algorithm below is an
-// independent Auto implementation.
+// SHA-256 (FIPS 180-4) — delegated to shared std.digest (PLAN-1186 T-02)
 // ---------------------------------------------------------------------------
-
-fn sha_k(i int) i64 {
-    if (i == 0) { return 1116352408i64 }
-    if (i == 1) { return 1899447441i64 }
-    if (i == 2) { return 3049323471i64 }
-    if (i == 3) { return 3921009573i64 }
-    if (i == 4) { return 961987163i64 }
-    if (i == 5) { return 1508970993i64 }
-    if (i == 6) { return 2453635748i64 }
-    if (i == 7) { return 2870763221i64 }
-    if (i == 8) { return 3624381080i64 }
-    if (i == 9) { return 310598401i64 }
-    if (i == 10) { return 607225278i64 }
-    if (i == 11) { return 1426881987i64 }
-    if (i == 12) { return 1925078388i64 }
-    if (i == 13) { return 2162078206i64 }
-    if (i == 14) { return 2614888103i64 }
-    if (i == 15) { return 3248222580i64 }
-    if (i == 16) { return 3835390401i64 }
-    if (i == 17) { return 4022224774i64 }
-    if (i == 18) { return 264347078i64 }
-    if (i == 19) { return 604807628i64 }
-    if (i == 20) { return 770255983i64 }
-    if (i == 21) { return 1249150122i64 }
-    if (i == 22) { return 1555081692i64 }
-    if (i == 23) { return 1996064986i64 }
-    if (i == 24) { return 2554220882i64 }
-    if (i == 25) { return 2821834349i64 }
-    if (i == 26) { return 2952996808i64 }
-    if (i == 27) { return 3210313671i64 }
-    if (i == 28) { return 3336571891i64 }
-    if (i == 29) { return 3584528711i64 }
-    if (i == 30) { return 113926993i64 }
-    if (i == 31) { return 338241895i64 }
-    if (i == 32) { return 666307205i64 }
-    if (i == 33) { return 773529912i64 }
-    if (i == 34) { return 1294757372i64 }
-    if (i == 35) { return 1396182291i64 }
-    if (i == 36) { return 1695183700i64 }
-    if (i == 37) { return 1986661051i64 }
-    if (i == 38) { return 2177026350i64 }
-    if (i == 39) { return 2456956037i64 }
-    if (i == 40) { return 2730485921i64 }
-    if (i == 41) { return 2820302411i64 }
-    if (i == 42) { return 3259730800i64 }
-    if (i == 43) { return 3345764771i64 }
-    if (i == 44) { return 3516065817i64 }
-    if (i == 45) { return 3600352804i64 }
-    if (i == 46) { return 4094571909i64 }
-    if (i == 47) { return 275423344i64 }
-    if (i == 48) { return 430227734i64 }
-    if (i == 49) { return 506948616i64 }
-    if (i == 50) { return 659060556i64 }
-    if (i == 51) { return 883997877i64 }
-    if (i == 52) { return 958139571i64 }
-    if (i == 53) { return 1322822218i64 }
-    if (i == 54) { return 1537002063i64 }
-    if (i == 55) { return 1747873779i64 }
-    if (i == 56) { return 1955562222i64 }
-    if (i == 57) { return 2024104815i64 }
-    if (i == 58) { return 2227730452i64 }
-    if (i == 59) { return 2361852424i64 }
-    if (i == 60) { return 2428436474i64 }
-    if (i == 61) { return 2756734187i64 }
-    if (i == 62) { return 3204031479i64 }
-    return 3329325298i64
-}
-
-fn sha_iv(out List<int>) int {
-    out.push(sv(1779033703i64))
-    out.push(sv(3144134277i64))
-    out.push(sv(1013904242i64))
-    out.push(sv(2773480762i64))
-    out.push(sv(1359893119i64))
-    out.push(sv(2600822924i64))
-    out.push(sv(528734635i64))
-    out.push(sv(1541459225i64))
-    return 0
-}
-
-fn pad_to(xs List<int>, want int) int {
-    for (xs.len() % 64 != want) {
-        xs.push(0)
-    }
-    return 0
-}
-
-/// The bit-length field of the FIPS padding. Admission keeps every input far
-/// below 2^28 bytes, so the high four bytes of the u64 are constant zeros.
-fn push_be64_len(xs List<int>, v int) int {
-    xs.push(0)
-    xs.push(0)
-    xs.push(0)
-    xs.push(0)
-    xs.push((v / 16777216) % 256)
-    xs.push((v / 65536) % 256)
-    xs.push((v / 256) % 256)
-    xs.push(v % 256)
-    return 0
-}
-
-/// Pad the buffered tail and emit the hex digest of the running state.
-fn sha256_finish(st List<int>, tail List<int>, total int) Str {
-    tail.push(128)
-    pad_to(tail, 56)
-    push_be64_len(tail, total * 8)
-    var off = 0
-    let nblocks = tail.len() / 64
-    var blk = 0
-    for (blk < nblocks) {
-        sha256_block(st, tail, off)
-        off = off + 64
-        blk = blk + 1
-    }
-    return hex_words(st)
-}
-
-fn drop_head(xs List<int>, k int) int {
-    var i = 0
-    for (i < k) {
-        xs.remove(0)
-        i = i + 1
-    }
-    return 0
-}
-
-/// Consume every complete 64-byte block currently buffered.
-fn drain_full(st List<int>, tail List<int>) int {
-    for (tail.len() >= 64) {
-        sha256_block(st, tail, 0)
-        drop_head(tail, 64)
-    }
-    return 0
-}
 
 /// SHA-256 over one exact byte vector; lowercase hex.
 pub fn sha256_hex_bytes(bs List<int>) Str {
-    var st = List<int>.new()
-    sha_iv(st)
-    var tail = List<int>.new()
-    copy_list(bs, tail, 0)
-    let total = bs.len()
-    drain_full(st, tail)
-    return sha256_finish(st, tail, total)
+    return std_sha256_hex_bytes(bs)
 }
 
-/// Incremental SHA-256 over a sequence of parts: the same payload split at
-/// arbitrary boundaries must produce the one-shot digest. The tail buffer and
-/// block drain are the real incremental path, not a re-concatenation.
-///
-/// The parts list is CONSUMED (`remove(0)` moves each owned element out) —
-/// reading a list element as a value is a named lane rejection
-/// (`source.view-escape`), and a stream consumer owns its segments.
+/// Incremental SHA-256 over a sequence of parts: delegates to std.digest
+/// incremental state machine (`sha256_new` / `sha256_update_str` / `sha256_finalize_hex`).
 pub fn sha256_hex_parts(parts List<Str>) Str {
-    var st = List<int>.new()
-    sha_iv(st)
-    var tail = List<int>.new()
-    var total = 0
+    var st = sha256_new()
     for (parts.len() > 0) {
         let owned Str = parts.remove(0)
-        let bs = utf8_bytes(owned)
-        copy_list(bs, tail, 0)
-        total = total + bs.len()
-        drain_full(st, tail)
+        sha256_update_str(st, owned)
     }
-    return sha256_finish(st, tail, total)
+    return sha256_finalize_hex(st)
 }
 
 pub fn sha256_hex(data Str) Str {
-    return sha256_hex_bytes(utf8_bytes(data))
-}
-
-fn sha256_block(st List<int>, msg List<int>, off int) int {
-    var w = List<int>.new()
-    var k = 0
-    for (k < 16) {
-        let base = off + k * 4
-        let b0 = byte_at_or_zero(msg, base).to(i64)
-        let b1 = byte_at_or_zero(msg, base + 1).to(i64)
-        let b2 = byte_at_or_zero(msg, base + 2).to(i64)
-        let b3 = byte_at_or_zero(msg, base + 3).to(i64)
-        w.push(sv(b0 * 16777216i64 + b1 * 65536i64 + b2 * 256i64 + b3))
-        k = k + 1
-    }
-    var j = 0
-    for (j < 48) {
-        let idx = 16 + j
-        let x = uval(w.get(idx - 15))
-        let y = uval(w.get(idx - 2))
-        let s0 = xor3(rotr(x, 7), rotr(x, 18), x / 8i64)
-        let s1 = xor3(rotr(y, 17), rotr(y, 19), y / 1024i64)
-        let v = wrap32(wrap32(wrap32(uval(w.get(idx - 16)) + s0) + uval(w.get(idx - 7))) + s1)
-        w.push(sv(v))
-        j = j + 1
-    }
-    var a = uval(st.get(0))
-    var b = uval(st.get(1))
-    var c = uval(st.get(2))
-    var d = uval(st.get(3))
-    var e = uval(st.get(4))
-    var f = uval(st.get(5))
-    var g = uval(st.get(6))
-    var h = uval(st.get(7))
-    var r = 0
-    for (r < 64) {
-        let s1 = xor3(rotr(e, 6), rotr(e, 11), rotr(e, 25))
-        let ch = g ^ (e & (f ^ g))
-        let t1 = wrap32(wrap32(wrap32(wrap32(h + s1) + ch) + sha_k(r)) + uval(w.get(r)))
-        let s0 = xor3(rotr(a, 2), rotr(a, 13), rotr(a, 22))
-        let maj = xor3(a & b, a & c, b & c)
-        let t2 = wrap32(s0 + maj)
-        h = g
-        g = f
-        f = e
-        e = wrap32(d + t1)
-        d = c
-        c = b
-        b = a
-        a = wrap32(t1 + t2)
-        r = r + 1
-    }
-    st.set(0, sv(wrap32(uval(st.get(0)) + a)))
-    st.set(1, sv(wrap32(uval(st.get(1)) + b)))
-    st.set(2, sv(wrap32(uval(st.get(2)) + c)))
-    st.set(3, sv(wrap32(uval(st.get(3)) + d)))
-    st.set(4, sv(wrap32(uval(st.get(4)) + e)))
-    st.set(5, sv(wrap32(uval(st.get(5)) + f)))
-    st.set(6, sv(wrap32(uval(st.get(6)) + g)))
-    st.set(7, sv(wrap32(uval(st.get(7)) + h)))
-    return 0
+    return std_sha256_hex(data)
 }
 
 // ---------------------------------------------------------------------------
