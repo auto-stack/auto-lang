@@ -6,7 +6,7 @@ author: [ZCode]
 created_at: 2026-12-02
 updated_at: 2026-12-02
 plan_revision: 2
-current_step: 4
+current_step: 2
 total_steps: 10
 depends_on: [PLAN-984]
 supersedes_spec_components: [docs/specs/auto-ac/source-entry-unit.md]
