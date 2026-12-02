@@ -434,6 +434,11 @@ fn compile_grafted(
                     &src,
                     graft_stdlib_builder(&graft_stdlib_mapset(&graft_stdlib_list(src))),
                     !legacy.str_names.is_empty(),
+                    // PLAN-1182: the script dialect's text comparison lowers
+                    // to the stdlib `compare`, which the source never names.
+                    capabilities
+                        .iter()
+                        .any(|c| c == super::shell_ops::SCRIPT_DIALECT_CAPABILITY),
                 ),
             ),
         ),
@@ -1200,8 +1205,14 @@ pub fn graft_package_integer_parse(
     Ok(())
 }
 
-fn graft_stdlib_text(user_source: &str, mut src: String, legacy_text: bool) -> String {
+fn graft_stdlib_text(
+    user_source: &str,
+    mut src: String,
+    legacy_text: bool,
+    script_dialect: bool,
+) -> String {
     if legacy_text
+        || script_dialect
         || needs_text_predicates(user_source)
         || user_source.contains(".lines(")
         || [".find(", ".trim(", ".split(", ".substr(", ".replace("]

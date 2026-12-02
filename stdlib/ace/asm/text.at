@@ -30,6 +30,34 @@ pub fn equal(s Str, t Str) bool {
     return eq_at(s, t, 0)
 }
 
+// PLAN-1182: the lexicographic order of two texts by code point — -1, 0 or 1.
+// A prefix sorts before the text that continues it. Same source, every
+// backend (the shell dialect's `<`/`<=`/`>`/`>=` on text lower to this).
+pub fn compare(s Str, t Str) int {
+    return compare_at(s, t, 0)
+}
+
+fn compare_at(s Str, t Str, i int) int {
+    if (i == s.len() || i == t.len()) {
+        if (s.len() == t.len()) {
+            return 0
+        }
+        if (i == s.len()) {
+            return -1
+        }
+        return 1
+    }
+    let a = s.char_at(i).to_codepoint()
+    let b = t.char_at(i).to_codepoint()
+    if (a < b) {
+        return -1
+    }
+    if (a > b) {
+        return 1
+    }
+    return compare_at(s, t, i + 1)
+}
+
 fn eq_at(s Str, t Str, i int) bool {
     if (i == s.len()) {
         return true

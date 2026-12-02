@@ -264,6 +264,52 @@ fn p1182_str_replace_is_a_text_method() {
     assert_eq!(stdout_of(&report), "a_b_c\nx-y\n", "{:?}", report.outcome);
 }
 
+/// Texts compare lexicographically by code point in the script dialect: the
+/// empty text sorts first, a prefix before its extension, equal texts are
+/// neither `<` nor `>`, and the order is by code point (so an ASCII letter
+/// sorts before a non-ASCII one).
+#[test]
+fn p1182_texts_compare_lexicographically() {
+    let report = run(concat!(
+        "fn verdict(a, b) {\n",
+        "    if a < b { print(\"lt\") }\n",
+        "    if a <= b { print(\"le\") }\n",
+        "    if a > b { print(\"gt\") }\n",
+        "    if a >= b { print(\"ge\") }\n",
+        "    print(\"--\")\n",
+        "}\n",
+        "verdict(\"\", \"a\")\n",
+        "verdict(\"ab\", \"abc\")\n",
+        "verdict(\"same\", \"same\")\n",
+        "verdict(\"b\", \"a\")\n",
+        "verdict(\"z\", \"中\")\n",
+    ));
+    assert_eq!(
+        stdout_of(&report),
+        "lt\nle\n--\nlt\nle\n--\nle\nge\n--\ngt\nge\n--\nlt\nle\n--\n",
+        "{:?}",
+        report.outcome
+    );
+}
+
+/// Ordinary Auto keeps its numeric-only comparison: two texts are a named
+/// mismatch there.
+#[test]
+fn p1182_ordinary_auto_keeps_text_comparison_refused() {
+    use ace_core::source::adapter::compile_language_source;
+    let err = compile_language_source(
+        "fn main() { if \"a\" < \"b\" { print(1) } }\nmain()",
+        "p1182-cmp.at",
+        &[],
+    )
+    .err()
+    .unwrap_or_else(|| panic!("ordinary Auto must refuse text comparison"));
+    assert!(
+        err.iter().any(|d| d.code == "source.type-mismatch"),
+        "{err:?}"
+    );
+}
+
 /// One untyped parameter fed by a literal and by host text: borrowed and
 /// owned text both constrain it as text — the two call sites must not read
 /// as a conflict, whichever comes first.

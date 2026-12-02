@@ -23659,6 +23659,18 @@ impl<'a, 's> FnResolver<'a, 's> {
                     } else {
                         vt
                     };
+                    // PLAN-1182 (script dialect): `<`/`<=`/`>`/`>=` over two
+                    // texts is their lexicographic order — `compare(a, b)`
+                    // against zero, the same stdlib function on every
+                    // backend. Ordinary Auto keeps the numeric-only rule.
+                    let text_cmp = self.coll.script_dialect
+                        && l.vt.is_text()
+                        && r.vt.is_text()
+                        && matches!(op, BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge);
+                    if text_cmp {
+                        out[dest] = self.script_text_compare(op, l, r, span);
+                        continue;
+                    }
                     let vt = self.node_ty(span, vt);
                     out[dest] = ResolvedExpr {
                         span,
@@ -24034,6 +24046,74 @@ impl<'a, 's> FnResolver<'a, 's> {
             span,
             vt: result,
             kind: RExprKind::CallFn { fn_index, args },
+        }
+    }
+
+    /// PLAN-1182 (script dialect): `a < b` over text is
+    /// `__std_text_compare(a, b) < 0`. Both operands are handed over as
+    /// read-only views (owned text is copied into the view), exactly like
+    /// the other text stdlib calls.
+    fn script_text_compare(
+        &mut self,
+        op: BinOp,
+        l: ResolvedExpr,
+        r: ResolvedExpr,
+        span: Span,
+    ) -> ResolvedExpr {
+        let mangled = format!("{}compare", super::adapter::STDLIB_TEXT_MANGLE);
+        let Some(sig) = self.sigs.get(&mangled) else {
+            self.bind_err(
+                "source.undefined",
+                "the stdlib text method is not linked",
+                span,
+            );
+            return ResolvedExpr {
+                span,
+                vt: VT::Bool,
+                kind: RExprKind::BoolLit(false),
+            };
+        };
+        let fn_index = sig.index;
+        // The stdlib helpers take owned text; a borrowed text operand is
+        // copied into one (the same adaptation the text methods do).
+        let own_text = |value: ResolvedExpr| match value.vt {
+            VT::Str => Self::own_dynamic_text(value),
+            _ => Self::clone_text_element(value),
+        };
+        let order = ResolvedExpr {
+            span,
+            vt: VT::I32,
+            kind: RExprKind::CallFn {
+                fn_index,
+                args: vec![
+                    ResolvedArg {
+                        span: l.span,
+                        value: own_text(l),
+                        name: None,
+                        moved: false,
+                    },
+                    ResolvedArg {
+                        span: r.span,
+                        value: own_text(r),
+                        name: None,
+                        moved: false,
+                    },
+                ],
+            },
+        };
+        let zero = ResolvedExpr {
+            span,
+            vt: VT::I32,
+            kind: RExprKind::IntLit(0),
+        };
+        ResolvedExpr {
+            span,
+            vt: VT::Bool,
+            kind: RExprKind::Binary {
+                op,
+                lhs: Box::new(order),
+                rhs: Box::new(zero),
+            },
         }
     }
 
