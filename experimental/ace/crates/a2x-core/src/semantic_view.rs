@@ -298,6 +298,10 @@ pub struct SemanticView<'a> {
     /// lane of `AGE_GFX_SERVICE_OPS`). Pure constructors lower to record
     /// values; host-identity ops lower to host-table calls on A2R.
     resource_defs: Vec<(usize, String)>,
+    /// PLAN-1190 (W3 A2R): widget-host storage/clock intrinsics
+    /// (`auto.widget.storage.get.v1`, `auto.widget.storage.set.v1`,
+    /// `auto.widget.time.now-sec.v1`) lowered by A2R onto its module runtime.
+    widget_host_defs: Vec<(usize, String)>,
     /// PLAN-1107 T-02: py-lane encoding intrinsics present (def_index →
     /// symbol; `ace_core::py_ops::is_py_lane_intrinsic`: the 1026
     /// reconstruction pair and the PLAN-1129 bit-pattern readers). Admitted
@@ -382,8 +386,16 @@ impl<'a> SemanticView<'a> {
         let functions = collect_functions(module, None)?;
         let records = collect_records(module)?;
         let variants = collect_variants(module)?;
-        let (trace_defs, platform_defs, sched_defs, global_defs, gfx_defs, py_defs, resource_defs) =
-            collect_trace_defs(module, bundle, checked.py_ops().is_some(), age_package)?;
+        let (
+            trace_defs,
+            platform_defs,
+            sched_defs,
+            global_defs,
+            gfx_defs,
+            py_defs,
+            resource_defs,
+            widget_host_defs,
+        ) = collect_trace_defs(module, bundle, checked.py_ops().is_some(), age_package)?;
         let http_suspending = if age_package {
             checked_http_callers(module, &functions)?
         } else {
@@ -428,6 +440,7 @@ impl<'a> SemanticView<'a> {
             platform_defs,
             gfx_defs,
             resource_defs,
+            widget_host_defs,
             py_defs,
             global_defs,
             globals_plan,
@@ -514,8 +527,16 @@ impl<'a> SemanticView<'a> {
                 ),
             ));
         }
-        let (trace_defs, platform_defs, sched_defs, global_defs, gfx_defs, py_defs, resource_defs) =
-            collect_trace_defs(module, bundle, false, false)?;
+        let (
+            trace_defs,
+            platform_defs,
+            sched_defs,
+            global_defs,
+            gfx_defs,
+            py_defs,
+            resource_defs,
+            widget_host_defs,
+        ) = collect_trace_defs(module, bundle, false, false)?;
         // PLAN-902 T-03: the credential's OWN verified resource plan
         // serves the one admitted function (lookup-checked by body
         // index — a mismatched plan can never leak to another body).
@@ -554,6 +575,7 @@ impl<'a> SemanticView<'a> {
             platform_defs,
             gfx_defs,
             resource_defs,
+            widget_host_defs,
             py_defs,
             global_defs,
             globals_plan: None,
@@ -1024,6 +1046,14 @@ impl<'a> SemanticView<'a> {
             .collect()
     }
 
+    /// PLAN-1190 (W3 A2R): widget-host storage/clock intrinsic symbol, if any.
+    pub fn widget_host_symbol(&self, def_index: usize) -> Option<&str> {
+        self.widget_host_defs
+            .iter()
+            .find(|(d, _)| *d == def_index)
+            .map(|(_, s)| s.as_str())
+    }
+
     /// PLAN-1103: the checked AGE resource declaration for a symbol.
     pub fn age_resource_op(
         &self,
@@ -1386,6 +1416,8 @@ impl<'a> SemanticView<'a> {
                     // PLAN-1103: AGE resource/value constructors reach the
                     // target lane (pure record values or host-table calls).
                     || self.resource_symbol(target).is_some()
+                    // PLAN-1190 (W3 A2R): widget-host storage/clock intrinsics.
+                    || self.widget_host_symbol(target).is_some()
                     // PLAN-968: scheduler-surface intrinsics reach the
                     // targets' scheduler runtimes.
                     || self.sched_symbol(target).is_some()
@@ -1946,6 +1978,7 @@ fn collect_trace_defs(
         Vec<(usize, String)>,
         Vec<(usize, String)>,
         Vec<(usize, String)>,
+        Vec<(usize, String)>,
     ),
     A2xReject,
 > {
@@ -1967,6 +2000,8 @@ fn collect_trace_defs(
     // lane. The checked AGE port types are ordinary nominal records; these
     // defs carry the constructor/host-identity symbols the target lowers.
     let mut resource_defs = Vec::new();
+    // PLAN-1190 (W3 A2R): widget-host storage/clock intrinsics.
+    let mut widget_host_defs = Vec::new();
     // PLAN-981（D-981-MODULE-GLOBAL-A2R）：模块级 const/var 的访问器
     // intrinsic——收集为全局模型（是否放行由 facts plan 在场性决定，见
     // `SemanticView::new` 的 admission 检查）。
@@ -2090,6 +2125,16 @@ fn collect_trace_defs(
                 trace_defs.push((def_index, "hir.text.scan"));
                 continue;
             }
+            // PLAN-1190 (W3 A2R): widget-host storage and clock intrinsics.
+            if matches!(
+                symbol.as_str(),
+                "auto.widget.storage.get.v1"
+                    | "auto.widget.storage.set.v1"
+                    | "auto.widget.time.now-sec.v1"
+            ) {
+                widget_host_defs.push((def_index, symbol.clone()));
+                continue;
+            }
             let sym = match symbol.as_str() {
                 "hir.test.mark_a" => "hir.test.mark_a",
                 "hir.test.mark_b" => "hir.test.mark_b",
@@ -2117,6 +2162,7 @@ fn collect_trace_defs(
         gfx_defs,
         py_defs,
         resource_defs,
+        widget_host_defs,
     ))
 }
 

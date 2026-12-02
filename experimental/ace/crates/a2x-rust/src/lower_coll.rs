@@ -1275,15 +1275,54 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     // PLAN-1074: an owned-text target assigned a borrowed
                     // value needs the owned conversion (a `&str` cannot be
                     // stored in an `A2xStr` local).
-                    let v = if owned_place {
-                        let value_ty = self
-                            .view
-                            .resolve_use_ty(self.f.body.exprs[value.0 as usize].ty)?;
-                        if matches!(value_ty, Ty::Str) {
-                            RExpr::StrFn {
-                                func: "a2x_str_to_owned".into(),
-                                args: vec![v],
-                            }
+                    // PLAN-1190: bridge `List<Dyn>` <-> `List<Str>` when HIR
+                    // accepts a dynamic-text list assignment (e.g. package
+                    // empty-text-list locals assigned into `[]str` model cells).
+                    let value_ty = self
+                        .view
+                        .resolve_use_ty(self.f.body.exprs[value.0 as usize].ty)?;
+                    let v = if owned_place && matches!(value_ty, Ty::Str) {
+                        RExpr::StrFn {
+                            func: "a2x_str_to_owned".into(),
+                            args: vec![v],
+                        }
+                    } else if let (Some(Ty::List(dst_i)), Ty::List(src_i)) = (target_ty, value_ty) {
+                        let dst_elem = self.view.list_elem(dst_i);
+                        let src_elem = self.view.list_elem(src_i);
+                        if matches!(dst_elem, Ok(Ty::StrOwned))
+                            && matches!(src_elem, Ok(Ty::Dyn))
+                        {
+                            let tmp = format!("e{}_list_str", value.0);
+                            out.push(RStmt::CollLet {
+                                name: tmp.clone(),
+                                ty_str: "A2xList<A2xStr>".to_string(),
+                                mutable: false,
+                                init: self.wrap(
+                                    *value,
+                                    RExpr::Call {
+                                        func: "a2x_coll_list_dyn_to_str".to_string(),
+                                        args: vec![RExpr::RefMut { inner: Box::new(v) }],
+                                    },
+                                ),
+                            });
+                            RExpr::Local(tmp)
+                        } else if matches!(dst_elem, Ok(Ty::Dyn))
+                            && matches!(src_elem, Ok(Ty::StrOwned))
+                        {
+                            let tmp = format!("e{}_list_dyn", value.0);
+                            out.push(RStmt::CollLet {
+                                name: tmp.clone(),
+                                ty_str: "A2xList<A2xDyn>".to_string(),
+                                mutable: false,
+                                init: self.wrap(
+                                    *value,
+                                    RExpr::Call {
+                                        func: "a2x_coll_list_str_to_dyn".to_string(),
+                                        args: vec![RExpr::RefMut { inner: Box::new(v) }],
+                                    },
+                                ),
+                            });
+                            RExpr::Local(tmp)
                         } else {
                             v
                         }
@@ -3260,6 +3299,52 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 if let Some(sym) = self.view.gfx_symbol(target) {
                     let sym = sym.to_string();
                     return self.lower_age_call_coll(&sym, id, &eval_args, out);
+                }
+                if let Some(sym) = self.view.widget_host_symbol(target) {
+                    let sym = sym.to_string();
+                    match sym.as_str() {
+                        "auto.widget.storage.get.v1" => {
+                            if eval_args.len() != 1 {
+                                return Err(A2xReject::unsupported_expr(format!(
+                                    "`storage.get` expects 1 argument, got {}",
+                                    eval_args.len()
+                                )));
+                            }
+                            let key = self.operand_str_view(eval_args[0], out)?;
+                            let call = RExpr::Call {
+                                func: "a2x_widget_storage_get".to_string(),
+                                args: vec![key],
+                            };
+                            return self.coll_temp(id, "A2xStr".to_string(), call, out);
+                        }
+                        "auto.widget.storage.set.v1" => {
+                            if eval_args.len() != 2 {
+                                return Err(A2xReject::unsupported_expr(format!(
+                                    "`storage.set` expects 2 arguments, got {}",
+                                    eval_args.len()
+                                )));
+                            }
+                            let key = self.operand_str_view(eval_args[0], out)?;
+                            let val = self.operand_str_view(eval_args[1], out)?;
+                            let call = RExpr::Call {
+                                func: "a2x_widget_storage_set".to_string(),
+                                args: vec![key, val],
+                            };
+                            return self.coll_temp(id, "()".to_string(), call, out);
+                        }
+                        "auto.widget.time.now-sec.v1" => {
+                            let call = RExpr::Call {
+                                func: "a2x_widget_time_now_sec".to_string(),
+                                args: Vec::new(),
+                            };
+                            return self.coll_temp(id, "i32".to_string(), call, out);
+                        }
+                        other => {
+                            return Err(A2xReject::unsupported_expr(format!(
+                                "widget host intrinsic `{other}` is outside the A2R runtime surface"
+                            )));
+                        }
+                    }
                 }
                 let mut trace_name: Option<&'static str> = None;
                 let mut fn_call = false;

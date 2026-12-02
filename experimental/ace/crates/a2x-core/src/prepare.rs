@@ -761,6 +761,9 @@ fn ser_expr(
                 // of the checked body; their identity is the stable symbol
                 // (targets lower the OPERATION from the shared `py_ops` plan).
                 format!("py:{sym}")
+            } else if let Some(sym) = view.widget_host_symbol(target) {
+                // PLAN-1190 (W3 A2R): widget-host storage/clock intrinsics.
+                format!("widget_host:{sym}")
             } else {
                 return Err(A2xReject::unsupported_expr("call target not admitted"));
             };

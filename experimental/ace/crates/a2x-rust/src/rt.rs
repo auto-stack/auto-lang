@@ -3196,6 +3196,50 @@ pub fn a2x_age_host_f32(_token: i64, index: i32) -> f32 {
     f32::from_bits(unsafe { A2R_LAST_RESULTS[index as usize] })
 }
 
+// ---- PLAN-1190 widget-host storage & clock (A2R) ----
+static A2R_WIDGET_STORAGE: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::BTreeMap<String, String>>,
+> = std::sync::OnceLock::new();
+
+fn a2r_check_storage_key(key: &str) -> A2xResult<()> {
+    if key.is_empty() || key.len() > 256 || key.contains('\u{1f}') || key.contains('\u{1e}') {
+        return Err(AutoTrap::Foreign(-1103));
+    }
+    Ok(())
+}
+
+pub fn a2x_widget_storage_get(key: &str) -> A2xResult<A2xStr> {
+    a2r_check_storage_key(key)?;
+    let map = A2R_WIDGET_STORAGE.get_or_init(|| std::sync::Mutex::new(std::collections::BTreeMap::new()));
+    let value = map
+        .lock()
+        .map_err(|_| AutoTrap::Foreign(-1104))?
+        .get(key)
+        .cloned()
+        .unwrap_or_default();
+    a2x_str_clone(&value)
+}
+
+pub fn a2x_widget_storage_set(key: &str, value: &str) -> A2xResult<()> {
+    a2r_check_storage_key(key)?;
+    if value.len() > 65536 {
+        return Err(AutoTrap::Foreign(-1103));
+    }
+    let map = A2R_WIDGET_STORAGE.get_or_init(|| std::sync::Mutex::new(std::collections::BTreeMap::new()));
+    map.lock()
+        .map_err(|_| AutoTrap::Foreign(-1104))?
+        .insert(key.to_string(), value.to_string());
+    Ok(())
+}
+
+pub fn a2x_widget_time_now_sec() -> A2xResult<i32> {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    Ok(i32::try_from(secs.min(i32::MAX as u64)).unwrap_or(i32::MAX))
+}
+
 "##
     .to_string()
 }

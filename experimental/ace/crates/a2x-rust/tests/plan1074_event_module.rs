@@ -196,3 +196,90 @@ fn plan1074_event_module_str_bool_cells() {
     }
     eprintln!("module dir: {}", dir.display());
 }
+
+/// PLAN-1190 (W3 A2R, 012-clock): `storage.get` / `storage.set` and a
+/// package empty-text-list local assigned into a `[]str` model field assemble
+/// cleanly onto the A2R module runtime without `a2x.unsupported-expr`.
+#[test]
+fn plan1190_storage_and_dyn_text_list_assemble_on_a2r() {
+    const SRC: &str = r#"
+widget ClockProbe {
+    msg { Save, Load }
+    model {
+        var alarm str = ""
+        var rows []str = []
+    }
+    view { text "probe" {} }
+    on {
+        .Save -> {
+            storage.set("clock.alarms.0", "07:30")
+            var next []str = []
+            next.push("Beijing")
+            .rows = next
+        }
+        .Load -> {
+            .alarm = storage.get("clock.alarms.0")
+        }
+    }
+}
+"#;
+    let units = vec![ace_core::source::packages::PackageModuleInput {
+        package: "app".into(),
+        version: "1.0.0".into(),
+        id: "app".into(),
+        source: SRC.into(),
+        provider: None,
+    }];
+    let caps = vec![
+        "ac.runtime.text.v1".to_string(),
+        "json.value/1".to_string(),
+        ace_core::source::packages::PACKAGES_CAPABILITY.to_string(),
+    ];
+    let mut checked = ace_core::source::age_package::compile_age_package_event_program(
+        &units,
+        "app::app",
+        LegacyWidgetAlias::Accept,
+        &caps,
+        None,
+        true,
+    )
+    .expect("clock probe compiles");
+    let mut plan = checked
+        .checked
+        .module_globals()
+        .cloned()
+        .unwrap_or_default();
+    for (index, symbol) in checked.cell_names.iter().enumerate() {
+        if !plan.facts.iter().any(|f| &f.symbol == symbol) {
+            plan.facts.push(ace_core::verify::GlobalFact {
+                symbol: symbol.clone(),
+                name: checked
+                    .fields
+                    .get(index)
+                    .map(|f| f.0.clone())
+                    .unwrap_or_else(|| symbol.clone()),
+                mutable: true,
+            });
+        }
+    }
+    checked.checked.set_module_globals(plan);
+    let program = ace_core::source::age_component::ComponentEventProgram {
+        checked: checked.checked,
+        fields: checked.fields,
+        handlers: checked.handlers,
+        text_def_ids: checked.text_def_ids,
+        scene_values: checked.scene_values,
+        init_def_id: "d___age_ev_init".to_string(),
+        seed_def_id: "d___age_ev_seed".to_string(),
+        cell_names: checked.cell_names,
+        text_leaf_count: checked.text_leaf_count,
+        list_fields: checked.list_fields,
+        absent_handlers: checked.absent_handlers,
+        hir_profile: checked.hir_profile,
+    };
+    let emitted = assemble_event_program_module(&program, "s1190", "s1190")
+        .expect("storage and dyn-text list lower on A2R");
+    assert!(emitted.lib_rs.contains("a2x_widget_storage_get("));
+    assert!(emitted.lib_rs.contains("a2x_widget_storage_set("));
+    assert!(emitted.lib_rs.contains("a2x_coll_list_dyn_to_str("));
+}

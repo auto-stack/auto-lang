@@ -1585,6 +1585,74 @@ pub fn a2x_coll_list_free<E: A2xCollElem>(l: &mut A2xList<E>) {
     coll_alloc_release(bytes);
 }
 
+/// PLAN-1190: coerce an `A2xList<A2xDyn>` into `A2xList<A2xStr>`, freeing the
+/// source list idempotently on both success and failure (safe with generated
+/// `Err` unwind frees).
+pub fn a2x_coll_list_dyn_to_str(src: &mut A2xList<A2xDyn>) -> A2xResult<A2xList<A2xStr>> {
+    let mut dst = match a2x_coll_list_new::<A2xStr>() {
+        Ok(v) => v,
+        Err(e) => {
+            a2x_coll_list_free(src);
+            return Err(e);
+        }
+    };
+    let n = src.buf.len();
+    for i in 0..n {
+        let item = match &src.buf[i] {
+            A2xDyn::Str(s) => a2x_str_clone(s.as_str()),
+            _ => Err(AutoTrap::InvalidScalar),
+        };
+        match item {
+            Ok(s) => {
+                if let Err(e) = a2x_coll_list_push(&mut dst, s) {
+                    a2x_coll_list_free(&mut dst);
+                    a2x_coll_list_free(src);
+                    return Err(e);
+                }
+            }
+            Err(e) => {
+                a2x_coll_list_free(&mut dst);
+                a2x_coll_list_free(src);
+                return Err(e);
+            }
+        }
+    }
+    a2x_coll_list_free(src);
+    Ok(dst)
+}
+
+/// PLAN-1190: box an `A2xList<A2xStr>` into `A2xList<A2xDyn>`, freeing the
+/// source list idempotently on both success and failure.
+pub fn a2x_coll_list_str_to_dyn(src: &mut A2xList<A2xStr>) -> A2xResult<A2xList<A2xDyn>> {
+    let mut dst = match a2x_coll_list_new::<A2xDyn>() {
+        Ok(v) => v,
+        Err(e) => {
+            a2x_coll_list_free(src);
+            return Err(e);
+        }
+    };
+    let n = src.buf.len();
+    for i in 0..n {
+        let item = a2x_str_clone(src.buf[i].as_str()).map(A2xDyn::Str);
+        match item {
+            Ok(d) => {
+                if let Err(e) = a2x_coll_list_push(&mut dst, d) {
+                    a2x_coll_list_free(&mut dst);
+                    a2x_coll_list_free(src);
+                    return Err(e);
+                }
+            }
+            Err(e) => {
+                a2x_coll_list_free(&mut dst);
+                a2x_coll_list_free(src);
+                return Err(e);
+            }
+        }
+    }
+    a2x_coll_list_free(src);
+    Ok(dst)
+}
+
 pub fn a2x_coll_list_clone<E: A2xCollElem>(src: &A2xList<E>) -> A2xResult<A2xList<E>> {
     let mut out = a2x_coll_list_new::<E>()?;
     for elem in src.buf.iter() {

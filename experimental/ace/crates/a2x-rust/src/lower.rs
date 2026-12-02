@@ -2063,6 +2063,11 @@ impl<'v, 'a> FnLowering<'v, 'a> {
                     let (expr, ty) = self.lower_age_resource_call(&sym, eval_args, out)?;
                     return Ok((expr, ty));
                 }
+                // PLAN-1190 (W3 A2R): widget-host storage and clock intrinsics.
+                if let Some(sym) = self.view.widget_host_symbol(target_id) {
+                    let sym = sym.to_string();
+                    return self.lower_widget_host_call(&sym, eval_args, out);
+                }
                 // Internal function/method or fragment external.
                 let (rust_name, target_params, result_ty) =
                     if let Some(t) = self.view.fn_by_def(target_id) {
@@ -2819,6 +2824,64 @@ impl<'v, 'a> FnLowering<'v, 'a> {
             }
         }
         Ok((RExpr::PlainCall { func, args }, Ty::I32))
+    }
+
+    /// PLAN-1190 (W3 A2R): lower `storage.get` / `storage.set` / `Time.now_sec`
+    /// onto the module's widget-host runtime helpers.
+    fn lower_widget_host_call(
+        &mut self,
+        symbol: &str,
+        eval_args: &[hir::ExprId],
+        out: &mut Vec<RStmt>,
+    ) -> Result<(RExpr, Ty), A2xReject> {
+        match symbol {
+            "auto.widget.storage.get.v1" => {
+                if eval_args.len() != 1 {
+                    return Err(A2xReject::unsupported_expr(format!(
+                        "`storage.get` expects 1 argument, got {}",
+                        eval_args.len()
+                    )));
+                }
+                let (k, kt) = self.lower_view_value(eval_args[0], out)?;
+                let key = self.as_str_form(k, kt);
+                Ok((
+                    RExpr::Call {
+                        func: "a2x_widget_storage_get".to_string(),
+                        args: vec![key],
+                    },
+                    Ty::StrOwned,
+                ))
+            }
+            "auto.widget.storage.set.v1" => {
+                if eval_args.len() != 2 {
+                    return Err(A2xReject::unsupported_expr(format!(
+                        "`storage.set` expects 2 arguments, got {}",
+                        eval_args.len()
+                    )));
+                }
+                let (k, kt) = self.lower_view_value(eval_args[0], out)?;
+                let key = self.as_str_form(k, kt);
+                let (v, vt) = self.lower_view_value(eval_args[1], out)?;
+                let val = self.as_str_form(v, vt);
+                Ok((
+                    RExpr::Call {
+                        func: "a2x_widget_storage_set".to_string(),
+                        args: vec![key, val],
+                    },
+                    Ty::Unit,
+                ))
+            }
+            "auto.widget.time.now-sec.v1" => Ok((
+                RExpr::Call {
+                    func: "a2x_widget_time_now_sec".to_string(),
+                    args: Vec::new(),
+                },
+                Ty::I32,
+            )),
+            other => Err(A2xReject::unsupported_expr(format!(
+                "widget host intrinsic `{other}` is outside the A2R runtime surface"
+            ))),
+        }
     }
 
     fn lower_pure(
