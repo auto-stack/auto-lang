@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1183
-status: drafting
+status: execution_done
 feature_name: APE 首期与 AutoEdit 语言高亮包
 author: [Codex]
 created_at: 2026-12-02
 updated_at: 2026-12-02
 plan_revision: 1
-current_step: 0
+current_step: 6
 total_steps: 8
 supersedes_spec_components: []
 new_spec_components: [docs/specs/ace-migration/ape-host.md]
@@ -41,13 +41,14 @@ Auto 静态声明、Atom 数据、Rust 宿主管理、ACE 包前门与 AV/ABC、
 | auto-edit `b19029736` | [产品入口](../../../auto-edit/specs/auto-edit/src/front/app.at)读 `.store.lang_active`；[SyncByteMeta](../../../auto-edit/specs/auto-edit/src/front/editor_store.at)普通页取 auto，大文件取 plain。需要补后缀匹配及文档身份绑定。[产品运行配置](../../../auto-edit/specs/auto-edit/pac.at)与[真窗测试](../../../auto-edit/specs/auto-edit/tests/desktop_mcp.py)是消费入口。041 demo 可辅助定位。 |
 | 历史约束 | [供⑭ §9](../../../auto-edit/docs/upstream/2026-09-m4-perf-unblock-supply.md)提出按需下载、签名和离线回退，本计划交付本地生命周期。远程分发和体积目标继续由其原里程碑跟踪。 |
 
-用户本轮授权架构文档与首期建计划，并指定 A→B 顺序。实施待确认。预计使用 `D:/autostack/.wt/lang-1183/{auto-lang,auto-ui,auto-edit}` 各仓独立 worktree、分支 `plan-1183-dev`，按仓基线补齐实际必需的同组依赖。开工登记 `D:/autostack/plan-artifacts/plan-1183/`。主检出只维护计划簿记。
+用户授权架构文档与首期建计划，并指定 A→B 顺序。2026-12-02 已确认实施。预计使用 `D:/autostack/.wt/lang-1183/{auto-lang,auto-ui,auto-edit}` 各仓独立 worktree、分支 `plan-1183-dev`，按仓基线补齐实际必需的同组依赖。开工登记 `D:/autostack/plan-artifacts/plan-1183/`。主检出只维护计划簿记。
 
 ## 5. 详细设计
 
 - **包与选择。** 本地安装命令或产品管理动作使用同一个 APE Host 实例，可以安装、更新、回滚、卸载并读回当前版本。T-01 固定最短真实调用路径。安装校验并建立持久索引；随后的启动计量从索引存在且载荷缓存冷态开始。插件 TOML 资源独立交付，在 APE 路由上消除对应静态预热；其它语言维持基线行为。
 - **连续性。** 以文档实例、修订号和单调递增插件代次判断结果可见性。候选版本先校验及试运行，再原子发布。成功更新后保留一个可回滚内容版本。禁用或删除撤销路由，最后一个请求结束后回收，取消、关闭、重复卸载均可观察。首期回滚无需迁移插件自有状态。
 - **B 阶段。** 同一 Auto 函数分别打包为仅源码、仅 ABC 的两个发行输入。前者经普通包前门，后者由字节闭包装载，两者共用导出类型、许可、预算、返回值验证和绘制。测试独立运行，隔离编译缓存，输出 token 用手写预期逐项比较。
+- **首期代码 ABI。** 普通单模块 Auto 包前门 → closures MIR → ABC。固定 `main(input str) []int`，每三个整数依次表示起始字节、半开结束字节和类别。AV 的 `av.text-entry.i32-list/1` 明确放行该形状，宿主接收值时先离开 guest arena，再校验 token。代码装配拒 Host/free imports、模块全局与 init；当前预算为源码 32 KiB、ABC 256 KiB、250000 步、32 帧、1 MiB slot、50ms。原生资源路径默认保留，代码验证时为 `auto-ape` 启用 `av`，为产品工具启用 `ape-av`。
 - **执行入口。** 首个就绪任务 T-01。分别确认产品实际链接的 AutoUI 与 ACE 版本、控件绘制路径及可观测的 token/安装操作，确认普通和大文件的分流。B 阶段的 ABI 预研归 T-05，依赖 A 已验收。若现有导出无法传递文本和批量区间，记录最小 ABI 差额与影响，先在本契约内补齐；涉及新平台或降低验收时再提修订。
 
 ### 规范增量
@@ -91,18 +92,24 @@ Auto 静态声明、Atom 数据、Rust 宿主管理、ACE 包前门与 AV/ABC、
 
 实施前在支持原生 TODO 的执行环境登记以下 ID；同组 worktree 连续交接。
 
-- [ ] T-01 固定真实宿主与基线
+- [x] T-01 固定真实宿主与基线
   - work；核 §4 的 SyncByteMeta → code_editor → 可编辑渲染链、包依赖与产品管理入口；以最小规则集固定可限制工作量的资源格式、包体/规则数/token 数上限和边界±1 的拒绝预期，记录未装状态的真窗样本及现有测试命令。对应 AC-01/02。
-- [ ] T-02 实现清单、索引和本地安装
+  - [✅ 已完成] Windows dev: `cargo build -p auto-ui-tools --bin auto-ui-tool`（267 s，exit 0），显式绑定新工具后由 `auto run -r vm` 启动独立产品；`baseline-window.json` 返回 baseline.toml 两处按钮，隔离会话落盘同文件（真窗探针 exit 0，外层 9.546 s）。绘制采用可编辑 run 的颜色叠加，避免重建 ViEditor。资源 v1 为 UTF-8 全词字面量，规则 64 项、规则载荷 8192 B、文档 128 KiB、输出 4096 token。管理入口为 `auto-ape` 命令与同一目录的持久索引，运行时后台读取；测试通过 `AUTO_APE_ROOT` 绑定隔离目录。
+- [x] T-02 实现清单、索引和本地安装
   - work，依赖 T-01；新增 APE 宿主模块与 Auto→Atom 静态投影，登记资源/源码/ABC 互斥载荷，落实 V-01。对应 AC-01/06。
-- [ ] T-03 接入原生编辑区的 TOML 资源包
+  - [✅ 已完成] `cargo t auto-ape` 4/4，通过清单与摘要拒绝、规则与 token 门、元数据独立发现、原子发布/回滚/卸载。发现与准备 11.484 s，执行外层 3.970 s；首轮 3/3 及最终 4/4 证据在计划留存区。
+- [x] T-03 接入原生编辑区的 TOML 资源包
   - work，依赖 T-02；产品后缀选择、单次激活、独立语法资源及缓存所有权，真窗执行 V-02。对应 AC-02。
-- [ ] T-04 交付资源包更新、回滚和卸载
+  - [✅ 已完成] 独立 AutoEdit 真窗，冷启动 3.040 s 载荷读取 0；50 MiB 以上 TOML 触发 plain（3.072 s，零载荷读取）；两份普通 TOML 的首/复用共 1 次读取与激活（用例全程见收据）。负例首跑发现大文件初帧抢跑，经 loaded 判定后修复。
+- [x] T-04 交付资源包更新、回滚和卸载
   - work，依赖 T-03；用真实管理入口驱动 V-03–05，包括重启、在途旧结果、脏页和最终释放。V-01–05 逐项绿后关闭 A 阶段。对应 AC-03/04。
-- [ ] T-05 贯通同一扩展点的 Auto 与 ABC
+  - [✅ 已完成] 真窗更新保持正文、修订和 10 字符选区，撤销恢复字节；坏更新保持 v2。重启选择 v2，主动回滚发布 generation 3，卸载 generation 4 活动资源归零，重复卸载幂等，卸载后输入正常。过期工作结果单测 1/1，版本事务固定组 4/4。A 阶段冻结提交 auto-lang 33ec4f52c7 / auto-ui f2f241bd / auto-edit f7d3227。证据 `D:/autostack/plan-artifacts/plan-1183/staged-window-v4.log` SHA256 `7fcd399a7dcc26edcd9247e4c9b2c00c9b6c82aefae138d5b969232649f9051a`。
+- [x] T-05 贯通同一扩展点的 Auto 与 ABC
   - work，依赖 T-04；先用最小导出贯通输入、返回及无源码装载，固定实际 ABI、预算值和诊断，然后包装同一实现的两种发行输入。对应 AC-05/06。
-- [ ] T-06 完成代码路径及权限负控
+  - [✅ 已完成] 先施行 T-04 资源门，再用普通包编译、ABC 准入与带燃料的 AV 在同一真窗路径运行。UTF-8 的 true 为 [5,9)，前插空格后为 [6,10)，改源码类别后两路都更新为 keyword，空文档为零 token。ABC 发行目录仅含清单与 ABC，真窗 frontend compile=0，代码调用实际执行。
+- [x] T-06 完成代码路径及权限负控
   - work，依赖 T-05；在产品内运行 V-06/07，记录独立金样、调用计数、预算拒绝和 A 阶段回归，提交各仓 revision 给复审。对应 AC-05/06。
+  - [✅ 已完成] 真窗 V-06/07 两条路径的越界 token、AV 超预算和后续正常输入均通过。代码准入测试拒 Host 导入及截断 ABC，原 p982_text_entry_exec 6/6。带 AV 的构建重跑资源 V-02–05，另以实际 worker 的双排队请求和迟到结果补足负控。
 - [ ] T-07 独立复审
   - review；按 §6 逐项审查冻结提交、负控和规范增量，记录遗漏及裁定。对应 AC-07。
 - [ ] T-08 合入、沉淀与清理
@@ -110,8 +117,37 @@ Auto 静态声明、Atom 数据、Rust 宿主管理、ACE 包前门与 AV/ABC、
 
 ## 9. 复审记录
 
+用户于 2026-12-02 授权执行 r1，继续按照 A → B。组内 auto-lang、auto-ui、auto-edit 使用 plan-1183-dev。执行基面分别为 354f46b9ed、e9d4212a3、b19029736；额外用同组 auto-down、auto-man、auto-web 作只读构建输入。留存区已登记。
+
 stage: new · PLAN-1183 r1 · outcome: pass（草案交接）· next: work（实施确认后从 T-01 开始）。T-01–08、AC-01–08 均为新增。尚无实施或独立复审结果。
+
+### Work 交接
+
+stage: work · PLAN-1183 r1 · outcome: pass · next: review（T-07）。执行 T-01–06 已闭合，T-07/08 保持待办。Windows 不运行 Linux/WSL，固定并集留待最终 gate。
+
+实现树组 `D:/autostack/.wt/lang-1183/`，分支均为 `plan-1183-dev`。基面 → 冻结提交为 auto-lang `354f46b9ed → 2c07a50d18`，auto-ui `e9d4212a3 → ce164daa`，auto-edit `b19029736 → cb1a727`。只读依赖为 auto-down `456c86ac`、auto-man `c4f48428`、auto-web `5d97406`。auto-man 的构建锁表归一记录在留存区，依赖检出已恢复锁表干净。显式准备 `cargo build -p auto --no-default-features`（280 s）、`cargo build -p auto-ui-tools --bin auto-ui-tool --features ape-av`（最终增量 89 s）及 `cargo build -p auto-ape --features av`，应用探针消费这些版本的 dev 二进制。
+
+| 最终验证范围 | 结果 | 准备/发现 | 执行/清理 | 总时间 |
+|---|---|---|---|---|
+| `cargo t auto-ape` | 4/4，排除 0 | 发现与准备 2.851 s | 执行含回收 1.063 s | 3.914 s |
+| `cargo t ace-ape` | 6/6，排除 0 | 发现与准备 1.771 s | 执行含回收 1.042 s | 2.812 s |
+| `cargo test -p auto-ui-runtime --lib ui::code_editor::core::ape::tests` | 2/2，过滤 2678 | 32.110 s，未独立计发现 | 0.020 s，两案在下面单独计时 | 32.13 s（准备和执行合计） |
+| `cargo test -p auto-lang-ace-host --test p982_text_entry_exec` | 6/6，排除 0 | 161 s，未独立计发现 | 0.050 s，未独立计清理 | 161.05 s（准备和执行合计） |
+
+新增单测逐案（dev/test，含用例工作）：路径/摘要/坏更新保旧 0.057 s，规则与结果边界 0.064 s，Host 导入与截断 ABC 0.079 s，启动只读已提交元数据 0.080 s，回滚与过期写者拒绝 0.089 s，文本列表 ABI 必须显式启用 0.099 s；并发排队只装一个提供者 0.087 s，迟到/退休结果 0.075 s。均 ≤10 s。
+
+真窗用 `specs/auto-edit/tests/ape_highlight.py` 的独立子命令。以下单位为秒，子命令记录自身准备、执行或清理，所有阶段均 exit 0。
+
+- 资源阶段：prepare 0.085、launch 3.846、plain 2.613、activate 4.421、update 0.717、stop 0.208、launch 2.865、rollback 0.345、uninstall 0.231、stop 0.190。
+- 源码阶段：prepare-code 0.241、launch 2.694、code 3.851、code-negative 4.029、stop 0.209。
+- ABC 阶段：prepare-code 0.231、launch 2.963、code 3.603、code-negative 4.172、stop 0.187。
+
+- `D:/autostack/plan-artifacts/plan-1183/final-resource.log` SHA-256 `c790e22f7647a89f44021e21132d8ad4f4987a0adec3ed69c5d0768965bc727e`。
+- `D:/autostack/plan-artifacts/plan-1183/final-source.log` SHA-256 `3165c7f7633be4f8d47955700c9e3526d62a7061ad91fe022a03008a2b5e9802`。
+- `D:/autostack/plan-artifacts/plan-1183/final-abc.log` SHA-256 `1770e2a680439f49d2d04da759fd401f56a76b73d0630a88186a8f52ae5a37ca`。
+
+保留首次红证据。资源阶段首跑发现 plain 大文件被首帧提前激活，加入 loaded 判定后真窗重放通过。撤销探针改用真实按键入口，替换不加入撤销的旧 IME 注入后重放通过。ACE 首次拒绝旧文本入口的列表结果，新增显式 ABI；负控初次用了解码占位 owner，后用宿主 owner 重放得到 `mir.entry-sig`。编译日志有基线 warning，续审核对改动范围。
 
 ## 10. 待澄清事项
 
-首期采用本地受信任包、Windows 原生产品和 TOML 样本。T-01 负责固定实际可编辑绘制入口与管理动作，T-05 负责根据 AV 支持面固定最小 ABI 与预算实值。两者的完成证据随实施记录。
+首期采用本地受信任包、Windows 原生产品和 TOML 样本。可编辑绘制入口、管理动作、最小 ABI 与预算实值均已记录。当前交接无待决事项。

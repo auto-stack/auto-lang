@@ -393,6 +393,10 @@ T-05、T-06 余项、T-07 性能部分、T-08 独立复审、T-09 固定组门�
 沉淀与交接。**AC-06 未达**（9/36），其余 27 例逐项依赖§10 的裁定 1–9。
 
 ## 9. 复审记录
+stage: work | PLAN-1182 | r2 | 2026-12-02 | outcome: **waiting**（裁定已落账，逐项实施中） | worktree: auto-lang @plan-1182-dev（`6f7093794` 起）| 本轮完成：**裁定 8 文本字典序比较**（`6f7093794`，标准库新增 `compare(s,t)` 纯 Auto 单源＋方言下 `<`/`<=`/`>`/`>=` 降级为 `compare(a,b)` 与 0 比较；用例覆盖空串/前缀/相等/反序/Unicode 与普通 Auto 仍拒绝；25/25）| **裁定 2 复核结论**：`cleanup` 两引擎退出码相同、内容相同，仅宿主管道输出与 `print` 的交错顺序不同；`finish-worktree` 默认引擎在首条 `git add -A` 失败（128）后即退出 1，而 `av` 继续跑完全部三步、退出 0——按 084 合同 `av` 的"命令已启动并返回非零则继续、状态可读"是合同要求的行为，两例均登记为**具名差异**（触发条件：管道失败/输出交错；独立预期：退出码、内容、后续语句是否执行逐项在案）| 未完成：裁定 6 元组迭代（需新增 AST 变体，改动面已评估）、裁定 3 `Option<T>`、裁定 9 三例复核、裁定 1/4/7 迁移版、Dyn 形参逐例、T-03 性能取证、T-08..T-10 | next: work（裁定 6/3/9）→ review → merge
+
+stage: work | PLAN-1182 | r2 | 2026-12-02 | outcome: **waiting**（同上一条，补固定组门收据） | gate: 9 组 @ `d7f5d81ef`；入口矩阵/语法差分/动态域/控制效果五组与 `ace-syntax` PASS；其余三组的红全部落在已登记集合内（core 基线 5、C 提供者 8、导入夹具 5、AGE 基线 3、Python 车道 7、969 console 1），`sys973_v03_process_spawn_capture_timeout_exit` 隔离复放 2/2 通过＝满载抖动 | 结论：本计划的共享前端改动**未引入新的固定组红**；AC-06（36 例全一致）仍未达 | next: user（§10 裁定 1–9）→ work
+
 
 stage: work | PLAN-1182 | r2 | 2026-12-02 | outcome: **waiting**（未完成：矩阵 9/36；余 27 例依赖用户裁定） | worktree: auto-lang `D:/autostack/.wt/lang-1182/auto-lang`@plan-1182-dev @ `d7f5d81ef`（clean，自 984 检查点 `0660ba2037` 起 12 个提交）；auto-shell `.wt/lang-1182/auto-shell`@plan-1182-dev @ `91459b5`（clean）；依赖兄弟 auto-ai@2f60fb8 detached | scope: `D:/autostack/plan-artifacts/plan-1182/`（owner=本计划；矩阵 JSON 七轮、chains/ 三条链路与墙钟基线、probe/、gen_examples_av.py、各批回归与门日志） | task_ids: T-01、T-02 完成；T-03/T-04/T-06/T-07 进行中 | evidence: §5 各任务行、§8 前"执行进展" | dependency_revisions: 984 语言检查点 `0660ba2037` 已承接 | blockers: §10 裁定 1–9 | next: user（裁定）→ work（T-03 决定件→T-04/05/06 余项→T-07）→ review → merge
 
@@ -403,7 +407,7 @@ stage: work | PLAN-1182 | r2 | 2026-12-02 | outcome: **waiting**（未完成：�
 | 语言树 `cargo nextest run -p auto-lang-ace-host --test p1182_shell_language`（新，逐批扩到 23 例） | 23/23 PASS，每例 0.05–0.3s | 冷 1m50s，其后增量 0.3–1m | ≤0.6s |
 | 语言树 `cargo nextest run -p auto-lang-ace-host --lib --tests`（每批后） | 160/161；1 红＝`p969_t02_console_lane_grants_and_capture`（主检出同红的既有基线红，失败原文："wrong console entry is a typed rejection, got Success"） | 同上 | ~4s |
 | 语言树 ACE workspace 直接 nextest（8 个 crate，`--lib --tests`，`afe16f689`） | 3676 例 3645 过/31 红/2 跳；31 红全在已知集合 | 含于 5m04s | 304.0s |
-| 语言树 `cargo t` 固定组门（9 组，`d7f5d81ef`） | 见下一条收据（本轮末启动） | — | — |
+| 语言树 `cargo t` 固定组门（9 组，`d7f5d81ef`，`plan-artifacts/plan-1182/gate3.log`） | **入口/语法/动态五组全 PASS**：`case-ace-source-syntax-927`、`case-ace-unified-source-929`、`case-ace-m1-entry-862`、`case-ace-m2-dynamic-964`、`case-ace-m2-control-effects-965`、`ace-syntax` PASS；`ace-source` 1213/1218（5 红＝core 基线 5）、`ace-av` 2070/2094（24 红＝C 提供者 8/导入夹具 5/AGE 基线 3/Python 车道 7/`sys973_v03` 1，后者隔离复放 2/2 通过＝满载抖动）、`ace-facade` 165/166（1 红＝969 console 基线红） | 准备 2m36s（首轮因 `store-gc` 工具构建瞬时失败、次轮因源码状态在准备后变动被判失效；手动构建该工具成功、源码未变后第三轮通过） | 门 5m56s |
 | auto-shell `cargo test -p ash --test ace_script` | 22/22 | 与下两行共享一次构建 ~45s | 4.7s |
 | auto-shell `cargo test -p ash --test ace_repl` | 5/5 | 同上 | 19.6s |
 | auto-shell `cargo test -p ash --test examples_av`（新，37 例） | 37/37，每例 <0.4s | 同上 | 2.4s |
@@ -431,29 +435,20 @@ stage: new | PLAN-1182 | r1 | 2026-12-02 | outcome: pass（规划可执行合同
 - **漏登消费者**（984 移交）：`auto-shell/ash-gui/ash-server`（经 `backend_abi` 被旧宿主
   UI 装载）在 980/OS064/`apps.manifest` 零登记，归属待指定；不属本计划。
 
-**T-03 呈报的裁定项（2026-12-02，待用户）**：
+**T-03 呈报的裁定项（2026-12-02）——已裁定，逐项如下（用户 2026-12-02 裁定，取代待裁状态）**
 
-1. **保留字 `copy`**：ACE 语法对全部 profile 把 `copy` 定为硬关键字；旧 VM 接受它作
-   标识符（`switch-env` 的 `var copy`）。改为上下文关键字会动所有 profile 的词法与
-   语法身份；不改则该脚本需改名变量。
-2. **失败后是否继续**：旧 VM 在失败的 `>` 管道/`system()` 后继续执行、退出码取最后一条
-   管道状态；`av` 按 084 合同在失败处终止。要 36 例在失败路径上也一致，需改 084 的
-   合同，或把这类差异列入具名清单。
-3. **混用返回的承载**：旧 VM 语义是"`T` 或 `None`"（`None` 为假值，误用为文本是运行期
-   错误）。ACE 侧用 `Option<T>`（静态更早拒绝误用）还是 Dyn，待定。
-4. **既有的具名拒绝是否对脚本方言放开**：`.to_uint()`（PLAN 已定引导到 `.parse_u64()`）、
-   `Str.replace`（需在标准库五个执行端新增）。
-5. **性能门**：首轮基线只有墙钟（`av` 约为默认引擎的 3–4 倍，含编译）；峰值内存与分配
-   未测。是否立门待有可分离的冷/热测量后再定。
-6. **映射的元组迭代（7 例）**：`for (k, v) in map { … }` 需要新的语法与降级（现有
-   `__std_HashMap` 只是嫁接的记录，无可迭代面）。且旧 VM 的映射迭代序是哈希序（实测：
-   插入 b、a、c 后迭代得 a、c、b，非插入序），输出不可能逐字一致。可选：(a) 实现该
-   特性，迭代序按插入序，并把"映射迭代序"列入具名差异清单；(b) 脚本改写为对 keys
-   列表迭代；(c) 不支持。
-7. **`Str.find` 的返回**：旧 VM 返回整数（未找到为 -1）；标准库 `find` 返回 `?int`
-   （可选）。`bump-version` 把它直接用在 `< 0` 上。可选：(a) 方言下 `find` 返回整数；
-   (b) 保持可选并要求脚本处理。
-8. **文本的大小比较**：`"a" <= "b"`（`synctree`）旧 VM 支持，ACE 未实现。是否实现。
-9. **对无结果值调用方法**（bigfiles、buildtest、git-batch）：脚本对"不返回值的函数的
-   结果"调 `.str()`/`.to_int()`，旧 VM 得到的是 `None` 的文本或出错。这是脚本自身的
-   边界写法——保持拒绝，还是赋予确定的语义。
+| §10 | 裁定 | 落地要点 |
+|---|---|---|
+| 1 `copy` | **保留硬关键字** | 不改任何 profile 的词法；`switch-env` 的迁移版把该局部变量改名为 `copy_output` 一类，原脚本保留作对照 |
+| 2 失败后继续 | **保持 084** | 先把 `cleanup`、`finish-worktree` 按真实终态重跑；命令已启动并返回非零时脚本继续、状态由 `system_status()` 读取；策略拒绝或命令未能启动按各自宿主失败规则。符合现行合同者逐例登记诊断/退出码/后续语句是否执行；若只是普通非零退出却被终止，按回归修复 |
+| 3 混用返回 | **同一 `T` + 无结果分支用 `Option<T>`** | 带值返回 `Some(T)`，裸 `return` 为 `None`；先由派生源码与控制流确认是否真有可达的无结果分支（尤其识别 `exit()` 这类终止路径）；测试从调用方观察 `None`/`Some(0)`/`Some(false)`，不把"有结果"与"结果为真"混同 |
+| 4 `.to_uint()` / `replace` | **保留 `.to_uint()` 迁移诊断**；`replace` 已接通，移出待裁 | 文本输入改 `.parse_u64()` 并显式处理失败；`r.bytes` 一类动态字段先核真实标签，本是数字则做受检数值转换 |
+| 5 性能门 | **本轮只取证，不立 AV 对 AutoVM 的速度比门槛** | 补测冷编译、热执行、宿主等待、分配、峰值内存；现有单例时间门继续执行 |
+| 6 映射元组迭代 | **选 (a)：本案实现 `for (k, v) in map`** | 第一批限现有 `HashMap` 的键值域，复用容器存储顺序并把**插入序**写入迭代合同；验证覆盖键保持位置、删除后重插移到末尾、空表零轮；旧 VM 哈希序列为具名差异。仅当输出只差行序时按键核对内容，同时查重复、遗漏与汇总；有副作用或顺序影响业务的用例单独验 |
+| 7 `Str.find` | **选 (b)：保持 `?int`** | `bump-version` 迁移版显式处理命中/未命中，覆盖位置 `0` 与 `None`；Shell profile 用同一标准库签名 |
+| 8 文本大小比较 | **实现文本字典序比较** | 覆盖 `<`、`<=`、`>`、`>=`，用空串、前缀、相等与 Unicode 作对照；`synctree` 原版用它验证兼容性 |
+| 9 `Unit` 上方法 | **继续拒绝 `.str()`/`.to_int()`** | 先复核三例实际接收者（`bigfiles` 的 `count` 初值是文本；`buildtest`、`git-batch` 对应函数显式返回 `system_status()` 或其局部值）；若派生后变成 `Unit`，优先修返回推导/绑定/转换接线；真正的 `Option<T>` 由脚本显式处理 |
+| Dyn 形参 | **沿用上一轮裁定** | 显式注解优先、静态可定型的调用保留静态路径；`cron-list`/`validate`/`functions` 逐例定位，只对确实需要运行时标签的无类型形参用方言 `Dyn`；用"同一函数同时收静态与 Dyn 实参"的对照验证新增动态调用不改原静态调用；`smart-commit` 空列表先走静态推导找元素约束，仍推不出才在迁移版显式标注 |
+
+实施顺序（用户指定）：映射迭代与文本比较并行；另一条线先重查返回值推导与失败分类，再集中做脚本迁移。最终验收保留每个原例的结果，并为每项具名差异记录触发条件与独立预期。
+

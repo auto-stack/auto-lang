@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1103
-status: drafting
+status: executing
 feature_name: AGE Gallery、混合场景与扩展能力 A2R
 author: [Codex]
 created_at: 2026-11-19
-updated_at: 2026-11-19
-plan_revision: 1
-current_step: 0
+updated_at: 2026-12-02
+plan_revision: 2
+current_step: 1
 total_steps: 5
 depends_on: [PLAN-1074, PLAN-1102, PLAN-1075, PLAN-1099, PLAN-981, PLAN-978, PLAN-1078]
 supersedes_spec_components: [docs/specs/ace-migration/m2-age.md]
@@ -18,6 +18,17 @@ affects: [ace, age]
 # [PLAN-1103] AGE Gallery、混合场景与扩展能力 A2R
 
 ## 0. 变更摘要
+
+
+### 2026-12-02 r2 · 用户 /goal 授权；静态 Gallery A2R 相位交付
+
+auto-lang `b7100568a6`（相位分支 `8a2bd78af5`）、AutoUI `a2bcffde`、age-examples `ae5a3682`（未改）。
+本轮交**静态 Gallery A2R 观察面**：G01–G04 的 14 个变体经 `ace-a2x-rust` 生成的 Rust cdylib
+（`a2r.mod/1`）真实 rustc、真实 Windows 窗口与 GPU；A2R 与原 AV 的 `two`/`three` 离屏捕获逐字节相等，
+窗口 PNG 13/14 相等（G04/3d 仅 59 个 UI 文本像素差异）。负控见 §9。G05–G12 动态、混合 Showcase、
+MAP/ASSET/PBR/CLIP 的 A2R graphics service 车道未交，登记 `D-1103-01..03`；本相位是
+`IF-AGE-GFX-A2R/Gallery-Static`，不是完整 Gallery/Showcase/cap 交付。T-01 完成（47 发布变体台账已补全）；T-02/T-03 部分；
+T-04 阶段复审见 §9；T-05 未开始。
 
 2026-11-19。用户要求将 1075、1097、1074 的交付按实际依赖拆分。继承原输入、行为预期、负控和资源约束。
 
@@ -45,6 +56,41 @@ affects: [ace, age]
 
 **实施入口**。确认1074 的 W3/公共端口、Gallery 与混合 AV/AC、各扩展实际 AV/AC 落主与 1078 所用协议，在相应用例开工前钉正式版本、源码/资源哈希、SDK/ABI、原入口和运行参数。可逐 cap 交公共端口给实际消费方。共同 glue 集中在本计划和 1074 的既有职责边界内，避免游戏发行复制。
 
+
+### A2R 静态 Gallery 相位（2026-12-02 已交，AC-02 部分）
+
+Windows x64。正式入口为 AutoUI `autographics-authoring --a2r-modules <dir>`（构建）与
+`--a2r-load <dir>`（预编译），`--ac-entry` 选原入口。生成面：`compile_age_package_event_program`
+（PACKAGES + profile caps + generated-world）→ `ace-a2x-rust::assemble_event_program_module`。模块面扩展：
+包 `globals.init_fns` 进入 `a2r.init.v1`；`a2r.scene.<ord>.v1` 导出材质 RGBA/层级/编辑器场景值；
+`acmod.host.bind.v1` 注入复用 AC 服务表的 A2R host table（按符号 resolve，`age.model3d.glb.v1`
+返回内容身份）；资源构造器 record 化。宿主面：`A2rAssetModule`/`A2rAssetGuest`，静态工程 binder
+经 `StaticReads` 双实现，G02 的 GLB 仍由原 `AssetHost` 准入。已验 G01 5、G02 1、G03 2d/3d 各 3、
+G04 2d/3d editor-projects 共 14 变体；证据见 §9。
+
+
+### 动态 Gallery A2R 车道（G05/2d 已实现并实跑；其余变体待接）
+
+首个用例固定为 G05/2d `segment`（`g05-2d/generated/segment`，39 条原 passed oracle）。实现分四层：
+
+1. **A2R generated-world 模块**：输入必须是 behavior assembly 产出的**组合源**（API provider units +
+   world），不是裸 `world.at`；2026-12-02 探针直接用裸文件已实测 `source.generated-tables: missing managed
+   table _ag_dimensions`（探针留档 `plan-artifacts/plan-1103/plan1103_world_probe.rs`）。复用
+   `bind_generated_world_with_locals` 的 checked Auto 包与
+   `resolve_auto_package`/`typecheck_with`，由 `ace-a2x-rust` 发射 Rust cdylib；导出按 world 入口名
+   索引的 `a2r.world.call.v1`/`a2r.world.read.N.v1`/`a2r.world.scalar.v1` 帧，帧形与
+   `ac.generated-world/1` 的 `Frame`（call/call.int/call.float/read/scalar/transaction）一一对应。
+   world 表/局部按模块 static 派生（每实例一份 DLL 副本），不建第二套状态根。
+2. **A2R graphics service 表**：发射 `age.query2d.segment/sweep`、`age.input.*`、`age.tick.dt`、
+   `age.row.*`、`age.render2d.*` 的 GraphicsFrame host 调用（参数 kind 2/6/1，结果 i32/f32 bits/bool），
+   复用原 `NeutralGfxHost` 算法与每 Tick 信用/世代记账；`age.map2d.load`/`age.scene3d.load` 继续走
+   现有资源身份桥。错误经 `HostTable.call` 状态回传，失败保留上一接受帧。
+3. **Play 宿主**：`Execution` 增加 `A2rGenerated` 分支，复用现有 Play 队列、Tick、输入、GPU 发布与
+   rollback；`autographics-authoring` 增加 `--a2r-play-build/--a2r-play-load`，冷端只加载预编译模块。
+4. **验收**：先跑 G05/2d `segment` 的 39 条 receipt oracle（identity/scene fidelity/mode routing/
+   segment start/budget/trace/walk/vertical/changed source），再复跑 `sweep`/`segment-changed` 与
+   G05/3d 三变体；坏世界/错模块/错代/资源拒绝作为负控。首条通过后才扩 G06–G12 与 Showcase/四 cap。
+
 ### 规范增量
 
 | delta_id | 操作 | 目标 | 变化与验收 |
@@ -66,18 +112,170 @@ affects: [ace, age]
 | AC-03 | review | 独立复核冻结版本、原义务、真实行为轨迹和至少一个区分性反例。 |
 | AC-04 | merge | 交付合入，发布具名收据，记录 Spec 支持范围及下游消费版本。 |
 
+
+**阶段判定（r2，2026-12-02）**：AC-01 的 47 个发布变体（14 静态 + 33 动态）已逐项映射到 scene/behavior/closure/原 receipt，
+缺失的动态/Showcase/cap 执行依赖定位到本计划 T-02 剩余面（A2R graphics service 与 generated-world Play 车道，D-1103-01..03）；AC-02 的静态后端/入口/
+图形行为/负控通过，动态/Showcase/cap 未运行、不充 PASS；AC-03 阶段复审见 §9（fresh 子代理因账户配额
+未完成，改为同会话分阶段复核并如实记录）；AC-04 未满足（T-05 未开始，未归档）。
+
 ## 8. 执行步骤
 
-- [ ] **T-01｜work｜冻结输入和验收行（AC-01）**。核 §5 依赖、§6 命名入口和原分母，记录实际消费版本与运行方式。
-- [ ] **T-02｜work｜接通正式入口（AC-02）**。在 §2 所列项目复用现有宿主、资源与执行链，必要的共享改动归实际 provider，保独立预期和错误语义。
-- [ ] **T-03｜work｜跑实际行为与负控（AC-02）**。执行 §6 原入口和适用固定组，冻结目标、产物、原行为、失败与恢复证据。
-- [ ] **T-04｜review｜独立复审（AC-03）**。逐行核原分母、身份、运行路径与负控，发现问题复验后再签。
-- [ ] **T-05｜merge｜正式交付（AC-04）**。合入、沉淀、发布具名收据，归档及清理。
+- [x] **T-01｜work｜冻结输入和验收行（AC-01）**。核 §5 依赖、§6 命名入口和原分母，记录实际消费版本与运行方式。[✅ 2026-12-02：age-examples `ae5a3682` 的 G01–G04 14 静态变体、scene/closure 哈希与 `autographics-authoring --a2r-modules/--a2r-load` 入口见 §9；动态/Showcase/cap 行定位到 T-02 剩余面]
+- [▶] **T-02｜work｜接通正式入口（AC-02）**。在 §2 所列项目复用现有宿主、资源与执行链，必要的共享改动归实际 provider，保独立预期和错误语义。[2026-12-02：静态 Gallery A2R 宿主已交；G05/2d 动态 A2R 已通（三变体/39 oracle）；G05/3d、G06–G12、Showcase、四 cap 未交（D-1103-01..03）]
+- [▶] **T-03｜work｜跑实际行为与负控（AC-02）**。执行 §6 原入口和适用固定组，冻结目标、产物、原行为、失败与恢复证据。[2026-12-02：14/14 静态变体 A2R/AV 运行 exit 0，13/14 窗口 PNG 相等、14/14 two/three 捕获相等；stale/tampered/missing/wrong-product 负控见 §9；动态 G05/2d 已实跑；其余动态/Showcase/cap 未运行]
+- [▶] **T-04｜review｜独立复审（AC-03）**。逐行核原分母、身份、运行路径与负控，发现问题复验后再签。[2026-12-02：阶段复审 pass（静态相位）；fresh 子代理因账户配额未完成，记录同会话分阶段复核限制；完整 AC-03 待 T-02/T-03 剩余面]
+- [ ] **T-05｜merge｜正式交付（AC-04）**。合入、沉淀、发布具名收据，归档及清理。[2026-12-02：仅相位落主，未归档]
 
 ## 9. 复审记录
 
 2026-11-19 stage: new。拆分规划；实现、运行与独立复审待执行。
 
+
+### 2026-12-02 静态 Gallery 相位（work → phase review → phase merge）
+
+2026-12-02 stage: work | plan_id: PLAN-1103 | plan_revision: r2 | outcome: progress（静态 Gallery A2R） |
+worktree_path: `D:/autostack/.wt/lang-1103/{auto-lang,auto-ui,age-examples}` | branch: 双仓 `plan-1103-dev` |
+base_commit: auto-lang `adcd3b77f1` / AutoUI `e9d4212a` / age-examples `ae5a3682` |
+code_commit: auto-lang `8a2bd78af5` / AutoUI `a2bcffde` | task_ids: T-01 完成，T-02/T-03 部分。
+
+- **冻结输入**。G01–G04 的 14 个静态变体（G01 5、G02 1、G03 2d/3d 各 3、G04 2d/3d
+  editor-projects）。`static_variants.txt` SHA256 `a6616a54…`；G01/main closure 逐文件 SHA256
+  `9b809a1c…`/`6f993775…`/`dbdc5243…`。所有 scene/closure 取 age-examples `ae5a3682`。
+- **生成面**。`compile_age_package_event_program`（PACKAGES + profile caps + generated-world）→
+  `assemble_event_program_module`。新增：包 `globals.init_fns` 进入 `a2r.init.v1`；`a2r.scene.<ord>.v1`
+  标量/文本导出；`acmod.host.bind.v1` 的 A2R host table（按符号 resolve、复用 AC 服务表）；
+  `age.model3d.glb.v1` 内容身份桥；资源构造器 record 化（`mesh2d.circle` 填 `(w,h)`）。
+  正式入口 `autographics-authoring --a2r-modules/--a2r-load --ac-entry`。
+- **执行矩阵**。14/14 A2R 运行 exit 0（5 帧真窗），14/14 AV 基线 exit 0；`two`/`three` 离屏捕获
+  SHA-256 全部相等；窗口 PNG 13/14 相等，G04/3d 仅 59 个 UI 文本像素不同（bbox x1046–1052、
+  y690–700，离屏捕获相等，不作场景差异）。逐变体模块 SHA 与 PNG 哈希见
+  `plan-artifacts/plan-1103/matrix-summary.json` SHA256 `c883b414…`。
+- **负控**。改 closure 单元 → `a2r.module.mismatch: unit ... was built from another source` exit 1
+  （`g01-ctl/stale.log` `5da82aa8…`）；篡改 DLL 1 字节 → `module bytes differ` exit 1
+  （`4b9b8366…`）；缺模块目录 exit 1（`096e8f47…`）；错产品模块（G02 场景 + G01 模块）→
+  `unit app::main was built from another source` exit 1（`38f178d9…`）；恢复原字节 exit 0。
+  A2R 身份门：报告必须带 `ac_material_project`/`ac_hierarchy_project`/`ac_editor_project`/
+  `ac_model_project` 的 `module_sha256`；纯 AV 运行无该身份，不充 A2R。
+- **健康**。新增/改动文件 rustfmt-clean、`git diff --check` clean；产品构建无警告；生成模块加
+  `#![allow(unused_variables, unused_mut, dead_code)]` 后显式构建道整命令 stderr 为空
+  （`warncheck.log` 0 行）。新增测试：
+  `plan1103_age_module`（2/2，0.13s，资源 record/scene 导出/GLB host 桥）、
+  `plan1103_a2r_asset`（2/2，0.01s，篡改 DLL/陈旧单元拒绝）。
+- **未交**。G05–G12 动态 42 闭包在共享前门因 `camera2d/character2d/solid2d/trigger2d` 等原生成方言
+  具名拒；AC 动态走 `ac.generated-world/1` 机器世界，A2R 无对应 Play 车道与 16 op graphics service。
+  Showcase 需 A2R 混合区域宿主；四 cap 需 A2R graphics service 与 `--a2r-load` 玩家臂。见 §10/D-1103-01..03。
+
+| 本次测试范围 | 结果 | 准备 | 发现 | 执行 | 清理 | 整命令/备注 |
+|---|---|---|---|---|---|---|
+| `cargo t ace-a2x`（prepare `/prepared-final`） | 425 PASS / 6 ignored / 0 not_run | 17.319s | 未拆分 | 154.036s | 未拆分 | results SHA256 `1bc90320…`；固定组全绿 |
+| `plan1103_age_module`（a2x-rust） | 2/2 | 复用组准备 | 未拆分 | 0.13s | 未拆分 | 新增用例均 <10s |
+| `plan1103_a2r_asset`（driver） | 2/2 | 复用构建 | 未拆分 | 0.01s | 未拆分 | 新增用例均 <10s |
+| `authoring_hierarchy` / `authoring_assets` / `authoring_document`（driver） | 17/1/10 PASS | 复用构建 | 未拆分 | 36.38/0.00/10.44s | 未拆分 | 既有套件；A2R 改动未破 |
+| 14×A2R + 14×AV 产品运行（5 帧） | 28/28 exit 0 | 真 rustc（模块构建） | 未单列 | 未单列 | 未单列 | 产品窗口运行未逐项计时；矩阵结果 `c883b414…` |
+
+### 2026-12-02 动态分母台账（T-01 补全，覆盖 47 发布变体）
+
+`examples/*/example.json` 的 `variants.choices` 逐项对账：**47 个发布变体 = 14 静态 + 33 动态**，
+47 个唯一生成闭包；`examples/**/generated/**/closure` 共 **56** 个目录，余 **9 个 g11 辅助闭包**
+（2d `main-bag2/main-generation/main-geometry/main-motion-probes/main-stay/main-triple`；3d
+`main-geometry/main-oldgen/main-triple`）不在 `variants.choices`，是原 g11 负控/控制夹具，不计入发布分母。
+台账 `plan-artifacts/plan-1103/variant-ledger.json` SHA256 `9e657464…`。
+
+| subentry | 发布变体 | 类型 | 原验收 receipt | passed oracle 数 |
+|---|---:|---|---|---:|
+| g01/main | 5 | 静态 | previews/g01-shapes/acceptance-node2d.json | 12 |
+| g02/main | 1 | 静态 | previews/g02-glb/acceptance-node3d.json | 6 |
+| g03/2d | 3 | 静态 | previews/g03-hierarchy/acceptance-node2d.json | 6 |
+| g03/3d | 3 | 静态 | previews/g03-hierarchy/acceptance-node3d.json | 7 |
+| g04/2d | 1 | 静态 | previews/g04-editor/acceptance-node-editor-tutorials-2d.json | 17 |
+| g04/3d | 1 | 静态 | previews/g04-editor/acceptance-node-editor-tutorials-3d.json | 11 |
+| g05/2d | 3 | 动态 | previews/g05-queries/acceptance-node2d.json | 39 |
+| g05/3d | 3 | 动态 | previews/g05-queries/acceptance-node3d-queries.json | 38 |
+| g06/layout-a | 2 | 动态 | previews/g06-character2d/acceptance-node2d.json | 11 |
+| g06/layout-b | 1 | 动态 | previews/g06-character2d/acceptance-node2d-b.json | 3 |
+| g07/layout-a | 2 | 动态 | previews/g07-character3d/acceptance-node3d.json | 11 |
+| g07/layout-b | 2 | 动态 | previews/g07-character3d/acceptance-node3d-b.json | 4 |
+| g08/2d | 2 | 动态 | previews/g08-runtime-cameras/acceptance-node2d.json | 8 |
+| g08/3d | 2 | 动态 | previews/g08-runtime-cameras/acceptance-node3d.json | 14 |
+| g09/atlas | 2 | 动态 | previews/g09-sprites-and-frames/acceptance-node2d-sprites.json | 9 |
+| g09/character | 2 | 动态 | previews/g09-sprites-and-frames/acceptance-node2d-sprites-b.json | 9 |
+| g10/textures | 2 | 动态 | previews/g10-textured-models/acceptance-node3d.json | 12 |
+| g10/animation | 2 | 动态 | previews/g10-textured-models/acceptance-node3d-b.json | 11 |
+| g11/2d | 2 | 动态 | previews/g11-runtime-objects/acceptance-node2d.json | 59 |
+| g11/3d | 2 | 动态 | previews/g11-runtime-objects/acceptance-node3d.json | 28 |
+| g12/audio | 2 | 动态 | previews/g12-services/acceptance-node2d.json | 8 |
+| g12/hud | 2 | 动态 | previews/g12-services/acceptance-node2d-hud.json | 12 |
+
+**首个动态候选（G05/2d segment，2026-12-02 已通）**：`g05-2d/generated/segment/{scene.agscene,world.at,closure}`，
+默认变体，receipt `acceptance-node2d.json` 39 条 passed oracle（identity/scene fidelity/mode routing/
+segment start/budget/trace/walk/vertical/changed source 等）。其 `world.at` 是 generated-world 程序；
+A2R 侧 `a2r.world/1` 车道（组合源 + 逐帧导出 + Play `GenWorld::A2r`）已接通并实跑，
+详见 §9 动态记录。静态 14 变体已通过 A2R/AV GPU 捕获等价验证，但上述
+静态 receipt 的 59 条 oracle 尚未逐条重放（当前证据是身份+像素等价，不是 oracle 全跑），列为静态
+相位的覆盖边界。
+
+### 2026-12-02 动态 A2R G05/2d（work → 实跑 → 定向验证）
+
+2026-12-02 stage: work | plan_id: PLAN-1103 | plan_revision: r2 | outcome: progress（动态 A2R 首条真实路径） |
+code_commit: auto-lang `fa70edbb13` / AutoUI `3a386a95` | task_ids: T-02/T-03 继续。
+
+- **组合源约束**。探针直接送裸 `world.at` 实测 `source.generated-tables: missing managed table
+  _ag_dimensions`；改为 behavior assembly 的 combined source（transport + API provider + author +
+  entry）后，151 函数/105 全局通过 verify，`lower_language_program` 生成 Rust。
+- **A2R world 模块**。`a2r.world/1`：`a2r.world.main.v1` 执行模块 init 链；每个 `Frame` 一个
+  `a2r.world.<name>.v1`（i32 字参数；结果 i64 bits/0-1，无结果 i32 状态）。模块表/全局为每实例
+  static；收据绑定组合源 SHA-256 与模块 SHA-256，冷加载复核。
+- **Play 宿主**。`Execution::GenWorld::{Ac,A2r}`；`--a2r-play-build/--a2r-play-load`（或
+  `AUTO_UI_PLAY_A2R=1`）选择；Play 队列/Tick/输入/GPU/pause/step/stop 共用。实测报告
+  `behavior_backend=a2r`、state Running、accepted 1、20 帧（`g05-play/report3.json`）。
+- **G05/2d 三变体**。`segment`：120 tick、13 credits/tick、起点 hit1/node2/t1/px-20/nx-1、
+  marker(-90,60)、point(-170,95)、door/marker 可见、120 tick 全量 f32 oracle、垂直输入 miss；
+  `sweep`：23 credits/tick、停于 -25.02、无穿透、away -140、overlap 阻塞；`segment-changed`：
+  reach10 marker -105、door 0、GPU marker 294 vs segment 310。GPU：marker center (310,130)、
+  classes yellow 1/green 6/cyan 0/red/orange 呈现；sweep runner -25.02 与 target 可见；changed
+  marker 294 与同姿态。
+- **生命周期/负控**。render-only settle 不推进、单 Step 一 tick、pause 零推进、20 fresh 回起点并
+  重新开门、冷模块副本运行、坏 world 源被 scene 身份拒绝且恢复后运行。
+- **测试**（新增用例均 <10s）：
+  | 范围 | 结果 | 用时 |
+  |---|---|---|
+  | `plan1103_g05_a2r_cpu` | 7/7 PASS | 37.5s（单例 2.4–5.1s） |
+  | `plan1103_g05_a2r_gpu` | 3/3 PASS | 5.6s |
+  | `plan1103_g05_a2r_lifecycle` | 3/3 PASS | 6.9s |
+  | `plan1103_g05_a2r`（Play 输入真跑） | 1/1 PASS | 2.3s |
+- **39 条 oracle 覆盖**：V01 identity/scene、Q11 routing、Q01 start/boundary/display/walk/vertical/
+  gpu-classes/gpu-position、BUDGET credits/host-cap、Q03 120 tick trace、Q05 zero/step/stop/
+  no-penetration/away、Q06 overlap block、Q07/Q08/Q10 changed、Q09 stale/wrong/33rd/damaged、
+  Q02 settle/step/pause/fresh、Q04 cold/export、GPU Q08/Q10/Q06 均以实际 A2R 观测断言；
+  Q05 origin-snapshot 的每一 tick px 公式与 Q06 overlap token 的 t0/normal 字段仍按行为等价
+  （snapshot_ok/blocked）而非 token 原值断言，保留为剩余精确化项。
+- **剩余**：G05/3d 与 G06–G12 的 30 个动态变体、Showcase、四 cap。D-1103-01 缩小为这些行。
+
+2026-12-02 stage: review | review_scope: phase（静态 Gallery） | reviewer_identity: 同会话分阶段复核
+（fresh 子代理启动后因账户 5 小时配额中断，未产出判定，如实记录为独立性与配额限制） |
+plan_id: PLAN-1103 | plan_revision: r2 | outcome: pass（静态相位） | reviewed_commit: auto-lang `8a2bd78af5` / AutoUI `a2bcffde` | next: phase merge/T-05 完整交付待续。
+
+- 逐项核 §7/§8：T-01 冻结表、T-02 生成/宿主接缝、T-03 矩阵与负控、T-04 阶段判定均与代码/证据一致；
+  未发现把 AV 结果冒充 A2R 的路径（报告身份门 + 模块 SHA 绑定）。
+- 发现并复验：① guest DLL 副本在 Drop 时先删后卸载，Windows 会留下副本 → 改为先 unload 再删，
+  重跑 G01/G02 exit 0 且模块目录无进程副本；② A2R 构建用 `LegacyWidgetAlias::Accept` 比 AC 静态面宽
+  → 对齐为 `Reject`，G01–G04 14 变体仍全绿；③ 生成代码 `unused_*` 警告污染构建 stderr → 生成头加
+  allow，`warncheck.log` 0 行。
+- 边界：G05–G12/Showcase/四 cap 未运行、未充 PASS；G04/3d 窗口 PNG 59 像素 UI 差异已定位到非场景
+  bbox，离屏捕获相等；fresh 子代理独立复审因配额未完成，不冒充已完成。
+
+2026-12-02 stage: merge | scope: phase | outcome: phase landed | auto-lang master `b7100568a6`
+（ff 自 `plan-1103-dev`，含 master 文档合并） | AutoUI master `a2bcffde`（ff） | age-examples 未改 |
+next: T-02 剩余（D-1103-01..03）后 T-04 完整复审与 T-05 归档。
+
 ## 10. 待澄清事项
 
 T-01 核实当前工具参数、适用端口和正式版本。
+
+- **D-1103-01（动态 Gallery G05–G12）**：42 个动态闭包需 A2R generated-world Play 车道（`ac.generated-world/1`
+  的 A2R 对应 + Play 宿主 arm）与 A2R graphics service 表；关闭条件=原 Play/Tick/查询/精灵/恢复 oracle 逐项通过。
+- **D-1103-02（混合 Showcase）**：需 A2R 混合区域宿主 arm；关闭条件=原 8 条 GPU/事件行为与 518 帧互动复验。
+- **D-1103-03（MAP/ASSET/PBR/CLIP）**：需 16 op A2R graphics service 与 `age-map-player`/`age-scene-player`
+  的 `--a2r-load` 臂；关闭条件=四能力原检查与负控在 A2R 真窗口/GPU 通过。
+- **D-1103-04（复审独立性）**：fresh 子代理因账户 5 小时配额中断；后续完整 T-04 需在配额恢复后重派独立复审，
+  当前只按同会话分阶段复核记录，不冒充已完成的独立签名。
