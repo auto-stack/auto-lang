@@ -1,0 +1,387 @@
+use crate::{Error, Rules, SYNTAX_POINT};
+use auto_atom::AtomParser;
+use auto_val::AtomSource;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+
+const MAX_MANIFEST: usize = 2 * 1024;
+const MAX_CATALOG: usize = 128 * 1024;
+const MAX_PLUGINS: usize = 32;
+const MAX_PAYLOAD: usize = 256 * 1024;
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Payload {
+    Resource,
+    Source,
+    Abc,
+}
+
+impl Payload {
+    fn filename(self) -> &'static str {
+        match self {
+            Self::Resource => "syntax.json",
+            Self::Source => "highlight.at",
+            Self::Abc => "highlight.abc",
+        }
+    }
+
+    fn size_limit(self) -> usize {
+        match self {
+            Self::Resource => Rules::MAX_BYTES,
+            Self::Source | Self::Abc => MAX_PAYLOAD,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Declaration {
+    schema: String,
+    id: String,
+    version: String,
+    point: String,
+    language: String,
+    suffix: String,
+    payload: Payload,
+}
+
+impl Declaration {
+    fn verify(&self) -> Result<(), Error> {
+        let valid_key = |s: &str| {
+            !s.is_empty()
+                && s.len() <= 64
+                && s.bytes().all(|c| {
+                    c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'-' | b'_' | b'.')
+                })
+                && s.as_bytes()[0].is_ascii_alphanumeric()
+        };
+        if self.schema != "ape.plugin/v1" || self.point != SYNTAX_POINT {
+            return Err(Error::Compatibility(self.point.clone()));
+        }
+        if !valid_key(&self.id)
+            || !valid_key(&self.version)
+            || !valid_key(&self.language)
+            || !self
+                .suffix
+                .strip_prefix('.')
+                .is_some_and(|s| valid_key(s) && !s.contains('.'))
+        {
+            return Err(Error::Manifest("invalid identity or suffix".into()));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Package {
+    declaration: Declaration,
+    digest: String,
+}
+
+impl Package {
+    pub fn id(&self) -> &str {
+        &self.declaration.id
+    }
+    pub fn version(&self) -> &str {
+        &self.declaration.version
+    }
+    pub fn language(&self) -> &str {
+        &self.declaration.language
+    }
+    pub fn payload(&self) -> Payload {
+        self.declaration.payload
+    }
+    pub fn digest(&self) -> &str {
+        &self.digest
+    }
+
+    fn verify(&self) -> Result<(), Error> {
+        self.declaration.verify()?;
+        if self.digest.len() != 64 || !self.digest.bytes().all(|c| c.is_ascii_hexdigit()) {
+            return Err(Error::Integrity);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+struct Versions {
+    active: Package,
+    previous: Option<Package>,
+    generation: u64,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct Catalog {
+    revision: u64,
+    plugins: BTreeMap<String, Versions>,
+}
+
+impl Catalog {
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    pub fn is_active(&self, generation: u64) -> bool {
+        self.plugins
+            .values()
+            .any(|record| record.generation == generation)
+    }
+
+    pub fn select(&self, suffix: &str) -> Result<Option<(&Package, u64)>, Error> {
+        let mut candidates = self.plugins.values().filter(|record| {
+            record
+                .active
+                .declaration
+                .suffix
+                .eq_ignore_ascii_case(suffix)
+        });
+        let first = candidates.next();
+        if candidates.next().is_some() {
+            return Err(Error::Conflict(format!("multiple providers for {suffix}")));
+        }
+        Ok(first.map(|record| (&record.active, record.generation)))
+    }
+}
+
+pub enum Command<'a> {
+    Install(&'a Path),
+    Update(&'a Path),
+    Rollback(&'a str),
+    Uninstall(&'a str),
+}
+
+#[derive(Clone)]
+pub struct PackageStore(PathBuf);
+
+impl PackageStore {
+    pub fn new(root: impl Into<PathBuf>) -> Self {
+        Self(root.into())
+    }
+
+    pub fn catalog(&self) -> Result<Catalog, Error> {
+        let bytes = match read_bounded(&self.0.join("catalog.json"), MAX_CATALOG) {
+            Ok(bytes) => bytes,
+            Err(Error::Io(err)) if err.kind() == io::ErrorKind::NotFound => {
+                return Ok(Catalog::default());
+            }
+            Err(err) => return Err(err),
+        };
+        let catalog: Catalog =
+            serde_json::from_slice(&bytes).map_err(|err| Error::Manifest(err.to_string()))?;
+        for (id, record) in &catalog.plugins {
+            record.active.verify()?;
+            if record.active.id() != id || !(1..=catalog.revision).contains(&record.generation) {
+                return Err(Error::Manifest("invalid catalog entry".into()));
+            }
+            if let Some(previous) = &record.previous {
+                previous.verify()?;
+                if previous.id() != id {
+                    return Err(Error::Manifest("mismatched rollback package".into()));
+                }
+            }
+        }
+        Ok(catalog)
+    }
+
+    pub fn read_payload(&self, package: &Package) -> Result<Vec<u8>, Error> {
+        package.verify()?;
+        let bytes = read_bounded(&self.blob(package.digest()), package.payload().size_limit())?;
+        verify_digest(package, &bytes)?;
+        Ok(bytes)
+    }
+
+    /// Compare the catalog revision captured before staging. The lock is OS
+    /// owned and released even if a writer exits during staging or publication.
+    pub fn apply(&self, expected: u64, command: Command<'_>) -> Result<Catalog, Error> {
+        fs::create_dir_all(&self.0)?;
+        let lock = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(self.0.join("catalog.lock"))?;
+        lock.lock()?;
+
+        let mut catalog = self.catalog()?;
+        if expected != catalog.revision {
+            return Err(Error::Conflict("catalog changed".into()));
+        }
+        let generation = catalog
+            .revision
+            .checked_add(1)
+            .ok_or(Error::Budget("generations"))?;
+        match command {
+            Command::Install(directory) | Command::Update(directory) => {
+                let (package, bytes) = open_distribution(directory)?;
+                let existing = catalog.plugins.get(package.id());
+                if matches!(command, Command::Install(_)) == existing.is_some() {
+                    return Err(Error::Conflict(package.id().into()));
+                }
+                if existing.is_none() && catalog.plugins.len() == MAX_PLUGINS {
+                    return Err(Error::Budget("installed plugins"));
+                }
+                admit_candidate(package.payload(), &bytes)?;
+                let previous = existing.map(|record| record.active.clone());
+                atomic_write(&self.blob(package.digest()), &bytes)?;
+                catalog.plugins.insert(
+                    package.id().into(),
+                    Versions {
+                        active: package,
+                        previous,
+                        generation,
+                    },
+                );
+            }
+            Command::Rollback(id) => {
+                let record = catalog
+                    .plugins
+                    .get_mut(id)
+                    .ok_or_else(|| Error::Conflict(id.into()))?;
+                let previous = record
+                    .previous
+                    .as_mut()
+                    .ok_or_else(|| Error::Conflict("no prior version".into()))?;
+                admit_candidate(previous.payload(), &self.read_payload(previous)?)?;
+                std::mem::swap(&mut record.active, previous);
+                record.generation = generation;
+            }
+            Command::Uninstall(id) => {
+                if catalog.plugins.remove(id).is_none() {
+                    return Ok(catalog);
+                }
+            }
+        }
+        catalog.revision = generation;
+        let bytes = serde_json::to_vec(&catalog).map_err(|err| Error::Manifest(err.to_string()))?;
+        if bytes.len() > MAX_CATALOG {
+            return Err(Error::Budget("catalog bytes"));
+        }
+        atomic_write(&self.0.join("catalog.json"), &bytes)?;
+        self.collect_unreferenced(&catalog);
+        Ok(catalog)
+    }
+
+    fn blob(&self, digest: &str) -> PathBuf {
+        self.0.join(format!("{digest}.blob"))
+    }
+
+    fn collect_unreferenced(&self, catalog: &Catalog) {
+        let Ok(entries) = fs::read_dir(&self.0) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let Some(digest) = name.to_str().and_then(|name| name.strip_suffix(".blob")) else {
+                continue;
+            };
+            if digest.len() == 64
+                && digest.bytes().all(|c| c.is_ascii_hexdigit())
+                && !catalog.plugins.values().any(|record| {
+                    record.active.digest() == digest
+                        || record
+                            .previous
+                            .as_ref()
+                            .is_some_and(|old| old.digest() == digest)
+                })
+            {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+    }
+}
+
+fn read_bounded(path: &Path, limit: usize) -> Result<Vec<u8>, Error> {
+    let mut bytes = Vec::new();
+    File::open(path)?
+        .take((limit + 1) as u64)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > limit {
+        return Err(Error::Budget("file bytes"));
+    }
+    Ok(bytes)
+}
+
+fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), Error> {
+    let mut temp = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
+    temp.write_all(bytes)?;
+    temp.as_file().sync_all()?;
+    temp.persist(path).map_err(|err| err.error)?;
+    Ok(())
+}
+
+fn digest(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+fn verify_digest(package: &Package, bytes: &[u8]) -> Result<(), Error> {
+    if package.digest != digest(bytes) {
+        return Err(Error::Integrity);
+    }
+    Ok(())
+}
+
+fn decode_declaration(bytes: &[u8]) -> Result<auto_val::Value, Error> {
+    let text = std::str::from_utf8(bytes).map_err(|err| Error::Manifest(err.to_string()))?;
+    let atom = AtomParser::parse(text).map_err(|err| Error::Manifest(err.to_string()))?;
+    Ok(atom.to_value())
+}
+
+fn admit_candidate(payload: Payload, bytes: &[u8]) -> Result<(), Error> {
+    match payload {
+        Payload::Resource => {
+            Rules::parse(bytes)?.highlight("é = true")?;
+        }
+        Payload::Source | Payload::Abc => {
+            return Err(Error::Compatibility("code provider unavailable".into()));
+        }
+    }
+    Ok(())
+}
+
+/// Project a static Auto object into a data-only Atom package envelope.
+pub fn pack(source: &Path, payload: &Path, output: &Path) -> Result<(), Error> {
+    let declaration: Declaration = decode_declaration(&read_bounded(source, MAX_MANIFEST)?)?
+        .deserialize_into()
+        .map_err(|err| Error::Manifest(err.to_string()))?;
+    declaration.verify()?;
+    let bytes = read_bounded(payload, declaration.payload.size_limit())?;
+    admit_candidate(declaration.payload, &bytes)?;
+    let package = Package {
+        declaration,
+        digest: digest(&bytes),
+    };
+    let atom = auto_val::to_value(&package).map_err(|err| Error::Manifest(err.to_string()))?;
+    let auto_val::Value::Obj(atom) = atom else {
+        return Err(Error::Manifest(
+            "package projection must be an object".into(),
+        ));
+    };
+    fs::create_dir(output)?;
+    atomic_write(&output.join(package.payload().filename()), &bytes)?;
+    atomic_write(
+        &output.join("plugin.atom"),
+        auto_atom::Atom::obj(*atom).to_at_source().as_bytes(),
+    )?;
+    Ok(())
+}
+
+fn open_distribution(directory: &Path) -> Result<(Package, Vec<u8>), Error> {
+    let package: Package =
+        decode_declaration(&read_bounded(&directory.join("plugin.atom"), MAX_MANIFEST)?)?
+            .deserialize_into()
+            .map_err(|err| Error::Manifest(err.to_string()))?;
+    package.verify()?;
+    let bytes = read_bounded(
+        &directory.join(package.payload().filename()),
+        package.payload().size_limit(),
+    )?;
+    verify_digest(&package, &bytes)?;
+    Ok((package, bytes))
+}

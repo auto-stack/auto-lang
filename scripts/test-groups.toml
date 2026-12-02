@@ -233,6 +233,17 @@ domain = "legacy"
 all = true
 
 [[group]]
+name = "auto-ape"
+title = "Cargo包 auto-ape"
+runner = "nextest"
+workspace = "."
+args = ["-p", "auto-ape", "--tests", "--lib"]
+expression = "all()"
+tools = []
+domain = "legacy"
+all = true
+
+[[group]]
 name = "auto-atom"
 title = "Cargo包 auto-atom"
 runner = "nextest"

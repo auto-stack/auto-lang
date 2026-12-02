@@ -10,6 +10,7 @@ members = [
     # stdout to the VM actor suite. Slow (cargo build per case), so #[ignore]d.
     "crates/a2r-actor-tests",
     "crates/auto-atom",
+    "crates/auto-ape",
     # Plan 768: AutoDown TestCase protocol core (dependency-light; adapters
     # live in auto-lang/src/test_cases and depend on this crate).
     "crates/auto-test-case",
