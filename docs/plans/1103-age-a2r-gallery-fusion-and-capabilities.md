@@ -69,7 +69,7 @@ Windows x64。正式入口为 AutoUI `autographics-authoring --a2r-modules <dir>
 G04 2d/3d editor-projects 共 14 变体；证据见 §9。
 
 
-### 动态 Gallery A2R 车道设计（未实现，T-02 剩余面）
+### 动态 Gallery A2R 车道（G05/2d 已实现并实跑；其余变体待接）
 
 首个用例固定为 G05/2d `segment`（`g05-2d/generated/segment`，39 条原 passed oracle）。实现分四层：
 
@@ -121,8 +121,8 @@ G04 2d/3d editor-projects 共 14 变体；证据见 §9。
 ## 8. 执行步骤
 
 - [x] **T-01｜work｜冻结输入和验收行（AC-01）**。核 §5 依赖、§6 命名入口和原分母，记录实际消费版本与运行方式。[✅ 2026-12-02：age-examples `ae5a3682` 的 G01–G04 14 静态变体、scene/closure 哈希与 `autographics-authoring --a2r-modules/--a2r-load` 入口见 §9；动态/Showcase/cap 行定位到 T-02 剩余面]
-- [▶] **T-02｜work｜接通正式入口（AC-02）**。在 §2 所列项目复用现有宿主、资源与执行链，必要的共享改动归实际 provider，保独立预期和错误语义。[2026-12-02：静态 Gallery A2R 宿主已交；G05–G12 动态、Showcase、四 cap 的 A2R graphics service/generated-world Play 车道未交（D-1103-01..03）]
-- [▶] **T-03｜work｜跑实际行为与负控（AC-02）**。执行 §6 原入口和适用固定组，冻结目标、产物、原行为、失败与恢复证据。[2026-12-02：14/14 静态变体 A2R/AV 运行 exit 0，13/14 窗口 PNG 相等、14/14 two/three 捕获相等；stale/tampered/missing/wrong-product 负控见 §9；动态/cap 未运行]
+- [▶] **T-02｜work｜接通正式入口（AC-02）**。在 §2 所列项目复用现有宿主、资源与执行链，必要的共享改动归实际 provider，保独立预期和错误语义。[2026-12-02：静态 Gallery A2R 宿主已交；G05/2d 动态 A2R 已通（三变体/39 oracle）；G05/3d、G06–G12、Showcase、四 cap 未交（D-1103-01..03）]
+- [▶] **T-03｜work｜跑实际行为与负控（AC-02）**。执行 §6 原入口和适用固定组，冻结目标、产物、原行为、失败与恢复证据。[2026-12-02：14/14 静态变体 A2R/AV 运行 exit 0，13/14 窗口 PNG 相等、14/14 two/three 捕获相等；stale/tampered/missing/wrong-product 负控见 §9；动态 G05/2d 已实跑；其余动态/Showcase/cap 未运行]
 - [▶] **T-04｜review｜独立复审（AC-03）**。逐行核原分母、身份、运行路径与负控，发现问题复验后再签。[2026-12-02：阶段复审 pass（静态相位）；fresh 子代理因账户配额未完成，记录同会话分阶段复核限制；完整 AC-03 待 T-02/T-03 剩余面]
 - [ ] **T-05｜merge｜正式交付（AC-04）**。合入、沉淀、发布具名收据，归档及清理。[2026-12-02：仅相位落主，未归档]
 
@@ -206,13 +206,50 @@ code_commit: auto-lang `8a2bd78af5` / AutoUI `a2bcffde` | task_ids: T-01 完成�
 | g12/audio | 2 | 动态 | previews/g12-services/acceptance-node2d.json | 8 |
 | g12/hud | 2 | 动态 | previews/g12-services/acceptance-node2d-hud.json | 12 |
 
-**首个动态候选（G05/2d segment）**：`g05-2d/generated/segment/{scene.agscene,world.at,closure}`，
+**首个动态候选（G05/2d segment，2026-12-02 已通）**：`g05-2d/generated/segment/{scene.agscene,world.at,closure}`，
 默认变体，receipt `acceptance-node2d.json` 39 条 passed oracle（identity/scene fidelity/mode routing/
-segment start/budget/trace/walk/vertical/changed source 等）。其 `world.at` 是 generated-world 程序，
-需要 A2R 侧 `ac.generated-world/1` 等价入口、16 op graphics service 与 Play 宿主 arm；当前
-`Execution::Generated` 只有 AC `World` 分支。静态 14 变体已通过 A2R/AV GPU 捕获等价验证，但上述
+segment start/budget/trace/walk/vertical/changed source 等）。其 `world.at` 是 generated-world 程序；
+A2R 侧 `a2r.world/1` 车道（组合源 + 逐帧导出 + Play `GenWorld::A2r`）已接通并实跑，
+详见 §9 动态记录。静态 14 变体已通过 A2R/AV GPU 捕获等价验证，但上述
 静态 receipt 的 59 条 oracle 尚未逐条重放（当前证据是身份+像素等价，不是 oracle 全跑），列为静态
 相位的覆盖边界。
+
+### 2026-12-02 动态 A2R G05/2d（work → 实跑 → 定向验证）
+
+2026-12-02 stage: work | plan_id: PLAN-1103 | plan_revision: r2 | outcome: progress（动态 A2R 首条真实路径） |
+code_commit: auto-lang `fa70edbb13` / AutoUI `3a386a95` | task_ids: T-02/T-03 继续。
+
+- **组合源约束**。探针直接送裸 `world.at` 实测 `source.generated-tables: missing managed table
+  _ag_dimensions`；改为 behavior assembly 的 combined source（transport + API provider + author +
+  entry）后，151 函数/105 全局通过 verify，`lower_language_program` 生成 Rust。
+- **A2R world 模块**。`a2r.world/1`：`a2r.world.main.v1` 执行模块 init 链；每个 `Frame` 一个
+  `a2r.world.<name>.v1`（i32 字参数；结果 i64 bits/0-1，无结果 i32 状态）。模块表/全局为每实例
+  static；收据绑定组合源 SHA-256 与模块 SHA-256，冷加载复核。
+- **Play 宿主**。`Execution::GenWorld::{Ac,A2r}`；`--a2r-play-build/--a2r-play-load`（或
+  `AUTO_UI_PLAY_A2R=1`）选择；Play 队列/Tick/输入/GPU/pause/step/stop 共用。实测报告
+  `behavior_backend=a2r`、state Running、accepted 1、20 帧（`g05-play/report3.json`）。
+- **G05/2d 三变体**。`segment`：120 tick、13 credits/tick、起点 hit1/node2/t1/px-20/nx-1、
+  marker(-90,60)、point(-170,95)、door/marker 可见、120 tick 全量 f32 oracle、垂直输入 miss；
+  `sweep`：23 credits/tick、停于 -25.02、无穿透、away -140、overlap 阻塞；`segment-changed`：
+  reach10 marker -105、door 0、GPU marker 294 vs segment 310。GPU：marker center (310,130)、
+  classes yellow 1/green 6/cyan 0/red/orange 呈现；sweep runner -25.02 与 target 可见；changed
+  marker 294 与同姿态。
+- **生命周期/负控**。render-only settle 不推进、单 Step 一 tick、pause 零推进、20 fresh 回起点并
+  重新开门、冷模块副本运行、坏 world 源被 scene 身份拒绝且恢复后运行。
+- **测试**（新增用例均 <10s）：
+  | 范围 | 结果 | 用时 |
+  |---|---|---|
+  | `plan1103_g05_a2r_cpu` | 7/7 PASS | 37.5s（单例 2.4–5.1s） |
+  | `plan1103_g05_a2r_gpu` | 3/3 PASS | 5.6s |
+  | `plan1103_g05_a2r_lifecycle` | 3/3 PASS | 6.9s |
+  | `plan1103_g05_a2r`（Play 输入真跑） | 1/1 PASS | 2.3s |
+- **39 条 oracle 覆盖**：V01 identity/scene、Q11 routing、Q01 start/boundary/display/walk/vertical/
+  gpu-classes/gpu-position、BUDGET credits/host-cap、Q03 120 tick trace、Q05 zero/step/stop/
+  no-penetration/away、Q06 overlap block、Q07/Q08/Q10 changed、Q09 stale/wrong/33rd/damaged、
+  Q02 settle/step/pause/fresh、Q04 cold/export、GPU Q08/Q10/Q06 均以实际 A2R 观测断言；
+  Q05 origin-snapshot 的每一 tick px 公式与 Q06 overlap token 的 t0/normal 字段仍按行为等价
+  （snapshot_ok/blocked）而非 token 原值断言，保留为剩余精确化项。
+- **剩余**：G05/3d 与 G06–G12 的 30 个动态变体、Showcase、四 cap。D-1103-01 缩小为这些行。
 
 2026-12-02 stage: review | review_scope: phase（静态 Gallery） | reviewer_identity: 同会话分阶段复核
 （fresh 子代理启动后因账户 5 小时配额中断，未产出判定，如实记录为独立性与配额限制） |
