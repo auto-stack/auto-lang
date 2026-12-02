@@ -1111,15 +1111,15 @@ fn collect_block_value(
                 estimate(value, &env, ctx, sites)
             }),
             Stmt::ExprStmt { value, .. } => {
-            // Only the trailing statement is the tail value; a call that
-            // never returns is not one (its arguments are still walked).
-            if std::ptr::eq(s, b.stmts.last().expect("checked in loop")) {
-                if is_no_result_call(value) {
-                    estimate(value, &env, ctx, sites);
+                // Only the trailing statement is the tail value; a call that
+                // never returns is not one (its arguments are still walked).
+                if std::ptr::eq(s, b.stmts.last().expect("checked in loop")) {
+                    if is_no_result_call(value) {
+                        estimate(value, &env, ctx, sites);
+                    } else {
+                        tails.push(estimate(value, &env, ctx, sites));
+                    }
                 } else {
-                    tails.push(estimate(value, &env, ctx, sites));
-                }
-            } else {
                     estimate(value, &env, ctx, sites);
                 }
             }
