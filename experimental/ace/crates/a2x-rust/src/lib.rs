@@ -50,7 +50,8 @@ pub use lower::{
 };
 pub use lower_coll::{lower_collections_program, lower_language_program, rust_ty_str};
 pub use module::{
-    assemble_event_program_module, EventModuleSource, ModuleCell, ModuleEntry, ModuleEntryKind,
+    assemble_event_program_module, assemble_event_program_module_with_hook, EventModuleSource,
+    ModuleCell, ModuleEntry, ModuleEntryKind,
     A2R_MODULE_ABI,
 };
 pub use print::print_program;
