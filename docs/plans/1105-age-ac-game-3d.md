@@ -242,3 +242,33 @@ Windows 原生 AC 跑同源 G3 完整游戏，交 G3 的 IF-AGE-GFX-AC/<cap> 和
 - **C（缩面）**：只交 T-01 台账并归档，T-02/T-03 移交后继。
 
 **当前口径（agent 默认，非用户裁定）**：T-02/T-03 已按 **A** 推进，work 全部落在 `plan-1105-dev` 分支、可逆；AC-02 暂按「适用集」组织证据。**合入（T-05）前须取得用户对该裁定的确认**；未确认不 merge、不归档。
+
+2026-12-02 **DEC-1105-01（用户裁定）= 不走 A，改为「AGE 包车道 → AC 模块」能力先行，并新增阶段**。用户原话：「add new phase to our plan and make change in the AGE page.」，随后就「哪一页 / 改什么」选定 **AGE package lane → AC module**（不建议把 AGE 游戏项目改成 AC 原生方言——那会使原 G3 不再同源，违反 AC-01）。因此：T-01..T-03 的 18 例有界交付**保留为已验基线**，T-05 不在 A 形态下签收；新增 **T-06** 把包车道打到可承载 PLAN-1101 原闭包，之后按原闭包重开验收。
+
+### T-06 预研（2026-12-02，实机探针，探针已删）
+
+**已有能力（不是从零）**：`acmod::build_root_package`（PLAN-1166 T-03）已能把**包输入**（`PackageModuleInput[]` + entry 键）编成 **state-root 模式**的可加载模块，`compile_age_package_event_program`（`age_package.rs:1549`）走 `bind_packages_age_mode` → 事件派生 → 共享 verify/lower/emit 尾巴。实测：`use` 跨模块、`view-3d` 场景行、**实例行**、`Life.Tick(dt)`、`hudmap` 文本叶 helper 调用**全部过门**并产出 cell + handler 入口。这与单文件 `build-module`（组件面）的能力差距是**通道不同，不是语言缺失**。
+
+**已定位缺陷（本步新见，T-06 的主修点）**：`derive_component_event_items_for_package`（`age_component.rs:10094`）第 3 步按 **`c.module == entry` 的第一个匹配**挑入口组件（`entry_index`，10033–10043），而**不看 node 名**。当入口模块内**先于**入口 node 声明了别的 node（PLAN-1101 `main.at` 里 `node Platform` / `node Marker` 在 `node Game` 之前），它会把 `Platform` 当成入口组件，于是：
+- 回执仍然 `Ok`（rc=0），`state_mode: "root"`，`entry: "app::main"`；
+- 但 `cells: []`、`entries: [init, seed]`——**根的状态机与 handler 全部静默消失**。
+
+实测对照（同一 `hudmap` 辅助模块、同一 `node Game` 主体）：
+
+| 入口模块的 node 排列 | 结果 |
+|---|---|
+| `node Game` 在先 | `cells=["taken"] entries=[init, seed, handler(Trigger), text]` ✔ |
+| `node Platform` 在 `node Game` 之前 | **`cells=[] entries=[init, seed]`**（静默空） |
+| 无场景的 `node Helper` 在 `node Game` 之前 | `cells=["h"]`（挑了 Helper） |
+| 原 `main.at` 全闭包（Platform/Marker 在前） | `cells=[] entries=[init, seed]` |
+
+即：**同一文件多 node 时没有「哪个是根」的选择器**，且失败形态是静默空模块而非具名诊断。
+
+**T-06 拟交付**：
+1. **入口 node 选择器**：给 `compile_age_package_event_program` / `derive_component_event_items_for_package` 增加具名入口 node 参数（`node_name: Option<&str>` 或 `entry` 键扩展为 `app::main#Game`），默认行为保持「入口模块唯一 node」；**多 node 且未指名时给具名诊断**（`source.age.component-shape: the entry module declares N components; name the root node`），消灭静默空模块。
+2. **`acmod::build_root_package` 透传该选择器**，回执登记被选中的 node 名与源 span。
+3. **永久 oracle**：`acmod_plan1105_package.rs` —— 以 PLAN-1101 原 5 文件闭包建 state-root 模块，断言选中 `Game`、6 个 cell、`Trigger(int)` 入口、HUD 两文本叶；并钉住多 node 未指名 ⇒ 具名拒（负控）。
+4. **同时跑 T-01..T-03 的 18 例**确认无回归（组件面通道不受影响）。
+
+**T-06 之后的剩余缺口（不在 T-06 内）**：即使包车道打通，`input.*`/`camera3d.*`/`refs.body.*`/`clips.*`/`sfx.play`/`round.request`/`events.*`/`objects.despawn_batch`/`spawn`/`bind` 的**宿主 typed op 仍未交**（P-01..P-06 同源），故 G3-01/02/03/05/06/07/08 的物理与音画行仍需后继能力；G3-04 的计数/胜闸与 HUD 在 T-06 后应可达**整行**。
+
