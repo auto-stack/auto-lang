@@ -6,7 +6,7 @@ author: [ZCode]
 created_at: 2026-12-02
 updated_at: 2026-12-02
 plan_revision: 2
-current_step: 1
+current_step: 2
 total_steps: 10
 depends_on: [PLAN-984]
 supersedes_spec_components: [docs/specs/auto-ac/source-entry-unit.md]
@@ -233,7 +233,7 @@ final`。覆盖边界：Windows x64；Linux 腿归专用环境。
   `main`；②顶层**首条语句之后**的未标注返回类型的 `fn` 按 PLAN-1081 前导声明规则作
   嵌套项处理、要求标注（`source.list-value-context`，984 二进制同样复现；带返回类型
   标注者正常）——与入口并存无关。
-- [ ] **T-02 分层复验**：work｜AC-06｜T-01 后重跑 36 例矩阵，按 `main` 重名/解析失败/
+- [x] **T-02 分层复验**：work｜AC-06｜T-01 后重跑 36 例矩阵，按 `main` 重名/解析失败/
   推导失败分别记每个脚本越过的层；定位仍被误标的解析错误与 `finish-worktree` 的 exit
   差异。
   [进行中 2026-12-02] T-01 后重跑矩阵（scope `av-matrix-t01.json`，`ash`@lang-1182 组）：
@@ -245,7 +245,8 @@ final`。覆盖边界：Windows x64；Linux 腿归专用环境。
   - **解析 8**：7 例（biglog、csvsum、diagnose、filestats、loccount、svc-status、topn）含
     `for (k, v) in map { … }`——语法不接受元组解构的 for-in（顶层报 `source.syntax`
     "expected iteration binding, found `(`"；在函数体内被错误游走器误标为"缺返回类型
-    标注"）；`switch-env` 的构造**未定位**（待二分）。
+    标注"）；`switch-env` 写的是 `var copy = …`——`copy` 是 ACE 语法对**全部 profile**
+    的硬关键字（`auto-source.at` `r-copy`），默认引擎接受它作标识符。
   - **文本/集合静态缺口 7**：`Str.replace` 2（batch-rename、batch-replace：`source.undefined`）；
     `List.new()` 空列表推不出元素类型 3（deps-check、fmt-check、smart-commit：
     `source.list-new-empty`）；`.to_uint()` 1（dedupe：`source.legacy-to-uint`）；
@@ -261,6 +262,30 @@ final`。覆盖边界：Windows x64；Linux 腿归专用环境。
   观测与 ACE 现值；三条链路（混合调用对照、`system().lines()` 静态文本链、`shell_query →
   Dyn 列表 → 字段 → 过滤/打印`）跑通并测冷编译/热运行/分配/峰值内存；交决定件：`Dyn`
   的来源与传播规则（静态优先）、trap 命名、其他后端口径——未决语义列具名裁定项交用户。
+
+  [进行中 2026-12-02] **语义矩阵**（默认引擎 AutoVM 在调用方的实测，scope `probe/`）：
+  - 混用返回：带值函数的裸 `return` 在调用方得 `None`；`None` 为假值；`"str" + None`
+    是**运行期** TypeError。
+  - 无类型形参：任何类型的实参都接受。
+  - 文本链：`system()` 是文本；`.trim()/.lines()/.split()` 可用；对行列表 for-in 与其中
+    `continue` 均可用。
+  - 文本拼整数 `"x" + 5` → `"x5"`；`system(5)` 被接受（命令文本即该数字）。
+  - `for (k, v) in map { … }` 可用；插入 b、a、c 后观察到的顺序是 a、c、b（非插入序，
+    确切规则未定）。
+  - 失败语义：失败的 `>` 管道或 `system()` 后**继续执行**，脚本退出码取最后一条管道的
+    状态；`av` 按 084 合同在失败处终止——`cleanup`/`finish-worktree` 两例行为差异源于此。
+  - 其余旧 VM 支持而 ACE 缺：`Str.replace`、`.is_empty()`、`.to_uint()`、不带类型参数的
+    `List.new()`、`copy` 作标识符。
+
+  **三条真实链路**（scope `chains/`）：①无外部进程的混合调用——首跑暴露 owned/借用文本
+  被判冲突，已修（`7b91e2869`），通过；②`system().lines()` 静态文本链——逐元素可用，
+  整链卡在文本拼整数（绑定器 PLAN-770 规则"混合形态为不符"）；③`shell_query → Dyn
+  列表 → 字段 → 过滤/打印`——卡在 Dyn 迭代（T-04）。
+
+  **性能基线（首轮）**：链①② 的可用变体，每进程墙钟 15 次取 min/中位/max（ms）——
+  默认引擎 49.6/53.5/71.2 与 51.7/54.2/64.8；`av` 147.2/157.6/198.3 与 150.5/205.5/268.3。
+  局限：`ash` 每次运行都重新编译，**冷编译与热运行未分离**；debug 构建；峰值内存
+  **NOT_RUN**（进程过短，退出后读不到峰值）；分配计数 **NOT_RUN**。链③未测。
 - [ ] **T-04 脚本 profile 与 Dyn 派发**：work｜AC-03/04/05｜显式脚本 profile 启用；
   Checked HIR/MIR 明确装箱、取值、动态派发；仅依赖运行时标签的形参降级 `Dyn`；混合实参
   用例（调用点顺序/新增调用不改既有静态调用）。
@@ -269,6 +294,16 @@ final`。覆盖边界：Windows x64；Linux 腿归专用环境。
 - [ ] **T-06 静态文本链与 Dyn 列表迭代**：work｜AC-03/04｜修 `system().lines()`；为
   `shell_query` 支持经标签检查的列表迭代（空列表/异构元素/非列表陷阱）；`system` 实参
   转换逐项规则（先查改写与 HIR）。
+
+  [进行中 2026-12-02] 已交付两项静态缺口（均属本任务的"静态链"）：**`exit` 不是值尾**
+  （`c5eb0b87b`、`b85faf94d`）——从不返回的宿主内建原先被当成未知类型的值，使函数自身
+  结果推不出；**文本链类型估计**——`system()` 返回 owned 文本，Str 上的 len/trim/
+  to_upper/to_lower/split/lines/contains/starts_with/ends_with 与 List 的 len 按绑定器
+  实测返回类型登记（未列入者保持未知，有对照用例）；**调用点 owned 文本归一**
+  （`7b91e2869`）。用例并入口径见 T-01 的 `p1182_shell_language`（现 11/11）。
+  矩阵：推导失败层 12→9→6（`av-matrix-a1.json`、`av-matrix-t06.json`），一致数仍 4/36。
+  回归：改动所在 crate 直接 nextest 3676 例 3643 过，33 红与上一轮同集，新增 1 例
+  `kv_zip_1064` 隔离复放 2/2 通过。
 - [ ] **T-07 冗余装箱消除与矩阵用例**：work｜AC-06/07｜消掉可证明冗余的 `Pack → Take`、
   循环内容器标签只检一次；复测 V-PERF；auto-shell 新增 `examples_av`（36 例逐个比对、
   具名差异清单，每例 ≤10s）。
@@ -294,3 +329,18 @@ stage: new | PLAN-1182 | r1 | 2026-12-02 | outcome: pass（规划可执行合同
   a2py 的处理口径；`finish-worktree` 的 exit 差异。
 - **漏登消费者**（984 移交）：`auto-shell/ash-gui/ash-server`（经 `backend_abi` 被旧宿主
   UI 装载）在 980/OS064/`apps.manifest` 零登记，归属待指定；不属本计划。
+
+**T-03 呈报的裁定项（2026-12-02，待用户）**：
+
+1. **保留字 `copy`**：ACE 语法对全部 profile 把 `copy` 定为硬关键字；旧 VM 接受它作
+   标识符（`switch-env` 的 `var copy`）。改为上下文关键字会动所有 profile 的词法与
+   语法身份；不改则该脚本需改名变量。
+2. **失败后是否继续**：旧 VM 在失败的 `>` 管道/`system()` 后继续执行、退出码取最后一条
+   管道状态；`av` 按 084 合同在失败处终止。要 36 例在失败路径上也一致，需改 084 的
+   合同，或把这类差异列入具名清单。
+3. **混用返回的承载**：旧 VM 语义是"`T` 或 `None`"（`None` 为假值，误用为文本是运行期
+   错误）。ACE 侧用 `Option<T>`（静态更早拒绝误用）还是 Dyn，待定。
+4. **既有的具名拒绝是否对脚本方言放开**：`.to_uint()`（PLAN 已定引导到 `.parse_u64()`）、
+   `Str.replace`（需在标准库五个执行端新增）。
+5. **性能门**：首轮基线只有墙钟（`av` 约为默认引擎的 3–4 倍，含编译）；峰值内存与分配
+   未测。是否立门待有可分离的冷/热测量后再定。
