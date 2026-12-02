@@ -1347,6 +1347,42 @@ fn derive_returns(program: &Program, ctx: &mut Ctx, diags: &mut Vec<Diagnostic>)
     }
 }
 
+/// PLAN-1182: a loop body contributes only its `return` values to the
+/// function's result — never its trailing expression. `for l in lines {
+/// print(l) }` at the end of an int function is not a void return.
+fn collect_loop_value(
+    b: &Block,
+    env: &Env,
+    ctx: &mut Ctx,
+    sites: &mut Vec<(String, Vec<(usize, Ty)>, Span)>,
+    tails: &mut Vec<Ty>,
+) {
+    for s in &b.stmts {
+        match s {
+            Stmt::Return { value, .. } => tails.push(if is_bare_return(value) {
+                Ty::Concrete(TypeRef::Builtin(TypeWord::Void))
+            } else {
+                estimate(value, env, ctx, sites)
+            }),
+            Stmt::If { then, els, .. } => {
+                collect_loop_value(then, env, ctx, sites, tails);
+                if let Some(e) = els {
+                    collect_loop_value(e, env, ctx, sites, tails);
+                }
+            }
+            Stmt::While { body, .. } | Stmt::Loop { body, .. } => {
+                collect_loop_value(body, env, ctx, sites, tails);
+            }
+            Stmt::ForIn { body, .. } => collect_loop_value(body, env, ctx, sites, tails),
+            // Everything else is walked for call sites only (no value).
+            Stmt::ExprStmt { value, .. } | Stmt::Assign { value, .. } => {
+                estimate(value, env, ctx, sites);
+            }
+            _ => {}
+        }
+    }
+}
+
 fn collect_block_value(
     b: &Block,
     env: &Env,
@@ -1389,23 +1425,26 @@ fn collect_block_value(
                 cond, then, els, ..
             } => {
                 estimate(cond, &env, ctx, sites);
-                collect_block_value(then, &env, ctx, sites, tails);
+                // PLAN-1182: an if-arm's trailing expression is that arm's
+                // value, not the function's — `if x { print(y) }` inside a
+                // value-returning function is not a void return.
+                collect_loop_value(then, &env, ctx, sites, tails);
                 if let Some(e) = els {
-                    collect_block_value(e, &env, ctx, sites, tails);
+                    collect_loop_value(e, &env, ctx, sites, tails);
                 }
             }
             Stmt::While { cond, body, .. } => {
                 estimate(cond, &env, ctx, sites);
-                collect_block_value(body, &env, ctx, sites, tails);
+                collect_loop_value(body, &env, ctx, sites, tails);
             }
-            Stmt::Loop { body, .. } => collect_block_value(body, &env, ctx, sites, tails),
+            Stmt::Loop { body, .. } => collect_loop_value(body, &env, ctx, sites, tails),
             Stmt::ForIn {
                 var, iter, body, ..
             } => {
                 let it = estimate(iter, &env, ctx, sites);
                 let mut inner = env.clone();
                 inner.0.insert(var.name.clone(), loop_element(iter, &it));
-                collect_block_value(body, &inner, ctx, sites, tails);
+                collect_loop_value(body, &inner, ctx, sites, tails);
             }
             Stmt::Assign { value, .. } => {
                 estimate(value, &env, ctx, sites);

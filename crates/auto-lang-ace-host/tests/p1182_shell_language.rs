@@ -381,6 +381,60 @@ fn p1182_script_dialect_concatenates_text_and_number() {
     );
 }
 
+/// A loop body or an `if` arm that ends in a print is not a return value: a
+/// function that returns a value on its other paths keeps that value type.
+#[test]
+fn p1182_prints_in_loops_and_arms_are_not_return_values() {
+    let report = run(concat!(
+        "fn count_matches(text, needle) {
+",
+        "    if text.len() == 0 {
+",
+        "        print(\"empty\")
+",
+        "        return 0
+",
+        "    }
+",
+        "    var lines = text.lines()
+",
+        "    var shown = 0
+",
+        "    for l in lines {
+",
+        "        if shown >= 2 { break }
+",
+        "        if l.contains(needle) {
+",
+        "            print(\"  \" + l)
+",
+        "        }
+",
+        "        shown = shown + 1
+",
+        "    }
+",
+        "    return lines.len()
+",
+        "}
+",
+        "print(count_matches(\"a\nb\nc\", \"b\"))
+",
+        "print(count_matches(\"\", \"x\"))
+",
+    ));
+    assert_eq!(
+        stdout_of(&report),
+        "  b
+3
+empty
+0
+",
+        "{:?}",
+        report.outcome
+    );
+}
+
 /// `for l in <computed list>`: the list expression is evaluated once and
 /// iterated, `continue` works in the body, and the loop variable carries
 /// the element type — a call made in the body constrains its parameter.
