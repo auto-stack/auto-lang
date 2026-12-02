@@ -6422,7 +6422,10 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **归口**：PLAN-981/PLAN-1168 一线核是否为近次落主引入的回归，或断言已过时。未登记过。
 - **关闭条件**：该用例转绿，或按合同具名排除并记录理由。
 
-## D-1097-20 — 失败路径的回滚把状态根里的隐藏 cell 当文本克隆（OPEN，2026-12-01 PLAN-1097 T-03c 顺带发现）
+## D-1097-20 — 失败路径的回滚把状态根里的隐藏 cell 当文本克隆（**已关闭 2026-12-02：PLAN-1178 复测不可复现并钉为永久回归**）
+
+- **关闭记录（2026-12-02，PLAN-1178）**：PLAN-1172 已把 `ac_rt_epoch_rollback` 改为整表按字节恢复 ＋ ledger 保留集清扫，不再逐叶克隆文本，本条描述的路径随之消失。PLAN-1178 以最小复现实测（`str` 载荷、文本写入与克隆、出站隐藏队列、运行期越界失败）：文本与隐藏队列（长度与行）全部回到快照，`RT-FAIL` 0 条，同根可再派发、另一实例不受影响；挂起路径同律。永久回归：`acmod_state_lane::a_failed_dispatch_restores_text_and_hidden_queue_cells_to_the_snapshot`、`acmod_host_lane::a_suspended_attempt_restores_the_hidden_queue_and_text_then_commits_once`。规则沉淀于 `native-instance-state.md` §6a。合入 auto-lang `c9b84add4d`。
+- **遗留观察（不属本条，未立项）**：`ace-native::conformance` 的 `collections_paged_coff_hit_keeps_required_closure_and_bounds_page_reads` 在 1175／1176／1178 三次整组跑中均首跑红、隔离重放均绿（4.8–5.9s），疑为整组并行下的 I/O 时序。
 
 - **现象**：带 `str` 载荷的 handler 失败时，运行时跟踪出现 `RT-FAIL code=-2`（`ERR_LEN_NEGATIVE`）。顺序是：
   回滚先把已提交的文本 cell 从快照 `CLONE` 回来（成功），接着对一个"长度"为负的 cell 再 `ac_rt_own_clone` → 失败。
