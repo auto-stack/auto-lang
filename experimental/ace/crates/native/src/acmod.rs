@@ -581,9 +581,10 @@ fn build_root_from_program(
         }
     }
     let host = crate::acmod_host::profile(&module);
-    let reads_materials = program.scene_values.iter().any(|read| {
-        read.attr == ace_core::source::age_resources::MATERIAL2D_SCENE_RGBA
-    });
+    let reads_materials = program
+        .scene_values
+        .iter()
+        .any(|read| read.attr == ace_core::source::age_resources::MATERIAL2D_SCENE_RGBA);
     if host.uses_assets() || host.uses_graphics() || reads_materials {
         let globals = program.checked.module_globals().ok_or_else(|| {
             MnError::Unsupported(
@@ -935,8 +936,13 @@ fn build_root_from_program(
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_else(|| "module".to_string());
     let size = crate::acmod_state::state_size(&module)?;
-    let (dll_path, receipt_path, receipt) =
-        publish_root(out_dir, &stem, &objects, &exports, &libs, |filename, sha| {
+    let (dll_path, receipt_path, receipt) = publish_root(
+        out_dir,
+        &stem,
+        &objects,
+        &exports,
+        &libs,
+        |filename, sha| {
             receipt_json_root(
                 &program,
                 &module,
@@ -951,7 +957,8 @@ fn build_root_from_program(
                 package,
                 graphics_hook.as_ref().map(|(name, _)| *name),
             )
-        })?;
+        },
+    )?;
 
     Ok(AcmodProduct {
         module_path: dll_path,
@@ -1074,19 +1081,46 @@ pub fn build_root_package_with_hook(
     support_libs: &[std::path::PathBuf],
     hook: Option<&str>,
 ) -> Result<AcmodProduct, MnError> {
+    build_root_package_with_node(
+        units,
+        entry,
+        None,
+        alias,
+        capabilities,
+        out_dir,
+        support_libs,
+        hook,
+    )
+}
+
+/// PLAN-1105 T-06: build the state-root module of a package entry whose entry
+/// module declares several components. `entry_node` names the component the
+/// module serves; `None` keeps the single-component behaviour and turns an
+/// ambiguous entry module into a named refusal.
+pub fn build_root_package_with_node(
+    units: &[ace_core::source::packages::PackageModuleInput],
+    entry: &str,
+    entry_node: Option<&str>,
+    alias: LegacyWidgetAlias,
+    capabilities: &[String],
+    out_dir: &Path,
+    support_libs: &[std::path::PathBuf],
+    hook: Option<&str>,
+) -> Result<AcmodProduct, MnError> {
     if std::env::var("ACE_DUMP_MIR").is_ok() {
         eprintln!(
-            "BUILD_ROOT_PACKAGE_ENTER entry={entry} units={}",
+            "BUILD_ROOT_PACKAGE_ENTER entry={entry} node={entry_node:?} units={}",
             units.len()
         );
     }
-    let checked = ace_core::source::age_package::compile_age_package_event_program(
+    let checked = ace_core::source::age_package::compile_age_package_event_program_with_node(
         units,
         entry,
         alias,
         capabilities,
         None,
         true,
+        entry_node,
     )
     .map_err(|ds| front_door_error(&ds))?;
     let entry_src = units

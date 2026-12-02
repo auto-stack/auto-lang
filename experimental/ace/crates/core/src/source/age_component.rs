@@ -10100,6 +10100,7 @@ pub fn derive_component_event_items_for_package(
     capabilities: &[String],
     node_index: Option<usize>,
     emit_texts: bool,
+    entry_node: Option<&str>,
 ) -> Result<PackageEventDerivation, Vec<Diagnostic>> {
     // 1) Bind exactly as the package lane does (one parse/visibility/mangle).
     let scenario = ComponentScenario {
@@ -10131,18 +10132,73 @@ pub fn derive_component_event_items_for_package(
             )]);
         }
     }
-    // 3) Pick the entry component (the entry module's node, by index).
-    let entry_index = product
+    // 3) Pick the entry component.
+    //
+    // PLAN-1105 T-06: an entry module may declare several components (the
+    // PLAN-1101 3D root declares `Platform` and `Marker` ahead of `Game`), so
+    // "the entry module's component" is ambiguous. A caller that knows the
+    // root names it (`entry_node`); without a name the entry module must
+    // declare exactly one component, and an ambiguous module is a NAMED
+    // refusal. Silently taking the first one produced a module that built fine
+    // but carried no state machine at all.
+    let entry_components: Vec<usize> = product
         .age_components
         .iter()
-        .position(|c| c.module == entry)
-        .ok_or_else(|| {
-            vec![text_diag(
+        .enumerate()
+        .filter(|(_, c)| c.module == entry)
+        .map(|(index, _)| index)
+        .collect();
+    let entry_index = match (entry_node, entry_components.as_slice()) {
+        (Some(name), []) => {
+            return Err(vec![text_diag(
+                "source.age.component-shape",
+                format!("the entry module `{entry}` declares no component (asked for `{name}`)"),
+                Span { start: 0, end: 0 },
+            )])
+        }
+        (Some(name), candidates) => *candidates
+            .iter()
+            .find(|&&index| product.age_components[index].node.name.name == name)
+            .ok_or_else(|| {
+                let declared: Vec<&str> = candidates
+                    .iter()
+                    .map(|&index| product.age_components[index].node.name.name.as_str())
+                    .collect();
+                vec![text_diag(
+                    "source.age.component-shape",
+                    format!(
+                        "the entry module `{entry}` declares no component named `{name}`; \
+                         it declares {}",
+                        declared.join(", ")
+                    ),
+                    Span { start: 0, end: 0 },
+                )]
+            })?,
+        (None, []) => {
+            return Err(vec![text_diag(
                 "source.age.component-shape",
                 format!("the entry module `{entry}` declares no component"),
                 Span { start: 0, end: 0 },
-            )]
-        })?;
+            )])
+        }
+        (None, [only]) => *only,
+        (None, many) => {
+            let declared: Vec<&str> = many
+                .iter()
+                .map(|&index| product.age_components[index].node.name.name.as_str())
+                .collect();
+            return Err(vec![text_diag(
+                "source.age.component-shape",
+                format!(
+                    "the entry module `{entry}` declares {} components ({}); \
+                     name the root node",
+                    many.len(),
+                    declared.join(", ")
+                ),
+                product.age_components[many[0]].node.head_span,
+            )]);
+        }
+    };
     let mut node = product.age_components[entry_index].node.clone();
     if let Some(index) = node_index {
         if index != 0 {
@@ -10437,6 +10493,7 @@ node Demo {
             &caps,
             None,
             true,
+            None,
         )
         .unwrap_or_else(|ds| panic!("derivation: {ds:?}"));
         let names: Vec<String> = derived
@@ -10486,6 +10543,7 @@ node Demo {
             &caps,
             None,
             true,
+            None,
         ) {
             Ok(_) => panic!("a missing member must be refused"),
             Err(error) => error,
@@ -10498,6 +10556,87 @@ node Demo {
                 || text.contains("no local"),
             "{text}"
         );
+    }
+
+    /// PLAN-1105 T-06: an entry module that declares several components must
+    /// name the root. Before this the derivation took the FIRST component in
+    /// the entry module, so a root declared after another component built a
+    /// module with no cells and no handlers while still exiting 0.
+    #[test]
+    fn a_multi_component_entry_module_must_name_its_root() {
+        const MULTI: &str = r#"
+node Deck {
+    view-3d {
+        cylinder3d plate {
+            position: (0.0, -0.5, 0.0)
+            visible: false
+        }
+    }
+}
+
+node Game {
+    msg { Hit }
+    model {
+        taken int = 0
+    }
+    on {
+        .Hit -> { .taken = .taken + 1 }
+    }
+}
+"#;
+        let mut multi = units();
+        multi[1].source = MULTI.to_string();
+        let caps = test_caps();
+
+        // Unnamed: a named refusal that counts the components.
+        let refused = derive_component_event_items_for_package(
+            &multi,
+            ENTRY_KEY,
+            LegacyWidgetAlias::Accept,
+            &caps,
+            None,
+            true,
+            None,
+        )
+        .map_err(|ds| format!("{ds:?}"));
+        let text = match refused {
+            Ok(_) => panic!("an ambiguous entry module must refuse"),
+            Err(text) => text,
+        };
+        assert!(text.contains("declares 2 components"), "{text}");
+        assert!(text.contains("name the root node"), "{text}");
+        assert!(text.contains("Deck") && text.contains("Game"), "{text}");
+
+        // Named `Game`: the round, not the deck.
+        let derived = derive_component_event_items_for_package(
+            &multi,
+            ENTRY_KEY,
+            LegacyWidgetAlias::Accept,
+            &caps,
+            None,
+            true,
+            Some("Game"),
+        )
+        .map_err(|ds| format!("{ds:?}"))
+        .expect("named derivation");
+        assert_eq!(derived.cell_names, vec!["__age_ev_g_taken".to_string()]);
+        assert_eq!(derived.handlers.len(), 1, "one handler, from Game");
+        assert_eq!(derived.handlers[0].msg, "Hit");
+
+        // Named `Deck`: selected literally, and the deck has no state.
+        let deck = derive_component_event_items_for_package(
+            &multi,
+            ENTRY_KEY,
+            LegacyWidgetAlias::Accept,
+            &caps,
+            None,
+            true,
+            Some("Deck"),
+        )
+        .map_err(|ds| format!("{ds:?}"))
+        .expect("deck derivation");
+        assert!(deck.cell_names.is_empty(), "{:?}", deck.cell_names);
+        assert!(deck.handlers.is_empty(), "the deck declares no handler");
     }
 }
 

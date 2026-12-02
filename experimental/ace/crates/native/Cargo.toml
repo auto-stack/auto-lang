@@ -91,6 +91,10 @@ name = "acmod_plan1105_game3d"
 path = "tests/acmod_plan1105_game3d.rs"
 
 [[test]]
+name = "acmod_plan1105_package"
+path = "tests/acmod_plan1105_package.rs"
+
+[[test]]
 name = "conformance"
 path = "tests/conformance.rs"
 

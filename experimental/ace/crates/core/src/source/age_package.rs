@@ -1554,6 +1554,31 @@ pub fn compile_age_package_event_program(
     node_index: Option<usize>,
     emit_texts: bool,
 ) -> Result<PackageEventChecked, Vec<Diagnostic>> {
+    compile_age_package_event_program_with_node(
+        inputs,
+        entry,
+        alias,
+        capabilities,
+        node_index,
+        emit_texts,
+        None,
+    )
+}
+
+/// PLAN-1105 T-06: the same derivation, with the entry module's root component
+/// named explicitly. An entry module may declare several components (the
+/// PLAN-1101 3D root declares `Platform`/`Marker` ahead of `Game`); without a
+/// name the derivation requires exactly one and refuses an ambiguous module by
+/// name instead of silently taking the first declaration.
+pub fn compile_age_package_event_program_with_node(
+    inputs: &[crate::source::packages::PackageModuleInput],
+    entry: &str,
+    alias: LegacyWidgetAlias,
+    capabilities: &[String],
+    node_index: Option<usize>,
+    emit_texts: bool,
+    entry_node: Option<&str>,
+) -> Result<PackageEventChecked, Vec<Diagnostic>> {
     // The package entry serves the state-root lane, so it runs the derivation
     // under that lane's (wider) model-field surface.
     let derived = crate::source::age_component::with_root_lane(|| {
@@ -1564,15 +1589,14 @@ pub fn compile_age_package_event_program(
             capabilities,
             node_index,
             emit_texts,
+            entry_node,
         )
     })?;
     let mut derived = derived;
     let mut product = derived.product;
-    if let Some(component) = product
-        .age_components
-        .iter()
-        .find(|component| component.module == entry)
-    {
+    if let Some(component) = product.age_components.iter().find(|component| {
+        component.module == entry && entry_node.is_none_or(|name| component.node.name.name == name)
+    }) {
         append_static_scene_reads(&component.node, &mut derived.items, &mut derived.scene_values)?;
     }
     if capabilities
