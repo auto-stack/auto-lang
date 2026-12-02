@@ -484,6 +484,19 @@ code_commit: auto-ui `29c8944f` / `ee367068` | task_ids: T-03。
 - **D-1103-06 CLOSED / D-1103-05 CLOSED**：33/33 动态变体完成逐条 oracle。D-1103-02/03
   （Showcase、MAP/ASSET/PBR/CLIP）仍未推进。
 
+2026-12-02 stage: work | plan_id: PLAN-1103 | plan_revision: r2 | outcome: progress（A2R gfx host lane） |
+code_commit: auto-lang `d81d0aacd2` / auto-ui `206a9b5d` | task_ids: T-02/T-03（D-1103-03）。
+
+- **A2R host-lane 发射**：a2x-rust 新增 `RExpr::AgeHost(Box<AgeHostCall>)`、参数 kind 编码
+  （i32/bool/f32）、`a2x_age_host_call` 与 `a2x_age_host_{i32,f32}`；端口结果按
+  `AGE_PORT_FIELDS` 组装 nominal record。模块级 gfx 拒绝已移除。
+- **宿主帧**：`A2rHostFrame` 扩为 args[8]/results[32]/result_count；`a2r_call` 将 A2R 帧
+  转接原 `HostFrame`/`GraphicsFrame`，A2R static/asset 路径回归 G09 atlas 通过。
+- **CPU 对拍**：`query2d.sweep` 最小源经 lower/print + rustc 运行，mock host 返回
+  node=42，stdout 断言 42（`p1103_gfx_host_lane_cpu_sweep`，显式 lane）。
+- **剩余**：`age-map-player`/`age-scene-player --a2r-load`、A2R tilemap/scene guest 与
+  MAP/ASSET/PBR/CLIP 原动态 oracle。D-1103-03 仍 OPEN。
+
 2026-12-02 stage: work | plan_id: PLAN-1103 | plan_revision: r2 | outcome: progress（Showcase A2R host） |
 code_commit: auto-ui `43b52618` | task_ids: T-02。
 

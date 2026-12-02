@@ -7479,10 +7479,11 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 
 ## D-1103-03 — MAP/ASSET/PBR/CLIP 的 A2R graphics service 车道（OPEN，2026-12-02 PLAN-1103 静态相位边界）
 
-- **现象**：四能力的 AC 玩家与 A2R 静态资源身份已存在，但 A2R 生成代码尚未发射 `age.query2d.*`/
-  `age.input.*`/`age.tick.dt.v1`/`age.row.*`/`age.render2d.*` 的 GraphicsFrame 主机调用，也没有
-  `age-map-player`/`age-scene-player` 的 `--a2r-load` 臂与 graphics hook 导出；四能力原动态 oracle
-  未在 A2R 上运行。
+- **现象**：四能力的 AC 玩家与 A2R 静态资源身份已存在。2026-12-02 进展：a2x-rust 已发射
+  `AgeGfxLane::HostAlgorithm` 调用（`RExpr::AgeHost` + `a2x_age_host_call` + 端口 record
+  字段 getter），`A2rHostFrame` 扩为 args[8]/results[32] 并由 `a2r_call` 转接 asset/graphics
+  表；`query2d.sweep` 最小 CPU 对拍返回 node=42。尚缺 `age-map-player`/`age-scene-player` 的
+  `--a2r-load` 臂、A2R tilemap/scene guest 与四能力原动态 oracle。
 - **owner**：PLAN-1103 T-02 剩余面（16 op 的 A2R host bridge + 各 player arm）。
 - **关闭条件**：四能力以同源 AV/AC 输入经 A2R 真窗口/GPU 通过 §6 原检查与负控，并交
   `IF-AGE-GFX-A2R/{MAP,ASSET,PBR,CLIP}`。
