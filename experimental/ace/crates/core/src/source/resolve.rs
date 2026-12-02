@@ -10906,6 +10906,170 @@ impl<'a, 's> FnResolver<'a, 's> {
         }
     }
 
+    /// PLAN-1190 (027 `SfGroup.options: List` receiving `List<SfOption>`,
+    /// `treeview` `tvExpanded: List` passed to `List<str>`): on the AGE package
+    /// face, convert between `List<T>` and `List<Dyn>` element-by-element via
+    /// existing `ListNew`/`ListGet`/`DynCast`/`ListPush` primitives.
+    fn coerce_age_list(&mut self, value: ResolvedExpr, want_li: usize) -> ResolvedExpr {
+        let span = value.span;
+        let VT::List(found_li) = value.vt else {
+            return value;
+        };
+        if found_li == want_li {
+            return value;
+        }
+        let src_elem = self.coll.lists[found_li];
+        let want_elem = self.coll.lists[want_li];
+        if src_elem != VT::Dyn && want_elem != VT::Dyn {
+            return value;
+        }
+        let src = match &value.kind {
+            RExprKind::ReadLocal(loc) => *loc,
+            _ => {
+                let tmp = self.agg_temp("list_src", value.vt, false, span);
+                self.emit_stmt(RStmt::Let {
+                    local: tmp,
+                    value,
+                    span,
+                });
+                tmp
+            }
+        };
+        let dst = self.agg_temp("list_dyn", VT::List(want_li), true, span);
+        self.emit_stmt(RStmt::Let {
+            local: dst,
+            value: ResolvedExpr {
+                span,
+                vt: VT::List(want_li),
+                kind: RExprKind::ListNew { list: want_li },
+            },
+            span,
+        });
+        let len = self.agg_temp("list_len", VT::I32, false, span);
+        self.emit_stmt(RStmt::Let {
+            local: len,
+            value: ResolvedExpr {
+                span,
+                vt: VT::I32,
+                kind: RExprKind::ListLen {
+                    list: Box::new(ResolvedExpr {
+                        span,
+                        vt: VT::List(found_li),
+                        kind: RExprKind::ReadLocal(src),
+                    }),
+                },
+            },
+            span,
+        });
+        let idx = self.agg_temp("list_idx", VT::I32, true, span);
+        self.emit_stmt(RStmt::Let {
+            local: idx,
+            value: ResolvedExpr {
+                span,
+                vt: VT::I32,
+                kind: RExprKind::IntLit(0),
+            },
+            span,
+        });
+        let raw = ResolvedExpr {
+            span,
+            vt: src_elem,
+            kind: RExprKind::ListGet {
+                list: Box::new(ResolvedExpr {
+                    span,
+                    vt: VT::List(found_li),
+                    kind: RExprKind::ReadLocal(src),
+                }),
+                index: Box::new(ResolvedExpr {
+                    span,
+                    vt: VT::I32,
+                    kind: RExprKind::ReadLocal(idx),
+                }),
+            },
+        };
+        let materialized = match src_elem {
+            VT::Rec(_) => ResolvedExpr {
+                span,
+                vt: src_elem,
+                kind: RExprKind::RecordClone {
+                    base: Box::new(raw),
+                },
+            },
+            VT::StrOwned => Self::clone_owned_text(raw),
+            _ => raw,
+        };
+        let converted = Self::coerce_dynamic(materialized, want_elem);
+        let push = RStmt::ExprStmt {
+            value: ResolvedExpr {
+                span,
+                vt: VT::Unit,
+                kind: RExprKind::ListPush {
+                    list: Box::new(ResolvedExpr {
+                        span,
+                        vt: VT::List(want_li),
+                        kind: RExprKind::ReadLocal(dst),
+                    }),
+                    value: Box::new(converted),
+                },
+            },
+            span,
+        };
+        let step = RStmt::Assign {
+            local: idx,
+            path: Vec::new(),
+            value: ResolvedExpr {
+                span,
+                vt: VT::I32,
+                kind: RExprKind::Binary {
+                    op: BinOp::Add,
+                    lhs: Box::new(ResolvedExpr {
+                        span,
+                        vt: VT::I32,
+                        kind: RExprKind::ReadLocal(idx),
+                    }),
+                    rhs: Box::new(ResolvedExpr {
+                        span,
+                        vt: VT::I32,
+                        kind: RExprKind::IntLit(1),
+                    }),
+                },
+            },
+            span,
+        };
+        let target = LoopRef(self.loop_count);
+        self.loop_count += 1;
+        self.emit_stmt(RStmt::While {
+            cond: ResolvedExpr {
+                span,
+                vt: VT::Bool,
+                kind: RExprKind::Binary {
+                    op: BinOp::Lt,
+                    lhs: Box::new(ResolvedExpr {
+                        span,
+                        vt: VT::I32,
+                        kind: RExprKind::ReadLocal(idx),
+                    }),
+                    rhs: Box::new(ResolvedExpr {
+                        span,
+                        vt: VT::I32,
+                        kind: RExprKind::ReadLocal(len),
+                    }),
+                },
+            },
+            body: RBlock {
+                stmts: vec![push, step],
+                span,
+            },
+            span,
+            target,
+        });
+        ResolvedExpr {
+            span,
+            vt: VT::List(want_li),
+            kind: RExprKind::ReadLocal(dst),
+        }
+    }
+
     fn check_object_key(&mut self, key: &ResolvedExpr) {
         let ordinary = self.profile == SourceProfile::Auto;
         if !key.vt.is_text() && !(ordinary && matches!(key.vt, VT::I32 | VT::Bool)) {
@@ -18450,6 +18614,20 @@ impl<'a, 's> FnResolver<'a, 's> {
                         if self.coll.age_package && self.fn_result == VT::StrOwned {
                             value = Self::clone_text_element(Self::own_dynamic_text(value));
                         }
+                        if self.coll.age_package {
+                            if let (VT::List(want_li), VT::List(found_li)) =
+                                (self.fn_result, value.vt)
+                            {
+                                if want_li != found_li
+                                    && (self.coll.lists[want_li] == VT::Dyn
+                                        || self.coll.lists[found_li] == VT::Dyn)
+                                {
+                                    value = self.coerce_age_list(value, want_li);
+                                }
+                            } else if self.fn_result == VT::Dyn && value.vt != VT::Dyn {
+                                value = Self::coerce_dynamic(value, VT::Dyn);
+                            }
+                        }
                         self.reject_elem_view_use(&value, "the returned value");
                         if self.owned_spec_result && self.fn_result == VT::StrOwned {
                             value = Self::own_dynamic_text(value);
@@ -18485,6 +18663,20 @@ impl<'a, 's> FnResolver<'a, 's> {
                         // 拷贝（088 模块 fn `return t`，t 为借用局部）。
                         if self.fn_result == VT::StrOwned && value.vt == VT::Str {
                             value = Self::own_dynamic_text(value);
+                        }
+                        if self.coll.age_package {
+                            if let (VT::List(want_li), VT::List(found_li)) =
+                                (self.fn_result, value.vt)
+                            {
+                                if want_li != found_li
+                                    && (self.coll.lists[want_li] == VT::Dyn
+                                        || self.coll.lists[found_li] == VT::Dyn)
+                                {
+                                    value = self.coerce_age_list(value, want_li);
+                                }
+                            } else if self.fn_result == VT::Dyn && value.vt != VT::Dyn {
+                                value = Self::coerce_dynamic(value, VT::Dyn);
+                            }
                         }
                         self.reject_elem_view_use(&value, "the returned value");
                         retag_literal(&mut value, self.fn_result);
@@ -20715,7 +20907,18 @@ impl<'a, 's> FnResolver<'a, 's> {
                             self.locals[temp.0].vt = VT::List(want_li);
                             v.vt = VT::List(want_li);
                         }
-                    } else if self.profile.is_auto_language()
+                    }
+                    if self.coll.age_package {
+                        if let (VT::List(want_li), VT::List(found_li)) = (want, v.vt) {
+                            if want_li != found_li
+                                && (self.coll.lists[want_li] == VT::Dyn
+                                    || self.coll.lists[found_li] == VT::Dyn)
+                            {
+                                v = self.coerce_age_list(v, want_li);
+                            }
+                        }
+                    }
+                    if self.profile.is_auto_language()
                         && want == VT::StrOwned
                         && v.vt == VT::Str
                     {
@@ -27446,6 +27649,36 @@ impl<'a, 's> FnResolver<'a, 's> {
                 },
             );
             *value = self.coll.age_widget_numeric_cast(int, VT::F32);
+        }
+        if self.coll.age_package {
+            if let (VT::List(want_li), VT::List(found_li)) = (want, value.vt) {
+                if want_li != found_li
+                    && (self.coll.lists[want_li] == VT::Dyn
+                        || self.coll.lists[found_li] == VT::Dyn)
+                {
+                    let span = value.span;
+                    let orig = std::mem::replace(
+                        value,
+                        ResolvedExpr {
+                            span,
+                            vt: VT::Unit,
+                            kind: RExprKind::Unit,
+                        },
+                    );
+                    *value = self.coerce_age_list(orig, want_li);
+                }
+            } else if want == VT::Dyn && value.vt != VT::Dyn {
+                let span = value.span;
+                let orig = std::mem::replace(
+                    value,
+                    ResolvedExpr {
+                        span,
+                        vt: VT::Unit,
+                        kind: RExprKind::Unit,
+                    },
+                );
+                *value = Self::coerce_dynamic(orig, VT::Dyn);
+            }
         }
         // PLAN-117（round-34 ②）：json 值链实参 coerce——Dyn 实参落到 callee
         // 的具体形参类型按 DYN_TAKE 物化（029 真语料 helper 调用：

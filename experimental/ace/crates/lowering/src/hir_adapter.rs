@@ -4879,6 +4879,22 @@ k 0
     }
 
     fn emit(&mut self, instr: MirInstr, span: Option<SpanInfo>) -> Result<(), AdapterError> {
+        // PLAN-1190 (027): a StrView -> owned Str copy is `StrToOwned`, never
+        // `Clone` (which rejects cross-type `StrView -> Str` in `mir.clone-type`).
+        let instr = match instr {
+            MirInstr::Clone { dst, src }
+                if matches!(
+                    (
+                        self.out.types.get(self.slot_ty_all(dst) as usize),
+                        self.out.types.get(self.slot_ty_all(src) as usize),
+                    ),
+                    (Some(MirType::Str), Some(MirType::StrView))
+                ) =>
+            {
+                MirInstr::StrToOwned { dst, view: src }
+            }
+            other => other,
+        };
         let fallible = matches!(
             instr,
             MirInstr::Call { .. }
@@ -6435,13 +6451,29 @@ k 0
                                     arg_slots[0]
                                 } else {
                                     let owned = self.temp_ty(cell_ty)?;
-                                    self.emit(
-                                        MirInstr::Clone {
-                                            dst: owned,
-                                            src: arg_slots[0],
-                                        },
-                                        sp,
-                                    )?;
+                                    if matches!(
+                                        (
+                                            self.out.types.get(cell_ty as usize),
+                                            self.out.types.get(arg_ty as usize),
+                                        ),
+                                        (Some(MirType::Str), Some(MirType::StrView))
+                                    ) {
+                                        self.emit(
+                                            MirInstr::StrToOwned {
+                                                dst: owned,
+                                                view: arg_slots[0],
+                                            },
+                                            sp,
+                                        )?;
+                                    } else {
+                                        self.emit(
+                                            MirInstr::Clone {
+                                                dst: owned,
+                                                src: arg_slots[0],
+                                            },
+                                            sp,
+                                        )?;
+                                    }
                                     owned
                                 };
                                 let dst = self.temp_ty(self.t_i32)?;
@@ -7114,8 +7146,8 @@ k 0
             {
                 // Clone of an OWNED Str re-buffers; clone of a view is the
                 // owned copy of its range (770 AP-2 over both receivers).
-                let src_ty = self.expr_ty(*operand)?;
                 let v = self.eval_expr(*operand, depth + 1)?;
+                let src_ty = self.slot_ty_all(v);
                 let dst = self.temp_ty(ty)?;
                 match self.out.types.get(src_ty as usize) {
                     Some(MirType::StrView) => {
@@ -7184,7 +7216,17 @@ k 0
             hir::ExprKind::OwnedClone { operand } if self.collections() => {
                 let src = self.eval_expr(*operand, depth + 1)?;
                 let dst = self.temp_ty(ty)?;
-                self.emit(MirInstr::Clone { dst, src }, sp)?;
+                if matches!(
+                    (
+                        self.out.types.get(ty as usize),
+                        self.out.types.get(self.slot_ty_all(src) as usize),
+                    ),
+                    (Some(MirType::Str), Some(MirType::StrView))
+                ) {
+                    self.emit(MirInstr::StrToOwned { dst, view: src }, sp)?;
+                } else {
+                    self.emit(MirInstr::Clone { dst, src }, sp)?;
+                }
                 Ok(dst)
             }
             hir::ExprKind::RecordClone { base, .. } if self.owned || self.collections() => {
@@ -7485,7 +7527,17 @@ k 0
                                         continue;
                                     }
                                     let copy = self.temp_ty(f.ty)?;
-                                    self.emit(MirInstr::Clone { dst: copy, src: op }, sp)?;
+                                    if matches!(
+                                        (
+                                            self.out.types.get(f.ty as usize),
+                                            self.out.types.get(self.slot_ty_all(op) as usize),
+                                        ),
+                                        (Some(MirType::Str), Some(MirType::StrView))
+                                    ) {
+                                        self.emit(MirInstr::StrToOwned { dst: copy, view: op }, sp)?;
+                                    } else {
+                                        self.emit(MirInstr::Clone { dst: copy, src: op }, sp)?;
+                                    }
                                     operands[fi] = copy;
                                 }
                                 _ => {}
@@ -7864,8 +7916,8 @@ k 0
                         return Ok(dst);
                     }
                 }
-                let src_ty = self.expr_ty(*operand)?;
                 let v = self.eval_expr(*operand, depth + 1)?;
+                let src_ty = self.slot_ty_all(v);
                 let dst = self.temp_ty(ty)?;
                 match self.out.types.get(src_ty as usize) {
                     Some(MirType::StrView) => {

@@ -616,10 +616,17 @@ pub fn emit_function_with(
                     let ss = slot.expect("own-storage aggregate has a stack slot");
                     let dst = fx.fb.ins().stack_addr(types::I64, ss, 0);
                     let ty = s.ty;
-                    // PLAN-1167 T-03: a list param carries the borrowed
-                    // collections handle; the callee's cell image aliases it
-                    // with `owned = 0` (no cross-unit free).
-                    if matches!(fx.mir_type(ty)?, MirType::List(_) | MirType::Variant(_)) {
+                    // PLAN-1167 T-03 / PLAN-1190: a list/variant/dyn/object
+                    // param carries the borrowed collections handle; the
+                    // callee's cell image aliases it with `owned = 0`
+                    // (no cross-unit free).
+                    if matches!(
+                        fx.mir_type(ty)?,
+                        MirType::List(_)
+                            | MirType::Variant(_)
+                            | MirType::Dyn
+                            | MirType::Object { .. }
+                    ) {
                         let flags = MemFlags::new();
                         fx.fb.ins().store(flags, pv, dst, 0);
                         let zero = fx.fb.ins().iconst(types::I64, 0);
@@ -3669,11 +3676,15 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         MirType::Record(_) => {
                             argv.push(self.agg_addr(*arg)?);
                         }
-                        // PLAN-1097（011 真语料）：a list crosses the private
-                        // ABI on its I64 handle carrier (emit.rs, PLAN-946);
-                        // the callee's param cell aliases it with owned=0, so
-                        // the caller keeps ownership (no cross-unit free).
-                        MirType::List(_) | MirType::Variant(_) => {
+                        // PLAN-1097（011 真语料）/ PLAN-1190: a container or
+                        // dynamic handle crosses the private ABI on its I64
+                        // handle carrier (emit.rs, PLAN-946); the callee's
+                        // param cell aliases it with owned=0, so the caller
+                        // keeps ownership (no cross-unit free).
+                        MirType::List(_)
+                        | MirType::Variant(_)
+                        | MirType::Dyn
+                        | MirType::Object { .. } => {
                             argv.push(self.list_bits(*arg)?);
                         }
                         MirType::RecordView(_) => {
@@ -3729,11 +3740,15 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         argv.push(out);
                         let _ = self.emit_checked_call(r, &argv, channel)?;
                     }
-                    // PLAN-1097（025 真语料）：a list result hands its I64
-                    // node handle back (PLAN-946/1167 T-03). The callee's
-                    // return zéros its own cell, so the handle arrives
-                    // owned: adopt it into the destination cell.
-                    MirType::List(_) | MirType::Variant(_) => {
+                    // PLAN-1097（025 真语料）/ PLAN-1190: a container or
+                    // dynamic result hands its I64 node handle back
+                    // (PLAN-946/1167 T-03). Non-zero handles arrive owned; a
+                    // zero (`Nil`) handle lands as `owned = 0` so `validate`
+                    // accepts the empty cell.
+                    MirType::List(_)
+                    | MirType::Variant(_)
+                    | MirType::Dyn
+                    | MirType::Object { .. } => {
                         let call = self.emit_checked_call(r, &argv, channel)?;
                         let bits = self.call_results(call, channel)[0];
                         let addr = self.agg_addr(*dst)?;
@@ -3741,8 +3756,11 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         self.fb.ins().call(drop, &[addr]);
                         let flags = MemFlags::new();
                         self.fb.ins().store(flags, bits, addr, 0);
+                        let zero = self.fb.ins().iconst(types::I64, 0);
                         let one = self.fb.ins().iconst(types::I64, 1);
-                        self.fb.ins().store(flags, one, addr, 8);
+                        let non_null = self.fb.ins().icmp(IntCC::NotEqual, bits, zero);
+                        let owned = self.fb.ins().select(non_null, one, zero);
+                        self.fb.ins().store(flags, owned, addr, 8);
                     }
                     // Unit has no value carrier. A stateful call still
                     // returns status, which must be checked before continuing.
@@ -3826,10 +3844,15 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                             }
                             self.zero_list_paths(src, fd.ty)?;
                         }
-                        // PLAN-1097 T-03b（D-1097-16）: a nested list field
-                        // takes the operand's Cell image whole (transfer in,
-                        // operand zeroed).
-                        MirType::List(_) | MirType::Variant(_) if self.mode.wide_carriers() => {
+                        // PLAN-1097 T-03b（D-1097-16）/ PLAN-1190: a nested
+                        // container or dynamic field takes the operand's Cell
+                        // image whole (transfer in, operand zeroed).
+                        MirType::List(_)
+                        | MirType::Variant(_)
+                        | MirType::Dyn
+                        | MirType::Object { .. }
+                            if self.mode.wide_carriers() =>
+                        {
                             let tgt = self.addr_plus(dst_addr, off);
                             let src = self.agg_addr(op)?;
                             self.copy_cell(src, tgt);
@@ -3922,10 +3945,18 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     // `owned = 0` alias is not enough: the list-place ops
                     // retag the image they are given, so the reader's sweep
                     // would release the root's node.)
-                    MirType::List(_) | MirType::Variant(_) if self.mode.wide_carriers() => {
+                    MirType::List(_)
+                    | MirType::Variant(_)
+                    | MirType::Dyn
+                    | MirType::Object { .. }
+                        if self.mode.wide_carriers() =>
+                    {
                         if !matches!(
                             self.mir_type(self.slot_ty(*dst))?,
-                            MirType::List(_) | MirType::Variant(_)
+                            MirType::List(_)
+                                | MirType::Variant(_)
+                                | MirType::Dyn
+                                | MirType::Object { .. }
                         ) {
                             return self.reject(
                                 "mn.unsupported.instruction",
@@ -4009,7 +4040,12 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     // PLAN-1097 T-03b（D-1097-16）: nested list field
                     // replace — drop the old node, move the value's image
                     // in, zero the value slot (transfer in).
-                    MirType::List(_) | MirType::Variant(_) if self.mode.wide_carriers() => {
+                    MirType::List(_)
+                    | MirType::Variant(_)
+                    | MirType::Dyn
+                    | MirType::Object { .. }
+                        if self.mode.wide_carriers() =>
+                    {
                         let tgt = self.addr_plus(root_addr, off);
                         let drop = self.rt_ref("mn_coll_drop", &[types::I64], &[])?;
                         self.fb.ins().call(drop, &[tgt]);
@@ -4079,6 +4115,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     MirType::List(_)
                     | MirType::Variant(_)
                     | MirType::Dyn
+                    | MirType::Object { .. }
                     | MirType::Place(_) => {
                         let d = self.agg_addr(*dst)?;
                         let sp = self.agg_addr(*src)?;
@@ -4146,9 +4183,12 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         }
                         self.zero_list_paths(s, ty)?;
                     }
-                    // PLAN-1167 T-01b1: the 16-byte Cell image transfers
-                    // whole; the runtime owns the node behind `bits`.
-                    MirType::List(_) | MirType::Variant(_) => {
+                    // PLAN-1167 T-01b1 / PLAN-1190: the 16-byte Cell image
+                    // transfers whole; the runtime owns the node behind `bits`.
+                    MirType::List(_)
+                    | MirType::Variant(_)
+                    | MirType::Dyn
+                    | MirType::Object { .. } => {
                         if dst == src {
                             return Ok(());
                         }
@@ -6559,9 +6599,12 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     let sub = self.fb.ins().iadd_imm(src_addr, i64::from(off));
                     self.fill_record_node(field.ty, sub, field_addr)?;
                 }
-                // PLAN-1097 T-03b（D-1097-16）: a nested list field is a
-                // reference to the field's node (shared, like a list element).
-                MirType::List(_) | MirType::Variant(_) => {
+                // PLAN-1097 T-03b（D-1097-16）/ PLAN-1190: a nested container
+                // or dynamic field is a reference to the field's node.
+                MirType::List(_)
+                | MirType::Variant(_)
+                | MirType::Dyn
+                | MirType::Object { .. } => {
                     let sub = self.fb.ins().iadd_imm(src_addr, i64::from(off));
                     let status = self.coll_i32_call(
                         "mn_coll_clone",
@@ -7005,7 +7048,10 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     let sub = self.fb.ins().iadd_imm(dst_addr, i64::from(off));
                     self.def_record_node(sub, sub_bits, field.ty)?;
                 }
-                MirType::List(_) | MirType::Variant(_) => {
+                MirType::List(_)
+                | MirType::Variant(_)
+                | MirType::Dyn
+                | MirType::Object { .. } => {
                     let sub = self.fb.ins().iadd_imm(dst_addr, i64::from(off));
                     let r = self.coll_i32_call(
                         "mn_coll_clone",
@@ -7335,17 +7381,54 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         self.copy_agg_bytes(out, src, size, ty);
                         self.ret(&[]);
                     }
-                    // PLAN-1167 T-03 / PLAN-1174: a list or variant result
-                    // transfers its handle (the node moves with it; the local
-                    // cell is zeroed).
-                    MirType::List(_) | MirType::Variant(_) => {
+                    // PLAN-1167 T-03 / PLAN-1174 / PLAN-1190: a container or
+                    // dynamic result transfers an owned handle to the caller.
+                    // If the local cell is owned (`owned != 0`), move it out
+                    // and zero the cell; if it is a non-null borrowed handle
+                    // (`owned == 0 && bits != 0`, e.g. returning a parameter),
+                    // deep-clone it via `mn_coll_clone` so the caller adopts an
+                    // independent owned node without double-freeing its argument.
+                    MirType::List(_)
+                    | MirType::Variant(_)
+                    | MirType::Dyn
+                    | MirType::Object { .. } => {
                         let addr = self.agg_addr(*value)?;
                         let flags = MemFlags::new();
                         let bits = self.fb.ins().load(types::I64, flags, addr, 0);
+                        let owned = self.fb.ins().load(types::I64, flags, addr, 8);
                         let zero = self.fb.ins().iconst(types::I64, 0);
+                        let one = self.fb.ins().iconst(types::I64, 1);
+                        let is_owned = self.fb.ins().icmp(IntCC::NotEqual, owned, zero);
+                        let is_null = self.fb.ins().icmp(IntCC::Equal, bits, zero);
+                        let direct = self.fb.ins().bor(is_owned, is_null);
+                        let direct_blk = self.fb.create_block();
+                        let clone_blk = self.fb.create_block();
+                        self.fb.ins().brif(direct, direct_blk, &[], clone_blk, &[]);
+                        self.fb.seal_block(direct_blk);
+                        self.fb.seal_block(clone_blk);
+
+                        self.fb.switch_to_block(direct_blk);
                         self.fb.ins().store(flags, zero, addr, 0);
                         self.fb.ins().store(flags, zero, addr, 8);
                         self.ret(&[bits]);
+
+                        self.fb.switch_to_block(clone_blk);
+                        let src_slot = self.scratch_cell();
+                        let dst_slot = self.scratch_cell();
+                        let src_addr = self.fb.ins().stack_addr(types::I64, src_slot, 0);
+                        let dst_addr = self.fb.ins().stack_addr(types::I64, dst_slot, 0);
+                        self.fb.ins().store(flags, bits, src_addr, 0);
+                        self.fb.ins().store(flags, one, src_addr, 8);
+                        let status = self.coll_i32_call(
+                            "mn_coll_clone",
+                            &[types::I64, types::I64],
+                            &[dst_addr, src_addr],
+                        )?;
+                        self.negative_guard_reason(status, 23)?;
+                        let cloned = self.fb.ins().load(types::I64, flags, dst_addr, 0);
+                        self.fb.ins().store(flags, zero, dst_addr, 0);
+                        self.fb.ins().store(flags, zero, dst_addr, 8);
+                        self.ret(&[cloned]);
                     }
                     MirType::Unit if self.mode.allows_unit_result(self.conv) => {
                         self.ret(&[]);

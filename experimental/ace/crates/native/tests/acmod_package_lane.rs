@@ -687,3 +687,144 @@ fn a_dynamic_list_element_reads_into_an_owned_text_cell() {
         }
     }
 }
+
+/// PLAN-1190 (027 slice): helper functions taking and returning `Val` (`MirType::Dyn`)
+/// cross the AC private ABI on the `I64` collections-handle carrier (including
+/// returning a borrowed parameter without double-free), and typed `List<Row>`
+/// boxes element-by-element into a `List` (`List<Dyn>`) parameter without
+/// relaxing typed list rules.
+const DYN_ABI_HELPER: &str = r##"
+pub type Row {
+    name str
+    count int
+}
+
+pub fn pass_through(v Val) Val {
+    return v
+}
+
+pub fn pick_first_name(rows List) Str {
+    if rows.len() == 0 {
+        return "empty"
+    }
+    let first Val = pass_through(rows[0])
+    let row Row = first
+    return row.name
+}
+"##;
+
+const DYN_ABI_ENTRY: &str = r##"
+use dyn_helper.dyn_helper: Row, pick_first_name
+
+node DynAbiProbe {
+    msg { Run }
+    model {
+        var rows List<Row> = [Row { name: "readme.md", count: 2 }]
+        var picked str = ""
+    }
+    view {
+        col {
+            text .picked
+        }
+    }
+    on {
+        .Run -> {
+            .picked = pick_first_name(.rows)
+        }
+    }
+}
+"##;
+
+#[test]
+fn plan1190_dyn_param_borrowed_return_and_list_boxing_run_on_ac() {
+    if std::env::var("ACE_TEXT_RUNTIME_LIB").is_err()
+        || std::env::var("ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB").is_err()
+    {
+        eprintln!("SKIP: ACE_TEXT_RUNTIME_LIB or ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB is not set");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("acmod-dyn-abi-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let libs = vec![
+        std::path::PathBuf::from(runtime()),
+        std::path::PathBuf::from(
+            std::env::var("ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB").expect("collections lib"),
+        ),
+    ];
+    let units = vec![
+        PackageModuleInput {
+            package: "dyn_helper".to_string(),
+            version: "0.1.0".to_string(),
+            id: "dyn_helper".to_string(),
+            source: DYN_ABI_HELPER.to_string(),
+            provider: None,
+        },
+        PackageModuleInput {
+            package: "app".to_string(),
+            version: "1.0.0".to_string(),
+            id: "app".to_string(),
+            source: DYN_ABI_ENTRY.to_string(),
+            provider: None,
+        },
+    ];
+    let product = acmod::build_root_package(
+        &units,
+        "app::app",
+        LegacyWidgetAlias::Accept,
+        &caps(),
+        &dir,
+        &libs,
+    )
+    .expect("Dyn ABI + checked list boxing must build on the AC stateful lane");
+    let receipt = acmod_load::parse_receipt(&product.receipt_json).expect("receipt");
+    let loaded = acmod_load::LoadedModule::load(&product.module_path, &receipt).expect("load");
+    let entry = |kind: &str, msg: Option<&str>| {
+        let entry = product
+            .entries
+            .iter()
+            .find(|e| e.kind.as_str() == kind && e.msg.as_deref() == msg)
+            .unwrap_or_else(|| panic!("entry {kind} {msg:?}"));
+        unsafe { loaded.symbol(&entry.symbol).expect("entry export").address() }
+    };
+    let state = receipt.state.as_ref().expect("root mode");
+    let mut root = vec![0u64; (state.size as usize).div_ceil(8)];
+    let call = |address: *const (), root: &mut Vec<u64>| unsafe {
+        let f: extern "C" fn(i64) -> i32 = std::mem::transmute(address);
+        f(root.as_mut_ptr() as i64)
+    };
+    assert_eq!(call(entry("init", None), &mut root), 0, "init status");
+
+    // Dispatch twice to verify borrowed Dyn return does not double-free or
+    // corrupt the source `rows` list cell.
+    let run_addr = entry("handler", Some("Run"));
+    for round in 0..2 {
+        assert_eq!(call(run_addr, &mut root), 0, "Run dispatch round {round}");
+    }
+
+    let picked_idx = product
+        .cells
+        .iter()
+        .position(|c| c.name == "picked")
+        .expect("picked cell");
+    let picked = loaded
+        .symbol(&receipt.cell_symbols[picked_idx])
+        .expect("picked symbol");
+    let mut out = [0u8; 64];
+    let mut status: i32 = 0;
+    let written = unsafe {
+        let f: extern "C" fn(i64, *mut u8, i32, *mut i32) -> i32 =
+            std::mem::transmute(picked.address());
+        f(
+            root.as_mut_ptr() as i64,
+            out.as_mut_ptr(),
+            out.len() as i32,
+            &mut status,
+        )
+    };
+    assert_eq!(status, 0, "picked read status");
+    assert_eq!(&out[..written as usize], b"readme.md");
+
+    let release = loaded.symbol(&state.release_entry).expect("release symbol");
+    let _ = call(unsafe { release.address() }, &mut root);
+    let _ = std::fs::remove_dir_all(&dir);
+}

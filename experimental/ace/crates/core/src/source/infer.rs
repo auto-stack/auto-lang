@@ -1269,6 +1269,30 @@ fn estimate(
                 args: Vec::new(),
             })
         }
+        ExprKind::If {
+            cond,
+            then,
+            else_chain,
+            els,
+            ..
+        } => {
+            estimate(cond, env, ctx, sites);
+            let mut result = estimate(then, env, ctx, sites);
+            for (c, v) in else_chain {
+                estimate(c, env, ctx, sites);
+                let branch = estimate(v, env, ctx, sites);
+                if matches!(result, Ty::Unknown) {
+                    result = branch;
+                }
+            }
+            if let Some(e) = els {
+                let branch = estimate(e, env, ctx, sites);
+                if matches!(result, Ty::Unknown) {
+                    result = branch;
+                }
+            }
+            result
+        }
         ExprKind::CtorNamed { ty, fields, .. } => {
             for f in fields {
                 estimate(&f.value, env, ctx, sites);
@@ -1288,12 +1312,16 @@ fn estimate(
             }
             Ty::Unknown
         }
-        ExprKind::MethodCall {
+        ExprKind::Method { recv, name, args }
+        | ExprKind::MethodCall {
             recv, name, args, ..
         } => {
             let rt = estimate(recv, env, ctx, sites);
             for a in args {
                 estimate_arg(a, env, ctx, sites);
+            }
+            if name.name == "clone" {
+                return rt;
             }
             if let Ty::Concrete(TypeRef::Record(r)) = &rt {
                 let key = format!("{}::{}", r.name, name.name);

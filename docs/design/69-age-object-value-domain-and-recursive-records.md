@@ -1,7 +1,7 @@
-# Design 69 —— AGE 对象值域的单元素型限制与递归记录承载（L2 草案 r2）
+# Design 69 —— AGE 对象值域的单元素型限制与递归记录承载（L2 r2 已冻结）
 
-- **状态**：r2 草案，实施合同待用户冻结（2026-12-03，PLAN-1190 T-06）。r1 保留为 §0–§7。
-- **2026-12-03 用户裁定**：`treeview`、`filetree` 保留为 1068/T-04 必验项，不按排除收尾；按路线 B 起草 r2。
+- **状态**：r2 实施合同已冻结（2026-12-03 用户裁定，PLAN-1190 T-06）。r1 保留为 §0–§7。
+- **2026-12-03 用户裁定**：`treeview`、`filetree` 保留为 1068/T-04 必验项，不按排除收尾；路线 B 按 U-1/U-2/U-3 冻结：首批交付 AV + AC（含 `av/src/cache.rs` 递归类型闭包修复），A2R 递归记录另立跟进并由 1068 接收三端最终证据。
 - **来源**：PLAN-1097 D-1097-26（treeview / filetree 在 WAVE2 的首错）
 - **相邻**：D-1097-24（状态根 `dyn` 元素无宿主值型）、D-1097-25（`Dyn` 源进文本叶）、
   D-1097-14（动态行列表按合同排除）、Design 65 §8（状态根未交项）
@@ -180,7 +180,7 @@ D-1097-14 的先例是"所需载体正落在 §8 已载明的边界内"——`na
 
 ---
 
-## 8. r2 —— 路线 B 的实施合同（草案，待冻结）
+## 8. r2 —— 路线 B 的实施合同（已冻结，2026-12-03）
 
 本节只写可验证的合同；"须实测"的条目在实施阶段以用例落实，未落实前不视为已交。
 
@@ -205,8 +205,8 @@ pub enum DynType {
 ```
 
 - **产生规则**：`MirType → DynType` 的转换在进入一个 record 前查当前路径；该 record 已在路径上 → 发 `Handle`，
-  不再展开。一个 `Handle` 只能出现在 record 字段、list 元素或 variant 载荷的位置，**不能是顶层**
-  （顶层类型按完整 record 物化，与今天一致）。
+  不再展开。首批 `Handle` **只允许出现在 record 字段和 list 元素位置**（U-2 裁定），**不能是顶层**
+  （顶层类型按完整 record 物化，与今天一致）；variant 递归载荷保留具名拒绝。
 - **兼容**：不含递归边的类型，转换结果与 r1 逐字节相同（不出现 `Handle`）。`Handle` 是新增形态，
   派生 `PartialEq` 仍是类型等价：`Handle{A} == Handle{A}`，`Handle{A} != Record{A,…}`。
 - **值侧不变**：句柄处的值仍是 collections 的 Cell 引用（引用语义，今天已是如此）；`Handle` 不引入新的值布局。
@@ -215,11 +215,10 @@ pub enum DynType {
 
 - 保留路径环检测，但**回边不再判负**：走到 `path.contains(idx)` 时，若 `idx` 是 record 类型，记一次回边并判该分支为真；
   其它类型的回边（list/variant 自引用而无 record 包裹）维持拒绝。
-- **递归形态的允许范围**（冻结合同）：只允许"record 经其字段、经 `List<record>` 一层、或经 variant 载荷回到自身或祖先 record"。
-  不允许 `List<List<…>>` 的无 record 自引用，不允许经过 `Object`/`Dyn` 的回边（这两类本就在语言值面之外）。
-- 记账：类型遍历计 `(idx, depth)`（既有 memo 不变）并新增**回边计数**；单模块回边数上限与节点总数上限沿用
-  `MAX_DYN_DEPTH`（256）同量级，具体常量在实施时以 treeview/filetree 的实际规模定下并写入规范。
-- 失败一律具名：`mir.dyn.whitelist: recursive edge through a non-record type`、`…: recursion budget`。
+- **递归形态的允许范围**（冻结合同，U-2）：首批只允许"record 经其字段、或经 `List<record>` 一层回到自身或祖先 record"。
+  variant 递归载荷保留具名拒绝；不允许 `List<List<…>>` 的无 record 自引用，不允许经过 `Object`/`Dyn` 的回边（这两类本就在语言值面之外）。
+- 记账（U-1 冻结）：每个递归类型闭包最多展开 **256 个类型节点**、记录 **256 条回边**，分别计数（`MAX_RECURSIVE_TYPE_NODES = 256`、`MAX_RECURSIVE_BACK_EDGES = 256`）；实际值访问继续受 `MAX_DYN_DEPTH = 256` 与现有字节预算约束。
+- 失败一律具名：`mir.dyn.whitelist: recursive edge through a non-record type`、`mir.dyn.whitelist: recursive edge through variant payload`、`mir.dyn.whitelist: recursion budget`。
 
 ### 8.4 运行期与装载审计
 
@@ -246,17 +245,17 @@ pub enum DynType {
 | `a2x-rust/src/{coll.rs, lower_coll.rs}`、`a2x-ts` 运行时 | 是 | A2R 生成端的类型描述符与运行时要同一规则，否则 A2R 与 AV/AC 分叉 |
 | 测试语料（`av/tests/cases/plan11{39,49,52,53,57}_*`、`av_dynamic_*`、`public_dynamic`、`int1026_external_964`） | 须全部保持绿 | 这些是用例的判据，不得因新增形态放宽 |
 
-### 8.6 判据（冻结后实施时逐项落实）
+### 8.6 判据（已冻结，分批落实）
 
-1. **正例**：treeview、filetree 的原 `TreeNode { … children List<TreeNode> }` 经 ACE AV、AC、A2R 三端各自装载并读回一棵三层树；三端读回值相同。
-2. **独立预期**：读回的 `children` 长度与各层 `id` 由用例写死，不从实现输出反推。
-3. **反例**：`type A { x List<List<A>> }`（无 record 包裹的回边）具名拒；句柄解析不到 record 具名拒；值图成环具名拒；
-   超预算具名拒；把回边判定改回"一律拒"时正例变红（判定力）。
-4. **不回归**：§8.5 的全部既有 Dyn 用例逐例保持绿；026/029 的动态行语义不变。
-5. **规范落地**：`native-instance-state.md` §8 的递归记录条目改写为"已承载 + 允许的递归形态 + 预算"；`m2-autoui.md` 两页由排除改回分母内。
+1. **首批正例（PLAN-1190：AV + AC）**：`treeview`、`filetree` 的原 `TreeNode { … children List<TreeNode> }` 经 ACE AV、AC 各自装载（含 `av/src/cache.rs` 递归类型闭包修复、`treeview` `expanded` 列表类型统一），并以原入口验证展开、选择、读回和关闭；另配九层树、宽树、恰好到限（256 节点/回边）正例，两端读回值相同。
+2. **三端最终证据（PLAN-1068 接收）**：A2R 递归记录另立跟进，完成后由 1068 接收 AV / AC / A2R 三端最终对账证据；`treeview`、`filetree` 保留为 1068/T-04 必验项。
+3. **独立预期**：读回的 `children` 长度与各层 `id` 由用例写死，不从实现输出反推。
+4. **反例**：`type A { x List<List<A>> }`（无 record 包裹的回边）具名拒；variant 递归载荷具名拒；句柄解析不到 record 或非合法回边具名拒；值图成环具名拒；超 256 类型节点或超 256 回边预算具名拒；把回边判定改回"一律拒"时正例变红（判定力）。
+5. **不回归**：§8.5 的全部既有 Dyn 用例逐例保持绿；026/029 的动态行语义不变。
+6. **规范落地**：`native-instance-state.md` §8 的递归记录条目改写为"AV/AC 已承载 + 允许的递归形态（record 字段 / List 元素）+ 256/256 预算 + A2R 跟进由 1068 收口"；`m2-autoui.md` 两页保留在分母内。
 
-### 8.7 未决（须用户在冻结时确认）
+### 8.7 冻结裁定记录（2026-12-03 用户确认）
 
-- **U-1**：回边数/节点数上限的具体数值（建议先按 treeview 九层链 + 余量定，实施时写入规范）。
-- **U-2**：`Handle` 是否允许出现在 variant 载荷位置（本稿允许；若只需覆盖 `List<TreeNode>`，可收窄到只允许 record 字段与 list 元素）。
-- **U-3**：A2R 生成端是否与 AV/AC 同一计划交付，还是先交 AV/AC、A2R 单列（影响 1068/T-04 的三端口径）。
+- **U-1（已冻结）**：每个递归类型闭包最多展开 **256 个类型节点**、记录 **256 条回边**，分别计数；实际值访问继续受 `MAX_DYN_DEPTH = 256` 和现有字节预算约束；覆盖九层树、宽树、恰好到限与超限拒绝。
+- **U-2（已冻结）**：首批 `Handle` 只允许出现在 **record 字段和 list 元素**；variant 递归载荷保留具名拒绝；沿用 `(owner, name)` 受检类型身份比较与装载时目标记录/合法回边核验，环状值继续拒绝。
+- **U-3（已冻结）**：PLAN-1190 首批交付 **AV + AC**（含 `av/src/cache.rs` 递归类型闭包修复与 `treeview` `expanded` 列表类型统一），两页以原入口验证展开、选择、读回和关闭；A2R 递归记录另立跟进，由 PLAN-1068 接收三端最终证据并保留两页为 1068/T-04 必验项。
