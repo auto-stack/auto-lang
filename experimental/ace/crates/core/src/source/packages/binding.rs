@@ -996,6 +996,12 @@ fn bind_packages_face_with(
     if let Some(out) = age_out.as_mut() {
         if out.runtime_components.is_some() {
             crate::source::age_package::text_input::bind(out.components);
+            // PLAN-1176: synthesize checked handlers for inline view event
+            // lambdas (`oninput: () => { ... }`, `onclick: () => { ... }`)
+            // before `bind_widget_packages` and `add_widget_runtime_state`.
+            for component in out.components.iter_mut() {
+                crate::source::age_component::synthesize_view_lambda_handlers(&mut component.node);
+            }
         }
         let available_packages = inputs.iter().map(|unit| unit.package.as_str()).collect();
         let sites = crate::source::age_package::widget_lists::bind(

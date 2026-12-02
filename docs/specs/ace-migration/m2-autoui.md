@@ -1117,6 +1117,14 @@ AV 会话和 A2X TS 使用同一受检语义。
 - **可选记录 `?Record` 状态根载体**：AC 状态根准入 `?<T>`（`TypeRef::Optional`，已声明记录与标量叶）；`resolve.rs` 为 `module.global.set` 的裸 `None` 构造子按 cell 声明的 `Option<T>` 重标类型（错型 `Some(Other)` 保持 `source.type-mismatch` 具名拒）；`ace-native`（`emit.rs`、`lower.rs`、`acmod_state.rs`）以 16 字节集合 `Cell`（`TAGGED` 节点，`mn_coll_variant_{pack,disc,project}`）承载 `Option<T>`，沿用 0/1 元素读回与双实例快照隔离（`0`＝`None`，`1`＝`Some(Record)`）。同时修复 stateful 车道 `MirInstr::DynIs` 缺失 `uextend(I32)` 的既有缺陷。
 - **回归绑定**：`ace-core::plan1174_store_field_projection`（5 例）、`ace-native::acmod_state_lane::a_store_bare_list_and_optional_record_roundtrip_with_instance_isolation`、`auto-ui-runtime::ace_back_api::plan1174_store_projection_tests`（2 例）、`auto-ui-runtime::ace_node_desktop_ac::ac_node_desktop_projects_bare_store_list_and_optional_record_with_two_instances`。原页 `017`/`018` 清除 `field st_* is []`（推进至 `try/catch` `mn.invoke`，D-1174-01）；`021` 清除 `?Article` 并构建出完整 AC PE DLL（推进至 10 字载荷帧上限 `St_AddPost`，D-1174-02）。
 
+### 视图内联事件 lambda 的包面绑定（PLAN-1176）
+
+- **合法作用域**：视图事件位上语句面完整（非 `foreign`）的内联 lambda（`oninput: () => { … }`、`onclick: () => { … }`）在包面与 AC 事件前门绑定到确定性合成消息 `__age_view_lambda_<index>`，序号＝视图遍历序（主视图，然后命名视图按声明序；元素直接 lambda 先于嵌套元素的），与宿主 `ace_node_desktop` 的键入路由同序。lambda 体含 `if { … }` 嵌套块合法；宿主 widget 无 `msg`/`on` 块时同样合成。
+- **载荷**：`oninput` lambda 所在输入框绑定了可承载类型的模型字段时，载荷为该字段类型，第一条语句把载荷写进字段再跑 lambda 体（"先写值、再派发"）；未绑定字段的 `oninput` 载荷为 `str` 且不绑定；其余事件键为无载荷。AC 派发受既有载荷帧合同约束（仅 `i32` 标量与借用 `Str`）：`float`/`double` 载荷在机器码之前以 `acmod.call.rejected` 具名拒，与具名 handler 同规则。
+- **具名拒绝**：视图语句文法不能表达的 lambda 体（如含 `let` 绑定）仍按 AGE 组件回退诊断（`source.syntax: expected \`fn\`, found \`widget\``）拒绝，绝不静默绑定；`foreign` lambda 不绑定。
+- **实现**：`age_component::synthesize_view_lambda_handlers`（幂等）在包绑定（`packages/binding.rs`，早于 `bind_widget_packages` 与 `add_widget_runtime_state`）与事件派生两处调用；`live_view::event` 为合成消息发射 `event` 行（`oninput` 于 `input`/`textarea` 另发 `input-text` 行）。AV 车道对 lambda 的既有处理不变。
+- **复验入口**：`ace-core::plan1176_inline_view_events`（4 例）、`auto-ui-runtime::ace_node_desktop_ac::ac_node_desktop_dispatches_inline_view_lambdas_from_the_package_face`（`load_app` 包面装载后直接派发合成消息并读回机器状态）。原页 `005-login` 在 `--project` AC 入口 `exit=0`；`003-converter` 越过视图绑定拒绝，后续卡 `math.round` 未接线与 `float` 载荷帧（D-1176-01）。
+
 ## 028 Launcher 与 CommandPalette（AutoUI PLAN-122）
 
 028 通过包导入装配 096 CommandPalette 和两个原辅助模块。AV/Iced 与 A2Vue 消费同一受检包描述。列表重排时使用声明的键关联组件实例与动作。传入的分类和网格控件保持 Launcher 的消息归属，CommandPalette 在当前挂载内处理输入、方向键、确认和关闭。

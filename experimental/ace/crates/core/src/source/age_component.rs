@@ -4584,10 +4584,23 @@ fn behavior_check_fn(
     if first_field.is_none() && !has_navigation {
         return None;
     }
+    let is_view_lambda = node
+        .handlers
+        .get(handler_index)
+        .is_some_and(|h| h.msg.starts_with(VIEW_LAMBDA_MSG_PREFIX));
     // 形参类型必须可承载；不可承载的载荷车道由派发守卫具名拒，这里不造假类型。
     let mut params = Vec::new();
     for (i, ((_name, span), spelling)) in behavior.params.iter().zip(behavior.payload).enumerate() {
-        match handler_payload(node, spelling, *span) {
+        let resolved = handler_payload(node, spelling, *span).or_else(|| {
+            is_view_lambda
+                .then(|| field_payload_type(spelling))
+                .flatten()
+                .map(|word| TypeAnn {
+                    kind: TypeRef::Builtin(word),
+                    span: *span,
+                })
+        });
+        match resolved {
             Some(ty) => {
                 // owned str 载荷按 `move` 形参铸造——handler 体把值写进 owned 字段，
                 // 只读视图形参会在检查时报 ownership（与真实派发路径的 owned let
@@ -8029,6 +8042,123 @@ pub fn view_lambda_entries(node: &ComponentNode) -> Vec<(Span, Option<String>)> 
     out
 }
 
+/// PLAN-131 T-22 / PLAN-1176: synthesize checked message variants and handlers
+/// for inline view event lambdas (`__age_view_lambda_<index>`). Idempotent:
+/// package binding (`packages/binding.rs`) and event derivation
+/// (`derive_event_items`) both call it, so a synthesized entry is never doubled.
+pub(crate) fn synthesize_view_lambda_handlers(node: &mut ComponentNode) {
+    for (index, (span, field)) in view_lambda_entries(node).into_iter().enumerate() {
+        let msg = view_lambda_message(index);
+        if node.handlers.iter().any(|h| h.msg == msg) {
+            continue;
+        }
+        let mut found: Option<(String, Vec<ComponentStmt>)> = None;
+        fn find(
+            items: &[ComponentViewItem],
+            span: Span,
+            out: &mut Option<(String, Vec<ComponentStmt>)>,
+        ) {
+            for item in items {
+                match item {
+                    ComponentViewItem::Element(e) => find(&e.items, span, out),
+                    ComponentViewItem::For(f) => find(&f.items, span, out),
+                    ComponentViewItem::Cond(c) => {
+                        find(&c.then_items, span, out);
+                        find(&c.else_items, span, out);
+                    }
+                    ComponentViewItem::Entry(en) => {
+                        if en.span.start == span.start {
+                            if let ComponentEntryValue::Lambda { stmts: body, .. } = &en.value {
+                                *out = Some((en.key.clone(), body.clone()));
+                            }
+                        }
+                    }
+                    ComponentViewItem::Text(_) => {}
+                }
+            }
+        }
+        find(&node.view.tree, span, &mut found);
+        for (_, items) in &node.view.named_trees {
+            find(items, span, &mut found);
+        }
+        let Some((event_key, mut stmts)) = found else {
+            continue;
+        };
+        if !node.view_data.is_empty() {
+            let vd = node.view_data.clone();
+            rewrite_view_data_reads(&mut stmts, &vd);
+        }
+        // An `oninput` lambda on an input bound to a field writes the typed
+        // payload into the field first, then runs the body (the PLAN-131 T-22
+        // "write the value, then dispatch" semantics). Any other event key is
+        // a 0-payload handler.
+        let spelling = match field
+            .as_deref()
+            .and_then(|f| node.fields.iter().find(|c| c.name == f))
+        {
+            Some(decl) if event_key == "oninput" && field_payload_type(&decl.ty).is_some() => {
+                decl.ty.clone()
+            }
+            _ => String::new(),
+        };
+        let (payload, params, annotations) = if !spelling.is_empty() {
+            let name = "__age_typed".to_string();
+            (
+                vec![spelling.clone()],
+                vec![(name.clone(), span)],
+                vec![Some((spelling.clone(), span))],
+            )
+        } else if event_key == "oninput" {
+            (vec!["str".to_string()], Vec::new(), Vec::new())
+        } else {
+            (Vec::new(), Vec::new(), Vec::new())
+        };
+        if let Some(field) = &field {
+            if !spelling.is_empty() {
+                stmts.insert(
+                    0,
+                    ComponentStmt::Assign(ComponentAssign {
+                        field: field.clone(),
+                        path: Vec::new(),
+                        bare: false,
+                        rhs: Expr {
+                            span,
+                            kind: ExprKind::Var(Ident {
+                                name: "__age_typed".to_string(),
+                                span,
+                            }),
+                        },
+                        span,
+                    }),
+                );
+            }
+        }
+        let mut assigns = Vec::new();
+        lambda_assigns(&stmts, &mut assigns);
+        if !node.messages.iter().any(|m| m.name == msg) {
+            node.messages.push(ComponentMsgVariant {
+                name: msg.clone(),
+                outbound: false,
+                payload,
+                span,
+            });
+        }
+        node.handlers.push(ComponentHandler {
+            msg,
+            params,
+            param_annotations: annotations,
+            empty_params: false,
+            from_widget: false,
+            body_foreign: false,
+            unprojected_body: false,
+            channel_calls: Vec::new(),
+            stmts,
+            assigns,
+            span,
+        });
+    }
+}
+
 fn lambda_assigns(stmts: &[ComponentStmt], out: &mut Vec<ComponentAssign>) {
     for st in stmts {
         match st {
@@ -9251,105 +9381,7 @@ fn derive_event_items(
     // 形参 ↔ 载荷声明级核对 + 通道调用值位拒（同场景车道）。
     check_handler_bindings(node)?;
     validate_channel_value_use(node)?;
-    // PLAN-131 T-22：视图事件位上的内联 lambda 编成隐藏 handler。此前这类输入在
-    // 事件车道没有派发面（003 的两个 `oninput: () => {…}`）。lambda 所在输入框
-    // 绑定了字段时，handler 的载荷就是该字段的类型（键入值由宿主解析），第一条
-    // 语句把载荷写进字段，再跑 lambda 体——即"先写值、再派发"的两段语义；没有
-    // 绑定字段的 lambda 载荷为 str 且不绑定。`foreign` 的 lambda 不铸。
-    for (index, (span, field)) in view_lambda_entries(node).into_iter().enumerate() {
-        let mut stmts: Option<Vec<ComponentStmt>> = None;
-        fn find(items: &[ComponentViewItem], span: Span, stmts: &mut Option<Vec<ComponentStmt>>) {
-            for item in items {
-                match item {
-                    ComponentViewItem::Element(e) => find(&e.items, span, stmts),
-                    ComponentViewItem::For(f) => find(&f.items, span, stmts),
-                    ComponentViewItem::Cond(c) => {
-                        find(&c.then_items, span, stmts);
-                        find(&c.else_items, span, stmts);
-                    }
-                    ComponentViewItem::Entry(en) => {
-                        if en.span.start == span.start {
-                            if let ComponentEntryValue::Lambda { stmts: body, .. } = &en.value {
-                                *stmts = Some(body.clone());
-                            }
-                        }
-                    }
-                    ComponentViewItem::Text(_) => {}
-                }
-            }
-        }
-        find(&node.view.tree, span, &mut stmts);
-        for (_, items) in &node.view.named_trees {
-            find(items, span, &mut stmts);
-        }
-        let Some(mut stmts) = stmts else { continue };
-        // A view lambda's body may read view-data (`self.<vd>`); the widget
-        // projection leaves those as `self.` references, so rewrite them the
-        // same way the ordinary handlers are rewritten.
-        if !node.view_data.is_empty() {
-            let vd = node.view_data.clone();
-            rewrite_view_data_reads(&mut stmts, &vd);
-        }
-        let spelling = match field
-            .as_deref()
-            .and_then(|f| node.fields.iter().find(|c| c.name == f))
-        {
-            Some(decl) if field_payload_type(&decl.ty).is_some() => decl.ty.clone(),
-            _ => String::new(),
-        };
-        let (payload, params, annotations) = if spelling.is_empty() {
-            (vec!["str".to_string()], Vec::new(), Vec::new())
-        } else {
-            let name = "__age_typed".to_string();
-            (
-                vec![spelling.clone()],
-                vec![(name.clone(), span)],
-                vec![Some((spelling.clone(), span))],
-            )
-        };
-        if let Some(field) = &field {
-            if !spelling.is_empty() {
-                stmts.insert(
-                    0,
-                    ComponentStmt::Assign(ComponentAssign {
-                        field: field.clone(),
-                        path: Vec::new(),
-                        bare: false,
-                        rhs: Expr {
-                            span,
-                            kind: ExprKind::Var(Ident {
-                                name: "__age_typed".to_string(),
-                                span,
-                            }),
-                        },
-                        span,
-                    }),
-                );
-            }
-        }
-        let mut assigns = Vec::new();
-        lambda_assigns(&stmts, &mut assigns);
-        let msg = view_lambda_message(index);
-        node.messages.push(ComponentMsgVariant {
-            name: msg.clone(),
-            outbound: false,
-            payload,
-            span,
-        });
-        node.handlers.push(ComponentHandler {
-            msg,
-            params,
-            param_annotations: annotations,
-            empty_params: false,
-            from_widget: false,
-            body_foreign: false,
-            unprojected_body: false,
-            channel_calls: Vec::new(),
-            stmts,
-            assigns,
-            span,
-        });
-    }
+    synthesize_view_lambda_handlers(node);
     // The event lane can materialize a scalar list from its literal. Reassigned
     // view data, empty lists, and untyped record rows stay projection-only.
     let view_data = &node.view_data;

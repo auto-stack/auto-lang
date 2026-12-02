@@ -302,3 +302,5 @@ mod plan1177_owned_view_elements;
 mod plan1173_page_await_wiring;
 #[path = "cases/plan1174_store_field_projection.rs"]
 mod plan1174_store_field_projection;
+#[path = "cases/plan1176_inline_view_events.rs"]
+mod plan1176_inline_view_events;

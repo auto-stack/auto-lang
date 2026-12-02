@@ -719,6 +719,32 @@ impl ViewBody<'_> {
         stmts: &mut Vec<Stmt>,
     ) -> Result<(), Vec<Diagnostic>> {
         let span = entry.span;
+        // PLAN-1176: inline view event lambdas (`oninput: () => { ... }`,
+        // `onclick: () => { ... }`) with a complete checked body (`foreign: false`)
+        // bind to the deterministic synthesized message `__age_view_lambda_<index>`.
+        // Foreign/unsupported lambda bodies (`foreign: true`) stay refused by name.
+        if let ComponentEntryValue::Lambda { foreign: false, .. } = &entry.value {
+            let entries = crate::source::age_component::view_lambda_entries(scope.node);
+            if let Some(index) = entries.iter().position(|(s, _)| s.start == span.start) {
+                let msg_name = crate::source::age_component::view_lambda_message(index);
+                let takes_input_text = entry.key == "oninput"
+                    && matches!(element_tag, "input" | "textarea");
+                let arity = if takes_input_text { "1" } else { "0" };
+                self.emit(
+                    stmts,
+                    "event",
+                    [
+                        literal(&entry.key, span),
+                        literal(&msg_name, span),
+                        literal(arity, span),
+                    ],
+                );
+                if takes_input_text {
+                    self.emit(stmts, "input-text", [literal("", span)]);
+                }
+                return Ok(());
+            }
+        }
         let (name, args) = match (entry.message_call(), &entry.value) {
             (Some(call), _) => call,
             (
