@@ -157,3 +157,106 @@ fn p1182_two_declared_main_are_still_a_duplicate() {
     let (where_, message) = diagnostic(&report);
     assert!(where_.ends_with("/source.duplicate"), "{where_}: {message}");
 }
+
+/// A host that echoes every command's last word followed by a newline —
+/// enough to give `system` real text to thread.
+struct EchoHost;
+
+impl ShellHost for EchoHost {
+    fn run(&mut self, cmd: &str) -> Result<ShellRun, ShellHostError> {
+        let word = cmd.rsplit(' ').next().unwrap_or(cmd).to_string();
+        Ok(ShellRun {
+            status: 0,
+            stdout: format!("{word}\n").into_bytes(),
+            stderr: Vec::new(),
+        })
+    }
+
+    fn last_status(&mut self) -> i32 {
+        0
+    }
+
+    fn export(&mut self, _key: &str, _value: &str) -> Result<(), ShellHostError> {
+        Ok(())
+    }
+}
+
+fn run_with_host(source: &str, host: &mut dyn ShellHost) -> AceRunReport {
+    let request = AceRequest {
+        source,
+        entry_def_id: "d_main",
+        capabilities: &[],
+        grants: &[],
+        provider: None,
+        wall: None,
+        cancel: None,
+        console: true,
+        args: &[],
+        input: None,
+    };
+    run_shell_script(&request, host)
+}
+
+fn stdout_of(report: &AceRunReport) -> String {
+    report
+        .console
+        .as_ref()
+        .map(|c| String::from_utf8_lossy(&c.stdout).into_owned())
+        .unwrap_or_default()
+}
+
+/// `exit` never comes back, so it is not a result value: a function whose
+/// branches end in `print` or `exit` has no result and needs no annotation,
+/// and the exit still ends the run with its own code.
+#[test]
+fn p1182_exit_is_not_a_result_value() {
+    let report = run(concat!(
+        "fn pick(ok bool) {\n",
+        "    if ok { print(\"yes\"); return }\n",
+        "    print(\"no\"); exit(2)\n",
+        "}\n",
+        "pick(true)\n",
+        "print(\"after\")\n",
+        "pick(false)\n",
+        "print(\"unreachable\")\n",
+    ));
+    assert_eq!(stdout_of(&report), "yes\nafter\nno\n");
+    match &report.outcome {
+        AceOutcome::HostFailure { code, message } => {
+            assert_eq!(code, "av.exit", "{message}");
+        }
+        other => panic!("exit must end the run, got {other:?}"),
+    }
+}
+
+/// The text chain — host text, its methods, the list they produce — carries
+/// a type, so a call site constrains an untyped parameter.
+#[test]
+fn p1182_text_chain_constrains_an_untyped_parameter() {
+    let report = run_with_host(
+        concat!(
+            "fn run(m) { print(\"[\" + m + \"]\") }\n",
+            "fn count(lines) { print(lines.len()) }\n",
+            "fn first(parts) { print(parts[0]) }\n",
+            "run(system(\"echo x\").trim())\n",
+            "count(system(\"echo a\").lines())\n",
+            "first(\"a,b\".split(\",\"))\n",
+        ),
+        &mut EchoHost,
+    );
+    assert!(
+        matches!(report.outcome, AceOutcome::Success { .. }),
+        "{:?}",
+        report.outcome
+    );
+    assert_eq!(stdout_of(&report), "[x]\n1\na\n");
+}
+
+/// Nothing is guessed: a method whose result the binder does not type
+/// keeps the parameter unconstrained, as before.
+#[test]
+fn p1182_an_untyped_method_result_still_leaves_the_parameter_unconstrained() {
+    let report = run("fn g(x) { print(x) }\ng(\"abc\".find(\"b\"))");
+    let (where_, message) = diagnostic(&report);
+    assert!(where_.ends_with("/source.inference"), "{where_}: {message}");
+}

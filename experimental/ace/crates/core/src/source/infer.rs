@@ -555,9 +555,18 @@ fn writes_self(body: &Block) -> bool {
 
 /// A body "returns a value" when it has a trailing expression statement or
 /// any `return <expr>` — used to distinguish Unit mains from unresolved
-/// returns. A valueless `return` returns no value (PLAN-984).
+/// returns. A valueless `return` returns no value (PLAN-984), and neither
+/// does a trailing call that never comes back (PLAN-1182).
 fn returns_value(b: &Block) -> bool {
-    block_tail(b).is_some() || has_return(b)
+    block_tail(b).is_some_and(|e| !is_no_result_call(e)) || has_return(b)
+}
+
+/// A call that never returns to its caller, so it has no result value and
+/// is not a tail: the shell host's `exit` (PLAN-1182). Scripts end a
+/// function's branch with `exit(1)`; typing that branch as "a value of
+/// unknown type" left the function's own result uninferable.
+fn is_no_result_call(e: &Expr) -> bool {
+    matches!(&e.kind, ExprKind::Call { callee, .. } if callee.name == "exit")
 }
 
 /// The value position a valueless `return` carries (the empty tuple literal
@@ -747,6 +756,15 @@ fn estimate(
             {
                 return Ty::Concrete(TypeRef::Builtin(TypeWord::Void));
             }
+            // PLAN-1182 (T-06): the shell host's `system` returns owned text
+            // (`shell_ops.rs`); a script threads that text into untyped
+            // parameters, so the call site has to constrain them.
+            if callee.name == "system"
+                && !ctx.typed_rets.contains_key(&callee.name)
+                && !ctx.untyped_idx.contains_key(&callee.name)
+            {
+                return Ty::Concrete(TypeRef::Builtin(TypeWord::StrOwned));
+            }
             if ctx.untyped_idx.contains_key(&callee.name) {
                 // Record the site: positional by index, named by name.
                 let names: Vec<String> = ctx
@@ -871,11 +889,56 @@ fn estimate(
             {
                 return Ty::Concrete(TypeRef::Builtin(TypeWord::StrOwned));
             }
+            // PLAN-1182 (T-06): the text chain a shell script leans on —
+            // host text, its methods and the list they produce — is typed
+            // here, by what the binder actually returns for it, so a call
+            // site can constrain an untyped parameter.
+            if let Some(t) = text_method_type(&name.name, &rt, args.len(), e.span) {
+                return t;
+            }
             Ty::Unknown
         }
         ExprKind::Go(_) => Ty::Concrete(TypeRef::Builtin(TypeWord::Void)),
         ExprKind::MutArg { .. } | ExprKind::ViewArg { .. } => Ty::Unknown,
         _ => Ty::Unknown,
+    }
+}
+
+/// The result type of a text method as the binder resolves it (PLAN-1182,
+/// T-06): each row was read off the binder by assigning the method's result
+/// to an explicitly typed local. A method that is not listed keeps its
+/// `Unknown` estimate — nothing is guessed here.
+fn text_method_type(name: &str, rt: &Ty, argc: usize, span: Span) -> Option<Ty> {
+    let text = matches!(
+        rt,
+        Ty::Concrete(TypeRef::Builtin(TypeWord::Str | TypeWord::StrOwned))
+    );
+    let list = |elem: TypeWord| {
+        Ty::Concrete(TypeRef::Generic {
+            name: super::ast::Ident {
+                name: "List".into(),
+                span,
+            },
+            args: vec![TypeAnn {
+                kind: TypeRef::Builtin(elem),
+                span,
+            }],
+        })
+    };
+    let of = |word: TypeWord| Ty::Concrete(TypeRef::Builtin(word));
+    match name {
+        "len" if text && argc == 0 => Some(of(TypeWord::Int)),
+        "len" if argc == 0 && matches!(rt, Ty::Concrete(TypeRef::Generic { name, .. }) if name.name == "List") => {
+            Some(of(TypeWord::Int))
+        }
+        "trim" if text && argc == 0 => Some(of(TypeWord::Str)),
+        "to_upper" | "to_lower" | "upper" | "lower" if text && argc == 0 => {
+            Some(of(TypeWord::StrOwned))
+        }
+        "split" if text && argc == 1 => Some(list(TypeWord::Str)),
+        "lines" if text && argc == 0 => Some(list(TypeWord::Str)),
+        "contains" | "starts_with" | "ends_with" if text => Some(of(TypeWord::Bool)),
+        _ => None,
     }
 }
 
@@ -1048,10 +1111,15 @@ fn collect_block_value(
                 estimate(value, &env, ctx, sites)
             }),
             Stmt::ExprStmt { value, .. } => {
-                // Only the trailing statement is the tail value.
-                if std::ptr::eq(s, b.stmts.last().expect("checked in loop")) {
-                    tails.push(estimate(value, &env, ctx, sites));
+            // Only the trailing statement is the tail value; a call that
+            // never returns is not one (its arguments are still walked).
+            if std::ptr::eq(s, b.stmts.last().expect("checked in loop")) {
+                if is_no_result_call(value) {
+                    estimate(value, &env, ctx, sites);
                 } else {
+                    tails.push(estimate(value, &env, ctx, sites));
+                }
+            } else {
                     estimate(value, &env, ctx, sites);
                 }
             }
