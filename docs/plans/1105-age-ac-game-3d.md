@@ -342,6 +342,12 @@ Windows 原生 AC 跑同源 G3 完整游戏，交 G3 的 IF-AGE-GFX-AC/<cap> 和
 
 - **复审期间由本 agent 自查并修正的三处自述错误**（不待复审指出）：① f32「原算术」→ 精度收窄（同上 R2）；② 具名选择器原用 `find`，同名重组件会静默取第一个（`358830fceb`）；③ spec 草稿称「回执登记场景读值」，实测本闭包根节点无 `view-3d`、`scene_reads` 为 **0**（`b79be8b6ec`）。
 
-**⑥ 仍未交（T-06 不解）**：宿主 typed op 全集（`input.*`/`camera3d.*`/`refs.body.*`/`clips.*`/`sfx.play`/`round.request`/`events.*`/`objects.despawn_batch`/`spawn`/`bind`）。因此「1101 迁移闭包能编译并跑根状态机」≠「完整 G3 跑通」，也**不等于**「原游戏工程能建」：玩家物理、相机、触发池、音频、GLB/纹理播放仍需 P-01..P-06，且原工程的包面 `node`/`objects3d`/`presentation3d`/资源 `let` 尚未准入。**这是 T-06 之后最关键的剩余事项。**
+- **⑤b 复审 F5（设计限制，已如实登记）**：`entry_node` 只做**字面选择**，不校验意图——指名一个非根组件仍会 exit 0 得空模块（`p1105pkg_naming_a_non_root_component_selects_it_literally` 明钉此行为）。且**回执不记录被选中的 node 名与 span**，故宿主事后无法确认自己拿到了哪个组件。这是 T-06 的已知限制，不是缺陷掩饰；闭环需在回执加 `entry_node` 字段（本轮未做）。
+
+**⑥ 未交（T-06 不解）**：宿主 typed op 全集（`input.*`/`camera3d.*`/`refs.body.*`/`clips.*`/`sfx.play`/`round.request`/`events.*`/`objects.despawn_batch`/`spawn`/`bind`）。因此「1101 迁移闭包能编译并跑根状态机」≠「完整 G3 跑通」，也**不等于**「原游戏工程能建」：玩家物理、相机、触发池、音频、GLB/纹理播放仍需 P-01..P-06，且原工程的包面 `node`/`objects3d`/`presentation3d`/资源 `let` 尚未准入。**这是 T-06 之后最关键的剩余事项。**
+
+**⑦ 固定组（最终 HEAD `9b667700c5`，clean tree）**：`cargo t ace-native` —— 运行结果回填于 ⑧。记录要点：提交号、clean-tree 声明、489/466/23 实测数、本批 24 个用例（18 组件面 + 6 包车道）全绿。
+
+**⑧ 仓库外消费者（复审 F11）**：`compile_age_package_event_program` 的仓库内调用者（`a2x-rust/tests/plan1103_age_module.rs` 与 6 个 `ace-core/tests/cases/*`）全部走 `None` 包装，行为不变。仓库外两个生产消费者也走 `None`：auto-ui `auto-ui-runtime/src/ui/ace_ac_guest.rs:335`（`load_package`）、`experimental/autographics-auto-driver/src/ac_asset.rs:293`（带 hook）。**单组件入口行为不变；多组件入口现在会具名拒（此前静默空模块）——这是修复的本意，但两个仓库均未重跑**，故「auto-ui 零改动」**不等于**「已验证不受影响」。
 
 
