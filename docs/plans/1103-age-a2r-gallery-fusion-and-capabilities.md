@@ -68,6 +68,26 @@ Windows x64。正式入口为 AutoUI `autographics-authoring --a2r-modules <dir>
 经 `StaticReads` 双实现，G02 的 GLB 仍由原 `AssetHost` 准入。已验 G01 5、G02 1、G03 2d/3d 各 3、
 G04 2d/3d editor-projects 共 14 变体；证据见 §9。
 
+
+### 动态 Gallery A2R 车道设计（未实现，T-02 剩余面）
+
+首个用例固定为 G05/2d `segment`（`g05-2d/generated/segment`，39 条原 passed oracle）。实现分四层：
+
+1. **A2R generated-world 模块**：复用 `bind_generated_world_with_locals` 的 checked Auto 包与
+   `resolve_auto_package`/`typecheck_with`，由 `ace-a2x-rust` 发射 Rust cdylib；导出按 world 入口名
+   索引的 `a2r.world.call.v1`/`a2r.world.read.N.v1`/`a2r.world.scalar.v1` 帧，帧形与
+   `ac.generated-world/1` 的 `Frame`（call/call.int/call.float/read/scalar/transaction）一一对应。
+   world 表/局部按模块 static 派生（每实例一份 DLL 副本），不建第二套状态根。
+2. **A2R graphics service 表**：发射 `age.query2d.segment/sweep`、`age.input.*`、`age.tick.dt`、
+   `age.row.*`、`age.render2d.*` 的 GraphicsFrame host 调用（参数 kind 2/6/1，结果 i32/f32 bits/bool），
+   复用原 `NeutralGfxHost` 算法与每 Tick 信用/世代记账；`age.map2d.load`/`age.scene3d.load` 继续走
+   现有资源身份桥。错误经 `HostTable.call` 状态回传，失败保留上一接受帧。
+3. **Play 宿主**：`Execution` 增加 `A2rGenerated` 分支，复用现有 Play 队列、Tick、输入、GPU 发布与
+   rollback；`autographics-authoring` 增加 `--a2r-play-build/--a2r-play-load`，冷端只加载预编译模块。
+4. **验收**：先跑 G05/2d `segment` 的 39 条 receipt oracle（identity/scene fidelity/mode routing/
+   segment start/budget/trace/walk/vertical/changed source），再复跑 `sweep`/`segment-changed` 与
+   G05/3d 三变体；坏世界/错模块/错代/资源拒绝作为负控。首条通过后才扩 G06–G12 与 Showcase/四 cap。
+
 ### 规范增量
 
 | delta_id | 操作 | 目标 | 变化与验收 |
