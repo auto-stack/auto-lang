@@ -931,6 +931,18 @@ fn build_root_from_program(
             .filter(|(index, _)| program.list_fields.get(*index).copied().unwrap_or(false))
             .map(|(_, cell)| crate::acmod_state::list_elem_symbol(cell.ordinal as u32)),
     );
+    // PLAN-1190: serialized host read-back export for record state cells.
+    exports.extend(
+        cells
+            .iter()
+            .filter(|cell| {
+                root_layout
+                    .cells
+                    .get(cell.ordinal)
+                    .is_some_and(|slot| slot.record.is_some())
+            })
+            .map(|cell| crate::acmod_state::record_entry_symbol(cell.ordinal as u32)),
+    );
     exports.push(crate::acmod_state::STATE_SIZE_SYMBOL.to_string());
     exports.push(crate::acmod_state::STATE_OPEN_SYMBOL.to_string());
     exports.push(crate::acmod_state::STATE_RELEASE_SYMBOL.to_string());
@@ -1341,7 +1353,38 @@ fn receipt_json_root(
                 })
                 .unwrap_or_default()
         } else {
-            String::new()
+            list_meta
+                .as_ref()
+                .and_then(|layout| layout.cells.get(cell.ordinal))
+                .and_then(|slot| slot.record.as_ref())
+                .map(|record| {
+                    let fields = record
+                        .fields
+                        .iter()
+                        .map(|field| {
+                            let kind = match field.kind {
+                                crate::acmod_state::ListElemKind::Str => "str",
+                                _ => "scalar",
+                            };
+                            format!(
+                                "{{\"name\": \"{}\", \"kind\": \"{kind}\", \"type\": \"{}\", \"width\": {}, \"offset\": {}}}",
+                                json_escape(&field.name),
+                                json_escape(field.type_name),
+                                field.width,
+                                field.offset
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    format!(
+                        ", \"record\": {{\"type\": \"{}\", \"record_size\": {}, \"fields\": [{}]}}, \"record_entry\": \"{}\"",
+                        json_escape(&cell.spelling),
+                        record.record_size,
+                        fields,
+                        json_escape(&crate::acmod_state::record_entry_symbol(cell.ordinal as u32))
+                    )
+                })
+                .unwrap_or_default()
         };
         out.push_str(&format!(
             "    {{\"name\": \"{}\", \"type\": \"{}\", \"field_entry\": \"{}\", \"width\": {}{}}}{}\n",

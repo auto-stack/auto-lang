@@ -129,6 +129,10 @@ pub struct CellSlot {
     pub element: Option<ListElement>,
     /// A record cell's byte size (0 otherwise).
     pub record_size: u32,
+    /// PLAN-1190: serialized host read-back shape for a record state cell
+    /// (`Scalar`/`Str` fields; `None` for non-record cells or records whose
+    /// fields have no host value form).
+    pub record: Option<ListElement>,
     /// Root-relative offsets of the record's owned `str` leaves, in the
     /// lane's declaration order (the release pass and the write clone
     /// walk these).
@@ -176,6 +180,11 @@ pub const ST_UNSUPPORTED_WORD: i32 = crate::acmod_host::ST_UNSUPPORTED;
 /// The field-read export of cell `ordinal`.
 pub fn field_entry_symbol(ordinal: u32) -> String {
     format!("acmod.field.{ordinal}.v1")
+}
+
+/// PLAN-1190: the serialized record read-back export of record cell `ordinal`.
+pub fn record_entry_symbol(ordinal: u32) -> String {
+    format!("acmod.record.{ordinal}.v1")
 }
 
 /// The host-callable entry of `ordinal`.
@@ -449,6 +458,7 @@ fn root_layout(
                 option_some_disc: None,
                 element: None,
                 record_size: 0,
+                record: None,
                 str_offsets: Vec::new(),
             });
             at += STR_CELL_BYTES;
@@ -472,6 +482,14 @@ fn root_layout(
             let l = crate::layout::record_layout(module, global.ty, r, &mut record_layouts)?;
             let size = (l.size as u32).max(1);
             let str_offsets = record_str_offsets(module, global.ty)?;
+            let record = list_element_meta(module, global.ty).ok().filter(|meta| {
+                meta.kind == ListElemKind::Record
+                    && !meta.fields.is_empty()
+                    && meta
+                        .fields
+                        .iter()
+                        .all(|f| matches!(f.kind, ListElemKind::Scalar | ListElemKind::Str))
+            });
             cells.push(CellSlot {
                 offset: at,
                 width: size,
@@ -481,6 +499,7 @@ fn root_layout(
                 option_some_disc: None,
                 element: None,
                 record_size: size,
+                record,
                 str_offsets: str_offsets.into_iter().map(|o| at + o).collect(),
             });
             at += (size + 7) & !7;
@@ -509,6 +528,7 @@ fn root_layout(
                 option_some_disc: None,
                 element,
                 record_size: 0,
+                record: None,
                 str_offsets: Vec::new(),
             });
             at += LIST_CELL_BYTES;
@@ -537,6 +557,7 @@ fn root_layout(
                         option_some_disc: Some(some_disc),
                         element: Some(element),
                         record_size: 0,
+                        record: None,
                         str_offsets: Vec::new(),
                     });
                     at += LIST_CELL_BYTES;
@@ -569,6 +590,7 @@ fn root_layout(
             option_some_disc: None,
             element: None,
             record_size: 0,
+            record: None,
             str_offsets: Vec::new(),
         });
         at += CELL_STRIDE;
@@ -1372,6 +1394,88 @@ pub(crate) fn emit_state_support(
                     let written = fb.ins().iconst(types::I32, i64::from(width));
                     fb.ins().return_(&[written]);
                 }
+            }
+        )?;
+    }
+
+    // PLAN-1190: serialized host read-back frame per record state cell
+    // (`record_size` raw image followed by each `str` field as
+    // `(u32 LE length, UTF-8 bytes)` in declaration order). `acmod.field.*`
+    // stays unchanged for raw-image consumers.
+    for (ordinal, cell) in layout.cells.iter().enumerate() {
+        let Some(record) = cell.record.clone() else {
+            continue;
+        };
+        let symbol = record_entry_symbol(ordinal as u32);
+        let offset = cell.offset;
+        let record_size = record.record_size;
+        define_export!(
+            om,
+            &symbol,
+            vec![
+                AbiParam::new(types::I64),
+                AbiParam::new(types::I64),
+                AbiParam::new(types::I32),
+                AbiParam::new(types::I64),
+            ],
+            vec![AbiParam::new(types::I32)],
+            |fb| {
+                let params = entry_params(&fb);
+                let (state, out, cap, _status) = (params[0], params[1], params[2], params[3]);
+                let flags = MemFlags::new();
+                let at = fb.ins().iadd_imm(state, i64::from(offset));
+                let mut total = fb.ins().iconst(types::I32, i64::from(record_size));
+                for field in &record.fields {
+                    if field.kind != ListElemKind::Str {
+                        continue;
+                    }
+                    let field_at = fb.ins().iadd_imm(at, i64::from(field.offset));
+                    let len = fb.ins().load(types::I32, flags, field_at, 8);
+                    total = fb.ins().iadd(total, len);
+                    total = fb.ins().iadd_imm(total, 4);
+                }
+                let enough = fb.ins().icmp(IntCC::SignedGreaterThanOrEqual, cap, total);
+                let fits = fb.create_block();
+                let short = fb.create_block();
+                fb.ins().brif(enough, fits, &[], short, &[]);
+                fb.switch_to_block(short);
+                fb.seal_block(short);
+                let need = fb.ins().ineg(total);
+                fb.ins().return_(&[need]);
+                fb.switch_to_block(fits);
+                fb.seal_block(fits);
+                let memcpy = memcpy_id
+                    .map(|id| om.declare_func_in_func(id, fb.func))
+                    .expect("a record cell implies the byte copier");
+                let size64 = fb.ins().iconst(types::I64, i64::from(record_size));
+                fb.ins().call(memcpy, &[out, at, size64]);
+                let mut cursor = fb.ins().iconst(types::I32, i64::from(record_size));
+                for field in &record.fields {
+                    if field.kind != ListElemKind::Str {
+                        continue;
+                    }
+                    let field_at = fb.ins().iadd_imm(at, i64::from(field.offset));
+                    let ptr = fb.ins().load(types::I64, flags, field_at, 0);
+                    let len = fb.ins().load(types::I32, flags, field_at, 8);
+                    let wide = fb.ins().uextend(types::I64, cursor);
+                    let at_cursor = fb.ins().iadd(out, wide);
+                    fb.ins().store(flags, len, at_cursor, 0);
+                    let after = fb.ins().iadd_imm(at_cursor, 4);
+                    let non_empty = fb.ins().icmp_imm(IntCC::SignedGreaterThan, len, 0);
+                    let do_copy = fb.create_block();
+                    let done = fb.create_block();
+                    fb.ins().brif(non_empty, do_copy, &[], done, &[]);
+                    fb.switch_to_block(do_copy);
+                    fb.seal_block(do_copy);
+                    let len64 = fb.ins().uextend(types::I64, len);
+                    fb.ins().call(memcpy, &[after, ptr, len64]);
+                    fb.ins().jump(done, &[]);
+                    fb.switch_to_block(done);
+                    fb.seal_block(done);
+                    cursor = fb.ins().iadd(cursor, len);
+                    cursor = fb.ins().iadd_imm(cursor, 4);
+                }
+                fb.ins().return_(&[total]);
             }
         )?;
     }

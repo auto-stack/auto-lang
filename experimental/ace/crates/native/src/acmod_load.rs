@@ -470,10 +470,16 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
             symbol,
         });
         // PLAN-1167 T-02: a list cell also exports its per-element frame.
+        // PLAN-1190: a record state cell also exports its serialized frame.
         if state_mode == STATE_MODE_ROOT {
             if let Some(element) = cell.get("element_entry").and_then(|v| v.as_str()) {
                 if !element.is_empty() {
                     element_symbols.push(element.to_string());
+                }
+            }
+            if let Some(record) = cell.get("record_entry").and_then(|v| v.as_str()) {
+                if !record.is_empty() {
+                    element_symbols.push(record.to_string());
                 }
             }
         }

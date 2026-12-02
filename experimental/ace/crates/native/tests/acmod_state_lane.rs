@@ -1214,6 +1214,65 @@ fn a_caught_failure_takes_the_handler_and_commits_on_the_stateful_lane() {
     assert_eq!(lane.release(&mut b), 0);
 }
 
+/// PLAN-1190 (023 `st_me: User`): a record state cell also publishes a
+/// serialized `acmod.record.<ord>.v1` read-back frame (`record_size` raw scalar
+/// bytes followed by each `str` field as `(u32 LE len, UTF-8)`), without
+/// changing `acmod.field.<ord>.v1`'s raw-image contract.
+#[test]
+fn a_record_cell_publishes_a_serialized_read_back_frame() {
+    let lane = Lane::build(RECORD, "record_serialized");
+    let init = lane.entry("init", None);
+    let rename = lane.entry("handler", Some("Rename"));
+    let mut a = lane.root();
+    assert_eq!(lane.call(&init, &mut a), 0);
+
+    let receipt: serde_json::Value =
+        serde_json::from_str(&lane.product.receipt_json).expect("receipt json");
+    let cell = &receipt["cells"][0];
+    let sym = cell["record_entry"]
+        .as_str()
+        .expect("record cell publishes record_entry");
+    let rec_size = cell["record"]["record_size"]
+        .as_u64()
+        .expect("record_size") as usize;
+    let fields = cell["record"]["fields"].as_array().expect("fields");
+    assert_eq!(fields.len(), 2);
+
+    let read_record = |root: &mut [u64]| -> (String, i32) {
+        let s = lane
+            .module
+            .as_ref()
+            .expect("module loaded")
+            .symbol(sym)
+            .expect("record_entry symbol");
+        let f: extern "C" fn(i64, i64, i32, i64) -> i32 = unsafe { std::mem::transmute(s.address()) };
+        let mut status: i32 = 0;
+        let needed = f(root.as_mut_ptr() as i64, 0, 0, &mut status as *mut i32 as i64);
+        assert_eq!(status, 0);
+        assert!(needed < 0, "probe should report -total, got {needed}");
+        let total = (-needed) as usize;
+        let mut buf = vec![0u8; total];
+        let written = f(
+            root.as_mut_ptr() as i64,
+            buf.as_mut_ptr() as i64,
+            buf.len() as i32,
+            &mut status as *mut i32 as i64,
+        );
+        assert_eq!(status, 0);
+        assert_eq!(written as usize, total);
+        let years_off = fields[1]["offset"].as_u64().unwrap() as usize;
+        let years = i32::from_le_bytes(buf[years_off..years_off + 4].try_into().unwrap());
+        let slen = u32::from_le_bytes(buf[rec_size..rec_size + 4].try_into().unwrap()) as usize;
+        let name = String::from_utf8(buf[rec_size + 4..rec_size + 4 + slen].to_vec()).unwrap();
+        (name, years)
+    };
+
+    assert_eq!(read_record(&mut a), ("Auto".to_string(), 0));
+    assert_eq!(lane.call(&rename, &mut a), 0);
+    assert_eq!(read_record(&mut a), ("Solarized".to_string(), 3));
+    assert_eq!(lane.release(&mut a), 0);
+}
+
 const CAUGHT_BOUND: &str = r#"
 widget App {
     msg { Run }
