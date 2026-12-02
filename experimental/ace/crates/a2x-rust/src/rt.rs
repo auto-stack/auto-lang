@@ -3110,6 +3110,8 @@ fn a2r_host_asset_identity(service: &str, path: &str) -> A2xResult<(A2xStr, i32)
         status: 0,
         args: [A2rHostArg::default(); 8],
         out: A2rHostArg::default(),
+        results: [0; 32],
+        result_count: 0,
     };
     frame.args[0] = A2rHostArg { kind: 1, a: path.as_ptr() as u64, b: path.len() as u64 };
     let mut status = unsafe { call((*table).ctx, id, 0, &mut frame) };

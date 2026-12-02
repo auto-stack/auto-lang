@@ -741,6 +741,8 @@ fn render_expr(e: &RExpr) -> String {
                 .map(|(arg, kind)| {
                     if *kind == "f32" {
                         format!("(f32::to_bits({}) as u64)", render_val(arg))
+                    } else if *kind == "bool" {
+                        format!("(if {} {{ 1u64 }} else {{ 0u64 }})", render_val(arg))
                     } else {
                         format!("({} as u64)", render_val(arg))
                     }
