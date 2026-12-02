@@ -1,0 +1,117 @@
+---
+plan_id: PLAN-1183
+status: drafting
+feature_name: APE 首期与 AutoEdit 语言高亮包
+author: [Codex]
+created_at: 2026-12-02
+updated_at: 2026-12-02
+plan_revision: 1
+current_step: 0
+total_steps: 8
+supersedes_spec_components: []
+new_spec_components: [docs/specs/ace-migration/ape-host.md]
+touched_goals: []
+affects: [ace-migration, auto-ui, auto-edit]
+---
+
+# PLAN-1183 · APE 首期与 AutoEdit 语言高亮包
+
+## 0. 变更摘要
+
+交付 [Design 70](../design/70-auto-plugin-engine.md) 的首个纵向切片。A 阶段在独立 AutoEdit 的真实编辑区用本地 TOML 资源包走通安装、按需加载、更新失败保旧、主动回滚和卸载。A 阶段验收通过后，B 阶段用同一个 `editor.syntax/v1` 接入 Auto 源码及独立 ABC 发行包。
+
+## 1. 目标
+
+验收平台为 Windows 原生 AutoEdit。用户打开文件即可触发选择，已打开的文档在管理操作后自动重着色，编辑状态连续。开发者能用一份 Auto 声明生成可静态发现的 Atom 清单。首期按本地受信任安装交付；远端下载、全量 Tree-sitter 迁移、浏览器执行 ABC 和任意第三方安全认证另立范围。
+
+## 2. 架构方案
+
+AutoLang 持有 APE 的包描述、版本事务、源码和 ABC 受检执行入口。AutoUI 持有高亮适配器和编辑器按代缓存。AutoEdit 持有打开文件与大文件策略、产品侧操作入口及端到端验收。资源、源码、ABC 都使用同一个扩展点 ID、文档快照、结果校验器和绘制入口。实现可复用宿主基础着色作离线回退，测试必须能辨别是哪个提供者产出的结果。
+
+## 3. 技术栈
+
+Auto 静态声明、Atom 数据、Rust 宿主管理、ACE 包前门与 AV/ABC、原生 code_editor、AutoEdit 产品 MCP 测试。为少量规则使用可限制解析和执行成本的资源适配器，覆盖具体 TOML 样本；首期不承诺完整 TOML 解析器。实现用现有项目构建入口发布本地测试包。
+
+## 4. 需求分析与背景调查
+
+| 基线 | 已核事实与执行入口 |
+|---|---|
+| auto-lang `adcd3b77f` | [总览](../specs/overview.md)、[模块包](../specs/ace-migration/m2-modules.md)、[宿主授权与异步端口](../specs/ace-migration/m2-host.md)。[ABC 校验器](../../experimental/ace/crates/av-core/src/abc_verify.rs)要求 owner/profile 匹配及闭包准入；[常驻运行器](../../experimental/ace/crates/av/src/resident.rs)有旧代引用。两者都需补插件级装配与管理。 |
+| auto-ui `e9d4212a3` | [原生高亮](../../../auto-ui/crates/auto-ui-runtime/src/ui/code_editor/core/highlight.rs)有整套 syntax 默认加载及进程期缓存。[Tree-sitter 路由](../../../auto-ui/crates/auto-ui-runtime/src/ui/code_editor/core/treesitter.rs)有静态配置。需沿可编辑控件的实际绘制路径验收，单独调用只读高亮函数不足以覆盖产品。 |
+| auto-edit `b19029736` | [产品入口](../../../auto-edit/specs/auto-edit/src/front/app.at)读 `.store.lang_active`；[SyncByteMeta](../../../auto-edit/specs/auto-edit/src/front/editor_store.at)普通页取 auto，大文件取 plain。需要补后缀匹配及文档身份绑定。[产品运行配置](../../../auto-edit/specs/auto-edit/pac.at)与[真窗测试](../../../auto-edit/specs/auto-edit/tests/desktop_mcp.py)是消费入口。041 demo 可辅助定位。 |
+| 历史约束 | [供⑭ §9](../../../auto-edit/docs/upstream/2026-09-m4-perf-unblock-supply.md)提出按需下载、签名和离线回退，本计划交付本地生命周期。远程分发和体积目标继续由其原里程碑跟踪。 |
+
+用户本轮授权架构文档与首期建计划，并指定 A→B 顺序。实施待确认。预计使用 `D:/autostack/.wt/lang-1183/{auto-lang,auto-ui,auto-edit}` 各仓独立 worktree、分支 `plan-1183-dev`，按仓基线补齐实际必需的同组依赖。开工登记 `D:/autostack/plan-artifacts/plan-1183/`。主检出只维护计划簿记。
+
+## 5. 详细设计
+
+- **包与选择。** 本地安装命令或产品管理动作使用同一个 APE Host 实例，可以安装、更新、回滚、卸载并读回当前版本。T-01 固定最短真实调用路径。安装校验并建立持久索引；随后的启动计量从索引存在且载荷缓存冷态开始。插件 TOML 资源独立交付，在 APE 路由上消除对应静态预热；其它语言维持基线行为。
+- **连续性。** 以文档实例、修订号和单调递增插件代次判断结果可见性。候选版本先校验及试运行，再原子发布。成功更新后保留一个可回滚内容版本。禁用或删除撤销路由，最后一个请求结束后回收，取消、关闭、重复卸载均可观察。首期回滚无需迁移插件自有状态。
+- **B 阶段。** 同一 Auto 函数分别打包为仅源码、仅 ABC 的两个发行输入。前者经普通包前门，后者由字节闭包装载，两者共用导出类型、许可、预算、返回值验证和绘制。测试独立运行，隔离编译缓存，输出 token 用手写预期逐项比较。
+- **执行入口。** 首个就绪任务 T-01。分别确认产品实际链接的 AutoUI 与 ACE 版本、控件绘制路径及可观测的 token/安装操作，确认普通和大文件的分流。B 阶段的 ABI 预研归 T-05，依赖 A 已验收。若现有导出无法传递文本和批量区间，记录最小 ABI 差额与影响，先在本契约内补齐；涉及新平台或降低验收时再提修订。
+
+### 规范增量
+
+| delta_id | 变更 | 目标 | 当前 → 交付后 | 理由 | 验收 |
+|---|---|---|---|---|---|
+| SD-01 | add | auto-lang `docs/specs/ace-migration/ape-host.md` | 包执行原语 → 声明、事务、能力与双载荷受检合同 | 后续宿主可复用 | AC-01–06 |
+| SD-02 | modify | auto-ui `docs/specs/runtime/ace-package-widgets.md` | 编辑控件 → 版本化高亮输入、绘制及回收 | 固定控件边界 | AC-02–05 |
+| SD-03 | modify | auto-edit `docs/specs/modules/editor-store.md` | 普通/大文件模式 → 后缀选择、热更新与回退 | 固定用户行为 | AC-02–05 |
+
+## 6. 测试设计
+
+以下均为待建或待执行的用例，owner_stage 为 work。T-02/T-03 建立包与产品测试入口，T-05/T-06 补代码路径。金样由人工依据规则给出；用同一错误实现生成两套相等的结果不算通过。
+
+| 用例 / AC | 入口与输入 | 判定依据 |
+|---|---|---|
+| V-01 / AC-01 | 安装有效清单、未知扩展点主版本、越界路径、摘要不符、超出宿主限额的规则集；冷启动时放置含不可执行载荷的未选包 | 有效包可发现，坏安装不改变索引。启动可列出贡献，载荷打开、规则编译、AV 调用均为 0。 |
+| V-02 / AC-02 | 真窗先开 TXT，再同时开两个 TOML；另开 big/plain 文档 | 仅 TOML 第一次命中准备一次，两页均绘出指定类别；TXT 和大文件各为 0 次。记录包字节、冷启动、首次和重复命中用时。 |
+| V-03 / AC-03 | 在脏的 TOML 页更新 v1→v2，使同一字面量类别改变；再提交规则损坏的 v3；重启 | 无需重开文档，v2 生效；v3 有诊断，生效摘要和高亮仍为 v2；重启选中 v2。断言内容、选择、撤销可用。 |
+| V-04 / AC-03,04 | 成功更新后显式回滚至 v1；人为延迟 v1 原代与 v2 的结果，再编辑文本 | v1 内容以新代出现；旧代和旧修订结果都被丢弃。发布前/提交后中断分别恢复完整旧版/新版。 |
+| V-05 / AC-04 | 在途时卸载，与候选更新交错，再重复卸载并重启 | 不再派发，基础显示且可编辑；过期更新不能复活条目，重启不再发现。排空后观察旧实例、句柄、缓存持有数归零。上一可用版本仅在已安装状态占用磁盘。 |
+| V-06 / AC-05 | 真窗分别安装仅源码与仅 ABC 包。相同样本包含 Unicode、空文档和编辑后文本，如 `é = true` 的 true 应在 UTF-8 字节 [5,9) | 两包共用同一扩展点，各自命中真实导出，token 与手写类别、边界全等且绘制可见。ABC 包无源、无编译缓存，前端编译次数为 0；更改函数逻辑后两路按预期变色。 |
+| V-07 / AC-06 | 代码包含未授权导入、无效 ABC、越界 token、超预算执行；共用校验器检查坏结果 | 对应阶段具名拒绝，未授权调用数为 0，旧结果或基础显示仍可用；坏候选不能取代可用版，UI 继续接收编辑。 |
+
+产品命令取 [pac.at](../../../auto-edit/specs/auto-edit/pac.at) 的 `auto run -r vm`（产品目录）；从同组构建并确认实际 runtime 身份。以现有 desktop_mcp 驱动真实动作，加命名的 APE 专项用例。T-01 登记可重复的构建、安装与探针命令，验收记录应含每项观察、退出码及提交。AutoLang 已核 `cargo t --list`，冻结验证候选为 `cargo t ace-av ace-source` 加新增 APE 实现所在组；若变更 Atom 解析或 artifact 层，分别加入 `auto-atom` 或 `ace-artifacts`。AutoUI/AutoEdit 各跑实际修改模块及真窗集成。Windows 排除 Linux/WSL 腿，时间与数量分列。独立 review 在同组冻结提交复核，merge 核冻结组并集及各仓基面。
+
+## 7. 验收标准
+
+| ID | owner_stage | 完成条件 |
+|---|---|---|
+| AC-01 | work | 从作者声明得到可安装清单，坏安装有诊断，无执行发现通过 V-01。 |
+| AC-02 | work | 真窗按文件选取独立资源包，冷载、并发复用、plain 旁路通过 V-02。 |
+| AC-03 | work | 真窗热更新、坏更新保旧、显式回滚与重启通过 V-03/04。 |
+| AC-04 | work | 迟到结果、并发卸载与资源释放通过 V-04/05。 |
+| AC-05 | work | A 已闭合后，两个独立发行输入通过 V-06 的同合同、实际执行与金样检查。 |
+| AC-06 | work | 代码与资源准入、结果及预算有界，V-01/07 负控通过。 |
+| AC-07 | review | 独立复核冻结版本、反例、产品入口、遗漏与规范增量，结论可复现。 |
+| AC-08 | merge | 各仓验证通过并按依赖顺序落地，规范沉淀与归档清理有收据。 |
+
+## 8. 执行步骤
+
+实施前在支持原生 TODO 的执行环境登记以下 ID；同组 worktree 连续交接。
+
+- [ ] T-01 固定真实宿主与基线
+  - work；核 §4 的 SyncByteMeta → code_editor → 可编辑渲染链、包依赖与产品管理入口；以最小规则集固定可限制工作量的资源格式、包体/规则数/token 数上限和边界±1 的拒绝预期，记录未装状态的真窗样本及现有测试命令。对应 AC-01/02。
+- [ ] T-02 实现清单、索引和本地安装
+  - work，依赖 T-01；新增 APE 宿主模块与 Auto→Atom 静态投影，登记资源/源码/ABC 互斥载荷，落实 V-01。对应 AC-01/06。
+- [ ] T-03 接入原生编辑区的 TOML 资源包
+  - work，依赖 T-02；产品后缀选择、单次激活、独立语法资源及缓存所有权，真窗执行 V-02。对应 AC-02。
+- [ ] T-04 交付资源包更新、回滚和卸载
+  - work，依赖 T-03；用真实管理入口驱动 V-03–05，包括重启、在途旧结果、脏页和最终释放。V-01–05 逐项绿后关闭 A 阶段。对应 AC-03/04。
+- [ ] T-05 贯通同一扩展点的 Auto 与 ABC
+  - work，依赖 T-04；先用最小导出贯通输入、返回及无源码装载，固定实际 ABI、预算值和诊断，然后包装同一实现的两种发行输入。对应 AC-05/06。
+- [ ] T-06 完成代码路径及权限负控
+  - work，依赖 T-05；在产品内运行 V-06/07，记录独立金样、调用计数、预算拒绝和 A 阶段回归，提交各仓 revision 给复审。对应 AC-05/06。
+- [ ] T-07 独立复审
+  - review；按 §6 逐项审查冻结提交、负控和规范增量，记录遗漏及裁定。对应 AC-07。
+- [ ] T-08 合入、沉淀与清理
+  - merge；核实际影响组，在各仓落实 SD-01–03，按 auto-lang → auto-ui → auto-edit 验证消费身份；归档并按 guard 清理 worktree 和材料。对应 AC-08。
+
+## 9. 复审记录
+
+stage: new · PLAN-1183 r1 · outcome: pass（草案交接）· next: work（实施确认后从 T-01 开始）。T-01–08、AC-01–08 均为新增。尚无实施或独立复审结果。
+
+## 10. 待澄清事项
+
+首期采用本地受信任包、Windows 原生产品和 TOML 样本。T-01 负责固定实际可编辑绘制入口与管理动作，T-05 负责根据 AV 支持面固定最小 ABI 与预算实值。两者的完成证据随实施记录。
