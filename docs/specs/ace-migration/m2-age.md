@@ -406,7 +406,7 @@ G02 main、G03 2d 与 3d 各 3 个（main/v-hidden/v-parent）、G04 2d/3d edito
 对应 `D-1103-01/02/03`，owner 与关闭条件见债务表。本交付是 `IF-AGE-GFX-A2R/Gallery-Static`，
 **不得读作完整 `IF-AGE-GFX-A2R/Gallery`**。
 
-## 18. Gallery 动态 A2R：generated-world 车道（PLAN-1103，G05–G08 已验）
+## 18. Gallery 动态 A2R：generated-world 车道（PLAN-1103，G05–G09 已验）
 
 A2R 动态 Gallery 的输入是 behavior assembly 产出的**组合源**（scene transport + API provider +
 作者 world + entry），不是裸 `world.at`——裸文件在 `bind_generated_world_with_locals` 处以
@@ -481,6 +481,14 @@ paused zoom 丢弃、zoom clamp、Stop/fresh、alt 正交投影，以及 world-a
 组合源与独立 A2R 模块，90° orbit 后仍沿 +z）和 20 次 fresh lifecycle 均通过。A2R camera
 帧与宿主 camera 输入（drag/zoom）沿用 AC 同一队列与发布路径。
 
+**G09/atlas 与 character（18 条 receipt oracle，2026-12-02）**：atlas main/alt 的帧翻转、
+左右像素、透明 underlay、半透明线性光合成、alt cadence、flip=0 负控、slot 生成/重生成与
+默认视觉、旧 generation 写入 fault 33 保留 last-good、pause/Step/Stop/reopen、opaque-alpha
+负控均在 A2R 真实 Play 重放；slot 夹具由 `node2d-lower --profile sprites-2d` 从 committed
+fixture 源重新生成后下发为 A2R 模块。character main/alt 的 idle/run/left/right、jump/fall/
+land、7 姿态 GPU 像素与独立 sheet 合成、复用捕获负控、camera/碰撞、pause/Stop/fresh、
+main/alt 同运动不同 cadence、wrong-air（pose3→1）负控与 32 pass/33 fault 10 预算控制均通过。
+
 **具名未交**：混合 Showcase、MAP/ASSET/PBR/CLIP；33 个动态变体的逐变体原 626 条 receipt oracle
-已完成 17/33（G05–G08），其余 16 个变体（G09–G12）尚未逐条重放。
+已完成 21/33（G05–G09），其余 12 个变体（G10–G12）尚未逐条重放。
 `D-1103-01/02/03` 保持 OPEN，本条目不是完整动态 Gallery 交付。

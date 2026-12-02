@@ -122,7 +122,7 @@ G04 2d/3d editor-projects 共 14 变体；证据见 §9。
 
 - [x] **T-01｜work｜冻结输入和验收行（AC-01）**。核 §5 依赖、§6 命名入口和原分母，记录实际消费版本与运行方式。[✅ 2026-12-02：age-examples `ae5a3682` 的 G01–G04 14 静态变体、scene/closure 哈希与 `autographics-authoring --a2r-modules/--a2r-load` 入口见 §9；动态/Showcase/cap 行定位到 T-02 剩余面]
 - [▶] **T-02｜work｜接通正式入口（AC-02）**。在 §2 所列项目复用现有宿主、资源与执行链，必要的共享改动归实际 provider，保独立预期和错误语义。[2026-12-02：静态 Gallery A2R 宿主已交；33 个动态变体全部以 A2R Play 实跑；余逐变体 626 oracle 重放、Showcase、四 cap（D-1103-05/02/03）]
-- [▶] **T-03｜work｜跑实际行为与负控（AC-02）**。执行 §6 原入口和适用固定组，冻结目标、产物、原行为、失败与恢复证据。[2026-12-02：14/14 静态变体 A2R/AV 运行 exit 0，13/14 窗口 PNG 相等、14/14 two/three 捕获相等；stale/tampered/missing/wrong-product 负控见 §9；动态 33/33 变体 A2R Play 实跑；G05–G08 共 17/33 变体已逐条重放 receipt oracle；余 G09–G12、Showcase/cap 未运行]
+- [▶] **T-03｜work｜跑实际行为与负控（AC-02）**。执行 §6 原入口和适用固定组，冻结目标、产物、原行为、失败与恢复证据。[2026-12-02：14/14 静态变体 A2R/AV 运行 exit 0，13/14 窗口 PNG 相等、14/14 two/three 捕获相等；stale/tampered/missing/wrong-product 负控见 §9；动态 33/33 变体 A2R Play 实跑；G05–G09 共 21/33 变体已逐条重放 receipt oracle；余 G10–G12、Showcase/cap 未运行]
 - [▶] **T-04｜review｜独立复审（AC-03）**。逐行核原分母、身份、运行路径与负控，发现问题复验后再签。[2026-12-02：阶段复审 pass（静态相位）；fresh 子代理因账户配额未完成，记录同会话分阶段复核限制；完整 AC-03 待 T-02/T-03 剩余面]
 - [ ] **T-05｜merge｜正式交付（AC-04）**。合入、沉淀、发布具名收据，归档及清理。[2026-12-02：仅相位落主，未归档]
 
@@ -354,6 +354,24 @@ code_commit: auto-ui `0b9c5153`（测试）/ auto-lang 本记录 | task_ids: T-0
 - **证据**：`plan-artifacts/plan-1103/{g08-a2r.log,g08-evidence.json}` SHA256
   `dd853444…`/`ab94651e…`；测试源 SHA256 `613bb7b3…`。
 - **D-1103-05 余量**：17/33 动态变体已逐条重放；G09–G12 共 16 个变体待续。
+
+2026-12-02 stage: work | plan_id: PLAN-1103 | plan_revision: r2 | outcome: progress（D-1103-05：G09 18 oracle） |
+code_commit: auto-ui `51298638`（测试）/ auto-lang 本记录 | task_ids: T-03。
+
+- **G09 四变体 A2R 重放**：真实 Play 宿主 `plan1103_g09_a2r` 8/8（30.65s，单测 ≤7.1s）。
+  atlas main/alt 与 character main/alt 的 18 条 receipt oracle 全部以 A2R 观测断言。
+- **atlas 9 条**：初始/翻转帧与左右像素、透明边露出黑色 underlay、半透明源线性光合成
+  （独立 PNG 计算 vs GPU）、alt cadence、fixed-flip=0 负控、slot 生成 1→2 与默认视觉、
+  旧 generation 写失败 33 且保留 tick-2 last-good、pause/Step/Stop/reopen、opaque-alpha 负控。
+  slot 夹具用 `node2d-lower --profile sprites-2d` 从 committed fixture 源重新生成
+  （world sha `a4314ca3…`），再下发为 A2R 模块运行。
+- **character 9 条**：idle/run/left/right 姿态与位移、jump/fall/land、7 个姿态的 GPU 像素
+  与独立 sheet 合成、复用 idle 捕获作 run-a 的负控、camera target/投影与 120 tick 右推停止
+  `x<4.0`、pause/Stop/fresh、main/alt 同运动不同 cadence、wrong-air（pose3→1）负控、
+  budget 32 pass/33 fault 10（A2R 重放）。
+- **证据**：`plan-artifacts/plan-1103/{g09-a2r.log,g09-evidence.json}` SHA256
+  `92d89b1b…`/`ebea6dd3…`；测试源 SHA256 `3d889a61…`。
+- **D-1103-05 余量**：21/33 动态变体已逐条重放；G10–G12 共 12 个变体待续。
 
 2026-12-02 stage: review | review_scope: phase（静态 Gallery） | reviewer_identity: 同会话分阶段复核
 （fresh 子代理启动后因账户 5 小时配额中断，未产出判定，如实记录为独立性与配额限制） |
