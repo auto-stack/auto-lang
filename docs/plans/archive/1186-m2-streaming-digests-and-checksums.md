@@ -149,6 +149,7 @@ T-01 在同一普通 Auto 包核验 SHA-256 核心需要的位型算术、拥有
 `stage: review | plan_id: PLAN-1186 | plan_revision: r1 | outcome: pass | reviewed_commit: 848c075155bda625959886cea5c82c842fbc5ce2 | acceptance_results: AC-01..AC-05=pass | findings: none | next: merge`
 `stage: merged | plan_id: PLAN-1186 | plan_revision: r1 | base_commit: 954a2a2ec5 | tested_commit: 848c075155bda625959886cea5c82c842fbc5ce2 | merged_commit: 848c075155bda625959886cea5c82c842fbc5ce2 | merge_mode: ff-only | outcome: pass | next: archive & cleanup`
 `stage: archived | plan_id: PLAN-1186 | plan_revision: r1 | completion_kind: delivered | archived_path: docs/plans/archive/1186-m2-streaming-digests-and-checksums.md | outcome: pass`
+`stage: cleaned | plan_id: PLAN-1186 | wt_guard: clean | worktree_removed: D:/autostack/.wt/lang-1186/auto-lang | branch_deleted: plan-1186-dev | group_dir_removed: D:/autostack/.wt/lang-1186 | artifacts_removed: D:/autostack/plan-artifacts/plan-1186 | retention_policy: not_registered | scattered_outputs: none | outcome: pass`
 
 ## 10. 待澄清事项
 
