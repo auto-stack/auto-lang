@@ -7414,8 +7414,8 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   G08 四变体的 22 条、G09 四变体的 18 条、G10 textures 9 条与 animation 7/8 条已按 A2R
   观测重放（G05/3d 38 条中 wrong-kind getter 与 11 点 trace 逐点清单为具名精度缺口；
   overlap token t0/normal 已闭；G10 余 fourclips/callback 见 D-1103-06）。
-  G11 四变体已完整重放（2d 59 条、3d 28 条）；G12 audio/hud 的 walk 与核心 cue/PCM 已通过，
-  但完整 8 audio + 12 hud receipt oracle 尚未逐条移植。G10 fourclips/callback 仍见 D-1103-06。
+  G11 四变体已完整重放（2d 59 条、3d 28 条）；G12 audio 8/8 与 hud H01–H12 已完整通过。
+  G10 fourclips/callback 仍见 D-1103-06，是 D-1103-05 的最后余量。
 - **owner**：PLAN-1103 T-03（逐变体 oracle 重放与负控）。
 - **关闭条件**：33 个动态变体的原 receipt oracle 逐条以 A2R 观测重放（含 HUD/音频/触发/相机），
   `IF-AGE-GFX-A2R/Gallery` 才可签完整分母。
@@ -7444,7 +7444,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   driver `3d64e249`）。G11 2d 59 条 / 3d 28 条全量通过；G12 audio 核心 cue/PCM 与 hud
   walk 通过。事件交付缺口关闭；G12 完整 receipt oracle 的余量归 D-1103-05。
 
-## D-1103-08 — A2R 缺少 audio2d checked frame contract（OPEN，2026-12-02 PLAN-1103 T-03）
+## D-1103-08（已闭） — A2R 缺少 audio2d checked frame contract（CLOSED，2026-12-02 PLAN-1103 T-03）
 
 - **现象**：G12 audio 的原始 receipt 走 `autographics.audio2d/1` 场景（scene/7 三 cue 共享
   bank）。A2R Play 启动该 API 时返回 `AC playback has no checked frame contract for
@@ -7452,8 +7452,9 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   （scene/8）。因此 G12 audio 原 8 条 receipt oracle 不能在 A2R 直接逐条重放，当前仅以
   audio-node 产品验证 cue packet/PCM 核心（2 条）。
 - **owner**：PLAN-1103 T-03。
-- **关闭条件**：A2R generated-world 车道提供 audio2d checked frame contract（或 receipt 明确
-  G12 audio 的 A2R 口径为 audio-node 迁移链并重写 oracle），8 条 audio oracle 有实际断言。
+- **关闭记录（2026-12-02）**：`admitted_api` 加入 `Audio2V1/Audio3V1`（auto-ui `29c8944f`）；
+  原始 audio2d scene 注入 behavior 块后在 A2R 启动，g12a 8/8 oracle 全通过（57.37s）；
+  g12b hud H01–H12 全通过（124.04s）。
 
 ## D-1103-02 — 混合 Showcase 的 A2R 混合区域宿主（OPEN，2026-12-02 PLAN-1103 静态相位边界）
 

@@ -503,13 +503,12 @@ callback 重置；`_ag_tick` 入口调用 `a2x_coll_reset_budget()` 后（auto-l
 driver `3d64e249`），G11 2d 59 条与 3d 28 条 receipt oracle 全量通过（100.73s / 129.15s），
 D-1103-07 关闭。
 
-**G12 audio/hud（核心通过，2026-12-02）**：audio main/main-alt 与 hud main/alt 在 A2R Play
-启动渲染；预算修复后 audio cue packet/PCM（含 alt gain 0.5）与 hud walk 通过（2/2，37.18s）。
-完整 8 audio + 12 hud receipt oracle 尚未逐条移植。原始 audio2d scene/7 在 A2R 无 checked
-frame contract（`AC playback has no checked frame contract for autographics.audio2d/1`，
-D-1103-08）；audio-node hud2d 链的核心 cue/PCM 已验证，但不能替代原 8 条。
+**G12 audio/hud（2026-12-02 全量通过）**：`admitted_api` 加入 Audio2V1/Audio3V1 后，原始
+audio2d scene（注入 behavior 块）在 A2R 启动；g12a **8/8** oracle 通过（57.37s：cue bank、
+one-shot PCM、held/stay、native stream、lifecycle、alt gain、named rejections、32/33）。
+g12b `hud_cpu,engine_lifecycle,hud_gpu` 三 suite **H01–H12 全通过**（124.04s）。D-1103-08 关闭。
 
 **具名未交**：混合 Showcase、MAP/ASSET/PBR/CLIP；33 个动态变体的逐变体原 626 条 receipt oracle
-已完成 29/33（G05–G11；G10 余 D-1103-06 的 fourclips/callback）；G12 四变体 walk/核心
-音频通过，原始 audio2d receipt 因 D-1103-08 阻塞、hud 12 条未移植。
-`D-1103-01/02/03/05/06/08` 保持 OPEN，本条目不是完整动态 Gallery 交付。
+33/33 动态变体已进入完整 oracle 重放；G12 audio 8/8、hud H01–H12 通过。唯 G10
+fourclips/callback（D-1103-06）仍 OPEN。`D-1103-01/02/03/05/06` 保持 OPEN，本条目不是
+完整 Gallery（Showcase/四 cap）交付。
