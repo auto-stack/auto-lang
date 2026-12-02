@@ -113,10 +113,11 @@ G04 2d/3d editor-projects 共 14 变体；证据见 §9。
 | AC-04 | merge | 交付合入，发布具名收据，记录 Spec 支持范围及下游消费版本。 |
 
 
-**阶段判定（r2，2026-12-02）**：AC-01 的 47 个发布变体（14 静态 + 33 动态）已逐项映射到 scene/behavior/closure/原 receipt，
-缺失的动态/Showcase/cap 执行依赖定位到本计划 T-02 剩余面（A2R graphics service 与 generated-world Play 车道，D-1103-01..03）；AC-02 的静态后端/入口/
-图形行为/负控通过，动态/Showcase/cap 未运行、不充 PASS；AC-03 阶段复审见 §9（fresh 子代理因账户配额
-未完成，改为同会话分阶段复核并如实记录）；AC-04 未满足（T-05 未开始，未归档）。
+**阶段判定（r2，2026-12-02 复审后）**：AC-01 的 47 个发布变体（14 静态 + 33 动态）已映射；
+AC-02 的静态 14/14、动态 33/33、Showcase A2R 518 帧均实跑并通过（D-1103-02/05/06/07/08
+CLOSED，D-1103-05 含具名残余）；AC-03 独立复审首轮 FAIL，修复 §7/spec/清理后重审；
+AC-04 代码已合入（auto-lang `72b8c0a8f0`、auto-ui `837bae6d`），归档待复审 PASS。
+四 cap 拆出 PLAN-1187，不充 PASS。
 
 ## 8. 执行步骤
 
