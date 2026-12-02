@@ -411,7 +411,14 @@ AC-05（成本、修复体量、后续分界）。逐项证据见 §8 各任务�
 | 主检出落地冒烟（`test_fixed_groups.py` + `cargo check ace-linux-ac-lang`） | 104/104 PASS + exit 0 | — | 21.29s (check) | — |
 
 新增用例沿用 work/review 实测（2 条：`0.0252s`、`0.0344s`，均 ≤10s，debug profile，零隐式构建）。
-   `nextest archive` 等；本计划未启动竞争构建，未终止他人进程。
+
+- **`cleaned`（已核实）**：
+  - `wt-guard.ps1` 于 `D:/autostack/.wt/lang-1181/auto-lang` 与 `D:/autostack/.wt/lang-1181/auto-down` 均报告 clean；两工作树、分支 `plan-1181-dev` 与空组目录 `D:/autostack/.wt/lang-1181` 全部移除并核实不存在；构建中间产物随工作树直接删除、零回收。
+  - **路径对账与全删（2026-10-31 裁定）**：Windows 材料 `D:/autostack/plan-artifacts/plan-1181/`（20,746 文件，2,842,642,925 字节）与 Aunix 材料 `/home/visus/plan-artifacts/plan-1181/`（728 文件，1,636,906,249 字节）均在证据折叠入本归档文档后全删并核实不存在；本计划无具名未解决问题持有（`holds: ""`），无散落外置输出目录；已刷新 `D:/autostack/plan-artifacts/.retention/policy.json`。
+
+`stage: merge | plan_id: PLAN-1181 | plan_revision: r1 | outcome: pass | delivery_commit: abddddeb60d09bff020ca8333ce51d06b88ae75c | archive: docs/plans/archive/1181-ace-linux-language-basics-controls.md | cleaned: true | next: done`
+
+`stage: goal | plan_id: PLAN-1181 | plan_revision: r1 | round: 3 | from: reviewed | to: archived | status: archived | outcome: pass | worktree: removed (D:/autostack/.wt/lang-1181/auto-lang) | commit: abddddeb60d09bff020ca8333ce51d06b88ae75c | next: done`
 
 ## 10. 待澄清事项
 
