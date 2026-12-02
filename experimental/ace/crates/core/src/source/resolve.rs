@@ -1150,6 +1150,10 @@ pub struct SchedTaskType {
 #[derive(Default)]
 pub struct CollTables {
     ordinary_auto: bool,
+    /// PLAN-1182: the explicit script dialect (`shell.script-dialect/1`).
+    /// Ordinary Auto keeps its static rules; only a host that asked for the
+    /// dialect gets the legacy shell forms.
+    script_dialect: bool,
     legacy_text_records: BTreeSet<usize>,
     age_package: bool,
     legacy_age_widgets: Vec<Span>,
@@ -2491,6 +2495,10 @@ pub(crate) fn resolve_detailed_in_mode(
     // 面（含 text-record）保持显式 `.move` 语义不变。
     coll.implicit_push_transfer = elem_view || coll.age_package;
     coll.ordinary_auto = surface.is_auto_language();
+    coll.script_dialect = surface.is_auto_language()
+        && capabilities
+            .iter()
+            .any(|c| c == super::shell_ops::SCRIPT_DIALECT_CAPABILITY);
     let is_coll = surface.is_collections();
 
     // Pass 0 (PLAN-771): record types pre-register FIRST — field types may
@@ -19066,7 +19074,13 @@ impl<'a, 's> FnResolver<'a, 's> {
                                 continue;
                             }
                         }
-                        if self.coll.age_package && matches!(iter_val.vt, VT::List(_)) {
+                        // PLAN-1182: ordinary Auto iterates a computed list the
+                        // way a package does — `for l in text.lines()` binds a
+                        // local for the one evaluation; its element type is
+                        // still read off the statically known list.
+                        if (self.coll.age_package || self.profile.is_auto_language())
+                            && matches!(iter_val.vt, VT::List(_))
+                        {
                             // Evaluate a computed list once and keep its storage
                             // alive for the element views in this loop.
                             let value = self.clone_collection_value(iter_val);
@@ -23469,7 +23483,14 @@ impl<'a, 's> FnResolver<'a, 's> {
                             );
                         }
                     }
-                    if op == BinOp::Add && self.coll.legacy_age_widget_at(span) {
+                    // PLAN-1182: the script dialect takes text-and-number
+                    // concatenation the way the legacy VM does (`"n=" + 3`
+                    // is text); ordinary Auto keeps the mixed-shape mismatch.
+                    let script_concat = op == BinOp::Add
+                        && self.coll.script_dialect
+                        && l.vt.is_text() != r.vt.is_text()
+                        && (l.vt == VT::I32 || r.vt == VT::I32);
+                    if op == BinOp::Add && (self.coll.legacy_age_widget_at(span) || script_concat) {
                         let display_int = |operand: ResolvedExpr| ResolvedExpr {
                             span: operand.span,
                             vt: VT::StrOwned,
@@ -26966,6 +26987,22 @@ impl<'a, 's> FnResolver<'a, 's> {
     fn adapt_argument_type(&mut self, value: &mut ResolvedExpr, want: VT) {
         retag_literal(value, want);
         self.adapt_spec_value(value, want);
+        // PLAN-1182 (script dialect): an element read out of a list of owned
+        // text is a view; a shell script hands it on as an ordinary value
+        // (`for l in text.lines() { show(l) }`), so copy it here. Ordinary
+        // Auto keeps the view-escape rule.
+        if self.coll.script_dialect && value.vt.is_text() && Self::is_whole_elem_view(value) {
+            let span = value.span;
+            let view = std::mem::replace(
+                value,
+                ResolvedExpr {
+                    span,
+                    vt: VT::Unit,
+                    kind: RExprKind::Unit,
+                },
+            );
+            *value = Self::clone_owned_text(view);
+        }
         // PLAN-1153：legacy widget 里的 int 实参落到 float 形参按既有的 int↔float
         // 提升放宽（018 书架 `pct(.cont_progress)`）——与局部初始化、二元操作数
         // 同一条提升面；提升面之外的调用点保持严格同型。

@@ -301,3 +301,74 @@ fn p1182_an_untyped_method_result_still_leaves_the_parameter_unconstrained() {
     let (where_, message) = diagnostic(&report);
     assert!(where_.ends_with("/source.inference"), "{where_}: {message}");
 }
+
+/// The script dialect takes text-and-number concatenation the way the legacy
+/// VM does: `"n=" + 3` is text, on either side, and it is text for the
+/// binder too (it flows on as text).
+#[test]
+fn p1182_script_dialect_concatenates_text_and_number() {
+    let report = run(concat!(
+        "fn labelled(label, count) { print(label + \":\" + count) }\n",
+        "var n = 3\n",
+        "var s Str = \"n=\" + n\n",
+        "print(s)\n",
+        "print(n + \"x\" + n + 1)\n",
+        "labelled(\"count\", n + 1)\n",
+    ));
+    assert_eq!(
+        stdout_of(&report),
+        "n=3\n3x31\ncount:4\n",
+        "{:?}",
+        report.outcome
+    );
+}
+
+/// `for l in <computed list>`: the list expression is evaluated once and
+/// iterated, `continue` works in the body, and the loop variable carries
+/// the element type — a call made in the body constrains its parameter.
+#[test]
+fn p1182_for_in_over_a_computed_list() {
+    let report = run_with_host(
+        concat!(
+            "fn show(s) { print(\"[\" + s + \"]\") }\n",
+            "for l in system(\"echo a,b,c\").split(\",\") {\n",
+            "    if l == \"a\" { continue }\n",
+            "    show(l)\n",
+            "}\n",
+            "var n = 0\n",
+            "for i in 0..3 { n = n + i }\n",
+            "print(\"sum=\" + n)\n",
+        ),
+        &mut EchoHost,
+    );
+    assert_eq!(
+        stdout_of(&report),
+        "[b]\n[c]\nsum=3\n",
+        "{:?}",
+        report.outcome
+    );
+}
+
+/// Ordinary Auto source — compiled without the dialect capability — keeps
+/// its rule: a mixed text/number `+` is a type mismatch. The same source
+/// with the capability compiles.
+#[test]
+fn p1182_ordinary_auto_keeps_the_mixed_concatenation_mismatch() {
+    use ace_core::source::adapter::compile_language_source;
+    use auto_lang_ace_host::shell_bridge::SCRIPT_DIALECT_CAPABILITY;
+    let src = "fn main() {\n    print(\"n=\" + 3)\n}\nmain()";
+    let plain = compile_language_source(src, "p1182-plain.at", &[]);
+    let err = plain
+        .err()
+        .unwrap_or_else(|| panic!("ordinary Auto must refuse the mixed `+`"));
+    assert!(
+        err.iter().any(|d| d.code == "source.type-mismatch"),
+        "{err:?}"
+    );
+    let script = compile_language_source(
+        src,
+        "p1182-script.at",
+        &[SCRIPT_DIALECT_CAPABILITY.to_string()],
+    );
+    assert!(script.is_ok(), "with the dialect: {:?}", script.err());
+}

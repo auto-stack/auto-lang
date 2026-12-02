@@ -42,6 +42,19 @@ use auto_lang_core::{AceConsoleReport, AceRequest, AceRunReport};
 /// builtin names resolve (a script's own function of the same name wins).
 pub const SHELL_HOST_CAPABILITY: &str = "shell.host/1";
 
+/// The explicit script dialect the lane compiles in (PLAN-1182): the forms
+/// the legacy VM accepts from shell scripts. It rides with the host
+/// capability — the lane exists for shell scripts only.
+pub const SCRIPT_DIALECT_CAPABILITY: &str = "shell.script-dialect/1";
+
+/// The capability set every script on this lane is compiled with.
+fn lane_capabilities() -> Vec<String> {
+    vec![
+        SHELL_HOST_CAPABILITY.to_string(),
+        SCRIPT_DIALECT_CAPABILITY.to_string(),
+    ]
+}
+
 /// Refusal text of the default state-carry methods.
 pub const NO_STATE_CARRY: &str = "state carry is not supported by this host";
 
@@ -259,7 +272,7 @@ fn compile_on_vm_stack(source: &str) -> Result<MirModule, AceRunReport> {
     let source = source.to_string();
     let spawned = std::thread::Builder::new()
         .stack_size(auto_lang_core::vm_thread_stack_size())
-        .spawn(move || front_end(source, vec![SHELL_HOST_CAPABILITY.to_string()]));
+        .spawn(move || front_end(source, lane_capabilities()));
     // An executor infrastructure failure, not an authorization refusal: the
     // same code is a `HostFailure` everywhere else in this crate.
     let joined = match spawned {

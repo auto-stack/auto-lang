@@ -593,6 +593,7 @@ fn has_return(b: &Block) -> bool {
         Stmt::Return { value, .. } => !is_bare_return(value),
         Stmt::If { then, els, .. } => has_return(then) || els.as_ref().is_some_and(has_return),
         Stmt::While { body, .. } | Stmt::Loop { body, .. } => has_return(body),
+        Stmt::ForIn { body, .. } => has_return(body),
         _ => false,
     })
 }
@@ -701,8 +702,34 @@ fn walk_block(
                 walk_block(body, &env, ctx, sites);
             }
             Stmt::Loop { body, .. } => walk_block(body, &env, ctx, sites),
+            Stmt::ForIn {
+                var, iter, body, ..
+            } => {
+                // PLAN-1182: the loop variable carries the element type of a
+                // statically known list (or of a range), so the calls made in
+                // the body constrain their untyped parameters.
+                let it = estimate(iter, &env, ctx, sites);
+                let mut inner = env.clone();
+                inner.0.insert(var.name.clone(), loop_element(iter, &it));
+                walk_block(body, &inner, ctx, sites);
+            }
             _ => {}
         }
+    }
+}
+
+/// What `for v in <iter>` binds `v` to when that is statically known:
+/// a list's element, a range's integer; otherwise unknown.
+fn loop_element(iter: &Expr, iter_ty: &Ty) -> Ty {
+    if matches!(iter.kind, ExprKind::Range { .. }) {
+        return Ty::Concrete(TypeRef::Builtin(TypeWord::Int));
+    }
+    match iter_ty {
+        Ty::Concrete(TypeRef::Generic { name, args }) if name.name == "List" => args
+            .first()
+            .map(|a| Ty::Concrete(a.kind.clone()))
+            .unwrap_or(Ty::Unknown),
+        _ => Ty::Unknown,
     }
 }
 
@@ -724,7 +751,13 @@ fn estimate(
         ExprKind::Var(id) => env.0.get(&id.name).cloned().unwrap_or(Ty::Unknown),
         ExprKind::Binary { op, lhs, rhs } => {
             let lt = estimate(lhs, env, ctx, sites);
-            let _ = estimate(rhs, env, ctx, sites);
+            let rt = estimate(rhs, env, ctx, sites);
+            let is_text = |t: &Ty| {
+                matches!(
+                    t,
+                    Ty::Concrete(TypeRef::Builtin(TypeWord::Str | TypeWord::StrOwned))
+                )
+            };
             match op {
                 BinOp::Lt
                 | BinOp::Le
@@ -734,6 +767,11 @@ fn estimate(
                 | BinOp::Ne
                 | BinOp::And
                 | BinOp::Or => Ty::Concrete(TypeRef::Builtin(TypeWord::Bool)),
+                // A sum with a text operand is text (concatenation), whichever
+                // side it is on — the legacy `+` of a shell script.
+                BinOp::Add if is_text(&lt) || is_text(&rt) => {
+                    Ty::Concrete(TypeRef::Builtin(TypeWord::StrOwned))
+                }
                 _ => lt,
             }
         }
@@ -1153,6 +1191,14 @@ fn collect_block_value(
                 collect_block_value(body, &env, ctx, sites, tails);
             }
             Stmt::Loop { body, .. } => collect_block_value(body, &env, ctx, sites, tails),
+            Stmt::ForIn {
+                var, iter, body, ..
+            } => {
+                let it = estimate(iter, &env, ctx, sites);
+                let mut inner = env.clone();
+                inner.0.insert(var.name.clone(), loop_element(iter, &it));
+                collect_block_value(body, &inner, ctx, sites, tails);
+            }
             Stmt::Assign { value, .. } => {
                 estimate(value, &env, ctx, sites);
             }
