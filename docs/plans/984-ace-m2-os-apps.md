@@ -623,6 +623,8 @@ pending_closeout_gates: 全包终审=T-05（B期后）；984%5=4≠0、无>48h�
 evidence: §5冻结记录+§8三[✅]行+§9 work收据（组并集数字/基线红分诊/计时表）；scope收据 v-groups{,-2,-3,-4}.log+consumer-*.log+sdk-legs-v.log
 next: phase fold 合入A切片（rebase master tip→ff-only；plan保持executing；同树保留至B；985/A消费时按其自身门核本收据）
 
+stage: goal | plan_id: PLAN-984 | plan_revision: r10 | round: 2 | from: user(裁定答复) | to: waiting(独立计划交付) | status: executing | outcome: waiting | 记录: 用户裁定（2026-12-02）——①`fn main` 与顶层语句**两者均支持**（修订入口合同）；②shell 脚本**应改 profile 支持动态类型**；若属语言级大任务则**独立立项，984 继续等待**；③其余四批**等 SHELL 裁定落地**。处置：动态类型＝语言级（964 动态域为各自显式前门，language profile 整体为推导式静态类型）→ 独立立项；入口并存与动态类型改同一 Auto 源码车道，并入同一新计划（见§10）。984 保持 executing、同树保留，等待该计划正式落主后续 B-SHELL。 | next: 起草独立计划（auto-plan-new，仅规划）
+
 stage: work | PLAN-984 | r10 | 2026-11-17 | outcome: pass（A批：T-01 + B-EMBED-I + B-EMBED-V；B期不动） | worktree: D:/autostack/.wt/lang-984/auto-lang @ plan-984-dev（基面 master@e85096628；同组只读依赖兄弟 auto-ui@2f42d661 detached） | code_commit: f35c318b1（crates/auto-lang-ace-host/tests/p984_embed.rs + docs/specs/ace-migration/m2-os-apps.md 两新文件，零改动既有源） | scope: D:/autostack/plan-artifacts/plan-984/（embed-consumer + sdk-legs + run-sdk-legs.sh + v-groups*.log/consumer-*.log 收据） | task_ids: T-01, B-EMBED-I, B-EMBED-V | evidence: §5 T-01冻结记录 + §8 三任务[✅]行；组并集/基线红分诊/新用例计时见 B-EMBED-V 行；spec delta m2-os-apps.md（A切片段）树内待fold | dependency_revisions: 959/969/970/973/978 归档；971-A fold@2f1eed27f；M2A-08 未闭→B期阻塞保持 | blockers: M2-B 全部任务前置 M2A-08（985 A批）——按§5阶段合同不启动；本批无未闭缺陷 | next_responsible_role: B-EMBED-R（A切片独立复审，同树停写后进行；pass后 phase fold 合入A切片，同树保留至B）
 
 本轮会话测试模块表（test-discipline 2026-11-14）：
@@ -713,3 +715,9 @@ WIP，开工前需其属主处置。
 
 **环境事实（供安排）**：D 盘本轮多次逼近写满（最低 7G），本计划各构建树已清；`cargo t`
 的准备清单在根 debug 树被删后失效且重备不自动重建——固定组并集门需在磁盘充裕时重跑。
+
+**裁定结果（2026-12-02，用户）**：裁定 1 取"两者均支持"（修订入口合同，两者并存）；
+裁定 2 取"改 profile 支持动态类型"，且"若需语言级大任务则独立立项，984 继续等待"
+——判定成立，独立立项（裁定 1 的入口并存并入同一计划：二者改同一 Auto 源码车道）；
+裁定 3 取"等 SHELL 裁定落地"。本计划据此**等待**：不实施、不启动后四批；新计划正式
+落主后，以同一目标恢复 B-SHELL-I/V（resync、核语言接口、重跑矩阵与固定组门）。
