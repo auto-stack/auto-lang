@@ -265,6 +265,21 @@ code_commit: auto-lang `5caff9b60e` / AutoUI `3a386a95` | task_ids: T-02/T-03 �
 - 逐变体 receipt 的 626 条 oracle 尚未逐条重放；G05/2d 三变体的 39 条已按 §9 上一记录用
   CPU f32 oracle、真实 GPU 像素、Play 生命周期与负控断言覆盖。
 
+2026-12-02 stage: work | plan_id: PLAN-1103 | plan_revision: r2 | outcome: progress（D-1103-05 首条：G05/3d 38 oracle） |
+code_commit: auto-ui `e25bdcf4`（测试）/ auto-lang `c33b4a89ca`（规范） | task_ids: T-03。
+
+- **G05/3d segment A2R 重放**：6 个 CPU 测试（identity/routing、start/display/credits、12-tick
+  moved-target trace、120-tick walk、vertical、changed、sweep stop/no-penetration/away/overlap、
+  stale/33rd）+ 2 个 GPU 测试（3D marker `(310,134)`、reach2 `294`、sweep stop、classes）+ 2 个
+  lifecycle 测试（settle/step/pause/20 fresh、cold、damaged/restore）。全部 PASS：
+  `plan1103_g05_3d_a2r_cpu` 6/6（9.34s）、`plan1103_g05_a2r_gpu` 5/5（11.43s）、
+  `plan1103_g05_a2r_lifecycle` 5/5（14.07s）。
+- **38 条 receipt oracle 覆盖**：35 条以实际 A2R 观测断言；3 条具名精度缺口：
+  wrong-kind getter（behavior/3 不导出 sweep getter，需组合 provider）、overlap token 的
+  t0/normal 原值（当前以 blocked 行为断言）、11 个 trace checkpoint 逐点清单（当前以
+  12-tick moved-target oracle 等价覆盖）。G05/2d 的 39 条此前已覆盖。
+- **D-1103-05 余量**：G05/3d 其余两变体、G06–G12 的 30 个变体的逐 receipt oracle 尚未重放。
+
 2026-12-02 stage: review | review_scope: phase（静态 Gallery） | reviewer_identity: 同会话分阶段复核
 （fresh 子代理启动后因账户 5 小时配额中断，未产出判定，如实记录为独立性与配额限制） |
 plan_id: PLAN-1103 | plan_revision: r2 | outcome: pass（静态相位） | reviewed_commit: auto-lang `8a2bd78af5` / AutoUI `a2bcffde` | next: phase merge/T-05 完整交付待续。

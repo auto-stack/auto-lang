@@ -6433,7 +6433,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **已知范围**：只在**失败路径**出现（通过的派发 0 次）；状态车道原有的失败用例（`acmod_state_lane`）没有隐藏 cell，
   所以此前没暴露。
 - **未核实**：失败后那些隐藏 cell 的值是否被正确回滚——克隆失败后写回的是 `(null, -2)` 还是快照值，尚未查。
-- **归口**：[1178](1178-ac-w2-hidden-cell-rollback.md) 接 `acmod_state` 回滚路径；先核 1172 同面的快照修复，再按隐藏 cell 的真实种类和失败前快照判定。
+- **归口**：[1178](archive/1178-ac-w2-hidden-cell-rollback.md) 接 `acmod_state` 回滚路径；先核 1172 同面的快照修复，再按隐藏 cell 的真实种类和失败前快照判定。
 - **关闭条件**：带载荷 handler 失败后隐藏 cell 与快照一致，且无 `RT-FAIL`；有定向用例。
 
 ## D-1097-23 — 018/020/030/041 的 `expected fn, found widget`：**三种独立根因，"多组件派生"定性作废**（GAP-A/GAP-B **已于 r56 修复**；两页各自转入下一阻塞；020/030 归 B 层）
@@ -7409,9 +7409,10 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 
 ## D-1103-05 — 33 个动态变体的逐变体 receipt oracle 重放（OPEN，2026-12-02 PLAN-1103 T-03）
 
-- **现象**：33 个动态变体已全部通过 A2R Play 启动；G05/2d 三变体的 39 条 oracle 已由 CPU f32
-  oracle、GPU 像素、Play 生命周期与负控断言覆盖，其余变体的原 receipt oracle（G05/3d、G06–G12
-  共 626 条口径）尚未逐条以 A2R 观测重放。
+- **现象**：33 个动态变体已全部通过 A2R Play 启动；G05/2d 三变体的 39 条与 G05/3d `segment`
+  的 38 条已按 A2R 观测重放（38 条中 35 条精确；wrong-kind、overlap token 原值、11 个 trace
+  checkpoint 逐点清单为具名精度缺口）。G05/3d 其余两变体与 G06–G12 的 30 个变体（约 550 条口径）
+  尚未逐条重放。
 - **owner**：PLAN-1103 T-03（逐变体 oracle 重放与负控）。
 - **关闭条件**：33 个动态变体的原 receipt oracle 逐条以 A2R 观测重放（含 HUD/音频/触发/相机），
   `IF-AGE-GFX-A2R/Gallery` 才可签完整分母。
