@@ -27,7 +27,7 @@ auto-lang `b7100568a6`（相位分支 `8a2bd78af5`）、AutoUI `a2bcffde`、age-
 （`a2r.mod/1`）真实 rustc、真实 Windows 窗口与 GPU；A2R 与原 AV 的 `two`/`three` 离屏捕获逐字节相等，
 窗口 PNG 13/14 相等（G04/3d 仅 59 个 UI 文本像素差异）。负控见 §9。G05–G12 动态、混合 Showcase、
 MAP/ASSET/PBR/CLIP 的 A2R graphics service 车道未交，登记 `D-1103-01..03`；本相位是
-`IF-AGE-GFX-A2R/Gallery-Static`，不是完整 Gallery/Showcase/cap 交付。T-01 完成；T-02/T-03 部分；
+`IF-AGE-GFX-A2R/Gallery-Static`，不是完整 Gallery/Showcase/cap 交付。T-01 完成（47 发布变体台账已补全）；T-02/T-03 部分；
 T-04 阶段复审见 §9；T-05 未开始。
 
 2026-11-19。用户要求将 1075、1097、1074 的交付按实际依赖拆分。继承原输入、行为预期、负控和资源约束。
@@ -90,8 +90,8 @@ G04 2d/3d editor-projects 共 14 变体；证据见 §9。
 | AC-04 | merge | 交付合入，发布具名收据，记录 Spec 支持范围及下游消费版本。 |
 
 
-**阶段判定（r2，2026-12-02）**：AC-01 的静态 Gallery 行完成，动态/Showcase/cap 行映射到本计划 T-02
-剩余面（A2R graphics service 与 generated-world Play 车道，D-1103-01..03）；AC-02 的静态后端/入口/
+**阶段判定（r2，2026-12-02）**：AC-01 的 47 个发布变体（14 静态 + 33 动态）已逐项映射到 scene/behavior/closure/原 receipt，
+缺失的动态/Showcase/cap 执行依赖定位到本计划 T-02 剩余面（A2R graphics service 与 generated-world Play 车道，D-1103-01..03）；AC-02 的静态后端/入口/
 图形行为/负控通过，动态/Showcase/cap 未运行、不充 PASS；AC-03 阶段复审见 §9（fresh 子代理因账户配额
 未完成，改为同会话分阶段复核并如实记录）；AC-04 未满足（T-05 未开始，未归档）。
 
@@ -149,6 +149,47 @@ code_commit: auto-lang `8a2bd78af5` / AutoUI `a2bcffde` | task_ids: T-01 完成�
 | `plan1103_a2r_asset`（driver） | 2/2 | 复用构建 | 未拆分 | 0.01s | 未拆分 | 新增用例均 <10s |
 | `authoring_hierarchy` / `authoring_assets` / `authoring_document`（driver） | 17/1/10 PASS | 复用构建 | 未拆分 | 36.38/0.00/10.44s | 未拆分 | 既有套件；A2R 改动未破 |
 | 14×A2R + 14×AV 产品运行（5 帧） | 28/28 exit 0 | 真 rustc（模块构建） | 未单列 | 未单列 | 未单列 | 产品窗口运行未逐项计时；矩阵结果 `c883b414…` |
+
+### 2026-12-02 动态分母台账（T-01 补全，覆盖 47 发布变体）
+
+`examples/*/example.json` 的 `variants.choices` 逐项对账：**47 个发布变体 = 14 静态 + 33 动态**，
+47 个唯一生成闭包；`examples/**/generated/**/closure` 共 **56** 个目录，余 **9 个 g11 辅助闭包**
+（2d `main-bag2/main-generation/main-geometry/main-motion-probes/main-stay/main-triple`；3d
+`main-geometry/main-oldgen/main-triple`）不在 `variants.choices`，是原 g11 负控/控制夹具，不计入发布分母。
+台账 `plan-artifacts/plan-1103/variant-ledger.json` SHA256 `9e657464…`。
+
+| subentry | 发布变体 | 类型 | 原验收 receipt | passed oracle 数 |
+|---|---:|---|---|---:|
+| g01/main | 5 | 静态 | previews/g01-shapes/acceptance-node2d.json | 12 |
+| g02/main | 1 | 静态 | previews/g02-glb/acceptance-node3d.json | 6 |
+| g03/2d | 3 | 静态 | previews/g03-hierarchy/acceptance-node2d.json | 6 |
+| g03/3d | 3 | 静态 | previews/g03-hierarchy/acceptance-node3d.json | 7 |
+| g04/2d | 1 | 静态 | previews/g04-editor/acceptance-node-editor-tutorials-2d.json | 17 |
+| g04/3d | 1 | 静态 | previews/g04-editor/acceptance-node-editor-tutorials-3d.json | 11 |
+| g05/2d | 3 | 动态 | previews/g05-queries/acceptance-node2d.json | 39 |
+| g05/3d | 3 | 动态 | previews/g05-queries/acceptance-node3d-queries.json | 38 |
+| g06/layout-a | 2 | 动态 | previews/g06-character2d/acceptance-node2d.json | 11 |
+| g06/layout-b | 1 | 动态 | previews/g06-character2d/acceptance-node2d-b.json | 3 |
+| g07/layout-a | 2 | 动态 | previews/g07-character3d/acceptance-node3d.json | 11 |
+| g07/layout-b | 2 | 动态 | previews/g07-character3d/acceptance-node3d-b.json | 4 |
+| g08/2d | 2 | 动态 | previews/g08-runtime-cameras/acceptance-node2d.json | 8 |
+| g08/3d | 2 | 动态 | previews/g08-runtime-cameras/acceptance-node3d.json | 14 |
+| g09/atlas | 2 | 动态 | previews/g09-sprites-and-frames/acceptance-node2d-sprites.json | 9 |
+| g09/character | 2 | 动态 | previews/g09-sprites-and-frames/acceptance-node2d-sprites-b.json | 9 |
+| g10/textures | 2 | 动态 | previews/g10-textured-models/acceptance-node3d.json | 12 |
+| g10/animation | 2 | 动态 | previews/g10-textured-models/acceptance-node3d-b.json | 11 |
+| g11/2d | 2 | 动态 | previews/g11-runtime-objects/acceptance-node2d.json | 59 |
+| g11/3d | 2 | 动态 | previews/g11-runtime-objects/acceptance-node3d.json | 28 |
+| g12/audio | 2 | 动态 | previews/g12-services/acceptance-node2d.json | 8 |
+| g12/hud | 2 | 动态 | previews/g12-services/acceptance-node2d-hud.json | 12 |
+
+**首个动态候选（G05/2d segment）**：`g05-2d/generated/segment/{scene.agscene,world.at,closure}`，
+默认变体，receipt `acceptance-node2d.json` 39 条 passed oracle（identity/scene fidelity/mode routing/
+segment start/budget/trace/walk/vertical/changed source 等）。其 `world.at` 是 generated-world 程序，
+需要 A2R 侧 `ac.generated-world/1` 等价入口、16 op graphics service 与 Play 宿主 arm；当前
+`Execution::Generated` 只有 AC `World` 分支。静态 14 变体已通过 A2R/AV GPU 捕获等价验证，但上述
+静态 receipt 的 59 条 oracle 尚未逐条重放（当前证据是身份+像素等价，不是 oracle 全跑），列为静态
+相位的覆盖边界。
 
 2026-12-02 stage: review | review_scope: phase（静态 Gallery） | reviewer_identity: 同会话分阶段复核
 （fresh 子代理启动后因账户 5 小时配额中断，未产出判定，如实记录为独立性与配额限制） |

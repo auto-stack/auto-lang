@@ -7400,8 +7400,10 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 
 ## D-1103-01 — 动态 Gallery G05–G12 的 A2R Play 车道（OPEN，2026-12-02 PLAN-1103 静态相位边界）
 
-- **现象**：G01–G04 的 14 个静态变体已由真 rustc A2R 模块驱动并通过同源 GPU 捕获；G05–G12 的原
+- **现象**：47 个发布变体已对账为 14 静态 + 33 动态（47 个唯一 closure；另 9 个 g11 辅助闭包不计发布分母）。
+  G01–G04 的 14 个静态变体已由真 rustc A2R 模块驱动并通过同源 GPU 捕获；G05–G12 的 33 个动态变体原
   `generated/*/closure` 仍用 `camera2d`/`character2d`/`solid2d`/`trigger2d` 等原生成方言，共享前门具名拒。
+  首个候选为 G05/2d `segment`（39 条原 passed oracle），其 `world.at` 是 generated-world 程序。
   AC 动态入口经 `ac.generated-world/1` 机器世界与 Play 队列执行；A2R 暂无对应生成世界 Play 车道与
   A2R graphics service 表。
 - **owner**：PLAN-1103 T-02 剩余面（A2R generated-world Play 车道 + AutoUI Play 宿主 arm）。
