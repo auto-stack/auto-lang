@@ -136,3 +136,38 @@ fn p1103_model_resource_uses_the_host_identity_bridge() {
         "the host identity becomes the checked port record"
     );
 }
+
+const PORT_SRC: &str = "pub fn probe() int {\n    let q Sweep2D = query2d.sweep(1, true, 0.5, 0.0)\n    return q.node\n}\n\nfn main() int {\n    return probe()\n}\n";
+
+#[test]
+fn p1103_gfx_host_lane_emits_service_call_and_port_record() {
+    use ace_a2x_core::SemanticView;
+    use ace_a2x_rust::{lower_program, print_program};
+    use ace_core::source::age_package::compile_age_package;
+    use ace_core::source::age_resources::CAP_AGE2D_QUERY;
+    let caps = [PACKAGES_CAPABILITY.to_string(), CAP_AGE2D_QUERY.to_string()];
+    let compiled = compile_age_package(
+        &[PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: "main".into(),
+            source: PORT_SRC.into(),
+            provider: None,
+        }],
+        "app::main",
+        LegacyWidgetAlias::Reject,
+        &caps,
+    )
+    .expect("AGE package compiles");
+    let view = SemanticView::from_checked(&compiled.checked).expect("view");
+    let program = lower_program(&view, "main").expect("host lane lowers");
+    let lib_rs = print_program(&program);
+    assert!(
+        lib_rs.contains("a2x_age_host_call(\"age.query2d.sweep.v1\""),
+        "the host-lane service call is emitted with its stable symbol"
+    );
+    assert!(
+        lib_rs.contains("f_node: a2x_age_host_i32"),
+        "the port result is built from the host result words"
+    );
+}
