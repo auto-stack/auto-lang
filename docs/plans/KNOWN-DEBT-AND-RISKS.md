@@ -7479,25 +7479,15 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 
 ## D-1103-03（已转） — MAP/ASSET/PBR/CLIP 的 A2R graphics service 车道（DEFERRED → PLAN-1187，2026-12-02 范围裁定）
 
-<<<<<<< HEAD
-- **现象**：四能力的 AC 玩家与 A2R 静态资源身份已存在，但 A2R 生成代码尚未发射 `age.query2d.*`/
-  `age.input.*`/`age.tick.dt.v1`/`age.row.*`/`age.render2d.*` 的 GraphicsFrame 主机调用，也没有
-  `age-map-player`/`age-scene-player` 的 `--a2r-load` 臂与 graphics hook 导出；四能力原动态 oracle
-  未在 A2R 上运行。
-- **owner**：PLAN-1187（design 71；16 op host lane + component hook/camera/guest + players）。
-- **关闭条件**：由 PLAN-1187 完成；四能力经 A2R 真窗口/GPU 通过原检查与负控并交
-  `IF-AGE-GFX-A2R/{MAP,ASSET,PBR,CLIP}`。Plan 1103 仅登记延后，不将其冒充完成。
-=======
 - **现象**：四能力的 AC 玩家与 A2R 静态资源身份已存在。2026-12-02 进展：a2x-rust 已发射
   `AgeGfxLane::HostAlgorithm` 调用（`RExpr::AgeHost` + `a2x_age_host_call` + 端口 record
   字段 getter），`A2rHostFrame` 扩为 args[8]/results[32] 并由 `a2r_call` 转接 asset/graphics
   表；`query2d.sweep` 最小 CPU 对拍返回 node=42；`assemble_event_program_module_with_hook`
   导出 `a2r.hook.v1`，`A2rAssetGuest` 可 `call_hook`。尚缺 A2R tilemap/scene guest 的
   camera/map_files/tick/state-root 语义、`--a2r-load` 玩家臂与四能力原 oracle。
-- **owner**：PLAN-1103 T-02 剩余面（16 op 的 A2R host bridge + 各 player arm）。
-- **关闭条件**：四能力以同源 AV/AC 输入经 A2R 真窗口/GPU 通过 §6 原检查与负控，并交
-  `IF-AGE-GFX-A2R/{MAP,ASSET,PBR,CLIP}`。
->>>>>>> plan-1103-dev
+- **owner**：PLAN-1187（design 71；16 op host lane + component hook/camera/guest + players）。
+- **关闭条件**：由 PLAN-1187 完成；四能力经 A2R 真窗口/GPU 通过原检查与负控并交
+  `IF-AGE-GFX-A2R/{MAP,ASSET,PBR,CLIP}`。Plan 1103 仅登记延后，不将其冒充完成。
 
 ## D-1103-04 — 静态 Gallery 相位的独立复审独立性（OPEN，2026-12-02 配额中断）
 
