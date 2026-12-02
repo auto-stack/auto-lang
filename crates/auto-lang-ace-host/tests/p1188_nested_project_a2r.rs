@@ -125,11 +125,11 @@ fn main() int {
 }
 
 #[test]
-fn p1188_nested_v02_v03_package_cold_builds_runs_and_is_order_independent() {
+fn p1188_nested_v02_v03_package_emits_order_independent_fileset() {
     let modules = nested_v03_modules();
     let fileset = transpile_package_rust(&modules, "main").expect("nested v03 package transpiles");
 
-    // 反转模块传入序：生成的文件集必须逐字节一致（V-02 序无关判据）。
+    // 反转模块传入序：生成的文件集必须逐字节一致（V-02 序无关判据，零 rustc 子进程）。
     let mut reversed = modules.clone();
     reversed.reverse();
     let again = transpile_package_rust(&reversed, "main").expect("reversed order transpiles");
@@ -141,8 +141,35 @@ fn p1188_nested_v02_v03_package_cold_builds_runs_and_is_order_independent() {
         fileset.manifest, again.manifest,
         "manifest identity must be independent of module input order"
     );
+    let names: Vec<&str> = fileset.files.iter().map(|f| f.name.as_str()).collect();
+    assert!(names.contains(&"main.rs"), "missing main.rs: {names:?}");
+    assert!(
+        names.contains(&"generated.rs"),
+        "missing generated.rs: {names:?}"
+    );
+    assert!(
+        names.contains(&"a2x_runtime.rs"),
+        "missing a2x_runtime.rs: {names:?}"
+    );
+    let generated = fileset
+        .files
+        .iter()
+        .find(|f| f.name == "generated.rs")
+        .map(|f| f.text.as_str())
+        .unwrap_or("");
+    assert!(
+        generated.contains("fn fn_main("),
+        "expected lowered fn_main in generated.rs"
+    );
+}
 
-    // 干净目录写盘并冷构建、运行（rustc 直编三件套）。
+#[test]
+#[ignore = "explicit rustc cold-build integration lane (PLAN-1188 V-02/V-03)"]
+fn p1188_nested_v02_v03_package_cold_builds_runs_and_is_order_independent() {
+    let modules = nested_v03_modules();
+    let fileset = transpile_package_rust(&modules, "main").expect("nested v03 package transpiles");
+
+    // 干净目录写盘并冷构建、运行（显式 rustc 集成车道，dev 配置，单测 <=10s）。
     let dir = std::env::temp_dir().join(format!(
         "p1188-a2r-nested-{}-{}",
         std::process::id(),
@@ -187,7 +214,6 @@ fn p1188_nested_v02_v03_package_cold_builds_runs_and_is_order_independent() {
         String::from_utf8_lossy(&run.stderr)
     );
     let stdout = String::from_utf8_lossy(&run.stdout).to_string();
-    eprintln!("p1188 nested run stdout:\n{stdout}");
 
     // 验证全部业务值：
     // 1. mut fn 两次写回 label="b", turns=2, items=["a","b"] -> joined="a,b"
@@ -233,9 +259,18 @@ fn p1188_nested_v02_v03_negative_controls_refuse_named() {
     // 2. 循环依赖拒绝
     let err = transpile_package_rust(
         &[
-            ("a".into(), "use b.fb\npub fn fa() int { return fb() }\n".into()),
-            ("b".into(), "use a.fa\npub fn fb() int { return fa() }\n".into()),
-            ("main".into(), "use a.fa\nfn main() int { return fa() }\n".into()),
+            (
+                "a".into(),
+                "use b.fb\npub fn fa() int { return fb() }\n".into(),
+            ),
+            (
+                "b".into(),
+                "use a.fa\npub fn fb() int { return fa() }\n".into(),
+            ),
+            (
+                "main".into(),
+                "use a.fa\nfn main() int { return fa() }\n".into(),
+            ),
         ],
         "main",
     )
@@ -246,8 +281,14 @@ fn p1188_nested_v02_v03_negative_controls_refuse_named() {
     // 3. 歧义模块路径拒绝
     let err = transpile_package_rust(
         &[
-            ("tools".into(), "pub fn registry() int { return 1 }\n".into()),
-            ("tools.registry".into(), "pub fn reg() int { return 2 }\n".into()),
+            (
+                "tools".into(),
+                "pub fn registry() int { return 1 }\n".into(),
+            ),
+            (
+                "tools.registry".into(),
+                "pub fn reg() int { return 2 }\n".into(),
+            ),
             (
                 "main".into(),
                 "use tools.registry\nfn main() int { return 0 }\n".into(),
