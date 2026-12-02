@@ -102,6 +102,10 @@ pub struct EventModuleSource {
     /// RGBA components, hierarchy/editor transforms). Empty on the UI
     /// component/package lane.
     pub scene_reads: Vec<ModuleSceneRead>,
+    /// PLAN-1187: exported argument-free graphics hook name (`a2r.hook.v1`), if any.
+    pub graphics_hook: Option<String>,
+    /// PLAN-1187: exported camera getters (`a2r.camera.<name>.v1`).
+    pub cameras: Vec<ModuleCamera>,
 }
 
 /// PLAN-1103: one exported AGE scene read.
@@ -112,6 +116,13 @@ pub struct ModuleSceneRead {
     pub attr: String,
     pub axis: Option<u32>,
     pub kind: &'static str,
+    pub symbol: String,
+}
+
+/// PLAN-1187: one exported integer camera getter (`a2r.camera.<name>.v1`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModuleCamera {
+    pub name: String,
     pub symbol: String,
 }
 
@@ -176,31 +187,79 @@ pub fn assemble_event_program_module_with_hook(
     input_hash: &str,
     hook: Option<&str>,
 ) -> Result<EventModuleSource, A2xReject> {
+    assemble_event_program_module_with_exports(program, source_sha256, input_hash, hook, &[])
+}
+
+/// PLAN-1187: event module plus optional graphics hook (`a2r.hook.v1`) and
+/// integer camera field exports (`a2r.camera.<name>.v1`).
+pub fn assemble_event_program_module_with_exports(
+    program: &ComponentEventProgram,
+    source_sha256: &str,
+    input_hash: &str,
+    hook: Option<&str>,
+    cameras: &[&str],
+) -> Result<EventModuleSource, A2xReject> {
     let mut module = assemble_event_program_module(program, source_sha256, input_hash)?;
     if let Some(hook) = hook {
-        let marker = format!("_{hook}(");
+        let exact = rust_fn_name(hook);
+        let suffix = format!("_{hook}");
         let mut found = None;
         for line in module.lib_rs.lines() {
-            if let Some(rest) = line.strip_prefix("pub fn ") {
-                if let Some(name) = rest.split('(').next() {
-                    if line.contains(&marker) {
-                        found = Some(name.to_string());
-                        break;
-                    }
-                }
+            let Some(rest) = line.strip_prefix("pub fn ") else {
+                continue;
+            };
+            let Some((name, after)) = rest.split_once('(') else {
+                continue;
+            };
+            if !after.starts_with(')') {
+                continue;
+            }
+            if name == exact || name.ends_with(&suffix) {
+                found = Some(name.to_string());
+                break;
             }
         }
         let function = found.ok_or_else(|| {
-            reject("a2r.hook", format!("graphics hook `{hook}` has no lowered function"))
+            reject(
+                "a2r.hook",
+                format!("graphics hook `{hook}` has no argument-free lowered function"),
+            )
         })?;
         module.lib_rs.push_str(&format!(
-            "
-#[export_name = \"a2r.hook.v1\"]
-pub extern \"C\" fn a2r_graphics_hook() -> i32 {{
-    match {function}() {{ Ok(_) => 0, Err(_) => -1 }}
-}}
-"
+            "\n#[export_name = \"a2r.hook.v1\"]\npub extern \"C\" fn a2r_graphics_hook() -> i32 {{\n    match {function}() {{ Ok(_) => 0, Err(_) => -1 }}\n}}\n"
         ));
+        module.graphics_hook = Some(hook.to_string());
+    }
+    let mut seen_cameras = std::collections::BTreeSet::new();
+    for &camera in cameras {
+        if !seen_cameras.insert(camera) {
+            continue;
+        }
+        let cell = module
+            .cells
+            .iter()
+            .find(|cell| {
+                cell.name == camera
+                    && !cell.str_cell
+                    && cell.width == 4
+                    && matches!(cell.spelling.as_str(), "int" | "i32")
+            })
+            .ok_or_else(|| {
+                reject(
+                    "a2r.camera",
+                    format!("camera field `{camera}` is not an integer model cell"),
+                )
+            })?;
+        let symbol = format!("a2r.camera.{camera}.v1");
+        let fn_name = format!("a2r_camera_{}", crate::lower::sanitize(camera));
+        let static_name = &cell.static_name;
+        module.lib_rs.push_str(&format!(
+            "\n#[export_name = \"{symbol}\"]\npub extern \"C\" fn {fn_name}() -> i64 {{\n    (unsafe {{ {static_name} }}) as i64\n}}\n"
+        ));
+        module.cameras.push(ModuleCamera {
+            name: camera.to_string(),
+            symbol,
+        });
     }
     Ok(module)
 }
@@ -424,22 +483,35 @@ pub fn assemble_event_program_module(
     }
     lib.push('\n');
     lib.push_str(&crate::rt::age_host_runtime_source());
-    // PLAN-1103: one host bridge per used host-identity resource. The
-    // runtime carries the frame/dispatch; the wrapper names the port record
-    // this module actually declares.
+    // PLAN-1103 / PLAN-1187: one host bridge per used host-identity resource
+    // (covers both AGE_RESOURCE_OPS such as `model3d.glb` and AGE_GFX_SERVICE_OPS
+    // host-identity loaders such as `map2d.load` / `scene3d.load`). The runtime
+    // carries the frame/dispatch; the wrapper names the port record this module
+    // actually declares.
     let mut emitted_host = std::collections::BTreeSet::new();
+    let mut host_identity_ops: Vec<(&'static str, &'static str)> = Vec::new();
     for symbol in view.resource_symbols() {
-        let Some(op) = view.age_resource_op(symbol) else {
-            continue;
-        };
-        if !op
-            .params
-            .iter()
-            .any(|p| *p == ace_core::source::resolve::VT::Str)
-        {
-            continue;
+        if let Some(op) = view.age_resource_op(symbol) {
+            if op
+                .params
+                .iter()
+                .any(|p| *p == ace_core::source::resolve::VT::Str)
+            {
+                host_identity_ops.push((op.symbol, op.result_port));
+            }
         }
-        let func = match op.symbol {
+    }
+    for symbol in view.gfx_symbols() {
+        if let Some(op) = view.age_gfx_op(symbol) {
+            if op.lane == ace_core::source::age_resources::AgeGfxLane::HostIdentity {
+                if let Some(port) = op.result_port_name() {
+                    host_identity_ops.push((op.symbol, port));
+                }
+            }
+        }
+    }
+    for (op_symbol, result_port) in host_identity_ops {
+        let func = match op_symbol {
             "age.model3d.glb.v1" => "a2r_age_model3d_glb",
             "age.map2d.load.v1" => "a2r_age_map2d_load",
             "age.scene3d.load.v1" => "a2r_age_scene3d_load",
@@ -451,17 +523,16 @@ pub fn assemble_event_program_module(
         let record = view
             .records()
             .iter()
-            .find(|record| record.name == op.result_port)
+            .find(|record| record.name == result_port)
             .map(|record| crate::lower::rust_record_name(&record.name))
             .ok_or_else(|| {
                 reject(
                     "a2r.module.host-port",
-                    format!("AGE port `{}` has no checked record", op.result_port),
+                    format!("AGE port `{result_port}` has no checked record"),
                 )
             })?;
         lib.push_str(&format!(
-            "pub fn {func}(path: &str) -> A2xResult<{record}> {{\n    let (f_sha256, f_byte_length) = a2r_host_asset_identity(\"{}\", path)?;\n    Ok({record} {{ f_sha256, f_byte_length }})\n}}\n\n",
-            op.symbol
+            "pub fn {func}(path: &str) -> A2xResult<{record}> {{\n    let (f_sha256, f_byte_length) = a2r_host_asset_identity(\"{op_symbol}\", path)?;\n    Ok({record} {{ f_sha256, f_byte_length }})\n}}\n\n"
         ));
     }
     let body = print_program(&lowered);
@@ -552,6 +623,12 @@ pub fn assemble_event_program_module(
         let name = rust_fn_name(read.def_id.strip_prefix("d_").unwrap_or(&read.def_id));
         let symbol = format!("a2r.scene.{ordinal}.v1");
         let (kind, code) = match read.ty {
+            TypeWord::Int | TypeWord::I32 => (
+                "i32",
+                format!(
+                    "#[export_name = \"{symbol}\"]\npub extern \"C\" fn a2r_scene_{ordinal}() -> i64 {{\n    match {name}() {{ Ok(v) => v as i64, Err(_) => i64::MIN }}\n}}\n\n"
+                ),
+            ),
             TypeWord::Float => (
                 "f32",
                 format!(
@@ -564,12 +641,25 @@ pub fn assemble_event_program_module(
                     "#[export_name = \"{symbol}\"]\npub extern \"C\" fn a2r_scene_{ordinal}() -> i64 {{\n    match {name}() {{ Ok(v) => v as i64, Err(_) => i64::MIN }}\n}}\n\n"
                 ),
             ),
-            TypeWord::Str | TypeWord::StrOwned => (
-                "str",
-                format!(
-                    "#[export_name = \"{symbol}\"]\npub extern \"C\" fn a2r_scene_{ordinal}(out: *mut u8, cap: i32) -> i32 {{\n    match {name}() {{\n        Ok(s) => {{\n            let bytes = s.as_str().as_bytes();\n            let len = bytes.len();\n            if len > cap as usize {{ return -(len as i32); }}\n            if len > 0 && !out.is_null() {{ unsafe {{ std::ptr::copy_nonoverlapping(bytes.as_ptr(), out, len); }} }}\n            len as i32\n        }}\n        Err(_) => i32::MIN + 1,\n    }}\n}}\n\n"
-                ),
-            ),
+            TypeWord::Str | TypeWord::StrOwned => {
+                let returns_owned = lowered
+                    .functions
+                    .iter()
+                    .find(|f| f.name == name)
+                    .is_some_and(|f| {
+                        f.result == Ty::StrOwned || f.result_text.as_deref() == Some("A2xStr")
+                    });
+                let code = if returns_owned {
+                    format!(
+                        "#[export_name = \"{symbol}\"]\npub extern \"C\" fn a2r_scene_{ordinal}(out: *mut u8, cap: i32) -> i32 {{\n    match {name}() {{\n        Ok(mut s) => {{\n            let bytes = s.as_str().as_bytes();\n            let len = bytes.len();\n            let result = if len > cap as usize {{ -(len as i32) }} else {{\n                if len > 0 && !out.is_null() {{ unsafe {{ std::ptr::copy_nonoverlapping(bytes.as_ptr(), out, len); }} }}\n                len as i32\n            }};\n            a2x_str_free(&mut s);\n            result\n        }}\n        Err(_) => i32::MIN + 1,\n    }}\n}}\n\n"
+                    )
+                } else {
+                    format!(
+                        "#[export_name = \"{symbol}\"]\npub extern \"C\" fn a2r_scene_{ordinal}(out: *mut u8, cap: i32) -> i32 {{\n    match {name}() {{\n        Ok(s) => {{\n            let bytes = s.as_bytes();\n            let len = bytes.len();\n            if len > cap as usize {{ return -(len as i32); }}\n            if len > 0 && !out.is_null() {{ unsafe {{ std::ptr::copy_nonoverlapping(bytes.as_ptr(), out, len); }} }}\n            len as i32\n        }}\n        Err(_) => i32::MIN + 1,\n    }}\n}}\n\n"
+                    )
+                };
+                ("str", code)
+            }
             other => {
                 return Err(reject(
                     "a2r.module.scene-kind",
@@ -593,6 +683,8 @@ pub fn assemble_event_program_module(
         entries,
         cells,
         scene_reads,
+        graphics_hook: None,
+        cameras: Vec::new(),
     })
 }
 
@@ -612,6 +704,10 @@ fn seed_spec(name: &str, ty: &str) -> Result<SeedSpec, A2xReject> {
             carriers: vec!["i32"],
             convert: "(p != 0)".to_string(),
         }),
+        "float" | "f32" => Ok(SeedSpec {
+            carriers: vec!["i32"],
+            convert: "f32::from_bits(p as u32)".to_string(),
+        }),
         "str" | "Str" | "text" => Ok(SeedSpec {
             carriers: vec!["i64", "i32"],
             convert: "str_arg".to_string(),
@@ -619,7 +715,7 @@ fn seed_spec(name: &str, ty: &str) -> Result<SeedSpec, A2xReject> {
         other => Err(reject(
             "a2r.module.payload",
             format!(
-                "seed field `{name}` has type `{other}` — this slice carries int/bool/str only"
+                "seed field `{name}` has type `{other}` — this slice carries int/bool/float/str only"
             ),
         )),
     }
@@ -635,6 +731,8 @@ fn seed_wrapper(name: &str, specs: &[SeedSpec]) -> String {
                 params.push(format!("p{index}: i32"));
                 if spec.convert == "(p != 0)" {
                     args.push(format!("(p{index} != 0)"));
+                } else if spec.convert == "f32::from_bits(p as u32)" {
+                    args.push(format!("f32::from_bits(p{index} as u32)"));
                 } else {
                     args.push(format!("p{index}"));
                 }
@@ -690,7 +788,7 @@ fn handler_wrapper(name: &str, entry: &ModuleEntry) -> String {
             }
             Ty::Char => {
                 params.push(format!("p{index}: i32"));
-                args.push(format!("char::from_u32(p{index} as u32).unwrap_or(' ')"));
+                args.push(format!("char::from_u32(p{index} as u32).unwrap_or('\0')"));
             }
             Ty::F32 => {
                 params.push(format!("p{index}: i32"));

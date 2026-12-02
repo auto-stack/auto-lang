@@ -18,8 +18,8 @@ use ace_core::collections_facts::{CollectionsBodyFacts, FreeRef, OwnedKind};
 use ace_core::hir;
 
 use crate::lower::{
-    rust_fn_name, rust_record_name, rust_variant_name, sanitize, CmpOp, RExpr, RStatic, RStmt,
-    RustFn, RustParam, RustProgram, RustVariant,
+    rust_fn_name, rust_record_name, rust_variant_name, sanitize, AgeHostCall, CmpOp, RExpr,
+    RStatic, RStmt, RustFn, RustParam, RustProgram, RustVariant,
 };
 
 /// Rust type text of a view type (collections surface).
@@ -2433,6 +2433,279 @@ impl<'a, 'v> CollLower<'a, 'v> {
     }
 
     #[allow(clippy::too_many_lines)]
+    fn lower_age_call_coll(
+        &mut self,
+        symbol: &str,
+        id: hir::ExprId,
+        eval_args: &[hir::ExprId],
+        out: &mut Vec<RStmt>,
+    ) -> Result<RExpr, A2xReject> {
+        use ace_core::source::age_resources::{
+            AgeGfxLane, AgeGfxParam, AgeGfxResult, AGE_PORT_FIELDS,
+        };
+        use ace_core::source::resolve::VT;
+
+        let port_record = |port: &str| -> Result<(String, u32), A2xReject> {
+            let record = self
+                .view
+                .records()
+                .iter()
+                .find(|record| record.name == port)
+                .ok_or_else(|| {
+                    A2xReject::unsupported_expr(format!(
+                        "AGE port `{port}` has no checked nominal record"
+                    ))
+                })?;
+            Ok((rust_record_name(&record.name), record.type_index))
+        };
+
+        let lower_host_identity = |this: &mut Self,
+                                   sym: &str,
+                                   callee: &str,
+                                   port: &str,
+                                   args: &[hir::ExprId],
+                                   out: &mut Vec<RStmt>|
+         -> Result<RExpr, A2xReject> {
+            let func = match sym {
+                "age.model3d.glb.v1" => "a2r_age_model3d_glb",
+                "age.map2d.load.v1" => "a2r_age_map2d_load",
+                "age.scene3d.load.v1" => "a2r_age_scene3d_load",
+                other => {
+                    return Err(A2xReject::unsupported_op(format!(
+                        "AGE host-identity resource `{other}` has no A2R host bridge"
+                    )))
+                }
+            };
+            let path = args.first().copied().ok_or_else(|| {
+                A2xReject::unsupported_expr(format!("`{callee}` takes a path"))
+            })?;
+            let path = this.operand_str_view(path, out)?;
+            let (record, _) = port_record(port)?;
+            this.coll_temp(
+                id,
+                record,
+                RExpr::StrFn {
+                    func: func.to_string(),
+                    args: vec![path],
+                },
+                out,
+            )
+        };
+
+        if let Some(op) = self.view.age_resource_op(symbol) {
+            if op.params.iter().any(|p| matches!(p, VT::Str)) {
+                return lower_host_identity(self, op.symbol, op.callee, op.result_port, eval_args, out);
+            }
+            let fields = AGE_PORT_FIELDS
+                .iter()
+                .find(|(name, _)| *name == op.result_port)
+                .map(|(_, fields)| fields)
+                .ok_or_else(|| {
+                    A2xReject::unsupported_expr(format!(
+                        "AGE port `{}` has no field table",
+                        op.result_port
+                    ))
+                })?;
+            let mut lowered = Vec::with_capacity(eval_args.len());
+            for &arg in eval_args {
+                lowered.push(self.expr(arg, out)?);
+            }
+            let values = if op.callee == "mesh2d.circle" && lowered.len() == 1 {
+                let d = lowered[0].clone();
+                vec![d.clone(), d]
+            } else {
+                lowered
+            };
+            if values.len() != fields.len() {
+                return Err(A2xReject::unsupported_expr(format!(
+                    "`{}` takes {} component(s), got {}",
+                    op.callee,
+                    fields.len(),
+                    values.len()
+                )));
+            }
+            let (record, _) = port_record(op.result_port)?;
+            let fields = fields
+                .iter()
+                .map(|(f, _)| format!("f_{}", sanitize(f)))
+                .zip(values)
+                .collect();
+            return self.coll_temp_plain(id, record.clone(), RExpr::RecCtor { record, fields }, out);
+        }
+
+        if let Some(op) = self.view.age_gfx_op(symbol) {
+            match op.lane {
+                AgeGfxLane::HostAlgorithm => {
+                    let mut lowered = Vec::with_capacity(eval_args.len());
+                    let mut params = Vec::with_capacity(eval_args.len());
+                    for (&arg, param) in eval_args.iter().zip(op.params) {
+                        let kind = match param {
+                            AgeGfxParam::Scalar(VT::I32) => "i32",
+                            AgeGfxParam::Scalar(VT::Bool) => "bool",
+                            AgeGfxParam::Scalar(VT::F32) => "f32",
+                            AgeGfxParam::Scalar(VT::Str) => "str",
+                            _ => {
+                                return Err(A2xReject::unsupported_op(format!(
+                                    "AGE host operation `{}` carries an unsupported parameter",
+                                    op.callee
+                                )))
+                            }
+                        };
+                        params.push(kind);
+                        let expr = if kind == "str" {
+                            self.operand_str_view(arg, out)?
+                        } else {
+                            self.expr(arg, out)?
+                        };
+                        lowered.push(expr);
+                    }
+                    let call = RExpr::AgeHost(Box::new(AgeHostCall {
+                        symbol: op.symbol.to_string(),
+                        params,
+                        args: lowered,
+                    }));
+                    let token = format!("age_tok_{}", id.0);
+                    out.push(RStmt::CollLet {
+                        name: token.clone(),
+                        ty_str: "i64".to_string(),
+                        mutable: false,
+                        init: self.wrap(id, call),
+                    });
+                    let getter = |kind: &str, index: usize| -> RExpr {
+                        let func = if kind == "f32" {
+                            "a2x_age_host_f32"
+                        } else {
+                            "a2x_age_host_i32"
+                        };
+                        RExpr::PlainCall {
+                            func: func.to_string(),
+                            args: vec![RExpr::Local(token.clone()), RExpr::I32Lit(index as i32)],
+                        }
+                    };
+                    match op.result {
+                        AgeGfxResult::Scalar(ty) => {
+                            let (kind, ty_str) = match ty {
+                                VT::I32 => ("i32", "i32"),
+                                VT::Bool => ("bool", "bool"),
+                                VT::F32 => ("f32", "f32"),
+                                _ => {
+                                    return Err(A2xReject::unsupported_op(format!(
+                                        "AGE host operation `{}` has an unsupported result",
+                                        op.callee
+                                    )))
+                                }
+                            };
+                            let expr = if kind == "bool" {
+                                RExpr::Cmp {
+                                    op: CmpOp::Ne,
+                                    lhs: Box::new(getter("i32", 0)),
+                                    rhs: Box::new(RExpr::I32Lit(0)),
+                                }
+                            } else {
+                                getter(kind, 0)
+                            };
+                            return self.coll_temp_plain(id, ty_str.to_string(), expr, out);
+                        }
+                        AgeGfxResult::Port(port) => {
+                            let (record, _) = port_record(port)?;
+                            let fields = AGE_PORT_FIELDS
+                                .iter()
+                                .find_map(|(name, fields)| (*name == port).then_some(*fields))
+                                .ok_or_else(|| {
+                                    A2xReject::unsupported_op(format!(
+                                        "AGE port `{port}` has no checked field table"
+                                    ))
+                                })?;
+                            let mut init = Vec::with_capacity(fields.len());
+                            for (field_index, (name, kind)) in fields.iter().enumerate() {
+                                let expr = if *kind == "bool" {
+                                    RExpr::Cmp {
+                                        op: CmpOp::Ne,
+                                        lhs: Box::new(getter("i32", field_index)),
+                                        rhs: Box::new(RExpr::I32Lit(0)),
+                                    }
+                                } else {
+                                    getter(kind, field_index)
+                                };
+                                init.push((format!("f_{}", sanitize(name)), expr));
+                            }
+                            return self.coll_temp_plain(
+                                id,
+                                record.clone(),
+                                RExpr::RecCtor {
+                                    record,
+                                    fields: init,
+                                },
+                                out,
+                            );
+                        }
+                    }
+                }
+                AgeGfxLane::HostIdentity => {
+                    let port = match op.result {
+                        AgeGfxResult::Port(port) => port,
+                        AgeGfxResult::Scalar(_) => {
+                            return Err(A2xReject::unsupported_op(format!(
+                                "host-identity operation `{}` has a scalar result",
+                                op.callee
+                            )))
+                        }
+                    };
+                    return lower_host_identity(self, op.symbol, op.callee, port, eval_args, out);
+                }
+                AgeGfxLane::ValueCtor => {
+                    let port = match op.result {
+                        AgeGfxResult::Port(port) => port,
+                        AgeGfxResult::Scalar(_) => {
+                            return Err(A2xReject::unsupported_op(format!(
+                                "value constructor `{}` has a scalar result",
+                                op.callee
+                            )))
+                        }
+                    };
+                    let fields = AGE_PORT_FIELDS
+                        .iter()
+                        .find(|(name, _)| *name == port)
+                        .map(|(_, fields)| fields)
+                        .ok_or_else(|| {
+                            A2xReject::unsupported_expr(format!(
+                                "AGE port `{port}` has no field table"
+                            ))
+                        })?;
+                    let mut lowered = Vec::with_capacity(eval_args.len());
+                    for &arg in eval_args {
+                        lowered.push(self.expr(arg, out)?);
+                    }
+                    if lowered.len() != fields.len() {
+                        return Err(A2xReject::unsupported_expr(format!(
+                            "`{}` takes {} component(s), got {}",
+                            op.callee,
+                            fields.len(),
+                            lowered.len()
+                        )));
+                    }
+                    let (record, _) = port_record(port)?;
+                    let fields = fields
+                        .iter()
+                        .map(|(f, _)| format!("f_{}", sanitize(f)))
+                        .zip(lowered)
+                        .collect();
+                    return self.coll_temp_plain(
+                        id,
+                        record.clone(),
+                        RExpr::RecCtor { record, fields },
+                        out,
+                    );
+                }
+            }
+        }
+
+        Err(A2xReject::unsupported_expr(format!(
+            "resource intrinsic `{symbol}` is not an AGE declaration"
+        )))
+    }
+
+    #[allow(clippy::too_many_lines)]
     /// PLAN-968: lower one scheduler intrinsic call on the collections
     /// path — the same runtime mapping as the scalar lane (threads +
     /// bounded channels; AV-equivalent observable semantics).
@@ -2979,6 +3252,14 @@ impl<'a, 'v> CollLower<'a, 'v> {
                         },
                         out,
                     );
+                }
+                if let Some(sym) = self.view.resource_symbol(target) {
+                    let sym = sym.to_string();
+                    return self.lower_age_call_coll(&sym, id, &eval_args, out);
+                }
+                if let Some(sym) = self.view.gfx_symbol(target) {
+                    let sym = sym.to_string();
+                    return self.lower_age_call_coll(&sym, id, &eval_args, out);
                 }
                 let mut trace_name: Option<&'static str> = None;
                 let mut fn_call = false;

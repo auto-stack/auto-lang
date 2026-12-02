@@ -3131,29 +3131,46 @@ fn a2r_host_asset_identity(service: &str, path: &str) -> A2xResult<(A2xStr, i32)
 static mut A2R_LAST_RESULTS: [u32; 32] = [0; 32];
 static mut A2R_LAST_RESULT_COUNT: u32 = 0;
 
-/// One AGE graphics host-table call. `kinds`/`words` are the checked
-/// parameter encodings (2=i32/bool, 3=f32 bits); results are copied into a
-/// module-local frame for the typed record getters below.
-pub fn a2x_age_host_call(symbol: &str, kinds: &[u32], words: &[u64]) -> A2xResult<i64> {
+/// Typed host argument constructors (match acmod_host: 1=str, 2=i32/bool, 6=f32).
+pub fn a2x_age_arg_i32(v: i32) -> A2rHostArg {
+    A2rHostArg { kind: 2, a: (v as u32) as u64, b: 0 }
+}
+
+pub fn a2x_age_arg_bool(v: bool) -> A2rHostArg {
+    A2rHostArg { kind: 2, a: if v { 1 } else { 0 }, b: 0 }
+}
+
+pub fn a2x_age_arg_f32(v: f32) -> A2rHostArg {
+    A2rHostArg { kind: 6, a: f32::to_bits(v) as u64, b: 0 }
+}
+
+pub fn a2x_age_arg_str(s: &str) -> A2rHostArg {
+    A2rHostArg { kind: 1, a: s.as_ptr() as u64, b: s.len() as u64 }
+}
+
+/// One AGE graphics host-table call. `args` carry the checked parameter
+/// encodings (1=str ptr+len, 2=i32/bool, 6=f32 bits); results are copied into
+/// a module-local frame for the typed record getters below.
+pub fn a2x_age_host_call(symbol: &str, args: &[A2rHostArg]) -> A2xResult<i64> {
     let table = unsafe { A2R_HOST_TABLE };
     if table.is_null() {
         return Err(AutoTrap::Foreign(-1101));
     }
-    if kinds.len() != words.len() || kinds.len() > 8 {
+    if args.len() > 8 {
         return Err(AutoTrap::Foreign(-1109));
     }
     let id = a2r_service_id(symbol)?;
     let call = unsafe { (*table).call }.ok_or(AutoTrap::Foreign(-1102))?;
     let mut frame = A2rHostFrame {
-        argc: kinds.len() as u32,
+        argc: args.len() as u32,
         status: 0,
         args: [A2rHostArg::default(); 8],
         out: A2rHostArg::default(),
         results: [0; 32],
         result_count: 0,
     };
-    for (index, (kind, word)) in kinds.iter().zip(words).enumerate() {
-        frame.args[index] = A2rHostArg { kind: *kind, a: *word, b: 0 };
+    for (index, arg) in args.iter().enumerate() {
+        frame.args[index] = *arg;
     }
     let status = unsafe { call((*table).ctx, id, 0, &mut frame) };
     if status != 0 {

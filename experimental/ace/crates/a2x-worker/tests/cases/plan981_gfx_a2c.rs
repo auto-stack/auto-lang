@@ -180,17 +180,30 @@ fn p981_gfx_a2c_runtime_page_declares_host_externs() {
     assert!(!plain.contains("PLAN-981 A2C host face"));
 }
 
-/// A2R 车道具名拒：符号面在视图收进后，Rust 生成侧仍**不伪造**宿主实现。
+/// A2R 车道（PLAN-1187 更新）：HostAlgorithm 标量/str op 经 `a2x_age_host_call`
+/// 宿主表发射；无宿主桥的 op（如 `image2d.png`）仍具名拒。
 #[test]
 fn p981_gfx_a2r_lane_named_rejects_host_ops() {
     let compiled = compile(SCALAR_SRC);
     let view = SemanticView::from_checked(&compiled.checked)
         .unwrap_or_else(|r| panic!("view admission: {r}"));
-    let err =
-        lower_program(&view, "main").expect_err("the A2R lane must named-refuse gfx host ops");
+    let lowered =
+        lower_program(&view, "main").expect("PLAN-1187: HostAlgorithm ops lower on A2R host lane");
+    let text = ace_a2x_rust::print_program(&lowered);
+    assert!(
+        text.contains("a2x_age_host_call(\"age.render2d.frame.v1\"")
+            && text.contains("a2x_age_arg_str(\"atlas_main\")"),
+        "A2R host lane emits render2d.frame with str arg: {text}"
+    );
+    let img_src = "pub fn probe() int {\n    let img Image2D = image2d.png(\"a.png\")\n    return img.width\n}\n\nfn main() int { return probe() }\n";
+    let img_compiled = compile(img_src);
+    let img_view = SemanticView::from_checked(&img_compiled.checked)
+        .unwrap_or_else(|r| panic!("view admission: {r}"));
+    let err = lower_program(&img_view, "main")
+        .expect_err("unsupported host-identity op `image2d.png` must still be named-refused");
     let msg = format!("{err:?}");
     assert!(
-        msg.contains("AGE graphics host operation") && msg.contains("age.render2d.frame.v1"),
+        msg.contains("age.image2d.png.v1"),
         "named A2R boundary: {msg}"
     );
 }

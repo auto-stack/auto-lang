@@ -723,36 +723,21 @@ fn render_expr(e: &RExpr) -> String {
             format!("{}({})", func, args.join(", "))
         }
         RExpr::AgeHost(call) => {
-            let kinds: Vec<String> = call
-                .params
-                .iter()
-                .map(|kind| {
-                    if *kind == "f32" {
-                        "3".into()
-                    } else {
-                        "2".into()
-                    }
-                })
-                .collect();
-            let words: Vec<String> = call
+            let args: Vec<String> = call
                 .args
                 .iter()
                 .zip(&call.params)
-                .map(|(arg, kind)| {
-                    if *kind == "f32" {
-                        format!("(f32::to_bits({}) as u64)", render_val(arg))
-                    } else if *kind == "bool" {
-                        format!("(if {} {{ 1u64 }} else {{ 0u64 }})", render_val(arg))
-                    } else {
-                        format!("({} as u64)", render_val(arg))
-                    }
+                .map(|(arg, kind)| match *kind {
+                    "f32" => format!("a2x_age_arg_f32({})", render_val(arg)),
+                    "bool" => format!("a2x_age_arg_bool({})", render_val(arg)),
+                    "str" => format!("a2x_age_arg_str({})", render_val(arg)),
+                    _ => format!("a2x_age_arg_i32({})", render_val(arg)),
                 })
                 .collect();
             format!(
-                "a2x_age_host_call(\"{}\", &[{}], &[{}])",
+                "a2x_age_host_call(\"{}\", &[{}])",
                 call.symbol,
-                kinds.join(", "),
-                words.join(", ")
+                args.join(", ")
             )
         }
         RExpr::Trace { func } => format!("{}()", func),

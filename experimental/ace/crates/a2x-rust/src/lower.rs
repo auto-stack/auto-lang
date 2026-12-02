@@ -1460,6 +1460,7 @@ impl<'v, 'a> FnLowering<'v, 'a> {
                         ace_core::source::age_resources::AgeGfxParam::Scalar(VT::I32) => "i32",
                         ace_core::source::age_resources::AgeGfxParam::Scalar(VT::Bool) => "bool",
                         ace_core::source::age_resources::AgeGfxParam::Scalar(VT::F32) => "f32",
+                        ace_core::source::age_resources::AgeGfxParam::Scalar(VT::Str) => "str",
                         _ => {
                             return Err(A2xReject::unsupported_op(format!(
                                 "AGE host operation `{}` carries an unsupported parameter",
@@ -1468,7 +1469,40 @@ impl<'v, 'a> FnLowering<'v, 'a> {
                         }
                     };
                     params.push(kind);
-                    lowered.push(self.lower_expr(arg, out)?.0);
+                    let (expr, ty) = self.lower_expr(arg, out)?;
+                    let expr = if kind == "str" {
+                        match ty {
+                            Ty::StrOwned => {
+                                let bound = if matches!(expr, RExpr::Local(_)) {
+                                    expr
+                                } else {
+                                    let tmp = self.fresh_temp();
+                                    out.push(RStmt::Let {
+                                        name: tmp.clone(),
+                                        ty: Ty::StrOwned,
+                                        mutable: false,
+                                        init: expr,
+                                    });
+                                    RExpr::Local(tmp)
+                                };
+                                RExpr::AsStr {
+                                    val: Box::new(bound),
+                                    owned: true,
+                                }
+                            }
+                            Ty::Str => expr,
+                            other => {
+                                return Err(A2xReject::unsupported_expr(format!(
+                                    "`{}` expects a text argument, got `{}`",
+                                    op.callee,
+                                    other.as_str()
+                                )))
+                            }
+                        }
+                    } else {
+                        expr
+                    };
+                    lowered.push(expr);
                 }
                 let call = RExpr::AgeHost(Box::new(AgeHostCall {
                     symbol: op.symbol.to_string(),
@@ -1562,6 +1596,18 @@ impl<'v, 'a> FnLowering<'v, 'a> {
                     }
                 }
             }
+            if op.lane == ace_core::source::age_resources::AgeGfxLane::HostIdentity {
+                let port = match op.result {
+                    ace_core::source::age_resources::AgeGfxResult::Port(port) => port,
+                    ace_core::source::age_resources::AgeGfxResult::Scalar(_) => {
+                        return Err(A2xReject::unsupported_op(format!(
+                            "host-identity operation `{}` has a scalar result",
+                            op.callee
+                        )))
+                    }
+                };
+                return self.lower_age_host_identity(op.symbol, op.callee, port, eval_args, out);
+            }
             if op.lane != ace_core::source::age_resources::AgeGfxLane::ValueCtor {
                 return Err(A2xReject::unsupported_op(format!(
                     "AGE host operation `{}` needs the host-table lane, which this slice does \
@@ -1639,7 +1685,18 @@ impl<'v, 'a> FnLowering<'v, 'a> {
         eval_args: &[hir::ExprId],
         out: &mut Vec<RStmt>,
     ) -> Result<(RExpr, Ty), A2xReject> {
-        let func = match op.symbol {
+        self.lower_age_host_identity(op.symbol, op.callee, op.result_port, eval_args, out)
+    }
+
+    fn lower_age_host_identity(
+        &mut self,
+        symbol: &str,
+        callee: &str,
+        result_port: &str,
+        eval_args: &[hir::ExprId],
+        out: &mut Vec<RStmt>,
+    ) -> Result<(RExpr, Ty), A2xReject> {
+        let func = match symbol {
             "age.model3d.glb.v1" => "a2r_age_model3d_glb",
             "age.map2d.load.v1" => "a2r_age_map2d_load",
             "age.scene3d.load.v1" => "a2r_age_scene3d_load",
@@ -1652,26 +1709,38 @@ impl<'v, 'a> FnLowering<'v, 'a> {
         let path = eval_args
             .first()
             .copied()
-            .ok_or_else(|| A2xReject::unsupported_expr(format!("`{}` takes a path", op.callee)))?;
+            .ok_or_else(|| A2xReject::unsupported_expr(format!("`{callee}` takes a path")))?;
         let (path, ty) = self.lower_expr(path, out)?;
         let path = match ty {
-            Ty::StrOwned => RExpr::AsStr {
-                val: Box::new(path),
-                owned: true,
-            },
+            Ty::StrOwned => {
+                let bound = if matches!(path, RExpr::Local(_)) {
+                    path
+                } else {
+                    let tmp = self.fresh_temp();
+                    out.push(RStmt::Let {
+                        name: tmp.clone(),
+                        ty: Ty::StrOwned,
+                        mutable: false,
+                        init: path,
+                    });
+                    RExpr::Local(tmp)
+                };
+                RExpr::AsStr {
+                    val: Box::new(bound),
+                    owned: true,
+                }
+            }
             Ty::Str => path,
             other => {
                 return Err(A2xReject::unsupported_expr(format!(
-                    "`{}` takes a text path, got `{}`",
-                    op.callee,
+                    "`{callee}` takes a text path, got `{}`",
                     other.as_str()
                 )))
             }
         };
-        let index = self.port_record_index(op.result_port).ok_or_else(|| {
+        let index = self.port_record_index(result_port).ok_or_else(|| {
             A2xReject::unsupported_expr(format!(
-                "AGE port `{}` has no checked nominal record",
-                op.result_port
+                "AGE port `{result_port}` has no checked nominal record"
             ))
         })?;
         Ok((
