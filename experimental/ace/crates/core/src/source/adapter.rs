@@ -195,6 +195,55 @@ pub fn compile_language_source(
     compile_language_source_with(src, module_path, capabilities, |_| Ok(()))
 }
 
+/// The function name of a script entry that coexists with a declared
+/// `fn main` on the Auto language face (PLAN-1182). The double underscore
+/// puts it in the reserved namespace the nested-item mangling already uses.
+pub const SCRIPT_ENTRY_NAME: &str = "__script__";
+/// The def id of [`SCRIPT_ENTRY_NAME`] under the ordinary `d_<name>` rule.
+pub const SCRIPT_ENTRY_DEF_ID: &str = "d___script__";
+
+/// The entry def id of an ordinary Auto module, selected by entry ROLE
+/// (PLAN-1182): the statement sequence's own entry when it coexists with a
+/// declared `fn main`, otherwise the conventional `main`. A consumer of
+/// ordinary Auto source asks here instead of spelling `d_main`.
+pub fn auto_language_entry_def_id(checked: &crate::verify::CheckedModule) -> &'static str {
+    let coexists = checked
+        .bundle()
+        .modules
+        .iter()
+        .any(|m| m.defs.iter().any(|d| d.id_text == SCRIPT_ENTRY_DEF_ID));
+    if coexists {
+        SCRIPT_ENTRY_DEF_ID
+    } else {
+        "d_main"
+    }
+}
+
+/// PLAN-1182 (T-01): on the Auto face a declared `fn main` and a top-level
+/// statement sequence may coexist. The statement sequence is the entry and
+/// the declared `main` is an ordinary function that keeps its name,
+/// signature and span; only the script entry takes the reserved name, so
+/// the two get distinct def ids. A module without a declared `main` is
+/// untouched.
+fn separate_script_entry(program: &mut super::ast::Program) {
+    let declared_main = program.items.iter().any(|item| {
+        matches!(item, super::ast::Item::Fn(f)
+            if !f.script
+                && f.receiver == super::ast::Receiver::Free
+                && f.name.name == "main")
+    });
+    if !declared_main {
+        return;
+    }
+    for item in &mut program.items {
+        if let super::ast::Item::Fn(f) = item {
+            if f.script && f.name.name == "main" {
+                f.name.name = SCRIPT_ENTRY_NAME.to_string();
+            }
+        }
+    }
+}
+
 /// Instantiate an ordinary source program after projection and signature
 /// completion, before binding and HIR verification. AV supplies the shared
 /// source-query pass here because source-query already depends on this crate.
@@ -369,6 +418,9 @@ fn compile_grafted(
     // hit the source compiles byte-identically (zero graft, zero drift).
     let profile = SourceProfile::Auto;
     let mut program = program;
+    // PLAN-1182 (T-01): a declared `fn main` and the top-level statement
+    // sequence are two entry forms in one module; on this face they coexist.
+    separate_script_entry(&mut program);
     // PLAN-1131: the legacy import lines are already blanked by the
     // caller; the imported text names are bound by forwarders below.
     let mut grafted = graft_stdlib_integer_parse(

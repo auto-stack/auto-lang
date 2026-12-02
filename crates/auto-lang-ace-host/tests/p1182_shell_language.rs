@@ -1,0 +1,159 @@
+//! PLAN-1182 (T-01): a declared `fn main` and a top-level statement sequence
+//! in one Auto source module.
+//!
+//! Shell scripts exit early with `return`, which the script form does not
+//! allow at its top level, so they declare `fn main() { … }` and call it:
+//! `fn main() { … }\n\nmain()`. The entry matrix (PLAN-862) refuses the two
+//! entry forms together by name; on the Auto language face they now coexist:
+//! the statement sequence is the entry and the declared `main` is an
+//! ordinary function that keeps its name, signature and span.
+//!
+//! Pinned through the public lane the shell host uses (`run_shell_script`),
+//! so the lane's own entry selection is under test:
+//!   * the idiom runs; statements before and after the declaration run in
+//!     source order, the call site included;
+//!   * a declared `main` with parameters and a result is an ordinary
+//!     function; `return` inside it returns to the caller;
+//!   * a module with only the declaration still enters `main`;
+//!   * diagnostics speak the user's own names — the script entry's reserved
+//!     name never shows up in one.
+
+#![cfg(windows)]
+
+use auto_lang_ace_host::shell_bridge::{run_shell_script, ShellHost, ShellHostError, ShellRun};
+use auto_lang_core::{AceOutcome, AceRequest, AceRunReport};
+
+/// A host that answers nothing: these scripts make no host call, so any
+/// call reaching it is a failure of the test's own premise.
+struct NoHost;
+
+impl ShellHost for NoHost {
+    fn run(&mut self, cmd: &str) -> Result<ShellRun, ShellHostError> {
+        panic!("no host call expected, got `{cmd}`")
+    }
+
+    fn last_status(&mut self) -> i32 {
+        panic!("no host call expected")
+    }
+
+    fn export(&mut self, key: &str, value: &str) -> Result<(), ShellHostError> {
+        panic!("no host call expected, got `export {key}={value}`")
+    }
+}
+
+fn run(source: &str) -> AceRunReport {
+    let request = AceRequest {
+        source,
+        entry_def_id: "d_main",
+        capabilities: &[],
+        grants: &[],
+        provider: None,
+        wall: None,
+        cancel: None,
+        console: true,
+        args: &[],
+        input: None,
+    };
+    run_shell_script(&request, &mut NoHost)
+}
+
+fn success_stdout(report: &AceRunReport) -> String {
+    assert!(
+        matches!(report.outcome, AceOutcome::Success { .. }),
+        "expected success, got {:?}",
+        report.outcome
+    );
+    String::from_utf8_lossy(&report.console.as_ref().expect("console report").stdout).into_owned()
+}
+
+fn diagnostic(report: &AceRunReport) -> (String, String) {
+    match &report.outcome {
+        AceOutcome::Diagnostic {
+            stage,
+            code,
+            message,
+            ..
+        } => (format!("{stage}/{code}"), message.clone()),
+        other => panic!("expected a diagnostic, got {other:?}"),
+    }
+}
+
+/// The idiom itself: the statement sequence enters and calls the declared
+/// function.
+#[test]
+fn p1182_declared_main_and_top_level_statements_coexist() {
+    let report = run("fn main() {\n    print(\"in main\")\n}\nmain()\nprint(\"after\")");
+    assert_eq!(success_stdout(&report), "in main\nafter\n");
+}
+
+/// Statements between the declarations and the call, and after the call, run
+/// in source order: the declaration is hoisted, the call runs where it is
+/// written. (Declarations lead the module — a function written after the
+/// first top-level statement is a nested item under the PLAN-1081 rule and
+/// needs its annotations; that is not this case.)
+#[test]
+fn p1182_statements_around_the_call_run_in_source_order() {
+    let report = run(concat!(
+        "fn main() {\n    print(\"in main\")\n}\n",
+        "fn twice(n int) int {\n    return n + n\n}\n",
+        "print(\"first\")\n",
+        "print(twice(21))\n",
+        "main()\n",
+        "var late = 2\n",
+        "print(\"last \" + late.str())\n",
+    ));
+    assert_eq!(success_stdout(&report), "first\n42\nin main\nlast 2\n");
+}
+
+/// A declared `main` with parameters and a result is an ordinary function.
+#[test]
+fn p1182_declared_main_keeps_its_signature_as_an_ordinary_function() {
+    let report = run("fn main(n int) int {\n    return n * 2\n}\nprint(main(21))");
+    assert_eq!(success_stdout(&report), "42\n");
+}
+
+/// `return` inside the declared `main` returns to its caller, and the
+/// statement sequence goes on.
+#[test]
+fn p1182_return_in_declared_main_returns_to_the_script() {
+    let report = run(concat!(
+        "fn main(stop bool) {\n",
+        "    if stop { return }\n",
+        "    print(\"not stopped\")\n",
+        "}\n",
+        "main(true)\n",
+        "main(false)\n",
+        "print(\"after\")\n",
+    ));
+    assert_eq!(success_stdout(&report), "not stopped\nafter\n");
+}
+
+/// With the declaration only (no top-level statement), `main` is still the
+/// entry — the pre-existing form is unchanged.
+#[test]
+fn p1182_declaration_only_still_enters_main() {
+    let report = run("fn helper() {\n    print(\"h\")\n}\nfn main() {\n    print(\"only main\")\n    helper()\n}");
+    assert_eq!(success_stdout(&report), "only main\nh\n");
+}
+
+/// A diagnostic inside the declared `main` names the user's function and
+/// the user's own names; the script entry's reserved name stays internal.
+#[test]
+fn p1182_diagnostics_keep_the_users_names() {
+    let report = run("fn main() {\n    print(nope)\n}\nmain()");
+    let (where_, message) = diagnostic(&report);
+    assert!(where_.ends_with("/source.undefined"), "{where_}: {message}");
+    assert!(message.contains("nope"), "{message}");
+    assert!(
+        !message.contains("__script__"),
+        "the reserved entry name must not reach a diagnostic: {message}"
+    );
+}
+
+/// Two declared `fn main` (neither the script) is still a duplicate.
+#[test]
+fn p1182_two_declared_main_are_still_a_duplicate() {
+    let report = run("fn main() {\n    print(\"a\")\n}\nfn main() {\n    print(\"b\")\n}");
+    let (where_, message) = diagnostic(&report);
+    assert!(where_.ends_with("/source.duplicate"), "{where_}: {message}");
+}

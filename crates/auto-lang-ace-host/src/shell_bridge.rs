@@ -235,7 +235,11 @@ fn front_end(source: String, caps: Vec<String>) -> Compiled {
         Ok(checked) => checked,
         Err(diags) => return Compiled::Source(diags),
     };
-    let mir = match ace_lowering::lower_checked_auto_language(&checked.checked, "d_main", 0) {
+    // PLAN-1182 (T-01): the entry is selected by role. A script that
+    // declares `fn main` and calls it has two entry forms; the statement
+    // sequence is the one this lane runs.
+    let entry = ace_core::source::adapter::auto_language_entry_def_id(&checked.checked);
+    let mir = match ace_lowering::lower_checked_auto_language(&checked.checked, entry, 0) {
         Ok(mir) => mir,
         Err(e) => {
             return Compiled::Lower {
@@ -324,7 +328,7 @@ pub fn run_shell_script(request: &AceRequest<'_>, host: &mut dyn ShellHost) -> A
     if request.entry_def_id != "d_main" {
         return crate::denied_report(
             "ace.entry/unsupported",
-            "the shell script lane runs the script's implicit entry `d_main`",
+            "the shell script lane runs the script's own entry (requested as `d_main`)",
         );
     }
     if !request.capabilities.is_empty() {
