@@ -405,3 +405,34 @@ G02 main、G03 2d 与 3d 各 3 个（main/v-hidden/v-parent）、G04 2d/3d edito
 混合 Showcase（需 A2R 混合区域宿主）、MAP/ASSET/PBR/CLIP（需 A2R graphics service 车道）。
 对应 `D-1103-01/02/03`，owner 与关闭条件见债务表。本交付是 `IF-AGE-GFX-A2R/Gallery-Static`，
 **不得读作完整 `IF-AGE-GFX-A2R/Gallery`**。
+
+## 18. Gallery 动态 A2R：generated-world 车道（PLAN-1103，G05/2d 已验）
+
+A2R 动态 Gallery 的输入是 behavior assembly 产出的**组合源**（scene transport + API provider +
+作者 world + entry），不是裸 `world.at`——裸文件在 `bind_generated_world_with_locals` 处以
+`source.generated-tables: missing managed table _ag_dimensions` 具名拒。组合源经同一 binder/
+`resolve_auto_package`/`typecheck_with`/`verify_auto_language` 后，由 `ace-a2x-rust` 的
+`lower_language_program` 生成 Rust cdylib；模块表/全局成为每实例 static，包 init 链成为
+`a2r.world.main.v1`。`a2r.world/1` 收据绑定组合源 SHA-256 与模块 SHA-256；冷加载逐字节复核。
+
+**帧面**：AC `ac.generated-world/1` 的每个 `Frame`（call / call.int / call.float / read.N /
+scalar / transaction）对应一个 `a2r.world.<name>.v1` 导出；参数按 `HostArg` 的 i32 字传递
+（float 走 IEEE bits），有结果帧返回 i64（int/f32 bits/bool），无结果帧返回 i32 状态。
+`app_start`/`app_update`/`_ag_*`/公开 `ag_local`/`ag_visible`/`ag_world` 均由同一生成器按
+lowered 函数签名发射。
+
+**宿主**：`Execution::GenWorld::{Ac,A2r}`；`autographics-authoring --a2r-play-build <dir>` /
+`--a2r-play-load <dir>` 选择 A2R（等价 `AUTO_UI_PLAY_A2R=1` + AC Play 参数），Play 队列、Tick、
+输入、GPU 发布、pause/step/stop 与 AC 共用；报告 `behavior_backend=a2r`。
+
+**已验范围（G05/2d 三个发布变体）**：`segment`、`sweep`、`segment-changed`。
+`segment` 以 A2R 世界完成 120 tick（13 credits/tick）、起点 `hit=1 node=2 t=1 px=-20 nx=-1`、
+marker `(-90,60)`、point `(-170,95)`、door/marker 可见、全程 120 tick 独立 f32 oracle、
+垂直输入 miss、GPU marker center `(310,130)`、门 green 6/point cyan 0；`sweep` 停于 `-25.02`、
+23 credits/tick、无穿透、away `-140`、overlap 阻塞、GPU runner/target 可见；`segment-changed`
+`reach=10` marker `-105`、door 隐藏、GPU marker `294` 与 segment `310` 的 15px 差异。生命周期
+（render-only settle、单 Step、pause、20 fresh、冷模块副本、坏源拒绝/恢复）同源通过。
+逐项 oracle 见 PLAN-1103 §9；三个变体的原 receipt 39 条 `g05/2d` oracle 已按上述观测覆盖。
+
+**具名未交**：G05/3d、G06–G12 的 30 个动态变体（需各自 API 的 frames/tables 与 GPU/音频行为）、
+混合 Showcase、MAP/ASSET/PBR/CLIP。`D-1103-01..03` 保持 OPEN，本条目不是完整动态 Gallery 交付。
