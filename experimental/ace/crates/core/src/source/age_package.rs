@@ -881,6 +881,8 @@ pub struct PackageEventChecked {
     pub list_fields: Vec<bool>,
     pub absent_handlers: Vec<(String, String)>,
     pub hir_profile: crate::source::SourceProfile,
+    /// PLAN-1191 F5: selected root component identity and source location.
+    pub root_component: crate::source::age_component::RootComponentLocation,
     /// Package graph identity (entry + every bound module).
     pub input_hash: String,
 }
@@ -1931,6 +1933,7 @@ pub fn compile_age_package_event_program_with_node(
         list_fields: derived.list_fields,
         absent_handlers: derived.absent_handlers,
         hir_profile: profile,
+        root_component: derived.root_component,
         input_hash,
     })
 }

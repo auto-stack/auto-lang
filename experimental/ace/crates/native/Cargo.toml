@@ -99,6 +99,10 @@ name = "acmod_plan1189_topdown_png"
 path = "tests/acmod_plan1189_topdown_png.rs"
 
 [[test]]
+name = "acmod_plan1191_root_receipt"
+path = "tests/acmod_plan1191_root_receipt.rs"
+
+[[test]]
 name = "conformance"
 path = "tests/conformance.rs"
 
