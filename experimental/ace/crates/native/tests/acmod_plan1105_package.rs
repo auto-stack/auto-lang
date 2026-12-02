@@ -526,6 +526,63 @@ fn p1105pkg_an_ambiguous_entry_module_is_a_named_refusal() {
     );
 }
 
+/// A root name is resolved within the entry module, so a local component may
+/// share a name with an import from another module without the selector
+/// becoming ambiguous: the entry's own `Game` is picked, and the imported
+/// `Player` stays the import.
+#[test]
+fn p1105pkg_a_root_name_may_collide_with_an_import_name() {
+    let scratch = Scratch::new("collide");
+    let main = "use player: Player
+
+node Player {
+    model {
+        m int = 0
+    }
+}
+
+node Game {
+    model {
+        taken int = 0
+    }
+    msg {
+        Trigger(int)
+    }
+    on {
+        .Trigger(pr) -> {
+            if pr == 0 {
+                .taken = .taken + 1
+            }
+        }
+    }
+}
+";
+    let player = "node Player {
+    model {
+        n int = 0
+    }
+}
+";
+    let units = vec![unit("main", main), unit("player", player)];
+    let product = build(&scratch, &units, Some("Game")).expect("the root resolves");
+    assert_eq!(
+        product
+            .cells
+            .iter()
+            .map(|c| c.name.as_str())
+            .collect::<Vec<_>>(),
+        ["taken"],
+        "the entry's own Game is the root, not the imported Player"
+    );
+    assert!(
+        product
+            .entries
+            .iter()
+            .any(|e| e.msg.as_deref() == Some("Trigger")),
+        "the root's handler is present"
+    );
+}
+
 /// The selected root is reported honestly: naming `Platform` builds (it is a
 /// real component) but serves the deck row, not the round — no cells, no
 /// handler. This pins that `entry_node` selects, it does not validate intent.
