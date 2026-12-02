@@ -124,7 +124,9 @@ stage: review | review_scope: final | reviewer_identity: 实施会话内独立�
 - Cargo.lock SHA-256 06a8793db753a998bf285754eab1e550177cf2b5716cf02e3d392b5f67a65983，构建前后相同。构建日志 SHA-256 0d468858adcb02feab302e2bfd33671ac9030afb0a9f5422f0907f99660f9624，产物 auto-scape.exe SHA-256 4f6702242c2b2aef3e80df5f73851f4666a780d05e0a55e1f049d8944cb3427b。
 - 首次同命令带继承的 sccache，1191.22 s 后在 auto-lang-core 的 HIR lowering 触发 rustc 内部错误（attempt to steal from stolen value，Cargo 101）。首次日志 SHA-256 f94f668ba2e4d9d361bdf249cab3c8260414fd7827e9b5d3a5090902d5c8173c。仅在重试进程清空 RUSTC_WRAPPER，复用本次检出已经完成的编译，源码、锁文件和 Rust 版本未动。
 - 本次无新增用例。复用同一冻结源码的 38 项原生用例及真窗证据。此次未重跑 UI 或 AutoLang 固定组，AutoLang 合入范围为规范及路线文档。
-- archive checkpoint: docs/plans/archive/1138-autoscape-independent-app-migration.md，交付已验证，安全清理待执行。
+- archive checkpoint: d3b38d2db7dd855921bd8ddbddce8905d24f72cc，交付已验证。
+- worktrees cleaned: 五个工作树逐一通过重解析点扫描，由 git worktree remove 移除，并复核 Git 注册和组目录均已移除。组内计 45,531 个文件、27,665,003,662 字节。AutoLang 已合入的临时分支已删除。AutoScape 本地 codex/plan-1138-dev 保留 184e303，AutoUI 本地 plan-1138-dev 保留 69c169c3，作为晚于复审的构建修复引用。
+- artifact cleanup pending: D:/autostack/plan-artifacts/plan-1138/ 通过路径、进程及重解析点检查，计 91,500 个文件、22,596,023,731 字节。执行环境以 blocked by policy 拒绝了限定至该目录的递归删除，也拒绝了带清单校验的逐文件及空目录清理。PLAN-1138 的材料范围由 AutoLang 维护者接续，关闭条件为在允许清理的环境删除该目录、确认路径不存在并刷新登记。T-08 保留待清理状态。
 
 ## 10. 交付边界
 
