@@ -728,14 +728,15 @@ impl<'a, 'v> CollLower<'a, 'v> {
             OwnedKind::Str => "a2x_str_free".into(),
             OwnedKind::List => "a2x_coll_list_free".into(),
             OwnedKind::Deep(tid) => {
-                let name = if let Some(r) = self.view.record(tid.0) {
-                    rust_record_name(&r.name)
+                if let Some(r) = self.view.record(tid.0) {
+                    format!("a2x_coll_free_{}", rust_record_name(&r.name))
                 } else if let Some(v) = self.view.variant(tid.0) {
-                    rust_variant_name(&v.name)
+                    format!("a2x_coll_free_{}", rust_variant_name(&v.name))
+                } else if self.view.is_dyn_or_object(tid.0) {
+                    "a2x_coll_dyn_free".into()
                 } else {
-                    format!("T{}", tid.0)
-                };
-                format!("a2x_coll_free_{}", name)
+                    format!("a2x_coll_free_T{}", tid.0)
+                }
             }
         }
     }
@@ -830,6 +831,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
         match ty {
             Ty::StrOwned => Some(OwnedKind::Str),
             Ty::List(_) => Some(OwnedKind::List),
+            Ty::Object(id) => Some(OwnedKind::Deep(hir::TypeId(id))),
             Ty::Record(id) => {
                 let rec = self.view.record(id)?;
                 rec.resource
@@ -3850,6 +3852,19 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 let v = self.expr(value, out)?;
                 let vty = root_ty_of(self, value)?;
                 let v = pack_to_dyn(self.view, v, vty);
+                let v = if matches!(vty, Ty::Dyn | Ty::Object(_))
+                    && matches!(v, RExpr::Local(_))
+                {
+                    self.wrap(
+                        id,
+                        RExpr::Call {
+                            func: "a2x_dyn_share".into(),
+                            args: vec![RExpr::Ref { inner: Box::new(v) }],
+                        },
+                    )
+                } else {
+                    v
+                };
                 out.push(RStmt::EvalExpr {
                     expr: self.wrap(
                         id,
