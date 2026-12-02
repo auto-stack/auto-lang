@@ -1086,6 +1086,7 @@ const DEFAULT_BUDGET: i64 = 16_777_216;
 
 struct CollState {
     work_remaining: i64,
+    budget_limit: i64,
     cancelled: bool,
     fault_alloc: i64,
     alloc_count: i64,
@@ -1099,6 +1100,7 @@ struct CollState {
 thread_local! {
     static COLL: RefCell<CollState> = RefCell::new(CollState {
         work_remaining: 0,
+        budget_limit: 0,
         cancelled: false,
         fault_alloc: -1,
         alloc_count: -1,
@@ -1120,10 +1122,11 @@ fn coll_state() {
     coll_with(|s| {
         if s.alloc_count < 0 {
             s.alloc_count = 0;
-            s.work_remaining = std::env::var("A2X_RT_BUDGET")
+            s.budget_limit = std::env::var("A2X_RT_BUDGET")
                 .ok()
                 .and_then(|v| v.parse::<i64>().ok())
                 .unwrap_or(DEFAULT_BUDGET);
+            s.work_remaining = s.budget_limit;
             s.cancelled = std::env::var("A2X_RT_CANCEL").ok().as_deref() == Some("1");
             s.fault_alloc = std::env::var("A2X_RT_FAULT_ALLOC")
                 .ok()
@@ -1131,6 +1134,16 @@ fn coll_state() {
                 .unwrap_or(0);
             s.events = std::env::var("A2X_RT_EVENTS").ok().as_deref() == Some("1");
         }
+    });
+}
+
+/// Restart the per-callback work budget. The A2R host calls this at the
+/// `_ag_tick` frame boundary; the AC VM bills each callback independently,
+/// so a long walk must not exhaust a single Run-lifetime pool.
+pub fn a2x_coll_reset_budget() {
+    coll_state();
+    coll_with(|s| {
+        s.work_remaining = s.budget_limit;
     });
 }
 
