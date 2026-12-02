@@ -376,7 +376,7 @@ provider：worker 请求携带声明性 `foreign: {kind, provider}`，从
 `IF-AV-PARITY-FOREIGN` 绑定普通 Auto 源、`avworker/1`、`av.closures/1`、MIR lowering 9、
 已注册 provider（f0_text/parity1093_c）与逐检查真实结果。canonical 语料与迁移行见
 [FFI 作者文件](../../../crates/auto-lang/test/cases/language/19_ffi/imports-callbacks.case.ad)、
-[PLAN-1093](../../plans/1093-av-parity-foreign-language-surface.md)。
+[PLAN-1093](../../plans/archive/1093-av-parity-foreign-language-surface.md)。
 
 ## PLAN-1125 增量（AVP-15a，C provider 的入库来源与闭包身份）
 
