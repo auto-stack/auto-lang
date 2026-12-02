@@ -122,7 +122,7 @@ G04 2d/3d editor-projects 共 14 变体；证据见 §9。
 
 - [x] **T-01｜work｜冻结输入和验收行（AC-01）**。核 §5 依赖、§6 命名入口和原分母，记录实际消费版本与运行方式。[✅ 2026-12-02：age-examples `ae5a3682` 的 G01–G04 14 静态变体、scene/closure 哈希与 `autographics-authoring --a2r-modules/--a2r-load` 入口见 §9；动态/Showcase/cap 行定位到 T-02 剩余面]
 - [▶] **T-02｜work｜接通正式入口（AC-02）**。在 §2 所列项目复用现有宿主、资源与执行链，必要的共享改动归实际 provider，保独立预期和错误语义。[2026-12-02：静态 Gallery A2R 宿主已交；33 个动态变体全部以 A2R Play 实跑；余逐变体 626 oracle 重放、Showcase、四 cap（D-1103-05/02/03）]
-- [▶] **T-03｜work｜跑实际行为与负控（AC-02）**。执行 §6 原入口和适用固定组，冻结目标、产物、原行为、失败与恢复证据。[2026-12-02：14/14 静态变体 A2R/AV 运行 exit 0，13/14 窗口 PNG 相等、14/14 two/three 捕获相等；stale/tampered/missing/wrong-product 负控见 §9；动态 33/33 变体 A2R Play 实跑；G05–G10 共 25/33 变体进入逐条重放（G10 余 fourclips/callback D-1103-06）；G11/G12 各四变体被首次事件交付阻塞（D-1103-07）；Showcase/cap 未运行]
+- [▶] **T-03｜work｜跑实际行为与负控（AC-02）**。执行 §6 原入口和适用固定组，冻结目标、产物、原行为、失败与恢复证据。[2026-12-02：14/14 静态变体 A2R/AV 运行 exit 0，13/14 窗口 PNG 相等、14/14 two/three 捕获相等；stale/tampered/missing/wrong-product 负控见 §9；动态 33/33 变体 A2R Play 实跑；G05–G11 共 29/33 变体完成逐条重放（G10 余 fourclips/callback D-1103-06）；G12 四变体 walk/核心音频通过但完整 receipt oracle 待补；Showcase/cap 未运行]
 - [▶] **T-04｜review｜独立复审（AC-03）**。逐行核原分母、身份、运行路径与负控，发现问题复验后再签。[2026-12-02：阶段复审 pass（静态相位）；fresh 子代理因账户配额未完成，记录同会话分阶段复核限制；完整 AC-03 待 T-02/T-03 剩余面]
 - [ ] **T-05｜merge｜正式交付（AC-04）**。合入、沉淀、发布具名收据，归档及清理。[2026-12-02：仅相位落主，未归档]
 
@@ -420,6 +420,25 @@ code_commit: auto-ui `6692aa4c`（测试）/ auto-lang 本记录 | task_ids: T-0
 - **证据**：`plan-artifacts/plan-1103/g12-a2r-blocker.log` SHA256 `e82e7946…`（ignored 测试
   以 `--ignored` 重放的失败日志）；测试源 SHA256 `e467aa97…`。
 - **D-1103-05 余量**：25/33；G11+G12 共 8 个变体被 D-1103-07 阻塞，待事件宿主修复后重放。
+
+2026-12-02 stage: work | plan_id: PLAN-1103 | plan_revision: r2 | outcome: fixed（D-1103-07 事件/预算宿主） |
+code_commit: auto-lang `6640d0b9a5`（a2x-rust）/ auto-ui `3d64e249`（driver+tests） | task_ids: T-03。
+
+- **根因**：A2R 的 collections 工作预算（`DEFAULT_BUDGET=2^24`）只在首次调用时初始化，
+  整个 Run 共享一个池；G11 walk 到 ~108 tick 时 `a2x_coll_charge_call` 耗尽返回
+  `AutoTrap::Budget`，`_ag_tick` 即 -1。AC VM 是每 callback 独立计费。
+- **修复**：`a2x_coll_reset_budget()` 在 `a2r.world._ag_tick.v1` 入口重置
+  `work_remaining=budget_limit`（`A2X_RT_BUDGET` 仍可覆盖；cancel/fault/alloc 计数保留）；
+  `CollState` 新增 `budget_limit`。
+- **验证**：G11 2d battery **1 passed（59 oracle 全量）100.73s**；3d **6/6（28 oracle）
+  129.15s**，两条 walk 不再 fault；G12 audio 核心 cue/PCM + hud walk **2/2 37.18s**，
+  HUD 首次 collection 也通过。
+- **收口**：D-1103-07 **CLOSED**（事件交付/预算宿主）。G12 的完整 8 audio + 12 hud
+  receipt oracle 尚未逐条移植，仍归 D-1103-05。
+- **证据**：`plan-artifacts/plan-1103/g11-2d-a2r-fixed.log`/`g11-3d-a2r-fixed.log`/
+  `g12-a2r-fixed.log` SHA256 `cea21d05…`/`9c73563c…`/`81139b43…`。
+- **D-1103-05 余量**：29/33（G05–G11 完成）；G12 四变体已完成 walk/核心音频，余完整
+  receipt oracle；G10 D-1103-06 仍 OPEN。
 
 2026-12-02 stage: review | review_scope: phase（静态 Gallery） | reviewer_identity: 同会话分阶段复核
 （fresh 子代理启动后因账户 5 小时配额中断，未产出判定，如实记录为独立性与配额限制） |

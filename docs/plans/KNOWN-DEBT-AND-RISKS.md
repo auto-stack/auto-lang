@@ -7414,8 +7414,8 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   G08 四变体的 22 条、G09 四变体的 18 条、G10 textures 9 条与 animation 7/8 条已按 A2R
   观测重放（G05/3d 38 条中 wrong-kind getter 与 11 点 trace 逐点清单为具名精度缺口；
   overlap token t0/normal 已闭；G10 余 fourclips/callback 见 D-1103-06）。
-  G11/G12 共 8 个变体被首次 trigger/collection 事件交付阻塞（D-1103-07）：G11 2d ignored、
-  3d 4/6；G12 audio/hud 均可启动渲染但 walk 首次事件即 `_ag_tick` 失败，两组测试 ignored。
+  G11 四变体已完整重放（2d 59 条、3d 28 条）；G12 audio/hud 的 walk 与核心 cue/PCM 已通过，
+  但完整 8 audio + 12 hud receipt oracle 尚未逐条移植。G10 fourclips/callback 仍见 D-1103-06。
 - **owner**：PLAN-1103 T-03（逐变体 oracle 重放与负控）。
 - **关闭条件**：33 个动态变体的原 receipt oracle 逐条以 A2R 观测重放（含 HUD/音频/触发/相机），
   `IF-AGE-GFX-A2R/Gallery` 才可签完整分母。
@@ -7430,7 +7430,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **关闭条件**：A2R 控制世界不再 fault 45 并重放 four-clips 独立 f64 参考；A2R 提供等价的
   callback 预算指标（或 receipt 明确该指标为 AC-only 并调整口径），两项均有实际断言。
 
-## D-1103-07 — G11 trigger/collection 事件路径在 A2R 首次交付时失败（OPEN，2026-12-02 PLAN-1103 T-03）
+## D-1103-07（已闭） — G11/G12 trigger/collection 事件路径在 A2R 首次交付时失败（CLOSED，2026-12-02 PLAN-1103 T-03）
 
 - **现象**：G11 2d battery 在 walk 中 `_ag_tick` 返回 -1（首次 event/collection 路径）；
   G11 3d 的 main/alt walk 在约 tick 108 触发事件时 fault，后续 `resume requires idle Paused`；
@@ -7439,8 +7439,10 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   G12 audio/hud 四变体同样在首次 collection 事件时 `_ag_tick` 返回 -1（audio main source
   42456729…、hud main `_ag_trg_b4`），因此 G11+G12 共 8 变体均被此缺口阻塞。
 - **owner**：PLAN-1103 T-03。
-- **关闭条件**：A2R 世界在 G11 2d/3d 与 G12 audio/hud 的 walk 中交付 enter/stay/exit 和
-  cue 事件且 `_ag_tick` 不再失败；对应 receipt oracle 全部重放，G11/G12 八变体计入完成。
+- **关闭记录（2026-12-02）**：根因是 collections 工作预算按 Run 生命周期共享而非每
+  callback 重置；`a2x_coll_reset_budget()` 在 `_ag_tick` 入口重置（auto-lang `6640d0b9a5`，
+  driver `3d64e249`）。G11 2d 59 条 / 3d 28 条全量通过；G12 audio 核心 cue/PCM 与 hud
+  walk 通过。事件交付缺口关闭；G12 完整 receipt oracle 的余量归 D-1103-05。
 
 ## D-1103-02 — 混合 Showcase 的 A2R 混合区域宿主（OPEN，2026-12-02 PLAN-1103 静态相位边界）
 
