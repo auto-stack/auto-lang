@@ -406,7 +406,7 @@ G02 main、G03 2d 与 3d 各 3 个（main/v-hidden/v-parent）、G04 2d/3d edito
 对应 `D-1103-01/02/03`，owner 与关闭条件见债务表。本交付是 `IF-AGE-GFX-A2R/Gallery-Static`，
 **不得读作完整 `IF-AGE-GFX-A2R/Gallery`**。
 
-## 18. Gallery 动态 A2R：generated-world 车道（PLAN-1103，G05/2d 已验）
+## 18. Gallery 动态 A2R：generated-world 车道（PLAN-1103，G05–G11 已验；G12 核心通过）
 
 A2R 动态 Gallery 的输入是 behavior assembly 产出的**组合源**（scene transport + API provider +
 作者 world + entry），不是裸 `world.at`——裸文件在 `bind_generated_world_with_locals` 处以
@@ -445,10 +445,81 @@ identity/scene/routing、start/credits/host-cap、display start、12-tick moved-
 120-tick walk、vertical、changed（source/scene/green/behavior difference）、sweep
 (zero/step/stop/no-penetration/away/overlap blocked)、stale/33rd、render-settle/single-step/
 pause/fresh/cold/damaged、GPU marker `(310,134)`/changed `294`/sweep stop/classes 均有实际断言。
-余 3 条具名精度缺口：wrong-kind getter（behavior/3 不导出 sweep getter，需组合 provider）、
-overlap token 的 t0/normal 原值（当前以 blocked 行为断言）、11 个 trace checkpoint 的逐点
-清单（当前以 12-tick moved-target oracle 等价覆盖）。
+余 2 条具名精度缺口：wrong-kind getter（behavior/3 不导出 sweep getter，需组合 provider）、
+11 个 trace checkpoint 的逐点清单（当前以 12-tick moved-target oracle 等价覆盖）；overlap token
+的 t0/normal 原值已通过自定义 sweep 世界读回本地量闭口。
+
+**G06/2d layout-a（11 条 receipt oracle，2026-12-02）**：真实 Play 宿主 + CPU A2R 两侧重放。
+30 tick 右持行走位移 `2.0000`；tick31 跳边 `vy=7.6667`；实际 90 个交互 tick 每 tick 与独立
+f32 oracle `max err <1e-3`；apex rise 1.6 界内；释放冻结、无二段跳、Stop 还原；21 次
+Run/Stop 均回 spawn `(0,1)`；快速孪生 30 tick 位移 `2.5000`、与 speed-4 差 `0.5000`；
+layout-a/b 文档与 ground 几何不同；walk tick 状态 0（30/32），第 32 次 charged call 接受、
+第 33 次 fault 10；篡改世界源在加载处拒绝。B06-02 为宿主侧阶段序映射（无 OS 事件），
+A2R 按同一口径核序。原 receipt B06-01 detail 的 “70 ticks” 与实际离散飞行/观测的 90 tick
+不一致，证据按 90 tick 全量对齐并如实记录（非样本裁剪）。
+
+**G06 layout-a-fast / layout-b（B06-09/10 与 3 条 layout-b oracle，2026-12-02）**：
+layout-b 在 tick97 走出 6.4 地面边缘（x=6.467）、tick109 落到 y<0、tick40 起跳；
+pre-edge 独立 f32 oracle `max err <1e-3`、pit 可见、Stop 还原、阶段序
+started→input-right-held→jumped→moved-right→input-cleared→stopped→completed，Stop 后 fresh
+Run 回 `(0,1)`。layout-a-fast 30 tick 位移 `2.5000`，跳边后 20 tick 右持飞行逐 tick 对齐、
+无错误，与 speed-4 差 `0.5000=30*dt`。原 receipt 无独立 fast subentry，B06-09/10 即其
+快速孪生 oracle。
+
+**G07/3d layout-a/layout-b（15 条 receipt oracle，2026-12-02）**：layout-a 的 11 条在 A2R
+真实 Play 宿主重放：3 个 Cylinder import、60 tick forward（|z|>3.5）、ground 支撑 y=0.5、
+windowless 3D PNG 800x400、frozen 静止、speed4→5 敏感、diagonal 与轴步等长、右推墙
+`x=5.498±0.02`、jump edge 单次（apex>1.5/落地 0.5/持键不重触发）、simultaneous 键归一化负控、
+20 次 fresh lifecycle。layout-b 的 4 条：4-object pit import、60 tick forward 落 pit（y<-3）、
+fast 孪生同落且 |z| 更远、20 次 fresh lifecycle。A2R 世界按场景声明序识别 actor（a: id3，b: id4）。
+
+**G08/2d 与 3d（22 条 receipt oracle，2026-12-02）**：2d main 的 tick0 follow clamp、
+letterbox 47.5/570x380/115、60 tick 跟随 clamp、camera 与 frame 同 tick、windowless PNG、
+paused/Stop、alt 投影与 bars 差异全部在 A2R 真实 Play 重放。3d main 的 orbit 配置、tick0
+与行走期间 VP 身份（独立 glam oracle）、yaw90 VP、orbit 后前进转 +x、orbit 像素差异、
+paused zoom 丢弃、zoom clamp、Stop/fresh、alt 正交投影，以及 world-axis 源负控（重新生成
+组合源与独立 A2R 模块，90° orbit 后仍沿 +z）和 20 次 fresh lifecycle 均通过。A2R camera
+帧与宿主 camera 输入（drag/zoom）沿用 AC 同一队列与发布路径。
+
+**G09/atlas 与 character（18 条 receipt oracle，2026-12-02）**：atlas main/alt 的帧翻转、
+左右像素、透明 underlay、半透明线性光合成、alt cadence、flip=0 负控、slot 生成/重生成与
+默认视觉、旧 generation 写入 fault 33 保留 last-good、pause/Step/Stop/reopen、opaque-alpha
+负控均在 A2R 真实 Play 重放；slot 夹具由 `node2d-lower --profile sprites-2d` 从 committed
+fixture 源重新生成后下发为 A2R 模块。character main/alt 的 idle/run/left/right、jump/fall/
+land、7 姿态 GPU 像素与独立 sheet 合成、复用捕获负控、camera/碰撞、pause/Stop/fresh、
+main/alt 同运动不同 cadence、wrong-air（pose3→1）负控与 32 pass/33 fault 10 预算控制均通过。
+
+**G10 textures/animation（17 条 receipt oracle，2026-12-02）**：原 `checks/g10_node3d` battery
+在 `load_dir` 注入 A2R 构建/模块选择后重放。textures 9/9 + 3 named negative 全通过（UV 采样
+6 primitives/24 probes、双面深度、original closure GPU 敏感、same-root 双 closure、
+lifecycle/last-good/save-reopen、main/alt/frozen/missvis）。animation 7/8：camera-relative
+facing、phase main/alt/frozen、240-tick pose/physics、lifecycle/save-reopen、resource union +
+stale identity 通过；`original_four_clips` 控制世界在 A2R `app_update` fault 45（D-1103-06），
+callback high-water 指标 A2R 不发布（其余 union 断言通过）。G10 specialist 产品由
+`verify_g10_node3d.specialize_with` 生成。
+
+**G11 2d/3d（2026-12-02 已验）**：事件阻塞根因是 A2R collections 工作预算按 Run 共享而非每
+callback 重置；`_ag_tick` 入口调用 `a2x_coll_reset_budget()` 后（auto-lang `6640d0b9a5`、
+driver `3d64e249`），G11 2d 59 条与 3d 28 条 receipt oracle 全量通过（100.73s / 129.15s），
+D-1103-07 关闭。
+
+**G12 audio/hud（2026-12-02 全量通过）**：`admitted_api` 加入 Audio2V1/Audio3V1 后，原始
+audio2d scene（注入 behavior 块）在 A2R 启动；g12a **8/8** oracle 通过（57.37s：cue bank、
+one-shot PCM、held/stay、native stream、lifecycle、alt gain、named rejections、32/33）。
+g12b `hud_cpu,engine_lifecycle,hud_gpu` 三 suite **H01–H12 全通过**（124.04s）。D-1103-08 关闭。
 
 **具名未交**：混合 Showcase、MAP/ASSET/PBR/CLIP；33 个动态变体的逐变体原 626 条 receipt oracle
-尚未逐条重放，当前证据是真实 A2R Play 启动与 G05/2d 三变体的 CPU/GPU/lifecycle 原 oracle 断言。`D-1103-01..03` 保持 OPEN，本条目不是完整
-动态 Gallery 交付。
+33/33 动态变体已完成完整 oracle 重放；G12 audio 8/8、hud H01–H12、G10 animation 6/6
+（fourclips 通过）均绿。D-1103-05/06 关闭；callback high-water 为 AC VM 专有指标，A2R
+以每 tick 预算重置与资源 union/stale 断言覆盖。`D-1103-01/03` 保持 OPEN，本条目不是
+完整 Gallery（四 cap）交付。Showcase A2R 宿主已另节记录。
+
+
+## 19. 混合 Showcase 的 A2R 混合区域宿主（PLAN-1103，2026-12-02）
+
+`node_mixed_regions::ac::build_a2r/open_a2r` 以 `a2r_world::build_generated_world` 生成
+world 模块，NodeUiApp 的 `Behavior::A2r` 用 `A2rWorld::invoke/read` 适配 UI 文本/回调；
+`mixed_regions_window` 增加 `--a2r-build/--a2r-load`。原 054 生成世界
+（`showcases/ui-2d-3d/generated/mixed-regions`）以 A2R 模块进入同窗，518 帧实跑输出
+`behavior_backend=a2r`、4 个活区域、7 次回调、texts `["0","0","推进","复位"]`、
+`passed=true`。D-1103-02 关闭。

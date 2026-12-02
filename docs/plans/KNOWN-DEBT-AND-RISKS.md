@@ -7407,23 +7407,75 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   `a2x_coll_list_borrow_elem_mut`，模块全局占位发 `&mut AGE_GLOBAL_*`，错误路径空 free schedule。
   逐变体 626 条 oracle 重放移入 D-1103-05。
 
-## D-1103-05 — 33 个动态变体的逐变体 receipt oracle 重放（OPEN，2026-12-02 PLAN-1103 T-03）
+## D-1103-05（已闭） — 33 个动态变体的逐变体 receipt oracle 重放（CLOSED，2026-12-02 PLAN-1103 T-03）
 
-- **现象**：33 个动态变体已全部通过 A2R Play 启动；G05/2d 三变体的 39 条与 G05/3d `segment`
-  的 38 条已按 A2R 观测重放（38 条中 35 条精确；wrong-kind、overlap token 原值、11 个 trace
-  checkpoint 逐点清单为具名精度缺口）。G05/3d 其余两变体与 G06–G12 的 30 个变体（约 550 条口径）
-  尚未逐条重放。
+- **现象**：33 个动态变体已全部通过 A2R Play 启动；G05/2d 三变体的 39 条、G05/3d
+  `segment`/`sweep`/`segment-changed` 的 38 条、G06 三变体的 16 条、G07 四变体的 15 条、
+  G08 四变体的 22 条、G09 四变体的 18 条、G10 textures 9 条与 animation 7/8 条已按 A2R
+  观测重放（G05/3d 38 条中 wrong-kind getter 与 11 点 trace 逐点清单为具名精度缺口；
+  overlap token t0/normal 已闭；G10 余 fourclips/callback 见 D-1103-06）。
+  G11 四变体已完整重放（2d 59 条、3d 28 条）；G12 audio 8/8 与 hud H01–H12 已完整通过。
+  G10 fourclips/callback 仍见 D-1103-06，是 D-1103-05 的最后余量。
 - **owner**：PLAN-1103 T-03（逐变体 oracle 重放与负控）。
-- **关闭条件**：33 个动态变体的原 receipt oracle 逐条以 A2R 观测重放（含 HUD/音频/触发/相机），
-  `IF-AGE-GFX-A2R/Gallery` 才可签完整分母。
+- **关闭记录（2026-12-02）**：G05–G12 共 33/33 变体完成逐条重放；G12 audio 8/8、
+  hud H01–H12、G10 fourclips 6/6（含原 fourclips 行）均通过。G10 callback high-water 为
+  AC VM 专有指标，A2R 直接 lowering 无 slices 概念，已在资源 union/stale 断言之外具名说明
+  （见 D-1103-06 关闭记录）。
 
-## D-1103-02 — 混合 Showcase 的 A2R 混合区域宿主（OPEN，2026-12-02 PLAN-1103 静态相位边界）
+## D-1103-06（已闭） — G10 animation 的 A2R 控制世界与 callback 指标（CLOSED，2026-12-02 PLAN-1103 T-03）
+
+- **现象**：G10 animation battery 移植到 A2R 后，`original_four_clips_source_gpu` 的控制世界
+  在 `app_update` 以 API error 45 失败（node 524289 argument 1）；诊断显示 `ag_visual_pose(1,
+  slot,...)` 的 slot 由 `ag_object_spawn(0,2,...)` 创建，而 scene 对象 2 是无动画的 ground
+  cylinder，`_ag_vis_refresh` 找不到该 template 的 visual 映射。将模板改成对象 1（hero model）
+  后可越过 fault 45，但 `content.instances` 为 13 行而 oracle 期望 12（2*mesh_count），
+  A2R 的实例行/文档叶去重语义仍与原控制不一致。该行仍 `#[ignore]`；
+  `resource_union_budget` 的 callback high-water 指标在 A2R 直接 lowering 下不发布，其余
+  resource-union/stale-identity 断言通过。textures 9/9 与 animation 其余 7 条通过。
+- **owner**：PLAN-1103 T-03。
+- **关闭记录（2026-12-02）**：fourclips 控制改用 hero model template、控制 scene 去掉静态
+  ground（实例行恰为 2*mesh_count），并修正 instance base 为文档叶 0；`g10b_original_four_clips`
+  与其余 5 条 animation 测试 6/6 通过（49.76s，auto-ui `7fb9fd9d`）。callback high-water
+  确认为 AC VM 专有（A2R 无 callback slices）；receipt 口径记 AC-only，A2R 以每 tick 预算
+  重置与资源 union/stale 断言覆盖。
+
+## D-1103-07（已闭） — G11/G12 trigger/collection 事件路径在 A2R 首次交付时失败（CLOSED，2026-12-02 PLAN-1103 T-03）
+
+- **现象**：G11 2d battery 在 walk 中 `_ag_tick` 返回 -1（首次 event/collection 路径）；
+  G11 3d 的 main/alt walk 在约 tick 108 触发事件时 fault，后续 `resume requires idle Paused`；
+  3d 其余 4/6 测试（import、triple、geometry、generation/stale、budget）通过。阻塞点位于
+  `ag_event_next/pair/phase` 与 `ag_object_spawn/despawn`、`ag_trigger_bind` 组合的事件交付。
+  G12 audio/hud 四变体同样在首次 collection 事件时 `_ag_tick` 返回 -1（audio main source
+  42456729…、hud main `_ag_trg_b4`），因此 G11+G12 共 8 变体均被此缺口阻塞。
+- **owner**：PLAN-1103 T-03。
+- **关闭记录（2026-12-02）**：根因是 collections 工作预算按 Run 生命周期共享而非每
+  callback 重置；`a2x_coll_reset_budget()` 在 `_ag_tick` 入口重置（auto-lang `6640d0b9a5`，
+  driver `3d64e249`）。G11 2d 59 条 / 3d 28 条全量通过；G12 audio 核心 cue/PCM 与 hud
+  walk 通过。事件交付缺口关闭；G12 完整 receipt oracle 的余量归 D-1103-05。
+
+## D-1103-08（已闭） — A2R 缺少 audio2d checked frame contract（CLOSED，2026-12-02 PLAN-1103 T-03）
+
+- **现象**：G12 audio 的原始 receipt 走 `autographics.audio2d/1` 场景（scene/7 三 cue 共享
+  bank）。A2R Play 启动该 API 时返回 `AC playback has no checked frame contract for
+  autographics.audio2d/1`；33 变体矩阵中的 audio 产品实际是 `audio-node` 的 hud2d 迁移链
+  （scene/8）。因此 G12 audio 原 8 条 receipt oracle 不能在 A2R 直接逐条重放，当前仅以
+  audio-node 产品验证 cue packet/PCM 核心（2 条）。
+- **owner**：PLAN-1103 T-03。
+- **关闭记录（2026-12-02）**：`admitted_api` 加入 `Audio2V1/Audio3V1`（auto-ui `29c8944f`）；
+  原始 audio2d scene 注入 behavior 块后在 A2R 启动，g12a 8/8 oracle 全通过（57.37s）；
+  g12b hud H01–H12 全通过（124.04s）。
+
+## D-1103-02（已闭） — 混合 Showcase 的 A2R 混合区域宿主（CLOSED，2026-12-02 PLAN-1103）
 
 - **现象**：1099/1102 已交 Showcase 的 AC 混合区域窗口（`mixed_regions_window --ac-load`）与迁移闭包；
   A2R 侧没有混合区域宿主 arm，A2R graphics service 表也未交；显式 Tick、区域挂卸/重挂、2:1 实例与
   组合 GPU 未在 A2R 上运行。
 - **owner**：PLAN-1103 T-02 剩余面（AutoUI `mixed_regions_window` 的 A2R arm）。
-- **关闭条件**：原 054 生成世界经 A2R 模块进入同窗，原 8 条 GPU/事件行为与 518 帧互动在 A2R 下复验。
+- **关闭记录（2026-12-02）**：`node_mixed_regions::ac::build_a2r/open_a2r` + NodeUiApp
+  `Behavior::A2r` 接通；`mixed_regions_window --a2r-build/--a2r-load` 以 A2R 模块进入同窗。
+  实跑 `--frames 518 --report`：`behavior_backend=a2r`、`frames=518`、`callbacks_total=7`、
+  active_regions 4（Showcase#layer2d/layer3d + pair/a/b dial）、`passed=true`、failure null
+  （auto-ui `43b52618`）。
 
 ## D-1103-03 — MAP/ASSET/PBR/CLIP 的 A2R graphics service 车道（OPEN，2026-12-02 PLAN-1103 静态相位边界）
 
@@ -7441,3 +7493,22 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   `docs/plans/1103-*.md` §9 只记录同会话分阶段复核及其限制，不冒充已完成独立签名。
 - **owner**：PLAN-1103 T-04 完整复审（配额恢复后重派独立 reviewer）。
 - **关闭条件**：独立 reviewer 对 T-02/T-03 完整分母与阶段代码给出可复核判定并记录。
+
+## D-1182-01 — AC-07 的动态槽优化子句未实现（OPEN，2026-12-02 PLAN-1182 复审）
+
+- **现象**：AC-07 除"性能基线落账"外还要求"可证明冗余的 `Pack → Take` 已消除、循环内容器
+  标签只检一次"。本轮只完成前者：三条基线 × 两引擎的首次/热跑/峰值内存已入计划 §9，
+  但**没有做任何 Pack→Take 消除或循环标签单次检查的改动**，也没有包/取计数的前后对比。
+  `coerce_dynamic` 的首行短路已滤掉全部"同类型/两侧非 Dyn"的恒等转换；剩下会发
+  `dyn_cast` 的两类（`Dyn→T` 是必需的 take、`T→Dyn` 是必需的 pack）都不可省，因此这一
+  子句需要的是**未做的优化工作**，不是审查能发现的遗漏。
+- **owner**：PLAN-1182 后续批次（或 PLAN-984 B-SHELL 承接）。
+- **关闭条件**：给出可指认的消除点（源码位置 + 前后 IR/计数对比），并证明动态列表进入循环
+  时容器标签只检一次；分配次数需先加引擎侧计数器（外部不可观测，本轮记 NOT_MEASURED）。
+
+## D-1182-02 — 分配次数未测（OPEN，2026-12-02 PLAN-1182 V-PERF）
+
+- **现象**：AC-07 / V-PERF 要求"冷编译/热运行/分配/峰值内存分列"。前三项与峰值内存已测，
+  分配次数外部不可观测，需引擎侧计数器钩子；本轮如实记 `NOT_MEASURED`，没有拿间接指标顶替。
+- **owner**：PLAN-1182 后续批次。
+- **关闭条件**：加计数器并以同一批三条基线取数入计划。

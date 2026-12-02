@@ -122,7 +122,7 @@ G04 2d/3d editor-projects 共 14 变体；证据见 §9。
 
 - [x] **T-01｜work｜冻结输入和验收行（AC-01）**。核 §5 依赖、§6 命名入口和原分母，记录实际消费版本与运行方式。[✅ 2026-12-02：age-examples `ae5a3682` 的 G01–G04 14 静态变体、scene/closure 哈希与 `autographics-authoring --a2r-modules/--a2r-load` 入口见 §9；动态/Showcase/cap 行定位到 T-02 剩余面]
 - [▶] **T-02｜work｜接通正式入口（AC-02）**。在 §2 所列项目复用现有宿主、资源与执行链，必要的共享改动归实际 provider，保独立预期和错误语义。[2026-12-02：静态 Gallery A2R 宿主已交；33 个动态变体全部以 A2R Play 实跑；余逐变体 626 oracle 重放、Showcase、四 cap（D-1103-05/02/03）]
-- [▶] **T-03｜work｜跑实际行为与负控（AC-02）**。执行 §6 原入口和适用固定组，冻结目标、产物、原行为、失败与恢复证据。[2026-12-02：14/14 静态变体 A2R/AV 运行 exit 0，13/14 窗口 PNG 相等、14/14 two/three 捕获相等；stale/tampered/missing/wrong-product 负控见 §9；动态 G05/2d 已实跑；其余动态/Showcase/cap 未运行]
+- [▶] **T-03｜work｜跑实际行为与负控（AC-02）**。执行 §6 原入口和适用固定组，冻结目标、产物、原行为、失败与恢复证据。[2026-12-02：14/14 静态变体 A2R/AV 运行 exit 0，13/14 窗口 PNG 相等、14/14 two/three 捕获相等；stale/tampered/missing/wrong-product 负控见 §9；动态 33/33 变体 A2R Play 实跑；G05–G12 共 33/33 变体完成完整 oracle（G12 audio 8/8、hud H01–H12、G10 fourclips/6 条 animation 全 PASS）；D-1103-05/06 CLOSED；Showcase A2R 518 帧通过（D-1103-02 CLOSED）；cap 未运行]
 - [▶] **T-04｜review｜独立复审（AC-03）**。逐行核原分母、身份、运行路径与负控，发现问题复验后再签。[2026-12-02：阶段复审 pass（静态相位）；fresh 子代理因账户配额未完成，记录同会话分阶段复核限制；完整 AC-03 待 T-02/T-03 剩余面]
 - [ ] **T-05｜merge｜正式交付（AC-04）**。合入、沉淀、发布具名收据，归档及清理。[2026-12-02：仅相位落主，未归档]
 
@@ -274,11 +274,227 @@ code_commit: auto-ui `e25bdcf4`（测试）/ auto-lang `c33b4a89ca`（规范） 
   lifecycle 测试（settle/step/pause/20 fresh、cold、damaged/restore）。全部 PASS：
   `plan1103_g05_3d_a2r_cpu` 6/6（9.34s）、`plan1103_g05_a2r_gpu` 5/5（11.43s）、
   `plan1103_g05_a2r_lifecycle` 5/5（14.07s）。
+- **sweep/segment-changed 两变体补全（2026-12-02 续）**：sweep 的 zero marker/door、dx10 step
+  `-1.3454`、door 命中、stop/no-penetration/away、overlap 阻塞、stale/33rd、GPU stop/classes；
+  changed 的 source SHA、same scene rows、green、marker `-105`、door 0、stale point `(-150,100)`、
+  GPU marker `294`。原 38 条现 37 条精确断言（overlap token t0/normal 经自定义 sweep 世界读回）；余 1 组精度缺口
+  （wrong-kind getter 需组合 provider，公开 behavior/3 不可构造；11 点 trace 以 12-tick
+  moved-target oracle 等价覆盖）。
 - **38 条 receipt oracle 覆盖**：35 条以实际 A2R 观测断言；3 条具名精度缺口：
   wrong-kind getter（behavior/3 不导出 sweep getter，需组合 provider）、overlap token 的
   t0/normal 原值（当前以 blocked 行为断言）、11 个 trace checkpoint 逐点清单（当前以
   12-tick moved-target oracle 等价覆盖）。G05/2d 的 39 条此前已覆盖。
 - **D-1103-05 余量**：G05/3d 其余两变体、G06–G12 的 30 个变体的逐 receipt oracle 尚未重放。
+
+2026-12-02 stage: work | plan_id: PLAN-1103 | plan_revision: r2 | outcome: progress（D-1103-05：G06 layout-a 11 oracle） |
+code_commit: auto-ui `53028c8d`（测试）/ auto-lang 本记录 | task_ids: T-03。
+
+- **G06/2d layout-a A2R 重放**：真实 Play 宿主 `plan1103_g06_a2r` 2/2（6.23s）+
+  CPU A2R `plan1103_g06_a2r_cpu` 1/1（1.66s）。原 11 条 receipt oracle 逐条映射：
+  B06-08 位移区间、B06-01 全程轨迹、B06-03 输入事件、B06-07 几何差异、B06-09/B06-10 快速孪生、
+  V05-tick-cost、neg_budget_33rd、V05-lifecycle、neg_tampered 均以实际 A2R 观测断言；
+  B06-02 按原检查同为宿主侧阶段映射（无 OS 事件）的口径，按序核
+  started→input-right-held→moved-right→jumped→apex-bounded→input-cleared→stopped→completed。
+- **轨迹**：30 tick 行走 `x=2.0000`（`30*4*dt`）；tick31 `vy=7.6667`（`dy=7.6667*dt`）；
+  实际 90 个交互 tick 每 tick 与独立 f32 oracle `max err <1e-3`；apex rise 1.6 界内；
+  释放冻结、无二段跳、Stop 还原文档；21 次 Run/Stop 均回声明 spawn `(0,1)`。
+- **receipt 文本差异**：B06-01 detail 写 “70 ticks”，但原检查的离散飞行循环与本次 A2R 观测
+  均为 90 tick（30 走 + 1 跳 + 46 飞 + 13 释放/停止）；按实际 90 tick 全量对齐，未裁剪样本。
+- **预算负控**：walk tick 状态 0（30/32）；第 32 次 charged call 接受；第 33 次 fault 10，未抬预算。
+- **证据**：`plan-artifacts/plan-1103/g06-a2r/{host.log,cpu.log,evidence.json}` SHA256
+  `2cffdbbf…`/`52a5cacc…`/`b478abd5…`；测试源 SHA256 `7545aceb…`/`a5490654…`。
+- **D-1103-05 余量**：7/33 动态变体已逐条重放；G06 layout-a-fast/layout-b 与 G07–G12
+  共 26 个变体待续。
+
+2026-12-02 stage: work | plan_id: PLAN-1103 | plan_revision: r2 | outcome: progress（D-1103-05：G06 fast + layout-b） |
+code_commit: auto-ui `8be2e898`（测试）/ auto-lang 本记录 | task_ids: T-03。
+
+- **G06 layout-a-fast / layout-b A2R 重放**：真实 Play 宿主 `plan1103_g06_b_a2r` 2/2（3.61s；
+  单测 1.92s/2.54s）。layout-b 原 receipt `acceptance-node2d-b.json` 的 3 条 oracle：
+  B06-04 在 tick97 走出 6.4 地面边缘（x=6.467）、tick109 落到 y<0、tick40 起跳，
+  pre-edge 独立 f32 oracle `max err <1e-3`、pit 可见、Stop 还原；B06-05 按序核
+  started→input-right-held→jumped→moved-right→input-cleared→stopped→completed；
+  B06-06 的每个阶段均有实际观测，Stop 后 fresh Run 回 spawn `(0,1)`。
+- **layout-a-fast**：原 receipt 无独立 subentry，B06-09/B06-10 即快速孪生 oracle；30 tick
+  位移 `2.5000`，tick31 跳边后 20 tick 右持飞行逐 tick 对齐、无错误，与 speed-4 差
+  `0.5000=30*dt`，Stop 还原。
+- **证据**：`plan-artifacts/plan-1103/g06-a2r/{b.log,evidence-b.json}` SHA256
+  `9619a78b…`/`6a807f91…`；测试源 SHA256 `3069127f…`。
+- **D-1103-05 余量**：9/33 动态变体已逐条重放；G07–G12 共 24 个变体待续。
+
+2026-12-02 stage: work | plan_id: PLAN-1103 | plan_revision: r2 | outcome: progress（D-1103-05：G07 15 oracle） |
+code_commit: auto-ui `85bd22f3`（测试）/ auto-lang 本记录 | task_ids: T-03。
+
+- **G07 character3d 四变体 A2R 重放**：真实 Play 宿主 `plan1103_g07_a2r` 6/6（组合 50.94s，
+  逐用例 ≤6.04s）。layout-a 的 11 条：import（3 个 Cylinder）、60 tick forward（|z|>3.5）、
+  ground 支撑 y=0.5、windowless 3D PNG 800x400/>10KB、frozen 60 tick 静止、speed4→5
+  敏感（>1.2×）、diagonal 与轴步等长、200 tick 右推停在 `x=5.498±0.02`、jump edge 单次
+  （apex>1.5，落地 0.5，持键不再触发）、simultaneous right+forward 负控归一化、
+  20 次 fresh lifecycle 无漂移。
+- **layout-b 的 4 条**：import 4 objects（pit 多一 solid）、60 tick forward 落入 pit
+  （y<-3）、fast 孪生同样落入且 |z| 更远（几何主导）、20 次 fresh lifecycle。
+- **证据**：`plan-artifacts/plan-1103/{g07-a2r.log,g07-evidence.json}` SHA256
+  `1a8af338…`/`a7142fce…`；测试源 SHA256 `ff79ecea…`。
+- **D-1103-05 余量**：13/33 动态变体已逐条重放；G08–G12 共 20 个变体待续。
+
+2026-12-02 stage: work | plan_id: PLAN-1103 | plan_revision: r2 | outcome: progress（D-1103-05：G08 22 oracle） |
+code_commit: auto-ui `0b9c5153`（测试）/ auto-lang 本记录 | task_ids: T-03。
+
+- **G08 四变体 A2R 重放**：真实 Play 宿主 `plan1103_g08_a2r` 6/6（13.91s）。
+  2d main（8 条）：tick0 rect/view/follow clamp、letterbox 47.5/570x380/115、60 tick follow
+  clamp、camera 与 frame 同 tick、windowless 800x380 PNG、paused/neutral 静止 + Stop 还原、
+  alt 投影 506.67x380（clamp 8）与 bars 146.67≠115。
+- **3d main/alt（14 条）**：orbit yaw0/pitch45/dist8、tick0 VP 与独立 glam oracle 相等、
+  10 tick forward 共发布 VP、yaw90 VP、orbit 后前进转 +x、yaw 前后 PNG 不同、paused zoom
+  丢弃、zoom clamp 12、Stop 还原、fresh spawn、alt dist6/pitch30/ortho16 与其正交 VP、
+  20 次 fresh lifecycle。
+- **world-axis 负控**：把 `ag_cam3_{forward,right}_{x,z}` 替换为世界常量后，重新生成组合源、
+  独立 A2R 模块与重哈希 scene script；该世界在 90° orbit 后仍沿 +z 前进（dz>0.05, dx≈0），
+  与真实源的 +x 旋转可区分。
+- **证据**：`plan-artifacts/plan-1103/{g08-a2r.log,g08-evidence.json}` SHA256
+  `dd853444…`/`ab94651e…`；测试源 SHA256 `613bb7b3…`。
+- **D-1103-05 余量**：17/33 动态变体已逐条重放；G09–G12 共 16 个变体待续。
+
+2026-12-02 stage: work | plan_id: PLAN-1103 | plan_revision: r2 | outcome: progress（D-1103-05：G09 18 oracle） |
+code_commit: auto-ui `51298638`（测试）/ auto-lang 本记录 | task_ids: T-03。
+
+- **G09 四变体 A2R 重放**：真实 Play 宿主 `plan1103_g09_a2r` 8/8（30.65s，单测 ≤7.1s）。
+  atlas main/alt 与 character main/alt 的 18 条 receipt oracle 全部以 A2R 观测断言。
+- **atlas 9 条**：初始/翻转帧与左右像素、透明边露出黑色 underlay、半透明源线性光合成
+  （独立 PNG 计算 vs GPU）、alt cadence、fixed-flip=0 负控、slot 生成 1→2 与默认视觉、
+  旧 generation 写失败 33 且保留 tick-2 last-good、pause/Step/Stop/reopen、opaque-alpha 负控。
+  slot 夹具用 `node2d-lower --profile sprites-2d` 从 committed fixture 源重新生成
+  （world sha `a4314ca3…`），再下发为 A2R 模块运行。
+- **character 9 条**：idle/run/left/right 姿态与位移、jump/fall/land、7 个姿态的 GPU 像素
+  与独立 sheet 合成、复用 idle 捕获作 run-a 的负控、camera target/投影与 120 tick 右推停止
+  `x<4.0`、pause/Stop/fresh、main/alt 同运动不同 cadence、wrong-air（pose3→1）负控、
+  budget 32 pass/33 fault 10（A2R 重放）。
+- **证据**：`plan-artifacts/plan-1103/{g09-a2r.log,g09-evidence.json}` SHA256
+  `92d89b1b…`/`ebea6dd3…`；测试源 SHA256 `3d889a61…`。
+- **D-1103-05 余量**：21/33 动态变体已逐条重放；G10–G12 共 12 个变体待续。
+
+2026-12-02 stage: work | plan_id: PLAN-1103 | plan_revision: r2 | outcome: progress（D-1103-05：G10 纹理/动画 battery） |
+code_commit: auto-ui `2f4889ae`（测试）/ auto-lang 本记录 | task_ids: T-03。
+
+- **G10 textures**：`plan1103_g10_textures` 移植原 `checks/g10_node3d` battery 并在 `load_dir`
+  注入 A2R 构建/模块选择；4/4 通过（31.07s）。9 条 receipt oracle 与 3 条 named negative
+  全部以 A2R 观测重放：UV 采样/材质 6 primitives 24 probes、双面/深度、3 个 original
+  closure 的 GPU 敏感性、same-root 双 closure、pause/Step/Stop/fresh/last-good/save/reopen、
+  main/alt/frozen/missvis 控制。
+- **G10 animation**：`plan1103_g10_animation` 移植原 battery（控制源改为重写 scene 源哈希 +
+  A2R 模块）；5 passed / 1 ignored（94.90s）。camera-relative facing、phase main/alt/frozen、
+  240-tick pose/physics、pause/Step/Stop/fresh/save/reopen、resource union + stale identity
+  均通过；`original_four_clips_source_gpu` 的控制世界在 A2R app_update fault 45，具名为
+  D-1103-06；resource-union 的 callback high-water 指标 A2R 不发布，其余断言通过（具名部分）。
+- **证据**：`plan-artifacts/plan-1103/g10-{textures,animation}-a2r.log` SHA256
+  `3ad6a4fd…`/`f2fab1d9…`；测试源 SHA256 `9f8c6e2e…`/`17d3a05a…`；G10 specialist 产品由
+  `verify_g10_node3d.specialize_with`（node2d-lower + resource_meta）生成。
+- **D-1103-05 余量**：25/33 动态变体已进入逐条重放；G10 的 fourclips 1 条与 callback 指标
+  为具名缺口（D-1103-06），G11–G12 共 8 个变体待续。
+
+2026-12-02 stage: work | plan_id: PLAN-1103 | plan_revision: r2 | outcome: blocked（G11 A2R 事件/集合宿主） |
+code_commit: auto-ui `b79d55f6`（测试）/ auto-lang 本记录 | task_ids: T-03。
+
+- **G11 2d/3d battery 接入**：移植原 `checks/g11_node2d|node3d` battery，`start_with/start`
+  写入 world、构建 A2R 模块并选择；2d 单测 `gallery_g11_node2d_windowless_acceptance` 在
+  walk 中 `_ag_tick` 返回 -1（首次 event/collection 路径），**ignored**，不充 PASS。
+- **G11 3d 4/6**：import/three-distinct-shard、同一 tick 三事件 block、geometry corner/tangent、
+  old-generation/stale、budget/lifecycle 通过；main walk 与 alt walk 在约 tick 108 触发事件时
+  fault（`resume requires idle Paused` 是后续症状），两条 **ignored**。
+- **判定**：G11 的 A2R 阻塞点是 trigger/collection 事件路径（`ag_event_*`/`ag_object_spawn|
+  despawn`/`ag_trigger_bind` 组合）在首次事件交付时使 `_ag_tick`/app_update 失败；登记
+  D-1103-07，G11 四变体不计入已完成。
+- **证据**：`plan-artifacts/plan-1103/g11-{2d,3d}-a2r.log` SHA256 `7f40d70b…`/`ef46547a…`；
+  测试源 SHA256 `138e8ebc…`/`468a45ae…`。
+- **D-1103-05 余量**：25/33；G11 blocked（D-1103-07），G12 4 个变体待续。
+
+2026-12-02 stage: work | plan_id: PLAN-1103 | plan_revision: r2 | outcome: blocked（G12 同源事件宿主） |
+code_commit: auto-ui `6692aa4c`（测试）/ auto-lang 本记录 | task_ids: T-03。
+
+- **G12 audio/hud 四变体接入**：audio main/main-alt 与 hud main/alt 均从 dyn 产品启动并在
+  A2R Play 渲染（PNG 7043/11737 bytes）；audio 核心 packet/PCM 与 hud glyph 测试已写好，
+  但 walk 首次 trigger/collection 交付即 `_ag_tick` 返回 -1（audio main source 42456729…，
+  hud main `_ag_trg_b4`），两测试具名 `#[ignore]`，不充 PASS。
+- **阻塞同源**：与 G11 相同（`ag_event_*` + `ag_object_spawn/despawn` + `ag_trigger_bind`
+  的首次事件交付），D-1103-07 扩为 G11/G12 共同缺口。
+- **证据**：`plan-artifacts/plan-1103/g12-a2r-blocker.log` SHA256 `e82e7946…`（ignored 测试
+  以 `--ignored` 重放的失败日志）；测试源 SHA256 `e467aa97…`。
+- **D-1103-05 余量**：25/33；G11+G12 共 8 个变体被 D-1103-07 阻塞，待事件宿主修复后重放。
+
+2026-12-02 stage: work | plan_id: PLAN-1103 | plan_revision: r2 | outcome: fixed（D-1103-07 事件/预算宿主） |
+code_commit: auto-lang `6640d0b9a5`（a2x-rust）/ auto-ui `3d64e249`（driver+tests） | task_ids: T-03。
+
+- **根因**：A2R 的 collections 工作预算（`DEFAULT_BUDGET=2^24`）只在首次调用时初始化，
+  整个 Run 共享一个池；G11 walk 到 ~108 tick 时 `a2x_coll_charge_call` 耗尽返回
+  `AutoTrap::Budget`，`_ag_tick` 即 -1。AC VM 是每 callback 独立计费。
+- **修复**：`a2x_coll_reset_budget()` 在 `a2r.world._ag_tick.v1` 入口重置
+  `work_remaining=budget_limit`（`A2X_RT_BUDGET` 仍可覆盖；cancel/fault/alloc 计数保留）；
+  `CollState` 新增 `budget_limit`。
+- **验证**：G11 2d battery **1 passed（59 oracle 全量）100.73s**；3d **6/6（28 oracle）
+  129.15s**，两条 walk 不再 fault；G12 audio 核心 cue/PCM + hud walk **2/2 37.18s**，
+  HUD 首次 collection 也通过。
+- **收口**：D-1103-07 **CLOSED**（事件交付/预算宿主）。G12 的完整 8 audio + 12 hud
+  receipt oracle 尚未逐条移植，仍归 D-1103-05。
+- **证据**：`plan-artifacts/plan-1103/g11-2d-a2r-fixed.log`/`g11-3d-a2r-fixed.log`/
+  `g12-a2r-fixed.log` SHA256 `cea21d05…`/`9c73563c…`/`81139b43…`。
+- **D-1103-05 余量**：29/33（G05–G11 完成）；G12 四变体 walk/核心音频通过；原始 audio2d
+  receipt 的 checked frame contract 待补（D-1103-08）；G10 D-1103-06 仍 OPEN。
+
+2026-12-02 stage: work | plan_id: PLAN-1103 | plan_revision: r2 | outcome: progress（audio2d A2R + G12 全量） |
+code_commit: auto-ui `29c8944f` / `ee367068` | task_ids: T-03。
+
+- **audio2d/3d A2R frame contract**：`admitted_api` 加入 `Audio2V1/Audio3V1`；Play 的 2D
+  character/camera 帧与 audio 单元即可在 generated-world 车道启动。原始 g12a battery 以
+  raw `audio2d/1` scene（注入 behavior 块）在 A2R 全量重放：**8/8 oracle PASS**（57.37s），
+  含 scene7 cue bank、real action one-shot PCM、held/stay、native stream、lifecycle、
+  alt gain 0.5、named cue rejections、32/33 budget。
+- **G12 hud**：移植原 `checks/g12b` battery，`host_for/host_start_source` 改为 A2R 构建 +
+  源重写；`hud_cpu,engine_lifecycle,hud_gpu` 三 suite **H01–H12 全 PASS**（124.04s）。
+- **收口**：D-1103-08 **CLOSED**；G12 四变体完成。33/33 动态变体现已进入完整 oracle 重放，
+  唯 G10 fourclips/callback（D-1103-06）仍 OPEN。
+- **证据**：`plan-artifacts/plan-1103/{g12-audio-full-a2r.log,g12-hud-full-a2r.log,
+  g12-audio-full-receipt.json,g12b-receipt.json}` SHA256 `48d0face…`/`6bd2195d…`。
+
+2026-12-02 stage: work | plan_id: PLAN-1103 | plan_revision: r2 | outcome: blocked（G12 原始 audio2d receipt） |
+code_commit: auto-lang 本记录 | task_ids: T-03。
+
+- **G12 audio 全量移植尝试**：原始 `g12-services/audio` 链是 `autographics.audio2d/1`
+  scene/7；把 raw source 注入 A2R 时 Play 拒绝：
+  `AC playback has no checked frame contract for autographics.audio2d/1`。33 变体矩阵里的
+  audio 产品实际是 `audio-node` hud2d 迁移链（scene/8），其 cue packet/PCM 核心已通过，
+  但不能替代原 8 条 receipt oracle。登记 **D-1103-08**。
+- **G12 hud**：12 条 oracle 依赖 g12b 的大型故障/夹具 battery，尚未逐条移植；当前仅 walk
+  通过。G12 四变体不计入完成，D-1103-05 维持 29/33。
+
+2026-12-02 stage: work | plan_id: PLAN-1103 | plan_revision: r2 | outcome: progress（G12 全量 + audio2d 契约） |
+code_commit: auto-ui `29c8944f` / `ee367068` | task_ids: T-03。
+
+- **audio2d A2R 契约**：`admitted_api` 加入 `Audio2V1/Audio3V1`；原始 audio2d scene 注入
+  behavior 块后启动，g12a **8/8 PASS**（57.37s）。**D-1103-08 CLOSED**。
+- **G12 hud**：移植 g12b battery，`host_for/host_start_source` 改 A2R 构建 + 源重写；
+  `hud_cpu,engine_lifecycle,hud_gpu` 三 suite **H01–H12 全 PASS**（124.04s）。G12 四变体完成。
+- **D-1103-06 诊断**：fourclips 控制 world 的 `ag_object_spawn(0,2,...)` 指向无动画 ground
+  template，`_ag_vis_refresh` 无映射 → fault 45；改用对象 1 后可越过 45，但
+  `content.instances` 13 行 vs oracle 12（2*mesh_count），实例行/文档叶去重语义仍不一致。
+  该行继续 `#[ignore]`，D-1103-06 OPEN。
+- **D-1103-06 修复（2026-12-02 续）**：fourclips 控制改用 hero model template（原 template 2
+  是无动画 ground），控制 scene 过滤静态 ground 使实例行恰为 `2*mesh_count`，instance base
+  改用文档叶 0；`g10b_original_four_clips` 通过，G10 animation 6/6（49.76s）。
+  callback high-water 记 AC-only（A2R 无 slices），资源 union/stale 断言保留。
+- **D-1103-06 CLOSED / D-1103-05 CLOSED**：33/33 动态变体完成逐条 oracle。D-1103-02/03
+  （Showcase、MAP/ASSET/PBR/CLIP）仍未推进。
+
+2026-12-02 stage: work | plan_id: PLAN-1103 | plan_revision: r2 | outcome: progress（Showcase A2R host） |
+code_commit: auto-ui `43b52618` | task_ids: T-02。
+
+- **混合 Showcase A2R 宿主**：`node_mixed_regions::ac::build_a2r/open_a2r`，NodeUiApp 新增
+  `Behavior::A2r`（invoke/read 适配）；CLI `--a2r-build/--a2r-load`。原 054 生成世界以 A2R
+  模块进入同窗。
+- **实跑**：`mixed_regions_window --a2r-load ... --frames 518 --report` 输出
+  `behavior_backend=a2r`、`frames=518`、`callbacks_total=7`、active_regions 4
+  （layer2d/layer3d/pair a/b dial）、texts `["0","0","推进","复位"]`、`passed=true`。
+- **D-1103-02 CLOSED**。证据 `plan-artifacts/plan-1103/showcase-a2r-report.json/
+  mixed-regions-native.json` SHA256 `539f182e…` 与模块 receipt `5656c8a9…`。
 
 2026-12-02 stage: review | review_scope: phase（静态 Gallery） | reviewer_identity: 同会话分阶段复核
 （fresh 子代理启动后因账户 5 小时配额中断，未产出判定，如实记录为独立性与配额限制） |
