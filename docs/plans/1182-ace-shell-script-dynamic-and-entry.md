@@ -393,6 +393,8 @@ T-05、T-06 余项、T-07 性能部分、T-08 独立复审、T-09 固定组门�
 沉淀与交接。**AC-06 未达**（9/36），其余 27 例逐项依赖§10 的裁定 1–9。
 
 ## 9. 复审记录
+stage: work | PLAN-1182 | r2 | 2026-12-02 | outcome: **waiting**（同上一条，补固定组门收据） | gate: 9 组 @ `d7f5d81ef`；入口矩阵/语法差分/动态域/控制效果五组与 `ace-syntax` PASS；其余三组的红全部落在已登记集合内（core 基线 5、C 提供者 8、导入夹具 5、AGE 基线 3、Python 车道 7、969 console 1），`sys973_v03_process_spawn_capture_timeout_exit` 隔离复放 2/2 通过＝满载抖动 | 结论：本计划的共享前端改动**未引入新的固定组红**；AC-06（36 例全一致）仍未达 | next: user（§10 裁定 1–9）→ work
+
 
 stage: work | PLAN-1182 | r2 | 2026-12-02 | outcome: **waiting**（未完成：矩阵 9/36；余 27 例依赖用户裁定） | worktree: auto-lang `D:/autostack/.wt/lang-1182/auto-lang`@plan-1182-dev @ `d7f5d81ef`（clean，自 984 检查点 `0660ba2037` 起 12 个提交）；auto-shell `.wt/lang-1182/auto-shell`@plan-1182-dev @ `91459b5`（clean）；依赖兄弟 auto-ai@2f60fb8 detached | scope: `D:/autostack/plan-artifacts/plan-1182/`（owner=本计划；矩阵 JSON 七轮、chains/ 三条链路与墙钟基线、probe/、gen_examples_av.py、各批回归与门日志） | task_ids: T-01、T-02 完成；T-03/T-04/T-06/T-07 进行中 | evidence: §5 各任务行、§8 前"执行进展" | dependency_revisions: 984 语言检查点 `0660ba2037` 已承接 | blockers: §10 裁定 1–9 | next: user（裁定）→ work（T-03 决定件→T-04/05/06 余项→T-07）→ review → merge
 
@@ -403,7 +405,7 @@ stage: work | PLAN-1182 | r2 | 2026-12-02 | outcome: **waiting**（未完成：�
 | 语言树 `cargo nextest run -p auto-lang-ace-host --test p1182_shell_language`（新，逐批扩到 23 例） | 23/23 PASS，每例 0.05–0.3s | 冷 1m50s，其后增量 0.3–1m | ≤0.6s |
 | 语言树 `cargo nextest run -p auto-lang-ace-host --lib --tests`（每批后） | 160/161；1 红＝`p969_t02_console_lane_grants_and_capture`（主检出同红的既有基线红，失败原文："wrong console entry is a typed rejection, got Success"） | 同上 | ~4s |
 | 语言树 ACE workspace 直接 nextest（8 个 crate，`--lib --tests`，`afe16f689`） | 3676 例 3645 过/31 红/2 跳；31 红全在已知集合 | 含于 5m04s | 304.0s |
-| 语言树 `cargo t` 固定组门（9 组，`d7f5d81ef`） | 见下一条收据（本轮末启动） | — | — |
+| 语言树 `cargo t` 固定组门（9 组，`d7f5d81ef`，`plan-artifacts/plan-1182/gate3.log`） | **入口/语法/动态五组全 PASS**：`case-ace-source-syntax-927`、`case-ace-unified-source-929`、`case-ace-m1-entry-862`、`case-ace-m2-dynamic-964`、`case-ace-m2-control-effects-965`、`ace-syntax` PASS；`ace-source` 1213/1218（5 红＝core 基线 5）、`ace-av` 2070/2094（24 红＝C 提供者 8/导入夹具 5/AGE 基线 3/Python 车道 7/`sys973_v03` 1，后者隔离复放 2/2 通过＝满载抖动）、`ace-facade` 165/166（1 红＝969 console 基线红） | 准备 2m36s（首轮因 `store-gc` 工具构建瞬时失败、次轮因源码状态在准备后变动被判失效；手动构建该工具成功、源码未变后第三轮通过） | 门 5m56s |
 | auto-shell `cargo test -p ash --test ace_script` | 22/22 | 与下两行共享一次构建 ~45s | 4.7s |
 | auto-shell `cargo test -p ash --test ace_repl` | 5/5 | 同上 | 19.6s |
 | auto-shell `cargo test -p ash --test examples_av`（新，37 例） | 37/37，每例 <0.4s | 同上 | 2.4s |
