@@ -346,7 +346,9 @@ Windows 原生 AC 跑同源 G3 完整游戏，交 G3 的 IF-AGE-GFX-AC/<cap> 和
 
 **⑥ 未交（T-06 不解）**：宿主 typed op 全集（`input.*`/`camera3d.*`/`refs.body.*`/`clips.*`/`sfx.play`/`round.request`/`events.*`/`objects.despawn_batch`/`spawn`/`bind`）。因此「1101 迁移闭包能编译并跑根状态机」≠「完整 G3 跑通」，也**不等于**「原游戏工程能建」：玩家物理、相机、触发池、音频、GLB/纹理播放仍需 P-01..P-06，且原工程的包面 `node`/`objects3d`/`presentation3d`/资源 `let` 尚未准入。**这是 T-06 之后最关键的剩余事项。**
 
-**⑦ 固定组（最终 HEAD `9b667700c5`，clean tree）**：`cargo t ace-native` —— 运行结果回填于 ⑧。记录要点：提交号、clean-tree 声明、489/466/23 实测数、本批 24 个用例（18 组件面 + 6 包车道）全绿。
+**⑦ 固定组（最终 HEAD `9b667700c5`，clean tree，重跑）**：`cargo t ace-native` = **490 选中 / 490 执行**，nextest 事件计数 **467 ok / 23 failed / 3 ignored**（另有 19 条被 nextest 过滤表达式排除，不计入 selected）。本批 **24 个用例全 ok**（`acmod_plan1105_game3d` 18 + `acmod_plan1105_package` 6）。**23 红全部为已登记既有债**：`sched_m2_1067` ×22（D-1129-06，`rust-lld: undefined symbol: mn_pio_state_address`）+ `conformance$console_out_native_1041` ×1（D-1142-05，`GetEnvironmentVariableA`），与 PLAN-1104 §9 T-03 记录的同一 23 例逐一相同，不充 PASS。
+**可核对性**：`results.json` 的 `source_state` = `prepared_source_state` = `408ead19015e4b3a7d733bbe55d23c49849ced55adda74a321cd99c58b55f4fc`，准备与执行同源；运行前后 `git status --porcelain` 均为空，HEAD = `9b667700c535a7e4ff89db44010f621d9a5c39eb`。产物：`D:/autostack/plan-artifacts/plan-1105/t03c/run/`。
+**过程如实记录**：本 HEAD 的首次 `--prepare-only` 在 16 个工具建到 6 个时进程终止（无 `prepared.json`），未产出任何测试结果；随后原样重跑 `--prepare-only` 成功（16 工具 + archive），再 `--run-prepared`。上文数字来自成功的那一次。
 
 **⑧ 仓库外消费者（复审 F11）**：`compile_age_package_event_program` 的仓库内调用者（`a2x-rust/tests/plan1103_age_module.rs` 与 6 个 `ace-core/tests/cases/*`）全部走 `None` 包装，行为不变。仓库外两个生产消费者也走 `None`：auto-ui `auto-ui-runtime/src/ui/ace_ac_guest.rs:335`（`load_package`）、`experimental/autographics-auto-driver/src/ac_asset.rs:293`（带 hook）。**单组件入口行为不变；多组件入口现在会具名拒（此前静默空模块）——这是修复的本意，但两个仓库均未重跑**，故「auto-ui 零改动」**不等于**「已验证不受影响」。
 
