@@ -3434,6 +3434,9 @@ impl PlatformIoBackend for Win32PlatformIo {
         if attrs & win32::FILE_ATTRIBUTE_READONLY != 0 {
             bits |= 2;
         }
+        if attrs & 0x0400 != 0 {
+            bits |= 4;
+        }
         Ok(bits)
     }
 

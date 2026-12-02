@@ -7,7 +7,7 @@
 
 ## 1. 能力面与公开合同
 
-- 模块集：`stdlib/ace/sys/` 11 模块（file/path/env/process/time/rand/storage/zip/syscommon/sysplat_win/sysplat_lnx），经 1043 来源装配（`#in sys is current` 按目标选平台模块）。
+- 模块集：`stdlib/ace/sys/` 12 模块（file/fs/path/env/process/time/rand/storage/zip/syscommon/sysplat_win/sysplat_lnx），经 1043 来源装配（`#in sys is current` 按目标选平台模块）。
 - 公开 API 保旧 sentinel 约定逐面：read_text/read_text_range/dir_names/env get 族/canonical/cwd+args+spawn_with_output 捕获文本/ACE-KV 存储/pure-Auto ZIP/read_bytes `?List<int>`（D-01..D-09）已由 [PLAN-1064](../../plans/archive/1064-ace-stdlib-byte-str-deferred-surfaces.md) 交付：read_text 出错 `""`（严格 UTF-8+NUL 保真）、read_text_range exact `058` 10 行 JSON envelope、write 0/-1、exists bool、size -1、`env.get` 未设 `""`/`env.get_or` 区分存在空串 `""` 与未设 `-203/-8`、`path.canonicalize` 缺失路径真报错 `-8`（移除 `GetFullPathNameW` 回退）、`process.args()` Win32 引号还原、`spawn_with_output` JSON envelope（64 KiB/流上限+失败/超限 kill+release）、`std.storage` `ACE-KV/1` `.acekv.tmp` 原子替换（上限 4096 条/256 KiB）、`std.zip` 纯 Auto `Stored`+`Deflated`(BTYPE 00/01/10)+IEEE CRC-32+流式 `max_bytes`、超时杀全树返回 -11、exit=受控 VM 终止（AV：`ExecOutcome::Exit`，永杀宿主为否）。
 - 目录/权限/替换：create_dir/remove_dir/rename/replace_atomic/copy_file/is_read_only/mtime_ms 真实 OS 语义（Windows 全绿；Linux 代码臂 NOT_RUN→1063）。
 - watch：旧公开 API 无此面（调研记录，无义务）。
@@ -59,6 +59,7 @@ sys 模块经 packages-aggregates 装配集冻结：`stdlib_sys_files()` + `is_f
 | 装配范围 | HTTP 模块移出常驻 `stdlib_sys_files()`，由 `stdlib_http_files()` 按消费者源码选择性装配——装配包的每个平台导入都会在执行前授权，常驻会迫使所有文件程序继承 `platform.net.*`（D-1147-01 的相关回放回归） | `packages/stdlib.rs`、`source-query/modules/packages.rs` |
 | 字节流规范 | 缓冲句柄/受检区间、`copy_stream`、传输计费、HTTP 报文与文件事务的完整合同见 [ace-byte-stream-io](../stdlib/design/ace-byte-stream-io.md) | PLAN-1147 |
 | 绝对期限与取消回收（PLAN-1180） | 四端（AV/AC/A2R/A2PY）新增 `file_{read,write}_some_deadline`、`net_tcp_{read_into,write_region}_deadline`（单调毫秒 `(deadline_lo, deadline_hi)`，到期 `-11`、保留已确认进度、实际约束管道/socket 等待）与 `file_stage_register_w16`；提交前取消/到期先关句柄再删未提交 staging 并报告清理失败路径，提交后迟到取消保目标；传输读侧沿用请求量账本（D-1147-02，短读/重试差额可累积）；修正 `pf_size32` 查询次序 | `av-core/src/platform_io.rs`、`collections-runtime/src/{pio_1147,pio_net}.rs`、`a2x-rust/src/rt.rs`、`a2x-python/src/runtime.rs`、`deadline_cancel_1180`、`ac_http_1180`、`v05_escape_billing_1180` |
+| 类型化文件系统、walk/glob 与独占临时资源（PLAN-1185） | `path_attrs_{w16,bytes}` 四端统一 no-follow 并扩展 bit 2 (`4`) 表示 symlink/reparse（零新增 Win32 导入）；新增 `std.fs`（`FsMetadata`、目录游标、`fs_walk`/`fs_walk_files` 默认不跟随链接、`fs_glob`、独占 `fs_temp_file_*`/`fs_temp_dir_*`）；Windows AV/AC PE/A2R/A2PY 同源实跑通过，Linux 交 1063 | `stdlib/ace/sys/fs.at`、`sysplat_{win,lnx}.at`、`av-core`、`native`、`a2x-rust`、`a2x-python`、`fs_1185`、[ace-filesystem-path-and-temp](../stdlib/design/ace-filesystem-path-and-temp.md) |
 
 ## 6. 覆盖矩阵（SD-COVERAGE，2026-11-16 实跑）
 

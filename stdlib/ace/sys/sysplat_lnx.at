@@ -107,6 +107,22 @@ pub fn pf_mtime_ms(h int) i64 {
     return join64(file_hi(h), lo)
 }
 
+pub fn pf_size_lo(h int) int {
+    return file_size(h)
+}
+
+pub fn pf_size_hi(h int) int {
+    return file_hi(h)
+}
+
+pub fn pf_mtime_lo(h int) int {
+    return file_mtime_ms(h)
+}
+
+pub fn pf_mtime_hi(h int) int {
+    return file_hi(h)
+}
+
 pub fn pf_flush(h int) int {
     return file_flush(h)
 }
@@ -469,4 +485,34 @@ pub fn pf_args() List<Str> {
     }
     let df2 = buf_free(reg)
     return out
+}
+
+// ---- directory cursor & temp base (PLAN-1185 T-01, code-only on Windows -> PLAN-1063) ----
+
+pub fn pf_dir_open(path Str) int {
+    if (path.len() == 0) { return -4 }
+    return dir_open_bytes(path)
+}
+
+pub fn pf_dir_next_w16(dh int, nreg int, cap int) int {
+    return -10
+}
+
+pub fn pf_dir_close(dh int) int {
+    return dir_close(dh)
+}
+
+pub fn pf_decode_w16(reg int, off int, n int) ?Str {
+    return None
+}
+
+pub fn pf_temp_base_dir() Str {
+    let r1 = pf_env_get_opt("TMPDIR")
+    is r1 {
+        Some(v) -> {
+            if (v.len() > 0) { return v }
+        }
+        None -> {}
+    }
+    return "/tmp"
 }

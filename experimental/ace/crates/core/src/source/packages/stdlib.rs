@@ -222,6 +222,8 @@ const SYS_TIME: &str = include_str!("../../../../../../../stdlib/ace/sys/time.at
 const SYS_RAND: &str = include_str!("../../../../../../../stdlib/ace/sys/rand.at");
 const SYS_STORAGE: &str = include_str!("../../../../../../../stdlib/ace/sys/storage.at");
 const SYS_ZIP: &str = include_str!("../../../../../../../stdlib/ace/sys/zip.at");
+/// PLAN-1185 T-01: typed metadata, directory cursor, bounded walk/glob, and exclusive temp resources.
+const SYS_FS: &str = include_str!("../../../../../../../stdlib/ace/sys/fs.at");
 /// PLAN-1147 T-03: the byte-buffer module (opaque ledger handles,
 /// generation-checked ranges, cursor / endianness / varint, bulk byte
 /// lists). Same frozen identity: the accepted source is this repo file.
@@ -283,6 +285,7 @@ pub fn stdlib_sys_files() -> Vec<(String, String)> {
         ("rand.at".to_string(), SYS_RAND.to_string()),
         ("storage.at".to_string(), SYS_STORAGE.to_string()),
         ("zip.at".to_string(), SYS_ZIP.to_string()),
+        ("fs.at".to_string(), SYS_FS.to_string()),
         ("buffer.at".to_string(), SYS_BUFFER.to_string()),
         ("bytestream.at".to_string(), SYS_BYTESTREAM.to_string()),
     ]
@@ -318,6 +321,7 @@ pub fn is_frozen_std_sys_module(id: &str, version: &str, source: &str) -> bool {
             || matches!(id, "rand" if source == SYS_RAND)
             || matches!(id, "storage" if source == SYS_STORAGE)
             || matches!(id, "zip" if source == SYS_ZIP)
+            || matches!(id, "fs" if source == SYS_FS)
             || matches!(id, "buffer" if source == SYS_BUFFER)
             || matches!(id, "bytestream" if source == SYS_BYTESTREAM)
             || matches!(id, "httpwire" if source == SYS_HTTPWIRE)

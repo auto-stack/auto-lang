@@ -253,6 +253,22 @@ pub fn pf_mtime_ms(h int) i64 {
     return join64(hi, lo)
 }
 
+pub fn pf_size_lo(h int) int {
+    return file_size(h)
+}
+
+pub fn pf_size_hi(h int) int {
+    return file_hi(h)
+}
+
+pub fn pf_mtime_lo(h int) int {
+    return file_mtime_ms(h)
+}
+
+pub fn pf_mtime_hi(h int) int {
+    return file_hi(h)
+}
+
 pub fn pf_flush(h int) int {
     return file_flush(h)
 }
@@ -615,6 +631,60 @@ pub fn decode_w16_region(region int, off int, n_units int) ?Str {
     }
     if (bad || i < n_units) { return None }
     return decode_utf8(bytes)
+}
+
+// ---- directory cursor & temp base (PLAN-1185 T-01) ---------------------------
+
+pub fn pf_dir_open(path Str) int {
+    if (path.len() == 0) { return -4 }
+    let cap = (path.len() * 2 + 2) * 2
+    let preg = buf_alloc(cap)
+    if (preg < 0) { return preg }
+    let pn = stage_w16(path, preg, 0)
+    if (pn <= 0) {
+        let df1 = buf_free(preg)
+        return pn
+    }
+    let dh = dir_open_w16(preg, 0, pn)
+    let df2 = buf_free(preg)
+    return dh
+}
+
+pub fn pf_dir_next_w16(dh int, nreg int, cap int) int {
+    return dir_next_w16(dh, nreg, cap)
+}
+
+pub fn pf_dir_close(dh int) int {
+    return dir_close(dh)
+}
+
+pub fn pf_decode_w16(reg int, off int, n int) ?Str {
+    return decode_w16_region(reg, off, n)
+}
+
+pub fn pf_temp_base_dir() Str {
+    let r1 = pf_env_get_opt("TMP")
+    is r1 {
+        Some(v) -> {
+            if (v.len() > 0) { return v }
+        }
+        None -> {}
+    }
+    let r2 = pf_env_get_opt("TEMP")
+    is r2 {
+        Some(v) -> {
+            if (v.len() > 0) { return v }
+        }
+        None -> {}
+    }
+    let r3 = pf_env_get_opt("USERPROFILE")
+    is r3 {
+        Some(v) -> {
+            if (v.len() > 0) { return v }
+        }
+        None -> {}
+    }
+    return "."
 }
 
 pub fn pf_dir_names(path Str) List<Str> {

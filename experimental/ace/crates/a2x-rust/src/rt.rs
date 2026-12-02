@@ -1602,13 +1602,34 @@ pub fn a2x_file_close(h: i32) -> i32 {
 
 fn attr_bits(md: &std::fs::Metadata) -> i32 {
     let mut bits = 0;
-    if md.is_dir() {
-        bits |= 1;
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        let fa = md.file_attributes();
+        if fa & 0x10 != 0 {
+            bits |= 1;
+        }
+        if fa & 0x01 != 0 {
+            bits |= 2;
+        }
+        if fa & 0x0400 != 0 {
+            bits |= 4;
+        }
+        return bits;
     }
-    if md.permissions().readonly() {
-        bits |= 2;
+    #[cfg(not(windows))]
+    {
+        if md.is_dir() {
+            bits |= 1;
+        }
+        if md.permissions().readonly() {
+            bits |= 2;
+        }
+        if md.file_type().is_symlink() {
+            bits |= 4;
+        }
+        bits
     }
-    bits
 }
 
 pub fn a2x_path_attrs_w16(region: i32, uoff: i32, ulen: i32) -> i32 {
@@ -1616,7 +1637,7 @@ pub fn a2x_path_attrs_w16(region: i32, uoff: i32, ulen: i32) -> i32 {
         let Some(path) = region_w16_to_string(region, uoff, ulen) else {
             return -4;
         };
-        match std::fs::metadata(&path) {
+        match std::fs::symlink_metadata(&path) {
             Ok(md) => attr_bits(&md),
             Err(e) => map_io_err(&e),
         }
@@ -1624,7 +1645,7 @@ pub fn a2x_path_attrs_w16(region: i32, uoff: i32, ulen: i32) -> i32 {
 }
 
 pub fn a2x_path_attrs_bytes(path: &str) -> i32 {
-    match std::fs::metadata(path) {
+    match std::fs::symlink_metadata(path) {
         Ok(md) => attr_bits(&md),
         Err(e) => map_io_err(&e),
     }
