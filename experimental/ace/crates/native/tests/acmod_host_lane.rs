@@ -245,6 +245,10 @@ struct Host {
 }
 
 static HOST: Mutex<Option<Host>> = Mutex::new(None);
+/// The host state above is process-global (the module's table callback reads
+/// it, and a lane's drop clears it), so the cases must not overlap; under
+/// plain `cargo test` they share one process, unlike nextest's per-test one.
+static SERIAL: Mutex<()> = Mutex::new(());
 
 thread_local! {
     // Result text must outlive the call that borrowed it.
@@ -562,6 +566,7 @@ fn an_immediate_service_crosses_the_bound_table() {
     if skip_if_unprepared() {
         return;
     }
+    let _serial = SERIAL.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut lane = Lane::built(IMMEDIATE, "immediate");
     let host = lane.receipt.host.as_ref().expect("host binding");
     assert_eq!(host.bind_entry, acmod_host::BIND_SYMBOL);
@@ -612,6 +617,7 @@ fn bind_refuses_a_foreign_table_and_a_second_binding() {
     if skip_if_unprepared() {
         return;
     }
+    let _serial = SERIAL.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut lane = Lane::built(IMMEDIATE, "bind_shape");
     assert_eq!(lane.init(), 0);
     let mut wrong_abi = HostTable::new(acmod_host::LEGACY_SERVICE_COUNT, 0, table_call);
@@ -638,6 +644,7 @@ fn a_pending_call_suspends_the_attempt_and_the_replay_commits() {
     if skip_if_unprepared() {
         return;
     }
+    let _serial = SERIAL.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut lane = Lane::built(FETCH, "fetch");
     assert!(lane
         .receipt
@@ -694,6 +701,7 @@ fn an_init_message_handler_can_suspend_and_replay() {
     if skip_if_unprepared() {
         return;
     }
+    let _serial = SERIAL.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut lane = Lane::built(INIT_HTTP, "init_http");
     assert_eq!(lane.init(), 0, "root initializer");
     assert_eq!(lane.bind(), 0);
@@ -715,6 +723,7 @@ fn a_suspended_attempt_rolls_back_lists_storage_and_scalars() {
     if skip_if_unprepared() {
         return;
     }
+    let _serial = SERIAL.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut lane = Lane::built(TX, "tx");
     assert_eq!(lane.init(), 0);
     assert_eq!(lane.bind(), 0);
@@ -746,6 +755,57 @@ fn a_suspended_attempt_rolls_back_lists_storage_and_scalars() {
     );
 }
 
+/// PLAN-1178: a hidden per-dispatch queue (`__age_p_hidden_outbound`) and an
+/// owned text cell beside a suspendable call. The attempt queues an outbound
+/// entry and overwrites the text, then parks on HTTP: both must read back as
+/// before the attempt, and the replay commits each exactly once.
+const HIDDEN: &str = r#"
+widget HiddenProbe {
+    msg { Out(str), Go }
+    model {
+        var a str = "init"
+        var saved str = ""
+    }
+    view { col { text "hidden" } }
+    on {
+        .Go -> {
+            .a = "pending"
+            .Out("queued")
+            .saved = Http.get("auto:back:/hidden")
+        }
+    }
+}
+"#;
+
+#[test]
+fn a_suspended_attempt_restores_the_hidden_queue_and_text_then_commits_once() {
+    if skip_if_unprepared() {
+        return;
+    }
+    let _serial = SERIAL.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut lane = Lane::built(HIDDEN, "hidden");
+    assert_eq!(lane.init(), 0);
+    assert_eq!(lane.bind(), 0);
+    assert_eq!(lane.call("Go"), acmod_host::SUSPENDED);
+    assert_eq!(
+        lane.list_len("__age_p_hidden_outbound"),
+        0,
+        "the queued outbound entry was rolled back with the attempt"
+    );
+    assert_eq!(lane.read_str("a"), "init", "text restored");
+    assert_eq!(lane.read_str("saved"), "", "nothing adopted while pending");
+    with_host(|h| {
+        h.journal.insert((1, 1), 0);
+        h.results.insert((1, 1), "done".to_string());
+    });
+    assert_eq!(lane.call("Go"), 0, "replay commits");
+    assert_eq!(lane.list_len("__age_p_hidden_outbound"), 2);
+    assert_eq!(lane.elem("__age_p_hidden_outbound", 0), "Out");
+    assert_eq!(lane.elem("__age_p_hidden_outbound", 1), "queued");
+    assert_eq!(lane.read_str("a"), "pending");
+    assert_eq!(lane.read_str("saved"), "done");
+}
+
 /// R-08 (review r1): a module with list cells but no host service declares
 /// no host binding and replaces its list as before. (Which drop the
 /// lowering picks is `lower::list_drop_symbol`, unit-tested; the runtime
@@ -757,6 +817,7 @@ fn a_module_with_lists_but_no_host_service_declares_no_binding() {
     if skip_if_unprepared() {
         return;
     }
+    let _serial = SERIAL.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut lane = Lane::built(PLAIN_LIST, "plain_list");
     assert!(lane.receipt.host.is_none());
     assert!(!lane.receipt.symbols().contains(acmod_host::BIND_SYMBOL));
@@ -772,6 +833,7 @@ fn a_text_leaf_and_an_initializer_cannot_reach_a_pending_call() {
     if skip_if_unprepared() {
         return;
     }
+    let _serial = SERIAL.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let leaf = Lane::build(LEAF_HTTP, "leaf_http")
         .err()
         .expect("the leaf is refused");
@@ -792,6 +854,7 @@ fn a_module_without_host_services_is_unchanged() {
     if skip_if_unprepared() {
         return;
     }
+    let _serial = SERIAL.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut lane = Lane::built(PLAIN, "plain");
     assert!(lane.receipt.host.is_none());
     assert!(!lane.receipt.symbols().contains(acmod_host::BIND_SYMBOL));
@@ -809,6 +872,7 @@ fn an_await_and_a_text_helper_suspend_through_the_callee() {
     if skip_if_unprepared() {
         return;
     }
+    let _serial = SERIAL.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut lane = Lane::built(AWAIT, "await");
     let services: Vec<&str> = lane
         .receipt
@@ -890,6 +954,7 @@ fn a_suspended_attempt_restores_two_cells_naming_one_list() {
     if skip_if_unprepared() {
         return;
     }
+    let _serial = SERIAL.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut lane = Lane::built(ALIAS, "alias");
     assert_eq!(lane.init(), 0);
     assert_eq!(lane.bind(), 0);
@@ -921,6 +986,7 @@ fn an_in_place_element_replace_before_a_pending_call_is_rolled_back() {
     if skip_if_unprepared() {
         return;
     }
+    let _serial = SERIAL.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut lane = Lane::built(SET, "set");
     assert_eq!(lane.init(), 0);
     assert_eq!(lane.bind(), 0);
@@ -948,6 +1014,7 @@ fn a_package_derived_page_suspends_on_explicit_await_and_bare_await_stmt() {
     if skip_if_unprepared() {
         return;
     }
+    let _serial = SERIAL.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let back_api = r#"
 pub fn create_card(title str) ~Str {
     return Http.post_json("auto:back:/api/cards", title)

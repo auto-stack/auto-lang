@@ -360,6 +360,22 @@ impl Lane {
             .expect("record_size")
     }
 
+    /// PLAN-1178: call a root-mode entry with one borrowed `str` payload
+    /// (frame `(state, ptr, len) -> i32`).
+    fn call_str(&self, symbol: &str, root: &mut Vec<u64>, text: &str) -> i32 {
+        let s = self
+            .module
+            .as_ref()
+            .expect("module loaded")
+            .symbol(symbol)
+            .expect("entry export");
+        // Safety: the payload is borrowed for the call only.
+        unsafe {
+            let f: extern "C" fn(i64, i64, i32) -> i32 = std::mem::transmute(s.address());
+            f(root.as_mut_ptr() as i64, text.as_ptr() as i64, text.len() as i32)
+        }
+    }
+
     fn root(&self) -> Vec<u64> {
         let state = self.receipt.state.as_ref().expect("root mode state block");
         vec![0u64; (state.size as usize).div_ceil(8)]
@@ -1026,3 +1042,110 @@ widget App {
     assert_eq!(lane.release(&mut root_a), 0);
     assert_eq!(lane.release(&mut root_b), 0);
 }
+
+/// PLAN-1178 (V-01 real PE): a failing dispatch in a module whose root holds
+/// a hidden per-dispatch queue (`__age_p_hidden_outbound`) beside owned text
+/// and a list. `Set` commits a text and one queued outbound entry. `Go` takes
+/// a `str` payload, overwrites the text, clones it into a second cell, queues
+/// another entry, then fails at run time (out-of-range list read).
+/// Oracle: every cell — text, the hidden queue and its element — reads back
+/// exactly as before the failed call; the named status is returned; a second
+/// dispatch on the same root succeeds; release leaves nothing behind.
+#[test]
+fn a_failed_dispatch_restores_text_and_hidden_queue_cells_to_the_snapshot() {
+    let src = r#"
+widget App {
+    msg { Out(str), Set(str), Go(str) }
+    model {
+        var a str = "init"
+        var b str = ""
+        var xs []int = [1, 2]
+        var n int = 0
+    }
+    view { col { text "probe" } }
+    on {
+        .Set(s) -> {
+            .a = s
+            .Out(s)
+        }
+        .Go(s) -> {
+            .a = s
+            .b = .a
+            .Out("from-go")
+            .n = .xs[9]
+        }
+    }
+}
+"#;
+    let units = vec![ace_core::source::packages::PackageModuleInput {
+        package: "app".into(),
+        version: "1.0.0".into(),
+        id: "app".into(),
+        source: src.into(),
+        provider: None,
+    }];
+    let lane = Lane::build_package(&units, "app::app", "hidden-rollback");
+    let init = lane.entry("init", None);
+    let entries: Vec<(String, String, Option<String>, Vec<String>)> = lane
+        .product
+        .entries
+        .iter()
+        .map(|e| (format!("{:?}", e.kind), e.symbol.clone(), e.msg.clone(), e.params.clone()))
+        .collect();
+    let names: Vec<String> = lane.product.cells.iter().map(|c| c.name.clone()).collect();
+    let find = |msg: &str| -> String {
+        lane.product
+            .entries
+            .iter()
+            .find(|e| e.kind.as_str() == "handler" && e.msg.as_deref() == Some(msg))
+            .unwrap_or_else(|| panic!("no {msg} entry: entries={entries:?} cells={names:?}"))
+            .symbol
+            .clone()
+    };
+    let set = find("Set");
+    let go = find("Go");
+    assert!(
+        names.iter().any(|n| n == "__age_p_hidden_outbound"),
+        "the module must carry the hidden outbound queue: {names:?} entries={entries:?}"
+    );
+    let a = lane.ordinal("a");
+    let b = lane.ordinal("b");
+    let n = lane.ordinal("n");
+    let q = lane.ordinal("__age_p_hidden_outbound");
+    let text = |ord: usize, root: &mut Vec<u64>| -> String {
+        String::from_utf8(lane.read(ord, root, 256).expect("text read")).expect("UTF-8")
+    };
+    let mut root_a = lane.root();
+    let mut root_b = lane.root();
+    assert_eq!(lane.call(&init, &mut root_a), 0);
+    assert_eq!(lane.call(&init, &mut root_b), 0);
+    assert_eq!(lane.call_str(&set, &mut root_a, "committed"), 0);
+    assert_eq!(text(a, &mut root_a), "committed");
+    // An outbound entry is queued as two rows: the message name, then payloads.
+    assert_eq!(lane.read_int(q, &mut root_a), 2, "one queued outbound entry");
+
+    // The failing dispatch: named negative status, nothing adopted.
+    let status = lane.call_str(&go, &mut root_a, "changed");
+    assert!(status < 0, "the out-of-range read must fail the dispatch: {status}");
+    assert_eq!(text(a, &mut root_a), "committed", "text restored from the snapshot");
+    assert_eq!(text(b, &mut root_a), "", "the failed clone left nothing behind");
+    assert_eq!(lane.read_int(n, &mut root_a), 0);
+    assert_eq!(lane.read_int(q, &mut root_a), 2, "the hidden queue is restored");
+    let mut row = |i: i32| lane.read_elem(q, i, &mut root_a, 256).expect("queued entry readable");
+    assert_eq!(row(0), b"Out");
+    assert_eq!(row(1), b"committed");
+
+    // The same root still serves; the other instance was never touched.
+    assert_eq!(lane.call_str(&set, &mut root_a, "again"), 0);
+    assert_eq!(text(a, &mut root_a), "again");
+    // The queue is per dispatch: the next call starts it over.
+    assert_eq!(lane.read_int(q, &mut root_a), 2);
+    let mut row = |i: i32| lane.read_elem(q, i, &mut root_a, 256).expect("queued entry readable");
+    assert_eq!(row(0), b"Out");
+    assert_eq!(row(1), b"again");
+    assert_eq!(text(a, &mut root_b), "init");
+    assert_eq!(lane.read_int(q, &mut root_b), 0);
+    assert_eq!(lane.release(&mut root_a), 0);
+    assert_eq!(lane.release(&mut root_b), 0);
+}
+

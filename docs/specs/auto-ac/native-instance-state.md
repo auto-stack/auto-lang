@@ -85,6 +85,14 @@ record 元素的答案是 `record_size` 字节镜像（标量按 MIR 偏移）�
 `rollback`（恢复快照，按 ledger 释放本 epoch 内未被恢复 cell 引用的全部分配）。队列满 = 具名
 失败 `-31` 并回滚，绝不立即释放（否则破坏回滚保证）。嵌套调用共享入口事务。
 
+### 6a. 隐藏 cell 的快照与回滚（PLAN-1178，D-1097-20）
+
+- **回滚不区分字段种类**：`ac_rt_epoch_rollback` 把整个 cell 表从快照**按字节恢复**（一次 `memcpy`），随后按 ledger 释放本 epoch 内、恢复后不再被任何 cell 引用的分配。恢复不解读 cell 内容，所以标量、`str`、record、`List` 与隐藏 cell（`__age_p_hidden_outbound`／`_navigation`／`_focus`，均为 `List<Str>` 的每派发队列）走同一条路径，不需要也不存在"按种类的克隆"。
+- **owned 叶表只是保留集**：`open` 写入根头的叶偏移表（每个 `str` cell 一项、每个 record cell 的每个 `str` 叶一项）在回滚里只用于 `cell_still_owns` 的**指针相等**判定，不触发任何文本克隆。因此隐藏 cell 的 16 字节 `Cell` 映像不会被当作 `(ptr, len)` 读，也就没有"长度为负哨兵 → `ac_rt_own_clone` 失败（`RT-FAIL -2`）"的路径。PLAN-1172 之前回滚逐叶克隆，那是 D-1097-20 的成因；1172 改为字节恢复后该机制已不存在。
+- **隐藏队列是每派发的**：入口每次尝试都从快照恢复，所以失败或挂起的派发在队列上压入的行（消息名、各载荷）随回滚消失；成功提交后宿主读到的恰是本次派发的行，不累积此前派发的内容。
+- **挂起与失败同律**：可挂起入口在等待期间按失败路径回滚（`suspend` → `rollback` ＋ 列表快照恢复），重放提交恰一次；迟到的应答因日志已随派发结束而无处落地。
+- **回归绑定**：`ace-native::acmod_state_lane::a_failed_dispatch_restores_text_and_hidden_queue_cells_to_the_snapshot`（`str` 载荷、先写文本再克隆、压队列后越界取列表元素失败；文本、队列长度与队列行均回到快照，同一根再派发成功，另一实例不受影响）；`ace-native::acmod_host_lane::a_suspended_attempt_restores_the_hidden_queue_and_text_then_commits_once`（挂起路径）。判定力：把回滚改成清零 cell 表时两条用例均变红；把隐藏 cell 登记进 owned 叶表（类型误用）时无可观察影响，符合上述第 2 点。`acmod_host_lane` 的用例共用进程级宿主状态，已加串行锁（普通 `cargo test` 单进程下原先会互相踩）。
+
 ## 7. 宿主接入（AutoUI）
 
 `AcGuestEngine` 按回执 `state_mode` 分派：根模式 = 一份模块镜像 ＋ 每实例一块状态根；`init`
