@@ -93,3 +93,62 @@ fn tsrej_02_depth_budget_is_a_named_rejection() {
     );
     let _ = ScriptLang::TypeScript;
 }
+
+#[test]
+fn tsrej_03_age_instance_dispatch_and_image2d_are_named_rejected() {
+    use ace_core::source::age_h0::LegacyWidgetAlias;
+    use ace_core::source::age_package::compile_age_package;
+    use ace_core::source::age_resources::{CAP_AGE2D_SCENE, CAP_AGE2D_SPRITE};
+    use ace_core::source::packages::{PackageModuleInput, PACKAGES_CAPABILITY};
+
+    let cases = [
+        (
+            "pub fn route() int {\n    return instance.dispatch(4, \"Touch\")\n}\n\nfn main() int { return route() }\n",
+            "age.instance.dispatch.v1",
+        ),
+        (
+            "pub fn load() int {\n    let img Image2D = image2d.png(\"assets/atlas.png\")\n    return img.byte_length\n}\n\nfn main() int { return load() }\n",
+            "age.image2d.png.v1",
+        ),
+    ];
+    let caps = vec![
+        PACKAGES_CAPABILITY.to_string(),
+        CAP_AGE2D_SCENE.to_string(),
+        CAP_AGE2D_SPRITE.to_string(),
+    ];
+    let ts = TypeScriptTargetProvider;
+    let js = ace_a2x_ts::JavaScriptTargetProvider;
+
+    for (src, expected_symbol) in cases {
+        let compiled = compile_age_package(
+            &[PackageModuleInput {
+                package: "app".into(),
+                version: "1.0.0".into(),
+                id: "main".into(),
+                source: src.into(),
+                provider: None,
+            }],
+            "app::main",
+            LegacyWidgetAlias::Reject,
+            &caps,
+        )
+        .expect("AGE package compiles");
+        let checked = Box::leak(Box::new(compiled.checked));
+        let view = ace_a2x_core::SemanticView::from_checked(checked).expect("view admission");
+        let fns: Vec<&ace_a2x_core::FnFacts<'_>> = view.functions().iter().collect();
+        for provider in [&ts as &dyn TargetProvider, &js as &dyn TargetProvider] {
+            let err = provider
+                .produce_fragments(&view, &fns, Family::RecordText)
+                .expect_err("AGE graphics host op must be explicitly rejected on TS/JS");
+            assert_eq!(
+                err.code, "a2ts.age-gfx-unsupported",
+                "expected named refusal for {expected_symbol}, got: {err:?}"
+            );
+            assert!(
+                err.detail.contains(expected_symbol),
+                "refusal detail must name {expected_symbol}: {}",
+                err.detail
+            );
+        }
+    }
+}

@@ -1440,6 +1440,16 @@ impl<'v, 'a> Cx<'v, 'a> {
                 "foreign native declarations are outside the script target domain",
             ));
         }
+        // 4b) PLAN-1193: AGE graphics / instance-dispatch host ops have no
+        // TypeScript/Web replay lane and must be refused explicitly by name.
+        if let Some(sym) = self.view.gfx_symbol(target) {
+            return Err(A2xReject::new(
+                "a2ts.age-gfx-unsupported",
+                format!(
+                    "AGE graphics host operation `{sym}` is outside the TypeScript/JavaScript support domain"
+                ),
+            ));
+        }
         // 5) stdlib port (external signature only)
         if self.view.external_by_def(target).is_some() {
             if let Some(port_id) = self.resolve_stdlib_port_id(target) {

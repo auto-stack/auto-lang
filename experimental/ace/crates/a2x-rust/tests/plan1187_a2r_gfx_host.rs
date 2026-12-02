@@ -247,7 +247,7 @@ fn p1187_all_15_host_algorithm_ops_lower_with_typed_args_and_str_channel() {
 }
 
 #[test]
-fn p1187_unsupported_image2d_png_is_named_rejected() {
+fn p1187_image2d_png_lowers_to_a2r_host_bridge_since_plan1193() {
     let src = "pub fn probe() int {\n    let img Image2D = image2d.png(\"a.png\")\n    return img.width\n}\n\nfn main() int { return probe() }\n";
     let caps = [
         PACKAGES_CAPABILITY.to_string(),
@@ -261,11 +261,12 @@ fn p1187_unsupported_image2d_png_is_named_rejected() {
     )
     .expect("image2d.png compiles");
     let view = SemanticView::from_checked(&compiled.checked).expect("view");
-    let err = lower_program(&view, "main").expect_err("image2d.png has no A2R host bridge");
-    let msg = format!("{err:?}");
+    let lowered = lower_program(&view, "main")
+        .expect("PLAN-1193: image2d.png now lowers through the A2R host-identity bridge");
+    let text = print_program(&lowered);
     assert!(
-        msg.contains("age.image2d.png.v1"),
-        "named rejection mentions the unsupported symbol: {msg}"
+        text.contains("a2r_age_image2d_png(\"a.png\")"),
+        "expected A2R image2d.png host bridge call: {text}"
     );
 }
 

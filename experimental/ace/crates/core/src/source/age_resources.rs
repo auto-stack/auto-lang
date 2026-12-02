@@ -223,6 +223,8 @@ pub const CAP_AGE2D_QUERY: &str = "age2d.query";
 pub const CAP_AGE2D_INPUT: &str = "age2d.input";
 pub const CAP_AGE2D_SCENE: &str = "age2d.scene";
 pub const CAP_AGE2D_SPRITE: &str = "age2d.sprite";
+/// PLAN-1193 (IF-TOPDOWN-TOUCH-ROUTE): typed scene-row to component-instance dispatch.
+pub const INSTANCE_DISPATCH_SYMBOL: &str = "age.instance.dispatch.v1";
 
 const GP_I32: AgeGfxParam = AgeGfxParam::Scalar(VT::I32);
 const GP_BOOL: AgeGfxParam = AgeGfxParam::Scalar(VT::Bool);
@@ -357,6 +359,17 @@ pub const AGE_GFX_SERVICE_OPS: &[AgeGfxServiceOp] = &[
         params: &[GP_I32, GP_STR, GP_I32, GP_I32],
         result: R_I32,
         capability: CAP_AGE2D_SPRITE,
+        lane: AgeGfxLane::HostAlgorithm,
+    },
+    // PLAN-1193 (IF-TOPDOWN-TOUCH-ROUTE): synchronous checked dispatch from a
+    // hit scene row ordinal (e.g. Cast2D.node / Sweep2D.node / last_node) to
+    // the corresponding live component instance's declared unit message handler.
+    AgeGfxServiceOp {
+        callee: "instance.dispatch",
+        symbol: INSTANCE_DISPATCH_SYMBOL,
+        params: &[GP_I32, GP_STR],
+        result: R_I32,
+        capability: CAP_AGE2D_SCENE,
         lane: AgeGfxLane::HostAlgorithm,
     },
     // #4 资源：图像身份（宿主计算注入）与帧表（纯值构造，AV 可执行）

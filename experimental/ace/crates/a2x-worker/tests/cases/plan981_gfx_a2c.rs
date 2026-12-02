@@ -180,8 +180,8 @@ fn p981_gfx_a2c_runtime_page_declares_host_externs() {
     assert!(!plain.contains("PLAN-981 A2C host face"));
 }
 
-/// A2R 车道（PLAN-1187 更新）：HostAlgorithm 标量/str op 经 `a2x_age_host_call`
-/// 宿主表发射；无宿主桥的 op（如 `image2d.png`）仍具名拒。
+/// A2R 车道（PLAN-1187 + PLAN-1193 更新）：HostAlgorithm 标量/str op 经
+/// `a2x_age_host_call` 宿主表发射，`image2d.png` 经 `a2r_age_image2d_png` 发射。
 #[test]
 fn p981_gfx_a2r_lane_named_rejects_host_ops() {
     let compiled = compile(SCALAR_SRC);
@@ -199,12 +199,12 @@ fn p981_gfx_a2r_lane_named_rejects_host_ops() {
     let img_compiled = compile(img_src);
     let img_view = SemanticView::from_checked(&img_compiled.checked)
         .unwrap_or_else(|r| panic!("view admission: {r}"));
-    let err = lower_program(&img_view, "main")
-        .expect_err("unsupported host-identity op `image2d.png` must still be named-refused");
-    let msg = format!("{err:?}");
+    let img_lowered =
+        lower_program(&img_view, "main").expect("PLAN-1193: image2d.png lowers via A2R host bridge");
+    let img_text = ace_a2x_rust::print_program(&img_lowered);
     assert!(
-        msg.contains("age.image2d.png.v1"),
-        "named A2R boundary: {msg}"
+        img_text.contains("a2r_age_image2d_png(\"a.png\")"),
+        "A2R host-identity lane emits image2d.png bridge: {img_text}"
     );
 }
 

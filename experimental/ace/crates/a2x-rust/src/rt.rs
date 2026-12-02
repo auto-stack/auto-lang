@@ -3148,6 +3148,52 @@ fn a2r_host_asset_identity(service: &str, path: &str) -> A2xResult<(A2xStr, i32)
     Ok((owned, frame.out.b as i32))
 }
 
+/// PLAN-1193: confined `age.image2d.png.v1` host identity call returning all four
+/// `Image2D` fields `(sha256, byte_length, width, height)` through `A2rHostFrame`
+/// (`out.kind == 7`, `out.a` = 64 hex bytes, `out.b` = PNG byte length,
+/// `results[0..2]` = positive PNG IHDR width/height).
+fn a2r_host_image2d_identity(service: &str, path: &str) -> A2xResult<(A2xStr, i32, i32, i32)> {
+    let table = unsafe { A2R_HOST_TABLE };
+    if table.is_null() {
+        return Err(AutoTrap::Foreign(-1101));
+    }
+    let id = a2r_service_id(service)?;
+    let call = unsafe { (*table).call }.ok_or(AutoTrap::Foreign(-1102))?;
+    let mut frame = A2rHostFrame {
+        argc: 1,
+        status: 0,
+        args: [A2rHostArg::default(); 8],
+        out: A2rHostArg::default(),
+        results: [0; 32],
+        result_count: 0,
+    };
+    frame.args[0] = A2rHostArg { kind: 1, a: path.as_ptr() as u64, b: path.len() as u64 };
+    let status = unsafe { call((*table).ctx, id, 0, &mut frame) };
+    if status != 0 {
+        return Err(AutoTrap::Foreign(status));
+    }
+    if frame.out.kind != 7
+        || frame.out.a == 0
+        || frame.out.b == 0
+        || frame.out.b > i32::MAX as u64
+        || frame.result_count < 2
+    {
+        return Err(AutoTrap::Foreign(-1108));
+    }
+    let width = frame.results[0];
+    let height = frame.results[1];
+    if width == 0 || width > i32::MAX as u32 || height == 0 || height > i32::MAX as u32 {
+        return Err(AutoTrap::Foreign(-1108));
+    }
+    let digest = unsafe { std::slice::from_raw_parts(frame.out.a as *const u8, 64) };
+    if !digest.iter().all(|b| b.is_ascii_hexdigit()) {
+        return Err(AutoTrap::Foreign(-1108));
+    }
+    let hex = std::str::from_utf8(digest).map_err(|_| AutoTrap::Foreign(-1108))?;
+    let owned = a2x_str_clone(hex)?;
+    Ok((owned, frame.out.b as i32, width as i32, height as i32))
+}
+
 static mut A2R_LAST_RESULTS: [u32; 32] = [0; 32];
 static mut A2R_LAST_RESULT_COUNT: u32 = 0;
 

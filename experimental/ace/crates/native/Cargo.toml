@@ -103,6 +103,10 @@ name = "acmod_plan1191_root_receipt"
 path = "tests/acmod_plan1191_root_receipt.rs"
 
 [[test]]
+name = "acmod_plan1193_topdown_touch"
+path = "tests/acmod_plan1193_topdown_touch.rs"
+
+[[test]]
 name = "conformance"
 path = "tests/conformance.rs"
 

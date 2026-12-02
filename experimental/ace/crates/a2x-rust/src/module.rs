@@ -130,6 +130,37 @@ fn reject(code: &'static str, detail: impl Into<String>) -> A2xReject {
     A2xReject::new(code, detail.into())
 }
 
+/// PLAN-1193: enforce the same per-function static 32-credit admission gate on
+/// A2R event modules that `ace-lowering::hir_adapter` enforces on AV and AC.
+fn check_age_gfx_static_credits(view: &SemanticView<'_>) -> Result<(), A2xReject> {
+    use ace_core::hir::ExprKind;
+    use ace_core::source::age_resources::{gfx_credit_cost, GFX_CALLBACK_CREDIT_BUDGET};
+
+    for func in view.functions() {
+        let mut total: u32 = 0;
+        for expr in &func.body.exprs {
+            if let ExprKind::Call { callee, .. } = &expr.kind {
+                if let Some(symbol) = view.gfx_symbol(callee.0 as usize) {
+                    if let Some(op) = view.age_gfx_op(symbol) {
+                        let cost = gfx_credit_cost(op.callee);
+                        total = total.saturating_add(cost);
+                        if total > GFX_CALLBACK_CREDIT_BUDGET {
+                            return Err(reject(
+                                "lower.age-gfx-credits",
+                                format!(
+                                    "gfx service `{}` costs {cost} credits; function `{}` call sites total {total} against frozen per-callback budget {GFX_CALLBACK_CREDIT_BUDGET}",
+                                    op.callee, func.source_name
+                                ),
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 fn is_str_spelling(spelling: &str) -> bool {
     matches!(spelling, "str" | "Str" | "text")
 }
@@ -203,7 +234,8 @@ pub fn assemble_event_program_module_with_exports(
     if let Some(hook) = hook {
         let exact = rust_fn_name(hook);
         let suffix = format!("_{hook}");
-        let mut found = None;
+        let mut exact_match: Option<(String, String)> = None;
+        let mut suffix_match: Option<(String, String)> = None;
         for line in module.lib_rs.lines() {
             let Some(rest) = line.strip_prefix("pub fn ") else {
                 continue;
@@ -214,12 +246,20 @@ pub fn assemble_event_program_module_with_exports(
             if !after.starts_with(')') {
                 continue;
             }
-            if name == exact || name.ends_with(&suffix) {
-                found = Some(name.to_string());
+            let ret = after
+                .split_once("-> ")
+                .and_then(|(_, r)| r.split_once(" {"))
+                .map(|(r, _)| r.trim().to_string())
+                .unwrap_or_default();
+            if name == exact {
+                exact_match = Some((name.to_string(), ret));
                 break;
             }
+            if suffix_match.is_none() && name.ends_with(&suffix) {
+                suffix_match = Some((name.to_string(), ret));
+            }
         }
-        let function = found.ok_or_else(|| {
+        let (function, ret_ty) = exact_match.or(suffix_match).ok_or_else(|| {
             reject(
                 "a2r.hook",
                 format!("graphics hook `{hook}` has no argument-free lowered function"),
@@ -227,6 +267,25 @@ pub fn assemble_event_program_module_with_exports(
         })?;
         module.lib_rs.push_str(&format!(
             "\n#[export_name = \"a2r.hook.v1\"]\npub extern \"C\" fn a2r_graphics_hook() -> i32 {{\n    match {function}() {{ Ok(_) => 0, Err(_) => -1 }}\n}}\n"
+        ));
+        // PLAN-1193: additive result-bearing hook export mirroring
+        // `acmod.graphics-hook.v1(out, cap)` while keeping `a2r.hook.v1` intact.
+        let result_body = match ret_ty.as_str() {
+            "A2xResult<i32>" => format!(
+                "    match {function}() {{\n        Ok(v) => {{\n            if cap < 4 || out.is_null() {{ return -1108; }}\n            let bytes = v.to_le_bytes();\n            unsafe {{ std::ptr::copy_nonoverlapping(bytes.as_ptr(), out, 4); }}\n            4\n        }}\n        Err(AutoTrap::Foreign(code)) => if code < 0 {{ code }} else {{ -1 }},\n        Err(_) => -1,\n    }}"
+            ),
+            "A2xResult<f32>" => format!(
+                "    match {function}() {{\n        Ok(v) => {{\n            if cap < 4 || out.is_null() {{ return -1108; }}\n            let bytes = v.to_bits().to_le_bytes();\n            unsafe {{ std::ptr::copy_nonoverlapping(bytes.as_ptr(), out, 4); }}\n            4\n        }}\n        Err(AutoTrap::Foreign(code)) => if code < 0 {{ code }} else {{ -1 }},\n        Err(_) => -1,\n    }}"
+            ),
+            "A2xResult<bool>" => format!(
+                "    match {function}() {{\n        Ok(v) => {{\n            if cap < 1 || out.is_null() {{ return -1108; }}\n            let byte = [if v {{ 1u8 }} else {{ 0u8 }}];\n            unsafe {{ std::ptr::copy_nonoverlapping(byte.as_ptr(), out, 1); }}\n            1\n        }}\n        Err(AutoTrap::Foreign(code)) => if code < 0 {{ code }} else {{ -1 }},\n        Err(_) => -1,\n    }}"
+            ),
+            _ => format!(
+                "    let _ = (out, cap);\n    match {function}() {{\n        Ok(_) => 0,\n        Err(AutoTrap::Foreign(code)) => if code < 0 {{ code }} else {{ -1 }},\n        Err(_) => -1,\n    }}"
+            ),
+        };
+        module.lib_rs.push_str(&format!(
+            "\n#[export_name = \"a2r.hook.result.v1\"]\npub extern \"C\" fn a2r_graphics_hook_result(out: *mut u8, cap: i32) -> i32 {{\n{result_body}\n}}\n"
         ));
         module.graphics_hook = Some(hook.to_string());
     }
@@ -270,6 +329,7 @@ pub fn assemble_event_program_module(
     input_hash: &str,
 ) -> Result<EventModuleSource, A2xReject> {
     let view = SemanticView::from_checked_event_program(&program.checked)?;
+    check_age_gfx_static_credits(&view)?;
     // Package/view-data selectors (`__age_state_<i>_<field>`) carry the list
     // values the host projects from the authored view; the scalar module lane
     // skips them (and the container globals only they read) instead of
@@ -516,6 +576,7 @@ pub fn assemble_event_program_module(
             "age.model3d.glb.v1" => "a2r_age_model3d_glb",
             "age.map2d.load.v1" => "a2r_age_map2d_load",
             "age.scene3d.load.v1" => "a2r_age_scene3d_load",
+            "age.image2d.png.v1" => "a2r_age_image2d_png",
             _ => continue,
         };
         if !emitted_host.insert(func) {
@@ -532,9 +593,15 @@ pub fn assemble_event_program_module(
                     format!("AGE port `{result_port}` has no checked record"),
                 )
             })?;
-        lib.push_str(&format!(
-            "pub fn {func}(path: &str) -> A2xResult<{record}> {{\n    let (f_sha256, f_byte_length) = a2r_host_asset_identity(\"{op_symbol}\", path)?;\n    Ok({record} {{ f_sha256, f_byte_length }})\n}}\n\n"
-        ));
+        if op_symbol == "age.image2d.png.v1" {
+            lib.push_str(&format!(
+                "pub fn {func}(path: &str) -> A2xResult<{record}> {{\n    let (f_sha256, f_byte_length, f_width, f_height) = a2r_host_image2d_identity(\"{op_symbol}\", path)?;\n    Ok({record} {{ f_sha256, f_byte_length, f_width, f_height }})\n}}\n\n"
+            ));
+        } else {
+            lib.push_str(&format!(
+                "pub fn {func}(path: &str) -> A2xResult<{record}> {{\n    let (f_sha256, f_byte_length) = a2r_host_asset_identity(\"{op_symbol}\", path)?;\n    Ok({record} {{ f_sha256, f_byte_length }})\n}}\n\n"
+            ));
+        }
     }
     let body = print_program(&lowered);
     lib.push_str(&body);

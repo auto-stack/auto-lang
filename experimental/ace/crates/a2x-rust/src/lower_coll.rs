@@ -2472,6 +2472,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 "age.model3d.glb.v1" => "a2r_age_model3d_glb",
                 "age.map2d.load.v1" => "a2r_age_map2d_load",
                 "age.scene3d.load.v1" => "a2r_age_scene3d_load",
+                "age.image2d.png.v1" => "a2r_age_image2d_png",
                 other => {
                     return Err(A2xReject::unsupported_op(format!(
                         "AGE host-identity resource `{other}` has no A2R host bridge"
@@ -2675,8 +2676,41 @@ impl<'a, 'v> CollLower<'a, 'v> {
                             ))
                         })?;
                     let mut lowered = Vec::with_capacity(eval_args.len());
-                    for &arg in eval_args {
-                        lowered.push(self.expr(arg, out)?);
+                    for (&arg, param) in eval_args.iter().zip(op.params.iter()) {
+                        let expr = self.expr(arg, out)?;
+                        let expr = match (param, expr) {
+                            (
+                                AgeGfxParam::Port(arg_port),
+                                expr @ (RExpr::GlobalRead {
+                                    record_read: true, ..
+                                }
+                                | RExpr::Ref { .. }),
+                            ) => {
+                                let (rec_name, rec_id) = port_record(arg_port)?;
+                                if !self.clones.contains(&rec_id) {
+                                    self.clones.push(rec_id);
+                                }
+                                let borrowed = match expr {
+                                    RExpr::Ref { inner }
+                                        if matches!(
+                                            inner.as_ref(),
+                                            RExpr::GlobalRead {
+                                                record_read: true, ..
+                                            }
+                                        ) =>
+                                    {
+                                        *inner
+                                    }
+                                    other => other,
+                                };
+                                RExpr::StrFn {
+                                    func: format!("a2x_rt_clone_{rec_name}"),
+                                    args: vec![borrowed],
+                                }
+                            }
+                            (_, expr) => expr,
+                        };
+                        lowered.push(expr);
                     }
                     if lowered.len() != fields.len() {
                         return Err(A2xReject::unsupported_expr(format!(
@@ -3241,6 +3275,14 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     // declared type (the static is emitted with it) — a u64
                     // global read must not be typed i32.
                     let ty = self.view.resolve_use_ty(e.ty)?;
+                    if matches!(ty, ace_a2x_core::Ty::Record(_)) {
+                        return Ok(RExpr::GlobalRead {
+                            name,
+                            owned_clone: false,
+                            list_clone: false,
+                            record_read: true,
+                        });
+                    }
                     let owned_clone = matches!(ty, ace_a2x_core::Ty::StrOwned);
                     let list_clone = matches!(ty, ace_a2x_core::Ty::List(_));
                     return self.coll_temp_plain(
@@ -3250,7 +3292,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                             name,
                             owned_clone,
                             list_clone,
-                            record_read: matches!(ty, ace_a2x_core::Ty::Record(_)),
+                            record_read: false,
                         },
                         out,
                     );

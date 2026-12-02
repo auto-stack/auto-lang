@@ -117,7 +117,7 @@ pub fn is_host_symbol(symbol: &str) -> bool {
     };
     matches!(
         group,
-        "query2d" | "input" | "tick" | "row" | "render2d" | "image2d"
+        "query2d" | "input" | "tick" | "row" | "render2d" | "image2d" | "instance"
     )
 }
 
@@ -182,6 +182,7 @@ mod tests {
         assert!(is_host_symbol("age.row.place.v1"));
         assert!(is_host_symbol("age.render2d.spawn.v1"));
         assert!(is_host_symbol("age.image2d.png.v1"));
+        assert!(is_host_symbol("age.instance.dispatch.v1"));
         assert!(is_host_symbol("age.map2d.load.v1"));
         assert!(!is_host_symbol("age.map2d.load.v2"));
         assert!(is_host_symbol("age.scene3d.load.v1"));
