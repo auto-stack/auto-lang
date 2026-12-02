@@ -507,6 +507,14 @@ D-1103-07 关闭。
 audio2d scene（注入 behavior 块）在 A2R 启动；g12a **8/8** oracle 通过（57.37s：cue bank、
 one-shot PCM、held/stay、native stream、lifecycle、alt gain、named rejections、32/33）。
 g12b `hud_cpu,engine_lifecycle,hud_gpu` 三 suite **H01–H12 全通过**（124.04s）。D-1103-08 关闭。
+<<<<<<< HEAD
+=======
+
+**A2R graphics host lane（2026-12-02 部分）**：HostAlgorithm op 现由 `RExpr::AgeHost` 发射
+`a2x_age_host_call`，端口按 AGE_PORT_FIELDS 组装 record；`A2rHostFrame` 扩为 args[8]/results[32]
+并由 `a2r_call` 转接 GraphicsFrame。`query2d.sweep` CPU 对拍通过（node=42）。玩家
+`--a2r-load` 臂与四 cap oracle 未交。
+>>>>>>> plan-1103-dev
 
 **具名未交**：混合 Showcase、MAP/ASSET/PBR/CLIP；33 个动态变体的逐变体原 626 条 receipt oracle
 33/33 动态变体已完成完整 oracle 重放；G12 audio 8/8、hud H01–H12、G10 animation 6/6

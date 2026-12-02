@@ -169,6 +169,42 @@ fn payload_name(ty: Ty) -> &'static str {
 ///
 /// `source_sha256` and `input_hash` are carried by the caller's receipt; they
 /// are not needed to print the Rust text.
+/// PLAN-1103: event module plus an argument-free graphics hook export.
+pub fn assemble_event_program_module_with_hook(
+    program: &ComponentEventProgram,
+    source_sha256: &str,
+    input_hash: &str,
+    hook: Option<&str>,
+) -> Result<EventModuleSource, A2xReject> {
+    let mut module = assemble_event_program_module(program, source_sha256, input_hash)?;
+    if let Some(hook) = hook {
+        let marker = format!("_{hook}(");
+        let mut found = None;
+        for line in module.lib_rs.lines() {
+            if let Some(rest) = line.strip_prefix("pub fn ") {
+                if let Some(name) = rest.split('(').next() {
+                    if line.contains(&marker) {
+                        found = Some(name.to_string());
+                        break;
+                    }
+                }
+            }
+        }
+        let function = found.ok_or_else(|| {
+            reject("a2r.hook", format!("graphics hook `{hook}` has no lowered function"))
+        })?;
+        module.lib_rs.push_str(&format!(
+            "
+#[export_name = \"a2r.hook.v1\"]
+pub extern \"C\" fn a2r_graphics_hook() -> i32 {{
+    match {function}() {{ Ok(_) => 0, Err(_) => -1 }}
+}}
+"
+        ));
+    }
+    Ok(module)
+}
+
 pub fn assemble_event_program_module(
     program: &ComponentEventProgram,
     source_sha256: &str,

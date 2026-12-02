@@ -3058,8 +3058,10 @@ pub struct A2rHostArg {
 pub struct A2rHostFrame {
     pub argc: u32,
     pub status: i32,
-    pub args: [A2rHostArg; 4],
+    pub args: [A2rHostArg; 8],
     pub out: A2rHostArg,
+    pub results: [u32; 32],
+    pub result_count: u32,
 }
 #[repr(C)]
 pub struct A2rHostTable {
@@ -3106,8 +3108,10 @@ fn a2r_host_asset_identity(service: &str, path: &str) -> A2xResult<(A2xStr, i32)
     let mut frame = A2rHostFrame {
         argc: 1,
         status: 0,
-        args: [A2rHostArg::default(); 4],
+        args: [A2rHostArg::default(); 8],
         out: A2rHostArg::default(),
+        results: [0; 32],
+        result_count: 0,
     };
     frame.args[0] = A2rHostArg { kind: 1, a: path.as_ptr() as u64, b: path.len() as u64 };
     let mut status = unsafe { call((*table).ctx, id, 0, &mut frame) };
@@ -3122,6 +3126,58 @@ fn a2r_host_asset_identity(service: &str, path: &str) -> A2xResult<(A2xStr, i32)
     let hex = std::str::from_utf8(digest).map_err(|_| AutoTrap::Foreign(-1108))?;
     let owned = a2x_str_clone(hex)?;
     Ok((owned, frame.out.b as i32))
+}
+
+static mut A2R_LAST_RESULTS: [u32; 32] = [0; 32];
+static mut A2R_LAST_RESULT_COUNT: u32 = 0;
+
+/// One AGE graphics host-table call. `kinds`/`words` are the checked
+/// parameter encodings (2=i32/bool, 3=f32 bits); results are copied into a
+/// module-local frame for the typed record getters below.
+pub fn a2x_age_host_call(symbol: &str, kinds: &[u32], words: &[u64]) -> A2xResult<i64> {
+    let table = unsafe { A2R_HOST_TABLE };
+    if table.is_null() {
+        return Err(AutoTrap::Foreign(-1101));
+    }
+    if kinds.len() != words.len() || kinds.len() > 8 {
+        return Err(AutoTrap::Foreign(-1109));
+    }
+    let id = a2r_service_id(symbol)?;
+    let call = unsafe { (*table).call }.ok_or(AutoTrap::Foreign(-1102))?;
+    let mut frame = A2rHostFrame {
+        argc: kinds.len() as u32,
+        status: 0,
+        args: [A2rHostArg::default(); 8],
+        out: A2rHostArg::default(),
+        results: [0; 32],
+        result_count: 0,
+    };
+    for (index, (kind, word)) in kinds.iter().zip(words).enumerate() {
+        frame.args[index] = A2rHostArg { kind: *kind, a: *word, b: 0 };
+    }
+    let status = unsafe { call((*table).ctx, id, 0, &mut frame) };
+    if status != 0 {
+        return Err(AutoTrap::Foreign(status));
+    }
+    unsafe {
+        A2R_LAST_RESULTS = frame.results;
+        A2R_LAST_RESULT_COUNT = frame.result_count;
+    }
+    Ok(1)
+}
+
+pub fn a2x_age_host_i32(_token: i64, index: i32) -> i32 {
+    if index < 0 || index >= 32 {
+        return 0;
+    }
+    unsafe { A2R_LAST_RESULTS[index as usize] as i32 }
+}
+
+pub fn a2x_age_host_f32(_token: i64, index: i32) -> f32 {
+    if index < 0 || index >= 32 {
+        return 0.0;
+    }
+    f32::from_bits(unsafe { A2R_LAST_RESULTS[index as usize] })
 }
 
 "##

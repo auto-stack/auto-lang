@@ -136,3 +136,119 @@ fn p1103_model_resource_uses_the_host_identity_bridge() {
         "the host identity becomes the checked port record"
     );
 }
+
+const PORT_SRC: &str = "pub fn probe() int {\n    let q Sweep2D = query2d.sweep(1, true, 0.5, 0.0)\n    return q.node\n}\n\nfn main() int {\n    return probe()\n}\n";
+
+#[test]
+fn p1103_gfx_host_lane_emits_service_call_and_port_record() {
+    use ace_a2x_core::SemanticView;
+    use ace_a2x_rust::{lower_program, print_program};
+    use ace_core::source::age_package::compile_age_package;
+    use ace_core::source::age_resources::CAP_AGE2D_QUERY;
+    let caps = [PACKAGES_CAPABILITY.to_string(), CAP_AGE2D_QUERY.to_string()];
+    let compiled = compile_age_package(
+        &[PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: "main".into(),
+            source: PORT_SRC.into(),
+            provider: None,
+        }],
+        "app::main",
+        LegacyWidgetAlias::Reject,
+        &caps,
+    )
+    .expect("AGE package compiles");
+    let view = SemanticView::from_checked(&compiled.checked).expect("view");
+    let program = lower_program(&view, "main").expect("host lane lowers");
+    let lib_rs = print_program(&program);
+    assert!(
+        lib_rs.contains("a2x_age_host_call(\"age.query2d.sweep.v1\""),
+        "the host-lane service call is emitted with its stable symbol"
+    );
+    assert!(
+        lib_rs.contains("f_node: a2x_age_host_i32"),
+        "the port result is built from the host result words"
+    );
+}
+
+#[test]
+#[ignore = "explicit rustc CPU lane for the graphics host table (Plan 1103 D-1103-03)"]
+fn p1103_gfx_host_lane_cpu_sweep() {
+    use ace_a2x_core::SemanticView;
+    use ace_a2x_rust::rt::age_host_runtime_source;
+    use ace_a2x_rust::{lower_program, print_program, record_text_runtime_source};
+    use ace_core::source::age_package::compile_age_package;
+    use ace_core::source::age_resources::CAP_AGE2D_QUERY;
+    let caps = [PACKAGES_CAPABILITY.to_string(), CAP_AGE2D_QUERY.to_string()];
+    let compiled = compile_age_package(
+        &[PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: "main".into(),
+            source: PORT_SRC.into(),
+            provider: None,
+        }],
+        "app::main",
+        LegacyWidgetAlias::Reject,
+        &caps,
+    )
+    .expect("AGE package compiles");
+    let view = SemanticView::from_checked(&compiled.checked).expect("view");
+    let program = lower_program(&view, "main").expect("host lane lowers");
+    let entry = program.entry.clone();
+    let mut source = String::from("#![allow(dead_code, unused_variables, unused_mut)]\n");
+    source.push_str(&record_text_runtime_source(&program.marks));
+    source.push_str(&age_host_runtime_source());
+    source.push_str(&print_program(&program));
+    source.push_str(&format!(r##"
+fn main() {{
+    let table = A2rHostTable {{
+        abi: 7,
+        count: 1,
+        ctx: 0,
+        call: Some(mock_call),
+        resolve: Some(mock_resolve),
+    }};
+    a2r_host_bind(0, (&table as *const A2rHostTable) as i64);
+    match {entry}() {{
+        Ok(value) => println!("{{value}}"),
+        Err(error) => println!("ERR {{error:?}}"),
+    }}
+}}
+unsafe extern "system" fn mock_resolve(_name: *const u8, _len: i32) -> i32 {{ 1 }}
+unsafe extern "system" fn mock_call(_ctx: i64, service: u32, _seq: u32, frame: *mut A2rHostFrame) -> i32 {{
+    if service != 1 {{ return -1; }}
+    let frame = &mut *frame;
+    frame.results[0] = 1;
+    frame.results[1] = 42;
+    frame.results[2] = 1.5f32.to_bits();
+    frame.results[3] = 1.0f32.to_bits();
+    frame.results[4] = 2.0f32.to_bits();
+    frame.results[5] = 0.0f32.to_bits();
+    frame.results[6] = 1.0f32.to_bits();
+    frame.result_count = 7;
+    0
+}}
+"##));
+    let dir = std::env::temp_dir().join(format!("plan1103-gfx-cpu-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let rs = dir.join("probe.rs");
+    std::fs::write(&rs, source).unwrap();
+    let exe = dir.join("probe.exe");
+    let output = std::process::Command::new("rustc")
+        .args(["--edition", "2021", "-O", "-o"])
+        .arg(&exe)
+        .arg(&rs)
+        .output()
+        .expect("rustc");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let run = std::process::Command::new(&exe).output().expect("run");
+    assert_eq!(String::from_utf8_lossy(&run.stdout).trim(), "42");
+    let _ = std::fs::remove_dir_all(&dir);
+}

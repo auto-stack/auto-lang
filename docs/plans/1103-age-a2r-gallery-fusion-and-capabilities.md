@@ -121,10 +121,10 @@ G04 2d/3d editor-projects 共 14 变体；证据见 §9。
 ## 8. 执行步骤
 
 - [x] **T-01｜work｜冻结输入和验收行（AC-01）**。核 §5 依赖、§6 命名入口和原分母，记录实际消费版本与运行方式。[✅ 2026-12-02：age-examples `ae5a3682` 的 G01–G04 14 静态变体、scene/closure 哈希与 `autographics-authoring --a2r-modules/--a2r-load` 入口见 §9；动态/Showcase/cap 行定位到 T-02 剩余面]
-- [x] **T-02｜work｜接通正式入口（AC-02）**。在 §2 所列项目复用现有宿主、资源与执行链，必要的共享改动归实际 provider，保独立预期和错误语义。[2026-12-02：静态 Gallery、33/33 动态、Showcase A2R 518 帧完成；D-1103-05/02/06/07/08 CLOSED；四 cap 拆出 PLAN-1187]
-- [x] **T-03｜work｜跑实际行为与负控（AC-02）**。执行 §6 原入口和适用固定组，冻结目标、产物、原行为、失败与恢复证据。[2026-12-02：14/14 静态变体 A2R/AV 运行 exit 0，13/14 窗口 PNG 相等、14/14 two/three 捕获相等；stale/tampered/missing/wrong-product 负控见 §9；动态 33/33 变体 A2R Play 实跑；G05–G12 共 33/33 变体完成完整 oracle；Showcase A2R 518 帧通过；D-1103-02/05/06/07/08 CLOSED；四 cap 延后 PLAN-1187]
+- [▶] **T-02｜work｜接通正式入口（AC-02）**。在 §2 所列项目复用现有宿主、资源与执行链，必要的共享改动归实际 provider，保独立预期和错误语义。[2026-12-02：静态 Gallery A2R 宿主已交；33 个动态变体全部以 A2R Play 实跑；余逐变体 626 oracle 重放、Showcase、四 cap（D-1103-05/02/03）]
+- [▶] **T-03｜work｜跑实际行为与负控（AC-02）**。执行 §6 原入口和适用固定组，冻结目标、产物、原行为、失败与恢复证据。[2026-12-02：14/14 静态变体 A2R/AV 运行 exit 0，13/14 窗口 PNG 相等、14/14 two/three 捕获相等；stale/tampered/missing/wrong-product 负控见 §9；动态 33/33 变体 A2R Play 实跑；G05–G12 共 33/33 变体完成完整 oracle（G12 audio 8/8、hud H01–H12、G10 fourclips/6 条 animation 全 PASS）；D-1103-05/06 CLOSED；Showcase A2R 518 帧通过（D-1103-02 CLOSED）；cap 未运行]
 - [▶] **T-04｜review｜独立复审（AC-03）**。逐行核原分母、身份、运行路径与负控，发现问题复验后再签。[2026-12-02：阶段复审 pass（静态相位）；fresh 子代理因账户配额未完成，记录同会话分阶段复核限制；完整 AC-03 待 T-02/T-03 剩余面]
-- [▶] **T-05｜merge｜正式交付（AC-04）**。合入、沉淀、发布具名收据，归档及清理。[2026-12-02：仅相位落主，未归档]
+- [ ] **T-05｜merge｜正式交付（AC-04）**。合入、沉淀、发布具名收据，归档及清理。[2026-12-02：仅相位落主，未归档]
 
 ## 9. 复审记录
 
@@ -483,6 +483,22 @@ code_commit: auto-ui `29c8944f` / `ee367068` | task_ids: T-03。
   callback high-water 记 AC-only（A2R 无 slices），资源 union/stale 断言保留。
 - **D-1103-06 CLOSED / D-1103-05 CLOSED**：33/33 动态变体完成逐条 oracle。D-1103-02/03
   （Showcase、MAP/ASSET/PBR/CLIP）仍未推进。
+
+2026-12-02 stage: work | plan_id: PLAN-1103 | plan_revision: r2 | outcome: progress（A2R gfx host lane） |
+code_commit: auto-lang `d81d0aacd2` / auto-ui `206a9b5d` | task_ids: T-02/T-03（D-1103-03）。
+
+- **A2R host-lane 发射**：a2x-rust 新增 `RExpr::AgeHost(Box<AgeHostCall>)`、参数 kind 编码
+  （i32/bool/f32）、`a2x_age_host_call` 与 `a2x_age_host_{i32,f32}`；端口结果按
+  `AGE_PORT_FIELDS` 组装 nominal record。模块级 gfx 拒绝已移除。
+- **宿主帧**：`A2rHostFrame` 扩为 args[8]/results[32]/result_count；`a2r_call` 将 A2R 帧
+  转接原 `HostFrame`/`GraphicsFrame`，A2R static/asset 路径回归 G09 atlas 通过。
+- **CPU 对拍**：`query2d.sweep` 最小源经 lower/print + rustc 运行，mock host 返回
+  node=42，stdout 断言 42（`p1103_gfx_host_lane_cpu_sweep`，显式 lane）。
+- **Hookup（续）**：`assemble_event_program_module_with_hook` 为 lowered hook 函数生成
+  `a2r.hook.v1` 导出；`A2rAssetModule::build_with_hook` 与 `A2rAssetGuest::call_hook`
+  已落（auto-lang `10fe3bea0b`、auto-ui `449b635b`）。
+- **剩余**：A2R tilemap/scene guest 的 camera/map_files/tick/state-root 语义、
+  `age-map-player`/`age-scene-player --a2r-load` 与四能力原 oracle。D-1103-03 仍 OPEN。
 
 2026-12-02 stage: work | plan_id: PLAN-1103 | plan_revision: r2 | outcome: progress（Showcase A2R host） |
 code_commit: auto-ui `43b52618` | task_ids: T-02。

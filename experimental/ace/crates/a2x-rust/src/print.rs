@@ -722,6 +722,39 @@ fn render_expr(e: &RExpr) -> String {
             let args: Vec<String> = args.iter().map(render_val).collect();
             format!("{}({})", func, args.join(", "))
         }
+        RExpr::AgeHost(call) => {
+            let kinds: Vec<String> = call
+                .params
+                .iter()
+                .map(|kind| {
+                    if *kind == "f32" {
+                        "3".into()
+                    } else {
+                        "2".into()
+                    }
+                })
+                .collect();
+            let words: Vec<String> = call
+                .args
+                .iter()
+                .zip(&call.params)
+                .map(|(arg, kind)| {
+                    if *kind == "f32" {
+                        format!("(f32::to_bits({}) as u64)", render_val(arg))
+                    } else if *kind == "bool" {
+                        format!("(if {} {{ 1u64 }} else {{ 0u64 }})", render_val(arg))
+                    } else {
+                        format!("({} as u64)", render_val(arg))
+                    }
+                })
+                .collect();
+            format!(
+                "a2x_age_host_call(\"{}\", &[{}], &[{}])",
+                call.symbol,
+                kinds.join(", "),
+                words.join(", ")
+            )
+        }
         RExpr::Trace { func } => format!("{}()", func),
         RExpr::StrFn { func, args } => {
             let args: Vec<String> = args.iter().map(render_val).collect();

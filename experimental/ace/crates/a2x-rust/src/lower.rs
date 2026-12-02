@@ -274,6 +274,8 @@ pub enum RExpr {
         func: String,
         args: Vec<RExpr>,
     },
+    /// AGE graphics host-table service call (fallible token).
+    AgeHost(Box<AgeHostCall>),
     // ---- PLAN-902 record/text surface (never produced for scalar/core) ----
     /// Fallible typed text helper (`a2x_str_*`) — allocation/trap carrying.
     StrFn {
@@ -355,6 +357,15 @@ pub enum RExpr {
     },
 }
 
+/// PLAN-1103: an AGE graphics host-table service call (HostAlgorithm lane).
+#[derive(Clone, Debug)]
+pub struct AgeHostCall {
+    pub symbol: String,
+    /// Checked parameter kinds ("i32"/"bool"/"f32"), in call order.
+    pub params: Vec<&'static str>,
+    pub args: Vec<RExpr>,
+}
+
 impl RExpr {
     /// True when this root returns `Result` and needs `?` at a value use.
     /// Trace marks return a plain i32 (frozen native contract) — they are
@@ -366,6 +377,7 @@ impl RExpr {
                 | RExpr::Call { .. }
                 | RExpr::StrFn { .. }
                 | RExpr::IndirectCall { .. }
+                | RExpr::AgeHost(_)
         )
     }
 
@@ -393,6 +405,7 @@ impl RExpr {
             RExpr::OrSC { .. } => "or",
             RExpr::Call { .. } => "call",
             RExpr::PlainCall { .. } => "plain-call",
+            RExpr::AgeHost(_) => "age-host",
             RExpr::Trace { func } => func,
             RExpr::StrFn { .. } => "str-fn",
             RExpr::StrCmp { .. } => "str-cmp",
@@ -728,19 +741,6 @@ pub fn lower_program<'a>(
     view: &SemanticView<'a>,
     entry_name: &str,
 ) -> Result<RustProgram, A2xReject> {
-    // PLAN-981（A2C 宿主面）：AGE gfx 宿主 op 在 A2R 车道**具名拒**——符号面
-    // 已在视图收进（`is_gfx_host_symbol`），宿主车道归 AC/C（1068/T-04）与
-    // AV 会话；Rust 生成侧不伪造宿主实现。模块级**一次**判定（与逐调用点
-    // 同义：任一 gfx 宿主 op 即拒）——不放进热递归函数，深递归预算守卫的
-    // 栈余量不受影响。
-    if view.has_gfx_ops() {
-        return Err(A2xReject::unsupported_op(format!(
-            "this module carries AGE graphics host operations ({}); the host lane for A2R is \
-             not wired (the C/AC host surface consumes it — named boundary, no fabricated host \
-             implementation)",
-            view.gfx_symbols().join(", ")
-        )));
-    }
     let entry = view.entry(entry_name)?;
     let mut p = lower_functions(view)?;
     p.entry = rust_fn_name(entry.source_name);
@@ -1452,6 +1452,116 @@ impl<'v, 'a> FnLowering<'v, 'a> {
             return Ok((RExpr::RecCtor { record, fields }, ty));
         }
         if let Some(op) = self.view.age_gfx_op(symbol) {
+            if op.lane == ace_core::source::age_resources::AgeGfxLane::HostAlgorithm {
+                let mut lowered = Vec::with_capacity(eval_args.len());
+                let mut params = Vec::with_capacity(eval_args.len());
+                for (&arg, param) in eval_args.iter().zip(op.params) {
+                    let kind = match param {
+                        ace_core::source::age_resources::AgeGfxParam::Scalar(VT::I32) => "i32",
+                        ace_core::source::age_resources::AgeGfxParam::Scalar(VT::Bool) => "bool",
+                        ace_core::source::age_resources::AgeGfxParam::Scalar(VT::F32) => "f32",
+                        _ => {
+                            return Err(A2xReject::unsupported_op(format!(
+                                "AGE host operation `{}` carries an unsupported parameter",
+                                op.callee
+                            )))
+                        }
+                    };
+                    params.push(kind);
+                    lowered.push(self.lower_expr(arg, out)?.0);
+                }
+                let call = RExpr::AgeHost(Box::new(AgeHostCall {
+                    symbol: op.symbol.to_string(),
+                    params,
+                    args: lowered,
+                }));
+                let token = self.fresh_temp();
+                out.push(RStmt::Let {
+                    name: token.clone(),
+                    ty: Ty::I64,
+                    mutable: false,
+                    init: call,
+                });
+                let getter = |kind: &str, index: usize| -> RExpr {
+                    let func = if kind == "f32" {
+                        "a2x_age_host_f32"
+                    } else {
+                        "a2x_age_host_i32"
+                    };
+                    RExpr::PlainCall {
+                        func: func.to_string(),
+                        args: vec![RExpr::Local(token.clone()), RExpr::I32Lit(index as i32)],
+                    }
+                };
+                match op.result {
+                    ace_core::source::age_resources::AgeGfxResult::Scalar(ty) => {
+                        let (kind, ty) = match ty {
+                            VT::I32 => ("i32", Ty::I32),
+                            VT::Bool => ("bool", Ty::Bool),
+                            VT::F32 => ("f32", Ty::F32),
+                            _ => {
+                                return Err(A2xReject::unsupported_op(format!(
+                                    "AGE host operation `{}` has an unsupported result",
+                                    op.callee
+                                )))
+                            }
+                        };
+                        if kind == "bool" {
+                            return Ok((
+                                RExpr::Cmp {
+                                    op: CmpOp::Ne,
+                                    lhs: Box::new(getter("i32", 0)),
+                                    rhs: Box::new(RExpr::I32Lit(0)),
+                                },
+                                Ty::Bool,
+                            ));
+                        }
+                        return Ok((getter(kind, 0), ty));
+                    }
+                    ace_core::source::age_resources::AgeGfxResult::Port(port) => {
+                        let index = self.port_record_index(port).ok_or_else(|| {
+                            A2xReject::unsupported_op(format!(
+                                "AGE port `{port}` has no checked nominal record"
+                            ))
+                        })?;
+                        let record = rust_record_name(
+                            &self
+                                .view
+                                .record(index)
+                                .map(|r| r.name.clone())
+                                .unwrap_or_else(|| port.to_string()),
+                        );
+                        let fields = ace_core::source::age_resources::AGE_PORT_FIELDS
+                            .iter()
+                            .find_map(|(name, fields)| (*name == port).then_some(*fields))
+                            .ok_or_else(|| {
+                                A2xReject::unsupported_op(format!(
+                                    "AGE port `{port}` has no checked field table"
+                                ))
+                            })?;
+                        let mut init = Vec::with_capacity(fields.len());
+                        for (field_index, (name, kind)) in fields.iter().enumerate() {
+                            let expr = if *kind == "bool" {
+                                RExpr::Cmp {
+                                    op: CmpOp::Ne,
+                                    lhs: Box::new(getter("i32", field_index)),
+                                    rhs: Box::new(RExpr::I32Lit(0)),
+                                }
+                            } else {
+                                getter(kind, field_index)
+                            };
+                            init.push((format!("f_{}", sanitize(name)), expr));
+                        }
+                        return Ok((
+                            RExpr::RecCtor {
+                                record,
+                                fields: init,
+                            },
+                            Ty::Record(index),
+                        ));
+                    }
+                }
+            }
             if op.lane != ace_core::source::age_resources::AgeGfxLane::ValueCtor {
                 return Err(A2xReject::unsupported_op(format!(
                     "AGE host operation `{}` needs the host-table lane, which this slice does \
@@ -1877,6 +1987,12 @@ impl<'v, 'a> FnLowering<'v, 'a> {
                 if let Some((sym, is_set)) = self.view.global_accessor(target_id) {
                     let sym = sym.to_string();
                     return self.lower_global_accessor(&sym, is_set, eval_args, out);
+                }
+                // AGE graphics host service (HostAlgorithm/HostIdentity).
+                if let Some(sym) = self.view.gfx_symbol(target_id) {
+                    let sym = sym.to_string();
+                    let (expr, ty) = self.lower_age_resource_call(&sym, eval_args, out)?;
+                    return Ok((expr, ty));
                 }
                 // Internal function/method or fragment external.
                 let (rust_name, target_params, result_ty) =
