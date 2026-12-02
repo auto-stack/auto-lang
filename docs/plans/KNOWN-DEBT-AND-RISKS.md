@@ -1,10 +1,10 @@
 ## D-1188-01 — `auto-code-rs/auto` 与 `auto-coder/coder` 原工程依赖 28–50 项旧 `a2r-std` 运行时 API 与 `Map<K,V>`（OPEN，2026-12-03 PLAN-1188 T-01/T-06/T-07 实证登记）
 
-- **现象**：PLAN-1188 P1+P2 共用前门（`auto-lang@799ee2247e` + `auto-man@190e263`）已跑通嵌套多文件工程发现、点分/`super`/空与纯重导出 `mod.at` 绑定、反引号 FStr、`pub enum`/`mut fn`/`str`/`?T`/`List<T>` 普通语言包 A2R 冷构建与真跑（V-01/V-02/V-03/V-06 全绿），但原工程可达闭包仍直接调用大量尚未进入 ACE A2R 宿主/标准库的旧 `a2r-std` 原语与 `Map<K,V>`：
+- **现象**：PLAN-1188 P1+P2 共用前门（已于 2026-12-03 阶段合入主线 `auto-lang@24a78761f9` + `auto-man@fa216c2`）已跑通嵌套多文件工程发现、点分/`super`/空与纯重导出 `mod.at` 绑定、反引号 FStr、`pub enum`/`mut fn`/`str`/`?T`/`List<T>` 普通语言包 A2R 冷构建与真跑（V-01/V-02/V-03/V-06 全绿），但原工程可达闭包仍直接调用大量尚未进入 ACE A2R 宿主/标准库的旧 `a2r-std` 原语与 `Map<K,V>`：
   - `auto-code-rs/auto@e9c5af6`（18 可达文件）：28 项 / 288 处旧 API（`http.post_sync`/`post_bearer_sync`/`last_status`、`fs.read_text`/`write_text`/`append_text`/`create_dir`/`exists`/`file_size`/`is_binary`/`is_dir`/`walk`、`json.parse`/`get`/`get_at`/`get_str`/`as_string`/`as_int`/`has_key`/`len`/`to_string`、`env.args`/`get`/`set`、`io.read_line`、`shell.exec`、`regex.match`、`time.sleep`）＋ 5 处 `Map<K,V>`/`Map.new()`。
   - `auto-coder/coder@32dca46`（39 可达文件）：50 项 / 483 处旧 API（另增 `http.get`/`http.listen` 服务端、`fs.cwd`/`list_dir`/`mkdir_all`/`parent_dir`/`remove_file`/`filename`、`env.home_dir`/`local_data_dir`、`shell.capture`/`capture_in_dir`、`time.now_secs`/`now_millis` 等）＋ 53 处 `Map<K,V>`/`Map.new()`。
-- **owner**：纯 Auto 新类型化基础库已由 [PLAN-1184](archive/1184-m2-url-and-http-client.md)（`74544ddc4e`，`std.url`/`std.httpclient` 明文客户端，明确不含 HTTPS/TLS、`http.listen` 服务端与 SSE）、[PLAN-1185](archive/1185-m2-filesystem-path-and-temp.md)（`214e63f43e`，`std.fs` 类型化 metadata/walk/glob/temp）与 [PLAN-1186](archive/1186-m2-streaming-digests-and-checksums.md)（`848c075155`，`std.digest`/`std.filedigest`）落入 `assembled std` 车道，但不提供两原工程直接调用的旧 `a2r-std` 兼容签名；HTTPS 客户端、`http.listen`、`Map<K,V>`、句柄式 JSON、`env`/`shell`/`regex`/`time`/`io.read_line` 及两原工程的库接口迁移/兼容策略待独立立项或由 984 B-CODER/B-CODERS 裁定收口。
-- **关闭条件**：上述依赖在 ACE A2R 标准库/宿主落地或由用户裁定替换边界后，两个原工程在隔离目录下经公开 `auto rust main.at` / `auto build` 零旧派发生成可冷构建并运行的 Rust 工程（AC-04/AC-05）。
+- **owner（2026-12-03 用户裁定排程）**：纯 Auto 新类型化基础库已由 [PLAN-1184](archive/1184-m2-url-and-http-client.md)（`74544ddc4e`，`std.url`/`std.httpclient` 明文客户端，明确不含 HTTPS/TLS、`http.listen` 服务端与 SSE）、[PLAN-1185](archive/1185-m2-filesystem-path-and-temp.md)（`214e63f43e`，`std.fs` 类型化 metadata/walk/glob/temp）与 [PLAN-1186](archive/1186-m2-streaming-digests-and-checksums.md)（`848c075155`，`std.digest`/`std.filedigest`）落入 `assembled std` 车道；AutoLang 用最新主线核对 1184/1185/1186 实际覆盖后，按差额最多先开两个共用前置（① `Map<K,V>` 与两工程所需 JSON 操作，优先接现有值语义；② 仍缺的受控宿主操作；Auto Coder HTTP 服务端与完整 SSE 单独核定）。
+- **关闭条件**：上述依赖在 ACE A2R 标准库/宿主落地并配合 984 工程接入后，先复验 `auto-code-rs`（18 可达文件）再收 `auto-coder`，两原工程在隔离目录下经公开 `auto rust main.at` / `auto build` 零旧派发生成可冷构建并运行的 Rust 工程（回填 PLAN-1188 AC-04/AC-05）。
 
 ## D-1188-02 — 两原工程源码自身存在不可达参考文件、跨模块非 `pub` 调用及旧方言语法冲突（OPEN，2026-12-03 PLAN-1188 T-01/T-06/T-07 实证登记）
 
@@ -12,7 +12,7 @@
   1. 不可达参考文件位于工程根目录树内：`api/anthropic.at`（文件头自注 `reference implementation only; NOT transpiled to Rust`）、`api/openai.at`，及 `auto-coder/coder` 下 18 个 `test_*.at` 与 `main_merged.at`；全树递归发现先在 `app::api.anthropic` 失败。
   2. 跨模块无限定调用非 `pub` 函数（`auto-code-rs` 2 处：`main.at -> settings.at::ensure_template`、`runtime/agent.at -> json_helpers.at::is_retryable`；`auto-coder` 7 处），与 [m2-modules.md](../specs/ace-migration/m2-modules.md) 严格可见性合同冲突。
   3. 其余旧方言语法：5 处实例方法显式 `(self)` 形参（`settings.at`、`runtime/agent.at`）、`tools/spec_test.at` 位置构造与 `[]Tool` trait-object 列表、`auto-coder/coder/relay/*` 中 231 处 `mod.Type` 限定类型注解、`forge/tools.at:22` `Result(str, ToolError)` 及 `relay/api.at:21` 多行 `return [`。
-- **owner**：产品仓可见性/不可达文件清理归 [PLAN-984](984-ace-m2-os-apps.md)（B-CODER / B-CODERS）；是否按入口可达闭包裁剪发现或放行 `mod.Type` 归用户架构裁定。
+- **owner（2026-12-03 用户裁定）**：[PLAN-984](984-ace-m2-os-apps.md) 负责声明两工程正式生产源集、将参考实现与测试文件留在各自入口，并按现有严格可见性与隐式接收者规则修正产品源码（保留原业务）；`mod.Type` 若确认为合法可复用语言缺口归 AutoLang 单独用最小例定责。
 - **关闭条件**：两原工程入口在严格模块可见性下零非法引用且全部语法落在受检 Auto 面内，AC-04/AC-05 实测通过。
 
 ## D-1153-01 — 011 `--source`：组件入口差四项组件面能力（OPEN，2026-11-28 PLAN-1153 首轮登记，2026-11-29 用户裁定：011 按包面收据结案）
