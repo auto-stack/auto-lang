@@ -1174,9 +1174,9 @@ fn estimate(
 /// PLAN-1182: the element type of a statically known list.
 fn list_element_of(ty: &Ty) -> Option<Ty> {
     match ty {
-        Ty::Concrete(TypeRef::Generic { name, args }) if name.name == "List" => args
-            .first()
-            .map(|a| Ty::Concrete(a.kind.clone())),
+        Ty::Concrete(TypeRef::Generic { name, args }) if name.name == "List" => {
+            args.first().map(|a| Ty::Concrete(a.kind.clone()))
+        }
         _ => None,
     }
 }
