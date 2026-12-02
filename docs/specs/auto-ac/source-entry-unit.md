@@ -29,6 +29,12 @@ R2-E/SEM-05 的源码侧合同，不是完整语言面：控制台/print（PLAN-
   `source.entry-params`（入口带参）、`source.entry-top-return`（顶层 `return`）、
   `source.entry-order`（脚本序列之后不得再有 item）、`source.entry-result`
   （入口结果位规则）。
+- **Auto 语言面例外（PLAN-1182，用户裁定）**：`SourceProfile::Auto`（shell 脚本车道）上
+  "声明 `main` + 顶层语句并存"**不再**是 `source.entry-ambiguous`：语句序列是入口、被声明的
+  `main` 是保留原名/签名/跨度的普通函数（脚本项在签名补全前改名为 `__script__`，def id
+  `d___script__`；入口由 `adapter::auto_language_entry_def_id` 按角色回答）。只有声明、没有
+  顶层语句时入口仍是该 `main`。**其余 profile 的入口矩阵逐字节不变**——这条例外只在 Auto
+  面成立，entry-unit 面仍报 `source.entry-ambiguous`。
 - `int` 入口全路径返回沿既有纪律（`verify.return-path`）；`int` 入口不接受尾值
   隐式转换（`source.entry-tail`）；脚本尾值必须是 i32（`source.entry-tail-type`）；
   Unit 入口禁止带值返回（`source.unit-return-value`）。
