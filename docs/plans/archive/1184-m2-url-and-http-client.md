@@ -168,6 +168,7 @@ T-01 在既有包入口验证 URL record/头值/拥有型 body 跨模块传递�
 
 `stage: merged | plan_id: PLAN-1184 | plan_revision: r1 | base_commit: ef66f9a1af | tested_commit: 92d5e7a4e80d198326640eb0aa11458c6afbd98b | merged_commit: 74544ddc4ed56171df18f3948d7458f1ff714bc2 | merge_mode: ff-only | outcome: pass | next: archive & cleanup`
 `stage: archived | plan_id: PLAN-1184 | plan_revision: r1 | completion_kind: delivered | archived_path: docs/plans/archive/1184-m2-url-and-http-client.md | outcome: pass`
+`stage: cleaned | plan_id: PLAN-1184 | wt_guard: clean | worktree_removed: D:/autostack/.wt/lang-1184/auto-lang | branch_deleted: plan-1184-dev | group_dir_removed: D:/autostack/.wt/lang-1184 | artifacts_removed: D:/autostack/plan-artifacts/plan-1184 | retention_policy: not_registered | scattered_outputs: none | outcome: pass`
 
 ## 10. 待澄清事项
 
