@@ -511,5 +511,15 @@ g12b `hud_cpu,engine_lifecycle,hud_gpu` 三 suite **H01–H12 全通过**（124.
 **具名未交**：混合 Showcase、MAP/ASSET/PBR/CLIP；33 个动态变体的逐变体原 626 条 receipt oracle
 33/33 动态变体已完成完整 oracle 重放；G12 audio 8/8、hud H01–H12、G10 animation 6/6
 （fourclips 通过）均绿。D-1103-05/06 关闭；callback high-water 为 AC VM 专有指标，A2R
-以每 tick 预算重置与资源 union/stale 断言覆盖。`D-1103-01/02/03` 保持 OPEN，本条目不是
-完整 Gallery（Showcase/四 cap）交付。
+以每 tick 预算重置与资源 union/stale 断言覆盖。`D-1103-01/03` 保持 OPEN，本条目不是
+完整 Gallery（四 cap）交付。Showcase A2R 宿主已另节记录。
+
+
+## 19. 混合 Showcase 的 A2R 混合区域宿主（PLAN-1103，2026-12-02）
+
+`node_mixed_regions::ac::build_a2r/open_a2r` 以 `a2r_world::build_generated_world` 生成
+world 模块，NodeUiApp 的 `Behavior::A2r` 用 `A2rWorld::invoke/read` 适配 UI 文本/回调；
+`mixed_regions_window` 增加 `--a2r-build/--a2r-load`。原 054 生成世界
+（`showcases/ui-2d-3d/generated/mixed-regions`）以 A2R 模块进入同窗，518 帧实跑输出
+`behavior_backend=a2r`、4 个活区域、7 次回调、texts `["0","0","推进","复位"]`、
+`passed=true`。D-1103-02 关闭。

@@ -3385,6 +3385,9 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [auto, auto-packages]) { self-place-assign-stmt() {} }
             alt(profiles: [auto-packages]) { auto-package-return-stmt() {} }
             alt { return-stmt() {} }
+            // PLAN-984（B-SHELL）：无值 `return`（auto 面的脚本方言：`fn f() { … return }`）。
+            // 置于通用规则之后，承接其不匹配之形（`return` 后无表达式）。
+            alt(profiles: [auto, auto-packages]) { return-bare-stmt() {} }
             // PLAN-1081 (T-03)：嵌套 fn 项（auto 面）——语句位 `fn name(..) [ret] { body }`，
             // 投影为 Stmt::NestedFn（提升为模块函数表的 mangled 单元）。
             alt(profiles: [auto, auto-packages]) { nested-fn-stmt() {} }
@@ -3396,7 +3399,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [packages-ct, packages-aggregates-ct, packages-aggregates-ct, auto, auto-packages]) { hash-is-stmt() {} }
             // PLAN-966（T-02）：宏调用语句 `#name(args...)`（旧 MacroCall 位）。
             alt(profiles: [packages-ct, packages-aggregates-ct, packages-aggregates-ct, auto, auto-packages]) { hash-macro-stmt() {} }
-            alt(profiles: [core, age-package]) { while-stmt() {} }
+            alt(profiles: [core, age-package, auto, auto-packages]) { while-stmt() {} }
             // PLAN-1041：for-cond 语句分派补 packages-ct（规则本身已在面集内，
             // 公共 stdlib 输出循环需要普通 while 形循环）。PLAN-965：aggregates, auto
             // 面同表（生成器/控制效果用例的普通 while 形循环）。
@@ -3408,7 +3411,11 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [age-package, auto-packages]) { for-in-stmt() {} }
             alt(profiles: [age-package, auto-packages]) { for-range-stmt() {} }
             alt(profiles: [scalar, scalar-instances, scalar-ct, text, record, record-instances, text-record, age-h0, age-component, text-record-instances, entry-unit, host-console, scalar-modules, packages-modules, packages-ct, aggregates, auto, scheduler, packages-aggregates-ct, age-package, config-document, auto-packages]) { for-cond-stmt() {} }
-            alt(profiles: [collections, closures, numeric, aggregates, auto, packages-aggregates, scheduler, packages-aggregates-ct, packages-aggregates-ct]) { for-in-stmt() {} }
+            // PLAN-1182（裁定 6）：`for (k, v) in <map> { .. }` —— 容器键值
+            // 迭代。置于 for-in 之前：两者在 `for` 之后的 FIRST 集重叠，
+            // 只有元组形先试，`for (` 才不会被条件形吞掉后撞 `in` 硬错。
+            alt(profiles: [auto, auto-packages]) { for-pair-stmt() {} }
+            alt(profiles: [collections, closures, numeric, aggregates, auto, packages-aggregates, scheduler, packages-aggregates-ct, packages-aggregates-ct, auto-packages]) { for-in-stmt() {} }
             // PLAN-962：`for i in a..b / a..=b { }`（i32 计数循环）。
             alt(profiles: [aggregates, auto, scheduler]) { for-range-stmt() {} }
             // PLAN-946：packages-aggregates 面沿用 is-stmt（单模块 aggregates, auto
@@ -3577,10 +3584,11 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [auto, auto-packages, age-package]) { else() {} if-stmt() {} }
             alt { else() {} block() {} }
         }
-        while-stmt(profiles: [core, age-package]) {
+        while-stmt(profiles: [core, age-package, auto, auto-packages]) {
             while(field: "kw")
             expr(profiles: [core], field: "cond")
             if-cond(profiles: [age-package], field: "cond")
+            condition-expr(profiles: [auto, auto-packages], field: "cond")
             block(field: "body")
         }
         // 条件 for（wide 族；投影复用 While AST 形状）
@@ -3634,12 +3642,13 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         range-iter(profiles: [aggregates, auto, scheduler, auto-packages, age-package]) {
             // PLAN-118：包面边界表达式走 condition-ops（不含记录构造提交）——
             // `for i in 0..n { … }` 的 `n {` 不得被当成 ctor 吞掉块体。
-            alt(profiles: [age-package, auto-packages]) {
+            // PLAN-1182：auto 面同采此规则（脚本的上界多为变量/形参）。
+            alt(profiles: [age-package, auto, auto-packages]) {
                 condition-expr(field: "start") range-dots(field: "dots") condition-expr(field: "end")
             }
             // Keep the wide-expression constructor cut out of AGE range
             // lookahead so `for item in items { … }` reaches the list rule.
-            alt(profiles: [aggregates, auto, scheduler]) {
+            alt(profiles: [aggregates, scheduler]) {
                 expr(field: "start") range-dots(field: "dots") expr(field: "end")
             }
         }
@@ -4414,6 +4423,25 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         }
         age-element-tag-word(profiles: [age-component, age-package], tokens-like: "ident") {}
         age-element-tag-segment(profiles: [age-component, age-package], tokens-like: "ident", adjacent: true) {}
+        // PLAN-984（B-SHELL）：无值 `return`（auto 面）——投影为空元组值位的 Return
+        // （空返回标记，与聚合面生成器同形），推导记 Unit，绑定期发射 Unit 返回。
+        // 定义置于规则区段末尾：不挪动任何既有规则的位置。
+        return-bare-stmt(profiles: [auto, auto-packages]) {
+            return(field: "kw")
+        }
+    // PLAN-1182（裁定 6）：`for (k, v) in <容器> { .. }` —— 键值迭代。
+    // 定义置于规则段末尾：新增规则不挤动既有规则的位置（GrammarId 稳定）。
+    for-pair-stmt(profiles: [auto, auto-packages]) {
+        for(field: "kw")
+        lparen() {}
+        ident(field: "key") {}
+        comma() {}
+        ident(field: "value") {}
+        rparen() {}
+        in(field: "in")
+        condition-expr(field: "iter")
+        block(field: "body")
+    }
     }
     pratt(core-ops, profiles: [core]) {
         primary: "unary-expr"

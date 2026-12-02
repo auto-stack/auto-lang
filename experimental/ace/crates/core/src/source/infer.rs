@@ -55,6 +55,7 @@ impl Ty {
 
 /// Per untyped free function (methods keep the typed record face in this
 /// batch): param slots + return slot, keyed by flat item index.
+#[derive(Clone)]
 struct UntypedFn {
     name: String,
     param_names: Vec<String>,
@@ -74,6 +75,11 @@ struct Ctx<'p> {
     /// Item index of each untyped free function by name.
     untyped_idx: BTreeMap<String, usize>,
     untyped: BTreeMap<usize, UntypedFn>,
+    /// PLAN-1182: the first source offset that belongs to GRAFTED library
+    /// text rather than the submitted source. Call sites past it are never
+    /// recorded for a same-named function the user wrote — a grafted helper's
+    /// `f(...)` is not a call of the user's `f`. `None` = no graft.
+    grafted_from: Option<usize>,
 }
 
 pub(crate) fn complete(program: &mut Program) -> Result<(), Vec<Diagnostic>> {
@@ -84,6 +90,27 @@ pub(crate) fn complete(program: &mut Program) -> Result<(), Vec<Diagnostic>> {
 /// seed. The AGE package lane parses units one by one; a return that calls a
 /// function declared in another unit needs that unit's concrete signature.
 pub(crate) fn complete_with_seed(
+    program: &mut Program,
+    seed: &BTreeMap<String, TypeAnn>,
+) -> Result<(), Vec<Diagnostic>> {
+    // PLAN-1182: an empty `List.new()` takes its element type from what the
+    // same function pushes into it, and that type can be what a later call
+    // site needs to constrain an untyped parameter (`xs.push(x);
+    // g(xs.get(0))`). One pass cannot see both ends, so the pass re-runs
+    // after a rewrite. Each rewrite turns one bare `List.new()` into a
+    // typed one, so this terminates; the bound only guards the invariant.
+    let mut depth = 0;
+    loop {
+        let bare = count_bare_list_new(program);
+        let result = complete_once(program, seed);
+        if depth >= 4 || count_bare_list_new(program) == bare {
+            return result;
+        }
+        depth += 1;
+    }
+}
+
+fn complete_once(
     program: &mut Program,
     seed: &BTreeMap<String, TypeAnn>,
 ) -> Result<(), Vec<Diagnostic>> {
@@ -126,6 +153,10 @@ pub(crate) fn complete_with_seed(
             Item::Fn(f) => {
                 f.ret.kind == TypeRef::Inferred
                     || f.params.iter().any(|p| p.ty.kind == TypeRef::Inferred)
+                    // PLAN-1182: an unannotated `List.new()` also needs this
+                    // pass — a plain script (no untyped function anywhere)
+                    // still has to take its element type from its pushes.
+                    || block_has_empty_list_new(&f.body)
             }
             _ => false,
         });
@@ -136,6 +167,17 @@ pub(crate) fn complete_with_seed(
     }
 
     let mut ctx = Ctx::default();
+    // PLAN-1182: grafted library items are shifted past the submitted source;
+    // the earliest such item marks where the user's own text ends.
+    ctx.grafted_from = program
+        .items
+        .iter()
+        .filter(|item| matches!(item, Item::Fn(f) if f.span.start > 0 && f.name.name.starts_with("__std_")))
+        .map(|item| match item {
+            Item::Fn(f) => f.span.start,
+            _ => usize::MAX,
+        })
+        .min();
     for (idx, item) in program.items.iter().enumerate() {
         match item {
             Item::Fn(f) => {
@@ -261,6 +303,15 @@ pub(crate) fn complete_with_seed(
         .into_iter()
         .map(|(index, accessor)| (index, ctx.typed_rets.get(&accessor).cloned()))
         .collect();
+    // PLAN-1182: with every signature known, an empty `List.new()` can take
+    // its element type from what is pushed into it. The pass rewrites the
+    // program, so it gets owned copies of the signatures, not `ctx` (which
+    // borrows the program through its record table).
+    let mut signatures = Ctx::default();
+    signatures.typed_rets = ctx.typed_rets.clone();
+    signatures.method_rets = ctx.method_rets.clone();
+    signatures.untyped_idx = ctx.untyped_idx.clone();
+    signatures.untyped = ctx.untyped.clone();
     let untyped = ctx.untyped;
     for (index, ty) in inferred_global_types {
         let Item::Store(store) = &mut program.items[index] else {
@@ -277,6 +328,8 @@ pub(crate) fn complete_with_seed(
             ));
         }
     }
+
+    infer_empty_lists(program, &mut signatures);
 
     // Rewrite annotations + reject unresolved/conflicting slots.
     for (idx, u) in untyped {
@@ -555,18 +608,45 @@ fn writes_self(body: &Block) -> bool {
 
 /// A body "returns a value" when it has a trailing expression statement or
 /// any `return <expr>` — used to distinguish Unit mains from unresolved
-/// returns.
+/// returns. A valueless `return` returns no value (PLAN-984), and neither
+/// does a trailing call that never comes back (PLAN-1182).
 fn returns_value(b: &Block) -> bool {
-    block_tail(b).is_some() || has_return(b)
+    block_tail(b).is_some_and(|e| !is_no_result_call(e)) || has_return(b)
+}
+
+/// Owned text offered as an argument constrains a parameter as text, not
+/// as owned text: the parameter keeps the borrowed spelling and the binder
+/// adapts an owned argument to it.
+fn as_borrowed_text(ty: Ty) -> Ty {
+    match ty {
+        Ty::Concrete(TypeRef::Builtin(TypeWord::StrOwned)) => {
+            Ty::Concrete(TypeRef::Builtin(TypeWord::Str))
+        }
+        other => other,
+    }
+}
+
+/// A call that never returns to its caller, so it has no result value and
+/// is not a tail: the shell host's `exit` (PLAN-1182). Scripts end a
+/// function's branch with `exit(1)`; typing that branch as "a value of
+/// unknown type" left the function's own result uninferable.
+fn is_no_result_call(e: &Expr) -> bool {
+    matches!(&e.kind, ExprKind::Call { callee, .. } if callee.name == "exit")
+}
+
+/// The value position a valueless `return` carries (the empty tuple literal
+/// the projection synthesizes) — the same empty-return spelling the
+/// aggregates generators use.
+pub(crate) fn is_bare_return(value: &Expr) -> bool {
+    matches!(&value.kind, ExprKind::TupleLit(xs) if xs.is_empty())
 }
 
 fn has_return(b: &Block) -> bool {
     b.stmts.iter().any(|s| match s {
-        Stmt::Return { value, .. } => {
-            !matches!(&value.kind, ExprKind::TupleLit(items) if items.is_empty())
-        }
+        Stmt::Return { value, .. } => !is_bare_return(value),
         Stmt::If { then, els, .. } => has_return(then) || els.as_ref().is_some_and(has_return),
         Stmt::While { body, .. } | Stmt::Loop { body, .. } => has_return(body),
+        Stmt::ForIn { body, .. } => has_return(body),
         _ => false,
     })
 }
@@ -675,7 +755,359 @@ fn walk_block(
                 walk_block(body, &env, ctx, sites);
             }
             Stmt::Loop { body, .. } => walk_block(body, &env, ctx, sites),
+            Stmt::ForIn {
+                var,
+                value,
+                iter,
+                body,
+                ..
+            } => {
+                // PLAN-1182: the loop variable carries the element type of a
+                // statically known list (or of a range), so the calls made in
+                // the body constrain their untyped parameters. In the
+                // `for (k, v) in <map>` form the key is text and the value is
+                // left to the binder's face-based degradation.
+                let it = estimate(iter, &env, ctx, sites);
+                let mut inner = env.clone();
+                inner
+                    .0
+                    .insert(var.name.clone(), loop_element(iter, &it, value.is_some()));
+                if let Some(v) = value {
+                    // The value binding's face is the binder's call; here it
+                    // simply must not read as a free name.
+                    inner.0.insert(v.name.clone(), Ty::Unknown);
+                }
+                walk_block(body, &inner, ctx, sites);
+            }
+            // PLAN-1182: a call inside `try`/`with`/`is` is still a call site
+            // (`search_log(..)` in a script's `try` block constrains its
+            // parameters exactly like a bare call).
+            Stmt::Try {
+                body,
+                catch,
+                finally,
+                ..
+            } => {
+                walk_block(body, &env, ctx, sites);
+                if let Some(cc) = catch {
+                    let mut inner = env.clone();
+                    if let Some(bind) = &cc.bind {
+                        // The catch binding is the caught message text.
+                        inner.0.insert(
+                            bind.name.clone(),
+                            Ty::Concrete(TypeRef::Builtin(TypeWord::Str)),
+                        );
+                    }
+                    walk_block(&cc.body, &inner, ctx, sites);
+                }
+                if let Some(fb) = finally {
+                    walk_block(fb, &env, ctx, sites);
+                }
+            }
+            Stmt::With {
+                expr, bind, body, ..
+            } => {
+                estimate(expr, &env, ctx, sites);
+                let _ = bind;
+                walk_block(body, &env, ctx, sites);
+            }
+            Stmt::IsMatch { arms, .. } => {
+                for arm in arms {
+                    walk_block(&arm.body, &env, ctx, sites);
+                }
+            }
+            Stmt::AggIsMatch {
+                scrutinee, arms, ..
+            } => {
+                estimate(scrutinee, &env, ctx, sites);
+                for arm in arms {
+                    if let crate::source::ast::AggArmBody::Block(b) = &arm.body {
+                        walk_block(b, &env, ctx, sites);
+                    }
+                }
+            }
             _ => {}
+        }
+    }
+}
+
+/// What `for v in <iter>` binds `v` to when that is statically known:
+/// a list's element, a range's integer; otherwise unknown.
+fn loop_element(iter: &Expr, iter_ty: &Ty, pair_key: bool) -> Ty {
+    // PLAN-1182 (ruling 6): the key of `for (k, v) in <map>` is text.
+    if pair_key {
+        return Ty::Concrete(TypeRef::Builtin(TypeWord::Str));
+    }
+    if matches!(iter.kind, ExprKind::Range { .. }) {
+        return Ty::Concrete(TypeRef::Builtin(TypeWord::Int));
+    }
+    match iter_ty {
+        Ty::Concrete(TypeRef::Generic { name, args }) if name.name == "List" => args
+            .first()
+            .map(|a| Ty::Concrete(a.kind.clone()))
+            .unwrap_or(Ty::Unknown),
+        _ => Ty::Unknown,
+    }
+}
+
+/// Whether a block (at any nesting depth) declares a bare `List.new()` local.
+fn block_has_empty_list_new(b: &Block) -> bool {
+    b.stmts.iter().any(|s| match s {
+        Stmt::Let { value, .. } => is_empty_list_new(value),
+        Stmt::If { then, els, .. } => {
+            block_has_empty_list_new(then) || els.as_ref().is_some_and(block_has_empty_list_new)
+        }
+        Stmt::While { body, .. } | Stmt::Loop { body, .. } => block_has_empty_list_new(body),
+        Stmt::ForIn { body, .. } => block_has_empty_list_new(body),
+        _ => false,
+    })
+}
+
+/// How many bare `List.new()` declarations remain in the program — the
+/// measure `complete_with_seed` uses to decide whether a rewrite happened.
+fn count_bare_list_new(program: &Program) -> usize {
+    fn count_block(b: &Block, n: &mut usize) {
+        for s in &b.stmts {
+            match s {
+                Stmt::Let { value, .. } => {
+                    if is_empty_list_new(value) {
+                        *n += 1;
+                    }
+                }
+                Stmt::If { then, els, .. } => {
+                    count_block(then, n);
+                    if let Some(e) = els {
+                        count_block(e, n);
+                    }
+                }
+                Stmt::While { body, .. } | Stmt::Loop { body, .. } => count_block(body, n),
+                Stmt::ForIn { body, .. } => count_block(body, n),
+                _ => {}
+            }
+        }
+    }
+    let mut n = 0;
+    for item in &program.items {
+        match item {
+            Item::Fn(f) => count_block(&f.body, &mut n),
+            Item::Type(t) => {
+                for m in &t.methods {
+                    count_block(&m.body, &mut n);
+                }
+            }
+            _ => {}
+        }
+    }
+    n
+}
+
+/// `List.new()` with no type argument and no elements — the form a script
+/// fills later with `push`.
+fn is_empty_list_new(e: &Expr) -> bool {
+    matches!(
+        &e.kind,
+        ExprKind::MethodCall {
+            recv,
+            name,
+            args,
+            instance: None,
+        } if matches!(&recv.kind, ExprKind::Var(id) if id.name == "List")
+            && name.name == "new"
+            && args.is_empty()
+    )
+}
+
+/// What one function pushes into each of its empty `List.new()` locals:
+/// the element type of every `xs.push(e)`, in source order.
+fn collect_list_pushes(
+    b: &Block,
+    ctx: &mut Ctx,
+    pending: &mut BTreeMap<String, Option<Vec<TypeRef>>>,
+    outer: &Env,
+) {
+    let mut env = outer.clone();
+    let mut sites = Vec::new();
+    for s in &b.stmts {
+        match s {
+            Stmt::Let { name, value, .. } => {
+                if is_empty_list_new(value) {
+                    pending.entry(name.name.clone()).or_insert(Some(Vec::new()));
+                } else {
+                    pending.remove(&name.name);
+                }
+                let inferred = estimate(value, &env, ctx, &mut sites);
+                env.0.insert(name.name.clone(), inferred);
+            }
+            Stmt::Assign { target, value, .. } => {
+                // A local re-bound to something else no longer names the
+                // empty list.
+                pending.remove(&target.base.name);
+                estimate(value, &env, ctx, &mut sites);
+            }
+            Stmt::ExprStmt { value, .. } => {
+                if let ExprKind::MethodCall {
+                    recv,
+                    name,
+                    args,
+                    instance: None,
+                } = &value.kind
+                {
+                    if name.name == "push" && args.len() == 1 {
+                        if let ExprKind::Var(id) = &recv.kind {
+                            if let Some(Some(pushes)) = pending.get_mut(&id.name) {
+                                if let Arg::Pos(e) = &args[0] {
+                                    // Borrowed and owned text are one element
+                                    // type here (`List<Str>`).
+                                    pushes.push(match estimate(e, &env, ctx, &mut sites) {
+                                        Ty::Concrete(TypeRef::Builtin(
+                                            TypeWord::Str | TypeWord::StrOwned,
+                                        )) => TypeRef::Builtin(TypeWord::Str),
+                                        Ty::Concrete(tr) => tr,
+                                        Ty::Unknown => TypeRef::Inferred,
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+                estimate(value, &env, ctx, &mut sites);
+            }
+            Stmt::If { then, els, .. } => {
+                collect_list_pushes(then, ctx, pending, &env);
+                if let Some(e) = els {
+                    collect_list_pushes(e, ctx, pending, &env);
+                }
+            }
+            Stmt::While { body, .. } | Stmt::Loop { body, .. } => {
+                collect_list_pushes(body, ctx, pending, &env);
+            }
+            Stmt::Try {
+                body,
+                catch,
+                finally,
+                ..
+            } => {
+                collect_list_pushes(body, ctx, pending, &env);
+                if let Some(cc) = catch {
+                    collect_list_pushes(&cc.body, ctx, pending, &env);
+                }
+                if let Some(fb) = finally {
+                    collect_list_pushes(fb, ctx, pending, &env);
+                }
+            }
+            Stmt::With { body, .. } => collect_list_pushes(body, ctx, pending, &env),
+            Stmt::IsMatch { arms, .. } => {
+                for arm in arms {
+                    collect_list_pushes(&arm.body, ctx, pending, &env);
+                }
+            }
+            Stmt::AggIsMatch { arms, .. } => {
+                for arm in arms {
+                    if let crate::source::ast::AggArmBody::Block(b) = &arm.body {
+                        collect_list_pushes(b, ctx, pending, &env);
+                    }
+                }
+            }
+            Stmt::ForIn {
+                var,
+                value,
+                iter,
+                body,
+                ..
+            } => {
+                let it = estimate(iter, &env, ctx, &mut sites);
+                let mut inner = env.clone();
+                inner
+                    .0
+                    .insert(var.name.clone(), loop_element(iter, &it, value.is_some()));
+                collect_list_pushes(body, ctx, pending, &inner);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Rewrite the empty `List.new()` of a local whose pushes agreed on one
+/// element type into `List<T>.new()`.
+fn patch_empty_lists(b: &mut Block, element: &BTreeMap<String, TypeRef>) {
+    for s in &mut b.stmts {
+        match s {
+            Stmt::Let { name, value, .. } => {
+                if is_empty_list_new(value) {
+                    if let Some(tr) = element.get(&name.name) {
+                        let span = value.span;
+                        if let ExprKind::MethodCall { recv, .. } = &mut value.kind {
+                            recv.kind = ExprKind::GenericType {
+                                name: super::ast::Ident {
+                                    name: "List".into(),
+                                    span,
+                                },
+                                args: vec![TypeAnn {
+                                    kind: tr.clone(),
+                                    span,
+                                }],
+                            };
+                        }
+                    }
+                }
+            }
+            Stmt::If { then, els, .. } => {
+                patch_empty_lists(then, element);
+                if let Some(e) = els {
+                    patch_empty_lists(e, element);
+                }
+            }
+            Stmt::While { body, .. } | Stmt::Loop { body, .. } => {
+                patch_empty_lists(body, element);
+            }
+            Stmt::ForIn { body, .. } => patch_empty_lists(body, element),
+            _ => {}
+        }
+    }
+}
+
+/// PLAN-1182: `var xs = List.new()` — an empty list with no type argument —
+/// takes its element type from what the same function pushes into it, when
+/// every push agrees on one type. A local that is never pushed to, or that
+/// receives more than one type, is left as written: the binder's named
+/// `source.list-new-empty` refusal then stands. Aliases, other functions
+/// and re-bound locals are not followed.
+fn infer_empty_lists(program: &mut Program, ctx: &mut Ctx) {
+    for (index, item) in program.items.iter_mut().enumerate() {
+        let Item::Fn(f) = item else {
+            continue;
+        };
+        // The parameters are known by now — annotated, or inferred from the
+        // call sites — so a pushed parameter has a type to offer.
+        let mut outer = Env::default();
+        for (pi, param) in f.params.iter().enumerate() {
+            let ty = ctx
+                .untyped
+                .get(&index)
+                .and_then(|u| u.params.get(pi))
+                .cloned()
+                .unwrap_or_else(|| Ty::of_ann(&param.ty));
+            outer.0.insert(param.name.name.clone(), ty);
+        }
+        let mut pending: BTreeMap<String, Option<Vec<TypeRef>>> = BTreeMap::new();
+        collect_list_pushes(&f.body, ctx, &mut pending, &outer);
+        let element: BTreeMap<String, TypeRef> = pending
+            .into_iter()
+            .filter_map(|(name, pushes)| {
+                let mut pushes = pushes?;
+                let first = pushes.pop()?;
+                if first == TypeRef::Inferred
+                    || pushes
+                        .iter()
+                        .any(|tr| *tr != first || *tr == TypeRef::Inferred)
+                {
+                    return None;
+                }
+                Some((name, first))
+            })
+            .collect();
+        if !element.is_empty() {
+            patch_empty_lists(&mut f.body, &element);
         }
     }
 }
@@ -701,7 +1133,13 @@ fn estimate(
         ExprKind::Var(id) => env.0.get(&id.name).cloned().unwrap_or(Ty::Unknown),
         ExprKind::Binary { op, lhs, rhs } => {
             let lt = estimate(lhs, env, ctx, sites);
-            let _ = estimate(rhs, env, ctx, sites);
+            let rt = estimate(rhs, env, ctx, sites);
+            let is_text = |t: &Ty| {
+                matches!(
+                    t,
+                    Ty::Concrete(TypeRef::Builtin(TypeWord::Str | TypeWord::StrOwned))
+                )
+            };
             match op {
                 BinOp::Lt
                 | BinOp::Le
@@ -711,6 +1149,11 @@ fn estimate(
                 | BinOp::Ne
                 | BinOp::And
                 | BinOp::Or => Ty::Concrete(TypeRef::Builtin(TypeWord::Bool)),
+                // A sum with a text operand is text (concatenation), whichever
+                // side it is on — the legacy `+` of a shell script.
+                BinOp::Add if is_text(&lt) || is_text(&rt) => {
+                    Ty::Concrete(TypeRef::Builtin(TypeWord::StrOwned))
+                }
                 _ => lt,
             }
         }
@@ -745,6 +1188,23 @@ fn estimate(
             {
                 return Ty::Concrete(TypeRef::Builtin(TypeWord::Void));
             }
+            // PLAN-1182 (T-06): the shell host's `system` returns owned text
+            // (`shell_ops.rs`); a script threads that text into untyped
+            // parameters, so the call site has to constrain them.
+            if callee.name == "system"
+                && !ctx.typed_rets.contains_key(&callee.name)
+                && !ctx.untyped_idx.contains_key(&callee.name)
+            {
+                return Ty::Concrete(TypeRef::Builtin(TypeWord::StrOwned));
+            }
+            // PLAN-1182 (ruling 9): `system_status()` is the host's last exit
+            // status — an int; a function returning it is not "uninferable".
+            if callee.name == "system_status"
+                && !ctx.typed_rets.contains_key(&callee.name)
+                && !ctx.untyped_idx.contains_key(&callee.name)
+            {
+                return Ty::Concrete(TypeRef::Builtin(TypeWord::Int));
+            }
             if ctx.untyped_idx.contains_key(&callee.name) {
                 // Record the site: positional by index, named by name.
                 let names: Vec<String> = ctx
@@ -765,10 +1225,17 @@ fn estimate(
                             Arg::Pos(x) | Arg::MovePos(x) => x,
                             Arg::Named { value, .. } => value,
                         };
-                        Some((pos, estimate(val, env, ctx, sites)))
+                        // A text parameter takes borrowed and owned text
+                        // alike (the binder adapts), so a call site offers
+                        // one text type — a literal and host text must not
+                        // read as a conflict (PLAN-1182 T-03 chain 1).
+                        Some((pos, as_borrowed_text(estimate(val, env, ctx, sites))))
                     })
                     .collect();
-                sites.push((callee.name.clone(), slots, e.span));
+                let in_graft = ctx.grafted_from.is_some_and(|from| e.span.start >= from);
+                if !in_graft {
+                    sites.push((callee.name.clone(), slots, e.span));
+                }
                 let ret = ctx
                     .untyped_idx
                     .get(&callee.name)
@@ -869,11 +1336,127 @@ fn estimate(
             {
                 return Ty::Concrete(TypeRef::Builtin(TypeWord::StrOwned));
             }
+            // PLAN-1182 (T-06): the text chain a shell script leans on —
+            // host text, its methods and the list they produce — is typed
+            // here, by what the binder actually returns for it, so a call
+            // site can constrain an untyped parameter.
+            if let Some(t) = text_method_type(&name.name, &rt, args.len(), e.span) {
+                return t;
+            }
+            // PLAN-1182: `list.get(i)` reads an element — its type is the
+            // list's element type, the same as `list[i]`.
+            if name.name == "get" && args.len() == 1 {
+                if let Some(t) = list_element_of(&rt) {
+                    return t;
+                }
+            }
+            // PLAN-1182: `List<T>.new()` — the receiver is the type word
+            // itself, so the container carries `T` (including the typed form
+            // `infer_empty_lists` rewrites a bare `List.new()` into).
+            if name.name == "new" {
+                if let ExprKind::GenericType {
+                    name: ty,
+                    args: targs,
+                } = &recv.kind
+                {
+                    return Ty::Concrete(TypeRef::Generic {
+                        name: ty.clone(),
+                        args: targs.clone(),
+                    });
+                }
+            }
             Ty::Unknown
         }
+        // PLAN-1182 (Dyn-parameter line): reading an element of a statically
+        // known list carries that element's type, so a call site can constrain
+        // an untyped parameter (`fields.get(0)`, `fields[0]`).
+        ExprKind::Index { base, index } => {
+            let bt = estimate(base, env, ctx, sites);
+            estimate(index, env, ctx, sites);
+            list_element_of(&bt).unwrap_or(Ty::Unknown)
+        }
         ExprKind::Go(_) => Ty::Concrete(TypeRef::Builtin(TypeWord::Void)),
-        ExprKind::MutArg { .. } | ExprKind::ViewArg { .. } => Ty::Unknown,
+        // PLAN-1182: `.move t` / `t.view` name a local to hand over — the
+        // argument's type is that local's, so `xs.push(t.move)` offers a real
+        // element type instead of "unknown".
+        ExprKind::MutArg { name } | ExprKind::ViewArg { name } => {
+            env.0.get(&name.name).cloned().unwrap_or(Ty::Unknown)
+        }
+        // PLAN-1182: `t.move` is projected as the generic method form (no
+        // parentheses); handing a value over does not change its type.
+        ExprKind::Method { recv, name, args } if name.name == "move" && args.is_empty() => {
+            estimate(recv, env, ctx, sites)
+        }
+        // PLAN-1182: `List<T>.new()` (a receiver written with a type
+        // argument, including the one `infer_empty_lists` rewrites an
+        // unannotated `List.new()` into) has that container's type.
+        ExprKind::GenericType { name, args } => Ty::Concrete(TypeRef::Generic {
+            name: name.clone(),
+            args: args.iter().map(|a| a.clone()).collect(),
+        }),
         _ => Ty::Unknown,
+    }
+}
+
+/// PLAN-1182: the element type of a statically known list.
+fn list_element_of(ty: &Ty) -> Option<Ty> {
+    match ty {
+        Ty::Concrete(TypeRef::Generic { name, args }) if name.name == "List" => {
+            args.first().map(|a| Ty::Concrete(a.kind.clone()))
+        }
+        _ => None,
+    }
+}
+
+/// The result type of a text method as the binder resolves it (PLAN-1182,
+/// T-06): each row was read off the binder by assigning the method's result
+/// to an explicitly typed local. A method that is not listed keeps its
+/// `Unknown` estimate — nothing is guessed here.
+fn text_method_type(name: &str, rt: &Ty, argc: usize, span: Span) -> Option<Ty> {
+    let text = matches!(
+        rt,
+        Ty::Concrete(TypeRef::Builtin(TypeWord::Str | TypeWord::StrOwned))
+    );
+    let list = |elem: TypeWord| {
+        Ty::Concrete(TypeRef::Generic {
+            name: super::ast::Ident {
+                name: "List".into(),
+                span,
+            },
+            args: vec![TypeAnn {
+                kind: TypeRef::Builtin(elem),
+                span,
+            }],
+        })
+    };
+    let of = |word: TypeWord| Ty::Concrete(TypeRef::Builtin(word));
+    let list_len = argc == 0
+        && matches!(rt, Ty::Concrete(TypeRef::Generic { name, .. }) if name.name == "List");
+    match name {
+        "len" if text && argc == 0 => Some(of(TypeWord::Int)),
+        "len" if list_len => Some(of(TypeWord::Int)),
+        "trim" if text && argc == 0 => Some(of(TypeWord::Str)),
+        "to_upper" | "to_lower" | "upper" | "lower" if text && argc == 0 => {
+            Some(of(TypeWord::StrOwned))
+        }
+        "split" if text && argc == 1 => Some(list(TypeWord::Str)),
+        "lines" if text && argc == 0 => Some(list(TypeWord::Str)),
+        "replace" if text && argc == 2 => Some(of(TypeWord::Str)),
+        // PLAN-1182 (ruling 7): the legacy `to_uint` teaches an explicit
+        // `?u64`; `parse_u64` yields that optional, whose value is a U64.
+        "to_uint" if text && argc == 0 => Some(of(TypeWord::U64)),
+        "parse_u64" if text && argc == 0 => Some(Ty::Concrete(TypeRef::Generic {
+            name: super::ast::Ident {
+                name: "Option".into(),
+                span,
+            },
+            args: vec![TypeAnn {
+                kind: TypeRef::Builtin(TypeWord::U64),
+                span,
+            }],
+        })),
+        "contains" | "starts_with" | "ends_with" if text => Some(of(TypeWord::Bool)),
+        _ => None,
     }
 }
 
@@ -987,7 +1570,7 @@ fn derive_returns(program: &Program, ctx: &mut Ctx, diags: &mut Vec<Diagnostic>)
         let mut tails: Vec<Ty> = Vec::new();
         collect_block_value(&f.body, &env, ctx, &mut dummy_sites, &mut tails);
         let mut agreed: Option<Ty> = None;
-        for t in tails {
+        for t in tails.iter().cloned() {
             if let Ty::Concrete(tr) = t {
                 match &agreed {
                     None => agreed = Some(Ty::Concrete(tr)),
@@ -1012,10 +1595,63 @@ fn derive_returns(program: &Program, ctx: &mut Ctx, diags: &mut Vec<Diagnostic>)
                 }
             }
         }
+        // PLAN-1182: a function that ends in a method call whose result is
+        // not known (`xs.push(e)` on a list the binder could not type) and
+        // produces no other value returns nothing — it is not "a value of
+        // an unknown type".
+        let ends_in_a_method_call = matches!(
+            block_tail(&f.body),
+            Some(Expr {
+                kind: ExprKind::MethodCall { .. },
+                ..
+            })
+        );
+        if agreed.is_none()
+            && ends_in_a_method_call
+            && !tails.iter().any(|t| matches!(t, Ty::Concrete(_)))
+        {
+            agreed = Some(Ty::Concrete(TypeRef::Builtin(TypeWord::Void)));
+        }
         if let Some(Ty::Concrete(tr)) = agreed {
             if let Some(u) = ctx.untyped.get_mut(&idx) {
                 u.ret = Ty::Concrete(tr);
             }
+        }
+    }
+}
+
+/// PLAN-1182: a loop body contributes only its `return` values to the
+/// function's result — never its trailing expression. `for l in lines {
+/// print(l) }` at the end of an int function is not a void return.
+fn collect_loop_value(
+    b: &Block,
+    env: &Env,
+    ctx: &mut Ctx,
+    sites: &mut Vec<(String, Vec<(usize, Ty)>, Span)>,
+    tails: &mut Vec<Ty>,
+) {
+    for s in &b.stmts {
+        match s {
+            Stmt::Return { value, .. } => tails.push(if is_bare_return(value) {
+                Ty::Concrete(TypeRef::Builtin(TypeWord::Void))
+            } else {
+                estimate(value, env, ctx, sites)
+            }),
+            Stmt::If { then, els, .. } => {
+                collect_loop_value(then, env, ctx, sites, tails);
+                if let Some(e) = els {
+                    collect_loop_value(e, env, ctx, sites, tails);
+                }
+            }
+            Stmt::While { body, .. } | Stmt::Loop { body, .. } => {
+                collect_loop_value(body, env, ctx, sites, tails);
+            }
+            Stmt::ForIn { body, .. } => collect_loop_value(body, env, ctx, sites, tails),
+            // Everything else is walked for call sites only (no value).
+            Stmt::ExprStmt { value, .. } | Stmt::Assign { value, .. } => {
+                estimate(value, env, ctx, sites);
+            }
+            _ => {}
         }
     }
 }
@@ -1037,11 +1673,23 @@ fn collect_block_value(
                 let ty = ann.as_ref().map_or(inferred, Ty::of_ann);
                 env.0.insert(name.name.clone(), ty);
             }
-            Stmt::Return { value, .. } => tails.push(estimate(value, &env, ctx, sites)),
+            // A valueless `return` is a Unit tail: every return bare = a
+            // function with no result; bare mixed with a value keeps the
+            // conflicting-return-types rejection below.
+            Stmt::Return { value, .. } => tails.push(if is_bare_return(value) {
+                Ty::Concrete(TypeRef::Builtin(TypeWord::Void))
+            } else {
+                estimate(value, &env, ctx, sites)
+            }),
             Stmt::ExprStmt { value, .. } => {
-                // Only the trailing statement is the tail value.
+                // Only the trailing statement is the tail value; a call that
+                // never returns is not one (its arguments are still walked).
                 if std::ptr::eq(s, b.stmts.last().expect("checked in loop")) {
-                    tails.push(estimate(value, &env, ctx, sites));
+                    if is_no_result_call(value) {
+                        estimate(value, &env, ctx, sites);
+                    } else {
+                        tails.push(estimate(value, &env, ctx, sites));
+                    }
                 } else {
                     estimate(value, &env, ctx, sites);
                 }
@@ -1050,16 +1698,33 @@ fn collect_block_value(
                 cond, then, els, ..
             } => {
                 estimate(cond, &env, ctx, sites);
-                collect_block_value(then, &env, ctx, sites, tails);
+                // PLAN-1182: an if-arm's trailing expression is that arm's
+                // value, not the function's — `if x { print(y) }` inside a
+                // value-returning function is not a void return.
+                collect_loop_value(then, &env, ctx, sites, tails);
                 if let Some(e) = els {
-                    collect_block_value(e, &env, ctx, sites, tails);
+                    collect_loop_value(e, &env, ctx, sites, tails);
                 }
             }
             Stmt::While { cond, body, .. } => {
                 estimate(cond, &env, ctx, sites);
-                collect_block_value(body, &env, ctx, sites, tails);
+                collect_loop_value(body, &env, ctx, sites, tails);
             }
-            Stmt::Loop { body, .. } => collect_block_value(body, &env, ctx, sites, tails),
+            Stmt::Loop { body, .. } => collect_loop_value(body, &env, ctx, sites, tails),
+            Stmt::ForIn {
+                var,
+                value,
+                iter,
+                body,
+                ..
+            } => {
+                let it = estimate(iter, &env, ctx, sites);
+                let mut inner = env.clone();
+                inner
+                    .0
+                    .insert(var.name.clone(), loop_element(iter, &it, value.is_some()));
+                collect_loop_value(body, &inner, ctx, sites, tails);
+            }
             Stmt::Assign { value, .. } => {
                 estimate(value, &env, ctx, sites);
             }

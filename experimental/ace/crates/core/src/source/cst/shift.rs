@@ -432,11 +432,15 @@ fn shift_stmt(s: &mut Stmt, delta: SpanPlacement) {
         }
         Stmt::ForIn {
             var,
+            value,
             iter,
             body,
             span,
         } => {
             shift_ident(var, delta);
+            if let Some(v) = value {
+                shift_ident(v, delta);
+            }
             place_expr(iter, delta);
             shift_block(body, delta);
             shift_span(span, delta);

@@ -2156,6 +2156,7 @@ impl<'s> Parser<'s> {
                     stack,
                     Stmt::ForIn {
                         var,
+                        value: None,
                         iter,
                         body: block,
                         span,

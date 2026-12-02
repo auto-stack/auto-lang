@@ -560,6 +560,7 @@ impl ViewBody<'_> {
         }
         stmts.push(Stmt::ForIn {
             var: value,
+            value: None,
             iter: read(&source),
             body: Block { stmts: body, span },
             span,

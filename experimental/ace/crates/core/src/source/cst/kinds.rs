@@ -62,6 +62,8 @@ pub struct SourceKinds {
     pub path_assign_stmt: Option<u32>,
     pub path_seg: Option<u32>,
     pub return_stmt: u32,
+    /// auto 语法独有（无值 `return`，PLAN-984）。
+    pub return_bare_stmt: Option<u32>,
     pub if_stmt: u32,
     pub else_block: u32,
     pub while_stmt: Option<u32>,
@@ -142,6 +144,8 @@ pub struct SourceKinds {
     pub self_place_assign_stmt: Option<u32>,
     pub is_stmt: Option<u32>,
     pub for_in_stmt: Option<u32>,
+    /// PLAN-1182 (ruling 6): `for (k, v) in <container> { .. }`.
+    pub for_pair_stmt: Option<u32>,
     pub for_range_stmt: Option<u32>,
     pub range_iter: Option<u32>,
     pub array_lit: Option<u32>,
@@ -482,6 +486,7 @@ impl SourceKinds {
             path_assign_stmt: rk_opt(p, "path-assign-stmt"),
             path_seg: rk_opt(p, "path-seg"),
             return_stmt: rk("return-stmt"),
+            return_bare_stmt: rk_opt(p, "return-bare-stmt"),
             if_stmt: rk("if-stmt"),
             else_block: rk("else-block"),
             while_stmt: rk_opt(p, "while-stmt"),
@@ -535,6 +540,7 @@ impl SourceKinds {
             self_place_assign_stmt: rk_opt(p, "self-place-assign-stmt"),
             is_stmt: rk_opt(p, "is-stmt"),
             for_in_stmt: rk_opt(p, "for-in-stmt"),
+            for_pair_stmt: rk_opt(p, "for-pair-stmt"),
             for_range_stmt: rk_opt(p, "for-range-stmt"),
             range_iter: rk_opt(p, "range-iter"),
             array_lit: rk_opt(p, "array-lit"),

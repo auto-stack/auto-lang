@@ -996,8 +996,13 @@ pub enum Stmt {
     /// (collections surface). Resolve lowers to an index loop; the
     /// binding is a copy for Copy elements and a checked read-only view
     /// context for owned elements.
+    ///
+    /// PLAN-1182 (ruling 6): `for (k, v) in <container> { .. }` carries the
+    /// value binding in `value`; `var` is then the key. `None` is the plain
+    /// one-name form. Both identifiers keep the spans they were written at.
     ForIn {
         var: Ident,
+        value: Option<Ident>,
         iter: Expr,
         body: Block,
         span: Span,

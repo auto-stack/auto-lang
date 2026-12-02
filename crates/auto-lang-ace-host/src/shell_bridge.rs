@@ -42,6 +42,19 @@ use auto_lang_core::{AceConsoleReport, AceRequest, AceRunReport};
 /// builtin names resolve (a script's own function of the same name wins).
 pub const SHELL_HOST_CAPABILITY: &str = "shell.host/1";
 
+/// The explicit script dialect the lane compiles in (PLAN-1182): the forms
+/// the legacy VM accepts from shell scripts. It rides with the host
+/// capability — the lane exists for shell scripts only.
+pub const SCRIPT_DIALECT_CAPABILITY: &str = "shell.script-dialect/1";
+
+/// The capability set every script on this lane is compiled with.
+fn lane_capabilities() -> Vec<String> {
+    vec![
+        SHELL_HOST_CAPABILITY.to_string(),
+        SCRIPT_DIALECT_CAPABILITY.to_string(),
+    ]
+}
+
 /// Refusal text of the default state-carry methods.
 pub const NO_STATE_CARRY: &str = "state carry is not supported by this host";
 
@@ -235,7 +248,11 @@ fn front_end(source: String, caps: Vec<String>) -> Compiled {
         Ok(checked) => checked,
         Err(diags) => return Compiled::Source(diags),
     };
-    let mir = match ace_lowering::lower_checked_auto_language(&checked.checked, "d_main", 0) {
+    // PLAN-1182 (T-01): the entry is selected by role. A script that
+    // declares `fn main` and calls it has two entry forms; the statement
+    // sequence is the one this lane runs.
+    let entry = ace_core::source::adapter::auto_language_entry_def_id(&checked.checked);
+    let mir = match ace_lowering::lower_checked_auto_language(&checked.checked, entry, 0) {
         Ok(mir) => mir,
         Err(e) => {
             return Compiled::Lower {
@@ -255,7 +272,7 @@ fn compile_on_vm_stack(source: &str) -> Result<MirModule, AceRunReport> {
     let source = source.to_string();
     let spawned = std::thread::Builder::new()
         .stack_size(auto_lang_core::vm_thread_stack_size())
-        .spawn(move || front_end(source, vec![SHELL_HOST_CAPABILITY.to_string()]));
+        .spawn(move || front_end(source, lane_capabilities()));
     // An executor infrastructure failure, not an authorization refusal: the
     // same code is a `HostFailure` everywhere else in this crate.
     let joined = match spawned {
@@ -324,7 +341,7 @@ pub fn run_shell_script(request: &AceRequest<'_>, host: &mut dyn ShellHost) -> A
     if request.entry_def_id != "d_main" {
         return crate::denied_report(
             "ace.entry/unsupported",
-            "the shell script lane runs the script's implicit entry `d_main`",
+            "the shell script lane runs the script's own entry (requested as `d_main`)",
         );
     }
     if !request.capabilities.is_empty() {

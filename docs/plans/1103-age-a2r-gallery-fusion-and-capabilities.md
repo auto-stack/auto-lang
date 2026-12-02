@@ -122,7 +122,7 @@ G04 2d/3d editor-projects 共 14 变体；证据见 §9。
 
 - [x] **T-01｜work｜冻结输入和验收行（AC-01）**。核 §5 依赖、§6 命名入口和原分母，记录实际消费版本与运行方式。[✅ 2026-12-02：age-examples `ae5a3682` 的 G01–G04 14 静态变体、scene/closure 哈希与 `autographics-authoring --a2r-modules/--a2r-load` 入口见 §9；动态/Showcase/cap 行定位到 T-02 剩余面]
 - [▶] **T-02｜work｜接通正式入口（AC-02）**。在 §2 所列项目复用现有宿主、资源与执行链，必要的共享改动归实际 provider，保独立预期和错误语义。[2026-12-02：静态 Gallery A2R 宿主已交；33 个动态变体全部以 A2R Play 实跑；余逐变体 626 oracle 重放、Showcase、四 cap（D-1103-05/02/03）]
-- [▶] **T-03｜work｜跑实际行为与负控（AC-02）**。执行 §6 原入口和适用固定组，冻结目标、产物、原行为、失败与恢复证据。[2026-12-02：14/14 静态变体 A2R/AV 运行 exit 0，13/14 窗口 PNG 相等、14/14 two/three 捕获相等；stale/tampered/missing/wrong-product 负控见 §9；动态 33/33 变体 A2R Play 实跑；G05–G12 共 33/33 变体完成完整 oracle（G12 audio 8/8、hud H01–H12、G10 fourclips/6 条 animation 全 PASS）；D-1103-05/06 CLOSED；Showcase/cap 未运行]
+- [▶] **T-03｜work｜跑实际行为与负控（AC-02）**。执行 §6 原入口和适用固定组，冻结目标、产物、原行为、失败与恢复证据。[2026-12-02：14/14 静态变体 A2R/AV 运行 exit 0，13/14 窗口 PNG 相等、14/14 two/three 捕获相等；stale/tampered/missing/wrong-product 负控见 §9；动态 33/33 变体 A2R Play 实跑；G05–G12 共 33/33 变体完成完整 oracle（G12 audio 8/8、hud H01–H12、G10 fourclips/6 条 animation 全 PASS）；D-1103-05/06 CLOSED；Showcase A2R 518 帧通过（D-1103-02 CLOSED）；cap 未运行]
 - [▶] **T-04｜review｜独立复审（AC-03）**。逐行核原分母、身份、运行路径与负控，发现问题复验后再签。[2026-12-02：阶段复审 pass（静态相位）；fresh 子代理因账户配额未完成，记录同会话分阶段复核限制；完整 AC-03 待 T-02/T-03 剩余面]
 - [ ] **T-05｜merge｜正式交付（AC-04）**。合入、沉淀、发布具名收据，归档及清理。[2026-12-02：仅相位落主，未归档]
 
@@ -483,6 +483,18 @@ code_commit: auto-ui `29c8944f` / `ee367068` | task_ids: T-03。
   callback high-water 记 AC-only（A2R 无 slices），资源 union/stale 断言保留。
 - **D-1103-06 CLOSED / D-1103-05 CLOSED**：33/33 动态变体完成逐条 oracle。D-1103-02/03
   （Showcase、MAP/ASSET/PBR/CLIP）仍未推进。
+
+2026-12-02 stage: work | plan_id: PLAN-1103 | plan_revision: r2 | outcome: progress（Showcase A2R host） |
+code_commit: auto-ui `43b52618` | task_ids: T-02。
+
+- **混合 Showcase A2R 宿主**：`node_mixed_regions::ac::build_a2r/open_a2r`，NodeUiApp 新增
+  `Behavior::A2r`（invoke/read 适配）；CLI `--a2r-build/--a2r-load`。原 054 生成世界以 A2R
+  模块进入同窗。
+- **实跑**：`mixed_regions_window --a2r-load ... --frames 518 --report` 输出
+  `behavior_backend=a2r`、`frames=518`、`callbacks_total=7`、active_regions 4
+  （layer2d/layer3d/pair a/b dial）、texts `["0","0","推进","复位"]`、`passed=true`。
+- **D-1103-02 CLOSED**。证据 `plan-artifacts/plan-1103/showcase-a2r-report.json/
+  mixed-regions-native.json` SHA256 `539f182e…` 与模块 receipt `5656c8a9…`。
 
 2026-12-02 stage: review | review_scope: phase（静态 Gallery） | reviewer_identity: 同会话分阶段复核
 （fresh 子代理启动后因账户 5 小时配额中断，未产出判定，如实记录为独立性与配额限制） |

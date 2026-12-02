@@ -1037,7 +1037,13 @@ fn structural_first_diag(cx: &Cx, tree: &CstTree) -> Option<Diagnostic> {
         in_stmt = true;
     }
     if let Some(g) = kind {
-        if g == cx.k.tok_while && cx.profile.surface_is_scalar_or_wider() && in_stmt {
+        // PLAN-984 (B-SHELL): the Auto language face takes plain `while`
+        // (L-26); the other scalar-or-wider faces keep the named refusal.
+        if g == cx.k.tok_while
+            && cx.profile.surface_is_scalar_or_wider()
+            && !cx.profile.is_auto_language()
+            && in_stmt
+        {
             return Some(Diagnostic::new(
                 Stage::Text,
                 "source.unsupported",
@@ -2302,7 +2308,9 @@ impl<'c, 'a> Walker<'c, 'a> {
                 self.sep_check()
             }
             "while" => {
-                if wide {
+                // PLAN-984 (B-SHELL): plain `while` is part of the Auto
+                // language face; the other wide faces keep the refusal.
+                if wide && !self.cx.profile.is_auto_language() {
                     return Some(self.unsupported(
                         "`while` is not part of this source profile; conditional loops use `for <condition> { ... }`".into(),
                         sp,
@@ -4088,6 +4096,13 @@ enum Frame {
     ForInBody {
         var: Ident,
         iter: Expr,
+        node: u32,
+    },
+    /// PLAN-1182（裁定 6）：`for (k, v) in <容器> { .. }` 体收尾帧
+    /// （vals 栈：body、iter）。两个绑定名原样保留各自的 span。
+    ForPairBody {
+        key: Ident,
+        value: Ident,
         node: u32,
     },
     /// PLAN-965（M2-A）：`for x in <expr> { .. }` 体收尾帧（vals 栈：body、iter）。
@@ -12070,9 +12085,37 @@ impl<'a> Engine<'a> {
             let name = ident_of(&mut self.cx, name_leaf);
             self.enter_place_assign_like(inner, name, None);
             return;
+        } else if Some(kind) == self.cx.k.return_bare_stmt {
+            // PLAN-984 (B-SHELL): a valueless `return` on the Auto face —
+            // the empty tuple value position is the bare-return marker
+            // (the aggregates generators spell an empty return the same
+            // way); inference types it Unit and binding returns Unit.
+            let kw = self
+                .cx
+                .child_of_kind(inner, self.cx.k.tok_return)
+                .map(|l| self.cx.span_of(l))
+                .unwrap_or(Span { start: 0, end: 0 });
+            if script_top {
+                self.cx.reject(kw, || {
+                    Diagnostic::new(
+                        Stage::Text,
+                        "source.entry-top-return",
+                        "a script's result is its trailing expression; `return` is not part of the script form (use a declared `fn main` for an explicit exit)",
+                        kw,
+                    )
+                });
+            }
+            self.vals.push(Val::S(Stmt::Return {
+                value: Expr {
+                    kind: ExprKind::TupleLit(Vec::new()),
+                    span: kw,
+                },
+                span: kw,
+            }));
         } else if kind == self.cx.k.return_stmt
             || Some(kind) == self.rule_kind_of("auto-package-return-stmt")
         {
+
             let kw = self
                 .cx
                 .child_of_kind(inner, self.cx.k.tok_return)
@@ -12251,6 +12294,23 @@ impl<'a> Engine<'a> {
                 node: inner,
             });
             self.stack.push(Frame::ExprEnter(cond_n));
+        } else if kind == self.cx.k.for_pair_stmt.unwrap_or(u32::MAX) {
+            // PLAN-1182（裁定 6）：`for (k, v) in <容器>` —— 键值形在 `for`
+            // 共同入口先试；两个绑定名各自保留写作处的 span，值绑定的取
+            // 值方式由绑定期按容器的静态值类型决定。
+            let key_leaf = self.cx.field_child(inner, "key").expect("for-pair key");
+            let key = ident_of(&mut self.cx, key_leaf);
+            let value_leaf = self.cx.field_child(inner, "value").expect("for-pair value");
+            let value = ident_of(&mut self.cx, value_leaf);
+            let iter_n = self.cx.field_child(inner, "iter").expect("for-pair iter");
+            let body_n = self.cx.field_child(inner, "body").expect("for-pair body");
+            self.stack.push(Frame::ForPairBody {
+                key,
+                value,
+                node: inner,
+            });
+            self.stack.push(Frame::ExprEnter(iter_n));
+            self.enter_block(body_n);
         } else if kind == self.cx.k.for_in_stmt.unwrap_or(u32::MAX) {
             let var_leaf = self.cx.field_child(inner, "var").expect("for-in var");
             let var = ident_of(&mut self.cx, var_leaf);
@@ -14969,6 +15029,24 @@ impl<'a> Engine<'a> {
                 let span = kw.join(body.span);
                 self.vals.push(Val::S(Stmt::ForIn {
                     var,
+                    value: None,
+                    iter,
+                    body,
+                    span,
+                }));
+            }
+            Frame::ForPairBody { key, value, node } => {
+                let iter = self.pop_e();
+                let body = self.pop_b();
+                let kw = self
+                    .cx
+                    .child_of_kind(node, self.cx.k.tok_for)
+                    .map(|l| self.cx.span_of(l))
+                    .unwrap_or(Span { start: 0, end: 0 });
+                let span = kw.join(body.span);
+                self.vals.push(Val::S(Stmt::ForIn {
+                    var: key,
+                    value: Some(value),
                     iter,
                     body,
                     span,
@@ -14985,6 +15063,7 @@ impl<'a> Engine<'a> {
                 let span = kw.join(body.span);
                 self.vals.push(Val::S(Stmt::ForIn {
                     var,
+                    value: None,
                     iter,
                     body,
                     span,
@@ -15006,6 +15085,7 @@ impl<'a> Engine<'a> {
                 let span = kw.join(body.span);
                 self.vals.push(Val::S(Stmt::ForIn {
                     var,
+                    value: None,
                     iter: Expr {
                         span: start.span.join(end.span),
                         kind: ExprKind::Range {

@@ -7465,13 +7465,17 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   原始 audio2d scene 注入 behavior 块后在 A2R 启动，g12a 8/8 oracle 全通过（57.37s）；
   g12b hud H01–H12 全通过（124.04s）。
 
-## D-1103-02 — 混合 Showcase 的 A2R 混合区域宿主（OPEN，2026-12-02 PLAN-1103 静态相位边界）
+## D-1103-02（已闭） — 混合 Showcase 的 A2R 混合区域宿主（CLOSED，2026-12-02 PLAN-1103）
 
 - **现象**：1099/1102 已交 Showcase 的 AC 混合区域窗口（`mixed_regions_window --ac-load`）与迁移闭包；
   A2R 侧没有混合区域宿主 arm，A2R graphics service 表也未交；显式 Tick、区域挂卸/重挂、2:1 实例与
   组合 GPU 未在 A2R 上运行。
 - **owner**：PLAN-1103 T-02 剩余面（AutoUI `mixed_regions_window` 的 A2R arm）。
-- **关闭条件**：原 054 生成世界经 A2R 模块进入同窗，原 8 条 GPU/事件行为与 518 帧互动在 A2R 下复验。
+- **关闭记录（2026-12-02）**：`node_mixed_regions::ac::build_a2r/open_a2r` + NodeUiApp
+  `Behavior::A2r` 接通；`mixed_regions_window --a2r-build/--a2r-load` 以 A2R 模块进入同窗。
+  实跑 `--frames 518 --report`：`behavior_backend=a2r`、`frames=518`、`callbacks_total=7`、
+  active_regions 4（Showcase#layer2d/layer3d + pair/a/b dial）、`passed=true`、failure null
+  （auto-ui `43b52618`）。
 
 ## D-1103-03 — MAP/ASSET/PBR/CLIP 的 A2R graphics service 车道（OPEN，2026-12-02 PLAN-1103 静态相位边界）
 

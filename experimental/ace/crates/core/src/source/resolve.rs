@@ -1150,6 +1150,10 @@ pub struct SchedTaskType {
 #[derive(Default)]
 pub struct CollTables {
     ordinary_auto: bool,
+    /// PLAN-1182: the explicit script dialect (`shell.script-dialect/1`).
+    /// Ordinary Auto keeps its static rules; only a host that asked for the
+    /// dialect gets the legacy shell forms.
+    script_dialect: bool,
     legacy_text_records: BTreeSet<usize>,
     age_package: bool,
     legacy_age_widgets: Vec<Span>,
@@ -2494,6 +2498,10 @@ pub(crate) fn resolve_detailed_in_mode(
     // 面（含 text-record）保持显式 `.move` 语义不变。
     coll.implicit_push_transfer = elem_view || coll.age_package;
     coll.ordinary_auto = surface.is_auto_language();
+    coll.script_dialect = surface.is_auto_language()
+        && capabilities
+            .iter()
+            .any(|c| c == super::shell_ops::SCRIPT_DIALECT_CAPABILITY);
     let is_coll = surface.is_collections();
 
     // Pass 0 (PLAN-771): record types pre-register FIRST — field types may
@@ -14003,6 +14011,19 @@ impl<'a, 's> FnResolver<'a, 's> {
         Self::clone_text_element(value)
     }
 
+    /// PLAN-1182 (script dialect): a whole element of owned text is a view
+    /// the binder otherwise refuses to materialize; a shell script uses it
+    /// as an ordinary value, so copy it. Outside the dialect — or for
+    /// anything that is not text — the value is returned untouched and the
+    /// view-escape rule applies.
+    fn copy_script_text_view(&self, value: ResolvedExpr) -> ResolvedExpr {
+        if self.coll.script_dialect && value.vt.is_text() && Self::is_whole_elem_view(&value) {
+            Self::clone_owned_text(value)
+        } else {
+            value
+        }
+    }
+
     fn reject_elem_view_use(&mut self, e: &ResolvedExpr, what: &str) {
         if Self::is_whole_elem_view(e) {
             self.bind_err(
@@ -17997,6 +18018,9 @@ impl<'a, 's> FnResolver<'a, 's> {
                             },
                         };
                     }
+                    // PLAN-1182 (script dialect): an element of owned text
+                    // bound to a local is copied — `var user = parts[0]`.
+                    value = self.copy_script_text_view(value);
                     self.reject_elem_view_use(&value, "the bound value");
                     // PLAN-117（round-32 ②）：AGE 执行面上注解 `str` 而初值
                     // 已是 owned `Str` 的局部——注解随值提升（借用 str 在这
@@ -18163,6 +18187,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                     }
                     // PLAN-962: storing a whole-element view into a local
                     // is a view escape (the alias must not materialize).
+                    value = self.copy_script_text_view(value);
                     self.reject_elem_view_use(&value, "the assigned value");
                     // PLAN-1146: a list or owned text read out of a synthesized
                     // read-only slot (state snapshot, widget input parameter)
@@ -18315,17 +18340,32 @@ impl<'a, 's> FnResolver<'a, 's> {
                             continue;
                         }
                         self.expr_diverged = false;
-                        let mut value = if self.profile.is_auto_language()
-                            && matches!(&value.kind, ExprKind::TupleLit(items) if items.is_empty())
-                        {
-                            ResolvedExpr {
-                                kind: RExprKind::Unit,
-                                span: value.span,
-                                vt: VT::Unit,
+                        // PLAN-984 (B-SHELL): a valueless `return` (the
+                        // Auto face's bare form) returns Unit, through the
+                        // same return path as a value. In a function that
+                        // has a result type it is a named mismatch, never
+                        // a silent zero.
+                        if super::infer::is_bare_return(value) {
+                            if self.fn_result != VT::Unit {
+                                self.bind_err(
+                                    "source.type-mismatch",
+                                    format!(
+                                        "a valueless `return` in a function whose result is `{}`",
+                                        self.fn_result.as_str()
+                                    ),
+                                    *span,
+                                );
                             }
-                        } else {
-                            self.expr_with_expect(value, Some(self.fn_result))
-                        };
+                            let mut ret_stmts = Vec::new();
+                            self.emit_return_to_out(None, *span, &mut ret_stmts);
+                            stack
+                                .last_mut()
+                                .expect("resolve frame")
+                                .stmts
+                                .extend(ret_stmts);
+                            continue;
+                        }
+                        let mut value = self.expr_with_expect(value, Some(self.fn_result));
                         if self.expr_diverged {
                             if self.coll.script_errors {
                                 let frame = stack.last_mut().expect("resolve frame");
@@ -18856,6 +18896,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                 // elements bind a checked read-only projection context.
                 Stmt::ForIn {
                     var,
+                    value,
                     iter,
                     body,
                     span,
@@ -19045,6 +19086,104 @@ impl<'a, 's> FnResolver<'a, 's> {
                             .extend(prologue);
                         continue;
                     }
+                    // PLAN-1182（裁定 6）：`for (k, v) in <map>` —— 绑定在
+                    // 类型检查之后按容器的静态值类型降级为等价的单名列表
+                    // 迭代：`for k in <map>.keys { var v = <map>.get_int(k) …
+                    // }`。键存储的顺序就是容器的插入序；取值走既有的
+                    // `get_int`/`get_str`（值面决定用哪个，不钉死成文本），
+                    // 键是已绑定的局部，不会二次求值。值面未知则具名拒绝。
+                    if let Some(value_ident) = value {
+                        let recv_local = match &iter.kind {
+                            ast::ExprKind::Var(id) => self.lookup(&id.name),
+                            _ => None,
+                        };
+                        let is_map = recv_local.is_some_and(|l| {
+                            matches!(self.locals[l.0].vt, VT::Rec(ri)
+                                if self.records[ri].name == "__std_HashMap")
+                        });
+                        if !is_map {
+                            self.bind_err(
+                                "source.iterate-scrutinee",
+                                "`for (k, v) in ..` iterates a HashMap in this profile"
+                                    .to_string(),
+                                iter.span,
+                            );
+                            continue;
+                        }
+                        let getter = match self.mapset_known_face(recv_local) {
+                            Some(1) => "get_int",
+                            Some(2) => "get_str",
+                            _ => {
+                                self.bind_err(
+                                    "source.map-face-unknown",
+                                    "the value face of this map is not known yet; insert before iterating it"
+                                        .to_string(),
+                                    value_ident.span,
+                                );
+                                continue;
+                            }
+                        };
+                        let map_id = match &iter.kind {
+                            ast::ExprKind::Var(id) => id.clone(),
+                            _ => unreachable!("checked above"),
+                        };
+                        let keys_iter = ast::Expr {
+                            span: iter.span,
+                            kind: ast::ExprKind::Field {
+                                base: Box::new(iter.clone()),
+                                name: ast::Ident {
+                                    name: "keys".into(),
+                                    span: iter.span,
+                                },
+                            },
+                        };
+                        let read_value = ast::Stmt::Let {
+                            kw: value_ident.span,
+                            name: value_ident.clone(),
+                            ann: None,
+                            mutable: false,
+                            value: ast::Expr {
+                                span: value_ident.span,
+                                kind: ast::ExprKind::MethodCall {
+                                    recv: Box::new(ast::Expr {
+                                        span: iter.span,
+                                        kind: ast::ExprKind::Var(map_id),
+                                    }),
+                                    name: ast::Ident {
+                                        name: getter.into(),
+                                        span: value_ident.span,
+                                    },
+                                    args: vec![ast::Arg::Pos(ast::Expr {
+                                        span: var.span,
+                                        kind: ast::ExprKind::Var(var.clone()),
+                                    })],
+                                    instance: None,
+                                },
+                            },
+                            span: value_ident.span,
+                        };
+                        let mut inner = body.clone();
+                        inner.stmts.insert(0, read_value);
+                        let lowered = ast::Stmt::ForIn {
+                            var: var.clone(),
+                            value: None,
+                            iter: keys_iter,
+                            body: inner,
+                            span: *span,
+                        };
+                        let wrapper = ast::Block {
+                            stmts: vec![lowered],
+                            span: *span,
+                        };
+                        let mut resolved = self.resolve_body(&wrapper, false);
+                        let lowered_stmts = std::mem::take(&mut resolved.stmts);
+                        stack
+                            .last_mut()
+                            .expect("resolve frame")
+                            .stmts
+                            .extend(lowered_stmts);
+                        continue;
+                    }
                     let list_var = match &iter.kind {
                         ast::ExprKind::Var(id) => self.lookup(&id.name)
                             .filter(|local| matches!(self.locals[local.0].vt, VT::List(_))),
@@ -19059,6 +19198,18 @@ impl<'a, 's> FnResolver<'a, 's> {
                             matches!(&iter.kind, ast::ExprKind::Call { .. }).then_some(iter.span);
                         let iter_val = self.expr_iterative(iter);
                         self.scoped_iter_site = old_site;
+                        // PLAN-1182 (script dialect): a dynamic value iterates
+                        // when it IS a list — the structured result of
+                        // `shell_query`. It is materialized through the
+                        // checked cast, so a value that is not a list is the
+                        // cast's own runtime failure, and each element stays
+                        // dynamic.
+                        let iter_val = if self.coll.script_dialect && iter_val.vt == VT::Dyn {
+                            let dyn_list = self.coll.intern_list(VT::Dyn);
+                            Self::coerce_dynamic(iter_val, VT::List(dyn_list))
+                        } else {
+                            iter_val
+                        };
                         if self.coll.script_errors && iter_val.vt == VT::Nil {
                             self.eval_for_effect(iter_val);
                             self.script_type_error(
@@ -19077,7 +19228,13 @@ impl<'a, 's> FnResolver<'a, 's> {
                                 continue;
                             }
                         }
-                        if self.coll.age_package && matches!(iter_val.vt, VT::List(_)) {
+                        // PLAN-1182: ordinary Auto iterates a computed list the
+                        // way a package does — `for l in text.lines()` binds a
+                        // local for the one evaluation; its element type is
+                        // still read off the statically known list.
+                        if (self.coll.age_package || self.profile.is_auto_language())
+                            && matches!(iter_val.vt, VT::List(_))
+                        {
                             // Evaluate a computed list once and keep its storage
                             // alive for the element views in this loop.
                             let value = self.clone_collection_value(iter_val);
@@ -23498,7 +23655,14 @@ impl<'a, 's> FnResolver<'a, 's> {
                             );
                         }
                     }
-                    if op == BinOp::Add && self.coll.legacy_age_widget_at(span) {
+                    // PLAN-1182: the script dialect takes text-and-number
+                    // concatenation the way the legacy VM does (`"n=" + 3`
+                    // is text); ordinary Auto keeps the mixed-shape mismatch.
+                    let script_concat = op == BinOp::Add
+                        && self.coll.script_dialect
+                        && l.vt.is_text() != r.vt.is_text()
+                        && (l.vt == VT::I32 || r.vt == VT::I32);
+                    if op == BinOp::Add && (self.coll.legacy_age_widget_at(span) || script_concat) {
                         let display_int = |operand: ResolvedExpr| ResolvedExpr {
                             span: operand.span,
                             vt: VT::StrOwned,
@@ -23638,6 +23802,18 @@ impl<'a, 's> FnResolver<'a, 's> {
                     } else {
                         vt
                     };
+                    // PLAN-1182 (script dialect): `<`/`<=`/`>`/`>=` over two
+                    // texts is their lexicographic order — `compare(a, b)`
+                    // against zero, the same stdlib function on every
+                    // backend. Ordinary Auto keeps the numeric-only rule.
+                    let text_cmp = self.coll.script_dialect
+                        && l.vt.is_text()
+                        && r.vt.is_text()
+                        && matches!(op, BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge);
+                    if text_cmp {
+                        out[dest] = self.script_text_compare(op, l, r, span);
+                        continue;
+                    }
                     let vt = self.node_ty(span, vt);
                     out[dest] = ResolvedExpr {
                         span,
@@ -24016,6 +24192,74 @@ impl<'a, 's> FnResolver<'a, 's> {
         }
     }
 
+    /// PLAN-1182 (script dialect): `a < b` over text is
+    /// `__std_text_compare(a, b) < 0`. Both operands are handed over as
+    /// read-only views (owned text is copied into the view), exactly like
+    /// the other text stdlib calls.
+    fn script_text_compare(
+        &mut self,
+        op: BinOp,
+        l: ResolvedExpr,
+        r: ResolvedExpr,
+        span: Span,
+    ) -> ResolvedExpr {
+        let mangled = format!("{}compare", super::adapter::STDLIB_TEXT_MANGLE);
+        let Some(sig) = self.sigs.get(&mangled) else {
+            self.bind_err(
+                "source.undefined",
+                "the stdlib text method is not linked",
+                span,
+            );
+            return ResolvedExpr {
+                span,
+                vt: VT::Bool,
+                kind: RExprKind::BoolLit(false),
+            };
+        };
+        let fn_index = sig.index;
+        // The stdlib helpers take owned text; a borrowed text operand is
+        // copied into one (the same adaptation the text methods do).
+        let own_text = |value: ResolvedExpr| match value.vt {
+            VT::Str => Self::own_dynamic_text(value),
+            _ => Self::clone_text_element(value),
+        };
+        let order = ResolvedExpr {
+            span,
+            vt: VT::I32,
+            kind: RExprKind::CallFn {
+                fn_index,
+                args: vec![
+                    ResolvedArg {
+                        span: l.span,
+                        value: own_text(l),
+                        name: None,
+                        moved: false,
+                    },
+                    ResolvedArg {
+                        span: r.span,
+                        value: own_text(r),
+                        name: None,
+                        moved: false,
+                    },
+                ],
+            },
+        };
+        let zero = ResolvedExpr {
+            span,
+            vt: VT::I32,
+            kind: RExprKind::IntLit(0),
+        };
+        ResolvedExpr {
+            span,
+            vt: VT::Bool,
+            kind: RExprKind::Binary {
+                op,
+                lhs: Box::new(order),
+                rhs: Box::new(zero),
+            },
+        }
+    }
+
     fn resolve_text_contains(
         &mut self,
         text: ResolvedExpr,
@@ -24272,7 +24516,14 @@ impl<'a, 's> FnResolver<'a, 's> {
                 }
                 if matches!(
                     name.name.as_str(),
-                    "find" | "trim" | "split" | "substr" | "starts_with" | "ends_with" | "lines",
+                    "find"
+                        | "trim"
+                        | "split"
+                        | "substr"
+                        | "starts_with"
+                        | "ends_with"
+                        | "lines"
+                        | "replace",
                 ) {
                     return self.resolve_std_text_method(name, recv, args, span);
                 }
@@ -26935,6 +27186,31 @@ impl<'a, 's> FnResolver<'a, 's> {
     /// owning formal (D-03 / AP-4): the same contextual typing a `let s Str`
     /// initializer gets, applied to METHOD call arguments — regular function
     /// calls retag in their own arm; `from` skips the receiver param.
+    /// PLAN-1182（裁定 6）：把 `<record>.<field>` 读成一个字段投影路径
+    /// （map 的 `keys`/`ivals`/`svals` 存储）。未知字段原样返回，让下游的
+    /// 常规诊断接管。
+    fn map_field_get(&self, base: ResolvedExpr, field: &str, span: Span) -> ResolvedExpr {
+        let VT::Rec(ri) = base.vt else {
+            return base;
+        };
+        let Some((idx, decl)) = self.records[ri]
+            .fields
+            .iter()
+            .enumerate()
+            .find(|(_, f)| f.name == field)
+        else {
+            return base;
+        };
+        ResolvedExpr {
+            span,
+            vt: decl.vt,
+            kind: RExprKind::FieldGet {
+                base: Box::new(base),
+                path: vec![(ri, idx)],
+            },
+        }
+    }
+
     fn implicit_record_field(&self, name: &ast::Ident) -> Option<ResolvedExpr> {
         if !self.implicit_record_fields {
             return None;
@@ -27014,6 +27290,22 @@ impl<'a, 's> FnResolver<'a, 's> {
     fn adapt_argument_type(&mut self, value: &mut ResolvedExpr, want: VT) {
         retag_literal(value, want);
         self.adapt_spec_value(value, want);
+        // PLAN-1182 (script dialect): an element read out of a list of owned
+        // text is a view; a shell script hands it on as an ordinary value
+        // (`for l in text.lines() { show(l) }`), so copy it here. Ordinary
+        // Auto keeps the view-escape rule.
+        if self.coll.script_dialect && value.vt.is_text() && Self::is_whole_elem_view(value) {
+            let span = value.span;
+            let view = std::mem::replace(
+                value,
+                ResolvedExpr {
+                    span,
+                    vt: VT::Unit,
+                    kind: RExprKind::Unit,
+                },
+            );
+            *value = Self::clone_owned_text(view);
+        }
         // PLAN-1153：legacy widget 里的 int 实参落到 float 形参按既有的 int↔float
         // 提升放宽（018 书架 `pct(.cont_progress)`）——与局部初始化、二元操作数
         // 同一条提升面；提升面之外的调用点保持严格同型。

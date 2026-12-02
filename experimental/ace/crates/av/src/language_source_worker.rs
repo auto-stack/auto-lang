@@ -903,7 +903,10 @@ fn run_chain(
     .map_err(|ds| diagnostic(&ds[0], path))?;
         // PLAN-1080: the ordinary language face lowers through the same
         // frozen closures-family MIR with the record-method def admission.
-        let mir = ace_lowering::lower_checked_auto_language(&compiled.checked, "d_main", 0)
+        // PLAN-1182: the request's `d_main` names the script's entry by
+        // role; a script that also declares `fn main` has its own entry.
+        let entry = ace_core::source::adapter::auto_language_entry_def_id(&compiled.checked);
+        let mir = ace_lowering::lower_checked_auto_language(&compiled.checked, entry, 0)
             .map_err(|e| json!({"stage":"lower","code":"lower","message":format!("{e:?}")}))?;
         verify_mir(&mir).map_err(|error| {
             let mut diagnostic = json!({
@@ -1315,6 +1318,19 @@ fn main() int { return #{ twice(21) } }";
         assert_eq!(dynamic["value"], 42, "{dynamic}");
         assert_eq!(dynamic["counters"]["ct_execute"], 0, "{dynamic}");
         assert_eq!(dynamic["counters"]["runtime_calls"], 1, "{dynamic}");
+    }
+
+    /// PLAN-1182: a script that declares `fn main` and calls it enters its
+    /// statement sequence (the script's own entry), never the declared
+    /// function. Entering `main` would yield 7; the sequence yields 8.
+    #[test]
+    fn p1182_declared_main_and_statements_enter_the_statement_sequence() {
+        let out = request(
+            "fn main() int { return 7 }\nmain() + 1",
+            &[AUTO_SOURCE_ADMISSION_CAP],
+            None,
+        );
+        assert_eq!(out["value"], 8, "{out}");
     }
 
     #[test]

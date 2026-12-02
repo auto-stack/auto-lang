@@ -20,6 +20,13 @@ use super::resolve::VT;
 /// Capability key of the shell host builtins.
 pub const SHELL_HOST_CAPABILITY: &str = "shell.host/1";
 
+/// Capability key of the explicit **script dialect** (PLAN-1182): the
+/// source profile ordinary shell scripts are written in. A host that
+/// compiles shell scripts requests it and gets the forms the legacy VM
+/// accepts for them (starting with text-and-number concatenation); ordinary
+/// Auto source keeps its static rules.
+pub const SCRIPT_DIALECT_CAPABILITY: &str = "shell.script-dialect/1";
+
 /// One checked shell host builtin.
 #[derive(Clone, Copy, Debug)]
 pub struct ShellHostOp {
