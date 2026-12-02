@@ -635,11 +635,18 @@ A交接：本组work/原正反例齐→独立复核相应A切片→按owner流�
 - [x] **B-SHELL-R｜M2-B｜owner_stage: review｜AC-04**：停写后独立核本批AC/反例/差额/来源，无scope遗漏；缺陷回本I，不冒全包交付。
   [✅ 2026-12-02] 独立子代理两轮复审（首轮 `0d531cf` 裁定 1 在有内容夹具判 WEAK，发现 10 项具体弱点/陈旧 README/台账偏差；修为 `6c9a502`+`a8cca5d` 后增量复审四条裁定全部 PASS、零 blocker，抓出 4 条小修项并验证 `line_terminated` 1 字节预算边界；四条小修落 `29e4a25`→rebase 合主 `c302f3c`，复跑 82/82 PASS、零新增警告、rustfmt clean）。详见 §9 B-SHELL 复审与 phase-fold 收据。
 
-- [ ] **B-AI-I｜M2-B｜owner_stage: work｜AC-B-AI/AC-02/AC-03/AC-06**：核实际ACE可达桥与ash发现/脚本工具，迁有旧依赖处；纯Rust daemon不因在生态内而强制改写，保服务协议、路由、取消与策略。 按§5路径补永久fixture，固定§6命令。 CFG-HANDOFF：落实§5配置接收与V-CFG-HANDOFF/AC-CFG-HANDOFF，按真实所用接口分阶段接，不等待不相干整包。
+- [x] **B-AI-I｜M2-B｜owner_stage: work｜AC-B-AI/AC-02/AC-03/AC-06**：核实际ACE可达桥与ash发现/脚本工具，迁有旧依赖处；纯Rust daemon不因在生态内而强制改写，保服务协议、路由、取消与策略。 按§5路径补永久fixture，固定§6命令。 CFG-HANDOFF：落实§5配置接收与V-CFG-HANDOFF/AC-CFG-HANDOFF，按真实所用接口分阶段接，不等待不相干整包。
+  [✅ 2026-12-02] 全仓审计：6 个 workspace 成员（`ai-config`/`auto-ai-client`/`auto-ai-daemon`/`auto-ai-agent`/`auto-ai-cli`/`aictl`）及 `Cargo.lock` **零** `auto-lang`/`auto-vm` 依赖（仅 `auto-atom`/`auto-val` 解析 `.at` + `auto-ai-cli` 子进程调 `ash`）；纯 Rust daemon 保持未改写；非 workspace 的 `crates/*/src/*.at` 与 `rust/`（`*-a2r`）为旧转译实验，亦零 `auto-lang`/`auto-vm` 依赖。auto-ai `main@e7a00bd`（`2f60fb8..e7a00bd`）：`shell_exec.rs` 新增 `is_av_denial_line`（一整行以 `Error: script engine 'av':` 开头且含 `shell.denied:` 才判 `Denied`，避免命令输出打印该词误杀）及可选 `AUTO_AI_ASH_SCRIPT_ENGINE` 透传 `--script-engine`（未设保持 ash 默认）；`tools.rs` 补显式 `av` 桥接与经由 `RunAshScript::execute` 的子进程拒绝测试；`crates/auto-ai-daemon/tests/p984_isolated_daemon.rs` 补真实隔离 `aaid` 集成测试（临时 `.at` 配置 + 本地 mock OpenAI 上游，清密钥/代理/`RUST_LOG`，不读生产 key vault）；同步更新 `docs/specs/auto-ai-cli/shell-execution.md`。
 
-- [ ] **B-AI-V｜M2-B｜owner_stage: work｜AC-B-AI**：执行V-B-AI完整职责与consumer，独立expected/旧数据/资源/身份/终态齐。
+- [x] **B-AI-V｜M2-B｜owner_stage: work｜AC-B-AI**：执行V-B-AI完整职责与consumer，独立expected/旧数据/资源/身份/终态齐。
+  [✅ 2026-12-02] auto-ai `main@e7a00bd` + 显式钉住 `ash.exe@c302f3c`：
+  - `cargo nextest run -p auto-ai-client -p auto-ai-cli -p auto-ai-daemon -p ai-config -p aictl --no-fail-fast`：**180/180 PASS**（9.5–12.1s；`aictl` 0 单测、`cargo check` 过）；
+  - 显式 `AUTO_AI_ASH_BIN=.../.wt/lang-984/auto-shell/ash/target/debug/ash.exe` 跑 live 桥接 + 不可用回退：**12/12 PASS**（9.4s，含 `av` 沙箱拒绝/禁网拒绝/非零退出与工具层端到端）；
+  - `p984_isolated_daemon` 连跑 3 轮：**3/3 × 3 PASS**（流式切片、`max_concurrency=1` 取消释放许可与上游连接拆解、并发串行仲裁 `peak_in_flight==1`、上游 HTTP 500 传递、`/v1/usage` 精确记账；0 残留 `aaid.exe` / 0 残留临时文件）；
+  - `auto-ai-agent`：**144/145 PASS**，唯一红 `roles::tests::registry_loads_builtins` 为本机 `~/.config/autoos/roles/coder.at` 覆盖内建 `coder` 所致（非代码缺陷）；工作区零 `#[ignore]` 真实上游用例。
 
-- [ ] **B-AI-R｜M2-B｜owner_stage: review｜AC-04**：停写后独立核本批AC/反例/差额/来源，无scope遗漏；缺陷回本I，不冒全包交付。
+- [x] **B-AI-R｜M2-B｜owner_stage: review｜AC-04**：停写后独立核本批AC/反例/差额/来源，无scope遗漏；缺陷回本I，不冒全包交付。
+  [✅ 2026-12-02] 独立子代理两轮复审（首轮 `ae646eb` 四项 AC-B-AI PASS、抓出 3 条 should-fix：裸 `"shell.denied:"` 子串误判风险、未排空 stderr 管道与未清 `RUST_LOG`、新增行 rustfmt 漂移；全部修复落 `e7a00bd` 后增量复审 PASS、零 blocker、零 should-fix，9 种真实 `av` 宿主拒绝逐一实测均判 `Denied`，`rustfmt --check` 全净，语义 diff 确认零意外改动，0 新增警告）。详见 §9 B-AI 复审与 phase-fold 收据。
 
 - [ ] **B-CODER-I｜M2-B｜owner_stage: work｜AC-B-CODER/AC-02/AC-03/AC-06**：用新A2R/ACE构建原多文件工程，保SSE/工具/权限/REPL/会话；不把main_merged或旧生成Rust当唯一入口。 按§5路径补永久fixture，固定§6命令。 CFG-HANDOFF：落实§5配置接收与V-CFG-HANDOFF/AC-CFG-HANDOFF，按真实所用接口分阶段接，不等待不相干整包。
 
@@ -684,6 +691,8 @@ B收口：所有B work、原全产品/组合及A证据适用性齐→原全包�
 
 
 ## 9. 复审记录
+
+stage: review+merge | phase fold（B-AI 切片；plan 保持 executing，同树保留至 B 后续批次） | PLAN-984 | r10 | 2026-12-02 | outcome: **pass (B-AI phase)** | landed: auto-ai `main` fast-forward `2f60fb8..e7a00bd`（2 commits，`ae646eb`+`e7a00bd`；主检出无关 untracked 日志零触碰）；auto-lang 零新代码改动；同步更新 `auto-ai/docs/specs/auto-ai-cli/shell-execution.md` | audit: 6 workspace 成员及 `Cargo.lock` 零 `auto-lang`/`auto-vm` 依赖；纯 Rust daemon 保留；非 workspace `crates/*/src/*.at`+`rust/` 为历史 `*-a2r` 轨且亦零 `auto-lang`/`auto-vm` 依赖 | independent_review: 独立子代理两轮（首轮 `ae646eb` 四项 AC-B-AI PASS、3 条 should-fix：裸 `shell.denied:` 子串误判、未排空 `aaid` stderr 管道/`RUST_LOG`、rustfmt；修正 `e7a00bd` 增量复审 PASS、零 blocker/零 should-fix，9 种真实 `av` 宿主拒绝行实测全判 `Denied`，语义 diff 零意外改动，0 新增警告，`rustfmt --check` 干净；记录非阻塞 note：`av` 引擎自身 `denied \`host.reentry\`` / `resource denied` 落 `RanFailed` 同样 fail-closed 不回退） | verification: `auto-ai-client`+`cli`+`daemon`+`ai-config`+`aictl` **180/180 PASS**；显式钉 `ash.exe@c302f3c` live 桥接 **12/12 PASS**；`p984_isolated_daemon` 3×3/3 PASS（0 进程/临时文件泄漏）；`auto-ai-agent` 144/145（1 红为本机 `~/.config/autoos/roles/coder.at` 覆盖内建 `coder`）；无 `#[ignore]` 真实上游用例；B-SHELL 补记：`cargo t ace` 主检出基线对照完成（master `ea2444287f` 同 4 子组 FAIL，worktree 零独有回归） | next: 启动 B-CODER（984/CODER）→ B-CODERS → B-EDIT → B-CLOSURE
 
 stage: review+merge | phase fold（B-SHELL 切片；plan 保持 executing，同树保留至 B 后续批次——不归档/不清理/plan-artifacts 在途保留） | PLAN-984 | r10 | 2026-12-02 | outcome: **pass (B-SHELL phase)** | landed: auto-shell `main` fast-forward `f62c518..c302f3c`（5 commits，与冻结树 `29e4a25` 零差异；主检出无关 WIP 零触碰）；auto-lang 零新代码改动（`.wt/lang-984/auto-lang` 已快进至 `master@ea2444287f`）；默认引擎 `ScriptEngine::default()` 维持 `AutoVm`（986 接手默认切换） | independent_review: 独立子代理两轮（首轮 `0d531cf` 裁定 1 判 WEAK、裁定 2/3 与默认引擎 PASS，提出 10 项问题与 2 处台账纠偏；修复 `6c9a502`+`a8cca5d` 含 `script_engine_av::line_terminated` 修语句位命令块缺换行；二轮增量复审四项裁定全部 PASS、零 blocker，确认 `line_terminated` 仅对精确填满 1MiB 无换行输出缩 1 字节预算，提 4 条 should-fix；四项全部落地 `29e4a25`→`c302f3c` 后 82/82 PASS、零新增警告、rustfmt clean） | candidate_reverify: `ash` CLI 82/82 PASS（`examples_av` 50 + `ace_script` 27 + `examples_parity` 4 + `examples_smoke` 1，3 轮 0 抖动）；`auto-shell --lib` 760/761（唯一红=既有 `test_auto_expression_execution`）；Rust 嵌入 `p984_embed` 4 + `p1182_shell_language` 41 = 45/45 PASS、`p984-embed-consumer` 5/5 腿 PASS、`ace-facade` 183/184（唯一红=master 既有 `p969_t02_console_lane_grants_and_capture`）；`ash-gui` 无选引擎口（D-984-03） | debts_recorded: `docs/plans/KNOWN-DEBT-AND-RISKS.md` 新增 D-984-01（AutoVM 缺 `parse_u64`）、D-984-02（`fmt-check` 管道/`git-batch` `-name ".git"` 发现为空）、D-984-03（`ash-server` 无选引擎口）、D-984-04（单外部命令不捕获/失败重试/PowerShell 回退语义） | next: 启动 B-AI（984/AI），再依次 B-CODER / B-CODERS / B-EDIT / B-CLOSURE
 
