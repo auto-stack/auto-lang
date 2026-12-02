@@ -1532,9 +1532,10 @@ impl<'v, 'a> FnLowering<'v, 'a> {
                 )))
             }
         };
-        let path = eval_args.first().copied().ok_or_else(|| {
-            A2xReject::unsupported_expr(format!("`{}` takes a path", op.callee))
-        })?;
+        let path = eval_args
+            .first()
+            .copied()
+            .ok_or_else(|| A2xReject::unsupported_expr(format!("`{}` takes a path", op.callee)))?;
         let (path, ty) = self.lower_expr(path, out)?;
         let path = match ty {
             Ty::StrOwned => RExpr::AsStr {

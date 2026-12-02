@@ -387,8 +387,14 @@ pub fn assemble_event_program_module(
     // this module actually declares.
     let mut emitted_host = std::collections::BTreeSet::new();
     for symbol in view.resource_symbols() {
-        let Some(op) = view.age_resource_op(symbol) else { continue };
-        if !op.params.iter().any(|p| *p == ace_core::source::resolve::VT::Str) {
+        let Some(op) = view.age_resource_op(symbol) else {
+            continue;
+        };
+        if !op
+            .params
+            .iter()
+            .any(|p| *p == ace_core::source::resolve::VT::Str)
+        {
             continue;
         }
         let func = match op.symbol {

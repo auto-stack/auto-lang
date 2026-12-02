@@ -3124,5 +3124,6 @@ fn a2r_host_asset_identity(service: &str, path: &str) -> A2xResult<(A2xStr, i32)
     Ok((owned, frame.out.b as i32))
 }
 
-"##.to_string()
+"##
+    .to_string()
 }
