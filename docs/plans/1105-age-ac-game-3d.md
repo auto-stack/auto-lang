@@ -73,6 +73,8 @@ Windows 原生 AC 跑同源 G3 完整游戏，交 G3 的 IF-AGE-GFX-AC/<cap> 和
 - [x] **T-03｜work｜跑实际行为与负控（AC-02）**。执行 §6 原入口和适用固定组，冻结目标、产物、原行为、失败与恢复证据。
   [✅ 已完成 2026-12-02（有界：DEC-1105-01 = A，agent 默认、待用户确认）] 冻结提交 `5f3b17b68` 上 `cargo t ace-native` 484 run：**461 passed / 23 failed / 19 skipped**——本批 18 例全 ok（最慢 1.65s）；23 红全部为已登记既有债（`sched_m2_1067` ×22 = D-1129-06 `rust-lld: undefined symbol: mn_pio_state_address`；`console_out_native_1041` ×1 = `pe.audit.forbidden-symbol: GetEnvironmentVariableA`），与 PLAN-1104 记录的同一 23 例逐一相同，不充 PASS；冷包/回收/篡改恢复与六变异负控齐，见 §9（T-03 收据）。
 - [ ] **T-04｜review｜独立复审（AC-03）**。逐行核原分母、身份、运行路径与负控，发现问题复验后再签。
+- [x] **T-06｜work｜AGE 包车道 → AC 模块（AC-01/AC-02 重开）**。按 DEC-1105-01 用户裁定新增：修入口组件选择器，使 PLAN-1101 原闭包（不重写）可建为 state-root AC 模块。
+  [✅ 已完成 2026-12-02] `0a3b99047b`：入口组件按名选择 + 多组件未指名具名拒 + 原闭包逐字节直通（6 cell、`Trigger(int)`、2 HUD 叶）；5 包车道 oracle + 1 core 单测 + 18 组件面 oracle 全绿，见 §9（T-06 收据）。
 - [ ] **T-05｜merge｜正式交付（AC-04）**。合入、沉淀、发布具名收据，归档及清理。
 
 ## 9. 复审记录
@@ -271,4 +273,29 @@ Windows 原生 AC 跑同源 G3 完整游戏，交 G3 的 IF-AGE-GFX-AC/<cap> 和
 4. **同时跑 T-01..T-03 的 18 例**确认无回归（组件面通道不受影响）。
 
 **T-06 之后的剩余缺口（不在 T-06 内）**：即使包车道打通，`input.*`/`camera3d.*`/`refs.body.*`/`clips.*`/`sfx.play`/`round.request`/`events.*`/`objects.despawn_batch`/`spawn`/`bind` 的**宿主 typed op 仍未交**（P-01..P-06 同源），故 G3-01/02/03/05/06/07/08 的物理与音画行仍需后继能力；G3-04 的计数/胜闸与 HUD 在 T-06 后应可达**整行**。
+
+2026-12-02 stage: work（T-06 AGE 包车道 → AC 模块）| PLAN-1105 r1 | outcome: pass | worktree: `D:/autostack/.wt/lang-1105/auto-lang` @ plan-1105-dev（clean）| code_commit: auto-lang `0a3b99047b`（基面 `5f3b17b68`；5 文件 +773/−20）| auto-ui / auto-down / age-examples：**零改动** | task_ids: T-06
+
+**① 缺陷与修法（实机确认）**。`derive_component_event_items_for_package` 第 3 步按 `c.module == entry` 取**第一个**匹配当入口组件，不看 node 名。PLAN-1101 `main.at` 的 `node Platform`/`node Marker` 在 `node Game` 之前，于是入口被定成 `Platform`：构建 **exit 0**、`state_mode: "root"`、`entry: "app::main"` 都对，但 `cells: []`、`entries: [init, seed]`——**根状态机静默消失**。
+
+修法（三处，向后兼容）：
+- `derive_component_event_items_for_package` 增 `entry_node: Option<&str>`；入口组件按 (module, name) 选择。**未指名时**入口模块必须恰好一个组件，多组件给具名拒 `source.age.component-shape: the entry module \`app::main\` declares 3 components (Platform, Marker, Game); name the root node`；指名不存在的组件给 `declares no component named \`Nope\`; it declares Platform, Marker, Game`。零组件与单组件的旧行为不变。
+- `compile_age_package_event_program_with_node`（`age_package.rs`）透传该选择器；`compile_age_package_event_program` 以 `None` 委托，旧调用者零改动。`append_static_scene_reads` 的组件查找同步按名过滤。
+- `acmod::build_root_package_with_node`（`acmod.rs`）透传；`build_root_package`/`build_root_package_with_hook` 以 `None` 委托。
+
+**② 原闭包直通（不重写游戏）**。用 **PLAN-1101 原 5 文件闭包逐字节**（`av/tests/fixtures_plan1101/{main,player,coin,boundary,hudmap}.at`，即 AV 车道跑的同一源）建 state-root 模块，`entry_node = Some("Game")`：
+
+| 事实 | 实测 |
+|---|---|
+| 包身份 | 回执 `entry: "app::main"` + 5 个 `modules[]` 键（`app::{main,player,coin,boundary,hudmap}`）；`hir_profile: AgePackage`；`state_mode: "root"` |
+| 根状态 | `cells = [taken, status, b1, b2, b3, bn]`（声明序，全 4 字节）、`state.size = 416` |
+| 入口 | `init`、`seed`(6 值)、`handler Trigger(payload ["int"], params ["i64","i32"])`、两个 HUD `text` 叶（各有 thunk `acmod.text.{3,4}.v1`） |
+| 被准入的原构造 | 多模块 `use`、`view-3d` 场景行与**实例行**、`Life.Tick(dt)`、`objects3d`/`triggers`/`presentation3d`、`camera3d`、`model3d` 资源模块、`hudmap` 跨模块 `pub fn` 文本叶 |
+
+**③ 新增永久 oracle**：`acmod_plan1105_package.rs`（5 例）——`p1105pkg_the_original_3d_closure_builds_as_a_state_root_module`（身份 + 六 cell + 入口 + 两 HUD 叶 + `verify`）｜`p1105pkg_the_original_root_state_machine_runs`（三币+抵终点 ⇒ Won；两币/零币不胜；hazard/两个坑 ⇒ Failed；Won 后 hazard 不改局；门是 `status==0` 而非「非 Won」，Failed 后币不计且 flags 全零；`release` 归还）｜`p1105pkg_the_original_hud_text_follows_the_round`（`0/3 Playing`→`2/3`→`3/3 Won`、`0/3 Failed`）｜`p1105pkg_an_ambiguous_entry_module_is_a_named_refusal`（未指名 3 组件具名拒并列出三者；指名不存在者拒并列出已声明者；单组件入口无需选择器仍可建）｜`p1105pkg_naming_a_non_root_component_selects_it_literally`（指名 `Platform` 即服务 deck 行：无 cell 无 handler——选择器只选择、不校验意图）。另在 `ace-core` 增单测 `a_multi_component_entry_module_must_name_its_root`（未指名拒 + 指名 Game 得 `__age_ev_g_taken` 与 `Hit` + 指名 Deck 无状态）。
+
+**④ 验证**：`acmod_plan1105_package` **5/5**（0.66–0.95s）；T-02 的 `acmod_plan1105_game3d` **18/18**（组件面通道零回归）；`ace-core` 三个派生单测 **3/3**。`rustfmt --check` exit 0（仅格式化新测试文件；两次尝试中 rustfmt 曾把两个 core 文件的大量无关代码重排，已整体回退后**只重放本计划的 3 处语义编辑**，最终 diff 为 5 文件 +773/−20，无格式化夹带）。**基面既有红（与本批无关，已核）**：`acmod_package_lane` 5 红（缺 `ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB` / release 档 `forbidden-import: ExitProcess`，**在 stash 掉本批改动后逐一复现**）；`ace-core --lib` 2 红（`packages_reject_private_access…`、`age_package_legacy_list_default_types…`，同样在基面复现）。
+
+**⑤ 仍未交（T-06 不解）**：宿主 typed op 全集（`input.*`/`camera3d.*`/`refs.body.*`/`clips.*`/`sfx.play`/`round.request`/`events.*`/`objects.despawn_batch`/`spawn`/`bind`）。因此「原闭包能编译并跑根状态机」≠「完整 G3 跑通」：玩家物理、相机、触发池、音频、GLB/纹理播放仍需 P-01..P-06。**这是 T-06 之后最关键的剩余事项。**
+
 
