@@ -206,3 +206,34 @@ fn discovery_uses_only_committed_metadata() {
     assert_eq!(reopened.revision(), 2);
     assert_eq!(reopened.select(".toml").unwrap().unwrap().0.version(), "2");
 }
+
+#[cfg(windows)]
+#[test]
+fn uninstall_retry_reclaims_a_previously_locked_blob() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("catalog");
+    let store = PackageStore::new(&root);
+    let source = distribution(
+        temp.path(),
+        "1",
+        br#"[{"word":"true","category":"constant"}]"#,
+    );
+    let active = store.apply(0, Command::Install(&source)).unwrap();
+    let (package, _) = active.select(".toml").unwrap().unwrap();
+    let blob = root.join(format!("{}.blob", package.digest()));
+    let locked = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0x1 | 0x2)
+        .open(&blob)
+        .unwrap();
+
+    let uninstalled = store.apply(1, Command::Uninstall(package.id())).unwrap();
+    assert!(uninstalled.select(".toml").unwrap().is_none());
+    assert!(blob.is_file(), "the open handle excludes file deletion");
+    drop(locked);
+    let retry = store.apply(2, Command::Uninstall(package.id())).unwrap();
+    assert_eq!(retry.revision(), 2);
+    assert!(!blob.exists(), "retry must reclaim the retired payload");
+}

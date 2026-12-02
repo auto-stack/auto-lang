@@ -254,6 +254,9 @@ impl PackageStore {
             }
             Command::Uninstall(id) => {
                 if catalog.plugins.remove(id).is_none() {
+                    // A previous publication may have retired a blob while
+                    // another process still held a non-delete-sharing handle.
+                    self.collect_unreferenced(&catalog);
                     return Ok(catalog);
                 }
             }
@@ -291,7 +294,11 @@ impl PackageStore {
                             .is_some_and(|old| old.digest() == digest)
                 })
             {
-                let _ = fs::remove_file(entry.path());
+                if let Err(error) = fs::remove_file(entry.path()) {
+                    if error.kind() != io::ErrorKind::NotFound {
+                        eprintln!("ape.cleanup: {digest}: {error}");
+                    }
+                }
             }
         }
     }
