@@ -926,11 +926,11 @@ fn text_method_type(name: &str, rt: &Ty, argc: usize, span: Span) -> Option<Ty> 
         })
     };
     let of = |word: TypeWord| Ty::Concrete(TypeRef::Builtin(word));
+    let list_len = argc == 0
+        && matches!(rt, Ty::Concrete(TypeRef::Generic { name, .. }) if name.name == "List");
     match name {
         "len" if text && argc == 0 => Some(of(TypeWord::Int)),
-        "len" if argc == 0 && matches!(rt, Ty::Concrete(TypeRef::Generic { name, .. }) if name.name == "List") => {
-            Some(of(TypeWord::Int))
-        }
+        "len" if list_len => Some(of(TypeWord::Int)),
         "trim" if text && argc == 0 => Some(of(TypeWord::Str)),
         "to_upper" | "to_lower" | "upper" | "lower" if text && argc == 0 => {
             Some(of(TypeWord::StrOwned))
