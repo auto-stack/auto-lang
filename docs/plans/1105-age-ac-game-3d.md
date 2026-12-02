@@ -9,8 +9,8 @@ plan_revision: 1
 current_step: 0
 total_steps: 5
 depends_on: [PLAN-1097, PLAN-1101, PLAN-981, PLAN-978, PLAN-1078, auto-ui/PLAN-072, ag-examples/PLAN-028]
-supersedes_spec_components: [docs/specs/ace-migration/m2-age.md]
-new_spec_components: []
+supersedes_spec_components: []
+new_spec_components: [docs/specs/ace-migration/m2-age.md#19]
 touched_goals: [GOAL-002]
 affects: [ace, age]
 ---
@@ -66,8 +66,10 @@ Windows 原生 AC 跑同源 G3 完整游戏，交 G3 的 IF-AGE-GFX-AC/<cap> 和
 
 ## 8. 执行步骤
 
-- [ ] **T-01｜work｜冻结输入和验收行（AC-01）**。核 §5 依赖、§6 命名入口和原分母，记录实际消费版本与运行方式。
-- [ ] **T-02｜work｜接通正式入口（AC-02）**。在 §2 所列项目复用现有宿主、资源与执行链，必要的共享改动归实际 provider，保独立预期和错误语义。
+- [x] **T-01｜work｜冻结输入和验收行（AC-01）**。核 §5 依赖、§6 命名入口和原分母，记录实际消费版本与运行方式。
+  [✅ 已完成 2026-12-02] 身份冻结 + AC 前门逐构造普查（26 构造）+ G3-01..08 逐行映射：闭包 5 文件仅 `coin.at` 直接过门，其余 4 个具名拒；可达集 = 根回合状态机 + HUD 字形 + Player 的 float 语义纯逻辑面 + Coin `alive`/`vx` 闸，其余逐项具名到生产方，见 §9（T-01 收据）。**关键实测：AC 组件面的 float cell 是真 IEEE f32**（`vy float` + `vy = 8.0` 构建通过，读回位模式 `7.6666665`），与 1104 的 int 投影不同。
+- [x] **T-02｜work｜接通正式入口（AC-02）**。在 §2 所列项目复用现有宿主、资源与执行链，必要的共享改动归实际 provider，保独立预期和错误语义。
+  [✅ 已完成 2026-12-02（有界：DEC-1105-01 = A，agent 默认、待用户确认）] 4 个 AC 方言迁移夹具 + 18 个语言侧 AC 机器 oracle（`acmod_plan1105_game3d`）；共享改动为零（宿主/lowering/前门未动），auto-ui / auto-down / age-examples 零改动，见 §9（T-02 收据）。
 - [ ] **T-03｜work｜跑实际行为与负控（AC-02）**。执行 §6 原入口和适用固定组，冻结目标、产物、原行为、失败与恢复证据。
 - [ ] **T-04｜review｜独立复审（AC-03）**。逐行核原分母、身份、运行路径与负控，发现问题复验后再签。
 - [ ] **T-05｜merge｜正式交付（AC-04）**。合入、沉淀、发布具名收据，归档及清理。
@@ -76,6 +78,146 @@ Windows 原生 AC 跑同源 G3 完整游戏，交 G3 的 IF-AGE-GFX-AC/<cap> 和
 
 2026-11-19 stage: new。拆分规划；实现、运行与独立复审待执行。
 
+2026-12-02 stage: goal | plan_id: PLAN-1105 | plan_revision: r1 | round: 1 | from: drafting | to: work | status: drafting→executing | outcome: pass | worktree: `D:/autostack/.wt/lang-1105/{auto-lang,auto-down}`（lang `plan-1105-dev` @ 基面 `48315da4a7`，down detached `456c86a`）| next: work（T-01）。依赖核对：1097/1101/1102/1104/981/978/1078 均 archived；1100/1101 的迁移闭包与 1102 的公共 AC 端口已落主。授权链：用户「/goal 完成计划1105」= 全链授权（work→review→merge）。主检出预检：未提交改动仅 `docs/**`（8 文件），无代码路径 WIP。
+
+2026-12-02 stage: work（T-01 冻结输入和验收行）| PLAN-1105 r1 | outcome: pass（AC-01：映射成立；缺口逐项具名到生产方与所需交付）| worktree: `D:/autostack/.wt/lang-1105/auto-lang` @ plan-1105-dev（本步零代码改动，探针已删）| code_commit: 无 | task_ids: T-01
+
+**① 输入身份**。AC 正式输入取 1101 已交付的同源迁移闭包 `experimental/ace/crates/av/tests/fixtures_plan1101/`（§5「复用 1101 的 3D 游戏」）：`main.at`、`player.at`、`coin.at`、`boundary.at`、`hudmap.at`。上溯原工程 age-examples 主检出 `ae5a368`（只读消费；`games/platformer-3d` 无未提交改动）：`src/main.at` sha256 前 16 `c24f2e86cf5c71f1`、`player.at` `289942eabf90c5de`、`coin.at` `9ca7eaacd7e357ba`、`hudmap.at` `9978a991fe853e6a`——与本步复测逐一相等，且与 1101 §9 T-01 ① 登记一致。原预期入口 `tools/verify_game3d.py`、`checks/platformer3d_runtime.rs`、`previews/platformer-3d/acceptance.json` 身份沿 1101 收据①，本步复核未变。原分母 = 本仓 `docs/design/autographics/m2-game-sample-matrix.md` 第 26–33 行（G3-01..08）。
+
+**② AC 入口与版本（实核）**。`ac-native build-module <file.at> --output <dir>`（`experimental/ace/crates/native/src/bin/ac-native.rs:63`）→ `acmod::build`（`crates/native/src/acmod.rs:120`，1097/1160 交付）→ 共享组件前门 `compile_component_event_program_allow_stateless`（**age-component profile**，单文件、单 `node`）→ `ac.mod/1` 回执 + `.acmod.dll`；装载/派发面 `acmod_load`（1161）。dev 构建 `target/debug/ac-native.exe` 冷建 54.2s。
+
+**③ 闭包 5 文件逐一过门（`build-module`，真 exit code）**：
+
+| 文件 | rc | 诊断 |
+|---|---|---|
+| `main.at` | **1** | `source.unsupported: `use` is not part of this source profile` |
+| `player.at` | **1** | `source.age.structure: expected `spacer` at the declared `bare-tag` slot`（`msg { Frozen }` 的裸标签） |
+| `coin.at` | **0** | 已具组件形（无 `use`、无 `view-3d`、无 `model3d`），直接出模块 |
+| `boundary.at` | **1** | `source.age.slot: expected `model` at the declared `model` slot`（只有 `view-3d`） |
+| `hudmap.at` | **1** | `source.age.slot: expected `node` at the declared `node` slot`（纯函数模块） |
+
+**④ 逐构造普查（26 构造，`build-module`，探针留 `plan-artifacts/plan-1105/t01-probe/`）**：
+
+| 构造 | 结果 |
+|---|---|
+| 类型化 int model（多字段）；无 `model` 的最小 node；`view` 文本叶 | 通过 |
+| 块形载荷 handler `on { .Got(p) -> {…} }`；空括号 `.Hit() ->`；点前缀赋值 `.a = 1` | 通过 |
+| `var speed = 4.0` 局部变量（float 局部） | 通过 |
+| 文本叶调同模块 `fn`（`text f(n) {}`） | 通过 |
+| **`vy float = 0.0` + `vy = 8.0`（一致 float cell）** | **通过**，回执 `cells[].type: "float"`、`width: 4`，读回位模式 = 真 IEEE f32（`8 − 20·0.016666668` ⇒ `7.6666665`） |
+| float 与 float 字面量比较（`vy > 0.0`、`vy == 8.0`）、float 参与算术 | 通过（在 handler 内联时） |
+| 14 字段混合 int/float model + 14 参 seed + 3 无载荷 handler | 通过（Play 全闭合构建） |
+| `use`（单段） | 拒 `source.unsupported` |
+| `Life.Tick` 指令形 | 拒 `source.age.structure`（`unexpected token in a model field`） |
+| 裸 `msg` 标签（`Frozen` 无括号） | 拒 `source.age.structure`（`spacer` 槽位） |
+| `view-3d` 场景块（有/无 `model`、与 `view` 先后两种次序） | 拒 `source.age.slot` 或 `source.age.structure` |
+| `model3d` 叶 | 拒（同 slot/structure 族） |
+| **`fn` 带 `float` 形参** | 拒 `bind source.undefined: no record type named `float`` |
+| int 与 float 混合比较（`n > vy`） | 拒 `binary > requires same-type numeric operands (i32 vs f32)` |
+| 含 `emit` 的 handler | **构建 rc=0 但回执无该 handler 入口**（`body_foreign`，PLAN-980 #6o） |
+
+**⑤ 原分母 G3-01..08 → AC 通道映射（AC-01）**：
+
+| 原义务 | AC 实现入口 | 原独立预期 | 判定 |
+|---|---|---|---|
+| G3-01 相机相对四向/对角归一/朝向 | Player 机器码 `yaw = cam_yaw * 0.01745329252` + 八向偏置 | 1101 `p1101_player_tick_facing_*` | **部分**：朝向算术逐字可达（`cam_yaw` 字段替身）；真实位移不可达（P-01） |
+| G3-02 落地单跳/无二段/重力 | Player 机器码 `vy = 8.0` / `vy - 20.0*0.016666668` | 1101 `p1101_player_tick_jump_gate_and_gravity` | **部分**：**float 语义完整**（真 f32，非 1104 的 int 投影）；`support`/`jump` 为字段替身，物理轨迹不可达（P-01） |
+| G3-03 平台墙顶地约束；危险/越界失败 | 根 `pr==3/5/6 → status=2` | 1101 败线用例 | **部分**：败线状态机可达；`cylinder3d solid`/`character3d` 碰撞不可达（P-01/P-02） |
+| G3-04 三币首触各 +1/未集齐不胜 | 根计数 + `taken == 3` 胜闸；Coin `alive`/`vx` | 1101 `win_requires_all_coins` | **部分**：计数/胜闸/币位标志可达；真销毁与一次性收集不可达（P-02） |
+| G3-05 危险/越界失败、集齐抵终点胜、Enter 新局 | 根 `status` 状态机 | 1101 `fail_routes_and_endstate_freeze` | **部分**：胜/败/终局冻结可达；`round.request`/Enter 不可达（P-03） |
+| G3-06 跟随相机环绕/缩放/夹界 | 无 | 距离/俯仰夹界 | **不可达**（P-04） |
+| G3-07 低模、idle/walk/jump 动画 | Player `clip` 序号选择 | 1101 clip 选择 | **部分**：clip 选择逻辑可达（迁移观察序号）；GLB/纹理/动画播放不可达（P-05） |
+| G3-08 跳/落/收集音效；HUD 计数与结束态 | 根 HUD 文本叶（`hudmap` 函数体逐字） | `wronghud` 变异、PCM | **部分**：HUD 文本可达；音频不可达（P-06） |
+| 场景行、实例行、`Platform`/`Marker`/`Boundary` 几何 | 无 | 1101 `scene_rows_observe_frozen_level_values` | **不可达**：`view-3d`/实例行/资源只在 age-package 面（P-07） |
+| V-R-PACK / 仓外 AC 冷包、关闭回收、错 ABI | `acmod_load` 回执绑定 + 模块副本 | 1160/1161 负控 | **可达**（对根/Player/Coin 模块） |
+
+**结论**：AC 通道上 8 个玩法行中 **0 行整行可达、7 行部分可达、G3-06 完全不可达**；另加冷包/回收/错 ABI 一族可达。§6「断开纹理或误投相机控制必须被捕获」在本交付**无可达判别面**（GLB 纹理归 P-05、相机归 P-04）。
+
+**⑥ 缺失依赖 → 生产方 / 所需交付**：
+- **3D 服务调用**（`input.*`、`camera3d.*`、`refs.body.*`、`clips.*`、`sfx.play`、`round.request`、`events.*`、`objects.despawn_batch`、`spawn`/`bind`）：1101 P-01..P-08 同源；owner = AV/AC 宿主端口线。
+- **AGE 包车道 → AC 可加载模块**（`use` 多模块、`view-3d` 场景行、实例行、资源模块、`Life.Tick`、裸 `msg` 标签）：`acmod` 只消费 `compile_component_event_program*`；owner = AC 宿主线（1097 后继 / 1102 公共域 AC）——与 1104 P-07 同一缺口。
+- **`float` 作 helper 形参**：组件面 bind 无 `float` 记录类型；owner = ACE 组件前门类型面。本计划据此**不抽 helper**，把原源内联语句保持内联（原源本就没有 helper）。
+- **`emit` 的 AC 入口**：`body_foreign` handler 无检查函数且构建不告警；owner = 980 #6o 合同持有方（与 1104 P-05 同一债务）。
+- **场景元素语义 / Model3D / 前置 3D 组件块**：1101 P-01/P-05 同源。
+
+**本会话测试时间表（T-01）**：`ac-native` dev 冷建 54.2s；闭包 5 次构建合计 <1s；逐构造普查 26 次构建各 <0.6s（Play 全闭合最慢）。未运行图形/GPU/窗口用例。探针与 census 源留 `plan-artifacts/plan-1105/t01-probe/`（merge 时整删）。**Windows 的 Linux/WSL 腿**：裁定排除（2026-11-14），归专用 Linux 环境，不判红不充 PASS。
+
+**next**：work（T-02，形态见 §10 DEC-1105-01）。
+
+2026-12-02 stage: work（T-02 接通正式入口）| PLAN-1105 r1 | outcome: pass（有界：DEC-1105-01 = A，agent 默认、**待用户确认**）| worktree: `D:/autostack/.wt/lang-1105/auto-lang` @ plan-1105-dev（clean）| code_commit: auto-lang `5d3e33309`→amend `042c172f1`（基面 `48315da4a7`；4 夹具 + 1 测试文件 + `Cargo.toml` 一条 `[[test]]`，6 文件 +1758）| auto-ui `d12a0865` / auto-down `456c86a` / age-examples `ae5a368`：**零改动** | task_ids: T-02
+
+**① 迁移输入（`experimental/ace/crates/native/tests/fixtures/plan1105_ac/`，AC 组件方言，逐行映射 PLAN-1101 迁移闭包）**：`root.at` `7dfd7ba211424010…`、`player.at` `79a432b1182620c2…`、`coin.at` `ed927f03ef01ed19…`、`coin_emit.at` `3061c6058a1f79fa…`（本仓 sha256 前 16）。`boundary.at`（只有 `view-3d` + spawn/bind，无 `model`）与 `hudmap.at`（纯函数模块）无可迁面，未入闭包；`hudmap` 两函数体**逐字并入根模块**（仅去 `pub`）。
+
+| 迁移面 | 1101 迁移闭包 | AC 输入 | 原因（T-01 实测） |
+|---|---|---|---|
+| 4 行 `use` | 有 | 不迁；`hudmap` 两函数体逐字并入根 | 组件面 `source.unsupported: use…` |
+| `view-3d` 场景块（Player/Platform×3/Coin×3/Boundary 实例行） | 有 | 不迁 | `source.age.slot`/`source.age.structure` |
+| 根 `node Game` 的 `model`/`msg`/`view`/`on` | — | **逐字不变**（用例按字节对账：1101 根去掉 `view-3d` 块 == AC 根） | — |
+| `on Life.Tick { … }`（Player） | 指令形 | 无载荷消息臂 `on { .Tick -> { … } }` + `msg { Tick }` | `Life.*` 只在 age-package 面 |
+| `vy float` / `phase float` / `yaw float` / `speed float` / `cam_yaw float` | float | **原样保留为 float**（无 int 投影） | AC 组件面 float cell 是真 f32 载体（T-01 ④ 实测） |
+| 内联语句抽 helper（`pose_for` 等） | 无 helper | **也不抽**：`fn f(vy float)` 在 bind 拒 `no record type named float` | 同上 |
+| `node Player` / `node Coin` 参数头 | 无 / `px/py/pz` | 不迁（场景侧；组件面 handler 内不可引用 node 参数） | — |
+| `.Hit() -> { .alive = 0  .vx = -50.0 }` | 指令形无载荷 | 保留**空括号块形** + float `vx = -50.0` | 空括号块形实测通过 |
+| Coin 的 `view-3d`/`spawn`/`bind`/`model3d` | 有 | 不迁 | 前门外 |
+
+**② provider 改动**：无。闭包未触发任何 lowering/前门缺陷修复需求。
+
+**③ 语言侧 AC 永久 oracle（`experimental/ace/crates/native/tests/acmod_plan1105_game3d.rs`，18 例，调试/测试 profile）**：
+
+| 用例 | 行为与独立预期 |
+|---|---|
+| `p1105_root_is_the_1101_node_and_the_original_hudmap_bodies` | 同源对账：AC 根 node == 1101 根去 `view-3d` 块逐字节；两字形体 == `hudmap.at`（去 `pub`）；被删构造逐个不在**代码**里（注释可提名） |
+| `p1105_root_receipt_matches_the_source_oracle` | 回执按源写：6 cell/init/seed(6)/`Trigger(int)`/2 文本叶+thunk；装载校验过；初局 (0,0) |
+| `p1105_root_round_win_requires_all_coins` | G3-04/05：三币+抵终点 ⇒ (3,1)；两币/零币抵终点不胜；早到终点后再集齐也不胜；**同币重复触发照加 ⇒ (4,0)**（如实钉住一次性收集未交） |
+| `p1105_root_round_fail_routes_and_endstate_freeze` | G3-05：hazard/void1/void2 ⇒ (0,2)；Won 后 hazard 不改局；门是 `status==0` 而非「非 Won」（Failed 后币不计、flags 全零）；实例隔离 |
+| `p1105_root_hit_flags_follow_each_trigger` | 命中标志随每次触发重置并只raise自己那一位 |
+| `p1105_hud_text_follows_the_round` | G3-08 文本面：`["0/3","Playing"]`→`["2/3","Playing"]`→`["3/3","Won"]`；败局 `["0/3","Failed"]` |
+| `p1105_player_is_the_1101_migration_in_the_component_dialect` | 27 条原语句在 `.Tick` 臂内的源序不变；5 个 float 字段保持 float；被删服务逐个不在代码里 |
+| `p1105_player_receipt_matches_the_source_oracle` | 14 cell 声明序、**恰 5 个 float**、seed(14)、三个无载荷 handler、5 文本叶；装载校验过 |
+| `p1105_player_tick_jump_gate_and_gravity` | G3-02：空中按跳无二段且 `vy == 7.6666665`（精确 IEEE f32）；落地分支清零；下落累计 |
+| `p1105_player_tick_facing_follows_camera_yaw` | G3-01：八向偏置按源操作序（两次加法 ≠ 一次，f32 舍入）逐项相等；静止保持 yaw |
+| `p1105_player_tick_diagonal_speed_is_normalized` | G3-01：单轴 4、对角 `2.82842712` |
+| `p1105_player_tick_clip_choice` | G3-02/07：接地静 idle(0)/接地动 walk(1)/空中 jump(2)（含空中横移） |
+| `p1105_player_frozen_ended_and_tick_freezes` | Frozen 清 moving；Ended 后 Tick 全惰（phase 不前进）；活体一 tick = 一个 dt |
+| `p1105_coin_hit_clears_alive_per_instance` | G3-04：`alive` 清、`vx` 停 `-50.0`（真 f32）、幂等、实例隔离、载荷 arity 成帧前拒 |
+| `p1105_coin_with_emit_has_no_machine_entry` | **如实边界**：含 `emit` 的 Coin 构建成功但无 handler 入口；派发具名拒、状态不动 |
+| `p1105_named_mutations_break_the_original_oracle` | 4 个**原 verifier 具名变异**（`winatfirst`/`wronghud`/`gravity30`/`speed6`）+ 2 个语句级（对角不归一、胜闸去币）各自改字节并断言分歧值 |
+| `p1105_closure_original_shape_is_refused_by_the_ac_door` | 原形负控：1101 根 `use` 具名拒；1101 Player 裸标签结构拒；1101 Coin **已被准入**（如实记录，故 1105 Coin 只加 float `vx`）；`view-3d`/`Life.Tick`/`model3d` 各自拒；float 形参拒 `no record type named float`；混合比较拒 |
+| `p1105_off_repo_cold_copy_release_and_tamper` | 仓外冷包（系统临时目录，中文+空格路径）装载并跑胜路线；释放后文件可删；篡改 1 字节 ⇒ `acmod.module.mismatch` 先于任何调用 |
+
+整组 `--test-threads=1` **18 passed / 0 failed / 1.73s**（格式化复跑 1.85s / 2.68s）。**判别力实测（两轮夹具变异，逐轮 `cp` 复原后 clean）**：M1 `pr==3` 的 `.status = 2`→`1` ⇒ 3 例红；M2 右后偏置 `+1.57079632679`→`−1.57079632679` ⇒ 2 例红。**未做**：修复前红实录（本批无 provider 修复）。
+
+**④ 未接通的入口（具名 pending，生产方 / 解锁动作）**：见 T-03 表 P-01..P-10。
+
+**T-03 适用集与具名 pending（A 口径）**：可达 = 上列 18 例（含负控与边界）。
+
+| # | 原 G3 义务 | 缺失依赖 | 生产方 / 所需交付 |
+|---|---|---|---|
+| P-01 | G3-01 相机相对位移、真实运动；G3-02 物理跳/重力落地/平台下穿；G3-03 平台墙顶地碰撞 | `input.*`、`camera3d.*`、`refs.body.move3d/grounded/pose`、`character3d`、`cylinder3d solid`、带载荷 `Life.Tick(dt)` | AV/AC 宿主端口 3D typed op（1101 P-01 同源）+ 前门场景元素语义 |
+| P-02 | G3-03/05 危险/坑的真实触发；G3-04 触发快照消费、整批销毁、回发、一次性收集 | `spawn`/`bind`、`events.snapshot/phase/pair/source`、`objects.despawn_batch`、`objects3d`/`triggers` 池 | 对象/触发池 typed op + 前门组件块（1101 P-02 同源） |
+| P-03 | G3-05 终局冻结传导到 Player、`hero.Move(dt)` 驱动、Enter 新局 | 父→子实例调用可派发面、`round.request()`、`input.pressed(Restart)` | 组件事件/宿主通知车道 + 回合重置宿主面（1101 P-03 同源） |
+| P-04 | G3-06 跟随相机环绕/缩放/夹界 | `camera3d { … }` + 鼠标 | 前门组件块 + 相机 typed op（1101 P-04 同源） |
+| P-05 | G3-07 GLB 模型、外部纹理 URI 闭包、idle/walk/jump 动画播放 | `animated3d.glb`/`textured3d.glb` 构造器、`clips.*`、Model3D 在 AC/AV 车道可观察 | ACE 资源服务表 + ace-lowering（1101 P-05 同源） |
+| P-06 | G3-08 jump/land/coin 音效 cue、PCM、音画同池预算 | `sfx.play`、`presentation3d.audio/cue` | 音频 typed op + 宿主（1101 P-06 同源） |
+| P-07 | 场景行、实例行、`Platform`/`Marker`/`Boundary` 几何与 17 资源 | `acmod` 无 AGE 包车道（`use`/`view-3d`/实例行/资源模块/裸 `msg` 标签/`Life.Tick`） | AC 宿主线：`compile_age_package` → 可加载模块（1104 P-07 同源） |
+| P-08 | G3 根组件真窗口（GPU 帧、脚本 typed 派发、关闭回收）与宿主后端对 G3 源的派发 | 1104 P-09 同源：auto-ui 验收 example 对单文件 `--source` 只走 AV 臂 | 1097 宿主线：example 加引擎开关或新增 G3 多单元夹具 |
+| P-09 | 仓外 **发行包**（release ZIP 冷解压/真实键鼠/音频）；V-R-FAIL 发行包故障注入 | 无 AC 游戏发行包产物（可达集只有组件模块） | 978/AG SDK 线 + P-08 |
+| P-10 | 原 `verify_game3d.py --controls` | 验旧 VM 链且钉 `4ebc51ce` 树制品 SHA（无留存件） | AG016/AG026 收据复用（1101 ④ 同口径）；本步复核工具与锁哈希未变 |
+
+**负控与判别力**：① 四个**原 verifier 具名变异**（`winatfirst`/`wronghud`/`gravity30`/`speed6`）+ 两个语句级（对角不归一、胜闸去币）各自改模块字节并断言分歧值；② 闭包原形具名拒（`use`/裸 `msg` 标签/`view-3d`/`Life.Tick`/`model3d`）；③ **float 形参**拒 `no record type named float`、混合 int/float 比较拒；④ 含 `emit` 的 Coin **构建 exit 0 但无入口**——派发具名拒、状态不动（边界，非通过；构建期不告警 = 债务候选）；⑤ 篡改模块 `acmod.module.mismatch` 先于任何调用；⑥ 释放后文件可删（无残留映射）；⑦ 夹具变异两轮（M1 hazard status、M2 右后偏置符号）均使对应用例变红。**未做**：修复前红实录（本批无 provider 修复，无可录的红）；真窗口/像素/PCM（P-08/P-09）。**Windows 的 Linux/WSL 腿**：裁定排除（2026-11-14），归专用 Linux 环境，不判红不充 PASS。
+
+**§6 明文要求未满足**：§6「断开纹理或误投相机控制必须被捕获」在本交付**没有任何可达判别面**——GLB/纹理闭包归 P-05、相机归 P-04，两项均未交；本交付不声称满足该句。
+
+**本会话测试时间表（T-02）**：`ac-native` dev 构建 54.2s（首次）；测试目标编译 37.6s + 增量；18 例迭代 8 轮，每轮 1.7–2.7s；`rustfmt --edition 2021 --check` exit 0；新文件零警告（库的 7 条预存 dead-code 警告非本批）。未运行图形/GPU/窗口用例。
+
+**Work-AC 结果（T-02）**：AC-02 的可达格全部有机器 oracle；不可达格逐项具名。**next**：work（T-03，冻结组并集）。
+
 ## 10. 待澄清事项
 
-T-01 核实当前工具参数、适用端口和正式版本。
+**DEC-1105-01（T-02 形态，与 DEC-1100-01/1101-01/1104-01 同一层面）**：AC 通道是单模块、无场景/资源/`Life.Tick` 的组件前门；1101 迁移闭包 5 文件中仅 `coin.at` 直接过门，原完整 G3 在 AC 上 **0 行整行可达、7 行部分可达、G3-06 不可达**。可选形态：
+
+- **A（有界交付，1099/1100/1101/1104 先例）**：以 AC 组件方言的同源迁移输入（每组件单模块、`hudmap` 函数体逐字并入、**float 语义原样保留**）交机器码格——根回合状态机 + HUD 字形 thunk + Player 的跳闸/重力/对角/八向朝向/clip 选择 + Coin `alive`/`vx` 闸；冷包、回收、错 ABI、具名变异负控齐。物理/相机/GLB 纹理动画/音效/场景行/`emit` relay/真实输入/发行包具名 pending。**AC-02 按「适用集」口径验收**。
+- **B（能力先行）**：1105 停在 T-01；另立「AGE 包车道 → AC 可加载模块 + 3D 服务端口」能力计划，交付后按原完整闭包验收全部 G3。
+- **C（缩面）**：只交 T-01 台账并归档，T-02/T-03 移交后继。
+
+**当前口径（agent 默认，非用户裁定）**：T-02/T-03 已按 **A** 推进，work 全部落在 `plan-1105-dev` 分支、可逆；AC-02 暂按「适用集」组织证据。**合入（T-05）前须取得用户对该裁定的确认**；未确认不 merge、不归档。
