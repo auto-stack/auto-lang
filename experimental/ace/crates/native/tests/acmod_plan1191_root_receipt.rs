@@ -15,7 +15,8 @@
 
 use ace_core::source::age_h0::LegacyWidgetAlias;
 use ace_core::source::packages::PackageModuleInput;
-use ace_native::{acmod, acmod_load};
+use ace_native::acmod_host::{HostFrame, HostTable, ASSET_IDENTITY_RESULT, SERVICES};
+use ace_native::{acmod, acmod_host, acmod_load};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -506,4 +507,258 @@ fn absent_foreign_handlers_are_listed_in_the_receipt() {
         );
         assert!(acmod_load::parse_receipt(&broken).is_err());
     }
+}
+
+/// V-04: complete 8-unit G3 checked package (`main`, `player`, `coin`,
+/// `hazard`, `goal`, `boundary`, `resources`, `hudmap` — matching all 8 source
+/// modules of original Platformer 3D) builds with explicit root `Game`, binds
+/// F5 `root_component` (`name` + span + line/col) to `main.at`, and executes
+/// the full G3 coin/early-goal/win/hazard/void state machine + HUD thunks on
+/// x86_64 machine code.
+#[test]
+fn g3_8unit_checked_package_builds_runs_and_verifies_root_component() {
+    let scratch = Scratch::new("g3-8unit");
+    let g3_hazard = r#"
+node Hazard {
+    model {
+        h int = 0
+    }
+    view-3d {
+        cylinder3d danger {
+            position: (15.0, 0.5, 4.0)
+            scale: (2.0, 1.0, 2.0)
+            visible: false
+        }
+    }
+}
+"#;
+    let g3_goal = r#"
+node Goal {
+    view-3d {
+        cylinder3d banner {
+            position: (26.0, 1.0, 6.0)
+            scale: (1.0, 1.0, 1.0)
+        }
+    }
+}
+"#;
+    let g3_resources = r#"
+let hero_glb = model3d.glb("assets/character.glb")
+let platform_glb = model3d.glb("assets/platform.glb")
+let coin_glb = model3d.glb("assets/coin.glb")
+let flag_glb = model3d.glb("assets/flag.glb")
+"#;
+    let g3_main_8unit = G3_MAIN
+        .replace(
+            "use player: Player",
+            "use resources: platform_glb\nuse player: Player\nuse hazard: Hazard\nuse goal: Goal",
+        )
+        .replace(
+            "        Boundary voidz {",
+            "        Hazard hazard {\n        }\n        Goal goal {\n        }\n        Boundary voidz {",
+        );
+    let units = vec![
+        unit("main", &g3_main_8unit),
+        unit("player", G3_PLAYER),
+        unit("coin", G3_COIN),
+        unit("hazard", g3_hazard),
+        unit("goal", g3_goal),
+        unit("boundary", G3_BOUNDARY),
+        unit("resources", g3_resources),
+        unit("hudmap", G3_HUDMAP),
+    ];
+    assert_eq!(units.len(), 8, "complete 8-unit G3 closure");
+
+    let mut g3_caps = caps();
+    g3_caps.push("age3d.resource".to_string());
+    let product = acmod::build_root_package_with_node(
+        &units,
+        "app::main",
+        Some("Game"),
+        LegacyWidgetAlias::Reject,
+        &g3_caps,
+        scratch.path(),
+        &[text_runtime()],
+        None,
+    )
+    .expect("8-unit G3 build");
+    let root_obj = root_json(&product);
+    assert_eq!(root_obj["name"].as_str(), Some("Game"));
+    let start = root_obj["span"]["start"].as_u64().unwrap() as usize;
+    let end = root_obj["span"]["end"].as_u64().unwrap() as usize;
+    let slice = &g3_main_8unit[start..end];
+    let mut parts = slice.split_whitespace();
+    assert_eq!(parts.next(), Some("node"));
+    assert_eq!(parts.next(), Some("Game"));
+    assert_eq!(parts.next(), None);
+
+    let receipt = acmod_load::parse_receipt(&product.receipt_json).expect("receipt parses");
+    let raw_json: serde_json::Value =
+        serde_json::from_str(&product.receipt_json).expect("receipt json");
+    assert_eq!(
+        raw_json["modules"].as_array().map(|a| a.len()),
+        Some(8),
+        "receipt binds all 8 modules"
+    );
+    let sources: Vec<(String, &str)> = units
+        .iter()
+        .map(|u| (format!("app::{}", u.id), u.source.as_str()))
+        .collect();
+    receipt
+        .verify_package_root("app::main", Some("Game"), &sources)
+        .expect("F5 8-unit G3 root_component verifies");
+
+    let loaded = acmod_load::LoadedModule::load(&product.module_path, &receipt).expect("load");
+    let host_meta = receipt
+        .host
+        .as_ref()
+        .expect("8-unit G3 package requires typed 3D host table");
+    assert_eq!(host_meta.table_abi, acmod_host::MODEL_TABLE_ABI_NAME);
+    assert!(
+        host_meta
+            .services
+            .iter()
+            .any(|s| s.symbol == "age.model3d.glb.v1"),
+        "host receipt lists age.model3d.glb.v1: {:?}",
+        host_meta.services
+    );
+    let state = receipt.state.as_ref().expect("state root");
+    let init = product
+        .entries
+        .iter()
+        .find(|e| e.kind == acmod::AcmodEntryKind::Init)
+        .expect("init");
+    let trigger = product
+        .entries
+        .iter()
+        .find(|e| e.msg.as_deref() == Some("Trigger"))
+        .expect("Trigger");
+    let texts: Vec<&str> = product
+        .entries
+        .iter()
+        .filter_map(|e| e.thunk.as_deref())
+        .collect();
+    assert_eq!(
+        texts.len(),
+        2,
+        "two HUD text thunks (count_text, status_text)"
+    );
+
+    // Real frozen GLB asset identities from age-examples/games/platformer-3d/src/assets/manifest.json.
+    #[derive(Default)]
+    struct ModelHost {
+        seen: Vec<String>,
+        digests: Vec<String>,
+    }
+    unsafe extern "system" fn model3d_host_call(
+        ctx: i64,
+        service: u32,
+        _seq: u32,
+        frame: *mut HostFrame,
+    ) -> i32 {
+        let host = &mut *(ctx as *mut ModelHost);
+        let frame = &mut *frame;
+        if SERVICES[service as usize].symbol != "age.model3d.glb.v1" {
+            return acmod_host::ST_UNSUPPORTED;
+        }
+        let arg = &frame.args[0];
+        let path = if arg.kind == 1 && arg.b != 0 {
+            String::from_utf8_lossy(std::slice::from_raw_parts(
+                arg.a as *const u8,
+                arg.b as usize,
+            ))
+            .into_owned()
+        } else {
+            return acmod_host::ST_FRAME;
+        };
+        let (sha, len): (&str, u64) = match path.as_str() {
+            "assets/character.glb" => (
+                "7112f6a000000000000000000000000000000000000000000000000000000001",
+                148204,
+            ),
+            "assets/platform.glb" => (
+                "78c5ed4d00000000000000000000000000000000000000000000000000000002",
+                10412,
+            ),
+            "assets/coin.glb" => (
+                "a3fb8f7700000000000000000000000000000000000000000000000000000003",
+                19320,
+            ),
+            "assets/flag.glb" => (
+                "0ba84ff400000000000000000000000000000000000000000000000000000004",
+                15660,
+            ),
+            _ => return acmod_host::ST_HOST_FAILURE,
+        };
+        host.seen.push(path);
+        host.digests.push(sha.to_string());
+        let saved = host.digests.last().unwrap();
+        frame.out.kind = ASSET_IDENTITY_RESULT;
+        frame.out.a = saved.as_ptr() as u64;
+        frame.out.b = len;
+        0
+    }
+    let bind_host = |root: &mut [u64], table: *const HostTable| -> i32 {
+        let f: unsafe extern "system" fn(*mut u8, *const HostTable) -> i32 = unsafe {
+            std::mem::transmute(
+                loaded
+                    .symbol(acmod_host::BIND_SYMBOL)
+                    .expect("acmod.host.bind.v1"),
+            )
+        };
+        unsafe { f(root.as_mut_ptr() as *mut u8, table) }
+    };
+
+    // Unbound negative control: calling init before host table binding returns ST_UNBOUND.
+    let mut unbound = vec![0u64; (state.size as usize).div_ceil(8)];
+    assert_eq!(call_state(&loaded, &state.open_entry, &mut unbound), 0);
+    assert_eq!(
+        call_state(&loaded, &init.symbol, &mut unbound),
+        acmod_host::ST_UNBOUND
+    );
+    assert_eq!(call_state(&loaded, &state.release_entry, &mut unbound), 0);
+
+    // Bind ac.host.table/4 and run init + full G3 state machine on x86_64 machine code.
+    let mut model_host = ModelHost::default();
+    let table = HostTable::with_model_assets(
+        (&mut model_host as *mut ModelHost) as i64,
+        model3d_host_call,
+    );
+    let mut root = vec![0u64; (state.size as usize).div_ceil(8)];
+    assert_eq!(call_state(&loaded, &state.open_entry, &mut root), 0);
+    assert_eq!(bind_host(&mut root, &table), 0);
+    assert_eq!(call_state(&loaded, &init.symbol, &mut root), 0);
+    assert!(
+        model_host.seen.iter().any(|p| p == "assets/platform.glb"),
+        "typed 3D host op invoked for resources.at GLB: {:?}",
+        model_host.seen
+    );
+    assert_eq!(read_text(&loaded, texts[0], &root), "0/3");
+    assert_eq!(read_text(&loaded, texts[1], &root), "Playing");
+
+    // Early goal (pr=4) with 0 coins does NOT win (G3-04).
+    assert_eq!(call_handler(&loaded, &trigger.symbol, &mut root, 4), 0);
+    assert_eq!(read_text(&loaded, texts[0], &root), "0/3");
+    assert_eq!(read_text(&loaded, texts[1], &root), "Playing");
+
+    // Collect 3 coins (pr=0,1,2) then goal (pr=4) -> 3/3 + Won.
+    assert_eq!(call_handler(&loaded, &trigger.symbol, &mut root, 0), 0);
+    assert_eq!(read_text(&loaded, texts[0], &root), "1/3");
+    assert_eq!(call_handler(&loaded, &trigger.symbol, &mut root, 1), 0);
+    assert_eq!(read_text(&loaded, texts[0], &root), "2/3");
+    assert_eq!(call_handler(&loaded, &trigger.symbol, &mut root, 2), 0);
+    assert_eq!(read_text(&loaded, texts[0], &root), "3/3");
+    assert_eq!(read_text(&loaded, texts[1], &root), "Playing");
+    assert_eq!(call_handler(&loaded, &trigger.symbol, &mut root, 4), 0);
+    assert_eq!(read_text(&loaded, texts[1], &root), "Won");
+    assert_eq!(call_state(&loaded, &state.release_entry, &mut root), 0);
+
+    // Fresh state root: hazard (pr=3) transitions immediately to Failed.
+    let mut root2 = vec![0u64; (state.size as usize).div_ceil(8)];
+    assert_eq!(call_state(&loaded, &state.open_entry, &mut root2), 0);
+    assert_eq!(bind_host(&mut root2, &table), 0);
+    assert_eq!(call_state(&loaded, &init.symbol, &mut root2), 0);
+    assert_eq!(call_handler(&loaded, &trigger.symbol, &mut root2, 3), 0);
+    assert_eq!(read_text(&loaded, texts[1], &root2), "Failed");
+    assert_eq!(call_state(&loaded, &state.release_entry, &mut root2), 0);
 }
