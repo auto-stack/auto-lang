@@ -108,3 +108,13 @@ API → DB 的模块依赖和 DB → API 的类型依赖。普通 Auto 的命名
 文本复制进拥有文本的字段。AV 的 `with_forked_global_list` 允许独占宿主在
 一个列表 cell 上隔离结构修改，失败时恢复旧缓冲和全局标量。记录和文本元素
 保持只读共享。
+
+## 层级模块身份、相对导入与反引号 FStr（PLAN-1188 P1+P2 阶段增量）
+
+> 来源：[PLAN-1188](../../plans/1188-ace-a2r-coder-project-frontdoor.md)（P1+P2 阶段合入，2026-12-03；仅覆盖已实证的共用包前门，两原工程完整产品收据仍待 T-06/T-07 与 PLAN-984 验完回填）。
+
+- **点分层级模块 ID 与平铺兼容**：非 AGE 包面（`auto-packages` 等）接受由合法 ASCII 标识符段组成的点分模块 ID（`<dir>/<file>.at` → `<dir>.<file>`，`<dir>/mod.at` → `<dir>`；拒空段与 `..`）。平铺 ID 符号保持 `m{len}_{mod}` 逐字节不变；含 `.`/`-` 的模块 ID 走无冲突十六进制编码 `mh{len}_{hex}`。`input_hash` 与产物按规范排序模块 ID 计算，不随输入顺序或工程目录重定位漂移。
+- **相对导入 `super` 与跨包/本包消歧**：`auto-packages` 裁剪支持 `use super.<path> [as alias]`、`use super.<path>: Item, …` 与 `pub use super.<path>`（其余冻结 profile 的 grammar ID 逐字节不变）。目录入口（无圆点 ID）的 `super.<x>` 指向同目录兄弟 `<dir>.<x>`，子模块（含圆点 ID）的 `super.<x>` 先上溯父目录再试同级兄弟；根模块无匹配 `super` 与 `super.super` 越层均具名拒 `source.module-path`。3 段及以上导入/限定访问中 `std.*` 保留给冻结标准库，其余同时命中跨包与本包层级模块（或同时命中本包模块与另一模块成员）时具名拒 `source.module-path-ambiguous`。
+- **空/纯重导出 `mod.at` 与严格可见性**：包前门允许 0 词法叶空 `mod.at` 与仅含 `pub use` 的纯重导出 `mod.at`；跨模块限定访问重导出函数/常量（`mod.fn()` / `mod.CONST`）经绑定表解析。私有访问（`source.module-private`）、私有重导出（`source.module-reexport-private`）与模块环（`source.module-cycle`）保持严格拒绝，不因嵌套目录放宽可见性。
+- **反引号 FStr 与普通包类型投影**：`auto` 与 `auto-packages` 面统一脱糖反引号 FStr（`` `...` ``，支持未转义 `"`、`\n`、`\r`、`` \` ``、`\$`、`${expr}` 内嵌引号与嵌套 FStr），与紧跟 `fn` 的运算符名 ``fn `+` `` 及字符字面量 `'`'` 零重叠；畸形/未闭合/空 `${}` 携精确原源码 span 报 `source.fstr-syntax`，并还原诊断与元数据 span 及原 `source_hash`；冻结 `packages-modules` 面保持 `source.lex` 拒绝。普通包面同步补齐存储位 `str` 归一化（tuple/`[]T`/命名与多载荷 `enum`/`!T`/局部与模块声明）、`is` 臂可选逗号解构、`ann-ty` `[]T`、`type_origins` 保留 `Item::Enum` 与限定 `Enum.Variant` 基名 mangle。
+- **永久验证入口**：`ace-core` 单测 `source::fstr::tests::plan1188_*`（2）与 `source::packages::binding::tests::plan1188_*`（4）；`auto-lang-ace-host` `p1188_nested_project_a2r`（日常 2 例无子进程 + 显式 `#[ignore]` `rustc` 冷构建 1 例）。
