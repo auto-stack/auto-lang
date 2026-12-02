@@ -163,11 +163,28 @@ fn lower_coll_functions_channel(
     let mut statics = Vec::new();
     for g in view.globals_model()? {
         let (init, storage) = match g.ty {
-            Ty::I32 | Ty::I8 | Ty::U8 | Ty::U32 | Ty::I64 | Ty::U64 => ("0", None),
-            Ty::F32 | Ty::F64 => ("0.0", None),
-            Ty::Bool => ("false", None),
-            Ty::Str | Ty::StrOwned => ("A2xStr::empty()", Some("A2xStr".to_string())),
-            Ty::List(_) => ("A2xList::empty()", Some(rust_ty_str(view, g.ty))),
+            Ty::I32 | Ty::I8 | Ty::U8 | Ty::U32 | Ty::I64 | Ty::U64 => ("0".to_string(), None),
+            Ty::F32 | Ty::F64 => ("0.0".to_string(), None),
+            Ty::Bool => ("false".to_string(), None),
+            Ty::Str | Ty::StrOwned => ("A2xStr::empty()".to_string(), Some("A2xStr".to_string())),
+            Ty::List(_) => ("A2xList::empty()".to_string(), Some(rust_ty_str(view, g.ty))),
+            // PLAN-1103: AGE port globals are nominal records; the checked
+            // initializer writes the authored value before any read.
+            Ty::Record(id) => match crate::lower::zero_record_init(view, id) {
+                Some(text) => (
+                    text,
+                    Some(crate::lower::rust_record_name(
+                        &view.record(id).map(|r| r.name.clone()).unwrap_or_default(),
+                    )),
+                ),
+                None => {
+                    return Err(A2xReject::unsupported_expr(format!(
+                        "module global `{}` has record type `{}` without a zero initializer",
+                        g.name,
+                        view.ty_name(g.ty)
+                    )));
+                }
+            },
             other => {
                 return Err(A2xReject::unsupported_expr(format!(
                     "module global `{}` has type `{}` — only scalar/str/list globals lower to Rust statics in this slice",
@@ -2912,6 +2929,14 @@ impl<'a, 'v> CollLower<'a, 'v> {
                         // the setter contract yields i32 (the write expr
                         // renders as an assignment producing 0) — the
                         // compute lane's shape.
+                        let v = if matches!(global_ty, Some(ace_a2x_core::Ty::Record(_))) {
+                            match v {
+                                RExpr::Ref { inner } => *inner,
+                                other => other,
+                            }
+                        } else {
+                            v
+                        };
                         return Ok(RExpr::GlobalWrite {
                             name,
                             value: Box::new(v),
@@ -2939,6 +2964,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                             name,
                             owned_clone,
                             list_clone,
+                            record_read: matches!(ty, ace_a2x_core::Ty::Record(_)),
                         },
                         out,
                     );

@@ -569,8 +569,13 @@ fn render_expr(e: &RExpr) -> String {
             name,
             owned_clone,
             list_clone,
+            record_read,
         } => {
-            if *owned_clone {
+            if *record_read {
+                // A record global is a place: reads borrow it, so a field
+                // read never moves a value out of the static.
+                format!("unsafe {{ &{name} }}")
+            } else if *owned_clone {
                 // An owned copy: the caller's free schedule owns it.
                 format!("a2x_str_clone(unsafe {{ {name}.as_str() }})?")
             } else if *list_clone {

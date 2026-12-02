@@ -293,6 +293,11 @@ pub struct SemanticView<'a> {
     /// `a2x_gfx_*` 宿主 extern；A2R 在自身 lowering 具名拒（AC/C 宿主车道
     /// 才是消费方）。
     gfx_defs: Vec<(usize, String)>,
+    /// PLAN-1103: AGE resource/value-constructor intrinsics admitted on the
+    /// AGE package lane (`age_resources::by_symbol` plus the `ValueCtor`
+    /// lane of `AGE_GFX_SERVICE_OPS`). Pure constructors lower to record
+    /// values; host-identity ops lower to host-table calls on A2R.
+    resource_defs: Vec<(usize, String)>,
     /// PLAN-1107 T-02: py-lane encoding intrinsics present (def_index →
     /// symbol; `ace_core::py_ops::is_py_lane_intrinsic`: the 1026
     /// reconstruction pair and the PLAN-1129 bit-pattern readers). Admitted
@@ -377,7 +382,7 @@ impl<'a> SemanticView<'a> {
         let functions = collect_functions(module, None)?;
         let records = collect_records(module)?;
         let variants = collect_variants(module)?;
-        let (trace_defs, platform_defs, sched_defs, global_defs, gfx_defs, py_defs) =
+        let (trace_defs, platform_defs, sched_defs, global_defs, gfx_defs, py_defs, resource_defs) =
             collect_trace_defs(module, bundle, checked.py_ops().is_some(), age_package)?;
         let http_suspending = if age_package {
             checked_http_callers(module, &functions)?
@@ -422,6 +427,7 @@ impl<'a> SemanticView<'a> {
             sched_defs,
             platform_defs,
             gfx_defs,
+            resource_defs,
             py_defs,
             global_defs,
             globals_plan,
@@ -508,7 +514,7 @@ impl<'a> SemanticView<'a> {
                 ),
             ));
         }
-        let (trace_defs, platform_defs, sched_defs, global_defs, gfx_defs, py_defs) =
+        let (trace_defs, platform_defs, sched_defs, global_defs, gfx_defs, py_defs, resource_defs) =
             collect_trace_defs(module, bundle, false, false)?;
         // PLAN-902 T-03: the credential's OWN verified resource plan
         // serves the one admitted function (lookup-checked by body
@@ -547,6 +553,7 @@ impl<'a> SemanticView<'a> {
             sched_defs,
             platform_defs,
             gfx_defs,
+            resource_defs,
             py_defs,
             global_defs,
             globals_plan: None,
@@ -1000,6 +1007,31 @@ impl<'a> SemanticView<'a> {
         !self.gfx_defs.is_empty()
     }
 
+    /// PLAN-1103: the AGE resource/value-constructor symbol carried by an
+    /// admitted intrinsic def (package lane only).
+    pub fn resource_symbol(&self, def_index: usize) -> Option<&str> {
+        self.resource_defs
+            .iter()
+            .find(|(d, _)| *d == def_index)
+            .map(|(_, s)| s.as_str())
+    }
+
+    /// PLAN-1103: the checked AGE resource declaration for a symbol.
+    pub fn age_resource_op(
+        &self,
+        symbol: &str,
+    ) -> Option<&'static ace_core::source::age_resources::AgeResourceOp> {
+        ace_core::source::age_resources::by_symbol(symbol)
+    }
+
+    /// PLAN-1103: the checked AGE gfx service declaration for a symbol.
+    pub fn age_gfx_op(
+        &self,
+        symbol: &str,
+    ) -> Option<&'static ace_core::source::age_resources::AgeGfxServiceOp> {
+        ace_core::source::age_resources::gfx_by_symbol(symbol)
+    }
+
     /// PLAN-981（A2C 宿主面）：该 intrinsic def 携带的 gfx 宿主 symbol
     ///（按 `age_resources` 受检表收面）。
     pub fn gfx_symbol(&self, def_index: usize) -> Option<&str> {
@@ -1343,6 +1375,9 @@ impl<'a> SemanticView<'a> {
                     // PLAN-981（A2C 宿主面）：AGE gfx 宿主 op 到达目标车道
                     //（A2C 发射 a2x_gfx_* extern；A2R 在自身 lowering 具名拒）。
                     || self.gfx_symbol(target).is_some()
+                    // PLAN-1103: AGE resource/value constructors reach the
+                    // target lane (pure record values or host-table calls).
+                    || self.resource_symbol(target).is_some()
                     // PLAN-968: scheduler-surface intrinsics reach the
                     // targets' scheduler runtimes.
                     || self.sched_symbol(target).is_some()
@@ -1902,6 +1937,7 @@ fn collect_trace_defs(
         Vec<(usize, String, bool)>,
         Vec<(usize, String)>,
         Vec<(usize, String)>,
+        Vec<(usize, String)>,
     ),
     A2xReject,
 > {
@@ -1919,6 +1955,10 @@ fn collect_trace_defs(
     // `age_resources::is_gfx_host_symbol` 为唯一事实源）。符号面在此收进
     // 视图；目标车道各自处置（A2C 发射宿主 extern，A2R 具名拒）。
     let mut gfx_defs = Vec::new();
+    // PLAN-1103: AGE resource/value-constructor intrinsics on the package
+    // lane. The checked AGE port types are ordinary nominal records; these
+    // defs carry the constructor/host-identity symbols the target lowers.
+    let mut resource_defs = Vec::new();
     // PLAN-981（D-981-MODULE-GLOBAL-A2R）：模块级 const/var 的访问器
     // intrinsic——收集为全局模型（是否放行由 facts plan 在场性决定，见
     // `SemanticView::new` 的 admission 检查）。
@@ -2001,6 +2041,20 @@ fn collect_trace_defs(
                 platform_defs.push((def_index, symbol.clone()));
                 continue;
             }
+            // PLAN-1103: AGE resource constructors and the pure value
+            // constructors on the package lane. Their checked result ports
+            // are nominal records, so the ordinary record surface carries
+            // the values; the target decides pure vs host call.
+            if let Some(_resource) = ace_core::source::age_resources::by_symbol(symbol) {
+                resource_defs.push((def_index, symbol.clone()));
+                continue;
+            }
+            if ace_core::source::age_resources::gfx_by_symbol(symbol)
+                .is_some_and(|op| op.lane == ace_core::source::age_resources::AgeGfxLane::ValueCtor)
+            {
+                resource_defs.push((def_index, symbol.clone()));
+                continue;
+            }
             // PLAN-981（A2C 宿主面）：AGE gfx 宿主车道 op——按受检表收符号面。
             if ace_core::source::age_resources::is_gfx_host_symbol(symbol) {
                 gfx_defs.push((def_index, symbol.clone()));
@@ -2054,6 +2108,7 @@ fn collect_trace_defs(
         global_defs,
         gfx_defs,
         py_defs,
+        resource_defs,
     ))
 }
 

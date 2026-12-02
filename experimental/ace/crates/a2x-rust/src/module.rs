@@ -27,6 +27,7 @@
 
 use ace_a2x_core::{A2xReject, SemanticView, Ty};
 use ace_core::source::age_component::ComponentEventProgram;
+use ace_core::source::ast::TypeWord;
 
 use crate::lower::{lower_functions, rust_fn_name};
 use crate::print::print_program;
@@ -97,6 +98,21 @@ pub struct EventModuleSource {
     pub lib_rs: String,
     pub entries: Vec<ModuleEntry>,
     pub cells: Vec<ModuleCell>,
+    /// PLAN-1103: the AGE scene reads the host queries after init (material
+    /// RGBA components, hierarchy/editor transforms). Empty on the UI
+    /// component/package lane.
+    pub scene_reads: Vec<ModuleSceneRead>,
+}
+
+/// PLAN-1103: one exported AGE scene read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModuleSceneRead {
+    pub ordinal: u32,
+    pub row: String,
+    pub attr: String,
+    pub axis: Option<u32>,
+    pub kind: &'static str,
+    pub symbol: String,
 }
 
 fn reject(code: &'static str, detail: impl Into<String>) -> A2xReject {
@@ -365,6 +381,7 @@ pub fn assemble_event_program_module(
         lib.push_str(&record_text_runtime_source(&lowered.marks));
     }
     lib.push('\n');
+    lib.push_str(&crate::rt::age_host_runtime_source());
     let body = print_program(&lowered);
     lib.push_str(&body);
     // A free call may name a hidden record (`T<id>`) with no emitted helper
@@ -384,10 +401,18 @@ pub fn assemble_event_program_module(
     }
     lib.push('\n');
 
-    // C surface.
+    // C surface. PLAN-1103: the package resource/global initializers run
+    // in the checked dependency order BEFORE the event init (the AC state
+    // root does the same). UI pages carry no package init fns.
+    let mut init_calls = String::new();
+    for name in &lowered.init_fns {
+        if name != &init_name {
+            init_calls.push_str(&format!("        let _ = {name}()?;\n"));
+        }
+    }
     lib.push_str(&format!(
         "#[export_name = \"a2r.init.v1\"]\npub extern \"C\" fn a2r_init() -> i32 {{\n    \
-         match {init_name}() {{ Ok(_) => 0, Err(_) => -1 }}\n}}\n\n"
+         match (|| -> A2xResult<i32> {{\n{init_calls}        {init_name}()\n    }})() {{ Ok(_) => 0, Err(_) => -1 }}\n}}\n\n"
     ));
     lib.push_str(&seed_wrapper(&seed_name, &seed_specs));
     for entry in entries
@@ -437,10 +462,55 @@ pub fn assemble_event_program_module(
         }
     }
 
+    // PLAN-1103: AGE scene reads. The checked event program appends one
+    // zero-argument evaluator per material RGBA component / hierarchy
+    // transform; the host reads them through stable exports after init.
+    let mut scene_reads = Vec::new();
+    for (ordinal, read) in program.scene_values.iter().enumerate() {
+        let name = rust_fn_name(read.def_id.strip_prefix("d_").unwrap_or(&read.def_id));
+        let symbol = format!("a2r.scene.{ordinal}.v1");
+        let (kind, code) = match read.ty {
+            TypeWord::Float => (
+                "f32",
+                format!(
+                    "#[export_name = \"{symbol}\"]\npub extern \"C\" fn a2r_scene_{ordinal}() -> i64 {{\n    match {name}() {{ Ok(v) => v.to_bits() as i64, Err(_) => i64::MIN }}\n}}\n\n"
+                ),
+            ),
+            TypeWord::Bool => (
+                "bool",
+                format!(
+                    "#[export_name = \"{symbol}\"]\npub extern \"C\" fn a2r_scene_{ordinal}() -> i64 {{\n    match {name}() {{ Ok(v) => v as i64, Err(_) => i64::MIN }}\n}}\n\n"
+                ),
+            ),
+            TypeWord::Str | TypeWord::StrOwned => (
+                "str",
+                format!(
+                    "#[export_name = \"{symbol}\"]\npub extern \"C\" fn a2r_scene_{ordinal}(out: *mut u8, cap: i32) -> i32 {{\n    match {name}() {{\n        Ok(s) => {{\n            let bytes = s.as_str().as_bytes();\n            let len = bytes.len();\n            if len > cap as usize {{ return -(len as i32); }}\n            if len > 0 && !out.is_null() {{ unsafe {{ std::ptr::copy_nonoverlapping(bytes.as_ptr(), out, len); }} }}\n            len as i32\n        }}\n        Err(_) => i32::MIN + 1,\n    }}\n}}\n\n"
+                ),
+            ),
+            other => {
+                return Err(reject(
+                    "a2r.module.scene-kind",
+                    format!("scene read `{}` has unsupported type `{other:?}`", read.attr),
+                ))
+            }
+        };
+        lib.push_str(&code);
+        scene_reads.push(ModuleSceneRead {
+            ordinal: ordinal as u32,
+            row: read.row.clone(),
+            attr: read.attr.clone(),
+            axis: read.axis.map(|axis| axis as u32),
+            kind,
+            symbol,
+        });
+    }
+
     Ok(EventModuleSource {
         lib_rs: lib,
         entries,
         cells,
+        scene_reads,
     })
 }
 

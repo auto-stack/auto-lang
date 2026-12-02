@@ -3035,3 +3035,115 @@ pub fn a2x_lit_f64(lo: i32, hi: i32) -> A2xResult<f64> {
 }
 
 "#;
+
+/// PLAN-1103: the AGE host-table runtime appended to A2R event modules.
+///
+/// The host injects `acmod.host.bind.v1(root, table)` before init (the same
+/// bind ordering the AC state root uses). The table's `call` is the AC
+/// service dispatch — A2R reuses the host's already-verified implementations
+/// and only bridges the frames here. Service ids are resolved by symbol at
+/// the call site, so the generated code never hardcodes the catalog.
+pub fn age_host_runtime_source() -> String {
+    r##"
+// ---- PLAN-1103 AGE host table (A2R) ---- DO NOT EDIT.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct A2rHostArg {
+    pub kind: u32,
+    pub a: u64,
+    pub b: u64,
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct A2rHostFrame {
+    pub argc: u32,
+    pub status: i32,
+    pub args: [A2rHostArg; 4],
+    pub out: A2rHostArg,
+}
+#[repr(C)]
+pub struct A2rHostTable {
+    pub abi: u32,
+    pub count: u32,
+    pub ctx: i64,
+    pub call: Option<unsafe extern "system" fn(i64, u32, u32, *mut A2rHostFrame) -> i32>,
+    pub resolve: Option<unsafe extern "system" fn(*const u8, i32) -> i32>,
+}
+
+static mut A2R_HOST_TABLE: *const A2rHostTable = std::ptr::null();
+
+#[no_mangle]
+#[export_name = "acmod.host.bind.v1"]
+pub extern "C" fn a2r_host_bind(_root: i64, table: i64) -> i32 {
+    unsafe { A2R_HOST_TABLE = table as *const A2rHostTable; }
+    0
+}
+
+#[no_mangle]
+#[export_name = "a2r.host.bind.v1"]
+pub extern "C" fn a2r_host_bind_alias(root: i64, table: i64) -> i32 {
+    a2r_host_bind(root, table)
+}
+
+fn a2r_service_id(name: &str) -> A2xResult<u32> {
+    let table = unsafe { A2R_HOST_TABLE };
+    if table.is_null() {
+        return Err(AutoTrap::Foreign(-1101));
+    }
+    let resolve = unsafe { (*table).resolve }.ok_or(AutoTrap::Foreign(-1102))?;
+    let id = unsafe { resolve(name.as_ptr(), name.len() as i32) };
+    if id < 0 {
+        return Err(AutoTrap::Foreign(id));
+    }
+    Ok(id as u32)
+}
+
+fn a2r_host_asset_identity(service: &str, path: &str) -> A2xResult<(A2xStr, i32)> {
+    let table = unsafe { A2R_HOST_TABLE };
+    if table.is_null() {
+        return Err(AutoTrap::Foreign(-1101));
+    }
+    let id = a2r_service_id(service)?;
+    let call = unsafe { (*table).call }.ok_or(AutoTrap::Foreign(-1102))?;
+    let mut frame = A2rHostFrame {
+        argc: 1,
+        status: 0,
+        args: [A2rHostArg::default(); 4],
+        out: A2rHostArg::default(),
+    };
+    frame.args[0] = A2rHostArg { kind: 1, a: path.as_ptr() as u64, b: path.len() as u64 };
+    let mut status = unsafe { call((*table).ctx, id, 0, &mut frame) };
+    if status != 0 {
+        return Err(AutoTrap::Foreign(status));
+    }
+    status = frame.out.kind as i32;
+    if status != 5 {
+        return Err(AutoTrap::Foreign(-1108));
+    }
+    let digest = unsafe { std::slice::from_raw_parts(frame.out.a as *const u8, 64) };
+    let hex = std::str::from_utf8(digest).map_err(|_| AutoTrap::Foreign(-1108))?;
+    let owned = a2x_str_clone(hex)?;
+    Ok((owned, frame.out.b as i32))
+}
+
+/// `model3d.glb(path)`: the host admits the GLB and returns its content
+/// identity (SHA-256 hex + byte length).
+pub fn a2r_age_model3d_glb(path: &str) -> A2xResult<RecModel3D> {
+    let (f_sha256, f_byte_length) = a2r_host_asset_identity("age.model3d.glb.v1", path)?;
+    Ok(RecModel3D { f_sha256, f_byte_length })
+}
+
+/// `map2d.load(path)`: the host admits the original tile-map files.
+pub fn a2r_age_map2d_load(path: &str) -> A2xResult<RecTileMapAsset> {
+    let (f_sha256, f_byte_length) = a2r_host_asset_identity("age.map2d.load.v1", path)?;
+    Ok(RecTileMapAsset { f_sha256, f_byte_length })
+}
+
+/// `scene3d.load(path)`: the host admits the static scene closure.
+pub fn a2r_age_scene3d_load(path: &str) -> A2xResult<RecSceneAsset> {
+    let (f_sha256, f_byte_length) = a2r_host_asset_identity("age.scene3d.load.v1", path)?;
+    Ok(RecSceneAsset { f_sha256, f_byte_length })
+}
+
+"##.to_string()
+}

@@ -43,6 +43,7 @@
 
 use ace_a2x_core::{A2xReject, FnFacts, FnKind, SemanticView, Ty};
 use ace_core::hir;
+use ace_core::source::resolve::VT;
 use ace_core::text_resources::BodyResourcePlan;
 use std::collections::HashMap;
 
@@ -193,6 +194,10 @@ pub enum RExpr {
         owned_clone: bool,
         /// A list cell read materializes a cloned `A2xList<E>`.
         list_clone: bool,
+        /// PLAN-1103: a nominal-record global is read as a place
+        /// (`&STATIC`) — field reads borrow it and a record value is never
+        /// moved out of the static.
+        record_read: bool,
     },
     /// PLAN-981：写模块级 global 的 static 并产出 0（setter 合同：i32）。
     GlobalWrite {
@@ -466,7 +471,7 @@ pub struct RStatic {
     /// 目标中性类型。
     pub ty: Ty,
     /// 默认初值文本（init 链在 main 前写真实值）。
-    pub init: &'static str,
+    pub init: String,
     /// PLAN-1074: the exact Rust storage type when it differs from `ty`
     /// (a `str` cell stores `A2xStr`, a list cell `A2xList<E>`).
     pub storage: Option<String>,
@@ -612,12 +617,28 @@ where
     let mut statics = Vec::new();
     for g in view.globals_model()? {
         let init = match g.ty {
-            Ty::I32 | Ty::I8 | Ty::U8 | Ty::U32 | Ty::I64 | Ty::U64 => "0",
-            Ty::F32 | Ty::F64 => "0.0",
-            Ty::Bool => "false",
+            Ty::I32 | Ty::I8 | Ty::U8 | Ty::U32 | Ty::I64 | Ty::U64 => "0".to_string(),
+            Ty::F32 | Ty::F64 => "0.0".to_string(),
+            Ty::Bool => "false".to_string(),
             // PLAN-1074 T-02: a cell holding a model `str` starts empty; the
             // init/seed chain writes the declared value before any read.
-            Ty::Str | Ty::StrOwned => "A2xStr::empty()",
+            Ty::Str | Ty::StrOwned => "A2xStr::empty()".to_string(),
+            // PLAN-1103: AGE resource port globals are nominal records
+            // (`Material2D`/`Mesh2D`/`Model3D`); their checked initializers
+            // run before any scene read, so a structural zero is safe.
+            Ty::Record(id) => match zero_record_init(view, id) {
+                Some(text) => text,
+                None => {
+                    if skip_container_globals {
+                        continue;
+                    }
+                    return Err(A2xReject::unsupported_expr(format!(
+                        "module global `{}` has record type `{}` without a zero initializer",
+                        g.name,
+                        view.ty_name(g.ty)
+                    )));
+                }
+            },
             other => {
                 if skip_container_globals {
                     continue;
@@ -633,7 +654,17 @@ where
             name: global_static_name(&g.symbol),
             ty: g.ty,
             init,
-            storage: None,
+            storage: matches!(g.ty, Ty::Record(_)).then(|| {
+                rust_record_name(
+                    &view
+                        .record(match g.ty {
+                            Ty::Record(id) => id,
+                            _ => unreachable!(),
+                        })
+                        .map(|r| r.name.clone())
+                        .unwrap_or_default(),
+                )
+            }),
         });
     }
     let init_fns = view
@@ -654,6 +685,30 @@ where
         list_elems: std::collections::BTreeMap::new(),
         coll: false,
     })
+}
+
+/// PLAN-1103: structural zero for a nominal record static. The checked
+/// initializer always writes the authored value before a read, so this is
+/// only the Rust static's legal pre-init value. `None` = a field type the
+/// module lane cannot zero-initialize here (named rejection by the caller).
+pub(crate) fn zero_record_init(view: &SemanticView<'_>, id: u32) -> Option<String> {
+    let record = view.record(id)?;
+    let mut fields = String::new();
+    for (index, field) in record.fields.iter().enumerate() {
+        if index > 0 {
+            fields.push_str(", ");
+        }
+        let value = match field.ty {
+            Ty::I32 | Ty::I8 | Ty::U8 | Ty::U32 | Ty::I64 | Ty::U64 => "0".to_string(),
+            Ty::F32 | Ty::F64 => "0.0".to_string(),
+            Ty::Bool => "false".to_string(),
+            Ty::Str | Ty::StrOwned => "A2xStr::empty()".to_string(),
+            Ty::Record(inner) => zero_record_init(view, inner)?,
+            _ => return None,
+        };
+        fields.push_str(&format!("f_{}: {value}", sanitize(&field.name)));
+    }
+    Some(format!("{} {{ {fields} }}", rust_record_name(&record.name)))
 }
 
 /// PLAN-981：global 符号 → 生成的 Rust static 名。
@@ -1253,6 +1308,17 @@ impl<'v, 'a> FnLowering<'v, 'a> {
             let str_cell = matches!(global_ty, Some(Ty::Str | Ty::StrOwned));
             let list_cell = matches!(global_ty, Some(Ty::List(_)));
             let convert_from_borrowed = matches!(rhs_ty, Ty::Str);
+            // PLAN-1103: a resource port global stores the record BY VALUE.
+            // The checked assignment may carry the constructor as a borrow
+            // view (`BorrowView(RecordCtor)`); the static owns the value.
+            let v = if matches!(global_ty, Some(Ty::Record(_))) {
+                match v {
+                    RExpr::Ref { inner } => *inner,
+                    other => other,
+                }
+            } else {
+                v
+            };
             return Ok((
                 RExpr::GlobalWrite {
                     name,
@@ -1293,8 +1359,209 @@ impl<'v, 'a> FnLowering<'v, 'a> {
                 name,
                 owned_clone,
                 list_clone,
+                record_read: matches!(ty, Ty::Record(_)),
             },
             ret_ty,
+        ))
+    }
+
+    /// PLAN-1103: lower an admitted AGE resource/value-constructor call.
+    ///
+    /// Pure constructors (`material2d.color`, `mesh2d.*`, `frame2d.at`)
+    /// become nominal record values. Host-identity constructors
+    /// (`model3d.glb`, the tilemap/scene asset loaders, `image2d.png`) go
+    /// through the bound host table: the guest carries no IO.
+    fn lower_age_resource_call(
+        &mut self,
+        symbol: &str,
+        eval_args: &[hir::ExprId],
+        out: &mut Vec<RStmt>,
+    ) -> Result<(RExpr, Ty), A2xReject> {
+        if let Some(op) = self.view.age_resource_op(symbol) {
+            if op.params.iter().any(|p| matches!(p, VT::Str)) {
+                return self.lower_age_host_resource(op, eval_args, out);
+            }
+            let fields = self.port_fields(op.result_port)?;
+            let mut lowered = Vec::with_capacity(eval_args.len());
+            for &arg in eval_args {
+                let (expr, ty) = self.lower_expr(arg, out)?;
+                lowered.push(expr);
+                if !matches!(ty, Ty::F32) {
+                    return Err(A2xReject::unsupported_expr(format!(
+                        "`{}` takes float components, got `{}`",
+                        op.callee,
+                        ty.as_str()
+                    )));
+                }
+            }
+            let values: Vec<RExpr> = if op.callee == "mesh2d.circle" && lowered.len() == 1 {
+                // PLAN-1103: the checked port record carries (w, h); a circle's
+                // diameter fills both. Pin the single argument so an effectful
+                // component expression evaluates once.
+                let d = lowered.pop().unwrap();
+                let temp = if d.needs_pin() {
+                    let name = self.fresh_temp();
+                    out.push(RStmt::Let {
+                        name: name.clone(),
+                        ty: Ty::F32,
+                        mutable: false,
+                        init: d,
+                    });
+                    RExpr::Local(name)
+                } else {
+                    d
+                };
+                vec![temp.clone(), temp]
+            } else {
+                if lowered.len() != fields.len() {
+                    return Err(A2xReject::unsupported_expr(format!(
+                        "`{}` takes {} component(s), got {}",
+                        op.callee,
+                        fields.len(),
+                        lowered.len()
+                    )));
+                }
+                lowered
+            };
+            let index = self.port_record_index(op.result_port).ok_or_else(|| {
+                A2xReject::unsupported_expr(format!(
+                    "AGE port `{}` has no checked nominal record",
+                    op.result_port
+                ))
+            })?;
+            let record = rust_record_name(
+                &self
+                    .view
+                    .record(index)
+                    .map(|r| r.name.clone())
+                    .unwrap_or_else(|| op.result_port.to_string()),
+            );
+            let ty = Ty::Record(self.port_record_index(op.result_port).unwrap());
+            let fields: Vec<(String, RExpr)> = fields
+                .iter()
+                .map(|f| format!("f_{}", sanitize(f)))
+                .zip(values)
+                .collect();
+            return Ok((RExpr::RecCtor { record, fields }, ty));
+        }
+        if let Some(op) = self.view.age_gfx_op(symbol) {
+            if op.lane != ace_core::source::age_resources::AgeGfxLane::ValueCtor {
+                return Err(A2xReject::unsupported_op(format!(
+                    "AGE host operation `{}` needs the host-table lane, which this slice does \
+                     not emit",
+                    op.callee
+                )));
+            }
+            let port = match op.result {
+                ace_core::source::age_resources::AgeGfxResult::Port(port) => port,
+                ace_core::source::age_resources::AgeGfxResult::Scalar(_) => {
+                    return Err(A2xReject::unsupported_op(format!(
+                        "value constructor `{}` has a scalar result",
+                        op.callee
+                    )))
+                }
+            };
+            let fields = self.port_fields(port)?;
+            let mut lowered = Vec::with_capacity(eval_args.len());
+            for &arg in eval_args {
+                lowered.push(self.lower_expr(arg, out)?);
+            }
+            if lowered.len() != fields.len() {
+                return Err(A2xReject::unsupported_expr(format!(
+                    "`{}` takes {} component(s), got {}",
+                    op.callee,
+                    fields.len(),
+                    lowered.len()
+                )));
+            }
+            let index = self.port_record_index(port).ok_or_else(|| {
+                A2xReject::unsupported_expr(format!(
+                    "AGE port `{port}` has no checked nominal record"
+                ))
+            })?;
+            let record = rust_record_name(
+                &self
+                    .view
+                    .record(index)
+                    .map(|r| r.name.clone())
+                    .unwrap_or_else(|| port.to_string()),
+            );
+            let fields: Vec<(String, RExpr)> = fields
+                .iter()
+                .map(|f| format!("f_{}", sanitize(f)))
+                .zip(lowered.into_iter().map(|(e, _)| e))
+                .collect();
+            return Ok((RExpr::RecCtor { record, fields }, Ty::Record(index)));
+        }
+        Err(A2xReject::unsupported_expr(format!(
+            "resource intrinsic `{symbol}` is not an AGE declaration"
+        )))
+    }
+
+    fn port_fields(&self, port: &str) -> Result<Vec<&'static str>, A2xReject> {
+        ace_core::source::age_resources::AGE_PORT_FIELDS
+            .iter()
+            .find(|(name, _)| *name == port)
+            .map(|(_, fields)| fields.iter().map(|(f, _)| *f).collect())
+            .ok_or_else(|| {
+                A2xReject::unsupported_expr(format!("AGE port `{port}` has no field table"))
+            })
+    }
+
+    fn port_record_index(&self, port: &str) -> Option<u32> {
+        self.view
+            .records()
+            .iter()
+            .find(|record| record.name == port)
+            .map(|record| record.type_index)
+    }
+
+    fn lower_age_host_resource(
+        &mut self,
+        op: &'static ace_core::source::age_resources::AgeResourceOp,
+        eval_args: &[hir::ExprId],
+        out: &mut Vec<RStmt>,
+    ) -> Result<(RExpr, Ty), A2xReject> {
+        let func = match op.symbol {
+            "age.model3d.glb.v1" => "a2r_age_model3d_glb",
+            "age.map2d.load.v1" => "a2r_age_map2d_load",
+            "age.scene3d.load.v1" => "a2r_age_scene3d_load",
+            other => {
+                return Err(A2xReject::unsupported_op(format!(
+                    "AGE host-identity resource `{other}` has no A2R host bridge"
+                )))
+            }
+        };
+        let path = eval_args.first().copied().ok_or_else(|| {
+            A2xReject::unsupported_expr(format!("`{}` takes a path", op.callee))
+        })?;
+        let (path, ty) = self.lower_expr(path, out)?;
+        let path = match ty {
+            Ty::StrOwned => RExpr::AsStr {
+                val: Box::new(path),
+                owned: true,
+            },
+            Ty::Str => path,
+            other => {
+                return Err(A2xReject::unsupported_expr(format!(
+                    "`{}` takes a text path, got `{}`",
+                    op.callee,
+                    other.as_str()
+                )))
+            }
+        };
+        let index = self.port_record_index(op.result_port).ok_or_else(|| {
+            A2xReject::unsupported_expr(format!(
+                "AGE port `{}` has no checked nominal record",
+                op.result_port
+            ))
+        })?;
+        Ok((
+            RExpr::StrFn {
+                func: func.to_string(),
+                args: vec![path],
+            },
+            Ty::Record(index),
         ))
     }
 
@@ -1577,6 +1844,13 @@ impl<'v, 'a> FnLowering<'v, 'a> {
                         },
                         Ty::I32,
                     ));
+                }
+                // PLAN-1103: AGE resource/value constructors on the package
+                // lane — pure constructors become nominal record values; the
+                // host-identity ops go through the bound host table.
+                if let Some(sym) = self.view.resource_symbol(target_id) {
+                    let sym = sym.to_string();
+                    return self.lower_age_resource_call(&sym, eval_args, out);
                 }
                 // PLAN-1041: a platform-operation intrinsic maps to its
                 // runtime stub (a2x_io_* / a2x_mem_* in the appended
