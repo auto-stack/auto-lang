@@ -425,11 +425,13 @@ lowered 函数签名发射。
 `--a2r-play-load <dir>` 选择 A2R（等价 `AUTO_UI_PLAY_A2R=1` + AC Play 参数），Play 队列、Tick、
 输入、GPU 发布、pause/step/stop 与 AC 共用；报告 `behavior_backend=a2r`。
 
-**已验范围（33 个动态发布变体中的 29 个）**：G05 2d/3d 各三变体、G06 layout-a/layout-b、G07
-layout-a/layout-b、G08 2d/3d、G09 atlas/character、G10 textures/animation、G11 2d/3d 全部以
-`--a2r-play-build` 生成模块并经 `--a2r-play-load` 在 Play 宿主运行：报告 `behavior_backend=a2r`、
-`state=Running`、`accepted=1`、`error=null`（`dynamic-matrix.json` SHA256 `1e74e40a…`）。G12
-audio/hud 四个变体因 `assets/4444…ttf` 与 G12 音频闭包不在产品目录而暂未构建。
+**已验范围（全部 33 个动态发布变体）**：G05 2d/3d 各三变体、G06 layout-a/layout-b、G07
+layout-a/layout-b、G08 2d/3d、G09 atlas/character、G10 textures/animation、G11 2d/3d、G12
+audio/hud 全部以 `--a2r-play-build` 生成模块并经 `--a2r-play-load` 在 Play 宿主运行：报告
+`behavior_backend=a2r`、`state=Running`、`accepted=1`、`error=null`（`dynamic-matrix.json`
+SHA256 `bc062f23…`）。G12 的 HUD 整数行写入（`List<List<int>>` 的元素 `push`/下标写、模块全局
+基址）经 A2R 排他 place 链接通：`ListSet`/`ListPush`/`ListInsert`/`ListRemove`/`ListClear` 走
+`a2x_coll_list_borrow_elem_mut`，模块全局占位发 `&mut AGE_GLOBAL_*`，错误路径不携带无关临时量。
 `segment` 以 A2R 世界完成 120 tick（13 credits/tick）、起点 `hit=1 node=2 t=1 px=-20 nx=-1`、
 marker `(-90,60)`、point `(-170,95)`、door/marker 可见、全程 120 tick 独立 f32 oracle、
 垂直输入 miss、GPU marker center `(310,130)`、门 green 6/point cyan 0；`sweep` 停于 `-25.02`、
@@ -438,7 +440,6 @@ marker `(-90,60)`、point `(-170,95)`、door/marker 可见、全程 120 tick 独
 （render-only settle、单 Step、pause、20 fresh、冷模块副本、坏源拒绝/恢复）同源通过。
 逐项 oracle 见 PLAN-1103 §9；三个变体的原 receipt 39 条 `g05/2d` oracle 已按上述观测覆盖。
 
-**具名未交**：G12 audio/hud 四个变体（资产闭包定位）、混合 Showcase、MAP/ASSET/PBR/CLIP；
-G05/G06–G11 的逐变体原 626 条 receipt oracle 尚未逐条重放，当前证据是真实 A2R Play 启动与
-G05/2d 三变体的 CPU/GPU/lifecycle 原 oracle 断言。`D-1103-01..03` 保持 OPEN，本条目不是完整
+**具名未交**：混合 Showcase、MAP/ASSET/PBR/CLIP；33 个动态变体的逐变体原 626 条 receipt oracle
+尚未逐条重放，当前证据是真实 A2R Play 启动与 G05/2d 三变体的 CPU/GPU/lifecycle 原 oracle 断言。`D-1103-01..03` 保持 OPEN，本条目不是完整
 动态 Gallery 交付。
