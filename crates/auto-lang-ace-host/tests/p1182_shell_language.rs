@@ -766,3 +766,52 @@ fn p1182_ordinary_auto_keeps_the_mixed_concatenation_mismatch() {
     );
     assert!(script.is_ok(), "with the dialect: {:?}", script.err());
 }
+
+/// A list filled in a loop and then read through a call: the element type of
+/// `List.new()` comes from the pushes, and the read site feeds the callee's
+/// untyped parameter — one pass cannot see both ends, so the completion pass
+/// re-runs after the rewrite.
+#[test]
+fn p1182_a_pushed_element_type_reaches_a_later_call_site() {
+    let report = run(concat!(
+        "fn show(v) {\n    print(\"[\" + v + \"]\")\n}\n",
+        "fn first_field(line) {\n",
+        "    var fields = List.new()\n",
+        "    for part in line.split(\" \") {\n",
+        "        var trimmed = part.trim()\n",
+        "        fields.push(trimmed.move)\n",
+        "    }\n",
+        "    show(fields.get(0))\n",
+        "}\n",
+        "first_field(\"a b\")\n",
+    ));
+    assert_eq!(success_stdout(&report), "[a]\n");
+}
+
+/// The same chain with the push written literally and one with an `if` arm
+/// around the push (the collector walks both arms).
+#[test]
+fn p1182_a_literal_push_and_an_if_arm_both_constrain_the_element() {
+    for source in [
+        "fn show(v) {\n    print(\"[\" + v + \"]\")\n}\nfn f() {\n    var xs = List.new()\n    xs.push(\"a\")\n    show(xs.get(0))\n}\nf()",
+        "fn show(v) {\n    print(\"[\" + v + \"]\")\n}\nfn f(line) {\n    var xs = List.new()\n    for p in line.split(\" \") {\n        var t = p.trim()\n        if t.len() > 0 { xs.push(t.move) }\n    }\n    show(xs.get(0))\n}\nf(\"a b\")",
+    ] {
+        let report = run(source);
+        assert_eq!(success_stdout(&report), "[a]\n", "{source}");
+    }
+}
+
+/// A call written inside `try` still constrains its callee — the walker
+/// reaches `catch` and `finally` blocks too.
+#[test]
+fn p1182_a_call_inside_try_constrains_its_callee() {
+    let report = run(concat!(
+        "fn width_of(s) {\n    print(s.len())\n    return s.len()\n}\n",
+        "fn f() {\n",
+        "    try {\n        var n = width_of(\"abc\")\n        print(n)\n",
+        "    } catch(e) {\n        print(\"caught \" + e)\n    }\n",
+        "}\n",
+        "f()\n",
+    ));
+    assert_eq!(success_stdout(&report), "3\n3\n");
+}
