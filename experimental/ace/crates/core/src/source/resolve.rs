@@ -14019,7 +14019,10 @@ impl<'a, 's> FnResolver<'a, 's> {
     /// anything that is not text — the value is returned untouched and the
     /// view-escape rule applies.
     fn copy_script_text_view(&self, value: ResolvedExpr) -> ResolvedExpr {
-        if self.coll.script_dialect && value.vt.is_text() && Self::is_whole_elem_view(&value) {
+        if (self.coll.script_dialect || self.coll.age_package)
+            && value.vt.is_text()
+            && Self::is_whole_elem_view(&value)
+        {
             Self::clone_owned_text(value)
         } else {
             value
@@ -23901,7 +23904,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                     // texts is their lexicographic order — `compare(a, b)`
                     // against zero, the same stdlib function on every
                     // backend. Ordinary Auto keeps the numeric-only rule.
-                    let text_cmp = self.coll.script_dialect
+                    let text_cmp = (self.coll.script_dialect || self.coll.age_package)
                         && l.vt.is_text()
                         && r.vt.is_text()
                         && matches!(op, BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge);
@@ -27414,7 +27417,10 @@ impl<'a, 's> FnResolver<'a, 's> {
         // text is a view; a shell script hands it on as an ordinary value
         // (`for l in text.lines() { show(l) }`), so copy it here. Ordinary
         // Auto keeps the view-escape rule.
-        if self.coll.script_dialect && value.vt.is_text() && Self::is_whole_elem_view(value) {
+        if (self.coll.script_dialect || self.coll.age_package)
+            && value.vt.is_text()
+            && Self::is_whole_elem_view(value)
+        {
             let span = value.span;
             let view = std::mem::replace(
                 value,

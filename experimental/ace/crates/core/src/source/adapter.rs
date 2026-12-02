@@ -849,6 +849,10 @@ fn graft_fns() -> Vec<&'static str> {
     fns.push("trim_start_at");
     fns.push("trim_end_at");
     fns.push("is_ws_cp");
+    // PLAN-1190（026/041 文本比较 `left > right` / `digits > "2147483647"`）：
+    // 复用 PLAN-1182 的码点字典序 `compare`/`compare_at`。
+    fns.push("compare");
+    fns.push("compare_at");
     fns
 }
 

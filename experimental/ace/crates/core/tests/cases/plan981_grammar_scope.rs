@@ -406,8 +406,9 @@ fn p981_age_package_grammar_id_is_frozen() {
         // PLAN-1190 (2026-12-03, age-package only): `condition-primary` admits
         // `age-format-string` (026), `age-on-stmt`/`age-on-branch-stmt` admit
         // `age-on-for-range` (020/030), `param` admits optional type annotation
-        // (027/041), and `index-assign-stmt` admits `age-package` (041) —
-        // d0d8d8d8… → 2ec3f30e…; all neighboring profiles remain byte-identical.
-        "2ec3f30e6ed2c8998e5d9957cf1cea08fccbd4b60dfb3d88acebe96c0a91ce6b"
+        // (027/041), `index-assign-stmt` admits `age-package` (041), and
+        // `age-view-element` admits `age-element-labeled-props-block` (027) —
+        // d0d8d8d8… → d0a56590…; all neighboring profiles remain byte-identical.
+        "d0a5659075d2932853fadcc90748d10a0e105b50cfc8c5ccdd8f1212e3aaad53"
     );
 }

@@ -3712,47 +3712,50 @@ impl<'a> Walker<'a> {
                 return Ok(type_symbol(package, module, &name.name));
             }
             // PLAN-1190（treeview/filetree 真语料 `flatten_tree(...) -> List<TreeRow>`）：
+            // 仅当包内没有同名的 pub 声明（不覆盖 PLAN-111 的多 pub 歧义拒绝）且
             // 直接导入的模块导出函数返回该模块内部记录型时，按该直接导入模块
             // 绑定唯一记录符号（避免误报 `unknown type TreeRow`）。
-            let imported_stems: BTreeSet<String> = self
-                .units
-                .get(self.key)
-                .into_iter()
-                .flat_map(|unit| unit.imports.iter())
-                .filter_map(|imp| {
-                    let mod_parts = imp.path.get(..imp.path.len().saturating_sub(1))?;
-                    if mod_parts.is_empty() {
-                        None
-                    } else {
-                        Some(mod_parts.join("."))
-                    }
-                })
-                .collect();
-            let imported_owners = self
-                .decls
-                .iter()
-                .filter(|(owner, declarations)| {
-                    if !declarations.types.contains_key(&name.name) {
-                        return false;
-                    }
-                    let (pkg, module) = split_key(owner);
-                    imported_stems.contains(module)
-                        || imported_stems.contains(&format!("{pkg}.{module}"))
-                })
-                .map(|(owner, _)| owner.clone())
-                .collect::<Vec<_>>();
-            if let [owner] = imported_owners.as_slice() {
-                let (package, module) = split_key(owner);
-                return Ok(type_symbol(package, module, &name.name));
-            }
-            let same_pkg_owners: Vec<_> = imported_owners
-                .iter()
-                .filter(|owner| split_key(owner).0 == self.pkg())
-                .cloned()
-                .collect();
-            if let [owner] = same_pkg_owners.as_slice() {
-                let (package, module) = split_key(owner);
-                return Ok(type_symbol(package, module, &name.name));
+            if owners.is_empty() {
+                let imported_stems: BTreeSet<String> = self
+                    .units
+                    .get(self.key)
+                    .into_iter()
+                    .flat_map(|unit| unit.imports.iter())
+                    .filter_map(|imp| {
+                        let mod_parts = imp.path.get(..imp.path.len().saturating_sub(1))?;
+                        if mod_parts.is_empty() {
+                            None
+                        } else {
+                            Some(mod_parts.join("."))
+                        }
+                    })
+                    .collect();
+                let imported_owners = self
+                    .decls
+                    .iter()
+                    .filter(|(owner, declarations)| {
+                        if !declarations.types.contains_key(&name.name) {
+                            return false;
+                        }
+                        let (pkg, module) = split_key(owner);
+                        imported_stems.contains(module)
+                            || imported_stems.contains(&format!("{pkg}.{module}"))
+                    })
+                    .map(|(owner, _)| owner.clone())
+                    .collect::<Vec<_>>();
+                if let [owner] = imported_owners.as_slice() {
+                    let (package, module) = split_key(owner);
+                    return Ok(type_symbol(package, module, &name.name));
+                }
+                let same_pkg_owners: Vec<_> = imported_owners
+                    .iter()
+                    .filter(|owner| split_key(owner).0 == self.pkg())
+                    .cloned()
+                    .collect();
+                if let [owner] = same_pkg_owners.as_slice() {
+                    let (package, module) = split_key(owner);
+                    return Ok(type_symbol(package, module, &name.name));
+                }
             }
         }
         Err(fail(

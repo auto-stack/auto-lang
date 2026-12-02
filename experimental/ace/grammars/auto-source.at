@@ -1991,6 +1991,10 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             // PLAN-104（007 真语料）：**裸标签元素**——只有标签名、无 label 也无
             // 体块（spacer/divider 等自闭合组件）。须先于 label 形。
             alt { age-element-bare() {} }
+            // PLAN-1190（027 `search_field.at` `button .button_caption (title: …) {}`）：
+            // 标签表达式 + 括号属性 + 可选体块，置于 `age-element-labeled-block` 之前
+            // 避免 `.button_caption (…)` 被 `pratt` 吞成函数调用。
+            alt(profiles: [age-package]) { age-element-labeled-props-block() {} }
             alt { age-element-labeled-block() {} }
             alt { age-element-labeled() {} }
         }
@@ -2027,6 +2031,19 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt { name(of: "age-bare-divider", field: "tag") }
             alt { name(of: "age-bare-sep", field: "tag") }
             alt { r-outlet(field: "tag") }
+        }
+        age-element-labeled-props-block(profiles: [age-package]) {
+            age-element-tag(field: "tag")
+            age-element-label-atom(field: "label")
+            lparen(same-line: true, cut: true) {}
+            list-nl { age-view-entry() {} }
+            rparen() {}
+            opt { age-element-props-body() {} }
+        }
+        age-element-label-atom(profiles: [age-package]) {
+            alt { leading-dot() {} }
+            alt { str-lit(field: "lit") }
+            alt { age-format-string() {} }
         }
         age-element-labeled-block(profiles: [age-component, age-package]) {
             age-element-tag(field: "tag")

@@ -280,7 +280,7 @@ pub(super) fn build_view(
         option_guards: super::view_option_guards(node),
         in_option_branch: false,
     };
-    build.items(&node.view.tree, &scope, &mut stmts, "", false, None)?;
+    build.items(&node.view.tree, &scope, &mut stmts, "", false, None, None)?;
     for timer in node.members.iter().filter(|member| member.role == "timer") {
         let period = timer.num.filter(|ms| (1..=i64::from(i32::MAX)).contains(ms))
             .ok_or_else(|| view_error("a timer outside the host interval range", timer.span))?;
@@ -363,6 +363,7 @@ impl ViewBody<'_> {
         stmts: &mut Vec<Stmt>,
         element_tag: &str,
         skip_entries: bool,
+        skip_prop_keys: Option<&BTreeSet<&str>>,
         loop_key: Option<&ViewLoopKey>,
     ) -> Result<(), Vec<Diagnostic>> {
         let mut start = stmts.len();
@@ -394,7 +395,7 @@ impl ViewBody<'_> {
                         }
                         // The checked view already reevaluates after model changes.
                         // Keep the children and ignore the legacy VM cache hint.
-                        self.items(&element.items, scope, stmts, element_tag, true, loop_key)?;
+                        self.items(&element.items, scope, stmts, element_tag, true, None, loop_key)?;
                         continue;
                     }
                     let tag = site.map_or(element.tag.as_str(), |site| site.authored_node.as_str());
@@ -411,21 +412,48 @@ impl ViewBody<'_> {
                     }
                     // Closed child bindings use the package's typed property
                     // getters. Scoped scalar bindings are evaluated in place
-                    // while the current row and index are live.
+                    // while the current row and index are live; non-scoped
+                    // typed props (including List props like `pageSizes`) on a
+                    // mixed child still use their typed getters (PLAN-1190).
                     let closed = site.is_some_and(|site| {
                         !site.properties.iter().any(|property| {
                             matches!(property, AgeWidgetProperty::ScopedValue { .. })
                         })
                     });
+                    let typed_prop_keys: Option<BTreeSet<&str>> = if !closed {
+                        site.map(|site| {
+                            site.properties
+                                .iter()
+                                .filter_map(|property| match property {
+                                    AgeWidgetProperty::Value { name, .. } => Some(name.as_str()),
+                                    _ => None,
+                                })
+                                .collect()
+                        })
+                    } else {
+                        None
+                    };
                     if let Some(key) = loop_key.filter(|key| key.authored) {
                         self.emit(stmts, "loop-key", [display(read(&key.local))]);
                     }
-                    self.items(&element.items, scope, stmts, &element.tag, closed, None)?;
+                    self.items(
+                        &element.items,
+                        scope,
+                        stmts,
+                        &element.tag,
+                        closed,
+                        typed_prop_keys.as_ref(),
+                        None,
+                    )?;
                     self.emit(stmts, "end", [literal(tag, span)]);
                 }
                 // A closed child evaluates its typed props separately, but
                 // its host still needs the authored identity to mount it.
-                ComponentViewItem::Entry(entry) if !skip_entries || entry.key == "key" => {
+                ComponentViewItem::Entry(entry)
+                    if (!skip_entries
+                        && !skip_prop_keys.is_some_and(|keys| keys.contains(entry.key.as_str())))
+                        || entry.key == "key" =>
+                {
                     self.entry(entry, element_tag, scope, stmts)?
                 }
                 ComponentViewItem::Entry(_) => {}
@@ -435,8 +463,8 @@ impl ViewBody<'_> {
                     let enclosing = self.in_option_branch;
                     self.in_option_branch |= self.option_guards.iter()
                         .any(|guard| guard.condition.span == branch.cond.span);
-                    self.items(&branch.then_items, scope, &mut then, element_tag, false, loop_key)?;
-                    self.items(&branch.else_items, scope, &mut els, element_tag, false, loop_key)?;
+                    self.items(&branch.then_items, scope, &mut then, element_tag, false, None, loop_key)?;
+                    self.items(&branch.else_items, scope, &mut els, element_tag, false, None, loop_key)?;
                     self.in_option_branch = enclosing;
                     stmts.push(if_stmt(scope.rename(&branch.cond)?, then, els, branch.span));
                 }
@@ -550,7 +578,7 @@ impl ViewBody<'_> {
                 authored: iteration.key.is_some() || parent_key.is_some_and(|parent| parent.authored),
             }
         });
-        self.items(&iteration.items, &inside, &mut body, element_tag, false, key.as_ref())?;
+        self.items(&iteration.items, &inside, &mut body, element_tag, false, None, key.as_ref())?;
         if let Some(index) = index {
             stmts.push(Stmt::Let {
                 kw: span,
@@ -725,6 +753,11 @@ impl ViewBody<'_> {
             self.emit(&mut then, "property", property(literal("true", span)));
             self.emit(&mut els, "property", property(literal("false", span)));
             stmts.push(if_stmt(scope.rename(value)?, then, els, value.span));
+        } else if is_list_value(value, scope.node) {
+            // PLAN-1190 (026 `PaginationControl (pageSizes: .pageSizes)`):
+            // a list-valued child prop cannot cross a text property frame; its
+            // typed child-widget binding carries the list directly.
+            return Ok(());
         } else {
             let value = match value.kind {
                 ExprKind::BoolLit(value) => literal(if value { "true" } else { "false" }, span),
@@ -925,6 +958,30 @@ fn is_bool_value(expr: &Expr, node: &ComponentNode) -> bool {
             if matches!(&base.kind, ExprKind::Var(v) if v.name == "self") =>
         {
             node.fields.iter().any(|field| field.name == name.name && field.ty == "bool")
+        }
+        _ => false,
+    }
+}
+
+fn is_list_value(expr: &Expr, node: &ComponentNode) -> bool {
+    match &expr.kind {
+        ExprKind::ArrayLit(_) => true,
+        ExprKind::Field { base, name }
+            if matches!(&base.kind, ExprKind::Var(v) if v.name == "self") =>
+        {
+            node.fields.iter().any(|field| {
+                field.name == name.name
+                    && (field.ty == "List"
+                        || field.ty == "list"
+                        || field.ty.starts_with('[')
+                        || field.collection_type.is_some())
+            }) || node.params.iter().any(|param| {
+                param.name == name.name
+                    && (param.ty == "List"
+                        || param.ty == "list"
+                        || param.ty.starts_with('[')
+                        || param.collection_type.is_some())
+            })
         }
         _ => false,
     }

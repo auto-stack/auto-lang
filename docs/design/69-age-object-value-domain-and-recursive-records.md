@@ -240,6 +240,7 @@ pub enum DynType {
 |---|---|---|
 | `av-core/src/{dynamic.rs, av.rs, contract.rs, layout.rs, json_value.rs, portable.rs, program_snapshotstore.rs}` | 是 | 值语义、预算、冻结、`dyn_type_equal` |
 | `av-core/src/mir_verify/mod.rs` | 是 | `dyn_whitelisted` |
+| `av/src/cache.rs` (`split_units` 类型闭包排序，行 1227) | 是 | PLAN-1190 实测 `filetree` 越过前门后首个真错：`unit d_p3_appm3_app___age_p_hidden_runtime_view_0_fragment_0: unresolved type closure`（`TreeNode { children: List<TreeNode> }` 导致按类型依赖拓扑排序无法归零，需允许受检递归 record 边） |
 | `lowering/src/hir_adapter.rs` | 须实测 | `DynPack`/`DynTake` 的类型操作数是否需要携带句柄信息 |
 | `native/src/{lower.rs, collections_layout.rs}` 与 `collections-runtime` | 是 | AC 的 `DynPack`/`DynTake`、`descriptors`/`json_type_table` 要认 `Handle` |
 | `a2x-rust/src/{coll.rs, lower_coll.rs}`、`a2x-ts` 运行时 | 是 | A2R 生成端的类型描述符与运行时要同一规则，否则 A2R 与 AV/AC 分叉 |
