@@ -373,6 +373,12 @@ pub fn assemble_event_program_module(
          // source: a2r-event-program | input hash: {input_hash} | source sha256: {source_sha256}\n\n",
         A2R_MODULE_ABI
     ));
+    // Generated frames carry init/seed temporaries the source never reads
+    // back; silence the producer's own lints so the explicit build lane is
+    // warning-clean (the product code itself is unaffected).
+    lib.push_str("#![allow(unused_variables, unused_mut, dead_code)]
+
+");
     if lowered.coll {
         // The language channel's runtime carries the dynamic/object surface
         // the package view-data records use, on top of the collections one.
