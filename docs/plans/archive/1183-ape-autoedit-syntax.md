@@ -7,7 +7,7 @@ author: [Codex]
 created_at: 2026-12-02
 updated_at: 2026-12-02
 plan_revision: 1
-current_step: 7
+current_step: 8
 total_steps: 8
 supersedes_spec_components: []
 new_spec_components: [docs/specs/ace-migration/ape-host.md]
@@ -113,7 +113,7 @@ Auto 静态声明、Atom 数据、Rust 宿主管理、ACE 包前门与 AV/ABC、
   - [✅ 已完成] 真窗 V-06/07 两条路径的越界 token、AV 超预算和后续正常输入均通过。代码准入测试拒 Host 导入及截断 ABC，原 p982_text_entry_exec 6/6。带 AV 的构建重跑资源 V-02–05，另以实际 worker 的双排队请求和迟到结果补足负控。
 - [x] T-07 独立复审
   - review；按 §6 逐项审查冻结提交、负控和规范增量，记录遗漏及裁定。对应 AC-07。
-- [ ] T-08 合入、沉淀与清理
+- [x] T-08 合入、沉淀与清理
   - merge；核实际影响组，在各仓落实 SD-01–03，按 auto-lang → auto-ui → auto-edit 验证消费身份；归档并按 guard 清理 worktree 和材料。对应 AC-08。
 
 ## 9. 复审记录
@@ -208,6 +208,15 @@ stage: merge · PLAN-1183 r1 · completion_kind: delivered。三仓按依赖顺�
 - auto-lang `2437499d081e6e7c26db300a4d619ec571285ef9` · `docs/specs/ace-migration/ape-host.md` SHA-256 `33eb8ffc4f7178e6c97fb596cec16d5eb2dd7ef780c65b326e8440abb67779c2`。
 - auto-ui `7fe963e54c604c91ef573edfcc35e386f9436263` · `docs/specs/runtime/ace-package-widgets.md` SHA-256 `c2a5ed216f10486e801cb866934f41daea3a5057f682dc3a8ea4f13447cca129`。
 - auto-edit `4797f0ffd52599697c2a25ea7df6a91ed976f513` · `docs/specs/modules/editor-store.md` SHA-256 `aece09a70bd6925cf9c007526a4d91048532c22da8ce01d74c7f31e940ba6a36`。
+
+### Merge 清理
+
+stage: merge · outcome: pass · checkpoint: cleaned · 2026-12-02T14:21:51+08:00。当前归档正文、八个任务、导航链接与三份正在生效的规范均已回查。
+
+- `D:/autostack/.wt/lang-1183/` 内 6 个检出在各仓核对工作树登记、提交可达和干净状态，逐一通过 `wt-guard.ps1` 后移除；该组及三个已合入的 `plan-1183-dev` 分支已删除。检出树计量合计 20356833942 B（含正常构建缓存与检出文件）。
+- `D:/autostack/plan-artifacts/plan-1183/` 是本计划的探针、隔离 profile、插件样本、临时目录、外置编译缓存、固定组归档及日志所有权范围。复核产物路径只落在该目录或计划工作树；未发现外部散落或具名保留。折叠证据后 guard 清洁，经 Windows 回收站移除 61437 个文件 / 32848143706 B，核原目录已不存在。
+- 批量门禁按 PLAN-898 检查上次收据 `b267cf959bb5075cb48fb4fe000b0c276f93ae07`（覆盖 PLAN-1180）以来的交付。PLAN-1183 不新增整十编号或完整路线里程碑，本轮固定组并集为本计划合入门禁。
+- 合入使用本地默认分支。PATH 上的 Auto 仍解析至 2026-11-19 12:27（UTC+08:00）的既有 AutoMan dev 工具，产品发行及运行中的安装件沿用部署流程。
 
 ## 10. 待澄清事项
 
