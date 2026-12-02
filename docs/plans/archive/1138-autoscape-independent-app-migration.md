@@ -7,7 +7,7 @@ author: [Codex]
 created_at: 2026-11-25
 updated_at: 2026-12-03
 plan_revision: 1
-current_step: 7
+current_step: 8
 total_steps: 8
 depends_on: [PLAN-1128, PLAN-1112, PLAN-1118, PLAN-1119]
 supersedes_spec_components: []
@@ -92,7 +92,7 @@ Windows x64 独立源码检出可重复构建并打开七区 AutoScape。保留 
 - [x] T-07 独立复审
   - owner_stage: review；依赖 T-06。核实际构建、源码与保留的原能力。
   - 冻结五个检出和应用源码身份，逐项核启用的 38 个用例、真实窗口回放、依赖来源、MIT 许可、旧入口编译与规范候选。复审认可本机实现；远端落地条件见 T-08。
-- [ ] T-08 落地并交接
+- [x] T-08 落地并交接
   - owner_stage: merge；依赖 T-07 pass。落地、核正式来源和交付结果、归档清理。
   - 2026-11-25 按用户指令执行 `git push -u origin main`，已通过 HTTPS 把经审应用提交 `aa33dea2c98eb896e021aa509c2c92587cdb9368` 推到 `auto-stack/auto-scape` 的 `main`。`git ls-remote --exit-code origin refs/heads/main` 核对两端 SHA 一致，本地已跟踪 `origin/main`，工作区干净。待三份上游固定版本公开可获取后，从远端全新检出完成依赖装配与锁定构建，再落规范和归档。验证组与在途材料继续保留。
 
@@ -126,7 +126,9 @@ stage: review | review_scope: final | reviewer_identity: 实施会话内独立�
 - 本次无新增用例。复用同一冻结源码的 38 项原生用例及真窗证据。此次未重跑 UI 或 AutoLang 固定组，AutoLang 合入范围为规范及路线文档。
 - archive checkpoint: d3b38d2db7dd855921bd8ddbddce8905d24f72cc，交付已验证。
 - worktrees cleaned: 五个工作树逐一通过重解析点扫描，由 git worktree remove 移除，并复核 Git 注册和组目录均已移除。组内计 45,531 个文件、27,665,003,662 字节。AutoLang 已合入的临时分支已删除。AutoScape 本地 codex/plan-1138-dev 保留 184e303，AutoUI 本地 plan-1138-dev 保留 69c169c3，作为晚于复审的构建修复引用。
-- artifact cleanup pending: D:/autostack/plan-artifacts/plan-1138/ 通过路径、进程及重解析点检查，计 91,500 个文件、22,596,023,731 字节。执行环境以 blocked by policy 拒绝了限定至该目录的递归删除，也拒绝了带清单校验的逐文件及空目录清理。PLAN-1138 的材料范围由 AutoLang 维护者接续，关闭条件为在允许清理的环境删除该目录、确认路径不存在并刷新登记。T-08 保留待清理状态。
+- artifact cleanup checkpoint (first attempt): D:/autostack/plan-artifacts/plan-1138/ 通过路径、进程及重解析点检查，计 91,500 个文件、22,596,023,731 字节。执行环境以 blocked by policy 拒绝了限定至该目录的递归删除，也拒绝了带清单校验的逐文件及空目录清理。PLAN-1138 的材料范围由 AutoLang 维护者接续，关闭条件为在允许清理的环境删除该目录、确认路径不存在并刷新登记。该次收尾保留待清理状态。
+
+- artifact cleanup verified（2026-12-03）：用户已明确授权清理独立材料范围。再次核验真实路径、无活动进程和重解析点后，普通 PowerShell 删除因验证克隆的隐藏目录和只读文件中止。仅对 15 个隐藏 Git 目录和 39 个单硬链接计数的只读 Git 对象文件清除相应属性，再执行普通的 Remove-Item -LiteralPath 指定计划目录并递归删除，退出 0。确认目录不存在。完整清理范围为 91,500 个文件、22,596,023,731 字节（约 21.04 GiB）。工作树组亦已移除，T-08 完成。
 
 ## 10. 交付边界
 
