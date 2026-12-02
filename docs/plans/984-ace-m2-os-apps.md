@@ -372,6 +372,33 @@ deploy、disk-clean、du-top、jq-like、user-activity、validate。
 "脚本要按规范改写"或"已具名并各附独立预期"的类别。逐例清单与独立预期见归档的
 `docs/plans/archive/1182-ace-shell-script-dynamic-and-entry.md` §9。
 
+**B-SHELL-I 核验（2026-12-02，实施树已同步 master `6ad967d494`）**
+
+核实际执行链，逐项如下：
+
+| 项 | 事实 |
+|---|---|
+| 脚本入口 | `ash` 的 `execute_script_content_as` 按 `self.script_engine` 分派：`AutoVm` → `execute_script_content_autovm`（旧），`Av` → `run_av_submission`（ACE） |
+| **默认引擎** | `ScriptEngine::default()` = **`AutoVm`**（`ash/auto-shell/src/script_engine.rs` 的 `#[default]`） |
+| `ash-gui/ash-server` 可达链 | cdylib 经 `auto_lang::vm::backend_abi` **注册回调**，但脚本执行走 `crate::worker` → `shell.execute_script_content` → 同上按 `script_engine` 分派。**它不直接跑 AutoVM 执行脚本**，但默认经旧引擎 |
+| 结构化管道/CLI/沙箱策略 | 方言能力 `shell.script-dialect/1` 与入口按角色选取均在 ACE 侧就位（PLAN-1182 已合入） |
+
+**默认引擎切换的门槛问题（须用户裁定）**：把 `ScriptEngine::default()` 从 `AutoVm` 改成
+`Av`，会让 36 例中 **24 例退化**（当前 av 与 autovm 输出一致的是 12 例）。24 例的构成
+（与 1182 §9 同源）：
+
+- 9 例是 `.to_uint()` 退役——**已有迁移版**（8 例与默认引擎完全一致），但原脚本仍用旧拼写；
+- 2 例 `move-required`、2 例 `?int` 当 int、1 例空表无 push、1 例 view-escape——**规范已定**，脚本须改写；
+- 3 例无注解形参（含从未被调用的函数）——脚本自身问题；
+- 1 例 Dyn 字段读（`.len()` 已放开，字段名仍具名拒绝）；
+- 3 例行为差异（已各附独立预期）。
+
+也就是说：**切换默认不是语言能力不足，而是仓内 24 份示例脚本尚未按新规范改写**。这是一个
+取舍（先切默认再改脚本，还是先改完再切），不是可以自行决定的技术细节。
+
+**其余 B-SHELL 语言侧已清零**：G1/G2/G3/G4/G5 全部由 PLAN-1182 合入并复验；矩阵 1/36 → 12/36，
+新增的 Dyn `.len()` 支持见 `6bf74fae`。
+
 **待用户裁定（阻塞 B-SHELL 后续，见§10）**：G3 `fn main(){…}`+顶层 `main()` 惯用法
 与 PLAN-862 入口矩阵的具名拒绝 `source.entry-ambiguous` 冲突；G4/G5 动态方言
 （裸/带值混合返回、Dyn 实参的无类型参数、Dyn 迭代）是静态类型 profile 的语义边界。
