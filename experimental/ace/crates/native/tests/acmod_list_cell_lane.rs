@@ -594,7 +594,7 @@ fn a_record_element_with_a_nested_list_field_reads_back_as_json() {
     let lane = ListLane::build(NESTED_LIST_RECORD, "list_read_nested");
     let mut root = lane.root();
     assert_eq!(lane.init(&mut root), 0, "init");
-    assert_eq!(lane.len(0, &mut root), 1, "one element");
+    assert_eq!(lane.len(0, &mut root), 2, "two elements");
     // Note: `title` str, `tags` []str, `pinned` bool. After the record image
     // the trailing section is title (4 + 3) then tags (4 + JSON bytes), in
     // declaration order.
@@ -620,6 +620,16 @@ fn a_record_element_with_a_nested_list_field_reads_back_as_json() {
     // same bytes again.
     let again = lane.elem(0, 0, &mut root, needed as usize).expect("element 0 again");
     assert_eq!(again, packed, "stable read-back");
+    // The second element's nested list is the empty literal: it builds (the
+    // front door types `tags: []` as the field's `[]str`) and answers `[]`.
+    let empty_tail = vec![4, 0, 0, 0, b'n', b'o', b'n', b'e', 2, 0, 0, 0, b'[', b']'];
+    let Err(probe) = lane.elem(0, 1, &mut root, 0) else {
+        panic!("the probe answers -needed");
+    };
+    let needed = (-probe) as usize;
+    let packed = lane.elem(0, 1, &mut root, needed).expect("element 1");
+    assert!(packed.len() > empty_tail.len(), "{packed:?}");
+    assert_eq!(&packed[needed - empty_tail.len()..], &empty_tail[..]);
 }
 
 const NESTED_LIST_RECORD: &str = r#"
@@ -632,7 +642,7 @@ type Note {
 node ListCell {
     msg { Tick }
     model {
-        var notes []Note = [Note { title: "key", tags: ["work", "home"], pinned: true }]
+        var notes []Note = [Note { title: "key", tags: ["work", "home"], pinned: true }, Note { title: "none", tags: [], pinned: false }]
         var n int = 0
     }
     view { col { text "probe" } }

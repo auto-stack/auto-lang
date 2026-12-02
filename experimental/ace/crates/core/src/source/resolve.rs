@@ -20635,6 +20635,30 @@ impl<'a, 's> FnResolver<'a, 's> {
                         && matches!(v.kind, RExprKind::StrLit(_))
                     {
                         v.vt = VT::StrOwned;
+                    }
+                    // PLAN-1190 (015 `tags: []`, 028 `keywords: []`): on the
+                    // AGE execution face an empty list literal defaults to
+                    // `List(Dyn)` (PLAN-117); against a declared list field
+                    // it takes the field's list type, exactly as a declared
+                    // `let x []str = []` does. Only a literal that emitted
+                    // no push qualifies (its `ListNew` is the frame's last
+                    // statement) — a non-empty `Dyn` list is not retagged.
+                    if let (VT::List(want_li), VT::List(found), RExprKind::ReadLocal(temp)) =
+                        (want, v.vt, &v.kind)
+                    {
+                        let temp = *temp;
+                        if self.coll.lists[found] == VT::Dyn
+                            && self.locals[temp.0].name.starts_with("__agg_arr_lit_")
+                            && matches!(
+                                self.stmt_sinks.last().and_then(|sink| sink.last()),
+                                Some(RStmt::Let { local, value, .. })
+                                    if *local == temp
+                                        && matches!(value.kind, RExprKind::ListNew { list } if list == found)
+                            )
+                        {
+                            self.locals[temp.0].vt = VT::List(want_li);
+                            v.vt = VT::List(want_li);
+                        }
                     } else if self.profile.is_auto_language()
                         && want == VT::StrOwned
                         && v.vt == VT::Str
