@@ -509,6 +509,7 @@ one-shot PCM、held/stay、native stream、lifecycle、alt gain、named rejectio
 g12b `hud_cpu,engine_lifecycle,hud_gpu` 三 suite **H01–H12 全通过**（124.04s）。D-1103-08 关闭。
 
 **具名未交**：混合 Showcase、MAP/ASSET/PBR/CLIP；33 个动态变体的逐变体原 626 条 receipt oracle
-33/33 动态变体已进入完整 oracle 重放；G12 audio 8/8、hud H01–H12 通过。唯 G10
-fourclips/callback（D-1103-06）仍 OPEN。`D-1103-01/02/03/05/06` 保持 OPEN，本条目不是
+33/33 动态变体已完成完整 oracle 重放；G12 audio 8/8、hud H01–H12、G10 animation 6/6
+（fourclips 通过）均绿。D-1103-05/06 关闭；callback high-water 为 AC VM 专有指标，A2R
+以每 tick 预算重置与资源 union/stale 断言覆盖。`D-1103-01/02/03` 保持 OPEN，本条目不是
 完整 Gallery（Showcase/四 cap）交付。

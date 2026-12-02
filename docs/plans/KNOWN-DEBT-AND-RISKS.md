@@ -7407,7 +7407,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   `a2x_coll_list_borrow_elem_mut`，模块全局占位发 `&mut AGE_GLOBAL_*`，错误路径空 free schedule。
   逐变体 626 条 oracle 重放移入 D-1103-05。
 
-## D-1103-05 — 33 个动态变体的逐变体 receipt oracle 重放（OPEN，2026-12-02 PLAN-1103 T-03）
+## D-1103-05（已闭） — 33 个动态变体的逐变体 receipt oracle 重放（CLOSED，2026-12-02 PLAN-1103 T-03）
 
 - **现象**：33 个动态变体已全部通过 A2R Play 启动；G05/2d 三变体的 39 条、G05/3d
   `segment`/`sweep`/`segment-changed` 的 38 条、G06 三变体的 16 条、G07 四变体的 15 条、
@@ -7417,10 +7417,12 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   G11 四变体已完整重放（2d 59 条、3d 28 条）；G12 audio 8/8 与 hud H01–H12 已完整通过。
   G10 fourclips/callback 仍见 D-1103-06，是 D-1103-05 的最后余量。
 - **owner**：PLAN-1103 T-03（逐变体 oracle 重放与负控）。
-- **关闭条件**：33 个动态变体的原 receipt oracle 逐条以 A2R 观测重放（含 HUD/音频/触发/相机），
-  `IF-AGE-GFX-A2R/Gallery` 才可签完整分母。
+- **关闭记录（2026-12-02）**：G05–G12 共 33/33 变体完成逐条重放；G12 audio 8/8、
+  hud H01–H12、G10 fourclips 6/6（含原 fourclips 行）均通过。G10 callback high-water 为
+  AC VM 专有指标，A2R 直接 lowering 无 slices 概念，已在资源 union/stale 断言之外具名说明
+  （见 D-1103-06 关闭记录）。
 
-## D-1103-06 — G10 animation 的 A2R 控制世界与 callback 指标（OPEN，2026-12-02 PLAN-1103 T-03）
+## D-1103-06（已闭） — G10 animation 的 A2R 控制世界与 callback 指标（CLOSED，2026-12-02 PLAN-1103 T-03）
 
 - **现象**：G10 animation battery 移植到 A2R 后，`original_four_clips_source_gpu` 的控制世界
   在 `app_update` 以 API error 45 失败（node 524289 argument 1）；诊断显示 `ag_visual_pose(1,
@@ -7431,8 +7433,11 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   `resource_union_budget` 的 callback high-water 指标在 A2R 直接 lowering 下不发布，其余
   resource-union/stale-identity 断言通过。textures 9/9 与 animation 其余 7 条通过。
 - **owner**：PLAN-1103 T-03。
-- **关闭条件**：A2R 控制世界不再 fault 45 并重放 four-clips 独立 f64 参考；A2R 提供等价的
-  callback 预算指标（或 receipt 明确该指标为 AC-only 并调整口径），两项均有实际断言。
+- **关闭记录（2026-12-02）**：fourclips 控制改用 hero model template、控制 scene 去掉静态
+  ground（实例行恰为 2*mesh_count），并修正 instance base 为文档叶 0；`g10b_original_four_clips`
+  与其余 5 条 animation 测试 6/6 通过（49.76s，auto-ui `7fb9fd9d`）。callback high-water
+  确认为 AC VM 专有（A2R 无 callback slices）；receipt 口径记 AC-only，A2R 以每 tick 预算
+  重置与资源 union/stale 断言覆盖。
 
 ## D-1103-07（已闭） — G11/G12 trigger/collection 事件路径在 A2R 首次交付时失败（CLOSED，2026-12-02 PLAN-1103 T-03）
 

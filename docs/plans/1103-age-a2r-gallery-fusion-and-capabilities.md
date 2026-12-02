@@ -122,7 +122,7 @@ G04 2d/3d editor-projects 共 14 变体；证据见 §9。
 
 - [x] **T-01｜work｜冻结输入和验收行（AC-01）**。核 §5 依赖、§6 命名入口和原分母，记录实际消费版本与运行方式。[✅ 2026-12-02：age-examples `ae5a3682` 的 G01–G04 14 静态变体、scene/closure 哈希与 `autographics-authoring --a2r-modules/--a2r-load` 入口见 §9；动态/Showcase/cap 行定位到 T-02 剩余面]
 - [▶] **T-02｜work｜接通正式入口（AC-02）**。在 §2 所列项目复用现有宿主、资源与执行链，必要的共享改动归实际 provider，保独立预期和错误语义。[2026-12-02：静态 Gallery A2R 宿主已交；33 个动态变体全部以 A2R Play 实跑；余逐变体 626 oracle 重放、Showcase、四 cap（D-1103-05/02/03）]
-- [▶] **T-03｜work｜跑实际行为与负控（AC-02）**。执行 §6 原入口和适用固定组，冻结目标、产物、原行为、失败与恢复证据。[2026-12-02：14/14 静态变体 A2R/AV 运行 exit 0，13/14 窗口 PNG 相等、14/14 two/three 捕获相等；stale/tampered/missing/wrong-product 负控见 §9；动态 33/33 变体 A2R Play 实跑；G05–G12 共 33/33 变体进入完整 oracle 重放（G12 audio 8/8、hud H01–H12 全 PASS）；G10 余 fourclips/callback（D-1103-06）；Showcase/cap 未运行]
+- [▶] **T-03｜work｜跑实际行为与负控（AC-02）**。执行 §6 原入口和适用固定组，冻结目标、产物、原行为、失败与恢复证据。[2026-12-02：14/14 静态变体 A2R/AV 运行 exit 0，13/14 窗口 PNG 相等、14/14 two/three 捕获相等；stale/tampered/missing/wrong-product 负控见 §9；动态 33/33 变体 A2R Play 实跑；G05–G12 共 33/33 变体完成完整 oracle（G12 audio 8/8、hud H01–H12、G10 fourclips/6 条 animation 全 PASS）；D-1103-05/06 CLOSED；Showcase/cap 未运行]
 - [▶] **T-04｜review｜独立复审（AC-03）**。逐行核原分母、身份、运行路径与负控，发现问题复验后再签。[2026-12-02：阶段复审 pass（静态相位）；fresh 子代理因账户配额未完成，记录同会话分阶段复核限制；完整 AC-03 待 T-02/T-03 剩余面]
 - [ ] **T-05｜merge｜正式交付（AC-04）**。合入、沉淀、发布具名收据，归档及清理。[2026-12-02：仅相位落主，未归档]
 
@@ -477,7 +477,12 @@ code_commit: auto-ui `29c8944f` / `ee367068` | task_ids: T-03。
   template，`_ag_vis_refresh` 无映射 → fault 45；改用对象 1 后可越过 45，但
   `content.instances` 13 行 vs oracle 12（2*mesh_count），实例行/文档叶去重语义仍不一致。
   该行继续 `#[ignore]`，D-1103-06 OPEN。
-- **状态**：33/33 变体进入完整 oracle；唯 G10 fourclips/callback 余量。D-1103-02/03 未推进。
+- **D-1103-06 修复（2026-12-02 续）**：fourclips 控制改用 hero model template（原 template 2
+  是无动画 ground），控制 scene 过滤静态 ground 使实例行恰为 `2*mesh_count`，instance base
+  改用文档叶 0；`g10b_original_four_clips` 通过，G10 animation 6/6（49.76s）。
+  callback high-water 记 AC-only（A2R 无 slices），资源 union/stale 断言保留。
+- **D-1103-06 CLOSED / D-1103-05 CLOSED**：33/33 动态变体完成逐条 oracle。D-1103-02/03
+  （Showcase、MAP/ASSET/PBR/CLIP）仍未推进。
 
 2026-12-02 stage: review | review_scope: phase（静态 Gallery） | reviewer_identity: 同会话分阶段复核
 （fresh 子代理启动后因账户 5 小时配额中断，未产出判定，如实记录为独立性与配额限制） |
