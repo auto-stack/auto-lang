@@ -293,7 +293,7 @@ Windows 原生 AC 跑同源 G3 完整游戏，交 G3 的 IF-AGE-GFX-AC/<cap> 和
 | 包身份 | 回执 `entry: "app::main"` + 5 个 `modules[]` 键（`app::{main,player,coin,boundary,hudmap}`）；`hir_profile: AgePackage`；`state_mode: "root"` |
 | 根状态 | `cells = [taken, status, b1, b2, b3, bn]`（声明序，全 4 字节）、`state.size = 416` |
 | 入口 | `init`、`seed`(6 值)、`handler Trigger(payload ["int"], params ["i64","i32"])`、两个 HUD `text` 叶（各有 thunk `acmod.text.{3,4}.v1`） |
-| 被准入的原构造 | 多模块 `use`、`view-3d` 场景行与**实例行**、`Life.Tick(dt)`、`objects3d`/`triggers`/`presentation3d`、`camera3d`、`model3d` 资源模块、`hudmap` 跨模块 `pub fn` 文本叶 |
+| 被准入的原构造 | 多模块 `use`、`view-3d` 场景行与**实例行**、`Life.Tick(dt)`、`objects3d`/`triggers`/`presentation3d`、`camera3d`、`model3d` 资源模块、`hudmap` 跨模块 `pub fn` 文本叶。**注意**：`Game` 根节点自身不声明 `view-3d`，实测回执 `scene_reads` 为 **0**（场景行属 `Platform`/`Boundary` 等其它组件，不产生根级读值） |
 
 **③ 新增永久 oracle**：`acmod_plan1105_package.rs`（**6 例**）——`p1105pkg_the_original_3d_closure_builds_as_a_state_root_module`（身份 + 六 cell + 入口 + 两 HUD 叶 + `verify`）｜`p1105pkg_the_original_root_state_machine_runs`（三币+抵终点 ⇒ Won；两币/零币不胜；hazard/两个坑 ⇒ Failed；Won 后 hazard 不改局；门是 `status==0` 而非「非 Won」，Failed 后币不计且 flags 全零；`release` 归还）｜`p1105pkg_the_original_hud_text_follows_the_round`（`0/3 Playing`→`2/3`→`3/3 Won`、`0/3 Failed`）｜`p1105pkg_an_ambiguous_entry_module_is_a_named_refusal`（未指名 3 组件具名拒并列出三者；指名不存在者拒并列出已声明者；单组件入口无需选择器仍可建）｜`p1105pkg_naming_a_non_root_component_selects_it_literally`（指名 `Platform` 即服务 deck 行：无 cell 无 handler——选择器只选择、不校验意图）｜`p1105pkg_a_root_name_may_collide_with_an_import_name`（入口自有 `node Player` 与 `use player: Player` 并存时仍取入口的 `Game`，导入仍是导入）。另在 `ace-core` 增单测 `a_multi_component_entry_module_must_name_its_root` 与 `a_duplicated_root_name_is_refused`（**2 例**）（未指名拒 + 指名 Game 得 `__age_ev_g_taken` 与 `Hit` + 指名 Deck 无状态）。
 
