@@ -122,7 +122,7 @@ G04 2d/3d editor-projects 共 14 变体；证据见 §9。
 
 - [x] **T-01｜work｜冻结输入和验收行（AC-01）**。核 §5 依赖、§6 命名入口和原分母，记录实际消费版本与运行方式。[✅ 2026-12-02：age-examples `ae5a3682` 的 G01–G04 14 静态变体、scene/closure 哈希与 `autographics-authoring --a2r-modules/--a2r-load` 入口见 §9；动态/Showcase/cap 行定位到 T-02 剩余面]
 - [▶] **T-02｜work｜接通正式入口（AC-02）**。在 §2 所列项目复用现有宿主、资源与执行链，必要的共享改动归实际 provider，保独立预期和错误语义。[2026-12-02：静态 Gallery A2R 宿主已交；33 个动态变体全部以 A2R Play 实跑；余逐变体 626 oracle 重放、Showcase、四 cap（D-1103-05/02/03）]
-- [▶] **T-03｜work｜跑实际行为与负控（AC-02）**。执行 §6 原入口和适用固定组，冻结目标、产物、原行为、失败与恢复证据。[2026-12-02：14/14 静态变体 A2R/AV 运行 exit 0，13/14 窗口 PNG 相等、14/14 two/three 捕获相等；stale/tampered/missing/wrong-product 负控见 §9；动态 33/33 变体 A2R Play 实跑；G05–G11 共 29/33 变体完成逐条重放（G10 余 fourclips/callback D-1103-06）；G12 四变体 walk/核心音频通过但完整 receipt oracle 待补；Showcase/cap 未运行]
+- [▶] **T-03｜work｜跑实际行为与负控（AC-02）**。执行 §6 原入口和适用固定组，冻结目标、产物、原行为、失败与恢复证据。[2026-12-02：14/14 静态变体 A2R/AV 运行 exit 0，13/14 窗口 PNG 相等、14/14 two/three 捕获相等；stale/tampered/missing/wrong-product 负控见 §9；动态 33/33 变体 A2R Play 实跑；G05–G11 共 29/33 变体完成逐条重放（G10 余 fourclips/callback D-1103-06）；G12 四变体 walk/核心音频通过，原始 audio2d receipt 因缺 checked frame contract 阻塞（D-1103-08），hud 12 条未逐条移植；Showcase/cap 未运行]
 - [▶] **T-04｜review｜独立复审（AC-03）**。逐行核原分母、身份、运行路径与负控，发现问题复验后再签。[2026-12-02：阶段复审 pass（静态相位）；fresh 子代理因账户配额未完成，记录同会话分阶段复核限制；完整 AC-03 待 T-02/T-03 剩余面]
 - [ ] **T-05｜merge｜正式交付（AC-04）**。合入、沉淀、发布具名收据，归档及清理。[2026-12-02：仅相位落主，未归档]
 
@@ -439,6 +439,17 @@ code_commit: auto-lang `6640d0b9a5`（a2x-rust）/ auto-ui `3d64e249`（driver+t
   `g12-a2r-fixed.log` SHA256 `cea21d05…`/`9c73563c…`/`81139b43…`。
 - **D-1103-05 余量**：29/33（G05–G11 完成）；G12 四变体已完成 walk/核心音频，余完整
   receipt oracle；G10 D-1103-06 仍 OPEN。
+
+2026-12-02 stage: work | plan_id: PLAN-1103 | plan_revision: r2 | outcome: blocked（G12 原始 audio2d receipt） |
+code_commit: auto-lang 本记录 | task_ids: T-03。
+
+- **G12 audio 全量移植尝试**：原始 `g12-services/audio` 链是 `autographics.audio2d/1`
+  scene/7；把 raw source 注入 A2R 时 Play 拒绝：
+  `AC playback has no checked frame contract for autographics.audio2d/1`。33 变体矩阵里的
+  audio 产品实际是 `audio-node` hud2d 迁移链（scene/8），其 cue packet/PCM 核心已通过，
+  但不能替代原 8 条 receipt oracle。登记 **D-1103-08**。
+- **G12 hud**：12 条 oracle 依赖 g12b 的大型故障/夹具 battery，尚未逐条移植；当前仅 walk
+  通过。G12 四变体不计入完成，D-1103-05 维持 29/33。
 
 2026-12-02 stage: review | review_scope: phase（静态 Gallery） | reviewer_identity: 同会话分阶段复核
 （fresh 子代理启动后因账户 5 小时配额中断，未产出判定，如实记录为独立性与配额限制） |

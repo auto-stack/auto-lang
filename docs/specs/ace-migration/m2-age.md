@@ -505,9 +505,11 @@ D-1103-07 关闭。
 
 **G12 audio/hud（核心通过，2026-12-02）**：audio main/main-alt 与 hud main/alt 在 A2R Play
 启动渲染；预算修复后 audio cue packet/PCM（含 alt gain 0.5）与 hud walk 通过（2/2，37.18s）。
-完整 8 audio + 12 hud receipt oracle 尚未逐条移植，仍归 D-1103-05。
+完整 8 audio + 12 hud receipt oracle 尚未逐条移植。原始 audio2d scene/7 在 A2R 无 checked
+frame contract（`AC playback has no checked frame contract for autographics.audio2d/1`，
+D-1103-08）；audio-node hud2d 链的核心 cue/PCM 已验证，但不能替代原 8 条。
 
 **具名未交**：混合 Showcase、MAP/ASSET/PBR/CLIP；33 个动态变体的逐变体原 626 条 receipt oracle
 已完成 29/33（G05–G11；G10 余 D-1103-06 的 fourclips/callback）；G12 四变体 walk/核心
-音频通过，完整 receipt oracle 待补。`D-1103-01/02/03/05/06` 保持 OPEN，本条目不是完整
-动态 Gallery 交付。
+音频通过，原始 audio2d receipt 因 D-1103-08 阻塞、hud 12 条未移植。
+`D-1103-01/02/03/05/06/08` 保持 OPEN，本条目不是完整动态 Gallery 交付。
