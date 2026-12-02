@@ -1,4 +1,6 @@
 //! Local APE package storage and the editor.syntax/v1 contract.
+#[cfg(feature = "av")]
+pub mod av;
 pub mod store;
 pub use store::{Catalog, Command, Package, PackageStore, Payload};
 
@@ -25,6 +27,8 @@ pub enum Error {
     Resource(String),
     #[error("ape.budget: {0}")]
     Budget(&'static str),
+    #[error("ape.code: {0}")]
+    Code(String),
     #[error("ape.result: invalid token sequence")]
     Result,
     #[error("ape.conflict: {0}")]
@@ -131,6 +135,45 @@ impl Rules {
         }
         validate_tokens(text, &tokens)?;
         Ok(tokens)
+    }
+}
+
+/// An admitted implementation owned by the syntax worker.
+pub struct Provider(ProviderImpl);
+
+enum ProviderImpl {
+    Resource(Rules),
+    #[cfg(feature = "av")]
+    Code(av::CodeProvider),
+}
+
+impl Provider {
+    pub fn prepare(payload: Payload, bytes: &[u8]) -> Result<Self, Error> {
+        let provider = match payload {
+            Payload::Resource => ProviderImpl::Resource(Rules::parse(bytes)?),
+            #[cfg(feature = "av")]
+            Payload::Source => {
+                ProviderImpl::Code(av::CodeProvider::load(&av::compile_abc(bytes)?)?)
+            }
+            #[cfg(feature = "av")]
+            Payload::Abc => ProviderImpl::Code(av::CodeProvider::load(bytes)?),
+            #[cfg(not(feature = "av"))]
+            Payload::Source | Payload::Abc => {
+                return Err(Error::Compatibility("AV provider not enabled".into()));
+            }
+        };
+        Ok(Self(provider))
+    }
+
+    pub fn highlight(&self, text: &str) -> Result<Vec<Token>, Error> {
+        if text.len() > MAX_DOCUMENT_BYTES {
+            return Err(Error::Budget("document bytes"));
+        }
+        match &self.0 {
+            ProviderImpl::Resource(rules) => rules.highlight(text),
+            #[cfg(feature = "av")]
+            ProviderImpl::Code(code) => code.highlight(text),
+        }
     }
 }
 

@@ -1,4 +1,4 @@
-use crate::{Error, Rules, SYNTAX_POINT};
+use crate::{Error, Provider, Rules, SYNTAX_POINT};
 use auto_atom::AtomParser;
 use auto_val::AtomSource;
 use serde::{Deserialize, Serialize};
@@ -334,14 +334,7 @@ fn decode_declaration(bytes: &[u8]) -> Result<auto_val::Value, Error> {
 }
 
 fn admit_candidate(payload: Payload, bytes: &[u8]) -> Result<(), Error> {
-    match payload {
-        Payload::Resource => {
-            Rules::parse(bytes)?.highlight("é = true")?;
-        }
-        Payload::Source | Payload::Abc => {
-            return Err(Error::Compatibility("code provider unavailable".into()));
-        }
-    }
+    Provider::prepare(payload, bytes)?.highlight("é = true\n")?;
     Ok(())
 }
 

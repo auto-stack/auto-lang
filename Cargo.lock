@@ -599,6 +599,10 @@ version = "0.1.0"
 name = "auto-ape"
 version = "0.1.0"
 dependencies = [
+ "ace-av-core",
+ "ace-core",
+ "ace-lowering",
+ "ace-source-query",
  "auto-atom",
  "auto-val",
  "serde",

@@ -12,6 +12,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 Path::new(output),
             )?;
         }
+        #[cfg(feature = "av")]
+        [action, source, output] if action == "compile" => {
+            use std::io::Read;
+            let mut bytes = Vec::new();
+            std::fs::File::open(source)?
+                .take(32769)
+                .read_to_end(&mut bytes)?;
+            let abc = auto_ape::av::compile_abc(&bytes)?;
+            std::fs::write(output, abc)?;
+        }
         [action, root] if action == "status" => {
             let store = PackageStore::new(root);
             println!("{}", serde_json::to_string_pretty(&store.catalog()?)?);
@@ -34,7 +44,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn usage() -> Error {
-    Error::other("usage: auto-ape pack DECLARATION PAYLOAD OUTPUT | status ROOT | install/update ROOT PACKAGE | rollback/uninstall ROOT ID")
+    Error::other("usage: auto-ape pack DECLARATION PAYLOAD OUTPUT | compile SOURCE OUTPUT (AV build) | status ROOT | install/update ROOT PACKAGE | rollback/uninstall ROOT ID")
 }
 
 fn main() -> std::process::ExitCode {

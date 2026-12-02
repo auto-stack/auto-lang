@@ -312,7 +312,20 @@ pub fn execute_entry_text(
             end: scalars,
         }));
     }
-    let (outcome, trace) = execute_module_impl(module, limits, cancel, &args, arena, true);
+    let (mut outcome, trace) = execute_module_impl(module, limits, cancel, &args, arena, true);
+    if module.module().capabilities.iter()
+        .any(|cap| cap == crate::contract::TEXT_I32_LIST_ENTRY_CAPABILITY)
+    {
+        if let ExecOutcome::Success { value, .. } = &mut outcome {
+            let Value::List(list) = value else {
+                return (ExecOutcome::Infra("expected text entry integer list".into()), trace);
+            };
+            // The verified i32 elements contain no arena values. Move the
+            // result out of the guest arena before checking its live ledger.
+            let elems = list.rc.borrow().elems.clone();
+            *value = Value::List(crate::contract::ListHandle::detached(elems));
+        }
+    }
     // 实参里持有 `StrViewSrc::Share(StrHandle)`（视图的**共享缓冲**引用）：
     // 先释放实参，再核对 arena 收支——这样"归零"校验的是**执行本身**是否泄漏。
     drop(args);

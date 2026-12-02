@@ -46,6 +46,12 @@ fn rejects_bad_update_without_publishing() {
     let bytes = store.read_payload(package).unwrap();
 
     let mut manifest = fs::read_to_string(second.join("plugin.atom")).unwrap();
+    let escaped = manifest.replacen('{', "{ resource: \"../escape\",", 1);
+    fs::write(second.join("plugin.atom"), escaped).unwrap();
+    assert!(matches!(
+        store.apply(1, Command::Update(&second)),
+        Err(crate::Error::Manifest(_))
+    ));
     manifest = manifest.replace("editor.syntax/v1", "editor.syntax/v9");
     fs::write(second.join("plugin.atom"), &manifest).unwrap();
     assert!(matches!(
@@ -132,6 +138,14 @@ fn literal_rules_and_tokens_have_hard_boundaries() {
         .unwrap()
     };
     let full = Rules::parse(&rules(MAX_RULES)).unwrap();
+    let mut byte_edge = rules(1);
+    byte_edge.resize(Rules::MAX_BYTES, b' ');
+    assert!(Rules::parse(&byte_edge).is_ok());
+    byte_edge.push(b' ');
+    assert!(matches!(
+        Rules::parse(&byte_edge),
+        Err(crate::Error::Budget("rule bytes"))
+    ));
     assert!(matches!(
         Rules::parse(&rules(MAX_RULES + 1)),
         Err(crate::Error::Budget("rules"))
