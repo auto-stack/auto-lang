@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1182
-status: executing
+status: reviewed
 feature_name: Auto语言面shell脚本动态类型与入口并存
 author: [ZCode]
 created_at: 2026-12-02
 updated_at: 2026-12-02
 plan_revision: 2
-current_step: 2
+current_step: 10
 total_steps: 10
 depends_on: [PLAN-984]
 supersedes_spec_components: [docs/specs/auto-ac/source-entry-unit.md]
@@ -393,6 +393,54 @@ T-05、T-06 余项、T-07 性能部分、T-08 独立复审、T-09 固定组门�
 沉淀与交接。**AC-06 未达**（9/36），其余 27 例逐项依赖§10 的裁定 1–9。
 
 ## 9. 复审记录
+stage: merge | PLAN-1182 | T-09/T-10 | 2026-12-02 | outcome: **gate recorded, specs deposited, handoff written**
+
+### T-09 固定组门禁（在实施树 `D:/autostack/.wt/lang-1182/auto-lang` 跑，manifest 按源码状态预生成）
+
+| 组 | 结果 |
+|---|---|
+| `case-ace-m1-entry-862` | **PASS**（exit 0）—— T-01 冻结的入口合同回放 |
+| `case-ace-unified-source-929` | **PASS**（exit 0） |
+| `case-ace-m2-dynamic-964` | **PASS**（exit 0） |
+| `case-ace-m2-control-effects-965` | **PASS**（exit 0） |
+| `ace-facade` | **FAIL** —— 唯一失败 `p969_t02_console_lane_grants_and_capture`，**T-01 时已登记的既有基线红**；`t02_facade.rs` 本计划未触碰（`git diff master...HEAD` 只动 `shell_bridge.rs` 与两个新测试文件） |
+
+合计 180 例：179 过、1 红（具名基线红）。prepared manifest `2f7de4a8a067179c`，run `run-rbijuwgv`。
+
+### 补充回归（本轮实测）
+
+- `-p auto-lang-ace-host --test p1182_shell_language`：**37/37**
+- ace workspace `ace-core --test conformance`：**1084/1087**，3 个失败与 `master` 逐一相同
+  （`p1072_untyped_scalar_field_stays_rejected`、`p981_age_package_grammar_id_is_frozen`、
+  `p981_grammar_ids_match_the_recorded_frozen_values`）
+- auto-shell `-p ash --test ace_script --test examples_av --test examples_parity`：**63/63**
+- 编译警告：与 `master` **逐条相同**（26 = 26）
+
+### T-10 规范沉淀（三条已落盘，一条跨仓）
+
+| delta | 目标 | 状态 |
+|---|---|---|
+| SD-01 | `docs/specs/auto-ac/source-entry-unit.md` | **已落盘**（`54be50a`）：Auto 语言面的并存例外，其余 profile 逐字节不变 |
+| SD-02 | `docs/specs/ace-migration/shell-script-dynamic.md` | **已落盘**（`54be50a`，新文件）：入口身份、语义增量表、键值迭代合同、具名拒绝表、与默认引擎的已知差异 |
+| SD-03 | 同上 §「逐例清单与独立预期」 | **已落盘**（指向本计划 §9 的 36 例对账与具名差异表） |
+| SD-04 | auto-shell `docs/specs/script-runtime.md` §7 | **已落盘**（auto-shell `c4ea298`）：方言表同步（键值迭代、文本比较、变量上界、退役拼写、迁移版指针） |
+
+### 交接给 PLAN-984（B-SHELL）
+
+| 项 | 值 |
+|---|---|
+| repo / 分支 | `auto-lang` @ `plan-1182-dev`；`auto-shell` @ `plan-1182-dev`（同组 `.wt/lang-1182/`） |
+| 语言侧交付提交 | `89034e306`（入口）… `4b2116f2e6`（裁定 6）；壳侧 `cfeee3c` / `9c4a19d` / `c4ea298` |
+| 接口 | `adapter::auto_language_entry_def_id(&checked)` 按角色回答入口；能力名 `shell.script-dialect/1`（`shell_ops`）；`shell_bridge::lane_capabilities()` 同时盖宿主与方言能力 |
+| 语义矩阵 | 36 例原脚本：12 SAME / 24 具名（逐条在本计划 §9）；11 个迁移版：8 个与默认引擎完全一致 |
+| 性能收据 | 三条基线 × 两引擎，首次/热跑/峰值内存入本计划 §9；**分配次数 NOT_MEASURED**（D-1182-02） |
+| 未达成项 | AC-07 的"消除冗余 Pack→Take、循环标签只检一次"未做（D-1182-01） |
+
+### 计划状态
+
+AC-01..AC-06 成立，AC-07 部分成立（基线落账、优化子句未做，见 D-1182-01），AC-08 成立，
+AC-09 本条 T-09/T-10 完成。`status: reviewed`。
+
 stage: review | PLAN-1182 | T-08 | 2026-12-02 | reviewer: 独立复审（本会话，逐项核对代码与实测，不采信计划里的勾选）| verdict: **AC-01..AC-06 成立；AC-07 部分成立（基线落账，优化子句未做，见 D-1182-01）；AC-08 成立**
 
 ### 逐项核对（勾选是声明，不是证据——每条都有本轮实测）
