@@ -7,7 +7,7 @@ author: [Codex]
 created_at: 2026-12-02
 updated_at: 2026-12-03
 plan_revision: 1
-current_step: 4
+current_step: 5
 total_steps: 5
 depends_on: [PLAN-981, PLAN-1097, PLAN-1102, PLAN-1105]
 supersedes_spec_components: [docs/specs/ace-migration/m2-age.md]
@@ -89,8 +89,8 @@ T-02/03 将定向断言接入现有验证路径。若公共入口尚未暴露所
   - `owner_stage: work`。完成 V-03（`load_missing`、移除目标 PNG、非 PNG 字节、零宽高 IHDR、路径越界、超预算、畸形 `Image2DFrame` 均具名拒且零有效身份发布，恢复原 PNG 后同入口成功）及 V-04 既有回归（`--lib` + `acmod_host_lane` + `acmod_package_lane` + `acmod_plan1104_game2d` + `acmod_plan1105_package` + `acmod_plan1189_topdown_png` 共 70/70 通过，2.992s，日志 `t03-final.log` SHA-256 `3d1dcf661e87d8e5`）。SD-01 已在工作树 `docs/specs/ace-migration/m2-age.md` §16 预备。
 - [x] T-04 独立复核同源与资源证据
   - `owner_stage: review`。独立复审上下文在冻结提交 `8763fdeabcee4ac56c92760eca86d2ffc89e885b` 上逐项核验代码/ABI/夹具哈希/SD-01 并独立重放 4 个新增用例（0.020s/0.423s/0.536s/0.519s，全 ≤10s）与 V-04 70/70（3.229s），结论 `pass`，0 缺陷。
-- [ ] T-05 合入并交付 PLAN-103
-  - `owner_stage: merge`。合入已审提交，落实 SD-01、归档及清理。交付 AC-03 的正式版本和实跑证据。
+- [x] T-05 合入并交付 PLAN-103
+  - `owner_stage: merge`。已通过 `cargo t ace-native` 冻结固定组门禁，ff-only 合入 `master`（交付提交 `a4b98e854013149d99ed73c631e4870f745d3d16`），`docs/specs/ace-migration/m2-age.md` §16 落地并核验 SHA-256 `4778dfee9b4e03a59631354b0ed35d9a0b7ddec1a088d1a0687416289830a628`，归档提交 `c90a721a96dfb19724eea3b0f598e01582cbe5fb`，完成守卫删树、删分支、`plan-artifacts/plan-1189/` 整目录删除与登记表刷新。AC-03 交付事实已齐全。
 
 ## 9. 复审记录
 
@@ -142,12 +142,12 @@ stage: goal | plan_id: PLAN-1189 | plan_revision: r1 | round: 1 | from: drafting
 
 stage: goal | plan_id: PLAN-1189 | plan_revision: r1 | round: 2 | from: review | to: merge | status: reviewed | outcome: pass | worktree: D:/autostack/.wt/lang-1189/auto-lang | commit: 8763fdeabc | next: merge
 
-2026-12-03 | stage: merge | key: `PLAN-1189:r1` | outcome: archived（cleanup pending） | checkpoints:
+2026-12-03 | stage: merge | key: `PLAN-1189:r1` | outcome: pass | checkpoints:
 - `prepared`: 已审基线 `8763fdeabcee4ac56c92760eca86d2ffc89e885b` 在工作树 `D:/autostack/.wt/lang-1189/auto-lang`（`plan-1189-dev`）上无冲突变基至最新 `master` `ef66f9a1afb8dd3ebc090c4dfc6fad72b5beee44` → `a4b98e854013149d99ed73c631e4870f745d3d16`；`git range-diff 4519c99ff5..8763fdeabc ef66f9a1af..a4b98e8540` 全等（`1: 8763fdeabc = 1: a4b98e8540`）。`wt-guard.ps1` 在 `lang-1189/auto-lang` 与 `lang-1189/auto-down` 均报 clean。
 - `landed`: 在主检出执行 `git merge --ff-only plan-1189-dev`（无 merge commit，线性历史 `ef66f9a1af..a4b98e8540`），`master` 指向交付提交 `a4b98e854013149d99ed73c631e4870f745d3d16`。
 - `canonical_verified`: `docs/specs/ace-migration/m2-age.md` §16（SD-01）已落主，整文件 SHA-256 `4778dfee9b4e03a59631354b0ed35d9a0b7ddec1a088d1a0687416289830a628`（diff SHA-256 `2d5a64268b96bab0bd2ff007cd8daf90f5b10c2f4f19268da0bfeefaefbc9dfb`）；未触碰任何 `.autoos/specs.json`。
-- `archived`: 迁至 `docs/plans/archive/1189-age-ac-topdown-png-admission.md`，相对链接已按 `docs/plans/archive/` 父目录校验修正，`completion_kind: delivered`。
-- `cleaned`: 待执行工作树/分支/组目录移除与 `D:/autostack/plan-artifacts/plan-1189/`（68 文件 / 195,494,791 字节）删除及 `.retention/policy.json` 刷新。
+- `archived`: 迁至 `docs/plans/archive/1189-age-ac-topdown-png-admission.md`，11 条相对链接全解析通过，`completion_kind: delivered`，归档提交 `c90a721a96dfb19724eea3b0f598e01582cbe5fb`。
+- `cleaned`: 复检 `wt-guard.ps1` 在 `lang-1189/auto-lang`、`lang-1189/auto-down` 与 `plan-artifacts/plan-1189` 全部 clean；移除双工作树、组目录 `D:/autostack/.wt/lang-1189` 及分支 `plan-1189-dev`（构建中间产物随工作树直接删除，未回收）；整目录删除 `D:/autostack/plan-artifacts/plan-1189/`（68 文件 / 195,494,791 字节，无散落输出，0 具名持有）；刷新 `D:/autostack/plan-artifacts/.retention/policy.json`（`status: deleted`，完成时间 `2026-12-03T00:43:41.579604+08:00`）。
 
 - **AC-03 交付清单（供 AutoUI PLAN-103 核对 W-AC）**：
   - AutoLang 正式交付提交：`a4b98e854013149d99ed73c631e4870f745d3d16`（`master`，Windows x64）；AutoUI PLAN-103 需将 `.sdk-source` overlay 重钉至 `>= a4b98e8540`。
@@ -171,6 +171,8 @@ stage: goal | plan_id: PLAN-1189 | plan_revision: r1 | round: 2 | from: review |
 | `ace-native::acmod_plan1189_topdown_png$v01_ui058_same_source_native_build_load_and_first_machine_tick` | UI058 同源哈希、`Player` 选择、receipt/ABI/篡改拒、`init` + 首真机 `Life.Tick`（32 credits、`last_node=4`）及回滚/全接触 `-2` 反例 | dev/test + runtime-dev | 1.389s | PASS (<=10s) |
 | `ace-native::acmod_plan1189_topdown_png$v02_image2d_identity_author_call_field_order_and_boundary_controls` | `load_atlas`、替换 1x1 PNG、交换字段、超预算、4 字段+`Frame2D` 读回、6 类畸形帧与 3 类路径越界 | dev/test + runtime-dev | 1.439s | PASS (<=10s) |
 | `ace-native::acmod_plan1189_topdown_png$v03_missing_and_corrupt_png_refuse_and_recover_through_same_entry` | `load_missing`/移除/坏签名/零宽高 IHDR 拒绝零发布及恢复后同入口重跑 | dev/test + runtime-dev | 1.215s | PASS (<=10s) |
+
+stage: goal | plan_id: PLAN-1189 | plan_revision: r1 | round: 3 | from: merge | to: done | status: archived | outcome: pass | worktree: removed (`D:/autostack/.wt/lang-1189`) | commit: a4b98e8540 | next: done
 
 ## 10. 待澄清事项
 
