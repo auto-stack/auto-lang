@@ -3980,7 +3980,10 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 Ok(RExpr::UnitExpr)
             }
             hir::ExprKind::ListSet { list, index, value } => {
-                let l = self.place_ref(list, true, out)?;
+                // PLAN-1103: a nested index-place (`m[i][j] = v`) must take
+                // the checked EXCLUSIVE element view; a shared borrow view
+                // made the inner list immutable.
+                let l = self.place_mut_chain(list, out)?;
                 let i = self.expr(index, out)?;
                 let v = self.owned_or_plain_child(value, out)?;
                 out.push(RStmt::EvalExpr {
