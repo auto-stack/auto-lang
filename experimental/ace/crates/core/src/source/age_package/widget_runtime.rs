@@ -9,13 +9,14 @@ use super::{
 };
 use crate::atom_text::{Diagnostic, Span};
 use crate::source::age_component::{
-    handler_check_fn, instance_stmts, local_name, model_type, outbound, rename_expr, watch_check_fn, widget_model_field,
-    ComponentEntryValue, ComponentHandler, ComponentMemberRow, ComponentNode, ComponentScenario, ComponentStmt,
-    ComponentViewElement, ComponentViewItem, FieldBinding,
+    handler_check_fn, instance_stmts, local_name, model_type, outbound, rename_expr, watch_check_fn,
+    widget_model_field, ComponentEntryValue, ComponentHandler, ComponentMemberRow, ComponentNode,
+    ComponentScenario, ComponentStmt, ComponentViewElement, ComponentViewItem, FieldBinding,
+    STORE_CALL_MARKER,
 };
 use crate::source::ast::{
-    Block, Expr, ExprKind, FieldDecl, FnItem, Ident, Item, NamedCtorField, Param, ParamMode,
-    Receiver, Stmt, TypeAnn, TypeItem, TypeRef, TypeWord,
+    Arg, AssignTarget, Block, Expr, ExprKind, FieldDecl, FnItem, Ident, Item, NamedCtorField,
+    Param, ParamMode, Receiver, Stmt, TypeAnn, TypeItem, TypeRef, TypeWord,
 };
 use crate::source::packages::{PackageDiagnostic, PackageSyntax};
 
@@ -459,11 +460,44 @@ fn add_model(
     output.initialize = Some(initialize);
 
     let handler_prefix = format!("{prefix}handler_");
+    let input_names: Vec<String> = widget_input_params(node)
+        .into_iter()
+        .map(|p| p.name.name)
+        .collect();
+    // PLAN-984 B-EDIT: a child component (`index > 0`) importing a large shared
+    // Store (>24 `St_*` handlers) only needs the transitive closure of `St_*`
+    // handlers called by its own handlers — omitting dead `St_*` duplicates
+    // across sibling panels cuts MirModule size ~4x while keeping the root
+    // component's full `St_*` surface intact.
+    let child_store_keep: Option<BTreeSet<String>> = if index > 0
+        && !node.imported_stores.is_empty()
+        && node.handlers.iter().filter(|h| h.msg.starts_with("St_")).count() > 24
+    {
+        Some(reachable_child_store_handlers(node))
+    } else {
+        None
+    };
+    let mut emitted_handlers: Vec<(String, FnItem, Vec<bool>)> = Vec::new();
+    let mut thin_aliases: Vec<(String, String)> = Vec::new();
+    let mut store_targets: BTreeMap<String, (String, Vec<TypeAnn>)> = BTreeMap::new();
     for (ordinal, handler) in node.handlers.iter().enumerate() {
         if unit_callback(node, handler).is_some()
             || unit_callback_literal(node, handler).is_some()
         {
             continue;
+        }
+        if let Some(keep) = &child_store_keep {
+            if handler.msg.starts_with("St_") && !keep.contains(&handler.msg) {
+                continue;
+            }
+        }
+        // PLAN-984 B-EDIT: pure 1-line thin delegation `.Foo(a) -> { store.Bar(a) }`
+        // aliases directly to `St_Bar`'s emitted transition function (zero duplicate MIR).
+        if let Some(target_msg) = thin_store_delegation(handler) {
+            if node.handlers.iter().any(|h| h.msg == target_msg && h.params.len() == handler.params.len()) {
+                thin_aliases.push((handler.msg.clone(), target_msg.to_string()));
+                continue;
+            }
         }
         let unsupported = |stage: &str| {
             vec![text_diag(
@@ -484,12 +518,21 @@ fn add_model(
         else {
             return Err(unsupported("check function"));
         };
+        let str_owned_fields: Vec<bool> = function
+            .body
+            .stmts
+            .iter()
+            .take(node.fields.len())
+            .map(|stmt| match stmt {
+                Stmt::Let { ann: Some(ty), .. } => ty.kind == TypeRef::Builtin(TypeWord::StrOwned),
+                _ => false,
+            })
+            .collect();
         let Some(mut function) = model_transition(node, &model_param, model, &queues, function) else {
             return Err(unsupported("model transition"));
         };
         // PLAN-110：通道调用 → 出站 tape（消息名 = 通道参数名，实参按 str 文本化）。
         if !handler.channel_calls.is_empty() {
-            use crate::source::ast::Stmt;
             // 作者形参名 → 过渡函数的卫生形参名（`{prefix}{node}_{ordinal}_{i}`）。
             let param_subs: Vec<(String, String)> = handler
                 .params
@@ -514,11 +557,61 @@ fn add_model(
                 function.body.stmts.insert(at + offset, stmt);
             }
         }
+        let payload_tys: Vec<TypeAnn> = function
+            .params
+            .iter()
+            .skip(input_names.len() + 1)
+            .map(|p| p.ty.clone())
+            .collect();
+        store_targets.insert(
+            handler.msg.clone(),
+            (function.name.name.clone(), payload_tys),
+        );
+        emitted_handlers.push((handler.msg.clone(), function, str_owned_fields));
+    }
+    // PLAN-984 B-EDIT: resolve multi-hop thin alias chains (e.g.
+    // `ActQuit -> St_ActQuit -> St_CloseRequest`) transitively and populate
+    // `store_targets` BEFORE expanding `__age_store_call_*` markers so both
+    // external dispatches and internal store self-calls reach the real fn.
+    let alias_map: BTreeMap<String, String> = thin_aliases.iter().cloned().collect();
+    let mut resolved_aliases: Vec<(String, String)> = Vec::with_capacity(thin_aliases.len());
+    for (msg, target_msg) in thin_aliases {
+        let mut cur = target_msg.as_str();
+        for _ in 0..16 {
+            if let Some(next) = alias_map.get(cur) {
+                cur = next.as_str();
+            } else {
+                break;
+            }
+        }
+        if let Some((target_fn, payload_tys)) = store_targets.get(cur).cloned() {
+            store_targets.insert(msg.clone(), (target_fn.clone(), payload_tys));
+            resolved_aliases.push((msg, target_fn));
+        }
+    }
+    for (msg, mut function, str_owned_fields) in emitted_handlers {
+        let mut seq = 0usize;
+        expand_store_call_markers(
+            &mut function.body.stmts,
+            node,
+            model,
+            &queues,
+            &input_names,
+            &str_owned_fields,
+            &store_targets,
+            &mut seq,
+        );
         output.handlers.push(AgeWidgetRuntimeHandler {
-            message: handler.msg.clone(),
+            message: msg,
             function: function.name.name.clone(),
         });
         items.push(Item::Fn(function));
+    }
+    for (msg, target_fn) in resolved_aliases {
+        output.handlers.push(AgeWidgetRuntimeHandler {
+            message: msg,
+            function: target_fn,
+        });
     }
     for (ordinal, row) in node.members.iter().enumerate().filter(|(_, row)| row.watch_body.is_some()) {
         let (sources, immediate) = watch_sources(node, row)?;
@@ -815,6 +908,226 @@ pub(super) fn return_model(node: &ComponentNode, model: &Ident, instance: usize,
             },
         },
     }
+}
+
+fn collect_store_call_targets(stmts: &[ComponentStmt], out: &mut BTreeSet<String>) {
+    for stmt in stmts {
+        match stmt {
+            ComponentStmt::Effect { value, .. } | ComponentStmt::Call { call: value, .. } => {
+                if let ExprKind::Call { callee, .. } = &value.kind {
+                    if let Some(target) = callee.name.strip_prefix(STORE_CALL_MARKER) {
+                        out.insert(target.to_string());
+                    }
+                }
+            }
+            ComponentStmt::If { then, els, .. } => {
+                collect_store_call_targets(then, out);
+                if let Some(els) = els {
+                    collect_store_call_targets(els, out);
+                }
+            }
+            ComponentStmt::While { body, .. } | ComponentStmt::For { body, .. } => {
+                collect_store_call_targets(body, out);
+            }
+            ComponentStmt::Try { body, catch, .. } => {
+                collect_store_call_targets(body, out);
+                collect_store_call_targets(catch, out);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn reachable_child_store_handlers(node: &ComponentNode) -> BTreeSet<String> {
+    let mut keep = BTreeSet::new();
+    for handler in &node.handlers {
+        if !handler.msg.starts_with("St_") {
+            collect_store_call_targets(&handler.stmts, &mut keep);
+        }
+    }
+    loop {
+        let before = keep.len();
+        let current: Vec<String> = keep.iter().cloned().collect();
+        for msg in current {
+            if let Some(handler) = node.handlers.iter().find(|h| h.msg == msg) {
+                collect_store_call_targets(&handler.stmts, &mut keep);
+            }
+        }
+        if keep.len() == before {
+            break;
+        }
+    }
+    keep
+}
+
+fn thin_store_delegation(handler: &ComponentHandler) -> Option<&str> {
+    if !handler.channel_calls.is_empty() || handler.stmts.len() != 1 {
+        return None;
+    }
+    let ComponentStmt::Effect { value, .. } = &handler.stmts[0] else {
+        return None;
+    };
+    let ExprKind::Call { callee, args } = &value.kind else {
+        return None;
+    };
+    let target = callee.name.strip_prefix(STORE_CALL_MARKER)?;
+    if args.len() != handler.params.len() {
+        return None;
+    }
+    for (arg, (param, _)) in args.iter().zip(&handler.params) {
+        match arg {
+            Arg::Pos(Expr { kind: ExprKind::Var(v), .. }) if v.name == *param => {}
+            _ => return None,
+        }
+    }
+    Some(target)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn expand_store_call_markers(
+    stmts: &mut Vec<Stmt>,
+    node: &ComponentNode,
+    model: &Ident,
+    queues: &[&str],
+    input_names: &[String],
+    str_owned_fields: &[bool],
+    targets: &BTreeMap<String, (String, Vec<TypeAnn>)>,
+    seq: &mut usize,
+) {
+    let mut out = Vec::with_capacity(stmts.len());
+    for mut stmt in stmts.drain(..) {
+        match &mut stmt {
+            Stmt::If { then, els, .. } => {
+                expand_store_call_markers(&mut then.stmts, node, model, queues, input_names, str_owned_fields, targets, seq);
+                if let Some(els) = els {
+                    expand_store_call_markers(&mut els.stmts, node, model, queues, input_names, str_owned_fields, targets, seq);
+                }
+            }
+            Stmt::While { body, .. } | Stmt::Loop { body, .. } | Stmt::ForIn { body, .. } => {
+                expand_store_call_markers(&mut body.stmts, node, model, queues, input_names, str_owned_fields, targets, seq);
+            }
+            Stmt::Try { body, finally, .. } => {
+                expand_store_call_markers(&mut body.stmts, node, model, queues, input_names, str_owned_fields, targets, seq);
+                if let Some(finally) = finally {
+                    expand_store_call_markers(&mut finally.stmts, node, model, queues, input_names, str_owned_fields, targets, seq);
+                }
+            }
+            _ => {}
+        }
+        let replacement = if let Stmt::ExprStmt { value, span } = &stmt {
+            if let ExprKind::Call { callee, args } = &value.kind {
+                callee
+                    .name
+                    .strip_prefix(STORE_CALL_MARKER)
+                    .and_then(|target_msg| targets.get(target_msg))
+                    .map(|(target_fn, param_tys)| (target_fn.clone(), param_tys.clone(), args.clone(), *span))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        let Some((target_fn, param_tys, args, span)) = replacement else {
+            out.push(stmt);
+            continue;
+        };
+        let call_id = *seq;
+        *seq += 1;
+        // 1) Evaluate call args into typed locals BEFORE moving model fields into Model { ... }.
+        let mut arg_locals = Vec::with_capacity(args.len());
+        for (ai, arg) in args.into_iter().enumerate() {
+            let expr = match arg {
+                Arg::Pos(e) | Arg::MovePos(e) | Arg::Named { value: e, .. } => e,
+            };
+            let local_ident = ident(format!("__age_sc_a_{call_id}_{ai}"), span);
+            out.push(Stmt::Let {
+                kw: span,
+                name: local_ident.clone(),
+                ann: param_tys.get(ai).cloned(),
+                mutable: false,
+                value: expr,
+                span,
+            });
+            arg_locals.push(local_ident);
+        }
+        // 2) Pack current field locals + queues into Model { ... } and call target transition fn.
+        let mut fields: Vec<NamedCtorField> = node
+            .fields
+            .iter()
+            .map(|field| NamedCtorField {
+                name: ident(&field.name, field.span),
+                value: variable(&ident(local_name(0, &field.name), field.span)),
+                span: field.span,
+            })
+            .collect();
+        for &queue in queues {
+            let q = ident(queue, span);
+            fields.push(NamedCtorField {
+                value: variable(&q),
+                name: q,
+                span,
+            });
+        }
+        let mut call_args: Vec<Arg> = input_names
+            .iter()
+            .map(|n| Arg::Pos(variable(&ident(n, span))))
+            .collect();
+        call_args.push(Arg::Pos(Expr {
+            span,
+            kind: ExprKind::CtorNamed {
+                ty: model.clone(),
+                args: Vec::new(),
+                fields,
+            },
+        }));
+        for local in arg_locals {
+            call_args.push(Arg::Pos(variable(&local)));
+        }
+        let ret_ident = ident(format!("__age_sc_m_{call_id}"), span);
+        out.push(Stmt::Let {
+            kw: span,
+            name: ret_ident.clone(),
+            ann: None,
+            mutable: false,
+            value: Expr {
+                span,
+                kind: ExprKind::Call {
+                    callee: ident(&target_fn, span),
+                    args: call_args,
+                },
+            },
+            span,
+        });
+        // 3) Unpack updated fields + queues back into the current handler's locals.
+        for (fi, field) in node.fields.iter().enumerate() {
+            let is_str = str_owned_fields.get(fi).copied().unwrap_or(false);
+            out.push(Stmt::Assign {
+                target: AssignTarget {
+                    base: ident(local_name(0, &field.name), field.span),
+                    path: Vec::new(),
+                },
+                value: widget_model_field(&ret_ident, &field.name, field.span, field.span, is_str),
+                span,
+            });
+        }
+        for &queue in queues {
+            out.push(Stmt::Assign {
+                target: AssignTarget {
+                    base: ident(queue, span),
+                    path: Vec::new(),
+                },
+                value: Expr {
+                    span,
+                    kind: ExprKind::Field {
+                        base: Box::new(variable(&ret_ident)),
+                        name: ident(queue, span),
+                    },
+                },
+                span,
+            });
+        }
+    }
+    *stmts = out;
 }
 
 fn ident(name: impl Into<String>, span: Span) -> Ident {

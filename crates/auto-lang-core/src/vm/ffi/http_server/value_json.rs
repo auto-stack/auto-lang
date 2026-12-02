@@ -21,6 +21,20 @@ pub fn nv_to_typed_json(
         .and_then(|inner| inner.strip_suffix('>'))
         .unwrap_or(outer)
         .trim();
+    // PLAN-984 B-EDIT: AutoVM represents bools as i32(0/1) on the stack
+    // (e.g. `File.exists`, `write_text`). Serialize declared `bool` return
+    // values as JSON `true`/`false` so checked ACE `~bool` clients decode cleanly.
+    if matches!(declaration, "bool" | "Bool") {
+        if auto_val::is_bool(nv) {
+            return Some(if auto_val::decode_bool(nv) { "true" } else { "false" }.to_string());
+        }
+        if auto_val::is_i32(nv) {
+            return Some(if auto_val::decode_i32(nv) != 0 { "true" } else { "false" }.to_string());
+        }
+        if auto_val::is_i64(nv) {
+            return Some(if auto_val::decode_i64(nv) != 0 { "true" } else { "false" }.to_string());
+        }
+    }
     if !matches!(declaration, "[]str" | "List<str>") {
         return nv_to_json(vm, nv, depth);
     }
@@ -189,6 +203,28 @@ mod typed_native_list_tests {
             "[]"
         );
         vm.rc_release_task_stack(&mut empty);
+    }
+
+    #[test]
+    fn declared_bool_return_serializes_i32_vm_flag_as_json_boolean() {
+        let vm = AutoVM::new(VirtualFlash::new_with_code(vec![]), 256);
+        assert_eq!(
+            nv_to_typed_json(&vm, auto_val::encode_i32(0), Some("bool"), 0).as_deref(),
+            Some("false")
+        );
+        assert_eq!(
+            nv_to_typed_json(&vm, auto_val::encode_i32(1), Some("bool"), 0).as_deref(),
+            Some("true")
+        );
+        assert_eq!(
+            nv_to_typed_json(&vm, auto_val::encode_bool(true), Some("~bool"), 0).as_deref(),
+            Some("true")
+        );
+        // Numeric declarations stay numeric.
+        assert_eq!(
+            nv_to_typed_json(&vm, auto_val::encode_i32(1), Some("int"), 0).as_deref(),
+            Some("1")
+        );
     }
 }
 /// Plan 326 Phase 3: Serialize a handler return value (NanoValue) to a JSON string.

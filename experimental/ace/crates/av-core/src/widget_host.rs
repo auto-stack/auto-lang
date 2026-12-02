@@ -21,6 +21,7 @@ pub const MAX_CALL_BYTES: usize = 1 << 20;
 enum ParamKind {
     Text,
     I32,
+    F32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -28,6 +29,7 @@ enum ResultKind {
     Str,
     Bool,
     I32,
+    I64,
     /// Unit-returning host ops map to `MirType::I32` at MIR level (returning 0)
     /// so `av.collections/1` and `av.dynamic/1` never intern `MirType::Unit`.
     UnitAsI32,
@@ -45,6 +47,9 @@ const P_EMPTY: &[ParamKind] = &[];
 const P_TEXT: &[ParamKind] = &[ParamKind::Text];
 const P_2TEXT: &[ParamKind] = &[ParamKind::Text, ParamKind::Text];
 const P_TEXT_I32: &[ParamKind] = &[ParamKind::Text, ParamKind::I32];
+const P_TEXT_2I32: &[ParamKind] = &[ParamKind::Text, ParamKind::I32, ParamKind::I32];
+const P_TEXT_2I32_TEXT: &[ParamKind] = &[ParamKind::Text, ParamKind::I32, ParamKind::I32, ParamKind::Text];
+const P_2TEXT_F32: &[ParamKind] = &[ParamKind::Text, ParamKind::Text, ParamKind::F32];
 const P_I32: &[ParamKind] = &[ParamKind::I32];
 
 const SPECS: &[WidgetHostSpec] = &[
@@ -62,6 +67,15 @@ const SPECS: &[WidgetHostSpec] = &[
     WidgetHostSpec { symbol: "auto.widget.editor.paste.v1", category: CATEGORY_EDITOR, params: P_TEXT, result: ResultKind::Bool },
     WidgetHostSpec { symbol: "auto.widget.editor.fold-toggle.v1", category: CATEGORY_EDITOR, params: P_TEXT_I32, result: ResultKind::Bool },
     WidgetHostSpec { symbol: "auto.widget.editor.fold-hidden-count.v1", category: CATEGORY_EDITOR, params: P_TEXT, result: ResultKind::I32 },
+    WidgetHostSpec { symbol: "auto.widget.editor.edit.v1", category: CATEGORY_EDITOR, params: P_TEXT_2I32_TEXT, result: ResultKind::Bool },
+    WidgetHostSpec { symbol: "auto.widget.editor.delta.v1", category: CATEGORY_EDITOR, params: P_TEXT, result: ResultKind::Str },
+    WidgetHostSpec { symbol: "auto.widget.editor.load-file.v1", category: CATEGORY_EDITOR, params: P_2TEXT, result: ResultKind::I32 },
+    WidgetHostSpec { symbol: "auto.widget.editor.save.v1", category: CATEGORY_EDITOR, params: P_2TEXT, result: ResultKind::Bool },
+    WidgetHostSpec { symbol: "auto.widget.editor.set-cursor.v1", category: CATEGORY_EDITOR, params: P_TEXT_2I32, result: ResultKind::Bool },
+    WidgetHostSpec { symbol: "auto.widget.editor.find.v1", category: CATEGORY_EDITOR, params: P_TEXT, result: ResultKind::Bool },
+    WidgetHostSpec { symbol: "auto.widget.diff.snapshots.v1", category: CATEGORY_EDITOR, params: P_2TEXT, result: ResultKind::Str },
+    WidgetHostSpec { symbol: "auto.widget.scroll.to.v1", category: CATEGORY_HOST, params: P_2TEXT_F32, result: ResultKind::Bool },
+    WidgetHostSpec { symbol: "auto.widget.shell.add-recent.v1", category: CATEGORY_HOST, params: P_TEXT, result: ResultKind::Bool },
     // Console
     WidgetHostSpec { symbol: "auto.widget.console.log.v1", category: CATEGORY_HOST, params: P_TEXT, result: ResultKind::UnitAsI32 },
     WidgetHostSpec { symbol: "auto.widget.console.lines.v1", category: CATEGORY_HOST, params: P_EMPTY, result: ResultKind::Str },
@@ -78,6 +92,8 @@ const SPECS: &[WidgetHostSpec] = &[
     WidgetHostSpec { symbol: "auto.widget.storage.get.v1", category: CATEGORY_HOST, params: P_TEXT, result: ResultKind::Str },
     WidgetHostSpec { symbol: "auto.widget.storage.set.v1", category: CATEGORY_HOST, params: P_2TEXT, result: ResultKind::UnitAsI32 },
     WidgetHostSpec { symbol: "auto.widget.time.now-sec.v1", category: CATEGORY_HOST, params: P_EMPTY, result: ResultKind::I32 },
+    WidgetHostSpec { symbol: "auto.widget.frame.begin-ms.v1", category: CATEGORY_HOST, params: P_EMPTY, result: ResultKind::I64 },
+    WidgetHostSpec { symbol: "auto.widget.frame.present-ms.v1", category: CATEGORY_HOST, params: P_EMPTY, result: ResultKind::I64 },
 ];
 
 fn lookup_spec(symbol: &str) -> Option<&'static WidgetHostSpec> {
@@ -122,6 +138,7 @@ pub fn validate_import(module: &MirModule, h: &MirHostImport) -> Result<(), Admi
             match kind {
                 ParamKind::Text => matches!(ty, Some(MirType::Str | MirType::StrView)),
                 ParamKind::I32 => ty == Some(&MirType::I32),
+                ParamKind::F32 => ty == Some(&MirType::F32),
             }
         });
         let result_ty = module.types.get(sig.result as usize);
@@ -129,6 +146,7 @@ pub fn validate_import(module: &MirModule, h: &MirHostImport) -> Result<(), Admi
             ResultKind::Str => result_ty == Some(&MirType::Str),
             ResultKind::Bool => result_ty == Some(&MirType::Bool),
             ResultKind::I32 | ResultKind::UnitAsI32 => result_ty == Some(&MirType::I32),
+            ResultKind::I64 => result_ty == Some(&MirType::I64),
         };
         params_ok && result_ok
     });
@@ -166,6 +184,33 @@ pub trait WidgetHostProvider: Send {
     fn editor_paste(&mut self, key: &str) -> Result<bool, HostError>;
     fn editor_fold_toggle(&mut self, key: &str, line_1based: i32) -> Result<bool, HostError>;
     fn editor_fold_hidden_count(&mut self, key: &str) -> Result<i32, HostError>;
+    fn editor_edit(&mut self, _key: &str, _start: i32, _end: i32, _text: &str) -> Result<bool, HostError> {
+        Err(HostError::Io("auto.widget.editor.edit.v1: unsupported by this host provider".into()))
+    }
+    fn editor_delta(&mut self, _key: &str) -> Result<String, HostError> {
+        Err(HostError::Io("auto.widget.editor.delta.v1: unsupported by this host provider".into()))
+    }
+    fn editor_load_file(&mut self, _key: &str, _path: &str) -> Result<i32, HostError> {
+        Err(HostError::Io("auto.widget.editor.load-file.v1: unsupported by this host provider".into()))
+    }
+    fn editor_save(&mut self, _key: &str, _path: &str) -> Result<bool, HostError> {
+        Err(HostError::Io("auto.widget.editor.save.v1: unsupported by this host provider".into()))
+    }
+    fn editor_set_cursor(&mut self, _key: &str, _line: i32, _col: i32) -> Result<bool, HostError> {
+        Err(HostError::Io("auto.widget.editor.set-cursor.v1: unsupported by this host provider".into()))
+    }
+    fn editor_find(&mut self, _key: &str) -> Result<bool, HostError> {
+        Err(HostError::Io("auto.widget.editor.find.v1: unsupported by this host provider".into()))
+    }
+    fn diff_snapshots(&mut self, _key_a: &str, _key_b: &str) -> Result<String, HostError> {
+        Err(HostError::Io("auto.widget.diff.snapshots.v1: unsupported by this host provider".into()))
+    }
+    fn scroll_to(&mut self, _handle: &str, _axis: &str, _offset: f32) -> Result<bool, HostError> {
+        Err(HostError::Io("auto.widget.scroll.to.v1: unsupported by this host provider".into()))
+    }
+    fn shell_add_recent(&mut self, _path: &str) -> Result<bool, HostError> {
+        Err(HostError::Io("auto.widget.shell.add-recent.v1: unsupported by this host provider".into()))
+    }
 
     fn console_log(&mut self, line: &str) -> Result<(), HostError>;
     fn console_lines(&mut self) -> Result<String, HostError>;
@@ -187,6 +232,12 @@ pub trait WidgetHostProvider: Send {
 
     /// PLAN-1155: wall-clock seconds (`Time.now_sec()` parity).
     fn time_now_sec(&mut self) -> Result<i32, HostError>;
+    fn frame_begin_ms(&mut self) -> Result<i64, HostError> {
+        Err(HostError::Io("auto.widget.frame.begin-ms.v1: unsupported by this host provider".into()))
+    }
+    fn frame_present_ms(&mut self) -> Result<i64, HostError> {
+        Err(HostError::Io("auto.widget.frame.present-ms.v1: unsupported by this host provider".into()))
+    }
 }
 
 fn text_str<'a>(val: &'a Value, op: &str) -> Result<Cow<'a, str>, HostError> {
@@ -230,6 +281,16 @@ fn int_arg(val: &Value, op: &str) -> Result<i32, HostError> {
         Value::I32(n) => Ok(*n),
         other => Err(HostError::Io(format!(
             "{op}: expected int argument, got {}",
+            other.type_name()
+        ))),
+    }
+}
+
+fn float_arg(val: &Value, op: &str) -> Result<f32, HostError> {
+    match val {
+        Value::F32(n) => Ok(*n),
+        other => Err(HostError::Io(format!(
+            "{op}: expected float argument, got {}",
             other.type_name()
         ))),
     }
@@ -310,6 +371,58 @@ pub fn dispatch(
             let key = text_str(args.first().ok_or_else(|| HostError::Io("missing key".into()))?, symbol)?;
             guard.editor_fold_hidden_count(&key).map(Value::I32)
         }
+        "auto.widget.editor.edit.v1" => {
+            let [k, s, e, t] = args else { return Err(HostError::Io("expected (key, start, end, text)".into())); };
+            let key = text_str(k, symbol)?;
+            let start = int_arg(s, symbol)?;
+            let end = int_arg(e, symbol)?;
+            let text = text_str(t, symbol)?;
+            guard.editor_edit(&key, start, end, &text).map(Value::Bool)
+        }
+        "auto.widget.editor.delta.v1" => {
+            let key = text_str(args.first().ok_or_else(|| HostError::Io("missing key".into()))?, symbol)?;
+            guard.editor_delta(&key).map(owned_str)
+        }
+        "auto.widget.editor.load-file.v1" => {
+            let [k, p] = args else { return Err(HostError::Io("expected (key, path)".into())); };
+            let key = text_str(k, symbol)?;
+            let path = text_str(p, symbol)?;
+            guard.editor_load_file(&key, &path).map(Value::I32)
+        }
+        "auto.widget.editor.save.v1" => {
+            let [k, p] = args else { return Err(HostError::Io("expected (key, path)".into())); };
+            let key = text_str(k, symbol)?;
+            let path = text_str(p, symbol)?;
+            guard.editor_save(&key, &path).map(Value::Bool)
+        }
+        "auto.widget.editor.set-cursor.v1" => {
+            let [k, l, c] = args else { return Err(HostError::Io("expected (key, line, col)".into())); };
+            let key = text_str(k, symbol)?;
+            let line = int_arg(l, symbol)?;
+            let col = int_arg(c, symbol)?;
+            guard.editor_set_cursor(&key, line, col).map(Value::Bool)
+        }
+        "auto.widget.editor.find.v1" => {
+            let key = text_str(args.first().ok_or_else(|| HostError::Io("missing key".into()))?, symbol)?;
+            guard.editor_find(&key).map(Value::Bool)
+        }
+        "auto.widget.diff.snapshots.v1" => {
+            let [a, b] = args else { return Err(HostError::Io("expected (key_a, key_b)".into())); };
+            let ka = text_str(a, symbol)?;
+            let kb = text_str(b, symbol)?;
+            guard.diff_snapshots(&ka, &kb).map(owned_str)
+        }
+        "auto.widget.scroll.to.v1" => {
+            let [h, a, o] = args else { return Err(HostError::Io("expected (handle, axis, offset)".into())); };
+            let handle = text_str(h, symbol)?;
+            let axis = text_str(a, symbol)?;
+            let offset = float_arg(o, symbol)?;
+            guard.scroll_to(&handle, &axis, offset).map(Value::Bool)
+        }
+        "auto.widget.shell.add-recent.v1" => {
+            let path = text_str(args.first().ok_or_else(|| HostError::Io("missing path".into()))?, symbol)?;
+            guard.shell_add_recent(&path).map(Value::Bool)
+        }
         "auto.widget.console.log.v1" => {
             let line = text_str(args.first().ok_or_else(|| HostError::Io("missing line".into()))?, symbol)?;
             guard.console_log(&line)?;
@@ -369,6 +482,12 @@ pub fn dispatch(
         }
         "auto.widget.time.now-sec.v1" => {
             guard.time_now_sec().map(Value::I32)
+        }
+        "auto.widget.frame.begin-ms.v1" => {
+            guard.frame_begin_ms().map(Value::I64)
+        }
+        "auto.widget.frame.present-ms.v1" => {
+            guard.frame_present_ms().map(Value::I64)
         }
         _ => Err(HostError::Io(format!("widget.host.unknown-symbol: {symbol}"))),
     }

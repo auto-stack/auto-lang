@@ -498,11 +498,14 @@ fn compile_grafted(
                         // Other text helpers and their public call sites stay shared.
                         match helper.name.name.as_str() {
                             "__std_text_find_at" | "__std_text_find" | "__std_text_trim"
-                            | "__std_text_split" => continue,
+                            | "__std_text_split" | "__std_text_replace" | "__std_text_rep_at" => {
+                                continue
+                            }
                             "__av_text_find_at" => helper.name.name = "__std_text_find_at".into(),
                             "__av_text_find" => helper.name.name = "__std_text_find".into(),
                             "__av_text_trim" => helper.name.name = "__std_text_trim".into(),
                             "__av_text_split" => helper.name.name = "__std_text_split".into(),
+                            "__av_text_replace" => helper.name.name = "__std_text_replace".into(),
                             _ => {}
                         }
                     }
@@ -853,7 +856,10 @@ fn graft_fns() -> Vec<&'static str> {
 }
 
 pub(super) fn needs_linked_text_predicates(src: &str) -> bool {
-    src.contains(".starts_with") || src.contains(".ends_with") || src.contains(".trim(")
+    src.contains(".starts_with")
+        || src.contains(".ends_with")
+        || src.contains(".trim(")
+        || src.contains(".replace(")
 }
 
 pub(super) fn needs_text_predicates(src: &str) -> bool {
@@ -866,15 +872,19 @@ pub(super) fn graft_package_text_predicates(
     split: bool,
 ) -> Result<super::age_package::AgeModuleSource, Diagnostic> {
     let mut source = mangle_stdlib_functions(STDLIB_ASM_TEXT_AT, &graft_fns(), STDLIB_TEXT_MANGLE);
-    if split {
-        source.push_str(AV_TEXT_HELPERS);
-    }
+    // PLAN-984 B-EDIT: always attach iterative AV_TEXT_HELPERS so `.replace()`
+    // uses O(1)-stack `__av_text_replace` backed by native `__ace_text_find`
+    // (the recursive stdlib `find_at`/`rep_at` overflows AV's 1024-frame limit
+    // on 64KB EOL probes in auto-edit).
+    source.push_str(AV_TEXT_HELPERS);
     let mut helpers = super::parse_program_with(&source, SourceProfile::Auto)?;
     let flat_start = bound.source_len() + 1;
     for item in &mut helpers.items {
         if let super::ast::Item::Fn(function) = item {
             if split && function.name.name == "__av_text_split" {
                 function.name.name = format!("{STDLIB_TEXT_MANGLE}split");
+            } else if function.name.name == "__av_text_replace" {
+                function.name.name = format!("{STDLIB_TEXT_MANGLE}replace");
             }
             if function.name.name.starts_with(STDLIB_TEXT_MANGLE) {
                 super::cst::shift_fn_item(function, flat_start);
@@ -929,6 +939,46 @@ fn __av_text_split(s str, sep str) List<Str> {
     }
     out.push(s.slice(start, end).clone())
     return out
+}
+
+fn __av_text_replace(s Str, from Str, into Str) Str {
+    let width = from.len()
+    if width == 0 {
+        return s.clone()
+    }
+    let end = s.len()
+    var at = __ace_text_find(s.to(str), from.to(str), 0)
+    if at < 0 {
+        return s.clone()
+    }
+    let has_into = into.len() > 0
+    var parts = List<Str>.new()
+    var start = 0
+    for at >= 0 {
+        parts.push(s.slice(start, at).clone())
+        if has_into {
+            parts.push(into.clone())
+        }
+        start = at + width
+        at = __ace_text_find(s.to(str), from.to(str), start)
+    }
+    parts.push(s.slice(start, end).clone())
+    for parts.len() > 1 {
+        var next = List<Str>.new()
+        let n = parts.len()
+        var i = 0
+        for i < n {
+            if i + 1 < n {
+                let joined Str = parts[i].clone() + parts[i + 1].clone()
+                next.push(joined)
+            } else {
+                next.push(parts[i].clone())
+            }
+            i = i + 2
+        }
+        parts = next
+    }
+    return parts[0].clone()
 }
 "#;
 

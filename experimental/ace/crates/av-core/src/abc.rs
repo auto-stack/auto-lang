@@ -861,6 +861,7 @@ fn event_host_symbol(symbol: &str) -> bool {
     crate::http_client::is_http_symbol(symbol) || crate::json_value::is_json_symbol(symbol)
         || symbol == crate::widget_identity::SYMBOL
         || crate::widget_host::is_widget_host_symbol(symbol)
+        || symbol.starts_with("auto.console.")
 }
 
 fn dynamic_event_host_capabilities(capabilities: &[String]) -> bool {
@@ -1034,7 +1035,12 @@ fn encode_abc_mode(m: &MirModule, expected: Option<usize>) -> Result<AbcBytes, A
             // kind byte stays entry-unit-only, so the gate here is the
             // type tag alone.
             MirType::Unit => {
-                if !family.allows_unit_tags() && family != WireFamily::Closures {
+                let dynamic_console = family.allows_dynamic_tags()
+                    && m
+                        .host_imports
+                        .iter()
+                        .any(|h| h.symbol.starts_with("auto.console."));
+                if !family.allows_unit_tags() && family != WireFamily::Closures && !dynamic_console {
                     return Err(AbcDecodeError::fmt_err(
                         "abc.encode.profile",
                         "Unit type in a non-entry-unit-profile module".to_string(),
@@ -1602,7 +1608,12 @@ fn encode_abc_mode(m: &MirModule, expected: Option<usize>) -> Result<AbcBytes, A
                     MirInstr::HostCall { host, arg } => {
                         // PLAN-968: scheduler modules (closures family) carry
                         // the same console HostCall seam.
-                        if family != WireFamily::HostConsole && family != WireFamily::Closures {
+                        // PLAN-984: dynamic widget modules with a HOST section
+                        // also carry `auto.console.*` (`print(...)`) calls.
+                        if family != WireFamily::HostConsole
+                            && family != WireFamily::Closures
+                            && !(family.allows_dynamic_tags() && host_section)
+                        {
                             return Err(AbcDecodeError::fmt_err(
                                 "abc.encode.profile",
                                 "host call in a legacy family".into(),
@@ -3370,7 +3381,13 @@ pub fn decode_abc_limited(bytes: &[u8], maximum: usize) -> Result<DecodedAbc, Ab
             // PLAN-862: the zero-width Unit RESULT type (no operands).
             // PLAN-964: the closures family carries Unit as a closure's
             // RESULT type too (see the encode-side gate).
-            TY_UNIT if family.allows_unit_tags() || family == WireFamily::Closures => {
+            // PLAN-984: dynamic widget modules with `auto.console.*` imports
+            // carry Unit as the console print result type (verified in mir_verify).
+            TY_UNIT
+                if family.allows_unit_tags()
+                    || family == WireFamily::Closures
+                    || family.allows_dynamic_tags() =>
+            {
                 module.types.push(MirType::Unit);
             }
             // PLAN-964: the null value type (no operands).
@@ -3912,7 +3929,12 @@ pub fn decode_abc_limited(bytes: &[u8], maximum: usize) -> Result<DecodedAbc, Ab
                     OP_HOST_CALL => {
                         // PLAN-968: scheduler modules (closures family)
                         // carry the console HostCall seam too.
-                        if family != WireFamily::HostConsole && family != WireFamily::Closures {
+                        // PLAN-984: dynamic widget modules with a HOST section
+                        // carry `auto.console.*` (`print(...)`) calls.
+                        if family != WireFamily::HostConsole
+                            && family != WireFamily::Closures
+                            && !(family.allows_dynamic_tags() && host_section)
+                        {
                             return Err(AbcDecodeError::fmt_err(
                                 "abc.decode.profile",
                                 "host opcode in a legacy family".into(),

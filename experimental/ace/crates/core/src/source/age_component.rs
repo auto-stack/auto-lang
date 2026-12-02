@@ -1119,6 +1119,8 @@ fn store_field_prefixed(name: &str) -> String {
     format!("st_{name}")
 }
 
+pub(crate) const STORE_CALL_MARKER: &str = "__age_store_call_";
+
 fn store_msg_prefixed(name: &str) -> String {
     format!("St_{name}")
 }
@@ -1478,6 +1480,10 @@ fn qualify_store_messages_with(
             }
             ComponentStmt::While { body, .. } | ComponentStmt::For { body, .. } => {
                 qualify_store_messages_with(body, key_of, store);
+            }
+            ComponentStmt::Try { body, catch, .. } => {
+                qualify_store_messages_with(body, key_of, store);
+                qualify_store_messages_with(catch, key_of, store);
             }
             _ => {}
         }
@@ -2185,6 +2191,7 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
         bodies: &[(String, Vec<ComponentStmt>, Vec<(String, Span)>)],
         owners: &[(String, String)],
         depth: usize,
+        as_call: bool,
     ) -> Result<Vec<ComponentStmt>, Vec<Diagnostic>> {
         if depth > 8 {
             return Err(vec![text_diag(
@@ -2199,7 +2206,7 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
             match st {
                 ComponentStmt::Call { call, span } => {
                     if let Some((msg, args)) = store_call_parts(&call) {
-                        let Some((_, body, params)) = find_store_body(bodies, owners, &msg) else {
+                        let Some((resolved_key, body, params)) = find_store_body(bodies, owners, &msg) else {
                             return Err(vec![text_diag(
                                 "source.age.component-unsupported",
                                 format!("`store.{msg}(…)` has no store handler `{msg}` (S1)"),
@@ -2217,6 +2224,22 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
                                 span,
                             )]);
                         }
+                        if as_call {
+                            out.push(ComponentStmt::Effect {
+                                value: Expr {
+                                    span,
+                                    kind: ExprKind::Call {
+                                        callee: Ident {
+                                            name: format!("{STORE_CALL_MARKER}{}", store_msg_prefixed(resolved_key)),
+                                            span,
+                                        },
+                                        args: args.into_iter().map(crate::source::ast::Arg::Pos).collect(),
+                                    },
+                                },
+                                span,
+                            });
+                            continue;
+                        }
                         let subs: Vec<(String, Expr)> = params
                             .iter()
                             .zip(args.into_iter())
@@ -2224,7 +2247,7 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
                             .collect();
                         let mut expanded = body.clone();
                         subst_params_stmts(&mut expanded, &subs);
-                        let expanded = expand_store_calls(expanded, bodies, owners, depth + 1)?;
+                        let expanded = expand_store_calls(expanded, bodies, owners, depth + 1, as_call)?;
                         out.extend(expanded);
                     } else {
                         out.push(ComponentStmt::Call { call, span });
@@ -2238,9 +2261,9 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
                 } => {
                     out.push(ComponentStmt::If {
                         cond,
-                        then: expand_store_calls(then, bodies, owners, depth)?,
+                        then: expand_store_calls(then, bodies, owners, depth, as_call)?,
                         els: match els {
-                            Some(e) => Some(expand_store_calls(e, bodies, owners, depth)?),
+                            Some(e) => Some(expand_store_calls(e, bodies, owners, depth, as_call)?),
                             None => None,
                         },
                         span,
@@ -2255,7 +2278,25 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
                     out.push(ComponentStmt::For {
                         name,
                         iter,
-                        body: expand_store_calls(body, bodies, owners, depth)?,
+                        body: expand_store_calls(body, bodies, owners, depth, as_call)?,
+                        span,
+                    });
+                }
+                ComponentStmt::While { cond, body, span } => {
+                    out.push(ComponentStmt::While {
+                        cond,
+                        body: expand_store_calls(body, bodies, owners, depth, as_call)?,
+                        span,
+                    });
+                }
+                ComponentStmt::Try { body, catch, span } => {
+                    // Calls inside `try` carry an unwind edge to `catch` in MIR;
+                    // moving non-Copy model fields into a call argument would
+                    // leave them uninitialized along the unwind path, so inline
+                    // store calls inside `try` bodies directly.
+                    out.push(ComponentStmt::Try {
+                        body: expand_store_calls(body, bodies, owners, depth, false)?,
+                        catch: expand_store_calls(catch, bodies, owners, depth, as_call)?,
                         span,
                     });
                 }
@@ -2265,7 +2306,7 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
                 // 这里与 `Call` 走同一展开逻辑。
                 ComponentStmt::Effect { value, span } => {
                     if let Some((msg, args)) = store_call_parts(&value) {
-                        let Some((_, body, params)) = find_store_body(bodies, owners, &msg) else {
+                        let Some((resolved_key, body, params)) = find_store_body(bodies, owners, &msg) else {
                             return Err(vec![text_diag(
                                 "source.age.component-unsupported",
                                 format!("`store.{msg}(…)` has no store handler `{msg}` (S1)"),
@@ -2283,6 +2324,22 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
                                 span,
                             )]);
                         }
+                        if as_call {
+                            out.push(ComponentStmt::Effect {
+                                value: Expr {
+                                    span,
+                                    kind: ExprKind::Call {
+                                        callee: Ident {
+                                            name: format!("{STORE_CALL_MARKER}{}", store_msg_prefixed(resolved_key)),
+                                            span,
+                                        },
+                                        args: args.into_iter().map(crate::source::ast::Arg::Pos).collect(),
+                                    },
+                                },
+                                span,
+                            });
+                            continue;
+                        }
                         let subs: Vec<(String, Expr)> = params
                             .iter()
                             .zip(args.into_iter())
@@ -2290,7 +2347,7 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
                             .collect();
                         let mut expanded = body.clone();
                         subst_params_stmts(&mut expanded, &subs);
-                        let expanded = expand_store_calls(expanded, bodies, owners, depth + 1)?;
+                        let expanded = expand_store_calls(expanded, bodies, owners, depth + 1, as_call)?;
                         out.extend(expanded);
                     } else {
                         out.push(ComponentStmt::Effect { value, span });
@@ -2326,6 +2383,7 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
             return true;
         }
         match &call.kind {
+            ExprKind::Call { callee, .. } if callee.name.starts_with(STORE_CALL_MARKER) => true,
             ExprKind::MethodCall { name, .. } => matches!(
                 name.name.as_str(),
                 "push" | "get" | "len" | "pop" | "clear" | "set" | "to" | "to_string" | "to_str"
@@ -2334,9 +2392,17 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
         }
     }
 
+    // PLAN-984 B-EDIT: for large imported Stores (>24 handlers, e.g. standalone
+    // auto-edit's 113-handler EditorStore) on the package `widget_runtime` lane
+    // (`!node.imported_stores.is_empty()`), preserve `store.<Msg>(args)` as real
+    // function-call markers lowered in `widget_runtime` instead of copy-pasting
+    // bodies into every caller (avoids 470x MIR explosion). Single-component
+    // event-lane widgets (empty `imported_stores`) and small stores keep the
+    // exact prior inline path.
+    let use_store_calls = !node.imported_stores.is_empty() && store_bodies.len() > 24;
     for h in &mut node.handlers {
         let stmts = std::mem::take(&mut h.stmts);
-        h.stmts = expand_store_calls(stmts, &store_bodies, &owners, 0)?;
+        h.stmts = expand_store_calls(stmts, &store_bodies, &owners, 0, use_store_calls)?;
         // 展开后若不再有调用语句，恢复可执行面（body_foreign 由投影器按调用判定）。
         if !contains_call(&h.stmts) {
             h.body_foreign = false;
@@ -4565,6 +4631,59 @@ struct Behavior<'a> {
     allow_outbound: bool,
 }
 
+fn strip_store_call_markers(stmts: &mut Vec<Stmt>, seq: &mut usize) {
+    let mut out = Vec::with_capacity(stmts.len());
+    for mut stmt in stmts.drain(..) {
+        match &mut stmt {
+            Stmt::If { then, els, .. } => {
+                strip_store_call_markers(&mut then.stmts, seq);
+                if let Some(els) = els {
+                    strip_store_call_markers(&mut els.stmts, seq);
+                }
+            }
+            Stmt::While { body, .. } | Stmt::Loop { body, .. } | Stmt::ForIn { body, .. } => {
+                strip_store_call_markers(&mut body.stmts, seq);
+            }
+            Stmt::Try { body, finally, .. } => {
+                strip_store_call_markers(&mut body.stmts, seq);
+                if let Some(finally) = finally {
+                    strip_store_call_markers(&mut finally.stmts, seq);
+                }
+            }
+            _ => {}
+        }
+        if let Stmt::ExprStmt { value, span } = &stmt {
+            if let ExprKind::Call { callee, args } = &value.kind {
+                if callee.name.starts_with(STORE_CALL_MARKER) {
+                    for arg in args {
+                        let expr = match arg {
+                            crate::source::ast::Arg::Pos(e)
+                            | crate::source::ast::Arg::MovePos(e)
+                            | crate::source::ast::Arg::Named { value: e, .. } => e.clone(),
+                        };
+                        let id = *seq;
+                        *seq += 1;
+                        out.push(Stmt::Let {
+                            kw: *span,
+                            name: Ident {
+                                name: format!("__age_sc_chk_{id}"),
+                                span: *span,
+                            },
+                            ann: None,
+                            mutable: false,
+                            value: expr,
+                            span: *span,
+                        });
+                    }
+                    continue;
+                }
+            }
+        }
+        out.push(stmt);
+    }
+    *stmts = out;
+}
+
 fn behavior_check_fn(
     node: &ComponentNode,
     node_index: usize,
@@ -4743,6 +4862,14 @@ fn behavior_check_fn(
         collect_assign_target_names(&stmts, &mut targets);
         mark_lets_mutable(&mut stmts, &targets);
     }
+    // PLAN-984 B-EDIT: in non-runtime check functions (`hv_*`), replace
+    // `__age_store_call_<Msg>(args...)` markers with dead-lets that still
+    // typecheck every argument expression; runtime transitions expand them
+    // into real calls to the target `St_*` handler in `widget_runtime.rs`.
+    if !prefix.contains("runtime_handler_") {
+        let mut seq = 0usize;
+        strip_store_call_markers(&mut stmts, &mut seq);
+    }
     // PLAN-980 WEB #6p：通道调用实参验证——**死 let**（无注解推断）承载：
     // 实参经同一重命名通道（形参/字段可见性 + 类型/ownership 由共享 verify
     // 真核），值弃用（通道本身=宿主通知，不进受检值域——#6m 实参=宿主
@@ -4831,6 +4958,17 @@ fn rename_model_init(
     // Their schema is available after the shared package binder runs.
     if super::age_package::is_model_record_list(ty, &field.init) {
         Ok(field.init.clone())
+    } else if field_type(field) == Some(TypeWord::I64) {
+        if let ExprKind::IntLit(v) = field.init.kind {
+            return Ok(Expr {
+                span: field.init.span,
+                kind: ExprKind::TypedLit {
+                    ty: TypeWord::I64,
+                    bits: (v as i64) as u64,
+                },
+            });
+        }
+        rename_expr(&field.init, binding, fields)
     } else {
         rename_expr(&field.init, binding, fields)
     }
@@ -7154,6 +7292,7 @@ fn validate_initials(
                     }
                     true
                 }
+                (InitialValue::Int(_), Some(TypeWord::I64)) => true,
                 (InitialValue::Bool(_), Some(TypeWord::Bool)) => true,
                 (InitialValue::Str(_), Some(TypeWord::StrOwned)) => true,
                 // PLAN-981（D-981-F32-CONSUMER-WINDOW）：f32 字段的种子只接受
@@ -7267,6 +7406,10 @@ pub fn field_ann(f: &ComponentField) -> Option<TypeAnn> {
                 kind: TypeRef::Builtin(TypeWord::I32),
                 span: f.ty_span,
             },
+            "i64" => TypeAnn {
+                kind: TypeRef::Builtin(TypeWord::I64),
+                span: f.ty_span,
+            },
             "bool" => TypeAnn {
                 kind: TypeRef::Builtin(TypeWord::Bool),
                 span: f.ty_span,
@@ -7329,6 +7472,7 @@ fn is_record_name(name: &str) -> bool {
 pub fn field_type(f: &ComponentField) -> Option<TypeWord> {
     match f.ty.as_str() {
         "int" | "i32" => Some(TypeWord::I32),
+        "i64" => Some(TypeWord::I64),
         "bool" => Some(TypeWord::Bool),
         // PLAN-980：传统 widget 工程的 str 状态字段（002 形）。状态函数按
         // Str 返回；驱动观测仍限 int 字段（打包编码不变）。
@@ -7371,6 +7515,7 @@ fn list_generic_ann(field: &ComponentField) -> Option<TypeRef> {
     }
     let inner = match elem {
         "int" | "i32" => TypeWord::I32,
+        "i64" => TypeWord::I64,
         "bool" => TypeWord::Bool,
         "str" | "Str" => TypeWord::StrOwned,
         "f32" | "float" => TypeWord::Float,
@@ -8281,6 +8426,18 @@ fn double_field_init<'a>(
     init: &'a Expr,
     src: &str,
 ) -> std::borrow::Cow<'a, Expr> {
+    if field_type(f) == Some(TypeWord::I64) {
+        if let ExprKind::IntLit(v) = init.kind {
+            return std::borrow::Cow::Owned(Expr {
+                span: init.span,
+                kind: ExprKind::TypedLit {
+                    ty: TypeWord::I64,
+                    bits: (v as i64) as u64,
+                },
+            });
+        }
+        return std::borrow::Cow::Borrowed(init);
+    }
     if field_type(f) != Some(TypeWord::Double) {
         return std::borrow::Cow::Borrowed(init);
     }

@@ -1306,6 +1306,7 @@ impl<'v, 'a> Cx<'v, 'a> {
                 }
                 ace_core::source::resolve::VT::Bool => format!("Boolean({call})"),
                 ace_core::source::resolve::VT::I32 => format!("({call} | 0)"),
+                ace_core::source::resolve::VT::I64 => format!("BigInt({call} ?? 0)"),
                 ace_core::source::resolve::VT::Unit => call,
                 _ => call,
             });
@@ -1403,6 +1404,17 @@ impl<'v, 'a> Cx<'v, 'a> {
                     }
                     _ => Err(A2xReject::new("a2x.internal", "invalid module constant accessor arity")),
                 };
+            }
+        }
+        // PLAN-984 B-EDIT: JS widget packages route `print(...)` (`auto.console.print.str.v1`)
+        // to `console.log(a2x_str_utf8(...))` without loosening non-widget TS scheduler rejections.
+        if view.is_age_package() && self.lang == ScriptLang::JavaScript {
+            if self.view.sched_symbol(target) == Some("auto.console.print.str.v1") {
+                let [text] = eval_args else {
+                    return Err(A2xReject::new("a2x.internal", "invalid console print arity"));
+                };
+                let text = self.lower_expr(*text)?;
+                return Ok(format!("console.log(a2x_str_utf8({text}))"));
             }
         }
         // 2) scheduler intrinsics are a named rejection (no silent async)
