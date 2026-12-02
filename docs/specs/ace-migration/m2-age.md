@@ -513,11 +513,11 @@ g12b `hud_cpu,engine_lifecycle,hud_gpu` 三 suite **H01–H12 全通过**（124.
 并由 `a2r_call` 转接 GraphicsFrame。`query2d.sweep` CPU 对拍通过（node=42）；graphics hook
 导出与 `call_hook` 已落。玩家 `--a2r-load` 臂与四 cap oracle 延后 PLAN-1187。
 
-**具名未交**：混合 Showcase、MAP/ASSET/PBR/CLIP；33 个动态变体的逐变体原 626 条 receipt oracle
-33/33 动态变体已完成完整 oracle 重放；G12 audio 8/8、hud H01–H12、G10 animation 6/6
-（fourclips 通过）均绿。D-1103-05/06 关闭；callback high-water 为 AC VM 专有指标，A2R
-以每 tick 预算重置与资源 union/stale 断言覆盖。`D-1103-03` DEFERRED → PLAN-1187；本条目不是四 cap 交付。
-Showcase A2R 宿主见 §19。
+**本交付范围**：Gallery 静态 14 + 动态 33/33 + 混合 Showcase 518 帧均已在 A2R 运行；
+D-1103-02/05/06/07/08 关闭。D-1103-05 是 **closed with named gaps**：G05/3d wrong-kind
+getter 与 11 点 trace 用 12-tick moved-target 等价覆盖，G10 callback high-water 为 AC VM
+专有；不是 626/626 字面全量。MAP/ASSET/PBR/CLIP 四 cap DEFERRED → PLAN-1187（host-lane
+基础已落地），本条目不是四 cap 交付。Showcase 见 §19。
 
 
 ## 19. 混合 Showcase 的 A2R 混合区域宿主（PLAN-1103，2026-12-02）
