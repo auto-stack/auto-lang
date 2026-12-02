@@ -216,8 +216,11 @@ impl Instance {
         self.raw(product, name) as i32
     }
 
-    /// The `f32` value of a float cell (the carrier is a real IEEE f32 —
-    /// PLAN-1105's upgrade over the 1104 int projection).
+    /// The `f32` value of a float cell. The carrier is a real IEEE f32 — the
+    /// upgrade over the 1104 int projection — but note the original VM keeps
+    /// float STATE in f64 (`Value::Float(f64)`), so f32 reproduces the original
+    /// statement order and constants, not the original numeric width: the
+    /// gravity step already differs by ~1 ulp at the first tick.
     fn fcell(&self, product: &acmod::AcmodProduct, name: &str) -> f32 {
         f32::from_bits(self.raw(product, name))
     }
@@ -850,8 +853,10 @@ fn p1105_player_receipt_matches_the_source_oracle() {
 }
 
 /// G3-02's single-jump gate and gravity, on real f32 cells: grounded + jump
-/// ⇒ `vy = 8`; the gravity step is exact IEEE arithmetic; pressing jump in the
-/// air adds nothing; `support` landing zeroes `vy` and clears `was_air`.
+/// ⇒ `vy = 8`; the gravity step is IEEE f32 arithmetic over the original
+/// statement order and constants (the original VM's state is f64, so this is a
+/// documented narrowing, not bit-parity); pressing jump in the air adds
+/// nothing; `support` landing zeroes `vy` and clears `was_air`.
 #[test]
 fn p1105_player_tick_jump_gate_and_gravity() {
     let scratch = Scratch::new("player-jump");
@@ -903,7 +908,7 @@ fn p1105_player_tick_jump_gate_and_gravity() {
     assert_eq!(
         instance.fcell(&product, "vy"),
         7.666_666_5,
-        "the exact IEEE f32 the original arithmetic yields"
+        "the exact IEEE f32 this f32 statement order yields (the original VM's          f64 state gives 7.666666649281979 — same order, different width)"
     );
     assert_eq!(instance.cell(&product, "was_air"), 1);
     assert_eq!(
@@ -934,8 +939,13 @@ fn p1105_player_tick_jump_gate_and_gravity() {
 }
 
 /// G3-01's camera-relative facing on machine code: the eight yaw offsets are
-/// the original arithmetic, and an idle body keeps the camera yaw. `cam_yaw`
-/// is in degrees (the original `camera3d.yaw()`).
+/// the original statement order, and an idle body keeps the camera yaw.
+/// `cam_yaw` is in degrees (the original `camera3d.yaw()`).
+///
+/// The "two additions, not one" shape is a property of THIS f32 migration: in
+/// f32 the sequential adds round differently from one combined offset, while
+/// the original f64 state gives the same value either way. The test pins the
+/// migration's own operation order (a real regression oracle), not f64 parity.
 #[test]
 fn p1105_player_tick_facing_follows_camera_yaw() {
     let scratch = Scratch::new("player-facing");
