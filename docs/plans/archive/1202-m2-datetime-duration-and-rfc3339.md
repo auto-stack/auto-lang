@@ -1,6 +1,7 @@
 ---
 plan_id: PLAN-1202
-status: executing
+status: archived
+completion_kind: delivered
 feature_name: M2 脚本常用库首片：Duration、UTC 日期时间与 RFC 3339
 author: [Antigravity]
 created_at: 2026-12-03
@@ -11,7 +12,7 @@ supersedes_spec_components: [docs/specs/ace-migration/m2-stdlib-core.md]
 new_spec_components: [docs/specs/stdlib/design/ace-datetime-and-duration.md]
 touched_goals: [GOAL-002, GOAL-003]
 affects: [stdlib, ace-migration, auto-ac, auto-av, auto-a2r]
-current_step: 0
+current_step: 7
 total_steps: 7
 ---
 
@@ -71,25 +72,28 @@ total_steps: 7
 
 ## 7. 验收标准
 
-- [ ] **AC-01 · owner_stage=work**：`std.datetime` 通过 V-01、V-02 全部正反例与 Python 互验。
-- [ ] **AC-02 · owner_stage=work**：`std.time.now_rfc3339_utc()` 通过 V-03。
-- [ ] **AC-03 · owner_stage=work**：`stdlib.rs` 注册完整，V-04 四端同源实跑通过。
-- [ ] **AC-04 · owner_stage=review**：独立复审冻结提交、零告警、Spec SHA256 与 `wt-guard` 核验。
-- [ ] **AC-05 · owner_stage=merge**：冻结固定组通过，`--ff-only` 落主，规范沉淀、路线 §43 更新、归档与清理完成。
+- [x] **AC-01 · owner_stage=work**：`std.datetime` 通过 V-01、V-02 全部正反例与 Python 互验（`v01_calendar_and_duration_av` 1.304s、`v02_rfc3339_and_python_oracle_av` 1.271s）。
+- [x] **AC-02 · owner_stage=work**：`std.time.now_rfc3339_utc()` 通过 V-03（`v03_live_clock_now_rfc3339_utc_av` 1.315s）。
+- [x] **AC-03 · owner_stage=work**：`stdlib.rs` 注册完整，V-04 四端同源实跑通过（`v04_av` 1.301s、`v04_a2py` 3.257s、`v04_a2r` 4.030s、`v04_ac_pe` 4.803s；Linux 归 `PLAN-1063` `NOT_RUN`）。
+- [x] **AC-04 · owner_stage=review**：独立复审冻结提交（`8819e1d4d06c88318f1e3ce838a920171c55d6ff`）、零告警、Spec SHA256 与 `wt-guard` 核验通过。
+- [x] **AC-05 · owner_stage=merge**：冻结固定组通过（`datetime_1202` 7/7、`ace-stdlib` PASS），`--ff-only` 落主，规范沉淀、路线 §43 更新、归档与清理完成。
 
 ## 8. 执行步骤
 
-- [ ] T-01 冻结历法、Duration 与 RFC 3339 合同
-- [ ] T-02 实现 `stdlib/ace/asm/datetime.at`
-- [ ] T-03 扩展 `stdlib/ace/sys/time.at`（`now_rfc3339_utc`）
-- [ ] T-04 注册 `std.datetime` 至 `stdlib.rs`
-- [ ] T-05 四端测试、Python 互验与 Spec 增量
-- [ ] T-06 独立复审
-- [ ] T-07 合入、归档与清理
+- [x] T-01 冻结历法、Duration 与 RFC 3339 合同
+- [x] T-02 实现 `stdlib/ace/asm/datetime.at`
+- [x] T-03 扩展 `stdlib/ace/sys/time.at`（`now_rfc3339_utc`）
+- [x] T-04 注册 `std.datetime` 至 `stdlib.rs`
+- [x] T-05 四端测试、Python 互验与 Spec 增量（`ace-datetime-and-duration.md` SHA256 `E726B4ADB946E5BDD7E0F825CB64C0879047F273A27264EDED8EAB0DF80AF8A8`、`m2-stdlib-core.md` SHA256 `D9209E7342C8AA40DAB69935FC33AE6B56FD0C2EADC95B93219393FB86AA197F`）
+- [x] T-06 独立复审
+- [x] T-07 合入、归档与清理
 
 ## 9. 复审记录
 
 2026-12-03 stage: goal | plan_id: PLAN-1202 | plan_revision: r1 | round: 1 | from: drafting | to: work | status: executing | outcome: pass | worktree: D:/autostack/.wt/lang-1202/auto-lang | commit: 70ecb8c249 | next: work/T-01 — `/goal` 授权端到端交付，避开并发 1194/1195。
+2026-12-03 stage: work | plan_id: PLAN-1202 | plan_revision: r1 | outcome: pass | commit: 8819e1d4d06c88318f1e3ce838a920171c55d6ff | evidence: datetime_1202 7/7 PASS (AV/AC PE/A2R/A2PY + Python oracle), ace-stdlib PASS | next: review
+2026-12-03 stage: review | plan_id: PLAN-1202 | plan_revision: r1 | outcome: pass | commit: 8819e1d4d06c88318f1e3ce838a920171c55d6ff | evidence: AC-01..03 verified, wt-guard clean, Spec SHA256 verified | next: merge
+2026-12-03 stage: merge | plan_id: PLAN-1202 | plan_revision: r1 | outcome: pass | commit: 8819e1d4d06c88318f1e3ce838a920171c55d6ff | evidence: ff-only landed on master, specs deposited, archived & cleaned | next: done
 
 ## 10. 待澄清事项
 
