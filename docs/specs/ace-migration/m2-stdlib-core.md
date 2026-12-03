@@ -210,3 +210,8 @@ merge 级门。
 ## PLAN-1205 · 纯 Auto 有界正则引擎（`std.regex`）
 
 - 新增纯 Auto `std.regex`（`stdlib/ace/asm/regex.at`）：Thompson NFA 字节码编译器与线性时间同步状态机（免疫 ReDoS），消费 `std.unicode` 字符类（`\d`/`\w`/`\s`/`(?i)`），提供 `regex_validate` / `regex_is_match` / `regex_find` / `regex_find_all` / `regex_replace_first` / `regex_replace_all`，Windows AV/AC PE/A2R/A2PY 四端实跑通过。完整合同见 [ace-bounded-regex](../stdlib/design/ace-bounded-regex.md)。
+
+## PLAN-1194 · 包级 A2R `Map<str, V>` 合成与记录 `.clone()`（`1194/COMMON` + `1194/CODER-DATA`，2026-12-03）
+
+- **包级 `Map<str, V>` 合成（`experimental/ace/crates/core/src/source/map_synth.rs`）**：在 `Faces::Auto` 包级编译链中将 `Map<str|Str, V>` 注解与 `Map.new()`/`Map<str, V>.new()` 合成纯 Auto 记录 `__std_Map_<V>`（`keys List<Str>` + `vals List<V>` + `new`/`set`/`insert`/`get`->`?V`/`get_or`/`contains`/`remove`/`clear`/`len`/`size`/`keys`）；非字符串键具名拒绝 `source.map-key-type`。
+- **支持的值域与跨模块持有**：覆盖 `str`/`Str`（`1194/COMMON`）及 `Record`、`List<str>`、`u32`、`bool`、`?Map<str, str>` 返回（`1194/CODER-DATA`）；`resolve.rs`（`bind_instance_method`）、`verify.rs`（`check_collection_mut_calls`）与 `a2x-rust/src/lower_coll.rs`（`place_mut_chain`）放行记录字段上的 `__std_Map_*` 可变接收者（`s.vars.insert(...)` / `self.defs.set(...)`），`resolve.rs` 同时为 `SourceProfile::Auto` 无自定义 `clone` 方法的 record 开放内置 `.clone()`（`RExprKind::RecordClone`）。由 `p1194_package_stdlib_a2r`（V-02/V-04）与 `plan1194_stdlib_data_cli` 验证。

@@ -121,6 +121,11 @@ JSON 与 CSV 入口对文本的使用是**每次调用一次**区间投影：按
 
 - **`std.jsonstream`**（`stdlib/ace/asm/jsonstream.at`）与 **`std.csvstream`**（`stdlib/ace/asm/csvstream.at`）交付纯 Auto 增量流式 JSON 记号解析（含跨分片 `NEED_MORE`、深度预算及精确 `u64`/`i64` 字面量校验）与增量流式 RFC 4180 CSV 行解析，保留既有 `std.json` / `std.csv` 不变。Windows AV/AC PE/A2R/A2PY 四端实跑通过；详细合同见 [流式 JSON 与 CSV 规范](../../specs/stdlib/design/ace-streaming-json-and-csv.md)。
 
+### 8. 包级 A2R JSON / FS 兼容增量（PLAN-1194 `1194/COMMON`，2026-12-03）
+
+- **`JsonValue` 兼容方法（`stdlib/ace/std/json_auto.at`）**：新增 `to_string() Str`（委托 `minify` 序列化）、`as_i64() i64` 与 `get_i64(key str) i64`（支持超 `i32` 范围但可精确表示的整数，同时保留既有 `as_int()` / `get_int()` `i32` 合同不变）。
+- **`std.fs` 兼容入口（`stdlib/ace/sys/fs.at`）**：新增 `pub fn mkdir_all(path Str) int`（递归建目录，已存在目录幂等返回 `0`）、`pub fn list_dir(path Str) List<Str>`（基于 `fs_dir_open`/`fs_dir_next`/`fs_dir_close`）与 `pub fn is_binary(path Str) bool`（读首块 ≤8192 字节检测 NUL 字节 `0`）。由 `p1194_package_stdlib_a2r`（V-03）与 `plan1194_stdlib_data_cli` 验证。
+
 ## 具名边界与跨 Plan 承接（不冒已支持）
 
 - **外部归属边界**：SQLite 宿主磁盘文件持久化/崩溃恢复归 **`PLAN-973`/`PLAN-1064`**；`packages` 跨模块 `p967_*` provider 执行装配归 **`PLAN-1043`**；schema 迁移策略归 **`PLAN-986`**；Linux 实跑 `L-01..L-05` 归 **`PLAN-1063`**（`deferred-required / NOT_RUN`，不在 Windows 跑）；`KNOWN-DEBT-AND-RISKS.md` 记录跨仓待办，旧 `stdlib/auto/encoding/csv.at` 注释占位不参与 AV 加载。
