@@ -58,6 +58,7 @@ value:42
 recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
+nodes: { Hello: ["你好"] }
 
 
 ### Notes

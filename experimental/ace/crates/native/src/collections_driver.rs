@@ -611,21 +611,35 @@ impl MnDriver {
         unit_entry: bool,
     ) -> Result<(MnBuild, Option<link_driver::PeRun>), MnError> {
         let entry_meta = check_closure(units, entry, unit_entry)?;
-        // PLAN-1163 (T-03): a Dyn-result language entry unboxes its i32
-        // tail value for the process exit; every other entry keeps the
-        // frozen cell ABI.
+        // PLAN-1163 (T-03) / PLAN-1164 (T-03): a Dyn-result language entry
+        // dispatches scalar exits and Str/List/Object result frames through
+        // `DynAuto` when a language nonce is active; non-nonce callers keep
+        // `DynI32`; every other entry keeps the frozen cell ABI.
+        let use_lang_nonce = unit_entry
+            && self.lang_nonce != 0
+            && crate::console::admit_lang_error_channel(
+                units
+                    .iter()
+                    .flat_map(|u| u.host_imports.iter().map(|h| h.symbol.as_str())),
+            )
+            .is_ok();
+        self.collections_lang_nonce = if use_lang_nonce { self.lang_nonce } else { 0 };
         self.collections_exit_mode = if entry_meta.dyn_entry {
-            let entry_unit = units
-                .iter()
-                .find(|u| u.funcs[0].name == entry_meta.unit)
-                .ok_or_else(|| bad("entry unit is missing from the split set"))?;
-            let layouts = crate::collections_layout::descriptors(entry_unit)?;
-            let idx = entry_unit
-                .types
-                .iter()
-                .position(|t| matches!(t, MirType::I32))
-                .ok_or_else(|| bad("Dyn entry has no i32 descriptor"))?;
-            crate::collections_lower::ExitMode::DynI32(layouts[idx].words())
+            if use_lang_nonce {
+                crate::collections_lower::ExitMode::DynAuto
+            } else {
+                let entry_unit = units
+                    .iter()
+                    .find(|u| u.funcs[0].name == entry_meta.unit)
+                    .ok_or_else(|| bad("entry unit is missing from the split set"))?;
+                let layouts = crate::collections_layout::descriptors(entry_unit)?;
+                let idx = entry_unit
+                    .types
+                    .iter()
+                    .position(|t| matches!(t, MirType::I32))
+                    .ok_or_else(|| bad("Dyn entry has no i32 descriptor"))?;
+                crate::collections_lower::ExitMode::DynI32(layouts[idx].words())
+            }
         } else {
             crate::collections_lower::ExitMode::Cell
         };
@@ -1241,6 +1255,8 @@ impl MnDriver {
         let exit_mode = std::mem::take(&mut self.collections_exit_mode);
         // PLAN-1170 T-03: consume the request's language-error report flag.
         knobs.lang_error = std::mem::take(&mut self.collections_lang_error);
+        // PLAN-1164: consume the request's language-lane nonce (0 outside language lane).
+        knobs.lang_nonce = std::mem::take(&mut self.collections_lang_nonce);
         // PLAN-1068 T-17: when linking `mn-platform-shim` together with
         // `ace-collections-runtime`, bind the four ledger hooks before `entry`.
         if !self.test_omit_collections_runtime
@@ -1255,6 +1271,7 @@ impl MnDriver {
                 lower::ExitMode::DynI32(words) => {
                     lower::emit_wrapper_coff_dyn_entry(symbol, &knobs, words)
                 }
+                lower::ExitMode::DynAuto => lower::emit_wrapper_coff_dyn_auto(symbol, &knobs),
             }
         })?;
         obs.ledger.charge(Partition::Staging, wrapper.len() as u64);

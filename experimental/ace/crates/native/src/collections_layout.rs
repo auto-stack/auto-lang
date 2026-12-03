@@ -69,6 +69,43 @@ pub(crate) fn erased_object_words() -> [u64; 4] {
     })
 }
 
+/// PLAN-1164 (T-03): canonical descriptor words passed to `mn_coll_dyn_result`
+/// (`[0]=i32`, `[1]=bool`, `[2]=nil`, `[3]=utf8`, `[4]=list<bool>`, `[5]=list<utf8>`).
+/// Derived identically to `descriptors()` so the wrapper never depends on
+/// whether the entry module happens to mention `i32` in its own type table.
+pub(crate) fn canonical_result_type_table() -> [[u64; 4]; 6] {
+    let hash_tag = |tag: &str| -> [u8; 32] {
+        let mut h = blake3::Hasher::new();
+        text(&mut h, LAYOUT);
+        text(&mut h, tag);
+        *h.finalize().as_bytes()
+    };
+    let hash_list = |elem: &[u8; 32]| -> [u8; 32] {
+        let mut h = blake3::Hasher::new();
+        text(&mut h, LAYOUT);
+        text(&mut h, "list/cell16");
+        h.update(elem);
+        *h.finalize().as_bytes()
+    };
+    let to_words = |fp: [u8; 32]| -> [u64; 4] {
+        std::array::from_fn(|i| u64::from_le_bytes(fp[i * 8..i * 8 + 8].try_into().unwrap()))
+    };
+    let i32_fp = hash_tag("i32");
+    let bool_fp = hash_tag("bool");
+    let nil_fp = hash_tag("nil");
+    let str_fp = hash_tag("utf8");
+    let list_bool_fp = hash_list(&bool_fp);
+    let list_str_fp = hash_list(&str_fp);
+    [
+        to_words(i32_fp),
+        to_words(bool_fp),
+        to_words(nil_fp),
+        to_words(str_fp),
+        to_words(list_bool_fp),
+        to_words(list_str_fp),
+    ]
+}
+
 /// Caller first runs shared verify_mir and the native type whitelist. This also
 /// bounds references/cycles defensively for direct descriptor consumers.
 pub fn descriptors(m: &MirModule) -> Result<Vec<Descriptor>, MnError> {

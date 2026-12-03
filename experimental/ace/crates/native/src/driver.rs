@@ -178,6 +178,39 @@ pub(crate) fn compile_escalating(
 /// reuses it (never a second parser) and lowers with the shared
 /// `lower_checked_auto_language`. The prepare hook mirrors the AV caller:
 /// generic instances are materialised by the shared source-query pass.
+/// PLAN-1164 (T-04): prepared foreign provider link closure passed into a
+/// single `request_language_with` call (never compiled in the driver).
+#[derive(Clone, Debug)]
+pub struct LanguageForeignLink {
+    pub environment: ace_foreign_contract::manual::AdmittedForeign,
+    pub import_lib: std::path::PathBuf,
+    pub runtime_dll: std::path::PathBuf,
+    pub runtime_dll_name: String,
+}
+
+pub(crate) fn compile_language_foreign(
+    src: &str,
+    module_path: &str,
+    caps: &[String],
+    foreign: &ace_foreign_contract::manual::AdmittedForeign,
+) -> Result<Domain, sd::CompileFailure> {
+    let profile = sd::SourceProfile::Language;
+    match ace_core::source::adapter::compile_language_source_with_foreign(
+        src,
+        module_path,
+        caps,
+        foreign,
+    ) {
+        Ok(compiled) => Ok(Domain::LanguageAuto(compiled)),
+        Err(diagnostics) => Err(sd::CompileFailure {
+            profile,
+            attempted: vec![profile],
+            surface_rejections: Vec::new(),
+            diagnostics,
+        }),
+    }
+}
+
 pub(crate) fn compile_language(
     src: &str,
     module_path: &str,
@@ -326,6 +359,12 @@ pub struct MnDriver {
     /// (consumed by `finish_collections` / `finish_closures`, like the exit
     /// mode).
     pub(crate) collections_lang_error: bool,
+    /// PLAN-1164: per-request nonce consumed by the cell-lane wrappers
+    /// (`finish_collections` / `finish_closures`) when admitted.
+    pub(crate) collections_lang_nonce: u64,
+    /// PLAN-1164 (T-04): prepared foreign provider link artifacts active for
+    /// the current `request_language_with` call only.
+    foreign_language: Option<LanguageForeignLink>,
     /// PLAN-1170 (round-2 review): the language-error nonce of the NEXT
     /// language-route request(s) — the worker generates one per request and
     /// hands it over through `set_lang_nonce`; 0 (the default) means "no
@@ -405,6 +444,8 @@ impl MnDriver {
             pending_source_memo: None,
             collections_exit_mode: crate::collections_lower::ExitMode::Cell,
             collections_lang_error: false,
+            collections_lang_nonce: 0,
+            foreign_language: None,
             lang_nonce: 0,
             last_source_memo: std::collections::HashMap::new(),
         }
@@ -426,6 +467,8 @@ impl MnDriver {
             pending_source_memo: None,
             collections_exit_mode: crate::collections_lower::ExitMode::Cell,
             collections_lang_error: false,
+            collections_lang_nonce: 0,
+            foreign_language: None,
             lang_nonce: 0,
             last_source_memo: std::collections::HashMap::new(),
         })
@@ -448,6 +491,8 @@ impl MnDriver {
             pending_source_memo: None,
             collections_exit_mode: crate::collections_lower::ExitMode::Cell,
             collections_lang_error: false,
+            collections_lang_nonce: 0,
+            foreign_language: None,
             lang_nonce: 0,
             last_source_memo: std::collections::HashMap::new(),
         }
@@ -537,26 +582,49 @@ impl MnDriver {
         workdir: &Path,
         trace_lib: Option<&Path>,
     ) -> MnRequest {
+        self.request_language_with(src, "mn.at", entry, caps, workdir, trace_lib, None)
+    }
+
+    /// PLAN-1164 (T-02 / T-04): language-lane request supporting explicit
+    /// module path (`.at` vs `.as` auto-script dialect) and optional prepared
+    /// foreign provider link closure (`use.rs` / `use.c`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn request_language_with(
+        &mut self,
+        src: &str,
+        module_path: &str,
+        entry: &str,
+        caps: &[String],
+        workdir: &Path,
+        trace_lib: Option<&Path>,
+        foreign: Option<LanguageForeignLink>,
+    ) -> MnRequest {
         let mut obs = Obs::default();
+        self.foreign_language = None;
         let result = if src.len() > MAX_INPUT_BYTES {
             Err(MnError::Unsupported(
                 "input-size",
                 format!("source is {} bytes, above the frozen input cap", src.len()),
             ))
         } else {
-            compile_language(src, "mn.at", caps)
+            let compiled = match &foreign {
+                Some(f) => compile_language_foreign(src, module_path, caps, &f.environment),
+                None => compile_language(src, module_path, caps),
+            };
+            compiled
                 .map_err(|failure| {
                     obs.counter("frontend_reject", 1);
                     sd::mn_error_from_compile_failure(
                         src,
-                        "mn.at",
+                        module_path,
                         failure,
                         sd::Operation::cold(src),
                     )
                 })
                 .and_then(|compiled| {
+                    self.foreign_language = foreign;
                     let snapshot = ace_av_core::contract::fnv1a64(src.as_bytes());
-                    self.run_arm(
+                    let r = self.run_arm(
                         compiled.arm(),
                         compiled.checked(),
                         entry,
@@ -564,9 +632,12 @@ impl MnDriver {
                         trace_lib,
                         snapshot,
                         &mut obs,
-                    )
+                    );
+                    self.foreign_language = None;
+                    r
                 })
         };
+        self.foreign_language = None;
         MnRequest::of(result, obs, workdir)
     }
 
@@ -1250,12 +1321,21 @@ impl MnDriver {
                     .map(|h| h.symbol.as_str()),
             )?;
         }
+        let foreign_env = if arm == Arm::Language {
+            self.foreign_language
+                .as_ref()
+                .map(|f| f.environment.clone())
+        } else {
+            None
+        };
         let emit_fn: &dyn Fn(&MirModule) -> Result<emit::UnitObject, MnError> =
             match (&sched_ctx, arm) {
                 (Some(ctx), _) => {
                     &|unit| emit::emit_language_sched_unit_coff_with(unit, ctx, lang_err)
                 }
-                (None, Arm::Language) => &|unit| emit::emit_language_unit_coff_with(unit, lang_err),
+                (None, Arm::Language) => &|unit| {
+                    emit::emit_language_unit_coff_with_foreign(unit, lang_err, foreign_env.as_ref())
+                },
                 (None, _) => &emit::emit_unit_coff,
             };
         let meta_for = |unit: &MirModule, fp: String| {
@@ -1518,6 +1598,11 @@ impl MnDriver {
                 support_libs.push(t.clone());
             }
         }
+        if arm == Arm::Language {
+            if let Some(f) = &self.foreign_language {
+                support_libs.push(f.import_lib.clone());
+            }
+        }
         let linked = obs.span("link", |o| {
             o.counter("link_invocations", 1);
             link_driver::link_only(
@@ -1529,6 +1614,22 @@ impl MnDriver {
                 &format!("manifest-fp {fp}\nunits {}\n", manifest.units.len()),
             )
         })?;
+        // PLAN-1164 (T-04): stage the prepared provider DLL beside the linked
+        // PE so Windows's loader resolves the import library's runtime module.
+        if arm == Arm::Language {
+            if let Some(f) = &self.foreign_language {
+                if let Some(exe_dir) = linked.exe_path.parent() {
+                    let dst = exe_dir.join(&f.runtime_dll_name);
+                    std::fs::copy(&f.runtime_dll, &dst).map_err(|e| {
+                        MnError::Infra(format!(
+                            "stage prepared provider dll {} -> {}: {e}",
+                            f.runtime_dll.display(),
+                            dst.display()
+                        ))
+                    })?;
+                }
+            }
+        }
         // Ledger peaks enter the observable trace (T-05 evidence).
         let peaks = obs.ledger.peaks();
         let peak_total = obs.ledger.peak_total();

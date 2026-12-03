@@ -602,12 +602,10 @@ value:hello
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-N3"
-skip-reason: "native language lane named gap mn.admit.collections-closure: Dyn entry has no i32 descriptor"
-skip-owner: "PLAN-1144"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
+channel: "text"
+result: "hello"
 
 
 ## Case: 150-view-multiple
@@ -699,12 +697,10 @@ value:hello
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-N3"
-skip-reason: "native language lane named gap mn.admit.collections-closure: Dyn entry has no i32 descriptor"
-skip-owner: "PLAN-1144"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
+channel: "text"
+result: "hello"
 
 
 ## Case: 170-view-preserves
@@ -936,12 +932,10 @@ value:first
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-N3"
-skip-reason: "native language lane named gap mn.admit.collections-closure: Dyn entry has no i32 descriptor"
-skip-owner: "PLAN-1144"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
+channel: "text"
+result: "first"
 
 
 ## Case: 220-str-sliceview
@@ -986,12 +980,10 @@ value:hello world
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-N3"
-skip-reason: "native language lane named gap mn.admit.collections-closure: Dyn entry has no i32 descriptor"
-skip-owner: "PLAN-1144"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
+channel: "text"
+result: "hello world"
 
 
 ## Case: 230-str-slice-multi
@@ -1037,12 +1029,10 @@ value:[hello, hello]
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-N3"
-skip-reason: "native language lane named gap mn.admit.collections-closure: Dyn entry has no i32 descriptor"
-skip-owner: "PLAN-1144"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
+channel: "text"
+result: "[hello, hello]"
 
 
 ## Case: 240-str-slice-nested
@@ -1087,12 +1077,10 @@ value:hello
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-N3"
-skip-reason: "native language lane named gap mn.admit.collections-closure: Dyn entry has no i32 descriptor"
-skip-owner: "PLAN-1144"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
+channel: "text"
+result: "hello"
 
 
 ## Case: 250-str-slice-take
@@ -1137,12 +1125,10 @@ value:hello
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-N3"
-skip-reason: "native language lane named gap mn.admit.collections-closure: Dyn entry has no i32 descriptor"
-skip-owner: "PLAN-1144"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
+channel: "text"
+result: "hello"
 
 
 ## Case: 260-str-slice-mixed
@@ -1228,12 +1214,10 @@ value:hello
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-N3"
-skip-reason: "native language lane named gap mn.admit.collections-closure: Dyn entry has no i32 descriptor"
-skip-owner: "PLAN-1144"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
+channel: "text"
+result: "hello"
 
 
 ## Case: 280-mutfn-int-return
@@ -1743,12 +1727,10 @@ value:[10, 20]
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-N3"
-skip-reason: "native language lane named gap mn.admit.collections-observation: missing/truncated/over-cap stderr"
-skip-owner: "PLAN-1144"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
+channel: "text"
+result: "[10, 20]"
 
 
 ## Case: 370-borrow-diff-types
@@ -1793,12 +1775,10 @@ value:[42, "hello"]
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-N3"
-skip-reason: "native language lane named gap mn.admit.collections-observation: missing resource observation"
-skip-owner: "PLAN-1144"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
+channel: "text"
+result: "[42, \"hello\"]"
 
 
 ## Case: 380-field-rw
@@ -2419,12 +2399,10 @@ value:hello world
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-N3"
-skip-reason: "native language lane named gap mn.admit.collections-closure: Dyn entry has no i32 descriptor"
-skip-owner: "PLAN-1144"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
+channel: "text"
+result: "hello world"
 
 
 ## Case: 470-str-slice-in-array
@@ -2474,12 +2452,10 @@ value:["hello", "world"]
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-N3"
-skip-reason: "native language lane named gap mn.admit.collections-closure: Dyn entry has no i32 descriptor"
-skip-owner: "PLAN-1144"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
+channel: "text"
+result: "[\"hello\", \"world\"]"
 
 
 ## Case: 480-nested-mutfn
@@ -3151,15 +3127,11 @@ trap:ListIndex
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-04"
-skip-reason: "run-stage trap observation divergence (PLAN-1170): the program runs on the language lane and the out-of-range/overflow read ends as the native trap exit 70 with an MN-COLL-TRAP line, while the row oracle names the AV run-stage trap kind; the language recipe reports plain exit codes for native traps"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "run"
-code: "av.trap.list-index"
+code: "mn.trap.list-index"
 
 
 ## Case: 570-copy-independent

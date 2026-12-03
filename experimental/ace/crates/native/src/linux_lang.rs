@@ -362,6 +362,7 @@ fn build_collections_elf(
         ExitMode::DynI32(words) => {
             collections_lower::emit_wrapper_elf_dyn_entry(&entry_symbol, &knobs, words)?
         }
+        ExitMode::DynAuto => collections_lower::emit_wrapper_elf_dyn_auto(&entry_symbol, &knobs)?,
     };
     let linked = link_driver::link_elf_with_libs(
         &objects,

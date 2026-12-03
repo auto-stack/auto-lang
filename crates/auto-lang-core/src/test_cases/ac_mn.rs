@@ -232,7 +232,14 @@ mod source_diag {
     /// grammar's escalation rungs (the worker may terminate there) but the
     /// landing missed this host admission table — received per the same
     /// 961→1000 precedent; contract semantics unchanged.
-    const PROFILES: &[&str] = &["scalar", "record", "text-record", "numeric", "aggregates"];
+    const PROFILES: &[&str] = &[
+        "scalar",
+        "record",
+        "text-record",
+        "numeric",
+        "aggregates",
+        "language",
+    ];
     /// PLAN-999 (T-03) reception: the native ladder attempts a Core side face
     /// between the monotone rungs, so "core" may appear in `attempted`. It is
     /// never the terminating profile (side faces cannot terminate escalation)
@@ -243,6 +250,7 @@ mod source_diag {
         "text-record",
         "numeric",
         "aggregates",
+        "language",
         "core",
     ];
     const OPERATIONS: &[&str] = &["cold", "warm-edit", "fallback-cold"];
@@ -1743,7 +1751,10 @@ pub fn run_check(
         return typed::run_check_typed(case, check, oracle, artifact_dir);
     }
     let started = Instant::now();
-    if case.spec.source.syntax != auto_test_case::contract::Syntax::Auto {
+    let script_allowed = recipe == LANGUAGE_RECIPE
+        && case.spec.source.syntax == auto_test_case::contract::Syntax::AutoScript
+        && case.entry_path.ends_with(".as");
+    if case.spec.source.syntax != auto_test_case::contract::Syntax::Auto && !script_allowed {
         return Err(format!(
             "{recipe} consumes .at sources; syntax {:?} is not accepted by this recipe",
             case.spec.source.syntax.as_str()
@@ -1846,7 +1857,11 @@ pub fn run_check(
     // PLAN-911: the admitted typed fact of the judged session (if any).
     let mut source_fact: Option<source_diag::AdmittedFact> = None;
     let mut exit_code: Option<i32> = None;
+    let mut stdout_hex = String::new();
     let mut stderr_hex = String::new();
+    let mut result_channel: Option<String> = None;
+    let mut result_text: Option<String> = None;
+    let mut observed_nodes: Vec<(String, Vec<String>)> = Vec::new();
     let mut session_records: Vec<SessionRecord> = Vec::new();
     // Parent-side manifest identity admission: source-hash → manifest fp.
     let mut collection_runtime: Option<serde_json::Value> = None;
@@ -1920,6 +1935,52 @@ pub fn run_check(
         if recipe == COLLECTIONS_RECIPE {
             if let Some(id) = collection_ids.get(&source_sha) {
                 request["manifest_id"] = serde_json::json!(id);
+            }
+        }
+        let expected_diag_path = if recipe == LANGUAGE_RECIPE
+            && case.spec.source.syntax == auto_test_case::contract::Syntax::AutoScript
+        {
+            case.entry_path
+                .rsplit('/')
+                .next()
+                .filter(|n| n.ends_with(".as"))
+                .unwrap_or("main.as")
+        } else {
+            "mn.at"
+        };
+        if recipe == LANGUAGE_RECIPE {
+            if case.spec.source.syntax == auto_test_case::contract::Syntax::AutoScript {
+                request["source_syntax"] = serde_json::json!("auto-script");
+                request["source_path"] = serde_json::json!(expected_diag_path);
+            }
+            if let Some(foreign) = &mn.foreign {
+                if foreign.kind == "python" || foreign.provider == "py" {
+                    request["foreign"] = serde_json::json!({
+                        "kind": foreign.kind,
+                        "provider": foreign.provider,
+                        "artifact_root": "",
+                    });
+                } else {
+                    const REGISTERED_NATIVE_PROVIDERS: &[(&str, &str)] =
+                        &[("rust", "f0_text"), ("c", "parity1093_c")];
+                    if !REGISTERED_NATIVE_PROVIDERS
+                        .iter()
+                        .any(|(k, p)| *k == foreign.kind && *p == foreign.provider)
+                    {
+                        return Err(format!(
+                            "foreign provider `{} {}` is not registered for {recipe} (parent table)",
+                            foreign.kind, foreign.provider
+                        ));
+                    }
+                    let root = std::env::var("ACE_AV_PROVIDER_ROOT").map_err(|_| {
+                        "the case declares a foreign provider but ACE_AV_PROVIDER_ROOT is not set (run the provider prepare lane)".to_string()
+                    })?;
+                    request["foreign"] = serde_json::json!({
+                        "kind": foreign.kind,
+                        "provider": foreign.provider,
+                        "artifact_root": root,
+                    });
+                }
             }
         }
         if strict {
@@ -2070,7 +2131,9 @@ pub fn run_check(
                     .and_then(|v| v.as_str())
                     .unwrap_or("")
                     .to_string();
-                if strict {
+                let is_lang_run_diag = recipe == LANGUAGE_RECIPE
+                    && (code == "lang.error" || code.starts_with("mn.trap."));
+                if strict && !is_lang_run_diag {
                     // PLAN-911: a REAL source rejection is the typed fact —
                     // admitted on the raw line BEFORE any oracle comparison;
                     // the judged code/message become the primary cause's
@@ -2079,7 +2142,7 @@ pub fn run_check(
                     match source_diag::admit(
                         raw_line,
                         &resp,
-                        "mn.at",
+                        expected_diag_path,
                         &source_diag::OperationExpectation::Cold {
                             candidate: &source,
                             step: None,
@@ -2144,11 +2207,43 @@ pub fn run_check(
                 .get("exit_code")
                 .and_then(|v| v.as_i64())
                 .map(|v| v as i32);
+            let session_stdout = ok
+                .get("stdout_hex")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
             let session_stderr = ok
                 .get("stderr_hex")
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .to_string();
+            let session_res_channel = ok
+                .get("result_channel")
+                .and_then(|v| v.as_str())
+                .map(str::to_string);
+            let session_res_text = ok
+                .get("result_text")
+                .and_then(|v| v.as_str())
+                .map(str::to_string);
+            let session_nodes: Vec<(String, Vec<String>)> = ok
+                .get("nodes")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|n| {
+                            let name = n.get("name")?.as_str()?.to_string();
+                            let texts = n
+                                .get("view")?
+                                .get("texts")?
+                                .as_array()?
+                                .iter()
+                                .filter_map(|t| t.get("value")?.as_str().map(str::to_string))
+                                .collect();
+                            Some((name, texts))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
             // Parent-side MANIFEST identity admission: a successful run
             // must echo its manifest fingerprint, and sessions fed
             // IDENTICAL sources must agree on it.
@@ -2189,8 +2284,13 @@ pub fn run_check(
             }
             session_manifest = Some(fp);
             if run_index + 1 == total_runs {
-                // The judged session: its raw PE bytes ride the receipt.
+                // The judged session: its raw PE bytes and observed result/node
+                // facts ride the receipt.
+                stdout_hex = session_stdout;
                 stderr_hex = session_stderr;
+                result_channel = session_res_channel;
+                result_text = session_res_text;
+                observed_nodes = session_nodes;
             }
         }
         if infra_detail.is_some() {
@@ -2381,9 +2481,12 @@ pub fn run_check(
             || code.starts_with("mn.unsupported.input")
         {
             Stage::Parse
-        } else if recipe == LANGUAGE_RECIPE && code == "lang.error" {
-            // PLAN-1170 (T-03): an uncaught language error the native
-            // language lane reported through its run-stage transport.
+        } else if recipe == LANGUAGE_RECIPE
+            && (code == "lang.error" || code.starts_with("mn.trap."))
+        {
+            // PLAN-1170 (T-03) / PLAN-1164 (D-1144-04): an uncaught language
+            // error or authenticated native runtime trap reported through the
+            // language lane's run-stage transport.
             Stage::Run
         } else {
             Stage::Typecheck
@@ -2429,8 +2532,46 @@ pub fn run_check(
     } else {
         match &oracle.completion {
             Completion::Success => {
-                if let Some(want) = oracle.exit {
-                    if exit_code != Some(want) {
+                if let Some(want_ch) = &oracle.av_channel {
+                    if exit_code != Some(0) {
+                        mismatches.push(Mismatch {
+                            observation: "exit".into(),
+                            kind: "exit".into(),
+                            expected: "0".into(),
+                            actual: format!("{exit_code:?}"),
+                            first_diff: None,
+                        });
+                    }
+                    if result_channel.as_deref() != Some(want_ch.as_str()) {
+                        mismatches.push(Mismatch {
+                            observation: "result_channel".into(),
+                            kind: "channel".into(),
+                            expected: want_ch.clone(),
+                            actual: result_channel.clone().unwrap_or_else(|| "none".into()),
+                            first_diff: None,
+                        });
+                    }
+                    if let Some(want_res) = &oracle.result {
+                        if result_text.as_deref() != Some(want_res.text.as_str()) {
+                            mismatches.push(Mismatch {
+                                observation: "result".into(),
+                                kind: "result".into(),
+                                expected: want_res.text.clone(),
+                                actual: result_text.clone().unwrap_or_else(|| "none".into()),
+                                first_diff: None,
+                            });
+                        }
+                    }
+                } else if let Some(want) = oracle.exit {
+                    if result_channel.is_some() {
+                        mismatches.push(Mismatch {
+                            observation: "result_channel".into(),
+                            kind: "channel".into(),
+                            expected: "scalar exit (no text/object result frame)".into(),
+                            actual: result_channel.clone().unwrap_or_default(),
+                            first_diff: None,
+                        });
+                    } else if exit_code != Some(want) {
                         mismatches.push(Mismatch {
                             observation: "exit".into(),
                             kind: "exit".into(),
@@ -2447,6 +2588,24 @@ pub fn run_check(
                         actual: "none".into(),
                         first_diff: None,
                     });
+                }
+                if let Some(want) = &oracle.stdout {
+                    match hex_stream(&stdout_hex) {
+                        Ok(actual) => {
+                            if let Some(m) =
+                                compare_bytes(want.text.as_bytes(), &actual, want.compare, "stdout")
+                            {
+                                mismatches.push(m);
+                            }
+                        }
+                        Err(detail) => mismatches.push(Mismatch {
+                            observation: "stdout".into(),
+                            kind: "decode".into(),
+                            expected: "a hex-encoded PE stdout stream".into(),
+                            actual: detail,
+                            first_diff: None,
+                        }),
+                    }
                 }
                 // PLAN-914: the real PE's stderr (the executed mark bytes on
                 // the MIR-native scenario path). The worker reports it
@@ -2469,6 +2628,24 @@ pub fn run_check(
                             actual: detail,
                             first_diff: None,
                         }),
+                    }
+                }
+                // PLAN-1164 (T-04 / F3): parent-side 979 node CPU oracle comparison.
+                if let Some(want_nodes) = &oracle.nodes {
+                    for (want_name, want_texts) in want_nodes {
+                        let actual_texts = observed_nodes
+                            .iter()
+                            .find(|(name, _)| name == want_name)
+                            .map(|(_, texts)| texts.as_slice());
+                        if actual_texts != Some(want_texts.as_slice()) {
+                            mismatches.push(Mismatch {
+                                observation: "nodes".into(),
+                                kind: "nodes".into(),
+                                expected: format!("{want_name}: {want_texts:?}"),
+                                actual: format!("{want_name}: {actual_texts:?}"),
+                                first_diff: None,
+                            });
+                        }
                     }
                 }
             }
@@ -3364,9 +3541,12 @@ fn run_incremental(
             || code.starts_with("mn.unsupported.input")
         {
             Stage::Parse
-        } else if recipe == LANGUAGE_RECIPE && code == "lang.error" {
-            // PLAN-1170 (T-03): an uncaught language error the native
-            // language lane reported through its run-stage transport.
+        } else if recipe == LANGUAGE_RECIPE
+            && (code == "lang.error" || code.starts_with("mn.trap."))
+        {
+            // PLAN-1170 (T-03) / PLAN-1164 (D-1144-04): an uncaught language
+            // error or authenticated native runtime trap reported through the
+            // language lane's run-stage transport.
             Stage::Run
         } else {
             Stage::Verify
@@ -4239,5 +4419,65 @@ mod refusal_tests {
             }
             other => panic!("expected the last-step typed verdict, got {other:?}"),
         }
+    }
+}
+
+#[cfg(test)]
+mod plan1164_gate_tests {
+    use super::{run_check, LANGUAGE_RECIPE, MN_RECIPE};
+    use auto_test_case::admission::Limits;
+    use auto_test_case::author::decode_document;
+    use auto_test_case::document::CaseDocument;
+    use auto_test_case::ir::{resolve_case, resolve_oracle};
+    use std::path::Path;
+
+    fn decode_and_resolve(doc_text: &str) -> (auto_test_case::ir::ResolvedCase, auto_test_case::contract::CheckSpec, auto_test_case::ir::ResolvedOracle) {
+        let doc = CaseDocument::parse(doc_text.as_bytes()).expect("parse case doc");
+        let mut cases = decode_document(&doc, "plan1164/gate.case.ad", &Limits::defaults())
+            .expect("decode case doc");
+        let case = cases.remove(0);
+        let check = case.spec.checks[0].clone();
+        let case_id = case.spec.id.clone();
+        let resolved = resolve_case(case.spec, &doc, Path::new("."), &Limits::defaults())
+            .expect("resolve case");
+        let oracle = resolve_oracle(&case_id, &check, Path::new("."), &Limits::defaults())
+            .expect("resolve oracle");
+        (resolved, check, oracle)
+    }
+
+    #[test]
+    fn plan1164_scalar_recipe_rejects_auto_script_syntax() {
+        let doc = format!(
+            "## Case: script-gate\nid: \"plan1164.gate.scalar-script\"\n\n### Auto\npath: \"main.as\"\nsyntax: \"auto-script\"\n\n```auto\nfn main() int {{ return 0 }}\n```\n\n### Probe ac-direct\nrecipe: \"{MN_RECIPE}\"\nentry: \"d_main\"\nexit: 0\n"
+        );
+        let (case, check, oracle) = decode_and_resolve(&doc);
+        let err = match run_check(
+            &case,
+            &check,
+            &oracle,
+            Path::new("."),
+            Path::new("."),
+            Path::new("."),
+            "k",
+        ) {
+            Err(e) => e,
+            Ok(v) => panic!("scalar recipe must reject auto-script, got status {:?}", v.status),
+        };
+        assert!(err.contains("auto-script"), "{err}");
+    }
+
+    #[test]
+    fn plan1164_language_recipe_rejects_unregistered_foreign_provider() {
+        let doc = format!(
+            "## Case: foreign-gate\nid: \"plan1164.gate.foreign-unreg\"\n\n### Auto\npath: \"main.at\"\n\n```auto\nfn main() int {{ return 0 }}\n```\n\n### Probe ac-direct\nrecipe: \"{LANGUAGE_RECIPE}\"\nentry: \"d_main\"\nforeign: {{ kind: \"rust\", provider: \"unregistered_1164\" }}\nexit: 0\n"
+        );
+        let (case, check, oracle) = decode_and_resolve(&doc);
+        let tmp = std::env::temp_dir().join(format!("mn1164-gate-{}", std::process::id()));
+        let err = match run_check(&case, &check, &oracle, &tmp, &tmp, &tmp, "k") {
+            Err(e) => e,
+            Ok(v) => panic!("unregistered foreign provider must be rejected, got status {:?}", v.status),
+        };
+        let _ = std::fs::remove_dir_all(&tmp);
+        assert!(err.contains("not registered"), "{err}");
     }
 }

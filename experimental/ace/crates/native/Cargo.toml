@@ -135,6 +135,10 @@ name = "lang_error_t03_1170"
 path = "tests/lang_error_t03_1170.rs"
 
 [[test]]
+name = "plan1164_language_corpus"
+path = "tests/plan1164_language_corpus.rs"
+
+[[test]]
 name = "linux"
 path = "tests/linux.rs"
 

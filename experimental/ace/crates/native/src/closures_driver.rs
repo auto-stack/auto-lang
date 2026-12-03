@@ -526,6 +526,19 @@ impl MnDriver {
                 .iter()
                 .any(|u| crate::collections_lower::module_has_error_edges(u));
         self.collections_lang_error = lang_err;
+        self.collections_lang_nonce = if unit_entry
+            && self.lang_nonce != 0
+            && crate::console::admit_lang_error_channel(
+                units
+                    .iter()
+                    .flat_map(|u| u.host_imports.iter().map(|h| h.symbol.as_str())),
+            )
+            .is_ok()
+        {
+            self.lang_nonce
+        } else {
+            0
+        };
         let (mut objects, entries) = self.collect_objects(
             units,
             &|u, fp| {
@@ -946,6 +959,7 @@ impl MnDriver {
         let mut knobs = self.resource_knobs;
         // PLAN-1170 T-03: consume the request's language-error report flag.
         knobs.lang_error = std::mem::take(&mut self.collections_lang_error);
+        knobs.lang_nonce = std::mem::take(&mut self.collections_lang_nonce);
         knobs.bind_platform_ledger = platform;
         knobs.net_drain = uses_net;
         let wrapper = obs.span("codegen", |o| {

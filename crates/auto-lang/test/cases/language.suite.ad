@@ -5,11 +5,15 @@
 ```test-suite
 suite { schema: "autolang.suite/2", id: "language", include: [
   "language/01_controls/branches-loops.case.ad",
+  "language/01_controls/loops-conditions.case.ad",
   "language/02_basics/expressions.case.ad",
+  "language/02_basics/syntax-bindings.case.ad",
   "language/03_numbers/literals-conversions.case.ad",
   "language/03_numbers/wide-unsigned-conversion.case.ad",
+  "language/03_numbers/overflow-traps.case.ad",
   "language/04_text/interpolation-unicode.case.ad",
   "language/05_calls/binding-pipeline.case.ad",
+  "language/05_calls/named-arguments.case.ad",
   "language/06_functions/references-closures.case.ad",
   "language/07_collections/list-places.case.ad",
   "language/08_types/variants.case.ad",

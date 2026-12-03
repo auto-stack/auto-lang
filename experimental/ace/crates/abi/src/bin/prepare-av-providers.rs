@@ -181,6 +181,11 @@ fn prepare_c(root: &Path) -> Result<()> {
     let dll = build_c_dll_with(&provider, root, &extra_units, &extra_includes)?;
     let staged = root.join(format!("{name}.dll"));
     std::fs::copy(&dll, &staged)?;
+    let import_lib = dll.with_extension("lib");
+    let staged_lib = root.join(format!("{name}.lib"));
+    if import_lib.is_file() {
+        std::fs::copy(&import_lib, &staged_lib)?;
+    }
     let authority = c_authority(&provider, 1);
     let _ = provider.manifest.clone().admit(&authority)?;
     let manifest_bytes = serde_json::to_vec(&provider.manifest)?;
@@ -197,6 +202,7 @@ fn prepare_c(root: &Path) -> Result<()> {
         "manifest_b64": b64(&String::from_utf8(manifest_bytes)?),
         "provider_digest": provider.provider_digest,
         "dll": format!("{name}.dll"),
+        "lib": if staged_lib.is_file() { serde_json::json!(format!("{name}.lib")) } else { serde_json::Value::Null },
         "source_sha256": source_sha256,
     });
     std::fs::write(

@@ -235,12 +235,10 @@ value:auto
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-N3"
-skip-reason: "native language lane named gap mn.admit.collections-observation: missing resource observation"
-skip-owner: "PLAN-1144"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
+channel: "text"
+result: "auto"
 
 
 ## Case: 060-object-field-int-key
@@ -376,12 +374,10 @@ value:Bob
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-N3"
-skip-reason: "native language lane named gap mn.admit.collections-closure: Dyn entry has no i32 descriptor"
-skip-owner: "PLAN-1144"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
+channel: "text"
+result: "Bob"
 
 
 ## Case: 090-nested-object
@@ -580,12 +576,10 @@ value:ClearDiagnosticInformation
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-N3"
-skip-reason: "native language lane named gap mn.admit.collections-observation: missing resource observation"
-skip-owner: "PLAN-1144"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
+channel: "text"
+result: "ClearDiagnosticInformation"
 
 
 ## Case: 130-last-block-or-object
@@ -629,12 +623,10 @@ value:{a: 1, b: 2}
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-N3"
-skip-reason: "native language lane named gap mn.admit.collections-observation: missing resource observation"
-skip-owner: "PLAN-1144"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
+channel: "object"
+result: "{a: 1, b: 2}"
 
 
 ## Case: 140-multiple-field-mutations
@@ -1193,15 +1185,11 @@ trap:DynType
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-04"
-skip-reason: "run-stage trap observation divergence (PLAN-1170): the program runs on the language lane and the out-of-range/overflow read ends as the native trap exit 70 with an MN-COLL-TRAP line, while the row oracle names the AV run-stage trap kind; the language recipe reports plain exit codes for native traps"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "run"
-code: "av.trap.dyn-type"
+code: "mn.trap.dyn-type"
 
 
 ## Case: 260-missing-object-key
@@ -1240,15 +1228,11 @@ trap:ObjectMissing
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-04"
-skip-reason: "run-stage trap observation divergence (PLAN-1170): the program runs on the language lane and the out-of-range/overflow read ends as the native trap exit 70 with an MN-COLL-TRAP line, while the row oracle names the AV run-stage trap kind; the language recipe reports plain exit codes for native traps"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "run"
-code: "av.dyn.object-missing"
+code: "mn.trap.object-missing"
 
 
 ## Case: 270-null-check
@@ -1298,11 +1282,7 @@ value:42
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-01"
-skip-reason: "recipe syntax gate: auto-script sources are outside ac/mir-native-language-v1 (PLAN-1164 domain)"
-skip-owner: "PLAN-1164"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
@@ -1728,11 +1708,7 @@ trap:LangError
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-N1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.nil-op: binary `+` cannot mix nil with `i32`"
-skip-owner: "PLAN-1144"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "run"
@@ -1790,11 +1766,7 @@ value:42
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.nil-op: binary `+` cannot mix nil with `i32`"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
@@ -1851,11 +1823,7 @@ trap:LangError
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-N1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.not-callable: `h` is a local, not a function; it cannot be called"
-skip-owner: "PLAN-1144"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "run"
@@ -1924,13 +1892,16 @@ TypeError: 'NoneType' object is not iterable
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.iterate-scrutinee: `for` requires a Range, List, or Iter<T>, found `nil`"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 0
+
+#### stdout
+
+```text
+caught
+TypeError: 'NoneType' object is not iterable
+```
 
 ### Notes
 
@@ -1987,13 +1958,16 @@ None
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-01"
-skip-reason: "recipe syntax gate: auto-script sources are outside ac/mir-native-language-v1 (PLAN-1164 domain)"
-skip-owner: "PLAN-1164"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 0
+
+#### stdout
+
+```text
+None
+None
+```
 
 ### Notes
 
@@ -2055,13 +2029,16 @@ TypeError: unsupported operand type(s) for +: 'NoneType' and 'int'
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.nil-op: binary `+` cannot mix nil with `i32`"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 0
+
+#### stdout
+
+```text
+caught
+TypeError: unsupported operand type(s) for +: 'NoneType' and 'int'
+```
 
 ### Notes
 
@@ -2118,13 +2095,14 @@ value:42
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1163-02"
-skip-reason: "native representation defect, not an exit-code divergence (PLAN-1170 ruling): nil arithmetic on a boxed script value traps in the collections runtime (MN-COLL-TRAP code=30) before any handler; AV catches and exits 42. Not reachable through the error-unwind scheme"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
+
+#### stdout
+
+```text
+```
 
 ## Case: 420-duplicate-int-key
 id: "av.parity.1084.duplicate-int-key"

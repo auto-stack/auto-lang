@@ -1574,6 +1574,32 @@ fn decode_one_case(
                             }
                             Some(_) => return err(p.section_line, "turnaround 需要对象值"),
                         };
+                        let foreign = match &p.foreign {
+                            None => None,
+                            Some(CVal::Obj(pairs)) => {
+                                if p.recipe != "ac/mir-native-language-v1" {
+                                    return err(
+                                        p.section_line,
+                                        "mn 系的 foreign 仅允许用于 ac/mir-native-language-v1",
+                                    );
+                                }
+                                obj_keys_ok(pairs, &["kind", "provider"], "foreign", p.section_line)?;
+                                Some(ProbeAvForeignSpec {
+                                    kind: obj_str(pairs, "kind", p.section_line)?.ok_or_else(
+                                        || AuthorError {
+                                            line: p.section_line,
+                                            message: "foreign 需要 kind".into(),
+                                        },
+                                    )?,
+                                    provider: obj_str(pairs, "provider", p.section_line)?
+                                        .ok_or_else(|| AuthorError {
+                                            line: p.section_line,
+                                            message: "foreign 需要 provider".into(),
+                                        })?,
+                                })
+                            }
+                            Some(_) => return err(p.section_line, "foreign 需要对象值"),
+                        };
                         options.probe_mn = Some(ProbeMnSpec {
                             entry: p.entry.clone(),
                             caps: p.caps.clone(),
@@ -1589,6 +1615,7 @@ fn decode_one_case(
                             resource: mn_resource,
                             history,
                             turnaround,
+                            foreign,
                         });
                     }
                     ProbeFamily::Cte => {
@@ -1725,11 +1752,27 @@ fn decode_one_case(
                 }
                 // CF-02: typed error expectations (stage/code + optional
                 // message) are legal for every probe family; the value/unit
-                // result channel is legal on av recipes generally.
-                if !matches!(family, ProbeFamily::Av | ProbeFamily::AvConsole) {
+                // result channel is legal on av recipes generally, and
+                // PLAN-1164 extends text/object result observation to
+                // `ac/mir-native-language-v1`.
+                let av_language = p.recipe == "ac-av/language-source-run-v1";
+                let mn_language = p.recipe == "ac/mir-native-language-v1";
+                let language = av_language || mn_language;
+                if !matches!(family, ProbeFamily::Av | ProbeFamily::AvConsole) && !mn_language {
                     if let Some((_, l)) = &p.channel {
-                        return err(*l, "channel 仅允许用于 av 系 recipe（value/unit 结果通道）");
+                        return err(
+                            *l,
+                            "channel 仅允许用于 av 系 recipe 或 ac/mir-native-language-v1",
+                        );
                     }
+                }
+                if !matches!(family, ProbeFamily::Av | ProbeFamily::AvConsole | ProbeFamily::A2x | ProbeFamily::Mn)
+                    && p.foreign.is_some()
+                {
+                    return err(
+                        p.section_line,
+                        "foreign 仅允许用于 av / a2x / ac/mir-native-language-v1 配方",
+                    );
                 }
                 match (&p.stage, &p.code) {
                     (None, None) => {}
@@ -1750,8 +1793,8 @@ fn decode_one_case(
                         if expect.exit.is_some() {
                             return err(p.section_line, "Probe 错误预期不能同时声明 exit");
                         }
-                        if family == ProbeFamily::AvConsole && p.channel.is_some() {
-                            return err(p.section_line, "console Probe 错误预期不能同时声明 channel");
+                        if (family == ProbeFamily::AvConsole || mn_language) && p.channel.is_some() {
+                            return err(p.section_line, "该 Probe 错误预期不能同时声明 channel");
                         }
                         // Non-console av keeps the legacy contract: an error
                         // expectation and the value/unit channel may coexist
@@ -1795,11 +1838,14 @@ fn decode_one_case(
                         expect.completion = Completion::Error { stage, code: None, message };
                     }
                 }
-                let language = p.recipe == "ac-av/language-source-run-v1";
                 if let Some((channel, line)) = &p.channel {
-                    if !matches!(channel.as_str(), "value" | "unit")
-                        && !(language && matches!(channel.as_str(), "text" | "object"))
-                    {
+                    let allowed = if mn_language {
+                        matches!(channel.as_str(), "text" | "object")
+                    } else {
+                        matches!(channel.as_str(), "value" | "unit")
+                            || (av_language && matches!(channel.as_str(), "text" | "object"))
+                    };
+                    if !allowed {
                         return err(*line, format!("当前 Probe 配方不支持 channel {channel:?}"));
                     }
                     expect.av_channel = Some(channel.clone());
@@ -1812,7 +1858,7 @@ fn decode_one_case(
                     {
                         return err(
                             *line,
-                            "Probe result 仅用于成功的普通 AV text/object 结果检查",
+                            "Probe result 仅用于成功的普通语言 text/object 结果检查",
                         );
                     }
                     expect.result = Some(ResultExpect {
@@ -1820,13 +1866,16 @@ fn decode_one_case(
                         text: text.clone(),
                     });
                 } else if matches!(expect.av_channel.as_deref(), Some("text" | "object")) {
-                    return err(p.section_line, "普通 AV text/object 检查必须声明 result");
+                    return err(p.section_line, "普通语言 text/object 检查必须声明 result");
                 }
-                // PLAN-1095: the node CPU oracle `{ Name: [texts] }` — only on
-                // a successful ordinary AV language-source check.
+                // PLAN-1095 / PLAN-1164: the node CPU oracle `{ Name: [texts] }` —
+                // only on a successful ordinary language-source check (AV or direct AC).
                 if let Some(nodes_cval) = &p.nodes {
                     if !language {
-                        return err(p.section_line, "nodes 仅用于 ac-av/language-source-run-v1");
+                        return err(
+                            p.section_line,
+                            "nodes 仅用于 ac-av/language-source-run-v1 或 ac/mir-native-language-v1",
+                        );
                     }
                     if !matches!(expect.completion, Completion::Success) {
                         return err(p.section_line, "nodes 需要成功完成（exit/stage 反例不适用）");

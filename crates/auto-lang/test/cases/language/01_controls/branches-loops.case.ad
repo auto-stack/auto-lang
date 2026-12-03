@@ -301,12 +301,16 @@ value:succ
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-N3"
-skip-reason: "native language lane named gap mn.admit.runtime-value: invalid native collection value/layout"
-skip-owner: "PLAN-1144"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
+channel: "text"
+result: "succ"
+
+#### stdout
+
+```text
+I won!
+```
 
 
 ## Case: 045-for-each-object
@@ -615,12 +619,10 @@ value:["osal", "al"]
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-N3"
-skip-reason: "native language lane named gap mn.admit.collections-observation: missing resource observation"
-skip-owner: "PLAN-1144"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
+channel: "text"
+result: "[\"osal\", \"al\"]"
 
 
 ## Case: 080-conditional-list-effects
