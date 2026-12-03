@@ -281,6 +281,13 @@ pub fn pf_stdin() int {
     return io_stdin()
 }
 
+pub fn pf_stdin_read_some(region int, off int, len int) int {
+    return io_stdin_read_some(region, off, len)
+}
+
+pub fn pf_shell_prog() Str { return "cmd.exe" }
+pub fn pf_shell_flag() Str { return "/C" }
+
 // ---- paths --------------------------------------------------------------------
 
 // attrs bits: 1 = directory, 2 = read-only; negative = error.
@@ -496,6 +503,31 @@ pub fn pf_spawn_cps(cps List<int>, capture int) int {
         return units
     }
     let ph = proc_spawn_w16(region, 0, units, capture)
+    buf_free(region)
+    return ph
+}
+
+pub fn pf_spawn_in_dir_cps(cps List<int>, dir Str, capture int) int {
+    if cps.len() == 0 {
+        return -4
+    }
+    let cap = (cps.len() + dir.len() * 2 + 8) * 2
+    let region = buf_alloc(cap)
+    if (region < 0) {
+        return region
+    }
+    let units = stage_cps(cps, 0, region, 0)
+    if (units <= 0) {
+        buf_free(region)
+        return units
+    }
+    let dir_uoff = units + 2
+    let dir_units = stage_w16(dir, region, dir_uoff * 2)
+    if (dir_units < 0) {
+        buf_free(region)
+        return dir_units
+    }
+    let ph = proc_spawn_in_dir_w16(region, 0, units, dir_uoff, dir_units, capture)
     buf_free(region)
     return ph
 }

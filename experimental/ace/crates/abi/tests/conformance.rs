@@ -87,3 +87,5 @@ mod operator_methods_1136;
 mod py_binop_1137;
 #[path = "cases/tls_sse_1195.rs"]
 mod tls_sse_1195;
+#[path = "cases/runtime_services_1195.rs"]
+mod runtime_services_1195;

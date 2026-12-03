@@ -210,6 +210,7 @@ const SYS_SYSPLAT_WIN: &str = include_str!("../../../../../../../stdlib/ace/sys/
 const SYS_SYSPLAT_LNX: &str = include_str!("../../../../../../../stdlib/ace/sys/sysplat_lnx.at");
 const SYS_PATH: &str = include_str!("../../../../../../../stdlib/ace/sys/path.at");
 const SYS_FILE: &str = include_str!("../../../../../../../stdlib/ace/sys/file.at");
+const SYS_IO: &str = include_str!("../../../../../../../stdlib/ace/sys/io.at");
 const SYS_ENV: &str = include_str!("../../../../../../../stdlib/ace/sys/env.at");
 const SYS_PROCESS: &str = include_str!("../../../../../../../stdlib/ace/sys/process.at");
 /// PLAN-982 (Q-982-2 裁定 B，第一步): the vetted ARGV provider — the narrow
@@ -304,6 +305,7 @@ pub fn stdlib_sys_files() -> Vec<(String, String)> {
         ("sysplat_lnx.at".to_string(), SYS_SYSPLAT_LNX.to_string()),
         ("path.at".to_string(), SYS_PATH.to_string()),
         ("file.at".to_string(), SYS_FILE.to_string()),
+        ("io.at".to_string(), SYS_IO.to_string()),
         ("env.at".to_string(), SYS_ENV.to_string()),
         ("process.at".to_string(), SYS_PROCESS.to_string()),
         ("time.at".to_string(), SYS_TIME.to_string()),
@@ -342,6 +344,7 @@ pub fn is_frozen_std_sys_module(id: &str, version: &str, source: &str) -> bool {
             || matches!(id, "sysplat_lnx" if source == SYS_SYSPLAT_LNX)
             || matches!(id, "path" if source == SYS_PATH)
             || matches!(id, "file" if source == SYS_FILE)
+            || matches!(id, "io" if source == SYS_IO)
             || matches!(id, "env" if source == SYS_ENV)
             || matches!(id, "process" if source == SYS_PROCESS || source == SYS_PROCESS_ARGV)
             || matches!(id, "time" if source == SYS_TIME)

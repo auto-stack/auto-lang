@@ -2638,8 +2638,34 @@ pub fn a2x_proc_pipe_read(ph: i32, which: i32, region: i32, off: i32, cap: i32, 
                     return -11;
                 }
             }
-            // non-blocking-ish: read what's available via a small slice
             let mut tmp = vec![0u8; 4096usize.min(cap as usize)];
+            #[cfg(windows)]
+            if let Some(dl) = deadline {
+                use std::os::windows::io::AsRawHandle;
+                let raw = if which == 1 {
+                    sl.out.as_ref().map(|s| s.as_raw_handle())
+                } else {
+                    sl.err.as_ref().map(|s| s.as_raw_handle())
+                };
+                if let Some(h) = raw {
+                    let mut avail: u32 = 0;
+                    let ok = PeekNamedPipe(h, core::ptr::null_mut(), 0, core::ptr::null_mut(), &mut avail, core::ptr::null_mut());
+                    if ok == 0 {
+                        let err = GetLastError();
+                        if err == 109 {
+                            return 0;
+                        }
+                    } else if avail == 0 {
+                        let now = std::time::Instant::now();
+                        if now >= dl {
+                            return -11;
+                        }
+                        let step = dl.duration_since(now).min(std::time::Duration::from_millis(5));
+                        std::thread::sleep(step);
+                        continue;
+                    }
+                }
+            }
             let stream: &mut dyn Read = if which == 1 {
                 match sl.out.as_mut() {
                     Some(s) => s,
