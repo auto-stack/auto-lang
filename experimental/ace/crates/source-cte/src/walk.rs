@@ -189,7 +189,7 @@ macro_rules! tree_walk {
                         pending.push(Node::Value(expr));
                         pending.push(Node::Block(body));
                     }
-                    Stmt::Break { .. } | Stmt::Continue { .. } => {}
+                    Stmt::Break { .. } | Stmt::Continue { .. } | Stmt::VarUninit { .. } => {}
                 }
             }
 

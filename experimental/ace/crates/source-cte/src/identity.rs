@@ -633,6 +633,7 @@ fn walk_stmt(stmt: &Stmt, out: &mut Vec<String>) {
             }
         }
         Stmt::Yield { value, .. } => walk_expr(value, out),
+        Stmt::VarUninit { name, .. } => out.push(name.name.clone()),
     }
 }
 

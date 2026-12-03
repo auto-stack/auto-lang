@@ -516,6 +516,7 @@ fn references_name(f: &FnItem, name: &str) -> bool {
                     crate::source::ast::Stmt::LetDestruct { value, .. } => {
                         sub.push(WalkItem::Expr(value));
                     }
+                    crate::source::ast::Stmt::VarUninit { .. } => {}
                     // PLAN-962 (T-08)：hold——体语句入队。
                     crate::source::ast::Stmt::Hold { body, .. } => {
                         sub.extend(body.stmts.iter().map(WalkItem::Stmt));
@@ -728,6 +729,7 @@ fn collect_lambdas(stmts: &[Stmt], out: &mut Vec<(Span, u64)>, src: &str) {
                     Stmt::LetDestruct { value, .. } => {
                         work.push(WalkItem::Expr(value));
                     }
+                    Stmt::VarUninit { .. } => {}
                     // PLAN-962 (T-08)：hold——体语句入队。
                     Stmt::Hold { body, .. } => {
                         for st in body.stmts.iter() {
@@ -2147,6 +2149,7 @@ fn extract_lambda_body(f: &FnItem, ordinal: usize) -> Option<ClosureBody> {
                     Stmt::LetDestruct { value, .. } => {
                         work.push(WalkItem::Expr(value));
                     }
+                    Stmt::VarUninit { .. } => {}
                     // PLAN-962 (T-08)：hold——体语句入队。
                     Stmt::Hold { body, .. } => {
                         for st in body.stmts.iter() {

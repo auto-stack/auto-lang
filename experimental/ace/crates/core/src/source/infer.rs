@@ -833,6 +833,9 @@ fn walk_block(
                 let ty = ann.as_ref().map_or(inferred, Ty::of_ann);
                 env.0.insert(name.name.clone(), ty);
             }
+            Stmt::VarUninit { name, ann, .. } => {
+                env.0.insert(name.name.clone(), Ty::of_ann(ann));
+            }
             Stmt::Assign { value, .. } => {
                 estimate(value, &env, ctx, sites);
             }
@@ -1952,6 +1955,9 @@ fn collect_block_value(
                 let inferred = estimate(value, &env, ctx, sites);
                 let ty = ann.as_ref().map_or(inferred, Ty::of_ann);
                 env.0.insert(name.name.clone(), ty);
+            }
+            Stmt::VarUninit { name, ann, .. } => {
+                env.0.insert(name.name.clone(), Ty::of_ann(ann));
             }
             // A valueless `return` is a Unit tail: every return bare = a
             // function with no result; bare mixed with a value keeps the

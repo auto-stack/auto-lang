@@ -927,6 +927,14 @@ pub enum Stmt {
         /// Keyword through the end of the initializer.
         span: Span,
     },
+    /// PLAN-1188 (T-06): `var <name> <ty>` — typed mutable local without
+    /// initializer in `auto` / `auto-packages` profiles (dummy-initialized).
+    VarUninit {
+        kw: Span,
+        name: Ident,
+        ann: TypeAnn,
+        span: Span,
+    },
     Assign {
         target: AssignTarget,
         value: Expr,

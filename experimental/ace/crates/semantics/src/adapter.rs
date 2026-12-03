@@ -521,6 +521,9 @@ fn project_stmt(s: &core_ast::Stmt) -> Result<InputStmt, String> {
             value: project_expr(&value),
             span: Span::new(sp.start as u32, sp.end as u32),
         },
+        core_ast::Stmt::VarUninit { .. } => {
+            return Err("uninitialized var is unsupported in this semantic profile".to_string());
+        }
         core_ast::Stmt::Assign {
             target,
             value,

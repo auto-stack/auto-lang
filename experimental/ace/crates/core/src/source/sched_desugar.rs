@@ -902,6 +902,7 @@ fn inner_span(s: &Stmt) -> Span {
         | Stmt::While { span, .. }
         | Stmt::Loop { span, .. }
         | Stmt::Let { span, .. }
+        | Stmt::VarUninit { span, .. }
         | Stmt::Assign { span, .. }
         | Stmt::Return { span, .. }
         | Stmt::ExprStmt { span, .. }

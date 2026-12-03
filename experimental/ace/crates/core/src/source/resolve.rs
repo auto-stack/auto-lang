@@ -7972,6 +7972,20 @@ impl<'a, 's> FnResolver<'a, 's> {
                     Stmt::IndexAssign(_) => {}
                     // PLAN-1082: a place assign is an effect statement.
                     Stmt::PlaceAssign(_) => {}
+                    Stmt::VarUninit { name, ann, .. } => {
+                        let vt = if self.profile.is_collections() {
+                            vt_of_ann_coll(
+                                ann,
+                                self.rec_index,
+                                self.coll,
+                                &mut Vec::new(),
+                                TypePos::Local,
+                            )
+                        } else {
+                            vt_of_ann(ann, self.rec_index, &mut Vec::new())
+                        };
+                        visible.insert(name.name.clone(), vt);
+                    }
                     // PLAN-962 (T-08): hold — alias names the held local
                     // inside the body scope only.
                     Stmt::Hold {
@@ -11881,6 +11895,13 @@ impl<'a, 's> FnResolver<'a, 's> {
         let (mut r_stmts, mut rhs, r_div) = self.resolve_expr_in_branch(rhs_ast, Some(res_vt));
         if !r_div {
             retag_literal(&mut rhs, res_vt);
+            if self.profile.is_auto_language() {
+                retag_integer_literal(&mut rhs, res_vt);
+                if res_vt == VT::StrOwned && rhs.vt == VT::Str {
+                    rhs.vt = VT::StrOwned;
+                }
+                self.adapt_argument_type(&mut rhs, res_vt);
+            }
             if rhs.vt != res_vt {
                 self.bind_err(
                     "source.type-mismatch",
@@ -14886,6 +14907,28 @@ impl<'a, 's> FnResolver<'a, 's> {
                 } => return self.resolve_unwrap_or(lhs, rhs, expect, v.span),
                 ExprKind::UnwrapOr { inner, fallback } => {
                     return self.resolve_unwrap_or(inner, fallback, expect, v.span);
+                }
+                ExprKind::MethodCall {
+                    recv,
+                    name,
+                    args,
+                    instance: None,
+                } if self.profile.is_auto_language()
+                    && name.name == "unwrap_or"
+                    && args.len() == 1
+                    && !matches!(
+                        &recv.kind,
+                        ExprKind::Var(id)
+                            if self.lookup(&id.name).is_none()
+                                && (self.rec_index.contains_key(&id.name)
+                                    || self.coll.variants.iter().any(|v| v.name == id.name))
+                    ) =>
+                {
+                    let fallback = match &args[0] {
+                        ast::Arg::Pos(e) | ast::Arg::MovePos(e) => e,
+                        ast::Arg::Named { value, .. } => value,
+                    };
+                    return self.resolve_unwrap_or(recv, fallback, expect, v.span);
                 }
                 ExprKind::Propagate { inner } => {
                     return self.resolve_propagate(inner, v.span);
@@ -18644,6 +18687,58 @@ impl<'a, 's> FnResolver<'a, 's> {
                             span: *span,
                         });
                 }
+                Stmt::VarUninit { name, ann, span, .. } => {
+                    let mut rule = if self.profile.is_collections() {
+                        vt_of_ann_coll(ann, self.rec_index, self.coll, self.diags, TypePos::Local)
+                    } else {
+                        vt_of_ann(ann, self.rec_index, self.diags)
+                    };
+                    if self.profile.is_auto_language() && rule == VT::Str {
+                        rule = VT::StrOwned;
+                    }
+                    let vt = self.binding_ty(*span, rule);
+                    if self.rec_index.contains_key(&name.name) {
+                        self.bind_err(
+                            "source.duplicate",
+                            format!(
+                                "local `{}` shadows the record type of the same name; rename the local",
+                                name.name
+                            ),
+                            *span,
+                        );
+                    }
+                    let value = self.dummy_of(vt, *span);
+                    let lref = LocalRef(self.locals.len());
+                    let cell_binding = matches!(vt, VT::I32 | VT::Bool | VT::Char)
+                        && self.shared_cell_spans.contains(&name.span.start);
+                    self.locals.push(LocalDecl {
+                        name: name.name.clone(),
+                        vt,
+                        mutable: true,
+                        mode: ast::ParamMode::Default,
+                        is_param: false,
+                        param_index: None,
+                        capture_index: None,
+                        cell: cell_binding,
+                        is_capture: false,
+                        span: *span,
+                    });
+                    self.scopes
+                        .last_mut()
+                        .unwrap()
+                        .names
+                        .insert(name.name.clone(), lref);
+                    self.declared_names.insert(name.name.clone());
+                    stack
+                        .last_mut()
+                        .expect("resolve frame")
+                        .stmts
+                        .push(RStmt::Let {
+                            local: lref,
+                            value,
+                            span: *span,
+                        });
+                }
                 Stmt::Assign {
                     target,
                     value,
@@ -20145,7 +20240,8 @@ impl<'a, 's> FnResolver<'a, 's> {
                     kind: RExprKind::Unit,
                 }
             }
-            ExprKind::If { cond, then, else_chain, els, .. } if self.coll.age_package =>
+            ExprKind::If { cond, then, else_chain, els, .. }
+                if self.coll.age_package || self.profile.is_auto_language() =>
                 self.resolve_age_if_value(cond, then, else_chain, els.as_deref(), e.span),
             // PLAN-117（U05 029 真语料）：if 表达式——cond/then/链/els 各自
             // 解析；vt=then 支（宽松收敛），链与末 else 走读供诊断。
@@ -22901,6 +22997,25 @@ impl<'a, 's> FnResolver<'a, 's> {
                             );
                             continue;
                         }
+                        if self.profile.is_auto_language()
+                            && instance.is_none()
+                            && name.name == "unwrap_or"
+                            && args.len() == 1
+                            && !matches!(
+                                &recv.kind,
+                                ExprKind::Var(id)
+                                    if self.lookup(&id.name).is_none()
+                                        && (self.rec_index.contains_key(&id.name)
+                                            || self.coll.variants.iter().any(|v| v.name == id.name))
+                            )
+                        {
+                            let fallback = match &args[0] {
+                                ast::Arg::Pos(e) | ast::Arg::MovePos(e) => e,
+                                ast::Arg::Named { value, .. } => value,
+                            };
+                            out[slot] = self.resolve_unwrap_or(recv, fallback, None, node.span);
+                            continue;
+                        }
                         if let Some(host_call) = self
                             .try_resolve_http_effect(node)
                             .or_else(|| self.try_resolve_json_value(node))
@@ -24530,6 +24645,38 @@ impl<'a, 's> FnResolver<'a, 's> {
                             r = typed;
                         }
                     }
+                    // PLAN-1188 (T-06): in ordinary Auto, an unsuffixed integer
+                    // literal paired with a wide/unsigned integer operand retags
+                    // to the peer's width (`limit * 70 / 100` where `limit uint`).
+                    if self.profile.is_auto_language()
+                        && matches!(
+                            op,
+                            BinOp::Add
+                                | BinOp::Sub
+                                | BinOp::Mul
+                                | BinOp::Div
+                                | BinOp::Rem
+                                | BinOp::BitAnd
+                                | BinOp::BitOr
+                                | BinOp::BitXor
+                                | BinOp::Lt
+                                | BinOp::Le
+                                | BinOp::Gt
+                                | BinOp::Ge
+                                | BinOp::Eq
+                                | BinOp::Ne
+                        )
+                    {
+                        if l.vt == VT::I32
+                            && matches!(r.vt, VT::I8 | VT::U8 | VT::U32 | VT::I64 | VT::U64)
+                        {
+                            retag_integer_literal(&mut l, r.vt);
+                        } else if r.vt == VT::I32
+                            && matches!(l.vt, VT::I8 | VT::U8 | VT::U32 | VT::I64 | VT::U64)
+                        {
+                            retag_integer_literal(&mut r, l.vt);
+                        }
+                    }
                     // PLAN-961: the typed numeric surface — same-type
                     // operands (no implicit promotion), comparisons → bool,
                     // bit ops int-only; the result carries the operand type.
@@ -25897,6 +26044,33 @@ impl<'a, 's> FnResolver<'a, 's> {
                         format!("numeric receiver has no method `{other}` in this profile"),
                         span,
                     );
+                }
+            }
+        }
+        if self.profile.is_auto_language() && to_word.is_none() && args.is_empty() {
+            if let VT::Tuple(ti) = recv.vt {
+                if let Some(idx_str) = name.name.strip_prefix("get_") {
+                    if let Ok(index) = idx_str.parse::<usize>() {
+                        if let Some(&elem_vt) =
+                            self.coll.tuples.get(ti).and_then(|t| t.get(index))
+                        {
+                            let get_expr = ResolvedExpr {
+                                span,
+                                vt: elem_vt,
+                                kind: RExprKind::TupleGet {
+                                    base: Box::new(recv),
+                                    index,
+                                },
+                            };
+                            return if elem_vt == VT::StrOwned {
+                                Self::clone_owned_text(get_expr)
+                            } else if self.vt_is_coll_owned(elem_vt) {
+                                self.clone_collection_value(get_expr)
+                            } else {
+                                get_expr
+                            };
+                        }
+                    }
                 }
             }
         }

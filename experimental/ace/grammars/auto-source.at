@@ -2660,6 +2660,16 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
                 opt { ret-ty(field: "ty") }
                 block(field: "body")
             }
+            // PLAN-1188 (T-06): let `spawn` name a function or static/instance method.
+            alt(profiles: [auto, auto-packages]) {
+                r-spawn(field: "name")
+                opt(profiles: [auto, auto-packages]) { type-params(field: "type_params") }
+                lparen() {}
+                params(repeat: "opt", field: "params")
+                rparen() {}
+                opt { ret-ty(field: "ty") }
+                block(field: "body")
+            }
             // Ordinary Auto and AAC include failable returns and the legacy
             // scheduler marker. Prefer a complete return annotation.
             alt(profiles: [aac, auto]) {
@@ -2729,7 +2739,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt { ident(field: "word") }
         }
         type-param-constraint(profiles: [scalar-instances, scalar-ct, packages-modules, packages-ct, record, record-instances, text-record-instances, aggregates, auto, packages-aggregates, scheduler, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, auto-packages]) { r-has(field: "kw") {} ident(field: "bound") }
-        params { param() {} many { param-tail() {} } }
+        params { param() {} many { param-tail() {} } opt(profiles: [auto, auto-packages]) { comma() {} } }
         param-tail { comma() {} param() {} }
         param {
             // PLAN-1080（D-04）：普通 Auto 语言面收纳旧无类型形参
@@ -2785,6 +2795,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) { double-kw(field: "word") }
             alt(profiles: [numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) { f64-kw(field: "word") }
             alt(profiles: [record, record-instances, collections, closures, numeric, aggregates, auto, packages-modules, packages-ct, packages-aggregates, scheduler, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, auto-packages]) { generic-ty(field: "generic") }
+            alt(profiles: [auto, auto-packages]) { paren-generic-ty(field: "generic") }
             alt(profiles: [aggregates, auto, scheduler, auto-packages]) { tilde-ty(field: "tilde") }
             alt(profiles: [auto]) { future-ty(field: "tilde") }
             // PLAN-1134（T-02）：AGE 两面的事件 API 等待类型 `~T`。
@@ -2824,6 +2835,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) { double-kw(field: "word") }
             alt(profiles: [numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) { f64-kw(field: "word") }
             alt(profiles: [record, record-instances, collections, closures, numeric, aggregates, auto, packages-modules, packages-ct, packages-aggregates, scheduler, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, auto-packages]) { generic-ty(field: "generic") }
+            alt(profiles: [auto, auto-packages]) { paren-generic-ty(field: "generic") }
             alt(profiles: [aggregates, auto, scheduler, auto-packages]) { tilde-ty(field: "tilde") }
             alt(profiles: [auto]) { future-ty(field: "tilde") }
             // PLAN-1134（T-02）：AGE 两面的事件 API 等待类型 `~T`。
@@ -2877,6 +2889,12 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             lt() {}
             type-args(field: "args")
             gt() {}
+        }
+        paren-generic-ty(profiles: [auto, auto-packages]) {
+            ident(field: "name")
+            lparen(same-line: true) {}
+            type-args(field: "args")
+            rparen() {}
         }
         type-args(profiles: [record, record-instances, collections, closures, numeric, aggregates, auto, packages-modules, packages-ct, packages-aggregates, scheduler, packages-aggregates-ct, age-package, auto-packages, age-component]) { type-arg() {} many { type-arg-tail() {} } }
         type-arg-tail(profiles: [record, record-instances, collections, closures, numeric, aggregates, auto, packages-modules, packages-ct, packages-aggregates, scheduler, packages-aggregates-ct, age-package, auto-packages, age-component]) { comma() {} type-arg() {} }
@@ -3225,6 +3243,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         // 字段：`name` `:`? 类型（旧 parser 的可选冒号）
         field-member {
             many(profiles: [auto, auto-packages, aac]) { declaration-attribute(field: "attribute") {} }
+            opt(profiles: [auto, auto-packages]) { r-pub(field: "pub") }
             ident(field: "name")
             opt { colon() {} }
             opt(profiles: [auto-packages]) { colon() {} }
@@ -3489,6 +3508,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             // 语句备选机制未定；裸 `hold` 拼写见 SD-01 待办）。
             alt(profiles: [aggregates, auto, scheduler, auto-packages]) { let-hold-stmt() {} }
             alt { var-stmt() {} }
+            alt(profiles: [auto, auto-packages]) { var-uninit-stmt() {} }
             alt { assign-stmt() {} }
             alt(profiles: [record, record-instances, text-record, age-h0, age-component, text-record-instances, collections, closures, packages-modules, packages-ct, aggregates, auto, packages-aggregates, scheduler, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, config-document, auto-packages]) { path-assign-stmt() {} }
             // PLAN-962（L-48）：索引赋值 `xs[i] = v`。PLAN-964：closures 面
@@ -3601,6 +3621,11 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             opt { ann-ty(field: "ann") }
             assign() {}
             expr(field: "value")
+        }
+        var-uninit-stmt(profiles: [auto, auto-packages]) {
+            var(field: "kw")
+            ident(field: "name")
+            ann-ty(field: "ann")
         }
         assign-stmt {
             ident(field: "name")
@@ -3929,6 +3954,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         // ---- 表达式 ----
         expr {
             alt(profiles: [core]) { pratt(of: "core-ops") }
+            alt(profiles: [auto, auto-packages]) { auto-ternary-expr() {} }
             alt(profiles: [aggregates, auto, scheduler, auto-packages]) { pratt(of: "aggregates-ops") }
             // PLAN-946: the packages-aggregates face keeps the packages
             // wide-ops surface (its expressions are the packages-module set).
@@ -3938,6 +3964,13 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             // token 自 PLAN-961 起已在本面声明，此前无算符表引用）。
             alt(profiles: [packages-aggregates-ct]) { pratt(of: "packages-aggregates-ct-ops") }
             alt(profiles: [numeric]) { pratt(of: "numeric-ops") }
+        }
+        auto-ternary-expr(profiles: [auto, auto-packages]) {
+            pratt(of: "aggregates-ops", field: "cond")
+            question(same-line: true) {}
+            expr(field: "then")
+            colon() {}
+            expr(field: "els")
         }
         // 一元前缀（右结合）：字面量分支先行（`-5` 带符号折叠），`-x`/`!x`
         // 仅 wide 族；core 面经投影保真旧"仅字面量前一元减"拒绝
@@ -4019,7 +4052,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [auto]) { dot(same-line: true) r-go(field: "member") }
             // PLAN-968: `Task.spawn` — the reserved `spawn` as a method
             // member (scheduler face only).
-            alt(profiles: [scheduler, auto]) { dot(same-line: true) r-spawn(same-line: true, field: "member") }
+            alt(profiles: [scheduler, auto, auto-packages]) { dot(same-line: true) r-spawn(same-line: true, field: "member") }
             // PLAN-981（D-981-GFX-SPAWN-SPELLING）：021 冻结拼写 `render2d.spawn`
             // ——`spawn` 是全域保留 token，普通 `ident` 成员位匹配不到，AGE 作者
             // 面因此写不出该服务调用。只开**成员位**（不新增 token、不改拼写）；
@@ -4449,8 +4482,14 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         lambda-params(profiles: [closures, numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) { lambda-param() {} many { lambda-param-tail() {} } }
         lambda-param-tail(profiles: [closures, numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) { comma() {} lambda-param() {} }
         lambda-param(profiles: [closures, numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) {
-            ident(field: "name")
-            ann-ty(field: "ty")
+            alt(profiles: [auto, auto-packages]) {
+                ident(field: "name")
+                opt { ann-ty(field: "ty") }
+            }
+            alt {
+                ident(field: "name")
+                ann-ty(field: "ty")
+            }
         }
         // 隐式 self：`.name` / `.name(args)`（record 族）
         leading-dot(profiles: [record, record-instances, text-record, age-h0, age-component, text-record-instances, collections, packages-modules, packages-ct, aggregates, auto, packages-aggregates, scheduler, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, config-document, auto-packages]) {
@@ -4507,7 +4546,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt { int-lit(field: "value") }
             alt(profiles: [numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) { affix-num(field: "value") }
         }
-        args { arg(repeat: "opt") many { arg-tail() {} } }
+        args { arg(repeat: "opt") many { arg-tail() {} } opt(profiles: [auto, auto-packages]) { comma() {} } }
         arg-tail { comma() {} arg() {} }
         arg {
             alt { named-arg() {} }

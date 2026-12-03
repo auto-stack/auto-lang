@@ -315,6 +315,9 @@ pub(crate) fn analyze_capture_uses(
                 Stmt::LetDestruct { value, .. } => {
                     visit_expr(value, outer_locals, scopes, uses, by_name);
                 }
+                Stmt::VarUninit { name, .. } => {
+                    scopes.last_mut().unwrap().insert(name.name.clone());
+                }
                 // PLAN-962 (T-08): hold — the body's expression statements
                 // capture through the aliased local (name alias).
                 Stmt::Hold { bind, body, .. } => {
@@ -732,6 +735,12 @@ pub(crate) fn scan_shared_capture_cells(
                 }
                 // PLAN-962: tuple destructuring reads the value.
                 Stmt::LetDestruct { value, .. } => visit_expr(value, scopes, shared),
+                Stmt::VarUninit { name, .. } => {
+                    scopes
+                        .last_mut()
+                        .unwrap()
+                        .insert(name.name.clone(), (name.span.start, false));
+                }
                 // PLAN-962 (T-08): hold — body expression statements only.
                 Stmt::Hold { body, .. } => {
                     for st in &body.stmts {

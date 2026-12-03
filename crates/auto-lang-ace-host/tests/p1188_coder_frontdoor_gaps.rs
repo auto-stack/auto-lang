@@ -533,3 +533,79 @@ fn p1188_t06_coder_frontdoor_gaps_cold_build_and_run() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// PLAN-1188 T-06 Step 2: 尾随逗号、括号泛型 `Result(T, E)`、无类型 lambda 形参、
+/// 三元 `?:`、`uint` 二元字面量重标、`tuple.get_N()`、`spawn` 方法名、
+/// `pub` 字段、无初始值 `var x T` 与 `Option.unwrap_or(default)`。
+#[test]
+fn p1188_t06_step2_syntax_and_unwrap_or() {
+    let sources: Vec<(String, String)> = vec![
+        (
+            "gate".into(),
+            r#"pub type Gate {
+    pub step_id str
+    pub count uint
+
+    static fn spawn(
+        step_id str,
+        count uint,
+    ) Gate {
+        return Gate(step_id, count)
+    }
+}
+
+pub enum ToolError {
+    NotFound(str)
+}
+
+pub fn check(flag bool, opt ?str, n ?uint, xs ?List<str>,) Result(str, ToolError) {
+    var pending Gate
+    if flag {
+        pending = Gate.spawn(
+            "s1",
+            10u32,
+        )
+    }
+    let label = opt.unwrap_or("none")
+    let num = n.unwrap_or(0)
+    let items = xs.unwrap_or([])
+    let pct = (pending.count * 70) / 100
+    let pair = ("ok", pct)
+    let tag_val = flag ? pair.get_0() : label
+    let f = (x) => x + 1
+    let bumped = f(num as int)
+    if items.len() > 0 {
+        return Ok(f"${tag_val}:${bumped}:${pair.get_1()}")
+    }
+    return Ok(f"${tag_val}:${bumped}")
+}
+"#
+            .into(),
+        ),
+        (
+            "main".into(),
+            r#"use gate: Gate, check
+
+fn main() int {
+    is check(true, None, Some(4u32), None,) {
+        Ok(s) -> print(s)
+        Err(_) -> return 1
+    }
+    return 0
+}
+"#
+            .into(),
+        ),
+    ];
+    let fileset = transpile_package_rust(&sources, "main").expect("step2 transpile");
+    let gen_rs = fileset
+        .files
+        .iter()
+        .find(|f| f.name == "generated.rs")
+        .map(|f| f.text.as_str())
+        .unwrap_or("");
+    assert!(gen_rs.contains("Gate"), "generated.rs:\n{gen_rs}");
+    assert!(gen_rs.contains("Gate_spawn"), "generated.rs:\n{gen_rs}");
+    assert!(gen_rs.contains("fn_p3_appm4_gate_check"), "generated.rs:\n{gen_rs}");
+    assert!(gen_rs.contains("fn___closure_p3_appm4_gate_check_0"), "generated.rs:\n{gen_rs}");
+}

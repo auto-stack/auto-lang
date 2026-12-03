@@ -412,6 +412,10 @@ impl Refs {
                 self.expr(value);
                 self.bind(name);
             }
+            Stmt::VarUninit { name, ann, .. } => {
+                self.type_ann(ann);
+                self.bind(name);
+            }
             Stmt::Assign { value, .. } => self.expr(value),
             Stmt::IndexAssign(assign) => {
                 self.expr(&assign.index);

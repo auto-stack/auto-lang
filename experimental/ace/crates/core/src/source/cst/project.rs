@@ -12146,6 +12146,23 @@ impl<'a> Engine<'a> {
                 mutable,
             });
             self.stack.push(Frame::ExprEnter(value_n));
+        } else if kind == self.cx.k.var_uninit_stmt.unwrap_or(u32::MAX) {
+            let kw = self
+                .cx
+                .child_of_kind(inner, self.cx.k.tok_var)
+                .map(|l| self.cx.span_of(l))
+                .unwrap_or(Span { start: 0, end: 0 });
+            let name_leaf = self.cx.field_child(inner, "name").expect("var name");
+            let name = ident_of(&mut self.cx, name_leaf);
+            console_name_check(&mut self.cx, &name);
+            let ann = self.classify_storage_word(self.cx.field_child(inner, "ann").expect("var ann"));
+            let span = kw.join(ann.span);
+            self.vals.push(Val::S(Stmt::VarUninit {
+                kw,
+                name,
+                ann,
+                span,
+            }));
         } else if kind == self.cx.k.assign_stmt
             || kind == self.cx.k.path_assign_stmt.unwrap_or(u32::MAX)
         {
@@ -12927,6 +12944,44 @@ impl<'a> Engine<'a> {
             let span = self.cx.span_of(node);
             self.stack.push(Frame::AsyncBlockFinish { span });
             self.enter_block(self.cx.field_child(node, "body").expect("async body"));
+            return;
+        }
+        if Some(kind) == self.cx.k.auto_ternary_expr {
+            let span = self.cx.span_of(node);
+            let cond = self
+                .cx
+                .field_child(node, "cond")
+                .map(|c| self.project_expr_sync(c))
+                .unwrap_or_else(|| Expr {
+                    span,
+                    kind: ExprKind::IntLit(0),
+                });
+            let then = self
+                .cx
+                .field_child(node, "then")
+                .map(|t| self.project_expr_sync(t))
+                .unwrap_or_else(|| Expr {
+                    span,
+                    kind: ExprKind::IntLit(0),
+                });
+            let els = self
+                .cx
+                .field_child(node, "els")
+                .map(|e| self.project_expr_sync(e))
+                .unwrap_or_else(|| Expr {
+                    span,
+                    kind: ExprKind::IntLit(0),
+                });
+            self.vals.push(Val::E(Expr {
+                span,
+                kind: ExprKind::If {
+                    cond: Box::new(cond),
+                    then: Box::new(then),
+                    else_chain: Vec::new(),
+                    els: Some(Box::new(els)),
+                    span,
+                },
+            }));
             return;
         }
         if kind == self.cx.k.expr {
@@ -17871,6 +17926,7 @@ impl GenericExpand {
                 | Stmt::Assign { value, .. }
                 | Stmt::LetDestruct { value, .. }
                 | Stmt::Return { value, .. } => self.resolve_typed_ctors_in_expr(value),
+                Stmt::VarUninit { .. } => {}
                 Stmt::IndexAssign(ia) => {
                     self.resolve_typed_ctors_in_expr(&mut ia.index);
                     self.resolve_typed_ctors_in_expr(&mut ia.value);

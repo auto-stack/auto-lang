@@ -271,6 +271,11 @@ impl<'a> Env<'a> {
                 }
                 Ok(())
             }
+            Stmt::VarUninit { name, ann, .. } => {
+                rewrite_type_ann(ann, self.specs, self.user_shadows_map)?;
+                self.bind_local(&name.name, ann.clone());
+                Ok(())
+            }
             Stmt::Assign { target, value, .. } => {
                 let expected = self.resolve_assign_target_ty(target);
                 self.rewrite_expr(value, expected.as_ref())

@@ -289,6 +289,12 @@ fn walk_stmt<'a>(
                 span: pa.span,
             });
         }
+        Stmt::VarUninit { span, .. } => {
+            return Err(WalkError::Unsupported {
+                what: "var-uninit-statement",
+                span: *span,
+            });
+        }
         Stmt::Let {
             name,
             ann,

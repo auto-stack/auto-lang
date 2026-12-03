@@ -3389,6 +3389,17 @@ fn shift_stmt(s: &mut Stmt, offset: usize) {
             shift_expr(value, offset);
             sh(span, offset);
         }
+        Stmt::VarUninit {
+            kw,
+            name,
+            ann,
+            span,
+        } => {
+            sh(kw, offset);
+            sh(&mut name.span, offset);
+            shift_ann(ann, offset);
+            sh(span, offset);
+        }
         Stmt::Assign {
             target,
             value,
@@ -4408,6 +4419,10 @@ impl<'a> Walker<'a> {
                         self.walk_ann(a)?;
                     }
                     self.walk_expr(value, &locals)?;
+                    next_locals.insert(name.name.clone());
+                }
+                Stmt::VarUninit { name, ann, .. } => {
+                    self.walk_ann(ann)?;
                     next_locals.insert(name.name.clone());
                 }
                 Stmt::Assign {
@@ -5583,6 +5598,7 @@ fn stmt_span(s: &Stmt) -> Span {
         Stmt::Hold { span, .. } => *span,
         Stmt::ExprStmt { span, .. }
         | Stmt::Let { span, .. }
+        | Stmt::VarUninit { span, .. }
         | Stmt::Assign { span, .. }
         | Stmt::Return { span, .. }
         | Stmt::If { span, .. }

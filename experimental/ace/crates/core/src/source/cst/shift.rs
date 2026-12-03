@@ -367,6 +367,12 @@ fn shift_stmt(s: &mut Stmt, delta: SpanPlacement) {
             place_expr(value, delta);
             shift_span(span, delta);
         }
+        Stmt::VarUninit { kw, name, ann, span } => {
+            shift_span(kw, delta);
+            shift_ident(name, delta);
+            shift_type_ann(ann, delta);
+            shift_span(span, delta);
+        }
         Stmt::Let {
             kw,
             name,
