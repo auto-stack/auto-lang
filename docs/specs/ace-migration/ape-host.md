@@ -64,3 +64,8 @@ PLAN-1183 交付 `editor.syntax/v1` 的 Windows 原生 AutoEdit 路径。运行�
 - **声明式 UI 扩展点与 `ui.render` 权限（`ui.rs`）**：`ExtensionRegistry::autoedit_default()` 新增登记 `ui.panel/v1`、`ui.status/v1` 与 `ui.settings/v1`（允许载荷 `resource`/`source`/`abc`）。挂载 `ui.panel/v1` 或 `ui.status/v1` 须持有 `ui.render` 权限，缺权由 `validate_panel_descriptor` / `validate_status_item` 返回 `ape.permission`。
 - **受检视图树原语与预算**：`UiNode` 仅允许 `column`、`row`、`text`、`button`、`badge`、`input`、`toggle`、`select`、`divider`、`list` 十类原语；深度上限 `MAX_UI_DEPTH = 16`、节点上限 `MAX_UI_NODES = 256`、载荷上限 `MAX_UI_BYTES = 32 KiB`，拒绝 `<script`、`javascript:` 等未授权原语。
 - **自动设置页派生与持久化**：`derive_settings_form` 直接从 `plugin.atom` 的 `settings` Atom Schema 派生 `SettingsFormField[]` 并合并 `PluginStorage` 已存值；`validate_and_persist_setting` 在写回 `PluginStorage`（键 `settings.<key>`）前强制校验类型、整型 `min`/`max` 与 `enum` `values` 选项，越界输入返回 `ape.resource`。
+
+## 语言智能（`language.intelligence/v1`）与受控外部 LSP 托管（`language.lsp/v1`）（PLAN-1211, SD-01）
+
+- **纯 ABC 语言智能（`lsp.rs`）**：`ExtensionRegistry::autoedit_default()` 登记 `language.intelligence/v1`（允许 `resource`/`source`/`abc`）。`IntelligenceResponse` 返回 `base_revision`、`completions[]`（≤ 256 项）、`hover?` 与 `edits[]`；`validate_intelligence_response` 强制校验 `base_revision == current_revision` 及全部范围的 UTF-8 字符边界。
+- **受控外部 LSP 托管（`language.lsp/v1`）**：仅允许 `resource` 载荷，声明 `LspServerSpec { id, language, command, args, binary_sha256?, initialization_options? }`。启动必须持有 `process.lsp` 权限且通过宿主命令白名单与可选可执行文件 SHA-256 校验；`validate_lsp_server_spec` 显式拒绝 shell 元字符与 `..` 路径逃逸。`ManagedLspProcess` 通过 `Stdio::piped()` 直接拉起子进程并绑定规范化工作区 `rootUri`，使用有界 `Content-Length` JSON-RPC 2.0 帧（`MAX_LSP_FRAME_BYTES = 2 MiB`），在 `stop()`/`Drop`/卸载时强杀并回收子进程。
