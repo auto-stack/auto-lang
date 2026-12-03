@@ -1173,7 +1173,7 @@ B仍按原EVENT-SPLIT/三波/UI→OS→候选/安装/退役；不等完整982/98
 | **Unicode 文本** | 可独立建档。钉版表数据、冻结各端文本行为和分配边界，交分类、大小写与归一化向量。 |
 | **正则** | 可先确定旧模式分母和有界引擎范围，Unicode 字符类相关工作消费 Unicode 文本的正式合同。旧正则用例按操作接替。 |
 | **流式 JSON／CSV** | 可独立建档。依 975/1124 及已交字节流，先交宽整数精确与增量消费，一套解析语义面向内存和文件。 |
-| **流式压缩与归档写入** | 已立项 [PLAN-1196](../../plans/1196-m2-streaming-compression-and-archive-write.md)（`executing`）。以现有解码和字节流为基线，写入切片消费 1186 的公共 CRC-32，首批 gzip 流（RFC 1952/1951）和 ZIP Stored 写入。 |
+| **流式压缩与归档写入** | [PLAN-1196](../../plans/archive/1196-m2-streaming-compression-and-archive-write.md) `archived`（7/7 已落主）。已交 `std.gzip`、`std.gzipfile` 与 `std.zip` Stored 写入（复用 `std.digest` 公共 CRC-32）。 |
 | **脚本常用库** | 优先建日期与 duration 切片，参数解析与日志按消费者另拆。复用 973 的时钟和标准流。 |
 
 上述方向尚未取号。扩充按原义务账本映射兼容操作，新增加的阶段门由正式计划确认。Windows 三端组合证据由 [1068](../../plans/1068-ace-m2b-three-backend-parity-and-aac-proof.md) 接收，A2PY 与 AV 适用来源、原 A2C 义务照现行合同，Linux 实跑仍归 [1063](../../plans/1063-ace-stdlib-linux-deferred-validation.md)。D-1147-02 请求量与实际交付量差继续按现行合同跟踪，扩充包不得以放宽通用预算代替单包验收。

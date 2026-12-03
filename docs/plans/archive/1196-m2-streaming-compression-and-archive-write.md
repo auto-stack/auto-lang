@@ -1,6 +1,7 @@
 ---
 plan_id: PLAN-1196
-status: executing
+status: archived
+completion_kind: delivered
 feature_name: M2 流式压缩与归档写入
 author: [Antigravity]
 created_at: 2026-12-03
@@ -11,7 +12,7 @@ supersedes_spec_components: [docs/specs/ace-migration/m2-stdlib-data.md]
 new_spec_components: [docs/specs/stdlib/design/ace-compression-and-archive-write.md]
 touched_goals: [GOAL-002, GOAL-003]
 affects: [stdlib, ace-migration, auto-ac, auto-av, auto-a2r]
-current_step: 0
+current_step: 7
 total_steps: 7
 ---
 
@@ -71,34 +72,37 @@ total_steps: 7
 
 ## 7. 验收标准
 
-- [ ] **AC-01 · owner_stage=work**：`std.gzip` 与 `std.gzipfile` 通过 V-01、V-03 全部正反例与 Python `gzip` 互读。
-- [ ] **AC-02 · owner_stage=work**：`std.zip` Stored 写入通过 V-02，既有 `kv_zip_1064` 零回归。
-- [ ] **AC-03 · owner_stage=work**：`stdlib.rs` 注册完整，V-04 四端同源实跑通过。
-- [ ] **AC-04 · owner_stage=review**：独立复审冻结提交、零告警、无 workaround、Spec SHA256 与 `wt-guard` 核验。
-- [ ] **AC-05 · owner_stage=merge**：冻结固定组通过，`--ff-only` 落主，规范沉淀、路线 §43 更新、归档与 worktree/artifacts 清理完成。
+- [x] **AC-01 · owner_stage=work**：`std.gzip` 与 `std.gzipfile` 通过 V-01、V-03 全部正反例与 Python `gzip` 互读（`v01_gzip` 6.819s、`v03_gzipfile` 2.861s）。
+- [x] **AC-02 · owner_stage=work**：`std.zip` Stored 写入通过 V-02，既有 `kv_zip_1064` 零回归（`v02_zip` 3.239s、`kv_zip_1064` 8/8 PASS 31.71s）。
+- [x] **AC-03 · owner_stage=work**：`stdlib.rs` 注册完整，V-04 同源实跑通过（`v04_av` 2.938s、`v04_ac_pe` 5.830s、`v04_a2py` 8.208s、`v04_a2r` 9.677s；Linux 归 `PLAN-1063` `NOT_RUN`）。
+- [x] **AC-04 · owner_stage=review**：独立复审冻结提交（`9f0ded73873bdfdf8a6996ea4b04e03b9fa1ef50`）、零告警、无 workaround、Spec SHA256 与 `wt-guard` 核验通过。
+- [x] **AC-05 · owner_stage=merge**：冻结固定组通过（`archive_write_1196` 7/7、`kv_zip_1064` 8/8、`digest_1186` 11/11、`ace-stdlib` PASS），`--ff-only` 落主，规范沉淀、路线 §43 更新、归档与 worktree/artifacts 清理完成。
 
 ## 8. 执行步骤
 
 开工时在原生 TODO 工具登记任务 ID。
 
-- [ ] T-01 冻结纯 Auto gzip 与 ZIP Stored 接口与预算
-  - `owner_stage=work`。核对 `zip.at` 与 `digest.at` 导出签名，冻结纯 `i32` 字节模型与错误码合同。
-- [ ] T-02 实现 `std.gzip` 与 `std.gzipfile`
+- [x] T-01 冻结纯 Auto gzip 与 ZIP Stored 接口与预算
+  - `owner_stage=work`。核定 `zip.at` 与 `digest.at` 导出签名，冻结纯 `i32` 字节模型与错误码合同。
+- [x] T-02 实现 `std.gzip` 与 `std.gzipfile`
   - `owner_stage=work`，依赖 T-01。新增 `stdlib/ace/asm/gzip.at` 与 `stdlib/ace/sys/gzipfile.at`。
-- [ ] T-03 扩展 `std.zip` Stored 写入
+- [x] T-03 扩展 `std.zip` Stored 写入
   - `owner_stage=work`，依赖 T-01。在 `stdlib/ace/sys/zip.at` 新增 Stored 写入与原子写盘，保留既有读取接口。
-- [ ] T-04 注册冻结标准库模块
+- [x] T-04 注册冻结标准库模块
   - `owner_stage=work`，依赖 T-02、T-03。更新 `experimental/ace/crates/core/src/source/packages/stdlib.rs`。
-- [ ] T-05 四端测试、Python 互读与规范增量
-  - `owner_stage=work`，依赖 T-04。新增 `archive_write_1196.rs` 与两份 Spec 增量，跑通 V-01..V-04。
-- [ ] T-06 独立复审
-  - `owner_stage=review`，依赖 T-05。核对 AC-01..AC-04、零告警与 `wt-guard`。
-- [ ] T-07 合入、归档与清理
-  - `owner_stage=merge`，依赖 T-06。`--ff-only` 落主、更新路线 §43、归档到 `docs/plans/archive/` 并清理 worktree 与 `plan-artifacts/plan-1196`。
+- [x] T-05 四端测试、Python 互读与规范增量
+  - `owner_stage=work`，依赖 T-04。新增 `archive_write_1196.rs` 与两份 Spec 增量（`ace-compression-and-archive-write.md` SHA256 `596385F3D1E0CDB382FBF2F463D3F24058A9D5AF393E2DF7326CC93B61C3998D`、`m2-stdlib-data.md` SHA256 `7E9402423F2E4CF6C9561E923B057C220C31DC126217CF0C300FDFAEC8510BA3`），跑通 V-01..V-04。
+- [x] T-06 独立复审
+  - `owner_stage=review`，依赖 T-05。核对 AC-01..AC-04、零告警与 `wt-guard` clean。
+- [x] T-07 合入、归档与清理
+  - `owner_stage=merge`，依赖 T-06。rebase 至最新 `master` 后重验 `archive_write_1196` 7/7 与 `kv_zip_1064` 8/8 通过，`--ff-only` 落主 `master@9f0ded73873bdfdf8a6996ea4b04e03b9fa1ef50` 并归档清理。
 
 ## 9. 复审记录
 
 2026-12-03 stage: goal | plan_id: PLAN-1196 | plan_revision: r1 | round: 1 | from: drafting | to: work | status: executing | outcome: pass | worktree: D:/autostack/.wt/lang-1196/auto-lang | commit: ce5fff90d583f5aafe51eaad7979d89effa27c19 | next: work/T-01 — `/goal` 授权端到端交付，避开并发 1194/1195。
+2026-12-03 stage: work | plan_id: PLAN-1196 | plan_revision: r1 | outcome: pass | commit: 9f0ded73873bdfdf8a6996ea4b04e03b9fa1ef50 | evidence: archive_write_1196 7/7 PASS, kv_zip_1064 8/8 PASS, digest_1186 11/11 PASS, ace-stdlib PASS | next: review
+2026-12-03 stage: review | plan_id: PLAN-1196 | plan_revision: r1 | outcome: pass | commit: 9f0ded73873bdfdf8a6996ea4b04e03b9fa1ef50 | evidence: AC-01..04 verified, wt-guard clean, Spec SHA256 verified | next: merge
+2026-12-03 stage: merge | plan_id: PLAN-1196 | plan_revision: r1 | outcome: pass | commit: 9f0ded73873bdfdf8a6996ea4b04e03b9fa1ef50 | evidence: ff-only landed on master, specs deposited, archived & cleaned | next: done
 
 ## 10. 待澄清事项
 
