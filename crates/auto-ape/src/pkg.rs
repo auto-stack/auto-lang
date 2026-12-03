@@ -57,6 +57,9 @@ impl Contribution {
                 | crate::abi::COMMAND_POINT
                 | crate::abi::DIAGNOSTICS_POINT
                 | crate::abi::ACTION_POINT
+                | crate::ui::UI_PANEL_POINT
+                | crate::ui::UI_STATUS_POINT
+                | crate::ui::UI_SETTINGS_POINT
         ) {
             return Err(Error::Compatibility(self.point.clone()));
         }

@@ -1882,3 +1882,134 @@ fn main() int {
     assert_eq!(m.state, ResidentState::Stopped);
     assert_eq!(m.last_fault.as_deref(), Some("ape.cancelled"));
 }
+
+#[test]
+fn ui_panel_status_and_settings_form_derivation() {
+    use crate::ui::{
+        derive_settings_form, validate_and_persist_setting, validate_panel_descriptor,
+        validate_status_item, PanelDescriptor, PanelLocation, StatusAlignment,
+        StatusItemDescriptor, CAP_UI_RENDER, UI_PANEL_POINT, UI_SETTINGS_POINT, UI_STATUS_POINT,
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let src_dir = dir.path().join("src");
+    fs::create_dir_all(&src_dir).unwrap();
+    fs::write(
+        src_dir.join("panel.json"),
+        r#"{"id":"acme.explorer","title":"Explorer","location":"left","view":{"kind":"column","children":[{"kind":"text","value":"Files"},{"kind":"button","label":"Refresh","action":"acme.refresh"}]}}"#,
+    )
+    .unwrap();
+    fs::write(
+        src_dir.join("status.json"),
+        r#"{"id":"acme.stat","text":"APE Ready","alignment":"right","priority":10}"#,
+    )
+    .unwrap();
+    fs::write(src_dir.join("settings_ui.json"), "{}").unwrap();
+
+    let decl = dir.path().join("plugin.at");
+    fs::write(
+        &decl,
+        r#"{
+  schema: "ape.plugin/v2"
+  id: "acme.ui_ext"
+  version: "1.0.0"
+  host: "autoedit"
+  permissions: ["ui.render", "storage.plugin"]
+  activation_events: ["on_view:acme.explorer"]
+  settings: {
+    tab_size: { kind: "int", default: 4, min: 2, max: 8 }
+    show_badge: { kind: "bool", default: true }
+  }
+  contributes: [
+    { id: "panel", point: "ui.panel/v1", language: "auto", suffixes: [".at"], payload: "resource", file: "panel.json" },
+    { id: "status", point: "ui.status/v1", language: "auto", suffixes: [".at"], payload: "resource", file: "status.json" },
+    { id: "settings", point: "ui.settings/v1", language: "auto", suffixes: [".at"], payload: "resource", file: "settings_ui.json" }
+  ]
+}
+"#,
+    )
+    .unwrap();
+    let apkg = dir.path().join("acme.ui_ext.apepkg");
+    crate::store::pack_apepkg(&decl, &src_dir, &apkg).unwrap();
+
+    let store = PackageStore::for_host(dir.path().join("store"), "autoedit").unwrap();
+    let reg = crate::ExtensionRegistry::autoedit_default();
+    let cat = store
+        .apply_with(0, Command::Install(&apkg), |pkg, _| {
+            reg.verify_package("autoedit", pkg)
+        })
+        .unwrap();
+
+    let panels = cat.select_all_for_point(UI_PANEL_POINT).unwrap();
+    assert_eq!(panels.len(), 1);
+    let panel_bytes = store.read_contribution_payload(panels[0].0, &panels[0].1).unwrap();
+    let panel: PanelDescriptor = serde_json::from_slice(&panel_bytes).unwrap();
+    assert_eq!(panel.location, PanelLocation::Left);
+    let granted = cat.granted_permissions("acme.ui_ext").unwrap();
+    assert!(granted.contains(CAP_UI_RENDER));
+    validate_panel_descriptor(&panel, Some(granted)).unwrap();
+
+    let statuses = cat.select_all_for_point(UI_STATUS_POINT).unwrap();
+    assert_eq!(statuses.len(), 1);
+    let status_bytes = store.read_contribution_payload(statuses[0].0, &statuses[0].1).unwrap();
+    let status: StatusItemDescriptor = serde_json::from_slice(&status_bytes).unwrap();
+    assert_eq!(status.alignment, StatusAlignment::Right);
+    validate_status_item(&status, Some(granted)).unwrap();
+
+    assert_eq!(cat.select_all_for_point(UI_SETTINGS_POINT).unwrap().len(), 1);
+    let storage = store.plugin_storage("acme.ui_ext", &cat).unwrap();
+    let spec = &panels[0].0.settings()["tab_size"];
+    validate_and_persist_setting("tab_size", spec, &serde_json::json!(2), &storage).unwrap();
+    assert!(matches!(
+        validate_and_persist_setting("tab_size", spec, &serde_json::json!(99), &storage),
+        Err(crate::Error::Resource(_))
+    ));
+    let form = derive_settings_form(panels[0].0.settings(), Some(&storage)).unwrap();
+    let tab_field = form.iter().find(|f| f.key == "tab_size").unwrap();
+    assert_eq!(tab_field.value, serde_json::json!(2));
+}
+
+#[test]
+fn ui_negative_controls_missing_permission_and_unsafe_or_deep_view() {
+    use crate::ui::{
+        validate_panel_descriptor, validate_ui_node, PanelDescriptor, PanelLocation, UiNode,
+        MAX_UI_DEPTH,
+    };
+
+    let panel = PanelDescriptor {
+        id: "acme.bad".into(),
+        title: "Bad".into(),
+        location: PanelLocation::Bottom,
+        icon: None,
+        view: UiNode::Text {
+            value: "ok".into(),
+        },
+    };
+    let no_render: std::collections::BTreeSet<String> =
+        ["editor.read".to_string()].into_iter().collect();
+    assert!(matches!(
+        validate_panel_descriptor(&panel, Some(&no_render)),
+        Err(crate::Error::Permission(_))
+    ));
+
+    let unsafe_node = UiNode::Text {
+        value: "<script>alert(1)</script>".into(),
+    };
+    assert!(matches!(
+        validate_ui_node(&unsafe_node),
+        Err(crate::Error::Resource(_))
+    ));
+
+    let mut deep = UiNode::Text {
+        value: "leaf".into(),
+    };
+    for _ in 0..=MAX_UI_DEPTH {
+        deep = UiNode::Column {
+            children: vec![deep],
+        };
+    }
+    assert!(matches!(
+        validate_ui_node(&deep),
+        Err(crate::Error::Budget(_))
+    ));
+}

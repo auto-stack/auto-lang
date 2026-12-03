@@ -37,6 +37,9 @@ impl Payload {
             (Self::Resource, crate::abi::COMMAND_POINT) => "commands.json",
             (Self::Resource, crate::abi::DIAGNOSTICS_POINT) => "diagnostics.json",
             (Self::Resource, crate::abi::ACTION_POINT) => "actions.json",
+            (Self::Resource, crate::ui::UI_PANEL_POINT) => "panel.json",
+            (Self::Resource, crate::ui::UI_STATUS_POINT) => "status.json",
+            (Self::Resource, crate::ui::UI_SETTINGS_POINT) => "settings_ui.json",
             (Self::Resource, _) => "syntax.json",
             (Self::Source, _) => "highlight.at",
             (Self::Abc, _) => "highlight.abc",
@@ -1151,6 +1154,39 @@ fn admit_candidate_for_point(point: &str, payload: Payload, bytes: &[u8]) -> Res
         };
     }
     if point == crate::abi::DIAGNOSTICS_POINT || point == crate::abi::ACTION_POINT {
+        return match payload {
+            Payload::Resource => {
+                serde_json::from_slice::<serde_json::Value>(bytes)
+                    .map_err(|err| Error::Resource(err.to_string()))?;
+                Ok(())
+            }
+            Payload::Source | Payload::Abc => Ok(()),
+            Payload::TreesitterQuery => Err(Error::Compatibility(point.to_string())),
+        };
+    }
+    if point == crate::ui::UI_PANEL_POINT {
+        return match payload {
+            Payload::Resource => {
+                let panel: crate::ui::PanelDescriptor =
+                    serde_json::from_slice(bytes).map_err(|err| Error::Resource(err.to_string()))?;
+                crate::ui::validate_panel_descriptor(&panel, None)
+            }
+            Payload::Source | Payload::Abc => Ok(()),
+            Payload::TreesitterQuery => Err(Error::Compatibility(point.to_string())),
+        };
+    }
+    if point == crate::ui::UI_STATUS_POINT {
+        return match payload {
+            Payload::Resource => {
+                let item: crate::ui::StatusItemDescriptor =
+                    serde_json::from_slice(bytes).map_err(|err| Error::Resource(err.to_string()))?;
+                crate::ui::validate_status_item(&item, None)
+            }
+            Payload::Source | Payload::Abc => Ok(()),
+            Payload::TreesitterQuery => Err(Error::Compatibility(point.to_string())),
+        };
+    }
+    if point == crate::ui::UI_SETTINGS_POINT {
         return match payload {
             Payload::Resource => {
                 serde_json::from_slice::<serde_json::Value>(bytes)

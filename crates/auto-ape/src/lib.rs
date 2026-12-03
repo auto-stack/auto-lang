@@ -8,6 +8,14 @@ pub mod pkg;
 pub mod remote;
 pub mod store;
 pub mod trust;
+pub mod ui;
+pub use ui::{
+    derive_settings_form, validate_and_persist_setting, validate_panel_descriptor,
+    validate_setting_value, validate_status_item, validate_ui_node, PanelDescriptor,
+    PanelLocation, SettingsFormField, StatusAlignment, StatusItemDescriptor, UiNode,
+    CAP_UI_RENDER, MAX_UI_BYTES, MAX_UI_DEPTH, MAX_UI_NODES, UI_PANEL_POINT, UI_SETTINGS_POINT,
+    UI_STATUS_POINT,
+};
 pub use abi::{
     apply_action_edits, read_workspace_file_bounded, require_capability, require_http_capability,
     resolve_workspace_read, valid_permission_spec, validate_action_edits,
@@ -459,7 +467,14 @@ impl ExtensionRegistry {
             host_id: "autoedit".into(),
             allowed_payloads: vec![Payload::Resource],
         });
-        for point in [COMMAND_POINT, DIAGNOSTICS_POINT, ACTION_POINT] {
+        for point in [
+            COMMAND_POINT,
+            DIAGNOSTICS_POINT,
+            ACTION_POINT,
+            UI_PANEL_POINT,
+            UI_STATUS_POINT,
+            UI_SETTINGS_POINT,
+        ] {
             let _ = reg.register(ExtensionPointDescriptor {
                 id: point.into(),
                 host_id: "autoedit".into(),
