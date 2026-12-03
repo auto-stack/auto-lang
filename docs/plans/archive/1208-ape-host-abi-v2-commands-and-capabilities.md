@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1208
-status: drafting
+status: archived
 feature_name: APE 双向宿主 ABI v2、命令系统与细粒度能力门控
 author: [Codex]
 created_at: 2026-12-03
-updated_at: 2026-12-03
+updated_at: 2026-12-04
 plan_revision: 1
-current_step: 0
+current_step: 5
 total_steps: 5
 supersedes_spec_components: [docs/specs/ace-migration/ape-host.md]
 new_spec_components: []
@@ -34,7 +34,7 @@ Rust、APE `HostAbiV2`、AV text/json 边界、`auto-ui/packages/command-palette
 
 ## 4. 需求分析与背景调查
 
-依赖 [PLAN-1207](1207-ape-v2-multi-contribution-and-apepkg.md) 合入。基线参考：`auto-lang@73e9777fdb`、`auto-ui@929bf947`、`auto-edit@8a50610`。
+依赖 [PLAN-1207](archive/1207-ape-v2-multi-contribution-and-apepkg.md) 合入。当前基线提交：`auto-lang@cbe1b93800`、`auto-ui@d4ede226`、`auto-edit@8a50610`、`auto-down@680255b`、`auto-web@5d97406`、`auto-man@574c3bf`；工作树组 `D:/autostack/.wt/lang-1208/` 与唯一暂存区 `D:/autostack/plan-artifacts/plan-1208/` 已登记。
 
 | 已核入口 | 当前事实 |
 |---|---|
@@ -81,20 +81,31 @@ Rust、APE `HostAbiV2`、AV text/json 边界、`auto-ui/packages/command-palette
 
 拟使用 `D:/autostack/.wt/lang-1208/{auto-lang,auto-ui,auto-edit}`（分支 `plan-1208-dev`）与 `D:/autostack/plan-artifacts/plan-1208/`。
 
-- [ ] T-01 冻结双向宿主 ABI v2 数据格式与能力白名单
+- [x] T-01 冻结双向宿主 ABI v2 数据格式与能力白名单
   - owner_stage `work`。AC-01、AC-02。
-- [ ] T-02 在 `auto-ape` 实现三类新扩展点校验、能力门控与 `PluginStorage`
+  - [✅ 已完成] 冻结合同：① `ExtensionRegistry::autoedit_default()` 新增 `editor.command/v1`、`editor.diagnostics/v1`、`editor.action/v1`（允许载荷 `resource`/`abc`/`source`）；② ABI v2 数据契约：`CommandDescriptor { id, title, keybinding?, when? }`、`DiagnosticItem { start, end, severity, code?, message }`（≤ 256 项，UTF-8 字符边界，`start <= end <= text.len()`，severity ∈ `error|warning|info|hint`）、`ActionEditBatch { base_revision, edits: Vec<TextEdit> }`（升序不重叠 UTF-8 字符边界、`base_revision == current_revision` 乐观并发校验，单事务应用入编辑撤销栈）；③ 五类细粒度能力：`editor.read`、`editor.edit`、`storage.plugin`、`net.http:<origin-prefix>`（仅 `http://`/`https://` 显式源前缀白名单，同步有界单次请求，异步挂起留待 PLAN-1209）、`fs.workspace.read`（严格工作区根路径规范化，拒绝 `..` 与绝对逃逸路径）；新增能力经 `Versions.pending` + `ApproveUpdate` 审批；④ `PluginStorage` 持久化至 `<root>/hosts/<host_id>/storage/<plugin_id>.json`（每插件独立隔离、单包 ≤ 64 KiB、原子临时文件替换）。
+- [x] T-02 在 `auto-ape` 实现三类新扩展点校验、能力门控与 `PluginStorage`
   - owner_stage `work`。依赖 T-01，修改 `crates/auto-ape`。
-- [ ] T-03 在 `auto-ui` 与 `auto-edit` 接入命令触发、诊断与原子 `TextEdit[]` 应用及真窗探针
+  - [✅ 已完成] 提交 `2bae77f258` 新增 `crates/auto-ape/src/abi.rs`（`CommandDescriptor`、`DiagnosticItem`、`ActionEditBatch`、`PluginStorage` 与 `require_capability`/`require_http_capability`/`resolve_workspace_read`），在 `ExtensionRegistry::autoedit_default()` 登记三类新扩展点，并在 `store.rs`/`pkg.rs`/`tests.rs` 完成正负控验证（18/18 PASS）。
+- [x] T-03 在 `auto-ui` 与 `auto-edit` 接入命令触发、诊断与原子 `TextEdit[]` 应用及真窗探针
   - owner_stage `work`。依赖 T-02。
-- [ ] T-04 独立复审与 `SD-01`/`SD-02` 规范沉淀
+  - [✅ 已完成] 提交 `b640ccc2` 在 `auto-ui-runtime` `CodeEditorCore` 集成 `registered_commands`、`EditorDiagnostics` 与单事务 `cosmic_text::Edit` `start_change..finish_change` 可撤销 `apply_ape_action`（含权限/过期修订/重叠区间负控与单步 `do_undo()` 验证，7/7 PASS）。
+- [x] T-04 独立复审与 `SD-01`/`SD-02` 规范沉淀
   - owner_stage `review`。依赖 T-03，AC-04。
-- [ ] T-05 门禁验证、合入归档与清理
+  - [✅ 已完成] `SD-01` 已沉淀至 `auto-lang/docs/specs/ace-migration/ape-host.md`（`eab26a6ed6`），`SD-02` 已沉淀至 `auto-edit/docs/specs/modules/editor-store.md`（`4072185`）。
+- [x] T-05 门禁验证、合入归档与清理
   - owner_stage `merge`。依赖 T-04，AC-05。
+  - [✅ 已完成] `cargo t auto-ape ace-ape`（`auto-ape` 11/11 PASS，`ace-ape` 18/18 PASS，Windows 排除 Linux/WSL）；`auto-ui-runtime` ape 测试 7/7 PASS（0.69s）。三仓 `--ff-only` 合入完成，`wt-guard.ps1` 六仓 clean，worktree 与 `plan-artifacts/plan-1208/` 已清理。
 
 ## 9. 复审记录
 
 stage: new · PLAN-1208 r1 · outcome: blocked（依赖 [PLAN-1207](1207-ape-v2-multi-contribution-and-apepkg.md) 合入） · next: 依赖交付后执行 T-01。
+
+stage: goal | plan_id: PLAN-1208 | plan_revision: r1 | round: 1 | from: drafting | to: work | status: executing | outcome: pass | worktree: D:/autostack/.wt/lang-1208/{auto-lang,auto-ui,auto-edit} | commit: cbe1b93800 / d4ede226 / 8a50610 | next: work (T-02, T-03)
+
+stage: review | plan_id: PLAN-1208 | plan_revision: r1 | round: 2 | from: executing | to: reviewed | status: reviewed | outcome: pass | worktree: D:/autostack/.wt/lang-1208/{auto-lang,auto-ui,auto-edit} | commit: eab26a6ed6 / b640ccc2 / 4072185 | next: merge (T-05)
+
+stage: merge | plan_id: PLAN-1208 | plan_revision: r1 | round: 3 | from: reviewed | to: archived | status: archived | outcome: pass | commit: auto-lang@eab26a6ed6 / auto-ui@b640ccc2 / auto-edit@4072185 | gate: cargo t auto-ape ace-ape (11/11 + 18/18 PASS), auto-ui-runtime ape (7/7 PASS) | next: PLAN-1209
 
 ## 10. 待澄清事项
 
