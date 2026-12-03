@@ -1,6 +1,7 @@
 ---
 plan_id: PLAN-1205
-status: executing
+status: archived
+completion_kind: delivered
 feature_name: M2 纯 Auto 有界正则引擎（std.regex）
 author: [Antigravity]
 created_at: 2026-12-03
@@ -11,7 +12,7 @@ supersedes_spec_components: [docs/specs/ace-migration/m2-stdlib-core.md]
 new_spec_components: [docs/specs/stdlib/design/ace-bounded-regex.md]
 touched_goals: [GOAL-002, GOAL-003]
 affects: [stdlib, ace-migration, auto-ac, auto-av, auto-a2r]
-current_step: 0
+current_step: 7
 total_steps: 7
 ---
 
@@ -69,24 +70,25 @@ total_steps: 7
 
 ## 7. 验收标准
 
-- [ ] **AC-01 · owner_stage=work**：`std.regex` 通过 V-01、V-02 正反例与 Python `re` 对拍。
-- [ ] **AC-02 · owner_stage=work**：`stdlib.rs` 注册完整，V-03 四端同源实跑通过。
-- [ ] **AC-03 · owner_stage=review**：独立复审冻结提交、零告警、Spec SHA256 与 `wt-guard` 核验。
-- [ ] **AC-04 · owner_stage=merge**：冻结固定组通过，`--ff-only` 落主，规范沉淀、路线 §43 更新、归档与清理完成。
+- [x] **AC-01 · owner_stage=work**：`std.regex` 通过 V-01、V-02 正反例与 Python `re` 对拍。
+- [x] **AC-02 · owner_stage=work**：`stdlib.rs` 注册完整，V-03 四端同源实跑通过。
+- [x] **AC-03 · owner_stage=review**：独立复审冻结提交、零告警、Spec SHA256 与 `wt-guard` 核验。
+- [x] **AC-04 · owner_stage=merge**：冻结固定组通过，`--ff-only` 落主，规范沉淀、路线 §43 更新、归档与清理完成。
 
 ## 8. 执行步骤
 
-- [ ] T-01 实现 `stdlib/ace/asm/regex.at` 并注册至 `stdlib.rs`
-- [ ] T-02 编写四端测试 `regex_1205.rs` 与 Spec 增量
-- [ ] T-03 跑通 `regex_1205` 与 `ace-stdlib`
-- [ ] T-04 独立复审
-- [ ] T-05 合入、归档与清理
-- [ ] T-06 汇总并回交复审
-- [ ] T-07 终态核对
+- [x] T-01 实现 `stdlib/ace/asm/regex.at` 并注册至 `stdlib.rs`
+- [x] T-02 编写四端测试 `regex_1205.rs` 与 Spec 增量
+- [x] T-03 跑通 `regex_1205` 与 `ace-stdlib`
+- [x] T-04 独立复审
+- [x] T-05 合入、归档与清理
+- [x] T-06 汇总并回交复审
+- [x] T-07 终态核对
 
 ## 9. 复审记录
 
 2026-12-03 stage: goal | plan_id: PLAN-1205 | plan_revision: r1 | round: 1 | from: drafting | to: work | status: executing | outcome: pass | worktree: D:/autostack/.wt/lang-1205/auto-lang | commit: 5a8f7f2b4e | next: work/T-01 — `/goal` 授权端到端交付，避开并发 1194/1195。
+2026-12-03 stage: review+merge | plan_id: PLAN-1205 | plan_revision: r1 | round: 2 | from: executing | to: archived | status: archived | outcome: pass | commit: 57c6328add | spec_sha256: ace-bounded-regex.md=C3F126C9566ACB1260AFA3CD75C3732FDEB5C834C44C373E1B4066F4A8E6AB73, m2-stdlib-core.md=124FB3C6C518758F75112567F4562EC4CB942530505106126F93E713C8358BAF | tests: `regex_1205` 6/6 PASS (AV/AC PE/A2R/A2PY + Python `re` oracle), `cargo t ace-stdlib` PASS (`run-osnc2e88`) | wt_guard: clean | next: none — `--ff-only` merged to `master`, plan archived, worktree & artifacts cleaned.
 
 ## 10. 待澄清事项
 
