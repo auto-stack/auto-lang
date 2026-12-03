@@ -30,3 +30,9 @@ PLAN-1183 交付 `editor.syntax/v1` 的 Windows 原生 AutoEdit 路径。运行�
 - **第三方支持边界**：带 `publisher` 的第三方包支持 `abc`（须声明 `code.abc` 权限并经 AV verifier 与预算约束）及 `resource`/`treesitter_query`；第三方 `source` 载荷与原生 parser 动态加载均被显式拒绝（`ape.permission`）。未开启 `require_signed` 时保持首期无签名本地包兼容。
 - **权限升级与撤销**：`Command::Update` 若新增未授予 `granted_permissions` 的权限，载荷暂存且新包驻留 `Versions.pending`（旧 `active` 与原代次继续服务）直至显式 `Command::ApproveUpdate`。策略变更（`revoke-publisher` / `revoke-key` / `revoke-version`）推进 `policy_version` 与 `catalog.revision`，将违规 `active` 标记为未授权、清除违规 `pending` 并持久化；`Command::Rollback` 与 `Command::Authorize` 均在当前策略下复核，拒绝回滚或恢复已撤销版本。
 - **AV 取消边界**：`Provider::highlight_with_cancel` 将宿主 `CancelFlag`（`AtomicBool`）透传至 `execute_entry_text`，被撤销时返回 `Error::Cancelled`，超预算返回 `Error::Budget("AV execution")`。
+
+## 远端分发、有界 HTTP 下载与内容寻址缓存（PLAN-1200, SD-01）
+
+- **单一受信远端源（`remote.rs`）**：配置持久于 `<root>/remote.json`（`RemoteConfig`：`schema = "ape.remote/v1"`、`base_url`）。仅允许 `http://<host>[:port][/prefix]`（不支持 TLS/自定义头，拒绝凭据/query/fragment），纯 `std::net::TcpStream` 有界 HTTP/1.1 客户端（5s 连接/读取超时，拒绝 3xx 重定向，强制 `Content-Length` 截断检查与上限：目录 ≤ 128 KiB、清单 `plugin.atom` ≤ 2 KiB、载荷 ≤ 256 KiB）。相对路径拒绝前导 `/`、`..`、`:` 与 `\`。
+- **目录发现权与缓存**：远端目录 `ape.remote-catalog/v1`（`RemoteCatalog` / `RemoteEntry`）仅提供发现信息，不授予信任。`remote_stage` 下载至 `tempfile::tempdir_in(&root)` 临时目录后校验：① 载荷精确 SHA-256 与声明 `digest` 一致；② 清单与目录项 `(id, version, publisher, digest, point, payload)` 一致；③ `TrustConfig::verify_package`（Ed25519 签名、撤销集合与载荷边界）通过。验证通过后原子落入 `<root>/cache/<digest>/` 内容寻址缓存；后续同摘要重装命中本地缓存跳过下载，任一步失败清理临时目录且不推进目录或写入缓存。
+- **同事务发布与离线运行**：`remote_install_with` / `remote_update_with` 与 CLI `remote-set` / `remote-list` / `remote-install` / `remote-update` 复用 `PackageStore::apply_with` 事务提交。本地已提交目录与缓存独立于远端连通性，断网重启继续使用最后授权版本；已撤销版本或发布者在离线状态下仍保持拒绝。
