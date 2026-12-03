@@ -52,3 +52,9 @@ PLAN-1183 交付 `editor.syntax/v1` 的 Windows 原生 AutoEdit 路径。运行�
 
 - **新增扩展点与契约（`abi.rs`）**：`ExtensionRegistry::autoedit_default()` 新增登记 `editor.command/v1`、`editor.diagnostics/v1` 与 `editor.action/v1`（允许载荷 `resource`/`source`/`abc`）。数据校验：`CommandDescriptor`（`id`/`title`/`keybinding?`/`when?`，≤ 64 项且 `id` 唯一）、`DiagnosticItem`（≤ 256 项，UTF-8 字符边界 `start <= end <= text.len()`，非空 `message` ≤ 512 B，严重度 `error|warning|info|hint`）、`ActionEditBatch`（`base_revision` + 升序不重叠 UTF-8 字符边界 `TextEdit[]` ≤ 256 项）。
 - **细粒度能力门控与隔离存储**：支持 `editor.read`、`editor.edit`、`storage.plugin`、`fs.workspace.read`（严格工作区根规范化，拒绝 `..`、盘符及符号链接逃逸，单文件 ≤ 256 KiB）与 `net.http:<origin-prefix>`（显式 `http://`/`https://` 源前缀白名单，同步有界单次请求，异步挂起留待 PLAN-1209）。未授权能力由 `require_capability`/`require_http_capability`/`resolve_workspace_read` 拒绝（`ape.permission`）；更新新增能力进入 `Versions.pending` 待 `ApproveUpdate`。`PackageStore::plugin_storage` 为已授权插件提供 `<root>/hosts/<host_id>/storage/<plugin_id>.json` 有界 KV（≤ 64 KiB，原子写替换）。
+
+## 常驻有状态插件会话与安全点在线热替换（PLAN-1209, SD-01）
+
+- **声明生命周期与权限门控**：`ape.plugin/v2` 新增可选 `lifecycle: "stateless" | "resident"`（默认 `"stateless"`），声明 `"resident"` 须同时声明 `code.abc` 权限（缺权返回 `ape.permission`）；`ape.sig/v2` 在存在 `lifecycle` 时将其纳入签名原象绑定。
+- **常驻会话与安全点热替换（`resident.rs`）**：`ResidentPluginSession` 驱动 `ace-av-core` `ProgramSnapshot` + `execute_program_steps` + `resume_program_at_call_boundary` + `resume_program_with_resolution`（默认 `RESIDENT_SLICE_STEPS = 4_096`，旧代上限 `MAX_RESIDENT_OLD_GENERATIONS = 32`）。`compile_resident_units` 将插件拆分为 `is_unit` 单函数单元并经 `verify_abc` 与 `ProgramSnapshot::link` 链接。兼容热更新在调用边界安全点零重启切代（保留运行链累加器/局部变量），旧 `ProgramSnapshot` 在排空释放后 `Weak::strong_count() == 0`。
+- **单插件故障隔离与可观测指标**：死循环超配额（`ExecLimits`）或外部取消（`CancelFlag`）仅使目标会话进入 `Faulted`/`Stopped` 并记录 `last_fault`，同宿主其他常驻会话与编辑器缓冲/撤销栈完全不受影响。暴露 `ResidentMetrics { plugin_id, generation, slice_count, total_fuel, state, last_fault }` 供宿主监控。
