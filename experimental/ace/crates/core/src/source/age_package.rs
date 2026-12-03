@@ -5052,7 +5052,14 @@ impl WidgetArgumentSite<'_> {
                 module: parent.clone(),
                 diagnostic: ds.remove(0),
             };
-            let uses_loop = !self.loops.is_empty() && view_expr_uses_loop(expr, self.loops);
+            // PLAN-1190 (W2 026, DataTableView `PaginationControl(pageSizes:
+            // .pageSizes)` inside `for epoch in .bindings`): a NON-loop-
+            // dependent plain value keeps the hoisted `Value` form. A
+            // conditional stays on the loop-scoped path below so the named
+            // "no loop-scoped tail" rejection is preserved (PLAN-1156 ③).
+            let plain_value_in_loop = !matches!(expr.kind, ExprKind::If { .. });
+            let uses_loop = !self.loops.is_empty()
+                && (view_expr_uses_loop(expr, self.loops) || !plain_value_in_loop);
             let prop_loops: &[_] = if uses_loop { self.loops } else { &[] };
             let make_value = |symbol: String,
                               instance: usize|
