@@ -72,3 +72,18 @@
 - AV 宿主进程本身可为 musl/glibc 程序（依赖分账第③级）；guest 平台原语链零 libc。
 - `os-linux` platform adapter 已入 provider 选择（AV/Native、Linux target 五记录）；
   macos 等仍 fail-closed `assembly.no-provider`。
+
+## 3. 标准库级 Linux 原生平台补齐（PLAN-1063，2026-12-03）
+
+- **AV 宿主（`av-core::platform_io::LinuxPlatformIo`）**：补齐 Linux `x86_64` 裸 syscall 实现，包括
+  `FSYNC=74`、`attrs_by_open`（`S_IFLNK` + `0o222`）、`O_PATH` + `readlinkat /proc/self/fd` 规范化、
+  `LinuxDirCursor`（`getdents64` `dir_next_w16`）、`env_overrides`、`file_publish_w16`、`file_{read,write}_some_deadline`、
+  `io_stdin_read_some`、`proc_spawn_inner` + `reaped_pids` 缓存，以及非阻塞 TCP 套接字（`net_connect`、
+  `net_{read,write}_some{,_deadline}`、`net_close`、`net_{listen,accept,local_port}`、`op_net_listener_close`）。
+- **AC Direct 静态运行时（`collections-runtime::pio_linux` + `pio_linux_net` + `native::platform_io_linux`）**：
+  `#![no_std]` Linux `x86_64` 裸 syscall 平台 I/O 与非阻塞 TCP 套接字实现（`KIND_SOCKET=6`、`KIND_LISTENER=7`）；
+  `emit_platform_shim_elf_for_packages` 为包级静态 ELF64 导出 ledger 钩子，产物保持零 `PT_INTERP`/动态段。
+- **A2R / A2PY 齐平**：补齐 `a2x-rust` `dir_fill_bytes` (`linux_dirent64`)、`env.get_bytes`、`a2x_net_tcp_write_some`
+  及 `a2x-python` `net.tcp_{listen,local_port,accept,listener_close,write_some}` 等对齐。
+- **诚实边界**：`ace-tls-stream-provider`（`cdylib`）与 `std.sqlite`（外库 `cdylib`）在 `x86_64-unknown-linux-musl`
+  静态交叉目标下不可产 `cdylib`，保持具名 `NOT_RUN`。完整实跑台账见 [linux-validation](../stdlib/design/linux-validation.md)。

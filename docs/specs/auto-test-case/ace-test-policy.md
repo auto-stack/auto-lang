@@ -92,3 +92,15 @@ ACE M2 完成后的后继包。守恒口径=效果守恒（逐例记录覆盖不
 - **工具准备**：同一批产物在身份（源码/工具链/profile/features/目标/依赖）未变时复用收据，
   不再每次调用重跑 release 构建；身份或产物哈希漂移必重建（`prepare_tools.py` 收据 schema
   `test-tool-receipt/1`）。
+
+## PLAN-1063 增补（2026-12-03）：Linux 标准库跨端验证门（`ace-linux-bundle/4`）
+
+- **打包验证路线**：Windows 交叉编译 `x86_64-unknown-linux-musl`（`zig 0.15.1` + `GNU ld 2.46`）
+  产出离线 `ace-linux-bundle/4`（含 `stdlib-plan.json` schema `ace-linux-stdlib-plan/1`、`av-worker`、
+  `ace-native-linux`、`av-repl`、`mn-linux-av-runner` 及静态 musl ELF64 / A2PY 产物），SCP 至专用
+  原生 Linux 宿主（Aunix `26.05` / Linux `6.18.57` x86_64）运行 `ace_linux_suite.py --stage {hello,tests,stdlib}`。
+- **Windows 零选择纪律**：Windows 常规/PERF 组继续通过 `not test(/(^|::)linux::/)` 排除 Linux 测试；
+  `cargo t ace-native --discover-only` 实测 Linux 选中数为 `0`。
+- **负控守卫**：`scripts/tests/test_fixed_groups.py::AceLinuxBundleAdmissionControls` 锁定 manifest SHA-256
+  漂移、缺失 stdlib 产物、非 ELF/错误目标字节与篡改 oracle 预期值均必拒。完整验证结果见
+  [linux-validation](../stdlib/design/linux-validation.md)。

@@ -130,3 +130,12 @@ provider 选择投影独立分账（rustc 身份不作运行准入）、构建�
 1043 后缀来源层（public `.at` + `<base>.<suffix>.at`）进入 SDK 闭包的选择账目
 （选中 vs 同目录候选，未知后缀/缺公共层/重复实现具名拒绝）在 m2-build 侧落地；
 语言侧装配计划/合并语义仍归本规范与 1043。本节为工作稿，独立 review 定稿。
+
+## PLAN-1063 增量：Linux 跨编译包级装配与 `cdylib` 边界（2026-12-03）
+
+- Linux `x86_64-unknown-linux-musl` 目标下，纯 Auto 模块（`asm/*.at`）、系统库（`sys/*.at`）与纯 Auto RESP2
+  客户端（`std.redis` over `platform.net/1`）经 `TargetOs::Linux` 装配并在 Aunix 实机全量通过（`bundle-frozen`
+  `06242db3...` `--stage stdlib` 130/130 PASS）。
+- 需要外库 `cdylib` 的提供者（`ace-tls-stream-provider` 与 `std.sqlite` `use.c p967_sqlite`）在静态 musl 交叉目标下
+  `rustc` 明确拒绝产出 `cdylib`（`cannot produce cdylib ... target x86_64-unknown-linux-musl does not support these crate types`），
+  按 `NOT_RUN` 具名分账而不降级静默跳过。详见 [linux-validation](linux-validation.md)。

@@ -83,7 +83,7 @@ r2 合同的显式可选 provider 道由 AV/Rust 标准库的 `tls` 层承接
 
 ## 边界(具名开放项,非静默)
 
-- **TLS/proxy**:Windows AV 由显式 `tls` 层交付(上节);**Linux 实跑归 1063**(同一源码臂,Windows 环境不执行);代理认证、TLS 客户端证书、更广旧 HTTP API 按旧消费者证据另列,不从本节测试输出推定。
+- **TLS/proxy**:Windows AV 由显式 `tls` 层交付(上节);**Linux 实跑（PLAN-1063，2026-12-03）**：明文 TCP / `httpclient`（canned & chunked）/ `httpfile` / `httpserver` / `sse_stream` 已在 Aunix `6.18.57`（`bundle-frozen` `06242db3...`）跨 AV / AC-Direct / A2R / A2PY 4/4 PASS；`ace-tls-stream-provider`（`cdylib`）因 `x86_64-unknown-linux-musl` 不支持产 `cdylib` 保持具名 `NOT_RUN`（需 GNU/动态目标或静态接入）。详见 [linux-validation](../stdlib/design/linux-validation.md)。
 - **子串物化核心决定**:`url_decode`/query 族/HTTP header 值提取需 slice view→owned 促升或 char→str 内建(一个核心决定,未裁)。
 - ~~973 阻塞腿:upload/download 文件体、io.* port 消费~~ — **文件体上传/下载已由 PLAN-1147 在 AV/A2R/A2PY 交付**（HTTP 切片,见上节）；AC 网络体与取消/超时语义仍开放。
 - 长流慢消费者持续背压、WS ping/pong/close/分片/大帧/并发、多跳 redirect、可配置 timeout API、Response 全存取组/表单/JSON 体。

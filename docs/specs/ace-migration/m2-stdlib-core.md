@@ -215,3 +215,7 @@ merge 级门。
 
 - **包级 `Map<str, V>` 合成（`experimental/ace/crates/core/src/source/map_synth.rs`）**：在 `Faces::Auto` 包级编译链中将 `Map<str|Str, V>` 注解与 `Map.new()`/`Map<str, V>.new()` 合成纯 Auto 记录 `__std_Map_<V>`（`keys List<Str>` + `vals List<V>` + `new`/`set`/`insert`/`get`->`?V`/`get_or`/`contains`/`remove`/`clear`/`len`/`size`/`keys`）；非字符串键具名拒绝 `source.map-key-type`。
 - **支持的值域与跨模块持有**：覆盖 `str`/`Str`（`1194/COMMON`）及 `Record`、`List<str>`、`u32`、`bool`、`?Map<str, str>` 返回（`1194/CODER-DATA`）；`resolve.rs`（`bind_instance_method`）、`verify.rs`（`check_collection_mut_calls`）与 `a2x-rust/src/lower_coll.rs`（`place_mut_chain`）放行记录字段上的 `__std_Map_*` 可变接收者（`s.vars.insert(...)` / `self.defs.set(...)`），`resolve.rs` 同时为 `SourceProfile::Auto` 无自定义 `clone` 方法的 record 开放内置 `.clone()`（`RExprKind::RecordClone`）。由 `p1194_package_stdlib_a2r`（V-02/V-04）与 `plan1194_stdlib_data_cli` 验证。
+
+## PLAN-1063 · Linux 实机验证闭环（2026-12-03）
+
+- `T-02-core-asm`（`math`/`text`/`char`/`conv`/`hash`/`bytes`/`list`/`map`/`url`/`digest`/`gzip`/`datetime`/`unicode`/`jsonstream`/`csvstream`/`regex`）已在 Aunix Linux `6.18.57`（`bundle-frozen` `06242db3...`）跨 AV / AC-Direct / A2R / A2PY 实跑通过（`core_conv_972` 在 AV/A2R/A2PY 通过，AC-Direct 受 closures `MirInstr::Conv` 边界约束）。详见 [linux-validation](../stdlib/design/linux-validation.md)。

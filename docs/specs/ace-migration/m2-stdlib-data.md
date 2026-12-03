@@ -128,6 +128,6 @@ JSON 与 CSV 入口对文本的使用是**每次调用一次**区间投影：按
 
 ## 具名边界与跨 Plan 承接（不冒已支持）
 
-- **外部归属边界**：SQLite 宿主磁盘文件持久化/崩溃恢复归 **`PLAN-973`/`PLAN-1064`**；`packages` 跨模块 `p967_*` provider 执行装配归 **`PLAN-1043`**；schema 迁移策略归 **`PLAN-986`**；Linux 实跑 `L-01..L-05` 归 **`PLAN-1063`**（`deferred-required / NOT_RUN`，不在 Windows 跑）；`KNOWN-DEBT-AND-RISKS.md` 记录跨仓待办，旧 `stdlib/auto/encoding/csv.at` 注释占位不参与 AV 加载。
+- **外部归属边界**：SQLite 宿主磁盘文件持久化/崩溃恢复归 **`PLAN-973`/`PLAN-1064`**；`packages` 跨模块 `p967_*` provider 执行装配归 **`PLAN-1043`**；schema 迁移策略归 **`PLAN-986`**；**Linux 实跑（PLAN-1063，2026-12-03）**：`json_975`（AV/A2R/A2PY）、`csv_975`（AV/A2R）、`redis_975`（AV/AC-Direct/A2R/A2PY 4/4 对真环回 RESP2）与 `sys_archive_digest_1186`（AV/A2R/A2PY）已在 Aunix `bundle-frozen` `06242db3...` 实跑通过；`std.sqlite`（`use.c p967_sqlite` 外库 `cdylib`）因 `x86_64-unknown-linux-musl` 不支持产 `cdylib` 保持 `NOT_RUN`（详见 [linux-validation](../stdlib/design/linux-validation.md)）；`KNOWN-DEBT-AND-RISKS.md` 记录跨仓待办，旧 `stdlib/auto/encoding/csv.at` 注释占位不参与 AV 加载。
 
 

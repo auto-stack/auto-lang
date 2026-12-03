@@ -134,3 +134,7 @@ f0_av_calls_real_rust_provider_end_to_end`。**基线红（非 required 门、�
 `case-a2c-hir-scalar-921`（0/3）与 `case-a2r-hir-collections-904`（0/20）= golden 与
 当前生成器的尾部字节漂移（生成器最后改动 Plan 1036，本批未触），归批量回归 triage，
 不计 PASS、不冒 required 门。以上 Windows 结果不得外推为 Linux 已验证。
+
+**Linux 实跑（PLAN-1063，2026-12-03）**：A2PY `py_977_01..08`（24/24 PASS 跨 AV/A2R/A2PY）与
+A2R/AC-Direct/AV 标准库及 `a2c` hello（4/4 PASS）已在 Aunix `6.18.57`（`bundle-frozen` `06242db3...`）
+实机通过，详见 [linux-validation](../stdlib/design/linux-validation.md)。
