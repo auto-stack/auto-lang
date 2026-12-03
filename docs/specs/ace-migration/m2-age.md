@@ -596,7 +596,7 @@ Windows x64。拆自 PLAN-1103 D-1103-03，补齐 `ace-a2x-rust` 图形宿主车
 
 **语言与模块生成面（`ace-a2x-rust`）**：
 - **全部 15 个 HostAlgorithm op**（`query2d.segment`/`sweep`、`input.space`/`x`/`y`/`pressed`、`tick.dt`、`row.place`/`shift`/`show`/`world`/`local`、`render2d.spawn`/`despawn`/`frame`）均经 `RExpr::AgeHost` 发射 `a2x_age_host_call`，实参由 `a2x_age_arg_{i32,bool,f32,str}` 编码为与 `acmod_host` 对齐的 `A2rHostArg`（`1=str (ptr,len)`、`2=i32/bool (u32 zero-extended)`、`6=f32 bits`），端口结果按 `AGE_PORT_FIELDS` 组装 `Cast2D`/`Sweep2D`。标量车道（`lower.rs`）与集合车道（`lower_coll.rs`，覆盖如 Plan 099 含 `List<int>` 的 `actor_tile()`）同合同支持。
-- **HostIdentity 资源桥**：`age.model3d.glb.v1`、`age.map2d.load.v1`、`age.scene3d.load.v1` 经 `a2r_host_asset_identity` 走宿主表准入并构造对应名义端口 record；**未支持 op**（`age.image2d.png.v1`）保持具名拒（`A2xReject::unsupported_op`），不伪造宿主行为。
+- **HostIdentity 资源桥**：`age.model3d.glb.v1`、`age.map2d.load.v1`、`age.scene3d.load.v1` 经 `a2r_host_asset_identity` 走宿主表准入并构造对应名义端口 record；PLAN-1187 时未支持的 `age.image2d.png.v1` 曾保持具名拒（`A2xReject::unsupported_op`），已由 PLAN-1193 准入（见 [§23](#23-topdown-双端触碰路由if-topdown-touch-route与-a2r-png字符串资源准入plan-1193)）。
 - **组件事件模块导出（`assemble_event_program_module_with_exports`）**：在 `a2r.mod/1` 上新增 `a2r.hook.v1`（无参图形回调，同时记入 `graphics_hook`）、`a2r.camera.<name>.v1`（整模型字段相机读导出，非 int/缺字段具名拒 `a2r.camera`）、`TypeWord::Int | TypeWord::I32` 场景读（`seek_serial`/`shadow_caster`）、`float` 种子参数（`a2r.seed.v1` 走 `f32::from_bits`），以及 owned `Str` 场景读显式 `a2x_str_free` 防泄漏。
 
 **宿主、Guest 与状态语义（AutoUI `autographics-auto-driver`）**：
@@ -632,4 +632,23 @@ Windows x64。交付版本：`auto-lang` `1f5f5c754d`（分支提交 `2260fc12d0
 - **未关边界（诚实保留）**：单文件组件前门边缘诊断与 `float` helper 形参（`D-1104-G2-AC-03`、`D-1105-G3-AC-03`）以及非 `ac.generated-world/1` 直连组件车道的 2D/3D 场景渲染/碰撞仍属后续边界，不与本节混淆；Linux 腿按 2026-11-14 裁定排除。
 
 **永久用例**：`auto-lang` `ace-native` `acmod_plan1191_root_receipt.rs`（7 例，单测 0.36s–0.80s）与 `ace-core` `generated_world_hoists_app_update_helpers_and_void_zero_returns`；`auto-ui` `age-game-player` `config::tests`（3 例）与 `execution::native::tests`（1 例）；`age-examples` `games/platformer-2d/checks/platformer_runtime.rs` 与 `games/platformer-3d/checks/platformer3d_runtime.rs` 原生 AC 入口及 `tools/{package,verify}_game_release.py`。
+
+## 23. Topdown 双端触碰路由（`IF-TOPDOWN-TOUCH-ROUTE`）与 A2R PNG/字符串资源准入（PLAN-1193）
+
+Windows x64。正式交付版本：`auto-lang` 代码提交 `534855a917`（复审基线 `3b8a8f7022` 等价变基至 `9a144e2b81`）、`auto-ui` 提交 `d3f553c2ea`（SDK overlay 675 基座 + 1927 overlay 零漂移锚定 `auto-lang 534855a917`）。同计划交付两条生产前置（W-TOUCH 与 W-A2R），供 AutoUI PLAN-103 按其专项合同消费。
+
+**一、`IF-TOPDOWN-TOUCH-ROUTE` 冻结端口、实例映射与双端语义（W-TOUCH）**：
+- **作者端口与宿主表**：冻结 `instance.dispatch(row: i32, msg: str) -> i32`，稳定符号 `age.instance.dispatch.v1`，能力 `age2d.scene`（`CAP_AGE2D_SCENE`），车道 `AgeGfxLane::HostAlgorithm`，计费 `1` credit（`GFX_CALLBACK_CREDIT_BUDGET = 32` 保持冻结不变）；`ace_av_core::age_gfx::is_host_symbol` 纳入 `"instance"` 家族。原生宿主表 `acmod_host.rs` 保持既有 `ac.host.table/1..5`（服务数 27/29/44/45/46）零漂移，新增 `ac.host.table/6`（`INSTANCE_DISPATCH_TABLE_ABI = 6`，47 服务，索引 46 = `age.instance.dispatch.v1`，`HostTable::with_instance_dispatch`）。
+- **受检行→实例身份**：`ace_core::source::age_package::checked_scene_instances(&description, owner_module, owner_node)` 直接由受检 `AgePackageDescription` 的 `AgeSceneElement::Node` 推导 `CheckedSceneInstance { row_ordinal, row_name, target_module, target_node, for_node_index, instance_index, accepted_unit_messages }`（排除 `Life.*` 与带参 handler，非实例行不入表；UI058 `Player`：行 4→`target_a` `for_node=0, inst=0, ["Touch"]`，行 5→`target_b` `for_node=0, inst=1, ["Touch"]`）。
+- **合法派发时点、预算与生命周期**：（1）两阶段帧保留 UI058 满额 32-credit `on Life.Tick`，后接独立回调 `on RouteTouch`（1 credit；未命中 `last_node < 0` 走 0 credit / 0 派发）；（2）单回调总耗 ≤32 credit 时可在同回调直接派发（如 `on DirectTouch` = 11 credits）。向满额 32-credit `on Life.Tick` 直接追加 `instance.dispatch` 在 AV/AC/A2R 均静态具名拒 `lower.age-gfx-credits`（33 > 32）；运行期第 33 credit 具名拒 `age-gfx.credits` / `ST_BUDGET (-1109)` 并保持同回调粘性拒绝且零副作用，下一新回调清洁恢复。非实例行、越界行、未声明消息、已销毁或查询代次过期实例分别具名拒 `age-gfx.not-an-instance`、`age-gfx.bad-instance`、`age-gfx.bad-message`、`age-gfx.stale-instance`。
+- **TS/WEB 后端边界**：`ace-a2x-ts` 对全部 `view.gfx_symbol` 调用（含 `age.instance.dispatch.v1` 与 `age.image2d.png.v1`）在 TS 与 JS 车道均显式具名拒 `a2ts.age-gfx-unsupported`，不静默降级或伪造。
+- **双端同源实证（V-01..V-03）**：同一作者源在真实 AC 机器 guest（`ac.mod/1`, `ac.host.table/6`）与真实生成+`rustc` A2R cdylib（`a2r.mod/1`，每实例独立副本隔离）的 `Player` + 2×`Target` 上均跑通 A:B = 2:1、未命中 0 派发、单回调 11-credit `DirectTouch`、32-credit 超额粘性拒与恢复，以及错实例（1:2 / 3:0）、组件广播（3:3）、关闭真实派发（0:0）与 `ac.host.table/5` 降级全部负控。
+
+**二、A2R Topdown PNG 与字符串端口准入与真实 GPU 宿主实证（W-A2R，V-04..V-06）**：
+- **`ace-a2x-rust` 准入与导出**：接通 `age.image2d.png.v1`（`a2r_host_image2d_identity` 校验 `out.kind == 7`、非空 64 字节 ASCII hex、`1..=i32::MAX` 字节长及 `result_count >= 2` 正宽高，非法帧返 `AutoTrap::Foreign(-1108)`，按 `AGE_PORT_FIELDS` 构造 `RecImage2D`）；修正 `frame2d.at(atlas, ...)` 借用全局记录深拷贝及标量 `HostAlgorithm` 临时 `StrOwned` 释放；新增 `check_age_gfx_static_credits` 执行 A2R 静态 32-credit 门禁；在保留 `a2r.hook.v1` 不变前提下新增 `a2r.hook.result.v1(out, cap) -> i32` 回传标量结果与负错误码。
+- **AutoUI 驱动与无 VM 真实 GPU 实跑**：`autographics-auto-driver`（`ac_asset`/`a2r_asset`）扩展 `AssetProfile::Topdown`、`build_topdown`/`load_topdown`/`open_topdown`、`tick_with_graphics`/`dispatch_message_with_graphics`/`run_graphics_hook_i32` 及 `Shape::Image2DIdentity` 桥接。在原样 UI058 `main.at`（SHA-256 `d39b786ee9850114029e7d0f6938dd5d3bc4f11857968d7c6f8d5ee4dfe357e6`）与原样 `atlas.png`（SHA-256 `95a08525ebe48c2423f04ecb8105965109c5a1c6b55fb6d15c154f3338a5bbb1`，258 字节，`96x32`）上完成真实生成→`rustc` cdylib→AutoUI wgpu `SurfaceRuntime` 无 VM 实跑：包级 `let atlas = image2d.png(...)` 准入、`load_atlas() == 258`、40-Tick `render2d.spawn("player", ...)`/`render2d.frame(..., "assets/atlas.png", 0, 0)` 字符串保持（Tick 1 `last_node=4` `x=4.133`，Tick 35 墙停 `x=8.600`，Tick 36..40 `last_node=-2`）、GPU 精灵像素 `[255, 230, 152, 255]` 随帧位移；坏类型 `image2d.png(123)`、非法宿主帧、缺失/损坏 PNG、`load_missing()`、冻结 `.a2r-assets.json` 清单篡改均具名拒绝，恢复原 `atlas.png` 后同入口恢复。
+- **消费边界**：本节记录语言侧与 AutoUI driver 侧的 W-TOUCH / W-A2R 正式交付；UI-103 自身的完整 V-S01..08 双端补格、AG023 离线冷包配方与最终签发仍按 UI-103 合同独立执行，不以本节替代。
+
+**永久用例**：`auto-lang` `ace-native` `acmod_plan1193_topdown_touch.rs`（3 例）与 `acmod_host::tests::table_contract_preserves_legacy_tiers_and_admits_image2d_table_v5`、`ace-a2x-rust` `plan1193_a2r_topdown_png_and_touch.rs`（3 日常零 `rustc` + 2 显式 `#[ignore]` `rustc` cdylib）、`ace-a2x-ts` `tsrej_03_age_instance_dispatch_and_image2d_are_named_rejected`；`auto-ui` `autographics-auto-driver` `tests/plan1193_topdown_ac_a2r.rs`（1 显式 `#[ignore]` 预构建准备 + 3 日常零 `rustc` 含真实 wgpu GPU 实跑）。
+
 
