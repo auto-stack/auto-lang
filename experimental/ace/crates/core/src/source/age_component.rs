@@ -7580,13 +7580,15 @@ pub(crate) fn view_data_init_expr(literal: &str) -> Option<Expr> {
     // 「no local named __age_s_*」。壳补 `-> int` 注解 + 尾部 return；仅取
     // Let 值，返回语句不影响提取。
     // PLAN-1190 (026): object-row list literals (`[{ id: 1, col1: "..." }]`)
-    // require `SourceProfile::AgePackage` so `{ k: v }` parses as `ObjectLit`.
+    // need the domain front door so `{ k: v }` parses as `ObjectLit`; the
+    // domain entry admits the AGE component profile only (AgePackage is the
+    // merge-stage profile and trips its debug assertion).
     let src = format!("fn __age_vd_cast() int {{ let __v = {literal}; return 0 }}");
     let items = parse_program_items(&src).ok().or_else(|| {
         let desugared = desugar_widget_src(&src).ok()?;
         match parse_domain_whole_module(
             &desugared,
-            SourceProfile::AgePackage,
+            SourceProfile::AgeComponent,
             FrontBudget::WORK_OWNED_64MIB,
         ) {
             FrontOutcome::Ok(ok) => Some(ok.program.items),
