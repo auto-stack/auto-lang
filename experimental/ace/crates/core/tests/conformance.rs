@@ -304,3 +304,5 @@ mod plan1173_page_await_wiring;
 mod plan1174_store_field_projection;
 #[path = "cases/plan1176_inline_view_events.rs"]
 mod plan1176_inline_view_events;
+#[path = "cases/plan1206_os064_frontdoor_and_binding.rs"]
+mod plan1206_os064_frontdoor_and_binding;

@@ -470,3 +470,5 @@ mod unicode_1203;
 mod datastream_1204;
 #[path = "cases/regex_1205.rs"]
 mod regex_1205;
+#[path = "cases/plan1206_os064_av_exec.rs"]
+mod plan1206_os064_av_exec;

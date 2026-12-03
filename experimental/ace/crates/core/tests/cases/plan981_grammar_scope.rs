@@ -403,6 +403,10 @@ fn p981_age_package_grammar_id_is_frozen() {
         // Compiling both grammar sources verified all 16 neighboring profiles retain their bytes.
         // PLAN-1102 also admits the package-only Life.Start / Life.Tick prefix
         // in handler blocks. All 16 neighboring profiles retain their IDs.
-        "d0d8d8d8659c4ff300169c2a63b40b286b4cc6111f21cd248027f56635185cf0"
+        // PLAN-1206 (OS-064 frontdoor): age-package-only additions (`age-design-member`
+        // at top-level `item`, `age-list-ty` in `age-param-ty`, `age-on-loop`/`break`/`continue`,
+        // optional dot in `age-on-member-assign`, `r-ext` in `age-event-key`); all other
+        // frozen profiles remain byte-identical.
+        "69f5d4fe9d1ff13a74188158f3fc6be1cb7d98debc4e05139ecdb35e89c625ca"
     );
 }

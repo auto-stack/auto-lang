@@ -635,7 +635,10 @@ fn collect_model_reads(
                     stmt_reads(body, model, out);
                     stmt_reads(catch, model, out);
                 }
-                ComponentStmt::Navigate { destination: None, .. } | ComponentStmt::Return { .. } => {}
+                ComponentStmt::Navigate { destination: None, .. }
+                | ComponentStmt::Return { .. }
+                | ComponentStmt::Break { .. }
+                | ComponentStmt::Continue { .. } => {}
             }
         }
     }

@@ -941,7 +941,10 @@ fn anchor_imported_store(
                     }
                     span
                 }
-                ComponentStmt::Navigate { destination: None, span } | ComponentStmt::Return { span } => span,
+                ComponentStmt::Navigate { destination: None, span }
+                | ComponentStmt::Return { span }
+                | ComponentStmt::Break { span }
+                | ComponentStmt::Continue { span } => span,
                 ComponentStmt::Effect { value, span }
                 | ComponentStmt::Call { call: value, span }
                 | ComponentStmt::Focus { target: value, span }

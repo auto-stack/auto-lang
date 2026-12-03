@@ -24508,6 +24508,30 @@ impl<'a, 's> FnResolver<'a, 's> {
                     self.resolve_std_text_method(name, view, args, span)
                 };
             }
+            // PLAN-1206（A22 `029-photo-gallery`: `p.title.lower().contains(ql)`）：
+            // 动态行字段读出的 `VT::Dyn` 文本同样支持大小写转换（按 DYN_TAKE 物化为
+            // `VT::Str` 后走既有 `__ace_text_lower` / `__ace_text_upper`）。
+            if recv.vt == VT::Dyn
+                && to_word.is_none()
+                && args.is_empty()
+                && matches!(name.name.as_str(), "to_upper" | "to_lower" | "lower" | "upper")
+            {
+                let symbol = if matches!(name.name.as_str(), "to_upper" | "upper") {
+                    "__ace_text_upper"
+                } else {
+                    "__ace_text_lower"
+                };
+                let view = Self::coerce_dynamic(recv, VT::Str);
+                self.used_intrinsics.insert(symbol);
+                return ResolvedExpr {
+                    span,
+                    vt: VT::StrOwned,
+                    kind: RExprKind::CallIntrinsic {
+                        symbol,
+                        args: vec![view],
+                    },
+                };
+            }
             // PLAN-984 (B-SHELL): `shell_query` hands back an erased list, so
             // its shape is not in the static type — but `.len()` is a
             // shape-agnostic read a list answers either way. Take the value

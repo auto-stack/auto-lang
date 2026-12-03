@@ -536,13 +536,13 @@ fn p105_list_index_expr_projects() {
         .iter()
         .any(|s| matches!(s, ace_core::source::age_component::ComponentStmt::Let { .. }));
     assert!(has_let, "index expression survives as a hook-local let");
-    // 包面：解析过，但列表索引语义未接 → 具名 component-unsupported（非结构回滚）。
+    // PLAN-1206（A23 `031-paint`）：包面现已支持只读 `view_data` 列表的下标读。
     let caps = vec![PACKAGES_CAPABILITY.to_string()];
     let scenario = ComponentScenario {
         instances: 1,
         ops: Vec::new(),
     };
-    let err = compile_age_package_with_scenario(
+    compile_age_package_with_scenario(
         &[PackageModuleInput {
             package: "app".into(),
             version: "1.0.0".into(),
@@ -555,18 +555,7 @@ fn p105_list_index_expr_projects() {
         &caps,
         &scenario,
     )
-    .expect_err("list index stays a named pending surface in the package face");
-    // 包面仍未接列表索引语义：必须以**显式诊断**失败（具名 component-unsupported
-    // 或 bind 层的索引/类型诊断），不得静默通过；名单随列表语义落地再收紧。
-    assert!(
-        err.iter().any(|d| {
-            d.code == "source.age.component-unsupported"
-                || d.code.starts_with("source.index")
-                || d.code == "source.undefined"
-                || d.code == "source.type-mismatch"
-        }),
-        "explicit diagnostic expected, got {err:?}"
-    );
+    .expect("list index on view_data now compiles in the package face");
 }
 
 /// 016 真语料形：**连字符元素标签**（`grid-item`）——自定义元素名在标签位

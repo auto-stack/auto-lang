@@ -407,6 +407,8 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             // PLAN-980 P3（981 回签 (a)）→ PLAN-1072 刀A：style <name> = <text> 作者面
             // 开 age-component（惰性视图数据；参数化仍包面）。
             alt(profiles: [age-component, age-package]) { style-item() {} }
+            // PLAN-1206（A27 `024-charts`）：模块顶层 `design { theme: ... mode: ... }`
+            alt(profiles: [age-package]) { age-design-member() {} }
             // PLAN-960（T-02）：完整模块包面 items —— 单一 public-item 前缀
             //（fn/type/const/use 各自 token 开头，避免 recover 规则与前缀
             // 备选相互作用）；const/var 模块项与别名导入。
@@ -615,6 +617,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         // 参数=宿主通道 prop（不参与字段/handler 类型语义），松散 ident
         // 臂收全拼写（`msg`/`f64`/`float` 等 ident 词均按名承载）。
         age-param-ty(profiles: [age-package, age-component]) {
+            alt(profiles: [age-package]) { age-list-ty(field: "list") {} }
             alt(profiles: [age-package]) { generic-ty(field: "generic") {} }
             alt(profiles: [age-package]) { float-kw(field: "word") {} }
             alt(profiles: [age-package]) { f32-kw(field: "word") {} }
@@ -884,6 +887,9 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt { age-on-if() {} }
             alt(profiles: [age-package]) { age-on-for() {} }
             alt(profiles: [age-component, age-package]) { age-on-while() {} }
+            alt(profiles: [age-package]) { age-on-loop() {} }
+            alt(profiles: [age-package]) { break() {} }
+            alt(profiles: [age-package]) { continue() {} }
             alt(profiles: [age-package]) { age-on-push() {} }
             alt(profiles: [age-package]) { age-on-pop() {} }
             alt(profiles: [age-component]) { age-component-on-for() {} }
@@ -1006,7 +1012,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             opt { age-stmt-semi() {} }
         }
         age-on-member-assign(profiles: [age-package]) {
-            dot() {}
+            opt { dot(field: "dot") {} }
             ident(field: "field")
             age-on-assigned-member() {}
             many { age-on-assigned-member() {} }
@@ -1503,6 +1509,9 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt { age-on-if() {} }
             alt(profiles: [age-package]) { age-on-for() {} }
             alt(profiles: [age-component, age-package]) { age-on-while() {} }
+            alt(profiles: [age-package]) { age-on-loop() {} }
+            alt(profiles: [age-package]) { break() {} }
+            alt(profiles: [age-package]) { continue() {} }
             alt(profiles: [age-component, age-package]) { age-on-index-set() {} }
             alt(profiles: [age-package]) { age-on-push() {} }
             alt(profiles: [age-package]) { age-on-pop() {} }
@@ -1523,6 +1532,12 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         age-on-while(profiles: [age-component, age-package]) {
             while(field: "kw") {}
             if-cond(field: "cond") {}
+            lbrace(same-line: true) {}
+            list-nl { age-on-branch-stmt() {} }
+            rbrace() {}
+        }
+        age-on-loop(profiles: [age-package]) {
+            loop(field: "kw") {}
             lbrace(same-line: true) {}
             list-nl { age-on-branch-stmt() {} }
             rbrace() {}
@@ -1833,6 +1848,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt { for(field: "base") {} }
             alt { r-to(field: "base") {} }
             alt { loop(field: "base") {} }
+            alt(profiles: [age-package]) { r-ext(field: "base") {} }
             alt {
                 ident(field: "base") {}
                 // PLAN-105 T-02（U03 真语料 012）：连字符键（SVG 属性
