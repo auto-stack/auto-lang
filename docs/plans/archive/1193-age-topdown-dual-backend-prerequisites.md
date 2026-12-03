@@ -6,7 +6,7 @@ author: [Codex]
 created_at: 2026-12-02
 updated_at: 2026-12-03
 plan_revision: 2
-current_step: 5
+current_step: 6
 total_steps: 6
 depends_on: [PLAN-981, PLAN-1097, PLAN-1074, PLAN-1103, PLAN-1187]
 supersedes_spec_components: [docs/specs/ace-migration/m2-age.md]
@@ -99,7 +99,7 @@ W-TOUCH 由本计划的分端触碰阶段交付。资源阶段使用 UI058 已�
   - `owner_stage: work` · AC-01/02。使用已验 PNG/字符串路径真实生成、编译、启动，验证同一作者面与 A:B=2:1。
 - [x] T-05 独立复核阶段证据
   - `owner_stage: review` · AC-03。在同一冻结工作树核对阶段输入、机器路径与负控，确认已给消费者的收据与实际版本一致。
-- [ ] T-06 合入、交付与归档
+- [x] T-06 合入、交付与归档
   - `owner_stage: merge` · AC-04。合入验收范围并落实规范增量，向有关计划交正式 SHA、命令和逐项结果，再按规则清理归档。
 
 ## 9. 复审记录
@@ -162,16 +162,19 @@ W-TOUCH 由本计划的分端触碰阶段交付。资源阶段使用 UI058 已�
 - 非阻塞 P2 注记（不阻断合入，不新立债务）：F-01（`auto-ui` `ac_asset.rs:1351-1398` 手动清 `graphics = None` 可改为 RAII 守卫）、F-02（`auto-lang` `a2x-rust/src/lower.rs:1515-1526` `a2x_age_host_call(...)` 报错早退时跳过 `temps_to_free`）。
 - SD-01 核验：PASS（`m2-age.md` §21 交叉注记 + §23 全部与冻结代码和证据一致）。next: merge (T-06)。
 
-2026-12-03 | stage: merge | key: `PLAN-1193:r2` | completion_kind: `delivered` | outcome: **in_progress（`prepared`/`landed`/`canonical_verified`/`archived` 已验证，`cleaned` 待执行）**
+2026-12-03 | stage: merge | key: `PLAN-1193:r2` | completion_kind: `delivered` | outcome: **pass（`prepared`/`landed`/`canonical_verified`/`archived`/`cleaned` 全部完成并验证）**
 - **`prepared`**：`auto-lang` 自 `3b8a8f7022` 变基至主线 `9a144e2b81` 得代码提交 **`534855a9172edb6124428d7b83355481dcdd4d90`**（`git range-diff b42d03503c..3b8a8f7022 9a144e2b81..534855a917` 完全等价 `=`，全部受影响用例复跑 PASS：`ace-a2x-ts` 3/3 `0.072s`、`ace-a2x-rust` daily 7/7 `0.114s` + `--run-ignored only` 2/2 `0.553s`、`ace-native` `acmod_plan1193_topdown_touch`+`acmod_plan1189_topdown_png` 6/6 `1.016s`、`acmod_host` 1/1 `0.015s`、`ace-av-core` 1/1 `0.020s`）；在其上提交纯规范增量 SD-01 提交 **`7730ceb083bce6c947479fd31f1ef4d6ff71b73d`**（仅改 `docs/specs/ace-migration/m2-age.md`）。`auto-ui` 自 `8fe11e0495` 变基至主线 `253e117e6d`（`git range-diff` 完全等价 `=`）并刷新 `sdk/overlay/overlay.json` 锚定 `auto-lang 534855a917`（675 base + 1927 overlay，`prepare_sdk.py --verify-only` & `verify_overlay.py` PASS），重建 8 模块（`1.88s`）并复跑 3 个 daily 用例全 PASS（`1.10s`：`0.046s` AC / `0.146s` A2R / `0.876s` A2R UI058 GPU）得交付提交 **`d3f553c2ea77189c03149dada3146878b8a4f9aa`**。三工作树（`auto-lang`、`auto-ui`、`auto-down`）均经 `pwsh -NoProfile -File D:/autostack/wt-guard.ps1` 验 `clean`。
 - **`landed`**：`auto-lang` `master` 经 `git merge --ff-only plan-1193-dev` 线性推进 `9a144e2b81..7730ceb083`（无 merge commit）；`auto-ui` `master` 经 `git merge --ff-only plan-1193-dev` 线性推进 `253e117e6d..d3f553c2ea`（无 merge commit）。
 - **`canonical_verified`**：`docs/specs/ace-migration/m2-age.md` 已落主于 `7730ceb083`，内容 SHA-256 = `af7af2ab2286b2f4374e40c72e65f4ce8643e7923e74a17cf89188266a70c9ed`（§21 交叉注记 + §23）；零 `.autoos/specs.json` 或 `docs/plans/attachments/` 写入。
-- **`archived`**：归档至 `docs/plans/archive/1193-age-topdown-dual-backend-prerequisites.md`（`status: archived`，所有 §4 相对链接已按归档父目录核验可达），本条提交入主线后即执行守卫清树与 `plan-artifacts/plan-1193/` 删除。
+- **`archived`**：归档至 `docs/plans/archive/1193-age-topdown-dual-backend-prerequisites.md`（`status: archived`，所有 6 条 §4 相对链接均已实测可达；预清理归档提交 `45750a8673`）。
 - **向 UI-103（`auto-ui/docs/plans/103-topdown2d-ac-a2r-wave-consumption.md`）正式移交清单**：
   - 正式 SHA：`auto-lang` 代码 **`534855a917`** / 规范 **`7730ceb083`**；`auto-ui` **`d3f553c2ea`**（SDK overlay 锚定 `auto-lang 534855a917`）。
   - 正式接口：`IF-TOPDOWN-TOUCH-ROUTE`（`instance.dispatch(row: i32, msg: str) -> i32`，`age.instance.dispatch.v1`，`CAP_AGE2D_SCENE`，`1` credit，`ac.host.table/6`，`checked_scene_instances`）、W-A2R `age.image2d.png.v1` + `a2r.hook.result.v1` + `AcAssetModule`/`A2rAssetModule` `Topdown` 公开入口。
   - 可复跑验证命令：`auto-lang` `cargo t ace-a2x`、`ACE_TEXT_RUNTIME_LIB=.../ac_text_runtime.lib cargo nextest run -p ace-native --test acmod_plan1193_topdown_touch`、`cargo nextest run -p ace-a2x-rust --test plan1193_a2r_topdown_png_and_touch`（加 `--run-ignored only` 跑显式 `rustc` 集成）、`cargo nextest run -p ace-a2x-ts --test ts_named_rejections`；`auto-ui` 显式预构建 `p1193_prepare_prebuilt_modules -- --ignored` + daily `cargo test --test plan1193_topdown_ac_a2r -- --test-threads=1`。
-- **`cleaned`**：待执行（下一步守卫清树、删 `plan-artifacts/plan-1193/`、刷 `.retention/policy.json`）。
+- **`cleaned`**：移除前再次对 `D:/autostack/.wt/lang-1193/{auto-lang,auto-ui,auto-down}` 逐一运行 `pwsh -NoProfile -File D:/autostack/wt-guard.ps1` 全部 `clean`；三工作树已移除、`auto-lang`/`auto-ui` `plan-1193-dev` 已用 `git branch -d` 删除、组目录 `D:/autostack/.wt/lang-1193` 已删；统一暂存目录 `D:/autostack/plan-artifacts/plan-1193/`（45 文件、7,317,625 字节）已整目录删除，无具名未决持有；全盘对账 `D:/autostack`、`D:/autostack/.wt`、`D:/autostack/plan-artifacts` 零遗留 `1193` 目录；`D:/autostack/plan-artifacts/.retention/policy.json` 已刷新为 `deleted-at-merge`。
+- **部署新鲜度与批量回归门**：本次仅交付语言/驱动代码与调试测试门禁，未触动或重建任何发布态桌面二进制/Web bundle（按日常核验规约保持未刷新观察）；`1193 % 10 != 0` 且非具名里程碑收口，`cargo t all` 批量回归未到期（NOT_DUE）。
+
+2026-12-03 | stage: goal | plan_id: PLAN-1193 | plan_revision: r2 | outcome: **pass（delivered & archived，6/6）** | delivered: `auto-lang` `534855a917`（代码）/ `7730ceb083`（SD-01），`auto-ui` `d3f553c2ea` | archive: `docs/plans/archive/1193-age-topdown-dual-backend-prerequisites.md` | next: none（交接至 UI-103 消费验收）。
 
 ## 10. 待澄清事项
 
