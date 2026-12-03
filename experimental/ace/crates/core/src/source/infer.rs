@@ -84,7 +84,14 @@ struct Ctx<'p> {
 }
 
 pub(crate) fn complete(program: &mut Program) -> Result<(), Vec<Diagnostic>> {
-    complete_with_seed(program, &BTreeMap::new())
+    complete_with_seed_mode(program, &BTreeMap::new(), false)
+}
+
+/// Ordinary Auto package completion also promotes `-> str` functions returning
+/// binary `+` string concatenations to `Str`, while AGE / single-unit lanes
+/// preserve PLAN-116's refusal of `-> str` concat returns.
+pub(crate) fn complete_auto_package(program: &mut Program) -> Result<(), Vec<Diagnostic>> {
+    complete_with_seed_mode(program, &BTreeMap::new(), true)
 }
 
 /// PLAN-1097 T-03b: the same completion pass with a package-wide signature
@@ -93,6 +100,14 @@ pub(crate) fn complete(program: &mut Program) -> Result<(), Vec<Diagnostic>> {
 pub(crate) fn complete_with_seed(
     program: &mut Program,
     seed: &BTreeMap<String, TypeAnn>,
+) -> Result<(), Vec<Diagnostic>> {
+    complete_with_seed_mode(program, seed, false)
+}
+
+pub(crate) fn complete_with_seed_mode(
+    program: &mut Program,
+    seed: &BTreeMap<String, TypeAnn>,
+    promote_concat_str: bool,
 ) -> Result<(), Vec<Diagnostic>> {
     // PLAN-1182: an empty `List.new()` takes its element type from what the
     // same function pushes into it, and that type can be what a later call
@@ -103,7 +118,7 @@ pub(crate) fn complete_with_seed(
     let mut depth = 0;
     loop {
         let bare = count_bare_list_new(program);
-        let result = complete_once(program, seed);
+        let result = complete_once(program, seed, promote_concat_str);
         if depth >= 4 || count_bare_list_new(program) == bare {
             return result;
         }
@@ -114,11 +129,12 @@ pub(crate) fn complete_with_seed(
 fn complete_once(
     program: &mut Program,
     seed: &BTreeMap<String, TypeAnn>,
+    promote_concat_str: bool,
 ) -> Result<(), Vec<Diagnostic>> {
     let mut diags = Vec::new();
     normalize_auto_face(program);
     merge_prototypes(program, &mut diags);
-    complete_owned_text_results(program);
+    complete_owned_text_results(program, promote_concat_str);
     infer_unit_methods(program);
     for item in &mut program.items {
         let Item::Type(record) = item else {
@@ -407,12 +423,14 @@ fn complete_once(
 /// Whether every return/tail expression in a block is either a string literal
 /// or a `Call` / `MethodCall` (such as `__fstr(...)`, `.join(...)`, or an
 /// owned-returning helper), with at least one call. Plain literals stay
-/// borrowed `str`; binary `+` concatenations and bare locals stay refused under
-/// `-> str` (PLAN-116 `p116_borrowed_str_result_refuses_owned_text_by_name`).
-fn has_owning_call_return(block: &Block) -> bool {
+/// borrowed `str`; binary `+` concatenations stay refused under `-> str` in AGE
+/// mode (PLAN-116 `p116_borrowed_str_result_refuses_owned_text_by_name`) and are
+/// promoted only when `promote_concat_str` is enabled for Auto package mode.
+fn has_owning_call_return(block: &Block, promote_concat_str: bool) -> bool {
     fn walk(
         b: &Block,
         allow_tail: bool,
+        promote_concat_str: bool,
         arm_bindings: &std::collections::BTreeSet<String>,
         saw_call: &mut bool,
     ) -> bool {
@@ -424,10 +442,35 @@ fn has_owning_call_return(block: &Block) -> bool {
                         return false;
                     }
                     match &value.kind {
-                        ExprKind::Call { .. } | ExprKind::MethodCall { .. } => *saw_call = true,
-                        ExprKind::Var(id) if arm_bindings.contains(&id.name) => *saw_call = true,
-                        ExprKind::StrLit(_) => {}
+                        ExprKind::Call { .. }
+                        | ExprKind::MethodCall { .. }
+                        | ExprKind::Method { .. } => *saw_call = true,
+                        ExprKind::Binary { op: BinOp::Add, .. } if promote_concat_str => {
+                            *saw_call = true
+                        }
+                        ExprKind::Var(id) if promote_concat_str && arm_bindings.contains(&id.name) => {
+                            *saw_call = true
+                        }
+                        ExprKind::Var(_) if promote_concat_str => {}
+                        ExprKind::Binary { .. } | ExprKind::StrLit(_) => {}
                         _ => return false,
+                    }
+                }
+                Stmt::Let { ann, value, .. } => {
+                    if promote_concat_str
+                        && (ann
+                            .as_ref()
+                            .is_some_and(|a| a.kind == TypeRef::Builtin(TypeWord::StrOwned))
+                            || (ann.is_none()
+                                && matches!(
+                                    &value.kind,
+                                    ExprKind::Call { .. }
+                                        | ExprKind::MethodCall { .. }
+                                        | ExprKind::Method { .. }
+                                        | ExprKind::Binary { op: BinOp::Add, .. }
+                                )))
+                    {
+                        *saw_call = true;
                     }
                 }
                 Stmt::ExprStmt { value, .. }
@@ -435,29 +478,37 @@ fn has_owning_call_return(block: &Block) -> bool {
                 {
                     if !is_no_result_call(value) {
                         match &value.kind {
-                            ExprKind::Call { .. } | ExprKind::MethodCall { .. } => {
+                            ExprKind::Call { .. }
+                            | ExprKind::MethodCall { .. }
+                            | ExprKind::Method { .. } => {
                                 *saw_call = true;
                             }
-                            ExprKind::Var(id) if arm_bindings.contains(&id.name) => {
+                            ExprKind::Binary { op: BinOp::Add, .. } if promote_concat_str => {
                                 *saw_call = true;
                             }
-                            ExprKind::StrLit(_) => {}
+                            ExprKind::Var(id)
+                                if promote_concat_str && arm_bindings.contains(&id.name) =>
+                            {
+                                *saw_call = true;
+                            }
+                            ExprKind::Var(_) if promote_concat_str => {}
+                            ExprKind::Binary { .. } | ExprKind::StrLit(_) => {}
                             _ => return false,
                         }
                     }
                 }
                 Stmt::If { then, els, .. } => {
-                    if !walk(then, false, arm_bindings, saw_call) {
+                    if !walk(then, false, promote_concat_str, arm_bindings, saw_call) {
                         return false;
                     }
                     if let Some(e) = els {
-                        if !walk(e, false, arm_bindings, saw_call) {
+                        if !walk(e, false, promote_concat_str, arm_bindings, saw_call) {
                             return false;
                         }
                     }
                 }
                 Stmt::While { body, .. } | Stmt::Loop { body, .. } | Stmt::ForIn { body, .. } => {
-                    if !walk(body, false, arm_bindings, saw_call) {
+                    if !walk(body, false, promote_concat_str, arm_bindings, saw_call) {
                         return false;
                     }
                 }
@@ -467,7 +518,7 @@ fn has_owning_call_return(block: &Block) -> bool {
                         if let Some(b) = &a.binding {
                             inner_bindings.insert(b.name.clone());
                         }
-                        if !walk(&a.body, false, &inner_bindings, saw_call) {
+                        if !walk(&a.body, false, promote_concat_str, &inner_bindings, saw_call) {
                             return false;
                         }
                     }
@@ -481,7 +532,7 @@ fn has_owning_call_return(block: &Block) -> bool {
                                     inner_bindings.insert(b.name.clone());
                                 }
                             }
-                            if !walk(inner, false, &inner_bindings, saw_call) {
+                            if !walk(inner, false, promote_concat_str, &inner_bindings, saw_call) {
                                 return false;
                             }
                         }
@@ -493,16 +544,22 @@ fn has_owning_call_return(block: &Block) -> bool {
         true
     }
     let mut saw_call = false;
-    walk(block, true, &std::collections::BTreeSet::new(), &mut saw_call) && saw_call
+    walk(
+        block,
+        true,
+        promote_concat_str,
+        &std::collections::BTreeSet::new(),
+        &mut saw_call,
+    ) && saw_call
 }
 
 /// Legacy str result annotations can describe an owning expression body.
 /// Determine the ABI before binding callers, preserving borrowed results.
-fn complete_owned_text_results(program: &mut Program) {
+fn complete_owned_text_results(program: &mut Program, promote_concat_str: bool) {
     let candidate = |function: &FnItem| {
         !function.proto
             && function.ret.kind == TypeRef::Builtin(TypeWord::Str)
-            && has_owning_call_return(&function.body)
+            && has_owning_call_return(&function.body, promote_concat_str)
     };
     if !program.items.iter().any(|item| match item {
         Item::Fn(f) => candidate(f),
@@ -553,8 +610,18 @@ fn complete_owned_text_results(program: &mut Program) {
                 }
                 let mut tails = Vec::new();
                 collect_block_value(&f.body, &env, &mut ctx, &mut Vec::new(), &mut tails);
-                if !tails.is_empty() && tails.iter().all(|t| *t == owned) {
-                    promoted.push((item_index, index));
+                if !tails.is_empty() {
+                    let has_owned = tails.iter().any(|t| *t == owned);
+                    let all_text_or_unknown = tails.iter().all(|t| {
+                        matches!(
+                            t,
+                            Ty::Unknown
+                                | Ty::Concrete(TypeRef::Builtin(TypeWord::Str | TypeWord::StrOwned))
+                        )
+                    });
+                    if has_owned && all_text_or_unknown {
+                        promoted.push((item_index, index));
+                    }
                 }
             }
         }
@@ -1424,7 +1491,7 @@ fn estimate(
             for a in args {
                 estimate_arg(a, env, ctx, sites);
             }
-            if name.name == "clone" {
+            if name.name == "clone" || (name.name == "move" && args.is_empty()) {
                 return rt;
             }
             if let Ty::Concrete(TypeRef::Record(r)) = &rt {
@@ -1532,15 +1599,16 @@ fn estimate(
         ExprKind::Go(_) => Ty::Concrete(TypeRef::Builtin(TypeWord::Void)),
         // PLAN-1182: `.move t` / `t.view` name a local to hand over — the
         // argument's type is that local's, so `xs.push(t.move)` offers a real
-        // element type instead of "unknown".
-        ExprKind::MutArg { name } | ExprKind::ViewArg { name } => {
-            env.0.get(&name.name).cloned().unwrap_or(Ty::Unknown)
-        }
-        // PLAN-1182: `t.move` is projected as the generic method form (no
-        // parentheses); handing a value over does not change its type.
-        ExprKind::Method { recv, name, args } if name.name == "move" && args.is_empty() => {
-            estimate(recv, env, ctx, sites)
-        }
+        // element type instead of "unknown"; `.view` borrows an owned `Str` as
+        // `str`.
+        ExprKind::MutArg { name } => env.0.get(&name.name).cloned().unwrap_or(Ty::Unknown),
+        ExprKind::ViewArg { name } => match env.0.get(&name.name) {
+            Some(Ty::Concrete(TypeRef::Builtin(TypeWord::StrOwned))) => {
+                Ty::Concrete(TypeRef::Builtin(TypeWord::Str))
+            }
+            Some(ty) => ty.clone(),
+            None => Ty::Unknown,
+        },
         // PLAN-1182: `List<T>.new()` (a receiver written with a type
         // argument, including the one `infer_empty_lists` rewrites an
         // unannotated `List.new()` into) has that container's type.
@@ -1596,13 +1664,15 @@ fn text_method_type(name: &str, rt: &Ty, argc: usize, span: Span) -> Option<Ty> 
             Some(of(TypeWord::StrOwned))
         }
         "clone" | "to_string" if text && argc == 0 => Some(of(TypeWord::StrOwned)),
-        "trim" if text && argc == 0 => Some(of(TypeWord::Str)),
-        "to_upper" | "to_lower" | "upper" | "lower" if text && argc == 0 => {
+        "trim" if text && argc == 0 => Some(of(TypeWord::StrOwned)),
+        "to_upper" | "to_lower" | "upper" | "lower" | "reverse" if text && argc == 0 => {
             Some(of(TypeWord::StrOwned))
         }
+        "repeat" if text && argc == 1 => Some(of(TypeWord::StrOwned)),
+        "substr" if text && argc == 2 => Some(of(TypeWord::StrOwned)),
         "split" if text && argc == 1 => Some(list(TypeWord::Str)),
         "lines" if text && argc == 0 => Some(list(TypeWord::Str)),
-        "replace" if text && argc == 2 => Some(of(TypeWord::Str)),
+        "replace" if text && argc == 2 => Some(of(TypeWord::StrOwned)),
         // PLAN-984 (B-SHELL): `text.sub(from, to)` is a text slice — a
         // borrowed view like `trim`, so the same element rules apply.
         "sub" if text && argc == 2 => Some(of(TypeWord::Str)),

@@ -2433,6 +2433,7 @@ pub fn a2x_rand_fill(region: i32, off: i32, len: i32) -> i32 {
 fn getrandom_fill(out: &mut [u8]) {
     // RtlGenRandom (SystemFunction036) — the documented public OS RNG
     // entry reachable without extra crates (target runtime dependency).
+    #[link(name = "advapi32")]
     extern "system" {
         fn SystemFunction036(randombuffer: *mut u8, randombufferlength: u32) -> i32;
     }

@@ -114,6 +114,8 @@ pub struct SourceKinds {
     pub lambda_expr: Option<u32>,
     /// PLAN-928：lambda 参数项（ident + 类型，无 mode 词）。
     pub lambda_param: Option<u32>,
+    /// PLAN-1188：auto / auto-packages 面可选类型标注的 lambda 参数项。
+    pub auto_lambda_param: Option<u32>,
     /// PLAN-928：闭包函数类型（closures 面 ret/ann 位）。
     pub fn_type: Option<u32>,
     /// PLAN-936（T-04）：编译期表达式 `#{ expr }`（仅 scalar-ct 裁剪存在）。
@@ -525,6 +527,7 @@ impl SourceKinds {
             ctor_field: rk_opt(p, "ctor-field"),
             lambda_expr: rk_opt(p, "lambda-expr"),
             lambda_param: rk_opt(p, "lambda-param"),
+            auto_lambda_param: rk_opt(p, "auto-lambda-param"),
             fn_type: rk_opt(p, "fn-type"),
             fn_type_param: rk_opt(p, "fn-type-param"),
             enum_item: rk_opt(p, "enum-item"),

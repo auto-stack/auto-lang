@@ -167,10 +167,9 @@ fn main() int {
     ]);
 
     let err = transpile_package_rust(
-        &[
-            (
-                "main".into(),
-                r#"enum Color {
+        &[(
+            "main".into(),
+            r#"enum Color {
     Red
 
     static fn name() str {
@@ -182,14 +181,16 @@ fn main() int {
     return 0
 }
 "#
-                .into(),
-            ),
-        ],
+            .into(),
+        )],
         "main",
     )
     .expect_err("missing enum static method must refuse");
     assert_eq!(err.0, "ace.rust/compile");
-    assert!(err.1.contains("no static method named `missing`"), "{err:?}");
+    assert!(
+        err.1.contains("no static method named `missing`"),
+        "{err:?}"
+    );
 }
 
 /// 字符串字面量 `is` 模式 `"empty" -> ...`（原工程 `forge/specs.at:64`）；
@@ -606,6 +607,438 @@ fn main() int {
         .unwrap_or("");
     assert!(gen_rs.contains("Gate"), "generated.rs:\n{gen_rs}");
     assert!(gen_rs.contains("Gate_spawn"), "generated.rs:\n{gen_rs}");
-    assert!(gen_rs.contains("fn_p3_appm4_gate_check"), "generated.rs:\n{gen_rs}");
-    assert!(gen_rs.contains("fn___closure_p3_appm4_gate_check_0"), "generated.rs:\n{gen_rs}");
+    assert!(
+        gen_rs.contains("fn_p3_appm4_gate_check"),
+        "generated.rs:\n{gen_rs}"
+    );
+    assert!(
+        gen_rs.contains("fn___closure_p3_appm4_gate_check_0"),
+        "generated.rs:\n{gen_rs}"
+    );
+}
+
+#[test]
+fn p1188_t06_step3_str_owned_eq_str() {
+    let sources: Vec<(String, String)> = vec![(
+        "main".into(),
+        r#"fn matches_key(m Map<str, str>, k str, sid str) bool {
+    is m.get(k) {
+        Some(prev_sid) -> {
+            if prev_sid != sid {
+                return true
+            }
+            return prev_sid == sid
+        }
+        None -> return false
+    }
+}
+
+fn main() int {
+    var m Map<str, str> = Map.new()
+    m.set("p", "s1")
+    if matches_key(m, "p", "s2") {
+        return 0
+    }
+    return 1
+}
+"#
+        .into(),
+    )];
+    let fileset = transpile_package_rust(&sources, "main").expect("str_owned eq str transpile");
+    let gen_rs = fileset
+        .files
+        .iter()
+        .find(|f| f.name == "generated.rs")
+        .map(|f| f.text.as_str())
+        .unwrap_or("");
+    assert!(gen_rs.contains("matches_key"), "generated.rs:\n{gen_rs}");
+}
+
+#[test]
+fn p1188_t06_step3_owned_text_return_promotion() {
+    let sources: Vec<(String, String)> = vec![(
+        "main".into(),
+        r#"fn esc(s str) str {
+    var out = s.replace("\\", "\\\\")
+    out = out.replace("\"", "\\\"")
+    return out
+}
+
+fn slice_trim(s str, ok bool) str {
+    if ok {
+        return s.substr(1, 2).trim()
+    }
+    return ""
+}
+
+fn mixed_res(r Result<str, str>, flag bool) str {
+    if flag {
+        is r {
+            Ok(v) -> return v,
+            Err(e) -> return f"err:${e}"
+        }
+    }
+    return "fallback"
+}
+
+fn main() int {
+    print(esc("a\"b"))
+    print(slice_trim(" ab ", true))
+    print(mixed_res(Ok("ok"), true))
+    return 0
+}
+"#
+        .into(),
+    )];
+    let fileset = transpile_package_rust(&sources, "main").expect("owned text return transpile");
+    let gen_rs = fileset
+        .files
+        .iter()
+        .find(|f| f.name == "generated.rs")
+        .map(|f| f.text.as_str())
+        .unwrap_or("");
+    assert!(gen_rs.contains("esc"), "generated.rs:\n{gen_rs}");
+    assert!(gen_rs.contains("mixed_res"), "generated.rs:\n{gen_rs}");
+}
+
+#[test]
+fn p1188_t06_step3_variant_list_elem_clone() {
+    let sources: Vec<(String, String)> = vec![(
+        "main".into(),
+        r#"enum Ev {
+    Text(str)
+    Done
+
+    fn to_str() str {
+        is self {
+            Ev.Text(s) -> return s,
+            Ev.Done -> return "done"
+        }
+    }
+}
+
+fn render_all(xs List<Ev>) str {
+    var out List<str> = []
+    var i int = 0
+    for i < xs.len() {
+        is xs.get(i).clone() {
+            Ev.Text(s) -> out.push(s),
+            Ev.Done -> out.push(xs.get(i).clone().to_str())
+        }
+        i = i + 1
+    }
+    return out.join(",")
+}
+
+fn main() int {
+    let xs List<Ev> = [Ev.Text("hi"), Ev.Done]
+    print(render_all(xs))
+    return 0
+}
+"#
+        .into(),
+    )];
+    let fileset = transpile_package_rust(&sources, "main").expect("variant elem clone transpile");
+    let gen_rs = fileset
+        .files
+        .iter()
+        .find(|f| f.name == "generated.rs")
+        .map(|f| f.text.as_str())
+        .unwrap_or("");
+    assert!(gen_rs.contains("render_all"), "generated.rs:\n{gen_rs}");
+}
+
+#[test]
+fn p1188_t06_step4_codegen_clones_borrows_and_u32_index() {
+    let sources: Vec<(String, String)> = vec![(
+        "main".into(),
+        r#"type Item {
+    name Str,
+    tags List<Str>,
+}
+
+type Boxed {
+    item Item,
+    items List<Str>,
+    opt ?Item,
+}
+
+fn read_item_name(it Item) Str {
+    return it.name
+}
+
+fn box_from_view(it Item, outer str, cond bool) Boxed {
+    var chosen Str = "default"
+    if cond {
+        chosen = outer
+    }
+    var tags_copy = it.tags
+    if cond {
+        tags_copy = it.tags
+    }
+    let _nm = read_item_name(it)
+    return Boxed(it, tags_copy, Some(it.clone()))
+}
+
+fn pick_u32(xs List<Str>, idx u32) str {
+    return xs.get(idx).clone()
+}
+
+fn main() int {
+    let it = Item("ok", ["a", "b"])
+    let b = box_from_view(it, "hello", true)
+    print(`${b.item.name}|${pick_u32(b.items, 1u32)}`)
+    return 0
+}
+"#
+        .into(),
+    )];
+    let fileset = transpile_package_rust(&sources, "main").expect("step4 transpile");
+    let gen_rs = fileset
+        .files
+        .iter()
+        .find(|f| f.name == "generated.rs")
+        .map(|f| f.text.as_str())
+        .unwrap_or("");
+    assert!(gen_rs.contains("box_from_view"), "generated.rs:\n{gen_rs}");
+    assert!(gen_rs.contains("a2x_c_u32_i32"), "generated.rs:\n{gen_rs}");
+}
+
+#[test]
+#[ignore = "explicit rustc cold-build check for PLAN-1188 T-06 Step 4 codegen fixes"]
+fn p1188_t06_step4_codegen_cold_build_and_run() {
+    let sources: Vec<(String, String)> = vec![(
+        "main".into(),
+        r#"type Item {
+    name Str,
+    tags List<Str>,
+}
+
+type Boxed {
+    item Item,
+    items List<Str>,
+    opt ?Item,
+}
+
+fn read_item_name(it Item) Str {
+    return it.name
+}
+
+fn box_from_view(it Item, outer str, cond bool) Boxed {
+    var chosen Str = "default"
+    if cond {
+        chosen = outer
+    }
+    var tags_copy = it.tags
+    if cond {
+        tags_copy = it.tags
+    }
+    let _nm = read_item_name(it)
+    return Boxed(it, tags_copy, Some(it.clone()))
+}
+
+fn pick_u32(xs List<Str>, idx u32) str {
+    return xs.get(idx).clone()
+}
+
+fn main() int {
+    let it = Item("ok", ["a", "b"])
+    let b = box_from_view(it, "hello", true)
+    print(`${b.item.name}|${pick_u32(b.items, 1u32)}`)
+    return 0
+}
+"#
+        .into(),
+    )];
+    let fileset = transpile_package_rust(&sources, "main").expect("step4 transpile");
+    let dir = std::env::temp_dir().join(format!(
+        "p1188-t06-s4-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).expect("scratch dir");
+    for f in &fileset.files {
+        std::fs::write(dir.join(&f.name), &f.text).expect("write file");
+    }
+    let out = dir.join("t06_s4.exe");
+    let rustc =
+        std::process::Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()))
+            .args(["--edition", "2021"])
+            .arg(dir.join("main.rs"))
+            .args(["-l", "advapi32", "-l", "ws2_32", "-o"])
+            .arg(&out)
+            .current_dir(&dir)
+            .output()
+            .expect("rustc");
+    assert!(
+        rustc.status.success(),
+        "rustc failed:\n{}",
+        String::from_utf8_lossy(&rustc.stderr)
+    );
+    let run = std::process::Command::new(&out)
+        .current_dir(&dir)
+        .output()
+        .expect("run");
+    let stdout = String::from_utf8_lossy(&run.stdout)
+        .lines()
+        .map(str::trim_end)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(run.status.success(), "exe failed: {stdout}");
+    assert_eq!(stdout, "ok|b\nvalue:0");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Step 3 回归：无载荷枚举 `==`/`!=`、空列表/克隆/f-string 入队、`Str == str`、
+/// `OwnedClone` 变体、`Call` 命名参数重排索引、`VariantCtor`/`RecordCtor` 临时物化、
+/// `View` 列表参数直接返回以及 `a2x_runtime.rs` 自动 `#[link(name = "advapi32")]`。
+#[test]
+fn p1188_t06_step3_unit_enum_eq_and_a2r_lowering_fixes() {
+    let fileset = transpile_package_rust(
+        &[
+            (
+                "types".into(),
+                r#"pub enum Status {
+    Idle
+    Running
+    Done
+}
+
+pub enum Ev {
+    Text Str
+    Empty
+}
+
+pub type BoxRec {
+    id Str,
+    tags List<Str>,
+    ev ?Ev,
+}
+"#
+                .into(),
+            ),
+            (
+                "main".into(),
+                r#"use std.rand.secure_hex as std_rand_hex
+use types: Status, Ev, BoxRec
+
+fn status_changed(a Status, b Status) bool {
+    return a != Status.Idle && a == b
+}
+
+fn passthrough_list(xs List<Str>, flag bool) List<Str> {
+    if flag {
+        return xs
+    }
+    return []
+}
+
+fn named_pair(first BoxRec, second Str) Str {
+    return `${first.id}:${second}`
+}
+
+fn take_opt_list(xs ?List<Str>) int {
+    is xs {
+        Some(items) -> return items.len(),
+        None -> return 0
+    }
+}
+
+fn main() int {
+    var m Map<str, List<Str>> = Map.new()
+    m.set("k", [])
+    let s1 = Status.Running
+    let s2 = Status.Running
+    let ok_enum = status_changed(s1, s2)
+    let b = BoxRec("id1", ["a"], Some(Ev.Text("hi")))
+    let opt_b ?BoxRec = Some(b.clone())
+    var evs List<Ev> = [Ev.Text("x")]
+    var evs2 List<Ev> = []
+    evs2.push(evs.get(0).clone())
+    var lines List<Str> = []
+    lines.push(`v=${named_pair(second: "two", first: b)}`)
+    let same = b.id == "id1"
+    let _u = std_rand_hex(8)
+    let n = take_opt_list(Some(["p"]))
+    let pl = passthrough_list(["z"], true)
+    if ok_enum && same && n == 1 && pl.len() == 1 && evs2.len() == 1 {
+        is opt_b {
+            Some(inner) -> print(`${inner.id}`),
+            None -> return 1
+        }
+    }
+    return 0
+}
+"#
+                .into(),
+            ),
+        ],
+        "main",
+    )
+    .expect("step 3 regression package must transpile");
+    let generated = &fileset
+        .files
+        .iter()
+        .find(|f| f.name == "generated.rs")
+        .expect("generated.rs")
+        .text;
+    assert!(
+        generated.contains("a2x_coll_clone_"),
+        "expected variant/record clone helper in generated.rs"
+    );
+    let runtime = &fileset
+        .files
+        .iter()
+        .find(|f| f.name == "a2x_runtime.rs")
+        .expect("a2x_runtime.rs")
+        .text;
+    assert!(
+        runtime.contains("#[link(name = \"advapi32\")]"),
+        "expected #[link(name = \"advapi32\")] in a2x_runtime.rs"
+    );
+}
+
+/// Step 5 回归：`fn foo(a str, b str) str { return a + "/" + b }`（如 `forge/wiki.at`
+/// 的 `page_key` / `raw_dir`）由 `complete_owned_text_results` 提升为 owned `Str`。
+#[test]
+fn p1188_t06_step5_binary_add_str_result_promoted() {
+    let fileset = transpile_package_rust(
+        &[(
+            "main".into(),
+            r#"fn page_key(project str, slug str) str {
+    return project + "/" + slug
+}
+
+fn mime_type(path str) str {
+    if path.ends_with(".md") { return "text/markdown" }
+    return "application/octet-stream"
+}
+
+fn main() int {
+    let k = page_key("proj", "home")
+    let m = mime_type("home.md")
+    if k == "proj/home" && m == "text/markdown" {
+        return 0
+    }
+    return 1
+}
+"#
+            .into(),
+        )],
+        "main",
+    )
+    .expect("binary add str result must promote cleanly");
+    let generated = &fileset
+        .files
+        .iter()
+        .find(|f| f.name == "generated.rs")
+        .expect("generated.rs")
+        .text;
+    assert!(
+        generated.contains("page_key"),
+        "expected page_key in generated.rs"
+    );
 }

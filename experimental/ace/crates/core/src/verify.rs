@@ -3258,6 +3258,12 @@ impl Verifier {
                     hir::ExprKind::FieldGet { base, .. } => {
                         projected.insert(base.0);
                     }
+                    hir::ExprKind::VariantGuardTest { root, .. }
+                    | hir::ExprKind::VariantProject { root, .. }
+                        if ordinary_auto =>
+                    {
+                        projected.insert(root.0);
+                    }
                     hir::ExprKind::TextLen { operand } => {
                         text_consumed.insert(operand.0);
                     }
@@ -3297,7 +3303,7 @@ impl Verifier {
                         };
                         // Variant slots have identity on the collections
                         // targets even when their payload is a Copy value.
-                        let age_variant_slot = self.elem_view_owned && matches!(&source.ty, hir::TypeUse::Ref(id)
+                        let age_variant_slot = (self.elem_view_owned || ordinary_auto) && matches!(&source.ty, hir::TypeUse::Ref(id)
                             if matches!(m.types.get(id.0 as usize).map(|ty| &ty.kind),
                                 Some(hir::TypeKind::Variant { .. })));
                         // PLAN-117（round-40 ②）：元素视图面（collections 域

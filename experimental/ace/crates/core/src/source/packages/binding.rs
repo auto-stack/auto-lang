@@ -4885,7 +4885,7 @@ impl<'a> Walker<'a> {
                                 callee.span,
                             ));
                         }
-                        if b.is_type {
+                        if b.is_type && !self.auto_language {
                             return Err(fail(
                                 self.key,
                                 "source.module-symbol",
@@ -4897,7 +4897,9 @@ impl<'a> Walker<'a> {
                             ));
                         }
                         let sym = b.symbol.clone();
-                        self.record_call(&sym);
+                        if !b.is_type {
+                            self.record_call(&sym);
+                        }
                         callee.name = sym;
                     } else if let Some(symbol) = self.global_of(&callee.name) {
                         if !self.auto_language {
@@ -4992,6 +4994,10 @@ impl<'a> Walker<'a> {
                         ));
                     }
                 }
+                self.walk_args(args, locals)
+            }
+            ExprKind::CallValue { callee, args } if self.auto_language => {
+                self.walk_expr(callee, locals)?;
                 self.walk_args(args, locals)
             }
             ExprKind::CallValue { .. } => Err(fail(

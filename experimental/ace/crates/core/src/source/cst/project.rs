@@ -13902,12 +13902,20 @@ impl<'a> Engine<'a> {
         let typed_block = self.cx.field_child(node, "typed-body");
         let mut params = Vec::new();
         if let Some(pn) = self.cx.field_child(node, "params") {
-            let plist: Vec<u32> = collect_seq(
-                &self.cx,
-                pn,
-                self.cx.k.lambda_param.unwrap_or(u32::MAX),
-                "lambda-param-tail",
-            );
+            let mut plist: Vec<u32> = self
+                .cx
+                .k
+                .auto_lambda_param
+                .map(|k| collect_seq(&self.cx, pn, k, "auto-lambda-param-tail"))
+                .unwrap_or_default();
+            if plist.is_empty() {
+                plist = collect_seq(
+                    &self.cx,
+                    pn,
+                    self.cx.k.lambda_param.unwrap_or(u32::MAX),
+                    "lambda-param-tail",
+                );
+            }
             for p in plist {
                 let name_leaf = self.cx.field_child(p, "name").expect("lambda param name");
                 let name = ident_of(&mut self.cx, name_leaf);

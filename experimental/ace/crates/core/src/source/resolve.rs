@@ -7956,6 +7956,22 @@ impl<'a, 's> FnResolver<'a, 's> {
         }
     }
 
+    fn infer_recv_vt_for_expect(&self, expr: &ast::Expr) -> Option<VT> {
+        match &expr.kind {
+            ExprKind::Var(id) => self.lookup(&id.name).map(|l| self.locals[l.0].vt),
+            ExprKind::Field { base, name } => match self.infer_recv_vt_for_expect(base)? {
+                VT::Rec(ri) => self.records[ri]
+                    .fields
+                    .iter()
+                    .find(|f| f.name == name.name)
+                    .map(|f| f.vt),
+                _ => None,
+            },
+            ExprKind::Call { callee, .. } => self.sigs.get(&callee.name).map(|s| s.result),
+            _ => None,
+        }
+    }
+
     fn infer_closure_block_result(
         &mut self,
         block: &ast::Block,
@@ -9484,6 +9500,145 @@ impl<'a, 's> FnResolver<'a, 's> {
                 },
             }
         })
+    }
+
+    fn materialize_unit_variant(&mut self, expr: &ResolvedExpr) -> LocalRef {
+        match expr.kind {
+            RExprKind::ReadLocal(local) => local,
+            _ => {
+                let local = self.agg_temp("unit_variant", expr.vt, false, expr.span);
+                self.emit_stmt(RStmt::Let {
+                    local,
+                    value: expr.clone(),
+                    span: expr.span,
+                });
+                local
+            }
+        }
+    }
+
+    /// Compare unit/payloadless enum values via `VariantGuardTest` tags.
+    fn compare_unit_variant(
+        &mut self,
+        lhs: &ResolvedExpr,
+        rhs: &ResolvedExpr,
+        op: BinOp,
+        span: Span,
+    ) -> Option<ResolvedExpr> {
+        if lhs.vt != rhs.vt {
+            return None;
+        }
+        let VT::Variant(variant) = lhs.vt else {
+            return None;
+        };
+        let wrap_cmp = |guard: ResolvedExpr, op: BinOp, span: Span| -> ResolvedExpr {
+            if op == BinOp::Eq {
+                guard
+            } else {
+                ResolvedExpr {
+                    span,
+                    vt: VT::Bool,
+                    kind: RExprKind::Unary {
+                        op: UnaryOp::Not,
+                        operand: Box::new(guard),
+                    },
+                }
+            }
+        };
+        if let RExprKind::VariantCtor {
+            variant: cv,
+            disc,
+            payload: None,
+        } = rhs.kind
+        {
+            if cv == variant {
+                let local = self.materialize_unit_variant(lhs);
+                let guard = ResolvedExpr {
+                    span,
+                    vt: VT::Bool,
+                    kind: RExprKind::VariantGuardTest {
+                        local,
+                        variant,
+                        disc,
+                    },
+                };
+                return Some(wrap_cmp(guard, op, span));
+            }
+        }
+        if let RExprKind::VariantCtor {
+            variant: cv,
+            disc,
+            payload: None,
+        } = lhs.kind
+        {
+            if cv == variant {
+                let local = self.materialize_unit_variant(rhs);
+                let guard = ResolvedExpr {
+                    span,
+                    vt: VT::Bool,
+                    kind: RExprKind::VariantGuardTest {
+                        local,
+                        variant,
+                        disc,
+                    },
+                };
+                return Some(wrap_cmp(guard, op, span));
+            }
+        }
+        let arm_count = self.coll.variants[variant].arms.len();
+        if arm_count == 0
+            || self.coll.variants[variant]
+                .arms
+                .iter()
+                .any(|(_, payload)| payload.is_some())
+        {
+            return None;
+        }
+        let l_loc = self.materialize_unit_variant(lhs);
+        let r_loc = self.materialize_unit_variant(rhs);
+        let mut combined: Option<ResolvedExpr> = None;
+        for disc in 0..(arm_count as u32) {
+            let l_test = ResolvedExpr {
+                span,
+                vt: VT::Bool,
+                kind: RExprKind::VariantGuardTest {
+                    local: l_loc,
+                    variant,
+                    disc,
+                },
+            };
+            let r_test = ResolvedExpr {
+                span,
+                vt: VT::Bool,
+                kind: RExprKind::VariantGuardTest {
+                    local: r_loc,
+                    variant,
+                    disc,
+                },
+            };
+            let both = ResolvedExpr {
+                span,
+                vt: VT::Bool,
+                kind: RExprKind::Binary {
+                    op: BinOp::And,
+                    lhs: Box::new(l_test),
+                    rhs: Box::new(r_test),
+                },
+            };
+            combined = Some(match combined {
+                None => both,
+                Some(acc) => ResolvedExpr {
+                    span,
+                    vt: VT::Bool,
+                    kind: RExprKind::Binary {
+                        op: BinOp::Or,
+                        lhs: Box::new(acc),
+                        rhs: Box::new(both),
+                    },
+                },
+            });
+        }
+        combined.map(|guard| wrap_cmp(guard, op, span))
     }
 
     fn age_option_place(&self, value: &ResolvedExpr) -> Option<AgeOptionPlace> {
@@ -14607,7 +14762,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                 let vi = match expect {
                     Some(VT::Variant(vi)) if self.coll.variants[vi].name == "Option" => vi,
                     _ => {
-                        if matches!(t, VT::List(_)) {
+                        if matches!(t, VT::List(_)) && !self.coll.aggregates_admission {
                             self.bind_err(
                                 "source.list-value-context",
                                 "List-typed payloads are not part of the 822 element domain"
@@ -14665,7 +14820,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                     retag_literal(&mut pl, pvt);
                     self.promote_auto_owned_storage(&mut pl, pvt);
                 }
-                if matches!(pl.vt, VT::List(_)) {
+                if matches!(pl.vt, VT::List(_)) && !self.coll.aggregates_admission {
                     self.bind_err(
                         "source.list-value-context",
                         "List-typed payloads are not part of the 822 element domain".to_string(),
@@ -16966,13 +17121,24 @@ impl<'a, 's> FnResolver<'a, 's> {
         }
         match &value.kind {
             RExprKind::Move { .. } => {}
-            RExprKind::ListNew { .. } if self.coll.generated_world_dialect => {}
-            RExprKind::OwnedClone { .. } if self.coll.age_package => {}
-            RExprKind::RecordClone { .. } if self.coll.age_package => {}
+            RExprKind::ListNew { .. }
+                if self.coll.generated_world_dialect || self.profile.is_auto_language() => {}
+            RExprKind::OwnedClone { .. }
+                if self.coll.age_package || self.profile.is_auto_language() => {}
+            RExprKind::RecordClone { .. }
+                if self.coll.age_package || self.profile.is_auto_language() => {}
             // An ordinary call returning the exact nominal record creates an
             // owned result slot. The list can take that temporary directly.
             RExprKind::CallFn { .. }
                 if self.profile.is_auto_language() && matches!(*elem, VT::Rec(_)) && value.vt == *elem => {}
+            RExprKind::MethodCall { .. }
+                if self.profile.is_auto_language()
+                    && (value.vt == *elem || (*elem == VT::StrOwned && value.vt == VT::Str)) =>
+            {
+                if *elem == VT::StrOwned {
+                    value.vt = *elem;
+                }
+            }
             RExprKind::TupleLit { .. }
                 if self.profile.is_auto_language() && matches!(*elem, VT::Tuple(_)) && value.vt == *elem => {}
             RExprKind::CtorPos { .. } | RExprKind::CtorNamed { .. } => {
@@ -17006,14 +17172,16 @@ impl<'a, 's> FnResolver<'a, 's> {
             RExprKind::Method {
                 method: BuiltinMethod::Clone,
                 ..
-            }
-            | RExprKind::Method {
+            } => {}
+            RExprKind::Method {
                 method: BuiltinMethod::To,
                 to: Some(VT::StrOwned),
                 ..
             } if value.vt == VT::StrOwned => {}
             RExprKind::FStr { .. }
-                if value.vt == VT::StrOwned && self.coll.legacy_age_widget_at(value.span) => {}
+                if value.vt == VT::StrOwned
+                    && (self.coll.legacy_age_widget_at(value.span)
+                        || self.profile.is_auto_language()) => {}
             // PLAN-1190（026 `data_table_view.at`: `parts.push(columns.len().str())`,
             // `parts.push(column.key)`, `parts.push(if ... { "a" } else { "b" })`）：
             // `TextDisplay` 产出新鲜 owned Str；AGE 包面把借用文本字段或分支文本
@@ -18775,7 +18943,16 @@ impl<'a, 's> FnResolver<'a, 's> {
                         self.emit_stmt(stmt);
                         continue;
                     }
-                    let expect = self.lookup(&target.base.name).map(|l| self.locals[l.0].vt);
+                    let expect = self.lookup(&target.base.name).and_then(|l| {
+                        let base_vt = self.locals[l.0].vt;
+                        if target.path.is_empty() {
+                            Some(base_vt)
+                        } else {
+                            let segs: Vec<&ast::Ident> = target.path.iter().rev().collect();
+                            self.resolve_projection_path(&segs, base_vt)
+                                .map(|(_, vt)| vt)
+                        }
+                    });
                     let mut value = self.expr_with_expect(value, expect);
                     if self.coll.legacy_age_widget_at(value.span) {
                         value = Self::copy_legacy_text_local(value, expect);
@@ -18795,6 +18972,11 @@ impl<'a, 's> FnResolver<'a, 's> {
                         if matches!(want, VT::List(_)) {
                             let coerced_span = value.span;
                             value = self.coerce_assigned_list(value, want, coerced_span);
+                        }
+                    }
+                    if self.profile.is_auto_language() {
+                        if let Some(want) = expect {
+                            self.promote_auto_owned_storage(&mut value, want);
                         }
                     }
                     if matches!(
@@ -23374,6 +23556,29 @@ impl<'a, 's> FnResolver<'a, 's> {
                                             VT::Tuple(ti) => self.coll.tuples[ti].get(idx).copied(),
                                             _ => None,
                                         }),
+                                    RecvClass::Value => match self.infer_recv_vt_for_expect(recv) {
+                                        Some(VT::Rec(ri)) => self.records[ri]
+                                            .methods
+                                            .iter()
+                                            .find(|m| !m.is_static && m.name == name.name)
+                                            .and_then(|m| {
+                                                let pnames = self.method_sig_names(m.fn_index, 1);
+                                                let ptypes = self.method_sig_params(m.fn_index, 1);
+                                                match &arg_name {
+                                                    Some(an) => pnames
+                                                        .iter()
+                                                        .position(|p| p == &an.name)
+                                                        .and_then(|pos| ptypes.get(pos).copied()),
+                                                    None => ptypes.get(idx).copied(),
+                                                }
+                                            }),
+                                        Some(VT::List(li))
+                                            if name.name == "push" && idx == 0 =>
+                                        {
+                                            Some(self.coll.lists[li])
+                                        }
+                                        _ => None,
+                                    },
                                     _ => None,
                                 };
                                 match expect_vt {
@@ -24410,6 +24615,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                         if let Some(guard) = self
                             .compare_empty_option(&l, &r, op, span)
                             .or_else(|| self.compare_empty_option(&r, &l, op, span))
+                            .or_else(|| self.compare_unit_variant(&l, &r, op, span))
                         {
                             out[dest] = guard;
                             continue;
@@ -24474,6 +24680,13 @@ impl<'a, 's> FnResolver<'a, 's> {
                             retag_literal(&mut r, l.vt);
                         } else if r.vt.is_text() && matches!(l.kind, RExprKind::StrLit(_)) {
                             retag_literal(&mut l, r.vt);
+                        }
+                    }
+                    if self.profile.is_auto_language() && matches!(op, BinOp::Eq | BinOp::Ne) {
+                        if l.vt == VT::StrOwned && r.vt == VT::Str {
+                            self.adapt_argument_type(&mut l, VT::Str);
+                        } else if l.vt == VT::Str && r.vt == VT::StrOwned {
+                            self.adapt_argument_type(&mut r, VT::Str);
                         }
                     }
                     // PLAN-964 (L-21): Nil is a zero-width value — the only
@@ -25364,6 +25577,21 @@ impl<'a, 's> FnResolver<'a, 's> {
             let scalar = self.resolve_method(&at, recv, args, None, span);
             return self.resolve_method(&codepoint, scalar, Vec::new(), None, span);
         }
+        if self.profile.is_auto_language()
+            && matches!(recv.vt, VT::Variant(_))
+            && name.name == "clone"
+            && args.is_empty()
+            && to_word.is_none()
+        {
+            let vt = recv.vt;
+            return ResolvedExpr {
+                span,
+                vt,
+                kind: RExprKind::OwnedClone {
+                    operand: Box::new(recv),
+                },
+            };
+        }
         // PLAN-1131: the legacy Result reader pair on the builtin Result
         // family — the same arm test `is r { Ok(_) -> ... }` lowers to.
         if self.profile.is_auto_language()
@@ -25532,20 +25760,29 @@ impl<'a, 's> FnResolver<'a, 's> {
                 if name.name == "contains" {
                     return self.resolve_text_contains(recv, args, span);
                 }
-                if matches!(
-                    name.name.as_str(),
-                    "find"
-                        | "trim"
-                        | "split"
-                        | "substr"
-                        | "starts_with"
-                        | "ends_with"
-                        | "lines"
-                        | "replace"
-                        | "to_int"
-                        | "to_float"
-                        | "parse_float",
-                ) {
+                let auto_opt_to_int = self.profile.is_auto_language()
+                    && name.name == "to_int"
+                    && args.is_empty()
+                    && to_word.is_none()
+                    && self
+                        .sigs
+                        .contains_key(super::adapter::STDLIB_TEXT_TO_INT_OPT);
+                if !auto_opt_to_int
+                    && matches!(
+                        name.name.as_str(),
+                        "find"
+                            | "trim"
+                            | "split"
+                            | "substr"
+                            | "starts_with"
+                            | "ends_with"
+                            | "lines"
+                            | "replace"
+                            | "to_int"
+                            | "to_float"
+                            | "parse_float",
+                    )
+                {
                     return self.resolve_std_text_method(name, recv, args, span);
                 }
                 let suffix = name.name == "slice" && args.len() == 1;
@@ -28534,6 +28771,9 @@ impl<'a, 's> FnResolver<'a, 's> {
                 to: Some(VT::Str),
                 args: Vec::new(),
             };
+        }
+        if self.profile.is_auto_language() && want == VT::StrOwned && value.vt == VT::Str {
+            self.promote_auto_owned_storage(value, want);
         }
         // PLAN-1188（T-05）：实参位 `None`/`Some`/`Ok`/`Err` 构造在求值时尚无
         // 形参期望类型（如 `st.record("b", None)`），按目标 `Option`/`Result`

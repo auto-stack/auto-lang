@@ -4458,6 +4458,14 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         // `move? ( 参数? ) => 块 | 表达式`。块体复用语句纪律（list-nl）；
         // 参数无 mode 词（旧 closure_expr 合同：ident + 类型）。
         lambda-expr(profiles: [closures, numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) {
+            alt(profiles: [auto, auto-packages]) {
+                opt { r-move(field: "mode") }
+                lparen() {}
+                auto-lambda-params(repeat: "opt", field: "params")
+                rparen() {}
+                fat-arrow() {}
+                lambda-body(field: "body")
+            }
             alt {
                 opt { r-move(field: "mode") }
                 lparen() {}
@@ -4469,7 +4477,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [auto, auto-packages]) {
                 fn(field: "fn")
                 lparen() {}
-                lambda-params(repeat: "opt", field: "params")
+                auto-lambda-params(repeat: "opt", field: "params")
                 rparen() {}
                 ret-ty(field: "ret")
                 block(field: "typed-body")
@@ -4482,14 +4490,14 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         lambda-params(profiles: [closures, numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) { lambda-param() {} many { lambda-param-tail() {} } }
         lambda-param-tail(profiles: [closures, numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) { comma() {} lambda-param() {} }
         lambda-param(profiles: [closures, numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) {
-            alt(profiles: [auto, auto-packages]) {
-                ident(field: "name")
-                opt { ann-ty(field: "ty") }
-            }
-            alt {
-                ident(field: "name")
-                ann-ty(field: "ty")
-            }
+            ident(field: "name")
+            ann-ty(field: "ty")
+        }
+        auto-lambda-params(profiles: [auto, auto-packages]) { auto-lambda-param() {} many { auto-lambda-param-tail() {} } }
+        auto-lambda-param-tail(profiles: [auto, auto-packages]) { comma() {} auto-lambda-param() {} }
+        auto-lambda-param(profiles: [auto, auto-packages]) {
+            ident(field: "name")
+            opt { ann-ty(field: "ty") }
         }
         // 隐式 self：`.name` / `.name(args)`（record 族）
         leading-dot(profiles: [record, record-instances, text-record, age-h0, age-component, text-record-instances, collections, packages-modules, packages-ct, aggregates, auto, packages-aggregates, scheduler, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, config-document, auto-packages]) {

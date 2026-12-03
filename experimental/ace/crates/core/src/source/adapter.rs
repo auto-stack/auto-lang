@@ -3732,7 +3732,7 @@ pub fn resolve_auto_package(
 
 /// Complete legacy omitted signatures before ordinary package specialization.
 pub fn complete_auto_signatures(program: &mut super::ast::Program) -> Result<(), Vec<Diagnostic>> {
-    super::infer::complete(program)
+    super::infer::complete_auto_package(program)
 }
 
 /// PLAN-946（T-02）：aggregates packages 线的部件发射——List/Variant 类型表
