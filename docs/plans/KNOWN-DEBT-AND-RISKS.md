@@ -7690,3 +7690,10 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **现象**：`master@ae53b35183` 上运行 `gen-next ... 2400 --compiler-entry` 编过前序阶段后，在 `gen-next.bridge` 具名拒绝：`Failure { kind: Resource, code: "av.resource.verify-memory", message: "ownership analysis for d213962 needs ~23449704 bytes, above the frozen 16777216 budget" }`（零 trap；同提交 `gen-next` Boot 入口 `2400`s 预算下 PASS，`boot-exit=177196742`, `abc=667691B`）。
 - **owner**：`ace-av` / `PLAN-1143`（评估拆分生成体或按预算政策裁定 `verify-memory` 上限）。
 - **关闭条件**：`gen-next --compiler-entry` 在冻结门限内完成对象束产出与 `compiler-smoke` 校验。
+
+## D-1164-01 — `master` 基线既有 5 条 `case-ac-language-parity` 行（及 `D-1190-04` `closures_with_variant`）报 `mn.unsupported.place: place element must be Copy (i32/bool)`（OPEN，2026-12-04 PLAN-1164 T-05 A/B 实证）
+
+- **现象**：在 `master` 基线（与 `plan-1164-dev@4393bf9cde` 一致）运行 `cargo t case-ac-language-parity`，`av.parity.1122.legacy-neighbors`、`av.parity.1082.hof-family-legacy`、`av.parity.1082.shims-int-list`、`legacy.99_plan231.001_nested_mutfn`、`legacy.99_plan231.002_direct_drain` 5 条在 PLAN-1170（`0072d136d3`）已启用的行均返回 `diagnosed mn.unsupported.place: place element must be Copy (i32/bool)`；同因也复现于 `D-1190-04` 记录的 `closures_t04_1170::closures_with_variant_build_a_real_pe_with_the_oracle_exit`。
+- **先于 PLAN-1164（A/B 实证）**：直接向主检出未改动的 `D:/autostack/auto-lang/experimental/ace/target/debug/mn-worker.exe`（2026-12-03 构建，位于 `master@0b27422453`）逐条提交这 5 条源码的 `ac/mir-native-language-v1` 请求，全部返回完全相同的 `{"code":"mn.unsupported.place","message":"place element must be Copy (i32/bool)"}`。回归窗口在 PLAN-1170（`0072d136d3`）之后与 PLAN-1164 之前的他方合入（`D-1190-04` 合并后首见同源）。
+- **owner**：`PLAN-1068` / `ace-native`（与 `D-1190-04` 合并排查 `closures_lower.rs` / `hir_adapter.rs` 面向 `Option`/非 Copy place 的 lowering 变更）。
+- **关闭条件**：5 条行在 `cargo t case-ac-language-parity` 与 `closures_t04_1170::closures_with_variant_build_a_real_pe_with_the_oracle_exit` 全部恢复 PASS。
