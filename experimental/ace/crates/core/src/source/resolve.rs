@@ -14705,6 +14705,13 @@ impl<'a, 's> FnResolver<'a, 's> {
         // `retag_integer_literal` 同律：值不变、类型由期望位决定，避免
         // 受检面把 `0` 当 i32 后与 f32 槽位对不上。
         if let Some(expect) = expect {
+            if self.profile.is_auto_language() {
+                if let (VT::List(li), ExprKind::ArrayLit(elems)) = (expect, &v.kind) {
+                    if elems.is_empty() {
+                        return self.resolve_array_literal(elems, v.span, false, Some(li));
+                    }
+                }
+            }
             if matches!(expect, VT::F32 | VT::F64) {
                 if let ExprKind::IntLit(value) = v.kind {
                     let bits = if expect == VT::F32 {
@@ -24545,9 +24552,43 @@ impl<'a, 's> FnResolver<'a, 's> {
         &mut self,
         name: &ast::Ident,
         recv: ResolvedExpr,
-        args: Vec<ResolvedArg>,
+        mut args: Vec<ResolvedArg>,
         span: Span,
     ) -> ResolvedExpr {
+        if self.profile.is_auto_language() && name.name == "find" && args.len() == 2 {
+            let mut sub = args.remove(0);
+            let start = args.remove(0);
+            if sub.moved
+                || sub.name.is_some()
+                || !sub.value.vt.is_text()
+                || start.moved
+                || start.name.is_some()
+                || start.value.vt != VT::I32
+            {
+                self.bind_err(
+                    "source.type-mismatch",
+                    "text method find(sub, start) expects (str, int) positional arguments",
+                    span,
+                );
+                return ResolvedExpr {
+                    span,
+                    vt: VT::I32,
+                    kind: RExprKind::IntLit(-1),
+                };
+            }
+            let mut recv = recv;
+            self.adapt_argument_type(&mut recv, VT::Str);
+            self.adapt_argument_type(&mut sub.value, VT::Str);
+            self.used_intrinsics.insert("__ace_text_find");
+            return ResolvedExpr {
+                span,
+                vt: VT::I32,
+                kind: RExprKind::CallIntrinsic {
+                    symbol: "__ace_text_find",
+                    args: vec![recv, sub.value, start.value],
+                },
+            };
+        }
         if name.name == "split" {
             if let (
                 RExprKind::StrLit(text),
@@ -25156,6 +25197,51 @@ impl<'a, 's> FnResolver<'a, 's> {
                     }],
                     span,
                 );
+            }
+            if self.profile.is_auto_language()
+                && recv.vt.is_text()
+                && name.name == "to_int"
+                && args.is_empty()
+                && to_word.is_none()
+                && self.sigs.contains_key(super::adapter::STDLIB_TEXT_TO_INT_OPT)
+            {
+                let mut recv = recv;
+                self.adapt_argument_type(&mut recv, VT::Str);
+                let callee = ast::Ident {
+                    name: super::adapter::STDLIB_TEXT_TO_INT_OPT.into(),
+                    span: name.span,
+                };
+                let value_span = recv.span;
+                return self.resolve_call(
+                    &callee,
+                    vec![ResolvedArg {
+                        name: None,
+                        value: recv,
+                        moved: false,
+                        span: value_span,
+                    }],
+                    span,
+                );
+            }
+            if self.profile.is_auto_language()
+                && recv.vt.is_text()
+                && name.name == "to_string"
+                && args.is_empty()
+                && to_word.is_none()
+            {
+                if recv.vt == VT::Str {
+                    return Self::own_dynamic_text(recv);
+                }
+                return ResolvedExpr {
+                    span,
+                    vt: VT::StrOwned,
+                    kind: RExprKind::Method {
+                        recv: Box::new(recv),
+                        method: BuiltinMethod::Clone,
+                        to: None,
+                        args: Vec::new(),
+                    },
+                };
             }
             if (matches!(recv.vt, VT::I32 | VT::U64)
                 || (self.profile.is_auto_language()

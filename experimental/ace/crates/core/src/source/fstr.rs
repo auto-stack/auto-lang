@@ -175,12 +175,22 @@ fn split_quoted_dialect_inner(
                 if !text.is_empty() {
                     parts.push(Part::Text(std::mem::take(&mut text), text_start..j));
                 }
-                // `$ident`
+                // `$ident` (and chained `$ident.field` on the Auto face)
                 if let Some(n) = bytes.get(j + 1) {
                     if is_ident_start(*n) {
                         let mut k = j + 1;
                         while k < bytes.len() && is_ident_char(bytes[k]) {
                             k += 1;
+                        }
+                        if quoted_interpolations {
+                            while bytes.get(k) == Some(&b'.')
+                                && bytes.get(k + 1).is_some_and(|&c| is_ident_start(c))
+                            {
+                                k += 1;
+                                while k < bytes.len() && is_ident_char(bytes[k]) {
+                                    k += 1;
+                                }
+                            }
                         }
                         parts.push(Part::Expr(j + 1..k));
                         j = k;

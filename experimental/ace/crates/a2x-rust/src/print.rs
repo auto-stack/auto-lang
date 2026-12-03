@@ -200,6 +200,11 @@ fn clone_helper(rec: &RustRecord, p: &RustProgram) -> String {
                     .unwrap_or_else(|| "Rec".to_string());
                 format!("{fname}: a2x_rt_clone_{inner_name}(&src.{fname})?")
             }
+            Ty::Variant(vid) => {
+                let vname = variant_name_of(p, *vid);
+                format!("{fname}: a2x_coll_clone_{vname}(&src.{fname})?")
+            }
+            Ty::List(_) => format!("{fname}: a2x_coll_list_clone(&src.{fname})?"),
             _ => format!("{fname}: src.{fname}"),
         };
         inits.push(init);

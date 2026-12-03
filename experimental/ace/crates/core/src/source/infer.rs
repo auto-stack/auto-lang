@@ -1442,6 +1442,28 @@ fn estimate(
             {
                 return Ty::Concrete(TypeRef::Builtin(TypeWord::StrOwned));
             }
+            if matches!(name.name.as_str(), "to_string" | "str")
+                && args.is_empty()
+                && matches!(
+                    rt,
+                    Ty::Concrete(TypeRef::Builtin(
+                        TypeWord::Int
+                            | TypeWord::I32
+                            | TypeWord::I8
+                            | TypeWord::U8
+                            | TypeWord::Byte
+                            | TypeWord::Uint
+                            | TypeWord::U32
+                            | TypeWord::I64
+                            | TypeWord::U64
+                            | TypeWord::Float
+                            | TypeWord::Double
+                            | TypeWord::F64
+                    ))
+                )
+            {
+                return Ty::Concrete(TypeRef::Builtin(TypeWord::StrOwned));
+            }
             // PLAN-1182 (T-06): the text chain a shell script leans on —
             // host text, its methods and the list they produce — is typed
             // here, by what the binder actually returns for it, so a call
@@ -1547,7 +1569,7 @@ fn text_method_type(name: &str, rt: &Ty, argc: usize, span: Span) -> Option<Ty> 
         {
             Some(of(TypeWord::StrOwned))
         }
-        "clone" if text && argc == 0 => Some(of(TypeWord::StrOwned)),
+        "clone" | "to_string" if text && argc == 0 => Some(of(TypeWord::StrOwned)),
         "trim" if text && argc == 0 => Some(of(TypeWord::Str)),
         "to_upper" | "to_lower" | "upper" | "lower" if text && argc == 0 => {
             Some(of(TypeWord::StrOwned))
@@ -1560,6 +1582,17 @@ fn text_method_type(name: &str, rt: &Ty, argc: usize, span: Span) -> Option<Ty> 
         "sub" if text && argc == 2 => Some(of(TypeWord::Str)),
         // `s.find(needle)` answers the first index, or nothing.
         "find" if text && argc == 1 => Some(Ty::Concrete(TypeRef::Generic {
+            name: super::ast::Ident {
+                name: "Option".into(),
+                span,
+            },
+            args: vec![TypeAnn {
+                kind: TypeRef::Builtin(TypeWord::Int),
+                span,
+            }],
+        })),
+        "find" if text && argc == 2 => Some(of(TypeWord::Int)),
+        "to_int" if text && argc == 0 => Some(Ty::Concrete(TypeRef::Generic {
             name: super::ast::Ident {
                 name: "Option".into(),
                 span,

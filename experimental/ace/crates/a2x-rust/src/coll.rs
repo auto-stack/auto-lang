@@ -756,6 +756,10 @@ pub fn language_runtime_source(marks: &[&'static str]) -> String {
 /// scalar forms the ordinary corpus prints, and the checked u64 -> i32
 /// narrowing (AV's `av.trap.int-overflow`).
 const LANG_NUM_RT: &str = r#"
+pub fn a2x_str_display_bool(value: bool) -> A2xResult<A2xStr> {
+    let rendered = if value { "true" } else { "false" };
+    a2x_str_from_lit(rendered)
+}
 pub fn a2x_str_display_u64(value: u64) -> A2xResult<A2xStr> {
     let rendered = format!("{}", value);
     a2x_str_from_lit(&rendered)

@@ -997,6 +997,87 @@ fn __std_text_to_float(s str) f32 {
 }
 "#;
 
+/// PLAN-1188（T-07）：普通 Auto 包面的标准库文本方法接枝——对标单文件
+/// `graft_stdlib_text` 与 AGE 包面 `graft_package_text_predicates`，当任意
+/// 应用模块使用 `.starts_with`/`.ends_with`/`.contains`/`.lines(`/`.find(`/
+/// `.trim(`/`.split(`/`.substr(`/`.replace(` 时，将冻结 `stdlib/ace/asm/text.at`
+/// 与 O(1)-stack `AV_TEXT_HELPERS`（`find`/`trim`/`split`/`replace`）统一挂入
+/// `__std_text_*` 命名空间并写入 `bound.input_hash`。幂等；未使用时不注入。
+pub fn graft_package_stdlib_text(
+    bound: &mut super::packages::BoundPackages,
+) -> Result<(), Diagnostic> {
+    if bound.program.items.iter().any(|item| {
+        matches!(item, super::ast::Item::Fn(f) if f.name.name == STDLIB_TEXT_FIND)
+    }) {
+        return Ok(());
+    }
+    let uses_text = bound.segments.iter().any(|seg| {
+        seg.package != "__ace"
+            && seg.package != "std"
+            && (needs_text_predicates(&seg.source)
+                || seg.source.contains(".lines(")
+                || [".find(", ".trim(", ".split(", ".substr(", ".replace("]
+                    .iter()
+                    .any(|needle| seg.source.contains(needle)))
+    });
+    if !uses_text {
+        return Ok(());
+    }
+    let replaced_by_av = [
+        "find",
+        "trim",
+        "trim_start_at",
+        "trim_end_at",
+        "is_ws_cp",
+        "split",
+        "replace",
+        "rep_at",
+    ];
+    let functions: Vec<&str> = STDLIB_ASM_TEXT_AT
+        .lines()
+        .filter_map(|line| {
+            line.trim_start_matches("pub ")
+                .strip_prefix("fn ")?
+                .split_once('(')
+                .map(|(name, _)| name)
+        })
+        .filter(|name| !replaced_by_av.contains(name))
+        .collect();
+    let mut source = mangle_stdlib_functions(STDLIB_ASM_TEXT_AT, &functions, STDLIB_TEXT_MANGLE);
+    source.push_str(AV_TEXT_HELPERS);
+    let mut helpers = super::parse_program_with(&source, SourceProfile::Auto)?;
+    let start = bound.source_len() + 1;
+    let mut kept = Vec::new();
+    for item in helpers.items {
+        if let super::ast::Item::Fn(mut function) = item {
+            match function.name.name.as_str() {
+                "__av_text_find" => function.name.name = format!("{STDLIB_TEXT_MANGLE}find"),
+                "__av_text_trim" => function.name.name = format!("{STDLIB_TEXT_MANGLE}trim"),
+                "__av_text_split" => function.name.name = format!("{STDLIB_TEXT_MANGLE}split"),
+                "__av_text_replace" => function.name.name = format!("{STDLIB_TEXT_MANGLE}replace"),
+                _ => {}
+            }
+            if function.name.name.starts_with(STDLIB_TEXT_MANGLE)
+                || function.name.name == "__av_text_find_option"
+            {
+                super::cst::shift_fn_item(&mut function, start);
+                kept.push(super::ast::Item::Fn(function));
+            }
+        }
+    }
+    bound.program.items.extend(kept);
+    bound.input_hash = crate::runtime_contract::sha256_hex(
+        format!("package/stdlib-text/1\n{}\n{source}", bound.input_hash).as_bytes(),
+    );
+    bound.segments.push(super::packages::PackageSegment {
+        package: "__ace".into(),
+        module: "stdlib_text".into(),
+        source,
+        start,
+    });
+    Ok(())
+}
+
 // The assembly helpers use exact checked intrinsic signatures. Portable
 // stdlib consumers still compile the shared source implementations.
 const AV_TEXT_HELPERS: &str = r#"
@@ -1088,6 +1169,7 @@ pub fn text_scan_signature(symbol: &str) -> Option<(&'static [VT], VT)> {
 }
 
 pub(super) const STDLIB_TEXT_TO_INT: &str = "__std_conv_require_int";
+pub(super) const STDLIB_TEXT_TO_INT_OPT: &str = "__std_conv_to_int";
 pub(super) const STDLIB_PARSE_U64: &str = "__std_conv_parse_u64";
 const STDLIB_ASM_CONV_AT: &str = include_str!("../../../../../../stdlib/ace/asm/conv.at");
 
@@ -1315,20 +1397,56 @@ fn graft_stdlib_integer_parse(user_source: &str, mut source: String) -> String {
     source
 }
 
-/// PLAN-118：包面 `.to(int)` 接枝——镜像 graft_package_u64_parse 的包绑定
-/// 通道（paint 的 PaintHit `id.substr(2,…).to(int)` 消费；组件面走
-/// graft_stdlib_integer_parse，同一实现源）。
+fn needs_optional_int_parse(user_source: &str) -> bool {
+    user_source.match_indices('.').any(|(index, _)| {
+        user_source[index + 1..]
+            .trim_start()
+            .strip_prefix("to_int")
+            .is_some_and(|tail| tail.trim_start().starts_with('('))
+    })
+}
+
+fn stdlib_optional_int_parse_source() -> String {
+    let (parse, _) = STDLIB_ASM_CONV_AT
+        .split_once("pub fn is_uint")
+        .expect("stdlib conversion and predicate declarations");
+    let mut source = String::new();
+    source.push('\n');
+    source.push_str(&mangle_stdlib_functions(
+        &parse.replace("s Str", "s str"),
+        &["to_int", "parse_at"],
+        "__std_conv_",
+    ));
+    source
+}
+
+/// PLAN-118：包面 `.to(int)` / `.to_int()` 接枝——镜像 graft_package_u64_parse 的包绑定
+/// 通道（paint 的 PaintHit `id.substr(2,…).to(int)` 及普通包 `s.to_int()` 消费；
+/// 仅用 `.to_int()` 时只挂 `__std_conv_to_int`/`parse_at`，不注入 `fail` helper）。
 pub fn graft_package_integer_parse(
     bound: &mut super::packages::BoundPackages,
 ) -> Result<(), Diagnostic> {
-    if !bound
+    let want_strict = bound
         .segments
         .iter()
-        .any(|segment| needs_integer_parse(&segment.source))
-    {
+        .any(|segment| segment.package != "__ace" && needs_integer_parse(&segment.source));
+    let want_opt = bound
+        .segments
+        .iter()
+        .any(|segment| segment.package != "__ace" && needs_optional_int_parse(&segment.source));
+    if !want_strict && !want_opt {
         return Ok(());
     }
-    let source = stdlib_integer_parse_source();
+    if bound.program.items.iter().any(|item| {
+        matches!(item, super::ast::Item::Fn(f) if f.name.name == STDLIB_TEXT_TO_INT_OPT)
+    }) {
+        return Ok(());
+    }
+    let source = if want_strict {
+        stdlib_integer_parse_source()
+    } else {
+        stdlib_optional_int_parse_source()
+    };
     let mut helpers = super::parse_program_with(&source, SourceProfile::Auto)?;
     let start = bound.source_len() + 1;
     for item in &mut helpers.items {
