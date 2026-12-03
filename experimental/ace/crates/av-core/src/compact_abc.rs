@@ -4,7 +4,7 @@ use crate::contract::{
     MAX_TABLE_ENTRIES, MAX_VERIFY_WALL, MAX_VERIFY_WORK_STEPS,
 };
 use crate::mir::*;
-use std::time::Instant;
+use crate::clock::MonotonicInstant as Instant;
 
 pub const COMPACT_ABC_MAGIC: [u8; 4] = *b"AVAC";
 pub const COMPACT_ABC_VERSION: u16 = 1;

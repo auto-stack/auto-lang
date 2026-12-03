@@ -11,6 +11,7 @@ members = [
     "crates/a2r-actor-tests",
     "crates/auto-atom",
     "crates/auto-ape",
+    "crates/auto-ape-wasm",
     # Plan 768: AutoDown TestCase protocol core (dependency-light; adapters
     # live in auto-lang/src/test_cases and depend on this crate).
     "crates/auto-test-case",

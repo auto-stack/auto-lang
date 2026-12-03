@@ -21,6 +21,7 @@
 pub mod abc;
 pub mod abc_verify;
 pub mod av;
+pub mod clock;
 pub mod closures;
 pub mod compact_abc;
 pub mod contract;

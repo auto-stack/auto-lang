@@ -1315,7 +1315,7 @@ impl ForeignStubTable {
         declaration: &SourceDecl,
         input: i32,
         cancel: &crate::av::CancelFlag,
-        started: std::time::Instant,
+        started: crate::clock::MonotonicInstant,
         wall: std::time::Duration,
     ) -> Result<ForeignDispatch, ForeignExecError> {
         use std::sync::{atomic::Ordering, mpsc};

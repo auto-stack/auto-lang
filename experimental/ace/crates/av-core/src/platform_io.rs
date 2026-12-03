@@ -2768,7 +2768,7 @@ impl PlatformIoBackend for Win32PlatformIo {
         // RETRYABLE -10 instead of a hard timeout, and the guest loop
         // re-calls — closing the accept/read interleaving race of inc3
         let _ = stream.set_nonblocking(true);
-        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
+        let deadline = crate::clock::MonotonicInstant::now() + std::time::Duration::from_millis(500);
         loop {
             match stream.read(buf) {
                 Ok(n) => {
@@ -2779,7 +2779,7 @@ impl PlatformIoBackend for Win32PlatformIo {
                     if e.kind() == std::io::ErrorKind::WouldBlock
                         || e.kind() == std::io::ErrorKind::TimedOut =>
                 {
-                    if std::time::Instant::now() >= deadline {
+                    if crate::clock::MonotonicInstant::now() >= deadline {
                         return Err(u32::MAX);
                     }
                     std::thread::sleep(std::time::Duration::from_millis(5));
@@ -3136,7 +3136,7 @@ impl PlatformIoBackend for Win32PlatformIo {
         // connection returns promptly; none is a RETRYABLE condition and
         // the guest loop re-calls — no wall-budget hogging, no step burn
         l.set_nonblocking(true).map_err(io_err_code)?;
-        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(50);
+        let deadline = crate::clock::MonotonicInstant::now() + std::time::Duration::from_millis(50);
         let (stream, _peer) = loop {
             match l.accept() {
                 Ok(pair) => break pair,
@@ -3144,7 +3144,7 @@ impl PlatformIoBackend for Win32PlatformIo {
                     if e.kind() == std::io::ErrorKind::WouldBlock
                         || e.kind() == std::io::ErrorKind::TimedOut =>
                 {
-                    if std::time::Instant::now() >= deadline {
+                    if crate::clock::MonotonicInstant::now() >= deadline {
                         return Err(u32::MAX);
                     }
                     std::thread::sleep(std::time::Duration::from_millis(5));

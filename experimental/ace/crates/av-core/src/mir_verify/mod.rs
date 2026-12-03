@@ -19,7 +19,7 @@ use crate::contract::{
     MAX_VERIFY_WALL, MAX_VERIFY_WORK_STEPS, TRACE_CAPABILITY,
 };
 use crate::mir::*;
-use std::time::Instant;
+use crate::clock::MonotonicInstant as Instant;
 
 mod init;
 

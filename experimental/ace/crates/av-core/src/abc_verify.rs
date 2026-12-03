@@ -306,8 +306,8 @@ fn verify_abc_with(
     })
 }
 
-fn deadline() -> std::time::Instant {
-    std::time::Instant::now() + crate::contract::MAX_VERIFY_WALL
+fn deadline() -> crate::clock::MonotonicInstant {
+    crate::clock::MonotonicInstant::now() + crate::contract::MAX_VERIFY_WALL
 }
 
 /// Admit from raw (flat) bytes.

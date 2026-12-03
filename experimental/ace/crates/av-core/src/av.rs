@@ -18,7 +18,7 @@ use crate::mir::{
     BinOp, CalleeRef, MirFunction, MirInstr, MirModule, MirType, NumOp, NumTy, Terminator,
     TraceEvent, UnOp,
 };
-use std::time::Instant;
+use crate::clock::MonotonicInstant as Instant;
 
 /// Per-execution limits (defaults = the frozen probe budgets).
 #[derive(Clone, Copy, Debug)]
@@ -3337,7 +3337,7 @@ pub fn clone_owned_value(
     // allowance; helper entry + wall_left reproduces the caller segment's
     // absolute deadline exactly (no double subtraction, no thread-local
     // leftovers), and a ZERO allowance rejects at the entry poll.
-    let wall_origin = std::time::Instant::now();
+    let wall_origin = Instant::now();
     let mut last_poll = *fuel;
     macro_rules! poll_cancel_wall {
         () => {
@@ -12569,7 +12569,7 @@ fn write_console_output(
     st: &mut LoopState,
     limits: &ExecLimits,
     cancel: &CancelFlag,
-    started: std::time::Instant,
+    started: Instant,
     stream: crate::host::Stream,
     bytes: &[u8],
 ) -> Result<(), ExecOutcome> {
