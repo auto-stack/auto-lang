@@ -1045,7 +1045,7 @@ pub fn graft_package_stdlib_text(
         .collect();
     let mut source = mangle_stdlib_functions(STDLIB_ASM_TEXT_AT, &functions, STDLIB_TEXT_MANGLE);
     source.push_str(AV_TEXT_HELPERS);
-    let mut helpers = super::parse_program_with(&source, SourceProfile::Auto)?;
+    let helpers = super::parse_program_with(&source, SourceProfile::Auto)?;
     let start = bound.source_len() + 1;
     let mut kept = Vec::new();
     for item in helpers.items {

@@ -3998,6 +3998,23 @@ impl<'a> Walker<'a> {
         if self.age && name.name == "Future" {
             return Ok(name.name.clone());
         }
+        // PLAN-1188（T-06）：`mod.Type` / `dir.mod.Type` 模块限定类型名
+        // （仅 auto_language 面；覆盖类型注解、`List<mod.Type>`、`?mod.Type`
+        // 与 `mod.Enum.Arm` 模式限定符）。
+        if self.auto_language {
+            if let Some((mod_part, type_part)) = name.name.rsplit_once('.') {
+                let segs: Vec<&str> = mod_part.split('.').collect();
+                if let Some(target_key) = self.resolve_module_segments(&segs, name.span)? {
+                    return self.cross_type(&target_key, type_part, name.span);
+                }
+                return Err(fail(
+                    self.key,
+                    "source.module-symbol",
+                    format!("unknown module `{mod_part}` for type `{}`", name.name),
+                    name.span,
+                ));
+            }
+        }
         if self.my_decls().types.contains_key(&name.name) {
             return Ok(type_symbol(self.pkg(), self.module(), &name.name));
         }
@@ -5052,6 +5069,26 @@ impl<'a> Walker<'a> {
                     {
                         return self.walk_args(args, locals);
                     }
+                    if self.auto_language && self.is_cross_type(&target_key, &name.name) {
+                        // PLAN-1188（T-06）：`mod.Type(args)` 位置构造。
+                        let sym = self.cross_type(&target_key, &name.name, name.span)?;
+                        let mut taken = std::mem::take(args);
+                        self.walk_args(&mut taken, locals)?;
+                        let callee = Ident {
+                            name: sym,
+                            span: head_span.join(name.span),
+                        };
+                        e.kind = match instance.take() {
+                            Some(explicit) => ExprKind::ConstCall {
+                                callee,
+                                types: explicit.types,
+                                consts: explicit.consts,
+                                args: taken,
+                            },
+                            None => ExprKind::Call { callee, args: taken },
+                        };
+                        return Ok(());
+                    }
                     let sym = self.cross_call(&target_key, &name.name, name.span)?;
                     self.record_call(&sym);
                     let mut taken = std::mem::take(args);
@@ -5070,6 +5107,32 @@ impl<'a> Walker<'a> {
                         None => ExprKind::Call { callee, args: taken },
                     };
                     return Ok(());
+                }
+                // PLAN-1188（T-06）：`mod.Type.static_fn(..)` / `mod.Enum.Variant(..)`。
+                if self.auto_language {
+                    if let ExprKind::Field {
+                        base: mod_base,
+                        name: ty_ident,
+                    } = &recv.kind
+                    {
+                        if let Some((target_key, head_span)) =
+                            self.module_prefix(mod_base, locals)?
+                        {
+                            if self.is_cross_type(&target_key, &ty_ident.name) {
+                                let sym =
+                                    self.cross_type(&target_key, &ty_ident.name, ty_ident.span)?;
+                                let ty_span = head_span.join(ty_ident.span);
+                                **recv = Expr {
+                                    span: ty_span,
+                                    kind: ExprKind::Var(Ident {
+                                        name: sym,
+                                        span: ty_span,
+                                    }),
+                                };
+                                return self.walk_args(args, locals);
+                            }
+                        }
+                    }
                 }
                 if let ExprKind::Var(base) = &mut recv.kind {
                     if !locals.contains(&base.name) && self.is_type_name(&base.name) {
@@ -5098,6 +5161,32 @@ impl<'a> Walker<'a> {
                         args: Vec::new(),
                     };
                     return Ok(());
+                }
+                // PLAN-1188（T-06）：`mod.Enum.UnitVariant` 无载荷变体构造。
+                if self.auto_language {
+                    if let ExprKind::Field {
+                        base: mod_base,
+                        name: ty_ident,
+                    } = &base.kind
+                    {
+                        if let Some((target_key, head_span)) =
+                            self.module_prefix(mod_base, locals)?
+                        {
+                            if self.is_cross_type(&target_key, &ty_ident.name) {
+                                let sym =
+                                    self.cross_type(&target_key, &ty_ident.name, ty_ident.span)?;
+                                let ty_span = head_span.join(ty_ident.span);
+                                **base = Expr {
+                                    span: ty_span,
+                                    kind: ExprKind::Var(Ident {
+                                        name: sym,
+                                        span: ty_span,
+                                    }),
+                                };
+                                return Ok(());
+                            }
+                        }
+                    }
                 }
                 self.walk_expr(base, locals)
             }
@@ -5258,16 +5347,28 @@ impl<'a> Walker<'a> {
         if locals.contains(head) || self.is_type_name(head) || self.global_of(head).is_some() {
             return Ok(None);
         }
-        if chain.len() == 1 {
+        let names: Vec<&str> = chain.iter().map(|(s, _)| *s).collect();
+        Ok(self
+            .resolve_module_segments(&names, head_span)?
+            .map(|k| (k, head_span)))
+    }
+
+    fn resolve_module_segments(
+        &self,
+        names: &[&str],
+        head_span: Span,
+    ) -> Result<Option<String>, PackageDiagnostic> {
+        let Some(&head) = names.first() else {
+            return Ok(None);
+        };
+        if names.len() == 1 {
             return Ok(self
                 .binds
                 .get(head)
                 .filter(|binding| binding.is_module)
                 .map(|binding| binding.symbol.clone())
-                .or_else(|| self.same_package_module(head))
-                .map(|k| (k, head_span)));
+                .or_else(|| self.same_package_module(head)));
         }
-        let names: Vec<&str> = chain.iter().map(|(s, _)| *s).collect();
         let cross_key = self
             .is_package_name(names[0])
             .then(|| unit_key(names[0], &names[1..].join(".")))
@@ -5275,7 +5376,7 @@ impl<'a> Walker<'a> {
         let intra_key =
             Some(unit_key(self.pkg(), &names.join("."))).filter(|k| self.units.contains_key(k));
         if names[0] == super::stdlib::STDLIB_PACKAGE {
-            return Ok(cross_key.map(|k| (k, head_span)));
+            return Ok(cross_key);
         }
         if let (Some(c), Some(i)) = (&cross_key, &intra_key) {
             if c != i {
@@ -5290,7 +5391,66 @@ impl<'a> Walker<'a> {
                 ));
             }
         }
-        Ok(cross_key.or(intra_key).map(|k| (k, head_span)))
+        Ok(cross_key.or(intra_key))
+    }
+
+    fn is_cross_type(&self, target: &str, item: &str) -> bool {
+        if self.decls[target].types.contains_key(item) {
+            return true;
+        }
+        self.units[target]
+            .imports
+            .iter()
+            .any(|i| i.reexport && i.bound_name() == item)
+            && self
+                .all_binds
+                .get(target)
+                .and_then(|m| m.get(item))
+                .is_some_and(|b| b.is_type)
+    }
+
+    fn cross_type(
+        &self,
+        target: &str,
+        item: &str,
+        span: Span,
+    ) -> Result<String, PackageDiagnostic> {
+        let d = &self.decls[target];
+        let (pkg, module) = split_key(target);
+        if d.types.contains_key(item) {
+            if self.units[target].exports.contains(item) || target == self.key {
+                return Ok(type_symbol(pkg, module, item));
+            }
+            return Err(fail(
+                self.key,
+                "source.module-private",
+                format!("private type `{target}.{item}`"),
+                span,
+            ));
+        }
+        if self.units[target]
+            .imports
+            .iter()
+            .any(|i| i.reexport && i.bound_name() == item)
+        {
+            if let Some(bound) = self.all_binds.get(target).and_then(|m| m.get(item)) {
+                if bound.is_type {
+                    return Ok(bound.symbol.clone());
+                }
+                return Err(fail(
+                    self.key,
+                    "source.module-symbol",
+                    format!("re-exported `{target}.{item}` is not a type"),
+                    span,
+                ));
+            }
+        }
+        Err(fail(
+            self.key,
+            "source.module-symbol",
+            format!("unknown type `{target}.{item}`"),
+            span,
+        ))
     }
 
     fn cross_call(

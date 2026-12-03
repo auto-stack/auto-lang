@@ -214,7 +214,10 @@ impl Refs {
                 }
                 bindings.clone()
             }
-            MatchPattern::IntLit(_) | MatchPattern::BoolLit(_) | MatchPattern::Else => Vec::new(),
+            MatchPattern::IntLit(_)
+            | MatchPattern::BoolLit(_)
+            | MatchPattern::StrLit(_)
+            | MatchPattern::Else => Vec::new(),
         }
     }
 

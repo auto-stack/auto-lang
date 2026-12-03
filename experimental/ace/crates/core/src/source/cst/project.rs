@@ -3589,29 +3589,44 @@ fn is_kw_leaf(g: u32, k: &super::kinds::SourceKinds) -> bool {
 #[allow(clippy::type_complexity)]
 fn numeric_step_word(cx: &Cx, step: u32) -> Option<(Span, TypeWord)> {
     let k = &cx.k;
+    let numeric_keyword = |g: u32| {
+        k.tok_i8_kw == Some(g)
+            || k.tok_u8_kw == Some(g)
+            || k.tok_byte_kw == Some(g)
+            || k.tok_uint_kw == Some(g)
+            || k.tok_u32_kw == Some(g)
+            || k.tok_i64_kw == Some(g)
+            || k.tok_u64_kw == Some(g)
+            || k.tok_float_kw == Some(g)
+            || k.tok_f32_kw == Some(g)
+            || k.tok_double_kw == Some(g)
+            || k.tok_f64_kw == Some(g)
+            || g == k.tok_int_kw
+            || g == k.tok_i32
+            || g == k.tok_bool
+    };
     // The `.as(T)`/`.to(T)` step carries the num-ty-word NODE (field
-    // "word"); the keyword LEAF is its direct child.
+    // "word"); the keyword LEAF is its direct child. PLAN-1188 (T-06): a
+    // profile-gated arm (the infix `x as T` spelling) keeps its wrapper node
+    // between the word node and the leaf — descend past it.
     let word = match cx.field_child(step, "word") {
-        Some(nty) => cx.children(nty).into_iter().next().unwrap_or(nty),
+        Some(nty) => {
+            let kids = cx.children(nty);
+            let direct = kids.iter().copied().find(|&c| numeric_keyword(cx.tree.kind(c)));
+            match direct {
+                Some(c) => c,
+                None => kids
+                    .iter()
+                    .flat_map(|&w| cx.children(w))
+                    .find(|&c| numeric_keyword(cx.tree.kind(c)))
+                    .unwrap_or_else(|| kids.first().copied().unwrap_or(nty)),
+            }
+        }
         None => {
             // Fallback: a direct keyword leaf (shape tolerance).
-            cx.children(step).into_iter().find(|&c| {
-                let g = cx.tree.kind(c);
-                k.tok_i8_kw == Some(g)
-                    || k.tok_u8_kw == Some(g)
-                    || k.tok_byte_kw == Some(g)
-                    || k.tok_uint_kw == Some(g)
-                    || k.tok_u32_kw == Some(g)
-                    || k.tok_i64_kw == Some(g)
-                    || k.tok_u64_kw == Some(g)
-                    || k.tok_float_kw == Some(g)
-                    || k.tok_f32_kw == Some(g)
-                    || k.tok_double_kw == Some(g)
-                    || k.tok_f64_kw == Some(g)
-                    || g == k.tok_int_kw
-                    || g == k.tok_i32
-                    || g == k.tok_bool
-            })?
+            cx.children(step)
+                .into_iter()
+                .find(|&c| numeric_keyword(cx.tree.kind(c)))?
         }
     };
     let span = cx.span_of(word);
@@ -10155,6 +10170,31 @@ impl<'a> Engine<'a> {
         if let Some(o) = self.cx.field_child(node, "optional") {
             return self.project_optional_ty(o);
         }
+        // PLAN-1188（T-06）：模块限定类型 `mod.Type` / `dir.mod.Type`（仅 auto /
+        // auto-packages）——按点分名投为 `TypeRef::Record`，由包绑定层按模块
+        // 前缀解析并做可见性核验。
+        if let Some(qt) = self.cx.field_child(node, "qual_ty") {
+            let span = self.cx.span_of(qt);
+            let head_leaf = self.cx.field_child(qt, "head").expect("qual_ty head");
+            let mut dotted = self.cx.spelling(head_leaf);
+            let mut seg_nodes: Vec<u32> = self
+                .cx
+                .children(qt)
+                .into_iter()
+                .filter(|&c| self.cx.field_child(c, "seg").is_some())
+                .collect();
+            seg_nodes.sort_by_key(|&n| self.cx.tree.abs_range(n).0);
+            for seg in seg_nodes {
+                if let Some(leaf) = self.cx.field_child(seg, "seg") {
+                    dotted.push('.');
+                    dotted.push_str(&self.cx.spelling(leaf));
+                }
+            }
+            return TypeAnn {
+                kind: TypeRef::Record(Ident { name: dotted, span }),
+                span,
+            };
+        }
         let word_leaf = self
             .cx
             .children(node)
@@ -11059,6 +11099,8 @@ impl<'a> Engine<'a> {
             }
             if let Some(a) = self.cx.field_child(m, "arm") {
                 arms.push(self.run_enum_arm(a));
+            } else if let Some(sf) = self.cx.field_child(m, "static_method") {
+                methods.push(self.run_fn_item(sf, Some(name.clone()), Receiver::Static));
             } else if let Some(f) = self.cx.field_child(m, "method") {
                 methods.push(self.run_fn_item(f, Some(name.clone()), Receiver::View));
             }
@@ -15114,11 +15156,34 @@ impl<'a> Engine<'a> {
             }
             return MatchPattern::IntLit(mag as i32);
         }
-        let qual = self
-            .cx
-            .field_child(pat_n, "qual")
-            .and_then(|q| self.cx.field_child(q, "qual"))
-            .map(|q| ident_of(&mut self.cx, q));
+        // PLAN-1188（T-06）：字符串字面量 `is` 模式 `"empty" -> ...`。
+        if let Some(str_leaf) = self.cx.field_child(pat_n, "str_lit") {
+            let raw = self.cx.spelling(str_leaf);
+            let inner = raw
+                .strip_prefix('"')
+                .and_then(|s| s.strip_suffix('"'))
+                .unwrap_or(raw.as_str());
+            return MatchPattern::StrLit(lex::decode_str_value(inner.as_bytes()));
+        }
+        let qual = self.cx.field_child(pat_n, "qual").and_then(|q| {
+            let head = self
+                .cx
+                .field_child(q, "qual")
+                .map(|leaf| ident_of(&mut self.cx, leaf))?;
+            if let Some(sub) = self
+                .cx
+                .field_child(q, "sub")
+                .and_then(|s| self.cx.field_child(s, "sub"))
+                .map(|leaf| ident_of(&mut self.cx, leaf))
+            {
+                Some(Ident {
+                    name: format!("{}.{}", head.name, sub.name),
+                    span: head.span.join(sub.span),
+                })
+            } else {
+                Some(head)
+            }
+        });
         let pat_leaf = self
             .cx
             .field_child(pat_n, "pattern")

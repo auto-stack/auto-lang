@@ -1350,13 +1350,6 @@ impl<'a, 'v> CollLower<'a, 'v> {
                                 },
                                 value: v,
                             });
-                            if let Some(src) = src_read {
-                                if let Ok(ty) = self.local_ty(hir::LocalId(src)) {
-                                    if self.owned_kind_of_ty(ty).is_some() {
-                                        self.moved_locals.insert(src);
-                                    }
-                                }
-                            }
                         }
                         hir::PlaceKind::FieldPath(path) => {
                             let base_ty = self.local_ty(p.local)?;
@@ -1366,6 +1359,13 @@ impl<'a, 'v> CollLower<'a, 'v> {
                                 path: names,
                                 value: v,
                             });
+                        }
+                    }
+                    if let Some(src) = src_read {
+                        if let Ok(ty) = self.local_ty(hir::LocalId(src)) {
+                            if self.owned_kind_of_ty(ty).is_some() {
+                                self.moved_locals.insert(src);
+                            }
                         }
                     }
                 }

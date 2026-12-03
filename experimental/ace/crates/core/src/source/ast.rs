@@ -1135,6 +1135,8 @@ pub enum MatchPattern {
     },
     IntLit(i32),
     BoolLit(bool),
+    /// PLAN-1188 (T-06): string literal `is` pattern (`"empty" -> ...`).
+    StrLit(String),
     Else,
 }
 

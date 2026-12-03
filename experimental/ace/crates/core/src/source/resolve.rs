@@ -3095,10 +3095,11 @@ pub(crate) fn resolve_detailed_in_mode(
         }
         sigs.insert(sig_key.clone(), sig);
         // PLAN-1083: method-side registry on the owning enum variant.
+        // PLAN-1188 (T-06): preserve `is_static` for `static fn` enum methods.
         if let Some(vi) = fn_vowner[i] {
             coll.variants[vi].methods.push(ResolvedMethod {
                 name: f.name.name.clone(),
-                is_static: false,
+                is_static: fn_receiver[i] == ast::Receiver::Static,
                 is_mut: false,
                 fn_index: i,
                 span: f.span,
@@ -6024,9 +6025,7 @@ fn vt_of_ann_coll(
                     ann.span,
                 )
             } else {
-                let element_pos = if coll.ordinary_auto
-                    && matches!(pos, TypePos::Field | TypePos::ContainerPayload)
-                {
+                let element_pos = if coll.ordinary_auto {
                     TypePos::ContainerPayload
                 } else {
                     TypePos::Local
@@ -6216,7 +6215,9 @@ fn vt_of_ann_coll(
                     // PLAN-962: the aggregates surface admits nested List
                     // (the arena node graph is depth-free); the frozen 822
                     // one-layer domain keeps rejecting for older profiles.
-                    VT::List(_) if coll.aggregates_admission => VT::List(coll.intern_list(elem)),
+                    VT::List(_) | VT::Tuple(_) if coll.aggregates_admission => {
+                        VT::List(coll.intern_list(elem))
+                    }
                     VT::List(_) => reject(
                         diags,
                         VT::I32,
@@ -6500,6 +6501,9 @@ enum RecvClass<'a> {
     /// static methods must dispatch to their own owner, never the first
     /// declaring record).
     Static(usize),
+    /// PLAN-1188 (T-06): a bare enum type name selecting a `static fn` method
+    /// (`SpecStatus.from_str(s)`).
+    VariantStatic(usize),
     /// `List<T>.new()` — the interned list type.
     ListCtor(usize),
     /// `E.A` / `E.A(e)` — qualified variant construction.
@@ -12250,6 +12254,7 @@ impl<'a, 's> FnResolver<'a, 's> {
         let mut seen_discs: BTreeSet<u32> = BTreeSet::new();
         let mut seen_ints: BTreeSet<i32> = BTreeSet::new();
         let mut seen_bools: BTreeSet<bool> = BTreeSet::new();
+        let mut seen_strs: BTreeSet<String> = BTreeSet::new();
 
         enum PatCond {
             Else,
@@ -12264,6 +12269,7 @@ impl<'a, 's> FnResolver<'a, 's> {
             },
             Int(i32),
             Bool(bool),
+            Str(String),
         }
 
         struct ArmResolved {
@@ -12328,6 +12334,26 @@ impl<'a, 's> FnResolver<'a, 's> {
                         );
                     }
                     PatCond::Bool(*b)
+                }
+                ast::MatchPattern::StrLit(s) => {
+                    if !scr_vt.is_text() {
+                        self.bind_err(
+                            "source.type-mismatch",
+                            format!(
+                                "string pattern `\"{s}\"` cannot match `{}`",
+                                scr_vt.as_str()
+                            ),
+                            arm.span,
+                        );
+                    }
+                    if !seen_strs.insert(s.clone()) {
+                        self.bind_err(
+                            "source.pattern-duplicate",
+                            format!("duplicate `is` pattern `\"{s}\"`"),
+                            arm.span,
+                        );
+                    }
+                    PatCond::Str(s.clone())
                 }
                 ast::MatchPattern::Variant {
                     qual,
@@ -12533,7 +12559,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                         self.locals.push(LocalDecl {
                             name: bident.name.clone(),
                             vt: evt,
-                            mutable: false,
+                            mutable: self.profile.is_auto_language(),
                             is_param: false,
                             param_index: None,
                             capture_index: None,
@@ -12564,7 +12590,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                         self.locals.push(LocalDecl {
                             name: bident.name.clone(),
                             vt: *pvt,
-                            mutable: false,
+                            mutable: self.profile.is_auto_language(),
                             is_param: false,
                             param_index: None,
                             capture_index: None,
@@ -12637,7 +12663,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                         self.locals.push(LocalDecl {
                             name: bident.name.clone(),
                             vt: evt,
-                            mutable: false,
+                            mutable: self.profile.is_auto_language(),
                             is_param: false,
                             param_index: None,
                             capture_index: None,
@@ -12968,6 +12994,35 @@ impl<'a, 's> FnResolver<'a, 's> {
                                 span: ca.span,
                                 vt: VT::Bool,
                                 kind: RExprKind::BoolLit(b),
+                            }),
+                        },
+                    };
+                    chain = Some(RBlock {
+                        stmts: vec![RStmt::If {
+                            cond,
+                            then: ca.block,
+                            els: chain.take(),
+                            span: ca.span,
+                        }],
+                        span: ca.span,
+                    });
+                }
+                PatCond::Str(s) => {
+                    let cmp_vt = if scr_vt.is_text() { scr_vt } else { VT::Str };
+                    let cond = ResolvedExpr {
+                        span: ca.span,
+                        vt: VT::Bool,
+                        kind: RExprKind::Binary {
+                            op: BinOp::Eq,
+                            lhs: Box::new(ResolvedExpr {
+                                span: ca.span,
+                                vt: cmp_vt,
+                                kind: RExprKind::ReadLocal(scr_l),
+                            }),
+                            rhs: Box::new(ResolvedExpr {
+                                span: ca.span,
+                                vt: cmp_vt,
+                                kind: RExprKind::StrLit(s),
                             }),
                         },
                     };
@@ -14394,7 +14449,7 @@ impl<'a, 's> FnResolver<'a, 's> {
         match elem {
             // PLAN-962: the aggregates admission widens the receiver
             // element domain too (nested List constructors are legal).
-            VT::List(_) if self.coll.aggregates_admission => {
+            VT::List(_) | VT::Tuple(_) if self.coll.aggregates_admission => {
                 RecvClass::ListCtor(self.coll.intern_list(elem))
             }
             VT::List(_) => {
@@ -14709,6 +14764,31 @@ impl<'a, 's> FnResolver<'a, 's> {
                 if let (VT::List(li), ExprKind::ArrayLit(elems)) = (expect, &v.kind) {
                     if elems.is_empty() {
                         return self.resolve_array_literal(elems, v.span, false, Some(li));
+                    }
+                }
+                if let (VT::Tuple(ti), ExprKind::TupleLit(elems_ast)) = (expect, &v.kind) {
+                    let expected_elems = self.coll.tuples[ti].clone();
+                    if elems_ast.len() == expected_elems.len() {
+                        let mut elems = Vec::with_capacity(elems_ast.len());
+                        for (elem_ast, &elem_expect) in elems_ast.iter().zip(&expected_elems) {
+                            let mut elem = self.expr_with_context(
+                                elem_ast,
+                                Some(elem_expect),
+                                recover_dynamic,
+                            );
+                            retag_literal(&mut elem, elem_expect);
+                            retag_integer_literal(&mut elem, elem_expect);
+                            if self.profile.is_auto_language() && elem.vt == VT::Str {
+                                self.promote_auto_owned_storage(&mut elem, VT::StrOwned);
+                            }
+                            elems.push(elem);
+                        }
+                        let vts: Vec<VT> = elems.iter().map(|e| e.vt).collect();
+                        return ResolvedExpr {
+                            span: v.span,
+                            vt: VT::Tuple(self.coll.intern_tuple(vts)),
+                            kind: RExprKind::TupleLit { elems },
+                        };
                     }
                 }
             }
@@ -16850,6 +16930,8 @@ impl<'a, 's> FnResolver<'a, 's> {
             // owned result slot. The list can take that temporary directly.
             RExprKind::CallFn { .. }
                 if self.profile.is_auto_language() && matches!(*elem, VT::Rec(_)) && value.vt == *elem => {}
+            RExprKind::TupleLit { .. }
+                if self.profile.is_auto_language() && matches!(*elem, VT::Tuple(_)) && value.vt == *elem => {}
             RExprKind::CtorPos { .. } | RExprKind::CtorNamed { .. } => {
                 // a fresh rvalue transfers at commit; its Str-typed literal
                 // fields retag to the record's owned field types (AP-4 —
@@ -18469,6 +18551,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                         rule = VT::StrOwned;
                     }
                     retag_literal(&mut value, rule);
+                    retag_integer_literal(&mut value, rule);
                     let vt = self.binding_ty(*span, rule);
                     if !self.profile.is_auto_language()
                         && self.scopes.last().unwrap().names.contains_key(&name.name)
@@ -20157,7 +20240,11 @@ impl<'a, 's> FnResolver<'a, 's> {
                 for e in elems_ast {
                     // elements resolve through the iterative walker (they
                     // may be operator chains).
-                    elems.push(self.expr_iterative(e));
+                    let mut elem = self.expr_iterative(e);
+                    if self.profile.is_auto_language() && elem.vt == VT::Str {
+                        self.promote_auto_owned_storage(&mut elem, VT::StrOwned);
+                    }
+                    elems.push(elem);
                 }
                 let vts: Vec<VT> = elems.iter().map(|e| e.vt).collect();
                 let span = e.span;
@@ -21309,7 +21396,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                 if let Some(m) = self.coll.variants[vi]
                     .methods
                     .iter()
-                    .find(|m| m.name == name.name)
+                    .find(|m| !m.is_static && m.name == name.name)
                 {
                     let fn_index = m.fn_index;
                     let sig_params = self.method_sig_params(fn_index, 1);
@@ -22456,27 +22543,62 @@ impl<'a, 's> FnResolver<'a, 's> {
                         let mut names = Vec::with_capacity(args.len());
                         let mut spans = Vec::with_capacity(args.len());
                         let mut subtasks = Vec::with_capacity(args.len() * 2 + 1);
-                        for a in args {
+                        for (idx, a) in args.iter().enumerate() {
                             let s = out.len();
                             out.push(dummy_resolved());
                             arg_slots.push(s);
-                            match a {
-                                Arg::Pos(e) | Arg::MovePos(e) => {
-                                    names.push(None);
-                                    spans.push(e.span);
-                                    subtasks.push(Task::Visit { node: e, slot: s });
-                                }
-                                Arg::Named { name, value, span } => {
-                                    names.push(Some(ast::Ident {
+                            let (arg_name, arg_expr, arg_span) = match a {
+                                Arg::Pos(e) | Arg::MovePos(e) => (None, e, e.span),
+                                Arg::Named { name, value, span } => (
+                                    Some(ast::Ident {
                                         name: name.name.clone(),
                                         span: name.span,
-                                    }));
-                                    spans.push(*span);
-                                    subtasks.push(Task::Visit {
-                                        node: value,
-                                        slot: s,
-                                    });
+                                    }),
+                                    value,
+                                    *span,
+                                ),
+                            };
+                            let empty_list_vt = if self.profile.is_auto_language()
+                                && matches!(&arg_expr.kind, ExprKind::ArrayLit(elems) if elems.is_empty())
+                            {
+                                let expect_vt = if let Some(sig) = self.sigs.get(&callee.name) {
+                                    match &arg_name {
+                                        Some(an) => sig
+                                            .param_names
+                                            .iter()
+                                            .position(|p| p == &an.name)
+                                            .and_then(|pos| sig.params.get(pos).copied()),
+                                        None => sig.params.get(idx).copied(),
+                                    }
+                                } else if let Some(&ri) = self.rec_index.get(&callee.name) {
+                                    let fields = &self.records[ri].fields;
+                                    match &arg_name {
+                                        Some(an) => fields
+                                            .iter()
+                                            .find(|f| f.name == an.name)
+                                            .map(|f| f.vt),
+                                        None => fields.get(idx).map(|f| f.vt),
+                                    }
+                                } else {
+                                    None
+                                };
+                                match expect_vt {
+                                    Some(VT::List(li)) => Some(li),
+                                    _ => None,
                                 }
+                            } else {
+                                None
+                            };
+                            names.push(arg_name);
+                            spans.push(arg_span);
+                            if let Some(li) = empty_list_vt {
+                                out[s] =
+                                    self.resolve_array_literal(&[], arg_expr.span, false, Some(li));
+                            } else {
+                                subtasks.push(Task::Visit {
+                                    node: arg_expr,
+                                    slot: s,
+                                });
                             }
                         }
                         subtasks.push(Task::CallOut {
@@ -22943,6 +23065,13 @@ impl<'a, 's> FnResolver<'a, 's> {
                                         self.check_qualified_ctor_args(vi, disc, args, name.span);
                                         RecvClass::VariantArm { vi, disc }
                                     }
+                                    // PLAN-1188 (T-06): a known enum type name that
+                                    // selects no arm routes to its `static fn` table
+                                    // (a missing name gets the named rejection there).
+                                    None if self.profile.is_auto_language() => self
+                                        .coll
+                                        .variant_by_name(&id.name)
+                                        .map_or(RecvClass::Value, RecvClass::VariantStatic),
                                     None => RecvClass::Value,
                                 }
                             } else {
@@ -23064,40 +23193,101 @@ impl<'a, 's> FnResolver<'a, 's> {
                         } else {
                             None
                         };
-                        for a in args {
+                        for (idx, a) in args.iter().enumerate() {
                             let sp = out.len();
                             out.push(dummy_resolved());
                             arg_slots.push(sp);
-                            match a {
+                            let (arg_name, arg_expr, arg_span, is_move) = match a {
                                 Arg::Pos(e) | Arg::MovePos(e) => {
-                                    names.push(None);
-                                    moved_flags.push(matches!(a, Arg::MovePos(_)));
-                                    spans.push(e.span);
-                                    subtasks.push(match mailbox {
-                                        Some(receiver) => Task::MailboxArg {
-                                            receiver,
-                                            node: e,
-                                            slot: sp,
-                                        },
-                                        None => Task::Visit { node: e, slot: sp },
-                                    });
+                                    (None, e, e.span, matches!(a, Arg::MovePos(_)))
                                 }
                                 Arg::Named {
                                     name: n,
                                     value,
                                     span,
-                                } => {
-                                    names.push(Some(ast::Ident {
+                                } => (
+                                    Some(ast::Ident {
                                         name: n.name.clone(),
                                         span: n.span,
-                                    }));
-                                    moved_flags.push(false);
-                                    spans.push(*span);
-                                    subtasks.push(Task::Visit {
-                                        node: value,
-                                        slot: sp,
-                                    });
+                                    }),
+                                    value,
+                                    *span,
+                                    false,
+                                ),
+                            };
+                            let empty_list_vt = if self.profile.is_auto_language()
+                                && mailbox.is_none()
+                                && matches!(&arg_expr.kind, ExprKind::ArrayLit(elems) if elems.is_empty())
+                            {
+                                let expect_vt = match recv_class {
+                                    RecvClass::Static(ri) => self.records[ri]
+                                        .methods
+                                        .iter()
+                                        .find(|m| m.is_static && m.name == name.name)
+                                        .and_then(|m| {
+                                            let pnames = self.method_sig_names(m.fn_index, 0);
+                                            let ptypes = self.method_sig_params(m.fn_index, 0);
+                                            match &arg_name {
+                                                Some(an) => pnames
+                                                    .iter()
+                                                    .position(|p| p == &an.name)
+                                                    .and_then(|pos| ptypes.get(pos).copied()),
+                                                None => ptypes.get(idx).copied(),
+                                            }
+                                        }),
+                                    RecvClass::VariantStatic(vi) => self.coll.variants[vi]
+                                        .methods
+                                        .iter()
+                                        .find(|m| m.is_static && m.name == name.name)
+                                        .and_then(|m| {
+                                            let pnames = self.method_sig_names(m.fn_index, 0);
+                                            let ptypes = self.method_sig_params(m.fn_index, 0);
+                                            match &arg_name {
+                                                Some(an) => pnames
+                                                    .iter()
+                                                    .position(|p| p == &an.name)
+                                                    .and_then(|pos| ptypes.get(pos).copied()),
+                                                None => ptypes.get(idx).copied(),
+                                            }
+                                        }),
+                                    RecvClass::VariantArm { vi, disc } => self.coll.variants[vi]
+                                        .arms
+                                        .get(disc as usize)
+                                        .and_then(|arm| arm.1)
+                                        .and_then(|pv| match pv {
+                                            VT::List(_) if idx == 0 => Some(pv),
+                                            VT::Tuple(ti) => self.coll.tuples[ti].get(idx).copied(),
+                                            _ => None,
+                                        }),
+                                    _ => None,
+                                };
+                                match expect_vt {
+                                    Some(VT::List(li)) => Some(li),
+                                    _ => None,
                                 }
+                            } else {
+                                None
+                            };
+                            names.push(arg_name);
+                            moved_flags.push(is_move);
+                            spans.push(arg_span);
+                            if let Some(li) = empty_list_vt {
+                                out[sp] =
+                                    self.resolve_array_literal(&[], arg_expr.span, false, Some(li));
+                            } else {
+                                subtasks.push(match mailbox {
+                                    Some(receiver) if !matches!(a, Arg::Named { .. }) => {
+                                        Task::MailboxArg {
+                                            receiver,
+                                            node: arg_expr,
+                                            slot: sp,
+                                        }
+                                    }
+                                    _ => Task::Visit {
+                                        node: arg_expr,
+                                        slot: sp,
+                                    },
+                                });
                             }
                         }
                         // the deferred fused-view index visit must run
@@ -23201,10 +23391,31 @@ impl<'a, 's> FnResolver<'a, 's> {
                             arg_slots.push(sp);
                             names.push(f.name.clone());
                             fspans.push(f.span);
-                            subtasks.push(Task::Visit {
-                                node: &f.value,
-                                slot: sp,
-                            });
+                            let empty_list_vt = if self.profile.is_auto_language()
+                                && matches!(&f.value.kind, ExprKind::ArrayLit(elems) if elems.is_empty())
+                            {
+                                self.rec_index.get(&ty.name).and_then(|&ri| {
+                                    self.records[ri]
+                                        .fields
+                                        .iter()
+                                        .find(|rf| rf.name == f.name.name)
+                                        .and_then(|rf| match rf.vt {
+                                            VT::List(li) => Some(li),
+                                            _ => None,
+                                        })
+                                })
+                            } else {
+                                None
+                            };
+                            if let Some(li) = empty_list_vt {
+                                out[sp] =
+                                    self.resolve_array_literal(&[], f.value.span, false, Some(li));
+                            } else {
+                                subtasks.push(Task::Visit {
+                                    node: &f.value,
+                                    slot: sp,
+                                });
+                            }
                         }
                         subtasks.push(Task::CtorOut {
                             ty: ty.clone(),
@@ -23614,6 +23825,52 @@ impl<'a, 's> FnResolver<'a, 's> {
                                 explicit,
                                 expected,
                             );
+                        }
+                        RecvClass::VariantStatic(vi) => {
+                            if let Some(m) = self.coll.variants[vi]
+                                .methods
+                                .iter()
+                                .find(|m| m.is_static && m.name == name.name)
+                            {
+                                let fn_index = m.fn_index;
+                                let sig_params = self.method_sig_params(fn_index, 0);
+                                let sig_names = self.method_sig_names(fn_index, 0);
+                                let sig_defaults = self.method_sig_defaults(fn_index, 0);
+                                self.fill_default_args(
+                                    &sig_names,
+                                    &sig_params,
+                                    &sig_defaults,
+                                    &mut rargs,
+                                    node_span,
+                                );
+                                self.retag_method_args(&mut rargs, fn_index, 0);
+                                self.check_args(
+                                    &name.name,
+                                    &sig_names,
+                                    &sig_params,
+                                    &rargs,
+                                    node_span,
+                                );
+                                out[dest] = ResolvedExpr {
+                                    span: node_span,
+                                    vt: self.method_sig_result(fn_index),
+                                    kind: RExprKind::MethodCall {
+                                        fn_index,
+                                        recv: None,
+                                        args: rargs,
+                                    },
+                                };
+                            } else {
+                                self.bind_err(
+                                    "source.unknown-method",
+                                    format!(
+                                        "enum `{}` has no static method named `{}`",
+                                        self.coll.variants[vi].name, name.name
+                                    ),
+                                    node_span,
+                                );
+                                out[dest] = self.dummy_of(VT::I32, node_span);
+                            }
                         }
                         RecvClass::ListCtor(li) => {
                             // PLAN-864: `List<T>.new()` — no receiver value;
@@ -26331,9 +26588,14 @@ impl<'a, 's> FnResolver<'a, 's> {
                         };
                         parts.push(FStrPart::Expr(display));
                     }
+                    // PLAN-1188 (T-06): the ordinary language face displays
+                    // float parts the same way (`${c.temperature}`, the
+                    // original project's `relay/config.at`).
                     (_, ty)
                         if ty == VT::I32
-                            || (display_float && matches!(ty, VT::F32 | VT::F64)) =>
+                            || (display_float && matches!(ty, VT::F32 | VT::F64))
+                            || (self.profile.is_auto_language()
+                                && matches!(ty, VT::F32 | VT::F64)) =>
                     {
                         let operand = a.value.clone();
                         let display = ResolvedExpr {
@@ -26373,7 +26635,11 @@ impl<'a, 's> FnResolver<'a, 's> {
                         }));
                     }
                     (_, other_vt) => {
-                        let admitted = if display_float { "`Str`/`int`/`float`" } else { "`Str`/`int`" };
+                        let admitted = if display_float || self.profile.is_auto_language() {
+                            "`Str`/`int`/`float`"
+                        } else {
+                            "`Str`/`int`"
+                        };
                         self.bind_err(
                             "source.fstr-arg",
                             format!(
@@ -28117,7 +28383,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                             (Some(pl), Some(evt)) => {
                                 retag_literal(pl, evt);
                                 if self.profile.is_auto_language() {
-                                    retag_integer_literal(pl, evt);
+                                    self.promote_auto_owned_storage(pl, evt);
                                 }
                                 pl.vt == evt
                             }
@@ -28147,6 +28413,19 @@ impl<'a, 's> FnResolver<'a, 's> {
             } else {
                 let taken = std::mem::replace(value, instances::pending_expression(value.span));
                 *value = Self::own_dynamic_text(taken);
+            }
+            return;
+        }
+        if let VT::Tuple(want_ti) = want {
+            if let RExprKind::TupleLit { elems } = &mut value.kind {
+                let expected_elems = self.coll.tuples[want_ti].clone();
+                if elems.len() == expected_elems.len() {
+                    for (elem, want_elem) in elems.iter_mut().zip(expected_elems) {
+                        self.promote_auto_owned_storage(elem, want_elem);
+                    }
+                    let new_vts: Vec<VT> = elems.iter().map(|e| e.vt).collect();
+                    value.vt = VT::Tuple(self.coll.intern_tuple(new_vts));
+                }
             }
             return;
         }

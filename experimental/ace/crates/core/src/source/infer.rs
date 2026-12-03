@@ -67,6 +67,7 @@ struct UntypedFn {
 #[derive(Default)]
 struct Ctx<'p> {
     records: BTreeMap<String, &'p TypeItem>,
+    enums: BTreeMap<String, &'p super::ast::EnumItem>,
     task_messages: BTreeMap<String, TypeAnn>,
     /// Typed free-function returns by name.
     typed_rets: BTreeMap<String, Ty>,
@@ -409,7 +410,12 @@ fn complete_once(
 /// borrowed `str`; binary `+` concatenations and bare locals stay refused under
 /// `-> str` (PLAN-116 `p116_borrowed_str_result_refuses_owned_text_by_name`).
 fn has_owning_call_return(block: &Block) -> bool {
-    fn walk(b: &Block, allow_tail: bool, saw_call: &mut bool) -> bool {
+    fn walk(
+        b: &Block,
+        allow_tail: bool,
+        arm_bindings: &std::collections::BTreeSet<String>,
+        saw_call: &mut bool,
+    ) -> bool {
         let last = b.stmts.last();
         for s in &b.stmts {
             match s {
@@ -419,6 +425,7 @@ fn has_owning_call_return(block: &Block) -> bool {
                     }
                     match &value.kind {
                         ExprKind::Call { .. } | ExprKind::MethodCall { .. } => *saw_call = true,
+                        ExprKind::Var(id) if arm_bindings.contains(&id.name) => *saw_call = true,
                         ExprKind::StrLit(_) => {}
                         _ => return false,
                     }
@@ -431,29 +438,36 @@ fn has_owning_call_return(block: &Block) -> bool {
                             ExprKind::Call { .. } | ExprKind::MethodCall { .. } => {
                                 *saw_call = true;
                             }
+                            ExprKind::Var(id) if arm_bindings.contains(&id.name) => {
+                                *saw_call = true;
+                            }
                             ExprKind::StrLit(_) => {}
                             _ => return false,
                         }
                     }
                 }
                 Stmt::If { then, els, .. } => {
-                    if !walk(then, false, saw_call) {
+                    if !walk(then, false, arm_bindings, saw_call) {
                         return false;
                     }
                     if let Some(e) = els {
-                        if !walk(e, false, saw_call) {
+                        if !walk(e, false, arm_bindings, saw_call) {
                             return false;
                         }
                     }
                 }
                 Stmt::While { body, .. } | Stmt::Loop { body, .. } | Stmt::ForIn { body, .. } => {
-                    if !walk(body, false, saw_call) {
+                    if !walk(body, false, arm_bindings, saw_call) {
                         return false;
                     }
                 }
                 Stmt::IsMatch { arms, .. } => {
                     for a in arms {
-                        if !walk(&a.body, false, saw_call) {
+                        let mut inner_bindings = arm_bindings.clone();
+                        if let Some(b) = &a.binding {
+                            inner_bindings.insert(b.name.clone());
+                        }
+                        if !walk(&a.body, false, &inner_bindings, saw_call) {
                             return false;
                         }
                     }
@@ -461,7 +475,13 @@ fn has_owning_call_return(block: &Block) -> bool {
                 Stmt::AggIsMatch { arms, .. } => {
                     for a in arms {
                         if let super::ast::AggArmBody::Block(inner) = &a.body {
-                            if !walk(inner, false, saw_call) {
+                            let mut inner_bindings = arm_bindings.clone();
+                            if let super::ast::MatchPattern::Variant { bindings, .. } = &a.pat {
+                                for b in bindings {
+                                    inner_bindings.insert(b.name.clone());
+                                }
+                            }
+                            if !walk(inner, false, &inner_bindings, saw_call) {
                                 return false;
                             }
                         }
@@ -473,7 +493,7 @@ fn has_owning_call_return(block: &Block) -> bool {
         true
     }
     let mut saw_call = false;
-    walk(block, true, &mut saw_call) && saw_call
+    walk(block, true, &std::collections::BTreeSet::new(), &mut saw_call) && saw_call
 }
 
 /// Legacy str result annotations can describe an owning expression body.
@@ -505,7 +525,10 @@ fn complete_owned_text_results(program: &mut Program) {
                     ctx.records.insert(t.name.name.clone(), t);
                     register_method_returns(&mut ctx, &t.name.name, &t.methods);
                 }
-                Item::Enum(e) => register_method_returns(&mut ctx, &e.name.name, &e.methods),
+                Item::Enum(e) => {
+                    ctx.enums.insert(e.name.name.clone(), e);
+                    register_method_returns(&mut ctx, &e.name.name, &e.methods);
+                }
                 _ => {}
             }
         }
@@ -1807,6 +1830,61 @@ fn derive_returns(program: &Program, ctx: &mut Ctx, diags: &mut Vec<Diagnostic>)
 /// PLAN-1182: a loop body contributes only its `return` values to the
 /// function's result — never its trailing expression. `for l in lines {
 /// print(l) }` at the end of an int function is not a void return.
+fn bind_agg_arm_env(
+    arm: &super::ast::AggMatchArm,
+    scrutinee: Option<&Expr>,
+    env: &Env,
+    ctx: &Ctx,
+) -> Env {
+    let mut inner = env.clone();
+    if let super::ast::MatchPattern::Variant {
+        qual,
+        name,
+        bindings,
+    } = &arm.pat
+    {
+        if bindings.len() == 1 && !ctx.enums.is_empty() {
+            let enum_hint = qual
+                .as_ref()
+                .map(|q| q.name.rsplit('.').next().unwrap_or(&q.name).to_string())
+                .or_else(|| {
+                    scrutinee.and_then(|s| match &s.kind {
+                        ExprKind::Var(id) => match env.0.get(&id.name) {
+                            Some(Ty::Concrete(TypeRef::Record(r))) => {
+                                Some(r.name.rsplit('.').next().unwrap_or(&r.name).to_string())
+                            }
+                            _ => None,
+                        },
+                        _ => None,
+                    })
+                });
+            if let Some(hint) = enum_hint {
+                let suffix = format!("_{hint}");
+                if let Some(enum_item) = ctx
+                    .enums
+                    .iter()
+                    .find(|(k, _)| *k == &hint || k.ends_with(&suffix))
+                    .map(|(_, e)| *e)
+                {
+                    if let Some(arm_decl) = enum_item.arms.iter().find(|a| a.name.name == name.name)
+                    {
+                        if let Some(payload) = &arm_decl.payload {
+                            let ty = match &payload.kind {
+                                TypeRef::Builtin(TypeWord::Str) => {
+                                    Ty::Concrete(TypeRef::Builtin(TypeWord::StrOwned))
+                                }
+                                _ => Ty::of_ann(payload),
+                            };
+                            inner.0.insert(bindings[0].name.clone(), ty);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    inner
+}
+
 fn collect_loop_value(
     b: &Block,
     env: &Env,
@@ -1838,12 +1916,13 @@ fn collect_loop_value(
             }
             Stmt::AggIsMatch { arms, .. } => {
                 for a in arms {
+                    let inner_env = bind_agg_arm_env(a, None, env, ctx);
                     match &a.body {
                         super::ast::AggArmBody::Block(inner) => {
-                            collect_loop_value(inner, env, ctx, sites, tails);
+                            collect_loop_value(inner, &inner_env, ctx, sites, tails);
                         }
                         super::ast::AggArmBody::Expr(expr) => {
-                            estimate(expr, env, ctx, sites);
+                            estimate(expr, &inner_env, ctx, sites);
                         }
                     }
                 }
@@ -1937,12 +2016,13 @@ fn collect_block_value(
             Stmt::AggIsMatch { scrutinee, arms, .. } => {
                 estimate(scrutinee, &env, ctx, sites);
                 for a in arms {
+                    let inner_env = bind_agg_arm_env(a, Some(scrutinee), &env, ctx);
                     match &a.body {
                         super::ast::AggArmBody::Block(inner) => {
-                            collect_loop_value(inner, &env, ctx, sites, tails);
+                            collect_loop_value(inner, &inner_env, ctx, sites, tails);
                         }
                         super::ast::AggArmBody::Expr(expr) => {
-                            estimate(expr, &env, ctx, sites);
+                            estimate(expr, &inner_env, ctx, sites);
                         }
                     }
                 }

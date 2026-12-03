@@ -297,7 +297,10 @@ fn shift_agg_match_arm(a: &mut AggMatchArm, delta: SpanPlacement) {
                 shift_ident(b, delta);
             }
         }
-        MatchPattern::IntLit(_) | MatchPattern::BoolLit(_) | MatchPattern::Else => {}
+        MatchPattern::IntLit(_)
+        | MatchPattern::BoolLit(_)
+        | MatchPattern::StrLit(_)
+        | MatchPattern::Else => {}
     }
     match &mut a.body {
         AggArmBody::Block(b) => shift_block(b, delta),
