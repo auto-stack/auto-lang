@@ -462,3 +462,5 @@ mod fs_1185;
 mod digest_1186;
 #[path = "cases/archive_write_1196.rs"]
 mod archive_write_1196;
+#[path = "cases/datetime_1202.rs"]
+mod datetime_1202;

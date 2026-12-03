@@ -16,6 +16,8 @@
 }
 
 use std.syscommon.from_i64
+use std.datetime.datetime_from_epoch_parts
+use std.datetime.rfc3339_format_utc
 
 pub fn now_ms() i64 {
     return pf_now_ms()
@@ -49,4 +51,19 @@ pub fn now() Str {
         return ""
     }
     return from_i64(sec)
+}
+
+// now_rfc3339_utc(): current wall-clock time formatted as UTC RFC 3339 (PLAN-1202).
+pub fn now_rfc3339_utc() Str {
+    let ms64 = pf_now_ms()
+    if (ms64 < 0i64) {
+        return ""
+    }
+    let days = (ms64 / 86400000i64).to(int)
+    let ms_of_day = (ms64 % 86400000i64).to(int)
+    var dt = List<int>.new()
+    if (datetime_from_epoch_parts(days, ms_of_day, dt) != 0) {
+        return ""
+    }
+    return rfc3339_format_utc(dt)
 }

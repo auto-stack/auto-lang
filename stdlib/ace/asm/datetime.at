@@ -1,0 +1,527 @@
+// ACE assembled stdlib datetime module (PLAN-1202):
+// Single-source pure-Auto Gregorian calendar, Duration, UTC DateTime, and
+// RFC 3339 formatting/parsing using pure i32 arithmetic (AV / AC PE / A2R /
+// A2PY compatible).
+
+fn MS_PER_DAY() int {
+    return 86400000
+}
+
+fn digit_str(d int) Str {
+    if (d == 0) { return "0" }
+    if (d == 1) { return "1" }
+    if (d == 2) { return "2" }
+    if (d == 3) { return "3" }
+    if (d == 4) { return "4" }
+    if (d == 5) { return "5" }
+    if (d == 6) { return "6" }
+    if (d == 7) { return "7" }
+    if (d == 8) { return "8" }
+    return "9"
+}
+
+fn uint_to_dec(n int) Str {
+    if (n == 0) {
+        return "0"
+    }
+    var v = n
+    var out = ""
+    for (v > 0) {
+        out = digit_str(v % 10) + out
+        v = v / 10
+    }
+    return out
+}
+
+fn pad2(v int) Str {
+    return digit_str((v / 10) % 10) + digit_str(v % 10)
+}
+
+fn pad3(v int) Str {
+    return digit_str((v / 100) % 10) + digit_str((v / 10) % 10) + digit_str(v % 10)
+}
+
+fn pad4(v int) Str {
+    return digit_str((v / 1000) % 10) + digit_str((v / 100) % 10) + digit_str((v / 10) % 10) + digit_str(v % 10)
+}
+
+// ---- Gregorian Calendar (years 1..=9999) -----------------------------------
+
+pub fn is_leap_year(year int) bool {
+    if (year < 1 || year > 9999) {
+        return false
+    }
+    if (year % 4 != 0) {
+        return false
+    }
+    if (year % 100 != 0) {
+        return true
+    }
+    return year % 400 == 0
+}
+
+pub fn days_in_month(year int, month int) int {
+    if (year < 1 || year > 9999 || month < 1 || month > 12) {
+        return -1
+    }
+    if (month == 2) {
+        if (is_leap_year(year)) {
+            return 29
+        }
+        return 28
+    }
+    if (month == 4 || month == 6 || month == 9 || month == 11) {
+        return 30
+    }
+    return 31
+}
+
+pub fn is_valid_date(year int, month int, day int) bool {
+    let dim = days_in_month(year, month)
+    if (dim < 0) {
+        return false
+    }
+    return day >= 1 && day <= dim
+}
+
+// Howard Hinnant exact Gregorian days since 1970-01-01 (1970-01-01 -> 0).
+pub fn days_from_civil(year int, month int, day int) int {
+    var y = year
+    if (month <= 2) {
+        y = y - 1
+    }
+    let era = y / 400
+    let yoe = y - era * 400
+    var mp = month + 9
+    if (month > 2) {
+        mp = month - 3
+    }
+    let doy = (153 * mp + 2) / 5 + day - 1
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    return era * 146097 + doe - 719468
+}
+
+// Populates out = [year, month, day]. Returns 0 on success, -1 if out of 1..=9999.
+pub fn civil_from_days(z int, out List<int>) int {
+    out.clear()
+    let z2 = z + 719468
+    if (z2 < 306) {
+        return -1
+    }
+    let era = z2 / 146097
+    let doe = z2 - era * 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let y0 = yoe + era * 400
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let d = doy - (153 * mp + 2) / 5 + 1
+    var m = mp + 3
+    if (mp >= 10) {
+        m = mp - 9
+    }
+    var y = y0
+    if (m <= 2) {
+        y = y + 1
+    }
+    if (y < 1 || y > 9999) {
+        return -1
+    }
+    out.push(y)
+    out.push(m)
+    out.push(d)
+    return 0
+}
+
+// 0=Sunday, 1=Monday, ..., 6=Saturday (1970-01-01 -> 4=Thursday).
+pub fn weekday_from_days(z int) int {
+    var w = (z + 4) % 7
+    if (w < 0) {
+        w = w + 7
+    }
+    return w
+}
+
+// 1-based day of year (1..=366), or -1 on invalid date.
+pub fn day_of_year(year int, month int, day int) int {
+    if (!is_valid_date(year, month, day)) {
+        return -1
+    }
+    return days_from_civil(year, month, day) - days_from_civil(year, 1, 1) + 1
+}
+
+// ---- Normalized Duration: [days, ms_of_day] (0 <= ms_of_day < 86400000) ----
+
+fn make_norm_duration(days int, ms int) List<int> {
+    var d = days
+    var m = ms
+    let day_ms = MS_PER_DAY()
+    if (m >= day_ms) {
+        let q = m / day_ms
+        d = d + q
+        m = m - q * day_ms
+    }
+    if (m < 0) {
+        let abs_m = 0 - m
+        let q = (abs_m + day_ms - 1) / day_ms
+        d = d - q
+        m = m + q * day_ms
+    }
+    var out = List<int>.new()
+    out.push(d)
+    out.push(m)
+    return out
+}
+
+pub fn duration_from_ms(ms int) List<int> {
+    return make_norm_duration(0, ms)
+}
+
+pub fn duration_from_secs(secs int) List<int> {
+    var d = secs / 86400
+    var rem = secs - d * 86400
+    if (rem < 0) {
+        d = d - 1
+        rem = rem + 86400
+    }
+    return make_norm_duration(d, rem * 1000)
+}
+
+pub fn duration_from_hms_ms(hours int, mins int, secs int, ms int) List<int> {
+    let total_secs = hours * 3600 + mins * 60 + secs
+    let base = duration_from_secs(total_secs)
+    return make_norm_duration(base.get(0), base.get(1) + ms)
+}
+
+pub fn duration_days(d List<int>) int {
+    if (d.len() < 2) {
+        return 0
+    }
+    return d.get(0)
+}
+
+pub fn duration_ms_of_day(d List<int>) int {
+    if (d.len() < 2) {
+        return 0
+    }
+    return d.get(1)
+}
+
+pub fn duration_add(a List<int>, b List<int>) List<int> {
+    return make_norm_duration(duration_days(a) + duration_days(b), duration_ms_of_day(a) + duration_ms_of_day(b))
+}
+
+pub fn duration_sub(a List<int>, b List<int>) List<int> {
+    return make_norm_duration(duration_days(a) - duration_days(b), duration_ms_of_day(a) - duration_ms_of_day(b))
+}
+
+pub fn duration_cmp(a List<int>, b List<int>) int {
+    let ad = duration_days(a)
+    let bd = duration_days(b)
+    if (ad < bd) { return -1 }
+    if (ad > bd) { return 1 }
+    let am = duration_ms_of_day(a)
+    let bm = duration_ms_of_day(b)
+    if (am < bm) { return -1 }
+    if (am > bm) { return 1 }
+    return 0
+}
+
+pub fn duration_total_secs(d List<int>) int {
+    let days = duration_days(d)
+    let ms = duration_ms_of_day(d)
+    if (days >= 0) {
+        return days * 86400 + ms / 1000
+    }
+    if (ms == 0) {
+        return days * 86400
+    }
+    let abs_days = (0 - days) - 1
+    let abs_ms = MS_PER_DAY() - ms
+    return 0 - (abs_days * 86400 + abs_ms / 1000)
+}
+
+pub fn duration_format_iso(d List<int>) Str {
+    var days = duration_days(d)
+    var ms = duration_ms_of_day(d)
+    if (days == 0 && ms == 0) {
+        return "PT0S"
+    }
+    var neg = false
+    if (days < 0) {
+        neg = true
+        if (ms == 0) {
+            days = 0 - days
+        } else {
+            days = (0 - days) - 1
+            ms = MS_PER_DAY() - ms
+        }
+    }
+    var total_secs = days * 86400 + ms / 1000
+    let frac_ms = ms % 1000
+    let hours = total_secs / 3600
+    total_secs = total_secs % 3600
+    let mins = total_secs / 60
+    let secs = total_secs % 60
+
+    var res = "PT"
+    if (neg) {
+        res = "-PT"
+    }
+    if (hours > 0) {
+        res = res + uint_to_dec(hours) + "H"
+    }
+    if (mins > 0) {
+        res = res + uint_to_dec(mins) + "M"
+    }
+    if (secs > 0 || frac_ms > 0 || (hours == 0 && mins == 0)) {
+        res = res + uint_to_dec(secs)
+        if (frac_ms > 0) {
+            res = res + "." + pad3(frac_ms)
+        }
+        res = res + "S"
+    }
+    return res
+}
+
+// ---- UTC DateTime: [year, month, day, hour, minute, second, ms] -------------
+
+pub fn datetime_is_valid(y int, m int, d int, hh int, mm int, ss int, ms int) bool {
+    if (!is_valid_date(y, m, d)) {
+        return false
+    }
+    if (hh < 0 || hh > 23 || mm < 0 || mm > 59 || ss < 0 || ss > 59 || ms < 0 || ms > 999) {
+        return false
+    }
+    return true
+}
+
+pub fn datetime_to_epoch_parts(dt List<int>, out List<int>) int {
+    out.clear()
+    if (dt.len() < 7) {
+        return -1
+    }
+    let y = dt.get(0)
+    let m = dt.get(1)
+    let d = dt.get(2)
+    let hh = dt.get(3)
+    let mm = dt.get(4)
+    let ss = dt.get(5)
+    let ms = dt.get(6)
+    if (!datetime_is_valid(y, m, d, hh, mm, ss, ms)) {
+        return -1
+    }
+    let days = days_from_civil(y, m, d)
+    let ms_of_day = ((hh * 3600) + (mm * 60) + ss) * 1000 + ms
+    out.push(days)
+    out.push(ms_of_day)
+    return 0
+}
+
+pub fn datetime_from_epoch_parts(days int, ms_of_day int, out List<int>) int {
+    out.clear()
+    let norm = make_norm_duration(days, ms_of_day)
+    let ndays = norm.get(0)
+    let nms = norm.get(1)
+    var ymd = List<int>.new()
+    if (civil_from_days(ndays, ymd) != 0) {
+        return -1
+    }
+    let total_secs = nms / 1000
+    let ms = nms % 1000
+    let hh = total_secs / 3600
+    let rem = total_secs % 3600
+    let mm = rem / 60
+    let ss = rem % 60
+    out.push(ymd.get(0))
+    out.push(ymd.get(1))
+    out.push(ymd.get(2))
+    out.push(hh)
+    out.push(mm)
+    out.push(ss)
+    out.push(ms)
+    return 0
+}
+
+pub fn datetime_add_duration(dt List<int>, dur List<int>, out List<int>) int {
+    out.clear()
+    if (dur.len() < 2) {
+        return -1
+    }
+    var ep = List<int>.new()
+    if (datetime_to_epoch_parts(dt, ep) != 0) {
+        return -1
+    }
+    return datetime_from_epoch_parts(ep.get(0) + dur.get(0), ep.get(1) + dur.get(1), out)
+}
+
+pub fn datetime_diff(a List<int>, b List<int>, out List<int>) int {
+    out.clear()
+    var ea = List<int>.new()
+    var eb = List<int>.new()
+    if (datetime_to_epoch_parts(a, ea) != 0 || datetime_to_epoch_parts(b, eb) != 0) {
+        return -1
+    }
+    let d = make_norm_duration(ea.get(0) - eb.get(0), ea.get(1) - eb.get(1))
+    out.push(d.get(0))
+    out.push(d.get(1))
+    return 0
+}
+
+pub fn datetime_cmp(a List<int>, b List<int>) int {
+    var ea = List<int>.new()
+    var eb = List<int>.new()
+    if (datetime_to_epoch_parts(a, ea) != 0 || datetime_to_epoch_parts(b, eb) != 0) {
+        return -2
+    }
+    return duration_cmp(ea, eb)
+}
+
+// ---- RFC 3339 Format & Parse -----------------------------------------------
+
+pub fn rfc3339_format_utc(dt List<int>) Str {
+    if (dt.len() < 7) {
+        return ""
+    }
+    let y = dt.get(0)
+    let m = dt.get(1)
+    let d = dt.get(2)
+    let hh = dt.get(3)
+    let mm = dt.get(4)
+    let ss = dt.get(5)
+    let ms = dt.get(6)
+    if (!datetime_is_valid(y, m, d, hh, mm, ss, ms)) {
+        return ""
+    }
+    var base = pad4(y) + "-" + pad2(m) + "-" + pad2(d) + "T" + pad2(hh) + ":" + pad2(mm) + ":" + pad2(ss)
+    if (ms > 0) {
+        base = base + "." + pad3(ms)
+    }
+    return base + "Z"
+}
+
+fn parse_digit(s Str, idx int) int {
+    let cp = s.char_at(idx).to_codepoint()
+    if (cp < 48 || cp > 57) {
+        return -1
+    }
+    return cp - 48
+}
+
+fn parse_2d(s Str, idx int) int {
+    let d0 = parse_digit(s.clone(), idx)
+    let d1 = parse_digit(s, idx + 1)
+    if (d0 < 0 || d1 < 0) {
+        return -1
+    }
+    return d0 * 10 + d1
+}
+
+fn parse_4d(s Str, idx int) int {
+    let a = parse_2d(s.clone(), idx)
+    let b = parse_2d(s, idx + 2)
+    if (a < 0 || b < 0) {
+        return -1
+    }
+    return a * 100 + b
+}
+
+// Parses RFC 3339 timestamp and normalizes to UTC [y, m, d, hh, mm, ss, ms].
+// Returns 0 on success, -1 on syntax/range error (clears out).
+pub fn rfc3339_parse_utc(s Str, out List<int>) int {
+    out.clear()
+    let n = s.len()
+    // Minimum: "YYYY-MM-DDTHH:MM:SSZ" (20 chars)
+    if (n < 20) {
+        return -1
+    }
+    if (s.char_at(4).to_codepoint() != 45 || s.char_at(7).to_codepoint() != 45) {
+        return -1
+    }
+    let sep = s.char_at(10).to_codepoint()
+    // 'T' (84), 't' (116), ' ' (32)
+    if (sep != 84 && sep != 116 && sep != 32) {
+        return -1
+    }
+    if (s.char_at(13).to_codepoint() != 58 || s.char_at(16).to_codepoint() != 58) {
+        return -1
+    }
+    let y = parse_4d(s.clone(), 0)
+    let m = parse_2d(s.clone(), 5)
+    let d = parse_2d(s.clone(), 8)
+    let hh = parse_2d(s.clone(), 11)
+    let mm = parse_2d(s.clone(), 14)
+    let ss = parse_2d(s.clone(), 17)
+    if (y < 1 || m < 1 || d < 1 || hh < 0 || mm < 0 || ss < 0) {
+        return -1
+    }
+
+    var pos = 19
+    var ms = 0
+    if (pos < n && s.char_at(pos).to_codepoint() == 46) {
+        pos = pos + 1
+        var frac_cnt = 0
+        for (pos < n && frac_cnt < 9) {
+            let dig = parse_digit(s.clone(), pos)
+            if (dig < 0) {
+                if (frac_cnt == 0) {
+                    return -1
+                }
+                // Stop scanning fractional digits at TZ marker
+                frac_cnt = frac_cnt + 100
+            } else {
+                if (frac_cnt == 0) { ms = ms + dig * 100 }
+                if (frac_cnt == 1) { ms = ms + dig * 10 }
+                if (frac_cnt == 2) { ms = ms + dig }
+                frac_cnt = frac_cnt + 1
+                pos = pos + 1
+            }
+        }
+        if (frac_cnt == 0) {
+            return -1
+        }
+        // Reject > 9 fractional digits if next char is still a digit
+        if (pos < n && parse_digit(s.clone(), pos) >= 0) {
+            return -1
+        }
+    }
+
+    if (!datetime_is_valid(y, m, d, hh, mm, ss, ms)) {
+        return -1
+    }
+
+    if (pos >= n) {
+        return -1
+    }
+    var offset_secs = 0
+    let tz = s.char_at(pos).to_codepoint()
+    if (tz == 90 || tz == 122) {
+        // 'Z' or 'z'
+        if (pos + 1 != n) {
+            return -1
+        }
+    } else {
+        if (tz != 43 && tz != 45) {
+            return -1
+        }
+        if (pos + 6 != n) {
+            return -1
+        }
+        if (s.char_at(pos + 3).to_codepoint() != 58) {
+            return -1
+        }
+        let oh = parse_2d(s.clone(), pos + 1)
+        let om = parse_2d(s.clone(), pos + 4)
+        if (oh < 0 || oh > 23 || om < 0 || om > 59) {
+            return -1
+        }
+        offset_secs = oh * 3600 + om * 60
+        if (tz == 45) {
+            offset_secs = 0 - offset_secs
+        }
+    }
+
+    let days = days_from_civil(y, m, d)
+    let ms_of_day = ((hh * 3600) + (mm * 60) + ss) * 1000 + ms
+    let utc_ms = ms_of_day - offset_secs * 1000
+    return datetime_from_epoch_parts(days, utc_ms, out)
+}

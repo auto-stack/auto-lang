@@ -197,3 +197,8 @@ merge 级门。
 
 - 新增纯 Auto `std.digest`（`stdlib/ace/asm/digest.at`）：FIPS 180-4 SHA-256（一次性/增量，32 原始字节 + 64 位小写 hex）与 IEEE CRC-32（`0xEDB88320`，`0xCBF43926` for `"123456789"`）。与 `std.hash.codepoint_hash` / `std.bytes.byte_hash` 区分，未迁移的 MD5 / SHA-1 / SHA-512 / HMAC / BLAKE3 公共面保持原责任不变。
 - 新增 `std.filedigest`（`stdlib/ace/sys/filedigest.at`）：4 KiB 有界流式文件摘要与 `file_sha256` 兼容包装；`max_bytes > 1_048_576` 显式走 `transfer_begin`/`transfer_end`。完整合同见 [ace-digests-and-checksums](../stdlib/design/ace-digests-and-checksums.md)。
+
+## PLAN-1202 · 纯 Auto Duration、UTC 日期时间与 RFC 3339（`std.datetime` / `std.time`）
+
+- 新增纯 Auto `std.datetime`（`stdlib/ace/asm/datetime.at`）：纯 `i32` 公历历法（`1..=9999` 年，Howard Hinnant 算法）、归一化 `Duration`（`[days, ms_of_day]`）、UTC `DateTime` 运算与 RFC 3339 格式化/解析（`Z`/`+HH:MM`/`-HH:MM` 换算至 UTC），Windows AV/AC PE/A2R/A2PY 四端实跑通过。
+- `std.time`（`stdlib/ace/sys/time.at`）新增 `now_rfc3339_utc() Str`，复用 `pf_now_ms()` 平台时钟端口。完整合同见 [ace-datetime-and-duration](../stdlib/design/ace-datetime-and-duration.md)。
