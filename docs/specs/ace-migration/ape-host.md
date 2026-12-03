@@ -74,3 +74,9 @@ PLAN-1183 交付 `editor.syntax/v1` 的 Windows 原生 AutoEdit 路径。运行�
 
 - **`ace-av-core` `wasm32` 时钟抽象（`clock.rs`）**：引入 `MonotonicInstant`（原生目标零开销别名为 `std::time::Instant`，`wasm32` 目标为零 panic 单调桩），消除 `abc_verify.rs`、`compact_abc.rs`、`mir_verify/mod.rs`、`av.rs` 在 `wasm32-unknown-unknown` 下的 `Instant::now()` 运行期 panic；桌面墙钟与预算语义零变更。
 - **`auto-ape-wasm`（`crates/auto-ape-wasm`）**：导出 `ape_alloc`、`ape_free`、`ape_run_abc_syntax` 及 `run_abc_syntax_json`，对齐桌面 `250,000` 步、`32` 帧、`1 MiB` slot、`128 KiB` 文档、`4096` token 与 UTF-8 半开升序区间校验，由浏览器 `Web Worker` + `WebCrypto Ed25519` 同构驱动，`source` 载荷继续拒绝。
+
+## 生产级多源市场、HTTPS／TUF-lite 防降级与 .apepkg 侧载（PLAN-1213, SD-01）
+
+- **多源索引与 URL 约束（`crates/auto-ape/src/marketplace.rs`）**：`SourceRegistry` 持久化 `<root>/remote_sources.json`，支持多源注册/启停/优先级与 `file://` 本地镜像及 `https://` 远程源（明文 `http://` 拒绝）；`validate_marketplace_url` 阻断不安全协议。
+- **TUF-lite 防降级签名索引**：`SignedRemoteCatalog`（`schema_version: "ape.tuf-catalog/v1"`）通过 `sign_tuf_catalog` 生成 Ed25519 签名载荷，由 `verify_and_advance_tuf_catalog` 校验公钥、签名与单调递增 `catalog_version`／`expires_at_ms`（防回滚与过期），并推进本地 `<root>/tuf_state.json` 状态。
+- **`.apepkg` 本地侧载**：`sideload_apepkg` 直接校验归档哈希与 Ed25519 签名清单并安装入本地 `PackageStore`，无需在线市场即可完成离线分发与审计。
