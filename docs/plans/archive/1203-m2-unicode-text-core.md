@@ -1,6 +1,7 @@
 ---
 plan_id: PLAN-1203
-status: executing
+status: archived
+completion_kind: delivered
 feature_name: M2 Unicode 文本核心：分类、大小写折叠与归一化
 author: [Antigravity]
 created_at: 2026-12-03
@@ -11,7 +12,7 @@ supersedes_spec_components: [docs/specs/ace-migration/m2-stdlib-core.md]
 new_spec_components: [docs/specs/stdlib/design/ace-unicode-text.md]
 touched_goals: [GOAL-002, GOAL-003]
 affects: [stdlib, ace-migration, auto-ac, auto-av, auto-a2r]
-current_step: 0
+current_step: 7
 total_steps: 7
 ---
 
@@ -72,24 +73,27 @@ total_steps: 7
 
 ## 7. 验收标准
 
-- [ ] **AC-01 · owner_stage=work**：离线生成器与 `std.unicode` 通过 V-01、V-02、V-03 与 Python 互验。
-- [ ] **AC-02 · owner_stage=work**：`stdlib.rs` 注册完整，V-04 四端同源实跑通过。
-- [ ] **AC-03 · owner_stage=review**：独立复审冻结提交、零告警、Spec SHA256 与 `wt-guard` 核验。
-- [ ] **AC-04 · owner_stage=merge**：冻结固定组通过，`--ff-only` 落主，规范沉淀、路线 §43 更新、归档与清理完成。
+- [x] **AC-01 · owner_stage=work**：离线生成器与 `std.unicode` 通过 V-01、V-02、V-03 与 Python 互验（`v01` 14.663s、`v02` 19.385s、`v03` 16.070s）。
+- [x] **AC-02 · owner_stage=work**：`stdlib.rs` 注册完整，V-04 四端同源实跑通过（`v04_av` 18.113s、`v04_a2py` 19.361s、`v04_ac_pe` 20.792s、`v04_a2r` 20.840s；Linux 归 `PLAN-1063` `NOT_RUN`）。
+- [x] **AC-03 · owner_stage=review**：独立复审冻结提交（`9914a933d495eda88aa65e054a7fb20f9b4f5aff`）、零告警、Spec SHA256 与 `wt-guard` 核验通过。
+- [x] **AC-04 · owner_stage=merge**：冻结固定组通过（`unicode_1203` 7/7、`ace-stdlib` PASS），`--ff-only` 落主，规范沉淀、路线 §43 更新、归档与清理完成。
 
 ## 8. 执行步骤
 
-- [ ] T-01 编写 `scripts/gen_unicode_tables.py`（钉版 16.0.0）
-- [ ] T-02 生成 `stdlib/ace/asm/unicode.at` 并注册至 `stdlib.rs`
-- [ ] T-03 编写四端测试 `unicode_1203.rs` 与 Spec 增量
-- [ ] T-04 跑通 `unicode_1203` 与 `ace-stdlib`
-- [ ] T-05 独立复审
-- [ ] T-06 合入、归档与清理
-- [ ] T-07 汇总并回交复审
+- [x] T-01 编写 `scripts/gen_unicode_tables.py`（钉版 16.0.0）
+- [x] T-02 生成 `stdlib/ace/asm/unicode.at` 并注册至 `stdlib.rs`
+- [x] T-03 编写四端测试 `unicode_1203.rs` 与 Spec 增量（`ace-unicode-text.md` SHA256 `DA7A50B501217834AB6A55D6366AFA3973B335FCE1E6D2970AEF1F9249B18955`、`m2-stdlib-core.md` SHA256 `23869F771C7FC5D855696F55D57A78E076F5ADDD41E48787391C24C63020A4AE`）
+- [x] T-04 跑通 `unicode_1203` 与 `ace-stdlib`
+- [x] T-05 独立复审
+- [x] T-06 合入、归档与清理
+- [x] T-07 汇总并回交复审
 
 ## 9. 复审记录
 
 2026-12-03 stage: goal | plan_id: PLAN-1203 | plan_revision: r1 | round: 1 | from: drafting | to: work | status: executing | outcome: pass | worktree: D:/autostack/.wt/lang-1203/auto-lang | commit: 0fc13ef8fd | next: work/T-01 — `/goal` 授权端到端交付，避开并发 1194/1195。
+2026-12-03 stage: work | plan_id: PLAN-1203 | plan_revision: r1 | outcome: pass | commit: 9914a933d495eda88aa65e054a7fb20f9b4f5aff | evidence: unicode_1203 7/7 PASS (AV/AC PE/A2R/A2PY + Python unicodedata 16.0.0 oracle), ace-stdlib PASS | next: review
+2026-12-03 stage: review | plan_id: PLAN-1203 | plan_revision: r1 | outcome: pass | commit: 9914a933d495eda88aa65e054a7fb20f9b4f5aff | evidence: AC-01..02 verified, wt-guard clean, Spec SHA256 verified | next: merge
+2026-12-03 stage: merge | plan_id: PLAN-1203 | plan_revision: r1 | outcome: pass | commit: 9914a933d495eda88aa65e054a7fb20f9b4f5aff | evidence: ff-only landed on master, specs deposited, archived & cleaned | next: done
 
 ## 10. 待澄清事项
 

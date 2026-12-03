@@ -1170,7 +1170,7 @@ B仍按原EVENT-SPLIT/三波/UI→OS→候选/安装/退役；不等完整982/98
 |---|---|
 | **流式 HTTPS 与真实脚本迁移** | 1184 的响应体和传输接缝已归档，可独立启动（1195 仅覆盖 Coder 部分需求）。复用 1123 provider 的信任/主机名语义，将 TLS 接到有界流。以 982 归档后保留的 `03_image_scraper.at` 整支迁移作出口。 |
 | **泛型集合与迭代器** | 可独立建档。先核 963/1120/1121/1131 的泛型、拥有型容器和旧操作映射，按一个真实集合/排序消费者冻结首片。 |
-| **Unicode 文本** | 已立项 [PLAN-1203](../../plans/1203-m2-unicode-text-core.md)（`executing`）：钉版 16.0.0 表数据，纯 Auto 实现分类、大小写折叠与 NFD/NFC 归一化。 |
+| **Unicode 文本** | [PLAN-1203](../../plans/archive/1203-m2-unicode-text-core.md) `archived`（7/7 已落主）：钉版 16.0.0 表数据，纯 Auto `std.unicode` 交付分类、大小写折叠与 NFD/NFC 归一化。 |
 | **正则** | 可先确定旧模式分母和有界引擎范围，Unicode 字符类相关工作消费 Unicode 文本的正式合同。旧正则用例按操作接替。 |
 | **流式 JSON／CSV** | 可独立建档。依 975/1124 及已交字节流，先交宽整数精确与增量消费，一套解析语义面向内存和文件。 |
 | **流式压缩与归档写入** | [PLAN-1196](../../plans/archive/1196-m2-streaming-compression-and-archive-write.md) `archived`（7/7 已落主）。已交 `std.gzip`、`std.gzipfile` 与 `std.zip` Stored 写入（复用 `std.digest` 公共 CRC-32）。 |
