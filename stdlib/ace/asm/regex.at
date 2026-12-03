@@ -976,3 +976,7 @@ pub fn regex_replace_all(pattern Str, text Str, repl Str) Str {
     }
     return out + cps_to_str_rx(tcps, prev, n)
 }
+
+pub fn regex_match(pattern Str, text Str) int {
+    return regex_is_match(pattern, text)
+}

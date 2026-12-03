@@ -220,6 +220,8 @@ mod pio_win {
             reserved: *mut u8,
         ) -> i32;
         pub fn GetLastError() -> u32;
+        pub fn LoadLibraryW(name: *const u16) -> isize;
+        pub fn GetProcAddress(module: isize, name: *const u8) -> *const core::ffi::c_void;
     }
 }
 
@@ -844,6 +846,303 @@ pub fn a2x_net_tcp_write_region_deadline(
     }
 }
 
+// ---- PLAN-1195: TCP listener & streaming TLS provider ports ----
+
+const PIO_LISTENER_SLOTS: usize = 8;
+static mut PIO_LISTENERS: [Option<std::net::TcpListener>; PIO_LISTENER_SLOTS] =
+    [const { None }; PIO_LISTENER_SLOTS];
+
+pub fn a2x_net_tcp_listen(port: i32) -> i32 {
+    let Ok(port_u16) = u16::try_from(port) else {
+        return -4;
+    };
+    let Ok(listener) = std::net::TcpListener::bind(("127.0.0.1", port_u16)) else {
+        return -8;
+    };
+    if listener.set_nonblocking(true).is_err() {
+        return -8;
+    }
+    unsafe {
+        for (i, slot) in (&mut PIO_LISTENERS).iter_mut().enumerate() {
+            if slot.is_none() {
+                *slot = Some(listener);
+                return (i + 1) as i32;
+            }
+        }
+    }
+    -9
+}
+
+pub fn a2x_net_tcp_local_port(lid: i32) -> i32 {
+    if lid <= 0 || lid as usize > PIO_LISTENER_SLOTS {
+        return -2;
+    }
+    unsafe {
+        let Some(listener) = (&PIO_LISTENERS)[(lid - 1) as usize].as_ref() else {
+            return -2;
+        };
+        listener.local_addr().map(|a| a.port() as i32).unwrap_or(-8)
+    }
+}
+
+pub fn a2x_net_tcp_accept(lid: i32) -> i32 {
+    if lid <= 0 || lid as usize > PIO_LISTENER_SLOTS {
+        return -2;
+    }
+    unsafe {
+        let Some(listener) = (&PIO_LISTENERS)[(lid - 1) as usize].as_ref() else {
+            return -2;
+        };
+        match listener.accept() {
+            Ok((stream, _)) => {
+                let _ = stream.set_nodelay(true);
+                if stream.set_nonblocking(true).is_err() {
+                    return -8;
+                }
+                for (i, slot) in (&mut PIO_SOCKS).iter_mut().enumerate() {
+                    if slot.is_none() {
+                        *slot = Some(stream);
+                        return (i + 1) as i32;
+                    }
+                }
+                -9
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => -10,
+            Err(_) => -8,
+        }
+    }
+}
+
+pub fn a2x_net_tcp_listener_close(lid: i32) -> i32 {
+    if lid <= 0 || lid as usize > PIO_LISTENER_SLOTS {
+        return -2;
+    }
+    unsafe {
+        if (&mut PIO_LISTENERS)[(lid - 1) as usize].take().is_some() {
+            0
+        } else {
+            -6
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct TlsProviderFns {
+    connect: unsafe extern "C" fn(*const u8, usize, u16, *const u8, usize, i32) -> i32,
+    write: unsafe extern "C" fn(i32, *const u8, usize, i32) -> i32,
+    read: unsafe extern "C" fn(i32, *mut u8, usize, i32) -> i32,
+    cancel: extern "C" fn(i32) -> i32,
+    close: extern "C" fn(i32) -> i32,
+}
+
+fn tls_provider() -> Option<&'static TlsProviderFns> {
+    static PROVIDER: std::sync::OnceLock<Option<TlsProviderFns>> = std::sync::OnceLock::new();
+    PROVIDER
+        .get_or_init(|| {
+            #[cfg(windows)]
+            unsafe {
+                let mut candidates: Vec<std::path::PathBuf> = Vec::new();
+                if let Some(p) = std::env::var_os("AUTO_ACE_TLS_PROVIDER") {
+                    candidates.push(std::path::PathBuf::from(p));
+                }
+                if let Ok(exe) = std::env::current_exe() {
+                    if let Some(dir) = exe.parent() {
+                        candidates.push(dir.join("ace_tls_stream_provider.dll"));
+                    }
+                }
+                for path in candidates {
+                    if !path.is_file() {
+                        continue;
+                    }
+                    let mut w16: Vec<u16> = path.to_string_lossy().encode_utf16().collect();
+                    w16.push(0);
+                    let h = pio_win::LoadLibraryW(w16.as_ptr());
+                    if h == 0 {
+                        continue;
+                    }
+                    let p_conn = pio_win::GetProcAddress(h, b"ace_tls_connect\0".as_ptr());
+                    let p_write = pio_win::GetProcAddress(h, b"ace_tls_write\0".as_ptr());
+                    let p_read = pio_win::GetProcAddress(h, b"ace_tls_read\0".as_ptr());
+                    let p_cancel = pio_win::GetProcAddress(h, b"ace_tls_cancel\0".as_ptr());
+                    let p_close = pio_win::GetProcAddress(h, b"ace_tls_close\0".as_ptr());
+                    if !p_conn.is_null()
+                        && !p_write.is_null()
+                        && !p_read.is_null()
+                        && !p_cancel.is_null()
+                        && !p_close.is_null()
+                    {
+                        return Some(TlsProviderFns {
+                            connect: core::mem::transmute(p_conn),
+                            write: core::mem::transmute(p_write),
+                            read: core::mem::transmute(p_read),
+                            cancel: core::mem::transmute(p_cancel),
+                            close: core::mem::transmute(p_close),
+                        });
+                    }
+                }
+                None
+            }
+            #[cfg(not(windows))]
+            {
+                None
+            }
+        })
+        .as_ref()
+}
+
+pub fn a2x_net_tls_connect(
+    host: &str,
+    port: i32,
+    trust: &str,
+    deadline_lo: i32,
+    deadline_hi: i32,
+) -> i32 {
+    let Ok(port_u16) = u16::try_from(port) else {
+        return -1;
+    };
+    let deadline_ms = combine_deadline_ms(deadline_lo, deadline_hi);
+    if deadline_ms < 0 {
+        return -7;
+    }
+    let rem = deadline_ms - mono_now_ms();
+    if rem <= 0 {
+        return -11;
+    }
+    let Some(fns) = tls_provider() else {
+        return -8;
+    };
+    unsafe {
+        (fns.connect)(
+            host.as_ptr(),
+            host.len(),
+            port_u16,
+            trust.as_ptr(),
+            trust.len(),
+            rem.min(i32::MAX as i64) as i32,
+        )
+    }
+}
+
+pub fn a2x_net_tls_write_region_deadline(
+    sid: i32,
+    region: i32,
+    off: i32,
+    len: i32,
+    deadline_lo: i32,
+    deadline_hi: i32,
+) -> i32 {
+    let deadline_ms = combine_deadline_ms(deadline_lo, deadline_hi);
+    if deadline_ms < 0 {
+        return -7;
+    }
+    if off < 0 || len < 0 {
+        return -4;
+    }
+    if len == 0 {
+        return 0;
+    }
+    let rem = deadline_ms - mono_now_ms();
+    if rem <= 0 {
+        return -11;
+    }
+    if let Some(err) = xfer_charge(2, len) {
+        return err;
+    }
+    let Some(fns) = tls_provider() else {
+        return -8;
+    };
+    unsafe {
+        let Some(buf) = pio_slot(region) else {
+            return -2;
+        };
+        let start = off as usize;
+        let end = start + len as usize;
+        if end > buf.capacity() {
+            return -4;
+        }
+        while buf.len() < end {
+            buf.push(0);
+        }
+        (fns.write)(
+            sid,
+            buf[start..end].as_ptr(),
+            len as usize,
+            rem.min(i32::MAX as i64) as i32,
+        )
+    }
+}
+
+pub fn a2x_net_tls_read_into_deadline(
+    sid: i32,
+    region: i32,
+    off: i32,
+    len: i32,
+    deadline_lo: i32,
+    deadline_hi: i32,
+) -> i32 {
+    let deadline_ms = combine_deadline_ms(deadline_lo, deadline_hi);
+    if deadline_ms < 0 {
+        return -7;
+    }
+    if off < 0 || len < 0 {
+        return -4;
+    }
+    if len == 0 {
+        return 0;
+    }
+    let rem = deadline_ms - mono_now_ms();
+    if rem <= 0 {
+        return -11;
+    }
+    if let Some(err) = xfer_charge(2, len) {
+        return err;
+    }
+    let Some(fns) = tls_provider() else {
+        return -8;
+    };
+    unsafe {
+        let Some(buf) = pio_slot(region) else {
+            return -2;
+        };
+        let start = off as usize;
+        let end = start + len as usize;
+        if end > buf.capacity() {
+            return -4;
+        }
+        while buf.len() < end {
+            buf.push(0);
+        }
+        let mut tmp = vec![0u8; len as usize];
+        let n = (fns.read)(
+            sid,
+            tmp.as_mut_ptr(),
+            len as usize,
+            rem.min(i32::MAX as i64) as i32,
+        );
+        if n > 0 {
+            let nu = n as usize;
+            buf[start..start + nu].copy_from_slice(&tmp[..nu]);
+            let grown = (off + n).max((&PIO_LENS)[(region - 1) as usize]);
+            (&mut PIO_LENS)[(region - 1) as usize] = grown;
+        }
+        n
+    }
+}
+
+pub fn a2x_net_tls_cancel(sid: i32) -> i32 {
+    let Some(fns) = tls_provider() else {
+        return -8;
+    };
+    (fns.cancel)(sid)
+}
+
+pub fn a2x_net_tls_close(sid: i32) -> i32 {
+    let Some(fns) = tls_provider() else {
+        return -8;
+    };
+    (fns.close)(sid)
+}
+
 #[cfg(windows)]
 extern "system" {
     fn PeekNamedPipe(
@@ -1360,6 +1659,38 @@ fn open_options_from_flags(flags: i32) -> std::fs::OpenOptions {
 
 pub fn a2x_io_stdin() -> i32 {
     0
+}
+
+pub fn a2x_io_stdin_read_some(region: i32, off: i32, len: i32) -> i32 {
+    if off < 0 || len < 0 {
+        return -4;
+    }
+    if len == 0 {
+        return 0;
+    }
+    unsafe {
+        let Some(buf) = pio_slot(region) else {
+            return -2;
+        };
+        let start = off as usize;
+        let end = start + len as usize;
+        if end > buf.capacity() {
+            return -4;
+        }
+        while buf.len() < end {
+            buf.push(0);
+        }
+        let mut tmp = vec![0u8; len as usize];
+        match std::io::Read::read(&mut std::io::stdin(), &mut tmp) {
+            Ok(n) => {
+                buf[start..start + n].copy_from_slice(&tmp[..n]);
+                let grown = (off + n as i32).max((&PIO_LENS)[(region - 1) as usize]);
+                (&mut PIO_LENS)[(region - 1) as usize] = grown;
+                n as i32
+            }
+            Err(_) => -8,
+        }
+    }
 }
 
 pub fn a2x_file_open_w16(region: i32, uoff: i32, ulen: i32, flags: i32) -> i32 {
@@ -2307,8 +2638,34 @@ pub fn a2x_proc_pipe_read(ph: i32, which: i32, region: i32, off: i32, cap: i32, 
                     return -11;
                 }
             }
-            // non-blocking-ish: read what's available via a small slice
             let mut tmp = vec![0u8; 4096usize.min(cap as usize)];
+            #[cfg(windows)]
+            if let Some(dl) = deadline {
+                use std::os::windows::io::AsRawHandle;
+                let raw = if which == 1 {
+                    sl.out.as_ref().map(|s| s.as_raw_handle())
+                } else {
+                    sl.err.as_ref().map(|s| s.as_raw_handle())
+                };
+                if let Some(h) = raw {
+                    let mut avail: u32 = 0;
+                    let ok = PeekNamedPipe(h, core::ptr::null_mut(), 0, core::ptr::null_mut(), &mut avail, core::ptr::null_mut());
+                    if ok == 0 {
+                        let err = GetLastError();
+                        if err == 109 {
+                            return 0;
+                        }
+                    } else if avail == 0 {
+                        let now = std::time::Instant::now();
+                        if now >= dl {
+                            return -11;
+                        }
+                        let step = dl.duration_since(now).min(std::time::Duration::from_millis(5));
+                        std::thread::sleep(step);
+                        continue;
+                    }
+                }
+            }
             let stream: &mut dyn Read = if which == 1 {
                 match sl.out.as_mut() {
                     Some(s) => s,
@@ -2503,6 +2860,109 @@ pub fn a2x_proc_chdir_bytes(path: &str) -> i32 {
     match std::env::set_current_dir(path) {
         Ok(()) => 0,
         Err(e) => map_io_err(&e),
+    }
+}
+
+pub fn a2x_proc_spawn_in_dir_w16(
+    region: i32,
+    uoff: i32,
+    ulen: i32,
+    dir_off: i32,
+    dir_len: i32,
+    mode: i32,
+) -> i32 {
+    unsafe {
+        let Some(cmd) = region_w16_to_string(region, uoff, ulen) else {
+            return -4;
+        };
+        let Some(dir) = region_w16_to_string(region, dir_off, dir_len) else {
+            return -4;
+        };
+        let parts = split_cmdline(&cmd);
+        if parts.is_empty() {
+            return -4;
+        }
+        let mut command = std::process::Command::new(&parts[0]);
+        for a in &parts[1..] {
+            command.arg(a);
+        }
+        if !dir.is_empty() {
+            command.current_dir(&dir);
+        }
+        if mode & 1 != 0 {
+            command
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped());
+        } else {
+            command
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null());
+        }
+        match command.spawn() {
+            Ok(mut child) => {
+                let out = if mode & 1 != 0 { child.stdout.take() } else { None };
+                let err = if mode & 1 != 0 { child.stderr.take() } else { None };
+                sys_insert(SysHandle {
+                    kind: H_PROC,
+                    file: None,
+                    dir: None,
+                    pending: None,
+                    child: Some(child),
+                    out,
+                    err,
+                    hi: 0,
+                    closed: false,
+                })
+            }
+            Err(e) => map_io_err(&e),
+        }
+    }
+}
+
+pub fn a2x_proc_spawn_in_dir_bytes(blob: &str, dir: &str, mode: i32) -> i32 {
+    unsafe {
+        let parts: Vec<String> = blob
+            .split('\0')
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string())
+            .collect();
+        if parts.is_empty() {
+            return -4;
+        }
+        let mut command = std::process::Command::new(&parts[0]);
+        for a in &parts[1..] {
+            command.arg(a);
+        }
+        if !dir.is_empty() {
+            command.current_dir(dir);
+        }
+        if mode & 1 != 0 {
+            command
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped());
+        } else {
+            command
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null());
+        }
+        match command.spawn() {
+            Ok(mut child) => {
+                let out = if mode & 1 != 0 { child.stdout.take() } else { None };
+                let err = if mode & 1 != 0 { child.stderr.take() } else { None };
+                sys_insert(SysHandle {
+                    kind: H_PROC,
+                    file: None,
+                    dir: None,
+                    pending: None,
+                    child: Some(child),
+                    out,
+                    err,
+                    hi: 0,
+                    closed: false,
+                })
+            }
+            Err(e) => map_io_err(&e),
+        }
     }
 }
 "#;

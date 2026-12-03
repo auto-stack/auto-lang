@@ -82,7 +82,8 @@ pub fn assemble_auto_package_stdlib_inputs(
     let uses_file = mentions("std.httpfile");
     let uses_httpclient = mentions("std.httpclient");
     let uses_http = mentions("std.http.");
-    let uses_any_http = uses_wire || uses_file || uses_httpclient || uses_http;
+    let uses_httpserver = mentions("std.httpserver");
+    let uses_any_http = uses_wire || uses_file || uses_httpclient || uses_http || uses_httpserver;
 
     let uses_any_sys = uses_any_http
         || [
@@ -93,6 +94,7 @@ pub fn assemble_auto_package_stdlib_inputs(
             "std.file",
             "std.env",
             "std.process",
+            "std.io",
             "std.time",
             "std.rand",
             "std.storage",
@@ -119,6 +121,8 @@ pub fn assemble_auto_package_stdlib_inputs(
             "std.map",
             "std.url",
             "std.digest",
+            "std.unicode",
+            "std.regex",
         ]
         .iter()
         .any(|m| mentions(m));
@@ -156,10 +160,11 @@ pub fn assemble_auto_package_stdlib_inputs(
     if uses_any_http {
         for (name, content) in ace_core::source::packages::stdlib_http_files() {
             let needed = match name.as_str() {
-                "httpwire.at" => uses_wire || uses_file || uses_http || uses_httpclient,
+                "httpwire.at" => uses_wire || uses_file || uses_http || uses_httpclient || uses_httpserver,
                 "httpfile.at" => uses_file || uses_http,
                 "httpclient.at" => uses_httpclient || uses_http,
                 "http.at" => uses_http,
+                "httpserver.at" => uses_httpserver,
                 _ => true,
             };
             if needed {
@@ -819,12 +824,14 @@ pub fn assemble_stdlib_sys_inputs(
     let uses_wire = mentions("std.httpwire");
     let uses_file = mentions("std.httpfile");
     let uses_httpclient = mentions("std.httpclient");
+    let uses_httpserver = mentions("std.httpserver");
     let uses_http = mentions("std.http.");
     for (name, content) in ace_core::source::packages::stdlib_http_files() {
         let needed = match name.as_str() {
             "httpwire.at" => uses_wire || uses_file || uses_http || uses_httpclient,
             "httpfile.at" => uses_file || uses_http,
             "httpclient.at" => uses_httpclient || uses_http,
+            "httpserver.at" => uses_httpserver,
             "http.at" => uses_http,
             _ => true,
         };

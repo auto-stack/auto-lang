@@ -12,6 +12,7 @@
 #in sys is current {
     Windows -> {
         use std.sysplat_win.pf_spawn_cps
+        use std.sysplat_win.pf_spawn_in_dir_cps
         use std.sysplat_win.pf_pipe_read
         use std.sysplat_win.pf_wait
         use std.sysplat_win.pf_release
@@ -19,11 +20,15 @@
         use std.sysplat_win.pf_chdir
         use std.sysplat_win.pf_args
         use std.sysplat_win.pf_current_dir
+        use std.sysplat_win.pf_stdin_read_some
+        use std.sysplat_win.pf_shell_prog
+        use std.sysplat_win.pf_shell_flag
         use std.sysplat_win.buf_alloc
         use std.sysplat_win.buf_free
     }
     Linux -> {
         use std.sysplat_lnx.pf_spawn_cps
+        use std.sysplat_lnx.pf_spawn_in_dir_cps
         use std.sysplat_lnx.pf_pipe_read
         use std.sysplat_lnx.pf_wait
         use std.sysplat_lnx.pf_release
@@ -31,6 +36,9 @@
         use std.sysplat_lnx.pf_chdir
         use std.sysplat_lnx.pf_args
         use std.sysplat_lnx.pf_current_dir
+        use std.sysplat_lnx.pf_stdin_read_some
+        use std.sysplat_lnx.pf_shell_prog
+        use std.sysplat_lnx.pf_shell_flag
         use std.sysplat_lnx.buf_alloc
         use std.sysplat_lnx.buf_free
     }
@@ -549,4 +557,176 @@ pub fn spawn_with_output(args_json Str) Str {
         None -> { return "" }
     }
     return "{\"exit_code\":" + from_i64(ec.to(i64)) + ",\"stdout\":\"" + json_escape(out_s) + "\",\"stderr\":\"" + json_escape(err_s) + "\"}"
+}
+
+// ---- PLAN-1195 T-03/T-05: shell_exec, shell_capture, shell_capture_in_dir, read_line ----
+
+fn build_shell_cps(cmd Str) List<int> {
+    var cps = List<int>.new()
+    let prog Str = pf_shell_prog()
+    let flag Str = pf_shell_flag()
+    let _p = append_win32_arg_cps(prog, cps)
+    cps.push(32)
+    let _f = append_win32_arg_cps(flag, cps)
+    cps.push(32)
+    let _c = append_win32_arg_cps(cmd, cps)
+    return cps
+}
+
+fn drain_pipe_timed(ph int, which int, reg int, cap int, timeout_ms int) ?List<int> {
+    var out = List<int>.new()
+    var tmo = timeout_ms
+    if (tmo <= 0) { tmo = 10000 }
+    for (true) {
+        let n = pf_pipe_read(ph, which, reg, 0, 4096, tmo)
+        if (n == 0) {
+            return Some(out.move)
+        }
+        if (n < 0) {
+            return None
+        }
+        if (out.len() + n > cap) {
+            return None
+        }
+        if (read_region_bytes(reg, 0, n, out) != 0) {
+            return None
+        }
+    }
+    return None
+}
+
+pub fn shell_exec(cmd Str, timeout_ms int) Str {
+    if (cmd.len() == 0) {
+        return "{\"exit_code\":-1,\"stdout\":\"\",\"stderr\":\"empty command\"}"
+    }
+    let cps = build_shell_cps(cmd)
+    let ph = pf_spawn_cps(cps, 1)
+    if (ph <= 0) {
+        return "{\"exit_code\":-1,\"stdout\":\"\",\"stderr\":\"spawn failed\"}"
+    }
+    let reg = buf_alloc(4096)
+    if (reg < 0) {
+        let _r = pf_release(ph)
+        return "{\"exit_code\":-1,\"stdout\":\"\",\"stderr\":\"alloc failed\"}"
+    }
+    var tmo = timeout_ms
+    if (tmo <= 0) { tmo = 30000 }
+    let out_res = drain_pipe_timed(ph, 1, reg, 65536, tmo)
+    var out_b = List<int>.new()
+    var out_ok = false
+    is out_res {
+        Some(xs) -> {
+            out_b = xs
+            out_ok = true
+        }
+        None -> {}
+    }
+    if (!out_ok) {
+        let _df = buf_free(reg)
+        let _dr = pf_release(ph)
+        return "{\"exit_code\":-11,\"stdout\":\"\",\"stderr\":\"timeout or output limit exceeded\"}"
+    }
+    let err_res = drain_pipe_timed(ph, 2, reg, 65536, tmo)
+    let _df2 = buf_free(reg)
+    var err_b = List<int>.new()
+    var err_ok = false
+    is err_res {
+        Some(xs) -> {
+            err_b = xs
+            err_ok = true
+        }
+        None -> {}
+    }
+    if (!err_ok) {
+        let _dr = pf_release(ph)
+        return "{\"exit_code\":-11,\"stdout\":\"\",\"stderr\":\"timeout or output limit exceeded\"}"
+    }
+    let ec = pf_wait(ph, tmo)
+    let _dr3 = pf_release(ph)
+    var out_s = ""
+    let out_dec = decode_utf8(out_b)
+    is out_dec {
+        Some(s) -> { out_s = s }
+        None -> {}
+    }
+    var err_s = ""
+    let err_dec = decode_utf8(err_b)
+    is err_dec {
+        Some(s) -> { err_s = s }
+        None -> {}
+    }
+    return "{\"exit_code\":" + from_i64(ec.to(i64)) + ",\"stdout\":\"" + json_escape(out_s) + "\",\"stderr\":\"" + json_escape(err_s) + "\"}"
+}
+
+pub fn shell_capture_in_dir(dir Str, cmd Str) Str {
+    if (cmd.len() == 0) { return "" }
+    let cps = build_shell_cps(cmd)
+    var ph = 0
+    if (dir.len() > 0) {
+        ph = pf_spawn_in_dir_cps(cps, dir, 1)
+    } else {
+        ph = pf_spawn_cps(cps, 1)
+    }
+    if (ph <= 0) { return "" }
+    let reg = buf_alloc(4096)
+    if (reg < 0) {
+        let _r = pf_release(ph)
+        return ""
+    }
+    let out_res = drain_pipe_timed(ph, 1, reg, 65536, 30000)
+    var out_b = List<int>.new()
+    var out_ok = false
+    is out_res {
+        Some(xs) -> {
+            out_b = xs
+            out_ok = true
+        }
+        None -> {}
+    }
+    if (!out_ok) {
+        let _df = buf_free(reg)
+        let _dr = pf_release(ph)
+        return ""
+    }
+    let err_res = drain_pipe_timed(ph, 2, reg, 65536, 30000)
+    let _df2 = buf_free(reg)
+    var err_b = List<int>.new()
+    var err_ok = false
+    is err_res {
+        Some(xs) -> {
+            err_b = xs
+            err_ok = true
+        }
+        None -> {}
+    }
+    let _ec = pf_wait(ph, 30000)
+    let _dr3 = pf_release(ph)
+    if (!err_ok) { return "" }
+    var out_s = ""
+    let out_dec = decode_utf8(out_b)
+    is out_dec {
+        Some(s) -> { out_s = s }
+        None -> {}
+    }
+    var err_s = ""
+    let err_dec = decode_utf8(err_b)
+    is err_dec {
+        Some(s) -> { err_s = s }
+        None -> {}
+    }
+    if (err_s.len() > 0) {
+        if (out_s.len() > 0) {
+            return out_s + "\n[stderr] " + err_s
+        }
+        return "[stderr] " + err_s
+    }
+    return out_s
+}
+
+pub fn shell_capture(cmd Str) Str {
+    return shell_capture_in_dir("", cmd)
+}
+
+pub fn read_line() Str {
+    return std.io.read_line()
 }

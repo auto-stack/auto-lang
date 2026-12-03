@@ -56,6 +56,8 @@ const P_7I32: &[VT] = &[VT::I32; 7];
 const P_STR: &[VT] = &[VT::Str];
 const P_2STR: &[VT] = &[VT::Str, VT::Str];
 const P_STR_2I32: &[VT] = &[VT::Str, VT::I32, VT::I32];
+const P_STR_I32_STR_2I32: &[VT] = &[VT::Str, VT::I32, VT::Str, VT::I32, VT::I32];
+const P_2STR_I32: &[VT] = &[VT::Str, VT::Str, VT::I32];
 
 pub const PLATFORM_SOURCE_OPS: &[PlatformSourceOp] = &[
     PlatformSourceOp {
@@ -748,6 +750,70 @@ pub const PLATFORM_SOURCE_OPS: &[PlatformSourceOp] = &[
         callee: "proc_chdir_bytes",
         symbol: "auto.platform.process.chdir_bytes.v1",
         params: P_STR,
+        result: VT::I32,
+        capability: CAP_PROC,
+    },
+    // ---- PLAN-1195 streaming TLS, listener close, stdin read, proc in dir ----
+    PlatformSourceOp {
+        callee: "net_tls_connect",
+        symbol: "auto.platform.net.tls_connect.v1",
+        params: P_STR_I32_STR_2I32,
+        result: VT::I32,
+        capability: CAP_NET_CONNECT,
+    },
+    PlatformSourceOp {
+        callee: "net_tls_write_region_deadline",
+        symbol: "auto.platform.net.tls_write_region_deadline.v1",
+        params: P_6I32,
+        result: VT::I32,
+        capability: CAP_NET_WRITE,
+    },
+    PlatformSourceOp {
+        callee: "net_tls_read_into_deadline",
+        symbol: "auto.platform.net.tls_read_into_deadline.v1",
+        params: P_6I32,
+        result: VT::I32,
+        capability: CAP_NET_READ,
+    },
+    PlatformSourceOp {
+        callee: "net_tls_cancel",
+        symbol: "auto.platform.net.tls_cancel.v1",
+        params: P_I32,
+        result: VT::I32,
+        capability: CAP_NET_CLOSE,
+    },
+    PlatformSourceOp {
+        callee: "net_tls_close",
+        symbol: "auto.platform.net.tls_close.v1",
+        params: P_I32,
+        result: VT::I32,
+        capability: CAP_NET_CLOSE,
+    },
+    PlatformSourceOp {
+        callee: "net_tcp_listener_close",
+        symbol: "auto.platform.net.tcp_listener_close.v1",
+        params: P_I32,
+        result: VT::I32,
+        capability: CAP_NET_LISTEN,
+    },
+    PlatformSourceOp {
+        callee: "io_stdin_read_some",
+        symbol: "auto.platform.io.stdin_read_some.v1",
+        params: P_3I32,
+        result: VT::I32,
+        capability: CAP_STDIN,
+    },
+    PlatformSourceOp {
+        callee: "proc_spawn_in_dir_w16",
+        symbol: "auto.platform.process.spawn_in_dir_w16.v1",
+        params: P_6I32,
+        result: VT::I32,
+        capability: CAP_PROC,
+    },
+    PlatformSourceOp {
+        callee: "proc_spawn_in_dir_bytes",
+        symbol: "auto.platform.process.spawn_in_dir_bytes.v1",
+        params: P_2STR_I32,
         result: VT::I32,
         capability: CAP_PROC,
     },

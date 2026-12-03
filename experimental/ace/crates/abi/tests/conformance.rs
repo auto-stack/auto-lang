@@ -85,3 +85,9 @@ mod f0_t16_mix07;
 mod operator_methods_1136;
 #[path = "cases/py_binop_1137.rs"]
 mod py_binop_1137;
+#[path = "cases/tls_sse_1195.rs"]
+mod tls_sse_1195;
+#[path = "cases/runtime_services_1195.rs"]
+mod runtime_services_1195;
+#[path = "cases/http_listen_1195.rs"]
+mod http_listen_1195;

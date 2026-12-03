@@ -46,6 +46,11 @@ pub fn HTTP_ERR_TOO_MANY_REDIRECTS() int { return -10 }
 pub fn HTTP_ERR_BAD_REDIRECT() int { return -11 }
 pub fn HTTP_ERR_BODY_LIMIT() int { return -12 }
 pub fn HTTP_ERR_UPGRADE() int { return -13 }
+pub fn HTTP_ERR_TLS_UNTRUSTED() int { return -14 }
+pub fn HTTP_ERR_TLS_HOSTNAME() int { return -15 }
+pub fn HTTP_ERR_TLS_TRUST() int { return -16 }
+pub fn HTTP_ERR_TLS_HANDSHAKE() int { return -17 }
+pub fn HTTP_ERR_CANCELLED() int { return -18 }
 
 pub fn HTTP_DEFAULT_MAX_HEAD_BYTES() int { return 32768 }
 pub fn HTTP_DEFAULT_TIMEOUT_MS() int { return 5000 }
@@ -59,6 +64,7 @@ pub type HttpRequest {
     timeout_ms int
     max_redirects int
     max_head_bytes int
+    trust Str
 }
 
 pub type HttpResponse {
@@ -89,6 +95,15 @@ pub type HttpBodyStats {
     closed bool
 }
 
+pub type HttpSseEvent {
+    ok bool
+    done bool
+    err int
+    event Str
+    data Str
+    id Str
+}
+
 // ---- Request builder & header helpers --------------------------------------
 
 pub fn http_request(method Str, url Str) HttpRequest {
@@ -100,7 +115,8 @@ pub fn http_request(method Str, url Str) HttpRequest {
         has_body: false,
         timeout_ms: HTTP_DEFAULT_TIMEOUT_MS(),
         max_redirects: 0,
-        max_head_bytes: HTTP_DEFAULT_MAX_HEAD_BYTES()
+        max_head_bytes: HTTP_DEFAULT_MAX_HEAD_BYTES(),
+        trust: ""
     }
 }
 
@@ -115,7 +131,8 @@ pub fn http_req_header(req HttpRequest, name Str, value Str) HttpRequest {
         has_body: req.has_body,
         timeout_ms: req.timeout_ms,
         max_redirects: req.max_redirects,
-        max_head_bytes: req.max_head_bytes
+        max_head_bytes: req.max_head_bytes,
+        trust: req.trust.clone()
     }
 }
 
@@ -161,7 +178,8 @@ pub fn http_req_body(req HttpRequest, data List<int>) HttpRequest {
         has_body: true,
         timeout_ms: req.timeout_ms,
         max_redirects: req.max_redirects,
-        max_head_bytes: req.max_head_bytes
+        max_head_bytes: req.max_head_bytes,
+        trust: req.trust.clone()
     }
 }
 
@@ -191,7 +209,8 @@ pub fn http_req_timeout(req HttpRequest, ms int) HttpRequest {
         has_body: req.has_body,
         timeout_ms: ms,
         max_redirects: req.max_redirects,
-        max_head_bytes: req.max_head_bytes
+        max_head_bytes: req.max_head_bytes,
+        trust: req.trust.clone()
     }
 }
 
@@ -204,7 +223,8 @@ pub fn http_req_max_redirects(req HttpRequest, limit int) HttpRequest {
         has_body: req.has_body,
         timeout_ms: req.timeout_ms,
         max_redirects: limit,
-        max_head_bytes: req.max_head_bytes
+        max_head_bytes: req.max_head_bytes,
+        trust: req.trust.clone()
     }
 }
 
@@ -217,7 +237,22 @@ pub fn http_req_max_head_bytes(req HttpRequest, limit int) HttpRequest {
         has_body: req.has_body,
         timeout_ms: req.timeout_ms,
         max_redirects: req.max_redirects,
-        max_head_bytes: limit
+        max_head_bytes: limit,
+        trust: req.trust.clone()
+    }
+}
+
+pub fn http_req_trust(req HttpRequest, trust Str) HttpRequest {
+    return HttpRequest {
+        method: req.method.clone(),
+        url: req.url.clone(),
+        headers: HttpHeaders { raw: req.headers.raw.clone() },
+        body_hex: req.body_hex.clone(),
+        has_body: req.has_body,
+        timeout_ms: req.timeout_ms,
+        max_redirects: req.max_redirects,
+        max_head_bytes: req.max_head_bytes,
+        trust: trust.clone()
     }
 }
 
@@ -361,11 +396,16 @@ fn copy_mem(dst int, dst_off int, src int, src_off int, len int) int {
     return 0
 }
 
-fn read_sock_deadline(sock int, region int, off int, len int, dlo int, dhi int) int {
+fn read_transport_deadline(sock int, tkind int, region int, off int, len int, dlo int, dhi int) int {
     var done = false
     var res = 0
     for (!done) {
-        let got = net_tcp_read_into_deadline(sock, region, off, len, dlo, dhi)
+        var got = 0
+        if (tkind == 1) {
+            got = net_tls_read_into_deadline(sock, region, off, len, dlo, dhi)
+        } else {
+            got = net_tcp_read_into_deadline(sock, region, off, len, dlo, dhi)
+        }
         if (got == -10) {
             let _s = sleep_ms(1)
         } else {
@@ -373,37 +413,43 @@ fn read_sock_deadline(sock int, region int, off int, len int, dlo int, dhi int) 
             done = true
         }
     }
-    if (res == -11) {
-        return HTTP_ERR_TIMEOUT()
-    }
-    if (res < 0) {
-        return HTTP_ERR_TRANSPORT()
-    }
+    if (res == -11) { return HTTP_ERR_TIMEOUT() }
+    if (res == -14) { return HTTP_ERR_CANCELLED() }
+    if (res == -15) { return HTTP_ERR_TRUNCATED() }
+    if (res < 0) { return HTTP_ERR_TRANSPORT() }
     return res
 }
 
-fn write_sock_all_deadline(sock int, region int, len int, dlo int, dhi int) int {
+fn write_transport_all_deadline(sock int, tkind int, region int, len int, dlo int, dhi int) int {
     var off = 0
     for (off < len) {
-        let w = net_tcp_write_region_deadline(sock, region, off, len - off, dlo, dhi)
+        var w = 0
+        if (tkind == 1) {
+            w = net_tls_write_region_deadline(sock, region, off, len - off, dlo, dhi)
+        } else {
+            w = net_tcp_write_region_deadline(sock, region, off, len - off, dlo, dhi)
+        }
         if (w == -10) {
             let _s = sleep_ms(1)
         } else {
-            if (w == -11) {
-                return HTTP_ERR_TIMEOUT()
-            }
-            if (w <= 0) {
-                return HTTP_ERR_TRANSPORT()
-            }
+            if (w == -11) { return HTTP_ERR_TIMEOUT() }
+            if (w == -14) { return HTTP_ERR_CANCELLED() }
+            if (w <= 0) { return HTTP_ERR_TRANSPORT() }
             off = off + w
         }
     }
     return 0
 }
 
+fn close_transport(sock int, tkind int) int {
+    if (sock <= 0) { return 0 }
+    if (tkind == 1) { return net_tls_close(sock) }
+    return net_tcp_close(sock)
+}
+
 // ---- Body handle lifecycle & streaming -------------------------------------
 
-fn alloc_body_handle(sock int, dlo int, dhi int, mode int, rem int, buf int, bpos int, blen int, bcap int) int {
+fn alloc_body_handle(sock int, tkind int, dlo int, dhi int, mode int, rem int, buf int, bpos int, blen int, bcap int) int {
     let h = mem_alloc(64)
     if (h < 0) { return -1 }
     let _0 = put_i32(h, 0, sock)
@@ -419,14 +465,16 @@ fn alloc_body_handle(sock int, dlo int, dhi int, mode int, rem int, buf int, bpo
     let _10 = put_i32(h, 40, 0)
     let _11 = put_i32(h, 44, 0)
     let _12 = put_i32(h, 48, 0)
-    let _13 = put_i32(h, 52, 0)
+    let _13 = put_i32(h, 52, tkind)
+    let _14 = put_i32(h, 56, 0)
     return h
 }
 
 fn release_body_transport(h int) int {
     let sock = get_i32(h, 0)
+    let tkind = get_i32(h, 52)
     if (sock > 0) {
-        let _c = net_tcp_close(sock)
+        let _c = close_transport(sock, tkind)
         let _w = put_i32(h, 0, 0)
     }
     let buf = get_i32(h, 24)
@@ -436,6 +484,23 @@ fn release_body_transport(h int) int {
     }
     let _wc = put_i32(h, 48, 1)
     return 0
+}
+
+pub fn http_body_cancel(body_handle int) int {
+    if (body_handle <= 0) { return HTTP_ERR_BAD_ARG() }
+    if (mem_logical_len(body_handle) < 64) { return HTTP_ERR_BAD_ARG() }
+    let _wc = put_i32(body_handle, 56, 1)
+    let sock = get_i32(body_handle, 0)
+    let tkind = get_i32(body_handle, 52)
+    if (sock > 0) {
+        if (tkind == 1) {
+            let _c = net_tls_cancel(sock)
+        } else {
+            let _c = net_tcp_close(sock)
+            let _w = put_i32(body_handle, 0, 0)
+        }
+    }
+    return HTTP_OK()
 }
 
 pub fn http_body_close(body_handle int) int {
@@ -468,7 +533,8 @@ fn body_fill_buf(h int) int {
     let bcap = get_i32(h, 36)
     let dlo = get_i32(h, 4)
     let dhi = get_i32(h, 8)
-    let got = read_sock_deadline(sock, buf, 0, bcap, dlo, dhi)
+    let tkind = get_i32(h, 52)
+    let got = read_transport_deadline(sock, tkind, buf, 0, bcap, dlo, dhi)
     if (got < 0) { return got }
     let _wp = put_i32(h, 28, 0)
     let _wl = put_i32(h, 32, got)
@@ -578,6 +644,10 @@ pub fn http_body_read_into(body_handle int, dst_region int, off int, max_len int
     let req_total = get_i32(body_handle, 40)
     let _wreq = put_i32(body_handle, 40, req_total + max_len)
     if (max_len == 0) { return 0 }
+    if (get_i32(body_handle, 56) != 0) {
+        let _rel = release_body_transport(body_handle)
+        return HTTP_ERR_CANCELLED()
+    }
     if (get_i32(body_handle, 48) != 0) {
         return 0
     }
@@ -610,7 +680,8 @@ pub fn http_body_read_into(body_handle int, dst_region int, off int, max_len int
             let sock = get_i32(body_handle, 0)
             let dlo = get_i32(body_handle, 4)
             let dhi = get_i32(body_handle, 8)
-            let got = read_sock_deadline(sock, dst_region, off, want, dlo, dhi)
+            let tkind = get_i32(body_handle, 52)
+            let got = read_transport_deadline(sock, tkind, dst_region, off, want, dlo, dhi)
             if (got < 0) {
                 let _rel = release_body_transport(body_handle)
                 return got
@@ -642,7 +713,8 @@ pub fn http_body_read_into(body_handle int, dst_region int, off int, max_len int
                 let sock = get_i32(body_handle, 0)
                 let dlo = get_i32(body_handle, 4)
                 let dhi = get_i32(body_handle, 8)
-                let got = read_sock_deadline(sock, dst_region, off, max_len, dlo, dhi)
+                let tkind = get_i32(body_handle, 52)
+                let got = read_transport_deadline(sock, tkind, dst_region, off, max_len, dlo, dhi)
                 if (got < 0) {
                     let _rel = release_body_transport(body_handle)
                     return got
@@ -920,6 +992,15 @@ fn strip_body_headers(headers HttpHeaders) HttpHeaders {
     return HttpHeaders { raw: out.clone() }
 }
 
+fn map_tls_connect_err(rc int) int {
+    if (rc == -99) { return HTTP_ERR_UNSUPPORTED_SCHEME() }
+    if (rc == -9) { return HTTP_ERR_TLS_UNTRUSTED() }
+    if (rc == -10) { return HTTP_ERR_TLS_HOSTNAME() }
+    if (rc == -8) { return HTTP_ERR_TLS_TRUST() }
+    if (rc == -11) { return HTTP_ERR_TIMEOUT() }
+    return HTTP_ERR_TLS_HANDSHAKE()
+}
+
 fn send_single_hop(
     method Str,
     u Url,
@@ -930,7 +1011,8 @@ fn send_single_hop(
     dhi int,
     max_head_bytes int,
     hops int,
-    final_url Str
+    final_url Str,
+    trust Str
 ) HttpResponse {
     let body = hex_to_bytes(body_hex)
     let target Str = url_request_target(u)
@@ -938,8 +1020,13 @@ fn send_single_hop(
         return err_response(HTTP_ERR_URL(), final_url, hops)
     }
     let auth Str = url_authority(u)
+    let is_tls = u.scheme == "https"
+    var tkind = 0
+    if (is_tls) { tkind = 1 }
     var port = u.port
-    if (port < 0) { port = 80 }
+    if (port < 0) {
+        if (is_tls) { port = 443 } else { port = 80 }
+    }
 
     // Build wire request head
     let wire = List<int>.new()
@@ -992,15 +1079,25 @@ fn send_single_hop(
     let _cend = push_crlf(wire)
 
     // Connect
-    let sock = net_tcp_connect(u.host.clone(), port)
-    if (sock <= 0) {
-        return err_response(HTTP_ERR_TRANSPORT(), final_url, hops)
+    var sock = 0
+    if (is_tls) {
+        var eff_trust Str = trust.clone()
+        if (eff_trust.len() == 0) { eff_trust = "system" }
+        sock = net_tls_connect(u.host.clone(), port, eff_trust, dlo, dhi)
+        if (sock <= 0) {
+            return err_response(map_tls_connect_err(sock), final_url, hops)
+        }
+    } else {
+        sock = net_tcp_connect(u.host.clone(), port)
+        if (sock <= 0) {
+            return err_response(HTTP_ERR_TRANSPORT(), final_url, hops)
+        }
     }
 
     // Write head
     let hreg = mem_alloc(wire.len() + 1)
     if (hreg < 0) {
-        let _cs = net_tcp_close(sock)
+        let _cs = close_transport(sock, tkind)
         return err_response(HTTP_ERR_TRANSPORT(), final_url, hops)
     }
     var wi = 0
@@ -1008,10 +1105,10 @@ fn send_single_hop(
         let _w = mem_write_u8(hreg, wi, wire.get(wi))
         wi = wi + 1
     }
-    let wrc = write_sock_all_deadline(sock, hreg, wire.len(), dlo, dhi)
+    let wrc = write_transport_all_deadline(sock, tkind, hreg, wire.len(), dlo, dhi)
     let _fh = mem_free(hreg)
     if (wrc != 0) {
-        let _cs = net_tcp_close(sock)
+        let _cs = close_transport(sock, tkind)
         return err_response(wrc, final_url, hops)
     }
 
@@ -1019,7 +1116,7 @@ fn send_single_hop(
     if (body.len() > 0) {
         let breg = mem_alloc(body.len())
         if (breg < 0) {
-            let _cs = net_tcp_close(sock)
+            let _cs = close_transport(sock, tkind)
             return err_response(HTTP_ERR_TRANSPORT(), final_url, hops)
         }
         var bi = 0
@@ -1027,10 +1124,10 @@ fn send_single_hop(
             let _w = mem_write_u8(breg, bi, body.get(bi))
             bi = bi + 1
         }
-        let bwrc = write_sock_all_deadline(sock, breg, body.len(), dlo, dhi)
+        let bwrc = write_transport_all_deadline(sock, tkind, breg, body.len(), dlo, dhi)
         let _fb = mem_free(breg)
         if (bwrc != 0) {
-            let _cs = net_tcp_close(sock)
+            let _cs = close_transport(sock, tkind)
             return err_response(bwrc, final_url, hops)
         }
     }
@@ -1040,7 +1137,7 @@ fn send_single_hop(
     if (cap <= 0) { cap = HTTP_DEFAULT_MAX_HEAD_BYTES() }
     let win = mem_alloc(cap)
     if (win < 0) {
-        let _cs = net_tcp_close(sock)
+        let _cs = close_transport(sock, tkind)
         return err_response(HTTP_ERR_TRANSPORT(), final_url, hops)
     }
     var have = 0
@@ -1056,12 +1153,12 @@ fn send_single_hop(
             let wh = parse_response_head(win, have, is_head_req)
             if (!wh.ok) {
                 let _fw = mem_free(win)
-                let _cs = net_tcp_close(sock)
+                let _cs = close_transport(sock, tkind)
                 return err_response(map_wire_err(wh.err), final_url, hops)
             }
             if (wh.status == 101) {
                 let _fw = mem_free(win)
-                let _cs = net_tcp_close(sock)
+                let _cs = close_transport(sock, tkind)
                 return err_response(HTTP_ERR_UPGRADE(), final_url, hops)
             }
             if (wh.status >= 100 && wh.status <= 199) {
@@ -1080,20 +1177,20 @@ fn send_single_hop(
         } else {
             if (have >= cap) {
                 let _fw = mem_free(win)
-                let _cs = net_tcp_close(sock)
+                let _cs = close_transport(sock, tkind)
                 return err_response(HTTP_ERR_PROTOCOL(), final_url, hops)
             }
             var ask = cap - have
             if (ask > 4096) { ask = 4096 }
-            let got = read_sock_deadline(sock, win, have, ask, dlo, dhi)
+            let got = read_transport_deadline(sock, tkind, win, have, ask, dlo, dhi)
             if (got < 0) {
                 let _fw = mem_free(win)
-                let _cs = net_tcp_close(sock)
+                let _cs = close_transport(sock, tkind)
                 return err_response(got, final_url, hops)
             }
             if (got == 0) {
                 let _fw = mem_free(win)
-                let _cs = net_tcp_close(sock)
+                let _cs = close_transport(sock, tkind)
                 return err_response(HTTP_ERR_PROTOCOL(), final_url, hops)
             }
             have = have + got
@@ -1103,8 +1200,8 @@ fn send_single_hop(
     if (parsed.framing_mode == 0) {
         // No body: close socket and window immediately
         let _fw = mem_free(win)
-        let _cs = net_tcp_close(sock)
-        let bh0 = alloc_body_handle(0, dlo, dhi, 0, 0, 0, 0, 0, 0)
+        let _cs = close_transport(sock, tkind)
+        let bh0 = alloc_body_handle(0, tkind, dlo, dhi, 0, 0, 0, 0, 0, 0)
         if (bh0 < 0) {
             return err_response(HTTP_ERR_TRANSPORT(), final_url, hops)
         }
@@ -1126,16 +1223,16 @@ fn send_single_hop(
     let sbuf = mem_alloc(bcap)
     if (sbuf < 0) {
         let _fw = mem_free(win)
-        let _cs = net_tcp_close(sock)
+        let _cs = close_transport(sock, tkind)
         return err_response(HTTP_ERR_TRANSPORT(), final_url, hops)
     }
     let _cp = copy_mem(sbuf, 0, win, parsed.head_end, tail_len)
     let _fw = mem_free(win)
 
-    let bh = alloc_body_handle(sock, dlo, dhi, parsed.framing_mode, parsed.content_length, sbuf, 0, tail_len, bcap)
+    let bh = alloc_body_handle(sock, tkind, dlo, dhi, parsed.framing_mode, parsed.content_length, sbuf, 0, tail_len, bcap)
     if (bh < 0) {
         let _fs = mem_free(sbuf)
-        let _cs = net_tcp_close(sock)
+        let _cs = close_transport(sock, tkind)
         return err_response(HTTP_ERR_TRANSPORT(), final_url, hops)
     }
     return HttpResponse {
@@ -1165,10 +1262,7 @@ pub fn http_send(req HttpRequest) HttpResponse {
     if (!cur_url.ok || !cur_url.has_authority || cur_url.host.len() == 0) {
         return err_response(HTTP_ERR_URL(), req.url, 0)
     }
-    if (cur_url.scheme == "https") {
-        return err_response(HTTP_ERR_UNSUPPORTED_SCHEME(), req.url, 0)
-    }
-    if (cur_url.scheme != "http") {
+    if (cur_url.scheme != "http" && cur_url.scheme != "https") {
         return err_response(HTTP_ERR_UNSUPPORTED_SCHEME(), req.url, 0)
     }
 
@@ -1196,7 +1290,8 @@ pub fn http_send(req HttpRequest) HttpResponse {
             dhi,
             req.max_head_bytes,
             hops,
-            cur_url_str.clone()
+            cur_url_str.clone(),
+            req.trust.clone()
         )
         if (!resp.ok) { return resp }
 
@@ -1269,4 +1364,182 @@ pub fn http_get_bytes(url Str, timeout_ms int, max_bytes int) HttpBodyBytes {
         return HttpBodyBytes { ok: false, err: resp.err, bytes: List<int>.new() }
     }
     return http_body_read_all(resp.body_handle, max_bytes)
+}
+
+// ---- SSE streaming reader (PLAN-1195 T-02) ---------------------------------
+
+fn sse_err(code int) HttpSseEvent {
+    return HttpSseEvent { ok: false, done: false, err: code, event: "", data: "", id: "" }
+}
+
+fn sse_decode_line(bytes List<int>) Str {
+    if (bytes.len() == 0) { return "" }
+    let dec = decode_utf8(bytes)
+    is dec {
+        Some(s) -> { return s }
+        None -> {}
+    }
+    return ""
+}
+
+pub fn http_sse_next(body_handle int) HttpSseEvent {
+    if (body_handle <= 0 || mem_logical_len(body_handle) < 64) {
+        return sse_err(HTTP_ERR_BAD_ARG())
+    }
+    let reg = mem_alloc(1)
+    if (reg < 0) {
+        return sse_err(HTTP_ERR_TRANSPORT())
+    }
+    var cur_event Str = ""
+    var cur_data Str = ""
+    var cur_id Str = ""
+    var has_field = false
+    var has_data = false
+    var line = List<int>.new()
+    for (true) {
+        let n = http_body_read_into(body_handle, reg, 0, 1)
+        if (n < 0) {
+            let _f = mem_free(reg)
+            return sse_err(n)
+        }
+        if (n == 0) {
+            let _f = mem_free(reg)
+            if (line.len() > 0 || has_field) {
+                return sse_err(HTTP_ERR_TRUNCATED())
+            }
+            return HttpSseEvent { ok: true, done: true, err: HTTP_OK(), event: "", data: "", id: "" }
+        }
+        let b = mem_read_u8(reg, 0)
+        if (b == 10) {
+            // Strip optional trailing '\r'
+            if (line.len() > 0 && line.get(line.len() - 1) == 13) {
+                let _pop = line.remove(line.len() - 1)
+            }
+            if (line.len() == 0) {
+                if (has_field) {
+                    let _f = mem_free(reg)
+                    return HttpSseEvent {
+                        ok: true,
+                        done: false,
+                        err: HTTP_OK(),
+                        event: cur_event,
+                        data: cur_data,
+                        id: cur_id
+                    }
+                }
+            } else {
+                if (line.get(0) != 58) {
+                    var colon = -1
+                    var ci = 0
+                    for (ci < line.len()) {
+                        if (line.get(ci) == 58) {
+                            colon = ci
+                            break
+                        }
+                        ci = ci + 1
+                    }
+                    var fname_bytes = List<int>.new()
+                    var fval_bytes = List<int>.new()
+                    if (colon < 0) {
+                        var ki = 0
+                        for (ki < line.len()) {
+                            fname_bytes.push(line.get(ki))
+                            ki = ki + 1
+                        }
+                    } else {
+                        var ki = 0
+                        for (ki < colon) {
+                            fname_bytes.push(line.get(ki))
+                            ki = ki + 1
+                        }
+                        var vi = colon + 1
+                        if (vi < line.len() && line.get(vi) == 32) {
+                            vi = vi + 1
+                        }
+                        for (vi < line.len()) {
+                            fval_bytes.push(line.get(vi))
+                            vi = vi + 1
+                        }
+                    }
+                    let fname Str = sse_decode_line(fname_bytes)
+                    let fval Str = sse_decode_line(fval_bytes)
+                    if (fname == "event") {
+                        cur_event = fval
+                        has_field = true
+                    } else {
+                        if (fname == "data") {
+                            if (has_data) {
+                                let nl Str = "\n"
+                                cur_data = cur_data + nl + fval
+                            } else {
+                                cur_data = fval
+                                has_data = true
+                            }
+                            has_field = true
+                        } else {
+                            if (fname == "id") {
+                                cur_id = fval
+                                has_field = true
+                            }
+                        }
+                    }
+                }
+                line = List<int>.new()
+            }
+        } else {
+            line.push(b)
+        }
+    }
+    let _f = mem_free(reg)
+    return sse_err(HTTP_ERR_PROTOCOL())
+}
+
+// ---- Legacy Coder auth helpers (PLAN-1195 T-02) ----------------------------
+
+pub type HttpSyncResponse {
+    ok bool
+    err int
+    status int
+    body Str
+}
+
+pub fn http_post_with_key(url Str, body Str, api_key Str, trust Str) HttpSyncResponse {
+    var req = http_request("POST", url)
+    req = http_req_header(req, "content-type", "application/json")
+    req = http_req_header(req, "x-api-key", api_key)
+    req = http_req_header(req, "anthropic-version", "2023-06-01")
+    req = http_req_body_text(req, body)
+    if (trust.len() > 0) {
+        req = http_req_trust(req, trust)
+    }
+    let resp = http_send(req)
+    if (!resp.ok) {
+        return HttpSyncResponse { ok: false, err: resp.err, status: 0, body: "" }
+    }
+    let out = http_body_read_text(resp.body_handle, 1048576)
+    let _c = http_body_close(resp.body_handle)
+    if (!out.ok) {
+        return HttpSyncResponse { ok: false, err: out.err, status: resp.status, body: "" }
+    }
+    return HttpSyncResponse { ok: true, err: HTTP_OK(), status: resp.status, body: out.text }
+}
+
+pub fn http_post_bearer(url Str, body Str, token Str, trust Str) HttpSyncResponse {
+    var req = http_request("POST", url)
+    req = http_req_header(req, "content-type", "application/json")
+    req = http_req_header(req, "authorization", "Bearer " + token)
+    req = http_req_body_text(req, body)
+    if (trust.len() > 0) {
+        req = http_req_trust(req, trust)
+    }
+    let resp = http_send(req)
+    if (!resp.ok) {
+        return HttpSyncResponse { ok: false, err: resp.err, status: 0, body: "" }
+    }
+    let out = http_body_read_text(resp.body_handle, 1048576)
+    let _c = http_body_close(resp.body_handle)
+    if (!out.ok) {
+        return HttpSyncResponse { ok: false, err: out.err, status: resp.status, body: "" }
+    }
+    return HttpSyncResponse { ok: true, err: HTTP_OK(), status: resp.status, body: out.text }
 }

@@ -135,6 +135,13 @@ pub fn pf_stdin() int {
     return io_stdin()
 }
 
+pub fn pf_stdin_read_some(region int, off int, len int) int {
+    return io_stdin_read_some(region, off, len)
+}
+
+pub fn pf_shell_prog() Str { return "/bin/sh" }
+pub fn pf_shell_flag() Str { return "-c" }
+
 pub fn pf_attrs(path Str) int {
     return path_attrs_bytes(path)
 }
@@ -240,6 +247,10 @@ pub fn pf_rand_fill(region int, off int, len int) int {
 pub fn pf_spawn_cps(cps List<int>, capture int) int {
     // Linux spawn is named-deferred to 1063; the cps form reports the
     // same named-unsupported state as the blob form.
+    return err_deferred_spawn(cps, capture)
+}
+
+pub fn pf_spawn_in_dir_cps(cps List<int>, dir Str, capture int) int {
     return err_deferred_spawn(cps, capture)
 }
 

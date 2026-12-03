@@ -619,3 +619,55 @@ pub unsafe extern "system" fn mn_pio_net_drain() -> i32 {
     let _ = null::<u8>();
     residue
 }
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_net_tls_connect(
+    _host: *const u8,
+    _host_len: i32,
+    _port: i32,
+    _trust: *const u8,
+    _trust_len: i32,
+    _dlo: i32,
+    _dhi: i32,
+) -> i32 {
+    -10
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_net_tls_write_region_deadline(
+    _sock: i32,
+    _region: i32,
+    _off: i32,
+    _len: i32,
+    _dlo: i32,
+    _dhi: i32,
+) -> i32 {
+    -10
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_net_tls_read_into_deadline(
+    _sock: i32,
+    _region: i32,
+    _off: i32,
+    _len: i32,
+    _dlo: i32,
+    _dhi: i32,
+) -> i32 {
+    -10
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_net_tls_cancel(_sock: i32) -> i32 {
+    -10
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_net_tls_close(_sock: i32) -> i32 {
+    -10
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_net_tcp_listener_close(_lid: i32) -> i32 {
+    -10
+}

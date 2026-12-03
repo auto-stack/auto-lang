@@ -1,0 +1,47 @@
+// ACE system library — io module (PLAN-1195 T-03).
+// Controlled terminal read_line over platform.io.stdin (no platform.process dependency).
+
+#in sys is current {
+    Windows -> {
+        use std.sysplat_win.pf_stdin_read_some
+        use std.sysplat_win.buf_alloc
+        use std.sysplat_win.buf_free
+    }
+    Linux -> {
+        use std.sysplat_lnx.pf_stdin_read_some
+        use std.sysplat_lnx.buf_alloc
+        use std.sysplat_lnx.buf_free
+    }
+}
+
+use std.bytes.decode_utf8
+
+pub fn read_line() Str {
+    let reg = buf_alloc(1)
+    if (reg < 0) { return "" }
+    var line = List<int>.new()
+    var count = 0
+    for (count < 65536) {
+        let n = pf_stdin_read_some(reg, 0, 1)
+        if (n <= 0) {
+            break
+        }
+        let b = mem_read_u8(reg, 0)
+        if (b == 10) {
+            if (line.len() > 0 && line.get(line.len() - 1) == 13) {
+                let _pop = line.remove(line.len() - 1)
+            }
+            break
+        }
+        line.push(b)
+        count = count + 1
+    }
+    let _df = buf_free(reg)
+    if (line.len() == 0) { return "" }
+    let dec = decode_utf8(line)
+    is dec {
+        Some(s) -> { return s }
+        None -> {}
+    }
+    return ""
+}

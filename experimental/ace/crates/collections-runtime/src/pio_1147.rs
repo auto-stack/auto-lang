@@ -760,6 +760,34 @@ pub unsafe extern "system" fn mn_pio_file_read_some_deadline(
 }
 
 #[no_mangle]
+pub unsafe extern "system" fn mn_pio_io_stdin_read_some(_region: i32, _off: i32, _len: i32) -> i32 {
+    -10
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_proc_spawn_in_dir_w16(
+    _region: i32,
+    _uoff: i32,
+    _ulen: i32,
+    _doff: i32,
+    _dlen: i32,
+    _mode: i32,
+) -> i32 {
+    -10
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_proc_spawn_in_dir_bytes(
+    _blob: *const u8,
+    _blen: i32,
+    _dir: *const u8,
+    _dlen: i32,
+    _mode: i32,
+) -> i32 {
+    -10
+}
+
+#[no_mangle]
 pub unsafe extern "system" fn mn_pio_file_write_some_deadline(
     handle: i32,
     region: i32,
