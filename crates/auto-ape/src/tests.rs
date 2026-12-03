@@ -2013,3 +2013,200 @@ fn ui_negative_controls_missing_permission_and_unsafe_or_deep_view() {
         Err(crate::Error::Budget(_))
     ));
 }
+
+#[test]
+fn language_intelligence_completions_hover_edits_and_stale_rejection() {
+    use crate::abi::TextEdit;
+    use crate::lsp::{
+        validate_intelligence_response, CompletionItem, HoverInfo, IntelligenceResponse,
+        LANG_INTELLIGENCE_POINT, MAX_COMPLETIONS,
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let src_dir = dir.path().join("src");
+    fs::create_dir_all(&src_dir).unwrap();
+    fs::write(src_dir.join("intelligence.json"), "{}").unwrap();
+    let decl = dir.path().join("plugin.at");
+    fs::write(
+        &decl,
+        r#"{
+  schema: "ape.plugin/v2"
+  id: "acme.intel"
+  version: "1.0.0"
+  host: "autoedit"
+  permissions: ["editor.read"]
+  contributes: [
+    { id: "intel", point: "language.intelligence/v1", language: "auto", suffixes: [".at"], payload: "resource", file: "intelligence.json" }
+  ]
+}
+"#,
+    )
+    .unwrap();
+    let apkg = dir.path().join("intel.apepkg");
+    crate::store::pack_apepkg(&decl, &src_dir, &apkg).unwrap();
+    let store = PackageStore::for_host(dir.path().join("store"), "autoedit").unwrap();
+    let reg = crate::ExtensionRegistry::autoedit_default();
+    let cat = store
+        .apply_with(0, Command::Install(&apkg), |pkg, _| {
+            reg.verify_package("autoedit", pkg)
+        })
+        .unwrap();
+    assert_eq!(cat.select_all_for_point(LANG_INTELLIGENCE_POINT).unwrap().len(), 1);
+
+    let text = "fn main() { // 注释\n}\n";
+    let resp = IntelligenceResponse {
+        base_revision: 5,
+        completions: vec![CompletionItem {
+            label: "println".into(),
+            kind: "function".into(),
+            detail: Some("print line".into()),
+            insert_text: "println()".into(),
+            sort_text: None,
+        }],
+        hover: Some(HoverInfo {
+            contents: "fn main()".into(),
+            start: Some(3),
+            end: Some(7),
+        }),
+        edits: vec![TextEdit {
+            start: 0,
+            end: 2,
+            new_text: "fn".into(),
+        }],
+    };
+    validate_intelligence_response(text, 5, &resp).unwrap();
+    assert!(matches!(
+        validate_intelligence_response(text, 6, &resp),
+        Err(crate::Error::Conflict(_))
+    ));
+
+    let mut too_many = resp.clone();
+    too_many.completions = vec![resp.completions[0].clone(); MAX_COMPLETIONS + 1];
+    assert!(matches!(
+        validate_intelligence_response(text, 5, &too_many),
+        Err(crate::Error::Budget(_))
+    ));
+
+    let bad_utf8 = IntelligenceResponse {
+        base_revision: 5,
+        completions: vec![],
+        hover: Some(HoverInfo {
+            contents: "x".into(),
+            start: Some(text.find("注释").unwrap() + 1),
+            end: Some(text.len()),
+        }),
+        edits: vec![],
+    };
+    assert!(matches!(
+        validate_intelligence_response(text, 5, &bad_utf8),
+        Err(crate::Error::Result)
+    ));
+}
+
+#[test]
+fn managed_lsp_stdio_jsonrpc_lifecycle_sha256_and_permission_controls() {
+    use crate::lsp::{
+        encode_lsp_frame, read_lsp_frame_bounded, validate_lsp_server_spec, LspServerSpec,
+        ManagedLspProcess, CAP_PROCESS_LSP, MAX_LSP_FRAME_BYTES,
+    };
+    use std::io::Cursor;
+
+    let dir = tempfile::tempdir().unwrap();
+    let script_path = dir.path().join("mock_lsp.py");
+    fs::write(
+        &script_path,
+        r#"import sys, json
+while True:
+    headers = {}
+    while True:
+        line = sys.stdin.buffer.readline()
+        if not line:
+            sys.exit(0)
+        s = line.decode('utf-8').strip()
+        if not s:
+            break
+        k, v = s.split(':', 1)
+        headers[k.lower()] = v.strip()
+    n = int(headers.get('content-length', '0'))
+    body = sys.stdin.buffer.read(n)
+    req = json.loads(body)
+    if 'id' in req:
+        resp = {'jsonrpc': '2.0', 'id': req['id'], 'result': {'method': req.get('method'), 'items': [{'label': 'auto_ok'}]}}
+        raw = json.dumps(resp).encode('utf-8')
+        sys.stdout.buffer.write(f'Content-Length: {len(raw)}\r\n\r\n'.encode('utf-8') + raw)
+        sys.stdout.buffer.flush()
+"#,
+    )
+    .unwrap();
+
+    let spec = LspServerSpec {
+        id: "acme.mock_lsp".into(),
+        language: "auto".into(),
+        command: "python".into(),
+        args: vec![
+            "-u".into(),
+            script_path.to_string_lossy().into_owned(),
+        ],
+        binary_sha256: None,
+        initialization_options: None,
+    };
+
+    // Missing process.lsp rejected
+    let no_lsp: std::collections::BTreeSet<String> =
+        ["editor.read".to_string()].into_iter().collect();
+    assert!(matches!(
+        validate_lsp_server_spec(&spec, Some(&no_lsp), Some(&["python"])),
+        Err(crate::Error::Permission(_))
+    ));
+
+    // Shell injection & allowlist negative controls
+    let mut bad_cmd = spec.clone();
+    bad_cmd.command = "python;whoami".into();
+    assert!(matches!(
+        validate_lsp_server_spec(&bad_cmd, None, None),
+        Err(crate::Error::Permission(_))
+    ));
+    let mut not_allowed = spec.clone();
+    not_allowed.command = "rust-analyzer".into();
+    assert!(matches!(
+        validate_lsp_server_spec(&not_allowed, None, Some(&["python"])),
+        Err(crate::Error::Permission(_))
+    ));
+
+    // Oversized frame rejected
+    let oversized = format!("Content-Length: {}\r\n\r\n", MAX_LSP_FRAME_BYTES + 1);
+    let mut cur = Cursor::new(oversized.as_bytes());
+    assert!(matches!(
+        read_lsp_frame_bounded(&mut cur),
+        Err(crate::Error::Budget(_))
+    ));
+    let framed = encode_lsp_frame(br#"{"jsonrpc":"2.0"}"#).unwrap();
+    let mut cur_ok = Cursor::new(framed);
+    assert_eq!(read_lsp_frame_bounded(&mut cur_ok).unwrap(), br#"{"jsonrpc":"2.0"}"#);
+
+    // Real child process stdio JSON-RPC lifecycle + SHA-256 mismatch check
+    let perms: std::collections::BTreeSet<String> = [CAP_PROCESS_LSP.to_string()].into_iter().collect();
+    let mut bad_sha = spec.clone();
+    bad_sha.binary_sha256 = Some("0".repeat(64));
+    let fake_bin = dir.path().join("fake.exe");
+    fs::write(&fake_bin, b"not-matching").unwrap();
+    assert!(matches!(
+        ManagedLspProcess::spawn(&bad_sha, &perms, Some(&["python"]), Some(&fake_bin), dir.path()),
+        Err(crate::Error::Integrity)
+    ));
+
+    let mut proc = ManagedLspProcess::spawn(&spec, &perms, Some(&["python"]), None, dir.path()).unwrap();
+    assert!(proc.is_alive());
+    let init = proc
+        .request("initialize", serde_json::json!({"rootUri": "file:///ws"}))
+        .unwrap();
+    assert_eq!(init["result"]["method"], "initialize");
+    proc.notify("textDocument/didOpen", serde_json::json!({"uri": "file:///ws/a.at"}))
+        .unwrap();
+    let comp = proc
+        .request("textDocument/completion", serde_json::json!({}))
+        .unwrap();
+    assert_eq!(comp["result"]["items"][0]["label"], "auto_ok");
+    proc.stop();
+    assert!(!proc.is_alive());
+}

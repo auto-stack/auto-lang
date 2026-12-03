@@ -4,11 +4,18 @@ pub mod av;
 #[cfg(feature = "av")]
 pub mod resident;
 pub mod abi;
+pub mod lsp;
 pub mod pkg;
 pub mod remote;
 pub mod store;
 pub mod trust;
 pub mod ui;
+pub use lsp::{
+    encode_lsp_frame, read_lsp_frame_bounded, validate_intelligence_response,
+    validate_lsp_server_spec, verify_binary_sha256, CompletionItem, HoverInfo,
+    IntelligenceResponse, LspServerSpec, ManagedLspProcess, CAP_PROCESS_LSP,
+    LANG_INTELLIGENCE_POINT, LANG_LSP_POINT, MAX_COMPLETIONS, MAX_LSP_FRAME_BYTES,
+};
 pub use ui::{
     derive_settings_form, validate_and_persist_setting, validate_panel_descriptor,
     validate_setting_value, validate_status_item, validate_ui_node, PanelDescriptor,
@@ -474,6 +481,7 @@ impl ExtensionRegistry {
             UI_PANEL_POINT,
             UI_STATUS_POINT,
             UI_SETTINGS_POINT,
+            LANG_INTELLIGENCE_POINT,
         ] {
             let _ = reg.register(ExtensionPointDescriptor {
                 id: point.into(),
@@ -481,6 +489,11 @@ impl ExtensionRegistry {
                 allowed_payloads: vec![Payload::Resource, Payload::Source, Payload::Abc],
             });
         }
+        let _ = reg.register(ExtensionPointDescriptor {
+            id: LANG_LSP_POINT.into(),
+            host_id: "autoedit".into(),
+            allowed_payloads: vec![Payload::Resource],
+        });
         reg
     }
 

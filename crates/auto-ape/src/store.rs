@@ -40,6 +40,8 @@ impl Payload {
             (Self::Resource, crate::ui::UI_PANEL_POINT) => "panel.json",
             (Self::Resource, crate::ui::UI_STATUS_POINT) => "status.json",
             (Self::Resource, crate::ui::UI_SETTINGS_POINT) => "settings_ui.json",
+            (Self::Resource, crate::lsp::LANG_INTELLIGENCE_POINT) => "intelligence.json",
+            (Self::Resource, crate::lsp::LANG_LSP_POINT) => "lsp.json",
             (Self::Resource, _) => "syntax.json",
             (Self::Source, _) => "highlight.at",
             (Self::Abc, _) => "highlight.abc",
@@ -1186,7 +1188,7 @@ fn admit_candidate_for_point(point: &str, payload: Payload, bytes: &[u8]) -> Res
             Payload::TreesitterQuery => Err(Error::Compatibility(point.to_string())),
         };
     }
-    if point == crate::ui::UI_SETTINGS_POINT {
+    if point == crate::ui::UI_SETTINGS_POINT || point == crate::lsp::LANG_INTELLIGENCE_POINT {
         return match payload {
             Payload::Resource => {
                 serde_json::from_slice::<serde_json::Value>(bytes)
@@ -1195,6 +1197,18 @@ fn admit_candidate_for_point(point: &str, payload: Payload, bytes: &[u8]) -> Res
             }
             Payload::Source | Payload::Abc => Ok(()),
             Payload::TreesitterQuery => Err(Error::Compatibility(point.to_string())),
+        };
+    }
+    if point == crate::lsp::LANG_LSP_POINT {
+        return match payload {
+            Payload::Resource => {
+                let spec: crate::lsp::LspServerSpec =
+                    serde_json::from_slice(bytes).map_err(|err| Error::Resource(err.to_string()))?;
+                crate::lsp::validate_lsp_server_spec(&spec, None, None)
+            }
+            Payload::Source | Payload::Abc | Payload::TreesitterQuery => {
+                Err(Error::Compatibility(point.to_string()))
+            }
         };
     }
     match payload {

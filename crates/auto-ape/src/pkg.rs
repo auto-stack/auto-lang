@@ -60,6 +60,8 @@ impl Contribution {
                 | crate::ui::UI_PANEL_POINT
                 | crate::ui::UI_STATUS_POINT
                 | crate::ui::UI_SETTINGS_POINT
+                | crate::lsp::LANG_INTELLIGENCE_POINT
+                | crate::lsp::LANG_LSP_POINT
         ) {
             return Err(Error::Compatibility(self.point.clone()));
         }
