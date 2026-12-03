@@ -1,4 +1,7 @@
-use auto_ape::{store::pack, Command, PackageStore};
+use auto_ape::{
+    store::{pack, sign_package_dir},
+    Command, KeyPairFile, PackageStore,
+};
 use std::io::Error;
 use std::path::Path;
 
@@ -18,6 +21,74 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         other => (None, other),
     };
     match args {
+        [action, key_path] if action == "keygen" => {
+            let pair = KeyPairFile::generate("k1")?;
+            pair.save(Path::new(key_path))?;
+            println!("{}", pair.public_key_hex);
+        }
+        [action, key_path, key_id] if action == "keygen" => {
+            let pair = KeyPairFile::generate(key_id.to_str().ok_or(usage())?)?;
+            pair.save(Path::new(key_path))?;
+            println!("{}", pair.public_key_hex);
+        }
+        [action, key_path, publisher, pkg_dir] if action == "sign" => {
+            let pair = KeyPairFile::load(Path::new(key_path))?;
+            sign_package_dir(
+                &pair,
+                publisher.to_str().ok_or(usage())?,
+                Path::new(pkg_dir),
+            )?;
+        }
+        [action, root, publisher, key_id, pubkey_hex] if action == "trust-add" => {
+            let store = open_store(host.as_deref(), Path::new(root))?;
+            let pub_id = publisher.to_str().ok_or(usage())?;
+            let kid = key_id.to_str().ok_or(usage())?;
+            let pk = pubkey_hex.to_str().ok_or(usage())?;
+            let (trust, _) = store.update_trust(|cfg| cfg.add_publisher_key(pub_id, kid, pk))?;
+            println!("{}", trust.policy_version);
+        }
+        [action, root] if action == "trust-status" => {
+            let store = open_store(host.as_deref(), Path::new(root))?;
+            println!("{}", serde_json::to_string_pretty(&store.trust_config()?)?);
+        }
+        [action, root, flag] if action == "require-signed" => {
+            let store = open_store(host.as_deref(), Path::new(root))?;
+            let val: bool = flag.to_str().ok_or(usage())?.parse()?;
+            let (trust, _) = store.update_trust(|cfg| {
+                cfg.require_signed = val;
+                Ok(())
+            })?;
+            println!("{}", trust.policy_version);
+        }
+        [action, root, publisher] if action == "revoke-publisher" => {
+            let store = open_store(host.as_deref(), Path::new(root))?;
+            let pub_id = publisher.to_str().ok_or(usage())?;
+            let (_, catalog) = store.update_trust(|cfg| {
+                cfg.revoke_publisher(pub_id);
+                Ok(())
+            })?;
+            println!("{}", catalog.revision());
+        }
+        [action, root, publisher, key_id] if action == "revoke-key" => {
+            let store = open_store(host.as_deref(), Path::new(root))?;
+            let pub_id = publisher.to_str().ok_or(usage())?;
+            let kid = key_id.to_str().ok_or(usage())?;
+            let (_, catalog) = store.update_trust(|cfg| {
+                cfg.revoke_key(pub_id, kid);
+                Ok(())
+            })?;
+            println!("{}", catalog.revision());
+        }
+        [action, root, id, version] if action == "revoke-version" => {
+            let store = open_store(host.as_deref(), Path::new(root))?;
+            let pkg_id = id.to_str().ok_or(usage())?;
+            let ver = version.to_str().ok_or(usage())?;
+            let (_, catalog) = store.update_trust(|cfg| {
+                cfg.revoke_package(pkg_id, ver);
+                Ok(())
+            })?;
+            println!("{}", catalog.revision());
+        }
         [action, declaration, payload, output] if action == "pack" => {
             pack(
                 Path::new(declaration),
@@ -45,6 +116,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let command = match action.to_str() {
                 Some("install") => Command::Install(Path::new(input)),
                 Some("update") => Command::Update(Path::new(input)),
+                Some("approve-update") => Command::ApproveUpdate(input.to_str().ok_or(usage())?),
                 Some("rollback") => Command::Rollback(input.to_str().ok_or(usage())?),
                 Some("uninstall") => Command::Uninstall(input.to_str().ok_or(usage())?),
                 Some("authorize") => Command::Authorize(input.to_str().ok_or(usage())?),

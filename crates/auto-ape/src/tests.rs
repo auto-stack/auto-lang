@@ -498,3 +498,265 @@ fn extension_registry_outline_validation_and_host_isolation() {
     let ae_reopened = PackageStore::for_host(&shared_root, "autoedit").unwrap().catalog().unwrap();
     assert_eq!(ae_reopened.select_for_point(OUTLINE_POINT, ".md").unwrap().unwrap().0.version(), "1.0.0");
 }
+
+#[cfg(feature = "av")]
+fn compile_sample_abc(category_code: i32) -> Vec<u8> {
+    let src = format!(
+        r#"fn main(q str) []int {{
+    if q == "é = true\n" {{
+        return [5, 9, {category_code}]
+    }}
+    if q == "spin\n" {{
+        return [0, burn(10000), 2]
+    }}
+    return List<int>.new()
+}}
+
+fn burn(n int) int {{
+    if n == 0 {{
+        return 1
+    }}
+    return burn(n - 1)
+}}
+"#
+    );
+    crate::av::compile_abc(src.as_bytes()).unwrap()
+}
+
+#[cfg(feature = "av")]
+#[test]
+fn publisher_signing_verification_and_tamper_rejection() {
+    let dir = tempfile::tempdir().unwrap();
+    let trusted = crate::KeyPairFile::generate("k1").unwrap();
+    let rogue = crate::KeyPairFile::generate("k-rogue").unwrap();
+
+    let abc = compile_sample_abc(2);
+    let abc_path = dir.path().join("hl.abc");
+    fs::write(&abc_path, &abc).unwrap();
+
+    let pack_signed = |name: &str, perms: &str, key: Option<(&crate::KeyPairFile, &str)>| {
+        let decl = dir.path().join(format!("{name}.at"));
+        fs::write(
+            &decl,
+            format!(
+                "{{\n  schema: \"ape.plugin/v1\"\n  id: \"third.toml\"\n  version: \"1.0.0\"\n  point: \"editor.syntax/v1\"\n  language: \"toml\"\n  suffix: \".toml\"\n  payload: \"abc\"\n  permissions: {perms}\n}}\n"
+            ),
+        )
+        .unwrap();
+        let pkg = dir.path().join(format!("{name}-pkg"));
+        crate::store::pack(&decl, &abc_path, &pkg).unwrap();
+        if let Some((k, pub_id)) = key {
+            crate::store::sign_package_dir(k, pub_id, &pkg).unwrap();
+        }
+        pkg
+    };
+
+    let valid_pkg = pack_signed("valid", "[\"code.abc\"]", Some((&trusted, "acme.dev")));
+    let wrong_key = pack_signed("wrong_key", "[\"code.abc\"]", Some((&rogue, "acme.dev")));
+    let unknown_pub = pack_signed("unknown_pub", "[\"code.abc\"]", Some((&rogue, "rogue.dev")));
+    let unsigned = pack_signed("unsigned", "[\"code.abc\"]", None);
+    let no_perm = pack_signed("no_perm", "[]", Some((&trusted, "acme.dev")));
+
+    // Tamper ABC bytes after signing.
+    let tampered = dir.path().join("tampered-pkg");
+    crate::store::pack(
+        &dir.path().join("valid.at"),
+        &abc_path,
+        &tampered,
+    )
+    .unwrap();
+    crate::store::sign_package_dir(&trusted, "acme.dev", &tampered).unwrap();
+    let mut bad_abc = abc.clone();
+    bad_abc[0] ^= 0xff;
+    fs::write(tampered.join("highlight.abc"), &bad_abc).unwrap();
+
+    // Manifest field replay: mutate suffix in signed plugin.atom without re-signing.
+    let replayed = dir.path().join("replayed-pkg");
+    crate::store::pack(
+        &dir.path().join("valid.at"),
+        &abc_path,
+        &replayed,
+    )
+    .unwrap();
+    crate::store::sign_package_dir(&trusted, "acme.dev", &replayed).unwrap();
+    let atom_text = fs::read_to_string(replayed.join("plugin.atom")).unwrap();
+    fs::write(
+        replayed.join("plugin.atom"),
+        atom_text.replace("\".toml\"", "\".json\""),
+    )
+    .unwrap();
+
+    // Third-party signed source package rejected.
+    let src_decl = dir.path().join("src_pkg.at");
+    fs::write(
+        &src_decl,
+        "{\n  schema: \"ape.plugin/v1\"\n  id: \"third.src\"\n  version: \"1.0.0\"\n  point: \"editor.syntax/v1\"\n  language: \"toml\"\n  suffix: \".toml\"\n  payload: \"source\"\n  permissions: [\"code.abc\"]\n}\n",
+    )
+    .unwrap();
+    let src_file = dir.path().join("hl.at");
+    fs::write(&src_file, "fn main(q str) []int { return List<int>.new() }\n").unwrap();
+    let src_pkg = dir.path().join("src-pkg");
+    crate::store::pack(&src_decl, &src_file, &src_pkg).unwrap();
+    crate::store::sign_package_dir(&trusted, "acme.dev", &src_pkg).unwrap();
+
+    let store = PackageStore::new(dir.path().join("store"));
+    store
+        .update_trust(|cfg| {
+            cfg.require_signed = true;
+            cfg.add_publisher_key("acme.dev", "k1", &trusted.public_key_hex)
+        })
+        .unwrap();
+
+    assert!(matches!(
+        store.apply(0, Command::Install(&wrong_key)),
+        Err(crate::Error::Trust(_))
+    ));
+    assert!(matches!(
+        store.apply(0, Command::Install(&unknown_pub)),
+        Err(crate::Error::Trust(_))
+    ));
+    assert!(matches!(
+        store.apply(0, Command::Install(&unsigned)),
+        Err(crate::Error::Trust(_))
+    ));
+    assert!(matches!(
+        store.apply(0, Command::Install(&no_perm)),
+        Err(crate::Error::Permission(_))
+    ));
+    assert!(matches!(
+        store.apply(0, Command::Install(&tampered)),
+        Err(crate::Error::Integrity)
+    ));
+    assert!(matches!(
+        store.apply(0, Command::Install(&replayed)),
+        Err(crate::Error::Trust(_))
+    ));
+    assert!(matches!(
+        store.apply(0, Command::Install(&src_pkg)),
+        Err(crate::Error::Permission(_))
+    ));
+    assert_eq!(store.catalog().unwrap().revision(), 0);
+
+    let cat = store.apply(0, Command::Install(&valid_pkg)).unwrap();
+    assert_eq!(cat.revision(), 1);
+    let (pkg, _) = cat.select(".toml").unwrap().unwrap();
+    let provider = crate::Provider::prepare(pkg.payload(), &store.read_payload(pkg).unwrap()).unwrap();
+    let tokens = provider.highlight("é = true\n").unwrap();
+    assert_eq!(tokens, vec![crate::Token { start: 5, end: 9, category: crate::Category::Constant }]);
+}
+
+#[cfg(feature = "av")]
+#[test]
+fn permission_escalation_pending_revocation_and_rollback_enforcement() {
+    let dir = tempfile::tempdir().unwrap();
+    let key = crate::KeyPairFile::generate("k1").unwrap();
+    let abc_v1 = compile_sample_abc(2); // Constant
+    let abc_v2 = compile_sample_abc(1); // Keyword
+    let p1 = dir.path().join("v1.abc");
+    let p2 = dir.path().join("v2.abc");
+    fs::write(&p1, &abc_v1).unwrap();
+    fs::write(&p2, &abc_v2).unwrap();
+
+    let d1 = dir.path().join("d1.at");
+    let d2 = dir.path().join("d2.at");
+    fs::write(
+        &d1,
+        "{\n  schema: \"ape.plugin/v1\"\n  id: \"third.toml\"\n  version: \"1.0.0\"\n  point: \"editor.syntax/v1\"\n  language: \"toml\"\n  suffix: \".toml\"\n  payload: \"abc\"\n  permissions: [\"code.abc\"]\n}\n",
+    )
+    .unwrap();
+    fs::write(
+        &d2,
+        "{\n  schema: \"ape.plugin/v1\"\n  id: \"third.toml\"\n  version: \"2.0.0\"\n  point: \"editor.syntax/v1\"\n  language: \"toml\"\n  suffix: \".toml\"\n  payload: \"abc\"\n  permissions: [\"code.abc\", \"net.fetch\"]\n}\n",
+    )
+    .unwrap();
+    let pkg1 = dir.path().join("pkg1");
+    let pkg2 = dir.path().join("pkg2");
+    crate::store::pack(&d1, &p1, &pkg1).unwrap();
+    crate::store::pack(&d2, &p2, &pkg2).unwrap();
+    crate::store::sign_package_dir(&key, "acme.dev", &pkg1).unwrap();
+    crate::store::sign_package_dir(&key, "acme.dev", &pkg2).unwrap();
+
+    let store_root = dir.path().join("store");
+    let store = PackageStore::new(&store_root);
+    store
+        .update_trust(|cfg| {
+            cfg.require_signed = true;
+            cfg.add_publisher_key("acme.dev", "k1", &key.public_key_hex)
+        })
+        .unwrap();
+
+    let cat1 = store.apply(0, Command::Install(&pkg1)).unwrap();
+    assert_eq!(cat1.revision(), 1);
+
+    // Update with new permission "net.fetch" stages in pending; v1 remains active.
+    let cat2 = store.apply(1, Command::Update(&pkg2)).unwrap();
+    assert_eq!(cat2.revision(), 2);
+    assert_eq!(cat2.select(".toml").unwrap().unwrap().0.version(), "1.0.0");
+    assert_eq!(cat2.pending_for("third.toml").unwrap().version(), "2.0.0");
+
+    // Approve update -> promotes v2.
+    let cat3 = store.apply(2, Command::ApproveUpdate("third.toml")).unwrap();
+    assert_eq!(cat3.select(".toml").unwrap().unwrap().0.version(), "2.0.0");
+    assert!(cat3.pending_for("third.toml").is_none());
+
+    // Revoke v1 version -> rollback to v1 must be rejected.
+    let (_, cat4) = store
+        .update_trust(|cfg| {
+            cfg.revoke_package("third.toml", "1.0.0");
+            Ok(())
+        })
+        .unwrap();
+    assert!(matches!(
+        store.apply(cat4.revision(), Command::Rollback("third.toml")),
+        Err(crate::Error::Permission(_))
+    ));
+
+    // Revoke publisher -> active v2 becomes unauthorized and survives reload from disk.
+    let (_, cat5) = store
+        .update_trust(|cfg| {
+            cfg.revoke_publisher("acme.dev");
+            Ok(())
+        })
+        .unwrap();
+    assert!(matches!(
+        cat5.select(".toml"),
+        Err(crate::Error::Permission(_))
+    ));
+    let reopened = PackageStore::new(&store_root).catalog().unwrap();
+    assert!(matches!(
+        reopened.select(".toml"),
+        Err(crate::Error::Permission(_))
+    ));
+}
+
+#[cfg(feature = "av")]
+#[test]
+fn abc_cancellation_budget_and_weak_release() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+
+    let abc = compile_sample_abc(2);
+    let provider = Arc::new(crate::Provider::prepare(crate::Payload::Abc, &abc).unwrap());
+    let weak = Arc::downgrade(&provider);
+
+    // Over-budget spin hits Error::Budget.
+    assert!(matches!(
+        provider.highlight("spin\n"),
+        Err(crate::Error::Budget(_))
+    ));
+
+    // Pre-cancelled / in-flight cancelled run returns Error::Cancelled.
+    let cancel = AtomicBool::new(true);
+    assert!(matches!(
+        provider.highlight_with_cancel("é = true\n", &cancel),
+        Err(crate::Error::Cancelled)
+    ));
+    cancel.store(false, Ordering::Relaxed);
+    assert_eq!(
+        provider.highlight_with_cancel("é = true\n", &cancel).unwrap().len(),
+        1
+    );
+
+    drop(provider);
+    assert_eq!(weak.strong_count(), 0);
+}

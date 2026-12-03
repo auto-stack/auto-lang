@@ -2,7 +2,9 @@
 #[cfg(feature = "av")]
 pub mod av;
 pub mod store;
+pub mod trust;
 pub use store::{Catalog, Command, Package, PackageStore, Payload};
+pub use trust::{KeyPairFile, TrustConfig};
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -41,6 +43,10 @@ pub enum Error {
     Conflict(String),
     #[error("ape.permission: {0}")]
     Permission(String),
+    #[error("ape.trust: {0}")]
+    Trust(String),
+    #[error("ape.cancelled")]
+    Cancelled,
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -244,14 +250,29 @@ impl Provider {
     }
 
     pub fn highlight(&self, text: &str) -> Result<Vec<Token>, Error> {
+        self.highlight_with_cancel(text, &std::sync::atomic::AtomicBool::new(false))
+    }
+
+    pub fn highlight_with_cancel(
+        &self,
+        text: &str,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> Result<Vec<Token>, Error> {
+        if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err(Error::Cancelled);
+        }
         if text.len() > MAX_DOCUMENT_BYTES {
             return Err(Error::Budget("document bytes"));
         }
-        match &self.0 {
+        let result = match &self.0 {
             ProviderImpl::Resource(rules) => rules.highlight(text),
             #[cfg(feature = "av")]
-            ProviderImpl::Code(code) => code.highlight(text),
+            ProviderImpl::Code(code) => code.highlight_with_cancel(text, cancel),
+        };
+        if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err(Error::Cancelled);
         }
+        result
     }
 }
 

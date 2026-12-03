@@ -1,3 +1,4 @@
+use crate::trust::{KeyPairFile, TrustConfig};
 use crate::{
     validate_query_source, Error, OutlineProvider, OutlineRules, Provider, Rules, MAX_QUERY_BYTES,
     OUTLINE_POINT, SYNTAX_POINT,
@@ -6,7 +7,7 @@ use auto_atom::AtomParser;
 use auto_val::AtomSource;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -58,6 +59,10 @@ struct Declaration {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     host: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    publisher: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    permissions: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     parser: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     parser_abi: Option<u32>,
@@ -93,6 +98,14 @@ impl Declaration {
             if !valid_key(host) {
                 return Err(Error::Manifest("invalid host".into()));
             }
+        }
+        if let Some(publisher) = &self.publisher {
+            if !valid_key(publisher) {
+                return Err(Error::Manifest("invalid publisher".into()));
+            }
+        }
+        if self.permissions.len() > 16 || self.permissions.iter().any(|p| !valid_key(p)) {
+            return Err(Error::Manifest("invalid permissions".into()));
         }
         match self.payload {
             Payload::TreesitterQuery => {
@@ -138,6 +151,10 @@ impl Declaration {
 pub struct Package {
     declaration: Declaration,
     digest: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    key_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    signature: Option<String>,
 }
 
 impl Package {
@@ -159,6 +176,18 @@ impl Package {
     pub fn host(&self) -> Option<&str> {
         self.declaration.host.as_deref()
     }
+    pub fn publisher(&self) -> Option<&str> {
+        self.declaration.publisher.as_deref()
+    }
+    pub fn permissions(&self) -> &[String] {
+        &self.declaration.permissions
+    }
+    pub fn key_id(&self) -> Option<&str> {
+        self.key_id.as_deref()
+    }
+    pub fn signature(&self) -> Option<&str> {
+        self.signature.as_deref()
+    }
     pub fn payload(&self) -> Payload {
         self.declaration.payload
     }
@@ -170,6 +199,39 @@ impl Package {
     }
     pub fn digest(&self) -> &str {
         &self.digest
+    }
+
+    pub fn signing_preimage(&self) -> Vec<u8> {
+        let mut perms: Vec<&str> = self
+            .declaration
+            .permissions
+            .iter()
+            .map(String::as_str)
+            .collect();
+        perms.sort_unstable();
+        perms.dedup();
+        let payload_name = match self.declaration.payload {
+            Payload::Resource => "resource",
+            Payload::Source => "source",
+            Payload::Abc => "abc",
+            Payload::TreesitterQuery => "treesitter_query",
+        };
+        format!(
+            "ape.sig/v1\nschema={}\nid={}\nversion={}\npublisher={}\nkey_id={}\npoint={}\nhost={}\nlanguage={}\nsuffix={}\npayload={}\npermissions={}\ndigest={}\n",
+            self.declaration.schema,
+            self.declaration.id,
+            self.declaration.version,
+            self.declaration.publisher.as_deref().unwrap_or(""),
+            self.key_id.as_deref().unwrap_or(""),
+            self.declaration.point,
+            self.declaration.host.as_deref().unwrap_or(""),
+            self.declaration.language,
+            self.declaration.suffix,
+            payload_name,
+            perms.join(","),
+            self.digest,
+        )
+        .into_bytes()
     }
 
     fn verify(&self) -> Result<(), Error> {
@@ -192,17 +254,35 @@ struct Versions {
     generation: u64,
     #[serde(default = "default_authorized")]
     authorized: bool,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    granted_permissions: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pending: Option<Package>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct Catalog {
     revision: u64,
+    #[serde(default)]
+    policy_version: u64,
     plugins: BTreeMap<String, Versions>,
 }
 
 impl Catalog {
     pub fn revision(&self) -> u64 {
         self.revision
+    }
+
+    pub fn policy_version(&self) -> u64 {
+        self.policy_version
+    }
+
+    pub fn pending_for(&self, id: &str) -> Option<&Package> {
+        self.plugins.get(id).and_then(|record| record.pending.as_ref())
+    }
+
+    pub fn granted_permissions(&self, id: &str) -> Option<&BTreeSet<String>> {
+        self.plugins.get(id).map(|record| &record.granted_permissions)
     }
 
     pub fn is_active(&self, generation: u64) -> bool {
@@ -253,6 +333,7 @@ impl Catalog {
 pub enum Command<'a> {
     Install(&'a Path),
     Update(&'a Path),
+    ApproveUpdate(&'a str),
     Rollback(&'a str),
     Uninstall(&'a str),
     Authorize(&'a str),
@@ -335,6 +416,73 @@ impl PackageStore {
         })
     }
 
+    pub fn trust_config(&self) -> Result<TrustConfig, Error> {
+        let bytes = match read_bounded(&self.root.join("trust.json"), MAX_CATALOG) {
+            Ok(bytes) => bytes,
+            Err(Error::Io(err)) if err.kind() == io::ErrorKind::NotFound => {
+                return Ok(TrustConfig::default());
+            }
+            Err(err) => return Err(err),
+        };
+        serde_json::from_slice(&bytes).map_err(|err| Error::Trust(err.to_string()))
+    }
+
+    pub fn update_trust<F>(&self, mutate: F) -> Result<(TrustConfig, Catalog), Error>
+    where
+        F: FnOnce(&mut TrustConfig) -> Result<(), Error>,
+    {
+        fs::create_dir_all(&self.root)?;
+        let lock = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(self.root.join("catalog.lock"))?;
+        lock.lock()?;
+
+        let mut trust = self.trust_config()?;
+        mutate(&mut trust)?;
+        trust.policy_version = trust
+            .policy_version
+            .checked_add(1)
+            .ok_or(Error::Budget("policy_version"))?;
+        let trust_bytes =
+            serde_json::to_vec_pretty(&trust).map_err(|err| Error::Trust(err.to_string()))?;
+        atomic_write(&self.root.join("trust.json"), &trust_bytes)?;
+
+        let mut catalog = self.catalog()?;
+        let mut changed = false;
+        let next_gen = catalog
+            .revision
+            .checked_add(1)
+            .ok_or(Error::Budget("generations"))?;
+        for record in catalog.plugins.values_mut() {
+            if record.authorized && trust.verify_package(&record.active).is_err() {
+                record.authorized = false;
+                record.generation = next_gen;
+                changed = true;
+            }
+            if let Some(pending) = &record.pending {
+                if trust.verify_package(pending).is_err() {
+                    record.pending = None;
+                    changed = true;
+                }
+            }
+        }
+        catalog.policy_version = trust.policy_version;
+        if changed || catalog.revision > 0 || !catalog.plugins.is_empty() {
+            catalog.revision = next_gen;
+            let bytes =
+                serde_json::to_vec(&catalog).map_err(|err| Error::Manifest(err.to_string()))?;
+            if bytes.len() > MAX_CATALOG {
+                return Err(Error::Budget("catalog bytes"));
+            }
+            atomic_write(&self.root.join("catalog.json"), &bytes)?;
+            self.collect_unreferenced(&catalog);
+        }
+        Ok((trust, catalog))
+    }
+
     /// Apply a catalog mutation using an additional host-supplied admission hook.
     pub fn apply_with<F>(
         &self,
@@ -354,6 +502,7 @@ impl PackageStore {
             .open(self.root.join("catalog.lock"))?;
         lock.lock()?;
 
+        let trust = self.trust_config()?;
         let mut catalog = self.catalog()?;
         if expected != catalog.revision {
             return Err(Error::Conflict("catalog changed".into()));
@@ -363,7 +512,7 @@ impl PackageStore {
             .checked_add(1)
             .ok_or(Error::Budget("generations"))?;
         match command {
-            Command::Install(directory) | Command::Update(directory) => {
+            Command::Install(directory) => {
                 let (package, bytes) = open_distribution(directory)?;
                 if let (Some(store_host), Some(pkg_host)) = (&self.host_id, package.host()) {
                     if store_host != pkg_host {
@@ -372,27 +521,90 @@ impl PackageStore {
                         )));
                     }
                 }
-                let existing = catalog.plugins.get(package.id());
-                if matches!(command, Command::Install(_)) == existing.is_some() {
+                if catalog.plugins.contains_key(package.id()) {
                     return Err(Error::Conflict(package.id().into()));
                 }
-                if existing.is_none() && catalog.plugins.len() == MAX_PLUGINS {
+                if catalog.plugins.len() == MAX_PLUGINS {
                     return Err(Error::Budget("installed plugins"));
                 }
+                trust.verify_package(&package)?;
                 admit_candidate_for_point(package.point(), package.payload(), &bytes)?;
                 admit(&package, &bytes)?;
-                let previous = existing.map(|record| record.active.clone());
-                let authorized = existing.map_or(true, |record| record.authorized);
+                let granted_permissions: BTreeSet<String> =
+                    package.permissions().iter().cloned().collect();
                 atomic_write(&self.blob(package.digest()), &bytes)?;
                 catalog.plugins.insert(
                     package.id().into(),
                     Versions {
                         active: package,
-                        previous,
+                        previous: None,
                         generation,
-                        authorized,
+                        authorized: true,
+                        granted_permissions,
+                        pending: None,
                     },
                 );
+            }
+            Command::Update(directory) => {
+                let (package, bytes) = open_distribution(directory)?;
+                if let (Some(store_host), Some(pkg_host)) = (&self.host_id, package.host()) {
+                    if store_host != pkg_host {
+                        return Err(Error::Compatibility(format!(
+                            "package targets host {pkg_host}, not {store_host}"
+                        )));
+                    }
+                }
+                let existing = catalog
+                    .plugins
+                    .get(package.id())
+                    .ok_or_else(|| Error::Conflict(package.id().into()))?;
+                trust.verify_package(&package)?;
+                admit_candidate_for_point(package.point(), package.payload(), &bytes)?;
+                admit(&package, &bytes)?;
+                let candidate_perms: BTreeSet<String> =
+                    package.permissions().iter().cloned().collect();
+                let escalates = !candidate_perms.is_subset(&existing.granted_permissions);
+                atomic_write(&self.blob(package.digest()), &bytes)?;
+                if escalates {
+                    let record = catalog.plugins.get_mut(package.id()).unwrap();
+                    record.pending = Some(package);
+                } else {
+                    let previous = Some(existing.active.clone());
+                    let authorized = existing.authorized;
+                    let granted_permissions = existing.granted_permissions.clone();
+                    catalog.plugins.insert(
+                        package.id().into(),
+                        Versions {
+                            active: package,
+                            previous,
+                            generation,
+                            authorized,
+                            granted_permissions,
+                            pending: None,
+                        },
+                    );
+                }
+            }
+            Command::ApproveUpdate(id) => {
+                let record = catalog
+                    .plugins
+                    .get_mut(id)
+                    .ok_or_else(|| Error::Conflict(id.into()))?;
+                let pending = record
+                    .pending
+                    .take()
+                    .ok_or_else(|| Error::Conflict("no pending update".into()))?;
+                trust.verify_package(&pending)?;
+                let bytes = self.read_payload(&pending)?;
+                admit_candidate_for_point(pending.point(), pending.payload(), &bytes)?;
+                admit(&pending, &bytes)?;
+                record
+                    .granted_permissions
+                    .extend(pending.permissions().iter().cloned());
+                let old_active = std::mem::replace(&mut record.active, pending);
+                record.previous = Some(old_active);
+                record.generation = generation;
+                record.authorized = true;
             }
             Command::Rollback(id) => {
                 let record = catalog
@@ -403,6 +615,7 @@ impl PackageStore {
                     .previous
                     .as_mut()
                     .ok_or_else(|| Error::Conflict("no prior version".into()))?;
+                trust.verify_package(previous)?;
                 let bytes = self.read_payload(previous)?;
                 admit_candidate_for_point(previous.point(), previous.payload(), &bytes)?;
                 admit(previous, &bytes)?;
@@ -417,16 +630,26 @@ impl PackageStore {
                     return Ok(catalog);
                 }
             }
-            Command::Authorize(id) | Command::Revoke(id) => {
+            Command::Authorize(id) => {
                 let record = catalog
                     .plugins
                     .get_mut(id)
                     .ok_or_else(|| Error::Conflict(id.into()))?;
-                record.authorized = matches!(command, Command::Authorize(_));
+                trust.verify_package(&record.active)?;
+                record.authorized = true;
+                record.generation = generation;
+            }
+            Command::Revoke(id) => {
+                let record = catalog
+                    .plugins
+                    .get_mut(id)
+                    .ok_or_else(|| Error::Conflict(id.into()))?;
+                record.authorized = false;
                 record.generation = generation;
             }
         }
         catalog.revision = generation;
+        catalog.policy_version = trust.policy_version;
         let bytes = serde_json::to_vec(&catalog).map_err(|err| Error::Manifest(err.to_string()))?;
         if bytes.len() > MAX_CATALOG {
             return Err(Error::Budget("catalog bytes"));
@@ -457,6 +680,10 @@ impl PackageStore {
                             .previous
                             .as_ref()
                             .is_some_and(|old| old.digest() == digest)
+                        || record
+                            .pending
+                            .as_ref()
+                            .is_some_and(|pend| pend.digest() == digest)
                 })
             {
                 if let Err(error) = fs::remove_file(entry.path()) {
@@ -533,6 +760,8 @@ pub fn pack(source: &Path, payload: &Path, output: &Path) -> Result<(), Error> {
     let package = Package {
         declaration,
         digest: digest(&bytes),
+        key_id: None,
+        signature: None,
     };
     let atom = auto_val::to_value(&package).map_err(|err| Error::Manifest(err.to_string()))?;
     let auto_val::Value::Obj(atom) = atom else {
@@ -544,6 +773,32 @@ pub fn pack(source: &Path, payload: &Path, output: &Path) -> Result<(), Error> {
     atomic_write(&output.join(filename), &bytes)?;
     atomic_write(
         &output.join("plugin.atom"),
+        auto_atom::Atom::obj(*atom).to_at_source().as_bytes(),
+    )?;
+    Ok(())
+}
+
+/// Sign an already-packed distribution directory using a publisher Ed25519 key.
+pub fn sign_package_dir(
+    key: &KeyPairFile,
+    publisher: &str,
+    directory: &Path,
+) -> Result<(), Error> {
+    if !valid_key(publisher) {
+        return Err(Error::Trust("invalid publisher id".into()));
+    }
+    let (mut package, _) = open_distribution(directory)?;
+    package.declaration.publisher = Some(publisher.to_string());
+    package.key_id = Some(key.key_id.clone());
+    package.signature = Some(key.sign(&package.signing_preimage())?);
+    let atom = auto_val::to_value(&package).map_err(|err| Error::Manifest(err.to_string()))?;
+    let auto_val::Value::Obj(atom) = atom else {
+        return Err(Error::Manifest(
+            "package projection must be an object".into(),
+        ));
+    };
+    atomic_write(
+        &directory.join("plugin.atom"),
         auto_atom::Atom::obj(*atom).to_at_source().as_bytes(),
     )?;
     Ok(())
