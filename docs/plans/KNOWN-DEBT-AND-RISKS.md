@@ -5424,26 +5424,29 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 value:0`）。残留 3 条已具名转 D-1145-01～03。
 - 结论：本条（环境不可复现 + 探针不计 PASS）关闭；语义残红由新条跟踪。
 
-### D-1145-01 — A2R 语言车道不支持嵌套索引 place 写（OPEN，2026-11-29 PLAN-1145）
+### D-1145-01 — A2R 语言车道不支持嵌套索引 place 写（CLOSED，2026-12-01 PLAN-1168）
 
 - 现象：共享语料 `av.parity.1082.nested-index-place`（`m[0][1] = 20`）在 A2R 视图为 `stage=backend`/`a2x.generated-rust`：生成的 `let mut l3___agg_pl_b_2: A2xList<i32> = e25;` 里 `e25` 是 `a2x_coll_list_borrow_elem(&l2_m, 0)` 的 `&A2xList<i32>`（`E0308`）。AV 同源为 exit 42。
 - 根因：`experimental/ace/crates/core/src/source/resolve.rs` 的索引 place 前缀读走共享视图（`borrow_elem`）；嵌套写需要独占元素路径（运行期只有 `a2x_coll_list_borrow_elem`，没有 mut 版），或读改写回（clone → set → 回写父列表）。
 - owner：A2R 语言车道（PLAN-1115 承接；PLAN-1145 转出）。
 - 关闭条件：`av.parity.1082.nested-index-place` 的 A2R 行转绿（真编真跑 `value:42`），且新增一条 `m[0][1] = v` 的正确性行保持绿。
+- 关闭记录（2026-12-03 PLAN-1068 T-01 账本同步）：已由已归档 `PLAN-1168`（`bf5da88f3a` T-02/AC-02）以真实运行闭合（语言通道独占元素视图 + 嵌套写回归 `value:42`）。
 
-### D-1145-02 — 同句柄二次 `ask` 的调度单例内建在 a2r 域外（OPEN，2026-11-29 PLAN-1145）
+### D-1145-02 — 同句柄二次 `ask` 的调度单例内建在 a2r 域外（CLOSED，2026-12-01 PLAN-1168）
 
 - 现象：`av.parity.1092.singleton-task-reuses-mailbox` 以 `lowering: a2x.unsupported-expr: scheduler intrinsic \`__sched_singleton_Counter\` is outside the a2r support domain` 拒绝；单次 `ask` 的 `av.parity.1090.ask-reply` 在本轮已补 A2R 行并通过（`value:42`）。
 - 根因：任务邮箱复用/单例计数的调度内建未进入 A2R 语言车道的支持域（`sched_rt` 仅覆盖 spawn/ask/stop 的单次面）。
 - owner：调度面（PLAN-1092 语料 / PLAN-1116 工程运行时的 owner；PLAN-1145 转出）。
 - 关闭条件：该行的 A2R 行转绿，或由调度面 owner 具名裁定该形态不属于 a2r 语言域并把行移出 A2R 选择（附裁定理由）。
+- 关闭记录（2026-12-03 PLAN-1068 T-01 账本同步）：已由已归档 `PLAN-1168`（`bf5da88f3a` T-02/AC-02）以 `#[single]` 运行时注册表真实运行闭合。
 
-### D-1145-03 — A2R 闭包的 shared（var-cell 写穿）捕获仍属 closure-env unit（OPEN，2026-11-29 PLAN-1145）
+### D-1145-03 — A2R 闭包的 shared（var-cell 写穿）捕获仍属 closure-env unit（CLOSED，2026-12-01 PLAN-1168）
 
 - 现象：`av.parity.1088.filter-order-calls` 以 `lowering: a2x.unsupported-op: shared (var-cell write-through) captures await the closure-env unit (PLAN-1115 debt)` 拒绝。
 - 根因：闭包环境只实现 Copy/str-view 借用与 move 捕获；写穿捕获需要一个可共享的单元（cell）以及对应的读写序列。`filter`/`find` 的脚本体在捕获外部累加器时命中。
 - owner：A2R 语言车道（PLAN-1115 closure-env unit 的延续；PLAN-1145 转出）。
 - 关闭条件：该行的 A2R 行转绿，并补一条写穿捕获的副作用计数行（读/写各一次）保持绿。
+- 关闭记录（2026-12-03 PLAN-1068 T-01 账本同步）：已由已归档 `PLAN-1168`（`bf5da88f3a` T-02/AC-02）以 `&mut` 写穿环境与 `FnMut` 捕获真实运行闭合。
 
 ### D-1145-04 — AV 语言通道拒绝记录型 `.move`（`mir.ownership-required`），A2R 执行（OPEN，2026-11-29 PLAN-1145）
 
@@ -7661,3 +7664,11 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **影响**：017/018 用的是无绑定 `catch { }`，不受影响。AC Stateful 车道给 `Invoke` 消息槽写的是状态名（受检陷阱 1..=6 用 `typed_entry::trap_label`，宿主字用 `acmod_host::status_name`，其余 `error`），该槽当前无消费者，也不是合同行为。
 - **owner**：AGE 组件语句面负责方（PLAN-117 后继）。
 - **关闭条件**：带绑定 `catch` 进入组件语句面并有消息措辞合同（与 AV 对齐或具名差异），或明文记录"组件面只支持无绑定 catch"并修正该形态的诊断。
+
+## D-1190-03 — AC 的 `json.parse` 对象/成员动态面：条目统一 `dynamic` 描述符 + 链式索引读（OPEN，2026-12-03 PLAN-1190 W2 041 实测）
+
+- **现象**：041-auto-edit 在 AC 包面已可编译（`<inferred-object>` 类型名、`str` 局部 owned 提升、`json.object_i32/object_text`、`json.has_key` 文本操作数、`dynList[i]` 列表索引读均已接通），但原页首个业务派发回滚：`RunValidate`（`dock_validate_layout`）→ `acmod.call.status: … status -31`；随后 `RunLeft/RunApply` → `status -1019`。最小复现已独立成立：`plan-artifacts/plan-1190/probe/dock_probe{2}.at`（`SA=len` 通过；`SB=layout.nodes[0]` 在补列表索引读后通过；`RunValidate` 仍在 `dock_validate_layout` 内取字段处回滚）。
+- **根因（已定位到两层）**：① `collections-runtime/src/json.rs` 的解析器给每个对象条目写统一的 `value_type = words.dynamic`，而 `mn_coll_object_get` 只对 `Dyn` 目标放宽（`allow_dyn`），其它目标仍要逐字描述符相等；② AGE 把 `dynList[i]` 建模为「i32 键的 object 读」，运行时已补 LIST 分支，但**链式**（`obj.field[i].field`）的中间值仍以 `Dyn` 盒承载，后续取字段时描述符/键路径还缺一层归一。AV 侧同源已全通（`dyn_materialize_to` + `record_as_object` + 借文本物化）。
+- **影响**：仅 AC（原生机器码）道的 041 dock 链；AV 道 041 全流程已通过（`041-av-r13`，`errors=[]`）。不阻塞 W2 其余页与 026/027。
+- **owner**：PLAN-1068 T-04（AC 动态值面跟进；与 treeview/filetree 的 A2R 递延项同批）。
+- **关闭条件**：`probe/dock_probe.at` 的 `RunValidate/RunLeft/RunApply/RunRestore` 在 AC 全部返回非空候选；041 原页 AC 脚本（Init/ActConsole/ActAbout/ActNew）`errors=[]` 且与 AV 逐字段一致；对应回归用例进入固定组。
