@@ -70,6 +70,10 @@ pub struct AcmodEntry {
     /// State-root mode: the MIR function the exported `symbol` wraps (the
     /// wrapper opens and closes the call epoch). `None` in module mode.
     pub target: Option<String>,
+    /// PLAN-1190: when a root-mode handler takes a single `MirType::Record`
+    /// parameter, the wrapper accepts `(root, wire_ptr, wire_len)` using this
+    /// binary wire schema.
+    pub record_param: Option<crate::acmod_state::RecordParamSpec>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -263,6 +267,7 @@ pub fn build(
             payload,
             thunk: None,
             candidate: None,
+            record_param: None,
         });
     }
 
@@ -661,8 +666,18 @@ fn build_root_from_program(
                 )
             })?;
         let machine = emit::cranelift_sig_of(&module, func.sig)?;
+        let record_param = if kind == AcmodEntryKind::Handler {
+            crate::acmod_state::record_param_spec(&module, func.sig)?
+        } else {
+            None
+        };
         let mut params = vec!["i64".to_string()];
-        params.extend(machine.params.iter().map(|p| carrier_name(p.value_type)));
+        if record_param.is_some() {
+            params.push("i64".to_string());
+            params.push("i32".to_string());
+        } else {
+            params.extend(machine.params.iter().map(|p| carrier_name(p.value_type)));
+        }
         let target = symbols::function_symbol(&module.owner, &def_id);
         let symbol = if kind == AcmodEntryKind::Text {
             // A text leaf reaches the host through its thunk (whose own
@@ -694,6 +709,7 @@ fn build_root_from_program(
             thunk: None,
             candidate: (kind == AcmodEntryKind::Handler && age_only)
                 .then(|| crate::acmod_state::candidate_entry_symbol(ordinal as u32)),
+            record_param,
         });
     }
 
@@ -1431,8 +1447,13 @@ fn receipt_json_root(
             .as_deref()
             .map(|symbol| format!(", \"candidate_entry\": \"{}\"", json_escape(symbol)))
             .unwrap_or_default();
+        let record_param = entry
+            .record_param
+            .as_ref()
+            .map(|spec| format!(", \"record_param\": {}", spec.receipt_json()))
+            .unwrap_or_default();
         out.push_str(&format!(
-            "    {{\"ordinal\": {}, \"kind\": \"{}\", \"def_id\": \"{}\", \"symbol\": \"{}\", \"msg\": {}, \"payload\": [{}], \"params\": [{}], \"result\": [{}], \"thunk\": {}{candidate}}}{}\n",
+            "    {{\"ordinal\": {}, \"kind\": \"{}\", \"def_id\": \"{}\", \"symbol\": \"{}\", \"msg\": {}, \"payload\": [{}], \"params\": [{}], \"result\": [{}], \"thunk\": {}{candidate}{record_param}}}{}\n",
             entry.ordinal,
             entry.kind.as_str(),
             json_escape(&entry.def_id),
@@ -1726,8 +1747,13 @@ fn receipt_json(input: &ReceiptInput) -> String {
     out.push_str("  ],\n");
     out.push_str("  \"entries\": [\n");
     for (index, entry) in entries.iter().enumerate() {
+        let record_param = entry
+            .record_param
+            .as_ref()
+            .map(|spec| format!(", \"record_param\": {}", spec.receipt_json()))
+            .unwrap_or_default();
         out.push_str(&format!(
-            "    {{\"ordinal\": {}, \"kind\": \"{}\", \"def_id\": \"{}\", \"symbol\": \"{}\", \"msg\": {}, \"payload\": [{}], \"params\": [{}], \"result\": [{}], \"thunk\": {}}}{}",
+            "    {{\"ordinal\": {}, \"kind\": \"{}\", \"def_id\": \"{}\", \"symbol\": \"{}\", \"msg\": {}, \"payload\": [{}], \"params\": [{}], \"result\": [{}], \"thunk\": {}{record_param}}}{}",
             entry.ordinal,
             entry.kind.as_str(),
             json_escape(&entry.def_id),

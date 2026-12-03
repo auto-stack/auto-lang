@@ -2017,6 +2017,229 @@ pub struct EntryHost {
 /// non-negative result is a success and the wrapper returns 0.
 ///
 /// PLAN-1172: a suspend-capable entry also opens the list snapshot and the
+/// PLAN-1190: wire schema for a root-mode handler whose single MIR parameter is
+/// a `MirType::Record` (e.g. `DirectoryListed(listing DirListing)`). The
+/// exported transaction wrapper takes `(root: i64, wire_ptr: i64, wire_len: i32)
+/// -> i32`, decodes the lossless binary wire buffer into a stack-allocated
+/// record + collections list nodes inside the transaction epoch, and passes the
+/// record address to the handler.
+#[derive(Clone, Debug)]
+pub struct RecordParamSpec {
+    pub record_size: u32,
+    pub is_view: bool,
+    pub fields: Vec<RecordParamField>,
+}
+
+#[derive(Clone, Debug)]
+pub struct RecordParamField {
+    pub name: String,
+    pub offset: u32,
+    pub kind: RecordParamFieldKind,
+}
+
+#[derive(Clone, Debug)]
+pub enum RecordParamFieldKind {
+    Scalar {
+        width: u32,
+        type_name: &'static str,
+    },
+    Str,
+    List {
+        list_desc: [u64; 4],
+        elem: RecordParamListElem,
+    },
+}
+
+#[derive(Clone, Debug)]
+pub enum RecordParamListElem {
+    Scalar {
+        width: u32,
+        type_name: &'static str,
+    },
+    Str,
+    Record {
+        desc: [u64; 4],
+        fields: Vec<RecordParamLeafField>,
+    },
+}
+
+#[derive(Clone, Debug)]
+pub struct RecordParamLeafField {
+    pub name: String,
+    pub width: u32,
+    pub is_str: bool,
+    pub type_name: &'static str,
+}
+
+fn scalar_wire_spec(ty: &MirType) -> Option<(u32, &'static str)> {
+    match ty {
+        MirType::Bool => Some((4, "bool")),
+        MirType::I32 => Some((4, "int")),
+        MirType::F32 => Some((4, "float")),
+        MirType::I64 => Some((8, "i64")),
+        MirType::U64 => Some((8, "u64")),
+        MirType::F64 => Some((8, "f64")),
+        _ => None,
+    }
+}
+
+/// Inspect a handler function's signature: if it takes exactly one
+/// `MirType::Record` parameter composed of scalars, `Str`, and
+/// `List<Scalar | Str | FlatRecord>`, return its binary wire spec.
+pub fn record_param_spec(
+    module: &MirModule,
+    sig_ty: u32,
+) -> Result<Option<RecordParamSpec>, MnError> {
+    let Some(MirType::Fn(fn_sig)) = module.types.get(sig_ty as usize) else {
+        return Ok(None);
+    };
+    if fn_sig.params.len() != 1 {
+        return Ok(None);
+    }
+    let param_ty = fn_sig.params[0];
+    let (r, is_view) = match module.types.get(param_ty as usize) {
+        Some(MirType::Record(r)) => (r, false),
+        Some(MirType::RecordView(r)) => (r, true),
+        _ => return Ok(None),
+    };
+    let mut cache = std::collections::BTreeMap::new();
+    let rec_layout = crate::layout::record_layout(module, param_ty, r, &mut cache)
+        .map_err(|e| MnError::Backend(format!("record param layout: {e:?}")))?;
+    let descs = crate::collections_layout::descriptors(module)?;
+    let mut fields = Vec::with_capacity(r.fields.len());
+    for (idx, field) in r.fields.iter().enumerate() {
+        let offset = rec_layout.field_off[idx] as u32;
+        let Some(ft) = module.types.get(field.ty as usize) else {
+            return Ok(None);
+        };
+        let kind = if let Some((width, type_name)) = scalar_wire_spec(ft) {
+            RecordParamFieldKind::Scalar { width, type_name }
+        } else if matches!(ft, MirType::Str | MirType::StrView) {
+            RecordParamFieldKind::Str
+        } else if let MirType::List(l) = ft {
+            let list_desc = descs[field.ty as usize].words();
+            let Some(et) = module.types.get(l.elem as usize) else {
+                return Ok(None);
+            };
+            let elem = if let Some((width, type_name)) = scalar_wire_spec(et) {
+                RecordParamListElem::Scalar { width, type_name }
+            } else if matches!(et, MirType::Str | MirType::StrView) {
+                RecordParamListElem::Str
+            } else if let MirType::Record(er) = et {
+                let mut leaf_fields = Vec::with_capacity(er.fields.len());
+                for ef in &er.fields {
+                    let Some(eft) = module.types.get(ef.ty as usize) else {
+                        return Ok(None);
+                    };
+                    if let Some((width, type_name)) = scalar_wire_spec(eft) {
+                        leaf_fields.push(RecordParamLeafField {
+                            name: ef.name.clone(),
+                            width,
+                            is_str: false,
+                            type_name,
+                        });
+                    } else if matches!(eft, MirType::Str | MirType::StrView) {
+                        leaf_fields.push(RecordParamLeafField {
+                            name: ef.name.clone(),
+                            width: 0,
+                            is_str: true,
+                            type_name: "str",
+                        });
+                    } else {
+                        return Ok(None);
+                    }
+                }
+                RecordParamListElem::Record {
+                    desc: descs[l.elem as usize].words(),
+                    fields: leaf_fields,
+                }
+            } else {
+                return Ok(None);
+            };
+            RecordParamFieldKind::List { list_desc, elem }
+        } else {
+            return Ok(None);
+        };
+        fields.push(RecordParamField {
+            name: field.name.clone(),
+            offset,
+            kind,
+        });
+    }
+    Ok(Some(RecordParamSpec {
+        record_size: rec_layout.size as u32,
+        is_view,
+        fields,
+    }))
+}
+
+impl RecordParamSpec {
+    pub fn receipt_json(&self) -> String {
+        let mut items = Vec::with_capacity(self.fields.len());
+        for f in &self.fields {
+            let entry = match &f.kind {
+                RecordParamFieldKind::Scalar { width, type_name } => format!(
+                    "{{\"name\": {}, \"kind\": \"scalar\", \"type\": \"{}\", \"width\": {}}}",
+                    json_str(&f.name),
+                    type_name,
+                    width
+                ),
+                RecordParamFieldKind::Str => format!(
+                    "{{\"name\": {}, \"kind\": \"str\", \"type\": \"str\", \"width\": 0}}",
+                    json_str(&f.name)
+                ),
+                RecordParamFieldKind::List { elem, .. } => match elem {
+                    RecordParamListElem::Scalar { width, type_name } => format!(
+                        "{{\"name\": {}, \"kind\": \"list\", \"elem_kind\": \"scalar\", \"elem_type\": \"{}\", \"elem_width\": {}}}",
+                        json_str(&f.name),
+                        type_name,
+                        width
+                    ),
+                    RecordParamListElem::Str => format!(
+                        "{{\"name\": {}, \"kind\": \"list\", \"elem_kind\": \"str\", \"elem_type\": \"str\", \"elem_width\": 0}}",
+                        json_str(&f.name)
+                    ),
+                    RecordParamListElem::Record { fields, .. } => {
+                        let sub: Vec<String> = fields
+                            .iter()
+                            .map(|lf| {
+                                format!(
+                                    "{{\"name\": {}, \"kind\": \"{}\", \"type\": \"{}\", \"width\": {}}}",
+                                    json_str(&lf.name),
+                                    if lf.is_str { "str" } else { "scalar" },
+                                    lf.type_name,
+                                    lf.width
+                                )
+                            })
+                            .collect();
+                        format!(
+                            "{{\"name\": {}, \"kind\": \"list\", \"elem_kind\": \"record\", \"elem_fields\": [{}]}}",
+                            json_str(&f.name),
+                            sub.join(", ")
+                        )
+                    }
+                },
+            };
+            items.push(entry);
+        }
+        format!("[{}]", items.join(", "))
+    }
+}
+
+fn json_str(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for ch in s.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
 /// storage staging with the epoch, and answers [`crate::acmod_host::SUSPENDED`]
 /// (`1`, rolled back) when the body met a pending host call.
 pub fn emit_entry_wrapper_coff(
@@ -2083,9 +2306,22 @@ fn emit_entry_wrapper(
             format!("invalid stateful scalar transaction {target}"),
         ));
     }
+    let record_param = if !is_init && !host.candidate_only && !scalar_copy_out {
+        record_param_spec(module, ty)?
+    } else {
+        None
+    };
     let mut wrapper_sig = Signature {
         call_conv: conv(),
-        params: target_sig.params.clone(),
+        params: if record_param.is_some() {
+            vec![
+                AbiParam::new(types::I64),
+                AbiParam::new(types::I64),
+                AbiParam::new(types::I32),
+            ]
+        } else {
+            target_sig.params.clone()
+        },
         returns: vec![AbiParam::new(types::I32)],
     };
     if host.candidate {
@@ -2104,6 +2340,80 @@ fn emit_entry_wrapper(
             ),
         )
         .map_err(|e| MnError::Backend(format!("declare {name}: {e}")))
+    };
+    let record_wire_fns = if record_param.is_some() {
+        let own_lit = om
+            .declare_function(
+                "ac_rt_own_from_lit",
+                Linkage::Import,
+                &sig(
+                    vec![
+                        AbiParam::new(types::I64),
+                        AbiParam::new(types::I32),
+                        AbiParam::new(types::I64),
+                    ],
+                    vec![AbiParam::new(types::I64)],
+                ),
+            )
+            .map_err(|e| MnError::Backend(format!("declare ac_rt_own_from_lit: {e}")))?;
+        let rt_free = om
+            .declare_function(
+                "ac_rt_own_free",
+                Linkage::Import,
+                &sig(vec![AbiParam::new(types::I64)], vec![]),
+            )
+            .map_err(|e| MnError::Backend(format!("declare ac_rt_own_free: {e}")))?;
+        let coll_drop = om
+            .declare_function(
+                "mn_coll_drop",
+                Linkage::Import,
+                &sig(vec![AbiParam::new(types::I64)], vec![]),
+            )
+            .map_err(|e| MnError::Backend(format!("declare mn_coll_drop: {e}")))?;
+        let list_new = i32_fn(&mut om, "mn_coll_list_new", vec![types::I64, types::I64])?;
+        let list_insert = i32_fn(
+            &mut om,
+            "mn_coll_list_insert",
+            vec![types::I64, types::I32, types::I64],
+        )?;
+        let rec_new = i32_fn(&mut om, "mn_coll_record_new", vec![types::I64, types::I64])?;
+        let rec_put = i32_fn(
+            &mut om,
+            "mn_coll_record_put",
+            vec![types::I64, types::I64, types::I64],
+        )?;
+        let lit = i32_fn(
+            &mut om,
+            "mn_coll_literal",
+            vec![types::I64, types::I64, types::I32],
+        )?;
+        let set_type = i32_fn(
+            &mut om,
+            "mn_coll_type",
+            vec![
+                types::I64,
+                types::I32,
+                types::I32,
+                types::I64,
+                types::I64,
+                types::I64,
+                types::I64,
+                types::I32,
+            ],
+        )?;
+        Some((
+            own_lit,
+            rt_free,
+            coll_drop,
+            list_new,
+            list_insert,
+            rec_new,
+            rec_put,
+            lit,
+            set_type,
+        ))
+    } else {
+        None
     };
     let no_args = vec![];
     let target_id = om
@@ -2172,7 +2482,12 @@ fn emit_entry_wrapper(
         |fb| {
             let args = entry_params(&fb);
             let state = args[0];
-            let body_args = &args[..target_sig.params.len()];
+            let body_arg_len = if record_param.is_some() {
+                3
+            } else {
+                target_sig.params.len()
+            };
+            let body_args = &args[..body_arg_len];
             // The failure exits take the status word as their only param.
             let pre_fail = fb.create_block();
             fb.append_block_param(pre_fail, types::I32);
@@ -2323,12 +2638,443 @@ fn emit_entry_wrapper(
             }
             let mut scalar = None;
             if !host.candidate_only {
+                let decoded_rec = if let (
+                    Some(spec),
+                    Some((
+                        own_lit_id,
+                        rt_free_id,
+                        coll_drop_id,
+                        list_new_id,
+                        list_insert_id,
+                        rec_new_id,
+                        rec_put_id,
+                        lit_id,
+                        set_type_id,
+                    )),
+                ) = (&record_param, record_wire_fns)
+                {
+                    let wire_ptr = args[1];
+                    let wire_len = args[2];
+                    let flags = MemFlags::new();
+                    let rec_bytes = spec.record_size.max(8);
+                    let rec_ss = fb.create_sized_stack_slot(
+                        cranelift_codegen::ir::StackSlotData::new(
+                            cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
+                            rec_bytes,
+                            3,
+                        ),
+                    );
+                    let rec_addr = fb.ins().stack_addr(types::I64, rec_ss, 0);
+                    let zero64 = fb.ins().iconst(types::I64, 0);
+                    let zero32 = fb.ins().iconst(types::I32, 0);
+                    let mut zoff = 0u32;
+                    while zoff + 8 <= rec_bytes {
+                        fb.ins().store(flags, zero64, rec_addr, zoff as i32);
+                        zoff += 8;
+                    }
+                    if zoff + 4 <= rec_bytes {
+                        fb.ins().store(flags, zero32, rec_addr, zoff as i32);
+                    }
+                    let out_len_ss = fb.create_sized_stack_slot(
+                        cranelift_codegen::ir::StackSlotData::new(
+                            cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
+                            8,
+                            3,
+                        ),
+                    );
+                    let out_len_addr = fb.ins().stack_addr(types::I64, out_len_ss, 0);
+                    let elem_ss = fb.create_sized_stack_slot(
+                        cranelift_codegen::ir::StackSlotData::new(
+                            cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
+                            16,
+                            3,
+                        ),
+                    );
+                    let elem_addr = fb.ins().stack_addr(types::I64, elem_ss, 0);
+                    let field_ss = fb.create_sized_stack_slot(
+                        cranelift_codegen::ir::StackSlotData::new(
+                            cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
+                            16,
+                            3,
+                        ),
+                    );
+                    let field_addr = fb.ins().stack_addr(types::I64, field_ss, 0);
+
+                    let wire_fail = fb.create_block();
+                    fb.append_block_param(wire_fail, types::I32);
+
+                    let pos_var = fb.declare_var(types::I32);
+                    fb.def_var(pos_var, zero32);
+
+                    let minus_one = fb.ins().iconst(types::I32, -1);
+                    let bad_len = fb.ins().icmp_imm(IntCC::SignedLessThan, wire_len, 0);
+                    let null_ptr = fb.ins().icmp_imm(IntCC::Equal, wire_ptr, 0);
+                    let non_empty_wire = fb.ins().icmp_imm(IntCC::SignedGreaterThan, wire_len, 0);
+                    let null_non_empty = fb.ins().band(null_ptr, non_empty_wire);
+                    let bad_hdr = fb.ins().bor(bad_len, null_non_empty);
+                    let hdr_ok = fb.create_block();
+                    fb.ins()
+                        .brif(bad_hdr, wire_fail, &[minus_one.into()], hdr_ok, &[]);
+                    fb.switch_to_block(hdr_ok);
+
+                    let own_lit_fn = om.declare_func_in_func(own_lit_id, fb.func);
+                    let rt_free_fn = om.declare_func_in_func(rt_free_id, fb.func);
+                    let coll_drop_fn = om.declare_func_in_func(coll_drop_id, fb.func);
+                    let list_new_fn = om.declare_func_in_func(list_new_id, fb.func);
+                    let list_insert_fn = om.declare_func_in_func(list_insert_id, fb.func);
+                    let rec_new_fn = om.declare_func_in_func(rec_new_id, fb.func);
+                    let rec_put_fn = om.declare_func_in_func(rec_put_id, fb.func);
+                    let lit_fn = om.declare_func_in_func(lit_id, fb.func);
+                    let set_type_fn = om.declare_func_in_func(set_type_id, fb.func);
+
+                    macro_rules! check_need {
+                        ($need:expr) => {{
+                            let need_v = $need;
+                            let cur = fb.use_var(pos_var);
+                            let neg = fb.ins().icmp_imm(IntCC::SignedLessThan, need_v, 0);
+                            let rem = fb.ins().isub(wire_len, cur);
+                            let short = fb.ins().icmp(IntCC::SignedGreaterThan, need_v, rem);
+                            let oob = fb.ins().bor(neg, short);
+                            let ok_b = fb.create_block();
+                            let err_c = fb.ins().iconst(types::I32, -1);
+                            fb.ins().brif(oob, wire_fail, &[err_c.into()], ok_b, &[]);
+                            fb.switch_to_block(ok_b);
+                            cur
+                        }};
+                    }
+                    macro_rules! check_status {
+                        ($st:expr) => {{
+                            let st = $st;
+                            let bad = fb.ins().icmp_imm(IntCC::SignedLessThan, st, 0);
+                            let ok_b = fb.create_block();
+                            fb.ins().brif(bad, wire_fail, &[st.into()], ok_b, &[]);
+                            fb.switch_to_block(ok_b);
+                        }};
+                    }
+
+                    for field in &spec.fields {
+                        match &field.kind {
+                            RecordParamFieldKind::Scalar { width: 4, .. } => {
+                                let need = fb.ins().iconst(types::I32, 4);
+                                let cur = check_need!(need);
+                                let cur64 = fb.ins().uextend(types::I64, cur);
+                                let at = fb.ins().iadd(wire_ptr, cur64);
+                                let val = fb.ins().load(types::I32, flags, at, 0);
+                                fb.ins().store(flags, val, rec_addr, field.offset as i32);
+                                let next = fb.ins().iadd_imm(cur, 4);
+                                fb.def_var(pos_var, next);
+                            }
+                            RecordParamFieldKind::Scalar { width: 8, .. } => {
+                                let need = fb.ins().iconst(types::I32, 8);
+                                let cur = check_need!(need);
+                                let cur64 = fb.ins().uextend(types::I64, cur);
+                                let at = fb.ins().iadd(wire_ptr, cur64);
+                                let val = fb.ins().load(types::I64, flags, at, 0);
+                                fb.ins().store(flags, val, rec_addr, field.offset as i32);
+                                let next = fb.ins().iadd_imm(cur, 8);
+                                fb.def_var(pos_var, next);
+                            }
+                            RecordParamFieldKind::Scalar { .. } => {}
+                            RecordParamFieldKind::Str => {
+                                let need4 = fb.ins().iconst(types::I32, 4);
+                                let cur = check_need!(need4);
+                                let cur64 = fb.ins().uextend(types::I64, cur);
+                                let at = fb.ins().iadd(wire_ptr, cur64);
+                                let slen = fb.ins().load(types::I32, flags, at, 0);
+                                let after_len = fb.ins().iadd_imm(cur, 4);
+                                fb.def_var(pos_var, after_len);
+                                let cur2 = check_need!(slen);
+                                let non_empty = fb.ins().icmp_imm(IntCC::SignedGreaterThan, slen, 0);
+                                let alloc_b = fb.create_block();
+                                let after_str = fb.create_block();
+                                fb.ins().brif(non_empty, alloc_b, &[], after_str, &[]);
+                                fb.switch_to_block(alloc_b);
+                                let cur2_64 = fb.ins().uextend(types::I64, cur2);
+                                let sptr = fb.ins().iadd(wire_ptr, cur2_64);
+                                let call = fb.ins().call(own_lit_fn, &[sptr, slen, out_len_addr]);
+                                let owned_ptr = fb.inst_results(call)[0];
+                                let owned_len = fb.ins().load(types::I32, flags, out_len_addr, 0);
+                                check_status!(owned_len);
+                                fb.ins()
+                                    .store(flags, owned_ptr, rec_addr, field.offset as i32);
+                                fb.ins()
+                                    .store(flags, owned_len, rec_addr, field.offset as i32 + 8);
+                                fb.ins().jump(after_str, &[]);
+                                fb.switch_to_block(after_str);
+                                let next = fb.ins().iadd(cur2, slen);
+                                fb.def_var(pos_var, next);
+                            }
+                            RecordParamFieldKind::List { list_desc, elem } => {
+                                let need4 = fb.ins().iconst(types::I32, 4);
+                                let cur = check_need!(need4);
+                                let cur64 = fb.ins().uextend(types::I64, cur);
+                                let at = fb.ins().iadd(wire_ptr, cur64);
+                                let count = fb.ins().load(types::I32, flags, at, 0);
+                                let neg_c = fb.ins().icmp_imm(IntCC::SignedLessThan, count, 0);
+                                let cnt_ok = fb.create_block();
+                                let err_c = fb.ins().iconst(types::I32, -1);
+                                fb.ins().brif(neg_c, wire_fail, &[err_c.into()], cnt_ok, &[]);
+                                fb.switch_to_block(cnt_ok);
+                                let next = fb.ins().iadd_imm(cur, 4);
+                                fb.def_var(pos_var, next);
+
+                                let list_cell = fb.ins().iadd_imm(rec_addr, i64::from(field.offset));
+                                let count64 = fb.ins().uextend(types::I64, count);
+                                let c_new = fb.ins().call(list_new_fn, &[list_cell, count64]);
+                                check_status!(fb.inst_results(c_new)[0]);
+                                let list_bits = fb.ins().load(types::I64, flags, list_cell, 0);
+                                let kind_list = fb.ins().iconst(types::I32, 3);
+                                let arity1 = fb.ins().iconst(types::I32, 1);
+                                let mode1 = fb.ins().iconst(types::I32, 1);
+                                let lw0 = fb.ins().iconst(types::I64, list_desc[0] as i64);
+                                let lw1 = fb.ins().iconst(types::I64, list_desc[1] as i64);
+                                let lw2 = fb.ins().iconst(types::I64, list_desc[2] as i64);
+                                let lw3 = fb.ins().iconst(types::I64, list_desc[3] as i64);
+                                let c_ty = fb.ins().call(
+                                    set_type_fn,
+                                    &[list_bits, kind_list, arity1, lw0, lw1, lw2, lw3, mode1],
+                                );
+                                check_status!(fb.inst_results(c_ty)[0]);
+
+                                let idx_var = fb.declare_var(types::I32);
+                                let z0 = fb.ins().iconst(types::I32, 0);
+                                fb.def_var(idx_var, z0);
+                                let loop_hdr = fb.create_block();
+                                let loop_body = fb.create_block();
+                                let loop_done = fb.create_block();
+                                fb.ins().jump(loop_hdr, &[]);
+                                fb.switch_to_block(loop_hdr);
+                                let idx = fb.use_var(idx_var);
+                                let more = fb.ins().icmp(IntCC::SignedLessThan, idx, count);
+                                fb.ins().brif(more, loop_body, &[], loop_done, &[]);
+                                fb.switch_to_block(loop_body);
+
+                                // Zero elem_cell before filling.
+                                let z64 = fb.ins().iconst(types::I64, 0);
+                                fb.ins().store(flags, z64, elem_addr, 0);
+                                fb.ins().store(flags, z64, elem_addr, 8);
+
+                                match elem {
+                                    RecordParamListElem::Scalar { width: 4, .. } => {
+                                        let need = fb.ins().iconst(types::I32, 4);
+                                        let cur = check_need!(need);
+                                        let cur64 = fb.ins().uextend(types::I64, cur);
+                                        let at = fb.ins().iadd(wire_ptr, cur64);
+                                        let val = fb.ins().load(types::I32, flags, at, 0);
+                                        let bits = fb.ins().uextend(types::I64, val);
+                                        fb.ins().store(flags, bits, elem_addr, 0);
+                                        let next = fb.ins().iadd_imm(cur, 4);
+                                        fb.def_var(pos_var, next);
+                                    }
+                                    RecordParamListElem::Scalar { width: 8, .. } => {
+                                        let need = fb.ins().iconst(types::I32, 8);
+                                        let cur = check_need!(need);
+                                        let cur64 = fb.ins().uextend(types::I64, cur);
+                                        let at = fb.ins().iadd(wire_ptr, cur64);
+                                        let bits = fb.ins().load(types::I64, flags, at, 0);
+                                        fb.ins().store(flags, bits, elem_addr, 0);
+                                        let next = fb.ins().iadd_imm(cur, 8);
+                                        fb.def_var(pos_var, next);
+                                    }
+                                    RecordParamListElem::Scalar { .. } => {}
+                                    RecordParamListElem::Str => {
+                                        let need4 = fb.ins().iconst(types::I32, 4);
+                                        let cur = check_need!(need4);
+                                        let cur64 = fb.ins().uextend(types::I64, cur);
+                                        let at = fb.ins().iadd(wire_ptr, cur64);
+                                        let slen = fb.ins().load(types::I32, flags, at, 0);
+                                        let after_len = fb.ins().iadd_imm(cur, 4);
+                                        fb.def_var(pos_var, after_len);
+                                        let cur2 = check_need!(slen);
+                                        let cur2_64 = fb.ins().uextend(types::I64, cur2);
+                                        let sptr = fb.ins().iadd(wire_ptr, cur2_64);
+                                        let c_lit =
+                                            fb.ins().call(lit_fn, &[elem_addr, sptr, slen]);
+                                        check_status!(fb.inst_results(c_lit)[0]);
+                                        let next = fb.ins().iadd(cur2, slen);
+                                        fb.def_var(pos_var, next);
+                                    }
+                                    RecordParamListElem::Record { desc, fields } => {
+                                        let nf = fb.ins().iconst(types::I64, fields.len() as i64);
+                                        let c_rn = fb.ins().call(rec_new_fn, &[elem_addr, nf]);
+                                        check_status!(fb.inst_results(c_rn)[0]);
+                                        let rec_bits =
+                                            fb.ins().load(types::I64, flags, elem_addr, 0);
+                                        for (fi, lf) in fields.iter().enumerate() {
+                                            let zf = fb.ins().iconst(types::I64, 0);
+                                            fb.ins().store(flags, zf, field_addr, 0);
+                                            fb.ins().store(flags, zf, field_addr, 8);
+                                            if lf.is_str {
+                                                let need4 = fb.ins().iconst(types::I32, 4);
+                                                let cur = check_need!(need4);
+                                                let cur64 = fb.ins().uextend(types::I64, cur);
+                                                let at = fb.ins().iadd(wire_ptr, cur64);
+                                                let slen = fb.ins().load(types::I32, flags, at, 0);
+                                                let after_len = fb.ins().iadd_imm(cur, 4);
+                                                fb.def_var(pos_var, after_len);
+                                                let cur2 = check_need!(slen);
+                                                let cur2_64 = fb.ins().uextend(types::I64, cur2);
+                                                let sptr = fb.ins().iadd(wire_ptr, cur2_64);
+                                                let c_lit = fb
+                                                    .ins()
+                                                    .call(lit_fn, &[field_addr, sptr, slen]);
+                                                let st = fb.inst_results(c_lit)[0];
+                                                let bad =
+                                                    fb.ins().icmp_imm(IntCC::SignedLessThan, st, 0);
+                                                let ok_b = fb.create_block();
+                                                let clean_b = fb.create_block();
+                                                fb.ins().brif(bad, clean_b, &[], ok_b, &[]);
+                                                fb.switch_to_block(clean_b);
+                                                fb.ins().call(coll_drop_fn, &[elem_addr]);
+                                                fb.ins().jump(wire_fail, &[st.into()]);
+                                                fb.switch_to_block(ok_b);
+                                                let next = fb.ins().iadd(cur2, slen);
+                                                fb.def_var(pos_var, next);
+                                            } else if lf.width == 4 {
+                                                let need = fb.ins().iconst(types::I32, 4);
+                                                let cur = check_need!(need);
+                                                let cur64 = fb.ins().uextend(types::I64, cur);
+                                                let at = fb.ins().iadd(wire_ptr, cur64);
+                                                let val = fb.ins().load(types::I32, flags, at, 0);
+                                                let bits = fb.ins().uextend(types::I64, val);
+                                                fb.ins().store(flags, bits, field_addr, 0);
+                                                let next = fb.ins().iadd_imm(cur, 4);
+                                                fb.def_var(pos_var, next);
+                                            } else {
+                                                let need = fb.ins().iconst(types::I32, 8);
+                                                let cur = check_need!(need);
+                                                let cur64 = fb.ins().uextend(types::I64, cur);
+                                                let at = fb.ins().iadd(wire_ptr, cur64);
+                                                let bits = fb.ins().load(types::I64, flags, at, 0);
+                                                fb.ins().store(flags, bits, field_addr, 0);
+                                                let next = fb.ins().iadd_imm(cur, 8);
+                                                fb.def_var(pos_var, next);
+                                            }
+                                            let fiv = fb.ins().iconst(types::I64, fi as i64);
+                                            let c_put = fb.ins().call(
+                                                rec_put_fn,
+                                                &[rec_bits, fiv, field_addr],
+                                            );
+                                            let st = fb.inst_results(c_put)[0];
+                                            let bad =
+                                                fb.ins().icmp_imm(IntCC::SignedLessThan, st, 0);
+                                            let ok_b = fb.create_block();
+                                            let clean_b = fb.create_block();
+                                            fb.ins().brif(bad, clean_b, &[], ok_b, &[]);
+                                            fb.switch_to_block(clean_b);
+                                            fb.ins().call(coll_drop_fn, &[field_addr]);
+                                            fb.ins().call(coll_drop_fn, &[elem_addr]);
+                                            fb.ins().jump(wire_fail, &[st.into()]);
+                                            fb.switch_to_block(ok_b);
+                                        }
+                                        let kind_rec = fb.ins().iconst(types::I32, 2);
+                                        let arity_r =
+                                            fb.ins().iconst(types::I32, fields.len() as i64);
+                                        let mode1 = fb.ins().iconst(types::I32, 1);
+                                        let rw0 = fb.ins().iconst(types::I64, desc[0] as i64);
+                                        let rw1 = fb.ins().iconst(types::I64, desc[1] as i64);
+                                        let rw2 = fb.ins().iconst(types::I64, desc[2] as i64);
+                                        let rw3 = fb.ins().iconst(types::I64, desc[3] as i64);
+                                        let c_rty = fb.ins().call(
+                                            set_type_fn,
+                                            &[
+                                                rec_bits, kind_rec, arity_r, rw0, rw1, rw2, rw3,
+                                                mode1,
+                                            ],
+                                        );
+                                        let st = fb.inst_results(c_rty)[0];
+                                        let bad = fb.ins().icmp_imm(IntCC::SignedLessThan, st, 0);
+                                        let ok_b = fb.create_block();
+                                        let clean_b = fb.create_block();
+                                        fb.ins().brif(bad, clean_b, &[], ok_b, &[]);
+                                        fb.switch_to_block(clean_b);
+                                        fb.ins().call(coll_drop_fn, &[elem_addr]);
+                                        fb.ins().jump(wire_fail, &[st.into()]);
+                                        fb.switch_to_block(ok_b);
+                                    }
+                                }
+
+                                let c_ins = fb
+                                    .ins()
+                                    .call(list_insert_fn, &[list_bits, idx, elem_addr]);
+                                let st = fb.inst_results(c_ins)[0];
+                                let bad = fb.ins().icmp_imm(IntCC::SignedLessThan, st, 0);
+                                let ok_b = fb.create_block();
+                                let clean_b = fb.create_block();
+                                fb.ins().brif(bad, clean_b, &[], ok_b, &[]);
+                                fb.switch_to_block(clean_b);
+                                fb.ins().call(coll_drop_fn, &[elem_addr]);
+                                fb.ins().jump(wire_fail, &[st.into()]);
+                                fb.switch_to_block(ok_b);
+
+                                let next_idx = fb.ins().iadd_imm(idx, 1);
+                                fb.def_var(idx_var, next_idx);
+                                fb.ins().jump(loop_hdr, &[]);
+                                fb.switch_to_block(loop_done);
+                            }
+                        }
+                    }
+
+                    // Ensure no trailing unparsed bytes remain in the wire buffer.
+                    let end_pos = fb.use_var(pos_var);
+                    let trailing = fb.ins().icmp(IntCC::NotEqual, end_pos, wire_len);
+                    let decoded_ok = fb.create_block();
+                    let err_trail = fb.ins().iconst(types::I32, -1);
+                    fb.ins()
+                        .brif(trailing, wire_fail, &[err_trail.into()], decoded_ok, &[]);
+
+                    fb.switch_to_block(wire_fail);
+                    let wf_status = fb.block_params(wire_fail)[0];
+                    for field in &spec.fields {
+                        match field.kind {
+                            RecordParamFieldKind::Str => {
+                                let p = fb.ins().load(types::I64, flags, rec_addr, field.offset as i32);
+                                fb.ins().call(rt_free_fn, &[p]);
+                            }
+                            RecordParamFieldKind::List { .. } => {
+                                let lc = fb.ins().iadd_imm(rec_addr, i64::from(field.offset));
+                                fb.ins().call(coll_drop_fn, &[lc]);
+                            }
+                            RecordParamFieldKind::Scalar { .. } => {}
+                        }
+                    }
+                    fb.ins().jump(post_fail, &[wf_status.into()]);
+
+                    fb.switch_to_block(decoded_ok);
+                    Some((rec_addr, spec.is_view, rt_free_fn, coll_drop_fn))
+                } else {
+                    None
+                };
+
                 let body = om.declare_func_in_func(target_id, fb.func);
                 // The body's leading return is its status word: a negative
                 // status rolls the call back and is the entry's answer; the
                 // suspend word rolls back and answers `1`. A body whose MIR
                 // result is a text pair carries no status word.
-                let call = fb.ins().call(body, body_args);
+                let call = if let Some((rec_addr, _, _, _)) = decoded_rec {
+                    fb.ins().call(body, &[state, rec_addr])
+                } else {
+                    fb.ins().call(body, body_args)
+                };
+                if let (Some((rec_addr, true, rt_free_fn, coll_drop_fn)), Some(spec)) =
+                    (decoded_rec, &record_param)
+                {
+                    let flags = MemFlags::new();
+                    for field in &spec.fields {
+                        match field.kind {
+                            RecordParamFieldKind::Str => {
+                                let p =
+                                    fb.ins().load(types::I64, flags, rec_addr, field.offset as i32);
+                                fb.ins().call(rt_free_fn, &[p]);
+                            }
+                            RecordParamFieldKind::List { .. } => {
+                                let lc = fb.ins().iadd_imm(rec_addr, i64::from(field.offset));
+                                fb.ins().call(coll_drop_fn, &[lc]);
+                            }
+                            RecordParamFieldKind::Scalar { .. } => {}
+                        }
+                    }
+                }
                 let mut body_status = None;
                 if crate::emit::stateful_carries_status(module, ty) {
                     let status = fb.inst_results(call)[0];

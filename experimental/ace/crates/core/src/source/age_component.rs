@@ -9836,7 +9836,36 @@ fn derive_event_items(
             } else {
                 payload_type(spelling)
             };
+            let record_payload = ty.is_none()
+                && root_record_fields()
+                && payload.len() == 1
+                && (record_names.iter().any(|r| r == spelling)
+                    || node.payload_records.iter().any(|r| r == spelling));
             let Some(ty) = ty else {
+                // PLAN-1190 (W2 027): a declared record payload (e.g. `DirListing`)
+                // binds on the root-mode event lane as a by-value `Record` parameter;
+                // the AC transaction wrapper decodes a lossless binary wire buffer.
+                if record_payload {
+                    let local = format!("__age_ev_a_{hi}_{pi}");
+                    params.push(crate::source::ast::Param {
+                        name: Ident {
+                            name: local.clone(),
+                            span: *p_span,
+                        },
+                        ty: TypeAnn {
+                            kind: TypeRef::Record(Ident {
+                                name: spelling.clone(),
+                                span: *p_span,
+                            }),
+                            span: *p_span,
+                        },
+                        mode: crate::source::ast::ParamMode::Default,
+                        default: None,
+                        span: *p_span,
+                    });
+                    param_locals.push((name.clone(), local, *p_span));
+                    continue;
+                }
                 absent_handlers.push((
                     h.msg.clone(),
                     format!(

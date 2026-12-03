@@ -116,6 +116,30 @@ pub struct SceneRead {
     pub symbol: String,
 }
 
+/// PLAN-1190: one field of a handler's binary-wire `Record` parameter schema.
+#[derive(Clone, Debug)]
+pub struct RecordParamLeafReceipt {
+    pub name: String,
+    pub is_str: bool,
+    pub type_name: String,
+    pub width: u32,
+}
+
+#[derive(Clone, Debug)]
+pub enum RecordParamFieldKindReceipt {
+    Scalar { type_name: String, width: u32 },
+    Str,
+    ListScalar { elem_type: String, elem_width: u32 },
+    ListStr,
+    ListRecord { elem_fields: Vec<RecordParamLeafReceipt> },
+}
+
+#[derive(Clone, Debug)]
+pub struct RecordParamFieldReceipt {
+    pub name: String,
+    pub kind: RecordParamFieldKindReceipt,
+}
+
 #[derive(Clone, Debug)]
 pub struct EntryFrame {
     pub kind: acmod::AcmodEntryKind,
@@ -123,6 +147,7 @@ pub struct EntryFrame {
     pub params: Vec<String>,
     pub result: Vec<String>,
     pub symbol: String,
+    pub record_param: Option<Vec<RecordParamFieldReceipt>>,
 }
 
 #[derive(Clone, Debug)]
@@ -395,6 +420,61 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
                 "receipt `entries[{index}].params` does not lead with the state word in root mode"
             )));
         }
+        let record_param = entry
+            .get("record_param")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                let mut fields = Vec::with_capacity(arr.len());
+                for item in arr {
+                    let name = item["name"].as_str().unwrap_or("").to_string();
+                    let kind = match item["kind"].as_str().unwrap_or("") {
+                        "scalar" => RecordParamFieldKindReceipt::Scalar {
+                            type_name: item["type"].as_str().unwrap_or("").to_string(),
+                            width: item["width"].as_u64().unwrap_or(4) as u32,
+                        },
+                        "str" => RecordParamFieldKindReceipt::Str,
+                        "list" => match item["elem_kind"].as_str().unwrap_or("") {
+                            "scalar" => RecordParamFieldKindReceipt::ListScalar {
+                                elem_type: item["elem_type"].as_str().unwrap_or("").to_string(),
+                                elem_width: item["elem_width"].as_u64().unwrap_or(4) as u32,
+                            },
+                            "str" => RecordParamFieldKindReceipt::ListStr,
+                            "record" => {
+                                let sub = item["elem_fields"]
+                                    .as_array()
+                                    .map(|fs| {
+                                        fs.iter()
+                                            .map(|lf| RecordParamLeafReceipt {
+                                                name: lf["name"].as_str().unwrap_or("").to_string(),
+                                                is_str: lf["kind"].as_str() == Some("str"),
+                                                type_name: lf["type"]
+                                                    .as_str()
+                                                    .unwrap_or("")
+                                                    .to_string(),
+                                                width: lf["width"].as_u64().unwrap_or(0) as u32,
+                                            })
+                                            .collect()
+                                    })
+                                    .unwrap_or_default();
+                                RecordParamFieldKindReceipt::ListRecord { elem_fields: sub }
+                            }
+                            other => {
+                                return Err(mismatch(format!(
+                                    "receipt `entries[{index}].record_param` unknown elem_kind `{other}`"
+                                )))
+                            }
+                        },
+                        other => {
+                            return Err(mismatch(format!(
+                                "receipt `entries[{index}].record_param` unknown kind `{other}`"
+                            )))
+                        }
+                    };
+                    fields.push(RecordParamFieldReceipt { name, kind });
+                }
+                Ok(fields)
+            })
+            .transpose()?;
         let symbol = entry["symbol"].as_str().unwrap_or("").to_string();
         entry_symbols.push(symbol.clone());
         entry_frames.push(EntryFrame {
@@ -403,6 +483,7 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
             params,
             result,
             symbol,
+            record_param,
         });
         let candidate = entry
             .get("candidate_entry")
