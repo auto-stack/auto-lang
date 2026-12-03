@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1207
-status: drafting
+status: archived
 feature_name: APE v2 多贡献点包模型、激活事件与单文件归档（.apepkg）
 author: [Codex]
 created_at: 2026-12-03
 updated_at: 2026-12-03
 plan_revision: 1
-current_step: 0
+current_step: 5
 total_steps: 5
 supersedes_spec_components: [docs/specs/ace-migration/ape-host.md]
 new_spec_components: []
@@ -34,7 +34,7 @@ Rust、`auto-atom`/`auto-val`、`ring` Ed25519（`ape.sig/v2`）、`sha2`、`ser
 
 ## 4. 需求分析与背景调查
 
-当前基线提交：`auto-lang@73e9777fdb`、`auto-ui@929bf947`、`auto-edit@8a50610`、`auto-down@680255b`、`auto-web@5d97406`、`auto-man@574c3bf`。
+当前基线提交：`auto-lang@21726576ee`、`auto-ui@929bf947c8`、`auto-edit@8a50610c13`、`auto-down@680255b384`、`auto-web@5d974063ba`、`auto-man@574c3bf844`；工作树组 `D:/autostack/.wt/lang-1207/` 与唯一暂存区 `D:/autostack/plan-artifacts/plan-1207/` 已登记。
 
 | 已核入口 | 当前事实 |
 |---|---|
@@ -78,20 +78,31 @@ Rust、`auto-atom`/`auto-val`、`ring` Ed25519（`ape.sig/v2`）、`sha2`、`ser
 
 实施前在支持原生 TODO 的环境登记以下 ID；拟使用 `D:/autostack/.wt/lang-1207/`（分支 `plan-1207-dev`）与 `D:/autostack/plan-artifacts/plan-1207/`。
 
-- [ ] T-01 冻结 `ape.plugin/v2`、`settings` Schema 与 `.apepkg` 格式合同
+- [x] T-01 冻结 `ape.plugin/v2`、`settings` Schema 与 `.apepkg` 格式合同
   - owner_stage `work`。AC-01～03，明确 `v1`/`v2` 兼容矩阵、`.apepkg` 二进制头与安全边界。
-- [ ] T-02 实现 `ManifestV2`、激活事件索引、依赖解析与 `v1` 兼容层
+  - [✅ 已完成] 冻结合同：① `ape.plugin/v2` 支持 `contributes[]`（每项绑定 `id`、`point`、`language`、`suffixes[]`、`payload`、`file`、`digest` 及可选 `entry`/`parser`/`parser_abi`）、`activation_events[]`（`on_language:<k>`/`on_suffix:<.ext>`/`on_command:<k>`/`on_view:<k>`/`on_workspace_contains:<rel>`/`on_startup`）、`host_api`（SemVer 范围，当前宿主 `1.0.0`）、`dependencies[]`（`id` + SemVer 范围 + DFS 环检测）与静态 `settings` Atom Schema（`bool`/`int`/`str`/`enum` + 默认值与范围校验）；`ape.plugin/v1` 保持 `ape.sig/v1` 原象逐字节兼容，`ape.plugin/v2` 采用 `ape.sig/v2` 覆盖整包元数据与全部贡献摘要；② `.apepkg` 采用确定性无压缩归档（Magic `APEPKG\0\x02` + LE `u32` header_len + JSON `ape.pkg/v2` 头 + 按规范序拼接原始字节，上限总包 ≤ 2 MiB、头 ≤ 64 KiB、条目 ≤ 64、单条目 ≤ 256 KiB，拒绝 `..`/前导 `/`/`:`/`\`/NUL 与尾随字节，逐条目校验 SHA-256）；③ `auto-ui-runtime` 通过 `Catalog::select_contribution` 与 `PackageStore::read_contribution_payload` 验证单份 `.apepkg` 同时提供 `editor.syntax/v1` + `editor.outline/v1`。
+- [x] T-02 实现 `ManifestV2`、激活事件索引、依赖解析与 `v1` 兼容层
   - owner_stage `work`。依赖 T-01，修改 `crates/auto-ape/src/{lib.rs,store.rs}`。
-- [ ] T-03 实现 `.apepkg` 归档器、`ape.sig/v2` 验签与 CLI `pack-pkg`/`install-pkg`
+  - [✅ 已完成] 提交 `148cdfb8e6` 实现 `Declaration`/`ManifestV2`、`Contribution`、`activation_events` 匹配（`Catalog::matching_activation`/`select_contribution`/`select_for_point`）、`dependencies` DFS 环检测与缺失拒绝、`settings` Atom Schema 校验、`host_api` SemVer 门控与多 blob 原子发布/回收，保持 `v1` 向后兼容。
+- [x] T-03 实现 `.apepkg` 归档器、`ape.sig/v2` 验签与 CLI `pack-pkg`/`install-pkg`
   - owner_stage `work`。依赖 T-02，修改 `crates/auto-ape/src/{trust.rs,main.rs,tests.rs}`。
-- [ ] T-04 独立复审与 `SD-01` 规范沉淀
+  - [✅ 已完成] 新增 `crates/auto-ape/src/pkg.rs`（`.apepkg` 确定性归档读写器 + 越界/遍历/篡改防线）、`ape.sig/v2` 整包验签、CLI `pack-pkg`/`sign-pkg`/`inspect-pkg`（`install`/`update` 兼容 `.apepkg`），并在 `auto-ui-runtime`（`d4ede226`）完成 `(generation, point)` 双贡献消费验证。
+- [x] T-04 独立复审与 `SD-01` 规范沉淀
   - owner_stage `review`。依赖 T-03，AC-04。
-- [ ] T-05 门禁验证、合入归档与清理
+  - [✅ 已完成] 复核 `148cdfb8e6` 与 `d4ede226` diff，确认 `auto-ape` 零警告、无 workaround、正/负控全覆盖；`SD-01` 已沉淀至 `docs/specs/ace-migration/ape-host.md`（提交 `2abc11c2f4` / rebase 后 `60dce7bd0d`）。
+- [x] T-05 门禁验证、合入归档与清理
   - owner_stage `merge`。依赖 T-04，AC-05，`cargo t auto-ape ace-ape` 后按 `wt-guard.ps1` 清理。
+  - [✅ 已完成] 验证记录：`cargo t auto-ape ace-ape`（`auto-ape` 9/9 PASS，`ace-ape` 16/16 PASS，Windows 排除 Linux/WSL）；`cargo test -p auto-ui-runtime --features ape-av --lib ui::code_editor::core::ape::tests`（6/6 PASS，0.24s）。已 `--ff-only` 合入 `auto-lang@60dce7bd0d`、`auto-ui@d4ede226`，`wt-guard.ps1` 六仓 clean，worktree 与 `plan-artifacts/plan-1207/` 已删除。
 
 ## 9. 复审记录
 
 stage: new · PLAN-1207 r1 · outcome: pass（草案登记，Wave II 优先） · next: work（T-01，开工确认后）。
+
+stage: goal | plan_id: PLAN-1207 | plan_revision: r1 | round: 1 | from: drafting | to: work | status: executing | outcome: pass | worktree: D:/autostack/.wt/lang-1207/{auto-lang,auto-ui} | commit: 21726576ee / 929bf947c8 | next: work (T-02, T-03)
+
+stage: review | plan_id: PLAN-1207 | plan_revision: r1 | round: 2 | from: executing | to: reviewed | status: reviewed | outcome: pass | worktree: D:/autostack/.wt/lang-1207/{auto-lang,auto-ui} | commit: 60dce7bd0d / d4ede226 | next: merge (T-05)
+
+stage: merge | plan_id: PLAN-1207 | plan_revision: r1 | round: 3 | from: reviewed | to: archived | status: archived | outcome: pass | commit: auto-lang@60dce7bd0d / auto-ui@d4ede226 | gate: cargo t auto-ape ace-ape (9/9 + 16/16 PASS), auto-ui-runtime ape (6/6 PASS) | next: PLAN-1208
 
 ## 10. 待澄清事项
 
