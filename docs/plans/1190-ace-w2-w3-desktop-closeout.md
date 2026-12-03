@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1190
-status: executing
+status: reviewed
 feature_name: W2/W3 桌面原生能力补齐
 author: [Codex]
 created_at: 2026-12-02
@@ -152,7 +152,7 @@ T-01 先形成 Design 69 r2 的可验证方案，明确句柄身份与相等、�
   - `owner_stage: work` · AC-01/02。和 UI-145 交叉验证受影响原入口，不同阶段分开记录版本；回填 985、1068。
 - [x] T-08 独立复核阶段证据
   - `owner_stage: review` · AC-03。在同一冻结工作树核对阶段输入、机器路径与负控，确认已给消费者的收据与实际版本一致。
-- [ ] T-09 合入、交付与归档
+- [x] T-09 合入、交付与归档
   - `owner_stage: merge` · AC-04。合入验收范围并落实规范增量，向有关计划交正式 SHA、命令和逐项结果，再按规则清理归档。
 
 ## 9. 复审记录
@@ -440,3 +440,10 @@ Design 69 路线 B 仍需冻结实施合同。019 的路由宿主及 022 的条�
 ② 旧 pin 目录被后续准备轮次清理后，旧 receipt 仍被复用，`verify_prepared` 以 `tool artifact missing or tampered` fail-closed（清空 `target/test-groups/prepared/*` 后从头准备）；
 ③ `native-runtimes` 的 `runtime-warm.exe` pin 哈希与 receipt 不符（同 pin 目录被就地重写），删该 pin 目录与 receipt 后与门禁串行重跑。
 结论：准备/门禁必须在工作树冻结且无并行 cargo 的窗口内串行执行；fail-closed 行为符合设计，不据此判代码失败。
+
+**T-09 合入记录（2026-12-03）**
+
+- `auto-lang`：`plan-1190-dev` 合入 master（`master` 快进到分支 tip `1a78dc0432`，含 merge `167c4ab2a9`/`1a78dc0432`、`61d316e127`、`c89046f374`、`74a4375522` 等）。
+- `auto-ui`：合入 commit `929bf947`（master 侧 PLAN-1201 `ac68d114` 保留）。
+- specs 沉淀：`d9f51cce4b`（`ac.host.table/6` 与 JSON/动态面）；本计划 026 的 `process.exit/env.get` 因 master 已有 table/6 顺延为 **`ac.host.table/7`**（实现与规范段同步更新于 §9「合入前同步 master」）。
+- 交付面：027 全部真实文件动作、026 AV/AC 双道 SQLite 提交回滚、041 AV 全流程（AC 侧 `D-1190-03`）、treeview/filetree 双道证据、003 包面 `math.round`；回交 985（W1 AV 收据）、1068（015/028 债务线 `D-1173-01`/`D-1097-17`，treeview/filetree A2R 必做项）。
