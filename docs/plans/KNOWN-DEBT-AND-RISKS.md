@@ -22,11 +22,12 @@
 - **owner**：待定。
 - **关闭条件**：011 的 `--source` 装载取得一帧（`ace_node_desktop_window --source <011-calculator>/src/front/app.at --instances 1 --hold-ms 4000 --min-frames 1` 退出 0）。2026-11-29 复核：四项仍未动。
 
-## D-1153-03 — 同一 handler 两次调用同一 helper、以及循环体里读 model 字段，被绑定期拒绝（OPEN，2026-11-29 PLAN-1153 T-06 复审 R6 登记）
+## D-1153-03 — 同一 handler 两次调用同一 helper、以及循环体里读 model 字段，被绑定期拒绝（CLOSED，2026-12-03 PLAN-1206 复验闭合）
 
 - **现象**：同一个 handler 里**两次调用同一个 helper**（`var a str = f(.x)` 之后 `var b str = f(.y)`）在绑定期报 `source.undefined: no local named self in scope`，诊断落在第二次调用所在行；只调一次通过，嵌套调用（`collect_ids(filter_tree(…))`）也通过。另一形：handler 的 `for` 循环体里读 model 字段（`for r in .rows { .shown = .shown + r.title }`）同样报 `no local named self`；改成先累加到局部、循环后再赋给字段则通过。两形都缩出过最小复现（PLAN-1153 第九轮途中），未修。
-- **owner**：待定。
+- **owner**：PLAN-1206。
 - **关闭条件**：两形都可编译并执行，各有永久用例。不在 011/018/026/007 的装载路径上，所以 PLAN-1153 未处理。
+- **解决**：`PLAN-1206`（`c00a5200cb`，`age_component.rs` `rewrite_view_data_reads_in` 放行 `ExprKind::Index` 基座改写）补齐 `plan1206_os064_frontdoor_and_binding::p1206_d1153_03_loop_reads_and_repeated_helper_calls_compile`（`for`/`while`/重复 helper）与 `plan1206_os064_av_exec::p1206_av_while_view_data_index_and_d1153_03_execute` 永久正反例并通过 `ace-core` / `ace-av` conformance。
 
 ## D-1153-04 — 018 另三条路由未通过：`/book/:id`、`/book/:id/chapter/:ch`、`/settings`（OPEN，2026-11-29 PLAN-1153 T-06 复审 R5 登记）
 

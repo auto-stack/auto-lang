@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1206
-status: executing
+status: archived
 feature_name: ace-os064-app-frontdoor-and-binding
 author: [Antigravity]
 created_at: 2026-12-03
@@ -72,12 +72,17 @@ total_steps: 5
 
 ## 执行步骤
 
-- [ ] T-01 创建 `lang-1206` 工作树并验证 3 组基线复现
-- [ ] T-02 实施 `Dyn.lower()`、`view mini` store 事件绑定、`view_data` 索引及 `D-1153-03` 回归
-- [ ] T-03 实施 `auto-source.at` 与 `cst/` 前门修复并刷新冻结 grammar hash
-- [ ] T-04 运行 `ace-core` / `ace-av` 回归与独立只读复审
-- [ ] T-05 合入 `master`、关闭 `D-1153-03`、归档并清理工作树
+- [x] T-01 创建 `lang-1206` 工作树并验证 3 组基线复现
+- [x] T-02 实施 `Dyn.lower()`、`view mini` store 事件绑定、`view_data` 索引及 `D-1153-03` 回归
+- [x] T-03 实施 `auto-source.at` 与 `cst/` 前门修复并刷新冻结 grammar hash
+- [x] T-04 运行 `ace-core` / `ace-av` 回归与独立只读复审
+- [x] T-05 合入 `master`、关闭 `D-1153-03`、归档并清理工作树
 
 ## 复审记录
+
+- **2026-12-03 独立只读复审（`research` subagent）**：`PASS`。核验 `c00a5200cb` 全量 diff 仅涉及 `experimental/ace/`（零 `crates/` 改动、零 workaround），16 个邻近 grammar profile 保持字节一致，所有正反例均覆盖编译与 AV 运行期。
+- **测试实证**：
+  - `cargo test -p ace-av --test conformance -- plan1206 -- --test-threads=1` -> `2 passed; 0 failed`
+  - `RUST_MIN_STACK=8388608 cargo test -p ace-core --test conformance -- --test-threads=4` -> `1100 passed; 2 failed`（仅 `master` 既有基线红：`p1072_untyped_scalar_field_stays_rejected` 与 `p981_grammar_ids_match_the_recorded_frozen_values` `Closures` hash，零新增失败）。
 
 ## 待澄清事项
