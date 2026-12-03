@@ -348,3 +348,153 @@ fn main() int {
     assert_eq!(err.0, "ace.rust/compile");
     assert!(err.1.contains("duplicate module id"), "{err:?}");
 }
+
+fn types_ctor_promotion_modules() -> Vec<(String, String)> {
+    vec![
+        (
+            "types".into(),
+            r#"pub enum InputContentBlock {
+    Text str
+    ToolUse(str, str, str)
+    ToolResult(str, str, ?bool)
+}
+
+pub type InputMessage {
+    role str
+    content List<InputContentBlock>
+
+    static fn user_text(text str) InputMessage {
+        return InputMessage("user", [InputContentBlock.Text(text)])
+    }
+
+    static fn tool_result(tool_use_id str, result str) InputMessage {
+        return InputMessage("user", [InputContentBlock.ToolResult(tool_use_id, result, None)])
+    }
+}
+
+pub type OptNote {
+    title str
+    detail ?str
+}
+"#
+            .into(),
+        ),
+        (
+            "main".into(),
+            r#"use types: InputMessage, InputContentBlock, OptNote
+
+fn make_note(t str, d str) OptNote {
+    return OptNote { title: t, detail: Some(d) }
+}
+
+fn describe_block(b InputContentBlock) Str {
+    is b {
+        InputContentBlock.Text(s) -> return s
+        InputContentBlock.ToolUse(id, name, input) -> return `${id}:${name}:${input}`
+        InputContentBlock.ToolResult(id, res, _) -> return `${id}=${res}`
+    }
+}
+
+fn main() int {
+    var m1 = InputMessage.user_text("hello")
+    var m2 = InputMessage.tool_result("tu_1", "ok")
+    let note = make_note("n1", "detail")
+    let first = describe_block(m1.content.remove(0))
+    let second = describe_block(m2.content.remove(0))
+    var d_out = "none"
+    is note.detail {
+        Some(v) -> d_out = v
+        None -> {}
+    }
+    print(`${m1.role}|${first}|${second}|${note.title}:${d_out}`)
+    return 0
+}
+"#
+            .into(),
+        ),
+    ]
+}
+
+#[test]
+fn p1188_borrowed_str_and_option_promote_in_ctors_and_reject_bad_types() {
+    let fileset = transpile_package_rust(&types_ctor_promotion_modules(), "main")
+        .expect("borrowed str and Option(str) in constructors must compile cleanly");
+    let generated = fileset
+        .files
+        .iter()
+        .find(|f| f.name == "generated.rs")
+        .expect("generated.rs");
+    assert!(generated.text.contains("user_text"));
+    assert!(generated.text.contains("tool_result"));
+
+    // 负控 1：枚举载荷传入 int 代替 str 必须拒 source.type-mismatch
+    let err = transpile_package_rust(
+        &[
+            ("types".into(), "pub enum Block { Text str }\n".into()),
+            (
+                "main".into(),
+                "use types: Block\nfn main() int {\n    let b = Block.Text(42)\n    return 0\n}\n"
+                    .into(),
+            ),
+        ],
+        "main",
+    )
+    .expect_err("int payload for str enum variant must refuse");
+    assert_eq!(err.0, "ace.rust/compile");
+    assert!(err.1.contains("source.type-mismatch"), "{err:?}");
+
+    // 负控 2：同模块位置构造传入 int 代替 str 字段必须拒 source.type-mismatch
+    let err = transpile_package_rust(
+        &[(
+            "main".into(),
+            "type Pair { role str }\nfn main() int {\n    let p = Pair(7)\n    return 0\n}\n"
+                .into(),
+        )],
+        "main",
+    )
+    .expect_err("int arg for str positional field must refuse");
+    assert_eq!(err.0, "ace.rust/compile");
+    assert!(err.1.contains("source.type-mismatch"), "{err:?}");
+}
+
+#[test]
+#[ignore = "explicit rustc cold-build check for PLAN-1188 Phase 3a"]
+fn p1188_borrowed_str_and_option_ctors_cold_build_and_run() {
+    let fileset = transpile_package_rust(&types_ctor_promotion_modules(), "main")
+        .expect("transpile types_ctor_promotion_modules");
+    let dir = std::env::temp_dir().join(format!(
+        "p1188-ctor-promote-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let src_dir = dir.join("src");
+    std::fs::create_dir_all(&src_dir).expect("mkdir src");
+    for f in &fileset.files {
+        std::fs::write(src_dir.join(&f.name), &f.text).expect("write");
+    }
+    let exe = dir.join(if cfg!(windows) { "app.exe" } else { "app" });
+    let rustc = std::process::Command::new("rustc")
+        .arg("--edition")
+        .arg("2021")
+        .arg(src_dir.join("main.rs"))
+        .arg("-o")
+        .arg(&exe)
+        .output()
+        .expect("run rustc");
+    assert!(
+        rustc.status.success(),
+        "rustc failed:\n{}",
+        String::from_utf8_lossy(&rustc.stderr)
+    );
+    let run = std::process::Command::new(&exe).output().expect("run exe");
+    assert!(run.status.success(), "exe failed");
+    let stdout = String::from_utf8_lossy(&run.stdout);
+    assert!(
+        stdout.contains("user|hello|tu_1=ok|n1:detail"),
+        "unexpected stdout: {stdout:?}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
