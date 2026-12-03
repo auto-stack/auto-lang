@@ -61,9 +61,7 @@ pub fn compile_package_product_auto_prepared(
     budget: FrontBudget,
     prepare: impl FnOnce(&mut BoundPackages) -> Result<(), Vec<Diagnostic>>,
 ) -> Result<PackageProduct, Vec<PackageDiagnostic>> {
-    compile_package_product_auto_prepared_with_context(
-        inputs, entry, caps, budget, None, prepare,
-    )
+    compile_package_product_auto_prepared_with_context(inputs, entry, caps, budget, None, prepare)
 }
 
 /// PLAN-1194 (T-02): Assemble the on-demand `std` closure for ordinary Auto
@@ -160,7 +158,9 @@ pub fn assemble_auto_package_stdlib_inputs(
     if uses_any_http {
         for (name, content) in ace_core::source::packages::stdlib_http_files() {
             let needed = match name.as_str() {
-                "httpwire.at" => uses_wire || uses_file || uses_http || uses_httpclient || uses_httpserver,
+                "httpwire.at" => {
+                    uses_wire || uses_file || uses_http || uses_httpclient || uses_httpserver
+                }
                 "httpfile.at" => uses_file || uses_http,
                 "httpclient.at" => uses_httpclient || uses_http,
                 "http.at" => uses_http,
@@ -194,8 +194,7 @@ pub fn compile_package_product_auto_prepared_with_context(
     // resolves against the frozen legacy modules unless the program brings
     // its own module of that name.
     let sources: Vec<&str> = inputs.iter().map(|unit| unit.source.as_str()).collect();
-    let (legacy_text, legacy_result) =
-        ace_core::source::adapter::legacy_auto_imports(&sources);
+    let (legacy_text, legacy_result) = ace_core::source::adapter::legacy_auto_imports(&sources);
     let mut inputs_owned: Vec<PackageModuleInput> = inputs.to_vec();
     let has = |package: &str, id: &str| {
         inputs
@@ -241,6 +240,45 @@ pub fn compile_package_product_auto_prepared_with_context(
         .map_err(|d| vec![bound.locate(d)])?;
     ace_core::source::adapter::complete_auto_signatures(&mut bound.program)
         .map_err(|ds| locate_all(&bound, ds))?;
+    // Synthesize `Map<str, V>` before `instantiate_auto_program_scoped` so
+    // `discover_auto_instance_calls` (which runs `resolve`) never sees raw
+    // `Map<K, V>` when a package also imports generic stdlib items (e.g. `std.json`).
+    let map_start = bound.source_len() + 1;
+    let (map_names, map_source) =
+        ace_core::source::map_synth::synthesize_package_maps(&mut bound.program, map_start)
+            .map_err(|ds| locate_all(&bound, ds))?;
+    if !map_names.is_empty() {
+        for mname in &map_names {
+            bound.type_origins.insert(
+                mname.clone(),
+                ("__ace".into(), "stdlib_map".into(), mname.clone()),
+            );
+            for meth in [
+                "new", "set", "insert", "get", "get_or", "contains", "has", "remove", "clear",
+                "len", "size", "keys",
+            ] {
+                bound.origins.insert(
+                    format!("{mname}.{meth}"),
+                    (
+                        "__ace".into(),
+                        "stdlib_map".into(),
+                        format!("{mname}.{meth}"),
+                    ),
+                );
+            }
+        }
+        bound.input_hash = ace_core::runtime_contract::sha256_hex(
+            format!("package/stdlib-map/1\n{}\n{map_source}", bound.input_hash).as_bytes(),
+        );
+        bound
+            .segments
+            .push(ace_core::source::packages::PackageSegment {
+                package: "__ace".into(),
+                module: "stdlib_map".into(),
+                source: map_source,
+                start: map_start,
+            });
+    }
     if bound.program.has_instance_templates() {
         let origins = &bound.origins;
         let version_by_module: std::collections::BTreeMap<_, _> = inputs
@@ -301,37 +339,6 @@ pub fn compile_package_product_auto_prepared_with_context(
             });
             bound.origins.insert(concrete, origin);
         }
-    }
-    let map_start = bound.source_len() + 1;
-    let (map_names, map_source) =
-        ace_core::source::map_synth::synthesize_package_maps(&mut bound.program, map_start)
-            .map_err(|ds| locate_all(&bound, ds))?;
-    if !map_names.is_empty() {
-        for mname in &map_names {
-            bound
-                .type_origins
-                .insert(mname.clone(), ("__ace".into(), "stdlib_map".into(), mname.clone()));
-            for meth in [
-                "new", "set", "insert", "get", "get_or", "contains", "has", "remove", "clear",
-                "len", "size", "keys",
-            ] {
-                bound.origins.insert(
-                    format!("{mname}.{meth}"),
-                    ("__ace".into(), "stdlib_map".into(), format!("{mname}.{meth}")),
-                );
-            }
-        }
-        bound.input_hash = ace_core::runtime_contract::sha256_hex(
-            format!("package/stdlib-map/1\n{}\n{map_source}", bound.input_hash).as_bytes(),
-        );
-        bound
-            .segments
-            .push(ace_core::source::packages::PackageSegment {
-                package: "__ace".into(),
-                module: "stdlib_map".into(),
-                source: map_source,
-                start: map_start,
-            });
     }
     ace_core::source::json_encode_synth::synthesize_json_encodable_methods(&mut bound.program)
         .map_err(|ds| locate_all(&bound, ds))?;

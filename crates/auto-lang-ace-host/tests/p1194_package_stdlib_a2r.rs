@@ -6,7 +6,9 @@
 //! 3. 已知字节 SHA-256 与 Base64；
 //! 4. 负控：缺失导入具名拒、错误平台具名拒、仅文件工程不含 `a2x_net_`。
 
-use ace_core::source::packages::{AssemblyBackend, PackageAssemblyContext, ProviderChoice, TargetOs};
+use ace_core::source::packages::{
+    AssemblyBackend, PackageAssemblyContext, ProviderChoice, TargetOs,
+};
 use auto_lang_ace_host::rust_transpile::{
     transpile_package_rust, transpile_package_rust_with_context, AceRustFileSet,
 };
@@ -102,7 +104,8 @@ fn main() int {
         .find(|f| f.name == "generated.rs")
         .expect("generated.rs");
     assert!(
-        !generated.text.contains("a2x_net_") && !runtime.text.contains("a2x_net_tcp_connect(") || !generated.text.contains("a2x_net_"),
+        !generated.text.contains("a2x_net_") && !runtime.text.contains("a2x_net_tcp_connect(")
+            || !generated.text.contains("a2x_net_"),
         "file-only project must not emit network calls in generated.rs"
     );
     assert!(
@@ -208,10 +211,16 @@ fn main() int {{
         String::from_utf8_lossy(&run.stderr)
     );
     let stdout = String::from_utf8_lossy(&run.stdout);
-    assert!(stdout.contains("201|ok-post"), "unexpected stdout: {stdout:?}");
+    assert!(
+        stdout.contains("201|ok-post"),
+        "unexpected stdout: {stdout:?}"
+    );
 
     let req_text = server.join().expect("server thread");
-    assert!(req_text.starts_with("POST /api/test HTTP/1.1"), "{req_text:?}");
+    assert!(
+        req_text.starts_with("POST /api/test HTTP/1.1"),
+        "{req_text:?}"
+    );
     assert!(
         req_text.to_ascii_lowercase().contains("x-test: p1194"),
         "{req_text:?}"
@@ -239,11 +248,8 @@ fn p1194_v01_negative_controls_missing_import_and_wrong_platform() {
         "main".into(),
         "use std.file.exists\nfn main() int { if exists(\".\") { return 1 }\n return 0 }\n".into(),
     )];
-    let bad_ctx = PackageAssemblyContext::new(
-        AssemblyBackend::Av,
-        ProviderChoice::Auto,
-        TargetOs::Macos,
-    );
+    let bad_ctx =
+        PackageAssemblyContext::new(AssemblyBackend::Av, ProviderChoice::Auto, TargetOs::Macos);
     let err_plat = transpile_package_rust_with_context(&sys_mod, "main", &bad_ctx).unwrap_err();
     assert_eq!(err_plat.0, "ace.rust/compile", "{err_plat:?}");
 }
@@ -448,8 +454,7 @@ fn main() int {
     // mk=0, names=3 (note.txt, bin.dat, sub), wcnt>=4 (note.txt, bin.dat, sub, sub/deep),
     // bad_ok=0, txt_bin=0, dat_bin=1, model=auto-1, tok=5000000000, is_n=1, miss_n=1, bad_j_none=1
     assert!(
-        stdout.contains("0|3|4|0|0|1|auto-1|5000000000|1|1|")
-            && stdout.contains("|1\n"),
+        stdout.contains("0|3|4|0|0|1|auto-1|5000000000|1|1|") && stdout.contains("|1\n"),
         "unexpected v03 stdout: {stdout:?}"
     );
     assert!(probe_dir.join("sub/deep").is_dir());
@@ -556,5 +561,185 @@ fn main() int {
         stdout.contains("exec:5|1|1|2|42|0|1|fast|1"),
         "unexpected v04 stdout: {stdout:?}"
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn p1194_v02_json_and_map_coexist_with_generic_templates() {
+    let modules = vec![
+        (
+            "settings".into(),
+            r#"use std.json: parse
+
+pub type Settings {
+    vars Map<str, str>
+
+    static fn from_json(raw str) Settings {
+        var vars Map<str, str> = Map.new()
+        is parse(raw) {
+            Some(v) -> {
+                if v.is_object() {
+                    vars.insert("MODEL", v.get_str("model"))
+                }
+            }
+            None -> {}
+        }
+        return Settings { vars: vars }
+    }
+}
+"#
+            .into(),
+        ),
+        (
+            "main".into(),
+            r#"use settings.Settings
+
+fn main() int {
+    let s = Settings.from_json("{\"model\":\"auto-1\"}")
+    print(s.vars.get_or("MODEL", "none"))
+    return 0
+}
+"#
+            .into(),
+        ),
+    ];
+
+    let fileset = transpile_package_rust(&modules, "main")
+        .expect("std.json + Map<str, str> must compile cleanly together");
+    let (dir, exe) = write_and_build_exe("json-map", &fileset);
+    let run = Command::new(&exe).output().expect("run json-map exe");
+    assert!(
+        run.status.success(),
+        "json-map exe failed: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&run.stdout);
+    assert!(stdout.contains("auto-1"), "unexpected stdout: {stdout:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a2x_rust_loop_continue_clone_and_variant_move_cold_build() {
+    let modules = vec![(
+        "main".into(),
+        r#"enum Mode {
+    Fast
+    Named str
+}
+
+type Bag {
+    items List<str>
+    mode Mode
+}
+
+enum Entry {
+    Pair(str, str, str)
+}
+
+fn take_bag(b Bag) int {
+    return b.items.len()
+}
+
+fn main() int {
+    // 1. for loop with early continue before a later owned Str local (E0425)
+    var i int = 0
+    var sum int = 0
+    for i < 4 {
+        let head = `k${i}`
+        if i == 1 {
+            i = i + 1
+            continue
+        }
+        let later = `${head}_tail`
+        if later != "" {
+            sum = sum + 1
+        }
+        i = i + 1
+    }
+
+    // 2. Record.clone() with List<Str> and Variant field (E0507)
+    var items List<Str> = List<Str>.new()
+    let s1 = "a".to(Str)
+    items.push(s1.move)
+    let bag = Bag(items, Mode.Named("ok".to(Str)))
+    let bag_copy_len = take_bag(bag.clone())
+
+    // 3. for loop moving owned Str locals into multi-field variant pushed to List (E0382)
+    var entries List<Entry> = List<Entry>.new()
+    var j int = 0
+    for j < 2 {
+        let a = `x${j}`
+        let b = `y${j}`
+        let c = `z${j}`
+        entries.push(Entry.Pair(a, b, c))
+        j = j + 1
+    }
+
+    print(`${sum}|${bag_copy_len}|${entries.len()}`)
+    return 0
+}
+"#
+        .into(),
+    )];
+
+    let fileset = transpile_package_rust(&modules, "main").expect("transpile must succeed");
+    let (dir, exe) = write_and_build_exe("a2x-loop-clone-move", &fileset);
+    let run = Command::new(&exe).output().expect("run exe");
+    assert!(
+        run.status.success(),
+        "exe failed: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&run.stdout);
+    assert!(stdout.contains("3|1|2"), "unexpected stdout: {stdout:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn collections_facts_loop_move_then_reinit_survives_nested_break() {
+    let modules = vec![(
+        "main".into(),
+        r#"fn main() int {
+    var out List<Str> = List<Str>.new()
+    var buf = ""
+    var outer int = 0
+    var idx int = 0
+    for outer < 3 {
+        var inner int = 0
+        for inner < 40 {
+            if idx >= 90 {
+                break
+            }
+            if idx == 45 {
+                out.push(buf.move)
+                buf = ""
+            } else {
+                buf = `${buf}x`
+            }
+            idx = idx + 1
+            inner = inner + 1
+        }
+        outer = outer + 1
+    }
+    if buf != "" {
+        out.push(buf.move)
+    }
+    print(`${out.len()}|${out.get(0).len()}|${out.get(1).len()}`)
+    return 0
+}
+"#
+        .into(),
+    )];
+
+    let fileset = transpile_package_rust(&modules, "main").expect("transpile must succeed");
+    let (dir, exe) = write_and_build_exe("loop-move-reinit", &fileset);
+    let run = Command::new(&exe).output().expect("run exe");
+    assert!(
+        run.status.success(),
+        "exe failed: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&run.stdout);
+    assert!(stdout.contains("2|45|44"), "unexpected stdout: {stdout:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }

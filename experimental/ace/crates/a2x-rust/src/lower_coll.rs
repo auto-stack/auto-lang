@@ -749,29 +749,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
     /// stays safe). Emitted once per real back edge: at the body's
     /// fall-through and at every `continue` into this loop.
     fn back_edge_poll(&self, lb: hir::BlockId) -> RStmt {
-        let mut poll_frees = self
-            .facts
-            .exit_frees
-            .get(&(lb.0, None))
-            .map(|f| {
-                f.iter()
-                    .filter_map(|r| match r {
-                        FreeRef::Local(l) => {
-                            // PLAN-1115 (T-05): a local whose value moved
-                            // into a binding/consumer frees nowhere here.
-                            if self.borrow_list_locals.contains(l) || self.moved_locals.contains(l)
-                            {
-                                return None;
-                            }
-                            let ty = self.local_ty(hir::LocalId(*l)).ok()?;
-                            let k = self.owned_kind_of_ty(ty)?;
-                            Some((self.local_name_of(hir::LocalId(*l)), self.free_call(k)))
-                        }
-                        _ => None,
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
+        let mut poll_frees = Vec::new();
         if let Some(surv) = self.facts.loop_survivors.get(&lb.0) {
             for l in surv {
                 if self.borrow_list_locals.contains(l) || self.moved_locals.contains(l) {
@@ -1408,16 +1386,18 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     // ownership verification upstream).
                     let saved_moves = self.moved_locals.clone();
                     let lowered_body = self.block(*lb);
-                    self.moved_locals = saved_moves;
                     self.protected = saved;
                     self.loop_stack.pop();
                     let mut body_stmts = lowered_body?;
                     // back-edge: per-iteration scoped frees (recorded at the
-                    // body block's fall-through), then the cooperative poll
-                    // whose error path frees the survivors too
+                    // body block's fall-through) use the loop body's moved
+                    // locals so values moved in this iteration are not freed,
+                    // then restore pre-loop moved_locals before polling
+                    // outer-scope survivors.
                     if let Some(frees) = self.facts.exit_frees.get(&(lb.0, None)) {
                         body_stmts.extend(self.free_stmts(frees));
                     }
+                    self.moved_locals = saved_moves;
                     if !ace_a2x_core::semantic_view::block_always_terminates(self.f.body, *lb) {
                         body_stmts.push(self.back_edge_poll(*lb));
                     }
@@ -2478,9 +2458,10 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     )))
                 }
             };
-            let path = args.first().copied().ok_or_else(|| {
-                A2xReject::unsupported_expr(format!("`{callee}` takes a path"))
-            })?;
+            let path = args
+                .first()
+                .copied()
+                .ok_or_else(|| A2xReject::unsupported_expr(format!("`{callee}` takes a path")))?;
             let path = this.operand_str_view(path, out)?;
             let (record, _) = port_record(port)?;
             this.coll_temp(
@@ -2496,7 +2477,14 @@ impl<'a, 'v> CollLower<'a, 'v> {
 
         if let Some(op) = self.view.age_resource_op(symbol) {
             if op.params.iter().any(|p| matches!(p, VT::Str)) {
-                return lower_host_identity(self, op.symbol, op.callee, op.result_port, eval_args, out);
+                return lower_host_identity(
+                    self,
+                    op.symbol,
+                    op.callee,
+                    op.result_port,
+                    eval_args,
+                    out,
+                );
             }
             let fields = AGE_PORT_FIELDS
                 .iter()
@@ -2532,7 +2520,12 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 .map(|(f, _)| format!("f_{}", sanitize(f)))
                 .zip(values)
                 .collect();
-            return self.coll_temp_plain(id, record.clone(), RExpr::RecCtor { record, fields }, out);
+            return self.coll_temp_plain(
+                id,
+                record.clone(),
+                RExpr::RecCtor { record, fields },
+                out,
+            );
         }
 
         if let Some(op) = self.view.age_gfx_op(symbol) {
@@ -2694,7 +2687,8 @@ impl<'a, 'v> CollLower<'a, 'v> {
                                         if matches!(
                                             inner.as_ref(),
                                             RExpr::GlobalRead {
-                                                record_read: true, ..
+                                                record_read: true,
+                                                ..
                                             }
                                         ) =>
                                     {
@@ -3900,9 +3894,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 let v = self.expr(value, out)?;
                 let vty = root_ty_of(self, value)?;
                 let v = pack_to_dyn(self.view, v, vty);
-                let v = if matches!(vty, Ty::Dyn | Ty::Object(_))
-                    && matches!(v, RExpr::Local(_))
-                {
+                let v = if matches!(vty, Ty::Dyn | Ty::Object(_)) && matches!(v, RExpr::Local(_)) {
                     self.wrap(
                         id,
                         RExpr::Call {
