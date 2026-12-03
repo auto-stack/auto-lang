@@ -12,6 +12,8 @@ pub const SYNTAX_POINT: &str = "editor.syntax/v1";
 pub const MAX_DOCUMENT_BYTES: usize = 128 * 1024;
 pub const MAX_RULES: usize = 64;
 pub const MAX_TOKENS: usize = 4096;
+pub const MAX_QUERY_BYTES: usize = 64 * 1024;
+pub const MAX_QUERY_DEPTH: usize = 64;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -43,6 +45,10 @@ pub enum Category {
     Number,
     String,
     Comment,
+    Function,
+    Type,
+    Variable,
+    Punctuation,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -68,6 +74,67 @@ pub fn validate_tokens(text: &str, tokens: &[Token]) -> Result<(), Error> {
         previous_end = token.end;
     }
     Ok(())
+}
+
+/// Validate a Tree-sitter highlight query payload before host compilation.
+pub fn validate_query_source(bytes: &[u8]) -> Result<&str, Error> {
+    if bytes.is_empty() {
+        return Err(Error::Resource("empty query".into()));
+    }
+    if bytes.len() > MAX_QUERY_BYTES {
+        return Err(Error::Budget("query bytes"));
+    }
+    if bytes.contains(&0) {
+        return Err(Error::Resource("nul byte in query".into()));
+    }
+    let text = std::str::from_utf8(bytes).map_err(|err| Error::Resource(err.to_string()))?;
+    let mut stack = Vec::new();
+    let mut in_string = false;
+    let mut escape = false;
+    let mut in_comment = false;
+    for &byte in bytes {
+        if in_comment {
+            if byte == b'\n' {
+                in_comment = false;
+            }
+            continue;
+        }
+        if in_string {
+            if escape {
+                escape = false;
+            } else if byte == b'\\' {
+                escape = true;
+            } else if byte == b'"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match byte {
+            b';' => in_comment = true,
+            b'"' => in_string = true,
+            b'(' | b'[' => {
+                stack.push(byte);
+                if stack.len() > MAX_QUERY_DEPTH {
+                    return Err(Error::Budget("query depth"));
+                }
+            }
+            b')' => {
+                if stack.pop() != Some(b'(') {
+                    return Err(Error::Resource("malformed query".into()));
+                }
+            }
+            b']' => {
+                if stack.pop() != Some(b'[') {
+                    return Err(Error::Resource("malformed query".into()));
+                }
+            }
+            _ => {}
+        }
+    }
+    if in_string || !stack.is_empty() {
+        return Err(Error::Resource("malformed query".into()));
+    }
+    Ok(text)
 }
 
 /// Whole-word literal rules. Work is bounded by the number of input bytes
@@ -160,6 +227,11 @@ impl Provider {
             #[cfg(not(feature = "av"))]
             Payload::Source | Payload::Abc => {
                 return Err(Error::Compatibility("AV provider not enabled".into()));
+            }
+            Payload::TreesitterQuery => {
+                return Err(Error::Compatibility(
+                    "host tree-sitter parser adapter required".into(),
+                ));
             }
         };
         Ok(Self(provider))

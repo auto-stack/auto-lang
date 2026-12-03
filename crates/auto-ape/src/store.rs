@@ -1,4 +1,4 @@
-use crate::{Error, Provider, Rules, SYNTAX_POINT};
+use crate::{validate_query_source, Error, Provider, Rules, MAX_QUERY_BYTES, SYNTAX_POINT};
 use auto_atom::AtomParser;
 use auto_val::AtomSource;
 use serde::{Deserialize, Serialize};
@@ -19,6 +19,7 @@ pub enum Payload {
     Resource,
     Source,
     Abc,
+    TreesitterQuery,
 }
 
 impl Payload {
@@ -27,6 +28,7 @@ impl Payload {
             Self::Resource => "syntax.json",
             Self::Source => "highlight.at",
             Self::Abc => "highlight.abc",
+            Self::TreesitterQuery => "highlights.scm",
         }
     }
 
@@ -34,6 +36,7 @@ impl Payload {
         match self {
             Self::Resource => Rules::MAX_BYTES,
             Self::Source | Self::Abc => MAX_PAYLOAD,
+            Self::TreesitterQuery => MAX_QUERY_BYTES,
         }
     }
 }
@@ -48,6 +51,10 @@ struct Declaration {
     language: String,
     suffix: String,
     payload: Payload,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    parser: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    parser_abi: Option<u32>,
 }
 
 impl Declaration {
@@ -73,6 +80,24 @@ impl Declaration {
         {
             return Err(Error::Manifest("invalid identity or suffix".into()));
         }
+        match self.payload {
+            Payload::TreesitterQuery => {
+                if !self.parser.as_deref().is_some_and(valid_key)
+                    || !self.parser_abi.is_some_and(|abi| abi > 0)
+                {
+                    return Err(Error::Manifest(
+                        "treesitter_query requires valid parser and parser_abi".into(),
+                    ));
+                }
+            }
+            _ => {
+                if self.parser.is_some() || self.parser_abi.is_some() {
+                    return Err(Error::Manifest(
+                        "parser metadata is only valid for treesitter_query payload".into(),
+                    ));
+                }
+            }
+        }
         Ok(())
     }
 }
@@ -96,6 +121,12 @@ impl Package {
     }
     pub fn payload(&self) -> Payload {
         self.declaration.payload
+    }
+    pub fn parser(&self) -> Option<&str> {
+        self.declaration.parser.as_deref()
+    }
+    pub fn parser_abi(&self) -> Option<u32> {
+        self.declaration.parser_abi
     }
     pub fn digest(&self) -> &str {
         &self.digest
@@ -200,6 +231,21 @@ impl PackageStore {
     /// Compare the catalog revision captured before staging. The lock is OS
     /// owned and released even if a writer exits during staging or publication.
     pub fn apply(&self, expected: u64, command: Command<'_>) -> Result<Catalog, Error> {
+        self.apply_with(expected, command, |package, bytes| {
+            admit_candidate(package.payload(), bytes)
+        })
+    }
+
+    /// Apply a catalog mutation using an additional host-supplied admission hook.
+    pub fn apply_with<F>(
+        &self,
+        expected: u64,
+        command: Command<'_>,
+        mut admit: F,
+    ) -> Result<Catalog, Error>
+    where
+        F: FnMut(&Package, &[u8]) -> Result<(), Error>,
+    {
         fs::create_dir_all(&self.0)?;
         let lock = OpenOptions::new()
             .read(true)
@@ -228,6 +274,7 @@ impl PackageStore {
                     return Err(Error::Budget("installed plugins"));
                 }
                 admit_candidate(package.payload(), &bytes)?;
+                admit(&package, &bytes)?;
                 let previous = existing.map(|record| record.active.clone());
                 atomic_write(&self.blob(package.digest()), &bytes)?;
                 catalog.plugins.insert(
@@ -248,7 +295,9 @@ impl PackageStore {
                     .previous
                     .as_mut()
                     .ok_or_else(|| Error::Conflict("no prior version".into()))?;
-                admit_candidate(previous.payload(), &self.read_payload(previous)?)?;
+                let bytes = self.read_payload(previous)?;
+                admit_candidate(previous.payload(), &bytes)?;
+                admit(previous, &bytes)?;
                 std::mem::swap(&mut record.active, previous);
                 record.generation = generation;
             }
@@ -341,7 +390,14 @@ fn decode_declaration(bytes: &[u8]) -> Result<auto_val::Value, Error> {
 }
 
 fn admit_candidate(payload: Payload, bytes: &[u8]) -> Result<(), Error> {
-    Provider::prepare(payload, bytes)?.highlight("é = true\n")?;
+    match payload {
+        Payload::TreesitterQuery => {
+            validate_query_source(bytes)?;
+        }
+        Payload::Resource | Payload::Source | Payload::Abc => {
+            Provider::prepare(payload, bytes)?.highlight("é = true\n")?;
+        }
+    }
     Ok(())
 }
 

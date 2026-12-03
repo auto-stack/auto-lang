@@ -237,3 +237,140 @@ fn uninstall_retry_reclaims_a_previously_locked_blob() {
     assert_eq!(retry.revision(), 2);
     assert!(!blob.exists(), "retry must reclaim the retired payload");
 }
+
+#[test]
+fn treesitter_query_pack_validates_metadata_depth_and_host_admission() {
+    use crate::{validate_query_source, Payload, MAX_QUERY_BYTES, MAX_QUERY_DEPTH};
+
+    let temp = tempfile::tempdir().unwrap();
+    let missing_parser = temp.path().join("missing_parser.at");
+    let query_file = temp.path().join("highlights.scm");
+    fs::write(&query_file, b"(string) @string\n").unwrap();
+    fs::write(
+        &missing_parser,
+        r#"{
+            schema: "ape.plugin/v1"
+            id: "autoedit.json"
+            version: "1.0.0"
+            point: "editor.syntax/v1"
+            language: "json"
+            suffix: ".json"
+            payload: "treesitter_query"
+        }"#,
+    )
+    .unwrap();
+    assert!(matches!(
+        pack(&missing_parser, &query_file, &temp.path().join("bad1")),
+        Err(crate::Error::Manifest(_))
+    ));
+
+    let parser_on_resource = temp.path().join("parser_on_resource.at");
+    let rules_file = temp.path().join("syntax.json");
+    fs::write(&rules_file, br#"[{"word":"true","category":"constant"}]"#).unwrap();
+    fs::write(
+        &parser_on_resource,
+        r#"{
+            schema: "ape.plugin/v1"
+            id: "autoedit.toml"
+            version: "1.0.0"
+            point: "editor.syntax/v1"
+            language: "toml"
+            suffix: ".toml"
+            payload: "resource"
+            parser: "toml"
+            parser_abi: 14
+        }"#,
+    )
+    .unwrap();
+    assert!(matches!(
+        pack(&parser_on_resource, &rules_file, &temp.path().join("bad2")),
+        Err(crate::Error::Manifest(_))
+    ));
+
+    assert!(matches!(
+        validate_query_source(b""),
+        Err(crate::Error::Resource(_))
+    ));
+    assert!(matches!(
+        validate_query_source(b"(string"),
+        Err(crate::Error::Resource(_))
+    ));
+    assert!(matches!(
+        validate_query_source(br#"(string) ; "unclosed in comment ok"#),
+        Ok(_)
+    ));
+    assert!(matches!(
+        validate_query_source(br#"("unclosed) @string"#),
+        Err(crate::Error::Resource(_))
+    ));
+    let mut oversized = b"(string) @string\n".to_vec();
+    oversized.resize(MAX_QUERY_BYTES + 1, b' ');
+    assert!(matches!(
+        validate_query_source(&oversized),
+        Err(crate::Error::Budget("query bytes"))
+    ));
+    let too_deep = format!(
+        "{}(string){}",
+        "(".repeat(MAX_QUERY_DEPTH),
+        ")".repeat(MAX_QUERY_DEPTH)
+    );
+    assert!(matches!(
+        validate_query_source(too_deep.as_bytes()),
+        Err(crate::Error::Budget("query depth"))
+    ));
+
+    let valid_decl = temp.path().join("plugin.at");
+    fs::write(
+        &valid_decl,
+        r#"{
+            schema: "ape.plugin/v1"
+            id: "autoedit.json"
+            version: "1.0.0"
+            point: "editor.syntax/v1"
+            language: "json"
+            suffix: ".json"
+            payload: "treesitter_query"
+            parser: "json"
+            parser_abi: 14
+        }"#,
+    )
+    .unwrap();
+    let v1_dir = temp.path().join("v1");
+    pack(&valid_decl, &query_file, &v1_dir).unwrap();
+    assert!(v1_dir.join("highlights.scm").is_file());
+    assert!(v1_dir.join("plugin.atom").is_file());
+
+    let store = PackageStore::new(temp.path().join("catalog"));
+    let installed = store
+        .apply_with(0, Command::Install(&v1_dir), |pkg, _| {
+            assert_eq!(pkg.payload(), Payload::TreesitterQuery);
+            assert_eq!(pkg.parser(), Some("json"));
+            assert_eq!(pkg.parser_abi(), Some(14));
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(installed.revision(), 1);
+
+    let v2_decl = temp.path().join("plugin2.at");
+    fs::write(
+        &v2_decl,
+        fs::read_to_string(&valid_decl)
+            .unwrap()
+            .replace("1.0.0", "2.0.0"),
+    )
+    .unwrap();
+    let v2_dir = temp.path().join("v2");
+    pack(&v2_decl, &query_file, &v2_dir).unwrap();
+    assert!(matches!(
+        store.apply_with(1, Command::Update(&v2_dir), |_, _| {
+            Err(crate::Error::Compatibility("abi mismatch".into()))
+        }),
+        Err(crate::Error::Compatibility(_))
+    ));
+    let after_failed = store.catalog().unwrap();
+    assert_eq!(after_failed.revision(), 1);
+    assert_eq!(
+        after_failed.select(".json").unwrap().unwrap().0.version(),
+        "1.0.0"
+    );
+}
