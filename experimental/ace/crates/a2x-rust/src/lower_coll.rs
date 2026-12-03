@@ -662,6 +662,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
         out: &mut Vec<RStmt>,
     ) -> Result<RExpr, A2xReject> {
         match &self.f.body.exprs[e.0 as usize].kind {
+            hir::ExprKind::BorrowView { base } => self.place_mut_chain(*base, out),
             hir::ExprKind::ListGet { list, index } => {
                 let l = self.place_mut_chain(*list, out)?;
                 let i = self.expr(*index, out)?;
@@ -3399,6 +3400,13 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 for (i, a) in eval_args.iter().enumerate() {
                     let v = if str_view_param.get(i).copied().unwrap_or(false) {
                         self.operand_str_view(*a, out)?
+                    } else if modes.get(i) == Some(&hir::ParamMode::MutBorrow)
+                        && matches!(
+                            &self.f.body.exprs[a.0 as usize].kind,
+                            hir::ExprKind::FieldGet { .. } | hir::ExprKind::BorrowView { .. }
+                        )
+                    {
+                        self.place_mut_chain(*a, out)?
                     } else {
                         self.expr(*a, out)?
                     };

@@ -247,3 +247,117 @@ fn p1194_v01_negative_controls_missing_import_and_wrong_platform() {
     let err_plat = transpile_package_rust_with_context(&sys_mod, "main", &bad_ctx).unwrap_err();
     assert_eq!(err_plat.0, "ace.rust/compile", "{err_plat:?}");
 }
+
+#[test]
+fn p1194_v02_shared_map_str_str_cross_module_cold_builds_and_rejects_bad_types() {
+    let modules = vec![
+        ("tools".into(), String::new()),
+        (
+            "settings".into(),
+            r#"pub type Settings {
+    vars Map<str, str>
+
+    static fn empty() Settings {
+        return Settings { vars: Map.new() }
+    }
+}
+
+pub fn build_settings() Settings {
+    var s = Settings.empty()
+    s.vars.insert("API_KEY", "k1")
+    s.vars.insert("BASE_URL", "http://localhost")
+    s.vars.set("API_KEY", "k2")
+    return s
+}
+"#
+            .into(),
+        ),
+        (
+            "tools.registry".into(),
+            r#"pub type ToolRegistry {
+    defs Map<str, str>
+
+    static fn new() ToolRegistry {
+        return ToolRegistry { defs: Map.new() }
+    }
+
+    mut fn register(name str, def str) void {
+        self.defs.set(name, def)
+    }
+
+    fn has_tool(name str) bool {
+        return self.defs.contains(name)
+    }
+
+    fn get_or_empty(name str) Str {
+        return self.defs.get_or(name, "")
+    }
+}
+"#
+            .into(),
+        ),
+        (
+            "main".into(),
+            r#"use settings.build_settings
+use tools.registry.ToolRegistry
+
+fn main() int {
+    let s = build_settings()
+    var r1 = ToolRegistry.new()
+    var r2 = ToolRegistry.new()
+    r1.register("Bash", "run")
+    r1.register("Read", "cat")
+    r2.register("Bash", "other")
+    let removed = r1.defs.remove("Read")
+    let missing_ok = is r1.defs.get("Missing") {
+        Some(_) -> false,
+        None -> true
+    }
+    let keys = s.vars.keys()
+    let k0 = keys.get(0).clone()
+    let k1 = keys.get(1).clone()
+    let v_api = s.vars.get_or("API_KEY", "none")
+    let v_r1 = r1.get_or_empty("Bash")
+    let v_r2 = r2.get_or_empty("Bash")
+    let rm_i = if removed { 1 } else { 0 }
+    let miss_i = if missing_ok { 1 } else { 0 }
+    print(`${v_api}|${k0},${k1}|${v_r1},${v_r2}|${rm_i}|${miss_i}|${r1.defs.len()}`)
+    return 0
+}
+"#
+            .into(),
+        ),
+    ];
+
+    let fileset = transpile_package_rust(&modules, "main").expect("V-02 Map<str,str> transpiles");
+    let (dir, exe) = write_and_build_exe("v02-map", &fileset);
+    let run = Command::new(&exe).output().expect("run v02 exe");
+    assert!(
+        run.status.success(),
+        "v02 exe failed: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&run.stdout);
+    assert!(
+        stdout.contains("k2|API_KEY,BASE_URL|run,other|1|1|1"),
+        "unexpected v02 stdout: {stdout:?}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // Negative control 1: bad value type (int passed to Map<str, str>.set) -> named reject
+    let bad_val = vec![(
+        "main".into(),
+        "fn main() int {\n    var m Map<str, str> = Map.new()\n    m.set(\"k\", 42)\n    return 0\n}\n".into(),
+    )];
+    let err_val = transpile_package_rust(&bad_val, "main").unwrap_err();
+    assert_eq!(err_val.0, "ace.rust/compile", "{err_val:?}");
+
+    // Negative control 2: non-string key (Map<int, str>) -> named reject source.map-key-type
+    let bad_key = vec![(
+        "main".into(),
+        "fn main() int {\n    var m Map<int, str> = Map.new()\n    return 0\n}\n".into(),
+    )];
+    let err_key = transpile_package_rust(&bad_key, "main").unwrap_err();
+    assert_eq!(err_key.0, "ace.rust/compile", "{err_key:?}");
+    assert!(err_key.1.contains("source.map-key-type"), "{err_key:?}");
+}

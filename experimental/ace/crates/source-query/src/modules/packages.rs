@@ -297,6 +297,37 @@ pub fn compile_package_product_auto_prepared_with_context(
             bound.origins.insert(concrete, origin);
         }
     }
+    let map_start = bound.source_len() + 1;
+    let (map_names, map_source) =
+        ace_core::source::map_synth::synthesize_package_maps(&mut bound.program, map_start)
+            .map_err(|ds| locate_all(&bound, ds))?;
+    if !map_names.is_empty() {
+        for mname in &map_names {
+            bound
+                .type_origins
+                .insert(mname.clone(), ("__ace".into(), "stdlib_map".into(), mname.clone()));
+            for meth in [
+                "new", "set", "insert", "get", "get_or", "contains", "has", "remove", "clear",
+                "len", "size", "keys",
+            ] {
+                bound.origins.insert(
+                    format!("{mname}.{meth}"),
+                    ("__ace".into(), "stdlib_map".into(), format!("{mname}.{meth}")),
+                );
+            }
+        }
+        bound.input_hash = ace_core::runtime_contract::sha256_hex(
+            format!("package/stdlib-map/1\n{}\n{map_source}", bound.input_hash).as_bytes(),
+        );
+        bound
+            .segments
+            .push(ace_core::source::packages::PackageSegment {
+                package: "__ace".into(),
+                module: "stdlib_map".into(),
+                source: map_source,
+                start: map_start,
+            });
+    }
     ace_core::source::json_encode_synth::synthesize_json_encodable_methods(&mut bound.program)
         .map_err(|ds| locate_all(&bound, ds))?;
     for item in &bound.program.items {

@@ -21244,8 +21244,15 @@ impl<'a, 's> FnResolver<'a, 's> {
     ) -> ResolvedExpr {
         let recv = recv.map(|mut recv| {
             if m.is_mut {
+                let is_map_field = matches!(recv.kind, RExprKind::FieldGet { .. })
+                    && matches!(
+                        recv.vt,
+                        VT::Rec(r) if self.records.get(r).is_some_and(|rec| rec.name.starts_with("__std_Map_"))
+                    );
                 if let RExprKind::ReadLocal(local) = recv.kind {
                     recv.kind = RExprKind::BorrowMut { local };
+                } else if is_map_field {
+                    // PLAN-1194: Map stored in a record field (e.g. `s.vars.insert(...)` / `self.defs.set(...)`)
                 } else {
                     self.bind_err(
                         "source.mut-receiver-place",
