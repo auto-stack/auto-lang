@@ -1,20 +1,11 @@
-## D-1188-01 — `auto-code-rs/auto` 与 `auto-coder/coder` 原工程依赖 28–50 项旧 `a2r-std` 运行时 API 与 `Map<K,V>`（OPEN，2026-12-03 PLAN-1188 T-01/T-06/T-07 实证登记）
+## D-1188-01 — `auto-code-rs/auto` 与 `auto-coder/coder` 原工程依赖 28–50 项旧 `a2r-std` 运行时 API 与 `Map<K,V>`（CLOSED-BY-PLAN-1188，2026-12-04 复验闭合）
 
-- **现象**：PLAN-1188 P1+P2 共用前门（已于 2026-12-03 阶段合入主线 `auto-lang@24a78761f9` + `auto-man@fa216c2`）已跑通嵌套多文件工程发现、点分/`super`/空与纯重导出 `mod.at` 绑定、反引号 FStr、`pub enum`/`mut fn`/`str`/`?T`/`List<T>` 普通语言包 A2R 冷构建与真跑（V-01/V-02/V-03/V-06 全绿），但原工程可达闭包仍直接调用大量尚未进入 ACE A2R 宿主/标准库的旧 `a2r-std` 原语与 `Map<K,V>`：
-  - `auto-code-rs/auto@e9c5af6`（18 可达文件）：28 项 / 288 处旧 API（`http.post_sync`/`post_bearer_sync`/`last_status`、`fs.read_text`/`write_text`/`append_text`/`create_dir`/`exists`/`file_size`/`is_binary`/`is_dir`/`walk`、`json.parse`/`get`/`get_at`/`get_str`/`as_string`/`as_int`/`has_key`/`len`/`to_string`、`env.args`/`get`/`set`、`io.read_line`、`shell.exec`、`regex.match`、`time.sleep`）＋ 5 处 `Map<K,V>`/`Map.new()`。
-  - `auto-coder/coder@32dca46`（39 可达文件）：50 项 / 483 处旧 API（另增 `http.get`/`http.listen` 服务端、`fs.cwd`/`list_dir`/`mkdir_all`/`parent_dir`/`remove_file`/`filename`、`env.home_dir`/`local_data_dir`、`shell.capture`/`capture_in_dir`、`time.now_secs`/`now_millis` 等）＋ 53 处 `Map<K,V>`/`Map.new()`。
-- **owner（2026-12-03 用户裁定排程）**：纯 Auto 新类型化基础库已由 [PLAN-1184](archive/1184-m2-url-and-http-client.md)（`74544ddc4e`，`std.url`/`std.httpclient` 明文客户端，明确不含 HTTPS/TLS、`http.listen` 服务端与 SSE）、[PLAN-1185](archive/1185-m2-filesystem-path-and-temp.md)（`214e63f43e`，`std.fs` 类型化 metadata/walk/glob/temp）与 [PLAN-1186](archive/1186-m2-streaming-digests-and-checksums.md)（`848c075155`，`std.digest`/`std.filedigest`）落入 `assembled std` 车道；AutoLang 用最新主线核对 1184/1185/1186 实际覆盖后，按差额最多先开两个共用前置（① `Map<K,V>` 与两工程所需 JSON 操作，优先接现有值语义；② 仍缺的受控宿主操作；Auto Coder HTTP 服务端与完整 SSE 单独核定）。
-- **关闭条件**：上述依赖在 ACE A2R 标准库/宿主落地并配合 984 工程接入后，先复验 `auto-code-rs`（18 可达文件）再收 `auto-coder`，两原工程在隔离目录下经公开 `auto rust main.at` / `auto build` 零旧派发生成可冷构建并运行的 Rust 工程（回填 PLAN-1188 AC-04/AC-05）。
+- **现象**：PLAN-1188 P1+P2 共用前门合入时，两原工程可达闭包仍直接调用未接入的旧 `a2r-std` 原语与 `Map<K,V>`。
+- **解决**：[PLAN-1194](archive/1194-ace-a2r-package-stdlib-data-compat.md)（`6733a45153`）、[PLAN-1195](archive/1195-ace-a2r-controlled-host-streaming-network.md)（`7b17ff2ea2`）与 [PLAN-1188](archive/1188-ace-a2r-coder-project-frontdoor.md) P3 已交付类型化 `std.*` 按需装配与 `Map<K,V>` 合成，并在隔离源集上完成 `auto-code-rs/auto`（T-07，`CLOSURE_SHA256=40ca0a346a1016dc`，17 模块）与 `auto-coder/coder`（T-06，`CLOSURE_SHA256=96162e067b2b942f`，38 模块 + `pac.at`）的公开 CLI 生成（`engine=a2r`, `legacy_dispatches=0`）、独立 `rustc` 冷构建与全量运行验证。`.wt/lang-984` 下两产品的完整业务合同验收继续归 [PLAN-984](984-ace-m2-os-apps.md)（`B-CODER` / `B-CODERS`）。
 
-## D-1188-02 — 两原工程源码接入对齐与剩余 AutoLang 语法/类型缺口（OPEN · 源集已冻结，2026-12-03 更新）
+## D-1188-02 — 两原工程源码接入对齐与剩余 AutoLang 语法/类型缺口（CLOSED-BY-PLAN-1188，2026-12-04 复验闭合）
 
-- **已闭合（2026-12-03 PLAN-984 `B-CODERS-I` / `B-CODER-I` 冻结于 `plan-984-dev`，待上游齐后落主）**：
-  - `auto-code-rs`（`plan-984-dev@2ba30ef`，17 生产模块 `CLOSURE_SHA256=01d6768f2a57895b`）与 `auto-coder`（`plan-984-dev@d6a8fc1`，38 生产模块 + `coder/pac.at` `CLOSURE_SHA256=466b5f93e34cb83f`）已将不可达参考/旧合并文件迁入 `*-reference/`、测试迁入 `*-tests/`，移除 5 处显式 `(self)` 形参并按 `m2-modules.md` 补齐严格 `pub` 与显式成员导入，双入口 V-06 失败保旧均通过。
-- **剩余缺口（纯 AutoLang 语法/投影/resolver 侧，供 1194 或独立语言前置定责）**：
-  1. **影响 T-07 + T-06（共用）**：`types.at` 借用 `str` 形参传入拥有 `Str` 枚举载荷未自动提升（最小复现：`pub enum E { Text str }; pub fn f(t str) E { return E.Text(t) }` 报 `expected Str, found str`）。
-  2. **影响 T-06（Auto Coder 35 剩余模块首错面）**：泛型内元组类型 `List<(T1,T2,...)>`/`?(T1,T2)`（`forge/mod.at`、`server.at`、`relay/api.at`，当前双入口首错误报 `locals must be initialized at declaration`）、231 处 `mod.Type` 限定类型注解 + `(uint,float)` 元组返回 + `?List<T>`（`forge/wiki.at` 与 8 个 `relay/*` 模块）、`enum` 内联方法（`forge/specs.at:33`）、多行 `return [`（`relay/api.at:21`）、圆括号泛型 `Result(str, ToolError)`（`forge/tools.at`）与空数组字面量元素类型推导（`forge/project.at`、`relay/handoff.at`）。
-- **owner（2026-12-03）**：产品源集切换与落主归 [PLAN-984](984-ace-m2-os-apps.md)；共用 `types.at` 枚举 `str→Str` 提升与 `List<(T1,T2,...)>`/`mod.Type`/`enum` 方法等语言缺口归 AutoLang（可按 1194 §10 独立最小例定责，与 1194/1195 并行推进）。
-- **关闭条件**：上述语言缺口收口并配合 1194/1195 阶段收据后，两份冻结生产源集通过 PLAN-1188 T-07/T-06（AC-05/AC-04）冷构建与真跑实测。
+- **解决**：PLAN-1188 P3 在 `auto-lang` 主线补齐了 `types.at` 借用 `str→Str` 枚举载荷提升、`qual-ty`/`paren-generic-ty`/`var <name> <ty>`/`enum static fn`/空数组推导/`Map` 模板序与 `a2x-rust` 克隆/链接等全量前门与代码生成缺口，两工程 `std.*` 隔离适配集已通过 T-07 与 T-06 冷构建和真跑实测。`.wt/lang-984` 正式产品源切换与业务合同终验继续归 [PLAN-984](984-ace-m2-os-apps.md)。
 
 ## D-1153-01 — 011 `--source`：组件入口差四项组件面能力（OPEN，2026-11-28 PLAN-1153 首轮登记，2026-11-29 用户裁定：011 按包面收据结案）
 
@@ -7686,3 +7677,12 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **处置**：本计划**不重基线**他计划的冻结值（会掩盖 1182/1206 的登记缺口），按既有红登记；本计划不依赖该测试判定文法正确性（文法改动的语义由 026/027/041 真窗与 `ace-source` 其余 1249 例覆盖）。
 - **owner**：PLAN-1182/PLAN-1206 的语法冻结基线负责方。
 - **关闭条件**：在 master 上一次具名重基线（含全部漂移 profile 与注释来源），或逐 profile 恢复规则后冻结值复原。
+
+## D-1190-06 — A2R collections 通道运行时引用 `A2xDyn` 但该类型只在 language 通道定义，运行时不可编译（OPEN，2026-12-03 PLAN-1068 T-17 实测）
+
+- **现象**：`master@73e9777fdb` 上 `ace_a2x_rust::coll::collections_runtime_source(&[])` 的输出无法经 `rustc` 编译：`error[E0425]: cannot find type A2xDyn in this scope`（37,434 B，`A2xDyn` 引用 7 次、定义 0 次）；同提交上 `language_runtime_source(&[])` 可编译（58,358 B，`A2xDyn` 定义于 `DYN_RT`）。最小复现：对两通道运行时字符串各跑一次 `rustc --crate-type lib --emit metadata`（探针日志 `plan-artifacts/plan-1068/t16-t17-fixed-r4/probe.log`，探针不入库）。
+- **下游影响**：AAC 阶段驱动（`prepare-native` 的 `aac1046`/`aac1047` 腿与 `prepare-gen1` 的 compile-entry 腿）走 A2R+`rustc` 生成，全部 `driver rustc failed: exit code: 1` / `compile-entry rustc failed`；`ace-aac-gen1` 的 `aac1053-compile.exe` 与 `compile.manifest` 无法产出。`ace-aac-syntax`、`aac1050_mir`、`semantic_conformance` 等依赖驱动的固定组在 master 上无法制备。
+- **根因**（已逐行定位，非推断）：PLAN-1190 提交 `65297056b3`（"lower widget storage/clock intrinsics and dyn-text list assignment"）把 `a2x_coll_list_dyn_to_str` / `a2x_coll_list_str_to_dyn` 两个函数追加进 `experimental/ace/crates/a2x-rust/src/coll.rs` 的 **`COLL_REST`**（`1092`–`1791` 行，所有通道共用），而 `pub enum A2xDyn` 定义在同文件 **`DYN_RT`**（`334` 行起），仅由 `language_runtime_source`（`742` 行）作为 `extra` 发出；`collections_runtime_source`（`734` 行）传空 `extra`。`1190` 自身用例走 language 通道或未真实调用 `rustc`，故未暴露。
+- **owner**：PLAN-1190 的 A2R 运行时负责方（`a2x-rust` `coll.rs`）。
+- **关闭条件**：collections 与 language 两通道运行时字符串均可被 `rustc` 编译，并新增一条守卫用例锁定（防止再次只测单通道）；同时明确是否允许 collections 通道字节变化（`LANG_MUT_PLACE_RT` 注释称 collections/scalar 通道保 904 冻结字节——若把 `A2xDyn` 定义并入 `COLL_REST` 会改变该通道身份，需 owner 裁定走「扩 `COLL_REST`」还是「把两函数移入 `DYN_RT` 之后」）。
+- **对 PLAN-1068 的影响**：T-16/T-17 修复切片（`plan-1068-dev`，见 1068 §9 修复轮）在 `05f5e58ce8` 基底上证据完整且独立复审通过；rebase 到 `73e9777fdb` 后因本债无法重取驱动侧证据。切片未合入，T-16/T-17 保持未勾选。

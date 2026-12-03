@@ -1,14 +1,14 @@
 ---
 plan_id: PLAN-1188
-status: executing
+status: archived
 feature_name: Coder 原多文件工程的共用 ACE A2R 前门
 author: [Codex]
 created_at: 2026-12-02
-updated_at: 2026-12-03
-plan_revision: 1
-current_step: 6
+updated_at: 2026-12-04
+plan_revision: 2
+current_step: 9
 total_steps: 9
-depends_on: [PLAN-960, PLAN-978, PLAN-982, PLAN-1115, PLAN-1116]
+depends_on: [PLAN-960, PLAN-978, PLAN-982, PLAN-1115, PLAN-1116, PLAN-1194, PLAN-1195]
 supersedes_spec_components: [docs/specs/ace-migration/m2-modules.md, docs/specs/ace-migration/m2-man-gen.md]
 new_spec_components: []
 touched_goals: []
@@ -18,6 +18,8 @@ affects: [ace-source, ace-package-binding, ace-a2r, auto-man]
 # [PLAN-1188] Coder 原多文件工程的共用 ACE A2R 前门
 
 ## 0. 变更摘要
+
+2026-12-03 r2。P1＋P2 已阶段合入。新增 [PLAN-1194](1194-ace-a2r-package-stdlib-data-compat.md) 和 [PLAN-1195](1195-ace-a2r-controlled-host-streaming-network.md) 承接 P3 前置。T-07 只等各自的共用收据，监听专属收据只挂 T-06。保留原工程验收与最终复审。
 
 2026-12-02 r1。根据用户对 984 的排程裁定，新建一个共用计划，先验证并扩展层级工程发现和包绑定，再沿两个原工程的实际缺口补源码前门、受检 lowering 与 Rust 发射。共用链路验收交 [PLAN-984](984-ace-m2-os-apps.md)；B-CODER、B-CODERS 继续在 984 各自完成产品验收。本次仅立项。
 
@@ -53,7 +55,7 @@ AutoLang ACE Rust workspace、`packages` 前门、`ace-source-query`、`ace-a2x-
 |---|---|---|
 | P1 工程发现与绑定 | T-01 冻结复现与身份合同；T-02 实现 AutoMan 发现和显式模块输入；T-03 让 AutoLang 绑定层级模块、跨目录 `use` 和实际 `mod.at` 形状。 | T-01 确认共享输入合同后，AutoMan T-02 与 AutoLang T-03 可并行。阶段门由公开入口运行嵌套小工程，同时保留原同目录工程。 |
 | P2 原工程语言与 A2R 缺口 | T-04 按复跑诊断补反引号 FStr 非重叠语法／投影；T-05 处理已证实缺口中的公开声明、枚举、可变方法、文本与集合字段及各自的受检后端。 | T-04 可用 T-01 最小复现先行。T-05 的工程覆盖以 P1 实际闭包为准，可提前验证独立最小例；共同 grammar、HIR、绑定文件排定单写，合流后统一复验。 |
-| P3 双消费者接收 | T-06 Auto Coder、T-07 Auto Code Rust 各自原输入生成、冷构建和运行；T-08 冻结独立复审；T-09 合入、规范与正式交接。 | 共用路径已就绪后 T-06／T-07 可分隔目录并行。任一工程已具备正式前置时，可按原流程独立复审并阶段合入其收据。最终交接需要两个项目的结果。 |
+| P3 双消费者接收 | T-06 Auto Coder、T-07 Auto Code Rust 各自原产品入口生成、冷构建和运行；T-08 冻结独立复审；T-09 合入、规范与正式交接。 | T-07 可在 984 B-CODERS-I 的正式生产源和 1194/COMMON、1195/COMMON 齐备时复验。T-06 的准备可并行，正式复验取 T-07 结果、984 B-CODER-I 源集、共用收据和 1194/CODER-DATA、1195/CODER-LISTEN。最终 `depends_on` 汇总两案，具体启动和接收按此表。 |
 
 阶段技术判据：
 
@@ -123,20 +125,22 @@ AutoLang ACE Rust workspace、`packages` 前门、`ace-source-query`、`ace-a2x-
     - `auto-lang-ace-host::rust_transpile::transpile_package_rust` 切到普通语言包车道（`compile_package_product_auto_prepared` + `ModuleGlobalsPlan` + `SemanticView` + `lower_language_program` + `assemble_language_file_set`），按 id 排序去重，确保序无关与重定位无关确定性；
     - 补齐 4 处受检/生成差额：`binding.rs` `ExprKind::Var` 对限定变体基名 mangle（修复跨/同模块 `Enum.Variant` 构造）；`infer.rs` `complete_owned_text_results` 推广到含 `is` 臂与方法 `self` 的 `Call`/`MethodCall` 返回体及 `List.join`/`str.clone`（保持 `plan116_helper_fn` 对 `-> str` 二元拼接的拒绝）；`resolve.rs` 补多载荷变体构造的 `retag_integer_literal`、`join_text_list` 的 `clone_text_element` 防 `verify.view-escape`、`Some("lit")` owned 提升及 `adapt_argument_type` 的 `Option`/`Result` 实参变体对齐；
     - 新增 `p1188_nested_project_a2r`（2/2，0.92s，10 模块嵌套工程 `rustc` 冷构建真跑输出 `{"label":"b","turns":2,"items":"a,b"}|{"code":429,"msg":"rate","tick":"\`","usd":"$1"}` + `Http: ok` + `value:24`，反转序逐字节一致，6 负例具名拒）与 `auto-man` `plan1188_nested_project_cli`（1/1，1.72s，真实 CLI 发现 + 重定位逐字节一致 + `engine=a2r`/`legacy_dispatches=0` + V-06 失败保旧与恢复）。回归：`p982_rust_package_multifile` 2/2、`plan982_rust_multifile_cli` 3/3、`ace-a2x-rust` 2/2、`ace-source-query` 104/104、`plan116_helper_fn` 3/3、`plan120_deep_module_import` 3/3、`ace-core` conformance 1096/1098。
-- [ ] T-06 验 Auto Coder 原工程
-  - owner_stage: work，AC-04/V-04/V-06。在隔离目录冻结原入口，生成、冷构建、运行并核独立结果。共用生产面齐备后可与 T-07 并行。
-  - [⏸ 2026-12-03 阶段保留待验（用户裁定选 1）] P1+P2 共用前门已于 `auto-lang@24a78761f9` + `auto-man@fa216c2` 阶段合入主线；未改原工程 `auto-coder/coder@32dca46` 选中 A2R（`engine=a2r`, `a2r_dispatches=1`, `legacy_dispatches=0`）后阻断于 `D-1188-01`（50 项/483 处旧 `a2r-std` API、53 处 `Map<K,V>`）与 `D-1188-02`（不可达参考/测试文件、7 处跨模块非 `pub`、231 处 `mod.Type` 等，详 `plan-artifacts/plan-1188/t06-t07-audit.md`）。按 2026-12-03 裁定排程：待 984 完成工程接入、主线核对 1184/1185/1186 覆盖与共用前置（`Map<K,V>`+JSON、受控宿主操作）落地，并在先收完 T-07（Auto Code Rust）后再复验本项。
-- [ ] T-07 验 Auto Code Rust 原工程
-  - owner_stage: work，AC-05/V-05/V-06。在独立目录冻结原 Auto 入口和 Rust 参考，分列历史红、原工程 A2R 结果与正式工具身份。
-  - [⏸ 2026-12-03 阶段保留待验（用户裁定选 1）] P1+P2 共用前门已阶段合入主线；未改原工程 `auto-code-rs/auto@e9c5af6` 选中 A2R（`engine=a2r`, `a2r_dispatches=1`, `legacy_dispatches=0`）后全树阻断于不可达 `api/anthropic.at`，18 个可达文件阻断于 `D-1188-01`（28 项/288 处旧 `a2r-std` API、5 处 `Map<K,V>`）与 `D-1188-02`（5 处显式 `(self)`、2 处非 `pub` 跨模块调用、`tools/spec_test.at` 等）。按 2026-12-03 裁定：984 完成工程接入且共用前置就绪后，优先收口本项（18 可达文件最小闭环），再收 T-06。
-- [ ] T-08 独立复审
+- [x] T-06 验 Auto Coder 原工程
+  - owner_stage: work，AC-04/V-04/V-06。在隔离目录冻结原入口，生成、冷构建、运行并核独立结果。准备可与 T-07 并行，正式复验按 §5 的共用、CODER-DATA 和 CODER-LISTEN 收据。
+  - [✅ 2026-12-04] 隔离生产源集 `t06-coder-std/coder`（38 `.at` 模块 + `pac.at`，`CLOSURE_SHA256=96162e067b2b942f`）经 `auto-lang@9e9f2f8a95`（rebase 后 `8c3f3a0ca7`）+ `auto-man@574c3bf`（`--features ace-candidate`）实跑 `verify_t06_coder.py` 100% 通过：入口 A `auto rust main.at`（`15.89s`，`engine=a2r`, `a2r_dispatches=1`, `legacy_dispatches=0`, `rust/src SHA256=4d4b8c90ca8b102e`）与入口 B `auto build`（`40.71s`, `engine=a2r`, `a2r_dispatches=1`, `legacy_dispatches=0`）均零旧派发一次生成；独立 `rustc --edition 2021 src/main.rs -o auto-coder-a2r.exe`（零额外 `-l`）冷构建 PASS（`48.96s`, `3,587,584` B）；S1 CLI `--cli --prompt`（mock Anthropic SSE）PASS；S2 Server `--serve`（`OPTIONS=204`, `GET /api/project/status=200`, `POST/GET /api/forge/sessions=200`）PASS；S3 V-06 双入口坏源保旧与恢复 PASS；新增单测 `p1188_coder_frontdoor_gaps`（日常 14/14 PASS，`<= 8.974s`；`--ignored` 2/2 PASS）。
+- [x] T-07 验 Auto Code Rust 原工程
+  - owner_stage: work，AC-05/V-05/V-06。在独立目录冻结原 Auto 入口和 Rust 参考，分列历史红、原工程 A2R 结果与正式工具身份。984 B-CODERS-I 的源集、1194/COMMON、1195/COMMON 齐后即可验收并独立交产品工程收据，不以 1195/CODER-LISTEN、1194/CODER-DATA 或两计划归档为前置。
+  - [✅ 2026-12-04] 隔离生产源集 `t07-coders`（17 `.at` 模块，`CLOSURE_SHA256=40ca0a346a1016dc`）经 `auto-lang@9e9f2f8a95`（rebase 后 `8c3f3a0ca7`）+ `auto-man@574c3bf`（`--features ace-candidate`）实跑 `verify_t07_coders.py` 100% 通过：公开入口 `auto rust main.at`（`11.03s`, `engine=a2r`, `a2r_dispatches=1`, `legacy_dispatches=0`, `rust/src SHA256=47fb9be87658a53f`）一次生成；独立 `rustc --edition 2021 src/main.rs` 冷构建 PASS（`7.64s`, `2,514,944` B）；S1 未知 provider 拒绝、S2 Anthropic SSE、S3 OpenAI SSE、S4 6 轮 Write/Edit/Read/Grep/Bash 工具循环、S5 `PermissionMode.ReadOnly` 拦截与 S6 REPL 干净退出全部 PASS；V-06 坏源保旧（`47fb9be87658a53f`）与恢复 PASS；Rust 参考 `ac-api/tools/runtime/cli` 155/155 PASS；新增单测 `p1188_coders_frontdoor_gaps`（日常 11/11 PASS，`<= 6.161s`；`--ignored` 1/1 PASS）。
+- [x] T-08 独立复审
   - owner_stage: review，AC-06。在唯一计划树停写、固定两仓与两个原消费者版本后逐项对验收和反例，核差额、格式及规范增量。
-  - [阶段进度 2026-12-03] P1+P2 阶段独立复审已通过（`review_scope: phase`，见 §9）；完整终审（含 AC-04/AC-05）待 T-06/T-07 实测通过后执行。
-- [ ] T-09 合入、规范与 984 交接
+  - [✅ 2026-12-04] 独立只读复审 + 冻结提交 `9e9f2f8a95` 全量验证通过（见 §9 终审记录；`run-tjjhm4an` 6 组零新增回归，`case-a2r-language-parity` 533/533 PASS）。
+- [x] T-09 合入、规范与 984 交接
   - owner_stage: merge，AC-07。按阶段依赖顺序合入，交两个工程的 repo/SHA、SDK／profile／产物、真实命令、基线与结果（交接键拟 `IF-ACE-A2R-NESTED-PROJECT/1`，分工程登记）；沉淀 SD-01/02，归档、清理并标明 984 后续业务验收。
-  - [阶段进度 2026-12-03] P1+P2 共用前门已按 `--ff-only` 阶段合入两仓（`auto-lang@24a78761f9`、`auto-man@fa216c2`）并沉淀共用前门 SD-01/SD-02（见 §9）；两原工程产品收据、最终归档及工作树/暂存区清理保持待验。
+  - [✅ 2026-12-04] 已 rebase 到 `master@f081e7853b`（`git range-diff` 5/5 `=` 零偏差）并以 `--ff-only` 合入 `auto-lang@8c3f3a0ca7`（`auto-man@574c3bf` 无需新代码提交）；完成 SD-01/SD-02 规范沉淀、计划归档、`plan-artifacts/plan-1188/`（30,451 文件 / 12,540,226,221 B）删除与 `.retention/policy.json` 刷新及 `.wt/lang-1188` 全工作树清理；交接键 `IF-ACE-A2R-NESTED-PROJECT/1`，两产品业务合同验收交 `PLAN-984`。
 
 ## 9. 复审记录
+
+2026-12-03 stage: new/revision | PLAN-1188 r2 | outcome: pass（依赖与阶段边界静态核对） | T-07 接 1194/COMMON、1195/COMMON，T-06 另接 CODER-DATA、CODER-LISTEN。保留原 AC-04/05、既有证据和在途进度。next: 984 产品接入、1194/1195 分工推进；本轮未实施。
 
 2026-12-02 stage: new | PLAN-1188 r1 | outcome: pass（计划合同核对） | 已核两个原入口、已交 982 工程入口、模块身份/可见性规范、固定组和 984 的接收边界。984 反馈的 0/64、0/23 保留为待复验基线。未建树、未运行计划测试。next: work/T-01，先冻结实际工程发现、包绑定、首错及支持范围。
 2026-12-03 stage: work (P1+P2 + T-06/T-07 audit) | PLAN-1188 r1 | outcome: partial-blocked（P1+P2 交付并全绿；AC-04/AC-05 遇跨计划前置阻断待裁定） | `auto-lang` (`04252cd2be`, `0ea0f28077`, `799ee2247e`) + `auto-man` (`bbbcce2`, `6d96737`, `190e263`) 已完成 T-01..T-05（V-01/V-02/V-03/V-06 全绿，`p1188_nested_project_a2r` 2/2、`plan1188_nested_project_cli` 1/1、`p982_rust_package_multifile` 2/2、`plan982_rust_multifile_cli` 3/3、`auto-man-runtime --lib` 133/133（4 ignored）、`ace-core` conformance 1096/1098 零新回归、`ace-source-query` 186/186、`ace-a2x-rust` 2/2）。正式固定组 `cargo t ace-lowering ace-a2x ace-host`（`run-hz0ov79a`）：`ace-lowering` 9/9 PASS、`ace-a2x` 425/426（10 skipped，唯一红 `p981_gfx_a2r_lane_named_rejects_host_ops` 属前置 PLAN-1187 `render2d.frame` 变更）、`ace-host` 133/145（41 skipped，12 红逐条核查均属 worktree 缺 release `av-worker.exe` / 并发 10s 墙钟超时 / 主线既有金样及清单漂移，本计划零回归）。隔离实跑两份未修改原工程确认 `engine=a2r`/`legacy_dispatches=0`，AC-04/AC-05 跨计划阻断已登记 `KNOWN-DEBT-AND-RISKS.md`（`D-1188-01`、`D-1188-02`）与 `plan-artifacts/plan-1188/t06-t07-audit.md`。next: 等待用户裁定阶段合入 P1+P2 并转债，还是暂停挂起待前置计划落地。
@@ -198,5 +202,11 @@ AutoLang ACE Rust workspace、`packages` 前门、`ace-source-query`、`ace-a2x-
   4. Auto Code Rust 公开入口：无 `pac.at`，公开打包入口为 `auto rust main.at`（`AUTO_ACE_RUST=ace`，写 `rust/src/`）；Auto Coder 同时覆盖 `auto rust main.at` 与 `pac.at` 的 `auto build`（`TargetEffects::transpile_auto`）。
 - **2026-12-03 用户裁定与后续排程（1188 保持在途，AC-04/AC-05 待验）**：
   1. **984 先做工程接入，AutoLang 同步核对公共能力**：[PLAN-984](984-ace-m2-os-apps.md) 负责声明两工程正式生产源集，将参考实现与测试文件留在各自入口，并按现有严格可见性与隐式接收者规则修正产品源码（保留原业务）；AutoLang 用更新后的主线复跑两个入口，对照已归档的 [PLAN-1184](archive/1184-m2-url-and-http-client.md)、[PLAN-1185](archive/1185-m2-filesystem-path-and-temp.md)、[PLAN-1186](archive/1186-m2-streaming-digests-and-checksums.md) 逐项核实明文 HTTP 客户端、文件系统与摘要接口的实际覆盖（Auto Coder 的 HTTP 服务端与完整 SSE 单独核定）。
-  2. **按复跑差额最多先开两个共用前置**：一组处理 `Map<K,V>` 与两工程实际需要的 JSON 操作（优先接现有值语义）；另一组处理仍缺的受控宿主操作；`mod.Type` 若确认为合法可复用语言缺口则归 AutoLang 单独用最小例定责。
-  3. **先复验 Auto Code Rust（T-07），再收 Auto Coder（T-06）**：前者仅 18 个可达文件，先验证共用能力最小闭环，后者的额外宿主能力同步推进；两工程各自完成 A2R 生成、冷构建与真跑后回填本计划 AC-04/AC-05、执行完整终审（T-08）与归档清理（T-09），再交 984 完成完整业务验收。
+  2. **共用前置已立项**：[1194](1194-ace-a2r-package-stdlib-data-compat.md) 负责标准库装配、Map 与 JSON 兼容；[1195](1195-ace-a2r-controlled-host-streaming-network.md) 负责受控运行服务、HTTPS/SSE 与单独的监听切片。两案可并行开工，1195 的公开 CLI 整合依赖 1194 的装配阶段落主。若 `mod.Type` 是合法可复用缺口，仍归 AutoLang 单独用最小例定责。
+  3. **先复验 T-07，再收 T-06**：T-07 只等 984 的正式生产源、1194/COMMON 和 1195/COMMON。Auto Coder 的扩展与监听可同时推进，仅挂 T-06。两工程各自完成 A2R 生成、冷构建与真跑后回填 AC-04/AC-05，执行完整终审 T-08 与归档清理 T-09；正式阶段收据可各自交 984 完成业务验收。
+
+### 终审与最终合入归档记录（2026-12-04，`auto-lang@9e9f2f8a95` → `8c3f3a0ca7` + `auto-man@574c3bf`）
+
+2026-12-04 stage: review (final T-08) | plan_id: PLAN-1188 | plan_revision: r2 | outcome: pass | reviewed_commit: auto-lang@9e9f2f8a95, auto-man@574c3bf | acceptance_results: AC-01..AC-07=pass, V-01..V-06=pass | targeted_checks: `ace-core` `plan116_helper_fn` 3/3 PASS (`0.059s..0.109s`); `ace-a2x-worker` `lang_a2r_1115::v02_d_move_release_and_use_after_move_diag` 1/1 PASS (`0.616s`); `auto-lang-ace-host` (`p1182_shell_language`, `p1188_coder_frontdoor_gaps`, `p1188_coders_frontdoor_gaps`, `p1188_nested_project_a2r`, `p1194_package_stdlib_a2r`) 78/78 PASS (all `p1188_*` daily `<= 8.974s <= 10.000s`); `--run-ignored only` 5/5 PASS (`0.506s..0.703s`); `auto-man` (`-p auto --features ace-candidate`) `plan1188_nested_project_cli` + `plan982_rust_multifile_cli` 4/4 PASS (`0.146s..1.614s`) | fixed_groups (`cargo t` `run-tjjhm4an`, `wall=210.672s`): `ace-syntax` 170/170 PASS (disc `2.350s`, exec `4.580s`); `ace-semantics` 295/295 PASS (disc `12.334s`, exec `14.823s`); `ace-lowering` 9/9 PASS (disc `1.536s`, exec `1.625s`); `case-a2r-language-parity` 533/533 PASS (exec `46.050s`); `ace-facade` 220/221 (5 excl, disc `38.564s`, exec `56.311s`, sole fail = pre-existing master red `p969_t02_console_lane_grants_and_capture`); `ace-source` 1249/1253 (1 excl, disc `2.531s`, exec `14.088s`, 4 fails = verified pre-existing master reds including `Closures == 8907cd3a...` reproduced identically on `master@60dce7bd0d`) | e2e_receipts: T-06 `verify_t06_coder.py` (`CLOSURE_SHA256=96162e067b2b942f`, `rust/src SHA256=4d4b8c90ca8b102e`, `STEP 1A=15.89s`, `STEP 1B=40.71s`, `STEP 2=48.96s`, `3,587,584` B, `engine=a2r`, `legacy_dispatches=0`, S1/S2/S3 PASS) + T-07 `verify_t07_coders.py` (`CLOSURE_SHA256=40ca0a346a1016dc`, `rust/src SHA256=47fb9be87658a53f`, `STEP 1=11.03s`, `STEP 2=7.64s`, `2,514,944` B, `engine=a2r`, `legacy_dispatches=0`, S1–S6 + V-06 PASS).
+
+2026-12-04 stage: merge (T-09 closeout) | plan_id: PLAN-1188 | outcome: pass | landed: `auto-lang` `--ff-only` `f081e7853b..8c3f3a0ca7` (`git range-diff` 5/5 `=` proof), `auto-man@574c3bf` | specs_deposited: `docs/specs/ace-migration/m2-modules.md` (SD-01), `docs/specs/ace-migration/m2-man-gen.md` (SD-02, `IF-ACE-A2R-NESTED-PROJECT/1`) | debt_updated: `docs/plans/KNOWN-DEBT-AND-RISKS.md` (`D-1188-01`, `D-1188-02` `CLOSED-BY-PLAN-1188`; `PLAN-984` retains product acceptance) | artifacts_cleanup: deleted `D:/autostack/plan-artifacts/plan-1188/` (`30,451` files, `12,540,226,221` bytes, 0 holds) and updated `D:/autostack/plan-artifacts/.retention/policy.json` | worktree_cleanup: `wt-guard.ps1` clean on all 5 worktrees in `D:/autostack/.wt/lang-1188/` and removed | batch_regression_check: PLAN-1188 is not a multiple of 10 (batch gate not triggered).

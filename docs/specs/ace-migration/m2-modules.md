@@ -109,12 +109,16 @@ API → DB 的模块依赖和 DB → API 的类型依赖。普通 Auto 的命名
 一个列表 cell 上隔离结构修改，失败时恢复旧缓冲和全局标量。记录和文本元素
 保持只读共享。
 
-## 层级模块身份、相对导入与反引号 FStr（PLAN-1188 P1+P2 阶段增量）
+## 层级模块身份、相对导入与反引号 FStr（PLAN-1188 P1–P3 完整沉淀）
 
-> 来源：[PLAN-1188](../../plans/1188-ace-a2r-coder-project-frontdoor.md)（P1+P2 阶段合入，2026-12-03；仅覆盖已实证的共用包前门，两原工程完整产品收据仍待 T-06/T-07 与 PLAN-984 验完回填）。
+> 来源：[PLAN-1188](../../plans/archive/1188-ace-a2r-coder-project-frontdoor.md)（P1+P2 于 2026-12-03 阶段合入，P3 于 2026-12-04 终审合入并归档；共覆盖 `auto-code-rs/auto` 17 模块与 `auto-coder/coder` 38 模块 + `pac.at` 的共用 ACE A2R 前门，两工程产品级业务验收继续归 [PLAN-984](../../plans/984-ace-m2-os-apps.md)）。
 
 - **点分层级模块 ID 与平铺兼容**：非 AGE 包面（`auto-packages` 等）接受由合法 ASCII 标识符段组成的点分模块 ID（`<dir>/<file>.at` → `<dir>.<file>`，`<dir>/mod.at` → `<dir>`；拒空段与 `..`）。平铺 ID 符号保持 `m{len}_{mod}` 逐字节不变；含 `.`/`-` 的模块 ID 走无冲突十六进制编码 `mh{len}_{hex}`。`input_hash` 与产物按规范排序模块 ID 计算，不随输入顺序或工程目录重定位漂移。
 - **相对导入 `super` 与跨包/本包消歧**：`auto-packages` 裁剪支持 `use super.<path> [as alias]`、`use super.<path>: Item, …` 与 `pub use super.<path>`（其余冻结 profile 的 grammar ID 逐字节不变）。目录入口（无圆点 ID）的 `super.<x>` 指向同目录兄弟 `<dir>.<x>`，子模块（含圆点 ID）的 `super.<x>` 先上溯父目录再试同级兄弟；根模块无匹配 `super` 与 `super.super` 越层均具名拒 `source.module-path`。3 段及以上导入/限定访问中 `std.*` 保留给冻结标准库，其余同时命中跨包与本包层级模块（或同时命中本包模块与另一模块成员）时具名拒 `source.module-path-ambiguous`。
 - **空/纯重导出 `mod.at` 与严格可见性**：包前门允许 0 词法叶空 `mod.at` 与仅含 `pub use` 的纯重导出 `mod.at`；跨模块限定访问重导出函数/常量（`mod.fn()` / `mod.CONST`）经绑定表解析。私有访问（`source.module-private`）、私有重导出（`source.module-reexport-private`）与模块环（`source.module-cycle`）保持严格拒绝，不因嵌套目录放宽可见性。
-- **反引号 FStr 与普通包类型投影**：`auto` 与 `auto-packages` 面统一脱糖反引号 FStr（`` `...` ``，支持未转义 `"`、`\n`、`\r`、`` \` ``、`\$`、`${expr}` 内嵌引号与嵌套 FStr），与紧跟 `fn` 的运算符名 ``fn `+` `` 及字符字面量 `'`'` 零重叠；畸形/未闭合/空 `${}` 携精确原源码 span 报 `source.fstr-syntax`，并还原诊断与元数据 span 及原 `source_hash`；冻结 `packages-modules` 面保持 `source.lex` 拒绝。普通包面同步补齐存储位 `str` 归一化（tuple/`[]T`/命名与多载荷 `enum`/`!T`/局部与模块声明）、`is` 臂可选逗号解构、`ann-ty` `[]T`、`type_origins` 保留 `Item::Enum` 与限定 `Enum.Variant` 基名 mangle。
-- **永久验证入口**：`ace-core` 单测 `source::fstr::tests::plan1188_*`（2）与 `source::packages::binding::tests::plan1188_*`（4）；`auto-lang-ace-host` `p1188_nested_project_a2r`（日常 2 例无子进程 + 显式 `#[ignore]` `rustc` 冷构建 1 例）。
+- **反引号 FStr 与普通包类型/语法投影（P2–P3）**：
+  - `auto` 与 `auto-packages` 面统一脱糖反引号 FStr（`` `...` ``，支持未转义 `"`、`\n`、`\r`、`` \` ``、`\$`、`${expr}` 内嵌引号、`$ident.field` 点分路径与嵌套 FStr），与紧跟 `fn` 的运算符名 ``fn `+` `` 及字符字面量 `'`'` 零重叠；畸形/未闭合/空 `${}` 携精确原源码 span 报 `source.fstr-syntax`，并还原诊断与元数据 span 及原 `source_hash`；冻结 `packages-modules` 面保持 `source.lex` 拒绝。
+  - 仅限 `auto` / `auto-packages`（通过独立 `auto-lambda-params` 等规则隔离，确保 `Closures` 等冻结面零额外漂移）：补齐 `qual-ty`（`mod.Type` / `[]mod.Type` / `?mod.Type` / `mod.Enum.Arm`）、`paren-generic-ty`、`auto-ternary-expr`、中缀 `x as T`、`var <name> <ty>` 未初始化声明（`Stmt::VarUninit`）、字符串字面量 `is` 模式、单行 `is` 臂字段/索引/复合赋值、`spawn` 作为 fn/方法名、参数/实参尾随逗号、无类型注解 lambda 参数及 `enum` `static fn`。
+  - **包绑定与语义补齐**：存储位 `str` 归一化（tuple/`[]T`/命名与多载荷 `enum`/`!T`/局部与模块声明）；借用 `str` 与 `Option` 在构造器及跨模块传参的 owned 提升；`complete_auto_package`（`adapter.rs`）在普通 Auto 包模式对返回 `+` 拼接与 `Str` 局部变量的 `-> str` helper 做 owned `Str` 提升，同时保持 AGE 与单模块车道对 `-> str` 拼接的 `PLAN-116` 拒绝；`graft_package_stdlib_text` 自动链接隐式文本方法与双参 `find(sub, pos)`、`graft_package_integer_parse` 按需接枝 `.to_int()`、`to_string` 数值/文本接收者；空数组字面量 `[]` 按期望 `List<T>` 推导；`Map` 合成先于泛型模板实例化；单位变体比较/物化与 `.view` 借用 `str` 区分。
+  - **A2R 运行时与所有权降低（`a2x-rust`）**：`coll.rs` 补 `a2x_str_display_bool` 与浮点 FStr 展示；`rt.rs` `getrandom_fill` 补 `#[link(name = "advapi32")]` 使独立 `rustc --edition 2021` 零额外 `-l` 参数即可链接通过；`print.rs` `clone_helper` 补 `Ty::Variant` 与 `Ty::List` 深拷贝；`lower_coll.rs` 修复 `u32` 列表索引窄化、借用记录参数/外部分支局部克隆与分支退出释放，同时保持 `ExprKind::Move` 对 `Ty::List` 的移动语义与 `mir.use-after-move` 拒绝。
+- **永久验证入口**：`ace-core` 单测 `source::fstr::tests::plan1188_*`（2）、`source::packages::binding::tests::plan1188_*`（4）与 `plan116_helper_fn`（3）；`ace-a2x-worker` `lang_a2r_1115::v02_d_move_release_and_use_after_move_diag`；`auto-lang-ace-host` `p1188_nested_project_a2r`（日常 3 例 + `#[ignore]` `rustc` 冷构建 2 例）、`p1188_coder_frontdoor_gaps`（日常 14 例 + `#[ignore]` `rustc` 2 例）、`p1188_coders_frontdoor_gaps`（日常 11 例 + `#[ignore]` `rustc` 1 例）。
