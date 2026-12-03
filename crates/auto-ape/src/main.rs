@@ -1,5 +1,5 @@
 use auto_ape::{
-    store::{pack, sign_package_dir},
+    store::{inspect_apepkg, pack, pack_apepkg, sign_apepkg, sign_package_dir},
     Command, KeyPairFile, PackageStore,
 };
 use std::io::Error;
@@ -122,6 +122,25 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 Path::new(payload),
                 Path::new(output),
             )?;
+        }
+        [action, declaration, payload_root, out_pkg] if action == "pack-pkg" => {
+            pack_apepkg(
+                Path::new(declaration),
+                Path::new(payload_root),
+                Path::new(out_pkg),
+            )?;
+        }
+        [action, key_path, publisher, pkg_path] if action == "sign-pkg" => {
+            let pair = KeyPairFile::load(Path::new(key_path))?;
+            sign_apepkg(
+                &pair,
+                publisher.to_str().ok_or(usage())?,
+                Path::new(pkg_path),
+            )?;
+        }
+        [action, pkg_path] if action == "inspect-pkg" => {
+            let pkg = inspect_apepkg(Path::new(pkg_path))?;
+            println!("{}", serde_json::to_string_pretty(&pkg)?);
         }
         #[cfg(feature = "av")]
         [action, source, output] if action == "compile" => {

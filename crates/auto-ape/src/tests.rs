@@ -1218,3 +1218,228 @@ fn remote_faults_truncation_mismatch_revocation_and_offline() {
         Err(crate::Error::Permission(_))
     ));
 }
+
+#[test]
+fn v2_multi_contribution_activation_settings_and_apepkg_lifecycle() {
+    let dir = tempfile::tempdir().unwrap();
+    let src_root = dir.path().join("src");
+    fs::create_dir_all(src_root.join("syntax")).unwrap();
+    fs::create_dir_all(src_root.join("outline")).unwrap();
+    fs::write(
+        src_root.join("syntax/md.json"),
+        br#"[{"word":"true","category":"constant"}]"#,
+    )
+    .unwrap();
+    fs::write(
+        src_root.join("outline/md.json"),
+        br##"[{"prefix":"# ","level":1,"strip_prefix":true}]"##,
+    )
+    .unwrap();
+
+    let decl_v1 = dir.path().join("v1.at");
+    fs::write(
+        &decl_v1,
+        r####"{
+  schema: "ape.plugin/v2"
+  id: "acme.markdown"
+  version: "1.0.0"
+  host: "autoedit"
+  host_api: ">=1.0.0"
+  activation_events: ["on_language:markdown", "on_suffix:.md"]
+  settings: {
+    tab_width: { kind: "int", default: 2, min: 1, max: 8, description: "Indent" }
+    mode: { kind: "enum", default: "strict", values: ["strict", "loose"] }
+  }
+  contributes: [
+    { id: "md_syntax", point: "editor.syntax/v1", language: "markdown", suffixes: [".md", ".markdown"], payload: "resource", file: "syntax/md.json" },
+    { id: "md_outline", point: "editor.outline/v1", language: "markdown", suffixes: [".md"], payload: "resource", file: "outline/md.json" }
+  ]
+}
+"####,
+    )
+    .unwrap();
+
+    let pkg_v1 = dir.path().join("acme.markdown-1.0.0.apepkg");
+    crate::store::pack_apepkg(&decl_v1, &src_root, &pkg_v1).unwrap();
+
+    let key = crate::KeyPairFile::generate("k1").unwrap();
+    crate::store::sign_apepkg(&key, "acme.dev", &pkg_v1).unwrap();
+    let inspected = crate::store::inspect_apepkg(&pkg_v1).unwrap();
+    assert_eq!(inspected.schema(), "ape.plugin/v2");
+    assert_eq!(inspected.contributions().len(), 2);
+
+    let store_root = dir.path().join("store");
+    let store = PackageStore::for_host(&store_root, "autoedit").unwrap();
+    store
+        .update_trust(|cfg| {
+            cfg.require_signed = true;
+            cfg.add_publisher_key("acme.dev", "k1", key.public_key_hex.clone())
+        })
+        .unwrap();
+
+    let cat1 = store.apply(0, Command::Install(&pkg_v1)).unwrap();
+    assert_eq!(cat1.revision(), 1);
+    assert_eq!(cat1.matching_activation("on_language:markdown"), vec!["acme.markdown"]);
+    assert!(cat1.matching_activation("on_language:python").is_empty());
+
+    // Both syntax and outline are selectable from the single .apepkg installation.
+    let (pkg_syn, c_syn, g_syn) = cat1.select_contribution(crate::SYNTAX_POINT, ".markdown").unwrap().unwrap();
+    assert_eq!(g_syn, 1);
+    let syn_bytes = store.read_contribution_payload(pkg_syn, &c_syn).unwrap();
+    let syn_prov = crate::Provider::prepare(c_syn.payload, &syn_bytes).unwrap();
+    assert_eq!(syn_prov.highlight("true\n").unwrap().len(), 1);
+
+    let (pkg_out, c_out, g_out) = cat1.select_contribution(crate::OUTLINE_POINT, ".md").unwrap().unwrap();
+    assert_eq!(g_out, 1);
+    let out_bytes = store.read_contribution_payload(pkg_out, &c_out).unwrap();
+    let out_prov = crate::OutlineProvider::prepare(c_out.payload, &out_bytes).unwrap();
+    assert_eq!(out_prov.outline("# Hello\n").unwrap().len(), 1);
+
+    // Settings validation works.
+    let tab_spec = pkg_syn.settings().get("tab_width").unwrap();
+    assert!(tab_spec.validate_value(&serde_json::json!(4)).is_ok());
+    assert!(tab_spec.validate_value(&serde_json::json!(16)).is_err());
+
+    // Update to v2, rollback to v1, then uninstall & verify blobs reclaimed.
+    fs::write(
+        src_root.join("syntax/md.json"),
+        br#"[{"word":"true","category":"keyword"}]"#,
+    )
+    .unwrap();
+    let decl_v2 = dir.path().join("v2.at");
+    fs::write(
+        &decl_v2,
+        fs::read_to_string(&decl_v1)
+            .unwrap()
+            .replace("version: \"1.0.0\"", "version: \"2.0.0\""),
+    )
+    .unwrap();
+    let pkg_v2 = dir.path().join("acme.markdown-2.0.0.apepkg");
+    crate::store::pack_apepkg(&decl_v2, &src_root, &pkg_v2).unwrap();
+    crate::store::sign_apepkg(&key, "acme.dev", &pkg_v2).unwrap();
+
+    let cat2 = store.apply(1, Command::Update(&pkg_v2)).unwrap();
+    assert_eq!(cat2.active_version("acme.markdown"), Some("2.0.0"));
+    let cat3 = store.apply(2, Command::Rollback("acme.markdown")).unwrap();
+    assert_eq!(cat3.active_version("acme.markdown"), Some("1.0.0"));
+
+    let cat4 = store.apply(3, Command::Uninstall("acme.markdown")).unwrap();
+    assert!(cat4.active_version("acme.markdown").is_none());
+    let blobs: Vec<_> = fs::read_dir(store.root())
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().ends_with(".blob"))
+        .collect();
+    assert!(blobs.is_empty());
+}
+
+#[test]
+fn v2_negative_controls_apepkg_tamper_traversal_deps_cycle_and_host_api() {
+    let dir = tempfile::tempdir().unwrap();
+    let src_root = dir.path().join("src");
+    fs::create_dir_all(&src_root).unwrap();
+    fs::write(
+        src_root.join("rules.json"),
+        br#"[{"word":"true","category":"constant"}]"#,
+    )
+    .unwrap();
+
+    let decl_bad_api = dir.path().join("bad_api.at");
+    fs::write(
+        &decl_bad_api,
+        r#"{
+  schema: "ape.plugin/v2"
+  id: "bad.api"
+  version: "1.0.0"
+  host_api: ">=99.0.0"
+  contributes: [{ id: "c1", point: "editor.syntax/v1", suffixes: [".txt"], payload: "resource", file: "rules.json" }]
+}
+"#,
+    )
+    .unwrap();
+    assert!(matches!(
+        crate::store::pack_apepkg(&decl_bad_api, &src_root, &dir.path().join("bad_api.apepkg")),
+        Err(crate::Error::Compatibility(_))
+    ));
+
+    let decl_bad_setting = dir.path().join("bad_setting.at");
+    fs::write(
+        &decl_bad_setting,
+        r#"{
+  schema: "ape.plugin/v2"
+  id: "bad.setting"
+  version: "1.0.0"
+  settings: { count: { kind: "int", default: 99, min: 1, max: 10 } }
+  contributes: [{ id: "c1", point: "editor.syntax/v1", suffixes: [".txt"], payload: "resource", file: "rules.json" }]
+}
+"#,
+    )
+    .unwrap();
+    assert!(matches!(
+        crate::store::pack_apepkg(&decl_bad_setting, &src_root, &dir.path().join("bad_set.apepkg")),
+        Err(crate::Error::Manifest(_))
+    ));
+
+    // Path traversal inside .apepkg is rejected on read.
+    let mut bad_entries = std::collections::BTreeMap::new();
+    bad_entries.insert("../evil.json".into(), b"{}".to_vec());
+    assert!(matches!(
+        crate::pkg::write_apepkg(&bad_entries, &dir.path().join("trav.apepkg")),
+        Err(crate::Error::Manifest(_))
+    ));
+
+    // Tampered .apepkg payload byte is rejected by SHA-256 check.
+    let decl_a = dir.path().join("a.at");
+    fs::write(
+        &decl_a,
+        r#"{
+  schema: "ape.plugin/v2"
+  id: "pkg.a"
+  version: "1.2.0"
+  contributes: [{ id: "ca", point: "editor.syntax/v1", suffixes: [".aaa"], payload: "resource", file: "rules.json" }]
+}
+"#,
+    )
+    .unwrap();
+    let pkg_a = dir.path().join("a.apepkg");
+    crate::store::pack_apepkg(&decl_a, &src_root, &pkg_a).unwrap();
+    let mut raw = fs::read(&pkg_a).unwrap();
+    let last = raw.len() - 1;
+    raw[last] ^= 0xff;
+    let tampered = dir.path().join("tampered.apepkg");
+    fs::write(&tampered, &raw).unwrap();
+    assert!(matches!(
+        crate::store::inspect_apepkg(&tampered),
+        Err(crate::Error::Integrity)
+    ));
+
+    // Dependency missing + satisfied + uninstall blocked by dependent.
+    let decl_b = dir.path().join("b.at");
+    fs::write(
+        &decl_b,
+        r#"{
+  schema: "ape.plugin/v2"
+  id: "pkg.b"
+  version: "1.0.0"
+  dependencies: [{ id: "pkg.a", version: "^1.0.0" }]
+  contributes: [{ id: "cb", point: "editor.syntax/v1", suffixes: [".bbb"], payload: "resource", file: "rules.json" }]
+}
+"#,
+    )
+    .unwrap();
+    let pkg_b = dir.path().join("b.apepkg");
+    crate::store::pack_apepkg(&decl_b, &src_root, &pkg_b).unwrap();
+
+    let store = PackageStore::new(dir.path().join("store"));
+    assert!(matches!(
+        store.apply(0, Command::Install(&pkg_b)),
+        Err(crate::Error::Conflict(_))
+    ));
+    let cat1 = store.apply(0, Command::Install(&pkg_a)).unwrap();
+    let cat2 = store.apply(cat1.revision(), Command::Install(&pkg_b)).unwrap();
+    assert_eq!(cat2.active_version("pkg.b"), Some("1.0.0"));
+    assert!(matches!(
+        store.apply(cat2.revision(), Command::Uninstall("pkg.a")),
+        Err(crate::Error::Conflict(_))
+    ));
+}

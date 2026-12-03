@@ -127,20 +127,22 @@ impl TrustConfig {
             }
             return Ok(());
         };
-        match package.payload() {
-            Payload::Source => {
-                return Err(Error::Permission(
-                    "third-party source payload is not supported; use signed abc".into(),
-                ));
-            }
-            Payload::Abc => {
-                if !package.permissions().iter().any(|p| p == "code.abc") {
+        for contrib in package.contributions() {
+            match contrib.payload {
+                Payload::Source => {
                     return Err(Error::Permission(
-                        "third-party abc package requires code.abc permission".into(),
+                        "third-party source payload is not supported; use signed abc".into(),
                     ));
                 }
+                Payload::Abc => {
+                    if !package.permissions().iter().any(|p| p == "code.abc") {
+                        return Err(Error::Permission(
+                            "third-party abc package requires code.abc permission".into(),
+                        ));
+                    }
+                }
+                Payload::Resource | Payload::TreesitterQuery => {}
             }
-            Payload::Resource | Payload::TreesitterQuery => {}
         }
         if self.revoked_publishers.contains(publisher) {
             return Err(Error::Permission(format!(

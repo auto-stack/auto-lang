@@ -1,9 +1,11 @@
 //! Local APE package storage and the editor.syntax/v1 contract.
 #[cfg(feature = "av")]
 pub mod av;
+pub mod pkg;
 pub mod remote;
 pub mod store;
 pub mod trust;
+pub use pkg::{Contribution, Dependency, SettingKind, SettingSpec, CURRENT_HOST_API};
 pub use remote::{RemoteCatalog, RemoteConfig, RemoteEntry, RemotePackageStatus};
 pub use store::{Catalog, Command, Package, PackageStore, Payload};
 pub use trust::{KeyPairFile, TrustConfig};
@@ -481,20 +483,6 @@ impl ExtensionRegistry {
     }
 
     pub fn verify_package(&self, host_id: &str, package: &Package) -> Result<(), Error> {
-        let Some(desc) = self.points.get(package.point()) else {
-            return Err(Error::Compatibility(format!(
-                "unregistered extension point {}",
-                package.point()
-            )));
-        };
-        if desc.host_id != host_id {
-            return Err(Error::Compatibility(format!(
-                "extension point {} belongs to host {}, not {}",
-                package.point(),
-                desc.host_id,
-                host_id
-            )));
-        }
         if let Some(target_host) = package.host() {
             if target_host != host_id {
                 return Err(Error::Compatibility(format!(
@@ -502,12 +490,25 @@ impl ExtensionRegistry {
                 )));
             }
         }
-        if !desc.allowed_payloads.contains(&package.payload()) {
-            return Err(Error::Compatibility(format!(
-                "payload {:?} not allowed for {}",
-                package.payload(),
-                package.point()
-            )));
+        for contrib in package.contributions() {
+            let Some(desc) = self.points.get(&contrib.point) else {
+                return Err(Error::Compatibility(format!(
+                    "unregistered extension point {}",
+                    contrib.point
+                )));
+            };
+            if desc.host_id != host_id {
+                return Err(Error::Compatibility(format!(
+                    "extension point {} belongs to host {}, not {}",
+                    contrib.point, desc.host_id, host_id
+                )));
+            }
+            if !desc.allowed_payloads.contains(&contrib.payload) {
+                return Err(Error::Compatibility(format!(
+                    "payload {:?} not allowed for {}",
+                    contrib.payload, contrib.point
+                )));
+            }
         }
         Ok(())
     }

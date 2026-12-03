@@ -1,3 +1,7 @@
+use crate::pkg::{
+    is_valid_sha256_hex, read_apepkg, validate_activation_event, verify_host_api, write_apepkg,
+    Contribution, Dependency, SettingSpec, CURRENT_HOST_API,
+};
 use crate::trust::{KeyPairFile, TrustConfig};
 use crate::{
     validate_query_source, Error, OutlineProvider, OutlineRules, Provider, Rules, MAX_QUERY_BYTES,
@@ -12,7 +16,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
-pub(crate) const MAX_MANIFEST: usize = 2 * 1024;
+pub(crate) const MAX_MANIFEST: usize = 16 * 1024;
 pub(crate) const MAX_CATALOG: usize = 128 * 1024;
 const MAX_PLUGINS: usize = 32;
 const MAX_PAYLOAD: usize = 256 * 1024;
@@ -52,9 +56,13 @@ struct Declaration {
     schema: String,
     id: String,
     version: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     point: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     language: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     suffix: String,
+    #[serde(default = "default_payload")]
     payload: Payload,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     host: Option<String>,
@@ -66,6 +74,20 @@ struct Declaration {
     parser: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     parser_abi: Option<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    contributes: Vec<Contribution>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    activation_events: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    host_api: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    dependencies: Vec<Dependency>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    settings: BTreeMap<String, SettingSpec>,
+}
+
+fn default_payload() -> Payload {
+    Payload::Resource
 }
 
 pub(crate) fn valid_key(s: &str) -> bool {
@@ -79,20 +101,8 @@ pub(crate) fn valid_key(s: &str) -> bool {
 
 impl Declaration {
     fn verify(&self) -> Result<(), Error> {
-        if self.schema != "ape.plugin/v1"
-            || (self.point != SYNTAX_POINT && self.point != OUTLINE_POINT)
-        {
-            return Err(Error::Compatibility(self.point.clone()));
-        }
-        if !valid_key(&self.id)
-            || !valid_key(&self.version)
-            || !valid_key(&self.language)
-            || !self
-                .suffix
-                .strip_prefix('.')
-                .is_some_and(|s| valid_key(s) && !s.contains('.'))
-        {
-            return Err(Error::Manifest("invalid identity or suffix".into()));
+        if !valid_key(&self.id) || !valid_key(&self.version) {
+            return Err(Error::Manifest("invalid identity or version".into()));
         }
         if let Some(host) = &self.host {
             if !valid_key(host) {
@@ -107,42 +117,120 @@ impl Declaration {
         if self.permissions.len() > 16 || self.permissions.iter().any(|p| !valid_key(p)) {
             return Err(Error::Manifest("invalid permissions".into()));
         }
-        match self.payload {
-            Payload::TreesitterQuery => {
-                if self.point != SYNTAX_POINT {
-                    return Err(Error::Compatibility(
-                        "treesitter_query is only supported for editor.syntax/v1".into(),
-                    ));
-                }
-                if !self.parser.as_deref().is_some_and(valid_key)
-                    || !self.parser_abi.is_some_and(|abi| abi > 0)
+        match self.schema.as_str() {
+            "ape.plugin/v1" => {
+                if !self.contributes.is_empty()
+                    || !self.activation_events.is_empty()
+                    || self.host_api.is_some()
+                    || !self.dependencies.is_empty()
+                    || !self.settings.is_empty()
                 {
                     return Err(Error::Manifest(
-                        "treesitter_query requires valid parser and parser_abi".into(),
+                        "v2 fields are not allowed in ape.plugin/v1".into(),
                     ));
                 }
+                if self.point != SYNTAX_POINT && self.point != OUTLINE_POINT {
+                    return Err(Error::Compatibility(self.point.clone()));
+                }
+                if !valid_key(&self.language)
+                    || !self
+                        .suffix
+                        .strip_prefix('.')
+                        .is_some_and(|s| valid_key(s) && !s.contains('.'))
+                {
+                    return Err(Error::Manifest("invalid identity or suffix".into()));
+                }
+                match self.payload {
+                    Payload::TreesitterQuery => {
+                        if self.point != SYNTAX_POINT {
+                            return Err(Error::Compatibility(
+                                "treesitter_query is only supported for editor.syntax/v1".into(),
+                            ));
+                        }
+                        if !self.parser.as_deref().is_some_and(valid_key)
+                            || !self.parser_abi.is_some_and(|abi| abi > 0)
+                        {
+                            return Err(Error::Manifest(
+                                "treesitter_query requires valid parser and parser_abi".into(),
+                            ));
+                        }
+                    }
+                    Payload::Source | Payload::Abc => {
+                        if self.point == OUTLINE_POINT {
+                            return Err(Error::Compatibility(
+                                "editor.outline/v1 supports resource payload".into(),
+                            ));
+                        }
+                        if self.parser.is_some() || self.parser_abi.is_some() {
+                            return Err(Error::Manifest(
+                                "parser metadata is only valid for treesitter_query payload".into(),
+                            ));
+                        }
+                    }
+                    Payload::Resource => {
+                        if self.parser.is_some() || self.parser_abi.is_some() {
+                            return Err(Error::Manifest(
+                                "parser metadata is only valid for treesitter_query payload".into(),
+                            ));
+                        }
+                    }
+                }
+                Ok(())
             }
-            Payload::Source | Payload::Abc => {
-                if self.point == OUTLINE_POINT {
-                    return Err(Error::Compatibility(
-                        "editor.outline/v1 supports resource payload".into(),
-                    ));
-                }
-                if self.parser.is_some() || self.parser_abi.is_some() {
+            "ape.plugin/v2" => {
+                if self.contributes.is_empty() {
                     return Err(Error::Manifest(
-                        "parser metadata is only valid for treesitter_query payload".into(),
+                        "ape.plugin/v2 requires at least one contribution".into(),
                     ));
                 }
-            }
-            Payload::Resource => {
-                if self.parser.is_some() || self.parser_abi.is_some() {
-                    return Err(Error::Manifest(
-                        "parser metadata is only valid for treesitter_query payload".into(),
-                    ));
+                if self.contributes.len() > 16 {
+                    return Err(Error::Budget("contributions"));
                 }
+                let mut seen_ids = BTreeSet::new();
+                for contrib in &self.contributes {
+                    contrib.verify_decl()?;
+                    if !seen_ids.insert(contrib.id.as_str()) {
+                        return Err(Error::Manifest(format!(
+                            "duplicate contribution id {}",
+                            contrib.id
+                        )));
+                    }
+                }
+                if self.activation_events.len() > 32 {
+                    return Err(Error::Budget("activation events"));
+                }
+                for ev in &self.activation_events {
+                    validate_activation_event(ev)?;
+                }
+                if let Some(host_api) = &self.host_api {
+                    verify_host_api(host_api, CURRENT_HOST_API)?;
+                }
+                if self.dependencies.len() > 16 {
+                    return Err(Error::Budget("dependencies"));
+                }
+                let mut seen_deps = BTreeSet::new();
+                for dep in &self.dependencies {
+                    dep.verify()?;
+                    if dep.id == self.id {
+                        return Err(Error::Manifest("package cannot depend on itself".into()));
+                    }
+                    if !seen_deps.insert(dep.id.as_str()) {
+                        return Err(Error::Manifest(format!(
+                            "duplicate dependency {}",
+                            dep.id
+                        )));
+                    }
+                }
+                if self.settings.len() > 32 {
+                    return Err(Error::Budget("settings"));
+                }
+                for (key, spec) in &self.settings {
+                    spec.verify(key)?;
+                }
+                Ok(())
             }
+            other => Err(Error::Compatibility(other.to_string())),
         }
-        Ok(())
     }
 }
 
@@ -158,6 +246,9 @@ pub struct Package {
 }
 
 impl Package {
+    pub fn schema(&self) -> &str {
+        &self.declaration.schema
+    }
     pub fn id(&self) -> &str {
         &self.declaration.id
     }
@@ -165,13 +256,37 @@ impl Package {
         &self.declaration.version
     }
     pub fn language(&self) -> &str {
-        &self.declaration.language
+        if !self.declaration.language.is_empty() {
+            &self.declaration.language
+        } else {
+            self.declaration
+                .contributes
+                .first()
+                .and_then(|c| c.language.as_deref())
+                .unwrap_or("")
+        }
     }
     pub fn point(&self) -> &str {
-        &self.declaration.point
+        if !self.declaration.point.is_empty() {
+            &self.declaration.point
+        } else {
+            self.declaration
+                .contributes
+                .first()
+                .map(|c| c.point.as_str())
+                .unwrap_or("")
+        }
     }
     pub fn suffix(&self) -> &str {
-        &self.declaration.suffix
+        if !self.declaration.suffix.is_empty() {
+            &self.declaration.suffix
+        } else {
+            self.declaration
+                .contributes
+                .first()
+                .map(Contribution::primary_suffix)
+                .unwrap_or("")
+        }
     }
     pub fn host(&self) -> Option<&str> {
         self.declaration.host.as_deref()
@@ -189,16 +304,105 @@ impl Package {
         self.signature.as_deref()
     }
     pub fn payload(&self) -> Payload {
-        self.declaration.payload
+        if self.declaration.schema == "ape.plugin/v2" {
+            self.declaration
+                .contributes
+                .first()
+                .map(|c| c.payload)
+                .unwrap_or(self.declaration.payload)
+        } else {
+            self.declaration.payload
+        }
     }
     pub fn parser(&self) -> Option<&str> {
-        self.declaration.parser.as_deref()
+        self.declaration.parser.as_deref().or_else(|| {
+            self.declaration
+                .contributes
+                .first()
+                .and_then(|c| c.parser.as_deref())
+        })
     }
     pub fn parser_abi(&self) -> Option<u32> {
-        self.declaration.parser_abi
+        self.declaration.parser_abi.or_else(|| {
+            self.declaration
+                .contributes
+                .first()
+                .and_then(|c| c.parser_abi)
+        })
     }
     pub fn digest(&self) -> &str {
         &self.digest
+    }
+    pub fn activation_events(&self) -> &[String] {
+        &self.declaration.activation_events
+    }
+    pub fn host_api(&self) -> Option<&str> {
+        self.declaration.host_api.as_deref()
+    }
+    pub fn dependencies(&self) -> &[Dependency] {
+        &self.declaration.dependencies
+    }
+    pub fn settings(&self) -> &BTreeMap<String, SettingSpec> {
+        &self.declaration.settings
+    }
+
+    pub fn contributions(&self) -> Vec<Contribution> {
+        if self.declaration.schema == "ape.plugin/v2" {
+            return self.declaration.contributes.clone();
+        }
+        vec![Contribution {
+            id: "default".into(),
+            point: self.declaration.point.clone(),
+            language: Some(self.declaration.language.clone()),
+            suffixes: vec![self.declaration.suffix.clone()],
+            payload: self.declaration.payload,
+            file: self
+                .declaration
+                .payload
+                .filename_for(&self.declaration.point)
+                .into(),
+            digest: self.digest.clone(),
+            entry: None,
+            parser: self.declaration.parser.clone(),
+            parser_abi: self.declaration.parser_abi,
+        }]
+    }
+
+    pub fn all_digests(&self) -> Vec<&str> {
+        if self.declaration.schema == "ape.plugin/v2" {
+            self.declaration
+                .contributes
+                .iter()
+                .map(|c| c.digest.as_str())
+                .collect()
+        } else {
+            vec![self.digest.as_str()]
+        }
+    }
+
+    pub fn projected(&self, contrib: &Contribution) -> Package {
+        let mut decl = self.declaration.clone();
+        decl.schema = "ape.plugin/v1".into();
+        decl.point = contrib.point.clone();
+        decl.language = contrib
+            .language
+            .clone()
+            .unwrap_or_else(|| self.declaration.id.clone());
+        decl.suffix = contrib.primary_suffix().to_string();
+        decl.payload = contrib.payload;
+        decl.parser = contrib.parser.clone();
+        decl.parser_abi = contrib.parser_abi;
+        decl.contributes.clear();
+        decl.activation_events.clear();
+        decl.host_api = None;
+        decl.dependencies.clear();
+        decl.settings.clear();
+        Package {
+            declaration: decl,
+            digest: contrib.digest.clone(),
+            key_id: self.key_id.clone(),
+            signature: self.signature.clone(),
+        }
     }
 
     pub fn signing_preimage(&self) -> Vec<u8> {
@@ -210,12 +414,63 @@ impl Package {
             .collect();
         perms.sort_unstable();
         perms.dedup();
-        let payload_name = match self.declaration.payload {
-            Payload::Resource => "resource",
-            Payload::Source => "source",
-            Payload::Abc => "abc",
-            Payload::TreesitterQuery => "treesitter_query",
-        };
+        if self.declaration.schema == "ape.plugin/v2" {
+            let mut acts: Vec<&str> = self
+                .declaration
+                .activation_events
+                .iter()
+                .map(String::as_str)
+                .collect();
+            acts.sort_unstable();
+            acts.dedup();
+            let mut deps: Vec<String> = self
+                .declaration
+                .dependencies
+                .iter()
+                .map(|d| format!("{}={}", d.id, d.version))
+                .collect();
+            deps.sort_unstable();
+            let mut contribs: Vec<String> = self
+                .declaration
+                .contributes
+                .iter()
+                .map(|c| {
+                    let mut sufs = c.suffixes.clone();
+                    sufs.sort_unstable();
+                    format!(
+                        "{}|{}|{}|{}|{}|{}|{}|{}|{}",
+                        c.id,
+                        c.point,
+                        c.language.as_deref().unwrap_or(""),
+                        sufs.join(","),
+                        payload_str(c.payload),
+                        c.file,
+                        c.digest,
+                        c.parser.as_deref().unwrap_or(""),
+                        c.parser_abi.map(|v| v.to_string()).unwrap_or_default()
+                    )
+                })
+                .collect();
+            contribs.sort_unstable();
+            let settings_json = serde_json::to_string(&self.declaration.settings).unwrap_or_default();
+            return format!(
+                "ape.sig/v2\nschema={}\nid={}\nversion={}\npublisher={}\nkey_id={}\nhost={}\nhost_api={}\npermissions={}\nactivation_events={}\ndependencies={}\nsettings={}\ncontributes={}\ndigest={}\n",
+                self.declaration.schema,
+                self.declaration.id,
+                self.declaration.version,
+                self.declaration.publisher.as_deref().unwrap_or(""),
+                self.key_id.as_deref().unwrap_or(""),
+                self.declaration.host.as_deref().unwrap_or(""),
+                self.declaration.host_api.as_deref().unwrap_or(""),
+                perms.join(","),
+                acts.join(","),
+                deps.join(","),
+                settings_json,
+                contribs.join(";"),
+                self.digest,
+            )
+            .into_bytes();
+        }
         format!(
             "ape.sig/v1\nschema={}\nid={}\nversion={}\npublisher={}\nkey_id={}\npoint={}\nhost={}\nlanguage={}\nsuffix={}\npayload={}\npermissions={}\ndigest={}\n",
             self.declaration.schema,
@@ -227,7 +482,7 @@ impl Package {
             self.declaration.host.as_deref().unwrap_or(""),
             self.declaration.language,
             self.declaration.suffix,
-            payload_name,
+            payload_str(self.declaration.payload),
             perms.join(","),
             self.digest,
         )
@@ -236,10 +491,24 @@ impl Package {
 
     fn verify(&self) -> Result<(), Error> {
         self.declaration.verify()?;
-        if self.digest.len() != 64 || !self.digest.bytes().all(|c| c.is_ascii_hexdigit()) {
+        if !is_valid_sha256_hex(&self.digest) {
             return Err(Error::Integrity);
         }
+        if self.declaration.schema == "ape.plugin/v2" {
+            for contrib in &self.declaration.contributes {
+                contrib.verify_with_digest()?;
+            }
+        }
         Ok(())
+    }
+}
+
+fn payload_str(payload: Payload) -> &'static str {
+    match payload {
+        Payload::Resource => "resource",
+        Payload::Source => "source",
+        Payload::Abc => "abc",
+        Payload::TreesitterQuery => "treesitter_query",
     }
 }
 
@@ -303,34 +572,59 @@ impl Catalog {
         self.select_for_point(SYNTAX_POINT, suffix)
     }
 
+    pub fn matching_activation(&self, event: &str) -> Vec<&str> {
+        self.plugins
+            .values()
+            .filter(|record| {
+                record.authorized
+                    && record
+                        .active
+                        .activation_events()
+                        .iter()
+                        .any(|ev| ev == event)
+            })
+            .map(|record| record.active.id())
+            .collect()
+    }
+
+    pub fn select_contribution(
+        &self,
+        point: &str,
+        suffix: &str,
+    ) -> Result<Option<(&Package, Contribution, u64)>, Error> {
+        let mut matched: Option<(&Package, Contribution, u64, bool)> = None;
+        for record in self.plugins.values() {
+            for contrib in record.active.contributions() {
+                if contrib.point == point && contrib.matches_suffix(suffix) {
+                    if matched.is_some() {
+                        return Err(Error::Conflict(format!(
+                            "multiple providers for {point} {suffix}"
+                        )));
+                    }
+                    matched = Some((&record.active, contrib, record.generation, record.authorized));
+                }
+            }
+        }
+        let Some((pkg, contrib, gen, authorized)) = matched else {
+            return Ok(None);
+        };
+        if !authorized {
+            return Err(Error::Permission(format!(
+                "plugin {} is revoked",
+                pkg.id()
+            )));
+        }
+        Ok(Some((pkg, contrib, gen)))
+    }
+
     pub fn select_for_point(
         &self,
         point: &str,
         suffix: &str,
     ) -> Result<Option<(&Package, u64)>, Error> {
-        let mut candidates = self.plugins.values().filter(|record| {
-            record.active.declaration.point == point
-                && record
-                    .active
-                    .declaration
-                    .suffix
-                    .eq_ignore_ascii_case(suffix)
-        });
-        let Some(first) = candidates.next() else {
-            return Ok(None);
-        };
-        if candidates.next().is_some() {
-            return Err(Error::Conflict(format!(
-                "multiple providers for {point} {suffix}"
-            )));
-        }
-        if !first.authorized {
-            return Err(Error::Permission(format!(
-                "plugin {} is revoked",
-                first.active.id()
-            )));
-        }
-        Ok(Some((&first.active, first.generation)))
+        Ok(self
+            .select_contribution(point, suffix)?
+            .map(|(pkg, _, gen)| (pkg, gen)))
     }
 }
 
@@ -409,6 +703,19 @@ impl PackageStore {
         package.verify()?;
         let bytes = read_bounded(&self.blob(package.digest()), package.payload().size_limit())?;
         verify_digest(package, &bytes)?;
+        Ok(bytes)
+    }
+
+    pub fn read_contribution_payload(
+        &self,
+        package: &Package,
+        contrib: &Contribution,
+    ) -> Result<Vec<u8>, Error> {
+        package.verify()?;
+        let bytes = read_bounded(&self.blob(&contrib.digest), contrib.payload.size_limit())?;
+        if digest(&bytes) != contrib.digest {
+            return Err(Error::Integrity);
+        }
         Ok(bytes)
     }
 
@@ -516,8 +823,8 @@ impl PackageStore {
             .checked_add(1)
             .ok_or(Error::Budget("generations"))?;
         match command {
-            Command::Install(directory) => {
-                let (package, bytes) = open_distribution(directory)?;
+            Command::Install(path) => {
+                let (package, payloads) = open_distribution_any(path)?;
                 if let (Some(store_host), Some(pkg_host)) = (&self.host_id, package.host()) {
                     if store_host != pkg_host {
                         return Err(Error::Compatibility(format!(
@@ -532,11 +839,13 @@ impl PackageStore {
                     return Err(Error::Budget("installed plugins"));
                 }
                 trust.verify_package(&package)?;
-                admit_candidate_for_point(package.point(), package.payload(), &bytes)?;
-                admit(&package, &bytes)?;
+                verify_dependencies(&catalog, &package)?;
+                admit_all_contributions(&package, &payloads, &mut admit)?;
                 let granted_permissions: BTreeSet<String> =
                     package.permissions().iter().cloned().collect();
-                atomic_write(&self.blob(package.digest()), &bytes)?;
+                for (digest_hex, bytes) in &payloads {
+                    atomic_write(&self.blob(digest_hex), bytes)?;
+                }
                 catalog.plugins.insert(
                     package.id().into(),
                     Versions {
@@ -549,8 +858,8 @@ impl PackageStore {
                     },
                 );
             }
-            Command::Update(directory) => {
-                let (package, bytes) = open_distribution(directory)?;
+            Command::Update(path) => {
+                let (package, payloads) = open_distribution_any(path)?;
                 if let (Some(store_host), Some(pkg_host)) = (&self.host_id, package.host()) {
                     if store_host != pkg_host {
                         return Err(Error::Compatibility(format!(
@@ -563,12 +872,14 @@ impl PackageStore {
                     .get(package.id())
                     .ok_or_else(|| Error::Conflict(package.id().into()))?;
                 trust.verify_package(&package)?;
-                admit_candidate_for_point(package.point(), package.payload(), &bytes)?;
-                admit(&package, &bytes)?;
+                verify_dependencies(&catalog, &package)?;
+                admit_all_contributions(&package, &payloads, &mut admit)?;
                 let candidate_perms: BTreeSet<String> =
                     package.permissions().iter().cloned().collect();
                 let escalates = !candidate_perms.is_subset(&existing.granted_permissions);
-                atomic_write(&self.blob(package.digest()), &bytes)?;
+                for (digest_hex, bytes) in &payloads {
+                    atomic_write(&self.blob(digest_hex), bytes)?;
+                }
                 if escalates {
                     let record = catalog.plugins.get_mut(package.id()).unwrap();
                     record.pending = Some(package);
@@ -592,16 +903,18 @@ impl PackageStore {
             Command::ApproveUpdate(id) => {
                 let record = catalog
                     .plugins
-                    .get_mut(id)
+                    .get(id)
                     .ok_or_else(|| Error::Conflict(id.into()))?;
                 let pending = record
                     .pending
-                    .take()
+                    .clone()
                     .ok_or_else(|| Error::Conflict("no pending update".into()))?;
                 trust.verify_package(&pending)?;
-                let bytes = self.read_payload(&pending)?;
-                admit_candidate_for_point(pending.point(), pending.payload(), &bytes)?;
-                admit(&pending, &bytes)?;
+                verify_dependencies(&catalog, &pending)?;
+                let payloads = self.read_all_payloads(&pending)?;
+                admit_all_contributions(&pending, &payloads, &mut admit)?;
+                let record = catalog.plugins.get_mut(id).unwrap();
+                record.pending = None;
                 record
                     .granted_permissions
                     .extend(pending.permissions().iter().cloned());
@@ -613,20 +926,29 @@ impl PackageStore {
             Command::Rollback(id) => {
                 let record = catalog
                     .plugins
-                    .get_mut(id)
+                    .get(id)
                     .ok_or_else(|| Error::Conflict(id.into()))?;
                 let previous = record
                     .previous
-                    .as_mut()
+                    .clone()
                     .ok_or_else(|| Error::Conflict("no prior version".into()))?;
-                trust.verify_package(previous)?;
-                let bytes = self.read_payload(previous)?;
-                admit_candidate_for_point(previous.point(), previous.payload(), &bytes)?;
-                admit(previous, &bytes)?;
-                std::mem::swap(&mut record.active, previous);
+                trust.verify_package(&previous)?;
+                verify_dependencies(&catalog, &previous)?;
+                let payloads = self.read_all_payloads(&previous)?;
+                admit_all_contributions(&previous, &payloads, &mut admit)?;
+                let record = catalog.plugins.get_mut(id).unwrap();
+                let prev = record.previous.as_mut().unwrap();
+                std::mem::swap(&mut record.active, prev);
                 record.generation = generation;
             }
             Command::Uninstall(id) => {
+                if let Some((dep_owner, _)) = catalog.plugins.iter().find(|(other_id, record)| {
+                    *other_id != id && record.active.dependencies().iter().any(|d| d.id == id)
+                }) {
+                    return Err(Error::Conflict(format!(
+                        "plugin {id} is required by {dep_owner}"
+                    )));
+                }
                 if catalog.plugins.remove(id).is_none() {
                     // A previous publication may have retired a blob while
                     // another process still held a non-delete-sharing handle.
@@ -667,6 +989,15 @@ impl PackageStore {
         self.root.join(format!("{digest}.blob"))
     }
 
+    fn read_all_payloads(&self, package: &Package) -> Result<BTreeMap<String, Vec<u8>>, Error> {
+        let mut out = BTreeMap::new();
+        for contrib in package.contributions() {
+            let bytes = self.read_contribution_payload(package, &contrib)?;
+            out.insert(contrib.digest, bytes);
+        }
+        Ok(out)
+    }
+
     fn collect_unreferenced(&self, catalog: &Catalog) {
         let Ok(entries) = fs::read_dir(&self.root) else {
             return;
@@ -679,15 +1010,15 @@ impl PackageStore {
             if digest.len() == 64
                 && digest.bytes().all(|c| c.is_ascii_hexdigit())
                 && !catalog.plugins.values().any(|record| {
-                    record.active.digest() == digest
+                    record.active.all_digests().contains(&digest)
                         || record
                             .previous
                             .as_ref()
-                            .is_some_and(|old| old.digest() == digest)
+                            .is_some_and(|old| old.all_digests().contains(&digest))
                         || record
                             .pending
                             .as_ref()
-                            .is_some_and(|pend| pend.digest() == digest)
+                            .is_some_and(|pend| pend.all_digests().contains(&digest))
                 })
             {
                 if let Err(error) = fs::remove_file(entry.path()) {
@@ -820,4 +1151,212 @@ pub(crate) fn open_distribution(directory: &Path) -> Result<(Package, Vec<u8>), 
     )?;
     verify_digest(&package, &bytes)?;
     Ok((package, bytes))
+}
+
+fn verify_dependencies(catalog: &Catalog, package: &Package) -> Result<(), Error> {
+    for dep in package.dependencies() {
+        let Some(record) = catalog.plugins.get(&dep.id) else {
+            return Err(Error::Conflict(format!(
+                "missing dependency {} ({})",
+                dep.id, dep.version
+            )));
+        };
+        if !record.authorized {
+            return Err(Error::Permission(format!(
+                "dependency {} is revoked",
+                dep.id
+            )));
+        }
+        if !dep.matches_version(record.active.version())? {
+            return Err(Error::Compatibility(format!(
+                "dependency {} requires {}, found {}",
+                dep.id,
+                dep.version,
+                record.active.version()
+            )));
+        }
+        if has_dependency_path(catalog, &dep.id, package.id(), &mut BTreeSet::new()) {
+            return Err(Error::Conflict(format!(
+                "dependency cycle involving {} -> {}",
+                package.id(),
+                dep.id
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn has_dependency_path(
+    catalog: &Catalog,
+    from: &str,
+    target: &str,
+    visited: &mut BTreeSet<String>,
+) -> bool {
+    if from == target {
+        return true;
+    }
+    if !visited.insert(from.to_string()) {
+        return false;
+    }
+    let Some(record) = catalog.plugins.get(from) else {
+        return false;
+    };
+    record
+        .active
+        .dependencies()
+        .iter()
+        .any(|dep| has_dependency_path(catalog, &dep.id, target, visited))
+}
+
+fn admit_all_contributions<F>(
+    package: &Package,
+    payloads: &BTreeMap<String, Vec<u8>>,
+    admit: &mut F,
+) -> Result<(), Error>
+where
+    F: FnMut(&Package, &[u8]) -> Result<(), Error>,
+{
+    for contrib in package.contributions() {
+        let bytes = payloads
+            .get(&contrib.digest)
+            .ok_or(Error::Integrity)?;
+        admit_candidate_for_point(&contrib.point, contrib.payload, bytes)?;
+        let projected = package.projected(&contrib);
+        admit(&projected, bytes)?;
+    }
+    Ok(())
+}
+
+fn root_digest_for_v2(declaration: &Declaration) -> String {
+    let mut parts = Vec::with_capacity(declaration.contributes.len());
+    for c in &declaration.contributes {
+        parts.push(format!("{}:{}:{}", c.id, c.file, c.digest));
+    }
+    parts.sort_unstable();
+    digest(parts.join("\n").as_bytes())
+}
+
+fn open_distribution_any(path: &Path) -> Result<(Package, BTreeMap<String, Vec<u8>>), Error> {
+    if path.is_file() {
+        let entries = read_apepkg(path)?;
+        let atom_bytes = entries
+            .get("plugin.atom")
+            .ok_or_else(|| Error::Manifest("apepkg missing plugin.atom".into()))?;
+        if atom_bytes.len() > MAX_MANIFEST {
+            return Err(Error::Budget("manifest bytes"));
+        }
+        let package: Package = decode_declaration(atom_bytes)?
+            .deserialize_into()
+            .map_err(|err| Error::Manifest(err.to_string()))?;
+        package.verify()?;
+        let mut payloads = BTreeMap::new();
+        for contrib in package.contributions() {
+            let bytes = entries
+                .get(&contrib.file)
+                .ok_or_else(|| Error::Manifest(format!("apepkg missing {}", contrib.file)))?;
+            if bytes.len() > contrib.payload.size_limit() {
+                return Err(Error::Budget("payload bytes"));
+            }
+            if digest(bytes) != contrib.digest {
+                return Err(Error::Integrity);
+            }
+            payloads.insert(contrib.digest, bytes.clone());
+        }
+        if package.schema() == "ape.plugin/v2"
+            && package.digest() != root_digest_for_v2(&package.declaration)
+        {
+            return Err(Error::Integrity);
+        }
+        return Ok((package, payloads));
+    }
+    let atom_bytes = read_bounded(&path.join("plugin.atom"), MAX_MANIFEST)?;
+    let package: Package = decode_declaration(&atom_bytes)?
+        .deserialize_into()
+        .map_err(|err| Error::Manifest(err.to_string()))?;
+    package.verify()?;
+    let mut payloads = BTreeMap::new();
+    for contrib in package.contributions() {
+        let rel = if package.schema() == "ape.plugin/v1" {
+            contrib.payload.filename_for(&contrib.point).to_string()
+        } else {
+            contrib.file.clone()
+        };
+        let bytes = read_bounded(&path.join(&rel), contrib.payload.size_limit())?;
+        if digest(&bytes) != contrib.digest {
+            return Err(Error::Integrity);
+        }
+        payloads.insert(contrib.digest, bytes);
+    }
+    Ok((package, payloads))
+}
+
+/// Pack a multi-contribution `ape.plugin/v2` declaration directory into an `.apepkg` archive.
+pub fn pack_apepkg(source: &Path, payload_root: &Path, out_pkg: &Path) -> Result<(), Error> {
+    let mut declaration: Declaration = decode_declaration(&read_bounded(source, MAX_MANIFEST)?)?
+        .deserialize_into()
+        .map_err(|err| Error::Manifest(err.to_string()))?;
+    declaration.verify()?;
+    if declaration.schema != "ape.plugin/v2" {
+        return Err(Error::Compatibility(declaration.schema));
+    }
+    let mut entries = BTreeMap::new();
+    for contrib in &mut declaration.contributes {
+        let bytes = read_bounded(&payload_root.join(&contrib.file), contrib.payload.size_limit())?;
+        admit_candidate_for_point(&contrib.point, contrib.payload, &bytes)?;
+        contrib.digest = digest(&bytes);
+        entries.insert(contrib.file.clone(), bytes);
+    }
+    let root_dig = root_digest_for_v2(&declaration);
+    let package = Package {
+        declaration,
+        digest: root_dig,
+        key_id: None,
+        signature: None,
+    };
+    let atom = auto_val::to_value(&package).map_err(|err| Error::Manifest(err.to_string()))?;
+    let auto_val::Value::Obj(atom) = atom else {
+        return Err(Error::Manifest(
+            "package projection must be an object".into(),
+        ));
+    };
+    entries.insert(
+        "plugin.atom".into(),
+        auto_atom::Atom::obj(*atom).to_at_source().into_bytes(),
+    );
+    write_apepkg(&entries, out_pkg)
+}
+
+/// Sign an `.apepkg` single-file archive in place using `ape.sig/v2`.
+pub fn sign_apepkg(key: &KeyPairFile, publisher: &str, pkg_path: &Path) -> Result<(), Error> {
+    if !valid_key(publisher) {
+        return Err(Error::Trust("invalid publisher id".into()));
+    }
+    let mut entries = read_apepkg(pkg_path)?;
+    let atom_bytes = entries
+        .get("plugin.atom")
+        .ok_or_else(|| Error::Manifest("apepkg missing plugin.atom".into()))?;
+    let mut package: Package = decode_declaration(atom_bytes)?
+        .deserialize_into()
+        .map_err(|err| Error::Manifest(err.to_string()))?;
+    package.verify()?;
+    package.declaration.publisher = Some(publisher.to_string());
+    package.key_id = Some(key.key_id.clone());
+    package.signature = Some(key.sign(&package.signing_preimage())?);
+    let atom = auto_val::to_value(&package).map_err(|err| Error::Manifest(err.to_string()))?;
+    let auto_val::Value::Obj(atom) = atom else {
+        return Err(Error::Manifest(
+            "package projection must be an object".into(),
+        ));
+    };
+    entries.insert(
+        "plugin.atom".into(),
+        auto_atom::Atom::obj(*atom).to_at_source().into_bytes(),
+    );
+    write_apepkg(&entries, pkg_path)
+}
+
+/// Inspect and verify an `.apepkg` archive, returning its parsed `Package`.
+pub fn inspect_apepkg(pkg_path: &Path) -> Result<Package, Error> {
+    let (package, _) = open_distribution_any(pkg_path)?;
+    Ok(package)
 }
