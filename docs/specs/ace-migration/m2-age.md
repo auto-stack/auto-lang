@@ -651,4 +651,15 @@ Windows x64。正式交付版本：`auto-lang` 代码提交 `534855a917`（复�
 
 **永久用例**：`auto-lang` `ace-native` `acmod_plan1193_topdown_touch.rs`（3 例）与 `acmod_host::tests::table_contract_preserves_legacy_tiers_and_admits_image2d_table_v5`、`ace-a2x-rust` `plan1193_a2r_topdown_png_and_touch.rs`（3 日常零 `rustc` + 2 显式 `#[ignore]` `rustc` cdylib）、`ace-a2x-ts` `tsrej_03_age_instance_dispatch_and_image2d_are_named_rejected`；`auto-ui` `autographics-auto-driver` `tests/plan1193_topdown_ac_a2r.rs`（1 显式 `#[ignore]` 预构建准备 + 3 日常零 `rustc` 含真实 wgpu GPU 实跑）。
 
+## 24. Platformer 2D 原生 A2R 独立发行（PLAN-1076）
+
+Windows x64。交付版本：`auto-ui` `13dd5fc4b5`（分支提交 `3c59714c82`）、`age-examples` `f90952fd79`（分支提交 `1bf2aa3db1`）、`auto-lang` `b42d03503c`（直接消费既有 `ace-a2x-rust` 与 `PLAN-1191`/`1192` 基线）。
+
+- **独立玩家与 A2R 构建链路（`auto-ui` `autographics-auto-driver` / `age-game-player`）**：
+  - `player.json`（`age-game-player/1`）新增可选相对路径字段 `a2r_modules`（严禁 `..`/绝对路径/逃逸 exe 根，与 `ac_modules` 互斥）；配置 `a2r_modules` 时经 `Storage::load_project_for_ac` + `host.select_a2r_play_modules`（`Play::new_user*_mode(..., a2r=true)`，`Play::is_a2r()` 跨 Enter 重开保持），启动与每帧硬断言 `backend_name() == "a2r"`（零 AutoVM 回退）。
+  - `app.rs` 读取 `world.a2rmod.json` 的 `abi`（`a2r.world/1`）与 `module_sha256`（兼容 `receipt["module"]["sha256"]` 与 `receipt["module_sha256"]`），在 `State::Faulted` 时优先暴露 `play.error`；`a2r_world.rs` 为 `rustc` 传递 `-C opt-level=2 -C debuginfo=0 -C strip=debuginfo --remap-path-prefix` 与 Windows `-C link-arg=/DEBUG:NONE`，使 `world.a2rmod.dll` 零 `autostack` 生产者路径泄漏。
+- **G2-01..09 原生 A2R Oracle 与 6 源变异（`age-examples` `platformer_runtime.rs`）**：`NativeModules::{Ac, A2r}` 支持 `GAME2D_A2R_MODULES` / `GAME2D_BASE_A2R_MODULES`（与 `GAME2D_AC_MODULES` 互斥），全套 13/13 PASS（83.37s）及剥离 DLL 复验 `ac_g2_*` 5/5 PASS（10.89s），`node2d-lower` 真重生 + `--a2r-play-build` + `ac_g2_mutation_probe` 6/6 源变异（`gravity30`/`speed6`/`winatfirst`/`misscoin`/`wrongframe`/`resound`）全过。
+- **AG028 便携 A2R 发行与仓外实证（`package_game_release.py --a2r-modules` / `verify_game_release.py`）**：产出 `platformer-2d-windows-x64-20261203-a2r-3f5d7dfd.zip`（23,851,582 B，`sha256: 29576c49ed68fa5275c2a3acdb5d14020fa3583d6bb7eb01ea46caf649d8a2fa`；内含 `age-game-player.exe` `3f5d7dfd...` 与 `world.a2rmod.dll` 421,888 B `7185e7a2...`、`a2r.world/1`、102 入口）；`verify_game_release.py --controls --qa-chain --play-win` 在生产者根不可见环境、`中文 目录`、只读根、10/10 篡改拒收（含 `corrupt-a2r-dll`/`corrupt-a2r-receipt`/`missing-a2r-dir`）、双修复重启、真窗 44100 Hz 音频 `--qa-chain` 与 60 Hz `--play-win`（HUD `3 -> 0`）一次性全过。
+
+
 
