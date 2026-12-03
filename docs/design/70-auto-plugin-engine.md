@@ -1,6 +1,6 @@
 # 70 · Auto Plugin Engine（APE）架构设计
 
-**状态**　r1 首期已交付，2026-12-02。首个宿主为 AutoEdit，首个扩展点为 `editor.syntax/v1`。实施合同见 [PLAN-1183](../plans/archive/1183-ape-autoedit-syntax.md)。
+**状态**　r2，2026-12-03。首期（[PLAN-1183](../plans/archive/1183-ape-autoedit-syntax.md)）与 Wave I（[PLAN-1197](../plans/archive/1197-ape-desktop-language-packs.md) ～ [PLAN-1201](../plans/archive/1201-ape-browser-resource-host.md)）已交付；r2 增补 §§8–11 定义对标 VS Code / Chrome / Zed 的 Auto 原生插件生态架构（Wave II ～ Wave V，[PLAN-1207](../plans/1207-ape-v2-multi-contribution-and-apepkg.md) ～ [PLAN-1214](../plans/1214-ape-developer-toolchain-and-third-host-sdk.md)）。
 
 阶段依赖、后续计划与交付状态见 [APE 交付路线](strategy/ape-delivery-roadmap.md)。
 
@@ -69,3 +69,29 @@ plugin {
 ## 7. 首期路线与评估
 
 先在独立 AutoEdit 的 Windows 原生编辑窗口接一份本地 TOML 规则包，观测匹配前后的载荷读取、激活、内存持有和最终着色。再以同一扩展点接入 Auto 实现及其独立 ABC 发行件，删除源码后复测，检查导出真实执行和逐项 token 金样。分别记录冷启动、首次命中、重复命中、更新生效用时和排空后的存活计数。后续 Host 和 Web 可复用清单与 token 合同；浏览器执行后端、全量语法迁移、插件市场与远程原生语法分发各需独立验证。
+
+## 8. 渐进式载荷光谱与 `ape.plugin/v2` 多贡献模型
+
+APE 与 VS Code / Chrome / Zed 的核心架构差异在于**静态零求值包描述 + 渐进式载荷光谱**：同一扩展包可通过静态 `plugin.at` → `plugin.atom` 声明多个贡献点，作者可按需从“零代码声明式规则/查询”平滑演进到“纯函数 ABC”、“安全点常驻有状态 ABC”以及“AutoUI 原生声明式面板”，无需跨越工具链断层。
+
+- **多贡献与激活事件（`ape.plugin/v2`）**：向下兼容 `ape.plugin/v1`。`v2` 允许单包声明 `contributes: [...]` 列表（每项独立绑定 `point`、`language`/`suffixes`、`payload` 及可选入口），并显式声明 `activation_events`（`on_language`、`on_command`、`on_view`、`on_workspace_contains`、`on_startup` 受限门控）、`host_api` 最低兼容版本、插件间 `dependencies` 及 `settings` Atom Schema。
+- **单文件归档（`.apepkg`）**：以确定性单文件归档承载清单、声明、载荷与 Ed25519 签名（`ape.sig/v2` 覆盖整包规范化树），支持本地安装、离线侧载与远端分发统一校验。
+
+## 9. 双向宿主 ABI v2、能力门控与安全点在线热替换
+
+为支持完整 IDE 与浏览器扩展语义，APE 从首期的单向纯文本函数扩展为受能力门控的双向结构化宿主 ABI 与常驻会话：
+
+- **双向编辑器扩展点**：新增 `editor.command/v1`（接入 `command-palette` 与快捷键）、`editor.diagnostics/v1`（问题列表与行内诊断标注）与 `editor.action/v1`（返回结构化 `TextEdit[]`，经宿主编辑缓冲区与撤销栈原子提交，始终不暴露裸缓冲区指针）。
+- **细粒度能力门控**：在既有 `code.abc` 与权限增权挂起（`Versions.pending` / `approve-update`）机制上扩展 `editor.read`、`editor.edit`、`storage.plugin`（每插件隔离 KV）、`net.http`（允许源白名单）与 `fs.workspace.read`（只读工作区范围）。
+- **常驻会话与安全点热更（Auto 差异化核心）**：复用 ACE [resident.rs](../../experimental/ace/crates/av/src/resident.rs) 的 fuel 切片调度与调用边界安全点换代机制，使有状态插件可在不重启宿主或丢失会话状态的前提下完成热更新与开发态重载；同时保持 `CancelFlag` 硬取消、步数/内存配额与跨插件故障隔离。
+
+## 10. AutoUI 零 iframe 原生 UI 贡献与受控 LSP 托管
+
+- **AutoUI 受检 UI 贡献**：插件直接使用 AutoUI 编写 `ui.panel/v1`（挂载至宿主 `dock-layout`）、`ui.status/v1` 与 `ui.settings/v1`（由 `settings` Atom Schema 自动派生表单，复用 `property-inspector` / `form-field`）。桌面端经 AV 投影到 Iced 原生控件，浏览器端经 A2Vue 投影到 Vue/DOM，**无 Webview iframe 割裂、无裸 DOM 越权、自动继承宿主 `themes`**。
+- **语言智能双轨（`language.intelligence/v1` + `language.lsp/v1`）**：轻量补全、悬停与格式化可直接用纯 Auto ABC 实现以获秒启与跨端同构；既有重型语言服务器（如 `auto-lsp`、`rust-analyzer`、`pyright`）通过声明式 `language.lsp/v1` 受控 stdio JSON-RPC 桥托管（强制 `process.lsp` 权限、可执行文件白名单/校验和、工作区边界与退出强回收）。
+
+## 11. 跨端 WASM/Worker 同构、TUF-lite 市场与开发者闭环
+
+- **浏览器 ABC 执行器**：基于 [PLAN-1201](../plans/archive/1201-ape-browser-resource-host.md) 实证结果，在 `ace-av-core` 抽离单调时钟依赖以消除 `wasm32-unknown-unknown` 运行期 `Instant::now()` 阻塞，构建 `auto-ape-wasm` 并接入 Web Worker（`Worker.terminate()` 硬超时兜底）与 WebCrypto Ed25519 验签，使同一份 `.apepkg` 在桌面与浏览器同构执行。
+- **生产级市场与宿主内管理 UI**：将 PLAN-1200 的单源 HTTP 升级为 HTTPS/TLS、多源优先级与防重放/防降级签名目录（TUF-lite），并在 AutoEdit 内以 AutoUI 提供可发现/安装/更新/回滚/权限审批与资源监控面板。
+- **开发者闭环与多宿主 SDK**：提供 `auto ape init`、`auto ape dev`（监听改动增量编译并触发安全点热更）、`auto ape test`（契约/权限负控/预算测试）与 `auto ape publish`，并将宿主契约抽象为通用 SDK 在第三宿主完成独立复用验证。

@@ -1,6 +1,6 @@
 # Auto Plugin Engine（APE）交付路线
 
-2026-12-03 · r2。架构与职责见 [Design 70](../70-auto-plugin-engine.md)。本页维护阶段顺序、进入条件及立项状态。[PLAN-1183](../../plans/archive/1183-ape-autoedit-syntax.md) 已通过 Windows 原生验收并合入。五个后续方向已登记为独立计划。
+2026-12-03 · r3。架构与职责见 [Design 70](../70-auto-plugin-engine.md)。本页维护阶段顺序、进入条件及立项状态。[PLAN-1183](../../plans/archive/1183-ape-autoedit-syntax.md) 与 Wave I 五份计划（PLAN-1197 ～ PLAN-1201）均已通过验收并合入归档；Wave II ～ Wave V（PLAN-1207 ～ PLAN-1214）对应对标 VS Code / Chrome / Zed 的完整 Auto 原生插件生态路线。
 
 ## 首期：在一个真实扩展点完成闭环
 
@@ -20,6 +20,21 @@
 | Web／浏览器宿主 [PLAN-1201](../../plans/archive/1201-ape-browser-resource-host.md) | **已交付**（2026-12-03）。`auto-lang` `9abf80c66b`、`auto-ui` `ac68d114`。 | `editorBridge.ts` + `checked_widget_view.js` + `CodeEditor.vue` 浏览器 `editor.syntax/v1` 资源宿主（同源守卫先于缓存、去重准备、SHA-256、UTF-8→UTF-16/CM6 双坐标映射与代次装饰，Playwright 实测 3.771s 全过）；`source` 与 `abc` 独立探测均具名 `ape.compatibility` 拒绝（0 浏览器编译/调用）并已登记精确 `wasm32` 与编译器前置条件。 |
 
 五份后续计划（PLAN-1197～PLAN-1201）均已按序交付并归档。产品排程继续遵循供⑭，远程原生 parser 与浏览器端 `source`/`abc` 执行能力按各归档计划登记的前置条件另行立项。
+
+## 第二阶段（Wave II ～ Wave V）：对标 VS Code / Chrome / Zed 的 Auto 原生插件生态
+
+优先执行顺序（已确认）：**Wave II 优先（PLAN-1207 → PLAN-1208 → PLAN-1209 → PLAN-1210）**，随后推进 `PLAN-1211` / `PLAN-1212` / `PLAN-1213` → `PLAN-1214`。
+
+| 波次 | 方向与计划 | 状态与前置依赖 | 目标仓 | 首批交付与退出条件 |
+|---|---|---|---|---|
+| Wave II | 多贡献点包模型与 `.apepkg` [PLAN-1207](../../plans/1207-ape-v2-multi-contribution-and-apepkg.md) | `drafting`（依赖 PLAN-1199/1200 已交付） | `auto-lang` | `ape.plugin/v2` 多 `contributes`、激活事件、`host_api`、`settings` Atom Schema、包依赖与 `.apepkg` 单文件归档/验签，向下兼容 `v1`。 |
+| Wave II | 双向宿主 ABI v2、命令与能力门控 [PLAN-1208](../../plans/1208-ape-host-abi-v2-commands-and-capabilities.md) | `drafting`（依赖 PLAN-1207） | `auto-lang`, `auto-ui`, `auto-edit` | `editor.command/v1`、`editor.diagnostics/v1`、`editor.action/v1`（原子 `TextEdit[]`）与细粒度能力门控（`editor.read/edit`、`storage.plugin`、`net.http`、`fs.workspace.read`）。 |
+| Wave II | 常驻有状态会话与安全点在线热更 [PLAN-1209](../../plans/1209-ape-resident-sessions-and-safepoint-hotswap.md) | `drafting`（依赖 PLAN-1208 + ACE `resident.rs`） | `auto-lang`, `auto-ui`, `auto-edit` | 接入 ACE 安全点在线热替换；插件跨调用保活状态、fuel 切片配额、单插件故障隔离与毫秒级零重启热更。 |
+| Wave III | AutoUI 零 iframe 原生 UI 贡献 [PLAN-1210](../../plans/1210-ape-autoui-declarative-ui-contributions.md) | `drafting`（依赖 PLAN-1207/1208） | `auto-lang`, `auto-ui`, `auto-edit` | `ui.panel/v1`（`dock-layout`）、`ui.status/v1` 与 `ui.settings/v1`（`settings` Schema 自动表单）在 Iced 与 Vue/DOM 双端同构呈现，继承 `themes`。 |
+| Wave III | 语言智能与受控 LSP 托管 [PLAN-1211](../../plans/1211-ape-language-intelligence-and-managed-lsp.md) | `drafting`（依赖 PLAN-1208/1209） | `auto-lang`, `auto-ui`, `auto-edit` | `language.intelligence/v1`（纯 ABC 补全/悬停/格式化）与 `language.lsp/v1`（`process.lsp` 白名单、stdio JSON-RPC 桥与退出回收）。 |
+| Wave IV | 浏览器 `abc` WASM/Worker 执行器 [PLAN-1212](../../plans/1212-ape-browser-abc-wasm-worker-runtime.md) | `drafting`（依赖 PLAN-1201/1207/1208） | `auto-lang`, `auto-ui` | `ace-av-core` `wasm32` 时钟抽象、`auto-ape-wasm` + Web Worker 硬超时与 WebCrypto Ed25519，实现同包跨端同构执行。 |
+| Wave IV | 生产级多源市场、TUF-lite 与管理 UI [PLAN-1213](../../plans/1213-ape-multi-source-marketplace-and-host-ui.md) | `drafting`（依赖 PLAN-1200/1207/1210） | `auto-lang`, `auto-ui`, `auto-edit` | HTTPS/多源/防降级签名索引、`.apepkg` 侧载与 AutoEdit 内可视化市场、权限审批弹窗及运行监控面板。 |
+| Wave V | 开发者工具链 `auto ape dev` 与第三宿主 SDK [PLAN-1214](../../plans/1214-ape-developer-toolchain-and-third-host-sdk.md) | `drafting`（依赖 PLAN-1209/1213） | `auto-lang`, `auto-ui`, `auto-man`, `auto-down` | `auto ape init/dev/test/publish`（文件监听+安全点热重载）、通用宿主 SDK 抽离并在第三宿主验证复用。 |
 
 AutoEdit 的 RQHost 触发条件与产品包体积目标继续由产品路线管理。远程分发原生 parser 需单独验证原生代码与发布边界。[AutoEdit 供⑭ §9](../../../../auto-edit/docs/upstream/2026-09-m4-perf-unblock-supply.md)
 
