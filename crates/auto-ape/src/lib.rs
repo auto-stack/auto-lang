@@ -4,6 +4,8 @@ pub mod av;
 #[cfg(feature = "av")]
 pub mod resident;
 pub mod abi;
+pub mod dev;
+pub mod host_sdk;
 pub mod lsp;
 pub mod marketplace;
 pub mod pkg;
@@ -11,6 +13,11 @@ pub mod remote;
 pub mod store;
 pub mod trust;
 pub mod ui;
+pub use dev::{
+    dev_reload_once, init_plugin_project, publish_plugin_to_tuf_catalog, test_plugin_project,
+    DevPublishOutcome, DevReloadOutcome, DevSandboxState, DevTemplate, DevTestReport,
+};
+pub use host_sdk::{ApeHostSdk, HostMetricsSnapshot, HostPluginMetrics, TOOL_COMMAND_POINT};
 pub use lsp::{
     encode_lsp_frame, read_lsp_frame_bounded, validate_intelligence_response,
     validate_lsp_server_spec, verify_binary_sha256, CompletionItem, HoverInfo,

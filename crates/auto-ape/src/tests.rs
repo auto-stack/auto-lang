@@ -2323,3 +2323,136 @@ fn marketplace_tuf_lite_anti_downgrade_multi_source_and_sideload() {
     let cat = sideload_apepkg(&store, 0, &apkg, |_, _| Ok(())).unwrap();
     assert_eq!(cat.active_version("acme.sideload"), Some("1.0.0"));
 }
+
+#[test]
+fn dev_toolchain_init_test_pack_publish_and_dev_sandbox_reload() {
+    use crate::dev::{
+        dev_reload_once, init_plugin_project, publish_plugin_to_tuf_catalog, test_plugin_project,
+        DevTemplate,
+    };
+    use crate::host_sdk::ApeHostSdk;
+    use crate::KeyPairFile;
+
+    let dir = tempfile::TempDir::new().unwrap();
+    for (idx, tpl) in [
+        DevTemplate::Syntax,
+        DevTemplate::Outline,
+        DevTemplate::Command,
+        DevTemplate::UiPanel,
+        DevTemplate::Lsp,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let pdir = dir.path().join(format!("proj-{idx}"));
+        let id = format!("acme.tpl{idx}");
+        init_plugin_project(&pdir, &id, tpl).unwrap();
+        let report = test_plugin_project(&pdir).unwrap();
+        assert!(report.manifest_ok);
+        assert!(report.permission_guard_ok);
+        assert!(report.utf8_budget_ok);
+        assert!(report.apepkg_roundtrip_ok);
+    }
+
+    // Command template publish + third-host install
+    let cmd_proj = dir.path().join("proj-2");
+    let pair = KeyPairFile::generate("pub-k1").unwrap();
+    let pub_dir = dir.path().join("tuf-out");
+    let published = publish_plugin_to_tuf_catalog(
+        &cmd_proj,
+        &pair,
+        "acme-dev",
+        "local-dev",
+        &pub_dir,
+        1,
+        4_000_000_000,
+    )
+    .unwrap();
+    assert!(published.pkg_path.exists());
+    assert!(published.catalog_path.exists());
+
+    let host_root = dir.path().join("automan-root");
+    let sdk = ApeHostSdk::for_automan(&host_root).unwrap();
+    sdk.store()
+        .update_trust(|cfg| cfg.add_publisher_key("acme-dev", "pub-k1", &pair.public_key_hex))
+        .unwrap();
+    let cat = sdk.sideload(&published.pkg_path).unwrap();
+    assert_eq!(cat.active_version("acme.tpl2"), Some("0.1.0"));
+
+    // Dev sandbox reload: v1 -> v2 -> broken v3 preserves v2 -> fixed v4 recovers,
+    // without touching production trust.json.
+    let sandbox_root = dir.path().join("sandbox-host");
+    let r1 = dev_reload_once(&cmd_proj, &sandbox_root).unwrap();
+    assert!(r1.reloaded);
+    assert!(r1.state.dev_mode);
+    assert_eq!(r1.state.badge, "[DEV]");
+    assert_eq!(r1.state.generation, 1);
+
+    let pac_v2 = fs::read_to_string(cmd_proj.join("pac.at"))
+        .unwrap()
+        .replace("0.1.0", "0.2.0");
+    fs::write(cmd_proj.join("pac.at"), pac_v2).unwrap();
+    let r2 = dev_reload_once(&cmd_proj, &sandbox_root).unwrap();
+    assert!(r2.reloaded);
+    assert_eq!(r2.state.active_version, "0.2.0");
+    assert_eq!(r2.state.generation, 2);
+
+    fs::write(cmd_proj.join("plugin.at"), "fn broken() {\n SYNTAX_ERROR\n").unwrap();
+    let r3 = dev_reload_once(&cmd_proj, &sandbox_root).unwrap();
+    assert!(!r3.reloaded);
+    assert!(r3.preserved_previous);
+    assert_eq!(r3.state.active_version, "0.2.0");
+    assert_eq!(r3.state.generation, 2);
+    assert!(r3.diagnostic.is_some());
+
+    fs::write(
+        cmd_proj.join("plugin.at"),
+        "fn run_command(arg str) str {\n    return \"fixed\"\n}\n",
+    )
+    .unwrap();
+    let r4 = dev_reload_once(&cmd_proj, &sandbox_root).unwrap();
+    assert!(r4.reloaded);
+    assert_eq!(r4.state.generation, 3);
+    assert!(r4.diagnostic.is_none());
+    assert!(!sandbox_root.join("trust.json").exists());
+}
+
+#[test]
+fn third_host_sdk_automan_isolation_and_reuse() {
+    use crate::dev::{init_plugin_project, DevTemplate};
+    use crate::host_sdk::{ApeHostSdk, TOOL_COMMAND_POINT};
+
+    let dir = tempfile::TempDir::new().unwrap();
+    let automan_root = dir.path().join("automan-host");
+    let autoedit_root = dir.path().join("autoedit-host");
+
+    let mut sdk = ApeHostSdk::for_automan(&automan_root).unwrap();
+    let cmd_proj = dir.path().join("cmd-plugin");
+    init_plugin_project(&cmd_proj, "acme.cli", DevTemplate::Command).unwrap();
+    let apkg = dir.path().join("acme.cli.apepkg");
+    crate::store::pack_apepkg(&cmd_proj.join("pac.at"), &cmd_proj.join("payload"), &apkg).unwrap();
+
+    sdk.sideload(&apkg).unwrap();
+    let selected = sdk.select_contribution(TOOL_COMMAND_POINT, ".any").unwrap();
+    assert!(selected.is_some());
+
+    sdk.record_invocation("acme.cli", 120, None);
+    let snap = sdk.metrics_snapshot().unwrap();
+    assert_eq!(snap.host_id, "automan");
+    assert_eq!(snap.metrics["acme.cli"].invocations, 1);
+    assert_eq!(snap.metrics["acme.cli"].total_fuel, 120);
+
+    // Reject AutoEdit-only syntax plugin on automan host
+    let syn_proj = dir.path().join("syn-plugin");
+    init_plugin_project(&syn_proj, "acme.syn", DevTemplate::Syntax).unwrap();
+    let syn_apkg = dir.path().join("acme.syn.apepkg");
+    crate::store::pack_apepkg(&syn_proj.join("pac.at"), &syn_proj.join("payload"), &syn_apkg)
+        .unwrap();
+    assert!(sdk.sideload(&syn_apkg).is_err());
+
+    // Revoke & uninstall cleanly without touching AutoEdit root
+    sdk.revoke("acme.cli").unwrap();
+    assert!(sdk.select_contribution(TOOL_COMMAND_POINT, ".any").is_err());
+    sdk.uninstall("acme.cli").unwrap();
+    assert!(!autoedit_root.exists());
+}

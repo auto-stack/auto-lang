@@ -62,6 +62,7 @@ impl Contribution {
                 | crate::ui::UI_SETTINGS_POINT
                 | crate::lsp::LANG_INTELLIGENCE_POINT
                 | crate::lsp::LANG_LSP_POINT
+                | crate::host_sdk::TOOL_COMMAND_POINT
         ) {
             return Err(Error::Compatibility(self.point.clone()));
         }
