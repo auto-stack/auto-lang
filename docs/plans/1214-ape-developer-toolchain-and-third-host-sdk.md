@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1214
-status: drafting
+status: executing
 feature_name: APE 开发者工具链（auto ape dev）与多宿主通用 SDK
 author: [Codex]
 created_at: 2026-12-03
-updated_at: 2026-12-03
+updated_at: 2026-12-04
 plan_revision: 1
-current_step: 0
+current_step: 1
 total_steps: 5
 supersedes_spec_components: [docs/specs/ace-migration/ape-host.md]
 new_spec_components: []
@@ -79,8 +79,9 @@ Rust、`auto-ape`、`auto-man`、`auto-ui`、`auto-down`、文件监听、`.apep
 
 拟使用 `D:/autostack/.wt/lang-1214/{auto-lang,auto-ui,auto-man,auto-down}`（分支 `plan-1214-dev`）与 `D:/autostack/plan-artifacts/plan-1214/`。
 
-- [ ] T-01 冻结 `auto ape` CLI 协议、开发态 `[DEV]` 信任隔离与宿主 SDK 接口
+- [x] T-01 冻结 `auto ape` CLI 协议、开发态 `[DEV]` 信任隔离与宿主 SDK 接口
   - owner_stage `work`。AC-01～03。
+  - [✅ 已完成] 冻结：① 第三宿主采用 `auto-man`（`ExtensionRegistry::automan_default()` 注册 `"automan"` 与 `"tool.command/v1"`，接入 `auto ape` CLI）；② `crates/auto-ape/src/host_sdk.rs` 抽离零 UI 耦合的 `ApeHostSdk`（安装/更新/增权审批/撤权/卸载/侧载/指标）；③ `crates/auto-ape/src/dev.rs` 提供 `init`/`test`/`dev`/`publish`，其中 `dev` 运行于独立 `<sandbox_root>/dev-sandbox/`（带 `[DEV]` 标识，绝不触碰正式 `trust.json`）。
 - [ ] T-02 实现 `auto ape init`/`test`/`publish` 与通用宿主 SDK 抽离
   - owner_stage `work`。依赖 T-01。
 - [ ] T-03 实现 `auto ape dev` 安全点热重载闭环并完成第三宿主接入验证
@@ -92,8 +93,10 @@ Rust、`auto-ape`、`auto-man`、`auto-ui`、`auto-down`、文件监听、`.apep
 
 ## 9. 复审记录
 
-stage: new · PLAN-1214 r1 · outcome: blocked（依赖 [PLAN-1209](1209-ape-resident-sessions-and-safepoint-hotswap.md) 与 [PLAN-1213](1213-ape-multi-source-marketplace-and-host-ui.md) 合入） · next: 依赖交付后执行 T-01。
+stage: new · PLAN-1214 r1 · outcome: blocked（依赖 [PLAN-1209](archive/1209-ape-resident-sessions-and-safepoint-hotswap.md) 与 [PLAN-1213](archive/1213-ape-multi-source-marketplace-and-host-ui.md) 合入） · next: 依赖交付后执行 T-01。
+
+stage: goal | plan_id: PLAN-1214 | plan_revision: r1 | round: 1 | from: drafting | to: work | status: executing | outcome: pass | worktree: D:/autostack/.wt/lang-1214/{auto-lang,auto-man,auto-down} | next: work (T-02, T-03)
 
 ## 10. 待澄清事项
 
-T-01 确认第三宿主优先选择 `auto-man` 插件化工具命令扩展还是 `auto-down` 扩展点升级。
+T-01 已裁定：第三宿主优先选择 `auto-man` 插件化工具命令扩展（`tool.command/v1` + `auto ape` CLI 集成）。
