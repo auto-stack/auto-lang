@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1190
-status: reviewed
+status: archived
 feature_name: W2/W3 桌面原生能力补齐
 author: [Codex]
 created_at: 2026-12-02
