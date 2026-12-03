@@ -1687,3 +1687,198 @@ fn fine_grained_capabilities_storage_workspace_http_and_escalation() {
     )
     .unwrap();
 }
+
+#[cfg(feature = "av")]
+#[test]
+fn resident_session_preserves_state_across_safepoint_hotswap_and_releases_weak() {
+    use crate::resident::{
+        compile_resident_units, link_resident_snapshot, ResidentPluginSession, ResidentState,
+    };
+    use ace_av_core::av::ExecLimits;
+    use ace_av_core::contract::{ExecOutcome, Value};
+
+    // Manifest negative control: lifecycle: "resident" requires code.abc
+    let dir = tempfile::tempdir().unwrap();
+    let src_dir = dir.path().join("src");
+    fs::create_dir_all(&src_dir).unwrap();
+    fs::write(src_dir.join("rules.json"), "[]").unwrap();
+    let bad_decl = dir.path().join("bad.at");
+    fs::write(
+        &bad_decl,
+        r#"{
+  schema: "ape.plugin/v2"
+  id: "acme.res_bad"
+  version: "1.0.0"
+  lifecycle: "resident"
+  permissions: ["editor.read"]
+  contributes: [{ id: "c1", point: "editor.syntax/v1", suffixes: [".rs"], payload: "resource", file: "rules.json" }]
+}
+"#,
+    )
+    .unwrap();
+    let bad_pkg = dir.path().join("bad.apepkg");
+    assert!(matches!(
+        crate::store::pack_apepkg(&bad_decl, &src_dir, &bad_pkg),
+        Err(crate::Error::Permission(_))
+    ));
+
+    let v1_src = r#"fn step(acc int) int {
+    return acc + 1
+}
+
+fn loop_step(i int, n int, acc int) int {
+    if i >= n {
+        return acc
+    }
+    return loop_step(i + 1, n, step(acc))
+}
+
+fn main() int {
+    return loop_step(0, 10, 0)
+}
+"#;
+    let v2_src = r#"fn step(acc int) int {
+    return acc + 10
+}
+
+fn loop_step(i int, n int, acc int) int {
+    if i >= n {
+        return acc
+    }
+    return loop_step(i + 1, n, step(acc))
+}
+
+fn main() int {
+    return loop_step(0, 10, 0)
+}
+"#;
+    let units_v1 = compile_resident_units(v1_src, "d_main").unwrap();
+    let units_v2 = compile_resident_units(v2_src, "d_main").unwrap();
+    let snap1 = link_resident_snapshot(&units_v1, "d_main", 1).unwrap();
+    let snap2 = link_resident_snapshot(&units_v2, "d_main", 2).unwrap();
+
+    let mut session = ResidentPluginSession::start(
+        "acme.res",
+        snap1,
+        ExecLimits {
+            max_steps: 200_000,
+            ..ExecLimits::default()
+        },
+        15,
+    );
+    let m1 = session.step_slice();
+    assert_eq!(m1.state, ResidentState::Running);
+    assert_eq!(m1.generation, 1);
+    assert!(m1.total_fuel > 0);
+
+    let swap = session.hotswap_at_safepoint(snap2).unwrap();
+    assert!(swap.reached_boundary);
+    assert_eq!(swap.generation, 2);
+
+    while session.metrics().state == ResidentState::Running {
+        session.step_slice();
+    }
+    let final_metrics = session.metrics();
+    assert_eq!(final_metrics.state, ResidentState::Finished);
+    assert_eq!(final_metrics.generation, 2);
+    match session.outcome() {
+        Some(ExecOutcome::Success {
+            value: Value::I32(v),
+            ..
+        }) => {
+            // Mix of v1 (+1) and v2 (+10) across the preserved loop without restart
+            assert!(
+                *v > 10 && *v <= 100,
+                "expected preserved accumulator between 11 and 100, got {v}"
+            );
+        }
+        other => panic!("unexpected outcome: {other:?}"),
+    }
+
+    session.release_retired_generations();
+    assert_eq!(swap.retired_weak.strong_count(), 0);
+    assert_eq!(session.live_old_weak_count(), 0);
+}
+
+#[cfg(feature = "av")]
+#[test]
+fn resident_session_fault_isolation_and_cancel_do_not_affect_siblings() {
+    use crate::resident::{
+        compile_resident_units, link_resident_snapshot, ResidentPluginSession, ResidentState,
+    };
+    use ace_av_core::av::ExecLimits;
+    use ace_av_core::contract::{ExecOutcome, Value};
+
+    let inf_src = r#"fn spin(x int) int {
+    return spin(x + 1)
+}
+
+fn main() int {
+    return spin(0)
+}
+"#;
+    let good_src = r#"fn main() int {
+    return 42
+}
+"#;
+    let inf_units = compile_resident_units(inf_src, "d_main").unwrap();
+    let good_units = compile_resident_units(good_src, "d_main").unwrap();
+    let inf_snap = link_resident_snapshot(&inf_units, "d_main", 1).unwrap();
+    let good_snap = link_resident_snapshot(&good_units, "d_main", 1).unwrap();
+
+    let mut bad = ResidentPluginSession::start(
+        "acme.bad",
+        inf_snap.clone(),
+        ExecLimits {
+            max_steps: 200,
+            ..ExecLimits::default()
+        },
+        40,
+    );
+    let mut good = ResidentPluginSession::start(
+        "acme.good",
+        good_snap,
+        ExecLimits {
+            max_steps: 10_000,
+            ..ExecLimits::default()
+        },
+        40,
+    );
+
+    while bad.metrics().state == ResidentState::Running {
+        bad.step_slice();
+    }
+    assert_eq!(bad.metrics().state, ResidentState::Faulted);
+    assert!(bad
+        .metrics()
+        .last_fault
+        .as_deref()
+        .is_some_and(|s| s.contains("ape.budget")));
+
+    while good.metrics().state == ResidentState::Running {
+        good.step_slice();
+    }
+    assert_eq!(good.metrics().state, ResidentState::Finished);
+    assert!(matches!(
+        good.outcome(),
+        Some(ExecOutcome::Success {
+            value: Value::I32(42),
+            ..
+        })
+    ));
+
+    let mut cancelled = ResidentPluginSession::start(
+        "acme.cancel",
+        inf_snap,
+        ExecLimits {
+            max_steps: 50_000,
+            ..ExecLimits::default()
+        },
+        25,
+    );
+    assert_eq!(cancelled.step_slice().state, ResidentState::Running);
+    cancelled.cancel();
+    let m = cancelled.step_slice();
+    assert_eq!(m.state, ResidentState::Stopped);
+    assert_eq!(m.last_fault.as_deref(), Some("ape.cancelled"));
+}

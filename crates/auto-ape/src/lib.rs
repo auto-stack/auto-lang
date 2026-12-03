@@ -1,6 +1,8 @@
 //! Local APE package storage and the editor.syntax/v1 contract.
 #[cfg(feature = "av")]
 pub mod av;
+#[cfg(feature = "av")]
+pub mod resident;
 pub mod abi;
 pub mod pkg;
 pub mod remote;

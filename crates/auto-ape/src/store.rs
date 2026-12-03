@@ -87,6 +87,8 @@ struct Declaration {
     dependencies: Vec<Dependency>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     settings: BTreeMap<String, SettingSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    lifecycle: Option<String>,
 }
 
 fn default_payload() -> Payload {
@@ -132,6 +134,7 @@ impl Declaration {
                     || self.host_api.is_some()
                     || !self.dependencies.is_empty()
                     || !self.settings.is_empty()
+                    || self.lifecycle.is_some()
                 {
                     return Err(Error::Manifest(
                         "v2 fields are not allowed in ape.plugin/v1".into(),
@@ -234,6 +237,21 @@ impl Declaration {
                 }
                 for (key, spec) in &self.settings {
                     spec.verify(key)?;
+                }
+                if let Some(lifecycle) = &self.lifecycle {
+                    match lifecycle.as_str() {
+                        "stateless" => {}
+                        "resident" => {
+                            if !self.permissions.iter().any(|p| p == "code.abc") {
+                                return Err(Error::Permission(
+                                    "resident lifecycle requires code.abc permission".into(),
+                                ));
+                            }
+                        }
+                        other => {
+                            return Err(Error::Manifest(format!("invalid lifecycle {other}")));
+                        }
+                    }
                 }
                 Ok(())
             }
@@ -354,6 +372,10 @@ impl Package {
         &self.declaration.settings
     }
 
+    pub fn lifecycle(&self) -> Option<&str> {
+        self.declaration.lifecycle.as_deref()
+    }
+
     pub fn contributions(&self) -> Vec<Contribution> {
         if self.declaration.schema == "ape.plugin/v2" {
             return self.declaration.contributes.clone();
@@ -461,8 +483,14 @@ impl Package {
                 .collect();
             contribs.sort_unstable();
             let settings_json = serde_json::to_string(&self.declaration.settings).unwrap_or_default();
+            let lc_line = self
+                .declaration
+                .lifecycle
+                .as_deref()
+                .map(|lc| format!("lifecycle={lc}\n"))
+                .unwrap_or_default();
             return format!(
-                "ape.sig/v2\nschema={}\nid={}\nversion={}\npublisher={}\nkey_id={}\nhost={}\nhost_api={}\npermissions={}\nactivation_events={}\ndependencies={}\nsettings={}\ncontributes={}\ndigest={}\n",
+                "ape.sig/v2\nschema={}\nid={}\nversion={}\npublisher={}\nkey_id={}\nhost={}\nhost_api={}\n{lc_line}permissions={}\nactivation_events={}\ndependencies={}\nsettings={}\ncontributes={}\ndigest={}\n",
                 self.declaration.schema,
                 self.declaration.id,
                 self.declaration.version,
