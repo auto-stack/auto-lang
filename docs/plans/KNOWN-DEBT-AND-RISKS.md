@@ -7678,11 +7678,15 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **owner**：PLAN-1182/PLAN-1206 的语法冻结基线负责方。
 - **关闭条件**：在 master 上一次具名重基线（含全部漂移 profile 与注释来源），或逐 profile 恢复规则后冻结值复原。
 
-## D-1190-06 — A2R collections 通道运行时引用 `A2xDyn` 但该类型只在 language 通道定义，运行时不可编译（OPEN，2026-12-03 PLAN-1068 T-17 实测）
+## D-1190-06 — A2R collections 通道运行时引用 `A2xDyn` 但该类型只在 language 通道定义，运行时不可编译（CLOSED，2026-12-04 PLAN-1068 `8ef0b657c3`）
 
 - **现象**：`master@73e9777fdb` 上 `ace_a2x_rust::coll::collections_runtime_source(&[])` 的输出无法经 `rustc` 编译：`error[E0425]: cannot find type A2xDyn in this scope`（37,434 B，`A2xDyn` 引用 7 次、定义 0 次）；同提交上 `language_runtime_source(&[])` 可编译（58,358 B，`A2xDyn` 定义于 `DYN_RT`）。最小复现：对两通道运行时字符串各跑一次 `rustc --crate-type lib --emit metadata`（探针日志 `plan-artifacts/plan-1068/t16-t17-fixed-r4/probe.log`，探针不入库）。
 - **下游影响**：AAC 阶段驱动（`prepare-native` 的 `aac1046`/`aac1047` 腿与 `prepare-gen1` 的 compile-entry 腿）走 A2R+`rustc` 生成，全部 `driver rustc failed: exit code: 1` / `compile-entry rustc failed`；`ace-aac-gen1` 的 `aac1053-compile.exe` 与 `compile.manifest` 无法产出。`ace-aac-syntax`、`aac1050_mir`、`semantic_conformance` 等依赖驱动的固定组在 master 上无法制备。
 - **根因**（已逐行定位，非推断）：PLAN-1190 提交 `65297056b3`（"lower widget storage/clock intrinsics and dyn-text list assignment"）把 `a2x_coll_list_dyn_to_str` / `a2x_coll_list_str_to_dyn` 两个函数追加进 `experimental/ace/crates/a2x-rust/src/coll.rs` 的 **`COLL_REST`**（`1092`–`1791` 行，所有通道共用），而 `pub enum A2xDyn` 定义在同文件 **`DYN_RT`**（`334` 行起），仅由 `language_runtime_source`（`742` 行）作为 `extra` 发出；`collections_runtime_source`（`734` 行）传空 `extra`。`1190` 自身用例走 language 通道或未真实调用 `rustc`，故未暴露。
-- **owner**：PLAN-1190 的 A2R 运行时负责方（`a2x-rust` `coll.rs`）。
-- **关闭条件**：collections 与 language 两通道运行时字符串均可被 `rustc` 编译，并新增一条守卫用例锁定（防止再次只测单通道）；同时明确是否允许 collections 通道字节变化（`LANG_MUT_PLACE_RT` 注释称 collections/scalar 通道保 904 冻结字节——若把 `A2xDyn` 定义并入 `COLL_REST` 会改变该通道身份，需 owner 裁定走「扩 `COLL_REST`」还是「把两函数移入 `DYN_RT` 之后」）。
-- **对 PLAN-1068 的影响**：T-16/T-17 修复切片（`plan-1068-dev`，见 1068 §9 修复轮）在 `05f5e58ce8` 基底上证据完整且独立复审通过；rebase 到 `73e9777fdb` 后因本债无法重取驱动侧证据。切片未合入，T-16/T-17 保持未勾选。
+- **修复与闭环（2026-12-04，`8ef0b657c3`）**：由用户授权 PLAN-1068 顺手修复——将 `a2x_coll_list_dyn_to_str` 与 `a2x_coll_list_str_to_dyn` 从 `COLL_REST` 移入 `DYN_RT` 末尾，保持 904 collections 通道字节身份不变且 language 通道完整保留；同时在 `coll.rs` 新增守卫单测 `collections_and_language_runtime_sources_both_compile_with_rustc`（断言 `collections_runtime_source(&[])` 不含 `A2xDyn` 并真实调用 `rustc --edition 2021 --crate-type lib --emit metadata` 编译两条运行时源码均 exit 0）。实测 `prepare-native`（`aac1046`/`aac1047`）、`prepare-gen1`、`ace-aac-syntax`（53/53）、`semantic_conformance`+`aac1050_mir`（147/147）、`ace-aac-gen1`（24/24，1 skipped）与 `gen-next` Boot 全部恢复。
+
+## D-1068-GEN2-COMPILER-MEM — `gen-next --compiler-entry` 编译完整 Gen2 编译器入口时 `d213962` 所有权校验内存超出 16 MiB 冻结预算（OPEN，2026-12-04 PLAN-1068 T-17 实测）
+
+- **现象**：`master@ae53b35183` 上运行 `gen-next ... 2400 --compiler-entry` 编过前序阶段后，在 `gen-next.bridge` 具名拒绝：`Failure { kind: Resource, code: "av.resource.verify-memory", message: "ownership analysis for d213962 needs ~23449704 bytes, above the frozen 16777216 budget" }`（零 trap；同提交 `gen-next` Boot 入口 `2400`s 预算下 PASS，`boot-exit=177196742`, `abc=667691B`）。
+- **owner**：`ace-av` / `PLAN-1143`（评估拆分生成体或按预算政策裁定 `verify-memory` 上限）。
+- **关闭条件**：`gen-next --compiler-entry` 在冻结门限内完成对象束产出与 `compiler-smoke` 校验。
