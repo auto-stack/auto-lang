@@ -605,6 +605,7 @@ dependencies = [
  "ace-source-query",
  "auto-atom",
  "auto-val",
+ "ring",
  "serde",
  "serde_json",
  "sha2",
