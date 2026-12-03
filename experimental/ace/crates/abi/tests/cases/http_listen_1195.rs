@@ -142,7 +142,7 @@ fn main() int {
     let _cl2 = http_listen_close(lid2)
     return 0
 }"#;
-    let keep = &["bytes", "text", "syscommon", "sysplat_win", "time", "httpserver"];
+    let keep = &["bytes", "text", "syscommon", "sysplat_win", "datetime", "time", "httpserver"];
     let (exe, store, bdir) = build_a2r_exe("v03_listen", src, keep);
 
     // Unauthorized platform.net.listen check

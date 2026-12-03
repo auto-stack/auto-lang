@@ -66,6 +66,7 @@ fn compile_sys_http(src: &str) -> PackageProduct {
                     | "url"
                     | "syscommon"
                     | "sysplat_win"
+                    | "datetime"
                     | "time"
                     | "httpwire"
                     | "httpclient"

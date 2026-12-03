@@ -206,12 +206,14 @@ fn main() int {
 fn parity_consumer_source() -> &'static str {
     r##"
 use std.regex.regex_is_match
+use std.regex.regex_match
 use std.regex.regex_replace_all
 
 fn main() int {
     if (regex_is_match("(?i)^(cat|dog)+[0-9]{2}$", "CatDog42") != 1) { return 1 }
     if (regex_is_match("^(a+)+b$", "aaaaaaaaaaaaaaaaac") != 0) { return 2 }
     if (regex_replace_all("\\d+", "x1y22z", "#") != "x#y#z") { return 3 }
+    if (regex_match("^hello$", "hello") != 1 || regex_match("[unclosed", "a") != -1) { return 4 }
     return 0
 }
 "##
