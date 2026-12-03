@@ -4644,8 +4644,16 @@ fn strip_store_call_markers(stmts: &mut Vec<Stmt>, seq: &mut usize) {
             Stmt::While { body, .. } | Stmt::Loop { body, .. } | Stmt::ForIn { body, .. } => {
                 strip_store_call_markers(&mut body.stmts, seq);
             }
-            Stmt::Try { body, finally, .. } => {
+            Stmt::Try {
+                body,
+                catch,
+                finally,
+                ..
+            } => {
                 strip_store_call_markers(&mut body.stmts, seq);
+                if let Some(catch) = catch {
+                    strip_store_call_markers(&mut catch.body.stmts, seq);
+                }
                 if let Some(finally) = finally {
                     strip_store_call_markers(&mut finally.stmts, seq);
                 }

@@ -1035,7 +1035,7 @@ fn encode_abc_mode(m: &MirModule, expected: Option<usize>) -> Result<AbcBytes, A
             // kind byte stays entry-unit-only, so the gate here is the
             // type tag alone.
             MirType::Unit => {
-                let dynamic_console = family.allows_dynamic_tags()
+                let dynamic_console = family == WireFamily::Dynamic
                     && m
                         .host_imports
                         .iter()
@@ -1612,7 +1612,7 @@ fn encode_abc_mode(m: &MirModule, expected: Option<usize>) -> Result<AbcBytes, A
                         // also carry `auto.console.*` (`print(...)`) calls.
                         if family != WireFamily::HostConsole
                             && family != WireFamily::Closures
-                            && !(family.allows_dynamic_tags() && host_section)
+                            && !(family == WireFamily::Dynamic && host_section)
                         {
                             return Err(AbcDecodeError::fmt_err(
                                 "abc.encode.profile",
@@ -3386,7 +3386,11 @@ pub fn decode_abc_limited(bytes: &[u8], maximum: usize) -> Result<DecodedAbc, Ab
             TY_UNIT
                 if family.allows_unit_tags()
                     || family == WireFamily::Closures
-                    || family.allows_dynamic_tags() =>
+                    || (family == WireFamily::Dynamic
+                        && module
+                            .host_imports
+                            .iter()
+                            .any(|h| h.symbol.starts_with("auto.console."))) =>
             {
                 module.types.push(MirType::Unit);
             }
@@ -3933,7 +3937,7 @@ pub fn decode_abc_limited(bytes: &[u8], maximum: usize) -> Result<DecodedAbc, Ab
                         // carry `auto.console.*` (`print(...)`) calls.
                         if family != WireFamily::HostConsole
                             && family != WireFamily::Closures
-                            && !(family.allows_dynamic_tags() && host_section)
+                            && !(family == WireFamily::Dynamic && host_section)
                         {
                             return Err(AbcDecodeError::fmt_err(
                                 "abc.decode.profile",

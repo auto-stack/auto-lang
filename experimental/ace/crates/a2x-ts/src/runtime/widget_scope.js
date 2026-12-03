@@ -54,7 +54,7 @@ function a2x_widget_host_call(symbol, ...args) {
     'auto.widget.editor.save.v1': 'code_editor_save',
     'auto.widget.editor.set-cursor.v1': 'code_editor_set_cursor',
     'auto.widget.editor.find.v1': 'code_editor_find',
-    'auto.widget.editor.diff-snapshots.v1': 'diff_snapshots',
+    'auto.widget.diff.snapshots.v1': 'diff_snapshots',
     'auto.widget.scroll.to.v1': 'scroll_to',
     'auto.widget.shell.add-recent.v1': 'shell_add_recent',
     'auto.widget.frame.begin-ms.v1': 'frame_begin_ms',

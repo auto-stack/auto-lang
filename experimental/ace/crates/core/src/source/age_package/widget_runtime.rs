@@ -1006,8 +1006,16 @@ fn expand_store_call_markers(
             Stmt::While { body, .. } | Stmt::Loop { body, .. } | Stmt::ForIn { body, .. } => {
                 expand_store_call_markers(&mut body.stmts, node, model, queues, input_names, str_owned_fields, targets, seq);
             }
-            Stmt::Try { body, finally, .. } => {
+            Stmt::Try {
+                body,
+                catch,
+                finally,
+                ..
+            } => {
                 expand_store_call_markers(&mut body.stmts, node, model, queues, input_names, str_owned_fields, targets, seq);
+                if let Some(catch) = catch {
+                    expand_store_call_markers(&mut catch.body.stmts, node, model, queues, input_names, str_owned_fields, targets, seq);
+                }
                 if let Some(finally) = finally {
                     expand_store_call_markers(&mut finally.stmts, node, model, queues, input_names, str_owned_fields, targets, seq);
                 }

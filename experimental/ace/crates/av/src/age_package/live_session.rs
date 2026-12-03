@@ -2739,6 +2739,7 @@ widget App {
             try {
                 store.Helper()
             } catch {
+                store.Helper()
                 .hits = -1
             }
             print("p984-widget-console-ok")
