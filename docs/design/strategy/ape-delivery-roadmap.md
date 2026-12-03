@@ -17,9 +17,9 @@
 | 第二个扩展点与第二宿主 [PLAN-1198](../../plans/archive/1198-ape-extension-point-and-second-host.md) | **已交付**（2026-12-03）。`auto-lang` `f3b35d4e2a`、`auto-ui` `ad03f558`、`auto-down` `680255b`、`auto-edit` `4bf4c98`。 | `editor.outline/v1`（AutoEdit 实窗显示+跳转+编辑同步）与第二宿主 `autodown`（`jade-garden-back` `/api/ape/{status,outline}`），双宿主独立目录/授权/更新/撤销/重启及 `editor.syntax/v1` 兼容回归全部通过。 |
 | 第三方代码与发布者信任 [PLAN-1199](../../plans/archive/1199-ape-publisher-trust-and-abc-isolation.md) | **已交付**（2026-12-03）。`auto-lang` `7d4912725a`、`auto-ui` `cea2f727`、`auto-edit` `025d54a`。 | Ed25519 签名（`ring 0.17.14`）与 `ape.sig/v1` 绑定、权限增权挂起/`approve-update`、撤销拒回滚、watcher `CancelFlag` 中止与 `Arc<ActiveProvider>` 释放；实窗与隔离探针全过，明确拒绝第三方 `source` 与原生 DLL。 |
 | 远程分发与插件目录 [PLAN-1200](../../plans/archive/1200-ape-remote-distribution-and-catalog.md) | **已交付**（2026-12-03）。`auto-lang` `fc9246d91e`、`auto-edit` `8a50610`。 | 单一受信 HTTP 源（`remote-set`/`remote-list`/`remote-install`/`remote-update`）、5s 超时/防重定向/字节上限、SHA-256 + 清单字段 + Ed25519 复核、`<root>/cache/<digest>/` 内容寻址缓存命中、`rollback` 与 6 类故障零推进零残留及断网重启保活/撤销拒绝；`auto-ape` 14/14 + `auto-ui-runtime` ape 5/5 + `ape_remote_catalog.py` 真窗探针 + `cargo t auto-ape ace-ape` 全过。 |
-| Web／浏览器宿主 [PLAN-1201](../../plans/1201-ape-browser-resource-host.md) | A 供资源验证，B 供代码 ABI。第三方代码启用依赖 PLAN-1199。 | 在真实浏览器跑通本地资源、版本切换与过期结果丢弃。分别验证源码与 ABC 的浏览器路径，记录实测支持状态。 |
+| Web／浏览器宿主 [PLAN-1201](../../plans/archive/1201-ape-browser-resource-host.md) | **已交付**（2026-12-03）。`auto-lang` `9abf80c66b`、`auto-ui` `ac68d114`。 | `editorBridge.ts` + `checked_widget_view.js` + `CodeEditor.vue` 浏览器 `editor.syntax/v1` 资源宿主（同源守卫先于缓存、去重准备、SHA-256、UTF-8→UTF-16/CM6 双坐标映射与代次装饰，Playwright 实测 3.771s 全过）；`source` 与 `abc` 独立探测均具名 `ape.compatibility` 拒绝（0 浏览器编译/调用）并已登记精确 `wasm32` 与编译器前置条件。 |
 
-五份计划均为 `drafting`。PLAN-1197 的盘点可与 PLAN-1201 的资源路线并行，产品排程遵循供⑭。PLAN-1198 与 PLAN-1199 各自建立在 B 阶段合同上。涉及同一宿主接口的改动在实施时按依赖顺序集成。
+五份后续计划（PLAN-1197～PLAN-1201）均已按序交付并归档。产品排程继续遵循供⑭，远程原生 parser 与浏览器端 `source`/`abc` 执行能力按各归档计划登记的前置条件另行立项。
 
 AutoEdit 的 RQHost 触发条件与产品包体积目标继续由产品路线管理。远程分发原生 parser 需单独验证原生代码与发布边界。[AutoEdit 供⑭ §9](../../../../auto-edit/docs/upstream/2026-09-m4-perf-unblock-supply.md)
 

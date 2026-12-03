@@ -150,7 +150,7 @@ T-01 先形成 Design 69 r2 的可验证方案，明确句柄身份与相等、�
   - `owner_stage: work` · AC-01/02。经 Design 69 r2 裁定后验证受检递归记录与两页真实 AC。
 - [ ] T-07 回交逐页证据
   - `owner_stage: work` · AC-01/02。和 UI-145 交叉验证受影响原入口，不同阶段分开记录版本；回填 985、1068。
-- [ ] T-08 独立复核阶段证据
+- [x] T-08 独立复核阶段证据
   - `owner_stage: review` · AC-03。在同一冻结工作树核对阶段输入、机器路径与负控，确认已给消费者的收据与实际版本一致。
 - [ ] T-09 合入、交付与归档
   - `owner_stage: merge` · AC-04。合入验收范围并落实规范增量，向有关计划交正式 SHA、命令和逐项结果，再按规则清理归档。
@@ -392,3 +392,51 @@ Design 69 路线 B 仍需冻结实施合同。019 的路由宿主及 022 的条�
 3. **015 / 028**：1190 交装载、真窗与嵌套值证据，业务 `Init` 归原债务线——015 交 `D-1173-01`（AC 多段 JSON 重放），028 交 `D-1097-17`（epoch 延迟释放队列 `QUEUE-OVERFLOW`）；1068 跟踪关闭条件，修复落主后重放原页 `Init` 核对实数据再回填。
 4. **执行顺序**：① 先在同一冻结版本跑 `ace-native`、`ace-a2x-rust` 与受影响 AutoUI 宿主回归（对照已知红项），T-04b 与 T-06 写入面不冲突可并行；② 027 保持逐元素受检装箱与独立列表规则，续验实际文件动作；③ 026 可变 view-data 列表物化并验原项目 SQLite 提交/回滚；④ 041 提前做 `editor_store.at` 纳入与最小复现，待 store 解析/dock 宿主动作/原页交互齐备后交 985 核对 W1 AV 收据。
 
+
+**合并态固定组门禁读数（`cargo t ace-native ace-source ace-av ownership`，prepared `ba00bc93a587bd23`）**
+
+| 组 | 结果 | 分类 |
+|---|---|---|
+| `ace-native` | 487/513（26 红，19 skipped，72.5 s） | 23 例 = `D-1190-01` 既有红（22 sched + console_out）；另 3 例 = **D-1190-04**（deferred-free / collections 布局图 / closure PE oracle，需在 master 同清单基线归因） |
+| `ace-source` | 1249/1253（4 红，13.1 s） | 4 例均为 master 既有红：`p1072_untyped_scalar_field_stays_rejected`、`p981_grammar_ids…`、`p981_age_package_grammar_id_is_frozen`（**D-1190-05** 文法冻结值漂移）、`age_package_legacy_list_default_types_match_their_elements`；本计划定向修的 `p114`/`p1156`/`packages_reject_private_access…` 已转绿 |
+| `ace-av` | 2114/2144（30 红，34 skipped，1360.8 s） | 与本计划合并前同族同数（C provider 8、py lane 7、import fixture 5、stdlib_list 4、bstr 2、plan1100/1101 2、sys_d01 1、plan981 chart 2），属既有环境/工具链族，非本计划新增；按组内既有红登记 |
+| `ownership` | **PASS** | — |
+
+**健康检查**：本计划改动文件无新增告警；两仓 worktree 在门禁后 `git status` 干净；门禁准备/运行的 fail-closed 重试过程已具名记录（见下）。
+
+2026-12-03 | stage: review | PLAN-1190 r2 | T-08 独立复核（verify, don't trust） | outcome: pass（无遗漏项转正；D-1190-03 具名保留）
+
+**清单审计（逐项对代码/diff，未采信勾选）**
+
+- T-04b：`json_ops` 目录 + `av-core::json_value` 分派 + native `emit_math_round` 三处一致；`003` AC/AV 逐字符对账（`36.6→97.88`、`98.6→37`）。
+- T-05：`026` 的可变 view-data 物化函数（`age_component::materialize_mutable_view_data_lists`）在包面前门调用；SQLite 双库对账见 §9 表。
+- T-06：`DynType::Handle` 预算两处独立计量（`dynamic.rs` 与 `mir_verify/mod.rs` 各自累加）；`treeview`/`filetree` 真窗证据在 `plan-artifacts/plan-1190/pages/`。
+- 027：`RecordParamSpec` 解码在 `acmod_state.rs`（既有口径）与 `emit_entry_wrapper` 接线；文件桥 `AcFileBindings` 在 `open_with_file_access` 与每次派发后 `pump_ac_file_bindings`；负控只读拒绝。
+- 041：`scroll_state` 三处（`widget_host_ops` 目录、`av-core::widget_host`、auto-ui `UiWidgetHostProvider`）；dock 链 AV 实测 `dock_revision` 0→1→2。
+
+**遗漏/延后/Workaround 扫描**
+
+- 041 的 AC 动态面：**未闭合**，最小复现与首错已入 `D-1190-03`（owner 1068/T-04）；不属静默降级（AV 全通、AC 原页明确回滚，非假绿）。
+- 015/028 业务 `Init`：按 2026-12-03 裁定归 `D-1173-01` / `D-1097-17`，由 1068 跟踪（见 §9 T-07 段）。
+- `treeview`/`filetree` A2R 递归记录：保持 1068/T-04 必做项（本计划只交 AV/AC 证据）。
+- 运行时放宽均为具名且收窄：`allow_dyn` 仅 `Dyn` 目标；列表下标读仅 `Dyn` 目标 + i32 立即键 + （盒装）LIST；`own_text_deep` 仅用于对象化装箱；`str` 局部 owned 提升仅 checked AGE 的 Let/Assign 且限于文本。
+- 无语义 workaround 留在页面源码：`examples/ui/041-auto-edit` 与 `packages/dock-layout` 未改动（插桩已 `git checkout` 还原）。
+
+**健康检查**
+
+- 本计划改动文件无新增编译告警（构建日志中告警均来自既有文件/既有 lint）；无 `dbg!`/临时打印；探针与证据全部位于 `plan-artifacts/plan-1190/`，两仓工作树 `git status` 干净。
+
+**2026-12-03 合入前同步 master（95 个提交）与合并态复验**
+
+- 两条计划分支原先基在 `b13ae9dcaf`，master 已推进到 `d9f51cce4b`（含 PLAN-1188 多级模块 id/super、PLAN-1206 前门文法、PLAN-1193 `ac.host.table/6` instance dispatch）。已在 worktree 内 `git merge master`：
+  `auto-lang` merge `167c4ab2a9`、冲突后续 `61d316e127`（条件化 widget 属性不进循环提升形）；`auto-ui` merge `e6db161f`。
+- 冲突解决口径：master 的 `ac.host.table/6`（instance dispatch）保留，026 的 `process.exit/env.get` 顺延为 **`ac.host.table/7`**（分层 count：v6=47、v7=49，`with_instance_dispatch`/`with_widget_process` 各持其值）；`adapter` 取 master 的「总是接枝 `AV_TEXT_HELPERS`」并保留 026 数值解析 helper 门；`widget_host_ops`/`av-core::widget_host` 同时保留 `scroll_state` 与 master 的 `frame.begin_ms/present_ms`；`binding` 取 master `module_prefix(...)?` 形并保留 `math.round` 特例；auto-ui 同时保留 `AcFileBindings` 与 `checked_package_view_source`。
+- 合并后复验：026 AC 真窗 `026-ac-merged`（exit 0、42 帧、`md=16`、`errors=[]`；`026-ac2.db` 16 行、`Acme Corp`=1、`Temp Rollback`=0）；027 AC 装载冒烟 `027-ac-merged-smoke`（exit 0、41 帧、`errors=[]`）；041 AV 全流程 `041-av-merged`（exit 0、41 帧、`errors=[]`，`dock_revision` 0→1→2、`console_open` true→false、`untitled.at`）。
+- 合并后定向修正：`view_data_init_expr` 的域前门从 `AgePackage` 改回 **`AgeComponent`**（`p114` 绿）；`p1156` 的条件化属性保持在循环下标具名拒绝（`p1072`/`p981` 属 master 既有红，见下）。
+- **master 既有红（同版本 `d9f51cce4b` 实测，本计划不承担）**：`plan1072_component_style::p1072_untyped_scalar_field_stays_rejected`、`plan981_grammar_scope::p981_grammar_ids_match_the_recorded_frozen_values`、`packages::age_package_legacy_list_default_types_match_their_elements`。
+
+**门禁准备环境记录（2026-12-03）**：合并态下 `fixed-tests.py --prepare-only` 共重试三轮，均非代码原因——
+① release 编 `ace-core` 时 rustc 一次 `STATUS_ACCESS_VIOLATION`（编译器崩溃；`RUSTC_WRAPPER=""` 重试即过）；
+② 旧 pin 目录被后续准备轮次清理后，旧 receipt 仍被复用，`verify_prepared` 以 `tool artifact missing or tampered` fail-closed（清空 `target/test-groups/prepared/*` 后从头准备）；
+③ `native-runtimes` 的 `runtime-warm.exe` pin 哈希与 receipt 不符（同 pin 目录被就地重写），删该 pin 目录与 receipt 后与门禁串行重跑。
+结论：准备/门禁必须在工作树冻结且无并行 cargo 的窗口内串行执行；fail-closed 行为符合设计，不据此判代码失败。
