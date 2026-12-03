@@ -1443,3 +1443,247 @@ fn v2_negative_controls_apepkg_tamper_traversal_deps_cycle_and_host_api() {
         Err(crate::Error::Conflict(_))
     ));
 }
+
+#[test]
+fn host_abi_v2_commands_diagnostics_and_atomic_action_edits() {
+    use crate::abi::{
+        apply_action_edits, validate_commands, validate_diagnostics, ActionEditBatch,
+        CommandDescriptor, DiagnosticItem, DiagnosticSeverity, TextEdit,
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let src_root = dir.path().join("src");
+    fs::create_dir_all(&src_root).unwrap();
+    fs::write(
+        src_root.join("commands.json"),
+        r#"[{"id":"acme.format","title":"Format Document","keybinding":"Ctrl+Shift+F"}]"#,
+    )
+    .unwrap();
+    fs::write(src_root.join("diag.json"), "[]").unwrap();
+    fs::write(src_root.join("action.json"), "{}").unwrap();
+    let decl = dir.path().join("plugin.at");
+    fs::write(
+        &decl,
+        r#"{
+  schema: "ape.plugin/v2"
+  id: "acme.ide"
+  version: "1.0.0"
+  host: "autoedit"
+  permissions: ["editor.read", "editor.edit"]
+  activation_events: ["on_command:acme.format"]
+  contributes: [
+    { id: "cmd", point: "editor.command/v1", language: "auto", suffixes: [".at"], payload: "resource", file: "commands.json" },
+    { id: "diag", point: "editor.diagnostics/v1", language: "auto", suffixes: [".at"], payload: "resource", file: "diag.json" },
+    { id: "act", point: "editor.action/v1", language: "auto", suffixes: [".at"], payload: "resource", file: "action.json" }
+  ]
+}
+"#,
+    )
+    .unwrap();
+    let pkg_path = dir.path().join("acme.ide.apepkg");
+    crate::store::pack_apepkg(&decl, &src_root, &pkg_path).unwrap();
+
+    let store = PackageStore::for_host(dir.path().join("store"), "autoedit").unwrap();
+    let registry = crate::ExtensionRegistry::autoedit_default();
+    let cat = store
+        .apply_with(0, Command::Install(&pkg_path), |pkg, _| {
+            registry.verify_package("autoedit", pkg)
+        })
+        .unwrap();
+    assert_eq!(cat.select_all_for_point(crate::COMMAND_POINT).unwrap().len(), 1);
+    assert_eq!(cat.select_all_for_point(crate::DIAGNOSTICS_POINT).unwrap().len(), 1);
+    assert_eq!(cat.select_all_for_point(crate::ACTION_POINT).unwrap().len(), 1);
+
+    let cmds = vec![CommandDescriptor {
+        id: "acme.format".into(),
+        title: "Format Document".into(),
+        keybinding: Some("Ctrl+Shift+F".into()),
+        when: Some("editorTextFocus".into()),
+    }];
+    validate_commands(&cmds).unwrap();
+    assert!(matches!(
+        validate_commands(&[cmds[0].clone(), cmds[0].clone()]),
+        Err(crate::Error::Manifest(_))
+    ));
+
+    let text = "fn main() {\n  // 注释\n}\n";
+    let comment_start = text.find("注释").unwrap();
+    let diags = vec![DiagnosticItem {
+        start: comment_start,
+        end: comment_start + "注释".len(),
+        severity: DiagnosticSeverity::Warning,
+        code: Some("W001".into()),
+        message: "non-ascii comment".into(),
+    }];
+    validate_diagnostics(text, &diags).unwrap();
+    assert!(matches!(
+        validate_diagnostics(
+            text,
+            &[DiagnosticItem {
+                start: comment_start + 1, // mid UTF-8 char
+                end: comment_start + "注释".len(),
+                severity: DiagnosticSeverity::Error,
+                code: None,
+                message: "bad boundary".into(),
+            }]
+        ),
+        Err(crate::Error::Result)
+    ));
+
+    let batch = ActionEditBatch {
+        base_revision: 7,
+        edits: vec![
+            TextEdit {
+                start: 3,
+                end: 7,
+                new_text: "entry".into(),
+            },
+            TextEdit {
+                start: comment_start,
+                end: comment_start + "注释".len(),
+                new_text: "note".into(),
+            },
+        ],
+    };
+    let updated = apply_action_edits(text, 7, &batch).unwrap();
+    assert_eq!(updated, "fn entry() {\n  // note\n}\n");
+
+    // Stale base_revision rejected
+    assert!(matches!(
+        apply_action_edits(text, 8, &batch),
+        Err(crate::Error::Conflict(_))
+    ));
+    // Overlapping edits rejected
+    assert!(matches!(
+        apply_action_edits(
+            text,
+            7,
+            &ActionEditBatch {
+                base_revision: 7,
+                edits: vec![
+                    TextEdit { start: 0, end: 5, new_text: "a".into() },
+                    TextEdit { start: 4, end: 6, new_text: "b".into() },
+                ],
+            }
+        ),
+        Err(crate::Error::Result)
+    ));
+}
+
+#[test]
+fn fine_grained_capabilities_storage_workspace_http_and_escalation() {
+    use crate::abi::{
+        read_workspace_file_bounded, require_capability, require_http_capability,
+        CAP_EDITOR_EDIT, CAP_EDITOR_READ, CAP_FS_WORKSPACE_READ, CAP_STORAGE_PLUGIN,
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let ws = dir.path().join("workspace");
+    fs::create_dir_all(ws.join("src")).unwrap();
+    fs::write(ws.join("src/lib.rs"), "pub fn ok() {}\n").unwrap();
+
+    let src_root = dir.path().join("src");
+    fs::create_dir_all(&src_root).unwrap();
+    fs::write(src_root.join("rules.json"), "[]").unwrap();
+
+    let decl_v1 = dir.path().join("v1.at");
+    fs::write(
+        &decl_v1,
+        r#"{
+  schema: "ape.plugin/v2"
+  id: "acme.helper"
+  version: "1.0.0"
+  host: "autoedit"
+  permissions: ["editor.read", "storage.plugin", "fs.workspace.read", "net.http:https://api.example.com/v1"]
+  contributes: [{ id: "c1", point: "editor.diagnostics/v1", language: "rust", suffixes: [".rs"], payload: "resource", file: "rules.json" }]
+}
+"#,
+    )
+    .unwrap();
+    let pkg_v1 = dir.path().join("helper-1.0.0.apepkg");
+    crate::store::pack_apepkg(&decl_v1, &src_root, &pkg_v1).unwrap();
+
+    let store = PackageStore::for_host(dir.path().join("store"), "autoedit").unwrap();
+    let cat1 = store.apply(0, Command::Install(&pkg_v1)).unwrap();
+    let granted = cat1.granted_permissions("acme.helper").unwrap();
+
+    require_capability(granted, CAP_EDITOR_READ).unwrap();
+    require_capability(granted, CAP_STORAGE_PLUGIN).unwrap();
+    require_capability(granted, CAP_FS_WORKSPACE_READ).unwrap();
+    assert!(matches!(
+        require_capability(granted, CAP_EDITOR_EDIT),
+        Err(crate::Error::Permission(_))
+    ));
+
+    require_http_capability(granted, "https://api.example.com/v1/lint").unwrap();
+    assert!(matches!(
+        require_http_capability(granted, "https://api.example.com.evil.com/v1/lint"),
+        Err(crate::Error::Permission(_))
+    ));
+
+    let ws_bytes = read_workspace_file_bounded(granted, &ws, "src/lib.rs").unwrap();
+    assert_eq!(ws_bytes, b"pub fn ok() {}\n");
+    assert!(matches!(
+        read_workspace_file_bounded(granted, &ws, "../secret.txt"),
+        Err(crate::Error::Permission(_))
+    ));
+
+    let storage = store.plugin_storage("acme.helper", &cat1).unwrap();
+    storage.set("theme", "dark").unwrap();
+    assert_eq!(storage.get("theme").unwrap().as_deref(), Some("dark"));
+    assert_eq!(storage.list_keys().unwrap(), vec!["theme".to_string()]);
+    assert!(storage.remove("theme").unwrap());
+    assert_eq!(storage.get("theme").unwrap(), None);
+
+    // Other plugin without storage.plugin is isolated & denied
+    let decl_other = dir.path().join("other.at");
+    fs::write(
+        &decl_other,
+        r#"{
+  schema: "ape.plugin/v2"
+  id: "acme.other"
+  version: "1.0.0"
+  host: "autoedit"
+  permissions: ["editor.read"]
+  contributes: [{ id: "c1", point: "editor.diagnostics/v1", language: "toml", suffixes: [".toml"], payload: "resource", file: "rules.json" }]
+}
+"#,
+    )
+    .unwrap();
+    let pkg_other = dir.path().join("other-1.0.0.apepkg");
+    crate::store::pack_apepkg(&decl_other, &src_root, &pkg_other).unwrap();
+    let cat2 = store.apply(cat1.revision(), Command::Install(&pkg_other)).unwrap();
+    assert!(matches!(
+        store.plugin_storage("acme.other", &cat2),
+        Err(crate::Error::Permission(_))
+    ));
+
+    // Escalating to editor.edit suspends update in pending until ApproveUpdate
+    let decl_v2 = dir.path().join("v2.at");
+    fs::write(
+        &decl_v2,
+        r#"{
+  schema: "ape.plugin/v2"
+  id: "acme.helper"
+  version: "2.0.0"
+  host: "autoedit"
+  permissions: ["editor.read", "editor.edit", "storage.plugin", "fs.workspace.read", "net.http:https://api.example.com/v1"]
+  contributes: [{ id: "c1", point: "editor.diagnostics/v1", language: "rust", suffixes: [".rs"], payload: "resource", file: "rules.json" }]
+}
+"#,
+    )
+    .unwrap();
+    let pkg_v2 = dir.path().join("helper-2.0.0.apepkg");
+    crate::store::pack_apepkg(&decl_v2, &src_root, &pkg_v2).unwrap();
+    let cat3 = store.apply(cat2.revision(), Command::Update(&pkg_v2)).unwrap();
+    assert_eq!(cat3.active_version("acme.helper"), Some("1.0.0"));
+    let cat4 = store
+        .apply(cat3.revision(), Command::ApproveUpdate("acme.helper"))
+        .unwrap();
+    assert_eq!(cat4.active_version("acme.helper"), Some("2.0.0"));
+    require_capability(
+        cat4.granted_permissions("acme.helper").unwrap(),
+        CAP_EDITOR_EDIT,
+    )
+    .unwrap();
+}

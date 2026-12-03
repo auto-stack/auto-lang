@@ -34,6 +34,9 @@ impl Payload {
     pub(crate) fn filename_for(self, point: &str) -> &'static str {
         match (self, point) {
             (Self::Resource, OUTLINE_POINT) => "outline.json",
+            (Self::Resource, crate::abi::COMMAND_POINT) => "commands.json",
+            (Self::Resource, crate::abi::DIAGNOSTICS_POINT) => "diagnostics.json",
+            (Self::Resource, crate::abi::ACTION_POINT) => "actions.json",
             (Self::Resource, _) => "syntax.json",
             (Self::Source, _) => "highlight.at",
             (Self::Abc, _) => "highlight.abc",
@@ -114,7 +117,12 @@ impl Declaration {
                 return Err(Error::Manifest("invalid publisher".into()));
             }
         }
-        if self.permissions.len() > 16 || self.permissions.iter().any(|p| !valid_key(p)) {
+        if self.permissions.len() > 16
+            || self
+                .permissions
+                .iter()
+                .any(|p| !crate::abi::valid_permission_spec(p))
+        {
             return Err(Error::Manifest("invalid permissions".into()));
         }
         match self.schema.as_str() {
@@ -626,6 +634,24 @@ impl Catalog {
             .select_contribution(point, suffix)?
             .map(|(pkg, _, gen)| (pkg, gen)))
     }
+
+    pub fn select_all_for_point(
+        &self,
+        point: &str,
+    ) -> Result<Vec<(&Package, crate::pkg::Contribution, u64)>, Error> {
+        let mut out = Vec::new();
+        for record in self.plugins.values() {
+            if !record.authorized {
+                continue;
+            }
+            for contrib in record.active.contributions() {
+                if contrib.point == point {
+                    out.push((&record.active, contrib, record.generation));
+                }
+            }
+        }
+        Ok(out)
+    }
 }
 
 pub enum Command<'a> {
@@ -672,6 +698,19 @@ impl PackageStore {
 
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    pub fn plugin_storage(
+        &self,
+        plugin_id: &str,
+        catalog: &Catalog,
+    ) -> Result<crate::abi::PluginStorage, Error> {
+        let Some(granted) = catalog.granted_permissions(plugin_id) else {
+            return Err(Error::Permission(format!(
+                "plugin {plugin_id} is not installed"
+            )));
+        };
+        crate::abi::PluginStorage::open(&self.root, plugin_id, granted)
     }
 
     pub fn catalog(&self) -> Result<Catalog, Error> {
@@ -1071,6 +1110,28 @@ fn admit_candidate_for_point(point: &str, payload: Payload, bytes: &[u8]) -> Res
     if point == OUTLINE_POINT {
         OutlineProvider::prepare(payload, bytes)?.outline("# Title\n")?;
         return Ok(());
+    }
+    if point == crate::abi::COMMAND_POINT {
+        return match payload {
+            Payload::Resource => {
+                let cmds: Vec<crate::abi::CommandDescriptor> =
+                    serde_json::from_slice(bytes).map_err(|err| Error::Resource(err.to_string()))?;
+                crate::abi::validate_commands(&cmds)
+            }
+            Payload::Source | Payload::Abc => Ok(()),
+            Payload::TreesitterQuery => Err(Error::Compatibility(point.to_string())),
+        };
+    }
+    if point == crate::abi::DIAGNOSTICS_POINT || point == crate::abi::ACTION_POINT {
+        return match payload {
+            Payload::Resource => {
+                serde_json::from_slice::<serde_json::Value>(bytes)
+                    .map_err(|err| Error::Resource(err.to_string()))?;
+                Ok(())
+            }
+            Payload::Source | Payload::Abc => Ok(()),
+            Payload::TreesitterQuery => Err(Error::Compatibility(point.to_string())),
+        };
     }
     match payload {
         Payload::TreesitterQuery => {

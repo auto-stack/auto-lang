@@ -50,7 +50,14 @@ impl Contribution {
         if !valid_key(&self.id) {
             return Err(Error::Manifest(format!("invalid contribution id {}", self.id)));
         }
-        if self.point != SYNTAX_POINT && self.point != OUTLINE_POINT {
+        if !matches!(
+            self.point.as_str(),
+            SYNTAX_POINT
+                | OUTLINE_POINT
+                | crate::abi::COMMAND_POINT
+                | crate::abi::DIAGNOSTICS_POINT
+                | crate::abi::ACTION_POINT
+        ) {
             return Err(Error::Compatibility(self.point.clone()));
         }
         if let Some(lang) = &self.language {

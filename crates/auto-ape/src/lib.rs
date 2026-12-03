@@ -1,10 +1,20 @@
 //! Local APE package storage and the editor.syntax/v1 contract.
 #[cfg(feature = "av")]
 pub mod av;
+pub mod abi;
 pub mod pkg;
 pub mod remote;
 pub mod store;
 pub mod trust;
+pub use abi::{
+    apply_action_edits, read_workspace_file_bounded, require_capability, require_http_capability,
+    resolve_workspace_read, valid_permission_spec, validate_action_edits,
+    validate_command_descriptor, validate_commands, validate_diagnostics, ActionEditBatch,
+    CommandDescriptor, DiagnosticItem, DiagnosticSeverity, PluginStorage, TextEdit, ACTION_POINT,
+    CAP_EDITOR_EDIT, CAP_EDITOR_READ, CAP_FS_WORKSPACE_READ, CAP_NET_HTTP_PREFIX,
+    CAP_STORAGE_PLUGIN, COMMAND_POINT, DIAGNOSTICS_POINT, MAX_COMMANDS, MAX_DIAGNOSTICS,
+    MAX_PLUGIN_STORAGE_BYTES, MAX_TEXT_EDITS,
+};
 pub use pkg::{Contribution, Dependency, SettingKind, SettingSpec, CURRENT_HOST_API};
 pub use remote::{RemoteCatalog, RemoteConfig, RemoteEntry, RemotePackageStatus};
 pub use store::{Catalog, Command, Package, PackageStore, Payload};
@@ -447,6 +457,13 @@ impl ExtensionRegistry {
             host_id: "autoedit".into(),
             allowed_payloads: vec![Payload::Resource],
         });
+        for point in [COMMAND_POINT, DIAGNOSTICS_POINT, ACTION_POINT] {
+            let _ = reg.register(ExtensionPointDescriptor {
+                id: point.into(),
+                host_id: "autoedit".into(),
+                allowed_payloads: vec![Payload::Resource, Payload::Source, Payload::Abc],
+            });
+        }
         reg
     }
 
