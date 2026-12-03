@@ -148,6 +148,7 @@ pub fn validate(module: &MirModule) -> Result<(), AdmissionError> {
             crate::http_client::is_http_symbol(&h.symbol)
                 || crate::json_value::is_json_symbol(&h.symbol)
                 || h.symbol == crate::widget_identity::SYMBOL
+                || h.symbol == crate::math_value::SYMBOL
                 || crate::widget_host::is_widget_host_symbol(&h.symbol)
         })
         && !module.host_imports.is_empty();
@@ -242,6 +243,10 @@ pub fn validate(module: &MirModule) -> Result<(), AdmissionError> {
         // 预算由 json_value 目录核（调用点走 PlatformCall，与 config 同通道）。
         if h.symbol == crate::widget_identity::SYMBOL {
             crate::widget_identity::validate_import(module, h)?;
+            continue;
+        }
+        if h.symbol == crate::math_value::SYMBOL {
+            crate::math_value::validate_import(module, h)?;
             continue;
         }
         if crate::widget_host::is_widget_host_symbol(&h.symbol) {

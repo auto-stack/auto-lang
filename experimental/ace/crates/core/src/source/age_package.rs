@@ -50,6 +50,8 @@ pub use widget_runtime::{
 
 pub const WIDGET_UUID_SYMBOL: &str = "auto.widget.uuid.v1";
 pub const WIDGET_UUID_CAPABILITY: &str = "widget.identity/1";
+pub const MATH_ROUND_SYMBOL: &str = "auto.math.round.v1";
+pub const MATH_VALUE_CAPABILITY: &str = "math.value/1";
 pub use super::age_component::outbound::FIELD as WIDGET_OUTBOUND_FIELD;
 pub use super::age_component::outbound::FOCUS_FIELD as WIDGET_FOCUS_FIELD;
 pub use super::age_component::outbound::NAVIGATION_FIELD as WIDGET_NAVIGATION_FIELD;
@@ -1871,14 +1873,23 @@ pub fn compile_age_package_event_program_with_node(
         }
     }
     numeric_promote.sort_unstable_by_key(|span| span.start);
-    let (resolved, legacy_numeric_casts) = crate::source::resolve::resolve_age_package(
-        &product.bound.program,
-        capabilities,
-        profile,
-        &legacy_widgets,
-        &numeric_promote,
-    )
-    .map_err(|ds| relabel_package_diags(locate_all(&product.bound, ds)))?;
+    let f64_segments: Vec<(&str, usize)> = product
+        .bound
+        .segments
+        .iter()
+        .map(|s| (s.source.as_str(), s.start))
+        .collect();
+    let (resolved, legacy_numeric_casts) =
+        crate::source::age_component::with_f64_literal_texts_multi(&f64_segments, || {
+            crate::source::resolve::resolve_age_package(
+                &product.bound.program,
+                capabilities,
+                profile,
+                &legacy_widgets,
+                &numeric_promote,
+            )
+        })
+        .map_err(|ds| relabel_package_diags(locate_all(&product.bound, ds)))?;
     crate::source::typecheck_with(&resolved, crate::source::SourceProfile::AgePackage)
         .map_err(|ds| relabel_package_diags(locate_all(&product.bound, ds)))?;
     let profile = if legacy_numeric_casts {
@@ -2125,14 +2136,23 @@ fn compile_age_package_mode(
         }
     }
     numeric_promote.sort_unstable_by_key(|span| span.start);
-    let (resolved, legacy_numeric_casts) = crate::source::resolve::resolve_age_package(
-        &product.bound.program,
-        capabilities,
-        profile,
-        &legacy_widgets,
-        &numeric_promote,
-    )
-    .map_err(|ds| relabel_package_diags(locate_all(&product.bound, ds)))?;
+    let f64_segments: Vec<(&str, usize)> = product
+        .bound
+        .segments
+        .iter()
+        .map(|s| (s.source.as_str(), s.start))
+        .collect();
+    let (resolved, legacy_numeric_casts) =
+        crate::source::age_component::with_f64_literal_texts_multi(&f64_segments, || {
+            crate::source::resolve::resolve_age_package(
+                &product.bound.program,
+                capabilities,
+                profile,
+                &legacy_widgets,
+                &numeric_promote,
+            )
+        })
+        .map_err(|ds| relabel_package_diags(locate_all(&product.bound, ds)))?;
     crate::source::typecheck_with(&resolved, SourceProfile::AgePackage)
         .map_err(|ds| relabel_package_diags(locate_all(&product.bound, ds)))?;
     // The scalar AGE descriptor has no cast expression. The existing

@@ -6355,6 +6355,8 @@ impl<'p> Emitter<'p> {
                 .or_else(|| super::json_ops::capability_of(sym))
                 .or_else(|| (*sym == super::age_package::WIDGET_UUID_SYMBOL)
                     .then_some(super::age_package::WIDGET_UUID_CAPABILITY))
+                .or_else(|| (*sym == super::age_package::MATH_ROUND_SYMBOL)
+                    .then_some(super::age_package::MATH_VALUE_CAPABILITY))
                 .or_else(|| super::widget_host_ops::capability_of(sym))
                 // PLAN-1150：Shell 宿主内建自带 `shell.host/1` 能力键。
                 .or_else(|| super::shell_ops::capability_of(sym))
@@ -6468,10 +6470,7 @@ impl<'p> Emitter<'p> {
                     || f.params.iter().any(|v| *v == VT::F64)
                     || f.locals.iter().any(|l| l.vt == VT::F64)
             });
-        if uses_f64
-            && !self.profile.is_numeric()
-            && self.profile != SourceProfile::AgePackage
-        {
+        if uses_f64 && !self.profile.is_numeric() {
             frag!("type t_f64 f64 {}", program_span);
             spans.types.push(program_span);
             nl!(12);
@@ -6838,6 +6837,8 @@ impl<'p> Emitter<'p> {
                 (ps.join(", "), self.ty_use_ref(op.result))
             } else if *sym == super::age_package::WIDGET_UUID_SYMBOL {
                 (String::new(), self.ty_use_ref(VT::StrOwned))
+            } else if *sym == super::age_package::MATH_ROUND_SYMBOL {
+                (self.ty_use_ref(VT::F64), self.ty_use_ref(VT::F64))
             } else if let Some(op) = super::widget_host_ops::by_symbol(sym) {
                 let ps: Vec<String> = op.params.iter().map(|t| self.ty_use_ref(*t)).collect();
                 (ps.join(", "), self.ty_use_ref(op.result))

@@ -828,3 +828,162 @@ fn plan1190_dyn_param_borrowed_return_and_list_boxing_run_on_ac() {
     let _ = call(unsafe { release.address() }, &mut root);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// PLAN-1190 (T-04b): checked pure `f64` rounding primitive (`auto.math.round.v1`)
+/// on the AGE package face — verifies midpoint away from zero, `-0.0` preservation,
+/// full `f64` width (003 temperature conversion), and named rejection on wrong width
+/// or wrong arity.
+#[test]
+fn plan1190_age_package_math_round_f64_contract_and_negative_controls() {
+    if std::env::var("ACE_TEXT_RUNTIME_LIB").is_err() {
+        eprintln!("SKIP: ACE_TEXT_RUNTIME_LIB is not set");
+        return;
+    }
+    let build = |src: &str, slug: &str| {
+        let dir = std::env::temp_dir().join(format!("acmod-math-round-{slug}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let libs = vec![std::path::PathBuf::from(runtime())];
+        let units = vec![PackageModuleInput {
+            package: "app".to_string(),
+            version: "1.0.0".to_string(),
+            id: "app".to_string(),
+            source: src.to_string(),
+            provider: None,
+        }];
+        let res = acmod::build_root_package(
+            &units,
+            "app::app",
+            LegacyWidgetAlias::Accept,
+            &caps(),
+            &dir,
+            &libs,
+        );
+        (dir, res)
+    };
+
+    // 1. Positive contract: entry-lambda `f64` payloads (matching 003-converter's
+    // `input (value: .celsius) { oninput: () => { ... } }` shape) — midpoint away
+    // from zero, `-0.0` preservation, and full `f64` temperature conversion.
+    const POS: &str = r##"
+widget ConvProbe {
+    model {
+        var x double = 0.0
+        var c double = 0.0
+        var f double = 32.0
+        var out double = 0.0
+    }
+    view {
+        col {
+            input (value: .x) {
+                oninput: () => { .out = math.round(.x) }
+            }
+            input (value: .c) {
+                oninput: () => { .f = math.round((.c * 9.0 / 5.0 + 32.0) * 100.0) / 100.0 }
+            }
+            input (value: .f) {
+                oninput: () => { .c = math.round((.f - 32.0) * 5.0 / 9.0 * 100.0) / 100.0 }
+            }
+        }
+    }
+}
+"##;
+    let (dir, product) = build(POS, "pos");
+    let product = product.expect("AGE package math.round(f64) must build on AC");
+    let receipt = acmod_load::parse_receipt(&product.receipt_json).expect("receipt");
+    let loaded = acmod_load::LoadedModule::load(&product.module_path, &receipt).expect("load");
+    let entry = |kind: &str, msg: Option<&str>| {
+        let e = product
+            .entries
+            .iter()
+            .find(|e| e.kind.as_str() == kind && e.msg.as_deref() == msg)
+            .unwrap_or_else(|| panic!("entry {kind} {msg:?} in {:?}", product.entries));
+        unsafe { loaded.symbol(&e.symbol).expect("entry").address() }
+    };
+    let state = receipt.state.as_ref().expect("root mode");
+    let mut root = vec![0u64; (state.size as usize).div_ceil(8)];
+    let init_rc = unsafe {
+        let f: extern "C" fn(i64) -> i32 = std::mem::transmute(entry("init", None));
+        f(root.as_mut_ptr() as i64)
+    };
+    assert_eq!(init_rc, 0, "init");
+
+    let read_cell = |name: &str, root: &[u64]| -> f64 {
+        let idx = product
+            .cells
+            .iter()
+            .position(|c| c.name == name)
+            .unwrap_or_else(|| panic!("cell {name}"));
+        let sym = loaded.symbol(&receipt.cell_symbols[idx]).expect("cell sym");
+        let mut word: u64 = 0;
+        let mut status: i32 = 0;
+        let written = unsafe {
+            let f: extern "C" fn(i64, *mut u64, i32, *mut i32) -> i32 =
+                std::mem::transmute(sym.address());
+            f(root.as_ptr() as i64, &mut word, 8, &mut status)
+        };
+        assert_eq!(status, 0);
+        assert_eq!(written, 8);
+        f64::from_bits(word)
+    };
+    let call_lambda = |msg: &str, x: f64, cell: &str, root: &mut [u64]| -> f64 {
+        let rc = unsafe {
+            let f: extern "C" fn(i64, i64) -> i32 = std::mem::transmute(entry("handler", Some(msg)));
+            f(root.as_mut_ptr() as i64, x.to_bits() as i64)
+        };
+        assert_eq!(rc, 0, "{msg}({x})");
+        read_cell(cell, root)
+    };
+
+    for (input, want) in [
+        (2.5_f64, 3.0_f64),
+        (-2.5_f64, -3.0_f64),
+        (-0.25_f64, -0.0_f64),
+        (0.25_f64, 0.0_f64),
+        (0.5_f64, 1.0_f64),
+        (-0.5_f64, -1.0_f64),
+        (f64::from_bits(0x3fdfffffffffffff), 0.0_f64), // 0.5 - 2^-54
+        (1e15 + 0.5, 1e15 + 1.0),
+    ] {
+        let got = call_lambda("__age_view_lambda_0", input, "out", &mut root);
+        assert_eq!(
+            got.to_bits(),
+            want.to_bits(),
+            "AC math.round({input}) bit-exact mismatch: got={got} want={want}"
+        );
+        assert_eq!(
+            got.to_bits(),
+            input.round().to_bits(),
+            "AC math.round({input}) matches f64::round"
+        );
+    }
+    let f_val = call_lambda("__age_view_lambda_1", 36.6_f64, "f", &mut root);
+    assert_eq!(f_val.to_bits(), 97.88_f64.to_bits(), "36.6 C -> 97.88 F");
+    let c_val = call_lambda("__age_view_lambda_2", 98.6_f64, "c", &mut root);
+    assert_eq!(c_val.to_bits(), 37.0_f64.to_bits(), "98.6 F -> 37.0 C");
+
+    let release = loaded.symbol(&state.release_entry).expect("release");
+    unsafe {
+        let f: extern "C" fn(i64) -> i32 = std::mem::transmute(release.address());
+        let _ = f(root.as_mut_ptr() as i64);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // 2. Negative controls: wrong width (f32 / int) and wrong arity (0 / 2) refused by name.
+    for (slug, body, expect_sub) in [
+        ("f32", "var f float = 1.5\n            .out = math.round(f)", "type-mismatch"),
+        ("int", ".out = math.round(1 + 1)", "type-mismatch"),
+        ("arity0", ".out = math.round()", "expects 1 argument(s), found 0"),
+        ("arity2", ".out = math.round(.out, .out)", "expects 1 argument(s), found 2"),
+    ] {
+        let src = format!(
+            "widget Bad {{\n    msg {{ Go }}\n    model {{ var out double = 0.0 }}\n    view {{ col {{ text \"x\" }} }}\n    on {{ .Go -> {{ {body} }} }}\n}}\n"
+        );
+        let (ndir, res) = build(&src, slug);
+        let _ = std::fs::remove_dir_all(&ndir);
+        let err = res.expect_err(&format!("{slug} must be rejected")).to_string();
+        assert!(
+            err.contains(expect_sub),
+            "{slug}: expected `{expect_sub}`, got `{err}`"
+        );
+    }
+}

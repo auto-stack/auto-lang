@@ -4701,6 +4701,17 @@ impl<'a> Walker<'a> {
                 // `mod.item(..)` / `pkg.mod.item(..)` -> 裸调用；类型静态调用 mangle；
                 // 其余为实例方法。
                 if let Some((target_key, head_span)) = self.module_prefix(recv, locals) {
+                    // PLAN-1190 (T-04b): on the AGE package face, `math.round`
+                    // binds to the checked pure f64 intrinsic `auto.math.round.v1`
+                    // in resolve.rs; the rest of `std::age_math` stays on the
+                    // pure-Auto graft.
+                    if self.age
+                        && target_key == super::stdlib::AGE_MATH_MODULE
+                        && name.name == "round"
+                        && instance.is_none()
+                    {
+                        return self.walk_args(args, locals);
+                    }
                     let sym = self.cross_call(&target_key, &name.name, name.span)?;
                     self.record_call(&sym);
                     let mut taken = std::mem::take(args);

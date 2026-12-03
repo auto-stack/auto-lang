@@ -727,6 +727,7 @@ fn execute_module_impl_with_host(
             // provider 语义；其缺席在执行点具名 fail-closed。
             && !crate::json_value::is_json_symbol(&h.symbol)
             && h.symbol != crate::widget_identity::SYMBOL
+            && h.symbol != crate::math_value::SYMBOL
             && !crate::widget_host::is_widget_host_symbol(&h.symbol)
             // PLAN-1150：Shell 宿主内建同律——本域 PlatformCall 分流，宿主
             // 经按次运行的挂载作用域提供；缺席在执行点具名 fail-closed。
@@ -4541,6 +4542,7 @@ fn dispatch_with_host<V: ModuleView>(
             // 分流；进程内执行无外部 provider 语义）。
             && !crate::json_value::is_json_symbol(&h.symbol)
             && h.symbol != crate::widget_identity::SYMBOL
+            && h.symbol != crate::math_value::SYMBOL
             && !crate::widget_host::is_widget_host_symbol(&h.symbol)
             // PLAN-1150：Shell 宿主内建同律（本域 PlatformCall 分流）；
             // `shell_run` 的流要写进 console，所以它算 console import。
@@ -9542,6 +9544,23 @@ fn dispatch_with_host<V: ModuleView>(
                             }
                             Err(error) => return Some(ExecOutcome::Error {
                                 message: format!("widget.identity: {error:?}"),
+                                span: span_of(func, flat).map(|sp| v.map_span(func_idx, sp)),
+                            }),
+                        }
+                        continue;
+                    }
+                    if h.symbol == crate::math_value::SYMBOL {
+                        let arg_vals: Vec<Value> = {
+                            let fr = st.frames.last().expect("frame");
+                            args.iter().map(|s| fr.slots[*s as usize].clone()).collect()
+                        };
+                        match crate::math_value::eval_round(&arg_vals) {
+                            Ok(value) => {
+                                let frame = st.frames.last_mut().expect("frame present");
+                                frame.slots[*dst as usize] = value;
+                            }
+                            Err(error) => return Some(ExecOutcome::Error {
+                                message: format!("math.value: {error:?}"),
                                 span: span_of(func, flat).map(|sp| v.map_span(func_idx, sp)),
                             }),
                         }

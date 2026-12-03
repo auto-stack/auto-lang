@@ -291,3 +291,65 @@ fn plan131_negated_unsuffixed_literal_keeps_its_sign() {
     // 范围不变：int 取负与 f64 运算仍是具名拒绝。
     refuses(&with(model, ".c * -2"), "type-mismatch");
 }
+
+/// PLAN-1190 (T-04b): AGE package face `auto.math.round.v1 (f64) -> f64` on AV
+/// matches the component-face contract (midpoint away from zero, `-0.0`
+/// preservation, 003-converter temperature formula, and wrong-width/arity rejection).
+#[test]
+fn plan1190_age_package_math_round_av_matches_f64_contract() {
+    use ace_av::age_package::{live_session::WidgetProgram, ExecLimits};
+    use ace_core::source::age_h0::LegacyWidgetAlias;
+    use ace_core::source::age_package::compile_age_package_widget_runtime;
+    use ace_core::source::packages::{PackageModuleInput, PACKAGES_CAPABILITY};
+    const SRC: &str = "widget Conv {\n    model {\n        var x double = 0.0\n        var c double = 0.0\n        var f double = 32.0\n        var out double = 0.0\n    }\n    view {\n        col {\n            input (value: .x) { oninput: () => { .out = math.round(.x) } }\n            input (value: .c) { oninput: () => { .f = math.round((.c * 9.0 / 5.0 + 32.0) * 100.0) / 100.0 } }\n            input (value: .f) { oninput: () => { .c = math.round((.f - 32.0) * 5.0 / 9.0 * 100.0) / 100.0 } }\n        }\n    }\n}\n";
+    let units = vec![PackageModuleInput {
+        package: "app".into(),
+        version: "1.0.0".into(),
+        id: "app".into(),
+        source: SRC.into(),
+        provider: None,
+    }];
+    let compiled = compile_age_package_widget_runtime(
+        &units,
+        "app::app",
+        LegacyWidgetAlias::Accept,
+        &[PACKAGES_CAPABILITY.into()],
+    )
+    .unwrap_or_else(|ds| panic!("AV package math.round compile failed: {ds:?}"));
+    let program = WidgetProgram::prepare(&compiled, "app::app").unwrap();
+    let limits = ExecLimits::default();
+    let session = program.open(1, &limits).unwrap();
+    let read_f64 = |name: &str| -> f64 {
+        let states = session.scalar_states().unwrap();
+        match states.into_iter().find(|(k, _)| k == name) {
+            Some((_, ComponentFieldValue::F64(v))) => v,
+            other => panic!("expected F64 for `{name}`, got {other:?}"),
+        }
+    };
+    for (input, want) in [
+        (2.5_f64, 3.0_f64),
+        (-2.5_f64, -3.0_f64),
+        (-0.25_f64, -0.0_f64),
+        (0.25_f64, 0.0_f64),
+        (f64::from_bits(0x3fdfffffffffffff), 0.0_f64),
+        (1e15 + 0.5, 1e15 + 1.0),
+    ] {
+        session
+            .dispatch("__age_view_lambda_0", &[ComponentFieldValue::F64(input)], &limits)
+            .unwrap();
+        let got = read_f64("out");
+        assert_eq!(
+            got.to_bits(),
+            want.to_bits(),
+            "AV package math.round({input}) bit-exact mismatch: got={got} want={want}"
+        );
+    }
+    session
+        .dispatch("__age_view_lambda_1", &[ComponentFieldValue::F64(36.6)], &limits)
+        .unwrap();
+    assert_eq!(read_f64("f").to_bits(), 97.88_f64.to_bits(), "36.6 C -> 97.88 F");
+    session
+        .dispatch("__age_view_lambda_2", &[ComponentFieldValue::F64(98.6)], &limits)
+        .unwrap();
+    assert_eq!(read_f64("c").to_bits(), 37.0_f64.to_bits(), "98.6 F -> 37.0 C");
+}

@@ -8218,29 +8218,40 @@ thread_local! {
 
 /// PLAN-131 T-22：登记 `src` 里的不带后缀浮点字面量并在作用域内跑 `f`，退出时清空。
 pub(crate) fn with_f64_literal_texts<T>(src: &str, f: impl FnOnce() -> T) -> T {
+    with_f64_literal_texts_multi(&[(src, 0)], f)
+}
+
+/// PLAN-1190 (T-04b): multi-segment variant for the AGE package face, registering
+/// unsuffixed decimal float literals at their merged flat span offsets.
+pub(crate) fn with_f64_literal_texts_multi<T>(
+    sources: &[(&str, usize)],
+    f: impl FnOnce() -> T,
+) -> T {
     let mut table: Vec<(usize, usize, f64)> = Vec::new();
-    let bytes = src.as_bytes();
-    let mut i = 0usize;
-    while i < bytes.len() {
-        let c = bytes[i];
-        if c.is_ascii_digit() {
-            let start = i;
-            while i < bytes.len()
-                && (bytes[i].is_ascii_digit() || bytes[i] == b'_' || bytes[i] == b'.')
-            {
+    for &(src, base) in sources {
+        let bytes = src.as_bytes();
+        let mut i = 0usize;
+        while i < bytes.len() {
+            let c = bytes[i];
+            if c.is_ascii_digit() {
+                let start = i;
+                while i < bytes.len()
+                    && (bytes[i].is_ascii_digit() || bytes[i] == b'_' || bytes[i] == b'.')
+                {
+                    i += 1;
+                }
+                let text = &src[start..i];
+                let after_digit = i < bytes.len()
+                    && (bytes[i].is_ascii_alphabetic() | bytes[i].is_ascii_digit());
+                if text.contains('.') && text.chars().any(|c| c.is_ascii_digit()) && !after_digit {
+                    let clean: String = text.chars().filter(|c| *c != '_').collect();
+                    if let Ok(value) = clean.parse::<f64>() {
+                        table.push((base + start, base + i, value));
+                    }
+                }
+            } else {
                 i += 1;
             }
-            let text = &src[start..i];
-            let after_digit =
-                i < bytes.len() && (bytes[i].is_ascii_alphabetic() | bytes[i].is_ascii_digit());
-            if text.contains('.') && text.chars().any(|c| c.is_ascii_digit()) && !after_digit {
-                let clean: String = text.chars().filter(|c| *c != '_').collect();
-                if let Ok(value) = clean.parse::<f64>() {
-                    table.push((start, i, value));
-                }
-            }
-        } else {
-            i += 1;
         }
     }
     F64_LITERAL_TEXTS.with(|t| *t.borrow_mut() = table);
@@ -10288,7 +10299,7 @@ pub fn derive_component_event_items_for_package(
     let entry_imports = product.age_components[entry_index].module_imports.clone();
     let entry_src = units
         .iter()
-        .find(|unit| unit.id == entry)
+        .find(|unit| format!("{}::{}", unit.package, unit.id) == entry_module || unit.id == entry)
         .map(|unit| unit.source.clone())
         .unwrap_or_default();
     // 4) The declared record names the root lane admits (across every unit).

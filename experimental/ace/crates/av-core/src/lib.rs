@@ -82,6 +82,7 @@ pub mod config_document;
 pub mod host;
 pub mod http_client;
 pub mod json_value;
+pub mod math_value;
 pub mod shell_host;
 pub mod widget_host;
 pub mod widget_identity;

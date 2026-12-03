@@ -1237,6 +1237,7 @@ impl WidgetSession {
                     ("int" | "i32", Value::I32(value)) => ComponentFieldValue::Int(*value),
                     ("bool", Value::Bool(value)) => ComponentFieldValue::Bool(*value),
                     ("f32" | "float", Value::F32(value)) => ComponentFieldValue::F32(*value),
+                    ("f64" | "double", Value::F64(value)) => ComponentFieldValue::F64(*value),
                     ("str" | "Str", Value::Str(value)) => {
                         match std::str::from_utf8(value.bytes()) {
                             Ok(text) => ComponentFieldValue::Str(text.to_owned()),
@@ -1247,7 +1248,7 @@ impl WidgetSession {
                             }
                         }
                     }
-                    ("int" | "i32" | "bool" | "f32" | "float" | "str" | "Str", _) => {
+                    ("int" | "i32" | "bool" | "f32" | "float" | "f64" | "double" | "str" | "Str", _) => {
                         return Some(Err(format!(
                             "widget model `{name}` does not have its checked scalar type"
                         )));

@@ -10392,6 +10392,91 @@ impl<'a, 's> FnResolver<'a, 's> {
         Some(ResolvedExpr { span: expr.span, vt: VT::StrOwned, kind })
     }
 
+    /// PLAN-1190 (T-04b): checked pure `f64` rounding primitive
+    /// (`auto.math.round.v1`) on the AGE package face only. Matches the
+    /// component-face `math.round(f64) -> f64` contract (midpoint away from
+    /// zero, preserves `-0.0`, full `f64`, named rejection on wrong width or
+    /// arity).
+    fn try_resolve_age_math_round(&mut self, expr: &ast::Expr) -> Option<ResolvedExpr> {
+        if !self.coll.age_package {
+            return None;
+        }
+        let ExprKind::MethodCall {
+            recv,
+            name,
+            args,
+            instance: None,
+        } = &expr.kind
+        else {
+            return None;
+        };
+        let ExprKind::Var(receiver) = &recv.kind else {
+            return None;
+        };
+        if receiver.name != "math"
+            || name.name != "round"
+            || self.lookup("math").is_some()
+            || self.rec_index.contains_key("math")
+            || self.coll.variant_by_name("math").is_some()
+        {
+            return None;
+        }
+        if args
+            .iter()
+            .any(|a| !matches!(a, ast::Arg::Pos(_) | ast::Arg::MovePos(_)))
+        {
+            self.bind_err(
+                "source.argument",
+                "math.round expects positional arguments only",
+                expr.span,
+            );
+            return Some(ResolvedExpr {
+                span: expr.span,
+                vt: VT::F64,
+                kind: RExprKind::Unit,
+            });
+        }
+        if args.len() != 1 {
+            self.bind_err(
+                "source.argument",
+                format!("math.round expects 1 argument(s), found {}", args.len()),
+                expr.span,
+            );
+            return Some(ResolvedExpr {
+                span: expr.span,
+                vt: VT::F64,
+                kind: RExprKind::Unit,
+            });
+        }
+        let arg_expr = match &args[0] {
+            ast::Arg::Pos(x) | ast::Arg::MovePos(x) => x,
+            _ => unreachable!("positional checked above"),
+        };
+        let arg = self.expr_iterative(arg_expr);
+        if arg.vt != VT::F64 {
+            self.bind_err(
+                "source.type-mismatch",
+                format!("math.round expects f64 argument, found {}", arg.vt.as_str()),
+                arg.span,
+            );
+            return Some(ResolvedExpr {
+                span: expr.span,
+                vt: VT::F64,
+                kind: RExprKind::Unit,
+            });
+        }
+        let symbol = super::age_package::MATH_ROUND_SYMBOL;
+        self.used_intrinsics.insert(symbol);
+        Some(ResolvedExpr {
+            span: expr.span,
+            vt: VT::F64,
+            kind: RExprKind::CallIntrinsic {
+                symbol,
+                args: vec![arg],
+            },
+        })
+    }
+
     fn admits_age_host_primitives(&self) -> bool {
         matches!(
             self.profile,
@@ -14594,6 +14679,42 @@ impl<'a, 's> FnResolver<'a, 's> {
                     };
                 }
             }
+            // PLAN-1190 (T-04b): on AGE faces where unsuffixed decimal float
+            // literals are registered by span, an expected `f64` slot (e.g.
+            // `var out double = 0.0` or `.out = -0.25`) types the unsuffixed
+            // literal directly as `f64` from source text; explicit `f32`
+            // literals (`0.0f`/`0.0f32`) and `f32` locals stay rejected.
+            if expect == VT::F64 {
+                let retyped = match &v.kind {
+                    ExprKind::TypedLit {
+                        ty: ast::TypeWord::Float,
+                        bits,
+                    } => crate::source::age_component::f64_literal_text(v.span)
+                        .map(|val| crate::source::age_component::with_literal_sign(val, *bits)),
+                    ExprKind::Unary {
+                        op: ast::UnaryOp::Neg,
+                        operand,
+                    } => match &operand.kind {
+                        ExprKind::TypedLit {
+                            ty: ast::TypeWord::Float,
+                            bits,
+                        } => crate::source::age_component::f64_literal_text(operand.span)
+                            .map(|val| -crate::source::age_component::with_literal_sign(val, *bits)),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                if let Some(value) = retyped {
+                    return ResolvedExpr {
+                        span: v.span,
+                        vt: VT::F64,
+                        kind: RExprKind::TypedLit {
+                            vt: VT::F64,
+                            bits: value.to_bits(),
+                        },
+                    };
+                }
+            }
         }
         if let Some(se) = self.try_resolve_scalar_enum(v, expect) {
             return se;
@@ -14619,6 +14740,9 @@ impl<'a, 's> FnResolver<'a, 's> {
         }
         if let Some(uuid) = self.try_resolve_widget_uuid(v) {
             return uuid;
+        }
+        if let Some(round) = self.try_resolve_age_math_round(v) {
+            return round;
         }
         if let Some(wh) = self.try_resolve_widget_host_dotted(v) {
             return wh;
@@ -22565,6 +22689,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                             .try_resolve_http_effect(node)
                             .or_else(|| self.try_resolve_json_value(node))
                             .or_else(|| self.try_resolve_widget_uuid(node))
+                            .or_else(|| self.try_resolve_age_math_round(node))
                             .or_else(|| self.try_resolve_widget_host_dotted(node))
                         {
                             out[slot] = host_call;
@@ -25962,7 +26087,10 @@ impl<'a, 's> FnResolver<'a, 's> {
                         };
                         parts.push(FStrPart::Expr(display));
                     }
-                    (_, ty) if ty == VT::I32 || (display_float && ty == VT::F32) => {
+                    (_, ty)
+                        if ty == VT::I32
+                            || (display_float && matches!(ty, VT::F32 | VT::F64)) =>
+                    {
                         let operand = a.value.clone();
                         let display = ResolvedExpr {
                             span: operand.span,

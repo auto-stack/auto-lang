@@ -4480,6 +4480,16 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                             self.fb.use_var(value),
                         )
                     }
+                    Some(MirType::F64) => {
+                        // PLAN-1190 (T-04b, 003-converter): f64 display leaf
+                        // matching AV `fmt_console_f64` (`ac_rt_own_console_f64`).
+                        let value = self.v_wide(*src)?;
+                        (
+                            "ac_rt_own_console_f64",
+                            types::I64,
+                            self.fb.use_var(value),
+                        )
+                    }
                     _ => return Err("native text display requires an integer input".into()),
                 };
                 let (np, nl) = self.abic_call(symbol, &[ty], &[value])?;
@@ -4965,6 +4975,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     "auto.json.stringify.v1" => self.emit_json_stringify(*dst, args)?,
                     "auto.json.has-key.v1" => self.emit_json_has_key(*dst, args)?,
                     "auto.json.number-f32.v1" => self.emit_json_number_f32(*dst, args)?,
+                    "auto.math.round.v1" => self.emit_math_round(*dst, args)?,
                     // PLAN-1172: an immediate host service on the catalog
                     // goes through the bound table when this module has one.
                     _ if crate::acmod_host::host_present() => {
@@ -6883,6 +6894,39 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         // (PLAN-1172: the arm had never been reached by a real page).
         let v = self.fb.ins().load(types::I32, MemFlags::new(), out_addr, 0);
         self.def_wide(dst, v)
+    }
+
+    /// PLAN-1190 (T-04b): bit-exact IEEE-754 `f64::round` (ties away from zero,
+    /// preserves `-0.0`, `±inf`, `NaN`) for `auto.math.round.v1 (f64) -> f64`.
+    fn emit_math_round(&mut self, dst: u32, args: &[u32]) -> Result<(), String> {
+        let value = args
+            .first()
+            .copied()
+            .ok_or_else(|| "auto.math.round.v1 needs an f64 argument".to_string())?;
+        let raw = self.fb.use_var(self.v_wide(value)?);
+        let x = self.fb.ins().bitcast(types::F64, MemFlags::new(), raw);
+        let abs_x = self.fb.ins().fabs(x);
+        let limit = self.fb.ins().f64const(4503599627370496.0_f64); // 2^52
+        let passthrough = self.fb.ins().fcmp(
+            cranelift_codegen::ir::condcodes::FloatCC::UnorderedOrGreaterThanOrEqual,
+            abs_x,
+            limit,
+        );
+        // 0.5 - 2^-54: exact IEEE-754 threshold so `trunc(x + copysign(c, x))`
+        // rounds half away from zero and preserves `-0.0` for `(-0.5, -0.0]`.
+        let half_minus_ulp = self.fb.ins().f64const(f64::from_bits(0x3fdfffffffffffff));
+        let delta = self.fb.ins().fcopysign(half_minus_ulp, x);
+        let shifted = self.fb.ins().fadd(x, delta);
+        // Baseline x86-64 SSE2 truncation (`cvttsd2si` + `cvtsi2sd`, zero
+        // libcalls): safe because `passthrough` guards `|x| >= 2^52 || NaN`,
+        // so `|shifted| <= 2^52` is always strictly inside `i64`. Re-apply
+        // `x`'s sign bit so `(-0.5, -0.0]` produces `-0.0`.
+        let trunc_i = self.fb.ins().fcvt_to_sint_sat(types::I64, shifted);
+        let trunc_f = self.fb.ins().fcvt_from_sint(types::F64, trunc_i);
+        let rounded = self.fb.ins().fcopysign(trunc_f, x);
+        let result = self.fb.ins().select(passthrough, x, rounded);
+        let out_bits = self.fb.ins().bitcast(types::I64, MemFlags::new(), result);
+        self.def_wide(dst, out_bits)
     }
 
     /// The packed type-identity words of `ty` (the collections descriptor).

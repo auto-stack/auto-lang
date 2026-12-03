@@ -863,6 +863,7 @@ impl<'a, 'r> Verifier<'a, 'r> {
                         || crate::http_client::is_http_symbol(&imp.symbol)
                         || crate::json_value::is_json_symbol(&imp.symbol)
                         || imp.symbol == crate::widget_identity::SYMBOL
+                        || imp.symbol == crate::math_value::SYMBOL
                         || crate::widget_host::is_widget_host_symbol(&imp.symbol)
                         || crate::shell_host::is_shell_symbol(&imp.symbol)
                         || matches!(
@@ -1032,6 +1033,7 @@ impl<'a, 'r> Verifier<'a, 'r> {
                         // 依赖，执行在 PlatformCall 分流内）。
                         | crate::json_value::CATEGORY
                         | crate::widget_identity::CAPABILITY
+                        | crate::math_value::CAPABILITY
                         | crate::widget_host::CATEGORY_EDITOR
                         | crate::widget_host::CATEGORY_HOST
                         // PLAN-1150：Shell 宿主内建能力（`shell.host/1` 目录=
@@ -3069,6 +3071,7 @@ impl<'a, 'r> Verifier<'a, 'r> {
                             crate::http_client::is_http_symbol(&h.symbol)
                                 || crate::json_value::is_json_symbol(&h.symbol)
                                 || h.symbol == crate::widget_identity::SYMBOL
+                                || h.symbol == crate::math_value::SYMBOL
                                 || crate::widget_host::is_widget_host_symbol(&h.symbol)
                         });
                 // PLAN-1150：console 打印 ∪ Shell 宿主内建（与 host.rs 的
@@ -3104,6 +3107,7 @@ impl<'a, 'r> Verifier<'a, 'r> {
                     // 类别（符号/签名由 json_value 目录核）。
                     && !crate::json_value::is_json_symbol(&h.symbol)
                     && h.symbol != crate::widget_identity::SYMBOL
+                    && h.symbol != crate::math_value::SYMBOL
                     && !crate::widget_host::is_widget_host_symbol(&h.symbol)
                     && !crate::shell_host::is_shell_symbol(&h.symbol)
                 {
@@ -4663,7 +4667,7 @@ impl<'a, 'r> Verifier<'a, 'r> {
                     || ((self.module.profile == crate::contract::AV_OWNED_PROFILE
                         || self.elem_view_surface()
                         || self.language_values())
-                        && matches!(source, Some(MirType::Bool)))
+                        && matches!(source, Some(MirType::Bool | MirType::F64)))
                     || (self.is_closures
                         && matches!(
                             source,

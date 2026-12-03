@@ -791,6 +791,7 @@ fn lower_checked_collection_family(
                     }
                 } else if ace_av_core::json_value::is_json_symbol(symbol)
                     || symbol == ace_av_core::widget_identity::SYMBOL
+                    || symbol == ace_av_core::math_value::SYMBOL
                     || ace_av_core::widget_host::is_widget_host_symbol(symbol)
                     || ace_av_core::shell_host::is_shell_symbol(symbol)
                 {
@@ -800,6 +801,9 @@ fn lower_checked_collection_family(
                     let (h, sig) = if symbol == ace_av_core::widget_identity::SYMBOL {
                         let sig = collections_fn_sig_for_def(module, di as u32, *ty, &mut out)?;
                         (ace_av_core::widget_identity::declaration(sig), sig)
+                    } else if symbol == ace_av_core::math_value::SYMBOL {
+                        let sig = collections_fn_sig_for_def(module, di as u32, *ty, &mut out)?;
+                        (ace_av_core::math_value::declaration(sig), sig)
                     } else if ace_av_core::widget_host::is_widget_host_symbol(symbol) {
                         let sig = widget_host_fn_sig_for_def(module, *ty, &mut out, false)?;
                         let h = ace_av_core::widget_host::declaration(symbol, sig)
@@ -1520,6 +1524,11 @@ fn closures_unit_declare_intrinsic(
         out.host_imports.push(h);
         return Ok(());
     }
+    if symbol == ace_av_core::math_value::SYMBOL {
+        let sig = owned_fn_sig_for_def(module, def_index, ty, out, &BTreeMap::new())?;
+        out.host_imports.push(ace_av_core::math_value::declaration(sig));
+        return Ok(());
+    }
     if symbol.starts_with("auto.platform.")
         || ace_av_core::config_document::is_config_symbol(symbol)
         || ace_av_core::json_value::is_json_symbol(symbol)
@@ -2016,6 +2025,12 @@ fn lower_checked_owned_module(
             {
                 let sig = owned_fn_sig_for_def(module, di as u32, *ty, &mut out, &BTreeMap::new())?;
                 out.host_imports.push(ace_av_core::widget_identity::declaration(sig));
+            }
+            hir::DefKind::Intrinsic { symbol, ty, .. }
+                if symbol == ace_av_core::math_value::SYMBOL =>
+            {
+                let sig = owned_fn_sig_for_def(module, di as u32, *ty, &mut out, &BTreeMap::new())?;
+                out.host_imports.push(ace_av_core::math_value::declaration(sig));
             }
             hir::DefKind::Intrinsic { symbol, ty, .. }
                 if ace_av_core::widget_host::is_widget_host_symbol(symbol) =>
@@ -5982,6 +5997,7 @@ k 0
                         hir::DefKind::Intrinsic { symbol, .. }
                             if ace_av_core::json_value::is_json_symbol(symbol)
                                 || symbol == ace_av_core::widget_identity::SYMBOL
+                                || symbol == ace_av_core::math_value::SYMBOL
                                 || ace_av_core::widget_host::is_widget_host_symbol(symbol)
                                 || ace_av_core::shell_host::is_shell_symbol(symbol)
                     );
@@ -6068,6 +6084,7 @@ k 0
                                 || ace_av_core::config_document::is_config_symbol(symbol)
                                 || ace_av_core::json_value::is_json_symbol(symbol)
                                 || symbol == ace_av_core::widget_identity::SYMBOL
+                                || symbol == ace_av_core::math_value::SYMBOL
                                 || ace_av_core::widget_host::is_widget_host_symbol(symbol)
                                 || ace_av_core::shell_host::is_shell_symbol(symbol))
                             {
@@ -6102,6 +6119,7 @@ k 0
                                 // dst 按声明的结果类型（parse → Dyn 槽）。
                                 if ace_av_core::json_value::is_json_symbol(symbol)
                                     || symbol == ace_av_core::widget_identity::SYMBOL
+                                    || symbol == ace_av_core::math_value::SYMBOL
                                     || ace_av_core::widget_host::is_widget_host_symbol(symbol)
                                     // PLAN-1150：Shell 宿主内建同律——dst 按目录
                                     // 声明的结果类型（system → Str，query → Dyn）。
