@@ -2944,12 +2944,51 @@ pub unsafe extern "system" fn mn_coll_object_get(
     b: u64,
     c: u64,
     d: u64,
+    // PLAN-1190 (041 dock-layout): an OPAQUE `Dyn` destination accepts any
+    // boxed entry (the top of the dynamic lattice), exactly like the
+    // interpreter's `Value::Dyn` read; a typed destination keeps the exact
+    // descriptor check below.
+    allow_dyn: u64,
 ) -> i32 {
     status((|| {
-        let object = object_node(bits)?;
+        // PLAN-1190 (041 dock-layout): the AGE face models `dynList[i]` as an
+        // object read with an i32 key (`check_object_key`); a LIST node with
+        // an integer key is the list index it means. Bounds and the element
+        // descriptor check keep the same discipline as `mn_coll_list_get`.
+        let object = match object_node(bits) {
+            Ok(object) => object,
+            Err(error) => {
+                let key_cell = read(key);
+                let list = match of_kind(bits, LIST) {
+                    Ok(list) => Some(list),
+                    // A boxed list (a parsed JSON array) names the LIST node
+                    // through its DYNAMIC payload, exactly like `object_node`.
+                    Err(_) => of_kind(bits, DYNAMIC)
+                        .ok()
+                        .and_then(|dyn_node| of_kind((*dyn_node).payload.bits, LIST).ok()),
+                };
+                let Some(list) = list else {
+                    return Err(error);
+                };
+                if tag != 2 || key_cell.owned != 0 {
+                    return Err(error);
+                }
+                let index = key_cell.bits as u32 as i32;
+                if index < 0 || index as usize >= (*list).len {
+                    return Err(OBJECT_MISSING);
+                }
+                let element = read((*list).data.cast::<Cell>().add(index as usize));
+                if element.owned == 1 {
+                    retain(element)?;
+                }
+                commit(dst, element);
+                ev_own(dst, true);
+                return Ok(());
+            }
+        };
         let index = object_index(object, tag, read(key))?.ok_or(OBJECT_MISSING)?;
         let entry = read((*object).data.cast::<ObjectEntry>().add(index));
-        if entry.value_type != [a, b, c, d] {
+        if entry.value_type != [a, b, c, d] && allow_dyn == 0 {
             return Err(DYN_TYPE);
         }
         let value = entry.value;

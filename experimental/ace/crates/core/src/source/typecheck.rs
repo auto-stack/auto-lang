@@ -173,7 +173,13 @@ fn check_block(
                 // it; without one the local took the value's type, so this
                 // compares annotation vs initializer exactly.
                 let want = f.locals[local.0].vt;
-                if value.vt != want && !list_dynamic_boundary(program, want, value.vt)
+                if value.vt != want
+                    && !list_dynamic_boundary(program, want, value.vt)
+                    // PLAN-1190 (041 dock-layout): the same AGE text write
+                    // allowance the assignment arm carries — a local promoted
+                    // to owned text still accepts its borrowed-view initializer
+                    // (`var name str = stem` then `name = name + "-"`).
+                    && !(age_eq && value.vt.is_text() && want.is_text())
                 {
                     expect_vt(program, diags, want, value.vt, value.span);
                 }

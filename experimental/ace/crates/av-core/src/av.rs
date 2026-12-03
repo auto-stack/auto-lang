@@ -12648,6 +12648,50 @@ impl ForeignView<'_> {
 /// A packed record taken as an object: one entry per declared field, keyed by
 /// the descriptor's field names. Only the object target applies - any other
 /// mismatch keeps the ordinary type trap.
+/// PLAN-1190 (W2 041 dock-layout): a dynamic object's entries are
+/// self-contained boxes, so a borrowed text view has to be materialized as an
+/// owned `Str` before packing. A helper's `str` parameters (and lists/records
+/// built from them) otherwise fail the shape check — `StrView` is not
+/// `DynType::Str` — and the checked conversion reports a dyn-type trap even
+/// though the value is a perfectly readable text.
+fn own_text_deep(value: Value) -> Value {
+    match value {
+        Value::StrView(view) => {
+            let bytes: Option<Vec<u8>> = match &view.src {
+                crate::contract::StrViewSrc::Static { buf } => {
+                    crate::owned_text::view_bytes(buf, &view).ok().map(<[u8]>::to_vec)
+                }
+                crate::contract::StrViewSrc::Share(_) => crate::place::resolve_share_view(&view)
+                    .and_then(|resolved| {
+                        crate::owned_text::view_bytes(resolved.handle.bytes(), &view)
+                            .ok()
+                            .map(<[u8]>::to_vec)
+                    }),
+            };
+            Value::Str(crate::contract::StrHandle::detached(
+                bytes.unwrap_or_default().into_boxed_slice(),
+            ))
+        }
+        Value::List(handle) => {
+            let elems: Option<Vec<Value>> = match handle.rc.try_borrow() {
+                Ok(buf) => Some(buf.elems.iter().cloned().map(own_text_deep).collect()),
+                Err(_) => None,
+            };
+            match elems {
+                Some(elems) => Value::List(crate::contract::ListHandle::detached(elems)),
+                // A list under an active borrow keeps its identity; text views
+                // inside it are already materialized by the producing slot copy.
+                None => Value::List(handle),
+            }
+        }
+        Value::Record(record) => Value::Record(std::rc::Rc::new(crate::contract::RecordValue {
+            ty: record.ty,
+            fields: record.fields.iter().cloned().map(own_text_deep).collect(),
+        })),
+        other => other,
+    }
+}
+
 fn record_as_object(
     value: &Value,
     descriptor: &crate::dynamic::DynType,
@@ -12671,9 +12715,10 @@ fn record_as_object(
         .map(|(field, value)| {
             // Object entries hold boxed values, as every object literal does.
             // Reify sub-descriptors containing `Handle` so each entry carries a
-            // self-contained descriptor (Design 69 r2).
+            // self-contained descriptor (Design 69 r2). A borrowed text view is
+            // materialized first (PLAN-1190 041: helper `str` parameters).
             let field_ty = field.ty.reify_subtype(descriptor);
-            crate::dynamic::DynValue::pack(value.clone(), field_ty)
+            crate::dynamic::DynValue::pack(own_text_deep(value.clone()), field_ty)
                 .ok()
                 .map(|packed| {
                     (
@@ -12711,6 +12756,49 @@ fn dyn_materialize_to(value: &Value, want: &crate::dynamic::DynType) -> Option<V
                 .map(|d| Value::Dyn(std::rc::Rc::new(d)))
         }
         (Value::Str(_), crate::dynamic::DynType::Str) => Some(value.clone()),
+        // PLAN-1190 (W2 041): a borrowed text element taken as dynamic text
+        // materializes an owned copy (the box owns its bytes).
+        (Value::StrView(_), crate::dynamic::DynType::Str) => Some(own_text_deep(value.clone())),
+        // PLAN-1190 (W2 041 dock-layout): a concrete `List<Str>`/`List<int>`
+        // taken as a `List` (dynamic elements) boxes each element — the
+        // direction `check_shape` needs for `panels: [panel_id]` handed to an
+        // untyped list cell. Scalars and text only; records keep their
+        // descriptor-carrying paths above.
+        (Value::Str(_), crate::dynamic::DynType::Dyn) => {
+            crate::dynamic::DynValue::pack(value.clone(), crate::dynamic::DynType::Str)
+                .ok()
+                .map(|d| Value::Dyn(std::rc::Rc::new(d)))
+        }
+        (Value::Bool(_), crate::dynamic::DynType::Dyn) => {
+            crate::dynamic::DynValue::pack(value.clone(), crate::dynamic::DynType::Bool)
+                .ok()
+                .map(|d| Value::Dyn(std::rc::Rc::new(d)))
+        }
+        (Value::I32(_), crate::dynamic::DynType::Dyn) => {
+            crate::dynamic::DynValue::pack(value.clone(), crate::dynamic::DynType::I32)
+                .ok()
+                .map(|d| Value::Dyn(std::rc::Rc::new(d)))
+        }
+        (Value::I64(_), crate::dynamic::DynType::Dyn) => {
+            crate::dynamic::DynValue::pack(value.clone(), crate::dynamic::DynType::I64)
+                .ok()
+                .map(|d| Value::Dyn(std::rc::Rc::new(d)))
+        }
+        (Value::F32(_), crate::dynamic::DynType::Dyn) => {
+            crate::dynamic::DynValue::pack(value.clone(), crate::dynamic::DynType::F32)
+                .ok()
+                .map(|d| Value::Dyn(std::rc::Rc::new(d)))
+        }
+        (Value::F64(_), crate::dynamic::DynType::Dyn) => {
+            crate::dynamic::DynValue::pack(value.clone(), crate::dynamic::DynType::F64)
+                .ok()
+                .map(|d| Value::Dyn(std::rc::Rc::new(d)))
+        }
+        (Value::Nil, crate::dynamic::DynType::Dyn) => {
+            crate::dynamic::DynValue::pack(Value::Nil, crate::dynamic::DynType::Nil)
+                .ok()
+                .map(|d| Value::Dyn(std::rc::Rc::new(d)))
+        }
         (Value::I32(_), crate::dynamic::DynType::I32) => Some(value.clone()),
         (Value::I64(_), crate::dynamic::DynType::I64) => Some(value.clone()),
         (Value::U64(_), crate::dynamic::DynType::U64) => Some(value.clone()),

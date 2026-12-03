@@ -78,6 +78,7 @@ const SPECS: &[WidgetHostSpec] = &[
     WidgetHostSpec { symbol: "auto.widget.storage.get.v1", category: CATEGORY_HOST, params: P_TEXT, result: ResultKind::Str },
     WidgetHostSpec { symbol: "auto.widget.storage.set.v1", category: CATEGORY_HOST, params: P_2TEXT, result: ResultKind::UnitAsI32 },
     WidgetHostSpec { symbol: "auto.widget.time.now-sec.v1", category: CATEGORY_HOST, params: P_EMPTY, result: ResultKind::I32 },
+    WidgetHostSpec { symbol: "auto.widget.scroll.state.v1", category: CATEGORY_HOST, params: P_TEXT, result: ResultKind::Str },
 ];
 
 fn lookup_spec(symbol: &str) -> Option<&'static WidgetHostSpec> {
@@ -187,6 +188,11 @@ pub trait WidgetHostProvider: Send {
 
     /// PLAN-1155: wall-clock seconds (`Time.now_sec()` parity).
     fn time_now_sec(&mut self) -> Result<i32, HostError>;
+
+    /// PLAN-1190 (W2 041 dock-layout): scroll viewport geometry JSON snapshot.
+    fn scroll_state(&mut self, _handle: &str) -> Result<String, HostError> {
+        Ok("{\"offset_x\":0,\"offset_y\":0,\"viewport_w\":0,\"viewport_h\":0,\"content_w\":0,\"content_h\":0}".to_string())
+    }
 }
 
 fn text_str<'a>(val: &'a Value, op: &str) -> Result<Cow<'a, str>, HostError> {
@@ -369,6 +375,10 @@ pub fn dispatch(
         }
         "auto.widget.time.now-sec.v1" => {
             guard.time_now_sec().map(Value::I32)
+        }
+        "auto.widget.scroll.state.v1" => {
+            let handle = text_str(args.first().ok_or_else(|| HostError::Io("missing handle".into()))?, symbol)?;
+            guard.scroll_state(&handle).map(owned_str)
         }
         _ => Err(HostError::Io(format!("widget.host.unknown-symbol: {symbol}"))),
     }

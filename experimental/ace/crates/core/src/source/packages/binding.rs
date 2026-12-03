@@ -3657,7 +3657,11 @@ impl<'a> Walker<'a> {
         {
             return Ok(name.name.clone());
         }
-        if self.age && (name.name == "List" || name.name == "Val") {
+        if self.age
+            && (name.name == "List"
+                || name.name == "Val"
+                || name.name == crate::source::resolve::INFERRED_OBJECT_TYPE)
+        {
             return Ok(name.name.clone());
         }
         // PLAN-1134（T-02）：AGE 两面的 `~T` 投影成 `Future<T>` 文档类型；答案

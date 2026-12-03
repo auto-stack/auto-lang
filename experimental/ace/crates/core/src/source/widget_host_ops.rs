@@ -223,6 +223,16 @@ pub const WIDGET_HOST_OPS: &[WidgetHostOp] = &[
         result: VT::I32,
         capability: WIDGET_HOST_CAPABILITY,
     },
+    // PLAN-1190 (W2 041 dock-layout): scroll viewport geometry read-back.
+    // Returns JSON text `{ offset_x, offset_y, viewport_w, viewport_h,
+    // content_w, content_h }`; resolver wraps it with `auto.json.parse.v1`.
+    WidgetHostOp {
+        callee: "scroll_state",
+        symbol: "auto.widget.scroll.state.v1",
+        params: P_STR,
+        result: VT::StrOwned,
+        capability: WIDGET_HOST_CAPABILITY,
+    },
 ];
 
 pub fn dotted(receiver: &str, verb: &str) -> String {

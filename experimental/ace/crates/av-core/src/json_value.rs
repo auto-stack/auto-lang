@@ -39,7 +39,7 @@ fn spec_of(symbol: &str) -> Option<()> {
     let rest = symbol.strip_prefix("auto.json.")?;
     let rest = rest.strip_suffix(".v1")?;
     match rest {
-        "parse" | "stringify" | "has-key" | "number-f32" => Some(()),
+        "parse" | "stringify" | "has-key" | "number-f32" | "object-i32" | "object-text" => Some(()),
         _ => None,
     }
 }
@@ -86,7 +86,25 @@ pub fn validate_import(
                         && matches!(module.types.get(*key as usize), Some(MirType::Str | MirType::StrView))
                         && result == Some(&MirType::Bool)
                 }
-                ("auto.json.number-f32.v1" | "auto.json.has-key.v1", _) => false,
+                ("auto.json.object-i32.v1", [raw, key, fallback]) => {
+                    matches!(module.types.get(*raw as usize), Some(MirType::Str | MirType::StrView))
+                        && matches!(module.types.get(*key as usize), Some(MirType::Str | MirType::StrView))
+                        && module.types.get(*fallback as usize) == Some(&MirType::I32)
+                        && result == Some(&MirType::I32)
+                }
+                ("auto.json.object-text.v1", [raw, key, fallback]) => {
+                    matches!(module.types.get(*raw as usize), Some(MirType::Str | MirType::StrView))
+                        && matches!(module.types.get(*key as usize), Some(MirType::Str | MirType::StrView))
+                        && matches!(module.types.get(*fallback as usize), Some(MirType::Str | MirType::StrView))
+                        && result == Some(&MirType::Str)
+                }
+                (
+                    "auto.json.number-f32.v1"
+                    | "auto.json.has-key.v1"
+                    | "auto.json.object-i32.v1"
+                    | "auto.json.object-text.v1",
+                    _,
+                ) => false,
                 _ => true,
             }
         });
@@ -215,9 +233,59 @@ fn serialize_value_with_root(
     Ok(())
 }
 
+/// PLAN-1190 (041): does this JSON text hold an object with `key`?
+fn json_text_has_key(bytes: &[u8], key: &[u8]) -> bool {
+    let Ok(text) = std::str::from_utf8(key) else {
+        return false;
+    };
+    serde_json::from_slice::<serde_json::Value>(bytes)
+        .ok()
+        .and_then(|root| root.as_object().map(|object| object.contains_key(text)))
+        .unwrap_or(false)
+}
+
 /// 执行分派：`auto.json.parse.v1(text) -> Value`。
 pub fn dispatch(symbol: &str, args: &[Value]) -> Result<Value, HostError> {
     match symbol {
+        "auto.json.object-i32.v1" => {
+            let [raw, key, Value::I32(fallback)] = args else {
+                return Err(HostError::Io("json.object_i32: expected (str, str, int)".into()));
+            };
+            let bytes = text_bytes(raw, "json.object_i32")?;
+            if bytes.len() > MAX_TEXT_BYTES {
+                return Err(HostError::Resource);
+            }
+            let key_bytes = text_bytes(key, "json.object_i32")?;
+            let Ok(key_str) = std::str::from_utf8(key_bytes.as_ref()) else {
+                return Ok(Value::I32(*fallback));
+            };
+            let value = serde_json::from_slice::<serde_json::Value>(bytes.as_ref())
+                .ok()
+                .and_then(|root| root.as_object()?.get(key_str)?.as_i64())
+                .and_then(|n| i32::try_from(n).ok())
+                .unwrap_or(*fallback);
+            Ok(Value::I32(value))
+        }
+        "auto.json.object-text.v1" => {
+            let [raw, key, fallback] = args else {
+                return Err(HostError::Io("json.object_text: expected (str, str, str)".into()));
+            };
+            let bytes = text_bytes(raw, "json.object_text")?;
+            if bytes.len() > MAX_TEXT_BYTES {
+                return Err(HostError::Resource);
+            }
+            let key_bytes = text_bytes(key, "json.object_text")?;
+            let fb_bytes = text_bytes(fallback, "json.object_text")?;
+            let result_bytes: Vec<u8> = std::str::from_utf8(key_bytes.as_ref())
+                .ok()
+                .and_then(|key_str| {
+                    let root = serde_json::from_slice::<serde_json::Value>(bytes.as_ref()).ok()?;
+                    let text = root.as_object()?.get(key_str)?.as_str()?;
+                    Some(text.as_bytes().to_vec())
+                })
+                .unwrap_or_else(|| fb_bytes.as_ref().to_vec());
+            Ok(Value::Str(StrHandle::detached(result_bytes.into_boxed_slice())))
+        }
         "auto.json.has-key.v1" => {
             let [Value::Dyn(object), key] = args else {
                 return Err(HostError::Io("json.has_key: expected a JSON value and text key".into()));
@@ -227,6 +295,24 @@ pub fn dispatch(symbol: &str, args: &[Value]) -> Result<Value, HostError> {
                 Value::Object(object) => object.borrow().entries.iter().any(|(entry, _)| {
                     entry.text_bytes() == Some(key.as_ref())
                 }),
+                // PLAN-1190 (041 dock-layout): a JSON **text** operand is
+                // parsed first — the VM dialect's `has_key(stringify(obj), key)`.
+                Value::Str(handle) => json_text_has_key(handle.bytes(), key.as_ref()),
+                Value::StrView(view) => match &view.src {
+                    StrViewSrc::Static { buf } => {
+                        json_text_has_key(&buf[view.start as usize..view.end as usize], key.as_ref())
+                    }
+                    StrViewSrc::Share(_) => match crate::place::resolve_share_view(view) {
+                        Some(resolved) => {
+                            let buf = resolved.handle.bytes();
+                            json_text_has_key(
+                                &buf[view.start as usize..view.end as usize],
+                                key.as_ref(),
+                            )
+                        }
+                        None => false,
+                    },
+                },
                 _ => false,
             };
             Ok(Value::Bool(present))

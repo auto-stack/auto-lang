@@ -35,6 +35,8 @@ const P_TEXT: &[VT] = &[VT::Str];
 /// json 值域任意值（Dyn 承载；Object/List/标量在调用点 coerce）。
 const P_VALUE: &[VT] = &[VT::Dyn];
 const P_VALUE_KEY: &[VT] = &[VT::Dyn, VT::Str];
+const P_TEXT_KEY_I32: &[VT] = &[VT::Str, VT::Str, VT::I32];
+const P_TEXT_KEY_TEXT: &[VT] = &[VT::Str, VT::Str, VT::Str];
 
 /// A typed AGE binding can materialize a finite JSON number at f32 precision.
 pub const JSON_NUMBER_F32: JsonSourceOp = JsonSourceOp {
@@ -78,6 +80,20 @@ pub const JSON_SOURCE_OPS: &[JsonSourceOp] = &[
         callee: "json.encode",
         symbol: "auto.json.stringify.v1",
         params: P_VALUE,
+        result: VT::StrOwned,
+    },
+    // PLAN-1190 (W2 041 dock-layout): safe JSON object field extraction with
+    // explicit typed fallbacks (`json.object_i32` / `json.object_text`).
+    JsonSourceOp {
+        callee: "json.object_i32",
+        symbol: "auto.json.object-i32.v1",
+        params: P_TEXT_KEY_I32,
+        result: VT::I32,
+    },
+    JsonSourceOp {
+        callee: "json.object_text",
+        symbol: "auto.json.object-text.v1",
+        params: P_TEXT_KEY_TEXT,
         result: VT::StrOwned,
     },
 ];

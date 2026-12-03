@@ -1063,11 +1063,17 @@ pub unsafe extern "system" fn mn_json_display(
     })())
 }
 
-/// `mn_json_has_key(bits, key) -> i32`: `1` or `0`; a negative status when
-/// the arguments are not a dynamic value and a dynamic text. A dynamic
-/// value that is not an object answers `0`, as the interpreter's `false`.
+/// `mn_json_has_key(bits, key, words) -> i32`: `1` or `0`; a negative status
+/// when the arguments are not a dynamic value and a dynamic text. A dynamic
+/// object is checked in place; a dynamic JSON **text** is parsed first (the
+/// VM dialect's `json.has_key(json.stringify(obj), key)` — PLAN-1190 041).
+/// A dynamic value that is neither answers `0`, as the interpreter's `false`.
 #[no_mangle]
-pub unsafe extern "system" fn mn_json_has_key(bits: u64, key: u64) -> i32 {
+pub unsafe extern "system" fn mn_json_has_key(
+    bits: u64,
+    key: u64,
+    words: *const JsonWords,
+) -> i32 {
     let Ok(key) = of_kind(key, DYNAMIC) else {
         return INVALID;
     };
@@ -1079,25 +1085,217 @@ pub unsafe extern "system" fn mn_json_has_key(bits: u64, key: u64) -> i32 {
         return INVALID;
     };
     let inner = (*node).payload;
-    let Ok(object) = of_kind(inner.bits, OBJECT) else {
+    let (object, parsed) = if let Ok(object) = of_kind(inner.bits, OBJECT) {
+        (object, None)
+    } else if let Ok(text) = of_kind(inner.bits, TEXT) {
+        if words.is_null() {
+            return INVALID;
+        }
+        let bytes = node_bytes(text);
+        let mut parser = Parser {
+            b: bytes,
+            i: 0,
+            nodes: 0,
+            w: &*words,
+        };
+        parser.skip_ws();
+        let Ok(value) = parser.value(0) else {
+            return 0;
+        };
+        parser.skip_ws();
+        let parsed_node = match of_kind(value.bits, DYNAMIC) {
+            Ok(parsed_node) => parsed_node,
+            Err(_) => {
+                release(value);
+                return 0;
+            }
+        };
+        let parsed_inner = (*parsed_node).payload;
+        match of_kind(parsed_inner.bits, OBJECT) {
+            Ok(object) => (object, Some(value)),
+            Err(_) => {
+                release(value);
+                return 0;
+            }
+        }
+    } else {
         return 0;
     };
     let entries = (*object).data.cast::<ObjectEntry>();
+    let mut found = 0;
     for index in 0..(*object).len {
         if poll(1) != 0 {
-            return CANCELLED;
+            found = CANCELLED;
+            break;
         }
         let entry = read(entries.add(index));
         if entry.tag == 1 {
             let Ok(stored) = of_kind(entry.key.bits, TEXT) else {
-                return INVALID;
+                found = INVALID;
+                break;
             };
             if node_bytes(stored) == key {
-                return 1;
+                found = 1;
+                break;
             }
         }
     }
-    0
+    if let Some(value) = parsed {
+        release(value);
+    }
+    found
+}
+
+/// PLAN-1190 (W2 041 dock-layout): parse JSON text into one dynamic value.
+/// `None` keeps every failure a fallback answer at the call site.
+unsafe fn parse_dynamic_text(bytes: &[u8], words: &JsonWords) -> Option<Cell> {
+    if bytes.len() > MAX_TEXT {
+        return None;
+    }
+    let mut parser = Parser {
+        b: bytes,
+        i: 0,
+        nodes: 0,
+        w: words,
+    };
+    parser.skip_ws();
+    let value = parser.value(0).ok()?;
+    parser.skip_ws();
+    if parser.i != bytes.len() {
+        release(value);
+        return None;
+    }
+    Some(value)
+}
+
+unsafe fn object_field(value: Cell, key: &[u8]) -> Option<Cell> {
+    let node = of_kind(value.bits, DYNAMIC).ok()?;
+    let inner = (*node).payload;
+    let object = of_kind(inner.bits, OBJECT).ok()?;
+    let entries = (*object).data.cast::<ObjectEntry>();
+    for index in 0..(*object).len {
+        let entry = read(entries.add(index));
+        if entry.tag == 1 {
+            let stored = of_kind(entry.key.bits, TEXT).ok()?;
+            if node_bytes(stored) == key {
+                return Some(entry.value);
+            }
+        }
+    }
+    None
+}
+
+/// `mn_json_object_i32(src, len, key, klen, fallback, words) -> i32`: the
+/// integer field of a JSON object, or `fallback` (the VM dialect's
+/// `json.object_i32(raw, key, fallback)`).
+#[no_mangle]
+pub unsafe extern "system" fn mn_json_object_i32(
+    src: *const u8,
+    len: i32,
+    key: *const u8,
+    klen: i32,
+    fallback: i32,
+    words: *const JsonWords,
+) -> i32 {
+    if len < 0 || klen < 0 || words.is_null() {
+        return fallback;
+    }
+    let bytes: &[u8] = if len == 0 {
+        &[]
+    } else {
+        if src.is_null() {
+            return fallback;
+        }
+        core::slice::from_raw_parts(src, len as usize)
+    };
+    let key: &[u8] = if klen == 0 {
+        &[]
+    } else {
+        if key.is_null() {
+            return fallback;
+        }
+        core::slice::from_raw_parts(key, klen as usize)
+    };
+    let Some(parsed) = parse_dynamic_text(bytes, &*words) else {
+        return fallback;
+    };
+    let mut answer = fallback;
+    if let Some(field) = object_field(parsed, key) {
+        if let Ok(node) = of_kind(field.bits, DYNAMIC) {
+            let inner = (*node).payload;
+            if inner.owned == 0 {
+                let w = &*words;
+                if read((*node).data.cast::<[u64; 4]>()) == w.int {
+                    answer = inner.bits as u32 as i32;
+                }
+            }
+        }
+    }
+    release(parsed);
+    answer
+}
+
+/// `mn_json_object_text(src, len, key, klen, fb, fblen, out_ptr, out_len,
+/// words) -> i32`: the text field of a JSON object materialized as one owned
+/// buffer (a fresh allocation), or the fallback text copied the same way.
+#[no_mangle]
+pub unsafe extern "system" fn mn_json_object_text(
+    src: *const u8,
+    len: i32,
+    key: *const u8,
+    klen: i32,
+    fb: *const u8,
+    fblen: i32,
+    out_ptr: *mut u64,
+    out_len: *mut i32,
+    words: *const JsonWords,
+) -> i32 {
+    status((|| {
+        if len < 0 || klen < 0 || fblen < 0 || words.is_null() {
+            return Err(INVALID);
+        }
+        let slice = |ptr: *const u8, n: i32| -> Result<&[u8], i32> {
+            if n == 0 {
+                Ok(&[])
+            } else if ptr.is_null() {
+                Err(INVALID)
+            } else {
+                Ok(core::slice::from_raw_parts(ptr, n as usize))
+            }
+        };
+        let bytes = slice(src, len)?;
+        let key = slice(key, klen)?;
+        let fallback = slice(fb, fblen)?;
+        let mut parsed = None;
+        let mut chosen: Option<&[u8]> = None;
+        if let Some(value) = parse_dynamic_text(bytes, &*words) {
+            parsed = Some(value);
+            if let Some(field) = object_field(value, key) {
+                if let Ok(node) = of_kind(field.bits, DYNAMIC) {
+                    let inner = (*node).payload;
+                    if let Ok(text) = of_kind(inner.bits, TEXT) {
+                        chosen = Some(node_bytes(text));
+                    }
+                }
+            }
+        }
+        let chosen = chosen.unwrap_or(fallback);
+        let mut actual = 0;
+        let data = ac_rt_own_from_lit(chosen.as_ptr(), chosen.len() as i32, &mut actual);
+        if let Some(value) = parsed {
+            release(value);
+        }
+        if actual < 0 {
+            return Err(if actual == ac_text_runtime::ERR_CANCELLED {
+                CANCELLED
+            } else {
+                RESOURCE
+            });
+        }
+        write(out_ptr, data as u64);
+        write(out_len, actual);
+        Ok(())
+    })())
 }
 
 /// `mn_json_number_f32(bits, out, words) -> i32`: a finite `f32` out of a

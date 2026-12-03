@@ -10129,6 +10129,22 @@ impl<'a, 's> FnResolver<'a, 's> {
         }
         // Prefer the original argument types. Pack only arguments whose
         // declared parameter is dynamic; text keys retain their text type.
+        // PLAN-1190 (W2 041 dock-layout): the typed extraction primitives take
+        // text arguments; an erased member handed to them materializes as owned
+        // text through the checked crossing.
+        if matches!(dotted.as_str(), "json.object_i32" | "json.object_text") {
+            let probe: Vec<VT> = rargs.iter().map(|r| r.vt).collect();
+            if super::json_ops::lookup_callee(&dotted, &probe).is_none() {
+                for arg in rargs.iter_mut() {
+                    if arg.vt == VT::Dyn {
+                        *arg = Self::coerce_dynamic(std::mem::replace(
+                            arg,
+                            instances::pending_expression(e.span),
+                        ), VT::StrOwned);
+                    }
+                }
+            }
+        }
         let vts: Vec<VT> = rargs.iter().map(|r| r.vt).collect();
         let Some(op) = super::json_ops::lookup_callee(&dotted, &vts)
             .or_else(|| super::json_ops::lookup_callee_with_dynamic_args(&dotted, &vts))
@@ -10342,14 +10358,26 @@ impl<'a, 's> FnResolver<'a, 's> {
         match super::widget_host_ops::lookup_callee(&dotted, &vts) {
             Some(op) => {
                 self.used_intrinsics.insert(op.symbol);
-                Some(ResolvedExpr {
+                let call = ResolvedExpr {
                     span: e.span,
                     vt: op.result,
                     kind: RExprKind::CallIntrinsic {
                         symbol: op.symbol,
                         args: rargs,
                     },
-                })
+                };
+                if op.symbol == "auto.widget.scroll.state.v1" {
+                    self.used_intrinsics.insert("auto.json.parse.v1");
+                    return Some(ResolvedExpr {
+                        span: e.span,
+                        vt: VT::Dyn,
+                        kind: RExprKind::CallIntrinsic {
+                            symbol: "auto.json.parse.v1",
+                            args: vec![call],
+                        },
+                    });
+                }
+                Some(call)
             }
             None => {
                 let got = vts.iter().map(|v| v.as_str()).collect::<Vec<_>>().join(", ");
@@ -18401,6 +18429,14 @@ impl<'a, 's> FnResolver<'a, 's> {
                         None => value.vt,
                     };
                     if self.is_checked_age_execution() {
+                        // PLAN-1190 (W2 041 dock-layout): an annotated `str`
+                        // local bound to owned text keeps the OWNED form — the
+                        // buffer must outlive the name (`let digits str =
+                        // json.stringify(value)`; the MIR slot kinds agree and
+                        // lowering MOVEs the value in).
+                        if rule == VT::Str && value.vt == VT::StrOwned {
+                            rule = VT::StrOwned;
+                        }
                         if let (VT::List(want_li), VT::List(found_li)) = (rule, value.vt) {
                             if want_li != found_li
                                 && (self.coll.lists[want_li] == VT::Dyn
@@ -18653,6 +18689,17 @@ impl<'a, 's> FnResolver<'a, 's> {
                                 value.vt = VT::StrOwned;
                             }
                             if self.is_checked_age_execution() {
+                                // PLAN-1190 (W2 041 dock-layout): `name = name + "-"`
+                                // assigns owned text into a `str` local; the local
+                                // becomes OWNED (a view can never own the fresh
+                                // buffer) and lowering MOVEs the value into it.
+                                if cur == VT::Str
+                                    && value.vt == VT::StrOwned
+                                    && target.path.is_empty()
+                                {
+                                    self.locals[l.0].vt = VT::StrOwned;
+                                    cur = VT::StrOwned;
+                                }
                                 if let (VT::List(want_li), VT::List(found_li)) = (cur, value.vt) {
                                     if want_li != found_li
                                         && (self.coll.lists[want_li] == VT::Dyn
@@ -19616,7 +19663,10 @@ impl<'a, 's> FnResolver<'a, 's> {
                         // checked cast, so a value that is not a list is the
                         // cast's own runtime failure, and each element stays
                         // dynamic.
-                        let iter_val = if self.coll.script_dialect && iter_val.vt == VT::Dyn {
+                        let iter_val = if (self.coll.script_dialect
+                            || self.is_checked_age_execution())
+                            && iter_val.vt == VT::Dyn
+                        {
                             let dyn_list = self.coll.intern_list(VT::Dyn);
                             Self::coerce_dynamic(iter_val, VT::List(dyn_list))
                         } else {
@@ -24669,6 +24719,16 @@ impl<'a, 's> FnResolver<'a, 's> {
         // copied into one (the same adaptation the text methods do).
         let own_text = |value: ResolvedExpr| match value.vt {
             VT::Str => Self::own_dynamic_text(value),
+            VT::StrOwned
+                if matches!(
+                    value.kind,
+                    RExprKind::ReadLocal(_)
+                        | RExprKind::FieldGet { .. }
+                        | RExprKind::ElemView { .. }
+                ) =>
+            {
+                Self::clone_owned_text(value)
+            }
             _ => Self::clone_text_element(value),
         };
         let order = ResolvedExpr {
@@ -25307,6 +25367,27 @@ impl<'a, 's> FnResolver<'a, 's> {
                 },
             };
         }
+        // PLAN-1190 (W2 041 dock-layout): `viewport.viewport_w.to_int()` on a
+        // dynamic JSON/scroll numeric field materializes through the checked
+        // `auto.json.number-f32.v1` crossing (accepting i32/f32/f64 JSON
+        // numbers) and narrows to `i32` via `age_widget_to_int`.
+        if self.is_checked_age_execution()
+            && recv.vt == VT::Dyn
+            && name.name == "to_int"
+            && args.is_empty()
+            && to_word.is_none()
+        {
+            self.used_intrinsics.insert(super::json_ops::JSON_NUMBER_F32.symbol);
+            let num = ResolvedExpr {
+                span,
+                vt: VT::F32,
+                kind: RExprKind::CallIntrinsic {
+                    symbol: super::json_ops::JSON_NUMBER_F32.symbol,
+                    args: vec![recv],
+                },
+            };
+            return self.age_widget_to_int(num, span);
+        }
         // PLAN-961: numeric-receiver builtins — shifts take one
         // same-type amount; `.as(T)`/`.to(T)` convert to the numeric
         // target word (frozen matrix; checked narrowing at runtime).
@@ -25920,7 +26001,7 @@ impl<'a, 's> FnResolver<'a, 's> {
             match super::widget_host_ops::lookup_callee(&callee.name, &vts) {
                 Some(op) => {
                     self.used_intrinsics.insert(op.symbol);
-                    return ResolvedExpr {
+                    let call = ResolvedExpr {
                         span: call_span,
                         vt: op.result,
                         kind: RExprKind::CallIntrinsic {
@@ -25928,6 +26009,18 @@ impl<'a, 's> FnResolver<'a, 's> {
                             args,
                         },
                     };
+                    if op.symbol == "auto.widget.scroll.state.v1" {
+                        self.used_intrinsics.insert("auto.json.parse.v1");
+                        return ResolvedExpr {
+                            span: call_span,
+                            vt: VT::Dyn,
+                            kind: RExprKind::CallIntrinsic {
+                                symbol: "auto.json.parse.v1",
+                                args: vec![call],
+                            },
+                        };
+                    }
+                    return call;
                 }
                 None => {
                     let got = vts.iter().map(|v| v.as_str()).collect::<Vec<_>>().join(", ");

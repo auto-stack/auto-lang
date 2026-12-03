@@ -5016,13 +5016,16 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     .map(|word| self.fb.ins().iconst(types::I64, *word as i64))
                     .collect();
                 let tag = self.fb.ins().iconst(types::I64, key_tag);
+                // PLAN-1190 (041): a `Dyn` destination takes any boxed entry.
+                let allow_dyn = i64::from(matches!(self.mir_type(*elem), Ok(MirType::Dyn)));
+                let allow_dyn = self.fb.ins().iconst(types::I64, allow_dyn);
                 let r = self.coll_i32_call(
                     "mn_coll_object_get",
                     &[
                         types::I64, types::I64, types::I64, types::I64, types::I64,
-                        types::I64, types::I64, types::I64,
+                        types::I64, types::I64, types::I64, types::I64,
                     ],
-                    &[addr, obj_bits, key_addr, tag, w[0], w[1], w[2], w[3]],
+                    &[addr, obj_bits, key_addr, tag, w[0], w[1], w[2], w[3], allow_dyn],
                 )?;
                 self.negative_guard_reason(r, 29)?;
                 self.def_element_from_cell(*dst, addr)?;
@@ -5149,6 +5152,8 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     "auto.json.stringify.v1" => self.emit_json_stringify(*dst, args)?,
                     "auto.json.has-key.v1" => self.emit_json_has_key(*dst, args)?,
                     "auto.json.number-f32.v1" => self.emit_json_number_f32(*dst, args)?,
+                    "auto.json.object-i32.v1" => self.emit_json_object_i32(*dst, args)?,
+                    "auto.json.object-text.v1" => self.emit_json_object_text(*dst, args)?,
                     "auto.math.round.v1" => self.emit_math_round(*dst, args)?,
                     // PLAN-1172: an immediate host service on the catalog
                     // goes through the bound table when this module has one.
@@ -6964,6 +6969,69 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         self.def_pair(dst, ptr, len)
     }
 
+    /// PLAN-1190 (W2 041 dock-layout): `json.object_i32(raw, key, fallback)`
+    /// parses the raw JSON text and answers one integer field (fallback when
+    /// the text/key/value is absent or of another kind).
+    fn emit_json_object_i32(&mut self, dst: u32, args: &[u32]) -> Result<(), String> {
+        let [raw, key, fallback] = args else {
+            return Err("json.object_i32 needs (raw, key, fallback)".to_string());
+        };
+        let (rptr, rlen) = (self.use_ptr(*raw)?, self.use_len(*raw)?);
+        let (kptr, klen) = (self.use_ptr(*key)?, self.use_len(*key)?);
+        let fb = self.fb.use_var(self.v_scalar(*fallback)?);
+        let (words, _, _) = self.json_statics()?;
+        let r = self.coll_i32_call(
+            "mn_json_object_i32",
+            &[types::I64, types::I32, types::I64, types::I32, types::I32, types::I64],
+            &[rptr, rlen, kptr, klen, fb, words],
+        )?;
+        self.def_scalar(dst, r)
+    }
+
+    /// PLAN-1190 (W2 041 dock-layout): `json.object_text(raw, key, fallback)`
+    /// — the text field materialized as one owned `Str` (fallback text when
+    /// absent), sized by the runtime like `json.stringify`.
+    fn emit_json_object_text(&mut self, dst: u32, args: &[u32]) -> Result<(), String> {
+        let [raw, key, fallback] = args else {
+            return Err("json.object_text needs (raw, key, fallback)".to_string());
+        };
+        let (rptr, rlen) = (self.use_ptr(*raw)?, self.use_len(*raw)?);
+        let (kptr, klen) = (self.use_ptr(*key)?, self.use_len(*key)?);
+        let (fbptr, fblen) = (self.use_ptr(*fallback)?, self.use_len(*fallback)?);
+        let (words, _, _) = self.json_statics()?;
+        let ptr_slot = self.fb.create_sized_stack_slot(StackSlotData::new(
+            cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
+            8,
+            3,
+        ));
+        let len_slot = self.fb.create_sized_stack_slot(StackSlotData::new(
+            cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
+            4,
+            2,
+        ));
+        let ptr_addr = self.fb.ins().stack_addr(types::I64, ptr_slot, 0);
+        let len_addr = self.fb.ins().stack_addr(types::I64, len_slot, 0);
+        let r = self.coll_i32_call(
+            "mn_json_object_text",
+            &[
+                types::I64,
+                types::I32,
+                types::I64,
+                types::I32,
+                types::I64,
+                types::I32,
+                types::I64,
+                types::I64,
+                types::I64,
+            ],
+            &[rptr, rlen, kptr, klen, fbptr, fblen, ptr_addr, len_addr, words],
+        )?;
+        self.negative_guard_reason(r, 35)?;
+        let ptr = self.fb.ins().load(types::I64, MemFlags::new(), ptr_addr, 0);
+        let len = self.fb.ins().load(types::I32, MemFlags::new(), len_addr, 0);
+        self.def_pair(dst, ptr, len)
+    }
+
     /// PLAN-1097 T-03c: `json.has_key(value, key) -> bool`. The key is a
     /// dynamic text when the resolver boxed it (a literal) and a plain
     /// borrowed text when it is a parameter; the latter is boxed here for
@@ -7006,10 +7074,14 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 ))
             }
         };
+        // PLAN-1190 (041 dock-layout): the runtime parses a JSON text operand
+        // (the VM dialect's `has_key(stringify(obj), key)`), so it needs the
+        // one shared JsonWords descriptor.
+        let (words, _, _) = self.json_statics()?;
         let r = self.coll_i32_call(
             "mn_json_has_key",
-            &[types::I64, types::I64],
-            &[bits, key_bits],
+            &[types::I64, types::I64, types::I64],
+            &[bits, key_bits, words],
         )?;
         self.negative_guard_reason(r, 34)?;
         if let Some(packed_addr) = temporary {
