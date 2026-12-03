@@ -5,6 +5,7 @@ pub mod av;
 pub mod resident;
 pub mod abi;
 pub mod lsp;
+pub mod marketplace;
 pub mod pkg;
 pub mod remote;
 pub mod store;
@@ -15,6 +16,10 @@ pub use lsp::{
     validate_lsp_server_spec, verify_binary_sha256, CompletionItem, HoverInfo,
     IntelligenceResponse, LspServerSpec, ManagedLspProcess, CAP_PROCESS_LSP,
     LANG_INTELLIGENCE_POINT, LANG_LSP_POINT, MAX_COMPLETIONS, MAX_LSP_FRAME_BYTES,
+};
+pub use marketplace::{
+    sideload_apepkg, sign_tuf_catalog, validate_marketplace_url, verify_and_advance_tuf_catalog,
+    RemoteSource, SignedRemoteCatalog, SourceRegistry,
 };
 pub use ui::{
     derive_settings_form, validate_and_persist_setting, validate_panel_descriptor,

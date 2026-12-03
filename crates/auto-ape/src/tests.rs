@@ -2210,3 +2210,116 @@ while True:
     proc.stop();
     assert!(!proc.is_alive());
 }
+
+#[test]
+fn marketplace_tuf_lite_anti_downgrade_multi_source_and_sideload() {
+    use crate::marketplace::{
+        sideload_apepkg, sign_tuf_catalog, validate_marketplace_url,
+        verify_and_advance_tuf_catalog, RemoteSource, SourceRegistry,
+    };
+    use crate::remote::RemoteEntry;
+    use crate::{KeyPairFile, Payload};
+
+    validate_marketplace_url("https://plugins.auto-lang.org/v1").unwrap();
+    validate_marketplace_url("http://127.0.0.1:8080/ape").unwrap();
+    assert!(matches!(
+        validate_marketplace_url("http://untrusted.example.com/ape"),
+        Err(crate::Error::Trust(_))
+    ));
+
+    let dir = tempfile::tempdir().unwrap();
+    let kp_official = KeyPairFile::generate("official-k1").unwrap();
+    let kp_mirror = KeyPairFile::generate("mirror-k1").unwrap();
+
+    let mut reg = SourceRegistry::default();
+    reg.upsert_source(RemoteSource {
+        id: "official".into(),
+        url: "https://plugins.auto-lang.org".into(),
+        priority: 100,
+        allow_override: false,
+        root_key_id: kp_official.key_id.clone(),
+        root_pubkey_hex: kp_official.public_key_hex.clone(),
+    })
+    .unwrap();
+    reg.upsert_source(RemoteSource {
+        id: "third_mirror".into(),
+        url: "https://mirror.example.org".into(),
+        priority: 10,
+        allow_override: false,
+        root_key_id: kp_mirror.key_id.clone(),
+        root_pubkey_hex: kp_mirror.public_key_hex.clone(),
+    })
+    .unwrap();
+    assert_eq!(reg.sources[0].id, "official");
+
+    let entry = RemoteEntry {
+        id: "acme.pkg".into(),
+        version: "1.0.0".into(),
+        point: "editor.syntax/v1".into(),
+        language: "toml".into(),
+        suffix: ".toml".into(),
+        payload: Payload::Resource,
+        publisher: Some("acme".into()),
+        digest: "a".repeat(64),
+        manifest_path: "plugin.atom".into(),
+        payload_path: "syntax.json".into(),
+    };
+
+    let cat_v2 = sign_tuf_catalog("official", 2, 2_000_000_000, vec![entry.clone()], &kp_official).unwrap();
+    verify_and_advance_tuf_catalog(&mut reg, &cat_v2, 1_700_000_000).unwrap();
+    reg.save(dir.path()).unwrap();
+    let reloaded = SourceRegistry::load(dir.path()).unwrap();
+    assert_eq!(reloaded.watermarks.get("official"), Some(&2));
+
+    // Downgrade replay rejected
+    let cat_v1 = sign_tuf_catalog("official", 1, 2_000_000_000, vec![entry.clone()], &kp_official).unwrap();
+    assert!(matches!(
+        verify_and_advance_tuf_catalog(&mut reg, &cat_v1, 1_700_000_000),
+        Err(crate::Error::Trust(_))
+    ));
+
+    // Expired catalog rejected
+    let cat_exp = sign_tuf_catalog("official", 3, 1_600_000_000, vec![entry.clone()], &kp_official).unwrap();
+    assert!(matches!(
+        verify_and_advance_tuf_catalog(&mut reg, &cat_exp, 1_700_000_000),
+        Err(crate::Error::Trust(_))
+    ));
+
+    // Tampered signature rejected
+    let mut cat_bad_sig = cat_v2.clone();
+    cat_bad_sig.catalog_version = 4;
+    assert!(matches!(
+        verify_and_advance_tuf_catalog(&mut reg, &cat_bad_sig, 1_700_000_000),
+        Err(crate::Error::Trust(_))
+    ));
+
+    // Cross-source hijack rejected
+    let hijack = sign_tuf_catalog("third_mirror", 1, 2_000_000_000, vec![entry], &kp_mirror).unwrap();
+    assert!(matches!(
+        verify_and_advance_tuf_catalog(&mut reg, &hijack, 1_700_000_000),
+        Err(crate::Error::Conflict(_))
+    ));
+
+    // Offline .apepkg sideload
+    let src_dir = dir.path().join("src");
+    fs::create_dir_all(&src_dir).unwrap();
+    fs::write(src_dir.join("rules.json"), r#"[{"word":"ok","category":"keyword"}]"#).unwrap();
+    let decl = dir.path().join("side.at");
+    fs::write(
+        &decl,
+        r#"{
+  schema: "ape.plugin/v2"
+  id: "acme.sideload"
+  version: "1.0.0"
+  host: "autoedit"
+  contributes: [{ id: "syn", point: "editor.syntax/v1", language: "auto", suffixes: [".xyz"], payload: "resource", file: "rules.json" }]
+}
+"#,
+    )
+    .unwrap();
+    let apkg = dir.path().join("side.apepkg");
+    crate::store::pack_apepkg(&decl, &src_dir, &apkg).unwrap();
+    let store = PackageStore::for_host(dir.path().join("store"), "autoedit").unwrap();
+    let cat = sideload_apepkg(&store, 0, &apkg, |_, _| Ok(())).unwrap();
+    assert_eq!(cat.active_version("acme.sideload"), Some("1.0.0"));
+}
