@@ -4,7 +4,9 @@ PLAN-1183 交付 `editor.syntax/v1` 的 Windows 原生 AutoEdit 路径。运行�
 
 ## 本地包与版本
 
-- `auto-ape pack` 读取静态 Auto 对象字段 `schema`、`id`、`version`、`point`、`language`、`suffix` 和 `payload`。首期 schema 为 `ape.plugin/v1`，扩展点为 `editor.syntax/v1`，载荷类型为 `resource`、`source` 或 `abc`。分发清单 `plugin.atom` 绑定声明、SHA-256 和该类型规定的固定载荷文件名。
+- `auto-ape pack` 读取静态 Auto 对象字段 `schema`、`id`、`version`、`point`、`language`、`suffix` 和 `payload`。首期 schema 为 `ape.plugin/v1`，扩展点为 `editor.syntax/v1`，载荷类型为 `resource`、`source`、`abc` 或 `treesitter_query`。分发清单 `plugin.atom` 绑定声明、SHA-256 和该类型规定的固定载荷文件名。
+- `treesitter_query` 载荷固定文件名为 `highlights.scm`（≤ 64 KiB、S-expr 括号深度 ≤ 64、UTF-8 且无 NUL），声明须同时提供 `parser` 与正整数 `parser_abi` 并由宿主通过 `PackageStore::apply_with` 校验内置 parser 身份与 ABI 精确匹配，编译查询失败不推进目录修订号。
+- `Category` 支持 `keyword`、`constant`、`number`、`string`、`comment`、`function`、`type`、`variable` 和 `punctuation`。
 - 启动和后缀选择读取已提交目录。未匹配的包无需读取、编译或执行载荷。后缀比较忽略 ASCII 大小写。多个包匹配时返回冲突。
 - 安装、更新和回滚先校验内容并试运行，再用比较修订号与原子替换发布目录。更新失败保留当前版本。回滚选择上一个可用载荷，分配新代次。删除先持久撤路由，再回收未引用载荷。Windows 文件共享暂阻回收时上报诊断，重复卸载重试回收且保持目录修订号。
 - 资源型载荷为 UTF-8 全词字面量规则，最多 8 KiB / 64 项。单次文档最多 128 KiB，结果最多 4096 项。返回正长度、升序且互不重叠的半开 UTF-8 字节区间和 token 类别。
