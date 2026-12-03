@@ -5,7 +5,7 @@ use ace_av_core::av::{
     execute_program_steps, resume_program, resume_program_at_call_boundary,
     resume_program_with_resolution, CancelFlag, ExecLimits, PausedRun, SteppedOutcome,
 };
-use ace_av_core::contract::{ExecOutcome, MIR_CLOSURES_SCHEMA};
+use ace_av_core::contract::{ExecOutcome, Value, MIR_CLOSURES_SCHEMA};
 use ace_av_core::function_code::FunctionCode;
 use ace_av_core::mir::{CalleeRef, Effect, MirImport, MirInstr, MirModule, OwnerScope};
 use ace_av_core::program_snapshot::ProgramSnapshot;
@@ -16,7 +16,8 @@ use std::sync::{Arc, Weak};
 pub const RESIDENT_SLICE_STEPS: u64 = 4_096;
 pub const MAX_RESIDENT_OLD_GENERATIONS: usize = 32;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ResidentState {
     Running,
     Finished,
@@ -24,7 +25,7 @@ pub enum ResidentState {
     Stopped,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct ResidentMetrics {
     pub plugin_id: String,
     pub generation: u64,
@@ -187,6 +188,23 @@ impl ResidentPluginSession {
         }
     }
 
+    pub fn start_bounded(
+        plugin_id: impl Into<String>,
+        snapshot: Arc<ProgramSnapshot>,
+        max_steps: u64,
+        slice_steps: u64,
+    ) -> Self {
+        Self::start(
+            plugin_id,
+            snapshot,
+            ExecLimits {
+                max_steps,
+                ..ExecLimits::default()
+            },
+            slice_steps,
+        )
+    }
+
     pub fn step_slice(&mut self) -> ResidentMetrics {
         if self.state != ResidentState::Running {
             return self.metrics();
@@ -331,6 +349,16 @@ impl ResidentPluginSession {
 
     pub fn outcome(&self) -> Option<&ExecOutcome> {
         self.outcome.as_ref()
+    }
+
+    pub fn outcome_i32(&self) -> Option<i32> {
+        match self.outcome.as_ref() {
+            Some(ExecOutcome::Success {
+                value: Value::I32(v),
+                ..
+            }) => Some(*v),
+            _ => None,
+        }
     }
 
     pub fn current_generation(&self) -> u64 {
