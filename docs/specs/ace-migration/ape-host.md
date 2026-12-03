@@ -16,3 +16,10 @@ PLAN-1183 交付 `editor.syntax/v1` 的 Windows 原生 AutoEdit 路径。运行�
 源码经 ACE 普通单模块包前门生成 closures ABC。启用 `av` 的 `auto-ape` 能打包两种独立分发件。ABC 载入只做解码、签名和准入检查。入口为 `main(input str) []int`，每三个整数依次为起点、终点、类别码。类别码 1 到 5 分别为 keyword、constant、number、string 和 comment。AV 要求显式 `ac.runtime.text.v1` 和 `av.text-entry.i32-list/1`，将整数列表脱离 guest arena 后交给宿主验证。
 
 此扩展点拒绝 Host 导入、外部导入、模块全局和初始化。源码限 32 KiB、ABC 限 256 KiB，AV 单次最多 250000 步、32 帧、1 MiB slot 和 50 ms。准入、资源拒绝与坏结果均有错误分类。插件分发信任范围为显式安装的本地包。
+
+## 扩展点登记、第二扩展点（`editor.outline/v1`）与分宿主目录隔离（PLAN-1198, SD-01）
+
+- **扩展点描述符与登记表**：`ExtensionPointDescriptor` 与 `ExtensionRegistry`（`ExtensionRegistry::autoedit_default()`、`ExtensionRegistry::autodown_default()`）声明各宿主允许的扩展点 ID（含主版本）、载荷白名单与单宿主归属。`verify_package(host_id, package)` 拒绝未登记扩展点、未知主版本、非允许载荷及 `package.host()` 与当前 `host_id` 不匹配的贡献（返回 `Error::Compatibility`）。
+- **第二扩展点 `editor.outline/v1`**：支持 `resource` 载荷（`OutlineRules` JSON 规则，≤ 8 KiB、≤ 32 条、`prefix` 1..=32 B、`level` 1..=6）。单次输入 ≤ 128 KiB，输出 `OutlineItem { title, level, start, end }`（≤ 256 项、标题 ≤ 256 B、`start < end` 且为严格升序 UTF-8 字符边界），经 `validate_outline` 校验；越界、空标题或过期修订结果不提交/不绘制。
+- **分宿主目录与独立授权**：`PackageStore::for_host(root, host_id)` 将状态持久化至 `<root>/hosts/<host_id>/catalog.json`；`Command::Authorize` / `Command::Revoke`（CLI：`auto-ape --host <HOST> authorize|revoke <ROOT> <ID>`）独立维护各宿主激活态，卸载或撤销一侧不影响另一宿主。
+- **VM 原生只读查询**：`auto-lang-core` 注册原生端点 `auto.code_editor.ape_outline`（ID `9924`，内建 `code_editor_ape_outline(key) -> String`），经 `CodeEditorHostProvider::ape_outline` 返回当前编辑器活跃大纲 JSON（无大纲或未启用时返回 `"[]"`）。
