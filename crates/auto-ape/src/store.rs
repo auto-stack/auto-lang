@@ -1,4 +1,7 @@
-use crate::{validate_query_source, Error, Provider, Rules, MAX_QUERY_BYTES, SYNTAX_POINT};
+use crate::{
+    validate_query_source, Error, OutlineProvider, OutlineRules, Provider, Rules, MAX_QUERY_BYTES,
+    OUTLINE_POINT, SYNTAX_POINT,
+};
 use auto_atom::AtomParser;
 use auto_val::AtomSource;
 use serde::{Deserialize, Serialize};
@@ -23,18 +26,19 @@ pub enum Payload {
 }
 
 impl Payload {
-    fn filename(self) -> &'static str {
-        match self {
-            Self::Resource => "syntax.json",
-            Self::Source => "highlight.at",
-            Self::Abc => "highlight.abc",
-            Self::TreesitterQuery => "highlights.scm",
+    fn filename_for(self, point: &str) -> &'static str {
+        match (self, point) {
+            (Self::Resource, OUTLINE_POINT) => "outline.json",
+            (Self::Resource, _) => "syntax.json",
+            (Self::Source, _) => "highlight.at",
+            (Self::Abc, _) => "highlight.abc",
+            (Self::TreesitterQuery, _) => "highlights.scm",
         }
     }
 
     fn size_limit(self) -> usize {
         match self {
-            Self::Resource => Rules::MAX_BYTES,
+            Self::Resource => Rules::MAX_BYTES.max(OutlineRules::MAX_BYTES),
             Self::Source | Self::Abc => MAX_PAYLOAD,
             Self::TreesitterQuery => MAX_QUERY_BYTES,
         }
@@ -52,22 +56,27 @@ struct Declaration {
     suffix: String,
     payload: Payload,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    host: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     parser: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     parser_abi: Option<u32>,
 }
 
+fn valid_key(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 64
+        && s.bytes().all(|c| {
+            c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'-' | b'_' | b'.')
+        })
+        && s.as_bytes()[0].is_ascii_alphanumeric()
+}
+
 impl Declaration {
     fn verify(&self) -> Result<(), Error> {
-        let valid_key = |s: &str| {
-            !s.is_empty()
-                && s.len() <= 64
-                && s.bytes().all(|c| {
-                    c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'-' | b'_' | b'.')
-                })
-                && s.as_bytes()[0].is_ascii_alphanumeric()
-        };
-        if self.schema != "ape.plugin/v1" || self.point != SYNTAX_POINT {
+        if self.schema != "ape.plugin/v1"
+            || (self.point != SYNTAX_POINT && self.point != OUTLINE_POINT)
+        {
             return Err(Error::Compatibility(self.point.clone()));
         }
         if !valid_key(&self.id)
@@ -80,8 +89,18 @@ impl Declaration {
         {
             return Err(Error::Manifest("invalid identity or suffix".into()));
         }
+        if let Some(host) = &self.host {
+            if !valid_key(host) {
+                return Err(Error::Manifest("invalid host".into()));
+            }
+        }
         match self.payload {
             Payload::TreesitterQuery => {
+                if self.point != SYNTAX_POINT {
+                    return Err(Error::Compatibility(
+                        "treesitter_query is only supported for editor.syntax/v1".into(),
+                    ));
+                }
                 if !self.parser.as_deref().is_some_and(valid_key)
                     || !self.parser_abi.is_some_and(|abi| abi > 0)
                 {
@@ -90,7 +109,19 @@ impl Declaration {
                     ));
                 }
             }
-            _ => {
+            Payload::Source | Payload::Abc => {
+                if self.point == OUTLINE_POINT {
+                    return Err(Error::Compatibility(
+                        "editor.outline/v1 supports resource payload".into(),
+                    ));
+                }
+                if self.parser.is_some() || self.parser_abi.is_some() {
+                    return Err(Error::Manifest(
+                        "parser metadata is only valid for treesitter_query payload".into(),
+                    ));
+                }
+            }
+            Payload::Resource => {
                 if self.parser.is_some() || self.parser_abi.is_some() {
                     return Err(Error::Manifest(
                         "parser metadata is only valid for treesitter_query payload".into(),
@@ -119,6 +150,15 @@ impl Package {
     pub fn language(&self) -> &str {
         &self.declaration.language
     }
+    pub fn point(&self) -> &str {
+        &self.declaration.point
+    }
+    pub fn suffix(&self) -> &str {
+        &self.declaration.suffix
+    }
+    pub fn host(&self) -> Option<&str> {
+        self.declaration.host.as_deref()
+    }
     pub fn payload(&self) -> Payload {
         self.declaration.payload
     }
@@ -141,11 +181,17 @@ impl Package {
     }
 }
 
+fn default_authorized() -> bool {
+    true
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 struct Versions {
     active: Package,
     previous: Option<Package>,
     generation: u64,
+    #[serde(default = "default_authorized")]
+    authorized: bool,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -162,22 +208,45 @@ impl Catalog {
     pub fn is_active(&self, generation: u64) -> bool {
         self.plugins
             .values()
-            .any(|record| record.generation == generation)
+            .any(|record| record.authorized && record.generation == generation)
+    }
+
+    pub fn is_authorized(&self, id: &str) -> Option<bool> {
+        self.plugins.get(id).map(|record| record.authorized)
     }
 
     pub fn select(&self, suffix: &str) -> Result<Option<(&Package, u64)>, Error> {
+        self.select_for_point(SYNTAX_POINT, suffix)
+    }
+
+    pub fn select_for_point(
+        &self,
+        point: &str,
+        suffix: &str,
+    ) -> Result<Option<(&Package, u64)>, Error> {
         let mut candidates = self.plugins.values().filter(|record| {
-            record
-                .active
-                .declaration
-                .suffix
-                .eq_ignore_ascii_case(suffix)
+            record.active.declaration.point == point
+                && record
+                    .active
+                    .declaration
+                    .suffix
+                    .eq_ignore_ascii_case(suffix)
         });
-        let first = candidates.next();
+        let Some(first) = candidates.next() else {
+            return Ok(None);
+        };
         if candidates.next().is_some() {
-            return Err(Error::Conflict(format!("multiple providers for {suffix}")));
+            return Err(Error::Conflict(format!(
+                "multiple providers for {point} {suffix}"
+            )));
         }
-        Ok(first.map(|record| (&record.active, record.generation)))
+        if !first.authorized {
+            return Err(Error::Permission(format!(
+                "plugin {} is revoked",
+                first.active.id()
+            )));
+        }
+        Ok(Some((&first.active, first.generation)))
     }
 }
 
@@ -186,18 +255,48 @@ pub enum Command<'a> {
     Update(&'a Path),
     Rollback(&'a str),
     Uninstall(&'a str),
+    Authorize(&'a str),
+    Revoke(&'a str),
 }
 
 #[derive(Clone)]
-pub struct PackageStore(PathBuf);
+pub struct PackageStore {
+    root: PathBuf,
+    host_id: Option<String>,
+}
 
 impl PackageStore {
     pub fn new(root: impl Into<PathBuf>) -> Self {
-        Self(root.into())
+        Self {
+            root: root.into(),
+            host_id: None,
+        }
+    }
+
+    pub fn for_host(
+        root: impl Into<PathBuf>,
+        host_id: impl Into<String>,
+    ) -> Result<Self, Error> {
+        let host_id = host_id.into();
+        if !valid_key(&host_id) {
+            return Err(Error::Manifest("invalid host_id".into()));
+        }
+        Ok(Self {
+            root: root.into().join("hosts").join(&host_id),
+            host_id: Some(host_id),
+        })
+    }
+
+    pub fn host_id(&self) -> Option<&str> {
+        self.host_id.as_deref()
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
     }
 
     pub fn catalog(&self) -> Result<Catalog, Error> {
-        let bytes = match read_bounded(&self.0.join("catalog.json"), MAX_CATALOG) {
+        let bytes = match read_bounded(&self.root.join("catalog.json"), MAX_CATALOG) {
             Ok(bytes) => bytes,
             Err(Error::Io(err)) if err.kind() == io::ErrorKind::NotFound => {
                 return Ok(Catalog::default());
@@ -232,7 +331,7 @@ impl PackageStore {
     /// owned and released even if a writer exits during staging or publication.
     pub fn apply(&self, expected: u64, command: Command<'_>) -> Result<Catalog, Error> {
         self.apply_with(expected, command, |package, bytes| {
-            admit_candidate(package.payload(), bytes)
+            admit_candidate_for_point(package.point(), package.payload(), bytes)
         })
     }
 
@@ -246,13 +345,13 @@ impl PackageStore {
     where
         F: FnMut(&Package, &[u8]) -> Result<(), Error>,
     {
-        fs::create_dir_all(&self.0)?;
+        fs::create_dir_all(&self.root)?;
         let lock = OpenOptions::new()
             .read(true)
             .write(true)
             .create(true)
             .truncate(false)
-            .open(self.0.join("catalog.lock"))?;
+            .open(self.root.join("catalog.lock"))?;
         lock.lock()?;
 
         let mut catalog = self.catalog()?;
@@ -266,6 +365,13 @@ impl PackageStore {
         match command {
             Command::Install(directory) | Command::Update(directory) => {
                 let (package, bytes) = open_distribution(directory)?;
+                if let (Some(store_host), Some(pkg_host)) = (&self.host_id, package.host()) {
+                    if store_host != pkg_host {
+                        return Err(Error::Compatibility(format!(
+                            "package targets host {pkg_host}, not {store_host}"
+                        )));
+                    }
+                }
                 let existing = catalog.plugins.get(package.id());
                 if matches!(command, Command::Install(_)) == existing.is_some() {
                     return Err(Error::Conflict(package.id().into()));
@@ -273,9 +379,10 @@ impl PackageStore {
                 if existing.is_none() && catalog.plugins.len() == MAX_PLUGINS {
                     return Err(Error::Budget("installed plugins"));
                 }
-                admit_candidate(package.payload(), &bytes)?;
+                admit_candidate_for_point(package.point(), package.payload(), &bytes)?;
                 admit(&package, &bytes)?;
                 let previous = existing.map(|record| record.active.clone());
+                let authorized = existing.map_or(true, |record| record.authorized);
                 atomic_write(&self.blob(package.digest()), &bytes)?;
                 catalog.plugins.insert(
                     package.id().into(),
@@ -283,6 +390,7 @@ impl PackageStore {
                         active: package,
                         previous,
                         generation,
+                        authorized,
                     },
                 );
             }
@@ -296,7 +404,7 @@ impl PackageStore {
                     .as_mut()
                     .ok_or_else(|| Error::Conflict("no prior version".into()))?;
                 let bytes = self.read_payload(previous)?;
-                admit_candidate(previous.payload(), &bytes)?;
+                admit_candidate_for_point(previous.point(), previous.payload(), &bytes)?;
                 admit(previous, &bytes)?;
                 std::mem::swap(&mut record.active, previous);
                 record.generation = generation;
@@ -309,23 +417,31 @@ impl PackageStore {
                     return Ok(catalog);
                 }
             }
+            Command::Authorize(id) | Command::Revoke(id) => {
+                let record = catalog
+                    .plugins
+                    .get_mut(id)
+                    .ok_or_else(|| Error::Conflict(id.into()))?;
+                record.authorized = matches!(command, Command::Authorize(_));
+                record.generation = generation;
+            }
         }
         catalog.revision = generation;
         let bytes = serde_json::to_vec(&catalog).map_err(|err| Error::Manifest(err.to_string()))?;
         if bytes.len() > MAX_CATALOG {
             return Err(Error::Budget("catalog bytes"));
         }
-        atomic_write(&self.0.join("catalog.json"), &bytes)?;
+        atomic_write(&self.root.join("catalog.json"), &bytes)?;
         self.collect_unreferenced(&catalog);
         Ok(catalog)
     }
 
     fn blob(&self, digest: &str) -> PathBuf {
-        self.0.join(format!("{digest}.blob"))
+        self.root.join(format!("{digest}.blob"))
     }
 
     fn collect_unreferenced(&self, catalog: &Catalog) {
-        let Ok(entries) = fs::read_dir(&self.0) else {
+        let Ok(entries) = fs::read_dir(&self.root) else {
             return;
         };
         for entry in entries.flatten() {
@@ -389,7 +505,11 @@ fn decode_declaration(bytes: &[u8]) -> Result<auto_val::Value, Error> {
     Ok(atom.to_value())
 }
 
-fn admit_candidate(payload: Payload, bytes: &[u8]) -> Result<(), Error> {
+fn admit_candidate_for_point(point: &str, payload: Payload, bytes: &[u8]) -> Result<(), Error> {
+    if point == OUTLINE_POINT {
+        OutlineProvider::prepare(payload, bytes)?.outline("# Title\n")?;
+        return Ok(());
+    }
     match payload {
         Payload::TreesitterQuery => {
             validate_query_source(bytes)?;
@@ -408,7 +528,8 @@ pub fn pack(source: &Path, payload: &Path, output: &Path) -> Result<(), Error> {
         .map_err(|err| Error::Manifest(err.to_string()))?;
     declaration.verify()?;
     let bytes = read_bounded(payload, declaration.payload.size_limit())?;
-    admit_candidate(declaration.payload, &bytes)?;
+    admit_candidate_for_point(&declaration.point, declaration.payload, &bytes)?;
+    let filename = declaration.payload.filename_for(&declaration.point);
     let package = Package {
         declaration,
         digest: digest(&bytes),
@@ -420,7 +541,7 @@ pub fn pack(source: &Path, payload: &Path, output: &Path) -> Result<(), Error> {
         ));
     };
     fs::create_dir(output)?;
-    atomic_write(&output.join(package.payload().filename()), &bytes)?;
+    atomic_write(&output.join(filename), &bytes)?;
     atomic_write(
         &output.join("plugin.atom"),
         auto_atom::Atom::obj(*atom).to_at_source().as_bytes(),
@@ -435,7 +556,7 @@ fn open_distribution(directory: &Path) -> Result<(Package, Vec<u8>), Error> {
             .map_err(|err| Error::Manifest(err.to_string()))?;
     package.verify()?;
     let bytes = read_bounded(
-        &directory.join(package.payload().filename()),
+        &directory.join(package.payload().filename_for(package.point())),
         package.payload().size_limit(),
     )?;
     verify_digest(&package, &bytes)?;

@@ -374,3 +374,127 @@ fn treesitter_query_pack_validates_metadata_depth_and_host_admission() {
         "1.0.0"
     );
 }
+
+#[test]
+fn extension_registry_outline_validation_and_host_isolation() {
+    use crate::{
+        validate_outline, ExtensionPointDescriptor, ExtensionRegistry, OutlineItem,
+        OutlineProvider, OutlineRules, MAX_OUTLINE_ITEMS, MAX_OUTLINE_TITLE_BYTES,
+        OUTLINE_POINT,
+    };
+
+    let mut reg = ExtensionRegistry::autoedit_default();
+    assert!(matches!(
+        reg.register(ExtensionPointDescriptor {
+            id: OUTLINE_POINT.into(),
+            host_id: "autoedit".into(),
+            allowed_payloads: vec![crate::Payload::Resource],
+        }),
+        Err(crate::Error::Conflict(_))
+    ));
+
+    let rules = br####"[{"prefix":"# ","level":1},{"prefix":"## ","level":2},{"prefix":"### ","level":3}]"####;
+    let parsed = OutlineRules::parse(rules).unwrap();
+    let doc = "# 总览\n正文\n## 中文节\n内容\n### 细节 β\n";
+    let items = parsed.outline(doc).unwrap();
+    assert_eq!(
+        items,
+        vec![
+            OutlineItem { title: "总览".into(), level: 1, start: 0, end: 8 },
+            OutlineItem { title: "中文节".into(), level: 2, start: 16, end: 28 },
+            OutlineItem { title: "细节 β".into(), level: 3, start: 36, end: 49 },
+        ]
+    );
+    assert!(matches!(
+        validate_outline(
+            doc,
+            &[OutlineItem { title: "bad".into(), level: 1, start: 3, end: 8 }]
+        ),
+        Err(crate::Error::Result)
+    ));
+    assert!(matches!(
+        validate_outline(
+            doc,
+            &[OutlineItem { title: "a".repeat(MAX_OUTLINE_TITLE_BYTES + 1), level: 1, start: 0, end: 8 }]
+        ),
+        Err(crate::Error::Budget("outline title"))
+    ));
+    let many: Vec<_> = (0..=MAX_OUTLINE_ITEMS)
+        .map(|i| OutlineItem { title: format!("h{i}"), level: 1, start: i, end: i + 1 })
+        .collect();
+    assert!(matches!(
+        validate_outline(&"x".repeat(MAX_OUTLINE_ITEMS + 2), &many),
+        Err(crate::Error::Budget("outline items"))
+    ));
+
+    let temp = tempfile::tempdir().unwrap();
+    let pack_outline = |name: &str, ver: &str, point: &str, host_line: &str| {
+        let decl = temp.path().join(format!("{name}.at"));
+        let payload = temp.path().join(format!("{name}.json"));
+        let out = temp.path().join(name);
+        fs::write(
+            &decl,
+            format!(
+                r#"{{
+                    schema: "ape.plugin/v1"
+                    id: "common.md-outline"
+                    version: "{ver}"
+                    point: "{point}"
+                    language: "markdown"
+                    suffix: ".md"
+                    payload: "resource"
+                    {host_line}
+                }}"#
+            ),
+        )
+        .unwrap();
+        fs::write(&payload, rules).unwrap();
+        pack(&decl, &payload, &out).unwrap();
+        out
+    };
+
+    let v1 = pack_outline("v1", "1.0.0", OUTLINE_POINT, "");
+    let v2 = pack_outline("v2", "2.0.0", OUTLINE_POINT, "");
+    let autoedit_only = pack_outline("ae_only", "1.0.0", OUTLINE_POINT, r#"host: "autoedit""#);
+
+    let bad_major_decl = temp.path().join("v9.at");
+    fs::write(
+        &bad_major_decl,
+        r#"{ schema: "ape.plugin/v1", id: "bad.v9", version: "1.0.0", point: "editor.outline/v9", language: "markdown", suffix: ".md", payload: "resource" }"#,
+    ).unwrap();
+    let bad_payload = temp.path().join("bad.json");
+    fs::write(&bad_payload, rules).unwrap();
+    assert!(matches!(
+        pack(&bad_major_decl, &bad_payload, &temp.path().join("v9")),
+        Err(crate::Error::Compatibility(_))
+    ));
+
+    let shared_root = temp.path().join("shared");
+    let host_ae = PackageStore::for_host(&shared_root, "autoedit").unwrap();
+    let host_ad = PackageStore::for_host(&shared_root, "autodown").unwrap();
+
+    assert!(matches!(
+        host_ad.apply(0, Command::Install(&autoedit_only)),
+        Err(crate::Error::Compatibility(_))
+    ));
+
+    host_ae.apply(0, Command::Install(&v1)).unwrap();
+    host_ad.apply(0, Command::Install(&v1)).unwrap();
+
+    let ae_cat = host_ae.apply(1, Command::Revoke("common.md-outline")).unwrap();
+    assert!(matches!(
+        ae_cat.select_for_point(OUTLINE_POINT, ".md"),
+        Err(crate::Error::Permission(_))
+    ));
+    let ad_cat = host_ad.catalog().unwrap();
+    let (ad_pkg, ad_gen) = ad_cat.select_for_point(OUTLINE_POINT, ".md").unwrap().unwrap();
+    assert_eq!((ad_pkg.version(), ad_gen), ("1.0.0", 1));
+    assert!(OutlineProvider::prepare(ad_pkg.payload(), &host_ad.read_payload(ad_pkg).unwrap()).is_ok());
+
+    host_ad.apply(1, Command::Update(&v2)).unwrap();
+    let ad_reopened = PackageStore::for_host(&shared_root, "autodown").unwrap().catalog().unwrap();
+    assert_eq!(ad_reopened.select_for_point(OUTLINE_POINT, ".md").unwrap().unwrap().0.version(), "2.0.0");
+    host_ae.apply(2, Command::Authorize("common.md-outline")).unwrap();
+    let ae_reopened = PackageStore::for_host(&shared_root, "autoedit").unwrap().catalog().unwrap();
+    assert_eq!(ae_reopened.select_for_point(OUTLINE_POINT, ".md").unwrap().unwrap().0.version(), "1.0.0");
+}
