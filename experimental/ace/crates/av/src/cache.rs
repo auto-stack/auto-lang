@@ -1223,6 +1223,106 @@ pub fn split_units(m: &MirModule) -> Result<Vec<MirModule>, String> {
                 break;
             }
         }
+        // Design 69 r2 (PLAN-1190 T-06): allow checked recursive record
+        // closures (e.g. `TreeNode { children: List<TreeNode> }`) whose cycles
+        // cannot finish bottom-up topological ordering. Pre-allocate unit type
+        // slots for the remaining cyclic types if at least one record breaks
+        // the cycle, then patch their remapped definitions in place.
+        let mut pending: Vec<u32> = Vec::new();
+        for &t in &needed {
+            if ty_map[t as usize] == u32::MAX && !pending.contains(&t) {
+                pending.push(t);
+            }
+        }
+        if !pending.is_empty() {
+            let has_record = pending
+                .iter()
+                .any(|&t| matches!(m.types[t as usize], MirType::Record(_) | MirType::RecordView(_)));
+            if has_record {
+                // First pull in any transitive child types not yet in `needed`.
+                let mut closure = pending;
+                let mut cursor = 0;
+                while cursor < closure.len() {
+                    let t = closure[cursor];
+                    cursor += 1;
+                    let mut push_child = |c: u32| {
+                        if ty_map[c as usize] == u32::MAX && !closure.contains(&c) {
+                            closure.push(c);
+                        }
+                    };
+                    match &m.types[t as usize] {
+                        MirType::Fn(s) => {
+                            for &p in &s.params {
+                                push_child(p);
+                            }
+                            push_child(s.result);
+                        }
+                        MirType::Record(r) | MirType::RecordView(r) => {
+                            for fd in &r.fields {
+                                push_child(fd.ty);
+                            }
+                        }
+                        MirType::Object { elem } => push_child(*elem),
+                        MirType::List(l) | MirType::Place(l) => push_child(l.elem),
+                        MirType::Variant(v) => {
+                            for arm in &v.arms {
+                                if let Some(pt) = arm.payload {
+                                    push_child(pt);
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                for &t in &closure {
+                    let idx = unit.types.len() as u32;
+                    unit.types.push(MirType::Unit);
+                    ty_map[t as usize] = idx;
+                }
+                for &t in &closure {
+                    let remapped = match &m.types[t as usize] {
+                        MirType::Fn(s) => MirType::Fn(FnSig {
+                            params: s.params.iter().map(|&p| ty_map[p as usize]).collect(),
+                            result: ty_map[s.result as usize],
+                        }),
+                        MirType::Record(r) => {
+                            let mut nr = r.clone();
+                            for fd in nr.fields.iter_mut() {
+                                fd.ty = ty_map[fd.ty as usize];
+                            }
+                            MirType::Record(nr)
+                        }
+                        MirType::RecordView(r) => {
+                            let mut nr = r.clone();
+                            for fd in nr.fields.iter_mut() {
+                                fd.ty = ty_map[fd.ty as usize];
+                            }
+                            MirType::RecordView(nr)
+                        }
+                        MirType::Object { elem } => MirType::Object {
+                            elem: ty_map[*elem as usize],
+                        },
+                        MirType::List(l) => MirType::List(ListTypeRef {
+                            elem: ty_map[l.elem as usize],
+                        }),
+                        MirType::Place(l) => MirType::Place(ListTypeRef {
+                            elem: ty_map[l.elem as usize],
+                        }),
+                        MirType::Variant(v) => {
+                            let mut nv = v.clone();
+                            for arm in nv.arms.iter_mut() {
+                                if let Some(pt) = arm.payload {
+                                    arm.payload = Some(ty_map[pt as usize]);
+                                }
+                            }
+                            MirType::Variant(nv)
+                        }
+                        other => other.clone(),
+                    };
+                    unit.types[ty_map[t as usize] as usize] = remapped;
+                }
+            }
+        }
         if needed.iter().any(|t| ty_map[*t as usize] == u32::MAX) {
             return Err(format!("unit `{}`: unresolved type closure", f.name));
         }

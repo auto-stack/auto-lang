@@ -476,8 +476,40 @@ pub fn portable_bindings_of(
         memo: &mut HashMap<u32, Option<(Rc<DynType>, u64)>>,
         budget: &mut u64,
     ) -> Option<(Rc<DynType>, u64)> {
-        if depth > MAX_DYN_DEPTH || path.contains(&idx) {
+        if depth > MAX_DYN_DEPTH {
             return None;
+        }
+        if let Some(pos) = path.iter().position(|&t| t == idx) {
+            let allow_list_step = matches!(mir.types.get(idx as usize), Some(MirType::List(l))
+                if matches!(mir.types.get(l.elem as usize), Some(MirType::Record(_)))
+                    && path.contains(&l.elem)
+                    && !matches!(
+                        path.last().and_then(|&p| mir.types.get(p as usize)),
+                        Some(MirType::List(_))
+                    ));
+            if !allow_list_step {
+                let Some(MirType::Record(r)) = mir.types.get(idx as usize) else {
+                    return None;
+                };
+                let cycle = &path[pos..];
+                if cycle
+                    .iter()
+                    .any(|&t| matches!(mir.types.get(t as usize), Some(MirType::Variant(_))))
+                    || cycle.windows(2).any(|w| {
+                        matches!(mir.types.get(w[0] as usize), Some(MirType::List(_)))
+                            && matches!(mir.types.get(w[1] as usize), Some(MirType::List(_)))
+                    })
+                {
+                    return None;
+                }
+                return Some((
+                    Rc::new(DynType::Handle {
+                        owner: r.owner_module.clone(),
+                        name: r.name.clone(),
+                    }),
+                    1,
+                ));
+            }
         }
         if let Some(cached) = memo.get(&idx) {
             return cached.clone();

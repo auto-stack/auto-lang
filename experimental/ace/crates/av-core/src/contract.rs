@@ -1118,6 +1118,9 @@ fn dyn_type_bytes(ty: &crate::dynamic::DynType, visited: &mut u64) -> usize {
                 }
             }
             DynType::List(elem) => stack.push(elem),
+            DynType::Handle { owner, name } => {
+                total = total.saturating_add(owner.len()).saturating_add(name.len());
+            }
             _ => {}
         }
     }

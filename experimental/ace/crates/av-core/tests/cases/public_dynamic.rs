@@ -783,6 +783,7 @@ mod tests {
                 DynType::External { .. } => "external",
                 DynType::Callable => "callable",
                 DynType::Dyn => "Dyn",
+                DynType::Handle { .. } => "handle",
             }
         }
         assert_eq!(kind(&DynType::Str), "scalar");
@@ -952,6 +953,13 @@ mod tests {
                 DynType::Nil => out.push(11),
                 DynType::Object => out.push(12),
                 DynType::Callable => out.push(13),
+                DynType::Handle { owner, name } => {
+                    out.push(14);
+                    out.extend_from_slice(&(owner.len() as u16).to_le_bytes());
+                    out.extend_from_slice(owner.as_bytes());
+                    out.extend_from_slice(&(name.len() as u16).to_le_bytes());
+                    out.extend_from_slice(name.as_bytes());
+                }
                 DynType::External { .. } => panic!("external never writes a descriptor"),
                 DynType::Dyn => panic!("boxed elements are outside the portable wire"),
             }
@@ -2117,5 +2125,481 @@ mod tests {
             .unwrap()
             .join()
             .unwrap();
+    }
+
+    // ------------------------------------------------------------------
+    // PLAN-1190 Design 69 r2 — DynType::Handle (U-1 / U-2 / Q-69-03)
+    // ------------------------------------------------------------------
+
+    fn treenode_ty(owner: &str) -> DynType {
+        DynType::record(
+            owner,
+            "TreeNode",
+            vec![
+                ("id", DynType::Str),
+                ("children", DynType::list(DynType::handle(owner, "TreeNode"))),
+            ],
+        )
+    }
+
+    fn treenode_val(id: &str, children: Vec<Value>) -> Value {
+        record(10, vec![strv(id), listv(children)])
+    }
+
+    #[test]
+    fn design69_r2_nine_level_and_wide_tree_pack_take_freeze_roundtrip() {
+        let ty = treenode_ty("tree_util");
+        // 9-level chain plus a wide 64-child sibling branch.
+        let mut chain = treenode_val("leaf-9", vec![]);
+        for depth in (1..=8).rev() {
+            chain = treenode_val(&format!("level-{depth}"), vec![chain]);
+        }
+        let wide_children: Vec<Value> = (0..64)
+            .map(|i| treenode_val(&format!("w-{i}"), vec![]))
+            .collect();
+        let wide = treenode_val("wide", wide_children);
+        let root = treenode_val("root", vec![chain, wide]);
+
+        let dv = DynValue::pack(root.clone(), ty.clone()).expect("9-level + wide pack");
+
+        // Portable freeze / unfreeze round-trip (TY_HANDLE = 14).
+        let bytes = freeze(&dv, &TraversalOptions::default()).expect("freeze recursive tree");
+        let taken = dv.take_as(&ty).expect("take_as recursive TreeNode");
+        assert_eq!(taken, root);
+        let bindings = vec![RecordBinding {
+            owner: "tree_util",
+            name: "TreeNode",
+            ty_index: 10,
+            fields: vec![
+                ("id", Rc::new(DynType::Str)),
+                (
+                    "children",
+                    Rc::new(DynType::list(DynType::handle("tree_util", "TreeNode"))),
+                ),
+            ],
+        }];
+        let back = unfreeze(&bytes, &ctx(&bindings, &[]), &TraversalOptions::default())
+            .expect("unfreeze recursive tree");
+        assert_eq!(back.ty(), &ty);
+        assert_eq!(back.as_value(), &root);
+    }
+
+    #[test]
+    fn design69_r2_u1_exact_256_and_overlimit_257_nodes_and_back_edges() {
+        // Exact 256 type nodes in a recursive closure: 1 Record + 255 I32 + 1 List?
+        // Wait: Handle is counted separately as a back-edge (not a type node), so
+        // 1 Record + 254 I32 + 1 List<Handle> (List = 1 node, Handle = 1 back-edge) = 256 nodes!
+        let mut exact_fields: Vec<(&str, DynType)> = (0..254)
+            .map(|i| (leak_name(i), DynType::I32))
+            .collect();
+        exact_fields.push((
+            "kids",
+            DynType::list(DynType::handle("demo", "ExactNodes")),
+        ));
+        let exact_nodes = DynType::record("demo", "ExactNodes", exact_fields);
+        let mut ok_fields: Vec<Value> = (0..254).map(|i| Value::I32(i as i32)).collect();
+        ok_fields.push(listv(vec![]));
+        assert!(
+            DynValue::pack(record(1, ok_fields), exact_nodes).is_ok(),
+            "exact 256 type nodes in recursive closure must pass"
+        );
+
+        // Over-limit 257 type nodes: 1 Record + 255 I32 + 1 List<Handle> = 257 nodes -> REJECT.
+        let mut over_fields: Vec<(&str, DynType)> = (0..255)
+            .map(|i| (leak_name(i), DynType::I32))
+            .collect();
+        over_fields.push((
+            "kids",
+            DynType::list(DynType::handle("demo", "OverNodes")),
+        ));
+        let over_nodes = DynType::record("demo", "OverNodes", over_fields);
+        let mut over_vals: Vec<Value> = (0..255).map(|i| Value::I32(i as i32)).collect();
+        over_vals.push(listv(vec![]));
+        assert_eq!(
+            DynValue::pack(record(1, over_vals), over_nodes).unwrap_err(),
+            DynPackError::Budget {
+                code: "av.resource.dyn-nodes"
+            }
+        );
+
+        // Exact 256 back-edges: 1 Record + 256 direct Handle fields (1 type node, 256 back-edges) -> PASS.
+        let exact_edges = DynType::record(
+            "demo",
+            "ExactEdges",
+            (0..256)
+                .map(|i| (leak_name(i), DynType::handle("demo", "ExactEdges")))
+                .collect(),
+        );
+        let mut audit_mod = ace_av_core::mir::MirModule::new_dynamic(
+            ace_av_core::mir::OwnerScope {
+                schema: "demo".into(),
+                module: "demo".into(),
+            },
+        );
+        audit_mod.types.push(ace_av_core::mir::MirType::Record(
+            ace_av_core::mir::RecordTypeRef {
+                owner_module: "demo".into(),
+                name: "ExactEdges".into(),
+                fields: vec![ace_av_core::mir::MirFieldDef {
+                    name: "self_".into(),
+                    ty: 0,
+                }],
+            },
+        ));
+        assert!(exact_edges.audit_handles(&audit_mod).is_ok());
+        // With 127 List<Handle> (1 + 127 = 128 nodes, 127 back-edges) + 129 direct Handle?
+        // Actually `List<Handle>` lets us construct an empty-list runtime value easily:
+        // 1 Record + 255 List<Handle> = 256 nodes + 255 back-edges -> PASS!
+        let max_list_edges = DynType::record(
+            "demo",
+            "MaxListEdges",
+            (0..255)
+                .map(|i| {
+                    (
+                        leak_name(i),
+                        DynType::list(DynType::handle("demo", "MaxListEdges")),
+                    )
+                })
+                .collect(),
+        );
+        let max_list_val = record(2, (0..255).map(|_| listv(vec![])).collect());
+        assert!(
+            DynValue::pack(max_list_val, max_list_edges).is_ok(),
+            "256 nodes + 255 back-edges must pass"
+        );
+
+        // Over-limit 257 back-edges: 1 Record + 257 direct Handle fields (1 node, 257 back-edges) -> REJECT.
+        let over_edges = DynType::record(
+            "demo",
+            "OverEdges",
+            (0..257)
+                .map(|i| (leak_name(i), DynType::handle("demo", "OverEdges")))
+                .collect(),
+        );
+        assert_eq!(
+            DynValue::pack(record(3, vec![]), over_edges).unwrap_err(),
+            DynPackError::Budget {
+                code: "av.resource.dyn-nodes"
+            }
+        );
+    }
+
+    #[test]
+    fn design69_r2_u2_handle_placement_nominal_identity_and_audit() {
+        // U-2: top-level Handle rejected.
+        assert_eq!(
+            DynValue::pack(Value::I32(1), DynType::handle("demo", "A")).unwrap_err(),
+            DynPackError::InvalidType {
+                reason: "top-level-handle"
+            }
+        );
+
+        // U-2: List<List<Handle>> rejected by name.
+        let nested_list = DynType::record(
+            "demo",
+            "Nested",
+            vec![(
+                "x",
+                DynType::list(DynType::list(DynType::handle("demo", "Nested"))),
+            )],
+        );
+        assert_eq!(
+            DynValue::pack(record(1, vec![listv(vec![])]), nested_list).unwrap_err(),
+            DynPackError::InvalidType {
+                reason: "non-record-cycle"
+            }
+        );
+
+        // U-2: Variant recursive payload rejected by name.
+        let var_rec = DynType::record(
+            "demo",
+            "VarRec",
+            vec![(
+                "v",
+                DynType::variant(
+                    "demo",
+                    "V",
+                    vec![
+                        ("none", None),
+                        ("some", Some(DynType::handle("demo", "VarRec"))),
+                    ],
+                ),
+            )],
+        );
+        assert_eq!(
+            DynValue::pack(record(1, vec![variant(2, 0, None)]), var_rec).unwrap_err(),
+            DynPackError::InvalidType {
+                reason: "handle-in-variant"
+            }
+        );
+
+        // U-2: Nominal identity `(owner, name)` mismatch between different owners.
+        let ty_a = treenode_ty("pkg_a");
+        let ty_b = treenode_ty("pkg_b");
+        assert_ne!(ty_a, ty_b);
+        let dv = DynValue::pack(treenode_val("root", vec![]), ty_a).unwrap();
+        assert!(dv.take_as(&ty_b).is_err());
+
+        // Q-69-03: load-time audit rejects unresolved handle target.
+        let mut audit_mod = ace_av_core::mir::MirModule::new_dynamic(
+            ace_av_core::mir::OwnerScope {
+                schema: "demo".into(),
+                module: "demo".into(),
+            },
+        );
+        audit_mod.types.push(ace_av_core::mir::MirType::I32);
+        audit_mod.types.push(ace_av_core::mir::MirType::Record(
+            ace_av_core::mir::RecordTypeRef {
+                owner_module: "demo".into(),
+                name: "Sib".into(),
+                fields: vec![ace_av_core::mir::MirFieldDef {
+                    name: "n".into(),
+                    ty: 0,
+                }],
+            },
+        ));
+        let unresolved = DynType::record(
+            "demo",
+            "Outer",
+            vec![("bad", DynType::list(DynType::handle("demo", "Missing")))],
+        );
+        assert_eq!(
+            unresolved.audit_handles(&audit_mod).unwrap_err().0,
+            "dyn.handle.unresolved"
+        );
+        assert_eq!(
+            DynValue::pack(record(1, vec![listv(vec![])]), unresolved).unwrap_err(),
+            DynPackError::InvalidType {
+                reason: "unresolved-handle"
+            }
+        );
+
+        // Q-69-03: load-time audit rejects handle pointing to a non-recursive record.
+        let non_recursive = DynType::record(
+            "demo",
+            "Root",
+            vec![
+                (
+                    "sib",
+                    DynType::record("demo", "Sib", vec![("n", DynType::I32)]),
+                ),
+                ("ref_", DynType::list(DynType::handle("demo", "Sib"))),
+            ],
+        );
+        assert_eq!(
+            non_recursive.audit_handles(&audit_mod).unwrap_err().0,
+            "dyn.handle.not-recursive"
+        );
+
+        // U-2: runtime cyclic value rejected (a List containing itself).
+        let cyclic_list = ListHandle::detached(vec![]);
+        let node = Value::Record(Rc::new(RecordValue {
+            ty: 10,
+            fields: vec![strv("loop"), Value::List(cyclic_list.clone())],
+        }));
+        cyclic_list.rc.borrow_mut().elems.push(node.clone());
+        let err = DynValue::pack(node, treenode_ty("tree_util")).unwrap_err();
+        // Break the cycle so Rc drops cleanly without leaking memory.
+        cyclic_list.rc.borrow_mut().elems.clear();
+        assert_eq!(
+            err,
+            DynPackError::InvalidType {
+                reason: "cyclic-value",
+            }
+        );
+    }
+
+    #[test]
+    fn design69_r2_mir_verify_rejects_nested_list_and_variant_recursion() {
+        use ace_av_core::mir::{
+            FnSig, ListTypeRef, MirBlock, MirFieldDef, MirFunction, MirInstr, MirModule, MirSlot,
+            MirType, OwnerScope, RecordTypeRef, SlotKind, Terminator, VariantArm, VariantTypeRef,
+        };
+        use ace_av_core::mir_verify::verify_mir;
+
+        let owner = OwnerScope {
+            schema: "auto.mir.av-dynamic/1".into(),
+            module: "demo".into(),
+        };
+        let make_mod = |mut types: Vec<MirType>, dyn_ty: u32| -> MirModule {
+            let mut m = MirModule::new_dynamic(owner.clone());
+            m.capabilities.push("av.aggregates/1".into());
+            let i32_ty = types.len() as u32;
+            types.push(MirType::I32);
+            let main_sig = types.len() as u32;
+            types.push(MirType::Fn(FnSig {
+                params: vec![],
+                result: i32_ty,
+            }));
+            let f_sig = types.len() as u32;
+            types.push(MirType::Fn(FnSig {
+                params: vec![0],
+                result: dyn_ty,
+            }));
+            m.types = types;
+            m.consts.push(ace_av_core::mir::MirConst::I32(0));
+            m.funcs.push(MirFunction {
+                name: "main".into(),
+                sig: main_sig,
+                entry: 0,
+                slots: vec![MirSlot {
+                    ty: i32_ty,
+                    kind: SlotKind::Local,
+                    name: Some("z".into()),
+                }],
+                blocks: vec![MirBlock {
+                    instrs: vec![MirInstr::Const { dst: 0, value: 0 }],
+                    term: Terminator::Return { value: 0 },
+                }],
+                spans: vec![],
+                owner: owner.clone(),
+                env: None,
+                source_snapshot: 0,
+            });
+            m.funcs.push(MirFunction {
+                name: "f".into(),
+                sig: f_sig,
+                entry: 0,
+                slots: vec![
+                    MirSlot {
+                        ty: 0,
+                        kind: SlotKind::Param,
+                        name: Some("p".into()),
+                    },
+                    MirSlot {
+                        ty: dyn_ty,
+                        kind: SlotKind::Local,
+                        name: Some("r".into()),
+                    },
+                ],
+                blocks: vec![MirBlock {
+                    instrs: vec![MirInstr::DynPack { dst: 1, src: 0 }],
+                    term: Terminator::Return { value: 1 },
+                }],
+                spans: vec![],
+                owner: owner.clone(),
+                env: None,
+                source_snapshot: 0,
+            });
+            m
+        };
+
+        // 1. `type A { x List<List<A>> }` -> recursive edge through a non-record type.
+        let m1 = make_mod(
+            vec![
+                MirType::Record(RecordTypeRef {
+                    owner_module: "demo".into(),
+                    name: "A".into(),
+                    fields: vec![MirFieldDef {
+                        name: "x".into(),
+                        ty: 2,
+                    }],
+                }),
+                MirType::List(ListTypeRef { elem: 0 }),
+                MirType::List(ListTypeRef { elem: 1 }),
+                MirType::Dyn,
+            ],
+            3,
+        );
+        let err1 = format!("{:?}", verify_mir(&m1).unwrap_err());
+        assert!(
+            err1.contains("recursive edge through a non-record type"),
+            "unexpected error for List<List<A>>: {err1}"
+        );
+
+        // 2. Variant recursive payload (`Some(List<R>)`) -> recursive edge through variant payload.
+        let m2 = make_mod(
+            vec![
+                MirType::Record(RecordTypeRef {
+                    owner_module: "demo".into(),
+                    name: "R".into(),
+                    fields: vec![MirFieldDef {
+                        name: "v".into(),
+                        ty: 2,
+                    }],
+                }),
+                MirType::List(ListTypeRef { elem: 0 }),
+                MirType::Variant(VariantTypeRef {
+                    owner_module: "demo".into(),
+                    name: "V".into(),
+                    arms: vec![
+                        VariantArm {
+                            name: "None".into(),
+                            payload: None,
+                        },
+                        VariantArm {
+                            name: "Some".into(),
+                            payload: Some(1),
+                        },
+                    ],
+                }),
+                MirType::Dyn,
+            ],
+            3,
+        );
+        let err2 = format!("{:?}", verify_mir(&m2).unwrap_err());
+        assert!(
+            err2.contains("recursive edge through variant payload"),
+            "unexpected error for variant recursive payload: {err2}"
+        );
+
+        // 3. Exact 256 type nodes in a recursive closure passes `verify_mir`,
+        //    257 type nodes rejected with `recursion budget`.
+        //    (1 Record + 254 I32 + 1 List<Record> = 256 nodes, 1 back-edge.)
+        let mut ok_fields: Vec<MirFieldDef> = (0..254)
+            .map(|i| MirFieldDef {
+                name: format!("f{i}"),
+                ty: 2,
+            })
+            .collect();
+        ok_fields.push(MirFieldDef {
+            name: "kids".into(),
+            ty: 1,
+        });
+        let m_ok = make_mod(
+            vec![
+                MirType::Record(RecordTypeRef {
+                    owner_module: "demo".into(),
+                    name: "N256".into(),
+                    fields: ok_fields,
+                }),
+                MirType::List(ListTypeRef { elem: 0 }),
+                MirType::I32,
+                MirType::Dyn,
+            ],
+            3,
+        );
+        assert!(
+            verify_mir(&m_ok).is_ok(),
+            "exact 256 type nodes must pass verify_mir"
+        );
+        let mut over_fields: Vec<MirFieldDef> = (0..255)
+            .map(|i| MirFieldDef {
+                name: format!("f{i}"),
+                ty: 2,
+            })
+            .collect();
+        over_fields.push(MirFieldDef {
+            name: "kids".into(),
+            ty: 1,
+        });
+        let m_over = make_mod(
+            vec![
+                MirType::Record(RecordTypeRef {
+                    owner_module: "demo".into(),
+                    name: "N257".into(),
+                    fields: over_fields,
+                }),
+                MirType::List(ListTypeRef { elem: 0 }),
+                MirType::I32,
+                MirType::Dyn,
+            ],
+            3,
+        );
+        let err_over = format!("{:?}", verify_mir(&m_over).unwrap_err());
+        assert!(
+            err_over.contains("recursion budget"),
+            "257 type nodes must fail recursion budget, got: {err_over}"
+        );
     }
 }

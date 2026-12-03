@@ -230,11 +230,32 @@ fn queue_capacity(module: &MirModule) -> u32 {
         let mut sites = 0u32;
         for block in &func.blocks {
             for instr in &block.instrs {
-                if matches!(
-                    instr,
-                    MirInstr::GlobalSet { .. } | MirInstr::GlobalTake { .. }
-                ) {
-                    sites += 1;
+                match instr {
+                    MirInstr::GlobalSet { .. } | MirInstr::GlobalTake { .. } => {
+                        sites = sites.saturating_add(1);
+                    }
+                    MirInstr::Const { .. }
+                    | MirInstr::StrConcat { .. }
+                    | MirInstr::TextDisplay { .. }
+                    | MirInstr::StrToOwned { .. } => {
+                        sites = sites.saturating_add(2);
+                    }
+                    MirInstr::Clone { src, .. } => {
+                        if let Some(slot) = func.slots.get(*src as usize) {
+                            sites = sites.saturating_add(text_leaves(slot.ty).max(1));
+                        }
+                    }
+                    MirInstr::ListPush { value, .. } | MirInstr::ListSet { value, .. } => {
+                        if let Some(slot) = func.slots.get(*value as usize) {
+                            sites = sites.saturating_add(text_leaves(slot.ty).saturating_mul(2).max(2));
+                        }
+                    }
+                    MirInstr::Drop { slot } => {
+                        if let Some(s) = func.slots.get(*slot as usize) {
+                            sites = sites.saturating_add(text_leaves(s.ty));
+                        }
+                    }
+                    _ => {}
                 }
             }
         }
@@ -282,6 +303,14 @@ fn record_str_offsets(module: &MirModule, ty: u32) -> Result<Vec<u32>, MnError> 
 /// read-back protocol (Design 66 §3/§4): scalar, owned `str`, or a record whose
 /// leaves are those. Anything else is a named rejection.
 fn list_element_meta(module: &MirModule, elem: u32) -> Result<ListElement, MnError> {
+    list_element_meta_in(module, elem, &mut Vec::new())
+}
+
+fn list_element_meta_in(
+    module: &MirModule,
+    elem: u32,
+    path: &mut Vec<u32>,
+) -> Result<ListElement, MnError> {
     let meta = |kind, type_name, width, record_size, str_offsets| ListElement {
         kind,
         type_name,
@@ -290,9 +319,22 @@ fn list_element_meta(module: &MirModule, elem: u32) -> Result<ListElement, MnErr
         str_offsets,
         fields: Vec::new(),
     };
+    if path.contains(&elem) {
+        if matches!(module.types.get(elem as usize), Some(MirType::Record(_))) {
+            // Design 69 r2 (PLAN-1190 T-06): recursive `List<Record>` element
+            // (e.g. `TreeNode.children: List<TreeNode>`). Serialized through
+            // `mn_json_stringify` using `json_type_table`, so no further
+            // static layout expansion is needed here.
+            return Ok(meta(ListElemKind::Record, "record", 1, 1, Vec::new()));
+        }
+        return Err(MnError::Unsupported(
+            "acmod.state.unsupported-element",
+            "recursive list element without a record wrapper has no host value form".into(),
+        ));
+    }
     match module.types.get(elem as usize) {
         Some(
-            MirType::I32 | MirType::Bool | MirType::Char | MirType::I8 | MirType::U8 | MirType::U32,
+            MirType::I32 | MirType::Char | MirType::I8 | MirType::U8 | MirType::U32,
         ) => Ok(meta(ListElemKind::Scalar, "int", 4, 0, Vec::new())),
         Some(MirType::I64) => Ok(meta(ListElemKind::Scalar, "i64", 8, 0, Vec::new())),
         Some(MirType::U64) => Ok(meta(ListElemKind::Scalar, "u64", 8, 0, Vec::new())),
@@ -305,6 +347,7 @@ fn list_element_meta(module: &MirModule, elem: u32) -> Result<ListElement, MnErr
         Some(MirType::Dyn) => Ok(meta(ListElemKind::Dyn, "dyn", 16, 0, Vec::new())),
         Some(MirType::Object { .. }) => Ok(meta(ListElemKind::Object, "object", 16, 0, Vec::new())),
         Some(MirType::Record(r)) => {
+            path.push(elem);
             let mut cache = std::collections::BTreeMap::new();
             let l = crate::layout::record_layout(module, elem, r, &mut cache)?;
             let offs = record_str_offsets(module, elem)?;
@@ -318,7 +361,10 @@ fn list_element_meta(module: &MirModule, elem: u32) -> Result<ListElement, MnErr
             for (index, field) in r.fields.iter().enumerate() {
                 let (kind, width, type_name) = match module.types.get(field.ty as usize) {
                     Some(MirType::List(nested)) => {
-                        list_element_meta(module, nested.elem)?;
+                        if let Err(err) = list_element_meta_in(module, nested.elem, path) {
+                            path.pop();
+                            return Err(err);
+                        }
                         (ListElemKind::List, 0, "list")
                     }
                     Some(MirType::F32) => (ListElemKind::Scalar, 4, "float"),
@@ -331,6 +377,7 @@ fn list_element_meta(module: &MirModule, elem: u32) -> Result<ListElement, MnErr
                     ) => (ListElemKind::Scalar, 4, "int"),
                     Some(MirType::Str | MirType::StrView) => (ListElemKind::Str, 0, "str"),
                     other => {
+                        path.pop();
                         return Err(MnError::Unsupported(
                             "acmod.state.unsupported-element",
                             format!(
@@ -349,6 +396,7 @@ fn list_element_meta(module: &MirModule, elem: u32) -> Result<ListElement, MnErr
                     offset: l.field_off[index] as u32,
                 });
             }
+            path.pop();
             let mut element = meta(
                 ListElemKind::Record,
                 "record",

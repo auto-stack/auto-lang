@@ -117,6 +117,16 @@ fn serialize_value(
     out: &mut Vec<u8>,
     depth: usize,
 ) -> Result<(), HostError> {
+    serialize_value_with_root(v, ty, ty, out, depth)
+}
+
+fn serialize_value_with_root(
+    v: &Value,
+    ty: Option<&DynType>,
+    root_ty: Option<&DynType>,
+    out: &mut Vec<u8>,
+    depth: usize,
+) -> Result<(), HostError> {
     if depth > MAX_DEPTH {
         return Err(HostError::Resource);
     }
@@ -146,12 +156,18 @@ fn serialize_value(
                 if i > 0 {
                     out.push(b',');
                 }
-                serialize_value(e, element_type, out, depth + 1)?;
+                serialize_value_with_root(e, element_type, root_ty, out, depth + 1)?;
             }
             out.push(b']');
         }
         Value::Record(record) => {
-            let Some(DynType::Record { fields, .. }) = ty else {
+            let resolved_ty = match ty {
+                Some(DynType::Handle { owner, name }) => {
+                    root_ty.and_then(|root| root.find_record(owner, name))
+                }
+                other => other,
+            };
+            let Some(DynType::Record { fields, .. }) = resolved_ty else {
                 return Err(HostError::Io("json.stringify: missing checked record fields".into()));
             };
             if fields.len() != record.fields.len() {
@@ -164,7 +180,7 @@ fn serialize_value(
                 }
                 serialize_text(&field.name, out)?;
                 out.push(b':');
-                serialize_value(value, Some(&field.ty), out, depth + 1)?;
+                serialize_value_with_root(value, Some(&field.ty), root_ty, out, depth + 1)?;
             }
             out.push(b'}');
         }
@@ -182,11 +198,13 @@ fn serialize_value(
                 };
                 serialize_text(&key_text, out)?;
                 out.push(b':');
-                serialize_value(val, None, out, depth + 1)?;
+                serialize_value_with_root(val, None, None, out, depth + 1)?;
             }
             out.push(b'}');
         }
-        Value::Dyn(d) => serialize_value(d.as_value(), Some(d.ty()), out, depth + 1)?,
+        Value::Dyn(d) => {
+            serialize_value_with_root(d.as_value(), Some(d.ty()), Some(d.ty()), out, depth + 1)?
+        }
         other => {
             return Err(HostError::Io(format!(
                 "json.stringify: cannot serialize {}",

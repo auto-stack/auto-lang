@@ -96,6 +96,8 @@ const TY_VARIANT: u8 = 10;
 const TY_NIL: u8 = 11;
 const TY_OBJECT: u8 = 12;
 const TY_CALLABLE: u8 = 13;
+// Design 69 r2 (PLAN-1190 T-06): recursive record handle descriptor.
+const TY_HANDLE: u8 = 14;
 
 // ---------------------------------------------------------------------------
 // Errors (§7 分态: unsupported / invalid / admission / budget / cancelled)
@@ -323,7 +325,14 @@ pub fn freeze(v: &DynValue, opts: &TraversalOptions) -> Result<Vec<u8>, Portable
                 payload = Some((node.len(), h.bytes()));
             }
             Value::Record(rec) => {
-                let fields = match ty {
+                let resolved = match ty {
+                    DynType::Handle { owner, name } => v
+                        .ty()
+                        .find_record(owner, name)
+                        .ok_or(PortableError::Invalid { reason: "type" })?,
+                    _ => ty,
+                };
+                let fields = match resolved {
                     DynType::Record { fields, .. } => fields,
                     _ => return Err(PortableError::Invalid { reason: "type" }),
                 };
@@ -564,6 +573,11 @@ fn write_tydesc(
             })
         }
         DynType::Callable => out.push(TY_CALLABLE),
+        DynType::Handle { owner, name } => {
+            out.push(TY_HANDLE);
+            push_name(out, owner, t)?;
+            push_name(out, name, t)?;
+        }
         // A live external never reaches the wire (the value match rejects
         // it first); this arm keeps the writer total and explicit.
         DynType::External { .. } => {
@@ -816,11 +830,17 @@ pub fn unfreeze(
                 ))
             }
             TAG_RECORD => {
-                let (owner, name) = match node_ty {
+                let record_ty = match node_ty {
+                    DynType::Handle { owner, name } => root_ty
+                        .find_record(owner, name)
+                        .ok_or(PortableError::Invalid { reason: "type" })?,
+                    _ => node_ty,
+                };
+                let (owner, name) = match record_ty {
                     DynType::Record { owner, name, .. } => (owner.as_str(), name.as_str()),
                     _ => return Err(PortableError::Invalid { reason: "type" }),
                 };
-                let nfields = match node_ty {
+                let nfields = match record_ty {
                     DynType::Record { fields, .. } => fields.len(),
                     _ => unreachable!(),
                 };
@@ -830,7 +850,7 @@ pub fn unfreeze(
                         code: "portable.unknown-type",
                     })?;
                 let names_ok = binding.fields.len() == nfields && {
-                    let fields = match node_ty {
+                    let fields = match record_ty {
                         DynType::Record { fields, .. } => fields,
                         _ => unreachable!(),
                     };
@@ -848,7 +868,7 @@ pub fn unfreeze(
                 t.charge_bytes(byte_cost_cell() + byte_cost_record_extra())?;
                 if nfields > 0 {
                     stack.push(Frame {
-                        ty: node_ty,
+                        ty: record_ty,
                         want: nfields,
                         ty_index: binding.ty_index,
                         disc: None,
@@ -1147,6 +1167,11 @@ fn read_tydesc(
         TY_NIL => DynType::Nil,
         TY_OBJECT => DynType::Object,
         TY_CALLABLE => DynType::Callable,
+        TY_HANDLE => {
+            let owner = r.str16(t, false)?;
+            let name = r.str16(t, false)?;
+            DynType::Handle { owner, name }
+        }
         _ => return Err(PortableError::Invalid { reason: "tydesc" }),
     })
 }
@@ -1192,6 +1217,16 @@ fn admit_tydesc(
                 }
             }
             DynType::List(elem) => walk.push(elem),
+            DynType::Handle { owner, name } => {
+                if ty.find_record(owner, name).is_none() {
+                    return Err(PortableError::Invalid { reason: "tydesc" });
+                }
+                if ctx.record(owner, name, t)?.is_none() {
+                    return Err(PortableError::Admission {
+                        code: "portable.unknown-type",
+                    });
+                }
+            }
             _ => {}
         }
     }
@@ -1323,6 +1358,20 @@ fn ty_ident(wire: &DynType, current: &DynType, t: &mut Traversal) -> Result<bool
                         (None, None) => {}
                         _ => return Ok(false),
                     }
+                }
+            }
+            (
+                DynType::Handle {
+                    owner: ao,
+                    name: an,
+                },
+                DynType::Handle {
+                    owner: bo,
+                    name: bn,
+                },
+            ) => {
+                if ao != bo || an != bn {
+                    return Ok(false);
                 }
             }
             (DynType::Bool, DynType::Bool)

@@ -2844,6 +2844,20 @@ fn dyn_type_equal(
                     }
                 }
             }
+            (
+                DynType::Handle {
+                    owner: ao,
+                    name: an,
+                },
+                DynType::Handle {
+                    owner: bo,
+                    name: bn,
+                },
+            ) => {
+                if ao != bo || an != bn {
+                    return Ok(false);
+                }
+            }
             (DynType::Bool, DynType::Bool)
             | (DynType::I32, DynType::I32)
             | (DynType::I64, DynType::I64)
@@ -2873,10 +2887,14 @@ fn resolve_dyn_type<V: ModuleView>(
     cancel: &CancelFlag,
     started: Instant,
 ) -> DynTypeResolve {
-    use crate::dynamic::{DynArm, DynField, DynType, MAX_DYN_NODES};
+    use crate::dynamic::{
+        DynArm, DynField, DynType, MAX_DYN_NODES, MAX_RECURSIVE_BACK_EDGES,
+        MAX_RECURSIVE_TYPE_NODES,
+    };
     use crate::mir::MirType;
     struct Budget {
         nodes: u64,
+        back_edges: usize,
         bytes: usize,
     }
     fn reserve(
@@ -2897,6 +2915,36 @@ fn resolve_dyn_type<V: ModuleView>(
         st.trace.peak_slot_bytes = st.trace.peak_slot_bytes.max(total as u64);
         Ok(())
     }
+    fn valid_recursive_back_edge<V: ModuleView>(v: &V, func: u32, path: &[u32], idx: u32) -> bool {
+        let Some(pos) = path.iter().position(|&t| t == idx) else {
+            return false;
+        };
+        if !matches!(v.mir_type_of(func, idx), Some(MirType::Record(_))) {
+            return false;
+        }
+        let cycle = &path[pos..];
+        if cycle
+            .iter()
+            .any(|&t| matches!(v.mir_type_of(func, t), Some(MirType::Variant(_))))
+        {
+            return false;
+        }
+        if cycle.iter().any(|&t| {
+            matches!(
+                v.mir_type_of(func, t),
+                Some(MirType::Object { .. } | MirType::Dyn)
+            )
+        }) {
+            return false;
+        }
+        if cycle.windows(2).any(|w| {
+            matches!(v.mir_type_of(func, w[0]), Some(MirType::List(_)))
+                && matches!(v.mir_type_of(func, w[1]), Some(MirType::List(_)))
+        }) {
+            return false;
+        }
+        true
+    }
     fn go<V: ModuleView>(
         v: &V,
         func: u32,
@@ -2910,14 +2958,64 @@ fn resolve_dyn_type<V: ModuleView>(
         cancel: &CancelFlag,
         started: Instant,
     ) -> Result<Option<DynType>, ExecOutcome> {
-        if depth > crate::dynamic::MAX_DYN_DEPTH || path.contains(&idx) {
+        if depth > crate::dynamic::MAX_DYN_DEPTH {
             return Ok(None);
+        }
+        if path.contains(&idx) {
+            let allow_list_step = matches!(v.mir_type_of(func, idx), Some(MirType::List(l))
+                if matches!(v.mir_type_of(func, l.elem), Some(MirType::Record(_)))
+                    && path.contains(&l.elem)
+                    && !matches!(
+                        path.last().and_then(|&p| v.mir_type_of(func, p)),
+                        Some(MirType::List(_))
+                    ));
+            if !allow_list_step {
+                if !valid_recursive_back_edge(v, func, path, idx) {
+                    return Ok(None);
+                }
+                let Some(MirType::Record(r)) = v.mir_type_of(func, idx) else {
+                    return Ok(None);
+                };
+                b.back_edges += 1;
+                if b.back_edges > MAX_RECURSIVE_BACK_EDGES {
+                    return Err(ExecOutcome::Resource {
+                        kind: ResourceKind::DynTypeNodes,
+                        message: format!(
+                            "dyn recursive type exceeds {MAX_RECURSIVE_BACK_EDGES} back-edges"
+                        ),
+                    });
+                }
+                dyn_exec_work(st, limits, cancel, started)?;
+                let extra = r.owner_module.len().saturating_add(r.name.len());
+                if !embedded {
+                    reserve(
+                        b,
+                        std::mem::size_of::<DynType>().saturating_add(extra),
+                        st,
+                        limits,
+                    )?;
+                } else {
+                    reserve(b, extra, st, limits)?;
+                }
+                return Ok(Some(DynType::Handle {
+                    owner: r.owner_module.clone(),
+                    name: r.name.clone(),
+                }));
+            }
         }
         b.nodes += 1;
         if b.nodes > MAX_DYN_NODES as u64 {
             return Err(ExecOutcome::Resource {
                 kind: ResourceKind::DynTypeNodes,
                 message: format!("dyn type operand expands beyond {MAX_DYN_NODES} nodes"),
+            });
+        }
+        if b.back_edges > 0 && b.nodes > MAX_RECURSIVE_TYPE_NODES as u64 {
+            return Err(ExecOutcome::Resource {
+                kind: ResourceKind::DynTypeNodes,
+                message: format!(
+                    "dyn recursive type expands beyond {MAX_RECURSIVE_TYPE_NODES} nodes"
+                ),
             });
         }
         dyn_exec_work(st, limits, cancel, started)?;
@@ -3050,7 +3148,11 @@ fn resolve_dyn_type<V: ModuleView>(
         path.pop();
         Ok(out)
     }
-    let mut b = Budget { nodes: 0, bytes: 0 };
+    let mut b = Budget {
+        nodes: 0,
+        back_edges: 0,
+        bytes: 0,
+    };
     match go(
         v,
         func,
@@ -3064,7 +3166,18 @@ fn resolve_dyn_type<V: ModuleView>(
         cancel,
         started,
     ) {
-        Ok(Some(t)) => DynTypeResolve::Ready(t),
+        Ok(Some(t)) => {
+            if b.back_edges > 0 && b.nodes > MAX_RECURSIVE_TYPE_NODES as u64 {
+                DynTypeResolve::Stopped(ExecOutcome::Resource {
+                    kind: ResourceKind::DynTypeNodes,
+                    message: format!(
+                        "dyn recursive type expands beyond {MAX_RECURSIVE_TYPE_NODES} nodes"
+                    ),
+                })
+            } else {
+                DynTypeResolve::Ready(t)
+            }
+        }
         Ok(None) => DynTypeResolve::OutsideClosure,
         Err(out) => DynTypeResolve::Stopped(out),
     }
@@ -12512,7 +12625,10 @@ fn record_as_object(
         .zip(&record.fields)
         .map(|(field, value)| {
             // Object entries hold boxed values, as every object literal does.
-            crate::dynamic::DynValue::pack(value.clone(), field.ty.clone())
+            // Reify sub-descriptors containing `Handle` so each entry carries a
+            // self-contained descriptor (Design 69 r2).
+            let field_ty = field.ty.reify_subtype(descriptor);
+            crate::dynamic::DynValue::pack(value.clone(), field_ty)
                 .ok()
                 .map(|packed| {
                     (

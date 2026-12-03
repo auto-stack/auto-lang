@@ -43,6 +43,10 @@ pub const MAX_DYN_BYTES: usize = 8 * 1024 * 1024;
 /// recursive `Rc` drop trivially stack-safe. Also bounds the portable
 /// type-descriptor nesting (contract §4).
 pub const MAX_DYN_DEPTH: u32 = 256;
+/// Design 69 r2 (U-1): each recursive type closure may expand at most 256 type
+/// nodes and record at most 256 back-edges, counted separately.
+pub const MAX_RECURSIVE_TYPE_NODES: usize = 256;
+pub const MAX_RECURSIVE_BACK_EDGES: usize = 256;
 
 // ---------------------------------------------------------------------------
 // Budgeted traversal core (shared with portable.rs)
@@ -238,6 +242,15 @@ pub enum DynType {
     /// The ONLY category whose pack admits a closure payload (the escape
     /// capture law is unchanged — pack is an explicit erasure surface).
     Callable,
+    /// Design 69 r2 (PLAN-1190 T-06): recursive record back-edge. Produced
+    /// only when a record appears again on the current type-expansion path
+    /// through a record field or single `List<record>` edge (never top-level
+    /// and never through a variant payload). Compared by checked nominal
+    /// identity `(owner, name)`.
+    Handle {
+        owner: String,
+        name: String,
+    },
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -284,7 +297,231 @@ impl DynType {
                 format!("external {provider}[{kind}]")
             }
             DynType::Callable => "callable".into(),
+            DynType::Handle { owner, name } => format!("handle {owner}/{name}"),
         }
+    }
+
+    pub fn handle(owner: &str, name: &str) -> DynType {
+        DynType::Handle {
+            owner: owner.to_string(),
+            name: name.to_string(),
+        }
+    }
+
+    /// Locate the materialized `DynType::Record` matching `(owner, name)` in
+    /// this descriptor tree (used when resolving a `DynType::Handle`).
+    pub fn find_record<'a>(&'a self, owner: &str, name: &str) -> Option<&'a DynType> {
+        let mut stack = vec![self];
+        while let Some(ty) = stack.pop() {
+            match ty {
+                DynType::Record {
+                    owner: ro,
+                    name: rn,
+                    fields,
+                } => {
+                    if ro == owner && rn == name {
+                        return Some(ty);
+                    }
+                    for f in fields {
+                        stack.push(&f.ty);
+                    }
+                }
+                DynType::List(elem) => stack.push(elem),
+                DynType::Variant { arms, .. } => {
+                    for a in arms {
+                        if let Some(p) = &a.payload {
+                            stack.push(p);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+
+    /// Reify a sub-descriptor extracted from `root` so any `Handle` whose
+    /// target record is not already an ancestor inside `self` is expanded once
+    /// from `root`, keeping the result self-contained and packable.
+    pub fn reify_subtype(&self, root: &DynType) -> DynType {
+        fn go(ty: &DynType, root: &DynType, ancestors: &mut Vec<(String, String)>) -> DynType {
+            match ty {
+                DynType::Handle { owner, name } => {
+                    if ancestors.iter().any(|(o, n)| o == owner && n == name) {
+                        DynType::Handle {
+                            owner: owner.clone(),
+                            name: name.clone(),
+                        }
+                    } else if let Some(target) = root.find_record(owner, name) {
+                        go(target, root, ancestors)
+                    } else {
+                        DynType::Handle {
+                            owner: owner.clone(),
+                            name: name.clone(),
+                        }
+                    }
+                }
+                DynType::List(elem) => DynType::List(Box::new(go(elem, root, ancestors))),
+                DynType::Record {
+                    owner,
+                    name,
+                    fields,
+                } => {
+                    ancestors.push((owner.clone(), name.clone()));
+                    let out = DynType::Record {
+                        owner: owner.clone(),
+                        name: name.clone(),
+                        fields: fields
+                            .iter()
+                            .map(|f| DynField {
+                                name: f.name.clone(),
+                                ty: go(&f.ty, root, ancestors),
+                            })
+                            .collect(),
+                    };
+                    ancestors.pop();
+                    out
+                }
+                DynType::Variant { owner, name, arms } => DynType::Variant {
+                    owner: owner.clone(),
+                    name: name.clone(),
+                    arms: arms
+                        .iter()
+                        .map(|a| DynArm {
+                            name: a.name.clone(),
+                            payload: a.payload.as_ref().map(|p| go(p, root, ancestors)),
+                        })
+                        .collect(),
+                },
+                other => other.clone(),
+            }
+        }
+        go(self, root, &mut Vec::new())
+    }
+
+    /// Design 69 r2 (Q-69-03): load-time handle audit against the module's
+    /// checked MIR type table. Every `Handle { owner, name }` must:
+    /// 1) resolve to a `MirType::Record` in `module.types` (`dyn.handle.unresolved`);
+    /// 2) reach back to an initiating recursive record in finite steps through
+    ///    valid record-field / single-`List<record>` edges (`dyn.handle.not-recursive`).
+    pub fn audit_handles(
+        &self,
+        module: &crate::mir::MirModule,
+    ) -> Result<(), (&'static str, String)> {
+        use crate::mir::MirType;
+        fn reaches_target(
+            module: &crate::mir::MirModule,
+            start: usize,
+            target: usize,
+        ) -> bool {
+            let mut visited = std::collections::HashSet::new();
+            // (idx, list_depth)
+            let mut stack = vec![(start, 0u8)];
+            while let Some((idx, list_depth)) = stack.pop() {
+                if !visited.insert((idx, list_depth)) {
+                    continue;
+                }
+                match module.types.get(idx) {
+                    Some(MirType::Record(r)) => {
+                        for f in &r.fields {
+                            let next = f.ty as usize;
+                            if next == target {
+                                return true;
+                            }
+                            stack.push((next, 0));
+                        }
+                    }
+                    Some(MirType::List(l)) if list_depth == 0 => {
+                        let next = l.elem as usize;
+                        if next == target {
+                            return true;
+                        }
+                        stack.push((next, 1));
+                    }
+                    _ => {}
+                }
+            }
+            false
+        }
+        enum Frame<'a> {
+            Visit(&'a DynType, u32, bool),
+            PopRecord,
+        }
+        let mut stack = vec![Frame::Visit(self, 1, false)];
+        let mut ancestors: Vec<(&str, &str)> = Vec::new();
+        while let Some(frame) = stack.pop() {
+            match frame {
+                Frame::PopRecord => {
+                    ancestors.pop();
+                }
+                Frame::Visit(ty, depth, in_variant) => match ty {
+                    DynType::Handle { owner, name } => {
+                        if depth == 1 {
+                            return Err((
+                                "dyn.handle.not-recursive",
+                                format!("top-level handle `{owner}/{name}` has no enclosing record"),
+                            ));
+                        }
+                        if in_variant {
+                            return Err((
+                                "dyn.handle.not-recursive",
+                                format!(
+                                    "handle `{owner}/{name}` appears inside a variant payload"
+                                ),
+                            ));
+                        }
+                        let Some(target_idx) = module.types.iter().position(|t| {
+                            matches!(
+                                t,
+                                MirType::Record(r) if r.owner_module == *owner && r.name == *name
+                            )
+                        }) else {
+                            return Err((
+                                "dyn.handle.unresolved",
+                                format!(
+                                    "handle `{owner}/{name}` does not resolve to a record in module types"
+                                ),
+                            ));
+                        };
+                        if !ancestors
+                            .iter()
+                            .any(|&(ao, an)| ao == owner.as_str() && an == name.as_str())
+                            || !reaches_target(module, target_idx, target_idx)
+                        {
+                            return Err((
+                                "dyn.handle.not-recursive",
+                                format!(
+                                    "handle `{owner}/{name}` does not close a valid recursive record edge"
+                                ),
+                            ));
+                        }
+                    }
+                    DynType::Record {
+                        owner,
+                        name,
+                        fields,
+                    } => {
+                        ancestors.push((owner.as_str(), name.as_str()));
+                        stack.push(Frame::PopRecord);
+                        for f in fields.iter().rev() {
+                            stack.push(Frame::Visit(&f.ty, depth + 1, in_variant));
+                        }
+                    }
+                    DynType::List(elem) => {
+                        stack.push(Frame::Visit(elem, depth + 1, in_variant));
+                    }
+                    DynType::Variant { arms, .. } => {
+                        for a in arms.iter().rev() {
+                            if let Some(p) = &a.payload {
+                                stack.push(Frame::Visit(p, depth + 1, true));
+                            }
+                        }
+                    }
+                    _ => {}
+                },
+            }
+        }
+        Ok(())
     }
 
     /// Convenience constructor from `(&str, DynType)` field pairs.
@@ -394,6 +631,13 @@ fn copy_type(ty: &DynType, t: &mut Traversal, embedded: bool) -> Result<DynType,
             }
         }
         DynType::Callable => DynType::Callable,
+        DynType::Handle { owner, name } => {
+            t.charge_bytes(owner.len().saturating_add(name.len()))?;
+            DynType::Handle {
+                owner: owner.clone(),
+                name: name.clone(),
+            }
+        }
         DynType::List(elem) => DynType::List(Box::new(copy_type(elem, t, false)?)),
         DynType::Record {
             owner,
@@ -667,9 +911,22 @@ impl DynTakeError {
 /// than what freeze/unfreeze/clone would ever admit is rejected here, at
 /// the single constructor gate every DynValue passes through).
 fn validate_type(ty: &DynType, work: &mut dyn FnMut() -> bool) -> Result<(), DynPackError> {
-    let mut stack: Vec<(&DynType, u32)> = vec![(ty, 1)];
+    enum Step<'a> {
+        Visit(&'a DynType, u32, bool, u8),
+        PopRecord,
+    }
+    let mut stack: Vec<Step<'_>> = vec![Step::Visit(ty, 1, false, 0)];
+    let mut ancestors: Vec<(&str, &str)> = Vec::new();
     let mut nodes: u32 = 0;
-    while let Some((t, depth)) = stack.pop() {
+    let mut back_edges: usize = 0;
+    while let Some(step) = stack.pop() {
+        let (t, depth, in_variant, list_depth) = match step {
+            Step::PopRecord => {
+                ancestors.pop();
+                continue;
+            }
+            Step::Visit(t, depth, in_variant, list_depth) => (t, depth, in_variant, list_depth),
+        };
         if !work() {
             return Err(DynPackError::Budget {
                 code: "av.dyn.work-stopped",
@@ -680,21 +937,29 @@ fn validate_type(ty: &DynType, work: &mut dyn FnMut() -> bool) -> Result<(), Dyn
                 code: "av.resource.dyn-depth",
             });
         }
-        nodes += 1;
-        if nodes > MAX_DYN_NODES {
-            return Err(DynPackError::Budget {
-                code: "av.resource.dyn-nodes",
-            });
+        if !matches!(t, DynType::Handle { .. }) {
+            nodes += 1;
+            if nodes > MAX_DYN_NODES {
+                return Err(DynPackError::Budget {
+                    code: "av.resource.dyn-nodes",
+                });
+            }
         }
         match t {
-            DynType::Record { fields, .. } => {
+            DynType::Record {
+                owner,
+                name,
+                fields,
+            } => {
                 if fields.len() > MAX_RECORD_FIELDS {
                     return Err(DynPackError::InvalidType {
                         reason: "field-count",
                     });
                 }
                 let mut names: HashSet<&str> = HashSet::new();
-                for f in fields {
+                ancestors.push((owner.as_str(), name.as_str()));
+                stack.push(Step::PopRecord);
+                for f in fields.iter().rev() {
                     if !work() {
                         return Err(DynPackError::Budget {
                             code: "av.dyn.work-stopped",
@@ -705,7 +970,7 @@ fn validate_type(ty: &DynType, work: &mut dyn FnMut() -> bool) -> Result<(), Dyn
                             reason: "duplicate-field",
                         });
                     }
-                    stack.push((&f.ty, depth + 1));
+                    stack.push(Step::Visit(&f.ty, depth + 1, in_variant, 0));
                 }
             }
             DynType::Variant { arms, .. } => {
@@ -715,7 +980,7 @@ fn validate_type(ty: &DynType, work: &mut dyn FnMut() -> bool) -> Result<(), Dyn
                     });
                 }
                 let mut names: HashSet<&str> = HashSet::new();
-                for a in arms {
+                for a in arms.iter().rev() {
                     if !work() {
                         return Err(DynPackError::Budget {
                             code: "av.dyn.work-stopped",
@@ -727,13 +992,56 @@ fn validate_type(ty: &DynType, work: &mut dyn FnMut() -> bool) -> Result<(), Dyn
                         });
                     }
                     if let Some(p) = &a.payload {
-                        stack.push((p, depth + 1));
+                        stack.push(Step::Visit(p, depth + 1, true, 0));
                     }
                 }
             }
-            DynType::List(elem) => stack.push((elem, depth + 1)),
+            DynType::List(elem) => {
+                stack.push(Step::Visit(
+                    elem,
+                    depth + 1,
+                    in_variant,
+                    list_depth.saturating_add(1),
+                ));
+            }
+            DynType::Handle { owner, name } => {
+                if depth == 1 {
+                    return Err(DynPackError::InvalidType {
+                        reason: "top-level-handle",
+                    });
+                }
+                if in_variant {
+                    return Err(DynPackError::InvalidType {
+                        reason: "handle-in-variant",
+                    });
+                }
+                if list_depth > 1 {
+                    return Err(DynPackError::InvalidType {
+                        reason: "non-record-cycle",
+                    });
+                }
+                if !ancestors
+                    .iter()
+                    .any(|&(ao, an)| ao == owner.as_str() && an == name.as_str())
+                {
+                    return Err(DynPackError::InvalidType {
+                        reason: "unresolved-handle",
+                    });
+                }
+                back_edges += 1;
+                if back_edges > MAX_RECURSIVE_BACK_EDGES {
+                    return Err(DynPackError::Budget {
+                        code: "av.resource.dyn-nodes",
+                    });
+                }
+            }
             _ => {}
         }
+    }
+    if back_edges > 0 && (nodes as usize) > MAX_RECURSIVE_TYPE_NODES {
+        return Err(DynPackError::Budget {
+            code: "av.resource.dyn-nodes",
+        });
     }
     Ok(())
 }
@@ -748,8 +1056,22 @@ fn check_shape(
     ty: &DynType,
     work: &mut dyn FnMut() -> bool,
 ) -> Result<(), DynPackError> {
-    let mut stack: Vec<(Value, &DynType, u32)> = vec![(value.clone(), ty, 1)];
-    while let Some((v, t, depth)) = stack.pop() {
+    enum Step<'a> {
+        Visit(Value, &'a DynType, u32),
+        PopValue(usize),
+    }
+    let mut active_containers: Vec<usize> = Vec::new();
+    let mut stack: Vec<Step<'_>> = vec![Step::Visit(value.clone(), ty, 1)];
+    while let Some(step) = stack.pop() {
+        let (v, t, depth) = match step {
+            Step::PopValue(ptr) => {
+                if let Some(pos) = active_containers.iter().rposition(|&p| p == ptr) {
+                    active_containers.remove(pos);
+                }
+                continue;
+            }
+            Step::Visit(v, t, depth) => (v, t, depth),
+        };
         if !work() {
             return Err(DynPackError::Budget {
                 code: "av.dyn.work-stopped",
@@ -770,7 +1092,22 @@ fn check_shape(
             | (Value::F64(_), T::F64)
             | (Value::Char(_), T::Char)
             | (Value::Str(_), T::Str) => true,
+            (Value::Record(_), T::Handle { owner, name }) => {
+                let Some(resolved) = ty.find_record(owner, name) else {
+                    return Err(DynPackError::InvalidType {
+                        reason: "unresolved-handle",
+                    });
+                };
+                stack.push(Step::Visit(v.clone(), resolved, depth));
+                true
+            }
             (Value::Record(rec), T::Record { fields, .. }) => {
+                let ptr = std::rc::Rc::as_ptr(rec) as usize;
+                if active_containers.contains(&ptr) {
+                    return Err(DynPackError::InvalidType {
+                        reason: "cyclic-value",
+                    });
+                }
                 if rec.fields.len() != fields.len() {
                     return Err(DynPackError::TypeMismatch {
                         expected: t.describe(),
@@ -778,17 +1115,25 @@ fn check_shape(
                         depth,
                     });
                 }
+                active_containers.push(ptr);
+                stack.push(Step::PopValue(ptr));
                 for (fv, ft) in rec.fields.iter().zip(fields.iter()) {
                     if !work() {
                         return Err(DynPackError::Budget {
                             code: "av.dyn.work-stopped",
                         });
                     }
-                    stack.push((fv.clone(), &ft.ty, depth + 1));
+                    stack.push(Step::Visit(fv.clone(), &ft.ty, depth + 1));
                 }
                 true
             }
             (Value::List(h), T::List(elem)) => {
+                let ptr = std::rc::Rc::as_ptr(&h.rc) as usize;
+                if active_containers.contains(&ptr) {
+                    return Err(DynPackError::InvalidType {
+                        reason: "cyclic-value",
+                    });
+                }
                 let n = h.rc.borrow().elems.len();
                 if n > MAX_LIST_ELEMS {
                     return Err(DynPackError::InvalidType {
@@ -796,13 +1141,15 @@ fn check_shape(
                     });
                 }
                 let elems = h.rc.borrow().elems.clone();
+                active_containers.push(ptr);
+                stack.push(Step::PopValue(ptr));
                 for ev in elems.iter() {
                     if !work() {
                         return Err(DynPackError::Budget {
                             code: "av.dyn.work-stopped",
                         });
                     }
-                    stack.push((ev.clone(), elem, depth + 1));
+                    stack.push(Step::Visit(ev.clone(), elem, depth + 1));
                 }
                 true
             }
@@ -819,7 +1166,7 @@ fn check_shape(
                 };
                 match (&var.payload, &arm.payload) {
                     (Some(p), Some(pt)) => {
-                        stack.push(((**p).clone(), pt, depth + 1));
+                        stack.push(Step::Visit((**p).clone(), pt, depth + 1));
                         true
                     }
                     (None, None) => true,

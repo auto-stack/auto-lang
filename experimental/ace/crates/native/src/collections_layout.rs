@@ -268,7 +268,236 @@ pub fn descriptors(m: &MirModule) -> Result<Vec<Descriptor>, MnError> {
         }
     }
     if completed != n {
-        return Err(MnError::Admit("layout", "cyclic type layout".into()));
+        // Design 69 r2 (PLAN-1190 T-06): compute canonical descriptors for
+        // checked recursive record closures (record fields / single
+        // `List<record>` back-edges -> `"record-handle/cell16" + owner + name`,
+        // separately bounded by 256 nodes and 256 back-edges; variant or
+        // non-record cycles stay rejected by name).
+        use ace_av_core::dynamic::{
+            MAX_DYN_DEPTH, MAX_RECURSIVE_BACK_EDGES, MAX_RECURSIVE_TYPE_NODES,
+        };
+        struct RecState {
+            nodes: usize,
+            back_edges: usize,
+        }
+        fn hash_recursive(
+            m: &MirModule,
+            exact_values: bool,
+            done: &[bool],
+            base: &[Descriptor],
+            idx: usize,
+            depth: u32,
+            path: &mut Vec<usize>,
+            state: &mut RecState,
+        ) -> Result<([u8; 32], u32, u32), MnError> {
+            if depth > MAX_DYN_DEPTH {
+                return Err(MnError::Admit("layout", "cyclic type layout".into()));
+            }
+            if let Some(pos) = path.iter().position(|&t| t == idx) {
+                let allow_list_step = matches!(&m.types[idx], MirType::List(l)
+                    if matches!(m.types.get(l.elem as usize), Some(MirType::Record(_) | MirType::RecordView(_)))
+                        && path.contains(&(l.elem as usize))
+                        && !matches!(
+                            path.last().and_then(|&p| m.types.get(p)),
+                            Some(MirType::List(_))
+                        ));
+                if !allow_list_step {
+                    let (MirType::Record(r) | MirType::RecordView(r)) = &m.types[idx] else {
+                        return Err(MnError::Admit(
+                            "layout",
+                            "recursive edge through a non-record type".into(),
+                        ));
+                    };
+                    let cycle = &path[pos..];
+                    if cycle
+                        .iter()
+                        .any(|&t| matches!(m.types[t], MirType::Variant(_)))
+                    {
+                        return Err(MnError::Admit(
+                            "layout",
+                            "recursive edge through variant payload".into(),
+                        ));
+                    }
+                    if cycle.iter().any(|&t| {
+                        matches!(m.types[t], MirType::Object { .. } | MirType::Dyn)
+                    }) || cycle.windows(2).any(|w| {
+                        matches!(m.types[w[0]], MirType::List(_))
+                            && matches!(m.types[w[1]], MirType::List(_))
+                    }) {
+                        return Err(MnError::Admit(
+                            "layout",
+                            "recursive edge through a non-record type".into(),
+                        ));
+                    }
+                    state.back_edges += 1;
+                    if state.back_edges > MAX_RECURSIVE_BACK_EDGES {
+                        return Err(MnError::Admit("layout", "recursion budget".into()));
+                    }
+                    let mut h = blake3::Hasher::new();
+                    text(&mut h, LAYOUT);
+                    text(&mut h, "record-handle/cell16");
+                    text(&mut h, &r.owner_module);
+                    text(&mut h, &r.name);
+                    return Ok((*h.finalize().as_bytes(), 2, r.fields.len() as u32));
+                }
+            }
+            if done[idx] {
+                return Ok((base[idx].fingerprint, base[idx].kind, base[idx].arity));
+            }
+            state.nodes += 1;
+            if state.nodes > MAX_RECURSIVE_TYPE_NODES {
+                return Err(MnError::Admit("layout", "recursion budget".into()));
+            }
+            path.push(idx);
+            let mut h = blake3::Hasher::new();
+            text(&mut h, LAYOUT);
+            let out = match &m.types[idx] {
+                MirType::Record(r) | MirType::RecordView(r) => {
+                    text(&mut h, "record/cell16");
+                    text(&mut h, &r.owner_module);
+                    text(&mut h, &r.name);
+                    h.update(&(r.fields.len() as u64).to_le_bytes());
+                    for f in &r.fields {
+                        text(&mut h, &f.name);
+                        let (fp, _, _) = hash_recursive(
+                            m,
+                            exact_values,
+                            done,
+                            base,
+                            f.ty as usize,
+                            depth + 1,
+                            path,
+                            state,
+                        )?;
+                        h.update(&fp);
+                    }
+                    (*h.finalize().as_bytes(), 2, r.fields.len() as u32)
+                }
+                MirType::List(l) => {
+                    text(&mut h, "list/cell16");
+                    let (fp, _, _) = hash_recursive(
+                        m,
+                        exact_values,
+                        done,
+                        base,
+                        l.elem as usize,
+                        depth + 1,
+                        path,
+                        state,
+                    )?;
+                    h.update(&fp);
+                    (*h.finalize().as_bytes(), 3, 1)
+                }
+                MirType::Object { elem } => {
+                    text(&mut h, "object/cell16");
+                    let (fp, _, _) = hash_recursive(
+                        m,
+                        exact_values,
+                        done,
+                        base,
+                        *elem as usize,
+                        depth + 1,
+                        path,
+                        state,
+                    )?;
+                    h.update(&fp);
+                    (*h.finalize().as_bytes(), 7, 0)
+                }
+                MirType::Variant(v) => {
+                    text(&mut h, "variant/active-cell16");
+                    text(&mut h, &v.owner_module);
+                    text(&mut h, &v.name);
+                    h.update(&(v.arms.len() as u64).to_le_bytes());
+                    for a in &v.arms {
+                        text(&mut h, &a.name);
+                        h.update(&[a.payload.is_some() as u8]);
+                        if let Some(t) = a.payload {
+                            let (fp, _, _) = hash_recursive(
+                                m,
+                                exact_values,
+                                done,
+                                base,
+                                t as usize,
+                                depth + 1,
+                                path,
+                                state,
+                            )?;
+                            h.update(&fp);
+                        }
+                    }
+                    (*h.finalize().as_bytes(), 4, v.arms.len() as u32)
+                }
+                MirType::Fn(s) => {
+                    text(&mut h, "fn/out-cell/2");
+                    h.update(&(s.params.len() as u64).to_le_bytes());
+                    for p in &s.params {
+                        h.update(&[matches!(
+                            m.types[*p as usize],
+                            MirType::StrView | MirType::RecordView(_)
+                        ) as u8]);
+                        let (fp, _, _) = hash_recursive(
+                            m,
+                            exact_values,
+                            done,
+                            base,
+                            *p as usize,
+                            depth + 1,
+                            path,
+                            state,
+                        )?;
+                        h.update(&fp);
+                    }
+                    h.update(&[matches!(
+                        m.types[s.result as usize],
+                        MirType::StrView | MirType::RecordView(_)
+                    ) as u8]);
+                    let (fp, _, _) = hash_recursive(
+                        m,
+                        exact_values,
+                        done,
+                        base,
+                        s.result as usize,
+                        depth + 1,
+                        path,
+                        state,
+                    )?;
+                    h.update(&fp);
+                    (*h.finalize().as_bytes(), 0, s.params.len() as u32)
+                }
+                _ => {
+                    path.pop();
+                    return Err(MnError::Admit("layout", "cyclic type layout".into()));
+                }
+            };
+            path.pop();
+            let _ = exact_values;
+            Ok(out)
+        }
+        let done: Vec<bool> = remaining.iter().map(|&r| r == 0).collect();
+        for i in 0..n {
+            if !done[i] {
+                let mut state = RecState {
+                    nodes: 0,
+                    back_edges: 0,
+                };
+                let (fingerprint, kind, arity) = hash_recursive(
+                    m,
+                    exact_values,
+                    &done,
+                    &result,
+                    i,
+                    0,
+                    &mut Vec::new(),
+                    &mut state,
+                )?;
+                result[i] = Descriptor {
+                    fingerprint,
+                    kind,
+                    arity,
+                    borrowed: matches!(m.types[i], MirType::StrView | MirType::RecordView(_)),
+                };
+            }
+        }
     }
     Ok(result)
 }
@@ -392,21 +621,19 @@ pub fn json_words(m: &MirModule) -> Result<JsonWords, MnError> {
     let numeric = leaf(if exact { "f64" } else { "numeric-immediate" });
     let numeric32 = leaf(if exact { "f32" } else { "numeric-immediate" });
     let dynamic = words_of(m, &descs, &MirType::Dyn, leaf("dynamic/cell16"));
-    let dyn_index = dyn_index(m);
+    let dyn_idx = dyn_index(m);
+    let object_lone = boxed("object/cell16", dynamic);
+    let list_lone = boxed("list/cell16", dynamic);
     Ok(JsonWords {
         dynamic,
-        object: words_of(
-            m,
-            &descs,
-            &MirType::Object { elem: dyn_index },
-            boxed("object/cell16", dynamic),
-        ),
-        list: words_of(
-            m,
-            &descs,
-            &MirType::List(ListTypeRef { elem: dyn_index }),
-            boxed("list/cell16", dynamic),
-        ),
+        object: match dyn_idx {
+            Some(elem) => words_of(m, &descs, &MirType::Object { elem }, object_lone),
+            None => object_lone,
+        },
+        list: match dyn_idx {
+            Some(elem) => words_of(m, &descs, &MirType::List(ListTypeRef { elem }), list_lone),
+            None => list_lone,
+        },
         text: words_of(m, &descs, &MirType::Str, leaf("utf8")),
         int: words_of(m, &descs, &MirType::I32, leaf("i32")),
         float: numeric,
@@ -416,11 +643,11 @@ pub fn json_words(m: &MirModule) -> Result<JsonWords, MnError> {
     })
 }
 
-fn dyn_index(m: &MirModule) -> TypeIdx {
+fn dyn_index(m: &MirModule) -> Option<TypeIdx> {
     m.types
         .iter()
         .position(|t| matches!(t, MirType::Dyn))
-        .map_or(0, |i| i as TypeIdx)
+        .map(|i| i as TypeIdx)
 }
 
 const JSON_TABLE_MAGIC: u32 = 0x6A54_4231; // "jTB1"

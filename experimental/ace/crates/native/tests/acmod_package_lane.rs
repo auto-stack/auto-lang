@@ -987,3 +987,191 @@ widget ConvProbe {
         );
     }
 }
+
+/// PLAN-1190 (T-06, Design 69 r2): a 9-level recursive `TreeNode` (`children:
+/// List<TreeNode>`) plus a wide sibling branch builds, initializes, executes,
+/// and reads back every level's `id` and `children` length on the AC stateful
+/// lane.
+#[test]
+fn plan1190_design69_recursive_treenode_nine_levels_and_readback_on_ac() {
+    if std::env::var("ACE_TEXT_RUNTIME_LIB").is_err()
+        || std::env::var("ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB").is_err()
+    {
+        eprintln!("SKIP: ACE runtime libs are not set");
+        return;
+    }
+    const TREE_UTIL: &str = r##"
+pub type TreeNode {
+    id str
+    label str
+    children List<TreeNode>
+}
+"##;
+    const TREE_PAGE: &str = r##"
+use tree_util.tree_util: TreeNode
+
+widget TreeProbe {
+    msg { Count }
+    model {
+        var nodes List<TreeNode> = [
+            { id: "n1", label: "L1", children: [
+                { id: "n2", label: "L2", children: [
+                    { id: "n3", label: "L3", children: [
+                        { id: "n4", label: "L4", children: [
+                            { id: "n5", label: "L5", children: [
+                                { id: "n6", label: "L6", children: [
+                                    { id: "n7", label: "L7", children: [
+                                        { id: "n8", label: "L8", children: [
+                                            { id: "n9", label: "L9", children: [] }
+                                        ] }
+                                    ] }
+                                ] }
+                            ] }
+                        ] }
+                    ] }
+                ] },
+                { id: "sib1", label: "S1", children: [] },
+                { id: "sib2", label: "S2", children: [] }
+            ] }
+        ]
+        var count int = 0
+    }
+    view { col { text "tree" } }
+    on {
+        .Count -> { .count = .nodes.len() }
+    }
+}
+"##;
+    let dir = std::env::temp_dir().join(format!("acmod-design69-tree-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let libs = vec![
+        std::path::PathBuf::from(runtime()),
+        std::path::PathBuf::from(
+            std::env::var("ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB").expect("collections lib"),
+        ),
+    ];
+    let units = vec![
+        PackageModuleInput {
+            package: "tree_util".into(),
+            version: "0.1.0".into(),
+            id: "tree_util".into(),
+            source: TREE_UTIL.into(),
+            provider: None,
+        },
+        PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: "app".into(),
+            source: TREE_PAGE.into(),
+            provider: None,
+        },
+    ];
+    let product = acmod::build_root_package(
+        &units,
+        "app::app",
+        LegacyWidgetAlias::Accept,
+        &caps(),
+        &dir,
+        &libs,
+    )
+    .expect("9-level recursive TreeNode must build on AC");
+    let receipt = acmod_load::parse_receipt(&product.receipt_json).expect("receipt");
+    let loaded = acmod_load::LoadedModule::load(&product.module_path, &receipt).expect("load");
+    let state = receipt.state.as_ref().expect("root mode");
+    let mut root = vec![0u64; (state.size as usize).div_ceil(8)];
+    let open_rc = unsafe {
+        let f: extern "C" fn(i64, i64) -> i32 =
+            std::mem::transmute(loaded.symbol(&state.open_entry).unwrap().address());
+        f(root.as_mut_ptr() as i64, state.size as i64)
+    };
+    assert_eq!(open_rc, 0, "state root open");
+    let init_entry = product
+        .entries
+        .iter()
+        .find(|e| e.kind.as_str() == "init")
+        .expect("init");
+    let init_rc = unsafe {
+        let f: extern "C" fn(i64) -> i32 =
+            std::mem::transmute(loaded.symbol(&init_entry.symbol).unwrap().address());
+        f(root.as_mut_ptr() as i64)
+    };
+    assert_eq!(init_rc, 0, "recursive TreeNode init must return 0");
+
+    // Read back `nodes` via receipt's list len & elem frames and parse the JSON
+    // `children` payload to verify all 9 levels + wide siblings independently.
+    let nodes_idx = product
+        .cells
+        .iter()
+        .position(|c| c.name == "nodes")
+        .expect("nodes cell index");
+    let raw: serde_json::Value = serde_json::from_str(&product.receipt_json).unwrap();
+    let nodes_cell = &raw["cells"].as_array().unwrap()[nodes_idx];
+    let len_sym = &receipt.cell_symbols[nodes_idx];
+    let elem_sym = nodes_cell["element_entry"].as_str().expect("element_entry");
+    let record_size = nodes_cell["elements"]["record_size"].as_u64().unwrap() as usize;
+    let mut len: i32 = 0;
+    let mut status: i32 = 0;
+    let len_written = unsafe {
+        let f: extern "C" fn(i64, *mut i32, i32, *mut i32) -> i32 =
+            std::mem::transmute(loaded.symbol(len_sym).unwrap().address());
+        f(root.as_mut_ptr() as i64, &mut len, 4, &mut status)
+    };
+    assert_eq!(status, 0, "list len status");
+    assert_eq!(len_written, 4, "list len written bytes");
+    assert_eq!(len, 1, "top-level nodes length");
+
+    let elem_fn: extern "C" fn(i64, i32, *mut u8, i32, *mut i32) -> i32 =
+        unsafe { std::mem::transmute(loaded.symbol(elem_sym).unwrap().address()) };
+    let needed = elem_fn(root.as_mut_ptr() as i64, 0, std::ptr::null_mut(), 0, &mut status);
+    assert_eq!(status, 0, "elem probe status (needed={needed})");
+    assert!(needed < 0, "elem probe should report -needed bytes, got {needed}");
+    let mut buf = vec![0u8; (-needed) as usize];
+    let written = elem_fn(
+        root.as_mut_ptr() as i64,
+        0,
+        buf.as_mut_ptr(),
+        buf.len() as i32,
+        &mut status,
+    );
+    assert_eq!(status, 0, "elem read status");
+    assert_eq!(written as usize, buf.len());
+
+    // Skip fixed record image, then read (u32 len, bytes) for id, label, children JSON.
+    let mut cur = record_size;
+    let mut next_chunk = || -> Vec<u8> {
+        let n = u32::from_le_bytes(buf[cur..cur + 4].try_into().unwrap()) as usize;
+        cur += 4;
+        let out = buf[cur..cur + n].to_vec();
+        cur += n;
+        out
+    };
+    assert_eq!(String::from_utf8(next_chunk()).unwrap(), "n1");
+    assert_eq!(String::from_utf8(next_chunk()).unwrap(), "L1");
+    let children_json = String::from_utf8(next_chunk()).unwrap();
+    let children: serde_json::Value = serde_json::from_str(&children_json)
+        .unwrap_or_else(|e| panic!("invalid children JSON `{children_json}`: {e}"));
+    let arr = children.as_array().expect("children array");
+    assert_eq!(arr.len(), 3, "n1 has 3 children (n2, sib1, sib2)");
+    assert_eq!(arr[1]["id"].as_str(), Some("sib1"));
+    assert_eq!(arr[2]["id"].as_str(), Some("sib2"));
+    // Walk down n2 -> n3 -> ... -> n9 and verify every level's id and children len.
+    let mut cur_node = &arr[0];
+    for level in 2..=9 {
+        let want_id = format!("n{level}");
+        assert_eq!(cur_node["id"].as_str(), Some(want_id.as_str()));
+        let kids = cur_node["children"].as_array().expect("kids array");
+        if level < 9 {
+            assert_eq!(kids.len(), 1, "level {level} should have 1 child");
+            cur_node = &kids[0];
+        } else {
+            assert_eq!(kids.len(), 0, "level 9 leaf should have 0 children");
+        }
+    }
+
+    let release = loaded.symbol(&state.release_entry).expect("release");
+    unsafe {
+        let f: extern "C" fn(i64) -> i32 = std::mem::transmute(release.address());
+        let _ = f(root.as_mut_ptr() as i64);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

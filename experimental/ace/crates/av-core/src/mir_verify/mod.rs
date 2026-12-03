@@ -1660,70 +1660,173 @@ impl<'a, 'r> Verifier<'a, 'r> {
         }
     }
 
-    /// PLAN-824: whether a type index lies inside the Dyn erasable closure
-    /// — scalars/char/Str/records/lists/variants, checked RECURSIVELY (Fn,
-    /// borrows, Places and Dyn itself are rejected at any depth). Cycle
-    /// detection is PATH-based (a type table is a DAG — two fields may
-    /// share one child type; only a reference back into the CURRENT path
-    /// is a cycle, and such recursive types have no finite value). The
-    /// frozen 256 depth bound keeps the walk stack-safe.
+    /// PLAN-824 + Design 69 r2 (PLAN-1190 T-06): whether a type index lies
+    /// inside the Dyn erasable closure.
     ///
-    /// F-824-R1-03: verdicts are memoized per `(idx, depth)` — a shared
-    /// child is visited once per distinct depth context, never once per
-    /// path, so a compact DAG (e.g. nested two-arm variants) costs linear
-    /// verify work instead of expanding its 2^n path count.
-    fn dyn_whitelisted(&self, root: TypeIdx) -> bool {
-        use crate::dynamic::MAX_DYN_DEPTH;
+    /// Acyclic types follow the frozen PLAN-824 DAG/memo rules. Recursive
+    /// closures are admitted ONLY when every back-edge targets an ancestor
+    /// `MirType::Record` through record fields or a single `List<record>`
+    /// layer (never through a `Variant` payload, never `List<List<…>>` without
+    /// a record wrapper, never through `Object`/`Dyn`), and separately bounded
+    /// by `MAX_RECURSIVE_TYPE_NODES` (256) expanded type nodes and
+    /// `MAX_RECURSIVE_BACK_EDGES` (256) back-edges (U-1/U-2).
+    fn dyn_whitelisted(&self, root: TypeIdx) -> Result<(), &'static str> {
+        use crate::dynamic::{
+            MAX_DYN_DEPTH, MAX_RECURSIVE_BACK_EDGES, MAX_RECURSIVE_TYPE_NODES,
+        };
         use std::collections::HashMap;
+        #[derive(Default)]
+        struct WalkState {
+            nodes: usize,
+            back_edges: usize,
+        }
+        fn classify_back_edge(
+            m: &MirModule,
+            path: &[TypeIdx],
+            idx: TypeIdx,
+        ) -> Result<(), &'static str> {
+            let Some(pos) = path.iter().position(|&t| t == idx) else {
+                return Ok(());
+            };
+            if !matches!(m.types.get(idx as usize), Some(MirType::Record(_))) {
+                return Err("recursive edge through a non-record type");
+            }
+            let cycle = &path[pos..];
+            if cycle
+                .iter()
+                .any(|&t| matches!(m.types.get(t as usize), Some(MirType::Variant(_))))
+            {
+                return Err("recursive edge through variant payload");
+            }
+            if cycle.iter().any(|&t| {
+                matches!(
+                    m.types.get(t as usize),
+                    Some(MirType::Object { .. } | MirType::Dyn)
+                )
+            }) {
+                return Err("recursive edge through a non-record type");
+            }
+            // Only a single `List<record>` edge between records is allowed;
+            // `List<List<…>>` without a record wrapper is rejected by name.
+            if cycle.windows(2).any(|w| {
+                matches!(m.types.get(w[0] as usize), Some(MirType::List(_)))
+                    && matches!(m.types.get(w[1] as usize), Some(MirType::List(_)))
+            }) {
+                return Err("recursive edge through a non-record type");
+            }
+            Ok(())
+        }
         fn go(
             m: &MirModule,
             language_values: bool,
             idx: TypeIdx,
             depth: u32,
             path: &mut Vec<TypeIdx>,
-            memo: &mut HashMap<(TypeIdx, u32), bool>,
-        ) -> bool {
+            memo: &mut HashMap<(TypeIdx, u32), usize>,
+            state: &mut WalkState,
+        ) -> Result<bool, &'static str> {
             if depth > MAX_DYN_DEPTH {
-                return false;
+                return Err("outside");
             }
             if path.contains(&idx) {
-                return false;
+                // When the traversal root itself is `List<R>` (e.g. `List<TreeNode>`),
+                // `R`'s recursive field re-enters `List<R>` before reaching `R`.
+                // Step one hop into `List<R>` when its immediate parent is a `Record`
+                // and its element is an ancestor `Record`, so the back-edge closes
+                // cleanly on `R` as `List<Handle(R)>` (while `List<List<R>>` still
+                // fails with `recursive edge through a non-record type`).
+                let allow_list_step = matches!(m.types.get(idx as usize), Some(MirType::List(l))
+                    if matches!(m.types.get(l.elem as usize), Some(MirType::Record(_)))
+                        && path.contains(&l.elem)
+                        && !matches!(
+                            path.last().and_then(|&p| m.types.get(p as usize)),
+                            Some(MirType::List(_))
+                        ));
+                if !allow_list_step {
+                    classify_back_edge(m, path, idx)?;
+                    state.back_edges += 1;
+                    if state.back_edges > MAX_RECURSIVE_BACK_EDGES {
+                        return Err("recursion budget");
+                    }
+                    return Ok(true);
+                }
             }
-            if let Some(&cached) = memo.get(&(idx, depth)) {
-                return cached;
+            if let Some(&cached_nodes) = memo.get(&(idx, depth)) {
+                state.nodes = state.nodes.saturating_add(cached_nodes);
+                if state.back_edges > 0 && state.nodes > MAX_RECURSIVE_TYPE_NODES {
+                    return Err("recursion budget");
+                }
+                return Ok(false);
+            }
+            let nodes_before = state.nodes;
+            state.nodes += 1;
+            if state.back_edges > 0 && state.nodes > MAX_RECURSIVE_TYPE_NODES {
+                return Err("recursion budget");
             }
             path.push(idx);
-            let ok = match m.types.get(idx as usize) {
+            let before_back = state.back_edges;
+            let res: Result<bool, &'static str> = match m.types.get(idx as usize) {
                 Some(MirType::Bool) | Some(MirType::I32) | Some(MirType::I64)
                 | Some(MirType::U64) | Some(MirType::F32) | Some(MirType::F64)
-                | Some(MirType::Char) | Some(MirType::Str) => true,
-                Some(MirType::Object { .. } | MirType::Nil) => language_values,
-                Some(MirType::Record(r)) => r
-                    .fields
-                    .iter()
-                    .all(|f| go(m, language_values, f.ty, depth + 1, path, memo)),
-                Some(MirType::List(l)) => {
-                    (language_values && matches!(m.types.get(l.elem as usize), Some(MirType::Dyn)))
-                        || go(m, language_values, l.elem, depth + 1, path, memo)
+                | Some(MirType::Char) | Some(MirType::Str) => Ok(false),
+                Some(MirType::Object { .. } | MirType::Nil) => {
+                    if language_values {
+                        Ok(false)
+                    } else {
+                        Err("outside")
+                    }
                 }
-                Some(MirType::Variant(v)) => v.arms.iter().all(|a| match a.payload {
-                    Some(p) => go(m, language_values, p, depth + 1, path, memo),
-                    None => true,
-                }),
-                _ => false,
+                Some(MirType::Record(r)) => {
+                    let mut saw_rec = false;
+                    for f in &r.fields {
+                        if go(m, language_values, f.ty, depth + 1, path, memo, state)? {
+                            saw_rec = true;
+                        }
+                    }
+                    Ok(saw_rec)
+                }
+                Some(MirType::List(l)) => {
+                    if language_values && matches!(m.types.get(l.elem as usize), Some(MirType::Dyn))
+                    {
+                        Ok(false)
+                    } else {
+                        go(m, language_values, l.elem, depth + 1, path, memo, state)
+                    }
+                }
+                Some(MirType::Variant(v)) => {
+                    let mut saw_rec = false;
+                    for a in &v.arms {
+                        if let Some(p) = a.payload {
+                            if go(m, language_values, p, depth + 1, path, memo, state)? {
+                                saw_rec = true;
+                            }
+                        }
+                    }
+                    Ok(saw_rec)
+                }
+                _ => Err("outside"),
             };
             path.pop();
-            memo.insert((idx, depth), ok);
-            ok
+            let saw_rec = res?;
+            if !saw_rec && state.back_edges == before_back {
+                memo.insert((idx, depth), state.nodes.saturating_sub(nodes_before));
+            }
+            Ok(saw_rec)
         }
-        go(
+        let mut state = WalkState::default();
+        let saw_rec = go(
             self.module,
             self.dynamic_values(),
             root,
-            1,
+            0,
             &mut Vec::new(),
             &mut HashMap::new(),
-        )
+            &mut state,
+        )?;
+        if (saw_rec || state.back_edges > 0) && state.nodes > MAX_RECURSIVE_TYPE_NODES {
+            return Err("recursion budget");
+        }
+        Ok(())
     }
 
     /// PLAN-822: index operands are i32-typed slots (domain checked at
@@ -4479,15 +4582,17 @@ impl<'a, 'r> Verifier<'a, 'r> {
                     ));
                 }
                 let st = slot_ty_of(f, *src, sp, "dyn-pack src")?;
-                if !self.dyn_whitelisted(st) {
-                    return Err(err(
-                        "mir.dyn.whitelist",
+                if let Err(reason) = self.dyn_whitelisted(st) {
+                    let detail = if reason == "outside" {
                         format!(
                             "DYN_PACK src type {} is outside the erasable closure \
                                      (Fn/borrows/Places rejected at any depth)",
                             st
-                        ),
-                    ));
+                        )
+                    } else {
+                        format!("DYN_PACK src type {}: {}", st, reason)
+                    };
+                    return Err(err("mir.dyn.whitelist", detail));
                 }
             }
             MirInstr::DynIs { dst, src, ty } => {
@@ -4517,11 +4622,13 @@ impl<'a, 'r> Verifier<'a, 'r> {
                         format!("DYN_IS type operand {} is out of bounds", ty),
                     ));
                 }
-                if !self.dyn_whitelisted(*ty) {
-                    return Err(err(
-                        "mir.dyn.whitelist",
-                        format!("DYN_IS type operand {} is outside the erasable closure", ty),
-                    ));
+                if let Err(reason) = self.dyn_whitelisted(*ty) {
+                    let detail = if reason == "outside" {
+                        format!("DYN_IS type operand {} is outside the erasable closure", ty)
+                    } else {
+                        format!("DYN_IS type operand {}: {}", ty, reason)
+                    };
+                    return Err(err("mir.dyn.whitelist", detail));
                 }
             }
             MirInstr::DynTake { dst, src, ty } => {
@@ -4544,14 +4651,16 @@ impl<'a, 'r> Verifier<'a, 'r> {
                         format!("DYN_TAKE type operand {} is out of bounds", ty),
                     ));
                 }
-                if !self.dyn_whitelisted(*ty) {
-                    return Err(err(
-                        "mir.dyn.whitelist",
+                if let Err(reason) = self.dyn_whitelisted(*ty) {
+                    let detail = if reason == "outside" {
                         format!(
                             "DYN_TAKE type operand {} is outside the erasable closure",
                             ty
-                        ),
-                    ));
+                        )
+                    } else {
+                        format!("DYN_TAKE type operand {}: {}", ty, reason)
+                    };
+                    return Err(err("mir.dyn.whitelist", detail));
                 }
                 // dst receives exactly the requested type.
                 let dt = slot_ty_of(f, *dst, sp, "dyn-take dst")?;

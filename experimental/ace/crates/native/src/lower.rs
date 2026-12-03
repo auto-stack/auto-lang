@@ -320,6 +320,17 @@ pub fn emit_function_with(
 
     // ---- slot representation plan (PLAN-870 freeze §2) ------------------
     let owned_domain = unit.profile == AV_OWNED_PROFILE;
+    // PLAN-1190: when a function holds many `Str`/`StrView` locals (e.g. a
+    // wide tree literal in `filetree.at`), backing them with SSA `Variable`s
+    // makes `status_fail`'s exit sweep thread V×P phi edges across every
+    // checked call site. Spill large frames' text pairs to 16-byte stack slots
+    // instead so IR growth stays O(V + P).
+    let use_pair_stack_slots = f
+        .slots
+        .iter()
+        .filter(|s| matches!(unit.types.get(s.ty as usize), Some(MirType::Str | MirType::StrView)))
+        .count()
+        > 32;
     let mut layouts: BTreeMap<u32, RecordLayout> = BTreeMap::new();
     let mut str_paths: BTreeMap<u32, Vec<Vec<u16>>> = BTreeMap::new();
     let mut reps: Vec<SlotRep> = Vec::with_capacity(f.slots.len());
@@ -340,10 +351,21 @@ pub fn emit_function_with(
                     s.ty
                 ))
             }
-            Some(MirType::Str) | Some(MirType::StrView) => SlotRep::Pair {
-                ptr: fb.declare_var(types::I64),
-                len: fb.declare_var(types::I32),
-            },
+            Some(MirType::Str) | Some(MirType::StrView) => {
+                if use_pair_stack_slots {
+                    let ss = fb.create_sized_stack_slot(StackSlotData::new(
+                        cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
+                        16,
+                        3,
+                    ));
+                    SlotRep::PairSlot(ss)
+                } else {
+                    SlotRep::Pair {
+                        ptr: fb.declare_var(types::I64),
+                        len: fb.declare_var(types::I32),
+                    }
+                }
+            }
             Some(MirType::Record(r)) => {
                 let l = layout::record_layout(unit, s.ty, r, &mut layouts)
                     .map_err(|e| format!("slot {si}: {e:?}"))?;
@@ -602,6 +624,13 @@ pub fn emit_function_with(
                     pi += 2;
                     fx.fb.def_var(ptr, p0);
                     fx.fb.def_var(len, p1);
+                }
+                SlotRep::PairSlot(ss) => {
+                    let p0 = params[pi];
+                    let p1 = params[pi + 1];
+                    pi += 2;
+                    fx.fb.ins().stack_store(p0, ss, 0);
+                    fx.fb.ins().stack_store(p1, ss, 8);
                 }
                 SlotRep::Agg {
                     incoming: Some(v), ..
@@ -990,6 +1019,9 @@ enum SlotRep {
     Wide(Variable),
     /// Str/StrView — (ptr, len_bytes) pair.
     Pair { ptr: Variable, len: Variable },
+    /// Str/StrView in a 16-byte stack slot (ptr at +0, len at +8) for large
+    /// frames so `status_fail` sweeps don't create V×P SSA phis.
+    PairSlot(StackSlot),
     /// Record — aggregate storage. `incoming` set: an owned-domain param
     /// addressed THROUGH the caller's memory; `slot` set: a private stack
     /// slot (locals, temps, data-domain params).
@@ -1268,13 +1300,6 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         Ok(r)
     }
 
-    fn v_pair(&self, slot: u32) -> Result<(Variable, Variable), String> {
-        match self.reps[slot as usize] {
-            SlotRep::Pair { ptr, len } => Ok((ptr, len)),
-            _ => Err(format!("slot {slot} is not a text pair")),
-        }
-    }
-
     fn def_scalar(&mut self, slot: u32, val: Value) -> Result<(), String> {
         let v = self.v_scalar(slot)?;
         self.fb.def_var(v, val);
@@ -1282,20 +1307,35 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
     }
 
     fn use_ptr(&mut self, slot: u32) -> Result<Value, String> {
-        let (p, _) = self.v_pair(slot)?;
-        Ok(self.fb.use_var(p))
+        match self.reps[slot as usize] {
+            SlotRep::Pair { ptr, .. } => Ok(self.fb.use_var(ptr)),
+            SlotRep::PairSlot(ss) => Ok(self.fb.ins().stack_load(types::I64, ss, 0)),
+            _ => Err(format!("slot {slot} is not a text pair")),
+        }
     }
 
     fn use_len(&mut self, slot: u32) -> Result<Value, String> {
-        let (_, l) = self.v_pair(slot)?;
-        Ok(self.fb.use_var(l))
+        match self.reps[slot as usize] {
+            SlotRep::Pair { len, .. } => Ok(self.fb.use_var(len)),
+            SlotRep::PairSlot(ss) => Ok(self.fb.ins().stack_load(types::I32, ss, 8)),
+            _ => Err(format!("slot {slot} is not a text pair")),
+        }
     }
 
     fn def_pair(&mut self, slot: u32, ptr: Value, len: Value) -> Result<(), String> {
-        let (p, l) = self.v_pair(slot)?;
-        self.fb.def_var(p, ptr);
-        self.fb.def_var(l, len);
-        Ok(())
+        match self.reps[slot as usize] {
+            SlotRep::Pair { ptr: p, len: l } => {
+                self.fb.def_var(p, ptr);
+                self.fb.def_var(l, len);
+                Ok(())
+            }
+            SlotRep::PairSlot(ss) => {
+                self.fb.ins().stack_store(ptr, ss, 0);
+                self.fb.ins().stack_store(len, ss, 8);
+                Ok(())
+            }
+            _ => Err(format!("slot {slot} is not a text pair")),
+        }
     }
 
     fn replace_owned_text(&mut self, slot: u32, ptr: Value, len: Value) -> Result<(), String> {
@@ -4717,7 +4757,111 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     &[types::I64, types::I64, types::I64, types::I64, types::I64, types::I64],
                     &[d, bits, w[0], w[1], w[2], w[3]],
                 )?;
-                self.negative_guard_reason(r, 19)?;
+                if let MirType::List(list_ref) = self.mir_type(*ty)?.clone() {
+                    // PLAN-1190 (T-06, Design 69 r2): match AV `dyn_materialize_to`
+                    // when a `List<Dyn>` (e.g. an empty `children: []` literal or
+                    // boxed element list) is taken as a concrete `List<T>`.
+                    let zero = self.fb.ins().iconst(types::I32, 0);
+                    let ok_direct = self.fb.ins().icmp(IntCC::SignedGreaterThanOrEqual, r, zero);
+                    let done_blk = self.fb.create_block();
+                    let fb_blk = self.fb.create_block();
+                    self.fb.ins().brif(ok_direct, done_blk, &[], fb_blk, &[]);
+                    self.fb.seal_block(fb_blk);
+
+                    self.fb.switch_to_block(fb_blk);
+                    let jw = crate::collections_layout::json_words(&self.unit)
+                        .map_err(|e| format!("dyn_take list fallback json_words: {e}"))?;
+                    let lw: Vec<Value> = jw
+                        .list
+                        .iter()
+                        .map(|word| self.fb.ins().iconst(types::I64, *word as i64))
+                        .collect();
+                    let src_list_cell = self.scratch_cell();
+                    let src_list_addr = self.fb.ins().stack_addr(types::I64, src_list_cell, 0);
+                    let r2 = self.coll_i32_call(
+                        "mn_coll_dyn_take",
+                        &[types::I64, types::I64, types::I64, types::I64, types::I64, types::I64],
+                        &[src_list_addr, bits, lw[0], lw[1], lw[2], lw[3]],
+                    )?;
+                    self.negative_guard_reason(r2, 19)?;
+                    let src_list_bits =
+                        self.fb.ins().load(types::I64, MemFlags::new(), src_list_addr, 0);
+                    let len = self.coll_i32_call(
+                        "mn_coll_list_len",
+                        &[types::I64],
+                        &[src_list_bits],
+                    )?;
+                    self.negative_guard_reason(len, 19)?;
+                    let cap = self.fb.ins().sextend(types::I64, len);
+                    let r_new = self.coll_i32_call(
+                        "mn_coll_list_new",
+                        &[types::I64, types::I64],
+                        &[d, cap],
+                    )?;
+                    self.negative_guard_reason(r_new, 19)?;
+                    let d_bits = self.fb.ins().load(types::I64, MemFlags::new(), d, 0);
+                    self.bind_node_type(d_bits, 3, 1, *ty, 31)?;
+
+                    let elem_words = self.dyn_words(list_ref.elem)?;
+                    let ew: Vec<Value> = elem_words
+                        .iter()
+                        .map(|word| self.fb.ins().iconst(types::I64, *word as i64))
+                        .collect();
+                    let idx_var = self.fb.declare_var(types::I32);
+                    self.fb.def_var(idx_var, zero);
+                    let loop_hdr = self.fb.create_block();
+                    let loop_body = self.fb.create_block();
+                    let loop_done = self.fb.create_block();
+                    self.fb.ins().jump(loop_hdr, &[]);
+
+                    self.fb.switch_to_block(loop_hdr);
+                    let cur_i = self.fb.use_var(idx_var);
+                    let has_more = self.fb.ins().icmp(IntCC::SignedLessThan, cur_i, len);
+                    self.fb.ins().brif(has_more, loop_body, &[], loop_done, &[]);
+                    self.fb.seal_block(loop_body);
+                    self.fb.seal_block(loop_done);
+
+                    self.fb.switch_to_block(loop_body);
+                    let item_dyn_cell = self.scratch_cell();
+                    let item_dyn_addr = self.fb.ins().stack_addr(types::I64, item_dyn_cell, 0);
+                    let r_get = self.coll_i32_call(
+                        "mn_coll_list_get",
+                        &[types::I64, types::I64, types::I32],
+                        &[item_dyn_addr, src_list_bits, cur_i],
+                    )?;
+                    self.negative_guard_reason(r_get, 19)?;
+                    let item_dyn_bits =
+                        self.fb.ins().load(types::I64, MemFlags::new(), item_dyn_addr, 0);
+                    let item_out_cell = self.scratch_cell();
+                    let item_out_addr = self.fb.ins().stack_addr(types::I64, item_out_cell, 0);
+                    let r_take = self.coll_i32_call(
+                        "mn_coll_dyn_take",
+                        &[types::I64, types::I64, types::I64, types::I64, types::I64, types::I64],
+                        &[item_out_addr, item_dyn_bits, ew[0], ew[1], ew[2], ew[3]],
+                    )?;
+                    self.drop_cell(item_dyn_addr)?;
+                    self.negative_guard_reason(r_take, 19)?;
+                    let r_ins = self.coll_i32_call(
+                        "mn_coll_list_insert",
+                        &[types::I64, types::I32, types::I64],
+                        &[d_bits, cur_i, item_out_addr],
+                    )?;
+                    self.drop_cell(item_out_addr)?;
+                    self.negative_guard_reason(r_ins, 19)?;
+                    let next_i = self.fb.ins().iadd_imm(cur_i, 1);
+                    self.fb.def_var(idx_var, next_i);
+                    self.fb.ins().jump(loop_hdr, &[]);
+                    self.fb.seal_block(loop_hdr);
+
+                    self.fb.switch_to_block(loop_done);
+                    self.drop_cell(src_list_addr)?;
+                    self.fb.ins().jump(done_blk, &[]);
+                    self.fb.seal_block(done_blk);
+
+                    self.fb.switch_to_block(done_blk);
+                } else {
+                    self.negative_guard_reason(r, 19)?;
+                }
                 self.def_element_from_cell(*dst, d)?;
             }
             MirInstr::ListFieldGet {
@@ -4910,7 +5054,10 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 )?;
                 self.negative_guard_reason(r, 38)?;
                 self.def_element_from_cell(*dst, addr)?;
-                if matches!(self.reps[*dst as usize], SlotRep::Pair { .. }) {
+                if matches!(
+                    self.reps[*dst as usize],
+                    SlotRep::Pair { .. } | SlotRep::PairSlot(_)
+                ) {
                     self.drop_cell(addr)?;
                 }
             }
@@ -5373,7 +5520,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         self.negative_guard(count)?;
                         self.def_scalar(*dst, count)?;
                     }
-                    SlotRep::Pair { .. } => {
+                    SlotRep::Pair { .. } | SlotRep::PairSlot(_) => {
                         let (owned, owned_len) = self.abic_call(
                             "ac_rt_own_from_lit",
                             &[types::I64, types::I32],
@@ -6442,7 +6589,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 self.store_cell(addr, bits);
                 Ok(addr)
             }
-            SlotRep::Pair { .. } => {
+            SlotRep::Pair { .. } | SlotRep::PairSlot(_) => {
                 // An owned `str` element becomes a TEXT node.
                 let ptr = self.use_ptr(slot)?;
                 let len = self.use_len(slot)?;
@@ -6963,7 +7110,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 let bits = self.fb.ins().load(types::I64, MemFlags::new(), cell, 0);
                 self.def_element(dst, bits)
             }
-            SlotRep::Pair { .. } => {
+            SlotRep::Pair { .. } | SlotRep::PairSlot(_) => {
                 let node = self.fb.ins().load(types::I64, MemFlags::new(), cell, 0);
                 const SCRATCH: u32 = 4096;
                 let ss =
@@ -7227,7 +7374,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 let zero = self.fb.ins().iconst(types::I64, 0);
                 self.def_wide(slot, zero)
             }
-            SlotRep::Pair { .. } => {
+            SlotRep::Pair { .. } | SlotRep::PairSlot(_) => {
                 let p = self.use_ptr(slot)?;
                 self.rt_free(p);
                 self.zero_pair(slot)

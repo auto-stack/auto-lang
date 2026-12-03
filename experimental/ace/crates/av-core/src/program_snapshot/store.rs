@@ -378,15 +378,17 @@ impl StoreValue {
                 MirConst::Str(value) => Value::Str(arena.alloc(value)),
                 MirConst::Nil => Value::Nil,
             }),
-            (Self::Record(_), DynType::Record { .. })
+            (Self::Record(_), DynType::Record { .. } | DynType::Handle { .. })
             | (Self::Variant(_, _), DynType::Variant { .. }) => {
                 let index = program
                     .types
                     .iter()
                     .position(|candidate| match (candidate, ty) {
-                        (MirType::Record(record), DynType::Record { owner, name, .. }) => {
-                            record.owner_module == *owner && record.name == *name
-                        }
+                        (
+                            MirType::Record(record),
+                            DynType::Record { owner, name, .. }
+                            | DynType::Handle { owner, name },
+                        ) => record.owner_module == *owner && record.name == *name,
                         (MirType::Variant(variant), DynType::Variant { owner, name, .. }) => {
                             variant.owner_module == *owner && variant.name == *name
                         }

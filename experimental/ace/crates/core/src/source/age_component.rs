@@ -9131,6 +9131,24 @@ fn cell_placeholder(f: &ComponentField, ty: &TypeAnn) -> Option<Expr> {
 /// `List<T>.new()`；非空数组 → `List<T>.new()` + 逐元素 `push`（数组字面量
 /// 只允许出现在 let/var 初值位，不能做实参；与场景车道同律）。
 fn list_init_stmts(f: &ComponentField, ty: &TypeAnn, local: &str, init: Expr) -> Option<Vec<Stmt>> {
+    // PLAN-1190 (T-06, Design 69 r2): when a typed record-list model field is
+    // initialized from nested object literals (e.g. `List<TreeNode>`), keep the
+    // `ArrayLit` intact on `Stmt::Let` so `age_package::expand_model_record_literals`
+    // expands every recursive nesting level into typed record constructors
+    // identically to the AV package lane (matching `rename_model_init`).
+    if super::age_package::is_model_record_list(ty, &init) {
+        return Some(vec![Stmt::Let {
+            kw: f.span,
+            name: Ident {
+                name: local.to_string(),
+                span: f.span,
+            },
+            ann: Some(ty.clone()),
+            mutable: true,
+            value: init,
+            span: f.span,
+        }]);
+    }
     let elem_ty = list_elem_ann(ty)?;
     let (init, pushes) = match &init.kind {
         ExprKind::ArrayLit(elems) if !elems.is_empty() => (
