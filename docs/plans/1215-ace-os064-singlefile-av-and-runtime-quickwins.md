@@ -1,17 +1,17 @@
 ---
 plan_id: PLAN-1215
-status: drafting
+status: execution_done
 feature_name: ace-os064-singlefile-av-and-runtime-quickwins
 author: [Antigravity]
 created_at: 2026-12-03
-updated_at: 2026-12-03
+updated_at: 2026-12-04
 
 supersedes_spec_components: []
 new_spec_components: []
 touched_goals: [GOAL-002]
 
 affects: [ace-core, ace-av]
-current_step: 1
+current_step: 5
 total_steps: 5
 ---
 
@@ -53,8 +53,8 @@ total_steps: 5
 
 ## 执行步骤
 
-- [ ] T-01 创建独立 worktree 并复现上述 6 类最小用例
-- [ ] T-02 实施 `A12` (`av.rs`)、`A08/A09`、`A15` 单文件 AV 车道修复
-- [ ] T-03 实施 `A22` (`mir.use-after-move`)、`A27` (`json.parse(Dyn)`) 与 `A30` (反引号词法) 修复
-- [ ] T-04 补齐正反例测试、跑 `ace-core`/`ace-av` 回归并用原产品入口验证
+- [x] T-01 创建独立 worktree 并复现上述 6 类最小用例
+- [x] T-02 实施 `A12` (`component_event_sessions.rs` 补 `TEXT_RUNTIME_CAPABILITY`)、`A08/A09` (`auto-source.at` 单文件 `for ... key:` + `age-view-entry-sep` `;`/`,`)；核实 `A15` (`auto-notes` `view fn`) 根因位于 `auto-ui/crates/auto-ui-runtime/src/ui/ace_source_prep.rs:4871` (`base + off` 双加偏移)，转 `auto-ui` 伴随修复落地
+- [x] T-03 实施 `A22` (`resolve.rs` `let`/`var` 改用 `is_age_state_slot`)、`A27` (`resolve.rs` `json.parse(Dyn)` coerce) 与 `A30` (`fstr.rs` `desugar_backticks_age` + `frontdoor.rs` `PackagesFace::Age`) 修复
+- [x] T-04 补齐正反例测试 (`plan1215_age_syntax_and_backticks.rs`、`plan1215_av_quickwins.rs`)、更新 `plan981_grammar_scope.rs` 仅 `AgeComponent`/`AgePackage` 冻结哈希并跑 `ace-core`/`ace-av` 回归
 - [ ] T-05 独立只读复审 `PASS` 后合入 `master` 并归档清理

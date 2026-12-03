@@ -10132,7 +10132,7 @@ impl<'a, 's> FnResolver<'a, 's> {
         // PLAN-1190 (W2 041 dock-layout): the typed extraction primitives take
         // text arguments; an erased member handed to them materializes as owned
         // text through the checked crossing.
-        if matches!(dotted.as_str(), "json.object_i32" | "json.object_text") {
+        if matches!(dotted.as_str(), "json.parse" | "json.object_i32" | "json.object_text") {
             let probe: Vec<VT> = rargs.iter().map(|r| r.vt).collect();
             if super::json_ops::lookup_callee(&dotted, &probe).is_none() {
                 for arg in rargs.iter_mut() {
@@ -15600,20 +15600,10 @@ impl<'a, 's> FnResolver<'a, 's> {
 
     /// A synthesized widget state slot (`__age_s_*`) or a widget input
     /// parameter (`__age_p_hidden_input_*`; PLAN-1146). A value taken out of
-    /// such a slot at a store is copied, so the slot stays readable.
+    /// such a slot at a store or local binding is copied, so the slot stays readable.
     fn is_age_state_slot(&self, local: LocalRef) -> bool {
         self.locals.get(local.0).is_some_and(|def| {
             def.name.starts_with("__age_s_") || def.name.starts_with(Self::WIDGET_INPUT_PREFIX)
-        })
-    }
-
-    /// The same slots at a `let` binding: an immutable state snapshot, or a
-    /// widget input parameter. Reading a value out of such a slot must copy
-    /// it (`var source = .photos`, `for t in .tags`).
-    fn is_age_readonly_slot(&self, local: LocalRef) -> bool {
-        self.locals.get(local.0).is_some_and(|def| {
-            (def.name.starts_with("__age_s_") && !def.mutable)
-                || def.name.starts_with(Self::WIDGET_INPUT_PREFIX)
         })
     }
 
@@ -18346,7 +18336,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                     // 读。此前 else 分支对**任何**非文本值包 `OwnedClone`，
                     // bool 被误包（029 `disabled: .locked` 头形参读 →
                     // `expr.owned_clone` 在 Atom 描述符无可接案例，绑定内部错）。
-                    if matches!(&value.kind, RExprKind::ReadLocal(l) if self.is_age_readonly_slot(*l)) {
+                    if matches!(&value.kind, RExprKind::ReadLocal(l) if self.is_age_state_slot(*l)) {
                         if value.vt.is_text() {
                             value = ResolvedExpr {
                                 span: value.span,
