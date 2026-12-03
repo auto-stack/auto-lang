@@ -7672,3 +7672,17 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **影响**：仅 AC（原生机器码）道的 041 dock 链；AV 道 041 全流程已通过（`041-av-r13`，`errors=[]`）。不阻塞 W2 其余页与 026/027。
 - **owner**：PLAN-1068 T-04（AC 动态值面跟进；与 treeview/filetree 的 A2R 递延项同批）。
 - **关闭条件**：`probe/dock_probe.at` 的 `RunValidate/RunLeft/RunApply/RunRestore` 在 AC 全部返回非空候选；041 原页 AC 脚本（Init/ActConsole/ActAbout/ActNew）`errors=[]` 且与 AV 逐字段一致；对应回归用例进入固定组。
+
+## D-1190-04 — `ace-native` 固定组 3 项红待基线归因：deferred-free、collections 布局图、closure PE oracle（OPEN，2026-12-03 PLAN-1190 合并态门禁）
+
+- **现象**（合并态 `167c4ab2a9` + `61d316e127`，`cargo t ace-native` 487/513）：除 `D-1190-01` 的 23 例外，新增 3 红：`acmod_json_lane::a_loop_that_grows_text_still_hits_the_deferred_free_queue`、`conformance::collections_layout_tier::layout_deep_acyclic_walk_and_invalid_graph_controls`、`closures_t04_1170::closures_with_variant_build_a_real_pe_with_the_oracle_exit`。前两项在合并前同一分支的准备工件下也红；第三项为合并后首见。
+- **环境事实**：这 3 例依赖已准备的原生工具链与 warm runtime（单独在 master 上以部分 env 复跑时以 `mn.infra: tool identity : 系统找不到指定的路径` 提前退，不能作为基线结论）。合并态准备期间发生过一次 rustc `STATUS_ACCESS_VIOLATION` 与 `native-runtimes` pin 哈希失配（已重准备；见 PLAN-1190 §9 记录）。
+- **owner**：ACE native 固定组治理（`scripts/test-governance` 工具链快照）+ PLAN-1068。
+- **关闭条件**：在 master HEAD 用同一 prepared 清单重放这 3 例；若同样红则并入既有红清单并具名，若绿则回到本计划合并提交复现并定位。
+
+## D-1190-05 — `plan981_grammar_scope` 冻结文法 id 在 master 已漂移（OPEN，2026-12-03 PLAN-1190 实测）
+
+- **现象**：`p981_grammar_ids_match_the_recorded_frozen_values` 与 `p981_age_package_grammar_id_is_frozen` 在 **master `d9f51cce4b`** 上即红（`aggregates` 96383c1a…→21772e88…；age-package 69f5d4fe…→65e09409…），本计划未改这两处文法；合并只叠加双方已记录的规则（1182/1206 与 1190 的 AGE 包面前门项）。合并态计算值与 master 一致，说明漂移早于本计划。
+- **处置**：本计划**不重基线**他计划的冻结值（会掩盖 1182/1206 的登记缺口），按既有红登记；本计划不依赖该测试判定文法正确性（文法改动的语义由 026/027/041 真窗与 `ace-source` 其余 1249 例覆盖）。
+- **owner**：PLAN-1182/PLAN-1206 的语法冻结基线负责方。
+- **关闭条件**：在 master 上一次具名重基线（含全部漂移 profile 与注释来源），或逐 profile 恢复规则后冻结值复原。
