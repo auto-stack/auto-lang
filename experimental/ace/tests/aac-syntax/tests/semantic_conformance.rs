@@ -1754,7 +1754,7 @@ fn completes_implicit_signatures_and_rejects_a_conflicting_call() {
     let start = bad.find("false").unwrap();
     assert_eq!(
         type_report(bad),
-        format!("ERROR type.argument 0 {start}..{}\n", start + 5)
+        format!("ERROR source.inference 0 {start}..{} resolve unannotated parameter type inference failed\n", start + 5)
     );
     let complete = canonical_source(document, "130-forward-decl");
     let report = type_report(complete);

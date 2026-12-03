@@ -140,9 +140,10 @@ pub fn mismatch_closure() int { return -95 }
 pub fn mismatch_predicate() int { return -98 }
 pub fn mismatch_predicate_str() int { return -108 }
 // PLAN-1142 T-04/T-05: resolve-stage public diagnostics for bare `List.new()`
-// without `<T>` and legacy text `.to_uint()`.
+// without `<T>`, legacy text `.to_uint()`, and unannotated-parameter inference.
 pub fn list_new_empty_error() int { return -103 }
 pub fn legacy_to_uint_error() int { return -105 }
+pub fn inference_error() int { return -114 }
 // PLAN-1142 T-06: a parameterized type whose head names nothing at all is the
 // oracle's resolve-stage source.undefined ("no parameterized type named").
 pub fn undefined_type() int { return -75 }
@@ -1473,6 +1474,7 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
                 if (sub < 0) { return type_argument() }
                 value = sub
             }
+            if (kind(pg, ast, value) == "empty-array-lit" || kind(pg, ast, value) == "cfg-empty-array-lit") { return result }
             if (kind(pg, ast, value) != "array-lit") { return type_argument() }
             let elems = child_with_kind(pg, ast, links, value, "array-elems")
             if (elems < 0) { return type_empty_list() }
@@ -1540,7 +1542,19 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
     if (node_kind == "array-lit" || node_kind == "auto-array-lit") {
         return array_type(pg, ast, links, facts, types, row, node_kind == "auto-array-lit", fuel, deadline)
     }
-    if (node_kind == "empty-array-lit" || node_kind == "cfg-empty-array-lit") { return type_empty_list() }
+    if (node_kind == "empty-array-lit" || node_kind == "cfg-empty-array-lit") {
+        // `List<T>.new([])` supplies the element type through the receiver.
+        var up = parent(ast, row)
+        var hops = 0
+        for (up >= 0 && hops < 8) {
+            let uk = kind(pg, ast, up)
+            if (uk == "call" && list_new_receiver(pg, ast, links, src, up) >= 0) { return 0 }
+            if (uk != "expr" && uk != "unary-expr" && uk != "postfix-expr" && uk != "atom-expr" && uk != "arg" && uk != "args") { break }
+            up = parent(ast, up)
+            hops = hops + 1
+        }
+        return type_empty_list()
+    }
     if (node_kind == "auto-array-elem") {
         let value = first_child(links, row)
         if (value < 0) { return 0 }
@@ -1916,6 +1930,9 @@ fn validate(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<L
         let node_kind = kind(pg, ast, row)
         let category = decl_category(declarations, row)
         if ((function_category(category) || category == parameter_decl()) && paged_get(facts, row) == 0) {
+            if (category == parameter_decl() && child_with_role(pg, ast, links, row, "ty") < 0) {
+                return failure(errors, row, inference_error())
+            }
             return failure(errors, row, type_unknown())
         }
         let tail = paged_get(implicit_results, row)
@@ -2012,7 +2029,8 @@ fn validate(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<L
             if (loaded != 0) { return failure(errors, call, loaded) }
         }
         if (slot < 0 || slot >= paged_len(params)) { return failure(errors, call, type_argument()) }
-        let expected = paged_get(facts, paged_get(params, slot))
+        let param_row = paged_get(params, slot)
+        let expected = paged_get(facts, param_row)
         let actual = paged_get(facts, argument)
         if (actual == 0) { return failure(errors, argument, type_unknown()) }
         if (actual != expected) {
@@ -2025,6 +2043,9 @@ fn validate(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<L
                     let owner_row = nominal_owner(types, actual)
                     if (owner_row >= 0 && declaration_claims(pg, ast, links, src, owner_row, spec_row, fuel, deadline)) { witnessed = true }
                     if (!witnessed) { return failure(errors, argument, spec_witness_missing()) }
+                }
+                if (!witnessed && child_with_role(pg, ast, links, param_row, "ty") < 0) {
+                    return failure(errors, argument, inference_error())
                 }
             }
             if (!witnessed) {

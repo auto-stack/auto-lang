@@ -278,6 +278,15 @@ fn concrete_fn_text(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
                 let inserted = insert_edit(edits, open, close, ofs, bytes.len(), fuel, deadline)
                 if (inserted != 0) { return "" }
             }
+        } else {
+            if (in_body && bkind == "ann-ty" && child_with_role(pg, ast, links, brow, "generic") < 0) {
+                let nested = nested_application(pg, ast, links, brow, fuel, deadline)
+                if (nested < 0) { return "" }
+                if (nested == 0) {
+                    let status = concretize_annotation(pg, ast, links, src, tpls, decl_order, decl_names, tpl, values, brow, edits, arena, fuel, deadline)
+                    if (status != 0) { return "" }
+                }
+            }
         }
         brow = brow + 1
     }
@@ -309,7 +318,13 @@ fn concrete_fn_text(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
         }
         row = row + 1
     }
-    return apply_edits(src, sig_start, body_end, edits, arena)
+    var prefix = ""
+    let wrap_pub = parent(ast, fn_row)
+    if (wrap_pub >= 0 && kind(pg, ast, wrap_pub) == "public-body") {
+        let pub_item = parent(ast, wrap_pub)
+        if (pub_item >= 0 && kind(pg, ast, pub_item) == "public-item") { prefix = "pub " }
+    }
+    return prefix + apply_edits(src, sig_start, body_end, edits, arena)
 }
 
 // ---------------------------------------------------------------------------
@@ -324,6 +339,47 @@ fn module_count(names List<List<int>>) int {
         id = id + 1
     }
     return id
+}
+
+fn short_module_name(full Str) Str {
+    var last = -1
+    var i = 0
+    for (i < full.len()) {
+        if (full.char_at(i).to_codepoint() == 46) { last = i }
+        i = i + 1
+    }
+    if (last >= 0 && last + 1 < full.len()) { return full.slice(last + 1, full.len()).clone() }
+    return full + ""
+}
+
+fn template_has_demand(demands List<List<int>>, tpl int) bool {
+    var d = 0
+    for (d < paged_len(demands)) {
+        if (demand_tpl(demands, d) == tpl) { return true }
+        d = d + demand_stride_of(demands, d)
+    }
+    return false
+}
+
+fn blank_stale_template_imports(pg List<int>, ast List<List<int>>, src List<List<int>>, tpl_mod int, mod_short Str, tpl_name Str, edits List<List<int>>, fuel List<int>, deadline i64) int {
+    let target_suffix = mod_short + "." + tpl_name
+    var row = 0
+    for (row < row_count(ast)) {
+        if (!take_step(fuel, deadline)) { return -100 }
+        let rk = kind(pg, ast, row)
+        if ((rk == "use-item" || rk == "use-item-p") && source_id(ast, row) != tpl_mod) {
+            let text = span_text(src, start_of(ast, row), end_of(ast, row))
+            if (text.len() >= target_suffix.len()) {
+                let tail = text.slice(text.len() - target_suffix.len(), text.len()).clone()
+                if (tail == target_suffix) {
+                    let inserted = insert_edit(edits, start_of(ast, row), end_of(ast, row), 0, 0, fuel, deadline)
+                    if (inserted != 0) { return inserted }
+                }
+            }
+        }
+        row = row + 1
+    }
+    return 0
 }
 
 fn first_demand_of(demands List<List<int>>, demand_instance List<List<int>>, inst int) int {
@@ -453,18 +509,32 @@ pub fn run_instance_pass(pg List<int>, ast List<List<int>>, links List<List<int>
         paged_push(inst_meta, bytes.len())
         inst = inst + 1
     }
+    let any_demands = paged_len(demands) > 0
     t = 0
     for (t < count) {
         if (!take_step(fuel, deadline)) { return -100 }
-        let fn_row = paged_get(tpls, t * tpl_stride())
-        var removed = fn_row
-        let wrapper = parent(ast, fn_row)
-        if (wrapper >= 0 && kind(pg, ast, wrapper) == "public-body") {
-            let item = parent(ast, wrapper)
-            if (item >= 0 && kind(pg, ast, item) == "public-item") { removed = item }
+        let demanded = template_has_demand(demands, t)
+        // If this round materialized at least one other template, keep
+        // unreferenced templates alive so a subsequent round can resolve
+        // forwarded calls (e.g. `wrap<U>` calling `identity<U>`).
+        if (demanded || !any_demands) {
+            let fn_row = paged_get(tpls, t * tpl_stride())
+            var removed = fn_row
+            let wrapper = parent(ast, fn_row)
+            if (wrapper >= 0 && kind(pg, ast, wrapper) == "public-body") {
+                let item = parent(ast, wrapper)
+                if (item >= 0 && kind(pg, ast, item) == "public-item") { removed = item }
+            }
+            let inserted = insert_edit(edits, start_of(ast, removed), end_of(ast, removed), 0, 0, fuel, deadline)
+            if (inserted != 0) { return inserted }
+            if (demanded) {
+                let tpl_mod = template_module(ast, tpls, t)
+                let mod_short = short_module_name(module_name_at(modules, tpl_mod))
+                let tpl_name = template_spelling(src, ast, tpls, t)
+                let blanked = blank_stale_template_imports(pg, ast, src, tpl_mod, mod_short, tpl_name, edits, fuel, deadline)
+                if (blanked != 0) { return blanked }
+            }
         }
-        let inserted = insert_edit(edits, start_of(ast, removed), end_of(ast, removed), 0, 0, fuel, deadline)
-        if (inserted != 0) { return inserted }
         t = t + 1
     }
     d = 0
@@ -474,7 +544,13 @@ pub fn run_instance_pass(pg List<int>, ast List<List<int>>, links List<List<int>
         let tpl = demand_tpl(demands, d)
         var values = paged_new()
         demand_values_into(demands, d, values)
-        let concrete = concrete_name(src, ast, tpls, decl_order, decl_names, tpl, values)
+        var concrete = concrete_name(src, ast, tpls, decl_order, decl_names, tpl, values)
+        let call = demand_call(demands, d)
+        let tpl_mod = template_module(ast, tpls, tpl)
+        if (source_id(ast, call) != tpl_mod) {
+            let mod_short = short_module_name(module_name_at(modules, tpl_mod))
+            concrete = mod_short + "." + concrete
+        }
         let ofs = paged_len(arena)
         let bytes = utf8_bytes(concrete)
         var b = 0
@@ -487,7 +563,6 @@ pub fn run_instance_pass(pg List<int>, ast List<List<int>>, links List<List<int>
         if (inserted != 0) { return inserted }
         // Explicit instance args (`name<2>(...)`) become plain calls: drop
         // the region between the callee name and the argument list.
-        let call = demand_call(demands, d)
         if (kind(pg, ast, call) == "generic-call") {
             let lparen = child_with_kind(pg, ast, links, call, "lparen")
             if (lparen >= 0 && start_of(ast, lparen) > end_of(ast, callee)) {

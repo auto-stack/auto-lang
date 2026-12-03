@@ -78,6 +78,7 @@ use app.typecheck.mismatch_predicate
 use app.typecheck.mismatch_predicate_str
 use app.typecheck.list_new_empty_error
 use app.typecheck.legacy_to_uint_error
+use app.typecheck.inference_error
 use app.typecheck.undefined_type
 use app.typecheck.ambiguous_candidates
 use app.typecheck.instances_unsupported_source
@@ -89,6 +90,9 @@ use app.foreign_contract.foreign_layout_error
 use app.foreign_contract.foreign_provider_error
 use app.foreign_contract.foreign_signature_error
 use app.instances_core.instance_arity
+use app.instances_core.instance_arity_mismatch
+use app.instances_core.instance_arg_kind
+use app.instances_core.instance_const_range
 use app.instances_core.instance_constraint
 use app.instances_core.instance_recursive
 use app.instances_core.instance_unsupported
@@ -219,6 +223,10 @@ fn diagnostic_stage(code int) Str {
     if (code == type_exhaustive_error()) { return " resolve is match is non-exhaustive" }
     if (code == module_script_error()) { return " resolve a dependency module cannot contain executable script statements" }
     if (code == competing_entries_error()) { return " resolve a module with fn main cannot also contain executable script statements" }
+    if (code == instance_const_range()) { return " parse const argument is outside the u32 domain" }
+    if (code == instance_arg_kind()) { return " resolve explicit instance argument kind does not match template parameter" }
+    if (code == instance_arity_mismatch()) { return " resolve explicit type argument count disagrees with template parameters" }
+    if (code == inference_error()) { return " resolve unannotated parameter type inference failed" }
     if (code == ambiguous_candidates()) { return " resolve several claimed specs provide this member" }
     if (code == instances_unsupported_source()) { return " resolve explicit instance arguments on a member that declares no parameters" }
     if (code == cte_undefined_macro()) { return " resolve the macro is not one of the known compile-time macros" }
@@ -348,6 +356,10 @@ fn diagnostic_name(code int) Str {
     if (code == instance_constraint()) { return "instance.constraint" }
     if (code == instance_arity()) { return "instance.arity" }
     if (code == instance_recursive()) { return "instance.recursive" }
+    if (code == instance_const_range()) { return "source.literal-range" }
+    if (code == instance_arg_kind()) { return "source.instances-argument-kind" }
+    if (code == instance_arity_mismatch()) { return "type-arity-mismatch" }
+    if (code == inference_error()) { return "source.inference" }
     return "internal.semantic"
 }
 
@@ -785,7 +797,11 @@ fn expand_instances(pg List<int>, src List<List<int>>, ast List<List<int>>, base
     var mod_insts = paged_new()
     var lines = List<Str>.new()
     let status = run_instance_pass(pg, ast, links, src, names, package, targets, constant_uses, edits, arena, inst_texts, inst_meta, mod_insts, lines, paged_len(roots), fuel, deadline)
-    if (status != 0) { return "ERROR " + diagnostic_name(status) + "\n" }
+    if (status != 0) {
+        let stage = diagnostic_stage(status)
+        if (stage.len() > 0) { return "ERROR " + diagnostic_name(status) + " 0 0..0" + stage + "\n" }
+        return "ERROR " + diagnostic_name(status) + "\n"
+    }
     if (lines.len() == 0) {
         var i = 0
         for (i < paged_len(src)) {
@@ -1080,24 +1096,27 @@ fn project(steps int) Str {
         let expanded = expand_compile_time(pg, src, ast, bases, roots, names, ct_src, ct_ast, ct_bases, ct_roots, steps, firsts, nullable)
         if (expanded.len() > 0 && expanded != "none") { return expanded }
         if (expanded.len() == 0) {
-            return project_tail(pg, ct_src, ct_ast, ct_bases, ct_roots, names, package.clone(), directory.clone(), mode.clone(), steps, ct_deadline, firsts, nullable)
+            return project_tail(pg, ct_src, ct_ast, ct_bases, ct_roots, names, package.clone(), directory.clone(), mode.clone(), steps, ct_deadline, firsts, nullable, 0)
         }
     }
-    return project_tail(pg, src, ast, bases, roots, names, package.clone(), directory.clone(), mode.clone(), steps, ct_deadline, firsts, nullable)
+    return project_tail(pg, src, ast, bases, roots, names, package.clone(), directory.clone(), mode.clone(), steps, ct_deadline, firsts, nullable, 0)
 }
 
 // Everything after compile-time expansion: the instance pass over the
 // (possibly rewritten) modules, then the semantic passes. The stores are
 // passed by reference, so the caller keeps owning them.
-fn project_tail(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, names List<List<int>>, package Str, directory Str, mode Str, steps int, ct_deadline i64, firsts List<List<int>>, nullable List<List<int>>) Str {
+fn project_tail(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, names List<List<int>>, package Str, directory Str, mode Str, steps int, ct_deadline i64, firsts List<List<int>>, nullable List<List<int>>, round int) Str {
     let instances_on = get("AAC1048_INSTANCES")
     if (paged_len(roots) > 0 && (instances_on.len() > 0 || (mode == "mir" && contains_instance_template(pg, ast)))) {
         var new_src = paged_new()
         var new_ast = paged_new()
         var new_bases = paged_new()
         var new_roots = paged_new()
-        let expanded = expand_instances(pg, src, ast, bases, roots, names, package, directory.len() > 0, new_src, new_ast, new_bases, new_roots, steps, firsts, nullable)
+        let expanded = expand_instances(pg, src, ast, bases, roots, names, package.clone(), directory.len() > 0, new_src, new_ast, new_bases, new_roots, steps, firsts, nullable)
         if (expanded.len() > 0) { return expanded }
+        if (mode == "mir" && instances_on.len() == 0 && round < 3 && contains_instance_template(pg, new_ast)) {
+            return project_tail(pg, new_src, new_ast, new_bases, new_roots, names, package.clone(), directory.clone(), mode.clone(), steps, ct_deadline, firsts, nullable, round + 1)
+        }
         return observe(pg, new_src, new_ast, new_bases, new_roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable)
     }
     return observe(pg, src, ast, bases, roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable)

@@ -55,11 +55,20 @@ pub fn instance_unsupported() int { return -70 }
 pub fn instance_constraint() int { return -71 }
 pub fn instance_arity() int { return -72 }
 pub fn instance_recursive() int { return -73 }
+// PLAN-1142 T-06: oracle-aligned instance diagnostics.
+pub fn instance_const_range() int { return -109 }
+pub fn instance_arg_kind() int { return -112 }
+pub fn instance_arity_mismatch() int { return -113 }
 
 pub fn ty_i32() int { return 1 }
 pub fn ty_bool() int { return 2 }
 pub fn ty_text() int { return 3 }
 pub fn ty_record() int { return 4 }
+pub fn ty_owned_text() int { return 5 }
+pub fn ty_list_i32() int { return 6 }
+pub fn ty_list_bool() int { return 7 }
+pub fn ty_list_str() int { return 8 }
+pub fn ty_list_owned_str() int { return 9 }
 
 pub fn tp_type() int { return 1 }
 pub fn tp_const() int { return 2 }
@@ -336,7 +345,12 @@ pub fn annotation_code(pg List<int>, ast List<List<int>>, src List<List<int>>, a
     let text = spelling(src, ast, ann)
     if (text == "int" || text == "i32") { return ty_i32() }
     if (text == "bool") { return ty_bool() }
-    if (text == "str" || text == "Str") { return ty_text() }
+    if (text == "str") { return ty_text() }
+    if (text == "Str") { return ty_owned_text() }
+    if (text == "List<int>" || text == "List<i32>") { return ty_list_i32() }
+    if (text == "List<bool>") { return ty_list_bool() }
+    if (text == "List<str>") { return ty_list_str() }
+    if (text == "List<Str>") { return ty_list_owned_str() }
     return -1
 }
 
@@ -409,6 +423,11 @@ pub fn ty_suffix(code int) Str {
     if (code == ty_i32()) { return "i32" }
     if (code == ty_bool()) { return "bool" }
     if (code == ty_text()) { return "text" }
+    if (code == ty_owned_text()) { return "Str" }
+    if (code == ty_list_i32()) { return "list_i32" }
+    if (code == ty_list_bool()) { return "list_bool" }
+    if (code == ty_list_str()) { return "list_text" }
+    if (code == ty_list_owned_str()) { return "list_Str" }
     return ""
 }
 
@@ -416,6 +435,11 @@ pub fn concrete_type_spelling(code int) Str {
     if (code == ty_i32()) { return "int" }
     if (code == ty_bool()) { return "bool" }
     if (code == ty_text()) { return "str" }
+    if (code == ty_owned_text()) { return "Str" }
+    if (code == ty_list_i32()) { return "List<int>" }
+    if (code == ty_list_bool()) { return "List<bool>" }
+    if (code == ty_list_str()) { return "List<str>" }
+    if (code == ty_list_owned_str()) { return "List<Str>" }
     return ""
 }
 

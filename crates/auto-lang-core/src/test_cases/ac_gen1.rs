@@ -1452,6 +1452,7 @@ fn stated_diagnostic(code: &str, head: &str) -> Option<(Stage, String)> {
     if !code.starts_with("source.")
         && !code.starts_with("cte.")
         && code != "type-mismatch"
+        && code != "type-arity-mismatch"
         && code != "ambiguous-candidates"
     {
         return None;
@@ -1785,6 +1786,15 @@ mod tests {
             message: None,
         };
         let run = judge_refusal_row(value_domain, &want, None).unwrap();
+        assert_eq!(run.verdict.status, Status::Pass, "{:?}", run.verdict.detail);
+        assert!(run.gap.is_none());
+        let arity = "ERROR type-arity-mismatch 0 0..0 resolve explicit type argument count disagrees with template parameters";
+        let want = Completion::Error {
+            stage: Stage::Resolve,
+            code: Some("type-arity-mismatch".into()),
+            message: None,
+        };
+        let run = judge_refusal_row(arity, &want, None).unwrap();
         assert_eq!(run.verdict.status, Status::Pass, "{:?}", run.verdict.detail);
         assert!(run.gap.is_none());
         // A success-oracle refusal keeps the earlier, more specific compiler
