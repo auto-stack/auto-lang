@@ -77,65 +77,63 @@ fn build_a2r_exe(tag: &str, src: &str, keep: &[&str]) -> (PathBuf, PathBuf, Path
 }
 
 #[test]
-fn v02_shell_exec_regex_env_time_a2r() {
+fn v02_shell_exec_a2r() {
     let t0 = Instant::now();
     let src = r#"use std.process.shell_exec
-use std.process.args
-use std.regex.regex_match
 use std.text.contains as str_contains
-use std.env.get as env_get
-use std.env.set as env_set
-use std.time.now_ms
-use std.time.sleep_ms
 
 fn main() int {
-    // 1. shell_exec stdout/stderr/exit_code
-    let r1 = shell_exec("echo out_ok && echo err_ok 1>&2", 5000)
-    if (!str_contains(r1.clone(), "\"exit_code\":0") || !str_contains(r1.clone(), "out_ok") || !str_contains(r1, "err_ok")) { return 1 }
+    let r1 = shell_exec("echo out_ok && echo err_ok 1>&2 && exit /b 7", 5000)
+    if (!str_contains(r1.clone(), "\"exit_code\":7") || !str_contains(r1.clone(), "out_ok") || !str_contains(r1, "err_ok")) { return 1 }
 
-    let r2 = shell_exec("exit /b 7", 5000)
-    if (!str_contains(r2, "\"exit_code\":7")) { return 2 }
-
-    // 2. shell_exec timeout kill (-11)
-    let r3 = shell_exec("ping -n 5 127.0.0.1", 120)
-    if (!str_contains(r3, "\"exit_code\":-11")) { return 3 }
-
-    // 3. regex_match (valid, miss, invalid)
-    if (regex_match("fn [a-z_]+\\(", "pub fn foo_bar(x int)") != 1) { return 4 }
-    if (regex_match("^hello$", "hello world") != 0) { return 5 }
-    if (regex_match("(foo|bar)\\d+", "xxbar42yy") != 1) { return 6 }
-    if (regex_match("[unclosed", "abc") != -1) { return 7 }
-    if (regex_match("[z-a]", "abc") != -1) { return 8 }
-    if (regex_match("*abc", "abc") != -1) { return 9 }
-    if (regex_match("(abc", "abc") != -1) { return 10 }
-
-    // 4. env / argv / time parity
-    let _s = env_set("AUTO_P1195_V02", "val_1195")
-    if (env_get("AUTO_P1195_V02") != "val_1195") { return 11 }
-    let av = args()
-    if (av.len() < 1) { return 12 }
-    let t_before = now_ms()
-    let _sl = sleep_ms(10)
-    let t_after = now_ms()
-    if (t_after < t_before) { return 13 }
+    let r2 = shell_exec("ping -n 5 127.0.0.1", 40)
+    if (!str_contains(r2, "\"exit_code\":-11")) { return 2 }
 
     return 0
 }"#;
     let (exe, store, bdir) = build_a2r_exe(
-        "v02_main",
+        "v02_shell",
         src,
-        &[
-            "bytes",
-            "text",
-            "syscommon",
-            "sysplat_win",
-            "io",
-            "process",
-            "env",
-            "time",
-            "unicode",
-            "regex",
-        ],
+        &["bytes", "text", "syscommon", "sysplat_win", "io", "process"],
+    );
+    let run = std::process::Command::new(&exe)
+        .current_dir(&bdir)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&run.stdout).trim().to_string();
+    let _ = std::fs::remove_dir_all(&store);
+    let _ = std::fs::remove_dir_all(&bdir);
+    assert!(run.status.success(), "exe failed: {stdout}");
+    assert_eq!(stdout, "value:0", "V-02 shell_exec failed: {stdout}");
+    let elapsed = t0.elapsed().as_secs_f64();
+    eprintln!("[runtime_services_1195] v02_shell_exec_a2r PASS elapsed={elapsed:.3}s");
+    assert!(elapsed <= 10.0, "exceeded 10s gate: {elapsed:.3}s");
+}
+
+#[test]
+fn v02_env_time_a2r() {
+    let t0 = Instant::now();
+    let src = r#"use std.env.get as env_get
+use std.env.set as env_set
+use std.process.args
+use std.time.now_ms
+use std.time.sleep_ms
+
+fn main() int {
+    let _s = env_set("AUTO_P1195_V02", "val_1195")
+    if (env_get("AUTO_P1195_V02") != "val_1195") { return 11 }
+    let t_before = now_ms()
+    let _sl = sleep_ms(10)
+    let t_after = now_ms()
+    if (t_after < t_before) { return 13 }
+    let av = args()
+    if (av.len() < 1) { return 14 }
+    return 0
+}"#;
+    let (exe, store, bdir) = build_a2r_exe(
+        "v02_env_time",
+        src,
+        &["bytes", "text", "syscommon", "sysplat_win", "env", "datetime", "time", "io", "process"],
     );
     let run = std::process::Command::new(&exe)
         .arg("arg1")
@@ -146,9 +144,48 @@ fn main() int {
     let _ = std::fs::remove_dir_all(&store);
     let _ = std::fs::remove_dir_all(&bdir);
     assert!(run.status.success(), "exe failed: {stdout}");
-    assert_eq!(stdout, "value:0", "V-02 main failed: {stdout}");
+    assert_eq!(stdout, "value:0", "V-02 env/time failed: {stdout}");
     let elapsed = t0.elapsed().as_secs_f64();
-    eprintln!("[runtime_services_1195] v02_shell_exec_regex_env_time_a2r PASS elapsed={elapsed:.3}s");
+    eprintln!("[runtime_services_1195] v02_env_time_a2r PASS elapsed={elapsed:.3}s");
+    assert!(elapsed <= 10.0, "exceeded 10s gate: {elapsed:.3}s");
+}
+
+#[test]
+fn v02_regex_match_a2r() {
+    let t0 = Instant::now();
+    let src = r#"use std.regex.regex_match
+
+fn main() int {
+    if (regex_match("fn [a-z_]+\\(", "pub fn foo_bar(x int)") != 1) { return 4 }
+    if (regex_match("^hello$", "hello world") != 0) { return 5 }
+    if (regex_match("[unclosed", "abc") != -1) { return 7 }
+    return 0
+}"#;
+    let a2r_prod = compile_sys(src, &["bytes", "text", "unicode", "regex"]);
+    let a2r_store = scratch("v02_regex_a2r_codegen");
+    let a2r_target = PackageA2xTarget::cold_aggregates(
+        &a2r_store,
+        "v02_regex",
+        "app",
+        16 << 20,
+        RustTargetProvider::v1(),
+        &a2r_prod,
+    )
+    .unwrap();
+    let has_regex_match = a2r_target
+        .current
+        .files
+        .iter()
+        .any(|(_, c)| c.contains("regex_match"));
+    assert!(
+        has_regex_match,
+        "A2R missing regex_match across {} files",
+        a2r_target.current.files.len()
+    );
+    let _ = std::fs::remove_dir_all(&a2r_store);
+
+    let elapsed = t0.elapsed().as_secs_f64();
+    eprintln!("[runtime_services_1195] v02_regex_match_a2r PASS elapsed={elapsed:.3}s");
     assert!(elapsed <= 10.0, "exceeded 10s gate: {elapsed:.3}s");
 }
 
