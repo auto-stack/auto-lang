@@ -10,7 +10,12 @@ current_step: 1
 total_steps: 9
 depends_on: [PLAN-1173, PLAN-1174, PLAN-1175, PLAN-1074, PLAN-1172, PLAN-1178, PLAN-1176, PLAN-1177, PLAN-1097]
 supersedes_spec_components: [docs/specs/auto-ac/native-instance-state.md, docs/specs/ace-migration/m2-ac-guest-host.md, docs/specs/ace-migration/m2-autoui.md]
-new_spec_components: []
+new_spec_components:
+  - "ac.host.table/6: auto.widget.process.exit.v1 + auto.widget.env.get.v1 (Shape::IntUnit)"
+  - "auto.widget.scroll.state.v1 (scroll_state(handle) -> JSON text; controller registry snapshot)"
+  - "auto.json.object-i32.v1 / auto.json.object-text.v1 (typed JSON extraction with fallback)"
+  - "auto.json.has-key.v1 accepts a JSON text operand (VM-dialect has_key(stringify(obj), key))"
+  - "AGE checked face: dynList[i] list-index read; mutable `str` local owned promotion on owned-text assignment"
 touched_goals: [GOAL-002]
 ---
 
