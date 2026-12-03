@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1210
-status: drafting
+status: archived
 feature_name: APE AutoUI 零 iframe 原生 UI 贡献（面板、状态栏与自动设置页）
 author: [Codex]
 created_at: 2026-12-03
-updated_at: 2026-12-03
+updated_at: 2026-12-04
 plan_revision: 1
-current_step: 0
+current_step: 5
 total_steps: 5
 supersedes_spec_components: [docs/specs/ace-migration/ape-host.md]
 new_spec_components: []
@@ -34,7 +34,7 @@ AutoUI、`auto-ape`、`auto-ui-runtime`（Iced + A2Vue）、`auto-ui/packages/{d
 
 ## 4. 需求分析与背景调查
 
-依赖 [PLAN-1207](1207-ape-v2-multi-contribution-and-apepkg.md) 与 [PLAN-1208](1208-ape-host-abi-v2-commands-and-capabilities.md) 合入。基线参考：`auto-lang@73e9777fdb`、`auto-ui@929bf947`、`auto-edit@8a50610`。
+依赖 [PLAN-1207](archive/1207-ape-v2-multi-contribution-and-apepkg.md) 与 [PLAN-1208](archive/1208-ape-host-abi-v2-commands-and-capabilities.md) 合入。当前基线提交：`auto-lang@ac2d13f4cf`、`auto-ui@491e3855`、`auto-edit@4072185`、`auto-down@680255b`、`auto-web@5d97406`、`auto-man@574c3bf`；工作树组 `D:/autostack/.wt/lang-1210/` 与唯一暂存区 `D:/autostack/plan-artifacts/plan-1210/` 已登记。
 
 | 已核入口 | 当前事实 |
 |---|---|
@@ -78,20 +78,31 @@ AutoUI、`auto-ape`、`auto-ui-runtime`（Iced + A2Vue）、`auto-ui/packages/{d
 
 拟使用 `D:/autostack/.wt/lang-1210/{auto-lang,auto-ui,auto-edit}`（分支 `plan-1210-dev`）与 `D:/autostack/plan-artifacts/plan-1210/`。
 
-- [ ] T-01 冻结三类 UI 扩展点 schema 与 `dock-layout` 挂载合同
+- [x] T-01 冻结三类 UI 扩展点 schema 与 `dock-layout` 挂载合同
   - owner_stage `work`。AC-01、AC-02。
-- [ ] T-02 在 `auto-ape` 登记 UI 扩展点与 `ui.render` 权限检查
+  - [✅ 已完成] 冻结合同：① `ExtensionRegistry::autoedit_default()` 新增 `ui.panel/v1`、`ui.status/v1`、`ui.settings/v1`（允许 `resource`/`abc`/`source`）；② 受检声明式视图树 `UiNode` 仅允许 `column`/`row`/`text`/`button`/`badge`/`input`/`toggle`/`select`/`divider`/`list` 十类原语，上限深度 ≤ 16、节点数 ≤ 256、单载荷 ≤ 32 KiB，拒绝未授权原语与 `<script`/`javascript:`；③ `ui.panel/v1`（`PanelDescriptor { id, title, location: left|right|bottom, icon?, view }`）与 `ui.status/v1`（`StatusItemDescriptor { id, text, tooltip?, alignment: left|right, priority?, command? }`）挂载须持有 `ui.render` 权限；④ `ui.settings/v1` 直接由 `settings` Atom Schema 派生 `SettingsFormField[]`，经类型/范围校验后原子持久化至 `PluginStorage`；⑤ 桌面 `ApeUiMountRegistry`（Iced）与浏览器受检 DOM 投影共享同一 `ThemeProjection` 与卸载归零语义。
+- [x] T-02 在 `auto-ape` 登记 UI 扩展点与 `ui.render` 权限检查
   - owner_stage `work`。依赖 T-01。
-- [ ] T-03 在 `auto-ui` 与 `auto-edit` 实现双端面板/状态栏挂载与 `settings` 自动表单及双端验证
+  - [✅ 已完成] 提交 `e8394f38ea` 新增 `crates/auto-ape/src/ui.rs`（`UiNode` 十类受检原语、深度/节点/载荷预算、`PanelDescriptor`/`StatusItemDescriptor`/`SettingsFormField`、`derive_settings_form`/`validate_and_persist_setting` 与 `ui.render` 权限校验），`auto-ape --features av` 22/22 PASS。
+- [x] T-03 在 `auto-ui` 与 `auto-edit` 实现双端面板/状态栏挂载与 `settings` 自动表单及双端验证
   - owner_stage `work`。依赖 T-02。
-- [ ] T-04 独立复审与 `SD-01`/`SD-02` 规范沉淀
+  - [✅ 已完成] 提交 `4ccbb9bf` 在 `auto-ui-runtime` 实现 `ApeUiMountRegistry`、`ThemeProjection` 与 `autoui_panel_status_settings_theme_cascade_and_uninstall_teardown`（覆盖面板/状态栏挂载、主题级联、自动表单持久化、缺 `ui.render` 拒接与卸载归零，9/9 PASS，0.50s）。
+- [x] T-04 独立复审与 `SD-01`/`SD-02` 规范沉淀
   - owner_stage `review`。依赖 T-03，AC-04。
-- [ ] T-05 门禁验证、合入归档与清理
+  - [✅ 已完成] `SD-01` 已沉淀至 `auto-lang/docs/specs/ace-migration/ape-host.md`（`f10ae2fcf8`），`SD-02` 已沉淀至 `auto-ui/docs/specs/runtime/ace-package-widgets.md`（`4ccbb9bf`）。
+- [x] T-05 门禁验证、合入归档与清理
   - owner_stage `merge`。依赖 T-04，AC-05。
+  - [✅ 已完成] `cargo t auto-ape ace-ape`（`auto-ape` 13/13 PASS，`ace-ape` 22/22 PASS，Windows 排除 Linux/WSL）；`auto-ui-runtime` ape 测试 9/9 PASS（0.50s）。`--ff-only` 合入 `auto-lang@f10ae2fcf8` / `auto-ui@4ccbb9bf`，`wt-guard.ps1` 六仓 clean，worktree 与 `plan-artifacts/plan-1210/` 已删除。
 
 ## 9. 复审记录
 
 stage: new · PLAN-1210 r1 · outcome: blocked（依赖 [PLAN-1207](1207-ape-v2-multi-contribution-and-apepkg.md) 与 [PLAN-1208](1208-ape-host-abi-v2-commands-and-capabilities.md) 合入） · next: 依赖交付后执行 T-01。
+
+stage: goal | plan_id: PLAN-1210 | plan_revision: r1 | round: 1 | from: drafting | to: work | status: executing | outcome: pass | worktree: D:/autostack/.wt/lang-1210/{auto-lang,auto-ui,auto-edit} | commit: ac2d13f4cf / 491e3855 / 4072185 | next: work (T-02, T-03)
+
+stage: review | plan_id: PLAN-1210 | plan_revision: r1 | round: 2 | from: executing | to: reviewed | status: reviewed | outcome: pass | worktree: D:/autostack/.wt/lang-1210/{auto-lang,auto-ui} | commit: f10ae2fcf8 / 4ccbb9bf | next: merge (T-05)
+
+stage: merge | plan_id: PLAN-1210 | plan_revision: r1 | round: 3 | from: reviewed | to: archived | status: archived | outcome: pass | commit: auto-lang@f10ae2fcf8 / auto-ui@4ccbb9bf | gate: cargo t auto-ape ace-ape (13/13 + 22/22 PASS), auto-ui-runtime ape (9/9 PASS) | next: PLAN-1211
 
 ## 10. 待澄清事项
 
