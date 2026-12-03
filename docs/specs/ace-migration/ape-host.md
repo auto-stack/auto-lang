@@ -80,3 +80,8 @@ PLAN-1183 交付 `editor.syntax/v1` 的 Windows 原生 AutoEdit 路径。运行�
 - **多源索引与 URL 约束（`crates/auto-ape/src/marketplace.rs`）**：`SourceRegistry` 持久化 `<root>/remote_sources.json`，支持多源注册/启停/优先级与 `file://` 本地镜像及 `https://` 远程源（明文 `http://` 拒绝）；`validate_marketplace_url` 阻断不安全协议。
 - **TUF-lite 防降级签名索引**：`SignedRemoteCatalog`（`schema_version: "ape.tuf-catalog/v1"`）通过 `sign_tuf_catalog` 生成 Ed25519 签名载荷，由 `verify_and_advance_tuf_catalog` 校验公钥、签名与单调递增 `catalog_version`／`expires_at_ms`（防回滚与过期），并推进本地 `<root>/tuf_state.json` 状态。
 - **`.apepkg` 本地侧载**：`sideload_apepkg` 直接校验归档哈希与 Ed25519 签名清单并安装入本地 `PackageStore`，无需在线市场即可完成离线分发与审计。
+
+## APE 开发者工具链（auto ape init/dev/test/publish）与多宿主通用 SDK（PLAN-1214, SD-01）
+
+- **通用宿主 SDK（`crates/auto-ape/src/host_sdk.rs`）**：抽离零 UI 耦合的 `ApeHostSdk`，封装宿主标识绑定、扩展点准入（`ExtensionRegistry`）、安装/更新/增权审批/撤权/卸载/侧载与运行指标快照（`HostMetricsSnapshot`）；新增第三宿主 `automan` 缺省注册表（`ExtensionRegistry::automan_default()`，`tool.command/v1`）。
+- **开发者工具链（`crates/auto-ape/src/dev.rs` & `auto-man` `auto ape`）**：提供 `init_plugin_project`（`syntax`/`outline`/`command`/`ui-panel`/`lsp` 五类脚手架）、`test_plugin_project`（声明/越权负控/UTF-8 预算/`.apepkg` 往返契约测试）、`dev_reload_once`（隔离于 `<sandbox_root>/dev-sandbox/` 且带 `[DEV]` 标识，错码保留旧版并输出诊断、修复后恢复且不污染 `trust.json`）及 `publish_plugin_to_tuf_catalog`（打包签名并产出 `ape.tuf-catalog/v1` 索引），并统一接入 `auto ape <subcmd>` CLI。
