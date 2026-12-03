@@ -2970,7 +2970,10 @@ pub unsafe extern "system" fn mn_coll_object_get(
                 let Some(list) = list else {
                     return Err(error);
                 };
-                if tag != 2 || key_cell.owned != 0 {
+                // Only an OPAQUE `Dyn` destination takes a list element this
+                // way; a typed destination keeps the descriptor check (its
+                // producer crosses through DYN_TAKE, which materializes).
+                if tag != 2 || key_cell.owned != 0 || allow_dyn == 0 {
                     return Err(error);
                 }
                 let index = key_cell.bits as u32 as i32;
