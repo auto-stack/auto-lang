@@ -111,6 +111,12 @@ JSON 与 CSV 入口对文本的使用是**每次调用一次**区间投影：按
 
 **可验口径**：长字符串的验收看 (a) `plan1139_v04_encode_scale_inside_the_default_budget`——纯 ASCII 三档与混合文本 4,096 档的步数在固定 4M 预算内且翻倍斜率 ≤ 2.5（混合 8,192 / 16,384 档按上面的测量记录，用例只复验 4,096 档以控制单例成本）；(b) `plan1139_v04_encode_canonical_escapes_roundtrip_byte_exactly` 的规范转义文档逐字节往返；(c) `plan1139_v04_parse_many_values_scale` 在 256 / 512 / 1,024 个值上的步数 2× 斜率（327K / 653K / 1.31M 步）与打印的墙钟（墙钟只作对照记录，不作阈值）。新增用例单例都控制在 10 秒以内。仍留在 `KNOWN-DEBT-AND-RISKS.md` 的只有「逐值解释器开销随存活堆增长」这一条平台级观察，其 owner 是 AV 执行器整体性能线，不是 `std.json`。
 
+### 6. 流式压缩与归档写入（PLAN-1196）
+
+- **`std.gzip`**（`stdlib/ace/asm/gzip.at`）与 **`std.gzipfile`**（`stdlib/ace/sys/gzipfile.at`）交付 RFC 1952/1951 纯 Auto 流式 gzip 压缩（Stored 块）、有界解压（Stored / Fixed / Dynamic Huffman，`max_bytes` 硬上限）及 `.acegz.tmp` 原子文件读写，全部复用 `std.digest` IEEE CRC-32。
+- **`std.zip`**（`stdlib/ace/sys/zip.at`）在既有 `list_json` / `read_text` / `extract_entry` 读取能力基础上新增 Stored（Method 0）写入接口（`zip_writer_new` / `zip_writer_add_stored_bytes` / `zip_writer_add_stored_text` / `zip_writer_finish_bytes` / `zip_writer_write_file`），拒绝路径穿越与重名并采用 `.acezip.tmp` 原子写盘。
+- 详细合同、错误码与四端验证口径见 [流式压缩与归档写入规范](../../specs/stdlib/design/ace-compression-and-archive-write.md)。
+
 ## 具名边界与跨 Plan 承接（不冒已支持）
 
 - **外部归属边界**：SQLite 宿主磁盘文件持久化/崩溃恢复归 **`PLAN-973`/`PLAN-1064`**；`packages` 跨模块 `p967_*` provider 执行装配归 **`PLAN-1043`**；schema 迁移策略归 **`PLAN-986`**；Linux 实跑 `L-01..L-05` 归 **`PLAN-1063`**（`deferred-required / NOT_RUN`，不在 Windows 跑）；`KNOWN-DEBT-AND-RISKS.md` 记录跨仓待办，旧 `stdlib/auto/encoding/csv.at` 注释占位不参与 AV 加载。

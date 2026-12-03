@@ -226,6 +226,8 @@ const SYS_ZIP: &str = include_str!("../../../../../../../stdlib/ace/sys/zip.at")
 const SYS_FS: &str = include_str!("../../../../../../../stdlib/ace/sys/fs.at");
 /// PLAN-1186 T-04: bounded streaming file SHA-256 and IEEE CRC-32 over std.digest.
 const SYS_FILEDIGEST: &str = include_str!("../../../../../../../stdlib/ace/sys/filedigest.at");
+/// PLAN-1196 T-02: atomic gzip file compression and bounded decompression over std.gzip.
+const SYS_GZIPFILE: &str = include_str!("../../../../../../../stdlib/ace/sys/gzipfile.at");
 /// PLAN-1147 T-03: the byte-buffer module (opaque ledger handles,
 /// generation-checked ranges, cursor / endianness / varint, bulk byte
 /// lists). Same frozen identity: the accepted source is this repo file.
@@ -253,6 +255,8 @@ const ASM_MAP_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/m
 const ASM_URL_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/url.at");
 /// PLAN-1186 T-02/T-03: shared pure-Auto SHA-256 and IEEE CRC-32.
 const ASM_DIGEST_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/digest.at");
+/// PLAN-1196 T-02: shared pure-Auto RFC 1952/1951 streaming gzip encoder & bounded decoder.
+const ASM_GZIP_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/gzip.at");
 
 /// 装配标准库集的平铺文件闭包（discover/assemble 消费；按名排序由调用方
 /// 的 assemble 逻辑负责）。纯 Auto 模块无来源候选（provider 选择面允许
@@ -269,6 +273,7 @@ pub fn stdlib_assembled_files() -> Vec<(String, String)> {
         ("map.at".to_string(), ASM_MAP_PUBLIC.to_string()),
         ("url.at".to_string(), ASM_URL_PUBLIC.to_string()),
         ("digest.at".to_string(), ASM_DIGEST_PUBLIC.to_string()),
+        ("gzip.at".to_string(), ASM_GZIP_PUBLIC.to_string()),
     ]
 }
 
@@ -292,6 +297,7 @@ pub fn stdlib_sys_files() -> Vec<(String, String)> {
         ("zip.at".to_string(), SYS_ZIP.to_string()),
         ("fs.at".to_string(), SYS_FS.to_string()),
         ("filedigest.at".to_string(), SYS_FILEDIGEST.to_string()),
+        ("gzipfile.at".to_string(), SYS_GZIPFILE.to_string()),
         ("buffer.at".to_string(), SYS_BUFFER.to_string()),
         ("bytestream.at".to_string(), SYS_BYTESTREAM.to_string()),
     ]
@@ -329,6 +335,7 @@ pub fn is_frozen_std_sys_module(id: &str, version: &str, source: &str) -> bool {
             || matches!(id, "zip" if source == SYS_ZIP)
             || matches!(id, "fs" if source == SYS_FS)
             || matches!(id, "filedigest" if source == SYS_FILEDIGEST)
+            || matches!(id, "gzipfile" if source == SYS_GZIPFILE)
             || matches!(id, "buffer" if source == SYS_BUFFER)
             || matches!(id, "bytestream" if source == SYS_BYTESTREAM)
             || matches!(id, "httpwire" if source == SYS_HTTPWIRE)
@@ -370,6 +377,7 @@ pub fn is_frozen_std_assembled_module(
         || matches!(id, "map" if source == ASM_MAP_PUBLIC)
         || matches!(id, "url" if source == ASM_URL_PUBLIC)
         || matches!(id, "digest" if source == ASM_DIGEST_PUBLIC)
+        || matches!(id, "gzip" if source == ASM_GZIP_PUBLIC)
 }
 
 #[cfg(test)]

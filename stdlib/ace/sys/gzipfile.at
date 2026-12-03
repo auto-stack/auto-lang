@@ -1,0 +1,97 @@
+// ACE system library — atomic gzip file compression & decompression (PLAN-1196).
+//
+// Thin wrapper over std.gzip + std.file:
+//   - Rejects directory targets and oversized inputs before touching `dest_path`.
+//   - Stages output to `<dest_path>.acegz.tmp` and publishes via `replace_atomic`.
+//   - Cleans up temp files and preserves any pre-existing `dest_path` on error.
+
+use std.file.exists
+use std.file.is_dir
+use std.file.size
+use std.file.read_bytes
+use std.file.write_bytes
+use std.file.delete
+use std.file.replace_atomic
+use std.gzip.gzip_compress_bytes
+use std.gzip.gzip_decompress_bytes
+
+fn publish_bytes_atomic(dest_path Str, data List<int>) int {
+    if (is_dir(dest_path.clone())) {
+        return -1
+    }
+    let tmp = dest_path + ".acegz.tmp"
+    let wr = write_bytes(tmp.clone(), data)
+    if (wr != 0) {
+        let d1 = delete(tmp.clone())
+        return -1
+    }
+    let rp = replace_atomic(tmp.clone(), dest_path)
+    if (rp != 0) {
+        let d2 = delete(tmp)
+        return -1
+    }
+    return 0
+}
+
+pub fn gzip_compress_file(src_path Str, dest_path Str, max_bytes int) int {
+    if (max_bytes < 0) {
+        return -1
+    }
+    if (!exists(src_path.clone()) || is_dir(src_path.clone())) {
+        return -1
+    }
+    let sz = size(src_path.clone())
+    if (sz < 0i64 || sz > 2147483647i64) {
+        return -2
+    }
+    let rd = read_bytes(src_path)
+    var raw = List<int>.new()
+    var ok = false
+    is rd {
+        Some(bs) -> {
+            raw = bs.move
+            ok = true
+        }
+        None -> {}
+    }
+    if (!ok) {
+        return -1
+    }
+    if (raw.len() > max_bytes) {
+        return -2
+    }
+    var gz = List<int>.new()
+    let rc = gzip_compress_bytes(raw, gz)
+    if (rc != 0) {
+        return rc
+    }
+    return publish_bytes_atomic(dest_path, gz)
+}
+
+pub fn gzip_decompress_file(src_path Str, dest_path Str, max_bytes int) int {
+    if (max_bytes < 0) {
+        return -1
+    }
+    if (!exists(src_path.clone()) || is_dir(src_path.clone())) {
+        return -1
+    }
+    let rd = read_bytes(src_path)
+    var gz = List<int>.new()
+    var ok = false
+    is rd {
+        Some(bs) -> {
+            gz = bs.move
+            ok = true
+        }
+        None -> {}
+    }
+    if (!ok) {
+        return -1
+    }
+    var plain = List<int>.new()
+    let rc = gzip_decompress_bytes(gz, max_bytes, plain)
+    if (rc != 0) {
+        return rc
+    }
+    return publish_bytes_atomic(dest_path, plain)
+}

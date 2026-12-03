@@ -460,3 +460,5 @@ mod httpclient_1184;
 mod fs_1185;
 #[path = "cases/digest_1186.rs"]
 mod digest_1186;
+#[path = "cases/archive_write_1196.rs"]
+mod archive_write_1196;

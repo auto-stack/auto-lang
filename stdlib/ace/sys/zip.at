@@ -18,6 +18,10 @@ use std.file.write_bytes
 use std.file.delete
 use std.file.replace_atomic
 use std.bytes.decode_utf8
+use std.digest.crc32_new
+use std.digest.crc32_update
+use std.digest.crc32_finalize_hi
+use std.digest.crc32_peek_lo
 use std.digest.crc32_verify
 use std.syscommon.min_i
 
@@ -1177,4 +1181,270 @@ pub fn extract_entry(zip_path Str, entry_name Str, dest_path Str, max_bytes int)
         None -> {}
     }
     return -1
+}
+
+// ---- Public ZIP Stored (Method 0) Writer (PLAN-1196) -----------------------
+//
+// Writer state layout in List<int>:
+//   w[0] = finished (0 = open, 1 = finished)
+//   w[1] = entry_count
+//   w[2] = total_archive_payload_bytes (LFH + name + data)
+//   w[3..] = contiguous Local File Headers + filenames + entry payloads
+
+fn push_u16_le_zip(out List<int>, v int) int {
+    out.push(v % 256)
+    out.push((v / 256) % 256)
+    return 0
+}
+
+fn push_u32_le_zip(out List<int>, v int) int {
+    let lo = v % 65536
+    let hi = (v / 65536) % 65536
+    let d1 = push_u16_le_zip(out, lo)
+    return push_u16_le_zip(out, hi)
+}
+
+fn read_u32_le_int_zip(raw List<int>, pos int) int {
+    let lo = read_u16_le(raw, pos)
+    let hi = read_u16_le(raw, pos + 2)
+    return lo + hi * 65536
+}
+
+fn validate_entry_name(entry_name Str) int {
+    let n = entry_name.len()
+    if (n <= 0 || n > 65535) {
+        return -2
+    }
+    let first = entry_name.char_at(0).to_codepoint()
+    if (first == 47 || first == 92) {
+        return -2
+    }
+    var i = 0
+    var seg_len = 0
+    var dot_count = 0
+    var all_dots = true
+    for (i < n) {
+        let cp = entry_name.char_at(i).to_codepoint()
+        if (cp == 0 || cp == 92) {
+            return -2
+        }
+        if (cp == 47) {
+            if (seg_len == 2 && dot_count == 2 && all_dots) {
+                return -2
+            }
+            seg_len = 0
+            dot_count = 0
+            all_dots = true
+        } else {
+            seg_len = seg_len + 1
+            if (cp == 46) {
+                dot_count = dot_count + 1
+            } else {
+                all_dots = false
+            }
+        }
+        i = i + 1
+    }
+    if (seg_len == 2 && dot_count == 2 && all_dots) {
+        return -2
+    }
+    return 0
+}
+
+fn has_duplicate_entry_name(w List<int>, nbytes List<int>) bool {
+    let nlen_want = nbytes.len()
+    var pos = 3
+    let end = w.len()
+    for (pos + 30 <= end) {
+        let nlen = read_u16_le(w, pos + 26)
+        let dlen = read_u32_le_int_zip(w, pos + 18)
+        if (nlen == nlen_want && pos + 30 + nlen <= end) {
+            if (bytes_eq_at(w, pos + 30, nbytes, 0, nlen)) {
+                return true
+            }
+        }
+        pos = pos + 30 + nlen + dlen
+    }
+    return false
+}
+
+pub fn zip_writer_new() List<int> {
+    var w = List<int>.new()
+    w.push(0)
+    w.push(0)
+    w.push(0)
+    return w
+}
+
+pub fn zip_writer_add_stored_bytes(w List<int>, entry_name Str, data List<int>) int {
+    if (w.len() < 3 || w.get(0) != 0) {
+        return -1
+    }
+    let nv = validate_entry_name(entry_name.clone())
+    if (nv != 0) {
+        return nv
+    }
+    var nbytes = List<int>.new()
+    let en_len = entry_name.len()
+    let dn = str_to_ascii_bytes(entry_name, 0, en_len, nbytes)
+    let nlen = nbytes.len()
+    if (nlen <= 0 || nlen > 65535) {
+        return -2
+    }
+    if (has_duplicate_entry_name(w, nbytes)) {
+        return -3
+    }
+    let dlen = data.len()
+    var vi = 0
+    for (vi < dlen) {
+        let bv = data.get(vi)
+        if (bv < 0 || bv > 255) {
+            return -4
+        }
+        vi = vi + 1
+    }
+    let count = w.get(1)
+    let total = w.get(2)
+    let add_bytes = 30 + nlen + dlen
+    let cd_est = (count + 1) * (46 + nlen) + 22
+    if (count + 1 > ZIP_MAX_CD_ENTRIES() || total + add_bytes + cd_est > ZIP_MAX_ARCHIVE_BYTES()) {
+        return -5
+    }
+
+    var cst = crc32_new()
+    let crc_rc = crc32_update(cst, data)
+    if (crc_rc != 0) {
+        return -4
+    }
+    let crc_hi = crc32_finalize_hi(cst)
+    let crc_lo = crc32_peek_lo(cst)
+
+    // Local File Header (30 bytes) + filename + data
+    w.push(80)
+    w.push(75)
+    w.push(3)
+    w.push(4)
+    // Version needed: 20 (2.0)
+    let d1 = push_u16_le_zip(w, 20)
+    // Flags: 0x0800 (UTF-8 filename)
+    let d2 = push_u16_le_zip(w, 2048)
+    // Method: 0 (Stored)
+    let d3 = push_u16_le_zip(w, 0)
+    // Mod time / Mod date
+    let d4 = push_u16_le_zip(w, 0)
+    let d5 = push_u16_le_zip(w, 0)
+    // CRC-32 (LE)
+    let d6 = push_u16_le_zip(w, crc_lo)
+    let d7 = push_u16_le_zip(w, crc_hi)
+    // Compressed & Uncompressed size (LE)
+    let d8 = push_u32_le_zip(w, dlen)
+    let d9 = push_u32_le_zip(w, dlen)
+    // Filename len & Extra len
+    let d10 = push_u16_le_zip(w, nlen)
+    let d11 = push_u16_le_zip(w, 0)
+
+    let dc1 = copy_range(nbytes, 0, nlen, w)
+    let dc2 = copy_range(data, 0, dlen, w)
+
+    w.set(1, count + 1)
+    w.set(2, total + add_bytes)
+    return 0
+}
+
+pub fn zip_writer_add_stored_text(w List<int>, entry_name Str, text Str) int {
+    var bs = List<int>.new()
+    let tlen = text.len()
+    let dt = str_to_ascii_bytes(text, 0, tlen, bs)
+    return zip_writer_add_stored_bytes(w, entry_name, bs)
+}
+
+pub fn zip_writer_finish_bytes(w List<int>, out List<int>) int {
+    if (w.len() < 3 || w.get(0) != 0) {
+        return -1
+    }
+    w.set(0, 1)
+    out.clear()
+
+    let count = w.get(1)
+    let dc = copy_range(w, 3, w.len(), out)
+    let cd_off = out.len()
+
+    var pos = 0
+    for (pos < cd_off) {
+        let nlen = read_u16_le(out, pos + 26)
+        let dlen = read_u32_le_int_zip(out, pos + 18)
+
+        // Central Directory Header (46 bytes) + filename
+        out.push(80)
+        out.push(75)
+        out.push(1)
+        out.push(2)
+        // Version made by (20), version needed (20)
+        let d1 = push_u16_le_zip(out, 20)
+        let d2 = push_u16_le_zip(out, 20)
+        // Flags (0x0800), Method (0)
+        let d3 = push_u16_le_zip(out, 2048)
+        let d4 = push_u16_le_zip(out, 0)
+        // Mod time / Mod date
+        let d5 = push_u16_le_zip(out, 0)
+        let d6 = push_u16_le_zip(out, 0)
+        // CRC-32 (4 bytes copied from LFH +14..+18)
+        out.push(out.get(pos + 14))
+        out.push(out.get(pos + 15))
+        out.push(out.get(pos + 16))
+        out.push(out.get(pos + 17))
+        // Compressed & Uncompressed size
+        let d7 = push_u32_le_zip(out, dlen)
+        let d8 = push_u32_le_zip(out, dlen)
+        // Filename len, extra len, comment len, disk start, int attr, ext attr
+        let d9 = push_u16_le_zip(out, nlen)
+        let d10 = push_u16_le_zip(out, 0)
+        let d11 = push_u16_le_zip(out, 0)
+        let d12 = push_u16_le_zip(out, 0)
+        let d13 = push_u16_le_zip(out, 0)
+        let d14 = push_u32_le_zip(out, 0)
+        // Local header offset
+        let d15 = push_u32_le_zip(out, pos)
+
+        let dc_name = copy_range(w, 3 + pos + 30, 3 + pos + 30 + nlen, out)
+        pos = pos + 30 + nlen + dlen
+    }
+
+    let cd_size = out.len() - cd_off
+    // End of Central Directory (22 bytes)
+    out.push(80)
+    out.push(75)
+    out.push(5)
+    out.push(6)
+    let e1 = push_u16_le_zip(out, 0)
+    let e2 = push_u16_le_zip(out, 0)
+    let e3 = push_u16_le_zip(out, count)
+    let e4 = push_u16_le_zip(out, count)
+    let e5 = push_u32_le_zip(out, cd_size)
+    let e6 = push_u32_le_zip(out, cd_off)
+    let e7 = push_u16_le_zip(out, 0)
+    return 0
+}
+
+pub fn zip_writer_write_file(w List<int>, dest_path Str) int {
+    if (is_dir(dest_path.clone())) {
+        return -1
+    }
+    var out = List<int>.new()
+    let st = zip_writer_finish_bytes(w, out)
+    if (st != 0) {
+        return st
+    }
+    let tmp = dest_path + ".acezip.tmp"
+    let wr = write_bytes(tmp.clone(), out)
+    if (wr != 0) {
+        let d1 = delete(tmp.clone())
+        return -1
+    }
+    let rp = replace_atomic(tmp.clone(), dest_path)
+    if (rp != 0) {
+        let d2 = delete(tmp)
+        return -1
+    }
+    return 0
 }
