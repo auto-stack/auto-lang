@@ -73,6 +73,14 @@ r2 合同的显式可选 provider 道由 AV/Rust 标准库的 `tls` 层承接
 | IPv6 TCP 修复 | `Win32PlatformIo::net_connect` 与 `a2x_net_tcp_connect` 改用 `(host, port_u16).to_socket_addrs()` 支持无括号 IPv6 字面量（如 `"::1"`）；`closures_layout::descriptors_reachable` 修复不可达类型拓扑传播 | `av-core/src/platform_io.rs`、`a2x-rust/src/rt.rs`、`native/src/closures_layout.rs` |
 | 四端实证 | Windows AV（V-01..V-04）、普通 AC PE（`audit_ordinary_net_pe_imports` 仅 13 个 `ws2_32.dll` 导入）、`rustc` A2R 与 Python A2PY 全通过；974/1147/1180 回归零退步 | `httpclient_1184` |
 
+## A2R 流式 TLS/SSE 与受控监听（PLAN-1195 进行中，独立验证腿已证）
+
+| 面 | 事实 | 来源 |
+|---|---|---|
+| A2R 流式 TLS 提供者 | `experimental/ace/crates/tls-stream-provider`（复用 PLAN-1123 钉版 `rustls 0.23.46` + `ring` + `rustls-native-certs 0.8.4`）编译为独立 C-ABI `cdylib`；`a2x-rust/src/rt.rs` 仅在调用 `a2x_net_tls_connect` 时经 `LoadLibraryW`/`GetProcAddress` 懒加载，明文 `http://` 零 TLS 运行时依赖；信任来源仅限 `"system"` 或 `"file:<pem>"`（无不安全模式），CA 不可信（`-14`）与主机名不符（`-15`）在发送任何请求字节前拒绝 | `tls-stream-provider/src/lib.rs`、`a2x-rust/src/rt.rs`、`tls_sse_1195` |
+| `std.httpclient` HTTPS/SSE/取消 | `transport_kind = 1` 接入 `net_tls_*`；`http_sse_next` 支持 `event:`/多行 `data:`/`id:`/注释/分片帧/干净 EOF/半帧断连（`-9`）；`http_body_cancel`（`-18`）及取消后后续请求复用；认证辅助 `http_post_with_key`/`http_post_bearer` | `stdlib/ace/sys/httpclient.at`、`tls_sse_1195` |
+| `std.httpserver`（按需装配） | 仅当消费者源码提及 `std.httpserver` 时由 `assemble_stdlib_sys_inputs` 装配，客户端程序零 `platform.net.listen` 继承；A2R 独立监听槽 `PIO_LISTENERS`（`a2x_net_tcp_{listen,accept,local_port,listener_close}`）支持 400 畸形请求拒绝与关闭后同端口重启 | `stdlib/ace/sys/httpserver.at`、`source-query/src/modules/packages.rs`、`http_listen_1195` |
+
 ## 边界(具名开放项,非静默)
 
 - **TLS/proxy**:Windows AV 由显式 `tls` 层交付(上节);**Linux 实跑归 1063**(同一源码臂,Windows 环境不执行);代理认证、TLS 客户端证书、更广旧 HTTP API 按旧消费者证据另列,不从本节测试输出推定。
