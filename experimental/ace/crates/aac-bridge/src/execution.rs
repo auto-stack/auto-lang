@@ -483,6 +483,7 @@ fn native_objects(
         observe: observe_lifecycle,
         // The resource summary the PLAN-919 decoder reads is text tracing.
         quiet_text: !observe_lifecycle,
+        bind_platform_ledger: mode == Mode::NativeHostedCollections && !module.host_imports.is_empty(),
         ..Default::default()
     };
     let hosted_caps = (mode == Mode::NativeHostedCollections).then_some((1536 << 20, 2048 << 20));

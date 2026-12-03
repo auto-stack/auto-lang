@@ -1199,7 +1199,7 @@ impl MnDriver {
                 bytes: object.bytes,
             });
         }
-        let platform = crate::platform_io::emit_platform_shim_coff()?;
+        let platform = crate::platform_io::emit_platform_shim_ordinary(false)?;
         identity.update(blake3::hash(&platform).as_bytes());
         objects.push(ObjectInput {
             name: "mn-platform-shim".into(),
@@ -1241,6 +1241,13 @@ impl MnDriver {
         let exit_mode = std::mem::take(&mut self.collections_exit_mode);
         // PLAN-1170 T-03: consume the request's language-error report flag.
         knobs.lang_error = std::mem::take(&mut self.collections_lang_error);
+        // PLAN-1068 T-17: when linking `mn-platform-shim` together with
+        // `ace-collections-runtime`, bind the four ledger hooks before `entry`.
+        if !self.test_omit_collections_runtime
+            && objects.iter().any(|o| o.name == "mn-platform-shim")
+        {
+            knobs.bind_platform_ledger = true;
+        }
         let wrapper = obs.span("codegen", |o| {
             o.counter("codegen_emit_wrappers", 1);
             match exit_mode {

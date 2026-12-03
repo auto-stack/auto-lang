@@ -920,8 +920,23 @@ fn postfix_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
             return callable
         }
         if ((current == owned_text_type() || current == text_view_type()) && step != next_sibling(links, atom) && next_sibling(links, step) < 0) {
-            if (spelling(src, ast, token) == "clone") {
+            let text_member = spelling(src, ast, token)
+            if (text_member == "clone") {
                 let callable = intern_type(types, function_kind(), owned_text_type(), 0, fuel, deadline)
+                if (callable < 0) { return bind_budget() }
+                return callable
+            }
+            if (text_member == "len") {
+                let callable = intern_type(types, function_kind(), integer_type(), 0, fuel, deadline)
+                if (callable < 0) { return bind_budget() }
+                return callable
+            }
+            if (text_member == "char_at") {
+                var char_at_params = paged_new()
+                paged_push(char_at_params, integer_type())
+                let chain = intern_sequence(types, char_at_params, fuel, deadline)
+                if (chain < 0) { return bind_budget() }
+                let callable = intern_type(types, function_kind(), char_type(), chain, fuel, deadline)
                 if (callable < 0) { return bind_budget() }
                 return callable
             }
@@ -1141,13 +1156,17 @@ pub fn builtin_member_call(pg List<int>, ast List<List<int>>, links List<List<in
         }
         return -1
     }
-    if (name == "set" || name == "push") {
+    if (name == "set" || name == "push" || name == "clear") {
         let receiver = paged_get(facts, atom)
         if (receiver <= 0 || type_kind(types, receiver) != list_kind()) { return -1 }
         let wrapper = parent(ast, call)
         if (wrapper < 0 || kind(pg, ast, wrapper) != "expr" || first_child(links, wrapper) != call || next_sibling(links, call) >= 0) { return -1 }
         let statement = parent(ast, wrapper)
         if (statement < 0 || kind(pg, ast, statement) != "expr-stmt") { return -1 }
+        if (name == "clear") {
+            if (no_call_args(pg, ast, links, args)) { return unit_type() }
+            return -1
+        }
         let element = type_first(types, receiver)
         if (name == "set") {
             if (two_argument_lanes(pg, ast, links, args, facts, integer_type(), element)) { return unit_type() }

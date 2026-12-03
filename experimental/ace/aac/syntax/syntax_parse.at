@@ -411,7 +411,9 @@ fn machine_run(pg List<int>, cs List<int>, firsts List<List<int>>, nullable List
         }
         let steps = mc.get(m_steps()) + 1
         mc.set(m_steps(), steps)
-        if (steps > 4000000) {
+        // Scales with the 512 KiB per-module admission (PLAN-1054): large
+        // subject modules (~378 KiB `core_hir.at`) legitimately exceed 4M steps.
+        if (steps > 16000000) {
             paged_push(dmsg, 99)
             paged_push(dmsg, mc.get(m_i()))
             paged_push(dmsg, mc.get(m_nframes()))

@@ -635,8 +635,10 @@ pub fn emit_platform_shim_coff() -> Result<Vec<u8>, MnError> {
 /// Hosted compiler tier platform shim (PLAN-1054 T-13): keeps identical handle,
 /// origin, per-call and live-region safety invariants while sizing cumulative
 /// per-run read/write byte budget (`64 MiB`) for compiling the whole subject S.
+/// Links with `ace-collections-runtime`, so `ordinary_runtime = true` skips
+/// emitting duplicate `BUF_1147_KINDS` stubs and exports the ledger hooks.
 pub fn emit_hosted_platform_shim_coff() -> Result<Vec<u8>, MnError> {
-    emit_platform_shim_inner(false, false, 64 << 20)
+    emit_platform_shim_inner(false, true, 64 << 20)
 }
 
 pub(crate) fn emit_platform_shim_with_net(uses_net: bool) -> Result<Vec<u8>, MnError> {

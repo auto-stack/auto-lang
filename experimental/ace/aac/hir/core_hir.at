@@ -613,9 +613,10 @@ fn lower_postfix_chain(pg List<int>, ast List<List<int>>, links List<List<int>>,
                     }
                 }
                 if ((shape == owned_text_type() || shape == text_view_type()) && member >= 0 && next_sibling(links, step) < 0) {
-                    // The enclosing call lowers clone. Keep the evaluated
-                    // field projection as the method receiver.
-                    if (spelling(src, ast, member) == "clone") { break }
+                    // The enclosing call lowers clone, len, or char_at. Keep
+                    // the evaluated field projection as the method receiver.
+                    let member_name = spelling(src, ast, member)
+                    if (member_name == "clone" || member_name == "len" || member_name == "char_at") { break }
                 }
                 if (record_shape_at(records, shape) < 0 && value == paged_get(expressions, receiver)) { return 0 }
                 if (member < 0) { return failed(errors, step, hir_unsupported()) }
@@ -1093,6 +1094,90 @@ fn lower_for_in(pg List<int>, ast List<List<int>>, links List<List<int>>, declar
     return 0
 }
 
+// `xs.clear()` over a list local/param desugars into a tail-removal loop
+// matching `hir_adapter.rs`:
+//
+//   loop { __n = xs.len(); if (0 < __n) { __d = xs.remove(__n - 1) } else break }
+//
+// Reuses only existing HIR/MIR operations (no new ABC opcode).
+fn lower_list_clear(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, expressions List<List<int>>, facts List<List<int>>, records List<List<int>>, block int, statement int, owner int, locals List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, fuel List<int>, deadline i64, errors List<int>) int {
+    if (kind(pg, ast, statement) != "expr-stmt") { return hir_unsupported() }
+    let value = child_with_role(pg, ast, links, statement, "value")
+    if (value < 0) { return hir_unsupported() }
+    let call = first_child(links, value)
+    if (call < 0 || kind(pg, ast, call) != "call" || next_sibling(links, call) >= 0) { return hir_unsupported() }
+    let atom = list_member_receiver(pg, ast, links, src, facts, records, call, "clear")
+    if (atom < 0) { return hir_unsupported() }
+    var ident = child_with_kind(pg, ast, links, atom, "ident")
+    if (ident < 0) { ident = atom }
+    let source_row = paged_get(uses, ident)
+    if (source_row < 0 || !local_definition(decl_category(declarations, source_row))) { return failed(errors, statement, hir_unsupported()) }
+    var listed = paged_get(expressions, atom)
+    if (listed < 0) { listed = descendant_expression(links, expressions, atom) }
+    if (listed < 0) { return failed(errors, statement, hir_unsupported()) }
+    let lane = paged_get(facts, atom)
+    if (!is_list(records, lane)) { return failed(errors, statement, hir_type_error()) }
+    let element = list_element(records, lane)
+    if (!core_value_type(records, element)) { return failed(errors, statement, hir_unsupported()) }
+    if (!take_step(fuel, deadline)) { return failed(errors, statement, bind_budget()) }
+    let count = row_count(ast)
+    let base = count * 10 + 2 + statement * 16
+    let len_local = base
+    let removed_local = base + 1
+    paged_push(locals, owner)
+    paged_push(locals, len_local)
+    paged_push(locals, integer_type())
+    paged_push(locals, mutable_slot())
+    paged_push(locals, owner)
+    paged_push(locals, removed_local)
+    paged_push(locals, element)
+    paged_push(locals, immutable_slot())
+    // constants: zero, one
+    append_expression(exprs, expr_pos, base + 2, owner, constant_op(), integer_type(), 0)
+    append_expression(exprs, expr_pos, base + 3, owner, constant_op(), integer_type(), 1)
+    // __n = xs.len() (claims the source's own read `listed`)
+    append_expression(exprs, expr_pos, base + 4, owner, list_len_op(), integer_type(), listed)
+    paged_push(args, base + 4)
+    paged_push(args, listed)
+    paged_push(args, 0)
+    // 0 < __n
+    append_expression(exprs, expr_pos, base + 5, owner, read_op(), integer_type(), len_local)
+    append_expression(exprs, expr_pos, base + 6, owner, less_than_op(), boolean_type(), integer_type())
+    paged_push(args, base + 6)
+    paged_push(args, base + 2)
+    paged_push(args, 0)
+    paged_push(args, base + 6)
+    paged_push(args, base + 5)
+    paged_push(args, 1)
+    // xs.remove(__n - 1)
+    append_expression(exprs, expr_pos, base + 7, owner, read_op(), lane, source_row)
+    append_expression(exprs, expr_pos, base + 8, owner, read_op(), integer_type(), len_local)
+    append_expression(exprs, expr_pos, base + 9, owner, 12, integer_type(), integer_type())
+    paged_push(args, base + 9)
+    paged_push(args, base + 8)
+    paged_push(args, 0)
+    paged_push(args, base + 9)
+    paged_push(args, base + 3)
+    paged_push(args, 1)
+    append_expression(exprs, expr_pos, base + 10, owner, list_remove_op(), element, base + 7)
+    paged_push(args, base + 10)
+    paged_push(args, base + 7)
+    paged_push(args, 0)
+    paged_push(args, base + 10)
+    paged_push(args, base + 9)
+    paged_push(args, 1)
+    let step = count * 9 + statement
+    let stop = count * 8 + statement
+    append_statement(statements, block, loop_statement(), statement, statement, -1)
+    append_statement(statements, statement, initialize_op(), len_local, base + 4, -1)
+    append_statement(statements, statement, if_statement(), step, base + 6, stop)
+    append_statement(statements, step, initialize_op(), removed_local, base + 10, -1)
+    append_block(blocks, statement, owner, fallthrough_exit(), -1, -1)
+    append_block(blocks, step, owner, fallthrough_exit(), -1, -1)
+    append_block(blocks, stop, owner, break_exit(), statement, -1)
+    return 0
+}
+
 // PLAN-1142 T-05: lower `for x in a..b` / `for x in a..=b` into:
 //   var __i = a; var __n = b;
 //   loop { if (__i < __n) { x = __i; __i = __i + 1; <body> } else break }
@@ -1514,6 +1599,45 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                     row = row - 1
                     continue
                 }
+                if (t == integer_type()) {
+                    let len_postfix = call_postfix(pg, ast, links, row)
+                    if (len_postfix >= 0) {
+                        let len_atom = first_child(links, len_postfix)
+                        var len_step = -1
+                        if (len_atom >= 0) { len_step = next_sibling(links, len_atom) }
+                        var last_step = -1
+                        var step_count = 0
+                        for (len_step >= 0) {
+                            last_step = len_step
+                            step_count = step_count + 1
+                            len_step = next_sibling(links, len_step)
+                        }
+                        if (step_count >= 2 && last_step >= 0) {
+                            let part = postfix_step(pg, ast, links, last_step)
+                            var member = -1
+                            if (part >= 0) { member = child_with_role(pg, ast, links, part, "member") }
+                            if (member >= 0 && paged_get(uses, member) < 0 && spelling(src, ast, member) == "len") {
+                                if (paged_get(expressions, len_postfix) < 0) {
+                                    let status = lower_postfix_chain(pg, ast, links, src, declarations, uses, facts, records, expressions, exprs, expr_pos, args, len_postfix, owner, fuel, deadline, errors)
+                                    if (status != 0) { return status }
+                                }
+                                let operand = paged_get(expressions, len_postfix)
+                                if (operand >= 0) {
+                                    let op_pos = paged_get(expr_pos, operand)
+                                    let op_lane = paged_get(exprs, op_pos + 3)
+                                    if (op_lane == owned_text_type() || op_lane == text_view_type()) {
+                                        register_call(exprs, expr_pos, expressions, result, row, owner, text_length_op(), t, operand)
+                                        paged_push(args, row)
+                                        paged_push(args, operand)
+                                        paged_push(args, 0)
+                                        row = row - 1
+                                        continue
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 let fresh = list_new_receiver(pg, ast, links, src, row)
                 if (fresh >= 0) {
                     register_call(exprs, expr_pos, expressions, result, row, owner, list_new_op(), t, -1)
@@ -1528,6 +1652,12 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                     paged_push(args, row)
                     paged_push(args, operand)
                     paged_push(args, 0)
+                    row = row - 1
+                    continue
+                }
+                if (list_member_receiver(pg, ast, links, src, facts, records, row, "clear") >= 0) {
+                    // Lowered as a loop statement in `lower_list_clear`; keep
+                    // the receiver read expression for that loop to claim.
                     row = row - 1
                     continue
                 }
@@ -1551,7 +1681,8 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                 }
                 if (text_op > 0 && text_op != char_from_codepoint_op()) {
                     let postfix = call_postfix(pg, ast, links, row)
-                    if (text_op == clone_op() && paged_get(expressions, postfix) < 0) {
+                    let projected_text = text_op == clone_op() || text_op == char_at_op()
+                    if (projected_text && paged_get(expressions, postfix) < 0) {
                         let status = lower_postfix_chain(pg, ast, links, src, declarations, uses, facts, records, expressions, exprs, expr_pos, args, postfix, owner, fuel, deadline, errors)
                         if (status != 0) { return status }
                     }
@@ -1560,8 +1691,8 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                     if (inner >= 0) { receiver = inner }
                     var operand = paged_get(expressions, receiver)
                     if (operand < 0) { operand = descendant_expression(links, expressions, receiver) }
-                    let projected_clone = text_op == clone_op() && paged_get(expressions, postfix) >= 0
-                    if (projected_clone) {
+                    let projected_receiver = projected_text && paged_get(expressions, postfix) >= 0
+                    if (projected_receiver) {
                         operand = paged_get(expressions, postfix)
                     }
                     if (operand < 0) { return failed(errors, row, hir_unsupported()) }
@@ -1569,7 +1700,19 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                     paged_push(args, row)
                     paged_push(args, operand)
                     paged_push(args, 0)
-                    if (projected_clone) {
+                    if (projected_receiver && text_op == clone_op()) {
+                        row = row - 1
+                        continue
+                    }
+                    if (projected_receiver && text_op == char_at_op()) {
+                        let call_arguments = call_args(pg, ast, links, row)
+                        let argument = child_with_kind(pg, ast, links, call_arguments, "arg")
+                        if (argument < 0) { return failed(errors, row, hir_unsupported()) }
+                        let index_expr = descendant_expression(links, expressions, argument)
+                        if (index_expr < 0) { return failed(errors, row, hir_unsupported()) }
+                        paged_push(args, row)
+                        paged_push(args, index_expr)
+                        paged_push(args, 1)
                         row = row - 1
                         continue
                     }
@@ -3589,6 +3732,11 @@ fn lower_blocks(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
                 queue_block(pending, step, first_child(links, step), statement)
                 continue
             }
+            if (form == "expr-stmt") {
+                let status = lower_list_clear(pg, ast, links, src, declarations, uses, expression_ids, facts, records, block, statement, owner, locals, exprs, expr_pos, args, blocks, statements, fuel, deadline, errors)
+                if (status == 0) { continue }
+                if (status != hir_unsupported()) { return status }
+            }
             if (form == "is-stmt" || form == "agg-is-stmt") {
                 // A trailing `is` whose arms are bare expressions is the
                 // function's value: each arm returns its own value.
@@ -4094,8 +4242,12 @@ fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
             // The tail statement of a value-less program is a discarded effect.
             if (entry >= 0 && (!tail_statement || valueless) && kind(pg, ast, entry) == "expr-stmt") {
                 let call = discarded_call(pg, ast, links, expressions, entry)
-                if (call < 0) { return failed(errors, entry, hir_unsupported()) }
-                append_statement(statements, script, eval_statement(), -1, call, -1)
+                if (call >= 0) {
+                    append_statement(statements, script, eval_statement(), -1, call, -1)
+                } else {
+                    let cleared = lower_list_clear(pg, ast, links, src, declarations, uses, expressions, facts, records, script, entry, script, locals, exprs, expr_pos, args, blocks, statements, fuel, deadline, errors)
+                    if (cleared != 0) { return failed(errors, entry, hir_unsupported()) }
+                }
             }
             if (entry >= 0 && (kind(pg, ast, entry) == "is-stmt" || kind(pg, ast, entry) == "agg-is-stmt")) {
                 var arms = paged_new()

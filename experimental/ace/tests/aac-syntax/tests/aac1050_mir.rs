@@ -1973,3 +1973,100 @@ fn aac1068_t16_owned_char_at_and_len_bytes_use_temporary_views() {
         }
     ));
 }
+
+#[test]
+fn aac1068_t16_list_clear_empties_list_and_allows_reuse_in_av() {
+    let source = br#"fn clear_into(out List<int>) int {
+    out.clear()
+    out.clear()
+    out.push(42)
+    return out.len()
+}
+fn main() int {
+    var xs = List<int>.new()
+    xs.push(10)
+    xs.push(20)
+    xs.push(30)
+    let after = clear_into(xs)
+    var strs = List<Str>.new()
+    strs.push("alpha")
+    strs.push("beta")
+    strs.clear()
+    return xs.get(0) + (after - 1) + strs.len()
+}"#;
+    let bytes = run(source).expect("AAC list.clear MIR");
+    assert!(matches!(
+        execute_in_wire_family(&bytes),
+        ExecOutcome::Success {
+            value: Value::I32(42),
+            ..
+        }
+    ));
+}
+
+#[test]
+fn aac1068_t16_list_clear_refuses_invalid_calls_before_abc() {
+    use ace_aac_syntax_conformance::run_base_mir_control;
+
+    for source in [
+        br#"fn main() int {
+    var xs = List<int>.new()
+    xs.clear(1)
+    return 0
+}"#
+        .as_slice(),
+        br#"fn main() int {
+    let x = 5
+    x.clear()
+    return 0
+}"#
+        .as_slice(),
+        br#"fn main() int {
+    var xs = List<int>.new()
+    let n = xs.clear()
+    return 0
+}"#
+        .as_slice(),
+    ] {
+        let (report, abc) = run_base_mir_control(source, "mir").expect("AAC diagnostic");
+        assert!(report.starts_with("ERROR type."), "{report}");
+        assert!(abc.is_none());
+    }
+}
+
+#[test]
+fn aac1068_t16_chained_text_field_len_matches_av_and_refuses_args() {
+    use ace_aac_syntax_conformance::run_base_mir_control;
+
+    let source = br#"type Url {
+    scheme Str
+    host Str
+    path Str
+}
+fn main() int {
+    let u = Url { scheme: "https", host: "auto-lang.org", path: "/docs" }
+    if (u.scheme.len() == 0) { return 1 }
+    if (u.path.char_at(0).to_codepoint() != 47) { return 2 }
+    return u.scheme.len() * 10 + u.host.len()
+}"#;
+    let bytes = run(source).expect("AAC chained text field .len() MIR");
+    assert!(matches!(
+        execute_in_wire_family(&bytes),
+        ExecOutcome::Success {
+            value: Value::I32(63),
+            ..
+        }
+    ));
+
+    let bad = br#"type Url {
+    scheme Str
+}
+fn main() int {
+    let u = Url { scheme: "https" }
+    return u.scheme.len(1)
+}"#;
+    let (report, abc) = run_base_mir_control(bad, "mir").expect("AAC diagnostic");
+    assert!(report.starts_with("ERROR type."), "{report}");
+    assert!(abc.is_none());
+}
+

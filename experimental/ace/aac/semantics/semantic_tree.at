@@ -183,6 +183,9 @@ pub fn parse_semantic_source(pg List<int>, mode int, src List<List<int>>, id int
     // Work budget scales with the paged admission (512KiB/module): dense
     // sources legitimately exceed the old flat-era 64MiB estimate.
     let root = parse_cst_for_semantics(pg, mode, src, tree, edges, decls, diagnostic, 1048576, 1073741824, captures, firsts, nullable)
+    // Parser step/list-cap refusals (-4, -5) are resource refusals (-3), never
+    // malformed UTF-8 (-4 is reserved for `!paged_utf8_valid(src)` above).
+    if (root == -4 || root == -5) { return -3 }
     if (root < 0) { return root }
     if (paged_len(diagnostic) != 0 || has_error_nodes(tree, edges, root)) { return -7 }
     if (assert_lossless(tree, edges, decls, root, paged_len(src)) != 0) { return -8 }
