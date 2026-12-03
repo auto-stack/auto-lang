@@ -50,7 +50,7 @@ class Preparation:
         started = time.monotonic()
         process = subprocess.run(argv, cwd=cwd, env=env, input=payload, text=True,
                                  encoding='utf-8', errors='replace', capture_output=True,
-                                 timeout=1800)
+                                 timeout=3600)
         number = len(self.commands)
         (self.work / f'{number:02}.stdout').write_text(process.stdout, encoding='utf-8')
         (self.work / f'{number:02}.stderr').write_text(process.stderr, encoding='utf-8')
