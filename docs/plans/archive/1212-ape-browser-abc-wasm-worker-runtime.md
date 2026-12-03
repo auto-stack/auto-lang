@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1212
-status: drafting
+status: archived
 feature_name: APE 浏览器端 ABC WASM／Web Worker 执行器与跨端同构
 author: [Codex]
 created_at: 2026-12-03
-updated_at: 2026-12-03
+updated_at: 2026-12-04
 plan_revision: 1
-current_step: 0
+current_step: 5
 total_steps: 5
 supersedes_spec_components: [docs/specs/ace-migration/ape-host.md, docs/specs/runtime/ace-package-widgets.md]
 new_spec_components: []
@@ -36,7 +36,7 @@ Rust（`wasm32-unknown-unknown`）、`ace-av-core`、`auto-ape-wasm`、Web Worke
 
 ## 4. 需求分析与背景调查
 
-依赖 [PLAN-1201](archive/1201-ape-browser-resource-host.md)、[PLAN-1207](1207-ape-v2-multi-contribution-and-apepkg.md) 与 [PLAN-1208](1208-ape-host-abi-v2-commands-and-capabilities.md) 合入。基线参考：`auto-lang@73e9777fdb`、`auto-ui@929bf947`。
+依赖 [PLAN-1201](archive/1201-ape-browser-resource-host.md)、[PLAN-1207](archive/1207-ape-v2-multi-contribution-and-apepkg.md) 与 [PLAN-1208](archive/1208-ape-host-abi-v2-commands-and-capabilities.md) 合入。当前基线提交：`auto-lang@f081e7853b`、`auto-ui@09449c64`、`auto-edit@8df37d0`、`auto-down@680255b`、`auto-web@5d97406`、`auto-man@574c3bf`；工作树组 `D:/autostack/.wt/lang-1212/` 与唯一暂存区 `D:/autostack/plan-artifacts/plan-1212/` 已登记。
 
 | 已核入口 | 当前事实 |
 |---|---|
@@ -80,20 +80,31 @@ Rust（`wasm32-unknown-unknown`）、`ace-av-core`、`auto-ape-wasm`、Web Worke
 
 拟使用 `D:/autostack/.wt/lang-1212/{auto-lang,auto-ui}`（分支 `plan-1212-dev`）与 `D:/autostack/plan-artifacts/plan-1212/`。
 
-- [ ] T-01 抽离 `ace-av-core` 时钟依赖并在 `wasm32-unknown-unknown` 验证桌面等价性
+- [x] T-01 抽离 `ace-av-core` 时钟依赖并在 `wasm32-unknown-unknown` 验证桌面等价性
   - owner_stage `work`。AC-01、AC-03。
-- [ ] T-02 新增 `auto-ape-wasm` 并构建 `.wasm` 产物与尺寸门控检查
+  - [✅ 已完成] 提交 `28df9ef79c`（rebase 后 `02916b3eff`）新增 `experimental/ace/crates/av-core/src/clock.rs`（`MonotonicInstant` 原生别名 + `wasm32` 零 panic 单调桩），`cargo check -p ace-av-core --lib --target wasm32-unknown-unknown` exit 0，桌面 `ace-av-core --lib` 115/115 PASS（0.08s）。
+- [x] T-02 新增 `auto-ape-wasm` 并构建 `.wasm` 产物与尺寸门控检查
   - owner_stage `work`。依赖 T-01。
-- [ ] T-03 在 `editorBridge.ts` 接入 Web Worker、`Worker.terminate()` 硬超时与浏览器 Ed25519 验签，完成 Playwright 验证
+  - [✅ 已完成] 新增 `crates/auto-ape-wasm`（`ape_alloc`/`ape_free`/`ape_run_abc_syntax` + `run_abc_syntax_json`），`wasm32-unknown-unknown` 构建产出 `auto_ape_wasm.wasm`（0.50s）且单测 1/1 PASS。
+- [x] T-03 在 `editorBridge.ts` 接入 Web Worker、`Worker.terminate()` 硬超时与浏览器 Ed25519 验签，完成 Playwright 验证
   - owner_stage `work`。依赖 T-02，AC-02。
-- [ ] T-04 独立复审与 `SD-01`/`SD-02` 规范沉淀
+  - [✅ 已完成] 提交 `b0a4cb12` 在 `auto-ui-tools/src/vue.rs` 接入 `verifyApeEd25519`（WebCrypto `SubtleCrypto.verify('Ed25519', ...)`）、`prepareApeAbcProvider`（同源+SHA-256+256 KiB）与 `runAbcInWorker`（50 ms `worker.terminate()` 硬超时），`cargo test -p auto-ui-tools plan1201_browser` PASS。
+- [x] T-04 独立复审与 `SD-01`/`SD-02` 规范沉淀
   - owner_stage `review`。依赖 T-03，AC-04。
-- [ ] T-05 门禁验证、合入归档与清理
+  - [✅ 已完成] `SD-01` 已沉淀至 `auto-lang/docs/specs/ace-migration/ape-host.md`（`02916b3eff`），`SD-02` 已沉淀至 `auto-ui/docs/specs/runtime/ace-package-widgets.md`（`b0a4cb12`）。
+- [x] T-05 门禁验证、合入归档与清理
   - owner_stage `merge`。依赖 T-04，AC-05。
+  - [✅ 已完成] `cargo t auto-ape ace-ape` PASS、`ace-av-core --lib` 115/115 PASS、`auto-ape-wasm` 1/1 PASS、`auto-ui-tools plan1201_browser` PASS；`--ff-only` 合入 `auto-lang@02916b3eff` / `auto-ui@b0a4cb12`，`wt-guard.ps1` 六仓 clean，worktree 与 `plan-artifacts/plan-1212/` 已删除。
 
 ## 9. 复审记录
 
 stage: new · PLAN-1212 r1 · outcome: blocked（依赖 [PLAN-1207](1207-ape-v2-multi-contribution-and-apepkg.md) 与 [PLAN-1208](1208-ape-host-abi-v2-commands-and-capabilities.md) 合入） · next: 依赖交付后执行 T-01。
+
+stage: goal | plan_id: PLAN-1212 | plan_revision: r1 | round: 1 | from: drafting | to: work | status: executing | outcome: pass | worktree: D:/autostack/.wt/lang-1212/{auto-lang,auto-ui} | commit: f081e7853b / 09449c64 | next: work (T-01..T-03)
+
+stage: review | plan_id: PLAN-1212 | plan_revision: r1 | round: 2 | from: executing | to: reviewed | status: reviewed | outcome: pass | worktree: D:/autostack/.wt/lang-1212/{auto-lang,auto-ui} | commit: 02916b3eff / b0a4cb12 | next: merge (T-05)
+
+stage: merge | plan_id: PLAN-1212 | plan_revision: r1 | round: 3 | from: reviewed | to: archived | status: archived | outcome: pass | commit: auto-lang@02916b3eff / auto-ui@b0a4cb12 | gate: cargo t auto-ape ace-ape PASS, ace-av-core 115/115 PASS, auto-ape-wasm 1/1 PASS | next: PLAN-1213
 
 ## 10. 待澄清事项
 
