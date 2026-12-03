@@ -202,3 +202,7 @@ merge 级门。
 
 - 新增纯 Auto `std.datetime`（`stdlib/ace/asm/datetime.at`）：纯 `i32` 公历历法（`1..=9999` 年，Howard Hinnant 算法）、归一化 `Duration`（`[days, ms_of_day]`）、UTC `DateTime` 运算与 RFC 3339 格式化/解析（`Z`/`+HH:MM`/`-HH:MM` 换算至 UTC），Windows AV/AC PE/A2R/A2PY 四端实跑通过。
 - `std.time`（`stdlib/ace/sys/time.at`）新增 `now_rfc3339_utc() Str`，复用 `pf_now_ms()` 平台时钟端口。完整合同见 [ace-datetime-and-duration](../stdlib/design/ace-datetime-and-duration.md)。
+
+## PLAN-1203 · 钉版 Unicode 16.0.0 文本核心（`std.unicode`）
+
+- 新增纯 Auto `std.unicode`（`stdlib/ace/asm/unicode.at`，由 `scripts/gen_unicode_tables.py` 钉版 `16.0.0` 生成）：提供全 Unicode 分类、1:1 与多标量大小写折叠及 UAX #15 NFD/NFC 归一化（含算法 Hangul 音节与 Latin 组合表），Windows AV/AC PE/A2R/A2PY 四端实跑通过。`std.char` 既有 ASCII 兼容面保持不变。完整合同见 [ace-unicode-text](../stdlib/design/ace-unicode-text.md)。

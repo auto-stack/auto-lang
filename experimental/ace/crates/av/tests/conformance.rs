@@ -464,3 +464,5 @@ mod digest_1186;
 mod archive_write_1196;
 #[path = "cases/datetime_1202.rs"]
 mod datetime_1202;
+#[path = "cases/unicode_1203.rs"]
+mod unicode_1203;

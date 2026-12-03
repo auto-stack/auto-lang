@@ -259,6 +259,8 @@ const ASM_DIGEST_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/as
 const ASM_GZIP_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/gzip.at");
 /// PLAN-1202 T-02: shared pure-Auto Gregorian calendar, Duration, UTC DateTime, and RFC 3339.
 const ASM_DATETIME_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/datetime.at");
+/// PLAN-1203 T-02: pinned Unicode 16.0.0 classification, case folding, and NFD/NFC normalization.
+const ASM_UNICODE_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/unicode.at");
 
 /// 装配标准库集的平铺文件闭包（discover/assemble 消费；按名排序由调用方
 /// 的 assemble 逻辑负责）。纯 Auto 模块无来源候选（provider 选择面允许
@@ -277,6 +279,7 @@ pub fn stdlib_assembled_files() -> Vec<(String, String)> {
         ("digest.at".to_string(), ASM_DIGEST_PUBLIC.to_string()),
         ("gzip.at".to_string(), ASM_GZIP_PUBLIC.to_string()),
         ("datetime.at".to_string(), ASM_DATETIME_PUBLIC.to_string()),
+        ("unicode.at".to_string(), ASM_UNICODE_PUBLIC.to_string()),
     ]
 }
 
@@ -382,6 +385,7 @@ pub fn is_frozen_std_assembled_module(
         || matches!(id, "digest" if source == ASM_DIGEST_PUBLIC)
         || matches!(id, "gzip" if source == ASM_GZIP_PUBLIC)
         || matches!(id, "datetime" if source == ASM_DATETIME_PUBLIC)
+        || matches!(id, "unicode" if source == ASM_UNICODE_PUBLIC)
 }
 
 #[cfg(test)]
