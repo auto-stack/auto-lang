@@ -12,8 +12,8 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
-const MAX_MANIFEST: usize = 2 * 1024;
-const MAX_CATALOG: usize = 128 * 1024;
+pub(crate) const MAX_MANIFEST: usize = 2 * 1024;
+pub(crate) const MAX_CATALOG: usize = 128 * 1024;
 const MAX_PLUGINS: usize = 32;
 const MAX_PAYLOAD: usize = 256 * 1024;
 
@@ -27,7 +27,7 @@ pub enum Payload {
 }
 
 impl Payload {
-    fn filename_for(self, point: &str) -> &'static str {
+    pub(crate) fn filename_for(self, point: &str) -> &'static str {
         match (self, point) {
             (Self::Resource, OUTLINE_POINT) => "outline.json",
             (Self::Resource, _) => "syntax.json",
@@ -68,7 +68,7 @@ struct Declaration {
     parser_abi: Option<u32>,
 }
 
-fn valid_key(s: &str) -> bool {
+pub(crate) fn valid_key(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 64
         && s.bytes().all(|c| {
@@ -275,6 +275,10 @@ impl Catalog {
 
     pub fn policy_version(&self) -> u64 {
         self.policy_version
+    }
+
+    pub fn active_version(&self, id: &str) -> Option<&str> {
+        self.plugins.get(id).map(|record| record.active.version())
     }
 
     pub fn pending_for(&self, id: &str) -> Option<&Package> {
@@ -707,7 +711,7 @@ fn read_bounded(path: &Path, limit: usize) -> Result<Vec<u8>, Error> {
     Ok(bytes)
 }
 
-fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), Error> {
+pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), Error> {
     let mut temp = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
     temp.write_all(bytes)?;
     temp.as_file().sync_all()?;
@@ -804,7 +808,7 @@ pub fn sign_package_dir(
     Ok(())
 }
 
-fn open_distribution(directory: &Path) -> Result<(Package, Vec<u8>), Error> {
+pub(crate) fn open_distribution(directory: &Path) -> Result<(Package, Vec<u8>), Error> {
     let package: Package =
         decode_declaration(&read_bounded(&directory.join("plugin.atom"), MAX_MANIFEST)?)?
             .deserialize_into()

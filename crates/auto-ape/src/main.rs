@@ -89,6 +89,33 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             })?;
             println!("{}", catalog.revision());
         }
+        [action, root, base_url] if action == "remote-set" => {
+            let store = open_store(host.as_deref(), Path::new(root))?;
+            let cfg = store.set_remote_source(base_url.to_str().ok_or(usage())?)?;
+            println!("{}", cfg.source_url);
+        }
+        [action, root] if action == "remote-list" => {
+            let store = open_store(host.as_deref(), Path::new(root))?;
+            println!("{}", serde_json::to_string_pretty(&store.remote_list()?)?);
+        }
+        [action, root, id, version] if action == "remote-install" => {
+            let store = open_store(host.as_deref(), Path::new(root))?;
+            let (cat, _) = store.remote_install_with(
+                id.to_str().ok_or(usage())?,
+                version.to_str().ok_or(usage())?,
+                |_, _| Ok(()),
+            )?;
+            println!("{}", cat.revision());
+        }
+        [action, root, id, version] if action == "remote-update" => {
+            let store = open_store(host.as_deref(), Path::new(root))?;
+            let (cat, _) = store.remote_update_with(
+                id.to_str().ok_or(usage())?,
+                version.to_str().ok_or(usage())?,
+                |_, _| Ok(()),
+            )?;
+            println!("{}", cat.revision());
+        }
         [action, declaration, payload, output] if action == "pack" => {
             pack(
                 Path::new(declaration),

@@ -1,8 +1,10 @@
 //! Local APE package storage and the editor.syntax/v1 contract.
 #[cfg(feature = "av")]
 pub mod av;
+pub mod remote;
 pub mod store;
 pub mod trust;
+pub use remote::{RemoteCatalog, RemoteConfig, RemoteEntry, RemotePackageStatus};
 pub use store::{Catalog, Command, Package, PackageStore, Payload};
 pub use trust::{KeyPairFile, TrustConfig};
 
