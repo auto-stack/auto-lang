@@ -39,7 +39,7 @@ pub use abi::{
 };
 pub use pkg::{Contribution, Dependency, SettingKind, SettingSpec, CURRENT_HOST_API};
 pub use remote::{RemoteCatalog, RemoteConfig, RemoteEntry, RemotePackageStatus};
-pub use store::{Catalog, Command, Package, PackageStore, Payload};
+pub use store::{Catalog, CatalogPluginSummary, Command, Package, PackageStore, Payload};
 pub use trust::{KeyPairFile, TrustConfig};
 
 use serde::{Deserialize, Serialize};

@@ -578,7 +578,46 @@ pub struct Catalog {
     plugins: BTreeMap<String, Versions>,
 }
 
+/// Public read-only summary of one installed plugin in [`Catalog`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CatalogPluginSummary {
+    pub id: String,
+    pub active_version: String,
+    pub generation: u64,
+    pub authorized: bool,
+    pub pending_version: Option<String>,
+    pub pending_new_permissions: Vec<String>,
+}
+
 impl Catalog {
+    /// Returns read-only summaries of all plugins in this catalog snapshot.
+    pub fn summaries(&self) -> Vec<CatalogPluginSummary> {
+        self.plugins
+            .iter()
+            .map(|(id, record)| {
+                let (pending_version, pending_new_permissions) = match &record.pending {
+                    Some(pending) => {
+                        let new_perms = pending
+                            .permissions()
+                            .iter()
+                            .filter(|p| !record.granted_permissions.contains(*p))
+                            .cloned()
+                            .collect();
+                        (Some(pending.version().to_string()), new_perms)
+                    }
+                    None => (None, Vec::new()),
+                };
+                CatalogPluginSummary {
+                    id: id.clone(),
+                    active_version: record.active.version().to_string(),
+                    generation: record.generation,
+                    authorized: record.authorized,
+                    pending_version,
+                    pending_new_permissions,
+                }
+            })
+            .collect()
+    }
     pub fn revision(&self) -> u64 {
         self.revision
     }
