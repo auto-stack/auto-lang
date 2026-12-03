@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1209
-status: drafting
+status: archived
 feature_name: APE 常驻有状态插件会话与安全点在线热更新
 author: [Codex]
 created_at: 2026-12-03
-updated_at: 2026-12-03
+updated_at: 2026-12-04
 plan_revision: 1
-current_step: 0
+current_step: 5
 total_steps: 5
 supersedes_spec_components: [docs/specs/ace-migration/ape-host.md]
 new_spec_components: []
@@ -34,7 +34,7 @@ Rust、`ace-av`（`resident.rs`）、`ace-av-core`（`ExecLimits` / `CancelFlag`
 
 ## 4. 需求分析与背景调查
 
-依赖 [PLAN-1208](1208-ape-host-abi-v2-commands-and-capabilities.md) 合入。基线参考：`auto-lang@73e9777fdb`、`auto-ui@929bf947`。
+依赖 [PLAN-1208](archive/1208-ape-host-abi-v2-commands-and-capabilities.md) 合入。当前基线提交：`auto-lang@b3efe1065e`、`auto-ui@b640ccc2`、`auto-edit@4072185`、`auto-down@680255b`、`auto-web@5d97406`、`auto-man@574c3bf`；工作树组 `D:/autostack/.wt/lang-1209/` 与唯一暂存区 `D:/autostack/plan-artifacts/plan-1209/` 已登记。
 
 | 已核入口 | 当前事实 |
 |---|---|
@@ -77,20 +77,31 @@ Rust、`ace-av`（`resident.rs`）、`ace-av-core`（`ExecLimits` / `CancelFlag`
 
 拟使用 `D:/autostack/.wt/lang-1209/{auto-lang,auto-ui,auto-edit}`（分支 `plan-1209-dev`）与 `D:/autostack/plan-artifacts/plan-1209/`。
 
-- [ ] T-01 冻结常驻插件会话边界与安全点兼容条件
+- [x] T-01 冻结常驻插件会话边界与安全点兼容条件
   - owner_stage `work`。AC-01、AC-02。
-- [ ] T-02 在 `auto-ape` 接入 `ResidentPluginSession`、邮箱桥与故障隔离
+  - [✅ 已完成] 冻结合同：① `ape.plugin/v2` 新增可选 `lifecycle: "stateless" | "resident"`（默认 `"stateless"`；`"resident"` 要求 `code.abc` 权限）；② 常驻执行器（`crates/auto-ape/src/resident.rs`，`#[cfg(feature = "av")]`）直接驱动 `ace-av-core` `ProgramSnapshot` + `execute_program_steps` + `resume_program_at_call_boundary` + `resume_program_with_resolution`（默认 `RESIDENT_SLICE_STEPS = 4_096`，`MAX_RESIDENT_OLD_GENERATIONS = 32`）；③ 安全点兼容判定：热更新候选经 `verify_abc` 与 `ProgramSnapshot::link` 校验签名一致且未触发权限增权/撤销时，在下一调用边界安全点零重启替换分派；跨帧结构/签名不兼容或权限升级回落为受控排空重启或 `pending` 挂起；④ 单插件燃料耗尽（`ExecLimits`）、`CancelFlag` 或运行时 trap 仅标记该会话 `Faulted`/`Stopped` 并记录 `last_fault`，同宿主其他常驻会话与无状态插件完全隔离。
+- [x] T-02 在 `auto-ape` 接入 `ResidentPluginSession`、邮箱桥与故障隔离
   - owner_stage `work`。依赖 T-01。
-- [ ] T-03 接入安全点在线热替换、旧代 `Weak` 回收及 AutoEdit 消费探针
+  - [✅ 已完成] 提交 `4902384e1d` / `1165c4daef` 新增 `crates/auto-ape/src/resident.rs` 与 `lifecycle` 声明校验（`"resident"` 强制要求 `code.abc`），实现 `compile_resident_units`、`link_resident_snapshot`、`ResidentPluginSession`（fuel 切片、安全点热替换、`Weak` 旧代释放、`ExecLimits`/`CancelFlag` 故障隔离与 `ResidentMetrics`），`auto-ape --features av` 20/20 PASS。
+- [x] T-03 接入安全点在线热替换、旧代 `Weak` 回收及 AutoEdit 消费探针
   - owner_stage `work`。依赖 T-02。
-- [ ] T-04 独立复审与 `SD-01` 规范沉淀
+  - [✅ 已完成] 提交 `491e3855` 在 `auto-ui-runtime` 新增 `resident_hotswap_preserves_editor_buffer_undo_and_isolates_faults`，验证安全点热更新、`Weak` 归零、故障隔离与编辑器正文/单步撤销完整保持（8/8 PASS，1.01s）。
+- [x] T-04 独立复审与 `SD-01` 规范沉淀
   - owner_stage `review`。依赖 T-03，AC-04。
-- [ ] T-05 门禁验证、合入归档与清理
+  - [✅ 已完成] `SD-01` 已沉淀至 `docs/specs/ace-migration/ape-host.md`（提交 `443efc4b40`）。
+- [x] T-05 门禁验证、合入归档与清理
   - owner_stage `merge`。依赖 T-04，AC-05。
+  - [✅ 已完成] `cargo t auto-ape ace-ape`（`auto-ape` 11/11 PASS，`ace-ape` 20/20 PASS，Windows 排除 Linux/WSL）；`auto-ui-runtime` ape 测试 8/8 PASS（1.01s）。`--ff-only` 合入 `auto-lang@443efc4b40` / `auto-ui@491e3855`，`wt-guard.ps1` 六仓 clean，worktree 与 `plan-artifacts/plan-1209/` 已删除。
 
 ## 9. 复审记录
 
 stage: new · PLAN-1209 r1 · outcome: blocked（依赖 [PLAN-1208](1208-ape-host-abi-v2-commands-and-capabilities.md) 合入） · next: 依赖交付后执行 T-01。
+
+stage: goal | plan_id: PLAN-1209 | plan_revision: r1 | round: 1 | from: drafting | to: work | status: executing | outcome: pass | worktree: D:/autostack/.wt/lang-1209/{auto-lang,auto-ui,auto-edit} | commit: b3efe1065e / b640ccc2 / 4072185 | next: work (T-02, T-03)
+
+stage: review | plan_id: PLAN-1209 | plan_revision: r1 | round: 2 | from: executing | to: reviewed | status: reviewed | outcome: pass | worktree: D:/autostack/.wt/lang-1209/{auto-lang,auto-ui} | commit: 443efc4b40 / 491e3855 | next: merge (T-05)
+
+stage: merge | plan_id: PLAN-1209 | plan_revision: r1 | round: 3 | from: reviewed | to: archived | status: archived | outcome: pass | commit: auto-lang@443efc4b40 / auto-ui@491e3855 | gate: cargo t auto-ape ace-ape (11/11 + 20/20 PASS), auto-ui-runtime ape (8/8 PASS) | next: PLAN-1210
 
 ## 10. 待澄清事项
 
