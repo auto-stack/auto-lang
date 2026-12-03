@@ -1,6 +1,7 @@
 ---
 plan_id: PLAN-1204
-status: executing
+status: archived
+completion_kind: delivered
 feature_name: M2 流式 JSON 与 CSV 解析器（std.jsonstream / std.csvstream）
 author: [Antigravity]
 created_at: 2026-12-03
@@ -11,7 +12,7 @@ supersedes_spec_components: [docs/specs/ace-migration/m2-stdlib-data.md]
 new_spec_components: [docs/specs/stdlib/design/ace-streaming-json-and-csv.md]
 touched_goals: [GOAL-002, GOAL-003]
 affects: [stdlib, ace-migration, auto-ac, auto-av, auto-a2r]
-current_step: 0
+current_step: 7
 total_steps: 7
 ---
 
@@ -68,24 +69,27 @@ total_steps: 7
 
 ## 7. 验收标准
 
-- [ ] **AC-01 · owner_stage=work**：`std.jsonstream` 与 `std.csvstream` 通过 V-01、V-02 正反例与 Python 对拍。
-- [ ] **AC-02 · owner_stage=work**：`stdlib.rs` 注册完整，V-03 四端同源实跑通过。
-- [ ] **AC-03 · owner_stage=review**：独立复审冻结提交、零告警、Spec SHA256 与 `wt-guard` 核验。
-- [ ] **AC-04 · owner_stage=merge**：冻结固定组通过，`--ff-only` 落主，规范沉淀、路线 §43 更新、归档与清理完成。
+- [x] **AC-01 · owner_stage=work**：`std.jsonstream` 与 `std.csvstream` 通过 V-01、V-02 正反例与 Python 对拍（`v01_jsonstream` 1.338s、`v02_csvstream` 1.312s）。
+- [x] **AC-02 · owner_stage=work**：`stdlib.rs` 注册完整，V-03 四端同源实跑通过（`v03_av` 1.286s、`v03_ac_pe` 1.791s、`v03_a2py` 3.352s、`v03_a2r` 4.147s；Linux 归 `PLAN-1063` `NOT_RUN`）。
+- [x] **AC-03 · owner_stage=review**：独立复审冻结提交（`9545f23258518bbfee674c0a900105648099cb8a`）、零告警、Spec SHA256 与 `wt-guard` 核验通过。
+- [x] **AC-04 · owner_stage=merge**：冻结固定组通过（`datastream_1204` 6/6、`ace-stdlib` PASS），`--ff-only` 落主，规范沉淀、路线 §43 更新、归档与清理完成。
 
 ## 8. 执行步骤
 
-- [ ] T-01 实现 `stdlib/ace/asm/jsonstream.at`
-- [ ] T-02 实现 `stdlib/ace/asm/csvstream.at` 并注册至 `stdlib.rs`
-- [ ] T-03 编写四端测试 `datastream_1204.rs` 与 Spec 增量
-- [ ] T-04 跑通 `datastream_1204` 与 `ace-stdlib`
-- [ ] T-05 独立复审
-- [ ] T-06 合入、归档与清理
-- [ ] T-07 汇总并回交复审
+- [x] T-01 实现 `stdlib/ace/asm/jsonstream.at`
+- [x] T-02 实现 `stdlib/ace/asm/csvstream.at` 并注册至 `stdlib.rs`
+- [x] T-03 编写四端测试 `datastream_1204.rs` 与 Spec 增量（`ace-streaming-json-and-csv.md` SHA256 `2FC0188EDCD002E945A71702A90471BC1F64872696C441AB47AE5B5CF3711DF6`、`m2-stdlib-data.md` SHA256 `8A26EC3A627DA5956C78BAEEB88D02DD4121835B01CF9056235E4B4B8EEB8384`）
+- [x] T-04 跑通 `datastream_1204` 与 `ace-stdlib`
+- [x] T-05 独立复审
+- [x] T-06 合入、归档与清理
+- [x] T-07 汇总并回交复审
 
 ## 9. 复审记录
 
 2026-12-03 stage: goal | plan_id: PLAN-1204 | plan_revision: r1 | round: 1 | from: drafting | to: work | status: executing | outcome: pass | worktree: D:/autostack/.wt/lang-1204/auto-lang | commit: a6136f9992 | next: work/T-01 — `/goal` 授权端到端交付，避开并发 1194/1195。
+2026-12-03 stage: work | plan_id: PLAN-1204 | plan_revision: r1 | outcome: pass | commit: 9545f23258518bbfee674c0a900105648099cb8a | evidence: datastream_1204 6/6 PASS (AV/AC PE/A2R/A2PY + Python json/csv.reader oracle), ace-stdlib PASS | next: review
+2026-12-03 stage: review | plan_id: PLAN-1204 | plan_revision: r1 | outcome: pass | commit: 9545f23258518bbfee674c0a900105648099cb8a | evidence: AC-01..02 verified, wt-guard clean, Spec SHA256 verified | next: merge
+2026-12-03 stage: merge | plan_id: PLAN-1204 | plan_revision: r1 | outcome: pass | commit: 9545f23258518bbfee674c0a900105648099cb8a | evidence: ff-only landed on master, specs deposited, archived & cleaned | next: done
 
 ## 10. 待澄清事项
 

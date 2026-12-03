@@ -1172,7 +1172,7 @@ B仍按原EVENT-SPLIT/三波/UI→OS→候选/安装/退役；不等完整982/98
 | **泛型集合与迭代器** | 可独立建档。先核 963/1120/1121/1131 的泛型、拥有型容器和旧操作映射，按一个真实集合/排序消费者冻结首片。 |
 | **Unicode 文本** | [PLAN-1203](../../plans/archive/1203-m2-unicode-text-core.md) `archived`（7/7 已落主）：钉版 16.0.0 表数据，纯 Auto `std.unicode` 交付分类、大小写折叠与 NFD/NFC 归一化。 |
 | **正则** | 可先确定旧模式分母和有界引擎范围，Unicode 字符类相关工作消费 Unicode 文本的正式合同。旧正则用例按操作接替。 |
-| **流式 JSON／CSV** | 已立项 [PLAN-1204](../../plans/1204-m2-streaming-json-and-csv.md)（`executing`）：纯 Auto 增量流式 `std.jsonstream`（含精确 `u64`/`i64`）与 `std.csvstream`。 |
+| **流式 JSON／CSV** | [PLAN-1204](../../plans/archive/1204-m2-streaming-json-and-csv.md) `archived`（7/7 已落主）：纯 Auto 增量流式 `std.jsonstream`（含精确 `u64`/`i64`）与 `std.csvstream`。 |
 | **流式压缩与归档写入** | [PLAN-1196](../../plans/archive/1196-m2-streaming-compression-and-archive-write.md) `archived`（7/7 已落主）。已交 `std.gzip`、`std.gzipfile` 与 `std.zip` Stored 写入（复用 `std.digest` 公共 CRC-32）。 |
 | **脚本常用库** | 首片 [PLAN-1202](../../plans/archive/1202-m2-datetime-duration-and-rfc3339.md) `archived`（7/7 已落主）：纯 Auto `std.datetime`（Duration、UTC 日期时间、RFC 3339）与 `std.time.now_rfc3339_utc()`；参数解析与日志按消费者另拆。 |
 
