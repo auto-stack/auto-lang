@@ -7579,8 +7579,20 @@ pub(crate) fn view_data_init_expr(literal: &str) -> Option<Expr> {
     // view-data 初值物化静默走 PARSE-FAIL（None）臂，读改写产物悬空在
     // 「no local named __age_s_*」。壳补 `-> int` 注解 + 尾部 return；仅取
     // Let 值，返回语句不影响提取。
+    // PLAN-1190 (026): object-row list literals (`[{ id: 1, col1: "..." }]`)
+    // require `SourceProfile::AgePackage` so `{ k: v }` parses as `ObjectLit`.
     let src = format!("fn __age_vd_cast() int {{ let __v = {literal}; return 0 }}");
-    let items = parse_program_items(&src).ok()?;
+    let items = parse_program_items(&src).ok().or_else(|| {
+        let desugared = desugar_widget_src(&src).ok()?;
+        match parse_domain_whole_module(
+            &desugared,
+            SourceProfile::AgePackage,
+            FrontBudget::WORK_OWNED_64MIB,
+        ) {
+            FrontOutcome::Ok(ok) => Some(ok.program.items),
+            _ => None,
+        }
+    })?;
     let body = items.iter().find_map(|item| match item {
         Item::Fn(f) if f.name.name == "__age_vd_cast" => Some(&f.body),
         _ => None,
@@ -7751,6 +7763,129 @@ pub(super) fn handler_reads_view_data(
 /// `self`。PLAN-105 冻结了两条待定面：**迭代**（`for r in .xs`）和**下标**
 /// （`.xs[i]`）必须具名拒绝——本变体只改其它位置的读（调用实参、赋值右值、
 /// 方法接收者），这两处保持原样。
+/// PLAN-1190 (W2 026): promote untyped `view_data` list fields (`name = [...]`)
+/// that are mutated in handlers (`.xs = ...`, `.xs.push(...)`) or hold
+/// object-row literals iterated in handlers (`for r in .xs`) into real mutable
+/// `List` (`List<Dyn>`) model fields so state mutation, iteration, and read-back
+/// share one authoritative state-root cell. Read-only scalar view-data lists
+/// (such as `p1153`'s `var rows = [1, 2]`) remain in `view_data`.
+pub(super) fn materialize_mutable_view_data_lists(node: &mut ComponentNode) {
+    use super::ast::ExprKind;
+    if node.view_data.is_empty() {
+        return;
+    }
+    let mut mutated: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut iterated: std::collections::HashSet<String> = std::collections::HashSet::new();
+    fn self_field_name(expr: &Expr) -> Option<&str> {
+        let ExprKind::Field { base, name } = &expr.kind else {
+            return None;
+        };
+        if matches!(&base.kind, ExprKind::Var(v) if v.name == "self") {
+            Some(name.name.as_str())
+        } else {
+            None
+        }
+    }
+    fn scan_stmts(
+        stmts: &[ComponentStmt],
+        mutated: &mut std::collections::HashSet<String>,
+        iterated: &mut std::collections::HashSet<String>,
+    ) {
+        for stmt in stmts {
+            match stmt {
+                ComponentStmt::Assign(a) => {
+                    if !a.bare {
+                        mutated.insert(a.field.clone());
+                    }
+                }
+                ComponentStmt::Call { call, .. } | ComponentStmt::Effect { value: call, .. } => {
+                    if let ExprKind::Method { recv, name, .. } = &call.kind {
+                        if matches!(
+                            name.name.as_str(),
+                            "push" | "pop" | "clear" | "remove" | "insert" | "set"
+                        ) {
+                            if let Some(field) = self_field_name(recv) {
+                                mutated.insert(field.to_string());
+                            }
+                        }
+                    }
+                }
+                ComponentStmt::For { iter, body, .. } => {
+                    if let Some(field) = self_field_name(iter) {
+                        iterated.insert(field.to_string());
+                    }
+                    scan_stmts(body, mutated, iterated);
+                }
+                ComponentStmt::If { then, els, .. } => {
+                    scan_stmts(then, mutated, iterated);
+                    if let Some(e) = els {
+                        scan_stmts(e, mutated, iterated);
+                    }
+                }
+                ComponentStmt::While { body, .. } => scan_stmts(body, mutated, iterated),
+                ComponentStmt::Try { body, catch, .. } => {
+                    scan_stmts(body, mutated, iterated);
+                    scan_stmts(catch, mutated, iterated);
+                }
+                _ => {}
+            }
+        }
+    }
+    for handler in &node.handlers {
+        scan_stmts(&handler.stmts, &mut mutated, &mut iterated);
+    }
+    let mut read_by_handler = vec![false; node.view_data.len()];
+    for handler in &node.handlers {
+        for (slot, used) in read_by_handler
+            .iter_mut()
+            .zip(handler_reads_view_data(&handler.stmts, &node.view_data))
+        {
+            *slot |= used;
+        }
+    }
+    let old_vd = std::mem::take(&mut node.view_data);
+    let mut kept_vd = Vec::with_capacity(old_vd.len());
+    for (vd, is_read) in old_vd.into_iter().zip(read_by_handler) {
+        let already_field = node.fields.iter().any(|f| f.name == vd.name);
+        let init_opt = (!already_field)
+            .then(|| view_data_init_expr(&vd.literal))
+            .flatten();
+        let promote = match init_opt.as_ref().map(|e| &e.kind) {
+            Some(ExprKind::ArrayLit(elems)) => {
+                mutated.contains(&vd.name)
+                    || ((iterated.contains(&vd.name) || is_read)
+                        && !elems.is_empty()
+                        && elems
+                            .iter()
+                            .all(|e| matches!(e.kind, ExprKind::ObjectLit { .. })))
+            }
+            _ => false,
+        };
+        if promote {
+            if let Some(init) = init_opt {
+                node.fields.push(ComponentField {
+                    name: vd.name,
+                    ty: "List".to_string(),
+                    ty_span: vd.span,
+                    collection_type: Some(TypeAnn {
+                        kind: TypeRef::Record(Ident {
+                            name: "List".to_string(),
+                            span: vd.span,
+                        }),
+                        span: vd.span,
+                    }),
+                    init,
+                    mutable: true,
+                    span: vd.span,
+                });
+                continue;
+            }
+        }
+        kept_vd.push(vd);
+    }
+    node.view_data = kept_vd;
+}
+
 pub(super) fn rewrite_package_handler_view_data_reads(node: &mut ComponentNode) {
     let vd = std::mem::take(&mut node.view_data);
     for handler in &mut node.handlers {
@@ -8855,6 +8990,7 @@ fn infer_bare_list_fields(node: &mut ComponentNode, records: &[String]) {
         field: &str,
         params: &[(String, String)],
         records: &[String],
+        allow_dyn_objects: bool,
         inferred: &mut Option<String>,
         ambiguous: &mut bool,
         dyn_assigned: &mut bool,
@@ -8925,12 +9061,18 @@ fn infer_bare_list_fields(node: &mut ComponentNode, records: &[String]) {
                             | crate::source::ast::Arg::MovePos(arg)] = args.as_slice()
                             {
                                 match expr_elem_type(arg, params, records) {
-                                    Some(ty) => match inferred {
+                                    Some(ty) if !*dyn_assigned => match inferred {
                                         None => *inferred = Some(ty),
                                         Some(prev) if prev == &ty => {}
                                         Some(_) => *ambiguous = true,
                                     },
-                                    None => *ambiguous = true,
+                                    _ if allow_dyn_objects
+                                        && matches!(arg.kind, ExprKind::ObjectLit { .. })
+                                        && inferred.is_none() =>
+                                    {
+                                        *dyn_assigned = true;
+                                    }
+                                    _ => *ambiguous = true,
                                 }
                             } else {
                                 *ambiguous = true;
@@ -8942,12 +9084,18 @@ fn infer_bare_list_fields(node: &mut ComponentNode, records: &[String]) {
                     ExprKind::ArrayLit(items) => {
                         for item in items {
                             match expr_elem_type(item, params, records) {
-                                Some(ty) => match inferred {
+                                Some(ty) if !*dyn_assigned => match inferred {
                                     None => *inferred = Some(ty),
                                     Some(prev) if prev == &ty => {}
                                     Some(_) => *ambiguous = true,
                                 },
-                                None => *ambiguous = true,
+                                _ if allow_dyn_objects
+                                    && matches!(item.kind, ExprKind::ObjectLit { .. })
+                                    && inferred.is_none() =>
+                                {
+                                    *dyn_assigned = true;
+                                }
+                                _ => *ambiguous = true,
                             }
                         }
                     }
@@ -8955,6 +9103,18 @@ fn infer_bare_list_fields(node: &mut ComponentNode, records: &[String]) {
                     // dynamic producer marks the field `Dyn`-elemented unless
                     // a concrete push already proved an element type.
                     _ if dynamic_source(&a.rhs) => {
+                        if inferred.is_some() {
+                            *ambiguous = true;
+                        } else {
+                            *dyn_assigned = true;
+                        }
+                    }
+                    // PLAN-1190 (026): on untyped `List = []` fields, helper
+                    // calls such as `copy_records(.customers)` or
+                    // `browse_columns(...)` return `List<Dyn>` on the package
+                    // face; leaving the field as default `List<StrOwned>` would
+                    // fail checked unboxing at runtime.
+                    ExprKind::Call { .. } if allow_dyn_objects => {
                         if inferred.is_some() {
                             *ambiguous = true;
                         } else {
@@ -8973,17 +9133,62 @@ fn infer_bare_list_fields(node: &mut ComponentNode, records: &[String]) {
                     _ => *ambiguous = true,
                 },
                 ComponentStmt::If { then, els, .. } => {
-                    walk_stmts(then, field, params, records, inferred, ambiguous, dyn_assigned);
+                    walk_stmts(
+                        then,
+                        field,
+                        params,
+                        records,
+                        allow_dyn_objects,
+                        inferred,
+                        ambiguous,
+                        dyn_assigned,
+                    );
                     if let Some(e) = els {
-                        walk_stmts(e, field, params, records, inferred, ambiguous, dyn_assigned);
+                        walk_stmts(
+                            e,
+                            field,
+                            params,
+                            records,
+                            allow_dyn_objects,
+                            inferred,
+                            ambiguous,
+                            dyn_assigned,
+                        );
                     }
                 }
                 ComponentStmt::For { body, .. } | ComponentStmt::While { body, .. } => {
-                    walk_stmts(body, field, params, records, inferred, ambiguous, dyn_assigned);
+                    walk_stmts(
+                        body,
+                        field,
+                        params,
+                        records,
+                        allow_dyn_objects,
+                        inferred,
+                        ambiguous,
+                        dyn_assigned,
+                    );
                 }
                 ComponentStmt::Try { body, catch, .. } => {
-                    walk_stmts(body, field, params, records, inferred, ambiguous, dyn_assigned);
-                    walk_stmts(catch, field, params, records, inferred, ambiguous, dyn_assigned);
+                    walk_stmts(
+                        body,
+                        field,
+                        params,
+                        records,
+                        allow_dyn_objects,
+                        inferred,
+                        ambiguous,
+                        dyn_assigned,
+                    );
+                    walk_stmts(
+                        catch,
+                        field,
+                        params,
+                        records,
+                        allow_dyn_objects,
+                        inferred,
+                        ambiguous,
+                        dyn_assigned,
+                    );
                 }
                 _ => {}
             }
@@ -8992,8 +9197,8 @@ fn infer_bare_list_fields(node: &mut ComponentNode, records: &[String]) {
     let handlers = node.handlers.clone();
     for f in &mut node.fields {
         let bare_empty = matches!(&f.init.kind, ExprKind::ArrayLit(items) if items.is_empty());
-        let is_bare = f.ty.trim() == "[]"
-            || (f.ty.trim() == "List" && f.collection_type.is_none() && bare_empty);
+        let is_list_word = f.ty.trim() == "List" && f.collection_type.is_none() && bare_empty;
+        let is_bare = f.ty.trim() == "[]" || is_list_word;
         if !is_bare {
             continue;
         }
@@ -9014,6 +9219,7 @@ fn infer_bare_list_fields(node: &mut ComponentNode, records: &[String]) {
                 &f.name,
                 &params,
                 records,
+                is_list_word,
                 &mut inferred,
                 &mut ambiguous,
                 &mut dyn_assigned,

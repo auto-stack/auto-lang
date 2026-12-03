@@ -364,3 +364,58 @@ widget App {
         assert!(err.iter().any(|d| d.code.starts_with("source.")), "{err:?}");
     }
 }
+
+/// PLAN-1190 (026): untyped object-row list fields that are mutated or iterated
+/// in package handlers promote from inert `view_data` into mutable `List` model fields.
+#[test]
+fn p1190_mutable_view_data_object_lists_materialize_and_iterate() {
+    let app = r#"use util: copy_rows
+
+widget App {
+    model {
+        var n int = 0
+        initial List = []
+        customers = [
+            { id: 1, col1: "Alfreds", col2: "México D.F." },
+            { id: 2, col1: "Bon app'", col2: "Marseille" }
+        ]
+        products = [
+            { id: 10, col1: "Chai" }
+        ]
+        rows = []
+    }
+    view { col { spacer {} } }
+    msg { Init, Add, Reset }
+    on {
+        .Init -> {
+            .initial = copy_rows(.customers)
+            for r in .customers {
+                if r.id >= .n { .n = r.id + 1 }
+            }
+            for p in .products {
+                .rows.push({ id: p.id, name: p.col1 })
+            }
+        }
+        .Add -> {
+            .customers.push({ id: .n, col1: "New", col2: "Berlin" })
+            .n = .n + 1
+        }
+        .Reset -> {
+            .customers = copy_rows(.initial)
+        }
+    }
+}
+"#;
+    let util = r#"pub fn copy_rows(src List) List {
+    var out List = []
+    for r in src {
+        out.push(r)
+    }
+    return out
+}
+"#;
+    or_report(compile_main(&[
+        unit("app", "app", app),
+        unit("app", "util", util),
+    ]));
+}

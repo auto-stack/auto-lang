@@ -360,7 +360,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 let v = self.fb.ins().ireduce(types::I32, bit);
                 self.def_scalar(dst, v)?;
             }
-            Shape::Text2Unit => {
+            Shape::Text2Unit | Shape::IntUnit => {
                 let zero = self.fb.ins().iconst(types::I32, 0);
                 self.def_scalar(dst, zero)?;
             }

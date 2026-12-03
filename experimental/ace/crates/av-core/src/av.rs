@@ -8568,6 +8568,51 @@ fn dispatch_with_host<V: ModuleView>(
                                 return Some(out);
                             }
                         }
+                        // PLAN-1190 (026): a bare `Value::Record` taken as an
+                        // `Object` (or matching `Record`) follows the same
+                        // checked conversion as a boxed `Value::Dyn(Record)`.
+                        inner @ Value::Record(r) => {
+                            let rec_ty = match resolve_dyn_type(
+                                v, func_idx, r.ty, st, limits, cancel, started,
+                            ) {
+                                DynTypeResolve::Ready(t) => t,
+                                DynTypeResolve::Stopped(out) => return Some(out),
+                                DynTypeResolve::OutsideClosure => {
+                                    return Some(ExecOutcome::Trap {
+                                        kind: crate::contract::TrapKind::DynTypeMismatch,
+                                        span: span_of(func, flat)
+                                            .map(|sp| v.map_span(func_idx, sp)),
+                                    });
+                                }
+                            };
+                            let same = match dyn_type_equal(
+                                &rec_ty, &want, st, limits, cancel, started,
+                            ) {
+                                Ok(same) => same,
+                                Err(out) => return Some(out),
+                            };
+                            let converted = if same {
+                                Some(inner.clone())
+                            } else {
+                                record_as_object(inner, &rec_ty, &want)
+                            };
+                            match converted {
+                                Some(m) => {
+                                    if let Err(out) =
+                                        commit_slot_write(st, *dst as usize, m, limits)
+                                    {
+                                        return Some(out);
+                                    }
+                                }
+                                None => {
+                                    return Some(ExecOutcome::Trap {
+                                        kind: crate::contract::TrapKind::DynTypeMismatch,
+                                        span: span_of(func, flat)
+                                            .map(|sp| v.map_span(func_idx, sp)),
+                                    });
+                                }
+                            }
+                        }
                         other => {
                             return Some(ExecOutcome::Infra(format!(
                                 "dyn-take operand holds {} (admission violation)",

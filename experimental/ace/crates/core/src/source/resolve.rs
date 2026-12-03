@@ -6080,7 +6080,9 @@ fn vt_of_ann_coll(
             Some(i) => VT::Rec(i),
             // Legacy AGE helpers leave the element type unspecified, or spell
             // a dynamic JSON/record parameter as `Val` (PLAN-1190: 026/027/041).
-            None if coll.age_package && id.name == "List" => VT::List(coll.intern_list(VT::Dyn)),
+            None if (coll.age_package || coll.elem_view_admission) && id.name == "List" => {
+                VT::List(coll.intern_list(VT::Dyn))
+            }
             None if coll.age_package && id.name == "Val" => VT::Dyn,
             None if coll.variant_by_name(&id.name).is_some() => {
                 if matches!(pos, TypePos::Field | TypePos::Param) && !coll.aggregates_admission {
@@ -18398,6 +18400,16 @@ impl<'a, 's> FnResolver<'a, 's> {
                         Some(v) => v,
                         None => value.vt,
                     };
+                    if self.is_checked_age_execution() {
+                        if let (VT::List(want_li), VT::List(found_li)) = (rule, value.vt) {
+                            if want_li != found_li
+                                && (self.coll.lists[want_li] == VT::Dyn
+                                    || self.coll.lists[found_li] == VT::Dyn)
+                            {
+                                value = self.coerce_age_list(value, want_li);
+                            }
+                        }
+                    }
                     // PLAN-964: on the collections-family surfaces a bare
                     // string literal binds as an OWNED Str — the borrowed
                     // `str` type has no local form there (the verifier
@@ -18639,6 +18651,16 @@ impl<'a, 's> FnResolver<'a, 's> {
                             // context constructs)
                             if cur == VT::StrOwned && matches!(value.kind, RExprKind::StrLit(_)) {
                                 value.vt = VT::StrOwned;
+                            }
+                            if self.is_checked_age_execution() {
+                                if let (VT::List(want_li), VT::List(found_li)) = (cur, value.vt) {
+                                    if want_li != found_li
+                                        && (self.coll.lists[want_li] == VT::Dyn
+                                            || self.coll.lists[found_li] == VT::Dyn)
+                                    {
+                                        value = self.coerce_age_list(value, want_li);
+                                    }
+                                }
                             }
                             if self.age_optional_record_replaces(l, path.clone(), value.clone(), cur, *span) {
                                 // The guarded replacement is already emitted.
@@ -26341,6 +26363,16 @@ impl<'a, 's> FnResolver<'a, 's> {
                     {
                         *variant = want_vi;
                         arg.value.vt = sig.params[0];
+                    }
+                }
+            }
+            if self.is_checked_age_execution() {
+                if let (VT::List(want_li), VT::List(found_li)) = (sig.params[0], arg.value.vt) {
+                    if want_li != found_li
+                        && (self.coll.lists[want_li] == VT::Dyn
+                            || self.coll.lists[found_li] == VT::Dyn)
+                    {
+                        arg.value = self.coerce_age_list(arg.value, want_li);
                     }
                 }
             }

@@ -565,6 +565,7 @@ fn verify_owned_function_impl(
     // `Place`-bearing functions retain the conservative `legacy_bound` guard.
     let use_package_bound = m.capabilities.iter().any(|cap| {
         cap == crate::contract::SHARED_COLLECTION_ARGS_CAPABILITY
+            || cap == crate::contract::AGE_ELEM_VIEW_CAPABILITY
     });
     let bound = if place_count == 0 || (use_package_bound && legacy_bound > limit) {
         compact

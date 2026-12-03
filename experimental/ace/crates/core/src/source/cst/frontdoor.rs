@@ -1563,6 +1563,9 @@ pub(crate) fn project_packages_front_with_widget_lists(
                 // handlers, so `text .month_label` kept a `self.month_label`
                 // read in the event lane (016).
                 crate::source::age_component::inline_computed_members(&mut node)?;
+                // PLAN-1190（026）：在 handler 中被写或按对象行迭代的 view-data 列表
+                // 升格为可变 `List` model 字段；其余只读 view-data 仍走 PLAN-1153 局部物化。
+                crate::source::age_component::materialize_mutable_view_data_lists(&mut node);
                 // PLAN-1153（026）：handler 里非待定面的 view-data 读解析到物化局部。
                 crate::source::age_component::rewrite_package_handler_view_data_reads(&mut node);
                 if !node.fields.iter().any(|field| field.name == "store") {

@@ -1175,3 +1175,188 @@ widget TreeProbe {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn plan1190_026_mutable_view_data_schema_columns_on_ac() {
+    let dir = std::env::temp_dir().join(format!(
+        "ace-acmod-p1190-026-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let app = r#"
+fn copy_rows(rows List) List {
+    var out List = []
+    for r in rows {
+        out.push(r)
+    }
+    return out
+}
+
+fn sum_ids(rows List) int {
+    var total int = 0
+    for r in rows {
+        total = total + r.id
+    }
+    return total
+}
+
+widget App {
+    model {
+        schemaColumns List = []
+        schemaIndexes = []
+        initialCustomers List = []
+        customers = [
+            { id: 1, col1: "Alfreds", col2: "Berlin" }
+        ]
+        categories = [
+            { id: 10, col1: "Beverages", col2: "Drinks" }
+        ]
+        dirtyCount int = 0
+        idSum int = 0
+    }
+    msg { Init, SelectTable(str), SaveNewRow, CheckSum }
+    on {
+        .Init -> {
+            .initialCustomers = copy_rows(.customers)
+            .SelectTable("customers")
+        }
+        .SelectTable(tbl) -> {
+            if tbl == "customers" {
+                .schemaColumns = [
+                    { cid: 0, name: "id", pk: "PK" },
+                    { cid: 1, name: "company", pk: "-" }
+                ]
+                .schemaIndexes = [
+                    { name: "pk_customers", cols: "id" }
+                ]
+            }
+            if tbl == "products" {
+                .schemaColumns = [
+                    { cid: 0, name: "id", pk: "PK" }
+                ]
+                .schemaIndexes = []
+            }
+        }
+        .SaveNewRow -> {
+            .customers.push({ id: 2, col1: "Acme", col2: "Shanghai" })
+            .dirtyCount = .dirtyCount + 1
+        }
+        .CheckSum -> {
+            var src List = []
+            src = .categories
+            .idSum = sum_ids(.customers) + sum_ids(src)
+        }
+    }
+    view {
+        col {
+            text .dirtyCount {}
+            text .idSum {}
+            for i, c in .schemaColumns {
+                text c.name {}
+            }
+            for i, idx in .schemaIndexes {
+                text idx.name {}
+            }
+        }
+    }
+}
+"#;
+    let units = vec![PackageModuleInput {
+        package: "app".into(),
+        id: "app".into(),
+        version: "1.0.0".into(),
+        source: app.into(),
+        provider: None,
+    }];
+    let libs = vec![
+        std::path::PathBuf::from(runtime()),
+        std::path::PathBuf::from(
+            std::env::var("ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB").expect("collections lib"),
+        ),
+    ];
+    let product = acmod::build_root_package(
+        &units,
+        "app::app",
+        LegacyWidgetAlias::Accept,
+        &caps(),
+        &dir,
+        &libs,
+    )
+    .expect("026 mutable view_data list must build on AC");
+    let receipt = acmod_load::parse_receipt(&product.receipt_json).expect("receipt");
+    let loaded = acmod_load::LoadedModule::load(&product.module_path, &receipt).expect("load");
+    let state = receipt.state.as_ref().expect("root mode");
+    let mut root = vec![0u64; (state.size as usize).div_ceil(8)];
+    let open_rc = unsafe {
+        let f: extern "C" fn(i64, i64) -> i32 =
+            std::mem::transmute(loaded.symbol(&state.open_entry).unwrap().address());
+        f(root.as_mut_ptr() as i64, state.size as i64)
+    };
+    assert_eq!(open_rc, 0);
+    let init_entry = product
+        .entries
+        .iter()
+        .find(|e| e.kind.as_str() == "init")
+        .expect("init");
+    let init_rc = unsafe {
+        let f: extern "C" fn(i64) -> i32 =
+            std::mem::transmute(loaded.symbol(&init_entry.symbol).unwrap().address());
+        f(root.as_mut_ptr() as i64)
+    };
+    assert_eq!(init_rc, 0);
+    let save_entry = product
+        .entries
+        .iter()
+        .find(|e| e.msg.as_deref() == Some("SaveNewRow"))
+        .expect("SaveNewRow");
+    let save_rc = unsafe {
+        let f: extern "C" fn(i64) -> i32 =
+            std::mem::transmute(loaded.symbol(&save_entry.symbol).unwrap().address());
+        f(root.as_mut_ptr() as i64)
+    };
+    assert_eq!(save_rc, 0);
+    let init_msg = product
+        .entries
+        .iter()
+        .find(|e| e.msg.as_deref() == Some("Init"))
+        .expect("Init handler");
+    let init_msg_rc = unsafe {
+        let f: extern "C" fn(i64) -> i32 =
+            std::mem::transmute(loaded.symbol(&init_msg.symbol).unwrap().address());
+        f(root.as_mut_ptr() as i64)
+    };
+    assert_eq!(init_msg_rc, 0);
+    let check_entry = product
+        .entries
+        .iter()
+        .find(|e| e.msg.as_deref() == Some("CheckSum"))
+        .expect("CheckSum");
+    let check_rc = unsafe {
+        let f: extern "C" fn(i64) -> i32 =
+            std::mem::transmute(loaded.symbol(&check_entry.symbol).unwrap().address());
+        f(root.as_mut_ptr() as i64)
+    };
+    assert_eq!(check_rc, 0);
+    let sum_idx = product
+        .cells
+        .iter()
+        .position(|c| c.name == "idSum")
+        .expect("idSum cell");
+    let mut id_sum: i32 = 0;
+    let mut status: i32 = 0;
+    let read_rc = unsafe {
+        let f: extern "C" fn(i64, *mut i32, i32, *mut i32) -> i32 =
+            std::mem::transmute(loaded.symbol(&receipt.cell_symbols[sum_idx]).unwrap().address());
+        f(root.as_mut_ptr() as i64, &mut id_sum, 4, &mut status)
+    };
+    assert_eq!(status, 0);
+    assert_eq!(read_rc, 4);
+    assert_eq!(id_sum, 13, "1 + 2 (customers) + 10 (categories)");
+    let release = loaded.symbol(&state.release_entry).expect("release");
+    unsafe {
+        let f: extern "C" fn(i64) -> i32 = std::mem::transmute(release.address());
+        let _ = f(root.as_mut_ptr() as i64);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

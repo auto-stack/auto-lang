@@ -3897,11 +3897,11 @@ impl<'a> ViewScope<'a> {
     }
 
     fn rename(&self, expr: &Expr) -> Result<Expr, Vec<Diagnostic>> {
-        // PLAN-118：裸 view-data 字段读（`palette: .palette`）按只读字面量
-        // 内联——view-data 不进 model 字段表，走 rename 会留下未绑定的 `self`。
-        if let Some(literal) = view_data_property_value(self.node, expr) {
-            return Ok(literal);
-        }
+        // PLAN-118 / PLAN-1190 (026): inline both bare and nested view-data
+        // reads (e.g. `filter_tree(.dbNodesFull, .treeFilter)` from computed)
+        // before renaming model fields so no unbound `self` remains.
+        let inlined = inline_view_data_reads(self.node, expr);
+        let expr = inlined.as_ref().unwrap_or(expr);
         super::age_component::rename_expr_with_params(
             expr,
             self.binding,
@@ -4940,6 +4940,8 @@ impl WidgetArgumentSite<'_> {
                 module: parent.clone(),
                 diagnostic: ds.remove(0),
             };
+            let uses_loop = !self.loops.is_empty() && view_expr_uses_loop(expr, self.loops);
+            let prop_loops: &[_] = if uses_loop { self.loops } else { &[] };
             let make_value = |symbol: String,
                               instance: usize|
              -> Result<_, super::packages::PackageDiagnostic> {
@@ -4948,7 +4950,7 @@ impl WidgetArgumentSite<'_> {
                     &self.component.node,
                     self.node_index,
                     instance,
-                    self.loops,
+                    prop_loops,
                 )
                 .map_err(translate)?;
                 let value = if is_model_record_list(&ty, expr) {
@@ -4969,7 +4971,7 @@ impl WidgetArgumentSite<'_> {
                 .expect("parent module was parsed")
                 .program
                 .items;
-            if self.loops.is_empty() {
+            if !uses_loop {
                 let mut evaluators = Vec::new();
                 for instance in 0..self.instances {
                     let symbol = format!("{base}_{instance}");

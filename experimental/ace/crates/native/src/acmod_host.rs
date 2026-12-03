@@ -25,16 +25,20 @@ pub const GRAPHICS_TABLE_ABI: u32 = 3;
 pub const MODEL_TABLE_ABI: u32 = 4;
 /// Adds the typed Image2D PNG content identity to the existing catalog.
 pub const IMAGE_TABLE_ABI: u32 = 5;
+/// Adds widget process-exit and env-get host services to the existing catalog.
+pub const WIDGET_PROCESS_TABLE_ABI: u32 = 6;
 /// The frozen v1 prefix. Extending the catalog cannot change this count.
 pub const LEGACY_SERVICE_COUNT: u32 = 27;
 pub const ASSET_SERVICE_COUNT: u32 = 29;
 pub const GRAPHICS_SERVICE_COUNT: u32 = 44;
 pub const MODEL_SERVICE_COUNT: u32 = 45;
+pub const IMAGE_SERVICE_COUNT: u32 = 46;
 pub const LEGACY_TABLE_ABI_NAME: &str = "ac.host.table/1";
 pub const ASSET_TABLE_ABI_NAME: &str = "ac.host.table/2";
 pub const GRAPHICS_TABLE_ABI_NAME: &str = "ac.host.table/3";
 pub const MODEL_TABLE_ABI_NAME: &str = "ac.host.table/4";
 pub const IMAGE_TABLE_ABI_NAME: &str = "ac.host.table/5";
+pub const WIDGET_PROCESS_TABLE_ABI_NAME: &str = "ac.host.table/6";
 /// One binding per instance. An AGE resource initializer needs it before init.
 pub const BIND_SYMBOL: &str = "acmod.host.bind.v1";
 /// The entry's answer when the attempt suspended (rolled back, replayable).
@@ -91,6 +95,8 @@ pub enum Shape {
     Text2Bool,
     /// `(Str, Str) -> Unit` (status only)
     Text2Unit,
+    /// `(I32) -> Unit` (status only)
+    IntUnit,
     /// `(Str, I32) -> Str`
     TextIntText,
     /// `(Str, I32) -> Bool`
@@ -446,6 +452,22 @@ pub const SERVICES: &[ServiceSpec] = &[
         false,
         Shape::Image2DIdentity,
     ),
+    s(
+        "auto.widget.process.exit.v1",
+        "(i32)->unit",
+        "widget.host/1",
+        false,
+        true,
+        Shape::IntUnit,
+    ),
+    s(
+        "auto.widget.env.get.v1",
+        "(str)->str",
+        "widget.host/1",
+        false,
+        false,
+        Shape::TextText,
+    ),
 ];
 
 const fn graphics(
@@ -627,6 +649,16 @@ impl HostTable {
     ) -> Self {
         Self {
             abi: IMAGE_TABLE_ABI,
+            ..Self::new(IMAGE_SERVICE_COUNT, ctx, call)
+        }
+    }
+
+    pub fn with_widget_process(
+        ctx: i64,
+        call: unsafe extern "system" fn(i64, u32, u32, *mut HostFrame) -> i32,
+    ) -> Self {
+        Self {
+            abi: WIDGET_PROCESS_TABLE_ABI,
             ..Self::new(SERVICES.len() as u32, ctx, call)
         }
     }
@@ -662,8 +694,14 @@ impl Profile {
     }
 
     pub fn table_contract(&self) -> (u32, u32, &'static str) {
-        if self.services.iter().any(|&id| id >= MODEL_SERVICE_COUNT) {
-            (IMAGE_TABLE_ABI, SERVICES.len() as u32, IMAGE_TABLE_ABI_NAME)
+        if self.services.iter().any(|&id| id >= IMAGE_SERVICE_COUNT) {
+            (
+                WIDGET_PROCESS_TABLE_ABI,
+                SERVICES.len() as u32,
+                WIDGET_PROCESS_TABLE_ABI_NAME,
+            )
+        } else if self.services.iter().any(|&id| id >= MODEL_SERVICE_COUNT) {
+            (IMAGE_TABLE_ABI, IMAGE_SERVICE_COUNT, IMAGE_TABLE_ABI_NAME)
         } else if self.services.iter().any(|&id| id >= GRAPHICS_SERVICE_COUNT) {
             (MODEL_TABLE_ABI, MODEL_SERVICE_COUNT, MODEL_TABLE_ABI_NAME)
         } else if self.uses_graphics() {
@@ -898,7 +936,20 @@ mod tests {
         assert!(image.uses_graphics());
         assert_eq!(
             image.table_contract(),
-            (IMAGE_TABLE_ABI, SERVICES.len() as u32, IMAGE_TABLE_ABI_NAME)
+            (IMAGE_TABLE_ABI, IMAGE_SERVICE_COUNT, IMAGE_TABLE_ABI_NAME)
+        );
+        let exit_id = service_id("auto.widget.process.exit.v1").expect("process.exit registered");
+        let proc_profile = Profile {
+            services: vec![exit_id],
+            ..Default::default()
+        };
+        assert_eq!(
+            proc_profile.table_contract(),
+            (
+                WIDGET_PROCESS_TABLE_ABI,
+                SERVICES.len() as u32,
+                WIDGET_PROCESS_TABLE_ABI_NAME
+            )
         );
     }
 }

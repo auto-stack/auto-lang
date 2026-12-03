@@ -167,7 +167,9 @@ struct PackageSources {
 impl HostBinding {
     /// A resource constructor runs inside the module initializer.
     pub fn bind_before_init(&self) -> bool {
-        self.table_abi != crate::acmod_host::LEGACY_TABLE_ABI_NAME
+        self.services
+            .iter()
+            .any(|service| crate::acmod_host::age_service_id(&service.symbol).is_some())
     }
 }
 
