@@ -85,3 +85,5 @@ mod f0_t16_mix07;
 mod operator_methods_1136;
 #[path = "cases/py_binop_1137.rs"]
 mod py_binop_1137;
+#[path = "cases/tls_sse_1195.rs"]
+mod tls_sse_1195;

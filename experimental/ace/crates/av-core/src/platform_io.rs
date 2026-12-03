@@ -302,6 +302,16 @@ pub enum PlatformOpKind {
     NetTcpWriteRegion,
     /// PLAN-974 inc3: the listener's actual bound port (ephemeral recall).
     NetTcpLocalPort,
+    /// PLAN-1195: streaming TLS & listener close & stdin read & proc spawn in dir.
+    NetTlsConnect,
+    NetTlsWriteRegionDeadline,
+    NetTlsReadIntoDeadline,
+    NetTlsCancel,
+    NetTlsClose,
+    NetTcpListenerClose,
+    IoStdinReadSome,
+    ProcSpawnInDirW16,
+    ProcSpawnInDirBytes,
     // ---- PLAN-973 system-resource operations --------------------------------
     /// stdin ledger handle (`GetStdHandle` / fd 0).
     IoStdin,
@@ -507,6 +517,14 @@ const P_6I32: &[MirType] = &[
 const P_STR: &[MirType] = &[MirType::StrView];
 const P_2STR: &[MirType] = &[MirType::StrView, MirType::StrView];
 const P_STR_2I32: &[MirType] = &[MirType::StrView, MirType::I32, MirType::I32];
+const P_STR_I32_STR_2I32: &[MirType] = &[
+    MirType::StrView,
+    MirType::I32,
+    MirType::StrView,
+    MirType::I32,
+    MirType::I32,
+];
+const P_2STR_I32: &[MirType] = &[MirType::StrView, MirType::StrView, MirType::I32];
 
 pub const PLATFORM_OPS: &[PlatformOpSpec] = &[
     PlatformOpSpec {
@@ -1504,6 +1522,114 @@ pub const PLATFORM_OPS: &[PlatformOpSpec] = &[
         param_dirs: D_1,
         len_unit: LenUnit::None,
         origin: HandleOrigin::NetSocket,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::NetTlsConnect,
+        callee: "net_tls_connect",
+        symbol: "auto.platform.net.tls_connect.v1",
+        category: CATEGORY_NET,
+        capability: CAP_NET_CONNECT,
+        params: P_STR_I32_STR_2I32,
+        param_dirs: D_5,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::NetSocket,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::NetTlsWriteRegionDeadline,
+        callee: "net_tls_write_region_deadline",
+        symbol: "auto.platform.net.tls_write_region_deadline.v1",
+        category: CATEGORY_NET,
+        capability: CAP_NET_WRITE,
+        params: P_6I32,
+        param_dirs: D_6,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::NetSocket,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::NetTlsReadIntoDeadline,
+        callee: "net_tls_read_into_deadline",
+        symbol: "auto.platform.net.tls_read_into_deadline.v1",
+        category: CATEGORY_NET,
+        capability: CAP_NET_READ,
+        params: P_6I32,
+        param_dirs: D_6,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::NetSocket,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::NetTlsCancel,
+        callee: "net_tls_cancel",
+        symbol: "auto.platform.net.tls_cancel.v1",
+        category: CATEGORY_NET,
+        capability: CAP_NET_CLOSE,
+        params: P_I32,
+        param_dirs: D_1,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::NetSocket,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::NetTlsClose,
+        callee: "net_tls_close",
+        symbol: "auto.platform.net.tls_close.v1",
+        category: CATEGORY_NET,
+        capability: CAP_NET_CLOSE,
+        params: P_I32,
+        param_dirs: D_1,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::NetSocket,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::NetTcpListenerClose,
+        callee: "net_tcp_listener_close",
+        symbol: "auto.platform.net.tcp_listener_close.v1",
+        category: CATEGORY_NET,
+        capability: CAP_NET_LISTEN,
+        params: P_I32,
+        param_dirs: D_1,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::NetSocket,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::IoStdinReadSome,
+        callee: "io_stdin_read_some",
+        symbol: "auto.platform.io.stdin_read_some.v1",
+        category: CATEGORY_IO,
+        capability: CAP_STDIN,
+        params: P_3I32,
+        param_dirs: D_3,
+        len_unit: LenUnit::ByteCount,
+        origin: HandleOrigin::OsMemRegion,
+        max_call_bytes: MAX_PLATFORM_CALL_BYTES as u32,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::ProcSpawnInDirW16,
+        callee: "proc_spawn_in_dir_w16",
+        symbol: "auto.platform.process.spawn_in_dir_w16.v1",
+        category: CATEGORY_PROC,
+        capability: CAP_PROC,
+        params: P_6I32,
+        param_dirs: D_6,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::OsProcess,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::ProcSpawnInDirBytes,
+        callee: "proc_spawn_in_dir_bytes",
+        symbol: "auto.platform.process.spawn_in_dir_bytes.v1",
+        category: CATEGORY_PROC,
+        capability: CAP_PROC,
+        params: P_2STR_I32,
+        param_dirs: D_3,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::OsProcess,
         max_call_bytes: 0,
     },
     PlatformOpSpec {
@@ -6096,6 +6222,15 @@ impl PlatformResourceLedger {
             PlatformOpKind::NetTcpListen => self.op_net_listen(backend, as_i32(&args[0])?),
             PlatformOpKind::NetTcpAccept => self.op_net_accept(backend, as_i32(&args[0])?),
             PlatformOpKind::NetTcpLocalPort => self.op_net_local_port(backend, as_i32(&args[0])?),
+            PlatformOpKind::NetTlsConnect => -99,
+            PlatformOpKind::NetTlsWriteRegionDeadline
+            | PlatformOpKind::NetTlsReadIntoDeadline
+            | PlatformOpKind::NetTlsCancel
+            | PlatformOpKind::NetTlsClose
+            | PlatformOpKind::NetTcpListenerClose
+            | PlatformOpKind::IoStdinReadSome
+            | PlatformOpKind::ProcSpawnInDirW16
+            | PlatformOpKind::ProcSpawnInDirBytes => -10,
             PlatformOpKind::FileTell => {
                 self.op_file_query(backend, as_i32(&args[0])?, FileQuery::Tell)
             }
