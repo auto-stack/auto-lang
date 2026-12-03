@@ -409,7 +409,13 @@ mod tests {
     #[test]
     fn p985_wrong_source_hash_is_red() {
         let text = real_text();
-        let mutated = text.replace(":8f10b476c76d8ac4", ":0000000000000000");
+        let l01 = text
+            .lines()
+            .find(|l| l.starts_with("L-01\t"))
+            .expect("L-01 row");
+        let pinned = l01.rsplit(':').next().expect("L-01 sha16 pin");
+        assert_eq!(pinned.len(), 16, "L-01 pinned sha16: {l01}");
+        let mutated = text.replacen(&format!(":{pinned}"), ":0000000000000000", 1);
         // Guard: the mutation actually hit a pinned citation.
         assert_ne!(mutated, text, "mutation must change a pinned hash");
         let err = validate_ledger(&mutated, &root()).expect_err("wrong hash must be RED");
