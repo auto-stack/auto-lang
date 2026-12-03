@@ -11,12 +11,15 @@ use app.paged.paged_new
 use app.paged.paged_push
 use app.binding.bind_budget
 use app.binding.call_args
+use app.binding.call_parameter_slots
+use app.binding.call_postfix
 use app.binding.instance_callee
 use app.binding.take_step
 use app.digest.hex_bytes
 use app.digest.utf8_bytes
 use app.instances_core.annotation_code
 use app.instances_core.decl_kind
+use app.instances_core.decl_name_token
 use app.instances_core.instance_arity
 use app.instances_core.instance_arity_mismatch
 use app.instances_core.instance_arg_kind
@@ -75,7 +78,28 @@ fn explicit_iargs(pg List<int>, ast List<List<int>>, links List<List<int>>, src 
     for (child >= 0) {
         if (!take_step(fuel, deadline)) { return -100 }
         var entry = child
-        if (kind(pg, ast, child) == "instance-arg-tail") { entry = child_with_kind(pg, ast, links, child, "instance-arg") }
+        if (kind(pg, ast, child) == "instance-arg-tail" || kind(pg, ast, child) == "const-arg-tail") { entry = child_with_kind(pg, ast, links, child, "instance-arg") }
+        if (entry < 0 && (kind(pg, ast, child) == "const-arg" || kind(pg, ast, child) == "const-arg-tail")) {
+            // `cargs` shape: `const-arg` wraps the literal directly.
+            var probe = child
+            if (kind(pg, ast, child) == "const-arg-tail") { probe = first_child(links, child) }
+            for (probe >= 0 && kind(pg, ast, probe) != "const-arg") { probe = next_sibling(links, probe) }
+            if (probe >= 0) {
+                let lit = child_with_kind(pg, ast, links, probe, "int-lit")
+                if (lit < 0) { return -100 }
+                let parsed = to_int(spelling(src, ast, lit))
+                is parsed {
+                    Some(value) -> {
+                        if (value < 0) { return instance_const_range() }
+                        paged_push(kinds, tp_const())
+                        paged_push(values, value)
+                    }
+                    None -> { return instance_const_range() }
+                }
+            }
+            child = next_sibling(links, child)
+            continue
+        }
         if (entry >= 0) {
             let lit = child_with_kind(pg, ast, links, entry, "int-lit")
             if (lit >= 0) {
@@ -180,8 +204,8 @@ fn solve_call_arg(pg List<int>, ast List<List<int>>, links List<List<int>>, src 
         return -1
     }
     if (nk == "call" || nk == "generic-call") {
-        let postfix = first_child(links, node)
-        if (postfix >= 0 && kind(pg, ast, postfix) == "postfix-expr") {
+        let postfix = call_postfix(pg, ast, links, node)
+        if (postfix >= 0) {
             let head = first_child(links, postfix)
             if (head >= 0) {
                 let inner = first_child(links, head)
@@ -223,7 +247,37 @@ fn solve_call_arg(pg List<int>, ast List<List<int>>, links List<List<int>>, src 
     return -1
 }
 
-pub fn discover_demands(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, tpls List<List<int>>, decl_order List<List<int>>, targets List<List<int>>, demands List<List<int>>, fuel List<int>, deadline i64) int {
+// Find which positional call argument supplies type parameter `tp_name`
+// (e.g. `fn same<T>(n int, x T) T` -> slot 1, not slot 0). Falls back to
+// `fallback` when no parameter annotation directly mentions `tp_name`.
+fn param_slot_for_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, fn_row int, tp_name Str, fallback int) int {
+    var sig = fn_row
+    let tail = child_with_kind(pg, ast, links, fn_row, "fn-tail")
+    if (tail >= 0) { sig = tail }
+    let params = call_parameter_slots(pg, ast, links, sig)
+    var slot = 0
+    for (slot < paged_len(params)) {
+        let ann = child_with_role(pg, ast, links, paged_get(params, slot), "ty")
+        if (ann >= 0) {
+            if (spelling(src, ast, ann) == tp_name) { return slot }
+            let gen = child_with_role(pg, ast, links, ann, "generic")
+            if (gen >= 0) {
+                let gargs = child_with_role(pg, ast, links, gen, "args")
+                if (gargs >= 0) {
+                    var gc = first_child(links, gargs)
+                    for (gc >= 0) {
+                        if (spelling(src, ast, gc) == tp_name) { return slot }
+                        gc = next_sibling(links, gc)
+                    }
+                }
+            }
+        }
+        slot = slot + 1
+    }
+    return fallback
+}
+
+pub fn discover_demands(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, tpls List<List<int>>, decl_order List<List<int>>, decl_names List<List<int>>, targets List<List<int>>, demands List<List<int>>, fuel List<int>, deadline i64) int {
     let count = row_count(ast)
     var row = 0
     for (row < count) {
@@ -238,6 +292,9 @@ pub fn discover_demands(pg List<int>, ast List<List<int>>, links List<List<int>>
             var iargs_node = -1
             if (node_kind == "generic-call") {
                 iargs_node = child_with_role(pg, ast, links, row, "iargs")
+                // The value-only `<2>(..)` spelling parses as `cargs`; its
+                // entries are `const-arg` wrappers around the integer literal.
+                if (iargs_node < 0) { iargs_node = child_with_role(pg, ast, links, row, "cargs") }
             }
             var i_kinds = paged_new()
             var i_values = paged_new()
@@ -300,9 +357,13 @@ pub fn discover_demands(pg List<int>, ast List<List<int>>, links List<List<int>>
                 var arg_values = paged_new()
                 let arg_status = positional_arg_values(pg, ast, links, row, arg_values, fuel, deadline)
                 if (arg_status == -100) { return -100 }
+                let fn_row = paged_get(tpls, tpl * tpl_stride())
                 for (position < decl_count) {
-                    if (decl_kind(decl_order, tpl, position) != tp_type() || position >= paged_len(arg_values)) { return instance_arity() }
-                    let solved = solve_call_arg(pg, ast, links, src, tpls, targets, paged_get(arg_values, position), 0, fuel, deadline)
+                    if (decl_kind(decl_order, tpl, position) != tp_type()) { return instance_arity() }
+                    let tp_name = spelling(src, ast, decl_name_token(decl_names, tpl, position))
+                    let arg_idx = param_slot_for_type(pg, ast, links, src, fn_row, tp_name, position)
+                    if (arg_idx < 0 || arg_idx >= paged_len(arg_values)) { return instance_arity() }
+                    let solved = solve_call_arg(pg, ast, links, src, tpls, targets, paged_get(arg_values, arg_idx), 0, fuel, deadline)
                     if (solved == -100) { return -100 }
                     if (solved < 0) { return instance_arity() }
                     paged_push(values, solved)

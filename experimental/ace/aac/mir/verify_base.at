@@ -105,6 +105,8 @@ pub fn uninitialized_mir_slot() int { return -63 }
 // PLAN-1142 T-05: reading a slot after a MOVE transfer is distinct from
 // reading a slot that was never initialized (oracle: `mir.use-after-move`).
 pub fn use_after_move_mir_slot() int { return -100 }
+// PLAN-1142 T-05: an explicit MOVE of a copyable record.
+pub fn ownership_required_mir() int { return -102 }
 
 fn in_table(rows List<List<int>>, stride int, index int) bool {
     return index >= 0 && index < paged_len(rows) / stride
@@ -423,6 +425,16 @@ fn check_instruction(functions List<List<int>>, slots List<List<int>>, blocks Li
     }
     if (op == move_instruction()) {
         if (dst != lhs) { return invalid_mir_type() }
+        // PLAN-1142 T-05: an explicit transfer is for owned data only; a
+        // plain record with no owned field is copyable (oracle: verify-stage
+        // `mir.ownership-required`). Text, lists, closures and records that
+        // own resources keep their transfer.
+        let moved_record = record_at(recs, lhs)
+        if (moved_record >= 0 && closure_shape_at(recs, lhs) < 0 && !is_list(recs, lhs) && !is_option(recs, lhs) && !is_result(recs, lhs) && !is_enum(recs, lhs)) {
+            let owned = record_owns_resources(recs, lhs, fuel, deadline)
+            if (owned < 0) { return owned }
+            if (owned == 0) { return ownership_required_mir() }
+        }
         return 0
     }
     if (op == copy_instruction()) {

@@ -1933,6 +1933,16 @@ fn validate(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<L
             if (category == parameter_decl() && child_with_role(pg, ast, links, row, "ty") < 0) {
                 return failure(errors, row, inference_error())
             }
+            if (function_category(category)) {
+                let fn_params = call_parameter_slots(pg, ast, links, row)
+                var pi = 0
+                for (pi < paged_len(fn_params)) {
+                    if (child_with_role(pg, ast, links, paged_get(fn_params, pi), "ty") < 0) {
+                        return failure(errors, row, inference_error())
+                    }
+                    pi = pi + 1
+                }
+            }
             return failure(errors, row, type_unknown())
         }
         let tail = paged_get(implicit_results, row)

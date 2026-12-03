@@ -595,15 +595,12 @@ fn gen1_corpus_sweep_ac_native_probes() {
     //   could not attribute; PLAN-1142's spec witness work moved it past
     //   that point, so it stopped being a refusal. Re-add it here (with the
     //   report) if it ever regresses to a refusal.
-    // - owned-transfer: `move` parameters and `.move` places reach the HIR
-    //   and stop at `hir.unsupported` (ownership lowering), a named gap of
-    //   the ownership family (PLAN-1086/1170 authored the case; the sweep's
-    //   frozen register predates it).
+    // - owned-transfer: closed by PLAN-1142 T-05 (`move` parameters reach MIR
+    //   and execute to real PE). Re-add here if it ever regresses to a refusal.
+    let expected_blocked: Vec<String> = Vec::new();
     assert_eq!(
         blocked_ids,
-        vec![
-            "av.parity.1086.owned-transfer".to_string(),
-        ],
+        expected_blocked,
         "new blocked corpus probes must be named in PLAN-1053 before they may stay blocked"
     );
     assert!(

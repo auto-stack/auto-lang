@@ -4177,7 +4177,15 @@ fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
                 let param = paged_get(params, slot)
                 let ty = paged_get(facts, param)
                 if (!core_value_type(records, ty)) { return failed(errors, param, hir_unsupported()) }
-                if (child_with_role(pg, ast, links, param, "mode") >= 0) { return failed(errors, param, hir_unsupported()) }
+                // PLAN-1142 T-05/T-06: a `move` parameter is an ordinary owned
+                // local — the call site already transfers the value (the
+                // argument transfer op is a MOVE for owned lanes). A `mut`
+                // parameter still needs the mutable-borrow carrier.
+                var mode_row = child_with_role(pg, ast, links, param, "mode")
+                for (mode_row >= 0) {
+                    if (role(pg, ast, mode_row) == "mode" && kind(pg, ast, mode_row) != "r-move") { return failed(errors, param, hir_unsupported()) }
+                    mode_row = next_sibling(links, mode_row)
+                }
                 paged_push(locals, row)
                 paged_push(locals, param)
                 paged_push(locals, ty)

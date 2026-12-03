@@ -177,6 +177,7 @@ use app.types.primitive
 use app.verify_base.invalid_mir_type
 use app.verify_base.uninitialized_mir_slot
 use app.verify_base.use_after_move_mir_slot
+use app.verify_base.ownership_required_mir
 use app.digest.utf8_bytes
 use std.conv.from_int
 use std.conv.to_int
@@ -332,6 +333,7 @@ fn diagnostic_name(code int) Str {
     if (code == invalid_mir_type()) { return "mir.type" }
     if (code == uninitialized_mir_slot()) { return "mir.uninitialized" }
     if (code == use_after_move_mir_slot()) { return "mir.use-after-move" }
+    if (code == ownership_required_mir()) { return "mir.ownership-required" }
     if (code == invalid_ct_entry()) { return "ct.entry" }
     if (code == annotation_owner_error()) { return "type.annotation-owner" }
     // PLAN-1142 T-06: the public attribute diagnostics.

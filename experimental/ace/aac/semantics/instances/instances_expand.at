@@ -286,6 +286,29 @@ fn concrete_fn_text(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
                     let status = concretize_annotation(pg, ast, links, src, tpls, decl_order, decl_names, tpl, values, brow, edits, arena, fuel, deadline)
                     if (status != 0) { return "" }
                 }
+            } else {
+                // Direct recursive self-call inside the template body (`same(n-1, x)`).
+                if (in_body && bkind == "ident" && spelling(src, ast, brow) == template_spelling(src, ast, tpls, tpl)) {
+                    let p1 = parent(ast, brow)
+                    if (p1 >= 0 && kind(pg, ast, p1) == "atom-expr") {
+                        let p2 = parent(ast, p1)
+                        if (p2 >= 0 && kind(pg, ast, p2) == "postfix-expr") {
+                            let p3 = parent(ast, p2)
+                            if (p3 >= 0 && kind(pg, ast, p3) == "call") {
+                                let concrete = concrete_name(src, ast, tpls, decl_order, decl_names, tpl, values)
+                                let ofs = paged_len(arena)
+                                let bytes = utf8_bytes(concrete)
+                                var b = 0
+                                for (b < bytes.len()) {
+                                    paged_push(arena, bytes.get(b))
+                                    b = b + 1
+                                }
+                                let inserted = insert_edit(edits, start_of(ast, brow), end_of(ast, brow), ofs, bytes.len(), fuel, deadline)
+                                if (inserted != 0) { return "" }
+                            }
+                        }
+                    }
+                }
             }
         }
         brow = brow + 1
@@ -424,7 +447,7 @@ pub fn run_instance_pass(pg List<int>, ast List<List<int>>, links List<List<int>
     let identified = template_identities(pg, ast, links, src, modules, tpls, hex_bytes, fuel, deadline)
     if (identified != 0) { return identified }
     var demands = paged_new()
-    let discovered = discover_demands(pg, ast, links, src, tpls, decl_order, targets, demands, fuel, deadline)
+    let discovered = discover_demands(pg, ast, links, src, tpls, decl_order, decl_names, targets, demands, fuel, deadline)
     if (discovered != 0) { return discovered }
     var keys = paged_new()
     var inst_tpl = paged_new()
