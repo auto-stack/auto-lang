@@ -614,6 +614,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "auto-ape-wasm"
+version = "0.1.0"
+dependencies = [
+ "ace-av-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "auto-api-gen"
 version = "0.1.0"
 dependencies = [
