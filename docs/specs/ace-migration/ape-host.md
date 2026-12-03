@@ -69,3 +69,8 @@ PLAN-1183 交付 `editor.syntax/v1` 的 Windows 原生 AutoEdit 路径。运行�
 
 - **纯 ABC 语言智能（`lsp.rs`）**：`ExtensionRegistry::autoedit_default()` 登记 `language.intelligence/v1`（允许 `resource`/`source`/`abc`）。`IntelligenceResponse` 返回 `base_revision`、`completions[]`（≤ 256 项）、`hover?` 与 `edits[]`；`validate_intelligence_response` 强制校验 `base_revision == current_revision` 及全部范围的 UTF-8 字符边界。
 - **受控外部 LSP 托管（`language.lsp/v1`）**：仅允许 `resource` 载荷，声明 `LspServerSpec { id, language, command, args, binary_sha256?, initialization_options? }`。启动必须持有 `process.lsp` 权限且通过宿主命令白名单与可选可执行文件 SHA-256 校验；`validate_lsp_server_spec` 显式拒绝 shell 元字符与 `..` 路径逃逸。`ManagedLspProcess` 通过 `Stdio::piped()` 直接拉起子进程并绑定规范化工作区 `rootUri`，使用有界 `Content-Length` JSON-RPC 2.0 帧（`MAX_LSP_FRAME_BYTES = 2 MiB`），在 `stop()`/`Drop`/卸载时强杀并回收子进程。
+
+## 浏览器端 ABC WASM／Web Worker 同构执行器（PLAN-1212, SD-01）
+
+- **`ace-av-core` `wasm32` 时钟抽象（`clock.rs`）**：引入 `MonotonicInstant`（原生目标零开销别名为 `std::time::Instant`，`wasm32` 目标为零 panic 单调桩），消除 `abc_verify.rs`、`compact_abc.rs`、`mir_verify/mod.rs`、`av.rs` 在 `wasm32-unknown-unknown` 下的 `Instant::now()` 运行期 panic；桌面墙钟与预算语义零变更。
+- **`auto-ape-wasm`（`crates/auto-ape-wasm`）**：导出 `ape_alloc`、`ape_free`、`ape_run_abc_syntax` 及 `run_abc_syntax_json`，对齐桌面 `250,000` 步、`32` 帧、`1 MiB` slot、`128 KiB` 文档、`4096` token 与 UTF-8 半开升序区间校验，由浏览器 `Web Worker` + `WebCrypto Ed25519` 同构驱动，`source` 载荷继续拒绝。
