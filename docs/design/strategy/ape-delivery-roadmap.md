@@ -13,7 +13,7 @@
 
 | 方向与计划 | 开工依赖 | 首批交付证据 |
 |---|---|---|
-| 多语言与 Tree-sitter 迁移 [PLAN-1197](../../plans/1197-ape-desktop-language-packs.md) | A 已交付。T-01 核 AutoEdit 供⑭的 RQHost 产品触发条件。 | 首选 JSON、Python 两种查询包，复用宿主内置 parser，真窗对拍、按需加载、离线回退和逐包计量。 |
+| 多语言与 Tree-sitter 迁移 [PLAN-1197](../../plans/archive/1197-ape-desktop-language-packs.md) | **已交付**（2026-12-03）。`auto-lang` `8293e0734a`、`auto-ui` `869f038c`、`auto-edit` `418b8a4`。 | JSON（540 B，ABI 14，编译 415 µs）与 Python（2329 B，ABI 15，编译 17930 µs）查询包，复用宿主内置 parser，真窗对拍、按需加载、离线回退与卸载回收全部通过；`供⑭` 仍按产品排程门控。 |
 | 第二个扩展点与第二宿主 [PLAN-1198](../../plans/1198-ape-extension-point-and-second-host.md) | B 已交付。先定真实消费入口，再接第二宿主。 | 首选 AutoEdit 文档提纲，第二宿主候选为 AutoDown。两个真实产品验明独立授权、注册、更新与撤销。 |
 | 第三方代码与发布者信任 [PLAN-1199](../../plans/1199-ape-publisher-trust-and-abc-isolation.md) | B 已交付。先固定威胁模型及终止和回收路径。 | 真实宿主验证签名、撤销、升级新增权限和 ABC 执行边界。资源、源码和原生代码分别记录支持范围。 |
 | 远程分发与插件目录 [PLAN-1200](../../plans/1200-ape-remote-distribution-and-catalog.md) | 等 PLAN-1199 合入。 | 从单一受信源安装、更新、回滚。断网、下载中断或校验拒绝时，最后允许的版本继续可用。 |
