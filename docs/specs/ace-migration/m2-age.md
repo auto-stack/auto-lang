@@ -547,7 +547,9 @@ Windows x64。3D 的 AC 交付有两条通道，准入面不同，必须分清�
 **本闭包被准入的构造（实测，仅此）**：多模块 `use`（5 单元同包）、`view-3d` 场景行与实例行、
 `cylinder3d`、`Life.Tick` 形 handler、跨模块 `pub fn` 文本叶。**不在本闭包内、也未验证**：
 `objects3d`、`triggers`、`presentation3d`、`camera3d`、`model3d`、`use resources`。`Game` 根节点
-自身不声明 `view-3d`，故根回执 `scene_reads` 为 0（场景行属 `Platform`/`Boundary` 等其它组件）。
+虽声明了仅含子组件实例行（`Player`/`Platform`/`Coin`/`Boundary`）的 `view-3d`，但其中无 PBR/Clip
+静态属性且 `append_static_scene_reads` 跳过带字段/handler 的根组件，故根回执 `scene_reads` 为 0
+（PLAN-1068 2026-12-03 独立补审更正原因果表述）。
 
 **根组件选择（本交付的代码改动）**。入口模块可声明多个组件（`main.at` 的 `Platform` 与 `Marker`
 在 `Game` 之前）。`derive_component_event_items_for_package` 原先按模块键取**第一个**组件，于是根
@@ -563,8 +565,8 @@ Windows x64。3D 的 AC 交付有两条通道，准入面不同，必须分清�
 
 候选集先按 `module == entry` 过滤，再比名字，故**导入的同名组件不可能被选中**，跨模块遮蔽不构成
 歧义。旧签名以 `None` 委托，单组件调用者行为不变。**已知限制（不是缺陷掩饰）**：选择器只做字面
-选择、不校验意图（指名非根组件仍 exit 0 得空模块），且**回执不记录被选中的 node**，宿主事后无法
-确认拿到了哪个组件；闭环需在回执加字段（本轮未做）。
+选择、不校验意图（指名非根组件仍 exit 0 得空模块），1105 本轮回执未记录被选中的 node（该 F5
+缺口与 `absent_handlers` 随后均已由 PLAN-1191 补齐，见 §22）。
 
 **已验（AC 机器码，`entry_node = "Game"`）**：回执登记 `entry` 与全部绑定模块的 `source_sha256`、
 `hir_profile: AgePackage`、`state_mode: "root"`、`state.size = 416`；根状态为 `main.at` 的六个字段
@@ -660,6 +662,15 @@ Windows x64。交付版本：`auto-ui` `13dd5fc4b5`（分支提交 `3c59714c82`�
   - `app.rs` 读取 `world.a2rmod.json` 的 `abi`（`a2r.world/1`）与 `module_sha256`（兼容 `receipt["module"]["sha256"]` 与 `receipt["module_sha256"]`），在 `State::Faulted` 时优先暴露 `play.error`；`a2r_world.rs` 为 `rustc` 传递 `-C opt-level=2 -C debuginfo=0 -C strip=debuginfo --remap-path-prefix` 与 Windows `-C link-arg=/DEBUG:NONE`，使 `world.a2rmod.dll` 零 `autostack` 生产者路径泄漏。
 - **G2-01..09 原生 A2R Oracle 与 6 源变异（`age-examples` `platformer_runtime.rs`）**：`NativeModules::{Ac, A2r}` 支持 `GAME2D_A2R_MODULES` / `GAME2D_BASE_A2R_MODULES`（与 `GAME2D_AC_MODULES` 互斥），全套 13/13 PASS（83.37s）及剥离 DLL 复验 `ac_g2_*` 5/5 PASS（10.89s），`node2d-lower` 真重生 + `--a2r-play-build` + `ac_g2_mutation_probe` 6/6 源变异（`gravity30`/`speed6`/`winatfirst`/`misscoin`/`wrongframe`/`resound`）全过。
 - **AG028 便携 A2R 发行与仓外实证（`package_game_release.py --a2r-modules` / `verify_game_release.py`）**：产出 `platformer-2d-windows-x64-20261203-a2r-3f5d7dfd.zip`（23,851,582 B，`sha256: 29576c49ed68fa5275c2a3acdb5d14020fa3583d6bb7eb01ea46caf649d8a2fa`；内含 `age-game-player.exe` `3f5d7dfd...` 与 `world.a2rmod.dll` 421,888 B `7185e7a2...`、`a2r.world/1`、102 入口）；`verify_game_release.py --controls --qa-chain --play-win` 在生产者根不可见环境、`中文 目录`、只读根、10/10 篡改拒收（含 `corrupt-a2r-dll`/`corrupt-a2r-receipt`/`missing-a2r-dir`）、双修复重启、真窗 44100 Hz 音频 `--qa-chain` 与 60 Hz `--play-win`（HUD `3 -> 0`）一次性全过。
+
+## 25. Platformer 3D 原生 A2R 独立发行（PLAN-1077）
+
+Windows x64。交付版本：`auto-ui` `5c55de8fba`（分支提交 `97c4d7b5fd`，SDK overlay 675 基座 + 1934 overlay 零漂移对齐 `auto-lang e314e67b82`）、`age-examples` `b97e60297c`（分支提交 `aa0e895c1f`）、`auto-lang` `e314e67b82`（零额外代码改动）。
+
+- **独立玩家与 A2R 构建链路**：直接复用 §24 落主的 `age-game-player` `a2r_modules`（`a2r.world/1`，零 AutoVM 回退）、`a2r_world.rs` 剥离调试路径与 `package_game_release.py --a2r-modules`，将未改原 Platformer 3D 产品闭包编译为 `world.a2rmod.dll`（448,000 B，`sha256: ec884e3d874b51f8c8d19dd11b5e608db5ca14df56450a34e15c716d78fce12e`，102 入口，0 `autostack` 路径泄漏）。
+- **G3-01..08 原生 A2R Oracle 与 6 源变异（`age-examples` `platformer3d_runtime.rs`）**：`NativeModules::{Ac, A2r}` 支持 `GAME3D_A2R_MODULES` / `GAME3D_BASE_A2R_MODULES`（与 `GAME3D_AC_MODULES` 互斥），全套 **13/13 PASS**（61.48s，覆盖 3 币+终点胜与 PCM16 逐样本对账、陷阱/坠落败、早到终点不胜、单跳轨迹、20 局 Enter 轮换与释放、坏资产恢复、保存/重开/另存往返、GLB 外置 `Textures/colormap.png` 断纹理拒收与恢复、真 3D 轨道拖动误投相机偏离）；6/6 源变异经三步重生（`node2d-lower -> resource_meta -> node2d-lower --resources`）+ `--a2r-play-build` + `mutation_probe`（`gravity30`/`speed6`/`winatfirst`/`nodespawn`/`wronghud`/`extrawrite`）全过。
+- **AG028 便携 3D A2R 发行与仓外实证**：产出 `platformer-3d-windows-x64-20261203-a2r-2b796b69.zip`（23,942,398 B，`sha256: d5ce837bac286787ef22bba4310ee0285362707d1f6b6ae5e1250fc7d04fb517`，27+1 文件；内含 `age-game-player.exe` `2b796b69...`）；`verify_game_release.py --controls --qa-chain --play-win` 在生产者根不可见环境、`中文 目录`、只读根、10/10 篡改拒收（含 `corrupt-a2r-dll`/`corrupt-a2r-receipt`/`missing-a2r-dir`）、双修复重启、真窗 44100 Hz 音频+轨道拖动+滚轮缩放 `--qa-chain` 与 60 Hz `--play-win`（HUD `3 -> 0`）全过。
+
 
 
 
