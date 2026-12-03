@@ -970,7 +970,7 @@ fn __av_text_replace(s Str, from Str, into Str) Str {
         for i < n {
             if i + 1 < n {
                 let joined Str = parts[i].clone() + parts[i + 1].clone()
-                next.push(joined)
+                next.push(joined.move)
             } else {
                 next.push(parts[i].clone())
             }
