@@ -170,23 +170,24 @@ pub fn redis_cmd(s int, region int, at int, cmd Str) int {
         let n = net_tcp_read_into(s, region, t, 512)
         if n < 0 {
             if n != -10 { return n }
-        }
-        if n == 0 { break }
-        t = t + n
-        if t - at >= 2 {
-            let k = mem_read_u8(region, at)
-            if k == 36 {
-                let p = redis_bulk_payload_at(region, at, t)
-                if p >= 0 {
-                    let num = redis_bulk_header_num(region, at)
-                    if num < 0 { return t }
-                    if t - p >= num + 2 { return t }
-                }
-            } else {
-                let c0 = mem_read_u8(region, t - 2)
-                let c1 = mem_read_u8(region, t - 1)
-                if c0 == 13 {
-                    if c1 == 10 { return t }
+        } else {
+            if n == 0 { break }
+            t = t + n
+            if t - at >= 2 {
+                let k = mem_read_u8(region, at)
+                if k == 36 {
+                    let p = redis_bulk_payload_at(region, at, t)
+                    if p >= 0 {
+                        let num = redis_bulk_header_num(region, at)
+                        if num < 0 { return t }
+                        if t - p >= num + 2 { return t }
+                    }
+                } else {
+                    let c0 = mem_read_u8(region, t - 2)
+                    let c1 = mem_read_u8(region, t - 1)
+                    if c0 == 13 {
+                        if c1 == 10 { return t }
+                    }
                 }
             }
         }

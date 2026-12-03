@@ -3,8 +3,16 @@
 // Selectively assembled ONLY when `std.httpserver` is imported, so client-only
 // HTTP programs never inherit `platform.net.listen`.
 
-use std.sysplat_win.pf_deadline_add_lo
-use std.sysplat_win.pf_deadline_add_hi
+#in sys is current {
+    Windows -> {
+        use std.sysplat_win.pf_deadline_add_lo
+        use std.sysplat_win.pf_deadline_add_hi
+    }
+    Linux -> {
+        use std.sysplat_lnx.pf_deadline_add_lo
+        use std.sysplat_lnx.pf_deadline_add_hi
+    }
+}
 use std.time.sleep_ms
 use std.bytes.decode_utf8
 use std.text.lower_ascii
@@ -290,9 +298,9 @@ pub fn http_accept_request(lid int, timeout_ms int) HttpServerRequest {
     return HttpServerRequest {
         ok: true,
         err: 0,
-        method: method,
-        path: path,
-        body: body_str,
+        method: method.move,
+        path: path.move,
+        body: body_str.move,
         client_sock: sock
     }
 }

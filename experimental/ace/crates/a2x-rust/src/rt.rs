@@ -481,6 +481,26 @@ fn net_sock(id: i32) -> Option<&'static mut std::net::TcpStream> {
     unsafe { (&mut PIO_SOCKS)[(id - 1) as usize].as_mut() }
 }
 
+/// Writes a `&str` payload to the socket; WOULD-BLOCK is -10, an I/O failure is -8.
+pub fn a2x_net_tcp_write_some(sock: i32, data: &str) -> i32 {
+    let bytes = data.as_bytes();
+    let len = i32::try_from(bytes.len()).unwrap_or(i32::MAX);
+    if let Some(err) = xfer_charge(2, len) {
+        return err;
+    }
+    let Some(stream) = net_sock(sock) else {
+        return -2;
+    };
+    if bytes.is_empty() {
+        return 0;
+    }
+    match stream.write(bytes) {
+        Ok(n) => n as i32,
+        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => -10,
+        Err(_) => -8,
+    }
+}
+
 /// Writes the region window; a short write is the caller's value (the reader
 /// keeps its own offset), WOULD-BLOCK is -10, an I/O failure is -8.
 pub fn a2x_net_tcp_write_region(sock: i32, region: i32, off: i32, len: i32) -> i32 {
@@ -2228,7 +2248,8 @@ pub fn a2x_dir_fill_bytes(h: i32, region: i32, cap: i32) -> i32 {
         let Some(rd) = sl.dir.as_mut() else {
             return -3;
         };
-        // Linux dirent64 batch form: emit NUL-separated UTF-8 names.
+        // Linux dirent64 batch form: emit 8-byte-aligned linux_dirent64 records
+        // (16-byte ino+off, u16 reclen, u8 d_type, NUL-terminated UTF-8 name).
         let mut names: Vec<u8> = Vec::new();
         while names.len() < cap as usize {
             match rd.next() {
@@ -2236,11 +2257,16 @@ pub fn a2x_dir_fill_bytes(h: i32, region: i32, cap: i32) -> i32 {
                 Some(Err(_)) => break,
                 Some(Ok(entry)) => {
                     let name = entry.file_name().to_string_lossy().into_owned();
-                    if names.len() + name.len() + 1 > cap as usize {
+                    let nb = name.as_bytes();
+                    let reclen = (19 + nb.len() + 1 + 7) & !7;
+                    if names.len() + reclen > cap as usize {
                         break;
                     }
-                    names.extend_from_slice(name.as_bytes());
-                    names.push(0);
+                    let start = names.len();
+                    names.resize(start + reclen, 0);
+                    names[start + 16] = (reclen & 0xFF) as u8;
+                    names[start + 17] = ((reclen >> 8) & 0xFF) as u8;
+                    names[start + 19..start + 19 + nb.len()].copy_from_slice(nb);
                 }
             }
         }

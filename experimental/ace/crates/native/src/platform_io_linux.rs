@@ -144,6 +144,22 @@ fn in_errno_range(
 /// Emit the standalone Linux ELF platform shim. Zero libc/CRT, zero
 /// imports besides the raw syscall stubs and the `mn_pagesz` slot.
 pub fn emit_platform_shim_elf() -> Result<Vec<u8>, MnError> {
+    emit_platform_shim_elf_inner(true, false)
+}
+
+/// Emit the Linux ELF platform shim for ordinary ACE stdlib packages:
+/// omits the `SYS973_KINDS` stubs (provided by `collections-runtime`) and
+/// exports the 4 ledger hooks (`mn_pio_state_address`,
+/// `mn_pio_xfer_state_address`, `mn_pio_local_find_slot`,
+/// `mn_pio_local_alloc_slot`).
+pub fn emit_platform_shim_elf_for_packages() -> Result<Vec<u8>, MnError> {
+    emit_platform_shim_elf_inner(false, true)
+}
+
+fn emit_platform_shim_elf_inner(
+    include_sys973_stubs: bool,
+    export_ledger_hooks: bool,
+) -> Result<Vec<u8>, MnError> {
     let isa = make_isa_for(MnOsTarget::LinuxGnu)?;
     let builder = ObjectBuilder::new(isa, "mn-platform-shim-elf", default_libcall_names())
         .map_err(|e| MnError::Backend(format!("elf platform shim builder: {e}")))?;
@@ -156,6 +172,19 @@ pub fn emit_platform_shim_elf() -> Result<Vec<u8>, MnError> {
     dd.define_zeroinit(STATE_BYTES);
     om.define_data(state, &dd)
         .map_err(|e| MnError::Backend(format!("define mn_pio_state: {e}")))?;
+
+    let xfer_state = if export_ledger_hooks {
+        let xd = om
+            .declare_data("mn_pio_xfer_state", Linkage::Local, true, false)
+            .map_err(|e| MnError::Backend(format!("declare mn_pio_xfer_state: {e}")))?;
+        let mut xdd = DataDescription::new();
+        xdd.define_zeroinit(16);
+        om.define_data(xd, &xdd)
+            .map_err(|e| MnError::Backend(format!("define mn_pio_xfer_state: {e}")))?;
+        Some(xd)
+    } else {
+        None
+    };
 
     let pathbuf = om
         .declare_data("mn_pio_pathbuf", Linkage::Local, true, false)
@@ -182,17 +211,22 @@ pub fn emit_platform_shim_elf() -> Result<Vec<u8>, MnError> {
         &[types::I32, types::I64, types::I32, types::I32, types::I32],
         Some(types::I32),
     );
+    let slot_linkage = if export_ledger_hooks {
+        Linkage::Export
+    } else {
+        Linkage::Local
+    };
     let loc = LocalIds {
         find_slot: declare_fn(
             &mut om,
             "mn_pio_local_find_slot",
-            Linkage::Local,
+            slot_linkage,
             &find_slot_sig,
         )?,
         alloc_slot: declare_fn(
             &mut om,
             "mn_pio_local_alloc_slot",
-            Linkage::Local,
+            slot_linkage,
             &alloc_slot_sig,
         )?,
         write_slice: declare_fn(
@@ -1065,11 +1099,29 @@ pub fn emit_platform_shim_elf() -> Result<Vec<u8>, MnError> {
         })?;
     }
 
-    // PLAN-973: the sys973 op set ships as named-unsupported stubs here
-    // too (Linux ELF); REAL bodies land with the 1063-validated Linux
-    // file increment — a stub is an honest named rejection.
-    for kind in crate::platform_io::SYS973_KINDS {
-        crate::platform_io::emit_sys973_stub(&mut om, *kind, CONV)?;
+    if let Some(xd) = xfer_state {
+        let addr_sig = sig(&[], Some(types::I64));
+        let st_id = declare_fn(&mut om, "mn_pio_state_address", Linkage::Export, &addr_sig)?;
+        define_fn(&mut om, st_id, addr_sig.clone(), |om, fb, _entry| {
+            let p = state_ptr(om, state, fb);
+            fb.ins().return_(&[p]);
+        })?;
+        let xf_id = declare_fn(
+            &mut om,
+            "mn_pio_xfer_state_address",
+            Linkage::Export,
+            &addr_sig,
+        )?;
+        define_fn(&mut om, xf_id, addr_sig, |om, fb, _entry| {
+            let p = state_ptr(om, xd, fb);
+            fb.ins().return_(&[p]);
+        })?;
+    }
+
+    if include_sys973_stubs {
+        for kind in crate::platform_io::SYS973_KINDS {
+            crate::platform_io::emit_sys973_stub(&mut om, *kind, CONV)?;
+        }
     }
 
     let product = om.finish();

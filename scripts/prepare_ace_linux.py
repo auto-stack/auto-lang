@@ -18,6 +18,8 @@ from ace_linux_suite import (
     LANGUAGE_SCHEMA,
     REPL_BINARY,
     SCHEMA,
+    STDLIB_PLAN,
+    STDLIB_SCHEMA,
     TARGET,
     check_elf,
     load_group,
@@ -48,7 +50,7 @@ class Preparation:
         started = time.monotonic()
         process = subprocess.run(argv, cwd=cwd, env=env, input=payload, text=True,
                                  encoding='utf-8', errors='replace', capture_output=True,
-                                 timeout=900)
+                                 timeout=1800)
         number = len(self.commands)
         (self.work / f'{number:02}.stdout').write_text(process.stdout, encoding='utf-8')
         (self.work / f'{number:02}.stderr').write_text(process.stderr, encoding='utf-8')
@@ -404,7 +406,80 @@ def _prepare_language_corpus(output, prep, *, modules, cases, win_lld, worker, c
     }
 
 
-def prepare(output, zig, elf_linker, *, language_modules=None, language_cases=None):
+def _prepare_stdlib(output, prep, *, spec_path, win_lld, zig, cc, env):
+    t_start = time.monotonic()
+    av_worker = prep.cargo(
+        ['build', '--release', '--target', TARGET, '-p', 'ace-av', '--bin', AV_WORKER_BINARY],
+        AV_WORKER_BINARY, env=env,
+    )
+    shutil.copyfile(av_worker, output / AV_WORKER_BINARY)
+    check_elf(output / AV_WORKER_BINARY)
+
+    prep.checked(
+        ['cargo', 'build', '--locked', '--target', TARGET, '--profile', 'runtime-dev',
+         '-p', 'ace-text-runtime', '-p', 'ace-collections-runtime', '--target-dir', ACE / 'target'],
+    )
+    coll_lib_linux = ACE / 'target' / TARGET / 'runtime-dev' / 'libace_collections_runtime.a'
+    if not coll_lib_linux.is_file():
+        raise ValueError('missing prepared Linux no_std collections staticlib')
+
+    prep_bin = prep.cargo(
+        ['build', '--release', '-p', 'ace-av', '--example', 'ace-linux-stdlib-prep'],
+        'ace-linux-stdlib-prep',
+    )
+    std_work = prep.work / 'stdlib-prep'
+    std_work.mkdir(parents=True, exist_ok=True)
+    prep.checked([
+        prep_bin,
+        '--spec', spec_path.resolve(strict=True),
+        '--out', output,
+        '--collections-lib', coll_lib_linux,
+        '--work', std_work,
+    ], env={**os.environ, 'AC741_RUST_LLD': str(win_lld)})
+    raw_manifest = json.loads((std_work / 'stdlib-prep-manifest.json').read_text(encoding='utf-8'))
+    rows = []
+    for row in raw_manifest['rows']:
+        if row['status'] == 'emit_ready':
+            emit_dir = Path(row['emit_dir'])
+            out_elf = output / row['artifact']
+            out_elf.parent.mkdir(parents=True, exist_ok=True)
+            if row['backend'] == 'a2r':
+                proc = prep.run([
+                    'rustc', '--edition', '2021', '--target', TARGET,
+                    '-C', f'linker={cc}', '-C', 'linker-flavor=gcc', '-C', 'link-self-contained=no',
+                    '-o', out_elf, emit_dir / 'main.rs',
+                ], env=env)
+                if proc.returncode:
+                    row['status'] = 'error'
+                    row['detail'] = f'rustc link failed: {proc.stderr[-1500:]}'
+                else:
+                    check_elf(out_elf)
+                    row['status'] = 'ready'
+            elif row['backend'] == 'a2c':
+                c_files = sorted(emit_dir.glob('*.c'))
+                proc = prep.run([zig, 'cc', '-target', ZIG_TARGET, '-std=c11', '-o', out_elf, *c_files], env=env)
+                if proc.returncode:
+                    row['status'] = 'error'
+                    row['detail'] = f'zig cc failed: {proc.stderr[-1500:]}'
+                else:
+                    check_elf(out_elf)
+                    row['status'] = 'ready'
+        row.pop('emit_dir', None)
+        rows.append(row)
+
+    plan_doc = {'schema': 'ace-linux-stdlib-plan/1', 'rows': rows}
+    (output / STDLIB_PLAN).write_text(json.dumps(plan_doc, indent=2) + '\n', encoding='utf-8')
+    return {
+        'spec_sha256': sha256(spec_path),
+        'total_rows': len(rows),
+        'ready_rows': sum(1 for r in rows if r['status'] == 'ready'),
+        'error_rows': sum(1 for r in rows if r['status'] != 'ready'),
+        'wall_seconds': time.monotonic() - t_start,
+    }
+
+
+def prepare(output, zig, elf_linker, *, language_modules=None, language_cases=None,
+            stdlib_spec=None, allow_dirty=False):
     if os.name != 'nt':
         raise ValueError('prepare the cross-build on native Windows')
     if not output.is_absolute() or output.resolve().is_relative_to(ROOT):
@@ -412,7 +487,7 @@ def prepare(output, zig, elf_linker, *, language_modules=None, language_cases=No
     output = output.resolve()
     if not output.parent.is_dir():
         raise ValueError('bundle parent must be an existing plan material scope')
-    if subprocess.check_output(['git', 'status', '--porcelain'], cwd=ROOT).strip():
+    if not allow_dirty and subprocess.check_output(['git', 'status', '--porcelain'], cwd=ROOT).strip():
         raise ValueError('bundle preparation needs a clean, frozen source checkout')
     check_elf(elf_linker, static=False)
     config = ROOT / 'scripts' / CONFIG
@@ -459,6 +534,7 @@ def prepare(output, zig, elf_linker, *, language_modules=None, language_cases=No
         shutil.copyfile(tests, output / 'ace-native-linux')
 
         language_summary = None
+        stdlib_summary = None
         schema = SCHEMA
         if language_modules or language_cases:
             language_summary = _prepare_language_corpus(
@@ -467,22 +543,36 @@ def prepare(output, zig, elf_linker, *, language_modules=None, language_cases=No
                 win_lld=win_lld, worker=worker, cc=cc, env=env,
             )
             schema = LANGUAGE_SCHEMA
+        if stdlib_spec is not None:
+            stdlib_summary = _prepare_stdlib(
+                output, prep, spec_path=stdlib_spec, win_lld=win_lld, zig=zig, cc=cc, env=env,
+            )
+            schema = STDLIB_SCHEMA
 
         for path in output.glob('*.elf'):
+            check_elf(path)
+        for path in (output / 'stdlib').glob('*.elf') if (output / 'stdlib').is_dir() else ():
             check_elf(path)
         for name in ('ace-native-linux', 'mn-linux-av-runner', REPL_BINARY):
             check_elf(output / name)
         check_elf(text_object, relocatable=True)
-        if (prep.checked(['git', 'rev-parse', 'HEAD']) != revision
-                or prep.checked(['git', 'status', '--porcelain'])):
+        if not allow_dirty and (prep.checked(['git', 'rev-parse', 'HEAD']) != revision
+                                or prep.checked(['git', 'status', '--porcelain'])):
             raise ValueError('source changed during bundle preparation')
+        file_hashes = {}
+        for path in sorted(output.rglob('*')):
+            if path.is_file():
+                rel = path.relative_to(output).as_posix()
+                file_hashes[rel] = sha256(path)
         manifest = {'schema': schema, 'revision': revision, 'target': TARGET,
                     'profile': 'debug/test', 'lock_sha256': sha256(ACE / 'Cargo.lock'),
                     'tools': versions, 'generated': generated, 'tests': expected_tests(),
                     'commands': prep.commands,
-                    'files': {path.name: sha256(path) for path in sorted(output.iterdir())}}
+                    'files': file_hashes}
         if language_summary is not None:
             manifest['language_corpus'] = language_summary
+        if stdlib_summary is not None:
+            manifest['stdlib'] = stdlib_summary
         receipt = output / 'manifest.json'
         receipt.write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
         print(f'bundle {output}\nrevision {revision}\nmanifest SHA-256 {sha256(receipt)}')
@@ -497,10 +587,13 @@ def main():
     parser.add_argument('--elf-linker', required=True, type=Path, help='native Linux ELF linker staged for the VM')
     parser.add_argument('--language-modules', nargs='+', help='canonical language corpus module dirs (e.g. 01_controls 02_basics)')
     parser.add_argument('--language-cases', nargs='+', help='specific canonical language corpus case IDs')
+    parser.add_argument('--stdlib-spec', type=Path, help='PLAN-1063 stdlib test spec JSON (produces ace-linux-bundle/4)')
+    parser.add_argument('--allow-dirty', action='store_true', help='allow uncommitted changes during dev iteration')
     args = parser.parse_args()
     try:
         prepare(args.out, args.zig.resolve(strict=True), args.elf_linker.resolve(strict=True),
-                language_modules=args.language_modules, language_cases=args.language_cases)
+                language_modules=args.language_modules, language_cases=args.language_cases,
+                stdlib_spec=args.stdlib_spec, allow_dirty=args.allow_dirty)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         parser.exit(2, f'ace-linux prepare: {error}\n')
 

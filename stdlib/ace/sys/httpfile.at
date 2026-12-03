@@ -5,21 +5,42 @@ use std.httpwire.content_length_of
 use std.httpwire.content_range_start
 use std.httpwire.chunked_of
 use std.httpwire.if_range_state
-use std.sysplat_win.pf_open
-use std.sysplat_win.pf_read_some
-use std.sysplat_win.pf_write_some
-use std.sysplat_win.pf_write_some_deadline
-use std.sysplat_win.pf_stage_register
-use std.sysplat_win.pf_delete
-use std.sysplat_win.pf_publish
-use std.sysplat_win.pf_flush
-use std.sysplat_win.pf_size32
-use std.sysplat_win.pf_close
-use std.sysplat_win.OPEN_READ
-use std.sysplat_win.OPEN_WRITE
-use std.sysplat_win.OPEN_APPEND
-use std.sysplat_win.OPEN_CREATE
-use std.sysplat_win.OPEN_TRUNCATE
+#in sys is current {
+    Windows -> {
+        use std.sysplat_win.pf_open
+        use std.sysplat_win.pf_read_some
+        use std.sysplat_win.pf_write_some
+        use std.sysplat_win.pf_write_some_deadline
+        use std.sysplat_win.pf_stage_register
+        use std.sysplat_win.pf_delete
+        use std.sysplat_win.pf_publish
+        use std.sysplat_win.pf_flush
+        use std.sysplat_win.pf_size32
+        use std.sysplat_win.pf_close
+        use std.sysplat_win.OPEN_READ
+        use std.sysplat_win.OPEN_WRITE
+        use std.sysplat_win.OPEN_APPEND
+        use std.sysplat_win.OPEN_CREATE
+        use std.sysplat_win.OPEN_TRUNCATE
+    }
+    Linux -> {
+        use std.sysplat_lnx.pf_open
+        use std.sysplat_lnx.pf_read_some
+        use std.sysplat_lnx.pf_write_some
+        use std.sysplat_lnx.pf_write_some_deadline
+        use std.sysplat_lnx.pf_stage_register
+        use std.sysplat_lnx.pf_delete
+        use std.sysplat_lnx.pf_publish
+        use std.sysplat_lnx.pf_flush
+        use std.sysplat_lnx.pf_size32
+        use std.sysplat_lnx.pf_close
+        use std.sysplat_lnx.OPEN_READ
+        use std.sysplat_lnx.OPEN_WRITE
+        use std.sysplat_lnx.OPEN_APPEND
+        use std.sysplat_lnx.OPEN_CREATE
+        use std.sysplat_lnx.OPEN_TRUNCATE
+    }
+}
 use std.time.sleep_ms
 
 // ACE system library — HTTP GET file transaction (PLAN-1147 T-09, slice 2).

@@ -501,8 +501,12 @@ fn admit_layouts_impl(
 }
 
 fn signature(count: usize) -> Signature {
+    signature_for(count, CallConv::WindowsFastcall)
+}
+
+fn signature_for(count: usize, call_conv: CallConv) -> Signature {
     Signature {
-        call_conv: CallConv::WindowsFastcall,
+        call_conv,
         params: (0..count)
             .map(|_| AbiParam::new(types::I64))
             .chain([AbiParam::new(types::I64)]) // trailing out-cell
@@ -523,6 +527,19 @@ pub fn emit_unit_coff_platform(m: &MirModule, lang_err: bool) -> Result<emit::Un
     emit_admitted(m, &layouts, lang_err, true, true)
 }
 
+/// PLAN-1063: Linux System V ELF counterpart of `emit_unit_coff_platform`.
+pub fn emit_unit_elf_platform(m: &MirModule, lang_err: bool) -> Result<emit::UnitObject, MnError> {
+    let layouts = admit_layouts_platform(m, true, true)?;
+    emit_admitted_for(
+        m,
+        &layouts,
+        lang_err,
+        true,
+        true,
+        crate::mn_target::MnOsTarget::LinuxGnu,
+    )
+}
+
 /// PLAN-1170 (T-04): the ordinary-language route's unit object (the widened
 /// container domain).
 pub fn emit_unit_coff_language(m: &MirModule) -> Result<emit::UnitObject, MnError> {
@@ -538,6 +555,22 @@ pub fn emit_unit_coff_language_with(
 ) -> Result<emit::UnitObject, MnError> {
     let layouts = admit_layouts_with(m, true)?;
     emit_admitted(m, &layouts, lang_err, true, false)
+}
+
+/// PLAN-1063: Linux System V ELF counterpart of `emit_unit_coff_language_with`.
+pub fn emit_unit_elf_language_with(
+    m: &MirModule,
+    lang_err: bool,
+) -> Result<emit::UnitObject, MnError> {
+    let layouts = admit_layouts_with(m, true)?;
+    emit_admitted_for(
+        m,
+        &layouts,
+        lang_err,
+        true,
+        false,
+        crate::mn_target::MnOsTarget::LinuxGnu,
+    )
 }
 
 /// PLAN-1147 T-02b: the platform axis of the object cache identity — the
@@ -562,10 +595,29 @@ fn emit_admitted(
     language: bool,
     platform: bool,
 ) -> Result<emit::UnitObject, MnError> {
+    emit_admitted_for(
+        m,
+        layouts,
+        lang_err,
+        language,
+        platform,
+        crate::mn_target::MnOsTarget::WinMsvc,
+    )
+}
+
+fn emit_admitted_for(
+    m: &MirModule,
+    layouts: &[Descriptor],
+    lang_err: bool,
+    language: bool,
+    platform: bool,
+    target: crate::mn_target::MnOsTarget,
+) -> Result<emit::UnitObject, MnError> {
     // PLAN-1147 T-02b: the authorized route emits the widened domain too.
     let language = language || platform;
+    let call_conv = target.call_conv();
     let mut om = ObjectModule::new(
-        ObjectBuilder::new(emit::make_isa()?, "mn-closures", default_libcall_names())
+        ObjectBuilder::new(emit::make_isa_for(target)?, "mn-closures", default_libcall_names())
             .map_err(backend)?,
     );
     let f = &m.funcs[0];
@@ -576,7 +628,7 @@ fn emit_admitted(
     // A closure BODY carries its env as the LEADING machine param
     // (§5.2: env + out/result + the declared params).
     let env_body = f.env.is_some();
-    let sig = signature(mir_sig.params.len() + env_body as usize);
+    let sig = signature_for(mir_sig.params.len() + env_body as usize, call_conv);
     let symbol = symbols::function_symbol(&m.owner, &f.name);
     let id = om
         .declare_function(&symbol, Linkage::Export, &sig)
@@ -590,7 +642,7 @@ fn emit_admitted(
             .sig_of(import.sig)
             .ok_or_else(|| unsupported("fn-sig", "missing import signature"))?
             .clone();
-        let sig = signature(import_sig.params.len() + import.env.is_some() as usize);
+        let sig = signature_for(import_sig.params.len() + import.env.is_some() as usize, call_conv);
         let declared = om
             .declare_function(&name, Linkage::Import, &sig)
             .map_err(backend)?;
@@ -652,6 +704,7 @@ fn emit_admitted(
             lang_frame: Some(frame),
             lang_raise: None,
             lang_env: None,
+            call_conv,
         };
         lower.lang_env = lower.env_param;
         // The env pin precedes every fallible prologue step: an in-flight
@@ -908,6 +961,7 @@ struct Lower<'a, 'b> {
     import_refs: Vec<FuncRef>,
     scratch: u32,
     descriptors: Vec<Descriptor>,
+    call_conv: CallConv,
     /// PLAN-1170 (T-04): is this the ordinary-language route? Gates the
     /// emission that differs from the frozen admission (`BorrowEnd` drops
     /// the token cell there instead of only zeroing it).
@@ -1242,7 +1296,7 @@ impl Lower<'_, '_> {
             *r
         } else {
             let sig = Signature {
-                call_conv: CallConv::WindowsFastcall,
+                call_conv: self.call_conv,
                 params: args.iter().map(|(_, ty)| AbiParam::new(*ty)).collect(),
                 returns: result.into_iter().map(AbiParam::new).collect(),
             };
@@ -1872,7 +1926,7 @@ impl Lower<'_, '_> {
                 let mut pointers: Vec<Value> = vec![bits];
                 pointers.extend(args.iter().map(|s| self.addr(*s)));
                 pointers.push(self.addr(*dst));
-                let indirect = signature(sig.params.len() + 1);
+                let indirect = signature_for(sig.params.len() + 1, self.call_conv);
                 let indirect_sig = self.fb.import_signature(indirect);
                 self.fb.ins().call_indirect(indirect_sig, target, &pointers);
             }

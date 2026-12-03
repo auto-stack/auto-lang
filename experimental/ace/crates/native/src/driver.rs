@@ -1869,7 +1869,7 @@ impl MnDriver {
 /// helper or stdlib declaration) never force network capabilities or enlarge
 /// the linked PE's import table; any reachable ungranted platform op is still
 /// refused with `host.unauthorized` before codegen or linking.
-fn authorize_reachable_platform_imports(
+pub(crate) fn authorize_reachable_platform_imports(
     module: &MirModule,
     entry: &str,
     grants: &[String],

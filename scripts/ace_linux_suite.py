@@ -20,14 +20,16 @@ import tomllib
 TARGET = 'x86_64-unknown-linux-musl'
 SCHEMA = 'ace-linux-bundle/2'
 LANGUAGE_SCHEMA = 'ace-linux-bundle/3'
+STDLIB_SCHEMA = 'ace-linux-bundle/4'
 LEGACY_SCHEMA = 'ace-linux-bundle/1'
-SUPPORTED_SCHEMAS = (LEGACY_SCHEMA, SCHEMA, LANGUAGE_SCHEMA)
+SUPPORTED_SCHEMAS = (LEGACY_SCHEMA, SCHEMA, LANGUAGE_SCHEMA, STDLIB_SCHEMA)
 NAMESPACE = r'(^|::)linux::'
 EXPECTED_HELLO = b'Hello, world!\n'
 BINARIES = ('ace-native-linux', 'mn-linux-av-runner', 'elf-linker')
 REPL_BINARY = 'av-repl'
 AV_WORKER_BINARY = 'av-worker'
 LANGUAGE_PLAN = 'language-plan.json'
+STDLIB_PLAN = 'stdlib-plan.json'
 HELLO_FILES = ('hello.at', 'hello.abc', 'av-owner.txt', 'hello-ac.elf')
 CONFIG = 'test-groups.toml'
 STAGE_MAP = {'text': 'parse', 'bind': 'resolve', 'type': 'typecheck'}
@@ -134,16 +136,19 @@ def admit_bundle(bundle, revision, manifest_sha256):
             or manifest['target'] != TARGET or manifest['profile'] != 'debug/test'):
         raise ValueError('PREPARATION_REQUIRED: Linux bundle revision/ABI/profile mismatch')
     files = manifest['files']
-    has_repl = manifest['schema'] in (SCHEMA, LANGUAGE_SCHEMA)
-    has_lang = manifest['schema'] == LANGUAGE_SCHEMA
+    has_repl = manifest['schema'] in (SCHEMA, LANGUAGE_SCHEMA, STDLIB_SCHEMA)
+    has_lang = manifest['schema'] in (LANGUAGE_SCHEMA, STDLIB_SCHEMA)
+    has_stdlib = manifest['schema'] == STDLIB_SCHEMA
     runnable = list(BINARIES)
     if has_repl:
         runnable.append(REPL_BINARY)
     if has_lang:
         runnable.append(AV_WORKER_BINARY)
     roots = {*runnable, *HELLO_FILES, 'linux-text.o', CONFIG, 'ace_linux_suite.py'}
-    if has_lang:
+    if has_lang and LANGUAGE_PLAN in files:
         roots.add(LANGUAGE_PLAN)
+    if has_stdlib:
+        roots.add(STDLIB_PLAN)
     for backend, result in manifest['generated'].items():
         if backend in ('a2r', 'a2c') and result['status'] == 'ready':
             roots.add(f'hello-{backend}.elf')
@@ -151,7 +156,9 @@ def admit_bundle(bundle, revision, manifest_sha256):
         if name not in files:
             raise ValueError(f'PREPARATION_REQUIRED: missing manifest entry for {name}')
     for name, digest in files.items():
-        if name in ('.', '..') or '/' in name or '\\' in name:
+        parts = Path(name).parts
+        if (name in ('.', '..') or '\\' in name or name.startswith('/')
+                or '..' in parts or (len(parts) > 1 and parts[0] != 'stdlib')):
             raise ValueError(f'invalid bundle file path: {name}')
         path = local_path(bundle / name)
         if not path.is_file() or sha256(path) != digest:
@@ -161,8 +168,10 @@ def admit_bundle(bundle, revision, manifest_sha256):
         path = bundle / name
         check_elf(path, static=name != 'elf-linker')
     check_elf(bundle / 'linux-text.o', relocatable=True)
-    if has_lang:
+    if has_lang and LANGUAGE_PLAN in files:
         admit_language_plan(bundle, manifest)
+    if has_stdlib:
+        admit_stdlib_plan(bundle, manifest)
     return manifest
 
 
@@ -543,18 +552,330 @@ def run_language(bundle, output, work, env, manifest, *, case_filter=None, backe
             'counts': counts, 'results': results}
 
 
+def admit_stdlib_plan(bundle, manifest):
+    plan_path = local_path(bundle / STDLIB_PLAN)
+    if not plan_path.is_file():
+        raise ValueError(f'PREPARATION_REQUIRED: missing {STDLIB_PLAN}')
+    plan = json.loads(plan_path.read_text(encoding='utf-8'))
+    if plan.get('schema') != 'ace-linux-stdlib-plan/1':
+        raise ValueError('PREPARATION_REQUIRED: unsupported stdlib plan schema')
+    rows = plan.get('rows')
+    if not isinstance(rows, list) or not rows:
+        raise ValueError('PREPARATION_REQUIRED: empty stdlib plan')
+    files = manifest['files']
+    for row in rows:
+        if hashlib.sha256(row['source_text'].encode('utf-8')).hexdigest() != row['source_sha256']:
+            raise ValueError(f"PREPARATION_REQUIRED: source SHA-256 drift for {row['id']}/{row['backend']}")
+        if row['status'] != 'ready':
+            continue
+        artifact = row.get('artifact')
+        if row['backend'] in ('ac-direct', 'a2r', 'a2c', 'a2py'):
+            if not artifact or artifact not in files:
+                raise ValueError(f"PREPARATION_REQUIRED: missing artifact for {row['id']}/{row['backend']}")
+            if row['backend'] in ('ac-direct', 'a2r', 'a2c'):
+                check_elf(bundle / artifact)
+    return plan
+
+
+def _start_loopback_peer(peer_spec):
+    import socket
+    import sys
+    import threading
+
+    kind = peer_spec.get('kind', '')
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(('127.0.0.1', 0))
+    srv.listen(8)
+    port = srv.getsockname()[1]
+    stop_flag = threading.Event()
+    srv.settimeout(0.2)
+
+    def serve():
+        while not stop_flag.is_set():
+            try:
+                conn, _ = srv.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            with conn:
+                conn.settimeout(2.0)
+                if kind == 'tcp_echo':
+                    while True:
+                        data = conn.recv(4096)
+                        if not data:
+                            break
+                        conn.sendall(data)
+                elif kind == 'http_canned':
+                    buf = b''
+                    while b'\r\n\r\n' not in buf:
+                        chunk = conn.recv(4096)
+                        if not chunk:
+                            break
+                        buf += chunk
+                    body = peer_spec.get('body', 'hello').encode('utf-8')
+                    status = peer_spec.get('status', '200 OK')
+                    resp = (f'HTTP/1.1 {status}\r\nContent-Length: {len(body)}\r\n'
+                            f'Connection: close\r\n\r\n').encode('ascii') + body
+                    conn.sendall(resp)
+                elif kind == 'http_chunked':
+                    buf = b''
+                    while b'\r\n\r\n' not in buf:
+                        chunk = conn.recv(4096)
+                        if not chunk:
+                            break
+                        buf += chunk
+                    resp = (b'HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n'
+                            b'5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n')
+                    conn.sendall(resp)
+                elif kind == 'sse_stream':
+                    buf = b''
+                    while b'\r\n\r\n' not in buf:
+                        chunk = conn.recv(4096)
+                        if not chunk:
+                            break
+                        buf += chunk
+                    resp = (b'HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n'
+                            b'Connection: close\r\n\r\n'
+                            b'event: tick\ndata: one\n\n'
+                            b'data: two\n\n')
+                    conn.sendall(resp)
+                elif kind == 'ws_echo':
+                    buf = b''
+                    while b'\r\n\r\n' not in buf:
+                        chunk = conn.recv(4096)
+                        if not chunk:
+                            break
+                        buf += chunk
+                    key = ''
+                    for line in buf.decode('latin-1').split('\r\n'):
+                        if line.lower().startswith('sec-websocket-key:'):
+                            key = line.split(':', 1)[1].strip()
+                    accept = base64.b64encode(
+                        hashlib.sha1((key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').encode('ascii')).digest()
+                    ).decode('ascii')
+                    conn.sendall(
+                        f'HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n'
+                        f'Connection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n'.encode('ascii')
+                    )
+                    hdr = conn.recv(2)
+                    if len(hdr) == 2:
+                        masked = (hdr[1] & 0x80) != 0
+                        plen = hdr[1] & 0x7F
+                        mask = conn.recv(4) if masked else b''
+                        payload = bytearray(conn.recv(plen))
+                        if masked:
+                            for i in range(len(payload)):
+                                payload[i] ^= mask[i % 4]
+                        conn.sendall(bytes([0x81, len(payload)]) + bytes(payload))
+                elif kind == 'redis_mock':
+                    store = {}
+                    buf = b''
+                    def _read_line():
+                        nonlocal buf
+                        while b'\r\n' not in buf:
+                            c = conn.recv(4096)
+                            if not c:
+                                return None
+                            buf += c
+                        idx = buf.index(b'\r\n')
+                        line = buf[:idx]
+                        buf = buf[idx + 2:]
+                        return line
+                    def _read_exact(n):
+                        nonlocal buf
+                        while len(buf) < n:
+                            c = conn.recv(4096)
+                            if not c:
+                                return None
+                            buf += c
+                        out = buf[:n]
+                        buf = buf[n:]
+                        return out
+                    try:
+                        while True:
+                            hdr = _read_line()
+                            if not hdr or not hdr.startswith(b'*'):
+                                break
+                            argc = int(hdr[1:])
+                            args = []
+                            for _ in range(argc):
+                                lh = _read_line()
+                                if not lh or not lh.startswith(b'$'):
+                                    break
+                                blen = int(lh[1:])
+                                val = _read_exact(blen)
+                                _ = _read_exact(2)
+                                if val is None:
+                                    break
+                                args.append(val)
+                            if len(args) != argc or not args:
+                                break
+                            cmd = args[0].upper()
+                            if cmd == b'PING':
+                                conn.sendall(b'+PONG\r\n')
+                            elif cmd == b'SET' and len(args) >= 3:
+                                store[args[1]] = args[2]
+                                conn.sendall(b'+OK\r\n')
+                            elif cmd == b'GET' and len(args) >= 2:
+                                v = store.get(args[1])
+                                if v is None:
+                                    conn.sendall(b'$-1\r\n')
+                                else:
+                                    conn.sendall(f'${len(v)}\r\n'.encode('ascii') + v + b'\r\n')
+                            elif cmd == b'DEL' and len(args) >= 2:
+                                n = 1 if args[1] in store else 0
+                                store.pop(args[1], None)
+                                conn.sendall(f':{n}\r\n'.encode('ascii'))
+                            else:
+                                conn.sendall(b'-ERR unknown\r\n')
+                    except (ConnectionResetError, BrokenPipeError, TimeoutError, OSError):
+                        pass
+
+    t = threading.Thread(target=serve, daemon=True)
+    t.start()
+
+    def stop():
+        stop_flag.set()
+        try:
+            srv.close()
+        except OSError:
+            pass
+        t.join(timeout=2.0)
+
+    return port, stop
+
+
+def _judge_stdlib_expect(expect, backend, code, stdout, stderr, av_obj=None):
+    if 'python_oracle' in expect:
+        import sys
+        p_code, _, p_err, _ = invoke([sys.executable, '-I', '-B', '-c', expect['python_oracle']],
+                                      Path('/tmp'), os.environ.copy(), 15)
+        if p_code != 0:
+            return False, f'python oracle failed: {p_err.decode("utf-8", "replace")}'
+    out_text = stdout.decode('utf-8', 'replace')
+    if 'stdout_exact' in expect and out_text != expect['stdout_exact']:
+        return False, f'stdout mismatch: got {out_text!r}, expected {expect["stdout_exact"]!r}'
+    for sub in expect.get('stdout_contains', []):
+        if sub not in out_text:
+            return False, f'stdout missing {sub!r}: got {out_text!r}'
+    if backend == 'av':
+        if not av_obj or av_obj.get('status') != 'ok':
+            return False, f'av error: {av_obj}'
+        if 'value' in expect and av_obj.get('value') != expect['value']:
+            return False, f'av value mismatch: got {av_obj.get("value")}, expected {expect["value"]}'
+        if 'exit' in expect and av_obj.get('value') != expect['exit']:
+            return False, f'av exit mismatch: got {av_obj.get("value")}, expected {expect["exit"]}'
+        return True, None
+    elif backend == 'ac-direct':
+        want = expect.get('exit', expect.get('value', 0))
+        if code != want:
+            return False, f'ac exit mismatch: got {code}, expected {want}, stderr={stderr!r}'
+        return True, None
+    elif backend == 'a2r':
+        if code != 0:
+            return False, f'a2r exit {code}, stderr={stderr!r}'
+        want = expect.get('value', expect.get('exit', 0))
+        if f'value:{want}' not in out_text:
+            return False, f'a2r missing value:{want} in {out_text!r}'
+        return True, None
+    elif backend == 'a2c':
+        want = expect.get('exit', expect.get('value', 0))
+        if code != want and f'value:{want}' not in out_text:
+            return False, f'a2c mismatch exit={code} out={out_text!r} want={want}'
+        return True, None
+    elif backend == 'a2py':
+        if code != 0:
+            return False, f'a2py exit {code}, stderr={stderr!r}'
+        want = expect.get('value', expect.get('exit', 0))
+        if f'value:{want}' not in out_text and out_text.strip() != str(want):
+            return False, f'a2py missing value:{want} in {out_text!r}'
+        return True, None
+    return False, f'unknown backend {backend}'
+
+
+def run_stdlib(bundle, output, work, env, manifest, *, case_filter=None, backend_filter=None):
+    import sys
+
+    plan = admit_stdlib_plan(bundle, manifest)
+    selected = [
+        row for row in plan['rows']
+        if (case_filter is None or row['id'] == case_filter or case_filter in row['id'])
+        and (backend_filter is None or row['backend'] == backend_filter)
+    ]
+    if not selected:
+        raise ValueError('stdlib filter matched zero rows')
+    results = []
+    for idx, row in enumerate(selected):
+        tag = f'std-{idx:03d}-{row["id"]}-{row["backend"]}'
+        base = {'id': row['id'], 'bucket': row['bucket'], 'backend': row['backend'],
+                'source_sha256': row['source_sha256']}
+        if row['status'] != 'ready':
+            results.append({**base, 'result': 'FAIL', 'detail': row.get('detail', row['status']),
+                            'wall_seconds': 0.0})
+            continue
+        cell_work = work / f'cell-{idx:03d}'
+        cell_work.mkdir(parents=True, exist_ok=True)
+        cell_env = {**env, 'TMPDIR': str(cell_work), 'AUTO_TEST_WORK': str(cell_work)}
+        stop_peer = None
+        if row.get('peer'):
+            port, stop_peer = _start_loopback_peer(row['peer'])
+            cell_env['AUTO_TEST_PORT'] = str(port)
+        try:
+            av_obj = None
+            if row['backend'] == 'av':
+                out_json = cell_work / 'av-out.json'
+                req = {'mode': row['mode'], 'source': row['source_text'], 'entry': row['entry'],
+                       'caps': row['caps'], 'out_json': str(out_json)}
+                code, stdout, stderr, elapsed = invoke(
+                    [bundle / AV_WORKER_BINARY, 'stdlib-run'], cell_work, cell_env, 90,
+                    input_bytes=json.dumps(req).encode('utf-8'))
+                if out_json.is_file():
+                    av_obj = json.loads(out_json.read_text(encoding='utf-8'))
+            elif row['backend'] in ('ac-direct', 'a2r', 'a2c'):
+                code, stdout, stderr, elapsed = invoke(
+                    [bundle / row['artifact']], cell_work, cell_env, 30)
+            elif row['backend'] == 'a2py':
+                code, stdout, stderr, elapsed = invoke(
+                    [sys.executable, '-I', '-B', bundle / row['artifact']],
+                    cell_work, cell_env, 30)
+            else:
+                raise ValueError(f'unsupported stdlib backend: {row["backend"]}')
+            ok, detail = _judge_stdlib_expect(row['expect'], row['backend'], code, stdout, stderr, av_obj)
+            (output / f'{tag}.stdout').write_bytes(stdout)
+            (output / f'{tag}.stderr').write_bytes(stderr)
+            res = {**base, 'result': 'PASS' if ok else 'FAIL', 'exit': code, 'wall_seconds': elapsed}
+            if detail:
+                res['detail'] = detail
+            results.append(res)
+        finally:
+            if stop_peer is not None:
+                stop_peer()
+            shutil.rmtree(cell_work, ignore_errors=True)
+    counts = {
+        'total': len(results),
+        'PASS': sum(1 for r in results if r['result'] == 'PASS'),
+        'FAIL': sum(1 for r in results if r['result'] == 'FAIL'),
+    }
+    return {'counts': counts, 'results': results}
+
+
 def run_bundle(bundle, revision, manifest_sha256, output, *, stage, test_name=None,
                case_filter=None, backend_filter=None):
     started = time.monotonic()
     host = check_platform()
     bundle = local_path(bundle)
     manifest = admit_bundle(bundle, revision, manifest_sha256)
-    has_repl = manifest['schema'] in (SCHEMA, LANGUAGE_SCHEMA)
-    has_lang = manifest['schema'] == LANGUAGE_SCHEMA
+    has_repl = manifest['schema'] in (SCHEMA, LANGUAGE_SCHEMA, STDLIB_SCHEMA)
+    has_lang = manifest['schema'] in (LANGUAGE_SCHEMA, STDLIB_SCHEMA)
+    has_stdlib = manifest['schema'] == STDLIB_SCHEMA
     if stage == 'repl' and not has_repl:
         raise ValueError('PREPARATION_REQUIRED: REPL requires an ACE Linux bundle version 2 or newer')
-    if stage == 'language' and not has_lang:
+    if stage == 'language' and (not has_lang or LANGUAGE_PLAN not in manifest['files']):
         raise ValueError('PREPARATION_REQUIRED: language corpus requires an ACE Linux bundle version 3')
+    if stage == 'stdlib' and not has_stdlib:
+        raise ValueError('PREPARATION_REQUIRED: stdlib requires an ACE Linux bundle version 4')
     output = local_path(output)
     if not output.is_relative_to(bundle.parent) or output.is_relative_to(bundle) or output.exists():
         raise ValueError('output must be a fresh path in the bundle parent scope, outside the bundle')
@@ -588,6 +909,11 @@ def run_bundle(bundle, revision, manifest_sha256, output, *, stage, test_name=No
                                 case_filter=case_filter, backend_filter=backend_filter)
             receipt['language'] = lang
             receipt['passed'] = (lang['counts']['FAIL'] == 0 and lang['counts']['PASS'] > 0)
+        elif stage == 'stdlib':
+            std_rep = run_stdlib(bundle, output, work, env, manifest,
+                                 case_filter=case_filter, backend_filter=backend_filter)
+            receipt['stdlib'] = std_rep
+            receipt['passed'] = (std_rep['counts']['FAIL'] == 0 and std_rep['counts']['PASS'] > 0)
         else:
             if stage == 'repl' or (stage == 'tests' and has_repl and test_name is None):
                 receipt['repl'] = run_repl(bundle, output, work, env)
@@ -632,10 +958,10 @@ def main():
     parser.add_argument('--revision', required=True)
     parser.add_argument('--manifest-sha256', required=True)
     parser.add_argument('--out', required=True, type=Path)
-    parser.add_argument('--stage', choices=('hello', 'discover', 'tests', 'repl', 'language'), default='tests')
+    parser.add_argument('--stage', choices=('hello', 'discover', 'tests', 'repl', 'language', 'stdlib'), default='tests')
     parser.add_argument('--test-name')
     parser.add_argument('--case', dest='case_filter')
-    parser.add_argument('--backend', dest='backend_filter', choices=('av', 'ac-direct', 'a2r'))
+    parser.add_argument('--backend', dest='backend_filter', choices=('av', 'ac-direct', 'a2r', 'a2py', 'a2c'))
     args = parser.parse_args()
     try:
         return run_bundle(args.bundle, args.revision, args.manifest_sha256, args.out,

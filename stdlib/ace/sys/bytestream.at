@@ -1,7 +1,17 @@
-use std.sysplat_win.pf_read_some
-use std.sysplat_win.pf_write_some
-use std.sysplat_win.pf_read_some_deadline
-use std.sysplat_win.pf_write_some_deadline
+#in sys is current {
+    Windows -> {
+        use std.sysplat_win.pf_read_some
+        use std.sysplat_win.pf_write_some
+        use std.sysplat_win.pf_read_some_deadline
+        use std.sysplat_win.pf_write_some_deadline
+    }
+    Linux -> {
+        use std.sysplat_lnx.pf_read_some
+        use std.sysplat_lnx.pf_write_some
+        use std.sysplat_lnx.pf_read_some_deadline
+        use std.sysplat_lnx.pf_write_some_deadline
+    }
+}
 use std.time.sleep_ms
 
 // ACE system library — streaming I/O contract (PLAN-1147 T-04, ruling 5).

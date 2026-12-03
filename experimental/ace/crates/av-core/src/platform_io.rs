@@ -2182,6 +2182,17 @@ pub trait PlatformIoBackend {
     fn proc_spawn_bytes(&mut self, _argv_blob: &[u8], _capture: bool) -> Result<ProcSpawn, u32> {
         Err(PROBE_UNSUPPORTED)
     }
+    fn proc_spawn_in_dir_bytes(
+        &mut self,
+        _argv_blob: &[u8],
+        _dir: &[u8],
+        _capture: bool,
+    ) -> Result<ProcSpawn, u32> {
+        Err(PROBE_UNSUPPORTED)
+    }
+    fn io_stdin_read_some(&mut self, _buf: &mut [u8]) -> Result<usize, u32> {
+        Err(PROBE_UNSUPPORTED)
+    }
     /// Bytes currently available on a capture pipe (`PeekNamedPipe`).
     fn pipe_avail(&mut self, _os_handle: usize) -> Result<usize, u32> {
         Err(PROBE_UNSUPPORTED)
@@ -4499,22 +4510,37 @@ pub mod linux_sysno {
     pub const PIPE: isize = 22;
     pub const DUP2: isize = 33;
     pub const NANOSLEEP: isize = 35;
+    pub const SOCKET: isize = 41;
+    pub const CONNECT: isize = 42;
+    pub const ACCEPT: isize = 43;
+    pub const SENDTO: isize = 44;
+    pub const RECVFROM: isize = 45;
+    pub const BIND: isize = 49;
+    pub const LISTEN: isize = 50;
+    pub const GETSOCKNAME: isize = 51;
+    pub const SETSOCKOPT: isize = 54;
+    pub const GETSOCKOPT: isize = 55;
     pub const CLONE: isize = 56;
+    pub const FORK: isize = 57;
     pub const EXECVE: isize = 59;
     pub const EXIT: isize = 60;
     pub const WAIT4: isize = 61;
     pub const KILL: isize = 62;
+    pub const FCNTL: isize = 72;
     pub const GETCWD: isize = 79;
     pub const CHDIR: isize = 80;
-    pub const FSYNC: isize = 10;
+    pub const FSYNC: isize = 74;
     pub const CLOCK_GETTIME: isize = 228;
     pub const GETDENTS64: isize = 217;
     pub const MKDIRAT: isize = 258;
     pub const NEWFSTATAT: isize = 262;
     pub const UNLINKAT: isize = 263;
     pub const RENAMEAT: isize = 264;
+    pub const LINKAT: isize = 265;
     pub const READLINKAT: isize = 267;
     pub const OPENAT: isize = 257;
+    pub const ACCEPT4: isize = 288;
+    pub const PIPE2: isize = 293;
     pub const GETRANDOM: isize = 318;
     pub const SETPGID: isize = 154;
     pub const EXIT_GROUP: isize = 231;
@@ -4536,6 +4562,7 @@ pub mod linux_oflags {
 
 /// x86-64 poll(2) constants.
 pub const LINUX_POLLIN: i16 = 0x1;
+pub const LINUX_POLLOUT: i16 = 0x4;
 pub const LINUX_POLLHUP: i16 = 0x10;
 pub const LINUX_POLLERR: i16 = 0x8;
 /// FIONREAD (termios ioctl).
@@ -4732,6 +4759,25 @@ fn linux_auxv_page_size() -> Option<u32> {
     })
 }
 
+#[derive(Debug, Clone)]
+pub struct LinuxDirCursor {
+    pub buf: [u8; 4096],
+    pub len: usize,
+    pub pos: usize,
+    pub eof: bool,
+}
+
+impl Default for LinuxDirCursor {
+    fn default() -> Self {
+        Self {
+            buf: [0u8; 4096],
+            len: 0,
+            pos: 0,
+            eof: false,
+        }
+    }
+}
+
 /// PLAN-1040: the Linux leg of `PlatformIoBackend` — direct kernel entry
 /// points only (write/mmap/munmap/openat/close via raw syscall), page
 /// size from this process's auxv. `std_handle` returns the fixed Linux
@@ -4742,6 +4788,12 @@ pub struct LinuxPlatformIo {
     /// PLAN-973: wait4 reaps the child, so the raw wait status is cached
     /// here for the follow-up `child_exit_code` query.
     pub last_wait_status: i32,
+    /// Buffered getdents64 cursors keyed by directory fd for `dir_next_w16`.
+    pub dir_cursors: std::collections::HashMap<usize, LinuxDirCursor>,
+    /// Process-scoped env overrides (`Some(v)` = set, `None` = removed).
+    pub env_overrides: std::collections::BTreeMap<Vec<u8>, Option<Vec<u8>>>,
+    /// Reaped child statuses keyed by pid so wait_child after pipe_read stays idempotent.
+    pub reaped_pids: std::collections::HashMap<usize, i32>,
 }
 
 impl LinuxPlatformIo {
@@ -4845,8 +4897,11 @@ impl LinuxPlatformIo {
         if mode & 0o170000 == 0o040000 {
             bits |= 1; // S_IFDIR
         }
-        if mode & 0o200 == 0 {
-            bits |= 2; // owner-write bit clear = read-only
+        if mode & 0o222 == 0 {
+            bits |= 2; // write bits clear = read-only
+        }
+        if mode & 0o170000 == 0o120000 {
+            bits |= 4; // S_IFLNK
         }
         Ok(bits)
     }
@@ -4862,6 +4917,280 @@ impl LinuxPlatformIo {
         }
         Ok(ts[0].saturating_mul(1000) + ts[1] / 1_000_000)
     }
+
+    fn read_proc_environ_raw(&self) -> Result<Vec<u8>, u32> {
+        let path = b"/proc/self/environ\0";
+        let fd = unsafe {
+            linux_asm::syscall4(
+                linux_sysno::OPENAT,
+                PROBE_AT_FDCWD as isize,
+                path.as_ptr() as isize,
+                linux_oflags::O_RDONLY as isize,
+                0,
+            )
+        };
+        if linux_is_errno(fd) {
+            return Err((-fd) as u32);
+        }
+        let mut raw = Vec::new();
+        let mut buf = [0u8; 4096];
+        loop {
+            let n = unsafe {
+                linux_asm::syscall3(
+                    linux_sysno::READ,
+                    fd,
+                    buf.as_mut_ptr() as isize,
+                    buf.len() as isize,
+                )
+            };
+            if linux_is_errno(n) {
+                unsafe { linux_asm::syscall1(linux_sysno::CLOSE, fd) };
+                return Err((-n) as u32);
+            }
+            if n == 0 {
+                break;
+            }
+            raw.extend_from_slice(&buf[..n as usize]);
+        }
+        unsafe { linux_asm::syscall1(linux_sysno::CLOSE, fd) };
+        Ok(raw)
+    }
+
+    fn resolve_exec_path(prog: &[u8], env_entries: &[Vec<u8>]) -> Result<Vec<u8>, u32> {
+        if prog.is_empty() || prog.contains(&0) {
+            return Err(22);
+        }
+        let is_exec_file = |cand_z: &[u8]| -> bool {
+            let fd = unsafe {
+                linux_asm::syscall4(
+                    linux_sysno::OPENAT,
+                    PROBE_AT_FDCWD as isize,
+                    cand_z.as_ptr() as isize,
+                    (linux_oflags::O_PATH | linux_oflags::O_CLOEXEC) as isize,
+                    0,
+                )
+            };
+            if linux_is_errno(fd) {
+                return false;
+            }
+            let mut st = [0u8; 144];
+            let ret = unsafe {
+                linux_asm::syscall2(linux_sysno::FSTAT, fd, st.as_mut_ptr() as isize)
+            };
+            unsafe { linux_asm::syscall1(linux_sysno::CLOSE, fd) };
+            if linux_is_errno(ret) || ret != 0 {
+                return false;
+            }
+            let mode = u32::from_le_bytes(st[24..28].try_into().unwrap());
+            (mode & 0o170000) == 0o100000 && (mode & 0o111) != 0
+        };
+        if prog.contains(&b'/') {
+            let mut z = Vec::with_capacity(prog.len() + 1);
+            z.extend_from_slice(prog);
+            z.push(0);
+            return Ok(z);
+        }
+        let path_val = env_entries
+            .iter()
+            .find_map(|e| e.strip_prefix(b"PATH="))
+            .map(|s| s.strip_suffix(b"\0").unwrap_or(s))
+            .unwrap_or(b"/bin:/usr/bin");
+        for dir in path_val.split(|b| *b == b':') {
+            let mut cand = Vec::with_capacity(dir.len() + 1 + prog.len() + 1);
+            if dir.is_empty() {
+                cand.push(b'.');
+            } else {
+                cand.extend_from_slice(dir);
+            }
+            if cand.last() != Some(&b'/') {
+                cand.push(b'/');
+            }
+            cand.extend_from_slice(prog);
+            cand.push(0);
+            if is_exec_file(&cand) {
+                return Ok(cand);
+            }
+        }
+        Err(2) // ENOENT
+    }
+
+    fn proc_spawn_inner(
+        &mut self,
+        argv_blob: &[u8],
+        dir: Option<&[u8]>,
+        capture: bool,
+    ) -> Result<ProcSpawn, u32> {
+        self.dispatches.sys += 1;
+        let mut args_z: Vec<Vec<u8>> = Vec::new();
+        for part in argv_blob.split(|b| *b == 0) {
+            if part.is_empty() {
+                continue;
+            }
+            let mut v = Vec::with_capacity(part.len() + 1);
+            v.extend_from_slice(part);
+            v.push(0);
+            args_z.push(v);
+        }
+        if args_z.is_empty() {
+            return Err(22);
+        }
+        let dir_z = match dir {
+            Some(d) => {
+                if d.is_empty() || d.contains(&0) {
+                    return Err(22);
+                }
+                let mut v = Vec::with_capacity(d.len() + 1);
+                v.extend_from_slice(d);
+                v.push(0);
+                Some(v)
+            }
+            None => None,
+        };
+        let mut merged_env = std::collections::BTreeMap::<Vec<u8>, Vec<u8>>::new();
+        if let Ok(raw) = self.read_proc_environ_raw() {
+            for entry in raw.split(|b| *b == 0) {
+                if let Some(eq) = entry.iter().position(|b| *b == b'=') {
+                    merged_env.insert(entry[..eq].to_vec(), entry[eq + 1..].to_vec());
+                }
+            }
+        }
+        for (k, v_opt) in &self.env_overrides {
+            match v_opt {
+                Some(v) => {
+                    merged_env.insert(k.clone(), v.clone());
+                }
+                None => {
+                    merged_env.remove(k);
+                }
+            }
+        }
+        let mut env_z: Vec<Vec<u8>> = Vec::with_capacity(merged_env.len());
+        for (k, v) in merged_env {
+            let mut kv = Vec::with_capacity(k.len() + 1 + v.len() + 1);
+            kv.extend_from_slice(&k);
+            kv.push(b'=');
+            kv.extend_from_slice(&v);
+            kv.push(0);
+            env_z.push(kv);
+        }
+        let prog_slice = &args_z[0][..args_z[0].len() - 1];
+        let prog_z = Self::resolve_exec_path(prog_slice, &env_z)?;
+        let mut argv_ptrs: Vec<*const u8> = args_z.iter().map(|a| a.as_ptr()).collect();
+        argv_ptrs.push(core::ptr::null());
+        let mut envp_ptrs: Vec<*const u8> = env_z.iter().map(|e| e.as_ptr()).collect();
+        envp_ptrs.push(core::ptr::null());
+
+        let mut out_pipe = [-1i32; 2];
+        let mut err_pipe = [-1i32; 2];
+        if capture {
+            let r1 = unsafe {
+                linux_asm::syscall2(
+                    linux_sysno::PIPE2,
+                    out_pipe.as_mut_ptr() as isize,
+                    linux_oflags::O_CLOEXEC as isize,
+                )
+            };
+            if linux_is_errno(r1) {
+                return Err((-r1) as u32);
+            }
+            let r2 = unsafe {
+                linux_asm::syscall2(
+                    linux_sysno::PIPE2,
+                    err_pipe.as_mut_ptr() as isize,
+                    linux_oflags::O_CLOEXEC as isize,
+                )
+            };
+            if linux_is_errno(r2) {
+                unsafe {
+                    linux_asm::syscall1(linux_sysno::CLOSE, out_pipe[0] as isize);
+                    linux_asm::syscall1(linux_sysno::CLOSE, out_pipe[1] as isize);
+                }
+                return Err((-r2) as u32);
+            }
+        }
+        let pid = unsafe { linux_asm::syscall1(linux_sysno::FORK, 0) };
+        if linux_is_errno(pid) {
+            if capture {
+                unsafe {
+                    linux_asm::syscall1(linux_sysno::CLOSE, out_pipe[0] as isize);
+                    linux_asm::syscall1(linux_sysno::CLOSE, out_pipe[1] as isize);
+                    linux_asm::syscall1(linux_sysno::CLOSE, err_pipe[0] as isize);
+                    linux_asm::syscall1(linux_sysno::CLOSE, err_pipe[1] as isize);
+                }
+            }
+            return Err((-pid) as u32);
+        }
+        if pid == 0 {
+            unsafe {
+                let _ = linux_asm::syscall2(linux_sysno::SETPGID, 0, 0);
+                if capture {
+                    let _ = linux_asm::syscall1(linux_sysno::CLOSE, out_pipe[0] as isize);
+                    let _ = linux_asm::syscall1(linux_sysno::CLOSE, err_pipe[0] as isize);
+                    let _ = linux_asm::syscall2(linux_sysno::DUP2, out_pipe[1] as isize, 1);
+                    let _ = linux_asm::syscall2(linux_sysno::DUP2, err_pipe[1] as isize, 2);
+                    if out_pipe[1] > 2 {
+                        let _ = linux_asm::syscall1(linux_sysno::CLOSE, out_pipe[1] as isize);
+                    }
+                    if err_pipe[1] > 2 {
+                        let _ = linux_asm::syscall1(linux_sysno::CLOSE, err_pipe[1] as isize);
+                    }
+                } else {
+                    let devnull = b"/dev/null\0";
+                    let dn = linux_asm::syscall4(
+                        linux_sysno::OPENAT,
+                        PROBE_AT_FDCWD as isize,
+                        devnull.as_ptr() as isize,
+                        linux_oflags::O_RDWR as isize,
+                        0,
+                    );
+                    if dn >= 0 {
+                        let _ = linux_asm::syscall2(linux_sysno::DUP2, dn, 1);
+                        let _ = linux_asm::syscall2(linux_sysno::DUP2, dn, 2);
+                        if dn > 2 {
+                            let _ = linux_asm::syscall1(linux_sysno::CLOSE, dn);
+                        }
+                    }
+                }
+                if let Some(ref dz) = dir_z {
+                    let cr = linux_asm::syscall1(linux_sysno::CHDIR, dz.as_ptr() as isize);
+                    if linux_is_errno(cr) {
+                        linux_asm::syscall1(linux_sysno::EXIT_GROUP, 126);
+                    }
+                }
+                linux_asm::syscall3(
+                    linux_sysno::EXECVE,
+                    prog_z.as_ptr() as isize,
+                    argv_ptrs.as_ptr() as isize,
+                    envp_ptrs.as_ptr() as isize,
+                );
+                linux_asm::syscall1(linux_sysno::EXIT_GROUP, 127);
+            }
+            unreachable!();
+        }
+        let (out_r, err_r) = if capture {
+            unsafe {
+                linux_asm::syscall1(linux_sysno::CLOSE, out_pipe[1] as isize);
+                linux_asm::syscall1(linux_sysno::CLOSE, err_pipe[1] as isize);
+            }
+            (out_pipe[0] as usize, err_pipe[0] as usize)
+        } else {
+            (0, 0)
+        };
+        Ok(ProcSpawn {
+            process: pid as usize,
+            job: pid as usize,
+            out_read: out_r,
+            err_read: err_r,
+        })
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[repr(C)]
+struct LinuxPollFd {
+    fd: i32,
+    events: i16,
+    revents: i16,
 }
 
 impl PlatformIoBackend for LinuxPlatformIo {
@@ -5360,49 +5689,37 @@ impl PlatformIoBackend for LinuxPlatformIo {
     #[cfg(target_os = "linux")]
     fn canonical_bytes(&mut self, path: &[u8], out: &mut [u8]) -> Result<usize, u32> {
         self.dispatches.sys += 1;
-        if path.is_empty() || path.contains(&0) {
-            return Err(22);
+        let buf = Self::path_z(path)?;
+        let fd = unsafe {
+            linux_asm::syscall4(
+                linux_sysno::OPENAT,
+                PROBE_AT_FDCWD as isize,
+                buf.as_ptr() as isize,
+                (linux_oflags::O_PATH | linux_oflags::O_CLOEXEC) as isize,
+                0,
+            )
+        };
+        if linux_is_errno(fd) {
+            return Err((-fd) as u32);
         }
-        let mut resolved: Vec<u8> = Vec::with_capacity(path.len() + 64);
-        if path[0] == b'/' {
-            resolved.push(b'/');
-        } else {
-            let mut cwd = vec![0u8; MAX_PROBE_PATH_BYTES];
-            let n = unsafe {
-                linux_asm::syscall2(
-                    linux_sysno::GETCWD,
-                    cwd.as_mut_ptr() as isize,
-                    cwd.len() as isize,
-                )
-            };
-            if linux_is_errno(n) || n <= 0 {
-                return Err(2);
-            }
-            cwd.truncate(n as usize);
-            resolved = cwd;
+        let proc_fd = format!("/proc/self/fd/{}\0", fd);
+        let n = unsafe {
+            linux_asm::syscall4(
+                linux_sysno::READLINKAT,
+                PROBE_AT_FDCWD as isize,
+                proc_fd.as_ptr() as isize,
+                out.as_mut_ptr() as isize,
+                out.len() as isize,
+            )
+        };
+        unsafe { linux_asm::syscall1(linux_sysno::CLOSE, fd) };
+        if linux_is_errno(n) {
+            return Err((-n) as u32);
         }
-        let mut parts: Vec<&[u8]> = Vec::new();
-        for seg in path.split(|b| *b == b'/') {
-            if seg.is_empty() || seg == b"." {
-                continue;
-            }
-            if seg == b".." {
-                parts.pop();
-                continue;
-            }
-            parts.push(seg);
+        if n <= 0 {
+            return Err(2);
         }
-        for seg in parts {
-            if resolved.last() != Some(&b'/') {
-                resolved.push(b'/');
-            }
-            resolved.extend_from_slice(seg);
-        }
-        if resolved.len() > out.len() {
-            return Err(36);
-        }
-        out[..resolved.len()].copy_from_slice(&resolved);
-        Ok(resolved.len())
+        Ok(n as usize)
     }
 
     #[cfg(target_os = "linux")]
@@ -5452,48 +5769,151 @@ impl PlatformIoBackend for LinuxPlatformIo {
     }
 
     #[cfg(target_os = "linux")]
+    fn dir_next_w16(&mut self, os_handle: usize, out: &mut [u16]) -> Result<usize, u32> {
+        self.dispatches.sys += 1;
+        let cur = self.dir_cursors.entry(os_handle).or_default();
+        loop {
+            if cur.pos + 19 > cur.len {
+                if cur.eof {
+                    return Ok(0);
+                }
+                let ret = loop {
+                    let r = unsafe {
+                        linux_asm::syscall3(
+                            linux_sysno::GETDENTS64,
+                            os_handle as isize,
+                            cur.buf.as_mut_ptr() as isize,
+                            cur.buf.len() as isize,
+                        )
+                    };
+                    if r >= 0 {
+                        break r;
+                    }
+                    if linux_is_errno(r) {
+                        let errno = (-r) as u32;
+                        if errno == 4 {
+                            continue;
+                        }
+                        return Err(errno);
+                    }
+                    return Err(linux_non_errno_fault(r));
+                };
+                if ret == 0 {
+                    cur.eof = true;
+                    return Ok(0);
+                }
+                cur.len = ret as usize;
+                cur.pos = 0;
+            }
+            let pos = cur.pos;
+            if pos + 19 > cur.len {
+                cur.pos = cur.len;
+                continue;
+            }
+            let reclen = u16::from_le_bytes([cur.buf[pos + 16], cur.buf[pos + 17]]) as usize;
+            if reclen < 19 || pos + reclen > cur.len {
+                cur.pos = cur.len;
+                continue;
+            }
+            let start = pos + 19;
+            let stop = pos + reclen;
+            let mut end = start;
+            while end < stop && cur.buf[end] != 0 {
+                end += 1;
+            }
+            cur.pos = stop;
+            let name_bytes = &cur.buf[start..end];
+            if name_bytes.is_empty() || name_bytes == b"." || name_bytes == b".." {
+                continue;
+            }
+            let s = core::str::from_utf8(name_bytes).map_err(|_| 84u32)?; // EILSEQ
+            let mut written = 0usize;
+            for u in s.encode_utf16() {
+                if written >= out.len() {
+                    return Err(36);
+                }
+                out[written] = u;
+                written += 1;
+            }
+            return Ok(written);
+        }
+    }
+
+    #[cfg(target_os = "linux")]
     fn dir_close(&mut self, os_handle: usize) -> Result<(), u32> {
+        self.dir_cursors.remove(&os_handle);
         self.file_close(os_handle)
     }
 
-    /// /proc/self/environ snapshot (NUL-separated `KEY=VALUE` bytes).
+    #[cfg(target_os = "linux")]
+    fn env_set_w16(&mut self, name: &[u16], value: &[u16]) -> Result<(), u32> {
+        self.dispatches.sys += 1;
+        let k = String::from_utf16(name).map_err(|_| 22u32)?.into_bytes();
+        let v = String::from_utf16(value).map_err(|_| 22u32)?.into_bytes();
+        if k.is_empty() || k.contains(&0) || k.contains(&b'=') || v.contains(&0) {
+            return Err(22);
+        }
+        self.env_overrides.insert(k, Some(v));
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    fn env_remove_w16(&mut self, name: &[u16]) -> Result<(), u32> {
+        self.dispatches.sys += 1;
+        let k = String::from_utf16(name).map_err(|_| 22u32)?.into_bytes();
+        if k.is_empty() || k.contains(&0) || k.contains(&b'=') {
+            return Err(22);
+        }
+        self.env_overrides.insert(k, None);
+        Ok(())
+    }
+
+    /// /proc/self/environ snapshot (NUL-separated `KEY=VALUE` bytes) merged
+    /// with process-scoped `env_overrides`.
     #[cfg(target_os = "linux")]
     fn env_get_bytes(&mut self, out: &mut [u8]) -> Result<usize, u32> {
         self.dispatches.sys += 1;
-        let path = b"/proc/self/environ\0";
-        let fd = unsafe {
-            linux_asm::syscall4(
-                linux_sysno::OPENAT,
-                PROBE_AT_FDCWD as isize,
-                path.as_ptr() as isize,
-                linux_oflags::O_RDONLY as isize,
-                0,
-            )
-        };
-        if linux_is_errno(fd) {
-            return Err((-fd) as u32);
+        let raw = self.read_proc_environ_raw()?;
+        if self.env_overrides.is_empty() {
+            let n = raw.len().min(out.len());
+            out[..n].copy_from_slice(&raw[..n]);
+            return Ok(n);
         }
-        let mut filled = 0usize;
-        while filled < out.len() {
-            let n = unsafe {
-                linux_asm::syscall3(
-                    linux_sysno::READ,
-                    fd,
-                    out.as_mut_ptr().add(filled) as isize,
-                    (out.len() - filled) as isize,
-                )
-            };
-            if linux_is_errno(n) {
-                unsafe { linux_asm::syscall1(linux_sysno::CLOSE, fd) };
-                return Err((-n) as u32);
+        let mut merged = std::collections::BTreeMap::<Vec<u8>, Vec<u8>>::new();
+        for entry in raw.split(|b| *b == 0) {
+            if entry.is_empty() {
+                continue;
             }
-            if n == 0 {
+            if let Some(eq) = entry.iter().position(|b| *b == b'=') {
+                merged.insert(entry[..eq].to_vec(), entry[eq + 1..].to_vec());
+            }
+        }
+        for (k, v_opt) in &self.env_overrides {
+            match v_opt {
+                Some(v) => {
+                    merged.insert(k.clone(), v.clone());
+                }
+                None => {
+                    merged.remove(k);
+                }
+            }
+        }
+        let mut pos = 0usize;
+        for (k, v) in merged {
+            let need = k.len() + 1 + v.len() + 1;
+            if pos + need > out.len() {
                 break;
             }
-            filled += n as usize;
+            out[pos..pos + k.len()].copy_from_slice(&k);
+            pos += k.len();
+            out[pos] = b'=';
+            pos += 1;
+            out[pos..pos + v.len()].copy_from_slice(&v);
+            pos += v.len();
+            out[pos] = 0;
+            pos += 1;
         }
-        unsafe { linux_asm::syscall1(linux_sysno::CLOSE, fd) };
-        Ok(filled)
+        Ok(pos)
     }
 
     #[cfg(target_os = "linux")]
@@ -5557,19 +5977,220 @@ impl PlatformIoBackend for LinuxPlatformIo {
         Ok(())
     }
 
-    /// Linux spawn: NAMED-DEFERRED (PLAN-1063). The no-libc path is
-    /// pipe(2) + clone(CLONE_VM|CLONE_VFORK|CLONE_NEWPGROUP) on a private
-    /// stack with a raw-syscall child shim (close write ends → dup2 →
-    /// execve), kill_tree = kill(-pgid, SIGKILL). The child-side shim and
-    /// the vfork resume discipline can only be validated on a Linux
-    /// target (the arm is cfg(linux); a Windows host never compiles it) —
-    /// shipping unvalidated child-machine-sequence code would be worse
-    /// than the named gap, so v1 reports unsupported and 1063 delivers
-    /// the sequence with real fixtures.
     #[cfg(target_os = "linux")]
-    fn proc_spawn_bytes(&mut self, _argv_blob: &[u8], _capture: bool) -> Result<ProcSpawn, u32> {
+    fn file_publish_w16(&mut self, src: &[u16], dst: &[u16], mode: u32) -> Result<(), u32> {
         self.dispatches.sys += 1;
-        Err(PROBE_UNSUPPORTED)
+        let s = String::from_utf16(src).map_err(|_| 22u32)?;
+        let d = String::from_utf16(dst).map_err(|_| 22u32)?;
+        let sz = Self::path_z(s.as_bytes())?;
+        let dz = Self::path_z(d.as_bytes())?;
+        if mode == 0 {
+            let ret = unsafe {
+                linux_asm::syscall4(
+                    linux_sysno::RENAMEAT,
+                    PROBE_AT_FDCWD as isize,
+                    sz.as_ptr() as isize,
+                    PROBE_AT_FDCWD as isize,
+                    dz.as_ptr() as isize,
+                )
+            };
+            if linux_is_errno(ret) {
+                return Err((-ret) as u32);
+            }
+            return Ok(());
+        }
+        let ret = unsafe {
+            linux_asm::syscall5(
+                linux_sysno::LINKAT,
+                PROBE_AT_FDCWD as isize,
+                sz.as_ptr() as isize,
+                PROBE_AT_FDCWD as isize,
+                dz.as_ptr() as isize,
+                0,
+            )
+        };
+        if linux_is_errno(ret) {
+            return Err((-ret) as u32);
+        }
+        let uret = unsafe {
+            linux_asm::syscall3(
+                linux_sysno::UNLINKAT,
+                PROBE_AT_FDCWD as isize,
+                sz.as_ptr() as isize,
+                0,
+            )
+        };
+        if linux_is_errno(uret) {
+            return Err((-uret) as u32);
+        }
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    fn file_read_some_deadline(
+        &mut self,
+        os_handle: usize,
+        buf: &mut [u8],
+        deadline_ms: i64,
+        cancel: &CancelFlag,
+    ) -> Result<usize, u32> {
+        self.dispatches.sys += 1;
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        loop {
+            if CancelCheck::poll(cancel) {
+                return Err(125);
+            }
+            let now = Self::clock_ms(1)?;
+            if now >= deadline_ms {
+                return Err(u32::MAX - 1);
+            }
+            let slice_ms = (deadline_ms - now).min(50) as i32;
+            let mut pfd = LinuxPollFd {
+                fd: os_handle as i32,
+                events: LINUX_POLLIN,
+                revents: 0,
+            };
+            let pret = unsafe {
+                linux_asm::syscall3(
+                    linux_sysno::POLL,
+                    &mut pfd as *mut LinuxPollFd as isize,
+                    1,
+                    slice_ms as isize,
+                )
+            };
+            if linux_is_errno(pret) {
+                let errno = (-pret) as u32;
+                if errno == 4 {
+                    continue;
+                }
+                return Err(errno);
+            }
+            if pret == 0 {
+                continue;
+            }
+            let n = unsafe {
+                linux_asm::syscall3(
+                    linux_sysno::READ,
+                    os_handle as isize,
+                    buf.as_mut_ptr() as isize,
+                    buf.len() as isize,
+                )
+            };
+            if linux_is_errno(n) {
+                let errno = (-n) as u32;
+                if errno == 4 || errno == 11 {
+                    continue;
+                }
+                return Err(errno);
+            }
+            return Ok(n as usize);
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn file_write_some_deadline(
+        &mut self,
+        os_handle: usize,
+        bytes: &[u8],
+        deadline_ms: i64,
+        cancel: &CancelFlag,
+    ) -> Result<usize, u32> {
+        self.dispatches.sys += 1;
+        if bytes.is_empty() {
+            return Ok(0);
+        }
+        loop {
+            if CancelCheck::poll(cancel) {
+                return Err(125);
+            }
+            let now = Self::clock_ms(1)?;
+            if now >= deadline_ms {
+                return Err(u32::MAX - 1);
+            }
+            let slice_ms = (deadline_ms - now).min(50) as i32;
+            let mut pfd = LinuxPollFd {
+                fd: os_handle as i32,
+                events: LINUX_POLLOUT,
+                revents: 0,
+            };
+            let pret = unsafe {
+                linux_asm::syscall3(
+                    linux_sysno::POLL,
+                    &mut pfd as *mut LinuxPollFd as isize,
+                    1,
+                    slice_ms as isize,
+                )
+            };
+            if linux_is_errno(pret) {
+                let errno = (-pret) as u32;
+                if errno == 4 {
+                    continue;
+                }
+                return Err(errno);
+            }
+            if pret == 0 {
+                continue;
+            }
+            let n = unsafe {
+                linux_asm::syscall3(
+                    linux_sysno::WRITE,
+                    os_handle as isize,
+                    bytes.as_ptr() as isize,
+                    bytes.len() as isize,
+                )
+            };
+            if linux_is_errno(n) {
+                let errno = (-n) as u32;
+                if errno == 4 || errno == 11 {
+                    continue;
+                }
+                return Err(errno);
+            }
+            return Ok(n as usize);
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn io_stdin_read_some(&mut self, buf: &mut [u8]) -> Result<usize, u32> {
+        self.dispatches.sys += 1;
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        loop {
+            let n = unsafe {
+                linux_asm::syscall3(
+                    linux_sysno::READ,
+                    0,
+                    buf.as_mut_ptr() as isize,
+                    buf.len() as isize,
+                )
+            };
+            if linux_is_errno(n) {
+                let errno = (-n) as u32;
+                if errno == 4 {
+                    continue;
+                }
+                return Err(errno);
+            }
+            return Ok(n as usize);
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn proc_spawn_bytes(&mut self, argv_blob: &[u8], capture: bool) -> Result<ProcSpawn, u32> {
+        self.proc_spawn_inner(argv_blob, None, capture)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn proc_spawn_in_dir_bytes(
+        &mut self,
+        argv_blob: &[u8],
+        dir: &[u8],
+        capture: bool,
+    ) -> Result<ProcSpawn, u32> {
+        self.proc_spawn_inner(argv_blob, Some(dir), capture)
     }
 
     #[cfg(target_os = "linux")]
@@ -5593,12 +6214,10 @@ impl PlatformIoBackend for LinuxPlatformIo {
     #[cfg(target_os = "linux")]
     fn wait_child(&mut self, os_handle: usize, timeout_ms: i32) -> Result<bool, u32> {
         self.dispatches.sys += 1;
-        // wait4(pid, &status, WNOHANG, NULL) — WNOWAIT is not exposed by
-        // wait4; reap only when exiting: keep zombie for exit-code query
-        // by reading the status in the same call and caching it in the
-        // caller (the ledger re-queries via child_exit_code; v1 re-waits
-        // WNOHANG after reaping is impossible — so reap here and let the
-        // ledger carry the code; child_exit_code returns the last status).
+        if let Some(&st) = self.reaped_pids.get(&os_handle) {
+            self.last_wait_status = st;
+            return Ok(true);
+        }
         let mut status: i32 = 0;
         let deadline = timeout_ms;
         let mut waited = 0i32;
@@ -5616,6 +6235,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
                 return Err((-ret) as u32);
             }
             if ret == os_handle as isize {
+                self.reaped_pids.insert(os_handle, status);
                 self.last_wait_status = status;
                 return Ok(true);
             }
@@ -5629,9 +6249,13 @@ impl PlatformIoBackend for LinuxPlatformIo {
     }
 
     #[cfg(target_os = "linux")]
-    fn child_exit_code(&mut self, _os_handle: usize) -> Result<i32, u32> {
+    fn child_exit_code(&mut self, os_handle: usize) -> Result<i32, u32> {
         self.dispatches.sys += 1;
-        let status = self.last_wait_status;
+        let status = self
+            .reaped_pids
+            .get(&os_handle)
+            .copied()
+            .unwrap_or(self.last_wait_status);
         if status & 0x7F == 0 {
             return Ok((status >> 8) & 0xFF);
         }
@@ -5726,6 +6350,442 @@ impl PlatformIoBackend for LinuxPlatformIo {
             return Err(linux_non_errno_fault(ret));
         }
         Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    fn net_connect(&mut self, host: &[u8], port: i32) -> Result<u64, u32> {
+        self.dispatches.net_connect += 1;
+        let host_s = core::str::from_utf8(host).map_err(|_| 22u32)?;
+        let port_u16 = u16::try_from(port).map_err(|_| 22u32)?;
+        let ip_v4: Option<[u8; 4]> = if host_s.eq_ignore_ascii_case("localhost") {
+            Some([127, 0, 0, 1])
+        } else {
+            host_s.parse::<std::net::Ipv4Addr>().ok().map(|a| a.octets())
+        };
+        let (fd, sa_ptr, sa_len): (isize, [u8; 28], usize) = if let Some(octets) = ip_v4 {
+            let mut sa = [0u8; 28];
+            sa[0..2].copy_from_slice(&2u16.to_ne_bytes()); // AF_INET
+            sa[2..4].copy_from_slice(&port_u16.to_be_bytes());
+            sa[4..8].copy_from_slice(&octets);
+            let fd = unsafe {
+                linux_asm::syscall3(
+                    linux_sysno::SOCKET,
+                    2, // AF_INET
+                    1 | (linux_oflags::O_CLOEXEC as isize) | 0o4000, // SOCK_STREAM|SOCK_CLOEXEC|SOCK_NONBLOCK
+                    6, // IPPROTO_TCP
+                )
+            };
+            (fd, sa, 16)
+        } else if let Ok(v6) = host_s.parse::<std::net::Ipv6Addr>() {
+            let mut sa = [0u8; 28];
+            sa[0..2].copy_from_slice(&10u16.to_ne_bytes()); // AF_INET6
+            sa[2..4].copy_from_slice(&port_u16.to_be_bytes());
+            sa[8..24].copy_from_slice(&v6.octets());
+            let fd = unsafe {
+                linux_asm::syscall3(
+                    linux_sysno::SOCKET,
+                    10, // AF_INET6
+                    1 | (linux_oflags::O_CLOEXEC as isize) | 0o4000,
+                    6,
+                )
+            };
+            (fd, sa, 28)
+        } else {
+            // Fallback for hostnames via std::net::ToSocketAddrs
+            use std::net::ToSocketAddrs as _;
+            let addr = (host_s, port_u16)
+                .to_socket_addrs()
+                .map_err(io_err_code)?
+                .next()
+                .ok_or(22u32)?;
+            match addr {
+                std::net::SocketAddr::V4(v4) => {
+                    let mut sa = [0u8; 28];
+                    sa[0..2].copy_from_slice(&2u16.to_ne_bytes());
+                    sa[2..4].copy_from_slice(&v4.port().to_be_bytes());
+                    sa[4..8].copy_from_slice(&v4.ip().octets());
+                    let fd = unsafe {
+                        linux_asm::syscall3(
+                            linux_sysno::SOCKET,
+                            2,
+                            1 | (linux_oflags::O_CLOEXEC as isize) | 0o4000,
+                            6,
+                        )
+                    };
+                    (fd, sa, 16)
+                }
+                std::net::SocketAddr::V6(v6) => {
+                    let mut sa = [0u8; 28];
+                    sa[0..2].copy_from_slice(&10u16.to_ne_bytes());
+                    sa[2..4].copy_from_slice(&v6.port().to_be_bytes());
+                    sa[8..24].copy_from_slice(&v6.ip().octets());
+                    let fd = unsafe {
+                        linux_asm::syscall3(
+                            linux_sysno::SOCKET,
+                            10,
+                            1 | (linux_oflags::O_CLOEXEC as isize) | 0o4000,
+                            6,
+                        )
+                    };
+                    (fd, sa, 28)
+                }
+            }
+        };
+        if linux_is_errno(fd) {
+            return Err((-fd) as u32);
+        }
+        let cret = unsafe {
+            linux_asm::syscall3(
+                linux_sysno::CONNECT,
+                fd,
+                sa_ptr.as_ptr() as isize,
+                sa_len as isize,
+            )
+        };
+        if linux_is_errno(cret) {
+            let e = (-cret) as u32;
+            if e != 115 {
+                // EINPROGRESS
+                unsafe { linux_asm::syscall1(linux_sysno::CLOSE, fd) };
+                return Err(e);
+            }
+            let mut pfd = LinuxPollFd {
+                fd: fd as i32,
+                events: LINUX_POLLOUT,
+                revents: 0,
+            };
+            let pret = unsafe {
+                linux_asm::syscall3(
+                    linux_sysno::POLL,
+                    &mut pfd as *mut LinuxPollFd as isize,
+                    1,
+                    5000,
+                )
+            };
+            if linux_is_errno(pret) || pret <= 0 {
+                unsafe { linux_asm::syscall1(linux_sysno::CLOSE, fd) };
+                return Err(if pret == 0 { 110 } else { (-pret) as u32 });
+            }
+            let mut so_err: i32 = 0;
+            let mut optlen: u32 = 4;
+            let gret = unsafe {
+                linux_asm::syscall5(
+                    linux_sysno::GETSOCKOPT,
+                    fd,
+                    1, // SOL_SOCKET
+                    4, // SO_ERROR
+                    &mut so_err as *mut i32 as isize,
+                    &mut optlen as *mut u32 as isize,
+                )
+            };
+            if linux_is_errno(gret) || so_err != 0 {
+                unsafe { linux_asm::syscall1(linux_sysno::CLOSE, fd) };
+                return Err(if so_err != 0 {
+                    so_err as u32
+                } else {
+                    (-gret) as u32
+                });
+            }
+        }
+        Ok(fd as u64)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn net_write_some(
+        &mut self,
+        socket: u64,
+        bytes: &[u8],
+        cancel: &CancelFlag,
+    ) -> Result<usize, u32> {
+        self.dispatches.net_write += 1;
+        if CancelCheck::poll(cancel) {
+            return Err(125);
+        }
+        if bytes.is_empty() {
+            return Ok(0);
+        }
+        let n = unsafe {
+            linux_asm::syscall6(
+                linux_sysno::SENDTO,
+                socket as isize,
+                bytes.as_ptr() as isize,
+                bytes.len() as isize,
+                0x4000, // MSG_NOSIGNAL
+                0,
+                0,
+            )
+        };
+        if linux_is_errno(n) {
+            let e = (-n) as u32;
+            if e == 11 {
+                return Err(u32::MAX);
+            }
+            return Err(e);
+        }
+        Ok(n as usize)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn net_read_some(&mut self, socket: u64, buf: &mut [u8]) -> Result<usize, u32> {
+        self.dispatches.net_read += 1;
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        let n = unsafe {
+            linux_asm::syscall6(
+                linux_sysno::RECVFROM,
+                socket as isize,
+                buf.as_mut_ptr() as isize,
+                buf.len() as isize,
+                0,
+                0,
+                0,
+            )
+        };
+        if linux_is_errno(n) {
+            let e = (-n) as u32;
+            if e == 11 {
+                return Err(u32::MAX);
+            }
+            return Err(e);
+        }
+        Ok(n as usize)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn net_read_some_deadline(
+        &mut self,
+        socket: u64,
+        buf: &mut [u8],
+        deadline_ms: i64,
+        cancel: &CancelFlag,
+    ) -> Result<usize, u32> {
+        self.dispatches.net_read += 1;
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        loop {
+            if CancelCheck::poll(cancel) {
+                return Err(125);
+            }
+            let now = Self::clock_ms(1)?;
+            if now >= deadline_ms {
+                return Err(u32::MAX - 1);
+            }
+            let n = unsafe {
+                linux_asm::syscall6(
+                    linux_sysno::RECVFROM,
+                    socket as isize,
+                    buf.as_mut_ptr() as isize,
+                    buf.len() as isize,
+                    0,
+                    0,
+                    0,
+                )
+            };
+            if !linux_is_errno(n) {
+                return Ok(n as usize);
+            }
+            let e = (-n) as u32;
+            if e == 4 {
+                continue;
+            }
+            if e != 11 {
+                return Err(e);
+            }
+            let slice_ms = (deadline_ms - now).min(50) as i32;
+            let mut pfd = LinuxPollFd {
+                fd: socket as i32,
+                events: LINUX_POLLIN,
+                revents: 0,
+            };
+            let pret = unsafe {
+                linux_asm::syscall3(
+                    linux_sysno::POLL,
+                    &mut pfd as *mut LinuxPollFd as isize,
+                    1,
+                    slice_ms as isize,
+                )
+            };
+            if linux_is_errno(pret) && (-pret) != 4 {
+                return Err((-pret) as u32);
+            }
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn net_write_some_deadline(
+        &mut self,
+        socket: u64,
+        bytes: &[u8],
+        deadline_ms: i64,
+        cancel: &CancelFlag,
+    ) -> Result<usize, u32> {
+        self.dispatches.net_write += 1;
+        if bytes.is_empty() {
+            return Ok(0);
+        }
+        loop {
+            if CancelCheck::poll(cancel) {
+                return Err(125);
+            }
+            let now = Self::clock_ms(1)?;
+            if now >= deadline_ms {
+                return Err(u32::MAX - 1);
+            }
+            let n = unsafe {
+                linux_asm::syscall6(
+                    linux_sysno::SENDTO,
+                    socket as isize,
+                    bytes.as_ptr() as isize,
+                    bytes.len() as isize,
+                    0x4000, // MSG_NOSIGNAL
+                    0,
+                    0,
+                )
+            };
+            if !linux_is_errno(n) {
+                return Ok(n as usize);
+            }
+            let e = (-n) as u32;
+            if e == 4 {
+                continue;
+            }
+            if e != 11 {
+                return Err(e);
+            }
+            let slice_ms = (deadline_ms - now).min(50) as i32;
+            let mut pfd = LinuxPollFd {
+                fd: socket as i32,
+                events: LINUX_POLLOUT,
+                revents: 0,
+            };
+            let pret = unsafe {
+                linux_asm::syscall3(
+                    linux_sysno::POLL,
+                    &mut pfd as *mut LinuxPollFd as isize,
+                    1,
+                    slice_ms as isize,
+                )
+            };
+            if linux_is_errno(pret) && (-pret) != 4 {
+                return Err((-pret) as u32);
+            }
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn net_close(&mut self, socket: u64) -> Result<(), u32> {
+        self.dispatches.net_close += 1;
+        let ret = unsafe { linux_asm::syscall1(linux_sysno::CLOSE, socket as isize) };
+        if linux_is_errno(ret) {
+            return Err((-ret) as u32);
+        }
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    fn net_listen(&mut self, port: i32) -> Result<u64, u32> {
+        let port_u16 = u16::try_from(port).map_err(|_| 22u32)?;
+        let fd = unsafe {
+            linux_asm::syscall3(
+                linux_sysno::SOCKET,
+                2, // AF_INET
+                1 | (linux_oflags::O_CLOEXEC as isize) | 0o4000,
+                6, // IPPROTO_TCP
+            )
+        };
+        if linux_is_errno(fd) {
+            return Err((-fd) as u32);
+        }
+        let one: i32 = 1;
+        let _ = unsafe {
+            linux_asm::syscall5(
+                linux_sysno::SETSOCKOPT,
+                fd,
+                1, // SOL_SOCKET
+                2, // SO_REUSEADDR
+                &one as *const i32 as isize,
+                4,
+            )
+        };
+        let mut sa = [0u8; 16];
+        sa[0..2].copy_from_slice(&2u16.to_ne_bytes());
+        sa[2..4].copy_from_slice(&port_u16.to_be_bytes());
+        sa[4..8].copy_from_slice(&[127, 0, 0, 1]);
+        let bret = unsafe {
+            linux_asm::syscall3(linux_sysno::BIND, fd, sa.as_ptr() as isize, 16)
+        };
+        if linux_is_errno(bret) {
+            unsafe { linux_asm::syscall1(linux_sysno::CLOSE, fd) };
+            return Err((-bret) as u32);
+        }
+        let lret = unsafe { linux_asm::syscall2(linux_sysno::LISTEN, fd, 64) };
+        if linux_is_errno(lret) {
+            unsafe { linux_asm::syscall1(linux_sysno::CLOSE, fd) };
+            return Err((-lret) as u32);
+        }
+        Ok(fd as u64)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn net_accept(&mut self, listener: u64) -> Result<u64, u32> {
+        let mut pfd = LinuxPollFd {
+            fd: listener as i32,
+            events: LINUX_POLLIN,
+            revents: 0,
+        };
+        let pret = unsafe {
+            linux_asm::syscall3(
+                linux_sysno::POLL,
+                &mut pfd as *mut LinuxPollFd as isize,
+                1,
+                50,
+            )
+        };
+        if linux_is_errno(pret) {
+            return Err((-pret) as u32);
+        }
+        if pret == 0 {
+            return Err(u32::MAX);
+        }
+        let mut sa = [0u8; 28];
+        let mut slen: u32 = 28;
+        let cfd = unsafe {
+            linux_asm::syscall4(
+                linux_sysno::ACCEPT4,
+                listener as isize,
+                sa.as_mut_ptr() as isize,
+                &mut slen as *mut u32 as isize,
+                (linux_oflags::O_CLOEXEC as isize) | 0o4000,
+            )
+        };
+        if linux_is_errno(cfd) {
+            let e = (-cfd) as u32;
+            if e == 11 {
+                return Err(u32::MAX);
+            }
+            return Err(e);
+        }
+        Ok(cfd as u64)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn net_local_port(&mut self, listener: u64) -> Result<i32, u32> {
+        let mut sa = [0u8; 28];
+        let mut slen: u32 = 28;
+        let ret = unsafe {
+            linux_asm::syscall3(
+                linux_sysno::GETSOCKNAME,
+                listener as isize,
+                sa.as_mut_ptr() as isize,
+                &mut slen as *mut u32 as isize,
+            )
+        };
+        if linux_is_errno(ret) {
+            return Err((-ret) as u32);
+        }
+        Ok(u16::from_be_bytes([sa[2], sa[3]]) as i32)
     }
 }
 
@@ -6226,11 +7286,23 @@ impl PlatformResourceLedger {
             PlatformOpKind::NetTlsWriteRegionDeadline
             | PlatformOpKind::NetTlsReadIntoDeadline
             | PlatformOpKind::NetTlsCancel
-            | PlatformOpKind::NetTlsClose
-            | PlatformOpKind::NetTcpListenerClose
-            | PlatformOpKind::IoStdinReadSome
-            | PlatformOpKind::ProcSpawnInDirW16
-            | PlatformOpKind::ProcSpawnInDirBytes => -10,
+            | PlatformOpKind::NetTlsClose => -10,
+            PlatformOpKind::NetTcpListenerClose => {
+                self.op_net_listener_close(backend, as_i32(&args[0])?)
+            }
+            PlatformOpKind::ProcSpawnInDirW16 => -10,
+            PlatformOpKind::IoStdinReadSome => self.op_io_stdin_read_some(
+                backend,
+                as_i32(&args[0])?,
+                as_i32(&args[1])?,
+                as_i32(&args[2])?,
+            ),
+            PlatformOpKind::ProcSpawnInDirBytes => self.op_proc_spawn_in_dir_bytes(
+                backend,
+                as_str_bytes(&args[0])?,
+                as_str_bytes(&args[1])?,
+                as_i32(&args[2])?,
+            ),
             PlatformOpKind::FileTell => {
                 self.op_file_query(backend, as_i32(&args[0])?, FileQuery::Tell)
             }
@@ -6896,6 +7968,33 @@ impl PlatformResourceLedger {
         match backend.net_close(socket) {
             Ok(()) => {
                 if let LedgerPayload::NetSocket { released, .. } = &mut self.entries[idx].payload {
+                    *released = true;
+                }
+                0
+            }
+            Err(err) => {
+                self.last_os_error = err;
+                ERR_OS_FAILED
+            }
+        }
+    }
+
+    fn op_net_listener_close(&mut self, backend: &mut dyn PlatformIoBackend, handle: i32) -> i32 {
+        let Ok((idx, _)) = self.decode_handle(handle) else {
+            return ERR_INVALID_HANDLE;
+        };
+        let listener = match &self.entries[idx].payload {
+            LedgerPayload::NetListener {
+                listener,
+                released: false,
+            } => *listener,
+            LedgerPayload::NetListener { released: true, .. } => return ERR_ALREADY_RELEASED,
+            _ => return ERR_WRONG_ORIGIN,
+        };
+        match backend.net_close(listener) {
+            Ok(()) => {
+                if let LedgerPayload::NetListener { released, .. } = &mut self.entries[idx].payload
+                {
                     *released = true;
                 }
                 0
@@ -8862,6 +9961,68 @@ impl PlatformResourceLedger {
                     spawn,
                     released: false,
                 })
+            }
+            Err(err) => self.os_fail(err),
+        }
+    }
+
+    fn op_proc_spawn_in_dir_bytes(
+        &mut self,
+        backend: &mut dyn PlatformIoBackend,
+        argv_blob: &[u8],
+        dir: &[u8],
+        mode: i32,
+    ) -> i32 {
+        if argv_blob.is_empty()
+            || argv_blob.len() > MAX_PLATFORM_CALL_BYTES
+            || dir.is_empty()
+            || dir.len() > MAX_PLATFORM_CALL_BYTES
+        {
+            return ERR_INVALID_BOUNDS;
+        }
+        match backend.proc_spawn_in_dir_bytes(argv_blob, dir, mode & 1 != 0) {
+            Ok(spawn) => {
+                self.last_os_error = 0;
+                self.insert_entry(LedgerPayload::OsProcess {
+                    spawn,
+                    released: false,
+                })
+            }
+            Err(err) => self.os_fail(err),
+        }
+    }
+
+    fn op_io_stdin_read_some(
+        &mut self,
+        backend: &mut dyn PlatformIoBackend,
+        region: i32,
+        off: i32,
+        len: i32,
+    ) -> i32 {
+        if len < 0 || len as usize > MAX_PLATFORM_CALL_BYTES {
+            return ERR_BUDGET;
+        }
+        let (base, cap) = match self.region_base(region) {
+            Ok(v) => v,
+            Err(code) => return code,
+        };
+        if off < 0 || (off as usize).saturating_add(len as usize) > cap {
+            return ERR_INVALID_BOUNDS;
+        }
+        let rlen = len as usize;
+        if rlen == 0 {
+            return 0;
+        }
+        if self.read_total_bytes.saturating_add(rlen) > MAX_PLATFORM_RUN_BYTES {
+            return ERR_BUDGET;
+        }
+        let buf = unsafe { core::slice::from_raw_parts_mut(base.add(off as usize), rlen) };
+        match backend.io_stdin_read_some(buf) {
+            Ok(n) => {
+                let n = n.min(rlen);
+                self.read_total_bytes += n;
+                self.last_os_error = 0;
+                n as i32
             }
             Err(err) => self.os_fail(err),
         }

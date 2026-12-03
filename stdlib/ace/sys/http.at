@@ -8,15 +8,30 @@ use std.httpfile.copy_prefix
 use std.httpfile.err_class
 use std.httpfile.receipt_finish
 use std.httpfile.ERR_NOT_PARTIAL
-use std.sysplat_win.pf_open
-use std.sysplat_win.pf_size32
-use std.sysplat_win.pf_close
-use std.sysplat_win.pf_delete
-use std.sysplat_win.pf_publish
-use std.sysplat_win.pf_stage_register
-use std.sysplat_win.pf_deadline_add_lo
-use std.sysplat_win.pf_deadline_add_hi
-use std.sysplat_win.OPEN_READ
+#in sys is current {
+    Windows -> {
+        use std.sysplat_win.pf_open
+        use std.sysplat_win.pf_size32
+        use std.sysplat_win.pf_close
+        use std.sysplat_win.pf_delete
+        use std.sysplat_win.pf_publish
+        use std.sysplat_win.pf_stage_register
+        use std.sysplat_win.pf_deadline_add_lo
+        use std.sysplat_win.pf_deadline_add_hi
+        use std.sysplat_win.OPEN_READ
+    }
+    Linux -> {
+        use std.sysplat_lnx.pf_open
+        use std.sysplat_lnx.pf_size32
+        use std.sysplat_lnx.pf_close
+        use std.sysplat_lnx.pf_delete
+        use std.sysplat_lnx.pf_publish
+        use std.sysplat_lnx.pf_stage_register
+        use std.sysplat_lnx.pf_deadline_add_lo
+        use std.sysplat_lnx.pf_deadline_add_hi
+        use std.sysplat_lnx.OPEN_READ
+    }
+}
 
 // ACE system library — HTTP file transfer compatibility entries (PLAN-1147
 // T-09, C-01..C-04).

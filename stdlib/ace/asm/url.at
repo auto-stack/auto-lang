@@ -210,7 +210,7 @@ pub fn url_decode_bytes(s Str, plus_as_space bool) UrlDecodeBytesResult {
             i = i + 1
         }
     }
-    return UrlDecodeBytesResult { ok: true, err: URL_OK(), bytes: out }
+    return UrlDecodeBytesResult { ok: true, err: URL_OK(), bytes: out.move }
 }
 
 pub fn url_decode(s Str) UrlDecodeResult {

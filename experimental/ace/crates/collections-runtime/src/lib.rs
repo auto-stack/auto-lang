@@ -11,8 +11,12 @@ extern crate ac_text_runtime;
 mod arena;
 mod json;
 mod physical;
-#[cfg(windows)]
+#[cfg(any(windows, all(target_os = "linux", target_arch = "x86_64")))]
 mod pio_1147;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod pio_linux;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod pio_linux_net;
 #[cfg(windows)]
 mod pio_net;
 
@@ -44,7 +48,25 @@ pub(crate) mod linux_os {
     const AT_FDCWD: usize = (-100isize) as usize;
 
     #[inline(always)]
-    unsafe fn sc1(nr: isize, a1: usize) -> isize {
+    pub(crate) fn is_errno(ret: isize) -> bool {
+        (-4095..=-1).contains(&ret)
+    }
+
+    #[inline(always)]
+    pub(crate) unsafe fn sc0(nr: isize) -> isize {
+        let ret: isize;
+        asm!(
+            "syscall",
+            inlateout("rax") nr => ret,
+            lateout("rcx") _,
+            lateout("r11") _,
+            options(nostack),
+        );
+        ret
+    }
+
+    #[inline(always)]
+    pub(crate) unsafe fn sc1(nr: isize, a1: usize) -> isize {
         let ret: isize;
         asm!(
             "syscall",
@@ -58,7 +80,7 @@ pub(crate) mod linux_os {
     }
 
     #[inline(always)]
-    unsafe fn sc2(nr: isize, a1: usize, a2: usize) -> isize {
+    pub(crate) unsafe fn sc2(nr: isize, a1: usize, a2: usize) -> isize {
         let ret: isize;
         asm!(
             "syscall",
@@ -73,7 +95,7 @@ pub(crate) mod linux_os {
     }
 
     #[inline(always)]
-    unsafe fn sc3(nr: isize, a1: usize, a2: usize, a3: usize) -> isize {
+    pub(crate) unsafe fn sc3(nr: isize, a1: usize, a2: usize, a3: usize) -> isize {
         let ret: isize;
         asm!(
             "syscall",
@@ -89,7 +111,7 @@ pub(crate) mod linux_os {
     }
 
     #[inline(always)]
-    unsafe fn sc4(nr: isize, a1: usize, a2: usize, a3: usize, a4: usize) -> isize {
+    pub(crate) unsafe fn sc4(nr: isize, a1: usize, a2: usize, a3: usize, a4: usize) -> isize {
         let ret: isize;
         asm!(
             "syscall",
@@ -106,7 +128,7 @@ pub(crate) mod linux_os {
     }
 
     #[inline(always)]
-    unsafe fn sc6(
+    pub(crate) unsafe fn sc6(
         nr: isize,
         a1: usize,
         a2: usize,

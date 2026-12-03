@@ -65,6 +65,7 @@ fn main() {
         "bench-turnaround" => bench_turnaround(&args[1..]),
         "frontend-attribution" => frontend_attribution(),
         "session-serve" => session_serve(),
+        "stdlib-run" => stdlib_run(),
         other => {
             eprintln!("unknown subcommand `{}`", other);
             usage();
@@ -3223,4 +3224,229 @@ fn closures_request(args: &[String]) -> ! {
     } else {
         4
     });
+}
+
+fn stdlib_run() -> ! {
+    use std::io::Read;
+    let mut input = String::new();
+    if std::io::stdin().read_to_string(&mut input).is_err() {
+        println!(r#"{{"status":"error","detail":"read stdin failed"}}"#);
+        exit(2);
+    }
+    let req: serde_json::Value = match serde_json::from_str(&input) {
+        Ok(v) => v,
+        Err(e) => {
+            println!(
+                "{}",
+                serde_json::json!({ "status": "error", "detail": format!("invalid json: {e}") })
+            );
+            exit(2);
+        }
+    };
+    let mode = req["mode"].as_str().unwrap_or("sys");
+    let source = match req["source"].as_str() {
+        Some(s) => s,
+        None => {
+            println!(r#"{{"status":"error","detail":"missing source"}}"#);
+            exit(2);
+        }
+    };
+    let entry = req["entry"].as_str().unwrap_or("d_main");
+    let caps: Vec<String> = req["caps"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let mut app_files = vec![("main.at".to_string(), source.to_string())];
+    if source.contains("use app.json.") {
+        app_files.push((
+            "json.at".to_string(),
+            include_str!("../../../../../../stdlib/ace/std/json.at").to_string(),
+        ));
+    }
+    if source.contains("use app.csv.") {
+        app_files.push((
+            "csv.at".to_string(),
+            include_str!("../../../../../../stdlib/ace/std/csv.at").to_string(),
+        ));
+    }
+    if source.contains("use app.redis.") {
+        app_files.push((
+            "redis.at".to_string(),
+            include_str!("../../../../../../stdlib/ace/std/redis.at").to_string(),
+        ));
+    }
+    let mut ctx = ace_core::source::packages::PackageAssemblyContext::new(
+        ace_core::source::packages::AssemblyBackend::Av,
+        ace_core::source::packages::ProviderChoice::Auto,
+        ace_core::source::packages::TargetOs::Linux,
+    );
+    let compiled = if mode == "pkg-std" || mode == "auto-std" {
+        let inputs: Vec<ace_core::source::packages::PackageModuleInput> = app_files
+            .iter()
+            .map(|(name, content)| ace_core::source::packages::PackageModuleInput {
+                package: "app".into(),
+                version: "1.0.0".into(),
+                id: name.trim_end_matches(".at").into(),
+                source: content.clone(),
+                provider: None,
+            })
+            .collect();
+        if mode == "auto-std" {
+            ace_source_query::modules::packages::compile_package_product_auto_prepared_with_context(
+                &inputs,
+                "app::main",
+                &[ace_core::source::packages::PACKAGES_CAPABILITY.to_string()],
+                ace_core::source::cst::FrontBudget::WORK_OWNED_64MIB,
+                Some(&ctx),
+                |_| Ok(()),
+            )
+        } else {
+            ace_source_query::modules::packages::compile_package_product(
+                &inputs,
+                "app::main",
+                &[ace_core::source::packages::PACKAGES_CAPABILITY.to_string()],
+                ace_core::source::cst::FrontBudget::WORK_OWNED_64MIB,
+            )
+        }
+    } else {
+        let inputs_res = match mode {
+            "aggregates" => ace_source_query::modules::packages::assemble_stdlib_aggregates_inputs(
+                &app_files,
+                "app::main",
+                &mut ctx,
+            ),
+            _ => ace_source_query::modules::packages::assemble_stdlib_sys_inputs(
+                &app_files,
+                "app::main",
+                &mut ctx,
+            ),
+        };
+        let inputs = match inputs_res {
+            Ok(v) => v,
+            Err(e) => {
+                println!(
+                    "{}",
+                    serde_json::json!({ "status": "assemble_error", "detail": e })
+                );
+                exit(3);
+            }
+        };
+        ace_source_query::modules::packages::compile_assembled_aggregates_inputs(
+            &inputs,
+            "app::main",
+            ace_core::source::cst::FrontBudget::WORK_OWNED_64MIB,
+            &ctx,
+        )
+    };
+    let product = match compiled {
+        Ok(p) => p,
+        Err(diags) => {
+            let msg = diags
+                .iter()
+                .map(|d| format!("{}: {} {}", d.module, d.diagnostic.code, d.diagnostic.message))
+                .collect::<Vec<_>>()
+                .join("; ");
+            println!(
+                "{}",
+                serde_json::json!({ "status": "compile_error", "detail": msg })
+            );
+            exit(3);
+        }
+    };
+    let store_dir = std::env::temp_dir().join(format!("av-stdlib-run-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&store_dir);
+    let _ = std::fs::create_dir_all(&store_dir);
+    let target = match ace_av::modules::packages::PackageAvTarget::cold_with_entry(
+        &store_dir,
+        &product,
+        entry,
+    ) {
+        Ok(t) => t,
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(&store_dir);
+            println!(
+                "{}",
+                serde_json::json!({ "status": "link_error", "detail": e })
+            );
+            exit(3);
+        }
+    };
+    #[cfg(target_os = "linux")]
+    let mut backend = ace_av_core::platform_io::LinuxPlatformIo::default();
+    #[cfg(not(target_os = "linux"))]
+    let mut backend = ace_av_core::platform_io::Win32PlatformIo::default();
+    let limits = ace_av_core::ExecLimits {
+        max_steps: req["max_steps"].as_u64().unwrap_or(10_000_000),
+        wall: std::time::Duration::from_secs(req["wall_secs"].as_u64().unwrap_or(20)),
+        ..ace_av_core::ExecLimits::default()
+    };
+    struct StdlibConsole;
+    impl ace_av_core::host::ConsoleHost for StdlibConsole {
+        fn retained_bytes(&self) -> usize {
+            0
+        }
+        fn write(
+            &mut self,
+            stream: ace_av_core::host::Stream,
+            bytes: &[u8],
+            _cancel: &ace_av_core::CancelFlag,
+        ) -> Result<(), ace_av_core::host::HostError> {
+            use std::io::Write as _;
+            match stream {
+                ace_av_core::host::Stream::Stdout => {
+                    let _ = std::io::stdout().write_all(bytes);
+                }
+                ace_av_core::host::Stream::Stderr => {
+                    let _ = std::io::stderr().write_all(bytes);
+                }
+            }
+            Ok(())
+        }
+    }
+    let mut console = StdlibConsole;
+    let cancel = ace_av_core::CancelFlag::new(false);
+    let run_res =
+        target.run_platform_value_with(&limits, &cancel, Some(&mut console), &caps, &mut backend);
+    let _ = std::fs::remove_dir_all(&store_dir);
+    let out_json_path = req["out_json"].as_str();
+    let emit_result = |payload: serde_json::Value, code: i32| -> ! {
+        if let Some(p) = out_json_path {
+            let _ = std::fs::write(p, payload.to_string());
+        } else {
+            println!("{payload}");
+        }
+        exit(code);
+    };
+    match run_res {
+        Ok((outcome, _summary)) => {
+            let (kind, val_i32) = match &outcome {
+                ace_av_core::contract::ExecOutcome::Success {
+                    value: ace_av_core::contract::Value::I32(v),
+                    ..
+                } => ("success", Some(*v)),
+                ace_av_core::contract::ExecOutcome::Exit { code, .. } => ("exit", Some(*code)),
+                _other => ("other", None),
+            };
+            emit_result(
+                serde_json::json!({
+                    "status": "ok",
+                    "kind": kind,
+                    "value": val_i32,
+                    "outcome": format!("{outcome:?}"),
+                }),
+                0,
+            );
+        }
+        Err(e) => {
+            emit_result(
+                serde_json::json!({ "status": "run_error", "detail": format!("{e:?}") }),
+                4,
+            );
+        }
+    }
 }

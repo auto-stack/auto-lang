@@ -26,8 +26,16 @@ use std.httpwire.is_valid_header_value
 use std.httpwire.is_valid_request_target
 use std.httpwire.head_end_iter
 use std.httpwire.ERR_CONFLICT_FRAMING
-use std.sysplat_win.pf_deadline_add_lo
-use std.sysplat_win.pf_deadline_add_hi
+#in sys is current {
+    Windows -> {
+        use std.sysplat_win.pf_deadline_add_lo
+        use std.sysplat_win.pf_deadline_add_hi
+    }
+    Linux -> {
+        use std.sysplat_lnx.pf_deadline_add_lo
+        use std.sysplat_lnx.pf_deadline_add_hi
+    }
+}
 use std.time.sleep_ms
 use std.bytes.decode_utf8
 use std.text.lower_ascii
@@ -1422,9 +1430,9 @@ pub fn http_sse_next(body_handle int) HttpSseEvent {
                         ok: true,
                         done: false,
                         err: HTTP_OK(),
-                        event: cur_event,
-                        data: cur_data,
-                        id: cur_id
+                        event: cur_event.move,
+                        data: cur_data.move,
+                        id: cur_id.move
                     }
                 }
             } else {
@@ -1464,7 +1472,7 @@ pub fn http_sse_next(body_handle int) HttpSseEvent {
                     let fname Str = sse_decode_line(fname_bytes)
                     let fval Str = sse_decode_line(fval_bytes)
                     if (fname == "event") {
-                        cur_event = fval
+                        cur_event = fval.clone()
                         has_field = true
                     } else {
                         if (fname == "data") {
@@ -1472,13 +1480,13 @@ pub fn http_sse_next(body_handle int) HttpSseEvent {
                                 let nl Str = "\n"
                                 cur_data = cur_data + nl + fval
                             } else {
-                                cur_data = fval
+                                cur_data = fval.clone()
                                 has_data = true
                             }
                             has_field = true
                         } else {
                             if (fname == "id") {
-                                cur_id = fval
+                                cur_id = fval.clone()
                                 has_field = true
                             }
                         }

@@ -9,29 +9,39 @@
 use core::mem::{offset_of, size_of};
 use core::ptr::addr_of_mut;
 
-const ERR_INVALID_HANDLE: i32 = -2;
-const ERR_INVALID_BOUNDS: i32 = -4;
-const ERR_BORROWED: i32 = -5;
-const ERR_INVALID_VALUE: i32 = -7;
-const ERR_OS_FAILED: i32 = -8;
-const ERR_BUDGET: i32 = -9;
-const ERR_TIMEOUT: i32 = -11;
-const ERR_STALE: i32 = -12;
+pub(crate) const ERR_INVALID_HANDLE: i32 = -2;
+pub(crate) const ERR_INVALID_BOUNDS: i32 = -4;
+pub(crate) const ERR_BORROWED: i32 = -5;
+pub(crate) const ERR_INVALID_VALUE: i32 = -7;
+pub(crate) const ERR_OS_FAILED: i32 = -8;
+pub(crate) const ERR_BUDGET: i32 = -9;
+pub(crate) const ERR_UNSUPPORTED: i32 = -10;
+pub(crate) const ERR_TIMEOUT: i32 = -11;
+pub(crate) const ERR_STALE: i32 = -12;
 
-const KIND_MEM: i32 = 2;
-const KIND_FILE: i32 = 3;
-const MAX_NATIVE_SLOTS: usize = 1024;
-const MAX_PLATFORM_CALL_BYTES: i32 = 65_536;
-const MAX_PLATFORM_RUN_BYTES: i64 = 1_048_576;
+pub(crate) const KIND_MEM: i32 = 2;
+pub(crate) const KIND_FILE: i32 = 3;
+pub(crate) const KIND_DIR: i32 = 4;
+pub(crate) const KIND_PROC: i32 = 5;
+pub(crate) const MAX_NATIVE_SLOTS: usize = 1024;
+pub(crate) const MAX_PLATFORM_CALL_BYTES: i32 = 65_536;
+pub(crate) const MAX_PLATFORM_RUN_BYTES: i64 = 1_048_576;
 const DEFAULT_TRANSFER_LIMIT: i32 = 16 * 1024 * 1024;
-const MAX_PATH_UNITS: usize = 32_768;
+pub(crate) const MAX_PATH_UNITS: usize = 32_768;
 
+#[cfg(windows)]
 const MOVEFILE_REPLACE_EXISTING: u32 = 0x0000_0001;
+#[cfg(windows)]
 const MOVEFILE_WRITE_THROUGH: u32 = 0x0000_0008;
+#[cfg(windows)]
 const FILE_APPEND_DATA: u32 = 0x0000_0004;
+#[cfg(windows)]
 const FILE_SHARE_READ_WRITE_DEL: u32 = 0x0000_0007;
+#[cfg(windows)]
 const OPEN_ALWAYS: u32 = 4;
+#[cfg(windows)]
 const FILE_ATTRIBUTE_NORMAL: u32 = 0x0000_0080;
+#[cfg(windows)]
 const INVALID_HANDLE_VALUE: isize = -1;
 
 #[repr(C)]
@@ -141,6 +151,7 @@ pub(crate) unsafe fn mn_pio_local_alloc_slot(
     }
 }
 
+#[cfg(windows)]
 extern "system" {
     fn MoveFileExW(existing: *const u16, new_name: *const u16, flags: u32) -> i32;
     fn GetLastError() -> u32;
@@ -201,8 +212,8 @@ const EMPTY_BUF_META: BufMeta = BufMeta {
 static mut BUF_META: [BufMeta; MAX_NATIVE_SLOTS] = [EMPTY_BUF_META; MAX_NATIVE_SLOTS];
 static mut NEXT_BUF_EPOCH: i32 = 1;
 
-static mut W16_SRC: [u16; MAX_PATH_UNITS + 1] = [0u16; MAX_PATH_UNITS + 1];
-static mut W16_DST: [u16; MAX_PATH_UNITS + 1] = [0u16; MAX_PATH_UNITS + 1];
+pub(crate) static mut W16_SRC: [u16; MAX_PATH_UNITS + 1] = [0u16; MAX_PATH_UNITS + 1];
+pub(crate) static mut W16_DST: [u16; MAX_PATH_UNITS + 1] = [0u16; MAX_PATH_UNITS + 1];
 
 unsafe fn bump_buf_epoch() -> i32 {
     let e = NEXT_BUF_EPOCH;
@@ -210,7 +221,7 @@ unsafe fn bump_buf_epoch() -> i32 {
     e
 }
 
-unsafe fn find_mem_slot(handle: i32) -> Result<(*mut PioRecord, usize), i32> {
+pub(crate) unsafe fn find_mem_slot(handle: i32) -> Result<(*mut PioRecord, usize), i32> {
     let found = mn_pio_local_find_slot(handle, KIND_MEM);
     if found <= 0 {
         return Err(found as i32);
@@ -428,7 +439,7 @@ pub unsafe extern "system" fn mn_pio_transfer_stat(which: i32) -> i32 {
 
 // ---- Atomic same-directory file publish (PLAN-1147 T-07) --------------------
 
-unsafe fn read_w16_path(
+pub(crate) unsafe fn read_w16_path(
     region: i32,
     off: i32,
     units: i32,
@@ -478,7 +489,7 @@ fn ascii_lower_u16(c: u16) -> u16 {
     }
 }
 
-fn same_parent_dir(src: &[u16], dst: &[u16]) -> bool {
+pub(crate) fn same_parent_dir(src: &[u16], dst: &[u16]) -> bool {
     let sp = parent_end(src);
     let dp = parent_end(dst);
     if sp != dp {
@@ -492,6 +503,7 @@ fn same_parent_dir(src: &[u16], dst: &[u16]) -> bool {
     true
 }
 
+#[cfg(windows)]
 #[no_mangle]
 pub unsafe extern "system" fn mn_pio_file_publish_w16(
     src_r: i32,
@@ -537,9 +549,12 @@ pub unsafe extern "system" fn mn_pio_file_publish_w16(
 
 // ---- Staging journal & deadline file I/O (PLAN-1180 T-03) -------------------
 
+#[cfg(windows)]
 static mut JOURNAL_PATH: [u16; 1024] = [0u16; 1024];
+#[cfg(windows)]
 static mut JOURNAL_LINE: [u8; 4096] = [0u8; 4096];
 
+#[cfg(windows)]
 pub(crate) unsafe fn mono_ms_now() -> i64 {
     let mut freq: i64 = 0;
     let mut count: i64 = 0;
@@ -552,6 +567,7 @@ pub(crate) unsafe fn mono_ms_now() -> i64 {
     ((count as i128 * 1000) / (freq as i128)) as i64
 }
 
+#[cfg(windows)]
 pub(crate) fn combine_deadline_ms(lo: i32, hi: i32) -> i64 {
     (((hi as u32) as u64) << 32 | ((lo as u32) as u64)) as i64
 }
@@ -559,6 +575,7 @@ pub(crate) fn combine_deadline_ms(lo: i32, hi: i32) -> i64 {
 /// Append `<tag><utf8_path>\n` to the host-configured `ACE_STAGE_JOURNAL` file
 /// (if set) and flush it immediately so post-cancel host teardown can observe
 /// exact pre-commit vs post-commit state.
+#[cfg(windows)]
 unsafe fn append_stage_journal(tag: &[u8], path_w16: &[u16]) {
     // "ACE_STAGE_JOURNAL\0"
     const VAR_NAME: [u16; 18] = [
@@ -618,6 +635,7 @@ unsafe fn append_stage_journal(tag: &[u8], path_w16: &[u16]) {
     let _ = CloseHandle(h);
 }
 
+#[cfg(windows)]
 #[no_mangle]
 pub unsafe extern "system" fn mn_pio_file_stage_register_w16(
     region: i32,
@@ -633,7 +651,7 @@ pub unsafe extern "system" fn mn_pio_file_stage_register_w16(
     0
 }
 
-unsafe fn charge_file_budget(len: i32, is_write: bool) -> Result<bool, i32> {
+pub(crate) unsafe fn charge_file_budget(len: i32, is_write: bool) -> Result<bool, i32> {
     if !(0..=MAX_PLATFORM_CALL_BYTES).contains(&len) {
         return Err(ERR_BUDGET);
     }
@@ -656,6 +674,7 @@ unsafe fn charge_file_budget(len: i32, is_write: bool) -> Result<bool, i32> {
     Ok(false)
 }
 
+#[cfg(windows)]
 #[no_mangle]
 pub unsafe extern "system" fn mn_pio_file_read_some_deadline(
     handle: i32,
@@ -759,6 +778,7 @@ pub unsafe extern "system" fn mn_pio_file_read_some_deadline(
     n
 }
 
+#[cfg(windows)]
 #[no_mangle]
 pub unsafe extern "system" fn mn_pio_io_stdin_read_some(_region: i32, _off: i32, _len: i32) -> i32 {
     -10
@@ -776,6 +796,7 @@ pub unsafe extern "system" fn mn_pio_proc_spawn_in_dir_w16(
     -10
 }
 
+#[cfg(windows)]
 #[no_mangle]
 pub unsafe extern "system" fn mn_pio_proc_spawn_in_dir_bytes(
     _blob: *const u8,
@@ -787,6 +808,7 @@ pub unsafe extern "system" fn mn_pio_proc_spawn_in_dir_bytes(
     -10
 }
 
+#[cfg(windows)]
 #[no_mangle]
 pub unsafe extern "system" fn mn_pio_file_write_some_deadline(
     handle: i32,

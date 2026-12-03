@@ -867,6 +867,7 @@ PORT_SPECS = {
     "io.console_write16": (1, ("View", "View", "View", "View"), "int"),
     "io.last_error": (1, (), "int"),
     "io.stdin": (1, (), "int"),
+    "io.stdin_read_some": (1, ("View", "View", "View"), "int"),
     "mem.alloc": (1, ("View",), "int"),
     # PLAN-1147 T-04: the allocated length of a region (the AV ledger shape).
     "mem.logical_len": (1, ("View",), "int"),
@@ -874,9 +875,19 @@ PORT_SPECS = {
     # the lowered text view (bytes / A2xOwnedStr) and is decoded strictly by
     # the handler — this is the Str-parameter port ABI for A2PY (see ports.rs).
     "net.tcp_connect": (1, ("View", "View"), "int"),
+    "net.tcp_write_some": (1, ("View", "View"), "int"),
     "net.tcp_write_region": (1, ("View", "View", "View", "View"), "int"),
     "net.tcp_read_into": (1, ("View", "View", "View", "View"), "int"),
     "net.tcp_close": (1, ("View",), "int"),
+    "net.tcp_listen": (1, ("View",), "int"),
+    "net.tcp_local_port": (1, ("View",), "int"),
+    "net.tcp_accept": (1, ("View",), "int"),
+    "net.tcp_listener_close": (1, ("View",), "int"),
+    "net.tls_connect": (1, ("View", "View", "View", "View", "View"), "int"),
+    "net.tls_write_region_deadline": (1, ("View", "View", "View", "View", "View", "View"), "int"),
+    "net.tls_read_into_deadline": (1, ("View", "View", "View", "View", "View", "View"), "int"),
+    "net.tls_cancel": (1, ("View",), "int"),
+    "net.tls_close": (1, ("View",), "int"),
     # PLAN-1147 T-07: publish a same-directory staging file (mode 0/1).
     "file.publish_w16": (1, ("View", "View", "View", "View", "View", "View", "View"), "int"),
     # PLAN-1180 T-03: absolute monotonic deadline I/O + staging register.
@@ -941,6 +952,8 @@ PORT_SPECS = {
     "entropy.rand_fill": (1, ("View", "View", "View"), "int"),
     "process.spawn_w16": (1, ("View", "View", "View", "View"), "int"),
     "process.spawn_bytes": (1, ("View", "View"), "int"),
+    "process.spawn_in_dir_w16": (1, ("View", "View", "View", "View", "View", "View"), "int"),
+    "process.spawn_in_dir_bytes": (1, ("View", "View", "View"), "int"),
     "process.pipe_read": (1, ("View", "View", "View", "View", "View", "View"), "int"),
     "process.wait": (1, ("View", "View"), "int"),
     "process.release": (1, ("View",), "int"),
@@ -1070,6 +1083,23 @@ def a2x_port_call(op_id: str, sem_ver: int, modes: tuple, dep_sha: str, *args, s
         _RT.pio_sock_next += 1
         _RT.pio_socks[sid] = s
         return sid
+    if op_id == "net.tcp_write_some":
+        sid = a2x_i32(args[0])
+        data = a2x_as_bytes(args[1])
+        s = _RT.pio_socks.get(sid)
+        if s is None:
+            return -2
+        fail = _xfer_charge(2, len(data))
+        if fail is not None:
+            return fail
+        if not data:
+            return 0
+        try:
+            return s.send(data)
+        except BlockingIOError:
+            return -10
+        except OSError:
+            return -8
     if op_id == "net.tcp_write_region":
         import socket as _sock
         sid = a2x_i32(args[0])
@@ -1133,6 +1163,66 @@ def a2x_port_call(op_id: str, sem_ver: int, modes: tuple, dep_sha: str, *args, s
         except OSError:
             return -8
         return 0
+    if op_id == "net.tcp_listen":
+        import socket as _sock
+        port = a2x_i32(args[0])
+        if port < 0 or port > 65535:
+            return -7
+        try:
+            srv = _sock.socket(_sock.AF_INET, _sock.SOCK_STREAM)
+            srv.setsockopt(_sock.SOL_SOCKET, _sock.SO_REUSEADDR, 1)
+            srv.bind(("127.0.0.1", port))
+            srv.listen(64)
+            srv.settimeout(0.05)
+        except OSError:
+            return -8
+        lid = _RT.pio_sock_next
+        _RT.pio_sock_next += 1
+        if not hasattr(_RT, "pio_listeners"):
+            _RT.pio_listeners = {}
+        _RT.pio_listeners[lid] = srv
+        return lid
+    if op_id == "net.tcp_local_port":
+        lid = a2x_i32(args[0])
+        srv = getattr(_RT, "pio_listeners", {}).get(lid)
+        if srv is None:
+            return -2
+        try:
+            return srv.getsockname()[1]
+        except OSError:
+            return -8
+    if op_id == "net.tcp_accept":
+        lid = a2x_i32(args[0])
+        srv = getattr(_RT, "pio_listeners", {}).get(lid)
+        if srv is None:
+            return -2
+        try:
+            conn, _ = srv.accept()
+            conn.setblocking(False)
+        except TimeoutError:
+            return -10
+        except BlockingIOError:
+            return -10
+        except OSError:
+            return -8
+        sid = _RT.pio_sock_next
+        _RT.pio_sock_next += 1
+        _RT.pio_socks[sid] = conn
+        return sid
+    if op_id == "net.tcp_listener_close":
+        lid = a2x_i32(args[0])
+        listeners = getattr(_RT, "pio_listeners", {})
+        srv = listeners.get(lid)
+        if srv is None:
+            return -2
+        del listeners[lid]
+        try:
+            srv.close()
+        except OSError:
+            return -8
+        return 0
+    if op_id in ("net.tls_connect", "net.tls_write_region_deadline", "net.tls_read_into_deadline", "net.tls_cancel", "net.tls_close"):
+        return -10
     # PLAN-1147 T-06: the explicitly authorized per-transfer budget.
     if op_id == "transfer.begin":
         limit = a2x_i32(args[0])
@@ -1488,6 +1578,22 @@ def a2x_port_call(op_id: str, sem_ver: int, modes: tuple, dep_sha: str, *args, s
     # ---- PLAN-973 system-resource ports (python target runtime) --------
     if op_id == "io.stdin":
         return 0
+    if op_id == "io.stdin_read_some":
+        b = a2x_i32(args[0])
+        off = a2x_i32(args[1])
+        ln = a2x_i32(args[2])
+        buf = _RT.pio_bufs.get(b)
+        if buf is None:
+            return -2
+        if off < 0 or ln < 0 or off + ln > len(buf):
+            return -4
+        if ln == 0:
+            return 0
+        raw = sys.stdin.buffer.read(min(ln, 65536))
+        if not raw:
+            return 0
+        buf[off:off + len(raw)] = raw
+        return len(raw)
     if op_id == "mem.read_u8":
         b = a2x_i32(args[0])
         off = a2x_i32(args[1])
@@ -1607,7 +1713,9 @@ _SYS_DIR = {
 _SYS_ENV = {"env.get_w16", "env.set_w16", "env.remove_w16", "env.get_bytes"}
 _SYS_CLOCK = {"clock.unix_ms", "clock.mono_ms", "clock.hi", "clock.sleep_ms"}
 _SYS_PROC = {
-    "process.spawn_w16", "process.spawn_bytes", "process.pipe_read",
+    "process.spawn_w16", "process.spawn_bytes",
+    "process.spawn_in_dir_w16", "process.spawn_in_dir_bytes",
+    "process.pipe_read",
     "process.wait", "process.release", "process.exit",
     "process.cmdline_w16", "process.cmdline_fill_bytes", "process.run_argv_w16",
     "process.cwd_w16", "process.cwd_bytes", "process.chdir_w16",
@@ -1804,10 +1912,15 @@ def _sys_dir_op(op_id, args):
             return -4
         blob = bytearray()
         for name in it:
-            nb = name.encode("utf-8") + b"\x00"
-            if len(blob) + len(nb) > cap:
+            nb = name.encode("utf-8")
+            reclen = (19 + len(nb) + 1 + 7) & ~7
+            if len(blob) + reclen > cap:
                 break
-            blob += nb
+            rec = bytearray(reclen)
+            rec[16] = reclen & 0xFF
+            rec[17] = (reclen >> 8) & 0xFF
+            rec[19 : 19 + len(nb)] = nb
+            blob += rec
         buf[: len(blob)] = bytes(blob)
         return len(blob)
     return -10
@@ -1845,8 +1958,9 @@ def _sys_env_op(op_id, args):
         return 0
     if op_id == "env.get_bytes":
         buf = _RT.pio_bufs.get(a2x_i32(args[0]))
-        cap = a2x_i32(args[1])
-        if buf is None or buf <= 0:
+        off = a2x_i32(args[1])
+        cap = a2x_i32(args[2])
+        if buf is None or off < 0 or cap <= 0 or off + cap > len(buf):
             return -4
         blob = bytearray()
         for k, v in os.environ.items():
@@ -1854,7 +1968,7 @@ def _sys_env_op(op_id, args):
             if len(blob) >= cap:
                 blob = blob[:cap]
                 break
-        buf[: len(blob)] = bytes(blob)
+        buf[off : off + len(blob)] = bytes(blob)
         return len(blob)
     return -10
 
@@ -1954,9 +2068,19 @@ def _split_win32_cmdline(cmd):
 
 def _sys_proc_op(op_id, args):
     import subprocess
-    if op_id in ("process.spawn_w16", "process.spawn_bytes"):
+    if op_id in ("process.spawn_w16", "process.spawn_bytes", "process.spawn_in_dir_w16", "process.spawn_in_dir_bytes"):
+        cwd = None
         if op_id == "process.spawn_w16":
             cmd = _region_w16_to_path(args[0], args[1], args[2])
+        elif op_id == "process.spawn_in_dir_w16":
+            cmd = _region_w16_to_path(args[0], args[1], args[2])
+            cwd = _region_w16_to_path(args[0], args[3], args[4]) or None
+        elif op_id == "process.spawn_in_dir_bytes":
+            try:
+                cmd = a2x_as_bytes(args[0]).decode("utf-8")
+                cwd = a2x_as_bytes(args[1]).decode("utf-8") or None
+            except UnicodeDecodeError:
+                return -4
         else:
             try:
                 cmd = a2x_as_bytes(args[0]).decode("utf-8")
@@ -1967,11 +2091,12 @@ def _sys_proc_op(op_id, args):
         parts = [p for p in cmd.split("\x00") if p] if "\x00" in cmd else _split_win32_cmdline(cmd)
         if not parts:
             return -4
-        capture = a2x_i32(args[-1]) & 1 if op_id == "process.spawn_w16" else a2x_i32(args[1]) & 1
+        capture = a2x_i32(args[-1]) & 1
         try:
             if capture:
                 p = subprocess.Popen(
                     parts,
+                    cwd=cwd,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.PIPE,
                     stdin=subprocess.DEVNULL,
@@ -1982,6 +2107,7 @@ def _sys_proc_op(op_id, args):
                 return pid
             p = subprocess.Popen(
                 parts,
+                cwd=cwd,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 stdin=subprocess.DEVNULL,

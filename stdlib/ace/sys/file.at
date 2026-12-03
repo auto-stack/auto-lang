@@ -51,6 +51,7 @@
         use std.sysplat_lnx.pf_mkdir
         use std.sysplat_lnx.pf_rmdir
         use std.sysplat_lnx.pf_replace
+        use std.sysplat_lnx.pf_publish
         use std.sysplat_lnx.pf_dir_names
         use std.sysplat_lnx.buf_alloc
         use std.sysplat_lnx.buf_free

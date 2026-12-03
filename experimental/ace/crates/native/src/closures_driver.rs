@@ -235,7 +235,7 @@ fn closures_interface_parts(
 /// carrying storage (globals / init — initializers always run). Edges are
 /// the `Call`/`CreateClosure` import symbols (direct calls and closure
 /// bodies); a symbol that names no unit stays a plain import.
-fn prune_units(units: &[MirModule], entry: &str) -> Vec<MirModule> {
+pub(crate) fn prune_units(units: &[MirModule], entry: &str) -> Vec<MirModule> {
     use ace_av_core::mir::CalleeRef;
     let symbol = |u: &MirModule| crate::symbols::function_symbol(&u.owner, &u.funcs[0].name);
     // Import symbols carry the `fn:` kind prefix and the lowering-level name
@@ -308,7 +308,7 @@ fn prune_units(units: &[MirModule], entry: &str) -> Vec<MirModule> {
 /// and exactly one eligible entry. CreateClosure sites were already checked
 /// against the callee's declared env by shared verify; this pins the units
 /// actually being linked.
-fn check_closures_interfaces(
+pub(crate) fn check_closures_interfaces(
     units: &[MirModule],
     entry: &str,
     unit_entry: bool,

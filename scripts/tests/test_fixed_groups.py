@@ -1956,5 +1956,145 @@ class RowLedgerConservation(unittest.TestCase):
                 self.assertIn(row['destination'], groups)
 
 
+class AceLinuxBundleAdmissionControls(unittest.TestCase):
+    """Negative-control tests for ace-linux-bundle/4 admission and stdlib oracle judging."""
+
+    @classmethod
+    def setUpClass(cls):
+        suite_spec = importlib.util.spec_from_file_location('ace_linux_suite', ROOT / 'scripts/ace_linux_suite.py')
+        cls.suite = importlib.util.module_from_spec(suite_spec)
+        suite_spec.loader.exec_module(cls.suite)
+
+    @staticmethod
+    def _minimal_elf64_exec():
+        import struct
+        ehdr = bytearray(64)
+        ehdr[:7] = b'\x7fELF\x02\x01\x01'
+        struct.pack_into('<HH', ehdr, 16, 2, 62)   # ET_EXEC, EM_X86_64
+        struct.pack_into('<Q', ehdr, 32, 64)       # e_phoff
+        struct.pack_into('<HH', ehdr, 54, 56, 1)   # e_phentsize, e_phnum
+        phdr = bytearray(56)
+        struct.pack_into('<I', phdr, 0, 1)         # PT_LOAD (not PT_INTERP=3)
+        return bytes(ehdr + phdr)
+
+    @staticmethod
+    def _minimal_elf64_rel():
+        import struct
+        ehdr = bytearray(64)
+        ehdr[:7] = b'\x7fELF\x02\x01\x01'
+        struct.pack_into('<HH', ehdr, 16, 1, 62)   # ET_REL, EM_X86_64
+        return bytes(ehdr)
+
+    def _write_stdlib_bundle(self, root: Path):
+        elf_exec = self._minimal_elf64_exec()
+        elf_rel = self._minimal_elf64_rel()
+        src_text = 'fn main() int { 0 }\n'
+        src_sha = hashlib.sha256(src_text.encode('utf-8')).hexdigest()
+        files_bytes = {
+            'ace-native-linux': elf_exec,
+            'mn-linux-av-runner': elf_exec,
+            'elf-linker': elf_exec,
+            'av-repl': elf_exec,
+            'av-worker': elf_exec,
+            'hello.at': b'fn main() int { 0 }\n',
+            'hello.abc': b'ABC0',
+            'av-owner.txt': b'ace',
+            'hello-ac.elf': elf_exec,
+            'linux-text.o': elf_rel,
+            'test-groups.toml': (ROOT / 'scripts/test-groups.toml').read_bytes(),
+            'ace_linux_suite.py': (ROOT / 'scripts/ace_linux_suite.py').read_bytes(),
+            'stdlib/case1-ac.elf': elf_exec,
+            'stdlib-plan.json': json.dumps({
+                'schema': 'ace-linux-stdlib-plan/1',
+                'rows': [{
+                    'id': 'case1',
+                    'backend': 'ac-direct',
+                    'status': 'ready',
+                    'artifact': 'stdlib/case1-ac.elf',
+                    'source_text': src_text,
+                    'source_sha256': src_sha,
+                    'expect': {'value': 0},
+                }],
+            }).encode('utf-8'),
+        }
+        manifest_files = {}
+        for rel, content in files_bytes.items():
+            target = root / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(content)
+            manifest_files[rel] = hashlib.sha256(content).hexdigest()
+        manifest = {
+            'schema': self.suite.STDLIB_SCHEMA,
+            'revision': 'deadbeef',
+            'target': self.suite.TARGET,
+            'profile': 'debug/test',
+            'generated': {'a2r': {'status': 'not_run'}, 'a2c': {'status': 'not_run'}},
+            'files': manifest_files,
+        }
+        mpath = root / 'manifest.json'
+        mbytes = json.dumps(manifest).encode('utf-8')
+        mpath.write_bytes(mbytes)
+        return mpath, hashlib.sha256(mbytes).hexdigest(), manifest
+
+    def test_admit_bundle_accepts_valid_and_rejects_manifest_hash_drift(self):
+        with tempfile.TemporaryDirectory() as td:
+            bundle = Path(td)
+            mpath, msha, _ = self._write_stdlib_bundle(bundle)
+            admitted = self.suite.admit_bundle(bundle, 'deadbeef', msha)
+            self.assertEqual(admitted['schema'], self.suite.STDLIB_SCHEMA)
+            # (a) manifest SHA256 drift
+            mpath.write_bytes(mpath.read_bytes() + b' ')
+            with self.assertRaisesRegex(ValueError, 'manifest'):
+                self.suite.admit_bundle(bundle, 'deadbeef', msha)
+
+    def test_admit_bundle_rejects_missing_stdlib_artifact(self):
+        with tempfile.TemporaryDirectory() as td:
+            bundle = Path(td)
+            mpath, _, manifest = self._write_stdlib_bundle(bundle)
+            del manifest['files']['stdlib/case1-ac.elf']
+            mbytes = json.dumps(manifest).encode('utf-8')
+            mpath.write_bytes(mbytes)
+            msha = hashlib.sha256(mbytes).hexdigest()
+            with self.assertRaisesRegex(ValueError, 'missing artifact'):
+                self.suite.admit_bundle(bundle, 'deadbeef', msha)
+
+    def test_admit_bundle_rejects_wrong_target_and_non_elf_bytes(self):
+        with tempfile.TemporaryDirectory() as td:
+            bundle = Path(td)
+            mpath, _, manifest = self._write_stdlib_bundle(bundle)
+            # (c1) wrong target
+            bad_target = copy.deepcopy(manifest)
+            bad_target['target'] = 'x86_64-pc-windows-msvc'
+            mbytes = json.dumps(bad_target).encode('utf-8')
+            mpath.write_bytes(mbytes)
+            with self.assertRaisesRegex(ValueError, 'revision/ABI/profile mismatch'):
+                self.suite.admit_bundle(bundle, 'deadbeef', hashlib.sha256(mbytes).hexdigest())
+            # (c2) non-ELF COFF/MZ bytes in stdlib ELF artifact
+            coff_bytes = b'MZ' + b'\x00' * 128
+            (bundle / 'stdlib/case1-ac.elf').write_bytes(coff_bytes)
+            manifest['files']['stdlib/case1-ac.elf'] = hashlib.sha256(coff_bytes).hexdigest()
+            mbytes = json.dumps(manifest).encode('utf-8')
+            mpath.write_bytes(mbytes)
+            with self.assertRaisesRegex(ValueError, 'not a little-endian ELF64 artifact'):
+                self.suite.admit_bundle(bundle, 'deadbeef', hashlib.sha256(mbytes).hexdigest())
+
+    def test_judge_stdlib_expect_rejects_mutated_oracle(self):
+        # (d) mutated oracle expected value mismatch across AV, AC-Direct, A2R, A2PY
+        ok, err = self.suite._judge_stdlib_expect({'value': 42}, 'av', 0, b'', b'', av_obj={'status': 'ok', 'value': 42})
+        self.assertTrue(ok, err)
+        ok, err = self.suite._judge_stdlib_expect({'value': 99}, 'av', 0, b'', b'', av_obj={'status': 'ok', 'value': 42})
+        self.assertFalse(ok)
+        self.assertIn('av value mismatch', err)
+        ok, err = self.suite._judge_stdlib_expect({'value': 99}, 'ac-direct', 42, b'', b'')
+        self.assertFalse(ok)
+        self.assertIn('ac exit mismatch', err)
+        ok, err = self.suite._judge_stdlib_expect({'value': 99}, 'a2r', 0, b'value:42\n', b'')
+        self.assertFalse(ok)
+        self.assertIn('a2r missing value:99', err)
+        ok, err = self.suite._judge_stdlib_expect({'value': 99}, 'a2py', 0, b'value:42\n', b'')
+        self.assertFalse(ok)
+        self.assertIn('a2py', err)
+
+
 if __name__ == '__main__':
     unittest.main()

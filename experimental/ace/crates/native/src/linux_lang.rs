@@ -400,3 +400,151 @@ fn publish_and_audit(built_elf: &Path, out_elf: &Path) -> Result<(), MnError> {
         .map_err(|e| MnError::Infra(format!("write {}: {e}", out_elf.display())))?;
     Ok(())
 }
+
+/// PLAN-1063: build a static Linux x86-64 ELF64 executable for a checked
+/// stdlib package (`Closures`/`Aggregates`/`Language` domain) with capability
+/// authorization, closures/platform lowering, SystemV ELF unit emission, and
+/// dependency auditing.
+#[allow(clippy::too_many_arguments)]
+pub fn build_stdlib_ac_linux(
+    checked: &ace_core::verify::CheckedModule,
+    entry: &str,
+    caps: &[String],
+    workdir: &Path,
+    out_elf: &Path,
+    collections_lib_linux: &Path,
+    snapshot: u64,
+    lang_nonce: u64,
+) -> LinuxAcBuildOutcome {
+    match build_stdlib_ac_linux_inner(
+        checked,
+        entry,
+        caps,
+        workdir,
+        out_elf,
+        collections_lib_linux,
+        snapshot,
+        lang_nonce,
+    ) {
+        Ok(lang_error) => LinuxAcBuildOutcome::Ready {
+            arm: "closures-platform-linux".into(),
+            elf_path: out_elf.display().to_string(),
+            lang_error,
+            lang_nonce_hex: format!("{lang_nonce:016x}"),
+            target: MnOsTarget::LinuxGnu.triple().to_string(),
+            abi: MnOsTarget::LinuxGnu.abi_tag().to_string(),
+        },
+        Err(err) => LinuxAcBuildOutcome::Error {
+            code: err.code().to_string(),
+            message: err.message().to_string(),
+        },
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_stdlib_ac_linux_inner(
+    checked: &ace_core::verify::CheckedModule,
+    entry: &str,
+    caps: &[String],
+    workdir: &Path,
+    out_elf: &Path,
+    collections_lib_linux: &Path,
+    snapshot: u64,
+    lang_nonce: u64,
+) -> Result<bool, MnError> {
+    let is_language = false;
+    let mut module = ace_lowering::lower_checked_closures(checked, entry, snapshot)
+        .map_err(|e| MnError::Unsupported("adapter", format!("{e:?}")))?;
+
+    let granted_caps = driver::authorize_reachable_platform_imports(&module, entry, caps)?;
+    for cap in &granted_caps {
+        if !module.capabilities.iter().any(|c| c == cap) {
+            module.capabilities.push(cap.clone());
+        }
+    }
+    let platform_route = !module.host_imports.is_empty();
+    let mut unit_caps = ace_lowering::hir_adapter::base_capabilities(checked);
+    unit_caps.extend(granted_caps.iter().cloned());
+
+    let raw_units = crate::driver::closures::units_from_checked_with_platform(
+        checked,
+        snapshot,
+        &unit_caps,
+        is_language,
+        platform_route,
+        entry,
+    )?;
+    let units = if platform_route {
+        crate::driver::closures::prune_units(&raw_units, entry)
+    } else {
+        raw_units
+    };
+    let entry_meta = crate::driver::closures::check_closures_interfaces(
+        &units,
+        entry,
+        is_language,
+        true,
+        platform_route,
+    )?;
+    let lang_err = is_language
+        && units
+            .iter()
+            .any(|u| crate::collections_lower::module_has_error_edges(u));
+    if lang_err {
+        console::admit_lang_error_channel(
+            units
+                .iter()
+                .flat_map(|u| u.host_imports.iter().map(|h| h.symbol.as_str())),
+        )?;
+    }
+    let mut objects = Vec::with_capacity(units.len() + 3);
+    for (i, unit) in units.iter().enumerate() {
+        let obj = if platform_route {
+            crate::closures_lower::emit_unit_elf_platform(unit, lang_err)?
+        } else {
+            crate::closures_lower::emit_unit_elf_language_with(unit, lang_err)?
+        };
+        objects.push(ObjectInput {
+            name: format!("mn-closures-unit-{i}"),
+            bytes: obj.bytes,
+        });
+    }
+    objects.push(ObjectInput {
+        name: "mn-linux-support".into(),
+        bytes: linux_support::emit_linux_support_object()?,
+    });
+    let uses_net = units.iter().any(|u| {
+        u.host_imports
+            .iter()
+            .any(|h| h.symbol.starts_with("platform.net."))
+    });
+    if platform_route {
+        objects.push(ObjectInput {
+            name: "mn-platform-shim-elf".into(),
+            bytes: platform_io_linux::emit_platform_shim_elf_for_packages()?,
+        });
+    }
+    if lang_err {
+        objects.push(ObjectInput {
+            name: "mn-lang-error-shim-elf".into(),
+            bytes: console::emit_lang_error_shim_elf(false, lang_nonce)?,
+        });
+    }
+    let knobs = WrapperKnobs {
+        lang_error: lang_err,
+        bind_platform_ledger: platform_route,
+        net_drain: uses_net,
+        ..WrapperKnobs::default()
+    };
+    let wrapper = collections_lower::emit_wrapper_elf(&entry_meta.symbol, &knobs)?;
+    let linked = link_driver::link_elf_with_libs(
+        &objects,
+        &wrapper,
+        MnOsTarget::LinuxGnu.link_entry(),
+        workdir,
+        &[collections_lib_linux.to_path_buf()],
+        "plan1063-linux-stdlib",
+    )?;
+    publish_and_audit(&linked.exe_path, out_elf)?;
+    Ok(lang_err)
+}
