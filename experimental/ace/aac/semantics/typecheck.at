@@ -138,6 +138,11 @@ pub fn mismatch_closure() int { return -95 }
 // PLAN-1142 T-06: a list HOF's predicate/step closure has the wrong result
 // lane (the oracle scores it at resolve: source.type-mismatch).
 pub fn mismatch_predicate() int { return -98 }
+pub fn mismatch_predicate_str() int { return -108 }
+// PLAN-1142 T-04/T-05: resolve-stage public diagnostics for bare `List.new()`
+// without `<T>` and legacy text `.to_uint()`.
+pub fn list_new_empty_error() int { return -103 }
+pub fn legacy_to_uint_error() int { return -105 }
 // PLAN-1142 T-06: a parameterized type whose head names nothing at all is the
 // oracle's resolve-stage source.undefined ("no parameterized type named").
 pub fn undefined_type() int { return -75 }
@@ -1191,6 +1196,15 @@ pub fn builtin_member_call(pg List<int>, ast List<List<int>>, links List<List<in
         if (no_call_args(pg, ast, links, args)) { return integer_type() }
         return -1
     }
+    if (name == "to_uint") {
+        let receiver = paged_get(facts, atom)
+        if (receiver == text_view_type() || receiver == owned_text_type()) { return legacy_to_uint_error() }
+        return -1
+    }
+    if (name == "new" && spelling(src, ast, atom) == "List") {
+        if (no_call_args(pg, ast, links, args)) { return list_new_empty_error() }
+        return -1
+    }
     // PLAN-1142 T-06: the list HOF family. The predicate is a closure lane;
     // its result must be `bool` (filter/find/any/all) or the element lane
     // (reduce's step). A wrong result lane is the resolve-stage predicate
@@ -1204,10 +1218,14 @@ pub fn builtin_member_call(pg List<int>, ast List<List<int>>, links List<List<in
         if (value < 0) { return -1 }
         let lane = paged_get(facts, value)
         if (lane == 0) { return 0 }
-        if (type_kind(types, lane) != function_kind()) { return mismatch_predicate() }
-        if (type_first(types, lane) != boolean_type()) { return mismatch_predicate() }
+        let elem = type_first(types, receiver)
+        let bad_pred = type_kind(types, lane) != function_kind() || type_first(types, lane) != boolean_type()
+        if (bad_pred) {
+            if (elem == text_view_type() || elem == owned_text_type()) { return mismatch_predicate_str() }
+            return mismatch_predicate()
+        }
         if (name == "filter") { return receiver }
-        if (name == "find") { return intern_type(types, option_kind(), type_first(types, receiver), 0, fuel, deadline) }
+        if (name == "find") { return intern_type(types, option_kind(), elem, 0, fuel, deadline) }
         return boolean_type()
     }
     if (name == "reduce") {
@@ -1522,7 +1540,7 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
     if (node_kind == "array-lit" || node_kind == "auto-array-lit") {
         return array_type(pg, ast, links, facts, types, row, node_kind == "auto-array-lit", fuel, deadline)
     }
-    if (node_kind == "empty-array-lit") { return type_empty_list() }
+    if (node_kind == "empty-array-lit" || node_kind == "cfg-empty-array-lit") { return type_empty_list() }
     if (node_kind == "auto-array-elem") {
         let value = first_child(links, row)
         if (value < 0) { return 0 }
@@ -1610,6 +1628,7 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
                 let param_kind = kind(pg, ast, child)
                 var one = child
                 if (param_kind == "lambda-param-tail") { one = child_with_kind(pg, ast, links, child, "lambda-param") }
+                if (param_kind == "auto-lambda-param-tail") { one = child_with_kind(pg, ast, links, child, "auto-lambda-param") }
                 if (one >= 0) {
                     let ann = child_with_role(pg, ast, links, one, "ty")
                     if (ann < 0) { return 0 }
@@ -2071,7 +2090,7 @@ pub fn infer_source(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
     var prow = 0
     for (prow < count) {
         if (!take_step(fuel, deadline)) { return failure(errors, prow, bind_budget()) }
-        if (kind(pg, ast, prow) == "lambda-param") {
+        if (kind(pg, ast, prow) == "lambda-param" || kind(pg, ast, prow) == "auto-lambda-param") {
             let ann = child_with_role(pg, ast, links, prow, "ty")
             if (ann >= 0 && paged_get(facts, prow) == 0) {
                 let lane = paged_get(facts, ann)

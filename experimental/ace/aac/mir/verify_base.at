@@ -102,6 +102,9 @@ use app.types.unit_type
 
 pub fn invalid_mir_type() int { return -62 }
 pub fn uninitialized_mir_slot() int { return -63 }
+// PLAN-1142 T-05: reading a slot after a MOVE transfer is distinct from
+// reading a slot that was never initialized (oracle: `mir.use-after-move`).
+pub fn use_after_move_mir_slot() int { return -100 }
 
 fn in_table(rows List<List<int>>, stride int, index int) bool {
     return index >= 0 && index < paged_len(rows) / stride
@@ -637,7 +640,7 @@ fn check_indexed_shape(entry int, functions List<List<int>>, slots List<List<int
     return 0
 }
 
-fn propagate(destination int, pending List<List<int>>, block_ids List<List<int>>, seen List<List<int>>, matrix List<List<int>>, current List<List<int>>) int {
+fn propagate(destination int, pending List<List<int>>, block_ids List<List<int>>, seen List<List<int>>, matrix List<List<int>>, current List<List<int>>, moved_matrix List<List<int>>, current_moved List<List<int>>) int {
     let local = paged_get(block_ids, destination)
     let base = local * paged_len(current)
     let initial = paged_get(seen, local) == 0
@@ -649,6 +652,13 @@ fn propagate(destination int, pending List<List<int>>, block_ids List<List<int>>
         if (!initial) { value = previous & value }
         if (value != previous) {
             paged_set(matrix, base + word, value)
+            changed = true
+        }
+        let prev_moved = paged_get(moved_matrix, base + word)
+        var mv = paged_get(current_moved, word)
+        if (!initial) { mv = prev_moved | mv }
+        if (mv != prev_moved) {
+            paged_set(moved_matrix, base + word, mv)
             changed = true
         }
         word = word + 1
@@ -665,6 +675,12 @@ fn read_initialized(slot int, slot_ids List<List<int>>, values List<List<int>>) 
     return (paged_get(values, local / 32) & (1).shl(local % 32)) != 0
 }
 
+fn read_slot_error(slot int, slot_ids List<List<int>>, values List<List<int>>, moved List<List<int>>) int {
+    if (read_initialized(slot, slot_ids, values)) { return 0 }
+    if (read_initialized(slot, slot_ids, moved)) { return use_after_move_mir_slot() }
+    return uninitialized_mir_slot()
+}
+
 fn write_initialized(values List<List<int>>, base int, local int, initialized bool) int {
     let word = base + local / 32
     let bit = (1).shl(local % 32)
@@ -678,6 +694,9 @@ fn write_initialized(values List<List<int>>, base int, local int, initialized bo
 // A first predecessor establishes the incoming state; every further edge
 // intersects it. This prevents a temporary written only in one lazy/if
 // arm from becoming usable at the join, even when a loop revisits it.
+// `moved_matrix` tracks may-moved slots (OR across edges, cleared on re-init)
+// so reading a moved slot produces `mir.use-after-move` instead of
+// `mir.uninitialized`.
 fn verify_initialization(owner int, locals int, functions List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, views List<List<int>>, slot_ids List<List<int>>, block_ids List<List<int>>, fuel List<int>, deadline i64) int {
     var owned_blocks = List<int>.new()
     owned_blocks.push(0)
@@ -690,6 +709,7 @@ fn verify_initialization(owner int, locals int, functions List<List<int>>, block
     // initialized-state word stores 32 slot flags for the same meet.
     let words = (locals + 31) / 32
     var matrix = paged_new()
+    var moved_matrix = paged_new()
     var seen = paged_new()
     var pending = paged_new()
     var block_instructions = List<int>.new()
@@ -698,6 +718,7 @@ fn verify_initialization(owner int, locals int, functions List<List<int>>, block
     var at = 0
     for (at < count * words) {
         paged_push(matrix, 0)
+        paged_push(moved_matrix, 0)
         at = at + 1
     }
     at = 0
@@ -725,25 +746,31 @@ fn verify_initialization(owner int, locals int, functions List<List<int>>, block
         let instructions = block_instructions.get(1)
         if (!account(fuel, deadline, instructions + locals * 3)) { return bind_budget() }
         var values = paged_new()
+        var moved = paged_new()
         let start = paged_get(block_ids, block) * words
         at = 0
         for (at < words) {
             paged_push(values, paged_get(matrix, start + at))
+            paged_push(moved, paged_get(moved_matrix, start + at))
             at = at + 1
         }
         var k = 0
         for (k < instructions) {
             let instruction = paged_get(views, block_instructions.get(0) + k)
             if (paged_get(instrs, instruction + 1) == move_instruction()) {
-                write_initialized(values, 0, paged_get(slot_ids, paged_get(instrs, instruction + 3)), false)
+                let mv_local = paged_get(slot_ids, paged_get(instrs, instruction + 3))
+                write_initialized(values, 0, mv_local, false)
+                write_initialized(moved, 0, mv_local, true)
             }
-            write_initialized(values, 0, paged_get(slot_ids, paged_get(instrs, instruction + 2)), true)
+            let dst_local = paged_get(slot_ids, paged_get(instrs, instruction + 2))
+            write_initialized(values, 0, dst_local, true)
+            write_initialized(moved, 0, dst_local, false)
             k = k + 1
         }
         if (term != return_terminator()) {
-            propagate(paged_get(blocks, row + 3), pending, block_ids, seen, matrix, values)
+            propagate(paged_get(blocks, row + 3), pending, block_ids, seen, matrix, values, moved_matrix, moved)
             if (term == branch_terminator()) {
-                propagate(paged_get(blocks, row + 4), pending, block_ids, seen, matrix, values)
+                propagate(paged_get(blocks, row + 4), pending, block_ids, seen, matrix, values, moved_matrix, moved)
             }
         }
     }
@@ -755,9 +782,11 @@ fn verify_initialization(owner int, locals int, functions List<List<int>>, block
             let instructions = block_instructions.get(1)
             if (!account(fuel, deadline, locals + instructions)) { return bind_budget() }
             var values = paged_new()
+            var moved = paged_new()
             at = 0
             for (at < words) {
                 paged_push(values, paged_get(matrix, local * words + at))
+                paged_push(moved, paged_get(moved_matrix, local * words + at))
                 at = at + 1
             }
             var k = 0
@@ -765,45 +794,73 @@ fn verify_initialization(owner int, locals int, functions List<List<int>>, block
                 let at = paged_get(views, block_instructions.get(0) + k)
                 let op = paged_get(instrs, at + 1)
                 if (op == variant_guard_instruction() || op == variant_project_instruction() || op == numeric_conversion_instruction() || op == text_display_instruction()) {
-                        if (!read_initialized(paged_get(instrs, at + 3), slot_ids, values)) { return uninitialized_mir_slot() }
+                    let err = read_slot_error(paged_get(instrs, at + 3), slot_ids, values, moved)
+                    if (err != 0) { return err }
                 }
                 if (op == move_instruction()) {
-                        let moved = paged_get(instrs, at + 3)
-                        if (!read_initialized(moved, slot_ids, values)) { return uninitialized_mir_slot() }
-                        write_initialized(values, 0, paged_get(slot_ids, moved), false)
+                    let mv_slot = paged_get(instrs, at + 3)
+                    let err = read_slot_error(mv_slot, slot_ids, values, moved)
+                    if (err != 0) { return err }
+                    let mv_local = paged_get(slot_ids, mv_slot)
+                    write_initialized(values, 0, mv_local, false)
+                    write_initialized(moved, 0, mv_local, true)
                 }
                 // VARIANT_PACK reads its payload slot when the arm carries one.
-                if (op == variant_pack_instruction() && paged_get(instrs, at + 4) >= 0 && !read_initialized(paged_get(instrs, at + 4), slot_ids, values)) { return uninitialized_mir_slot() }
+                if (op == variant_pack_instruction() && paged_get(instrs, at + 4) >= 0) {
+                    let err = read_slot_error(paged_get(instrs, at + 4), slot_ids, values, moved)
+                    if (err != 0) { return err }
+                }
                 // BORROW_END reads its token from the destination word.
-                if (op == borrow_end_instruction() && !read_initialized(paged_get(instrs, at + 2), slot_ids, values)) { return uninitialized_mir_slot() }
+                if (op == borrow_end_instruction()) {
+                    let err = read_slot_error(paged_get(instrs, at + 2), slot_ids, values, moved)
+                    if (err != 0) { return err }
+                }
                 if (op == list_place_instruction() || op == place_get_instruction()) {
-                        if (!read_initialized(paged_get(instrs, at + 3), slot_ids, values)) { return uninitialized_mir_slot() }
-                        if (op == list_place_instruction() && !read_initialized(paged_get(instrs, at + 4), slot_ids, values)) { return uninitialized_mir_slot() }
+                    let err1 = read_slot_error(paged_get(instrs, at + 3), slot_ids, values, moved)
+                    if (err1 != 0) { return err1 }
+                    if (op == list_place_instruction()) {
+                        let err2 = read_slot_error(paged_get(instrs, at + 4), slot_ids, values, moved)
+                        if (err2 != 0) { return err2 }
+                    }
                 }
                 if (op == copy_instruction() || op == binary_instruction() || op == field_get_instruction() || op == field_set_instruction() || op == view_instruction() || op == str_len_instruction() || op == str_len_bytes_instruction() || op == char_to_codepoint_instruction() || op == char_from_codepoint_instruction() || op == str_from_char_instruction() || op == str_to_owned_instruction() || op == str_char_at_instruction() || op == str_cmp_instruction() || op == str_concat_instruction() || op == str_slice_instruction() || op == list_len_instruction() || op == list_get_instruction() || op == list_push_instruction() || op == list_set_instruction() || op == list_remove_instruction() || op == unary_instruction()) {
-                        if (!read_initialized(paged_get(instrs, at + 3), slot_ids, values)) { return uninitialized_mir_slot() }
-                        if ((op == str_slice_instruction() || op == list_set_instruction()) && !read_initialized(paged_get(instrs, at + 5), slot_ids, values)) { return uninitialized_mir_slot() }
-                        if ((op == binary_instruction() || op == str_cmp_instruction() || op == str_concat_instruction() || op == str_slice_instruction() || op == list_get_instruction() || op == list_push_instruction() || op == list_set_instruction() || op == list_remove_instruction() || op == field_set_instruction()) && !read_initialized(paged_get(instrs, at + 4), slot_ids, values)) { return uninitialized_mir_slot() }
+                    let err1 = read_slot_error(paged_get(instrs, at + 3), slot_ids, values, moved)
+                    if (err1 != 0) { return err1 }
+                    if (op == str_slice_instruction() || op == list_set_instruction()) {
+                        let err3 = read_slot_error(paged_get(instrs, at + 5), slot_ids, values, moved)
+                        if (err3 != 0) { return err3 }
+                    }
+                    if (op == binary_instruction() || op == str_cmp_instruction() || op == str_concat_instruction() || op == str_slice_instruction() || op == list_get_instruction() || op == list_push_instruction() || op == list_set_instruction() || op == list_remove_instruction() || op == field_set_instruction()) {
+                        let err2 = read_slot_error(paged_get(instrs, at + 4), slot_ids, values, moved)
+                        if (err2 != 0) { return err2 }
+                    }
                 }
-                if (op == call_closure_instruction() && !read_initialized(paged_get(instrs, at + 3), slot_ids, values)) { return uninitialized_mir_slot() }
+                if (op == call_closure_instruction()) {
+                    let err = read_slot_error(paged_get(instrs, at + 3), slot_ids, values, moved)
+                    if (err != 0) { return err }
+                }
                 if (op == call_instruction() || op == aggregate_instruction() || op == platform_call_instruction() || op == call_closure_instruction()) {
-                        let begin = paged_get(instrs, at + 4)
-                        let count_args = paged_get(instrs, at + 5)
-                        if (!account(fuel, deadline, count_args)) { return bind_budget() }
-                        var i = 0
-                        for (i < count_args) {
-                            if (!read_initialized(paged_get(operands, begin + i), slot_ids, values)) { return uninitialized_mir_slot() }
-                            i = i + 1
-                        }
+                    let begin = paged_get(instrs, at + 4)
+                    let count_args = paged_get(instrs, at + 5)
+                    if (!account(fuel, deadline, count_args)) { return bind_budget() }
+                    var i = 0
+                    for (i < count_args) {
+                        let err = read_slot_error(paged_get(operands, begin + i), slot_ids, values, moved)
+                        if (err != 0) { return err }
+                        i = i + 1
+                    }
                 }
-                write_initialized(values, 0, paged_get(slot_ids, paged_get(instrs, at + 2)), true)
+                let dst_local = paged_get(slot_ids, paged_get(instrs, at + 2))
+                write_initialized(values, 0, dst_local, true)
+                write_initialized(moved, 0, dst_local, false)
                 k = k + 1
             }
             let term = paged_get(blocks, block * block_stride() + 1)
             let ret_slot = paged_get(blocks, block * block_stride() + 2)
             let skip_unit_ret = term == return_terminator() && paged_get(functions, info + 1) == unit_type()
-            if (term != jump_terminator() && !skip_unit_ret && !read_initialized(ret_slot, slot_ids, values)) {
-                return uninitialized_mir_slot()
+            if (term != jump_terminator() && !skip_unit_ret) {
+                let err = read_slot_error(ret_slot, slot_ids, values, moved)
+                if (err != 0) { return err }
             }
         }
         local = local + 1

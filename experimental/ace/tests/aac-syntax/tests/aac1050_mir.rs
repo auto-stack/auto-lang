@@ -113,7 +113,7 @@ answer()
         }
     ));
     let mixed = run(b"fn main() int { return 9 }\n42\n").unwrap_err();
-    assert!(mixed.contains("hir.unsupported"), "{mixed}");
+    assert!(mixed.contains("source.module-duplicate-declaration"), "{mixed}");
     let wrong = run(b"fn wrong() int { true }\nwrong()\n").unwrap_err();
     assert!(wrong.contains("type.return"), "{wrong}");
 }
@@ -1503,7 +1503,7 @@ fn main() int {
 
     let reused = std::str::from_utf8(source).unwrap().replace("+ 38", "+ text.len()");
     let refusal = run(reused.as_bytes()).expect_err("a moved local is unavailable");
-    assert!(refusal.contains("ERROR mir.uninitialized "), "{refusal}");
+    assert!(refusal.contains("ERROR mir.use-after-move "), "{refusal}");
 
     let with_list = b"fn main() int {
     let leaf = \"AAC\".clone()

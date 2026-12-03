@@ -406,3 +406,45 @@ fn native_hosted_collections_admits_declared_platform_imports_and_refuses_host_f
         started.elapsed()
     );
 }
+
+#[test]
+fn native_objects_respects_short_outer_deadline_and_cancellation() {
+    let started = Instant::now();
+    let client = client();
+    let owned = fixture(true);
+    let abc = ace_av_core::encode_abc(&owned).unwrap().to_flat();
+
+    // 1. Short outer deadline (1 ms) on NativeObjects fails cleanly with
+    //    FailureKind::Resource ("bridge.deadline") and reaps the child tree.
+    let mut short = request(Mode::NativeObjects, &owned, 210);
+    short.options.remaining_ms = 1;
+    let deadline_err = client.run(&short, &abc).unwrap_err();
+    assert_eq!(deadline_err.kind, ace_aac_bridge::FailureKind::Resource);
+    assert_eq!(deadline_err.code, "bridge.deadline");
+
+    // 2. Explicit cancellation on NativeObjects fails with FailureKind::Cancelled
+    //    ("bridge.cancelled") without poisoning subsequent requests.
+    let cancel_req = request(Mode::NativeObjects, &owned, 211);
+    let cancel = std::sync::atomic::AtomicBool::new(true);
+    let cancel_err = client
+        .run_cancellable(&cancel_req, &abc, &cancel)
+        .unwrap_err();
+    assert_eq!(cancel_err.kind, ace_aac_bridge::FailureKind::Cancelled);
+    assert_eq!(cancel_err.code, "bridge.cancelled");
+
+    // 3. Subsequent normal NativeObjects request on the same client succeeds.
+    let ok_req = request(Mode::NativeObjects, &owned, 212);
+    let (outcome, payload) = execute(&client, &ok_req, &owned);
+    let Outcome::Objects { units, runtime, .. } = outcome else {
+        panic!("expected NativeObjects recovery after deadline+cancel, got {outcome:?}");
+    };
+    assert_eq!(runtime, ace_aac_bridge::NativeRuntime::Text);
+    assert_eq!(units.len(), 1);
+    assert!(!payload.is_empty());
+    assert!(started.elapsed().as_secs_f64() <= 10.0);
+    eprintln!(
+        "native_objects_respects_short_outer_deadline_and_cancellation {:?}",
+        started.elapsed()
+    );
+}
+

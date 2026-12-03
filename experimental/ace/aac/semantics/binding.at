@@ -60,6 +60,12 @@ pub fn source_unresolved() int { return -92 }
 // PLAN-1142 T-06: a named nested function is not a closure — an outer local
 // is not capturable (source.nested-fn-no-capture).
 pub fn nested_fn_capture() int { return -94 }
+// PLAN-1142 T-04/T-05: resolve-stage public diagnostics for indexed-element
+// field writes (`xs[i].f = v`), dependency script bodies, and competing
+// `fn main` + script entries.
+pub fn place_elem_field_error() int { return -104 }
+pub fn module_script_error() int { return -106 }
+pub fn competing_entries_error() int { return -107 }
 
 // The semantic driver supplies this origin after appending the released
 // standard helper. File-backed project modules use origin zero.
@@ -85,7 +91,7 @@ fn category(node_kind Str) int {
     // PLAN-1142 T-06: a lambda parameter declares like a parameter; its
     // scope is the lambda's own body (decl_scope below). The lambda itself
     // is typed by the checker, not declared here.
-    if (node_kind == "lambda-param") { return parameter_decl() }
+    if (node_kind == "lambda-param" || node_kind == "auto-lambda-param") { return parameter_decl() }
     if (node_kind == "let-stmt") { return local_let_decl() }
     if (node_kind == "var-stmt") { return local_var_decl() }
     if (node_kind == "const-item" || node_kind == "age-let-item") { return constant_decl() }
@@ -136,8 +142,9 @@ fn decl_scope(pg List<int>, ast List<List<int>>, links List<List<int>>, scopes L
         let params_or_tail = parent(ast, row)
         var params = params_or_tail
         let parent_kind = kind(pg, ast, params)
-        if (parent_kind == "param-tail" || parent_kind == "type-param-tail" || parent_kind == "lambda-param-tail") { params = parent(ast, params) }
-        if (parent_kind == "lambda-params" || kind(pg, ast, params) == "lambda-params") {
+        if (parent_kind == "param-tail" || parent_kind == "type-param-tail" || parent_kind == "lambda-param-tail" || parent_kind == "auto-lambda-param-tail") { params = parent(ast, params) }
+        let params_kind = kind(pg, ast, params)
+        if (parent_kind == "lambda-params" || parent_kind == "auto-lambda-params" || params_kind == "lambda-params" || params_kind == "auto-lambda-params") {
             // PLAN-1142 T-06: a lambda parameter scopes to the lambda's own
             // body block (or expression wrapper); the typed form carries it
             // as `typed-body`.
@@ -253,19 +260,57 @@ fn module_main_name(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
     return false
 }
 
+fn is_module_decl_kind(form Str) bool {
+    if (form == "fn-item" || form == "nested-fn-stmt" || form == "var-stmt" || form == "let-stmt") { return true }
+    if (form == "auto-var-item" || form == "const-item" || form == "type-item" || form == "enum-item") { return true }
+    if (form == "spec-item" || form == "pub-item" || form == "attributed-item" || form == "ext-item") { return true }
+    if (form == "use-item" || form == "use-item-p" || form == "use-c-item" || form == "use-rs-item" || form == "use-py-item") { return true }
+    if (form == "in-item" || form == "ct-if-item" || form == "ct-is-item" || form == "ct-for-item" || form == "semi") { return true }
+    return false
+}
+
 // A script item that defines `main` is a module: its top-level declarations
 // are module cells, not locals of a script entry (the shared grammar projects
 // an unannotated module variable as a statement under the program-level item).
-pub fn promote_module_script(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>) int {
+// Non-root dependency modules may not carry executable script bodies
+// (`source.module-script`), and a root module with `fn main` may not also
+// carry top-level executable script statements (`source.module-duplicate-declaration`).
+pub fn promote_module_script(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, errors List<int>) int {
+    var root_defines_main = false
     var row = 0
     for (row < row_count(ast)) {
-        if (kind(pg, ast, row) == "script-item") {
+        if (origin_of(ast, row) == 0 && source_id(ast, row) == 0) {
+            let form = kind(pg, ast, row)
+            if (form == "fn-item" && module_main_name(pg, ast, links, src, declarations, row)) { root_defines_main = true }
+            if (form == "script-item") {
+                var child = first_child(links, row)
+                for (child >= 0) {
+                    var entry = child
+                    if (kind(pg, ast, child) == "stmt") { entry = first_child(links, child) }
+                    if (entry >= 0 && (kind(pg, ast, entry) == "fn-item" || kind(pg, ast, entry) == "nested-fn-stmt") && module_main_name(pg, ast, links, src, declarations, entry)) { root_defines_main = true }
+                    child = next_sibling(links, child)
+                }
+            }
+        }
+        row = row + 1
+    }
+    row = 0
+    for (row < row_count(ast)) {
+        if (origin_of(ast, row) == 0 && kind(pg, ast, row) == "script-item") {
+            let sid = source_id(ast, row)
             var child = first_child(links, row)
-            var defines_main = false
+            var defines_main = sid == 0 && root_defines_main
             for (child >= 0) {
                 var entry = child
                 if (kind(pg, ast, child) == "stmt") { entry = first_child(links, child) }
-                if (entry >= 0 && (kind(pg, ast, entry) == "fn-item" || kind(pg, ast, entry) == "nested-fn-stmt") && module_main_name(pg, ast, links, src, declarations, entry)) { defines_main = true }
+                if (entry >= 0) {
+                    let entry_form = kind(pg, ast, entry)
+                    if ((entry_form == "fn-item" || entry_form == "nested-fn-stmt") && module_main_name(pg, ast, links, src, declarations, entry)) { defines_main = true }
+                    if (!is_module_decl_kind(entry_form)) {
+                        if (sid > 0) { return fail(errors, entry, module_script_error()) }
+                        if (defines_main) { return fail(errors, entry, competing_entries_error()) }
+                    }
+                }
                 child = next_sibling(links, child)
             }
             if (defines_main) {
@@ -623,17 +668,31 @@ pub fn builtin_choice_kind(reference int) int {
     return -99 - reference
 }
 
-/// PLAN-1068 T-13: primitive type prefixes of builtin static calls
-/// (`char.from_codepoint`). They carry no declaration row; the checker shapes
-/// and types them, so binding must not treat the prefix as a module path.
+/// PLAN-1068 T-13 / PLAN-1142 T-04: primitive/builtin type prefixes of static
+/// calls (`char.from_codepoint`, bare `List.new()`). They carry no declaration
+/// row; the checker shapes, types, or diagnoses them directly.
 fn type_prefix_ref(name Str) int {
     if (name == "char") { return -200 }
+    if (name == "List") { return -201 }
     return bind_unresolved()
 }
 
 fn type_prefix_kind(reference int) int {
-    if (reference == -200) { return 1 }
+    if (reference == -200 || reference == -201) { return 1 }
     return 0
+}
+
+fn has_indexed_field_write(pg List<int>, ast List<List<int>>, links List<List<int>>, stmt int) bool {
+    var seen_index = false
+    var child = first_child(links, stmt)
+    for (child >= 0) {
+        if (kind(pg, ast, child) == "place-step") {
+            if (child_with_role(pg, ast, links, child, "index") >= 0) { seen_index = true }
+            if (seen_index && child_with_role(pg, ast, links, child, "field") >= 0) { return true }
+        }
+        child = next_sibling(links, child)
+    }
+    return false
 }
 
 fn builtin_choice_ref(name Str) int {
@@ -722,6 +781,9 @@ fn bind_occurrences(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
             // PLAN-1142 T-05: the write target of an indexed or compound
             // assignment is a write like any other (same mutability rule).
             let write = (node_kind == "assign-stmt" || node_kind == "index-assign-stmt" || node_kind == "place-assign-stmt" || node_kind == "path-assign-stmt") && role(pg, ast, row) == "name"
+            if (node_kind == "place-assign-stmt" && role(pg, ast, row) == "name" && has_indexed_field_write(pg, ast, links, outer)) {
+                return fail(errors, row, place_elem_field_error())
+            }
             let node_role = role(pg, ast, row)
             if (u64_parser >= 0 && node_role == "member" && spelling(src, ast, row) == "parse_u64") {
                 target = u64_parser

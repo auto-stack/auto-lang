@@ -28,6 +28,9 @@ use app.binding.argument_missing
 use app.binding.argument_unknown
 use app.binding.bind_unresolved
 use app.binding.nested_fn_capture
+use app.binding.place_elem_field_error
+use app.binding.module_script_error
+use app.binding.competing_entries_error
 use app.binding.source_unresolved
 use app.binding.builtin_std_origin
 use app.binding.take_step
@@ -72,6 +75,9 @@ use app.ct_expand.run_ct_pass
 use app.specs.instances_bound
 use app.specs.spec_witness_missing
 use app.typecheck.mismatch_predicate
+use app.typecheck.mismatch_predicate_str
+use app.typecheck.list_new_empty_error
+use app.typecheck.legacy_to_uint_error
 use app.typecheck.undefined_type
 use app.typecheck.ambiguous_candidates
 use app.typecheck.instances_unsupported_source
@@ -99,6 +105,7 @@ use app.domains.project_sys_imports
 use app.domains.project_target_attributes
 use app.domains.system_target
 use app.nominal_layout.type_recursive_layout_error
+use app.patterns.type_duplicate_pattern_error
 use app.patterns.type_exhaustive_error
 use app.patterns.type_match_branch_error
 use app.patterns.type_pattern_error
@@ -165,6 +172,7 @@ use app.types.f64_type
 use app.types.primitive
 use app.verify_base.invalid_mir_type
 use app.verify_base.uninitialized_mir_slot
+use app.verify_base.use_after_move_mir_slot
 use app.digest.utf8_bytes
 use std.conv.from_int
 use std.conv.to_int
@@ -202,6 +210,15 @@ fn diagnostic_stage(code int) Str {
     if (code == instances_bound()) { return " resolve the type argument does not declare the spec as a witness" }
     if (code == spec_witness_missing()) { return " verify the argument type does not declare the spec" }
     if (code == mismatch_predicate()) { return " resolve the closure result lane does not match the list method" }
+    if (code == mismatch_predicate_str()) { return " resolve filter expects a predicate taking one Str element and returning bool" }
+    if (code == type_empty_list()) { return " resolve an empty array literal needs an expected List type" }
+    if (code == list_new_empty_error()) { return " resolve List.new() cannot infer an element type" }
+    if (code == place_elem_field_error()) { return " resolve writing a field of an indexed element is not supported" }
+    if (code == legacy_to_uint_error()) { return " resolve use parse_u64 instead of to_uint" }
+    if (code == type_duplicate_pattern_error()) { return " resolve duplicate is pattern" }
+    if (code == type_exhaustive_error()) { return " resolve is match is non-exhaustive" }
+    if (code == module_script_error()) { return " resolve a dependency module cannot contain executable script statements" }
+    if (code == competing_entries_error()) { return " resolve a module with fn main cannot also contain executable script statements" }
     if (code == ambiguous_candidates()) { return " resolve several claimed specs provide this member" }
     if (code == instances_unsupported_source()) { return " resolve explicit instance arguments on a member that declares no parameters" }
     if (code == cte_undefined_macro()) { return " resolve the macro is not one of the known compile-time macros" }
@@ -274,14 +291,20 @@ fn diagnostic_name(code int) Str {
     if (code == type_branch()) { return "type.branch" }
     if (code == type_condition()) { return "type.condition" }
     if (code == type_member()) { return "type.member" }
-    if (code == type_empty_list()) { return "type.empty-list" }
+    if (code == type_empty_list()) { return "source.array-lit-empty" }
+    if (code == list_new_empty_error()) { return "source.list-new-empty" }
+    if (code == place_elem_field_error()) { return "source.place-elem-field" }
+    if (code == legacy_to_uint_error()) { return "source.legacy-to-uint" }
+    if (code == module_script_error()) { return "source.module-script" }
+    if (code == competing_entries_error()) { return "source.module-duplicate-declaration" }
     if (code == foreign_authority_error()) { return "foreign.authority" }
     if (code == foreign_provider_error()) { return "foreign.provider" }
     if (code == foreign_handle_error()) { return "foreign.handle-owner" }
     if (code == foreign_callback_error()) { return "foreign.callback-target" }
     if (code == foreign_layout_error()) { return "foreign.layout" }
     if (code == type_pattern_error()) { return "type.pattern" }
-    if (code == type_exhaustive_error()) { return "type.match-exhaustive" }
+    if (code == type_duplicate_pattern_error()) { return "source.pattern-duplicate" }
+    if (code == type_exhaustive_error()) { return "source.pattern-nonexhaustive" }
     if (code == type_match_branch_error()) { return "type.branch" }
     if (code == type_recursive_layout_error()) { return "type.recursive-layout" }
     if (code == foreign_signature_error()) { return "foreign.signature" }
@@ -300,6 +323,7 @@ fn diagnostic_name(code int) Str {
     if (code == invalid_mir_reference()) { return "mir.reference" }
     if (code == invalid_mir_type()) { return "mir.type" }
     if (code == uninitialized_mir_slot()) { return "mir.uninitialized" }
+    if (code == use_after_move_mir_slot()) { return "mir.use-after-move" }
     if (code == invalid_ct_entry()) { return "ct.entry" }
     if (code == annotation_owner_error()) { return "type.annotation-owner" }
     // PLAN-1142 T-06: the public attribute diagnostics.
@@ -308,7 +332,7 @@ fn diagnostic_name(code int) Str {
     if (code == attribute_duplicate()) { return "source.attribute-duplicate" }
     if (code == instances_bound()) { return "source.instances-bound" }
     if (code == spec_witness_missing()) { return "source.type-mismatch" }
-    if (code == mismatch_predicate()) { return "source.type-mismatch" }
+    if (code == mismatch_predicate() || code == mismatch_predicate_str()) { return "source.type-mismatch" }
     if (code == undefined_type()) { return "source.undefined" }
     if (code == ambiguous_candidates()) { return "ambiguous-candidates" }
     if (code == instances_unsupported_source()) { return "source.instances-unsupported" }
@@ -508,8 +532,10 @@ fn observe(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<Li
         else { stated = diagnostic_stage(status) }
         return "ERROR " + diagnostic_name(status) + " " + location(ast, errors.get( 0), bases) + stated + "\n"
     }
-    if (promote_module_script(pg, ast, links, src, declarations) != 0) { return "ERROR bind.budget
-" }
+    let promoted = promote_module_script(pg, ast, links, src, declarations, errors)
+    if (promoted != 0) {
+        return "ERROR " + diagnostic_name(promoted) + " " + location(ast, errors.get(0), bases) + diagnostic_stage(promoted) + "\n"
+    }
     var initializers = paged_new()
     let ordered = initialize_order(pg, ast, links, src, modules, paged_len(roots), declarations, uses, initializers, errors, fuel, deadline)
     if (ordered != 0) {

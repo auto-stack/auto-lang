@@ -33,15 +33,13 @@ pub fn numeric_type(id int) bool {
 pub fn negatable_type(id int) bool {
     return id == integer_type() || id == i8_type() || id == i64_type() || id == f32_type() || id == f64_type()
 }
-/// PLAN-1142 T-04: lanes the console `print` builtin renders. Both text lanes
-/// and `char` convert directly; `int` and the float lanes ride the declared
-/// text-display instruction. `bool` has no text conversion in this profile,
-/// so it stays a named gap instead of a silent `0`/`1`.
+/// PLAN-1142 T-04: lanes the console `print` builtin renders. Both text lanes,
+/// `char`, `bool` (lowered to `"true"`/`"false"` in MIR), and all numeric
+/// lanes ride the declared text-display/console write expansion.
 pub fn printable_lane(id int) bool {
     if (id == text_view_type() || id == owned_text_type()) { return true }
-    if (id == char_type()) { return true }
-    if (id == f32_type() || id == f64_type()) { return true }
-    return id == integer_type()
+    if (id == char_type() || id == boolean_type()) { return true }
+    return numeric_type(id)
 }
 pub fn option_kind() int { return 20 }
 pub fn result_kind() int { return 21 }

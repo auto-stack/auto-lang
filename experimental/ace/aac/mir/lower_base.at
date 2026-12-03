@@ -701,33 +701,58 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
             if (paged_len(results) - first != 1) { return invalid_mir_reference() }
             let operand = paged_get(results, first)
             let source_lane = lane_of(slots, operand)
+            var active = block
             var text = operand
             if (source_lane == text_view_type()) {
                 text = temp_slot(slots, owner, owned_text_type(), spare, bound)
-                let borrowed = borrow_text(slots, instrs, block, owner, operand, expr)
-                add_instruction(instrs, block, str_to_owned_instruction(), text, borrowed, -1, -1, expr)
-                release_borrow(slots, instrs, block, borrowed, operand, expr)
+                let borrowed = borrow_text(slots, instrs, active, owner, operand, expr)
+                add_instruction(instrs, active, str_to_owned_instruction(), text, borrowed, -1, -1, expr)
+                release_borrow(slots, instrs, active, borrowed, operand, expr)
             } else {
-                if (source_lane != owned_text_type()) {
-                    var rendered = text_display_instruction()
-                    if (source_lane == char_type()) { rendered = str_from_char_instruction() }
+                if (source_lane == boolean_type()) {
+                    // PLAN-1142 T-04 (D-1142-03): render `bool` as `"true"` / `"false"`
+                    // using the two synthetic text constants (-10 / -11) so both AV and
+                    // native PE print exact boolean text without adding a wire opcode.
                     text = temp_slot(slots, owner, owned_text_type(), spare, bound)
-                    add_instruction(instrs, block, rendered, text, operand, -1, -1, expr)
+                    let true_block = add_block(blocks, owner, expr)
+                    let false_block = add_block(blocks, owner, expr)
+                    let join_block = add_block(blocks, owner, expr)
+                    let branched = finish_block(blocks, active, branch_terminator(), operand, true_block, false_block)
+                    if (branched != 0) { return branched }
+                    let tv = temp_slot(slots, owner, text_view_type(), spare, bound)
+                    add_instruction(instrs, true_block, constant_instruction(), tv, -10, -1, 1, expr)
+                    add_instruction(instrs, true_block, str_to_owned_instruction(), text, tv, -1, -1, expr)
+                    let done_t = finish_block(blocks, true_block, jump_terminator(), -1, join_block, -1)
+                    if (done_t != 0) { return done_t }
+                    let fv = temp_slot(slots, owner, text_view_type(), spare, bound)
+                    add_instruction(instrs, false_block, constant_instruction(), fv, -11, -1, 1, expr)
+                    add_instruction(instrs, false_block, str_to_owned_instruction(), text, fv, -1, -1, expr)
+                    let done_f = finish_block(blocks, false_block, jump_terminator(), -1, join_block, -1)
+                    if (done_f != 0) { return done_f }
+                    paged_set(current, 0, join_block)
+                    active = join_block
+                } else {
+                    if (source_lane != owned_text_type()) {
+                        var rendered = text_display_instruction()
+                        if (source_lane == char_type()) { rendered = str_from_char_instruction() }
+                        text = temp_slot(slots, owner, owned_text_type(), spare, bound)
+                        add_instruction(instrs, active, rendered, text, operand, -1, -1, expr)
+                    }
                 }
             }
             let codepoint = temp_slot(slots, owner, integer_type(), spare, bound)
             let ten = add_small_constant(constants, integer_type(), 10)
-            add_instruction(instrs, block, constant_instruction(), codepoint, ten, -1, 0, expr)
+            add_instruction(instrs, active, constant_instruction(), codepoint, ten, -1, 0, expr)
             let newline_char = temp_slot(slots, owner, char_type(), spare, bound)
-            add_instruction(instrs, block, char_from_codepoint_instruction(), newline_char, codepoint, -1, -1, expr)
+            add_instruction(instrs, active, char_from_codepoint_instruction(), newline_char, codepoint, -1, -1, expr)
             let newline = temp_slot(slots, owner, owned_text_type(), spare, bound)
-            add_instruction(instrs, block, str_from_char_instruction(), newline, newline_char, -1, -1, expr)
+            add_instruction(instrs, active, str_from_char_instruction(), newline, newline_char, -1, -1, expr)
             let line = temp_slot(slots, owner, owned_text_type(), spare, bound)
-            let line_text = borrow_text(slots, instrs, block, owner, text, expr)
-            let line_newline = borrow_text(slots, instrs, block, owner, newline, expr)
-            add_instruction(instrs, block, str_concat_instruction(), line, line_text, line_newline, -1, expr)
-            release_borrow(slots, instrs, block, line_newline, newline, expr)
-            release_borrow(slots, instrs, block, line_text, text, expr)
+            let line_text = borrow_text(slots, instrs, active, owner, text, expr)
+            let line_newline = borrow_text(slots, instrs, active, owner, newline, expr)
+            add_instruction(instrs, active, str_concat_instruction(), line, line_text, line_newline, -1, expr)
+            release_borrow(slots, instrs, active, line_newline, newline, expr)
+            release_borrow(slots, instrs, active, line_text, text, expr)
             // The two console writes are the declared platform operations; a
             // missing declaration is a compiler fault, not a language verdict.
             var stream_operation = platform_name_index("io_stdout")
@@ -735,14 +760,14 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
             let write_operation = platform_name_index("io_write_some")
             if (stream_operation < 0 || write_operation < 0) { return invalid_mir_reference() }
             let handle = temp_slot(slots, owner, integer_type(), spare, bound)
-            add_instruction(instrs, block, platform_call_instruction(), handle, stream_operation, paged_len(operands), 0, expr)
-            let written_text = borrow_text(slots, instrs, block, owner, line, expr)
+            add_instruction(instrs, active, platform_call_instruction(), handle, stream_operation, paged_len(operands), 0, expr)
+            let written_text = borrow_text(slots, instrs, active, owner, line, expr)
             let begin = paged_len(operands)
             paged_push(operands, handle)
             paged_push(operands, written_text)
             let written = temp_slot(slots, owner, integer_type(), spare, bound)
-            add_instruction(instrs, block, platform_call_instruction(), written, write_operation, begin, 2, expr)
-            release_borrow(slots, instrs, block, written_text, line, expr)
+            add_instruction(instrs, active, platform_call_instruction(), written, write_operation, begin, 2, expr)
+            release_borrow(slots, instrs, active, written_text, line, expr)
             for (paged_len(results) > first) { paged_pop(results) }
             paged_push(results, written)
             continue

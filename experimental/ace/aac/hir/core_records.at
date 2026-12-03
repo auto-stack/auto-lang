@@ -328,6 +328,7 @@ pub fn source_record_shapes(pg List<int>, ast List<List<int>>, links List<List<i
                         let param_kind = kind(pg, ast, child)
                         var one = child
                         if (param_kind == "lambda-param-tail") { one = child_with_kind(pg, ast, links, child, "lambda-param") }
+                        if (param_kind == "auto-lambda-param-tail") { one = child_with_kind(pg, ast, links, child, "auto-lambda-param") }
                         if (one >= 0) {
                             let ann = child_with_role(pg, ast, links, one, "ty")
                             var param_lane = 0

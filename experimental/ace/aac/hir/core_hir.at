@@ -829,7 +829,40 @@ fn lower_format(pg List<int>, ast List<List<int>>, links List<List<int>>, expres
 // expression at the call row. The printed lane rides the data field so the MIR
 // expansion knows which text conversion to emit; the result lane is unit (the
 // statement discards it).
-fn lower_console_print(pg List<int>, ast List<List<int>>, links List<List<int>>, expressions List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, row int, owner int, op int, fuel List<int>, deadline i64) int {
+// PLAN-1142 T-04 (D-1142-03): synthetic text constants for `print(bool)`.
+fn has_text_row(texts List<List<int>>, row int) bool {
+    var at = 0
+    for (at < paged_len(texts)) {
+        if (paged_get(texts, at) == row) { return true }
+        at = at + 2 + paged_get(texts, at + 1)
+    }
+    return false
+}
+
+fn ensure_bool_texts(texts List<List<int>>) int {
+    if (!has_text_row(texts, -10)) {
+        // "true"
+        paged_push(texts, -10)
+        paged_push(texts, 4)
+        paged_push(texts, 116)
+        paged_push(texts, 114)
+        paged_push(texts, 117)
+        paged_push(texts, 101)
+    }
+    if (!has_text_row(texts, -11)) {
+        // "false"
+        paged_push(texts, -11)
+        paged_push(texts, 5)
+        paged_push(texts, 102)
+        paged_push(texts, 97)
+        paged_push(texts, 108)
+        paged_push(texts, 115)
+        paged_push(texts, 101)
+    }
+    return 0
+}
+
+fn lower_console_print(pg List<int>, ast List<List<int>>, links List<List<int>>, expressions List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, texts List<List<int>>, row int, owner int, op int, fuel List<int>, deadline i64) int {
     let arguments = call_args(pg, ast, links, row)
     if (arguments < 0) { return hir_reference_error() }
     let first = child_with_kind(pg, ast, links, arguments, "arg")
@@ -843,6 +876,7 @@ fn lower_console_print(pg List<int>, ast List<List<int>>, links List<List<int>>,
     if (position < 0) { return hir_reference_error() }
     let lane = paged_get(exprs, position + 3)
     if (!printable_lane(lane)) { return hir_type_error() }
+    if (lane == boolean_type()) { ensure_bool_texts(texts) }
     // The operand expression id rides the data field (the unary-builtin
     // shape the verifier and the MIR expansion both read).
     add_expression(exprs, expr_pos, expressions, row, owner, op, unit_type(), value)
@@ -1533,7 +1567,7 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                     if (console_kind > 0) {
                         var console_op = console_print_op()
                         if (console_kind == 2) { console_op = console_eprint_op() }
-                        let status = lower_console_print(pg, ast, links, expressions, exprs, expr_pos, args, row, owner, console_op, fuel, deadline)
+                        let status = lower_console_print(pg, ast, links, expressions, exprs, expr_pos, args, texts, row, owner, console_op, fuel, deadline)
                         if (status != 0) { return failed(errors, row, status) }
                         row = row - 1
                         continue
@@ -4035,6 +4069,7 @@ fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
                     let param_kind = kind(pg, ast, child)
                     var one = child
                     if (param_kind == "lambda-param-tail") { one = child_with_kind(pg, ast, links, child, "lambda-param") }
+                    if (param_kind == "auto-lambda-param-tail") { one = child_with_kind(pg, ast, links, child, "auto-lambda-param") }
                     if (one >= 0) {
                         let ty = paged_get(facts, one)
                         if (!core_value_type(records, ty)) { return failed(errors, one, hir_unsupported()) }

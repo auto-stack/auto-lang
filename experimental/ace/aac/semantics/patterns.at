@@ -13,6 +13,7 @@ use app.semantic_tree.first_child
 use app.semantic_tree.end_of
 use app.semantic_tree.kind
 use app.semantic_tree.next_sibling
+use app.semantic_tree.parent
 use app.semantic_tree.role
 use app.semantic_tree.row_count
 use app.semantic_tree.spelling
@@ -33,6 +34,9 @@ use app.types.type_second
 pub fn type_pattern_error() int { return -48 }
 pub fn type_exhaustive_error() int { return -49 }
 pub fn type_match_branch_error() int { return -51 }
+// PLAN-1142 T-04: duplicate literal/variant pattern in an `is` match
+// (oracle: resolve `source.pattern-duplicate`).
+pub fn type_duplicate_pattern_error() int { return -101 }
 
 fn fail(errors List<int>, row int, code int) int {
     errors.push(row)
@@ -165,7 +169,7 @@ fn match_pattern(pg List<int>, ast List<List<int>>, links List<List<int>>, src L
             var index = 0
             for (index < paged_len(covered)) {
                 if (!take_step(fuel, deadline)) { return fail(errors, literal, bind_budget()) }
-                if (paged_get(covered, index) == paged_get(decoded, 0)) { return fail(errors, literal, type_pattern_error()) }
+                if (paged_get(covered, index) == paged_get(decoded, 0)) { return fail(errors, literal, type_duplicate_pattern_error()) }
                 index = index + 1
             }
             if (guard < 0) { paged_push(covered, paged_get(decoded, 0)) }
@@ -219,7 +223,7 @@ fn match_pattern(pg List<int>, ast List<List<int>>, links List<List<int>>, src L
         if (condition < 0 || paged_get(facts, condition) != boolean_type()) { return fail(errors, guard, type_pattern_error()) }
     }
     if (slot >= 0) {
-        if (paged_get(covered, slot) != 0) { return fail(errors, pattern, type_pattern_error()) }
+        if (paged_get(covered, slot) != 0) { return fail(errors, pattern, type_duplicate_pattern_error()) }
         if (guard < 0) { paged_set(covered, slot, 1) }
     }
     return 0
@@ -337,7 +341,15 @@ pub fn match_source_patterns(pg List<int>, ast List<List<int>>, links List<List<
                     paged_set(facts, row, arm_type)
                     changed = 1
                 }
-                if (expression && final_pass && paged_get(state, 0) == 0) {
+                var script_tail_match = false
+                if (!expression && (form == "is-stmt" || form == "agg-is-stmt")) {
+                    let up = parent(ast, row)
+                    if (up >= 0 && kind(pg, ast, up) == "stmt" && next_sibling(links, up) < 0) {
+                        let up2 = parent(ast, up)
+                        if (up2 >= 0 && kind(pg, ast, up2) == "script-item") { script_tail_match = true }
+                    }
+                }
+                if ((expression || script_tail_match) && final_pass && paged_get(state, 0) == 0) {
                     if (lane == integer_type()) { return fail(errors, row, type_exhaustive_error()) }
                     index = 0
                     for (index < paged_len(covered)) {

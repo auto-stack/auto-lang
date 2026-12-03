@@ -344,7 +344,7 @@ fn distinguishes_fallthrough_statements_from_match_expressions() {
     let stop = start + "is 1 { 1 -> 40 }".len();
     assert_eq!(
         type_report(invalid),
-        format!("ERROR type.match-exhaustive 0 {start}..{stop}\n")
+        format!("ERROR source.pattern-nonexhaustive 0 {start}..{stop} resolve is match is non-exhaustive\n")
     );
     let incompatible = nested.replace("Err(\"bad\")", "Err(9)");
     let start = incompatible.find("Err(9)").unwrap();
@@ -385,7 +385,7 @@ fn checks_scalar_pattern_value_and_optional_payload_scope() {
     let site = duplicate.find("0 -> { return 1 }").unwrap();
     assert_eq!(
         type_report(&duplicate),
-        format!("ERROR type.pattern 0 {site}..{}\n", site + 1)
+        format!("ERROR source.pattern-duplicate 0 {site}..{} resolve duplicate is pattern\n", site + 1)
     );
     let optional = "fn unwrap_or_zero(value ?int) int {\n is value { Some(number) -> { return number }\n None -> { return 0 } }\n}";
     let accepted = type_report(optional);
