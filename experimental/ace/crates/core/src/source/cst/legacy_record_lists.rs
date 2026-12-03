@@ -238,7 +238,8 @@ impl HandlerLists {
                 }
                 ComponentStmt::While { body, .. } => self.collect(body, state, &scope),
                 ComponentStmt::AssignLocal { .. } | ComponentStmt::Send { .. }
-                | ComponentStmt::Focus { .. } | ComponentStmt::Navigate { .. } | ComponentStmt::Return { .. } => {}
+                | ComponentStmt::Focus { .. } | ComponentStmt::Navigate { .. } | ComponentStmt::Return { .. }
+                | ComponentStmt::Break { .. } | ComponentStmt::Continue { .. } => {}
                 ComponentStmt::Try { body, catch, .. } => {
                     self.collect(body, state, &scope);
                     self.collect(catch, state, &scope);

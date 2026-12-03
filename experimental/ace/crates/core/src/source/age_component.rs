@@ -117,6 +117,12 @@ pub enum ComponentStmt {
     Return {
         span: Span,
     },
+    Break {
+        span: Span,
+    },
+    Continue {
+        span: Span,
+    },
     /// Request focus in this widget when the host publishes the frame.
     Focus {
         target: Expr,
@@ -344,7 +350,9 @@ fn specialize_legacy_vm_handlers(
             | ComponentStmt::Effect { span, .. }
             | ComponentStmt::Call { span, .. }
             | ComponentStmt::Try { span, .. }
-            | ComponentStmt::Return { span } => *span,
+            | ComponentStmt::Return { span }
+            | ComponentStmt::Break { span }
+            | ComponentStmt::Continue { span } => *span,
         }
     }
 
@@ -1338,7 +1346,22 @@ fn rewrite_store_stmts(
     for st in stmts {
         match st {
             ComponentStmt::Assign(a) => {
-                if let Some(prefixed) = map.unqualified(&a.field) {
+                if (a.field == "store" || map.is_store_name(&a.field)) && !a.path.is_empty() {
+                    let target = &a.path[0];
+                    let Some(prefixed) = map.owned(&target.name) else {
+                        return Err(vec![text_diag(
+                            "source.age.component-unsupported",
+                            format!(
+                                "`{}.{}` is not a field of a Store bound by this unit",
+                                a.field, target.name
+                            ),
+                            a.span,
+                        )]);
+                    };
+                    a.field = prefixed.to_owned();
+                    a.path.remove(0);
+                    a.bare = false;
+                } else if let Some(prefixed) = map.unqualified(&a.field) {
                     a.field = prefixed.to_owned();
                 }
                 rewrite_store_expr(&mut a.rhs, map)?;
@@ -1381,7 +1404,9 @@ fn rewrite_store_stmts(
             ComponentStmt::Navigate {
                 destination: None, ..
             }
-            | ComponentStmt::Return { .. } => {}
+            | ComponentStmt::Return { .. }
+            | ComponentStmt::Break { .. }
+            | ComponentStmt::Continue { .. } => {}
         }
     }
     Ok(())
@@ -1617,7 +1642,9 @@ fn subst_params_stmts(stmts: &mut [ComponentStmt], subs: &[(String, Expr)]) {
             ComponentStmt::Navigate {
                 destination: None, ..
             }
-            | ComponentStmt::Return { .. } => {}
+            | ComponentStmt::Return { .. }
+            | ComponentStmt::Break { .. }
+            | ComponentStmt::Continue { .. } => {}
         }
     }
 }
@@ -1627,6 +1654,8 @@ fn subst_params_stmts(stmts: &mut [ComponentStmt], subs: &[(String, Expr)]) {
 fn rewrite_store_view_items(
     items: &mut [ComponentViewItem],
     map: &StoreFieldMap<'_>,
+    widget_own_msgs: &[String],
+    store_msgs: &[(String, String)],
 ) -> Result<(), Vec<Diagnostic>> {
     for item in items {
         match item {
@@ -1635,61 +1664,101 @@ fn rewrite_store_view_items(
                 if let Some(label) = &mut e.label {
                     rewrite_store_expr(label, map)?;
                 }
-                rewrite_store_view_items(&mut e.items, map)?;
+                rewrite_store_view_items(&mut e.items, map, widget_own_msgs, store_msgs)?;
             }
-            ComponentViewItem::Entry(en) => match &mut en.value {
-                ComponentEntryValue::Expr(x) => rewrite_store_expr(x, map)?,
-                ComponentEntryValue::Lambda { stmts, .. } => {
-                    rewrite_store_stmts(stmts, map)?;
-                }
-                // PLAN-116（U05 030 `playlist.at`）：**条件样式值**的分支与条件
-                // 同样要重写 `.store.*`；此前 Entry 只处理 Expr/Lambda，条件样式的
-                // `.store.current_id` 留在原样，最终落到隐藏函数的
-                // "no local named `self`"。
-                ComponentEntryValue::If {
-                    cond,
-                    then_value,
-                    else_chain,
-                    else_value,
-                } => {
-                    rewrite_store_expr(cond, map)?;
-                    rewrite_store_expr(then_value, map)?;
-                    for (chain_cond, chain_value) in else_chain.iter_mut() {
-                        rewrite_store_expr(chain_cond, map)?;
-                        rewrite_store_expr(chain_value, map)?;
-                    }
-                    rewrite_store_expr(else_value, map)?;
-                }
-                // 类名列表里的条件样式同理（`[ "a", if c { "b" } else { "c" } ]`）。
-                ComponentEntryValue::ClassList(parts) => {
-                    for part in parts.iter_mut() {
-                        match part {
-                            ComponentClassPart::Value(value) => rewrite_store_expr(value, map)?,
-                            ComponentClassPart::If {
-                                cond,
-                                then_value,
-                                else_value,
-                            } => {
-                                rewrite_store_expr(cond, map)?;
-                                rewrite_store_expr(then_value, map)?;
-                                rewrite_store_expr(else_value, map)?;
+            ComponentViewItem::Entry(en) => {
+                if en.is_event {
+                    let event_name = match &mut en.value {
+                        ComponentEntryValue::Expr(Expr {
+                            kind: ExprKind::Field { base, name },
+                            ..
+                        }) if matches!(&base.kind, ExprKind::Var(v) if v.name == "self") => {
+                            Some(name)
+                        }
+                        ComponentEntryValue::Expr(Expr {
+                            kind: ExprKind::MethodCall { recv, name, .. },
+                            ..
+                        }) if matches!(&recv.kind, ExprKind::Var(v) if v.name == "self") => {
+                            Some(name)
+                        }
+                        _ => None,
+                    };
+                    if let Some(name) = event_name {
+                        if !widget_own_msgs.iter().any(|m| m == &name.name) {
+                            let mut matches = store_msgs
+                                .iter()
+                                .filter(|(orig, _)| orig == &name.name)
+                                .map(|(_, prefixed)| prefixed.as_str());
+                            if let Some(prefixed) = matches.next() {
+                                if matches.next().is_some() {
+                                    return Err(vec![text_diag(
+                                        "source.age.component-unsupported",
+                                        format!(
+                                            "view event `.{}` is ambiguous across multiple bound Stores",
+                                            name.name
+                                        ),
+                                        en.span,
+                                    )]);
+                                }
+                                name.name = prefixed.to_owned();
                             }
                         }
                     }
                 }
-                ComponentEntryValue::ChildEvent(_) => {}
-            },
+                match &mut en.value {
+                    ComponentEntryValue::Expr(x) => rewrite_store_expr(x, map)?,
+                    ComponentEntryValue::Lambda { stmts, .. } => {
+                        rewrite_store_stmts(stmts, map)?;
+                    }
+                    // PLAN-116（U05 030 `playlist.at`）：**条件样式值**的分支与条件
+                    // 同样要重写 `.store.*`；此前 Entry 只处理 Expr/Lambda，条件样式的
+                    // `.store.current_id` 留在原样，最终落到隐藏函数的
+                    // "no local named `self`"。
+                    ComponentEntryValue::If {
+                        cond,
+                        then_value,
+                        else_chain,
+                        else_value,
+                    } => {
+                        rewrite_store_expr(cond, map)?;
+                        rewrite_store_expr(then_value, map)?;
+                        for (chain_cond, chain_value) in else_chain.iter_mut() {
+                            rewrite_store_expr(chain_cond, map)?;
+                            rewrite_store_expr(chain_value, map)?;
+                        }
+                        rewrite_store_expr(else_value, map)?;
+                    }
+                    // 类名列表里的条件样式同理（`[ "a", if c { "b" } else { "c" } ]`）。
+                    ComponentEntryValue::ClassList(parts) => {
+                        for part in parts.iter_mut() {
+                            match part {
+                                ComponentClassPart::Value(value) => rewrite_store_expr(value, map)?,
+                                ComponentClassPart::If {
+                                    cond,
+                                    then_value,
+                                    else_value,
+                                } => {
+                                    rewrite_store_expr(cond, map)?;
+                                    rewrite_store_expr(then_value, map)?;
+                                    rewrite_store_expr(else_value, map)?;
+                                }
+                            }
+                        }
+                    }
+                    ComponentEntryValue::ChildEvent(_) => {}
+                }
+            }
             ComponentViewItem::Cond(c) => {
                 rewrite_store_expr(&mut c.cond, map)?;
-                rewrite_store_view_items(&mut c.then_items, map)?;
-                rewrite_store_view_items(&mut c.else_items, map)?;
+                rewrite_store_view_items(&mut c.then_items, map, widget_own_msgs, store_msgs)?;
+                rewrite_store_view_items(&mut c.else_items, map, widget_own_msgs, store_msgs)?;
             }
             ComponentViewItem::For(f) => {
                 rewrite_store_expr(&mut f.iter, map)?;
                 if let Some(key) = &mut f.key {
                     rewrite_store_expr(key, map)?;
                 }
-                rewrite_store_view_items(&mut f.items, map)?;
+                rewrite_store_view_items(&mut f.items, map, widget_own_msgs, store_msgs)?;
             }
         }
     }
@@ -1838,7 +1907,9 @@ fn inline_computed_stmts(
             ComponentStmt::Navigate {
                 destination: None, ..
             }
-            | ComponentStmt::Return { .. } => {}
+            | ComponentStmt::Return { .. }
+            | ComponentStmt::Break { .. }
+            | ComponentStmt::Continue { .. } => {}
         }
     }
     Ok(())
@@ -2077,6 +2148,8 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
         }
         maps.push(map);
     }
+    let widget_own_msgs: Vec<String> = node.messages.iter().map(|m| m.name.clone()).collect();
+    let mut store_msgs: Vec<(String, String)> = Vec::new();
     let mut store_bodies: Vec<(String, Vec<ComponentStmt>, Vec<(String, Span)>)> = Vec::new();
     let mut owners: Vec<(String, String)> = Vec::new();
     for (index, store) in node.stores.iter().enumerate() {
@@ -2131,6 +2204,7 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
         for m in &messages {
             let mut nm = m.clone();
             nm.name = store_msg_prefixed(&key_of(&store_name, &m.name));
+            store_msgs.push((m.name.clone(), nm.name.clone()));
             node.messages.push(nm);
         }
         // store handler：改名 + 重写体内引用；同时保留一份**原始消息名**的体，
@@ -2444,9 +2518,9 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
     for t in &mut node.view.texts {
         rewrite_store_expr(&mut t.expr, &widget_fields)?;
     }
-    rewrite_store_view_items(&mut node.view.tree, &widget_fields)?;
+    rewrite_store_view_items(&mut node.view.tree, &widget_fields, &widget_own_msgs, &store_msgs)?;
     for (_, items) in &mut node.view.named_trees {
-        rewrite_store_view_items(items, &widget_fields)?;
+        rewrite_store_view_items(items, &widget_fields, &widget_own_msgs, &store_msgs)?;
     }
     // PLAN-110: computed/watch member values share the same `.store.*` rewrite.
     for member in &mut node.members {
@@ -2496,7 +2570,9 @@ fn needs_collections_face(node: &ComponentNode) -> bool {
             ComponentStmt::Navigate {
                 destination: None, ..
             }
-            | ComponentStmt::Return { .. } => false,
+            | ComponentStmt::Return { .. }
+            | ComponentStmt::Break { .. }
+            | ComponentStmt::Continue { .. } => false,
         }
     }
     node.handlers.iter().any(|h| h.stmts.iter().any(stmt_needs))
@@ -2726,7 +2802,9 @@ pub(crate) fn stmt_refs_store(stmts: &[ComponentStmt]) -> Option<Span> {
             ComponentStmt::Navigate {
                 destination: None, ..
             }
-            | ComponentStmt::Return { .. } => {}
+            | ComponentStmt::Return { .. }
+            | ComponentStmt::Break { .. }
+            | ComponentStmt::Continue { .. } => {}
         }
     }
     None
@@ -4270,7 +4348,9 @@ pub(crate) fn check_handler_bindings(node: &ComponentNode) -> Result<(), Vec<Dia
                     | ComponentStmt::Send { .. }
                     | ComponentStmt::Focus { .. }
                     | ComponentStmt::Navigate { .. }
-                    | ComponentStmt::Return { .. } => {}
+                    | ComponentStmt::Return { .. }
+                    | ComponentStmt::Break { .. }
+                    | ComponentStmt::Continue { .. } => {}
                 }
             }
         }
@@ -4297,7 +4377,9 @@ pub(crate) fn check_handler_bindings(node: &ComponentNode) -> Result<(), Vec<Dia
                     | ComponentStmt::Send { .. }
                     | ComponentStmt::Focus { .. }
                     | ComponentStmt::Navigate { .. }
-                    | ComponentStmt::Return { .. } => {}
+                    | ComponentStmt::Return { .. }
+                    | ComponentStmt::Break { .. }
+                    | ComponentStmt::Continue { .. } => {}
                     ComponentStmt::For { body, .. } | ComponentStmt::While { body, .. } => {
                         collect_local_names(body, out)
                     }
@@ -4456,7 +4538,9 @@ fn walk_stmt_exprs(
             ComponentStmt::Navigate {
                 destination: None, ..
             }
-            | ComponentStmt::Return { .. } => {}
+            | ComponentStmt::Return { .. }
+            | ComponentStmt::Break { .. }
+            | ComponentStmt::Continue { .. } => {}
         }
     }
     Ok(())
@@ -5150,7 +5234,9 @@ pub(crate) fn lambda_value_fn(
                 | ComponentStmt::Send { .. }
                 | ComponentStmt::Focus { .. }
                 | ComponentStmt::Navigate { .. }
-                | ComponentStmt::Return { .. } => return None,
+                | ComponentStmt::Return { .. }
+                | ComponentStmt::Break { .. }
+                | ComponentStmt::Continue { .. } => return None,
                 // View inline lambdas have no try/catch in the view-stmt grammar;
                 // treat as not-wired (fail-closed, same as the other lambda gaps).
                 ComponentStmt::Try { span, .. } => {
@@ -5195,6 +5281,8 @@ pub(crate) fn lambda_value_fn(
             | ComponentStmt::Focus { span, .. }
             | ComponentStmt::Navigate { span, .. }
             | ComponentStmt::Return { span }
+            | ComponentStmt::Break { span }
+            | ComponentStmt::Continue { span }
             | ComponentStmt::Try { span, .. } => *span,
         })
         .unwrap_or(first_field.span);
@@ -5927,6 +6015,12 @@ fn hook_stmts_lower(
                     },
                     span: *span,
                 });
+            }
+            ComponentStmt::Break { span } => {
+                out.push(Stmt::Break { span: *span });
+            }
+            ComponentStmt::Continue { span } => {
+                out.push(Stmt::Continue { span: *span });
             }
             ComponentStmt::Send {
                 message,
@@ -7758,7 +7852,9 @@ fn event_stmt_collections(st: &ComponentStmt, vd: &[ComponentViewDataField]) -> 
         ComponentStmt::Navigate {
             destination: None, ..
         }
-        | ComponentStmt::Return { .. } => false,
+        | ComponentStmt::Return { .. }
+        | ComponentStmt::Break { .. }
+        | ComponentStmt::Continue { .. } => false,
     }
 }
 
@@ -7860,7 +7956,9 @@ pub(super) fn handler_reads_view_data(
                 ComponentStmt::Navigate {
                     destination: None, ..
                 }
-                | ComponentStmt::Return { .. } => {}
+                | ComponentStmt::Return { .. }
+                | ComponentStmt::Break { .. }
+                | ComponentStmt::Continue { .. } => {}
             }
         }
     }
@@ -7983,10 +8081,11 @@ fn rewrite_view_data_reads_in(
             }
             ExprKind::Unary { operand, .. } => rewrite_expr(operand, vd, pending_surfaces),
             ExprKind::Index { base, index } => {
-                // 包面：`.xs[i]` 是待定面，基座保持原样（下标表达式照改）。
-                if !pending_surfaces {
-                    rewrite_expr(base, vd, pending_surfaces);
-                }
+                // PLAN-1206（A23 `031-paint`: `if .palette[k] == .cur`）：包面
+                // handler 对只读 `view_data` 列表的下标读同样改写到物化局部；
+                // `for r in .rows` 迭代仍保持待定面拒绝。
+                let _ = pending_surfaces;
+                rewrite_expr(base, vd, pending_surfaces);
                 rewrite_expr(index, vd, pending_surfaces);
             }
             ExprKind::Field { base, name } => {
@@ -8073,7 +8172,9 @@ fn rewrite_view_data_reads_in(
                 ComponentStmt::Navigate {
                     destination: None, ..
                 }
-                | ComponentStmt::Return { .. } => {}
+                | ComponentStmt::Return { .. }
+                | ComponentStmt::Break { .. }
+                | ComponentStmt::Continue { .. } => {}
             }
         }
     }
