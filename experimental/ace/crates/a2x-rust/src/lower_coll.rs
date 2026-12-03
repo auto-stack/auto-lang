@@ -3774,6 +3774,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     f
                 } else if self.lang_channel {
                     match oty {
+                        Ty::Bool => "a2x_str_display_bool".to_string(),
                         Ty::U64 => "a2x_str_display_u64".to_string(),
                         Ty::I64 => "a2x_str_display_i64".to_string(),
                         Ty::U32 => "a2x_str_display_u32".to_string(),

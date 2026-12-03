@@ -336,7 +336,7 @@ fn main() int {
         .into(),
     )]);
     let helper = generated
-        .find("pub fn a2x_rt_clone_")
+        .find("fn a2x_coll_clone_")
         .expect("a clone helper is emitted");
     let helper = &generated[helper..generated.len().min(helper + 600)];
     assert!(

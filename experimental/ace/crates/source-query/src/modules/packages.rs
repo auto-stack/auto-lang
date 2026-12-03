@@ -234,6 +234,10 @@ pub fn compile_package_product_auto_prepared_with_context(
     }
     .map_err(|e| vec![e])?;
     let profile = SourceProfile::Auto;
+    ace_core::source::adapter::graft_package_stdlib_text(&mut bound)
+        .map_err(|d| vec![bound.locate(d)])?;
+    ace_core::source::adapter::graft_package_integer_parse(&mut bound)
+        .map_err(|d| vec![bound.locate(d)])?;
     ace_core::source::adapter::graft_package_u64_parse(&mut bound)
         .map_err(|d| vec![bound.locate(d)])?;
     ace_core::source::adapter::graft_package_migration_types(&mut bound)
