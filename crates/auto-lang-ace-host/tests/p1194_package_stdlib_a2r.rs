@@ -361,3 +361,99 @@ fn main() int {
     assert_eq!(err_key.0, "ace.rust/compile", "{err_key:?}");
     assert!(err_key.1.contains("source.map-key-type"), "{err_key:?}");
 }
+
+#[test]
+fn p1194_v03_json_and_fs_compat_cold_builds_and_runs() {
+    let probe_dir = std::env::temp_dir().join(format!("p1194-v03-probe-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&probe_dir);
+    std::fs::create_dir_all(&probe_dir).expect("mkdir probe_dir");
+    std::fs::write(probe_dir.join("note.txt"), b"hello utf8 text\n").expect("write note.txt");
+    std::fs::write(probe_dir.join("bin.dat"), b"ELF\x00\x01\x02").expect("write bin.dat");
+
+    let modules = vec![(
+        "main".into(),
+        r#"use std.json
+use std.fs.mkdir_all
+use std.fs.list_dir
+use std.fs.is_binary
+use std.fs.fs_walk
+use std.fs.fs_walk_count
+use std.fs.fs_dir_open
+use std.env.get as env_get
+
+fn main() int {
+    let root = env_get("P1194_V03_DIR")
+    let nested = root.clone() + "/sub/deep"
+    let mk = mkdir_all(nested.clone())
+    let names = list_dir(root.clone())
+    let walk = fs_walk(root.clone(), 4, 32)
+    let wcnt = fs_walk_count(walk)
+    let bad_dir = fs_dir_open(root.clone() + "/no_such_dir")
+    let bad_ok = if bad_dir.ok { 1 } else { 0 }
+    let txt_bin = if is_binary(root.clone() + "/note.txt") { 1 } else { 0 }
+    let dat_bin = if is_binary(root + "/bin.dat") { 1 } else { 0 }
+
+    let raw = "{\"model\":\"auto-1\",\"tokens\":5000000000,\"extra\":null}"
+    let parsed = json.parse(raw)
+    var j_out = ""
+    is parsed {
+        Some(v) -> {
+            let model = v.get_str("model")
+            let tok = v.get_i64("tokens")
+            let ser = v.to_string()
+            var is_n = 0
+            let ex = v.get("extra")
+            is ex {
+                Some(ev) -> {
+                    if ev.is_null() { is_n = 1 }
+                }
+                None -> {}
+            }
+            var miss_n = 0
+            let ms = v.get("missing")
+            is ms {
+                Some(_) -> {}
+                None -> { miss_n = 1 }
+            }
+            j_out = `${model}|${tok}|${is_n}|${miss_n}|${ser.len()}`
+        }
+        None -> { j_out = "parse-err" }
+    }
+    let bad_j = json.parse("{\"broken\":")
+    var bad_j_none = 0
+    is bad_j {
+        Some(_) -> {}
+        None -> { bad_j_none = 1 }
+    }
+
+    print(`${mk}|${names.len()}|${wcnt}|${bad_ok}|${txt_bin}|${dat_bin}|${j_out}|${bad_j_none}`)
+    return 0
+}
+"#
+        .into(),
+    )];
+
+    let fileset = transpile_package_rust(&modules, "main").expect("V-03 transpiles");
+    let (dir, exe) = write_and_build_exe("v03-json-fs", &fileset);
+    let run = Command::new(&exe)
+        .env("P1194_V03_DIR", &probe_dir)
+        .output()
+        .expect("run v03 exe");
+    assert!(
+        run.status.success(),
+        "v03 exe failed: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&run.stdout);
+    // mk=0, names=3 (note.txt, bin.dat, sub), wcnt>=4 (note.txt, bin.dat, sub, sub/deep),
+    // bad_ok=0, txt_bin=0, dat_bin=1, model=auto-1, tok=5000000000, is_n=1, miss_n=1, bad_j_none=1
+    assert!(
+        stdout.contains("0|3|4|0|0|1|auto-1|5000000000|1|1|")
+            && stdout.contains("|1\n"),
+        "unexpected v03 stdout: {stdout:?}"
+    );
+    assert!(probe_dir.join("sub/deep").is_dir());
+
+    let _ = std::fs::remove_dir_all(&probe_dir);
+    let _ = std::fs::remove_dir_all(&dir);
+}
