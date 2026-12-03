@@ -154,6 +154,16 @@ stage: merge · PLAN-1197 r1 · outcome: pass · completion_kind: delivered。
   - `auto-edit` `418b8a4354e194832943b827f6305c6f24cf0c8d` · `docs/specs/modules/editor-store.md` SHA-256 `319734f034f5f31cb41e0bd8fcf611724cab80e0dd862109c93873a0b759c7cd`。
 - 归档路径：`docs/plans/archive/1197-ape-desktop-language-packs.md`。批量回归按 PLAN-898 检查：1197 非整十且五计划里程碑未全完成，不触发 `cargo t all`。
 
+### Merge 清理
+
+stage: merge · outcome: pass · checkpoint: cleaned · 2026-12-03T13:36:30+08:00。
+
+- `D:/autostack/.wt/lang-1197/` 内 6 个工作树均通过 `wt-guard.ps1` 并移除，`plan-1197-dev` 三仓分支及空组目录已删除。
+- `D:/autostack/plan-artifacts/plan-1197/` 经核对 47 个文件 / 105,000,839 字节后整目录删除（`artifacts_exists=False`），无具名未解决问题持有；`.retention/policy.json` 已刷新。
+- 归档提交 `1b1f60758d`（清理前归档 SHA-256 `0626836b49e13e5117a6377aac90b67e97cc64ced13e5311581be5bf9a39a938`）。
+
+stage: goal | plan_id: PLAN-1197 | plan_revision: r1 | round: 1 | from: work | to: done | status: archived | outcome: pass | worktree: removed | commit: auto-lang@8293e0734a, auto-ui@869f038c, auto-edit@418b8a4 | next: done
+
 ## 10. 待澄清事项
 
 T-01 核供⑭是否现已触发，以及在这一批可验证哪种真实产品入口。首批用内置 parser 作准入边界。原生 DLL 的发行和安全另立合同。
