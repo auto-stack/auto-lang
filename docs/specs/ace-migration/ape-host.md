@@ -58,3 +58,9 @@ PLAN-1183 交付 `editor.syntax/v1` 的 Windows 原生 AutoEdit 路径。运行�
 - **声明生命周期与权限门控**：`ape.plugin/v2` 新增可选 `lifecycle: "stateless" | "resident"`（默认 `"stateless"`），声明 `"resident"` 须同时声明 `code.abc` 权限（缺权返回 `ape.permission`）；`ape.sig/v2` 在存在 `lifecycle` 时将其纳入签名原象绑定。
 - **常驻会话与安全点热替换（`resident.rs`）**：`ResidentPluginSession` 驱动 `ace-av-core` `ProgramSnapshot` + `execute_program_steps` + `resume_program_at_call_boundary` + `resume_program_with_resolution`（默认 `RESIDENT_SLICE_STEPS = 4_096`，旧代上限 `MAX_RESIDENT_OLD_GENERATIONS = 32`）。`compile_resident_units` 将插件拆分为 `is_unit` 单函数单元并经 `verify_abc` 与 `ProgramSnapshot::link` 链接。兼容热更新在调用边界安全点零重启切代（保留运行链累加器/局部变量），旧 `ProgramSnapshot` 在排空释放后 `Weak::strong_count() == 0`。
 - **单插件故障隔离与可观测指标**：死循环超配额（`ExecLimits`）或外部取消（`CancelFlag`）仅使目标会话进入 `Faulted`/`Stopped` 并记录 `last_fault`，同宿主其他常驻会话与编辑器缓冲/撤销栈完全不受影响。暴露 `ResidentMetrics { plugin_id, generation, slice_count, total_fuel, state, last_fault }` 供宿主监控。
+
+## AutoUI 零 iframe 原生 UI 贡献（PLAN-1210, SD-01）
+
+- **声明式 UI 扩展点与 `ui.render` 权限（`ui.rs`）**：`ExtensionRegistry::autoedit_default()` 新增登记 `ui.panel/v1`、`ui.status/v1` 与 `ui.settings/v1`（允许载荷 `resource`/`source`/`abc`）。挂载 `ui.panel/v1` 或 `ui.status/v1` 须持有 `ui.render` 权限，缺权由 `validate_panel_descriptor` / `validate_status_item` 返回 `ape.permission`。
+- **受检视图树原语与预算**：`UiNode` 仅允许 `column`、`row`、`text`、`button`、`badge`、`input`、`toggle`、`select`、`divider`、`list` 十类原语；深度上限 `MAX_UI_DEPTH = 16`、节点上限 `MAX_UI_NODES = 256`、载荷上限 `MAX_UI_BYTES = 32 KiB`，拒绝 `<script`、`javascript:` 等未授权原语。
+- **自动设置页派生与持久化**：`derive_settings_form` 直接从 `plugin.atom` 的 `settings` Atom Schema 派生 `SettingsFormField[]` 并合并 `PluginStorage` 已存值；`validate_and_persist_setting` 在写回 `PluginStorage`（键 `settings.<key>`）前强制校验类型、整型 `min`/`max` 与 `enum` `values` 选项，越界输入返回 `ape.resource`。
