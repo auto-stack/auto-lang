@@ -23,3 +23,10 @@ PLAN-1183 交付 `editor.syntax/v1` 的 Windows 原生 AutoEdit 路径。运行�
 - **第二扩展点 `editor.outline/v1`**：支持 `resource` 载荷（`OutlineRules` JSON 规则，≤ 8 KiB、≤ 32 条、`prefix` 1..=32 B、`level` 1..=6）。单次输入 ≤ 128 KiB，输出 `OutlineItem { title, level, start, end }`（≤ 256 项、标题 ≤ 256 B、`start < end` 且为严格升序 UTF-8 字符边界），经 `validate_outline` 校验；越界、空标题或过期修订结果不提交/不绘制。
 - **分宿主目录与独立授权**：`PackageStore::for_host(root, host_id)` 将状态持久化至 `<root>/hosts/<host_id>/catalog.json`；`Command::Authorize` / `Command::Revoke`（CLI：`auto-ape --host <HOST> authorize|revoke <ROOT> <ID>`）独立维护各宿主激活态，卸载或撤销一侧不影响另一宿主。
 - **VM 原生只读查询**：`auto-lang-core` 注册原生端点 `auto.code_editor.ape_outline`（ID `9924`，内建 `code_editor_ape_outline(key) -> String`），经 `CodeEditorHostProvider::ape_outline` 返回当前编辑器活跃大纲 JSON（无大纲或未启用时返回 `"[]"`）。
+
+## 发布者信任、权限升级与第三方 ABC 隔离（PLAN-1199, SD-01）
+
+- **Ed25519 签名与信任根（`trust.rs`）**：使用 `ring 0.17.14` RFC 8032 Ed25519。规范化签名原象 `ape.sig/v1` 绑定 `schema`、`id`、`version`、`publisher`、`key_id`、`point`、`host`、`language`、`suffix`、`payload`、升序去重 `permissions` 与载荷 SHA-256 `digest`。信任根与撤销集合持久化于 `<root>/trust.json`（含 `policy_version`、`require_signed`、`publishers`、`revoked_publishers`、`revoked_keys`、`revoked_packages`）。
+- **第三方支持边界**：带 `publisher` 的第三方包支持 `abc`（须声明 `code.abc` 权限并经 AV verifier 与预算约束）及 `resource`/`treesitter_query`；第三方 `source` 载荷与原生 parser 动态加载均被显式拒绝（`ape.permission`）。未开启 `require_signed` 时保持首期无签名本地包兼容。
+- **权限升级与撤销**：`Command::Update` 若新增未授予 `granted_permissions` 的权限，载荷暂存且新包驻留 `Versions.pending`（旧 `active` 与原代次继续服务）直至显式 `Command::ApproveUpdate`。策略变更（`revoke-publisher` / `revoke-key` / `revoke-version`）推进 `policy_version` 与 `catalog.revision`，将违规 `active` 标记为未授权、清除违规 `pending` 并持久化；`Command::Rollback` 与 `Command::Authorize` 均在当前策略下复核，拒绝回滚或恢复已撤销版本。
+- **AV 取消边界**：`Provider::highlight_with_cancel` 将宿主 `CancelFlag`（`AtomicBool`）透传至 `execute_entry_text`，被撤销时返回 `Error::Cancelled`，超预算返回 `Error::Budget("AV execution")`。
