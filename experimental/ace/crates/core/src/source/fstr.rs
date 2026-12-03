@@ -305,11 +305,11 @@ fn split_quoted_dialect_inner(
 /// PLAN-968: the scheduler face's f-string desugar (adds the legacy
 /// bare-brace `{ident}` interpolation of the task sources).
 pub fn desugar_fstrings_sched(src: &str) -> Result<String, String> {
-    desugar_fstrings_dialect(src, true, false, false, None).map_err(|e| e.message)
+    desugar_fstrings_dialect(src, true, false, false, true, None).map_err(|e| e.message)
 }
 
 pub fn desugar_fstrings(src: &str) -> Result<String, String> {
-    desugar_fstrings_dialect(src, false, false, false, None).map_err(|e| e.message)
+    desugar_fstrings_dialect(src, false, false, false, true, None).map_err(|e| e.message)
 }
 
 #[derive(Debug)]
@@ -350,7 +350,15 @@ pub(crate) fn restore_span(
 /// 记录 `SourceRewrite` 映射并在格式/插值非法时带原源码精确 span 拒绝。
 pub(crate) fn desugar_fstrings_auto(src: &str) -> Result<(String, Vec<SourceRewrite>), FStrError> {
     let mut edits = Vec::new();
-    let output = desugar_fstrings_dialect(src, false, true, true, Some(&mut edits))?;
+    let output = desugar_fstrings_dialect(src, false, true, true, true, Some(&mut edits))?;
+    Ok((output, edits))
+}
+
+/// PLAN-1215 (`A30 auto-get`): `age-package` parses `f"..."` natively via `age-format-string`,
+/// so only backtick template strings `` `...` `` are desugared to `__fstr(...)` with span rewrites.
+pub(crate) fn desugar_backticks_age(src: &str) -> Result<(String, Vec<SourceRewrite>), FStrError> {
+    let mut edits = Vec::new();
+    let output = desugar_fstrings_dialect(src, false, true, true, false, Some(&mut edits))?;
     Ok((output, edits))
 }
 
@@ -490,6 +498,7 @@ fn desugar_fstrings_dialect(
     bare_braces: bool,
     quoted_interpolations: bool,
     allow_backtick: bool,
+    desugar_f_prefix: bool,
     mut edits: Option<&mut Vec<SourceRewrite>>,
 ) -> Result<String, FStrError> {
     let bytes = src.as_bytes();
@@ -596,12 +605,13 @@ fn desugar_fstrings_dialect(
                     }
                     Part::Expr(range) => {
                         let inner = &src[range.clone()];
-                        if inner.contains('`') || inner.contains("f\"") {
+                        if inner.contains('`') || (desugar_f_prefix && inner.contains("f\"")) {
                             let nested = desugar_fstrings_dialect(
                                 inner,
                                 bare_braces,
                                 quoted_interpolations,
                                 allow_backtick,
+                                desugar_f_prefix,
                                 None,
                             )
                             .map_err(|mut e| {
@@ -630,7 +640,10 @@ fn desugar_fstrings_dialect(
             continue;
         }
         // f-string start: `f"` with a non-ident char before the `f`
-        if c == b'f' && bytes.get(i + 1) == Some(&b'"') && (i == 0 || !is_ident_char(bytes[i - 1]))
+        if desugar_f_prefix
+            && c == b'f'
+            && bytes.get(i + 1) == Some(&b'"')
+            && (i == 0 || !is_ident_char(bytes[i - 1]))
         {
             let (parts, len) = split_quoted_dialect_inner(
                 src,
@@ -663,6 +676,7 @@ fn desugar_fstrings_dialect(
                                 bare_braces,
                                 quoted_interpolations,
                                 allow_backtick,
+                                desugar_f_prefix,
                                 None,
                             )
                             .map_err(|mut e| {

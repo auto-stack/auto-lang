@@ -682,17 +682,27 @@ fn parse_packages_with_stores(
     store_imports: Option<crate::source::packages::AgeStoreImports<'_>>,
 ) -> Result<crate::source::packages::PackageSyntax, Vec<Diagnostic>> {
     let cached = face.grammar().map_err(infra_err)?;
-    let (parsed_src, rewrites) = if face == PackagesFace::Auto {
-        crate::source::fstr::desugar_fstrings_auto(src).map_err(|err| {
+    let (parsed_src, rewrites) = match face {
+        PackagesFace::Auto => crate::source::fstr::desugar_fstrings_auto(src).map_err(|err| {
             vec![Diagnostic::new(
                 crate::atom_text::Stage::Text,
                 "source.fstr-syntax",
                 err.message,
                 err.span,
             )]
-        })?
-    } else {
-        (src.to_string(), Vec::new())
+        })?,
+        PackagesFace::Age { .. } => crate::source::fstr::desugar_backticks_age(src).map_err(|err| {
+            vec![Diagnostic::new(
+                crate::atom_text::Stage::Text,
+                "source.fstr-syntax",
+                err.message,
+                err.span,
+            )]
+        })?,
+        PackagesFace::Modules
+        | PackagesFace::Ct
+        | PackagesFace::Aggregates
+        | PackagesFace::AggregatesCt => (src.to_string(), Vec::new()),
     };
     let pages = std::rc::Rc::new(PageStore::new());
     let snap = Snapshot::from_text(&pages, &parsed_src);

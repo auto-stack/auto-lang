@@ -232,7 +232,10 @@ fn p981_grammar_ids_match_the_recorded_frozen_values() {
             // `age-view-item` 增 `age-text-attrs-literal-body` 臂（`text (属性)
             // { "<label>" }`，两 AGE 面同开）——20f7af84… → 本值；其余邻居
             // 逐字节不变（下表逐行冻结）。
-            "0ba5be47ffe29b7d965b656ee729434555abe61175c138e1ca8c7dedd2d0fa0f",
+            // PLAN-1215 (`A08`/`A09` single-file AGE syntax): enable `age-view-key-head`
+            // and `age-view-for-key` on `age-component`, and add `age-view-entry-sep`
+            // (`;` / `,` separator on `age-view-entry`) at the end of the rules section.
+            "c94f79d242fca6fa0ea64d2ff8559e52e701fce8269419d8b7deb9bf19adb937",
         ),
         (
             SourceProfile::AgeH0,
@@ -408,6 +411,9 @@ fn p981_age_package_grammar_id_is_frozen() {
         // index assignment, labeled props blocks) merged; every other frozen
         // profile remains byte-identical. The value below is the merged grammar's
         // measured identity.
-        "69f5d4fe9d1ff13a74188158f3fc6be1cb7d98debc4e05139ecdb35e89c625ca"
+        // PLAN-1215 (`A08`/`A09`): `age-view-entry` now accepts `age-view-entry-sep`
+        // (`;` or `,`), moving `age-component` and `age-package`; all other frozen
+        // profiles remain byte-identical.
+        "302833957b9f9b74aaeda7b5035b575a4d7b4e2205f3fc015693a39b064a53a5"
     );
 }

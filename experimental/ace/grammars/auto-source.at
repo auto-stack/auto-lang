@@ -341,7 +341,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         name(age-expose-head) { spelling: "expose", token: "ident", role: "expose", profiles: [age-component, age-package] }
         name(age-lifecycle-head) { spelling: "lifecycle", token: "ident", role: "lifecycle", profiles: [age-component, age-package] }
         name(age-computed-head) { spelling: "computed", token: "ident", role: "computed", profiles: [age-component, age-package] }
-        name(age-view-key-head) { spelling: "key", token: "ident", role: "key", profiles: [age-package] }
+        name(age-view-key-head) { spelling: "key", token: "ident", role: "key", profiles: [age-component, age-package] }
         name(age-format-prefix) { spelling: "f", token: "ident", role: "format-prefix", profiles: [age-package] }
         name(age-watch-head) { spelling: "watch", token: "ident", role: "watch", profiles: [age-component, age-package] }
         name(age-handler-push) { spelling: "push", token: "ident", role: "list-push", profiles: [age-package] }
@@ -973,7 +973,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             age-view-for-value(field: "value") {}
             in(field: "iter-kw")
             pratt(of: "wide-ops", field: "iter")
-            opt(profiles: [age-package]) { age-view-for-key(field: "key") {} }
+            opt { age-view-for-key(field: "key") {} }
             lbrace(same-line: true) {}
             many { age-view-item() {} }
             rbrace() {}
@@ -987,7 +987,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         age-view-for-index(profiles: [age-component, age-package]) {
             ident(field: "name") comma() {}
         }
-        age-view-for-key(profiles: [age-package]) {
+        age-view-for-key(profiles: [age-component, age-package]) {
             name(of: "age-view-key-head") {}
             colon() {}
             // A bare key followed by `{` ends at the loop body, as a condition does.
@@ -1847,8 +1847,8 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             age-event-key(field: "key")
             colon() {}
             age-entry-value(field: "value") {}
-            // 同行多属性以逗号并排（002 形：onclick: .X, style: "…"）。
-            opt { comma() {} }
+            // 同行多属性以逗号或分号并排（002 形：onclick: .X, style: "…"；028 形：style: "…"; text "Launch"）。
+            opt { age-view-entry-sep() {} }
         }
         // PLAN-980 WEB #6m：事件键——ident 基名 + 可选点修饰符链
         //（`onclick.self`）。引号属性名由投影验证为普通属性键。
@@ -4535,6 +4535,10 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         in(field: "in")
         condition-expr(field: "iter")
         block(field: "body")
+    }
+    age-view-entry-sep(profiles: [age-component, age-package]) {
+        alt { comma() {} }
+        alt { semi() {} }
     }
     }
     pratt(core-ops, profiles: [core]) {

@@ -472,3 +472,5 @@ mod datastream_1204;
 mod regex_1205;
 #[path = "cases/plan1206_os064_av_exec.rs"]
 mod plan1206_os064_av_exec;
+#[path = "cases/plan1215_av_quickwins.rs"]
+mod plan1215_av_quickwins;

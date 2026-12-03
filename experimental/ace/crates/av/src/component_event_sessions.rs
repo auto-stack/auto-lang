@@ -340,6 +340,10 @@ impl ComponentEventSessionProgram {
             mir.capabilities
                 .push(ace_av_core::contract::AGE_ELEM_VIEW_CAPABILITY.to_string());
         }
+        if !mir.has_text_entry_capability() {
+            mir.capabilities
+                .push(ace_av_core::contract::TEXT_RUNTIME_CAPABILITY.to_string());
+        }
         let globals = mir.globals.clone();
         // 字段 → cell 下标（按名；init 引用全部 cell ⇒ 必在）。
         let mut cell_of_field = Vec::with_capacity(core.cell_names.len());
