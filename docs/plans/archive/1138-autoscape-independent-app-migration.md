@@ -1,12 +1,13 @@
 ---
 plan_id: PLAN-1138
-status: reviewed
+status: archived
+completion_kind: delivered
 feature_name: AutoScape 独立应用迁移
 author: [Codex]
 created_at: 2026-11-25
-updated_at: 2026-11-25
+updated_at: 2026-12-03
 plan_revision: 1
-current_step: 7
+current_step: 8
 total_steps: 8
 depends_on: [PLAN-1128, PLAN-1112, PLAN-1118, PLAN-1119]
 supersedes_spec_components: []
@@ -35,7 +36,7 @@ Windows x64 独立源码检出可重复构建并打开七区 AutoScape。保留 
 
 ## 4. 需求分析与背景调查
 
-用户明确授权开始已讨论的独立仓迁移。当前工作范围含迁移实现、依赖接缝、独立构建和验收。源契约以 [1128 归档](archive/1128-autoscape-native-gallery-first-integration.md)、[目录规范](../specs/ase/native-gallery-integration.md)、[网络只读规范](../specs/ase/autoweb-https-readonly.md)、[ASE 路线](../design/strategy/ase-m0-delivery-roadmap.md) 为准。
+用户明确授权开始已讨论的独立仓迁移。当前工作范围含迁移实现、依赖接缝、独立构建和验收。源契约以 [1128 归档](1128-autoscape-native-gallery-first-integration.md)、[目录规范](../../specs/ase/native-gallery-integration.md)、[网络只读规范](../../specs/ase/autoweb-https-readonly.md)、[ASE 路线](../../design/strategy/ase-m0-delivery-roadmap.md) 为准。
 
 冻结候选来源 AutoLang `c2dc31a5`、AutoUI `74bb8d5f`、AutoDown `456c86a`、AutoWeb `0cfc7c7`，均来自 1128。已确认目标远端为空、默认 main、公开。当前原型在 AutoUI 的 `examples/autoscape_window.rs` 和 `src/ui/ase_browser_shell.rs`；所用 `selected_package_view` 当前仅本 crate 可见。Cargo 依赖仍需同级兄弟 checkout，且应用需继承 UI workspace 的 Iced 补丁。T-01 核公开提交的可获取性并选择最小开发闭包，区分本机镜像可重放与远端公开可重放。
 
@@ -91,9 +92,11 @@ Windows x64 独立源码检出可重复构建并打开七区 AutoScape。保留 
 - [x] T-07 独立复审
   - owner_stage: review；依赖 T-06。核实际构建、源码与保留的原能力。
   - 冻结五个检出和应用源码身份，逐项核启用的 38 个用例、真实窗口回放、依赖来源、MIT 许可、旧入口编译与规范候选。复审认可本机实现；远端落地条件见 T-08。
-- [ ] T-08 落地并交接
+- [x] T-08 落地并交接
   - owner_stage: merge；依赖 T-07 pass。落地、核正式来源和交付结果、归档清理。
   - 2026-11-25 按用户指令执行 `git push -u origin main`，已通过 HTTPS 把经审应用提交 `aa33dea2c98eb896e021aa509c2c92587cdb9368` 推到 `auto-stack/auto-scape` 的 `main`。`git ls-remote --exit-code origin refs/heads/main` 核对两端 SHA 一致，本地已跟踪 `origin/main`，工作区干净。待三份上游固定版本公开可获取后，从远端全新检出完成依赖装配与锁定构建，再落规范和归档。验证组与在途材料继续保留。
+
+  - 2026-12-03：四个锁定版本均可从 GitHub 获取，Windows 全新检出的锁定构建通过，规范已进入 AutoLang master。归档提交后执行工作树与材料清理。
 
 ## 9. 复审记录
 
@@ -112,6 +115,23 @@ stage: work | PLAN-1138 r1 | outcome: pass（本机实施） | app: `aa33dea2c98
 
 stage: review | review_scope: final | reviewer_identity: 实施会话内独立核验步骤，结论由实际 diff、冻结 SHA、锁与新复跑重建 | PLAN-1138 r1 | reviewed_commit: app `aa33dea2c98eb896e021aa509c2c92587cdb9368`、AutoUI `050d70bdf55f7da8f3620b769949f586ff9f3866` | base: app `869e3475`、AutoUI `74bb8d5f` | dependency_revisions: 见 T-01 与 `upstreams.json` | spec_inputs: Gallery `365e5189…`、HTTPS `b3937e64…` | outcome: pass（AC-01–03；AC-04 待远端） | evidence: 五树干净，外壳差量只涉及跨 crate 路径和入口适配，原入口及 shell 未改，AutoUI 差量两公开声明无执行逻辑变化。冻结本机回放 Gallery 错误来源负控 1/1（0.94 s）、TLS 真窗 1/1（4.32 s）。上游存量警告随原工程保留，应用输出仅含 MSVC import library 生成提示，无迁移代码静态告警。 | next: 先使本地迁移提交进入应用仓；待上游 pin 可远程获取后完成 T-08 和规范沉淀。
 
-## 10. 待澄清事项
+### 2026-12-03 交付与归档
 
-应用 `main` 推送后复核 GitHub 精确版本，AutoLang `c2dc31a5`、AutoUI `050d70bd`、AutoWeb `0cfc7c7` 均为 422。AutoDown `456c86a` 已核可取。各 owner 仓交付对应提交后，从远端全新检出重放依赖装配与锁定构建，再完成归档。现有本机 `origin/master` 跟踪引用与三份本地候选的差距为 75、75、17 个提交，该差距包含本迁移范围之外的上游开发内容。
+- stage: merge | PLAN-1138:r1 | prepared / landed / canonical_verified | AutoLang delivery 3036c55ab18be0f9a12a8686a9b1b819e55cccea | spec SHA-256 8c1af6d1d9a831be4c004113d91d99e022df9ff9bce95e3966a7bbf0c52fa85c | roadmap SHA-256 7c8f540bff4e3993f101f6e1fb7470694b59f8d4dc9e428efdb1bffde0f7ae6b。规范补丁 rebase 前后等价（1:  15bfd15c8b = 1:  3036c55ab1 docs(ase): document AutoScape standalone application boundary (Plan 1138)）。
+- 经审应用提交 aa33dea2c98eb896e021aa509c2c92587cdb9368 已位于远端 main。AutoUI 精确发布经审提交 050d70bdf55f7da8f3620b769949f586ff9f3866 至 [固定来源分支](https://github.com/auto-stack/auto-ui/tree/codex/plan-1138-reviewed-autoui)，经 ls-remote 核对。应用及四份上游均从 GitHub 检出，未使用本机镜像。装配脚本核对四份 SHA 和原 013 Todo 字节。
+- 全新检出和空构建目录分别位于 D:/autostack/plan-artifacts/plan-1138/remote-verification/ 和其 cargo-target/。首次装配 48.30 s，Git 因 AutoUI 长文件路径失败。只在验证检出启用 core.longpaths 并补齐对应跟踪文件，重跑装配（20.15 s）和 -CheckOnly 均退出 0。
+- 锁定 Cargo metadata 预检退出 0（2.77 s），53 个本地包均来自独立检出。cargo build --locked -j 1 退出 0（565.51 s，Windows MSVC x64，rustc 1.98.0，dev）。机器已有编译和测试，资源等待两段分别为 762.24 s 和 78.69 s。
+- Cargo.lock SHA-256 06a8793db753a998bf285754eab1e550177cf2b5716cf02e3d392b5f67a65983，构建前后相同。构建日志 SHA-256 0d468858adcb02feab302e2bfd33671ac9030afb0a9f5422f0907f99660f9624，产物 auto-scape.exe SHA-256 4f6702242c2b2aef3e80df5f73851f4666a780d05e0a55e1f049d8944cb3427b。
+- 首次同命令带继承的 sccache，1191.22 s 后在 auto-lang-core 的 HIR lowering 触发 rustc 内部错误（attempt to steal from stolen value，Cargo 101）。首次日志 SHA-256 f94f668ba2e4d9d361bdf249cab3c8260414fd7827e9b5d3a5090902d5c8173c。仅在重试进程清空 RUSTC_WRAPPER，复用本次检出已经完成的编译，源码、锁文件和 Rust 版本未动。
+- 本次无新增用例。复用同一冻结源码的 38 项原生用例及真窗证据。此次未重跑 UI 或 AutoLang 固定组，AutoLang 合入范围为规范及路线文档。
+- archive checkpoint: d3b38d2db7dd855921bd8ddbddce8905d24f72cc，交付已验证。
+- worktrees cleaned: 五个工作树逐一通过重解析点扫描，由 git worktree remove 移除，并复核 Git 注册和组目录均已移除。组内计 45,531 个文件、27,665,003,662 字节。AutoLang 已合入的临时分支已删除。AutoScape 本地 codex/plan-1138-dev 保留 184e303，AutoUI 本地 plan-1138-dev 保留 69c169c3，作为晚于复审的构建修复引用。
+- artifact cleanup checkpoint (first attempt): D:/autostack/plan-artifacts/plan-1138/ 通过路径、进程及重解析点检查，计 91,500 个文件、22,596,023,731 字节。执行环境以 blocked by policy 拒绝了限定至该目录的递归删除，也拒绝了带清单校验的逐文件及空目录清理。PLAN-1138 的材料范围由 AutoLang 维护者接续，关闭条件为在允许清理的环境删除该目录、确认路径不存在并刷新登记。该次收尾保留待清理状态。
+
+- artifact cleanup verified（2026-12-03）：用户已明确授权清理独立材料范围。再次核验真实路径、无活动进程和重解析点后，普通 PowerShell 删除因验证克隆的隐藏目录和只读文件中止。仅对 15 个隐藏 Git 目录和 39 个单硬链接计数的只读 Git 对象文件清除相应属性，再执行普通的 Remove-Item -LiteralPath 指定计划目录并递归删除，退出 0。确认目录不存在。完整清理范围为 91,500 个文件、22,596,023,731 字节（约 21.04 GiB）。工作树组亦已移除，T-08 完成。
+
+## 10. 交付边界
+
+2026-11-25 历史记录。应用 `main` 推送后复核 GitHub 精确版本，AutoLang `c2dc31a5`、AutoUI `050d70bd`、AutoWeb `0cfc7c7` 均为 422。AutoDown `456c86a` 已核可取。各 owner 仓交付对应提交后，从远端全新检出重放依赖装配与锁定构建，再完成归档。现有本机 `origin/master` 跟踪引用与三份本地候选的差距为 75、75、17 个提交，该差距包含本迁移范围之外的上游开发内容。
+
+2026-12-03 上述远端版本问题已关闭。经审版本 README 对本机镜像的要求反映最初发布状态，当前从 GitHub 直接装配的路径见正式规范。

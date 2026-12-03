@@ -1,14 +1,33 @@
+## D-1188-01 — `auto-code-rs/auto` 与 `auto-coder/coder` 原工程依赖 28–50 项旧 `a2r-std` 运行时 API 与 `Map<K,V>`（OPEN，2026-12-03 PLAN-1188 T-01/T-06/T-07 实证登记）
+
+- **现象**：PLAN-1188 P1+P2 共用前门（已于 2026-12-03 阶段合入主线 `auto-lang@24a78761f9` + `auto-man@fa216c2`）已跑通嵌套多文件工程发现、点分/`super`/空与纯重导出 `mod.at` 绑定、反引号 FStr、`pub enum`/`mut fn`/`str`/`?T`/`List<T>` 普通语言包 A2R 冷构建与真跑（V-01/V-02/V-03/V-06 全绿），但原工程可达闭包仍直接调用大量尚未进入 ACE A2R 宿主/标准库的旧 `a2r-std` 原语与 `Map<K,V>`：
+  - `auto-code-rs/auto@e9c5af6`（18 可达文件）：28 项 / 288 处旧 API（`http.post_sync`/`post_bearer_sync`/`last_status`、`fs.read_text`/`write_text`/`append_text`/`create_dir`/`exists`/`file_size`/`is_binary`/`is_dir`/`walk`、`json.parse`/`get`/`get_at`/`get_str`/`as_string`/`as_int`/`has_key`/`len`/`to_string`、`env.args`/`get`/`set`、`io.read_line`、`shell.exec`、`regex.match`、`time.sleep`）＋ 5 处 `Map<K,V>`/`Map.new()`。
+  - `auto-coder/coder@32dca46`（39 可达文件）：50 项 / 483 处旧 API（另增 `http.get`/`http.listen` 服务端、`fs.cwd`/`list_dir`/`mkdir_all`/`parent_dir`/`remove_file`/`filename`、`env.home_dir`/`local_data_dir`、`shell.capture`/`capture_in_dir`、`time.now_secs`/`now_millis` 等）＋ 53 处 `Map<K,V>`/`Map.new()`。
+- **owner（2026-12-03 用户裁定排程）**：纯 Auto 新类型化基础库已由 [PLAN-1184](archive/1184-m2-url-and-http-client.md)（`74544ddc4e`，`std.url`/`std.httpclient` 明文客户端，明确不含 HTTPS/TLS、`http.listen` 服务端与 SSE）、[PLAN-1185](archive/1185-m2-filesystem-path-and-temp.md)（`214e63f43e`，`std.fs` 类型化 metadata/walk/glob/temp）与 [PLAN-1186](archive/1186-m2-streaming-digests-and-checksums.md)（`848c075155`，`std.digest`/`std.filedigest`）落入 `assembled std` 车道；AutoLang 用最新主线核对 1184/1185/1186 实际覆盖后，按差额最多先开两个共用前置（① `Map<K,V>` 与两工程所需 JSON 操作，优先接现有值语义；② 仍缺的受控宿主操作；Auto Coder HTTP 服务端与完整 SSE 单独核定）。
+- **关闭条件**：上述依赖在 ACE A2R 标准库/宿主落地并配合 984 工程接入后，先复验 `auto-code-rs`（18 可达文件）再收 `auto-coder`，两原工程在隔离目录下经公开 `auto rust main.at` / `auto build` 零旧派发生成可冷构建并运行的 Rust 工程（回填 PLAN-1188 AC-04/AC-05）。
+
+## D-1188-02 — 两原工程源码接入对齐与剩余 AutoLang 语法/类型缺口（OPEN · 源集已冻结，2026-12-03 更新）
+
+- **已闭合（2026-12-03 PLAN-984 `B-CODERS-I` / `B-CODER-I` 冻结于 `plan-984-dev`，待上游齐后落主）**：
+  - `auto-code-rs`（`plan-984-dev@2ba30ef`，17 生产模块 `CLOSURE_SHA256=01d6768f2a57895b`）与 `auto-coder`（`plan-984-dev@d6a8fc1`，38 生产模块 + `coder/pac.at` `CLOSURE_SHA256=466b5f93e34cb83f`）已将不可达参考/旧合并文件迁入 `*-reference/`、测试迁入 `*-tests/`，移除 5 处显式 `(self)` 形参并按 `m2-modules.md` 补齐严格 `pub` 与显式成员导入，双入口 V-06 失败保旧均通过。
+- **剩余缺口（纯 AutoLang 语法/投影/resolver 侧，供 1194 或独立语言前置定责）**：
+  1. **影响 T-07 + T-06（共用）**：`types.at` 借用 `str` 形参传入拥有 `Str` 枚举载荷未自动提升（最小复现：`pub enum E { Text str }; pub fn f(t str) E { return E.Text(t) }` 报 `expected Str, found str`）。
+  2. **影响 T-06（Auto Coder 35 剩余模块首错面）**：泛型内元组类型 `List<(T1,T2,...)>`/`?(T1,T2)`（`forge/mod.at`、`server.at`、`relay/api.at`，当前双入口首错误报 `locals must be initialized at declaration`）、231 处 `mod.Type` 限定类型注解 + `(uint,float)` 元组返回 + `?List<T>`（`forge/wiki.at` 与 8 个 `relay/*` 模块）、`enum` 内联方法（`forge/specs.at:33`）、多行 `return [`（`relay/api.at:21`）、圆括号泛型 `Result(str, ToolError)`（`forge/tools.at`）与空数组字面量元素类型推导（`forge/project.at`、`relay/handoff.at`）。
+- **owner（2026-12-03）**：产品源集切换与落主归 [PLAN-984](984-ace-m2-os-apps.md)；共用 `types.at` 枚举 `str→Str` 提升与 `List<(T1,T2,...)>`/`mod.Type`/`enum` 方法等语言缺口归 AutoLang（可按 1194 §10 独立最小例定责，与 1194/1195 并行推进）。
+- **关闭条件**：上述语言缺口收口并配合 1194/1195 阶段收据后，两份冻结生产源集通过 PLAN-1188 T-07/T-06（AC-05/AC-04）冷构建与真跑实测。
+
 ## D-1153-01 — 011 `--source`：组件入口差四项组件面能力（OPEN，2026-11-28 PLAN-1153 首轮登记，2026-11-29 用户裁定：011 按包面收据结案）
 
 - **现象**：`examples/ui/011-calculator/src/front/app.at` 的组件入口 `--source` 退出 4；视图本身已可解析（含嵌套条件样式），剩下四项都是组件面没有的能力：① 模块级函数体里的 `while`/`break`（文法不收）；② `List<str>`（`element type str is not in the 822 element domain`）；③ `xs.remove(…)` 这类列表变更语句（`AGE expression statements must perform a unit effect`）；④ `math.pow`（组件面只给 `math.round` 铸了 f64 执行体，前门不收 `float`）。包面 `--project` 已装载并取得状态级＋画面收据（PLAN-1153 V-01）。
 - **owner**：待定。
 - **关闭条件**：011 的 `--source` 装载取得一帧（`ace_node_desktop_window --source <011-calculator>/src/front/app.at --instances 1 --hold-ms 4000 --min-frames 1` 退出 0）。2026-11-29 复核：四项仍未动。
 
-## D-1153-03 — 同一 handler 两次调用同一 helper、以及循环体里读 model 字段，被绑定期拒绝（OPEN，2026-11-29 PLAN-1153 T-06 复审 R6 登记）
+## D-1153-03 — 同一 handler 两次调用同一 helper、以及循环体里读 model 字段，被绑定期拒绝（CLOSED，2026-12-03 PLAN-1206 复验闭合）
 
 - **现象**：同一个 handler 里**两次调用同一个 helper**（`var a str = f(.x)` 之后 `var b str = f(.y)`）在绑定期报 `source.undefined: no local named self in scope`，诊断落在第二次调用所在行；只调一次通过，嵌套调用（`collect_ids(filter_tree(…))`）也通过。另一形：handler 的 `for` 循环体里读 model 字段（`for r in .rows { .shown = .shown + r.title }`）同样报 `no local named self`；改成先累加到局部、循环后再赋给字段则通过。两形都缩出过最小复现（PLAN-1153 第九轮途中），未修。
-- **owner**：待定。
+- **owner**：PLAN-1206。
 - **关闭条件**：两形都可编译并执行，各有永久用例。不在 011/018/026/007 的装载路径上，所以 PLAN-1153 未处理。
+- **解决**：`PLAN-1206`（`c00a5200cb`，`age_component.rs` `rewrite_view_data_reads_in` 放行 `ExprKind::Index` 基座改写）补齐 `plan1206_os064_frontdoor_and_binding::p1206_d1153_03_loop_reads_and_repeated_helper_calls_compile`（`for`/`while`/重复 helper）与 `plan1206_os064_av_exec::p1206_av_while_view_data_index_and_d1153_03_execute` 永久正反例并通过 `ace-core` / `ace-av` conformance。
 
 ## D-1153-04 — 018 另三条路由未通过：`/book/:id`、`/book/:id/chapter/:ch`、`/settings`（OPEN，2026-11-29 PLAN-1153 T-06 复审 R5 登记）
 
@@ -5405,26 +5424,29 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 value:0`）。残留 3 条已具名转 D-1145-01～03。
 - 结论：本条（环境不可复现 + 探针不计 PASS）关闭；语义残红由新条跟踪。
 
-### D-1145-01 — A2R 语言车道不支持嵌套索引 place 写（OPEN，2026-11-29 PLAN-1145）
+### D-1145-01 — A2R 语言车道不支持嵌套索引 place 写（CLOSED，2026-12-01 PLAN-1168）
 
 - 现象：共享语料 `av.parity.1082.nested-index-place`（`m[0][1] = 20`）在 A2R 视图为 `stage=backend`/`a2x.generated-rust`：生成的 `let mut l3___agg_pl_b_2: A2xList<i32> = e25;` 里 `e25` 是 `a2x_coll_list_borrow_elem(&l2_m, 0)` 的 `&A2xList<i32>`（`E0308`）。AV 同源为 exit 42。
 - 根因：`experimental/ace/crates/core/src/source/resolve.rs` 的索引 place 前缀读走共享视图（`borrow_elem`）；嵌套写需要独占元素路径（运行期只有 `a2x_coll_list_borrow_elem`，没有 mut 版），或读改写回（clone → set → 回写父列表）。
 - owner：A2R 语言车道（PLAN-1115 承接；PLAN-1145 转出）。
 - 关闭条件：`av.parity.1082.nested-index-place` 的 A2R 行转绿（真编真跑 `value:42`），且新增一条 `m[0][1] = v` 的正确性行保持绿。
+- 关闭记录（2026-12-03 PLAN-1068 T-01 账本同步）：已由已归档 `PLAN-1168`（`bf5da88f3a` T-02/AC-02）以真实运行闭合（语言通道独占元素视图 + 嵌套写回归 `value:42`）。
 
-### D-1145-02 — 同句柄二次 `ask` 的调度单例内建在 a2r 域外（OPEN，2026-11-29 PLAN-1145）
+### D-1145-02 — 同句柄二次 `ask` 的调度单例内建在 a2r 域外（CLOSED，2026-12-01 PLAN-1168）
 
 - 现象：`av.parity.1092.singleton-task-reuses-mailbox` 以 `lowering: a2x.unsupported-expr: scheduler intrinsic \`__sched_singleton_Counter\` is outside the a2r support domain` 拒绝；单次 `ask` 的 `av.parity.1090.ask-reply` 在本轮已补 A2R 行并通过（`value:42`）。
 - 根因：任务邮箱复用/单例计数的调度内建未进入 A2R 语言车道的支持域（`sched_rt` 仅覆盖 spawn/ask/stop 的单次面）。
 - owner：调度面（PLAN-1092 语料 / PLAN-1116 工程运行时的 owner；PLAN-1145 转出）。
 - 关闭条件：该行的 A2R 行转绿，或由调度面 owner 具名裁定该形态不属于 a2r 语言域并把行移出 A2R 选择（附裁定理由）。
+- 关闭记录（2026-12-03 PLAN-1068 T-01 账本同步）：已由已归档 `PLAN-1168`（`bf5da88f3a` T-02/AC-02）以 `#[single]` 运行时注册表真实运行闭合。
 
-### D-1145-03 — A2R 闭包的 shared（var-cell 写穿）捕获仍属 closure-env unit（OPEN，2026-11-29 PLAN-1145）
+### D-1145-03 — A2R 闭包的 shared（var-cell 写穿）捕获仍属 closure-env unit（CLOSED，2026-12-01 PLAN-1168）
 
 - 现象：`av.parity.1088.filter-order-calls` 以 `lowering: a2x.unsupported-op: shared (var-cell write-through) captures await the closure-env unit (PLAN-1115 debt)` 拒绝。
 - 根因：闭包环境只实现 Copy/str-view 借用与 move 捕获；写穿捕获需要一个可共享的单元（cell）以及对应的读写序列。`filter`/`find` 的脚本体在捕获外部累加器时命中。
 - owner：A2R 语言车道（PLAN-1115 closure-env unit 的延续；PLAN-1145 转出）。
 - 关闭条件：该行的 A2R 行转绿，并补一条写穿捕获的副作用计数行（读/写各一次）保持绿。
+- 关闭记录（2026-12-03 PLAN-1068 T-01 账本同步）：已由已归档 `PLAN-1168`（`bf5da88f3a` T-02/AC-02）以 `&mut` 写穿环境与 `FnMut` 捕获真实运行闭合。
 
 ### D-1145-04 — AV 语言通道拒绝记录型 `.move`（`mir.ownership-required`），A2R 执行（OPEN，2026-11-29 PLAN-1145）
 
@@ -7052,33 +7074,26 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **owner**：AGE 组件面 / 事件车道（binding materialization）。
 - **关闭条件**：该形态的叶能被物化为读 cell 的表达式并构建/读回（011 在宿主 AC 引擎上装载且文本正确）。
 
-## D-1104-G2-AC-01 — platformer-2d 完整 G2 玩法面在 AC 组件通道之外（OPEN，2026-11-30 PLAN-1104 merge 登记）
+## D-1104-G2-AC-01 — platformer-2d 完整 G2 玩法面在 AC 组件通道之外（PARTIALLY CLOSED / PRODUCT LANE CLOSED，2026-12-03 PLAN-1191 更新；规范：`m2-age.md` §15/§22）
 
-- **现象**：AC 通道（`acmod`/`acmod_load`）只收单文件、单 `node`、`int` 状态的组件。原 G2-01..09 中 0 行完整可达、5 行部分（状态机/纯逻辑/文本面）；位移/输入快照/物理跳/碰撞（G2-01/02/03）、巡逻与触敌（G2-05）、相机（G2-07）、音频 cue 与音画预算（G2-09）、`emit` relay 与真销毁（G2-04）、终局 fresh Enter（G2-06）、`hud`/`atlas` 槽、场景行/实例行/17 资源均不可达（计划 §9 T-03 P-01..P-08）。规范：`m2-age.md` §15。
-- **影响**：原合同 IF-AGE-GFX-AC 的 G2 行只以有界形态交付；「漏原玩法行使验收失败」对这些行未闭合。
-- **owner**：能力生产方分三家——(a) AGE 包车道 → AC 可加载模块（`compile_age_package` → `acmod`，`use`/`view-2d`/资源/`Life.Tick`）：AC 宿主线（1097 后继 / 1102 公共域）；(b) float 状态 cell 与 float 运算的机器载体：1160 后继（Design 63）；(c) 物理/输入/巡逻/相机/音频/`components2d` 块/Enter：与 D-1100-G2-AV-01 同源。
-- **关闭条件**：以上能力任一交付后，在 AC 通道按 PLAN-1100 迁移闭包（非 AC 方言再迁移）验收对应 G2 行并有永久 oracle；各行分别具名关闭，不以一行代全。
+- **产品车道已闭（2026-12-03 PLAN-1191，`auto-lang 1f5f5c754d` / `auto-ui 9757f98a25` / `age-examples ff06d1b1ff`）**：未改原 8 单元 Platformer 2D 产品闭包已通过 `ac.generated-world/1` 车道（`world.acmod.dll`，零 AutoVM 回退）完整跑通全部 G2-01..09（物理/输入/碰撞/巡逻/2D 相机/音频与 bit-exact PCM16/场景资源/触发快照与批销毁/Enter 新局/精灵 4 帧与翻转/HUD/32-credit 预算钉/6 项真重生源变异）；同时 8 单元受检包 `fixtures_plan1100` 已通 `ac.mod/1` state-root + F5 回执（`acmod_plan1191_root_receipt`）。
+- **残余边界（OPEN，不混淆）**：单文件组件通道（非 `ac.generated-world/1`、非包车道）仍只服务单 `node` 组件；若未来要求直连 `ac.mod/1` 组件车道承载完整 2D 物理/渲染宿主端口，另按组件车道立项。
 
-## D-1104-G2-AC-02 — `acmod` 对 `body_foreign` handler 静默省略，构建期不告警（OPEN，2026-11-30 PLAN-1104 merge 登记，债务候选）
+## D-1104-G2-AC-02 — `acmod` 对 `body_foreign` handler 静默省略，构建期不告警（CLOSED，2026-12-03 PLAN-1191 `1f5f5c754d` 修复）
 
-- **现象**：含 `emit`（或其它域外调用）的 handler 属 `body_foreign`（PLAN-980 #6o：不铸检查函数）。`ac-native build-module` / `acmod::build` 对这种源 **exit 0**，回执 `entries` 里没有该 handler，产物照常发布；AV 车道对同一派发给的是具名拒 `source.age.component-unsupported`。实测：`fixtures/plan1104_ac/shard_emit.at` 回执 0 个 handler（`shard_guard.at` 1 个）；边界由 `acmod_plan1104_game2d::p1104_shard_with_emit_has_no_machine_entry` 钉住。
-- **影响**：作者看不出 handler 被丢；宿主只能在派发时按「无入口」拒，运行期才暴露。
-- **owner**：`experimental/ace/crates/native/src/acmod.rs` 与组件前门 `handler_check_fn` 的合同持有方（980 #6o / 事件会话线，1106 同源）。
-- **关闭条件**：构建回执逐 handler 标注「省略 + 原因」，或 `emit` 走 host 车道产生真实入口；`p1104_shard_with_emit_has_no_machine_entry` 随之改写为对新行为的断言。
+- **关闭**：`derive_event_items` 将 `retain` 过滤的 `body_foreign`（`emit`/外部调用）、通道调用与纯投影 handler 记录为 `absent_handlers`，`acmod.rs` 在 module 与 state-root 回执统一输出 `"absent_handlers": [{"msg": ..., "reason": ...}]`，`acmod_load.rs` 解析并拒绝畸形行。永久用例：`acmod_plan1191_root_receipt::absent_foreign_handlers_are_listed_in_the_receipt`（覆盖 `shard_emit.at` `Grab` 与 `coin_emit.at` `Hit`）；原有 `p1104_shard_with_emit_has_no_machine_entry` 继续通过。
 
-## D-1104-G2-AC-03 — AC 组件面前门的三处弱诊断/弱拒绝（OPEN，2026-11-30 PLAN-1104 merge 登记，债务候选）
+## D-1104-G2-AC-03 — AC 组件面前门的三处弱诊断/弱拒绝（OPEN，2026-11-30 PLAN-1104 merge 登记，PLAN-1191 保持诚实未关）
 
 - **未赋值的 float cell 出 rc=0 回执**：`vy float = 0.0`（从不赋值/比较）在组件面构建成功，回执 `type: float`、`width: 4`、seed 载体 `i32`——载体与类型不符而不报错；只有被赋值或参与比较时才在 verify 被拒 `source.type-mismatch: expected i32, found f32`。owner：组件前门 model 类型准入（`age-model-ty` 组件面臂）。
 - **结构诊断未具名到构造**：`Life.Tick`、指令形带载荷 handler `on Got(ph) {}`、置于 `node` 之前的 `fn`，都只给 `source.age.structure: expected <X> at the declared <slot> slot`。能定位但不能据码判断「该构造只在 age-package 面」。owner：ace-core 组件面 CST 投影。
 - **PLAN-1100 Hero 的拒因易被误读**：它的结构诊断来自 `view-2d` 块而非 float（PLAN-1104 T-01 初稿即误记，复审 R1-01 订正）。属上一条的同源，单列以免再误判。
 - **关闭条件**：float cell 在类型处即具名拒（或载体与类型一致并有读回）；上述三类构造各给出指明「组件面不支持、见 age-package 面」的具名诊断码，并有永久负控。
 
-## D-1104-G2-AC-04 — G2 根组件真窗口、宿主后端派发与 AC 游戏发行包未验（OPEN，2026-11-30 PLAN-1104 merge 登记）
+## D-1104-G2-AC-04 — G2 根组件真窗口、宿主后端派发与 AC 游戏发行包未验（CLOSED ON PRODUCT PLAYER LANE，2026-12-03 PLAN-1191 `9757f98a25` / `ff06d1b1ff` 交付）
 
-- **现象**：(a) auto-ui 验收 example `ace_node_desktop_window` 对单文件 `--source` 只走 AV 臂（`NodeDesktopBridge::load`），AC 运行通道吃多单元工程夹具；G2 根组件未在真实窗口里由机器码出帧（计划 P-09）。(b) 宿主后端 `AcGuestEngine`（1161）对 G2 源的派发未单测——语言侧用例的成帧前 arity 检查是测试侧镜像，产品宿主的同类检查只由 1097 的 Adder 用例承担。(c) 无 AC 游戏发行包产物，V-R-PACK / V-R-FAIL 的发行包故障注入未运行（P-10）。
-- **影响**：§6「机器行为、GPU/输入、错 ABI、关闭及仓外冷包」中，GPU 帧、真实输入、发行包三格在 AC 上未实测。
-- **owner**：(a)(b) 1097 宿主线（example 加引擎开关或新增 G2 多单元夹具）；(c) 978/AG SDK 线，依赖 (a)。
-- **关闭条件**：G2 根组件在 `AUTO_UI_ENGINE=ac` 真窗口出帧（`engine=ac`、`frames_rendered≥4`、`errors=[]`）并有宿主侧用例；或发行包路径产出 AC 游戏包并通过 V-R-PACK/V-R-FAIL。
+- **已闭（2026-12-03 PLAN-1191，规范 `m2-age.md` §22）**：独立玩家 `age-game-player` 通过 `player.json` `ac_modules` + `Storage::load_project_for_ac` + 启动/逐帧 `backend_name() == "ac"` 硬断言直接运行原生 AC `world.acmod.dll`；AG028 冷便携发行 ZIP（`platformer-2d-windows-x64-20261203-ac-807e958d.zip`，`5e456afe...`）已通过生产者不可见净化环境、中文空格路径、只读根、10/10 篡改拒收（含 AC DLL/回执/缺目录）、资产与 DLL 双修复重启、真窗+真设备音频 `--qa-chain` 与真 60 Hz OS 按键 `--play-win`。
+- **说明**：上述交付沿 `age-game-player` + `ac.generated-world/1` 产品路径闭环；`ace_node_desktop_window` / `AcGuestEngine` 单文件组件桌面示例不承担整游戏运行。
 
 ## D-1073-01 — 契约调用 handler 无 lane 原生派生（收窄；OPEN，2026-11-30 PLAN-1073 登记，同日按用户裁定部分闭合）
 
@@ -7248,19 +7263,16 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **影响**：引擎级装载与该页的游标读回用例不受影响（不经该投影）；真窗只能以去掉重复项的净化副本运行，且游标移动需真实输入、脚本无法合成。
 - **归口**：页面自身问题（owner：widgets-gallery 页维护）。去掉那个空的重复 handler 即可让真窗装载通过。
 
-## D-1074-01 — 隐藏 view-model 记录的 free 生成泛型 no-op（OPEN，2026-12-01 PLAN-1074 r18 复审登记）
+## D-1074-01 — 隐藏 view-model 记录的 free 生成泛型 no-op（CLOSED，2026-12-03 PLAN-1192）
 
 - **现象**：模块 codegen 对未解析的 `T<id>` free 调用生成 `fn a2x_coll_free_T<id><T>(_: &mut T) {}`；038-minesweeper 的 DFS 栈因此通过。隐藏记录不在 `SemanticView` 的公开 record 表中。
-- **影响**：若隐藏记录含 owned 叶（str/record/list），这些值不会被释放，形成泄漏；当前 038 的隐藏栈记录为标量形状，未观察到错误。
-- **owner**：`ace-a2x-rust` module 车道的维护方。
-- **关闭条件**：隐藏记录进入可解析记录表并生成实名 free helper；删除泛型兜底，重跑 038 与 W3 页级台账。
+- **关闭**：PLAN-1192（`3342814bfe`）为 `Object`/`Dyn` 接入 `a2x_coll_dyn_free` 与幂等 `Drop for A2xStr`，并在 `module.rs` 移除泛型 no-op 兜底改为 `a2r.module.unresolved-free` 失败关闭；`plan1192_hidden_record_free`（5 轮 `live_str_bytes == 0`，2.97s）、`cargo t ace-a2x`（432/432）与 `038-minesweeper` A2R 真窗（`frames=42`, `errors=0`）均通过。
 
-## D-1074-02 — package 页的整页视图/文本/列表仍由 package 引擎承载（OPEN，2026-12-01 PLAN-1074 r13 复审登记）
+## D-1074-02 — package 页的整页视图/文本/列表仍由 package 引擎承载（CLOSED BY RULING，2026-12-03 PLAN-1068）
 
 - **现象**：`a2r_overlay` 保留 package 引擎的 view/text/list 投影，A2R 模块只接管 state/handlers；文档类页面的子组件和列表数据不在 A2R 内计算。
-- **影响**：W3 的 A2R 证据对这类页面是“A2R 状态 ＋ 宿主视图”，不是纯 A2R 视图；若后续要求 A2R 承担视图/列表值，需要新的状态导出与读回。
+- **实证与裁定关闭（2026-12-03）**：PLAN-1192 已提交 `038-minesweeper` A2R 真窗实证（`engine=a2r`, `module_sha256=bfd23db3384946356d8b51240a1437270fd8a9c01f682b3ceb3b54be1fed777b`, `frames_rendered=42`, `elements=175`, `states=17`, `dispatch_log=2`, `errors=0`）。2026-12-03 用户正式裁定（PLAN-1068 T-04）：**接受 `a2r_overlay` 对称口径（与 AC `D-1097-05` 一致）满足 W3 静态/标量页 required**；仅当 A2R handler 改写列表/记录且视图依赖读回时另立状态读回项。本条按裁定关闭，规范同步落 `docs/specs/ace-migration/m2-autoui.md` §15。
 - **owner**：`auto-ui` A2R 宿主与 A2R List/record 状态面。
-- **关闭条件**：A2R 模块导出 list/record 状态并由宿主读回，package 视图依赖移除；按 80 页台账复验。
 
 ## D-1074-03 — `012-clock`/`013-todo` 转出 PLAN-1172 线（OPEN，2026-12-01 用户裁定）
 
@@ -7550,19 +7562,25 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **关闭条件**：`find` 经 `system()` 返回与平台 find 相同的条目，或示例改写后该 `contract__`
   断言两仓库被各报告一次、汇总为 `2 成功`。
 
-## D-984-03 — `ash-gui/ash-server` 没有选择脚本引擎的入口，默认切换前无法在 GUI 入口显式验 `av`（OPEN，2026-12-02 PLAN-984 B-SHELL 入口复验）
+## D-984-03 — `ash-gui/ash-server` 脚本引擎选择与安装产物 GUI 复验（PARTIAL-CLOSED / PENDING-986-SMOKE，2026-12-03 PLAN-984 B-CLOSURE-ASHGUI）
 
-- **现象**：`ash-gui/ash-server/src/worker.rs` 两处都以 `auto_shell::Shell::new()` 建壳，没有
+- **原现象**：`ash-gui/ash-server/src/worker.rs` 两处都以 `auto_shell::Shell::new()` 建壳，没有
   环境变量或请求字段能把引擎设为 `av`；引擎只能经 `--script-engine`（CLI）或
-  `Shell::set_script_engine` 选择。因此"同版候选复验 `ash-gui`"只能确认它按构造走默认引擎
-  （AutoVM），无法用显式 `av` 跑一遍脚本入口。
-- **影响**：当前默认保持 AutoVm，GUI 入口行为不变，不阻塞 B-SHELL；但 PLAN-986 在安装产物上
-  验证默认切换时，GUI 入口要么跟随 `ScriptEngine::default()` 一起切、要么需要显式选择口，
-  两者都得先有可观测的引擎标识。
-- **owner**：PLAN-986（默认切换）与 auto-shell GUI owner；`designs/041-ace-script-runtime.md`
-  的 GUI/外部嵌入消费者阶段。
-- **关闭条件**：ash-server 有具名的引擎选择与可观测的引擎标识，并在 986 的安装产物上留出
-  GUI 入口跑改写后示例的收据。
+  `Shell::set_script_engine` 选择。
+- **已落地进展（2026-12-03，`B-CLOSURE-ASHGUI`）**：
+  - `auto-shell main@bcbada0` + `auto-lang master@ff89f833ab`（`AV_TEXT_HELPERS::__av_text_replace`
+    `.move` 修复同步使 `p1157_state_carry_bridge` 恢复 16/16 PASS）：
+    - `ash-server` 新增启动环境变量 `AUTO_SHELL_SCRIPT_ENGINE`（未知值 exit 2 fail-closed）与
+      `/api/run_command` 请求字段 `script_engine`（未知值 HTTP 400 fail-closed 不派发、请求后恢复默认不泄漏），
+      `BootSnapshot` 与全部 `CommandResult` 均暴露可观测 `script_engine` 字段；默认仍保持 `autovm` 至 `PLAN-986`。
+    - `auto-shell` 新增 `Shell::emit_av_console`（将 AV 控制台输出路由到 `StreamingOutputHook`）与
+      `Shell::execute_script_content_checked`（不吞 `RunOutcome::Failed`/非零退出）。
+    - `ash-server` 全量测试 **22/22 PASS**（`lib` 10 + `guard_http` 5 + `script_engine_selection` 7），
+      `auto-shell` `av_tool_thread_carries_values_and_applies_the_selected_policy` + `script_session` 19/19 PASS；
+      独立只读复审 `719d4186-8186-4393-a06e-38efdee92ede` 判 **PASS**。
+- **剩余影响**：默认仍保持 AutoVm，GUI 入口现有行为不变；待 `PLAN-986` 在安装产物上以显式与默认切换后分别跑通 GUI 入口示例收据。
+- **owner**：PLAN-986（默认切换与安装产物 GUI smoke）与 auto-shell GUI owner；`designs/041-ace-script-runtime.md`。
+- **关闭条件**：`PLAN-986` 在安装产物上留出 `ash-gui/ash-server` GUI 入口跑改写后示例的收据（`ash-server` 引擎选择与可观测标识已满足）。
 
 ## D-984-04 — `system()` 不捕获单个外部命令的 stdout；默认引擎把失败的外部命令再经 PowerShell 跑一遍（OPEN，2026-12-02 PLAN-984 B-SHELL 实测，信息）
 
@@ -7582,33 +7600,41 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   对应测试；(b) 默认引擎不再重试已执行过的命令，或随 986/987 删除 AutoVM 路径而消失；
   (c) 不需要关闭（合同）。
 
-## D-1105-G3-AC-01 — platformer-3d 的 G3 运行面：包车道已通，宿主 typed op 未交（OPEN，2026-12-02 PLAN-1105 登记；T-06 后重述）
+## D-1105-G3-AC-01 — platformer-3d 的 G3 运行面：包车道已通，宿主 typed op 未交（PARTIALLY CLOSED / PRODUCT LANE CLOSED，2026-12-03 PLAN-1191 更新；规范：`m2-age.md` §20/§22）
 
-- **现状（T-06 之后）**：PLAN-1101 原闭包（不重写）已能经 AGE 包车道（`acmod::build_root_package_with_node`）编成 state-root AC 模块，根回合状态机与 HUD 文本面**可运行**（G3-04 的计数/胜闸、G3-08 的 HUD 文本）。规范：`m2-age.md` §20。
-- **缺口**：模块内这些调用解析为宿主服务 id，但**没有 AC 侧 typed op 与真实宿主实现**——`input.pressed/held`、`camera3d.yaw/forward_*/right_*`、`refs.body.move3d/grounded/pose`、`clips.*`、`sfx.play`、`round.request`、`events.snapshot/phase/pair/source`、`objects.despawn_batch`、`spawn`/`bind`。因此 G3-01/02/03（相机相对位移、物理跳、碰撞）、G3-03/04 的运行真值（真实触发、整批销毁、一次性收集）、G3-05 的 Enter 新局、G3-06（跟随相机）、G3-07（GLB/纹理/动画播放）、G3-08（音效 cue、音画预算）**仍不可运行**。
-- **另有单文件组件面的有界缺口**（保留）：`use`/`view-3d`/裸 `msg` 标签/`Life.Tick`/资源模块在**单文件组件通道**仍被拒——该通道只服务单 node 组件，3D 游戏应走包车道（§19）。计划 §9 T-02/T-03 的 18 例即该通道的可达基线。
-- **owner**：AV/AC 宿主端口线（与 D-1101-G3-AV-01 同源）+ AC 服务表与真实图形/音频宿主。
-- **关闭条件**：上列服务在 AC 包车道有 typed op 与可运行宿主；随后按 PLAN-1101 原闭包逐行验收 G3-01..08 并有永久 oracle。各行分别具名关闭，不以一行代全。
+- **产品车道与 8 单元 typed 3D host 已闭（2026-12-03 PLAN-1191，`auto-lang 1f5f5c754d` / `auto-ui 9757f98a25` / `age-examples ff06d1b1ff`）**：
+  - 未改原 8 单元 Platformer 3D 产品闭包已通过 `ac.generated-world/1` 车道（`world.acmod.dll`，零 AutoVM 回退）完整跑通全部 G3-01..08（`platformer3d_runtime` 13/13：相机相对移动/单跳轨迹/3 币一次性收集与整批销毁/早到终点不胜/陷阱与坠落败/20 局 Enter 轮换/GLB+外置 `Textures/colormap.png`/音频 bit-exact PCM16/HUD/保存重开另存往返 + 断纹理与误投相机两项显式区分控制 + 6/6 三步真重生源变异）。
+  - 包车道（`ac.mod/1`）：交付 F5 `root_component` 回执与验证，扩展 8 单元 G3 受检包实证 `ac.host.table/4`（`age.model3d.glb.v1`）typed 3D host 绑定、`ST_UNBOUND` 负控与机码状态机（`acmod_plan1191_root_receipt::g3_8unit_checked_package_builds_runs_and_verifies_root_component`）。
+- **残余边界（OPEN，不混淆）**：单文件组件通道与非 `ac.generated-world/1` 直连包车道的 3D 物理/相机/音频宿主服务仍未在包车道实现，保持诚实登记。
 
-## D-1105-G3-AC-02 — `acmod` 对 `body_foreign` handler 静默省略，构建期不告警（OPEN，2026-12-02 PLAN-1105 登记；复审 R14c 扩为全域）
+## D-1105-G3-AC-02 — `acmod` 对 `body_foreign` handler 静默省略，构建期不告警（CLOSED，2026-12-03 PLAN-1191 `1f5f5c754d` 修复）
 
-- **现象**：`body_foreign` handler（含 `emit`，或含 `hero.Hit()` 这类父→子实例调用）不铸检查函数（PLAN-980 #6o）。`ac-native build-module` / `acmod::build` 对这种源 **exit 0**，回执 `entries` 里没有该 handler，产物照常发布。实测：`fixtures/plan1105_ac/coin_emit.at` 回执 0 个 handler（`coin.at` 1 个）；独立复审又实测实例调用形同样 rc=0 且无入口。**AV 车道对同一派发给的是具名拒 `source.age.component-unsupported`**——两条通道行为不一致，AC 侧静默。
-- **影响**：作者看不出 handler 被丢；宿主只能在派发时按「无入口」拒，运行期才暴露。
-- **owner**：`acmod.rs` 与组件前门 `handler_check_fn` 的合同持有方（980 #6o / 事件会话线）。与 D-1104-G2-AC-02 同一缺陷，本计划独立复现并扩展。
-- **关闭条件**：构建回执逐 handler 标注「省略 + 原因」，或 `emit`/实例调用走 host 车道产生真实入口；相关边界用例改写为对新行为的断言。
+- **关闭**：同 `D-1104-G2-AC-02`。`acmod.rs` 在 module 与 state-root 回执输出 `absent_handlers`（`msg` + `reason`），`acmod_load.rs` 解析校验。永久用例：`acmod_plan1191_root_receipt::absent_foreign_handlers_are_listed_in_the_receipt`（含 `coin_emit.at` `Hit`）。
 
-## D-1105-G3-AC-03 — AC 组件面 `float` 不能作 helper 形参；f32 是对原 f64 状态的精度收窄（OPEN，2026-12-02 PLAN-1105 登记，债务候选）
+## D-1105-G3-AC-03 — AC 组件面 `float` 不能作 helper 形参；f32 是对原 f64 状态的精度收窄（OPEN，2026-12-02 PLAN-1105 登记，PLAN-1191 保持诚实未关）
 
 - **现象**：`float` model cell 在 AC 组件面是**真 IEEE f32 载体**（`vy = 8.0` 后位模式读回 `7.6666665`；`p1105_player_tick_jump_gate_and_gravity`）。但 `fn f(vy float)` 形参在 bind 被拒 `bind source.undefined: no record type named float`（`p1105_closure_original_shape_is_refused_by_the_ac_door` 钉住）。原 `player.at` 本无 helper，故迁移保持内联语句、未损失语义；但需要 float 形参的 3D 源在当前前门不可写。
 - **精度边界（复审 R2/R3，重要）**：原 VM 的 float **状态**算术在 **f64**（`Value::Float(f64)`，f32 只出现在字面量）。AC 的 f32 cell 复现的是**原源语句序与常量**，**不是**原 VM 的数值宽度：`8 − 20·dt` 自第 1 tick 起即偏离（复测口径 = 每 tick 一次 `f32(20.0)*f32(dt)` 乘积后相减：tick 1 偏离 1.4e-7、tick 10 偏离 1.4e-6、tick 60 偏离 2.0e-6 且反号；绝对偏离量可复核，ulp 倍数随基数敏感）；八向朝向在 f32 下「两次加法 ≠ 一次合并」是真命题，但那是 f32 投影造出的性质（f64 下两者相同）。f32 仍严格优于 1104 的 int 投影，但**必须按「语句序/常量忠实、精度收窄到 f32」表述**，不得写成「原算术」。任何要求 f64 位级一致的验收需另行立项。
 - **owner**：ACE 组件前门类型面（`age-model-ty` 组件臂 / bind 记录类型注册）；f64 状态若需支持则属 1160 后继（Design 63）。
 - **关闭条件**：float 作为 helper 形参可用（或给具名引导）；若需 f64 状态，另有具名交付并有位级对照 oracle。
 
-## D-1105-G3-AC-04 — G3 根组件真窗口、宿主后端派发与 AC 游戏发行包未验（OPEN，2026-12-02 PLAN-1105 登记）
+## D-1105-G3-AC-04 — G3 根组件真窗口、宿主后端派发与 AC 游戏发行包未验（CLOSED ON PRODUCT PLAYER LANE，2026-12-03 PLAN-1191 `9757f98a25` / `ff06d1b1ff` 交付）
 
-- **现象**：(a) auto-ui 验收 example `ace_node_desktop_window` 对单文件 `--source` 只走 AV 臂；G3 根组件未在真实窗口里由机器码出帧。(b) 宿主后端 `AcGuestEngine`（1161）对 G3 源的派发未单测——语言侧用例的成帧前 arity 检查是测试侧镜像。(c) 无 AC 游戏发行包产物，V-R-PACK / V-R-FAIL 未运行。
-- **owner**：(a)(b) 1097 宿主线；(c) 978/AG SDK 线，依赖 (a)。与 D-1104-G2-AC-04 同源。
-- **关闭条件**：G3 根组件在 `AUTO_UI_ENGINE=ac` 真窗口出帧（`engine=ac`、`frames_rendered≥4`、`errors=[]`）并有宿主侧用例；或发行包产出 AC 游戏包并通过 V-R-PACK/V-R-FAIL。
+- **已闭（2026-12-03 PLAN-1191，规范 `m2-age.md` §22）**：同 `D-1104-G2-AC-04`。`age-game-player` 直接运行原生 AC 3D `world.acmod.dll`；AG028 冷便携发行 ZIP（`platformer-3d-windows-x64-20261203-ac-807e958d.zip`，`23195cbe...`）已通过生产者不可见净化环境、中文空格路径、只读根、10/10 篡改拒收、资产与 DLL 双修复重启、真窗+真设备音频+轨道拖动/滚轮缩放 `--qa-chain` 与真 60 Hz OS 按键 `--play-win`。
+
+## D-984-05 — ACE 桌面轨 `dialog_save(...)` 暂沿 `dialog_open(...)` 约定改写为空串（OPEN，2026-12-03 PLAN-984 B-EDIT-R 复审登记）
+
+- **现象**：`auto-ui/crates/auto-ui-runtime/src/ui/ace_source_prep.rs` 的 `rewrite_vm_natives` 将独立 `auto-edit` 未命名标签另存为路径里的阻塞原生弹窗 `dialog_save(...)` 改写为 `""`（镜像既有 `dialog_open(...)` 改写）。已绑定路径的保存与 `AUTO_SAVE_PATH` 环境变量旁路正常工作，交互式原生 Save-As 对话框在 ACE 桌面轨下暂为取消态。
+- **影响**：不阻塞已打开文件保存、`QuitSaveClose` 及自动化/脚本另存为；仅影响无路径 untitled 标签在未设 `AUTO_SAVE_PATH` 时点击保存的原生文件弹窗体验。
+- **owner**：auto-ui（官方 `FileDialog` 保存模式 / 异步受检文件保存对话框接线）。
+- **关闭条件**：ACE 桌面受检包接入非阻塞原生或包级 `FileDialog` 保存对话框，移除 `dialog_save` 空串改写并补交互另存为回归用例。
+
+## D-984-06 — `auto-edit` `editor_store.at:1095` `.bom_prefix = w.substr(0, 3)` 在 ACE 标量切片语义下多取 2 字符（OPEN，2026-12-03 PLAN-984 B-EDIT-R 复审登记）
+
+- **现象**：`auto-edit/specs/auto-edit/src/front/editor_store.at:1093` 经 B-EDIT 升级为 `w.len() > 0 && w.char_at(0).to_codepoint() == 65279` 以通过受检 `char` 语义，但既有第 1095 行 `.bom_prefix = w.substr(0, 3)` 原针对 AutoVM 的 UTF-8 字节长度切片（EF BB BF = 3 字节）；在 ACE 标量切片下 `substr(0, 3)` 会取 BOM 及其后 2 个标量字符。
+- **影响**：普通无 BOM 文件与大文件不受影响；仅含 UTF-8 BOM 的文件经 ACE 轨探测并保真回写时，`.bom_prefix` 会携带额外 2 字符。
+- **owner**：auto-edit（`ProbeByteMeta` BOM 前缀捕获改为 `w.substr(0, 1)` 或按字节/标量显式常量 `"\u{FEFF}"`）。
+- **关闭条件**：`editor_store.at` 修正 BOM 前缀捕获并在 ACE 轨补 `tests/fixtures/BOM_UTF8.txt` 读取+修改+保存逐字节保真回归。
 
 ## D-1105-G3-AC-05 — 1101 的 `coin.at` 夹具已被 AC 组件前门准入（信息，2026-12-02 PLAN-1105 登记）
 
@@ -7621,8 +7647,28 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **关闭**：`0a3b99047b` + `358830fceb`。入口组件按 (module, name) 选择（`entry_node: Option<&str>`，经 `compile_age_package_event_program_with_node` / `acmod::build_root_package_with_node` 透传）；未指名且入口模块多组件 ⇒ 具名拒并列出全部组件名；指名不存在的组件 ⇒ 列出已声明者；**同名多组件 ⇒ 具名拒**（`declares N components named X; the root must be declared once`）。旧签名以 `None` 委托，单组件调用者零改动。
 - **永久负控**：`acmod_plan1105_package::{p1105pkg_an_ambiguous_entry_module_is_a_named_refusal, p1105pkg_naming_a_non_root_component_selects_it_literally, p1105pkg_a_root_name_may_collide_with_an_import_name}`、`ace-core::{a_multi_component_entry_module_must_name_its_root, a_duplicated_root_name_is_refused}`。
 
-## D-1105-G3-AC-07 — 包车道的 `view-3d` 场景行只准入、未渲染/碰撞（OPEN，2026-12-02 PLAN-1105 T-06 后）
+## D-1105-G3-AC-07 — 包车道的 `view-3d` 场景行只准入、未渲染/碰撞（PARTIALLY CLOSED / PRODUCT LANE CLOSED，2026-12-03 PLAN-1191 更新；规范：`m2-age.md` §22）
 
-- **现象**：包车道现在**准入** `view-3d` 场景行与实例行（`cylinder3d` 平台/坑/标记、`model3d` 资源行、`Platform`/`Coin` 实例参数）——构建通过、模块承载这些声明；**实测本闭包的 `Game` 根节点自身无 `view-3d`，故回执 `scene_reads` 为 0**（场景行属 `Platform`/`Boundary` 等其它组件，不产生根级读值）。且**运行真值**（碰撞体积、可见性、渲染）仍属图形宿主，未在 AC 车道上验证。计划 §9 T-03 P-07 原文「`acmod` 无 AGE 包车道」已被 T-06 取代（复审 R5）。
-- **owner**：图形宿主线（与 D-1102/§16 的 `IF-AGE-GFX-AC` 面衔接）。
-- **关闭条件**：场景行经 AC 包车道进入真实图形宿主并复验几何/可见性/碰撞，或原游戏场景由 AV/A2R 面承接且明文记录分工。
+- **分工闭环（2026-12-03 PLAN-1191）**：原 3D 游戏的真实渲染/GLB+纹理/碰撞/相机/触发由 `ac.generated-world/1` 原生 AC 产品车道（`auto-ui 9757f98a25` / `age-examples ff06d1b1ff`）全量承接并经 `platformer3d_runtime` 13/13 与 AG028 真窗冷包实证；直连 `ac.mod/1` 包车道（非 `ac.generated-world/1`）的 `view-3d` 渲染/碰撞仍属后续图形宿主扩展，不混淆。
+
+## D-1190-01 — master `ace-native` 固定组既有 23 红：sched 车道链接缺 `mn_pio_*`、console 导入审计拒 `GetEnvironmentVariableA`（OPEN，2026-12-03 PLAN-1190 T-02 实测）
+
+- **现象**：`cargo t ace-native`（清单 `bbcb23a0b08b410f`，基 `b13ae9dcaf`）整组 497 例中 24 红，其中 23 例与 PLAN-1190 无关：`sched_m2_1067` 22 例报 `mn.infra: rust-lld: undefined symbol: mn_pio_state_address / mn_pio_local_alloc_slot / mn_pio_local_find_slot`（由 `ac_sched_runtime.lib` 的 `net::own`、`mn_pio_net_accept/connect/close/local_port` 引用）；`conformance::console_out_native_1041::out01_ac_windows_pe_import_closure_includes_console_api` 报 `pe.audit.forbidden-symbol: unexpected Win32 import GetEnvironmentVariableA from KERNEL32.dll in the native platform-io lane`。
+- **先于本计划**：在 `lang-1190` 工作树用 `git stash` 暂存 native 改动（即 master 的 native 源码）、同一套准备工件重放 `scheduler_zero_capacity_is_a_named_error` 与 `out01_…`，同样失败、同一诊断；`collections-runtime/src/pio_1147.rs`（`mn_pio_state_address` 为 `pub(crate)`）与 `native/src/platform_io.rs` 在 master 与本分支逐字节一致。最近触及二者的提交为 PLAN-1180 的 `b264e5ac8f`（bind platform ledger hooks dynamically from startup wrapper）；`docs/plans/.last-batch-regression.json`（覆盖 `b267cf959b`，PLAN-1180 批量）未列这组红，故疑在其后的提交引入——**未经逐提交二分，属推断**。
+- **owner**：PLAN-1180 的 platform-io / sched 车道负责方。
+- **关闭条件**：`cargo t ace-native` 整组在 master 上这 23 例恢复绿，或具名排除并写明理由。
+
+## D-1190-02 — 组件语句面没有带绑定的 `catch`，且前门诊断误导（OPEN，2026-12-03 PLAN-1190 T-02 实测）
+
+- **现象**：`try { … } catch (err) { … }` 在 AC 组件前门被拒，诊断是 `mn.unsupported.component-frontdoor: text source.age.structure: expected \`spacer\` at the declared \`bare-tag\` slot`，与真实原因无关。根因：`ComponentStmt::Try`（PLAN-117）只有 `catch: Vec<ComponentStmt>`、无绑定字段，降级恒写 `bind: None`（`age_component.rs` 的 `hook_stmts_lower`）。钉住现状的用例：`acmod_state_lane::a_bound_catch_is_outside_the_component_statement_surface`。
+- **影响**：017/018 用的是无绑定 `catch { }`，不受影响。AC Stateful 车道给 `Invoke` 消息槽写的是状态名（受检陷阱 1..=6 用 `typed_entry::trap_label`，宿主字用 `acmod_host::status_name`，其余 `error`），该槽当前无消费者，也不是合同行为。
+- **owner**：AGE 组件语句面负责方（PLAN-117 后继）。
+- **关闭条件**：带绑定 `catch` 进入组件语句面并有消息措辞合同（与 AV 对齐或具名差异），或明文记录"组件面只支持无绑定 catch"并修正该形态的诊断。
+
+## D-1190-03 — AC 的 `json.parse` 对象/成员动态面：条目统一 `dynamic` 描述符 + 链式索引读（OPEN，2026-12-03 PLAN-1190 W2 041 实测）
+
+- **现象**：041-auto-edit 在 AC 包面已可编译（`<inferred-object>` 类型名、`str` 局部 owned 提升、`json.object_i32/object_text`、`json.has_key` 文本操作数、`dynList[i]` 列表索引读均已接通），但原页首个业务派发回滚：`RunValidate`（`dock_validate_layout`）→ `acmod.call.status: … status -31`；随后 `RunLeft/RunApply` → `status -1019`。最小复现已独立成立：`plan-artifacts/plan-1190/probe/dock_probe{2}.at`（`SA=len` 通过；`SB=layout.nodes[0]` 在补列表索引读后通过；`RunValidate` 仍在 `dock_validate_layout` 内取字段处回滚）。
+- **根因（已定位到两层）**：① `collections-runtime/src/json.rs` 的解析器给每个对象条目写统一的 `value_type = words.dynamic`，而 `mn_coll_object_get` 只对 `Dyn` 目标放宽（`allow_dyn`），其它目标仍要逐字描述符相等；② AGE 把 `dynList[i]` 建模为「i32 键的 object 读」，运行时已补 LIST 分支，但**链式**（`obj.field[i].field`）的中间值仍以 `Dyn` 盒承载，后续取字段时描述符/键路径还缺一层归一。AV 侧同源已全通（`dyn_materialize_to` + `record_as_object` + 借文本物化）。
+- **影响**：仅 AC（原生机器码）道的 041 dock 链；AV 道 041 全流程已通过（`041-av-r13`，`errors=[]`）。不阻塞 W2 其余页与 026/027。
+- **owner**：PLAN-1068 T-04（AC 动态值面跟进；与 treeview/filetree 的 A2R 递延项同批）。
+- **关闭条件**：`probe/dock_probe.at` 的 `RunValidate/RunLeft/RunApply/RunRestore` 在 AC 全部返回非空候选；041 原页 AC 脚本（Init/ActConsole/ActAbout/ActNew）`errors=[]` 且与 AV 逐字段一致；对应回归用例进入固定组。

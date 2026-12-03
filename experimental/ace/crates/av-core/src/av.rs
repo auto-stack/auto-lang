@@ -4657,6 +4657,10 @@ fn dispatch_with_host<V: ModuleView>(
             && h.symbol != crate::widget_identity::SYMBOL
             && h.symbol != crate::math_value::SYMBOL
             && !crate::widget_host::is_widget_host_symbol(&h.symbol)
+            // PLAN-984 B-EDIT: widget runtime sessions with an attached
+            // WidgetHostProvider route `auto.console.*` (`print(...)`) directly
+            // to host stdio when no separate ConsoleHost is mounted.
+            && !(st.widget_host.is_some() && h.symbol.starts_with("auto.console."))
             // PLAN-1150：Shell 宿主内建同律（本域 PlatformCall 分流）；
             // `shell_run` 的流要写进 console，所以它算 console import。
             && !(crate::shell_host::is_shell_symbol(&h.symbol)
@@ -9649,23 +9653,34 @@ fn dispatch_with_host<V: ModuleView>(
                             });
                         }
                         st.trace.peak_slot_bytes = st.trace.peak_slot_bytes.max(peak as u64);
-                        let provider = host.as_deref_mut().ok_or_else(|| {
-                            ExecOutcome::Infra("host.unauthorized: no provider".into())
-                        })?;
-                        let provider_result = {
-                            let _scope = crate::host::ProviderScope::enter()
-                                .ok_or_else(|| ExecOutcome::Infra("host.reentry".into()))?;
-                            provider.write(stream, &line, cancel)
-                        };
-                        provider_result.map_err(|e| match e {
-                            crate::host::HostError::Resource => {
-                                console_output_limit("provider output resource failure")
-                            }
-                            crate::host::HostError::Cancelled => ExecOutcome::Cancelled,
-                            crate::host::HostError::Io(message) => {
-                                ExecOutcome::Infra(format!("host.io: {message}"))
-                            }
-                        })?;
+                        if host.is_none() && st.widget_host.is_some() {
+                            use std::io::Write;
+                            let write_res = match stream {
+                                crate::host::Stream::Stdout => std::io::stdout().write_all(&line),
+                                crate::host::Stream::Stderr => std::io::stderr().write_all(&line),
+                            };
+                            write_res.map_err(|e| {
+                                ExecOutcome::Infra(format!("host.io: widget console write failed: {e}"))
+                            })?;
+                        } else {
+                            let provider = host.as_deref_mut().ok_or_else(|| {
+                                ExecOutcome::Infra("host.unauthorized: no provider".into())
+                            })?;
+                            let provider_result = {
+                                let _scope = crate::host::ProviderScope::enter()
+                                    .ok_or_else(|| ExecOutcome::Infra("host.reentry".into()))?;
+                                provider.write(stream, &line, cancel)
+                            };
+                            provider_result.map_err(|e| match e {
+                                crate::host::HostError::Resource => {
+                                    console_output_limit("provider output resource failure")
+                                }
+                                crate::host::HostError::Cancelled => ExecOutcome::Cancelled,
+                                crate::host::HostError::Io(message) => {
+                                    ExecOutcome::Infra(format!("host.io: {message}"))
+                                }
+                            })?;
+                        }
                         st.output_bytes = total;
                         st.slot_bytes += len;
                         if CancelCheck::poll(cancel) {

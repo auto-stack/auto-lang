@@ -1,0 +1,635 @@
+// ACE assembled stdlib digest module (PLAN-1186):
+// Single-source pure-Auto FIPS 180-4 SHA-256 and IEEE CRC-32 (`0xEDB88320`)
+// over exact byte sequences, using pure i32 `(hi16, lo16)` arithmetic and
+// nibble XOR/AND tables (AV / AC PE / A2R / A2PY / AAC compatible).
+
+use std.bytes.byte_of
+use std.bytes.utf8_len
+
+// ---- nibble XOR & AND tables + 16-bit helpers -------------------------------
+
+fn build_xor4(xt List<int>) int {
+    var a = 0
+    for (a < 16) {
+        var b = 0
+        for (b < 16) {
+            var v = 0
+            if (a % 2 != b % 2) { v = v + 1 }
+            if ((a / 2) % 2 != (b / 2) % 2) { v = v + 2 }
+            if ((a / 4) % 2 != (b / 4) % 2) { v = v + 4 }
+            if ((a / 8) % 2 != (b / 8) % 2) { v = v + 8 }
+            xt.push(v)
+            b = b + 1
+        }
+        a = a + 1
+    }
+    return 0
+}
+
+fn build_and4(at List<int>) int {
+    var a = 0
+    for (a < 16) {
+        var b = 0
+        for (b < 16) {
+            var v = 0
+            if (a % 2 == 1 && b % 2 == 1) { v = v + 1 }
+            if ((a / 2) % 2 == 1 && (b / 2) % 2 == 1) { v = v + 2 }
+            if ((a / 4) % 2 == 1 && (b / 4) % 2 == 1) { v = v + 4 }
+            if ((a / 8) % 2 == 1 && (b / 8) % 2 == 1) { v = v + 8 }
+            at.push(v)
+            b = b + 1
+        }
+        a = a + 1
+    }
+    return 0
+}
+
+fn xor16(xt List<int>, x int, y int) int {
+    let n0 = xt.get((x % 16) * 16 + (y % 16))
+    let n1 = xt.get(((x / 16) % 16) * 16 + ((y / 16) % 16))
+    let n2 = xt.get(((x / 256) % 16) * 16 + ((y / 256) % 16))
+    let n3 = xt.get((x / 4096) * 16 + (y / 4096))
+    return ((n3 * 16 + n2) * 16 + n1) * 16 + n0
+}
+
+fn and16(at List<int>, x int, y int) int {
+    let n0 = at.get((x % 16) * 16 + (y % 16))
+    let n1 = at.get(((x / 16) % 16) * 16 + ((y / 16) % 16))
+    let n2 = at.get(((x / 256) % 16) * 16 + ((y / 256) % 16))
+    let n3 = at.get((x / 4096) * 16 + (y / 4096))
+    return ((n3 * 16 + n2) * 16 + n1) * 16 + n0
+}
+
+fn rotr32_hi(hi int, lo int, n int) int {
+    if (n == 2) { return (hi / 4) + (lo % 4) * 16384 }
+    if (n == 6) { return (hi / 64) + (lo % 64) * 1024 }
+    if (n == 7) { return (hi / 128) + (lo % 128) * 512 }
+    if (n == 11) { return (hi / 2048) + (lo % 2048) * 32 }
+    if (n == 13) { return (hi / 8192) + (lo % 8192) * 8 }
+    if (n == 17) { return (lo / 2) + (hi % 2) * 32768 }
+    if (n == 18) { return (lo / 4) + (hi % 4) * 16384 }
+    if (n == 19) { return (lo / 8) + (hi % 8) * 8192 }
+    if (n == 22) { return (lo / 64) + (hi % 64) * 1024 }
+    if (n == 25) { return (lo / 512) + (hi % 512) * 128 }
+    return hi
+}
+
+fn rotr32_lo(hi int, lo int, n int) int {
+    if (n == 2) { return (lo / 4) + (hi % 4) * 16384 }
+    if (n == 6) { return (lo / 64) + (hi % 64) * 1024 }
+    if (n == 7) { return (lo / 128) + (hi % 128) * 512 }
+    if (n == 11) { return (lo / 2048) + (hi % 2048) * 32 }
+    if (n == 13) { return (lo / 8192) + (hi % 8192) * 8 }
+    if (n == 17) { return (hi / 2) + (lo % 2) * 32768 }
+    if (n == 18) { return (hi / 4) + (lo % 4) * 16384 }
+    if (n == 19) { return (hi / 8) + (lo % 8) * 8192 }
+    if (n == 22) { return (hi / 64) + (lo % 64) * 1024 }
+    if (n == 25) { return (hi / 512) + (lo % 512) * 128 }
+    return lo
+}
+
+fn shr32_hi(hi int, lo int, n int) int {
+    if (n == 3) { return hi / 8 }
+    if (n == 10) { return hi / 1024 }
+    return hi
+}
+
+fn shr32_lo(hi int, lo int, n int) int {
+    if (n == 3) { return (lo / 8) + (hi % 8) * 8192 }
+    if (n == 10) { return (lo / 1024) + (hi % 1024) * 64 }
+    return lo
+}
+
+fn hex_digit(d int) Str {
+    return "0123456789abcdef".slice(d, d + 1).clone()
+}
+
+fn hex_byte(b int) Str {
+    return hex_digit(b / 16) + hex_digit(b % 16)
+}
+
+fn hex_u16(w int) Str {
+    return hex_byte(w / 256) + hex_byte(w % 256)
+}
+
+// ---- SHA-256 (FIPS 180-4) ---------------------------------------------------
+
+fn push_k_pair(kh List<int>, kl List<int>, hi int, lo int) int {
+    kh.push(hi)
+    kl.push(lo)
+    return 0
+}
+
+fn build_sha_k(kh List<int>, kl List<int>) int {
+    push_k_pair(kh, kl, 17034, 12184); push_k_pair(kh, kl, 28983, 17553)
+    push_k_pair(kh, kl, 46528, 64463); push_k_pair(kh, kl, 59829, 56229)
+    push_k_pair(kh, kl, 14678, 49755); push_k_pair(kh, kl, 23025, 4593)
+    push_k_pair(kh, kl, 37439, 33444); push_k_pair(kh, kl, 43804, 24277)
+    push_k_pair(kh, kl, 55303, 43672); push_k_pair(kh, kl, 4739, 23297)
+    push_k_pair(kh, kl, 9265, 34238);  push_k_pair(kh, kl, 21772, 32195)
+    push_k_pair(kh, kl, 29374, 23924); push_k_pair(kh, kl, 32990, 45566)
+    push_k_pair(kh, kl, 39900, 1703);  push_k_pair(kh, kl, 49563, 61812)
+    push_k_pair(kh, kl, 58523, 27073); push_k_pair(kh, kl, 61374, 18310)
+    push_k_pair(kh, kl, 4033, 40390);  push_k_pair(kh, kl, 9228, 41420)
+    push_k_pair(kh, kl, 11753, 11375); push_k_pair(kh, kl, 19060, 33962)
+    push_k_pair(kh, kl, 23728, 43484); push_k_pair(kh, kl, 30457, 35034)
+    push_k_pair(kh, kl, 38974, 20818); push_k_pair(kh, kl, 43057, 50797)
+    push_k_pair(kh, kl, 45059, 10184); push_k_pair(kh, kl, 48985, 32711)
+    push_k_pair(kh, kl, 50912, 3059);  push_k_pair(kh, kl, 54695, 37191)
+    push_k_pair(kh, kl, 1738, 25425);  push_k_pair(kh, kl, 5161, 10599)
+    push_k_pair(kh, kl, 10167, 2693);  push_k_pair(kh, kl, 11803, 8504)
+    push_k_pair(kh, kl, 19756, 28156); push_k_pair(kh, kl, 21304, 3347)
+    push_k_pair(kh, kl, 25866, 29524); push_k_pair(kh, kl, 30314, 2747)
+    push_k_pair(kh, kl, 33218, 51502); push_k_pair(kh, kl, 37490, 11397)
+    push_k_pair(kh, kl, 41663, 59553); push_k_pair(kh, kl, 43034, 26187)
+    push_k_pair(kh, kl, 49739, 35696); push_k_pair(kh, kl, 51052, 20899)
+    push_k_pair(kh, kl, 53650, 59417); push_k_pair(kh, kl, 54937, 1572)
+    push_k_pair(kh, kl, 62478, 13701); push_k_pair(kh, kl, 4202, 41072)
+    push_k_pair(kh, kl, 6564, 49430);  push_k_pair(kh, kl, 7735, 27656)
+    push_k_pair(kh, kl, 10056, 30540); push_k_pair(kh, kl, 13488, 48309)
+    push_k_pair(kh, kl, 14620, 3251);  push_k_pair(kh, kl, 20184, 43594)
+    push_k_pair(kh, kl, 23452, 51791); push_k_pair(kh, kl, 26670, 28659)
+    push_k_pair(kh, kl, 29839, 33518); push_k_pair(kh, kl, 30885, 25455)
+    push_k_pair(kh, kl, 33992, 30740); push_k_pair(kh, kl, 36039, 520)
+    push_k_pair(kh, kl, 37054, 65530); push_k_pair(kh, kl, 42064, 27883)
+    push_k_pair(kh, kl, 48889, 41975); push_k_pair(kh, kl, 50801, 30962)
+    return 0
+}
+
+fn sha256_compress(st List<int>, blk List<int>, boff int, xt List<int>, at List<int>, kh List<int>, kl List<int>) int {
+    var wh = List<int>.new()
+    var wl = List<int>.new()
+    var i = 0
+    for (i < 16) {
+        let p = boff + i * 4
+        wh.push(blk.get(p) * 256 + blk.get(p + 1))
+        wl.push(blk.get(p + 2) * 256 + blk.get(p + 3))
+        i = i + 1
+    }
+    for (i < 64) {
+        let w15h = wh.get(i - 15)
+        let w15l = wl.get(i - 15)
+        let s0h = xor16(xt, xor16(xt, rotr32_hi(w15h, w15l, 7), rotr32_hi(w15h, w15l, 18)), shr32_hi(w15h, w15l, 3))
+        let s0l = xor16(xt, xor16(xt, rotr32_lo(w15h, w15l, 7), rotr32_lo(w15h, w15l, 18)), shr32_lo(w15h, w15l, 3))
+
+        let w2h = wh.get(i - 2)
+        let w2l = wl.get(i - 2)
+        let s1h = xor16(xt, xor16(xt, rotr32_hi(w2h, w2l, 17), rotr32_hi(w2h, w2l, 19)), shr32_hi(w2h, w2l, 10))
+        let s1l = xor16(xt, xor16(xt, rotr32_lo(w2h, w2l, 17), rotr32_lo(w2h, w2l, 19)), shr32_lo(w2h, w2l, 10))
+
+        let slo = wl.get(i - 16) + s0l + wl.get(i - 7) + s1l
+        let shi = wh.get(i - 16) + s0h + wh.get(i - 7) + s1h + (slo / 65536)
+        wh.push(shi % 65536)
+        wl.push(slo % 65536)
+        i = i + 1
+    }
+
+    var ah = st.get(0);  var al = st.get(1)
+    var bh = st.get(2);  var bl = st.get(3)
+    var ch = st.get(4);  var cl = st.get(5)
+    var dh = st.get(6);  var dl = st.get(7)
+    var eh = st.get(8);  var el = st.get(9)
+    var fh = st.get(10); var fl = st.get(11)
+    var gh = st.get(12); var gl = st.get(13)
+    var hh = st.get(14); var hl = st.get(15)
+
+    var r = 0
+    for (r < 64) {
+        let s1h = xor16(xt, xor16(xt, rotr32_hi(eh, el, 6), rotr32_hi(eh, el, 11)), rotr32_hi(eh, el, 25))
+        let s1l = xor16(xt, xor16(xt, rotr32_lo(eh, el, 6), rotr32_lo(eh, el, 11)), rotr32_lo(eh, el, 25))
+        let ch_h = xor16(xt, and16(at, eh, fh), and16(at, 65535 - eh, gh))
+        let ch_l = xor16(xt, and16(at, el, fl), and16(at, 65535 - el, gl))
+
+        let t1_lo = hl + s1l + ch_l + kl.get(r) + wl.get(r)
+        let t1_hi = hh + s1h + ch_h + kh.get(r) + wh.get(r) + (t1_lo / 65536)
+        let t1h = t1_hi % 65536
+        let t1l = t1_lo % 65536
+
+        let s0h = xor16(xt, xor16(xt, rotr32_hi(ah, al, 2), rotr32_hi(ah, al, 13)), rotr32_hi(ah, al, 22))
+        let s0l = xor16(xt, xor16(xt, rotr32_lo(ah, al, 2), rotr32_lo(ah, al, 13)), rotr32_lo(ah, al, 22))
+        let maj_h = xor16(xt, xor16(xt, and16(at, ah, bh), and16(at, ah, ch)), and16(at, bh, ch))
+        let maj_l = xor16(xt, xor16(xt, and16(at, al, bl), and16(at, al, cl)), and16(at, bl, cl))
+
+        let t2_lo = s0l + maj_l
+        let t2_hi = s0h + maj_h + (t2_lo / 65536)
+        let t2h = t2_hi % 65536
+        let t2l = t2_lo % 65536
+
+        hh = gh; hl = gl
+        gh = fh; gl = fl
+        fh = eh; fl = el
+        let ne_lo = dl + t1l
+        let ne_hi = dh + t1h + (ne_lo / 65536)
+        eh = ne_hi % 65536
+        el = ne_lo % 65536
+        dh = ch; dl = cl
+        ch = bh; cl = bl
+        bh = ah; bl = al
+        let na_lo = t1l + t2l
+        let na_hi = t1h + t2h + (na_lo / 65536)
+        ah = na_hi % 65536
+        al = na_lo % 65536
+        r = r + 1
+    }
+
+    let a_lo = st.get(1) + al;  st.set(0, (st.get(0) + ah + (a_lo / 65536)) % 65536);  st.set(1, a_lo % 65536)
+    let b_lo = st.get(3) + bl;  st.set(2, (st.get(2) + bh + (b_lo / 65536)) % 65536);  st.set(3, b_lo % 65536)
+    let c_lo = st.get(5) + cl;  st.set(4, (st.get(4) + ch + (c_lo / 65536)) % 65536);  st.set(5, c_lo % 65536)
+    let d_lo = st.get(7) + dl;  st.set(6, (st.get(6) + dh + (d_lo / 65536)) % 65536);  st.set(7, d_lo % 65536)
+    let e_lo = st.get(9) + el;  st.set(8, (st.get(8) + eh + (e_lo / 65536)) % 65536);  st.set(9, e_lo % 65536)
+    let f_lo = st.get(11) + fl; st.set(10, (st.get(10) + fh + (f_lo / 65536)) % 65536); st.set(11, f_lo % 65536)
+    let g_lo = st.get(13) + gl; st.set(12, (st.get(12) + gh + (g_lo / 65536)) % 65536); st.set(13, g_lo % 65536)
+    let h_lo = st.get(15) + hl; st.set(14, (st.get(14) + hh + (h_lo / 65536)) % 65536); st.set(15, h_lo % 65536)
+    return 0
+}
+
+pub fn sha256_new() List<int> {
+    var st = List<int>.new()
+    st.push(27145); st.push(58983) // H0
+    st.push(47975); st.push(44677) // H1
+    st.push(15470); st.push(62322) // H2
+    st.push(42319); st.push(62778) // H3
+    st.push(20750); st.push(21119) // H4
+    st.push(39685); st.push(26764) // H5
+    st.push(8067);  st.push(55723) // H6
+    st.push(23520); st.push(52505) // H7
+    st.push(0); st.push(0); st.push(0) // total_b0, total_b1, total_b2
+    st.push(0) // [19] tail_len
+    st.push(0) // [20] closed
+    var i = 0
+    for (i < 64) {
+        st.push(0)
+        i = i + 1
+    }
+    return st
+}
+
+pub fn sha256_update_range(st List<int>, data List<int>, off int, len int) int {
+    if (st.len() < 85 || st.get(20) != 0) {
+        return -1
+    }
+    let n = data.len()
+    if (off < 0 || len < 0 || off + len > n) {
+        return -2
+    }
+    // Pre-validate every byte in [off, off + len) before advancing state.
+    var vi = off
+    let stop = off + len
+    for (vi < stop) {
+        let bv = data.get(vi)
+        if (bv < 0 || bv > 255) {
+            return -3
+        }
+        vi = vi + 1
+    }
+    if (len == 0) {
+        return 0
+    }
+
+    // Add len to 48-bit byte counter (t2, t1, t0 in base 65536).
+    let s0 = st.get(16) + len
+    let s1 = st.get(17) + (s0 / 65536)
+    let s2 = st.get(18) + (s1 / 65536)
+    st.set(16, s0 % 65536)
+    st.set(17, s1 % 65536)
+    st.set(18, s2 % 65536)
+
+    var xt = List<int>.new()
+    var at = List<int>.new()
+    var kh = List<int>.new()
+    var kl = List<int>.new()
+    build_xor4(xt)
+    build_and4(at)
+    build_sha_k(kh, kl)
+
+    var pos = off
+    var tlen = st.get(19)
+    if (tlen > 0) {
+        for (pos < stop && tlen < 64) {
+            st.set(21 + tlen, data.get(pos))
+            tlen = tlen + 1
+            pos = pos + 1
+        }
+        if (tlen == 64) {
+            var tail_blk = List<int>.new()
+            var ti = 0
+            for (ti < 64) {
+                tail_blk.push(st.get(21 + ti))
+                ti = ti + 1
+            }
+            sha256_compress(st, tail_blk, 0, xt, at, kh, kl)
+            tlen = 0
+        }
+    }
+    for (pos + 64 <= stop) {
+        sha256_compress(st, data, pos, xt, at, kh, kl)
+        pos = pos + 64
+    }
+    for (pos < stop) {
+        st.set(21 + tlen, data.get(pos))
+        tlen = tlen + 1
+        pos = pos + 1
+    }
+    st.set(19, tlen)
+    return 0
+}
+
+pub fn sha256_update(st List<int>, data List<int>) int {
+    let n = data.len()
+    return sha256_update_range(st, data, 0, n)
+}
+
+pub fn sha256_update_str(st List<int>, s Str) int {
+    var bs = List<int>.new()
+    var i = 0
+    let n = s.len()
+    for (i < n) {
+        let p = s.char_at(i).to_codepoint()
+        let np = utf8_len(p)
+        var k = 0
+        for (k < np) {
+            bs.push(byte_of(p, k))
+            k = k + 1
+        }
+        i = i + 1
+    }
+    let blen = bs.len()
+    return sha256_update_range(st, bs, 0, blen)
+}
+
+pub fn sha256_finalize_bytes(st List<int>) List<int> {
+    var out = List<int>.new()
+    if (st.len() < 85 || st.get(20) != 0) {
+        return out
+    }
+    st.set(20, 1)
+
+    var xt = List<int>.new()
+    var at = List<int>.new()
+    var kh = List<int>.new()
+    var kl = List<int>.new()
+    build_xor4(xt)
+    build_and4(at)
+    build_sha_k(kh, kl)
+
+    var blk = List<int>.new()
+    let tlen = st.get(19)
+    var i = 0
+    for (i < tlen) {
+        blk.push(st.get(21 + i))
+        i = i + 1
+    }
+    blk.push(128)
+    for (blk.len() % 64 != 56) {
+        blk.push(0)
+    }
+
+    let b0_raw = st.get(16) * 8
+    let b0 = b0_raw % 65536
+    let b1_raw = st.get(17) * 8 + (b0_raw / 65536)
+    let b1 = b1_raw % 65536
+    let b2_raw = st.get(18) * 8 + (b1_raw / 65536)
+    let b2 = b2_raw % 65536
+    let b3 = b2_raw / 65536
+
+    blk.push(b3 / 256); blk.push(b3 % 256)
+    blk.push(b2 / 256); blk.push(b2 % 256)
+    blk.push(b1 / 256); blk.push(b1 % 256)
+    blk.push(b0 / 256); blk.push(b0 % 256)
+
+    var boff = 0
+    for (boff < blk.len()) {
+        sha256_compress(st, blk, boff, xt, at, kh, kl)
+        boff = boff + 64
+    }
+
+    var wi = 0
+    for (wi < 8) {
+        let hi = st.get(wi * 2)
+        let lo = st.get(wi * 2 + 1)
+        out.push(hi / 256)
+        out.push(hi % 256)
+        out.push(lo / 256)
+        out.push(lo % 256)
+        wi = wi + 1
+    }
+    return out
+}
+
+pub fn sha256_finalize_hex(st List<int>) Str {
+    let raw = sha256_finalize_bytes(st)
+    if (raw.len() != 32) {
+        return ""
+    }
+    var acc = ""
+    var i = 0
+    for (i < 32) {
+        acc = acc + hex_byte(raw.get(i))
+        i = i + 1
+    }
+    return acc
+}
+
+pub fn sha256_bytes(bs List<int>) List<int> {
+    var st = sha256_new()
+    let rc = sha256_update(st, bs)
+    if (rc != 0) {
+        return List<int>.new()
+    }
+    return sha256_finalize_bytes(st)
+}
+
+pub fn sha256_hex_bytes(bs List<int>) Str {
+    var st = sha256_new()
+    let rc = sha256_update(st, bs)
+    if (rc != 0) {
+        return ""
+    }
+    return sha256_finalize_hex(st)
+}
+
+pub fn sha256_hex(data Str) Str {
+    var st = sha256_new()
+    let rc = sha256_update_str(st, data)
+    if (rc != 0) {
+        return ""
+    }
+    return sha256_finalize_hex(st)
+}
+
+pub fn sha256_bytes_str(data Str) List<int> {
+    var st = sha256_new()
+    let rc = sha256_update_str(st, data)
+    if (rc != 0) {
+        return List<int>.new()
+    }
+    return sha256_finalize_bytes(st)
+}
+
+// ---- IEEE CRC-32 (0xEDB88320, ZIP / ISO 3309) --------------------------------
+
+fn build_crc_tables16(xt List<int>, th List<int>, tl List<int>) int {
+    var i = 0
+    for (i < 16) {
+        var hi = 0
+        var lo = i
+        var k = 0
+        for (k < 4) {
+            let odd = lo % 2
+            lo = (lo / 2) + (hi % 2) * 32768
+            hi = hi / 2
+            if (odd == 1) {
+                let h0 = xt.get((hi % 16) * 16 + 8)
+                let h1 = xt.get(((hi / 16) % 16) * 16 + 11)
+                let h2 = xt.get(((hi / 256) % 16) * 16 + 13)
+                let h3 = xt.get((hi / 4096) * 16 + 14)
+                hi = ((h3 * 16 + h2) * 16 + h1) * 16 + h0
+                let l0 = xt.get((lo % 16) * 16 + 0)
+                let l1 = xt.get(((lo / 16) % 16) * 16 + 2)
+                let l2 = xt.get(((lo / 256) % 16) * 16 + 3)
+                let l3 = xt.get((lo / 4096) * 16 + 8)
+                lo = ((l3 * 16 + l2) * 16 + l1) * 16 + l0
+            }
+            k = k + 1
+        }
+        th.push(hi)
+        tl.push(lo)
+        i = i + 1
+    }
+    return 0
+}
+
+pub fn crc32_new() List<int> {
+    var st = List<int>.new()
+    st.push(65535) // [0] c_hi
+    st.push(65535) // [1] c_lo
+    st.push(0)     // [2] closed
+    return st
+}
+
+pub fn crc32_update_range(st List<int>, data List<int>, off int, len int) int {
+    if (st.len() < 3 || st.get(2) != 0) {
+        return -1
+    }
+    let n = data.len()
+    if (off < 0 || len < 0 || off + len > n) {
+        return -2
+    }
+    var vi = off
+    let stop = off + len
+    for (vi < stop) {
+        let bv = data.get(vi)
+        if (bv < 0 || bv > 255) {
+            return -3
+        }
+        vi = vi + 1
+    }
+    if (len == 0) {
+        return 0
+    }
+
+    var xt = List<int>.new()
+    var th = List<int>.new()
+    var tl = List<int>.new()
+    build_xor4(xt)
+    build_crc_tables16(xt, th, tl)
+
+    var c_hi = st.get(0)
+    var c_lo = st.get(1)
+    var pos = off
+    for (pos < stop) {
+        let byte_val = data.get(pos)
+        let idx0 = xt.get((c_lo % 16) * 16 + (byte_val % 16))
+        let s0_lo = (c_lo / 16) + (c_hi % 16) * 4096
+        let s0_hi = c_hi / 16
+        c_lo = xor16(xt, s0_lo, tl.get(idx0))
+        c_hi = xor16(xt, s0_hi, th.get(idx0))
+
+        let idx1 = xt.get((c_lo % 16) * 16 + (byte_val / 16))
+        let s1_lo = (c_lo / 16) + (c_hi % 16) * 4096
+        let s1_hi = c_hi / 16
+        c_lo = xor16(xt, s1_lo, tl.get(idx1))
+        c_hi = xor16(xt, s1_hi, th.get(idx1))
+        pos = pos + 1
+    }
+    st.set(0, c_hi)
+    st.set(1, c_lo)
+    return 0
+}
+
+pub fn crc32_update(st List<int>, data List<int>) int {
+    let n = data.len()
+    return crc32_update_range(st, data, 0, n)
+}
+
+pub fn crc32_update_str(st List<int>, s Str) int {
+    var bs = List<int>.new()
+    var i = 0
+    let n = s.len()
+    for (i < n) {
+        let p = s.char_at(i).to_codepoint()
+        let np = utf8_len(p)
+        var k = 0
+        for (k < np) {
+            bs.push(byte_of(p, k))
+            k = k + 1
+        }
+        i = i + 1
+    }
+    let blen = bs.len()
+    return crc32_update_range(st, bs, 0, blen)
+}
+
+pub fn crc32_finalize_hex(st List<int>) Str {
+    if (st.len() < 3 || st.get(2) != 0) {
+        return ""
+    }
+    st.set(2, 1)
+    let hi = 65535 - st.get(0)
+    let lo = 65535 - st.get(1)
+    return hex_u16(hi) + hex_u16(lo)
+}
+
+pub fn crc32_finalize_hi(st List<int>) int {
+    if (st.len() < 3 || st.get(2) != 0) {
+        return -1
+    }
+    st.set(2, 1)
+    return 65535 - st.get(0)
+}
+
+pub fn crc32_peek_lo(st List<int>) int {
+    if (st.len() < 3) {
+        return -1
+    }
+    return 65535 - st.get(1)
+}
+
+pub fn crc32_hex_bytes(bs List<int>) Str {
+    var st = crc32_new()
+    let rc = crc32_update(st, bs)
+    if (rc != 0) {
+        return ""
+    }
+    return crc32_finalize_hex(st)
+}
+
+pub fn crc32_hex(data Str) Str {
+    var st = crc32_new()
+    let rc = crc32_update_str(st, data)
+    if (rc != 0) {
+        return ""
+    }
+    return crc32_finalize_hex(st)
+}
+
+pub fn crc32_verify(bs List<int>, want_hi int, want_lo int) bool {
+    var st = crc32_new()
+    let rc = crc32_update(st, bs)
+    if (rc != 0) {
+        return false
+    }
+    let hi = crc32_finalize_hi(st)
+    let lo = crc32_peek_lo(st)
+    return hi == want_hi && lo == want_lo
+}

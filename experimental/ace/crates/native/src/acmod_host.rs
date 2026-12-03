@@ -25,20 +25,27 @@ pub const GRAPHICS_TABLE_ABI: u32 = 3;
 pub const MODEL_TABLE_ABI: u32 = 4;
 /// Adds the typed Image2D PNG content identity to the existing catalog.
 pub const IMAGE_TABLE_ABI: u32 = 5;
-/// Adds widget process-exit and env-get host services to the existing catalog.
-pub const WIDGET_PROCESS_TABLE_ABI: u32 = 6;
+/// PLAN-1193: adds `age.instance.dispatch.v1` on top of the frozen v1..v5 tiers.
+pub const INSTANCE_DISPATCH_TABLE_ABI: u32 = 6;
+/// PLAN-1190: adds widget process-exit and env-get host services (v7 tier).
+pub const WIDGET_PROCESS_TABLE_ABI: u32 = 7;
 /// The frozen v1 prefix. Extending the catalog cannot change this count.
 pub const LEGACY_SERVICE_COUNT: u32 = 27;
 pub const ASSET_SERVICE_COUNT: u32 = 29;
 pub const GRAPHICS_SERVICE_COUNT: u32 = 44;
 pub const MODEL_SERVICE_COUNT: u32 = 45;
 pub const IMAGE_SERVICE_COUNT: u32 = 46;
+/// The v6 tier's count (instance dispatch is the single v6 addition).
+pub const INSTANCE_DISPATCH_SERVICE_COUNT: u32 = 47;
+/// The v7 tier's first id (both widget process/env services).
+pub const WIDGET_PROCESS_SERVICE_COUNT: u32 = 47;
 pub const LEGACY_TABLE_ABI_NAME: &str = "ac.host.table/1";
 pub const ASSET_TABLE_ABI_NAME: &str = "ac.host.table/2";
 pub const GRAPHICS_TABLE_ABI_NAME: &str = "ac.host.table/3";
 pub const MODEL_TABLE_ABI_NAME: &str = "ac.host.table/4";
 pub const IMAGE_TABLE_ABI_NAME: &str = "ac.host.table/5";
-pub const WIDGET_PROCESS_TABLE_ABI_NAME: &str = "ac.host.table/6";
+pub const INSTANCE_DISPATCH_TABLE_ABI_NAME: &str = "ac.host.table/6";
+pub const WIDGET_PROCESS_TABLE_ABI_NAME: &str = "ac.host.table/7";
 /// One binding per instance. An AGE resource initializer needs it before init.
 pub const BIND_SYMBOL: &str = "acmod.host.bind.v1";
 /// The entry's answer when the attempt suspended (rolled back, replayable).
@@ -452,6 +459,11 @@ pub const SERVICES: &[ServiceSpec] = &[
         false,
         Shape::Image2DIdentity,
     ),
+    graphics(
+        ace_core::source::age_resources::INSTANCE_DISPATCH_SYMBOL,
+        "(i32,str)->i32",
+        ace_core::source::age_resources::CAP_AGE2D_SCENE,
+    ),
     s(
         "auto.widget.process.exit.v1",
         "(i32)->unit",
@@ -653,6 +665,16 @@ impl HostTable {
         }
     }
 
+    pub fn with_instance_dispatch(
+        ctx: i64,
+        call: unsafe extern "system" fn(i64, u32, u32, *mut HostFrame) -> i32,
+    ) -> Self {
+        Self {
+            abi: INSTANCE_DISPATCH_TABLE_ABI,
+            ..Self::new(INSTANCE_DISPATCH_SERVICE_COUNT, ctx, call)
+        }
+    }
+
     pub fn with_widget_process(
         ctx: i64,
         call: unsafe extern "system" fn(i64, u32, u32, *mut HostFrame) -> i32,
@@ -694,11 +716,17 @@ impl Profile {
     }
 
     pub fn table_contract(&self) -> (u32, u32, &'static str) {
-        if self.services.iter().any(|&id| id >= IMAGE_SERVICE_COUNT) {
+        if self.services.iter().any(|&id| id >= WIDGET_PROCESS_SERVICE_COUNT) {
             (
                 WIDGET_PROCESS_TABLE_ABI,
                 SERVICES.len() as u32,
                 WIDGET_PROCESS_TABLE_ABI_NAME,
+            )
+        } else if self.services.iter().any(|&id| id >= IMAGE_SERVICE_COUNT) {
+            (
+                INSTANCE_DISPATCH_TABLE_ABI,
+                INSTANCE_DISPATCH_SERVICE_COUNT,
+                INSTANCE_DISPATCH_TABLE_ABI_NAME,
             )
         } else if self.services.iter().any(|&id| id >= MODEL_SERVICE_COUNT) {
             (IMAGE_TABLE_ABI, IMAGE_SERVICE_COUNT, IMAGE_TABLE_ABI_NAME)
@@ -949,6 +977,42 @@ mod tests {
                 WIDGET_PROCESS_TABLE_ABI,
                 SERVICES.len() as u32,
                 WIDGET_PROCESS_TABLE_ABI_NAME
+            )
+        );
+
+
+        let dispatch_id =
+            service_id("age.instance.dispatch.v1").expect("instance.dispatch registered");
+        assert_eq!(dispatch_id, IMAGE_SERVICE_COUNT);
+        assert_eq!(
+            graphics_service_id("age.instance.dispatch.v1"),
+            Some(dispatch_id)
+        );
+        assert_eq!(
+            age_service_id("age.instance.dispatch.v1"),
+            Some(dispatch_id)
+        );
+        assert_eq!(asset_service_id("age.instance.dispatch.v1"), None);
+        assert_eq!(SERVICES[dispatch_id as usize].sig, "(i32,str)->i32");
+        assert_eq!(SERVICES[dispatch_id as usize].capability, "age2d.scene");
+        assert!(!SERVICES[dispatch_id as usize].suspend);
+
+        let touch = Profile {
+            services: vec![
+                service_id("age.query2d.sweep.v1").unwrap(),
+                png_id,
+                dispatch_id,
+            ],
+            ..Default::default()
+        };
+        assert!(touch.uses_assets());
+        assert!(touch.uses_graphics());
+        assert_eq!(
+            touch.table_contract(),
+            (
+                INSTANCE_DISPATCH_TABLE_ABI,
+                INSTANCE_DISPATCH_SERVICE_COUNT,
+                INSTANCE_DISPATCH_TABLE_ABI_NAME
             )
         );
     }

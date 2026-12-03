@@ -500,6 +500,26 @@ impl WidgetProgram {
         Ok(session)
     }
 
+    /// PLAN-984 B-EDIT：带 HTTP 后端且 `.Init` 阶段就调 widget host 内建
+    /// （如 `console_log`、`frame.begin_ms`）的应用必须在 `start` 之前挂好
+    /// `WidgetHostProvider`，再在 HTTP worker 作用域里执行初始化。
+    pub fn open_with_http_worker_and_host(
+        self: &Arc<Self>,
+        generation: u64,
+        viewport_width: i32,
+        limits: &ExecLimits,
+        provider: Arc<Mutex<dyn HttpProvider>>,
+        host: Arc<Mutex<dyn WidgetHostProvider>>,
+        timeout: Duration,
+    ) -> Result<WidgetSession, String> {
+        let session = self.link(generation, viewport_width)?;
+        session.set_widget_host(host);
+        session.with_http_worker(provider, Arc::new(CancelFlag::new(false)), timeout, || {
+            session.start(limits)
+        })?;
+        Ok(session)
+    }
+
     /// Link a routed mount, so its Store can be installed before the Init message.
     pub fn link_routed(
         self: &Arc<Self>,
@@ -2667,6 +2687,164 @@ widget App {
         assert!(unit_fields.as_ref().unwrap_err().contains("takes no record payload"), "{unit_fields:?}");
         let unknown = session.dispatch_fields("Missing", &[], &limits);
         assert!(unknown.as_ref().unwrap_err().contains("takes no record payload"), "{unknown:?}");
+    }
+
+    /// PLAN-984 B-EDIT: >24-handler Store real call lowering, multi-hop thin alias
+    /// (`ActQuit -> St_ActQuit -> St_CloseRequest`), `try { store.Helper() } catch {}`
+    /// move safety, `i64` model field, `print(...)` inside a widget session with a
+    /// `WidgetHostProvider`, and O(N log K) `Str.replace` over 64KB / 1024 newlines.
+    #[test]
+    fn plan984_large_store_aliases_try_i64_console_and_large_replace() {
+        use std::sync::{Arc, Mutex};
+        use ace_av_core::widget_host::WidgetHostProvider;
+
+        #[derive(Default)]
+        struct NoopHost;
+        impl WidgetHostProvider for NoopHost {
+            fn editor_text(&mut self, _: &str) -> Result<String, ace_av_core::host::HostError> { Ok(String::new()) }
+            fn editor_set_text(&mut self, _: &str, _: &str) -> Result<bool, ace_av_core::host::HostError> { Ok(false) }
+            fn editor_cursor_line(&mut self, _: &str) -> Result<i32, ace_av_core::host::HostError> { Ok(0) }
+            fn editor_cursor_col(&mut self, _: &str) -> Result<i32, ace_av_core::host::HostError> { Ok(0) }
+            fn editor_selection_len(&mut self, _: &str) -> Result<i32, ace_av_core::host::HostError> { Ok(0) }
+            fn editor_undo(&mut self, _: &str) -> Result<bool, ace_av_core::host::HostError> { Ok(false) }
+            fn editor_redo(&mut self, _: &str) -> Result<bool, ace_av_core::host::HostError> { Ok(false) }
+            fn editor_select_all(&mut self, _: &str) -> Result<bool, ace_av_core::host::HostError> { Ok(false) }
+            fn editor_cut(&mut self, _: &str) -> Result<bool, ace_av_core::host::HostError> { Ok(false) }
+            fn editor_copy(&mut self, _: &str) -> Result<bool, ace_av_core::host::HostError> { Ok(false) }
+            fn editor_paste(&mut self, _: &str) -> Result<bool, ace_av_core::host::HostError> { Ok(false) }
+            fn editor_fold_toggle(&mut self, _: &str, _: i32) -> Result<bool, ace_av_core::host::HostError> { Ok(false) }
+            fn editor_fold_hidden_count(&mut self, _: &str) -> Result<i32, ace_av_core::host::HostError> { Ok(0) }
+            fn console_log(&mut self, _: &str) -> Result<(), ace_av_core::host::HostError> { Ok(()) }
+            fn console_lines(&mut self) -> Result<String, ace_av_core::host::HostError> { Ok(String::new()) }
+            fn console_clear(&mut self) -> Result<(), ace_av_core::host::HostError> { Ok(()) }
+            fn fs_tree(&mut self, _: &str, _: i32) -> Result<String, ace_av_core::host::HostError> { Ok("[]".into()) }
+            fn fs_join(&mut self, a: &str, b: &str) -> Result<String, ace_av_core::host::HostError> { Ok(format!("{a}/{b}")) }
+            fn file_exists(&mut self, _: &str) -> Result<bool, ace_av_core::host::HostError> { Ok(false) }
+            fn file_read_text(&mut self, _: &str) -> Result<String, ace_av_core::host::HostError> { Ok(String::new()) }
+            fn file_write_text(&mut self, _: &str, _: &str) -> Result<(), ace_av_core::host::HostError> { Ok(()) }
+            fn env_get(&mut self, _: &str) -> Result<String, ace_av_core::host::HostError> { Ok(String::new()) }
+            fn process_exit(&mut self, _: i32) -> Result<(), ace_av_core::host::HostError> { Ok(()) }
+            fn storage_get(&mut self, _: &str) -> Result<String, ace_av_core::host::HostError> { Ok(String::new()) }
+            fn storage_set(&mut self, _: &str, _: &str) -> Result<(), ace_av_core::host::HostError> { Ok(()) }
+            fn time_now_sec(&mut self) -> Result<i32, ace_av_core::host::HostError> { Ok(0) }
+            fn frame_begin_ms(&mut self) -> Result<i64, ace_av_core::host::HostError> { Ok(42) }
+        }
+
+        // Build a Store with 28 handlers (>24 threshold) including a 2-hop alias,
+        // a try-wrapped store self-call, an i64 field, print(), and 64KB replace().
+        let mut store_msgs = String::from("CloseRequest, ActQuit, Helper, BigReplace");
+        let mut store_arms = String::from(
+            r#"
+        .Helper -> { .hits = .hits + 1 }
+        .CloseRequest -> {
+            try {
+                store.Helper()
+            } catch {
+                store.Helper()
+                .hits = -1
+            }
+            print("p984-widget-console-ok")
+            .closed = true
+        }
+        .ActQuit -> { store.CloseRequest() }
+        .BigReplace -> {
+            // 1024 lines * 64 chars = 64KB (>1024 newlines; used to overflow
+            // 1024 recursion frames and 60M O(N^2) byte-fuel).
+            var line Str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde\n"
+            var k int = 0
+            while k < 10 {
+                line = line + line
+                k = k + 1
+            }
+            let l0 int = line.len()
+            let stripped Str = line.replace("\n", "")
+            .removed = l0 - stripped.len()
+            .ts = frame.begin_ms()
+        }
+"#,
+        );
+        for i in 0..24 {
+            store_msgs.push_str(&format!(", Pad{i}"));
+            store_arms.push_str(&format!("        .Pad{i} -> {{ .hits = .hits + 1 }}\n"));
+        }
+        let store_src = format!(
+            r#"store BigStore {{
+    model {{
+        var hits int = 0
+        var closed bool = false
+        var removed int = 0
+        var ts i64 = 0
+    }}
+    msg {{ {store_msgs} }}
+    on {{
+{store_arms}    }}
+}}
+"#
+        );
+        let app_src = r#"use big_store: BigStore
+widget App {
+    msg { ActQuit, BigReplace }
+    on {
+        .ActQuit -> { store.ActQuit() }
+        .BigReplace -> { store.BigReplace() }
+    }
+    view {
+        col {
+            text f"hits=${.store.hits} removed=${.store.removed}" {}
+            if .store.closed { text "closed=yes" {} } else { text "closed=no" {} }
+        }
+    }
+}
+"#;
+        let inputs = [
+            PackageModuleInput {
+                package: "app".into(),
+                version: "1.0.0".into(),
+                id: "app".into(),
+                source: app_src.into(),
+                provider: None,
+            },
+            PackageModuleInput {
+                package: "app".into(),
+                version: "1.0.0".into(),
+                id: "big_store".into(),
+                source: store_src,
+                provider: None,
+            },
+        ];
+        let compiled = compile_age_package_widget_runtime(
+            &inputs,
+            "app::app",
+            LegacyWidgetAlias::Accept,
+            &[PACKAGES_CAPABILITY.into()],
+        )
+        .expect("large store package must compile and pass MIR verification");
+        let program = WidgetProgram::prepare(&compiled, "app::app").expect("prepare");
+        let limits = ExecLimits {
+            max_steps: 60_000_000,
+            max_slot_bytes: 64 * 1024 * 1024,
+            ..Default::default()
+        };
+        let host: Arc<Mutex<dyn WidgetHostProvider>> = Arc::new(Mutex::new(NoopHost));
+        let session = program
+            .open_with_viewport_host(1, 0, &limits, host)
+            .expect("open with widget host");
+        // Multi-hop thin alias: App::ActQuit -> St_ActQuit -> St_CloseRequest (with try + print)
+        session.dispatch("ActQuit", &[], &limits).expect("ActQuit");
+        // 64KB / 1024-newline iterative O(N log K) replace + i64 field update
+        session
+            .dispatch("BigReplace", &[], &limits)
+            .expect("BigReplace");
+        let rendered = format!(
+            "{:?}",
+            session
+                .package_view(&compiled.description, &compiled.widget_refs, &limits)
+                .unwrap()
+        );
+        assert!(
+            rendered.contains("hits=1 removed=1024") && rendered.contains("closed=yes"),
+            "unexpected rendered view: {rendered}"
+        );
     }
 }
 

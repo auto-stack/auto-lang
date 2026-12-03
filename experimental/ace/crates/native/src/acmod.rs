@@ -490,6 +490,7 @@ pub fn build_root(
         support_libs,
         None,
         None,
+        None,
     )
 }
 
@@ -543,6 +544,7 @@ fn build_root_from_program(
     support_libs: &[std::path::PathBuf],
     package: Option<(&str, &[(String, String)])>,
     graphics_hook: Option<(&str, String)>,
+    root_component: Option<&ace_core::source::age_component::RootComponentLocation>,
 ) -> Result<AcmodProduct, MnError> {
     if std::env::var("ACE_DUMP_MIR").is_ok() {
         eprintln!("BUILD_ROOT_ENTER funcs_hint={}", program.cell_names.len());
@@ -991,6 +993,7 @@ fn build_root_from_program(
                 size,
                 package,
                 graphics_hook.as_ref().map(|(name, _)| *name),
+                root_component,
             )
         },
     )?;
@@ -1173,6 +1176,7 @@ pub fn build_root_package_with_node(
             )
         })
         .collect();
+    let root_component = checked.root_component;
     let program = ace_core::source::age_component::ComponentEventProgram {
         checked: checked.checked,
         fields: checked.fields,
@@ -1202,6 +1206,7 @@ pub fn build_root_package_with_node(
         support_libs,
         Some((entry, &manifest)),
         graphics_hook,
+        Some(&root_component),
     )
 }
 
@@ -1222,6 +1227,7 @@ fn receipt_json_root(
     size: u32,
     package: Option<(&str, &[(String, String)])>,
     graphics_hook: Option<&str>,
+    root_component: Option<&ace_core::source::age_component::RootComponentLocation>,
 ) -> String {
     let mut out = String::new();
     out.push_str("{\n");
@@ -1254,6 +1260,16 @@ fn receipt_json_root(
     }
     if let Some((entry, manifest)) = package {
         out.push_str(&format!("  \"entry\": \"{}\",\n", json_escape(entry)));
+        if let Some(root) = root_component {
+            out.push_str(&format!(
+                "  \"root_component\": {{\"name\": \"{}\", \"span\": {{\"start\": {}, \"end\": {}, \"line\": {}, \"col\": {}}}}},\n",
+                json_escape(&root.name),
+                root.span.start,
+                root.span.end,
+                root.line,
+                root.col,
+            ));
+        }
         out.push_str("  \"modules\": [\n");
         for (index, (key, sha)) in manifest.iter().enumerate() {
             out.push_str(&format!(
@@ -1439,6 +1455,22 @@ fn receipt_json_root(
             ));
             out.push_str(&format!("  \"host_services\": [{}],\n", rows.join(", ")));
         }
+    }
+    if !program.absent_handlers.is_empty() {
+        out.push_str("  \"absent_handlers\": [\n");
+        for (index, (msg, reason)) in program.absent_handlers.iter().enumerate() {
+            out.push_str(&format!(
+                "    {{\"msg\": \"{}\", \"reason\": \"{}\"}}{}\n",
+                json_escape(msg),
+                json_escape(reason),
+                if index + 1 == program.absent_handlers.len() {
+                    ""
+                } else {
+                    ","
+                }
+            ));
+        }
+        out.push_str("  ],\n");
     }
     out.push_str("  \"entries\": [\n");
     for (index, entry) in entries.iter().enumerate() {
@@ -1745,6 +1777,22 @@ fn receipt_json(input: &ReceiptInput) -> String {
         ));
     }
     out.push_str("  ],\n");
+    if !program.absent_handlers.is_empty() {
+        out.push_str("  \"absent_handlers\": [\n");
+        for (index, (msg, reason)) in program.absent_handlers.iter().enumerate() {
+            out.push_str(&format!(
+                "    {{\"msg\": \"{}\", \"reason\": \"{}\"}}{}\n",
+                json_escape(msg),
+                json_escape(reason),
+                if index + 1 == program.absent_handlers.len() {
+                    ""
+                } else {
+                    ","
+                }
+            ));
+        }
+        out.push_str("  ],\n");
+    }
     out.push_str("  \"entries\": [\n");
     for (index, entry) in entries.iter().enumerate() {
         let record_param = entry

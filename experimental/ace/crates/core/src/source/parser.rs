@@ -187,23 +187,36 @@ fn parse_program_with_mode(
                 // PLAN-968: the scheduler face desugars with the legacy
                 // bare-brace `{ident}` dialect of the task sources.
                 let desugared = if profile.is_scheduler() {
-                    super::fstr::desugar_fstrings_sched(src).map(|text| (text, Vec::new()))
-                } else if profile.is_auto_language() {
-                    super::fstr::desugar_fstrings_auto(src)
-                } else {
-                    super::fstr::desugar_fstrings(src).map(|text| (text, Vec::new()))
-                };
-                match desugared {
-                    Ok(s) => s,
-                    Err(msg) => {
-                        return Err(Diagnostic {
-                            stage: crate::atom_text::Stage::Text,
-                            code: "source.fstr-syntax".to_string(),
+                    super::fstr::desugar_fstrings_sched(src)
+                        .map(|text| (text, Vec::new()))
+                        .map_err(|message| super::fstr::FStrError {
+                            message,
                             span: Span {
                                 start: 0,
                                 end: src.len(),
                             },
-                            message: msg,
+                        })
+                } else if profile.is_auto_language() {
+                    super::fstr::desugar_fstrings_auto(src)
+                } else {
+                    super::fstr::desugar_fstrings(src)
+                        .map(|text| (text, Vec::new()))
+                        .map_err(|message| super::fstr::FStrError {
+                            message,
+                            span: Span {
+                                start: 0,
+                                end: src.len(),
+                            },
+                        })
+                };
+                match desugared {
+                    Ok(s) => s,
+                    Err(err) => {
+                        return Err(Diagnostic {
+                            stage: crate::atom_text::Stage::Text,
+                            code: "source.fstr-syntax".to_string(),
+                            span: err.span,
+                            message: err.message,
                             surface: None,
                         })
                     }
@@ -219,7 +232,7 @@ fn parse_program_with_mode(
             };
             let restore = |span| super::fstr::restore_span(&rewrites, span);
             let (program, has_instances, mut metadata) = projected.map_err(|mut diagnostic| {
-                if diagnostic.code.starts_with("source.attribute-") {
+                if !rewrites.is_empty() {
                     diagnostic.span = restore(diagnostic.span);
                 }
                 diagnostic

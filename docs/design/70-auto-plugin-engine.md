@@ -2,7 +2,7 @@
 
 **状态**　r1 首期已交付，2026-12-02。首个宿主为 AutoEdit，首个扩展点为 `editor.syntax/v1`。实施合同见 [PLAN-1183](../plans/archive/1183-ape-autoedit-syntax.md)。
 
-阶段依赖、后续候选与立项状态见 [APE 交付路线](strategy/ape-delivery-roadmap.md)。
+阶段依赖、后续计划与交付状态见 [APE 交付路线](strategy/ape-delivery-roadmap.md)。
 
 ## 1. 设计动机与已有能力
 

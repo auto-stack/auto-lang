@@ -112,7 +112,7 @@ pub(crate) fn is_frozen_age_json_module(input: &PackageModuleInput) -> bool {
 }
 
 /// Ordinary Auto (`Faces::Auto`) source-owned JSON module composing `json.at` primitives and `json_auto.at`.
-pub(crate) fn auto_json_input() -> PackageModuleInput {
+pub fn auto_json_input() -> PackageModuleInput {
     PackageModuleInput {
         package: STDLIB_PACKAGE.into(),
         version: STDLIB_VERSION.into(),
@@ -123,7 +123,7 @@ pub(crate) fn auto_json_input() -> PackageModuleInput {
 }
 
 /// Ordinary Auto (`Faces::Auto`) source-owned RFC-4180 CSV module (`stdlib/ace/std/csv.at`).
-pub(crate) fn auto_csv_input() -> PackageModuleInput {
+pub fn auto_csv_input() -> PackageModuleInput {
     PackageModuleInput {
         package: STDLIB_PACKAGE.into(),
         version: STDLIB_VERSION.into(),
@@ -210,6 +210,7 @@ const SYS_SYSPLAT_WIN: &str = include_str!("../../../../../../../stdlib/ace/sys/
 const SYS_SYSPLAT_LNX: &str = include_str!("../../../../../../../stdlib/ace/sys/sysplat_lnx.at");
 const SYS_PATH: &str = include_str!("../../../../../../../stdlib/ace/sys/path.at");
 const SYS_FILE: &str = include_str!("../../../../../../../stdlib/ace/sys/file.at");
+const SYS_IO: &str = include_str!("../../../../../../../stdlib/ace/sys/io.at");
 const SYS_ENV: &str = include_str!("../../../../../../../stdlib/ace/sys/env.at");
 const SYS_PROCESS: &str = include_str!("../../../../../../../stdlib/ace/sys/process.at");
 /// PLAN-982 (Q-982-2 裁定 B，第一步): the vetted ARGV provider — the narrow
@@ -222,6 +223,12 @@ const SYS_TIME: &str = include_str!("../../../../../../../stdlib/ace/sys/time.at
 const SYS_RAND: &str = include_str!("../../../../../../../stdlib/ace/sys/rand.at");
 const SYS_STORAGE: &str = include_str!("../../../../../../../stdlib/ace/sys/storage.at");
 const SYS_ZIP: &str = include_str!("../../../../../../../stdlib/ace/sys/zip.at");
+/// PLAN-1185 T-01: typed metadata, directory cursor, bounded walk/glob, and exclusive temp resources.
+const SYS_FS: &str = include_str!("../../../../../../../stdlib/ace/sys/fs.at");
+/// PLAN-1186 T-04: bounded streaming file SHA-256 and IEEE CRC-32 over std.digest.
+const SYS_FILEDIGEST: &str = include_str!("../../../../../../../stdlib/ace/sys/filedigest.at");
+/// PLAN-1196 T-02: atomic gzip file compression and bounded decompression over std.gzip.
+const SYS_GZIPFILE: &str = include_str!("../../../../../../../stdlib/ace/sys/gzipfile.at");
 /// PLAN-1147 T-03: the byte-buffer module (opaque ledger handles,
 /// generation-checked ranges, cursor / endianness / varint, bulk byte
 /// lists). Same frozen identity: the accepted source is this repo file.
@@ -235,6 +242,8 @@ const SYS_HTTPFILE: &str = include_str!("../../../../../../../stdlib/ace/sys/htt
 const SYS_HTTP: &str = include_str!("../../../../../../../stdlib/ace/sys/http.at");
 /// PLAN-1184 T-03: pure-Auto streaming HTTP/1.1 client over std.httpwire.
 const SYS_HTTPCLIENT: &str = include_str!("../../../../../../../stdlib/ace/sys/httpclient.at");
+/// PLAN-1195 T-05: minimal HTTP/1.1 server (selectively assembled only on std.httpserver).
+const SYS_HTTPSERVER: &str = include_str!("../../../../../../../stdlib/ace/sys/httpserver.at");
 const SYS_BYTESTREAM: &str = include_str!("../../../../../../../stdlib/ace/sys/bytestream.at");
 
 const ASM_LIST_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/list.at");
@@ -247,6 +256,20 @@ const ASM_BYTES_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm
 const ASM_MAP_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/map.at");
 /// PLAN-1184 T-02: RFC 3986 typed URL parser, resolver, and percent-codec.
 const ASM_URL_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/url.at");
+/// PLAN-1186 T-02/T-03: shared pure-Auto SHA-256 and IEEE CRC-32.
+const ASM_DIGEST_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/digest.at");
+/// PLAN-1196 T-02: shared pure-Auto RFC 1952/1951 streaming gzip encoder & bounded decoder.
+const ASM_GZIP_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/gzip.at");
+/// PLAN-1202 T-02: shared pure-Auto Gregorian calendar, Duration, UTC DateTime, and RFC 3339.
+const ASM_DATETIME_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/datetime.at");
+/// PLAN-1203 T-02: pinned Unicode 16.0.0 classification, case folding, and NFD/NFC normalization.
+const ASM_UNICODE_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/unicode.at");
+/// PLAN-1204 T-01: incremental streaming JSON tokenizer and exact u64/i64 validator.
+const ASM_JSONSTREAM_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/jsonstream.at");
+/// PLAN-1204 T-02: incremental streaming RFC 4180 CSV parser.
+const ASM_CSVSTREAM_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/csvstream.at");
+/// PLAN-1205 T-01: pure-Auto bounded Thompson NFA regex engine over std.unicode.
+const ASM_REGEX_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/regex.at");
 
 /// 装配标准库集的平铺文件闭包（discover/assemble 消费；按名排序由调用方
 /// 的 assemble 逻辑负责）。纯 Auto 模块无来源候选（provider 选择面允许
@@ -262,6 +285,13 @@ pub fn stdlib_assembled_files() -> Vec<(String, String)> {
         ("bytes.at".to_string(), ASM_BYTES_PUBLIC.to_string()),
         ("map.at".to_string(), ASM_MAP_PUBLIC.to_string()),
         ("url.at".to_string(), ASM_URL_PUBLIC.to_string()),
+        ("digest.at".to_string(), ASM_DIGEST_PUBLIC.to_string()),
+        ("gzip.at".to_string(), ASM_GZIP_PUBLIC.to_string()),
+        ("datetime.at".to_string(), ASM_DATETIME_PUBLIC.to_string()),
+        ("unicode.at".to_string(), ASM_UNICODE_PUBLIC.to_string()),
+        ("jsonstream.at".to_string(), ASM_JSONSTREAM_PUBLIC.to_string()),
+        ("csvstream.at".to_string(), ASM_CSVSTREAM_PUBLIC.to_string()),
+        ("regex.at".to_string(), ASM_REGEX_PUBLIC.to_string()),
     ]
 }
 
@@ -277,12 +307,16 @@ pub fn stdlib_sys_files() -> Vec<(String, String)> {
         ("sysplat_lnx.at".to_string(), SYS_SYSPLAT_LNX.to_string()),
         ("path.at".to_string(), SYS_PATH.to_string()),
         ("file.at".to_string(), SYS_FILE.to_string()),
+        ("io.at".to_string(), SYS_IO.to_string()),
         ("env.at".to_string(), SYS_ENV.to_string()),
         ("process.at".to_string(), SYS_PROCESS.to_string()),
         ("time.at".to_string(), SYS_TIME.to_string()),
         ("rand.at".to_string(), SYS_RAND.to_string()),
         ("storage.at".to_string(), SYS_STORAGE.to_string()),
         ("zip.at".to_string(), SYS_ZIP.to_string()),
+        ("fs.at".to_string(), SYS_FS.to_string()),
+        ("filedigest.at".to_string(), SYS_FILEDIGEST.to_string()),
+        ("gzipfile.at".to_string(), SYS_GZIPFILE.to_string()),
         ("buffer.at".to_string(), SYS_BUFFER.to_string()),
         ("bytestream.at".to_string(), SYS_BYTESTREAM.to_string()),
     ]
@@ -297,6 +331,7 @@ pub fn stdlib_http_files() -> Vec<(String, String)> {
         ("httpwire.at".to_string(), SYS_HTTPWIRE.to_string()),
         ("httpfile.at".to_string(), SYS_HTTPFILE.to_string()),
         ("httpclient.at".to_string(), SYS_HTTPCLIENT.to_string()),
+        ("httpserver.at".to_string(), SYS_HTTPSERVER.to_string()),
         ("http.at".to_string(), SYS_HTTP.to_string()),
     ]
 }
@@ -312,17 +347,22 @@ pub fn is_frozen_std_sys_module(id: &str, version: &str, source: &str) -> bool {
             || matches!(id, "sysplat_lnx" if source == SYS_SYSPLAT_LNX)
             || matches!(id, "path" if source == SYS_PATH)
             || matches!(id, "file" if source == SYS_FILE)
+            || matches!(id, "io" if source == SYS_IO)
             || matches!(id, "env" if source == SYS_ENV)
             || matches!(id, "process" if source == SYS_PROCESS || source == SYS_PROCESS_ARGV)
             || matches!(id, "time" if source == SYS_TIME)
             || matches!(id, "rand" if source == SYS_RAND)
             || matches!(id, "storage" if source == SYS_STORAGE)
             || matches!(id, "zip" if source == SYS_ZIP)
+            || matches!(id, "fs" if source == SYS_FS)
+            || matches!(id, "filedigest" if source == SYS_FILEDIGEST)
+            || matches!(id, "gzipfile" if source == SYS_GZIPFILE)
             || matches!(id, "buffer" if source == SYS_BUFFER)
             || matches!(id, "bytestream" if source == SYS_BYTESTREAM)
             || matches!(id, "httpwire" if source == SYS_HTTPWIRE)
             || matches!(id, "httpfile" if source == SYS_HTTPFILE)
             || matches!(id, "httpclient" if source == SYS_HTTPCLIENT)
+            || matches!(id, "httpserver" if source == SYS_HTTPSERVER)
             || matches!(id, "http" if source == SYS_HTTP))
 }
 
@@ -358,6 +398,13 @@ pub fn is_frozen_std_assembled_module(
         || matches!(id, "bytes" if source == ASM_BYTES_PUBLIC)
         || matches!(id, "map" if source == ASM_MAP_PUBLIC)
         || matches!(id, "url" if source == ASM_URL_PUBLIC)
+        || matches!(id, "digest" if source == ASM_DIGEST_PUBLIC)
+        || matches!(id, "gzip" if source == ASM_GZIP_PUBLIC)
+        || matches!(id, "datetime" if source == ASM_DATETIME_PUBLIC)
+        || matches!(id, "unicode" if source == ASM_UNICODE_PUBLIC)
+        || matches!(id, "jsonstream" if source == ASM_JSONSTREAM_PUBLIC)
+        || matches!(id, "csvstream" if source == ASM_CSVSTREAM_PUBLIC)
+        || matches!(id, "regex" if source == ASM_REGEX_PUBLIC)
 }
 
 #[cfg(test)]

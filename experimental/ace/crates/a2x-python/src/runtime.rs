@@ -1616,7 +1616,7 @@ _SYS_PROC = {
 
 
 def _sys_io_error(exc):
-    _RT.pio_last_error = getattr(exc, "errno", None) or 5
+    _RT.pio_last_error = getattr(exc, "winerror", None) or getattr(exc, "errno", None) or 5
     return -8
 
 
@@ -1702,15 +1702,23 @@ def _sys_path_op(op_id, args):
     try:
         if op_id.startswith("file.path_attrs"):
             import stat
-            st = os.stat(src)
+            st = os.lstat(src)
             bits = 0
-            if stat.S_ISDIR(st.st_mode):
-                bits |= 1
-            if not os.access(src, os.W_OK):
-                try:
-                    bits |= 2 if (st.st_mode & 0o200) == 0 else 0
-                except OSError:
-                    pass
+            fa = getattr(st, "st_file_attributes", None)
+            if fa is not None:
+                if fa & 0x10:
+                    bits |= 1
+                if fa & 0x01:
+                    bits |= 2
+                if fa & 0x0400:
+                    bits |= 4
+            else:
+                if stat.S_ISDIR(st.st_mode):
+                    bits |= 1
+                if (st.st_mode & 0o200) == 0:
+                    bits |= 2
+                if stat.S_ISLNK(st.st_mode):
+                    bits |= 4
             return bits
         if op_id.startswith("file.delete"):
             os.remove(src)

@@ -1,0 +1,204 @@
+// ACE system library — Streaming file digests (PLAN-1186 T-04).
+// Reads files in bounded 4096-byte chunks over platform file ports and
+// feeds shared pure-Auto std.digest (SHA-256 / IEEE CRC-32) with O(1) memory.
+// Explicit max_bytes > 1048576 enters transfer_begin(max_bytes) and always
+// calls transfer_end() on exit.
+
+#in sys is current {
+    Windows -> {
+        use std.sysplat_win.pf_open
+        use std.sysplat_win.pf_read_some
+        use std.sysplat_win.pf_close
+        use std.sysplat_win.buf_alloc
+        use std.sysplat_win.buf_free
+        use std.sysplat_win.OPEN_READ
+    }
+    Linux -> {
+        use std.sysplat_lnx.pf_open
+        use std.sysplat_lnx.pf_read_some
+        use std.sysplat_lnx.pf_close
+        use std.sysplat_lnx.buf_alloc
+        use std.sysplat_lnx.buf_free
+        use std.sysplat_lnx.OPEN_READ
+    }
+}
+
+use std.digest.sha256_new
+use std.digest.sha256_update
+use std.digest.sha256_finalize_hex
+use std.digest.crc32_new
+use std.digest.crc32_update
+use std.digest.crc32_finalize_hex
+
+fn fd_classify_os_err(code int, raw int) Str {
+    if (code == -9) { return "invalid_encoding" }
+    if (code == -4) { return "invalid_path" }
+    if (code == -10) { return "unsupported" }
+    if (code == -11) { return "timeout" }
+    if (code == -2) { return "invalid_handle" }
+    if (code == -3 || code == -5 || code == -7) { return "resource_limit" }
+    if (raw == 2 || raw == 3) { return "not_found" }
+    if (raw == 5 || raw == 13) { return "permission_denied" }
+    return "os_error"
+}
+
+pub type FileDigestResult {
+    ok bool
+    err Str
+    os_err int
+    hex Str
+    bytes_read int
+}
+
+fn fd_err(code int, raw int, read_n int) FileDigestResult {
+    let msg = fd_classify_os_err(code, raw)
+    return FileDigestResult {
+        ok: false,
+        err: msg.clone(),
+        os_err: raw,
+        hex: "",
+        bytes_read: read_n
+    }
+}
+
+fn fd_budget_err(read_n int) FileDigestResult {
+    return FileDigestResult {
+        ok: false,
+        err: "budget_exceeded",
+        os_err: 0,
+        hex: "",
+        bytes_read: read_n
+    }
+}
+
+fn stream_file_digest(path Str, max_bytes int, use_sha256 bool) FileDigestResult {
+    if (path.len() == 0) {
+        return fd_err(-4, 0, 0)
+    }
+    var limit = max_bytes
+    if (limit <= 0) {
+        limit = 1048576
+    }
+    var xfer_active = false
+    if (limit > 1048576) {
+        let tb = transfer_begin(limit)
+        if (tb != 0) {
+            return fd_err(tb, io_last_error(), 0)
+        }
+        xfer_active = true
+    }
+    let h = pf_open(path, OPEN_READ())
+    if (h <= 0) {
+        let raw = io_last_error()
+        if (xfer_active) { let _te = transfer_end() }
+        return fd_err(h, raw, 0)
+    }
+    let region = buf_alloc(4096)
+    if (region < 0) {
+        let _c = pf_close(h)
+        if (xfer_active) { let _te = transfer_end() }
+        return fd_err(region, 0, 0)
+    }
+
+    var st_sha = sha256_new()
+    var st_crc = crc32_new()
+    var total = 0
+    var failed = false
+    var budget_hit = false
+    var fail_code = 0
+    var fail_raw = 0
+    var done = false
+
+    for (!done) {
+        let n = pf_read_some(h, region, 0, 4096)
+        if (n < 0) {
+            failed = true
+            fail_code = n
+            fail_raw = io_last_error()
+            done = true
+        } else {
+            if (n == 0) {
+                done = true
+            } else {
+                total = total + n
+                if (total > limit) {
+                    budget_hit = true
+                    done = true
+                } else {
+                    var chunk = List<int>.new()
+                    var i = 0
+                    for (i < n) {
+                        let b = mem_read_u8(region, i)
+                        if (b < 0) {
+                            failed = true
+                            fail_code = b
+                            fail_raw = 0
+                            done = true
+                            break
+                        }
+                        chunk.push(b)
+                        i = i + 1
+                    }
+                    if (!failed) {
+                        if (use_sha256) {
+                            let rc = sha256_update(st_sha, chunk)
+                            if (rc != 0) {
+                                failed = true
+                                fail_code = rc
+                                done = true
+                            }
+                        } else {
+                            let rc = crc32_update(st_crc, chunk)
+                            if (rc != 0) {
+                                failed = true
+                                fail_code = rc
+                                done = true
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let _bf = buf_free(region)
+    let _fc = pf_close(h)
+    if (xfer_active) {
+        let _te = transfer_end()
+    }
+    if (budget_hit) {
+        return fd_budget_err(total)
+    }
+    if (failed) {
+        return fd_err(fail_code, fail_raw, total)
+    }
+    var hex = ""
+    if (use_sha256) {
+        hex = sha256_finalize_hex(st_sha)
+    } else {
+        hex = crc32_finalize_hex(st_crc)
+    }
+    return FileDigestResult {
+        ok: true,
+        err: "",
+        os_err: 0,
+        hex: hex.clone(),
+        bytes_read: total
+    }
+}
+
+pub fn file_sha256_stream(path Str, max_bytes int) FileDigestResult {
+    return stream_file_digest(path, max_bytes, true)
+}
+
+pub fn file_crc32_stream(path Str, max_bytes int) FileDigestResult {
+    return stream_file_digest(path, max_bytes, false)
+}
+
+pub fn file_sha256(path Str) Str {
+    let r = file_sha256_stream(path, 1048576)
+    if (!r.ok) {
+        return ""
+    }
+    return r.hex.clone()
+}

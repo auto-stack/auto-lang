@@ -458,6 +458,10 @@ pub trait CodeEditorHostProvider: Send + Sync {
     fn copy(&self, key: &str) -> Option<bool>;
     /// 2924：OS 剪贴板→光标处插入。None 同上。
     fn paste(&self, key: &str) -> Option<bool>;
+    /// 9924：PLAN-1198 读取指定编辑器的 APE 大纲 JSON（无大纲或未启用时返回 `"[]"`）。
+    fn ape_outline(&self, _key: &str) -> String {
+        "[]".to_string()
+    }
 }
 
 /// 进程级默认 code editor host provider（显式注册；None = 未注册 → shim

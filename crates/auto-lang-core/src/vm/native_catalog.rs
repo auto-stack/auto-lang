@@ -550,6 +550,8 @@ macro_rules! for_each_native {
             // 下一占用 9930 http.transfer——沿 9900+ 高段续段纪律）===
             (9922, NATIVE_SCROLL_TO_CHILD, shim_scroll_to_child, "auto.scroll.to_child"),
             (9923, NATIVE_SCROLL_ANCHOR_STATE, shim_scroll_anchor_state, "auto.scroll.anchor_state"),
+            // === PLAN-1198: APE editor.outline/v1 query ===
+            (9924, NATIVE_CODE_EDITOR_APE_OUTLINE, shim_code_editor_ape_outline, "auto.code_editor.ape_outline"),
             // 014 直键入:terminal 键入队列 → 引擎裸写(键盘直键入泵)。
             (2957, NATIVE_TERM_ENGINE_PUMP_INPUT, shim_term_pump_input, "auto.term.engine_pump_input"),
             // 014:几何随动 + 光标格(apply_resize 取注册表待定几何;
@@ -887,6 +889,7 @@ macro_rules! for_each_bigvm_native {
             // PLAN-716 Phase 2 (供⑧): 9921——原 9920 与 ui.focus 撞号（见
             // for_each_native 组C 注）。
             ("auto.diff_files_window", 9921, String),
+            ("auto.code_editor.ape_outline", 9924, String),
             // === Plan 413 follow-up: console natives (in-app Console panel) ===
             ("auto.console.log", 2916, Bool),
             ("auto.console.lines", 2917, String),
@@ -2111,6 +2114,7 @@ pub const NATIVE_ID_ENTRIES: &[(&str, u16)] = &[
     // （http.Request.method 族）会占号后被静态 shim 覆写，2939 同款坑）。
     ("auto.scroll.to_child", 9922),
     ("auto.scroll.anchor_state", 9923),
+    ("auto.code_editor.ape_outline", 9924),
     // Plan 555 T06: 分发组合子（interop.* 限定名 + 裸名别名——裸名
     // resolve_qualified 经 NATIVE_ID_MAP 惰性注册命中）。
     ("interop.obj_get", 1860),

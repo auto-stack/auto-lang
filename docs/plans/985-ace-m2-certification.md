@@ -4,8 +4,8 @@ status: executing
 feature_name: M2两阶段验收与完整义务联合认证
 author: [Codex]
 created_at: 2026-11-06
-updated_at: 2026-12-02
-plan_revision: 45
+updated_at: 2026-12-03
+plan_revision: 46
 current_step: 6
 total_steps: 14
 depends_on: [PLAN-971, PLAN-972, PLAN-973, PLAN-974, PLAN-975, PLAN-976, PLAN-977, PLAN-978, PLAN-984, PLAN-941, PLAN-1064, PLAN-1065, PLAN-1068, PLAN-1071, PLAN-1072, PLAN-1073, PLAN-1074, PLAN-1075, PLAN-1076, PLAN-1077, PLAN-1097, PLAN-1099, PLAN-1100, PLAN-1101, PLAN-1102, PLAN-1103, PLAN-1104, PLAN-1105]
@@ -19,6 +19,29 @@ touched_goals: [GOAL-002]
 ## 0. 变更摘要
 
 2026-11-19。B 最终按 [AGE 交付表](../design/strategy/age-m2-three-route-strategy.md#后继交付与消费) 逐域接收 AV、AC、A2R 和两游戏发行。源、行为、oracle 和两个 ZIP 原分母保持；已签 A 冻结收据及任务进度保持。
+
+### 2026-12-03 r46 · M2-B 阶段收据接收与义务账本对账（`126/162 landed`）
+
+- **工作树与账本维护（`D:/autostack/.wt/lang-985/auto-lang` `plan-985-dev` @ `c62e5180be` → 合入 `master`）**：
+  - 合并 `master`（`7b17ff2ea2`）后，对 `crates/auto-lang/test/cases/ace-m2/m2-cert-985/ab-obligations.tsv`（新 SHA-256 `7ba1e914401ff6c926a3f22c33fe2fa9af97a6d66fd096d408e90d901d6c8e87`）重钉 103 条 B 期演化规范的 SHA-16 摘要，并按已归档交付计划将 **16 条 B-phase 义务**由 `pending` 转为 `landed`（总计 **162 行：`126 landed`、`36 pending`、`0 inflight`**）；同时将 `obligation_ledger.rs::p985_wrong_source_hash_is_red` 改为动态读取 `L-01` 钉值而非硬编码旧哈希。
+  - 在洁净工作树 `D:/autostack/.wt/lang-985/auto-lang` 实跑 `cargo test -p auto-lang-core --lib obligation_ledger --offline`：**8/8 PASS**（0.12s）；只读独立复审（`f9cd63b4-6fcd-4109-8d32-26c028c876af`）返回 **`outcome: pass`**（0 阻塞、0 遗留）。（注：合入后在 `master` 根检出重跑时，因并行会话在工作区留有未提交的 `docs/specs/ace-migration/m2-autoui.md` 编辑，触发预期的 3 条 `sha256 mismatch` 守卫，属并发脏写归因；`HEAD` 上已提交版本 8/8 全绿。）
+- **本轮正式接收的已归档 M2-B 交付（含前置与边界）**：
+  - **AGE A2R 双游戏独立发行与完整 AC/A2R 链路**：
+    - [PLAN-1076](archive/1076-age-a2r-game-2d.md)（2D：`auto-ui` `13dd5fc4b5`、`age-examples` `f90952fd79`、`auto-lang` `e314e67b82`，G2-01..09 A2R Oracle 13/13 + 6/6 源变异，`platformer-2d-windows-x64-20261203-a2r-3f5d7dfd.zip` `29576c49...` `VERIFY PASS`）
+    - [PLAN-1077](archive/1077-age-a2r-game-3d.md)（3D：`auto-ui` `5c55de8fba`、`age-examples` `b97e60297c`、`auto-lang` `2470d26732`，G3-01..08 A2R Oracle 13/13 + 6/6 源变异，`platformer-3d-windows-x64-20261203-a2r-2b796b69.zip` `d5ce837b...` `VERIFY PASS`）
+    - 协同落主的前置归档：[PLAN-1191](archive/1191-age-platformer-native-ac-closeout.md)（G2/G3 完整原生 AC + F5 回执，保留 `D-1104-G2-AC-03`/`D-1105-G3-AC-03` 开放边界）、[PLAN-1187](archive/1187-ace-a2r-graphics-host-lane.md)（MAP/ASSET/PBR/CLIP A2R）、[PLAN-1193](archive/1193-age-topdown-dual-backend-prerequisites.md)（Topdown 双端触碰 + A2R PNG）、[PLAN-1192](archive/1192-ace-a2r-w3-lifecycle-and-view.md)（W3 A2R 隐藏记录释放）
+    - 账本落位：`F-11`（`m2-age.md`）转为 **`landed`**；`K-02`/`C-08` 保留 `pending`（归 `981/987` 退役收口）。
+  - **Web / AutoMan / AutoUI Vue & Tauri / Shell / 标准库已归档交付**：
+    - [PLAN-983](archive/983-ace-m2-web.md) → `E-01`..`E-06`（6 行）转为 `landed`（`m2-web.md`）
+    - [PLAN-982](archive/982-ace-m2-man-gen.md) → `D-01`..`D-04`、`D-06`、`D-08`、`F-06`（7 行）转为 `landed`（`m2-man-gen.md`；保留 `A-11`/`S-25`/`D-09` `pending` 与 `D-982-01`、`D-1188-01/02` 边界）
+    - [PLAN-1072](archive/1072-autoui-vue-web.md) & [PLAN-1073](archive/1073-autoui-tauri.md) → `C-02`、`C-03`（2 行）转为 `landed`（`m2-autoui.md`；保留 `D-1072-02`、`D-1073-01..05` 边界）
+    - [PLAN-1182](archive/1182-ace-shell-script-dynamic-and-entry.md)、[PLAN-1194](archive/1194-ace-a2r-package-stdlib-data-compat.md)、[PLAN-1195](archive/1195-ace-a2r-controlled-host-streaming-network.md) 已归档收据纳入基线。
+- **仍留 `pending` 的 36 行（按在途 owner 归类，不提前勾选 T-02/T-03/T-04/T-08）**：
+  - 用户裁定延期（2 行）：`B-04`（Godot）、`B-06`（SCENE）
+  - `1068` / `1190` / `980`（UI 原生与桌面余项，6 行）：`L-45`、`C-01`、`C-04`、`C-05`、`C-09`、`C-10`（及 `S-20` 跨 `OS064`）
+  - `OS064` / `984` / `1188`（OS 桌面与 20 应用迁移，11 行）：`S-20`、`S-21`、`F-01`..`F-05`、`F-08`、`F-09`、`F-13`、`F-14`、`K-03`、`K-05`（另含 `K-07` 跨 `986`）
+  - `977` / `971` / `982` 余项（3 行）：`B-07`、`A-11`、`D-09`
+  - `986` / `987` / `959`（安装切换与退役，13 行）：`S-25`、`B-10`、`C-08`、`C-11`、`F-12`、`F-15`、`K-01`、`K-02`、`K-04`、`K-06`、`K-07`、`K-08`
 
 ### 2026-12-02 r45 · M2-B 合并前全量测试审计
 
@@ -1594,6 +1617,8 @@ stage: work | PLAN-985 | r27 | 2026-11-17 | outcome: pass（1066/A验收通过�
 
 stage: work | PLAN-985 | r28 | 2026-11-17 | outcome: pass（981接收对账通过；A-required外部输入全齐，等待点结束） | task_ids: T-A03(准备面，不勾) | evidence: §5"r28增量"——981 MIN-A-AGE整体交接收据（e8d637bb9，review-71 pass）绑定revision全落主核验（lang 0520c7f3b/6340934a1/ad7882cbe/230e4abc6、ui ab6fff5c/658ad515/1eb27697/9032d69c）；本轮复跑p981全集205/205＋PROOF A批4/4判别绿（g01 2D/g08 3D/坏编辑保旧恢复/组合出口预算）；r26反馈①–⑤全闭；R69-2替代口径裁定接受（具名拒＋零效果，逐项诊断B-W1） | dependency_revisions: lang/ui master含上述全部绑定 | blockers: 无外部A输入阻塞——剩余为985自身T-A03重冻裁定项落实＋完整A并集实跑 | next_responsible_role: 待用户实施指令后进入T-A03执行（重冻→V-A-EXIT→T-A04→T-A05/M2A-08）
 
+stage: work | PLAN-985 | r46 | 2026-12-03 | outcome: pass（T-02/T-03 阶段收据接收与账本对账，`126/162 landed`、`36 pending`；独立复审 `f9cd63b4-6fcd-4109-8d32-26c028c876af` pass） | worktree: `D:/autostack/.wt/lang-985/auto-lang` @ `c62e5180be` → 合入 `master` | evidence: `ab-obligations.tsv`（SHA-256 `7ba1e914401ff6c9...`，103 行规范摘要重钉 + 16 行已归档 B-phase 义务转 `landed`：`E-01..06` / `D-01..04,06,08,F-06` / `C-02,03` / `F-11`）、`obligation_ledger` **8/8 PASS**（0.12s）；接收 `1076`/`1077`/`1191`/`1187`/`1193`/`1192`/`1182`/`1194`/`1195`/`982`/`983`/`1072`/`1073` 见 §0 r46 | blockers: 36 行仍归属在途 `1068`/`1190`/`984`/`OS064`/`986`/`987`，T-02/03/04/08 不提前勾选 | next_responsible_role: 待并行在途计划齐备后继续 B 阶段验收
+
 stage: work | PLAN-985 | r29 | 2026-11-17 | outcome: pass（A批work收口：T-08[A]＋T-A03闭环；B批不动） | worktree: D:/autostack/.wt/lang-985/auto-lang @ plan-985-dev（基面master→resync 17674d957；A批提交 f93508199＋ecc282df1；树clean） | task_ids: T-08[A], T-A03 | evidence: §5"r29执行记录"——MIX-07两例（4.37s/5.63s≤10s门，含V-08三具名负控＋双车道取消）；装配道dep路由扩展（build_cargo_provider）；MIX-01..06 A腿聚合账；矩阵重冻＋账本词表user-deferred扩展＋p985_target_scope负控，ledger 8/8（TSV SHA=89eebafa…）；V-A-EXIT并集5腿（ledger 8/8、p981 205/205、abi f0 36/36、cover 2/2、固定组94/95）；M2A-01..07门级全闭 | dependency_revisions: r25–r28全部接收输入（见§5）；worktree=master+本批两提交 | blockers: 无——1项具名既有红（source_parent_oracle_failure_rejudges…，master复放同红，归批量回归triage，非985触面） | next_responsible_role: review（T-A04 A批独立phase复审，review_scope=phase，绑定r29/ecc282df1）
 
 stage: goal | plan_id: PLAN-985 | plan_revision: r29 | round: 1 | from: work | to: review | status: executing | outcome: pass | worktree: D:/autostack/.wt/lang-985/auto-lang | commit: ecc282df1 | next: review（T-A04 A批独立phase复审→T-A05 A批fold/M2A-08；本Plan为跨A/B，A批fold后保树续B，不归档）
@@ -1706,3 +1731,14 @@ T-01负责未决实现策略/平台provider/真实入口和资源门，缺决定
 - **交付提交**：`auto-ui@c8027975`（独立复审 r2 `pass`；配对 `auto-lang@4519c99ff5`；归档 `auto-ui/docs/plans/archived/144-w2-original-page-window-repair.md`）。
 - **已闭合 7/9 页**：`032-handler-async-probe`（1172 真窗 250 帧/26 派发/1 HTTP 核对 + 当前配对 `ace_node_desktop_ac_http` 4/4 2.06s）、`011-calculator`（`--project`, `frames=44`, `dispatches=2`, `gen 1→2`, `late_dropped=1`）、`024-charts`（`--project`, `frames=42`, `dispatches=9`, `gen 1→2`, `late_dropped=1`）、`038-minesweeper`（`--project`, `frames=44`, `dispatches=10`, `gen 1→2`, `late_dropped=1`）、`031-image-viewer`（`--project`, `frames=43`, `dispatches=2`, `gen 1→2`, `late_dropped=1`）、`031-paint`（`--source`, `frames=42`, `dispatches=2`, `gen 1→2`, `late_dropped=1`）、`005-login`（`--project`, `frames=43`, `dispatches=2`, `gen 1→2`, `late_dropped=1`），均 `engine=ac`、`errors=[]`。
 - **仍待验 2/9 页（附首错与归属）**：`029-photo-gallery`（`--project` AC/AV 同报 `source.unsupported: module search_filter::search_filter_util: fn is not part of this source profile`，归跨仓 AGE package profile + `packages/search-filter`）；`widgets/code-editor`（`auto-os/widgets-gallery/src/front/pages/code-editor.at:135` 重复 `.CursorMoved -> { }`，`D-1172-03` 归 `auto-os/widgets-gallery` 维护方）。
+
+### 2026-12-03 `auto-ui/PLAN-145` W2 第二批 93 页复验与入口修复收据回填（供 T-08[B]）
+
+- **交付提交**：`auto-ui@79bd3780`（`cd5a749e` rebase 至 `1d12afc0` 后 `git range-diff` 1/1 全等，独立复审 r1 `pass`；配对 `auto-lang@b13ae9dcaf`、`auto-down@ab065c6aa3`、`auto-web@5d974063ba`、`auto-os@bcb15f3e6c`；归档 `auto-ui/docs/plans/archived/145-w2-remaining-original-pages.md`）。
+- **104 页分母总账**：PLAN-144 9 页（7 闭 + 2 待上游）+ 合同排除 2 页（`widgets/treeview`, `widgets/filetree` → `1190` Design 69）+ **PLAN-145 93 页（76 闭 + 4 真窗/生命周期过但原 handler 待上游 + 13 上游装载首错待验）** = **104 页**（全 W2 累计闭合 **83/104**）。
+- **本批已闭合 76/93 页**：
+  - **67/67 `widgets-gallery`（Subset A/C 100%）**：8 交互页（`alertdialog`/`button`/`combobox`/`datatable`/`menubar`/`sidebar`/`sonner`/`toast`）原业务脚本+状态/toast 读回+`close/late/reopen`（`gen=2, late=1, errs=0`）；59 展示页全量 `engine=ac` 真窗+`close/late/reopen`（`gen=2, late=1, errs=0`）。
+  - **7 个 Subset A/C 示例**：`001-helloworld`/`004-profile-card`/`007-stats-board`（展示+生命周期）、`002-counter`/`012-clock`/`013-todo`（`--project`）/`014-weather`（原业务状态读回+生命周期，均 `errs=0`）。
+  - **2 个路由页（UI-145 修复 `ace_node_desktop.rs`/`ace_route_desktop.rs` 解锁 `D-1173-04`）**：`022-kanban`（`--project`, `fr=13/34`, `ToggleDarkMode` `dark_mode true→false`, 子路由 `/` `app::board` `error=null`, `gen=1..4, late=1, errs=0`）与 `019-video-app`（`--project`, `fr=2`, `ToggleDarkMode`, 子路由 `/` `app::home` `error=null`, `gen=1..4, late=1, errs=0`；次级详情路由 `Option<T>` / `D-1097-10` 仍归 `1190` §5.1）。
+- **部分/待验 4/93 页（真窗与生命周期已过，原业务 handler 待上游）**：`006-hero-section`/`008-pricing-table`/`009-article-feed`（`--project` 报 `verify widget runtime MIR: mir.profile-type: type #1 (Unit)`，1097 3 例 Unit 根因 → `auto-lang` widget MIR）；`003-converter`（`--project` 报 `unknown function std::age_math.round` + `f64` 载荷 `D-1176-01` → `PLAN-1190` §5.3）。
+- **上游装载首错待验 13/93 页**：`010-contact-form`（`--source` 防 AV 冒充 AC 守卫；`--project` `app::app:86:51 no local named self` → `auto-lang`）；`016-calendar`/`026-database`/`020-music-player`/`030-video-player`（`expected fn, found widget` → `1190` §5.4/§5.2）；`027-file-manager`/`041-auto-edit`（`source.unsupported: module ...: fn is not part of this source profile` → AGE package profile `fn` + `1190` §5.2；**`041` 现源 `9d06c42b` 在原 `--project` 入口 AV 与 AC 均败，W1 `PLAN-120` `c803bf93`/`183f9e05` AV 收据已实证失效**）；`015-notes`/`028-launcher`（嵌套 `List<Str>` → `1190` §5.1）；`017-chat`/`018-book-reader`（`mn.invoke` → `1190` §5.1）；`021-blog-viewer`/`023-realworld`（10-word 载荷帧 `D-1174-02` → `1190` §5.3）。

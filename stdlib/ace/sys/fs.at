@@ -1,0 +1,1207 @@
+// ACE system library — Filesystem, path walk/glob, and exclusive temp resources (PLAN-1185).
+// Pure Auto implementation over platform attrs/file/dir/entropy/env primitives.
+// Default walk/glob never follows directory symlinks or Windows junctions (bit 2 = 4 in pf_attrs).
+
+#in sys is current {
+    Windows -> {
+        use std.sysplat_win.pf_open
+        use std.sysplat_win.pf_read_some
+        use std.sysplat_win.pf_close
+        use std.sysplat_win.pf_size_lo
+        use std.sysplat_win.pf_size_hi
+        use std.sysplat_win.pf_mtime_lo
+        use std.sysplat_win.pf_mtime_hi
+        use std.sysplat_win.pf_attrs
+        use std.sysplat_win.pf_delete
+        use std.sysplat_win.pf_mkdir
+        use std.sysplat_win.pf_rmdir
+        use std.sysplat_win.pf_dir_open
+        use std.sysplat_win.pf_dir_next_w16
+        use std.sysplat_win.pf_dir_close
+        use std.sysplat_win.pf_decode_w16
+        use std.sysplat_win.pf_temp_base_dir
+        use std.sysplat_win.buf_alloc
+        use std.sysplat_win.buf_free
+        use std.sysplat_win.OPEN_READ
+        use std.sysplat_win.OPEN_WRITE
+        use std.sysplat_win.OPEN_CREATE
+        use std.sysplat_win.OPEN_EXCLUSIVE
+    }
+    Linux -> {
+        use std.sysplat_lnx.pf_open
+        use std.sysplat_lnx.pf_read_some
+        use std.sysplat_lnx.pf_close
+        use std.sysplat_lnx.pf_size_lo
+        use std.sysplat_lnx.pf_size_hi
+        use std.sysplat_lnx.pf_mtime_lo
+        use std.sysplat_lnx.pf_mtime_hi
+        use std.sysplat_lnx.pf_attrs
+        use std.sysplat_lnx.pf_delete
+        use std.sysplat_lnx.pf_mkdir
+        use std.sysplat_lnx.pf_rmdir
+        use std.sysplat_lnx.pf_dir_open
+        use std.sysplat_lnx.pf_dir_next_w16
+        use std.sysplat_lnx.pf_dir_close
+        use std.sysplat_lnx.pf_decode_w16
+        use std.sysplat_lnx.pf_temp_base_dir
+        use std.sysplat_lnx.buf_alloc
+        use std.sysplat_lnx.buf_free
+        use std.sysplat_lnx.OPEN_READ
+        use std.sysplat_lnx.OPEN_WRITE
+        use std.sysplat_lnx.OPEN_CREATE
+        use std.sysplat_lnx.OPEN_EXCLUSIVE
+    }
+}
+
+use std.path.join
+use std.path.parent
+use std.rand.secure_hex
+use std.syscommon.json_escape
+use std.syscommon.ticks16
+use std.syscommon.ticks64
+
+fn i32_to_str(v int) Str {
+    if (v == 0) { return "0" }
+    if (v == -2147483647 - 1) { return "-2147483648" }
+    var neg = false
+    var x = v
+    if (x < 0) {
+        neg = true
+        x = 0 - x
+    }
+    var out = ""
+    let t64 = ticks64()
+    for _a in t64 {
+        if (x <= 0) { break }
+        let d = x % 10
+        out = "0123456789".slice(d, d + 1).clone() + out
+        x = x / 10
+    }
+    if (neg) { out = "-" + out }
+    return out
+}
+
+// ---- error classification ---------------------------------------------------
+
+pub fn classify_os_err(code int, raw int) Str {
+    if (code == -9) { return "invalid_encoding" }
+    if (code == -4) { return "invalid_path" }
+    if (code == -10) { return "unsupported" }
+    if (code == -11) { return "timeout" }
+    if (code == -2) { return "invalid_handle" }
+    if (code == -3 || code == -5 || code == -7) { return "resource_limit" }
+    if (raw == 2 || raw == 3) { return "not_found" }
+    if (raw == 5 || raw == 13) { return "permission_denied" }
+    if (raw == 80 || raw == 183 || raw == 17) { return "already_exists" }
+    if (raw == 145 || raw == 39 || raw == 41 || raw == 66) { return "not_empty" }
+    if (raw == 267 || raw == 20) { return "not_a_dir" }
+    return "os_error"
+}
+
+fn kind_from_attrs(a int) Str {
+    let is_dir = (a % 2) == 1
+    let is_link = ((a / 4) % 2) == 1
+    if (is_link) {
+        if (is_dir) { return "dir_symlink" }
+        return "symlink"
+    }
+    if (is_dir) { return "dir" }
+    return "file"
+}
+
+fn is_link_attrs(a int) bool {
+    return ((a / 4) % 2) == 1
+}
+
+fn is_dir_attrs(a int) bool {
+    return (a % 2) == 1
+}
+
+fn is_ro_attrs(a int) bool {
+    return ((a / 2) % 2) == 1
+}
+
+// ---- F-01: typed metadata ---------------------------------------------------
+
+pub type FsMetadata {
+    ok bool
+    err Str
+    os_err int
+    kind Str
+    size_lo int
+    size_hi int
+    mtime_lo int
+    mtime_hi int
+    read_only bool
+    is_link bool
+}
+
+fn meta_err(code int, raw int) FsMetadata {
+    let msg = classify_os_err(code, raw)
+    return FsMetadata {
+        ok: false,
+        err: msg.clone(),
+        os_err: raw,
+        kind: "",
+        size_lo: 0,
+        size_hi: 0,
+        mtime_lo: 0,
+        mtime_hi: 0,
+        read_only: false,
+        is_link: false
+    }
+}
+
+pub fn fs_metadata(path Str) FsMetadata {
+    if (path.len() == 0) {
+        return meta_err(-4, 0)
+    }
+    let p2 = path.clone()
+    let a = pf_attrs(path)
+    if (a < 0) {
+        let raw = io_last_error()
+        return meta_err(a, raw)
+    }
+    let k = kind_from_attrs(a)
+    let ro = is_ro_attrs(a)
+    let lnk = is_link_attrs(a)
+    if (is_dir_attrs(a) || lnk) {
+        return FsMetadata {
+            ok: true,
+            err: "",
+            os_err: 0,
+            kind: k.clone(),
+            size_lo: 0,
+            size_hi: 0,
+            mtime_lo: 0,
+            mtime_hi: 0,
+            read_only: ro,
+            is_link: lnk
+        }
+    }
+    // Single-handle probe for size + mtime on regular files so the two
+    // fields come from the same opened object.
+    let h = pf_open(p2, OPEN_READ())
+    if (h <= 0) {
+        let raw = io_last_error()
+        return meta_err(h, raw)
+    }
+    let slo = pf_size_lo(h)
+    let shi = pf_size_hi(h)
+    let mlo = pf_mtime_lo(h)
+    let mhi = pf_mtime_hi(h)
+    let _c = pf_close(h)
+    if (shi < 0 || mhi < 0) {
+        return meta_err(-8, 5)
+    }
+    return FsMetadata {
+        ok: true,
+        err: "",
+        os_err: 0,
+        kind: k.clone(),
+        size_lo: slo,
+        size_hi: shi,
+        mtime_lo: mlo,
+        mtime_hi: mhi,
+        read_only: ro,
+        is_link: false
+    }
+}
+
+pub fn fs_metadata_json(path Str) Str {
+    let m = fs_metadata(path)
+    if (!m.ok) {
+        return "{\"ok\":false,\"err\":\"" + json_escape(m.err) + "\",\"os_err\":" + i32_to_str(m.os_err) + "}"
+    }
+    var is_dir_s = "false"
+    var is_file_s = "false"
+    if (m.kind == "dir") { is_dir_s = "true" }
+    if (m.kind == "file") { is_file_s = "true" }
+    return "{\"ok\":true,\"kind\":\"" + json_escape(m.kind) + "\",\"size_lo\":" + i32_to_str(m.size_lo) + ",\"size_hi\":" + i32_to_str(m.size_hi) + ",\"is_dir\":" + is_dir_s + ",\"is_file\":" + is_file_s + ",\"mtime_lo\":" + i32_to_str(m.mtime_lo) + ",\"mtime_hi\":" + i32_to_str(m.mtime_hi) + "}"
+}
+
+// ---- F-01: directory cursor -------------------------------------------------
+
+pub type FsDirCursor {
+    ok bool
+    err Str
+    os_err int
+    handle int
+    buf int
+    root Str
+}
+
+pub type FsDirEntry {
+    ok bool
+    eof bool
+    err Str
+    os_err int
+    name Str
+    rel_path Str
+    full_path Str
+    kind Str
+    is_link bool
+}
+
+fn dir_cursor_err(code int, raw int, root Str) FsDirCursor {
+    let msg = classify_os_err(code, raw)
+    return FsDirCursor {
+        ok: false,
+        err: msg.clone(),
+        os_err: raw,
+        handle: -1,
+        buf: -1,
+        root: root.clone()
+    }
+}
+
+fn dir_entry_eof() FsDirEntry {
+    return FsDirEntry {
+        ok: true,
+        eof: true,
+        err: "",
+        os_err: 0,
+        name: "",
+        rel_path: "",
+        full_path: "",
+        kind: "",
+        is_link: false
+    }
+}
+
+fn dir_entry_err(code int, raw int) FsDirEntry {
+    let msg = classify_os_err(code, raw)
+    return FsDirEntry {
+        ok: false,
+        eof: false,
+        err: msg.clone(),
+        os_err: raw,
+        name: "",
+        rel_path: "",
+        full_path: "",
+        kind: "",
+        is_link: false
+    }
+}
+
+pub fn fs_dir_open(path Str) FsDirCursor {
+    if (path.len() == 0) {
+        return dir_cursor_err(-4, 0, "")
+    }
+    let p2 = path.clone()
+    let p3 = path.clone()
+    let a = pf_attrs(path)
+    if (a < 0) {
+        let raw = io_last_error()
+        return dir_cursor_err(a, raw, p3)
+    }
+    if (!is_dir_attrs(a)) {
+        return dir_cursor_err(-8, 267, p3)
+    }
+    let dh = pf_dir_open(p2)
+    if (dh <= 0) {
+        let raw = io_last_error()
+        return dir_cursor_err(dh, raw, p3)
+    }
+    let nreg = buf_alloc(1284)
+    if (nreg < 0) {
+        let _dc = pf_dir_close(dh)
+        return dir_cursor_err(nreg, 0, p3)
+    }
+    return FsDirCursor {
+        ok: true,
+        err: "",
+        os_err: 0,
+        handle: dh,
+        buf: nreg,
+        root: p3.clone()
+    }
+}
+
+pub fn fs_dir_next(cur FsDirCursor) FsDirEntry {
+    if (!cur.ok || cur.handle <= 0 || cur.buf < 0) {
+        return dir_entry_err(-2, 0)
+    }
+    let t64 = ticks64()
+    for _step in t64 {
+        let nu = pf_dir_next_w16(cur.handle, cur.buf, 640)
+        if (nu < 0) {
+            let raw = io_last_error()
+            return dir_entry_err(nu, raw)
+        }
+        if (nu == 0) {
+            return dir_entry_eof()
+        }
+        let dec = pf_decode_w16(cur.buf, 0, nu)
+        is dec {
+            Some(name) -> {
+                if (name == "." || name == "..") {
+                } else {
+                    let name2 = name.clone()
+                    let name3 = name.clone()
+                    let full = join(cur.root.clone(), name)
+                    let a = pf_attrs(full.clone())
+                    if (a < 0) {
+                        let raw = io_last_error()
+                        return dir_entry_err(a, raw)
+                    }
+                    let k = kind_from_attrs(a)
+                    let lnk = is_link_attrs(a)
+                    return FsDirEntry {
+                        ok: true,
+                        eof: false,
+                        err: "",
+                        os_err: 0,
+                        name: name2.clone(),
+                        rel_path: name3.clone(),
+                        full_path: full.clone(),
+                        kind: k.clone(),
+                        is_link: lnk
+                    }
+                }
+            }
+            None -> {
+                return dir_entry_err(-9, 0)
+            }
+        }
+    }
+    return dir_entry_err(-8, 0)
+}
+
+pub fn fs_dir_close(cur FsDirCursor) int {
+    var rc = 0
+    if (cur.handle > 0) {
+        rc = pf_dir_close(cur.handle)
+    }
+    if (cur.buf >= 0) {
+        let _bf = buf_free(cur.buf)
+    }
+    return rc
+}
+
+pub fn fs_read_dir_json(path Str) Str {
+    let cur = fs_dir_open(path)
+    if (!cur.ok) {
+        return ""
+    }
+    var out = "["
+    var first = true
+    var ok = true
+    let t16 = ticks16()
+    let t64 = ticks64()
+    var done = false
+    for _a in t16 {
+        if (done) { break }
+        for _b in t64 {
+            let e = fs_dir_next(cur)
+            if (!e.ok) {
+                ok = false
+                done = true
+                break
+            }
+            if (e.eof) {
+                done = true
+                break
+            }
+            if (!first) { out = out + "," }
+            out = out + "\"" + json_escape(e.name) + "\""
+            first = false
+        }
+    }
+    let _c = fs_dir_close(cur)
+    if (!ok) { return "" }
+    return out + "]"
+}
+
+// ---- F-02: bounded pure-Auto walk / walk_files (no-follow links) ------------
+
+pub type FsWalkResult {
+    ok bool
+    err Str
+    os_err int
+    count int
+    truncated bool
+    entries Str
+}
+
+fn walk_err(code int, raw int) FsWalkResult {
+    let msg = classify_os_err(code, raw)
+    return FsWalkResult {
+        ok: false,
+        err: msg.clone(),
+        os_err: raw,
+        count: 0,
+        truncated: false,
+        entries: ""
+    }
+}
+
+fn walk_dir_rec(
+    dir Str,
+    rel_prefix Str,
+    depth int,
+    max_depth int,
+    rem_entries int,
+    only_files bool
+) FsWalkResult {
+    if (rem_entries <= 0) {
+        return FsWalkResult { ok: true, err: "", os_err: 0, count: 0, truncated: true, entries: "" }
+    }
+    let cur = fs_dir_open(dir)
+    if (!cur.ok) {
+        return FsWalkResult {
+            ok: false,
+            err: cur.err.clone(),
+            os_err: cur.os_err,
+            count: 0,
+            truncated: false,
+            entries: ""
+        }
+    }
+    var entries = ""
+    var total = 0
+    var truncated = false
+    var failed = false
+    var fail_err = ""
+    var fail_os = 0
+    let t16 = ticks16()
+    let t64 = ticks64()
+    var done = false
+    for _a in t16 {
+        if (done) { break }
+        for _b in t64 {
+            if (total >= rem_entries) {
+                truncated = true
+                done = true
+                break
+            }
+            let e = fs_dir_next(cur)
+            if (!e.ok) {
+                failed = true
+                fail_err = e.err.clone()
+                fail_os = e.os_err
+                done = true
+                break
+            }
+            if (e.eof) {
+                done = true
+                break
+            }
+            var rel = e.name.clone()
+            if (rel_prefix.len() > 0) {
+                rel = rel_prefix + "/" + e.name
+            }
+            let include_item = (!only_files) || (e.kind == "file")
+            if (include_item) {
+                if (total > 0) {
+                    entries = entries + "\n"
+                }
+                entries = entries + e.kind + "\t" + rel + "\t" + e.full_path
+                total = total + 1
+                if (total >= rem_entries) {
+                    truncated = true
+                    done = true
+                    break
+                }
+            }
+            // Never follow symlinks or Windows directory junctions (e.is_link == true).
+            if (e.kind == "dir" && !e.is_link && depth < max_depth) {
+                let sub = walk_dir_rec(e.full_path.clone(), rel.clone(), depth + 1, max_depth, rem_entries - total, only_files)
+                if (!sub.ok) {
+                    failed = true
+                    fail_err = sub.err.clone()
+                    fail_os = sub.os_err
+                    done = true
+                    break
+                }
+                if (sub.count > 0) {
+                    if (total > 0) {
+                        entries = entries + "\n"
+                    }
+                    entries = entries + sub.entries
+                    total = total + sub.count
+                }
+                if (sub.truncated) {
+                    truncated = true
+                    done = true
+                    break
+                }
+            }
+        }
+    }
+    let _c = fs_dir_close(cur)
+    if (failed) {
+        return FsWalkResult {
+            ok: false,
+            err: fail_err.clone(),
+            os_err: fail_os,
+            count: 0,
+            truncated: false,
+            entries: ""
+        }
+    }
+    return FsWalkResult {
+        ok: true,
+        err: "",
+        os_err: 0,
+        count: total,
+        truncated: truncated,
+        entries: entries.clone()
+    }
+}
+
+pub fn fs_walk(root Str, max_depth int, max_entries int) FsWalkResult {
+    if (root.len() == 0) { return walk_err(-4, 0) }
+    let r2 = root.clone()
+    let a = pf_attrs(root)
+    if (a < 0) { return walk_err(a, io_last_error()) }
+    if (!is_dir_attrs(a) || is_link_attrs(a)) {
+        return walk_err(-8, 267)
+    }
+    var md = max_depth
+    if (md <= 0 || md > 64) { md = 64 }
+    var me = max_entries
+    if (me <= 0) { me = 4096 }
+    return walk_dir_rec(r2, "", 1, md, me, false)
+}
+
+pub fn fs_walk_files(root Str, max_depth int, max_entries int) FsWalkResult {
+    if (root.len() == 0) { return walk_err(-4, 0) }
+    let r2 = root.clone()
+    let a = pf_attrs(root)
+    if (a < 0) { return walk_err(a, io_last_error()) }
+    if (!is_dir_attrs(a) || is_link_attrs(a)) {
+        return walk_err(-8, 267)
+    }
+    var md = max_depth
+    if (md <= 0 || md > 64) { md = 64 }
+    var me = max_entries
+    if (me <= 0) { me = 4096 }
+    return walk_dir_rec(r2, "", 1, md, me, true)
+}
+
+fn line_slice(entries Str, idx int) Str {
+    let n = entries.len()
+    if (n == 0 || idx < 0) { return "" }
+    var line_idx = 0
+    var start = 0
+    var i = 0
+    let t16 = ticks16()
+    let t64 = ticks64()
+    for _a in t16 {
+        if (i >= n) { break }
+        for _b in t64 {
+            if (i >= n) { break }
+            let cp = entries.char_at(i).to_codepoint()
+            if (cp == 10) {
+                if (line_idx == idx) {
+                    return entries.slice(start, i).clone()
+                }
+                line_idx = line_idx + 1
+                start = i + 1
+            }
+            i = i + 1
+        }
+    }
+    if (line_idx == idx && start <= n) {
+        return entries.slice(start, n).clone()
+    }
+    return ""
+}
+
+fn tab_field(line Str, col int) Str {
+    let n = line.len()
+    if (n == 0 || col < 0) { return "" }
+    var cur_col = 0
+    var start = 0
+    var i = 0
+    let t64 = ticks64()
+    for _a in t64 {
+        if (i >= n) { break }
+        let cp = line.char_at(i).to_codepoint()
+        if (cp == 9) {
+            if (cur_col == col) {
+                return line.slice(start, i).clone()
+            }
+            cur_col = cur_col + 1
+            start = i + 1
+        }
+        i = i + 1
+    }
+    if (cur_col == col && start <= n) {
+        return line.slice(start, n).clone()
+    }
+    return ""
+}
+
+pub fn fs_walk_count(res FsWalkResult) int {
+    return res.count
+}
+
+pub fn fs_walk_entry_kind(res FsWalkResult, idx int) Str {
+    if (!res.ok || idx < 0 || idx >= res.count) { return "" }
+    let line = line_slice(res.entries, idx)
+    return tab_field(line, 0)
+}
+
+pub fn fs_walk_entry_rel(res FsWalkResult, idx int) Str {
+    if (!res.ok || idx < 0 || idx >= res.count) { return "" }
+    let line = line_slice(res.entries, idx)
+    return tab_field(line, 1)
+}
+
+pub fn fs_walk_entry_path(res FsWalkResult, idx int) Str {
+    if (!res.ok || idx < 0 || idx >= res.count) { return "" }
+    let line = line_slice(res.entries, idx)
+    return tab_field(line, 2)
+}
+
+pub fn fs_walk_json(res FsWalkResult) Str {
+    if (!res.ok) { return "" }
+    var out = "["
+    var i = 0
+    let t16 = ticks16()
+    let t64 = ticks64()
+    for _a in t16 {
+        if (i >= res.count) { break }
+        for _b in t64 {
+            if (i >= res.count) { break }
+            if (i > 0) { out = out + "," }
+            out = out + "\"" + json_escape(fs_walk_entry_path(res, i)) + "\""
+            i = i + 1
+        }
+    }
+    return out + "]"
+}
+
+// ---- F-03: pure-Auto relative glob ------------------------------------------
+
+fn is_ascii_alpha(cp int) bool {
+    return (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122)
+}
+
+fn norm_slash_cp(cp int) int {
+    if (cp == 92) { return 47 }
+    return cp
+}
+
+fn count_segs(s Str) int {
+    let n = s.len()
+    if (n == 0) { return 0 }
+    var cnt = 1
+    var i = 0
+    let t64 = ticks64()
+    for _a in t64 {
+        if (i >= n) { break }
+        if (norm_slash_cp(s.char_at(i).to_codepoint()) == 47) {
+            cnt = cnt + 1
+        }
+        i = i + 1
+    }
+    return cnt
+}
+
+fn nth_seg(s Str, target int) Str {
+    let n = s.len()
+    var seg = 0
+    var start = 0
+    var i = 0
+    let t64 = ticks64()
+    for _a in t64 {
+        if (i >= n) { break }
+        if (norm_slash_cp(s.char_at(i).to_codepoint()) == 47) {
+            if (seg == target) {
+                return s.slice(start, i).clone()
+            }
+            seg = seg + 1
+            start = i + 1
+        }
+        i = i + 1
+    }
+    if (seg == target) {
+        return s.slice(start, n).clone()
+    }
+    return ""
+}
+
+pub fn fs_glob_validate_pattern(pattern Str) Str {
+    let n = pattern.len()
+    if (n == 0) { return "pattern_empty" }
+    let c0 = pattern.char_at(0).to_codepoint()
+    if (c0 == 47 || c0 == 92) { return "pattern_absolute" }
+    if (n >= 2 && is_ascii_alpha(c0) && pattern.char_at(1).to_codepoint() == 58) {
+        return "pattern_absolute"
+    }
+    var i = 0
+    let t64 = ticks64()
+    for _a in t64 {
+        if (i >= n) { break }
+        if (pattern.char_at(i).to_codepoint() == 0) {
+            return "pattern_invalid_encoding"
+        }
+        i = i + 1
+    }
+    let nseg = count_segs(pattern.clone())
+    var si = 0
+    for _b in t64 {
+        if (si >= nseg) { break }
+        let seg = nth_seg(pattern.clone(), si)
+        if (seg == "..") {
+            return "pattern_traversal"
+        }
+        si = si + 1
+    }
+    return ""
+}
+
+// Match a character class starting at pat[pi] == '['; returns next pi after ']', or -1 if unclosed.
+// Outputs match status via return: >=0 means matched and returns next_pi; -2 means not matched (still valid); -1 means literal '['.
+fn match_char_class(pat Str, pi int, ch int) int {
+    let pn = pat.len()
+    var j = pi + 1
+    if (j >= pn) { return -1 }
+    var negate = false
+    let c1 = pat.char_at(j).to_codepoint()
+    if (c1 == 33 || c1 == 94) {
+        negate = true
+        j = j + 1
+    }
+    var matched = false
+    var first = true
+    let t64 = ticks64()
+    for _a in t64 {
+        if (j >= pn) { return -1 }
+        let cp = pat.char_at(j).to_codepoint()
+        if (cp == 93 && !first) {
+            var ok = matched
+            if (negate) { ok = !matched }
+            if (ok) { return j + 1 }
+            return -2
+        }
+        first = false
+        if (j + 2 < pn && pat.char_at(j + 1).to_codepoint() == 45 && pat.char_at(j + 2).to_codepoint() != 93) {
+            let hi = pat.char_at(j + 2).to_codepoint()
+            if (ch >= cp && ch <= hi) { matched = true }
+            j = j + 3
+        } else {
+            if (ch == cp) { matched = true }
+            j = j + 1
+        }
+    }
+    return -1
+}
+
+fn match_seg_rec(pat Str, pi int, text Str, ti int) bool {
+    let pn = pat.len()
+    let tn = text.len()
+    if (pi >= pn && ti >= tn) { return true }
+    if (pi >= pn) { return false }
+    let pc = pat.char_at(pi).to_codepoint()
+    if (pc == 42) {
+        // Collapse consecutive '*'
+        var npi = pi + 1
+        let t64 = ticks64()
+        for _a in t64 {
+            if (npi >= pn || pat.char_at(npi).to_codepoint() != 42) { break }
+            npi = npi + 1
+        }
+        if (npi >= pn) { return true }
+        var k = ti
+        for _b in t64 {
+            if (k > tn) { break }
+            if (match_seg_rec(pat.clone(), npi, text.clone(), k)) { return true }
+            k = k + 1
+        }
+        return false
+    }
+    if (ti >= tn) { return false }
+    let tc = text.char_at(ti).to_codepoint()
+    if (pc == 63) {
+        return match_seg_rec(pat, pi + 1, text, ti + 1)
+    }
+    if (pc == 91) {
+        let cr = match_char_class(pat.clone(), pi, tc)
+        if (cr >= 0) {
+            return match_seg_rec(pat, cr, text, ti + 1)
+        }
+        if (cr == -2) {
+            return false
+        }
+    }
+    if (pc != tc) { return false }
+    return match_seg_rec(pat, pi + 1, text, ti + 1)
+}
+
+fn match_segs_rec(pat Str, p_idx int, p_cnt int, rel Str, r_idx int, r_cnt int) bool {
+    if (p_idx >= p_cnt && r_idx >= r_cnt) { return true }
+    if (p_idx >= p_cnt) { return false }
+    let pseg = nth_seg(pat.clone(), p_idx)
+    if (pseg == "**") {
+        // Collapse consecutive '**'
+        var np = p_idx + 1
+        let t64 = ticks64()
+        for _a in t64 {
+            if (np >= p_cnt || nth_seg(pat.clone(), np) != "**") { break }
+            np = np + 1
+        }
+        if (np >= p_cnt) { return true }
+        var rk = r_idx
+        for _b in t64 {
+            if (rk > r_cnt) { break }
+            if (match_segs_rec(pat.clone(), np, p_cnt, rel.clone(), rk, r_cnt)) { return true }
+            rk = rk + 1
+        }
+        return false
+    }
+    if (r_idx >= r_cnt) { return false }
+    let rseg = nth_seg(rel.clone(), r_idx)
+    if (!match_seg_rec(pseg, 0, rseg, 0)) { return false }
+    return match_segs_rec(pat, p_idx + 1, p_cnt, rel, r_idx + 1, r_cnt)
+}
+
+pub fn fs_glob_match(pattern Str, rel_path Str) bool {
+    let p2 = pattern.clone()
+    let p3 = pattern.clone()
+    if (fs_glob_validate_pattern(pattern) != "") { return false }
+    let pc = count_segs(p2)
+    let rc = count_segs(rel_path.clone())
+    return match_segs_rec(p3, 0, pc, rel_path, 0, rc)
+}
+
+pub fn fs_glob(root Str, pattern Str, max_depth int, max_entries int) FsWalkResult {
+    let p2 = pattern.clone()
+    let perr = fs_glob_validate_pattern(pattern)
+    if (perr != "") {
+        return FsWalkResult {
+            ok: false,
+            err: perr.clone(),
+            os_err: 0,
+            count: 0,
+            truncated: false,
+            entries: ""
+        }
+    }
+    let w = fs_walk(root, max_depth, max_entries)
+    if (!w.ok) {
+        return w
+    }
+    var out_entries = ""
+    var out_count = 0
+    var i = 0
+    let t16 = ticks16()
+    let t64 = ticks64()
+    for _a in t16 {
+        if (i >= w.count) { break }
+        for _b in t64 {
+            if (i >= w.count) { break }
+            let line = line_slice(w.entries.clone(), i)
+            let rel = tab_field(line.clone(), 1)
+            if (fs_glob_match(p2.clone(), rel)) {
+                if (out_count > 0) {
+                    out_entries = out_entries + "\n"
+                }
+                out_entries = out_entries + line
+                out_count = out_count + 1
+            }
+            i = i + 1
+        }
+    }
+    return FsWalkResult {
+        ok: true,
+        err: "",
+        os_err: 0,
+        count: out_count,
+        truncated: w.truncated,
+        entries: out_entries.clone()
+    }
+}
+
+// ---- F-04: exclusive temporary files & directories --------------------------
+
+pub type FsTempFile {
+    ok bool
+    err Str
+    os_err int
+    path Str
+    handle int
+    keep bool
+}
+
+pub type FsTempDir {
+    ok bool
+    err Str
+    os_err int
+    path Str
+    keep bool
+}
+
+pub type FsCloseResult {
+    ok bool
+    err Str
+    os_err int
+    removed bool
+    path Str
+}
+
+pub fn fs_temp_base_dir() Str {
+    return pf_temp_base_dir()
+}
+
+fn temp_file_err(code int, raw int, path Str) FsTempFile {
+    let msg = classify_os_err(code, raw)
+    return FsTempFile {
+        ok: false,
+        err: msg.clone(),
+        os_err: raw,
+        path: path.clone(),
+        handle: -1,
+        keep: false
+    }
+}
+
+fn temp_dir_err(code int, raw int, path Str) FsTempDir {
+    let msg = classify_os_err(code, raw)
+    return FsTempDir {
+        ok: false,
+        err: msg.clone(),
+        os_err: raw,
+        path: path.clone(),
+        keep: false
+    }
+}
+
+pub fn fs_temp_file_create_at(path Str) FsTempFile {
+    if (path.len() == 0) {
+        return temp_file_err(-4, 0, "")
+    }
+    let p2 = path.clone()
+    let p3 = path.clone()
+    let flags = OPEN_READ() + OPEN_WRITE() + OPEN_CREATE() + OPEN_EXCLUSIVE()
+    let h = pf_open(path, flags)
+    if (h <= 0) {
+        let raw = io_last_error()
+        return temp_file_err(h, raw, p2)
+    }
+    return FsTempFile {
+        ok: true,
+        err: "",
+        os_err: 0,
+        path: p3.clone(),
+        handle: h,
+        keep: false
+    }
+}
+
+pub fn fs_temp_file_in(dir Str, prefix Str, max_retries int) FsTempFile {
+    var base = dir.clone()
+    if (base.len() == 0) { base = pf_temp_base_dir() }
+    var pfx = prefix.clone()
+    if (pfx.len() == 0) { pfx = "ace-tmp-" }
+    var retries = max_retries
+    if (retries <= 0) { retries = 16 }
+    var attempt = 0
+    let t64 = ticks64()
+    for _a in t64 {
+        if (attempt >= retries) { break }
+        let rnd = secure_hex(8)
+        if (rnd.len() == 0) {
+            return temp_file_err(-8, io_last_error(), "")
+        }
+        let cand = join(base.clone(), pfx.clone() + rnd + ".tmp")
+        let tf = fs_temp_file_create_at(cand)
+        if (tf.ok) {
+            return tf
+        }
+        if (tf.err != "already_exists") {
+            return tf
+        }
+        attempt = attempt + 1
+    }
+    return temp_file_err(-8, 80, "")
+}
+
+pub fn fs_temp_file_close(tf FsTempFile, keep bool) FsCloseResult {
+    var close_err = 0
+    var close_raw = 0
+    if (tf.handle > 0) {
+        let rc = pf_close(tf.handle)
+        if (rc != 0) {
+            close_err = rc
+            close_raw = io_last_error()
+        }
+    }
+    if (keep || tf.keep || tf.path.len() == 0) {
+        if (close_err != 0) {
+            let msg = classify_os_err(close_err, close_raw)
+            return FsCloseResult { ok: false, err: msg.clone(), os_err: close_raw, removed: false, path: tf.path.clone() }
+        }
+        return FsCloseResult { ok: true, err: "", os_err: 0, removed: false, path: tf.path.clone() }
+    }
+    let dr = pf_delete(tf.path.clone())
+    if (dr != 0) {
+        let raw = io_last_error()
+        let msg = classify_os_err(dr, raw)
+        return FsCloseResult { ok: false, err: msg.clone(), os_err: raw, removed: false, path: tf.path.clone() }
+    }
+    if (close_err != 0) {
+        let msg = classify_os_err(close_err, close_raw)
+        return FsCloseResult { ok: false, err: msg.clone(), os_err: close_raw, removed: true, path: tf.path.clone() }
+    }
+    return FsCloseResult { ok: true, err: "", os_err: 0, removed: true, path: tf.path.clone() }
+}
+
+pub fn fs_temp_dir_create_at(path Str) FsTempDir {
+    if (path.len() == 0) {
+        return temp_dir_err(-4, 0, "")
+    }
+    let p2 = path.clone()
+    let p3 = path.clone()
+    let r = pf_mkdir(path)
+    if (r != 0) {
+        let raw = io_last_error()
+        return temp_dir_err(r, raw, p2)
+    }
+    return FsTempDir {
+        ok: true,
+        err: "",
+        os_err: 0,
+        path: p3.clone(),
+        keep: false
+    }
+}
+
+pub fn fs_temp_dir_in(dir Str, prefix Str, max_retries int) FsTempDir {
+    var base = dir.clone()
+    if (base.len() == 0) { base = pf_temp_base_dir() }
+    var pfx = prefix.clone()
+    if (pfx.len() == 0) { pfx = "ace-tmpdir-" }
+    var retries = max_retries
+    if (retries <= 0) { retries = 16 }
+    var attempt = 0
+    let t64 = ticks64()
+    for _a in t64 {
+        if (attempt >= retries) { break }
+        let rnd = secure_hex(8)
+        if (rnd.len() == 0) {
+            return temp_dir_err(-8, io_last_error(), "")
+        }
+        let cand = join(base.clone(), pfx.clone() + rnd)
+        let td = fs_temp_dir_create_at(cand)
+        if (td.ok) {
+            return td
+        }
+        if (td.err != "already_exists") {
+            return td
+        }
+        attempt = attempt + 1
+    }
+    return temp_dir_err(-8, 183, "")
+}
+
+pub fn fs_temp_dir_close(td FsTempDir, keep bool) FsCloseResult {
+    if (keep || td.keep || td.path.len() == 0) {
+        return FsCloseResult { ok: true, err: "", os_err: 0, removed: false, path: td.path.clone() }
+    }
+    let dr = pf_rmdir(td.path.clone())
+    if (dr != 0) {
+        let raw = io_last_error()
+        let msg = classify_os_err(dr, raw)
+        return FsCloseResult { ok: false, err: msg.clone(), os_err: raw, removed: false, path: td.path.clone() }
+    }
+    return FsCloseResult { ok: true, err: "", os_err: 0, removed: true, path: td.path.clone() }
+}
+
+// ---- PLAN-1194 compatibility helpers (mkdir_all, list_dir, is_binary) -------
+
+pub fn mkdir_all(path Str) int {
+    if (path.len() == 0) {
+        return -4
+    }
+    let a = pf_attrs(path.clone())
+    if (a >= 0) {
+        if (is_dir_attrs(a)) {
+            return 0
+        }
+        return -8
+    }
+    let p = parent(path.clone())
+    if (p.len() > 0 && p != path) {
+        let rc = mkdir_all(p)
+        if (rc < 0) {
+            return rc
+        }
+    }
+    let mk = pf_mkdir(path.clone())
+    if (mk < 0) {
+        let a2 = pf_attrs(path)
+        if (a2 >= 0 && is_dir_attrs(a2)) {
+            return 0
+        }
+        return mk
+    }
+    return 0
+}
+
+pub fn list_dir(path Str) List<Str> {
+    var out = List<Str>.new()
+    let cur = fs_dir_open(path)
+    if (!cur.ok) {
+        return out
+    }
+    let t64 = ticks64()
+    for _step in t64 {
+        let ent = fs_dir_next(cur)
+        if (!ent.ok || ent.eof) {
+            break
+        }
+        let nm = ent.name.clone()
+        out.push(nm.move)
+    }
+    let _c = fs_dir_close(cur)
+    return out
+}
+
+fn scan_nul_chunk(region int, i int, n int, rem int) int {
+    if (rem <= 0 || i >= n) {
+        return i
+    }
+    let b = mem_read_u8(region, i)
+    if (b == 0) {
+        return -1
+    }
+    if (b < 0) {
+        return i
+    }
+    return scan_nul_chunk(region, i + 1, n, rem - 1)
+}
+
+fn scan_nul_outer(region int, i int, n int) bool {
+    if (i >= n) {
+        return false
+    }
+    let next_i = scan_nul_chunk(region, i, n, 64)
+    if (next_i < 0) {
+        return true
+    }
+    return scan_nul_outer(region, next_i, n)
+}
+
+pub fn is_binary(path Str) bool {
+    let h = pf_open(path, OPEN_READ())
+    if (h <= 0) {
+        return false
+    }
+    let region = buf_alloc(8192)
+    if (region < 0) {
+        let _c = pf_close(h)
+        return false
+    }
+    let n = pf_read_some(h, region, 0, 8192)
+    var found = false
+    if (n > 0) {
+        found = scan_nul_outer(region, 0, n)
+    }
+    let _bf = buf_free(region)
+    let _fc = pf_close(h)
+    return found
+}

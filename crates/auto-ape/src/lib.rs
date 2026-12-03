@@ -1,17 +1,27 @@
 //! Local APE package storage and the editor.syntax/v1 contract.
 #[cfg(feature = "av")]
 pub mod av;
+pub mod remote;
 pub mod store;
+pub mod trust;
+pub use remote::{RemoteCatalog, RemoteConfig, RemoteEntry, RemotePackageStatus};
 pub use store::{Catalog, Command, Package, PackageStore, Payload};
+pub use trust::{KeyPairFile, TrustConfig};
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io;
 
 pub const SYNTAX_POINT: &str = "editor.syntax/v1";
+pub const OUTLINE_POINT: &str = "editor.outline/v1";
 pub const MAX_DOCUMENT_BYTES: usize = 128 * 1024;
 pub const MAX_RULES: usize = 64;
 pub const MAX_TOKENS: usize = 4096;
+pub const MAX_QUERY_BYTES: usize = 64 * 1024;
+pub const MAX_QUERY_DEPTH: usize = 64;
+pub const MAX_OUTLINE_ITEMS: usize = 256;
+pub const MAX_OUTLINE_TITLE_BYTES: usize = 256;
+pub const MAX_OUTLINE_RULES: usize = 32;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -33,6 +43,12 @@ pub enum Error {
     Result,
     #[error("ape.conflict: {0}")]
     Conflict(String),
+    #[error("ape.permission: {0}")]
+    Permission(String),
+    #[error("ape.trust: {0}")]
+    Trust(String),
+    #[error("ape.cancelled")]
+    Cancelled,
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -43,6 +59,10 @@ pub enum Category {
     Number,
     String,
     Comment,
+    Function,
+    Type,
+    Variable,
+    Punctuation,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -68,6 +88,67 @@ pub fn validate_tokens(text: &str, tokens: &[Token]) -> Result<(), Error> {
         previous_end = token.end;
     }
     Ok(())
+}
+
+/// Validate a Tree-sitter highlight query payload before host compilation.
+pub fn validate_query_source(bytes: &[u8]) -> Result<&str, Error> {
+    if bytes.is_empty() {
+        return Err(Error::Resource("empty query".into()));
+    }
+    if bytes.len() > MAX_QUERY_BYTES {
+        return Err(Error::Budget("query bytes"));
+    }
+    if bytes.contains(&0) {
+        return Err(Error::Resource("nul byte in query".into()));
+    }
+    let text = std::str::from_utf8(bytes).map_err(|err| Error::Resource(err.to_string()))?;
+    let mut stack = Vec::new();
+    let mut in_string = false;
+    let mut escape = false;
+    let mut in_comment = false;
+    for &byte in bytes {
+        if in_comment {
+            if byte == b'\n' {
+                in_comment = false;
+            }
+            continue;
+        }
+        if in_string {
+            if escape {
+                escape = false;
+            } else if byte == b'\\' {
+                escape = true;
+            } else if byte == b'"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match byte {
+            b';' => in_comment = true,
+            b'"' => in_string = true,
+            b'(' | b'[' => {
+                stack.push(byte);
+                if stack.len() > MAX_QUERY_DEPTH {
+                    return Err(Error::Budget("query depth"));
+                }
+            }
+            b')' => {
+                if stack.pop() != Some(b'(') {
+                    return Err(Error::Resource("malformed query".into()));
+                }
+            }
+            b']' => {
+                if stack.pop() != Some(b'[') {
+                    return Err(Error::Resource("malformed query".into()));
+                }
+            }
+            _ => {}
+        }
+    }
+    if in_string || !stack.is_empty() {
+        return Err(Error::Resource("malformed query".into()));
+    }
+    Ok(text)
 }
 
 /// Whole-word literal rules. Work is bounded by the number of input bytes
@@ -161,19 +242,274 @@ impl Provider {
             Payload::Source | Payload::Abc => {
                 return Err(Error::Compatibility("AV provider not enabled".into()));
             }
+            Payload::TreesitterQuery => {
+                return Err(Error::Compatibility(
+                    "host tree-sitter parser adapter required".into(),
+                ));
+            }
         };
         Ok(Self(provider))
     }
 
     pub fn highlight(&self, text: &str) -> Result<Vec<Token>, Error> {
+        self.highlight_with_cancel(text, &std::sync::atomic::AtomicBool::new(false))
+    }
+
+    pub fn highlight_with_cancel(
+        &self,
+        text: &str,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> Result<Vec<Token>, Error> {
+        if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err(Error::Cancelled);
+        }
         if text.len() > MAX_DOCUMENT_BYTES {
             return Err(Error::Budget("document bytes"));
         }
-        match &self.0 {
+        let result = match &self.0 {
             ProviderImpl::Resource(rules) => rules.highlight(text),
             #[cfg(feature = "av")]
-            ProviderImpl::Code(code) => code.highlight(text),
+            ProviderImpl::Code(code) => code.highlight_with_cancel(text, cancel),
+        };
+        if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err(Error::Cancelled);
         }
+        result
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OutlineItem {
+    pub title: String,
+    pub level: u8,
+    pub start: usize,
+    pub end: usize,
+}
+
+pub fn validate_outline(text: &str, items: &[OutlineItem]) -> Result<(), Error> {
+    if items.len() > MAX_OUTLINE_ITEMS {
+        return Err(Error::Budget("outline items"));
+    }
+    let mut previous_start: Option<usize> = None;
+    for item in items {
+        if item.title.len() > MAX_OUTLINE_TITLE_BYTES {
+            return Err(Error::Budget("outline title"));
+        }
+        if item.title.trim().is_empty()
+            || !(1..=6).contains(&item.level)
+            || item.start >= item.end
+            || item.end > text.len()
+            || !text.is_char_boundary(item.start)
+            || !text.is_char_boundary(item.end)
+            || previous_start.is_some_and(|prev| prev >= item.start)
+        {
+            return Err(Error::Result);
+        }
+        previous_start = Some(item.start);
+    }
+    Ok(())
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OutlineRule {
+    prefix: String,
+    level: u8,
+    #[serde(default = "default_strip_prefix")]
+    strip_prefix: bool,
+}
+
+fn default_strip_prefix() -> bool {
+    true
+}
+
+/// Declarative line-prefix outline rules for `editor.outline/v1`.
+pub struct OutlineRules(Vec<OutlineRule>);
+
+impl OutlineRules {
+    pub const MAX_BYTES: usize = 8192;
+
+    pub fn parse(bytes: &[u8]) -> Result<Self, Error> {
+        if bytes.len() > Self::MAX_BYTES {
+            return Err(Error::Budget("outline rule bytes"));
+        }
+        let mut rules: Vec<OutlineRule> =
+            serde_json::from_slice(bytes).map_err(|err| Error::Resource(err.to_string()))?;
+        if rules.is_empty() {
+            return Err(Error::Resource("empty outline rules".into()));
+        }
+        if rules.len() > MAX_OUTLINE_RULES {
+            return Err(Error::Budget("outline rules"));
+        }
+        for rule in &rules {
+            if rule.prefix.is_empty() || rule.prefix.len() > 32 || !(1..=6).contains(&rule.level) {
+                return Err(Error::Resource("invalid outline rule".into()));
+            }
+        }
+        rules.sort_by(|a, b| b.prefix.len().cmp(&a.prefix.len()));
+        Ok(Self(rules))
+    }
+
+    pub fn outline(&self, text: &str) -> Result<Vec<OutlineItem>, Error> {
+        if text.len() > MAX_DOCUMENT_BYTES {
+            return Err(Error::Budget("document bytes"));
+        }
+        let mut items = Vec::new();
+        let mut offset = 0usize;
+        for segment in text.split_inclusive('\n') {
+            let line = segment.strip_suffix('\n').unwrap_or(segment);
+            let line = line.strip_suffix('\r').unwrap_or(line);
+            let line_start = offset;
+            let line_end = offset + line.len();
+            offset += segment.len();
+
+            if let Some(rule) = self.0.iter().find(|r| line.starts_with(&r.prefix)) {
+                let raw_title = if rule.strip_prefix {
+                    &line[rule.prefix.len()..]
+                } else {
+                    line
+                };
+                let title = raw_title.trim();
+                if title.is_empty() {
+                    continue;
+                }
+                if title.len() > MAX_OUTLINE_TITLE_BYTES {
+                    return Err(Error::Budget("outline title"));
+                }
+                if items.len() >= MAX_OUTLINE_ITEMS {
+                    return Err(Error::Budget("outline items"));
+                }
+                items.push(OutlineItem {
+                    title: title.to_string(),
+                    level: rule.level,
+                    start: line_start,
+                    end: line_end,
+                });
+            }
+        }
+        validate_outline(text, &items)?;
+        Ok(items)
+    }
+}
+
+/// An admitted outline implementation owned by a host worker or service.
+pub struct OutlineProvider(OutlineRules);
+
+impl OutlineProvider {
+    pub fn prepare(payload: Payload, bytes: &[u8]) -> Result<Self, Error> {
+        match payload {
+            Payload::Resource => Ok(Self(OutlineRules::parse(bytes)?)),
+            _ => Err(Error::Compatibility(
+                "editor.outline/v1 supports resource payload".into(),
+            )),
+        }
+    }
+
+    pub fn outline(&self, text: &str) -> Result<Vec<OutlineItem>, Error> {
+        self.0.outline(text)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExtensionPointDescriptor {
+    pub id: String,
+    pub host_id: String,
+    pub allowed_payloads: Vec<Payload>,
+}
+
+/// Explicit per-host extension-point descriptor registry.
+#[derive(Clone, Debug, Default)]
+pub struct ExtensionRegistry {
+    points: BTreeMap<String, ExtensionPointDescriptor>,
+}
+
+impl ExtensionRegistry {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn autoedit_default() -> Self {
+        let mut reg = Self::new();
+        let _ = reg.register(ExtensionPointDescriptor {
+            id: SYNTAX_POINT.into(),
+            host_id: "autoedit".into(),
+            allowed_payloads: vec![
+                Payload::Resource,
+                Payload::Source,
+                Payload::Abc,
+                Payload::TreesitterQuery,
+            ],
+        });
+        let _ = reg.register(ExtensionPointDescriptor {
+            id: OUTLINE_POINT.into(),
+            host_id: "autoedit".into(),
+            allowed_payloads: vec![Payload::Resource],
+        });
+        reg
+    }
+
+    pub fn autodown_default() -> Self {
+        let mut reg = Self::new();
+        let _ = reg.register(ExtensionPointDescriptor {
+            id: OUTLINE_POINT.into(),
+            host_id: "autodown".into(),
+            allowed_payloads: vec![Payload::Resource],
+        });
+        reg
+    }
+
+    pub fn register(&mut self, descriptor: ExtensionPointDescriptor) -> Result<(), Error> {
+        let valid_point = descriptor
+            .id
+            .split_once("/v")
+            .is_some_and(|(ns, ver)| !ns.is_empty() && !ver.is_empty() && ver.bytes().all(|b| b.is_ascii_digit()));
+        if !valid_point || descriptor.host_id.is_empty() {
+            return Err(Error::Manifest("invalid extension point descriptor".into()));
+        }
+        if self.points.contains_key(&descriptor.id) {
+            return Err(Error::Conflict(format!(
+                "duplicate extension point {}",
+                descriptor.id
+            )));
+        }
+        self.points.insert(descriptor.id.clone(), descriptor);
+        Ok(())
+    }
+
+    pub fn get(&self, id: &str) -> Option<&ExtensionPointDescriptor> {
+        self.points.get(id)
+    }
+
+    pub fn verify_package(&self, host_id: &str, package: &Package) -> Result<(), Error> {
+        let Some(desc) = self.points.get(package.point()) else {
+            return Err(Error::Compatibility(format!(
+                "unregistered extension point {}",
+                package.point()
+            )));
+        };
+        if desc.host_id != host_id {
+            return Err(Error::Compatibility(format!(
+                "extension point {} belongs to host {}, not {}",
+                package.point(),
+                desc.host_id,
+                host_id
+            )));
+        }
+        if let Some(target_host) = package.host() {
+            if target_host != host_id {
+                return Err(Error::Compatibility(format!(
+                    "package targets host {target_host}, not {host_id}"
+                )));
+            }
+        }
+        if !desc.allowed_payloads.contains(&package.payload()) {
+            return Err(Error::Compatibility(format!(
+                "payload {:?} not allowed for {}",
+                package.payload(),
+                package.point()
+            )));
+        }
+        Ok(())
     }
 }
 

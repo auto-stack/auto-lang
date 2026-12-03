@@ -661,6 +661,115 @@ pub struct AgePackageDescription {
     pub resources: Vec<AgeResource>,
 }
 
+/// PLAN-1193 (`IF-TOPDOWN-TOUCH-ROUTE`): checked mapping from an owner
+/// component's scene row ordinal (returned by `query2d.segment` /
+/// `query2d.sweep`) to a concrete component instance identity.
+///
+/// Both AC (`acmod` state-root instances) and A2R (`a2r.mod/1` per-DLL
+/// instances) derive their instance dispatch tables from this single checked
+/// projection of [`AgePackageDescription`], keeping `row_ordinal`,
+/// `for_node_index` (`ScenarioOp::ForNode`), `instance_index`
+/// (`__age_state_<inst>_<field>`), and `accepted_unit_messages` in lockstep.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CheckedSceneInstance {
+    /// 0-based scene row ordinal in the owner component's scene (matches `Cast2D.node` / `Sweep2D.node`).
+    pub row_ordinal: i32,
+    /// Author-declared instance row name (e.g. `"target_a"`, `"target_b"`).
+    pub row_name: String,
+    /// Declaring module key of the target component (e.g. `"plan058::main"`).
+    pub target_module: String,
+    /// Declaring node name of the target component (e.g. `"Target"`).
+    pub target_node: String,
+    /// 0-based component declaration index within `target_module` (matches `ScenarioOp::ForNode { node }`).
+    pub for_node_index: usize,
+    /// 0-based instance ordinal among rows instantiating `(target_module, target_node)` in declaration order.
+    pub instance_index: usize,
+    /// Declared unit-payload message names handled by `target_node` (e.g. `["Touch"]`).
+    pub accepted_unit_messages: Vec<String>,
+}
+
+/// Derive the checked scene-row → component-instance dispatch table for an
+/// owner component in `description`.
+///
+/// Non-instance rows (`shape2d`, `tilemap`, etc.) are omitted; consumers must
+/// refuse dispatching to them with a named error (`age-gfx.not-an-instance`).
+pub fn checked_scene_instances(
+    description: &AgePackageDescription,
+    owner_module: &str,
+    owner_node: &str,
+) -> Result<Vec<CheckedSceneInstance>, String> {
+    let owner = description
+        .components
+        .iter()
+        .find(|c| c.module == owner_module && c.name == owner_node)
+        .ok_or_else(|| {
+            format!("owner component `{owner_module}::{owner_node}` is not in the package description")
+        })?;
+
+    let mut per_target_counts: std::collections::BTreeMap<(String, String), usize> =
+        std::collections::BTreeMap::new();
+    let mut instances = Vec::new();
+
+    for (ordinal, row) in owner.scene.iter().enumerate() {
+        let AgeSceneElement::Node { module, node } = &row.element else {
+            continue;
+        };
+        let mut for_node_index = None;
+        let mut target_component = None;
+        let mut module_local_index = 0usize;
+        for comp in &description.components {
+            if comp.module != *module {
+                continue;
+            }
+            if comp.name == *node {
+                for_node_index = Some(module_local_index);
+                target_component = Some(comp);
+                break;
+            }
+            module_local_index += 1;
+        }
+        let (Some(for_node_index), Some(target_component)) = (for_node_index, target_component)
+        else {
+            return Err(format!(
+                "scene row #{ordinal} (`{}`) targets unknown component `{module}::{node}`",
+                row.name
+            ));
+        };
+        let row_ordinal = i32::try_from(ordinal)
+            .map_err(|_| format!("scene row ordinal {ordinal} overflows i32"))?;
+        let key = (module.clone(), node.clone());
+        let instance_index = *per_target_counts.entry(key.clone()).or_insert(0);
+        *per_target_counts.get_mut(&key).unwrap() += 1;
+
+        let accepted_unit_messages = target_component
+            .handler_msgs
+            .iter()
+            .filter(|msg| {
+                !msg.starts_with("Life.")
+                    && target_component
+                        .handler_params
+                        .iter()
+                        .find(|(m, _)| m == *msg)
+                        .map(|(_, params)| params.is_empty())
+                        .unwrap_or(true)
+            })
+            .cloned()
+            .collect();
+
+        instances.push(CheckedSceneInstance {
+            row_ordinal,
+            row_name: row.name.clone(),
+            target_module: module.clone(),
+            target_node: node.clone(),
+            for_node_index,
+            instance_index,
+            accepted_unit_messages,
+        });
+    }
+
+    Ok(instances)
+}
+
 /// 一个具名 AGE 资源：`let red_alpha = material2d.color(0.9, 0.3, 0.2, 0.5)`。
 #[derive(Clone, Debug)]
 pub struct AgeResource {
@@ -883,6 +992,8 @@ pub struct PackageEventChecked {
     pub list_fields: Vec<bool>,
     pub absent_handlers: Vec<(String, String)>,
     pub hir_profile: crate::source::SourceProfile,
+    /// PLAN-1191 F5: selected root component identity and source location.
+    pub root_component: crate::source::age_component::RootComponentLocation,
     /// Package graph identity (entry + every bound module).
     pub input_hash: String,
 }
@@ -1942,6 +2053,7 @@ pub fn compile_age_package_event_program_with_node(
         list_fields: derived.list_fields,
         absent_handlers: derived.absent_handlers,
         hir_profile: profile,
+        root_component: derived.root_component,
         input_hash,
     })
 }

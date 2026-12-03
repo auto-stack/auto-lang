@@ -1150,3 +1150,30 @@ B仍按原EVENT-SPLIT/三波/UI→OS→候选/安装/退役；不等完整982/98
 ### 核对边界
 
 取材主线`fa8e3ccdbb699e653919e046fd66f6248ce22dbe`及各原Plan/正式收据、m2-man-gen/m2-web/m2-os-apps三份canonical当前规范；20份Plan与3份Spec只读。没有改原Plan状态/勾选/验收/真实矩阵，也未实现/测试/建树/合入/归档清理/恢复目标。本次仅两份路线状态更新，已有并发WIP保留。
+
+## 43. 字节流交付后的标准库扩充（2026-12-02）
+
+[1147 字节缓冲与文件传输](../../plans/archive/1147-m2-byte-buffers-stream-io-file-transfer.md) 和 [1180 AC 网络与传输收尾](../../plans/archive/1180-m2-ac-network-and-transfer-completion.md) 已归档。复用 [Windows 四端已验的字节流、期限与原子发布](../../specs/stdlib/design/ace-byte-stream-io.md#7-逐端范围已验)。扩充的语义与层次见 [Design56 §4.5](../56-ace-m2-ffi-and-native-stdlib.md#45-字节流交付后的标准库扩充2026-12-02)。
+
+### 首批交付与在途兼容包（2026-12-03 更新）
+
+| 优先序 | 计划 | 状态与交接 |
+|---|---|---|
+| 1 | [1184 URL 与流式 HTTP 客户端](../../plans/archive/1184-m2-url-and-http-client.md) | `archived`（7/7 已落主）。基于 974/1064/1147/1180，已交纯 Auto URL、明文 HTTP/1.1 和共享流合同。 |
+| 2 | [1185 文件系统、路径与临时资源](../../plans/archive/1185-m2-filesystem-path-and-temp.md) | `archived`（7/7 已落主）。已交 metadata、目录游标、walk/glob 与独占临时资源。 |
+| 3 | [1186 公共流式摘要与校验](../../plans/archive/1186-m2-streaming-digests-and-checksums.md) | `archived`（7/7 已落主）。已交 SHA-256、IEEE CRC-32、文件流与 AAC/ZIP 消费证据。 |
+| — | [1194 包级 A2R 标准库装配与数据兼容](../../plans/1194-ace-a2r-package-stdlib-data-compat.md) / [1195 A2R 受控运行服务与流式网络](../../plans/1195-ace-a2r-controlled-host-streaming-network.md) | 在途（Coder/A2R 产品兼容线），接通用集合、正则和流式 HTTPS 的部分产品需求；通用扩充与 `03_image_scraper.at` 整支迁移仍由本节独立建档推进。 |
+
+### 待建与已建扩充计划与启动条件
+
+| 待建方向 | 启动条件与出口 |
+|---|---|
+| **流式 HTTPS 与真实脚本迁移** | 1184 的响应体和传输接缝已归档，可独立启动（1195 仅覆盖 Coder 部分需求）。复用 1123 provider 的信任/主机名语义，将 TLS 接到有界流。以 982 归档后保留的 `03_image_scraper.at` 整支迁移作出口。 |
+| **泛型集合与迭代器** | 可独立建档。先核 963/1120/1121/1131 的泛型、拥有型容器和旧操作映射，按一个真实集合/排序消费者冻结首片。 |
+| **Unicode 文本** | [PLAN-1203](../../plans/archive/1203-m2-unicode-text-core.md) `archived`（7/7 已落主）：钉版 16.0.0 表数据，纯 Auto `std.unicode` 交付分类、大小写折叠与 NFD/NFC 归一化。 |
+| **正则** | 已交付归档 [PLAN-1205](../../plans/archive/1205-m2-bounded-regex-engine.md)（`archived`，`57c6328add`）：纯 Auto 有界 Thompson NFA 引擎 `std.regex`，消费 `std.unicode` 字符类与大小写折叠。 |
+| **流式 JSON／CSV** | [PLAN-1204](../../plans/archive/1204-m2-streaming-json-and-csv.md) `archived`（7/7 已落主）：纯 Auto 增量流式 `std.jsonstream`（含精确 `u64`/`i64`）与 `std.csvstream`。 |
+| **流式压缩与归档写入** | [PLAN-1196](../../plans/archive/1196-m2-streaming-compression-and-archive-write.md) `archived`（7/7 已落主）。已交 `std.gzip`、`std.gzipfile` 与 `std.zip` Stored 写入（复用 `std.digest` 公共 CRC-32）。 |
+| **脚本常用库** | 首片 [PLAN-1202](../../plans/archive/1202-m2-datetime-duration-and-rfc3339.md) `archived`（7/7 已落主）：纯 Auto `std.datetime`（Duration、UTC 日期时间、RFC 3339）与 `std.time.now_rfc3339_utc()`；参数解析与日志按消费者另拆。 |
+
+上述方向尚未取号。扩充按原义务账本映射兼容操作，新增加的阶段门由正式计划确认。Windows 三端组合证据由 [1068](../../plans/1068-ace-m2b-three-backend-parity-and-aac-proof.md) 接收，A2PY 与 AV 适用来源、原 A2C 义务照现行合同，Linux 实跑仍归 [1063](../../plans/1063-ace-stdlib-linux-deferred-validation.md)。D-1147-02 请求量与实际交付量差继续按现行合同跟踪，扩充包不得以放宽通用预算代替单包验收。

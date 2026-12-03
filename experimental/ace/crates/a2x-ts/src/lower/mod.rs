@@ -1306,6 +1306,7 @@ impl<'v, 'a> Cx<'v, 'a> {
                 }
                 ace_core::source::resolve::VT::Bool => format!("Boolean({call})"),
                 ace_core::source::resolve::VT::I32 => format!("({call} | 0)"),
+                ace_core::source::resolve::VT::I64 => format!("BigInt({call} ?? 0)"),
                 ace_core::source::resolve::VT::Unit => call,
                 _ => call,
             });
@@ -1405,6 +1406,17 @@ impl<'v, 'a> Cx<'v, 'a> {
                 };
             }
         }
+        // PLAN-984 B-EDIT: JS widget packages route `print(...)` (`auto.console.print.str.v1`)
+        // to `console.log(a2x_str_utf8(...))` without loosening non-widget TS scheduler rejections.
+        if view.is_age_package() && self.lang == ScriptLang::JavaScript {
+            if self.view.sched_symbol(target) == Some("auto.console.print.str.v1") {
+                let [text] = eval_args else {
+                    return Err(A2xReject::new("a2x.internal", "invalid console print arity"));
+                };
+                let text = self.lower_expr(*text)?;
+                return Ok(format!("console.log(a2x_str_utf8({text}))"));
+            }
+        }
         // 2) scheduler intrinsics are a named rejection (no silent async)
         if let Some(sym) = self.view.sched_symbol(target) {
             return Err(A2xReject::new(
@@ -1426,6 +1438,16 @@ impl<'v, 'a> Cx<'v, 'a> {
             return Err(A2xReject::new(
                 "a2ts.foreign-unsupported",
                 "foreign native declarations are outside the script target domain",
+            ));
+        }
+        // 4b) PLAN-1193: AGE graphics / instance-dispatch host ops have no
+        // TypeScript/Web replay lane and must be refused explicitly by name.
+        if let Some(sym) = self.view.gfx_symbol(target) {
+            return Err(A2xReject::new(
+                "a2ts.age-gfx-unsupported",
+                format!(
+                    "AGE graphics host operation `{sym}` is outside the TypeScript/JavaScript support domain"
+                ),
             ));
         }
         // 5) stdlib port (external signature only)

@@ -237,3 +237,984 @@ fn uninstall_retry_reclaims_a_previously_locked_blob() {
     assert_eq!(retry.revision(), 2);
     assert!(!blob.exists(), "retry must reclaim the retired payload");
 }
+
+#[test]
+fn treesitter_query_pack_validates_metadata_depth_and_host_admission() {
+    use crate::{validate_query_source, Payload, MAX_QUERY_BYTES, MAX_QUERY_DEPTH};
+
+    let temp = tempfile::tempdir().unwrap();
+    let missing_parser = temp.path().join("missing_parser.at");
+    let query_file = temp.path().join("highlights.scm");
+    fs::write(&query_file, b"(string) @string\n").unwrap();
+    fs::write(
+        &missing_parser,
+        r#"{
+            schema: "ape.plugin/v1"
+            id: "autoedit.json"
+            version: "1.0.0"
+            point: "editor.syntax/v1"
+            language: "json"
+            suffix: ".json"
+            payload: "treesitter_query"
+        }"#,
+    )
+    .unwrap();
+    assert!(matches!(
+        pack(&missing_parser, &query_file, &temp.path().join("bad1")),
+        Err(crate::Error::Manifest(_))
+    ));
+
+    let parser_on_resource = temp.path().join("parser_on_resource.at");
+    let rules_file = temp.path().join("syntax.json");
+    fs::write(&rules_file, br#"[{"word":"true","category":"constant"}]"#).unwrap();
+    fs::write(
+        &parser_on_resource,
+        r#"{
+            schema: "ape.plugin/v1"
+            id: "autoedit.toml"
+            version: "1.0.0"
+            point: "editor.syntax/v1"
+            language: "toml"
+            suffix: ".toml"
+            payload: "resource"
+            parser: "toml"
+            parser_abi: 14
+        }"#,
+    )
+    .unwrap();
+    assert!(matches!(
+        pack(&parser_on_resource, &rules_file, &temp.path().join("bad2")),
+        Err(crate::Error::Manifest(_))
+    ));
+
+    assert!(matches!(
+        validate_query_source(b""),
+        Err(crate::Error::Resource(_))
+    ));
+    assert!(matches!(
+        validate_query_source(b"(string"),
+        Err(crate::Error::Resource(_))
+    ));
+    assert!(matches!(
+        validate_query_source(br#"(string) ; "unclosed in comment ok"#),
+        Ok(_)
+    ));
+    assert!(matches!(
+        validate_query_source(br#"("unclosed) @string"#),
+        Err(crate::Error::Resource(_))
+    ));
+    let mut oversized = b"(string) @string\n".to_vec();
+    oversized.resize(MAX_QUERY_BYTES + 1, b' ');
+    assert!(matches!(
+        validate_query_source(&oversized),
+        Err(crate::Error::Budget("query bytes"))
+    ));
+    let too_deep = format!(
+        "{}(string){}",
+        "(".repeat(MAX_QUERY_DEPTH),
+        ")".repeat(MAX_QUERY_DEPTH)
+    );
+    assert!(matches!(
+        validate_query_source(too_deep.as_bytes()),
+        Err(crate::Error::Budget("query depth"))
+    ));
+
+    let valid_decl = temp.path().join("plugin.at");
+    fs::write(
+        &valid_decl,
+        r#"{
+            schema: "ape.plugin/v1"
+            id: "autoedit.json"
+            version: "1.0.0"
+            point: "editor.syntax/v1"
+            language: "json"
+            suffix: ".json"
+            payload: "treesitter_query"
+            parser: "json"
+            parser_abi: 14
+        }"#,
+    )
+    .unwrap();
+    let v1_dir = temp.path().join("v1");
+    pack(&valid_decl, &query_file, &v1_dir).unwrap();
+    assert!(v1_dir.join("highlights.scm").is_file());
+    assert!(v1_dir.join("plugin.atom").is_file());
+
+    let store = PackageStore::new(temp.path().join("catalog"));
+    let installed = store
+        .apply_with(0, Command::Install(&v1_dir), |pkg, _| {
+            assert_eq!(pkg.payload(), Payload::TreesitterQuery);
+            assert_eq!(pkg.parser(), Some("json"));
+            assert_eq!(pkg.parser_abi(), Some(14));
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(installed.revision(), 1);
+
+    let v2_decl = temp.path().join("plugin2.at");
+    fs::write(
+        &v2_decl,
+        fs::read_to_string(&valid_decl)
+            .unwrap()
+            .replace("1.0.0", "2.0.0"),
+    )
+    .unwrap();
+    let v2_dir = temp.path().join("v2");
+    pack(&v2_decl, &query_file, &v2_dir).unwrap();
+    assert!(matches!(
+        store.apply_with(1, Command::Update(&v2_dir), |_, _| {
+            Err(crate::Error::Compatibility("abi mismatch".into()))
+        }),
+        Err(crate::Error::Compatibility(_))
+    ));
+    let after_failed = store.catalog().unwrap();
+    assert_eq!(after_failed.revision(), 1);
+    assert_eq!(
+        after_failed.select(".json").unwrap().unwrap().0.version(),
+        "1.0.0"
+    );
+}
+
+#[test]
+fn extension_registry_outline_validation_and_host_isolation() {
+    use crate::{
+        validate_outline, ExtensionPointDescriptor, ExtensionRegistry, OutlineItem,
+        OutlineProvider, OutlineRules, MAX_OUTLINE_ITEMS, MAX_OUTLINE_TITLE_BYTES,
+        OUTLINE_POINT,
+    };
+
+    let mut reg = ExtensionRegistry::autoedit_default();
+    assert!(matches!(
+        reg.register(ExtensionPointDescriptor {
+            id: OUTLINE_POINT.into(),
+            host_id: "autoedit".into(),
+            allowed_payloads: vec![crate::Payload::Resource],
+        }),
+        Err(crate::Error::Conflict(_))
+    ));
+
+    let rules = br####"[{"prefix":"# ","level":1},{"prefix":"## ","level":2},{"prefix":"### ","level":3}]"####;
+    let parsed = OutlineRules::parse(rules).unwrap();
+    let doc = "# 总览\n正文\n## 中文节\n内容\n### 细节 β\n";
+    let items = parsed.outline(doc).unwrap();
+    assert_eq!(
+        items,
+        vec![
+            OutlineItem { title: "总览".into(), level: 1, start: 0, end: 8 },
+            OutlineItem { title: "中文节".into(), level: 2, start: 16, end: 28 },
+            OutlineItem { title: "细节 β".into(), level: 3, start: 36, end: 49 },
+        ]
+    );
+    assert!(matches!(
+        validate_outline(
+            doc,
+            &[OutlineItem { title: "bad".into(), level: 1, start: 3, end: 8 }]
+        ),
+        Err(crate::Error::Result)
+    ));
+    assert!(matches!(
+        validate_outline(
+            doc,
+            &[OutlineItem { title: "a".repeat(MAX_OUTLINE_TITLE_BYTES + 1), level: 1, start: 0, end: 8 }]
+        ),
+        Err(crate::Error::Budget("outline title"))
+    ));
+    let many: Vec<_> = (0..=MAX_OUTLINE_ITEMS)
+        .map(|i| OutlineItem { title: format!("h{i}"), level: 1, start: i, end: i + 1 })
+        .collect();
+    assert!(matches!(
+        validate_outline(&"x".repeat(MAX_OUTLINE_ITEMS + 2), &many),
+        Err(crate::Error::Budget("outline items"))
+    ));
+
+    let temp = tempfile::tempdir().unwrap();
+    let pack_outline = |name: &str, ver: &str, point: &str, host_line: &str| {
+        let decl = temp.path().join(format!("{name}.at"));
+        let payload = temp.path().join(format!("{name}.json"));
+        let out = temp.path().join(name);
+        fs::write(
+            &decl,
+            format!(
+                r#"{{
+                    schema: "ape.plugin/v1"
+                    id: "common.md-outline"
+                    version: "{ver}"
+                    point: "{point}"
+                    language: "markdown"
+                    suffix: ".md"
+                    payload: "resource"
+                    {host_line}
+                }}"#
+            ),
+        )
+        .unwrap();
+        fs::write(&payload, rules).unwrap();
+        pack(&decl, &payload, &out).unwrap();
+        out
+    };
+
+    let v1 = pack_outline("v1", "1.0.0", OUTLINE_POINT, "");
+    let v2 = pack_outline("v2", "2.0.0", OUTLINE_POINT, "");
+    let autoedit_only = pack_outline("ae_only", "1.0.0", OUTLINE_POINT, r#"host: "autoedit""#);
+
+    let bad_major_decl = temp.path().join("v9.at");
+    fs::write(
+        &bad_major_decl,
+        r#"{ schema: "ape.plugin/v1", id: "bad.v9", version: "1.0.0", point: "editor.outline/v9", language: "markdown", suffix: ".md", payload: "resource" }"#,
+    ).unwrap();
+    let bad_payload = temp.path().join("bad.json");
+    fs::write(&bad_payload, rules).unwrap();
+    assert!(matches!(
+        pack(&bad_major_decl, &bad_payload, &temp.path().join("v9")),
+        Err(crate::Error::Compatibility(_))
+    ));
+
+    let shared_root = temp.path().join("shared");
+    let host_ae = PackageStore::for_host(&shared_root, "autoedit").unwrap();
+    let host_ad = PackageStore::for_host(&shared_root, "autodown").unwrap();
+
+    assert!(matches!(
+        host_ad.apply(0, Command::Install(&autoedit_only)),
+        Err(crate::Error::Compatibility(_))
+    ));
+
+    host_ae.apply(0, Command::Install(&v1)).unwrap();
+    host_ad.apply(0, Command::Install(&v1)).unwrap();
+
+    let ae_cat = host_ae.apply(1, Command::Revoke("common.md-outline")).unwrap();
+    assert!(matches!(
+        ae_cat.select_for_point(OUTLINE_POINT, ".md"),
+        Err(crate::Error::Permission(_))
+    ));
+    let ad_cat = host_ad.catalog().unwrap();
+    let (ad_pkg, ad_gen) = ad_cat.select_for_point(OUTLINE_POINT, ".md").unwrap().unwrap();
+    assert_eq!((ad_pkg.version(), ad_gen), ("1.0.0", 1));
+    assert!(OutlineProvider::prepare(ad_pkg.payload(), &host_ad.read_payload(ad_pkg).unwrap()).is_ok());
+
+    host_ad.apply(1, Command::Update(&v2)).unwrap();
+    let ad_reopened = PackageStore::for_host(&shared_root, "autodown").unwrap().catalog().unwrap();
+    assert_eq!(ad_reopened.select_for_point(OUTLINE_POINT, ".md").unwrap().unwrap().0.version(), "2.0.0");
+    host_ae.apply(2, Command::Authorize("common.md-outline")).unwrap();
+    let ae_reopened = PackageStore::for_host(&shared_root, "autoedit").unwrap().catalog().unwrap();
+    assert_eq!(ae_reopened.select_for_point(OUTLINE_POINT, ".md").unwrap().unwrap().0.version(), "1.0.0");
+}
+
+#[cfg(feature = "av")]
+fn compile_sample_abc(category_code: i32) -> Vec<u8> {
+    let src = format!(
+        r#"fn main(q str) []int {{
+    if q == "é = true\n" {{
+        return [5, 9, {category_code}]
+    }}
+    if q == "spin\n" {{
+        return [0, burn(10000), 2]
+    }}
+    return List<int>.new()
+}}
+
+fn burn(n int) int {{
+    if n == 0 {{
+        return 1
+    }}
+    return burn(n - 1)
+}}
+"#
+    );
+    crate::av::compile_abc(src.as_bytes()).unwrap()
+}
+
+#[cfg(feature = "av")]
+#[test]
+fn publisher_signing_verification_and_tamper_rejection() {
+    let dir = tempfile::tempdir().unwrap();
+    let trusted = crate::KeyPairFile::generate("k1").unwrap();
+    let rogue = crate::KeyPairFile::generate("k-rogue").unwrap();
+
+    let abc = compile_sample_abc(2);
+    let abc_path = dir.path().join("hl.abc");
+    fs::write(&abc_path, &abc).unwrap();
+
+    let pack_signed = |name: &str, perms: &str, key: Option<(&crate::KeyPairFile, &str)>| {
+        let decl = dir.path().join(format!("{name}.at"));
+        fs::write(
+            &decl,
+            format!(
+                "{{\n  schema: \"ape.plugin/v1\"\n  id: \"third.toml\"\n  version: \"1.0.0\"\n  point: \"editor.syntax/v1\"\n  language: \"toml\"\n  suffix: \".toml\"\n  payload: \"abc\"\n  permissions: {perms}\n}}\n"
+            ),
+        )
+        .unwrap();
+        let pkg = dir.path().join(format!("{name}-pkg"));
+        crate::store::pack(&decl, &abc_path, &pkg).unwrap();
+        if let Some((k, pub_id)) = key {
+            crate::store::sign_package_dir(k, pub_id, &pkg).unwrap();
+        }
+        pkg
+    };
+
+    let valid_pkg = pack_signed("valid", "[\"code.abc\"]", Some((&trusted, "acme.dev")));
+    let wrong_key = pack_signed("wrong_key", "[\"code.abc\"]", Some((&rogue, "acme.dev")));
+    let unknown_pub = pack_signed("unknown_pub", "[\"code.abc\"]", Some((&rogue, "rogue.dev")));
+    let unsigned = pack_signed("unsigned", "[\"code.abc\"]", None);
+    let no_perm = pack_signed("no_perm", "[]", Some((&trusted, "acme.dev")));
+
+    // Tamper ABC bytes after signing.
+    let tampered = dir.path().join("tampered-pkg");
+    crate::store::pack(
+        &dir.path().join("valid.at"),
+        &abc_path,
+        &tampered,
+    )
+    .unwrap();
+    crate::store::sign_package_dir(&trusted, "acme.dev", &tampered).unwrap();
+    let mut bad_abc = abc.clone();
+    bad_abc[0] ^= 0xff;
+    fs::write(tampered.join("highlight.abc"), &bad_abc).unwrap();
+
+    // Manifest field replay: mutate suffix in signed plugin.atom without re-signing.
+    let replayed = dir.path().join("replayed-pkg");
+    crate::store::pack(
+        &dir.path().join("valid.at"),
+        &abc_path,
+        &replayed,
+    )
+    .unwrap();
+    crate::store::sign_package_dir(&trusted, "acme.dev", &replayed).unwrap();
+    let atom_text = fs::read_to_string(replayed.join("plugin.atom")).unwrap();
+    fs::write(
+        replayed.join("plugin.atom"),
+        atom_text.replace("\".toml\"", "\".json\""),
+    )
+    .unwrap();
+
+    // Third-party signed source package rejected.
+    let src_decl = dir.path().join("src_pkg.at");
+    fs::write(
+        &src_decl,
+        "{\n  schema: \"ape.plugin/v1\"\n  id: \"third.src\"\n  version: \"1.0.0\"\n  point: \"editor.syntax/v1\"\n  language: \"toml\"\n  suffix: \".toml\"\n  payload: \"source\"\n  permissions: [\"code.abc\"]\n}\n",
+    )
+    .unwrap();
+    let src_file = dir.path().join("hl.at");
+    fs::write(&src_file, "fn main(q str) []int { return List<int>.new() }\n").unwrap();
+    let src_pkg = dir.path().join("src-pkg");
+    crate::store::pack(&src_decl, &src_file, &src_pkg).unwrap();
+    crate::store::sign_package_dir(&trusted, "acme.dev", &src_pkg).unwrap();
+
+    let store = PackageStore::new(dir.path().join("store"));
+    store
+        .update_trust(|cfg| {
+            cfg.require_signed = true;
+            cfg.add_publisher_key("acme.dev", "k1", &trusted.public_key_hex)
+        })
+        .unwrap();
+
+    assert!(matches!(
+        store.apply(0, Command::Install(&wrong_key)),
+        Err(crate::Error::Trust(_))
+    ));
+    assert!(matches!(
+        store.apply(0, Command::Install(&unknown_pub)),
+        Err(crate::Error::Trust(_))
+    ));
+    assert!(matches!(
+        store.apply(0, Command::Install(&unsigned)),
+        Err(crate::Error::Trust(_))
+    ));
+    assert!(matches!(
+        store.apply(0, Command::Install(&no_perm)),
+        Err(crate::Error::Permission(_))
+    ));
+    assert!(matches!(
+        store.apply(0, Command::Install(&tampered)),
+        Err(crate::Error::Integrity)
+    ));
+    assert!(matches!(
+        store.apply(0, Command::Install(&replayed)),
+        Err(crate::Error::Trust(_))
+    ));
+    assert!(matches!(
+        store.apply(0, Command::Install(&src_pkg)),
+        Err(crate::Error::Permission(_))
+    ));
+    assert_eq!(store.catalog().unwrap().revision(), 0);
+
+    let cat = store.apply(0, Command::Install(&valid_pkg)).unwrap();
+    assert_eq!(cat.revision(), 1);
+    let (pkg, _) = cat.select(".toml").unwrap().unwrap();
+    let provider = crate::Provider::prepare(pkg.payload(), &store.read_payload(pkg).unwrap()).unwrap();
+    let tokens = provider.highlight("é = true\n").unwrap();
+    assert_eq!(tokens, vec![crate::Token { start: 5, end: 9, category: crate::Category::Constant }]);
+}
+
+#[cfg(feature = "av")]
+#[test]
+fn permission_escalation_pending_revocation_and_rollback_enforcement() {
+    let dir = tempfile::tempdir().unwrap();
+    let key = crate::KeyPairFile::generate("k1").unwrap();
+    let abc_v1 = compile_sample_abc(2); // Constant
+    let abc_v2 = compile_sample_abc(1); // Keyword
+    let p1 = dir.path().join("v1.abc");
+    let p2 = dir.path().join("v2.abc");
+    fs::write(&p1, &abc_v1).unwrap();
+    fs::write(&p2, &abc_v2).unwrap();
+
+    let d1 = dir.path().join("d1.at");
+    let d2 = dir.path().join("d2.at");
+    fs::write(
+        &d1,
+        "{\n  schema: \"ape.plugin/v1\"\n  id: \"third.toml\"\n  version: \"1.0.0\"\n  point: \"editor.syntax/v1\"\n  language: \"toml\"\n  suffix: \".toml\"\n  payload: \"abc\"\n  permissions: [\"code.abc\"]\n}\n",
+    )
+    .unwrap();
+    fs::write(
+        &d2,
+        "{\n  schema: \"ape.plugin/v1\"\n  id: \"third.toml\"\n  version: \"2.0.0\"\n  point: \"editor.syntax/v1\"\n  language: \"toml\"\n  suffix: \".toml\"\n  payload: \"abc\"\n  permissions: [\"code.abc\", \"net.fetch\"]\n}\n",
+    )
+    .unwrap();
+    let pkg1 = dir.path().join("pkg1");
+    let pkg2 = dir.path().join("pkg2");
+    crate::store::pack(&d1, &p1, &pkg1).unwrap();
+    crate::store::pack(&d2, &p2, &pkg2).unwrap();
+    crate::store::sign_package_dir(&key, "acme.dev", &pkg1).unwrap();
+    crate::store::sign_package_dir(&key, "acme.dev", &pkg2).unwrap();
+
+    let store_root = dir.path().join("store");
+    let store = PackageStore::new(&store_root);
+    store
+        .update_trust(|cfg| {
+            cfg.require_signed = true;
+            cfg.add_publisher_key("acme.dev", "k1", &key.public_key_hex)
+        })
+        .unwrap();
+
+    let cat1 = store.apply(0, Command::Install(&pkg1)).unwrap();
+    assert_eq!(cat1.revision(), 1);
+
+    // Update with new permission "net.fetch" stages in pending; v1 remains active.
+    let cat2 = store.apply(1, Command::Update(&pkg2)).unwrap();
+    assert_eq!(cat2.revision(), 2);
+    assert_eq!(cat2.select(".toml").unwrap().unwrap().0.version(), "1.0.0");
+    assert_eq!(cat2.pending_for("third.toml").unwrap().version(), "2.0.0");
+
+    // Approve update -> promotes v2.
+    let cat3 = store.apply(2, Command::ApproveUpdate("third.toml")).unwrap();
+    assert_eq!(cat3.select(".toml").unwrap().unwrap().0.version(), "2.0.0");
+    assert!(cat3.pending_for("third.toml").is_none());
+
+    // Revoke v1 version -> rollback to v1 must be rejected.
+    let (_, cat4) = store
+        .update_trust(|cfg| {
+            cfg.revoke_package("third.toml", "1.0.0");
+            Ok(())
+        })
+        .unwrap();
+    assert!(matches!(
+        store.apply(cat4.revision(), Command::Rollback("third.toml")),
+        Err(crate::Error::Permission(_))
+    ));
+
+    // Revoke publisher -> active v2 becomes unauthorized and survives reload from disk.
+    let (_, cat5) = store
+        .update_trust(|cfg| {
+            cfg.revoke_publisher("acme.dev");
+            Ok(())
+        })
+        .unwrap();
+    assert!(matches!(
+        cat5.select(".toml"),
+        Err(crate::Error::Permission(_))
+    ));
+    let reopened = PackageStore::new(&store_root).catalog().unwrap();
+    assert!(matches!(
+        reopened.select(".toml"),
+        Err(crate::Error::Permission(_))
+    ));
+}
+
+#[cfg(feature = "av")]
+#[test]
+fn abc_cancellation_budget_and_weak_release() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+
+    let abc = compile_sample_abc(2);
+    let provider = Arc::new(crate::Provider::prepare(crate::Payload::Abc, &abc).unwrap());
+    let weak = Arc::downgrade(&provider);
+
+    // Over-budget spin hits Error::Budget.
+    assert!(matches!(
+        provider.highlight("spin\n"),
+        Err(crate::Error::Budget(_))
+    ));
+
+    // Pre-cancelled / in-flight cancelled run returns Error::Cancelled.
+    let cancel = AtomicBool::new(true);
+    assert!(matches!(
+        provider.highlight_with_cancel("é = true\n", &cancel),
+        Err(crate::Error::Cancelled)
+    ));
+    cancel.store(false, Ordering::Relaxed);
+    assert_eq!(
+        provider.highlight_with_cancel("é = true\n", &cancel).unwrap().len(),
+        1
+    );
+
+    drop(provider);
+    assert_eq!(weak.strong_count(), 0);
+}
+
+fn spawn_test_http_server(
+    routes: std::collections::BTreeMap<String, (u16, Vec<(String, String)>, Vec<u8>)>,
+) -> (
+    String,
+    std::sync::Arc<std::sync::atomic::AtomicBool>,
+    std::thread::JoinHandle<()>,
+) {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let addr = listener.local_addr().unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let stop_flag = stop.clone();
+    let handle = std::thread::spawn(move || {
+        while !stop_flag.load(Ordering::Relaxed) {
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    let _ = stream.set_nonblocking(false);
+                    let mut buf = [0u8; 2048];
+                    let n = stream.read(&mut buf).unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]);
+                    let path = req
+                        .lines()
+                        .next()
+                        .and_then(|l| l.split_whitespace().nth(1))
+                        .unwrap_or("/");
+                    if let Some((code, headers, body)) = routes.get(path) {
+                        let mut head = format!("HTTP/1.1 {code} OK\r\nConnection: close\r\n");
+                        let mut has_cl = false;
+                        for (k, v) in headers {
+                            if k.eq_ignore_ascii_case("content-length") {
+                                has_cl = true;
+                            }
+                            head.push_str(&format!("{k}: {v}\r\n"));
+                        }
+                        if !has_cl && *code == 200 {
+                            head.push_str(&format!("Content-Length: {}\r\n", body.len()));
+                        }
+                        head.push_str("\r\n");
+                        let _ = stream.write_all(head.as_bytes());
+                        let _ = stream.write_all(body);
+                    } else {
+                        let _ = stream.write_all(
+                            b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                        );
+                    }
+                }
+                Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                Err(_) => break,
+            }
+        }
+    });
+    (format!("http://{addr}"), stop, handle)
+}
+
+#[cfg(feature = "av")]
+#[test]
+fn remote_catalog_install_cache_hit_and_rollback() {
+    use std::collections::BTreeMap;
+    use std::sync::atomic::Ordering;
+
+    let dir = tempfile::tempdir().unwrap();
+    let key = crate::KeyPairFile::generate("k1").unwrap();
+    let abc_v1 = compile_sample_abc(2); // Constant
+    let abc_v2 = compile_sample_abc(1); // Keyword
+    let p1 = dir.path().join("v1.abc");
+    let p2 = dir.path().join("v2.abc");
+    fs::write(&p1, &abc_v1).unwrap();
+    fs::write(&p2, &abc_v2).unwrap();
+
+    let d1 = dir.path().join("d1.at");
+    let d2 = dir.path().join("d2.at");
+    fs::write(
+        &d1,
+        "{\n  schema: \"ape.plugin/v1\"\n  id: \"third.toml\"\n  version: \"1.0.0\"\n  point: \"editor.syntax/v1\"\n  language: \"toml\"\n  suffix: \".toml\"\n  payload: \"abc\"\n  permissions: [\"code.abc\"]\n}\n",
+    )
+    .unwrap();
+    fs::write(
+        &d2,
+        "{\n  schema: \"ape.plugin/v1\"\n  id: \"third.toml\"\n  version: \"2.0.0\"\n  point: \"editor.syntax/v1\"\n  language: \"toml\"\n  suffix: \".toml\"\n  payload: \"abc\"\n  permissions: [\"code.abc\"]\n}\n",
+    )
+    .unwrap();
+    let pkg1 = dir.path().join("pkg1");
+    let pkg2 = dir.path().join("pkg2");
+    crate::store::pack(&d1, &p1, &pkg1).unwrap();
+    crate::store::pack(&d2, &p2, &pkg2).unwrap();
+    crate::store::sign_package_dir(&key, "acme.dev", &pkg1).unwrap();
+    crate::store::sign_package_dir(&key, "acme.dev", &pkg2).unwrap();
+    let (p1_meta, _) = crate::store::open_distribution(&pkg1).unwrap();
+    let (p2_meta, _) = crate::store::open_distribution(&pkg2).unwrap();
+
+    let mut routes: BTreeMap<String, (u16, Vec<(String, String)>, Vec<u8>)> = BTreeMap::new();
+    routes.insert(
+        "/v1/plugin.atom".to_string(),
+        (200, vec![], fs::read(pkg1.join("plugin.atom")).unwrap()),
+    );
+    routes.insert(
+        "/v1/highlight.abc".to_string(),
+        (200, vec![], fs::read(pkg1.join("highlight.abc")).unwrap()),
+    );
+    routes.insert(
+        "/v2/plugin.atom".to_string(),
+        (200, vec![], fs::read(pkg2.join("plugin.atom")).unwrap()),
+    );
+    routes.insert(
+        "/v2/highlight.abc".to_string(),
+        (200, vec![], fs::read(pkg2.join("highlight.abc")).unwrap()),
+    );
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    drop(listener);
+    let _ = port;
+
+    let (base_url, stop, handle) = spawn_test_http_server(routes);
+    // Re-run with catalog.json referencing the bound base_url:
+    stop.store(true, Ordering::Relaxed);
+    handle.join().unwrap();
+
+    let mut routes: BTreeMap<String, (u16, Vec<(String, String)>, Vec<u8>)> = BTreeMap::new();
+    routes.insert(
+        "/v1/plugin.atom".to_string(),
+        (200, vec![], fs::read(pkg1.join("plugin.atom")).unwrap()),
+    );
+    routes.insert(
+        "/v1/highlight.abc".to_string(),
+        (200, vec![], fs::read(pkg1.join("highlight.abc")).unwrap()),
+    );
+    routes.insert(
+        "/v2/plugin.atom".to_string(),
+        (200, vec![], fs::read(pkg2.join("plugin.atom")).unwrap()),
+    );
+    routes.insert(
+        "/v2/highlight.abc".to_string(),
+        (200, vec![], fs::read(pkg2.join("highlight.abc")).unwrap()),
+    );
+    let _ = base_url;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let base_url = format!("http://{addr}");
+    let cat_json = serde_json::json!({
+        "schema": "ape.remote-catalog/v1",
+        "source": base_url,
+        "entries": [
+            {
+                "id": "third.toml",
+                "version": "1.0.0",
+                "point": "editor.syntax/v1",
+                "language": "toml",
+                "suffix": ".toml",
+                "payload": "abc",
+                "publisher": "acme.dev",
+                "digest": p1_meta.digest(),
+                "manifest_path": "v1/plugin.atom",
+                "payload_path": "v1/highlight.abc"
+            },
+            {
+                "id": "third.toml",
+                "version": "2.0.0",
+                "point": "editor.syntax/v1",
+                "language": "toml",
+                "suffix": ".toml",
+                "payload": "abc",
+                "publisher": "acme.dev",
+                "digest": p2_meta.digest(),
+                "manifest_path": "v2/plugin.atom",
+                "payload_path": "v2/highlight.abc"
+            }
+        ]
+    })
+    .to_string()
+    .into_bytes();
+    routes.insert("/catalog.json".to_string(), (200, vec![], cat_json));
+    listener.set_nonblocking(true).unwrap();
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let stop_flag = stop.clone();
+    let handle = std::thread::spawn(move || {
+        use std::io::{Read, Write};
+        while !stop_flag.load(Ordering::Relaxed) {
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    let _ = stream.set_nonblocking(false);
+                    let mut buf = [0u8; 2048];
+                    let n = stream.read(&mut buf).unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]);
+                    let path = req
+                        .lines()
+                        .next()
+                        .and_then(|l| l.split_whitespace().nth(1))
+                        .unwrap_or("/");
+                    if let Some((code, headers, body)) = routes.get(path) {
+                        let mut head = format!("HTTP/1.1 {code} OK\r\nContent-Length: {}\r\nConnection: close\r\n", body.len());
+                        for (k, v) in headers {
+                            head.push_str(&format!("{k}: {v}\r\n"));
+                        }
+                        head.push_str("\r\n");
+                        let _ = stream.write_all(head.as_bytes());
+                        let _ = stream.write_all(body);
+                    } else {
+                        let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
+                    }
+                }
+                Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                Err(_) => break,
+            }
+        }
+    });
+
+    let store = PackageStore::new(dir.path().join("store"));
+    store
+        .update_trust(|cfg| {
+            cfg.require_signed = true;
+            cfg.add_publisher_key("acme.dev", "k1", &key.public_key_hex)
+        })
+        .unwrap();
+    store.set_remote_source(&base_url).unwrap();
+
+    let listed = store.remote_list().unwrap();
+    assert_eq!(listed.len(), 2);
+    assert!(listed.iter().all(|e| e.installed_version.is_none() && !e.cached));
+
+    let (cat1, hit1) = store.remote_install_with("third.toml", "1.0.0", |_, _| Ok(())).unwrap();
+    assert!(!hit1);
+    assert_eq!(cat1.active_version("third.toml"), Some("1.0.0"));
+
+    // Uninstall and reinstall 1.0.0 -> hits verified cache.
+    store.apply(cat1.revision(), Command::Uninstall("third.toml")).unwrap();
+    let (cat2, hit2) = store.remote_install_with("third.toml", "1.0.0", |_, _| Ok(())).unwrap();
+    assert!(hit2);
+    assert_eq!(cat2.active_version("third.toml"), Some("1.0.0"));
+
+    // Update to 2.0.0, then rollback to 1.0.0.
+    let (cat3, hit3) = store.remote_update_with("third.toml", "2.0.0", |_, _| Ok(())).unwrap();
+    assert!(!hit3);
+    assert_eq!(cat3.active_version("third.toml"), Some("2.0.0"));
+    let cat4 = store.apply(cat3.revision(), Command::Rollback("third.toml")).unwrap();
+    assert_eq!(cat4.active_version("third.toml"), Some("1.0.0"));
+
+    stop.store(true, Ordering::Relaxed);
+    handle.join().unwrap();
+}
+
+#[cfg(feature = "av")]
+#[test]
+fn remote_faults_truncation_mismatch_revocation_and_offline() {
+    use std::collections::BTreeMap;
+    use std::sync::atomic::Ordering;
+
+    let dir = tempfile::tempdir().unwrap();
+    let key = crate::KeyPairFile::generate("k1").unwrap();
+    let abc = compile_sample_abc(2);
+    let p_abc = dir.path().join("v1.abc");
+    fs::write(&p_abc, &abc).unwrap();
+
+    let decl = dir.path().join("d1.at");
+    fs::write(
+        &decl,
+        "{\n  schema: \"ape.plugin/v1\"\n  id: \"third.toml\"\n  version: \"1.0.0\"\n  point: \"editor.syntax/v1\"\n  language: \"toml\"\n  suffix: \".toml\"\n  payload: \"abc\"\n  permissions: [\"code.abc\"]\n}\n",
+    )
+    .unwrap();
+    let pkg = dir.path().join("pkg1");
+    crate::store::pack(&decl, &p_abc, &pkg).unwrap();
+    crate::store::sign_package_dir(&key, "acme.dev", &pkg).unwrap();
+    let (meta, _) = crate::store::open_distribution(&pkg).unwrap();
+    let manifest_bytes = fs::read(pkg.join("plugin.atom")).unwrap();
+    let payload_bytes = fs::read(pkg.join("highlight.abc")).unwrap();
+    let mut bad_payload = payload_bytes.clone();
+    bad_payload[0] ^= 0xff;
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let base_url = format!("http://{addr}");
+
+    let cat_json = serde_json::json!({
+        "schema": "ape.remote-catalog/v1",
+        "source": base_url,
+        "entries": [
+            {
+                "id": "third.toml",
+                "version": "1.0.0",
+                "point": "editor.syntax/v1",
+                "language": "toml",
+                "suffix": ".toml",
+                "payload": "abc",
+                "publisher": "acme.dev",
+                "digest": meta.digest(),
+                "manifest_path": "ok/plugin.atom",
+                "payload_path": "ok/highlight.abc"
+            },
+            {
+                "id": "third.toml",
+                "version": "1.0.1",
+                "point": "editor.syntax/v1",
+                "language": "toml",
+                "suffix": ".toml",
+                "payload": "abc",
+                "publisher": "acme.dev",
+                "digest": meta.digest(),
+                "manifest_path": "ok/plugin.atom",
+                "payload_path": "truncated/highlight.abc"
+            },
+            {
+                "id": "third.toml",
+                "version": "1.0.2",
+                "point": "editor.syntax/v1",
+                "language": "toml",
+                "suffix": ".toml",
+                "payload": "abc",
+                "publisher": "acme.dev",
+                "digest": meta.digest(),
+                "manifest_path": "ok/plugin.atom",
+                "payload_path": "bad/highlight.abc"
+            },
+            {
+                "id": "third.toml",
+                "version": "1.0.3",
+                "point": "editor.syntax/v1",
+                "language": "toml",
+                "suffix": ".toml",
+                "payload": "abc",
+                "publisher": "acme.dev",
+                "digest": meta.digest(),
+                "manifest_path": "redirect/plugin.atom",
+                "payload_path": "ok/highlight.abc"
+            }
+        ]
+    })
+    .to_string()
+    .into_bytes();
+
+    let mut routes: BTreeMap<String, (u16, Vec<(String, String)>, Vec<u8>)> = BTreeMap::new();
+    routes.insert("/catalog.json".into(), (200, vec![], cat_json));
+    routes.insert("/ok/plugin.atom".into(), (200, vec![], manifest_bytes));
+    routes.insert("/ok/highlight.abc".into(), (200, vec![], payload_bytes.clone()));
+    routes.insert(
+        "/truncated/highlight.abc".into(),
+        (
+            200,
+            vec![("Content-Length".into(), (payload_bytes.len() + 50).to_string())],
+            payload_bytes,
+        ),
+    );
+    routes.insert("/bad/highlight.abc".into(), (200, vec![], bad_payload));
+    routes.insert(
+        "/redirect/plugin.atom".into(),
+        (302, vec![("Location".into(), "http://127.0.0.1:1/x".into())], vec![]),
+    );
+
+    listener.set_nonblocking(true).unwrap();
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let stop_flag = stop.clone();
+    let handle = std::thread::spawn(move || {
+        use std::io::{Read, Write};
+        while !stop_flag.load(Ordering::Relaxed) {
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    let _ = stream.set_nonblocking(false);
+                    let mut buf = [0u8; 2048];
+                    let n = stream.read(&mut buf).unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]);
+                    let path = req
+                        .lines()
+                        .next()
+                        .and_then(|l| l.split_whitespace().nth(1))
+                        .unwrap_or("/");
+                    if let Some((code, headers, body)) = routes.get(path) {
+                        let mut head = format!("HTTP/1.1 {code} OK\r\nConnection: close\r\n");
+                        let has_cl = headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("content-length"));
+                        for (k, v) in headers {
+                            head.push_str(&format!("{k}: {v}\r\n"));
+                        }
+                        if !has_cl {
+                            head.push_str(&format!("Content-Length: {}\r\n", body.len()));
+                        }
+                        head.push_str("\r\n");
+                        let _ = stream.write_all(head.as_bytes());
+                        let _ = stream.write_all(body);
+                    } else {
+                        let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
+                    }
+                }
+                Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                Err(_) => break,
+            }
+        }
+    });
+
+    let store_root = dir.path().join("store");
+    let store = PackageStore::new(&store_root);
+    store
+        .update_trust(|cfg| {
+            cfg.require_signed = true;
+            cfg.add_publisher_key("acme.dev", "k1", &key.public_key_hex)
+        })
+        .unwrap();
+    store.set_remote_source(&base_url).unwrap();
+
+    // Faults: truncated Content-Length, digest mismatch, manifest/version mismatch (1.0.1 has manifest 1.0.0), 302 redirect.
+    assert!(matches!(
+        store.remote_install_with("third.toml", "1.0.1", |_, _| Ok(())),
+        Err(crate::Error::Integrity)
+    ));
+    assert!(matches!(
+        store.remote_install_with("third.toml", "1.0.2", |_, _| Ok(())),
+        Err(crate::Error::Integrity)
+    ));
+    assert!(matches!(
+        store.remote_install_with("third.toml", "1.0.3", |_, _| Ok(())),
+        Err(crate::Error::Trust(_))
+    ));
+    assert!(matches!(
+        store.fetch_remote_catalog(Some("http://127.0.0.1:1")),
+        Err(crate::Error::Trust(_))
+    ));
+    assert_eq!(store.catalog().unwrap().revision(), 0);
+    // Zero orphaned temp dirs left in store root.
+    let leftovers: Vec<_> = fs::read_dir(&store_root)
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with(".tmp"))
+        .collect();
+    assert!(leftovers.is_empty());
+
+    // Install valid 1.0.0, then shut down server (offline).
+    let (cat1, _) = store.remote_install_with("third.toml", "1.0.0", |_, _| Ok(())).unwrap();
+    assert_eq!(cat1.revision(), 1);
+    stop.store(true, Ordering::Relaxed);
+    handle.join().unwrap();
+
+    // Offline: installed package still loads and highlights; remote_list fails cleanly; revoked version stays blocked.
+    let reopened = PackageStore::new(&store_root);
+    let cat_off = reopened.catalog().unwrap();
+    let (pkg, _) = cat_off.select(".toml").unwrap().unwrap();
+    let provider = crate::Provider::prepare(pkg.payload(), &reopened.read_payload(pkg).unwrap()).unwrap();
+    assert_eq!(provider.highlight("é = true\n").unwrap().len(), 1);
+    assert!(reopened.remote_list().is_err());
+
+    reopened
+        .update_trust(|cfg| {
+            cfg.revoke_package("third.toml", "1.0.0");
+            Ok(())
+        })
+        .unwrap();
+    assert!(matches!(
+        reopened.catalog().unwrap().select(".toml"),
+        Err(crate::Error::Permission(_))
+    ));
+}

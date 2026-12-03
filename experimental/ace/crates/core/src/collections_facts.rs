@@ -238,26 +238,62 @@ struct Walker<'a> {
 }
 
 impl<'a> Walker<'a> {
-    /// Dry scan of every kill site (Move / VariantProject / moved call
-    /// binding rooted at a whole-local read) within a block subtree.
+    /// Dry scan of kill sites (Move / VariantProject / moved call binding
+    /// rooted at a whole-local read) within a block subtree, tracking
+    /// flow-sensitive re-initializations (`Assign` to `PlaceKind::Local`) and
+    /// early-exit paths (`Break`/`Continue`).
     fn collect_kills(&self, id: hir::BlockId, out: &mut BTreeSet<u32>) {
+        let mut current = BTreeSet::new();
+        let mut exited = BTreeSet::new();
+        self.collect_kills_flow(id, &mut current, &mut exited);
+        out.extend(current);
+        out.extend(exited);
+    }
+
+    fn collect_kills_flow(
+        &self,
+        id: hir::BlockId,
+        current: &mut BTreeSet<u32>,
+        exited: &mut BTreeSet<u32>,
+    ) {
         let block = &self.body.blocks[id.0 as usize];
         for stmt in &block.stmts {
             match stmt {
-                Stmt::Let { value, .. }
-                | Stmt::Return { value }
-                | Stmt::Eval { value }
-                | Stmt::Fail { value } => self.collect_kills_expr(*value, out),
-                Stmt::Assign { value, .. } => self.collect_kills_expr(*value, out),
-                Stmt::If { cond, then, els } => {
-                    self.collect_kills_expr(*cond, out);
-                    self.collect_kills(*then, out);
-                    if let Some(e) = els {
-                        self.collect_kills(*e, out);
+                Stmt::Let { value, .. } | Stmt::Eval { value } => {
+                    self.collect_kills_expr(*value, current);
+                }
+                Stmt::Return { value } | Stmt::Fail { value } => {
+                    self.collect_kills_expr(*value, current);
+                    current.clear();
+                    return;
+                }
+                Stmt::Break { .. } | Stmt::Continue { .. } => {
+                    exited.extend(current.iter().copied());
+                    current.clear();
+                    return;
+                }
+                Stmt::Assign { place, value } => {
+                    self.collect_kills_expr(*value, current);
+                    let p = &self.body.places[place.0 as usize];
+                    if p.kind == PlaceKind::Local {
+                        current.remove(&p.local.0);
                     }
                 }
-                Stmt::Loop { body: lb, .. } => self.collect_kills(*lb, out),
-                _ => {}
+                Stmt::If { cond, then, els } => {
+                    self.collect_kills_expr(*cond, current);
+                    let mut then_cur = current.clone();
+                    self.collect_kills_flow(*then, &mut then_cur, exited);
+                    let mut els_cur = current.clone();
+                    if let Some(e) = els {
+                        self.collect_kills_flow(*e, &mut els_cur, exited);
+                    }
+                    *current = then_cur;
+                    current.extend(els_cur);
+                }
+                Stmt::Loop { body: lb, .. } => {
+                    self.collect_kills_flow(*lb, current, exited);
+                }
+                Stmt::Drop { .. } => {}
             }
         }
     }
@@ -654,7 +690,9 @@ impl<'a> Walker<'a> {
                 self.expr(lhs);
                 self.expr(rhs);
             }
-            E::TextClone { operand } | E::ClosureClone { operand } | E::OwnedClone { operand } => self.expr(operand),
+            E::TextClone { operand } | E::ClosureClone { operand } | E::OwnedClone { operand } => {
+                self.expr(operand)
+            }
             E::TextToOwned { operand } | E::TextToBorrowed { operand } => self.expr(operand),
             E::CharToCodepoint { operand } | E::CharFromCodepoint { operand } => self.expr(operand),
             E::TextFromChar { operand } => self.expr(operand),

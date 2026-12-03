@@ -27,6 +27,9 @@ const P_EMPTY: &[VT] = &[];
 const P_STR: &[VT] = &[VT::Str];
 const P_2STR: &[VT] = &[VT::Str, VT::Str];
 const P_STR_I32: &[VT] = &[VT::Str, VT::I32];
+const P_STR_2I32: &[VT] = &[VT::Str, VT::I32, VT::I32];
+const P_STR_2I32_STR: &[VT] = &[VT::Str, VT::I32, VT::I32, VT::Str];
+const P_2STR_FLOAT: &[VT] = &[VT::Str, VT::Str, VT::F32];
 const P_I32: &[VT] = &[VT::I32];
 
 /// Closed catalog of widget editor and host builtins.
@@ -122,6 +125,69 @@ pub const WIDGET_HOST_OPS: &[WidgetHostOp] = &[
         params: P_STR,
         result: VT::I32,
         capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_edit",
+        symbol: "auto.widget.editor.edit.v1",
+        params: P_STR_2I32_STR,
+        result: VT::Bool,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_delta",
+        symbol: "auto.widget.editor.delta.v1",
+        params: P_STR,
+        result: VT::StrOwned,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_load_file",
+        symbol: "auto.widget.editor.load-file.v1",
+        params: P_2STR,
+        result: VT::I32,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_save",
+        symbol: "auto.widget.editor.save.v1",
+        params: P_2STR,
+        result: VT::Bool,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_set_cursor",
+        symbol: "auto.widget.editor.set-cursor.v1",
+        params: P_STR_2I32,
+        result: VT::Bool,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "code_editor_find",
+        symbol: "auto.widget.editor.find.v1",
+        params: P_STR,
+        result: VT::Bool,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "diff_snapshots",
+        symbol: "auto.widget.diff.snapshots.v1",
+        params: P_2STR,
+        result: VT::StrOwned,
+        capability: WIDGET_EDITOR_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "scroll_to",
+        symbol: "auto.widget.scroll.to.v1",
+        params: P_2STR_FLOAT,
+        result: VT::Bool,
+        capability: WIDGET_HOST_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "shell_add_recent",
+        symbol: "auto.widget.shell.add-recent.v1",
+        params: P_STR,
+        result: VT::Bool,
+        capability: WIDGET_HOST_CAPABILITY,
     },
     // ---- Console builtins (widget.host/1) ---------------------------------
     WidgetHostOp {
@@ -233,6 +299,20 @@ pub const WIDGET_HOST_OPS: &[WidgetHostOp] = &[
         result: VT::StrOwned,
         capability: WIDGET_HOST_CAPABILITY,
     },
+    WidgetHostOp {
+        callee: "frame.begin_ms",
+        symbol: "auto.widget.frame.begin-ms.v1",
+        params: P_EMPTY,
+        result: VT::I64,
+        capability: WIDGET_HOST_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "frame.present_ms",
+        symbol: "auto.widget.frame.present-ms.v1",
+        params: P_EMPTY,
+        result: VT::I64,
+        capability: WIDGET_HOST_CAPABILITY,
+    },
 ];
 
 pub fn dotted(receiver: &str, verb: &str) -> String {
@@ -240,7 +320,7 @@ pub fn dotted(receiver: &str, verb: &str) -> String {
 }
 
 pub fn is_dotted_receiver(name: &str) -> bool {
-    matches!(name, "fs" | "File" | "Env" | "Process" | "storage" | "Time")
+    matches!(name, "fs" | "File" | "Env" | "Process" | "storage" | "Time" | "frame")
 }
 
 pub fn is_callee(name: &str) -> bool {

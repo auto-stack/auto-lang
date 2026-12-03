@@ -547,7 +547,9 @@ Windows x64。3D 的 AC 交付有两条通道，准入面不同，必须分清�
 **本闭包被准入的构造（实测，仅此）**：多模块 `use`（5 单元同包）、`view-3d` 场景行与实例行、
 `cylinder3d`、`Life.Tick` 形 handler、跨模块 `pub fn` 文本叶。**不在本闭包内、也未验证**：
 `objects3d`、`triggers`、`presentation3d`、`camera3d`、`model3d`、`use resources`。`Game` 根节点
-自身不声明 `view-3d`，故根回执 `scene_reads` 为 0（场景行属 `Platform`/`Boundary` 等其它组件）。
+虽声明了仅含子组件实例行（`Player`/`Platform`/`Coin`/`Boundary`）的 `view-3d`，但其中无 PBR/Clip
+静态属性且 `append_static_scene_reads` 跳过带字段/handler 的根组件，故根回执 `scene_reads` 为 0
+（PLAN-1068 2026-12-03 独立补审更正原因果表述）。
 
 **根组件选择（本交付的代码改动）**。入口模块可声明多个组件（`main.at` 的 `Platform` 与 `Marker`
 在 `Game` 之前）。`derive_component_event_items_for_package` 原先按模块键取**第一个**组件，于是根
@@ -563,8 +565,8 @@ Windows x64。3D 的 AC 交付有两条通道，准入面不同，必须分清�
 
 候选集先按 `module == entry` 过滤，再比名字，故**导入的同名组件不可能被选中**，跨模块遮蔽不构成
 歧义。旧签名以 `None` 委托，单组件调用者行为不变。**已知限制（不是缺陷掩饰）**：选择器只做字面
-选择、不校验意图（指名非根组件仍 exit 0 得空模块），且**回执不记录被选中的 node**，宿主事后无法
-确认拿到了哪个组件；闭环需在回执加字段（本轮未做）。
+选择、不校验意图（指名非根组件仍 exit 0 得空模块），1105 本轮回执未记录被选中的 node（该 F5
+缺口与 `absent_handlers` 随后均已由 PLAN-1191 补齐，见 §22）。
 
 **已验（AC 机器码，`entry_node = "Game"`）**：回执登记 `entry` 与全部绑定模块的 `source_sha256`、
 `hir_profile: AgePackage`、`state_mode: "root"`、`state.size = 416`；根状态为 `main.at` 的六个字段
@@ -596,7 +598,7 @@ Windows x64。拆自 PLAN-1103 D-1103-03，补齐 `ace-a2x-rust` 图形宿主车
 
 **语言与模块生成面（`ace-a2x-rust`）**：
 - **全部 15 个 HostAlgorithm op**（`query2d.segment`/`sweep`、`input.space`/`x`/`y`/`pressed`、`tick.dt`、`row.place`/`shift`/`show`/`world`/`local`、`render2d.spawn`/`despawn`/`frame`）均经 `RExpr::AgeHost` 发射 `a2x_age_host_call`，实参由 `a2x_age_arg_{i32,bool,f32,str}` 编码为与 `acmod_host` 对齐的 `A2rHostArg`（`1=str (ptr,len)`、`2=i32/bool (u32 zero-extended)`、`6=f32 bits`），端口结果按 `AGE_PORT_FIELDS` 组装 `Cast2D`/`Sweep2D`。标量车道（`lower.rs`）与集合车道（`lower_coll.rs`，覆盖如 Plan 099 含 `List<int>` 的 `actor_tile()`）同合同支持。
-- **HostIdentity 资源桥**：`age.model3d.glb.v1`、`age.map2d.load.v1`、`age.scene3d.load.v1` 经 `a2r_host_asset_identity` 走宿主表准入并构造对应名义端口 record；**未支持 op**（`age.image2d.png.v1`）保持具名拒（`A2xReject::unsupported_op`），不伪造宿主行为。
+- **HostIdentity 资源桥**：`age.model3d.glb.v1`、`age.map2d.load.v1`、`age.scene3d.load.v1` 经 `a2r_host_asset_identity` 走宿主表准入并构造对应名义端口 record；PLAN-1187 时未支持的 `age.image2d.png.v1` 曾保持具名拒（`A2xReject::unsupported_op`），已由 PLAN-1193 准入（见 [§23](#23-topdown-双端触碰路由if-topdown-touch-route与-a2r-png字符串资源准入plan-1193)）。
 - **组件事件模块导出（`assemble_event_program_module_with_exports`）**：在 `a2r.mod/1` 上新增 `a2r.hook.v1`（无参图形回调，同时记入 `graphics_hook`）、`a2r.camera.<name>.v1`（整模型字段相机读导出，非 int/缺字段具名拒 `a2r.camera`）、`TypeWord::Int | TypeWord::I32` 场景读（`seek_serial`/`shadow_caster`）、`float` 种子参数（`a2r.seed.v1` 走 `f32::from_bits`），以及 owned `Str` 场景读显式 `a2x_str_free` 防泄漏。
 
 **宿主、Guest 与状态语义（AutoUI `autographics-auto-driver`）**：
@@ -612,4 +614,63 @@ Windows x64。拆自 PLAN-1103 D-1103-03，补齐 `ace-a2x-rust` 图形宿主车
 | `IF-AGE-GFX-A2R/CLIP` | `age-scene-player --clips --a2r-load <dir>` | Plan 102 原动画时钟与红三角栅格 oracle：`Move`/`Pause`/`step`/`Seek`/`Resume` 全轨迹 `(0,0)→(7.5,1.25)→(7.5,2.5)→(11.25,3.125)→(12.1875,3.125)→(16.25,3.75)→(10,5.625)→(12,10)`；`Reject`/NaN tick/缺 `actor.bin`/篡改 `actor.bin` 被冻结清单拒/stale candidate/closed 拒；CLI PNG 与 AV 逐字节 SHA-256 相等（`backend=a2r`）。 |
 
 **永久用例**：`auto-lang` `ace-a2x-rust` `plan1187_a2r_gfx_host.rs`（4 日常 + 1 显式 15-op CPU 对拍）、`ace-a2x-worker` `plan981_gfx_a2c.rs`；`auto-ui` `autographics-auto-driver` `tests/plan1187_a2r_capabilities.rs`（6 日常消费预构建模块 + 1 显式 `update_module` 热更新集成 + 1 显式 pre-test 构建准备）。
+
+## 22. Platformer G2/G3 完整原生 AC 与 F5 回执（PLAN-1191）
+
+Windows x64。交付版本：`auto-lang` `1f5f5c754d`（分支提交 `2260fc12d0`）、`auto-ui` `9757f98a25`（分支提交 `1f46f885`，`.sdk-source` 675 基座 + 1925 overlay 零漂移对齐 `2260fc12d0`）、`age-examples` `ff06d1b1ff`（分支提交 `af7cf71`）。按双车道分别记账并实证：
+
+**一、`ac.mod/1` 受检包前门、F5 回执与 `absent_handlers`（`auto-lang` `ace-core` / `ace-native`）**：
+- **F5 `root_component` 回执**：`derive_component_event_items_for_package` 修正 `pkg::id` 入口源查找并产出 `RootComponentLocation { name, span, line, col }`；`acmod::build_root_package_with_node` 将 `"root_component": {"name": ..., "span": {"start": ..., "end": ..., "line": ..., "col": ...}}` 写入 state-root 回执。`acmod_load::parse_receipt` 可选解析该字段（完全兼容不含该字段的旧回执），`Receipt::verify_root_component` / `verify_package_root` 校验组件名、字节范围与字符边界、`node`/`widget <name>` 头部切片及 1-based `(line, col)`；旧回执在 `expected_node = None` 时通过、在 `Some(name)` 时具名拒 `acmod.module.mismatch`；选错根/非根组件、反序/偏移/越界 span、错行/错名均具名拒。
+- **`absent_handlers` 回执**：`derive_event_items` 对因 `body_foreign`（`emit`/外部调用）、通道调用或纯投影省略的 handler 不再静默丢弃，统一写入 module 与 state-root 回执的 `"absent_handlers": [{"msg": ..., "reason": ...}]`，`acmod_load` 严格解析并对畸形行具名拒（关闭 `D-1104-G2-AC-02` / `D-1105-G3-AC-02`）。
+- **包车道 8 单元与 `ac.host.table/4`**：G2 8 单元受检包（`fixtures_plan1100/*`）与扩展至 8 单元的 G3 受检包（`fixtures_plan1101/*` + `hazard`/`goal`/`resources` `model3d.glb`）均构建为 state-root AC DLL、F5 校验 `Game` 并机码运行；G3 8 单元包实测 `ac.host.table/4`（`age.model3d.glb.v1`）：未绑表调 init 拒 `ST_UNBOUND (-1101)`，绑 `HostTable::with_model_assets` 后真调 typed 3D host op 并跑通早到终点不胜/三币胜/陷阱败/HUD 与释放。保留 PLAN-1104（12 例）与 PLAN-1105（18+6 例）有界基线回归。
+
+**二、`ac.generated-world/1` 未改原 G2/G3 完整玩法、真窗与 AG028 便携原生 AC 发行（`auto-lang` + `auto-ui` + `age-examples`）**：
+- **生成世界绑定（`ace-core` `packages/binding.rs`，严格限定在 `GENERATED_WORLD_CAPABILITY` 内）**：`fold_generated_startup` 在 `script` 展开后提升 `app_update` 内嵌套 helper（Platformer 3D 的 `sfx_play`/`ah_pose`/`ah_closeout`），`normalize_generated_void_returns` 将隐式 void 函数中的 `return 0` 归一化为单位返回（显式返回类型、非零 `return 1` 与普通包均不受影响）。
+- **驱动与独立玩家（`auto-ui` `autographics-auto-driver` / `age-game-player`）**：`Execution::admitted_api` 准入 `Hud3V1 | Components2V1 | Components3V1` 并暴露 `Play::backend_name()`（`"ac"`/`"a2r"`/`"sdk"`）；`player.json`（`age-game-player/1` 向后兼容）新增可选相对路径字段 `ac_modules`（严禁 `..`/绝对路径/逃逸 exe 根）；配置 `ac_modules` 时 `age-game-player` 强制走 `Storage::load_project_for_ac`（零 AutoVM）+ `host.select_ac_play_modules`，启动与每帧硬断言 `backend_name() == "ac"`（零静默回退），在 `player-log.txt` 与 `age-game-player-qa/1` 报告中如实输出 `backend=ac`、`world_abi=ac.generated-world/1` 与 `ac_module_sha256`。
+- **原分母全玩法与 12 变异实证（`age-examples`）**：未改原 8 单元产品闭包经 `autographics-authoring --ac-play-build` 编译为 `world.acmod.dll`（G2: 833,024 B `1625aa92...`；G3: 858,624 B `bae88c03...`，均 102 入口、0 生产者路径泄漏、仅系统 DLL 导入）。
+  - G2-01..09（`platformer_runtime` `GAME2D_AC_MODULES`）：全胜路线、3 碎片一次性销毁、精确 7 事件音效账本与 PCM16 `lsb=0` 逐样本对账、GPU 像素/4 精灵帧+翻转/红敌巡逻/2D 相机跟随与钳制/HUD、坠坑与触敌双败、32-credit 预算钉（`walk+1`/`walk+2`/`collect+1`）、Enter 新局保持 `backend=ac`、停局 owner/混音器归零、坏脚本恢复，以及 6/6 真重生源变异（`gravity30`/`speed6`/`winatfirst`/`misscoin`/`wrongframe`/`resound`）全过。
+  - G3-01..08（`platformer3d_runtime` `GAME3D_AC_MODULES`）：13/13 原分母全过（3 币+终点胜与 PCM16 逐样本对账、陷阱/坠落败、早到终点不胜、单跳轨迹、20 局 Enter 轮换与释放、坏资产恢复、保存/重开/另存往返）、2 项 V-05 显式控制（删除/篡改 GLB 外置 `Textures/colormap.png` 具名拒绝与恢复；真 3D 轨道拖动 `cam_drag(90,0)` 偏离 `+x` 跑道证实误投相机可捕获），以及 6/6 三步真重生源变异（`gravity30`/`speed6`/`winatfirst`/`nodespawn`/`wronghud`/`extrawrite`）全过。
+- **AG028 便携原生 AC 发行（`package_game_release.py --ac-modules` / `verify_game_release.py`）**：双冷便携 ZIP（`build_id: 20261203-ac-807e958d`，release `age-game-player.exe` 66,078,720 B `sha256: 807e958d...`；G2 ZIP `5e456afe...` 23,843,704 B；G3 ZIP `23195cbe...` 23,891,833 B）在生产者根不可见净化环境、异 cwd、中文空格路径、只读安装根、10/10 篡改拒收（含 AC DLL/回执/缺 `data/ac`）、资产与 AC DLL 双修复重启、真窗+真设备音频 `--qa-chain` 与真 60 Hz OS 按键 `--play-win`（HUD `3 -> 0`）全项通过。
+- **未关边界（诚实保留）**：单文件组件前门边缘诊断与 `float` helper 形参（`D-1104-G2-AC-03`、`D-1105-G3-AC-03`）以及非 `ac.generated-world/1` 直连组件车道的 2D/3D 场景渲染/碰撞仍属后续边界，不与本节混淆；Linux 腿按 2026-11-14 裁定排除。
+
+**永久用例**：`auto-lang` `ace-native` `acmod_plan1191_root_receipt.rs`（7 例，单测 0.36s–0.80s）与 `ace-core` `generated_world_hoists_app_update_helpers_and_void_zero_returns`；`auto-ui` `age-game-player` `config::tests`（3 例）与 `execution::native::tests`（1 例）；`age-examples` `games/platformer-2d/checks/platformer_runtime.rs` 与 `games/platformer-3d/checks/platformer3d_runtime.rs` 原生 AC 入口及 `tools/{package,verify}_game_release.py`。
+
+## 23. Topdown 双端触碰路由（`IF-TOPDOWN-TOUCH-ROUTE`）与 A2R PNG/字符串资源准入（PLAN-1193）
+
+Windows x64。正式交付版本：`auto-lang` 代码提交 `534855a917`（复审基线 `3b8a8f7022` 等价变基至 `9a144e2b81`）、`auto-ui` 提交 `d3f553c2ea`（SDK overlay 675 基座 + 1927 overlay 零漂移锚定 `auto-lang 534855a917`）。同计划交付两条生产前置（W-TOUCH 与 W-A2R），供 AutoUI PLAN-103 按其专项合同消费。
+
+**一、`IF-TOPDOWN-TOUCH-ROUTE` 冻结端口、实例映射与双端语义（W-TOUCH）**：
+- **作者端口与宿主表**：冻结 `instance.dispatch(row: i32, msg: str) -> i32`，稳定符号 `age.instance.dispatch.v1`，能力 `age2d.scene`（`CAP_AGE2D_SCENE`），车道 `AgeGfxLane::HostAlgorithm`，计费 `1` credit（`GFX_CALLBACK_CREDIT_BUDGET = 32` 保持冻结不变）；`ace_av_core::age_gfx::is_host_symbol` 纳入 `"instance"` 家族。原生宿主表 `acmod_host.rs` 保持既有 `ac.host.table/1..5`（服务数 27/29/44/45/46）零漂移，新增 `ac.host.table/6`（`INSTANCE_DISPATCH_TABLE_ABI = 6`，47 服务，索引 46 = `age.instance.dispatch.v1`，`HostTable::with_instance_dispatch`）。
+- **受检行→实例身份**：`ace_core::source::age_package::checked_scene_instances(&description, owner_module, owner_node)` 直接由受检 `AgePackageDescription` 的 `AgeSceneElement::Node` 推导 `CheckedSceneInstance { row_ordinal, row_name, target_module, target_node, for_node_index, instance_index, accepted_unit_messages }`（排除 `Life.*` 与带参 handler，非实例行不入表；UI058 `Player`：行 4→`target_a` `for_node=0, inst=0, ["Touch"]`，行 5→`target_b` `for_node=0, inst=1, ["Touch"]`）。
+- **合法派发时点、预算与生命周期**：（1）两阶段帧保留 UI058 满额 32-credit `on Life.Tick`，后接独立回调 `on RouteTouch`（1 credit；未命中 `last_node < 0` 走 0 credit / 0 派发）；（2）单回调总耗 ≤32 credit 时可在同回调直接派发（如 `on DirectTouch` = 11 credits）。向满额 32-credit `on Life.Tick` 直接追加 `instance.dispatch` 在 AV/AC/A2R 均静态具名拒 `lower.age-gfx-credits`（33 > 32）；运行期第 33 credit 具名拒 `age-gfx.credits` / `ST_BUDGET (-1109)` 并保持同回调粘性拒绝且零副作用，下一新回调清洁恢复。非实例行、越界行、未声明消息、已销毁或查询代次过期实例分别具名拒 `age-gfx.not-an-instance`、`age-gfx.bad-instance`、`age-gfx.bad-message`、`age-gfx.stale-instance`。
+- **TS/WEB 后端边界**：`ace-a2x-ts` 对全部 `view.gfx_symbol` 调用（含 `age.instance.dispatch.v1` 与 `age.image2d.png.v1`）在 TS 与 JS 车道均显式具名拒 `a2ts.age-gfx-unsupported`，不静默降级或伪造。
+- **双端同源实证（V-01..V-03）**：同一作者源在真实 AC 机器 guest（`ac.mod/1`, `ac.host.table/6`）与真实生成+`rustc` A2R cdylib（`a2r.mod/1`，每实例独立副本隔离）的 `Player` + 2×`Target` 上均跑通 A:B = 2:1、未命中 0 派发、单回调 11-credit `DirectTouch`、32-credit 超额粘性拒与恢复，以及错实例（1:2 / 3:0）、组件广播（3:3）、关闭真实派发（0:0）与 `ac.host.table/5` 降级全部负控。
+
+**二、A2R Topdown PNG 与字符串端口准入与真实 GPU 宿主实证（W-A2R，V-04..V-06）**：
+- **`ace-a2x-rust` 准入与导出**：接通 `age.image2d.png.v1`（`a2r_host_image2d_identity` 校验 `out.kind == 7`、非空 64 字节 ASCII hex、`1..=i32::MAX` 字节长及 `result_count >= 2` 正宽高，非法帧返 `AutoTrap::Foreign(-1108)`，按 `AGE_PORT_FIELDS` 构造 `RecImage2D`）；修正 `frame2d.at(atlas, ...)` 借用全局记录深拷贝及标量 `HostAlgorithm` 临时 `StrOwned` 释放；新增 `check_age_gfx_static_credits` 执行 A2R 静态 32-credit 门禁；在保留 `a2r.hook.v1` 不变前提下新增 `a2r.hook.result.v1(out, cap) -> i32` 回传标量结果与负错误码。
+- **AutoUI 驱动与无 VM 真实 GPU 实跑**：`autographics-auto-driver`（`ac_asset`/`a2r_asset`）扩展 `AssetProfile::Topdown`、`build_topdown`/`load_topdown`/`open_topdown`、`tick_with_graphics`/`dispatch_message_with_graphics`/`run_graphics_hook_i32` 及 `Shape::Image2DIdentity` 桥接。在原样 UI058 `main.at`（SHA-256 `d39b786ee9850114029e7d0f6938dd5d3bc4f11857968d7c6f8d5ee4dfe357e6`）与原样 `atlas.png`（SHA-256 `95a08525ebe48c2423f04ecb8105965109c5a1c6b55fb6d15c154f3338a5bbb1`，258 字节，`96x32`）上完成真实生成→`rustc` cdylib→AutoUI wgpu `SurfaceRuntime` 无 VM 实跑：包级 `let atlas = image2d.png(...)` 准入、`load_atlas() == 258`、40-Tick `render2d.spawn("player", ...)`/`render2d.frame(..., "assets/atlas.png", 0, 0)` 字符串保持（Tick 1 `last_node=4` `x=4.133`，Tick 35 墙停 `x=8.600`，Tick 36..40 `last_node=-2`）、GPU 精灵像素 `[255, 230, 152, 255]` 随帧位移；坏类型 `image2d.png(123)`、非法宿主帧、缺失/损坏 PNG、`load_missing()`、冻结 `.a2r-assets.json` 清单篡改均具名拒绝，恢复原 `atlas.png` 后同入口恢复。
+- **消费边界**：本节记录语言侧与 AutoUI driver 侧的 W-TOUCH / W-A2R 正式交付；UI-103 自身的完整 V-S01..08 双端补格、AG023 离线冷包配方与最终签发仍按 UI-103 合同独立执行，不以本节替代。
+
+**永久用例**：`auto-lang` `ace-native` `acmod_plan1193_topdown_touch.rs`（3 例）与 `acmod_host::tests::table_contract_preserves_legacy_tiers_and_admits_image2d_table_v5`、`ace-a2x-rust` `plan1193_a2r_topdown_png_and_touch.rs`（3 日常零 `rustc` + 2 显式 `#[ignore]` `rustc` cdylib）、`ace-a2x-ts` `tsrej_03_age_instance_dispatch_and_image2d_are_named_rejected`；`auto-ui` `autographics-auto-driver` `tests/plan1193_topdown_ac_a2r.rs`（1 显式 `#[ignore]` 预构建准备 + 3 日常零 `rustc` 含真实 wgpu GPU 实跑）。
+
+## 24. Platformer 2D 原生 A2R 独立发行（PLAN-1076）
+
+Windows x64。交付版本：`auto-ui` `13dd5fc4b5`（分支提交 `3c59714c82`）、`age-examples` `f90952fd79`（分支提交 `1bf2aa3db1`）、`auto-lang` `b42d03503c`（直接消费既有 `ace-a2x-rust` 与 `PLAN-1191`/`1192` 基线）。
+
+- **独立玩家与 A2R 构建链路（`auto-ui` `autographics-auto-driver` / `age-game-player`）**：
+  - `player.json`（`age-game-player/1`）新增可选相对路径字段 `a2r_modules`（严禁 `..`/绝对路径/逃逸 exe 根，与 `ac_modules` 互斥）；配置 `a2r_modules` 时经 `Storage::load_project_for_ac` + `host.select_a2r_play_modules`（`Play::new_user*_mode(..., a2r=true)`，`Play::is_a2r()` 跨 Enter 重开保持），启动与每帧硬断言 `backend_name() == "a2r"`（零 AutoVM 回退）。
+  - `app.rs` 读取 `world.a2rmod.json` 的 `abi`（`a2r.world/1`）与 `module_sha256`（兼容 `receipt["module"]["sha256"]` 与 `receipt["module_sha256"]`），在 `State::Faulted` 时优先暴露 `play.error`；`a2r_world.rs` 为 `rustc` 传递 `-C opt-level=2 -C debuginfo=0 -C strip=debuginfo --remap-path-prefix` 与 Windows `-C link-arg=/DEBUG:NONE`，使 `world.a2rmod.dll` 零 `autostack` 生产者路径泄漏。
+- **G2-01..09 原生 A2R Oracle 与 6 源变异（`age-examples` `platformer_runtime.rs`）**：`NativeModules::{Ac, A2r}` 支持 `GAME2D_A2R_MODULES` / `GAME2D_BASE_A2R_MODULES`（与 `GAME2D_AC_MODULES` 互斥），全套 13/13 PASS（83.37s）及剥离 DLL 复验 `ac_g2_*` 5/5 PASS（10.89s），`node2d-lower` 真重生 + `--a2r-play-build` + `ac_g2_mutation_probe` 6/6 源变异（`gravity30`/`speed6`/`winatfirst`/`misscoin`/`wrongframe`/`resound`）全过。
+- **AG028 便携 A2R 发行与仓外实证（`package_game_release.py --a2r-modules` / `verify_game_release.py`）**：产出 `platformer-2d-windows-x64-20261203-a2r-3f5d7dfd.zip`（23,851,582 B，`sha256: 29576c49ed68fa5275c2a3acdb5d14020fa3583d6bb7eb01ea46caf649d8a2fa`；内含 `age-game-player.exe` `3f5d7dfd...` 与 `world.a2rmod.dll` 421,888 B `7185e7a2...`、`a2r.world/1`、102 入口）；`verify_game_release.py --controls --qa-chain --play-win` 在生产者根不可见环境、`中文 目录`、只读根、10/10 篡改拒收（含 `corrupt-a2r-dll`/`corrupt-a2r-receipt`/`missing-a2r-dir`）、双修复重启、真窗 44100 Hz 音频 `--qa-chain` 与 60 Hz `--play-win`（HUD `3 -> 0`）一次性全过。
+
+## 25. Platformer 3D 原生 A2R 独立发行（PLAN-1077）
+
+Windows x64。交付版本：`auto-ui` `5c55de8fba`（分支提交 `97c4d7b5fd`，SDK overlay 675 基座 + 1934 overlay 零漂移对齐 `auto-lang e314e67b82`）、`age-examples` `b97e60297c`（分支提交 `aa0e895c1f`）、`auto-lang` `e314e67b82`（零额外代码改动）。
+
+- **独立玩家与 A2R 构建链路**：直接复用 §24 落主的 `age-game-player` `a2r_modules`（`a2r.world/1`，零 AutoVM 回退）、`a2r_world.rs` 剥离调试路径与 `package_game_release.py --a2r-modules`，将未改原 Platformer 3D 产品闭包编译为 `world.a2rmod.dll`（448,000 B，`sha256: ec884e3d874b51f8c8d19dd11b5e608db5ca14df56450a34e15c716d78fce12e`，102 入口，0 `autostack` 路径泄漏）。
+- **G3-01..08 原生 A2R Oracle 与 6 源变异（`age-examples` `platformer3d_runtime.rs`）**：`NativeModules::{Ac, A2r}` 支持 `GAME3D_A2R_MODULES` / `GAME3D_BASE_A2R_MODULES`（与 `GAME3D_AC_MODULES` 互斥），全套 **13/13 PASS**（61.48s，覆盖 3 币+终点胜与 PCM16 逐样本对账、陷阱/坠落败、早到终点不胜、单跳轨迹、20 局 Enter 轮换与释放、坏资产恢复、保存/重开/另存往返、GLB 外置 `Textures/colormap.png` 断纹理拒收与恢复、真 3D 轨道拖动误投相机偏离）；6/6 源变异经三步重生（`node2d-lower -> resource_meta -> node2d-lower --resources`）+ `--a2r-play-build` + `mutation_probe`（`gravity30`/`speed6`/`winatfirst`/`nodespawn`/`wronghud`/`extrawrite`）全过。
+- **AG028 便携 3D A2R 发行与仓外实证**：产出 `platformer-3d-windows-x64-20261203-a2r-2b796b69.zip`（23,942,398 B，`sha256: d5ce837bac286787ef22bba4310ee0285362707d1f6b6ae5e1250fc7d04fb517`，27+1 文件；内含 `age-game-player.exe` `2b796b69...`）；`verify_game_release.py --controls --qa-chain --play-win` 在生产者根不可见环境、`中文 目录`、只读根、10/10 篡改拒收（含 `corrupt-a2r-dll`/`corrupt-a2r-receipt`/`missing-a2r-dir`）、双修复重启、真窗 44100 Hz 音频+轨道拖动+滚轮缩放 `--qa-chain` 与 60 Hz `--play-win`（HUD `3 -> 0`）全过。
+
+
+
 

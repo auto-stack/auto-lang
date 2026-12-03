@@ -403,12 +403,11 @@ fn p981_age_package_grammar_id_is_frozen() {
         // Compiling both grammar sources verified all 16 neighboring profiles retain their bytes.
         // PLAN-1102 also admits the package-only Life.Start / Life.Tick prefix
         // in handler blocks. All 16 neighboring profiles retain their IDs.
-        // PLAN-1190 (2026-12-03, age-package only): `condition-primary` admits
-        // `age-format-string` (026), `age-on-stmt`/`age-on-branch-stmt` admit
-        // `age-on-for-range` (020/030), `param` admits optional type annotation
-        // (027/041), `index-assign-stmt` admits `age-package` (041), and
-        // `age-view-element` admits `age-element-labeled-props-block` (027) —
-        // d0d8d8d8… → d0a56590…; all neighboring profiles remain byte-identical.
-        "d0a5659075d2932853fadcc90748d10a0e105b50cfc8c5ccdd8f1212e3aaad53"
+        // PLAN-1206 (OS-064 frontdoor) + PLAN-1190 (026/027/041 age-package front
+        // door: format strings, `on-for-range`, param type annotations, package
+        // index assignment, labeled props blocks) merged; every other frozen
+        // profile remains byte-identical. The value below is the merged grammar's
+        // measured identity.
+        "69f5d4fe9d1ff13a74188158f3fc6be1cb7d98debc4e05139ecdb35e89c625ca"
     );
 }

@@ -407,6 +407,8 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             // PLAN-980 P3（981 回签 (a)）→ PLAN-1072 刀A：style <name> = <text> 作者面
             // 开 age-component（惰性视图数据；参数化仍包面）。
             alt(profiles: [age-component, age-package]) { style-item() {} }
+            // PLAN-1206（A27 `024-charts`）：模块顶层 `design { theme: ... mode: ... }`
+            alt(profiles: [age-package]) { age-design-member() {} }
             // PLAN-960（T-02）：完整模块包面 items —— 单一 public-item 前缀
             //（fn/type/const/use 各自 token 开头，避免 recover 规则与前缀
             // 备选相互作用）；const/var 模块项与别名导入。
@@ -416,6 +418,10 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [auto-packages]) { auto-var-item() {} }
             alt(profiles: [age-package]) { age-let-item() {} }
             alt(profiles: [age-package, auto-packages]) { age-use-sym-item() {} }
+            // PLAN-1188（T-03）：普通包面的相对父级导入 `use super.a[.b][: X, Y]`
+            //（仅 auto-packages 裁剪；其余冻结 profile 的 grammar id 逐字节不变）。
+            alt(profiles: [auto-packages]) { auto-use-super-sym-item() {} }
+            alt(profiles: [auto-packages]) { auto-use-super-item() {} }
             alt(profiles: [packages-modules, packages-ct, packages-aggregates, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, auto-packages]) { use-item-p() {} }
             alt(profiles: [record, record-instances, text-record, age-h0, age-component, text-record-instances, collections, packages-modules, packages-ct, packages-aggregates, aggregates, auto, scheduler, age-package, config-document, auto-packages]) { type-item() {} }
             // PLAN-1043（T-03）/PLAN-966（T-02）：项位编译期选择（仅
@@ -611,6 +617,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         // 参数=宿主通道 prop（不参与字段/handler 类型语义），松散 ident
         // 臂收全拼写（`msg`/`f64`/`float` 等 ident 词均按名承载）。
         age-param-ty(profiles: [age-package, age-component]) {
+            alt(profiles: [age-package]) { age-list-ty(field: "list") {} }
             alt(profiles: [age-package]) { generic-ty(field: "generic") {} }
             alt(profiles: [age-package]) { float-kw(field: "word") {} }
             alt(profiles: [age-package]) { f32-kw(field: "word") {} }
@@ -883,6 +890,9 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [age-package]) { age-on-for-range() {} }
             alt(profiles: [age-package]) { age-on-for() {} }
             alt(profiles: [age-component, age-package]) { age-on-while() {} }
+            alt(profiles: [age-package]) { age-on-loop() {} }
+            alt(profiles: [age-package]) { break() {} }
+            alt(profiles: [age-package]) { continue() {} }
             alt(profiles: [age-package]) { age-on-push() {} }
             alt(profiles: [age-package]) { age-on-pop() {} }
             alt(profiles: [age-component]) { age-component-on-for() {} }
@@ -1005,7 +1015,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             opt { age-stmt-semi() {} }
         }
         age-on-member-assign(profiles: [age-package]) {
-            dot() {}
+            opt { dot(field: "dot") {} }
             ident(field: "field")
             age-on-assigned-member() {}
             many { age-on-assigned-member() {} }
@@ -1508,6 +1518,9 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [age-package]) { age-on-for-range() {} }
             alt(profiles: [age-package]) { age-on-for() {} }
             alt(profiles: [age-component, age-package]) { age-on-while() {} }
+            alt(profiles: [age-package]) { age-on-loop() {} }
+            alt(profiles: [age-package]) { break() {} }
+            alt(profiles: [age-package]) { continue() {} }
             alt(profiles: [age-component, age-package]) { age-on-index-set() {} }
             alt(profiles: [age-package]) { age-on-push() {} }
             alt(profiles: [age-package]) { age-on-pop() {} }
@@ -1537,6 +1550,12 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         age-on-while(profiles: [age-component, age-package]) {
             while(field: "kw") {}
             if-cond(field: "cond") {}
+            lbrace(same-line: true) {}
+            list-nl { age-on-branch-stmt() {} }
+            rbrace() {}
+        }
+        age-on-loop(profiles: [age-package]) {
+            loop(field: "kw") {}
             lbrace(same-line: true) {}
             list-nl { age-on-branch-stmt() {} }
             rbrace() {}
@@ -1847,6 +1866,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt { for(field: "base") {} }
             alt { r-to(field: "base") {} }
             alt { loop(field: "base") {} }
+            alt(profiles: [age-package]) { r-ext(field: "base") {} }
             alt {
                 ident(field: "base") {}
                 // PLAN-105 T-02（U03 真语料 012）：连字符键（SVG 属性
@@ -2303,7 +2323,8 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt { type-item(field: "type") }
             alt(profiles: [auto, auto-packages]) { enum-item(field: "type") }
             alt(profiles: [packages-modules, packages-ct, packages-aggregates, packages-aggregates-ct, age-package, auto-packages]) { const-item(field: "const") }
-            alt(profiles: [packages-modules, packages-ct, packages-aggregates, packages-aggregates-ct, age-package, auto-packages]) { use-tail-p(field: "use") }
+            alt(profiles: [packages-modules, packages-ct, packages-aggregates, packages-aggregates-ct, age-package]) { use-tail-p(field: "use") }
+            alt(profiles: [auto-packages]) { auto-use-tail-p(field: "use") }
             // PLAN-980 P3：pub style（age-package 公共面；首 token style 与 fn/type/const/use 互异）。
             alt(profiles: [age-package]) { style-item(field: "style") }
             // PLAN-1043（T-02）：公共必需实现声明（无块；首 token `spec` 与
@@ -2354,10 +2375,44 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             use-path(field: "path")
             opt { use-alias() {} }
         }
-        use-tail-p(profiles: [packages-modules, packages-ct, packages-aggregates, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, auto-packages]) {
+        use-tail-p(profiles: [packages-modules, packages-ct, packages-aggregates, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package]) {
             r-use(field: "kw") {}
             use-path(field: "path")
             opt { use-alias() {} }
+        }
+        // PLAN-1188（T-03）：auto-packages 专用相对父级导入与重导出（`use super.…` / `pub use super.…`）。
+        auto-use-tail-p(profiles: [auto-packages]) {
+            r-use(field: "kw") {}
+            auto-use-path(field: "path")
+            opt { use-alias() {} }
+        }
+        auto-use-super-sym-item(profiles: [auto-packages], expect: "a `use super.<path>: Item, …` import") {
+            r-use(field: "kw") {}
+            auto-use-super-path(field: "path")
+            colon() {}
+            ident(field: "import") {}
+            many { age-use-import-tail() {} }
+        }
+        auto-use-super-item(profiles: [auto-packages]) {
+            r-use(field: "kw") {}
+            auto-use-super-path(field: "path")
+            opt { use-alias() {} }
+        }
+        auto-use-super-path(profiles: [auto-packages]) {
+            r-super(field: "head") {}
+            many { auto-use-seg() {} }
+        }
+        auto-use-path(profiles: [auto-packages]) {
+            auto-use-head(field: "head")
+            many { auto-use-seg() {} }
+        }
+        auto-use-head(profiles: [auto-packages]) {
+            alt { ident(field: "seg") {} }
+            alt { r-super(field: "seg") {} }
+        }
+        auto-use-seg(profiles: [auto-packages]) {
+            dot(same-line: true) {}
+            auto-use-head(field: "seg")
         }
         use-alias(profiles: [packages-modules, packages-ct, packages-aggregates, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, auto-packages, auto]) {
             r-as(field: "kw") {}
@@ -2747,7 +2802,8 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [age-package]) { optional-ty(field: "optional") }
             // PLAN-105 T-02（U03 真语料 012）：三层面的注解类型也收列表形
             //（`var rows []str = []` 在 handler 体里）与泛型形（`List<str>`）。
-            alt(profiles: [age-component, age-package]) { age-list-ty(field: "list") }
+            // PLAN-1188（T-04）：与 ret-ty 对齐，auto-packages 同样放行 `[]T`。
+            alt(profiles: [age-component, age-package, auto-packages]) { age-list-ty(field: "list") }
             alt(profiles: [age-component]) { generic-ty(field: "generic") }
             alt { int-kw(field: "word") }
             alt { i32(field: "word") }
@@ -3717,10 +3773,10 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             many(profiles: [auto, auto-packages]) { arm-binding-tail() {} }
             rparen() {}
         }
-        // PLAN-1083（auto 面）：多绑定解构尾（`Arm(a, b, ...)`）——按载荷
-        // 声明序绑定（命名载荷=字段序，元组载荷=元素序）。
+        // PLAN-1083（auto 面）：多绑定解构尾（`Arm(a, b, ...)`）；PLAN-1188（T-04）：
+        // 兼容原工程空格分隔形 `Arm(a b ...)`（仅 auto / auto-packages）。
         arm-binding-tail(profiles: [auto, auto-packages]) {
-            comma() {}
+            opt { comma() {} }
             ident() {}
         }
         // PLAN-965 (M2-A): `is` statement & expression, `try/catch/finally`, `yield` (aggregates, auto only).

@@ -454,6 +454,18 @@ pub fn shim_code_editor_paste(task: &mut AutoTask, vm: &AutoVM) -> Result<(), VM
     }
 }
 
+/// `code_editor_ape_outline(key) -> String` — PLAN-1198 APE outline JSON (`"[]"` if unavailable).
+pub fn shim_code_editor_ape_outline(task: &mut AutoTask, vm: &AutoVM) -> Result<(), VMError> {
+    let key = pop_string_arg(task, vm);
+    let json = match vm.native_interface.code_editor_provider() {
+        Some(provider) => provider.ape_outline(&key),
+        None => "[]".to_string(),
+    };
+    let idx = vm.add_string(json.into_bytes());
+    vm.rc_push_str_idx(task, idx as usize);
+    Ok(())
+}
+
 /// `clipboard_text() -> String` (empty when the clipboard is unavailable).
 pub fn shim_clipboard_text(task: &mut AutoTask, vm: &AutoVM) -> Result<(), VMError> {
     match vm.native_interface.clipboard_text_provider() {

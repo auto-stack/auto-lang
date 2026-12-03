@@ -181,6 +181,12 @@ fn clone_helper_closure(p: &RustProgram) -> Vec<String> {
 }
 
 fn clone_helper(rec: &RustRecord, p: &RustProgram) -> String {
+    if p.coll {
+        return format!(
+            "pub fn a2x_rt_clone_{n}(src: &{n}) -> A2xResult<{n}> {{\n    a2x_coll_clone_{n}(src)\n}}\n",
+            n = rec.name
+        );
+    }
     let mut inits = Vec::new();
     for (fname, ty) in &rec.fields {
         let init = match ty {

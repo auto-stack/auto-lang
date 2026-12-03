@@ -456,3 +456,19 @@ mod ac_http_1180;
 
 #[path = "cases/httpclient_1184.rs"]
 mod httpclient_1184;
+#[path = "cases/fs_1185.rs"]
+mod fs_1185;
+#[path = "cases/digest_1186.rs"]
+mod digest_1186;
+#[path = "cases/archive_write_1196.rs"]
+mod archive_write_1196;
+#[path = "cases/datetime_1202.rs"]
+mod datetime_1202;
+#[path = "cases/unicode_1203.rs"]
+mod unicode_1203;
+#[path = "cases/datastream_1204.rs"]
+mod datastream_1204;
+#[path = "cases/regex_1205.rs"]
+mod regex_1205;
+#[path = "cases/plan1206_os064_av_exec.rs"]
+mod plan1206_os064_av_exec;

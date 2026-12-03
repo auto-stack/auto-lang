@@ -1,0 +1,897 @@
+// ACE assembled stdlib gzip module (PLAN-1196):
+// Single-source pure-Auto RFC 1952 (gzip) + RFC 1951 (DEFLATE) streaming
+// encoder (Stored blocks) and bounded decoder (Stored / Fixed / Dynamic
+// Huffman), using pure i32 arithmetic and std.digest IEEE CRC-32.
+
+use std.digest.crc32_new
+use std.digest.crc32_update_range
+use std.digest.crc32_finalize_hi
+use std.digest.crc32_peek_lo
+use std.digest.crc32_verify
+
+fn read_u16_le(raw List<int>, pos int) int {
+    return raw.get(pos) + raw.get(pos + 1) * 256
+}
+
+fn copy_range_leaf(src List<int>, pos int, hi int, out List<int>) int {
+    if (pos + 8 <= hi) {
+        out.push(src.get(pos))
+        out.push(src.get(pos + 1))
+        out.push(src.get(pos + 2))
+        out.push(src.get(pos + 3))
+        out.push(src.get(pos + 4))
+        out.push(src.get(pos + 5))
+        out.push(src.get(pos + 6))
+        out.push(src.get(pos + 7))
+        return copy_range_leaf(src, pos + 8, hi, out)
+    }
+    if (pos >= hi) {
+        return 0
+    }
+    out.push(src.get(pos))
+    return copy_range_leaf(src, pos + 1, hi, out)
+}
+
+fn copy_range(src List<int>, lo int, hi int, out List<int>) int {
+    let seg = hi - lo
+    if (seg <= 0) {
+        return 0
+    }
+    if (seg <= 64) {
+        return copy_range_leaf(src, lo, hi, out)
+    }
+    let mid = lo + seg / 2
+    let d1 = copy_range(src, lo, mid, out)
+    return copy_range(src, mid, hi, out)
+}
+
+fn push_zeros(out List<int>, n int) int {
+    if (n <= 0) {
+        return 0
+    }
+    if (n <= 8) {
+        out.push(0)
+        if (n >= 2) { out.push(0) }
+        if (n >= 3) { out.push(0) }
+        if (n >= 4) { out.push(0) }
+        if (n >= 5) { out.push(0) }
+        if (n >= 6) { out.push(0) }
+        if (n >= 7) { out.push(0) }
+        if (n >= 8) { out.push(0) }
+        return 0
+    }
+    let h = n / 2
+    let d1 = push_zeros(out, h)
+    return push_zeros(out, n - h)
+}
+
+fn make_ticks64() List<int> {
+    var t = List<int>.new()
+    let d = push_zeros(t, 64)
+    return t
+}
+
+fn push_u16_le(out List<int>, v int) int {
+    out.push(v % 256)
+    out.push((v / 256) % 256)
+    return 0
+}
+
+// ---- Streaming RFC 1952 gzip encoder (RFC 1951 Stored blocks) --------------
+//
+// Writer state layout in List<int>:
+//   w[0] = finished (0 = open, 1 = finished)
+//   w[1] = crc_hi (inverted, initialized to 65535)
+//   w[2] = crc_lo (inverted, initialized to 65535)
+//   w[3] = isize_hi (total input bytes / 65536 mod 65536)
+//   w[4] = isize_lo (total input bytes % 65536)
+//   w[5..] = accumulated RFC 1952 output bytes (starts with 10-byte header)
+
+pub fn gzip_writer_new() List<int> {
+    var w = List<int>.new()
+    w.push(0)
+    w.push(65535)
+    w.push(65535)
+    w.push(0)
+    w.push(0)
+    // RFC 1952 10-byte header: ID1=0x1f, ID2=0x8b, CM=8, FLG=0, MTIME=0, XFL=0, OS=255
+    w.push(31)
+    w.push(139)
+    w.push(8)
+    w.push(0)
+    w.push(0)
+    w.push(0)
+    w.push(0)
+    w.push(0)
+    w.push(0)
+    w.push(255)
+    return w
+}
+
+pub fn gzip_writer_write_range(w List<int>, data List<int>, off int, len int) int {
+    if (w.len() < 15 || w.get(0) != 0) {
+        return -1
+    }
+    if (off < 0 || len < 0 || off + len > data.len()) {
+        return -2
+    }
+    // Pre-validate all bytes before mutating state
+    var vi = off
+    let stop = off + len
+    for (vi < stop) {
+        let bv = data.get(vi)
+        if (bv < 0 || bv > 255) {
+            return -3
+        }
+        vi = vi + 1
+    }
+    if (len == 0) {
+        return 0
+    }
+    var st = List<int>.new()
+    st.push(w.get(1))
+    st.push(w.get(2))
+    st.push(0)
+    let crc_rc = crc32_update_range(st, data, off, len)
+    if (crc_rc != 0) {
+        return crc_rc
+    }
+    w.set(1, st.get(0))
+    w.set(2, st.get(1))
+
+    let new_lo = w.get(4) + (len % 65536)
+    let carry = new_lo / 65536
+    w.set(4, new_lo % 65536)
+    w.set(3, (w.get(3) + (len / 65536) + carry) % 65536)
+
+    var pos = off
+    for (pos < stop) {
+        var chunk = stop - pos
+        if (chunk > 65535) {
+            chunk = 65535
+        }
+        // Non-final stored block: BFINAL=0, BTYPE=00
+        w.push(0)
+        let d1 = push_u16_le(w, chunk)
+        let d2 = push_u16_le(w, 65535 - chunk)
+        let dc = copy_range(data, pos, pos + chunk, w)
+        pos = pos + chunk
+    }
+    return 0
+}
+
+pub fn gzip_writer_write(w List<int>, data List<int>) int {
+    return gzip_writer_write_range(w, data, 0, data.len())
+}
+
+pub fn gzip_writer_finish(w List<int>, out List<int>) int {
+    if (w.len() < 15 || w.get(0) != 0) {
+        return -1
+    }
+    w.set(0, 1)
+    // Final empty stored block: BFINAL=1, BTYPE=00, LEN=0, NLEN=65535
+    w.push(1)
+    w.push(0)
+    w.push(0)
+    w.push(255)
+    w.push(255)
+
+    let crc_hi = 65535 - w.get(1)
+    let crc_lo = 65535 - w.get(2)
+    let d1 = push_u16_le(w, crc_lo)
+    let d2 = push_u16_le(w, crc_hi)
+
+    let len_lo = w.get(4)
+    let len_hi = w.get(3)
+    let d3 = push_u16_le(w, len_lo)
+    let d4 = push_u16_le(w, len_hi)
+
+    out.clear()
+    let dc = copy_range(w, 5, w.len(), out)
+    return 0
+}
+
+pub fn gzip_compress_bytes(data List<int>, out List<int>) int {
+    var w = gzip_writer_new()
+    let rc = gzip_writer_write(w, data)
+    if (rc != 0) {
+        out.clear()
+        return rc
+    }
+    return gzip_writer_finish(w, out)
+}
+
+// ---- RFC 1951 Inflate (BTYPE 0 / 1 / 2) ------------------------------------
+
+fn pow2_val(k int) int {
+    if (k == 0) { return 1 }
+    if (k == 1) { return 2 }
+    if (k == 2) { return 4 }
+    if (k == 3) { return 8 }
+    if (k == 4) { return 16 }
+    if (k == 5) { return 32 }
+    if (k == 6) { return 64 }
+    if (k == 7) { return 128 }
+    if (k == 8) { return 256 }
+    if (k == 9) { return 512 }
+    if (k == 10) { return 1024 }
+    if (k == 11) { return 2048 }
+    if (k == 12) { return 4096 }
+    if (k == 13) { return 8192 }
+    if (k == 14) { return 16384 }
+    if (k == 15) { return 32768 }
+    return 65536
+}
+
+fn read_bits(comp List<int>, n int, bs List<int>, need int) int {
+    if (need == 0) {
+        return 0
+    }
+    var pos = bs.get(0)
+    var buf = bs.get(1)
+    var cnt = bs.get(2)
+    if (cnt < need) {
+        if (pos >= n) { return -1 }
+        buf = buf + comp.get(pos) * pow2_val(cnt)
+        pos = pos + 1
+        cnt = cnt + 8
+    }
+    if (cnt < need) {
+        if (pos >= n) { return -1 }
+        buf = buf + comp.get(pos) * pow2_val(cnt)
+        pos = pos + 1
+        cnt = cnt + 8
+    }
+    if (cnt < need) {
+        return -1
+    }
+    let p = pow2_val(need)
+    let val = buf % p
+    bs.set(0, pos)
+    bs.set(1, buf / p)
+    bs.set(2, cnt - need)
+    return val
+}
+
+fn align_byte(bs List<int>) int {
+    var pos = bs.get(0)
+    var buf = bs.get(1)
+    var cnt = bs.get(2)
+    let rem = cnt % 8
+    if (rem > 0) {
+        let p = pow2_val(rem)
+        buf = buf / p
+        cnt = cnt - rem
+    }
+    let back = cnt / 8
+    bs.set(0, pos - back)
+    bs.set(1, 0)
+    bs.set(2, 0)
+    return 0
+}
+
+fn build_huff(lengths List<int>, num_syms int, ht List<int>) int {
+    let d1 = push_zeros(ht, 48 + num_syms)
+    var si = 0
+    for len in lengths {
+        if (si < num_syms) {
+            if (len < 0 || len > 15) {
+                return -1
+            }
+            if (len > 0) {
+                ht.set(len, ht.get(len) + 1)
+            }
+            si = si + 1
+        }
+    }
+    var left = 1
+    var code = 0
+    var off = 0
+    var b = 1
+    var next_off = List<int>.new()
+    let d2 = push_zeros(next_off, 16)
+    var t15 = List<int>.new()
+    let d3 = push_zeros(t15, 15)
+    for tb in t15 {
+        let c_b = ht.get(b)
+        left = left * 2 - c_b
+        if (left < 0) {
+            return -1
+        }
+        code = (code + ht.get(b - 1)) * 2
+        ht.set(16 + b, code)
+        ht.set(32 + b, off)
+        next_off.set(b, off)
+        off = off + c_b
+        b = b + 1
+    }
+    var sym = 0
+    for len in lengths {
+        if (sym < num_syms && len > 0) {
+            let slot = next_off.get(len)
+            ht.set(48 + slot, sym)
+            next_off.set(len, slot + 1)
+        }
+        sym = sym + 1
+    }
+    return 0
+}
+
+fn decode_huff_sym(comp List<int>, n int, bs List<int>, ht List<int>, t15 List<int>) int {
+    var pos = bs.get(0)
+    var buf = bs.get(1)
+    var cnt = bs.get(2)
+    var code = 0
+    var len = 1
+    for tb in t15 {
+        if (cnt < 1) {
+            if (pos >= n) { return -1 }
+            buf = buf + comp.get(pos)
+            pos = pos + 1
+            cnt = 8
+        }
+        let bit = buf % 2
+        buf = buf / 2
+        cnt = cnt - 1
+        code = code * 2 + bit
+        let c_l = ht.get(len)
+        if (c_l > 0) {
+            let fc = ht.get(16 + len)
+            if (code >= fc && code - fc < c_l) {
+                bs.set(0, pos)
+                bs.set(1, buf)
+                bs.set(2, cnt)
+                return ht.get(48 + ht.get(32 + len) + (code - fc))
+            }
+        }
+        len = len + 1
+    }
+    return -1
+}
+
+fn make_fixed_lit_huff(ht List<int>) int {
+    var lens = List<int>.new()
+    var t72 = List<int>.new()
+    let d1 = push_zeros(t72, 72)
+    for tx in t72 {
+        lens.push(8)
+        lens.push(8)
+        lens.push(8)
+        lens.push(8)
+    }
+    var k = 144
+    var t112 = List<int>.new()
+    let d2 = push_zeros(t112, 112)
+    for tx2 in t112 {
+        lens.set(k, 9)
+        k = k + 1
+    }
+    var k2 = 256
+    var t24 = List<int>.new()
+    let d3 = push_zeros(t24, 24)
+    for tx3 in t24 {
+        lens.set(k2, 7)
+        k2 = k2 + 1
+    }
+    return build_huff(lens, 288, ht)
+}
+
+fn make_fixed_dist_huff(ht List<int>) int {
+    var lens = List<int>.new()
+    var t32 = List<int>.new()
+    let d1 = push_zeros(t32, 32)
+    for tx in t32 {
+        lens.push(5)
+    }
+    return build_huff(lens, 32, ht)
+}
+
+fn cl_order_at(i int) int {
+    if (i == 0) { return 16 }
+    if (i == 1) { return 17 }
+    if (i == 2) { return 18 }
+    if (i == 3) { return 0 }
+    if (i == 4) { return 8 }
+    if (i == 5) { return 7 }
+    if (i == 6) { return 9 }
+    if (i == 7) { return 6 }
+    if (i == 8) { return 10 }
+    if (i == 9) { return 5 }
+    if (i == 10) { return 11 }
+    if (i == 11) { return 4 }
+    if (i == 12) { return 12 }
+    if (i == 13) { return 3 }
+    if (i == 14) { return 13 }
+    if (i == 15) { return 2 }
+    if (i == 16) { return 14 }
+    if (i == 17) { return 1 }
+    return 15
+}
+
+fn len_base_at(idx int) int {
+    if (idx == 0) { return 3 }
+    if (idx == 1) { return 4 }
+    if (idx == 2) { return 5 }
+    if (idx == 3) { return 6 }
+    if (idx == 4) { return 7 }
+    if (idx == 5) { return 8 }
+    if (idx == 6) { return 9 }
+    if (idx == 7) { return 10 }
+    if (idx == 8) { return 11 }
+    if (idx == 9) { return 13 }
+    if (idx == 10) { return 15 }
+    if (idx == 11) { return 17 }
+    if (idx == 12) { return 19 }
+    if (idx == 13) { return 23 }
+    if (idx == 14) { return 27 }
+    if (idx == 15) { return 31 }
+    if (idx == 16) { return 35 }
+    if (idx == 17) { return 43 }
+    if (idx == 18) { return 51 }
+    if (idx == 19) { return 59 }
+    if (idx == 20) { return 67 }
+    if (idx == 21) { return 83 }
+    if (idx == 22) { return 99 }
+    if (idx == 23) { return 115 }
+    if (idx == 24) { return 131 }
+    if (idx == 25) { return 163 }
+    if (idx == 26) { return 195 }
+    if (idx == 27) { return 227 }
+    return 258
+}
+
+fn len_extra_at(idx int) int {
+    if (idx <= 7 || idx == 28) { return 0 }
+    if (idx <= 11) { return 1 }
+    if (idx <= 15) { return 2 }
+    if (idx <= 19) { return 3 }
+    if (idx <= 23) { return 4 }
+    return 5
+}
+
+fn dist_base_at(idx int) int {
+    if (idx == 0) { return 1 }
+    if (idx == 1) { return 2 }
+    if (idx == 2) { return 3 }
+    if (idx == 3) { return 4 }
+    if (idx == 4) { return 5 }
+    if (idx == 5) { return 7 }
+    if (idx == 6) { return 9 }
+    if (idx == 7) { return 13 }
+    if (idx == 8) { return 17 }
+    if (idx == 9) { return 25 }
+    if (idx == 10) { return 33 }
+    if (idx == 11) { return 49 }
+    if (idx == 12) { return 65 }
+    if (idx == 13) { return 97 }
+    if (idx == 14) { return 129 }
+    if (idx == 15) { return 193 }
+    if (idx == 16) { return 257 }
+    if (idx == 17) { return 385 }
+    if (idx == 18) { return 513 }
+    if (idx == 19) { return 769 }
+    if (idx == 20) { return 1025 }
+    if (idx == 21) { return 1537 }
+    if (idx == 22) { return 2049 }
+    if (idx == 23) { return 3073 }
+    if (idx == 24) { return 4097 }
+    if (idx == 25) { return 6145 }
+    if (idx == 26) { return 8193 }
+    if (idx == 27) { return 12289 }
+    if (idx == 28) { return 16385 }
+    return 24577
+}
+
+fn dist_extra_at(idx int) int {
+    if (idx <= 3) { return 0 }
+    return (idx - 2) / 2
+}
+
+fn build_dynamic_huffs(comp List<int>, n int, bs List<int>, lit_ht List<int>, dist_ht List<int>) int {
+    let b_hlit = read_bits(comp, n, bs, 5)
+    let b_hdist = read_bits(comp, n, bs, 5)
+    let b_hclen = read_bits(comp, n, bs, 4)
+    if (b_hlit < 0 || b_hdist < 0 || b_hclen < 0) {
+        return -1
+    }
+    let hlit = b_hlit + 257
+    let hdist = b_hdist + 1
+    let hclen = b_hclen + 4
+    if (hlit > 286 || hdist > 32) {
+        return -1
+    }
+    var cl_lens = List<int>.new()
+    let d1 = push_zeros(cl_lens, 19)
+    var i = 0
+    var t19 = List<int>.new()
+    let d2 = push_zeros(t19, 19)
+    for tx in t19 {
+        if (i < hclen) {
+            let v = read_bits(comp, n, bs, 3)
+            if (v < 0) {
+                return -1
+            }
+            cl_lens.set(cl_order_at(i), v)
+        }
+        i = i + 1
+    }
+    var cl_ht = List<int>.new()
+    if (build_huff(cl_lens, 19, cl_ht) != 0) {
+        return -1
+    }
+    let total = hlit + hdist
+    var all_lens = List<int>.new()
+    var prev = 0
+    var has_prev = false
+    var t15 = List<int>.new()
+    let d15 = push_zeros(t15, 15)
+    var t64 = make_ticks64()
+    for tx1 in t64 {
+        if (all_lens.len() < total) {
+            for tx2 in t64 {
+                if (all_lens.len() < total) {
+                    let sym = decode_huff_sym(comp, n, bs, cl_ht, t15)
+                    if (sym < 0) {
+                        return -1
+                    }
+                    if (sym < 16) {
+                        all_lens.push(sym)
+                        prev = sym
+                        has_prev = true
+                    } else {
+                        var rep = 0
+                        var fill = 0
+                        if (sym == 16) {
+                            if (!has_prev) {
+                                return -1
+                            }
+                            let ex = read_bits(comp, n, bs, 2)
+                            if (ex < 0) {
+                                return -1
+                            }
+                            rep = 3 + ex
+                            fill = prev
+                        } else {
+                            if (sym == 17) {
+                                let ex = read_bits(comp, n, bs, 3)
+                                if (ex < 0) {
+                                    return -1
+                                }
+                                rep = 3 + ex
+                                fill = 0
+                            } else {
+                                let ex = read_bits(comp, n, bs, 7)
+                                if (ex < 0) {
+                                    return -1
+                                }
+                                rep = 11 + ex
+                                fill = 0
+                            }
+                        }
+                        if (all_lens.len() + rep > total) {
+                            return -1
+                        }
+                        var rticks = List<int>.new()
+                        let dr = push_zeros(rticks, rep)
+                        for tr in rticks {
+                            all_lens.push(fill)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (all_lens.len() != total) {
+        return -1
+    }
+    if (all_lens.get(256) == 0) {
+        return -1
+    }
+    var lit_lens = List<int>.new()
+    let dl1 = copy_range(all_lens, 0, hlit, lit_lens)
+    if (build_huff(lit_lens, hlit, lit_ht) != 0) {
+        return -1
+    }
+    var dist_lens = List<int>.new()
+    let dl2 = copy_range(all_lens, hlit, total, dist_lens)
+    return build_huff(dist_lens, hdist, dist_ht)
+}
+
+fn inflate_huff_batch64(comp List<int>, n int, bs List<int>, lit_ht List<int>, dist_ht List<int>, max_bytes int, out List<int>, ticks List<int>, t15 List<int>) int {
+    for tx in ticks {
+        var pos = bs.get(0)
+        var buf = bs.get(1)
+        var cnt = bs.get(2)
+        var code = 0
+        var hlen = 1
+        var sym = -1
+        for tb in t15 {
+            if (sym < 0) {
+                if (cnt < 1) {
+                    if (pos >= n) { return -1 }
+                    buf = buf + comp.get(pos)
+                    pos = pos + 1
+                    cnt = 8
+                }
+                let bit = buf % 2
+                buf = buf / 2
+                cnt = cnt - 1
+                code = code * 2 + bit
+                let c_l = lit_ht.get(hlen)
+                if (c_l > 0) {
+                    let fc = lit_ht.get(16 + hlen)
+                    if (code >= fc && code - fc < c_l) {
+                        bs.set(0, pos)
+                        bs.set(1, buf)
+                        bs.set(2, cnt)
+                        sym = lit_ht.get(48 + lit_ht.get(32 + hlen) + (code - fc))
+                    }
+                }
+                hlen = hlen + 1
+            }
+        }
+        if (sym < 0) {
+            return -1
+        }
+        if (sym < 256) {
+            if (out.len() >= max_bytes) {
+                return -2
+            }
+            out.push(sym)
+        } else {
+            if (sym == 256) {
+                return 1
+            }
+            if (sym > 285) {
+                return -1
+            }
+            let lidx = sym - 257
+            let lex = len_extra_at(lidx)
+            var extra_len = 0
+            if (lex > 0) {
+                extra_len = read_bits(comp, n, bs, lex)
+                if (extra_len < 0) {
+                    return -1
+                }
+            }
+            let match_len = len_base_at(lidx) + extra_len
+            let dsym = decode_huff_sym(comp, n, bs, dist_ht, t15)
+            if (dsym < 0 || dsym >= 30) {
+                return -1
+            }
+            let dex = dist_extra_at(dsym)
+            var extra_dist = 0
+            if (dex > 0) {
+                extra_dist = read_bits(comp, n, bs, dex)
+                if (extra_dist < 0) {
+                    return -1
+                }
+            }
+            let dist = dist_base_at(dsym) + extra_dist
+            if (dist <= 0 || dist > out.len()) {
+                return -1
+            }
+            if (out.len() + match_len > max_bytes) {
+                return -2
+            }
+            var cp = out.len() - dist
+            var m = 0
+            for tt in ticks {
+                if (m + 4 <= match_len) {
+                    out.push(out.get(cp))
+                    out.push(out.get(cp + 1))
+                    out.push(out.get(cp + 2))
+                    out.push(out.get(cp + 3))
+                    cp = cp + 4
+                    m = m + 4
+                } else {
+                    if (m < match_len) {
+                        out.push(out.get(cp))
+                        cp = cp + 1
+                        m = m + 1
+                    }
+                }
+            }
+            if (m < match_len) {
+                var rticks = List<int>.new()
+                let dr = push_zeros(rticks, match_len - m)
+                for tr in rticks {
+                    out.push(out.get(cp))
+                    cp = cp + 1
+                }
+            }
+        }
+    }
+    return 0
+}
+
+fn inflate_huff_loop(comp List<int>, n int, bs List<int>, lit_ht List<int>, dist_ht List<int>, max_bytes int, out List<int>, ticks List<int>, t15 List<int>) int {
+    let st = inflate_huff_batch64(comp, n, bs, lit_ht, dist_ht, max_bytes, out, ticks, t15)
+    if (st == 0) {
+        return inflate_huff_loop(comp, n, bs, lit_ht, dist_ht, max_bytes, out, ticks, t15)
+    }
+    if (st == 1) {
+        return 0
+    }
+    return st
+}
+
+fn inflate_all_blocks(comp List<int>, n int, bs List<int>, max_bytes int, out List<int>, ticks List<int>) int {
+    let bfinal = read_bits(comp, n, bs, 1)
+    let btype = read_bits(comp, n, bs, 2)
+    if (bfinal < 0 || btype < 0 || btype == 3) {
+        return -1
+    }
+    var bst = 0
+    if (btype == 0) {
+        let da = align_byte(bs)
+        let pos = bs.get(0)
+        if (pos + 4 > n) {
+            return -1
+        }
+        let blen = read_u16_le(comp, pos)
+        let nlen = read_u16_le(comp, pos + 2)
+        if (blen + nlen != 65535) {
+            return -1
+        }
+        if (pos + 4 + blen > n) {
+            return -1
+        }
+        if (out.len() + blen > max_bytes) {
+            return -2
+        }
+        let dc = copy_range(comp, pos + 4, pos + 4 + blen, out)
+        bs.set(0, pos + 4 + blen)
+    } else {
+        var lit_ht = List<int>.new()
+        var dist_ht = List<int>.new()
+        if (btype == 1) {
+            let d1 = make_fixed_lit_huff(lit_ht)
+            let d2 = make_fixed_dist_huff(dist_ht)
+            if (d1 != 0 || d2 != 0) {
+                return -1
+            }
+        } else {
+            let d3 = build_dynamic_huffs(comp, n, bs, lit_ht, dist_ht)
+            if (d3 != 0) {
+                return -1
+            }
+        }
+        var t15 = List<int>.new()
+        let d15 = push_zeros(t15, 15)
+        bst = inflate_huff_loop(comp, n, bs, lit_ht, dist_ht, max_bytes, out, ticks, t15)
+    }
+    if (bst != 0) {
+        return bst
+    }
+    if (bfinal == 1) {
+        return 0
+    }
+    return inflate_all_blocks(comp, n, bs, max_bytes, out, ticks)
+}
+
+// ---- Bounded RFC 1952 gzip decoder -----------------------------------------
+
+fn skip_nul_string(raw List<int>, pos int, stop int) int {
+    var p = pos
+    for (p < stop) {
+        if (raw.get(p) == 0) {
+            return p + 1
+        }
+        p = p + 1
+    }
+    return -1
+}
+
+// Returns 0 on success, -1 corrupt/invalid header/format, -2 over max_bytes,
+// -3 CRC-32 mismatch, -4 ISIZE mismatch. Clears `out` on any failure.
+pub fn gzip_decompress_bytes(raw List<int>, max_bytes int, out List<int>) int {
+    out.clear()
+    if (max_bytes < 0) {
+        return -1
+    }
+    let n = raw.len()
+    // Minimum valid gzip: 10B header + 2B deflate + 8B trailer = 20B
+    if (n < 20) {
+        return -1
+    }
+    var vi = 0
+    for (vi < n) {
+        let bv = raw.get(vi)
+        if (bv < 0 || bv > 255) {
+            return -1
+        }
+        vi = vi + 1
+    }
+    // ID1=0x1f, ID2=0x8b, CM=8 (DEFLATE)
+    if (raw.get(0) != 31 || raw.get(1) != 139 || raw.get(2) != 8) {
+        return -1
+    }
+    let flg = raw.get(3)
+    // Reserved flags (bits 5..7) must be zero
+    if (flg >= 32) {
+        return -1
+    }
+    var pos = 10
+    let deflate_end = n - 8
+    // FEXTRA (bit 2, value 4)
+    if ((flg / 4) % 2 == 1) {
+        if (pos + 2 > deflate_end) {
+            return -1
+        }
+        let xlen = read_u16_le(raw, pos)
+        pos = pos + 2 + xlen
+        if (pos > deflate_end) {
+            return -1
+        }
+    }
+    // FNAME (bit 3, value 8)
+    if ((flg / 8) % 2 == 1) {
+        pos = skip_nul_string(raw, pos, deflate_end)
+        if (pos < 0) {
+            return -1
+        }
+    }
+    // FCOMMENT (bit 4, value 16)
+    if ((flg / 16) % 2 == 1) {
+        pos = skip_nul_string(raw, pos, deflate_end)
+        if (pos < 0) {
+            return -1
+        }
+    }
+    // FHCRC (bit 1, value 2)
+    if ((flg / 2) % 2 == 1) {
+        if (pos + 2 > deflate_end) {
+            return -1
+        }
+        var hst = crc32_new()
+        let hrc = crc32_update_range(hst, raw, 0, pos)
+        if (hrc != 0) {
+            return -1
+        }
+        let dhi = crc32_finalize_hi(hst)
+        let hlo = crc32_peek_lo(hst)
+        let want_hcrc = read_u16_le(raw, pos)
+        if (hlo != want_hcrc) {
+            return -1
+        }
+        pos = pos + 2
+    }
+    if (pos + 2 > deflate_end) {
+        return -1
+    }
+
+    var bs = List<int>.new()
+    bs.push(pos)
+    bs.push(0)
+    bs.push(0)
+    var ticks = make_ticks64()
+    let st = inflate_all_blocks(raw, deflate_end, bs, max_bytes, out, ticks)
+    if (st != 0) {
+        out.clear()
+        return st
+    }
+    let da = align_byte(bs)
+    if (bs.get(0) != deflate_end) {
+        out.clear()
+        return -1
+    }
+
+    let want_lo = read_u16_le(raw, deflate_end)
+    let want_hi = read_u16_le(raw, deflate_end + 2)
+    if (!crc32_verify(out, want_hi, want_lo)) {
+        out.clear()
+        return -3
+    }
+
+    let isize_lo = read_u16_le(raw, deflate_end + 4)
+    let isize_hi = read_u16_le(raw, deflate_end + 6)
+    let out_len = out.len()
+    let actual_lo = out_len % 65536
+    let actual_hi = (out_len / 65536) % 65536
+    if (actual_lo != isize_lo || actual_hi != isize_hi) {
+        out.clear()
+        return -4
+    }
+    return 0
+}

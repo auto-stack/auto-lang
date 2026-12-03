@@ -4628,7 +4628,13 @@ pub(crate) fn project_component_nodes(
         .iter()
         .position(|r| r.name == "age-store-item")
         .map(|i| ace_syntax_runtime::program::RULE_KIND_BASE + i as u32);
+    let design_kind = p
+        .rules
+        .iter()
+        .position(|r| r.name == "age-design-member")
+        .map(|i| ace_syntax_runtime::program::RULE_KIND_BASE + i as u32);
     let mut stores = Vec::new();
+    let mut top_design = Vec::new();
     for d in &tree.decls {
         let node = if tree.kind(d.node) == k.item {
             tree.children(d.node)
@@ -4640,6 +4646,10 @@ pub(crate) fn project_component_nodes(
         };
         if Some(tree.kind(node)) == store_kind {
             stores.push(eng.run_component_store_item(node));
+            continue;
+        }
+        if Some(tree.kind(node)) == design_kind {
+            eng.collect_design_entries(node, &mut top_design);
             continue;
         }
         // PLAN-981（IF-981-REF）：`pub node Foo { .. }` 壳——可见性位进候选，
@@ -4662,6 +4672,9 @@ pub(crate) fn project_component_nodes(
     }
     for n in &mut out {
         n.stores = stores.clone();
+        if n.design.is_empty() && !top_design.is_empty() {
+            n.design = top_design.clone();
+        }
     }
     Ok(out)
 }
@@ -5761,8 +5774,32 @@ impl<'a> Engine<'a> {
                     })
                     .unwrap_or(ty_node);
                 let name = slf.cx.spelling(name_leaf);
-                let collection_type = slf.cx.field_child(ty_node, "generic")
-                    .map(|generic| slf.project_generic_ty(generic));
+                let collection_type = slf
+                    .cx
+                    .field_child(ty_node, "list")
+                    .map(|l| {
+                        let span = slf.cx.span_of(l);
+                        let elem_node = slf.cx.field_child(l, "elem").unwrap_or(l);
+                        let mut elem = slf.classify_storage_word(elem_node);
+                        if matches!(elem.kind, TypeRef::Builtin(crate::source::ast::TypeWord::Str)) {
+                            elem.kind = TypeRef::Builtin(crate::source::ast::TypeWord::StrOwned);
+                        }
+                        TypeAnn {
+                            kind: TypeRef::Generic {
+                                name: Ident {
+                                    name: "List".to_string(),
+                                    span,
+                                },
+                                args: vec![elem],
+                            },
+                            span,
+                        }
+                    })
+                    .or_else(|| {
+                        slf.cx
+                            .field_child(ty_node, "generic")
+                            .map(|generic| slf.project_generic_ty(generic))
+                    });
                 let ty = match &collection_type {
                     Some(TypeAnn { kind: TypeRef::Generic { name, .. }, .. }) => name.name.clone(),
                     _ => slf.cx.spelling(ty_leaf),
@@ -7957,6 +7994,8 @@ impl<'a> Engine<'a> {
                 | crate::source::age_component::ComponentStmt::Effect { .. }
                 | crate::source::age_component::ComponentStmt::Send { .. }
                 | crate::source::age_component::ComponentStmt::Return { .. }
+                | crate::source::age_component::ComponentStmt::Break { .. }
+                | crate::source::age_component::ComponentStmt::Continue { .. }
                 | crate::source::age_component::ComponentStmt::Focus { .. }
                 | crate::source::age_component::ComponentStmt::Navigate { .. } => {}
             }
@@ -10050,7 +10089,7 @@ impl<'a> Engine<'a> {
                     .cx
                     .child_of_kind(head, self.cx.k.ann_ty)
                     .unwrap_or(head);
-                args.push(self.classify_word(hw, false, false));
+                args.push(self.classify_storage_word(hw));
             }
             // tail ann-ty children of tuple-ty-tail nodes, absolute order
             let tail_kind = self.cx.k.tuple_ty_tail.unwrap_or(u32::MAX);
@@ -10068,7 +10107,7 @@ impl<'a> Engine<'a> {
                     .into_iter()
                     .find(|&c| self.cx.tree.kind(c) == self.cx.k.ann_ty)
                 {
-                    args.push(self.classify_word(a, false, false));
+                    args.push(self.classify_storage_word(a));
                 }
             }
             let _ = ret_pos;
@@ -10097,7 +10136,7 @@ impl<'a> Engine<'a> {
         if let Some(l) = self.cx.field_child(node, "list") {
             let span = self.cx.span_of(l);
             let elem_node = self.cx.field_child(l, "elem").unwrap_or(l);
-            let mut elem = self.classify_word(elem_node, false, false);
+            let mut elem = self.classify_storage_word(elem_node);
             // 元素位用 owned 文本（`[]str` → `List<Str>`；822 元素域不收借用 str）。
             if matches!(elem.kind, TypeRef::Builtin(crate::source::ast::TypeWord::Str)) {
                 elem.kind = TypeRef::Builtin(crate::source::ast::TypeWord::StrOwned);
@@ -10495,7 +10534,7 @@ impl<'a> Engine<'a> {
                 Some(ComponentStmt::Assign(ComponentAssign {
                     field: self.cx.spelling(field),
                     path,
-                    bare: false,
+                    bare: self.cx.field_child(inner, "dot").is_none(),
                     rhs: self.project_expr_sync(rhs),
                     span: self.cx.span_of(inner),
                 }))
@@ -10656,6 +10695,24 @@ impl<'a> Engine<'a> {
                     cond: self.project_expr_sync(cond), body, span: self.cx.span_of(inner),
                 })
             }
+            "age-on-loop" => {
+                let span = self.cx.span_of(inner);
+                let body = self.project_handler_loop_body(inner);
+                Some(ComponentStmt::While {
+                    cond: Expr {
+                        kind: ExprKind::BoolLit(true),
+                        span,
+                    },
+                    body,
+                    span,
+                })
+            }
+            "break" => Some(ComponentStmt::Break {
+                span: self.cx.span_of(inner),
+            }),
+            "continue" => Some(ComponentStmt::Continue {
+                span: self.cx.span_of(inner),
+            }),
             // PLAN-117（U05 029 真语料）：`try { … } catch { … }`——按
             // `catch` 关键字把两个分支体的 age-on-branch-stmt 子节点分成
             // try 体与 catch 体，逐条投影（与 loop 体同一 inner 解包）。
@@ -11051,7 +11108,7 @@ impl<'a> Engine<'a> {
             let fname_leaf = self.cx.field_child(f, "name").expect("field name");
             let fname = ident_of(&mut self.cx, fname_leaf);
             let fty_leaf = self.cx.field_child(f, "ty").expect("field type");
-            let fty = self.classify_word(fty_leaf, false, false);
+            let fty = self.classify_storage_word(fty_leaf);
             fields.push((fname, fty));
         }
         // Explicit scalar discriminant `Arm = N`.
@@ -11086,7 +11143,7 @@ impl<'a> Engine<'a> {
                     .into_iter()
                     .find(|&c| self.cx.tree.kind(c) == ann_kind)
                 {
-                    elems.push(self.classify_word(ty, false, false));
+                    elems.push(self.classify_storage_word(ty));
                 }
             }
             let span = self.cx.span_of(a);
@@ -11265,8 +11322,8 @@ impl<'a> Engine<'a> {
     /// PLAN-965 (M2-A): `!T` error type sugar -> `TypeRef::ResultBang`.
     fn project_err_ty(&mut self, node: u32) -> TypeAnn {
         let inner = match self.cx.field_child(node, "inner") {
-            Some(i) => self.classify_word(i, false, false),
-            None => self.classify_word(node, false, false),
+            Some(i) => self.classify_storage_word(i),
+            None => self.classify_storage_word(node),
         };
         TypeAnn {
             span: self.cx.span_of(node),
@@ -11324,7 +11381,7 @@ impl<'a> Engine<'a> {
         let ann = self
             .cx
             .field_child(node, "ty")
-            .map(|n| self.classify_word(n, false, false))
+            .map(|n| self.classify_storage_word(n))
             .unwrap_or(TypeAnn {
                 kind: TypeRef::Inferred,
                 span: name.span,
@@ -12036,7 +12093,7 @@ impl<'a> Engine<'a> {
             let ann = self
                 .cx
                 .field_child(inner, "ann")
-                .map(|n| self.classify_word(n, false, false));
+                .map(|n| self.classify_storage_word(n));
             let mutable = kind == self.cx.k.var_stmt;
             let value_n = self.cx.field_child(inner, "value").expect("let value");
             self.stack.push(Frame::LetFinish {

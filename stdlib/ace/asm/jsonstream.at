@@ -1,0 +1,456 @@
+// ACE assembled stdlib streaming JSON tokenizer & exact i64/u64 validator (PLAN-1204):
+// Single-source pure-Auto incremental JSON lexer over scalar codepoint buffer,
+// supporting arbitrary cross-chunk splits, depth budget, and exact 64-bit integer
+// lexeme validation using pure i32 arithmetic (AV / AC PE / A2R / A2PY compatible).
+
+use std.bytes.byte_of
+use std.bytes.utf8_len
+use std.bytes.decode_utf8
+
+fn cps_to_str(cps List<int>, lo int, hi int) Str {
+    var bs = List<int>.new()
+    var i = lo
+    for (i < hi) {
+        let cp = cps.get(i)
+        let bl = utf8_len(cp)
+        var k = 0
+        for (k < bl) {
+            bs.push(byte_of(cp, k))
+            k = k + 1
+        }
+        i = i + 1
+    }
+    let dec = decode_utf8(bs.move)
+    is dec {
+        Some(s) -> { return s.move }
+        None -> {}
+    }
+    return ""
+}
+
+fn is_ws(cp int) bool {
+    return cp == 32 || cp == 9 || cp == 10 || cp == 13
+}
+
+fn is_digit_cp(cp int) bool {
+    return cp >= 48 && cp <= 57
+}
+
+fn hex_val(cp int) int {
+    if (cp >= 48 && cp <= 57) { return cp - 48 }
+    if (cp >= 65 && cp <= 70) { return cp - 55 }
+    if (cp >= 97 && cp <= 102) { return cp - 87 }
+    return -1
+}
+
+// st = [pos, finished, depth, max_depth, err_code]
+pub fn json_stream_new_state() List<int> {
+    var st = List<int>.new()
+    st.push(0)
+    st.push(0)
+    st.push(0)
+    st.push(128)
+    st.push(0)
+    return st
+}
+
+pub fn json_stream_feed(buf List<int>, st List<int>, chunk Str) int {
+    if (st.len() < 5 || st.get(1) != 0 || st.get(4) != 0) {
+        return -1
+    }
+    let n = chunk.len()
+    var i = 0
+    for (i < n) {
+        buf.push(chunk.char_at(i).to_codepoint())
+        i = i + 1
+    }
+    return 0
+}
+
+pub fn json_stream_finish(st List<int>) int {
+    if (st.len() < 5) {
+        return -1
+    }
+    st.set(1, 1)
+    return 0
+}
+
+fn match_kw(buf List<int>, n int, pos int, finished int, kw List<int>) int {
+    let klen = kw.len()
+    if (pos + klen > n) {
+        if (finished == 0) {
+            // Check prefix so far before requesting more
+            var i = 0
+            for (pos + i < n) {
+                if (buf.get(pos + i) != kw.get(i)) {
+                    return -1
+                }
+                i = i + 1
+            }
+            return 1
+        }
+        return -1
+    }
+    var i = 0
+    for (i < klen) {
+        if (buf.get(pos + i) != kw.get(i)) {
+            return -1
+        }
+        i = i + 1
+    }
+    return 0
+}
+
+// Returns:
+//   0 = EOF, 1 = NEED_MORE, 2 = OBJ_START '{', 3 = OBJ_END '}',
+//   4 = ARR_START '[', 5 = ARR_END ']', 6 = STRING, 7 = NUMBER,
+//   8 = TRUE, 9 = FALSE, 10 = NULL, 11 = COLON ':', 12 = COMMA ',',
+//  -1 = SYNTAX_ERR, -2 = BUDGET_ERR (depth > max_depth).
+pub fn json_stream_next_token(buf List<int>, st List<int>, out_text List<Str>) int {
+    out_text.clear()
+    if (st.len() < 5) {
+        return -1
+    }
+    if (st.get(4) != 0) {
+        return st.get(4)
+    }
+    let n = buf.len()
+    var pos = st.get(0)
+    let finished = st.get(1)
+    let depth = st.get(2)
+    let max_depth = st.get(3)
+
+    for (pos < n && is_ws(buf.get(pos))) {
+        pos = pos + 1
+    }
+    st.set(0, pos)
+
+    if (pos >= n) {
+        if (finished == 0) {
+            return 1
+        }
+        if (depth != 0) {
+            st.set(4, -1)
+            return -1
+        }
+        return 0
+    }
+
+    let c = buf.get(pos)
+    // '{'
+    if (c == 123) {
+        if (depth + 1 > max_depth) {
+            st.set(4, -2)
+            return -2
+        }
+        st.set(0, pos + 1)
+        st.set(2, depth + 1)
+        return 2
+    }
+    // '}'
+    if (c == 125) {
+        if (depth <= 0) {
+            st.set(4, -1)
+            return -1
+        }
+        st.set(0, pos + 1)
+        st.set(2, depth - 1)
+        return 3
+    }
+    // '['
+    if (c == 91) {
+        if (depth + 1 > max_depth) {
+            st.set(4, -2)
+            return -2
+        }
+        st.set(0, pos + 1)
+        st.set(2, depth + 1)
+        return 4
+    }
+    // ']'
+    if (c == 93) {
+        if (depth <= 0) {
+            st.set(4, -1)
+            return -1
+        }
+        st.set(0, pos + 1)
+        st.set(2, depth - 1)
+        return 5
+    }
+    // ':'
+    if (c == 58) {
+        st.set(0, pos + 1)
+        return 11
+    }
+    // ','
+    if (c == 44) {
+        st.set(0, pos + 1)
+        return 12
+    }
+
+    // String '"'
+    if (c == 34) {
+        var p = pos + 1
+        var chars = List<int>.new()
+        var done = false
+        for (p < n && !done) {
+            let ch = buf.get(p)
+            if (ch == 34) {
+                p = p + 1
+                done = true
+            } else {
+                if (ch < 32) {
+                    st.set(4, -1)
+                    return -1
+                }
+                if (ch == 92) {
+                    if (p + 1 >= n) {
+                        if (finished == 0) { return 1 }
+                        st.set(4, -1)
+                        return -1
+                    }
+                    let esc = buf.get(p + 1)
+                    if (esc == 34) { chars.push(34); p = p + 2 }
+                    else { if (esc == 92) { chars.push(92); p = p + 2 }
+                    else { if (esc == 47) { chars.push(47); p = p + 2 }
+                    else { if (esc == 98) { chars.push(8); p = p + 2 }
+                    else { if (esc == 102) { chars.push(12); p = p + 2 }
+                    else { if (esc == 110) { chars.push(10); p = p + 2 }
+                    else { if (esc == 114) { chars.push(13); p = p + 2 }
+                    else { if (esc == 116) { chars.push(9); p = p + 2 }
+                    else { if (esc == 117) {
+                        if (p + 6 > n) {
+                            if (finished == 0) { return 1 }
+                            st.set(4, -1)
+                            return -1
+                        }
+                        let h0 = hex_val(buf.get(p + 2))
+                        let h1 = hex_val(buf.get(p + 3))
+                        let h2 = hex_val(buf.get(p + 4))
+                        let h3 = hex_val(buf.get(p + 5))
+                        if (h0 < 0 || h1 < 0 || h2 < 0 || h3 < 0) {
+                            st.set(4, -1)
+                            return -1
+                        }
+                        let ucp = ((h0 * 16 + h1) * 16 + h2) * 16 + h3
+                        if (ucp >= 55296 && ucp <= 57343) {
+                            // Surrogate pair requires \uDC00..DFFF
+                            if (ucp <= 56319) {
+                                if (p + 12 > n) {
+                                    if (finished == 0) { return 1 }
+                                    st.set(4, -1)
+                                    return -1
+                                }
+                                if (buf.get(p + 6) != 92 || buf.get(p + 7) != 117) {
+                                    st.set(4, -1)
+                                    return -1
+                                }
+                                let l0 = hex_val(buf.get(p + 8))
+                                let l1 = hex_val(buf.get(p + 9))
+                                let l2 = hex_val(buf.get(p + 10))
+                                let l3 = hex_val(buf.get(p + 11))
+                                if (l0 < 0 || l1 < 0 || l2 < 0 || l3 < 0) {
+                                    st.set(4, -1)
+                                    return -1
+                                }
+                                let low = ((l0 * 16 + l1) * 16 + l2) * 16 + l3
+                                if (low < 56320 || low > 57343) {
+                                    st.set(4, -1)
+                                    return -1
+                                }
+                                let full = 65536 + (ucp - 55296) * 1024 + (low - 56320)
+                                chars.push(full)
+                                p = p + 12
+                            } else {
+                                st.set(4, -1)
+                                return -1
+                            }
+                        } else {
+                            chars.push(ucp)
+                            p = p + 6
+                        }
+                    } else {
+                        st.set(4, -1)
+                        return -1
+                    } } } } } } } } }
+                } else {
+                    chars.push(ch)
+                    p = p + 1
+                }
+            }
+        }
+        if (!done) {
+            if (finished == 0) { return 1 }
+            st.set(4, -1)
+            return -1
+        }
+        let clen = chars.len()
+        out_text.push(cps_to_str(chars, 0, clen))
+        st.set(0, p)
+        return 6
+    }
+
+    // Keywords: true / false / null
+    if (c == 116) {
+        var kw = List<int>.new()
+        kw.push(116); kw.push(114); kw.push(117); kw.push(101)
+        let mk = match_kw(buf, n, pos, finished, kw)
+        if (mk == 1) { return 1 }
+        if (mk < 0) { st.set(4, -1); return -1 }
+        st.set(0, pos + 4)
+        return 8
+    }
+    if (c == 102) {
+        var kw = List<int>.new()
+        kw.push(102); kw.push(97); kw.push(108); kw.push(115); kw.push(101)
+        let mk = match_kw(buf, n, pos, finished, kw)
+        if (mk == 1) { return 1 }
+        if (mk < 0) { st.set(4, -1); return -1 }
+        st.set(0, pos + 5)
+        return 9
+    }
+    if (c == 110) {
+        var kw = List<int>.new()
+        kw.push(110); kw.push(117); kw.push(108); kw.push(108)
+        let mk = match_kw(buf, n, pos, finished, kw)
+        if (mk == 1) { return 1 }
+        if (mk < 0) { st.set(4, -1); return -1 }
+        st.set(0, pos + 4)
+        return 10
+    }
+
+    // Number: optional '-', integer part, optional frac, optional exp
+    if (c == 45 || is_digit_cp(c)) {
+        var p = pos
+        if (buf.get(p) == 45) {
+            p = p + 1
+            if (p >= n) {
+                if (finished == 0) { return 1 }
+                st.set(4, -1)
+                return -1
+            }
+        }
+        let d0 = buf.get(p)
+        if (!is_digit_cp(d0)) {
+            st.set(4, -1)
+            return -1
+        }
+        if (d0 == 48) {
+            p = p + 1
+            if (p < n && is_digit_cp(buf.get(p))) {
+                // Leading zero rejected
+                st.set(4, -1)
+                return -1
+            }
+        } else {
+            for (p < n && is_digit_cp(buf.get(p))) {
+                p = p + 1
+            }
+        }
+        // Fraction
+        if (p < n && buf.get(p) == 46) {
+            p = p + 1
+            if (p >= n) {
+                if (finished == 0) { return 1 }
+                st.set(4, -1)
+                return -1
+            }
+            if (!is_digit_cp(buf.get(p))) {
+                st.set(4, -1)
+                return -1
+            }
+            for (p < n && is_digit_cp(buf.get(p))) {
+                p = p + 1
+            }
+        }
+        // Exponent
+        if (p < n && (buf.get(p) == 101 || buf.get(p) == 69)) {
+            p = p + 1
+            if (p >= n) {
+                if (finished == 0) { return 1 }
+                st.set(4, -1)
+                return -1
+            }
+            if (buf.get(p) == 43 || buf.get(p) == 45) {
+                p = p + 1
+                if (p >= n) {
+                    if (finished == 0) { return 1 }
+                    st.set(4, -1)
+                    return -1
+                }
+            }
+            if (!is_digit_cp(buf.get(p))) {
+                st.set(4, -1)
+                return -1
+            }
+            for (p < n && is_digit_cp(buf.get(p))) {
+                p = p + 1
+            }
+        }
+        // If we hit end of buffer before a delimiter while streaming, request more
+        if (p >= n && finished == 0) {
+            return 1
+        }
+        out_text.push(cps_to_str(buf, pos, p))
+        st.set(0, p)
+        return 7
+    }
+
+    st.set(4, -1)
+    return -1
+}
+
+// ---- Exact 64-bit integer lexeme validators (pure i32) ---------------------
+
+fn cmp_decimal_str_le(s Str, off int, len int, max_str Str) bool {
+    let mlen = max_str.len()
+    if (len < mlen) { return true }
+    if (len > mlen) { return false }
+    var i = 0
+    for (i < len) {
+        let a = s.char_at(off + i).to_codepoint()
+        let b = max_str.char_at(i).to_codepoint()
+        if (a < b) { return true }
+        if (a > b) { return false }
+        i = i + 1
+    }
+    return true
+}
+
+fn is_unsigned_decimal_slice(s Str, off int, len int) bool {
+    if (len <= 0) { return false }
+    if (len > 1 && s.char_at(off).to_codepoint() == 48) {
+        return false
+    }
+    var i = 0
+    for (i < len) {
+        if (!is_digit_cp(s.char_at(off + i).to_codepoint())) {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+pub fn json_is_exact_u64(lex Str) bool {
+    let n = lex.len()
+    if (!is_unsigned_decimal_slice(lex.clone(), 0, n)) {
+        return false
+    }
+    return cmp_decimal_str_le(lex, 0, n, "18446744073709551615")
+}
+
+pub fn json_is_exact_i64(lex Str) bool {
+    let n = lex.len()
+    if (n <= 0) { return false }
+    if (lex.char_at(0).to_codepoint() == 45) {
+        if (!is_unsigned_decimal_slice(lex.clone(), 1, n - 1)) {
+            return false
+        }
+        return cmp_decimal_str_le(lex, 1, n - 1, "9223372036854775808")
+    }
+    if (!is_unsigned_decimal_slice(lex.clone(), 0, n)) {
+        return false
+    }
+    return cmp_decimal_str_le(lex, 0, n, "9223372036854775807")
+}

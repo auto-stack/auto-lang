@@ -1,26 +1,28 @@
 # Auto Plugin Engine（APE）交付路线
 
-2026-12-02 · r1。架构与职责见 [Design 70](../70-auto-plugin-engine.md)。本页维护阶段顺序、进入条件及立项状态。[PLAN-1183](../../plans/archive/1183-ape-autoedit-syntax.md) 已通过 Windows 原生验收并合入。后续各行是候选交付范围，顺序为建议，均待单独立项。
+2026-12-03 · r2。架构与职责见 [Design 70](../70-auto-plugin-engine.md)。本页维护阶段顺序、进入条件及立项状态。[PLAN-1183](../../plans/archive/1183-ape-autoedit-syntax.md) 已通过 Windows 原生验收并合入。五个后续方向已登记为独立计划。
 
 ## 首期：在一个真实扩展点完成闭环
 
 | 阶段 | 状态 | 交付与退出条件 |
 |---|---|---|
 | A · AutoEdit 本地语言包 | 已交付 | 在 Windows 原生编辑窗口按需装入 TOML 资源包。覆盖并发首载、热更新、坏更新保旧、成功更新后主动回滚、卸载与旧代回收。重启读回选中版本，编辑和撤销保持可用。 |
-| B · 同一扩展点的代码载荷 | A 验收后交付 | 同一 Auto 实现分别以仅源码包和仅 ABC 包提供 `editor.syntax/v1`。在真实文档上核对 UTF-8 区间和类别；ABC 在没有源码和编译缓存时运行。验证拒绝、取消和预算，保留首载与重复命中的测量基线。 |
+| B · 同一扩展点的代码载荷 | 已交付（A 验收后执行） | 同一 Auto 实现分别以仅源码包和仅 ABC 包提供 `editor.syntax/v1`。在真实文档上核对 UTF-8 区间和类别；ABC 在没有源码和编译缓存时运行。验证拒绝、取消和预算，保留首载与重复命中的测量基线。 |
 
-## 首期之后：候选路线
+## 首期之后：已立项草案
 
-| 方向 | 依赖与交付边界 | 何时具备交付证据 |
+| 方向与计划 | 开工依赖 | 首批交付证据 |
 |---|---|---|
-| 多语言与 Tree-sitter 迁移 | A 后可盘点现有静态语言表、查询与可执行 parser，按语言迁移。本地已安装包可先行。 | 在真实编辑区与现有高亮语料对拍；未打开的语言不加载，未安装或离线时仍可编辑。逐包记录体积与首载时间，验证替代范围后再调整静态发行配置。 |
-| 第二个扩展点与第二个 Host | B 后分别验证两种复用。先用不同于高亮的实际产品需求验证扩展点描述，再在另一个宿主使用共同装载与生命周期接口。具体扩展点与宿主在立项时选择。 | 新贡献通过版本化契约接入；两个 Host 的授权、注册与撤销互相独立；更新和卸载沿用同一管理机制。 |
-| 第三方代码与发布者信任 | B 后建立第三方威胁模型，覆盖安装来源、编译期和运行期权限、资源隔离、签名及撤销。按载荷种类分别界定保障范围。 | 不受信发布者、权限升级、已撤销版本、超预算执行均有明确结果；能终止插件并回收资源，真实宿主仍可用。 |
-| 远程分发与插件目录 | 依赖第三方信任机制。先做签名包下载、校验、缓存与离线恢复，再以相同安装通道接插件目录。下载原生 Tree-sitter parser 另验原生代码边界。 | 从受信源安装、更新、回滚可复现。截断下载、错误签名、断网均保留最后可用版。目录与本地安装共用版本与权限规则。 |
-| Web / 浏览器宿主 | A 后可先验证资源清单及 token 映射；浏览器运行源码或 ABC 另依赖 B 的 ABI 与可用执行后端。可与桌面语言迁移并行。 | 在真实浏览器验证按需请求、同文档 token、热更新及迟到结果。明确资源、源码、ABC 各自的支持状态和授权边界。 |
+| 多语言与 Tree-sitter 迁移 [PLAN-1197](../../plans/archive/1197-ape-desktop-language-packs.md) | **已交付**（2026-12-03）。`auto-lang` `8293e0734a`、`auto-ui` `869f038c`、`auto-edit` `418b8a4`。 | JSON（540 B，ABI 14，编译 415 µs）与 Python（2329 B，ABI 15，编译 17930 µs）查询包，复用宿主内置 parser，真窗对拍、按需加载、离线回退与卸载回收全部通过；`供⑭` 仍按产品排程门控。 |
+| 第二个扩展点与第二宿主 [PLAN-1198](../../plans/archive/1198-ape-extension-point-and-second-host.md) | **已交付**（2026-12-03）。`auto-lang` `f3b35d4e2a`、`auto-ui` `ad03f558`、`auto-down` `680255b`、`auto-edit` `4bf4c98`。 | `editor.outline/v1`（AutoEdit 实窗显示+跳转+编辑同步）与第二宿主 `autodown`（`jade-garden-back` `/api/ape/{status,outline}`），双宿主独立目录/授权/更新/撤销/重启及 `editor.syntax/v1` 兼容回归全部通过。 |
+| 第三方代码与发布者信任 [PLAN-1199](../../plans/archive/1199-ape-publisher-trust-and-abc-isolation.md) | **已交付**（2026-12-03）。`auto-lang` `7d4912725a`、`auto-ui` `cea2f727`、`auto-edit` `025d54a`。 | Ed25519 签名（`ring 0.17.14`）与 `ape.sig/v1` 绑定、权限增权挂起/`approve-update`、撤销拒回滚、watcher `CancelFlag` 中止与 `Arc<ActiveProvider>` 释放；实窗与隔离探针全过，明确拒绝第三方 `source` 与原生 DLL。 |
+| 远程分发与插件目录 [PLAN-1200](../../plans/archive/1200-ape-remote-distribution-and-catalog.md) | **已交付**（2026-12-03）。`auto-lang` `fc9246d91e`、`auto-edit` `8a50610`。 | 单一受信 HTTP 源（`remote-set`/`remote-list`/`remote-install`/`remote-update`）、5s 超时/防重定向/字节上限、SHA-256 + 清单字段 + Ed25519 复核、`<root>/cache/<digest>/` 内容寻址缓存命中、`rollback` 与 6 类故障零推进零残留及断网重启保活/撤销拒绝；`auto-ape` 14/14 + `auto-ui-runtime` ape 5/5 + `ape_remote_catalog.py` 真窗探针 + `cargo t auto-ape ace-ape` 全过。 |
+| Web／浏览器宿主 [PLAN-1201](../../plans/1201-ape-browser-resource-host.md) | A 供资源验证，B 供代码 ABI。第三方代码启用依赖 PLAN-1199。 | 在真实浏览器跑通本地资源、版本切换与过期结果丢弃。分别验证源码与 ABC 的浏览器路径，记录实测支持状态。 |
 
-AutoEdit 已记录按需下载 Tree-sitter 语法、供应链验证和离线回退的产品需求。其 RQHost 触发条件与包体积目标继续在产品路线核对。[AutoEdit 供⑭ §9](../../../../auto-edit/docs/upstream/2026-09-m4-perf-unblock-supply.md)
+五份计划均为 `drafting`。PLAN-1197 的盘点可与 PLAN-1201 的资源路线并行，产品排程遵循供⑭。PLAN-1198 与 PLAN-1199 各自建立在 B 阶段合同上。涉及同一宿主接口的改动在实施时按依赖顺序集成。
+
+AutoEdit 的 RQHost 触发条件与产品包体积目标继续由产品路线管理。远程分发原生 parser 需单独验证原生代码与发布边界。[AutoEdit 供⑭ §9](../../../../auto-edit/docs/upstream/2026-09-m4-perf-unblock-supply.md)
 
 ## 如何推进
 
-首期已交付本地 TOML 资源、Auto 源码和 ABC 三种载荷，统一使用 `editor.syntax/v1`。真实窗口复跑中两个普通 TOML 共一次准备，大文件零载荷读取，卸载后活动资源归零。资源探针的首次打开与两页复用合计 4.831 秒，热更新 0.613 秒，回滚 0.375 秒，卸载 0.154 秒。计时包含测试驱动与等待可观察状态，完整数据见归档计划。后续选择一项有真实消费者的方向开 Plan，在本页登记编号、范围和依赖。跨 DLL、解释器或 Wasm 的速度、安全性比较需要相同负载、宿主权限与隔离条件的独立证据。
+首期已交付本地 TOML 资源、Auto 源码和 ABC 三种载荷，统一使用 `editor.syntax/v1`。真实窗口复跑中两个普通 TOML 共一次准备，大文件零载荷读取，卸载后活动资源归零。资源探针的首次打开与两页复用合计 4.831 秒，热更新 0.613 秒，回滚 0.375 秒，卸载 0.154 秒。计时包含测试驱动与等待可观察状态，完整数据见归档计划。后续按上表依赖和计划的开工条件推进，立项状态与交付证据随计划更新。跨 DLL、解释器或 Wasm 的速度、安全性比较需要相同负载、宿主权限与隔离条件的独立证据。

@@ -104,7 +104,16 @@ impl CodeProvider {
         Ok(Self(loaded))
     }
 
+    #[cfg(test)]
     pub(crate) fn highlight(&self, text: &str) -> Result<Vec<Token>, Error> {
+        self.highlight_with_cancel(text, &CancelFlag::new(false))
+    }
+
+    pub(crate) fn highlight_with_cancel(
+        &self,
+        text: &str,
+        cancel: &CancelFlag,
+    ) -> Result<Vec<Token>, Error> {
         let limits = ExecLimits {
             max_steps: 250_000,
             max_frames: 32,
@@ -113,8 +122,7 @@ impl CodeProvider {
             wall: Duration::from_millis(50),
             ..ExecLimits::default()
         };
-        let (outcome, _) =
-            execute_entry_text(&self.0, &limits, &CancelFlag::default(), &[text.as_bytes()]);
+        let (outcome, _) = execute_entry_text(&self.0, &limits, cancel, &[text.as_bytes()]);
         match outcome {
             ExecOutcome::Success {
                 value: Value::List(list),
@@ -129,6 +137,7 @@ impl CodeProvider {
                 validate_tokens(text, &tokens)?;
                 Ok(tokens)
             }
+            ExecOutcome::Cancelled => Err(Error::Cancelled),
             ExecOutcome::Resource { .. } => Err(Error::Budget("AV execution")),
             other => Err(Error::Code(format!("{other:?}"))),
         }

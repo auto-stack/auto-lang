@@ -1455,6 +1455,7 @@ impl<'v, 'a> FnLowering<'v, 'a> {
             if op.lane == ace_core::source::age_resources::AgeGfxLane::HostAlgorithm {
                 let mut lowered = Vec::with_capacity(eval_args.len());
                 let mut params = Vec::with_capacity(eval_args.len());
+                let mut temps_to_free = Vec::new();
                 for (&arg, param) in eval_args.iter().zip(op.params) {
                     let kind = match param {
                         ace_core::source::age_resources::AgeGfxParam::Scalar(VT::I32) => "i32",
@@ -1480,9 +1481,10 @@ impl<'v, 'a> FnLowering<'v, 'a> {
                                     out.push(RStmt::Let {
                                         name: tmp.clone(),
                                         ty: Ty::StrOwned,
-                                        mutable: false,
+                                        mutable: true,
                                         init: expr,
                                     });
+                                    temps_to_free.push(tmp.clone());
                                     RExpr::Local(tmp)
                                 };
                                 RExpr::AsStr {
@@ -1516,6 +1518,12 @@ impl<'v, 'a> FnLowering<'v, 'a> {
                     mutable: false,
                     init: call,
                 });
+                for tmp in temps_to_free {
+                    out.push(RStmt::Free {
+                        name: tmp,
+                        path: Vec::new(),
+                    });
+                }
                 let getter = |kind: &str, index: usize| -> RExpr {
                     let func = if kind == "f32" {
                         "a2x_age_host_f32"
@@ -1627,7 +1635,45 @@ impl<'v, 'a> FnLowering<'v, 'a> {
             let fields = self.port_fields(port)?;
             let mut lowered = Vec::with_capacity(eval_args.len());
             for &arg in eval_args {
-                lowered.push(self.lower_expr(arg, out)?);
+                let (expr, ty) = self.lower_expr(arg, out)?;
+                // PLAN-1193: `frame2d.at(atlas, ...)` reads a package-global
+                // `Image2D` by borrow (`unsafe { &AGE_GLOBAL_... }`); deep-clone
+                // it into an owned field value so the static keeps ownership.
+                let expr = match (expr, ty) {
+                    (
+                        expr @ (RExpr::GlobalRead {
+                            record_read: true, ..
+                        }
+                        | RExpr::Ref { .. }),
+                        Ty::Record(arg_rec_id),
+                    ) => {
+                        let rec = self.view.record(arg_rec_id).ok_or_else(|| {
+                            A2xReject::new("a2x.internal", "unknown record type in ValueCtor arg")
+                        })?;
+                        if !self.clones.contains(&arg_rec_id) {
+                            self.clones.push(arg_rec_id);
+                        }
+                        let borrowed = match expr {
+                            RExpr::Ref { inner }
+                                if matches!(
+                                    inner.as_ref(),
+                                    RExpr::GlobalRead {
+                                        record_read: true, ..
+                                    }
+                                ) =>
+                            {
+                                *inner
+                            }
+                            other => other,
+                        };
+                        RExpr::StrFn {
+                            func: format!("a2x_rt_clone_{}", rust_record_name(&rec.name)),
+                            args: vec![borrowed],
+                        }
+                    }
+                    (expr, _) => expr,
+                };
+                lowered.push((expr, ty));
             }
             if lowered.len() != fields.len() {
                 return Err(A2xReject::unsupported_expr(format!(
@@ -1700,6 +1746,7 @@ impl<'v, 'a> FnLowering<'v, 'a> {
             "age.model3d.glb.v1" => "a2r_age_model3d_glb",
             "age.map2d.load.v1" => "a2r_age_map2d_load",
             "age.scene3d.load.v1" => "a2r_age_scene3d_load",
+            "age.image2d.png.v1" => "a2r_age_image2d_png",
             other => {
                 return Err(A2xReject::unsupported_op(format!(
                     "AGE host-identity resource `{other}` has no A2R host bridge"

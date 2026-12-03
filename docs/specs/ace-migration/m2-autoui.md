@@ -1214,6 +1214,13 @@ AV MIR 准入/执行与 A2X TS 发射都读这张表。
   记录；宿主整体填充的无注解列表归一到动态元素列表，记录字段经动态行投影读。
   041 的 `tree_nodes` 与 TreeView/FileDialog 的记录列表依赖这条车道。
 
+**2026-12-03（PLAN-1190，041 dock-layout）**：checked JSON 值域补三处（AV 与 AC 同语义、同一目录登记）：
+
+- `json.object_i32(raw, key, fallback)` / `json.object_text(raw, key, fallback)`：对 JSON **文本**取整型/文本字段，缺失、非对象或类型不符一律回 `fallback`；AC 以 in-module 原语 `mn_json_object_i32` / `mn_json_object_text` 实现（无宿主）。
+- `json.has_key(value|text, key)`：操作数可为动态对象，也可为 JSON 文本（`has_key(json.stringify(obj), key)` 的 VM 方言）；AC 的 `mn_json_has_key(bits, key, words)` 先解析文本再查键。
+- 动态值索引：`dynList[i]` 在 AGE 受检面按「i32 键的对象读」建模；运行时的对象读取在键为整数且对象位是（盒装）LIST 时按列表下标取值（`mn_coll_object_get`），越界仍报缺失；目标为 `Dyn` 时接受任意盒装条目（`allow_dyn`）。
+- 文本局部：`var name str` 被赋予 owned 文本（`name = name + "-"`、`let digits str = json.stringify(v)`）时绑定/赋值位把局部提升为 owned（`Str`）槽，lowering 以 MOVE/`StrToOwned` 落位，消除 `mir.copy-type`/`mir.mut-conflict`；typecheck 在 AGE 面允许 Let 的文本跨借用/owned。
+
 ## 受检通知通道与包面宿主存储/时钟（PLAN-1155）
 
 - **通知（W1，复用 legacy `__toast` 通道）**：外部 `toast()`/`toast.<variant>(msg,
@@ -1489,7 +1496,7 @@ Tauri 桌面工程（`render: "tauri"`）的生成、构建、启动、权限与
 
 ### 具名边界（不充 PASS）
 
-- **隐藏记录 free 兜底**：未解析 `T<id>` 的 free 生成泛型 no-op；假定隐藏 view-model 记录无可释放负载。实际若含 owned 叶将泄漏；归 KNOWN-DEBT D-1074-01，关闭条件为隐藏记录表可解析并生成实名 helper。
-- **package 视图由宿主承载**：`a2r_overlay` 保留 package 引擎的整页 view/text/list 投影，A2R 仅接管 state/handlers；文档类页面的子组件/列表数据不在 A2R 内计算。归 D-1074-02。
+- **隐藏记录 free 兜底**（**已由 PLAN-1192 关闭**）：原未解析 `T<id>` 的 free 泛型 no-op 兜底已移除，现由 `a2x_coll_dyn_free` 实名释放 `Object`/`Dyn`（含 owned `Str` 与唯一持有的 `List`/`Object`），未解析 `a2x_coll_free_T*` 在模块构建期以 `a2r.module.unresolved-free` 失败关闭。
+- **package 视图由宿主承载（`D-1074-02` 已按对称口径裁定关闭，2026-12-03 PLAN-1068）**：`a2r_overlay` 保留 package 引擎的整页 view/text/list 投影，A2R 负责 state/handlers（PLAN-1192 已交 `038-minesweeper` A2R 真窗 `engine=a2r`/`frames_rendered=42`/`elements=175`/`states=17`/`dispatch_log=2` 实证）。2026-12-03 用户裁定：接受 `a2r_overlay` 对称口径（与 AC `D-1097-05` 一致）满足 W3 静态/标量页 required；仅在 A2R handler 改写列表/记录且视图依赖读回时另立状态读回项，不再据此阻塞 W3/1068。
 - **交互覆盖为代表性**：80 页均有真窗帧/零错误；A2R 派发只在上述 5–7 页实证，其余页未逐页注入交互。W2 的逐页交互分母不自动继承到 W3。
 - **982 CLI 联验**：W3 交生成/宿主/证据；`auto gen/build/run` 的公开 CLI 联合结果仍归 982（其 Iced 工程验收以本收据来源为准）。

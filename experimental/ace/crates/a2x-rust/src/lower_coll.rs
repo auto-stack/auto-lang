@@ -662,6 +662,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
         out: &mut Vec<RStmt>,
     ) -> Result<RExpr, A2xReject> {
         match &self.f.body.exprs[e.0 as usize].kind {
+            hir::ExprKind::BorrowView { base } => self.place_mut_chain(*base, out),
             hir::ExprKind::ListGet { list, index } => {
                 let l = self.place_mut_chain(*list, out)?;
                 let i = self.expr(*index, out)?;
@@ -728,14 +729,15 @@ impl<'a, 'v> CollLower<'a, 'v> {
             OwnedKind::Str => "a2x_str_free".into(),
             OwnedKind::List => "a2x_coll_list_free".into(),
             OwnedKind::Deep(tid) => {
-                let name = if let Some(r) = self.view.record(tid.0) {
-                    rust_record_name(&r.name)
+                if let Some(r) = self.view.record(tid.0) {
+                    format!("a2x_coll_free_{}", rust_record_name(&r.name))
                 } else if let Some(v) = self.view.variant(tid.0) {
-                    rust_variant_name(&v.name)
+                    format!("a2x_coll_free_{}", rust_variant_name(&v.name))
+                } else if self.view.is_dyn_or_object(tid.0) {
+                    "a2x_coll_dyn_free".into()
                 } else {
-                    format!("T{}", tid.0)
-                };
-                format!("a2x_coll_free_{}", name)
+                    format!("a2x_coll_free_T{}", tid.0)
+                }
             }
         }
     }
@@ -747,29 +749,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
     /// stays safe). Emitted once per real back edge: at the body's
     /// fall-through and at every `continue` into this loop.
     fn back_edge_poll(&self, lb: hir::BlockId) -> RStmt {
-        let mut poll_frees = self
-            .facts
-            .exit_frees
-            .get(&(lb.0, None))
-            .map(|f| {
-                f.iter()
-                    .filter_map(|r| match r {
-                        FreeRef::Local(l) => {
-                            // PLAN-1115 (T-05): a local whose value moved
-                            // into a binding/consumer frees nowhere here.
-                            if self.borrow_list_locals.contains(l) || self.moved_locals.contains(l)
-                            {
-                                return None;
-                            }
-                            let ty = self.local_ty(hir::LocalId(*l)).ok()?;
-                            let k = self.owned_kind_of_ty(ty)?;
-                            Some((self.local_name_of(hir::LocalId(*l)), self.free_call(k)))
-                        }
-                        _ => None,
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
+        let mut poll_frees = Vec::new();
         if let Some(surv) = self.facts.loop_survivors.get(&lb.0) {
             for l in surv {
                 if self.borrow_list_locals.contains(l) || self.moved_locals.contains(l) {
@@ -830,6 +810,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
         match ty {
             Ty::StrOwned => Some(OwnedKind::Str),
             Ty::List(_) => Some(OwnedKind::List),
+            Ty::Object(id) => Some(OwnedKind::Deep(hir::TypeId(id))),
             Ty::Record(id) => {
                 let rec = self.view.record(id)?;
                 rec.resource
@@ -1025,12 +1006,10 @@ impl<'a, 'v> CollLower<'a, 'v> {
                         if let hir::ExprKind::ReadLocal { local: src } =
                             &self.f.body.exprs[value.0 as usize].kind
                         {
-                            if self.multi_read_locals.contains(&src.0) {
-                                if let Some(cloned) =
-                                    self.copy_for_live_source(*value, src.0, v.clone())
-                                {
-                                    v = cloned;
-                                }
+                            if let Some(cloned) =
+                                self.copy_for_live_source(*value, src.0, v.clone())
+                            {
+                                v = cloned;
                             }
                         }
                     }
@@ -1446,16 +1425,18 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     // ownership verification upstream).
                     let saved_moves = self.moved_locals.clone();
                     let lowered_body = self.block(*lb);
-                    self.moved_locals = saved_moves;
                     self.protected = saved;
                     self.loop_stack.pop();
                     let mut body_stmts = lowered_body?;
                     // back-edge: per-iteration scoped frees (recorded at the
-                    // body block's fall-through), then the cooperative poll
-                    // whose error path frees the survivors too
+                    // body block's fall-through) use the loop body's moved
+                    // locals so values moved in this iteration are not freed,
+                    // then restore pre-loop moved_locals before polling
+                    // outer-scope survivors.
                     if let Some(frees) = self.facts.exit_frees.get(&(lb.0, None)) {
                         body_stmts.extend(self.free_stmts(frees));
                     }
+                    self.moved_locals = saved_moves;
                     if !ace_a2x_core::semantic_view::block_always_terminates(self.f.body, *lb) {
                         body_stmts.push(self.back_edge_poll(*lb));
                     }
@@ -2509,15 +2490,17 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 "age.model3d.glb.v1" => "a2r_age_model3d_glb",
                 "age.map2d.load.v1" => "a2r_age_map2d_load",
                 "age.scene3d.load.v1" => "a2r_age_scene3d_load",
+                "age.image2d.png.v1" => "a2r_age_image2d_png",
                 other => {
                     return Err(A2xReject::unsupported_op(format!(
                         "AGE host-identity resource `{other}` has no A2R host bridge"
                     )))
                 }
             };
-            let path = args.first().copied().ok_or_else(|| {
-                A2xReject::unsupported_expr(format!("`{callee}` takes a path"))
-            })?;
+            let path = args
+                .first()
+                .copied()
+                .ok_or_else(|| A2xReject::unsupported_expr(format!("`{callee}` takes a path")))?;
             let path = this.operand_str_view(path, out)?;
             let (record, _) = port_record(port)?;
             this.coll_temp(
@@ -2533,7 +2516,14 @@ impl<'a, 'v> CollLower<'a, 'v> {
 
         if let Some(op) = self.view.age_resource_op(symbol) {
             if op.params.iter().any(|p| matches!(p, VT::Str)) {
-                return lower_host_identity(self, op.symbol, op.callee, op.result_port, eval_args, out);
+                return lower_host_identity(
+                    self,
+                    op.symbol,
+                    op.callee,
+                    op.result_port,
+                    eval_args,
+                    out,
+                );
             }
             let fields = AGE_PORT_FIELDS
                 .iter()
@@ -2569,7 +2559,12 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 .map(|(f, _)| format!("f_{}", sanitize(f)))
                 .zip(values)
                 .collect();
-            return self.coll_temp_plain(id, record.clone(), RExpr::RecCtor { record, fields }, out);
+            return self.coll_temp_plain(
+                id,
+                record.clone(),
+                RExpr::RecCtor { record, fields },
+                out,
+            );
         }
 
         if let Some(op) = self.view.age_gfx_op(symbol) {
@@ -2712,8 +2707,42 @@ impl<'a, 'v> CollLower<'a, 'v> {
                             ))
                         })?;
                     let mut lowered = Vec::with_capacity(eval_args.len());
-                    for &arg in eval_args {
-                        lowered.push(self.expr(arg, out)?);
+                    for (&arg, param) in eval_args.iter().zip(op.params.iter()) {
+                        let expr = self.expr(arg, out)?;
+                        let expr = match (param, expr) {
+                            (
+                                AgeGfxParam::Port(arg_port),
+                                expr @ (RExpr::GlobalRead {
+                                    record_read: true, ..
+                                }
+                                | RExpr::Ref { .. }),
+                            ) => {
+                                let (rec_name, rec_id) = port_record(arg_port)?;
+                                if !self.clones.contains(&rec_id) {
+                                    self.clones.push(rec_id);
+                                }
+                                let borrowed = match expr {
+                                    RExpr::Ref { inner }
+                                        if matches!(
+                                            inner.as_ref(),
+                                            RExpr::GlobalRead {
+                                                record_read: true,
+                                                ..
+                                            }
+                                        ) =>
+                                    {
+                                        *inner
+                                    }
+                                    other => other,
+                                };
+                                RExpr::StrFn {
+                                    func: format!("a2x_rt_clone_{rec_name}"),
+                                    args: vec![borrowed],
+                                }
+                            }
+                            (_, expr) => expr,
+                        };
+                        lowered.push(expr);
                     }
                     if lowered.len() != fields.len() {
                         return Err(A2xReject::unsupported_expr(format!(
@@ -3278,6 +3307,14 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     // declared type (the static is emitted with it) — a u64
                     // global read must not be typed i32.
                     let ty = self.view.resolve_use_ty(e.ty)?;
+                    if matches!(ty, ace_a2x_core::Ty::Record(_)) {
+                        return Ok(RExpr::GlobalRead {
+                            name,
+                            owned_clone: false,
+                            list_clone: false,
+                            record_read: true,
+                        });
+                    }
                     let owned_clone = matches!(ty, ace_a2x_core::Ty::StrOwned);
                     let list_clone = matches!(ty, ace_a2x_core::Ty::List(_));
                     return self.coll_temp_plain(
@@ -3287,7 +3324,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                             name,
                             owned_clone,
                             list_clone,
-                            record_read: matches!(ty, ace_a2x_core::Ty::Record(_)),
+                            record_read: false,
                         },
                         out,
                     );
@@ -3442,6 +3479,13 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 for (i, a) in eval_args.iter().enumerate() {
                     let v = if str_view_param.get(i).copied().unwrap_or(false) {
                         self.operand_str_view(*a, out)?
+                    } else if modes.get(i) == Some(&hir::ParamMode::MutBorrow)
+                        && matches!(
+                            &self.f.body.exprs[a.0 as usize].kind,
+                            hir::ExprKind::FieldGet { .. } | hir::ExprKind::BorrowView { .. }
+                        )
+                    {
+                        self.place_mut_chain(*a, out)?
                     } else {
                         self.expr(*a, out)?
                     };
@@ -3935,6 +3979,17 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 let v = self.expr(value, out)?;
                 let vty = root_ty_of(self, value)?;
                 let v = pack_to_dyn(self.view, v, vty);
+                let v = if matches!(vty, Ty::Dyn | Ty::Object(_)) && matches!(v, RExpr::Local(_)) {
+                    self.wrap(
+                        id,
+                        RExpr::Call {
+                            func: "a2x_dyn_share".into(),
+                            args: vec![RExpr::Ref { inner: Box::new(v) }],
+                        },
+                    )
+                } else {
+                    v
+                };
                 out.push(RStmt::EvalExpr {
                     expr: self.wrap(
                         id,

@@ -74,6 +74,7 @@ const MOVEFILE_REPLACE_EXISTING: i64 = 0x1;
 const INVALID_HANDLE_VALUE: i64 = -1;
 const FILE_ATTRIBUTE_READONLY: i64 = 0x1;
 const FILE_ATTRIBUTE_DIRECTORY: i64 = 0x10;
+const FILE_ATTRIBUTE_REPARSE_POINT: i64 = 0x400;
 const STARTF_USESTDHANDLES: i64 = 0x100;
 const CREATE_NO_WINDOW: i64 = 0x0800_0000;
 const INFINITE_U32: i64 = 0xFFFF_FFFF;
@@ -1639,6 +1640,8 @@ fn emit_path_w16(
                 let _t95 = i32v(fb, FILE_ATTRIBUTE_READONLY as i32);
 
                 let is_ro = fb.ins().band(attrs, _t95);
+                let _t95_l = i32v(fb, FILE_ATTRIBUTE_REPARSE_POINT as i32);
+                let is_link = fb.ins().band(attrs, _t95_l);
                 let _t96 = fb.ins().icmp_imm(IntCC::NotEqual, is_dir, 0);
                 let _t97 = i32v(fb, 1);
                 let _t98 = i32v(fb, 0);
@@ -1649,10 +1652,15 @@ fn emit_path_w16(
                 let _t101 = i32v(fb, 0);
 
                 let bit_r = fb.ins().select(_t99, _t100, _t101);
+                let _t99_l = fb.ins().icmp_imm(IntCC::NotEqual, is_link, 0);
+                let _t100_l = i32v(fb, 4);
+                let _t101_l = i32v(fb, 0);
+                let bit_l = fb.ins().select(_t99_l, _t100_l, _t101_l);
                 let _t102 = i32v(fb, 0);
 
                 fb.ins().store(flags, _t102, st, H_LAST_OS_ERROR);
-                let _t103 = fb.ins().bor(bit_d, bit_r);
+                let _t103_dr = fb.ins().bor(bit_d, bit_r);
+                let _t103 = fb.ins().bor(_t103_dr, bit_l);
 
                 fb.ins().return_(&[_t103]);
             }

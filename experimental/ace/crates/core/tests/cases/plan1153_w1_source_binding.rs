@@ -350,6 +350,7 @@ widget App {
         "var m int = .rows.len()
             .n = m",
         ".n = pick(.rows, .n).len()",
+        ".n = .rows[0]",
     ] {
         or_report(compile(body));
     }
@@ -357,10 +358,9 @@ widget App {
         "for r in .rows {
                 .n = 1
             }",
-        ".n = .rows[0]",
     ] {
         let err = compile(body)
-            .expect_err("iteration and indexing of a view-data list stay named pending surfaces");
+            .expect_err("iteration of a view-data list stays a named pending surface");
         assert!(err.iter().any(|d| d.code.starts_with("source.")), "{err:?}");
     }
 }

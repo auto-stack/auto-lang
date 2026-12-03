@@ -1,10 +1,121 @@
-use auto_ape::{store::pack, Command, PackageStore};
+use auto_ape::{
+    store::{pack, sign_package_dir},
+    Command, KeyPairFile, PackageStore,
+};
 use std::io::Error;
 use std::path::Path;
 
+fn open_store(host: Option<&str>, root: &Path) -> Result<PackageStore, Box<dyn std::error::Error>> {
+    Ok(match host {
+        Some(host_id) => PackageStore::for_host(root, host_id)?,
+        None => PackageStore::new(root),
+    })
+}
+
 fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let args: Vec<_> = std::env::args_os().skip(1).collect();
-    match args.as_slice() {
+    let raw_args: Vec<_> = std::env::args_os().skip(1).collect();
+    let (host, args): (Option<String>, &[_]) = match raw_args.as_slice() {
+        [flag, host_id, rest @ ..] if flag == "--host" => {
+            (Some(host_id.to_str().ok_or(usage())?.to_string()), rest)
+        }
+        other => (None, other),
+    };
+    match args {
+        [action, key_path] if action == "keygen" => {
+            let pair = KeyPairFile::generate("k1")?;
+            pair.save(Path::new(key_path))?;
+            println!("{}", pair.public_key_hex);
+        }
+        [action, key_path, key_id] if action == "keygen" => {
+            let pair = KeyPairFile::generate(key_id.to_str().ok_or(usage())?)?;
+            pair.save(Path::new(key_path))?;
+            println!("{}", pair.public_key_hex);
+        }
+        [action, key_path, publisher, pkg_dir] if action == "sign" => {
+            let pair = KeyPairFile::load(Path::new(key_path))?;
+            sign_package_dir(
+                &pair,
+                publisher.to_str().ok_or(usage())?,
+                Path::new(pkg_dir),
+            )?;
+        }
+        [action, root, publisher, key_id, pubkey_hex] if action == "trust-add" => {
+            let store = open_store(host.as_deref(), Path::new(root))?;
+            let pub_id = publisher.to_str().ok_or(usage())?;
+            let kid = key_id.to_str().ok_or(usage())?;
+            let pk = pubkey_hex.to_str().ok_or(usage())?;
+            let (trust, _) = store.update_trust(|cfg| cfg.add_publisher_key(pub_id, kid, pk))?;
+            println!("{}", trust.policy_version);
+        }
+        [action, root] if action == "trust-status" => {
+            let store = open_store(host.as_deref(), Path::new(root))?;
+            println!("{}", serde_json::to_string_pretty(&store.trust_config()?)?);
+        }
+        [action, root, flag] if action == "require-signed" => {
+            let store = open_store(host.as_deref(), Path::new(root))?;
+            let val: bool = flag.to_str().ok_or(usage())?.parse()?;
+            let (trust, _) = store.update_trust(|cfg| {
+                cfg.require_signed = val;
+                Ok(())
+            })?;
+            println!("{}", trust.policy_version);
+        }
+        [action, root, publisher] if action == "revoke-publisher" => {
+            let store = open_store(host.as_deref(), Path::new(root))?;
+            let pub_id = publisher.to_str().ok_or(usage())?;
+            let (_, catalog) = store.update_trust(|cfg| {
+                cfg.revoke_publisher(pub_id);
+                Ok(())
+            })?;
+            println!("{}", catalog.revision());
+        }
+        [action, root, publisher, key_id] if action == "revoke-key" => {
+            let store = open_store(host.as_deref(), Path::new(root))?;
+            let pub_id = publisher.to_str().ok_or(usage())?;
+            let kid = key_id.to_str().ok_or(usage())?;
+            let (_, catalog) = store.update_trust(|cfg| {
+                cfg.revoke_key(pub_id, kid);
+                Ok(())
+            })?;
+            println!("{}", catalog.revision());
+        }
+        [action, root, id, version] if action == "revoke-version" => {
+            let store = open_store(host.as_deref(), Path::new(root))?;
+            let pkg_id = id.to_str().ok_or(usage())?;
+            let ver = version.to_str().ok_or(usage())?;
+            let (_, catalog) = store.update_trust(|cfg| {
+                cfg.revoke_package(pkg_id, ver);
+                Ok(())
+            })?;
+            println!("{}", catalog.revision());
+        }
+        [action, root, base_url] if action == "remote-set" => {
+            let store = open_store(host.as_deref(), Path::new(root))?;
+            let cfg = store.set_remote_source(base_url.to_str().ok_or(usage())?)?;
+            println!("{}", cfg.source_url);
+        }
+        [action, root] if action == "remote-list" => {
+            let store = open_store(host.as_deref(), Path::new(root))?;
+            println!("{}", serde_json::to_string_pretty(&store.remote_list()?)?);
+        }
+        [action, root, id, version] if action == "remote-install" => {
+            let store = open_store(host.as_deref(), Path::new(root))?;
+            let (cat, _) = store.remote_install_with(
+                id.to_str().ok_or(usage())?,
+                version.to_str().ok_or(usage())?,
+                |_, _| Ok(()),
+            )?;
+            println!("{}", cat.revision());
+        }
+        [action, root, id, version] if action == "remote-update" => {
+            let store = open_store(host.as_deref(), Path::new(root))?;
+            let (cat, _) = store.remote_update_with(
+                id.to_str().ok_or(usage())?,
+                version.to_str().ok_or(usage())?,
+                |_, _| Ok(()),
+            )?;
+            println!("{}", cat.revision());
+        }
         [action, declaration, payload, output] if action == "pack" => {
             pack(
                 Path::new(declaration),
@@ -23,17 +134,20 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             std::fs::write(output, abc)?;
         }
         [action, root] if action == "status" => {
-            let store = PackageStore::new(root);
+            let store = open_store(host.as_deref(), Path::new(root))?;
             println!("{}", serde_json::to_string_pretty(&store.catalog()?)?);
         }
         [action, root, input] => {
-            let store = PackageStore::new(root);
+            let store = open_store(host.as_deref(), Path::new(root))?;
             let revision = store.catalog()?.revision();
             let command = match action.to_str() {
                 Some("install") => Command::Install(Path::new(input)),
                 Some("update") => Command::Update(Path::new(input)),
+                Some("approve-update") => Command::ApproveUpdate(input.to_str().ok_or(usage())?),
                 Some("rollback") => Command::Rollback(input.to_str().ok_or(usage())?),
                 Some("uninstall") => Command::Uninstall(input.to_str().ok_or(usage())?),
+                Some("authorize") => Command::Authorize(input.to_str().ok_or(usage())?),
+                Some("revoke") => Command::Revoke(input.to_str().ok_or(usage())?),
                 _ => return Err(usage().into()),
             };
             println!("{}", store.apply(revision, command)?.revision());
@@ -44,7 +158,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn usage() -> Error {
-    Error::other("usage: auto-ape pack DECLARATION PAYLOAD OUTPUT | compile SOURCE OUTPUT (AV build) | status ROOT | install/update ROOT PACKAGE | rollback/uninstall ROOT ID")
+    Error::other("usage: auto-ape [--host HOST] pack DECLARATION PAYLOAD OUTPUT | compile SOURCE OUTPUT (AV build) | status ROOT | install/update ROOT PACKAGE | rollback/uninstall/authorize/revoke ROOT ID")
 }
 
 fn main() -> std::process::ExitCode {

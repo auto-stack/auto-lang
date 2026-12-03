@@ -590,7 +590,19 @@ impl<'a, 'r> Verifier<'a, 'r> {
                 // PLAN-862: the Unit RESULT type is entry-unit-only.
                 // PLAN-964: a unit-RESULT closure (block lambda whose body
                 // is an effect statement) is the closures profile's Unit.
-                MirType::Unit if !self.is_entry_unit && !self.is_closures => {
+                // PLAN-984 B-EDIT: dynamic widget runtime modules that declare
+                // `auto.console.*` host imports (`print(...)`) also intern
+                // `MirType::Unit` for the console host signature.
+                MirType::Unit
+                    if !self.is_entry_unit
+                        && !self.is_closures
+                        && !(self.dynamic_values()
+                            && self
+                                .module
+                                .host_imports
+                                .iter()
+                                .any(|h| h.symbol.starts_with("auto.console."))) =>
+                {
                     return Err(MirVerifyError::uns(
                         "mir.profile-type",
                         format!(
@@ -3176,6 +3188,7 @@ impl<'a, 'r> Verifier<'a, 'r> {
                                 || h.symbol == crate::widget_identity::SYMBOL
                                 || h.symbol == crate::math_value::SYMBOL
                                 || crate::widget_host::is_widget_host_symbol(&h.symbol)
+                                || h.symbol.starts_with("auto.console.")
                         });
                 // PLAN-1150：console 打印 ∪ Shell 宿主内建（与 host.rs 的
                 // 结构准入同一口径）。

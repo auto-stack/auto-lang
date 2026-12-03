@@ -192,3 +192,26 @@ merge 级门。
 - 普通 AV 单文件和工程源码的 `str/Str.parse_u64()` 借用文本，通过同一纯 Auto
   解析函数返回 Option。工程的解析器来源纳入编译身份和诊断坐标。显示接面见
   [AV 语言齐平](../auto-av/language-parity.md)。[PLAN-1122](../../plans/archive/1122-av-stdlib-wide-unsigned-conversion.md)。
+
+## PLAN-1186 · 公共流式摘要与校验（`std.digest` / `std.filedigest`）
+
+- 新增纯 Auto `std.digest`（`stdlib/ace/asm/digest.at`）：FIPS 180-4 SHA-256（一次性/增量，32 原始字节 + 64 位小写 hex）与 IEEE CRC-32（`0xEDB88320`，`0xCBF43926` for `"123456789"`）。与 `std.hash.codepoint_hash` / `std.bytes.byte_hash` 区分，未迁移的 MD5 / SHA-1 / SHA-512 / HMAC / BLAKE3 公共面保持原责任不变。
+- 新增 `std.filedigest`（`stdlib/ace/sys/filedigest.at`）：4 KiB 有界流式文件摘要与 `file_sha256` 兼容包装；`max_bytes > 1_048_576` 显式走 `transfer_begin`/`transfer_end`。完整合同见 [ace-digests-and-checksums](../stdlib/design/ace-digests-and-checksums.md)。
+
+## PLAN-1202 · 纯 Auto Duration、UTC 日期时间与 RFC 3339（`std.datetime` / `std.time`）
+
+- 新增纯 Auto `std.datetime`（`stdlib/ace/asm/datetime.at`）：纯 `i32` 公历历法（`1..=9999` 年，Howard Hinnant 算法）、归一化 `Duration`（`[days, ms_of_day]`）、UTC `DateTime` 运算与 RFC 3339 格式化/解析（`Z`/`+HH:MM`/`-HH:MM` 换算至 UTC），Windows AV/AC PE/A2R/A2PY 四端实跑通过。
+- `std.time`（`stdlib/ace/sys/time.at`）新增 `now_rfc3339_utc() Str`，复用 `pf_now_ms()` 平台时钟端口。完整合同见 [ace-datetime-and-duration](../stdlib/design/ace-datetime-and-duration.md)。
+
+## PLAN-1203 · 钉版 Unicode 16.0.0 文本核心（`std.unicode`）
+
+- 新增纯 Auto `std.unicode`（`stdlib/ace/asm/unicode.at`，由 `scripts/gen_unicode_tables.py` 钉版 `16.0.0` 生成）：提供全 Unicode 分类、1:1 与多标量大小写折叠及 UAX #15 NFD/NFC 归一化（含算法 Hangul 音节与 Latin 组合表），Windows AV/AC PE/A2R/A2PY 四端实跑通过。`std.char` 既有 ASCII 兼容面保持不变。完整合同见 [ace-unicode-text](../stdlib/design/ace-unicode-text.md)。
+
+## PLAN-1205 · 纯 Auto 有界正则引擎（`std.regex`）
+
+- 新增纯 Auto `std.regex`（`stdlib/ace/asm/regex.at`）：Thompson NFA 字节码编译器与线性时间同步状态机（免疫 ReDoS），消费 `std.unicode` 字符类（`\d`/`\w`/`\s`/`(?i)`），提供 `regex_validate` / `regex_is_match` / `regex_find` / `regex_find_all` / `regex_replace_first` / `regex_replace_all`，Windows AV/AC PE/A2R/A2PY 四端实跑通过。完整合同见 [ace-bounded-regex](../stdlib/design/ace-bounded-regex.md)。
+
+## PLAN-1194 · 包级 A2R `Map<str, V>` 合成与记录 `.clone()`（`1194/COMMON` + `1194/CODER-DATA`，2026-12-03）
+
+- **包级 `Map<str, V>` 合成（`experimental/ace/crates/core/src/source/map_synth.rs`）**：在 `Faces::Auto` 包级编译链中将 `Map<str|Str, V>` 注解与 `Map.new()`/`Map<str, V>.new()` 合成纯 Auto 记录 `__std_Map_<V>`（`keys List<Str>` + `vals List<V>` + `new`/`set`/`insert`/`get`->`?V`/`get_or`/`contains`/`remove`/`clear`/`len`/`size`/`keys`）；非字符串键具名拒绝 `source.map-key-type`。
+- **支持的值域与跨模块持有**：覆盖 `str`/`Str`（`1194/COMMON`）及 `Record`、`List<str>`、`u32`、`bool`、`?Map<str, str>` 返回（`1194/CODER-DATA`）；`resolve.rs`（`bind_instance_method`）、`verify.rs`（`check_collection_mut_calls`）与 `a2x-rust/src/lower_coll.rs`（`place_mut_chain`）放行记录字段上的 `__std_Map_*` 可变接收者（`s.vars.insert(...)` / `self.defs.set(...)`），`resolve.rs` 同时为 `SourceProfile::Auto` 无自定义 `clone` 方法的 record 开放内置 `.clone()`（`RExprKind::RecordClone`）。由 `p1194_package_stdlib_a2r`（V-02/V-04）与 `plan1194_stdlib_data_cli` 验证。

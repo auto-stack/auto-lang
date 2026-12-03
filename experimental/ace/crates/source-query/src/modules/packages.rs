@@ -61,6 +61,130 @@ pub fn compile_package_product_auto_prepared(
     budget: FrontBudget,
     prepare: impl FnOnce(&mut BoundPackages) -> Result<(), Vec<Diagnostic>>,
 ) -> Result<PackageProduct, Vec<PackageDiagnostic>> {
+    compile_package_product_auto_prepared_with_context(inputs, entry, caps, budget, None, prepare)
+}
+
+/// PLAN-1194 (T-02): Assemble the on-demand `std` closure for ordinary Auto
+/// packages (`Faces::Auto`), returning `(stdlib_inputs, needs_in_capability)`.
+///
+/// - Projects using only `std.math`/`std.text` (or no `std.*`) keep the
+///   legacy `stdlib_inputs()` byte-identically.
+/// - Projects importing assembled/data/sys/http `std.*` modules receive the
+///   exact frozen closure they depend on; `stdlib_http_files()` (which carry
+///   `platform.net.*`) are assembled ONLY when an HTTP module is named.
+pub fn assemble_auto_package_stdlib_inputs(
+    app_modules: &[(String, String)],
+) -> (Vec<PackageModuleInput>, bool) {
+    let mentions = |needle: &str| app_modules.iter().any(|(_, src)| src.contains(needle));
+    let uses_wire = mentions("std.httpwire");
+    let uses_file = mentions("std.httpfile");
+    let uses_httpclient = mentions("std.httpclient");
+    let uses_http = mentions("std.http.");
+    let uses_httpserver = mentions("std.httpserver");
+    let uses_any_http = uses_wire || uses_file || uses_httpclient || uses_http || uses_httpserver;
+
+    let uses_any_sys = uses_any_http
+        || [
+            "std.syscommon",
+            "std.sysplat_win",
+            "std.sysplat_lnx",
+            "std.path",
+            "std.file",
+            "std.env",
+            "std.process",
+            "std.io",
+            "std.time",
+            "std.rand",
+            "std.storage",
+            "std.zip",
+            "std.fs",
+            "std.filedigest",
+            "std.buffer",
+            "std.bytestream",
+        ]
+        .iter()
+        .any(|m| mentions(m));
+
+    let uses_json = mentions("std.json");
+    let uses_csv = mentions("std.csv");
+    let uses_any_asm = uses_any_sys
+        || uses_json
+        || uses_csv
+        || [
+            "std.list",
+            "std.char",
+            "std.conv",
+            "std.hash",
+            "std.bytes",
+            "std.map",
+            "std.url",
+            "std.digest",
+            "std.unicode",
+            "std.regex",
+        ]
+        .iter()
+        .any(|m| mentions(m));
+
+    if !uses_any_asm {
+        return (stdlib_inputs(), false);
+    }
+
+    let mut out = Vec::new();
+    let push = |out: &mut Vec<PackageModuleInput>, name: &str, content: String| {
+        let base = name.trim_end_matches(".at").to_string();
+        out.push(PackageModuleInput {
+            package: ace_core::source::packages::STDLIB_PACKAGE.to_string(),
+            version: ace_core::source::packages::STDLIB_VERSION.to_string(),
+            id: base,
+            source: content,
+            provider: None,
+        });
+    };
+
+    for (name, content) in ace_core::source::packages::stdlib_assembled_files() {
+        push(&mut out, &name, content);
+    }
+    if uses_json {
+        out.push(ace_core::source::packages::auto_json_input());
+    }
+    if uses_csv {
+        out.push(ace_core::source::packages::auto_csv_input());
+    }
+    if uses_any_sys {
+        for (name, content) in ace_core::source::packages::stdlib_sys_files() {
+            push(&mut out, &name, content);
+        }
+    }
+    if uses_any_http {
+        for (name, content) in ace_core::source::packages::stdlib_http_files() {
+            let needed = match name.as_str() {
+                "httpwire.at" => {
+                    uses_wire || uses_file || uses_http || uses_httpclient || uses_httpserver
+                }
+                "httpfile.at" => uses_file || uses_http,
+                "httpclient.at" => uses_httpclient || uses_http,
+                "http.at" => uses_http,
+                "httpserver.at" => uses_httpserver,
+                _ => true,
+            };
+            if needed {
+                push(&mut out, &name, content);
+            }
+        }
+    }
+    (out, true)
+}
+
+/// Run the consumer's preparation on the bound, concrete package graph with an
+/// optional explicit `PackageAssemblyContext`.
+pub fn compile_package_product_auto_prepared_with_context(
+    inputs: &[PackageModuleInput],
+    entry: &str,
+    caps: &[String],
+    budget: FrontBudget,
+    context: Option<&PackageAssemblyContext>,
+    prepare: impl FnOnce(&mut BoundPackages) -> Result<(), Vec<Diagnostic>>,
+) -> Result<PackageProduct, Vec<PackageDiagnostic>> {
     let mut caps = caps.to_vec();
     let packages = ace_core::source::packages::PACKAGES_CAPABILITY;
     if !caps.iter().any(|cap| cap == packages) {
@@ -70,8 +194,7 @@ pub fn compile_package_product_auto_prepared(
     // resolves against the frozen legacy modules unless the program brings
     // its own module of that name.
     let sources: Vec<&str> = inputs.iter().map(|unit| unit.source.as_str()).collect();
-    let (legacy_text, legacy_result) =
-        ace_core::source::adapter::legacy_auto_imports(&sources);
+    let (legacy_text, legacy_result) = ace_core::source::adapter::legacy_auto_imports(&sources);
     let mut inputs_owned: Vec<PackageModuleInput> = inputs.to_vec();
     let has = |package: &str, id: &str| {
         inputs
@@ -103,8 +226,13 @@ pub fn compile_package_product_auto_prepared(
         }
     }
     let inputs = &inputs_owned[..];
-    let mut bound = ace_core::source::packages::bind_packages_auto(inputs, entry, &caps, budget)
-        .map_err(|e| vec![e])?;
+    let mut bound = match context {
+        Some(ctx) => ace_core::source::packages::bind_packages_auto_with_context(
+            inputs, entry, &caps, budget, ctx,
+        ),
+        None => ace_core::source::packages::bind_packages_auto(inputs, entry, &caps, budget),
+    }
+    .map_err(|e| vec![e])?;
     let profile = SourceProfile::Auto;
     ace_core::source::adapter::graft_package_u64_parse(&mut bound)
         .map_err(|d| vec![bound.locate(d)])?;
@@ -112,6 +240,45 @@ pub fn compile_package_product_auto_prepared(
         .map_err(|d| vec![bound.locate(d)])?;
     ace_core::source::adapter::complete_auto_signatures(&mut bound.program)
         .map_err(|ds| locate_all(&bound, ds))?;
+    // Synthesize `Map<str, V>` before `instantiate_auto_program_scoped` so
+    // `discover_auto_instance_calls` (which runs `resolve`) never sees raw
+    // `Map<K, V>` when a package also imports generic stdlib items (e.g. `std.json`).
+    let map_start = bound.source_len() + 1;
+    let (map_names, map_source) =
+        ace_core::source::map_synth::synthesize_package_maps(&mut bound.program, map_start)
+            .map_err(|ds| locate_all(&bound, ds))?;
+    if !map_names.is_empty() {
+        for mname in &map_names {
+            bound.type_origins.insert(
+                mname.clone(),
+                ("__ace".into(), "stdlib_map".into(), mname.clone()),
+            );
+            for meth in [
+                "new", "set", "insert", "get", "get_or", "contains", "has", "remove", "clear",
+                "len", "size", "keys",
+            ] {
+                bound.origins.insert(
+                    format!("{mname}.{meth}"),
+                    (
+                        "__ace".into(),
+                        "stdlib_map".into(),
+                        format!("{mname}.{meth}"),
+                    ),
+                );
+            }
+        }
+        bound.input_hash = ace_core::runtime_contract::sha256_hex(
+            format!("package/stdlib-map/1\n{}\n{map_source}", bound.input_hash).as_bytes(),
+        );
+        bound
+            .segments
+            .push(ace_core::source::packages::PackageSegment {
+                package: "__ace".into(),
+                module: "stdlib_map".into(),
+                source: map_source,
+                start: map_start,
+            });
+    }
     if bound.program.has_instance_templates() {
         let origins = &bound.origins;
         let version_by_module: std::collections::BTreeMap<_, _> = inputs
@@ -664,12 +831,14 @@ pub fn assemble_stdlib_sys_inputs(
     let uses_wire = mentions("std.httpwire");
     let uses_file = mentions("std.httpfile");
     let uses_httpclient = mentions("std.httpclient");
+    let uses_httpserver = mentions("std.httpserver");
     let uses_http = mentions("std.http.");
     for (name, content) in ace_core::source::packages::stdlib_http_files() {
         let needed = match name.as_str() {
             "httpwire.at" => uses_wire || uses_file || uses_http || uses_httpclient,
             "httpfile.at" => uses_file || uses_http,
             "httpclient.at" => uses_httpclient || uses_http,
+            "httpserver.at" => uses_httpserver,
             "http.at" => uses_http,
             _ => true,
         };

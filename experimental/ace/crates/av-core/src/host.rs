@@ -150,6 +150,7 @@ pub fn validate(module: &MirModule) -> Result<(), AdmissionError> {
                 || h.symbol == crate::widget_identity::SYMBOL
                 || h.symbol == crate::math_value::SYMBOL
                 || crate::widget_host::is_widget_host_symbol(&h.symbol)
+                || h.symbol.starts_with("auto.console.")
         })
         && !module.host_imports.is_empty();
     // PLAN-1150：Shell 宿主内建与 console 打印同模块并用——宿主回调与

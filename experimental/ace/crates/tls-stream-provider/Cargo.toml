@@ -1,0 +1,13 @@
+[package]
+name = "ace-tls-stream-provider"
+version = "0.1.0"
+edition = "2021"
+description = "PLAN-1195 T-02: C-ABI streaming TLS provider reusing PLAN-1123 rustls+ring closure"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-native-certs = "0.8.4"

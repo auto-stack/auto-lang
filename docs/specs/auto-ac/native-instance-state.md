@@ -166,6 +166,13 @@ Win64 整数槽同形，state + 7 字）。`Tick` 由宿主泵派发（`.Tick` +
 回执每个 `host_services[i]` 必须可提供、签名相等、能力在宿主授予集内（`ac.host.service-missing`／
 `ac.host.signature`／`ac.host.unauthorized`），失败即不调任何 handler。未绑定调用 `-1101`。
 
+**2026-12-03（PLAN-1190）**：目录扩到 `ac.host.table/6`（count 48），**只追加**既有前缀：
+表 5 之后新增 `auto.widget.process.exit.v1 (i32)->unit`（`Shape::IntUnit`，效应调用）与
+`auto.widget.env.get.v1 (str)->str`。`bind` 的 `abi`/`count` 取值改由回执 `host.table_abi`
+与目录共同决定（`Profile::table_contract`：表 6 = count 48），宿主侧
+`HostRuntime::new_for_table_abi` 以同一 ABI 构造表；资源类构造（asset/graphics）仍按
+`bind_before_init`（以目录里是否含 asset/graphics 服务判定，不再看 ABI 名称）。
+
 ### 9.3 挂起与重放
 
 **不做帧挂起。** 每次服务调用取本次尝试内递增的 `seq`（入口调用开头清零）并经表发出；表答 `1`

@@ -14513,9 +14513,18 @@ impl<'a, 's> FnResolver<'a, 's> {
             ("Some", Some(mut pl), expect) => {
                 if let Some(VT::Variant(vi)) = expect {
                     if self.coll.variants[vi].name == "Option" {
-                        if let Some(Some(pvt)) = self.coll.variants[vi].arms.get(0).map(|a| &a.1) {
-                            retag_literal(&mut pl, *pvt);
+                        if let Some(Some(pvt)) = self.coll.variants[vi].arms.get(0).map(|a| a.1) {
+                            retag_literal(&mut pl, pvt);
+                            self.promote_auto_owned_storage(&mut pl, pvt);
                         }
+                    }
+                } else if self.profile.is_auto_language() && pl.vt == VT::Str {
+                    // PLAN-1188（T-05/T-07）：无期望类型时的 `Some(s)` 载荷归 owned `Str`
+                    //（与下方 `Err("lit")` 同律），避免产出无生命周期的 `Option<&str>`。
+                    if matches!(pl.kind, RExprKind::StrLit(_)) {
+                        pl.vt = VT::StrOwned;
+                    } else {
+                        pl = Self::own_dynamic_text(pl);
                     }
                 }
                 let t = pl.vt;
@@ -14575,9 +14584,10 @@ impl<'a, 's> FnResolver<'a, 's> {
             {
                 let disc = if cname == "Ok" { 0 } else { 1 };
                 if let Some(Some(pvt)) =
-                    self.coll.variants[vi].arms.get(disc as usize).map(|a| &a.1)
+                    self.coll.variants[vi].arms.get(disc as usize).map(|a| a.1)
                 {
-                    retag_literal(&mut pl, *pvt);
+                    retag_literal(&mut pl, pvt);
+                    self.promote_auto_owned_storage(&mut pl, pvt);
                 }
                 if matches!(pl.vt, VT::List(_)) {
                     self.bind_err(
@@ -15242,14 +15252,14 @@ impl<'a, 's> FnResolver<'a, 's> {
         let read_index = || expr(VT::I32, RExprKind::ReadLocal(index));
         let owned = self.vt_is_coll_owned(elem);
         let element = if owned {
-            expr(
+            Self::clone_text_element(expr(
                 elem,
                 RExprKind::ElemView {
                     list: Box::new(list.clone()),
                     index: Box::new(read_index()),
                     path: Vec::new(),
                 },
-            )
+            ))
         } else if elem == VT::Dyn {
             // 未定型列表（VM 轨 `var px = []`）的元素按运行时文本收窄——
             // 非文本 Dyn 值在 DynCast 处 fail-closed（不静默转数字串）。
@@ -20997,6 +21007,8 @@ impl<'a, 's> FnResolver<'a, 's> {
             {
                 a.value.vt = VT::StrOwned;
             }
+            retag_literal(&mut a.value, want);
+            self.promote_auto_owned_storage(&mut a.value, want);
             if a.value.vt != want {
                 // nominal records name both sides (identical shapes still
                 // mismatch — PLAN-771 §5.1)
@@ -21149,6 +21161,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                                             {
                                                 pl.vt = VT::StrOwned;
                                             }
+                                            self.promote_auto_owned_storage(pl, want_pl_vt);
                                             if pl.vt == want_pl_vt {
                                                 *variant = want_vi;
                                                 v.vt = want;
@@ -21363,6 +21376,11 @@ impl<'a, 's> FnResolver<'a, 's> {
             if name.name == "clone"
                 && rargs.is_empty()
                 && (self.profile == SourceProfile::TextRecord
+                    || (self.profile == SourceProfile::Auto
+                        && !self.records[ri]
+                            .methods
+                            .iter()
+                            .any(|m| !m.is_static && m.name == "clone"))
                     || ((self.coll.age_package || self.coll.elem_view_admission)
                         && self.vt_is_coll_owned(VT::Rec(ri))))
             {
@@ -21713,8 +21731,15 @@ impl<'a, 's> FnResolver<'a, 's> {
     ) -> ResolvedExpr {
         let recv = recv.map(|mut recv| {
             if m.is_mut {
+                let is_map_field = matches!(recv.kind, RExprKind::FieldGet { .. })
+                    && matches!(
+                        recv.vt,
+                        VT::Rec(r) if self.records.get(r).is_some_and(|rec| rec.name.starts_with("__std_Map_"))
+                    );
                 if let RExprKind::ReadLocal(local) = recv.kind {
                     recv.kind = RExprKind::BorrowMut { local };
+                } else if is_map_field {
+                    // PLAN-1194: Map stored in a record field (e.g. `s.vars.insert(...)` / `self.defs.set(...)`)
                 } else {
                     self.bind_err(
                         "source.mut-receiver-place",
@@ -23697,6 +23722,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                                 {
                                     let mut value = rargs.remove(0).value;
                                     retag_literal(&mut value, single_vt);
+                                    self.promote_auto_owned_storage(&mut value, single_vt);
                                     Some(Box::new(value))
                                 }
                                 (Some(VT::Tuple(ti)), n) if n >= 1 => {
@@ -23709,8 +23735,9 @@ impl<'a, 's> FnResolver<'a, 's> {
                                     if n == elem_vts.len() {
                                         let mut elems = Vec::with_capacity(n);
                                         for (i, mut ra) in rargs.drain(..).enumerate() {
-                                            if let Some(evt) = elem_vts.get(i) {
-                                                retag_literal(&mut ra.value, *evt);
+                                            if let Some(evt) = elem_vts.get(i).copied() {
+                                                retag_literal(&mut ra.value, evt);
+                                                self.promote_auto_owned_storage(&mut ra.value, evt);
                                             }
                                             elems.push(ra.value);
                                         }
@@ -23747,6 +23774,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                                                 .map(|(_, vt)| *vt);
                                             if let Some(evt) = evt {
                                                 retag_literal(&mut ra.value, evt);
+                                                self.promote_auto_owned_storage(&mut ra.value, evt);
                                             }
                                             pairs.push((fname, ra.value));
                                         }
@@ -23768,6 +23796,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                                             for (i, ra) in rargs.iter_mut().enumerate() {
                                                 if let Some(evt) = elems_vt.get(i).copied() {
                                                     retag_literal(&mut ra.value, evt);
+                                                    self.promote_auto_owned_storage(&mut ra.value, evt);
                                                 }
                                             }
                                             Some(Box::new(ResolvedExpr {
@@ -24967,6 +24996,30 @@ impl<'a, 's> FnResolver<'a, 's> {
                     self.resolve_text_contains(view, args, span)
                 } else {
                     self.resolve_std_text_method(name, view, args, span)
+                };
+            }
+            // PLAN-1206（A22 `029-photo-gallery`: `p.title.lower().contains(ql)`）：
+            // 动态行字段读出的 `VT::Dyn` 文本同样支持大小写转换（按 DYN_TAKE 物化为
+            // `VT::Str` 后走既有 `__ace_text_lower` / `__ace_text_upper`）。
+            if recv.vt == VT::Dyn
+                && to_word.is_none()
+                && args.is_empty()
+                && matches!(name.name.as_str(), "to_upper" | "to_lower" | "lower" | "upper")
+            {
+                let symbol = if matches!(name.name.as_str(), "to_upper" | "upper") {
+                    "__ace_text_upper"
+                } else {
+                    "__ace_text_lower"
+                };
+                let view = Self::coerce_dynamic(recv, VT::Str);
+                self.used_intrinsics.insert(symbol);
+                return ResolvedExpr {
+                    span,
+                    vt: VT::StrOwned,
+                    kind: RExprKind::CallIntrinsic {
+                        symbol,
+                        args: vec![view],
+                    },
                 };
             }
             // PLAN-984 (B-SHELL): `shell_query` hands back an erased list, so
@@ -27965,6 +28018,97 @@ impl<'a, 's> FnResolver<'a, 's> {
                 to: Some(VT::Str),
                 args: Vec::new(),
             };
+        }
+        // PLAN-1188（T-05）：实参位 `None`/`Some`/`Ok`/`Err` 构造在求值时尚无
+        // 形参期望类型（如 `st.record("b", None)`），按目标 `Option`/`Result`
+        // 形参重标变体（载荷类型不符时不重标，保留原类型失配诊断）。
+        if let VT::Variant(want_vi) = want {
+            let want_name = self.coll.variants[want_vi].name.clone();
+            if matches!(want_name.as_str(), "Option" | "Result") {
+                if let RExprKind::VariantCtor {
+                    variant,
+                    disc,
+                    payload,
+                } = &mut value.kind
+                {
+                    if *variant != want_vi && self.coll.variants[*variant].name == want_name {
+                        let expected_arm_vt = self.coll.variants[want_vi]
+                            .arms
+                            .get(*disc as usize)
+                            .and_then(|(_, vt)| *vt);
+                        let compatible = match (payload.as_deref_mut(), expected_arm_vt) {
+                            (None, None) => true,
+                            (Some(pl), Some(evt)) => {
+                                retag_literal(pl, evt);
+                                if self.profile.is_auto_language() {
+                                    retag_integer_literal(pl, evt);
+                                }
+                                pl.vt == evt
+                            }
+                            _ => false,
+                        };
+                        if compatible {
+                            *variant = want_vi;
+                            value.vt = want;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// PLAN-1188（T-07）：在普通 Auto 语言的拥有存储位（记录字段、具名/元组变体载荷、
+    /// `Option`/`Result` 载荷）将整数标量字面量按期望位重标、将借用 `str`（字面量或动态值）
+    /// 提升为拥有 `Str`，并将无期望位构造的 `Option`/`Result` 重标为目标变体。
+    fn promote_auto_owned_storage(&mut self, value: &mut ResolvedExpr, want: VT) {
+        if !self.profile.is_auto_language() {
+            return;
+        }
+        retag_integer_literal(value, want);
+        if want == VT::StrOwned && value.vt == VT::Str {
+            if matches!(value.kind, RExprKind::StrLit(_)) {
+                value.vt = VT::StrOwned;
+            } else {
+                let taken = std::mem::replace(value, instances::pending_expression(value.span));
+                *value = Self::own_dynamic_text(taken);
+            }
+            return;
+        }
+        if let VT::Variant(want_vi) = want {
+            let want_name = self.coll.variants[want_vi].name.clone();
+            if matches!(want_name.as_str(), "Option" | "Result") {
+                let target_arms = self.coll.variants[want_vi].arms.clone();
+                let mut rebind_to_target = false;
+                if let RExprKind::VariantCtor {
+                    variant,
+                    disc,
+                    payload,
+                } = &mut value.kind
+                {
+                    if self.coll.variants[*variant].name == want_name {
+                        let expected_arm_vt =
+                            target_arms.get(*disc as usize).and_then(|(_, vt)| *vt);
+                        match (payload.as_deref_mut(), expected_arm_vt) {
+                            (None, None) => {
+                                *variant = want_vi;
+                                rebind_to_target = true;
+                            }
+                            (Some(pl), Some(want_pl_vt)) => {
+                                retag_literal(pl, want_pl_vt);
+                                self.promote_auto_owned_storage(pl, want_pl_vt);
+                                if pl.vt == want_pl_vt {
+                                    *variant = want_vi;
+                                    rebind_to_target = true;
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                if rebind_to_target {
+                    value.vt = want;
+                }
+            }
         }
     }
 
