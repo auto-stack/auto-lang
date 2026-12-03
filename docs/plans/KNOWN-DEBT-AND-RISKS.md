@@ -6,14 +6,15 @@
 - **owner（2026-12-03 用户裁定排程）**：纯 Auto 新类型化基础库已由 [PLAN-1184](archive/1184-m2-url-and-http-client.md)（`74544ddc4e`，`std.url`/`std.httpclient` 明文客户端，明确不含 HTTPS/TLS、`http.listen` 服务端与 SSE）、[PLAN-1185](archive/1185-m2-filesystem-path-and-temp.md)（`214e63f43e`，`std.fs` 类型化 metadata/walk/glob/temp）与 [PLAN-1186](archive/1186-m2-streaming-digests-and-checksums.md)（`848c075155`，`std.digest`/`std.filedigest`）落入 `assembled std` 车道；AutoLang 用最新主线核对 1184/1185/1186 实际覆盖后，按差额最多先开两个共用前置（① `Map<K,V>` 与两工程所需 JSON 操作，优先接现有值语义；② 仍缺的受控宿主操作；Auto Coder HTTP 服务端与完整 SSE 单独核定）。
 - **关闭条件**：上述依赖在 ACE A2R 标准库/宿主落地并配合 984 工程接入后，先复验 `auto-code-rs`（18 可达文件）再收 `auto-coder`，两原工程在隔离目录下经公开 `auto rust main.at` / `auto build` 零旧派发生成可冷构建并运行的 Rust 工程（回填 PLAN-1188 AC-04/AC-05）。
 
-## D-1188-02 — 两原工程源码自身存在不可达参考文件、跨模块非 `pub` 调用及旧方言语法冲突（OPEN，2026-12-03 PLAN-1188 T-01/T-06/T-07 实证登记）
+## D-1188-02 — 两原工程源码接入对齐与剩余 AutoLang 语法/类型缺口（OPEN · 源集已冻结，2026-12-03 更新）
 
-- **现象**：
-  1. 不可达参考文件位于工程根目录树内：`api/anthropic.at`（文件头自注 `reference implementation only; NOT transpiled to Rust`）、`api/openai.at`，及 `auto-coder/coder` 下 18 个 `test_*.at` 与 `main_merged.at`；全树递归发现先在 `app::api.anthropic` 失败。
-  2. 跨模块无限定调用非 `pub` 函数（`auto-code-rs` 2 处：`main.at -> settings.at::ensure_template`、`runtime/agent.at -> json_helpers.at::is_retryable`；`auto-coder` 7 处），与 [m2-modules.md](../specs/ace-migration/m2-modules.md) 严格可见性合同冲突。
-  3. 其余旧方言语法：5 处实例方法显式 `(self)` 形参（`settings.at`、`runtime/agent.at`）、`tools/spec_test.at` 位置构造与 `[]Tool` trait-object 列表、`auto-coder/coder/relay/*` 中 231 处 `mod.Type` 限定类型注解、`forge/tools.at:22` `Result(str, ToolError)` 及 `relay/api.at:21` 多行 `return [`。
-- **owner（2026-12-03 用户裁定）**：[PLAN-984](984-ace-m2-os-apps.md) 负责声明两工程正式生产源集、将参考实现与测试文件留在各自入口，并按现有严格可见性与隐式接收者规则修正产品源码（保留原业务）；`mod.Type` 若确认为合法可复用语言缺口归 AutoLang 单独用最小例定责。
-- **关闭条件**：两原工程入口在严格模块可见性下零非法引用且全部语法落在受检 Auto 面内，AC-04/AC-05 实测通过。
+- **已闭合（2026-12-03 PLAN-984 `B-CODERS-I` / `B-CODER-I` 冻结于 `plan-984-dev`，待上游齐后落主）**：
+  - `auto-code-rs`（`plan-984-dev@2ba30ef`，17 生产模块 `CLOSURE_SHA256=01d6768f2a57895b`）与 `auto-coder`（`plan-984-dev@d6a8fc1`，38 生产模块 + `coder/pac.at` `CLOSURE_SHA256=466b5f93e34cb83f`）已将不可达参考/旧合并文件迁入 `*-reference/`、测试迁入 `*-tests/`，移除 5 处显式 `(self)` 形参并按 `m2-modules.md` 补齐严格 `pub` 与显式成员导入，双入口 V-06 失败保旧均通过。
+- **剩余缺口（纯 AutoLang 语法/投影/resolver 侧，供 1194 或独立语言前置定责）**：
+  1. **影响 T-07 + T-06（共用）**：`types.at` 借用 `str` 形参传入拥有 `Str` 枚举载荷未自动提升（最小复现：`pub enum E { Text str }; pub fn f(t str) E { return E.Text(t) }` 报 `expected Str, found str`）。
+  2. **影响 T-06（Auto Coder 35 剩余模块首错面）**：泛型内元组类型 `List<(T1,T2,...)>`/`?(T1,T2)`（`forge/mod.at`、`server.at`、`relay/api.at`，当前双入口首错误报 `locals must be initialized at declaration`）、231 处 `mod.Type` 限定类型注解 + `(uint,float)` 元组返回 + `?List<T>`（`forge/wiki.at` 与 8 个 `relay/*` 模块）、`enum` 内联方法（`forge/specs.at:33`）、多行 `return [`（`relay/api.at:21`）、圆括号泛型 `Result(str, ToolError)`（`forge/tools.at`）与空数组字面量元素类型推导（`forge/project.at`、`relay/handoff.at`）。
+- **owner（2026-12-03）**：产品源集切换与落主归 [PLAN-984](984-ace-m2-os-apps.md)；共用 `types.at` 枚举 `str→Str` 提升与 `List<(T1,T2,...)>`/`mod.Type`/`enum` 方法等语言缺口归 AutoLang（可按 1194 §10 独立最小例定责，与 1194/1195 并行推进）。
+- **关闭条件**：上述语言缺口收口并配合 1194/1195 阶段收据后，两份冻结生产源集通过 PLAN-1188 T-07/T-06（AC-05/AC-04）冷构建与真跑实测。
 
 ## D-1153-01 — 011 `--source`：组件入口差四项组件面能力（OPEN，2026-11-28 PLAN-1153 首轮登记，2026-11-29 用户裁定：011 按包面收据结案）
 
@@ -7263,12 +7264,11 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **现象**：模块 codegen 对未解析的 `T<id>` free 调用生成 `fn a2x_coll_free_T<id><T>(_: &mut T) {}`；038-minesweeper 的 DFS 栈因此通过。隐藏记录不在 `SemanticView` 的公开 record 表中。
 - **关闭**：PLAN-1192（`3342814bfe`）为 `Object`/`Dyn` 接入 `a2x_coll_dyn_free` 与幂等 `Drop for A2xStr`，并在 `module.rs` 移除泛型 no-op 兜底改为 `a2r.module.unresolved-free` 失败关闭；`plan1192_hidden_record_free`（5 轮 `live_str_bytes == 0`，2.97s）、`cargo t ace-a2x`（432/432）与 `038-minesweeper` A2R 真窗（`frames=42`, `errors=0`）均通过。
 
-## D-1074-02 — package 页的整页视图/文本/列表仍由 package 引擎承载（OPEN，2026-12-01 PLAN-1074 r13 复审登记；2026-12-03 PLAN-1192 交归属实证）
+## D-1074-02 — package 页的整页视图/文本/列表仍由 package 引擎承载（CLOSED BY RULING，2026-12-03 PLAN-1068）
 
 - **现象**：`a2r_overlay` 保留 package 引擎的 view/text/list 投影，A2R 模块只接管 state/handlers；文档类页面的子组件和列表数据不在 A2R 内计算。
-- **影响**：W3 的 A2R 证据对这类页面是“A2R 状态 ＋ 宿主视图”，不是纯 A2R 视图；若后续要求 A2R 承担视图/列表值，需要新的状态导出与读回。PLAN-1192 已提交 `038-minesweeper` A2R 真窗实证（`engine=a2r`, `module_sha256=bfd23db3384946356d8b51240a1437270fd8a9c01f682b3ceb3b54be1fed777b`, `frames_rendered=42`, `elements=175`, `states=17`, `dispatch_log=2`, `errors=0`），交 PLAN-1068 核定 required 口径。
+- **实证与裁定关闭（2026-12-03）**：PLAN-1192 已提交 `038-minesweeper` A2R 真窗实证（`engine=a2r`, `module_sha256=bfd23db3384946356d8b51240a1437270fd8a9c01f682b3ceb3b54be1fed777b`, `frames_rendered=42`, `elements=175`, `states=17`, `dispatch_log=2`, `errors=0`）。2026-12-03 用户正式裁定（PLAN-1068 T-04）：**接受 `a2r_overlay` 对称口径（与 AC `D-1097-05` 一致）满足 W3 静态/标量页 required**；仅当 A2R handler 改写列表/记录且视图依赖读回时另立状态读回项。本条按裁定关闭，规范同步落 `docs/specs/ace-migration/m2-autoui.md` §15。
 - **owner**：`auto-ui` A2R 宿主与 A2R List/record 状态面。
-- **关闭条件**：A2R 模块导出 list/record 状态并由宿主读回，package 视图依赖移除；按 80 页台账复验（或由 PLAN-1068 正式裁定 `a2r_overlay` 口径可接受）。
 
 ## D-1074-03 — `012-clock`/`013-todo` 转出 PLAN-1172 线（OPEN，2026-12-01 用户裁定）
 
@@ -7558,19 +7558,25 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **关闭条件**：`find` 经 `system()` 返回与平台 find 相同的条目，或示例改写后该 `contract__`
   断言两仓库被各报告一次、汇总为 `2 成功`。
 
-## D-984-03 — `ash-gui/ash-server` 没有选择脚本引擎的入口，默认切换前无法在 GUI 入口显式验 `av`（OPEN，2026-12-02 PLAN-984 B-SHELL 入口复验）
+## D-984-03 — `ash-gui/ash-server` 脚本引擎选择与安装产物 GUI 复验（PARTIAL-CLOSED / PENDING-986-SMOKE，2026-12-03 PLAN-984 B-CLOSURE-ASHGUI）
 
-- **现象**：`ash-gui/ash-server/src/worker.rs` 两处都以 `auto_shell::Shell::new()` 建壳，没有
+- **原现象**：`ash-gui/ash-server/src/worker.rs` 两处都以 `auto_shell::Shell::new()` 建壳，没有
   环境变量或请求字段能把引擎设为 `av`；引擎只能经 `--script-engine`（CLI）或
-  `Shell::set_script_engine` 选择。因此"同版候选复验 `ash-gui`"只能确认它按构造走默认引擎
-  （AutoVM），无法用显式 `av` 跑一遍脚本入口。
-- **影响**：当前默认保持 AutoVm，GUI 入口行为不变，不阻塞 B-SHELL；但 PLAN-986 在安装产物上
-  验证默认切换时，GUI 入口要么跟随 `ScriptEngine::default()` 一起切、要么需要显式选择口，
-  两者都得先有可观测的引擎标识。
-- **owner**：PLAN-986（默认切换）与 auto-shell GUI owner；`designs/041-ace-script-runtime.md`
-  的 GUI/外部嵌入消费者阶段。
-- **关闭条件**：ash-server 有具名的引擎选择与可观测的引擎标识，并在 986 的安装产物上留出
-  GUI 入口跑改写后示例的收据。
+  `Shell::set_script_engine` 选择。
+- **已落地进展（2026-12-03，`B-CLOSURE-ASHGUI`）**：
+  - `auto-shell main@bcbada0` + `auto-lang master@ff89f833ab`（`AV_TEXT_HELPERS::__av_text_replace`
+    `.move` 修复同步使 `p1157_state_carry_bridge` 恢复 16/16 PASS）：
+    - `ash-server` 新增启动环境变量 `AUTO_SHELL_SCRIPT_ENGINE`（未知值 exit 2 fail-closed）与
+      `/api/run_command` 请求字段 `script_engine`（未知值 HTTP 400 fail-closed 不派发、请求后恢复默认不泄漏），
+      `BootSnapshot` 与全部 `CommandResult` 均暴露可观测 `script_engine` 字段；默认仍保持 `autovm` 至 `PLAN-986`。
+    - `auto-shell` 新增 `Shell::emit_av_console`（将 AV 控制台输出路由到 `StreamingOutputHook`）与
+      `Shell::execute_script_content_checked`（不吞 `RunOutcome::Failed`/非零退出）。
+    - `ash-server` 全量测试 **22/22 PASS**（`lib` 10 + `guard_http` 5 + `script_engine_selection` 7），
+      `auto-shell` `av_tool_thread_carries_values_and_applies_the_selected_policy` + `script_session` 19/19 PASS；
+      独立只读复审 `719d4186-8186-4393-a06e-38efdee92ede` 判 **PASS**。
+- **剩余影响**：默认仍保持 AutoVm，GUI 入口现有行为不变；待 `PLAN-986` 在安装产物上以显式与默认切换后分别跑通 GUI 入口示例收据。
+- **owner**：PLAN-986（默认切换与安装产物 GUI smoke）与 auto-shell GUI owner；`designs/041-ace-script-runtime.md`。
+- **关闭条件**：`PLAN-986` 在安装产物上留出 `ash-gui/ash-server` GUI 入口跑改写后示例的收据（`ash-server` 引擎选择与可观测标识已满足）。
 
 ## D-984-04 — `system()` 不捕获单个外部命令的 stdout；默认引擎把失败的外部命令再经 PowerShell 跑一遍（OPEN，2026-12-02 PLAN-984 B-SHELL 实测，信息）
 
@@ -7611,6 +7617,20 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 ## D-1105-G3-AC-04 — G3 根组件真窗口、宿主后端派发与 AC 游戏发行包未验（CLOSED ON PRODUCT PLAYER LANE，2026-12-03 PLAN-1191 `9757f98a25` / `ff06d1b1ff` 交付）
 
 - **已闭（2026-12-03 PLAN-1191，规范 `m2-age.md` §22）**：同 `D-1104-G2-AC-04`。`age-game-player` 直接运行原生 AC 3D `world.acmod.dll`；AG028 冷便携发行 ZIP（`platformer-3d-windows-x64-20261203-ac-807e958d.zip`，`23195cbe...`）已通过生产者不可见净化环境、中文空格路径、只读根、10/10 篡改拒收、资产与 DLL 双修复重启、真窗+真设备音频+轨道拖动/滚轮缩放 `--qa-chain` 与真 60 Hz OS 按键 `--play-win`。
+
+## D-984-05 — ACE 桌面轨 `dialog_save(...)` 暂沿 `dialog_open(...)` 约定改写为空串（OPEN，2026-12-03 PLAN-984 B-EDIT-R 复审登记）
+
+- **现象**：`auto-ui/crates/auto-ui-runtime/src/ui/ace_source_prep.rs` 的 `rewrite_vm_natives` 将独立 `auto-edit` 未命名标签另存为路径里的阻塞原生弹窗 `dialog_save(...)` 改写为 `""`（镜像既有 `dialog_open(...)` 改写）。已绑定路径的保存与 `AUTO_SAVE_PATH` 环境变量旁路正常工作，交互式原生 Save-As 对话框在 ACE 桌面轨下暂为取消态。
+- **影响**：不阻塞已打开文件保存、`QuitSaveClose` 及自动化/脚本另存为；仅影响无路径 untitled 标签在未设 `AUTO_SAVE_PATH` 时点击保存的原生文件弹窗体验。
+- **owner**：auto-ui（官方 `FileDialog` 保存模式 / 异步受检文件保存对话框接线）。
+- **关闭条件**：ACE 桌面受检包接入非阻塞原生或包级 `FileDialog` 保存对话框，移除 `dialog_save` 空串改写并补交互另存为回归用例。
+
+## D-984-06 — `auto-edit` `editor_store.at:1095` `.bom_prefix = w.substr(0, 3)` 在 ACE 标量切片语义下多取 2 字符（OPEN，2026-12-03 PLAN-984 B-EDIT-R 复审登记）
+
+- **现象**：`auto-edit/specs/auto-edit/src/front/editor_store.at:1093` 经 B-EDIT 升级为 `w.len() > 0 && w.char_at(0).to_codepoint() == 65279` 以通过受检 `char` 语义，但既有第 1095 行 `.bom_prefix = w.substr(0, 3)` 原针对 AutoVM 的 UTF-8 字节长度切片（EF BB BF = 3 字节）；在 ACE 标量切片下 `substr(0, 3)` 会取 BOM 及其后 2 个标量字符。
+- **影响**：普通无 BOM 文件与大文件不受影响；仅含 UTF-8 BOM 的文件经 ACE 轨探测并保真回写时，`.bom_prefix` 会携带额外 2 字符。
+- **owner**：auto-edit（`ProbeByteMeta` BOM 前缀捕获改为 `w.substr(0, 1)` 或按字节/标量显式常量 `"\u{FEFF}"`）。
+- **关闭条件**：`editor_store.at` 修正 BOM 前缀捕获并在 ACE 轨补 `tests/fixtures/BOM_UTF8.txt` 读取+修改+保存逐字节保真回归。
 
 ## D-1105-G3-AC-05 — 1101 的 `coin.at` 夹具已被 AC 组件前门准入（信息，2026-12-02 PLAN-1105 登记）
 
