@@ -25761,6 +25761,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                     return self.resolve_text_contains(recv, args, span);
                 }
                 let auto_opt_to_int = self.profile.is_auto_language()
+                    && !self.coll.legacy_age_widget_at(span)
                     && name.name == "to_int"
                     && args.is_empty()
                     && to_word.is_none()
@@ -25840,6 +25841,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                 );
             }
             if self.profile.is_auto_language()
+                && !self.coll.legacy_age_widget_at(span)
                 && recv.vt.is_text()
                 && name.name == "to_int"
                 && args.is_empty()

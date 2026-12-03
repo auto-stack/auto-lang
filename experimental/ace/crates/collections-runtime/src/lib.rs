@@ -1832,6 +1832,87 @@ pub unsafe extern "system" fn ac_rt_storage_set(
     storage_apply(key, new_value, actual_value as usize)
 }
 
+const CONSOLE_KEY: &[u8] = b"\0__ace_console";
+const CONSOLE_MAX_LINES: usize = 200;
+const CONSOLE_MAX_BYTES: usize = 2048;
+
+/// `ac_rt_console_log(msg, len) -> i32`: prepend `msg` to the newest-first
+/// in-module console ring buffer (using the staged storage table under a
+/// reserved internal key so epoch commit/rollback applies automatically).
+#[no_mangle]
+pub unsafe extern "system" fn ac_rt_console_log(msg: *const u8, len: i32) -> i32 {
+    if len < 0 || (len > 0 && msg.is_null()) {
+        return INVALID;
+    }
+    if let Err(code) = ensure_allocator() {
+        return code;
+    }
+    let line = if len == 0 {
+        &[][..]
+    } else {
+        core::slice::from_raw_parts(msg, len as usize)
+    };
+    let mut buf = [0u8; CONSOLE_MAX_BYTES];
+    let head = line.len().min(CONSOLE_MAX_BYTES);
+    buf[..head].copy_from_slice(&line[..head]);
+    let mut total = head;
+    let existing = ac_rt_storage_get(
+        CONSOLE_KEY.as_ptr(),
+        CONSOLE_KEY.len() as i32,
+        buf.as_mut_ptr().add(head),
+        (CONSOLE_MAX_BYTES.saturating_sub(head)) as i32,
+    );
+    if existing > 0 && head < CONSOLE_MAX_BYTES {
+        let avail = CONSOLE_MAX_BYTES - head;
+        let existing_len = (existing as usize).min(avail);
+        if avail > 1 {
+            // Shift existing down by 1 byte to insert '\n' between newest and older.
+            let copy_len = existing_len.min(avail - 1);
+            core::ptr::copy(
+                buf.as_ptr().add(head),
+                buf.as_mut_ptr().add(head + 1),
+                copy_len,
+            );
+            buf[head] = b'\n';
+            total = head + 1 + copy_len;
+        }
+    }
+    // Enforce max line count (`CONSOLE_MAX_LINES`, newest-first).
+    let mut lines = 1usize;
+    for idx in 0..total {
+        if buf[idx] == b'\n' {
+            if lines >= CONSOLE_MAX_LINES {
+                total = idx;
+                break;
+            }
+            lines += 1;
+        }
+    }
+    ac_rt_storage_set(
+        CONSOLE_KEY.as_ptr(),
+        CONSOLE_KEY.len() as i32,
+        buf.as_ptr(),
+        total as i32,
+    )
+}
+
+/// `ac_rt_console_lines(out, cap) -> i32`: read the newest-first console lines.
+#[no_mangle]
+pub unsafe extern "system" fn ac_rt_console_lines(out: *mut u8, cap: i32) -> i32 {
+    ac_rt_storage_get(CONSOLE_KEY.as_ptr(), CONSOLE_KEY.len() as i32, out, cap)
+}
+
+/// `ac_rt_console_clear() -> i32`: clear the in-module console lines.
+#[no_mangle]
+pub unsafe extern "system" fn ac_rt_console_clear() -> i32 {
+    ac_rt_storage_set(
+        CONSOLE_KEY.as_ptr(),
+        CONSOLE_KEY.len() as i32,
+        core::ptr::null(),
+        0,
+    )
+}
+
 /// Put one `(key, value)` into the table, replacing an present entry.
 /// `value` is adopted on success and freed on failure.
 unsafe fn storage_apply(key: &[u8], new_value: *mut u8, value_len: usize) -> i32 {
@@ -2794,14 +2875,55 @@ pub unsafe extern "system" fn mn_coll_dyn_take(
     d: u64,
 ) -> i32 {
     status((|| {
-        let node = of_kind(bits, DYNAMIC)?;
-        if read((*node).data.cast::<[u64; 4]>()) != [a, b, c, d] {
+        let mut cur_bits = bits;
+        let mut depth = 0usize;
+        let node = loop {
+            let n = of_kind(cur_bits, DYNAMIC)?;
+            if read((*n).data.cast::<[u64; 4]>()) == [a, b, c, d] {
+                break n;
+            }
+            if (*n).payload.owned == 1 && of_kind((*n).payload.bits, DYNAMIC).is_ok() {
+                depth += 1;
+                if depth >= 256 {
+                    return Err(OBJECT_CYCLE);
+                }
+                cur_bits = (*n).payload.bits;
+                continue;
+            }
             state().last_trap_kind = TRAP_KIND_DYN_TYPE;
             return Err(DYN_TYPE);
-        }
+        };
         let value = (*node).payload;
         retain(value)?;
         commit(dst, value);
+        ev_own(dst, true);
+        Ok(())
+    })())
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_coll_retain_handle(dst: *mut Cell, bits: u64) -> i32 {
+    status((|| {
+        if bits == 0 {
+            commit(dst, Cell { bits: 0, owned: 0 });
+            return Ok(());
+        }
+        node(bits)?;
+        let cell = Cell { bits, owned: 1 };
+        retain(cell)?;
+        commit(dst, cell);
+        ev_own(dst, true);
+        Ok(())
+    })())
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_coll_dyn_take_object(dst: *mut Cell, bits: u64) -> i32 {
+    status((|| {
+        let object = object_node(bits)?;
+        let cell = owner(object);
+        retain(cell)?;
+        commit(dst, cell);
         ev_own(dst, true);
         Ok(())
     })())
@@ -2818,14 +2940,22 @@ struct ObjectEntry {
 }
 
 fn object_node(bits: u64) -> Result<*mut Node, i32> {
-    let candidate = node(bits)?;
-    unsafe {
-        match (*candidate).kind {
-            OBJECT => Ok(candidate),
-            DYNAMIC if (*candidate).payload.owned == 1 => {
-                of_kind((*candidate).payload.bits, OBJECT)
+    let mut cur = bits;
+    let mut depth = 0usize;
+    loop {
+        let candidate = node(cur)?;
+        unsafe {
+            match (*candidate).kind {
+                OBJECT => return Ok(candidate),
+                DYNAMIC if (*candidate).payload.owned == 1 => {
+                    depth += 1;
+                    if depth >= 256 {
+                        return Err(OBJECT_CYCLE);
+                    }
+                    cur = (*candidate).payload.bits;
+                }
+                _ => return Err(INVALID),
             }
-            _ => Err(INVALID),
         }
     }
 }
@@ -3038,9 +3168,25 @@ pub unsafe extern "system" fn mn_coll_object_get(
             }
         };
         let entry = read((*object).data.cast::<ObjectEntry>().add(index));
-        if entry.value_type != [a, b, c, d] && allow_dyn == 0 {
-            state().last_trap_kind = TRAP_KIND_DYN_TYPE;
-            return Err(DYN_TYPE);
+        if entry.value_type != [a, b, c, d] {
+            if allow_dyn == 0 {
+                state().last_trap_kind = TRAP_KIND_DYN_TYPE;
+                return Err(DYN_TYPE);
+            }
+            let already_dyn =
+                entry.value.owned == 1 && of_kind(entry.value.bits, DYNAMIC).is_ok();
+            if !already_dyn {
+                let boxed = new_node(DYNAMIC, 0, 16)?;
+                if let Err(error) = retain(entry.value) {
+                    release(owner(boxed));
+                    return Err(error);
+                }
+                write((*boxed).data.cast::<[u64; 4]>(), entry.value_type);
+                (*boxed).payload = entry.value;
+                commit(dst, owner(boxed));
+                ev_own(dst, false);
+                return Ok(());
+            }
         }
         let value = entry.value;
         retain(value)?;

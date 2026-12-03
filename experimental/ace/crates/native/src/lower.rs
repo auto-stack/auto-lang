@@ -537,6 +537,7 @@ pub fn emit_function_with(
         slots: &f.slots,
         lit_ids: BTreeMap::new(),
         dyn_rec_to_obj: BTreeMap::new(),
+        dyn_list_to_dyn_list: BTreeMap::new(),
         outlen_slot: None,
         trap_block: None,
         status_fail: None,
@@ -657,10 +658,19 @@ pub fn emit_function_with(
                             | MirType::Dyn
                             | MirType::Object { .. }
                     ) {
-                        let flags = MemFlags::new();
-                        fx.fb.ins().store(flags, pv, dst, 0);
-                        let zero = fx.fb.ins().iconst(types::I64, 0);
-                        fx.fb.ins().store(flags, zero, dst, 8);
+                        if fx.mode == LowerMode::Stateful {
+                            let r = fx.coll_i32_call(
+                                "mn_coll_retain_handle",
+                                &[types::I64, types::I64],
+                                &[dst, pv],
+                            )?;
+                            fx.negative_guard_reason(r, 24)?;
+                        } else {
+                            let flags = MemFlags::new();
+                            fx.fb.ins().store(flags, pv, dst, 0);
+                            let zero = fx.fb.ins().iconst(types::I64, 0);
+                            fx.fb.ins().store(flags, zero, dst, 8);
+                        }
                     } else {
                         // Data domain: the param gets a PRIVATE copy of the
                         // caller's aggregate (AV shares params into callee
@@ -1171,6 +1181,9 @@ struct FnLowerer<'a, 'b> {
     /// Per-function local helper converting a boxed declared `Record` into an
     /// `Object<Dyn>` on the `DynTake(..., Object)` fallback path (PLAN-1190).
     dyn_rec_to_obj: BTreeMap<u32, FuncRef>,
+    /// Per-function local helper boxing concrete `List<E>` into `List<Dyn>`
+    /// on the `DynTake(..., List<Dyn>)` fallback path (PLAN-1217).
+    dyn_list_to_dyn_list: BTreeMap<u32, FuncRef>,
     /// One shared 4-byte ABI-C out-length slot per function.
     outlen_slot: Option<StackSlot>,
     trap_block: Option<cranelift_codegen::ir::Block>,
@@ -1690,6 +1703,30 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             .copied()
             .ok_or_else(|| "storage.get needs a key argument".to_string())?;
         let (kp, kl) = (self.use_ptr(key)?, self.use_len(key)?);
+        self.emit_rt_text_get(
+            dst,
+            "ac_rt_storage_get",
+            &[types::I64, types::I32, types::I64, types::I32],
+            &[kp, kl],
+        )
+    }
+
+    fn emit_console_lines(&mut self, dst: u32) -> Result<(), String> {
+        self.emit_rt_text_get(
+            dst,
+            "ac_rt_console_lines",
+            &[types::I64, types::I32],
+            &[],
+        )
+    }
+
+    fn emit_rt_text_get(
+        &mut self,
+        dst: u32,
+        callee: &'static str,
+        sig_prefix: &[types::Type],
+        arg_prefix: &[Value],
+    ) -> Result<(), String> {
         const SCRATCH: u32 = 4096;
         let ss = self
             .fb
@@ -1700,11 +1737,10 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             ));
         let buf = self.fb.ins().stack_addr(types::I64, ss, 0);
         let cap = self.fb.ins().iconst(types::I32, i64::from(SCRATCH));
-        let r = self.coll_i32_call(
-            "ac_rt_storage_get",
-            &[types::I64, types::I32, types::I64, types::I32],
-            &[kp, kl, buf, cap],
-        )?;
+        let mut call_args = arg_prefix.to_vec();
+        call_args.push(buf);
+        call_args.push(cap);
+        let r = self.coll_i32_call(callee, sig_prefix, &call_args)?;
         let zero = self.fb.ins().iconst(types::I32, 0);
         let bad = self.fb.ins().icmp(IntCC::SignedLessThan, r, zero);
         let fail = self.ensure_status_fail_block();
@@ -4746,6 +4782,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 self.def_scalar(*dst, truth)?;
             }
             MirInstr::DynTake { dst, src, ty } if self.mode == LowerMode::Stateful => {
+                let tag_reason: u32 = 19;
                 // The destination is the TYPED slot, not a Cell: the runtime
                 // writes a scratch Cell, then the value lands per its shape.
                 let cell = self.scratch_cell();
@@ -4762,112 +4799,33 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     &[d, bits, w[0], w[1], w[2], w[3]],
                 )?;
                 if let MirType::List(list_ref) = self.mir_type(*ty)?.clone() {
-                    // PLAN-1190 (T-06, Design 69 r2): match AV `dyn_materialize_to`
-                    // when a `List<Dyn>` (e.g. an empty `children: []` literal or
-                    // boxed element list) is taken as a concrete `List<T>`.
-                    let zero = self.fb.ins().iconst(types::I32, 0);
-                    let ok_direct = self.fb.ins().icmp(IntCC::SignedGreaterThanOrEqual, r, zero);
-                    let done_blk = self.fb.create_block();
-                    let fb_blk = self.fb.create_block();
-                    self.fb.ins().brif(ok_direct, done_blk, &[], fb_blk, &[]);
-                    self.fb.seal_block(fb_blk);
+                    if matches!(self.mir_type(list_ref.elem)?, MirType::Dyn) {
+                        if let Some(helper) = self.ensure_dyn_list_to_dyn_list(*ty)? {
+                            let zero = self.fb.ins().iconst(types::I32, 0);
+                            let ok_direct =
+                                self.fb.ins().icmp(IntCC::SignedGreaterThanOrEqual, r, zero);
+                            let done_blk = self.fb.create_block();
+                            let fb_blk = self.fb.create_block();
+                            self.fb.ins().brif(ok_direct, done_blk, &[], fb_blk, &[]);
+                            self.fb.seal_block(fb_blk);
 
-                    self.fb.switch_to_block(fb_blk);
-                    let jw = crate::collections_layout::json_words(&self.unit)
-                        .map_err(|e| format!("dyn_take list fallback json_words: {e}"))?;
-                    let lw: Vec<Value> = jw
-                        .list
-                        .iter()
-                        .map(|word| self.fb.ins().iconst(types::I64, *word as i64))
-                        .collect();
-                    let src_list_cell = self.scratch_cell();
-                    let src_list_addr = self.fb.ins().stack_addr(types::I64, src_list_cell, 0);
-                    let r2 = self.coll_i32_call(
-                        "mn_coll_dyn_take",
-                        &[types::I64, types::I64, types::I64, types::I64, types::I64, types::I64],
-                        &[src_list_addr, bits, lw[0], lw[1], lw[2], lw[3]],
-                    )?;
-                    self.negative_guard_reason(r2, 19)?;
-                    let src_list_bits =
-                        self.fb.ins().load(types::I64, MemFlags::new(), src_list_addr, 0);
-                    let len = self.coll_i32_call(
-                        "mn_coll_list_len",
-                        &[types::I64],
-                        &[src_list_bits],
-                    )?;
-                    self.negative_guard_reason(len, 19)?;
-                    let cap = self.fb.ins().sextend(types::I64, len);
-                    let r_new = self.coll_i32_call(
-                        "mn_coll_list_new",
-                        &[types::I64, types::I64],
-                        &[d, cap],
-                    )?;
-                    self.negative_guard_reason(r_new, 19)?;
-                    let d_bits = self.fb.ins().load(types::I64, MemFlags::new(), d, 0);
-                    self.bind_node_type(d_bits, 3, 1, *ty, 31)?;
-
-                    let elem_words = self.dyn_words(list_ref.elem)?;
-                    let ew: Vec<Value> = elem_words
-                        .iter()
-                        .map(|word| self.fb.ins().iconst(types::I64, *word as i64))
-                        .collect();
-                    let idx_var = self.fb.declare_var(types::I32);
-                    self.fb.def_var(idx_var, zero);
-                    let loop_hdr = self.fb.create_block();
-                    let loop_body = self.fb.create_block();
-                    let loop_done = self.fb.create_block();
-                    self.fb.ins().jump(loop_hdr, &[]);
-
-                    self.fb.switch_to_block(loop_hdr);
-                    let cur_i = self.fb.use_var(idx_var);
-                    let has_more = self.fb.ins().icmp(IntCC::SignedLessThan, cur_i, len);
-                    self.fb.ins().brif(has_more, loop_body, &[], loop_done, &[]);
-                    self.fb.seal_block(loop_body);
-                    self.fb.seal_block(loop_done);
-
-                    self.fb.switch_to_block(loop_body);
-                    let item_dyn_cell = self.scratch_cell();
-                    let item_dyn_addr = self.fb.ins().stack_addr(types::I64, item_dyn_cell, 0);
-                    let r_get = self.coll_i32_call(
-                        "mn_coll_list_get",
-                        &[types::I64, types::I64, types::I32],
-                        &[item_dyn_addr, src_list_bits, cur_i],
-                    )?;
-                    self.negative_guard_reason(r_get, 19)?;
-                    let item_dyn_bits =
-                        self.fb.ins().load(types::I64, MemFlags::new(), item_dyn_addr, 0);
-                    let item_out_cell = self.scratch_cell();
-                    let item_out_addr = self.fb.ins().stack_addr(types::I64, item_out_cell, 0);
-                    let r_take = self.coll_i32_call(
-                        "mn_coll_dyn_take",
-                        &[types::I64, types::I64, types::I64, types::I64, types::I64, types::I64],
-                        &[item_out_addr, item_dyn_bits, ew[0], ew[1], ew[2], ew[3]],
-                    )?;
-                    self.drop_cell(item_dyn_addr)?;
-                    self.negative_guard_reason(r_take, 19)?;
-                    let r_ins = self.coll_i32_call(
-                        "mn_coll_list_insert",
-                        &[types::I64, types::I32, types::I64],
-                        &[d_bits, cur_i, item_out_addr],
-                    )?;
-                    self.drop_cell(item_out_addr)?;
-                    self.negative_guard_reason(r_ins, 19)?;
-                    let next_i = self.fb.ins().iadd_imm(cur_i, 1);
-                    self.fb.def_var(idx_var, next_i);
-                    self.fb.ins().jump(loop_hdr, &[]);
-                    self.fb.seal_block(loop_hdr);
-
-                    self.fb.switch_to_block(loop_done);
-                    self.drop_cell(src_list_addr)?;
-                    self.fb.ins().jump(done_blk, &[]);
-                    self.fb.seal_block(done_blk);
-
-                    self.fb.switch_to_block(done_blk);
-                } else if let MirType::Object { elem: val_ty } = self.mir_type(*ty)?.clone() {
-                    // PLAN-1190 (W2 026): match AV `MirInstr::DynTake` when a
-                    // boxed declared `Record` is taken as a dynamic `Object<Dyn>`.
-                    // Delegate to one local helper per `.obj` so callers stay O(1).
-                    if let Some(helper) = self.ensure_dyn_record_to_object(val_ty)? {
+                            self.fb.switch_to_block(fb_blk);
+                            let call = self.fb.ins().call(helper, &[d, bits]);
+                            let r2 = self.fb.inst_results(call)[0];
+                            self.negative_guard_reason(r2, tag_reason)?;
+                            let d_bits =
+                                self.fb.ins().load(types::I64, MemFlags::new(), d, 0);
+                            self.bind_node_type(d_bits, 3, 1, *ty, 31)?;
+                            self.fb.ins().jump(done_blk, &[]);
+                            self.fb.seal_block(done_blk);
+                            self.fb.switch_to_block(done_blk);
+                        } else {
+                            self.negative_guard_reason(r, tag_reason)?;
+                        }
+                    } else {
+                        // PLAN-1190 (T-06, Design 69 r2): match AV `dyn_materialize_to`
+                        // when a `List<Dyn>` (e.g. an empty `children: []` literal or
+                        // boxed element list) is taken as a concrete `List<T>`.
                         let zero = self.fb.ins().iconst(types::I32, 0);
                         let ok_direct =
                             self.fb.ins().icmp(IntCC::SignedGreaterThanOrEqual, r, zero);
@@ -4877,17 +4835,176 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         self.fb.seal_block(fb_blk);
 
                         self.fb.switch_to_block(fb_blk);
-                        let call = self.fb.ins().call(helper, &[d, bits]);
-                        let r2 = self.fb.inst_results(call)[0];
+                        let jw = crate::collections_layout::json_words(&self.unit)
+                            .map_err(|e| format!("dyn_take list fallback json_words: {e}"))?;
+                        let lw: Vec<Value> = jw
+                            .list
+                            .iter()
+                            .map(|word| self.fb.ins().iconst(types::I64, *word as i64))
+                            .collect();
+                        let src_list_cell = self.scratch_cell();
+                        let src_list_addr = self.fb.ins().stack_addr(types::I64, src_list_cell, 0);
+                        let r2 = self.coll_i32_call(
+                            "mn_coll_dyn_take",
+                            &[types::I64, types::I64, types::I64, types::I64, types::I64, types::I64],
+                            &[src_list_addr, bits, lw[0], lw[1], lw[2], lw[3]],
+                        )?;
                         self.negative_guard_reason(r2, 19)?;
+                        let src_list_bits =
+                            self.fb.ins().load(types::I64, MemFlags::new(), src_list_addr, 0);
+                        let len = self.coll_i32_call(
+                            "mn_coll_list_len",
+                            &[types::I64],
+                            &[src_list_bits],
+                        )?;
+                        self.negative_guard_reason(len, 19)?;
+                        let cap = self.fb.ins().sextend(types::I64, len);
+                        let r_new = self.coll_i32_call(
+                            "mn_coll_list_new",
+                            &[types::I64, types::I64],
+                            &[d, cap],
+                        )?;
+                        self.negative_guard_reason(r_new, 19)?;
+                        let d_bits = self.fb.ins().load(types::I64, MemFlags::new(), d, 0);
+                        self.bind_node_type(d_bits, 3, 1, *ty, 31)?;
+
+                        let elem_words = self.dyn_words(list_ref.elem)?;
+                        let ew: Vec<Value> = elem_words
+                            .iter()
+                            .map(|word| self.fb.ins().iconst(types::I64, *word as i64))
+                            .collect();
+                        let elem_obj_helper =
+                            if let MirType::Object { elem: val_ty } = self.mir_type(list_ref.elem)?.clone() {
+                                self.ensure_dyn_record_to_object(val_ty)?
+                            } else {
+                                None
+                            };
+                        let idx_var = self.fb.declare_var(types::I32);
+                        self.fb.def_var(idx_var, zero);
+                        let loop_hdr = self.fb.create_block();
+                        let loop_body = self.fb.create_block();
+                        let loop_done = self.fb.create_block();
+                        self.fb.ins().jump(loop_hdr, &[]);
+
+                        self.fb.switch_to_block(loop_hdr);
+                        let cur_i = self.fb.use_var(idx_var);
+                        let has_more = self.fb.ins().icmp(IntCC::SignedLessThan, cur_i, len);
+                        self.fb.ins().brif(has_more, loop_body, &[], loop_done, &[]);
+                        self.fb.seal_block(loop_body);
+                        self.fb.seal_block(loop_done);
+
+                        self.fb.switch_to_block(loop_body);
+                        let item_dyn_cell = self.scratch_cell();
+                        let item_dyn_addr = self.fb.ins().stack_addr(types::I64, item_dyn_cell, 0);
+                        let r_get = self.coll_i32_call(
+                            "mn_coll_list_get",
+                            &[types::I64, types::I64, types::I32],
+                            &[item_dyn_addr, src_list_bits, cur_i],
+                        )?;
+                        self.negative_guard_reason(r_get, 19)?;
+                        let item_dyn_bits =
+                            self.fb.ins().load(types::I64, MemFlags::new(), item_dyn_addr, 0);
+                        let item_out_cell = self.scratch_cell();
+                        let item_out_addr = self.fb.ins().stack_addr(types::I64, item_out_cell, 0);
+                        let r_take = self.coll_i32_call(
+                            "mn_coll_dyn_take",
+                            &[types::I64, types::I64, types::I64, types::I64, types::I64, types::I64],
+                            &[item_out_addr, item_dyn_bits, ew[0], ew[1], ew[2], ew[3]],
+                        )?;
+                        if let Some(helper) = elem_obj_helper {
+                            let ok_elem =
+                                self.fb.ins().icmp(IntCC::SignedGreaterThanOrEqual, r_take, zero);
+                            let elem_ok_blk = self.fb.create_block();
+                            let elem_fb_blk = self.fb.create_block();
+                            self.fb.ins().brif(ok_elem, elem_ok_blk, &[], elem_fb_blk, &[]);
+                            self.fb.seal_block(elem_fb_blk);
+
+                            self.fb.switch_to_block(elem_fb_blk);
+                            let r_obj_fb = self.coll_i32_call(
+                                "mn_coll_dyn_take_object",
+                                &[types::I64, types::I64],
+                                &[item_out_addr, item_dyn_bits],
+                            )?;
+                            let ok_bare =
+                                self.fb.ins().icmp(IntCC::SignedGreaterThanOrEqual, r_obj_fb, zero);
+                            let elem_rec_blk = self.fb.create_block();
+                            self.fb.ins().brif(ok_bare, elem_ok_blk, &[], elem_rec_blk, &[]);
+                            self.fb.seal_block(elem_rec_blk);
+
+                            self.fb.switch_to_block(elem_rec_blk);
+                            let call = self.fb.ins().call(helper, &[item_out_addr, item_dyn_bits]);
+                            let r_rec = self.fb.inst_results(call)[0];
+                            let bad_rec = self.fb.ins().icmp(IntCC::SignedLessThan, r_rec, zero);
+                            let elem_drop_fail = self.fb.create_block();
+                            self.fb.ins().brif(bad_rec, elem_drop_fail, &[], elem_ok_blk, &[]);
+                            self.fb.seal_block(elem_drop_fail);
+                            self.fb.switch_to_block(elem_drop_fail);
+                            self.drop_cell(item_dyn_addr)?;
+                            self.negative_guard_reason(r_rec, 19)?;
+
+                            self.fb.seal_block(elem_ok_blk);
+                            self.fb.switch_to_block(elem_ok_blk);
+                            self.drop_cell(item_dyn_addr)?;
+                        } else {
+                            self.drop_cell(item_dyn_addr)?;
+                            self.negative_guard_reason(r_take, 19)?;
+                        }
+                        let r_ins = self.coll_i32_call(
+                            "mn_coll_list_insert",
+                            &[types::I64, types::I32, types::I64],
+                            &[d_bits, cur_i, item_out_addr],
+                        )?;
+                        self.drop_cell(item_out_addr)?;
+                        self.negative_guard_reason(r_ins, 19)?;
+                        let next_i = self.fb.ins().iadd_imm(cur_i, 1);
+                        self.fb.def_var(idx_var, next_i);
+                        self.fb.ins().jump(loop_hdr, &[]);
+                        self.fb.seal_block(loop_hdr);
+
+                        self.fb.switch_to_block(loop_done);
+                        self.drop_cell(src_list_addr)?;
                         self.fb.ins().jump(done_blk, &[]);
                         self.fb.seal_block(done_blk);
+
                         self.fb.switch_to_block(done_blk);
-                    } else {
-                        self.negative_guard_reason(r, 19)?;
                     }
+                } else if let MirType::Object { elem: val_ty } = self.mir_type(*ty)?.clone() {
+                    // PLAN-1190 (W2 026): match AV `MirInstr::DynTake` when a
+                    // bare `Object` or boxed declared `Record` is taken as `Object<Dyn>`.
+                    let zero = self.fb.ins().iconst(types::I32, 0);
+                    let ok_direct =
+                        self.fb.ins().icmp(IntCC::SignedGreaterThanOrEqual, r, zero);
+                    let done_blk = self.fb.create_block();
+                    let fb_blk = self.fb.create_block();
+                    self.fb.ins().brif(ok_direct, done_blk, &[], fb_blk, &[]);
+                    self.fb.seal_block(fb_blk);
+
+                    self.fb.switch_to_block(fb_blk);
+                    let r_obj_fb = self.coll_i32_call(
+                        "mn_coll_dyn_take_object",
+                        &[types::I64, types::I64],
+                        &[d, bits],
+                    )?;
+                    if let Some(helper) = self.ensure_dyn_record_to_object(val_ty)? {
+                        let ok_bare =
+                            self.fb.ins().icmp(IntCC::SignedGreaterThanOrEqual, r_obj_fb, zero);
+                        let rec_blk = self.fb.create_block();
+                        self.fb.ins().brif(ok_bare, done_blk, &[], rec_blk, &[]);
+                        self.fb.seal_block(rec_blk);
+
+                        self.fb.switch_to_block(rec_blk);
+                        let call = self.fb.ins().call(helper, &[d, bits]);
+                        let r2 = self.fb.inst_results(call)[0];
+                        self.negative_guard_reason(r2, tag_reason)?;
+                        self.fb.ins().jump(done_blk, &[]);
+                    } else {
+                        self.negative_guard_reason(r_obj_fb, tag_reason)?;
+                        self.fb.ins().jump(done_blk, &[]);
+                    }
+                    self.fb.seal_block(done_blk);
+                    self.fb.switch_to_block(done_blk);
                 } else {
-                    self.negative_guard_reason(r, 19)?;
+                    self.negative_guard_reason(r, tag_reason)?;
                 }
                 self.def_element_from_cell(*dst, d)?;
             }
@@ -5140,6 +5257,30 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 match symbol.as_str() {
                     "auto.widget.storage.get.v1" => self.emit_storage_get(*dst, args)?,
                     "auto.widget.storage.set.v1" => self.emit_storage_set(*dst, args)?,
+                    "auto.widget.console.log.v1" => {
+                        let line = args
+                            .first()
+                            .copied()
+                            .ok_or_else(|| "console_log needs a message argument".to_string())?;
+                        let (lp, ll) = (self.use_ptr(line)?, self.use_len(line)?);
+                        let r = self.coll_i32_call(
+                            "ac_rt_console_log",
+                            &[types::I64, types::I32],
+                            &[lp, ll],
+                        )?;
+                        self.negative_guard(r)?;
+                        if matches!(self.reps.get(*dst as usize), Some(SlotRep::Scalar(_))) {
+                            self.def_scalar(*dst, r)?;
+                        }
+                    }
+                    "auto.widget.console.lines.v1" => self.emit_console_lines(*dst)?,
+                    "auto.widget.console.clear.v1" => {
+                        let r = self.coll_i32_call("ac_rt_console_clear", &[], &[])?;
+                        self.negative_guard(r)?;
+                        if matches!(self.reps.get(*dst as usize), Some(SlotRep::Scalar(_))) {
+                            self.def_scalar(*dst, r)?;
+                        }
+                    }
                     "auto.widget.time.now-sec.v1" => {
                         let now = self.rt_i32_call("ac_rt_time_now_sec", &[], &[])?;
                         self.def_scalar(*dst, now)?;
@@ -7230,6 +7371,13 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         }
 
         let helper_name = format!("mn8_dyn_rec_to_obj_{val_ty}");
+        if let Some(cranelift_module::FuncOrDataId::Func(helper_id)) =
+            self.om.get_name(&helper_name)
+        {
+            let fref = self.om.declare_func_in_func(helper_id, self.fb.func);
+            self.dyn_rec_to_obj.insert(val_ty, fref);
+            return Ok(Some(fref));
+        }
         let helper_sig = Signature {
             call_conv: self.conv,
             params: vec![AbiParam::new(types::I64), AbiParam::new(types::I64)],
@@ -7512,6 +7660,302 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             .map_err(|e| format!("define {helper_name}: {e:?}"))?;
         let fref = self.om.declare_func_in_func(helper_id, self.fb.func);
         self.dyn_rec_to_obj.insert(val_ty, fref);
+        Ok(Some(fref))
+    }
+
+    /// Generate (once per module, cached per function) a local helper boxing
+    /// concrete `List<E>` (e.g. `List<Str>`, `List<I32>`, `List<Object>`,
+    /// `List<Record>`) into `List<Dyn>` on the `DynTake(..., List<Dyn>)`
+    /// fallback path (PLAN-1217, matching AV `dyn_materialize_to`).
+    fn ensure_dyn_list_to_dyn_list(
+        &mut self,
+        list_dyn_ty: u32,
+    ) -> Result<Option<FuncRef>, String> {
+        if let Some(&fref) = self.dyn_list_to_dyn_list.get(&list_dyn_ty) {
+            return Ok(Some(fref));
+        }
+        let mut eligible: Vec<([u64; 4], [u64; 4])> = Vec::new();
+        let mut seen_list_words = std::collections::BTreeSet::new();
+        let jw = crate::collections_layout::json_words(&self.unit)
+            .map_err(|e| format!("dyn_list_to_dyn_list json_words: {e}"))?;
+        for ew in [
+            jw.text,
+            jw.int,
+            jw.boolean,
+            jw.float32,
+            jw.float,
+            crate::collections_layout::i64_words(),
+            jw.object,
+            jw.list,
+        ] {
+            let lw = crate::collections_layout::list_words(ew);
+            if seen_list_words.insert(lw) {
+                eligible.push((lw, ew));
+            }
+        }
+        for (ti, t) in self.unit.types.iter().enumerate() {
+            let MirType::List(list_ref) = t else {
+                continue;
+            };
+            if matches!(self.mir_type(list_ref.elem), Ok(MirType::Dyn)) {
+                continue;
+            }
+            let Ok(lw) = self.dyn_words(ti as u32) else {
+                continue;
+            };
+            let Ok(ew) = self.dyn_words(list_ref.elem) else {
+                continue;
+            };
+            if seen_list_words.insert(lw) {
+                eligible.push((lw, ew));
+            }
+        }
+        if eligible.is_empty() {
+            return Ok(None);
+        }
+
+        let helper_name = format!("mn8_dyn_list_to_dyn_list_{list_dyn_ty}");
+        if let Some(cranelift_module::FuncOrDataId::Func(helper_id)) =
+            self.om.get_name(&helper_name)
+        {
+            let fref = self.om.declare_func_in_func(helper_id, self.fb.func);
+            self.dyn_list_to_dyn_list.insert(list_dyn_ty, fref);
+            return Ok(Some(fref));
+        }
+        let helper_sig = Signature {
+            call_conv: self.conv,
+            params: vec![AbiParam::new(types::I64), AbiParam::new(types::I64)],
+            returns: vec![AbiParam::new(types::I32)],
+        };
+        let helper_id = self
+            .om
+            .declare_function(&helper_name, Linkage::Local, &helper_sig)
+            .map_err(|e| format!("declare {helper_name}: {e}"))?;
+
+        let decl_rt = |om: &mut cranelift_object::ObjectModule,
+                       func: &mut cranelift_codegen::ir::Function,
+                       conv: cranelift_codegen::isa::CallConv,
+                       name: &str,
+                       params: &[cranelift_codegen::ir::Type],
+                       ret: Option<cranelift_codegen::ir::Type>|
+         -> Result<FuncRef, String> {
+            let sig = Signature {
+                call_conv: conv,
+                params: params.iter().copied().map(AbiParam::new).collect(),
+                returns: ret.into_iter().map(AbiParam::new).collect(),
+            };
+            let id = om
+                .declare_function(name, Linkage::Import, &sig)
+                .map_err(|e| format!("declare {name}: {e}"))?;
+            Ok(om.declare_func_in_func(id, func))
+        };
+
+        let mut ctx = self.om.make_context();
+        ctx.func.signature = helper_sig;
+        let mut fb_ctx = FunctionBuilderContext::new();
+        {
+            let mut fb = FunctionBuilder::new(&mut ctx.func, &mut fb_ctx);
+            let fn_dyn_take = decl_rt(
+                self.om,
+                fb.func,
+                self.conv,
+                "mn_coll_dyn_take",
+                &[
+                    types::I64,
+                    types::I64,
+                    types::I64,
+                    types::I64,
+                    types::I64,
+                    types::I64,
+                ],
+                Some(types::I32),
+            )?;
+            let fn_list_len = decl_rt(
+                self.om,
+                fb.func,
+                self.conv,
+                "mn_coll_list_len",
+                &[types::I64],
+                Some(types::I32),
+            )?;
+            let fn_list_new = decl_rt(
+                self.om,
+                fb.func,
+                self.conv,
+                "mn_coll_list_new",
+                &[types::I64, types::I64],
+                Some(types::I32),
+            )?;
+            let fn_list_get = decl_rt(
+                self.om,
+                fb.func,
+                self.conv,
+                "mn_coll_list_get",
+                &[types::I64, types::I64, types::I32],
+                Some(types::I32),
+            )?;
+            let fn_dyn_pack = decl_rt(
+                self.om,
+                fb.func,
+                self.conv,
+                "mn_coll_dyn_pack",
+                &[
+                    types::I64,
+                    types::I64,
+                    types::I64,
+                    types::I64,
+                    types::I64,
+                    types::I64,
+                ],
+                Some(types::I32),
+            )?;
+            let fn_list_insert = decl_rt(
+                self.om,
+                fb.func,
+                self.conv,
+                "mn_coll_list_insert",
+                &[types::I64, types::I32, types::I64],
+                Some(types::I32),
+            )?;
+            let fn_drop = decl_rt(
+                self.om,
+                fb.func,
+                self.conv,
+                "mn_coll_drop",
+                &[types::I64],
+                None,
+            )?;
+
+            let cell_slot = |fb: &mut FunctionBuilder| {
+                fb.create_sized_stack_slot(StackSlotData::new(
+                    cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
+                    16,
+                    3,
+                ))
+            };
+            let src_slot = cell_slot(&mut fb);
+            let item_slot = cell_slot(&mut fb);
+            let pack_slot = cell_slot(&mut fb);
+
+            let entry = fb.create_block();
+            fb.append_block_params_for_function_params(entry);
+            fb.switch_to_block(entry);
+            fb.seal_block(entry);
+            let dst_cell = fb.block_params(entry)[0];
+            let bits = fb.block_params(entry)[1];
+
+            let zero32 = fb.ins().iconst(types::I32, 0);
+            let src_addr = fb.ins().stack_addr(types::I64, src_slot, 0);
+            let item_addr = fb.ins().stack_addr(types::I64, item_slot, 0);
+            let pack_addr = fb.ins().stack_addr(types::I64, pack_slot, 0);
+
+            let fail_ret = fb.create_block();
+            fb.append_block_param(fail_ret, types::I32);
+
+            let check_neg = |fb: &mut FunctionBuilder, status: Value| {
+                let neg = fb.ins().icmp(IntCC::SignedLessThan, status, zero32);
+                let cont = fb.create_block();
+                fb.ins().brif(neg, fail_ret, &[status.into()], cont, &[]);
+                fb.switch_to_block(cont);
+                fb.seal_block(cont);
+            };
+
+            let mut cur_try = fb.create_block();
+            fb.ins().jump(cur_try, &[]);
+            fb.seal_block(cur_try);
+
+            for (lw, ew) in eligible {
+                fb.switch_to_block(cur_try);
+                let lwv = [
+                    fb.ins().iconst(types::I64, lw[0] as i64),
+                    fb.ins().iconst(types::I64, lw[1] as i64),
+                    fb.ins().iconst(types::I64, lw[2] as i64),
+                    fb.ins().iconst(types::I64, lw[3] as i64),
+                ];
+                let c_take = fb
+                    .ins()
+                    .call(fn_dyn_take, &[src_addr, bits, lwv[0], lwv[1], lwv[2], lwv[3]]);
+                let r_src = fb.inst_results(c_take)[0];
+                let matched = fb.ins().icmp(IntCC::SignedGreaterThanOrEqual, r_src, zero32);
+                let hit_blk = fb.create_block();
+                let next_blk = fb.create_block();
+                fb.ins().brif(matched, hit_blk, &[], next_blk, &[]);
+                fb.seal_block(hit_blk);
+                fb.seal_block(next_blk);
+
+                fb.switch_to_block(hit_blk);
+                let src_bits = fb.ins().load(types::I64, MemFlags::new(), src_addr, 0);
+                let c_len = fb.ins().call(fn_list_len, &[src_bits]);
+                let len = fb.inst_results(c_len)[0];
+                check_neg(&mut fb, len);
+                let cap = fb.ins().sextend(types::I64, len);
+                let c_new = fb.ins().call(fn_list_new, &[dst_cell, cap]);
+                let r_new = fb.inst_results(c_new)[0];
+                check_neg(&mut fb, r_new);
+                let dst_bits = fb.ins().load(types::I64, MemFlags::new(), dst_cell, 0);
+
+                let idx_var = fb.declare_var(types::I32);
+                fb.def_var(idx_var, zero32);
+                let loop_hdr = fb.create_block();
+                let loop_body = fb.create_block();
+                let loop_done = fb.create_block();
+                fb.ins().jump(loop_hdr, &[]);
+
+                fb.switch_to_block(loop_hdr);
+                let cur_i = fb.use_var(idx_var);
+                let has_more = fb.ins().icmp(IntCC::SignedLessThan, cur_i, len);
+                fb.ins().brif(has_more, loop_body, &[], loop_done, &[]);
+                fb.seal_block(loop_body);
+                fb.seal_block(loop_done);
+
+                fb.switch_to_block(loop_body);
+                let c_get = fb.ins().call(fn_list_get, &[item_addr, src_bits, cur_i]);
+                let r_get = fb.inst_results(c_get)[0];
+                check_neg(&mut fb, r_get);
+                let ewv = [
+                    fb.ins().iconst(types::I64, ew[0] as i64),
+                    fb.ins().iconst(types::I64, ew[1] as i64),
+                    fb.ins().iconst(types::I64, ew[2] as i64),
+                    fb.ins().iconst(types::I64, ew[3] as i64),
+                ];
+                let c_pack = fb.ins().call(
+                    fn_dyn_pack,
+                    &[pack_addr, item_addr, ewv[0], ewv[1], ewv[2], ewv[3]],
+                );
+                let r_pack = fb.inst_results(c_pack)[0];
+                fb.ins().call(fn_drop, &[item_addr]);
+                check_neg(&mut fb, r_pack);
+                let c_ins = fb.ins().call(fn_list_insert, &[dst_bits, cur_i, pack_addr]);
+                let r_ins = fb.inst_results(c_ins)[0];
+                fb.ins().call(fn_drop, &[pack_addr]);
+                check_neg(&mut fb, r_ins);
+                let next_i = fb.ins().iadd_imm(cur_i, 1);
+                fb.def_var(idx_var, next_i);
+                fb.ins().jump(loop_hdr, &[]);
+                fb.seal_block(loop_hdr);
+
+                fb.switch_to_block(loop_done);
+                fb.ins().call(fn_drop, &[src_addr]);
+                fb.ins().return_(&[zero32]);
+                cur_try = next_blk;
+            }
+
+            fb.switch_to_block(cur_try);
+            let miss = fb.ins().iconst(types::I32, -30);
+            fb.ins().return_(&[miss]);
+
+            fb.switch_to_block(fail_ret);
+            fb.seal_block(fail_ret);
+            let err_code = fb.block_params(fail_ret)[0];
+            fb.ins().call(fn_drop, &[src_addr]);
+            fb.ins().return_(&[err_code]);
+            fb.finalize();
+        }
+        self.om
+            .define_function(helper_id, &mut ctx)
+            .map_err(|e| format!("define {helper_name}: {e:?}"))?;
+        let fref = self.om.declare_func_in_func(helper_id, self.fb.func);
+        self.dyn_list_to_dyn_list.insert(list_dyn_ty, fref);
         Ok(Some(fref))
     }
 

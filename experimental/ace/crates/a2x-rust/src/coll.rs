@@ -710,17 +710,45 @@ pub fn a2x_coll_dyn_free(v: &mut A2xDyn) {
     }
 }
 
+const A2X_MAX_DYN_DEPTH: u32 = 256;
+
+fn a2x_dyn_deep_clone_inner(
+    v: &A2xDyn,
+    depth: u32,
+    seen: &mut std::vec::Vec<*const ()>,
+) -> A2xResult<A2xDyn> {
+    if depth > A2X_MAX_DYN_DEPTH {
+        return Err(AutoTrap::Budget);
+    }
+    match v {
+        A2xDyn::List(l) => {
+            let p = std::rc::Rc::as_ptr(l) as *const ();
+            if seen.contains(&p) {
+                return Err(AutoTrap::ObjectCycle);
+            }
+            seen.push(p);
+            let mut out = std::vec::Vec::with_capacity(l.borrow().len());
+            for e in l.borrow().iter() {
+                match a2x_dyn_deep_clone_inner(e, depth + 1, seen) {
+                    Ok(cloned) => out.push(cloned),
+                    Err(err) => {
+                        seen.pop();
+                        return Err(err);
+                    }
+                }
+            }
+            seen.pop();
+            Ok(A2xDyn::List(std::rc::Rc::new(std::cell::RefCell::new(out))))
+        }
+        other => a2x_dyn_share(other),
+    }
+}
+
 impl A2xCollElem for A2xDyn {
     fn a2x_elem_free(&mut self) { a2x_coll_dyn_free(self) }
     fn a2x_elem_deep_clone(&self) -> A2xResult<Self> {
-        match self {
-            A2xDyn::List(l) => {
-                let mut out = std::vec::Vec::with_capacity(l.borrow().len());
-                for e in l.borrow().iter() { out.push(e.a2x_elem_deep_clone()?) }
-                Ok(A2xDyn::List(std::rc::Rc::new(std::cell::RefCell::new(out))))
-            }
-            other => a2x_dyn_share(other),
-        }
+        let mut seen = std::vec::Vec::new();
+        a2x_dyn_deep_clone_inner(self, 1, &mut seen)
     }
     fn a2x_elem_str_bytes(&self) -> u64 {
         match self { A2xDyn::Str(s) => s.as_str().len() as u64, _ => 0 }

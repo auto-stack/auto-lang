@@ -137,6 +137,10 @@ pub fn print_program(p: &RustProgram) -> String {
         }
     }
     if p.coll {
+        if has_recursive_record(p) {
+            out.push_str(REC_DEPTH_GUARD_SOURCE);
+            out.push('\n');
+        }
         for r in &p.records {
             out.push_str(&coll_record_helpers(&ctx, r, p));
             out.push('\n');
@@ -998,6 +1002,75 @@ fn print_variant(ctx: &PrintCtx<'_>, v: &crate::lower::RustVariant) -> String {
     )
 }
 
+/// Design 69 r2 (PLAN-1217): runtime recursion depth guard (MAX_DYN_DEPTH = 256)
+/// for recursive record clones. RAII Drop ensures depth is always decremented
+/// on both Ok and Err returns.
+const REC_DEPTH_GUARD_SOURCE: &str = r#"const A2X_REC_MAX_DEPTH: u32 = 256;
+thread_local! {
+    static A2X_REC_DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+struct A2xRecDepthGuard;
+impl Drop for A2xRecDepthGuard {
+    fn drop(&mut self) {
+        A2X_REC_DEPTH.with(|d| d.set(d.get().saturating_sub(1)));
+    }
+}
+fn a2x_rec_depth_enter() -> A2xResult<A2xRecDepthGuard> {
+    let next = A2X_REC_DEPTH.with(|d| {
+        let n = d.get().saturating_add(1);
+        d.set(n);
+        n
+    });
+    let guard = A2xRecDepthGuard;
+    if next > A2X_REC_MAX_DEPTH {
+        return Err(AutoTrap::Budget);
+    }
+    Ok(guard)
+}
+"#;
+
+fn is_recursive_record(r: &crate::lower::RustRecord, p: &RustProgram) -> bool {
+    fn reaches(
+        target: u32,
+        ty: Ty,
+        p: &RustProgram,
+        seen: &mut std::collections::BTreeSet<u32>,
+    ) -> bool {
+        match ty {
+            Ty::Record(id) => {
+                if id == target {
+                    return true;
+                }
+                if !seen.insert(id) {
+                    return false;
+                }
+                p.records
+                    .iter()
+                    .find(|rec| rec.type_index == id)
+                    .is_some_and(|rec| rec.fields.iter().any(|(_, fty)| reaches(target, *fty, p, seen)))
+            }
+            Ty::List(id) => {
+                if !seen.insert(id) {
+                    return false;
+                }
+                p.list_elems
+                    .iter()
+                    .find(|(lid, _)| **lid == id)
+                    .is_some_and(|(_, elem)| reaches(target, *elem, p, seen))
+            }
+            _ => false,
+        }
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    r.fields
+        .iter()
+        .any(|(_, ty)| reaches(r.type_index, *ty, p, &mut seen))
+}
+
+fn has_recursive_record(p: &RustProgram) -> bool {
+    p.records.iter().any(|r| is_recursive_record(r, p))
+}
+
 /// PLAN-904: per-record explicit helpers + the list-element impl.
 fn coll_record_helpers(
     ctx: &PrintCtx<'_>,
@@ -1060,7 +1133,11 @@ fn coll_record_helpers(
             _ => {}
         }
     }
-    let mut clone_stmts = String::from("    a2x_coll_charge_ctor()?;\n");
+    let mut clone_stmts = if is_recursive_record(r, p) {
+        String::from("    let _rec_guard = a2x_rec_depth_enter()?;\n    a2x_coll_charge_ctor()?;\n")
+    } else {
+        String::from("    a2x_coll_charge_ctor()?;\n")
+    };
     let mut owned: Vec<(String, String)> = Vec::new();
     for (fname, ty) in &r.fields {
         match ty {

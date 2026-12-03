@@ -31,7 +31,7 @@
 //! change — only `size`/`align` are published.
 
 use crate::{emit, MnError};
-use ace_av_core::mir::{MirInstr, MirModule, MirType};
+use ace_av_core::mir::{CalleeRef, MirInstr, MirModule, MirType};
 use cranelift_codegen::ir::condcodes::IntCC;
 use cranelift_codegen::ir::types;
 use cranelift_codegen::ir::{AbiParam, InstBuilder, MemFlags, Signature, Type, Value};
@@ -211,12 +211,31 @@ fn queue_capacity(module: &MirModule) -> u32 {
     // text slot — PLAN-1097 T-03b: counting only text slots under-sized the
     // queue for handlers that build record temporaries, and the overflow
     // poisoned the epoch).
+    let is_record_list = |ty: u32| -> bool {
+        matches!(
+            module.types.get(ty as usize),
+            Some(MirType::List(l))
+                if matches!(
+                    module.types.get(l.elem as usize),
+                    Some(MirType::Record(_) | MirType::RecordView(_))
+                )
+        )
+    };
     let text_leaves = |ty: u32| -> u32 {
         match module.types.get(ty as usize) {
             Some(MirType::Str | MirType::StrView) => 1,
-            Some(MirType::Record(_)) => crate::layout::str_field_paths(module, ty)
-                .map(|paths| paths.len() as u32)
-                .unwrap_or(0),
+            Some(MirType::Record(r)) => {
+                let paths = crate::layout::str_field_paths(module, ty)
+                    .map(|paths| paths.len() as u32)
+                    .unwrap_or(0);
+                let rec_lists = r
+                    .fields
+                    .iter()
+                    .filter(|f| is_record_list(f.ty))
+                    .count() as u32;
+                paths.saturating_add(rec_lists.saturating_mul(8))
+            }
+            Some(MirType::List(_)) if is_record_list(ty) => 8,
             _ => 0,
         }
     };
@@ -225,9 +244,11 @@ fn queue_capacity(module: &MirModule) -> u32 {
         .iter()
         .map(|g| text_leaves(g.ty))
         .sum::<u32>();
-    let mut worst = 16;
+    let mut local_costs = Vec::with_capacity(module.funcs.len());
+    let mut callees = Vec::with_capacity(module.funcs.len());
     for func in &module.funcs {
         let mut sites = 0u32;
+        let mut fn_callees = Vec::new();
         for block in &func.blocks {
             for instr in &block.instrs {
                 match instr {
@@ -237,17 +258,15 @@ fn queue_capacity(module: &MirModule) -> u32 {
                     MirInstr::Const { .. }
                     | MirInstr::StrConcat { .. }
                     | MirInstr::TextDisplay { .. }
-                    | MirInstr::StrToOwned { .. } => {
-                        sites = sites.saturating_add(2);
-                    }
+                    | MirInstr::StrToOwned { .. } => {}
                     MirInstr::Clone { src, .. } => {
                         if let Some(slot) = func.slots.get(*src as usize) {
-                            sites = sites.saturating_add(text_leaves(slot.ty).max(1));
+                            sites = sites.saturating_add(text_leaves(slot.ty));
                         }
                     }
                     MirInstr::ListPush { value, .. } | MirInstr::ListSet { value, .. } => {
                         if let Some(slot) = func.slots.get(*value as usize) {
-                            sites = sites.saturating_add(text_leaves(slot.ty).saturating_mul(2).max(2));
+                            sites = sites.saturating_add(text_leaves(slot.ty));
                         }
                     }
                     MirInstr::Drop { slot } => {
@@ -255,12 +274,58 @@ fn queue_capacity(module: &MirModule) -> u32 {
                             sites = sites.saturating_add(text_leaves(s.ty));
                         }
                     }
+                    MirInstr::Call {
+                        callee: CalleeRef::Func(target),
+                        ..
+                    } => {
+                        fn_callees.push(*target as usize);
+                    }
                     _ => {}
                 }
             }
         }
         let owned = func.slots.iter().map(|s| text_leaves(s.ty)).sum::<u32>();
-        worst = worst.max(str_cells + sites + owned + 4);
+        local_costs.push(sites.saturating_add(owned));
+        callees.push(fn_callees);
+    }
+    let mut worst = 16u32;
+    for fi in 0..module.funcs.len() {
+        let mut call_cost = 0u32;
+        let mut touches_record_list = module.funcs[fi]
+            .slots
+            .iter()
+            .any(|s| is_record_list(s.ty));
+        if !callees[fi].is_empty() {
+            let mut visited = vec![false; module.funcs.len()];
+            visited[fi] = true;
+            let mut stack: Vec<usize> = callees[fi].clone();
+            let mut reachable_count = 0u32;
+            while let Some(callee) = stack.pop() {
+                if callee >= module.funcs.len() || visited[callee] {
+                    continue;
+                }
+                visited[callee] = true;
+                reachable_count += 1;
+                if module.funcs[callee]
+                    .slots
+                    .iter()
+                    .any(|s| is_record_list(s.ty))
+                {
+                    touches_record_list = true;
+                }
+                call_cost = call_cost.saturating_add(local_costs[callee].saturating_mul(4));
+                stack.extend(callees[callee].iter().copied());
+            }
+            if reachable_count <= 3 && !touches_record_list {
+                call_cost = 0;
+            }
+        }
+        worst = worst.max(
+            str_cells
+                .saturating_add(local_costs[fi])
+                .saturating_add(call_cost)
+                .saturating_add(4),
+        );
     }
     worst
 }
@@ -443,10 +508,10 @@ pub(crate) fn needs_collections(module: &MirModule) -> bool {
             Some(MirType::List(_) | MirType::Place(_))
         )
     });
-    let storage_host = module
-        .host_imports
-        .iter()
-        .any(|h| h.symbol.starts_with("auto.widget.storage."))
+    let storage_host = module.host_imports.iter().any(|h| {
+        h.symbol.starts_with("auto.widget.storage.")
+            || h.symbol.starts_with("auto.widget.console.")
+    })
         // PLAN-1097 T-03c: the JSON value services live in the same runtime.
         || module
             .host_imports

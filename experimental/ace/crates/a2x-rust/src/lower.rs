@@ -712,6 +712,18 @@ where
 /// only the Rust static's legal pre-init value. `None` = a field type the
 /// module lane cannot zero-initialize here (named rejection by the caller).
 pub(crate) fn zero_record_init(view: &SemanticView<'_>, id: u32) -> Option<String> {
+    let mut visited = std::collections::BTreeSet::new();
+    zero_record_init_inner(view, id, &mut visited)
+}
+
+fn zero_record_init_inner(
+    view: &SemanticView<'_>,
+    id: u32,
+    visited: &mut std::collections::BTreeSet<u32>,
+) -> Option<String> {
+    if !visited.insert(id) {
+        return None;
+    }
     let record = view.record(id)?;
     let mut fields = String::new();
     for (index, field) in record.fields.iter().enumerate() {
@@ -723,11 +735,12 @@ pub(crate) fn zero_record_init(view: &SemanticView<'_>, id: u32) -> Option<Strin
             Ty::F32 | Ty::F64 => "0.0".to_string(),
             Ty::Bool => "false".to_string(),
             Ty::Str | Ty::StrOwned => "A2xStr::empty()".to_string(),
-            Ty::Record(inner) => zero_record_init(view, inner)?,
+            Ty::Record(inner) => zero_record_init_inner(view, inner, visited)?,
             _ => return None,
         };
         fields.push_str(&format!("f_{}: {value}", sanitize(&field.name)));
     }
+    visited.remove(&id);
     Some(format!("{} {{ {fields} }}", rust_record_name(&record.name)))
 }
 

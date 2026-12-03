@@ -8721,6 +8721,18 @@ fn double_field_init<'a>(
         }
         return std::borrow::Cow::Borrowed(init);
     }
+    if field_type(f) == Some(TypeWord::Float) {
+        if let ExprKind::IntLit(v) = init.kind {
+            return std::borrow::Cow::Owned(Expr {
+                span: init.span,
+                kind: ExprKind::TypedLit {
+                    ty: TypeWord::Float,
+                    bits: (v as f32).to_bits() as u64,
+                },
+            });
+        }
+        return std::borrow::Cow::Borrowed(init);
+    }
     if field_type(f) != Some(TypeWord::Double) {
         return std::borrow::Cow::Borrowed(init);
     }
@@ -9290,7 +9302,7 @@ fn infer_bare_list_fields(node: &mut ComponentNode, records: &[String]) {
                 ExprKind::Method { recv, name, .. } | ExprKind::MethodCall { recv, name, .. } => {
                     matches!(
                         (&recv.kind, name.name.as_str()),
-                        (ExprKind::Var(v), "parse") if v.name == "json"
+                        (ExprKind::Var(v), "parse" | "to_value") if v.name == "json"
                     ) || matches!(
                         (&recv.kind, name.name.as_str()),
                         (ExprKind::Var(v), "get_json" | "get") if v.name == "Http"
@@ -9300,6 +9312,8 @@ fn infer_bare_list_fields(node: &mut ComponentNode, records: &[String]) {
                     let name = callee.name.as_str();
                     name == "json.parse"
                         || name.starts_with("json.parse:")
+                        || name == "json.to_value"
+                        || name.starts_with("json.to_value:")
                         || name == "Http.get_json"
                         || name.starts_with("Http.get_json:")
                         || name == "Http.get"
@@ -9464,8 +9478,15 @@ fn infer_bare_list_fields(node: &mut ComponentNode, records: &[String]) {
     }
     let handlers = node.handlers.clone();
     for f in &mut node.fields {
-        let bare_empty = matches!(&f.init.kind, ExprKind::ArrayLit(items) if items.is_empty());
-        let is_list_word = f.ty.trim() == "List" && f.collection_type.is_none() && bare_empty;
+        let bare_empty = matches!(
+            &f.init.kind,
+            ExprKind::ArrayLit(items)
+                if items.is_empty()
+                    || items.iter().all(|it| matches!(it.kind, ExprKind::ObjectLit { .. }))
+        );
+        let is_list_word = matches!(f.ty.trim(), "List" | "list" | "[]str" | "[]Str")
+            && f.collection_type.is_none()
+            && bare_empty;
         let is_bare = f.ty.trim() == "[]" || is_list_word;
         if !is_bare {
             continue;
@@ -10309,6 +10330,16 @@ fn derive_event_items(
     // 拒绝，一条带记录载荷的 handler 会让其余可执行 handler 一起消失。缺席
     // 的消息与原因进 `absent_handlers`，派发时具名拒绝。
     let mut absent_handlers: Vec<(String, String)> = pre_absent_handlers;
+    struct PendingEventHandler {
+        msg: String,
+        payload: Vec<String>,
+        fn_name: String,
+        params: Vec<crate::source::ast::Param>,
+        stmts: Vec<Stmt>,
+        queues: Vec<String>,
+        span: Span,
+    }
+    let mut pending_handlers: Vec<PendingEventHandler> = Vec::new();
     'handler: for (hi, h) in node.handlers.iter().enumerate() {
         // PLAN-1097 T-03b P-04: a handler whose body is a foreign host effect
         // is **absent** on this lane — the AV and Vue lanes record the same
@@ -10565,33 +10596,294 @@ fn derive_event_items(
         } else {
             format!("__age_ev_on_{}", h.msg)
         };
+        pending_handlers.push(PendingEventHandler {
+            msg: h.msg.clone(),
+            payload,
+            fn_name,
+            params,
+            stmts,
+            queues: queues.iter().map(|q| (*q).to_string()).collect(),
+            span: h.span,
+        });
+    }
+    // PLAN-1217: expand `__age_store_call_<Msg>(args...)` markers on the event
+    // lane (mirrors `age_package/widget_runtime.rs`), dropping any caller whose
+    // target handler was marked absent above (fixpoint).
+    fn collect_store_call_targets(stmts: &[Stmt], out: &mut Vec<String>) {
+        for stmt in stmts {
+            match stmt {
+                Stmt::If { then, els, .. } => {
+                    collect_store_call_targets(&then.stmts, out);
+                    if let Some(els) = els {
+                        collect_store_call_targets(&els.stmts, out);
+                    }
+                }
+                Stmt::While { body, .. } | Stmt::Loop { body, .. } | Stmt::ForIn { body, .. } => {
+                    collect_store_call_targets(&body.stmts, out);
+                }
+                Stmt::Try {
+                    body,
+                    catch,
+                    finally,
+                    ..
+                } => {
+                    collect_store_call_targets(&body.stmts, out);
+                    if let Some(catch) = catch {
+                        collect_store_call_targets(&catch.body.stmts, out);
+                    }
+                    if let Some(finally) = finally {
+                        collect_store_call_targets(&finally.stmts, out);
+                    }
+                }
+                Stmt::ExprStmt { value, .. } => {
+                    if let ExprKind::Call { callee, .. } = &value.kind {
+                        if let Some(target_msg) = callee.name.strip_prefix(STORE_CALL_MARKER) {
+                            out.push(target_msg.to_string());
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    loop {
+        let live_msgs: std::collections::BTreeSet<String> =
+            pending_handlers.iter().map(|h| h.msg.clone()).collect();
+        let mut dropped = false;
+        let mut kept = Vec::with_capacity(pending_handlers.len());
+        for handler in pending_handlers {
+            let mut targets = Vec::new();
+            collect_store_call_targets(&handler.stmts, &mut targets);
+            if let Some(missing) = targets.into_iter().find(|t| !live_msgs.contains(t)) {
+                absent_handlers.push((
+                    handler.msg,
+                    format!(
+                        "handler calls store message `{missing}`, which is absent on the event lane"
+                    ),
+                ));
+                dropped = true;
+            } else {
+                kept.push(handler);
+            }
+        }
+        pending_handlers = kept;
+        if !dropped {
+            break;
+        }
+    }
+    let store_targets: std::collections::BTreeMap<String, (String, Vec<TypeAnn>)> = pending_handlers
+        .iter()
+        .map(|h| {
+            (
+                h.msg.clone(),
+                (
+                    h.fn_name.clone(),
+                    h.params.iter().map(|p| p.ty.clone()).collect(),
+                ),
+            )
+        })
+        .collect();
+    fn expand_event_store_call_markers(
+        stmts: &mut Vec<Stmt>,
+        fields: &[ComponentField],
+        queues: &[String],
+        targets: &std::collections::BTreeMap<String, (String, Vec<TypeAnn>)>,
+        seq: &mut usize,
+    ) {
+        let mut out = Vec::with_capacity(stmts.len());
+        for mut stmt in stmts.drain(..) {
+            match &mut stmt {
+                Stmt::If { then, els, .. } => {
+                    expand_event_store_call_markers(&mut then.stmts, fields, queues, targets, seq);
+                    if let Some(els) = els {
+                        expand_event_store_call_markers(&mut els.stmts, fields, queues, targets, seq);
+                    }
+                }
+                Stmt::While { body, .. } | Stmt::Loop { body, .. } | Stmt::ForIn { body, .. } => {
+                    expand_event_store_call_markers(&mut body.stmts, fields, queues, targets, seq);
+                }
+                Stmt::Try {
+                    body,
+                    catch,
+                    finally,
+                    ..
+                } => {
+                    expand_event_store_call_markers(&mut body.stmts, fields, queues, targets, seq);
+                    if let Some(catch) = catch {
+                        expand_event_store_call_markers(&mut catch.body.stmts, fields, queues, targets, seq);
+                    }
+                    if let Some(finally) = finally {
+                        expand_event_store_call_markers(&mut finally.stmts, fields, queues, targets, seq);
+                    }
+                }
+                _ => {}
+            }
+            let replacement = if let Stmt::ExprStmt { value, span } = &stmt {
+                if let ExprKind::Call { callee, args } = &value.kind {
+                    callee
+                        .name
+                        .strip_prefix(STORE_CALL_MARKER)
+                        .and_then(|target_msg| targets.get(target_msg))
+                        .map(|(target_fn, param_tys)| {
+                            (target_fn.clone(), param_tys.clone(), args.clone(), *span)
+                        })
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            let Some((target_fn, param_tys, args, span)) = replacement else {
+                out.push(stmt);
+                continue;
+            };
+            let call_id = *seq;
+            *seq += 1;
+            let mut call_args = Vec::with_capacity(args.len());
+            for (ai, arg) in args.into_iter().enumerate() {
+                let expr = match arg {
+                    crate::source::ast::Arg::Pos(e)
+                    | crate::source::ast::Arg::MovePos(e)
+                    | crate::source::ast::Arg::Named { value: e, .. } => e,
+                };
+                let local_ident = Ident {
+                    name: format!("__age_ev_sc_a_{call_id}_{ai}"),
+                    span,
+                };
+                out.push(Stmt::Let {
+                    kw: span,
+                    name: local_ident.clone(),
+                    ann: param_tys.get(ai).cloned(),
+                    mutable: false,
+                    value: expr,
+                    span,
+                });
+                call_args.push(crate::source::ast::Arg::Pos(Expr {
+                    span,
+                    kind: ExprKind::Var(local_ident),
+                }));
+            }
+            for queue in queues {
+                out.push(Stmt::Assign {
+                    target: crate::source::ast::AssignTarget {
+                        base: Ident {
+                            name: event_field_local(queue),
+                            span,
+                        },
+                        path: Vec::new(),
+                    },
+                    value: Expr {
+                        span,
+                        kind: ExprKind::Var(Ident {
+                            name: queue.clone(),
+                            span,
+                        }),
+                    },
+                    span,
+                });
+            }
+            for (fi, f) in fields.iter().enumerate() {
+                out.push(cell_set_stmt(
+                    &format!("__age_ev_sc_w_{call_id}_{fi}"),
+                    &f.name,
+                    Expr {
+                        span,
+                        kind: ExprKind::Var(Ident {
+                            name: event_field_local(&f.name),
+                            span,
+                        }),
+                    },
+                    span,
+                ));
+            }
+            out.push(Stmt::Let {
+                kw: span,
+                name: Ident {
+                    name: format!("__age_ev_sc_r_{call_id}"),
+                    span,
+                },
+                ann: Some(TypeAnn {
+                    kind: TypeRef::Builtin(TypeWord::I32),
+                    span,
+                }),
+                mutable: false,
+                value: Expr {
+                    span,
+                    kind: ExprKind::Call {
+                        callee: Ident {
+                            name: target_fn,
+                            span,
+                        },
+                        args: call_args,
+                    },
+                },
+                span,
+            });
+            for f in fields {
+                out.push(Stmt::Assign {
+                    target: crate::source::ast::AssignTarget {
+                        base: Ident {
+                            name: event_field_local(&f.name),
+                            span,
+                        },
+                        path: Vec::new(),
+                    },
+                    value: cell_get_expr(&f.name, span),
+                    span,
+                });
+            }
+            for queue in queues {
+                out.push(Stmt::Assign {
+                    target: crate::source::ast::AssignTarget {
+                        base: Ident {
+                            name: queue.clone(),
+                            span,
+                        },
+                        path: Vec::new(),
+                    },
+                    value: cell_get_expr(queue, span),
+                    span,
+                });
+            }
+        }
+        *stmts = out;
+    }
+    for mut handler in pending_handlers {
+        let mut seq = 0usize;
+        expand_event_store_call_markers(
+            &mut handler.stmts,
+            &node.fields,
+            &handler.queues,
+            &store_targets,
+            &mut seq,
+        );
         out_items.push(Item::Fn(FnItem {
             name: Ident {
-                name: fn_name.clone(),
-                span: h.span,
+                name: handler.fn_name.clone(),
+                span: handler.span,
             },
             type_params: Vec::new(),
-            params,
+            params: handler.params,
             ret: TypeAnn {
                 kind: TypeRef::Builtin(TypeWord::I32),
-                span: h.span,
+                span: handler.span,
             },
             body: Block {
-                stmts,
-                span: h.span,
+                stmts: handler.stmts,
+                span: handler.span,
             },
-            span: h.span,
+            span: handler.span,
             receiver: crate::source::ast::Receiver::Free,
             owner: None,
             script: false,
             proto: false,
             test_attribute: None,
         }));
-        let def_id = super::adapter::free_fn_def_id(&fn_name);
+        let def_id = super::adapter::free_fn_def_id(&handler.fn_name);
         handlers_out.push(ComponentEventHandlerOut {
-            msg: h.msg.clone(),
-            payload,
-            fn_name,
+            msg: handler.msg,
+            payload: handler.payload,
+            fn_name: handler.fn_name,
             def_id,
         });
     }

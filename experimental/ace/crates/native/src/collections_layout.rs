@@ -650,6 +650,14 @@ fn boxed(kind: &str, elem: [u64; 4]) -> [u64; 4] {
     })
 }
 
+pub fn list_words(elem: [u64; 4]) -> [u64; 4] {
+    boxed("list/cell16", elem)
+}
+
+pub fn i64_words() -> [u64; 4] {
+    leaf("i64")
+}
+
 /// The JSON value shapes for one module. Run after the shared verify and the
 /// native type whitelist, like `descriptors`.
 pub fn json_words(m: &MirModule) -> Result<JsonWords, MnError> {

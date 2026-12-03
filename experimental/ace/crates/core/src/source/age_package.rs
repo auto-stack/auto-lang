@@ -2878,18 +2878,48 @@ impl ModelRecordLiteral<'_> {
                         span,
                     ));
                 };
-                for item in items {
-                    self.expand(item, Some(element), true)?;
-                }
-                if nested {
+                if nested || !items.is_empty() {
+                    let taken = std::mem::take(items);
                     let name = Ident {
                         name: format!("{AGE_PACKAGE_HIDDEN_PREFIX}model_data_{}", self.next),
                         span,
                     };
                     self.next += 1;
-                    let replacement = ExprKind::Method {
+                    self.stmts.push(Stmt::Let {
+                        kw: span,
+                        name: name.clone(),
+                        ann: Some(ann.clone()),
+                        mutable: !taken.is_empty(),
+                        value: Expr {
+                            kind: ExprKind::ArrayLit(Vec::new()),
+                            span,
+                        },
+                        span,
+                    });
+                    for mut item in taken {
+                        let item_span = item.span;
+                        self.expand(&mut item, Some(element), true)?;
+                        self.stmts.push(Stmt::ExprStmt {
+                            value: Expr {
+                                kind: ExprKind::Method {
+                                    recv: Box::new(Expr {
+                                        kind: ExprKind::Var(name.clone()),
+                                        span: item_span,
+                                    }),
+                                    name: Ident {
+                                        name: "push".into(),
+                                        span: item_span,
+                                    },
+                                    args: vec![Arg::Pos(item)],
+                                },
+                                span: item_span,
+                            },
+                            span: item_span,
+                        });
+                    }
+                    expr.kind = ExprKind::Method {
                         recv: Box::new(Expr {
-                            kind: ExprKind::Var(name.clone()),
+                            kind: ExprKind::Var(name),
                             span,
                         }),
                         name: Ident {
@@ -2898,15 +2928,6 @@ impl ModelRecordLiteral<'_> {
                         },
                         args: Vec::new(),
                     };
-                    let kind = std::mem::replace(&mut expr.kind, replacement);
-                    self.stmts.push(Stmt::Let {
-                        kw: span,
-                        name,
-                        ann: Some(ann.clone()),
-                        mutable: false,
-                        value: Expr { kind, span },
-                        span,
-                    });
                 }
             }
             ExprKind::ObjectLit { fields } => {

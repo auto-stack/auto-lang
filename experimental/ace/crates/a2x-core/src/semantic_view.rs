@@ -386,6 +386,7 @@ impl<'a> SemanticView<'a> {
         let functions = collect_functions(module, None)?;
         let records = collect_records(module)?;
         let variants = collect_variants(module)?;
+        validate_recursive_types(module, &records, &variants)?;
         let (
             trace_defs,
             platform_defs,
@@ -551,6 +552,9 @@ impl<'a> SemanticView<'a> {
         let fragment_foreign = credential
             .foreign_rows()
             .map(|rows| (rows, functions[0].body_index));
+        let records = collect_records(module)?;
+        let variants = collect_variants(module)?;
+        validate_recursive_types(module, &records, &variants)?;
         let view = SemanticView {
             event_text_display: false,
             module,
@@ -560,8 +564,8 @@ impl<'a> SemanticView<'a> {
             http_suspending: BTreeSet::new(),
             functions,
             externals: collect_externals(module, credential.def_id_text())?,
-            records: collect_records(module)?,
-            variants: collect_variants(module)?,
+            records,
+            variants,
             resource_plan: None,
             fragment_plan,
             coll_plan: None,
@@ -1175,6 +1179,10 @@ impl<'a> SemanticView<'a> {
     /// the semantic fingerprint and canonical signature — never spans or
     /// table indices.
     pub fn ty_name(&self, ty: Ty) -> String {
+        self.ty_name_inner(ty, &mut BTreeSet::new())
+    }
+
+    fn ty_name_inner(&self, ty: Ty, seen_lists: &mut BTreeSet<u32>) -> String {
         match ty {
             Ty::Record(id) => self
                 .record(id)
@@ -1184,10 +1192,17 @@ impl<'a> SemanticView<'a> {
                 .variant(id)
                 .map(|v| v.name.clone())
                 .unwrap_or_else(|| format!("variant#{}", id)),
-            Ty::List(id) => match self.list_elem(id) {
-                Ok(elem) => format!("List<{}>", self.ty_name(elem)),
-                Err(_) => format!("list#{}", id),
-            },
+            Ty::List(id) => {
+                if !seen_lists.insert(id) {
+                    return format!("list#{}", id);
+                }
+                let rendered = match self.list_elem(id) {
+                    Ok(elem) => format!("List<{}>", self.ty_name_inner(elem, seen_lists)),
+                    Err(_) => format!("list#{}", id),
+                };
+                seen_lists.remove(&id);
+                rendered
+            }
             other => other.as_str().to_string(),
         }
     }
@@ -1882,7 +1897,7 @@ fn collect_records(module: &hir::Module) -> Result<Vec<RecordFacts>, A2xReject> 
                 continue;
             }
             let is_res = rec.fields.iter().any(|f| match f.ty {
-                Ty::StrOwned => true,
+                Ty::StrOwned | Ty::List(_) | Ty::Variant(_) | Ty::Dyn | Ty::Object(_) => true,
                 Ty::Record(id) => resource.get(&id).copied().unwrap_or(false),
                 _ => false,
             });
@@ -1930,6 +1945,191 @@ fn collect_variants(module: &hir::Module) -> Result<Vec<VariantFacts>, A2xReject
         }
     }
     Ok(variants)
+}
+
+/// Design 69 r2 (PLAN-1217): max type nodes and back-edges per recursive type closure.
+pub const MAX_RECURSIVE_TYPE_NODES: usize = 256;
+/// Design 69 r2 (PLAN-1217): max back-edges per recursive type closure.
+pub const MAX_RECURSIVE_BACK_EDGES: usize = 256;
+
+fn validate_recursive_types(
+    module: &hir::Module,
+    records: &[RecordFacts],
+    variants: &[VariantFacts],
+) -> Result<(), A2xReject> {
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum NodeKind {
+        Record,
+        List,
+        Variant,
+    }
+    struct WalkState {
+        seen_nodes: BTreeSet<u32>,
+        back_edges: usize,
+    }
+
+    let rec_map: BTreeMap<u32, &RecordFacts> =
+        records.iter().map(|r| (r.type_index, r)).collect();
+    let var_map: BTreeMap<u32, &VariantFacts> =
+        variants.iter().map(|v| (v.type_index, v)).collect();
+    let mut list_elems: BTreeMap<u32, Ty> = BTreeMap::new();
+    for (idx, td) in module.types.iter().enumerate() {
+        if let hir::TypeKind::List { elem } = &td.kind {
+            list_elems.insert(idx as u32, resolve_ty(module, *elem)?);
+        }
+    }
+
+    fn walk(
+        ty: Ty,
+        rec_map: &BTreeMap<u32, &RecordFacts>,
+        var_map: &BTreeMap<u32, &VariantFacts>,
+        list_elems: &BTreeMap<u32, Ty>,
+        path: &mut Vec<(u32, NodeKind)>,
+        done: &mut BTreeSet<u32>,
+        state: &mut WalkState,
+    ) -> Result<(), A2xReject> {
+        let (idx, kind) = match ty {
+            Ty::Record(id) => (id, NodeKind::Record),
+            Ty::List(id) => (id, NodeKind::List),
+            Ty::Variant(id) => (id, NodeKind::Variant),
+            _ => return Ok(()),
+        };
+        if let Some(pos) = path.iter().position(|(id, _)| *id == idx) {
+            let cycle = &path[pos..];
+            if cycle.iter().any(|(_, k)| *k == NodeKind::Variant) {
+                return Err(A2xReject::unsupported_type(
+                    "recursive edge through variant payload is unsupported",
+                ));
+            }
+            let has_consecutive_lists = cycle
+                .windows(2)
+                .any(|w| w[0].1 == NodeKind::List && w[1].1 == NodeKind::List)
+                || (cycle.last().map(|(_, k)| *k) == Some(NodeKind::List)
+                    && cycle.first().map(|(_, k)| *k) == Some(NodeKind::List));
+            if has_consecutive_lists {
+                return Err(A2xReject::unsupported_type(
+                    "recursive edge through consecutive list types is unsupported",
+                ));
+            }
+            match kind {
+                NodeKind::Record => {
+                    if !cycle.iter().any(|(_, k)| *k == NodeKind::List) {
+                        return Err(A2xReject::unsupported_type(
+                            "direct non-list recursive record cycle is unsupported",
+                        ));
+                    }
+                }
+                NodeKind::List => {
+                    if !cycle.iter().any(|(_, k)| *k == NodeKind::Record) {
+                        return Err(A2xReject::unsupported_type(
+                            "recursive edge through a non-record type is unsupported",
+                        ));
+                    }
+                }
+                NodeKind::Variant => {
+                    return Err(A2xReject::unsupported_type(
+                        "recursive edge through variant payload is unsupported",
+                    ));
+                }
+            }
+            state.back_edges += 1;
+            if state.back_edges > MAX_RECURSIVE_BACK_EDGES {
+                return Err(A2xReject::unsupported_type(
+                    "recursive type closure exceeds 256 back-edges budget",
+                ));
+            }
+            return Ok(());
+        }
+        if done.contains(&idx) {
+            return Ok(());
+        }
+        state.seen_nodes.insert(idx);
+        if state.seen_nodes.len() > MAX_RECURSIVE_TYPE_NODES {
+            return Err(A2xReject::unsupported_type(
+                "recursive type closure exceeds 256 type nodes budget",
+            ));
+        }
+        path.push((idx, kind));
+        match kind {
+            NodeKind::Record => {
+                if let Some(rec) = rec_map.get(&idx) {
+                    for f in &rec.fields {
+                        walk(f.ty, rec_map, var_map, list_elems, path, done, state)?;
+                    }
+                }
+            }
+            NodeKind::List => {
+                if let Some(elem) = list_elems.get(&idx) {
+                    walk(*elem, rec_map, var_map, list_elems, path, done, state)?;
+                }
+            }
+            NodeKind::Variant => {
+                if let Some(var) = var_map.get(&idx) {
+                    for arm in &var.arms {
+                        if let Some(p) = arm.payload {
+                            walk(p, rec_map, var_map, list_elems, path, done, state)?;
+                        }
+                    }
+                }
+            }
+        }
+        path.pop();
+        if path.is_empty() {
+            done.insert(idx);
+        }
+        Ok(())
+    }
+
+    let mut done = BTreeSet::new();
+    for rec in records {
+        let mut path = Vec::new();
+        let mut state = WalkState {
+            seen_nodes: BTreeSet::new(),
+            back_edges: 0,
+        };
+        walk(
+            Ty::Record(rec.type_index),
+            &rec_map,
+            &var_map,
+            &list_elems,
+            &mut path,
+            &mut done,
+            &mut state,
+        )?;
+    }
+    for var in variants {
+        let mut path = Vec::new();
+        let mut state = WalkState {
+            seen_nodes: BTreeSet::new(),
+            back_edges: 0,
+        };
+        walk(
+            Ty::Variant(var.type_index),
+            &rec_map,
+            &var_map,
+            &list_elems,
+            &mut path,
+            &mut done,
+            &mut state,
+        )?;
+    }
+    for list_id in list_elems.keys() {
+        let mut path = Vec::new();
+        let mut state = WalkState {
+            seen_nodes: BTreeSet::new(),
+            back_edges: 0,
+        };
+        walk(
+            Ty::List(*list_id),
+            &rec_map,
+            &var_map,
+            &list_elems,
+            &mut path,
+            &mut done,
+            &mut state,
+        )?;
+    }
+    Ok(())
 }
 
 fn widget_http_op(module: &hir::Module, index: usize) -> Option<&'static http_ops::HttpSourceOp> {
@@ -2400,4 +2600,199 @@ pub fn block_always_terminates(body: &hir::Body, id: hir::BlockId) -> bool {
             } => block_always_terminates(body, *then) && block_always_terminates(body, *eb),
             _ => false,
         })
+}
+
+#[cfg(test)]
+mod plan1217_tests {
+    use super::*;
+
+    fn test_module(types: Vec<hir::TypeDef>) -> hir::Module {
+        hir::Module {
+            id_text: "m_test".into(),
+            path: None,
+            types,
+            defs: Vec::new(),
+            bodies: Vec::new(),
+            span: ace_core::atom_text::Span { start: 0, end: 0 },
+        }
+    }
+
+    fn i32_decl() -> hir::TypeDef {
+        hir::TypeDef {
+            id_text: "t_i32".into(),
+            kind: hir::TypeKind::I32,
+            span: ace_core::atom_text::Span { start: 0, end: 0 },
+        }
+    }
+
+    #[test]
+    fn plan1217_validate_recursive_types_boundaries_and_rejects() {
+        // 1. Direct non-list cycle Record -> Record
+        {
+            let m = test_module(vec![
+                i32_decl(),
+                hir::TypeDef {
+                    id_text: "t_rec_Direct".into(),
+                    kind: hir::TypeKind::Record(hir::RecordShape {
+                        fields: vec![hir::RecordField {
+                            name: "self_ref".into(),
+                            ty: hir::TypeUse::Ref(hir::TypeId(1)),
+                        }],
+                    }),
+                    span: ace_core::atom_text::Span { start: 0, end: 0 },
+                },
+            ]);
+            let records = collect_records(&m).unwrap();
+            let variants = collect_variants(&m).unwrap();
+            let err = validate_recursive_types(&m, &records, &variants)
+                .expect_err("direct record cycle must be rejected");
+            assert!(err.detail.contains("direct non-list recursive record cycle"), "{}", err.detail);
+        }
+
+        // 2. Consecutive List<List<A>> cycle
+        {
+            let m = test_module(vec![
+                i32_decl(),
+                hir::TypeDef {
+                    id_text: "t_rec_A".into(),
+                    kind: hir::TypeKind::Record(hir::RecordShape {
+                        fields: vec![hir::RecordField {
+                            name: "x".into(),
+                            ty: hir::TypeUse::Ref(hir::TypeId(3)),
+                        }],
+                    }),
+                    span: ace_core::atom_text::Span { start: 0, end: 0 },
+                },
+                hir::TypeDef {
+                    id_text: "t_list_A".into(),
+                    kind: hir::TypeKind::List {
+                        elem: hir::TypeUse::Ref(hir::TypeId(1)),
+                    },
+                    span: ace_core::atom_text::Span { start: 0, end: 0 },
+                },
+                hir::TypeDef {
+                    id_text: "t_list_list_A".into(),
+                    kind: hir::TypeKind::List {
+                        elem: hir::TypeUse::Ref(hir::TypeId(2)),
+                    },
+                    span: ace_core::atom_text::Span { start: 0, end: 0 },
+                },
+            ]);
+            let records = collect_records(&m).unwrap();
+            let variants = collect_variants(&m).unwrap();
+            let err = validate_recursive_types(&m, &records, &variants)
+                .expect_err("List<List<A>> cycle must be rejected");
+            assert!(err.detail.contains("consecutive list"), "{}", err.detail);
+        }
+
+        // 3. Variant recursive payload
+        {
+            let m = test_module(vec![
+                i32_decl(),
+                hir::TypeDef {
+                    id_text: "t_variant_V".into(),
+                    kind: hir::TypeKind::Variant {
+                        arms: vec![
+                            hir::VariantArmDecl {
+                                name: "None".into(),
+                                payload: None,
+                            },
+                            hir::VariantArmDecl {
+                                name: "More".into(),
+                                payload: Some(hir::TypeUse::Ref(hir::TypeId(2))),
+                            },
+                        ],
+                    },
+                    span: ace_core::atom_text::Span { start: 0, end: 0 },
+                },
+                hir::TypeDef {
+                    id_text: "t_list_V".into(),
+                    kind: hir::TypeKind::List {
+                        elem: hir::TypeUse::Ref(hir::TypeId(1)),
+                    },
+                    span: ace_core::atom_text::Span { start: 0, end: 0 },
+                },
+            ]);
+            let records = collect_records(&m).unwrap();
+            let variants = collect_variants(&m).unwrap();
+            let err = validate_recursive_types(&m, &records, &variants)
+                .expect_err("variant recursive payload must be rejected");
+            assert!(err.detail.contains("variant payload"), "{}", err.detail);
+        }
+
+        // 4. Exact 256 type nodes accepted vs 257 rejected
+        for (rec_count, expect_ok) in [(255usize, true), (256usize, false)] {
+            let mut types = vec![i32_decl()];
+            let list_id = (rec_count + 1) as u32;
+            for i in 0..rec_count {
+                let next = if i + 1 < rec_count {
+                    hir::TypeId((i + 2) as u32)
+                } else {
+                    hir::TypeId(list_id)
+                };
+                types.push(hir::TypeDef {
+                    id_text: format!("t_rec_N{i}"),
+                    kind: hir::TypeKind::Record(hir::RecordShape {
+                        fields: vec![hir::RecordField {
+                            name: "next".into(),
+                            ty: hir::TypeUse::Ref(next),
+                        }],
+                    }),
+                    span: ace_core::atom_text::Span { start: 0, end: 0 },
+                });
+            }
+            types.push(hir::TypeDef {
+                id_text: "t_list_N0".into(),
+                kind: hir::TypeKind::List {
+                    elem: hir::TypeUse::Ref(hir::TypeId(1)),
+                },
+                span: ace_core::atom_text::Span { start: 0, end: 0 },
+            });
+            let m = test_module(types);
+            let records = collect_records(&m).unwrap();
+            let variants = collect_variants(&m).unwrap();
+            let res = validate_recursive_types(&m, &records, &variants);
+            if expect_ok {
+                res.expect("256 type nodes boundary must be accepted");
+            } else {
+                let err = res.expect_err("257 type nodes must be rejected");
+                assert!(err.detail.contains("256 type nodes"), "{}", err.detail);
+            }
+        }
+
+        // 5. Exact 256 back-edges accepted vs 257 rejected
+        for (edge_count, expect_ok) in [(256usize, true), (257usize, false)] {
+            let mut fields = Vec::with_capacity(edge_count);
+            for i in 0..edge_count {
+                fields.push(hir::RecordField {
+                    name: format!("c{i}"),
+                    ty: hir::TypeUse::Ref(hir::TypeId(2)),
+                });
+            }
+            let m = test_module(vec![
+                i32_decl(),
+                hir::TypeDef {
+                    id_text: "t_rec_Wide".into(),
+                    kind: hir::TypeKind::Record(hir::RecordShape { fields }),
+                    span: ace_core::atom_text::Span { start: 0, end: 0 },
+                },
+                hir::TypeDef {
+                    id_text: "t_list_Wide".into(),
+                    kind: hir::TypeKind::List {
+                        elem: hir::TypeUse::Ref(hir::TypeId(1)),
+                    },
+                    span: ace_core::atom_text::Span { start: 0, end: 0 },
+                },
+            ]);
+            let records = collect_records(&m).unwrap();
+            let variants = collect_variants(&m).unwrap();
+            let res = validate_recursive_types(&m, &records, &variants);
+            if expect_ok {
+                res.expect("256 back-edges boundary must be accepted");
+            } else {
+                let err = res.expect_err("257 back-edges must be rejected");
+                assert!(err.detail.contains("256 back-edges"), "{}", err.detail);
+            }
+        }
+    }
 }

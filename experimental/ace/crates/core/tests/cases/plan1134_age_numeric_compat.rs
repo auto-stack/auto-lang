@@ -102,3 +102,155 @@ fn p1134_non_legacy_package_keeps_strict_numerics() {
         "expected a named type mismatch, got {codes:?}"
     );
 }
+
+#[test]
+fn p1217_legacy_widget_to_int_resolves_to_i32_and_auto_fn_keeps_option() {
+    // Legacy widget handler calling `"42".to_int()` resolves to `int` (`i32`)
+    // even when `graft_package_integer_parse` injects `STDLIB_TEXT_TO_INT_OPT`.
+    let widget_src = r#"
+widget DockProbe {
+    model {
+        var width int = 0
+    }
+    msg { Init }
+    on {
+        .Init -> {
+            .width = "42".to_int()
+        }
+    }
+    view {
+        text "x" {}
+    }
+}
+"#;
+    let res = compile_age_package(
+        &[unit("main", widget_src)],
+        "app::main",
+        LegacyWidgetAlias::Accept,
+        &[PACKAGES_CAPABILITY.into()],
+    );
+    assert!(res.is_ok(), "legacy widget `.to_int()` must resolve to int: {res:?}");
+
+    // Ordinary `SourceProfile::Auto` fn in a non-legacy `node` package continues
+    // returning `?int` (`Option.unwrap_or`).
+    let auto_fn_src = r#"
+pub fn helper() int {
+    return "42".to_int().unwrap_or(0)
+}
+node X {
+    view {
+        text "x" {}
+    }
+}
+"#;
+    let auto_res = compile_age_package(
+        &[unit("main", auto_fn_src)],
+        "app::main",
+        LegacyWidgetAlias::Accept,
+        &[PACKAGES_CAPABILITY.into()],
+    );
+    assert!(
+        auto_res.is_ok(),
+        "ordinary Auto fn `.to_int()` must keep returning `?int`: {auto_res:?}"
+    );
+}
+
+#[test]
+fn p1217_event_lane_expands_store_call_markers() {
+    let store_src = r#"
+store CounterStore {
+    model {
+        var count int = 0
+    }
+    msg { Inc }
+    on {
+        .Inc -> {
+            .count = .count + 1
+        }
+    }
+}
+"#;
+    let app_src = r#"
+use counter_store: CounterStore
+
+widget App {
+    msg { Hit }
+    view {
+        col {
+            text "ok"
+        }
+    }
+    on {
+        .Hit -> {
+            store.Inc()
+        }
+    }
+}
+"#;
+    let units = [unit("counter_store", store_src), unit("main", app_src)];
+    let checked = ace_core::source::age_package::compile_age_package_event_program_with_node(
+        &units,
+        "app::main",
+        LegacyWidgetAlias::Accept,
+        &[PACKAGES_CAPABILITY.into()],
+        None,
+        true,
+        Some("App"),
+    );
+    assert!(
+        checked.is_ok(),
+        "event lane must expand `__age_store_call_*` markers: {:?}",
+        checked.err()
+    );
+}
+
+#[test]
+fn p1217_bare_list_field_with_json_to_value_infers_list_dyn() {
+    let store_src = r#"
+store TreeStore {
+    model {
+        var tree_nodes []str = []
+    }
+    msg { Load }
+    on {
+        .Load -> {
+            .tree_nodes = json.to_value(fs.tree(".", 2))
+        }
+    }
+}
+"#;
+    let app_src = r#"
+use tree_store: TreeStore
+
+widget App {
+    msg { Init }
+    view {
+        col {
+            text "ok"
+        }
+    }
+    on {
+        .Init -> {
+            store.Load()
+        }
+    }
+}
+"#;
+    let units = [unit("tree_store", store_src), unit("main", app_src)];
+    let checked = ace_core::source::age_package::compile_age_package_event_program_with_node(
+        &units,
+        "app::main",
+        LegacyWidgetAlias::Accept,
+        &[PACKAGES_CAPABILITY.into(), "json.value/1".into(), "widget.host/1".into()],
+        None,
+        true,
+        Some("App"),
+    )
+    .expect("json.to_value into bare list field must compile as List<Dyn>");
+    let field = checked
+        .fields
+        .iter()
+        .find(|(name, _)| name == "st_tree_nodes")
+        .expect("st_tree_nodes field");
+    assert_eq!(field.1, "List");
+}

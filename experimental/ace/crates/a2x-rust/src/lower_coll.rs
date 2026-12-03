@@ -4368,7 +4368,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     // PLAN-1168 T-03: a `&self` receiver cannot lend its
                     // field as `&mut`; the read CLONES (an immutable
                     // receiver's field is read-only by contract).
-                    if self.field_of_view_record_param(id) {
+                    if self.field_of_view_record_param(id) || self.is_borrowed_record_expr(base) {
                         let list_ty = self.view.resolve_use_ty(e.ty)?;
                         if let Ty::List(lid) = list_ty {
                             let elem = self.view.list_elem(lid)?;
@@ -5366,12 +5366,45 @@ pub fn collect_list_elems(
     ty: Option<Ty>,
     out: &mut std::collections::BTreeMap<u32, Ty>,
 ) {
+    let mut visited = std::collections::BTreeSet::new();
+    collect_list_elems_inner(view, ty, out, &mut visited);
+}
+
+fn collect_list_elems_inner(
+    view: &SemanticView<'_>,
+    ty: Option<Ty>,
+    out: &mut std::collections::BTreeMap<u32, Ty>,
+    visited: &mut std::collections::BTreeSet<u32>,
+) {
     let Some(t) = ty else { return };
     match t {
         Ty::List(id) => {
+            if !visited.insert(id) {
+                return;
+            }
             if let Ok(e) = view.list_elem(id) {
                 out.insert(id, e);
-                collect_list_elems(view, Some(e), out);
+                collect_list_elems_inner(view, Some(e), out, visited);
+            }
+        }
+        Ty::Record(id) => {
+            if !visited.insert(id) {
+                return;
+            }
+            if let Some(rec) = view.record(id) {
+                for f in &rec.fields {
+                    collect_list_elems_inner(view, Some(f.ty), out, visited);
+                }
+            }
+        }
+        Ty::Variant(id) => {
+            if !visited.insert(id) {
+                return;
+            }
+            if let Some(var) = view.variant(id) {
+                for arm in &var.arms {
+                    collect_list_elems_inner(view, arm.payload, out, visited);
+                }
             }
         }
         _ => {}
