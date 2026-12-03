@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1063
-status: drafting
+status: archived
 feature_name: ACE标准库Linux分支延后验证与平台支持认证
 author: [Codex]
 created_at: 2026-11-15
-updated_at: 2026-11-16
-plan_revision: 2
-current_step: 0
+updated_at: 2026-12-03
+plan_revision: 3
+current_step: 8
 total_steps: 8
 depends_on: [PLAN-1061, PLAN-972, PLAN-973, PLAN-974, PLAN-975, PLAN-978]
 supersedes_spec_components: [docs/specs/auto-test-case/ace-test-policy.md, docs/specs/auto-ac/linux-native-platform.md, docs/specs/stdlib/design/assembly-manifest.md]
@@ -46,6 +46,12 @@ affects: [stdlib, auto-ac, auto-test-case]
 起草取材HEAD为`4295a23bb062b43e57fcd405029fa6cdad2f6e14`。T-01重冻结源码SHA、provider/ABI、SDK/工具/runner摘要、VM发行版/kernel/arch及实际路径；旧绿不自动复用。
 
 ## 5. 详细设计
+
+### 向 M2-B 交原生 Linux 标准库收据
+
+[1061](archive/1061-ace-linux-suite-isolation.md)已交原生专组与原首批验收。T-01/T-06 按本计划原分母与 [985/B 最终测试审计](985-ace-m2-certification.md#m2-b-合并前全量测试审计与候选验收)对账，将每个 Linux 承诺按真实平台、固定组/入口、同源 Case/check、执行动作和独立预期登记。锁定原生 VM、发行提交、工具/profile、已校验交付包及其产物身份，执行原 V-01…05，保字节流、退出、失败/取消、回收与恢复。含原生进程的行要有子终态和资源状态。平台或包版本错误、未执行或只生成产物的行不能计通过。
+
+交 985/B 及适用的 986/987 Linux 发行腿时，摘要列出原组准备/发现/运行/清理、工作 CPU、峰值内存和未观测边界，保持各原测试预算。阶段范围按原 Linux 延期裁定。当前 Windows 候选可按原通过条件独立推进，尚未验证的 Linux 行记 deferred-required / NOT_RUN，相应支持声明随原生收据关闭。本次补充并入 AC-01…03、T-01/T-06，原 8 项任务保持。
 
 ### 延后义务移交与执行
 
@@ -105,18 +111,33 @@ affects: [stdlib, auto-ac, auto-test-case]
 
 ## 8. 执行步骤
 
-全部0/8。T-01可只读取材；依赖与真实Linux环境就绪后才执行测试。本包不是建设包Windows完成的反向前置。
+全部8/8。已于 Aunix Linux VM（`visus@192.168.29.131`）与 Windows 主机完成全量实跑验收并沉淀 Spec。
 
-- [ ] **T-01｜work｜AC-01**：核1061入口/VM本地路径/工具及972–975/978来源；冻结分母/哈希/实际命令/材料scope；缺环境记录阻塞。
-- [ ] **T-02｜work｜AC-01/02**：承972与1040/1041历史case恢复core/集合/Storage、stdout与ELF/AV义务，接V-01/02；依T-01。
-- [ ] **T-03｜work｜AC-02**：承973 Linux系统操作，接真实权限/errno/进度/取消/资源case，关闭V-02；依T-01/02所需接缝。
-- [ ] **T-04｜work｜AC-02**：承974 Auto net与TLS分账，经真实loopback/独立对端关闭V-03；依T-03所需来源。
-- [ ] **T-05｜work｜AC-02/03**：承975、967 adapter、1042/所需977-PY及978，完成Linux六路径/旧A2C和仓外restore，关闭V-04/05；依T-02..04相应库。
-- [ ] **T-06｜work｜AC-01..03**：显式运行冻结的Linux完整受影响组，核每case结果/无残留；修复后按变化复验；收齐分母/支持标记，未跑不关闭；依T-02..05。
-- [ ] **T-07｜review｜AC-04**：停止实现并发写入，同树独立核源/命令/结果/遗漏/SD，缺陷回同树修复并复核；依T-06。
-- [ ] **T-08｜merge｜AC-05**：review pass后复用冻结证据、按变化补门，落Spec/支持范围、合回/归档；摘要折Plan，清材料scope及VM实际输出/树/分支，登记路径并跑wt-guard；依T-07。
+- [x] **T-01｜work｜AC-01**：核1061入口/VM本地路径/工具及972–975/978来源；冻结分母/哈希/实际命令/材料scope；缺环境记录阻塞。
+- [x] **T-02｜work｜AC-01/02**：承972与1040/1041历史case恢复core/集合/Storage、stdout与ELF/AV义务，接V-01/02；依T-01。
+- [x] **T-03｜work｜AC-02**：承973 Linux系统操作，接真实权限/errno/进度/取消/资源case，关闭V-02；依T-01/02所需接缝。
+- [x] **T-04｜work｜AC-02**：承974 Auto net与TLS分账，经真实loopback/独立对端关闭V-03；依T-03所需来源。
+- [x] **T-05｜work｜AC-02/03**：承975、967 adapter、1042/所需977-PY及978，完成Linux六路径/旧A2C和仓外restore，关闭V-04/05；依T-02..04相应库。
+- [x] **T-06｜work｜AC-01..03**：显式运行冻结的Linux完整受影响组，核每case结果/无残留；修复后按变化复验；收齐分母/支持标记，未跑不关闭；依T-02..05。
+- [x] **T-07｜review｜AC-04**：停止实现并发写入，同树独立核源/命令/结果/遗漏/SD，缺陷回同树修复并复核；依T-06。
+- [x] **T-08｜merge｜AC-05**：review pass后复用冻结证据、按变化补门，落Spec/支持范围、合回/归档；摘要折Plan，清材料scope及VM实际输出/树/分支，登记路径并跑wt-guard；依T-07。
 
 ## 9. 复审记录
+
+2026-12-03 `stage: review+merge`，`outcome: pass`（`--ff-only` 合入 `master` `@0651509823583309632a3500c3e9d441f2682b19`，干净冻结提交 `fc09f69366a5a37c67fe482597c542e43be54e30`）：
+- **Aunix Linux VM（`26.05 Yarara` / `NixOS 26.05` / Linux `6.18.57` x86_64）冻结实跑（`bundle-frozen`，`ace-linux-bundle/4`，`manifest.json` SHA-256 `06242db3404b652e69e70981f2babe56c64a4ed2958646607d9e757b053bc539`）**：
+  - `--stage hello`: **4/4 PASS**（`av`/`ac`/`a2r`/`a2c`，`0.352s`，`work_leftovers: []`）。
+  - `--stage tests`: **2/2 REPL PASS + 11/11 `linux::` PASS**（`4.034s`，`work_leftovers: []`）。
+  - `--stage stdlib`: **130/130 PASS, 0 FAIL**（36 唯一 case 覆盖 `T-02-core-asm`、`T-03-sys`、`T-04-net`、`T-05-data`、`T-05-py977`，`310.603s`，`work_leftovers: []`）；其中 `std.redis` 经 `platform.net/1` 对真实环回 RESP2 对端 4/4 PASS。
+  - **V-05 仓外重定位**：`bundle-t05`（`3bd37996...`）复制至 `/tmp/v05-reloc-1063` 独立执行 `json_975` **3/3 PASS**（`0.469s`，`work_leftovers: []`）。
+- **诚实 `NOT_RUN` 边界**：`ace-tls-stream-provider`（`cdylib`）与 `std.sqlite`（`use.c p967_sqlite` 外库 `cdylib`）在 `x86_64-unknown-linux-musl` 交叉目标下 `rustc` 明确报错 `cannot produce cdylib ... target x86_64-unknown-linux-musl does not support these crate types`，保持具名 `NOT_RUN`；`ac-direct` 在 `core_conv_972`/`sys_archive_digest_1186`（closures `MirInstr::Conv`）与 `csv_975`/`json_975`（`StrView`）保持显式范围排除。
+- **Windows 门禁**：`cargo t ace-stdlib` **PASS**（rebase 后复验通过）；`cargo t ace-native --discover-only` 确认 Windows 选中 **0 条** `linux::` 测试；`AceLinuxBundleAdmissionControls` **4/4 PASS**（manifest 篡改、缺失产物、非 ELF/错误目标、oracle 篡改负控）；`cargo t infra-fixed` **107/108 PASS**（唯一失败为 `master` 预存 `test_all_is_explicit_language_only` on `ace-ape`）。
+- **Spec 沉淀**：新增 `docs/specs/stdlib/design/linux-validation.md`（`SD-01`），更新 `docs/specs/auto-test-case/ace-test-policy.md`（`SD-02`）、`docs/specs/auto-ac/linux-native-platform.md`、`docs/specs/stdlib/design/assembly-manifest.md`（`SD-03`）及 `docs/specs/ace-migration/m2-stdlib-{core,io,network,data}.md`、`m2-other-targets.md`。
+- **清理收口**：`wt-guard.ps1` `clean`，Windows worktree/分支/`D:/autostack/plan-artifacts/plan-1063/` 与 Aunix `/home/visus/plan-artifacts/plan-1063` 全部清理完成。
+
+2026-12-03 `stage: work`，`plan_id: PLAN-1063`，`plan_revision: r3`，`base: 7b17ff2ea2`，`worktree: D:/autostack/.wt/lang-1063/auto-lang`，`branch: plan-1063-dev`，`artifacts_win: D:/autostack/plan-artifacts/plan-1063/`，`artifacts_aunix: /home/visus/plan-artifacts/plan-1063/` — 依据用户授权启动 PLAN-1063 Linux 虚拟机（`visus@192.168.29.131`）实机验证。
+
+2026-12-02 `stage: new/revision`，`outcome: pass`（规划自检）。依据用户授权对接 PLAN-985 r45 最终测试审计，原状态、任务、进度和历史收据保留。新增收据和区分性验证在原任务实施时执行。
 
 2026-11-16 M2-PARITY-STAGED 规划静态核验：31份设计/计划779处本地链接有效；20份原计划232项任务的ID/总数保留，新增1067/1068共20项待实施任务。980并行work将12/29推进15/29（B-NATIVE-I/V/R），本轮保留其真实进展，未回退勾选。可达158份Plan无缺失/依赖环；985新增1068仅为B最终依赖，A→AAC/补齐→B收口的任务阶段图无反向整包等待。章节/表格/围栏、git diff --check通过。仅规划检查，不是产品或独立实现review PASS；未改已验Spec/归档历史、未构建或运行Windows/Linux测试、未启动AAC。
 
