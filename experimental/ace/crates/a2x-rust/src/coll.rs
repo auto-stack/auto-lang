@@ -726,6 +726,74 @@ impl A2xCollElem for A2xDyn {
         match self { A2xDyn::Str(s) => s.as_str().len() as u64, _ => 0 }
     }
 }
+
+/// PLAN-1190: coerce an `A2xList<A2xDyn>` into `A2xList<A2xStr>`, freeing the
+/// source list idempotently on both success and failure (safe with generated
+/// `Err` unwind frees).
+pub fn a2x_coll_list_dyn_to_str(src: &mut A2xList<A2xDyn>) -> A2xResult<A2xList<A2xStr>> {
+    let mut dst = match a2x_coll_list_new::<A2xStr>() {
+        Ok(v) => v,
+        Err(e) => {
+            a2x_coll_list_free(src);
+            return Err(e);
+        }
+    };
+    let n = src.buf.len();
+    for i in 0..n {
+        let item = match &src.buf[i] {
+            A2xDyn::Str(s) => a2x_str_clone(s.as_str()),
+            _ => Err(AutoTrap::InvalidScalar),
+        };
+        match item {
+            Ok(s) => {
+                if let Err(e) = a2x_coll_list_push(&mut dst, s) {
+                    a2x_coll_list_free(&mut dst);
+                    a2x_coll_list_free(src);
+                    return Err(e);
+                }
+            }
+            Err(e) => {
+                a2x_coll_list_free(&mut dst);
+                a2x_coll_list_free(src);
+                return Err(e);
+            }
+        }
+    }
+    a2x_coll_list_free(src);
+    Ok(dst)
+}
+
+/// PLAN-1190: box an `A2xList<A2xStr>` into `A2xList<A2xDyn>`, freeing the
+/// source list idempotently on both success and failure.
+pub fn a2x_coll_list_str_to_dyn(src: &mut A2xList<A2xStr>) -> A2xResult<A2xList<A2xDyn>> {
+    let mut dst = match a2x_coll_list_new::<A2xDyn>() {
+        Ok(v) => v,
+        Err(e) => {
+            a2x_coll_list_free(src);
+            return Err(e);
+        }
+    };
+    let n = src.buf.len();
+    for i in 0..n {
+        let item = a2x_str_clone(src.buf[i].as_str()).map(A2xDyn::Str);
+        match item {
+            Ok(d) => {
+                if let Err(e) = a2x_coll_list_push(&mut dst, d) {
+                    a2x_coll_list_free(&mut dst);
+                    a2x_coll_list_free(src);
+                    return Err(e);
+                }
+            }
+            Err(e) => {
+                a2x_coll_list_free(&mut dst);
+                a2x_coll_list_free(src);
+                return Err(e);
+            }
+        }
+    }
+    a2x_coll_list_free(src);
+    Ok(dst)
+}
 "#;
 
 /// The typed collections runtime source: the frozen scalar core (same
@@ -1627,74 +1695,6 @@ pub fn a2x_coll_list_free<E: A2xCollElem>(l: &mut A2xList<E>) {
     coll_alloc_release(bytes);
 }
 
-/// PLAN-1190: coerce an `A2xList<A2xDyn>` into `A2xList<A2xStr>`, freeing the
-/// source list idempotently on both success and failure (safe with generated
-/// `Err` unwind frees).
-pub fn a2x_coll_list_dyn_to_str(src: &mut A2xList<A2xDyn>) -> A2xResult<A2xList<A2xStr>> {
-    let mut dst = match a2x_coll_list_new::<A2xStr>() {
-        Ok(v) => v,
-        Err(e) => {
-            a2x_coll_list_free(src);
-            return Err(e);
-        }
-    };
-    let n = src.buf.len();
-    for i in 0..n {
-        let item = match &src.buf[i] {
-            A2xDyn::Str(s) => a2x_str_clone(s.as_str()),
-            _ => Err(AutoTrap::InvalidScalar),
-        };
-        match item {
-            Ok(s) => {
-                if let Err(e) = a2x_coll_list_push(&mut dst, s) {
-                    a2x_coll_list_free(&mut dst);
-                    a2x_coll_list_free(src);
-                    return Err(e);
-                }
-            }
-            Err(e) => {
-                a2x_coll_list_free(&mut dst);
-                a2x_coll_list_free(src);
-                return Err(e);
-            }
-        }
-    }
-    a2x_coll_list_free(src);
-    Ok(dst)
-}
-
-/// PLAN-1190: box an `A2xList<A2xStr>` into `A2xList<A2xDyn>`, freeing the
-/// source list idempotently on both success and failure.
-pub fn a2x_coll_list_str_to_dyn(src: &mut A2xList<A2xStr>) -> A2xResult<A2xList<A2xDyn>> {
-    let mut dst = match a2x_coll_list_new::<A2xDyn>() {
-        Ok(v) => v,
-        Err(e) => {
-            a2x_coll_list_free(src);
-            return Err(e);
-        }
-    };
-    let n = src.buf.len();
-    for i in 0..n {
-        let item = a2x_str_clone(src.buf[i].as_str()).map(A2xDyn::Str);
-        match item {
-            Ok(d) => {
-                if let Err(e) = a2x_coll_list_push(&mut dst, d) {
-                    a2x_coll_list_free(&mut dst);
-                    a2x_coll_list_free(src);
-                    return Err(e);
-                }
-            }
-            Err(e) => {
-                a2x_coll_list_free(&mut dst);
-                a2x_coll_list_free(src);
-                return Err(e);
-            }
-        }
-    }
-    a2x_coll_list_free(src);
-    Ok(dst)
-}
-
 pub fn a2x_coll_list_clone<E: A2xCollElem>(src: &A2xList<E>) -> A2xResult<A2xList<E>> {
     let mut out = a2x_coll_list_new::<E>()?;
     for elem in src.buf.iter() {
@@ -1793,3 +1793,52 @@ pub fn a2x_coll_deep_len(head: &Option<Box<A2xDeepLink>>) -> i32 {
 #[allow(dead_code)]
 fn _rc_marker(_: Option<Rc<()>>) {}
 "#;
+
+#[cfg(test)]
+mod tests {
+    use super::{collections_runtime_source, language_runtime_source};
+
+    #[test]
+    fn collections_and_language_runtime_sources_both_compile_with_rustc() {
+        let coll_src = collections_runtime_source(&[]);
+        assert!(
+            !coll_src.contains("A2xDyn"),
+            "collections runtime must not reference A2xDyn (D-1190-06)"
+        );
+        let lang_src = language_runtime_source(&[]);
+        assert!(lang_src.contains("pub enum A2xDyn"));
+        assert!(lang_src.contains("pub fn a2x_coll_list_dyn_to_str"));
+        assert!(lang_src.contains("pub fn a2x_coll_list_str_to_dyn"));
+
+        let pid = std::process::id();
+        let tmp = std::env::temp_dir();
+        for (tag, src) in [("coll", &coll_src), ("lang", &lang_src)] {
+            let rs_path = tmp.join(format!("p1068_d1190_06_{tag}_{pid}.rs"));
+            let rmeta_path = tmp.join(format!("libp1068_d1190_06_{tag}_{pid}.rmeta"));
+            std::fs::write(&rs_path, src).expect("write runtime probe source");
+            let out = std::process::Command::new("rustc")
+                .args([
+                    "--edition",
+                    "2021",
+                    "--crate-type",
+                    "lib",
+                    "--emit",
+                    "metadata",
+                    "--crate-name",
+                ])
+                .arg(format!("p1068_d1190_06_{tag}_{pid}"))
+                .arg("--out-dir")
+                .arg(&tmp)
+                .arg(&rs_path)
+                .output()
+                .expect("spawn rustc");
+            let _ = std::fs::remove_file(&rs_path);
+            let _ = std::fs::remove_file(&rmeta_path);
+            assert!(
+                out.status.success(),
+                "{tag} runtime source failed rustc metadata check:\n{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
+    }
+}
