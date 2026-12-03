@@ -466,3 +466,5 @@ mod archive_write_1196;
 mod datetime_1202;
 #[path = "cases/unicode_1203.rs"]
 mod unicode_1203;
+#[path = "cases/datastream_1204.rs"]
+mod datastream_1204;

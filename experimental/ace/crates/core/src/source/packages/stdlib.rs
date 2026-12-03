@@ -261,6 +261,10 @@ const ASM_GZIP_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/
 const ASM_DATETIME_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/datetime.at");
 /// PLAN-1203 T-02: pinned Unicode 16.0.0 classification, case folding, and NFD/NFC normalization.
 const ASM_UNICODE_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/unicode.at");
+/// PLAN-1204 T-01: incremental streaming JSON tokenizer and exact u64/i64 validator.
+const ASM_JSONSTREAM_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/jsonstream.at");
+/// PLAN-1204 T-02: incremental streaming RFC 4180 CSV parser.
+const ASM_CSVSTREAM_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/csvstream.at");
 
 /// 装配标准库集的平铺文件闭包（discover/assemble 消费；按名排序由调用方
 /// 的 assemble 逻辑负责）。纯 Auto 模块无来源候选（provider 选择面允许
@@ -280,6 +284,8 @@ pub fn stdlib_assembled_files() -> Vec<(String, String)> {
         ("gzip.at".to_string(), ASM_GZIP_PUBLIC.to_string()),
         ("datetime.at".to_string(), ASM_DATETIME_PUBLIC.to_string()),
         ("unicode.at".to_string(), ASM_UNICODE_PUBLIC.to_string()),
+        ("jsonstream.at".to_string(), ASM_JSONSTREAM_PUBLIC.to_string()),
+        ("csvstream.at".to_string(), ASM_CSVSTREAM_PUBLIC.to_string()),
     ]
 }
 
@@ -386,6 +392,8 @@ pub fn is_frozen_std_assembled_module(
         || matches!(id, "gzip" if source == ASM_GZIP_PUBLIC)
         || matches!(id, "datetime" if source == ASM_DATETIME_PUBLIC)
         || matches!(id, "unicode" if source == ASM_UNICODE_PUBLIC)
+        || matches!(id, "jsonstream" if source == ASM_JSONSTREAM_PUBLIC)
+        || matches!(id, "csvstream" if source == ASM_CSVSTREAM_PUBLIC)
 }
 
 #[cfg(test)]

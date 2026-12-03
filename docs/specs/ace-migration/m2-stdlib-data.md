@@ -117,6 +117,10 @@ JSON 与 CSV 入口对文本的使用是**每次调用一次**区间投影：按
 - **`std.zip`**（`stdlib/ace/sys/zip.at`）在既有 `list_json` / `read_text` / `extract_entry` 读取能力基础上新增 Stored（Method 0）写入接口（`zip_writer_new` / `zip_writer_add_stored_bytes` / `zip_writer_add_stored_text` / `zip_writer_finish_bytes` / `zip_writer_write_file`），拒绝路径穿越与重名并采用 `.acezip.tmp` 原子写盘。
 - 详细合同、错误码与四端验证口径见 [流式压缩与归档写入规范](../../specs/stdlib/design/ace-compression-and-archive-write.md)。
 
+### 7. 流式 JSON 与 CSV 解析器（PLAN-1204）
+
+- **`std.jsonstream`**（`stdlib/ace/asm/jsonstream.at`）与 **`std.csvstream`**（`stdlib/ace/asm/csvstream.at`）交付纯 Auto 增量流式 JSON 记号解析（含跨分片 `NEED_MORE`、深度预算及精确 `u64`/`i64` 字面量校验）与增量流式 RFC 4180 CSV 行解析，保留既有 `std.json` / `std.csv` 不变。Windows AV/AC PE/A2R/A2PY 四端实跑通过；详细合同见 [流式 JSON 与 CSV 规范](../../specs/stdlib/design/ace-streaming-json-and-csv.md)。
+
 ## 具名边界与跨 Plan 承接（不冒已支持）
 
 - **外部归属边界**：SQLite 宿主磁盘文件持久化/崩溃恢复归 **`PLAN-973`/`PLAN-1064`**；`packages` 跨模块 `p967_*` provider 执行装配归 **`PLAN-1043`**；schema 迁移策略归 **`PLAN-986`**；Linux 实跑 `L-01..L-05` 归 **`PLAN-1063`**（`deferred-required / NOT_RUN`，不在 Windows 跑）；`KNOWN-DEBT-AND-RISKS.md` 记录跨仓待办，旧 `stdlib/auto/encoding/csv.at` 注释占位不参与 AV 加载。
