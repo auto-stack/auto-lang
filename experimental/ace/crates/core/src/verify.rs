@@ -3569,8 +3569,23 @@ impl Verifier {
                     }) else {
                         continue;
                     };
-                    let actual_mut = matches!(actual.kind, hir::ExprKind::BorrowMut { .. });
                     let formal_mut = formal.param_mode == hir::ParamMode::MutBorrow;
+                    let inner_actual = match actual.kind {
+                        hir::ExprKind::BorrowView { base } => {
+                            body.exprs.get(base.0 as usize).unwrap_or(actual)
+                        }
+                        _ => actual,
+                    };
+                    let is_map_field = matches!(inner_actual.kind, hir::ExprKind::FieldGet { .. })
+                        && matches!(
+                            inner_actual.ty,
+                            hir::TypeUse::Ref(tid)
+                                if m.types
+                                    .get(tid.0 as usize)
+                                    .is_some_and(|t| t.id_text.contains("__std_Map_"))
+                        );
+                    let actual_mut = matches!(actual.kind, hir::ExprKind::BorrowMut { .. })
+                        || (formal_mut && is_map_field);
                     if actual_mut != formal_mut {
                         self.error(
                             "verify.ownership-required",

@@ -112,7 +112,7 @@ pub(crate) fn is_frozen_age_json_module(input: &PackageModuleInput) -> bool {
 }
 
 /// Ordinary Auto (`Faces::Auto`) source-owned JSON module composing `json.at` primitives and `json_auto.at`.
-pub(crate) fn auto_json_input() -> PackageModuleInput {
+pub fn auto_json_input() -> PackageModuleInput {
     PackageModuleInput {
         package: STDLIB_PACKAGE.into(),
         version: STDLIB_VERSION.into(),
@@ -123,7 +123,7 @@ pub(crate) fn auto_json_input() -> PackageModuleInput {
 }
 
 /// Ordinary Auto (`Faces::Auto`) source-owned RFC-4180 CSV module (`stdlib/ace/std/csv.at`).
-pub(crate) fn auto_csv_input() -> PackageModuleInput {
+pub fn auto_csv_input() -> PackageModuleInput {
     PackageModuleInput {
         package: STDLIB_PACKAGE.into(),
         version: STDLIB_VERSION.into(),

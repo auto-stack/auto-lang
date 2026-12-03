@@ -1055,7 +1055,7 @@ pub fn graft_package_u64_parse(bound: &mut super::packages::BoundPackages) -> Re
 /// PLAN-1131 (r2): the legacy standard-library type names the ordinary
 /// language face answers through the grafted migration records.
 pub fn is_migration_type_name(name: &str) -> bool {
-    matches!(name, "HashMap" | "HashSet" | "StringBuilder")
+    matches!(name, "HashMap" | "HashSet" | "StringBuilder" | "Map")
 }
 
 /// PLAN-1131 (r2): the frozen `auto.str` module of the ordinary Auto
@@ -1611,7 +1611,7 @@ fn map("));
     /// lets through, the import detector, and the frozen legacy modules.
     #[test]
     fn package_face_legacy_pieces() {
-        for name in ["HashMap", "HashSet", "StringBuilder"] {
+        for name in ["HashMap", "HashSet", "StringBuilder", "Map"] {
             assert!(is_migration_type_name(name));
         }
         for name in ["List", "Result", "HashMapper", "stringbuilder", ""] {

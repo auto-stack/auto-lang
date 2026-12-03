@@ -254,9 +254,22 @@ pub fn transpile_package_rust(
     modules: &[(String, String)],
     entry: &str,
 ) -> Result<AceRustFileSet, (&'static str, String)> {
+    let ctx = ace_core::source::packages::PackageAssemblyContext::local_av();
+    transpile_package_rust_with_context(modules, entry, &ctx)
+}
+
+/// PLAN-1194 (T-02): Package-level A2R with explicit assembly context (target OS
+/// for `#in sys is current`).
+pub fn transpile_package_rust_with_context(
+    modules: &[(String, String)],
+    entry: &str,
+    context: &ace_core::source::packages::PackageAssemblyContext,
+) -> Result<AceRustFileSet, (&'static str, String)> {
     use ace_core::source::cst::FrontBudget;
-    use ace_core::source::packages::{PackageModuleInput, PACKAGES_CAPABILITY};
-    use ace_source_query::modules::packages::{compile_package_product_auto_prepared, stdlib_inputs};
+    use ace_core::source::packages::{PackageModuleInput, IN_CAPABILITY, PACKAGES_CAPABILITY};
+    use ace_source_query::modules::packages::{
+        assemble_auto_package_stdlib_inputs, compile_package_product_auto_prepared_with_context,
+    };
 
     // 按模块 id 规范排序，确保产物对遍历/输入顺序无关；重名 id 具名拒绝。
     let mut ordered: Vec<&(String, String)> = modules.iter().collect();
@@ -270,7 +283,8 @@ pub fn transpile_package_rust(
         }
     }
 
-    let mut inputs = stdlib_inputs();
+    let ordered_owned: Vec<(String, String)> = ordered.iter().map(|p| (*p).clone()).collect();
+    let (mut inputs, needs_in_cap) = assemble_auto_package_stdlib_inputs(&ordered_owned);
     let mut any_ct = false;
     let mut entry_src = String::new();
     for (id, source) in ordered {
@@ -293,16 +307,20 @@ pub fn transpile_package_rust(
         PACKAGES_CAPABILITY.to_string(),
         ace_core::source::AUTO_SOURCE_ADMISSION_CAP.to_string(),
     ];
+    if needs_in_cap {
+        caps.push(IN_CAPABILITY.to_string());
+    }
     if any_ct {
         caps.push(ace_core::source::cst::CT_CAPABILITY.to_string());
     }
     let ct_caps = caps.clone();
     let ct_path = entry_id.clone();
-    let mut product = compile_package_product_auto_prepared(
+    let mut product = compile_package_product_auto_prepared_with_context(
         &inputs,
         &entry_id,
         &caps,
         FrontBudget::WORK_OWNED_64MIB,
+        Some(context),
         move |bound| {
             if !any_ct {
                 return Ok(());

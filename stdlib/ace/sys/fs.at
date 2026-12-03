@@ -5,6 +5,7 @@
 #in sys is current {
     Windows -> {
         use std.sysplat_win.pf_open
+        use std.sysplat_win.pf_read_some
         use std.sysplat_win.pf_close
         use std.sysplat_win.pf_size_lo
         use std.sysplat_win.pf_size_hi
@@ -28,6 +29,7 @@
     }
     Linux -> {
         use std.sysplat_lnx.pf_open
+        use std.sysplat_lnx.pf_read_some
         use std.sysplat_lnx.pf_close
         use std.sysplat_lnx.pf_size_lo
         use std.sysplat_lnx.pf_size_hi
@@ -52,6 +54,7 @@
 }
 
 use std.path.join
+use std.path.parent
 use std.rand.secure_hex
 use std.syscommon.json_escape
 use std.syscommon.ticks16
@@ -1106,4 +1109,99 @@ pub fn fs_temp_dir_close(td FsTempDir, keep bool) FsCloseResult {
         return FsCloseResult { ok: false, err: msg.clone(), os_err: raw, removed: false, path: td.path.clone() }
     }
     return FsCloseResult { ok: true, err: "", os_err: 0, removed: true, path: td.path.clone() }
+}
+
+// ---- PLAN-1194 compatibility helpers (mkdir_all, list_dir, is_binary) -------
+
+pub fn mkdir_all(path Str) int {
+    if (path.len() == 0) {
+        return -4
+    }
+    let a = pf_attrs(path.clone())
+    if (a >= 0) {
+        if (is_dir_attrs(a)) {
+            return 0
+        }
+        return -8
+    }
+    let p = parent(path.clone())
+    if (p.len() > 0 && p != path) {
+        let rc = mkdir_all(p)
+        if (rc < 0) {
+            return rc
+        }
+    }
+    let mk = pf_mkdir(path.clone())
+    if (mk < 0) {
+        let a2 = pf_attrs(path)
+        if (a2 >= 0 && is_dir_attrs(a2)) {
+            return 0
+        }
+        return mk
+    }
+    return 0
+}
+
+pub fn list_dir(path Str) List<Str> {
+    var out = List<Str>.new()
+    let cur = fs_dir_open(path)
+    if (!cur.ok) {
+        return out
+    }
+    let t64 = ticks64()
+    for _step in t64 {
+        let ent = fs_dir_next(cur)
+        if (!ent.ok || ent.eof) {
+            break
+        }
+        let nm = ent.name.clone()
+        out.push(nm.move)
+    }
+    let _c = fs_dir_close(cur)
+    return out
+}
+
+fn scan_nul_chunk(region int, i int, n int, rem int) int {
+    if (rem <= 0 || i >= n) {
+        return i
+    }
+    let b = mem_read_u8(region, i)
+    if (b == 0) {
+        return -1
+    }
+    if (b < 0) {
+        return i
+    }
+    return scan_nul_chunk(region, i + 1, n, rem - 1)
+}
+
+fn scan_nul_outer(region int, i int, n int) bool {
+    if (i >= n) {
+        return false
+    }
+    let next_i = scan_nul_chunk(region, i, n, 64)
+    if (next_i < 0) {
+        return true
+    }
+    return scan_nul_outer(region, next_i, n)
+}
+
+pub fn is_binary(path Str) bool {
+    let h = pf_open(path, OPEN_READ())
+    if (h <= 0) {
+        return false
+    }
+    let region = buf_alloc(8192)
+    if (region < 0) {
+        let _c = pf_close(h)
+        return false
+    }
+    let n = pf_read_some(h, region, 0, 8192)
+    var found = false
+    if (n > 0) {
+        found = scan_nul_outer(region, 0, n)
+    }
+    let _bf = buf_free(region)
+    let _fc = pf_close(h)
+    return found
 }

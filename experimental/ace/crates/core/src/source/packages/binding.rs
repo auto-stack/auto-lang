@@ -667,10 +667,29 @@ fn bind_packages_face_with(
         // PLAN-945：包名 `std` 保留给冻结公共标准库切片。
         let age_json = face == Faces::Age && super::stdlib::is_frozen_age_json_module(input);
         let auto_std = face == Faces::Auto && super::stdlib::is_frozen_auto_std_module(input);
+        let in_face = caps.iter().any(|c| c == super::IN_CAPABILITY);
         if input.package == super::stdlib::STDLIB_PACKAGE
             && !super::stdlib::is_frozen_std_module(&input.id, &input.version, &input.source)
             && !age_json
             && !auto_std
+            && !(face == Faces::Auto
+                && in_face
+                && super::stdlib::is_frozen_std_assembled_module(
+                    &input.id,
+                    &input.version,
+                    &input.source,
+                    input
+                        .provider
+                        .as_ref()
+                        .map(|l| (&l.kind, l.source.as_str())),
+                ))
+            && !(face == Faces::Auto
+                && in_face
+                && super::stdlib::is_frozen_std_sys_module(
+                    &input.id,
+                    &input.version,
+                    &input.source,
+                ))
         {
             return Err(fail(
                 &key,
@@ -1703,7 +1722,7 @@ fn bind_package_syntax_inner(
             && !super::stdlib::is_frozen_std_module(&input.id, &input.version, &input.source)
             && !age_json
             && !auto_std
-            && !(aggregates
+            && !((aggregates || face == Faces::Auto)
                 && in_face
                 && super::stdlib::is_frozen_std_assembled_module(
                     &input.id,
