@@ -716,23 +716,38 @@ fn generate_map_record_source(spec: &MapSpec) -> String {
     } else if spec.is_copy_scalar {
         "v"
     } else if spec.is_list_val {
+        "__nv.move"
+    } else {
+        "v.move"
+    };
+    let forward_v = if spec.is_str_val || spec.is_copy_scalar || spec.is_list_val {
         "v"
     } else {
-        "v"
+        "v.move"
     };
     let default_expr = if spec.is_str_val {
         "fallback.to(Str)"
-    } else {
-        "fallback"
-    };
-    let read_expr = if spec.is_str_val {
-        ".vals.get(__i).clone()"
     } else if spec.is_copy_scalar {
+        "fallback"
+    } else {
+        "fallback.clone()"
+    };
+    let clone_v_prelude = if spec.is_list_val {
+        "        var __nv List<Str> = List<Str>.new()\n        var __m = 0\n        for __m < v.len() {\n            __nv.push(v.get(__m).clone())\n            __m = __m + 1\n        }\n"
+    } else {
+        ""
+    };
+    let read_expr = if spec.is_copy_scalar {
         ".vals.get(__i)"
     } else {
-        ".vals.get(__i)"
+        ".vals.get(__i).clone()"
     };
-    let (get_body, get_or_body) = if !spec.is_str_val && !spec.is_copy_scalar {
+    let (get_body, get_or_body) = if spec.is_list_val {
+        (
+            "        if __i < 0 { return None }\n        var __xs List<Str> = List<Str>.new()\n        var __m = 0\n        for __m < .vals.get(__i).len() {\n            __xs.push(.vals.get(__i).get(__m).clone())\n            __m = __m + 1\n        }\n        return Some(__xs)".to_string(),
+            "        if __i < 0 {\n            var __fb List<Str> = List<Str>.new()\n            var __fm = 0\n            for __fm < fallback.len() {\n                __fb.push(fallback.get(__fm).clone())\n                __fm = __fm + 1\n            }\n            return __fb\n        }\n        var __xs List<Str> = List<Str>.new()\n        var __m = 0\n        for __m < .vals.get(__i).len() {\n            __xs.push(.vals.get(__i).get(__m).clone())\n            __m = __m + 1\n        }\n        return __xs".to_string(),
+        )
+    } else if !spec.is_str_val && !spec.is_copy_scalar {
         (
             format!(
                 "        if __i < 0 {{ return None }}\n        let __out {stored} = {read_expr}\n        return Some(__out)"
@@ -757,7 +772,7 @@ fn generate_map_record_source(spec: &MapSpec) -> String {
     }}
 
     mut fn set(k str, v {param}) void {{
-        let __k Str = k.to(Str)
+{clone_v_prelude}        let __k Str = k.to(Str)
         var __i = -1
         var __n = 0
         for __n < .keys.len() {{
@@ -775,7 +790,7 @@ fn generate_map_record_source(spec: &MapSpec) -> String {
     }}
 
     mut fn insert(k str, v {param}) void {{
-        self.set(k, v)
+        self.set(k, {forward_v})
     }}
 
     fn get(k str) ?{stored} {{

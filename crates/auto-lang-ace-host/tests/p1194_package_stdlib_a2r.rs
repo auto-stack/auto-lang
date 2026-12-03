@@ -457,3 +457,104 @@ fn main() int {
     let _ = std::fs::remove_dir_all(&probe_dir);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn p1194_v04_extended_map_shapes_cold_builds_and_runs() {
+    let modules = vec![
+        (
+            "schema".into(),
+            r#"pub type ToolMeta {
+    desc Str
+    cost u32
+}
+
+pub fn maybe_env(ok bool) ?Map<str, str> {
+    if !ok {
+        return None
+    }
+    var m Map<str, str> = Map.new()
+    m.set("MODE", "fast")
+    return Some(m)
+}
+"#
+            .into(),
+        ),
+        (
+            "main".into(),
+            r#"use schema.ToolMeta
+use schema.maybe_env
+
+fn main() int {
+    var meta_map Map<str, ToolMeta> = Map.new()
+    meta_map.set("bash", ToolMeta { desc: "shell", cost: 3u32 })
+    meta_map.set("read", ToolMeta { desc: "file", cost: 1u32 })
+    meta_map.set("bash", ToolMeta { desc: "exec", cost: 5u32 })
+    var bash_out = ""
+    let got_bash = meta_map.get("bash")
+    is got_bash {
+        Some(tm) -> { bash_out = `${tm.desc}:${tm.cost}` }
+        None -> { bash_out = "none" }
+    }
+    let rm_read = meta_map.remove("read")
+    var rm_i = 0
+    if rm_read { rm_i = 1 }
+
+    var tags_map Map<str, List<str>> = Map.new()
+    var ts List<Str> = List.new()
+    ts.push("a")
+    ts.push("b")
+    tags_map.set("k1", ts.move)
+    var tag_len = 0
+    let got_tags = tags_map.get("k1")
+    is got_tags {
+        Some(xs) -> { tag_len = xs.len() }
+        None -> {}
+    }
+
+    var counts Map<str, u32> = Map.new()
+    counts.set("hits", 42u32)
+    let c_hits = counts.get_or("hits", 0u32)
+
+    var flags Map<str, bool> = Map.new()
+    flags.set("enabled", true)
+    let f_en = flags.get_or("enabled", false)
+    var f_i = 0
+    if f_en { f_i = 1 }
+
+    var env_val = ""
+    let opt_m = maybe_env(true)
+    is opt_m {
+        Some(em) -> { env_val = em.get_or("MODE", "none") }
+        None -> { env_val = "none" }
+    }
+    var miss_env = 0
+    let opt_none = maybe_env(false)
+    is opt_none {
+        Some(_) -> {}
+        None -> { miss_env = 1 }
+    }
+
+    counts.clear()
+    print(`${bash_out}|${rm_i}|${meta_map.len()}|${tag_len}|${c_hits}|${counts.len()}|${f_i}|${env_val}|${miss_env}`)
+    return 0
+}
+"#
+            .into(),
+        ),
+    ];
+
+    let fileset = transpile_package_rust(&modules, "main").expect("V-04 transpiles");
+    let (dir, exe) = write_and_build_exe("v04-coder-data", &fileset);
+    let run = Command::new(&exe).output().expect("run v04 exe");
+    assert!(
+        run.status.success(),
+        "v04 exe failed: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&run.stdout);
+    assert!(
+        stdout.contains("exec:5|1|1|2|42|0|1|fast|1"),
+        "unexpected v04 stdout: {stdout:?}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

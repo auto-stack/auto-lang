@@ -20894,6 +20894,11 @@ impl<'a, 's> FnResolver<'a, 's> {
             if name.name == "clone"
                 && rargs.is_empty()
                 && (self.profile == SourceProfile::TextRecord
+                    || (self.profile == SourceProfile::Auto
+                        && !self.records[ri]
+                            .methods
+                            .iter()
+                            .any(|m| !m.is_static && m.name == "clone"))
                     || ((self.coll.age_package || self.coll.elem_view_admission)
                         && self.vt_is_coll_owned(VT::Rec(ri))))
             {
