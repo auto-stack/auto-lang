@@ -1,0 +1,978 @@
+// ACE assembled stdlib bounded regex engine (PLAN-1205):
+// Single-source pure-Auto Thompson NFA bytecode compiler & linear-time
+// lockstep simulator over std.unicode & std.bytes (AV / AC PE / A2R / A2PY).
+//
+// Opcodes (3 ints per instruction in `prog`: [op, arg1, arg2]):
+//   1 = OP_LIT (cp)
+//   2 = OP_ANY
+//   3 = OP_BOL (^)
+//   4 = OP_EOL ($)
+//   5 = OP_CLASS (class_off)
+//   6 = OP_SPLIT (pc1, pc2)
+//   7 = OP_JMP (pc1)
+//   8 = OP_MATCH
+
+use std.bytes.byte_of
+use std.bytes.utf8_len
+use std.bytes.decode_utf8
+use std.unicode.is_unicode_digit
+use std.unicode.is_unicode_alnum
+use std.unicode.is_unicode_whitespace
+use std.unicode.to_lower_cp
+
+fn MAX_INSNS() int { return 512 }
+fn MAX_REPEAT() int { return 64 }
+fn MAX_SIM_STEPS() int { return 200000 }
+
+fn str_to_cps_rx(s Str, out List<int>) int {
+    out.clear()
+    let n = s.len()
+    var i = 0
+    for (i < n) {
+        out.push(s.char_at(i).to_codepoint())
+        i = i + 1
+    }
+    return 0
+}
+
+fn cps_to_str_rx(cps List<int>, lo int, hi int) Str {
+    var bs = List<int>.new()
+    var i = lo
+    for (i < hi) {
+        let cp = cps.get(i)
+        let bl = utf8_len(cp)
+        var k = 0
+        for (k < bl) {
+            bs.push(byte_of(cp, k))
+            k = k + 1
+        }
+        i = i + 1
+    }
+    let dec = decode_utf8(bs.move)
+    is dec {
+        Some(s) -> { return s.move }
+        None -> {}
+    }
+    return ""
+}
+
+fn emit_insn(prog List<int>, st List<int>, op int, a1 int, a2 int) int {
+    let pc = prog.len() / 3
+    if (pc >= MAX_INSNS()) {
+        st.set(3, -1)
+        return -1
+    }
+    prog.push(op)
+    prog.push(a1)
+    prog.push(a2)
+    return pc
+}
+
+fn patch_arg1(prog List<int>, pc int, v int) int {
+    prog.set(pc * 3 + 1, v)
+    return 0
+}
+
+fn patch_arg2(prog List<int>, pc int, v int) int {
+    prog.set(pc * 3 + 2, v)
+    return 0
+}
+
+fn copy_insns_shifted(prog List<int>, st List<int>, src_start int, src_end int) int {
+    let dst_start = prog.len() / 3
+    let count = src_end - src_start
+    if (dst_start + count > MAX_INSNS()) {
+        st.set(3, -1)
+        return -1
+    }
+    let shift = dst_start - src_start
+    var pc = src_start
+    for (pc < src_end) {
+        let op = prog.get(pc * 3)
+        var a1 = prog.get(pc * 3 + 1)
+        var a2 = prog.get(pc * 3 + 2)
+        if (op == 6) {
+            if (a1 >= src_start) { a1 = a1 + shift }
+            if (a2 >= src_start) { a2 = a2 + shift }
+        } else {
+            if (op == 7) {
+                if (a1 >= src_start) { a1 = a1 + shift }
+            }
+        }
+        prog.push(op)
+        prog.push(a1)
+        prog.push(a2)
+        pc = pc + 1
+    }
+    return dst_start
+}
+
+// ---- Character Class Parser ------------------------------------------------
+
+fn emit_single_escape_class(esc int, classes List<int>) int {
+    let off = classes.len()
+    classes.push(0) // negated = 0
+    classes.push(1) // 1 item
+    if (esc == 100) { classes.push(2); classes.push(0); classes.push(0); return off } // \d
+    if (esc == 68)  { classes.push(5); classes.push(0); classes.push(0); return off } // \D
+    if (esc == 119) { classes.push(3); classes.push(0); classes.push(0); return off } // \w
+    if (esc == 87)  { classes.push(6); classes.push(0); classes.push(0); return off } // \W
+    if (esc == 115) { classes.push(4); classes.push(0); classes.push(0); return off } // \s
+    if (esc == 83)  { classes.push(7); classes.push(0); classes.push(0); return off } // \S
+    return -1
+}
+
+fn unescape_char(cp int) int {
+    if (cp == 110) { return 10 } // \n
+    if (cp == 114) { return 13 } // \r
+    if (cp == 116) { return 9 }  // \t
+    return cp
+}
+
+fn parse_char_class(pat List<int>, st List<int>, classes List<int>) int {
+    var pos = st.get(0) + 1 // skip '['
+    let n = st.get(1)
+    if (pos >= n) {
+        st.set(3, -1)
+        return -1
+    }
+    var neg = 0
+    if (pat.get(pos) == 94) { // '^'
+        neg = 1
+        pos = pos + 1
+    }
+    let off = classes.len()
+    classes.push(neg)
+    classes.push(0) // placeholder count
+    var count = 0
+    var closed = 0
+    for (pos < n && closed < 1) {
+        let ch = pat.get(pos)
+        if (ch == 93 && count > 0) { // ']'
+            pos = pos + 1
+            closed = 1
+        } else {
+            var c1 = ch
+            var is_meta = 0
+            if (ch == 92) {
+                pos = pos + 1
+                if (pos >= n) { st.set(3, -1); return -1 }
+                let esc = pat.get(pos)
+                if (esc == 100 || esc == 68 || esc == 119 || esc == 87 || esc == 115 || esc == 83) {
+                    is_meta = esc
+                } else {
+                    c1 = unescape_char(esc)
+                }
+                pos = pos + 1
+            } else {
+                pos = pos + 1
+            }
+
+            if (is_meta > 0) {
+                if (is_meta == 100) { classes.push(2) }
+                if (is_meta == 68)  { classes.push(5) }
+                if (is_meta == 119) { classes.push(3) }
+                if (is_meta == 87)  { classes.push(6) }
+                if (is_meta == 115) { classes.push(4) }
+                if (is_meta == 83)  { classes.push(7) }
+                classes.push(0)
+                classes.push(0)
+                count = count + 1
+            } else {
+                // Check range c1-c2
+                if (pos + 1 < n && pat.get(pos) == 45 && pat.get(pos + 1) != 93) {
+                    pos = pos + 1 // skip '-'
+                    var c2 = pat.get(pos)
+                    if (c2 == 92) {
+                        pos = pos + 1
+                        if (pos >= n) { st.set(3, -1); return -1 }
+                        c2 = unescape_char(pat.get(pos))
+                    }
+                    pos = pos + 1
+                    if (c1 > c2) { st.set(3, -1); return -1 }
+                    classes.push(1)
+                    classes.push(c1)
+                    classes.push(c2)
+                    count = count + 1
+                } else {
+                    classes.push(1)
+                    classes.push(c1)
+                    classes.push(c1)
+                    count = count + 1
+                }
+            }
+        }
+    }
+    if (closed == 0 || count == 0) {
+        st.set(3, -1)
+        return -1
+    }
+    classes.set(off + 1, count)
+    st.set(0, pos)
+    return off
+}
+
+// ---- Recursive-Descent Thompson NFA Compiler -------------------------------
+
+fn parse_uint_pat(pat List<int>, st List<int>) int {
+    var pos = st.get(0)
+    let n = st.get(1)
+    var val = 0
+    var has_dig = 0
+    for (pos < n) {
+        let cp = pat.get(pos)
+        if (cp >= 48 && cp <= 57) {
+            val = val * 10 + (cp - 48)
+            if (val > MAX_REPEAT()) {
+                st.set(3, -1)
+                return -1
+            }
+            has_dig = 1
+            pos = pos + 1
+        } else {
+            st.set(0, pos)
+            if (has_dig == 0) { return -1 }
+            return val
+        }
+    }
+    st.set(0, pos)
+    if (has_dig == 0) { return -1 }
+    return val
+}
+
+fn parse_atom(pat List<int>, st List<int>, prog List<int>, classes List<int>) int {
+    if (st.get(3) != 0) { return -1 }
+    let pos = st.get(0)
+    let n = st.get(1)
+    if (pos >= n) { st.set(3, -1); return -1 }
+    let ch = pat.get(pos)
+    // Leading quantifiers or unmatched ')' are invalid atoms
+    if (ch == 42 || ch == 43 || ch == 63 || ch == 123 || ch == 41) {
+        st.set(3, -1)
+        return -1
+    }
+    if (ch == 40) { // '('
+        st.set(0, pos + 1)
+        let inner = parse_alt(pat, st, prog, classes)
+        if (st.get(3) != 0) { return -1 }
+        let p2 = st.get(0)
+        if (p2 >= n || pat.get(p2) != 41) {
+            st.set(3, -1)
+            return -1
+        }
+        st.set(0, p2 + 1)
+        return inner
+    }
+    if (ch == 91) { // '['
+        let coff = parse_char_class(pat, st, classes)
+        if (coff < 0) { return -1 }
+        return emit_insn(prog, st, 5, coff, 0)
+    }
+    if (ch == 46) { // '.'
+        st.set(0, pos + 1)
+        return emit_insn(prog, st, 2, 0, 0)
+    }
+    if (ch == 94) { // '^'
+        st.set(0, pos + 1)
+        return emit_insn(prog, st, 3, 0, 0)
+    }
+    if (ch == 36) { // '$'
+        st.set(0, pos + 1)
+        return emit_insn(prog, st, 4, 0, 0)
+    }
+    if (ch == 92) { // '\'
+        if (pos + 1 >= n) {
+            st.set(3, -1)
+            return -1
+        }
+        let esc = pat.get(pos + 1)
+        st.set(0, pos + 2)
+        if (esc == 100 || esc == 68 || esc == 119 || esc == 87 || esc == 115 || esc == 83) {
+            let coff = emit_single_escape_class(esc, classes)
+            return emit_insn(prog, st, 5, coff, 0)
+        }
+        return emit_insn(prog, st, 1, unescape_char(esc), 0)
+    }
+    st.set(0, pos + 1)
+    return emit_insn(prog, st, 1, ch, 0)
+}
+
+fn parse_quant(pat List<int>, st List<int>, prog List<int>, classes List<int>) int {
+    let atom_start = prog.len() / 3
+    let a = parse_atom(pat, st, prog, classes)
+    if (st.get(3) != 0 || a < 0) { return -1 }
+    let atom_end = prog.len() / 3
+
+    let pos = st.get(0)
+    let n = st.get(1)
+    if (pos >= n) { return a }
+    let q = pat.get(pos)
+
+    // '*' -> split(atom_start, after); atom; jmp(split)
+    if (q == 42) {
+        st.set(0, pos + 1)
+        // Save atom insns by copying after we emit split, or emit split at end and patch?
+        // Simpler: copy atom after split, or use a helper:
+        // Wait: atom is already at [atom_start .. atom_end].
+        // Copy atom to new_start, overwrite atom_start? No, even easier:
+        // Emit JMP(split_pc) at end, and wrap? Wait: we can't overwrite variable-length atom.
+        // Instead, copy atom to [copy_start .. copy_end], and emit SPLIT at atom_end? No, entry must be first!
+        // Since we return `entry_pc`, we can return `split_pc` at the END and have `concat` link!
+        // WAIT: if `parse_concat` expects sequential execution from `pc` to `pc_end`,
+        // we CAN put a 1-insn `OP_JMP` at `atom_start`? No, atom_start has an instruction.
+        // Instead, just shift `[atom_start..atom_end]` right by 1 slot!
+        let atom_len = atom_end - atom_start
+        if (atom_end + 2 > MAX_INSNS()) { st.set(3, -1); return -1 }
+        // Make room for 1 split insn before atom_start
+        prog.push(0); prog.push(0); prog.push(0)
+        var k = atom_end - 1
+        for (k >= atom_start) {
+            let op = prog.get(k * 3)
+            var a1 = prog.get(k * 3 + 1)
+            var a2 = prog.get(k * 3 + 2)
+            if (op == 6) {
+                if (a1 >= atom_start) { a1 = a1 + 1 }
+                if (a2 >= atom_start) { a2 = a2 + 1 }
+            } else {
+                if (op == 7) {
+                    if (a1 >= atom_start) { a1 = a1 + 1 }
+                }
+            }
+            prog.set((k + 1) * 3, op)
+            prog.set((k + 1) * 3 + 1, a1)
+            prog.set((k + 1) * 3 + 2, a2)
+            k = k - 1
+        }
+        let after_pc = atom_end + 2
+        prog.set(atom_start * 3, 6) // OP_SPLIT
+        prog.set(atom_start * 3 + 1, atom_start + 1)
+        prog.set(atom_start * 3 + 2, after_pc)
+        let d = emit_insn(prog, st, 7, atom_start, 0) // OP_JMP back to split
+        return atom_start
+    }
+
+    // '+' -> atom; split(atom_start, after)
+    if (q == 43) {
+        st.set(0, pos + 1)
+        let after_pc = atom_end + 1
+        let d = emit_insn(prog, st, 6, atom_start, after_pc)
+        return atom_start
+    }
+
+    // '?' -> shift right by 1, put SPLIT(atom_start+1, atom_end+1) at atom_start
+    if (q == 63) {
+        st.set(0, pos + 1)
+        if (atom_end + 1 > MAX_INSNS()) { st.set(3, -1); return -1 }
+        prog.push(0); prog.push(0); prog.push(0)
+        var k = atom_end - 1
+        for (k >= atom_start) {
+            let op = prog.get(k * 3)
+            var a1 = prog.get(k * 3 + 1)
+            var a2 = prog.get(k * 3 + 2)
+            if (op == 6) {
+                if (a1 >= atom_start) { a1 = a1 + 1 }
+                if (a2 >= atom_start) { a2 = a2 + 1 }
+            } else {
+                if (op == 7) {
+                    if (a1 >= atom_start) { a1 = a1 + 1 }
+                }
+            }
+            prog.set((k + 1) * 3, op)
+            prog.set((k + 1) * 3 + 1, a1)
+            prog.set((k + 1) * 3 + 2, a2)
+            k = k - 1
+        }
+        prog.set(atom_start * 3, 6)
+        prog.set(atom_start * 3 + 1, atom_start + 1)
+        prog.set(atom_start * 3 + 2, atom_end + 1)
+        return atom_start
+    }
+
+    // '{m}', '{m,}', '{m,n}'
+    if (q == 123) {
+        st.set(0, pos + 1)
+        let m = parse_uint_pat(pat, st)
+        if (st.get(3) != 0 || m < 0) { st.set(3, -1); return -1 }
+        var p_cur = st.get(0)
+        if (p_cur >= n) { st.set(3, -1); return -1 }
+        var has_comma = 0
+        var max_r = m
+        if (pat.get(p_cur) == 44) { // ','
+            has_comma = 1
+            p_cur = p_cur + 1
+            st.set(0, p_cur)
+            if (p_cur < n && pat.get(p_cur) == 125) { // '}' -> {m,} unbounded
+                max_r = -1
+            } else {
+                max_r = parse_uint_pat(pat, st)
+                if (st.get(3) != 0 || max_r < m) { st.set(3, -1); return -1 }
+                p_cur = st.get(0)
+            }
+        }
+        if (p_cur >= n || pat.get(p_cur) != 125) {
+            st.set(3, -1)
+            return -1
+        }
+        st.set(0, p_cur + 1)
+
+        if (m == 0 && max_r == 0) {
+            // {0}: remove atom
+            var drop_i = atom_start
+            for (drop_i < atom_end) {
+                let _d0 = prog.remove(prog.len() - 1)
+                let _d1 = prog.remove(prog.len() - 1)
+                let _d2 = prog.remove(prog.len() - 1)
+                drop_i = drop_i + 1
+            }
+            return atom_start
+        }
+        if (m == 0) {
+            // {0,} or {0,n}: shift not needed if we replace atom_start?
+            // Simpler: for {0,n} with n >= 1, wrap first copy with SPLIT, then n-1 optional copies
+            if (max_r == -1) {
+                // Equivalent to '*'
+                if (atom_end + 2 > MAX_INSNS()) { st.set(3, -1); return -1 }
+                prog.push(0); prog.push(0); prog.push(0)
+                var k = atom_end - 1
+                for (k >= atom_start) {
+                    let op = prog.get(k * 3)
+                    var a1 = prog.get(k * 3 + 1)
+                    var a2 = prog.get(k * 3 + 2)
+                    if (op == 6) {
+                        if (a1 >= atom_start) { a1 = a1 + 1 }
+                        if (a2 >= atom_start) { a2 = a2 + 1 }
+                    } else {
+                        if (op == 7) {
+                            if (a1 >= atom_start) { a1 = a1 + 1 }
+                        }
+                    }
+                    prog.set((k + 1) * 3, op)
+                    prog.set((k + 1) * 3 + 1, a1)
+                    prog.set((k + 1) * 3 + 2, a2)
+                    k = k - 1
+                }
+                prog.set(atom_start * 3, 6)
+                prog.set(atom_start * 3 + 1, atom_start + 1)
+                prog.set(atom_start * 3 + 2, atom_end + 2)
+                let d = emit_insn(prog, st, 7, atom_start, 0)
+                return atom_start
+            }
+            // {0,n} for n >= 1: emit n optional copies
+            let atom_len = atom_end - atom_start
+            let total_extra = max_r
+            // First wrap existing atom as optional, then append max_r - 1 optional copies
+            if (atom_end + 1 > MAX_INSNS()) { st.set(3, -1); return -1 }
+            prog.push(0); prog.push(0); prog.push(0)
+            var k = atom_end - 1
+            for (k >= atom_start) {
+                let op = prog.get(k * 3)
+                var a1 = prog.get(k * 3 + 1)
+                var a2 = prog.get(k * 3 + 2)
+                if (op == 6) {
+                    if (a1 >= atom_start) { a1 = a1 + 1 }
+                    if (a2 >= atom_start) { a2 = a2 + 1 }
+                } else {
+                    if (op == 7) {
+                        if (a1 >= atom_start) { a1 = a1 + 1 }
+                    }
+                }
+                prog.set((k + 1) * 3, op)
+                prog.set((k + 1) * 3 + 1, a1)
+                prog.set((k + 1) * 3 + 2, a2)
+                k = k - 1
+            }
+            let c_start = atom_start + 1
+            let c_end = atom_end + 1
+            let exit_pc = atom_start + 1 + max_r * (atom_len + 1) - 1
+            prog.set(atom_start * 3, 6)
+            prog.set(atom_start * 3 + 1, c_start)
+            prog.set(atom_start * 3 + 2, exit_pc)
+            var rep = 1
+            for (rep < total_extra) {
+                let sp = emit_insn(prog, st, 6, 0, exit_pc)
+                if (sp < 0) { return -1 }
+                let cp_s = copy_insns_shifted(prog, st, c_start, c_end)
+                if (cp_s < 0) { return -1 }
+                let d = patch_arg1(prog, sp, cp_s)
+                rep = rep + 1
+            }
+            return atom_start
+        }
+
+        // m >= 1: first copy is already at [atom_start..atom_end]; emit m - 1 more copies
+        var r = 1
+        for (r < m) {
+            let cs = copy_insns_shifted(prog, st, atom_start, atom_end)
+            if (cs < 0) { return -1 }
+            r = r + 1
+        }
+        if (max_r == -1) {
+            // {m,}: add '*' loop of atom after m copies
+            let sp = emit_insn(prog, st, 6, 0, 0)
+            if (sp < 0) { return -1 }
+            let cs = copy_insns_shifted(prog, st, atom_start, atom_end)
+            if (cs < 0) { return -1 }
+            let j = emit_insn(prog, st, 7, sp, 0)
+            if (j < 0) { return -1 }
+            let d1 = patch_arg1(prog, sp, cs)
+            let d2 = patch_arg2(prog, sp, prog.len() / 3)
+            return atom_start
+        }
+        let opt_cnt = max_r - m
+        if (opt_cnt > 0) {
+            let atom_len = atom_end - atom_start
+            let exit_pc = (prog.len() / 3) + opt_cnt * (atom_len + 1)
+            var oi = 0
+            for (oi < opt_cnt) {
+                let sp = emit_insn(prog, st, 6, 0, exit_pc)
+                if (sp < 0) { return -1 }
+                let cs = copy_insns_shifted(prog, st, atom_start, atom_end)
+                if (cs < 0) { return -1 }
+                let d = patch_arg1(prog, sp, cs)
+                oi = oi + 1
+            }
+        }
+        return atom_start
+    }
+
+    return a
+}
+
+fn parse_concat(pat List<int>, st List<int>, prog List<int>, classes List<int>) int {
+    let start_pc = prog.len() / 3
+    let n = st.get(1)
+    var done = 0
+    let loop_one = 1
+    for (done < loop_one) {
+        if (st.get(3) != 0) { return -1 }
+        let pos = st.get(0)
+        if (pos >= n) {
+            done = 1
+        } else {
+            let ch = pat.get(pos)
+            if (ch == 124 || ch == 41) { // '|' or ')'
+                done = 1
+            } else {
+                let q = parse_quant(pat, st, prog, classes)
+                if (st.get(3) != 0) { return -1 }
+            }
+        }
+    }
+    return start_pc
+}
+
+fn parse_alt(pat List<int>, st List<int>, prog List<int>, classes List<int>) int {
+    let entry_pc = prog.len() / 3
+    let first_start = parse_concat(pat, st, prog, classes)
+    if (st.get(3) != 0) { return -1 }
+    let n = st.get(1)
+    if (st.get(0) >= n || pat.get(st.get(0)) != 124) {
+        return first_start
+    }
+
+    // Alternation chain: shift first branch right by 1 for SPLIT, append JMP + second branch
+    var jmps = List<int>.new()
+    let b1_end = prog.len() / 3
+    if (b1_end + 2 > MAX_INSNS()) { st.set(3, -1); return -1 }
+    prog.push(0); prog.push(0); prog.push(0)
+    var k = b1_end - 1
+    for (k >= entry_pc) {
+        let op = prog.get(k * 3)
+        var a1 = prog.get(k * 3 + 1)
+        var a2 = prog.get(k * 3 + 2)
+        if (op == 6) {
+            if (a1 >= entry_pc) { a1 = a1 + 1 }
+            if (a2 >= entry_pc) { a2 = a2 + 1 }
+        } else {
+            if (op == 7) {
+                if (a1 >= entry_pc) { a1 = a1 + 1 }
+            }
+        }
+        prog.set((k + 1) * 3, op)
+        prog.set((k + 1) * 3 + 1, a1)
+        prog.set((k + 1) * 3 + 2, a2)
+        k = k - 1
+    }
+    var cur_split = entry_pc
+    prog.set(cur_split * 3, 6)
+    prog.set(cur_split * 3 + 1, entry_pc + 1)
+    prog.set(cur_split * 3 + 2, 0)
+
+    let loop_one = 1
+    var more = 0
+    for (more < loop_one) {
+        if (st.get(0) < n && pat.get(st.get(0)) == 124) {
+            st.set(0, st.get(0) + 1) // skip '|'
+            let j_pc = emit_insn(prog, st, 7, 0, 0)
+            if (j_pc < 0) { return -1 }
+            jmps.push(j_pc)
+
+            // Check if another '|' follows after this branch
+            let rhs_pc = prog.len() / 3
+            let rhs = parse_concat(pat, st, prog, classes)
+            if (st.get(3) != 0) { return -1 }
+
+            if (st.get(0) < n && pat.get(st.get(0)) == 124) {
+                // Shift rhs right by 1 for next SPLIT
+                let rhs_end = prog.len() / 3
+                if (rhs_end + 1 > MAX_INSNS()) { st.set(3, -1); return -1 }
+                prog.push(0); prog.push(0); prog.push(0)
+                var rk = rhs_end - 1
+                for (rk >= rhs_pc) {
+                    let rop = prog.get(rk * 3)
+                    var ra1 = prog.get(rk * 3 + 1)
+                    var ra2 = prog.get(rk * 3 + 2)
+                    if (rop == 6) {
+                        if (ra1 >= rhs_pc) { ra1 = ra1 + 1 }
+                        if (ra2 >= rhs_pc) { ra2 = ra2 + 1 }
+                    } else {
+                        if (rop == 7) {
+                            if (ra1 >= rhs_pc) { ra1 = ra1 + 1 }
+                        }
+                    }
+                    prog.set((rk + 1) * 3, rop)
+                    prog.set((rk + 1) * 3 + 1, ra1)
+                    prog.set((rk + 1) * 3 + 2, ra2)
+                    rk = rk - 1
+                }
+                prog.set(rhs_pc * 3, 6)
+                prog.set(rhs_pc * 3 + 1, rhs_pc + 1)
+                prog.set(rhs_pc * 3 + 2, 0)
+                let d = patch_arg2(prog, cur_split, rhs_pc)
+                cur_split = rhs_pc
+            } else {
+                let d = patch_arg2(prog, cur_split, rhs_pc)
+                more = 1
+            }
+        } else {
+            more = 1
+        }
+    }
+
+    let exit_pc = prog.len() / 3
+    let jn = jmps.len()
+    var ji = 0
+    for (ji < jn) {
+        let d = patch_arg1(prog, jmps.get(ji), exit_pc)
+        ji = ji + 1
+    }
+    return entry_pc
+}
+
+fn compile_pattern(pattern Str, prog List<int>, classes List<int>, flags List<int>) int {
+    prog.clear()
+    classes.clear()
+    flags.clear()
+    var pat = List<int>.new()
+    let d0 = str_to_cps_rx(pattern, pat)
+    var pos = 0
+    var case_ins = 0
+    let plen = pat.len()
+    // Optional leading (?i)
+    if (plen >= 4 && pat.get(0) == 40 && pat.get(1) == 63 && pat.get(2) == 105 && pat.get(3) == 41) {
+        case_ins = 1
+        pos = 4
+    }
+    flags.push(case_ins)
+
+    var st = List<int>.new()
+    st.push(pos)
+    st.push(plen)
+    st.push(case_ins)
+    st.push(0)
+
+    let d1 = parse_alt(pat, st, prog, classes)
+    if (st.get(3) != 0 || st.get(0) != plen) {
+        return -1
+    }
+    let m = emit_insn(prog, st, 8, 0, 0) // OP_MATCH
+    if (m < 0 || st.get(3) != 0) {
+        return -1
+    }
+    return 0
+}
+
+// ---- Lockstep Linear-Time Thompson NFA Simulator ---------------------------
+
+fn match_class_at(classes List<int>, off int, cp int, case_ins int) bool {
+    let neg = classes.get(off)
+    let count = classes.get(off + 1)
+    var hit = false
+    var i = 0
+    var c_cmp = cp
+    if (case_ins == 1) {
+        c_cmp = to_lower_cp(cp)
+    }
+    for (i < count && !hit) {
+        let base = off + 2 + i * 3
+        let kind = classes.get(base)
+        let v1 = classes.get(base + 1)
+        let v2 = classes.get(base + 2)
+        if (kind == 1) {
+            if (case_ins == 1) {
+                let l1 = to_lower_cp(v1)
+                let l2 = to_lower_cp(v2)
+                if (c_cmp >= l1 && c_cmp <= l2) { hit = true }
+            } else {
+                if (cp >= v1 && cp <= v2) { hit = true }
+            }
+        } else {
+            if (kind == 2) { if (is_unicode_digit(cp)) { hit = true } }
+            if (kind == 3) { if (is_unicode_alnum(cp) || cp == 95) { hit = true } }
+            if (kind == 4) { if (is_unicode_whitespace(cp)) { hit = true } }
+            if (kind == 5) { if (!is_unicode_digit(cp)) { hit = true } }
+            if (kind == 6) { if (!(is_unicode_alnum(cp) || cp == 95)) { hit = true } }
+            if (kind == 7) { if (!is_unicode_whitespace(cp)) { hit = true } }
+        }
+        i = i + 1
+    }
+    if (neg == 1) {
+        return !hit
+    }
+    return hit
+}
+
+fn add_state(prog List<int>, pc int, pos int, n int, list List<int>, visited List<int>, gen int, steps List<int>) int {
+    let sc = steps.get(0) + 1
+    steps.set(0, sc)
+    if (sc > MAX_SIM_STEPS()) {
+        return -2
+    }
+    if (visited.get(pc) == gen) {
+        return 0
+    }
+    visited.set(pc, gen)
+    let op = prog.get(pc * 3)
+    if (op == 6) { // OP_SPLIT
+        let r1 = add_state(prog, prog.get(pc * 3 + 1), pos, n, list, visited, gen, steps)
+        if (r1 != 0) { return r1 }
+        return add_state(prog, prog.get(pc * 3 + 2), pos, n, list, visited, gen, steps)
+    }
+    if (op == 7) { // OP_JMP
+        return add_state(prog, prog.get(pc * 3 + 1), pos, n, list, visited, gen, steps)
+    }
+    if (op == 3) { // OP_BOL
+        if (pos == 0) {
+            return add_state(prog, pc + 1, pos, n, list, visited, gen, steps)
+        }
+        return 0
+    }
+    if (op == 4) { // OP_EOL
+        if (pos == n) {
+            return add_state(prog, pc + 1, pos, n, list, visited, gen, steps)
+        }
+        return 0
+    }
+    list.push(pc)
+    return 0
+}
+
+// Returns >= start_pos (best end) on match, -1 on no match, -2 on budget exceeded.
+fn sim_from(prog List<int>, classes List<int>, case_ins int, text_cps List<int>, start_pos int, visited List<int>, gen_box List<int>, steps List<int>) int {
+    let n = text_cps.len()
+    var curr = List<int>.new()
+    var next = List<int>.new()
+    let g0 = gen_box.get(0) + 1
+    gen_box.set(0, g0)
+    if (add_state(prog, 0, start_pos, n, curr, visited, g0, steps) != 0) {
+        return -2
+    }
+
+    var best_end = -1
+    var pos = start_pos
+    var done = 0
+    let loop_one = 1
+    for (done < loop_one) {
+        let clen = curr.len()
+        var ci = 0
+        for (ci < clen) {
+            if (prog.get(curr.get(ci) * 3) == 8) {
+                best_end = pos
+            }
+            ci = ci + 1
+        }
+        if (pos >= n || clen == 0) {
+            done = 1
+        } else {
+            let cp = text_cps.get(pos)
+            let g1 = gen_box.get(0) + 1
+            gen_box.set(0, g1)
+            next.clear()
+            var si = 0
+            for (si < clen) {
+                let pc = curr.get(si)
+                let op = prog.get(pc * 3)
+                var matched = false
+                if (op == 1) {
+                    let want = prog.get(pc * 3 + 1)
+                    if (case_ins == 1) {
+                        matched = to_lower_cp(cp) == to_lower_cp(want)
+                    } else {
+                        matched = cp == want
+                    }
+                } else {
+                    if (op == 2) {
+                        matched = cp != 10
+                    } else {
+                        if (op == 5) {
+                            matched = match_class_at(classes, prog.get(pc * 3 + 1), cp, case_ins)
+                        }
+                    }
+                }
+                if (matched) {
+                    if (add_state(prog, pc + 1, pos + 1, n, next, visited, g1, steps) != 0) {
+                        return -2
+                    }
+                }
+                si = si + 1
+            }
+            curr.clear()
+            let nlen = next.len()
+            var ni = 0
+            for (ni < nlen) {
+                curr.push(next.get(ni))
+                ni = ni + 1
+            }
+            pos = pos + 1
+        }
+    }
+    return best_end
+}
+
+// ---- Public API ------------------------------------------------------------
+
+pub fn regex_validate(pattern Str) int {
+    var prog = List<int>.new()
+    var classes = List<int>.new()
+    var flags = List<int>.new()
+    return compile_pattern(pattern, prog, classes, flags)
+}
+
+pub fn regex_find(pattern Str, text Str, out_span List<int>) int {
+    out_span.clear()
+    var prog = List<int>.new()
+    var classes = List<int>.new()
+    var flags = List<int>.new()
+    if (compile_pattern(pattern, prog, classes, flags) != 0) {
+        return -1
+    }
+    var tcps = List<int>.new()
+    let d0 = str_to_cps_rx(text, tcps)
+    let n = tcps.len()
+    let num_pcs = prog.len() / 3
+    var visited = List<int>.new()
+    var vi = 0
+    for (vi < num_pcs) {
+        visited.push(0)
+        vi = vi + 1
+    }
+    var gen_box = List<int>.new()
+    gen_box.push(0)
+    var steps = List<int>.new()
+    steps.push(0)
+    let case_ins = flags.get(0)
+
+    var sp = 0
+    for (sp <= n) {
+        let end_pos = sim_from(prog, classes, case_ins, tcps, sp, visited, gen_box, steps)
+        if (end_pos == -2) {
+            return -2
+        }
+        if (end_pos >= 0) {
+            out_span.push(sp)
+            out_span.push(end_pos)
+            return 1
+        }
+        sp = sp + 1
+    }
+    return 0
+}
+
+pub fn regex_is_match(pattern Str, text Str) int {
+    var span = List<int>.new()
+    return regex_find(pattern, text, span)
+}
+
+pub fn regex_find_all(pattern Str, text Str, out_spans List<int>) int {
+    out_spans.clear()
+    var prog = List<int>.new()
+    var classes = List<int>.new()
+    var flags = List<int>.new()
+    if (compile_pattern(pattern, prog, classes, flags) != 0) {
+        return -1
+    }
+    var tcps = List<int>.new()
+    let d0 = str_to_cps_rx(text, tcps)
+    let n = tcps.len()
+    let num_pcs = prog.len() / 3
+    var visited = List<int>.new()
+    var vi = 0
+    for (vi < num_pcs) {
+        visited.push(0)
+        vi = vi + 1
+    }
+    var gen_box = List<int>.new()
+    gen_box.push(0)
+    var steps = List<int>.new()
+    steps.push(0)
+    let case_ins = flags.get(0)
+
+    var count = 0
+    var sp = 0
+    for (sp <= n) {
+        let end_pos = sim_from(prog, classes, case_ins, tcps, sp, visited, gen_box, steps)
+        if (end_pos == -2) {
+            out_spans.clear()
+            return -2
+        }
+        if (end_pos >= 0) {
+            out_spans.push(sp)
+            out_spans.push(end_pos)
+            count = count + 1
+            if (end_pos > sp) {
+                sp = end_pos
+            } else {
+                sp = sp + 1
+            }
+        } else {
+            sp = sp + 1
+        }
+    }
+    return count
+}
+
+pub fn regex_replace_first(pattern Str, text Str, repl Str) Str {
+    var span = List<int>.new()
+    let rc = regex_find(pattern, text.clone(), span)
+    if (rc != 1) {
+        return text.clone()
+    }
+    var tcps = List<int>.new()
+    let d0 = str_to_cps_rx(text, tcps)
+    let s = span.get(0)
+    let e = span.get(1)
+    let n = tcps.len()
+    return cps_to_str_rx(tcps, 0, s) + repl + cps_to_str_rx(tcps, e, n)
+}
+
+pub fn regex_replace_all(pattern Str, text Str, repl Str) Str {
+    var spans = List<int>.new()
+    let cnt = regex_find_all(pattern, text.clone(), spans)
+    if (cnt <= 0) {
+        return text.clone()
+    }
+    var tcps = List<int>.new()
+    let d0 = str_to_cps_rx(text, tcps)
+    let n = tcps.len()
+    var out = ""
+    var prev = 0
+    var i = 0
+    for (i < cnt) {
+        let s = spans.get(i * 2)
+        let e = spans.get(i * 2 + 1)
+        out = out + cps_to_str_rx(tcps, prev, s) + repl.clone()
+        prev = e
+        i = i + 1
+    }
+    return out + cps_to_str_rx(tcps, prev, n)
+}

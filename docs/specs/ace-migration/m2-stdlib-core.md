@@ -206,3 +206,7 @@ merge 级门。
 ## PLAN-1203 · 钉版 Unicode 16.0.0 文本核心（`std.unicode`）
 
 - 新增纯 Auto `std.unicode`（`stdlib/ace/asm/unicode.at`，由 `scripts/gen_unicode_tables.py` 钉版 `16.0.0` 生成）：提供全 Unicode 分类、1:1 与多标量大小写折叠及 UAX #15 NFD/NFC 归一化（含算法 Hangul 音节与 Latin 组合表），Windows AV/AC PE/A2R/A2PY 四端实跑通过。`std.char` 既有 ASCII 兼容面保持不变。完整合同见 [ace-unicode-text](../stdlib/design/ace-unicode-text.md)。
+
+## PLAN-1205 · 纯 Auto 有界正则引擎（`std.regex`）
+
+- 新增纯 Auto `std.regex`（`stdlib/ace/asm/regex.at`）：Thompson NFA 字节码编译器与线性时间同步状态机（免疫 ReDoS），消费 `std.unicode` 字符类（`\d`/`\w`/`\s`/`(?i)`），提供 `regex_validate` / `regex_is_match` / `regex_find` / `regex_find_all` / `regex_replace_first` / `regex_replace_all`，Windows AV/AC PE/A2R/A2PY 四端实跑通过。完整合同见 [ace-bounded-regex](../stdlib/design/ace-bounded-regex.md)。

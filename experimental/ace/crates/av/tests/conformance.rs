@@ -468,3 +468,5 @@ mod datetime_1202;
 mod unicode_1203;
 #[path = "cases/datastream_1204.rs"]
 mod datastream_1204;
+#[path = "cases/regex_1205.rs"]
+mod regex_1205;
