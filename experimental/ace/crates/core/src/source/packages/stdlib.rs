@@ -242,6 +242,8 @@ const SYS_HTTPFILE: &str = include_str!("../../../../../../../stdlib/ace/sys/htt
 const SYS_HTTP: &str = include_str!("../../../../../../../stdlib/ace/sys/http.at");
 /// PLAN-1184 T-03: pure-Auto streaming HTTP/1.1 client over std.httpwire.
 const SYS_HTTPCLIENT: &str = include_str!("../../../../../../../stdlib/ace/sys/httpclient.at");
+/// PLAN-1195 T-05: minimal HTTP/1.1 server (selectively assembled only on std.httpserver).
+const SYS_HTTPSERVER: &str = include_str!("../../../../../../../stdlib/ace/sys/httpserver.at");
 const SYS_BYTESTREAM: &str = include_str!("../../../../../../../stdlib/ace/sys/bytestream.at");
 
 const ASM_LIST_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/list.at");
@@ -329,6 +331,7 @@ pub fn stdlib_http_files() -> Vec<(String, String)> {
         ("httpwire.at".to_string(), SYS_HTTPWIRE.to_string()),
         ("httpfile.at".to_string(), SYS_HTTPFILE.to_string()),
         ("httpclient.at".to_string(), SYS_HTTPCLIENT.to_string()),
+        ("httpserver.at".to_string(), SYS_HTTPSERVER.to_string()),
         ("http.at".to_string(), SYS_HTTP.to_string()),
     ]
 }
@@ -359,6 +362,7 @@ pub fn is_frozen_std_sys_module(id: &str, version: &str, source: &str) -> bool {
             || matches!(id, "httpwire" if source == SYS_HTTPWIRE)
             || matches!(id, "httpfile" if source == SYS_HTTPFILE)
             || matches!(id, "httpclient" if source == SYS_HTTPCLIENT)
+            || matches!(id, "httpserver" if source == SYS_HTTPSERVER)
             || matches!(id, "http" if source == SYS_HTTP))
 }
 
