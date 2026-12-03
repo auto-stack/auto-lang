@@ -165,6 +165,10 @@ fn assemble_family_file_set(
     } else {
         collections_runtime_source(&program.marks)
     };
+    if view.has_platform_ops() {
+        runtime.push_str("\n\n// PLAN-1194: platform-operation runtime (system library).\n");
+        runtime.push_str(crate::rt::platform_rt_source());
+    }
     // PLAN-968: append the scheduler runtime for scheduler-surface
     // programs (the generated __sched calls bind to it). PLAN-1116
     // (T-02): console-only programs print through the same runtime's

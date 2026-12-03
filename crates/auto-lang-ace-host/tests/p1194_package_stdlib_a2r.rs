@@ -1,0 +1,249 @@
+//! PLAN-1194（V-01 / T-02）：包级 A2R 按需装配标准库（`std.httpclient` / `std.file` /
+//! `std.fs` / `std.path` / `std.digest` / `std.bytes` / `std.env` / `std.time` / `std.json`）
+//! 并在隔离两级工程上干净目录 `rustc` 冷构建运行，核对：
+//! 1. 明文 TCP 回环 HTTP POST 头/体/状态；
+//! 2. 本地临时目录 file/fs/path/walk 与内容；
+//! 3. 已知字节 SHA-256 与 Base64；
+//! 4. 负控：缺失导入具名拒、错误平台具名拒、仅文件工程不含 `a2x_net_`。
+
+use ace_core::source::packages::{AssemblyBackend, PackageAssemblyContext, ProviderChoice, TargetOs};
+use auto_lang_ace_host::rust_transpile::{
+    transpile_package_rust, transpile_package_rust_with_context, AceRustFileSet,
+};
+use std::io::{Read, Write};
+use std::net::TcpListener;
+use std::path::PathBuf;
+use std::process::Command;
+
+fn write_and_build_exe(tag: &str, fileset: &AceRustFileSet) -> (PathBuf, PathBuf) {
+    let dir = std::env::temp_dir().join(format!(
+        "p1194-a2r-{}-{}-{}",
+        tag,
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let src_dir = dir.join("src");
+    std::fs::create_dir_all(&src_dir).expect("mkdir src");
+    for f in &fileset.files {
+        std::fs::write(src_dir.join(&f.name), &f.text).expect("write generated");
+    }
+    let exe = dir.join(if cfg!(windows) { "app.exe" } else { "app" });
+    let out = Command::new("rustc")
+        .arg("--edition")
+        .arg("2021")
+        .arg(src_dir.join("main.rs"))
+        .arg("-o")
+        .arg(&exe)
+        .output()
+        .expect("invoke rustc");
+    assert!(
+        out.status.success(),
+        "rustc failed:\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    (dir, exe)
+}
+
+#[test]
+fn p1194_v01_file_only_project_has_zero_net_imports_and_runs_fs_digest_bytes() {
+    let modules = vec![
+        ("tools".into(), String::new()),
+        (
+            "tools.io_probe".into(),
+            r#"use std.file.write_text
+use std.file.read_text
+use std.path.join
+use std.fs.fs_walk
+use std.fs.fs_walk_count
+use std.digest.sha256_hex
+use std.bytes.to_base64
+
+pub fn run_probe(root Str) Str {
+    let f = join(root.clone(), "hello.txt")
+    write_text(f.clone(), "abc")
+    let content = read_text(f)
+    let walk = fs_walk(root, 4, 32)
+    let cnt = fs_walk_count(walk)
+    let h = sha256_hex(content.clone())
+    let b64 = to_base64(content)
+    return `${cnt}|${h}|${b64}`
+}
+"#
+            .into(),
+        ),
+        (
+            "main".into(),
+            r#"use tools.io_probe.run_probe
+use std.env.get
+
+fn main() int {
+    let root = get("P1194_PROBE_DIR")
+    let res = run_probe(root)
+    print(res)
+    return 0
+}
+"#
+            .into(),
+        ),
+    ];
+    let fileset = transpile_package_rust(&modules, "main").expect("file-only package transpiles");
+    let runtime = fileset
+        .files
+        .iter()
+        .find(|f| f.name == "a2x_runtime.rs")
+        .expect("a2x_runtime.rs");
+    let generated = fileset
+        .files
+        .iter()
+        .find(|f| f.name == "generated.rs")
+        .expect("generated.rs");
+    assert!(
+        !generated.text.contains("a2x_net_") && !runtime.text.contains("a2x_net_tcp_connect(") || !generated.text.contains("a2x_net_"),
+        "file-only project must not emit network calls in generated.rs"
+    );
+    assert!(
+        !generated.text.contains("a2x_net_"),
+        "file-only generated.rs must contain zero a2x_net_ calls"
+    );
+
+    let (dir, exe) = write_and_build_exe("file-only", &fileset);
+    let probe_dir = dir.join("probe_fs");
+    std::fs::create_dir_all(&probe_dir).expect("mkdir probe_fs");
+    let run = Command::new(&exe)
+        .env("P1194_PROBE_DIR", &probe_dir)
+        .output()
+        .expect("run file-only exe");
+    assert!(
+        run.status.success(),
+        "exe failed: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&run.stdout);
+    // sha256("abc") = ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+    // base64("abc") = YWJj
+    assert!(
+        stdout.contains("1|ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad|YWJj"),
+        "unexpected stdout: {stdout:?}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn p1194_v01_http_post_loopback_cold_builds_and_runs() {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+    let port = listener.local_addr().unwrap().port();
+
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("accept");
+        let mut req_bytes = Vec::new();
+        let mut buf = [0u8; 4096];
+        loop {
+            let n = stream.read(&mut buf).expect("read req");
+            if n == 0 {
+                break;
+            }
+            req_bytes.extend_from_slice(&buf[..n]);
+            let s = String::from_utf8_lossy(&req_bytes);
+            if let Some(hdr_end) = s.find("\r\n\r\n") {
+                if s[hdr_end + 4..].len() >= 11 {
+                    break;
+                }
+            }
+        }
+        let req_text = String::from_utf8_lossy(&req_bytes).to_string();
+        let resp = "HTTP/1.1 201 Created\r\nContent-Length: 7\r\nConnection: close\r\n\r\nok-post";
+        stream.write_all(resp.as_bytes()).expect("write resp");
+        stream.flush().ok();
+        req_text
+    });
+
+    let modules = vec![
+        ("net".into(), String::new()),
+        (
+            "net.client".into(),
+            r#"use std.httpclient.http_request
+use std.httpclient.http_req_header
+use std.httpclient.http_req_body_text
+use std.httpclient.http_send
+use std.httpclient.http_body_read_text
+use std.httpclient.http_body_close
+
+pub fn post_json(url Str, payload Str) Str {
+    let r0 = http_request("POST", url)
+    let r1 = http_req_header(r0, "X-Test", "p1194")
+    let r2 = http_req_body_text(r1, payload)
+    let resp = http_send(r2)
+    let body = http_body_read_text(resp.body_handle, 4096)
+    http_body_close(resp.body_handle)
+    return `${resp.status}|${body.text}`
+}
+"#
+            .into(),
+        ),
+        (
+            "main".into(),
+            format!(
+                r#"use net.client.post_json
+
+fn main() int {{
+    let out = post_json("http://127.0.0.1:{port}/api/test", "{{\"hello\":1}}")
+    print(out)
+    return 0
+}}
+"#
+            ),
+        ),
+    ];
+
+    let fileset = transpile_package_rust(&modules, "main").expect("http package transpiles");
+    let (dir, exe) = write_and_build_exe("http-post", &fileset);
+    let run = Command::new(&exe).output().expect("run http exe");
+    assert!(
+        run.status.success(),
+        "http exe failed: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&run.stdout);
+    assert!(stdout.contains("201|ok-post"), "unexpected stdout: {stdout:?}");
+
+    let req_text = server.join().expect("server thread");
+    assert!(req_text.starts_with("POST /api/test HTTP/1.1"), "{req_text:?}");
+    assert!(
+        req_text.to_ascii_lowercase().contains("x-test: p1194"),
+        "{req_text:?}"
+    );
+    assert!(req_text.contains("{\"hello\":1}"), "{req_text:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn p1194_v01_negative_controls_missing_import_and_wrong_platform() {
+    // 1. Missing std module import -> named reject
+    let missing_mod = vec![(
+        "main".into(),
+        "use std.nonexistent.foo\nfn main() int { return foo() }\n".into(),
+    )];
+    let err = transpile_package_rust(&missing_mod, "main").unwrap_err();
+    assert_eq!(err.0, "ace.rust/compile");
+    assert!(
+        err.1.contains("source.module-missing") || err.1.contains("nonexistent"),
+        "{err:?}"
+    );
+
+    // 2. Wrong platform (TargetOs::Macos when std.file only has Windows/Linux #in arms) -> named reject
+    let sys_mod = vec![(
+        "main".into(),
+        "use std.file.exists\nfn main() int { if exists(\".\") { return 1 }\n return 0 }\n".into(),
+    )];
+    let bad_ctx = PackageAssemblyContext::new(
+        AssemblyBackend::Av,
+        ProviderChoice::Auto,
+        TargetOs::Macos,
+    );
+    let err_plat = transpile_package_rust_with_context(&sys_mod, "main", &bad_ctx).unwrap_err();
+    assert_eq!(err_plat.0, "ace.rust/compile", "{err_plat:?}");
+}

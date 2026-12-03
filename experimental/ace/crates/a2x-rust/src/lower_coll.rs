@@ -1027,12 +1027,10 @@ impl<'a, 'v> CollLower<'a, 'v> {
                         if let hir::ExprKind::ReadLocal { local: src } =
                             &self.f.body.exprs[value.0 as usize].kind
                         {
-                            if self.multi_read_locals.contains(&src.0) {
-                                if let Some(cloned) =
-                                    self.copy_for_live_source(*value, src.0, v.clone())
-                                {
-                                    v = cloned;
-                                }
+                            if let Some(cloned) =
+                                self.copy_for_live_source(*value, src.0, v.clone())
+                            {
+                                v = cloned;
                             }
                         }
                     }
