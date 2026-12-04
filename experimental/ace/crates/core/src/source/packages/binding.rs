@@ -926,7 +926,12 @@ fn bind_packages_face_with(
                     continue;
                 }
                 if let Some(existing) = unit.imports.iter().find(|existing| existing.bound_name() == import.bound_name()) {
-                    if existing.path != import.path {
+                    let same_target = existing.path == import.path
+                        || (existing.path.len() >= 2
+                            && import.path.len() >= 2
+                            && (existing.path.ends_with(&import.path)
+                                || import.path.ends_with(&existing.path)));
+                    if !same_target {
                         return Err(fail(&module, "source.age.store-import",
                             format!("Store dependency `{}` conflicts with an import in this widget", import.bound_name()),
                             existing.span));
@@ -4031,7 +4036,13 @@ impl<'a> Walker<'a> {
         }
         // PLAN-981：AGE typed 端口是内建领域类型——不是模块符号，保持原名交
         // resolver（与上面 aggregates 的内建名义类型同一处理）。
-        if crate::source::age_resources::is_port_type(&name.name) {
+        if crate::source::age_resources::is_port_type(&name.name)
+            || matches!(
+                name.name.as_str(),
+                crate::source::sched_desugar::ACTOR_PAYLOAD_TYPE
+                    | crate::source::resolve::INFERRED_OBJECT_TYPE
+            )
+        {
             return Ok(name.name.clone());
         }
         if let Some(b) = self.binds.get(&name.name) {
@@ -4132,6 +4143,11 @@ impl<'a> Walker<'a> {
             // PLAN-981：AGE typed 端口（`Material2D`/`Mesh2D`）是内建领域类型，
             // 既非本模块声明也非导入；按内建类型词同等待遇。
             || crate::source::age_resources::is_port_type(name)
+            || matches!(
+                name,
+                crate::source::sched_desugar::ACTOR_PAYLOAD_TYPE
+                    | crate::source::resolve::INFERRED_OBJECT_TYPE
+            )
     }
     /// 裸全局名 -> 全局符号（本模块 const/store，或导入常量）。
     fn global_of(&self, name: &str) -> Option<String> {

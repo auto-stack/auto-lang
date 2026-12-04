@@ -1935,7 +1935,10 @@ pub fn compile_age_package_event_program_with_node(
                     TypeRef::Optional(_) | TypeRef::Builtin(TypeWord::U64 | TypeWord::I64)
                 )
                 || matches!(&ann.kind, TypeRef::Generic { name, args }
-                    if (name.name == "Option" || name.name == "Future") && args.len() == 1)
+                    if ((name.name == "Option" || name.name == "Future") && args.len() == 1)
+                        || ((name.name == crate::source::sched_desugar::ACTOR_PAYLOAD_TYPE
+                            || name.name == crate::source::resolve::INFERRED_OBJECT_TYPE)
+                            && args.is_empty()))
         };
         match item {
             Item::Fn(function) => {
@@ -2199,7 +2202,11 @@ fn compile_age_package_mode(
                 ann.kind,
                 TypeRef::Optional(_) | TypeRef::Builtin(TypeWord::U64 | TypeWord::I64)
             )
-            || matches!(&ann.kind, TypeRef::Generic { name, args } if (name.name == "Option" || name.name == "Future") && args.len() == 1)
+            || matches!(&ann.kind, TypeRef::Generic { name, args }
+                if ((name.name == "Option" || name.name == "Future") && args.len() == 1)
+                    || ((name.name == crate::source::sched_desugar::ACTOR_PAYLOAD_TYPE
+                        || name.name == crate::source::resolve::INFERRED_OBJECT_TYPE)
+                        && args.is_empty()))
     };
     let profile = if uses_checked_text_methods
         || product.bound.program.items.iter().any(|item| match item {
