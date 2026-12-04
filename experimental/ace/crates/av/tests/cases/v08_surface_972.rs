@@ -461,9 +461,11 @@ fn v08_surface_manifest_and_five_end_exercise() {
         "jsonstream",
         "log",
         "memstorage",
+        "reactor",
         "regex",
         "streamio",
         "sync",
+        "taskgroup",
         "unicode",
         "url",
     ];
