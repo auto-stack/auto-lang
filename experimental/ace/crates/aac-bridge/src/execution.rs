@@ -377,6 +377,9 @@ fn abc_admission_failure(error: AbcAdmissionError) -> Failure {
 fn native_failure(error: MnError) -> Failure {
     let kind = match &error {
         MnError::Unsupported(..) | MnError::Admit(..) => FailureKind::Admission,
+        // PLAN-1223 added the verify-stage variant (a MIR refusal of the
+        // program under compilation is an admission failure).
+        MnError::MirVerify { .. } => FailureKind::Admission,
         MnError::Resource(..) => FailureKind::Resource,
         MnError::Source(..) | MnError::Backend(..) | MnError::Infra(..) => FailureKind::Tool,
     };
