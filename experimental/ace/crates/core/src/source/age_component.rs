@@ -2562,6 +2562,266 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
     Ok(())
 }
 
+/// PLAN-1216 Wave 4 (`A08`/`A09`): inline same-component self-handler calls
+/// (`.Rebuild()`, `.Helper(x)`) into single-component handlers so event-lane
+/// execution can run them without marking the caller `body_foreign`.
+pub(crate) fn inline_self_handler_calls(node: &mut ComponentNode) -> Result<(), Vec<Diagnostic>> {
+    if node.handlers.is_empty() {
+        return Ok(());
+    }
+    let bodies: Vec<(String, Vec<ComponentStmt>, Vec<(String, Span)>)> = node
+        .handlers
+        .iter()
+        .filter(|h| !h.unprojected_body)
+        .map(|h| (h.msg.clone(), h.stmts.clone(), h.params.clone()))
+        .collect();
+    let known_msgs: std::collections::BTreeSet<&str> =
+        bodies.iter().map(|(msg, _, _)| msg.as_str()).collect();
+    if known_msgs.is_empty() {
+        return Ok(());
+    }
+
+    fn self_handler_call_parts(
+        call: &Expr,
+        known_msgs: &std::collections::BTreeSet<&str>,
+    ) -> Option<(String, Vec<Expr>)> {
+        let (msg, args) = match &call.kind {
+            ExprKind::MethodCall {
+                recv, name, args, ..
+            } if matches!(&recv.kind, ExprKind::Var(v) if v.name == "self") => {
+                (name.name.clone(), args)
+            }
+            ExprKind::Call { callee, args } => (callee.name.clone(), args),
+            _ => return None,
+        };
+        if !known_msgs.contains(msg.as_str()) {
+            return None;
+        }
+        let mut out = Vec::with_capacity(args.len());
+        for a in args {
+            match a {
+                crate::source::ast::Arg::Pos(e) | crate::source::ast::Arg::MovePos(e) => {
+                    out.push(e.clone())
+                }
+                crate::source::ast::Arg::Named { value, .. } => out.push(value.clone()),
+            }
+        }
+        Some((msg, out))
+    }
+
+    fn expand_self_calls(
+        stmts: Vec<ComponentStmt>,
+        bodies: &[(String, Vec<ComponentStmt>, Vec<(String, Span)>)],
+        known_msgs: &std::collections::BTreeSet<&str>,
+        depth: usize,
+        expanded_any: &mut bool,
+    ) -> Result<Vec<ComponentStmt>, Vec<Diagnostic>> {
+        if depth > 8 {
+            return Err(vec![text_diag(
+                "source.age.component-unsupported",
+                "self handler call expansion exceeded the depth limit (recursive handler calls)"
+                    .to_string(),
+                Span { start: 0, end: 0 },
+            )]);
+        }
+        let mut out = Vec::with_capacity(stmts.len());
+        for st in stmts {
+            match st {
+                ComponentStmt::Call { call, span } => {
+                    if let Some((msg, args)) = self_handler_call_parts(&call, known_msgs) {
+                        let Some((_, body, params)) = bodies.iter().find(|(m, _, _)| m == &msg)
+                        else {
+                            out.push(ComponentStmt::Call { call, span });
+                            continue;
+                        };
+                        if params.len() != args.len() {
+                            return Err(vec![text_diag(
+                                "source.age.component-unsupported",
+                                format!(
+                                    "`.{msg}(…)` passes {} arg(s) but handler `{msg}` takes {}",
+                                    args.len(),
+                                    params.len()
+                                ),
+                                span,
+                            )]);
+                        }
+                        *expanded_any = true;
+                        let mut expanded = Vec::with_capacity(params.len() + body.len());
+                        for ((p, p_span), a) in params.iter().zip(args.into_iter()) {
+                            expanded.push(ComponentStmt::Let {
+                                name: Ident {
+                                    name: p.clone(),
+                                    span: *p_span,
+                                },
+                                ann: None,
+                                mutable: false,
+                                value: a,
+                                span,
+                            });
+                        }
+                        expanded.extend(body.iter().cloned());
+                        let expanded = expand_self_calls(
+                            expanded,
+                            bodies,
+                            known_msgs,
+                            depth + 1,
+                            expanded_any,
+                        )?;
+                        // Wrap in a scoped block so caller and callee locals (e.g. `var i int = 0`)
+                        // do not collide with `source.duplicate` in the same block.
+                        out.push(ComponentStmt::If {
+                            cond: Expr {
+                                span,
+                                kind: ExprKind::BoolLit(true),
+                            },
+                            then: expanded,
+                            els: None,
+                            span,
+                        });
+                    } else {
+                        out.push(ComponentStmt::Call { call, span });
+                    }
+                }
+                ComponentStmt::Effect { value, span } => {
+                    if let Some((msg, args)) = self_handler_call_parts(&value, known_msgs) {
+                        let Some((_, body, params)) = bodies.iter().find(|(m, _, _)| m == &msg)
+                        else {
+                            out.push(ComponentStmt::Effect { value, span });
+                            continue;
+                        };
+                        if params.len() != args.len() {
+                            return Err(vec![text_diag(
+                                "source.age.component-unsupported",
+                                format!(
+                                    "`.{msg}(…)` passes {} arg(s) but handler `{msg}` takes {}",
+                                    args.len(),
+                                    params.len()
+                                ),
+                                span,
+                            )]);
+                        }
+                        *expanded_any = true;
+                        let mut expanded = Vec::with_capacity(params.len() + body.len());
+                        for ((p, p_span), a) in params.iter().zip(args.into_iter()) {
+                            expanded.push(ComponentStmt::Let {
+                                name: Ident {
+                                    name: p.clone(),
+                                    span: *p_span,
+                                },
+                                ann: None,
+                                mutable: false,
+                                value: a,
+                                span,
+                            });
+                        }
+                        expanded.extend(body.iter().cloned());
+                        let expanded = expand_self_calls(
+                            expanded,
+                            bodies,
+                            known_msgs,
+                            depth + 1,
+                            expanded_any,
+                        )?;
+                        out.push(ComponentStmt::If {
+                            cond: Expr {
+                                span,
+                                kind: ExprKind::BoolLit(true),
+                            },
+                            then: expanded,
+                            els: None,
+                            span,
+                        });
+                    } else {
+                        out.push(ComponentStmt::Effect { value, span });
+                    }
+                }
+                ComponentStmt::If {
+                    cond,
+                    then,
+                    els,
+                    span,
+                } => {
+                    out.push(ComponentStmt::If {
+                        cond,
+                        then: expand_self_calls(then, bodies, known_msgs, depth, expanded_any)?,
+                        els: match els {
+                            Some(e) => Some(expand_self_calls(
+                                e,
+                                bodies,
+                                known_msgs,
+                                depth,
+                                expanded_any,
+                            )?),
+                            None => None,
+                        },
+                        span,
+                    });
+                }
+                ComponentStmt::For {
+                    name,
+                    iter,
+                    body,
+                    span,
+                } => {
+                    out.push(ComponentStmt::For {
+                        name,
+                        iter,
+                        body: expand_self_calls(body, bodies, known_msgs, depth, expanded_any)?,
+                        span,
+                    });
+                }
+                ComponentStmt::While { cond, body, span } => {
+                    out.push(ComponentStmt::While {
+                        cond,
+                        body: expand_self_calls(body, bodies, known_msgs, depth, expanded_any)?,
+                        span,
+                    });
+                }
+                ComponentStmt::Try { body, catch, span } => {
+                    out.push(ComponentStmt::Try {
+                        body: expand_self_calls(body, bodies, known_msgs, depth, expanded_any)?,
+                        catch: expand_self_calls(catch, bodies, known_msgs, depth, expanded_any)?,
+                        span,
+                    });
+                }
+                other => out.push(other),
+            }
+        }
+        Ok(out)
+    }
+
+    fn flat_assigns(stmts: &[ComponentStmt], out: &mut Vec<ComponentAssign>) {
+        for s in stmts {
+            match s {
+                ComponentStmt::Assign(a) if a.path.is_empty() => out.push(a.clone()),
+                ComponentStmt::If { then, els, .. } => {
+                    flat_assigns(then, out);
+                    if let Some(e) = els {
+                        flat_assigns(e, out);
+                    }
+                }
+                ComponentStmt::For { body, .. } | ComponentStmt::While { body, .. } => {
+                    flat_assigns(body, out)
+                }
+                _ => {}
+            }
+        }
+    }
+
+    for h in &mut node.handlers {
+        let mut expanded_any = false;
+        let stmts = std::mem::take(&mut h.stmts);
+        h.stmts = expand_self_calls(stmts, &bodies, &known_msgs, 0, &mut expanded_any)?;
+        if expanded_any {
+            h.body_foreign = h.unprojected_body || has_foreign_handler_calls(&h.stmts);
+            let mut assigns = Vec::new();
+            flat_assigns(&h.stmts, &mut assigns);
+            h.assigns = assigns;
+        }
+    }
+    Ok(())
+}
+
 /// PLAN-105 T-02：组件面是否必须走 collections HIR 域（列表构造/字面量/下标/push）。
 fn needs_collections_face(node: &ComponentNode) -> bool {
     fn stmt_needs(st: &ComponentStmt) -> bool {
@@ -2687,6 +2947,7 @@ pub fn project_component_candidates(src: &str) -> Result<Vec<ComponentNode>, Vec
             for node in nodes.iter_mut() {
                 inline_computed_members(node)?;
                 inline_store_decl(node)?;
+                inline_self_handler_calls(node)?;
             }
             // 内联后仍残留 `.store.*` = store 声明不在本源（U03 的 store 在独立
             // 单元）——具名拒（否则会落到隐藏函数的 "no local named self"）。
@@ -2881,6 +3142,7 @@ pub fn compile_age_component(
     // 前缀字段）。store 方法调度/未知字段仍具名拒（见 `inline_store_decl`）。
     for node in candidates.iter_mut() {
         inline_store_decl(node)?;
+        inline_self_handler_calls(node)?;
     } // 未接线的语义：具名拒绝（不是静默忽略）。
     if let Some(h) = candidates.iter().find_map(|n| n.handlers.first()) {
         return Err(vec![text_diag(

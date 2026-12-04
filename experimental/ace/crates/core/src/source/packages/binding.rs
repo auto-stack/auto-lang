@@ -4199,6 +4199,9 @@ impl<'a> Walker<'a> {
                 }
             }
         }
+        if name.name == "Map" {
+            return Ok(name.name.clone());
+        }
         Err(fail(
             self.key,
             "source.module-symbol",
@@ -4217,6 +4220,7 @@ impl<'a> Walker<'a> {
                 crate::source::sched_desugar::ACTOR_PAYLOAD_TYPE
                     | crate::source::resolve::INFERRED_OBJECT_TYPE
                     | "dynamic"
+                    | "Map"
             )
     }
     /// 裸全局名 -> 全局符号（本模块 const/store，或导入常量）。

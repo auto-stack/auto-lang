@@ -6168,6 +6168,11 @@ fn vt_of_ann_coll(
             (INFERRED_OBJECT_TYPE, 0) if coll.aggregates_admission => {
                 VT::Object(coll.intern_object(VT::Dyn))
             }
+            ("Map", 2) if coll.aggregates_admission || coll.age_package => {
+                let _key = vt_of_ann_coll(&args[0], rec_index, coll, diags, TypePos::Local);
+                let _val = vt_of_ann_coll(&args[1], rec_index, coll, diags, TypePos::Local);
+                VT::Object(coll.intern_object(VT::Dyn))
+            }
             // PLAN-962 (T-08, L-08): `Box<T>` — explicit single-value
             // indirection. Representation: the single-element List cell
             // (t01-freeze D9 — the closure-cell precedent); a Box-typed
@@ -18045,6 +18050,16 @@ impl<'a, 's> FnResolver<'a, 's> {
                         self.check_object_key(&index);
                         let mut value = self.expr_with_expect(&ia.value, Some(elem));
                         self.reject_elem_view_use(&value, "the stored value");
+                        if elem == VT::Dyn && value.vt != VT::Dyn {
+                            if value.vt == VT::Str {
+                                value = Self::own_dynamic_text(value);
+                            }
+                            value = Self::coerce_dynamic(value, VT::Dyn);
+                        } else if elem == VT::StrOwned && value.vt == VT::Str {
+                            value = Self::own_dynamic_text(value);
+                        } else if value.vt == VT::Dyn && elem != VT::Dyn {
+                            value = Self::coerce_dynamic(value, elem);
+                        }
                         if value.vt != elem {
                             self.bind_err(
                                 "source.type-mismatch",
