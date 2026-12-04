@@ -1,0 +1,745 @@
+// ACE assembled stdlib L0 memory storage module (PLAN-1220 T-01/T-02):
+// Pure-Auto L0 storage strategies: FixedStorage (zero-growth bounded slab),
+// ArenaStorage (linear bump + mark/reset + epoch), PoolStorage (fixed-block
+// freelist), and HeapStorage (bounded geometric growth + leak check), plus
+// unified storage_* dispatch over Fixed/Heap.
+// Zero OS/platform imports; compatible with AV, AC PE, A2R, and A2PY.
+
+// ---- Error & Kind Constants ------------------------------------------------
+
+pub fn ALLOC_OK() int { return 0 }
+pub fn ALLOC_ERR_OUT_OF_CAPACITY() int { return -1 }
+pub fn ALLOC_ERR_OUT_OF_MEMORY() int { return -2 }
+pub fn ALLOC_ERR_INVALID_ARG() int { return -3 }
+pub fn ALLOC_ERR_OUT_OF_BOUNDS() int { return -4 }
+pub fn ALLOC_ERR_STALE_OR_FREED() int { return -6 }
+pub fn ALLOC_ERR_LEAK_DETECTED() int { return -7 }
+pub fn ALLOC_ERR_WRONG_KIND() int { return -8 }
+
+pub fn STORAGE_KIND_FIXED() int { return 1 }
+pub fn STORAGE_KIND_ARENA() int { return 2 }
+pub fn STORAGE_KIND_POOL() int { return 3 }
+pub fn STORAGE_KIND_HEAP() int { return 4 }
+
+fn check_bytes_range(src List<int>, off int, n int) int {
+    if (off < 0 || n < 0 || off + n > src.len()) {
+        return ALLOC_ERR_OUT_OF_BOUNDS()
+    }
+    var i = off
+    let stop = off + n
+    for (i < stop) {
+        let b = src.get(i)
+        if (b < 0 || b > 255) {
+            return ALLOC_ERR_INVALID_ARG()
+        }
+        i = i + 1
+    }
+    return ALLOC_OK()
+}
+
+// ---- 1. FixedStorage: [kind=1, cap, len, closed, bytes[0..cap]] ------------
+
+pub fn fixed_new(cap int) List<int> {
+    var st = List<int>.new()
+    if (cap < 0) {
+        return st
+    }
+    st.push(STORAGE_KIND_FIXED())
+    st.push(cap)
+    st.push(0)
+    st.push(0)
+    var i = 0
+    for (i < cap) {
+        st.push(0)
+        i = i + 1
+    }
+    return st
+}
+
+fn fixed_valid(st List<int>) int {
+    if (st.len() < 4) {
+        return ALLOC_ERR_INVALID_ARG()
+    }
+    if (st.get(0) != STORAGE_KIND_FIXED()) {
+        return ALLOC_ERR_WRONG_KIND()
+    }
+    if (st.get(3) != 0) {
+        return ALLOC_ERR_STALE_OR_FREED()
+    }
+    let cap = st.get(1)
+    let slen = st.get(2)
+    if (cap < 0 || slen < 0 || slen > cap || st.len() < 4 + cap) {
+        return ALLOC_ERR_INVALID_ARG()
+    }
+    return ALLOC_OK()
+}
+
+pub fn fixed_cap(st List<int>) int {
+    let rc = fixed_valid(st)
+    if (rc != 0) { return rc }
+    return st.get(1)
+}
+
+pub fn fixed_len(st List<int>) int {
+    let rc = fixed_valid(st)
+    if (rc != 0) { return rc }
+    return st.get(2)
+}
+
+pub fn fixed_remaining(st List<int>) int {
+    let rc = fixed_valid(st)
+    if (rc != 0) { return rc }
+    return st.get(1) - st.get(2)
+}
+
+pub fn fixed_clear(st List<int>) int {
+    let rc = fixed_valid(st)
+    if (rc != 0) { return rc }
+    st.set(2, 0)
+    return ALLOC_OK()
+}
+
+pub fn fixed_push_byte(st List<int>, b int) int {
+    let rc = fixed_valid(st)
+    if (rc != 0) { return rc }
+    if (b < 0 || b > 255) {
+        return ALLOC_ERR_INVALID_ARG()
+    }
+    let cap = st.get(1)
+    let slen = st.get(2)
+    if (slen >= cap) {
+        return ALLOC_ERR_OUT_OF_CAPACITY()
+    }
+    st.set(4 + slen, b)
+    st.set(2, slen + 1)
+    return ALLOC_OK()
+}
+
+pub fn fixed_write_slice(st List<int>, src List<int>, off int, n int) int {
+    let rc = fixed_valid(st)
+    if (rc != 0) { return rc }
+    let brc = check_bytes_range(src, off, n)
+    if (brc != 0) { return brc }
+    let cap = st.get(1)
+    let slen = st.get(2)
+    if (n > cap - slen) {
+        return ALLOC_ERR_OUT_OF_CAPACITY()
+    }
+    var i = 0
+    for (i < n) {
+        st.set(4 + slen + i, src.get(off + i))
+        i = i + 1
+    }
+    st.set(2, slen + n)
+    return n
+}
+
+pub fn fixed_get_byte(st List<int>, idx int) int {
+    let rc = fixed_valid(st)
+    if (rc != 0) { return rc }
+    let slen = st.get(2)
+    if (idx < 0 || idx >= slen) {
+        return ALLOC_ERR_OUT_OF_BOUNDS()
+    }
+    return st.get(4 + idx)
+}
+
+pub fn fixed_set_byte(st List<int>, idx int, b int) int {
+    let rc = fixed_valid(st)
+    if (rc != 0) { return rc }
+    if (b < 0 || b > 255) {
+        return ALLOC_ERR_INVALID_ARG()
+    }
+    let cap = st.get(1)
+    if (idx < 0 || idx >= cap) {
+        return ALLOC_ERR_OUT_OF_BOUNDS()
+    }
+    st.set(4 + idx, b)
+    return ALLOC_OK()
+}
+
+pub fn fixed_set_len(st List<int>, new_len int) int {
+    let rc = fixed_valid(st)
+    if (rc != 0) { return rc }
+    let cap = st.get(1)
+    if (new_len < 0 || new_len > cap) {
+        return ALLOC_ERR_OUT_OF_BOUNDS()
+    }
+    st.set(2, new_len)
+    return ALLOC_OK()
+}
+
+pub fn fixed_read_slice(st List<int>, off int, n int, dst List<int>) int {
+    let rc = fixed_valid(st)
+    if (rc != 0) { return rc }
+    let slen = st.get(2)
+    if (off < 0 || n < 0 || off + n > slen) {
+        return ALLOC_ERR_OUT_OF_BOUNDS()
+    }
+    var i = 0
+    for (i < n) {
+        dst.push(st.get(4 + off + i))
+        i = i + 1
+    }
+    return n
+}
+
+// ---- 2. ArenaStorage: [kind=2, cap, used, epoch=1, alloc_count, bytes[0..cap]]
+
+pub fn arena_new(cap int) List<int> {
+    var st = List<int>.new()
+    if (cap < 0) {
+        return st
+    }
+    st.push(STORAGE_KIND_ARENA())
+    st.push(cap)
+    st.push(0)
+    st.push(1)
+    st.push(0)
+    var i = 0
+    for (i < cap) {
+        st.push(0)
+        i = i + 1
+    }
+    return st
+}
+
+fn arena_valid(st List<int>) int {
+    if (st.len() < 5) {
+        return ALLOC_ERR_INVALID_ARG()
+    }
+    if (st.get(0) != STORAGE_KIND_ARENA()) {
+        return ALLOC_ERR_WRONG_KIND()
+    }
+    let cap = st.get(1)
+    let used = st.get(2)
+    if (cap < 0 || used < 0 || used > cap || st.len() < 5 + cap) {
+        return ALLOC_ERR_INVALID_ARG()
+    }
+    return ALLOC_OK()
+}
+
+pub fn arena_cap(st List<int>) int {
+    let rc = arena_valid(st)
+    if (rc != 0) { return rc }
+    return st.get(1)
+}
+
+pub fn arena_used(st List<int>) int {
+    let rc = arena_valid(st)
+    if (rc != 0) { return rc }
+    return st.get(2)
+}
+
+pub fn arena_remaining(st List<int>) int {
+    let rc = arena_valid(st)
+    if (rc != 0) { return rc }
+    return st.get(1) - st.get(2)
+}
+
+pub fn arena_epoch(st List<int>) int {
+    let rc = arena_valid(st)
+    if (rc != 0) { return rc }
+    return st.get(3)
+}
+
+fn is_valid_align(align int) bool {
+    return align == 1 || align == 2 || align == 4 || align == 8 || align == 16 || align == 32 || align == 64
+}
+
+pub fn arena_alloc(st List<int>, size int, align int) int {
+    let rc = arena_valid(st)
+    if (rc != 0) { return rc }
+    if (size < 0 || !is_valid_align(align)) {
+        return ALLOC_ERR_INVALID_ARG()
+    }
+    let cap = st.get(1)
+    let used = st.get(2)
+    let rem = used % align
+    var pad = 0
+    if (rem != 0) {
+        pad = align - rem
+    }
+    let aligned = used + pad
+    if (aligned > cap || size > cap - aligned) {
+        return ALLOC_ERR_OUT_OF_CAPACITY()
+    }
+    st.set(2, aligned + size)
+    st.set(4, st.get(4) + 1)
+    return aligned
+}
+
+pub fn arena_mark(st List<int>) int {
+    let rc = arena_valid(st)
+    if (rc != 0) { return rc }
+    return st.get(2)
+}
+
+pub fn arena_reset_to(st List<int>, mark int) int {
+    let rc = arena_valid(st)
+    if (rc != 0) { return rc }
+    let used = st.get(2)
+    if (mark < 0 || mark > used) {
+        return ALLOC_ERR_OUT_OF_BOUNDS()
+    }
+    st.set(2, mark)
+    st.set(3, st.get(3) + 1)
+    return ALLOC_OK()
+}
+
+pub fn arena_reset(st List<int>) int {
+    let rc = arena_valid(st)
+    if (rc != 0) { return rc }
+    st.set(2, 0)
+    st.set(3, st.get(3) + 1)
+    st.set(4, 0)
+    return ALLOC_OK()
+}
+
+pub fn arena_write_at(st List<int>, req_epoch int, off int, src List<int>, src_off int, n int) int {
+    let rc = arena_valid(st)
+    if (rc != 0) { return rc }
+    if (req_epoch != st.get(3)) {
+        return ALLOC_ERR_STALE_OR_FREED()
+    }
+    let used = st.get(2)
+    if (off < 0 || n < 0 || off > used || n > used - off) {
+        return ALLOC_ERR_OUT_OF_BOUNDS()
+    }
+    let brc = check_bytes_range(src, src_off, n)
+    if (brc != 0) { return brc }
+    var i = 0
+    for (i < n) {
+        st.set(5 + off + i, src.get(src_off + i))
+        i = i + 1
+    }
+    return n
+}
+
+pub fn arena_read_at(st List<int>, req_epoch int, off int, n int, dst List<int>) int {
+    let rc = arena_valid(st)
+    if (rc != 0) { return rc }
+    if (req_epoch != st.get(3)) {
+        return ALLOC_ERR_STALE_OR_FREED()
+    }
+    let used = st.get(2)
+    if (off < 0 || n < 0 || off > used || n > used - off) {
+        return ALLOC_ERR_OUT_OF_BOUNDS()
+    }
+    var i = 0
+    for (i < n) {
+        dst.push(st.get(5 + off + i))
+        i = i + 1
+    }
+    return n
+}
+
+// ---- 3. PoolStorage: [kind=3, block_size, block_count, free_count, head_slot, slot_meta[3*count], data[count*block_size]]
+
+pub fn pool_new(block_size int, block_count int) List<int> {
+    var st = List<int>.new()
+    if (block_size <= 0 || block_count <= 0) {
+        return st
+    }
+    st.push(STORAGE_KIND_POOL())
+    st.push(block_size)
+    st.push(block_count)
+    st.push(block_count)
+    st.push(0)
+    var s = 0
+    for (s < block_count) {
+        st.push(0)
+        var nxt = s + 1
+        if (s == block_count - 1) {
+            nxt = -1
+        }
+        st.push(nxt)
+        st.push(0)
+        s = s + 1
+    }
+    let total_data = block_size * block_count
+    var d = 0
+    for (d < total_data) {
+        st.push(0)
+        d = d + 1
+    }
+    return st
+}
+
+fn pool_valid(st List<int>) int {
+    if (st.len() < 5) {
+        return ALLOC_ERR_INVALID_ARG()
+    }
+    if (st.get(0) != STORAGE_KIND_POOL()) {
+        return ALLOC_ERR_WRONG_KIND()
+    }
+    let bsz = st.get(1)
+    let cnt = st.get(2)
+    if (bsz <= 0 || cnt <= 0 || st.len() < 5 + cnt * 3 + cnt * bsz) {
+        return ALLOC_ERR_INVALID_ARG()
+    }
+    return ALLOC_OK()
+}
+
+pub fn pool_block_size(st List<int>) int {
+    let rc = pool_valid(st)
+    if (rc != 0) { return rc }
+    return st.get(1)
+}
+
+pub fn pool_block_count(st List<int>) int {
+    let rc = pool_valid(st)
+    if (rc != 0) { return rc }
+    return st.get(2)
+}
+
+pub fn pool_free_count(st List<int>) int {
+    let rc = pool_valid(st)
+    if (rc != 0) { return rc }
+    return st.get(3)
+}
+
+pub fn pool_live_count(st List<int>) int {
+    let rc = pool_valid(st)
+    if (rc != 0) { return rc }
+    return st.get(2) - st.get(3)
+}
+
+pub fn pool_borrow(st List<int>) int {
+    let rc = pool_valid(st)
+    if (rc != 0) { return rc }
+    let free_cnt = st.get(3)
+    let head = st.get(4)
+    if (free_cnt <= 0 || head < 0) {
+        return ALLOC_ERR_OUT_OF_CAPACITY()
+    }
+    let meta_base = 5 + head * 3
+    let nxt = st.get(meta_base + 1)
+    st.set(meta_base, 1)
+    st.set(meta_base + 1, -1)
+    st.set(meta_base + 2, st.get(meta_base + 2) + 1)
+    st.set(3, free_cnt - 1)
+    st.set(4, nxt)
+    return head
+}
+
+pub fn pool_release(st List<int>, slot int) int {
+    let rc = pool_valid(st)
+    if (rc != 0) { return rc }
+    let cnt = st.get(2)
+    if (slot < 0 || slot >= cnt) {
+        return ALLOC_ERR_OUT_OF_BOUNDS()
+    }
+    let meta_base = 5 + slot * 3
+    if (st.get(meta_base) != 1) {
+        return ALLOC_ERR_STALE_OR_FREED()
+    }
+    st.set(meta_base, 0)
+    st.set(meta_base + 1, st.get(4))
+    st.set(4, slot)
+    st.set(3, st.get(3) + 1)
+    return ALLOC_OK()
+}
+
+pub fn pool_write_block(st List<int>, slot int, off int, src List<int>, src_off int, n int) int {
+    let rc = pool_valid(st)
+    if (rc != 0) { return rc }
+    let bsz = st.get(1)
+    let cnt = st.get(2)
+    if (slot < 0 || slot >= cnt) {
+        return ALLOC_ERR_OUT_OF_BOUNDS()
+    }
+    let meta_base = 5 + slot * 3
+    if (st.get(meta_base) != 1) {
+        return ALLOC_ERR_STALE_OR_FREED()
+    }
+    if (off < 0 || n < 0 || off > bsz || n > bsz - off) {
+        return ALLOC_ERR_OUT_OF_BOUNDS()
+    }
+    let brc = check_bytes_range(src, src_off, n)
+    if (brc != 0) { return brc }
+    let data_base = 5 + cnt * 3 + slot * bsz + off
+    var i = 0
+    for (i < n) {
+        st.set(data_base + i, src.get(src_off + i))
+        i = i + 1
+    }
+    return n
+}
+
+pub fn pool_read_block(st List<int>, slot int, off int, n int, dst List<int>) int {
+    let rc = pool_valid(st)
+    if (rc != 0) { return rc }
+    let bsz = st.get(1)
+    let cnt = st.get(2)
+    if (slot < 0 || slot >= cnt) {
+        return ALLOC_ERR_OUT_OF_BOUNDS()
+    }
+    let meta_base = 5 + slot * 3
+    if (st.get(meta_base) != 1) {
+        return ALLOC_ERR_STALE_OR_FREED()
+    }
+    if (off < 0 || n < 0 || off > bsz || n > bsz - off) {
+        return ALLOC_ERR_OUT_OF_BOUNDS()
+    }
+    let data_base = 5 + cnt * 3 + slot * bsz + off
+    var i = 0
+    for (i < n) {
+        dst.push(st.get(data_base + i))
+        i = i + 1
+    }
+    return n
+}
+
+// ---- 4. HeapStorage: [kind=4, cap, len, max_cap, freed, grow_count, bytes[0..cap]]
+
+pub fn heap_new(init_cap int, max_cap int) List<int> {
+    var st = List<int>.new()
+    if (init_cap < 0 || max_cap < 0 || init_cap > max_cap) {
+        return st
+    }
+    st.push(STORAGE_KIND_HEAP())
+    st.push(init_cap)
+    st.push(0)
+    st.push(max_cap)
+    st.push(0)
+    st.push(0)
+    var i = 0
+    for (i < init_cap) {
+        st.push(0)
+        i = i + 1
+    }
+    return st
+}
+
+fn heap_valid_meta(st List<int>) int {
+    if (st.len() < 6) {
+        return ALLOC_ERR_INVALID_ARG()
+    }
+    if (st.get(0) != STORAGE_KIND_HEAP()) {
+        return ALLOC_ERR_WRONG_KIND()
+    }
+    let cap = st.get(1)
+    let slen = st.get(2)
+    let mcap = st.get(3)
+    if (cap < 0 || slen < 0 || slen > cap || cap > mcap || st.len() < 6 + cap) {
+        return ALLOC_ERR_INVALID_ARG()
+    }
+    return ALLOC_OK()
+}
+
+fn heap_valid_live(st List<int>) int {
+    let rc = heap_valid_meta(st)
+    if (rc != 0) { return rc }
+    if (st.get(4) != 0) {
+        return ALLOC_ERR_STALE_OR_FREED()
+    }
+    return ALLOC_OK()
+}
+
+pub fn heap_cap(st List<int>) int {
+    let rc = heap_valid_live(st)
+    if (rc != 0) { return rc }
+    return st.get(1)
+}
+
+pub fn heap_len(st List<int>) int {
+    let rc = heap_valid_live(st)
+    if (rc != 0) { return rc }
+    return st.get(2)
+}
+
+pub fn heap_max_cap(st List<int>) int {
+    let rc = heap_valid_meta(st)
+    if (rc != 0) { return rc }
+    return st.get(3)
+}
+
+pub fn heap_grow_count(st List<int>) int {
+    let rc = heap_valid_meta(st)
+    if (rc != 0) { return rc }
+    return st.get(5)
+}
+
+pub fn heap_is_freed(st List<int>) bool {
+    if (heap_valid_meta(st) != 0) {
+        return true
+    }
+    return st.get(4) != 0
+}
+
+pub fn heap_reserve(st List<int>, needed int) int {
+    let rc = heap_valid_live(st)
+    if (rc != 0) { return rc }
+    if (needed < 0) {
+        return ALLOC_ERR_INVALID_ARG()
+    }
+    let cap = st.get(1)
+    if (needed <= cap) {
+        return ALLOC_OK()
+    }
+    let mcap = st.get(3)
+    if (needed > mcap) {
+        return ALLOC_ERR_OUT_OF_MEMORY()
+    }
+    var new_cap = cap
+    if (new_cap == 0) {
+        new_cap = 16
+        if (new_cap > mcap) {
+            new_cap = mcap
+        }
+    }
+    for (new_cap < needed) {
+        if (new_cap > mcap / 2) {
+            new_cap = mcap
+        } else {
+            new_cap = new_cap * 2
+        }
+    }
+    var i = cap
+    for (i < new_cap) {
+        st.push(0)
+        i = i + 1
+    }
+    st.set(1, new_cap)
+    st.set(5, st.get(5) + 1)
+    return ALLOC_OK()
+}
+
+pub fn heap_push_byte(st List<int>, b int) int {
+    let rc = heap_valid_live(st)
+    if (rc != 0) { return rc }
+    if (b < 0 || b > 255) {
+        return ALLOC_ERR_INVALID_ARG()
+    }
+    let slen = st.get(2)
+    let rrc = heap_reserve(st, slen + 1)
+    if (rrc != 0) { return rrc }
+    st.set(6 + slen, b)
+    st.set(2, slen + 1)
+    return ALLOC_OK()
+}
+
+pub fn heap_write_slice(st List<int>, src List<int>, off int, n int) int {
+    let rc = heap_valid_live(st)
+    if (rc != 0) { return rc }
+    let brc = check_bytes_range(src, off, n)
+    if (brc != 0) { return brc }
+    let slen = st.get(2)
+    let mcap = st.get(3)
+    if (n > mcap - slen) {
+        return ALLOC_ERR_OUT_OF_MEMORY()
+    }
+    let rrc = heap_reserve(st, slen + n)
+    if (rrc != 0) { return rrc }
+    var i = 0
+    for (i < n) {
+        st.set(6 + slen + i, src.get(off + i))
+        i = i + 1
+    }
+    st.set(2, slen + n)
+    return n
+}
+
+pub fn heap_get_byte(st List<int>, idx int) int {
+    let rc = heap_valid_live(st)
+    if (rc != 0) { return rc }
+    let slen = st.get(2)
+    if (idx < 0 || idx >= slen) {
+        return ALLOC_ERR_OUT_OF_BOUNDS()
+    }
+    return st.get(6 + idx)
+}
+
+pub fn heap_read_slice(st List<int>, off int, n int, dst List<int>) int {
+    let rc = heap_valid_live(st)
+    if (rc != 0) { return rc }
+    let slen = st.get(2)
+    if (off < 0 || n < 0 || off + n > slen) {
+        return ALLOC_ERR_OUT_OF_BOUNDS()
+    }
+    var i = 0
+    for (i < n) {
+        dst.push(st.get(6 + off + i))
+        i = i + 1
+    }
+    return n
+}
+
+pub fn heap_clear(st List<int>) int {
+    let rc = heap_valid_live(st)
+    if (rc != 0) { return rc }
+    st.set(2, 0)
+    return ALLOC_OK()
+}
+
+pub fn heap_free(st List<int>) int {
+    let rc = heap_valid_meta(st)
+    if (rc != 0) { return rc }
+    if (st.get(4) != 0) {
+        return ALLOC_ERR_STALE_OR_FREED()
+    }
+    st.set(4, 1)
+    st.set(2, 0)
+    return ALLOC_OK()
+}
+
+pub fn heap_check_no_leak(st List<int>) int {
+    let rc = heap_valid_meta(st)
+    if (rc != 0) { return rc }
+    if (st.get(4) == 0) {
+        return ALLOC_ERR_LEAK_DETECTED()
+    }
+    return ALLOC_OK()
+}
+
+// ---- 5. Unified Storage Dispatch (Fixed or Heap) --------------------------
+
+pub fn storage_kind(st List<int>) int {
+    if (st.len() < 1) {
+        return ALLOC_ERR_INVALID_ARG()
+    }
+    return st.get(0)
+}
+
+pub fn storage_cap(st List<int>) int {
+    let k = storage_kind(st)
+    if (k == STORAGE_KIND_FIXED()) { return fixed_cap(st) }
+    if (k == STORAGE_KIND_HEAP()) { return heap_cap(st) }
+    return ALLOC_ERR_WRONG_KIND()
+}
+
+pub fn storage_len(st List<int>) int {
+    let k = storage_kind(st)
+    if (k == STORAGE_KIND_FIXED()) { return fixed_len(st) }
+    if (k == STORAGE_KIND_HEAP()) { return heap_len(st) }
+    return ALLOC_ERR_WRONG_KIND()
+}
+
+pub fn storage_write_slice(st List<int>, src List<int>, off int, n int) int {
+    let k = storage_kind(st)
+    if (k == STORAGE_KIND_FIXED()) { return fixed_write_slice(st, src, off, n) }
+    if (k == STORAGE_KIND_HEAP()) { return heap_write_slice(st, src, off, n) }
+    return ALLOC_ERR_WRONG_KIND()
+}
+
+pub fn storage_get_byte(st List<int>, idx int) int {
+    let k = storage_kind(st)
+    if (k == STORAGE_KIND_FIXED()) { return fixed_get_byte(st, idx) }
+    if (k == STORAGE_KIND_HEAP()) { return heap_get_byte(st, idx) }
+    return ALLOC_ERR_WRONG_KIND()
+}
+
+pub fn storage_read_slice(st List<int>, off int, n int, dst List<int>) int {
+    let k = storage_kind(st)
+    if (k == STORAGE_KIND_FIXED()) { return fixed_read_slice(st, off, n, dst) }
+    if (k == STORAGE_KIND_HEAP()) { return heap_read_slice(st, off, n, dst) }
+    return ALLOC_ERR_WRONG_KIND()
+}
+
+pub fn storage_clear(st List<int>) int {
+    let k = storage_kind(st)
+    if (k == STORAGE_KIND_FIXED()) { return fixed_clear(st) }
+    if (k == STORAGE_KIND_HEAP()) { return heap_clear(st) }
+    return ALLOC_ERR_WRONG_KIND()
+}

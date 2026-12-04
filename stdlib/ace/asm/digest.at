@@ -633,3 +633,21 @@ pub fn crc32_verify(bs List<int>, want_hi int, want_lo int) bool {
     let lo = crc32_peek_lo(st)
     return hi == want_hi && lo == want_lo
 }
+
+// ---- PLAN-1220 T-04: Writer-compatible adapters (additive) -----------------
+
+pub fn crc32_writer_write(st List<int>, data List<int>, off int, len int) int {
+    let rc = crc32_update_range(st, data, off, len)
+    if (rc == 0) {
+        return len
+    }
+    return rc
+}
+
+pub fn sha256_writer_write(st List<int>, data List<int>, off int, len int) int {
+    let rc = sha256_update_range(st, data, off, len)
+    if (rc == 0) {
+        return len
+    }
+    return rc
+}

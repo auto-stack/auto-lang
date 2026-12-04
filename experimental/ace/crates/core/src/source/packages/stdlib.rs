@@ -272,6 +272,12 @@ const ASM_CSVSTREAM_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace
 const ASM_REGEX_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/regex.at");
 /// PLAN-1219 T-02: pure-Auto L0 FFI Frame descriptors, bounded C-string path check, and error normalization.
 const ASM_FFI_FRAME_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/ffi_frame.at");
+/// PLAN-1220 T-02: pure-Auto L0 Storage strategies (Fixed, Arena, Pool, Heap) & unified dispatch.
+const ASM_MEMSTORAGE_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/memstorage.at");
+/// PLAN-1220 T-03: pure-Auto L2 composable byte-stream I/O (Reader, Writer, Seek, Buf, Limit, Tee, copy).
+const ASM_STREAMIO_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/streamio.at");
+/// PLAN-1220 T-04: pure-Auto L2/L3 digest I/O composition (TeeReader + CRC-32/SHA-256 + BufWriter).
+const ASM_DIGEST_IO_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/digest_io.at");
 
 /// 装配标准库集的平铺文件闭包（discover/assemble 消费；按名排序由调用方
 /// 的 assemble 逻辑负责）。纯 Auto 模块无来源候选（provider 选择面允许
@@ -295,6 +301,9 @@ pub fn stdlib_assembled_files() -> Vec<(String, String)> {
         ("csvstream.at".to_string(), ASM_CSVSTREAM_PUBLIC.to_string()),
         ("regex.at".to_string(), ASM_REGEX_PUBLIC.to_string()),
         ("ffi_frame.at".to_string(), ASM_FFI_FRAME_PUBLIC.to_string()),
+        ("memstorage.at".to_string(), ASM_MEMSTORAGE_PUBLIC.to_string()),
+        ("streamio.at".to_string(), ASM_STREAMIO_PUBLIC.to_string()),
+        ("digest_io.at".to_string(), ASM_DIGEST_IO_PUBLIC.to_string()),
     ]
 }
 
@@ -409,6 +418,9 @@ pub fn is_frozen_std_assembled_module(
         || matches!(id, "csvstream" if source == ASM_CSVSTREAM_PUBLIC)
         || matches!(id, "regex" if source == ASM_REGEX_PUBLIC)
         || matches!(id, "ffi_frame" if source == ASM_FFI_FRAME_PUBLIC)
+        || matches!(id, "memstorage" if source == ASM_MEMSTORAGE_PUBLIC)
+        || matches!(id, "streamio" if source == ASM_STREAMIO_PUBLIC)
+        || matches!(id, "digest_io" if source == ASM_DIGEST_IO_PUBLIC)
 }
 
 #[cfg(test)]

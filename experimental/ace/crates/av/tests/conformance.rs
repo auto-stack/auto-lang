@@ -484,3 +484,5 @@ mod plan1216_wave3_av;
 mod plan1216_wave4_av;
 #[path = "cases/ffi_frame_1219.rs"]
 mod ffi_frame_1219;
+#[path = "cases/storage_io_1220.rs"]
+mod storage_io_1220;
