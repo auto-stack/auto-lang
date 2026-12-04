@@ -329,7 +329,7 @@ fn complete_once(
     signatures.method_rets = ctx.method_rets.clone();
     signatures.untyped_idx = ctx.untyped_idx.clone();
     signatures.untyped = ctx.untyped.clone();
-    let untyped = ctx.untyped;
+    drop(ctx);
     for (index, ty) in inferred_global_types {
         let Item::Store(store) = &mut program.items[index] else {
             unreachable!("inferred global index must refer to a store");
@@ -347,6 +347,15 @@ fn complete_once(
     }
 
     infer_empty_lists(program, &mut signatures);
+    if signatures
+        .untyped
+        .values()
+        .any(|u| u.ret == Ty::Unknown)
+    {
+        let mut retry_diags = Vec::new();
+        derive_returns(program, &mut signatures, &mut retry_diags);
+    }
+    let untyped = signatures.untyped;
 
     // Rewrite annotations + reject unresolved/conflicting slots.
     for (idx, u) in untyped {
@@ -1088,6 +1097,10 @@ fn is_empty_list_new(e: &Expr) -> bool {
     )
 }
 
+fn is_empty_list_init(e: &Expr) -> bool {
+    is_empty_list_new(e) || matches!(&e.kind, ExprKind::ArrayLit(items) if items.is_empty())
+}
+
 /// What one function pushes into each of its empty `List.new()` locals:
 /// the element type of every `xs.push(e)`, in source order.
 fn collect_list_pushes(
@@ -1100,14 +1113,15 @@ fn collect_list_pushes(
     let mut sites = Vec::new();
     for s in &b.stmts {
         match s {
-            Stmt::Let { name, value, .. } => {
-                if is_empty_list_new(value) {
+            Stmt::Let { name, ann, value, .. } => {
+                if ann.is_none() && is_empty_list_init(value) {
                     pending.entry(name.name.clone()).or_insert(Some(Vec::new()));
                 } else {
                     pending.remove(&name.name);
                 }
                 let inferred = estimate(value, &env, ctx, &mut sites);
-                env.0.insert(name.name.clone(), inferred);
+                let ty = ann.as_ref().map_or(inferred, Ty::of_ann);
+                env.0.insert(name.name.clone(), ty);
             }
             Stmt::Assign { target, value, .. } => {
                 // A local re-bound to something else no longer names the
@@ -1203,8 +1217,8 @@ fn collect_list_pushes(
 fn patch_empty_lists(b: &mut Block, element: &BTreeMap<String, TypeRef>) {
     for s in &mut b.stmts {
         match s {
-            Stmt::Let { name, value, .. } => {
-                if is_empty_list_new(value) {
+            Stmt::Let { name, ann, value, .. } => {
+                if ann.is_none() && is_empty_list_init(value) {
                     if let Some(tr) = element.get(&name.name) {
                         let span = value.span;
                         if let ExprKind::MethodCall { recv, .. } = &mut value.kind {
@@ -1218,6 +1232,20 @@ fn patch_empty_lists(b: &mut Block, element: &BTreeMap<String, TypeRef>) {
                                     span,
                                 }],
                             };
+                        } else if matches!(&value.kind, ExprKind::ArrayLit(items) if items.is_empty()) {
+                            *ann = Some(TypeAnn {
+                                kind: TypeRef::Generic {
+                                    name: super::ast::Ident {
+                                        name: "List".into(),
+                                        span,
+                                    },
+                                    args: vec![TypeAnn {
+                                        kind: tr.clone(),
+                                        span,
+                                    }],
+                                },
+                                span,
+                            });
                         }
                     }
                 }
@@ -1232,6 +1260,20 @@ fn patch_empty_lists(b: &mut Block, element: &BTreeMap<String, TypeRef>) {
                 patch_empty_lists(body, element);
             }
             Stmt::ForIn { body, .. } => patch_empty_lists(body, element),
+            Stmt::Try {
+                body,
+                catch,
+                finally,
+                ..
+            } => {
+                patch_empty_lists(body, element);
+                if let Some(cc) = catch {
+                    patch_empty_lists(&mut cc.body, element);
+                }
+                if let Some(fb) = finally {
+                    patch_empty_lists(fb, element);
+                }
+            }
             _ => {}
         }
     }

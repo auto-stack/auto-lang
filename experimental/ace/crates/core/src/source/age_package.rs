@@ -1978,9 +1978,24 @@ pub fn compile_age_package_event_program_with_node(
             })
         })
         .collect();
+    let entry_pkg = entry.split_once("::").map(|(p, _)| p);
+    let legacy_component_pkgs: std::collections::BTreeSet<&str> = product
+        .age_components
+        .iter()
+        .filter(|component| component.node.legacy_widget)
+        .filter_map(|component| component.module.split_once("::").map(|(p, _)| p))
+        .filter(|pkg| Some(*pkg) != entry_pkg)
+        .collect();
     let mut numeric_promote = legacy_widgets.clone();
     if !legacy_widgets.is_empty() {
         for segment in &product.bound.segments {
+            if legacy_component_pkgs.contains(segment.package.as_str()) {
+                numeric_promote.push(Span {
+                    start: segment.start,
+                    end: segment.start + segment.source.len(),
+                });
+                continue;
+            }
             for (start, end) in use_statement_lines(&segment.source) {
                 numeric_promote.push(Span {
                     start: segment.start + start,
@@ -2253,9 +2268,24 @@ fn compile_age_package_mode(
     // 同型（`plan981_age_package_av::p107_legacy_chart_coordinates_widen_...`
     // 的负控继续成立）。只放宽数值提升，文本/所有权语义仍走 widget 跨度
     //（`CollTables::legacy_age_widget_at`）。
+    let entry_pkg = entry.split_once("::").map(|(p, _)| p);
+    let legacy_component_pkgs: std::collections::BTreeSet<&str> = product
+        .age_components
+        .iter()
+        .filter(|component| component.node.legacy_widget)
+        .filter_map(|component| component.module.split_once("::").map(|(p, _)| p))
+        .filter(|pkg| Some(*pkg) != entry_pkg)
+        .collect();
     let mut numeric_promote = legacy_widgets.clone();
     if !legacy_widgets.is_empty() {
         for segment in &product.bound.segments {
+            if legacy_component_pkgs.contains(segment.package.as_str()) {
+                numeric_promote.push(Span {
+                    start: segment.start,
+                    end: segment.start + segment.source.len(),
+                });
+                continue;
+            }
             for (start, end) in use_statement_lines(&segment.source) {
                 numeric_promote.push(Span {
                     start: segment.start + start,
