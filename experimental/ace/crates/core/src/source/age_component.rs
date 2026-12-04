@@ -2689,6 +2689,54 @@ fn lower_store_helper_stmts(
     Ok(())
 }
 
+fn collect_store_param_field_types(
+    stmts: &[ComponentStmt],
+    param: &str,
+    fields: &[ComponentField],
+    out: &mut Vec<String>,
+) {
+    for stmt in stmts {
+        match stmt {
+            ComponentStmt::Assign(a) if a.path.is_empty() && !a.bare => {
+                if matches!(&a.rhs.kind, ExprKind::Var(id) if id.name == param) {
+                    if let Some(f) = fields.iter().find(|f| f.name == a.field && !f.ty.is_empty()) {
+                        out.push(f.ty.clone());
+                    }
+                }
+            }
+            ComponentStmt::If { then, els, .. } => {
+                collect_store_param_field_types(then, param, fields, out);
+                if let Some(e) = els {
+                    collect_store_param_field_types(e, param, fields, out);
+                }
+            }
+            ComponentStmt::While { body, .. } | ComponentStmt::For { body, .. } => {
+                collect_store_param_field_types(body, param, fields, out);
+            }
+            ComponentStmt::Try { body, catch, .. } => {
+                collect_store_param_field_types(body, param, fields, out);
+                collect_store_param_field_types(catch, param, fields, out);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn infer_store_handler_param_type(
+    stmts: &[ComponentStmt],
+    param: &str,
+    fields: &[ComponentField],
+) -> Option<String> {
+    let mut found = Vec::new();
+    collect_store_param_field_types(stmts, param, fields, &mut found);
+    let first = found.first()?.clone();
+    if found.iter().all(|ty| *ty == first) {
+        Some(first)
+    } else {
+        None
+    }
+}
+
 /// 把 node 内 `store` 声明内联成前缀字段/消息/处理器，并重写组件侧
 /// `.store.field` 引用。返回具名诊断（未知字段 / store 方法 / 多 store）。
 pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diagnostic>> {
@@ -2933,11 +2981,13 @@ pub(crate) fn inline_store_decl_with_helpers(
                 }
                 let mut payload = Vec::with_capacity(h.params.len());
                 for (idx, (param, span)) in h.params.iter().enumerate() {
-                    let Some((ty, _)) = h
+                    let resolved_ty = h
                         .param_annotations
                         .get(idx)
                         .and_then(|annotation| annotation.as_ref())
-                    else {
+                        .map(|(ty, _)| ty.clone())
+                        .or_else(|| infer_store_handler_param_type(&h.stmts, param, &store.fields));
+                    let Some(ty) = resolved_ty else {
                         return Err(vec![text_diag(
                             "source.age.component-unsupported",
                             format!(
@@ -2948,7 +2998,7 @@ pub(crate) fn inline_store_decl_with_helpers(
                             *span,
                         )]);
                     };
-                    payload.push(ty.clone());
+                    payload.push(ty);
                 }
                 derived.push(ComponentMsgVariant {
                     name: h.msg.clone(),

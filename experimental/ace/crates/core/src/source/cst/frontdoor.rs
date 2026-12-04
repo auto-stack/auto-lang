@@ -4524,7 +4524,15 @@ fn refine_age_package_syntax_diag(
         best
     };
     let best = pick_furthest(&|d| {
-        d.message.starts_with("unexpected token in ") && !d.message.contains("bare element tag")
+        d.message.starts_with("unexpected token in ")
+            && !d.message.contains("bare element tag")
+            && !d.message.contains("a node instance ")
+            && !d.message.contains("view-data list assignment")
+    })
+    .or_else(|| {
+        pick_furthest(&|d| {
+            d.message.starts_with("unexpected token in ") && !d.message.contains("bare element tag")
+        })
     })
     .or_else(|| {
         pick_furthest(&|d| {

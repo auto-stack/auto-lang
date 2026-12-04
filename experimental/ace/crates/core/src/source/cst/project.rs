@@ -13892,7 +13892,8 @@ impl<'a> Engine<'a> {
             // 表达式名（`button tag`——标签按钮的标签就是循环值）。文法只在
             // 两个 AGE 面开这个原子；投影同开口，其它面仍按关键字拒。
             if (ck == self.cx.k.tok_r_tag && self.cx.age_face)
-                || (ck == self.cx.k.tok_r_spec && self.cx.profile == SourceProfile::AgePackage)
+                || ((ck == self.cx.k.tok_r_spec || ck == self.cx.k.tok_r_spawn)
+                    && self.cx.profile == SourceProfile::AgePackage)
             {
                 let span = self.cx.span_of(c);
                 self.vals.push(Val::E(Expr {
@@ -14196,6 +14197,7 @@ impl<'a> Engine<'a> {
                 || self.cx.k.tok_r_nil.is_some_and(|n| mk == n)
                 // PLAN-968: `Task.spawn` member leaf (`spawn` is reserved).
                 || mk == self.cx.k.tok_r_spawn
+                || (self.cx.profile == SourceProfile::AgePackage && mk == self.cx.k.tok_r_link)
                 || (self.cx.profile.is_auto_language()
                     && (mk == self.cx.k.tok_r_await || mk == self.cx.k.tok_r_go))
                 // PLAN-1134（T-02）：AGE 两面接受 `.await` 后缀（`~T` 的显式
