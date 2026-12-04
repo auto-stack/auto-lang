@@ -175,6 +175,9 @@ fn assemble_family_file_set(
     // print helpers (a bare generator loop has no sched ops).
     if view.has_sched_ops() || view.has_console_ops() {
         runtime.push_str(include_str!("sched_rt.txt"));
+        if schema == LANG_FILESET_SCHEMA {
+            runtime.push_str(LANG_SCHED_AWAIT_RT);
+        }
     }
     // PLAN-1116 (T-03): the foreign bridge (the same checked-shim exports
     // the other lanes bind) rides the runtime for modules with admitted
@@ -261,6 +264,19 @@ fn assemble_family_file_set(
         wrapper.push_str("        Ok(v) => println!(\"value:{}\", v.as_str()),\n");
     } else {
         wrapper.push_str("        Ok(v) => println!(\"value:{}\", v),\n");
+    }
+    if schema == LANG_FILESET_SCHEMA && view.has_sched_ops() {
+        wrapper.push_str(
+            "        Err(a2x_runtime::AutoTrap::LangError) => {\n\
+             \x20           let m = a2x_runtime::a2x_lang_take_err();\n\
+             \x20           if !m.as_str().is_empty() {\n\
+             \x20               eprintln!(\"sched: async body trapped: {}\", m.as_str());\n\
+             \x20           } else {\n\
+             \x20               eprintln!(\"sched: async body trapped: LangError\");\n\
+             \x20           }\n\
+             \x20           std::process::exit(70);\n\
+             \x20       }\n",
+        );
     }
     wrapper.push_str("        Err(t) => println!(\"trap:{}\", t.name()),\n");
     wrapper.push_str("    }\n}\n");
@@ -984,11 +1000,304 @@ pub fn a2x_coll_list_borrow_elem_mut<'a, E>(
         a2x_lang_note_index(index);
         AutoTrap::ListIndex
     })?;
-    l.buf.get_mut(idx).ok_or_else(|| {
+    l.mut_slice().get_mut(idx).ok_or_else(|| {
         a2x_lang_note_index(index);
         AutoTrap::ListIndex
     })
 }
+"#;
+
+const LANG_SCHED_AWAIT_RT: &str = r#"
+pub fn a2x_sched_await_lang(port: i32) -> A2xResult<SchedValue> {
+    match a2x_sched_await_raw(port) {
+        Ok(SchedValue::LangErr(msg)) => a2x_lang_fail(A2xStr { buf: Some(msg) }),
+        Ok(v) => Ok(v),
+        Err(msg) => a2x_lang_fail(A2xStr { buf: Some(msg.to_string()) }),
+    }
+}
+
+pub fn a2x_sched_await_any_lang(handle: i32) -> A2xResult<SchedValue> {
+    a2x_sched_await_lang(a2x_sched_materialize(handle))
+}
+"#;
+
+const LANG_LIST_SHARED_RT: &str = r#"// ---- typed list (PLAN-1222: shared refcounted handle on language channel) -
+
+struct A2xListBox<E> {
+    buf: Vec<E>,
+    refs: std::sync::atomic::AtomicUsize,
+    free_fn: fn(&mut Vec<E>),
+}
+
+fn a2x_coll_list_free_vec<E: A2xCollElem>(buf: &mut Vec<E>) {
+    while let Some(mut e) = buf.pop() {
+        e.a2x_elem_free();
+        coll_with(|s| s.live_nodes -= 1);
+    }
+}
+
+pub struct A2xList<E> {
+    ptr: *mut A2xListBox<E>,
+}
+
+unsafe impl<E: Send> Send for A2xList<E> {}
+unsafe impl<E: Sync> Sync for A2xList<E> {}
+
+impl<E> Drop for A2xList<E> {
+    fn drop(&mut self) {
+        let p = std::mem::replace(&mut self.ptr, std::ptr::null_mut());
+        if p.is_null() {
+            return;
+        }
+        unsafe {
+            if (*p).refs.fetch_sub(1, std::sync::atomic::Ordering::AcqRel) != 1 {
+                return;
+            }
+            let mut bx = Box::from_raw(p);
+            let cap = bx.buf.capacity();
+            (bx.free_fn)(&mut bx.buf);
+            if cap > 0 {
+                let bytes = list_cap_bytes::<E>(cap);
+                drop(bx);
+                coll_alloc_release(bytes);
+            }
+        }
+    }
+}
+
+const LIST_START_CAP: usize = 4;
+pub const LIST_MAX_ELEMS: usize = 65536;
+
+fn list_cap_bytes<E>(cap: usize) -> usize {
+    cap.saturating_mul(std::mem::size_of::<E>())
+}
+
+impl<E> A2xList<E> {
+    pub const fn empty() -> Self {
+        A2xList { ptr: std::ptr::null_mut() }
+    }
+    fn slice(&self) -> &[E] {
+        if self.ptr.is_null() {
+            &[]
+        } else {
+            unsafe { &(*self.ptr).buf }
+        }
+    }
+    fn mut_slice(&mut self) -> &mut [E] {
+        if self.ptr.is_null() {
+            &mut []
+        } else {
+            unsafe { &mut (*self.ptr).buf }
+        }
+    }
+    fn box_mut(&mut self) -> Option<&mut Vec<E>> {
+        if self.ptr.is_null() {
+            None
+        } else {
+            Some(unsafe { &mut (*self.ptr).buf })
+        }
+    }
+}
+
+impl<E: A2xCollElem> A2xList<E> {
+    fn ensure_box_mut(&mut self) -> &mut Vec<E> {
+        if self.ptr.is_null() {
+            self.ptr = Box::into_raw(Box::new(A2xListBox {
+                buf: Vec::new(),
+                refs: std::sync::atomic::AtomicUsize::new(1),
+                free_fn: a2x_coll_list_free_vec::<E>,
+            }));
+        }
+        unsafe { &mut (*self.ptr).buf }
+    }
+    fn reserve_exact_cap(&mut self, want: usize) -> A2xResult<()> {
+        let buf = self.ensure_box_mut();
+        if buf.len() + want <= buf.capacity() {
+            return Ok(());
+        }
+        let mut new_cap = if buf.capacity() == 0 {
+            LIST_START_CAP.max(want)
+        } else {
+            buf.capacity()
+        };
+        while new_cap < buf.len() + want {
+            new_cap = new_cap.checked_mul(2).ok_or(AutoTrap::Resource)?;
+        }
+        if new_cap > LIST_MAX_ELEMS {
+            return Err(AutoTrap::ListIndex);
+        }
+        coll_charge(2 * (new_cap - buf.capacity()) as i64, "list-slots")?;
+        let old_cap = buf.capacity();
+        let add_bytes = list_cap_bytes::<E>(new_cap).saturating_sub(list_cap_bytes::<E>(old_cap));
+        coll_alloc_gate(add_bytes, "list-grow")?;
+        if buf.try_reserve_exact(new_cap - old_cap).is_err() {
+            return Err(AutoTrap::Resource);
+        }
+        Ok(())
+    }
+}
+
+pub fn a2x_coll_list_new<E: A2xCollElem>() -> A2xResult<A2xList<E>> {
+    coll_state();
+    let mut v: Vec<E> = Vec::new();
+    coll_charge(2 * LIST_START_CAP as i64, "list-new")?;
+    let bytes = list_cap_bytes::<E>(LIST_START_CAP);
+    coll_alloc_gate(bytes, "list-new")?;
+    if v.try_reserve_exact(LIST_START_CAP).is_err() {
+        return Err(AutoTrap::Resource);
+    }
+    let ptr = Box::into_raw(Box::new(A2xListBox {
+        buf: v,
+        refs: std::sync::atomic::AtomicUsize::new(1),
+        free_fn: a2x_coll_list_free_vec::<E>,
+    }));
+    Ok(A2xList { ptr })
+}
+
+pub fn a2x_coll_list_alias<E>(src: &A2xList<E>) -> A2xList<E> {
+    if !src.ptr.is_null() {
+        unsafe {
+            (*src.ptr).refs.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+    A2xList { ptr: src.ptr }
+}
+
+pub fn a2x_coll_list_len<E>(l: &A2xList<E>) -> i32 {
+    l.slice().len() as i32
+}
+
+pub fn a2x_coll_list_push<E: A2xCollElem>(l: &mut A2xList<E>, v: E) -> A2xResult<()> {
+    let need = l.slice().len() + 1;
+    if need > LIST_MAX_ELEMS {
+        let mut v = v;
+        v.a2x_elem_free();
+        return Err(AutoTrap::ListIndex);
+    }
+    let cap = l.box_mut().map_or(0, |b| b.capacity());
+    if need > cap {
+        l.reserve_exact_cap(1)?;
+    }
+    if let Err(e) = coll_charge(2, "list-push") {
+        let mut v = v;
+        v.a2x_elem_free();
+        return Err(e);
+    }
+    coll_with(|s| s.live_nodes += 1);
+    l.ensure_box_mut().push(v);
+    if coll_with(|s| s.events) {
+        eprintln!("coll:list_push:{}", l.slice().len());
+    }
+    Ok(())
+}
+
+pub fn a2x_coll_list_insert<E: A2xCollElem>(
+    l: &mut A2xList<E>,
+    index: i32,
+    v: E,
+) -> A2xResult<()> {
+    let idx = usize::try_from(index).map_err(|_| AutoTrap::ListIndex)?;
+    if idx > l.slice().len() {
+        let mut v = v;
+        v.a2x_elem_free();
+        return Err(AutoTrap::ListIndex);
+    }
+    let cap = l.box_mut().map_or(0, |b| b.capacity());
+    if l.slice().len() + 1 > cap {
+        l.reserve_exact_cap(1)?;
+    }
+    if let Err(e) = coll_charge(2, "list-insert") {
+        let mut v = v;
+        v.a2x_elem_free();
+        return Err(e);
+    }
+    coll_with(|s| s.live_nodes += 1);
+    l.ensure_box_mut().insert(idx, v);
+    Ok(())
+}
+
+pub fn a2x_coll_list_get<E: A2xCollElem + Copy>(l: &A2xList<E>, index: i32) -> A2xResult<E> {
+    let idx = usize::try_from(index).map_err(|_| AutoTrap::ListIndex)?;
+    l.slice().get(idx).copied().ok_or(AutoTrap::ListIndex)
+}
+
+pub fn a2x_coll_list_borrow_elem<'a, E>(
+    l: &'a A2xList<E>,
+    index: i32,
+) -> A2xResult<&'a E> {
+    let idx = usize::try_from(index).map_err(|_| AutoTrap::ListIndex)?;
+    l.slice().get(idx).ok_or(AutoTrap::ListIndex)
+}
+
+pub fn a2x_coll_list_set<E: A2xCollElem>(l: &mut A2xList<E>, index: i32, v: E) -> A2xResult<()> {
+    let idx = usize::try_from(index).map_err(|_| AutoTrap::ListIndex)?;
+    if idx >= l.slice().len() {
+        let mut v = v;
+        v.a2x_elem_free();
+        return Err(AutoTrap::ListIndex);
+    }
+    if let Err(e) = coll_charge(2, "list-set") {
+        let mut v = v;
+        v.a2x_elem_free();
+        return Err(e);
+    }
+    let mut old = std::mem::replace(&mut l.ensure_box_mut()[idx], v);
+    old.a2x_elem_free();
+    Ok(())
+}
+
+pub fn a2x_coll_list_remove<E: A2xCollElem>(l: &mut A2xList<E>, index: i32) -> A2xResult<E> {
+    let idx = usize::try_from(index).map_err(|_| AutoTrap::ListIndex)?;
+    if idx >= l.slice().len() {
+        return Err(AutoTrap::ListIndex);
+    }
+    coll_with(|s| s.live_nodes -= 1);
+    Ok(l.ensure_box_mut().remove(idx))
+}
+
+pub fn a2x_coll_list_clear<E: A2xCollElem>(l: &mut A2xList<E>) {
+    if let Some(buf) = l.box_mut() {
+        while let Some(mut e) = buf.pop() {
+            e.a2x_elem_free();
+            coll_with(|s| s.live_nodes -= 1);
+        }
+    }
+}
+
+pub fn a2x_coll_list_free<E: A2xCollElem>(l: &mut A2xList<E>) {
+    drop(std::mem::replace(l, A2xList::empty()));
+}
+
+pub fn a2x_coll_list_clone<E: A2xCollElem>(src: &A2xList<E>) -> A2xResult<A2xList<E>> {
+    let mut out = a2x_coll_list_new::<E>()?;
+    for elem in src.slice().iter() {
+        let cloned = match elem.a2x_elem_deep_clone() {
+            Ok(v) => v,
+            Err(e) => {
+                a2x_coll_list_free(&mut out);
+                return Err(e);
+            }
+        };
+        if let Err(e) = a2x_coll_list_push(&mut out, cloned) {
+            a2x_coll_list_free(&mut out);
+            return Err(e);
+        }
+    }
+    Ok(out)
+}
+
+impl<E: A2xCollElem> A2xCollElem for A2xList<E> {
+    fn a2x_elem_free(&mut self) {
+        a2x_coll_list_free(self);
+    }
+    fn a2x_elem_deep_clone(&self) -> A2xResult<Self> {
+        a2x_coll_list_clone(self)
+    }
+    fn a2x_elem_str_bytes(&self) -> u64 {
+        self.slice().iter().map(|e| e.a2x_elem_str_bytes()).sum()
+    }
+}
+
 "#;
 
 fn coll_family_runtime(marks: &[&'static str], traps: &str, extra: &str, language: bool) -> String {
@@ -997,7 +1306,15 @@ fn coll_family_runtime(marks: &[&'static str], traps: &str, extra: &str, languag
     s.push_str("#![allow(dead_code)]\n\n");
     s.push_str(&coll_core(traps, language));
     if !extra.is_empty() {
-        s.push_str(extra);
+        if language {
+            let fixed = extra
+                .replace("src.buf.len()", "src.slice().len()")
+                .replace("&src.buf[i]", "&src.slice()[i]")
+                .replace("src.buf[i].as_str()", "src.slice()[i].as_str()");
+            s.push_str(&fixed);
+        } else {
+            s.push_str(extra);
+        }
     }
     for &mark in marks {
         let (suffix, value) = if mark == "hir.test.mark_a" {
@@ -1166,7 +1483,16 @@ fn coll_core(traps: &str, language: bool) -> String {
     if !language {
         return core;
     }
-    core.replace(
+    let list_start = "// ---- typed list ----------------------------------------------------------";
+    let list_end = "// ---- deep-link witness chain";
+    let s_idx = core.find(list_start).expect("COLL_REST typed list start");
+    let e_idx = core.find(list_end).expect("COLL_REST deep-link start");
+    let mut lang_core = String::with_capacity(core.len() + 1024);
+    lang_core.push_str(&core[..s_idx]);
+    lang_core.push_str(LANG_LIST_SHARED_RT);
+    lang_core.push_str(&core[e_idx..]);
+    lang_core
+    .replace(
         "let idx = usize::try_from(index).map_err(|_| AutoTrap::ListIndex)?;",
         "let idx = usize::try_from(index).map_err(|_| {
         a2x_lang_note_index(index);
@@ -1868,5 +2194,58 @@ mod tests {
                 String::from_utf8_lossy(&out.stderr)
             );
         }
+    }
+
+    #[test]
+    fn lang_list_alias_shares_mutations_and_frees_cleanly() {
+        let lang_src = language_runtime_source(&[]);
+        let pid = std::process::id();
+        let tmp = std::env::temp_dir();
+        let dir = tmp.join(format!("p1222_alias_test_{pid}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("rt.rs"), &lang_src).unwrap();
+        std::fs::write(
+            dir.join("main.rs"),
+            r#"mod rt;
+use rt::*;
+fn main() {
+    a2x_coll_reset_budget();
+    let mut a = a2x_coll_list_new::<i32>().unwrap();
+    let mut b = a2x_coll_list_alias(&a);
+    let mut c = a2x_coll_list_clone(&a).unwrap();
+    a2x_coll_list_push(&mut b, 42).unwrap();
+    assert_eq!(a2x_coll_list_len(&a), 1);
+    assert_eq!(a2x_coll_list_get(&a, 0).unwrap(), 42);
+    assert_eq!(a2x_coll_list_len(&c), 0);
+    a2x_coll_list_free(&mut b);
+    assert_eq!(a2x_coll_list_len(&a), 1);
+    a2x_coll_list_free(&mut a);
+    a2x_coll_list_free(&mut c);
+    assert_eq!(a2x_coll_live_nodes(), 0);
+}
+"#,
+        )
+        .unwrap();
+        let exe = dir.join(if cfg!(windows) { "test_alias.exe" } else { "test_alias" });
+        let comp = std::process::Command::new("rustc")
+            .args(["--edition", "2021"])
+            .arg(dir.join("main.rs"))
+            .arg("-o")
+            .arg(&exe)
+            .output()
+            .expect("spawn rustc");
+        assert!(
+            comp.status.success(),
+            "rustc failed:\n{}",
+            String::from_utf8_lossy(&comp.stderr)
+        );
+        let run = std::process::Command::new(&exe).output().expect("run exe");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            run.status.success(),
+            "alias test failed:\n{}",
+            String::from_utf8_lossy(&run.stderr)
+        );
     }
 }

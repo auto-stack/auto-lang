@@ -455,7 +455,16 @@ fn render_stmt(ctx: &PrintCtx<'_>, s: &RStmt, ind: usize) -> String {
             out.push_str(&format!("{}}}\n", pad));
             out
         }
+        RStmt::LabeledLoop { label, body } => {
+            let mut out = format!("{}{}: loop {{\n", pad, label);
+            for s in body {
+                out.push_str(&render_stmt(ctx, s, ind + 1));
+            }
+            out.push_str(&format!("{}}}\n", pad));
+            out
+        }
         RStmt::Break => format!("{}break;\n", pad),
+        RStmt::LabeledBreak { label } => format!("{}break {};\n", pad, label),
         RStmt::Continue => format!("{}continue;\n", pad),
         RStmt::Return { value } => format!("{}return Ok({});\n", pad, render_val(value)),
         // ---- PLAN-904 collections surface ----
@@ -719,13 +728,14 @@ fn render_expr(e: &RExpr) -> String {
 {}            if matches!(e, AutoTrap::LangError | AutoTrap::ListIndex | AutoTrap::TextIndex) {{
                 {} = 4;
                 {} = a2x_lang_take_err();
-                break;
+                break {};
             }} else {{ return Err(e) }}
         }} }}",
                 render_expr(&d.inner),
                 frees,
                 d.kind,
-                d.msg
+                d.msg,
+                d.label
             )
         }
         // PLAN-972 (T-03): indirect call through a closure value.
@@ -953,6 +963,7 @@ fn rt_prelude_into(
         borrowed: false,
         variants: Vec::new(),
         coll: false,
+        lang_channel: false,
     };
     let ctx = PrintCtx::new(&fake);
     for r in &fake.records {
@@ -1292,8 +1303,23 @@ fn coll_variant_helpers(
                 a = arm,
                 inner = variant_name_of(p, *id)
             )),
-            Some(Ty::List(_)) => clone_arms.push_str(&format!(
-                "            {n}::{a}(p) => Ok({n}::{a}(a2x_coll_list_clone(p)?)),\n",
+            Some(Ty::List(_)) => {
+                if p.lang_channel && v.name.starts_with("A2xvOption") {
+                    clone_arms.push_str(&format!(
+                        "            {n}::{a}(p) => Ok({n}::{a}(a2x_coll_list_alias(p))),\n",
+                        n = v.name,
+                        a = arm
+                    ));
+                } else {
+                    clone_arms.push_str(&format!(
+                        "            {n}::{a}(p) => Ok({n}::{a}(a2x_coll_list_clone(p)?)),\n",
+                        n = v.name,
+                        a = arm
+                    ));
+                }
+            }
+            Some(Ty::Dyn | Ty::Nil | Ty::Object(_)) => clone_arms.push_str(&format!(
+                "            {n}::{a}(p) => Ok({n}::{a}(a2x_dyn_deep(p)?)),\n",
                 n = v.name,
                 a = arm
             )),
@@ -1386,6 +1412,7 @@ pub fn print_coll_prelude_from(
         borrowed: false,
         variants: variants.to_vec(),
         coll: true,
+        lang_channel: false,
     };
     let ctx = PrintCtx::new(&fake);
     let mut out = String::new();
