@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1230
-status: drafting               # drafting → executing → execution_done → reviewed → archived
+status: archived               # drafting → executing → execution_done → reviewed → archived
 plan_revision: 1
 feature_name: m2-structured-concurrency-sync-and-cancelscope
 author: []
@@ -11,6 +11,7 @@ design:
 specs:
   - docs/specs/stdlib/design/ace-storage-allocation.md
   - docs/specs/stdlib/design/ace-byte-stream-io.md
+  - docs/specs/stdlib/design/ace-concurrency-and-cancel.md
 supersedes_spec_components: []
 new_spec_components:
   - stdlib/asm/cancel
@@ -20,7 +21,7 @@ touched_goals:
   - ace-m2-structured-concurrency
 affects:
   - docs/specs/stdlib/design/ace-concurrency-and-cancel.md
-current_step: 0
+current_step: 7
 total_steps: 7
 ---
 
@@ -103,17 +104,20 @@ total_steps: 7
 
 ## 8. 执行步骤
 
-- [ ] `T-01`: (`work`) 创建 `D:/autostack/.wt/lang-1230/auto-lang`（`plan-1230-dev`）及 `D:/autostack/plan-artifacts/plan-1230/`，核对 `std.memstorage` 与 `std.time.mono_ms` 接口。
-- [ ] `T-02`: (`work`) 实现 `stdlib/ace/asm/cancel.at`（`Deadline` 算术与 `CancelScope` 树）。
-- [ ] `T-03`: (`work`) 实现 `stdlib/ace/asm/sync.at`（`Mutex`、`RwLock`、`Condvar`、有界 `Channel`）。
-- [ ] `T-04`: (`work`) 在 `experimental/ace/crates/core/src/source/packages/stdlib.rs` 与 `experimental/ace/crates/source-query/src/modules/packages.rs` 注册 `std.cancel` 与 `std.sync`（仅 `uses_any_asm`）。
-- [ ] `T-05`: (`work`) 编写并跑通 `sync_cancel_1230.rs`（`AV` / `AC PE` / `A2R` 三端与零 OS 门禁，单用例 `<= 10.000s`）。
-- [ ] `T-06`: (`work`) 跑通回归 `cargo t ace-stdlib ace-a2x` 与 `ace-core stdlib::tests`。
-- [ ] `T-07`: (`review` / `merge`) 沉淀规范至 `docs/specs/stdlib/design/ace-concurrency-and-cancel.md`，完成独立复审、`--ff-only` 落主、归档与 worktree 清理。
+- [x] `T-01`: (`work`) 创建 `D:/autostack/.wt/lang-1230/auto-lang`（`plan-1230-dev`）及 `D:/autostack/plan-artifacts/plan-1230/`，核对 `std.memstorage` 与 `std.time.mono_ms` 接口。
+- [x] `T-02`: (`work`) 实现 `stdlib/ace/asm/cancel.at`（`Deadline` 算术与 `CancelScope` 树）。
+- [x] `T-03`: (`work`) 实现 `stdlib/ace/asm/sync.at`（`Mutex`、`RwLock`、`Condvar`、有界 `Channel`）。
+- [x] `T-04`: (`work`) 在 `experimental/ace/crates/core/src/source/packages/stdlib.rs` 与 `experimental/ace/crates/source-query/src/modules/packages.rs` 注册 `std.cancel` 与 `std.sync`（仅 `uses_any_asm`）。
+- [x] `T-05`: (`work`) 编写并跑通 `sync_cancel_1230.rs`（`AV` / `AC PE` / `A2R` 三端与零 OS 门禁，单用例 `<= 10.000s`）。
+- [x] `T-06`: (`work`) 跑通回归 `cargo t ace-stdlib ace-a2x` 与 `ace-core stdlib::tests`。
+- [x] `T-07`: (`review` / `merge`) 沉淀规范至 `docs/specs/stdlib/design/ace-concurrency-and-cancel.md`，完成独立复审、`--ff-only` 落主、归档与 worktree 清理。
 
 ## 9. 复审记录
 
 - `stage: new` (2026-12-04): `plan_id: PLAN-1230`, `plan_revision: 1`, `outcome: pass`, `next: work` — 基于 `PLAN-1220` 的 `std.memstorage` 与 `std.bytestream` 单调截止点协议完成 Wave 2 并发与取消底座建档。
+- `stage: goal` (2026-12-04): started in D:/autostack/.wt/lang-1230/auto-lang (plan-1230-dev).
+- `stage: reviewed` (2026-12-04): independent planner review APPROVED (`6cafb60cdd`, `sync_cancel_1230` 5/5 PASS: `v01_ac_pe` `1.265s`, `v01_av` `0.218s`, `v02_ac_pe` `4.740s`, `v02_av` `1.460s`, `v03_a2r` `4.263s`; `ace-stdlib` + `ace-a2x` PASS; `ace-core stdlib::tests` 4/4 PASS `0.65s`; `ace-concurrency-and-cancel.md` SHA256 `C45F77CE1D7C73825C95BEE5F216AA6913C907A5EE6DFB7DDA4F108E15CC94BA`).
+- `stage: merged` (2026-12-04): landed on master via --ff-only (`6cafb60cdda0a797927ef055d4c45cc7a12c795a`), archived to `docs/plans/archive/1230-m2-structured-concurrency-sync-and-cancelscope.md`.
 
 ## 10. 待澄清事项与 Re-plan 条件
 

@@ -105,7 +105,7 @@ flowchart TB
 
 ## 4. 四波演进路线（Wave 1 – Wave 4，共 11 项计划）
 
-按依赖关系与工程收益划分为四个波次。**第一波（PLAN-1218～1220）已全部 `archived` 落主，第二波（PLAN-1228～1230）已建档为 `drafting` 计划**，第三至第四波随前置交付逐步取号落地：
+按依赖关系与工程收益划分为四个波次。**第一波（PLAN-1218～1220）与第二波（PLAN-1228～1230）已全部 `archived` 落主**，第三至第四波随前置交付逐步取号落地：
 
 | 波次 | 计划 / 方向 | 核心交付物 | 主要解锁目标 | 状态 |
 |---|---|---|---|---|
@@ -114,7 +114,7 @@ flowchart TB
 | **Wave 1** | **[PLAN-1220 Storage 落地与可组合字节流 I/O](../plans/archive/1220-m2-storage-and-composable-io.md)** | `Storage<T>`（`Fixed`/`Heap`/`Arena`/`Pool`）落地、`Reader`/`Writer`/`BufReader`/`BufWriter`/`Tee`/`Limit` 组合链 | 关闭 G3（积木化内存与 I/O 底座） | `archived（7/7 已落主）` |
 | **Wave 2** | **[PLAN-1228 泛型容器与 Storage 绑定](../plans/archive/1228-m2-storage-bound-collections-and-algorithms.md)** | `std.collections`（`RingBuf`/`Vec`/`HashMap`/`HashSet` 绑定 `Storage`）、`std.algo`（稳定排序与二分查找） | 关闭 G4（容器与算法积木） | `archived（7/7 已落主）` |
 | **Wave 2** | **[PLAN-1229 密码学安全随机、HMAC、HKDF 与 AEAD](../plans/archive/1229-m2-csprng-hmac-hkdf-and-aead.md)** | `sys.rand`（`secure_bytes`）、`std.crypto`（`ct_eq`、HMAC-SHA256、HKDF-SHA256、ChaCha20-Poly1305） | 关闭 G6（安全基石） | `archived（7/7 已落主）` |
-| **Wave 2** | **[PLAN-1230 结构化并发、同步原语与 CancelScope](../plans/1230-m2-structured-concurrency-sync-and-cancelscope.md)** | `std.cancel`（`CancelScope` 树与 `Deadline`）、`std.sync`（`Mutex`/`RwLock`/`Condvar`/有界 `Channel`） | 关闭 G4（并发积木） | `drafting`（已建档，依赖 1220 已满足） |
+| **Wave 2** | **[PLAN-1230 结构化并发、同步原语与 CancelScope](../plans/archive/1230-m2-structured-concurrency-sync-and-cancelscope.md)** | `std.cancel`（`CancelScope` 树与 `Deadline`）、`std.sync`（`Mutex`/`RwLock`/`Condvar`/有界 `Channel`） | 关闭 G4（并发积木） | `archived（7/7 已落主）` |
 | **Wave 3** | `std.cli`、结构化日志与环境/配置解析 | POSIX/GNU 风格参数解析、`std.log` 分级字段输出、`.env`/TOML-lite | 关闭 G5（脚本与 CLI 生态） | 待建档 |
 | **Wave 3** | Gzip / Deflate / Zip 流式解压与归档读取 | 与 1196 写入对称的流式解压器，接入 `BufReader` 积木链 | 关闭 G6（压缩闭环） | 待建档（依赖 1220） |
 | **Wave 3** | 进程管道、信号处理与终端控制（TTY） | `stdin/stdout/stderr` 异步/流式管道、`SIGINT/SIGTERM` 优雅退出 | 完善 L1 `sys` | 待建档（依赖 1219） |
