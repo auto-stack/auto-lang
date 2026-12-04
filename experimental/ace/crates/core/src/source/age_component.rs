@@ -2951,7 +2951,9 @@ pub fn compile_age_component(
         Err(ds) => return Err(relabel_leaf_diags(ds, &candidates)),
     };
     let input_hash = parts.input_hash.clone();
-    let checked = match if hir_profile == SourceProfile::Collections {
+    let checked = match if hir_profile == SourceProfile::Auto {
+        crate::verify::verify_auto_language_age_elem_view(parts.bundle)
+    } else if hir_profile == SourceProfile::Collections {
         crate::verify::verify_collection_family_age_elem_view(
             parts.bundle,
             crate::hir::HirDomain::Collections,
@@ -3939,18 +3941,31 @@ fn compile_component_scenario_full(
             .iter()
             .any(|s| event_stmt_collections(s, &node.view_data))
     });
-    let hir_profile =
-        if candidates.iter().any(needs_collections_face)
-            || vd_collections
-            || handler_collections
-            || outbound::has_navigation(node)
-            || outbound::has_messages(node)
-            || outbound::has_focus(node)
-        {
-            SourceProfile::Collections
-        } else {
-            SourceProfile::TextRecord
-        };
+    let needs_coll = candidates.iter().any(needs_collections_face)
+        || vd_collections
+        || handler_collections
+        || outbound::has_navigation(node)
+        || outbound::has_messages(node)
+        || outbound::has_focus(node);
+    let has_borrowed_str_param = items.iter().any(|item| {
+        matches!(
+            item,
+            Item::Fn(f)
+                if f.params
+                    .iter()
+                    .any(|p| matches!(p.ty.kind, TypeRef::Builtin(TypeWord::Str)))
+        )
+    }) || node
+        .messages
+        .iter()
+        .any(|m| m.payload.iter().any(|p| p == "str"));
+    let hir_profile = if needs_coll && has_borrowed_str_param {
+        SourceProfile::Auto
+    } else if needs_coll {
+        SourceProfile::Collections
+    } else {
+        SourceProfile::TextRecord
+    };
     let mut leaves: Vec<(String, usize, usize)> = Vec::new();
     if emit_view_texts {
         for inst in 0..scenario.instances {
@@ -3962,7 +3977,7 @@ fn compile_component_scenario_full(
                     &bound,
                     leaf.expr.span,
                     text_leaf_is_int_field(&leaf.expr, &node.fields),
-                    hir_profile == SourceProfile::Collections,
+                    hir_profile != SourceProfile::TextRecord,
                 )));
                 leaves.push((name, inst, ti));
             }
@@ -4049,7 +4064,9 @@ fn compile_component_scenario_full(
         Err(ds) => return Err(relabel_leaf_diags(ds, &candidates)),
     };
     let input_hash = parts.input_hash.clone();
-    let checked = match if hir_profile == SourceProfile::Collections {
+    let checked = match if hir_profile == SourceProfile::Auto {
+        crate::verify::verify_auto_language_age_elem_view(parts.bundle)
+    } else if hir_profile == SourceProfile::Collections {
         crate::verify::verify_collection_family_age_elem_view(
             parts.bundle,
             crate::hir::HirDomain::Collections,

@@ -76,3 +76,10 @@ total_steps: 5
 - **`A05`/`A18` (未注解 store 字段)**：`cst/project.rs` / `age_component.rs` / `packages/binding.rs` / `age_package.rs` 为无类型 `null`/`nil` 与 `{ ... }` 字面量 store 字段提供 `ACTOR_PAYLOAD_TYPE` (`VT::Dyn`) / `INFERRED_OBJECT_TYPE` (`VT::Object(Dyn)`) 投影。
 - **`A25` (Store 共享导入)**：`packages/binding.rs` 对 Store 继承导入与组件显式导入指向同一模块后缀路径时视为等价。
 - **异步 `.await` 合同**：按已落主 `PLAN-1173` 裁定，`ace_back_api` 生成 `~T` 客户端，调用方未写 `.await` 属产品迁移面（`A19/A23/A24`），保留 `source.age.await` / `found future` 显式拒绝合同。
+
+## Wave 2 实施记录（零语法哈希变更）
+
+- **`A24` (`__std_text_compare` 接枝)**：`adapter.rs` 新增 `graft_package_text_compare`，并在 `age_package.rs` 的包面事件/编译入口为含非箭头 `<`/`>` 比较且尚未接枝 `text_predicates` 的程序按需接枝 `compare` / `compare_at`（保持 `SourceProfile::AgePackage` 不变）。
+- **`A09` (`compile_component_scenario_with_initials` `Auto` profile)**：`age_component.rs` 在场景编译器中同步检测 `needs_coll && has_borrowed_str_param`（含 `node.messages` `str` 载荷），按需切换 `SourceProfile::Auto` + `verify_auto_language_age_elem_view`。
+- **`A25` (目录包别名跨模块等价)**：`packages/binding.rs` 在 `directory_packages` 中补充 declaring unit package 作用域，并在 Store 继承导入冲突检查中按目录包别名解析同一 `(target_key, symbol)` 对（保留异模块同名冲突的 `source.age.store-import` 拒绝）。
+- **回归测试**：`experimental/ace/crates/core/tests/cases/plan1216_wave2.rs`（3 用例全绿）。
