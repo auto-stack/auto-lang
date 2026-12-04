@@ -338,6 +338,39 @@ pub(super) fn unit_callback_literal<'a>(
     Some((call.channel.clone(), args))
 }
 
+/// PLAN-1216 Wave 4j: pure identity-passthrough callback handler on a child widget
+/// (e.g. `.RetryTap(cid) -> { on_retry(cid) }`) — forwards incoming event payload
+/// arguments verbatim to a declared `msg` channel without touching model state.
+pub(super) fn passthrough_callback<'a>(
+    node: &ComponentNode,
+    handler: &'a ComponentHandler,
+) -> Option<&'a str> {
+    let [call] = handler.channel_calls.as_slice() else {
+        return None;
+    };
+    if handler.body_foreign
+        || handler.unprojected_body
+        || !handler.stmts.is_empty()
+        || handler.params.is_empty()
+        || handler.msg == "Init"
+        || call.args.len() != handler.params.len()
+        || !node
+            .messages
+            .iter()
+            .any(|msg| msg.name == handler.msg && msg.payload.len() == handler.params.len())
+        || !node
+            .params
+            .iter()
+            .any(|param| param.name == call.channel && param.ty == "msg")
+    {
+        return None;
+    }
+    let all_identity = handler.params.iter().zip(&call.args).all(|((param, _), arg)| {
+        matches!(&arg.kind, crate::source::ast::ExprKind::Var(id) if id.name == *param)
+    });
+    all_identity.then_some(call.channel.as_str())
+}
+
 fn add_model(
     index: usize,
     node: &ComponentNode,
@@ -405,7 +438,9 @@ fn add_model(
     if node.fields.is_empty()
         && !output.navigation
         && node.handlers.iter().all(|handler| {
-            unit_callback(node, handler).is_some() || unit_callback_literal(node, handler).is_some()
+            unit_callback(node, handler).is_some()
+                || unit_callback_literal(node, handler).is_some()
+                || passthrough_callback(node, handler).is_some()
         })
     {
         return Ok(output);
@@ -483,6 +518,7 @@ fn add_model(
     for (ordinal, handler) in node.handlers.iter().enumerate() {
         if unit_callback(node, handler).is_some()
             || unit_callback_literal(node, handler).is_some()
+            || passthrough_callback(node, handler).is_some()
         {
             continue;
         }
