@@ -192,11 +192,7 @@ code: "a2x.unsupported-expr"
 message-contains: "use-after-move"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "native language lane named gap mn.admit.mir: Invalid { code: 'mir.use-after-move', message: 'read of moved slot `a` (list source)', span: Some(SpanInfo { func: 0, start: 65, end: 72 }) }"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "verify"
@@ -1153,11 +1149,7 @@ stage: "verify"
 code: "mir.mut-conflict"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "native language lane named gap mn.admit.mir: Invalid { code: 'mir.mut-conflict', message: 'MOVE of `s` conflicts an active borrow', span: Some(SpanInfo { func: 0, start: 39, end: 45 }) }"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "verify"
@@ -1630,11 +1622,7 @@ code: "a2x.unsupported-expr"
 message-contains: "borrow-escape"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "native language lane named gap mn.unsupported.mir: mir.mir.borrow-escape: Invalid { code: 'mir.borrow-escape', message: 'returned view `slot#5` is rooted at this frame's slot `s` (dies at return)', span: Some(SpanInfo { func: 0, start: 63, end: 64 }) "
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "verify"
@@ -2930,11 +2918,7 @@ beta
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.instruction: closures native instruction ListFieldView { dst: 10, base: 1, index: 9, path: [0] } is not supported"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 0
 
@@ -3409,11 +3393,7 @@ stage: "verify"
 code: "mir.ownership-required"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C2"
-skip-reason: "native language lane named gap mn.unsupported.mir: mir.mir.ownership-required: Invalid { code: 'mir.ownership-required', message: 'MOVE of copyable type 1 (ownership transfer is for owned data)', span: Some(SpanInfo { func: 1, start: 118, end: 124 }) "
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "verify"
@@ -3460,11 +3440,7 @@ stage: "verify"
 code: "mir.ownership-required"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C2"
-skip-reason: "native language lane named gap mn.unsupported.mir: mir.mir.ownership-required: Invalid { code: 'mir.ownership-required', message: 'MOVE of copyable type 1 (ownership transfer is for owned data)', span: Some(SpanInfo { func: 1, start: 118, end: 124 }) "
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "verify"

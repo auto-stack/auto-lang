@@ -537,7 +537,8 @@ fn exec_mn(
                 // from pre-checked HIR and never compiles source, so this
                 // arm is unreachable here; kept identical (the code/message
                 // projection) so the taxonomy stays total.
-                | ace_native::MnError::Source(_)) => {
+                | ace_native::MnError::Source(_)
+                | ace_native::MnError::MirVerify { .. }) => {
                     check_total(&started, req)?;
                     Ok(OkOut {
                         diagnostics: vec![DiagOut {

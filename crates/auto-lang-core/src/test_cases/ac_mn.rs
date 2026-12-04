@@ -754,6 +754,7 @@ mod source_diag {
         let mapped_stage = match stage0.as_str() {
             "text" => Stage::Parse,
             "bind" => Stage::Resolve,
+            "verify" if code0.starts_with("mir.") => Stage::Verify,
             _ => Stage::Typecheck,
         };
         Ok(AdmittedFact {
