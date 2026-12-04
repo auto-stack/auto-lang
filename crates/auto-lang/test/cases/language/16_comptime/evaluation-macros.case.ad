@@ -290,10 +290,6 @@ pub fn answer(a int) int { return a + 2 }
 ```
 
 ### Probe a2py
-#ignore
-skip-issue: "ACE-CORE-FRONTEND-GAP"
-skip-reason: "checked-frontend conditional `use` inside `#in sys { ... }`: the binder reports source.module-missing `auto.math` (the module is the case's own package file); AV binds it (PLAN-1091)"
-skip-owner: "PLAN-1169"
 recipe: "ac-a2py/hir-language-run-v1"
 profile: "language"
 entry: "main"

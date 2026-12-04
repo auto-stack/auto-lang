@@ -216,10 +216,7 @@ pub fn run_language_check(
     // a script-top source still gets its named rejection, never a
     // harness-side guess. Top-level script programs keep their own Python
     // lane (`hir-stdlib-run-v1`, profile `python-script`).
-    if !matches!(
-        case.spec.source.syntax,
-        Syntax::Auto | Syntax::AutoScript
-    ) {
+    if !matches!(case.spec.source.syntax, Syntax::Auto | Syntax::AutoScript) {
         return Ok(fail(format!(
             "{} does not accept syntax {:?} (use ac-a2py/hir-stdlib-run-v1 with the python-script profile for top-level script programs)",
             A2PY_LANG_RUN_RECIPE,

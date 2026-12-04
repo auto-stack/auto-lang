@@ -329,23 +329,20 @@ pub fn run_check(
     // PLAN-1169: the observed form — a non-success worker exit still
     // hands back its stdout, so a structured frontend rejection is judged
     // against the row instead of being reported as an infra fault.
-    let (out, _exchange_ms) = match super::a2x_exchange::exchange_observed(
-        &worker,
-        &request_text,
-        policy,
-    ) {
-        Ok(observed) => observed,
-        Err(e) => {
-            if let Some(exchange) = exchange {
-                let _ = exchange.finish(&[], &[], None, Some(&e.0));
+    let (out, _exchange_ms) =
+        match super::a2x_exchange::exchange_observed(&worker, &request_text, policy) {
+            Ok(observed) => observed,
+            Err(e) => {
+                if let Some(exchange) = exchange {
+                    let _ = exchange.finish(&[], &[], None, Some(&e.0));
+                }
+                return Ok(Verdict {
+                    status: Status::Error,
+                    detail: Some(e.0),
+                    ..Verdict::pass()
+                });
             }
-            return Ok(Verdict {
-                status: Status::Error,
-                detail: Some(e.0),
-                ..Verdict::pass()
-            });
-        }
-    };
+        };
     if let Some(exchange) = exchange {
         exchange.finish(&out.stdout, &out.stderr, Some(0), None)?;
     }
@@ -353,7 +350,9 @@ pub fn run_check(
         // PLAN-1169: a structured frontend rejection (the script lane's
         // negative rows) is the observable outcome, not an infra fault —
         // judged against the row like the language lane's own.
-        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&String::from_utf8_lossy(&out.stdout)) {
+        if let Ok(v) =
+            serde_json::from_str::<serde_json::Value>(&String::from_utf8_lossy(&out.stdout))
+        {
             let diag = if v["diagnostics"]["schema"] == "a2x.source-diagnostic/1" {
                 Some(&v["diagnostics"])
             } else if v["schema"] == "a2x.source-diagnostic/1" {
@@ -952,9 +951,12 @@ fn main() int {
         let text = String::from_utf8(decode_hex(resp["stdout_hex"].as_str().unwrap()).unwrap())
             .unwrap()
             .replace("\r\n", "\n");
-        assert_eq!(text, "105
+        assert_eq!(
+            text,
+            "105
 value:0
-");
+"
+        );
         assert_eq!(resp["exit_code"], 0);
         assert_eq!(
             hex(&sha256(
@@ -1053,9 +1055,12 @@ class Right(Left):
         let text = String::from_utf8(decode_hex(resp["stdout_hex"].as_str().unwrap()).unwrap())
             .unwrap()
             .replace("\r\n", "\n");
-        assert_eq!(text, "105
+        assert_eq!(
+            text,
+            "105
 value:0
-");
+"
+        );
 
         // (g) no declaration, no module: the same source without the
         //     fixture never imports it, and nothing is staged
