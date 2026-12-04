@@ -2024,7 +2024,8 @@ fn decode_options(
                         "ac-a2py/hir-scalar-emit-v1"
                         | "ac-a2py/hir-record-text-emit-v1"
                         | "ac-a2py/hir-collections-emit-v1"
-                        | "ac-a2py/hir-stdlib-run-v1" => matches!(op.as_str(), "run"),
+                        | "ac-a2py/hir-stdlib-run-v1"
+                        | "ac-a2py/hir-language-run-v1" => matches!(op.as_str(), "run"),
                         _ => op != "run",
                     };
                     if !allowed {
@@ -3139,6 +3140,7 @@ fn decode_options(
                 | "ac-a2py/hir-record-text-emit-v1"
                 | "ac-a2py/hir-collections-emit-v1"
                 | "ac-a2py/hir-stdlib-run-v1"
+                | "ac-a2py/hir-language-run-v1"
         );
         let a2x_hir = match f.sub("a2x_hir") {
             None => {
@@ -3205,6 +3207,11 @@ fn decode_options(
                             "core" | "scalar" | "record" | "text" | "text-record" | "collections" | "python-script"
                         )
                     }
+                    // PLAN-1169: the ordinary-language A2PY run lane takes
+                    // the language profile only (the A2R lane's twin).
+                    "ac-a2py/hir-language-run-v1" => {
+                        matches!(profile.as_str(), "language")
+                    }
                     _ => matches!(profile.as_str(), "record" | "text" | "text-record"),
                 };
                 if !profile_ok {
@@ -3256,11 +3263,14 @@ fn decode_options(
                         // recipe binds (declarative kind/provider only; every
                         // artifact identity rides the prepared closure the
                         // worker loads).
-                        if recipe != "ac-a2r/hir-language-run-v1" {
+                        if !matches!(
+                            recipe.as_str(),
+                            "ac-a2r/hir-language-run-v1" | "ac-a2py/hir-language-run-v1"
+                        ) {
                             return Err(err(
                                 &hf.path_of("foreign"),
                                 format!(
-                                    "a2x_hir.foreign belongs to ac-a2r/hir-language-run-v1, not this recipe ({recipe:?})"
+                                    "a2x_hir.foreign belongs to the language run recipes, not this recipe ({recipe:?})"
                                 ),
                             ));
                         }
@@ -3406,6 +3416,11 @@ pub const REGISTERED_PROBE_RECIPES: &[&str] = &[
     "ac-a2py/hir-record-text-emit-v1",
     "ac-a2py/hir-collections-emit-v1",
     "ac-a2py/hir-stdlib-run-v1",
+    // PLAN-1169: the ordinary-language A2PY RUN recipe — the prebuilt
+    // worker compiles through the language front door and executes through
+    // real CPython; the parent judges exit/stdout against the corpus row's
+    // own oracle (the A2R language lane's twin).
+    "ac-a2py/hir-language-run-v1",
     // PLAN-820: the av.data/1 data recipe, same seam contract.
     "ac-av/data-run-v1",
     // PLAN-821: the av.owned/1 owned recipe, same seam contract.

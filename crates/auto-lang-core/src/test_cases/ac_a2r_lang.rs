@@ -90,7 +90,8 @@ fn corpus_stage(stage: &str) -> &str {
 /// Which stage a failed worker run failed at, when the worker did not tag it
 /// itself (older worker binaries). The detail prefixes are the worker's own
 /// stable failure strings.
-fn classify_worker_failure(detail: &str) -> &'static str {    if detail.contains("linking with") || detail.contains("LNK1104") || detail.contains("LINK :") {
+fn classify_worker_failure(detail: &str) -> &'static str {
+    if detail.contains("linking with") || detail.contains("LNK1104") || detail.contains("LINK :") {
         return "link";
     }
     if detail.contains("could not write output") || detail.contains("permission denied") {
@@ -132,86 +133,22 @@ fn truncate_detail(detail: &str) -> String {
     out
 }
 
-/// PLAN-1115: run one language case through the prebuilt a2x worker's
-/// `run-language` op and judge the observation parent-side.
-pub fn run_language_check(
+/// PLAN-1168 T-04: module-scope globals and `use` module graphs need the
+/// PACKAGE front door (the binder's global graph + init chain). The case's
+/// fixture modules (the `#### <file>.at` sections) ride the request as
+/// additional package modules. Each fixture's PACKAGE comes from the
+/// sources' own `use` lines: `use <pkg>.<module>.<item>` (or
+/// `use <pkg>.<module>: ...`) names a foreign package; `use <module>.<item>`
+/// stays in the entry package; a `dir/<module>.at` fixture belongs to the
+/// package named by its directory when an import agrees.
+///
+/// PLAN-1169: shared verbatim by the A2PY language lane — both lanes hand
+/// the worker the SAME closure for the same row.
+pub(super) fn package_closure(
     case: &ResolvedCase,
-    check: &CheckSpec,
-    oracle: &ResolvedOracle,
-    _project_dir: &Path,
-    artifact_dir: &Path,
-    run_dir: &Path,
-) -> Result<Verdict, String> {
-    let started = Instant::now();
-    // single-file program sources only on this lane (multi-module rows
-    // ride the package seam later). PLAN-1168 T-02: BOTH ordinary source
-    // dialects are accepted — the `.at` program form and the `.as` script
-    // form (the corpus labels program-mode sources written with the script
-    // dialect `auto-script`); the entry contract (`fn main`) is enforced by
-    // the worker's own entry lookup, so a script-top source still gets its
-    // named rejection instead of a harness-side skip.
-    if !matches!(
-        case.spec.source.syntax,
-        auto_test_case::contract::Syntax::Auto | auto_test_case::contract::Syntax::AutoScript
-    ) {
-        return Ok(fail(format!(
-            "{} does not accept syntax {:?}",
-            A2R_LANG_RUN_RECIPE,
-            case.spec.source.syntax.as_str()
-        )));
-    }
-    let worker = super::ac_a2r_hir::worker_binary()?;
-    std::fs::create_dir_all(run_dir).map_err(|e| format!("run dir: {e}"))?;
-    let source_text = case
-        .files
-        .iter()
-        .find(|f| f.virtual_path == case.entry_path)
-        .map(|f| String::from_utf8_lossy(&f.bytes).to_string())
-        .ok_or_else(|| format!("entry file {:?} missing", case.entry_path))?;
-    // PLAN-1168 T-03: the source FILE NAME carries the dialect — `.as`
-    // sources compile in script mode (script-error semantics, the AV lane's
-    // own contract), `.at` sources in program mode.
-    let file_name = case
-        .entry_path
-        .rsplit('/')
-        .next()
-        .filter(|n| !n.is_empty() && !n.contains('\\'))
-        .unwrap_or("main.at");
-    let source_path: PathBuf = run_dir.join(file_name);
-    std::fs::write(&source_path, &source_text)
-        .map_err(|e| format!("materialize source: {e}"))?;
-
-    let caps: Vec<String> = std::iter::once(LANG_CAP.to_string())
-        .chain(
-            check
-                .options
-                .probe_a2x_hir
-                .as_ref()
-                .map(|a| a.caps.clone())
-                .unwrap_or_default()
-                .into_iter()
-                .filter(|c| c != LANG_CAP),
-        )
-        .collect();
-    let request = serde_json::json!({
-        "op": "run-language",
-        "recipe": A2R_LANG_RUN_RECIPE,
-        "source_path": source_path,
-        "out_dir": run_dir,
-        "profile": "language",
-        "entry": "main",
-        "caps": caps,
-        "nonce": "0".repeat(64),
-    });
-    let mut request = request;
-    // PLAN-1168 T-04: module-scope globals and `use` module graphs need the
-    // PACKAGE front door (the binder's global graph + init chain). The case's
-    // fixture modules (the `#### <file>.at` sections) ride the request as
-    // additional package modules. Each fixture's PACKAGE comes from the
-    // sources' own `use` lines: `use <pkg>.<module>.<item>` (or
-    // `use <pkg>.<module>: ...`) names a foreign package; `use <module>.<item>`
-    // stays in the entry package; a `dir/<module>.at` fixture belongs to the
-    // package named by its directory when an import agrees.
+    caps: &[String],
+    request: &mut serde_json::Value,
+) {
     let sources: Vec<(String, String)> = case
         .files
         .iter()
@@ -235,10 +172,7 @@ pub fn run_language_check(
                 Some((path, _)) => (path.trim(), true),
                 None => (rest.split_whitespace().next().unwrap_or(""), false),
             };
-            let segs: Vec<&str> = path_part
-                .split('.')
-                .filter(|s| !s.is_empty())
-                .collect();
+            let segs: Vec<&str> = path_part.split('.').filter(|s| !s.is_empty()).collect();
             let pkg_module = if segs.len() >= 3 {
                 Some((segs[0], segs[1]))
             } else if segs.len() == 2 && has_colon {
@@ -300,13 +234,93 @@ pub fn run_language_check(
     if !extra_files.is_empty() {
         request["files"] = extra_files.into();
     }
-    if caps
-        .iter()
-        .any(|c| c == "ac.source.modules.packages/v1")
-        || request.get("files").is_some()
-    {
+    if caps.iter().any(|c| c == "ac.source.modules.packages/v1") || request.get("files").is_some() {
         request["package"] = "app".into();
     }
+}
+
+/// PLAN-1115: run one language case through the prebuilt a2x worker's
+/// `run-language` op and judge the observation parent-side.
+pub fn run_language_check(
+    case: &ResolvedCase,
+    check: &CheckSpec,
+    oracle: &ResolvedOracle,
+    _project_dir: &Path,
+    artifact_dir: &Path,
+    run_dir: &Path,
+) -> Result<Verdict, String> {
+    let started = Instant::now();
+    // single-file program sources only on this lane (multi-module rows
+    // ride the package seam later). PLAN-1168 T-02: BOTH ordinary source
+    // dialects are accepted — the `.at` program form and the `.as` script
+    // form (the corpus labels program-mode sources written with the script
+    // dialect `auto-script`); the entry contract (`fn main`) is enforced by
+    // the worker's own entry lookup, so a script-top source still gets its
+    // named rejection instead of a harness-side skip.
+    if !matches!(
+        case.spec.source.syntax,
+        auto_test_case::contract::Syntax::Auto | auto_test_case::contract::Syntax::AutoScript
+    ) {
+        return Ok(fail(format!(
+            "{} does not accept syntax {:?}",
+            A2R_LANG_RUN_RECIPE,
+            case.spec.source.syntax.as_str()
+        )));
+    }
+    let worker = super::ac_a2r_hir::worker_binary()?;
+    std::fs::create_dir_all(run_dir).map_err(|e| format!("run dir: {e}"))?;
+    let source_text = case
+        .files
+        .iter()
+        .find(|f| f.virtual_path == case.entry_path)
+        .map(|f| String::from_utf8_lossy(&f.bytes).to_string())
+        .ok_or_else(|| format!("entry file {:?} missing", case.entry_path))?;
+    // PLAN-1168 T-03: the source FILE NAME carries the dialect — `.as`
+    // sources compile in script mode (script-error semantics, the AV lane's
+    // own contract), `.at` sources in program mode.
+    let file_name = case
+        .entry_path
+        .rsplit('/')
+        .next()
+        .filter(|n| !n.is_empty() && !n.contains('\\'))
+        .unwrap_or("main.at");
+    let source_path: PathBuf = run_dir.join(file_name);
+    std::fs::write(&source_path, &source_text).map_err(|e| format!("materialize source: {e}"))?;
+
+    let caps: Vec<String> = std::iter::once(LANG_CAP.to_string())
+        .chain(
+            check
+                .options
+                .probe_a2x_hir
+                .as_ref()
+                .map(|a| a.caps.clone())
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|c| c != LANG_CAP),
+        )
+        .collect();
+    let request = serde_json::json!({
+        "op": "run-language",
+        "recipe": A2R_LANG_RUN_RECIPE,
+        "source_path": source_path,
+        "out_dir": run_dir,
+        "profile": "language",
+        "entry": "main",
+        "caps": caps,
+        "nonce": "0".repeat(64),
+    });
+    let mut request = request;
+    // PLAN-1168 T-04: module-scope globals and `use` module graphs need the
+    // PACKAGE front door (the binder's global graph + init chain). The case's
+    // fixture modules (the `#### <file>.at` sections) ride the request as
+    // additional package modules. Each fixture's PACKAGE comes from the
+    // sources' own `use` lines: `use <pkg>.<module>.<item>` (or
+    // `use <pkg>.<module>: ...`) names a foreign package; `use <module>.<item>`
+    // stays in the entry package; a `dir/<module>.at` fixture belongs to the
+    // package named by its directory when an import agrees.
+    // PLAN-1168 T-04/T-05 and PLAN-1169: the package closure rides the
+    // request (module graphs, module-scope globals, package CT demands).
+    package_closure(case, &caps, &mut request);
     // PLAN-1168 T-05: a row that declares a prepared foreign provider binds
     // the SAME closure the AV language-source recipe binds; the harness
     // forwards its root through `ACE_AV_PROVIDER_ROOT`.
@@ -506,16 +520,18 @@ pub fn run_language_check(
             native: None,
         });
     }
-    let resp: serde_json::Value = serde_json::from_str(stdout.trim())
-        .map_err(|e| format!("worker response json: {e}"))?;
+    let resp: serde_json::Value =
+        serde_json::from_str(stdout.trim()).map_err(|e| format!("worker response json: {e}"))?;
     // the worker trims the observed streams; the corpus rows' stdout
     // convention carries the trailing newline — restore it for judging.
     let got_stdout_raw = resp["stdout"].as_str().unwrap_or("");
     let got_stdout = if got_stdout_raw.is_empty() {
         got_stdout_raw.to_string()
     } else {
-        format!("{got_stdout_raw}
-")
+        format!(
+            "{got_stdout_raw}
+"
+        )
     };
     let got_stderr = resp["stderr"].as_str().unwrap_or("");
     let mut mismatches: Vec<auto_test_case::compare::Mismatch> = Vec::new();
@@ -534,12 +550,12 @@ pub fn run_language_check(
                 // the language wrapper exits 0 on observed outcomes
                 if want != 0 {
                     mismatches.push(auto_test_case::compare::Mismatch {
-                observation: "exit".into(),
-                kind: "text",
-                expected: want.to_string(),
-                actual: "0 (value/trap on stdout)".into(),
-                first_diff: None,
-            });
+                        observation: "exit".into(),
+                        kind: "text",
+                        expected: want.to_string(),
+                        actual: "0 (value/trap on stdout)".into(),
+                        first_diff: None,
+                    });
                 }
             }
             if let Some(expect) = &oracle.stdout {
@@ -550,12 +566,12 @@ pub fn run_language_check(
                 }
             } else if !got_stdout.trim().is_empty() {
                 mismatches.push(auto_test_case::compare::Mismatch {
-                observation: "stdout".into(),
-                kind: "text",
-                expected: String::new(),
-                actual: got_stdout.to_string(),
-                first_diff: None,
-            });
+                    observation: "stdout".into(),
+                    kind: "text",
+                    expected: String::new(),
+                    actual: got_stdout.to_string(),
+                    first_diff: None,
+                });
             }
             if let Some(expect) = &oracle.stderr {
                 // PLAN-1168 T-03: the worker trims the observed stderr (the
@@ -570,12 +586,12 @@ pub fn run_language_check(
                 }
             } else if !got_stderr.trim().is_empty() {
                 mismatches.push(auto_test_case::compare::Mismatch {
-                observation: "stderr".into(),
-                kind: "text",
-                expected: String::new(),
-                actual: got_stderr.to_string(),
-                first_diff: None,
-            });
+                    observation: "stderr".into(),
+                    kind: "text",
+                    expected: String::new(),
+                    actual: got_stderr.to_string(),
+                    first_diff: None,
+                });
             }
         }
         Completion::Error { .. } => {

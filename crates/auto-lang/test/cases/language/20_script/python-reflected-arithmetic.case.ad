@@ -246,6 +246,25 @@ exit: 0
 L.add L.sub L.mul L.div
 ```
 
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 0
+
+#### stdout
+compare: "lf"
+
+```text
+105
+-95
+10
+2.5
+L.add L.sub L.mul L.div
+value:0
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "AC-SCOPE-PYTHON"
@@ -307,6 +326,25 @@ exit: 0
 E.add? R.radd E.sub? R.rsub E.mul? R.rmul E.div? R.rdiv
 ```
 
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 0
+
+#### stdout
+compare: "lf"
+
+```text
+207
+-193
+21
+1.75
+E.add? R.radd E.sub? R.rsub E.mul? R.rmul E.div? R.rdiv
+value:0
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "AC-SCOPE-PYTHON"
@@ -366,6 +404,25 @@ exit: 0
 35
 0.875
 S.radd S.rsub S.rmul S.rdiv
+```
+
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 0
+
+#### stdout
+compare: "lf"
+
+```text
+307
+-293
+35
+0.875
+S.radd S.rsub S.rmul S.rdiv
+value:0
 ```
 
 ### Probe ac-direct
@@ -430,6 +487,25 @@ exit: 0
 K.radd? B.add K.rsub? B.sub K.rmul? B.mul K.rdiv? B.div
 ```
 
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 0
+
+#### stdout
+compare: "lf"
+
+```text
+15
+-5
+35
+0.15625
+K.radd? B.add K.rsub? B.sub K.rmul? B.mul K.rdiv? B.div
+value:0
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "AC-SCOPE-PYTHON"
@@ -482,6 +558,25 @@ exit: 0
 ```text
 caught
 E.sub?
+```
+
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 0
+error-type: "TypeError"
+error-kind: "python.3"
+error-span: "134..139"
+
+#### stdout
+compare: "lf"
+
+```text
+caught
+E.sub?
+value:0
 ```
 
 ### Probe ac-direct
@@ -539,6 +634,25 @@ caught
 E.sub?
 ```
 
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 0
+error-type: "TypeError"
+error-kind: "python.3"
+error-span: "140..145"
+
+#### stdout
+compare: "lf"
+
+```text
+caught
+E.sub?
+value:0
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "AC-SCOPE-PYTHON"
@@ -593,6 +707,25 @@ caught
 X.sub!
 ```
 
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 0
+error-type: "ValueError"
+error-kind: "python.5"
+error-span: "140..145"
+
+#### stdout
+compare: "lf"
+
+```text
+caught
+X.sub!
+value:0
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "AC-SCOPE-PYTHON"
@@ -639,6 +772,21 @@ code: "lang.error"
 message-contains: "PyException TypeError"
 error-kind: "python.3"
 error-span: "93..98"
+
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 1
+error-type: "TypeError"
+error-kind: "python.3"
+error-span: "93..98"
+
+#### stdout
+
+```text
+```
 
 ### Probe ac-direct
 #ignore
@@ -689,6 +837,21 @@ message-contains: "PyException ValueError"
 error-kind: "python.5"
 error-span: "99..104"
 
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 1
+error-type: "ValueError"
+error-kind: "python.5"
+error-span: "99..104"
+
+#### stdout
+
+```text
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "AC-SCOPE-PYTHON"
@@ -737,6 +900,21 @@ code: "lang.error"
 message-contains: "PyException TypeError"
 error-kind: "python.3"
 error-span: "97..114"
+
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 1
+error-type: "TypeError"
+error-kind: "python.3"
+error-span: "97..114"
+
+#### stdout
+
+```text
+```
 
 ### Probe ac-direct
 #ignore
@@ -794,6 +972,25 @@ caught
 E.sub?
 ```
 
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 0
+error-type: "TypeError"
+error-kind: "python.3"
+error-span: "101..118"
+
+#### stdout
+compare: "lf"
+
+```text
+caught
+E.sub?
+value:0
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "AC-SCOPE-PYTHON"
@@ -842,6 +1039,22 @@ exit: 0
 ```text
 -95
 make:left make:right L.sub
+```
+
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 0
+
+#### stdout
+compare: "lf"
+
+```text
+-95
+make:left make:right L.sub
+value:0
 ```
 
 ### Probe ac-direct
@@ -893,6 +1106,22 @@ exit: 0
 ```text
 4
 make:left make:right L.div
+```
+
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 0
+
+#### stdout
+compare: "lf"
+
+```text
+4
+make:left make:right L.div
+value:0
 ```
 
 ### Probe ac-direct
@@ -963,6 +1192,24 @@ exit: 0
 R.rsub R.rdiv R.rmul
 ```
 
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 0
+
+#### stdout
+compare: "lf"
+
+```text
+-198
+0.5
+6
+R.rsub R.rdiv R.rmul
+value:0
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "AC-SCOPE-PYTHON"
@@ -1011,6 +1258,21 @@ code: "lang.error"
 message-contains: "PyException TypeError"
 error-kind: "python.3"
 error-span: "170..175"
+
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 1
+error-type: "TypeError"
+error-kind: "python.3"
+error-span: "170..175"
+
+#### stdout
+
+```text
+```
 
 ### Probe ac-direct
 #ignore
@@ -1070,6 +1332,25 @@ caught
 X.sub!
 ```
 
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 0
+error-type: "ValueError"
+error-kind: "python.5"
+error-span: "142..147"
+
+#### stdout
+compare: "lf"
+
+```text
+caught
+X.sub!
+value:0
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "AC-SCOPE-PYTHON"
@@ -1120,6 +1401,22 @@ exit: 0
 ```text
 107
 S.radd
+```
+
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 0
+
+#### stdout
+compare: "lf"
+
+```text
+107
+S.radd
+value:0
 ```
 
 ### Probe ac-direct

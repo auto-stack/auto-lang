@@ -287,6 +287,30 @@ pub fn exchange(
     request_text: &str,
     policy: A2XExchangePolicy,
 ) -> Result<ExchangeOutput, ExchangeError> {
+    let (out, exchange_ms) = exchange_observed(worker, request_text, policy)?;
+    if out.exit_kind != ExitKind::Success {
+        return Err(ExchangeError(format!(
+            "worker failed ({:?}; exec {}ms): {}",
+            out.exit_kind,
+            exchange_ms,
+            String::from_utf8_lossy(&out.stderr).trim()
+        )));
+    }
+    Ok(out)
+}
+
+/// PLAN-1169: the same bounded exchange, but a non-zero worker exit is an
+/// OBSERVATION rather than an exchange error — the language lanes' negative
+/// rows are answered by the worker's structured refusal on stdout (`status:
+/// error` + the `a2x.source-diagnostic/1` envelope or a tagged stage), which
+/// `exchange` drops when it maps the exit to an error. Caps and deadlines
+/// stay identical; only the exit-kind mapping differs. Returns the output
+/// and the exchange wall time (the legacy message format keeps its `exec`).
+pub fn exchange_observed(
+    worker: &Path,
+    request_text: &str,
+    policy: A2XExchangePolicy,
+) -> Result<(ExchangeOutput, u64), ExchangeError> {
     let spec = {
         let mut spec = auto_tool_execution::ExecutionSpec::new([worker]);
         spec.stdin = auto_tool_execution::StdioPolicy::Piped;
@@ -306,21 +330,14 @@ pub fn exchange(
     let result: Result<BoundedResult, BoundedError> = run_bounded(&spec, &bounded);
     let exchange_ms = started.elapsed().as_millis() as u64;
     match result {
-        Ok(r) => {
-            if r.kind != ExitKind::Success {
-                return Err(ExchangeError(format!(
-                    "worker failed ({:?}; exec {}ms): {}",
-                    r.kind,
-                    exchange_ms,
-                    String::from_utf8_lossy(&r.stderr.unwrap_or_default()).trim()
-                )));
-            }
-            Ok(ExchangeOutput {
+        Ok(r) => Ok((
+            ExchangeOutput {
                 stdout: r.stdout.unwrap_or_default(),
                 stderr: r.stderr.unwrap_or_default(),
                 exit_kind: r.kind,
-            })
-        }
+            },
+            exchange_ms,
+        )),
         Err(BoundedError::StreamCap {
             stream,
             cap,
