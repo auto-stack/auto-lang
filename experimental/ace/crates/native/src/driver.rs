@@ -1007,7 +1007,9 @@ impl MnDriver {
             if closures::module_has_closure_instructions(&module) {
                 let units = if arm == Arm::Language {
                     let caps = ace_lowering::hir_adapter::base_capabilities(checked);
-                    closures::units_from_checked_with(checked, snapshot, &caps, true)?
+                    closures::units_from_checked_with_platform(
+                        checked, snapshot, &caps, true, false, entry,
+                    )?
                 } else {
                     closures::units_from_checked(checked, snapshot)?
                 };
@@ -1201,7 +1203,9 @@ impl MnDriver {
             let units = if arm == Arm::Language {
                 let mut caps = ace_lowering::hir_adapter::base_capabilities(checked);
                 caps.extend(granted_caps.iter().cloned());
-                closures::units_from_checked_with(checked, snapshot, &caps, true)?
+                closures::units_from_checked_with_platform(
+                    checked, snapshot, &caps, true, false, entry,
+                )?
             } else if capability_lane {
                 // PLAN-1147 T-02: the ordinary project's per-function units
                 // carry the whole module's base capabilities plus the

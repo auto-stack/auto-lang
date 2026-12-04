@@ -2154,8 +2154,10 @@ pub fn runtime_identity(target: Target, runtime_page: &str) -> String {
 /// Pinned SDK asset identity: qualification/restore must not invoke a runtime
 /// emitter to reconstruct the expected bytes. The source conformance test
 /// compares this pin with the current runtime material.
+/// D-1068-C-RUNTIME-PIN (PLAN-972 T-03/T-08/T-09): re-pinned after PLAN-972
+/// added C collections numeric/closure/variant/float helpers.
 pub const CERTIFICATION_C_RUNTIME_SHA256: &str =
-    "bd260a8b7d62f2b2956488fdeabffcf027605da89608ff81865cf8a8151de12d";
+    "0a4f68e30d7c445f2772ba480b4ac828c9dc6e27489e39af27ba40dc5a440299";
 pub fn certification_runtime_policy(target: Target) -> String {
     let page = match target {
         Target::Native => hash(ace_a2x_c::foreign::FAILURE_RUNTIME.as_bytes()),

@@ -105,15 +105,19 @@ pub(crate) fn units_from_checked_with_platform(
             )
             .map_err(|e| crate::MnError::Backend(format!("{e:?}")))?
         };
-        // PLAN-1147 T-02b (ruling 7b): the authorized route admits only the
-        // units the entry can reach (below); every other def never enters the
-        // layout contract, the type tables or the object cache identity.
-        if !platform {
+        // PLAN-1147 T-02b (ruling 7b) & D-1164-01: when pruning is enabled
+        // (`platform` or ordinary `language` with an explicit `entry`), admit
+        // only the units the entry can reach so unreachable grafted helpers
+        // (e.g. `__std_text_replace` using `Place(Str)`) never enter the
+        // closures layout contract or object cache identity.
+        let prune = platform || (language && !entry.is_empty());
+        if !prune {
             crate::closures_lower::admit_layouts_platform(&unit, language, platform)?;
         }
         units.push(unit);
     }
-    if platform {
+    let prune = platform || (language && !entry.is_empty());
+    if prune {
         let mut units = prune_units(&units, entry);
         for unit in &units {
             crate::closures_lower::admit_layouts_platform(unit, language, platform)?;

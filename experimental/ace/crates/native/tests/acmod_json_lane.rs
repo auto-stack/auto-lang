@@ -97,7 +97,7 @@ pub fn grow(steps int) Str {
     var s str = "abcdefghijklmnopqrstuvwxyz0123456789"
     var i int = 0
     while i < steps {
-        s = s + s
+        s = s + "a"
         i = i + 1
     }
     return s
@@ -625,13 +625,14 @@ fn stringify_output_crosses_4k_and_1m() {
 /// D-1097-17, reproduced: a handler that grows a text in a loop frees the
 /// previous text every turn, the deferred-free queue is sized per call from
 /// the text-leaf count, and the dispatch fails with the queue-full status
-/// (`-31`) and rolls back. The JSON services are not what overflows here:
-/// the same text grown without a loop (`BigRound`) is in budget. This case
-/// turns green when that debt closes.
+/// (`-31`) and rolls back. Using linear growth (`s + "a"` for 256 turns,
+/// 292 B final text) keeps the allocation well under the 1 MiB text budget
+/// while overflowing the per-call queue estimate (`queue_cap` > 19 after
+/// PLAN-1190/1217). This case turns green when D-1097-17 closes.
 #[test]
 fn a_loop_that_grows_text_still_hits_the_deferred_free_queue() {
     let mut rooted = Rooted::build();
-    let status = rooted.call_int("LoopRound", 13);
+    let status = rooted.call_int("LoopRound", 256);
     assert_eq!(status, -31, "D-1097-17: ERR_QUEUE_FULL");
     assert_eq!(rooted.out(), b"seed", "the dispatch rolled back");
     assert_eq!(rooted.release(), 0);

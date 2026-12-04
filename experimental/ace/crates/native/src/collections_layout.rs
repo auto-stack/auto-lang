@@ -342,7 +342,7 @@ pub fn descriptors(m: &MirModule) -> Result<Vec<Descriptor>, MnError> {
                     let (MirType::Record(r) | MirType::RecordView(r)) = &m.types[idx] else {
                         return Err(MnError::Admit(
                             "layout",
-                            "recursive edge through a non-record type".into(),
+                            "cyclic type layout: recursive edge through a non-record type".into(),
                         ));
                     };
                     let cycle = &path[pos..];
@@ -363,7 +363,7 @@ pub fn descriptors(m: &MirModule) -> Result<Vec<Descriptor>, MnError> {
                     }) {
                         return Err(MnError::Admit(
                             "layout",
-                            "recursive edge through a non-record type".into(),
+                            "cyclic type layout: recursive edge through a non-record type".into(),
                         ));
                     }
                     state.back_edges += 1;

@@ -653,6 +653,50 @@ pub(crate) fn emit_platform_shim_ordinary(uses_net: bool) -> Result<Vec<u8>, MnE
     emit_platform_shim_inner(uses_net, true, MAX_PLATFORM_RUN_BYTES as i64)
 }
 
+/// D-1190-01 / PLAN-1068: minimal zero-import COFF stub exporting the three
+/// ledger hooks referenced by `ac_sched_runtime.lib` (`net.rs` in the single
+/// CGU) when a scheduler program does not use platform I/O, preserving the
+/// `kernel32.dll`-only PE import audit.
+pub(crate) fn emit_sched_ledger_stub_coff() -> Result<Vec<u8>, MnError> {
+    let isa = make_isa()?;
+    let builder = ObjectBuilder::new(isa, "mn-sched-ledger-stub", default_libcall_names())
+        .map_err(|e| MnError::Backend(format!("sched ledger stub builder: {e}")))?;
+    let mut om = ObjectModule::new(builder);
+
+    let state_sig = sig(&[], Some(types::I64));
+    let state_id = declare_fn(&mut om, "mn_pio_state_address", Linkage::Export, &state_sig)?;
+    define_fn(&mut om, state_id, state_sig, |_, fb, _| {
+        let zero = fb.ins().iconst(types::I64, 0);
+        fb.ins().return_(&[zero]);
+    })?;
+
+    let find_sig = sig(&[types::I32, types::I32], Some(types::I64));
+    let find_id = declare_fn(&mut om, "mn_pio_local_find_slot", Linkage::Export, &find_sig)?;
+    define_fn(&mut om, find_id, find_sig, |_, fb, _| {
+        let zero = fb.ins().iconst(types::I64, 0);
+        fb.ins().return_(&[zero]);
+    })?;
+
+    let alloc_sig = sig(
+        &[types::I32, types::I64, types::I64, types::I64, types::I32],
+        Some(types::I32),
+    );
+    let alloc_id = declare_fn(
+        &mut om,
+        "mn_pio_local_alloc_slot",
+        Linkage::Export,
+        &alloc_sig,
+    )?;
+    define_fn(&mut om, alloc_id, alloc_sig, |_, fb, _| {
+        let err = fb.ins().iconst(types::I32, -1);
+        fb.ins().return_(&[err]);
+    })?;
+
+    om.finish()
+        .emit()
+        .map_err(|e| MnError::Backend(format!("emit sched ledger stub coff: {e}")))
+}
+
 fn emit_platform_shim_inner(
     uses_net: bool,
     ordinary_runtime: bool,
@@ -2053,6 +2097,9 @@ pub const ALLOWED_KERNEL32_IMPORTS: &[&str] = &[
     "FlushFileBuffers",
     "GetCommandLineW",
     "GetCurrentDirectoryW",
+    // PLAN-1054: text-runtime checks `ACE_TEXT_DIAG` via GetEnvironmentVariableA
+    // (already admitted in ALLOWED_ORDINARY_KERNEL32_IMPORTS).
+    "GetEnvironmentVariableA",
     "GetEnvironmentVariableW",
     "GetExitCodeProcess",
     "GetFileAttributesW",

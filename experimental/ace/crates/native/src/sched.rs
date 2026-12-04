@@ -60,6 +60,8 @@ pub const SCHED_KERNEL32_IMPORTS: &[&str] = &[
     "GetProcessHeap",
     "HeapAlloc",
     "HeapFree",
+    // PLAN-1054: text-runtime checks `ACE_TEXT_DIAG` via GetEnvironmentVariableA
+    "GetEnvironmentVariableA",
     // contained exit
     "ExitProcess",
 ];
@@ -596,7 +598,13 @@ fn emit_objects(
         objects.push(emit::UnitObject {
             symbol: "mn-platform-shim".into(),
             imports: Vec::new(),
-            bytes: crate::platform_io::emit_platform_shim_with_net(uses_net)?,
+            bytes: crate::platform_io::emit_platform_shim_with_net(true)?,
+        });
+    } else {
+        objects.push(emit::UnitObject {
+            symbol: "mn-sched-ledger-stub".into(),
+            imports: Vec::new(),
+            bytes: crate::platform_io::emit_sched_ledger_stub_coff()?,
         });
     }
     let wrapper = emit_wrapper(&entry_symbol, uses_platform, uses_net, false, false, 0)?;
