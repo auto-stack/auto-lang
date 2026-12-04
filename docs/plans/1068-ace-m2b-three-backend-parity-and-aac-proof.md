@@ -5,7 +5,7 @@ feature_name: ACE M2-B 多后端总体验收与 AAC 实证收口
 author: [Codex]
 created_at: 2026-11-16
 updated_at: 2026-12-04
-plan_revision: 18
+plan_revision: 19
 current_step: 9
 total_steps: 17
 depends_on: [PLAN-1067, PLAN-1064, PLAN-974, PLAN-975, PLAN-978, PLAN-1044, PLAN-1045]
@@ -574,7 +574,7 @@ T-14 的 HIR 面完成：char/owned_text 纳入 `core_value_type`、op 23/24 的
 ## 8. 执行步骤
 
 原 T-01..T-10 现为 **2/10（T-01 重冻台账、T-05 AAC 真模块宿主与处理链复跑已完成；T-02..T-04/T-06..T-10 持续接收/实证）**；2026-11-24 并入的 AAC CL 生产 T-11..T-17 现为 **7/7（T-11..T-17 全部完成）**，全包 **9/17**。
-  - **2026-12-04 r18 状态**：`D-1190-06` 已在 `8ef0b657c3` 关闭，AAC CL 收口 **T-16/T-17 已在最新 master（`462729b627`）独立复审 pass 并分阶段合入**（`a85af500ed`/`8ef0b657c3`/`ae53b35183`/`462729b627`；29 Windows std + `main` 全树联编 rc=0、`gen-next` Boot PASS、`D-1068-GEN2-COMPILER-MEM` 已具名登记）。`PLAN-1190` 已归档，T-04 余 2 项必做未闭（`D-1190-03` + `treeview`/`filetree` A2R 递归记录）已转立 **`PLAN-1217`** 推进，另跟踪项 015/028 保持按既有工程 owner（`D-1173-01`/`D-1097-17`）跟踪。
+  - **2026-12-04 r19 状态**：`PLAN-1164`（`667eb425bf`）与 `PLAN-1217`（`a68fe28060`/`9b2c1d21`）已归档落主；本轮（`a40d5c8002`）关闭 `D-1190-01`、`D-1190-04`、`D-1164-01` 与 `D-1068-C-RUNTIME-PIN` 四项基线回归并完成 T-02/T-03/T-04/T-07 实跑收据复核：`ace-native` **522/522 PASS**（0 fail，19 skipped）、`ace-a2c-abi` **9/9 PASS**、`case-ac-language-parity` **408/408 PASS**（0 fail，0 error）、`ace-stdlib` **2/2 PASS**、`ace-foreign-contract` **59/59 PASS**、`ace-m2-build` **50/50 ok**（0 fail；外层 exit 124 系 `vctip.exe` 残留）。各任务余项见 §9 r19 记录；下一步推进上游依赖 **[PLAN-1169](1169-ace-a2py-av-autodown-parity.md)**（A2PY 585 行对账）。
 
 - [x] **T-01｜work｜AC-01**：核 985/A 与原 required 矩阵，冻结原源/Case、独立判据、适用平台与生产任务。缺证仅登记验收状态。
   - [✅ 已完成 2026-12-03（r16，`master@05f5e58ce8`）] 已按最新归档收据重冻全量逐行验收矩阵（`ab-obligations.tsv` 162 行 + 共享语料 625 Case / 2,009 check 五端账本 + 库/ABI/配置 + UI W1/W2/W3 与 AGE + AAC 模块/CL/固定组），实跑核验 `obligation_ledger`（3/8，5 钉漂移 = `D-1108-03`）与 `aac_baseline`（0/6，钉漂移 = `D-BATCH-01-PINS-STALE`），核实 `scripts/test-groups.toml` 实际固定组 ID，校正旧描述（`1054` 分页已落主、`1187`/`1191`/`1192`/`1193`/`1170`/`1168`/`982` 已归档），并把 `PLAN-1164` 前置改为消费 1068 阶段证据（解除整案互等环）。完整重冻表、剩余差额负责人与关闭条件见 §9「2026-12-03 T-01 逐行验收基线重冻」。
@@ -623,6 +623,27 @@ T-01 冻结验收分母。T-02–05 按实际输入签收，T-06/07 最终复验
 T-11..T-17 为 AAC CL 生产实现（2026-11-24 并入）：T-11 决策/基线 → T-12 parser → T-13 checker（可与 T-12 并行）→ T-14 HIR → T-15 MIR/ABC → T-16 std 闭包 → T-17 全树门；其证据随 T-08 汇总、T-09 独立复审、T-10 落主交接，供 PLAN-1054 重绑 S 身份续跑 T-02..T-09 消费。
 
 ## 9. 复审记录
+
+### 2026-12-04 基线回归闭环与 T-02/T-03/T-04/T-07 实跑接收（PLAN-1068 r19，`master@a40d5c8002`）
+
+`stage: phase-closeout (work + review + merge) | plan_id: PLAN-1068 | plan_revision: r19 | task_ids: T-02, T-03, T-04, T-07 | worktree: D:/autostack/.wt/lang-1068/auto-lang @ plan-1068-dev | landed: a40d5c8002 (ff-only onto master@1f5793d675) | outcome: pass（D-1190-01、D-1190-04、D-1164-01、D-1068-C-RUNTIME-PIN 关闭；PLAN-1068 保持 executing 9/17）`
+
+- **关闭的 4 项基线回归（`a40d5c8002`，8 files，+85/-17）**：
+  1. **`D-1190-01`（CLOSED）**：`platform_io.rs` 新增零 Win32 导入 `emit_sched_ledger_stub_coff()`（导出 `mn_pio_state_address`/`mn_pio_local_find_slot`/`mn_pio_local_alloc_slot`），`sched.rs` 无平台 I/O 时链接该存根、有平台 I/O 时传 `emit_platform_shim_with_net(true)`；`ALLOWED_KERNEL32_IMPORTS` 与 `SCHED_KERNEL32_IMPORTS` 补入 `text-runtime` `ACE_TEXT_DIAG` 所用的 `GetEnvironmentVariableA`。
+  2. **`D-1190-04`（CLOSED）**：`collections_layout.rs:345,365` 补回 `"cyclic type layout: recursive edge through a non-record type"`；`acmod_json_lane.rs` `grow` 改用线性增长 `LoopRound(256)`（`292 B`）继续诚实钉住 `D-1097-17`（`-31` `ERR_QUEUE_FULL` + 回滚 `"seed"`，`D-1097-17` 仍 OPEN）。
+  3. **`D-1164-01` + `D-1190-04 #3`（CLOSED）**：`driver.rs:1008-1011,1201-1206` 在 `Arm::Language` 闭包路线传入 `entry` 调 `units_from_checked_with_platform`，`closures_driver.rs:108-124` 对 `platform || (language && !entry.is_empty())` 先 `prune_units` 剪掉未被调用的接枝辅助函数（如 `__std_text_replace`）再做布局准入（`closures_lower::admit_layouts_impl` 对可达 `Place` 仍严格要求 `I32 | Bool`）。
+  4. **`D-1068-C-RUNTIME-PIN`（CLOSED）**：核实 `fca54b769a..HEAD -- experimental/ace/crates/a2x-c/src/runtime.rs` 仅含已复审 `PLAN-972` 提交，重钉 `abi/src/source_foreign.rs` 与 `a2x-c/src/admitted_text.rs` 至 `0a4f68e30d7c445f2772ba480b4ac828c9dc6e27489e39af27ba40dc5a440299`。
+- **冻结提交（`00a0606b7a` / `a40d5c8002`）实跑收据（材料 `D:/autostack/plan-artifacts/plan-1068/phase-r19/`）**：
+  - `ace-native`：**522/522 PASS**（0 fail，19 skipped）。
+  - `ace-a2c-abi`：**9/9 PASS**（0 fail）。
+  - `case-ac-language-parity`：**408/408 active PASS**（0 fail，0 error，396 skip，1225 not_run）。
+  - T-03 / T-07 实跑扫面：`ace-stdlib` **2/2 PASS**、`ace-foreign-contract` **59/59 PASS**、`ace-m2-build` **50/50 ok**（0 fail；外层 exit 124 系 `vctip.exe` 残留）、`ace-abi` **381/388 PASS**（7 既有红：`py_binop_1137`、`http_listen_1195`、`tls_sse_1195` ×2、`source_resources` ×3）、`case-ace-m2-scheduler-968` **8/11 PASS**（3 `ERROR`：`neg-unknown-task`/`neg-malformed-task`/`neg-send-after-stop`）、`ace-toolchain` **93/97 PASS**（4 既有红：`bstr_1064`、`v08_surface_972`、`http_1147_c01_download_a2r`、`stdlib_asm_972`）。
+- **独立只读复审（`fb68bc1e`，`Independent Plan Reviewer`，`00a0606b7a`）**：**`pass`**（0 阻塞，确认零 `experimental/ace/aac/**` 改动、`wt-guard` 零重解析点、所有数字与原始 `results.json` 一致）。
+- **T-02 / T-03 / T-04 / T-07 阶段接收边界**：
+  - **T-02**：已接收 `PLAN-1164`（`667eb425bf`）+ `D-1164-01`（408/408 PASS）+ `D-1068-C-RUNTIME-PIN`（9/9 PASS）；仍余直接 AC 前端面（待立 `1171`）与后端边界、A2R `D-1168-01..05`、以及上游 **[PLAN-1169](1169-ace-a2py-av-autodown-parity.md)**（A2PY 585 行对账）。
+  - **T-03**：`ace-native` 522/522、已归档 `1180`/`1194`/`1195`/`1202`–`1205`/`982` 均已收口；仍余 `1064` AC 延迟文件/路径/进程面、`1067` `native.sched-platform`、`975` 包车道 sqlite、Linux `1063` 边界及 `ace-abi`/`case-ace-m2-scheduler-968`/`ace-toolchain` 既有红。
+  - **T-04**：`PLAN-1217` 已合入（`D-1190-03` 与 `treeview`/`filetree` A2R 闭合）；仅余 `015-notes`（`D-1173-01`）、`028-launcher`（`D-1097-17`）、`029`（`D-1177-01`）与 `code-editor`（`D-1172-03`）按既有债务线跟踪。
+  - **T-07**：`ace-m2-build` 50/50 ok（外层 `vctip.exe` 残留），尚待按 `978` 候选 SDK 汇总复验完整仓外产品（含 Linux `1063` NOT_RUN 口径）。
 
 ### 2026-12-04 `D-1190-06` 解锁 + T-16 / T-17 阶段收口与合入（PLAN-1068 r18，`master@0b27422453..ae53b35183`）
 
