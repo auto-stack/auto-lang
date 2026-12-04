@@ -18984,6 +18984,10 @@ impl<'a, 's> FnResolver<'a, 's> {
                         Some(v) => v,
                         None => value.vt,
                     };
+                    if *mutable && ann_vt.is_none() && rule == VT::Nil && self.coll.age_package {
+                        rule = VT::Dyn;
+                        value = Self::coerce_dynamic(value, VT::Dyn);
+                    }
                     if self.is_checked_age_execution() {
                         // PLAN-1190 (W2 041 dock-layout): an annotated `str`
                         // local bound to owned text keeps the OWNED form — the
