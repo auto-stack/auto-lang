@@ -3222,6 +3222,10 @@ fn read_back_components(
             handler_forwards: p.node.handlers.iter().filter_map(|handler| {
                 widget_runtime::unit_callback_literal(&p.node, handler)
                     .map(|(channel, args)| (handler.msg.clone(), (channel, args)))
+                    .or_else(|| {
+                        widget_runtime::passthrough_callback(&p.node, handler)
+                            .map(|channel| (handler.msg.clone(), (channel.to_owned(), Vec::new())))
+                    })
             }).collect(),
             emits_outbound: super::age_component::outbound::has_messages(&p.node),
             has_watches: p.node.members.iter().any(|row| row.watch_body.is_some()),
@@ -5038,6 +5042,23 @@ impl WidgetArgumentSite<'_> {
                     return Err(error(
                         "source.age.widget-prop-message",
                         format!("widget channel `{}` forwards without a payload", param.name),
+                        value.span,
+                    ));
+                }
+                if let Some(handler) = target.node.handlers.iter().find(|handler| {
+                    widget_runtime::passthrough_callback(&target.node, handler)
+                        == Some(param.name.as_str())
+                        && handler.params.len() != variant.payload.len()
+                }) {
+                    return Err(error(
+                        "source.age.widget-prop-message",
+                        format!(
+                            "widget channel `{}` forwards {} argument(s) to parent message `{}` expecting {}",
+                            param.name,
+                            handler.params.len(),
+                            variant.name,
+                            variant.payload.len()
+                        ),
                         value.span,
                     ));
                 }
