@@ -6074,6 +6074,8 @@ fn behavior_check_fn(
         allow_outbound: has_outbound && behavior.allow_outbound,
         allow_focus: has_focus,
         allow_navigation: has_navigation,
+        emit_send_as_call: package_lists,
+        owner_ordinal: Some(handler_index),
         ..Default::default()
     };
     if has_outbound {
@@ -6603,6 +6605,8 @@ struct HandlerLocals {
     allow_outbound: bool,
     allow_focus: bool,
     allow_navigation: bool,
+    emit_send_as_call: bool,
+    owner_ordinal: Option<usize>,
     exit_flag: Option<Ident>,
 }
 
@@ -7349,6 +7353,101 @@ fn hook_stmts_lower(
                         span: arg.span,
                     });
                     params.push((name.clone(), local, *param_span));
+                }
+                if locals.emit_send_as_call {
+                    fn check_send_graph(
+                        node: &ComponentNode,
+                        stmts: &[ComponentStmt],
+                        stack: &mut Vec<usize>,
+                        span: Span,
+                    ) -> Result<(), Vec<Diagnostic>> {
+                        for st in stmts {
+                            match st {
+                                ComponentStmt::Send { message, .. } => {
+                                    let Some((ord, target)) = node
+                                        .handlers
+                                        .iter()
+                                        .enumerate()
+                                        .find(|(_, h)| h.msg == *message)
+                                    else {
+                                        continue;
+                                    };
+                                    if stack.contains(&ord) {
+                                        return Err(vec![text_diag(
+                                            "source.age.handler-cycle",
+                                            format!("recursive message call to `{message}`"),
+                                            span,
+                                        )]);
+                                    }
+                                    if stack.len() >= 64 {
+                                        return Err(vec![text_diag(
+                                            "source.age.handler-expansion",
+                                            "message calls are nested more than 64 levels",
+                                            span,
+                                        )]);
+                                    }
+                                    stack.push(ord);
+                                    check_send_graph(node, &target.stmts, stack, span)?;
+                                    stack.pop();
+                                }
+                                ComponentStmt::If { then, els, .. } => {
+                                    check_send_graph(node, then, stack, span)?;
+                                    if let Some(els) = els {
+                                        check_send_graph(node, els, stack, span)?;
+                                    }
+                                }
+                                ComponentStmt::For { body, .. }
+                                | ComponentStmt::While { body, .. } => {
+                                    check_send_graph(node, body, stack, span)?;
+                                }
+                                ComponentStmt::Try { body, catch, .. } => {
+                                    check_send_graph(node, body, stack, span)?;
+                                    check_send_graph(node, catch, stack, span)?;
+                                }
+                                _ => {}
+                            }
+                        }
+                        Ok(())
+                    }
+                    let mut stack = Vec::new();
+                    if let Some(owner) = locals.owner_ordinal {
+                        stack.push(owner);
+                    }
+                    if stack.contains(&ordinal) {
+                        return Err(diagnostic(
+                            "source.age.handler-cycle",
+                            format!("recursive message call to `{message}`"),
+                        ));
+                    }
+                    stack.push(ordinal);
+                    check_send_graph(node, &target.stmts, &mut stack, *span)?;
+                    let call_args = params
+                        .into_iter()
+                        .map(|(_, local, p_span)| {
+                            crate::source::ast::Arg::Pos(Expr {
+                                span: p_span,
+                                kind: ExprKind::Var(Ident {
+                                    name: local,
+                                    span: p_span,
+                                }),
+                            })
+                        })
+                        .collect();
+                    stmts.push(Stmt::ExprStmt {
+                        value: Expr {
+                            span: *span,
+                            kind: ExprKind::Call {
+                                callee: Ident {
+                                    name: format!("{STORE_CALL_MARKER}{message}"),
+                                    span: *span,
+                                },
+                                args: call_args,
+                            },
+                        },
+                        span: *span,
+                    });
+                    out.extend(stmts);
+                    continue;
                 }
                 // PLAN-117（round-29，029 真语料 unbound 根因）：内联展开体
                 // 携带被展开 handler 的**读改写**（`__age_s_0_*`），其物化
