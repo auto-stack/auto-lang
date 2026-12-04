@@ -1109,6 +1109,9 @@ pub struct ResolvedProgram {
     /// PLAN-968: the scheduler task type table (scheduler face only;
     /// `VT::Task(i)`/`VT::Future(i)` index here).
     pub sched_tasks: Vec<SchedTaskType>,
+    /// PLAN-1134 / PLAN-1226: true when `~T` / `Future<T>` is an AGE
+    /// document-only deferred type (no scheduler future handle).
+    pub age_future: bool,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -1697,6 +1700,7 @@ pub fn resolve_closures_cached(
             function_types: coll.function_types,
             objects: coll.objects,
             sched_tasks: coll.sched_tasks,
+            age_future: coll.age_future,
         },
         warm.out,
         warm.reused,
@@ -1746,6 +1750,7 @@ pub(crate) fn resolve_closures_env(
                 function_types: coll.function_types,
                 objects: coll.objects,
                 sched_tasks: coll.sched_tasks,
+                age_future: coll.age_future,
             },
             rec_index: ix.rec_index,
             sigs: ix.sigs,
@@ -1831,6 +1836,7 @@ fn resolve_source_program(
             function_types: coll.function_types,
             objects: coll.objects,
             sched_tasks: coll.sched_tasks,
+            age_future: coll.age_future,
         },
         numeric_casts,
     ))
@@ -1877,6 +1883,7 @@ pub(crate) fn resolve_with_view_mode(
         function_types: coll.function_types,
         objects: coll.objects,
         sched_tasks: coll.sched_tasks,
+        age_future: coll.age_future,
     })
 }
 /// PLAN-968: resolve a desugared scheduler-surface program with its task
@@ -1901,6 +1908,7 @@ pub fn resolve_with_sched(
         function_types: coll.function_types,
         objects: coll.objects,
         sched_tasks: coll.sched_tasks,
+        age_future: coll.age_future,
     })
 }
 
@@ -2027,6 +2035,7 @@ pub(crate) fn resolve_with_foreign_source(
         function_types: coll.function_types,
         objects: coll.objects,
         sched_tasks: coll.sched_tasks,
+        age_future: coll.age_future,
     })
 }
 
@@ -2063,6 +2072,7 @@ pub fn resolve_text_record_with_foreign(
         function_types: coll.function_types,
         objects: coll.objects,
         sched_tasks: coll.sched_tasks,
+        age_future: coll.age_future,
     })
 }
 
@@ -2104,6 +2114,7 @@ pub fn resolve_with_supply(
         function_types: coll.function_types,
         objects: coll.objects,
         sched_tasks: coll.sched_tasks,
+        age_future: coll.age_future,
     })
 }
 
@@ -4471,6 +4482,7 @@ pub fn resolve_env_with_sched(
             function_types: coll.function_types,
             objects: coll.objects,
             sched_tasks: coll.sched_tasks,
+            age_future: coll.age_future,
         },
         rec_index: ix.rec_index,
         sigs: ix.sigs,
@@ -4529,6 +4541,7 @@ pub fn resolve_env_with_supply(
             function_types: coll.function_types,
             objects: coll.objects,
             sched_tasks: coll.sched_tasks,
+            age_future: coll.age_future,
         },
         rec_index: ix.rec_index,
         sigs: ix.sigs,

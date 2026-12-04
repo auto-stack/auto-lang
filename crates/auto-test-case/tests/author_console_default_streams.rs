@@ -105,3 +105,27 @@ fn scheduler_source_defaults_streams_like_the_console_family() {
     assert_eq!(check.expect.stdout.as_ref().unwrap().text, "");
     assert_eq!(check.expect.stderr.as_ref().unwrap().text, "");
 }
+
+#[test]
+fn scheduler_source_error_completion_keeps_omitted_streams_none() {
+    let src = case_doc(
+        "### Probe av\nrecipe: \"ac-av/scheduler-source-run-v1\"\nentry: \"d_main\"\nstage: \"resolve\"\ncode: \"source.sched-task\"\n",
+    );
+    let cases = decode(&src, "x/y.case.ad").unwrap();
+    let check = &cases[0].spec.checks[0];
+    assert!(matches!(check.expect.completion, Completion::Error { .. }));
+    assert!(check.expect.stdout.is_none());
+    assert!(check.expect.stderr.is_none());
+}
+
+#[test]
+fn scheduler_source_error_completion_preserves_explicit_streams() {
+    let src = case_doc(
+        "### Probe av\nrecipe: \"ac-av/scheduler-source-run-v1\"\nentry: \"d_main\"\nstage: \"resolve\"\ncode: \"source.sched-task\"\n\n#### stdout\n\n```text\n```\n",
+    );
+    let cases = decode(&src, "x/y.case.ad").unwrap();
+    let check = &cases[0].spec.checks[0];
+    assert!(matches!(check.expect.completion, Completion::Error { .. }));
+    assert!(check.expect.stdout.is_some());
+    assert!(check.expect.stderr.is_none());
+}

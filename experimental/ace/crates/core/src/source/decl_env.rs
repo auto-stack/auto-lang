@@ -868,6 +868,7 @@ pub fn decl_env_restore_with_foreign(
         function_types,
         objects: Vec::new(),
         sched_tasks: Vec::new(),
+        age_future: false,
     };
     Ok(checked_env_from_parts_profile(
         program, rec_index, sigs, false, profile,
