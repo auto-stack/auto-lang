@@ -122,6 +122,7 @@ total_steps: 7
 - `stage: goal` (2026-12-04): started in D:/autostack/.wt/lang-1228/auto-lang (plan-1228-dev).
 - `stage: reviewed` (2026-12-04): independent planner review APPROVED (`591e796acf`, `collections_1228` 5/5 PASS: `v01_ac_pe` `1.611s`, `v01_av` `0.631s`, `v02_ac_pe` `0.557s`, `v02_av` `0.114s`, `v03_a2r` `4.496s`; `ace-stdlib` + `ace-a2x` PASS; `ace-core stdlib::tests` 4/4 PASS `0.41s`; `ace-collections.md` SHA256 `DF075314CBB3FFC4DC055A5B5336AFC3F06A457367206578A93807223DF2CDD5`).
 - `stage: merged` (2026-12-04): landed on master via --ff-only (`591e796acf88ff7ac7a8b61321be40f8b25f0ece`), archived to `docs/plans/archive/1228-m2-storage-bound-collections-and-algorithms.md`.
+- `stage: cleaned` (2026-12-04): wt-guard.ps1 clean; removed D:/autostack/.wt/lang-1228/auto-lang, D:/autostack/.wt/lang-1228, branch plan-1228-dev, and D:/autostack/plan-artifacts/plan-1228/.
 
 ## 10. 待澄清事项与 Re-plan 条件
 
