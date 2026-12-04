@@ -88,3 +88,4 @@ r2 合同的显式可选 provider 道由 AV/Rust 标准库的 `tls` 层承接
 - ~~973 阻塞腿:upload/download 文件体、io.* port 消费~~ — **文件体上传/下载已由 PLAN-1147 在 AV/A2R/A2PY 交付**（HTTP 切片,见上节）；AC 网络体与取消/超时语义仍开放。
 - 长流慢消费者持续背压、WS ping/pong/close/分片/大帧/并发、多跳 redirect、可配置 timeout API、Response 全存取组/表单/JSON 体。
 - 方言事实(console 面):字面量左拼拒/字面量实参不 retag/借用参数不可直返 owned/`^` 仅 numeric 面/裸调用语句仅脚本尾。
+- PLAN-1218（2026-12-04）：AV（`Win32PlatformIo` 显式 `set_tls_provider`/`AUTO_ACE_TLS_PROVIDER`）与普通 AC Win64 PE（`pio_net.rs` `KIND_TLS_SOCKET` + `audit_ordinary_net_pe_imports` 仅放行 `LoadLibraryW`/`GetProcAddress` 与 13 个 `ws2_32` 符号）接通流式 HTTPS；`std.httpclient` 放通 `https://` 重定向并保持跨源脱敏；`examples/a2rs/03_image_scraper.at` 完成 AV/AC PE/A2R 三端迁移验收。

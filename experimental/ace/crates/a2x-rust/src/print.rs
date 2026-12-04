@@ -186,10 +186,10 @@ fn clone_helper_closure(p: &RustProgram) -> Vec<String> {
 
 fn clone_helper(rec: &RustRecord, p: &RustProgram) -> String {
     if p.coll {
-        return format!(
-            "pub fn a2x_rt_clone_{n}(src: &{n}) -> A2xResult<{n}> {{\n    a2x_coll_clone_{n}(src)\n}}\n",
-            n = rec.name
-        );
+        // Emitted once per record by `coll_record_helpers` so cross-module
+        // imported records (whose `type_index` lives in another unit) never
+        // miss their `a2x_rt_clone_*` wrapper.
+        return String::new();
     }
     let mut inits = Vec::new();
     for (fname, ty) in &rec.fields {
@@ -1102,7 +1102,7 @@ fn coll_record_helpers(
         // Copy records hold no resources: free is a no-op, clone is a value
         // copy with the ctor charge only.
         return format!(
-            "fn a2x_coll_free_{n}(_v: &mut {n}) {{}}\nfn a2x_coll_clone_{n}(src: &{n}) -> A2xResult<{n}> {{ a2x_coll_charge_ctor()?; Ok(*src) }}\nimpl A2xCollElem for {n} {{\n    fn a2x_elem_free(&mut self) {{}}\n    fn a2x_elem_deep_clone(&self) -> A2xResult<Self> {{ a2x_coll_clone_{n}(self) }}\n    fn a2x_elem_str_bytes(&self) -> u64 {{ 0 }}\n}}\n",
+            "fn a2x_coll_free_{n}(_v: &mut {n}) {{}}\nfn a2x_coll_clone_{n}(src: &{n}) -> A2xResult<{n}> {{ a2x_coll_charge_ctor()?; Ok(*src) }}\n#[allow(dead_code)]\npub fn a2x_rt_clone_{n}(src: &{n}) -> A2xResult<{n}> {{ a2x_coll_clone_{n}(src) }}\nimpl A2xCollElem for {n} {{\n    fn a2x_elem_free(&mut self) {{}}\n    fn a2x_elem_deep_clone(&self) -> A2xResult<Self> {{ a2x_coll_clone_{n}(self) }}\n    fn a2x_elem_str_bytes(&self) -> u64 {{ 0 }}\n}}\n",
             n = r.name
         );
     }
@@ -1194,7 +1194,7 @@ fn coll_record_helpers(
         .collect();
     clone_stmts.push_str(&format!("    Ok({} {{ {} }})\n", r.name, inits.join(", ")));
     format!(
-        "fn a2x_coll_free_{n}(v: &mut {n}) {{\n{fb}}}\nfn a2x_coll_clone_{n}(src: &{n}) -> A2xResult<{n}> {{\n{cs}}}\nimpl A2xCollElem for {n} {{\n    fn a2x_elem_free(&mut self) {{ a2x_coll_free_{n}(self) }}\n    fn a2x_elem_deep_clone(&self) -> A2xResult<Self> {{ a2x_coll_clone_{n}(self) }}\n    fn a2x_elem_str_bytes(&self) -> u64 {{ let mut b = 0u64; {bb}    b }}\n}}\n",
+        "fn a2x_coll_free_{n}(v: &mut {n}) {{\n{fb}}}\nfn a2x_coll_clone_{n}(src: &{n}) -> A2xResult<{n}> {{\n{cs}}}\n#[allow(dead_code)]\npub fn a2x_rt_clone_{n}(src: &{n}) -> A2xResult<{n}> {{ a2x_coll_clone_{n}(src) }}\nimpl A2xCollElem for {n} {{\n    fn a2x_elem_free(&mut self) {{ a2x_coll_free_{n}(self) }}\n    fn a2x_elem_deep_clone(&self) -> A2xResult<Self> {{ a2x_coll_clone_{n}(self) }}\n    fn a2x_elem_str_bytes(&self) -> u64 {{ let mut b = 0u64; {bb}    b }}\n}}\n",
         n = r.name,
         fb = free_body,
         cs = clone_stmts,

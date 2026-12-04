@@ -1949,6 +1949,28 @@ pub trait PlatformIoBackend {
     fn net_close(&mut self, _socket: u64) -> Result<(), u32> {
         Err(NET_TCP_UNSUPPORTED)
     }
+    /// PLAN-1218: streaming TLS transport port (explicit provider; -99 = unsupported).
+    fn net_tls_connect(
+        &mut self,
+        _host: &[u8],
+        _port: i32,
+        _trust: &[u8],
+        _deadline_ms: i64,
+    ) -> i32 {
+        -99
+    }
+    fn net_tls_write_deadline(&mut self, _sid: i32, _data: &[u8], _deadline_ms: i64) -> i32 {
+        -10
+    }
+    fn net_tls_read_deadline(&mut self, _sid: i32, _buf: &mut [u8], _deadline_ms: i64) -> i32 {
+        -10
+    }
+    fn net_tls_cancel(&mut self, _sid: i32) -> i32 {
+        -10
+    }
+    fn net_tls_close(&mut self, _sid: i32) -> i32 {
+        -10
+    }
     /// PLAN-974 inc3: bind a loopback listener (port 0 = ephemeral);
     /// returns a backend-owned listener id.
     fn net_listen(&mut self, _port: i32) -> Result<u64, u32> {
@@ -2571,6 +2593,8 @@ mod win32 {
         pub fn SetCurrentDirectoryW(lpPathName: *const u16) -> i32;
         pub fn GetCommandLineW() -> *mut u16;
         pub fn SetHandleInformation(hObject: isize, dwMask: u32, dwFlags: u32) -> i32;
+        pub fn LoadLibraryW(lpLibFileName: *const u16) -> isize;
+        pub fn GetProcAddress(hModule: isize, lpProcName: *const u8) -> *const core::ffi::c_void;
     }
 
     // bcrypt.dll — the documented public system CSPRNG entry. Linked via
@@ -2647,6 +2671,69 @@ pub struct Win32PlatformIo {
     /// PLAN-1180 T-03: traceable `(path, os_err)` pairs for any uncommitted
     /// staging file whose post-run/cancel cleanup failed.
     pub staging_cleanup_errors: std::cell::RefCell<Vec<(String, u32)>>,
+    /// PLAN-1218: optional explicit path to `ace_tls_stream_provider.dll`.
+    /// When `None` and `AUTO_ACE_TLS_PROVIDER` is unset, `net_tls_connect`
+    /// returns `-99` (`HTTP_ERR_UNSUPPORTED_SCHEME`) with zero network I/O.
+    pub tls_provider_path: Option<std::path::PathBuf>,
+    /// PLAN-1218: open TLS session IDs owned by this backend for Drop cleanup.
+    pub net_tls_sessions: std::cell::RefCell<Vec<Option<i32>>>,
+}
+
+#[derive(Clone, Copy)]
+struct AvTlsProviderFns {
+    connect: unsafe extern "C" fn(*const u8, usize, u16, *const u8, usize, i32) -> i32,
+    write: unsafe extern "C" fn(i32, *const u8, usize, i32) -> i32,
+    read: unsafe extern "C" fn(i32, *mut u8, usize, i32) -> i32,
+    cancel: extern "C" fn(i32) -> i32,
+    close: extern "C" fn(i32) -> i32,
+}
+
+#[cfg(windows)]
+fn win32_load_tls_provider(path: &std::path::Path) -> Option<AvTlsProviderFns> {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    static CACHE: OnceLock<Mutex<HashMap<std::path::PathBuf, AvTlsProviderFns>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(guard) = cache.lock() {
+        if let Some(&fns) = guard.get(path) {
+            return Some(fns);
+        }
+    }
+    if !path.is_file() {
+        return None;
+    }
+    let mut w16: Vec<u16> = path.to_string_lossy().encode_utf16().collect();
+    w16.push(0);
+    unsafe {
+        let h = win32::LoadLibraryW(w16.as_ptr());
+        if h == 0 {
+            return None;
+        }
+        let p_conn = win32::GetProcAddress(h, b"ace_tls_connect\0".as_ptr());
+        let p_write = win32::GetProcAddress(h, b"ace_tls_write\0".as_ptr());
+        let p_read = win32::GetProcAddress(h, b"ace_tls_read\0".as_ptr());
+        let p_cancel = win32::GetProcAddress(h, b"ace_tls_cancel\0".as_ptr());
+        let p_close = win32::GetProcAddress(h, b"ace_tls_close\0".as_ptr());
+        if p_conn.is_null()
+            || p_write.is_null()
+            || p_read.is_null()
+            || p_cancel.is_null()
+            || p_close.is_null()
+        {
+            return None;
+        }
+        let fns = AvTlsProviderFns {
+            connect: core::mem::transmute(p_conn),
+            write: core::mem::transmute(p_write),
+            read: core::mem::transmute(p_read),
+            cancel: core::mem::transmute(p_cancel),
+            close: core::mem::transmute(p_close),
+        };
+        if let Ok(mut guard) = cache.lock() {
+            guard.insert(path.to_path_buf(), fns);
+        }
+        Some(fns)
+    }
 }
 
 impl Win32PlatformIo {
@@ -2654,6 +2741,42 @@ impl Win32PlatformIo {
     /// Call before handing the backend to the executor.
     pub fn set_run_argv_w16(&mut self, line: Vec<u16>) {
         self.run_argv_w16 = Some(line);
+    }
+
+    /// PLAN-1218: configure the explicit TLS stream provider DLL for this run.
+    pub fn set_tls_provider(&mut self, path: std::path::PathBuf) {
+        self.tls_provider_path = Some(path);
+    }
+
+    #[cfg(windows)]
+    fn resolve_tls_provider(&self) -> Result<AvTlsProviderFns, i32> {
+        let path = self
+            .tls_provider_path
+            .clone()
+            .or_else(|| {
+                std::env::var_os("AUTO_ACE_TLS_PROVIDER")
+                    .filter(|s| !s.is_empty())
+                    .map(std::path::PathBuf::from)
+            })
+            .ok_or(-99)?;
+        win32_load_tls_provider(&path).ok_or(-8)
+    }
+}
+
+impl Drop for Win32PlatformIo {
+    fn drop(&mut self) {
+        #[cfg(windows)]
+        {
+            let Ok(fns) = self.resolve_tls_provider() else {
+                return;
+            };
+            let mut sessions = self.net_tls_sessions.borrow_mut();
+            for slot in sessions.iter_mut() {
+                if let Some(sid) = slot.take() {
+                    let _ = (fns.close)(sid);
+                }
+            }
+        }
     }
 }
 
@@ -2802,6 +2925,98 @@ impl PlatformIoBackend for Win32PlatformIo {
         }
         slots[idx] = None;
         Ok(())
+    }
+
+    #[cfg(windows)]
+    fn net_tls_connect(
+        &mut self,
+        host: &[u8],
+        port: i32,
+        trust: &[u8],
+        deadline_ms: i64,
+    ) -> i32 {
+        self.dispatches.net_connect += 1;
+        let fns = match self.resolve_tls_provider() {
+            Ok(f) => f,
+            Err(code) => return code,
+        };
+        let Ok(port_u16) = u16::try_from(port) else {
+            return -1;
+        };
+        let now = win32_qpc_mono_ms().unwrap_or(0);
+        let rem = deadline_ms - now;
+        if rem <= 0 {
+            return -11;
+        }
+        let sid = unsafe {
+            (fns.connect)(
+                host.as_ptr(),
+                host.len(),
+                port_u16,
+                trust.as_ptr(),
+                trust.len(),
+                rem.min(i32::MAX as i64) as i32,
+            )
+        };
+        if sid > 0 {
+            self.net_tls_sessions.borrow_mut().push(Some(sid));
+        }
+        sid
+    }
+
+    #[cfg(windows)]
+    fn net_tls_write_deadline(&mut self, sid: i32, data: &[u8], deadline_ms: i64) -> i32 {
+        self.dispatches.net_write += 1;
+        let fns = match self.resolve_tls_provider() {
+            Ok(f) => f,
+            Err(_) => return -8,
+        };
+        let now = win32_qpc_mono_ms().unwrap_or(0);
+        let rem = deadline_ms - now;
+        if rem <= 0 {
+            return -11;
+        }
+        unsafe { (fns.write)(sid, data.as_ptr(), data.len(), rem.min(i32::MAX as i64) as i32) }
+    }
+
+    #[cfg(windows)]
+    fn net_tls_read_deadline(&mut self, sid: i32, buf: &mut [u8], deadline_ms: i64) -> i32 {
+        self.dispatches.net_read += 1;
+        let fns = match self.resolve_tls_provider() {
+            Ok(f) => f,
+            Err(_) => return -8,
+        };
+        let now = win32_qpc_mono_ms().unwrap_or(0);
+        let rem = deadline_ms - now;
+        if rem <= 0 {
+            return -11;
+        }
+        unsafe { (fns.read)(sid, buf.as_mut_ptr(), buf.len(), rem.min(i32::MAX as i64) as i32) }
+    }
+
+    #[cfg(windows)]
+    fn net_tls_cancel(&mut self, sid: i32) -> i32 {
+        let fns = match self.resolve_tls_provider() {
+            Ok(f) => f,
+            Err(_) => return -8,
+        };
+        (fns.cancel)(sid)
+    }
+
+    #[cfg(windows)]
+    fn net_tls_close(&mut self, sid: i32) -> i32 {
+        self.dispatches.net_close += 1;
+        let fns = match self.resolve_tls_provider() {
+            Ok(f) => f,
+            Err(_) => return -8,
+        };
+        let mut sessions = self.net_tls_sessions.borrow_mut();
+        for slot in sessions.iter_mut() {
+            if *slot == Some(sid) {
+                *slot = None;
+            }
+        }
+        (fns.close)(sid)
     }
 
     #[cfg(windows)]
@@ -6867,6 +7082,8 @@ enum LedgerPayload {
     /// PLAN-974: the socket lives in the backend; the ledger tracks the
     /// backend id + release state (the single ownership account).
     NetSocket { socket: u64, released: bool },
+    /// PLAN-1218: backend-owned streaming TLS session id.
+    NetTlsSocket { sid: i32, released: bool },
     /// PLAN-974 inc3: backend-owned listener id.
     NetListener { listener: u64, released: bool },
     /// PLAN-973: an open OS file handle. `last64_hi` keeps the high 32
@@ -6981,6 +7198,9 @@ impl PlatformResourceLedger {
                 matches!(
                     e.payload,
                     LedgerPayload::NetSocket {
+                        released: false,
+                        ..
+                    } | LedgerPayload::NetTlsSocket {
                         released: false,
                         ..
                     }
@@ -7282,11 +7502,36 @@ impl PlatformResourceLedger {
             PlatformOpKind::NetTcpListen => self.op_net_listen(backend, as_i32(&args[0])?),
             PlatformOpKind::NetTcpAccept => self.op_net_accept(backend, as_i32(&args[0])?),
             PlatformOpKind::NetTcpLocalPort => self.op_net_local_port(backend, as_i32(&args[0])?),
-            PlatformOpKind::NetTlsConnect => -99,
-            PlatformOpKind::NetTlsWriteRegionDeadline
-            | PlatformOpKind::NetTlsReadIntoDeadline
-            | PlatformOpKind::NetTlsCancel
-            | PlatformOpKind::NetTlsClose => -10,
+            PlatformOpKind::NetTlsConnect => self.op_net_tls_connect(
+                backend,
+                as_str_bytes(&args[0])?,
+                as_i32(&args[1])?,
+                as_str_bytes(&args[2])?,
+                as_i32(&args[3])?,
+                as_i32(&args[4])?,
+            ),
+            PlatformOpKind::NetTlsWriteRegionDeadline => self.op_net_tls_write_region_deadline(
+                backend,
+                as_i32(&args[0])?,
+                as_i32(&args[1])?,
+                as_i32(&args[2])?,
+                as_i32(&args[3])?,
+                as_i32(&args[4])?,
+                as_i32(&args[5])?,
+                cancel,
+            ),
+            PlatformOpKind::NetTlsReadIntoDeadline => self.op_net_tls_read_into_deadline(
+                backend,
+                as_i32(&args[0])?,
+                as_i32(&args[1])?,
+                as_i32(&args[2])?,
+                as_i32(&args[3])?,
+                as_i32(&args[4])?,
+                as_i32(&args[5])?,
+                cancel,
+            ),
+            PlatformOpKind::NetTlsCancel => self.op_net_tls_cancel(backend, as_i32(&args[0])?),
+            PlatformOpKind::NetTlsClose => self.op_net_tls_close(backend, as_i32(&args[0])?),
             PlatformOpKind::NetTcpListenerClose => {
                 self.op_net_listener_close(backend, as_i32(&args[0])?)
             }
@@ -7663,6 +7908,206 @@ impl PlatformResourceLedger {
         }
     }
 
+    fn op_net_tls_connect(
+        &mut self,
+        backend: &mut dyn PlatformIoBackend,
+        host: &[u8],
+        port: i32,
+        trust: &[u8],
+        deadline_lo: i32,
+        deadline_hi: i32,
+    ) -> i32 {
+        let deadline_ms = combine_deadline_ms(deadline_lo, deadline_hi);
+        if deadline_ms < 0 {
+            return ERR_INVALID_VALUE;
+        }
+        if port <= 0 || port > 65535 || host.is_empty() || host.len() > 256 || host.contains(&0) {
+            return -1;
+        }
+        if self.active_sockets() >= MAX_NET_SOCKETS {
+            return ERR_BUDGET;
+        }
+        let sid = backend.net_tls_connect(host, port, trust, deadline_ms);
+        if sid <= 0 {
+            return sid;
+        }
+        let gen = self.bump_gen();
+        self.entries.push(LedgerEntry {
+            generation: gen,
+            owner: OwnerKind::GuestAv,
+            session_id: self.session_id,
+            payload: LedgerPayload::NetTlsSocket {
+                sid,
+                released: false,
+            },
+        });
+        let idx = self.entries.len() - 1;
+        Self::encode_handle(idx, gen).unwrap_or(ERR_BUDGET)
+    }
+
+    fn net_tls_sid_of(&self, handle: i32) -> Result<i32, i32> {
+        let (idx, _) = self.decode_handle(handle)?;
+        match &self.entries[idx].payload {
+            LedgerPayload::NetTlsSocket {
+                sid,
+                released: false,
+            } => Ok(*sid),
+            LedgerPayload::NetTlsSocket { released: true, .. } => Err(ERR_ALREADY_RELEASED),
+            _ => Err(ERR_WRONG_ORIGIN),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn op_net_tls_write_region_deadline(
+        &mut self,
+        backend: &mut dyn PlatformIoBackend,
+        handle: i32,
+        region_handle: i32,
+        byte_off: i32,
+        byte_len: i32,
+        deadline_lo: i32,
+        deadline_hi: i32,
+        cancel: &CancelFlag,
+    ) -> i32 {
+        if CancelCheck::poll(cancel) {
+            return -14;
+        }
+        let deadline_ms = combine_deadline_ms(deadline_lo, deadline_hi);
+        if deadline_ms < 0 {
+            return ERR_INVALID_VALUE;
+        }
+        if byte_off < 0 || byte_len < 0 {
+            return ERR_INVALID_BOUNDS;
+        }
+        let sid = match self.net_tls_sid_of(handle) {
+            Ok(s) => s,
+            Err(e) => return e,
+        };
+        let Ok((ridx, _)) = self.decode_handle(region_handle) else {
+            return ERR_INVALID_HANDLE;
+        };
+        let (base, logical_len) = match &self.entries[ridx].payload {
+            LedgerPayload::OsMemRegion {
+                base,
+                logical_len,
+                released: false,
+                ..
+            } => (*base, *logical_len),
+            LedgerPayload::OsMemRegion { released: true, .. } => return ERR_ALREADY_RELEASED,
+            _ => return ERR_WRONG_ORIGIN,
+        };
+        let (off, len) = (byte_off as usize, byte_len as usize);
+        let end = match off.checked_add(len) {
+            Some(e) if e <= logical_len => e,
+            _ => return ERR_INVALID_BOUNDS,
+        };
+        if len == 0 {
+            return 0;
+        }
+        if self.transfer.is_some() {
+            if let Some(err) = self.transfer_charge(2, len) {
+                return err;
+            }
+        } else if self.net_bytes_total.saturating_add(len) > MAX_NET_RUN_BYTES {
+            return ERR_BUDGET;
+        }
+        let data = unsafe { std::slice::from_raw_parts(base.add(off), end - off) };
+        let written = backend.net_tls_write_deadline(sid, data, deadline_ms);
+        if written > 0 {
+            self.net_bytes_total += written as usize;
+        }
+        written
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn op_net_tls_read_into_deadline(
+        &mut self,
+        backend: &mut dyn PlatformIoBackend,
+        handle: i32,
+        region_handle: i32,
+        byte_off: i32,
+        byte_len: i32,
+        deadline_lo: i32,
+        deadline_hi: i32,
+        cancel: &CancelFlag,
+    ) -> i32 {
+        if CancelCheck::poll(cancel) {
+            return -14;
+        }
+        let deadline_ms = combine_deadline_ms(deadline_lo, deadline_hi);
+        if deadline_ms < 0 {
+            return ERR_INVALID_VALUE;
+        }
+        if byte_off < 0 || byte_len < 0 {
+            return ERR_INVALID_BOUNDS;
+        }
+        let sid = match self.net_tls_sid_of(handle) {
+            Ok(s) => s,
+            Err(e) => return e,
+        };
+        let Ok((ridx, _)) = self.decode_handle(region_handle) else {
+            return ERR_INVALID_HANDLE;
+        };
+        let (base, logical_len) = match &self.entries[ridx].payload {
+            LedgerPayload::OsMemRegion {
+                base,
+                logical_len,
+                released: false,
+                ..
+            } => (*base, *logical_len),
+            LedgerPayload::OsMemRegion { released: true, .. } => return ERR_ALREADY_RELEASED,
+            _ => return ERR_WRONG_ORIGIN,
+        };
+        let (off, len) = (byte_off as usize, byte_len as usize);
+        let end = match off.checked_add(len) {
+            Some(e) if e <= logical_len => e,
+            _ => return ERR_INVALID_BOUNDS,
+        };
+        if len == 0 {
+            return 0;
+        }
+        if self.transfer.is_some() {
+            if let Some(err) = self.transfer_charge(2, len) {
+                return err;
+            }
+        } else if self.net_bytes_total.saturating_add(len) > MAX_NET_RUN_BYTES {
+            return ERR_BUDGET;
+        }
+        let buf = unsafe { std::slice::from_raw_parts_mut(base.add(off), end - off) };
+        let read = backend.net_tls_read_deadline(sid, buf, deadline_ms);
+        if read > 0 {
+            self.net_bytes_total += read as usize;
+        }
+        read
+    }
+
+    fn op_net_tls_cancel(&mut self, backend: &mut dyn PlatformIoBackend, handle: i32) -> i32 {
+        let sid = match self.net_tls_sid_of(handle) {
+            Ok(s) => s,
+            Err(e) => return e,
+        };
+        backend.net_tls_cancel(sid)
+    }
+
+    fn op_net_tls_close(&mut self, backend: &mut dyn PlatformIoBackend, handle: i32) -> i32 {
+        let Ok((idx, _)) = self.decode_handle(handle) else {
+            return ERR_INVALID_HANDLE;
+        };
+        let sid = match &self.entries[idx].payload {
+            LedgerPayload::NetTlsSocket {
+                sid,
+                released: false,
+            } => *sid,
+            LedgerPayload::NetTlsSocket { released: true, .. } => return ERR_ALREADY_RELEASED,
+            _ => return ERR_WRONG_ORIGIN,
+        };
+        let rc = backend.net_tls_close(sid);
+        if let LedgerPayload::NetTlsSocket { released, .. } = &mut self.entries[idx].payload {
+            *released = true;
+        }
+        rc
+    }
+
     fn op_net_write_some(
         &mut self,
         backend: &mut dyn PlatformIoBackend,
@@ -8019,6 +8464,7 @@ impl PlatformResourceLedger {
             LedgerPayload::StdStream { stream, os_handle } => (*stream, *os_handle),
             LedgerPayload::OsMemRegion { .. }
             | LedgerPayload::NetSocket { .. }
+            | LedgerPayload::NetTlsSocket { .. }
             | LedgerPayload::NetListener { .. } => return ERR_WRONG_ORIGIN,
             _ => return ERR_WRONG_ORIGIN,
         };
@@ -8061,6 +8507,7 @@ impl PlatformResourceLedger {
             LedgerPayload::StdStream { stream, os_handle } => (*stream, *os_handle),
             LedgerPayload::OsMemRegion { .. }
             | LedgerPayload::NetSocket { .. }
+            | LedgerPayload::NetTlsSocket { .. }
             | LedgerPayload::NetListener { .. } => return ERR_WRONG_ORIGIN,
             _ => return ERR_WRONG_ORIGIN,
         };
@@ -8080,6 +8527,7 @@ impl PlatformResourceLedger {
             LedgerPayload::OsMemRegion { released: true, .. } => return ERR_ALREADY_RELEASED,
             LedgerPayload::StdStream { .. }
             | LedgerPayload::NetSocket { .. }
+            | LedgerPayload::NetTlsSocket { .. }
             | LedgerPayload::NetListener { .. } => return ERR_WRONG_ORIGIN,
             _ => return ERR_WRONG_ORIGIN,
         };
@@ -8245,6 +8693,7 @@ impl PlatformResourceLedger {
             LedgerPayload::StdStream { stream, os_handle } => (*stream, *os_handle),
             LedgerPayload::OsMemRegion { .. }
             | LedgerPayload::NetSocket { .. }
+            | LedgerPayload::NetTlsSocket { .. }
             | LedgerPayload::NetListener { .. } => return ERR_WRONG_ORIGIN,
             _ => return ERR_WRONG_ORIGIN,
         };
@@ -8342,6 +8791,7 @@ impl PlatformResourceLedger {
         let (base, mapped_len) = match &self.entries[idx].payload {
             LedgerPayload::StdStream { .. }
             | LedgerPayload::NetSocket { .. }
+            | LedgerPayload::NetTlsSocket { .. }
             | LedgerPayload::NetListener { .. } => return ERR_WRONG_ORIGIN,
 
             LedgerPayload::OsMemRegion { released: true, .. } => return ERR_ALREADY_RELEASED,
@@ -10361,6 +10811,12 @@ impl PlatformResourceLedger {
                 LedgerPayload::NetSocket { socket, released } => {
                     if !*released {
                         let _ = backend.net_close(*socket);
+                        *released = true;
+                    }
+                }
+                LedgerPayload::NetTlsSocket { sid, released } => {
+                    if !*released {
+                        let _ = backend.net_tls_close(*sid);
                         *released = true;
                     }
                 }

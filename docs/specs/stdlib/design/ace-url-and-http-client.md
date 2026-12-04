@@ -67,3 +67,16 @@
 | `auto.url.{parse,encode,decode,encode_query,decode_query,parse_form,join_path}` | `url_parse`、`url_encode*`、`url_decode*`、`url_parse_{query,form}`、`url_query_get*`、`url_join_path` | 新 `UrlQuery` 保留重复键与顺序，拒绝无效 UTF-8/畸形百分号 |
 | `auto.http.{get,request,RequestBuilder.*,Response.status_code/header_get/body_bytes}` | `http_get`、`http_request` / `http_req_*` / `http_send`、`resp.status` / `http_header_get` / `http_body_read_all` | 显式拥有型 `body_handle` 与 `max_bytes` 限额，取代旧全局隐式缓冲 |
 | `std.http` / `std.httpfile`（1147/1180） | 保持原模块与语义不变 | 共用 `std.httpwire`；原 974/1147/1180 回归全量保留 |
+
+---
+
+## 4. 通用流式 HTTPS 与三端迁移（PLAN-1218）
+
+- **AV 与 AC PE 通用 TLS 传输**:
+  - `Win32PlatformIo`（`ace-av-core`）支持显式 `set_tls_provider` 或 `AUTO_ACE_TLS_PROVIDER` 加载 `ace_tls_stream_provider.dll`；未配置时 `net_tls_connect` 保持返回 `-99`（`HTTP_ERR_UNSUPPORTED_SCHEME`），零网络发包。
+  - `ace-collections-runtime`（`pio_net.rs`）以 `#![no_std]` `LoadLibraryW` / `GetProcAddress` / `GetEnvironmentVariableW` 对接同一 TLS provider，并以 `KIND_TLS_SOCKET` 纳入 `mn_pio_net_drain` 会话收口。
+  - `ace-native` PE 审计将 `LoadLibraryW` / `GetProcAddress` 仅纳入 `ALLOWED_ORDINARY_NET_KERNEL32_IMPORTS`（由 `audit_ordinary_net_pe_imports` 门禁使用）；非网络 PE 的 `audit_ordinary_pe_imports` 保持禁止。
+- **HTTPS 重定向与脚本迁移**:
+  - `std.httpclient` 允许 `http <-> https` 重定向，跨源/跨协议跳转自动剥离 `Authorization` / `Proxy-Authorization` / `Cookie`。
+  - [examples/a2rs/03_image_scraper.at](../../../examples/a2rs/03_image_scraper.at) 已整支迁移至 ACE 标准库，并通过 AV、AC PE、A2R 三端本地环回 HTTPS 图库端到端验收。
+  - `ace-a2x-rust`（`print.rs`）修复跨模块 record 的 `a2x_rt_clone_*` 包装函数生成。

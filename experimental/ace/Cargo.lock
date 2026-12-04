@@ -290,6 +290,7 @@ dependencies = [
  "base64 0.22.1",
  "blake3",
  "rusqlite",
+ "rustls",
  "serde",
  "serde_json",
  "sha2",

@@ -476,3 +476,5 @@ mod plan1206_os064_av_exec;
 mod plan1215_av_quickwins;
 #[path = "cases/plan1221_dyn_place_assign.rs"]
 mod plan1221_dyn_place_assign;
+#[path = "cases/https_scraper_1218.rs"]
+mod https_scraper_1218;
