@@ -11,8 +11,9 @@
 - **异步块 `~{...}` 与 `~T` future 函数**：**惰性**——`__sched_future_*` 创建不占线程的 lazy future（负句柄槽），`await`/`go` 首用物化（spawn + port 发布）；正数=ask 活 port，`await` 按符号分派（`a2x_sched_await_any`）。AV 惰性序合同：`let f = work(42); print("queued"); f.go` 必先观察到 `queued`。thunk 陷阱=进程级 sched fail 发布（可捕获跨线程陷阱传播归 catch 链债）。
 - **生成器**：前端 `agg_lower.rs` 状态机 + `for-in` drain 已通语言通道。显式 `next()/close()` 协议的 A2R 所有权合同：
   - 非 Copy owned 的整局部 Assign=移动（杀源）；owned 槽（VariantCtor payload 等）消费杀源；
-  - **状态字段写回**：`&mut __ace_iter` 字段 Option 解包物化（`__gen_v*`）被变方法（`push/remove/...`）变更后，语句末 `state.field = Some(temp)` 写回（AV 句柄就地别名 vs A2R 逐读克隆的桥）；此后 freed/moved 过滤。
-- **具名债**：生成器跨挂起捕获 **List 视图参数**需真共享句柄别名（交错双生成器 oracle 排除 copy-in/out；`A2xList` 为 904 冻结拥有式 Vec）；模块全局 finally 变体需包绑定缝（`ac.source.modules.packages/v1` 路由）。
+  - **状态字段写回**：`&mut __ace_iter` 字段 Option 解包物化（`__gen_v*`）被变方法（`push/remove/...`）变更后，语句末 `state.field = Some(temp)` 写回；
+  - **跨挂起 List 视图别名（PLAN-1222）**：language 通道采用引用计数 `A2xListBox<E>`（`a2x_coll_list_alias` + `Drop`）与标签化受保护循环展开（`LabeledLoop`/`LabeledBreak`），交错双生成器及嵌套 `close` 异常均可观察原列表修改；非 language 904 通道冻结字节不变。
+- **静态分支包绑定与边界（PLAN-1222，SD-03）**：`ac_a2r_lang.rs` 对多臂 `#in sys` 重复 `use <pkg>.<mod>` 候选以 `BTreeSet` 去重推导包名（闭 `1091.assembly-namespace-package`）；标量模块全局域外边界（`list-global`）保持不变。
 
 ## 同源 `use.rs` 外库（AC-02 / V-02）
 

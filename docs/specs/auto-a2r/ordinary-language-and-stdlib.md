@@ -56,15 +56,11 @@
 
 - 选中面：`crates/auto-lang/test/cases/language.suite.ad`（suite `78c26d5e…`，37 文件 /
   625 Case / 2009 check）中 `adapter=probe`、`action=run`、`recipe=ac-a2r/hir-language-run-v1`
-  的 **533 行**（194 基线 + 339 本计划新增；其中 337 条 AV-only Case + 2 条 1168 邻例行），
+  的 **544 行**（PLAN-1168 533 基线 + PLAN-1222 新增 11 行：`14_generators/yield-close.case.ad` 6 行、`16_comptime/evaluation-macros.case.ad` 1 行、`17_async/tasks-actors.case.ad` 4 行），
   全部 `state=RUN`。
-- 实测：`cargo t case-a2r-language-parity`（Windows x64 MSVC，真实 rustc+link.exe，
-  `prepared/5b227c996967d7d3`）**533 PASS / 520 SKIP / 956 NOT_RUN，exit 0**。
-- 冻结并集门禁：`cargo t case-a2r-language-parity case-av-language-parity ace-a2x
-  auto-test-case` → a2r PASS / ace-a2x PASS / auto-test-case PASS；AV 组 620 PASS，余
-  **1 具名 AV 红（D-1145-06）** 与 **4 条 Python 车道 infra（A2PY 业主）**，均记具名排除。
-- 口径：429 条 AV-only = **337 已采纳 + 91 待办族 + 1 AV 侧红（D-1145-06）**；规范分母 428。
-  待办族与依据见 KNOWN-DEBT-AND-RISKS 的 D-1168-01..05。D-1145-01/02/03 已闭合
+- 实测：`cargo t case-a2r-language-parity`（PLAN-1222，Windows x64 MSVC，真实 rustc+link.exe）
+  **544 PASS / 296 SKIP / 0 FAIL / 0 ERROR（1200 NOT_RUN），exit 0**；`ace-a2x` **443/443 PASS，exit 0**；`case-av-language-parity` **623 PASS / 296 SKIP / 0 FAIL / 2 ERROR**（仅既有 `py.*` torch infra 超时，零新 AV 回归）。
+- 12 条 `D-1168-01..05` 历史差额收口：**11 条已晋升通过** + **1 条并发合同边界**（`av.parity.1090.typed-handle-return`：A2R 使用 OS 线程 `std::thread::spawn`，跨任务打印序 `one\ntwo` 不在 A2R 并发合同内，不以偶发序启用）。D-1145-01/02/03 已闭合
   （`1082.nested-index-place` `value:28`、`1088.filter-order-calls` `value:42`、
   `1092.singleton-task-reuses-mailbox` `value:42`）。
 - 行隔离：每行独占 `case_dir`（源、`main.rs`、可执行文件）；`detail` 前缀 `stage=<frontend|
@@ -94,15 +90,13 @@
   非标量模块全局（`only compute-surface scalar globals …`；标量域为 i8..u64/f32/f64/bool，
   Str/variant/object/closure/List 全局与记录 `module.global.take` 在域外）、C provider
   （`a2x.foreign-kind`，rust-only FFI 域）。
+- 生成器跨挂起捕获 List 视图参数（PLAN-1222，SD-01）：language 通道把 `A2xList<E>` 升级为引用计数堆盒 `A2xListBox<E>`（`AtomicUsize` + `free_fn` + `Drop` + `a2x_coll_list_alias`），在调用点、生成器状态机 `A2xvOption*` 克隆与变体构造中保留调用方可见的原地别名修改；显式 `.clone()`（`OwnedClone`）仍经 `a2x_coll_list_clone` 深拷贝，且 `collections_runtime_source` 在 `!language`（PLAN-904 非 language 通道）下保持冻结字节不变。嵌套 `unwind: None` 循环体使用 `RStmt::LabeledLoop`/`LabeledBreak` 与 `WrapInterceptData.label` 继承外层受保护循环标签，确保生成器 `close` 跨嵌套调用的错误准确落入外层 `catch`。
 - 调度：std 线程 + 有界通道（协作序不保证）；`await` 的消耗/关闭/未知 future 为具名进程级
-  sched fail（`already-consumed`/`closed without replying`），`go` 消耗 deferred；跨线程陷阱
-  传播未进 catch 链=具名债 D-1168-02。
-- 生成器跨挂起捕获 List 视图参数=具名债 D-1168-01（`A2xList` 为 904 冻结拥有式 Vec）。
+  sched fail（`already-consumed`/`closed without replying`），`go` 消耗 deferred。PLAN-1222 闭合 `D-1168-02..04` 适用项：跨线程 `LangError` 经 `SchedValue::LangErr` + `a2x_sched_await_lang`/`a2x_sched_await_any_lang` 恢复进入 `try/catch`；复合 `Variant`/`Record` 消息载荷经 `SchedValue::Any(SendAny)` 跨线程传递；未回复 `ask` 在 `a2x_sched_recv()`/`a2x_sched_stopping()` 立即丢弃 `TASK_REPLY` 触发 `"closed without replying"`。`av.parity.1090.typed-handle-return` 的跨任务打印序 `one\ntwo` 属 OS 线程并发合同之外。
+- 包工程与静态分支（PLAN-1222，SD-03）：`ac_a2r_lang.rs` 对 `#in sys` 双臂重复 `use <pkg>.<mod>` 候选做 `BTreeSet` 去重后再推导包名（闭 `D-1168-05` `1091.assembly-namespace-package`）；标量模块全局域外边界保持不变（`list-global` 不纳入）。
 - dyn 深相等（列表逐元素/跨对象）只做标量/ptr；dyn→typed List 恢复、record/variant 进 dyn=具名拒。
 - 多变体臂 is-链（守卫臂回落再投影）：同一 scrutinee 被多次投影时先深克隆再 take（PLAN-1145 F6），
   已支持。
 - 文本语义：owned 文本读=拷贝；`legacy.14_borrow.017` 的 AV `mir.mut-conflict`（视图被 move
   失效）在 A2R 不适用（D-1145-04 类语义差异）。
-- 包工程：多文件/包走 a2x-store 冷路径；`#in sys` 两臂编译期包解析、变体消息载荷（D-1168-03）、
-  `unreplied` 死锁检测（D-1168-04）、`1091.assembly-namespace-package`（D-1168-05）为具名缺口。
-- store 会话面（a2x-store Family 路由）归 1116 工程交付。
+- 包工程：多文件/包走 a2x-store 冷路径（`ac_a2r_lang.rs` 已支持 `#in sys` 去重包推导）；store 会话面（a2x-store Family 路由）归 1116 工程交付。
