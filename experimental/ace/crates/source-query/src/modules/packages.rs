@@ -128,6 +128,8 @@ pub fn assemble_auto_package_stdlib_inputs(
             "std.collections",
             "std.algo",
             "std.crypto",
+            "std.cancel",
+            "std.sync",
         ]
         .iter()
         .any(|m| mentions(m));

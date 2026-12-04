@@ -494,3 +494,5 @@ mod storage_io_1220;
 mod collections_algo_1228;
 #[path = "cases/crypto_1229.rs"]
 mod crypto_1229;
+#[path = "cases/sync_cancel_1230.rs"]
+mod sync_cancel_1230;
