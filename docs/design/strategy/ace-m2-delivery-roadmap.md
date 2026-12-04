@@ -1168,7 +1168,7 @@ B仍按原EVENT-SPLIT/三波/UI→OS→候选/安装/退役；不等完整982/98
 | 5 | [1063 Linux 标准库延后验证](../../plans/archive/1063-ace-stdlib-linux-deferred-validation.md) | `archived`（已落主）。已建立 Windows 交叉编译 + Linux VM（`192.168.29.131`）实跑验证闭环。 |
 | Wave 1-A | [1218 流式 HTTPS 与真实脚本迁移](../../plans/archive/1218-m2-streaming-https-and-image-scraper.md) | `archived`（7/7 已落主）。通用 TLS 流接缝、流式 HTTPS 客户端与 `03_image_scraper.at` 整支迁移。 |
 | Wave 1-B | [1219 FFI 帧边界、AV/C 与 Linux Provider 对齐](../../plans/archive/1219-m2-ffi-frames-avc-and-linux-providers.md) | `archived`（7/7 已落主）。`FFI Frame` 契约、`stdlib/ace/avc/` 骨架与 Linux 宿主双端 Provider 实跑。 |
-| Wave 1-C | [1220 Storage 落地与可组合字节流 I/O](../../plans/1220-m2-storage-and-composable-io.md) | `drafting`（0/7）。`Storage<T>`（`Fixed`/`Heap`/`Arena`/`Pool`）落地与 `Reader`/`Writer`/`Buf`/`Tee`/`Limit` 积木链。 |
+| Wave 1-C | [1220 Storage 落地与可组合字节流 I/O](../../plans/archive/1220-m2-storage-and-composable-io.md) | `archived（7/7 已落主）`。`Storage<T>`（`Fixed`/`Heap`/`Arena`/`Pool`）落地与 `Reader`/`Writer`/`Buf`/`Tee`/`Limit` 积木链。 |
 
 ### 已交付纯 Auto 积木与 Wave 2–4 待建方向（2026-12-04）
 

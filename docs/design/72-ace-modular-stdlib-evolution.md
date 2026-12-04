@@ -111,7 +111,7 @@ flowchart TB
 |---|---|---|---|---|
 | **Wave 1** | **[PLAN-1218 流式 HTTPS 与真实脚本迁移](../plans/archive/1218-m2-streaming-https-and-image-scraper.md)** | 通用 TLS 流接缝、流式 HTTPS 客户端、`03_image_scraper.at` 端到端迁移与多端验收 | 关闭 G1（补齐通用 HTTPS 缺口） | `archived`（7/7 已落主） |
 | **Wave 1** | **[PLAN-1219 FFI 帧边界、AV/C 与 Linux Provider 对齐](../plans/archive/1219-m2-ffi-frames-avc-and-linux-providers.md)** | `FFI Frame` 契约、`stdlib/ace/avc/` 骨架、Linux 宿主 `avrs`/`avc` Provider 与 `192.168.29.131` 实跑 | 关闭 G2（补齐 AV/C 与 Linux 双端） | `archived`（7/7 已落主） |
-| **Wave 1** | **[PLAN-1220 Storage 落地与可组合字节流 I/O](../plans/1220-m2-storage-and-composable-io.md)** | `Storage<T>`（`Fixed`/`Heap`/`Arena`/`Pool`）落地、`Reader`/`Writer`/`BufReader`/`BufWriter`/`Tee`/`Limit` 组合链 | 关闭 G3（积木化内存与 I/O 底座） | `drafting`（已建档） |
+| **Wave 1** | **[PLAN-1220 Storage 落地与可组合字节流 I/O](../plans/archive/1220-m2-storage-and-composable-io.md)** | `Storage<T>`（`Fixed`/`Heap`/`Arena`/`Pool`）落地、`Reader`/`Writer`/`BufReader`/`BufWriter`/`Tee`/`Limit` 组合链 | 关闭 G3（积木化内存与 I/O 底座） | `archived（7/7 已落主）` |
 | **Wave 2** | 泛型容器（`Vec`/`Map`/`Set`/`Ring`）与 `Storage<T>` 绑定 | 参数化 `Storage<T>` 容器族、迭代器协议、稳定排序与二分查找 | 关闭 G4（容器与算法积木） | 待建档（依赖 1220） |
 | **Wave 2** | 密码学安全随机、HMAC、KDF 与 AEAD | `sys.rand`（CSPRNG）、`std.crypto`（HMAC-SHA256、HKDF、ChaCha20-Poly1305） | 关闭 G6（安全基石） | 待建档 |
 | **Wave 2** | 结构化并发、同步原语与 `CancelScope` | `Mutex`/`RwLock`/`Condvar`/有界 `Channel`、`CancelScope` 与 `Deadline` 传播 | 关闭 G4（并发积木） | 待建档（依赖 1220） |
