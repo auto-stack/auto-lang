@@ -31,6 +31,10 @@ use app.binding.nested_fn_capture
 use app.binding.place_elem_field_error
 use app.binding.module_script_error
 use app.binding.competing_entries_error
+use app.binding.operator_method_parse_error
+use app.binding.operator_ambiguous
+use app.binding.first_param_word
+use app.binding.op_symbol
 use app.binding.source_unresolved
 use app.binding.builtin_std_origin
 use app.binding.take_step
@@ -80,6 +84,16 @@ use app.typecheck.list_new_empty_error
 use app.typecheck.legacy_to_uint_error
 use app.typecheck.inference_error
 use app.typecheck.propagate_incompatible
+use app.typecheck.mut_conflict_verify
+use app.typecheck.mut_conflict_mir
+use app.typecheck.borrow_escape_mir
+use app.typecheck.view_escape_error
+use app.typecheck.object_key_error
+use app.typecheck.object_duplicate_error
+use app.typecheck.operator_unbound
+use app.typecheck.numeric_record_mismatch
+use app.typecheck.operator_method_call
+use app.typecheck.operator_note
 use app.typecheck.undefined_type
 use app.typecheck.ambiguous_candidates
 use app.typecheck.instances_unsupported_source
@@ -135,6 +149,7 @@ use app.semantic_tree.first_child
 use app.semantic_tree.kind
 use app.semantic_tree.module_name_at
 use app.semantic_tree.next_sibling
+use app.semantic_tree.parent
 use app.semantic_tree.parse_semantic_source
 use app.semantic_tree.row_count
 use app.semantic_tree.source_id
@@ -232,6 +247,13 @@ fn diagnostic_stage(code int) Str {
     if (code == inference_error()) { return " resolve unannotated parameter type inference failed" }
     if (code == bind_immutable()) { return " verify a let binding cannot be assigned" }
     if (code == propagate_incompatible()) { return " resolve a question propagation outside a function has nothing to propagate into" }
+    if (code == mut_conflict_verify()) { return " verify cannot pass two mutable borrows of the same binding" }
+    if (code == mut_conflict_mir()) { return " verify cannot move a binding while a view borrowed from it is still live" }
+    if (code == borrow_escape_mir()) { return " verify cannot return a view rooted at this frame" }
+    if (code == view_escape_error()) { return " resolve a whole owned or mutable-list record element is a view, not a value" }
+    if (code == operator_method_parse_error()) { return " parse an operator method is a readonly instance method declared in an `ext` block" }
+    if (code == object_key_error()) { return " resolve object key must be int, bool, or str" }
+    if (code == object_duplicate_error()) { return " resolve duplicate object key" }
     if (code == instance_inference_conflict()) { return " resolve arguments disagree on the inferred type parameter" }
     if (code == ambiguous_candidates()) { return " resolve several claimed specs provide this member" }
     if (code == instances_unsupported_source()) { return " resolve explicit instance arguments on a member that declares no parameters" }
@@ -368,6 +390,17 @@ fn diagnostic_name(code int) Str {
     if (code == instance_arity_mismatch()) { return "type-arity-mismatch" }
     if (code == inference_error()) { return "source.inference" }
     if (code == propagate_incompatible()) { return "source.propagate-incompatible" }
+    if (code == mut_conflict_verify()) { return "verify.mut-conflict" }
+    if (code == mut_conflict_mir()) { return "mir.mut-conflict" }
+    if (code == borrow_escape_mir()) { return "mir.borrow-escape" }
+    if (code == view_escape_error()) { return "source.view-escape" }
+    if (code == operator_method_parse_error()) { return "source.operator-method" }
+    if (code == object_key_error()) { return "source.object-key" }
+    if (code == object_duplicate_error()) { return "source.object-duplicate" }
+    if (code == operator_ambiguous()) { return "source.operator-ambiguous" }
+    if (code == operator_unbound()) { return "source.operator-unbound" }
+    if (code == numeric_record_mismatch()) { return "source.type-mismatch" }
+    if (code == operator_method_call()) { return "source.operator-method" }
     if (code == instance_inference_conflict()) { return "type-mismatch" }
     return "internal.semantic"
 }
@@ -549,8 +582,23 @@ fn observe(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<Li
         // report: the same code is also raised by the verify stage elsewhere.
         var stated = ""
         if ((status == argument_missing() || status == argument_duplicate() || status == argument_unknown()) && argument_note.len() > 0) { stated = " resolve " + argument_note.remove(0) }
-        // PLAN-1142 T-06: the attribute rejections state their stage too.
-        else { stated = diagnostic_stage(status) }
+        // PLAN-1142 T-06: the duplicate operator slot names its type and operand.
+        else {
+            if (status == operator_ambiguous() && errors.len() > 0) {
+                let at = errors.get( 0)
+                let fn_row = parent(ast, at)
+                // name -> fn-tail -> method form -> member -> ext-item
+                let ext_row = parent(ast, parent(ast, parent(ast, parent(ast, at))))
+                let ty = child_with_role(pg, ast, links, ext_row, "ty")
+                var word = first_param_word(pg, ast, links, src, declarations, fn_row)
+                if (word == "float") { word = "f32" }
+                if (word == "int") { word = "i32" }
+                var owner_name = "?"
+                if (ty >= 0) { owner_name = spelling(src, ast, ty) }
+                stated = " resolve operator `" + op_symbol(src, ast, at) + "` of `" + owner_name + "` for a right operand of type `" + word + "` is declared more than once"
+            }
+            else { stated = diagnostic_stage(status) }
+        }
         return "ERROR " + diagnostic_name(status) + " " + location(ast, errors.get( 0), bases) + stated + "\n"
     }
     let promoted = promote_module_script(pg, ast, links, src, declarations, errors)
@@ -572,6 +620,10 @@ fn observe(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<Li
             if (typed == undefined_type() && errors.len() > 0) {
                 let head = annotation_head_word(pg, ast, links, errors.get( 0))
                 if (head >= 0) { stage = " resolve no parameterized type named `" + spelling(src, ast, head) + "`" }
+            }
+            // PLAN-1142 T-06: the operator diagnostics name their operands.
+            if ((typed == operator_unbound() || typed == numeric_record_mismatch() || typed == operator_method_call()) && errors.len() > 0) {
+                stage = " resolve " + operator_note(pg, ast, links, src, declarations, uses, facts, types, errors.get( 0), typed, fuel, deadline)
             }
             return "ERROR " + diagnostic_name(typed) + " " + location(ast, errors.get( 0), bases) + stage + "\n"
         }
@@ -812,27 +864,7 @@ fn expand_instances(pg List<int>, src List<List<int>>, ast List<List<int>>, base
         return "ERROR " + diagnostic_name(status) + "\n"
     }
     if (lines.len() == 0) {
-        var i = 0
-        for (i < paged_len(src)) {
-            paged_push(new_src, paged_get(src, i))
-            i = i + 1
-        }
-        i = 0
-        for (i < paged_len(ast)) {
-            paged_push(new_ast, paged_get(ast, i))
-            i = i + 1
-        }
-        i = 0
-        for (i < paged_len(bases)) {
-            paged_push(new_bases, paged_get(bases, i))
-            i = i + 1
-        }
-        i = 0
-        for (i < paged_len(roots)) {
-            paged_push(new_roots, paged_get(roots, i))
-            i = i + 1
-        }
-        return ""
+        return "none"
     }
     let worksheet = get("AAC1048_WORKSHEET")
     if (worksheet.len() > 0) {
@@ -1122,6 +1154,9 @@ fn project_tail(pg List<int>, src List<List<int>>, ast List<List<int>>, bases Li
         var new_bases = paged_new()
         var new_roots = paged_new()
         let expanded = expand_instances(pg, src, ast, bases, roots, names, package.clone(), directory.len() > 0, new_src, new_ast, new_bases, new_roots, steps, firsts, nullable)
+        if (expanded == "none") {
+            return observe(pg, src, ast, bases, roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable)
+        }
         if (expanded.len() > 0) { return expanded }
         if (mode == "mir" && instances_on.len() == 0 && round < 3 && contains_instance_template(pg, new_ast)) {
             return project_tail(pg, new_src, new_ast, new_bases, new_roots, names, package.clone(), directory.clone(), mode.clone(), steps, ct_deadline, firsts, nullable, round + 1)

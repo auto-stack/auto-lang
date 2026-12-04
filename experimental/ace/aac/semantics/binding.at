@@ -66,6 +66,75 @@ pub fn nested_fn_capture() int { return -94 }
 pub fn place_elem_field_error() int { return -104 }
 pub fn module_script_error() int { return -106 }
 pub fn competing_entries_error() int { return -107 }
+// PLAN-1142 T-05/T-06: operator method declared inside a type body (must be in ext).
+pub fn operator_method_parse_error() int { return -120 }
+// PLAN-1142 T-06: one operator slot of a type declared twice for the same right operand.
+pub fn operator_ambiguous() int { return -126 }
+
+// The head word of a function's first parameter annotation, through one
+// type alias (`Scalar` -> `float`).
+pub fn first_param_word(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, fn_row int) Str {
+    let params = call_parameter_slots(pg, ast, links, fn_row)
+    if (paged_len(params) == 0) { return "" }
+    let ann = child_with_role(pg, ast, links, paged_get(params, 0), "ty")
+    if (ann < 0) { return "" }
+    let word = first_child(links, ann)
+    if (word < 0) { return "" }
+    let text = spelling(src, ast, word)
+    var r = 0
+    for (r < row_count(ast)) {
+        if (decl_category(declarations, r) == type_decl() && decl_name(declarations, r) >= 0 && spelling(src, ast, decl_name(declarations, r)) == text) {
+            // `type Word = Other`: the alias sits under the tail (types.at's
+            // alias_target, inlined to keep the module graph acyclic).
+            let tail = child_with_role(pg, ast, links, r, "tail")
+            var target = -1
+            if (tail >= 0) { target = child_with_role(pg, ast, links, tail, "alias") }
+            if (target >= 0) {
+                var inner = first_child(links, target)
+                if (inner < 0) { inner = target }
+                if (kind(pg, ast, inner) != "ident") {
+                    let word_child = first_child(links, inner)
+                    if (word_child >= 0) { inner = word_child }
+                }
+                if (inner >= 0) { return spelling(src, ast, inner) }
+            }
+        }
+        r = r + 1
+    }
+    return text
+}
+
+pub fn op_symbol(src List<List<int>>, ast List<List<int>>, name_row int) Str {
+    let raw = spelling(src, ast, name_row)
+    let tick = "`"
+    if (raw.len() >= 3 && raw.slice(0, 1).clone() == tick) { return raw.slice(1, raw.len() - 1).clone() }
+    return raw
+}
+// PLAN-1142 T-05: implicit `self` receiver reference inside non-static methods.
+pub fn self_ref() int { return -220 }
+
+pub fn method_has_mut_receiver(pg List<int>, ast List<List<int>>, links List<List<int>>, method_row int) bool {
+    let form = parent(ast, method_row)
+    return form >= 0 && child_with_role(pg, ast, links, form, "mut_receiver") >= 0
+}
+
+pub fn param_is_mut(pg List<int>, ast List<List<int>>, links List<List<int>>, param_row int) bool {
+    var c = first_child(links, param_row)
+    for (c >= 0) {
+        if (role(pg, ast, c) == "mode" && kind(pg, ast, c) == "mut") { return true }
+        c = next_sibling(links, c)
+    }
+    return false
+}
+
+fn enclosing_method_row(ast List<List<int>>, declarations List<List<int>>, row int) int {
+    var at = parent(ast, row)
+    for (at >= 0) {
+        if (decl_category(declarations, at) == method_decl()) { return at }
+        at = parent(ast, at)
+    }
+    return -1
+}
 
 // The semantic driver supplies this origin after appending the released
 // standard helper. File-backed project modules use origin zero.
@@ -177,7 +246,7 @@ fn build_declarations(pg List<int>, ast List<List<int>>, links List<List<int>>, 
         if (outer >= 0) {
             let outer_tag = kind(pg, ast, outer)
             var scope = paged_get(scopes, outer)
-            let type_scope = outer_tag == "type-item" || outer_tag == "enum-item" || outer_tag == "enum-arm"
+            let type_scope = outer_tag == "type-item" || outer_tag == "enum-item" || outer_tag == "enum-arm" || outer_tag == "ext-item"
             let match_scope = outer_tag == "match-arm" || outer_tag == "agg-match-arm"
             // PLAN-1142 T-06: a lambda body scopes its parameters.
             if (outer_tag == "program" || outer_tag == "block" || outer_tag == "lambda-body" || type_scope || match_scope) { scope = outer }
@@ -225,16 +294,37 @@ fn build_declarations(pg List<int>, ast List<List<int>>, links List<List<int>>, 
                 let scope = decl_scope(pg, ast, links, scopes, row, node_kind)
                 var index = -1
                 if (scope >= 0) {
-                    if (node_kind == function_decl() && kind(pg, ast, scope) == "type-item") { node_kind = method_decl() }
+                    if (node_kind == function_decl() && (kind(pg, ast, scope) == "type-item" || kind(pg, ast, scope) == "ext-item")) { node_kind = method_decl() }
                     index = paged_get(heads, scope)
                 }
-                var prev = index
-                for (prev >= 0) {
-                    if (!take_step(fuel, deadline)) { return fail(errors, name, bind_budget()) }
-                    let equal = same_name(src, ast, name, decl_name(declarations, prev), fuel)
-                    if (equal < 0) { return fail(errors, name, equal) }
-                    if (equal == 1) { return fail(errors, name, bind_duplicate()) }
-                    prev = prev_decl(declarations, prev)
+                if (node_kind == method_decl() && kind(pg, ast, name) == "op-name" && scope >= 0 && kind(pg, ast, scope) == "type-item") {
+                    return fail(errors, name, operator_method_parse_error())
+                }
+                let overloaded_op = node_kind == method_decl() && kind(pg, ast, name) == "op-name" && scope >= 0 && kind(pg, ast, scope) == "ext-item"
+                if (overloaded_op) {
+                    // Two slots of one operator are distinct only by their
+                    // right operand's type.
+                    let word = first_param_word(pg, ast, links, src, declarations, row)
+                    var prev = index
+                    for (prev >= 0) {
+                        if (!take_step(fuel, deadline)) { return fail(errors, name, bind_budget()) }
+                        if (kind(pg, ast, decl_name(declarations, prev)) == "op-name") {
+                            let equal = same_name(src, ast, name, decl_name(declarations, prev), fuel)
+                            if (equal < 0) { return fail(errors, name, equal) }
+                            if (equal == 1 && first_param_word(pg, ast, links, src, declarations, prev) == word) { return fail(errors, name, operator_ambiguous()) }
+                        }
+                        prev = prev_decl(declarations, prev)
+                    }
+                }
+                if (!overloaded_op) {
+                    var prev = index
+                    for (prev >= 0) {
+                        if (!take_step(fuel, deadline)) { return fail(errors, name, bind_budget()) }
+                        let equal = same_name(src, ast, name, decl_name(declarations, prev), fuel)
+                        if (equal < 0) { return fail(errors, name, equal) }
+                        if (equal == 1) { return fail(errors, name, bind_duplicate()) }
+                        prev = prev_decl(declarations, prev)
+                    }
                 }
                 let base = row * decl_stride()
                 paged_set(declarations, base, node_kind)
@@ -789,11 +879,20 @@ fn bind_occurrences(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
                 target = u64_parser
             }
             let type_word = node_role == "word" && (node_kind == "ann-ty" || node_kind == "ret-ty" || node_kind == "type-arg" || node_kind == "optional-inner" || node_kind == "err-inner")
-            let type_name = type_word || (node_kind == "arm-qual" && node_role == "qual") || (node_kind == "ctor-expr" && node_role == "ty")
+            let type_name = type_word || (node_kind == "arm-qual" && node_role == "qual") || (node_kind == "ctor-expr" && node_role == "ty") || (node_kind == "ext-item" && node_role == "ty")
             let scrutinee = node_kind == "is-stmt" && node_role == "scrutinee"
             let for_iterable = node_kind == "for-in-stmt" && node_role == "iter"
             if (node_kind == "atom-expr" || node_kind == "condition-atom" || write || type_name || scrutinee || for_iterable) {
                 target = lookup_unqualified(pg, src, ast, scopes, heads, declarations, imports, row, fuel, deadline)
+                if (target == bind_unresolved() && !type_name && spelling(src, ast, row) == "self") {
+                    let enclosing_m = enclosing_method_row(ast, declarations, row)
+                    if (enclosing_m >= 0 && kind(pg, ast, parent(ast, enclosing_m)) != "static-method") {
+                        target = self_ref()
+                        if (write && !method_has_mut_receiver(pg, ast, links, enclosing_m)) {
+                            return fail(errors, row, bind_immutable())
+                        }
+                    }
+                }
                 if (target == bind_unresolved() && !write && !type_name) {
                     if (paged_len(external) > 0) {
                         target = foreign_reference(src, ast, external, row, fuel, deadline)
@@ -817,14 +916,15 @@ fn bind_occurrences(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
                 if (type_name && target == bind_unresolved()) {
                     target = -1
                 } else {
-                    if (external_signature(target) < 0 && platform_signature(target) < 0 && builtin_choice_kind(target) == 0 && type_prefix_kind(target) == 0 && console_print_kind(target) == 0) {
+                    if (target != self_ref() && external_signature(target) < 0 && platform_signature(target) < 0 && builtin_choice_kind(target) == 0 && type_prefix_kind(target) == 0 && console_print_kind(target) == 0) {
                         if (target < 0) { return fail(errors, row, target) }
                         let cat = decl_category(declarations, target)
                         // PLAN-1142 T-05: writing an element through a `let`
-                        // binding is interior mutation of the list, not a write
-                        // to the binding (the oracle runs it).
+                        // binding is interior mutation of the list, and writing
+                        // through a `mut` parameter mutates the borrowed value.
                         let element_write = node_kind == "index-assign-stmt"
-                        if (write && !element_write && cat != local_var_decl() && cat != global_var_decl()) {
+                        let mut_param = cat == parameter_decl() && param_is_mut(pg, ast, links, target)
+                        if (write && !element_write && !mut_param && cat != local_var_decl() && cat != global_var_decl()) {
                             return fail(errors, row, bind_immutable())
                         }
                     }

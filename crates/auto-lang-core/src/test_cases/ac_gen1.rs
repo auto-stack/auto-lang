@@ -1452,6 +1452,7 @@ fn stated_diagnostic(code: &str, head: &str) -> Option<(Stage, String)> {
     if !code.starts_with("source.")
         && !code.starts_with("cte.")
         && !code.starts_with("verify.")
+        && !code.starts_with("mir.")
         && code != "type-mismatch"
         && code != "type-arity-mismatch"
         && code != "ambiguous-candidates"
