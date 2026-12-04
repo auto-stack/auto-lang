@@ -270,6 +270,8 @@ const ASM_JSONSTREAM_PUBLIC: &str = include_str!("../../../../../../../stdlib/ac
 const ASM_CSVSTREAM_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/csvstream.at");
 /// PLAN-1205 T-01: pure-Auto bounded Thompson NFA regex engine over std.unicode.
 const ASM_REGEX_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/regex.at");
+/// PLAN-1219 T-02: pure-Auto L0 FFI Frame descriptors, bounded C-string path check, and error normalization.
+const ASM_FFI_FRAME_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/ffi_frame.at");
 
 /// 装配标准库集的平铺文件闭包（discover/assemble 消费；按名排序由调用方
 /// 的 assemble 逻辑负责）。纯 Auto 模块无来源候选（provider 选择面允许
@@ -292,6 +294,7 @@ pub fn stdlib_assembled_files() -> Vec<(String, String)> {
         ("jsonstream.at".to_string(), ASM_JSONSTREAM_PUBLIC.to_string()),
         ("csvstream.at".to_string(), ASM_CSVSTREAM_PUBLIC.to_string()),
         ("regex.at".to_string(), ASM_REGEX_PUBLIC.to_string()),
+        ("ffi_frame.at".to_string(), ASM_FFI_FRAME_PUBLIC.to_string()),
     ]
 }
 
@@ -405,6 +408,7 @@ pub fn is_frozen_std_assembled_module(
         || matches!(id, "jsonstream" if source == ASM_JSONSTREAM_PUBLIC)
         || matches!(id, "csvstream" if source == ASM_CSVSTREAM_PUBLIC)
         || matches!(id, "regex" if source == ASM_REGEX_PUBLIC)
+        || matches!(id, "ffi_frame" if source == ASM_FFI_FRAME_PUBLIC)
 }
 
 #[cfg(test)]

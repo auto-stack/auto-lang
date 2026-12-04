@@ -1,0 +1,168 @@
+// PLAN-1219 T-03: AV/C `fs` C provider fragment (Windows + POSIX).
+// --- HEADER ---
+// auto-ffi-c fn avc_file_write_byte form=pure ret=i32
+int avc_file_write_byte(const uint8_t* data, uint64_t len, int32_t byte);
+int __avc_file_write_byte_impl(const uint8_t* data, uint64_t len, int32_t byte);
+
+// auto-ffi-c fn avc_file_append_byte form=pure ret=i32
+int avc_file_append_byte(const uint8_t* data, uint64_t len, int32_t byte);
+int __avc_file_append_byte_impl(const uint8_t* data, uint64_t len, int32_t byte);
+
+// auto-ffi-c fn avc_file_read_len form=pure ret=i32
+int avc_file_read_len(const uint8_t* data, uint64_t len);
+int __avc_file_read_len_impl(const uint8_t* data, uint64_t len);
+
+// auto-ffi-c fn avc_file_read_byte form=pure ret=i32
+int avc_file_read_byte(const uint8_t* data, uint64_t len, int32_t idx);
+int __avc_file_read_byte_impl(const uint8_t* data, uint64_t len, int32_t idx);
+
+// auto-ffi-c fn avc_file_exists form=pure ret=bool
+bool avc_file_exists(const uint8_t* data, uint64_t len);
+bool __avc_file_exists_impl(const uint8_t* data, uint64_t len);
+
+// auto-ffi-c fn avc_file_remove form=pure ret=i32
+int avc_file_remove(const uint8_t* data, uint64_t len);
+int __avc_file_remove_impl(const uint8_t* data, uint64_t len);
+
+// --- IMPL ---
+int __avc_file_write_byte_impl(const uint8_t* data, uint64_t len, int32_t byte) {
+    char path[4096];
+    int rc = avc_copy_cstr(data, len, path, sizeof(path));
+    if (rc != 0) return rc;
+    uint8_t b = (uint8_t)(byte < 0 ? 0 : (byte > 255 ? 255 : byte));
+#ifdef _WIN32
+    FILE* f = fopen(path, "wb");
+    if (!f) return -8;
+    size_t n = fwrite(&b, 1, 1, f);
+    int crc = fclose(f);
+    return (n == 1 && crc == 0) ? 0 : -8;
+#else
+    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) return -8;
+    ssize_t n = write(fd, &b, 1);
+    int crc = close(fd);
+    return (n == 1 && crc == 0) ? 0 : -8;
+#endif
+}
+
+int __avc_file_append_byte_impl(const uint8_t* data, uint64_t len, int32_t byte) {
+    char path[4096];
+    int rc = avc_copy_cstr(data, len, path, sizeof(path));
+    if (rc != 0) return rc;
+    uint8_t b = (uint8_t)(byte < 0 ? 0 : (byte > 255 ? 255 : byte));
+#ifdef _WIN32
+    FILE* f = fopen(path, "ab");
+    if (!f) return -8;
+    size_t n = fwrite(&b, 1, 1, f);
+    int crc = fclose(f);
+    return (n == 1 && crc == 0) ? 0 : -8;
+#else
+    int fd = open(path, O_WRONLY | O_CREAT | O_APPEND, 0644);
+    if (fd < 0) return -8;
+    ssize_t n = write(fd, &b, 1);
+    int crc = close(fd);
+    return (n == 1 && crc == 0) ? 0 : -8;
+#endif
+}
+
+int __avc_file_read_len_impl(const uint8_t* data, uint64_t len) {
+    char path[4096];
+    int rc = avc_copy_cstr(data, len, path, sizeof(path));
+    if (rc != 0) return rc;
+#ifdef _WIN32
+    FILE* f = fopen(path, "rb");
+    if (!f) return -8;
+    if (fseek(f, 0, SEEK_END) != 0) {
+        fclose(f);
+        return -8;
+    }
+    long sz = ftell(f);
+    fclose(f);
+    if (sz < 0 || sz > 2147483647L) return -8;
+    return (int)sz;
+#else
+    struct stat st;
+    if (stat(path, &st) != 0) return -8;
+    if (!S_ISREG(st.st_mode) || st.st_size < 0 || st.st_size > 2147483647L) return -8;
+    return (int)st.st_size;
+#endif
+}
+
+int __avc_file_read_byte_impl(const uint8_t* data, uint64_t len, int32_t idx) {
+    char path[4096];
+    int rc = avc_copy_cstr(data, len, path, sizeof(path));
+    if (rc != 0) return rc;
+    if (idx < 0) return -8;
+#ifdef _WIN32
+    FILE* f = fopen(path, "rb");
+    if (!f) return -8;
+    if (fseek(f, 0, SEEK_END) != 0) {
+        fclose(f);
+        return -8;
+    }
+    long sz = ftell(f);
+    if (sz < 0) {
+        fclose(f);
+        return -8;
+    }
+    if ((long)idx >= sz) {
+        fclose(f);
+        return -1;
+    }
+    if (fseek(f, (long)idx, SEEK_SET) != 0) {
+        fclose(f);
+        return -8;
+    }
+    unsigned char ch = 0;
+    size_t n = fread(&ch, 1, 1, f);
+    fclose(f);
+    return (n == 1) ? (int)ch : -1;
+#else
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) return -8;
+    struct stat st;
+    if (fstat(fd, &st) != 0) {
+        close(fd);
+        return -8;
+    }
+    if ((long long)idx >= (long long)st.st_size) {
+        close(fd);
+        return -1;
+    }
+    if (lseek(fd, (off_t)idx, SEEK_SET) < 0) {
+        close(fd);
+        return -8;
+    }
+    unsigned char ch = 0;
+    ssize_t n = read(fd, &ch, 1);
+    close(fd);
+    if (n == 1) return (int)ch;
+    if (n == 0) return -1;
+    return -8;
+#endif
+}
+
+bool __avc_file_exists_impl(const uint8_t* data, uint64_t len) {
+    char path[4096];
+    if (avc_copy_cstr(data, len, path, sizeof(path)) != 0) return 0;
+#ifdef _WIN32
+    DWORD attrs = GetFileAttributesA(path);
+    if (attrs == INVALID_FILE_ATTRIBUTES) return 0;
+    return (attrs & FILE_ATTRIBUTE_DIRECTORY) == 0 ? 1 : 0;
+#else
+    struct stat st;
+    if (stat(path, &st) != 0) return 0;
+    return S_ISREG(st.st_mode) ? 1 : 0;
+#endif
+}
+
+int __avc_file_remove_impl(const uint8_t* data, uint64_t len) {
+    char path[4096];
+    int rc = avc_copy_cstr(data, len, path, sizeof(path));
+    if (rc != 0) return rc;
+#ifdef _WIN32
+    return DeleteFileA(path) != 0 ? 0 : -8;
+#else
+    return unlink(path) == 0 ? 0 : -8;
+#endif
+}

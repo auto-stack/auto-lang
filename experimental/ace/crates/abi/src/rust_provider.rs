@@ -1561,6 +1561,15 @@ pub fn compose_delivered_avrs(modules: &[&str]) -> Result<String, String> {
     compose_avrs_provider(&scratch, "app::main", &mut ctx).map(|(composed, _)| composed)
 }
 
+/// PLAN-1219 T-04: compose the delivered `stdlib/ace/avrs/` Rust modules under
+/// a target-parameterized `auto-ffi provider` header (for Linux cross-target
+/// verification without altering Windows [`AVRS_PROVIDER_HEADER`]).
+pub fn compose_delivered_avrs_for_target(modules: &[&str], target: &str) -> Result<String, String> {
+    let composed = compose_delivered_avrs(modules)?;
+    let expected = AVRS_PROVIDER_HEADER.replace("x86_64-pc-windows-msvc", target);
+    Ok(composed.replacen(AVRS_PROVIDER_HEADER, &expected, 1))
+}
+
 /// PLAN-1123: a PREPARED provider closure — one composed provider source
 /// with its built cargo unit. The explicit prepare step
 /// ([`prepare_provider_closure`]) writes it; a daily lane only verifies and
@@ -2146,4 +2155,263 @@ fn load_provider(
         )?;
     }
     Ok(loaded)
+}
+
+// ---------------------------------------------------------------------------
+// PLAN-1219 T-03: AV/C stdlib (`stdlib/ace/avc/*.c.at`) composer & session
+// ---------------------------------------------------------------------------
+
+/// The composed `avc/1` C provider header for Windows (`x86_64-pc-windows-msvc`).
+pub const AVC_PROVIDER_HEADER: &str =
+    "// auto-ffi-c provider avc/1 target=x86_64-pc-windows-msvc";
+
+/// Repository's delivered AV/C stdlib directory (`stdlib/ace/avc`).
+pub fn delivered_avc_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../../stdlib/ace/avc")
+}
+
+/// Sorted list of delivered AV/C stdlib module base names (having `<mod>.c.at`).
+pub fn delivered_avc_modules() -> Result<Vec<String>, String> {
+    let mut modules = Vec::new();
+    let rd = std::fs::read_dir(delivered_avc_dir())
+        .map_err(|e| format!("avc.dir: {e}"))?;
+    for entry in rd {
+        let entry = entry.map_err(|e| format!("avc.dir: {e}"))?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if let Some(base) = name.strip_suffix(".c.at") {
+            modules.push(base.to_string());
+        }
+    }
+    modules.sort();
+    Ok(modules)
+}
+
+/// Composed C provider sources split into freestanding header, forwarding TU,
+/// and portable OS implementation TU.
+pub struct ComposedAvcProvider {
+    pub header: String,
+    pub forwarder: String,
+    pub impl_source: String,
+}
+
+/// Compose `stdlib/ace/avc/<mod>.c.at` modules into `avc.h`, `avc.c`, and
+/// `avc_impl.c` for `target` (rejecting duplicate exported symbols).
+pub fn compose_avc_provider(
+    modules: &[&str],
+    target: &str,
+) -> Result<ComposedAvcProvider, String> {
+    let mut header = format!(
+        "// auto-ffi-c provider avc/1 target={target}\n\
+         typedef unsigned char uint8_t;\n\
+         typedef unsigned long long uint64_t;\n\
+         typedef int int32_t;\n\
+         typedef unsigned char bool;\n\n"
+    );
+    let mut forwarder = String::from("#include \"avc.h\"\n\n");
+    let mut impl_source = String::from(
+        "#ifndef _WIN32\n\
+         #define _POSIX_C_SOURCE 200809L\n\
+         #endif\n\
+         #include <stddef.h>\n\
+         #include <stdint.h>\n\
+         #include <stdio.h>\n\
+         #include <stdlib.h>\n\
+         #include <string.h>\n\
+         #ifdef _WIN32\n\
+         #define WIN32_LEAN_AND_MEAN\n\
+         #include <windows.h>\n\
+         #else\n\
+         #include <errno.h>\n\
+         #include <fcntl.h>\n\
+         #include <sys/stat.h>\n\
+         #include <time.h>\n\
+         #include <unistd.h>\n\
+         #endif\n\n\
+         typedef unsigned char bool;\n\n\
+         static int avc_copy_cstr(const uint8_t* data, uint64_t len, char* out, size_t cap) {\n\
+             if (!data && len > 0) return -1;\n\
+             if (len == 0) return -2;\n\
+             if (len >= cap) return -9;\n\
+             for (uint64_t i = 0; i < len; ++i) {\n\
+                 if (data[i] == 0) return -7;\n\
+                 out[i] = (char)data[i];\n\
+             }\n\
+             out[len] = '\\0';\n\
+             return 0;\n\
+         }\n\n\
+         static int avc_copy_env_name(const uint8_t* data, uint64_t len, char* out, size_t cap) {\n\
+             int rc = avc_copy_cstr(data, len, out, cap);\n\
+             if (rc != 0) return rc;\n\
+             for (uint64_t i = 0; i < len; ++i) {\n\
+                 if (out[i] == '=') return -7;\n\
+             }\n\
+             return 0;\n\
+         }\n\n",
+    );
+
+    let mut exported = std::collections::BTreeSet::new();
+    for module in modules {
+        let path = delivered_avc_dir().join(format!("{module}.c.at"));
+        let raw = std::fs::read_to_string(&path)
+            .map_err(|e| format!("avc.read `{module}`: {e}"))?;
+        let (_, after_hdr) = raw
+            .split_once("// --- HEADER ---")
+            .ok_or_else(|| format!("avc.format `{module}` missing `// --- HEADER ---`"))?;
+        let (hdr_part, impl_part) = after_hdr
+            .split_once("// --- IMPL ---")
+            .ok_or_else(|| format!("avc.format `{module}` missing `// --- IMPL ---`"))?;
+
+        for line in hdr_part.lines() {
+            let t = line.trim();
+            if let Some(rest) = t.strip_prefix("// auto-ffi-c fn ") {
+                let fn_name = rest.split_whitespace().next().unwrap_or("").to_string();
+                if !fn_name.is_empty() && !exported.insert(fn_name.clone()) {
+                    return Err(format!(
+                        "avc.duplicate-fn: module `{module}` re-exports `{fn_name}`"
+                    ));
+                }
+            }
+            if !t.is_empty() && !t.starts_with("//") && !t.contains("__avc_") {
+                if let Some(sig) = t.strip_suffix(';') {
+                    if let Some(open) = sig.find('(') {
+                        let head = sig[..open].trim();
+                        if let Some((ret_ty, fn_name)) = head.rsplit_once(' ') {
+                            let params_str = sig[open + 1..sig.rfind(')').unwrap_or(sig.len())].trim();
+                            let call_args: Vec<&str> = if params_str.is_empty() || params_str == "void" {
+                                Vec::new()
+                            } else {
+                                params_str
+                                    .split(',')
+                                    .filter_map(|p| p.split_whitespace().last())
+                                    .collect()
+                            };
+                            forwarder.push_str(&format!(
+                                "{ret_ty} {fn_name}({params_str}) {{\n    return __{fn_name}_impl({});\n}}\n",
+                                call_args.join(", ")
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        header.push_str(hdr_part.trim());
+        header.push_str("\n\n");
+        impl_source.push_str(impl_part.trim());
+        impl_source.push_str("\n\n");
+    }
+
+    Ok(ComposedAvcProvider {
+        header,
+        forwarder,
+        impl_source,
+    })
+}
+
+/// Live AV/C stdlib session: compiled C provider DLL + admitted manifest +
+/// populated `ForeignStubTable`.
+pub struct AvcSession {
+    pub provider: CProvider,
+    pub dll: PathBuf,
+    _library: RawLibrary,
+    pub admitted: ace_foreign_contract::manual::AdmittedForeign,
+    pub table: ace_av_core::foreign_exec::ForeignStubTable,
+}
+
+/// Compose, compile (`cl /EP` + `cl /LD`), load, and bind the delivered
+/// `stdlib/ace/avc/` modules into a live AV `ForeignStubTable`.
+pub fn open_delivered_avc_session(
+    root: &Path,
+    modules: &[&str],
+    generation: u64,
+) -> Result<AvcSession, String> {
+    use ace_av_core::foreign_exec::{ForeignCallable, ForeignStub, ForeignStubTable};
+    use ace_foreign_contract::resource::{ResKind, ResOut, ResourceForm};
+
+    let composed = compose_avc_provider(modules, auto_bindgen::c_import::C_TARGET)?;
+    let proj = root.join("avc-proj");
+    std::fs::create_dir_all(&proj).map_err(|e| format!("avc.stage: {e}"))?;
+    std::fs::write(proj.join("avc.h"), &composed.header).map_err(|e| format!("avc.stage: {e}"))?;
+    std::fs::write(proj.join("avc.c"), &composed.forwarder).map_err(|e| format!("avc.stage: {e}"))?;
+    let impl_path = proj.join("avc_impl.c");
+    std::fs::write(&impl_path, &composed.impl_source).map_err(|e| format!("avc.stage: {e}"))?;
+
+    let provider = open_c_provider(&proj, "avc")?;
+    let dll = build_c_dll_with(&provider, root, &[impl_path], &sdk_include_dirs())?;
+    let library = RawLibrary::load(&dll)?;
+    let authority = c_authority(&provider, generation);
+    let admitted = provider
+        .manifest
+        .clone()
+        .admit(&authority)
+        .map_err(|e| format!("avc.admit: {e:?}"))?;
+    let mut table = ForeignStubTable::new(generation);
+
+    for decl in admitted.source_declarations_ref() {
+        let symbol = decl.function.symbol.as_str();
+        let ptr = library
+            .symbol(symbol)
+            .ok_or_else(|| format!("avc.export-missing: `{symbol}`"))?;
+        let Some(res) = decl.resource() else {
+            return Err(format!("avc.resource-missing: `{symbol}`"));
+        };
+        let callable = match (res.params.as_slice(), &res.form) {
+            ([ResKind::ViewText], ResourceForm::Pure { ret: ResOut::I32 }) => unsafe {
+                ForeignCallable::PureI32(std::mem::transmute::<
+                    *const core::ffi::c_void,
+                    unsafe extern "C" fn(*const u8, u64) -> i32,
+                >(ptr))
+            },
+            ([ResKind::ViewText], ResourceForm::Pure { ret: ResOut::Bool }) => unsafe {
+                ForeignCallable::PureBool(std::mem::transmute::<
+                    *const core::ffi::c_void,
+                    unsafe extern "C" fn(*const u8, u64) -> u8,
+                >(ptr))
+            },
+            ([ResKind::ViewText, ResKind::I32], ResourceForm::Pure { ret: ResOut::I32 }) => unsafe {
+                ForeignCallable::ViewI32ToI32(std::mem::transmute::<
+                    *const core::ffi::c_void,
+                    unsafe extern "C" fn(*const u8, u64, i32) -> i32,
+                >(ptr))
+            },
+            ([ResKind::ViewText, ResKind::I32, ResKind::I32], ResourceForm::Pure { ret: ResOut::I32 }) => unsafe {
+                ForeignCallable::ViewI32I32ToI32(std::mem::transmute::<
+                    *const core::ffi::c_void,
+                    unsafe extern "C" fn(*const u8, u64, i32, i32) -> i32,
+                >(ptr))
+            },
+            ([ResKind::ViewText], ResourceForm::Fallible { .. }) => unsafe {
+                ForeignCallable::FallibleOutI32(std::mem::transmute::<
+                    *const core::ffi::c_void,
+                    unsafe extern "C" fn(*const u8, u64, *mut i32) -> i32,
+                >(ptr))
+            },
+            ([ResKind::ViewText, ResKind::OutBytes], ResourceForm::Pure { ret: ResOut::I32 }) => unsafe {
+                ForeignCallable::ViewOutBytesToI32(std::mem::transmute::<
+                    *const core::ffi::c_void,
+                    unsafe extern "C" fn(*const u8, u64, *mut u8, u64) -> i32,
+                >(ptr))
+            },
+            other => {
+                return Err(format!("avc.unsupported-shape `{symbol}`: {other:?}"));
+            }
+        };
+        table
+            .insert(ForeignStub {
+                provider: decl.provider.clone(),
+                symbol: decl.function.symbol.clone(),
+                content_version: decl.content_version.clone(),
+                generation,
+                callable,
+                frame: false,
+            })
+            .map_err(|e| format!("avc.stub: {e:?}"))?;
+    }
+
+    Ok(AvcSession {
+        provider,
+        dll,
+        _library: library,
+        admitted,
+        table,
+    })
 }

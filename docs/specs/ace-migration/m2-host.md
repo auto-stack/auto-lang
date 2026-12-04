@@ -337,3 +337,8 @@ MIR/ABC 指令。`av.rs` 的 `PlatformCall` 分支没有改，新符号落在既
 - 类型化读取只建 `I32`、`Str`、`Bool`、`F32` 四种；`double` 可以保存（按 `F64`），取回经 `state_load_float` 窄成 `F32`。其他整数类型裸着或装在类型化容器里时在调用处被拒；装在 `Dyn` 元素的容器里时见「可携带的值域」。
 - 列表字面量的元素要新值或 `.move`（`[s, s]` 得 `source.move-required`）；文本切片按 Unicode 标量计。
 - 嵌套的列表字面量让前端线程栈溢出并中止进程（上一节已登记的前端递归性质）：公开桥缺省的 16 MiB 前端栈上 194 层起，2 MiB 上 22 层起、8 MiB 上 96 层起，32 MiB 上 255 层仍能保存。
+
+## PLAN-1219：L0 `FFI Frame`、`stdlib/ace/avc/` 与 Linux 双端对齐（2026-12-04）
+
+- **L0 `FFI Frame` 原语**：`stdlib/ace/asm/ffi_frame.at`（已接入 `std.ffi_frame`）提供纯 Auto `CView`、`CMutView`、`CResult`、`OpaqueHandle`、有界 C 路径校验 `ffi_check_cstr_path`（内嵌 NUL `-7`、超长 `-9`、零截断）与 `ffi_normalize_posix_errno` / `ffi_normalize_win32_error`，Windows AV 与 AC PE 零额外系统导入验证通过。
+- **AV/C 骨架与双端验证**：`stdlib/ace/avc/` 落地 `fs`、`process`、`time` 三模块（`.at` 契约面 + `.c.at` Windows/POSIX 双端实现）；`ace-abi::rust_provider::{compose_avc_provider, open_delivered_avc_session}` 在 Windows 走 `cl /EP` + `cl /LD` 装载进 AV `ForeignStubTable`，Linux 端经 `scripts/verify_linux_1219.py` 交叉编译 `x86_64-unknown-linux-musl` 并在 `visus@192.168.29.131` 实跑通过。详细覆盖矩阵见 [av-c-provider-coverage](../stdlib/design/av-c-provider-coverage.md) 与 [av-rust-provider-coverage](../stdlib/design/av-rust-provider-coverage.md)。

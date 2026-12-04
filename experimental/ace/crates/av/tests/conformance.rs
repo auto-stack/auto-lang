@@ -480,3 +480,5 @@ mod plan1221_dyn_place_assign;
 mod https_scraper_1218;
 #[path = "cases/plan1216_wave3_av.rs"]
 mod plan1216_wave3_av;
+#[path = "cases/ffi_frame_1219.rs"]
+mod ffi_frame_1219;

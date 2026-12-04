@@ -121,6 +121,7 @@ pub fn assemble_auto_package_stdlib_inputs(
             "std.digest",
             "std.unicode",
             "std.regex",
+            "std.ffi_frame",
         ]
         .iter()
         .any(|m| mentions(m));
