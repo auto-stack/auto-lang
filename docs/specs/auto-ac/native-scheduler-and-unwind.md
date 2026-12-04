@@ -96,9 +96,9 @@ two`）；恢复路径（`restore_collections`、closures 增量会话）未设�
 | singleton actor（`#[single]`） | `lower.sched-singleton`：运行时无单例邮箱 |
 | RecordView 形参跨调度交接 | `native.sched-value`：不在值面 tag 内 |
 | 在 future 句柄上 `go`（`av.parity.1090.late-reply`） | 同 future 族：`__sched_*` 经 closures 单元路径具名拒绝 |
-| 未回复的 ask | 运行时无「处理器退出且未 reply」检测；原生面阻塞到截止 |
-| closures 车道 owned 元素 place | 读出的 owned 元素无作用域末释放故事（live-node 审计拒绝） |
-| `Dyn(List)` 动态下标读写（`ObjectGet`/`ObjectSet`） | 需要新的 lowering 与运行时帮助函数 |
-| `D-1163-02` 五行（生成器/变体状态 code 24、boxed nil code 30） | 原生表示缺陷，AV 以 42 完成；错误展开够不到，已按实测码记档 |
-| 生成器嵌套 close / 提前 break / 调用致错的 close（`MN-COLL-TRAP code=24`） | 同上：变体载荷已 move 或判别式不符，属生成器状态表示 |
+| 未回复的 ask | **已闭合（PLAN-1223，2026-12-04）**：`sched-runtime` 在 `mn_sched_recv` 入口与 `mn_sched_stopping` 排空后调用 `close_unreplied_port` 将挂起 `reply_port`（`state == 0`）翻转为 `3`（`E_REPLY_CLOSED`）并唤醒；语言路由报告 `closed without replying`（`av.parity.1090.unreplied` 通过） |
+| closures 车道 owned 元素 place | **已闭合（PLAN-1223，2026-12-04）**：`closures_lower.rs` 对齐 `av.aggregates/1` `MirType::Place(p)` 准入并移植 `ListFieldView`（`mn_coll_list_peek` + `mn_coll_field_get` + `mn_coll_drop`/`mn_coll_str_to_owned`/`mn_coll_move`），`filter-text-owned` / `owned-list-items` 等通过，live 审计为 0 |
+| `Dyn(List)` 动态下标读写（`ObjectGet`/`ObjectSet`） | 需要新的 lowering 与运行时帮助函数（动态 trap 语义另归） |
+| `D-1163-02` 生成器/变体状态 `code 24`（7 行） | **已闭合（PLAN-1223，2026-12-04）**：`mn_coll_variant_project` 仅在唯一引用 `(*p).refs == 1` 时置 `moved`，保留独占 `VARIANT` double-move trap 24 同时消除共享 `TAGGED` 节点状态污染（`14_generators/yield-close.case.ad` 7 行通过）；`boxed nil code 30` 仍按实测码记档 |
+| `sched-platform` 真实 PE 端口 | **已验（PLAN-1223，2026-12-04）**：`sched_m2_1067` 实证 `platform.net` 真实 PE（`net_tcp_listen(0)` / `net_tcp_local_port` / `net_tcp_close`）exit 42，并由 `host.unauthorized` 与 `mn.unsupported.native.lang-error-channel` 负控护卫 |
 | `str.to_lower()` | 原生面未实现（大写为全 Unicode） |
