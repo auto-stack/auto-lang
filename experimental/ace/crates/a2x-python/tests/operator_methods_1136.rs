@@ -256,20 +256,17 @@ fn native_python_order_and_once() {
     assert_eq!(last.parse::<f64>().ok(), Some(11.0), "{last}");
 }
 
-/// The float `Tensor` (the one that mirrors the PyTorch inputs): the A2PY
-/// target refuses the record's `float` field by name, before any program
-/// exists. The AV lane runs this case.
+/// The float `Tensor` (the one that mirrors the PyTorch inputs). PLAN-1169:
+/// the record seed's named `float`-field refusal is lifted at the root —
+/// a `float` field rides the language channel as its exact widening — so
+/// the case is an ordinary run row observing the AV oracle's three lines.
 #[test]
-fn the_float_tensor_is_refused_by_the_target_by_name() {
+fn the_float_tensor_runs_with_the_av_oracle() {
     let (source, a2py) = case_of(OPERATORS, "360-tensor-forward");
-    assert!(!a2py.contains("exit: 0"));
-    let error =
-        emit(&scratch("float"), source).expect_err("the A2PY target does not admit a float field");
-    assert_eq!(error.code, "a2x.unsupported-type");
-    assert!(
-        error.detail.contains("does not admit type `F32`"),
-        "{error:?}"
-    );
+    assert!(a2py.contains("exit: 0"), "the float field is no longer refused");
+    let stdout = run_source("float", source);
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert_eq!(lines, ["6", "7", "2.5", "value:0"], "{stdout}");
 }
 
 /// V-04: A2PY and the independent PyTorch reference agree with the AV lane on

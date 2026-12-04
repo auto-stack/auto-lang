@@ -165,6 +165,10 @@ fn main() int { return c_strlen("hello") }
 ```
 
 ### Probe a2py
+#ignore
+skip-issue: "A2X-C-PROVIDER-UNSUPPORTED"
+skip-reason: "C providers are outside the A2X lanes' support domain: the worker's named refusal `a2x.foreign-kind: provider kind `c` is outside the A2R support domain (rust only on this lane)` (the A2R lane carries no row for this case either)"
+skip-owner: "PLAN-1169"
 recipe: "ac-a2py/hir-language-run-v1"
 profile: "language"
 entry: "main"
@@ -284,6 +288,10 @@ fn main() int { return c_strlen("hello") }
 ```
 
 ### Probe a2py
+#ignore
+skip-issue: "A2X-C-PROVIDER-UNSUPPORTED"
+skip-reason: "C providers are outside the A2X lanes' support domain: the worker's named refusal `a2x.foreign-kind: provider kind `c` is outside the A2R support domain (rust only on this lane)` (the A2R lane carries no row for this case either)"
+skip-owner: "PLAN-1169"
 recipe: "ac-a2py/hir-language-run-v1"
 profile: "language"
 entry: "main"

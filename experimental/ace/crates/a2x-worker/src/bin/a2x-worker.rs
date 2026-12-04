@@ -2040,6 +2040,16 @@ fn run_py(v: &serde_json::Value) -> serde_json::Value {
     };
     let (out, _fileset) = emit_py(v);
     write_out_dir(out_dir, &out);
+    // PLAN-1169: a prepared foreign provider's DLL rides the fileset
+    // directory (the generated ctypes bridge loads it by absolute path —
+    // the same artifact the Rust lane links, staged like the Rust lane's
+    // process dependency).
+    if v.get("foreign").is_some() && out.profile == "language" {
+        let (_admitted, lib_dir, dll) = load_prepared_foreign(v);
+        let from = std::path::Path::new(&lib_dir).join(&dll);
+        std::fs::copy(&from, std::path::Path::new(out_dir).join(&dll))
+            .unwrap_or_else(|e| fail(&format!("a2x.foreign-artifact: stage {dll}: {e}")));
+    }
     let trace_dir = (out.profile == "python-script").then(|| {
         tempfile::Builder::new()
             .prefix(".py-observation-")
