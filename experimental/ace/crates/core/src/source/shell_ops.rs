@@ -72,6 +72,16 @@ pub const SHELL_HOST_OPS: &[ShellHostOp] = &[
         result: VT::I32,
         capability: SHELL_HOST_CAPABILITY,
     },
+    // PLAN-087: execute one foreground command and return its structured
+    // CommandResult v1 object (`version`, `outcome`, `exit_code`, `stdout`,
+    // `stderr`, `diagnostic`).
+    ShellHostOp {
+        callee: "shell_exec",
+        symbol: "auto.shell.exec.v1",
+        params: P_STR,
+        result: VT::Dyn,
+        capability: SHELL_HOST_CAPABILITY,
+    },
     ShellHostOp {
         callee: "system_status",
         symbol: "auto.shell.status.v1",
@@ -192,7 +202,7 @@ mod tests {
     /// The catalog carries exactly the twelve shell builtins under fixed
     /// `auto.shell.<verb>.v1` symbols (the executor's table names the same).
     #[test]
-    fn catalog_lists_twelve_fixed_symbols() {
+    fn catalog_lists_thirteen_fixed_symbols() {
         let symbols: Vec<&str> = SHELL_HOST_OPS.iter().map(|op| op.symbol).collect();
         assert_eq!(
             symbols,
@@ -200,6 +210,7 @@ mod tests {
                 "auto.shell.system.v1",
                 "auto.shell.query.v1",
                 "auto.shell.run.v1",
+                "auto.shell.exec.v1",
                 "auto.shell.status.v1",
                 "auto.shell.export.v1",
                 "auto.shell.exit.v1",
@@ -232,6 +243,7 @@ mod tests {
             "system",
             "shell_query",
             "shell_run",
+            "shell_exec",
             "system_status",
             "export",
             "exit",
