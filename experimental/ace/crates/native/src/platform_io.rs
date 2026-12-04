@@ -194,6 +194,7 @@ pub fn shim_symbol_for(kind: PlatformOpKind) -> &'static str {
         PlatformOpKind::NetTlsCancel => "mn_pio_net_tls_cancel",
         PlatformOpKind::NetTlsClose => "mn_pio_net_tls_close",
         PlatformOpKind::NetTcpListenerClose => "mn_pio_net_tcp_listener_close",
+        PlatformOpKind::NetPollReady => "mn_pio_net_poll_ready",
         PlatformOpKind::IoStdinReadSome => "mn_pio_io_stdin_read_some",
         PlatformOpKind::ProcSpawnInDirW16 => "mn_pio_proc_spawn_in_dir_w16",
         PlatformOpKind::ProcSpawnInDirBytes => "mn_pio_proc_spawn_in_dir_bytes",
@@ -353,6 +354,7 @@ pub fn is_sys973_kind(kind: PlatformOpKind) -> bool {
             | TtyIsTty
             | TtySize
             | TtySetRaw
+            | NetPollReady
     )
 }
 
@@ -464,6 +466,7 @@ pub const BUF_1147_KINDS: &[PlatformOpKind] = &[
     PlatformOpKind::TtyIsTty,
     PlatformOpKind::TtySize,
     PlatformOpKind::TtySetRaw,
+    PlatformOpKind::NetPollReady,
 ];
 
 /// PLAN-973: the shim signature for a sys973 kind, derived from the

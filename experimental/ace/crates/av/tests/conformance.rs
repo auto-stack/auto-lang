@@ -520,3 +520,5 @@ mod decompress_archive_1232;
 mod ac_stdlib_1224;
 #[path = "cases/process_signal_tty_1233.rs"]
 mod process_signal_tty_1233;
+#[path = "cases/reactor_taskgroup_1234.rs"]
+mod reactor_taskgroup_1234;

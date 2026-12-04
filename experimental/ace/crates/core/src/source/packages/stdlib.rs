@@ -256,6 +256,10 @@ const SYS_TTY: &str = include_str!("../../../../../../../stdlib/ace/sys/tty.at")
 const SYS_SYSPLAT_SIG: &str = include_str!("../../../../../../../stdlib/ace/sys/sysplat_sig.at");
 /// PLAN-1233: opt-in signal module (assembled only when std.signal is named).
 const SYS_SIGNAL: &str = include_str!("../../../../../../../stdlib/ace/sys/signal.at");
+/// PLAN-1234: opt-in netpoll platform shim & wrapper (CAP_NET_RECV = "platform.net.recv").
+const SYS_SYSPLAT_NETPOLL: &str =
+    include_str!("../../../../../../../stdlib/ace/sys/sysplat_netpoll.at");
+const SYS_NETPOLL: &str = include_str!("../../../../../../../stdlib/ace/sys/netpoll.at");
 
 const ASM_LIST_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/list.at");
 const ASM_MATH_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/math.at");
@@ -309,6 +313,10 @@ const ASM_CONFIG_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/as
 const ASM_ARCHIVE_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/archive.at");
 /// PLAN-1233 T-04: pure-Auto zero-OS ANSI escape sequences & stripping.
 const ASM_ANSI_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/ansi.at");
+/// PLAN-1234 T-03: pure-Auto zero-OS event reactor & timer wheel.
+const ASM_REACTOR_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/reactor.at");
+/// PLAN-1234 T-03: pure-Auto zero-OS structured TaskGroup over CancelScope.
+const ASM_TASKGROUP_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/taskgroup.at");
 
 /// 装配标准库集的平铺文件闭包（discover/assemble 消费；按名排序由调用方
 /// 的 assemble 逻辑负责）。纯 Auto 模块无来源候选（provider 选择面允许
@@ -345,6 +353,8 @@ pub fn stdlib_assembled_files() -> Vec<(String, String)> {
         ("config.at".to_string(), ASM_CONFIG_PUBLIC.to_string()),
         ("archive.at".to_string(), ASM_ARCHIVE_PUBLIC.to_string()),
         ("ansi.at".to_string(), ASM_ANSI_PUBLIC.to_string()),
+        ("reactor.at".to_string(), ASM_REACTOR_PUBLIC.to_string()),
+        ("taskgroup.at".to_string(), ASM_TASKGROUP_PUBLIC.to_string()),
     ]
 }
 
@@ -401,6 +411,15 @@ pub fn stdlib_signal_files() -> Vec<(String, String)> {
     ]
 }
 
+/// Netpoll modules (PLAN-1234) are assembled only for consumers that name
+/// `std.netpoll` so non-network `std.sys` programs never inherit `platform.net.recv`.
+pub fn stdlib_netpoll_files() -> Vec<(String, String)> {
+    vec![
+        ("sysplat_netpoll.at".to_string(), SYS_SYSPLAT_NETPOLL.to_string()),
+        ("netpoll.at".to_string(), SYS_NETPOLL.to_string()),
+    ]
+}
+
 /// 系统库装配集的 `std` 身份保留（与 972 集同一防遮蔽纪律）。
 /// PLAN-982 (Q-982-2 裁定 B): `process` 有两个冻结仓内面——公共全集
 /// (`sys/process.at`) 与 argv 窄面（`sys-argv/process.at`，sys 脚本车道
@@ -429,6 +448,8 @@ pub fn is_frozen_std_sys_module(id: &str, version: &str, source: &str) -> bool {
             || matches!(id, "tty" if source == SYS_TTY)
             || matches!(id, "sysplat_sig" if source == SYS_SYSPLAT_SIG)
             || matches!(id, "signal" if source == SYS_SIGNAL)
+            || matches!(id, "sysplat_netpoll" if source == SYS_SYSPLAT_NETPOLL)
+            || matches!(id, "netpoll" if source == SYS_NETPOLL)
             || matches!(id, "httpwire" if source == SYS_HTTPWIRE)
             || matches!(id, "httpfile" if source == SYS_HTTPFILE)
             || matches!(id, "httpclient" if source == SYS_HTTPCLIENT)
@@ -489,6 +510,8 @@ pub fn is_frozen_std_assembled_module(
         || matches!(id, "config" if source == ASM_CONFIG_PUBLIC)
         || matches!(id, "archive" if source == ASM_ARCHIVE_PUBLIC)
         || matches!(id, "ansi" if source == ASM_ANSI_PUBLIC)
+        || matches!(id, "reactor" if source == ASM_REACTOR_PUBLIC)
+        || matches!(id, "taskgroup" if source == ASM_TASKGROUP_PUBLIC)
 }
 
 #[cfg(test)]

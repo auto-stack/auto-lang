@@ -55,6 +55,7 @@ static mut STREAMS: u32 = 0;
 static mut NET_BYTES: i32 = 0;
 
 #[repr(C)]
+#[derive(Clone, Copy)]
 struct PollFd {
     fd: i32,
     events: i16,
@@ -619,6 +620,87 @@ pub unsafe extern "system" fn mn_pio_net_tcp_listener_close(handle: i32) -> i32 
     }
     clear_last_err();
     0
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_net_poll_ready(
+    region: i32,
+    count: i32,
+    timeout_ms: i32,
+) -> i32 {
+    if !(0..=64).contains(&count) {
+        return INVALID_BOUNDS;
+    }
+    let mslot = match find_mem_slot(region) {
+        Ok(v) => v.0,
+        Err(e) => return e,
+    };
+    let need = (count as u64) * 12;
+    if need > (*mslot).logical_len {
+        return INVALID_BOUNDS;
+    }
+    if count == 0 {
+        return 0;
+    }
+    let base = (*mslot).address as *mut u8;
+    let mut fds = [PollFd { fd: -1, events: 0, revents: 0 }; 64];
+    for i in 0..(count as usize) {
+        let off = i * 12;
+        let h = core::ptr::read_unaligned(base.add(off) as *const i32);
+        let ev = core::ptr::read_unaligned(base.add(off + 4) as *const i32);
+        let sslot = mn_pio_local_find_slot(h, 0);
+        if sslot <= 0 {
+            return if sslot < 0 { sslot as i32 } else { INVALID_HANDLE };
+        }
+        let rec = sslot as *const PioRecord;
+        if (*rec).kind != KIND_SOCKET && (*rec).kind != KIND_LISTENER {
+            return -3;
+        }
+        let mut pev: i16 = 0;
+        if (ev & 1) != 0 {
+            pev |= POLLIN;
+        }
+        if (ev & 2) != 0 {
+            pev |= POLLOUT;
+        }
+        fds[i] = PollFd {
+            fd: (*rec).address as i32,
+            events: pev,
+            revents: 0,
+        };
+    }
+    let pret = sc3(
+        SYS_POLL,
+        fds.as_mut_ptr() as usize,
+        count as usize,
+        timeout_ms as usize,
+    );
+    if is_errno(pret) {
+        return set_last_err((-pret) as u32);
+    }
+    let mut ready = 0i32;
+    for i in 0..(count as usize) {
+        let r = fds[i].revents;
+        let mut out = 0i32;
+        if (r & POLLIN) != 0 {
+            out |= 1;
+        }
+        if (r & POLLOUT) != 0 {
+            out |= 2;
+        }
+        if (r & 0x8) != 0 {
+            out |= 4;
+        }
+        if (r & 0x30) != 0 {
+            out |= 8;
+        }
+        core::ptr::write_unaligned(base.add(i * 12 + 8) as *mut i32, out);
+        if out != 0 {
+            ready += 1;
+        }
+    }
+    clear_last_err();
+    ready
 }
 
 #[no_mangle]

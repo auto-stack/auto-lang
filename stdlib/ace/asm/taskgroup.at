@@ -1,0 +1,202 @@
+// ACE assembled library — pure-Auto zero-OS structured TaskGroup (PLAN-1234).
+// Built on std.cancel.CancelScope tree:
+// Header [0..6]:
+//   [0] = group_scope_id
+//   [1] = cancel_on_error (0/1)
+//   [2] = first_error (0 if none)
+//   [3] = task_count
+//   [4] = pending_or_running_count
+//   [5] = reserved
+// Task slots starting at [6], stride 5:
+//   (state, scope_id, kind, arg, result)
+
+use std.cancel.CANCEL_ERR_CANCELLED
+use std.cancel.DEADLINE_NONE
+use std.cancel.scope_cancel
+use std.cancel.scope_child
+use std.cancel.scope_check
+use std.cancel.scope_is_cancelled
+
+pub fn TASK_PENDING() int { return 0 }
+pub fn TASK_READY() int { return 1 }
+pub fn TASK_RUNNING() int { return 2 }
+pub fn TASK_DONE() int { return 3 }
+pub fn TASK_FAILED() int { return 4 }
+pub fn TASK_CANCELLED() int { return 5 }
+
+fn HDR_LEN() int { return 6 }
+fn TASK_STRIDE() int { return 5 }
+fn MAX_TASKS() int { return 64 }
+
+fn ticks16() List<int> {
+    let t = List<int>.new()
+    t.push(0); t.push(0); t.push(0); t.push(0)
+    t.push(0); t.push(0); t.push(0); t.push(0)
+    t.push(0); t.push(0); t.push(0); t.push(0)
+    t.push(0); t.push(0); t.push(0); t.push(0)
+    return t
+}
+
+fn ticks64() List<int> {
+    let t = List<int>.new()
+    let t16 = ticks16()
+    for _a in t16 {
+        t.push(0); t.push(0); t.push(0); t.push(0)
+    }
+    return t
+}
+
+pub fn tg_new(cancel_tree List<int>, parent_scope int, cancel_on_error bool) List<int> {
+    let g_scope = scope_child(cancel_tree, parent_scope, DEADLINE_NONE(), DEADLINE_NONE())
+    let tg = List<int>.new()
+    tg.push(g_scope)
+    if (cancel_on_error) {
+        tg.push(1)
+    } else {
+        tg.push(0)
+    }
+    tg.push(0)
+    tg.push(0)
+    tg.push(0)
+    tg.push(0)
+    return tg
+}
+
+pub fn tg_scope_id(tg List<int>) int {
+    return tg.get(0)
+}
+
+pub fn tg_spawn(tg List<int>, cancel_tree List<int>, kind int, arg int) int {
+    let cnt = tg.get(3)
+    if (cnt >= MAX_TASKS()) { return -9 }
+    let g_scope = tg.get(0)
+    let t_scope = scope_child(cancel_tree, g_scope, DEADLINE_NONE(), DEADLINE_NONE())
+    if (t_scope < 0) { return t_scope }
+    var state = TASK_READY()
+    if (scope_is_cancelled(cancel_tree, g_scope)) {
+        state = TASK_CANCELLED()
+    }
+    tg.push(state)
+    tg.push(t_scope)
+    tg.push(kind)
+    tg.push(arg)
+    if (state == TASK_CANCELLED()) {
+        tg.push(CANCEL_ERR_CANCELLED())
+    } else {
+        tg.push(0)
+        tg.set(4, tg.get(4) + 1)
+    }
+    tg.set(3, cnt + 1)
+    return cnt
+}
+
+pub fn tg_task_state(tg List<int>, task_id int) int {
+    if (task_id < 0 || task_id >= tg.get(3)) { return -4 }
+    return tg.get(HDR_LEN() + task_id * TASK_STRIDE())
+}
+
+pub fn tg_task_scope(tg List<int>, task_id int) int {
+    if (task_id < 0 || task_id >= tg.get(3)) { return -4 }
+    return tg.get(HDR_LEN() + task_id * TASK_STRIDE() + 1)
+}
+
+pub fn tg_task_result(tg List<int>, task_id int) int {
+    if (task_id < 0 || task_id >= tg.get(3)) { return -4 }
+    return tg.get(HDR_LEN() + task_id * TASK_STRIDE() + 4)
+}
+
+pub fn tg_mark_running(tg List<int>, task_id int) int {
+    if (task_id < 0 || task_id >= tg.get(3)) { return -4 }
+    let base = HDR_LEN() + task_id * TASK_STRIDE()
+    let st = tg.get(base)
+    if (st != TASK_PENDING() && st != TASK_READY()) { return -7 }
+    tg.set(base, TASK_RUNNING())
+    return 0
+}
+
+pub fn tg_complete(tg List<int>, task_id int, result int) int {
+    if (task_id < 0 || task_id >= tg.get(3)) { return -4 }
+    let base = HDR_LEN() + task_id * TASK_STRIDE()
+    let st = tg.get(base)
+    if (st >= TASK_DONE()) { return -7 }
+    tg.set(base, TASK_DONE())
+    tg.set(base + 4, result)
+    tg.set(4, tg.get(4) - 1)
+    return 0
+}
+
+fn mark_open_cancelled(tg List<int>, cancel_tree List<int>) int {
+    let cnt = tg.get(3)
+    var i = 0
+    let t64 = ticks64()
+    for _t in t64 {
+        if (i >= cnt) { break }
+        let base = HDR_LEN() + i * TASK_STRIDE()
+        let st = tg.get(base)
+        if (st < TASK_DONE()) {
+            let t_scope = tg.get(base + 1)
+            if (scope_is_cancelled(cancel_tree, t_scope)) {
+                tg.set(base, TASK_CANCELLED())
+                tg.set(base + 4, CANCEL_ERR_CANCELLED())
+                tg.set(4, tg.get(4) - 1)
+            }
+        }
+        i = i + 1
+    }
+    return 0
+}
+
+pub fn tg_fail(tg List<int>, cancel_tree List<int>, task_id int, err_code int) int {
+    if (task_id < 0 || task_id >= tg.get(3)) { return -4 }
+    let base = HDR_LEN() + task_id * TASK_STRIDE()
+    let st = tg.get(base)
+    if (st >= TASK_DONE()) { return -7 }
+    tg.set(base, TASK_FAILED())
+    tg.set(base + 4, err_code)
+    tg.set(4, tg.get(4) - 1)
+    if (tg.get(2) == 0) {
+        tg.set(2, err_code)
+    }
+    if (tg.get(1) == 1) {
+        let _c = scope_cancel(cancel_tree, tg.get(0), err_code)
+        let _m = mark_open_cancelled(tg, cancel_tree)
+    }
+    return 0
+}
+
+pub fn tg_cancel_all(tg List<int>, cancel_tree List<int>, reason int) int {
+    let _c = scope_cancel(cancel_tree, tg.get(0), reason)
+    return mark_open_cancelled(tg, cancel_tree)
+}
+
+pub fn tg_sync_cancel(tg List<int>, cancel_tree List<int>, now_lo int, now_hi int) int {
+    let _chk = scope_check(cancel_tree, tg.get(0), now_lo, now_hi)
+    return mark_open_cancelled(tg, cancel_tree)
+}
+
+pub fn tg_next_ready(tg List<int>) int {
+    let cnt = tg.get(3)
+    var i = 0
+    let t64 = ticks64()
+    for _t in t64 {
+        if (i >= cnt) { break }
+        let st = tg.get(HDR_LEN() + i * TASK_STRIDE())
+        if (st == TASK_READY() || st == TASK_PENDING()) {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+pub fn tg_pending_count(tg List<int>) int {
+    return tg.get(4)
+}
+
+pub fn tg_first_error(tg List<int>) int {
+    return tg.get(2)
+}
+
+pub fn tg_is_settled(tg List<int>) bool {
+    return tg.get(4) == 0
+}

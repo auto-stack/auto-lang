@@ -882,6 +882,13 @@ pub const PLATFORM_SOURCE_OPS: &[PlatformSourceOp] = &[
         capability: CAP_NET_LISTEN,
     },
     PlatformSourceOp {
+        callee: "net_poll_ready",
+        symbol: "auto.platform.net.poll_ready.v1",
+        params: P_3I32,
+        result: VT::I32,
+        capability: CAP_NET_READ,
+    },
+    PlatformSourceOp {
         callee: "io_stdin_read_some",
         symbol: "auto.platform.io.stdin_read_some.v1",
         params: P_3I32,

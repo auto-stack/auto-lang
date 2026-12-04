@@ -84,8 +84,10 @@ pub fn assemble_auto_package_stdlib_inputs(
     let uses_any_http = uses_wire || uses_file || uses_httpclient || uses_http || uses_httpserver;
 
     let uses_signal = mentions("std.signal");
+    let uses_netpoll = mentions("std.netpoll");
     let uses_any_sys = uses_any_http
         || uses_signal
+        || uses_netpoll
         || [
             "std.syscommon",
             "std.sysplat_win",
@@ -138,6 +140,8 @@ pub fn assemble_auto_package_stdlib_inputs(
             "std.config",
             "std.archive",
             "std.ansi",
+            "std.reactor",
+            "std.taskgroup",
         ]
         .iter()
         .any(|m| mentions(m));
@@ -174,6 +178,11 @@ pub fn assemble_auto_package_stdlib_inputs(
     }
     if uses_signal {
         for (name, content) in ace_core::source::packages::stdlib_signal_files() {
+            push(&mut out, &name, content);
+        }
+    }
+    if uses_netpoll {
+        for (name, content) in ace_core::source::packages::stdlib_netpoll_files() {
             push(&mut out, &name, content);
         }
     }
@@ -853,6 +862,11 @@ pub fn assemble_stdlib_sys_inputs(
     let mentions = |needle: &str| app_files.iter().any(|(_, src)| src.contains(needle));
     if mentions("std.signal") {
         for (name, content) in ace_core::source::packages::stdlib_signal_files() {
+            push(&name, &content);
+        }
+    }
+    if mentions("std.netpoll") {
+        for (name, content) in ace_core::source::packages::stdlib_netpoll_files() {
             push(&name, &content);
         }
     }

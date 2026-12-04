@@ -314,6 +314,7 @@ pub enum PlatformOpKind {
     NetTlsCancel,
     NetTlsClose,
     NetTcpListenerClose,
+    NetPollReady,
     IoStdinReadSome,
     ProcSpawnInDirW16,
     ProcSpawnInDirBytes,
@@ -1614,6 +1615,18 @@ pub const PLATFORM_OPS: &[PlatformOpSpec] = &[
         max_call_bytes: 0,
     },
     PlatformOpSpec {
+        kind: PlatformOpKind::NetPollReady,
+        callee: "net_poll_ready",
+        symbol: "auto.platform.net.poll_ready.v1",
+        category: CATEGORY_NET,
+        capability: CAP_NET_READ,
+        params: P_3I32,
+        param_dirs: D_3,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::OsMemRegion,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
         kind: PlatformOpKind::IoStdinReadSome,
         callee: "io_stdin_read_some",
         symbol: "auto.platform.io.stdin_read_some.v1",
@@ -2108,6 +2121,14 @@ pub trait PlatformIoBackend {
     }
     /// Close a backend socket; the entry release is ledger-owned.
     fn net_close(&mut self, _socket: u64) -> Result<(), u32> {
+        Err(NET_TCP_UNSUPPORTED)
+    }
+    /// PLAN-1234: poll `(backend_id, is_listener, events, out_revents)` for readiness.
+    fn net_poll_ready(
+        &mut self,
+        _entries: &mut [(u64, bool, i32, i32)],
+        _timeout_ms: i32,
+    ) -> Result<usize, u32> {
         Err(NET_TCP_UNSUPPORTED)
     }
     /// PLAN-1218: streaming TLS transport port (explicit provider; -99 = unsupported).
@@ -3133,6 +3154,84 @@ impl PlatformIoBackend for Win32PlatformIo {
         }
         slots[idx] = None;
         Ok(())
+    }
+
+    #[cfg(windows)]
+    fn net_poll_ready(
+        &mut self,
+        entries: &mut [(u64, bool, i32, i32)],
+        timeout_ms: i32,
+    ) -> Result<usize, u32> {
+        use std::os::windows::io::AsRawSocket;
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct WsaPollFd {
+            fd: usize,
+            events: i16,
+            revents: i16,
+        }
+        #[link(name = "ws2_32")]
+        extern "system" {
+            fn WSAPoll(fd_array: *mut WsaPollFd, fds: u32, timeout: i32) -> i32;
+            fn WSAGetLastError() -> i32;
+        }
+        if entries.is_empty() {
+            return Ok(0);
+        }
+        if entries.len() > 64 {
+            return Err(87);
+        }
+        let socks = self.net_sockets.borrow();
+        let listeners = self.net_listeners.borrow();
+        let mut fds = [WsaPollFd { fd: 0, events: 0, revents: 0 }; 64];
+        for (i, &(id, is_listener, ev, _)) in entries.iter().enumerate() {
+            let idx = id.saturating_sub(1) as usize;
+            let raw = if is_listener {
+                listeners.get(idx).and_then(|o| o.as_ref()).map(|l| l.as_raw_socket() as usize)
+            } else {
+                socks.get(idx).and_then(|o| o.as_ref()).map(|s| s.as_raw_socket() as usize)
+            };
+            let Some(raw_fd) = raw else {
+                return Err(6);
+            };
+            let mut wev: i16 = 0;
+            if (ev & 1) != 0 {
+                wev |= 0x0100; // POLLRDNORM
+            }
+            if (ev & 2) != 0 {
+                wev |= 0x0010; // POLLWRNORM
+            }
+            fds[i] = WsaPollFd { fd: raw_fd, events: wev, revents: 0 };
+        }
+        drop(socks);
+        drop(listeners);
+        let rc = unsafe { WSAPoll(fds.as_mut_ptr(), entries.len() as u32, timeout_ms) };
+        if rc < 0 {
+            let e = unsafe { WSAGetLastError() };
+            return Err(if e == 0 { 6 } else { e as u32 });
+        }
+        let mut ready = 0usize;
+        for (i, item) in entries.iter_mut().enumerate() {
+            let r = fds[i].revents;
+            let mut out = 0i32;
+            if (r & 0x0100) != 0 {
+                out |= 1;
+            }
+            if (r & 0x0010) != 0 {
+                out |= 2;
+            }
+            if (r & 0x0001) != 0 {
+                out |= 4;
+            }
+            if (r & (0x0002 | 0x0004)) != 0 {
+                out |= 8;
+            }
+            item.3 = out;
+            if out != 0 {
+                ready += 1;
+            }
+        }
+        Ok(ready)
     }
 
     #[cfg(windows)]
@@ -7394,6 +7493,71 @@ impl PlatformIoBackend for LinuxPlatformIo {
     }
 
     #[cfg(target_os = "linux")]
+    fn net_poll_ready(
+        &mut self,
+        entries: &mut [(u64, bool, i32, i32)],
+        timeout_ms: i32,
+    ) -> Result<usize, u32> {
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct LnxPollFd {
+            fd: i32,
+            events: i16,
+            revents: i16,
+        }
+        if entries.is_empty() {
+            return Ok(0);
+        }
+        if entries.len() > 64 {
+            return Err(22);
+        }
+        let mut fds = [LnxPollFd { fd: -1, events: 0, revents: 0 }; 64];
+        for (i, &(id, _, ev, _)) in entries.iter().enumerate() {
+            let mut pev: i16 = 0;
+            if (ev & 1) != 0 {
+                pev |= 0x1;
+            }
+            if (ev & 2) != 0 {
+                pev |= 0x4;
+            }
+            fds[i] = LnxPollFd { fd: id as i32, events: pev, revents: 0 };
+        }
+        let ret = unsafe {
+            linux_asm::syscall3(
+                7, // SYS_POLL
+                fds.as_mut_ptr() as isize,
+                entries.len() as isize,
+                timeout_ms as isize,
+            )
+        };
+        if linux_is_errno(ret) {
+            return Err((-ret) as u32);
+        }
+        let mut ready = 0usize;
+        for (i, item) in entries.iter_mut().enumerate() {
+            let r = fds[i].revents;
+            let mut out = 0i32;
+            if (r & 0x1) != 0 {
+                out |= 1;
+            }
+            if (r & 0x4) != 0 {
+                out |= 2;
+            }
+            if (r & 0x8) != 0 {
+                out |= 4;
+            }
+            if (r & 0x30) != 0 {
+                out |= 8;
+            }
+            item.3 = out;
+            if out != 0 {
+                ready += 1;
+            }
+        }
+        Ok(ready)
+    }
+
+    #[cfg(target_os = "linux")]
     fn net_listen(&mut self, port: i32) -> Result<u64, u32> {
         let port_u16 = u16::try_from(port).map_err(|_| 22u32)?;
         let fd = unsafe {
@@ -8032,6 +8196,12 @@ impl PlatformResourceLedger {
             PlatformOpKind::NetTcpListenerClose => {
                 self.op_net_listener_close(backend, as_i32(&args[0])?)
             }
+            PlatformOpKind::NetPollReady => self.op_net_poll_ready(
+                backend,
+                as_i32(&args[0])?,
+                as_i32(&args[1])?,
+                as_i32(&args[2])?,
+            ),
             PlatformOpKind::ProcSpawnInDirW16 => -10,
             PlatformOpKind::IoStdinReadSome => self.op_io_stdin_read_some(
                 backend,
@@ -11492,6 +11662,80 @@ impl PlatformResourceLedger {
             Ok(()) => {
                 self.last_os_error = 0;
                 0
+            }
+            Err(err) => self.os_fail(err),
+        }
+    }
+
+    fn op_net_poll_ready(
+        &mut self,
+        backend: &mut dyn PlatformIoBackend,
+        region: i32,
+        count: i32,
+        timeout_ms: i32,
+    ) -> i32 {
+        if !(0..=64).contains(&count) {
+            return ERR_INVALID_BOUNDS;
+        }
+        let (base, logical) = match self.region_base(region) {
+            Ok(v) => v,
+            Err(e) => return e,
+        };
+        let need = (count as usize) * 12;
+        if need > logical {
+            return ERR_INVALID_BOUNDS;
+        }
+        if count == 0 {
+            return 0;
+        }
+        let mut items: Vec<(u64, bool, i32, i32)> = Vec::with_capacity(count as usize);
+        for i in 0..(count as usize) {
+            let off = i * 12;
+            let h = unsafe {
+                i32::from_le_bytes([
+                    *base.add(off),
+                    *base.add(off + 1),
+                    *base.add(off + 2),
+                    *base.add(off + 3),
+                ])
+            };
+            let ev = unsafe {
+                i32::from_le_bytes([
+                    *base.add(off + 4),
+                    *base.add(off + 5),
+                    *base.add(off + 6),
+                    *base.add(off + 7),
+                ])
+            };
+            let Ok((idx, _)) = self.decode_handle(h) else {
+                return ERR_INVALID_HANDLE;
+            };
+            match &self.entries[idx].payload {
+                LedgerPayload::NetSocket { socket, released: false } => {
+                    items.push((*socket, false, ev, 0));
+                }
+                LedgerPayload::NetListener { listener, released: false } => {
+                    items.push((*listener, true, ev, 0));
+                }
+                LedgerPayload::NetSocket { released: true, .. }
+                | LedgerPayload::NetListener { released: true, .. } => return ERR_ALREADY_RELEASED,
+                _ => return ERR_WRONG_ORIGIN,
+            }
+        }
+        match backend.net_poll_ready(&mut items, timeout_ms) {
+            Ok(ready) => {
+                for (i, item) in items.iter().enumerate() {
+                    let off = i * 12 + 8;
+                    let rb = item.3.to_le_bytes();
+                    unsafe {
+                        *base.add(off) = rb[0];
+                        *base.add(off + 1) = rb[1];
+                        *base.add(off + 2) = rb[2];
+                        *base.add(off + 3) = rb[3];
+                    }
+                }
+                self.last_os_error = 0;
+                ready as i32
             }
             Err(err) => self.os_fail(err),
         }
