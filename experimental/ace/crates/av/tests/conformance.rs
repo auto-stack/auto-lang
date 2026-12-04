@@ -510,3 +510,5 @@ mod crypto_1229;
 mod sync_cancel_1230;
 #[path = "cases/cli_log_config_1231.rs"]
 mod cli_log_config_1231;
+#[path = "cases/decompress_archive_1232.rs"]
+mod decompress_archive_1232;
