@@ -81,10 +81,10 @@ sys 模块经 packages-aggregates 装配集冻结：`stdlib_sys_files()` + `is_f
 | 缺口 | owner | 裁定 |
 |---|---|---|
 | ~~byte→Str 面：read_text/dir_names/env get 族/canonical/cwd/cmdline/捕获文本/存储重建/zip inflate/KV storage/read_bytes Option\<List\> 形状（D-01..D-09）~~ **已交付**（AV/A2R/A2Py 完整 + AC `std.bytes` 5 端 + AC `sys973` 原语对齐；`packages-aggregates`×`PlatformCall` `AC` 合流与 `OutBytes` AC 调用移交下表 PLAN-1068 T-03） | [PLAN-1064](../../plans/archive/1064-ace-stdlib-byte-str-deferred-surfaces.md) | 2026-11-17 交付 |
-| M2-B AC 三端最终补齐：`packages-aggregates` 下 `std.{file,path,env,process,storage,zip}` 与 `mn_pio_*` `PlatformCall` 合流 + `ResKind::OutBytes` AC 机器调用（`AC-AC-STAGED` 具名 B-handover） | [PLAN-1068](../../plans/1068-ace-m2b-three-backend-parity-and-aac-proof.md) (`T-03`) | 2026-11-16 r3 |
+| ~~M2-B AC 三端最终补齐：`packages-aggregates` 下 `std.{file,path,env,process,storage,zip}` 与 `mn_pio_*` `PlatformCall` 合流 + `ResKind::OutBytes` AC 机器调用（`AC-AC-STAGED` 具名 B-handover）~~ **已交付**（AC 包入口 D-01..D-09 真 PE + `host.unauthorized` 权限拒绝 `ac_stdlib_1224` 5/5 PASS；`ResKind::OutBytes` 原生机器输出帧 `ace_foreign_out_acquire`/`ace_foreign_out_commit` 含 Rust `f0_outread` + C `f0_cout` 真 PE 与 9 项负控 `out_frame_1064` 4/4 PASS） | [PLAN-1224](../../plans/archive/1224-ac-native-package-stdlib-and-ffi.md) | 2026-12-04 交付 |
 | ~~AC 50 操作真身+V-09 AC 正例腿~~ **已交付**（Windows 36W+14N+V-09；Linux 腿仍属 1063） | [PLAN-1065](../../plans/archive/1065-ace-ac-sys-real-bodies.md) | 2026-11-16 交付 |
 | ~~Linux 全部实跑认证（L-01..L-12 + 1064 `sysplat_lnx.at` 增补臂，含 env set/remove、spawn 子序、canonical 符号链接）~~ **已交付**（Aunix `6.18.57` `bundle-frozen` `06242db3...` `T-03-sys` 27/27 PASS 跨 AV/AC-Direct/A2R/A2PY；详见 [linux-validation](../stdlib/design/linux-validation.md)） | [PLAN-1063](../../plans/archive/1063-ace-stdlib-linux-deferred-validation.md) | 2026-12-03 交付 |
-| ~~967 读出参缓冲帧（AV×C/Rust 读路径 dispatch）~~ **AV+auto-bindgen 已交付**（`ResKind::OutBytes` + `OutBufferFrame`；AC native 侧归 PLAN-1068 T-03） | [PLAN-1064](../../plans/archive/1064-ace-stdlib-byte-str-deferred-surfaces.md) / 1068 | 2026-11-17 AV 闭合 |
+| ~~967 读出参缓冲帧（AV×C/Rust 读路径 dispatch）~~ **已交付**（AV+auto-bindgen + AC native 机器输出帧全闭合：`ResKind::OutBytes` + `OutBufferFrame` + `out_frame_1064` 4/4 PASS） | [PLAN-1064](../../plans/archive/1064-ace-stdlib-byte-str-deferred-surfaces.md) / [PLAN-1224](../../plans/archive/1224-ac-native-package-stdlib-and-ffi.md) | 2026-12-04 闭合 |
 | master 预存红 ace-abi×1/ace-runtime×19（rust-lld CRT 符号）/ace-a2x-c `runtime_admission_preserves_bytes_and_the_certification_pin` | 批量回归 triage | 非 973/1064 面 |
 
 ## 8. 来源
