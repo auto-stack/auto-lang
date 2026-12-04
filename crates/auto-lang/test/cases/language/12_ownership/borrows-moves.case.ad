@@ -1516,8 +1516,9 @@ recipe: "ac-a2py/hir-language-run-v1"
 profile: "language"
 entry: "main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
-stage: "verify"
-code: "mir.mut-conflict"
+stage: "backend"
+code: "a2x.unsupported-expr"
+message-contains: "mut-conflict"
 
 
 ### Probe av

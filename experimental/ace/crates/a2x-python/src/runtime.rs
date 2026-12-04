@@ -65,6 +65,10 @@ _a2x_python_handled = 0
 
 def a2x_py_intercept(error):
     global _a2x_python_observation, _a2x_python_handled
+    if isinstance(error, A2xTrap):
+        # a language `fail`: its carried text is the error value; it is not
+        # a Python exception and never enters the Python error observation
+        return A2xOwnedStr((error.note or "").encode("utf-8"))
     message = _A2xPythonErrorText(error)
     _a2x_python_observation = error.observation()
     _a2x_python_handled += 1
@@ -73,7 +77,10 @@ def a2x_py_intercept(error):
 def a2x_py_fail(message):
     if isinstance(message, _A2xPythonErrorText):
         raise A2xPythonError(*message.origin)
-    raise RuntimeError(message)
+    # PLAN-1169: a language `fail` is the catchable language error (the
+    # language lane's own `LangError` trap), never a bare host exception
+    text = a2x_as_bytes(message).decode("utf-8", "replace")
+    raise A2xTrap("LangError", text, note=text)
 
 _a2x_run_main_without_py_observation = a2x_run_main
 
@@ -1796,7 +1803,30 @@ def a2x_obj_get(obj, key):
     return hit
 
 
+def _a2x_container_reaches(value, target) -> bool:
+    """Whether the dynamic `value` is `target` or reaches it through its
+    fields / elements (the A2R lane's `a2x_dyn_reaches_*`)."""
+    seen = set()
+    stack = [value]
+    while stack:
+        cur = stack.pop()
+        if cur is target:
+            return True
+        if id(cur) in seen:
+            continue
+        seen.add(id(cur))
+        if isinstance(cur, dict):
+            stack.extend(cur.values())
+        elif isinstance(cur, A2xList):
+            stack.extend(cur.elems)
+    return False
+
+
 def a2x_obj_set(obj, key, value):
+    # a self-referential insert (a container into itself or into anything it
+    # already reaches) is the runtime object-cycle trap
+    if isinstance(value, (dict, A2xList)) and _a2x_container_reaches(value, obj):
+        raise A2xTrap("ObjectCycle", "object cycle: a container stored into itself")
     if isinstance(obj, A2xList):
         return a2x_list_set(obj, key, value)
     obj[a2x_key_of(key)] = value
@@ -2004,6 +2034,10 @@ def a2x_run_main(entry_fn):
     unit_silent = os.environ.get("ACE_A2PY_LANG_UNIT_SILENT", "") == "1"
     try:
         res = entry_fn()
+        # PLAN-1169: the scheduler's orderly drain runs BEFORE the entry's
+        # value is reported (buffered messages and stop hooks observe first)
+        if "_A2X_SCHED" in globals():
+            a2x_sched_drain_if_used()
         if isinstance(res, bool):
             out_line = f"value:{1 if res else 0}\n".encode("utf-8")
         elif res is None:
@@ -2030,7 +2064,8 @@ def a2x_run_main(entry_fn):
     if trace_path:
         with open(trace_path, "wb") as fh:
             fh.write(json.dumps(_RT.snapshot(), sort_keys=True).encode("utf-8"))
-    sys.exit(exit_code)
+    if "_A2X_SCHED" in globals():
+        a2x_sched_finish(exit_code)
 
 
 # ---- PLAN-973 system-resource helpers (python target runtime) ----

@@ -658,6 +658,9 @@ profile: "python-script"
 entry: "main"
 caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
 exit: 0
+error-type: "ValueError"
+error-kind: "python.5"
+error-span: "52..62"
 
 #### stdout
 compare: "lf"
@@ -739,6 +742,9 @@ profile: "python-script"
 entry: "main"
 caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
 exit: 0
+error-type: "ValueError"
+error-kind: "python.5"
+error-span: "171..181"
 
 #### stdout
 compare: "lf"
@@ -811,6 +817,9 @@ profile: "python-script"
 entry: "main"
 caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
 exit: 0
+error-type: "TypeError"
+error-kind: "python.3"
+error-span: "69..73"
 
 #### stdout
 compare: "lf"

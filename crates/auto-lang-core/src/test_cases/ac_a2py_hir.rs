@@ -326,8 +326,15 @@ pub fn run_check(
     } else {
         super::a2x_exchange::A2XExchangePolicy::daily_emit()
     };
-    let out = match super::a2x_exchange::exchange(&worker, &request_text, policy) {
-        Ok(out) => out,
+    // PLAN-1169: the observed form — a non-success worker exit still
+    // hands back its stdout, so a structured frontend rejection is judged
+    // against the row instead of being reported as an infra fault.
+    let (out, _exchange_ms) = match super::a2x_exchange::exchange_observed(
+        &worker,
+        &request_text,
+        policy,
+    ) {
+        Ok(observed) => observed,
         Err(e) => {
             if let Some(exchange) = exchange {
                 let _ = exchange.finish(&[], &[], None, Some(&e.0));
@@ -343,6 +350,27 @@ pub fn run_check(
         exchange.finish(&out.stdout, &out.stderr, Some(0), None)?;
     }
     if out.exit_kind != auto_tool_execution::ExitKind::Success {
+        // PLAN-1169: a structured frontend rejection (the script lane's
+        // negative rows) is the observable outcome, not an infra fault —
+        // judged against the row like the language lane's own.
+        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&String::from_utf8_lossy(&out.stdout)) {
+            let diag = if v["diagnostics"]["schema"] == "a2x.source-diagnostic/1" {
+                Some(&v["diagnostics"])
+            } else if v["schema"] == "a2x.source-diagnostic/1" {
+                Some(&v)
+            } else {
+                None
+            };
+            if let Some(diag) = diag {
+                let cause = &diag["causes"][diag["primary"].as_u64().unwrap_or(0) as usize];
+                return Ok(super::ac_a2py_lang::judge_frontend_rejection(
+                    oracle,
+                    super::ac_a2py_lang::corpus_stage(cause["stage"].as_str().unwrap_or("")),
+                    cause["code"].as_str().unwrap_or(""),
+                    cause["message"].as_str().unwrap_or(""),
+                ));
+            }
+        }
         return Ok(Verdict {
             status: Status::Error,
             detail: Some(format!(

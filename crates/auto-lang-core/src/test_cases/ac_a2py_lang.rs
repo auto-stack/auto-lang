@@ -82,7 +82,7 @@ fn first_code(detail: &str) -> Option<String> {
 /// vocabulary (the A2R lane's own mapping): the checked frontend names its
 /// boundaries `text` / `bind` / `type` / `verify`; the corpus rows say
 /// `parse` / `resolve` / `typecheck` / `verify`.
-fn corpus_stage(stage: &str) -> &str {
+pub(super) fn corpus_stage(stage: &str) -> &str {
     match stage {
         "text" => "parse",
         "bind" => "resolve",
@@ -150,7 +150,7 @@ fn diagnostic_mismatch(expected: String, actual: String, detail: Option<String>)
 
 /// Judge a structured frontend rejection (`Completion::Error` rows) or
 /// report the lane gap when the row expected a run.
-fn judge_frontend_rejection(
+pub(super) fn judge_frontend_rejection(
     oracle: &ResolvedOracle,
     stage: &str,
     code: &str,
@@ -387,6 +387,24 @@ pub fn run_language_check(
             "worker controlled failure: {}",
             resp["detail"]
         )));
+    }
+    // PLAN-1169: the Python process's own non-zero exit is the lane's
+    // `run` / `a2x.program-exit` outcome (the Rust lane's "exit non-zero"
+    // row, carried in the response instead of a worker refusal). The
+    // captured streams ride the detail so a `message-contains` row can
+    // assert the CAUSE (the scheduler's named failure message).
+    if let Some(code) = resp["exit_code"].as_i64().filter(|c| *c != 0) {
+        let pass_through = format!(
+            "stage=run: python exit {code}: stdout={:?} stderr={:?}",
+            truncate_detail(resp["stdout"].as_str().unwrap_or("")),
+            truncate_detail(resp["stderr"].as_str().unwrap_or(""))
+        );
+        return Ok(judge_backend_outcome(
+            oracle,
+            "run",
+            "a2x.program-exit",
+            &pass_through,
+        ));
     }
     if resp["protocol"].as_str() != Some(A2X_WORKER_PROTOCOL)
         || resp["recipe"].as_str() != Some(A2PY_LANG_RUN_RECIPE)

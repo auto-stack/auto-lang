@@ -5,6 +5,7 @@ use ace_a2x_core::{
     A2xReject, Family, FileSet, FilesetRequest, FnFacts, SemanticView, TargetDescriptor,
     TargetProvider,
 };
+use ace_core::hir;
 use ace_core::runtime_contract::sha256_hex;
 
 use crate::lower::{lower_collections_fn_py, lower_functions_py, lower_rt_fn_py, print_fragment};
@@ -38,6 +39,17 @@ pub const PY_RECIPE: &str = "a2py-hir-python-3.11-checked";
 pub const PY_RT_RECIPE: &str = "a2py-hir-record-text-python-3.11";
 /// Recipe identifier for Python Collections certification.
 pub const PY_COLL_RECIPE: &str = "a2py-hir-collections-python-3.11";
+
+/// PLAN-1169: whether any admitted body calls a scheduler-surface intrinsic
+/// (the program then carries the task-scheduler runtime).
+fn view_has_sched_calls(view: &SemanticView<'_>) -> bool {
+    view.functions().iter().any(|f| {
+        f.body.exprs.iter().any(|e| match &e.kind {
+            hir::ExprKind::Call { callee, .. } => view.sched_symbol(callee.0 as usize).is_some(),
+            _ => false,
+        })
+    })
+}
 
 /// PLAN-1107: whether a module function is a py-lane frame helper
 /// (`__py_dlen`, `__py_chunk_*`). These build the AV tag-frame wire text
@@ -138,6 +150,11 @@ impl TargetProvider for PythonTargetProvider {
             src.push_str(crate::runtime::PY_CONSOLE_HELPERS);
         }
         // PLAN-967 (A2PY ctypes leg): the ctypes bridge rides the runtime
+        // PLAN-1169: a scheduler-surface program gets the task-scheduler
+        // runtime appended (the A2R lane's own rule).
+        if view_has_sched_calls(view) {
+            src.push_str(crate::sched::PY_SCHED_RUNTIME);
+        }
         let bridge = crate::foreign_bridge::bridge_source(view)?;
         if !bridge.is_empty() {
             src.push_str(

@@ -8910,7 +8910,13 @@ impl<'a, 's> FnResolver<'a, 's> {
         }
     }
 
-    fn emit_return_to_out(&mut self, val: Option<ResolvedExpr>, span: Span, out: &mut Vec<RStmt>) {
+    fn emit_return_to_out(&mut self, mut val: Option<ResolvedExpr>, span: Span, out: &mut Vec<RStmt>) {
+        // PLAN-1169: an integer literal returned to a wider/narrower integer
+        // result is contextual (`fn f() ~uint { return 89 }` returns a
+        // `uint`, as AV reads it — the checked verify must not see i32)
+        if let Some(v) = val.as_mut() {
+            retag_integer_literal(v, self.fn_result);
+        }
         if self.has_enclosing_try() {
             let cs = self.ensure_ctrl_state(span);
             out.push(RStmt::Assign {

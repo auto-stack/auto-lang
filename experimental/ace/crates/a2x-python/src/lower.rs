@@ -400,7 +400,12 @@ fn lower_single_fn(
         let lname = format!("l{idx}_{}", sanitize(&local.name));
         ctx.local_names.insert(uid, lname.clone());
         let lty = view.resolve_use_ty(local.ty).unwrap_or(Ty::I32);
-        if is_owned_ty(lty) {
+        // a generator state-field unwrap temp (`__gen_r*` / `__gen_v*`) is
+        // an ALIAS of the iterator record's field here (the state is a
+        // dict and the payload is read in place): the record owns it, so
+        // this frame's sweep must never free it
+        let state_alias = local.name.starts_with("__gen_");
+        if is_owned_ty(lty) && !state_alias {
             ctx.owned_locals.insert(uid, lty);
         }
         ctx.emit_line(&format!("{lname} = None"));
@@ -712,6 +717,20 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
                 span.1
             )));
         }
+        // a VIEW of a root that moved after the view was taken is dead with
+        // it (AV: mir.mut-conflict — a view and a move of one root cannot
+        // both stand; the A2R lane names the later read here)
+        if let Some(root) = self.let_view_root(hir::LocalId(id)) {
+            if self.moved_locals.contains(&root.0) {
+                return Err(A2xReject::unsupported_expr(format!(
+                    "use-after-move: the view `{}` of root `{}` is dead here (the root moved at its `.move` site; mut-conflict read at {}..{})",
+                    self.local_name(id)?,
+                    self.local_name(root.0)?,
+                    span.0,
+                    span.1
+                )));
+            }
+        }
         let name = self.local_name(id)?.to_string();
         if self.cell_locals.contains(&id) {
             return Ok(format!("{name}[0]"));
@@ -963,10 +982,16 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
     /// shared `py_ops` plan (the same facts every target receives); the AV
     /// `p967.frame/1` encodings in the body are never decoded and never
     /// emitted. `Ok(None)` means "not a Python operation".
-    fn try_lower_py_op(&mut self, e: &hir::Expr) -> Result<Option<String>, A2xReject> {
+    fn try_lower_py_op(&mut self, id: hir::ExprId) -> Result<Option<String>, A2xReject> {
         let Some(plan) = self.view.py_ops() else {
             return Ok(None);
         };
+        let e = self
+            .facts
+            .body
+            .exprs
+            .get(id.0 as usize)
+            .ok_or_else(|| A2xReject::new("a2x.internal", "expr index out of range"))?;
         let start = e.span.start as u32;
         let exact = (e.span.start as u32, e.span.end as u32);
         let find = |kind: PyOpKind| {
@@ -1036,12 +1061,33 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
                 ),
             )
         })?;
-        let fact = find(kind).ok_or_else(|| {
-            A2xReject::new(
+        // The frontend's own `with` desugar synthesizes its context-manager
+        // operations (`__enter__`, `__exit__`, the suppression `py_to_bool`)
+        // at ONE span — the statement's — so neither the span-keyed fact
+        // lookup nor a span-keyed operand lookup can tell them apart (and
+        // the suppression test has no fact at all). Those sites are lowered
+        // structurally off the checked body.
+        if let Some(call) = self.py_with_desugar(id, kind, exact)? {
+            let t = self.fresh_temp();
+            self.emit_line(&format!("{t} = {call}"));
+            return Ok(Some(t));
+        }
+        let Some(fact) = find(kind) else {
+            // name the facts the plan DID record around the call: a missing
+            // fact is a planner gap, and the neighbours say which
+            let nearby: Vec<String> = plan
+                .of_kind(kind)
+                .filter(|f| f.span.0.abs_diff(start) <= 64)
+                .map(|f| format!("{:?}", f.span))
+                .collect();
+            return Err(A2xReject::new(
                 "a2py.py-op",
-                format!("no shared py-op fact for `{}` at span {start}", decl.name),
-            )
-        })?;
+                format!(
+                    "no shared py-op fact for `{}` at span {start} (nearby {kind:?} facts: {nearby:?})",
+                    decl.name
+                ),
+            ));
+        };
         let t = self.fresh_temp();
         let call = match kind {
             PyOpKind::Import => op(
@@ -1147,6 +1193,191 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
         };
         self.emit_line(&format!("{t} = {call}"));
         Ok(Some(t))
+    }
+
+    /// PLAN-1169: lower one synthesized context-manager operation of the
+    /// `with` desugar, or `None` when `e` is not one. The desugar's
+    /// operations all carry the statement's span: `__enter__`, the normal
+    /// `__exit__` (three nil arguments) and the error `__exit__` (the saved
+    /// error text, passed as a clone), plus the `py_to_bool` suppression
+    /// test on the error exit. Their identity is read off the checked body:
+    /// the member name is the frame's `t <len>` text piece, the error exit
+    /// is the exit call that carries the text clone, and the context
+    /// manager is the Python-object local read at that span.
+    fn py_with_desugar(
+        &mut self,
+        id: hir::ExprId,
+        kind: PyOpKind,
+        span: (u32, u32),
+    ) -> Result<Option<String>, A2xReject> {
+        if !matches!(kind, PyOpKind::Call | PyOpKind::ToBool) {
+            return Ok(None);
+        }
+        // the Python call sites sharing this span
+        let mut sites: Vec<hir::ExprId> = Vec::new();
+        for (i, x) in self.facts.body.exprs.iter().enumerate() {
+            if (x.span.start as u32, x.span.end as u32) != span {
+                continue;
+            }
+            if let hir::ExprKind::Call { callee, .. } = &x.kind {
+                let is_call = self
+                    .view
+                    .foreign_by_def(callee.0 as usize)
+                    .is_some_and(|d| d.name == "py_call");
+                if is_call {
+                    sites.push(hir::ExprId(i as u32));
+                }
+            }
+        }
+        // fewer than two calls: an ordinary source operation (its facts are
+        // unambiguous); the suppression test alone is not a desugar either
+        if sites.len() < 2 {
+            return Ok(None);
+        }
+        let mut shape: Vec<(String, bool)> = Vec::new();
+        for id in &sites {
+            let mut lits: Vec<String> = Vec::new();
+            let mut clone = false;
+            self.py_frame_pieces(*id, &mut lits, &mut clone);
+            // the frame's member piece: `t <len>\n<member>\n` (inside one
+            // frame text piece, after the receiver header)
+            let member = lits
+                .iter()
+                .filter_map(|l| {
+                    let rest = l
+                        .strip_prefix('t')
+                        .or_else(|| l.split_once("\nt ").map(|(_, r)| r))?;
+                    rest.split_once('\n')
+                        .map(|(_, m)| m.split('\n').next().unwrap_or("").to_string())
+                })
+                .find(|m| !m.is_empty())
+                .unwrap_or_default();
+            shape.push((member.clone(), clone));
+        }
+        let (site_start, site_end) = (span.0, span.1);
+        if kind == PyOpKind::ToBool {
+            // the suppression test reads the ERROR exit (the exit call that
+            // carries the text clone) — the one the frontend emitted it
+            // after: the nearest error-exit site preceding the test
+            let Some(idx) = sites
+                .iter()
+                .zip(&shape)
+                .filter(|(s, (m, clone))| **s < id && m == "__exit__" && *clone)
+                .map(|(s, _)| *s)
+                .last()
+                .and_then(|last| sites.iter().position(|s| *s == last))
+            else {
+                return Ok(None);
+            };
+            let recv = self.lower_expr(sites[idx])?;
+            return Ok(Some(format!(
+                "a2x_py_op({site_start}, {site_end}, a2x_py_to_bool, {recv})"
+            )));
+        }
+        let Some(idx) = sites.iter().position(|s| *s == id) else {
+            return Ok(None);
+        };
+        let (member, is_err_exit) = &shape[idx];
+        if member != "__enter__" && member != "__exit__" {
+            return Ok(None);
+        }
+        // the context manager: the Python-object local read at this span
+        let recv_id = self.py_with_cm_local(span, sites[0]);
+        let Some(recv_id) = recv_id else {
+            return Ok(None);
+        };
+        let recv = self.lower_expr(recv_id)?;
+        let args = if member == "__enter__" {
+            "[]".to_string()
+        } else if *is_err_exit {
+            // the saved error text: the exit call's text clone
+            let clone_id = self.py_with_text_clone(sites[idx]);
+            let Some(clone_id) = clone_id else {
+                return Ok(None);
+            };
+            let text = self.lower_expr(clone_id)?;
+            match self.expr_ty(clone_id) {
+                Ok(Ty::Str | Ty::StrOwned) => format!("[a2x_py_text({text})]"),
+                _ => format!("[{text}]"),
+            }
+        } else {
+            "[None, None, None]".to_string()
+        };
+        Ok(Some(format!(
+            "a2x_py_op({site_start}, {site_end}, a2x_py_call, {recv}, {member:?}, {args}, {{}})"
+        )))
+    }
+
+    /// Collect the frame text pieces under a synthesized call (and note a
+    /// text clone: the error exit's argument).
+    fn py_frame_pieces(&self, id: hir::ExprId, lits: &mut Vec<String>, clone: &mut bool) {
+        let Some(x) = self.facts.body.exprs.get(id.0 as usize) else {
+            return;
+        };
+        match &x.kind {
+            hir::ExprKind::StrLit { value } => lits.push(value.clone()),
+            hir::ExprKind::TextClone { operand } => {
+                *clone = true;
+                self.py_frame_pieces(*operand, lits, clone);
+            }
+            hir::ExprKind::TextToBorrowed { operand } | hir::ExprKind::Move { inner: operand } => {
+                self.py_frame_pieces(*operand, lits, clone)
+            }
+            hir::ExprKind::TextConcat { lhs, rhs } => {
+                self.py_frame_pieces(*lhs, lits, clone);
+                self.py_frame_pieces(*rhs, lits, clone);
+            }
+            hir::ExprKind::Call { eval_args, .. } => {
+                for a in eval_args {
+                    self.py_frame_pieces(*a, lits, clone);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The Python-object local read that is the `with` statement's context
+    /// manager (the read the synthesized calls' frames start from).
+    fn py_with_cm_local(&self, span: (u32, u32), _first: hir::ExprId) -> Option<hir::ExprId> {
+        for (i, x) in self.facts.body.exprs.iter().enumerate() {
+            if (x.span.start as u32, x.span.end as u32) == span {
+                if let hir::ExprKind::ReadLocal { local } = &x.kind {
+                    if self.py_locals.contains(&local.0) {
+                        return Some(hir::ExprId(i as u32));
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    /// The text clone under a synthesized call (the error exit's argument).
+    fn py_with_text_clone(&self, site: hir::ExprId) -> Option<hir::ExprId> {
+        let mut found = None;
+        self.py_with_clone_walk(site, &mut found);
+        found
+    }
+
+    fn py_with_clone_walk(&self, id: hir::ExprId, found: &mut Option<hir::ExprId>) {
+        let Some(x) = self.facts.body.exprs.get(id.0 as usize) else {
+            return;
+        };
+        match &x.kind {
+            hir::ExprKind::TextClone { .. } => *found = Some(id),
+            hir::ExprKind::TextToBorrowed { operand } | hir::ExprKind::Move { inner: operand } => {
+                self.py_with_clone_walk(*operand, found)
+            }
+            hir::ExprKind::TextConcat { lhs, rhs } => {
+                self.py_with_clone_walk(*lhs, found);
+                self.py_with_clone_walk(*rhs, found);
+            }
+            hir::ExprKind::Call { eval_args, .. } => {
+                for a in eval_args {
+                    self.py_with_clone_walk(*a, found);
+                }
+            }
+            _ => {}
+        }
     }
 
     /// The value of one operand slot: the compile-time literal the fact
@@ -1471,10 +1702,14 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
                 if let Some(unwind) = unwind {
                     self.indent -= 1;
                     let error = self.fresh_temp();
+                    // the script lane's protected regions catch BOTH the
+                    // Python errors and the language `fail` (PLAN-1169: a
+                    // `fail` inside a `with` reaches `__exit__` as the
+                    // language error it is)
                     let caught = if self.lang_channel {
                         "A2xTrap"
                     } else {
-                        "A2xPythonError"
+                        "(A2xPythonError, A2xTrap)"
                     };
                     self.emit_line(&format!("except {caught} as {error}:"));
                     self.indent += 1;
@@ -1631,7 +1866,7 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
         // PLAN-1107 T-03: a shared-checked Python operation lowers to native
         // Python from the py_ops facts — the AV frame encodings never reach
         // this target.
-        if let Some(out) = self.try_lower_py_op(&e)? {
+        if let Some(out) = self.try_lower_py_op(id)? {
             return Ok(out);
         }
         let expr_span = (e.span.start as u32, e.span.end as u32);
@@ -1811,14 +2046,34 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
             hir::ExprKind::RecordClone { base, .. } => {
                 let r = self.lower_expr(*base)?;
                 let t = self.fresh_temp();
-                self.emit_line(&format!("{t} = a2x_deep_clone({r})"));
+                // the clone goes through the TYPE's own helper, so a record
+                // with handle semantics (a generator iterator) copies as
+                // the handle it is instead of a structural deep copy
+                let base_ty = self.expr_ty(*base)?;
+                let function = match base_ty {
+                    Ty::Record(record) => self
+                        .view
+                        .record(record)
+                        .map(|rec| format!("a2x_py_rec_clone_{}", sanitize(&rec.name)))
+                        .unwrap_or_else(|| "a2x_deep_clone".to_string()),
+                    other if is_owned_ty(other) && !matches!(other, Ty::List(_)) => {
+                        return Err(A2xReject::unsupported_type(format!(
+                            "Python record clone does not serve {other:?}"
+                        )));
+                    }
+                    _ => "a2x_deep_clone".to_string(),
+                };
+                self.emit_line(&format!("{t} = {function}({r})"));
                 Ok(t)
             }
             hir::ExprKind::Call {
                 callee,
                 eval_args,
                 bindings,
-            } => self.lower_call(callee.0 as usize, eval_args, bindings),
+            } => {
+                let call_ty = self.view.resolve_use_ty(e.ty).unwrap_or(Ty::I32);
+                self.lower_call(callee.0 as usize, eval_args, bindings, call_ty)
+            }
             // PLAN-972 (T-03): capture-free closure VALUES — the literal is
             // a Python lambda over the body fn; capturing closures stay a
             // named rejection (Python closures could capture, but the
@@ -2087,8 +2342,17 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
                             // over an independent copy instead of a kill.
                             // A list transfer stays a real move (the A2R
                             // lane's rule): a later read is the lane's
-                            // named use-after-move.
-                            self.emit_line(&format!("{t} = a2x_deep_clone({inner_e})"));
+                            // named use-after-move. A record copies through
+                            // its own helper (a generator iterator is a
+                            // handle: the copy shares the generator frame).
+                            let clone_fn = match src_ty {
+                                Some(Ty::Record(record)) => self.view.record(record).map_or_else(
+                                    || "a2x_deep_clone".to_string(),
+                                    |rec| format!("a2x_py_rec_clone_{}", sanitize(&rec.name)),
+                                ),
+                                _ => "a2x_deep_clone".to_string(),
+                            };
+                            self.emit_line(&format!("{t} = {clone_fn}({inner_e})"));
                             return Ok(t);
                         }
                         self.emit_line(&format!("{t} = {inner_e}"));
@@ -2336,6 +2600,7 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
         target_id: usize,
         eval_args: &[hir::ExprId],
         bindings: &[hir::CallBinding],
+        call_ty: Ty,
     ) -> Result<String, A2xReject> {
         // Source-order evaluation first: evaluate all arguments into temps before placement.
         let mut slots = Vec::with_capacity(eval_args.len());
@@ -2450,6 +2715,15 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
             self.emit_line(&format!("{t} = {helper}({})", slots.join(", ")));
             return Ok(t);
         }
+        // PLAN-1169: a scheduler-surface intrinsic maps to the appended
+        // scheduler runtime (call shape for call shape the A2R lane's own).
+        if let Some(sym) = self.view.sched_symbol(target_id) {
+            // (the console print spellings are sched symbols too; they take
+            // the language console lanes right below)
+            if self.lang_channel && console_print_helper(sym).is_none() {
+                return self.lower_sched_call(sym, target_id, call_ty, eval_args, &slots);
+            }
+        }
         // PLAN-1107 T-03: the language console print lanes
         // (`auto.console.print|eprint.<ty>.v1`, shared with every other
         // target's console) lower to the runtime's formatting helpers.
@@ -2537,6 +2811,238 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
         let placed = place_args(&slots, bindings, target_params.len())?;
         let t = self.fresh_temp();
         self.emit_line(&format!("{t} = {py_target}({})", placed.join(", ")));
+        Ok(t)
+    }
+
+    /// PLAN-1169: lower one scheduler-surface intrinsic onto the appended
+    /// scheduler runtime. The call shapes mirror the A2R lane's own
+    /// lowering; the adapters are inline lambdas over the same value
+    /// wrap/unwrap helpers.
+    #[allow(clippy::too_many_arguments)]
+    fn lower_sched_call(
+        &mut self,
+        symbol: &str,
+        def_id: usize,
+        ty: Ty,
+        eval_args: &[hir::ExprId],
+        slots: &[String],
+    ) -> Result<String, A2xReject> {
+        let Some(Ok((sig_params, _sig_result))) = self.view.sched_sig_types(def_id) else {
+            return Err(A2xReject::new(
+                "a2x.internal",
+                format!("scheduler intrinsic `{symbol}` lacks its fn-type seam"),
+            ));
+        };
+        // A message operand enters the mailbox as a scheduler value.
+        let wrap_val = |slot: &str, t: &Ty| -> String {
+            match t {
+                Ty::Bool => format!("a2x_v_b({slot})"),
+                Ty::Str | Ty::StrOwned => format!("a2x_v_s({slot})"),
+                Ty::Unit => format!("a2x_v_unit({slot})"),
+                // an enum message crosses as the variant value itself (the
+                // handler's `is` pattern reads its tag and payload)
+                Ty::Variant(_) => slot.to_string(),
+                Ty::I64 | Ty::U64 | Ty::U32 | Ty::I8 | Ty::U8 => format!("a2x_v_i64({slot})"),
+                _ => format!("a2x_v_i({slot})"),
+            }
+        };
+        // A delivered scheduler value leaves as the declared type.
+        let unwrap_val = |expr: String, t: &Ty| -> String {
+            match t {
+                Ty::Bool => format!("a2x_un_b({expr})"),
+                Ty::Str | Ty::StrOwned => format!("a2x_un_s({expr})"),
+                Ty::Unit => format!("a2x_un_unit({expr})"),
+                Ty::Variant(_) => expr,
+                Ty::I64 | Ty::U64 => format!("a2x_un_i64({expr})"),
+                _ => format!("a2x_un_i({expr})"),
+            }
+        };
+        let rest = symbol.strip_prefix("__sched_").unwrap_or(symbol);
+        let call = if rest == "sleep" || rest == "stop" {
+            format!("a2x_sched_{rest}({})", slots.join(", "))
+        } else if rest.starts_with("send_") {
+            format!(
+                "a2x_sched_send({}, {})",
+                slots[0],
+                wrap_val(&slots[1], &sig_params[1])
+            )
+        } else if rest.starts_with("ask_") {
+            format!(
+                "a2x_sched_ask({}, {})",
+                slots[0],
+                wrap_val(&slots[1], &sig_params[1])
+            )
+        } else if rest.starts_with("reply_") {
+            format!("a2x_sched_reply({})", wrap_val(&slots[0], &sig_params[0]))
+        } else if rest.starts_with("await_deferred_") {
+            // checked BEFORE the plain `await_` prefix (sign discriminates)
+            unwrap_val(format!("a2x_sched_await_any({})", slots[0]), &ty)
+        } else if rest.starts_with("await_") {
+            unwrap_val(format!("a2x_sched_await({})", slots[0]), &ty)
+        } else if rest.starts_with("recv_") {
+            unwrap_val("a2x_sched_recv()".to_string(), &ty)
+        } else if rest.starts_with("port_") {
+            let port = "a2x_sched_port()";
+            if matches!(ty, Ty::Bool) {
+                format!("bool({port})")
+            } else {
+                port.to_string()
+            }
+        } else if rest.starts_with("stopping_") {
+            "a2x_sched_stopping()".to_string()
+        } else if let Some(task) = rest
+            .strip_prefix("singleton_")
+            .or_else(|| rest.strip_prefix("spawn_"))
+        {
+            let singleton = rest.starts_with("singleton_");
+            // the task driver takes the field initializers as its own parameters
+            let mut driver_args = Vec::new();
+            for k in 2..eval_args.len() {
+                driver_args.push(unwrap_val(format!("a[{}]", k - 2), &sig_params[k]));
+            }
+            let driver = format!(
+                "{}({})",
+                py_fn_name(&format!("__task_{task}")),
+                driver_args.join(", ")
+            );
+            let mut vals = Vec::new();
+            for k in 2..slots.len() {
+                vals.push(wrap_val(&slots[k], &sig_params[k]));
+            }
+            if singleton {
+                let name = match &self.facts.body.exprs[eval_args[0].0 as usize].kind {
+                    hir::ExprKind::StrLit { value } => py_text_arg(value),
+                    _ => format!("a2x_py_text({})", slots[0]),
+                };
+                format!(
+                    "a2x_sched_singleton({name}, {}, [{}], lambda a: {driver})",
+                    slots[1],
+                    vals.join(", ")
+                )
+            } else {
+                format!(
+                    "a2x_sched_spawn({}, [{}], lambda a: {driver})",
+                    slots[1],
+                    vals.join(", ")
+                )
+            }
+        } else if let Some(tail) = rest.strip_prefix("go_") {
+            let name = tail.split_once('_').map(|(_, n)| n).unwrap_or("");
+            let callee = self
+                .view
+                .functions()
+                .iter()
+                .find(|f| f.name == format!("__go_{name}") || f.source_name == name)
+                .map(|f| py_fn_name(f.source_name))
+                .unwrap_or_else(|| py_fn_name(name));
+            let mut vals = Vec::new();
+            let mut driver_args = Vec::new();
+            for k in 1..slots.len() {
+                vals.push(wrap_val(&slots[k], &sig_params[k]));
+                driver_args.push(unwrap_val(format!("a[{}]", k - 1), &sig_params[k]));
+            }
+            format!(
+                "a2x_sched_go([{}], lambda a: {callee}({}))",
+                vals.join(", "),
+                driver_args.join(", ")
+            )
+        } else if rest.starts_with("future_") {
+            // an async block's lazy future: the zero-argument thunk is a
+            // literal closure; its captures ride the adapter's env
+            let Some(thunk) = self.facts.body.exprs.get(eval_args[0].0 as usize) else {
+                return Err(A2xReject::new(
+                    "a2x.internal",
+                    "future thunk expr out of range",
+                ));
+            };
+            let hir::ExprKind::CreateClosure { callee, captures } = &thunk.kind else {
+                return Err(A2xReject::unsupported_expr(format!(
+                    "`{symbol}` requires a literal async body"
+                )));
+            };
+            let f = self
+                .view
+                .fn_by_def(callee.0 as usize)
+                .ok_or_else(|| A2xReject::new("a2x.internal", "future thunk def not in view"))?;
+            let mut env_vals = Vec::new();
+            let mut thunk_args = Vec::new();
+            for (k, c) in captures.iter().enumerate() {
+                let cty = self
+                    .facts
+                    .body
+                    .locals
+                    .get(c.local.0 as usize)
+                    .and_then(|l| self.view.resolve_use_ty(l.ty).ok())
+                    .unwrap_or(Ty::Unit);
+                match c.mode {
+                    hir::CaptureMode::Move => {
+                        // the env takes the value: an owned local dies here
+                        // (a Copy scalar written inside the body is a
+                        // private copy — the source binding stays live)
+                        if !is_cell_scalar(cty) {
+                            self.owned_locals.remove(&c.local.0);
+                        }
+                    }
+                    hir::CaptureMode::Borrow => match cty {
+                        Ty::I32
+                        | Ty::I8
+                        | Ty::U8
+                        | Ty::U32
+                        | Ty::I64
+                        | Ty::U64
+                        | Ty::F32
+                        | Ty::F64
+                        | Ty::Bool
+                        | Ty::Char
+                        | Ty::Str => {}
+                        other => {
+                            return Err(A2xReject::unsupported_op(format!(
+                                "borrow capture of `{}` in an async body awaits the closure-env unit",
+                                other.as_str()
+                            )));
+                        }
+                    },
+                    hir::CaptureMode::Shared => {
+                        return Err(A2xReject::unsupported_op(
+                            "shared (var-cell write-through) captures in an async body await the closure-env unit",
+                        ));
+                    }
+                }
+                let span = (
+                    self.facts.body.exprs[eval_args[0].0 as usize].span.start as u32,
+                    self.facts.body.exprs[eval_args[0].0 as usize].span.end as u32,
+                );
+                let source = self.read_local(c.local.0, span)?;
+                env_vals.push(wrap_val(&source, &cty));
+                thunk_args.push(unwrap_val(format!("a[{k}]"), &cty));
+            }
+            let result_wrap = match f.result {
+                Ty::I32 => "a2x_v_i",
+                Ty::Bool => "a2x_v_b",
+                Ty::Str | Ty::StrOwned => "a2x_v_s",
+                Ty::Unit => "a2x_v_unit",
+                other => {
+                    return Err(A2xReject::unsupported_type(format!(
+                        "an async body returning `{}` is outside the scheduler value domain",
+                        other.as_str()
+                    )));
+                }
+            };
+            format!(
+                "a2x_sched_future_lazy(lambda a: {result_wrap}({}({})), [{}])",
+                py_fn_name(f.source_name),
+                thunk_args.join(", "),
+                env_vals.join(", ")
+            )
+        } else if rest == "detach" {
+            format!("a2x_sched_detach({})", slots[0])
+        } else {
+            return Err(A2xReject::unsupported_expr(format!(
+                "scheduler intrinsic `{symbol}` is outside the a2py support domain"
+            )));
+        };
+        let t = self.fresh_temp();
+        self.emit_line(&format!("{t} = {call}"));
         Ok(t)
     }
 

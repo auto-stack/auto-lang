@@ -29,6 +29,7 @@ pub mod print;
 pub mod provider;
 pub mod py_contract;
 pub mod runtime;
+pub mod sched;
 pub mod seed;
 
 pub use cert::{

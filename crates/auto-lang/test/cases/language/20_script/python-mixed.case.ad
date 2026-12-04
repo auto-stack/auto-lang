@@ -391,14 +391,9 @@ recipe: "ac-a2py/hir-stdlib-run-v1"
 profile: "python-script"
 entry: "main"
 caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
-exit: 0
-
-#### stdout
-compare: "lf"
-
-```text
-value:0
-```
+stage: "resolve"
+code: "source.py-domain"
+message-contains: "extract an Auto number"
 
 ### Probe ac-direct
 #ignore
@@ -446,14 +441,9 @@ recipe: "ac-a2py/hir-stdlib-run-v1"
 profile: "python-script"
 entry: "main"
 caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
-exit: 0
-
-#### stdout
-compare: "lf"
-
-```text
-value:0
-```
+stage: "resolve"
+code: "source.py-domain"
+message-contains: "extract an Auto number"
 
 ### Probe ac-direct
 #ignore
@@ -501,14 +491,9 @@ recipe: "ac-a2py/hir-stdlib-run-v1"
 profile: "python-script"
 entry: "main"
 caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
-exit: 0
-
-#### stdout
-compare: "lf"
-
-```text
-value:0
-```
+stage: "resolve"
+code: "source.py-domain"
+message-contains: "extract an Auto number"
 
 ### Probe ac-direct
 #ignore
@@ -556,14 +541,9 @@ recipe: "ac-a2py/hir-stdlib-run-v1"
 profile: "python-script"
 entry: "main"
 caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
-exit: 0
-
-#### stdout
-compare: "lf"
-
-```text
-value:0
-```
+stage: "resolve"
+code: "source.py-domain"
+message-contains: "extract an Auto number"
 
 ### Probe ac-direct
 #ignore
@@ -611,14 +591,9 @@ recipe: "ac-a2py/hir-stdlib-run-v1"
 profile: "python-script"
 entry: "main"
 caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
-exit: 0
-
-#### stdout
-compare: "lf"
-
-```text
-value:0
-```
+stage: "resolve"
+code: "source.py-domain"
+message-contains: "extract an Auto number"
 
 ### Probe ac-direct
 #ignore
@@ -658,13 +633,13 @@ code: "source.type-mismatch"
 message-contains: "predicate taking one Str element and returning bool"
 
 ### Probe a2py
-recipe: "ac-a2py/hir-language-run-v1"
-profile: "language"
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
 entry: "main"
-caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+caps: ["ac.source.language.av/v1"]
 stage: "resolve"
 code: "source.type-mismatch"
-
+message-contains: "predicate taking one Str element and returning bool"
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
@@ -715,14 +690,9 @@ recipe: "ac-a2py/hir-stdlib-run-v1"
 profile: "python-script"
 entry: "main"
 caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
-exit: 0
-
-#### stdout
-compare: "lf"
-
-```text
-value:0
-```
+stage: "resolve"
+code: "source.type-mismatch"
+message-contains: "predicate taking one Str element and returning bool"
 
 ### Probe ac-direct
 #ignore

@@ -560,6 +560,21 @@ pub fn render_coll_seed_helpers(coll: &SeedColl) -> String {
     let mut out = String::new();
     for r in &coll.records {
         let rname = sanitize_ident(&r.name);
+        // PLAN-1169: a generator ITERATOR record is a handle — AV aliases
+        // the generator frame through every copy of the handle, so its
+        // captured owned locals are shared, never deep-copied and never
+        // released by a handle's own drop (the `close` pattern clones the
+        // handle and runs the finally chain on the copy, which must see
+        // the caller's objects)
+        if r.name.starts_with("__ace_iter_") {
+            out.push_str(&format!(
+                "def a2x_py_rec_free_{rname}(rec):\n    # a handle drop releases nothing: the frame is shared\n    return\n\n"
+            ));
+            out.push_str(&format!(
+                "def a2x_py_rec_clone_{rname}(src):\n    return dict(src)\n\n"
+            ));
+            continue;
+        }
         out.push_str(&format!("def a2x_py_rec_free_{rname}(rec):\n"));
         out.push_str("    if rec is None:\n        return\n");
         let mut wrote = false;
