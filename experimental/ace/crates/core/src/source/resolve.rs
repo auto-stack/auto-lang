@@ -19063,6 +19063,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                         );
                     }
                     if ann_vt == Some(VT::I32) {
+                        value = self.coerce_age_opt_to_int(value);
                         if let Some(scan_args) = self.extract_text_find_args(&value) {
                             self.used_intrinsics.insert("__ace_text_find");
                             value = ResolvedExpr {
@@ -19270,6 +19271,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                     // `var px = []` 模型状态）时元素级物化为 Dyn。
                     if expect == Some(VT::I32) {
                         value = self.legacy_text_find_index(value);
+                        value = self.coerce_age_opt_to_int(value);
                     }
                     if let Some(want) = expect {
                         if matches!(want, VT::List(_)) {
@@ -19497,6 +19499,8 @@ impl<'a, 's> FnResolver<'a, 's> {
                                 value = Self::coerce_dynamic(value, VT::Dyn);
                             } else if value.vt == VT::Dyn && Self::is_age_dyn_scalar_target(self.fn_result) {
                                 value = Self::coerce_dynamic(value, self.fn_result);
+                            } else if self.fn_result == VT::I32 {
+                                value = self.coerce_age_opt_to_int(value);
                             }
                         }
                         self.reject_elem_view_use(&value, "the returned value");
@@ -19549,6 +19553,8 @@ impl<'a, 's> FnResolver<'a, 's> {
                                 value = Self::coerce_dynamic(value, VT::Dyn);
                             } else if value.vt == VT::Dyn && Self::is_age_dyn_scalar_target(self.fn_result) {
                                 value = Self::coerce_dynamic(value, self.fn_result);
+                            } else if self.fn_result == VT::I32 {
+                                value = self.coerce_age_opt_to_int(value);
                             }
                         }
                         self.reject_elem_view_use(&value, "the returned value");
@@ -24952,9 +24958,11 @@ impl<'a, 's> FnResolver<'a, 's> {
                     {
                         if r.vt == VT::I32 {
                             l = self.legacy_text_find_index(l);
+                            l = self.coerce_age_opt_to_int(l);
                         }
                         if l.vt == VT::I32 {
                             r = self.legacy_text_find_index(r);
+                            r = self.coerce_age_opt_to_int(r);
                         }
                     }
                     if l.vt == VT::Dyn && r.vt == VT::Dyn {
@@ -25453,6 +25461,32 @@ impl<'a, 's> FnResolver<'a, 's> {
             }],
         };
         Some(index)
+    }
+
+    fn coerce_age_opt_to_int(&self, value: ResolvedExpr) -> ResolvedExpr {
+        if !self.coll.age_package {
+            return value;
+        }
+        let RExprKind::CallFn { fn_index, args } = &value.kind else {
+            return value;
+        };
+        let Some(opt_sig) = self.sigs.get(super::adapter::STDLIB_TEXT_TO_INT_OPT) else {
+            return value;
+        };
+        if opt_sig.index != *fn_index {
+            return value;
+        }
+        let Some(int_sig) = self.sigs.get("__std_text_to_int") else {
+            return value;
+        };
+        ResolvedExpr {
+            span: value.span,
+            vt: VT::I32,
+            kind: RExprKind::CallFn {
+                fn_index: int_sig.index,
+                args: args.clone(),
+            },
+        }
     }
 
     /// Legacy text find returns -1 in integer expressions. Pattern
@@ -29045,6 +29079,18 @@ impl<'a, 's> FnResolver<'a, 's> {
             *value = self.coll.age_widget_numeric_cast(int, VT::F32);
         }
         if self.coll.age_package {
+            if want == VT::I32 {
+                let span = value.span;
+                let orig = std::mem::replace(
+                    value,
+                    ResolvedExpr {
+                        span,
+                        vt: VT::Unit,
+                        kind: RExprKind::Unit,
+                    },
+                );
+                *value = self.coerce_age_opt_to_int(orig);
+            }
             if value.vt == VT::Dyn && Self::is_age_dyn_scalar_target(want) {
                 let span = value.span;
                 let orig = std::mem::replace(
