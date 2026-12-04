@@ -1948,10 +1948,26 @@ pub fn run_check(
         } else {
             "mn.at"
         };
+        let is_project = recipe == LANGUAGE_RECIPE
+            && (case.files.len() > 1
+                || mn.caps.iter().any(|c| c == "ac.source.modules.packages/v1"));
         if recipe == LANGUAGE_RECIPE {
             if case.spec.source.syntax == auto_test_case::contract::Syntax::AutoScript {
                 request["source_syntax"] = serde_json::json!("auto-script");
                 request["source_path"] = serde_json::json!(expected_diag_path);
+            }
+            if is_project {
+                let files: Vec<_> = case.files[1..]
+                    .iter()
+                    .map(|file| {
+                        serde_json::json!({
+                            "path": file.virtual_path,
+                            "source_b64": b64(&file.bytes),
+                        })
+                    })
+                    .collect();
+                request["project"] =
+                    serde_json::json!({"entry_path": case.entry_path, "files": files});
             }
             if let Some(foreign) = &mn.foreign {
                 if foreign.kind == "python" || foreign.provider == "py" {
@@ -2139,12 +2155,26 @@ pub fn run_check(
                     // the judged code/message become the primary cause's
                     // RAW stage/code (never the generic mn.* shell).
                     let raw_line = resp_result.as_deref().unwrap_or("");
+                    let (diag_path, diag_candidate): (&str, &[u8]) = if is_project {
+                        let snap_path = resp
+                            .get("source_error")
+                            .and_then(|s| s.get("path"))
+                            .and_then(|v| v.as_str())
+                            .unwrap_or(&case.entry_path);
+                        case.files
+                            .iter()
+                            .find(|f| f.virtual_path == snap_path)
+                            .map(|f| (f.virtual_path.as_str(), f.bytes.as_slice()))
+                            .unwrap_or((&case.entry_path, source.as_slice()))
+                    } else {
+                        (expected_diag_path, source.as_slice())
+                    };
                     match source_diag::admit(
                         raw_line,
                         &resp,
-                        expected_diag_path,
+                        diag_path,
                         &source_diag::OperationExpectation::Cold {
-                            candidate: &source,
+                            candidate: diag_candidate,
                             step: None,
                         },
                     ) {

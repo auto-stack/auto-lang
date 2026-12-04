@@ -251,6 +251,137 @@ pub(crate) fn prepare_ct_language(
     ace_source_cte::product::prepare_auto_ct(&mut service, program, source, path, caps)
 }
 
+fn project_module_input(
+    path: &str,
+    source: String,
+) -> Option<ace_core::source::packages::PackageModuleInput> {
+    let (package, file) = path.split_once('/').unwrap_or(("auto", path));
+    let id = file.strip_suffix(".at").or_else(|| file.strip_suffix(".as"))?;
+    let valid_segment = |part: &str| {
+        part.bytes()
+            .next()
+            .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
+            && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    };
+    if !valid_segment(package) || !valid_segment(id) {
+        return None;
+    }
+    Some(ace_core::source::packages::PackageModuleInput {
+        package: package.into(),
+        version: "0".into(),
+        id: id.into(),
+        source,
+        provider: None,
+    })
+}
+
+pub(crate) fn compile_language_project(
+    entry_path: &str,
+    files: std::collections::BTreeMap<String, String>,
+    caps: &[String],
+) -> Result<Domain, (String, String, sd::CompileFailure)> {
+    use ace_core::atom_text::{Diagnostic, Stage};
+    let profile = sd::SourceProfile::Language;
+    let make_fail = |path: String, src: String, diagnostics: Vec<Diagnostic>| {
+        (
+            path,
+            src,
+            sd::CompileFailure {
+                profile,
+                attempted: vec![profile],
+                surface_rejections: Vec::new(),
+                diagnostics,
+            },
+        )
+    };
+    let mut paths = std::collections::BTreeMap::new();
+    let mut inputs = Vec::with_capacity(files.len());
+    let mut entry = None;
+    for (path, source) in &files {
+        let Some(module) = project_module_input(path, source.clone()) else {
+            return Err(make_fail(
+                path.clone(),
+                source.clone(),
+                vec![Diagnostic::new(
+                    Stage::Bind,
+                    "source.module-path",
+                    "project files must use module.at or package/module.at",
+                    ace_core::atom_text::Span { start: 0, end: 0 },
+                )],
+            ));
+        };
+        let key = format!("{}::{}", module.package, module.id);
+        if path == entry_path {
+            entry = Some(key.clone());
+        }
+        if paths.insert(key.clone(), path.clone()).is_some() {
+            return Err(make_fail(
+                path.clone(),
+                source.clone(),
+                vec![Diagnostic::new(
+                    Stage::Bind,
+                    "source.module-identity",
+                    format!("duplicate package module {key}"),
+                    ace_core::atom_text::Span { start: 0, end: 0 },
+                )],
+            ));
+        }
+        inputs.push(module);
+    }
+    let Some(entry) = entry else {
+        let src = files.get(entry_path).cloned().unwrap_or_default();
+        return Err(make_fail(
+            entry_path.to_string(),
+            src,
+            vec![Diagnostic::new(
+                Stage::Bind,
+                "source.module-path",
+                "project files must use module.at or package/module.at",
+                ace_core::atom_text::Span { start: 0, end: 0 },
+            )],
+        ));
+    };
+    match ace_source_query::modules::packages::compile_package_product_auto_prepared(
+        &inputs,
+        &entry,
+        caps,
+        ace_core::source::cst::FrontBudget::WORK_OWNED_64MIB,
+        |bound| {
+            if !bound
+                .segments
+                .iter()
+                .any(|segment| segment.source.contains('#'))
+            {
+                return Ok(());
+            }
+            let mut source = String::with_capacity(bound.source_len());
+            for segment in &bound.segments {
+                while source.len() < segment.start {
+                    source.push('\n');
+                }
+                source.push_str(&segment.source);
+            }
+            prepare_ct_language(&mut bound.program, &source, &entry, &bound.capabilities)
+        },
+    ) {
+        Ok(product) => Ok(Domain::LanguageAuto(product.compiled)),
+        Err(ds) => {
+            let d = &ds[0];
+            let failing_path = paths
+                .get(&d.module)
+                .map(String::as_str)
+                .unwrap_or(entry_path)
+                .to_string();
+            let failing_source = files.get(&failing_path).cloned().unwrap_or_default();
+            Err(make_fail(
+                failing_path,
+                failing_source,
+                vec![d.diagnostic.clone()],
+            ))
+        }
+    }
+}
+
 pub(crate) fn compile_language(
     src: &str,
     module_path: &str,
@@ -681,6 +812,54 @@ impl MnDriver {
                 })
         };
         self.foreign_language = None;
+        MnRequest::of(result, obs, workdir)
+    }
+
+    /// PLAN-1171 (T-04): multi-file / package language-lane request using the
+    /// shared `compile_package_product_auto_prepared` front door.
+    #[allow(clippy::too_many_arguments)]
+    pub fn request_language_project(
+        &mut self,
+        entry_path: &str,
+        files: std::collections::BTreeMap<String, String>,
+        entry: &str,
+        caps: &[String],
+        workdir: &Path,
+        trace_lib: Option<&Path>,
+    ) -> MnRequest {
+        let mut obs = Obs::default();
+        self.foreign_language = None;
+        let total_bytes: usize = files.values().map(|s| s.len()).sum();
+        let entry_src = files.get(entry_path).cloned().unwrap_or_default();
+        let result = if total_bytes > MAX_INPUT_BYTES {
+            Err(MnError::Unsupported(
+                "input-size",
+                format!("project source is {total_bytes} bytes, above the frozen input cap"),
+            ))
+        } else {
+            compile_language_project(entry_path, files, caps)
+                .map_err(|(failing_path, failing_src, failure)| {
+                    obs.counter("frontend_reject", 1);
+                    sd::mn_error_from_compile_failure(
+                        &failing_src,
+                        &failing_path,
+                        failure,
+                        sd::Operation::cold(&failing_src),
+                    )
+                })
+                .and_then(|compiled| {
+                    let snapshot = ace_av_core::contract::fnv1a64(entry_src.as_bytes());
+                    self.run_arm(
+                        compiled.arm(),
+                        compiled.checked(),
+                        entry,
+                        workdir,
+                        trace_lib,
+                        snapshot,
+                        &mut obs,
+                    )
+                })
+        };
         MnRequest::of(result, obs, workdir)
     }
 
@@ -2393,5 +2572,32 @@ mod p969_audit03_tests {
             Ok(_) => panic!("forbidden IO in CTE must reject"),
         };
         assert_eq!(io_err.diagnostics[0].code, "cte.capability/denied");
+    }
+
+    #[test]
+    fn compile_language_project_resolves_multifile_and_rejects_missing_import() {
+        let files = std::collections::BTreeMap::from([
+            (
+                "main.at".to_string(),
+                "use lib.answer\nfn main() int { return answer() }".to_string(),
+            ),
+            (
+                "lib.at".to_string(),
+                "pub fn answer() int { return 42 }".to_string(),
+            ),
+        ]);
+        if let Err((_, _, e)) = compile_language_project("main.at", files, &[]) {
+            panic!("expected multifile compile success, got {e:?}");
+        }
+
+        let missing = std::collections::BTreeMap::from([(
+            "main.at".to_string(),
+            "use absent.answer\nfn main() int { return answer() }".to_string(),
+        )]);
+        let (_, _, err) = match compile_language_project("main.at", missing, &[]) {
+            Err(e) => e,
+            Ok(_) => panic!("missing import must reject"),
+        };
+        assert_eq!(err.diagnostics[0].code, "source.module-missing");
     }
 }
