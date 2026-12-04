@@ -482,6 +482,8 @@ mod https_scraper_1218;
 mod plan1216_wave3_av;
 #[path = "cases/plan1216_wave4_av.rs"]
 mod plan1216_wave4_av;
+#[path = "cases/plan1216_wave4b_av.rs"]
+mod plan1216_wave4b_av;
 #[path = "cases/ffi_frame_1219.rs"]
 mod ffi_frame_1219;
 #[path = "cases/storage_io_1220.rs"]
