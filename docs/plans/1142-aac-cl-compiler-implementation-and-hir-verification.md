@@ -547,6 +547,9 @@ end
 - F-4 文档修正随本条落入（AC-03 partial、T-11 标题、`current_step: 11`）。**未处理**：F-5（安静机器上的固定组通过记录）、合并 `master`（领先 base 91 个提交）后重验、SD-01..03 沉淀——均为合并前的待清门。
 - 正式复审文档：[reports/1142-review-r7.md](reports/1142-review-r7.md)。下一步：按复审 §10 清合并前各门；T-03–T-07 的具名未交部分是否在本计划内继续或再有界修订，待用户裁定。
 
+- **2026-12-04（合并 `master` 后重验）**：`e6a010698e` 将分支并入 `master@6cc4b4d8f6`（领先 base 91 个提交，**零冲突**；`auto-source.at` 与 `syntax_grammar_data.at` 在 base 与该 `master` 间无变化，未重生成文法）。**上游回归**：`master@3300c6cb6a`（PLAN-1223，当日 19:00）给 `MnError` 增加 `MirVerify` 变体，但 `experimental/ace/crates/aac-bridge/src/execution.rs` 的 `native_failure` 未覆盖——该 `match` 在 master、base、合并结果三处相同，即 **`master` 自身编不过 `ace-aac-bridge`**，首轮重验因此整轮无效（645 行全 `adapter_error`，作废）。修复 `24a0dc8c8d`（一行分支：`MirVerify` → `FailureKind::Admission`；归属应记 PLAN-1223，请复核分类）。
+  - 重验（`gen1-s24` / `native-s24` / `native-plain-s24`，树 = `24a0dc8c8d`）：矩阵 `cl-s24` **203 PASS / 17 FAIL / 404 named_gap / 0 adapter_error**，wall 264.6 s；语料由 625 增至 645 行，新增 20 行均为 `no_paired_av_check`（不在分母 624 内），对 `cl-s20` 原有行**逐行 0 差异**。套件：`semantic_conformance` 78/78、`conformance` 53/53（2 路）、`ac_gen1` 15/15；墙钟门红 `aac1050_mir` 67/69（`aac1068_t16` 两条）、`ace-aac-gen1` 13/14（语料扫描）——不充 PASS。
+
 ## 10. 待澄清事项
 
 - 原 dense 输入可追溯身份已由 T-02 核定：**不可恢复**（1054 材料全删），本轮以独立同形样本替代并记录形状与成本差异；「同原预算」不再可声称，规模条款按 AC-01 partial 处理。
