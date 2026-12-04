@@ -4473,6 +4473,7 @@ struct Engine<'a> {
     /// PLAN-1136: nonzero while an `ext` block's members are projected —
     /// the only place an operator method may be declared.
     ext_depth: u32,
+    allow_handler_return_value: bool,
 }
 
 fn first_leaf_span(cx: &Cx, node: u32) -> Span {
@@ -5395,6 +5396,7 @@ impl<'a> Engine<'a> {
             vals: Vec::new(),
             global_item: None,
             ext_depth: 0,
+            allow_handler_return_value: false,
         }
     }
 
@@ -5745,7 +5747,10 @@ impl<'a> Engine<'a> {
                 }
                 "age-msg-member" => self.collect_msg_variants(member, &mut messages),
                 "age-on-widget-member" => {
+                    let prev = self.allow_handler_return_value;
+                    self.allow_handler_return_value = true;
                     self.collect_widget_handlers(member, &mut handlers, &[]);
+                    self.allow_handler_return_value = prev;
                 }
                 _ => {}
             }
@@ -10653,16 +10658,23 @@ impl<'a> Engine<'a> {
                 Some(self.project_handler_call(inner, call_node))
             }
             "age-on-return" => {
-                if let Some(value) = self.cx.field_child(inner, "value") {
-                    let span = self.cx.span_of(value);
-                    self.cx.reject(span, || Diagnostic::new(
-                        Stage::Text,
-                        "source.age.handler-return-value",
-                        "a widget handler cannot return a value",
-                        span,
-                    ));
-                }
-                Some(ComponentStmt::Return { span: self.cx.span_of(inner) })
+                let value = if let Some(value_node) = self.cx.field_child(inner, "value") {
+                    if !self.allow_handler_return_value {
+                        let span = self.cx.span_of(value_node);
+                        self.cx.reject(span, || Diagnostic::new(
+                            Stage::Text,
+                            "source.age.handler-return-value",
+                            "a widget handler cannot return a value",
+                            span,
+                        ));
+                        None
+                    } else {
+                        Some(self.project_expr_sync(value_node))
+                    }
+                } else {
+                    None
+                };
+                Some(ComponentStmt::Return { value, span: self.cx.span_of(inner) })
             }
             "age-on-assign" => {
                 let field_leaf = self
@@ -11210,7 +11222,10 @@ impl<'a> Engine<'a> {
             .cx
             .children(a)
             .into_iter()
-            .filter(|&c| self.cx.tree.kind(c) == field_kind)
+            .filter(|&c| {
+                let kind = self.cx.tree.kind(c);
+                kind == field_kind || self.rule_name_of_kind(kind) == "age-keyword-field-member"
+            })
             .collect();
         fnodes.sort_by_key(|&n| self.cx.tree.abs_range(n).0);
         for f in fnodes {
@@ -11545,7 +11560,9 @@ impl<'a> Engine<'a> {
                 .find(|&x| self.cx.tree.node(x).flags & FLAG_TRIVIA == 0)
                 .unwrap_or(c_raw);
             let kind = self.cx.tree.kind(c);
-            if kind == self.cx.k.field_member {
+            if kind == self.cx.k.field_member
+                || self.rule_name_of_kind(kind) == "age-keyword-field-member"
+            {
                 if self.cx.field_child(c, "attribute").is_some() {
                     self.project_decl_attributes(c, c, true);
                 }
@@ -11647,7 +11664,9 @@ impl<'a> Engine<'a> {
                 .find(|&x| self.cx.tree.node(x).flags & FLAG_TRIVIA == 0)
                 .unwrap_or(c_raw);
             let kind = self.cx.tree.kind(c);
-            if kind == self.cx.k.field_member {
+            if kind == self.cx.k.field_member
+                || self.rule_name_of_kind(kind) == "age-keyword-field-member"
+            {
                 let span = self.cx.span_of(c);
                 self.cx.reject(span, || {
                     Diagnostic::new(

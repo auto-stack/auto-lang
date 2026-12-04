@@ -417,6 +417,8 @@ fn p981_age_package_grammar_id_is_frozen() {
         // PLAN-1216 Wave 5a: `cut: true` on `lbrace` in `age-node-c-item`, `age-store-item`,
         // `age-model-member`, `age-msg-member`, `age-on-widget-member`, plus `age-text-attrs-expr-body`
         // (`text (attrs) { expr }`) on `age-package`.
-        "53970aaf2b5c79274dba7ec4fcec2e044ac019d56ff37fbd3e30ad7caeaee16d"
+        // PLAN-1216 Wave 5b: `age-keyword-field-member` (`r-link` field in `type`
+        // members) on `age-package`; all other frozen profiles remain byte-identical.
+        "3cc69a3b12722f59640f9de62689f54f2562e0775484058d8bc5da5213c369e5"
     );
 }
