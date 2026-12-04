@@ -4583,16 +4583,21 @@ fn walk_widget_sites(
                         if import.bound_name() != element.tag {
                             return None;
                         }
-                        let [module, name] = import.path.as_slice() else {
-                            return None;
+                        let (pkg, module, name): (&str, String, &str) = match import.path.as_slice()
+                        {
+                            [module, name] => (own_package, module.clone(), name.as_str()),
+                            [pkg, rest @ .., name] if !rest.is_empty() => {
+                                (pkg.as_str(), rest.join("."), name.as_str())
+                            }
+                            _ => return None,
                         };
-                        supplied.get(own_package)?.iter().copied().find(|target| {
+                        supplied.get(pkg)?.iter().copied().find(|target| {
                             target
                                 .module
                                 .split_once("::")
                                 .is_some_and(|(_, id)| id == module)
-                                && target.node.authored_name == *name
-                                && target.node.legacy_widget
+                                && target.node.authored_name == name
+                                && (target.node.legacy_widget || target.node.public)
                         })
                     });
                     if imported_widget.is_none()
@@ -4605,27 +4610,22 @@ fn walk_widget_sites(
                         .get(&(component.module.clone(), element.span.start))
                         .map(|&index| &components[index]);
                     let matches_vec: Vec<_> = if let Some(selected) = specialized {
-                        widgets
-                            .iter()
-                            .copied()
-                            .filter(|target| {
-                                selected.module == target.module
-                                    && selected.node.name.name == target.node.name.name
-                            })
-                            .collect()
+                        if widgets.iter().any(|target| {
+                            selected.module == target.module
+                                && selected.node.name.name == target.node.name.name
+                        }) || imported_widget.is_some()
+                        {
+                            vec![selected]
+                        } else {
+                            Vec::new()
+                        }
                     } else if let Some(selected) = imported_widget {
-                        widgets
-                            .iter()
-                            .copied()
-                            .filter(|target| {
-                                selected.module == target.module
-                                    && selected.node.name.name == target.node.name.name
-                            })
-                            .collect()
+                        vec![selected]
                     } else {
                         let mut tier_matches = Vec::new();
                         for pkg_name in &package_tiers {
                             let found: Vec<_> = visible_widgets(pkg_name)
+                                .copied()
                                 .filter(|target| widget_tag_matches(&element.tag, &target.node.name.name))
                                 .collect();
                             if !found.is_empty() {
