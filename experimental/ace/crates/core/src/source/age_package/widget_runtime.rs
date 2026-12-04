@@ -371,6 +371,16 @@ pub(super) fn passthrough_callback<'a>(
     all_identity.then_some(call.channel.as_str())
 }
 
+/// PLAN-1216 Wave 5j: pure no-op handler on a stateless child widget
+/// (e.g. `.DraftEdit(v) -> {}`, `.Close -> {}`) — performs no state mutation
+/// and no channel call, so no model record is required.
+pub(super) fn noop_handler(handler: &ComponentHandler) -> bool {
+    !handler.body_foreign
+        && !handler.unprojected_body
+        && handler.stmts.is_empty()
+        && handler.channel_calls.is_empty()
+}
+
 fn add_model(
     index: usize,
     node: &ComponentNode,
@@ -441,6 +451,7 @@ fn add_model(
             unit_callback(node, handler).is_some()
                 || unit_callback_literal(node, handler).is_some()
                 || passthrough_callback(node, handler).is_some()
+                || noop_handler(handler)
         })
     {
         return Ok(output);
