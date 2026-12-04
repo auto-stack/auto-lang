@@ -83,3 +83,10 @@ total_steps: 5
 - **`A09` (`compile_component_scenario_with_initials` `Auto` profile)**：`age_component.rs` 在场景编译器中同步检测 `needs_coll && has_borrowed_str_param`（含 `node.messages` `str` 载荷），按需切换 `SourceProfile::Auto` + `verify_auto_language_age_elem_view`。
 - **`A25` (目录包别名跨模块等价)**：`packages/binding.rs` 在 `directory_packages` 中补充 declaring unit package 作用域，并在 Store 继承导入冲突检查中按目录包别名解析同一 `(target_key, symbol)` 对（保留异模块同名冲突的 `source.age.store-import` 拒绝）。
 - **回归测试**：`experimental/ace/crates/core/tests/cases/plan1216_wave2.rs`（3 用例全绿）。
+
+## Wave 3 实施记录（零语法哈希变更）
+
+- **`A09` (`039-syslog` 单文件 `HirDomain::Closures` lowering)**：`crates/av/src/age_component.rs` `execute_value` 为 `HirDomain::Closures` 分派 `ace_lowering::lower_checked_age_package`。
+- **`A18` (`018-book-reader` `dynamic` 内建类型词)**：`packages/binding.rs`、`resolve.rs`、`age_package.rs`、`age_component.rs` 将未遮蔽的 `dynamic` 作为 `VT::Dyn` 内建类型别名并启用 `SourceProfile::Auto`。
+- **`A25` (`026-database` Store 扁平记录元素克隆)**：`resolve.rs` 允许 `age_package` 下含纯文本/布尔/数值字段的扁平记录元素局部读取（与 `legacy_widget` 同规则），普通 Auto `source.view-escape` 保持不变。
+- **回归测试**：`experimental/ace/crates/core/tests/cases/plan1216_wave3.rs`（2 用例）+ `experimental/ace/crates/av/tests/cases/plan1216_wave3_av.rs`（1 用例）全绿。

@@ -1935,6 +1935,7 @@ pub fn compile_age_package_event_program_with_node(
                     ann.kind,
                     TypeRef::Optional(_) | TypeRef::Builtin(TypeWord::U64 | TypeWord::I64)
                 )
+                || matches!(&ann.kind, TypeRef::Record(id) if id.name == "dynamic")
                 || matches!(&ann.kind, TypeRef::Generic { name, args }
                     if ((name.name == "Option" || name.name == "Future") && args.len() == 1)
                         || ((name.name == crate::source::sched_desugar::ACTOR_PAYLOAD_TYPE
@@ -2208,6 +2209,7 @@ fn compile_age_package_mode(
                 ann.kind,
                 TypeRef::Optional(_) | TypeRef::Builtin(TypeWord::U64 | TypeWord::I64)
             )
+            || matches!(&ann.kind, TypeRef::Record(id) if id.name == "dynamic")
             || matches!(&ann.kind, TypeRef::Generic { name, args }
                 if ((name.name == "Option" || name.name == "Future") && args.len() == 1)
                     || ((name.name == crate::source::sched_desugar::ACTOR_PAYLOAD_TYPE

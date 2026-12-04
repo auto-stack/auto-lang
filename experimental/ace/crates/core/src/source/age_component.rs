@@ -7572,6 +7572,7 @@ fn list_new_from_array(value: Expr, elem: &TypeAnn) -> Expr {
 pub fn field_ann(f: &ComponentField) -> Option<TypeAnn> {
     if let Some(ann) = &f.collection_type {
         if matches!(&ann.kind, TypeRef::Optional(_))
+            || matches!(&ann.kind, TypeRef::Record(id) if id.name == "dynamic")
             || matches!(&ann.kind, TypeRef::Generic { name, args } if (name.name == "Option" && args.len() == 1) || ((name.name == super::sched_desugar::ACTOR_PAYLOAD_TYPE || name.name == super::resolve::INFERRED_OBJECT_TYPE) && args.is_empty()))
         {
             return Some(ann.clone());

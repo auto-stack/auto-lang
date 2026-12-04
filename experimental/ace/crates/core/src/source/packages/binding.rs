@@ -4109,6 +4109,7 @@ impl<'a> Walker<'a> {
                 name.name.as_str(),
                 crate::source::sched_desugar::ACTOR_PAYLOAD_TYPE
                     | crate::source::resolve::INFERRED_OBJECT_TYPE
+                    | "dynamic"
             )
         {
             return Ok(name.name.clone());
@@ -4215,6 +4216,7 @@ impl<'a> Walker<'a> {
                 name,
                 crate::source::sched_desugar::ACTOR_PAYLOAD_TYPE
                     | crate::source::resolve::INFERRED_OBJECT_TYPE
+                    | "dynamic"
             )
     }
     /// 裸全局名 -> 全局符号（本模块 const/store，或导入常量）。

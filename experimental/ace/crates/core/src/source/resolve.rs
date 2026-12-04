@@ -6111,6 +6111,7 @@ fn vt_of_ann_coll(
                 }
                 VT::List(coll.intern_list(VT::StrOwned))
             }
+            None if id.name == "dynamic" && (coll.ordinary_auto || coll.age_future) => VT::Dyn,
             None => {
                 diags.push(Diagnostic::new(
                     Stage::Bind,
@@ -18711,7 +18712,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                         && Self::is_whole_elem_view(&value)
                         && matches!(value.vt, VT::Rec(ri) if
                             (!*mutable && self.coll.legacy_text_records.contains(&ri))
-                            || (legacy_widget && self.records[ri].fields.iter().all(|field|
+                            || ((legacy_widget || self.coll.age_package) && self.records[ri].fields.iter().all(|field|
                                 field.vt.is_text() || field.vt == VT::Bool || vt_is_numeric(field.vt))))
                     {
                         value = ResolvedExpr {
