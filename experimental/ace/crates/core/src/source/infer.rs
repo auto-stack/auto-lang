@@ -1312,7 +1312,7 @@ fn infer_empty_lists(program: &mut Program, ctx: &mut Ctx) {
                 if first == TypeRef::Inferred
                     || pushes
                         .iter()
-                        .any(|tr| *tr != first || *tr == TypeRef::Inferred)
+                        .any(|tr| !type_ref_same(tr, &first) || *tr == TypeRef::Inferred)
                 {
                     return None;
                 }
@@ -1322,6 +1322,46 @@ fn infer_empty_lists(program: &mut Program, ctx: &mut Ctx) {
         if !element.is_empty() {
             patch_empty_lists(&mut f.body, &element);
         }
+    }
+}
+
+fn type_ref_same(a: &TypeRef, b: &TypeRef) -> bool {
+    match (a, b) {
+        (TypeRef::Builtin(x), TypeRef::Builtin(y)) => x == y,
+        (TypeRef::TyVar(x), TypeRef::TyVar(y)) | (TypeRef::Record(x), TypeRef::Record(y)) => {
+            x.name == y.name
+        }
+        (TypeRef::Generic { name: na, args: aa }, TypeRef::Generic { name: nb, args: ab }) => {
+            na.name == nb.name
+                && aa.len() == ab.len()
+                && aa
+                    .iter()
+                    .zip(ab.iter())
+                    .all(|(x, y)| type_ref_same(&x.kind, &y.kind))
+        }
+        (TypeRef::Optional(x), TypeRef::Optional(y))
+        | (TypeRef::ResultBang(x), TypeRef::ResultBang(y))
+        | (TypeRef::Stream(x), TypeRef::Stream(y)) => type_ref_same(&x.kind, &y.kind),
+        (TypeRef::Tuple(xs), TypeRef::Tuple(ys)) => {
+            xs.len() == ys.len()
+                && xs
+                    .iter()
+                    .zip(ys.iter())
+                    .all(|(x, y)| type_ref_same(&x.kind, &y.kind))
+        }
+        (
+            TypeRef::Function { params: pa, result: ra },
+            TypeRef::Function { params: pb, result: rb },
+        ) => {
+            pa.len() == pb.len()
+                && pa
+                    .iter()
+                    .zip(pb.iter())
+                    .all(|(x, y)| type_ref_same(&x.kind, &y.kind))
+                && type_ref_same(&ra.kind, &rb.kind)
+        }
+        (TypeRef::Inferred, TypeRef::Inferred) => true,
+        _ => false,
     }
 }
 

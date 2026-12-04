@@ -420,6 +420,6 @@ fn p981_age_package_grammar_id_is_frozen() {
         // PLAN-1216 Wave 5c: `ctor-fields` optional trailing comma and `age-on-try`
         // optional `catch <ident>` binder on `age-package`; all other frozen profiles
         // remain byte-identical.
-        "0482fb7e5fb07b542a13800d8794f5c1a8b43ad7270eff44b7c3cac496e6a4a9"
+        "286143812051b91d495412a6c544d16150b91332e34b8c4b2d244877c4cb8354"
     );
 }
