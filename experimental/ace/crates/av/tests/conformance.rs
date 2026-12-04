@@ -492,3 +492,5 @@ mod ffi_frame_1219;
 mod storage_io_1220;
 #[path = "cases/collections_algo_1228.rs"]
 mod collections_algo_1228;
+#[path = "cases/crypto_1229.rs"]
+mod crypto_1229;

@@ -127,6 +127,7 @@ pub fn assemble_auto_package_stdlib_inputs(
             "std.digest_io",
             "std.collections",
             "std.algo",
+            "std.crypto",
         ]
         .iter()
         .any(|m| mentions(m));

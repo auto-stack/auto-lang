@@ -282,6 +282,8 @@ const ASM_DIGEST_IO_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace
 const ASM_COLLECTIONS_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/collections.at");
 /// PLAN-1228 T-03: pure-Auto L2 algorithms (stable merge sort, binary search, lower/upper bound, iter).
 const ASM_ALGO_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/algo.at");
+/// PLAN-1229 T-03: pure-Auto L3 cryptography (ct_eq, HMAC-SHA256, HKDF-SHA256, ChaCha20-Poly1305 AEAD).
+const ASM_CRYPTO_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/crypto.at");
 
 /// 装配标准库集的平铺文件闭包（discover/assemble 消费；按名排序由调用方
 /// 的 assemble 逻辑负责）。纯 Auto 模块无来源候选（provider 选择面允许
@@ -310,6 +312,7 @@ pub fn stdlib_assembled_files() -> Vec<(String, String)> {
         ("digest_io.at".to_string(), ASM_DIGEST_IO_PUBLIC.to_string()),
         ("collections.at".to_string(), ASM_COLLECTIONS_PUBLIC.to_string()),
         ("algo.at".to_string(), ASM_ALGO_PUBLIC.to_string()),
+        ("crypto.at".to_string(), ASM_CRYPTO_PUBLIC.to_string()),
     ]
 }
 
@@ -429,6 +432,7 @@ pub fn is_frozen_std_assembled_module(
         || matches!(id, "digest_io" if source == ASM_DIGEST_IO_PUBLIC)
         || matches!(id, "collections" if source == ASM_COLLECTIONS_PUBLIC)
         || matches!(id, "algo" if source == ASM_ALGO_PUBLIC)
+        || matches!(id, "crypto" if source == ASM_CRYPTO_PUBLIC)
 }
 
 #[cfg(test)]
