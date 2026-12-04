@@ -148,6 +148,13 @@ pub trait ShellHost {
                 .map_err(|_| ShellHostError::Failed("query records are not valid UTF-8".into()))
         })
     }
+    /// PLAN-087: `shell_exec(cmd)` structured single-command result as JSON v1.
+    fn exec(&mut self, cmd: &str) -> Result<String, ShellHostError> {
+        let _ = cmd;
+        Err(ShellHostError::Failed(
+            "shell_exec is not supported by this host".into(),
+        ))
+    }
     /// Export an environment variable.
     fn export(&mut self, key: &str, value: &str) -> Result<(), ShellHostError>;
     /// `state_save`: keep `value` under `key` in the host's carry table, so
@@ -201,6 +208,10 @@ impl ShellHostProvider for HostAdapter<'_> {
 
     fn query(&mut self, cmd: &str) -> Result<String, HostError> {
         self.host.query(cmd).map_err(ShellHostError::to_host)
+    }
+
+    fn exec(&mut self, cmd: &str) -> Result<String, HostError> {
+        self.host.exec(cmd).map_err(ShellHostError::to_host)
     }
 
     fn last_status(&mut self) -> i32 {
