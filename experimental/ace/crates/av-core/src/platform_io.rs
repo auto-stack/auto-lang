@@ -21,6 +21,8 @@ pub const CATEGORY_ENV: &str = "platform.env/1";
 pub const CATEGORY_CLOCK: &str = "platform.clock/1";
 pub const CATEGORY_ENTROPY: &str = "platform.entropy/1";
 pub const CATEGORY_PROC: &str = "platform.process/1";
+pub const CATEGORY_SIGNAL: &str = "platform.signal/1";
+pub const CATEGORY_TTY: &str = "platform.tty/1";
 /// PLAN-1040: the Linux direct-syscall internal probe seam (category
 /// `platform.probe/1`). NOT a public file API — the full public File/path
 /// contract stays PLAN-973's. These ops exist so the 1040 acceptance can
@@ -52,6 +54,7 @@ pub const CAP_ENV: &str = "platform.env";
 pub const CAP_CLOCK: &str = "platform.clock";
 pub const CAP_ENTROPY: &str = "platform.entropy";
 pub const CAP_PROC: &str = "platform.process";
+pub const CAP_SIGNAL: &str = "platform.signal";
 /// PLAN-982 (Q-982-2 ruling (a), step 1): the narrow argv-read grant. It
 /// satisfies the per-run argv op AND the two cmdline-read imports (reading
 /// the process command line IS an argv read), without opening the spawn
@@ -150,6 +153,8 @@ pub const ERR_TIMEOUT: i32 = -11;
 /// AFTER the released/origin classes, so a range over a freed buffer keeps
 /// the sharper `ERR_ALREADY_RELEASED`.
 pub const ERR_STALE: i32 = -12;
+pub const ERR_STILL_RUNNING: i32 = -12;
+pub const ERR_NOT_A_TTY: i32 = -14;
 
 /// PLAN-973 uniform open-flags bit set (mapped to OS flags per backend;
 /// read/write/create/truncate/exclusive/append are separate switches per
@@ -456,6 +461,18 @@ pub enum PlatformOpKind {
     /// mode bit0 = capture. Deferred-required on Linux (1063) — the
     /// Windows surface uses `proc_spawn_w16`.
     ProcSpawnBytes,
+    ProcSpawnPipedW16,
+    ProcSpawnPipedBytes,
+    ProcPipeWrite,
+    ProcPipeClose,
+    ProcTryWait,
+    ProcKill,
+    SignalInstall,
+    SignalPoll,
+    SignalRaiseSelf,
+    TtyIsTty,
+    TtySize,
+    TtySetRaw,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1800,6 +1817,150 @@ pub const PLATFORM_OPS: &[PlatformOpSpec] = &[
         origin: HandleOrigin::OsProcess,
         max_call_bytes: MAX_PLATFORM_CALL_BYTES as u32,
     },
+    PlatformOpSpec {
+        kind: PlatformOpKind::ProcSpawnPipedW16,
+        callee: "proc_spawn_piped_w16",
+        symbol: "auto.platform.process.spawn_piped_w16.v1",
+        category: CATEGORY_PROC,
+        capability: CAP_PROC,
+        params: P_3I32,
+        param_dirs: D_3,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::OsProcess,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::ProcSpawnPipedBytes,
+        callee: "proc_spawn_piped_bytes",
+        symbol: "auto.platform.process.spawn_piped_bytes.v1",
+        category: CATEGORY_PROC,
+        capability: CAP_PROC,
+        params: P_STR,
+        param_dirs: D_1,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::OsProcess,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::ProcPipeWrite,
+        callee: "proc_pipe_write",
+        symbol: "auto.platform.process.pipe_write.v1",
+        category: CATEGORY_PROC,
+        capability: CAP_PROC,
+        params: P_5I32,
+        param_dirs: D_5,
+        len_unit: LenUnit::ByteCount,
+        origin: HandleOrigin::OsProcess,
+        max_call_bytes: MAX_PLATFORM_CALL_BYTES as u32,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::ProcPipeClose,
+        callee: "proc_pipe_close",
+        symbol: "auto.platform.process.pipe_close.v1",
+        category: CATEGORY_PROC,
+        capability: CAP_PROC,
+        params: P_2I32,
+        param_dirs: D_2,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::OsProcess,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::ProcTryWait,
+        callee: "proc_try_wait",
+        symbol: "auto.platform.process.try_wait.v1",
+        category: CATEGORY_PROC,
+        capability: CAP_PROC,
+        params: P_I32,
+        param_dirs: D_1,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::OsProcess,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::ProcKill,
+        callee: "proc_kill",
+        symbol: "auto.platform.process.kill.v1",
+        category: CATEGORY_PROC,
+        capability: CAP_PROC,
+        params: P_I32,
+        param_dirs: D_1,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::OsProcess,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::SignalInstall,
+        callee: "signal_install",
+        symbol: "auto.platform.signal.install.v1",
+        category: CATEGORY_SIGNAL,
+        capability: CAP_SIGNAL,
+        params: P_I32,
+        param_dirs: D_1,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::SignalPoll,
+        callee: "signal_poll",
+        symbol: "auto.platform.signal.poll.v1",
+        category: CATEGORY_SIGNAL,
+        capability: CAP_SIGNAL,
+        params: P_EMPTY,
+        param_dirs: D_0,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::SignalRaiseSelf,
+        callee: "signal_raise_self",
+        symbol: "auto.platform.signal.raise_self.v1",
+        category: CATEGORY_SIGNAL,
+        capability: CAP_SIGNAL,
+        params: P_I32,
+        param_dirs: D_1,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::TtyIsTty,
+        callee: "tty_is_tty",
+        symbol: "auto.platform.tty.is_tty.v1",
+        category: CATEGORY_TTY,
+        capability: CAP_STDOUT,
+        params: P_I32,
+        param_dirs: D_1,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::TtySize,
+        callee: "tty_size",
+        symbol: "auto.platform.tty.size.v1",
+        category: CATEGORY_TTY,
+        capability: CAP_STDOUT,
+        params: P_I32,
+        param_dirs: D_1,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::TtySetRaw,
+        callee: "tty_set_raw",
+        symbol: "auto.platform.tty.set_raw.v1",
+        category: CATEGORY_TTY,
+        capability: CAP_STDIN,
+        params: P_I32,
+        param_dirs: D_1,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
 ];
 
 pub fn lookup_callee(callee: &str) -> Option<&'static PlatformOpSpec> {
@@ -2264,6 +2425,33 @@ pub trait PlatformIoBackend {
     fn proc_chdir_bytes(&mut self, _path: &[u8]) -> Result<(), u32> {
         Err(PROBE_UNSUPPORTED)
     }
+    fn proc_spawn_piped_w16(&mut self, _cmdline: &[u16]) -> Result<ProcSpawn, u32> {
+        Err(PROBE_UNSUPPORTED)
+    }
+    fn proc_spawn_piped_bytes(&mut self, _argv_blob: &[u8]) -> Result<ProcSpawn, u32> {
+        Err(PROBE_UNSUPPORTED)
+    }
+    fn proc_pipe_write(&mut self, _os_handle: usize, _bytes: &[u8]) -> Result<usize, u32> {
+        Err(PROBE_UNSUPPORTED)
+    }
+    fn signal_install(&mut self, _mask: i32) -> Result<(), u32> {
+        Err(PROBE_UNSUPPORTED)
+    }
+    fn signal_poll(&mut self) -> i32 {
+        0
+    }
+    fn signal_raise_self(&mut self, _sig: i32) -> Result<(), u32> {
+        Err(PROBE_UNSUPPORTED)
+    }
+    fn tty_is_tty(&mut self, _stream_id: i32) -> Result<bool, u32> {
+        Ok(false)
+    }
+    fn tty_size(&mut self, _stream_id: i32) -> Result<i32, u32> {
+        Ok(0)
+    }
+    fn tty_set_raw(&mut self, _enable: bool) -> Result<i32, u32> {
+        Ok(ERR_NOT_A_TTY)
+    }
 }
 
 /// PLAN-973: raw OS handle bundle returned by `proc_spawn_w16` (the
@@ -2275,6 +2463,7 @@ pub struct ProcSpawn {
     pub job: usize,
     pub out_read: usize,
     pub err_read: usize,
+    pub in_write: usize,
 }
 
 #[cfg(windows)]
@@ -2480,6 +2669,15 @@ mod win32 {
         pub fn VirtualFree(lpAddress: *mut u8, dwSize: usize, dwFreeType: u32) -> i32;
         // PLAN-1041: Windows text-console classification + Unicode write.
         pub fn GetConsoleMode(hConsoleHandle: isize, lpMode: *mut u32) -> i32;
+        pub fn SetConsoleMode(hConsoleHandle: isize, dwMode: u32) -> i32;
+        pub fn SetConsoleCtrlHandler(
+            HandlerRoutine: Option<unsafe extern "system" fn(u32) -> i32>,
+            Add: i32,
+        ) -> i32;
+        pub fn GetConsoleScreenBufferInfo(
+            hConsoleOutput: isize,
+            lpConsoleScreenBufferInfo: *mut u8,
+        ) -> i32;
         pub fn WriteConsoleW(
             hConsoleOutput: isize,
             lpBuffer: *const u16,
@@ -2677,6 +2875,8 @@ pub struct Win32PlatformIo {
     pub tls_provider_path: Option<std::path::PathBuf>,
     /// PLAN-1218: open TLS session IDs owned by this backend for Drop cleanup.
     pub net_tls_sessions: std::cell::RefCell<Vec<Option<i32>>>,
+    /// PLAN-1233: original stdin console mode saved before raw-mode entry.
+    pub orig_stdin_mode: std::cell::Cell<Option<u32>>,
 }
 
 #[derive(Clone, Copy)]
@@ -2767,6 +2967,14 @@ impl Drop for Win32PlatformIo {
     fn drop(&mut self) {
         #[cfg(windows)]
         {
+            if let Some(orig) = self.orig_stdin_mode.get() {
+                unsafe {
+                    let h = win32::GetStdHandle(-10);
+                    if h != 0 && h != win32::INVALID_HANDLE_VALUE {
+                        let _ = win32::SetConsoleMode(h, orig);
+                    }
+                }
+            }
             let Ok(fns) = self.resolve_tls_provider() else {
                 return;
             };
@@ -4166,6 +4374,7 @@ impl PlatformIoBackend for Win32PlatformIo {
                 job: job as usize,
                 out_read: out_read as usize,
                 err_read: err_read as usize,
+                in_write: 0,
             })
         }
     }
@@ -4311,6 +4520,254 @@ impl PlatformIoBackend for Win32PlatformIo {
         }
         Ok(())
     }
+
+    #[cfg(windows)]
+    fn proc_spawn_piped_w16(&mut self, cmdline: &[u16]) -> Result<ProcSpawn, u32> {
+        self.dispatches.sys += 1;
+        if cmdline.is_empty() {
+            return Err(87);
+        }
+        unsafe {
+            let job = win32::CreateJobObjectW(core::ptr::null_mut(), core::ptr::null());
+            if job == 0 {
+                let err = win32::GetLastError();
+                return Err(if err == 0 { 8 } else { err });
+            }
+            let mut info = std::mem::zeroed::<win32::JOBOBJECT_EXTENDED_LIMIT_INFORMATION>();
+            info.BasicLimitInformation.LimitFlags = win32::JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            if win32::SetInformationJobObject(
+                job,
+                win32::JobObjectExtendedLimitInformation,
+                &mut info as *mut _ as *mut u8,
+                std::mem::size_of::<win32::JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            ) == 0
+            {
+                let err = win32::GetLastError();
+                win32::CloseHandle(job);
+                return Err(err);
+            }
+            let mut sa = win32::SECURITY_ATTRIBUTES {
+                nLength: std::mem::size_of::<win32::SECURITY_ATTRIBUTES>() as u32,
+                lpSecurityDescriptor: core::ptr::null_mut(),
+                bInheritHandle: 1,
+            };
+            const PIPE_BUF: u32 = 1 << 20;
+            let (mut in_read, mut in_write) = (0isize, 0isize);
+            let (mut out_read, mut out_write) = (0isize, 0isize);
+            let (mut err_read, mut err_write) = (0isize, 0isize);
+            if win32::CreatePipe(&mut in_read, &mut in_write, &mut sa, PIPE_BUF) == 0 {
+                let e = win32::GetLastError();
+                win32::CloseHandle(job);
+                return Err(e);
+            }
+            if win32::CreatePipe(&mut out_read, &mut out_write, &mut sa, PIPE_BUF) == 0 {
+                let e = win32::GetLastError();
+                win32::CloseHandle(in_read);
+                win32::CloseHandle(in_write);
+                win32::CloseHandle(job);
+                return Err(e);
+            }
+            if win32::CreatePipe(&mut err_read, &mut err_write, &mut sa, PIPE_BUF) == 0 {
+                let e = win32::GetLastError();
+                win32::CloseHandle(in_read);
+                win32::CloseHandle(in_write);
+                win32::CloseHandle(out_read);
+                win32::CloseHandle(out_write);
+                win32::CloseHandle(job);
+                return Err(e);
+            }
+            win32::SetHandleInformation(in_write, 0x1, 0);
+            win32::SetHandleInformation(out_read, 0x1, 0);
+            win32::SetHandleInformation(err_read, 0x1, 0);
+
+            let mut cmd = cmdline.to_vec();
+            cmd.push(0);
+            let mut si = std::mem::zeroed::<win32::STARTUPINFOW>();
+            si.cb = std::mem::size_of::<win32::STARTUPINFOW>() as u32;
+            si.dwFlags = win32::STARTF_USESTDHANDLES;
+            si.hStdInput = in_read;
+            si.hStdOutput = out_write;
+            si.hStdError = err_write;
+            let mut pi = std::mem::zeroed::<win32::PROCESS_INFORMATION>();
+            let ok = win32::CreateProcessW(
+                core::ptr::null(),
+                cmd.as_mut_ptr(),
+                core::ptr::null_mut(),
+                core::ptr::null_mut(),
+                1,
+                win32::CREATE_NO_WINDOW,
+                core::ptr::null_mut(),
+                core::ptr::null(),
+                &mut si,
+                &mut pi,
+            );
+            win32::CloseHandle(in_read);
+            win32::CloseHandle(out_write);
+            win32::CloseHandle(err_write);
+            if ok == 0 {
+                let e = win32::GetLastError();
+                win32::CloseHandle(in_write);
+                win32::CloseHandle(out_read);
+                win32::CloseHandle(err_read);
+                win32::CloseHandle(job);
+                return Err(e);
+            }
+            win32::CloseHandle(pi.hThread);
+            win32::AssignProcessToJobObject(job, pi.hProcess);
+            Ok(ProcSpawn {
+                process: pi.hProcess as usize,
+                job: job as usize,
+                out_read: out_read as usize,
+                err_read: err_read as usize,
+                in_write: in_write as usize,
+            })
+        }
+    }
+
+    #[cfg(windows)]
+    fn proc_pipe_write(&mut self, os_handle: usize, bytes: &[u8]) -> Result<usize, u32> {
+        self.dispatches.sys += 1;
+        if os_handle == 0 {
+            return Err(6);
+        }
+        let mut written: u32 = 0;
+        let ok = unsafe {
+            win32::WriteFile(
+                os_handle as isize,
+                bytes.as_ptr(),
+                bytes.len() as u32,
+                &mut written,
+                core::ptr::null_mut(),
+            )
+        };
+        if ok == 0 {
+            let e = unsafe { win32::GetLastError() };
+            return Err(if e == 0 { 5 } else { e });
+        }
+        Ok(written as usize)
+    }
+
+    #[cfg(windows)]
+    fn signal_install(&mut self, _mask: i32) -> Result<(), u32> {
+        self.dispatches.sys += 1;
+        if !WIN32_SIG_INSTALLED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            unsafe {
+                let _ = win32::SetConsoleCtrlHandler(Some(win32_ctrl_handler), 1);
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    fn signal_poll(&mut self) -> i32 {
+        WIN32_SIG_LATCH.swap(0, std::sync::atomic::Ordering::SeqCst)
+    }
+
+    #[cfg(windows)]
+    fn signal_raise_self(&mut self, sig: i32) -> Result<(), u32> {
+        self.dispatches.sys += 1;
+        if sig != 1 && sig != 2 {
+            return Err(87);
+        }
+        WIN32_SIG_LATCH.fetch_or(sig, std::sync::atomic::Ordering::SeqCst);
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    fn tty_is_tty(&mut self, stream_id: i32) -> Result<bool, u32> {
+        self.dispatches.sys += 1;
+        let std_id = match stream_id {
+            0 => -10,
+            1 => -11,
+            2 => -12,
+            _ => return Err(87),
+        };
+        unsafe {
+            let h = win32::GetStdHandle(std_id);
+            if h == 0 || h == win32::INVALID_HANDLE_VALUE {
+                return Ok(false);
+            }
+            let mut mode: u32 = 0;
+            Ok(win32::GetConsoleMode(h, &mut mode) != 0)
+        }
+    }
+
+    #[cfg(windows)]
+    fn tty_size(&mut self, stream_id: i32) -> Result<i32, u32> {
+        self.dispatches.sys += 1;
+        let std_id = match stream_id {
+            0 => -10,
+            1 => -11,
+            2 => -12,
+            _ => return Err(87),
+        };
+        unsafe {
+            let h = win32::GetStdHandle(std_id);
+            if h == 0 || h == win32::INVALID_HANDLE_VALUE {
+                return Ok(0);
+            }
+            let mut csbi = [0u8; 24];
+            if win32::GetConsoleScreenBufferInfo(h, csbi.as_mut_ptr()) == 0 {
+                return Ok(0);
+            }
+            let left = i16::from_le_bytes([csbi[10], csbi[11]]) as i32;
+            let top = i16::from_le_bytes([csbi[12], csbi[13]]) as i32;
+            let right = i16::from_le_bytes([csbi[14], csbi[15]]) as i32;
+            let bottom = i16::from_le_bytes([csbi[16], csbi[17]]) as i32;
+            let cols = (right - left + 1).max(0);
+            let rows = (bottom - top + 1).max(0);
+            Ok(cols * 65536 + rows)
+        }
+    }
+
+    #[cfg(windows)]
+    fn tty_set_raw(&mut self, enable: bool) -> Result<i32, u32> {
+        self.dispatches.sys += 1;
+        unsafe {
+            let h = win32::GetStdHandle(-10);
+            if h == 0 || h == win32::INVALID_HANDLE_VALUE {
+                return Ok(ERR_NOT_A_TTY);
+            }
+            let mut mode: u32 = 0;
+            if win32::GetConsoleMode(h, &mut mode) == 0 {
+                return Ok(ERR_NOT_A_TTY);
+            }
+            if enable {
+                if self.orig_stdin_mode.get().is_none() {
+                    self.orig_stdin_mode.set(Some(mode));
+                }
+                let raw = mode & !(0x0001 | 0x0002 | 0x0004);
+                if win32::SetConsoleMode(h, raw) == 0 {
+                    return Err(win32::GetLastError());
+                }
+                Ok(0)
+            } else {
+                let restore = self.orig_stdin_mode.take().unwrap_or(mode | 0x0007);
+                if win32::SetConsoleMode(h, restore) == 0 {
+                    return Err(win32::GetLastError());
+                }
+                Ok(0)
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+static WIN32_SIG_LATCH: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+#[cfg(windows)]
+static WIN32_SIG_INSTALLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(windows)]
+unsafe extern "system" fn win32_ctrl_handler(ctrl_type: u32) -> i32 {
+    if ctrl_type == 0 || ctrl_type == 1 {
+        WIN32_SIG_LATCH.fetch_or(1, std::sync::atomic::Ordering::SeqCst);
+        return 1;
+    }
+    if ctrl_type == 2 || ctrl_type == 5 || ctrl_type == 6 {
+        WIN32_SIG_LATCH.fetch_or(2, std::sync::atomic::Ordering::SeqCst);
+        return 1;
+    }
+    0
 }
 
 /// Take a NUL-terminated UTF-16 fixed array to its unit vector (no NUL).
@@ -4702,6 +5159,42 @@ impl PlatformIoBackend for CapturePlatformIo {
 
     fn proc_chdir_bytes(&mut self, path: &[u8]) -> Result<(), u32> {
         self.win32.proc_chdir_bytes(path)
+    }
+
+    fn proc_spawn_piped_w16(&mut self, cmdline: &[u16]) -> Result<ProcSpawn, u32> {
+        self.win32.proc_spawn_piped_w16(cmdline)
+    }
+
+    fn proc_spawn_piped_bytes(&mut self, argv_blob: &[u8]) -> Result<ProcSpawn, u32> {
+        self.win32.proc_spawn_piped_bytes(argv_blob)
+    }
+
+    fn proc_pipe_write(&mut self, os_handle: usize, bytes: &[u8]) -> Result<usize, u32> {
+        self.win32.proc_pipe_write(os_handle, bytes)
+    }
+
+    fn signal_install(&mut self, mask: i32) -> Result<(), u32> {
+        self.win32.signal_install(mask)
+    }
+
+    fn signal_poll(&mut self) -> i32 {
+        self.win32.signal_poll()
+    }
+
+    fn signal_raise_self(&mut self, sig: i32) -> Result<(), u32> {
+        self.win32.signal_raise_self(sig)
+    }
+
+    fn tty_is_tty(&mut self, stream_id: i32) -> Result<bool, u32> {
+        self.win32.tty_is_tty(stream_id)
+    }
+
+    fn tty_size(&mut self, stream_id: i32) -> Result<i32, u32> {
+        self.win32.tty_size(stream_id)
+    }
+
+    fn tty_set_raw(&mut self, enable: bool) -> Result<i32, u32> {
+        self.win32.tty_set_raw(enable)
     }
 }
 
@@ -5396,6 +5889,7 @@ impl LinuxPlatformIo {
             job: pid as usize,
             out_read: out_r,
             err_read: err_r,
+            in_write: 0,
         })
     }
 }
@@ -7149,6 +7643,8 @@ pub struct PlatformResourceLedger {
     /// remaining entry is unlinked during `cleanup()` AFTER all file/socket
     /// handles are closed, with failures reported to the backend.
     staged_paths: Vec<Vec<u16>>,
+    /// PLAN-1233: installed signal bitmask (bit0=SIGINT, bit1=SIGTERM).
+    signal_mask: i32,
 }
 
 /// PLAN-1147 T-06 (ruling 1): one transfer instance — the default payload
@@ -7183,6 +7679,7 @@ impl PlatformResourceLedger {
             last_clock_hi: 0,
             transfer: None,
             staged_paths: Vec::new(),
+            signal_mask: 0,
         }
     }
 
@@ -7753,6 +8250,41 @@ impl PlatformResourceLedger {
                 as_i32(&args[2])?,
             ),
             PlatformOpKind::ProcChdirBytes => self.op_chdir_bytes(backend, as_str_bytes(&args[0])?),
+            PlatformOpKind::ProcSpawnPipedW16 => {
+                self.op_proc_spawn_piped_w16(backend, as_i32(&args[0])?, as_i32(&args[1])?, as_i32(&args[2])?)
+            }
+            PlatformOpKind::ProcSpawnPipedBytes => {
+                self.op_proc_spawn_piped_bytes(backend, as_str_bytes(&args[0])?)
+            }
+            PlatformOpKind::ProcPipeWrite => self.op_proc_pipe_write(
+                backend,
+                as_i32(&args[0])?,
+                as_i32(&args[1])?,
+                as_i32(&args[2])?,
+                as_i32(&args[3])?,
+                as_i32(&args[4])?,
+            ),
+            PlatformOpKind::ProcPipeClose => {
+                self.op_proc_pipe_close(backend, as_i32(&args[0])?, as_i32(&args[1])?)
+            }
+            PlatformOpKind::ProcTryWait => self.op_proc_try_wait(backend, as_i32(&args[0])?),
+            PlatformOpKind::ProcKill => self.op_proc_kill(backend, as_i32(&args[0])?),
+            PlatformOpKind::SignalInstall => self.op_signal_install(backend, as_i32(&args[0])?),
+            PlatformOpKind::SignalPoll => self.op_signal_poll(backend),
+            PlatformOpKind::SignalRaiseSelf => self.op_signal_raise_self(backend, as_i32(&args[0])?),
+            PlatformOpKind::TtyIsTty => match backend.tty_is_tty(as_i32(&args[0])?) {
+                Ok(true) => 1,
+                Ok(false) => 0,
+                Err(err) => self.os_fail(err),
+            },
+            PlatformOpKind::TtySize => match backend.tty_size(as_i32(&args[0])?) {
+                Ok(v) => v,
+                Err(err) => self.os_fail(err),
+            },
+            PlatformOpKind::TtySetRaw => match backend.tty_set_raw(as_i32(&args[0])? != 0) {
+                Ok(v) => v,
+                Err(err) => self.os_fail(err),
+            },
         };
         // PLAN-1180 T-03: propagate in-flight backend cancel (Win32 995 / Linux
         // 125) as `HostError::Cancelled` so AV terminates with `Cancelled`
@@ -10632,6 +11164,9 @@ impl PlatformResourceLedger {
             let _ = backend.kill_tree(spawn.job);
             let _ = backend.wait_child(spawn.process, -1);
         }
+        if spawn.in_write != 0 {
+            let _ = backend.close_raw(spawn.in_write);
+        }
         if spawn.out_read != 0 {
             let _ = backend.close_raw(spawn.out_read);
         }
@@ -10644,6 +11179,212 @@ impl PlatformResourceLedger {
                 if let LedgerPayload::OsProcess { released, .. } = &mut self.entries[idx].payload {
                     *released = true;
                 }
+                self.last_os_error = 0;
+                0
+            }
+            Err(err) => self.os_fail(err),
+        }
+    }
+
+    fn op_proc_spawn_piped_w16(
+        &mut self,
+        backend: &mut dyn PlatformIoBackend,
+        cmd_region: i32,
+        cmd_uoff: i32,
+        cmd_units: i32,
+    ) -> i32 {
+        let units = match self.units_from_region(cmd_region, cmd_uoff, cmd_units, true) {
+            Ok(u) => u,
+            Err(e) => return e,
+        };
+        if units.is_empty() {
+            return ERR_INVALID_BOUNDS;
+        }
+        match backend.proc_spawn_piped_w16(&units) {
+            Ok(spawn) => {
+                self.last_os_error = 0;
+                self.insert_entry(LedgerPayload::OsProcess {
+                    spawn,
+                    released: false,
+                })
+            }
+            Err(err) => self.os_fail(err),
+        }
+    }
+
+    fn op_proc_spawn_piped_bytes(
+        &mut self,
+        backend: &mut dyn PlatformIoBackend,
+        argv_blob: &[u8],
+    ) -> i32 {
+        match backend.proc_spawn_piped_bytes(argv_blob) {
+            Ok(spawn) => {
+                self.last_os_error = 0;
+                self.insert_entry(LedgerPayload::OsProcess {
+                    spawn,
+                    released: false,
+                })
+            }
+            Err(err) => self.os_fail(err),
+        }
+    }
+
+    fn op_proc_pipe_write(
+        &mut self,
+        backend: &mut dyn PlatformIoBackend,
+        handle: i32,
+        region: i32,
+        off: i32,
+        len: i32,
+        _timeout_ms: i32,
+    ) -> i32 {
+        if off < 0 || len < 0 {
+            return ERR_INVALID_BOUNDS;
+        }
+        if (len as usize) > MAX_PLATFORM_CALL_BYTES {
+            return ERR_BUDGET;
+        }
+        let Ok((idx, _)) = self.decode_handle(handle) else {
+            return ERR_INVALID_HANDLE;
+        };
+        let in_write = match &self.entries[idx].payload {
+            LedgerPayload::OsProcess {
+                spawn,
+                released: false,
+            } => spawn.in_write,
+            LedgerPayload::OsProcess { released: true, .. } => return ERR_ALREADY_RELEASED,
+            _ => return ERR_WRONG_ORIGIN,
+        };
+        if in_write == 0 {
+            return ERR_INVALID_VALUE;
+        }
+        let (base, logical) = match self.region_base(region) {
+            Ok(v) => v,
+            Err(e) => return e,
+        };
+        let end = match (off as usize).checked_add(len as usize) {
+            Some(e) if e <= logical => e,
+            _ => return ERR_INVALID_BOUNDS,
+        };
+        let bytes = unsafe { core::slice::from_raw_parts(base.add(off as usize), end - (off as usize)) }.to_vec();
+        let Some(next_total) = self.written_total_bytes.checked_add(bytes.len()) else {
+            return ERR_BUDGET;
+        };
+        if next_total > MAX_PLATFORM_RUN_BYTES {
+            return ERR_BUDGET;
+        }
+        match backend.proc_pipe_write(in_write, &bytes) {
+            Ok(n) => {
+                self.written_total_bytes += n;
+                self.last_os_error = 0;
+                n as i32
+            }
+            Err(err) => self.os_fail(err),
+        }
+    }
+
+    fn op_proc_pipe_close(
+        &mut self,
+        backend: &mut dyn PlatformIoBackend,
+        handle: i32,
+        which: i32,
+    ) -> i32 {
+        if which != 0 {
+            return ERR_INVALID_VALUE;
+        }
+        let Ok((idx, _)) = self.decode_handle(handle) else {
+            return ERR_INVALID_HANDLE;
+        };
+        let in_write = match &mut self.entries[idx].payload {
+            LedgerPayload::OsProcess {
+                spawn,
+                released: false,
+            } => {
+                let iw = spawn.in_write;
+                spawn.in_write = 0;
+                iw
+            }
+            LedgerPayload::OsProcess { released: true, .. } => return ERR_ALREADY_RELEASED,
+            _ => return ERR_WRONG_ORIGIN,
+        };
+        if in_write == 0 {
+            return ERR_INVALID_VALUE;
+        }
+        match backend.close_raw(in_write) {
+            Ok(()) => {
+                self.last_os_error = 0;
+                0
+            }
+            Err(err) => self.os_fail(err),
+        }
+    }
+
+    fn op_proc_try_wait(&mut self, backend: &mut dyn PlatformIoBackend, handle: i32) -> i32 {
+        let Ok((process, _job, _out, _err)) = self.proc_target(handle) else {
+            return ERR_WRONG_ORIGIN;
+        };
+        match backend.wait_child(process, 0) {
+            Ok(true) => match backend.child_exit_code(process) {
+                Ok(code) => {
+                    self.last_os_error = 0;
+                    code
+                }
+                Err(err) => self.os_fail(err),
+            },
+            Ok(false) => ERR_STILL_RUNNING,
+            Err(err) => self.os_fail(err),
+        }
+    }
+
+    fn op_proc_kill(&mut self, backend: &mut dyn PlatformIoBackend, handle: i32) -> i32 {
+        let Ok((idx, _)) = self.decode_handle(handle) else {
+            return ERR_INVALID_HANDLE;
+        };
+        let (process, job, in_write) = match &mut self.entries[idx].payload {
+            LedgerPayload::OsProcess {
+                spawn,
+                released: false,
+            } => {
+                let iw = spawn.in_write;
+                spawn.in_write = 0;
+                (spawn.process, spawn.job, iw)
+            }
+            LedgerPayload::OsProcess { released: true, .. } => return ERR_ALREADY_RELEASED,
+            _ => return ERR_WRONG_ORIGIN,
+        };
+        if in_write != 0 {
+            let _ = backend.close_raw(in_write);
+        }
+        let _ = backend.kill_tree(job);
+        let _ = backend.wait_child(process, 5000);
+        self.last_os_error = 0;
+        0
+    }
+
+    fn op_signal_install(&mut self, backend: &mut dyn PlatformIoBackend, mask: i32) -> i32 {
+        if !(0..=3).contains(&mask) {
+            return ERR_INVALID_VALUE;
+        }
+        match backend.signal_install(mask) {
+            Ok(()) => {
+                self.signal_mask = mask;
+                self.last_os_error = 0;
+                0
+            }
+            Err(err) => self.os_fail(err),
+        }
+    }
+
+    fn op_signal_poll(&mut self, backend: &mut dyn PlatformIoBackend) -> i32 {
+        backend.signal_poll() & self.signal_mask
+    }
+
+    fn op_signal_raise_self(&mut self, backend: &mut dyn PlatformIoBackend, sig: i32) -> i32 {
+        if sig != 1 && sig != 2 {
+            return ERR_INVALID_VALUE;
+        }
+        match backend.signal_raise_self(sig) {
+            Ok(()) => {
                 self.last_os_error = 0;
                 0
             }

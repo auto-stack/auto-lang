@@ -514,3 +514,5 @@ mod cli_log_config_1231;
 mod decompress_archive_1232;
 #[path = "cases/ac_stdlib_1224.rs"]
 mod ac_stdlib_1224;
+#[path = "cases/process_signal_tty_1233.rs"]
+mod process_signal_tty_1233;

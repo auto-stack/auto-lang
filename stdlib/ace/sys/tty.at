@@ -1,0 +1,48 @@
+// ACE system library — TTY inspection & raw-mode module (PLAN-1233).
+
+pub fn STREAM_STDIN() int {
+    return 0
+}
+
+pub fn STREAM_STDOUT() int {
+    return 1
+}
+
+pub fn STREAM_STDERR() int {
+    return 2
+}
+
+pub fn TTY_ERR_NOT_A_TTY() int {
+    return -14
+}
+
+pub fn is_tty(stream int) bool {
+    return tty_is_tty(stream) == 1
+}
+
+pub fn tty_cols(stream int) int {
+    let sz = tty_size(stream)
+    if (sz <= 0) { return 0 }
+    return sz / 65536
+}
+
+pub fn tty_rows(stream int) int {
+    let sz = tty_size(stream)
+    if (sz <= 0) { return 0 }
+    return sz % 65536
+}
+
+pub fn tty_enter_raw() int {
+    return tty_set_raw(1)
+}
+
+pub fn tty_exit_raw() int {
+    return tty_set_raw(0)
+}
+
+pub fn tty_supports_color(stream int) bool {
+    if (!is_tty(stream)) { return false }
+    let nc = std.env.get("NO_COLOR")
+    if (nc.len() > 0) { return false }
+    return true
+}

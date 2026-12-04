@@ -245,6 +245,17 @@ const SYS_HTTPCLIENT: &str = include_str!("../../../../../../../stdlib/ace/sys/h
 /// PLAN-1195 T-05: minimal HTTP/1.1 server (selectively assembled only on std.httpserver).
 const SYS_HTTPSERVER: &str = include_str!("../../../../../../../stdlib/ace/sys/httpserver.at");
 const SYS_BYTESTREAM: &str = include_str!("../../../../../../../stdlib/ace/sys/bytestream.at");
+/// PLAN-1233: Windows/Linux piped-process spawn helpers (outside 64-import sysplat_*).
+const SYS_SYSPLAT_WIN_PROC: &str =
+    include_str!("../../../../../../../stdlib/ace/sys/sysplat_win_proc.at");
+const SYS_SYSPLAT_LNX_PROC: &str =
+    include_str!("../../../../../../../stdlib/ace/sys/sysplat_lnx_proc.at");
+/// PLAN-1233: TTY inspection & raw-mode control.
+const SYS_TTY: &str = include_str!("../../../../../../../stdlib/ace/sys/tty.at");
+/// PLAN-1233: opt-in signal platform shim (CAP_SIGNAL = "platform.signal").
+const SYS_SYSPLAT_SIG: &str = include_str!("../../../../../../../stdlib/ace/sys/sysplat_sig.at");
+/// PLAN-1233: opt-in signal module (assembled only when std.signal is named).
+const SYS_SIGNAL: &str = include_str!("../../../../../../../stdlib/ace/sys/signal.at");
 
 const ASM_LIST_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/list.at");
 const ASM_MATH_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/math.at");
@@ -296,6 +307,8 @@ const ASM_LOG_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/l
 const ASM_CONFIG_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/config.at");
 /// PLAN-1232 T-03: pure-Auto L3 streaming decompression & pure-Auto ZIP reader.
 const ASM_ARCHIVE_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/archive.at");
+/// PLAN-1233 T-04: pure-Auto zero-OS ANSI escape sequences & stripping.
+const ASM_ANSI_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/ansi.at");
 
 /// 装配标准库集的平铺文件闭包（discover/assemble 消费；按名排序由调用方
 /// 的 assemble 逻辑负责）。纯 Auto 模块无来源候选（provider 选择面允许
@@ -331,6 +344,7 @@ pub fn stdlib_assembled_files() -> Vec<(String, String)> {
         ("log.at".to_string(), ASM_LOG_PUBLIC.to_string()),
         ("config.at".to_string(), ASM_CONFIG_PUBLIC.to_string()),
         ("archive.at".to_string(), ASM_ARCHIVE_PUBLIC.to_string()),
+        ("ansi.at".to_string(), ASM_ANSI_PUBLIC.to_string()),
     ]
 }
 
@@ -358,6 +372,9 @@ pub fn stdlib_sys_files() -> Vec<(String, String)> {
         ("gzipfile.at".to_string(), SYS_GZIPFILE.to_string()),
         ("buffer.at".to_string(), SYS_BUFFER.to_string()),
         ("bytestream.at".to_string(), SYS_BYTESTREAM.to_string()),
+        ("sysplat_win_proc.at".to_string(), SYS_SYSPLAT_WIN_PROC.to_string()),
+        ("sysplat_lnx_proc.at".to_string(), SYS_SYSPLAT_LNX_PROC.to_string()),
+        ("tty.at".to_string(), SYS_TTY.to_string()),
     ]
 }
 
@@ -372,6 +389,15 @@ pub fn stdlib_http_files() -> Vec<(String, String)> {
         ("httpclient.at".to_string(), SYS_HTTPCLIENT.to_string()),
         ("httpserver.at".to_string(), SYS_HTTPSERVER.to_string()),
         ("http.at".to_string(), SYS_HTTP.to_string()),
+    ]
+}
+
+/// Signal modules (PLAN-1233) are assembled only for consumers that name
+/// `std.signal` so other `std.sys` programs do not inherit `platform.signal`.
+pub fn stdlib_signal_files() -> Vec<(String, String)> {
+    vec![
+        ("sysplat_sig.at".to_string(), SYS_SYSPLAT_SIG.to_string()),
+        ("signal.at".to_string(), SYS_SIGNAL.to_string()),
     ]
 }
 
@@ -398,6 +424,11 @@ pub fn is_frozen_std_sys_module(id: &str, version: &str, source: &str) -> bool {
             || matches!(id, "gzipfile" if source == SYS_GZIPFILE)
             || matches!(id, "buffer" if source == SYS_BUFFER)
             || matches!(id, "bytestream" if source == SYS_BYTESTREAM)
+            || matches!(id, "sysplat_win_proc" if source == SYS_SYSPLAT_WIN_PROC)
+            || matches!(id, "sysplat_lnx_proc" if source == SYS_SYSPLAT_LNX_PROC)
+            || matches!(id, "tty" if source == SYS_TTY)
+            || matches!(id, "sysplat_sig" if source == SYS_SYSPLAT_SIG)
+            || matches!(id, "signal" if source == SYS_SIGNAL)
             || matches!(id, "httpwire" if source == SYS_HTTPWIRE)
             || matches!(id, "httpfile" if source == SYS_HTTPFILE)
             || matches!(id, "httpclient" if source == SYS_HTTPCLIENT)
@@ -457,6 +488,7 @@ pub fn is_frozen_std_assembled_module(
         || matches!(id, "log" if source == ASM_LOG_PUBLIC)
         || matches!(id, "config" if source == ASM_CONFIG_PUBLIC)
         || matches!(id, "archive" if source == ASM_ARCHIVE_PUBLIC)
+        || matches!(id, "ansi" if source == ASM_ANSI_PUBLIC)
 }
 
 #[cfg(test)]

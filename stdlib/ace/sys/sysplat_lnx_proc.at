@@ -1,0 +1,12 @@
+// ACE system library — Linux piped-process spawn helper (PLAN-1233).
+// Kept separate from sysplat_lnx.at to stay within MAX_TOTAL_HOST_IMPORTS = 64.
+
+use std.sysplat_lnx.cps_to_argv_blob
+
+pub fn pf_spawn_piped_cps(cps List<int>) int {
+    let blob_opt = cps_to_argv_blob(cps)
+    is blob_opt {
+        Some(blob) -> { return proc_spawn_piped_bytes(blob) }
+        None -> { return -4 }
+    }
+}

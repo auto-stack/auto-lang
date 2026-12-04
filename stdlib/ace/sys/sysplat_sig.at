@@ -1,0 +1,15 @@
+// ACE system library — signal platform shim (PLAN-1233).
+// Kept in stdlib_signal_files() so CAP_SIGNAL ("platform.signal") is only
+// required when std.signal is explicitly used.
+
+pub fn pf_signal_install(mask int) int {
+    return signal_install(mask)
+}
+
+pub fn pf_signal_poll() int {
+    return signal_poll()
+}
+
+pub fn pf_signal_raise_self(sig int) int {
+    return signal_raise_self(sig)
+}
