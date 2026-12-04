@@ -114,6 +114,7 @@ total_steps: 7
 - `stage: goal` (2026-12-04): started in D:/autostack/.wt/lang-1229/auto-lang (plan-1229-dev).
 - `stage: reviewed` (2026-12-04): independent planner review APPROVED (`3381ccdb82`, `crypto_1229` 5/5 PASS: `v01_ac_pe` `2.633s`, `v01a_av` `6.506s`, `v01b_av` `1.236s`, `v02_csprng_av` `3.367s`, `v03_a2r` `2.272s`; `ace-stdlib` + `ace-a2x` PASS; `ace-core stdlib::tests` 4/4 PASS `0.52s`; `ace-crypto.md` SHA256 `A1F3CD8CE8DA7644E15DB46A3BF1680EEAFEF62C596BA14F23D5D6D557F5E026`, `ace-digests-and-checksums.md` SHA256 `71921B252AC8E458D98FBDF34031910F1FC038F825096800EB1FF92FA72B4CF5`).
 - `stage: merged` (2026-12-04): landed on master via --ff-only (`3381ccdb82a9bfd93c6a88162ebbfd56fbceabef`), archived to `docs/plans/archive/1229-m2-csprng-hmac-hkdf-and-aead.md`.
+- `stage: cleaned` (2026-12-04): wt-guard.ps1 clean; removed D:/autostack/.wt/lang-1229/auto-lang, D:/autostack/.wt/lang-1229, branch plan-1229-dev, and D:/autostack/plan-artifacts/plan-1229/.
 
 ## 10. 待澄清事项与 Re-plan 条件
 
