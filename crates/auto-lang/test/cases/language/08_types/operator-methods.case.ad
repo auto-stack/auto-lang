@@ -167,7 +167,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 6

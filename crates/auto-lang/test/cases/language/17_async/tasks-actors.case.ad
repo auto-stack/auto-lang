@@ -45,7 +45,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value:42
@@ -104,7 +103,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value:42
@@ -166,7 +164,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value:42
@@ -235,7 +232,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 19
@@ -319,7 +315,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 Greeter started
@@ -401,7 +396,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 got one
@@ -487,7 +481,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 got one
@@ -571,7 +564,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 fell through
@@ -650,7 +642,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 handler ran
@@ -738,7 +729,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 reached two
@@ -893,7 +883,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 pong
@@ -982,7 +971,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 started
@@ -1072,7 +1060,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 got one
@@ -1160,7 +1147,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 got one
@@ -1321,7 +1307,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 sink got one
@@ -1381,7 +1366,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value:42
@@ -1440,7 +1424,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value:42
@@ -1509,7 +1492,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 queued
@@ -1576,7 +1558,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 42
@@ -1642,7 +1623,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 stays owned
@@ -1704,7 +1684,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value:42
@@ -1767,7 +1746,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value:42
@@ -1820,7 +1798,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value:42
@@ -2081,7 +2058,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 19
@@ -2158,7 +2134,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 inside future
@@ -2271,7 +2246,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 0
@@ -2337,7 +2311,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 42
@@ -2407,7 +2380,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 7
@@ -2782,7 +2754,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value:42

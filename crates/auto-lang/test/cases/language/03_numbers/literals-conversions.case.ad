@@ -55,7 +55,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value:42
@@ -150,7 +149,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value:42
@@ -235,7 +233,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 trap:Overflow
@@ -330,7 +327,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 42
@@ -395,7 +391,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 3

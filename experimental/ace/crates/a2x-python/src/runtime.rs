@@ -179,8 +179,17 @@ def _a2x_console_fmt_f32(v) -> str:
     return repr(float(v))
 
 def _a2x_console_write(stream, text):
-    stream.write(text + "\n")
-    stream.flush()
+    # PLAN-1169: the console stream is a BYTE channel — the same `\n` line
+    # endings on every target. CPython's text layer would translate to CRLF
+    # on Windows, so write the encoded line through the binary buffer.
+    buffer = getattr(stream, "buffer", None)
+    line = (text + "\n").encode("utf-8")
+    if buffer is not None:
+        buffer.write(line)
+        buffer.flush()
+    else:
+        stream.write(text + "\n")
+        stream.flush()
 
 def a2x_console_print_i32(v):
     _a2x_console_write(_a2x_sys.stdout, str(int(v)))
@@ -1664,6 +1673,49 @@ def a2x_port_call(op_id: str, sem_ver: int, modes: tuple, dep_sha: str, *args, s
         args[0].close()
         return None
     raise A2xTrap("PortContract", f"unhandled port {op_id}", op_id)
+
+
+def a2x_display_i32(v) -> A2xOwnedStr:
+    """PLAN-1169: TextDisplay of a checked i32."""
+    return A2xOwnedStr(str(int(v)).encode("ascii"))
+
+
+def a2x_display_f64(v) -> A2xOwnedStr:
+    return A2xOwnedStr(_a2x_console_fmt_f64(v).encode("ascii"))
+
+
+def a2x_display_f32(v) -> A2xOwnedStr:
+    return A2xOwnedStr(_a2x_console_fmt_f32(v).encode("ascii"))
+
+
+def a2x_deep_clone(v):
+    """PLAN-1169: an independent copy of an owned aggregate (record / list /
+    variant / Str); scalars pass through."""
+    if isinstance(v, A2xOwnedStr):
+        return A2xOwnedStr(v.data)
+    if isinstance(v, A2xList):
+        out = A2xList(v.elem_kind)
+        out.elems.extend(a2x_deep_clone(item) for item in v.elems)
+        return out
+    if isinstance(v, A2xVariant):
+        return A2xVariant(v.disc, a2x_deep_clone(v.payload), v.name)
+    if isinstance(v, dict):
+        return {k: a2x_deep_clone(item) for k, item in v.items()}
+    if isinstance(v, list):
+        return [a2x_deep_clone(item) for item in v]
+    return v
+
+
+def a2x_lang_catch(error):
+    """PLAN-1169 language lane: a protected region records every language
+    trap as kind 4 with the trap's own message (an owned Str)."""
+    return A2xOwnedStr(str(error.detail).encode("utf-8"))
+
+
+def a2x_lang_fail(message):
+    """PLAN-1169 language lane: `fail(msg)` and the re-raise path unwind as
+    the catchable LangError trap; the message keeps its exact bytes."""
+    raise A2xTrap("LangError", a2x_as_bytes(message).decode("utf-8", "replace"))
 
 
 def a2x_run_main(entry_fn):

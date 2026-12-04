@@ -86,14 +86,14 @@ pub fn lower_functions_py<'a>(
 ) -> Result<Vec<PyFn>, A2xReject> {
     let mut out = Vec::with_capacity(fns.len());
     for f in fns {
-        out.push(lower_single_fn(view, f, LowerFamily::Scalar)?);
+        out.push(lower_single_fn(view, f, LowerFamily::Scalar, false)?);
     }
     Ok(out)
 }
 
 /// Lower ONE RecordText-family function to [`PyFn`].
 pub fn lower_rt_fn_py(view: &SemanticView<'_>, facts: &FnFacts<'_>) -> Result<PyFn, A2xReject> {
-    lower_single_fn(view, facts, LowerFamily::RecordText)
+    lower_single_fn(view, facts, LowerFamily::RecordText, false)
 }
 
 /// Lower ONE Collections-family function to [`PyFn`].
@@ -101,7 +101,15 @@ pub fn lower_collections_fn_py(
     view: &SemanticView<'_>,
     facts: &FnFacts<'_>,
 ) -> Result<PyFn, A2xReject> {
-    lower_single_fn(view, facts, LowerFamily::Collections)
+    lower_single_fn(view, facts, LowerFamily::Collections, false)
+}
+
+/// PLAN-1169: lower ONE ordinary-language function to [`PyFn`] — the
+/// Collections surface WITH the language channel enabled (the A2R lane's
+/// `lower_language_program` twin): protected regions intercept the language
+/// error slot and `fail` raises the catchable `LangError`.
+pub fn lower_language_fn_py(view: &SemanticView<'_>, facts: &FnFacts<'_>) -> Result<PyFn, A2xReject> {
+    lower_single_fn(view, facts, LowerFamily::Collections, true)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -178,6 +186,7 @@ fn lower_single_fn(
     view: &SemanticView<'_>,
     facts: &FnFacts<'_>,
     family: LowerFamily,
+    lang_channel: bool,
 ) -> Result<PyFn, A2xReject> {
     // PLAN-967 (A2PY ctypes leg): the frozen F0/rich domain bridges —
     // validate_view already shape-checked every declaration; wider
@@ -201,12 +210,34 @@ fn lower_single_fn(
         params.push(pname.clone());
         local_names.insert(*idx, pname);
     }
+    // PLAN-1169: on the language channel a closure body's CAPTURE locals
+    // are its leading parameters (the A2R lane's shape); the enclosing
+    // literal binds them at creation. The product channels keep their
+    // frozen capture-free closure contract.
+    if lang_channel {
+        let mut capture_locals: Vec<(u32, &hir::LocalDef)> = facts
+            .body
+            .locals
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| matches!(l.role, hir::LocalRole::Capture))
+            .map(|(i, l)| (i as u32, l))
+            .collect();
+        capture_locals.sort_by_key(|(_, l)| l.index.unwrap_or(u32::MAX));
+        capture_locals.reverse();
+        for (idx, l) in &capture_locals {
+            let cname = format!("p{idx}_{}", sanitize(&l.name));
+            params.insert(0, cname.clone());
+            local_names.insert(*idx, cname);
+        }
+    }
     validate_family_ret_ty(view, facts.result, family)?;
 
     let mut ctx = PyLowerCtx {
         view,
         facts,
         family,
+        lang_channel,
         local_names,
         owned_locals: HashMap::new(),
         py_locals: py_object_locals(view, facts),
@@ -461,6 +492,10 @@ struct PyLowerCtx<'v, 'a> {
     view: &'v SemanticView<'a>,
     facts: &'v FnFacts<'a>,
     family: LowerFamily,
+    /// PLAN-1169: the LANGUAGE channel flag — the cross-frame error slot
+    /// (`a2x_lang_fail` / the protected-region intercept) exists only on the
+    /// language lane; the product channels keep their frozen shapes.
+    lang_channel: bool,
     local_names: HashMap<u32, String>,
     owned_locals: HashMap<u32, Ty>,
     /// The locals that hold a Python OBJECT (see [`py_object_locals`]).
@@ -1074,7 +1109,8 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
                 Ok(())
             }
             hir::Stmt::Loop { id, body, unwind } => {
-                let unwind = unwind.filter(|_| self.view.py_ops().is_some());
+                let unwind =
+                    unwind.filter(|_| self.view.py_ops().is_some() || self.lang_channel);
                 if unwind.is_some() {
                     self.emit_line("try:");
                     self.indent += 1;
@@ -1096,13 +1132,23 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
                 if let Some(unwind) = unwind {
                     self.indent -= 1;
                     let error = self.fresh_temp();
-                    self.emit_line(&format!("except A2xPythonError as {error}:"));
+                    let caught = if self.lang_channel { "A2xTrap" } else { "A2xPythonError" };
+                    self.emit_line(&format!("except {caught} as {error}:"));
                     self.indent += 1;
                     let kind = self.local_name(unwind.kind.0)?.to_string();
                     let message = self.local_name(unwind.message.0)?.to_string();
                     let old = self.fresh_temp();
                     self.emit_line(&format!("{old} = {message}"));
-                    self.emit_line(&format!("{message} = a2x_py_intercept({error})"));
+                    if self.lang_channel {
+                        // the protected region catches EVERY language trap
+                        // (index/bounds/`fail` alike): kind 4 + the trap's
+                        // own message, then the resolver's catch arm runs.
+                        self.emit_line(&format!(
+                            "{message} = a2x_lang_catch({error})"
+                        ));
+                    } else {
+                        self.emit_line(&format!("{message} = a2x_py_intercept({error})"));
+                    }
                     self.emit_line(&format!("if {old} is not None:"));
                     self.indent += 1;
                     self.emit_line(&format!("a2x_str_free({old})"));
@@ -1128,16 +1174,32 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
             }
             hir::Stmt::Fail { value } => {
                 let msg = self.lower_expr(*value)?;
-                if self.view.py_ops().is_some() {
+                if self.lang_channel {
+                    self.emit_line(&format!("a2x_lang_fail({msg})"));
+                } else if self.view.py_ops().is_some() {
                     self.emit_line(&format!("a2x_py_fail({msg})"));
                 } else {
                     self.emit_line(&format!("raise RuntimeError({msg})"));
                 }
                 Ok(())
             }
-            hir::Stmt::Drop { .. } => Err(A2xReject::unsupported_stmt(
-                "explicit Drop is outside Python lowering domain",
-            )),
+            hir::Stmt::Drop { local } => {
+                // PLAN-1169: an explicit drop releases the owned local now
+                // (the scheduled `finally` sweep sees `None` and skips it).
+                let lname = self.local_name(local.0)?.to_string();
+                let lty = self.owned_locals.get(&local.0).copied().unwrap_or(Ty::I32);
+                let old = self.fresh_temp();
+                let free_stmt = self.free_expr(&old, lty);
+                self.emit_line(&format!("{old} = {lname}"));
+                self.emit_line(&format!("{lname} = None"));
+                self.emit_line(&format!(
+                    "if {old} is not None and {old} is not a2x_ret_owned_skip:"
+                ));
+                self.indent += 1;
+                self.emit_line(&free_stmt);
+                self.indent -= 1;
+                Ok(())
+            }
         }
     }
 
@@ -1362,6 +1424,26 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
                 self.indent -= 1;
                 Ok(t)
             }
+            hir::ExprKind::TextDisplay { operand } => {
+                let o = self.lower_expr(*operand)?;
+                let oty = self.view.resolve_use_ty(e.ty).unwrap_or(Ty::I32);
+                let ity = self.expr_ty(*operand).unwrap_or(Ty::I32);
+                let helper = match ity {
+                    Ty::F32 => "a2x_display_f32",
+                    Ty::F64 => "a2x_display_f64",
+                    _ => "a2x_display_i32",
+                };
+                let _ = oty;
+                let t = self.fresh_temp();
+                self.emit_line(&format!("{t} = {helper}({o})"));
+                Ok(t)
+            }
+            hir::ExprKind::RecordClone { base, .. } => {
+                let r = self.lower_expr(*base)?;
+                let t = self.fresh_temp();
+                self.emit_line(&format!("{t} = a2x_deep_clone({r})"));
+                Ok(t)
+            }
             hir::ExprKind::Call {
                 callee,
                 eval_args,
@@ -1372,21 +1454,45 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
             // named rejection (Python closures could capture, but the
             // cross-end contract keeps them uniformly closed for now).
             hir::ExprKind::CreateClosure { callee, captures } => {
-                if !captures.is_empty() {
-                    return Err(A2xReject::unsupported_op(
-                        "capturing closures await the a2py closure-env unit (PLAN-972)",
-                    ));
-                }
                 let f = self
                     .view
                     .fn_by_def(callee.0 as usize)
                     .ok_or_else(|| A2xReject::unsupported_expr("closure callee def not in view"))?;
                 let params: Vec<String> = (0..f.params.len()).map(|i| format!("p{i}")).collect();
+                if captures.is_empty() {
+                    let t = self.fresh_temp();
+                    self.emit_line(&format!(
+                        "{t} = lambda {ps}: {fn_name}({ps})",
+                        ps = params.join(", "),
+                        fn_name = py_fn_name(f.source_name)
+                    ));
+                    return Ok(t);
+                }
+                if !self.lang_channel {
+                    return Err(A2xReject::unsupported_op(
+                        "capturing closures await the a2py closure-env unit (PLAN-972)",
+                    ));
+                }
+                // PLAN-1169: the literal binds the captured ENCLOSING locals
+                // (by value: Move transfers, Borrow copies) ahead of the
+                // call arguments — the body fn declares them as leading
+                // parameters in index order. A shared (var-cell
+                // write-through) capture is a named rejection.
+                let mut bound: Vec<String> = Vec::with_capacity(captures.len());
+                for c in captures {
+                    if matches!(c.mode, hir::CaptureMode::Shared) {
+                        return Err(A2xReject::unsupported_op(
+                            "shared (var-cell write-through) captures are outside the Python language lane's capture domain",
+                        ));
+                    }
+                    bound.push(self.local_name(c.local.0)?.to_string());
+                }
                 let t = self.fresh_temp();
                 self.emit_line(&format!(
-                    "{t} = lambda {ps}: {fn_name}({ps})",
+                    "{t} = lambda {ps}: {fn_name}({args})",
                     ps = params.join(", "),
-                    fn_name = py_fn_name(f.source_name)
+                    fn_name = py_fn_name(f.source_name),
+                    args = bound.iter().chain(params.iter()).cloned().collect::<Vec<_>>().join(", ")
                 ));
                 Ok(t)
             }

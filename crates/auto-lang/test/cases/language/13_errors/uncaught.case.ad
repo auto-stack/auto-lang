@@ -44,7 +44,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 trap:LangError

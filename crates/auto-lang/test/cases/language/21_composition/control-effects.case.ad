@@ -48,7 +48,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value:42

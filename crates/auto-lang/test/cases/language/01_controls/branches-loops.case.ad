@@ -108,7 +108,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value:1
@@ -172,7 +171,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value:55
@@ -232,7 +230,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value:2
@@ -292,7 +289,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value:3
@@ -368,7 +364,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 I won!
@@ -453,7 +448,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 Hi Alice
@@ -526,7 +520,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value:45
@@ -594,7 +587,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 3
@@ -658,7 +650,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value:42
@@ -729,7 +720,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value:42
@@ -786,7 +776,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value:["osal", "al"]
@@ -860,7 +849,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 first

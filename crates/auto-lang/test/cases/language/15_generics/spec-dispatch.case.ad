@@ -75,7 +75,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 echo: hello
@@ -203,7 +202,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 echo: hello
@@ -366,7 +364,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 ran: ls
@@ -440,7 +437,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value:42
@@ -498,7 +494,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value:42
@@ -554,7 +549,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value:42
@@ -615,7 +609,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value:42
@@ -679,7 +672,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value:42
@@ -737,7 +729,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value:42
@@ -797,7 +788,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value:42
@@ -903,7 +893,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 trap:LangError
@@ -966,7 +955,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value: test
@@ -1028,7 +1016,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 bc
@@ -1093,7 +1080,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value: test
@@ -1152,7 +1138,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 outer quote test
@@ -1215,7 +1200,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 STRASSE CAFÉ ΩFFI

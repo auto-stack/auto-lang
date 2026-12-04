@@ -128,7 +128,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 small
@@ -197,7 +196,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 high
@@ -272,7 +270,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value:42
@@ -332,7 +329,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value:42
@@ -457,7 +453,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value:42
@@ -527,7 +522,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value:42
@@ -599,7 +593,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 n
@@ -672,7 +665,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value:1
@@ -794,7 +786,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value:0
@@ -860,7 +851,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value:0
@@ -935,7 +925,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value:30
@@ -999,7 +988,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value:42

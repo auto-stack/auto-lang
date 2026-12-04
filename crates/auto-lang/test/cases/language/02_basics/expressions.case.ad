@@ -45,7 +45,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value:14
@@ -130,7 +129,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value:3
@@ -192,7 +190,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value:2
@@ -254,7 +251,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value:11
@@ -315,7 +311,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value:2
@@ -376,7 +371,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value:41
@@ -492,7 +486,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value:10
@@ -556,7 +549,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value:10
@@ -618,7 +610,6 @@ exit: 0
 
 #### stdout
 
-compare: "lf"
 
 ```text
 value:2

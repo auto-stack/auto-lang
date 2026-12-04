@@ -1896,7 +1896,16 @@ fn emit_py(v: &serde_json::Value) -> (EmitOutcome, ace_a2x_core::FileSet) {
         .iter()
         .filter(|f| view.py_ops().is_none() || !ace_a2x_python::provider::is_py_lane_helper(f.name))
         .collect();
-    let texts = match provider.produce_fragments(&view, &fns, family) {
+    let texts = match if profile == "language" {
+        // PLAN-1169: the language channel lowers through the Collections
+        // surface WITH the cross-frame error slot enabled.
+        fns.iter()
+            .map(|f| ace_a2x_python::lower::lower_language_fn_py(&view, f))
+            .collect::<Result<Vec<_>, _>>()
+            .map(|fs| fs.iter().map(ace_a2x_python::lower::print_fragment).collect::<Vec<_>>())
+    } else {
+        provider.produce_fragments(&view, &fns, family)
+    } {
         Ok(t) => t,
         Err(e) => fail_at("lowering", &format!("{}: {}", e.code, e.detail)),
     };
@@ -1904,6 +1913,15 @@ fn emit_py(v: &serde_json::Value) -> (EmitOutcome, ace_a2x_core::FileSet) {
     for f in &fns {
         match ace_a2x_core::semantic_fingerprint(&view, f) {
             Ok(fp) => sem_fps.push(fp),
+            // PLAN-1169: the store serializer covers the product channels'
+            // operand surface; the language lane is never stored, so a
+            // refusal there (e.g. a unit-typed operand) is not a lowering
+            // fact. The declaration's canonical signature stands in.
+            Err(_) if profile == "language" => {
+                sem_fps.push(sha256_hex(
+                    format!("a2x-lang/1|{}|{}", f.source_name, view.canonical_signature(f)).as_bytes(),
+                ))
+            }
             Err(e) => fail_at("lowering", &format!("{}: {}", e.code, e.detail)),
         }
     }
