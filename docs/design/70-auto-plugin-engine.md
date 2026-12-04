@@ -1,6 +1,6 @@
 # 70 · Auto Plugin Engine（APE）架构设计
 
-**状态**　r2，2026-12-03。首期（[PLAN-1183](../plans/archive/1183-ape-autoedit-syntax.md)）与 Wave I（[PLAN-1197](../plans/archive/1197-ape-desktop-language-packs.md) ～ [PLAN-1201](../plans/archive/1201-ape-browser-resource-host.md)）已交付；r2 增补 §§8–11 定义对标 VS Code / Chrome / Zed 的 Auto 原生插件生态架构（Wave II ～ Wave V，[PLAN-1207](../plans/1207-ape-v2-multi-contribution-and-apepkg.md) ～ [PLAN-1214](../plans/1214-ape-developer-toolchain-and-third-host-sdk.md)）。
+**状态**　r3，2026-12-04。首期（[PLAN-1183](../plans/archive/1183-ape-autoedit-syntax.md)）、Wave I（[PLAN-1197](../plans/archive/1197-ape-desktop-language-packs.md) ～ [PLAN-1201](../plans/archive/1201-ape-browser-resource-host.md)）与 Wave II ～ Wave V（[PLAN-1207](../plans/archive/1207-ape-v2-multi-contribution-and-apepkg.md) ～ [PLAN-1214](../plans/archive/1214-ape-developer-toolchain-and-third-host-sdk.md)、[PLAN-1227](../plans/archive/1227-ape-product-last-mile-e2e.md)）已全部交付归档；r3 增补 §12 定义面向轻量 IDE（AutoEdit）与浏览器（AutoScape）生态的 Wave VI 底座拼图。
 
 阶段依赖、后续计划与交付状态见 [APE 交付路线](strategy/ape-delivery-roadmap.md)。
 
@@ -95,3 +95,12 @@ APE 与 VS Code / Chrome / Zed 的核心架构差异在于**静态零求值包�
 - **浏览器 ABC 执行器**：基于 [PLAN-1201](../plans/archive/1201-ape-browser-resource-host.md) 实证结果，在 `ace-av-core` 抽离单调时钟依赖以消除 `wasm32-unknown-unknown` 运行期 `Instant::now()` 阻塞，构建 `auto-ape-wasm` 并接入 Web Worker（`Worker.terminate()` 硬超时兜底）与 WebCrypto Ed25519 验签，使同一份 `.apepkg` 在桌面与浏览器同构执行。
 - **生产级市场与宿主内管理 UI**：将 PLAN-1200 的单源 HTTP 升级为 HTTPS/TLS、多源优先级与防重放/防降级签名目录（TUF-lite），并在 AutoEdit 内以 AutoUI 提供可发现/安装/更新/回滚/权限审批与资源监控面板。
 - **开发者闭环与多宿主 SDK**：提供 `auto ape init`、`auto ape dev`（监听改动增量编译并触发安全点热更）、`auto ape test`（契约/权限负控/预算测试）与 `auto ape publish`，并将宿主契约抽象为通用 SDK 在第三宿主完成独立复用验证。
+
+## 12. 面向轻量 IDE（AutoEdit）与多宿主的演进（Wave VI 底座拼图）
+
+在 Wave I–V 交付的 10 类扩展点与通用宿主 SDK 之上，为支撑 [AutoEdit 轻量工作台扩展蓝图](../../../auto-edit/docs/designs/003-ape-lightweight-ide-extensions.md)（`parsergen` 语言包、双轨 LSP Outline、`auto-lang-dev` 自举开发包、Beyond Compare 级结构化/规则 Diff 插件族）以及 [AutoScape 扩展与 DevTools 设计](../../../auto-scape/docs/design/autoscape/extensions-and-devtools.md)，APE 后续按 4 项跨宿主通用底座能力演进：
+
+1. **主内容区插件页签与 Diff 扩展点**：`ui.editor_tab/v1`（同一插件可创建并管理多个主区原生页签，包设置共享、页签实例状态独立，与 AutoScape 原生工具页签同构复用），叠加面向文本/结构/二进制比对的 `diff.provider/v1` 与 `diff.filter/v1`。
+2. **受控任务执行原语（`process.task`）**：将 `language.lsp/v1` 已验证的可执行文件白名单、SHA-256 校验、`Stdio::piped()` 流式输出与强杀回收机制泛化为通用受控任务通道，服务 `auto-man` 构建/测试、`git` CLI 与外部 formatter/linter。
+3. **编辑器装饰、折叠与视口增量高亮**：`editor.syntax/v2`（视口切片/增量着色以适配 1GB 大文件模式）、`editor.folding/v1` 与 `editor.decoration/v1`（行内 Blame/Inlay Hints 与 Gutter 标记）。
+4. **LSP 深度符号桥接与文档事件钩子**：将 `ManagedLspProcess` 的 `documentSymbol`、`definition`、`references`、`formatting` 接到双轨大纲与跳转导航，并补齐 `on_did_save` / `on_did_change` 激活与增量派发钩子。
