@@ -445,11 +445,7 @@ stage: "resolve"
 code: "source.yield-outside-generator"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.yield-outside-generator: `yield` can only be used inside a `~Iter<T>` generator function"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "resolve"
@@ -819,11 +815,7 @@ stage: "resolve"
 code: "source.generator-borrow-param"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.generator-borrow-param: borrowed input is used after suspension"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "resolve"
@@ -866,11 +858,7 @@ stage: "resolve"
 code: "source.generator-borrow-escape"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.generator-borrow-escape: an iterator with borrowed inputs requires a direct for-in consumer"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "resolve"

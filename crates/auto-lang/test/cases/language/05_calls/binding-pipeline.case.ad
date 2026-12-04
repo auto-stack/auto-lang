@@ -1141,11 +1141,7 @@ stage: "resolve"
 code: "source.inference"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.inference: conflicting argument types for parameter `a` of `add` (bInt vs bBool)"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "resolve"
@@ -1188,11 +1184,7 @@ stage: "resolve"
 code: "source.inference"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.inference: the type of parameter `a` of `lonely` cannot be inferred: no call site constrains it here"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "resolve"
@@ -1235,11 +1227,7 @@ stage: "resolve"
 code: "source.unresolved"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.unresolved: prototype `test` has no matching function body in this module"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "resolve"

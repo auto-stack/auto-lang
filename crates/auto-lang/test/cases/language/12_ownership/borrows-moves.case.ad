@@ -510,14 +510,10 @@ stage: "verify"
 code: "verify.immutable-write"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Verify/verify.immutable-write: expr `e2`: local `l0` is immutable and cannot be mutably borrowed"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
-stage: "verify"
+stage: "typecheck"
 code: "verify.immutable-write"
 
 
@@ -549,14 +545,10 @@ stage: "verify"
 code: "verify.mut-conflict"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Verify/verify.mut-conflict: multiple accesses to local `p` during one mutable call"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
-stage: "verify"
+stage: "typecheck"
 code: "verify.mut-conflict"
 
 
@@ -3231,11 +3223,7 @@ stage: "resolve"
 code: "source.view-escape"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.view-escape: a whole owned element is a view, not a value; read through it (`the bound value.get(i)`, field projection) or move it out (`remove`)"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "resolve"
@@ -3284,11 +3272,7 @@ stage: "resolve"
 code: "source.view-escape"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.view-escape: a whole owned element is a view, not a value; read through it (`the bound value.get(i)`, field projection) or move it out (`remove`)"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "resolve"
@@ -3524,14 +3508,10 @@ stage: "verify"
 code: "verify.immutable-write"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C2"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Verify/verify.immutable-write: local `l0` is immutable and cannot be assigned"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
-stage: "verify"
+stage: "typecheck"
 code: "verify.immutable-write"
 
 

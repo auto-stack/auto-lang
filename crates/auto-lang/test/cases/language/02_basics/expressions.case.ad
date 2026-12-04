@@ -334,14 +334,10 @@ stage: "verify"
 code: "verify.immutable-write"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C2"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Verify/verify.immutable-write: local `l0` is immutable and cannot be assigned"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
-stage: "verify"
+stage: "typecheck"
 code: "verify.immutable-write"
 
 

@@ -211,6 +211,46 @@ pub(crate) fn compile_language_foreign(
     }
 }
 
+pub(crate) fn prepare_ct_language(
+    program: &mut ace_core::source::ast::Program,
+    source: &str,
+    path: &str,
+    caps: &[String],
+) -> Result<(), Vec<ace_core::atom_text::Diagnostic>> {
+    use sha2::{Digest, Sha256};
+    let sites = ace_source_cte::schedule::all_hash_sites(program);
+    let Some((_, span)) = sites.first() else {
+        return Ok(());
+    };
+    if !caps
+        .iter()
+        .any(|cap| cap == ace_core::source::cst::CT_CAPABILITY)
+    {
+        return Err(vec![ace_core::atom_text::Diagnostic::new(
+            ace_core::atom_text::Stage::Bind,
+            "source.cte.capability",
+            "a compile-time expression requires ac.source.cte.scalar/v1",
+            *span,
+        )]);
+    }
+    let mut axes = caps.to_vec();
+    let context = ace_core::source::packages::PackageAssemblyContext::local_av();
+    axes.push(context.identity());
+    axes.push(format!("{:?}", context.sys_facts()));
+    axes.push(ace_lowering::AUTO_LANGUAGE_MIR_LOWERING_VERSION.into());
+    let mut hasher = Sha256::new();
+    hasher.update(source.as_bytes());
+    let identity: String = hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let mut service =
+        ace_source_cte::CtService::for_auto(ace_source_cte::MemoryEnvelopeSink::new(), axes);
+    service.bind_source_closure(identity);
+    ace_source_cte::product::prepare_auto_ct(&mut service, program, source, path, caps)
+}
+
 pub(crate) fn compile_language(
     src: &str,
     module_path: &str,
@@ -221,9 +261,12 @@ pub(crate) fn compile_language(
         src,
         module_path,
         caps,
-        |program, _projected, has_instances| {
+        |program, projected, has_instances| {
             if has_instances {
                 ace_source_query::instantiate_auto_program(program, module_path, caps)?;
+            }
+            if src.contains('#') {
+                prepare_ct_language(program, projected, module_path, caps)?;
             }
             Ok(())
         },
@@ -2321,5 +2364,34 @@ mod p969_audit03_tests {
             ),
             diag("source.syntax", Stage::Text, "y", None),
         ]));
+    }
+
+    #[test]
+    fn compile_language_wires_cte_positive_and_capability_negatives() {
+        let ok_src = "fn sum(a int, b int) int { return a + b }\nfn main() int { let n = #{ sum(20, 22) }; return n }";
+        if let Err(e) = compile_language(
+            ok_src,
+            "cte.at",
+            &[ace_core::source::cst::CT_CAPABILITY.to_string()],
+        ) {
+            panic!("expected CTE compile success, got {e:?}");
+        }
+
+        let err = match compile_language(ok_src, "cte.at", &[]) {
+            Err(e) => e,
+            Ok(_) => panic!("missing CTE capability must reject"),
+        };
+        assert_eq!(err.diagnostics[0].code, "source.cte.capability");
+
+        let io_src = "fn helper() int { print(42); return 42 }\nfn main() int { return #{ helper() } }";
+        let io_err = match compile_language(
+            io_src,
+            "cte_io.at",
+            &[ace_core::source::cst::CT_CAPABILITY.to_string()],
+        ) {
+            Err(e) => e,
+            Ok(_) => panic!("forbidden IO in CTE must reject"),
+        };
+        assert_eq!(io_err.diagnostics[0].code, "cte.capability/denied");
     }
 }

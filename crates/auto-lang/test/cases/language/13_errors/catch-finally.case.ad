@@ -948,11 +948,7 @@ stage: "resolve"
 code: "source.propagate-incompatible"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.propagate-incompatible: cannot propagate `Option` with `.?` in a function that does not return `?T`"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "resolve"
@@ -1000,11 +996,7 @@ stage: "resolve"
 code: "source.propagate-incompatible"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.propagate-incompatible: cannot propagate `Option` with `.?` in a function that does not return `?T`"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "resolve"

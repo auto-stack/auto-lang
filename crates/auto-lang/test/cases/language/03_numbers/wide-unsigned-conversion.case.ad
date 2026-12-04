@@ -535,11 +535,7 @@ stage: "resolve"
 code: "source.legacy-to-uint"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C2"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.legacy-to-uint: use `.parse_u64()` and handle its `?u64` result"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "resolve"
@@ -579,11 +575,7 @@ stage: "resolve"
 code: "source.type-mismatch"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.type-mismatch: binary `+` requires same-type numeric operands (u64 vs f64); mixed widths need an explicit conversion"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "resolve"
@@ -622,13 +614,9 @@ stage: "verify"
 code: "source.type-mismatch"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C2"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Verify/source.type-mismatch: expected u64, found variant"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
-stage: "verify"
+stage: "typecheck"
 code: "source.type-mismatch"
 

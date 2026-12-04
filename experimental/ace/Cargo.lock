@@ -466,6 +466,7 @@ dependencies = [
  "ace-core",
  "ace-foreign-contract",
  "ace-lowering",
+ "ace-source-cte",
  "ace-source-query",
  "auto-tool-execution",
  "base64 0.22.1",

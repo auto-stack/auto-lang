@@ -697,11 +697,7 @@ stage: "resolve"
 code: "source.nested-fn-no-capture"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.nested-fn-no-capture: nested fn `__nested_main_grab` cannot capture outer local `base`; nested fn items are not closures"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "resolve"
