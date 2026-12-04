@@ -11200,6 +11200,14 @@ impl<'a, 's> FnResolver<'a, 's> {
         }
     }
 
+    /// Scalar/text targets that a `VT::Dyn` value can coerce into on `age_package`.
+    fn is_age_dyn_scalar_target(vt: VT) -> bool {
+        matches!(
+            vt,
+            VT::Str | VT::StrOwned | VT::Bool | VT::I32 | VT::I64 | VT::F32 | VT::F64
+        )
+    }
+
     fn coerce_dynamic(value: ResolvedExpr, expected: VT) -> ResolvedExpr {
         if value.vt == expected || (value.vt != VT::Dyn && expected != VT::Dyn) {
             return value;
@@ -18988,6 +18996,12 @@ impl<'a, 's> FnResolver<'a, 's> {
                         rule = VT::Dyn;
                         value = Self::coerce_dynamic(value, VT::Dyn);
                     }
+                    if self.coll.age_package
+                        && value.vt == VT::Dyn
+                        && Self::is_age_dyn_scalar_target(rule)
+                    {
+                        value = Self::coerce_dynamic(value, rule);
+                    }
                     if self.is_checked_age_execution() {
                         // PLAN-1190 (W2 041 dock-layout): an annotated `str`
                         // local bound to owned text keeps the OWNED form — the
@@ -19342,6 +19356,12 @@ impl<'a, 's> FnResolver<'a, 's> {
                                 value.vt = VT::StrOwned;
                             }
                             if self.is_checked_age_execution() {
+                                if self.coll.age_package
+                                    && value.vt == VT::Dyn
+                                    && Self::is_age_dyn_scalar_target(cur)
+                                {
+                                    value = Self::coerce_dynamic(value, cur);
+                                }
                                 // PLAN-1190 (W2 041 dock-layout): `name = name + "-"`
                                 // assigns owned text into a `str` local; the local
                                 // becomes OWNED (a view can never own the fresh
@@ -19472,6 +19492,8 @@ impl<'a, 's> FnResolver<'a, 's> {
                                 }
                             } else if self.fn_result == VT::Dyn && value.vt != VT::Dyn {
                                 value = Self::coerce_dynamic(value, VT::Dyn);
+                            } else if value.vt == VT::Dyn && Self::is_age_dyn_scalar_target(self.fn_result) {
+                                value = Self::coerce_dynamic(value, self.fn_result);
                             }
                         }
                         self.reject_elem_view_use(&value, "the returned value");
@@ -19522,6 +19544,8 @@ impl<'a, 's> FnResolver<'a, 's> {
                                 }
                             } else if self.fn_result == VT::Dyn && value.vt != VT::Dyn {
                                 value = Self::coerce_dynamic(value, VT::Dyn);
+                            } else if value.vt == VT::Dyn && Self::is_age_dyn_scalar_target(self.fn_result) {
+                                value = Self::coerce_dynamic(value, self.fn_result);
                             }
                         }
                         self.reject_elem_view_use(&value, "the returned value");
@@ -29007,6 +29031,18 @@ impl<'a, 's> FnResolver<'a, 's> {
             *value = self.coll.age_widget_numeric_cast(int, VT::F32);
         }
         if self.coll.age_package {
+            if value.vt == VT::Dyn && Self::is_age_dyn_scalar_target(want) {
+                let span = value.span;
+                let orig = std::mem::replace(
+                    value,
+                    ResolvedExpr {
+                        span,
+                        vt: VT::Unit,
+                        kind: RExprKind::Unit,
+                    },
+                );
+                *value = Self::coerce_dynamic(orig, want);
+            }
             if let (VT::List(want_li), VT::List(found_li)) = (want, value.vt) {
                 if want_li != found_li
                     && (self.coll.lists[want_li] == VT::Dyn
