@@ -308,3 +308,5 @@ mod plan1176_inline_view_events;
 mod plan1206_os064_frontdoor_and_binding;
 #[path = "cases/plan1215_age_syntax_and_backticks.rs"]
 mod plan1215_age_syntax_and_backticks;
+#[path = "cases/plan1221_os064_frontdoor_and_profile.rs"]
+mod plan1221_os064_frontdoor_and_profile;

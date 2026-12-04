@@ -5902,13 +5902,52 @@ fn hook_stmts_lower(
                 if let ExprKind::Method { recv, .. } | ExprKind::MethodCall { recv, .. } =
                     &mut value.kind
                 {
-                    if let ExprKind::Var(id) = &mut recv.kind {
-                        if node.view_data.iter().any(|vd| vd.name == id.name) {
-                            id.name = local_name(0, &id.name);
+                    let vd_name = match &recv.kind {
+                        ExprKind::Var(id) => Some((id.name.clone(), id.span)),
+                        ExprKind::Field { base, name: id }
+                            if matches!(base.kind, ExprKind::Var(ref v) if v.name == "self") =>
+                        {
+                            Some((id.name.clone(), id.span))
+                        }
+                        _ => None,
+                    };
+                    if let Some((name, vd_span)) = vd_name {
+                        if node.view_data.iter().any(|vd| vd.name == name) {
+                            recv.kind = ExprKind::Var(Ident {
+                                name: local_name(0, &name),
+                                span: vd_span,
+                            });
                         }
                     }
                 }
                 let value = rename_expr_with_params(&value, binding, &node.fields, &scope)?;
+                if let ExprKind::Method { recv, name, args } = &value.kind {
+                    if name.name == "set_field" {
+                        if let (
+                            ExprKind::Var(base_ident),
+                            [Arg::Pos(idx), Arg::Pos(Expr {
+                                kind: ExprKind::StrLit(field_name),
+                                span: field_span,
+                            }), Arg::Pos(rhs)],
+                        ) = (&recv.kind, args.as_slice())
+                        {
+                            out.push(Stmt::PlaceAssign(crate::source::ast::PlaceAssign {
+                                base: base_ident.clone(),
+                                steps: vec![
+                                    crate::source::ast::PlaceStep::Index(idx.clone()),
+                                    crate::source::ast::PlaceStep::Field(Ident {
+                                        name: field_name.clone(),
+                                        span: *field_span,
+                                    }),
+                                ],
+                                op: crate::source::ast::PlaceOp::Set,
+                                value: rhs.clone(),
+                                span: *span,
+                            }));
+                            continue;
+                        }
+                    }
+                }
                 out.push(Stmt::ExprStmt { value, span: *span });
             }
             ComponentStmt::If {
@@ -10906,7 +10945,19 @@ fn derive_event_items(
     let record_holds_list = out_items.iter().any(
         |item| matches!(item, Item::Type(t) if t.fields.iter().any(|f| type_ann_holds_list(&f.ty))),
     );
-    let hir_profile = if record_holds_list || has_list_fields {
+    let has_borrowed_str_param = out_items.iter().any(|item| {
+        matches!(
+            item,
+            Item::Fn(f)
+                if f.params
+                    .iter()
+                    .any(|p| matches!(p.ty.kind, TypeRef::Builtin(TypeWord::Str)))
+        )
+    });
+    let hir_profile = if record_holds_list
+        || has_list_fields
+        || ((handler_collections || materializes_view_data) && has_borrowed_str_param)
+    {
         SourceProfile::Auto
     } else if handler_collections || materializes_view_data {
         SourceProfile::Collections

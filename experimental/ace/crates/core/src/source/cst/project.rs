@@ -10789,15 +10789,38 @@ impl<'a> Engine<'a> {
             }
             "age-on-index-set" => {
                 let span = self.cx.span_of(inner);
+                let has_dot = self.cx.field_child(inner, "dot").is_some();
                 let name = self.cx.field_child(inner, "receiver").expect("indexed local");
                 let name = ident_of(&mut self.cx, name);
                 let index = self.cx.field_child(inner, "index").expect("index");
                 let value = self.cx.field_child(inner, "value").expect("index assignment value");
-                let recv = Expr { span: name.span, kind: ExprKind::Var(name) };
+                let recv = if has_dot {
+                    Expr {
+                        span: name.span,
+                        kind: ExprKind::Field {
+                            base: Box::new(Expr {
+                                span: name.span,
+                                kind: ExprKind::Var(Ident {
+                                    name: "self".into(),
+                                    span: name.span,
+                                }),
+                            }),
+                            name,
+                        },
+                    }
+                } else {
+                    Expr { span: name.span, kind: ExprKind::Var(name) }
+                };
                 // PLAN-117（U05 029 真语料）：`.photos[i].fav = v` 元素字段
                 // 写——带字段尾时投影为 `recv.set_field(index, field, value)`
                 //（checked 域按元素字段更新消费；未接线面具名拒，fail-closed）。
-                if let Some(field) = self.cx.field_child(inner, "field") {
+                let tail_field = self
+                    .cx
+                    .children(inner)
+                    .into_iter()
+                    .find(|&c| self.rule_name_of(c) == "age-index-field-tail")
+                    .and_then(|tail| self.cx.field_child(tail, "field"));
+                if let Some(field) = tail_field {
                     let field = ident_of(&mut self.cx, field);
                     Some(ComponentStmt::Effect {
                         value: Expr {
@@ -14851,7 +14874,7 @@ impl<'a> Engine<'a> {
                         | SourceProfile::AgeComponent
                         | SourceProfile::AgePackage
                 ) && !pending_unbracketed
-                    && (text == "}" || next_line > call_line);
+                    && (text == "}" || text == ";" || next_line > call_line);
                 if !primary_start && !age_stmt_end {
                     let found = describe_g(g, &text, k);
                     self.cx.reject(span, move || {

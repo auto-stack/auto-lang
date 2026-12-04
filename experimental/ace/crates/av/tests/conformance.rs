@@ -474,3 +474,5 @@ mod regex_1205;
 mod plan1206_os064_av_exec;
 #[path = "cases/plan1215_av_quickwins.rs"]
 mod plan1215_av_quickwins;
+#[path = "cases/plan1221_dyn_place_assign.rs"]
+mod plan1221_dyn_place_assign;

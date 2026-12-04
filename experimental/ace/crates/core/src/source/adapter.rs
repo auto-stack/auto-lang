@@ -862,6 +862,7 @@ fn graft_fns() -> Vec<&'static str> {
 pub(super) fn needs_linked_text_predicates(src: &str) -> bool {
     src.contains(".starts_with")
         || src.contains(".ends_with")
+        || src.contains(".find(")
         || src.contains(".trim(")
         || src.contains(".to_int(")
         || src.contains(".to_float(")
@@ -897,18 +898,27 @@ pub(super) fn graft_package_text_predicates(
     let flat_start = bound.source_len() + 1;
     for item in &mut helpers.items {
         if let super::ast::Item::Fn(function) = item {
-            if split && function.name.name == "__av_text_split" {
+            if function.name.name == "__av_text_find" {
+                function.name.name = format!("{STDLIB_TEXT_MANGLE}find");
+            } else if split && function.name.name == "__av_text_split" {
                 function.name.name = format!("{STDLIB_TEXT_MANGLE}split");
             } else if function.name.name == "__av_text_replace" {
                 function.name.name = format!("{STDLIB_TEXT_MANGLE}replace");
             }
-            if function.name.name.starts_with(STDLIB_TEXT_MANGLE) {
+            if function.name.name.starts_with(STDLIB_TEXT_MANGLE)
+                || function.name.name == "__av_text_find_option"
+            {
                 super::cst::shift_fn_item(function, flat_start);
             }
         }
     }
     bound.program.items.extend(helpers.items.into_iter().filter(|item| {
-        matches!(item, super::ast::Item::Fn(function) if function.name.name.starts_with(STDLIB_TEXT_MANGLE))
+        matches!(
+            item,
+            super::ast::Item::Fn(function)
+                if function.name.name.starts_with(STDLIB_TEXT_MANGLE)
+                    || function.name.name == "__av_text_find_option"
+        )
     }));
     let source_len = source.len();
     let package = "__ace".to_string();
