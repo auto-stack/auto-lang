@@ -118,6 +118,7 @@ total_steps: 7
 - `stage: goal` (2026-12-04): started in D:/autostack/.wt/lang-1230/auto-lang (plan-1230-dev).
 - `stage: reviewed` (2026-12-04): independent planner review APPROVED (`6cafb60cdd`, `sync_cancel_1230` 5/5 PASS: `v01_ac_pe` `1.265s`, `v01_av` `0.218s`, `v02_ac_pe` `4.740s`, `v02_av` `1.460s`, `v03_a2r` `4.263s`; `ace-stdlib` + `ace-a2x` PASS; `ace-core stdlib::tests` 4/4 PASS `0.65s`; `ace-concurrency-and-cancel.md` SHA256 `C45F77CE1D7C73825C95BEE5F216AA6913C907A5EE6DFB7DDA4F108E15CC94BA`).
 - `stage: merged` (2026-12-04): landed on master via --ff-only (`6cafb60cdda0a797927ef055d4c45cc7a12c795a`), archived to `docs/plans/archive/1230-m2-structured-concurrency-sync-and-cancelscope.md`.
+- `stage: cleaned` (2026-12-04): wt-guard.ps1 clean; removed D:/autostack/.wt/lang-1230/auto-lang, D:/autostack/.wt/lang-1230, branch plan-1230-dev, and D:/autostack/plan-artifacts/plan-1230/.
 
 ## 10. 待澄清事项与 Re-plan 条件
 
