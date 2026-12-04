@@ -25,8 +25,10 @@ pub use lsp::{
     LANG_INTELLIGENCE_POINT, LANG_LSP_POINT, MAX_COMPLETIONS, MAX_LSP_FRAME_BYTES,
 };
 pub use marketplace::{
-    sideload_apepkg, sign_tuf_catalog, validate_marketplace_url, verify_and_advance_tuf_catalog,
-    RemoteSource, SignedRemoteCatalog, SourceRegistry,
+    fetch_and_verify_tuf_catalog, fetch_and_verify_tuf_catalog_with_roots,
+    install_from_tuf_source_with_roots, sideload_apepkg, sign_tuf_catalog,
+    validate_marketplace_url, verify_and_advance_tuf_catalog, RemoteSource, SignedRemoteCatalog,
+    SourceRegistry,
 };
 pub use ui::{
     derive_settings_form, validate_and_persist_setting, validate_panel_descriptor,

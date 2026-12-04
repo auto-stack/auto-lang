@@ -58,8 +58,9 @@ pub struct RemotePackageStatus {
 fn normalize_base_url(raw: &str) -> Result<String, Error> {
     let trimmed = raw.trim().trim_end_matches('/');
     let rest = trimmed
-        .strip_prefix("http://")
-        .ok_or_else(|| Error::Trust("only http:// remote sources are supported".into()))?;
+        .strip_prefix("https://")
+        .or_else(|| trimmed.strip_prefix("http://"))
+        .ok_or_else(|| Error::Trust("only http:// or https:// remote sources are supported".into()))?;
     if rest.is_empty()
         || rest.contains('?')
         || rest.contains('#')
@@ -108,7 +109,18 @@ fn parse_http_url(url: &str) -> Result<(String, u16, String, String), Error> {
     Ok((host, port, authority.to_string(), path.to_string()))
 }
 
-fn http_get_bounded(url: &str, max_bytes: usize) -> Result<Vec<u8>, Error> {
+pub(crate) fn http_get_bounded(url: &str, max_bytes: usize) -> Result<Vec<u8>, Error> {
+    http_get_bounded_with_roots(url, max_bytes, None)
+}
+
+pub(crate) fn http_get_bounded_with_roots(
+    url: &str,
+    max_bytes: usize,
+    extra_roots: Option<&rustls::RootCertStore>,
+) -> Result<Vec<u8>, Error> {
+    if url.starts_with("https://") {
+        return https_get_bounded(url, max_bytes, extra_roots);
+    }
     let (host, port, authority, path) = parse_http_url(url)?;
     let addr = (host.as_str(), port)
         .to_socket_addrs()?
@@ -183,6 +195,71 @@ fn http_get_bounded(url: &str, max_bytes: usize) -> Result<Vec<u8>, Error> {
         }
     }
     Ok(body.to_vec())
+}
+
+fn https_get_bounded(
+    url: &str,
+    max_bytes: usize,
+    extra_roots: Option<&rustls::RootCertStore>,
+) -> Result<Vec<u8>, Error> {
+    let roots = match extra_roots {
+        Some(custom) => custom.clone(),
+        None => {
+            let mut store = rustls::RootCertStore::empty();
+            store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+            store
+        }
+    };
+    let tls_config = rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .map_err(|e| Error::Trust(format!("tls config error: {e}")))?
+    .with_root_certificates(roots)
+    .with_no_client_auth();
+
+    let agent = ureq::AgentBuilder::new()
+        .tls_config(std::sync::Arc::new(tls_config))
+        .redirects(0)
+        .timeout(REMOTE_TIMEOUT)
+        .build();
+
+    let resp = match agent.get(url).call() {
+        Ok(r) => r,
+        Err(ureq::Error::Status(code, _)) => {
+            if (300..400).contains(&code) {
+                return Err(Error::Trust("http redirect refused".into()));
+            }
+            return Err(Error::Resource(format!("http status {code}")));
+        }
+        Err(ureq::Error::Transport(t)) => {
+            return Err(Error::Trust(format!("https transport error: {t}")));
+        }
+    };
+    if (300..400).contains(&resp.status()) {
+        return Err(Error::Trust("http redirect refused".into()));
+    }
+    let content_length = resp
+        .header("content-length")
+        .and_then(|v| v.trim().parse::<usize>().ok());
+    if let Some(len) = content_length {
+        if len > max_bytes {
+            return Err(Error::Budget("remote download bytes"));
+        }
+    }
+    let mut out = Vec::new();
+    resp.into_reader()
+        .take((max_bytes + 1) as u64)
+        .read_to_end(&mut out)?;
+    if out.len() > max_bytes {
+        return Err(Error::Budget("remote download bytes"));
+    }
+    if let Some(expected) = content_length {
+        if out.len() != expected {
+            return Err(Error::Integrity);
+        }
+    }
+    Ok(out)
 }
 
 impl PackageStore {

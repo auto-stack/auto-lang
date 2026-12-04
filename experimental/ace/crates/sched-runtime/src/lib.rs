@@ -986,6 +986,24 @@ pub extern "system" fn mn_sched_await(port_id: i32, out: *mut SchedVal) -> i32 {
     }
 }
 
+/// Close an ask reply port whose handler exited an arm or stopped without
+/// publishing a reply, so any awaiting caller unblocks with `E_REPLY_CLOSED`.
+unsafe fn close_unreplied_port(port_id: i32) {
+    if port_id <= 0 {
+        return;
+    }
+    let port = port_of(port_id);
+    if port.is_null() {
+        return;
+    }
+    AcquireSRWLockExclusive(addr_of_mut!((*port).lock));
+    if (*port).state == 0 {
+        (*port).state = 3;
+    }
+    ReleaseSRWLockExclusive(addr_of_mut!((*port).lock));
+    wake_all(addr_of_mut!((*port).cv));
+}
+
 /// Receive the next message of the current task. Status 0 = real delivery
 /// (the reply port is latched), 1 = closed/stop handoff (the destination
 /// gets the zero value and the driver's stopping() check leaves the loop).
@@ -998,6 +1016,11 @@ pub extern "system" fn mn_sched_recv(out: *mut SchedVal) -> i32 {
         let task = current_task();
         if task.is_null() {
             return E_TASK_ONLY;
+        }
+        let prev_port = (*task).reply_port;
+        if prev_port > 0 {
+            (*task).reply_port = 0;
+            close_unreplied_port(prev_port);
         }
         AcquireSRWLockExclusive(addr_of_mut!((*task).lock));
         loop {
@@ -1052,6 +1075,11 @@ pub extern "system" fn mn_sched_stopping() -> i32 {
         if (*task).recv_real != 0 {
             (*task).recv_real = 0;
             return 0;
+        }
+        let prev_port = (*task).reply_port;
+        if prev_port > 0 {
+            (*task).reply_port = 0;
+            close_unreplied_port(prev_port);
         }
         if (*task).stopped == 0 && (*task).closed == 0 {
             return 0;

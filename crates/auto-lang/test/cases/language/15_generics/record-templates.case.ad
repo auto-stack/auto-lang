@@ -583,14 +583,10 @@ stage: "verify"
 code: "source.type-mismatch"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Verify/source.type-mismatch: expected record, found record"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
-stage: "verify"
+stage: "typecheck"
 code: "source.type-mismatch"
 
 
@@ -636,11 +632,7 @@ stage: "resolve"
 code: "source.instances-bound"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.instances-bound: type argument `Other` does not satisfy `Base` (bound of `T` in `get`)"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "resolve"
@@ -764,11 +756,7 @@ value:42
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
@@ -828,11 +816,7 @@ value:42
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
@@ -892,11 +876,7 @@ value:42
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
@@ -946,11 +926,7 @@ stage: "resolve"
 code: "source.module-private"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "resolve"

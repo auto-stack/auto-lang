@@ -1953,11 +1953,7 @@ stage: "resolve"
 code: "source.object-key"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.object-key: an object key must be `Str`, `int` or `bool`"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "resolve"
@@ -2149,11 +2145,7 @@ stage: "resolve"
 code: "source.nil-op"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.nil-op: binary `+` cannot mix nil with `i32`"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "resolve"
@@ -2750,11 +2742,7 @@ stage: "resolve"
 code: "source.object-duplicate"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.object-duplicate: duplicate object key Int(1)"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "resolve"

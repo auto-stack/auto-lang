@@ -1340,7 +1340,7 @@ pub fn http_send(req HttpRequest) HttpResponse {
             return err_response(HTTP_ERR_BAD_REDIRECT(), cur_url_str, hops)
         }
         let next_url_str Str = std.url.url_format(next_u)
-        if (next_u.scheme == "https" || next_u.scheme != "http") {
+        if (next_u.scheme != "http" && next_u.scheme != "https") {
             return err_response(HTTP_ERR_UNSUPPORTED_SCHEME(), next_url_str, hops)
         }
 

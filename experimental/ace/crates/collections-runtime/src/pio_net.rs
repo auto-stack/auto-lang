@@ -27,6 +27,7 @@ const READ_MS: i32 = 500;
 
 const KIND_MEM: i32 = 2;
 const KIND_SOCKET: i32 = 6;
+const KIND_TLS_SOCKET: i32 = 7;
 
 type Socket = usize;
 const INVALID_SOCKET: Socket = !0usize;
@@ -76,6 +77,9 @@ struct AddrInfoW {
 extern "system" {
     fn QueryPerformanceCounter(out: *mut i64) -> i32;
     fn QueryPerformanceFrequency(out: *mut i64) -> i32;
+    fn GetEnvironmentVariableW(name: *const u16, buf: *mut u16, size: u32) -> u32;
+    fn LoadLibraryW(lpLibFileName: *const u16) -> isize;
+    fn GetProcAddress(hModule: isize, lpProcName: *const u8) -> *const core::ffi::c_void;
 }
 
 #[link(name = "ws2_32", kind = "raw-dylib")]
@@ -608,6 +612,12 @@ pub unsafe extern "system" fn mn_pio_net_drain() -> i32 {
             let _ = closesocket(slot.address);
             slot.released = 1;
             residue = 1;
+        } else if slot.released == 0 && slot.kind == KIND_TLS_SOCKET {
+            if let Some(fns) = TLS_FNS {
+                let _ = (fns.close)(slot.address as i32);
+            }
+            slot.released = 1;
+            residue = 1;
         }
     }
     if WINSOCK_STARTED {
@@ -620,51 +630,226 @@ pub unsafe extern "system" fn mn_pio_net_drain() -> i32 {
     residue
 }
 
+#[derive(Clone, Copy)]
+struct NativeTlsFns {
+    connect: unsafe extern "C" fn(*const u8, usize, u16, *const u8, usize, i32) -> i32,
+    write: unsafe extern "C" fn(i32, *const u8, usize, i32) -> i32,
+    read: unsafe extern "C" fn(i32, *mut u8, usize, i32) -> i32,
+    cancel: extern "C" fn(i32) -> i32,
+    close: extern "C" fn(i32) -> i32,
+}
+
+static mut TLS_INIT_DONE: bool = false;
+static mut TLS_FNS: Option<NativeTlsFns> = None;
+static mut TLS_INIT_ERR: i32 = -99;
+
+unsafe fn resolve_tls_provider() -> Result<NativeTlsFns, i32> {
+    if TLS_INIT_DONE {
+        return match TLS_FNS {
+            Some(f) => Ok(f),
+            None => Err(TLS_INIT_ERR),
+        };
+    }
+    TLS_INIT_DONE = true;
+    // UTF-16 "AUTO_ACE_TLS_PROVIDER\0"
+    const VAR_NAME: [u16; 22] = [
+        b'A' as u16, b'U' as u16, b'T' as u16, b'O' as u16, b'_' as u16,
+        b'A' as u16, b'C' as u16, b'E' as u16, b'_' as u16,
+        b'T' as u16, b'L' as u16, b'S' as u16, b'_' as u16,
+        b'P' as u16, b'R' as u16, b'O' as u16, b'V' as u16, b'I' as u16, b'D' as u16, b'E' as u16, b'R' as u16,
+        0,
+    ];
+    let mut path_w16 = [0u16; 520];
+    let n = GetEnvironmentVariableW(VAR_NAME.as_ptr(), path_w16.as_mut_ptr(), path_w16.len() as u32);
+    if n == 0 || n as usize >= path_w16.len() {
+        TLS_INIT_ERR = -99;
+        return Err(-99);
+    }
+    let h = LoadLibraryW(path_w16.as_ptr());
+    if h == 0 {
+        TLS_INIT_ERR = OS_FAILED;
+        return Err(OS_FAILED);
+    }
+    let p_conn = GetProcAddress(h, b"ace_tls_connect\0".as_ptr());
+    let p_write = GetProcAddress(h, b"ace_tls_write\0".as_ptr());
+    let p_read = GetProcAddress(h, b"ace_tls_read\0".as_ptr());
+    let p_cancel = GetProcAddress(h, b"ace_tls_cancel\0".as_ptr());
+    let p_close = GetProcAddress(h, b"ace_tls_close\0".as_ptr());
+    if p_conn.is_null()
+        || p_write.is_null()
+        || p_read.is_null()
+        || p_cancel.is_null()
+        || p_close.is_null()
+    {
+        TLS_INIT_ERR = OS_FAILED;
+        return Err(OS_FAILED);
+    }
+    let fns = NativeTlsFns {
+        connect: core::mem::transmute(p_conn),
+        write: core::mem::transmute(p_write),
+        read: core::mem::transmute(p_read),
+        cancel: core::mem::transmute(p_cancel),
+        close: core::mem::transmute(p_close),
+    };
+    TLS_FNS = Some(fns);
+    Ok(fns)
+}
+
 #[no_mangle]
 pub unsafe extern "system" fn mn_pio_net_tls_connect(
-    _host: *const u8,
-    _host_len: i32,
-    _port: i32,
-    _trust: *const u8,
-    _trust_len: i32,
-    _dlo: i32,
-    _dhi: i32,
+    host: *const u8,
+    host_len: i32,
+    port: i32,
+    trust: *const u8,
+    trust_len: i32,
+    dlo: i32,
+    dhi: i32,
 ) -> i32 {
-    -10
+    let deadline_ms = combine_deadline_ms(dlo, dhi);
+    if deadline_ms < 0 {
+        return INVALID_VALUE;
+    }
+    if host.is_null() || host_len <= 0 || host_len > 256 || trust.is_null() || trust_len <= 0 || port <= 0 || port > 65535 {
+        return -1;
+    }
+    let fns = match resolve_tls_provider() {
+        Ok(f) => f,
+        Err(code) => return code,
+    };
+    let rem = deadline_ms - mono_ms_now();
+    if rem <= 0 {
+        return TIMEOUT;
+    }
+    let rem_i32 = if rem > i32::MAX as i64 { i32::MAX } else { rem as i32 };
+    let sid = (fns.connect)(
+        host,
+        host_len as usize,
+        port as u16,
+        trust,
+        trust_len as usize,
+        rem_i32,
+    );
+    if sid <= 0 {
+        return sid;
+    }
+    let handle = mn_pio_local_alloc_slot(KIND_TLS_SOCKET, sid as usize, 0, 0, 0);
+    if handle < 0 {
+        let _ = (fns.close)(sid);
+        return handle;
+    }
+    handle
 }
 
 #[no_mangle]
 pub unsafe extern "system" fn mn_pio_net_tls_write_region_deadline(
-    _sock: i32,
-    _region: i32,
-    _off: i32,
-    _len: i32,
-    _dlo: i32,
-    _dhi: i32,
+    handle: i32,
+    region: i32,
+    off: i32,
+    len: i32,
+    dlo: i32,
+    dhi: i32,
 ) -> i32 {
-    -10
+    let deadline_ms = combine_deadline_ms(dlo, dhi);
+    if deadline_ms < 0 {
+        return INVALID_VALUE;
+    }
+    if off < 0 || len < 0 {
+        return INVALID_BOUNDS;
+    }
+    let sid = match record(handle, KIND_TLS_SOCKET) {
+        Ok(slot) => (*slot).address as i32,
+        Err(code) => return code,
+    };
+    let buf = match region_buffer(region, off, len) {
+        Ok(ptr) => ptr,
+        Err(code) => return code,
+    };
+    if len == 0 {
+        return 0;
+    }
+    let rem = deadline_ms - mono_ms_now();
+    if rem <= 0 {
+        return TIMEOUT;
+    }
+    if let Err(code) = charge_net_budget(len) {
+        return code;
+    }
+    let fns = match resolve_tls_provider() {
+        Ok(f) => f,
+        Err(code) => return code,
+    };
+    let rem_i32 = if rem > i32::MAX as i64 { i32::MAX } else { rem as i32 };
+    (fns.write)(sid, buf, len as usize, rem_i32)
 }
 
 #[no_mangle]
 pub unsafe extern "system" fn mn_pio_net_tls_read_into_deadline(
-    _sock: i32,
-    _region: i32,
-    _off: i32,
-    _len: i32,
-    _dlo: i32,
-    _dhi: i32,
+    handle: i32,
+    region: i32,
+    off: i32,
+    len: i32,
+    dlo: i32,
+    dhi: i32,
 ) -> i32 {
-    -10
+    let deadline_ms = combine_deadline_ms(dlo, dhi);
+    if deadline_ms < 0 {
+        return INVALID_VALUE;
+    }
+    if off < 0 || len < 0 {
+        return INVALID_BOUNDS;
+    }
+    let sid = match record(handle, KIND_TLS_SOCKET) {
+        Ok(slot) => (*slot).address as i32,
+        Err(code) => return code,
+    };
+    let buf = match region_buffer(region, off, len) {
+        Ok(ptr) => ptr,
+        Err(code) => return code,
+    };
+    if len == 0 {
+        return 0;
+    }
+    let rem = deadline_ms - mono_ms_now();
+    if rem <= 0 {
+        return TIMEOUT;
+    }
+    if let Err(code) = charge_net_budget(len) {
+        return code;
+    }
+    let fns = match resolve_tls_provider() {
+        Ok(f) => f,
+        Err(code) => return code,
+    };
+    let rem_i32 = if rem > i32::MAX as i64 { i32::MAX } else { rem as i32 };
+    (fns.read)(sid, buf, len as usize, rem_i32)
 }
 
 #[no_mangle]
-pub unsafe extern "system" fn mn_pio_net_tls_cancel(_sock: i32) -> i32 {
-    -10
+pub unsafe extern "system" fn mn_pio_net_tls_cancel(handle: i32) -> i32 {
+    let sid = match record(handle, KIND_TLS_SOCKET) {
+        Ok(slot) => (*slot).address as i32,
+        Err(code) => return code,
+    };
+    let fns = match resolve_tls_provider() {
+        Ok(f) => f,
+        Err(code) => return code,
+    };
+    (fns.cancel)(sid)
 }
 
 #[no_mangle]
-pub unsafe extern "system" fn mn_pio_net_tls_close(_sock: i32) -> i32 {
-    -10
+pub unsafe extern "system" fn mn_pio_net_tls_close(handle: i32) -> i32 {
+    let slot = match record(handle, KIND_TLS_SOCKET) {
+        Ok(slot) => slot,
+        Err(code) => return code,
+    };
+    let sid = (*slot).address as i32;
+    (*slot).released = 1;
+    let fns = match resolve_tls_provider() {
+        Ok(f) => f,
+        Err(code) => return code,
+    };
+    (fns.close)(sid)
 }
 
 #[no_mangle]

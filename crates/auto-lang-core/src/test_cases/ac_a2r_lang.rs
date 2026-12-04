@@ -211,16 +211,17 @@ pub(super) fn package_closure(
                 }
             }
             if package.is_none() {
-                let candidates: Vec<&str> = uses
+                let candidates: std::collections::BTreeSet<&str> = uses
                     .iter()
                     .filter(|(_, module)| module == stem)
                     .map(|(pkg, _)| pkg.as_str())
                     .collect();
                 if candidates.len() == 1 {
-                    package = Some(if candidates[0].is_empty() {
+                    let only = *candidates.iter().next().unwrap();
+                    package = Some(if only.is_empty() {
                         "app".to_string()
                     } else {
-                        candidates[0].to_string()
+                        only.to_string()
                     });
                 }
             }

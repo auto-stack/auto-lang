@@ -1,6 +1,6 @@
 # Auto Plugin Engine（APE）交付路线
 
-2026-12-03 · r3。架构与职责见 [Design 70](../70-auto-plugin-engine.md)。本页维护阶段顺序、进入条件及立项状态。[PLAN-1183](../../plans/archive/1183-ape-autoedit-syntax.md) 与 Wave I 五份计划（PLAN-1197 ～ PLAN-1201）均已通过验收并合入归档；Wave II ～ Wave V（PLAN-1207 ～ PLAN-1214）对应对标 VS Code / Chrome / Zed 的完整 Auto 原生插件生态路线。
+2026-12-04 · r4。架构与职责见 [Design 70](../70-auto-plugin-engine.md)。本页维护阶段顺序、进入条件及立项状态。[PLAN-1183](../../plans/archive/1183-ape-autoedit-syntax.md)、Wave I 五份计划（PLAN-1197 ～ PLAN-1201）及 Wave II ～ Wave V（PLAN-1207 ～ PLAN-1214、PLAN-1227）均已通过验收并合入归档；r4 新增 Wave VI 候选路线（底座增量拼图与 AutoEdit / AutoScape 生态入口）。
 
 ## 首期：在一个真实扩展点完成闭环
 
@@ -35,6 +35,24 @@
 | Wave IV | 浏览器 `abc` WASM/Worker 执行器 [PLAN-1212](../../plans/archive/1212-ape-browser-abc-wasm-worker-runtime.md) | **已交付**（2026-12-04）。`auto-lang` `02916b3eff`、`auto-ui` `b0a4cb12`。 | `auto-lang`, `auto-ui` | `ace-av-core` `wasm32` 时钟抽象、`auto-ape-wasm` + Web Worker 硬超时与 WebCrypto Ed25519，实现同包跨端同构执行。 |
 | Wave IV | 生产级多源市场、TUF-lite 与管理 UI [PLAN-1213](../../plans/archive/1213-ape-multi-source-marketplace-and-host-ui.md) | `archived`（已交付 `auto-lang@99e58a6843` / `auto-ui@6540e53c` / `auto-edit@6e5e300`） | `auto-lang`, `auto-ui`, `auto-edit` | HTTPS/多源/防降级签名索引、`.apepkg` 侧载与 AutoEdit 内可视化市场、权限审批弹窗及运行监控面板。 |
 | Wave V | 开发者工具链 `auto ape dev` 与第三宿主 SDK [PLAN-1214](../../plans/archive/1214-ape-developer-toolchain-and-third-host-sdk.md) | `archived`（已交付 `auto-lang@3a1502578a` / `auto-man@dc6edc4`） | `auto-lang`, `auto-ui`, `auto-man`, `auto-down` | `auto ape init/dev/test/publish`（文件监听+安全点热重载）、通用宿主 SDK 抽离并在第三宿主验证复用。 |
+| Wave V | APE 产品级最后一公里闭环 [PLAN-1227](../../plans/archive/1227-ape-product-last-mile-e2e.md) | `archived`（已交付 `auto-lang@b4bd288e82` / `auto-ui@a898c5285a` / `auto-edit@0b5096bd66` / `auto-man@82f2fd480c`） | `auto-lang`, `auto-ui`, `auto-edit`, `auto-man` | 真实 `ureq/rustls` HTTPS + TUF-lite、Chromium `auto_ape_wasm.wasm` Worker + Ed25519、AutoEdit 真窗 `PLUGINS (APE)` UI 面板与 `auto ape dev --watch` 实时热重载 E2E。 |
+
+## 第三阶段（Wave VI 候选）：底座增量拼图与标杆插件生态
+
+Wave I–V 已完成 APE 核心引擎与双端闭环。下一阶段围绕 **AutoEdit（轻量版 VS Code）** 与 **AutoScape / ASE（多内核扩展浏览器）** 两个主消费宿主，按 [Design 70 §12](../70-auto-plugin-engine.md#12-面向轻量-ideautoedit与多宿主的演进wave-vi-底座拼图) 拆出 4 项高复用底座拼图与首批标杆插件方向（待选定切入顺序后分别立项）：
+
+| 候选方向 | 能力 / 插件范围 | 主要消费仓 | 关键依赖与说明 |
+|---|---|---|---|
+| **底座 A · 主区插件页签与 Diff 扩展点** | `ui.editor_tab/v1`（同插件多页签实例、设置共享、单页回收）+ `diff.provider/v1` / `diff.filter/v1` | `auto-lang`, `auto-ui`, `auto-edit`, `auto-scape` | AutoEdit 与 AutoScape 共用同一套多页签视图实例契约；支撑结构化/表格/Hex Diff、AutoDown 预览与浏览器工具页签。 |
+| **底座 B · 受控任务执行原语** | `process.task`（白名单、SHA-256、流式 stdio、强杀回收） | `auto-lang`, `auto-ui`, `auto-edit`, `auto-man` | 泛化 `language.lsp/v1`，支撑 `auto-man` 构建/测试、`git` CLI、formatter/linter。 |
+| **底座 C · 视口增量高亮、折叠与装饰** | `editor.syntax/v2`、`editor.folding/v1`、`editor.decoration/v1` | `auto-lang`, `auto-ui`, `auto-edit` | 兼容 AutoEdit 大文件视口按需着色、代码折叠、行内 Blame/Inlay Hints 与 Gutter 标记。 |
+| **底座 D · LSP 深度桥接与保存钩子** | `documentSymbol` / `definition` / `references` / `formatting` + `on_did_save` / `on_did_change` | `auto-lang`, `auto-ui`, `auto-edit` | 支撑 LSP + 语法回退的双轨 Outline、面包屑与保存自动格式化。 |
+| **标杆应用方向** | ① `auto-lang-dev.apepkg` 自举开发包（`pac.at` 激活、`auto check/run`、Problems 跳行）；② `parsergen`（Auto HIR + Schema）语言包体系；③ Beyond Compare 级结构化/规则 Diff 插件族；④ 轻量 Git/SCM、大文件日志数据、AutoDown 预览、AI Patch 审阅 | `auto-edit`, `auto-lang`, `auto-man` | 详设见 [AutoEdit 003](../../../../auto-edit/docs/designs/003-ape-lightweight-ide-extensions.md)；具体实施计划按选定切入点在对应仓立项。 |
+
+### 下游宿主生态指针
+
+- **AutoEdit（轻量版 VS Code）**：[003 · AutoEdit × APE 扩展蓝图](../../../../auto-edit/docs/designs/003-ape-lightweight-ide-extensions.md)
+- **AutoScape / ASE（多内核扩展浏览器）**：[AutoScape 扩展体系与 DevTools 设计](../../../../auto-scape/docs/design/autoscape/extensions-and-devtools.md) · [ASE 实施路线 §4.7](../../../../auto-scape/docs/design/strategy/ase-m0-delivery-roadmap.md#47-扩展体系ape-宿主与双内核-devtools-路线)
 
 AutoEdit 的 RQHost 触发条件与产品包体积目标继续由产品路线管理。远程分发原生 parser 需单独验证原生代码与发布边界。[AutoEdit 供⑭ §9](../../../../auto-edit/docs/upstream/2026-09-m4-perf-unblock-supply.md)
 

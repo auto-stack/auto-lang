@@ -1,0 +1,272 @@
+//! PLAN-1219 T-03/T-04/T-05: AV/C stdlib (`stdlib/ace/avc/`) Windows C DLL
+//! session + AV/RS NUL/overlong path hardening verification.
+#![cfg(windows)]
+
+use ace_abi::rust_provider::{
+    delivered_avc_dir, delivered_avc_modules, open_assembled_rs_stdlib_session,
+    open_delivered_avc_session, AvcSession, F0Session,
+};
+use ace_av_core::contract::{ExecOutcome, Value};
+use ace_core::source::packages::{
+    AssemblyBackend, PackageAssemblyContext, ProviderChoice, ProviderKind, TargetOs,
+};
+use ace_foreign_contract::manual::AdmittedForeign;
+use ace_av_core::foreign_exec::ForeignStubTable;
+use std::path::PathBuf;
+use std::time::Instant;
+
+struct Scope(PathBuf);
+impl std::ops::Deref for Scope {
+    type Target = std::path::Path;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+impl Drop for Scope {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+fn scope(tag: &str) -> Scope {
+    let root = std::env::temp_dir().join(format!("p1219-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    Scope(root)
+}
+
+fn run_foreign_source(
+    source: &str,
+    admitted: &AdmittedForeign,
+    table: &mut ForeignStubTable,
+) -> ExecOutcome {
+    let caps = [
+        ace_foreign_contract::manual::SOURCE_CAP.to_string(),
+        ace_foreign_contract::resource::RESOURCE_CAP.to_string(),
+    ];
+    let mut query = ace_source_query::SourceQuerySession::new("p1219avc", "m1219avc");
+    query.set_foreign(Some(admitted.clone()));
+    let product = ace_source_query::compile_text_record_product(
+        source,
+        "avc1219",
+        &caps,
+        "p1219avc",
+        "m1219avc",
+        &mut query,
+    )
+    .expect("compiles");
+    let mir = ace_lowering::hir_adapter::lower_checked_owned(
+        &product.compiled.checked,
+        "d_main",
+        ace_av_core::contract::fnv1a64(source.as_bytes()),
+    )
+    .expect("lowers");
+    ace_av_core::mir_verify::verify_mir(&mir).expect("mir");
+    let encoded = ace_av_core::abc::encode_abc(&mir).unwrap().to_flat();
+    let decoded = ace_av_core::abc::decode_abc(&encoded).unwrap();
+    let loaded =
+        ace_av_core::abc_verify::verify_abc_foreign(decoded, &mir.owner, table).expect("admits");
+    ace_av_core::av::execute_foreign(
+        &loaded,
+        &ace_av_core::av::ExecLimits::default(),
+        &ace_av_core::av::CancelFlag::new(false),
+        table,
+    )
+    .expect("authorized run")
+    .0
+}
+
+fn run_avc(source: &str, session: &mut AvcSession) -> ExecOutcome {
+    run_foreign_source(source, &session.admitted, &mut session.table)
+}
+
+fn run_avrs(source: &str, session: &mut F0Session) -> ExecOutcome {
+    let caps = [
+        "ac.source.language.av/v1".to_string(),
+        ace_foreign_contract::manual::SOURCE_CAP.to_string(),
+        ace_foreign_contract::resource::RESOURCE_CAP.to_string(),
+    ];
+    let program = ace_av::foreign_source::compile_foreign_program(
+        source,
+        "main.at",
+        "d_main",
+        &caps,
+        &session.admitted,
+    )
+    .expect("avrs app compiles");
+    let decoded = ace_av_core::abc::decode_abc(&program.abc).unwrap();
+    let loaded = ace_av_core::abc_verify::verify_abc_foreign(
+        decoded,
+        &program.owner,
+        session.session.table_shared(),
+    )
+    .expect("admits");
+    session
+        .session
+        .execute(
+            &loaded,
+            &ace_av_core::av::ExecLimits::default(),
+            &ace_av_core::av::CancelFlag::new(false),
+        )
+        .expect("authorized run")
+        .0
+}
+
+#[test]
+fn avc_1219_v01_avc_contract_faces_and_fs_process_time_dll() {
+    let t0 = Instant::now();
+    let mods = delivered_avc_modules().expect("avc modules");
+    assert_eq!(mods, vec!["fs", "process", "time"]);
+
+    let root = scope("avc-v01");
+    let mut session = open_delivered_avc_session(&root, &["fs", "process", "time"], 1)
+        .expect("open_delivered_avc_session");
+
+    // Contract face parity: every exported symbol in avc manifest has a
+    // matching `pub spec fn <name>(` in `stdlib/ace/avc/*.at`.
+    let mut contracts = String::new();
+    for m in &mods {
+        contracts.push_str(
+            &std::fs::read_to_string(delivered_avc_dir().join(format!("{m}.at"))).unwrap(),
+        );
+    }
+    for decl in session.admitted.source_declarations_ref() {
+        let name = &decl.name;
+        assert!(
+            contracts.contains(&format!("pub spec fn {name}(")),
+            "avc export `{name}` missing from .at contract face"
+        );
+    }
+
+    let path = root.join("avc-test.bin").to_string_lossy().replace('\\', "/");
+    let overlong = "x".repeat(4100);
+    let fs_src = format!(
+        r#"use.c avc
+fn main() int {{
+    let p = "{path}"
+    var acc = avc_file_write_byte(p, 65)
+    acc = acc + avc_file_append_byte(p, 228)
+    acc = acc + avc_file_append_byte(p, 0)
+    let len = avc_file_read_len(p)
+    var ok = 0
+    if avc_file_exists(p) {{ ok = 1 }}
+    let b0 = avc_file_read_byte(p, 0)
+    let b2 = avc_file_read_byte(p, 2)
+    let eof = avc_file_read_byte(p, 3)
+    let miss = avc_file_read_len("{path}.missing")
+    let nul_err = avc_file_read_len("{path}\0bad")
+    let empty_err = avc_file_read_len("")
+    let long_err = avc_file_read_len("{overlong}")
+    let rm = avc_file_remove(p)
+    var gone = 0
+    if avc_file_exists(p) {{ gone = 1 }}
+    if acc != 0 || len != 3 || ok != 1 || b0 != 65 || b2 != 0 || eof != -1 || miss != -8 || nul_err != -7 || empty_err != -2 || long_err != -9 || rm != 0 || gone != 0 {{
+        return -100
+    }}
+    return 1219
+}}"#
+    );
+    let fs_out = run_avc(&fs_src, &mut session);
+    assert!(
+        matches!(
+            fs_out,
+            ExecOutcome::Success {
+                value: Value::I32(1219),
+                ..
+            }
+        ),
+        "avc fs got {fs_out:?}"
+    );
+
+    let proc_time_src = r#"use.c avc
+fn main() int {
+    let pid = avc_proc_pid("t")
+    let cwd_len = avc_proc_cwd_len("t")
+    let has_path = avc_proc_env_has("PATH")
+    let path_len = avc_proc_env_len("PATH")
+    let unset_len = avc_proc_env_len("AUTO_AVC_DEFINITELY_UNSET_1219")
+    let bad_env = avc_proc_env_len("BAD=NAME")
+    let bad_nul = avc_proc_env_len("BAD\0NAME")
+    let norm = avc_proc_exit_normalize("t", 1219)
+    let m1 = avc_time_mono_ms_lo("t")
+    let m2 = avc_time_mono_ms_lo("t")
+    let u_hi = avc_time_unix_ms_hi("t")
+    if pid <= 0 || cwd_len <= 0 || !has_path || path_len <= 0 || unset_len != -203 || bad_env != -7 || bad_nul != -7 || norm != 195 || m1 == -8 || m2 == -8 || u_hi <= 0 {
+        return -200
+    }
+    return 1219
+}"#;
+    let pt_out = run_avc(proc_time_src, &mut session);
+    assert!(
+        matches!(
+            pt_out,
+            ExecOutcome::Success {
+                value: Value::I32(1219),
+                ..
+            }
+        ),
+        "avc proc/time got {pt_out:?}"
+    );
+    assert!(session.table.callee_count() >= 20);
+    let elapsed = t0.elapsed().as_secs_f64();
+    eprintln!("[avc_1219] V-01 AV/C DLL PASS elapsed={elapsed:.3}s");
+    assert!(elapsed <= 10.0, "avc_1219_v01 exceeded 10s: {elapsed:.3}s");
+}
+
+#[test]
+fn avc_1219_v02_avrs_nul_and_overlong_hardening() {
+    let t0 = Instant::now();
+    let root = scope("avrs-v02");
+    let avrs_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../../stdlib/ace/avrs");
+    for m in ["str", "math", "file", "env", "time"] {
+        for suffix in ["at", "rs.at"] {
+            let name = format!("{m}.{suffix}");
+            std::fs::copy(avrs_dir.join(&name), root.join(&name)).unwrap();
+        }
+    }
+    std::fs::write(root.join("main.at"), "use.rs avrs\nfn main() int { return 0 }\n").unwrap();
+
+    let mut ctx = PackageAssemblyContext::new(
+        AssemblyBackend::Av,
+        ProviderChoice::Kind(ProviderKind::Rs),
+        TargetOs::Windows,
+    );
+    let (mut session, _) =
+        open_assembled_rs_stdlib_session(&root, "app::main", &mut ctx, 1).expect("avrs session");
+
+    let path = root.join("avrs-1219.txt").to_string_lossy().replace('\\', "/");
+    let overlong = "y".repeat(4100);
+    let src = format!(
+        r#"use.rs avrs
+fn main() int {{
+    let p = "{path}"
+    let e_nul = file_read_len("{path}\0bad")
+    let e_empty = file_read_len("")
+    let e_long = file_read_len("{overlong}")
+    let e_miss = file_read_len("{path}.missing")
+    let w = file_write_byte(p, 77)
+    let r = file_read_byte(p, 0)
+    let rm = file_remove(p)
+    let env_bad = env_get_len("BAD=NAME")
+    let env_nul = env_remove("BAD\0NAME")
+    let env_unset = env_get_len("AUTO_AVRS_UNSET_1219")
+    if e_nul != -7 || e_empty != -2 || e_long != -9 || e_miss != -8 || w != 0 || r != 77 || rm != 0 || env_bad != -7 || env_nul != -7 || env_unset != -203 {{
+        return -300
+    }}
+    return 1219
+}}"#
+    );
+    let rs_out = run_avrs(&src, &mut session);
+    assert!(
+        matches!(
+            rs_out,
+            ExecOutcome::Success {
+                value: Value::I32(1219),
+                ..
+            }
+        ),
+        "avrs hardening got {rs_out:?}"
+    );
+    let elapsed = t0.elapsed().as_secs_f64();
+    eprintln!("[avc_1219] V-02 AV/RS hardening PASS elapsed={elapsed:.3}s");
+    assert!(elapsed <= 10.0, "avc_1219_v02 exceeded 10s: {elapsed:.3}s");
+}

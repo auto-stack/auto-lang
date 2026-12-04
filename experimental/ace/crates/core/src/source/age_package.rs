@@ -1894,6 +1894,7 @@ pub fn compile_age_package_event_program_with_node(
         super::adapter::graft_package_text_predicates(&mut product.bound, uses_text_split)
             .map_err(|d| vec![d])?;
     }
+    let _ = super::adapter::graft_package_text_compare(&mut product.bound).map_err(|d| vec![d])?;
     super::adapter::graft_package_integer_parse(&mut product.bound).map_err(|d| vec![d])?;
     // P-03: the post-bind transforms (widget properties, record-literal
     // expansion) author items after the derived rewrite; re-apply the declared
@@ -1934,8 +1935,13 @@ pub fn compile_age_package_event_program_with_node(
                     ann.kind,
                     TypeRef::Optional(_) | TypeRef::Builtin(TypeWord::U64 | TypeWord::I64)
                 )
+                || matches!(&ann.kind, TypeRef::Record(id) if id.name == "dynamic")
                 || matches!(&ann.kind, TypeRef::Generic { name, args }
-                    if (name.name == "Option" || name.name == "Future") && args.len() == 1)
+                    if ((name.name == "Option" || name.name == "Future") && args.len() == 1)
+                        || (name.name == "Map" && args.len() == 2)
+                        || ((name.name == crate::source::sched_desugar::ACTOR_PAYLOAD_TYPE
+                            || name.name == crate::source::resolve::INFERRED_OBJECT_TYPE)
+                            && args.is_empty()))
         };
         match item {
             Item::Fn(function) => {
@@ -2182,6 +2188,11 @@ fn compile_age_package_mode(
                 .map_err(|d| vec![d])?;
         product.sources.push(source);
     }
+    if let Some(source) =
+        super::adapter::graft_package_text_compare(&mut product.bound).map_err(|d| vec![d])?
+    {
+        product.sources.push(source);
+    }
     // PLAN-118：包面 `.to(int)` 解析接枝（与文本谓词接枝同位，独立 helper）。
     super::adapter::graft_package_integer_parse(&mut product.bound).map_err(|d| vec![d])?;
 
@@ -2199,7 +2210,13 @@ fn compile_age_package_mode(
                 ann.kind,
                 TypeRef::Optional(_) | TypeRef::Builtin(TypeWord::U64 | TypeWord::I64)
             )
-            || matches!(&ann.kind, TypeRef::Generic { name, args } if (name.name == "Option" || name.name == "Future") && args.len() == 1)
+            || matches!(&ann.kind, TypeRef::Record(id) if id.name == "dynamic")
+            || matches!(&ann.kind, TypeRef::Generic { name, args }
+                if ((name.name == "Option" || name.name == "Future") && args.len() == 1)
+                    || (name.name == "Map" && args.len() == 2)
+                    || ((name.name == crate::source::sched_desugar::ACTOR_PAYLOAD_TYPE
+                        || name.name == crate::source::resolve::INFERRED_OBJECT_TYPE)
+                        && args.is_empty()))
     };
     let profile = if uses_checked_text_methods
         || product.bound.program.items.iter().any(|item| match item {
@@ -2607,7 +2624,12 @@ fn function_has_typed_list(function: &FnItem) -> bool {
     while let Some(block) = pending.pop() {
         for statement in &block.stmts {
             match statement {
-                Stmt::Let { ann: Some(ty), .. } if is_list_annotation(ty) => return true,
+                Stmt::Let { ann: Some(ty), .. }
+                    if is_list_annotation(ty)
+                        || matches!(&ty.kind, TypeRef::Generic { name, args } if name.name == "Map" && args.len() == 2) =>
+                {
+                    return true
+                }
                 Stmt::If { then, els, .. } => {
                     pending.push(then);
                     pending.extend(els.iter());

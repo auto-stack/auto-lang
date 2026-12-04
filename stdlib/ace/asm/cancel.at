@@ -1,0 +1,242 @@
+// ACE assembled stdlib L2 Pure-Auto Structured Cancellation & Deadline module (PLAN-1230):
+// Split monotonic (lo, hi) deadline arithmetic (lo in 0..999_999_999 ms, hi >= 0,
+// hi < 0 means no deadline) and hierarchical CancelScope tree (parent-to-descendant
+// cascade only, tighter-deadline inheritance, sibling/parent isolation).
+// Zero external imports; compatible with AV, AC PE, A2R, and A2PY.
+
+pub fn CANCEL_OK() int { return 0 }
+pub fn CANCEL_ERR_INVALID_ARG() int { return -3 }
+pub fn CANCEL_ERR_CLOSED() int { return -6 }
+pub fn CANCEL_ERR_DEADLINE_EXCEEDED() int { return -11 }
+pub fn CANCEL_ERR_CANCELLED() int { return -18 }
+
+pub fn DEADLINE_NONE() int { return -1 }
+pub fn DEADLINE_BASE_LO() int { return 1000000000 }
+
+fn SCOPE_KIND() int { return 30 }
+fn STATE_ACTIVE() int { return 0 }
+fn STATE_CANCELLED() int { return 1 }
+fn STATE_CLOSED() int { return 2 }
+
+// ---- 1. Split Monotonic Deadline Arithmetic --------------------------------
+
+pub fn deadline_has(dl_lo int, dl_hi int) bool {
+    return dl_hi >= 0 && dl_lo >= 0
+}
+
+// Compare two deadlines: -1 if a < b, 0 if equal, 1 if a > b (NONE = +infinity).
+pub fn deadline_cmp(a_lo int, a_hi int, b_lo int, b_hi int) int {
+    let ha = deadline_has(a_lo, a_hi)
+    let hb = deadline_has(b_lo, b_hi)
+    if (!ha && !hb) { return 0 }
+    if (!ha) { return 1 }
+    if (!hb) { return -1 }
+    if (a_hi < b_hi) { return -1 }
+    if (a_hi > b_hi) { return 1 }
+    if (a_lo < b_lo) { return -1 }
+    if (a_lo > b_lo) { return 1 }
+    return 0
+}
+
+pub fn deadline_from_offset(now_lo int, now_hi int, delta_ms int, out_dl List<int>) int {
+    let base = DEADLINE_BASE_LO()
+    if (now_hi < 0 || now_lo < 0 || now_lo >= base || delta_ms < 0) {
+        return CANCEL_ERR_INVALID_ARG()
+    }
+    let sum_lo = now_lo + delta_ms
+    let carry = sum_lo / base
+    let new_lo = sum_lo % base
+    let new_hi = now_hi + carry
+    out_dl.push(new_lo)
+    out_dl.push(new_hi)
+    return CANCEL_OK()
+}
+
+pub fn deadline_min(a_lo int, a_hi int, b_lo int, b_hi int, out_dl List<int>) int {
+    let c = deadline_cmp(a_lo, a_hi, b_lo, b_hi)
+    if (c <= 0) {
+        out_dl.push(a_lo)
+        out_dl.push(a_hi)
+    } else {
+        out_dl.push(b_lo)
+        out_dl.push(b_hi)
+    }
+    return CANCEL_OK()
+}
+
+pub fn deadline_expired(dl_lo int, dl_hi int, now_lo int, now_hi int) bool {
+    if (!deadline_has(dl_lo, dl_hi)) {
+        return false
+    }
+    return deadline_cmp(now_lo, now_hi, dl_lo, dl_hi) >= 0
+}
+
+pub fn deadline_remaining_ms(dl_lo int, dl_hi int, now_lo int, now_hi int) int {
+    if (!deadline_has(dl_lo, dl_hi)) {
+        return -1
+    }
+    if (deadline_expired(dl_lo, dl_hi, now_lo, now_hi)) {
+        return 0
+    }
+    let base = DEADLINE_BASE_LO()
+    let d_hi = dl_hi - now_hi
+    if (d_hi > 2) {
+        return 2000000000
+    }
+    return d_hi * base + (dl_lo - now_lo)
+}
+
+// ---- 2. CancelScope Tree: [kind=30, count, nodes[5*count]] -----------------
+// Node layout: [parent_id, state(0=ACTIVE/1=CANCELLED/2=CLOSED), reason, dl_lo, dl_hi]
+
+pub fn scope_tree_new() List<int> {
+    var t = List<int>.new()
+    t.push(SCOPE_KIND())
+    t.push(0)
+    return t
+}
+
+fn tree_valid(t List<int>) int {
+    if (t.len() < 2 || t.get(0) != SCOPE_KIND()) {
+        return CANCEL_ERR_INVALID_ARG()
+    }
+    let cnt = t.get(1)
+    if (cnt < 0 || t.len() < 2 + cnt * 5) {
+        return CANCEL_ERR_INVALID_ARG()
+    }
+    return CANCEL_OK()
+}
+
+fn scope_valid(t List<int>, id int) int {
+    let rc = tree_valid(t)
+    if (rc != 0) { return rc }
+    if (id < 0 || id >= t.get(1)) {
+        return CANCEL_ERR_INVALID_ARG()
+    }
+    return CANCEL_OK()
+}
+
+pub fn scope_root(t List<int>, dl_lo int, dl_hi int) int {
+    let rc = tree_valid(t)
+    if (rc != 0) { return rc }
+    let id = t.get(1)
+    t.push(-1)
+    t.push(STATE_ACTIVE())
+    t.push(0)
+    t.push(dl_lo)
+    t.push(dl_hi)
+    t.set(1, id + 1)
+    return id
+}
+
+pub fn scope_child(t List<int>, parent_id int, dl_lo int, dl_hi int) int {
+    let rc = scope_valid(t, parent_id)
+    if (rc != 0) { return rc }
+    let pbase = 2 + parent_id * 5
+    let pstate = t.get(pbase + 1)
+    if (pstate == STATE_CLOSED()) {
+        return CANCEL_ERR_CLOSED()
+    }
+    let preason = t.get(pbase + 2)
+    let pdl_lo = t.get(pbase + 3)
+    let pdl_hi = t.get(pbase + 4)
+
+    var eff = List<int>.new()
+    deadline_min(pdl_lo, pdl_hi, dl_lo, dl_hi, eff)
+
+    var init_state = STATE_ACTIVE()
+    var init_reason = 0
+    if (pstate == STATE_CANCELLED()) {
+        init_state = STATE_CANCELLED()
+        init_reason = preason
+    }
+
+    let id = t.get(1)
+    t.push(parent_id)
+    t.push(init_state)
+    t.push(init_reason)
+    t.push(eff.get(0))
+    t.push(eff.get(1))
+    t.set(1, id + 1)
+    return id
+}
+
+pub fn scope_cancel(t List<int>, scope_id int, reason int) int {
+    let rc = scope_valid(t, scope_id)
+    if (rc != 0) { return rc }
+    var r = reason
+    if (r == 0) {
+        r = CANCEL_ERR_CANCELLED()
+    }
+    let sbase = 2 + scope_id * 5
+    if (t.get(sbase + 1) == STATE_CLOSED()) {
+        return CANCEL_ERR_CLOSED()
+    }
+    t.set(sbase + 1, STATE_CANCELLED())
+    t.set(sbase + 2, r)
+
+    // Since parent_id < child_id always holds in append-only tree, a single
+    // forward pass from scope_id + 1 propagates cancellation to all descendants.
+    let cnt = t.get(1)
+    var i = scope_id + 1
+    for (i < cnt) {
+        let base = 2 + i * 5
+        let pid = t.get(base)
+        if (pid >= scope_id) {
+            let pstate = t.get(2 + pid * 5 + 1)
+            if (pstate == STATE_CANCELLED() && t.get(base + 1) == STATE_ACTIVE()) {
+                t.set(base + 1, STATE_CANCELLED())
+                t.set(base + 2, r)
+            }
+        }
+        i = i + 1
+    }
+    return CANCEL_OK()
+}
+
+pub fn scope_is_cancelled(t List<int>, scope_id int) bool {
+    if (scope_valid(t, scope_id) != 0) { return false }
+    return t.get(2 + scope_id * 5 + 1) == STATE_CANCELLED()
+}
+
+pub fn scope_reason(t List<int>, scope_id int) int {
+    let rc = scope_valid(t, scope_id)
+    if (rc != 0) { return rc }
+    return t.get(2 + scope_id * 5 + 2)
+}
+
+pub fn scope_deadline_lo(t List<int>, scope_id int) int {
+    let rc = scope_valid(t, scope_id)
+    if (rc != 0) { return rc }
+    return t.get(2 + scope_id * 5 + 3)
+}
+
+pub fn scope_deadline_hi(t List<int>, scope_id int) int {
+    let rc = scope_valid(t, scope_id)
+    if (rc != 0) { return rc }
+    return t.get(2 + scope_id * 5 + 4)
+}
+
+pub fn scope_check(t List<int>, scope_id int, now_lo int, now_hi int) int {
+    let rc = scope_valid(t, scope_id)
+    if (rc != 0) { return rc }
+    let base = 2 + scope_id * 5
+    let st = t.get(base + 1)
+    if (st == STATE_CLOSED()) { return CANCEL_ERR_CLOSED() }
+    if (st == STATE_CANCELLED()) { return t.get(base + 2) }
+    if (deadline_expired(t.get(base + 3), t.get(base + 4), now_lo, now_hi)) {
+        return CANCEL_ERR_DEADLINE_EXCEEDED()
+    }
+    return CANCEL_OK()
+}
+
+pub fn scope_close(t List<int>, scope_id int) int {
+    let rc = scope_valid(t, scope_id)
+    if (rc != 0) { return rc }
+    let base = 2 + scope_id * 5
+    if (t.get(base + 1) == STATE_CLOSED()) {
+        return CANCEL_ERR_CLOSED()
+    }
+    t.set(base + 1, STATE_CLOSED())
+    return CANCEL_OK()
+}

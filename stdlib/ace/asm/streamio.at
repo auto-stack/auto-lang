@@ -1,0 +1,551 @@
+// ACE assembled stdlib L2 composable byte-stream I/O module (PLAN-1220 T-03):
+// Pure-Auto Reader, Writer, Seek, BufReader, BufWriter, LimitReader, TeeReader,
+// and copy_all / copy_n / copy_exact over std.memstorage.
+// Zero OS/platform imports; compatible with AV, AC PE, A2R, and A2PY.
+
+use std.memstorage.ALLOC_OK
+use std.memstorage.fixed_cap
+use std.memstorage.fixed_len
+use std.memstorage.fixed_remaining
+use std.memstorage.fixed_clear
+use std.memstorage.fixed_write_slice
+use std.memstorage.fixed_get_byte
+use std.memstorage.fixed_set_byte
+use std.memstorage.fixed_set_len
+use std.memstorage.fixed_read_slice
+use std.memstorage.storage_len
+use std.memstorage.storage_write_slice
+use std.memstorage.storage_read_slice
+
+// ---- Constants -------------------------------------------------------------
+
+pub fn IO_OK() int { return 0 }
+pub fn IO_ERR_INVALID_ARG() int { return -3 }
+pub fn IO_ERR_OUT_OF_BOUNDS() int { return -4 }
+pub fn IO_ERR_CLOSED() int { return -6 }
+pub fn IO_ERR_SHORT_WRITE() int { return -12 }
+pub fn IO_ERR_CAPACITY() int { return -13 }
+pub fn IO_ERR_SEEK_INVALID() int { return -14 }
+pub fn IO_ERR_UNEXPECTED_EOF() int { return -15 }
+
+pub fn SEEK_START() int { return 0 }
+pub fn SEEK_CURRENT() int { return 1 }
+pub fn SEEK_END() int { return 2 }
+
+fn min_i(a int, b int) int {
+    if (a < b) { return a }
+    return b
+}
+
+// ---- 1. ByteReader + Seek: [pos, max_chunk, closed] ------------------------
+
+pub fn reader_new(max_chunk int) List<int> {
+    var r = List<int>.new()
+    if (max_chunk < 0) {
+        return r
+    }
+    r.push(0)
+    r.push(max_chunk)
+    r.push(0)
+    return r
+}
+
+fn reader_valid(r List<int>) int {
+    if (r.len() < 3 || r.get(0) < 0 || r.get(1) < 0) {
+        return IO_ERR_INVALID_ARG()
+    }
+    if (r.get(2) != 0) {
+        return IO_ERR_CLOSED()
+    }
+    return IO_OK()
+}
+
+pub fn reader_pos(r List<int>) int {
+    let rc = reader_valid(r)
+    if (rc != 0) { return rc }
+    return r.get(0)
+}
+
+pub fn reader_remaining(r List<int>, src_store List<int>) int {
+    let rc = reader_valid(r)
+    if (rc != 0) { return rc }
+    let total = storage_len(src_store)
+    if (total < 0) { return total }
+    let pos = r.get(0)
+    if (pos >= total) { return 0 }
+    return total - pos
+}
+
+pub fn reader_close(r List<int>) int {
+    if (r.len() < 3) {
+        return IO_ERR_INVALID_ARG()
+    }
+    if (r.get(2) != 0) {
+        return IO_ERR_CLOSED()
+    }
+    r.set(2, 1)
+    return IO_OK()
+}
+
+pub fn reader_seek(r List<int>, src_store List<int>, offset int, whence int) int {
+    let rc = reader_valid(r)
+    if (rc != 0) { return rc }
+    let total = storage_len(src_store)
+    if (total < 0) { return total }
+    let pos = r.get(0)
+    var target = 0
+    if (whence == SEEK_START()) {
+        target = offset
+    } else {
+        if (whence == SEEK_CURRENT()) {
+            target = pos + offset
+        } else {
+            if (whence == SEEK_END()) {
+                target = total + offset
+            } else {
+                return IO_ERR_INVALID_ARG()
+            }
+        }
+    }
+    if (target < 0 || target > total) {
+        return IO_ERR_SEEK_INVALID()
+    }
+    r.set(0, target)
+    return target
+}
+
+pub fn reader_read_slice(r List<int>, src_store List<int>, out List<int>, max_n int) int {
+    let rc = reader_valid(r)
+    if (rc != 0) { return rc }
+    if (max_n < 0) {
+        return IO_ERR_INVALID_ARG()
+    }
+    if (max_n == 0) {
+        return 0
+    }
+    let total = storage_len(src_store)
+    if (total < 0) { return total }
+    let pos = r.get(0)
+    if (pos >= total) {
+        return 0
+    }
+    var n_take = min_i(total - pos, max_n)
+    let mchunk = r.get(1)
+    if (mchunk > 0 && n_take > mchunk) {
+        n_take = mchunk
+    }
+    let rrc = storage_read_slice(src_store, pos, n_take, out)
+    if (rrc < 0) { return rrc }
+    r.set(0, pos + rrc)
+    return rrc
+}
+
+// ---- 2. ByteWriter: [written, max_chunk, calls, closed] --------------------
+
+pub fn writer_new(max_chunk int) List<int> {
+    var w = List<int>.new()
+    if (max_chunk < 0) {
+        return w
+    }
+    w.push(0)
+    w.push(max_chunk)
+    w.push(0)
+    w.push(0)
+    return w
+}
+
+fn writer_valid(w List<int>) int {
+    if (w.len() < 4 || w.get(0) < 0 || w.get(1) < 0) {
+        return IO_ERR_INVALID_ARG()
+    }
+    if (w.get(3) != 0) {
+        return IO_ERR_CLOSED()
+    }
+    return IO_OK()
+}
+
+pub fn writer_written(w List<int>) int {
+    if (w.len() < 4) { return IO_ERR_INVALID_ARG() }
+    return w.get(0)
+}
+
+pub fn writer_calls(w List<int>) int {
+    if (w.len() < 4) { return IO_ERR_INVALID_ARG() }
+    return w.get(2)
+}
+
+pub fn writer_close(w List<int>) int {
+    if (w.len() < 4) { return IO_ERR_INVALID_ARG() }
+    if (w.get(3) != 0) { return IO_ERR_CLOSED() }
+    w.set(3, 1)
+    return IO_OK()
+}
+
+pub fn writer_write_some(w List<int>, dst_store List<int>, src List<int>, off int, n int) int {
+    let rc = writer_valid(w)
+    if (rc != 0) { return rc }
+    if (off < 0 || n < 0 || off + n > src.len()) {
+        return IO_ERR_OUT_OF_BOUNDS()
+    }
+    if (n == 0) {
+        return 0
+    }
+    var n_take = n
+    let mchunk = w.get(1)
+    if (mchunk > 0 && n_take > mchunk) {
+        n_take = mchunk
+    }
+    let wrc = storage_write_slice(dst_store, src, off, n_take)
+    if (wrc < 0) { return wrc }
+    w.set(0, w.get(0) + wrc)
+    w.set(2, w.get(2) + 1)
+    return wrc
+}
+
+pub fn writer_write_all(w List<int>, dst_store List<int>, src List<int>, off int, n int) int {
+    let rc = writer_valid(w)
+    if (rc != 0) { return rc }
+    if (off < 0 || n < 0 || off + n > src.len()) {
+        return IO_ERR_OUT_OF_BOUNDS()
+    }
+    var done = 0
+    for (done < n) {
+        let nw = writer_write_some(w, dst_store, src, off + done, n - done)
+        if (nw < 0) { return nw }
+        if (nw == 0) { return IO_ERR_SHORT_WRITE() }
+        done = done + nw
+    }
+    return n
+}
+
+// ---- 3. BufReader: [pos, fill_calls, buffered_len] -------------------------
+
+pub fn buf_reader_new() List<int> {
+    var br = List<int>.new()
+    br.push(0)
+    br.push(0)
+    br.push(0)
+    return br
+}
+
+pub fn buf_reader_buffered(br List<int>) int {
+    if (br.len() < 3) { return IO_ERR_INVALID_ARG() }
+    return br.get(2)
+}
+
+pub fn buf_reader_fill_calls(br List<int>) int {
+    if (br.len() < 3) { return IO_ERR_INVALID_ARG() }
+    return br.get(1)
+}
+
+pub fn buf_reader_fill(br List<int>, r List<int>, src_store List<int>, buf_store List<int>) int {
+    if (br.len() < 3) { return IO_ERR_INVALID_ARG() }
+    let blen = fixed_len(buf_store)
+    if (blen < 0) { return blen }
+    let bcap = fixed_cap(buf_store)
+    if (bcap <= 0) { return IO_ERR_CAPACITY() }
+    let pos = br.get(0)
+    if (pos < 0 || pos > blen) {
+        return IO_ERR_INVALID_ARG()
+    }
+    let rem = blen - pos
+    if (pos > 0 && rem > 0) {
+        var i = 0
+        for (i < rem) {
+            let b = fixed_get_byte(buf_store, pos + i)
+            if (b < 0) { return b }
+            let sbc = fixed_set_byte(buf_store, i, b)
+            if (sbc != 0) { return sbc }
+            i = i + 1
+        }
+    }
+    if (pos > 0) {
+        let slc = fixed_set_len(buf_store, rem)
+        if (slc != 0) { return slc }
+        br.set(0, 0)
+    }
+    br.set(2, rem)
+    let space = bcap - rem
+    if (space <= 0) {
+        return rem
+    }
+    var tmp = List<int>.new()
+    let nr = reader_read_slice(r, src_store, tmp, space)
+    if (nr < 0) { return nr }
+    if (nr > 0) {
+        let wbc = fixed_write_slice(buf_store, tmp, 0, nr)
+        if (wbc < 0) { return wbc }
+    }
+    br.set(1, br.get(1) + 1)
+    let total_avail = rem + nr
+    br.set(2, total_avail)
+    return total_avail
+}
+
+pub fn buf_reader_read(br List<int>, r List<int>, src_store List<int>, buf_store List<int>, out List<int>, max_n int) int {
+    if (br.len() < 3 || max_n < 0) {
+        return IO_ERR_INVALID_ARG()
+    }
+    if (max_n == 0) {
+        return 0
+    }
+    var blen = fixed_len(buf_store)
+    if (blen < 0) { return blen }
+    var pos = br.get(0)
+    if (pos >= blen) {
+        let fr = buf_reader_fill(br, r, src_store, buf_store)
+        if (fr < 0) { return fr }
+        if (fr == 0) { return 0 }
+        pos = br.get(0)
+        blen = fixed_len(buf_store)
+    }
+    let avail = blen - pos
+    let n_take = min_i(avail, max_n)
+    let rrc = fixed_read_slice(buf_store, pos, n_take, out)
+    if (rrc < 0) { return rrc }
+    br.set(0, pos + rrc)
+    br.set(2, avail - rrc)
+    return rrc
+}
+
+pub fn buf_reader_read_byte(br List<int>, r List<int>, src_store List<int>, buf_store List<int>) int {
+    if (br.len() < 3) {
+        return IO_ERR_INVALID_ARG()
+    }
+    var blen = fixed_len(buf_store)
+    if (blen < 0) { return blen }
+    var pos = br.get(0)
+    if (pos >= blen) {
+        let fr = buf_reader_fill(br, r, src_store, buf_store)
+        if (fr < 0) { return fr }
+        if (fr == 0) { return -1 }
+        pos = br.get(0)
+        blen = fixed_len(buf_store)
+    }
+    let b = fixed_get_byte(buf_store, pos)
+    if (b < 0) { return b }
+    br.set(0, pos + 1)
+    br.set(2, blen - pos - 1)
+    return b
+}
+
+// ---- 4. BufWriter: [flush_calls, total_flushed, closed] --------------------
+
+pub fn buf_writer_new() List<int> {
+    var bw = List<int>.new()
+    bw.push(0)
+    bw.push(0)
+    bw.push(0)
+    return bw
+}
+
+pub fn buf_writer_buffered(buf_store List<int>) int {
+    return fixed_len(buf_store)
+}
+
+pub fn buf_writer_flush_calls(bw List<int>) int {
+    if (bw.len() < 3) { return IO_ERR_INVALID_ARG() }
+    return bw.get(0)
+}
+
+pub fn buf_writer_total_flushed(bw List<int>) int {
+    if (bw.len() < 3) { return IO_ERR_INVALID_ARG() }
+    return bw.get(1)
+}
+
+fn compact_fixed_tail(buf_store List<int>, sent int, blen int) int {
+    let rem = blen - sent
+    if (sent > 0 && rem > 0) {
+        var i = 0
+        for (i < rem) {
+            let b = fixed_get_byte(buf_store, sent + i)
+            if (b < 0) { return b }
+            let sbc = fixed_set_byte(buf_store, i, b)
+            if (sbc != 0) { return sbc }
+            i = i + 1
+        }
+    }
+    return fixed_set_len(buf_store, rem)
+}
+
+pub fn buf_writer_flush(bw List<int>, w List<int>, dst_store List<int>, buf_store List<int>) int {
+    if (bw.len() < 3) { return IO_ERR_INVALID_ARG() }
+    let blen = fixed_len(buf_store)
+    if (blen < 0) { return blen }
+    if (blen == 0) { return IO_OK() }
+    var tmp = List<int>.new()
+    let rrc = fixed_read_slice(buf_store, 0, blen, tmp)
+    if (rrc < 0) { return rrc }
+    var sent = 0
+    for (sent < blen) {
+        let nw = writer_write_some(w, dst_store, tmp, sent, blen - sent)
+        if (nw <= 0) {
+            let _c = compact_fixed_tail(buf_store, sent, blen)
+            if (nw == 0) { return IO_ERR_SHORT_WRITE() }
+            return nw
+        }
+        sent = sent + nw
+    }
+    let clr = fixed_clear(buf_store)
+    if (clr != 0) { return clr }
+    bw.set(0, bw.get(0) + 1)
+    bw.set(1, bw.get(1) + blen)
+    return IO_OK()
+}
+
+pub fn buf_writer_write(bw List<int>, w List<int>, dst_store List<int>, buf_store List<int>, src List<int>, off int, n int) int {
+    if (bw.len() < 3) { return IO_ERR_INVALID_ARG() }
+    if (bw.get(2) != 0) { return IO_ERR_CLOSED() }
+    if (off < 0 || n < 0 || off + n > src.len()) {
+        return IO_ERR_OUT_OF_BOUNDS()
+    }
+    let bcap = fixed_cap(buf_store)
+    if (bcap <= 0) { return IO_ERR_CAPACITY() }
+    var done = 0
+    for (done < n) {
+        var rem_cap = fixed_remaining(buf_store)
+        if (rem_cap < 0) { return rem_cap }
+        if (rem_cap == 0) {
+            let frc = buf_writer_flush(bw, w, dst_store, buf_store)
+            if (frc != 0) { return frc }
+            rem_cap = fixed_remaining(buf_store)
+            if (rem_cap <= 0) { return IO_ERR_CAPACITY() }
+        }
+        let chunk = min_i(n - done, rem_cap)
+        let wbc = fixed_write_slice(buf_store, src, off + done, chunk)
+        if (wbc < 0) { return wbc }
+        done = done + chunk
+    }
+    return n
+}
+
+pub fn buf_writer_close(bw List<int>, w List<int>, dst_store List<int>, buf_store List<int>) int {
+    if (bw.len() < 3) { return IO_ERR_INVALID_ARG() }
+    if (bw.get(2) != 0) { return IO_ERR_CLOSED() }
+    let frc = buf_writer_flush(bw, w, dst_store, buf_store)
+    if (frc != 0) { return frc }
+    bw.set(2, 1)
+    return IO_OK()
+}
+
+// ---- 5. LimitReader: [remaining, total_read] --------------------------------
+
+pub fn limit_reader_new(limit int) List<int> {
+    var lr = List<int>.new()
+    if (limit < 0) {
+        return lr
+    }
+    lr.push(limit)
+    lr.push(0)
+    return lr
+}
+
+pub fn limit_reader_remaining(lr List<int>) int {
+    if (lr.len() < 2) { return IO_ERR_INVALID_ARG() }
+    return lr.get(0)
+}
+
+pub fn limit_reader_total_read(lr List<int>) int {
+    if (lr.len() < 2) { return IO_ERR_INVALID_ARG() }
+    return lr.get(1)
+}
+
+pub fn limit_reader_read(lr List<int>, r List<int>, src_store List<int>, out List<int>, max_n int) int {
+    if (lr.len() < 2 || max_n < 0) {
+        return IO_ERR_INVALID_ARG()
+    }
+    let rem = lr.get(0)
+    if (rem <= 0 || max_n == 0) {
+        return 0
+    }
+    let n_take = min_i(rem, max_n)
+    let nr = reader_read_slice(r, src_store, out, n_take)
+    if (nr > 0) {
+        lr.set(0, rem - nr)
+        lr.set(1, lr.get(1) + nr)
+    }
+    return nr
+}
+
+// ---- 6. TeeReader: [total_teed] --------------------------------------------
+
+pub fn tee_reader_new() List<int> {
+    var tr = List<int>.new()
+    tr.push(0)
+    return tr
+}
+
+pub fn tee_reader_total_teed(tr List<int>) int {
+    if (tr.len() < 1) { return IO_ERR_INVALID_ARG() }
+    return tr.get(0)
+}
+
+pub fn tee_reader_read(tr List<int>, r List<int>, src_store List<int>, tee_w List<int>, tee_store List<int>, out List<int>, max_n int) int {
+    if (tr.len() < 1) { return IO_ERR_INVALID_ARG() }
+    let before = out.len()
+    let nr = reader_read_slice(r, src_store, out, max_n)
+    if (nr <= 0) { return nr }
+    let wn = writer_write_all(tee_w, tee_store, out, before, nr)
+    if (wn < 0) { return wn }
+    tr.set(0, tr.get(0) + nr)
+    return nr
+}
+
+pub fn tee_limit_read(tr List<int>, lr List<int>, r List<int>, src_store List<int>, tee_w List<int>, tee_store List<int>, out List<int>, max_n int) int {
+    if (tr.len() < 1) { return IO_ERR_INVALID_ARG() }
+    let before = out.len()
+    let nr = limit_reader_read(lr, r, src_store, out, max_n)
+    if (nr <= 0) { return nr }
+    let wn = writer_write_all(tee_w, tee_store, out, before, nr)
+    if (wn < 0) { return wn }
+    tr.set(0, tr.get(0) + nr)
+    return nr
+}
+
+// ---- 7. copy_all / copy_n / copy_exact -------------------------------------
+
+pub fn copy_all(r List<int>, src_store List<int>, bw List<int>, w List<int>, dst_store List<int>, bw_buf List<int>, chunk_size int) int {
+    if (chunk_size <= 0) {
+        return IO_ERR_INVALID_ARG()
+    }
+    var total = 0
+    for (true) {
+        var tmp = List<int>.new()
+        let nr = reader_read_slice(r, src_store, tmp, chunk_size)
+        if (nr < 0) { return nr }
+        if (nr == 0) { break }
+        let wn = buf_writer_write(bw, w, dst_store, bw_buf, tmp, 0, nr)
+        if (wn < 0) { return wn }
+        total = total + nr
+    }
+    let frc = buf_writer_flush(bw, w, dst_store, bw_buf)
+    if (frc != 0) { return frc }
+    return total
+}
+
+pub fn copy_n(r List<int>, src_store List<int>, bw List<int>, w List<int>, dst_store List<int>, bw_buf List<int>, n_limit int, chunk_size int) int {
+    if (n_limit < 0 || chunk_size <= 0) {
+        return IO_ERR_INVALID_ARG()
+    }
+    var lr = limit_reader_new(n_limit)
+    var total = 0
+    for (limit_reader_remaining(lr) > 0) {
+        var tmp = List<int>.new()
+        let nr = limit_reader_read(lr, r, src_store, tmp, chunk_size)
+        if (nr < 0) { return nr }
+        if (nr == 0) { break }
+        let wn = buf_writer_write(bw, w, dst_store, bw_buf, tmp, 0, nr)
+        if (wn < 0) { return wn }
+        total = total + nr
+    }
+    let frc = buf_writer_flush(bw, w, dst_store, bw_buf)
+    if (frc != 0) { return frc }
+    return total
+}
+
+pub fn copy_exact(r List<int>, src_store List<int>, bw List<int>, w List<int>, dst_store List<int>, bw_buf List<int>, n_req int, chunk_size int) int {
+    let copied = copy_n(r, src_store, bw, w, dst_store, bw_buf, n_req, chunk_size)
+    if (copied < 0) { return copied }
+    if (copied < n_req) { return IO_ERR_UNEXPECTED_EOF() }
+    return copied
+}

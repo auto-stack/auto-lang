@@ -1,0 +1,372 @@
+// ACE assembled stdlib L2 Pure-Auto Synchronization & Bounded Channel module (PLAN-1230):
+// Cooperative/deterministic Mutex, writer-preference RwLock, Condvar (paired with
+// CancelScope & Deadline), and bounded FIFO Channel backed by Fixed ring buffer.
+// Imports ONLY std.memstorage and std.cancel; zero OS/platform imports.
+
+use std.memstorage.ALLOC_ERR_INVALID_ARG
+use std.cancel.CANCEL_OK
+use std.cancel.scope_check
+
+pub fn SYNC_OK() int { return 0 }
+pub fn SYNC_ERR_WOULD_BLOCK() int { return -20 }
+pub fn SYNC_ERR_NOT_OWNER() int { return -21 }
+pub fn SYNC_ERR_POISONED() int { return -22 }
+pub fn SYNC_ERR_CLOSED() int { return -23 }
+pub fn SYNC_ERR_FULL() int { return -24 }
+pub fn SYNC_ERR_EMPTY() int { return -25 }
+
+pub fn SYNC_WAIT_PENDING() int { return 0 }
+pub fn SYNC_WAIT_NOTIFIED() int { return 1 }
+
+fn KIND_MUTEX() int { return 31 }
+fn KIND_RWLOCK() int { return 32 }
+fn KIND_COND() int { return 33 }
+fn KIND_CHAN() int { return 34 }
+
+// ---- 1. Mutex: [kind=31, locked(0/1), owner_id, poisoned(0/1)] ---------------
+
+pub fn mutex_new() List<int> {
+    var m = List<int>.new()
+    m.push(KIND_MUTEX())
+    m.push(0)
+    m.push(0)
+    m.push(0)
+    return m
+}
+
+fn mutex_valid(m List<int>) int {
+    if (m.len() < 4 || m.get(0) != KIND_MUTEX()) {
+        return ALLOC_ERR_INVALID_ARG()
+    }
+    return SYNC_OK()
+}
+
+pub fn mutex_is_locked(m List<int>) bool {
+    if (mutex_valid(m) != 0) { return false }
+    return m.get(1) != 0
+}
+
+pub fn mutex_is_poisoned(m List<int>) bool {
+    if (mutex_valid(m) != 0) { return false }
+    return m.get(3) != 0
+}
+
+pub fn mutex_owner(m List<int>) int {
+    if (mutex_valid(m) != 0) { return 0 }
+    return m.get(2)
+}
+
+pub fn mutex_try_lock(m List<int>, owner_id int) int {
+    let rc = mutex_valid(m)
+    if (rc != 0) { return rc }
+    if (owner_id <= 0) { return ALLOC_ERR_INVALID_ARG() }
+    if (m.get(3) != 0) { return SYNC_ERR_POISONED() }
+    if (m.get(1) != 0) { return SYNC_ERR_WOULD_BLOCK() }
+    m.set(1, 1)
+    m.set(2, owner_id)
+    return SYNC_OK()
+}
+
+pub fn mutex_unlock(m List<int>, owner_id int) int {
+    let rc = mutex_valid(m)
+    if (rc != 0) { return rc }
+    if (m.get(1) == 0 || m.get(2) != owner_id) {
+        return SYNC_ERR_NOT_OWNER()
+    }
+    m.set(1, 0)
+    m.set(2, 0)
+    return SYNC_OK()
+}
+
+pub fn mutex_mark_poisoned(m List<int>) int {
+    let rc = mutex_valid(m)
+    if (rc != 0) { return rc }
+    m.set(3, 1)
+    m.set(1, 0)
+    m.set(2, 0)
+    return SYNC_OK()
+}
+
+// ---- 2. RwLock (writer-preference): [kind=32, readers, writer_active, writer_owner, writers_waiting]
+
+pub fn rwlock_new() List<int> {
+    var rw = List<int>.new()
+    rw.push(KIND_RWLOCK())
+    rw.push(0)
+    rw.push(0)
+    rw.push(0)
+    rw.push(0)
+    return rw
+}
+
+fn rw_valid(rw List<int>) int {
+    if (rw.len() < 5 || rw.get(0) != KIND_RWLOCK()) {
+        return ALLOC_ERR_INVALID_ARG()
+    }
+    return SYNC_OK()
+}
+
+pub fn rwlock_reader_count(rw List<int>) int {
+    if (rw_valid(rw) != 0) { return 0 }
+    return rw.get(1)
+}
+
+pub fn rwlock_has_writer(rw List<int>) bool {
+    if (rw_valid(rw) != 0) { return false }
+    return rw.get(2) != 0
+}
+
+pub fn rwlock_request_write(rw List<int>) int {
+    let rc = rw_valid(rw)
+    if (rc != 0) { return rc }
+    rw.set(4, rw.get(4) + 1)
+    return SYNC_OK()
+}
+
+pub fn rwlock_try_read(rw List<int>) int {
+    let rc = rw_valid(rw)
+    if (rc != 0) { return rc }
+    if (rw.get(2) != 0 || rw.get(4) > 0) {
+        return SYNC_ERR_WOULD_BLOCK()
+    }
+    rw.set(1, rw.get(1) + 1)
+    return SYNC_OK()
+}
+
+pub fn rwlock_read_unlock(rw List<int>) int {
+    let rc = rw_valid(rw)
+    if (rc != 0) { return rc }
+    let r = rw.get(1)
+    if (r <= 0) { return SYNC_ERR_NOT_OWNER() }
+    rw.set(1, r - 1)
+    return SYNC_OK()
+}
+
+pub fn rwlock_try_write(rw List<int>, owner_id int) int {
+    let rc = rw_valid(rw)
+    if (rc != 0) { return rc }
+    if (owner_id <= 0) { return ALLOC_ERR_INVALID_ARG() }
+    if (rw.get(2) != 0 || rw.get(1) > 0) {
+        return SYNC_ERR_WOULD_BLOCK()
+    }
+    rw.set(2, 1)
+    rw.set(3, owner_id)
+    if (rw.get(4) > 0) {
+        rw.set(4, rw.get(4) - 1)
+    }
+    return SYNC_OK()
+}
+
+pub fn rwlock_write_unlock(rw List<int>, owner_id int) int {
+    let rc = rw_valid(rw)
+    if (rc != 0) { return rc }
+    if (rw.get(2) == 0 || rw.get(3) != owner_id) {
+        return SYNC_ERR_NOT_OWNER()
+    }
+    rw.set(2, 0)
+    rw.set(3, 0)
+    return SYNC_OK()
+}
+
+// ---- 3. Condvar: [kind=33, count, slots[2*count]: (waiter_id, state: 0=WAIT/1=NOTIFIED)]
+
+pub fn cond_new() List<int> {
+    var cv = List<int>.new()
+    cv.push(KIND_COND())
+    cv.push(0)
+    return cv
+}
+
+fn cond_valid(cv List<int>) int {
+    if (cv.len() < 2 || cv.get(0) != KIND_COND()) {
+        return ALLOC_ERR_INVALID_ARG()
+    }
+    let cnt = cv.get(1)
+    if (cnt < 0 || cv.len() < 2 + cnt * 2) {
+        return ALLOC_ERR_INVALID_ARG()
+    }
+    return SYNC_OK()
+}
+
+pub fn cond_waiting_count(cv List<int>) int {
+    if (cond_valid(cv) != 0) { return 0 }
+    let cnt = cv.get(1)
+    var w = 0
+    var i = 0
+    for (i < cnt) {
+        if (cv.get(2 + i * 2 + 1) == 0) {
+            w = w + 1
+        }
+        i = i + 1
+    }
+    return w
+}
+
+pub fn cond_wait_begin(cv List<int>, m List<int>, owner_id int, waiter_id int) int {
+    let rc = cond_valid(cv)
+    if (rc != 0) { return rc }
+    if (waiter_id <= 0) { return ALLOC_ERR_INVALID_ARG() }
+    let urc = mutex_unlock(m, owner_id)
+    if (urc != 0) { return urc }
+    let cnt = cv.get(1)
+    cv.push(waiter_id)
+    cv.push(0)
+    cv.set(1, cnt + 1)
+    return SYNC_OK()
+}
+
+pub fn cond_notify_one(cv List<int>) int {
+    let rc = cond_valid(cv)
+    if (rc != 0) { return rc }
+    let cnt = cv.get(1)
+    var i = 0
+    for (i < cnt) {
+        if (cv.get(2 + i * 2 + 1) == 0) {
+            cv.set(2 + i * 2 + 1, 1)
+            return 1
+        }
+        i = i + 1
+    }
+    return 0
+}
+
+pub fn cond_notify_all(cv List<int>) int {
+    let rc = cond_valid(cv)
+    if (rc != 0) { return rc }
+    let cnt = cv.get(1)
+    var woken = 0
+    var i = 0
+    for (i < cnt) {
+        if (cv.get(2 + i * 2 + 1) == 0) {
+            cv.set(2 + i * 2 + 1, 1)
+            woken = woken + 1
+        }
+        i = i + 1
+    }
+    return woken
+}
+
+pub fn cond_poll_waiter(cv List<int>, tree List<int>, scope_id int, now_lo int, now_hi int, waiter_id int) int {
+    let rc = cond_valid(cv)
+    if (rc != 0) { return rc }
+    let cnt = cv.get(1)
+    var found_idx = -1
+    var i = 0
+    for (i < cnt) {
+        if (cv.get(2 + i * 2) == waiter_id) {
+            found_idx = i
+            break
+        }
+        i = i + 1
+    }
+    if (found_idx < 0) {
+        return ALLOC_ERR_INVALID_ARG()
+    }
+    if (cv.get(2 + found_idx * 2 + 1) == 1) {
+        cv.set(2 + found_idx * 2 + 1, 2)
+        return SYNC_WAIT_NOTIFIED()
+    }
+    let sc = scope_check(tree, scope_id, now_lo, now_hi)
+    if (sc != CANCEL_OK()) {
+        cv.set(2 + found_idx * 2 + 1, 2)
+        return sc
+    }
+    return SYNC_WAIT_PENDING()
+}
+
+// ---- 4. Bounded FIFO Channel: [kind=34, cap, head, len, closed, buf[0..cap]]
+
+pub fn chan_new(cap int) List<int> {
+    var ch = List<int>.new()
+    if (cap <= 0) { return ch }
+    ch.push(KIND_CHAN())
+    ch.push(cap)
+    ch.push(0)
+    ch.push(0)
+    ch.push(0)
+    var i = 0
+    for (i < cap) {
+        ch.push(0)
+        i = i + 1
+    }
+    return ch
+}
+
+fn chan_valid(ch List<int>) int {
+    if (ch.len() < 5 || ch.get(0) != KIND_CHAN()) {
+        return ALLOC_ERR_INVALID_ARG()
+    }
+    let cap = ch.get(1)
+    let head = ch.get(2)
+    let clen = ch.get(3)
+    if (cap <= 0 || head < 0 || head >= cap || clen < 0 || clen > cap || ch.len() < 5 + cap) {
+        return ALLOC_ERR_INVALID_ARG()
+    }
+    return SYNC_OK()
+}
+
+pub fn chan_cap(ch List<int>) int {
+    let rc = chan_valid(ch)
+    if (rc != 0) { return rc }
+    return ch.get(1)
+}
+
+pub fn chan_len(ch List<int>) int {
+    let rc = chan_valid(ch)
+    if (rc != 0) { return rc }
+    return ch.get(3)
+}
+
+pub fn chan_is_closed(ch List<int>) bool {
+    if (chan_valid(ch) != 0) { return true }
+    return ch.get(4) != 0
+}
+
+pub fn chan_close(ch List<int>) int {
+    let rc = chan_valid(ch)
+    if (rc != 0) { return rc }
+    if (ch.get(4) != 0) { return SYNC_ERR_CLOSED() }
+    ch.set(4, 1)
+    return SYNC_OK()
+}
+
+pub fn chan_try_send(ch List<int>, val int) int {
+    let rc = chan_valid(ch)
+    if (rc != 0) { return rc }
+    if (ch.get(4) != 0) { return SYNC_ERR_CLOSED() }
+    let cap = ch.get(1)
+    let clen = ch.get(3)
+    if (clen >= cap) { return SYNC_ERR_FULL() }
+    let tail = (ch.get(2) + clen) % cap
+    ch.set(5 + tail, val)
+    ch.set(3, clen + 1)
+    return SYNC_OK()
+}
+
+pub fn chan_try_recv(ch List<int>, out_val List<int>) int {
+    let rc = chan_valid(ch)
+    if (rc != 0) { return rc }
+    let clen = ch.get(3)
+    if (clen == 0) {
+        if (ch.get(4) != 0) { return SYNC_ERR_CLOSED() }
+        return SYNC_ERR_EMPTY()
+    }
+    let cap = ch.get(1)
+    let head = ch.get(2)
+    out_val.push(ch.get(5 + head))
+    ch.set(2, (head + 1) % cap)
+    ch.set(3, clen - 1)
+    return SYNC_OK()
+}
+
+pub fn chan_send_with_scope(ch List<int>, tree List<int>, scope_id int, now_lo int, now_hi int, val int) int {
+    let sc = scope_check(tree, scope_id, now_lo, now_hi)
+    if (sc != CANCEL_OK()) { return sc }
+    return chan_try_send(ch, val)
+}
+
+pub fn chan_recv_with_scope(ch List<int>, tree List<int>, scope_id int, now_lo int, now_hi int, out_val List<int>) int {
+    let sc = scope_check(tree, scope_id, now_lo, now_hi)
+    if (sc != CANCEL_OK()) { return sc }
+    return chan_try_recv(ch, out_val)
+}

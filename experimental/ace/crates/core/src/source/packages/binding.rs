@@ -891,6 +891,54 @@ fn bind_packages_face_with(
         }
     }
     if let Some(out) = age_out.as_ref() {
+        let mut dir_pkgs: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        for component in out.components.iter() {
+            for pkg_import in &component.node.package_imports {
+                if let Some(directory) = pkg_import
+                    .directory
+                    .rsplit(['/', '\\'])
+                    .find(|part| !part.is_empty())
+                {
+                    dir_pkgs
+                        .entry(directory.to_string())
+                        .or_default()
+                        .insert(pkg_import.package.name.clone());
+                }
+            }
+        }
+        let unit_keys: BTreeSet<String> = units.keys().cloned().collect();
+        let resolve_inherited_target = |owner: &str, path: &[String]| -> Option<(String, String)> {
+            let (owner_pkg, _) = split_key(owner);
+            match path.len() {
+                2 => Some((unit_key(owner_pkg, &path[0]), path[1].clone())),
+                n if n >= 3 => {
+                    let sym = path[n - 1].clone();
+                    let cross_key = unit_key(&path[0], &path[1..n - 1].join("."));
+                    if unit_keys.contains(&cross_key) {
+                        return Some((cross_key, sym));
+                    }
+                    let intra_key = unit_key(owner_pkg, &path[..n - 1].join("."));
+                    if unit_keys.contains(&intra_key) {
+                        return Some((intra_key, sym));
+                    }
+                    if n == 3 {
+                        if let Some(pkgs) = dir_pkgs.get(&path[0]) {
+                            let mut matches = pkgs
+                                .iter()
+                                .map(|pkg| unit_key(pkg, &path[1]))
+                                .filter(|k| unit_keys.contains(k));
+                            if let Some(first) = matches.next() {
+                                if matches.all(|other| other == first) {
+                                    return Some((first, sym));
+                                }
+                            }
+                        }
+                    }
+                    None
+                }
+                _ => None,
+            }
+        };
         // Each imported Store hands its consumer the referenced imports of its
         // own unit (a Store that calls backend functions keeps them reachable).
         let referenced_imports = |store: &super::super::age_component::ImportedStore| {
@@ -907,6 +955,18 @@ fn bind_packages_face_with(
             })
             .collect::<Vec<_>>();
         for (module, store, inherited_imports) in inherited {
+            let existing_targets: BTreeMap<String, Option<(String, String)>> = {
+                let unit = units.get(&module).expect("checked Store consumer module");
+                unit.imports
+                    .iter()
+                    .map(|existing| {
+                        (
+                            existing.bound_name().to_owned(),
+                            resolve_inherited_target(&module, &existing.path),
+                        )
+                    })
+                    .collect()
+            };
             let unit = units.get_mut(&module).expect("checked Store consumer module");
             let (_, provider) = split_key(&store.module);
             unit.imports.retain(|import| !matches!(import.path.as_slice(), [unit, name]
@@ -926,7 +986,20 @@ fn bind_packages_face_with(
                     continue;
                 }
                 if let Some(existing) = unit.imports.iter().find(|existing| existing.bound_name() == import.bound_name()) {
-                    if existing.path != import.path {
+                    let same_resolved = matches!(
+                        (
+                            existing_targets.get(existing.bound_name()).and_then(|t| t.as_ref()),
+                            resolve_inherited_target(&store.module, &import.path).as_ref(),
+                        ),
+                        (Some(a), Some(b)) if a == b
+                    );
+                    let same_target = same_resolved
+                        || existing.path == import.path
+                        || (existing.path.len() >= 2
+                            && import.path.len() >= 2
+                            && (existing.path.ends_with(&import.path)
+                                || import.path.ends_with(&existing.path)));
+                    if !same_target {
                         return Err(fail(&module, "source.age.store-import",
                             format!("Store dependency `{}` conflicts with an import in this widget", import.bound_name()),
                             existing.span));
@@ -1949,7 +2022,7 @@ fn bind_package_syntax_inner(
                         continue;
                     };
                     let package = import.package.name.as_str();
-                    for scope in [key.as_str(), package] {
+                    for scope in [key.as_str(), split_key(key).0, package] {
                         directory_packages
                             .entry((scope, directory))
                             .or_default()
@@ -4031,7 +4104,14 @@ impl<'a> Walker<'a> {
         }
         // PLAN-981：AGE typed 端口是内建领域类型——不是模块符号，保持原名交
         // resolver（与上面 aggregates 的内建名义类型同一处理）。
-        if crate::source::age_resources::is_port_type(&name.name) {
+        if crate::source::age_resources::is_port_type(&name.name)
+            || matches!(
+                name.name.as_str(),
+                crate::source::sched_desugar::ACTOR_PAYLOAD_TYPE
+                    | crate::source::resolve::INFERRED_OBJECT_TYPE
+                    | "dynamic"
+            )
+        {
             return Ok(name.name.clone());
         }
         if let Some(b) = self.binds.get(&name.name) {
@@ -4119,6 +4199,9 @@ impl<'a> Walker<'a> {
                 }
             }
         }
+        if name.name == "Map" {
+            return Ok(name.name.clone());
+        }
         Err(fail(
             self.key,
             "source.module-symbol",
@@ -4132,6 +4215,13 @@ impl<'a> Walker<'a> {
             // PLAN-981：AGE typed 端口（`Material2D`/`Mesh2D`）是内建领域类型，
             // 既非本模块声明也非导入；按内建类型词同等待遇。
             || crate::source::age_resources::is_port_type(name)
+            || matches!(
+                name,
+                crate::source::sched_desugar::ACTOR_PAYLOAD_TYPE
+                    | crate::source::resolve::INFERRED_OBJECT_TYPE
+                    | "dynamic"
+                    | "Map"
+            )
     }
     /// 裸全局名 -> 全局符号（本模块 const/store，或导入常量）。
     fn global_of(&self, name: &str) -> Option<String> {

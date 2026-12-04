@@ -760,17 +760,36 @@ pub(crate) fn parse_age_store_declarations(
 ) -> Result<Vec<crate::source::age_component::ComponentStore>, Vec<Diagnostic>> {
     let face = PackagesFace::Age { defer_styles: true };
     let cached = face.grammar().map_err(infra_err)?;
+    let (parsed_src, rewrites) = crate::source::fstr::desugar_backticks_age(src).map_err(|err| {
+        vec![Diagnostic::new(
+            crate::atom_text::Stage::Text,
+            "source.fstr-syntax",
+            err.message,
+            err.span,
+        )]
+    })?;
+    let restore_diags = |mut diags: Vec<Diagnostic>| {
+        if !rewrites.is_empty() {
+            for d in &mut diags {
+                d.span = crate::source::fstr::restore_span(&rewrites, d.span);
+            }
+        }
+        diags
+    };
     let pages = std::rc::Rc::new(PageStore::new());
-    let snap = Snapshot::from_text(&pages, src);
-    let parsed = parse_package_tree(face, cached, &snap, src.len(), budget)?;
+    let snap = Snapshot::from_text(&pages, &parsed_src);
+    let parsed = parse_package_tree(face, cached, &snap, parsed_src.len(), budget)
+        .map_err(&restore_diags)?;
     if parsed.tree.has_error_nodes() {
         project::project_program_deferring_templates(
             &cached.program, &cached.kinds, &parsed.tree, &snap, SourceProfile::TextRecord, true,
-        )?;
+        )
+        .map_err(&restore_diags)?;
     }
     let mut stores = project::project_component_stores(
         &cached.program, &cached.kinds, &parsed.tree, &snap, SourceProfile::AgePackage,
-    )?;
+    )
+    .map_err(&restore_diags)?;
     // PLAN-111：记录本单元的 `use <module>: <symbol>` 边——Store 单元读另一个
     // Store 时（023 的 `article_store` 读 `AuthStore.me.token`），消费方要沿
     // 这些边把依赖 Store 一并绑定。符号是否真是 Store 由消费方用包作用域判定。

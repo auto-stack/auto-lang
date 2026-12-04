@@ -169,7 +169,47 @@ fn decode_text_fact(tok_start: u64, inner: &[u8], is_char: bool, formatted: bool
                     }
                     Some(b'u') => {
                         i += 1;
-                        if inner.get(i) != Some(&b'{') {
+                        if inner.get(i) == Some(&b'{') {
+                            i += 1;
+                            let hex_start = i;
+                            while i < inner.len() && inner[i].is_ascii_hexdigit() {
+                                i += 1;
+                            }
+                            let hex_len = i - hex_start;
+                            if inner.get(i) != Some(&b'}') || hex_len == 0 || hex_len > 6 {
+                                // 旧：end = lx.pos = hex run 后 = pos(i)。
+                                return Some(Diagnostic::new(
+                                    Stage::Text,
+                                    "text.invalid-escape",
+                                    "escape \\u{...} expects 1-6 hex digits and `}`",
+                                    sp(esc, pos(i)),
+                                ));
+                            }
+                            let hex = std::str::from_utf8(&inner[hex_start..i]).ok()?;
+                            let cp = u32::from_str_radix(hex, 16).ok()?;
+                            if char::from_u32(cp).is_none() {
+                                // 旧：校验 `}` 后 lx.pos 已越过 `}` → end = pos(i+1)。
+                                return Some(Diagnostic::new(
+                                    Stage::Text,
+                                    "text.invalid-scalar",
+                                    format!("\\u{{{}}} is not a Unicode scalar value", hex),
+                                    sp(esc, pos(i + 1)),
+                                ));
+                            }
+                            i += 1; // `}`
+                        } else if inner.get(i..i + 4).is_some_and(|s| s.iter().all(|c| c.is_ascii_hexdigit())) {
+                            let hex = std::str::from_utf8(&inner[i..i + 4]).ok()?;
+                            let cp = u32::from_str_radix(hex, 16).ok()?;
+                            i += 4;
+                            if char::from_u32(cp).is_none() {
+                                return Some(Diagnostic::new(
+                                    Stage::Text,
+                                    "text.invalid-scalar",
+                                    format!("\\u{} is not a Unicode scalar value", hex),
+                                    sp(esc, pos(i)),
+                                ));
+                            }
+                        } else {
                             // 旧：lx.pos 已过 `u` → end = esc+2。
                             return Some(Diagnostic::new(
                                 Stage::Text,
@@ -178,33 +218,6 @@ fn decode_text_fact(tok_start: u64, inner: &[u8], is_char: bool, formatted: bool
                                 sp(esc, esc + 2),
                             ));
                         }
-                        i += 1;
-                        let hex_start = i;
-                        while i < inner.len() && inner[i].is_ascii_hexdigit() {
-                            i += 1;
-                        }
-                        let hex_len = i - hex_start;
-                        if inner.get(i) != Some(&b'}') || hex_len == 0 || hex_len > 6 {
-                            // 旧：end = lx.pos = hex run 后 = pos(i)。
-                            return Some(Diagnostic::new(
-                                Stage::Text,
-                                "text.invalid-escape",
-                                "escape \\u{...} expects 1-6 hex digits and `}`",
-                                sp(esc, pos(i)),
-                            ));
-                        }
-                        let hex = std::str::from_utf8(&inner[hex_start..i]).ok()?;
-                        let cp = u32::from_str_radix(hex, 16).ok()?;
-                        if char::from_u32(cp).is_none() {
-                            // 旧：校验 `}` 后 lx.pos 已越过 `}` → end = pos(i+1)。
-                            return Some(Diagnostic::new(
-                                Stage::Text,
-                                "text.invalid-scalar",
-                                format!("\\u{{{}}} is not a Unicode scalar value", hex),
-                                sp(esc, pos(i + 1)),
-                            ));
-                        }
-                        i += 1; // `}`
                     }
                     Some(_) => {
                         // 旧：end = (esc+2)，即越过后随字符一字节。
@@ -268,7 +281,46 @@ fn decode_text_fact(tok_start: u64, inner: &[u8], is_char: bool, formatted: bool
                         Some(b'$') if formatted => i += 1,
                         Some(b'u') => {
                             i += 1;
-                            if inner.get(i) != Some(&b'{') {
+                            if inner.get(i) == Some(&b'{') {
+                                i += 1;
+                                let hex_start = i;
+                                while i < inner.len() && inner[i].is_ascii_hexdigit() {
+                                    i += 1;
+                                }
+                                let hex_len = i - hex_start;
+                                if inner.get(i) != Some(&b'}') || hex_len == 0 || hex_len > 6 {
+                                    return Some(Diagnostic::new(
+                                        Stage::Text,
+                                        "text.invalid-escape",
+                                        "escape \\u{...} expects 1-6 hex digits and `}`",
+                                        sp(esc, pos(i)),
+                                    ));
+                                }
+                                let hex = std::str::from_utf8(&inner[hex_start..i]).ok()?;
+                                let cp = u32::from_str_radix(hex, 16).ok()?;
+                                if char::from_u32(cp).is_none() {
+                                    // 旧：end = 过 `}` 后位置。
+                                    return Some(Diagnostic::new(
+                                        Stage::Text,
+                                        "text.invalid-scalar",
+                                        format!("\\u{{{}}} is not a Unicode scalar value", hex),
+                                        sp(esc, pos(i + 1)),
+                                    ));
+                                }
+                                i += 1; // `}`
+                            } else if inner.get(i..i + 4).is_some_and(|s| s.iter().all(|c| c.is_ascii_hexdigit())) {
+                                let hex = std::str::from_utf8(&inner[i..i + 4]).ok()?;
+                                let cp = u32::from_str_radix(hex, 16).ok()?;
+                                i += 4;
+                                if char::from_u32(cp).is_none() {
+                                    return Some(Diagnostic::new(
+                                        Stage::Text,
+                                        "text.invalid-scalar",
+                                        format!("\\u{} is not a Unicode scalar value", hex),
+                                        sp(esc, pos(i)),
+                                    ));
+                                }
+                            } else {
                                 return Some(Diagnostic::new(
                                     Stage::Text,
                                     "text.invalid-escape",
@@ -276,32 +328,6 @@ fn decode_text_fact(tok_start: u64, inner: &[u8], is_char: bool, formatted: bool
                                     sp(esc, esc + 2),
                                 ));
                             }
-                            i += 1;
-                            let hex_start = i;
-                            while i < inner.len() && inner[i].is_ascii_hexdigit() {
-                                i += 1;
-                            }
-                            let hex_len = i - hex_start;
-                            if inner.get(i) != Some(&b'}') || hex_len == 0 || hex_len > 6 {
-                                return Some(Diagnostic::new(
-                                    Stage::Text,
-                                    "text.invalid-escape",
-                                    "escape \\u{...} expects 1-6 hex digits and `}`",
-                                    sp(esc, pos(i)),
-                                ));
-                            }
-                            let hex = std::str::from_utf8(&inner[hex_start..i]).ok()?;
-                            let cp = u32::from_str_radix(hex, 16).ok()?;
-                            if char::from_u32(cp).is_none() {
-                                // 旧：end = 过 `}` 后位置。
-                                return Some(Diagnostic::new(
-                                    Stage::Text,
-                                    "text.invalid-scalar",
-                                    format!("\\u{{{}}} is not a Unicode scalar value", hex),
-                                    sp(esc, pos(i + 1)),
-                                ));
-                            }
-                            i += 1; // `}`
                         }
                         Some(_) => {
                             // 旧：end = (lx.pos+1)，lx.pos = 后随字符位。

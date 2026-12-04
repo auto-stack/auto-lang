@@ -2456,3 +2456,296 @@ fn third_host_sdk_automan_isolation_and_reuse() {
     sdk.uninstall("acme.cli").unwrap();
     assert!(!autoedit_root.exists());
 }
+
+fn der_tlv(tag: u8, content: &[u8]) -> Vec<u8> {
+    let mut out = vec![tag];
+    let len = content.len();
+    if len < 128 {
+        out.push(len as u8);
+    } else if len < 256 {
+        out.push(0x81);
+        out.push(len as u8);
+    } else {
+        out.push(0x82);
+        out.push((len >> 8) as u8);
+        out.push((len & 0xff) as u8);
+    }
+    out.extend_from_slice(content);
+    out
+}
+
+fn generate_loopback_ed25519_cert() -> (
+    rustls_pki_types::CertificateDer<'static>,
+    rustls_pki_types::PrivateKeyDer<'static>,
+) {
+    use ring::signature::{Ed25519KeyPair, KeyPair};
+    let rng = ring::rand::SystemRandom::new();
+    let pkcs8 = Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
+    let keypair = Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).unwrap();
+    let pub_bytes = keypair.public_key().as_ref();
+
+    // OID 1.3.101.112 (Ed25519)
+    let ed_alg = der_tlv(0x30, &[0x06, 0x03, 0x2b, 0x65, 0x70]);
+    // CN=localhost
+    let atv = der_tlv(
+        0x30,
+        &[
+            &[0x06, 0x03, 0x55, 0x04, 0x03][..],
+            &der_tlv(0x0c, b"localhost"),
+        ]
+        .concat(),
+    );
+    let name = der_tlv(0x30, &der_tlv(0x31, &atv));
+    // Validity: 2020-01-01 .. 2040-01-01
+    let validity = der_tlv(
+        0x30,
+        &[
+            der_tlv(0x17, b"200101000000Z"),
+            der_tlv(0x17, b"400101000000Z"),
+        ]
+        .concat(),
+    );
+    // SPKI
+    let mut pub_bits = vec![0x00];
+    pub_bits.extend_from_slice(pub_bytes);
+    let spki = der_tlv(0x30, &[ed_alg.as_slice(), &der_tlv(0x03, &pub_bits)].concat());
+
+    // Extensions: SAN(DNS:localhost, IP:127.0.0.1) for end-entity self-signed root cert
+    let san_val = der_tlv(
+        0x30,
+        &[
+            der_tlv(0x82, b"localhost"),
+            der_tlv(0x87, &[127, 0, 0, 1]),
+        ]
+        .concat(),
+    );
+    let san_ext = der_tlv(
+        0x30,
+        &[
+            &[0x06, 0x03, 0x55, 0x1d, 0x11][..], // OID 2.5.29.17
+            &der_tlv(0x04, &san_val),
+        ]
+        .concat(),
+    );
+    let exts = der_tlv(0xa3, &der_tlv(0x30, &san_ext));
+
+    let tbs = der_tlv(
+        0x30,
+        &[
+            der_tlv(0xa0, &der_tlv(0x02, &[2])), // v3
+            der_tlv(0x02, &[1]),                 // serial=1
+            ed_alg.clone(),
+            name.clone(),
+            validity,
+            name,
+            spki,
+            exts,
+        ]
+        .concat(),
+    );
+    let sig = keypair.sign(&tbs);
+    let mut sig_bits = vec![0x00];
+    sig_bits.extend_from_slice(sig.as_ref());
+    let cert_der = der_tlv(
+        0x30,
+        &[tbs, ed_alg, der_tlv(0x03, &sig_bits)].concat(),
+    );
+    (
+        rustls_pki_types::CertificateDer::from(cert_der),
+        rustls_pki_types::PrivateKeyDer::Pkcs8(
+            rustls_pki_types::PrivatePkcs8KeyDer::from(pkcs8.as_ref().to_vec()),
+        ),
+    )
+}
+
+#[test]
+fn https_tls_tuf_catalog_real_handshake_and_untrusted_ca_rejection() {
+    use crate::dev::{init_plugin_project, publish_plugin_to_tuf_catalog, DevTemplate};
+    use crate::marketplace::{
+        fetch_and_verify_tuf_catalog_with_roots, install_from_tuf_source_with_roots,
+        RemoteSource, SourceRegistry,
+    };
+    use crate::KeyPairFile;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::Arc;
+
+    let dir = tempfile::TempDir::new().unwrap();
+    let proj = dir.path().join("cmd-proj");
+    init_plugin_project(&proj, "acme.https", DevTemplate::Command).unwrap();
+    let pair = KeyPairFile::generate("https-k1").unwrap();
+    let pub_dir = dir.path().join("pub");
+    let published = publish_plugin_to_tuf_catalog(
+        &proj,
+        &pair,
+        "acme-pub",
+        "https-src",
+        &pub_dir,
+        2,
+        4_000_000_000,
+    )
+    .unwrap();
+    let pkg_bytes = fs::read(&published.pkg_path).unwrap();
+
+    let (cert_der, key_der) = generate_loopback_ed25519_cert();
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add(cert_der.clone()).unwrap();
+
+    let server_cfg = Arc::new(
+        rustls::ServerConfig::builder_with_provider(Arc::new(
+            rustls::crypto::ring::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![cert_der], key_der)
+        .unwrap(),
+    );
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let base_url = format!("https://127.0.0.1:{port}");
+
+    // Rewrite catalog entry URL to point to our HTTPS loopback server
+    let mut signed_cat: crate::SignedRemoteCatalog =
+        serde_json::from_slice(&fs::read(&published.catalog_path).unwrap()).unwrap();
+    signed_cat.entries[0].manifest_path = format!("{base_url}/pkg.apepkg");
+    signed_cat.entries[0].payload_path = format!("{base_url}/pkg.apepkg");
+    // Re-sign catalog after URL rewrite
+    let signed_cat = crate::sign_tuf_catalog(
+        "https-src",
+        2,
+        4_000_000_000,
+        signed_cat.entries,
+        &pair,
+    )
+    .unwrap();
+    let cat_bytes = serde_json::to_vec(&signed_cat).unwrap();
+    let downgrade_cat = crate::sign_tuf_catalog(
+        "https-src",
+        1,
+        4_000_000_000,
+        signed_cat.entries.clone(),
+        &pair,
+    )
+    .unwrap();
+    let downgrade_bytes = serde_json::to_vec(&downgrade_cat).unwrap();
+
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let stop_srv = stop.clone();
+    let srv = std::thread::spawn(move || {
+        listener.set_nonblocking(true).unwrap();
+        while !stop_srv.load(std::sync::atomic::Ordering::Relaxed) {
+            match listener.accept() {
+                Ok((mut tcp, _)) => {
+                    let _ = tcp.set_nonblocking(false);
+                    let mut conn = rustls::ServerConnection::new(server_cfg.clone()).unwrap();
+                    let mut tls = rustls::Stream::new(&mut conn, &mut tcp);
+                    let mut buf = [0u8; 2048];
+                    if let Ok(n) = tls.read(&mut buf) {
+                        let req = String::from_utf8_lossy(&buf[..n]);
+                        let path = req
+                            .lines()
+                            .next()
+                            .and_then(|l| l.split_whitespace().nth(1))
+                            .unwrap_or("/");
+                        let (status, body): (&str, &[u8]) = if path == "/tuf-catalog.json" {
+                            ("200 OK", &cat_bytes)
+                        } else if path == "/downgrade.json" {
+                            ("200 OK", &downgrade_bytes)
+                        } else if path == "/pkg.apepkg" {
+                            ("200 OK", &pkg_bytes)
+                        } else if path == "/redirect" {
+                            ("302 Found", b"")
+                        } else {
+                            ("404 Not Found", b"")
+                        };
+                        let header = if status.starts_with("302") {
+                            format!(
+                                "HTTP/1.1 {status}\r\nLocation: {base_url}/pkg.apepkg\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                            )
+                        } else {
+                            format!(
+                                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                                body.len()
+                            )
+                        };
+                        let _ = tls.write_all(header.as_bytes());
+                        let _ = tls.write_all(body);
+                        let _ = tls.flush();
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                Err(_) => break,
+            }
+        }
+    });
+
+    let mut reg = SourceRegistry {
+        schema: "ape.sources/v1".into(),
+        sources: vec![RemoteSource {
+            id: "https-src".into(),
+            url: format!("https://127.0.0.1:{port}"),
+            priority: 1,
+            allow_override: false,
+            root_key_id: "https-k1".into(),
+            root_pubkey_hex: pair.public_key_hex.clone(),
+        }],
+        ..Default::default()
+    };
+
+    // 1. Untrusted/empty roots must fail TLS handshake
+    let empty_roots = rustls::RootCertStore::empty();
+    let untrusted = fetch_and_verify_tuf_catalog_with_roots(
+        &mut reg,
+        "https-src",
+        &format!("https://127.0.0.1:{port}/tuf-catalog.json"),
+        1_700_000_000,
+        Some(&empty_roots),
+    );
+    assert!(untrusted.is_err());
+
+    // 2. Valid root CA downloads & installs over real HTTPS + TLS
+    let store = PackageStore::for_host(dir.path().join("automan-store"), "automan").unwrap();
+    store
+        .update_trust(|cfg| cfg.add_publisher_key("acme-pub", "https-k1", &pair.public_key_hex))
+        .unwrap();
+    let cat = install_from_tuf_source_with_roots(
+        &store,
+        &mut reg,
+        "https-src",
+        &format!("https://127.0.0.1:{port}/tuf-catalog.json"),
+        "acme.https",
+        "0.1.0",
+        1_700_000_000,
+        Some(&roots),
+        |_, _| Ok(()),
+    )
+    .unwrap();
+    assert_eq!(cat.active_version("acme.https"), Some("0.1.0"));
+    assert_eq!(reg.watermarks.get("https-src").copied(), Some(2));
+
+    // 3. Downgrade catalog over HTTPS rejected
+    let downgrade = fetch_and_verify_tuf_catalog_with_roots(
+        &mut reg,
+        "https-src",
+        &format!("https://127.0.0.1:{port}/downgrade.json"),
+        1_700_000_000,
+        Some(&roots),
+    );
+    assert!(downgrade.is_err());
+    assert_eq!(reg.watermarks.get("https-src").copied(), Some(2));
+
+    // 4. 302 redirect over HTTPS refused
+    let redir = crate::remote::http_get_bounded_with_roots(
+        &format!("https://127.0.0.1:{port}/redirect"),
+        1024,
+        Some(&roots),
+    );
+    assert!(redir.is_err());
+
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    let _ = srv.join();
+}

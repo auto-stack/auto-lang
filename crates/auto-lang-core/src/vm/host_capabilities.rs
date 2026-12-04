@@ -462,6 +462,14 @@ pub trait CodeEditorHostProvider: Send + Sync {
     fn ape_outline(&self, _key: &str) -> String {
         "[]".to_string()
     }
+    /// 9925：PLAN-1227 读取宿主 APE 状态快照 JSON（已安装/待审批/UI 面板/状态栏/DEV 沙箱）。
+    fn ape_state(&self) -> String {
+        "{}".to_string()
+    }
+    /// 9926：PLAN-1227 执行宿主 APE 控制动作（refresh/sideload/approve/revoke/authorize/uninstall）。
+    fn ape_action(&self, _action_json: &str) -> String {
+        "{\"ok\":false,\"error\":\"unavailable\"}".to_string()
+    }
 }
 
 /// 进程级默认 code editor host provider（显式注册；None = 未注册 → shim

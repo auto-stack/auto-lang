@@ -105,15 +105,19 @@ pub(crate) fn units_from_checked_with_platform(
             )
             .map_err(|e| crate::MnError::Backend(format!("{e:?}")))?
         };
-        // PLAN-1147 T-02b (ruling 7b): the authorized route admits only the
-        // units the entry can reach (below); every other def never enters the
-        // layout contract, the type tables or the object cache identity.
-        if !platform {
+        // PLAN-1147 T-02b (ruling 7b) & D-1164-01: when pruning is enabled
+        // (`platform` or ordinary `language` with an explicit `entry`), admit
+        // only the units the entry can reach so unreachable grafted helpers
+        // (e.g. `__std_text_replace` using `Place(Str)`) never enter the
+        // closures layout contract or object cache identity.
+        let prune = platform || (language && !entry.is_empty());
+        if !prune {
             crate::closures_lower::admit_layouts_platform(&unit, language, platform)?;
         }
         units.push(unit);
     }
-    if platform {
+    let prune = platform || (language && !entry.is_empty());
+    if prune {
         let mut units = prune_units(&units, entry);
         for unit in &units {
             crate::closures_lower::admit_layouts_platform(unit, language, platform)?;
@@ -649,15 +653,11 @@ impl MnDriver {
         };
         if persist {
             let store = self.store.as_ref().unwrap();
-            let bytes = std::fs::read(&runtime.library)
-                .map_err(|e| crate::MnError::Infra(e.to_string()))?;
-            obs.ledger.charge(Partition::Io, bytes.len() as u64);
-            manifest.runtime_blob = art::put_blob(store, "runtime", &bytes)?;
+            manifest.runtime_blob =
+                art::put_blob_from_file(store, "runtime", &runtime.library, &mut obs.ledger)?;
             if manifest.runtime_blob.hash != manifest.runtime.content_hash {
                 return Err(bad("runtime library changed after preparation"));
             }
-            obs.ledger.discharge(Partition::Io, bytes.len() as u64);
-            drop(bytes);
             manifest.source = art::put_blob(store, "source", source.as_bytes())?;
             if entries.len() != units.len() {
                 return Err(bad("missing persisted COFF row"));

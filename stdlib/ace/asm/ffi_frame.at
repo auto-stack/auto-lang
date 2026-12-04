@@ -1,0 +1,235 @@
+// ACE assembled stdlib FFI Frame module (PLAN-1219 T-01/T-02):
+// L0 pure-Auto FFI boundary primitives: borrowed/mutable view descriptors,
+// CResult status wrapper, generation-checked OpaqueHandle, bounded C-string
+// path validation (rejecting embedded NUL and overlong paths without
+// truncation), and normalized POSIX errno / Win32 error mapping.
+// Zero OS/platform imports; compatible with AV, AC PE, A2R, and A2PY.
+
+use std.bytes.utf8_len
+
+// ---- Normalized FFI Error & Limit Constants --------------------------------
+
+pub fn FFI_OK() int { return 0 }
+pub fn FFI_ERR_NULL_PTR() int { return -1 }
+pub fn FFI_ERR_EOF() int { return -1 }
+pub fn FFI_ERR_INVALID_LEN() int { return -2 }
+pub fn FFI_ERR_OUT_OF_BOUNDS() int { return -4 }
+pub fn FFI_ERR_STALE_HANDLE() int { return -6 }
+pub fn FFI_ERR_NUL_IN_PATH() int { return -7 }
+pub fn FFI_ERR_IO() int { return -8 }
+pub fn FFI_ERR_PATH_TOO_LONG() int { return -9 }
+pub fn FFI_ERR_TIMEOUT() int { return -11 }
+pub fn FFI_ERR_UNSET() int { return -203 }
+pub fn FFI_MAX_CSTR_BYTES() int { return 4096 }
+
+// ---- CView: Borrowed Immutable Byte Slice Descriptor -----------------------
+
+pub type CView {
+    ptr_id int
+    off int
+    len int
+    cap int
+}
+
+pub fn cview_new(ptr_id int, len int, cap int) CView {
+    return CView { ptr_id: ptr_id, off: 0, len: len, cap: cap }
+}
+
+pub fn cview_validate(v CView) int {
+    if (v.off < 0 || v.len < 0 || v.cap < 0) {
+        return FFI_ERR_INVALID_LEN()
+    }
+    if (v.len > 0 && v.ptr_id <= 0) {
+        return FFI_ERR_NULL_PTR()
+    }
+    if (v.off > v.cap || v.len > v.cap - v.off) {
+        return FFI_ERR_OUT_OF_BOUNDS()
+    }
+    return FFI_OK()
+}
+
+pub fn cview_is_empty(v CView) bool {
+    return v.len == 0
+}
+
+pub fn cview_subslice(v CView, sub_off int, sub_len int) CView {
+    if (cview_validate(v) != 0) {
+        return CView { ptr_id: 0, off: -1, len: -1, cap: 0 }
+    }
+    if (sub_off < 0 || sub_len < 0) {
+        return CView { ptr_id: 0, off: -1, len: -1, cap: 0 }
+    }
+    if (sub_off > v.len || sub_len > v.len - sub_off) {
+        return CView { ptr_id: 0, off: 0, len: v.len + 1, cap: v.len }
+    }
+    return CView { ptr_id: v.ptr_id, off: v.off + sub_off, len: sub_len, cap: v.cap }
+}
+
+// ---- CMutView: Borrowed Writable Output Buffer Descriptor ------------------
+
+pub type CMutView {
+    ptr_id int
+    off int
+    len int
+    cap int
+    writable bool
+}
+
+pub fn cmutview_new(ptr_id int, cap int, writable bool) CMutView {
+    return CMutView { ptr_id: ptr_id, off: 0, len: 0, cap: cap, writable: writable }
+}
+
+pub fn cmutview_validate(v CMutView) int {
+    if (!v.writable) {
+        return FFI_ERR_OUT_OF_BOUNDS()
+    }
+    if (v.ptr_id <= 0) {
+        return FFI_ERR_NULL_PTR()
+    }
+    if (v.off < 0 || v.len < 0 || v.cap < 0) {
+        return FFI_ERR_INVALID_LEN()
+    }
+    if (v.off > v.cap || v.len > v.cap) {
+        return FFI_ERR_OUT_OF_BOUNDS()
+    }
+    return FFI_OK()
+}
+
+pub fn cmutview_check_write(v CMutView, written int) int {
+    let rc = cmutview_validate(v)
+    if (rc != 0) {
+        return rc
+    }
+    if (written < 0 || written > v.cap - v.off) {
+        return FFI_ERR_OUT_OF_BOUNDS()
+    }
+    return FFI_OK()
+}
+
+pub fn cmutview_advance(v CMutView, written int) CMutView {
+    if (cmutview_check_write(v, written) != 0) {
+        return CMutView { ptr_id: 0, off: -1, len: -1, cap: 0, writable: false }
+    }
+    return CMutView {
+        ptr_id: v.ptr_id,
+        off: v.off + written,
+        len: v.len + written,
+        cap: v.cap,
+        writable: v.writable
+    }
+}
+
+// ---- CResult: Normalized FFI Status & Value Wrapper ------------------------
+
+pub type CResult {
+    status int
+    value int
+}
+
+pub fn cresult_ok(v int) CResult {
+    return CResult { status: FFI_OK(), value: v }
+}
+
+pub fn cresult_err(code int) CResult {
+    var err_code = code
+    if (err_code == 0) {
+        err_code = FFI_ERR_IO()
+    }
+    return CResult { status: err_code, value: 0 }
+}
+
+pub fn cresult_is_ok(r CResult) bool {
+    return r.status == 0
+}
+
+pub fn cresult_unwrap_or(r CResult, fallback int) int {
+    if (r.status == 0) {
+        return r.value
+    }
+    return fallback
+}
+
+// ---- OpaqueHandle: Generation-Checked Resource Handle ----------------------
+
+pub type OpaqueHandle {
+    id int
+    generation int
+    kind int
+    closed bool
+}
+
+pub fn handle_new(id int, generation int, kind int) OpaqueHandle {
+    return OpaqueHandle { id: id, generation: generation, kind: kind, closed: false }
+}
+
+pub fn handle_is_live(h OpaqueHandle) bool {
+    return (!h.closed && h.id > 0 && h.generation > 0)
+}
+
+pub fn handle_check(h OpaqueHandle, expected_gen int, expected_kind int) int {
+    if (!handle_is_live(h)) {
+        return FFI_ERR_STALE_HANDLE()
+    }
+    if (h.generation != expected_gen || h.kind != expected_kind) {
+        return FFI_ERR_STALE_HANDLE()
+    }
+    return FFI_OK()
+}
+
+pub fn handle_close_status(h OpaqueHandle, expected_gen int) CResult {
+    if (!handle_is_live(h) || h.generation != expected_gen) {
+        return cresult_err(FFI_ERR_STALE_HANDLE())
+    }
+    return cresult_ok(0)
+}
+
+pub fn handle_mark_closed(h OpaqueHandle) OpaqueHandle {
+    return OpaqueHandle { id: h.id, generation: h.generation, kind: h.kind, closed: true }
+}
+
+// ---- Bounded C-String Path Validation (Zero Silent Truncation) -------------
+
+pub fn ffi_check_cstr_path(path Str, max_bytes int) int {
+    if (max_bytes <= 1 || path.len() <= 0) {
+        return FFI_ERR_INVALID_LEN()
+    }
+    var total = 0
+    var i = 0
+    let n = path.len()
+    for (i < n) {
+        let cp = path.char_at(i).to_codepoint()
+        if (cp == 0) {
+            return FFI_ERR_NUL_IN_PATH()
+        }
+        total = total + utf8_len(cp)
+        if (total >= max_bytes) {
+            return FFI_ERR_PATH_TOO_LONG()
+        }
+        i = i + 1
+    }
+    return total
+}
+
+// ---- OS Error Normalization (POSIX errno & Win32 GetLastError) -------------
+
+pub fn ffi_normalize_posix_errno(errno_val int) int {
+    if (errno_val == 0) { return FFI_OK() }
+    if (errno_val == 2 || errno_val == 13 || errno_val == 17 || errno_val == 20 || errno_val == 21 || errno_val == 32) {
+        return FFI_ERR_IO()
+    }
+    if (errno_val == 22) { return FFI_ERR_NUL_IN_PATH() }
+    if (errno_val == 36) { return FFI_ERR_PATH_TOO_LONG() }
+    if (errno_val == 110) { return FFI_ERR_TIMEOUT() }
+    return FFI_ERR_IO()
+}
+
+pub fn ffi_normalize_win32_error(err int) int {
+    if (err == 0) { return FFI_OK() }
+    if (err == 2 || err == 3 || err == 5 || err == 32 || err == 183) {
+        return FFI_ERR_IO()
+    }
+    if (err == 87 || err == 123) { return FFI_ERR_NUL_IN_PATH() }
+    if (err == 206) { return FFI_ERR_PATH_TOO_LONG() }
+    if (err == 1460) { return FFI_ERR_TIMEOUT() }
+    return FFI_ERR_IO()
+}

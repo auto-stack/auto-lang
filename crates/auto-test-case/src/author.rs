@@ -1913,10 +1913,9 @@ fn decode_one_case(
                 // Every other check family keeps its original omission
                 // semantics.
                 let console_dual = family == ProbeFamily::AvConsole
-                    || matches!(
-                        p.recipe.as_str(),
-                        "ac-av/scheduler-source-run-v1" | "ac-av/language-source-run-v1"
-                    );
+                    || p.recipe.as_str() == "ac-av/language-source-run-v1"
+                    || (p.recipe.as_str() == "ac-av/scheduler-source-run-v1"
+                        && matches!(expect.completion, Completion::Success));
                 if console_dual {
                     let zero = || StreamExpect {
                         compare: Compare::Bytes,

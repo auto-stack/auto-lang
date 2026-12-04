@@ -1,0 +1,80 @@
+// PLAN-1219 T-03: AV/C `time` C provider fragment (Windows + POSIX).
+// --- HEADER ---
+// auto-ffi-c fn avc_time_mono_ms_lo form=pure ret=i32
+int avc_time_mono_ms_lo(const uint8_t* data, uint64_t len);
+int __avc_time_mono_ms_lo_impl(const uint8_t* data, uint64_t len);
+
+// auto-ffi-c fn avc_time_mono_ms_hi form=pure ret=i32
+int avc_time_mono_ms_hi(const uint8_t* data, uint64_t len);
+int __avc_time_mono_ms_hi_impl(const uint8_t* data, uint64_t len);
+
+// auto-ffi-c fn avc_time_unix_ms_lo form=pure ret=i32
+int avc_time_unix_ms_lo(const uint8_t* data, uint64_t len);
+int __avc_time_unix_ms_lo_impl(const uint8_t* data, uint64_t len);
+
+// auto-ffi-c fn avc_time_unix_ms_hi form=pure ret=i32
+int avc_time_unix_ms_hi(const uint8_t* data, uint64_t len);
+int __avc_time_unix_ms_hi_impl(const uint8_t* data, uint64_t len);
+
+// --- IMPL ---
+static int64_t avc_now_mono_ms(void) {
+#ifdef _WIN32
+    LARGE_INTEGER freq, ctr;
+    if (!QueryPerformanceFrequency(&freq) || freq.QuadPart <= 0) return -8;
+    if (!QueryPerformanceCounter(&ctr)) return -8;
+    int64_t sec = ctr.QuadPart / freq.QuadPart;
+    int64_t rem = ctr.QuadPart % freq.QuadPart;
+    return sec * 1000LL + (rem * 1000LL) / freq.QuadPart;
+#else
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return -8;
+    return (int64_t)ts.tv_sec * 1000LL + (int64_t)(ts.tv_nsec / 1000000L);
+#endif
+}
+
+static int64_t avc_now_unix_ms(void) {
+#ifdef _WIN32
+    FILETIME ft;
+    GetSystemTimeAsFileTime(&ft);
+    uint64_t t100 = ((uint64_t)ft.dwHighDateTime << 32) | (uint64_t)ft.dwLowDateTime;
+    const uint64_t EPOCH_DIFF = 116444736000000000ULL;
+    if (t100 < EPOCH_DIFF) return 0;
+    return (int64_t)((t100 - EPOCH_DIFF) / 10000ULL);
+#else
+    struct timespec ts;
+    if (clock_gettime(CLOCK_REALTIME, &ts) != 0) return -8;
+    return (int64_t)ts.tv_sec * 1000LL + (int64_t)(ts.tv_nsec / 1000000L);
+#endif
+}
+
+int __avc_time_mono_ms_lo_impl(const uint8_t* data, uint64_t len) {
+    (void)data;
+    (void)len;
+    int64_t ms = avc_now_mono_ms();
+    if (ms < 0) return -8;
+    return (int)(int32_t)(uint32_t)((uint64_t)ms & 0xFFFFFFFFu);
+}
+
+int __avc_time_mono_ms_hi_impl(const uint8_t* data, uint64_t len) {
+    (void)data;
+    (void)len;
+    int64_t ms = avc_now_mono_ms();
+    if (ms < 0) return -8;
+    return (int)(int32_t)((uint64_t)ms >> 32);
+}
+
+int __avc_time_unix_ms_lo_impl(const uint8_t* data, uint64_t len) {
+    (void)data;
+    (void)len;
+    int64_t ms = avc_now_unix_ms();
+    if (ms < 0) return -8;
+    return (int)(int32_t)(uint32_t)((uint64_t)ms & 0xFFFFFFFFu);
+}
+
+int __avc_time_unix_ms_hi_impl(const uint8_t* data, uint64_t len) {
+    (void)data;
+    (void)len;
+    int64_t ms = avc_now_unix_ms();
+    if (ms < 0) return -8;
+    return (int)(int32_t)((uint64_t)ms >> 32);
+}

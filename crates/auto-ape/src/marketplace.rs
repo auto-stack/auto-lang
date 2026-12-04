@@ -218,3 +218,84 @@ pub fn sideload_apepkg(
 ) -> Result<Catalog, Error> {
     store.apply_with(expected_revision, Command::Install(apkg_path), admit)
 }
+
+/// Fetches a signed TUF-lite catalog over HTTPS/HTTP, verifies its signature/expiry/watermark,
+/// and advances `registry` watermarks & source pins in memory.
+pub fn fetch_and_verify_tuf_catalog_with_roots(
+    registry: &mut SourceRegistry,
+    source_id: &str,
+    catalog_url: &str,
+    now_epoch_secs: u64,
+    extra_roots: Option<&rustls::RootCertStore>,
+) -> Result<SignedRemoteCatalog, Error> {
+    validate_marketplace_url(catalog_url)?;
+    let raw = crate::remote::http_get_bounded_with_roots(
+        catalog_url,
+        crate::store::MAX_CATALOG,
+        extra_roots,
+    )?;
+    let signed: SignedRemoteCatalog =
+        serde_json::from_slice(&raw).map_err(|e| Error::Resource(e.to_string()))?;
+    if signed.source_id != source_id {
+        return Err(Error::Trust(format!(
+            "catalog source_id mismatch: expected {}, got {}",
+            source_id, signed.source_id
+        )));
+    }
+    verify_and_advance_tuf_catalog(registry, &signed, now_epoch_secs)?;
+    Ok(signed)
+}
+
+pub fn fetch_and_verify_tuf_catalog(
+    registry: &mut SourceRegistry,
+    source_id: &str,
+    catalog_url: &str,
+    now_epoch_secs: u64,
+) -> Result<SignedRemoteCatalog, Error> {
+    fetch_and_verify_tuf_catalog_with_roots(registry, source_id, catalog_url, now_epoch_secs, None)
+}
+
+/// Downloads and installs an `.apepkg` package from a verified TUF-lite HTTPS/HTTP source.
+pub fn install_from_tuf_source_with_roots(
+    store: &PackageStore,
+    registry: &mut SourceRegistry,
+    source_id: &str,
+    catalog_url: &str,
+    pkg_id: &str,
+    version: &str,
+    now_epoch_secs: u64,
+    extra_roots: Option<&rustls::RootCertStore>,
+    admit: impl FnMut(&Package, &[u8]) -> Result<(), Error>,
+) -> Result<Catalog, Error> {
+    let signed = fetch_and_verify_tuf_catalog_with_roots(
+        registry,
+        source_id,
+        catalog_url,
+        now_epoch_secs,
+        extra_roots,
+    )?;
+    let entry = signed
+        .entries
+        .iter()
+        .find(|e| e.id == pkg_id && e.version == version)
+        .ok_or_else(|| Error::Resource(format!("package {pkg_id}@{version} not in catalog")))?;
+    validate_marketplace_url(&entry.payload_path)?;
+    let bytes = crate::remote::http_get_bounded_with_roots(
+        &entry.payload_path,
+        256 * 1024,
+        extra_roots,
+    )?;
+    use sha2::{Digest, Sha256};
+    let actual_hex: String = Sha256::digest(&bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    if actual_hex != entry.digest.to_ascii_lowercase() {
+        return Err(Error::Integrity);
+    }
+    let stage = tempfile::tempdir_in(store.root())?;
+    let pkg_path = stage.path().join(format!("{pkg_id}-{version}.apepkg"));
+    fs::write(&pkg_path, &bytes)?;
+    let rev = store.catalog()?.revision();
+    sideload_apepkg(store, rev, &pkg_path, admit)
+}

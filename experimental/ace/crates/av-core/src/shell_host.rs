@@ -39,10 +39,14 @@ pub const CAPABILITY: &str = "shell.host/1";
 pub const MAX_CALL_BYTES: usize = 65_536;
 /// Text budget per call for the captured streams (the json primitive's).
 pub const MAX_TEXT_BYTES: usize = 1 << 20;
+/// JSON envelope allowance for `shell_exec` so an exact `MAX_TEXT_BYTES` raw
+/// stream payload plus its v1 metadata fields still parses cleanly.
+pub const MAX_RESULT_JSON_BYTES: usize = MAX_TEXT_BYTES + 16_384;
 
 pub const SYSTEM: &str = "auto.shell.system.v1";
 pub const QUERY: &str = "auto.shell.query.v1";
 pub const RUN: &str = "auto.shell.run.v1";
+pub const EXEC: &str = "auto.shell.exec.v1";
 pub const STATUS: &str = "auto.shell.status.v1";
 pub const EXPORT: &str = "auto.shell.export.v1";
 pub const EXIT: &str = "auto.shell.exit.v1";
@@ -103,6 +107,11 @@ const SPECS: &[ShellSpec] = &[
         symbol: RUN,
         params: P_TEXT,
         result: Ret::I32,
+    },
+    ShellSpec {
+        symbol: EXEC,
+        params: P_TEXT,
+        result: Ret::Dyn,
     },
     ShellSpec {
         symbol: STATUS,
@@ -270,6 +279,13 @@ pub trait ShellHostProvider: Send {
         let run = self.run(cmd)?;
         String::from_utf8(run.stdout)
             .map_err(|_| HostError::Io("shell.host: query records are not valid UTF-8".into()))
+    }
+    /// PLAN-087: `shell_exec(cmd)` structured single-command result as JSON v1.
+    fn exec(&mut self, cmd: &str) -> Result<String, HostError> {
+        let _ = cmd;
+        Err(HostError::Io(
+            "shell.host: shell_exec is not supported by this host".into(),
+        ))
     }
     /// The exit status of the most recent `run`.
     fn last_status(&mut self) -> i32;
@@ -550,6 +566,21 @@ pub fn dispatch(symbol: &str, args: &[Value]) -> Result<ShellOutcome, HostError>
                 stdout,
                 stderr,
             })
+        }
+        EXEC => {
+            let cmd = cmd_arg(symbol, args)?;
+            let json = call_host(symbol, |host| host.exec(&cmd))??;
+            if json.len() > MAX_RESULT_JSON_BYTES {
+                return Err(HostError::Resource);
+            }
+            crate::json_value::dispatch("auto.json.parse.v1", &[owned_str(json)])
+                .map_err(|error| match error {
+                    HostError::Io(message) => {
+                        HostError::Io(format!("{symbol}: command result is not valid JSON: {message}"))
+                    }
+                    other => other,
+                })
+                .map(ShellOutcome::Value)
         }
         STATUS => Ok(ShellOutcome::Value(Value::I32(call_host(
             symbol,

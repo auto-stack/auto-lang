@@ -1109,6 +1109,9 @@ pub struct ResolvedProgram {
     /// PLAN-968: the scheduler task type table (scheduler face only;
     /// `VT::Task(i)`/`VT::Future(i)` index here).
     pub sched_tasks: Vec<SchedTaskType>,
+    /// PLAN-1134 / PLAN-1226: true when `~T` / `Future<T>` is an AGE
+    /// document-only deferred type (no scheduler future handle).
+    pub age_future: bool,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -1697,6 +1700,7 @@ pub fn resolve_closures_cached(
             function_types: coll.function_types,
             objects: coll.objects,
             sched_tasks: coll.sched_tasks,
+            age_future: coll.age_future,
         },
         warm.out,
         warm.reused,
@@ -1746,6 +1750,7 @@ pub(crate) fn resolve_closures_env(
                 function_types: coll.function_types,
                 objects: coll.objects,
                 sched_tasks: coll.sched_tasks,
+                age_future: coll.age_future,
             },
             rec_index: ix.rec_index,
             sigs: ix.sigs,
@@ -1831,6 +1836,7 @@ fn resolve_source_program(
             function_types: coll.function_types,
             objects: coll.objects,
             sched_tasks: coll.sched_tasks,
+            age_future: coll.age_future,
         },
         numeric_casts,
     ))
@@ -1877,6 +1883,7 @@ pub(crate) fn resolve_with_view_mode(
         function_types: coll.function_types,
         objects: coll.objects,
         sched_tasks: coll.sched_tasks,
+        age_future: coll.age_future,
     })
 }
 /// PLAN-968: resolve a desugared scheduler-surface program with its task
@@ -1901,6 +1908,7 @@ pub fn resolve_with_sched(
         function_types: coll.function_types,
         objects: coll.objects,
         sched_tasks: coll.sched_tasks,
+        age_future: coll.age_future,
     })
 }
 
@@ -2027,6 +2035,7 @@ pub(crate) fn resolve_with_foreign_source(
         function_types: coll.function_types,
         objects: coll.objects,
         sched_tasks: coll.sched_tasks,
+        age_future: coll.age_future,
     })
 }
 
@@ -2063,6 +2072,7 @@ pub fn resolve_text_record_with_foreign(
         function_types: coll.function_types,
         objects: coll.objects,
         sched_tasks: coll.sched_tasks,
+        age_future: coll.age_future,
     })
 }
 
@@ -2104,6 +2114,7 @@ pub fn resolve_with_supply(
         function_types: coll.function_types,
         objects: coll.objects,
         sched_tasks: coll.sched_tasks,
+        age_future: coll.age_future,
     })
 }
 
@@ -4471,6 +4482,7 @@ pub fn resolve_env_with_sched(
             function_types: coll.function_types,
             objects: coll.objects,
             sched_tasks: coll.sched_tasks,
+            age_future: coll.age_future,
         },
         rec_index: ix.rec_index,
         sigs: ix.sigs,
@@ -4529,6 +4541,7 @@ pub fn resolve_env_with_supply(
             function_types: coll.function_types,
             objects: coll.objects,
             sched_tasks: coll.sched_tasks,
+            age_future: coll.age_future,
         },
         rec_index: ix.rec_index,
         sigs: ix.sigs,
@@ -6111,6 +6124,7 @@ fn vt_of_ann_coll(
                 }
                 VT::List(coll.intern_list(VT::StrOwned))
             }
+            None if id.name == "dynamic" && (coll.ordinary_auto || coll.age_future) => VT::Dyn,
             None => {
                 diags.push(Diagnostic::new(
                     Stage::Bind,
@@ -6150,8 +6164,13 @@ fn vt_of_ann_coll(
             VT::Variant(vi)
         }
         ast::TypeRef::Generic { name, args } => match (name.name.as_str(), args.len()) {
-            (super::sched_desugar::ACTOR_PAYLOAD_TYPE, 0) if coll.ordinary_auto => VT::Dyn,
+            (super::sched_desugar::ACTOR_PAYLOAD_TYPE, 0) if coll.ordinary_auto || coll.age_future => VT::Dyn,
             (INFERRED_OBJECT_TYPE, 0) if coll.aggregates_admission => {
+                VT::Object(coll.intern_object(VT::Dyn))
+            }
+            ("Map", 2) if coll.aggregates_admission || coll.age_package => {
+                let _key = vt_of_ann_coll(&args[0], rec_index, coll, diags, TypePos::Local);
+                let _val = vt_of_ann_coll(&args[1], rec_index, coll, diags, TypePos::Local);
                 VT::Object(coll.intern_object(VT::Dyn))
             }
             // PLAN-962 (T-08, L-08): `Box<T>` — explicit single-value
@@ -10324,6 +10343,12 @@ impl<'a, 's> FnResolver<'a, 's> {
                 }
             }
         }
+        if dotted == "json.stringify"
+            && ((rargs.len() == 2 && rargs[1].vt == VT::Nil)
+                || (rargs.len() == 3 && rargs[1].vt == VT::Nil && rargs[2].vt == VT::I32))
+        {
+            rargs.truncate(1);
+        }
         let vts: Vec<VT> = rargs.iter().map(|r| r.vt).collect();
         let Some(op) = super::json_ops::lookup_callee(&dotted, &vts)
             .or_else(|| super::json_ops::lookup_callee_with_dynamic_args(&dotted, &vts))
@@ -11181,6 +11206,14 @@ impl<'a, 's> FnResolver<'a, 's> {
         }
     }
 
+    /// Scalar/text targets that a `VT::Dyn` value can coerce into on `age_package`.
+    fn is_age_dyn_scalar_target(vt: VT) -> bool {
+        matches!(
+            vt,
+            VT::Str | VT::StrOwned | VT::Bool | VT::I32 | VT::I64 | VT::F32 | VT::F64
+        )
+    }
+
     fn coerce_dynamic(value: ResolvedExpr, expected: VT) -> ResolvedExpr {
         if value.vt == expected || (value.vt != VT::Dyn && expected != VT::Dyn) {
             return value;
@@ -11540,7 +11573,11 @@ impl<'a, 's> FnResolver<'a, 's> {
         } else {
             key
         };
-        let mut value = self.expr_with_expect(&place.value, Some(VT::Dyn));
+        let elem = match base.vt {
+            VT::Object(object) => self.coll.objects[object],
+            _ => VT::Dyn,
+        };
+        let mut value = self.expr_with_expect(&place.value, Some(elem));
         if place.op != ast::PlaceOp::Set {
             let old = Self::object_get(base.clone(), key.clone(), VT::Dyn, place.span);
             value = Self::coerce_dynamic(
@@ -11555,6 +11592,14 @@ impl<'a, 's> FnResolver<'a, 's> {
                 },
                 VT::Dyn,
             );
+            if elem != VT::Dyn {
+                value = Self::coerce_dynamic(value, elem);
+            }
+        } else {
+            self.check_push_value(&elem, &mut value, place.span);
+            if value.vt != elem {
+                value = Self::coerce_dynamic(value, elem);
+            }
         }
         self.emit_stmt(RStmt::ExprStmt {
             span: place.span,
@@ -15457,6 +15502,9 @@ impl<'a, 's> FnResolver<'a, 's> {
             "join" if rargs.len() == 1 && matches!(elem, VT::Str | VT::StrOwned | VT::Dyn) => {
                 self.join_text_list(li, *list, rargs.remove(0), span)
             }
+            "sort" if rargs.is_empty() && matches!(elem, VT::Str | VT::StrOwned | VT::Dyn) => {
+                self.sort_text_list(li, *list, span)
+            }
             "clear" if rargs.is_empty() => mk(VT::Unit, RExprKind::ListClear { list }),
             "clone" if rargs.is_empty() => {
                 self.bind_err(
@@ -15652,6 +15700,212 @@ impl<'a, 's> FnResolver<'a, 's> {
                 inner: Box::new(read_out()),
             },
         )
+    }
+
+    /// PLAN-1216 Wave 4b (`A18` `018-book-reader`): in-place insertion sort for
+    /// `List<Str>` / `List<Dyn>` using `script_text_compare`.
+    fn sort_text_list(&mut self, li: usize, list: ResolvedExpr, span: Span) -> ResolvedExpr {
+        let expr = |vt, kind| ResolvedExpr { span, vt, kind };
+        let elem = self.coll.lists[li];
+        self.reject_elem_view_use(&list, "the sorted list");
+        let length = self.eval_once(expr(
+            VT::I32,
+            RExprKind::ListLen {
+                list: Box::new(list.clone()),
+            },
+        ));
+        let owned = self.vt_is_coll_owned(elem);
+        let read_at = |idx: ResolvedExpr| -> ResolvedExpr {
+            if owned {
+                Self::clone_text_element(expr(
+                    elem,
+                    RExprKind::ElemView {
+                        list: Box::new(list.clone()),
+                        index: Box::new(idx),
+                        path: Vec::new(),
+                    },
+                ))
+            } else {
+                expr(
+                    elem,
+                    RExprKind::ListGet {
+                        list: Box::new(list.clone()),
+                        index: Box::new(idx),
+                    },
+                )
+            }
+        };
+        let as_cmp_text = |val: ResolvedExpr| -> ResolvedExpr {
+            if elem == VT::Dyn {
+                Self::coerce_dynamic(val, VT::Str)
+            } else if elem == VT::StrOwned {
+                Self::clone_owned_text(val)
+            } else {
+                val
+            }
+        };
+
+        let i_local = self.agg_temp("sort_i", VT::I32, true, span);
+        self.emit_stmt(RStmt::Let {
+            local: i_local,
+            value: expr(VT::I32, RExprKind::IntLit(1)),
+            span,
+        });
+        let read_i = || expr(VT::I32, RExprKind::ReadLocal(i_local));
+
+        let key_local = self.agg_temp("sort_key", elem, false, span);
+        let read_key = || expr(elem, RExprKind::ReadLocal(key_local));
+        let cmp_vt = if elem == VT::Str { VT::Str } else { VT::StrOwned };
+        let key_cmp_local = self.agg_temp("sort_key_cmp", cmp_vt, false, span);
+        let read_key_cmp = || {
+            let r = expr(cmp_vt, RExprKind::ReadLocal(key_cmp_local));
+            if cmp_vt == VT::StrOwned {
+                Self::clone_owned_text(r)
+            } else {
+                r
+            }
+        };
+
+        let j_local = self.agg_temp("sort_j", VT::I32, true, span);
+        let read_j = || expr(VT::I32, RExprKind::ReadLocal(j_local));
+        let j_plus_1 = || {
+            expr(
+                VT::I32,
+                RExprKind::Binary {
+                    op: BinOp::Add,
+                    lhs: Box::new(read_j()),
+                    rhs: Box::new(expr(VT::I32, RExprKind::IntLit(1))),
+                },
+            )
+        };
+
+        let inner_target = LoopRef(self.loop_count);
+        self.loop_count += 1;
+        let cur_cmp = as_cmp_text(read_at(read_j()));
+        let gt_key = self.script_text_compare(BinOp::Gt, cur_cmp, read_key_cmp(), span);
+        let shift_stmt = RStmt::ExprStmt {
+            span,
+            value: expr(
+                VT::Unit,
+                RExprKind::ListSet {
+                    list: Box::new(list.clone()),
+                    index: Box::new(j_plus_1()),
+                    value: Box::new(read_at(read_j())),
+                },
+            ),
+        };
+        let dec_j = RStmt::Assign {
+            local: j_local,
+            path: Vec::new(),
+            value: expr(
+                VT::I32,
+                RExprKind::Binary {
+                    op: BinOp::Sub,
+                    lhs: Box::new(read_j()),
+                    rhs: Box::new(expr(VT::I32, RExprKind::IntLit(1))),
+                },
+            ),
+            span,
+        };
+        let inner_while = RStmt::While {
+            target: inner_target,
+            cond: expr(
+                VT::Bool,
+                RExprKind::Binary {
+                    op: BinOp::Ge,
+                    lhs: Box::new(read_j()),
+                    rhs: Box::new(expr(VT::I32, RExprKind::IntLit(0))),
+                },
+            ),
+            body: RBlock {
+                stmts: vec![RStmt::If {
+                    cond: gt_key,
+                    then: RBlock {
+                        stmts: vec![shift_stmt, dec_j],
+                        span,
+                    },
+                    els: Some(RBlock {
+                        stmts: vec![RStmt::Break {
+                            target: Some(inner_target),
+                            span,
+                        }],
+                        span,
+                    }),
+                    span,
+                }],
+                span,
+            },
+            span,
+        };
+
+        let outer_target = LoopRef(self.loop_count);
+        self.loop_count += 1;
+        let outer_while = RStmt::While {
+            target: outer_target,
+            cond: expr(
+                VT::Bool,
+                RExprKind::Binary {
+                    op: BinOp::Lt,
+                    lhs: Box::new(read_i()),
+                    rhs: Box::new(length),
+                },
+            ),
+            body: RBlock {
+                stmts: vec![
+                    RStmt::Let {
+                        local: key_local,
+                        value: read_at(read_i()),
+                        span,
+                    },
+                    RStmt::Let {
+                        local: key_cmp_local,
+                        value: as_cmp_text(read_at(read_i())),
+                        span,
+                    },
+                    RStmt::Let {
+                        local: j_local,
+                        value: expr(
+                            VT::I32,
+                            RExprKind::Binary {
+                                op: BinOp::Sub,
+                                lhs: Box::new(read_i()),
+                                rhs: Box::new(expr(VT::I32, RExprKind::IntLit(1))),
+                            },
+                        ),
+                        span,
+                    },
+                    inner_while,
+                    RStmt::ExprStmt {
+                        span,
+                        value: expr(
+                            VT::Unit,
+                            RExprKind::ListSet {
+                                list: Box::new(list),
+                                index: Box::new(j_plus_1()),
+                                value: Box::new(read_key()),
+                            },
+                        ),
+                    },
+                    RStmt::Assign {
+                        local: i_local,
+                        path: Vec::new(),
+                        value: expr(
+                            VT::I32,
+                            RExprKind::Binary {
+                                op: BinOp::Add,
+                                lhs: Box::new(read_i()),
+                                rhs: Box::new(expr(VT::I32, RExprKind::IntLit(1))),
+                            },
+                        ),
+                        span,
+                    },
+                ],
+                span,
+            },
+            span,
+        };
+        self.emit_stmt(outer_while);
+        expr(VT::Unit, RExprKind::Unit)
     }
 
     /// PLAN-118（用户裁定①，088 ColorPicker 准入）：具体文本列表 → 动态列表
@@ -18025,6 +18279,16 @@ impl<'a, 's> FnResolver<'a, 's> {
                         self.check_object_key(&index);
                         let mut value = self.expr_with_expect(&ia.value, Some(elem));
                         self.reject_elem_view_use(&value, "the stored value");
+                        if elem == VT::Dyn && value.vt != VT::Dyn {
+                            if value.vt == VT::Str {
+                                value = Self::own_dynamic_text(value);
+                            }
+                            value = Self::coerce_dynamic(value, VT::Dyn);
+                        } else if elem == VT::StrOwned && value.vt == VT::Str {
+                            value = Self::own_dynamic_text(value);
+                        } else if value.vt == VT::Dyn && elem != VT::Dyn {
+                            value = Self::coerce_dynamic(value, elem);
+                        }
                         if value.vt != elem {
                             self.bind_err(
                                 "source.type-mismatch",
@@ -18705,7 +18969,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                         && Self::is_whole_elem_view(&value)
                         && matches!(value.vt, VT::Rec(ri) if
                             (!*mutable && self.coll.legacy_text_records.contains(&ri))
-                            || (legacy_widget && self.records[ri].fields.iter().all(|field|
+                            || ((legacy_widget || self.coll.age_package) && self.records[ri].fields.iter().all(|field|
                                 field.vt.is_text() || field.vt == VT::Bool || vt_is_numeric(field.vt))))
                     {
                         value = ResolvedExpr {
@@ -18734,6 +18998,16 @@ impl<'a, 's> FnResolver<'a, 's> {
                         Some(v) => v,
                         None => value.vt,
                     };
+                    if *mutable && ann_vt.is_none() && rule == VT::Nil && self.coll.age_package {
+                        rule = VT::Dyn;
+                        value = Self::coerce_dynamic(value, VT::Dyn);
+                    }
+                    if self.coll.age_package
+                        && value.vt == VT::Dyn
+                        && Self::is_age_dyn_scalar_target(rule)
+                    {
+                        value = Self::coerce_dynamic(value, rule);
+                    }
                     if self.is_checked_age_execution() {
                         // PLAN-1190 (W2 041 dock-layout): an annotated `str`
                         // local bound to owned text keeps the OWNED form — the
@@ -18793,6 +19067,20 @@ impl<'a, 's> FnResolver<'a, 's> {
                             ),
                             name.span.join(value.span),
                         );
+                    }
+                    if ann_vt == Some(VT::I32) {
+                        value = self.coerce_age_opt_to_int(value);
+                        if let Some(scan_args) = self.extract_text_find_args(&value) {
+                            self.used_intrinsics.insert("__ace_text_find");
+                            value = ResolvedExpr {
+                                span: value.span,
+                                vt: VT::I32,
+                                kind: RExprKind::CallIntrinsic {
+                                    symbol: "__ace_text_find",
+                                    args: scan_args,
+                                },
+                            };
+                        }
                     }
                     let cached_find = (ann.is_none() && !*mutable)
                         .then(|| self.cache_text_find_index(&mut value))
@@ -18966,6 +19254,19 @@ impl<'a, 's> FnResolver<'a, 's> {
                     // PLAN-962: storing a whole-element view into a local
                     // is a view escape (the alias must not materialize).
                     value = self.copy_script_text_view(value);
+                    if self.coll.age_package
+                        && matches!(value.kind, RExprKind::ReadLocal(_))
+                        && matches!(value.vt, VT::Rec(ri) if self.records[ri].fields.iter().all(|field|
+                            field.vt.is_text() || field.vt == VT::Bool || vt_is_numeric(field.vt)))
+                    {
+                        value = ResolvedExpr {
+                            span: value.span,
+                            vt: value.vt,
+                            kind: RExprKind::RecordClone {
+                                base: Box::new(value),
+                            },
+                        };
+                    }
                     self.reject_elem_view_use(&value, "the assigned value");
                     // PLAN-1146: a list or owned text read out of a synthesized
                     // read-only slot (state snapshot, widget input parameter)
@@ -18974,6 +19275,10 @@ impl<'a, 's> FnResolver<'a, 's> {
                     value = self.snapshot_age_state_read(value);
                     // PLAN-118：具体文本列表写进动态列表局部（VM 轨组件包的
                     // `var px = []` 模型状态）时元素级物化为 Dyn。
+                    if expect == Some(VT::I32) {
+                        value = self.legacy_text_find_index(value);
+                        value = self.coerce_age_opt_to_int(value);
+                    }
                     if let Some(want) = expect {
                         if matches!(want, VT::List(_)) {
                             let coerced_span = value.span;
@@ -19062,6 +19367,12 @@ impl<'a, 's> FnResolver<'a, 's> {
                                 value.vt = VT::StrOwned;
                             }
                             if self.is_checked_age_execution() {
+                                if self.coll.age_package
+                                    && value.vt == VT::Dyn
+                                    && Self::is_age_dyn_scalar_target(cur)
+                                {
+                                    value = Self::coerce_dynamic(value, cur);
+                                }
                                 // PLAN-1190 (W2 041 dock-layout): `name = name + "-"`
                                 // assigns owned text into a `str` local; the local
                                 // becomes OWNED (a view can never own the fresh
@@ -19192,6 +19503,10 @@ impl<'a, 's> FnResolver<'a, 's> {
                                 }
                             } else if self.fn_result == VT::Dyn && value.vt != VT::Dyn {
                                 value = Self::coerce_dynamic(value, VT::Dyn);
+                            } else if value.vt == VT::Dyn && Self::is_age_dyn_scalar_target(self.fn_result) {
+                                value = Self::coerce_dynamic(value, self.fn_result);
+                            } else if self.fn_result == VT::I32 {
+                                value = self.coerce_age_opt_to_int(value);
                             }
                         }
                         self.reject_elem_view_use(&value, "the returned value");
@@ -19242,6 +19557,10 @@ impl<'a, 's> FnResolver<'a, 's> {
                                 }
                             } else if self.fn_result == VT::Dyn && value.vt != VT::Dyn {
                                 value = Self::coerce_dynamic(value, VT::Dyn);
+                            } else if value.vt == VT::Dyn && Self::is_age_dyn_scalar_target(self.fn_result) {
+                                value = Self::coerce_dynamic(value, self.fn_result);
+                            } else if self.fn_result == VT::I32 {
+                                value = self.coerce_age_opt_to_int(value);
                             }
                         }
                         self.reject_elem_view_use(&value, "the returned value");
@@ -24645,9 +24964,11 @@ impl<'a, 's> FnResolver<'a, 's> {
                     {
                         if r.vt == VT::I32 {
                             l = self.legacy_text_find_index(l);
+                            l = self.coerce_age_opt_to_int(l);
                         }
                         if l.vt == VT::I32 {
                             r = self.legacy_text_find_index(r);
+                            r = self.coerce_age_opt_to_int(r);
                         }
                     }
                     if l.vt == VT::Dyn && r.vt == VT::Dyn {
@@ -25095,9 +25416,7 @@ impl<'a, 's> FnResolver<'a, 's> {
     /// conversion, and the bare `.move` wrapper. User names never shadow
     /// the builtin table and the builtins never hijack user functions
     /// (distinct namespaces).
-    /// Preserve the integer returned by a text search before its Option
-    /// is constructed. Both uses observe the one checked search.
-    fn cache_text_find_index(&mut self, value: &mut ResolvedExpr) -> Option<LocalRef> {
+    fn extract_text_find_args(&self, value: &ResolvedExpr) -> Option<Vec<ResolvedExpr>> {
         let RExprKind::CallFn { fn_index, args } = &value.kind else {
             return None;
         };
@@ -25105,14 +25424,21 @@ impl<'a, 's> FnResolver<'a, 's> {
         if find.index != *fn_index {
             return None;
         }
-        let wrap = self.sigs.get("__av_text_find_option")?.index;
-        let span = value.span;
         let mut scan_args: Vec<_> = args.iter().map(|arg| arg.value.clone()).collect();
         scan_args.push(ResolvedExpr {
-            span,
+            span: value.span,
             vt: VT::I32,
             kind: RExprKind::IntLit(0),
         });
+        Some(scan_args)
+    }
+
+    /// Preserve the integer returned by a text search before its Option
+    /// is constructed. Both uses observe the one checked search.
+    fn cache_text_find_index(&mut self, value: &mut ResolvedExpr) -> Option<LocalRef> {
+        let scan_args = self.extract_text_find_args(value)?;
+        let wrap = self.sigs.get("__av_text_find_option")?.index;
+        let span = value.span;
         let index = self.agg_temp("find_index", VT::I32, false, span);
         self.used_intrinsics.insert("__ace_text_find");
         self.emit_stmt(RStmt::Let {
@@ -25143,9 +25469,46 @@ impl<'a, 's> FnResolver<'a, 's> {
         Some(index)
     }
 
+    fn coerce_age_opt_to_int(&self, value: ResolvedExpr) -> ResolvedExpr {
+        if !self.coll.age_package {
+            return value;
+        }
+        let RExprKind::CallFn { fn_index, args } = &value.kind else {
+            return value;
+        };
+        let Some(opt_sig) = self.sigs.get(super::adapter::STDLIB_TEXT_TO_INT_OPT) else {
+            return value;
+        };
+        if opt_sig.index != *fn_index {
+            return value;
+        }
+        let Some(int_sig) = self.sigs.get("__std_text_to_int") else {
+            return value;
+        };
+        ResolvedExpr {
+            span: value.span,
+            vt: VT::I32,
+            kind: RExprKind::CallFn {
+                fn_index: int_sig.index,
+                args: args.clone(),
+            },
+        }
+    }
+
     /// Legacy text find returns -1 in integer expressions. Pattern
     /// matching and explicit typed storage continue to use the Option.
     fn legacy_text_find_index(&mut self, value: ResolvedExpr) -> ResolvedExpr {
+        if let Some(scan_args) = self.extract_text_find_args(&value) {
+            self.used_intrinsics.insert("__ace_text_find");
+            return ResolvedExpr {
+                span: value.span,
+                vt: VT::I32,
+                kind: RExprKind::CallIntrinsic {
+                    symbol: "__ace_text_find",
+                    args: scan_args,
+                },
+            };
+        }
         let (VT::Variant(variant), RExprKind::ReadLocal(source)) = (value.vt, &value.kind) else {
             return value;
         };
@@ -25690,6 +26053,10 @@ impl<'a, 's> FnResolver<'a, 's> {
                         args: vec![view],
                     },
                 };
+            }
+            if recv.vt == VT::Dyn && to_word.is_none() && name.name == "replace" {
+                let view = Self::coerce_dynamic(recv, VT::Str);
+                return self.resolve_std_text_method(name, view, args, span);
             }
             // PLAN-984 (B-SHELL): `shell_query` hands back an erased list, so
             // its shape is not in the static type — but `.len()` is a
@@ -28718,6 +29085,30 @@ impl<'a, 's> FnResolver<'a, 's> {
             *value = self.coll.age_widget_numeric_cast(int, VT::F32);
         }
         if self.coll.age_package {
+            if want == VT::I32 {
+                let span = value.span;
+                let orig = std::mem::replace(
+                    value,
+                    ResolvedExpr {
+                        span,
+                        vt: VT::Unit,
+                        kind: RExprKind::Unit,
+                    },
+                );
+                *value = self.coerce_age_opt_to_int(orig);
+            }
+            if value.vt == VT::Dyn && Self::is_age_dyn_scalar_target(want) {
+                let span = value.span;
+                let orig = std::mem::replace(
+                    value,
+                    ResolvedExpr {
+                        span,
+                        vt: VT::Unit,
+                        kind: RExprKind::Unit,
+                    },
+                );
+                *value = Self::coerce_dynamic(orig, want);
+            }
             if let (VT::List(want_li), VT::List(found_li)) = (want, value.vt) {
                 if want_li != found_li
                     && (self.coll.lists[want_li] == VT::Dyn

@@ -1697,6 +1697,7 @@ mod case_run {
             "source_b64",
             "source_syntax",
             "source_path",
+            "project",
             "foreign",
             "entry",
             "caps",
@@ -1893,15 +1894,66 @@ mod case_run {
         // read that image (`console::admit_lang_error_channel`).
         let lang_nonce = lang_error_nonce(req.get("nonce").and_then(|v| v.as_str()));
         driver.set_lang_nonce(lang_nonce);
-        let r = driver.request_language_with(
-            &source,
-            &module_path,
-            &entry,
-            &caps,
-            Path::new(&workdir),
-            tracelib.as_deref(),
-            foreign_link,
-        );
+        let r = if let Some(proj) = req.get("project") {
+            let Some(proj_entry_path) = proj.get("entry_path").and_then(|v| v.as_str()) else {
+                return fail(echo, "mn.worker.request", "project missing entry_path".into());
+            };
+            let Some(proj_files) = proj.get("files").and_then(|v| v.as_array()) else {
+                return fail(echo, "mn.worker.request", "project missing files array".into());
+            };
+            let mut files = std::collections::BTreeMap::from([(proj_entry_path.to_string(), source.clone())]);
+            for f in proj_files {
+                let Some(fpath) = f.get("path").and_then(|v| v.as_str()) else {
+                    return fail(echo, "mn.worker.request", "project file missing path".into());
+                };
+                let Some(fb64) = f.get("source_b64").and_then(|v| v.as_str()) else {
+                    return fail(
+                        echo,
+                        "mn.worker.request",
+                        format!("project file {fpath} missing source_b64"),
+                    );
+                };
+                let Ok(fbytes) = base64::engine::general_purpose::STANDARD.decode(fb64) else {
+                    return fail(
+                        echo,
+                        "mn.worker.request",
+                        format!("project file {fpath} has invalid base64"),
+                    );
+                };
+                let Ok(fsrc) = String::from_utf8(fbytes) else {
+                    return fail(
+                        echo,
+                        "mn.worker.request",
+                        format!("project file {fpath} is not UTF-8"),
+                    );
+                };
+                if files.insert(fpath.to_string(), fsrc).is_some() {
+                    return fail(
+                        echo,
+                        "mn.worker.request",
+                        format!("duplicate project path {fpath}"),
+                    );
+                }
+            }
+            driver.request_language_project(
+                proj_entry_path,
+                files,
+                &entry,
+                &caps,
+                Path::new(&workdir),
+                tracelib.as_deref(),
+            )
+        } else {
+            driver.request_language_with(
+                &source,
+                &module_path,
+                &entry,
+                &caps,
+                Path::new(&workdir),
+                tracelib.as_deref(),
+                foreign_link,
+            )
+        };
         let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
         let mut ok = serde_json::json!({
             "recipe": LANGUAGE_RECIPE,

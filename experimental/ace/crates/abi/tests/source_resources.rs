@@ -1700,9 +1700,10 @@ mod source_foreign {
         let span = std::mem::size_of::<(u32, SpanInfo)>();
         // At instruction 33 this fixture has one named base slot, two
         // one-element slot indices, 32 temp slots, four block cells and
-        // one x64 traversal task (48B). These are simultaneous owners.
+        // one traversal task. These are simultaneous owners.
+        let task = ace_lowering::hir_adapter::traversal_task_bytes();
         let scaffold =
-            33 * std::mem::size_of::<MirSlot>() + 1 + 8 + 4 * std::mem::size_of::<MirBlock>() + 48;
+            33 * std::mem::size_of::<MirSlot>() + 1 + 8 + 4 * std::mem::size_of::<MirBlock>() + task;
         let scaffold = scaffold + 4 * std::mem::size_of::<MirConst>();
         let allowed = scaffold + 96 * instruction + 32 * span - 1;
         eprintln!("emission layout: instruction={instruction} span={span} next_array={} allowance={allowed}", 64 * instruction);
@@ -1819,7 +1820,7 @@ mod source_foreign {
         )
         .unwrap();
         let scaffold =
-            4 * std::mem::size_of::<MirBlock>() + 48 + 4 * std::mem::size_of::<MirSlot>();
+            4 * std::mem::size_of::<MirBlock>() + task + 4 * std::mem::size_of::<MirSlot>();
         let scaffold = scaffold + 4 * std::mem::size_of::<MirConst>();
         let allowed = scaffold + 4 * instruction + 4 * span - 1;
         let pressure = resources
@@ -1907,8 +1908,8 @@ mod source_foreign {
 
         let block_array = 4 * std::mem::size_of::<MirBlock>();
         // The Windows-x64 traversal task owns an HIR block id, a statement
-        // index, a tagged start and a tagged optional exit: 48 bytes.
-        let task = 48;
+        // index, a tagged start and a tagged optional exit.
+        let task = ace_lowering::hir_adapter::traversal_task_bytes();
         let basic = ace_core::source::compile_scalar_source(
             "fn main() int { return 1 }",
             "container.at",
@@ -2223,7 +2224,7 @@ mod source_foreign {
         // string/table, independently of the instruction's inline enum cell.
         let owned_declaration = boxed + declaration.heap_bytes();
         let before_declaration = 4 * std::mem::size_of::<MirBlock>()
-            + 48
+            + ace_lowering::hir_adapter::traversal_task_bytes()
             + 2 * std::mem::size_of::<u32>()
             + 4 * std::mem::size_of::<MirSlot>()
             + 4 * std::mem::size_of::<MirConst>()

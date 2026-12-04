@@ -351,7 +351,9 @@ fn execute_text(checked: &ace_core::verify::CheckedModule, def_id: &str) -> Resu
 fn execute_value(checked: &ace_core::verify::CheckedModule, def_id: &str) -> Result<Value, String> {
     // PLAN-105 T-02：collections HIR 域（组件面列表源）必须走 collections lowering；
     // AGE 组件面变体额外带 `ac.age.elem-view.v1`（元素视图的 place lowering）。
-    let mir = if checked.domain() == ace_core::hir::HirDomain::Collections {
+    let mir = if checked.domain() == ace_core::hir::HirDomain::Closures {
+        ace_lowering::lower_checked_age_package(checked, def_id, 0x979)
+    } else if checked.domain() == ace_core::hir::HirDomain::Collections {
         lower_checked_collections_age_component(checked, def_id, 0x979)
     } else {
         lower_checked_owned(checked, def_id, 0x979)

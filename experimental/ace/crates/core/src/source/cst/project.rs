@@ -5655,8 +5655,15 @@ impl<'a> Engine<'a> {
                         // 写这类字段（`.playlist = data.entries ?? []`），旧的"只读
                         // view-data"跳过会把它变成 undeclared field。
                         //
+                        let init_spelling = self.cx.spelling(init_node);
+                        let trimmed_init = init_spelling.trim();
                         let untyped_empty_list = self.cx.field_child(field, "ty").is_none()
-                            && self.cx.spelling(init_node).trim() == "[]";
+                            && trimmed_init == "[]";
+                        let untyped_null = self.cx.field_child(field, "ty").is_none()
+                            && matches!(trimmed_init, "null" | "nil");
+                        let untyped_obj = self.cx.field_child(field, "ty").is_none()
+                            && trimmed_init.starts_with('{')
+                            && trimmed_init.ends_with('}');
                         // 先定型（无类型的其余形态在这里就跳过），再投影初值——
                         // 无类型初值是 view-data 文本节点，project_expr_sync 不承载。
                         let field_ty = match self.cx.field_child(field, "ty") {
@@ -5668,6 +5675,40 @@ impl<'a> Engine<'a> {
                                 // 撞上 `Str`。拼 `"[]"` 走"动态列表 + 空字面量"分支 →
                                 // `List(Dyn)`（与空字面量自身的推断一致）。
                                 ("[]".to_string(), self.cx.span_of(field), None).into()
+                            }
+                            None if untyped_null => {
+                                let sp = self.cx.span_of(field);
+                                Some((
+                                    "any".to_string(),
+                                    sp,
+                                    Some(crate::source::ast::TypeAnn {
+                                        kind: crate::source::ast::TypeRef::Generic {
+                                            name: crate::source::ast::Ident {
+                                                name: crate::source::sched_desugar::ACTOR_PAYLOAD_TYPE.to_string(),
+                                                span: sp,
+                                            },
+                                            args: Vec::new(),
+                                        },
+                                        span: sp,
+                                    }),
+                                ))
+                            }
+                            None if untyped_obj => {
+                                let sp = self.cx.span_of(field);
+                                Some((
+                                    "object".to_string(),
+                                    sp,
+                                    Some(crate::source::ast::TypeAnn {
+                                        kind: crate::source::ast::TypeRef::Generic {
+                                            name: crate::source::ast::Ident {
+                                                name: crate::source::resolve::INFERRED_OBJECT_TYPE.to_string(),
+                                                span: sp,
+                                            },
+                                            args: Vec::new(),
+                                        },
+                                        span: sp,
+                                    }),
+                                ))
                             }
                             None => None,
                         };
@@ -10789,15 +10830,38 @@ impl<'a> Engine<'a> {
             }
             "age-on-index-set" => {
                 let span = self.cx.span_of(inner);
+                let has_dot = self.cx.field_child(inner, "dot").is_some();
                 let name = self.cx.field_child(inner, "receiver").expect("indexed local");
                 let name = ident_of(&mut self.cx, name);
                 let index = self.cx.field_child(inner, "index").expect("index");
                 let value = self.cx.field_child(inner, "value").expect("index assignment value");
-                let recv = Expr { span: name.span, kind: ExprKind::Var(name) };
+                let recv = if has_dot {
+                    Expr {
+                        span: name.span,
+                        kind: ExprKind::Field {
+                            base: Box::new(Expr {
+                                span: name.span,
+                                kind: ExprKind::Var(Ident {
+                                    name: "self".into(),
+                                    span: name.span,
+                                }),
+                            }),
+                            name,
+                        },
+                    }
+                } else {
+                    Expr { span: name.span, kind: ExprKind::Var(name) }
+                };
                 // PLAN-117（U05 029 真语料）：`.photos[i].fav = v` 元素字段
                 // 写——带字段尾时投影为 `recv.set_field(index, field, value)`
                 //（checked 域按元素字段更新消费；未接线面具名拒，fail-closed）。
-                if let Some(field) = self.cx.field_child(inner, "field") {
+                let tail_field = self
+                    .cx
+                    .children(inner)
+                    .into_iter()
+                    .find(|&c| self.rule_name_of(c) == "age-index-field-tail")
+                    .and_then(|tail| self.cx.field_child(tail, "field"));
+                if let Some(field) = tail_field {
                     let field = ident_of(&mut self.cx, field);
                     Some(ComponentStmt::Effect {
                         value: Expr {
@@ -14851,7 +14915,7 @@ impl<'a> Engine<'a> {
                         | SourceProfile::AgeComponent
                         | SourceProfile::AgePackage
                 ) && !pending_unbracketed
-                    && (text == "}" || next_line > call_line);
+                    && (text == "}" || text == ";" || next_line > call_line);
                 if !primary_start && !age_stmt_end {
                     let found = describe_g(g, &text, k);
                     self.cx.reject(span, move || {

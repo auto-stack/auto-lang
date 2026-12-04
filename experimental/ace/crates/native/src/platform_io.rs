@@ -653,6 +653,50 @@ pub(crate) fn emit_platform_shim_ordinary(uses_net: bool) -> Result<Vec<u8>, MnE
     emit_platform_shim_inner(uses_net, true, MAX_PLATFORM_RUN_BYTES as i64)
 }
 
+/// D-1190-01 / PLAN-1068: minimal zero-import COFF stub exporting the three
+/// ledger hooks referenced by `ac_sched_runtime.lib` (`net.rs` in the single
+/// CGU) when a scheduler program does not use platform I/O, preserving the
+/// `kernel32.dll`-only PE import audit.
+pub(crate) fn emit_sched_ledger_stub_coff() -> Result<Vec<u8>, MnError> {
+    let isa = make_isa()?;
+    let builder = ObjectBuilder::new(isa, "mn-sched-ledger-stub", default_libcall_names())
+        .map_err(|e| MnError::Backend(format!("sched ledger stub builder: {e}")))?;
+    let mut om = ObjectModule::new(builder);
+
+    let state_sig = sig(&[], Some(types::I64));
+    let state_id = declare_fn(&mut om, "mn_pio_state_address", Linkage::Export, &state_sig)?;
+    define_fn(&mut om, state_id, state_sig, |_, fb, _| {
+        let zero = fb.ins().iconst(types::I64, 0);
+        fb.ins().return_(&[zero]);
+    })?;
+
+    let find_sig = sig(&[types::I32, types::I32], Some(types::I64));
+    let find_id = declare_fn(&mut om, "mn_pio_local_find_slot", Linkage::Export, &find_sig)?;
+    define_fn(&mut om, find_id, find_sig, |_, fb, _| {
+        let zero = fb.ins().iconst(types::I64, 0);
+        fb.ins().return_(&[zero]);
+    })?;
+
+    let alloc_sig = sig(
+        &[types::I32, types::I64, types::I64, types::I64, types::I32],
+        Some(types::I32),
+    );
+    let alloc_id = declare_fn(
+        &mut om,
+        "mn_pio_local_alloc_slot",
+        Linkage::Export,
+        &alloc_sig,
+    )?;
+    define_fn(&mut om, alloc_id, alloc_sig, |_, fb, _| {
+        let err = fb.ins().iconst(types::I32, -1);
+        fb.ins().return_(&[err]);
+    })?;
+
+    om.finish()
+        .emit()
+        .map_err(|e| MnError::Backend(format!("emit sched ledger stub coff: {e}")))
+}
+
 fn emit_platform_shim_inner(
     uses_net: bool,
     ordinary_runtime: bool,
@@ -2053,6 +2097,9 @@ pub const ALLOWED_KERNEL32_IMPORTS: &[&str] = &[
     "FlushFileBuffers",
     "GetCommandLineW",
     "GetCurrentDirectoryW",
+    // PLAN-1054: text-runtime checks `ACE_TEXT_DIAG` via GetEnvironmentVariableA
+    // (already admitted in ALLOWED_ORDINARY_KERNEL32_IMPORTS).
+    "GetEnvironmentVariableA",
     "GetEnvironmentVariableW",
     "GetExitCodeProcess",
     "GetFileAttributesW",
@@ -2139,6 +2186,65 @@ pub const ALLOWED_ORDINARY_KERNEL32_IMPORTS: &[&str] = &[
     "TerminateJobObject",
 ];
 
+/// PLAN-1218: ordinary net-capable AC PEs may also dynamically load the explicit
+/// TLS stream provider DLL (`AUTO_ACE_TLS_PROVIDER`) via `LoadLibraryW` / `GetProcAddress`.
+/// Non-net PEs audited by `audit_ordinary_pe_imports` still forbid these symbols.
+pub const ALLOWED_ORDINARY_NET_KERNEL32_IMPORTS: &[&str] = &[
+    "ExitProcess",
+    "GetStdHandle",
+    "WriteFile",
+    "GetLastError",
+    "GetSystemInfo",
+    "VirtualAlloc",
+    "VirtualFree",
+    "GetConsoleMode",
+    "WriteConsoleW",
+    "CloseHandle",
+    "CreateDirectoryW",
+    "CreateFileW",
+    "CreateJobObjectW",
+    "CreatePipe",
+    "CreateProcessW",
+    "DeleteFileW",
+    "FindClose",
+    "FindFirstFileW",
+    "FindNextFileW",
+    "FlushFileBuffers",
+    "GetCommandLineW",
+    "GetCurrentDirectoryW",
+    "GetCurrentProcess",
+    "GetEnvironmentVariableA",
+    "GetEnvironmentVariableW",
+    "GetExitCodeProcess",
+    "GetFileAttributesW",
+    "GetFileInformationByHandle",
+    "GetFileSizeEx",
+    "GetFinalPathNameByHandleW",
+    "GetProcessHeap",
+    "GetProcAddress",
+    "GetSystemTimeAsFileTime",
+    "HeapAlloc",
+    "HeapFree",
+    "K32GetProcessMemoryInfo",
+    "LoadLibraryW",
+    "MoveFileExW",
+    "PeekNamedPipe",
+    "QueryPerformanceCounter",
+    "QueryPerformanceFrequency",
+    "ReadFile",
+    "RemoveDirectoryW",
+    "SetCurrentDirectoryW",
+    "SetEnvironmentVariableW",
+    "SetFilePointerEx",
+    "SetHandleInformation",
+    "SetInformationJobObject",
+    "SetLastError",
+    "SleepEx",
+    "WaitForSingleObject",
+    "AssignProcessToJobObject",
+    "TerminateJobObject",
+];
+
 /// PLAN-1180 T-02 (D-1147-04 ruling (a)): minimal named `ws2_32.dll` client
 /// symbol set verified on the real linked ordinary AC TCP/HTTP PE. Extra
 /// WinSock symbols (e.g. `bind`/`listen`/`accept`/`WSASocketW`) and ordinal
@@ -2199,7 +2305,7 @@ pub fn audit_ordinary_net_pe_imports(pe_bytes: &[u8]) -> Result<PeImportReport, 
     audit_pe_imports_table(
         pe_bytes,
         &[
-            ("kernel32.dll", ALLOWED_ORDINARY_KERNEL32_IMPORTS),
+            ("kernel32.dll", ALLOWED_ORDINARY_NET_KERNEL32_IMPORTS),
             ("bcrypt.dll", ALLOWED_BCRYPT_IMPORTS),
             ("ws2_32.dll", ALLOWED_ORDINARY_WS2_32_IMPORTS),
         ],

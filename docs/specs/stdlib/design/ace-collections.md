@@ -111,3 +111,17 @@ AV/C、AV/Rust 具名 pending。
 - **遮挡规则**：模块声明或导入了同名类型时，该类型优先于公共容器（包绑定器先解析模块声明与
   导入，再把名字交给嫁接回退）。
 
+## PLAN-1228 增量（2026-12-04，Storage 绑定容器族与纯 Auto 基础算法）
+
+在零 OS 导入的 L0 `std.memstorage`（见 `docs/specs/stdlib/design/ace-storage-allocation.md`）之上新增 L2 纯 Auto 积木，兼容 `AV`、`AC`（独立 PE，零 `ws2_32.dll`/`advapi32.dll`）与 `A2R` 三端：
+
+- **`std.collections`（`stdlib/ace/asm/collections.at`）**：
+  - `RingBuf`（`ring_new` / `push_back` / `push_front` / `pop_front` / `pop_back` / `peek_front` / `clear`）：Fixed 模式下满容确定性返回 `ALLOC_ERR_OUT_OF_CAPACITY()`（绝不静默覆盖），Heap 模式下按 `max_cap` 受界线性化扩容。
+  - `ByteVec`（`bvec_*`，直接调度至 `FixedStorage` / `HeapStorage`）与 `IntVec`（`ivec_*`，支持任意 `i32`）。
+  - 开放寻址 `HashMap`（`hmap_*`，线性探测 + `TOMBSTONE` 状态，负载 > 70% 时 Heap 模式触发 rehash、Fixed 模式清理墓碑或返回容量不足）与 `HashSet`（`hset_*`）。
+- **`std.algo`（`stdlib/ace/asm/algo.at`，零外部导入）**：
+  - 迭代式稳定归并排序：`sort_i32_stable`、`sort_i32_range_stable`、`sort_pairs_by_key_stable`、`is_sorted_i32`。
+  - 二分查找：`binary_search_i32`、`lower_bound_i32`、`upper_bound_i32`。
+  - 游标迭代器与切片原语：`iter_new`/`has_next`/`next`/`reset`、`reverse_i32`、`dedup_sorted_i32`。
+- **验证指针**：`experimental/ace/crates/av/tests/cases/collections_algo_1228.rs`、`cargo t ace-stdlib ace-a2x`。
+

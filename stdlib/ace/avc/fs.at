@@ -1,0 +1,10 @@
+// PLAN-1219 T-03: the AV/C stdlib `fs` contract face (public API record).
+// Sentinels match `std.ffi_frame` / `stdlib/ace/avrs/file.at`:
+//   0 = OK, -1 = EOF, -2 = invalid/empty path, -7 = embedded NUL in path,
+//   -8 = IO failure / missing path, -9 = path too long (>= 4096 bytes).
+pub spec fn avc_file_write_byte(path str, byte int) int
+pub spec fn avc_file_append_byte(path str, byte int) int
+pub spec fn avc_file_read_len(path str) int
+pub spec fn avc_file_read_byte(path str, idx int) int
+pub spec fn avc_file_exists(path str) bool
+pub spec fn avc_file_remove(path str) int

@@ -862,6 +862,7 @@ fn graft_fns() -> Vec<&'static str> {
 pub(super) fn needs_linked_text_predicates(src: &str) -> bool {
     src.contains(".starts_with")
         || src.contains(".ends_with")
+        || src.contains(".find(")
         || src.contains(".trim(")
         || src.contains(".to_int(")
         || src.contains(".to_float(")
@@ -897,18 +898,27 @@ pub(super) fn graft_package_text_predicates(
     let flat_start = bound.source_len() + 1;
     for item in &mut helpers.items {
         if let super::ast::Item::Fn(function) = item {
-            if split && function.name.name == "__av_text_split" {
+            if function.name.name == "__av_text_find" {
+                function.name.name = format!("{STDLIB_TEXT_MANGLE}find");
+            } else if split && function.name.name == "__av_text_split" {
                 function.name.name = format!("{STDLIB_TEXT_MANGLE}split");
             } else if function.name.name == "__av_text_replace" {
                 function.name.name = format!("{STDLIB_TEXT_MANGLE}replace");
             }
-            if function.name.name.starts_with(STDLIB_TEXT_MANGLE) {
+            if function.name.name.starts_with(STDLIB_TEXT_MANGLE)
+                || function.name.name == "__av_text_find_option"
+            {
                 super::cst::shift_fn_item(function, flat_start);
             }
         }
     }
     bound.program.items.extend(helpers.items.into_iter().filter(|item| {
-        matches!(item, super::ast::Item::Fn(function) if function.name.name.starts_with(STDLIB_TEXT_MANGLE))
+        matches!(
+            item,
+            super::ast::Item::Fn(function)
+                if function.name.name.starts_with(STDLIB_TEXT_MANGLE)
+                    || function.name.name == "__av_text_find_option"
+        )
     }));
     let source_len = source.len();
     let package = "__ace".to_string();
@@ -916,6 +926,68 @@ pub(super) fn graft_package_text_predicates(
     let key = super::packages::unit_key(&package, &module);
     bound.segments.push(super::packages::PackageSegment { package, module, source, start: flat_start });
     Ok(super::age_package::AgeModuleSource { key, source_len, flat_start })
+}
+
+/// Link `__std_text_compare` / `__std_text_compare_at` when an Auto-profile
+/// package uses relational operators (`<`/`<=`/`>`/`>=`) without already linking
+/// the full text-predicates bundle (PLAN-1216 W2 / 025-sys-monitor).
+pub(super) fn graft_package_text_compare(
+    bound: &mut super::packages::BoundPackages,
+) -> Result<Option<super::age_package::AgeModuleSource>, Diagnostic> {
+    let compare_name = format!("{STDLIB_TEXT_MANGLE}compare");
+    if bound.program.items.iter().any(|item| {
+        matches!(item, super::ast::Item::Fn(function) if function.name.name == compare_name)
+    }) {
+        return Ok(None);
+    }
+    let has_relop = bound.segments.iter().any(|segment| {
+        if segment.package == "__ace" {
+            return false;
+        }
+        if segment.source.contains(".sort(") {
+            return true;
+        }
+        let bytes = segment.source.as_bytes();
+        bytes.iter().enumerate().any(|(i, &b)| {
+            (b == b'<' && bytes.get(i + 1) != Some(&b'-'))
+                || (b == b'>' && i > 0 && bytes[i - 1] != b'-')
+        })
+    });
+    if !has_relop {
+        return Ok(None);
+    }
+    let source =
+        mangle_stdlib_functions(STDLIB_ASM_TEXT_AT, &["compare", "compare_at"], STDLIB_TEXT_MANGLE);
+    let mut helpers = super::parse_program_with(&source, SourceProfile::Auto)?;
+    let flat_start = bound.source_len() + 1;
+    for item in &mut helpers.items {
+        if let super::ast::Item::Fn(function) = item {
+            if function.name.name.starts_with(STDLIB_TEXT_MANGLE) {
+                super::cst::shift_fn_item(function, flat_start);
+            }
+        }
+    }
+    bound.program.items.extend(helpers.items.into_iter().filter(|item| {
+        matches!(
+            item,
+            super::ast::Item::Fn(function) if function.name.name.starts_with(STDLIB_TEXT_MANGLE)
+        )
+    }));
+    let source_len = source.len();
+    let package = "__ace".to_string();
+    let module = "text_compare".to_string();
+    let key = super::packages::unit_key(&package, &module);
+    bound.input_hash = crate::runtime_contract::sha256_hex(
+        format!("package/stdlib-text-compare/1\n{}\n{source}", bound.input_hash).as_bytes(),
+    );
+    bound
+        .segments
+        .push(super::packages::PackageSegment { package, module, source, start: flat_start });
+    Ok(Some(super::age_package::AgeModuleSource {
+        key,
+        source_len,
+        flat_start,
+    }))
 }
 
 // PLAN-1190（020/026/030 真语料）：纯 Auto 文本数值解析 helper，经包面
@@ -6383,11 +6455,11 @@ impl<'p> Emitter<'p> {
     fn ty_use_ref(&self, vt: VT) -> String {
         match vt {
             VT::Unit => "unit".to_string(),
-            // PLAN-1134（T-02）：AGE 两面的 `~T` 是**文档类型**——调用点必须
-            // `.await`，而函数体与发射值仍是 payload。没有 scheduler 任务表
-            // 的模块里 `Deferred` 只可能来自 AGE 的 `~T`（scheduler 面的
-            // future 句柄保持 `t_i32`，任务表非空）。
-            VT::Deferred(i) if self.program.sched_tasks.is_empty() => {
+            // PLAN-1134（T-02）/ PLAN-1226（T-02）：AGE 两面的 `~T` 是**文档类型**——
+            // 调用点必须 `.await`，而函数体与发射值仍是 payload。普通 Auto 语言的
+            // `~T` 函数（即使模块内没有 `task` 声明）仍发射 scheduler future 句柄
+            // `t_i32`，仅当 `self.program.age_future` 为真时才拆成 payload。
+            VT::Deferred(i) if self.program.age_future => {
                 let result = self.program.function_types[i].result;
                 if result == VT::Unit {
                     "unit".to_string()

@@ -1,12 +1,13 @@
 ---
 id: 1220
 title: "M2 Storage<T> 落地与可组合字节流 I/O 积木"
-status: drafting
+status: archived
 design:
   - docs/design/72-ace-modular-stdlib-evolution.md
   - docs/design/memory/storage-and-allocation.md
 specs:
   - docs/specs/stdlib/design/ace-byte-stream-io.md
+  - docs/specs/stdlib/design/ace-storage-allocation.md
 supersedes_spec_components: []
 new_spec_components:
   - stdlib/asm/storage
@@ -59,13 +60,13 @@ created: 2026-12-04
 
 ## 3. 任务分解（Task Checklist）
 
-- [ ] `T-01`: 核对 `docs/design/memory/storage-and-allocation.md` 与现行泛型/trait 语法，冻结 L0 `Storage<T>` 接口签名。
-- [ ] `T-02`: 在 `stdlib/ace/asm/` 实现 `FixedStorage`、`ArenaStorage`、`PoolStorage`、`HeapStorage` 及边界/泄漏/重置单测。
-- [ ] `T-03`: 在 `stdlib/ace/std/io/` 实现 `Reader`、`Writer`、`Seek`、`BufReader`、`BufWriter`、`LimitReader`、`TeeReader`、`copy_stream`。
-- [ ] `T-04`: 提供 `std.digest`（CRC-32 / SHA-256）的 `Writer` 适配，跑通 `LimitReader -> TeeReader(Digest) -> BufWriter` 零拷贝组合管线。
-- [ ] `T-05`: 验证 `FixedStorage + std.io` 在无 OS/无堆配置下的独立编译与最小依赖检查。
-- [ ] `T-06`: 在 `AV`、`AC`、`A2R` 三端运行完整单测与组合管线测试并记录证据。
-- [ ] `T-07`: 更新 `docs/specs/stdlib/design/ace-byte-stream-io.md` 与 `storage-and-allocation` 落地状态，完成独立复审。
+- [x] `T-01`: 核对 `docs/design/memory/storage-and-allocation.md` 与现行泛型/trait 语法，冻结 L0 `Storage<T>` 接口签名。
+- [x] `T-02`: 在 `stdlib/ace/asm/` 实现 `FixedStorage`、`ArenaStorage`、`PoolStorage`、`HeapStorage` 及边界/泄漏/重置单测。
+- [x] `T-03`: 在 `stdlib/ace/std/io/` 实现 `Reader`、`Writer`、`Seek`、`BufReader`、`BufWriter`、`LimitReader`、`TeeReader`、`copy_stream`。
+- [x] `T-04`: 提供 `std.digest`（CRC-32 / SHA-256）的 `Writer` 适配，跑通 `LimitReader -> TeeReader(Digest) -> BufWriter` 零拷贝组合管线。
+- [x] `T-05`: 验证 `FixedStorage + std.io` 在无 OS/无堆配置下的独立编译与最小依赖检查。
+- [x] `T-06`: 在 `AV`、`AC`、`A2R` 三端运行完整单测与组合管线测试并记录证据。
+- [x] `T-07`: 更新 `docs/specs/stdlib/design/ace-byte-stream-io.md` 与 `storage-and-allocation` 落地状态，完成独立复审。
 
 ---
 
@@ -98,7 +99,26 @@ created: 2026-12-04
 
 ## 7. 验证记录（执行阶段填写）
 
-_待 `executing` 阶段填写命令、退出码与关键输出摘要。_
+- **落主提交**: `b755d165b411eb2399d10309ab16f421db858a8a`（`feat(stdlib): implement L0 memstorage strategies and L2 composable stream I/O (Plan 1220)`，`--ff-only` 合入 `master`）。
+- **交付模块与范围**:
+  - `stdlib/ace/asm/memstorage.at` (`std.memstorage`): `FixedStorage`（零扩容）、`ArenaStorage`（`align` + `mark`/`reset_to` + stale-epoch 拒绝）、`PoolStorage`（固定块 freelist 借还/双释放拒绝/复用）、`HeapStorage`（有界几何扩容 + `heap_free`/`heap_check_no_leak`）、统一 `storage_*` 调度。
+  - `stdlib/ace/asm/streamio.at` (`std.streamio`): `ByteReader` + `Seek`、`ByteWriter`、`BufReader`、`BufWriter`、`LimitReader`、`TeeReader`、`copy_all` / `copy_n` / `copy_exact`。
+  - `stdlib/ace/asm/digest.at` + `stdlib/ace/asm/digest_io.at` (`std.digest_io`): 增量 `crc32_writer_write` / `sha256_writer_write` 与 `pipeline_limit_tee_{crc32,sha256}_bufwrite`。
+- **PLAN-1220 定向门禁（Rebase 后冻结提交 `b755d165b4`，Debug/Dev 配置）**:
+  - 命令：`cargo test --manifest-path experimental/ace/Cargo.toml -p ace-av --test conformance --features test-toolchain storage_io_1220 -- --test-threads=1 --nocapture` -> **6/6 PASS**（总耗时 `16.44s`，全部单用例 `<= 10.000s`）：
+    - `storage_io_1220_v01_l0_storage_contracts_ac_pe`: `1.158s`
+    - `storage_io_1220_v01_l0_storage_contracts_av`: `0.339s`
+    - `storage_io_1220_v02_composable_io_and_digest_pipeline_ac_pe`: `3.903s`
+    - `storage_io_1220_v02_composable_io_and_digest_pipeline_av`: `2.926s`
+    - `storage_io_1220_v03_bare_metal_zero_os_dependency_gate`: `2.458s`（默认装配零 `sys.*` 模块 + 最小 AC PE `audit_ordinary_pe_imports` 零 `ws2_32.dll`/`advapi32.dll`）
+    - `storage_io_1220_v03_three_backend_a2r_parity`: `5.601s`
+- **回归验证**:
+  - `cargo t ace-stdlib ace-a2x`（`run-_rvryao8`）：`ace-stdlib` **2/2 PASS**，`ace-a2x` **442/442 PASS**。
+  - `cargo test --manifest-path experimental/ace/Cargo.toml -p ace-core stdlib::tests`：**4/4 PASS**（`0.42s`）。
+  - `cargo test --manifest-path experimental/ace/Cargo.toml -p ace-av --test conformance digest_1186 -- --test-threads=1`：7/9 PASS（`v01_crc32`, `v01_sha256_all_bytes`, `v02_streaming_file_crc32`, `v02_streaming_file_sha256`, `v03_aac_and_zip`, `v04_consumer_ac_pe`, `v04_consumer_av` PASS；`v01_sha256_boundaries_av` 与 `v01_sha256_core_and_incremental_av` 命中 debug-AV 既有 `ExecLimits::default()` `ExecutionWall` 限制，与本次增量适配器无关）。
+- **沉淀规范与 SHA256**:
+  - `docs/specs/stdlib/design/ace-storage-allocation.md`: `0559FF77A4FA9EA12B4AEA2EAF58BB1312C98F44DD6233FCBC9352A9B541CE98`
+  - `docs/specs/stdlib/design/ace-byte-stream-io.md`: `789EC4FB2C53706EB7ED6EA5CA02713FFC2C9213F84FA7AC0778CAB4327A11A8`
 
 ---
 
@@ -111,11 +131,15 @@ _待 `executing` 阶段填写命令、退出码与关键输出摘要。_
 ## 9. 复审与规划自检记录
 
 - `stage: new`（2026-12-04）：已核对 [storage-and-allocation.md](../design/memory/storage-and-allocation.md) 与 [ace-byte-stream-io.md](../specs/stdlib/design/ace-byte-stream-io.md)，明确 L0 零堆红线、L2 组合边界及 Re-plan 触发条件，满足 `drafting` 准入条件。
+- `stage: goal` (2026-12-04): started in D:/autostack/.wt/lang-1220/auto-lang (plan-1220-dev).
+- `stage: reviewed` (2026-12-04): independent planner review APPROVED (checklist 7/7, zero workarounds/stray prints, zero new warnings, AV/AC PE/A2R all <= 5.601s on rebased tip, bare-metal zero-OS gate PASS).
+- `stage: merged` (2026-12-04): landed on master via --ff-only (b755d165b411eb2399d10309ab16f421db858a8a), archived to docs/plans/archive/1220-m2-storage-and-composable-io.md.
+- `stage: cleaned` (2026-12-04): wt-guard.ps1 clean; removed D:/autostack/.wt/lang-1220/auto-lang, D:/autostack/.wt/lang-1220, branch plan-1220-dev, and D:/autostack/plan-artifacts/plan-1220/.
 
 ---
 
 ## 10. 归档与合并检查
 
-- [ ] 复审门禁通过（Checklist + Workaround 扫描 + 零告警）
-- [ ] Durable knowledge 已沉淀至 `docs/specs/stdlib/`
-- [ ] `status: archived` 并移入 `docs/plans/archive/`
+- [x] 复审门禁通过（Checklist + Workaround 扫描 + 零告警）
+- [x] Durable knowledge 已沉淀至 `docs/specs/stdlib/`
+- [x] `status: archived` 并移入 `docs/plans/archive/`

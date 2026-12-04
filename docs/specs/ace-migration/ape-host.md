@@ -85,3 +85,9 @@ PLAN-1183 交付 `editor.syntax/v1` 的 Windows 原生 AutoEdit 路径。运行�
 
 - **通用宿主 SDK（`crates/auto-ape/src/host_sdk.rs`）**：抽离零 UI 耦合的 `ApeHostSdk`，封装宿主标识绑定、扩展点准入（`ExtensionRegistry`）、安装/更新/增权审批/撤权/卸载/侧载与运行指标快照（`HostMetricsSnapshot`）；新增第三宿主 `automan` 缺省注册表（`ExtensionRegistry::automan_default()`，`tool.command/v1`）。
 - **开发者工具链（`crates/auto-ape/src/dev.rs` & `auto-man` `auto ape`）**：提供 `init_plugin_project`（`syntax`/`outline`/`command`/`ui-panel`/`lsp` 五类脚手架）、`test_plugin_project`（声明/越权负控/UTF-8 预算/`.apepkg` 往返契约测试）、`dev_reload_once`（隔离于 `<sandbox_root>/dev-sandbox/` 且带 `[DEV]` 标识，错码保留旧版并输出诊断、修复后恢复且不污染 `trust.json`）及 `publish_plugin_to_tuf_catalog`（打包签名并产出 `ape.tuf-catalog/v1` 索引），并统一接入 `auto ape <subcmd>` CLI。
+
+## 真实 HTTPS/TLS、浏览器实包 WASM 与 `dev --watch` 后台监听（PLAN-1227, SD-01）
+
+- **真实 HTTPS/TLS 传输（`crates/auto-ape/src/remote.rs`, `marketplace.rs`）**：复用 `ureq` + `rustls`（`ring` + `webpki-roots`，支持注入测试/企业根证书）实现 `https_get_bounded`，保持 `redirects(0)`、5s 超时、`Content-Length` 截断检查与 256 KiB 下载上限；`fetch_and_verify_tuf_catalog_with_roots` 与 `install_from_tuf_source_with_roots` 将 HTTPS 拉取、TUF-lite 防降级验签、SHA-256 校验与 `.apepkg` 事务安装打通。
+- **浏览器实包 WASM 执行（`auto-ui-tools` `editorBridge.ts`）**：支持 `wasmUrl` 与 `entry.signature`/`entry.pubkey`；当 `wasmUrl` 非空时预编译并缓存 `WebAssembly.Module`，经 `WebCrypto Ed25519` 验签后在独立 `Web Worker` 实例化 `auto_ape_wasm.wasm` 执行 `.abc` 并支持死循环超时强杀；`wasmUrl` 为空时保持 `PLAN-1201` 兼容拒绝。
+- **`auto ape dev --watch`（`auto-man` `cmd_ape.rs`）**：通过 `notify::recommended_watcher` 递归监听 `pac.at` / `plugin.at` / `payload/`（默认 150ms 防抖），实时刷新 `<sandbox>/dev-sandbox/state.json`，错码保留旧代并输出诊断。

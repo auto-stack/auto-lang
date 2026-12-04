@@ -1,10 +1,10 @@
 # ACE 字节缓冲与流式 I/O（buffer / bytestream / 传输预算 / HTTP 文件事务）
 
-> 路径：共享纯 Auto `stdlib/ace/sys/{buffer,bytestream,httpwire,httpfile,http}.at`；
+> 路径：共享纯 Auto `stdlib/ace/sys/{buffer,bytestream,httpwire,httpfile,http}.at` 与 L2 纯 Auto `stdlib/ace/asm/{streamio,digest_io}.at`；
 > 平台端口 `stdlib/ace/sys/sysplat_win.at`、`experimental/ace/crates/av-core/src/platform_io.rs`、
 > `experimental/ace/crates/collections-runtime/src/{pio_1147,pio_net}.rs`、`experimental/ace/crates/native/src/platform_io.rs`、
 > `experimental/ace/crates/a2x-rust/src/rt.rs`、`experimental/ace/crates/a2x-python/src/{ports,runtime}.rs`
-> 状态：active（PLAN-1147 交付 + PLAN-1180 补齐普通 AC 网络体、四端绝对期限与发布提交点取消回收）
+> 状态：active（PLAN-1147 交付 + PLAN-1180 补齐普通 AC 网络体、四端绝对期限与发布提交点取消回收 + PLAN-1220 补齐 L2 纯 Auto 可组合字节流 I/O）
 
 本规范只记录**已验**的公共面、错误与边界；未接替的旧 API 保持原归属（见 §8）。
 
@@ -152,6 +152,16 @@ Linux 源码按适用域提交，实跑记具名 `NOT_RUN`（归专用 Linux 环
 
 ## 9. 验证指针
 
-`experimental/ace/crates/av/tests/cases/{buffer_1147,io_1147,io_seam_1147,xfer_1147,publish_1147,same_1147,httpwire_1147,httpfile_1147,ac_net_1180,ac_http_1180,v05_escape_billing_1180,deadline_cancel_1180}.rs`、
+`experimental/ace/crates/av/tests/cases/{buffer_1147,io_1147,io_seam_1147,xfer_1147,publish_1147,same_1147,httpwire_1147,httpfile_1147,ac_net_1180,ac_http_1180,v05_escape_billing_1180,deadline_cancel_1180,storage_io_1220}.rs`、
 `experimental/ace/crates/native/src/platform_io.rs::plan1180_pe_audit_tests`；
 `cargo t ace-av`、`cargo t ace-native`（日常）与 `cargo t ace-toolchain`（真实 rustc/Python 腿）。
+
+## 10. L2 纯 Auto 可组合字节流 I/O（`std.streamio` / `std.digest_io`，PLAN-1220）
+
+在零 OS 导入的 `std.memstorage`（见 `docs/specs/stdlib/design/ace-storage-allocation.md`）之上提供纯 Auto 可组合字节流积木，适用于裸机（`FixedStorage`）与通用托管（`HeapStorage`）管线：
+
+- **`ByteReader` + `Seek`**：`reader_new(max_chunk)`、`reader_pos`、`reader_remaining`、`reader_seek(r, src_store, offset, whence)`（`SEEK_START`/`SEEK_CURRENT`/`SEEK_END`，越界返回 `IO_ERR_SEEK_INVALID()` 且不修改游标）、`reader_read_slice`、`reader_close`。支持 `max_chunk > 0` 模拟短读（short read）。
+- **`ByteWriter`**：`writer_new(max_chunk)`、`writer_written`、`writer_calls`、`writer_write_some`、`writer_write_all`（循环处理短写，零进展报 `IO_ERR_SHORT_WRITE()`）、`writer_close`。
+- **`BufReader` / `BufWriter`**：显式接收调用方提供的 `FixedStorage` 缓冲实例（无隐式大缓冲）；`buf_reader_fill` 原地压缩未读尾字节并拉取下一块，`buf_writer_flush` 处理短写并在错误时保留未刷出尾字节，`buf_writer_close` 先刷出再关闭。
+- **`LimitReader` / `TeeReader` / `copy_*`**：`limit_reader_read` 严格截断至 `limit`；`tee_reader_read` / `tee_limit_read` 每次读出 `n` 字节后同步经 `writer_write_all` 旁路写入；`copy_all`、`copy_n`、`copy_exact`（不足 `n` 字节返回 `IO_ERR_UNEXPECTED_EOF()`）。
+- **摘要旁路适配（`std.digest` + `std.digest_io`）**：`std.digest` 增量导出 `crc32_writer_write` 与 `sha256_writer_write`；`std.digest_io` 提供 `tee_crc32_read`、`tee_sha256_read` 与 `pipeline_limit_tee_{crc32,sha256}_bufwrite` 组合管线。

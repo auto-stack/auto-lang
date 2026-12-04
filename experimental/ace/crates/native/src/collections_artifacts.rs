@@ -93,6 +93,98 @@ pub fn put_blob(store: &ManagedStore, kind: &str, bytes: &[u8]) -> Result<Blob, 
         put_blob_inner(store, kind, bytes)
     })
 }
+
+/// Stream a file into paged store blobs without loading the entire file into
+/// `Partition::Io` at once (D-1180-01: keeps `runtime-dev` `.lib` persistence
+/// within a single `PAGE_BYTES` buffer instead of >8 MiB).
+pub fn put_blob_from_file(
+    store: &ManagedStore,
+    kind: &str,
+    path: &std::path::Path,
+    ledger: &mut crate::resources::ManagedLedger,
+) -> Result<Blob, MnError> {
+    use std::io::{Read as _, Seek as _, SeekFrom};
+    let limit = cap(kind)?;
+    let mut file = std::fs::File::open(path).map_err(|e| MnError::Infra(e.to_string()))?;
+    let mut hasher = blake3::Hasher::new();
+    let mut hash_buf = [0u8; 64 * 1024];
+    let mut total_len: usize = 0;
+    loop {
+        let n = file
+            .read(&mut hash_buf)
+            .map_err(|e| MnError::Infra(e.to_string()))?;
+        if n == 0 {
+            break;
+        }
+        total_len = total_len.saturating_add(n);
+        if total_len > limit {
+            return Err(MnError::Resource(
+                "collections-blob",
+                format!("{kind} has {total_len} bytes"),
+            ));
+        }
+        hasher.update(&hash_buf[..n]);
+    }
+    if total_len == 0 {
+        return Err(MnError::Resource(
+            "collections-blob",
+            format!("{kind} has 0 bytes"),
+        ));
+    }
+    let hash = hasher.finalize().to_hex().to_string();
+    file.seek(SeekFrom::Start(0))
+        .map_err(|e| MnError::Infra(e.to_string()))?;
+    let mut pages = Vec::new();
+    let mut page_idx = 0usize;
+    loop {
+        let mut page = crate::collections_memory::scoped(crate::resources::Partition::Io, || {
+            vec![0u8; PAGE_BYTES]
+        });
+        let mut filled = 0usize;
+        while filled < PAGE_BYTES {
+            let n = file
+                .read(&mut page[filled..])
+                .map_err(|e| MnError::Infra(e.to_string()))?;
+            if n == 0 {
+                break;
+            }
+            filled += n;
+        }
+        if filled == 0 {
+            break;
+        }
+        page.truncate(filled);
+        ledger.charge(crate::resources::Partition::Io, filled as u64);
+        let key = QueryKey::new(
+            &BLOB_LAYER,
+            vec![
+                ("kind".into(), kind.into()),
+                ("hash".into(), hash.clone()),
+                ("page".into(), page_idx.to_string()),
+            ],
+        );
+        let id = store
+            .put_artifact(PutRequest {
+                layer: BLOB_LAYER.id,
+                key,
+                kind: ChunkKind::LayoutData,
+                payload: page,
+                edges: vec![],
+                project: None,
+            })
+            .map_err(|e| MnError::Infra(format!("blob store: {e}")))?;
+        ledger.discharge(crate::resources::Partition::Io, filled as u64);
+        pages.push(id);
+        page_idx += 1;
+    }
+    Ok(Blob {
+        kind: kind.into(),
+        hash,
+        len: total_len,
+        pages,
+        slice_offset: None,
+    })
+}
 fn put_blob_inner(store: &ManagedStore, kind: &str, bytes: &[u8]) -> Result<Blob, MnError> {
     if bytes.is_empty() || bytes.len() > cap(kind)? {
         return Err(MnError::Resource(
@@ -528,5 +620,34 @@ mod packed_mir_tests {
         let mut runtime = blobs[0].clone();
         runtime.kind = "runtime".into();
         assert!(get_blob(&store, &runtime, "runtime").is_err());
+    }
+
+    #[test]
+    fn put_blob_from_file_matches_put_blob_and_bounds_io_partition() {
+        let root = std::env::temp_dir().join(format!(
+            "mn-stream-blob-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let store = ManagedStore::open(&root.join("store")).unwrap();
+        let payload = vec![0x5Au8; PAGE_BYTES * 2 + 123];
+        let file_path = root.join("runtime.lib");
+        std::fs::write(&file_path, &payload).unwrap();
+        let expected = put_blob(&store, "runtime", &payload).unwrap();
+        let mut ledger = crate::resources::ManagedLedger::default();
+        let actual = put_blob_from_file(&store, "runtime", &file_path, &mut ledger).unwrap();
+        assert_eq!(actual.hash, expected.hash);
+        assert_eq!(actual.len, expected.len);
+        assert_eq!(actual.pages, expected.pages);
+        let io_peak = ledger.peaks()[crate::resources::Partition::Io as usize];
+        assert!(
+            io_peak <= PAGE_BYTES as u64,
+            "peak Io exceeded PAGE_BYTES: {io_peak}",
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

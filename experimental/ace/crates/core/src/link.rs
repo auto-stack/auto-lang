@@ -309,6 +309,43 @@ mod job {
     }
 }
 
+/// PLAN-1226 T-05 (D-1108-01): run `cmd` like `Command::output()`, but on
+/// Windows attach a per-invocation `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` Job
+/// before the child's first instruction and drop it when `wait_with_output()`
+/// returns so auxiliary compiler children (such as MSVC `vctip.exe`) are
+/// reaped instead of leaking past workload exit.
+pub fn run_contained_output(cmd: &mut Command) -> std::io::Result<std::process::Output> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .creation_flags(job::CREATE_SUSPENDED);
+        let mut child = cmd.spawn()?;
+        let _job = match job::JobGuard::for_child(&child) {
+            Some(j) => j,
+            None => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(std::io::Error::other(
+                    "containment unavailable: JobGuard::for_child failed",
+                ));
+            }
+        };
+        if let Err(e) = job::resume_suspended_process(&child) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(std::io::Error::other(e));
+        }
+        child.wait_with_output()
+    }
+    #[cfg(not(windows))]
+    {
+        cmd.output()
+    }
+}
+
 /// Run a subprocess with a hard deadline that covers the whole lifecycle:
 /// the wait for the exit status AND the drain of stdout/stderr (R2-QA-02: a
 /// child that exits while a descendant still holds the inherited pipes used
@@ -1959,5 +1996,33 @@ mod tests {
         let _ = std::fs::remove_file(&tmp_obj);
         assert!(strays(&dir).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn run_contained_output_reaps_surviving_grandchild() {
+        let mut cmd = Command::new("powershell");
+        cmd.args([
+            "-NoProfile",
+            "-Command",
+            "$p = Start-Process -FilePath 'powershell' -ArgumentList '-NoProfile','-Command','Start-Sleep -Seconds 30' -WindowStyle Hidden -PassThru; Write-Output $p.Id",
+        ]);
+        let out = run_contained_output(&mut cmd).expect("contained powershell");
+        assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+        let pid: u32 = String::from_utf8_lossy(&out.stdout)
+            .trim()
+            .parse()
+            .expect("grandchild pid");
+        // Give Windows a brief moment to finish tearing down the closed Job.
+        std::thread::sleep(Duration::from_millis(100));
+        let check = Command::new("tasklist")
+            .args(["/FI", &format!("PID eq {pid}"), "/NH"])
+            .output()
+            .expect("tasklist");
+        let text = String::from_utf8_lossy(&check.stdout);
+        assert!(
+            !text.contains(&pid.to_string()),
+            "grandchild PID {pid} survived run_contained_output: {text}"
+        );
     }
 }

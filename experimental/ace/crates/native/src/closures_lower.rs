@@ -253,13 +253,11 @@ fn admit_layouts_impl(
             | MirType::Variant(_)
                 if language => {}
             MirType::Place(p) if language => {
-                // PLAN-1170 (T-04): stays the collections lane's PLAN-923
-                // rule — Copy elements only. An owned element read through
-                // a place retains into the destination (runtime PLACE_GET);
-                // the scope-end discipline of a view-typed destination has
-                // no release story on this lane yet (measured: the live-node
-                // audit refuses `live=3` on `av.parity.1088.filter-text`).
-                if !matches!(m.types[p.elem as usize], MirType::I32 | MirType::Bool) {
+                // PLAN-1223: match `collections_lower.rs:201` — `av.aggregates/1`
+                // widens owned-element places alongside `BorrowEnd` drop.
+                let aggregates = m.capabilities.iter().any(|c| c == "av.aggregates/1");
+                if !matches!(m.types[p.elem as usize], MirType::I32 | MirType::Bool) && !aggregates
+                {
                     return Err(unsupported(
                         "place",
                         "place element must be Copy (i32/bool)",
@@ -440,6 +438,7 @@ fn admit_layouts_impl(
                         | MirInstr::ListSet { .. }
                         | MirInstr::ListRemove { .. }
                         | MirInstr::ListFieldGet { .. }
+                        | MirInstr::ListFieldView { .. }
                         | MirInstr::ListPlace { .. }
                         | MirInstr::PlaceGet { .. }
                         | MirInstr::PlaceSet { .. }
@@ -1389,7 +1388,8 @@ impl Lower<'_, '_> {
             FieldGet { base, .. } | FieldMove { root: base, .. } => vec![*base],
             FieldSet { root, value, .. } => vec![*root, *value],
             ListLen { src, .. } | VariantGuard { src, .. } => vec![*src],
-            ListPlace { base, index, .. } => vec![*base, *index],
+            ListPlace { base, index, .. }
+            | ListFieldView { base, index, .. } => vec![*base, *index],
             PlaceGet { src, .. } => vec![*src],
             PlaceSet { place, value } => vec![*place, *value],
             ListPush { root, value }
@@ -1424,6 +1424,7 @@ impl Lower<'_, '_> {
             | ListGet { dst, .. }
             | ListRemove { dst, .. }
             | ListFieldGet { dst, .. }
+            | ListFieldView { dst, .. }
             | ListPlace { dst, .. }
             | PlaceGet { dst, .. }
             | VariantPack { dst, .. }
@@ -1714,6 +1715,54 @@ impl Lower<'_, '_> {
                     return Err(unsupported("field", "LIST_FIELD_GET over a non-list slot"));
                 };
                 self.field_typed(*dst, self.scratch, l.elem, path)?;
+            }
+            ListFieldView {
+                dst,
+                base,
+                index,
+                path,
+            } => {
+                let list = self.bits(*base);
+                let idx = self.scalar(*index);
+                let peek = self.addr(self.scratch);
+                self.checked(
+                    "mn_coll_list_peek",
+                    &[(peek, types::I64), (list, types::I64), (idx, types::I32)],
+                )?;
+                let step = self.addr(self.scratch + 1);
+                let mut current = self.bits(self.scratch);
+                for &field in path {
+                    let f = self.i64(i64::from(field));
+                    self.checked(
+                        "mn_coll_field_get",
+                        &[(step, types::I64), (current, types::I64), (f, types::I64)],
+                    )?;
+                    current = self.bits(self.scratch + 1);
+                }
+                self.call("mn_coll_drop", &[(peek, types::I64)], None)?;
+                let ty = self.m.funcs[0].slots[*dst as usize].ty;
+                let owned = matches!(self.m.types[ty as usize], MirType::Str);
+                if path.is_empty() {
+                    if owned {
+                        let d = self.addr(*dst);
+                        self.checked(
+                            "mn_coll_str_to_owned",
+                            &[(d, types::I64), (current, types::I64)],
+                        )?;
+                    } else {
+                        let d = self.addr(*dst);
+                        self.call("mn_coll_drop", &[(d, types::I64)], None)?;
+                        self.fb.ins().store(MemFlags::new(), current, d, 0);
+                    }
+                } else if owned {
+                    let d = self.addr(*dst);
+                    self.checked("mn_coll_move", &[(d, types::I64), (step, types::I64)])?;
+                } else {
+                    let d = self.addr(*dst);
+                    self.call("mn_coll_drop", &[(d, types::I64)], None)?;
+                    self.fb.ins().store(MemFlags::new(), current, d, 0);
+                    self.call("mn_coll_drop", &[(step, types::I64)], None)?;
+                }
             }
             ListPlace { dst, base, index } => {
                 let bits = self.bits(*base);

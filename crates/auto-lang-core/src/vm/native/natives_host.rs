@@ -466,6 +466,29 @@ pub fn shim_code_editor_ape_outline(task: &mut AutoTask, vm: &AutoVM) -> Result<
     Ok(())
 }
 
+/// `code_editor_ape_state() -> String` — PLAN-1227 host APE state JSON.
+pub fn shim_code_editor_ape_state(task: &mut AutoTask, vm: &AutoVM) -> Result<(), VMError> {
+    let json = match vm.native_interface.code_editor_provider() {
+        Some(provider) => provider.ape_state(),
+        None => "{}".to_string(),
+    };
+    let idx = vm.add_string(json.into_bytes());
+    vm.rc_push_str_idx(task, idx as usize);
+    Ok(())
+}
+
+/// `code_editor_ape_action(action_json) -> String` — PLAN-1227 host APE action dispatch.
+pub fn shim_code_editor_ape_action(task: &mut AutoTask, vm: &AutoVM) -> Result<(), VMError> {
+    let action_json = pop_string_arg(task, vm);
+    let json = match vm.native_interface.code_editor_provider() {
+        Some(provider) => provider.ape_action(&action_json),
+        None => "{\"ok\":false,\"error\":\"unavailable\"}".to_string(),
+    };
+    let idx = vm.add_string(json.into_bytes());
+    vm.rc_push_str_idx(task, idx as usize);
+    Ok(())
+}
+
 /// `clipboard_text() -> String` (empty when the clipboard is unavailable).
 pub fn shim_clipboard_text(task: &mut AutoTask, vm: &AutoVM) -> Result<(), VMError> {
     match vm.native_interface.clipboard_text_provider() {

@@ -216,6 +216,7 @@ fn lower_coll_functions_channel(
         borrowed: false,
         variants,
         coll: true,
+        lang_channel,
         list_elems,
     })
 }
@@ -560,7 +561,7 @@ struct CollLower<'a, 'v> {
     /// PLAN-1115 (T-03): the nearest enclosing PROTECTED region's
     /// (kind-local, message-local) names — fallible expressions inside
     /// intercept LangError and break out to the catch arm.
-    protected: Option<(String, String)>,
+    protected: Option<(String, String, String)>,
     /// PLAN-1115 (T-03): the LANGUAGE channel flag — the cross-frame
     /// message slot (`a2x_lang_fail`/`a2x_lang_take_err`) exists only in
     /// the language runtime; the collections channel keeps its frozen
@@ -671,6 +672,19 @@ impl<'a, 'v> CollLower<'a, 'v> {
         let seq = self.copy_seq;
         self.copy_seq += 1;
         let name = format!("e{}_lc_{}", expr_id.0, seq);
+        if self.lang_channel {
+            let call = RExpr::PlainCall {
+                func: "a2x_coll_list_alias".into(),
+                args: vec![ref_arg],
+            };
+            out.push(RStmt::CollLet {
+                name: name.clone(),
+                ty_str: rust_ty_str(self.view, ty),
+                mutable: true,
+                init: call,
+            });
+            return Ok(RExpr::Local(name));
+        }
         let call = RExpr::CollCall {
             func: "a2x_coll_list_clone".into(),
             turbo: Some(rust_ty_str(self.view, elem)),
@@ -994,12 +1008,13 @@ impl<'a, 'v> CollLower<'a, 'v> {
 
     fn wrap(&self, id: hir::ExprId, inner: RExpr) -> RExpr {
         let frees = self.err_frees_of(id.0);
-        if let Some((kind, msg)) = &self.protected.clone().filter(|_| self.lang_channel) {
+        if let Some((kind, msg, label)) = &self.protected.clone().filter(|_| self.lang_channel) {
             return RExpr::WrapIntercept(Box::new(crate::lower::WrapInterceptData {
                 inner,
                 frees,
                 kind: kind.clone(),
                 msg: msg.clone(),
+                label: label.clone(),
             }));
         }
         RExpr::Wrap {
@@ -1571,11 +1586,18 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     // PLAN-1115 (T-03): a loop carrying an unwind spec is a
                     // PROTECTED region — fallible expressions inside
                     // intercept the language error into (kind, message).
-                    let saved = self.protected.take();
-                    if let (true, Some(u)) = (self.lang_channel, unwind) {
-                        self.protected =
-                            Some((self.local_name_of(u.kind), self.local_name_of(u.message)));
-                    }
+                    let saved = self.protected.clone();
+                    let prot_label = if let (true, Some(u)) = (self.lang_channel, unwind) {
+                        let lbl = format!("'__prot_{}", id.0);
+                        self.protected = Some((
+                            self.local_name_of(u.kind),
+                            self.local_name_of(u.message),
+                            lbl.clone(),
+                        ));
+                        Some(lbl)
+                    } else {
+                        None
+                    };
                     // PLAN-1053: a kill inside the loop body executes only
                     // if the body runs, so it must not escape past the
                     // header — restore the pre-loop set (kills before the
@@ -1601,7 +1623,14 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     if !ace_a2x_core::semantic_view::block_always_terminates(self.f.body, *lb) {
                         body_stmts.push(self.back_edge_poll(*lb));
                     }
-                    out.push(RStmt::Loop { body: body_stmts });
+                    if let Some(lbl) = prot_label {
+                        out.push(RStmt::LabeledLoop {
+                            label: lbl,
+                            body: body_stmts,
+                        });
+                    } else {
+                        out.push(RStmt::Loop { body: body_stmts });
+                    }
                 }
                 hir::Stmt::Break { .. } => {
                     if let Some(frees) = self.facts.exit_frees.get(&(block.0, Some(si))) {
@@ -1659,7 +1688,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     // reads the (kind, message) locals directly (break's
                     // never type needs no value); outside, the frame's
                     // error slot carries it across the call boundary.
-                    if let Some((kind, msg)) = self.protected.clone() {
+                    if let Some((kind, msg, label)) = self.protected.clone() {
                         out.push(RStmt::Assign {
                             name: kind.clone(),
                             value: RExpr::I32Lit(4),
@@ -1668,7 +1697,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                             name: msg.clone(),
                             value: v,
                         });
-                        out.push(RStmt::Break);
+                        out.push(RStmt::LabeledBreak { label });
                         continue;
                     }
                     let frees = self
@@ -2033,7 +2062,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     RExpr::Ref { inner: Box::new(v) }
                 };
                 RExpr::StrFn {
-                    func: format!("a2x_rt_clone_{}", rust_record_name(&rec.name)),
+                    func: format!("a2x_coll_clone_{}", rust_record_name(&rec.name)),
                     args: vec![arg],
                 }
             }
@@ -2045,6 +2074,26 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 }
             }
             Ty::List(list_id) => {
+                if self.lang_channel {
+                    let arg = if self.alias_list_local_id(local) {
+                        v
+                    } else {
+                        RExpr::Ref { inner: Box::new(v) }
+                    };
+                    let seq = self.copy_seq;
+                    self.copy_seq += 1;
+                    let name = format!("e{}_cp_{}", id.0, seq);
+                    out.push(RStmt::CollLet {
+                        name: name.clone(),
+                        ty_str: rust_ty_str(self.view, ty),
+                        mutable: true,
+                        init: RExpr::PlainCall {
+                            func: "a2x_coll_list_alias".into(),
+                            args: vec![arg],
+                        },
+                    });
+                    return Some(RExpr::Local(name));
+                }
                 let elem = self.view.list_elem(list_id).ok()?;
                 let arg = if self.alias_list_local_id(local) {
                     v
@@ -2922,7 +2971,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                                     other => other,
                                 };
                                 RExpr::StrFn {
-                                    func: format!("a2x_rt_clone_{rec_name}"),
+                                    func: format!("a2x_coll_clone_{rec_name}"),
                                     args: vec![borrowed],
                                 }
                             }
@@ -3037,6 +3086,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 // PLAN-1168 T-04: the actor message domain is int32; a
                 // 64-bit-typed message value narrows at the boundary.
                 Ty::I64 | Ty::U64 | Ty::U32 | Ty::I8 | Ty::U8 => "a2x_v_i64",
+                Ty::Variant(_) | Ty::Record(_) => "a2x_v_any",
                 _ => "a2x_v_i",
             };
             RExpr::PlainCall {
@@ -3045,6 +3095,12 @@ impl<'a, 'v> CollLower<'a, 'v> {
             }
         };
         let unwrap = |e: RExpr, t: &Ty| -> RExpr {
+            if matches!(t, Ty::Variant(_) | Ty::Record(_)) {
+                return RExpr::PlainCall {
+                    func: format!("a2x_un_any::<{}>", rust_ty_str(self.view, *t)),
+                    args: vec![e],
+                };
+            }
             let f = match t {
                 Ty::Bool => "a2x_un_b",
                 Ty::Str | Ty::StrOwned => "a2x_un_s",
@@ -3089,9 +3145,35 @@ impl<'a, 'v> CollLower<'a, 'v> {
             // or a lazy async body) — the runtime discriminates by sign.
             // Checked BEFORE the plain `await_` prefix (a Deferred's
             // symbol is `await_deferred_<sig>`).
-            unwrap(plain("a2x_sched_await_any", vec![args[0].clone()]), &ty)
+            if self.lang_channel {
+                let sv = self.coll_temp(
+                    id,
+                    "crate::a2x_runtime::SchedValue".into(),
+                    RExpr::Call {
+                        func: "a2x_sched_await_any_lang".into(),
+                        args: vec![args[0].clone()],
+                    },
+                    out,
+                )?;
+                unwrap(sv, &ty)
+            } else {
+                unwrap(plain("a2x_sched_await_any", vec![args[0].clone()]), &ty)
+            }
         } else if rest.starts_with("await_") {
-            unwrap(plain("a2x_sched_await", vec![args[0].clone()]), &ty)
+            if self.lang_channel {
+                let sv = self.coll_temp(
+                    id,
+                    "crate::a2x_runtime::SchedValue".into(),
+                    RExpr::Call {
+                        func: "a2x_sched_await_lang".into(),
+                        args: vec![args[0].clone()],
+                    },
+                    out,
+                )?;
+                unwrap(sv, &ty)
+            } else {
+                unwrap(plain("a2x_sched_await", vec![args[0].clone()]), &ty)
+            }
         } else if rest.starts_with("recv_") {
             unwrap(plain("a2x_sched_recv", Vec::new()), &ty)
         } else if rest.starts_with("port_") {
@@ -3283,7 +3365,20 @@ impl<'a, 'v> CollLower<'a, 'v> {
         } else if rest.starts_with("await_deferred_") {
             // `await` on a Deferred value (an ask reply future's live port
             // or a lazy async body) — the runtime discriminates by sign.
-            unwrap(plain("a2x_sched_await_any", vec![args[0].clone()]), &ty)
+            if self.lang_channel {
+                let sv = self.coll_temp(
+                    id,
+                    "crate::a2x_runtime::SchedValue".into(),
+                    RExpr::Call {
+                        func: "a2x_sched_await_any_lang".into(),
+                        args: vec![args[0].clone()],
+                    },
+                    out,
+                )?;
+                unwrap(sv, &ty)
+            } else {
+                unwrap(plain("a2x_sched_await_any", vec![args[0].clone()]), &ty)
+            }
         } else if rest == "detach" {
             // `go` on a future: the body already runs eagerly; detach only
             // discards the reply port.
@@ -3904,7 +3999,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                         .into_iter()
                         .filter(|(n, _)| !consumed_names.contains(n))
                         .collect();
-                    let init = if let Some((kind, msg)) =
+                    let init = if let Some((kind, msg, label)) =
                         self.protected.clone().filter(|_| self.lang_channel)
                     {
                         RExpr::WrapIntercept(Box::new(crate::lower::WrapInterceptData {
@@ -3912,6 +4007,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                             frees,
                             kind,
                             msg,
+                            label,
                         }))
                     } else {
                         RExpr::Wrap {
@@ -4605,7 +4701,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     id,
                     rname.clone(),
                     RExpr::StrFn {
-                        func: format!("a2x_rt_clone_{rname}"),
+                        func: format!("a2x_coll_clone_{rname}"),
                         args: vec![RExpr::Ref { inner: Box::new(b) }],
                     },
                     out,
@@ -4821,14 +4917,21 @@ impl<'a, 'v> CollLower<'a, 'v> {
                         {
                             if !matches!(&val, RExpr::Local(n) if n.contains("_cp_") || n.contains("_lc_"))
                             {
-                                let elem = self.view.list_elem(list_idx)?;
-                                let elem_text = rust_ty_str(self.view, elem);
-                                let call = RExpr::CollCall {
-                                    func: "a2x_coll_list_clone".into(),
-                                    turbo: Some(elem_text),
-                                    args: vec![val],
-                                };
-                                val = self.wrap(p, call);
+                                if self.lang_channel {
+                                    val = RExpr::PlainCall {
+                                        func: "a2x_coll_list_alias".into(),
+                                        args: vec![val],
+                                    };
+                                } else {
+                                    let elem = self.view.list_elem(list_idx)?;
+                                    let elem_text = rust_ty_str(self.view, elem);
+                                    let call = RExpr::CollCall {
+                                        func: "a2x_coll_list_clone".into(),
+                                        turbo: Some(elem_text),
+                                        args: vec![val],
+                                    };
+                                    val = self.wrap(p, call);
+                                }
                             }
                         }
                         if !matches!(&val, RExpr::Local(_))
@@ -5352,7 +5455,7 @@ fn sched_future_adapter_text(name: &str, thunk: &str, env_tys: &[Ty], result: &T
         }
     }
     b.push_str(");\n");
-    b.push_str("    let __ok = match __result {\n        Ok(v) => v,\n        Err(trap) => a2x_sched_fail(&format!(\"sched: async body trapped: {}\", trap.name())),\n    };\n    ");
+    b.push_str("    let __ok = match __result {\n        Ok(v) => v,\n        Err(crate::a2x_runtime::AutoTrap::LangError) => {\n            let msg = crate::a2x_runtime::a2x_lang_take_err().as_str().to_string();\n            return crate::a2x_runtime::SchedValue::LangErr(msg);\n        }\n        Err(trap) => a2x_sched_fail(&format!(\"sched: async body trapped: {}\", trap.name())),\n    };\n    ");
     b.push_str(wrap_helper(result));
     b.push_str("(__ok)\n}");
     b.push('\n');

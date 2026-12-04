@@ -474,3 +474,35 @@ mod regex_1205;
 mod plan1206_os064_av_exec;
 #[path = "cases/plan1215_av_quickwins.rs"]
 mod plan1215_av_quickwins;
+#[path = "cases/plan1221_dyn_place_assign.rs"]
+mod plan1221_dyn_place_assign;
+#[path = "cases/https_scraper_1218.rs"]
+mod https_scraper_1218;
+#[path = "cases/plan1216_wave3_av.rs"]
+mod plan1216_wave3_av;
+#[path = "cases/plan1216_wave4_av.rs"]
+mod plan1216_wave4_av;
+#[path = "cases/plan1216_wave4b_av.rs"]
+mod plan1216_wave4b_av;
+#[path = "cases/plan1216_wave4c_av.rs"]
+mod plan1216_wave4c_av;
+#[path = "cases/plan1216_wave4d_av.rs"]
+mod plan1216_wave4d_av;
+#[path = "cases/plan1216_wave4e_av.rs"]
+mod plan1216_wave4e_av;
+#[path = "cases/plan1216_wave4f_av.rs"]
+mod plan1216_wave4f_av;
+#[path = "cases/plan1216_wave4g_av.rs"]
+mod plan1216_wave4g_av;
+#[path = "cases/plan1216_wave4h_av.rs"]
+mod plan1216_wave4h_av;
+#[path = "cases/ffi_frame_1219.rs"]
+mod ffi_frame_1219;
+#[path = "cases/storage_io_1220.rs"]
+mod storage_io_1220;
+#[path = "cases/collections_algo_1228.rs"]
+mod collections_algo_1228;
+#[path = "cases/crypto_1229.rs"]
+mod crypto_1229;
+#[path = "cases/sync_cancel_1230.rs"]
+mod sync_cancel_1230;
