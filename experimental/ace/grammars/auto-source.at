@@ -3248,6 +3248,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         }
         member {
             alt { field-member() {} }
+            alt(profiles: [age-package]) { age-keyword-field-member() {} }
             alt(profiles: [auto, auto-packages, aac]) { attributed-method() {} }
             alt(profiles: [record, record-instances, text-record, age-h0, age-component, text-record-instances, collections, packages-modules, packages-ct, aggregates, auto, packages-aggregates, scheduler, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, config-document, auto-packages]) { static-method() {} }
             alt(profiles: [record, record-instances, text-record, age-h0, age-component, text-record-instances, collections, packages-modules, packages-ct, aggregates, auto, packages-aggregates, scheduler, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, config-document, auto-packages]) { view-method() {} }
@@ -3263,6 +3264,11 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             // PLAN-1083（auto 面）：字段后逗号吸收（命名载荷 `Rect { w int, h int }`
             // 的同行拼写；冻结面行为不变）。
             opt(profiles: [auto, auto-packages]) { comma() {} }
+        }
+        age-keyword-field-member(profiles: [age-package]) {
+            r-link(field: "name")
+            opt { colon() {} }
+            ann-ty(field: "ty")
         }
         attributed-method(profiles: [auto, auto-packages, aac]) {
             declaration-attribute(field: "attribute") {}

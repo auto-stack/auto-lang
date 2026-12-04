@@ -4513,14 +4513,25 @@ fn walk_widget_sites(
                 )));
             }
         }
-        let scope: BTreeSet<_> = directories.keys().copied().chain([own_package]).collect();
-        let widgets: Vec<_> = scope
+        let mut package_tiers: Vec<&str> = vec![own_package];
+        for declaration in node.package_imports.iter().rev() {
+            let name = declaration.package.name.as_str();
+            if !package_tiers.contains(&name) {
+                package_tiers.push(name);
+            }
+        }
+        let visible_widgets = |pkg_name: &str| {
+            supplied
+                .get(pkg_name)
+                .into_iter()
+                .flatten()
+                .filter(|target| {
+                    target.node.legacy_widget || target.node.public || target.module == component.module
+                })
+        };
+        let widgets: Vec<_> = package_tiers
             .iter()
-            .filter_map(|name| supplied.get(name))
-            .flatten()
-            .filter(|target| {
-                target.node.legacy_widget || target.node.public || target.module == component.module
-            })
+            .flat_map(|name| visible_widgets(name))
             .collect();
         let mut use_index = 0;
         let mut work: Vec<_> = node
@@ -4563,23 +4574,38 @@ fn walk_widget_sites(
                     let specialized = sites
                         .get(&(component.module.clone(), element.span.start))
                         .map(|&index| &components[index]);
-                    let mut matching = widgets.iter().copied().filter(|target| {
-                        specialized.map_or_else(
-                            || {
-                                imported_widget.map_or_else(
-                                    || widget_tag_matches(&element.tag, &target.node.name.name),
-                                    |selected| {
-                                        selected.module == target.module
-                                            && selected.node.name.name == target.node.name.name
-                                    },
-                                )
-                            },
-                            |selected| {
+                    let matches_vec: Vec<_> = if let Some(selected) = specialized {
+                        widgets
+                            .iter()
+                            .copied()
+                            .filter(|target| {
                                 selected.module == target.module
                                     && selected.node.name.name == target.node.name.name
-                            },
-                        )
-                    });
+                            })
+                            .collect()
+                    } else if let Some(selected) = imported_widget {
+                        widgets
+                            .iter()
+                            .copied()
+                            .filter(|target| {
+                                selected.module == target.module
+                                    && selected.node.name.name == target.node.name.name
+                            })
+                            .collect()
+                    } else {
+                        let mut tier_matches = Vec::new();
+                        for pkg_name in &package_tiers {
+                            let found: Vec<_> = visible_widgets(pkg_name)
+                                .filter(|target| widget_tag_matches(&element.tag, &target.node.name.name))
+                                .collect();
+                            if !found.is_empty() {
+                                tier_matches = found;
+                                break;
+                            }
+                        }
+                        tier_matches
+                    };
+                    let mut matching = matches_vec.into_iter();
                     let Some(target) = matching.next() else {
                         if let Some(import) = node.package_imports.iter().find(|import| {
                             !available_packages.contains(import.package.name.as_str())
