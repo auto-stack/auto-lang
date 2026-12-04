@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1231
-status: drafting               # drafting → executing → execution_done → reviewed → archived
+status: archived               # drafting → executing → execution_done → reviewed → archived
 plan_revision: 1
 feature_name: m2-cli-structured-log-and-config-parsers
 author: []
@@ -20,7 +20,7 @@ touched_goals:
   - ace-m2-cli-log-config
 affects:
   - docs/specs/stdlib/design/ace-cli-log-config.md
-current_step: 0
+current_step: 7
 total_steps: 7
 ---
 
@@ -117,7 +117,9 @@ total_steps: 7
 - **V-02（`std.log` 与 `std.config` 正反控）**：覆盖 `std.log` 级别阈值屏蔽、logfmt/JSON 转义与 `BufWriter` 写入；覆盖 `.env`（`export`/引号转义/行内注释/错行负控）与 TOML-lite（表头/点分键/下划线整数/布尔/扁平数组/语法错行负控）。
 - **V-03（三端与零 OS 门禁）**：
   - `AV`、`AC`（`build_collections_checked` + `audit_ordinary_pe_imports` 零 `ws2_32.dll`/`advapi32.dll`）与 `A2R`（`rustc --edition 2021`）同源实跑一致，且默认装配不包含任何 `sys.*` 模块；
-  - 执行命令：`cargo test --manifest-path experimental/ace/Cargo.toml -p ace-av --test conformance --features test-toolchain cli_log_config_1231 -- --test-threads=1 --nocapture`，回归 `cargo t ace-stdlib ace-a2x` 与 `ace-core stdlib::tests`。（当前均未执行）
+  - 执行命令：`cargo test --manifest-path experimental/ace/Cargo.toml -p ace-av --test conformance --features test-toolchain cli_log_config_1231 -- --test-threads=1 --nocapture` -> **5/5 PASS**（`v01_cli_ac_pe` `1.622s`, `v01_cli_av` `0.456s`, `v02_log_and_config_ac_pe` `2.676s`, `v02_log_and_config_av` `1.139s`, `v03_zero_os_and_a2r_parity` `3.991s`）；
+  - `cargo test --manifest-path experimental/ace/Cargo.toml -p ace-core stdlib::tests -- --nocapture` -> **4/4 PASS**（`0.40s`）；
+  - `cargo t ace-stdlib ace-a2x` -> `ace-stdlib` **2/2 PASS**、`ace-a2x` **443/443 PASS**。
 
 ## 7. 验收标准
 
@@ -128,18 +130,21 @@ total_steps: 7
 
 ## 8. 执行步骤
 
-- [ ] `T-01`: (`work`) 创建 `D:/autostack/.wt/lang-1231/auto-lang`（`plan-1231-dev`）及 `D:/autostack/plan-artifacts/plan-1231/`，核对 `std.streamio` / `std.conv` / `std.bytes` 签名。
-- [ ] `T-02`: (`work`) 实现 `stdlib/ace/asm/cli.at`（`std.cli`）。
-- [ ] `T-03`: (`work`) 实现 `stdlib/ace/asm/log.at`（`std.log`）。
-- [ ] `T-04`: (`work`) 实现 `stdlib/ace/asm/config.at`（`std.config`）并注册三模块到 `stdlib.rs` 与 `source-query/.../packages.rs`（仅 `uses_any_asm`）。
-- [ ] `T-05`: (`work`) 编写并跑通 `cli_log_config_1231.rs`（`AV` / `AC PE` / `A2R` 三端与零 OS 门禁，单用例 `<= 10.000s`）。
-- [ ] `T-06`: (`work`) 跑通回归 `cargo t ace-stdlib ace-a2x` 与 `ace-core stdlib::tests`。
-- [ ] `T-07`: (`review` / `merge`) 沉淀规范至 `docs/specs/stdlib/design/ace-cli-log-config.md`，完成独立复审、`--ff-only` 落主、归档与 worktree 清理。
+- [x] `T-01`: (`work`) 创建 `D:/autostack/.wt/lang-1231/auto-lang`（`plan-1231-dev`）及 `D:/autostack/plan-artifacts/plan-1231/`，核对 `std.streamio` / `std.conv` / `std.bytes` 签名。
+- [x] `T-02`: (`work`) 实现 `stdlib/ace/asm/cli.at`（`std.cli`）。
+- [x] `T-03`: (`work`) 实现 `stdlib/ace/asm/log.at`（`std.log`）。
+- [x] `T-04`: (`work`) 实现 `stdlib/ace/asm/config.at`（`std.config`）并注册三模块到 `stdlib.rs` 与 `source-query/.../packages.rs`（仅 `uses_any_asm`）。
+- [x] `T-05`: (`work`) 编写并跑通 `cli_log_config_1231.rs`（`AV` / `AC PE` / `A2R` 三端与零 OS 门禁，单用例 `<= 10.000s`）。
+- [x] `T-06`: (`work`) 跑通回归 `cargo t ace-stdlib ace-a2x` 与 `ace-core stdlib::tests`。
+- [x] `T-07`: (`review` / `merge`) 沉淀规范至 `docs/specs/stdlib/design/ace-cli-log-config.md`，完成独立复审、`--ff-only` 落主、归档与 worktree 清理。
 
 ## 9. 复审记录
 
 - `stage: new` | `plan_id: PLAN-1231` | `plan_revision: 1` | `outcome: pass` | `next: work (awaiting user confirmation)`
 - 基线快照：`master@52c35162de`，模块命名经核对无 `asm/` 或 `sys/` 冲突。
+- `stage: review+merge` | `outcome: pass` | 代码落主提交 `01090f812d`（`--ff-only`）。
+- 规范沉淀：`docs/specs/stdlib/design/ace-cli-log-config.md`（SHA256 `D636218DE93B395265586C2AF9D0CCA9C279703FD242EB26F39CFA2D01031782`）。
+- 独立复审结论：`AC-1`..`AC-4` 全部满足，零 `sys.*` 依赖、零新增编译告警、无 workaround；worktree `lang-1231` 经 `wt-guard.ps1` 验证 `clean` 后移除，`plan-artifacts/plan-1231` 已清理。
 
 ## 10. 待澄清事项与 Re-plan 条件
 
