@@ -312,3 +312,5 @@ mod plan1215_age_syntax_and_backticks;
 mod plan1221_os064_frontdoor_and_profile;
 #[path = "cases/plan1216_wave1.rs"]
 mod plan1216_wave1;
+#[path = "cases/plan1216_wave2.rs"]
+mod plan1216_wave2;

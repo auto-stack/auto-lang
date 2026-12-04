@@ -928,6 +928,65 @@ pub(super) fn graft_package_text_predicates(
     Ok(super::age_package::AgeModuleSource { key, source_len, flat_start })
 }
 
+/// Link `__std_text_compare` / `__std_text_compare_at` when an Auto-profile
+/// package uses relational operators (`<`/`<=`/`>`/`>=`) without already linking
+/// the full text-predicates bundle (PLAN-1216 W2 / 025-sys-monitor).
+pub(super) fn graft_package_text_compare(
+    bound: &mut super::packages::BoundPackages,
+) -> Result<Option<super::age_package::AgeModuleSource>, Diagnostic> {
+    let compare_name = format!("{STDLIB_TEXT_MANGLE}compare");
+    if bound.program.items.iter().any(|item| {
+        matches!(item, super::ast::Item::Fn(function) if function.name.name == compare_name)
+    }) {
+        return Ok(None);
+    }
+    let has_relop = bound.segments.iter().any(|segment| {
+        if segment.package == "__ace" {
+            return false;
+        }
+        let bytes = segment.source.as_bytes();
+        bytes.iter().enumerate().any(|(i, &b)| {
+            (b == b'<' && bytes.get(i + 1) != Some(&b'-'))
+                || (b == b'>' && i > 0 && bytes[i - 1] != b'-')
+        })
+    });
+    if !has_relop {
+        return Ok(None);
+    }
+    let source =
+        mangle_stdlib_functions(STDLIB_ASM_TEXT_AT, &["compare", "compare_at"], STDLIB_TEXT_MANGLE);
+    let mut helpers = super::parse_program_with(&source, SourceProfile::Auto)?;
+    let flat_start = bound.source_len() + 1;
+    for item in &mut helpers.items {
+        if let super::ast::Item::Fn(function) = item {
+            if function.name.name.starts_with(STDLIB_TEXT_MANGLE) {
+                super::cst::shift_fn_item(function, flat_start);
+            }
+        }
+    }
+    bound.program.items.extend(helpers.items.into_iter().filter(|item| {
+        matches!(
+            item,
+            super::ast::Item::Fn(function) if function.name.name.starts_with(STDLIB_TEXT_MANGLE)
+        )
+    }));
+    let source_len = source.len();
+    let package = "__ace".to_string();
+    let module = "text_compare".to_string();
+    let key = super::packages::unit_key(&package, &module);
+    bound.input_hash = crate::runtime_contract::sha256_hex(
+        format!("package/stdlib-text-compare/1\n{}\n{source}", bound.input_hash).as_bytes(),
+    );
+    bound
+        .segments
+        .push(super::packages::PackageSegment { package, module, source, start: flat_start });
+    Ok(Some(super::age_package::AgeModuleSource {
+        key,
+        source_len,
+        flat_start,
+    }))
+}
+
 // PLAN-1190（020/026/030 真语料）：纯 Auto 文本数值解析 helper，经包面
 // 接枝共享给 AV / AC / A2R 三端（零新内建、按需接枝）。
 const AV_TEXT_NUM_PARSE_HELPERS: &str = r#"

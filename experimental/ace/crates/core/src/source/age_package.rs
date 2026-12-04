@@ -1894,6 +1894,7 @@ pub fn compile_age_package_event_program_with_node(
         super::adapter::graft_package_text_predicates(&mut product.bound, uses_text_split)
             .map_err(|d| vec![d])?;
     }
+    let _ = super::adapter::graft_package_text_compare(&mut product.bound).map_err(|d| vec![d])?;
     super::adapter::graft_package_integer_parse(&mut product.bound).map_err(|d| vec![d])?;
     // P-03: the post-bind transforms (widget properties, record-literal
     // expansion) author items after the derived rewrite; re-apply the declared
@@ -2183,6 +2184,11 @@ fn compile_age_package_mode(
         let source =
             super::adapter::graft_package_text_predicates(&mut product.bound, uses_text_split)
                 .map_err(|d| vec![d])?;
+        product.sources.push(source);
+    }
+    if let Some(source) =
+        super::adapter::graft_package_text_compare(&mut product.bound).map_err(|d| vec![d])?
+    {
         product.sources.push(source);
     }
     // PLAN-118：包面 `.to(int)` 解析接枝（与文本谓词接枝同位，独立 helper）。
