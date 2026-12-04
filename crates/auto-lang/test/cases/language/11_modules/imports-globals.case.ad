@@ -569,6 +569,21 @@ fn take(move p Packet) int { if p.text == "answer" { return 42 }; return 0 }
 fn main() int { return take(packet.move) }
 ```
 
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "ac.source.modules.packages/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+
+#### stdout
+
+```text
+value:42
+```
+
+
 ### Probe av
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
@@ -598,6 +613,20 @@ var packet = Packet("answer".clone())
 fn take(move p Packet) int { if p.text == "answer" { return 42 }; return 0 }
 fn main() int { let value = take(packet.move); return packet.text.len() + value }
 ```
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "ac.source.modules.packages/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+trap:GlobalMoved
+```
+
 
 ### Probe av
 recipe: "ac-av/language-source-run-v1"
@@ -640,6 +669,20 @@ fn consume(move p Packet) int { return p.text.len() }
 pub fn run() int { let used = consume(packet.move); return used + packet.text.len() }
 ```
 
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+trap:GlobalMoved
+```
+
+
 ### Probe av
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
@@ -674,6 +717,21 @@ fn take(move p Packet) int { if p.text == "answer" { return 42 }; return 0 }
 fn main() int { let value = take(packet.move); packet = Packet("again".clone()); return packet.text.len() + value }
 ```
 
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "ac.source.modules.packages/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+
+#### stdout
+
+```text
+value:47
+```
+
+
 ### Probe av
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
@@ -701,6 +759,21 @@ path: "main.at"
 var title Str = "old".clone()
 fn main() int { title = "hello".clone(); return title.len() }
 ```
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "ac.source.modules.packages/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+
+#### stdout
+
+```text
+value:5
+```
+
 
 ### Probe av
 recipe: "ac-av/language-source-run-v1"
@@ -730,6 +803,21 @@ var items = [20, 22]
 fn main() int { return items[0] + items[1] }
 ```
 
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "ac.source.modules.packages/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+
+#### stdout
+
+```text
+value:42
+```
+
+
 ### Probe av
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
@@ -757,6 +845,21 @@ path: "main.at"
 var state ?int = Some(42)
 fn main() int { return is state { Some(n) -> n; None -> 0 } }
 ```
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "ac.source.modules.packages/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+
+#### stdout
+
+```text
+value:42
+```
+
 
 ### Probe av
 recipe: "ac-av/language-source-run-v1"
@@ -791,6 +894,21 @@ var hit = 0
 fn main() int { hit = hit + 1; return f(39) + hit }
 ```
 
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "ac.source.modules.packages/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+
+#### stdout
+
+```text
+value:42
+```
+
+
 ### Probe av
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
@@ -823,6 +941,21 @@ fn main() int {
     return 0
 }
 ```
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "ac.source.modules.packages/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+
+#### stdout
+
+```text
+value:42
+```
+
 
 ### Probe av
 recipe: "ac-av/language-source-run-v1"

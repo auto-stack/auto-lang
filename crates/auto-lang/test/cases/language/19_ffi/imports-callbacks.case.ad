@@ -164,6 +164,26 @@ use.c parity1093_c
 fn main() int { return c_strlen("hello") }
 ```
 
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
+foreign: { kind: "c", provider: "parity1093_c" }
+exit: 0
+
+#### stdout
+
+```text
+value:5
+```
+
+#### stderr
+
+```text
+```
+
+
 ### Probe av
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
@@ -262,6 +282,16 @@ path: "main.at"
 use.c <string.h>
 fn main() int { return c_strlen("hello") }
 ```
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
+foreign: { kind: "c", provider: "parity1093_c" }
+stage: "resolve"
+code: "source.use-rs.provider"
+
 
 ### Probe av
 recipe: "ac-av/language-source-run-v1"

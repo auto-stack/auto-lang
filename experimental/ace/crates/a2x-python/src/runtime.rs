@@ -1942,12 +1942,24 @@ def a2x_deep_clone(v):
     return v
 
 
-def a2x_ret_keep(v) -> frozenset:
+A2X_GLOBAL_MOVED = object()
+
+
+def a2x_global_read(cell):
+    """PLAN-1169: read a module-scope global's cell; a `move`d-out global
+    (a take) leaves this marker and every later read traps."""
+    if cell is A2X_GLOBAL_MOVED:
+        raise A2xTrap("GlobalMoved", "read of a moved module global")
+    return cell
+
+
+def a2x_ret_keep(*values) -> frozenset:
     """PLAN-1169 language lane: the identities of every owned node reachable
-    from a returned value. A frame's exit sweep exempts them all — a local
-    can still own a string that the returned aggregate carries."""
+    from the given value(s). A frame's exit sweep exempts them all — a local
+    can still own a string that the returned aggregate (or a module global
+    it just wrote) carries."""
     seen = set()
-    stack = [v]
+    stack = list(values)
     while stack:
         cur = stack.pop()
         if cur is None or isinstance(cur, (int, float, bool, str, bytes, bytearray)):
@@ -1956,12 +1968,16 @@ def a2x_ret_keep(v) -> frozenset:
         if ident in seen:
             continue
         seen.add(ident)
+        if isinstance(cur, A2xOwnedStr):
+            continue
         if isinstance(cur, A2xList):
             stack.extend(cur.elems)
         elif isinstance(cur, dict):
             stack.extend(cur.values())
         elif isinstance(cur, A2xVariant):
             stack.append(cur.payload)
+        elif isinstance(cur, (list, tuple)):
+            stack.extend(cur)
     return frozenset(seen)
 
 

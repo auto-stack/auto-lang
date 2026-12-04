@@ -37,6 +37,25 @@ exit: 42
 ```text
 ```
 
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 0
+
+#### stdout
+compare: "lf"
+
+```text
+value:42
+```
+
+#### stderr
+
+```text
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "AC-SCOPE-PYTHON"
@@ -343,6 +362,25 @@ exit: 42
 ```text
 ```
 
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 0
+
+#### stdout
+compare: "lf"
+
+```text
+value:42
+```
+
+#### stderr
+
+```text
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "AC-SCOPE-PYTHON"
@@ -386,6 +424,25 @@ exit: 42
 #### stdout
 
 ```text
+```
+
+#### stderr
+
+```text
+```
+
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 0
+
+#### stdout
+compare: "lf"
+
+```text
+value:42
 ```
 
 #### stderr
@@ -440,6 +497,27 @@ exit: 0
 ```text
 6
 3
+```
+
+#### stderr
+
+```text
+```
+
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 0
+
+#### stdout
+compare: "lf"
+
+```text
+6
+3
+value:0
 ```
 
 #### stderr
@@ -574,6 +652,27 @@ end
 ```text
 ```
 
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 0
+
+#### stdout
+compare: "lf"
+
+```text
+caught: PyException ValueError: invalid literal for int() with base 10: 'abc'
+end
+value:0
+```
+
+#### stderr
+
+```text
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "AC-SCOPE-PYTHON"
@@ -634,6 +733,27 @@ end
 ```text
 ```
 
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 0
+
+#### stdout
+compare: "lf"
+
+```text
+caught: PyException ValueError: invalid literal for int() with base 10: 'xyz'
+end
+value:0
+```
+
+#### stderr
+
+```text
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "AC-SCOPE-PYTHON"
@@ -678,6 +798,26 @@ exit: 0
 
 ```text
 caught: PyException TypeError: 'int' object is not callable
+```
+
+#### stderr
+
+```text
+```
+
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 0
+
+#### stdout
+compare: "lf"
+
+```text
+caught: PyException TypeError: 'int' object is not callable
+value:0
 ```
 
 #### stderr
@@ -741,6 +881,25 @@ exit: 42
 ```text
 ```
 
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 0
+
+#### stdout
+compare: "lf"
+
+```text
+value:42
+```
+
+#### stderr
+
+```text
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "AC-SCOPE-PYTHON"
@@ -787,6 +946,25 @@ exit: 42
 #### stdout
 
 ```text
+```
+
+#### stderr
+
+```text
+```
+
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 0
+
+#### stdout
+compare: "lf"
+
+```text
+value:42
 ```
 
 #### stderr

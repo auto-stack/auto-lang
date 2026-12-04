@@ -208,12 +208,20 @@ pub fn run_language_check(
     run_dir: &Path,
 ) -> Result<Verdict, String> {
     let started = Instant::now();
-    // The `.at` program dialect rides this lane; a script-dialect `.as`
-    // source has its own Python lane (`hir-stdlib-run-v1`, profile
-    // `python-script`) — routing it here would be a harness-side guess.
-    if case.spec.source.syntax != Syntax::Auto {
+    // PLAN-1169 T-03: BOTH ordinary source dialects ride this lane, exactly
+    // as on the A2R language lane — the `.at` program form and the `.as`
+    // script form (program-mode sources written with the script dialect).
+    // The source FILE NAME carries the dialect through the worker's front
+    // door; the entry contract (`fn main`) is the worker's own admission, so
+    // a script-top source still gets its named rejection, never a
+    // harness-side guess. Top-level script programs keep their own Python
+    // lane (`hir-stdlib-run-v1`, profile `python-script`).
+    if !matches!(
+        case.spec.source.syntax,
+        Syntax::Auto | Syntax::AutoScript
+    ) {
         return Ok(fail(format!(
-            "{} does not accept syntax {:?} (use ac-a2py/hir-stdlib-run-v1 with the python-script profile for script sources)",
+            "{} does not accept syntax {:?} (use ac-a2py/hir-stdlib-run-v1 with the python-script profile for top-level script programs)",
             A2PY_LANG_RUN_RECIPE,
             case.spec.source.syntax.as_str()
         )));

@@ -313,6 +313,10 @@ pub struct SemanticView<'a> {
     /// （索引、global 符号、是否 set）。仅当 facts plan 在场（AGE 包前门）
     /// 时参与放行；碎片视图恒为空。
     global_defs: Vec<(usize, String, bool)>,
+    /// PLAN-1169: the `module.global.take:<sym>` accessors (def index, symbol)
+    /// — a `move` out of a module global; the read side of a moved global
+    /// traps at run time. Admitted under the same facts plan as get/set.
+    global_takes: Vec<(usize, String)>,
     /// PLAN-981：绑定器钉进 CheckedModule 的全局事实（可变性/init 链）。
     globals_plan: Option<&'a ModuleGlobalsPlan>,
     /// PLAN-1074: a component event program's text leaves interpolate
@@ -405,12 +409,20 @@ impl<'a> SemanticView<'a> {
         // PLAN-981：全局访问器只在**事实在场**时放行（AGE 包前门钉的
         // plan）——无 plan 的路径维持旧的 compute-surface 拒绝。
         let globals_plan = checked.module_globals();
-        if globals_plan.is_none() && !global_defs.is_empty() {
+        let global_takes = collect_global_takes(module);
+        if globals_plan.is_none() && !(global_defs.is_empty() && global_takes.is_empty()) {
             return Err(A2xReject::unsupported_expr(format!(
                 "module.global accessors are present without the package globals plan                  (this path does not carry module const/var facts)"
             )));
         }
         if let Some(plan) = globals_plan {
+            for (_, sym) in &collect_global_takes(module) {
+                if !plan.facts.iter().any(|f| &f.symbol == sym) {
+                    return Err(A2xReject::unsupported_expr(format!(
+                        "module.global accessor `{sym}` has no binder fact (unknown global)"
+                    )));
+                }
+            }
             for (_, sym, _) in &global_defs {
                 if !plan.facts.iter().any(|f| &f.symbol == sym) {
                     return Err(A2xReject::unsupported_expr(format!(
@@ -444,6 +456,7 @@ impl<'a> SemanticView<'a> {
             widget_host_defs,
             py_defs,
             global_defs,
+            global_takes: collect_global_takes(module),
             globals_plan,
             // PLAN-1107 T-02: the py lane pins the shared operation facts onto
             // the verified module; absent for every other compile path.
@@ -582,6 +595,7 @@ impl<'a> SemanticView<'a> {
             widget_host_defs,
             py_defs,
             global_defs,
+            global_takes: collect_global_takes(module),
             globals_plan: None,
             // PLAN-1107 T-02: a fragment view carries no whole-module py-op
             // plan (the fragment credential does not cover it).
@@ -894,6 +908,15 @@ impl<'a> SemanticView<'a> {
 
     /// PLAN-981：`def_index` 是否是 module.global.get/set 访问器；是则返回
     /// （global 符号, 是否 set）。
+    /// PLAN-1169: the global symbol of a `module.global.take:<sym>` accessor,
+    /// when `def_index` is one.
+    pub fn global_take(&self, def_index: usize) -> Option<&str> {
+        self.global_takes
+            .iter()
+            .find(|(d, _)| *d == def_index)
+            .map(|(_, sym)| sym.as_str())
+    }
+
     pub fn global_accessor(&self, def_index: usize) -> Option<(&str, bool)> {
         self.global_defs
             .iter()
@@ -1440,6 +1463,9 @@ impl<'a> SemanticView<'a> {
                     // PLAN-981: module.global accessors reach the targets'
                     // static lowering (admitted only with the facts plan).
                     || self.global_accessor(target).is_some()
+                    // PLAN-1169: a `move` out of a module global reaches the target
+                    // lowering (the same facts-plan admission).
+                    || self.global_take(target).is_some()
                     // PLAN-1041: platform-operation intrinsics reach the
                     // target lowers' runtime stubs.
                     || self.platform_symbol(target).is_some()
@@ -1968,8 +1994,7 @@ fn validate_recursive_types(
         back_edges: usize,
     }
 
-    let rec_map: BTreeMap<u32, &RecordFacts> =
-        records.iter().map(|r| (r.type_index, r)).collect();
+    let rec_map: BTreeMap<u32, &RecordFacts> = records.iter().map(|r| (r.type_index, r)).collect();
     let var_map: BTreeMap<u32, &VariantFacts> =
         variants.iter().map(|v| (v.type_index, v)).collect();
     let mut list_elems: BTreeMap<u32, Ty> = BTreeMap::new();
@@ -2182,6 +2207,21 @@ fn checked_http_callers(
     Ok(suspending)
 }
 
+/// PLAN-1169: the `module.global.take:<sym>` accessor defs (def index, symbol).
+fn collect_global_takes(module: &hir::Module) -> Vec<(usize, String)> {
+    module
+        .defs
+        .iter()
+        .enumerate()
+        .filter_map(|(def_index, def)| match &def.kind {
+            hir::DefKind::Intrinsic { symbol, .. } => symbol
+                .strip_prefix("module.global.take:")
+                .map(|rest| (def_index, rest.to_string())),
+            _ => None,
+        })
+        .collect()
+}
+
 fn collect_trace_defs(
     module: &hir::Module,
     bundle: &hir::Bundle,
@@ -2294,6 +2334,11 @@ fn collect_trace_defs(
             }
             if let Some(rest) = symbol.strip_prefix("module.global.set:") {
                 global_defs.push((def_index, rest.to_string(), true));
+                continue;
+            }
+            // PLAN-1169: a `move` out of a module global — collected by
+            // `collect_global_takes`; admitted under the same facts plan.
+            if symbol.starts_with("module.global.take:") {
                 continue;
             }
             if symbol.starts_with("auto.platform.") {
@@ -2646,7 +2691,12 @@ mod plan1217_tests {
             let variants = collect_variants(&m).unwrap();
             let err = validate_recursive_types(&m, &records, &variants)
                 .expect_err("direct record cycle must be rejected");
-            assert!(err.detail.contains("direct non-list recursive record cycle"), "{}", err.detail);
+            assert!(
+                err.detail
+                    .contains("direct non-list recursive record cycle"),
+                "{}",
+                err.detail
+            );
         }
 
         // 2. Consecutive List<List<A>> cycle

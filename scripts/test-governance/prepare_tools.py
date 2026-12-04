@@ -215,10 +215,15 @@ def case_tools(rows):
             for prefix,tool in (("ac-a2r/","a2x"),("ac-a2c/","a2x"),("ac-a2py/","a2x-python-debug"),("ac-av/","av"),("ac/mir-native-collections-","mn-collections"),("ac/mir-native-","mn"),("cte/","cte"),("sema/","sema"),("abi/","abi")):
                 if recipe.startswith(prefix):names.add(tool);matched=True;break
             if not matched:raise ValueError(f"unmapped probe tool recipe: {recipe}")
-            if recipe in ("ac-a2r/hir-language-run-v1", "ac/mir-native-language-v1"):
-                # PLAN-1168 T-05 / PLAN-1164 T-04: A2R and direct AC language
-                # rows may bind the SAME prepared foreign providers the AV view
-                # binds (f0_text / parity1093_c); both read ACE_AV_PROVIDER_ROOT.
+            if recipe in (
+                "ac-a2r/hir-language-run-v1",
+                "ac-a2py/hir-language-run-v1",
+                "ac/mir-native-language-v1",
+            ):
+                # PLAN-1168 T-05 / PLAN-1164 T-04 / PLAN-1169 T-05: the A2R,
+                # A2PY and direct AC language rows may bind the SAME prepared
+                # foreign providers the AV view binds (f0_text / parity1093_c);
+                # each reads ACE_AV_PROVIDER_ROOT.
                 names.add("av-providers")
             if "av" in names:
                 # PLAN-1094: the ordinary AV view binds registered prepared

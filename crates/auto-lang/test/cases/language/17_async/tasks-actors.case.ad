@@ -797,6 +797,20 @@ reached eight
 reset
 ```
 
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+
+#### stdout
+
+```text
+reached eight
+reset
+```
+
+
 ### Probe av
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
@@ -1219,6 +1233,21 @@ got A
 got B
 hello
 ```
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+
+#### stdout
+
+```text
+got A
+got B
+hello
+```
+
 
 ### Probe av
 recipe: "ac-av/language-source-run-v1"
@@ -1882,6 +1911,22 @@ task T { on { n int -> { print(n) } } }
 fn main() int { let h = Task.spawn("T", 1); return h.ask(42).await }
 ```
 
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "run"
+code: "lang.error"
+message: "task closed without replying"
+
+#### stdout
+
+```text
+42
+```
+
+
 ### Probe av
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
@@ -2188,6 +2233,22 @@ fn main() int {
 }
 ```
 
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+one
+two
+value:42
+```
+
+
 ### Probe av
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
@@ -2432,6 +2493,19 @@ fn main() ~void {
 }
 ```
 
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+
+#### stdout
+
+```text
+Result: 89
+```
+
+
 ### Probe av
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
@@ -2470,6 +2544,21 @@ fn main() int {
  return 0
 }
 ```
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+
+#### stdout
+
+```text
+value:42
+```
+
 
 ### Probe av
 recipe: "ac-av/language-source-run-v1"

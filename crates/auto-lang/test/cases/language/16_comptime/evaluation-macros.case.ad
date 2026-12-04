@@ -296,6 +296,21 @@ fn main() int { return #{ answer(40) } }
 pub fn answer(a int) int { return a + 2 }
 ```
 
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "ac.source.cte.scalar/v1"]
+exit: 0
+
+
+#### stdout
+
+```text
+value:42
+```
+
+
 ### Probe av
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"

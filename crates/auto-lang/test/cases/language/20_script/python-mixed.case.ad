@@ -386,6 +386,20 @@ stage: "resolve"
 code: "source.py-domain"
 message-contains: "extract an Auto number"
 
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 0
+
+#### stdout
+compare: "lf"
+
+```text
+value:0
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "AC-SCOPE-PYTHON"
@@ -426,6 +440,20 @@ foreign: { kind: "rust", provider: "py" }
 stage: "resolve"
 code: "source.py-domain"
 message-contains: "extract an Auto number"
+
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 0
+
+#### stdout
+compare: "lf"
+
+```text
+value:0
+```
 
 ### Probe ac-direct
 #ignore
@@ -468,6 +496,20 @@ stage: "resolve"
 code: "source.py-domain"
 message-contains: "extract an Auto number"
 
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 0
+
+#### stdout
+compare: "lf"
+
+```text
+value:0
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "AC-SCOPE-PYTHON"
@@ -508,6 +550,20 @@ foreign: { kind: "rust", provider: "py" }
 stage: "resolve"
 code: "source.py-domain"
 message-contains: "extract an Auto number"
+
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 0
+
+#### stdout
+compare: "lf"
+
+```text
+value:0
+```
 
 ### Probe ac-direct
 #ignore
@@ -550,6 +606,20 @@ stage: "resolve"
 code: "source.py-domain"
 message-contains: "extract an Auto number"
 
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 0
+
+#### stdout
+compare: "lf"
+
+```text
+value:0
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "AC-SCOPE-PYTHON"
@@ -586,6 +656,15 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "resolve"
 code: "source.type-mismatch"
 message-contains: "predicate taking one Str element and returning bool"
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.type-mismatch"
+
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
@@ -630,6 +709,20 @@ foreign: { kind: "rust", provider: "py" }
 stage: "resolve"
 code: "source.type-mismatch"
 message-contains: "predicate taking one Str element and returning bool"
+
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 0
+
+#### stdout
+compare: "lf"
+
+```text
+value:0
+```
 
 ### Probe ac-direct
 #ignore

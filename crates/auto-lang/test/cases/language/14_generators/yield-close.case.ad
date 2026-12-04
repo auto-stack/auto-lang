@@ -593,6 +593,21 @@ fn main() int {
 }
 ```
 
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+
+#### stdout
+
+```text
+value:42
+```
+
+
 ### Probe av
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
@@ -742,6 +757,21 @@ fn main() int {
  return n
 }
 ```
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+
+#### stdout
+
+```text
+value:42
+```
+
 
 ### Probe av
 recipe: "ac-av/language-source-run-v1"
@@ -1192,6 +1222,21 @@ fn main() int {
 }
 ```
 
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+
+#### stdout
+
+```text
+value:42
+```
+
+
 ### Probe av
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
@@ -1230,6 +1275,21 @@ fn main() int {
     return n + extra
 }
 ```
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+
+#### stdout
+
+```text
+value:42
+```
+
 
 ### Probe av
 recipe: "ac-av/language-source-run-v1"
@@ -1633,6 +1693,21 @@ fn main() int {
 }
 ```
 
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+
+#### stdout
+
+```text
+value:42
+```
+
+
 ### Probe av
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
@@ -1674,6 +1749,21 @@ fn main() int {
     return x + y
 }
 ```
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+
+#### stdout
+
+```text
+value:42
+```
+
 
 ### Probe av
 recipe: "ac-av/language-source-run-v1"

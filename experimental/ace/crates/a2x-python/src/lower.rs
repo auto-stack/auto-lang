@@ -272,6 +272,10 @@ fn is_cell_scalar(ty: Ty) -> bool {
 /// The Python cell name of a module.global SET accessor, when `def_index`
 /// is one.
 fn written_global_cell(view: &SemanticView<'_>, def_index: usize) -> Option<String> {
+    if let Some(sym) = view.global_take(def_index) {
+        // a take marks the cell moved — it writes the cell too
+        return Some(global_py_name(sym));
+    }
     let (sym, is_set) = view.global_accessor(def_index)?;
     is_set.then(|| global_py_name(sym))
 }
@@ -383,9 +387,9 @@ fn lower_single_fn(
             _ => None,
         })
         .collect();
+    let written_globals: Vec<String> = written_globals.into_iter().collect();
     if !written_globals.is_empty() {
-        let names: Vec<String> = written_globals.into_iter().collect();
-        ctx.emit_line(&format!("global {}", names.join(", ")));
+        ctx.emit_line(&format!("global {}", written_globals.join(", ")));
     }
 
     for (idx, local) in facts.body.locals.iter().enumerate() {
@@ -434,6 +438,14 @@ fn lower_single_fn(
         ctx.emit_line("finally:");
         ctx.indent += 1;
         let owned_cleanup_list = ctx.collect_owned_cleanup_order();
+        if lang_channel && !written_globals.is_empty() && !owned_cleanup_list.is_empty() {
+            // a value this frame moved INTO a module global is owned by the
+            // cell now — the sweep must not free what a local still aliases
+            ctx.emit_line(&format!(
+                "a2x_ret_owned_skip = a2x_ret_owned_skip | a2x_ret_keep({})",
+                written_globals.join(", ")
+            ));
+        }
         if owned_cleanup_list.is_empty() {
             // every candidate turned out to be a view binding
             ctx.emit_line("pass");
@@ -758,6 +770,19 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
         } else {
             format!("if {value} is not None and {value} is not a2x_ret_owned_skip:")
         }
+    }
+
+    /// The expression that yields an OWNED copy of a module-global cell
+    /// read: text and lists clone, anything else passes as read.
+    fn owned_global_read(&self, cell: &str, global_ty: Option<Ty>) -> Result<String, A2xReject> {
+        Ok(match global_ty {
+            Some(Ty::StrOwned) => format!("a2x_str_clone({cell})"),
+            Some(Ty::List(list_id)) => {
+                let tag = self.list_elem_tag(self.view.list_elem(list_id)?);
+                format!("a2x_py_list_clone_{tag}({cell})")
+            }
+            _ => cell.to_string(),
+        })
     }
 
     fn local_name(&self, id: u32) -> Result<&str, A2xReject> {
@@ -1826,6 +1851,11 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
                 // Capture parameter is that cell).
                 let mut bound: Vec<String> = Vec::with_capacity(captures.len());
                 for c in captures {
+                    // a `move` capture transfers the owned local to the
+                    // closure value — this frame's sweep no longer owns it
+                    if matches!(c.mode, hir::CaptureMode::Move) {
+                        self.owned_locals.remove(&c.local.0);
+                    }
                     let cty = self
                         .facts
                         .body
@@ -2369,16 +2399,40 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
             }
             // a read hands out an OWNED value: text and lists clone, a
             // record passes as the shared aggregate
-            let read = match global_ty {
-                Some(Ty::StrOwned) => format!("a2x_str_clone({name})"),
-                Some(Ty::List(list_id)) => {
-                    let tag = self.list_elem_tag(self.view.list_elem(list_id)?);
-                    format!("a2x_py_list_clone_{tag}({name})")
-                }
-                _ => name,
-            };
+            let cell = self.fresh_temp();
+            self.emit_line(&format!("{cell} = a2x_global_read({name})"));
             let t = self.fresh_temp();
-            self.emit_line(&format!("{t} = {read}"));
+            self.emit_line(&format!(
+                "{t} = {}",
+                self.owned_global_read(&cell, global_ty)?
+            ));
+            return Ok(t);
+        }
+        // PLAN-1169: `move` out of a module global — the take hands out an
+        // owned value and marks the cell; the read side of a moved global
+        // traps (AV: `av.trap.global-moved`).
+        if let Some(sym) = self.view.global_take(target_id) {
+            if !slots.is_empty() {
+                return Err(A2xReject::new(
+                    "a2x.internal",
+                    "module.global.take call carries arguments",
+                ));
+            }
+            let name = global_py_name(sym);
+            let global_ty = self
+                .view
+                .globals_model()?
+                .into_iter()
+                .find(|g| g.symbol == sym)
+                .map(|g| g.ty);
+            let cell = self.fresh_temp();
+            self.emit_line(&format!("{cell} = a2x_global_read({name})"));
+            self.emit_line(&format!("{name} = A2X_GLOBAL_MOVED"));
+            let t = self.fresh_temp();
+            self.emit_line(&format!(
+                "{t} = {}",
+                self.owned_global_read(&cell, global_ty)?
+            ));
             return Ok(t);
         }
         // PLAN-1169: the checked text-scan intrinsics (the assembled
