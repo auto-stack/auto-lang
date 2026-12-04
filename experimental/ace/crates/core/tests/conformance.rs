@@ -314,3 +314,5 @@ mod plan1221_os064_frontdoor_and_profile;
 mod plan1216_wave1;
 #[path = "cases/plan1216_wave2.rs"]
 mod plan1216_wave2;
+#[path = "cases/plan1216_wave3.rs"]
+mod plan1216_wave3;
