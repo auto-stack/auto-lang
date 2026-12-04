@@ -19268,6 +19268,9 @@ impl<'a, 's> FnResolver<'a, 's> {
                     value = self.snapshot_age_state_read(value);
                     // PLAN-118：具体文本列表写进动态列表局部（VM 轨组件包的
                     // `var px = []` 模型状态）时元素级物化为 Dyn。
+                    if expect == Some(VT::I32) {
+                        value = self.legacy_text_find_index(value);
+                    }
                     if let Some(want) = expect {
                         if matches!(want, VT::List(_)) {
                             let coerced_span = value.span;
@@ -25455,6 +25458,17 @@ impl<'a, 's> FnResolver<'a, 's> {
     /// Legacy text find returns -1 in integer expressions. Pattern
     /// matching and explicit typed storage continue to use the Option.
     fn legacy_text_find_index(&mut self, value: ResolvedExpr) -> ResolvedExpr {
+        if let Some(scan_args) = self.extract_text_find_args(&value) {
+            self.used_intrinsics.insert("__ace_text_find");
+            return ResolvedExpr {
+                span: value.span,
+                vt: VT::I32,
+                kind: RExprKind::CallIntrinsic {
+                    symbol: "__ace_text_find",
+                    args: scan_args,
+                },
+            };
+        }
         let (VT::Variant(variant), RExprKind::ReadLocal(source)) = (value.vt, &value.kind) else {
             return value;
         };
