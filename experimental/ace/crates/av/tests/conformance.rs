@@ -522,3 +522,5 @@ mod ac_stdlib_1224;
 mod process_signal_tty_1233;
 #[path = "cases/reactor_taskgroup_1234.rs"]
 mod reactor_taskgroup_1234;
+#[path = "cases/stdlib_matrix_audit_1235.rs"]
+mod stdlib_matrix_audit_1235;
