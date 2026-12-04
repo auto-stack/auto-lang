@@ -585,7 +585,7 @@ runner = "nextest"
 workspace = "experimental/ace"
 args = ["-p", "ace-av-core", "-p", "ace-av", "-p", "ace-session-host", "--lib", "--tests", "--config-file", "../../.config/nextest-full.toml", "--features", "ace-av/test-case-batch"]
 expression = "(all()) and not test(/(^|::)performance::/)"
-tools = ["case-parent", "av", "ac", "mn", "mn-collections", "cte", "abi", "sema", "a2x", "trace-runtime", "text-runtime", "data-runtime", "native-runtimes", "store-gc"]
+tools = ["case-parent", "av", "ac", "mn", "mn-collections", "cte", "abi", "sema", "a2x", "trace-runtime", "text-runtime", "data-runtime", "native-runtimes", "store-gc", "tls-stream-provider"]
 domain = "ace"
 all = false
 
@@ -633,7 +633,7 @@ runner = "nextest"
 workspace = "experimental/ace"
 args = ["-p", "ace-abi", "--lib", "--tests", "--config-file", "../../.config/nextest-full.toml"]
 expression = "(all()) and not test(/(^|::)performance::/)"
-tools = ["case-parent", "av", "ac", "mn", "mn-collections", "cte", "abi", "sema", "a2x", "trace-runtime", "text-runtime", "data-runtime", "native-runtimes", "store-gc", "av-providers", "avrs-tls-provider"]
+tools = ["case-parent", "av", "ac", "mn", "mn-collections", "cte", "abi", "sema", "a2x", "trace-runtime", "text-runtime", "data-runtime", "native-runtimes", "store-gc", "av-providers", "avrs-tls-provider", "tls-stream-provider"]
 domain = "ace"
 all = false
 

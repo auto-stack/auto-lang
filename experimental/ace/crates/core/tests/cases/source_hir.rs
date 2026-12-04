@@ -745,3 +745,24 @@ fn tampered_bundle_is_rejected_by_real_verify() {
         ds.iter().map(|d| d.code.clone()).collect::<Vec<_>>()
     );
 }
+
+#[test]
+fn ordinary_auto_deferred_fn_without_tasks_verifies_cleanly() {
+    // PLAN-1226 T-02: ordinary Auto `~T` functions (with no `task` decls)
+    // must keep `VT::Deferred` lowered as scheduler future handle `t_i32`
+    // rather than AGE payload type, so `verify` succeeds without
+    // `verify.type-mismatch`.
+    let src = "\
+fn fetch_network_request() ~uint {
+    return 89
+}
+fn main() ~void {
+    let result = fetch_network_request().await
+    print(f\"Result: ${result}\")
+}
+";
+    let caps = ["ac.source.language.av/v1".to_string()];
+    let compiled = ace_core::source::compile_language_source(src, "main.at", &caps)
+        .expect("compile and verify ordinary ~T program");
+    assert!(!compiled.checked.bundle().modules.is_empty());
+}

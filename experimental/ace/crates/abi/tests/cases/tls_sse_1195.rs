@@ -34,6 +34,15 @@ fn scratch(tag: &str) -> PathBuf {
 }
 
 fn prepared_tls_provider_dll() -> PathBuf {
+    if let Some(p) = std::env::var_os("ACE_TLS_STREAM_PROVIDER_DLL") {
+        let p = PathBuf::from(p);
+        assert!(
+            p.is_file(),
+            "ACE_TLS_STREAM_PROVIDER_DLL missing at {}",
+            p.display()
+        );
+        return p;
+    }
     let exe = std::env::current_exe().unwrap();
     let deps_dir = exe.parent().unwrap();
     let debug_dir = deps_dir.parent().unwrap();

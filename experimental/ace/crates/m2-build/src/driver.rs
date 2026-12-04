@@ -1248,7 +1248,7 @@ impl M2Build {
         if let Some(cwd) = cwd {
             cmd.current_dir(cwd);
         }
-        match cmd.output() {
+        match ace_core::link::run_contained_output(&mut cmd) {
             Ok(out) => (
                 out.status.code(),
                 String::from_utf8_lossy(&out.stdout).to_string(),
@@ -1271,7 +1271,7 @@ impl M2Build {
         if let Some(cwd) = cwd {
             cmd.current_dir(cwd);
         }
-        match cmd.output() {
+        match ace_core::link::run_contained_output(&mut cmd) {
             Ok(out) => {
                 let stdout = String::from_utf8_lossy(&out.stdout).to_string();
                 (out.status.code(), stdout)
