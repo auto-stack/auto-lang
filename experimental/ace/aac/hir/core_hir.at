@@ -41,6 +41,7 @@ use app.binding.parameter_decl
 use app.binding.platform_signature
 use app.binding.prototype_decl
 use app.binding.resolved_function
+use app.binding.self_ref
 use app.binding.take_step
 use app.binding.type_decl
 use app.binding.variant_decl
@@ -1519,6 +1520,14 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                 let binding_name = role(pg, ast, row) == "var" && (parent_kind == "for-in-stmt" || parent_kind == "for-range-stmt")
                 // A pattern's member or binding name is not a value read.
                 let pattern_name = role(pg, ast, row) == "pattern" || role(pg, ast, row) == "payload" || role(pg, ast, row) == "binding"
+                // PLAN-1142 T-06: an explicit `self` receiver reads the
+                // method's synthetic self local — the slot the `.member`
+                // sugar reads. (Binding maps `self` to the self_ref marker;
+                // mutability was gated at binding time.)
+                if (target == self_ref() && !write && !binding_name && !pattern_name) {
+                    if (owner < 0 || decl_category(declarations, owner) != method_decl() || kind(pg, ast, parent(ast, owner)) == "static-method") { return failed(errors, row, hir_unsupported()) }
+                    add_expression(exprs, expr_pos, expressions, row, owner, read_op(), t, count * 15 + owner)
+                }
                 if (target == -100 && !pattern_name && is_option(records, t)) {
                     add_expression(exprs, expr_pos, expressions, row, owner, option_none_op(), t, -1)
                 }
@@ -2126,9 +2135,15 @@ fn lower_place_write(pg List<int>, ast List<List<int>>, links List<List<int>>, s
     if (form != "index-assign-stmt" && form != "path-assign-stmt" && form != "place-assign-stmt") { return hir_unsupported() }
     let target = paged_get(uses, name)
     let lane = paged_get(facts, name)
+    let count = row_count(ast)
+    // PLAN-1142 T-06: a `self.field` write targets the method's synthetic
+    // self local (binding already gated the mut receiver); the scalar-field
+    // path then runs like a record local's write over that local.
+    let self_target = target == self_ref()
+    if (self_target && (owner < 0 || decl_category(declarations, owner) != method_decl() || kind(pg, ast, parent(ast, owner)) == "static-method")) { return hir_unsupported() }
     // A module list cell is written through an index too (PLAN-1142 T-04).
     let cell_target = target >= 0 && global_category(decl_category(declarations, target))
-    if (target < 0 || (!local_definition(decl_category(declarations, target)) && !cell_target)) { return hir_unsupported() }
+    if (!self_target && (target < 0 || (!local_definition(decl_category(declarations, target)) && !cell_target))) { return hir_unsupported() }
     var index = -1
     var combine = 0
     var f0_node = -1
@@ -2192,7 +2207,6 @@ fn lower_place_write(pg List<int>, ast List<List<int>>, links List<List<int>>, s
     var value = paged_get(expression_ids, value_node)
     if (value < 0) { value = descendant_expression(links, expression_ids, value_node) }
     if (value < 0) { return hir_unsupported() }
-    let count = row_count(ast)
     let read_row = count * 40 + stmt * 48
     let get_row = read_row + 1
     let combined_row = read_row + 2
@@ -2212,6 +2226,8 @@ fn lower_place_write(pg List<int>, ast List<List<int>>, links List<List<int>>, s
     // The place is read once. The name of these statement forms is not
     // marked as a write by the expression pass, so its registered read is
     // the one to claim; otherwise a fresh read is made.
+    var place_local = target
+    if (self_target) { place_local = count * 15 + owner }
     var read = read_row
     if (paged_get(expression_ids, name) >= 0) {
         read = name
@@ -2219,10 +2235,10 @@ fn lower_place_write(pg List<int>, ast List<List<int>>, links List<List<int>>, s
         // A module cell has no local slot to read: its value is the access
         // registered for the name.
         if (cell_target) { return hir_unsupported() }
-        append_expression(exprs, expr_pos, read_row, owner, read_op(), lane, target)
+        append_expression(exprs, expr_pos, read_row, owner, read_op(), lane, place_local)
     }
     if (f0_node >= 0) {
-        if (decl_category(declarations, target) != local_var_decl()) { return hir_mutability_error() }
+        if (!self_target && decl_category(declarations, target) != local_var_decl()) { return hir_mutability_error() }
         let f0 = find_record_field_by_name(src, ast, declarations, records, lane, spelling(src, ast, f0_node))
         if (f0 < 0) { return hir_reference_error() }
         var field_lane = record_field_lane(records, lane, f0)
@@ -2241,7 +2257,7 @@ fn lower_place_write(pg List<int>, ast List<List<int>>, links List<List<int>>, s
         if (rhs_pos < 0 || paged_get(exprs, rhs_pos + 3) != field_lane) { return hir_type_error() }
         var written = rhs
         if (combine != 0) {
-            if (read == name) { append_expression(exprs, expr_pos, read_row, owner, read_op(), lane, target) }
+            if (read == name) { append_expression(exprs, expr_pos, read_row, owner, read_op(), lane, place_local) }
             append_expression(exprs, expr_pos, get_row, owner, record_field_op(), field_lane, f0)
             paged_push(args, get_row)
             paged_push(args, read_row)
