@@ -151,6 +151,7 @@ created: 2026-12-04
 - `stage: review | plan_id: PLAN-1218 | commit: dffcd99e925ac5e800452934eacac724b6d04b25 | outcome: pass` — 独立复审通过：`T-01..T-07` 与 `AC-1..AC-4` 全部兑现，12 个变更文件无 `docs/plans/attachments/`、无 >5MB 文件、无 workaround、PLAN-1218 新增文件零编译告警；规范 SHA-256：`docs/specs/stdlib/design/ace-url-and-http-client.md`=`91A97C6425EDB6743D0067A9988B6D49F73CE2DA83DDE88688E938C5C51ED57A`，`docs/specs/ace-migration/m2-stdlib-network.md`=`2BB9B1975B369EC0D9F9DB36D0B49E93E8BC469E7D1E26CF4FB570E412121CCE`。
 - `stage: merged | plan_id: PLAN-1218 | commit: dffcd99e925ac5e800452934eacac724b6d04b25 | outcome: pass` — 已 `--ff-only` 合入 `master`，两份规范 SHA-256 与 worktree 复核完全一致。
 - `stage: archived | plan_id: PLAN-1218 | status: archived | outcome: pass` — 已通过 `git mv` 移入 `docs/plans/archive/` 并更新 Design 72 与交付路线 §43 状态。
+- `stage: cleaned | plan_id: PLAN-1218 | outcome: pass` — 路径对账：`wt-guard.ps1` 检查 `clean`，已移除 worktree `D:/autostack/.wt/lang-1218/auto-lang`、分支 `plan-1218-dev`、空组目录 `D:/autostack/.wt/lang-1218` 及 `D:/autostack/plan-artifacts/plan-1218/`（`wt_exists=False`, `artifacts_exists=False`），无散落构建/证据目录。
 
 ---
 
