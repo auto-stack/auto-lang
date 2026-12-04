@@ -260,6 +260,7 @@ pub struct SourceKinds {
     pub tok_r_tag: u32,
     pub tok_r_spec: u32,
     pub tok_r_link: u32,
+    pub tok_r_task: u32,
     pub tok_r_to: u32,
     // 算子 token（二元）
     pub op_plus: u32,
@@ -644,6 +645,7 @@ impl SourceKinds {
             tok_r_tag: tk("r-tag"),
             tok_r_spec: tk("r-spec"),
             tok_r_link: tk("r-link"),
+            tok_r_task: tk("r-task"),
             tok_dotdot: token_kind(p, "dotdot"),
             tok_dotdoteq: token_kind(p, "dotdoteq"),
             tok_lbracket: tk("lbracket"),

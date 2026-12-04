@@ -1581,13 +1581,17 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         age-on-try(profiles: [age-component, age-package], expect: "an `on` handler `try { … } catch { … }`") {
             r-try(field: "kw")
             lbrace(same-line: true) {}
-            list-nl { age-on-branch-stmt() {} }
+            age-on-try-body() {}
             rbrace() {}
             r-catch(field: "catch")
             opt(profiles: [age-package]) { ident(field: "err") {} }
             lbrace(same-line: true) {}
-            list-nl { age-on-branch-stmt() {} }
+            age-on-try-body() {}
             rbrace() {}
+        }
+        age-on-try-body(profiles: [age-component, age-package]) {
+            alt(profiles: [age-component]) { list-nl { age-on-branch-stmt() {} } }
+            alt(profiles: [age-package]) { many { age-on-branch-stmt() {} } }
         }
         age-on-index-set(profiles: [age-component, age-package]) {
             // PLAN-117（U05 029 真语料）：`.photos[i].fav = v`——点前缀 +
@@ -1884,6 +1888,10 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         // type 属性）——`type` 是全局 token（type-item 声明头），条目键位
         // 按 token 直收（投影 spelling 同名兼容）。
         age-event-key(profiles: [age-component, age-package]) {
+            alt(profiles: [age-package]) {
+                name(of: "age-on-head", field: "on_kw") {}
+                str-lit(field: "quoted") {}
+            }
             alt { str-lit(field: "quoted") {} }
             alt {
                 tok(of: "type-kw", field: "base") {}
@@ -3280,9 +3288,13 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             opt(profiles: [auto, auto-packages]) { comma() {} }
         }
         age-keyword-field-member(profiles: [age-package]) {
-            r-link(field: "name")
+            age-keyword-field-name(field: "name") {}
             opt { colon() {} }
             ann-ty(field: "ty")
+        }
+        age-keyword-field-name(profiles: [age-package]) {
+            alt { r-link() {} }
+            alt { r-task() {} }
         }
         attributed-method(profiles: [auto, auto-packages, aac]) {
             declaration-attribute(field: "attribute") {}
@@ -4056,6 +4068,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             // 普通 ident 成员位匹配不到；成员位=字段读语义，同 cfg-doc-key）。
             alt(profiles: [age-component, age-package]) { dot(same-line: true) type-kw(same-line: true, field: "member") }
             alt(profiles: [age-package]) { dot(same-line: true) r-link(same-line: true, field: "member") }
+            alt(profiles: [age-package]) { dot(same-line: true) r-task(same-line: true, field: "member") }
             alt(profiles: [auto, auto-packages]) { dot(same-line: true) double-kw(field: "member", same-line: true) }
             alt(profiles: [auto, auto-packages]) { dot(same-line: true) int-lit(field: "member", same-line: true) }
             alt(profiles: [auto, auto-packages]) { dot(same-line: true) true-kw(field: "member", same-line: true) }
@@ -4588,6 +4601,11 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             }
             alt(profiles: [age-package]) {
                 r-link(field: "label")
+                colon() {}
+                expr(field: "value")
+            }
+            alt(profiles: [age-package]) {
+                r-task(field: "label")
                 colon() {}
                 expr(field: "value")
             }
