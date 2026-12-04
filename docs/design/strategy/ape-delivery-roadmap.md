@@ -35,6 +35,7 @@
 | Wave IV | 浏览器 `abc` WASM/Worker 执行器 [PLAN-1212](../../plans/archive/1212-ape-browser-abc-wasm-worker-runtime.md) | **已交付**（2026-12-04）。`auto-lang` `02916b3eff`、`auto-ui` `b0a4cb12`。 | `auto-lang`, `auto-ui` | `ace-av-core` `wasm32` 时钟抽象、`auto-ape-wasm` + Web Worker 硬超时与 WebCrypto Ed25519，实现同包跨端同构执行。 |
 | Wave IV | 生产级多源市场、TUF-lite 与管理 UI [PLAN-1213](../../plans/archive/1213-ape-multi-source-marketplace-and-host-ui.md) | `archived`（已交付 `auto-lang@99e58a6843` / `auto-ui@6540e53c` / `auto-edit@6e5e300`） | `auto-lang`, `auto-ui`, `auto-edit` | HTTPS/多源/防降级签名索引、`.apepkg` 侧载与 AutoEdit 内可视化市场、权限审批弹窗及运行监控面板。 |
 | Wave V | 开发者工具链 `auto ape dev` 与第三宿主 SDK [PLAN-1214](../../plans/archive/1214-ape-developer-toolchain-and-third-host-sdk.md) | `archived`（已交付 `auto-lang@3a1502578a` / `auto-man@dc6edc4`） | `auto-lang`, `auto-ui`, `auto-man`, `auto-down` | `auto ape init/dev/test/publish`（文件监听+安全点热重载）、通用宿主 SDK 抽离并在第三宿主验证复用。 |
+| Wave V | APE 产品级最后一公里闭环 [PLAN-1227](../../plans/archive/1227-ape-product-last-mile-e2e.md) | `archived`（已交付 `auto-lang@b4bd288e82` / `auto-ui@a898c5285a` / `auto-edit@0b5096bd66` / `auto-man@82f2fd480c`） | `auto-lang`, `auto-ui`, `auto-edit`, `auto-man` | 真实 `ureq/rustls` HTTPS + TUF-lite、Chromium `auto_ape_wasm.wasm` Worker + Ed25519、AutoEdit 真窗 `PLUGINS (APE)` UI 面板与 `auto ape dev --watch` 实时热重载 E2E。 |
 
 AutoEdit 的 RQHost 触发条件与产品包体积目标继续由产品路线管理。远程分发原生 parser 需单独验证原生代码与发布边界。[AutoEdit 供⑭ §9](../../../../auto-edit/docs/upstream/2026-09-m4-perf-unblock-supply.md)
 

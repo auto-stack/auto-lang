@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1227
-status: executing
+status: archived
 feature_name: APE 产品级最后一公里闭环（真 HTTPS、真 WASM 浏览器、真窗市场/UI 面板与 live dev --watch）
 author: [Codex]
 created_at: 2026-12-04
 updated_at: 2026-12-04
 plan_revision: 1
-current_step: 1
+current_step: 5
 total_steps: 5
 supersedes_spec_components: [docs/specs/ace-migration/ape-host.md, docs/specs/modules/editor-store.md]
 new_spec_components: []
@@ -55,15 +55,20 @@ affects: [ace-migration, auto-ui, auto-edit, auto-man]
 - [x] T-01 冻结 4 项最后一公里接口与工作树/暂存区初始化
   - owner_stage `work`。AC-01～04。
   - [✅ 已完成] 冻结合同：① `auto-ape` 复用锁文件已有 `ureq` + `rustls` + `webpki-roots`（不引入未审计新 crate）；② `auto ape dev --watch` 默认防抖 150ms 并支持 `--max-reloads`；③ `editorBridge.ts` 仅在 `wasmUrl` 非空时启用 WASM Worker 执行 `abc`，`wasmUrl` 为空时保持 `PLAN-1201` 兼容拒绝；④ `auto-lang-core` 新增 native `9925`（`code_editor_ape_state`）与 `9926`（`code_editor_ape_action`），AutoEdit `app.at` 在左栏根视图渲染 `PLUGINS (APE)` 区块。
-- [ ] T-02 实现真实 HTTPS/TLS 传输（`auto-ape`）与 `auto ape dev --watch`（`auto-man`）
+- [x] T-02 实现真实 HTTPS/TLS 传输（`auto-ape`）与 `auto ape dev --watch`（`auto-man`）
   - owner_stage `work`。依赖 T-01，AC-01、AC-02。
-- [ ] T-03 实现浏览器 `auto_ape_wasm.wasm` + Web Worker + Ed25519 真实 Chromium Playwright E2E
+  - [✅ 已完成] `auto-ape` 接入 `ureq` + `rustls` + `webpki-roots` 真实 HTTPS/TLS + TUF-lite 防降级验签（`cargo test -p auto-ape --features av`：28 passed, 0 failed）；`auto-man` `cmd_ape.rs` 实现 `auto ape dev --watch`（`notify::recommended_watcher` 防抖重载与错码保旧恢复，`cargo test -p auto --no-default-features --features core cmd_ape`：2 passed, 0 failed）。
+- [x] T-03 实现浏览器 `auto_ape_wasm.wasm` + Web Worker + Ed25519 真实 Chromium Playwright E2E
   - owner_stage `work`。依赖 T-01，AC-03。
-- [ ] T-04 实现 AutoEdit 真窗市场、UI 面板、权限审批与 `--watch` 实时热重载 MCP E2E
+  - [✅ 已完成] 构建 `auto_ape_wasm.wasm`（`wasm32-unknown-unknown --release`），`auto-ui-tools/src/vue.rs` 接入 `wasmUrl`/`loadApeWasmModule`/`prepareApeAbcVerified`/`abcCallCount`（`cargo test -p auto-ui-tools --lib editor_bridge`：2 passed, 0 failed），真实 Chromium Playwright 跑通 `ape_browser_wasm_abc.py`（`ape_browser_wasm_abc ok in 41.697s | abcCallCount=1 wasmUrl=/ape/auto_ape_wasm.wasm`）。
+- [x] T-04 实现 AutoEdit 真窗市场、UI 面板、权限审批与 `--watch` 实时热重载 MCP E2E
   - owner_stage `work`。依赖 T-02、T-03，AC-04。
-- [ ] T-05 规范沉淀（`SD-01`/`SD-02`）、全门禁、快进合入、守卫清理与归档
+  - [✅ 已完成] `auto-lang-core` 新增 native `9925`（`code_editor_ape_state`）与 `9926`（`code_editor_ape_action`）；`auto-ui-runtime` 实现 `build_ape_state_json`/`ape_state_json`/`ape_action_json`（`cargo test -p auto-ui-runtime --features ape-av --lib ui::code_editor::core::ape::tests`：12 passed, 0 failed）；`auto-edit` `editor_store.at`/`app.at` 落地 `PLUGINS (APE)` 面板并跑通 Windows 真窗 MCP E2E `specs/auto-edit/tests/ape_last_mile.py`（`ape_last_mile ok in 6.054s`）。
+- [x] T-05 规范沉淀（`SD-01`/`SD-02`）、全门禁、快进合入、守卫清理与归档
   - owner_stage `merge`。依赖 T-04，AC-05。
+  - [✅ 已完成] 沉淀 `SD-01`（`auto-lang/docs/specs/ace-migration/ape-host.md`）与 `SD-02`（`auto-edit/docs/specs/modules/editor-store.md`）；`cargo t auto-ape ace-ape` 通过（`PASS: auto-ape`、`PASS: ace-ape`）；四仓快进合入 `auto-lang@b4bd288e82`、`auto-ui@a898c5285a`、`auto-edit@0b5096bd66`、`auto-man@82f2fd480c`；6 个 worktree 均通过 `wt-guard.ps1`（`clean`）并已移除，4 个 `plan-1227-dev` 分支已删除；`plan-artifacts/plan-1227/` 已安全清理（先 `rmdir` junction 再删目录），`.retention/policy.json` 已更新为 `deleted-at-merge`。
 
 ## 5. 复审记录
 
 stage: goal | plan_id: PLAN-1227 | plan_revision: r1 | round: 1 | from: drafting | to: work | status: executing | outcome: pass | worktree: D:/autostack/.wt/lang-1227/ | next: work (T-02)
+stage: merge | plan_id: PLAN-1227 | plan_revision: r1 | round: 2 | from: work | to: archived | status: archived | outcome: pass | delivery: auto-lang@b4bd288e82, auto-ui@a898c5285a, auto-edit@0b5096bd66, auto-man@82f2fd480c | gates: cargo t auto-ape ace-ape (PASS), cargo test -p auto-ape --features av (28 passed), cargo test -p auto --no-default-features --features core cmd_ape (2 passed), cargo test -p auto-ui-tools --lib editor_bridge (2 passed), ape_browser_wasm_abc.py (41.697s ok), cargo test -p auto-ui-runtime --features ape-av --lib ui::code_editor::core::ape::tests (12 passed), ape_last_mile.py (6.054s ok) | cleanup: wt-guard clean (6/6), worktrees/branches removed, plan-artifacts/plan-1227 deleted-at-merge, SD-01/SD-02 deposited
