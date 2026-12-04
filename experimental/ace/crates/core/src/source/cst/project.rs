@@ -7500,20 +7500,36 @@ impl<'a> Engine<'a> {
                             .is_some_and(|byte| byte.is_ascii_alphabetic() || byte == b'_')
                             && bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
                     });
-                    let event = name.get(..2).is_some_and(|head| head.eq_ignore_ascii_case("on"));
-                    if !valid || event {
-                        let span = self.cx.span_of(quoted);
-                        self.cx.reject(span, || {
-                            Diagnostic::new(
-                                Stage::Text,
-                                "source.age.view-key",
-                                "expected a quoted non-event property name made of hyphen-separated identifiers",
-                                span,
-                            )
-                        });
-                        continue;
+                    if self.cx.field_child(key_node, "on_kw").is_some() {
+                        if !valid {
+                            let span = self.cx.span_of(quoted);
+                            self.cx.reject(span, || {
+                                Diagnostic::new(
+                                    Stage::Text,
+                                    "source.age.view-key",
+                                    "expected a quoted event name made of hyphen-separated identifiers",
+                                    span,
+                                )
+                            });
+                            continue;
+                        }
+                        format!("on:{name}")
+                    } else {
+                        let event = name.get(..2).is_some_and(|head| head.eq_ignore_ascii_case("on"));
+                        if !valid || event {
+                            let span = self.cx.span_of(quoted);
+                            self.cx.reject(span, || {
+                                Diagnostic::new(
+                                    Stage::Text,
+                                    "source.age.view-key",
+                                    "expected a quoted non-event property name made of hyphen-separated identifiers",
+                                    span,
+                                )
+                            });
+                            continue;
+                        }
+                        name.to_owned()
                     }
-                    name.to_owned()
                 } else {
                     self.cx.spelling(key_node)
                 };
@@ -14197,7 +14213,7 @@ impl<'a> Engine<'a> {
                 || self.cx.k.tok_r_nil.is_some_and(|n| mk == n)
                 // PLAN-968: `Task.spawn` member leaf (`spawn` is reserved).
                 || mk == self.cx.k.tok_r_spawn
-                || (self.cx.profile == SourceProfile::AgePackage && mk == self.cx.k.tok_r_link)
+                || (self.cx.profile == SourceProfile::AgePackage && (mk == self.cx.k.tok_r_link || mk == self.cx.k.tok_r_task))
                 || (self.cx.profile.is_auto_language()
                     && (mk == self.cx.k.tok_r_await || mk == self.cx.k.tok_r_go))
                 // PLAN-1134（T-02）：AGE 两面接受 `.await` 后缀（`~T` 的显式
