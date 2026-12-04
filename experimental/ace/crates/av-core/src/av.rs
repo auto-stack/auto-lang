@@ -8761,6 +8761,63 @@ fn dispatch_with_host<V: ModuleView>(
                                 st.steps += 1;
                                 continue;
                             }
+                            (Value::Record(record), crate::dynamic::DynType::Record { fields, .. }) => {
+                                let key = match ObjectKeyOperand::resolve(v, func_idx, kv) {
+                                    Ok(key) => key,
+                                    Err(out) => return Some(out),
+                                };
+                                let key_bytes: &[u8] = match &key {
+                                    ObjectKeyOperand::Owned(ObjectKey::Text(h)) => h.bytes(),
+                                    ObjectKeyOperand::BorrowedText(bytes) => bytes.as_slice(),
+                                    _ => {
+                                        return Some(ExecOutcome::Trap {
+                                            kind: crate::contract::TrapKind::ObjectMissing,
+                                            span: span_of(func, flat).map(|sp| v.map_span(func_idx, sp)),
+                                        });
+                                    }
+                                };
+                                let found = fields
+                                    .iter()
+                                    .zip(&record.fields)
+                                    .find(|(field, _)| field.name.as_bytes() == key_bytes);
+                                let Some((field, raw_val)) = found else {
+                                    return Some(ExecOutcome::Trap {
+                                        kind: crate::contract::TrapKind::ObjectMissing,
+                                        span: span_of(func, flat).map(|sp| v.map_span(func_idx, sp)),
+                                    });
+                                };
+                                let field_ty = field.ty.reify_subtype(d.ty());
+                                let Ok(packed) = crate::dynamic::DynValue::pack(
+                                    own_text_deep(raw_val.clone()),
+                                    field_ty,
+                                ) else {
+                                    return Some(ExecOutcome::Trap {
+                                        kind: TrapKind::DynTypeMismatch,
+                                        span: span_of(func, flat).map(|sp| v.map_span(func_idx, sp)),
+                                    });
+                                };
+                                let value = Value::Dyn(std::rc::Rc::new(packed));
+                                let want = match v.mir_type_of(func_idx, *elem) {
+                                    Some(t) => t,
+                                    None => {
+                                        return Some(ExecOutcome::Infra(
+                                            "object-get elem type index out of range".into(),
+                                        ))
+                                    }
+                                };
+                                if !mir_kind_matches(&value, want) {
+                                    return Some(ExecOutcome::Infra(format!(
+                                        "object-get entry holds {} where {} was declared (admission violation)",
+                                        value.type_name(),
+                                        want_label(want)
+                                    )));
+                                }
+                                st.steps += 1;
+                                if let Err(out) = commit_slot_write(st, *dst as usize, value, limits) {
+                                    return Some(out);
+                                }
+                                continue;
+                            }
                             (inner @ Value::Object(_), _) => inner,
                             _ => {
                                 return Some(ExecOutcome::Trap {
