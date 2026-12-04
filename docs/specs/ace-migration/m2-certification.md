@@ -95,3 +95,9 @@ AV 视图逐 required 行真实执行，新增 control-effects / source-change /
 改 oracle/错源/零选中可区分失败）齐备。AC/A2R 未交执行行保持 pending 给
 1068，不在迁移表消失、不冒多端 PASS；非 AV 检查不计入本 AV 证书。历史收据
 不改，来源见 [PLAN-1096](../../plans/1096-av-parity-full-language-certification.md)。
+
+## PLAN-1068 增量（M2-B 多后端总体验收与出口收据，SD-EXIT / SD-AC-WAVE2）
+
+- **M2-B 五后端齐平出口成立**：AV / AC / A2R / A2C / A2PY 逐行矩阵、库/调度/ABI/构件、`PLAN-1169`（A2PY 623 PASS / 2 SKIP）、`PLAN-1171`（AC 前端）、`PLAN-1222`（A2R 544 PASS）、`PLAN-1223`（AC 原生 528 PASS）、`PLAN-1224`（包标准库/OutBytes/SQLite）、`PLAN-1225`（W2 原页 AC）、`PLAN-1226`（调度/固定组）及 `PLAN-1061 V-HELLO`（A2C Linux 控制台 `5e814f8d6c`）均已完成接收，详见 [m2-three-backend-parity.md](m2-three-backend-parity.md)。
+- **A2C 口径修订（SD-EXIT）**：A2C 保留原 required ABI/构建/运行与 `V-HELLO`；完整语言齐平记为增强项，不阻 M2-B 出口。
+- **桌面 W2/W3 与 AGE**：W2 原页 AC 与 W3/AGE 实证均已接收，A2R 静态/标量页沿 2026-12-03 `a2r_overlay` 裁定闭合；`obligation_ledger` `L-29` `D-1108-03` 钉漂移（`3 passed; 5 failed`）继续归 `PLAN-985` 处理。

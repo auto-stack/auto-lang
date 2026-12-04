@@ -45,3 +45,10 @@ PLAN-1055 在共享条件循环规则中从组合 profile 选取一个 `cond` �
 
 交付记录见 [PLAN-1046](../../plans/archive/1046-aac-syntax-source-and-modules.md)，
 装配模型见 [ACE 标准库 context 装配](../stdlib/design/context-source-assembly.md)。
+
+## PLAN-1068 增量（SD-AACCL-01）
+
+- **`for <binding> in <collection>`（`aac` profile）**：`for-in-stmt` 的可迭代形状拆为独立 alt，保持 `range-for` 语义与既有 parse goldens 逐字节不变，CST 无损投影并保留绑定角色；非法形（缺 `in`、range 误用、绑定重名）在 source 阶段具名拒绝。
+- **上下文相关 AGE 裸标签**：`spacer` / `divider` / `sep` / `outlet` 改为 `age-bare-*` 上下文名称（`role=bare-tag`），避免在 `aac` profile 下污染普通函数参数名（如 `std/text` `sep Str`）。
+- **节点 arena 逻辑前沿回收**：`t` 节点池支持 `m_thi` + `node_slot` 复用与 `save/restore` 前沿回退，消除密集模块解析时的 `t.len() > 60000` 伪 `source.projection`。
+- **文法数据确定性生成**：`experimental/ace/aac/syntax/syntax_grammar_data.at` 必须由 `generate-grammar` 从当前 `auto-source.at` 确定性生成纯 LF 输出，禁止手改数据文件。

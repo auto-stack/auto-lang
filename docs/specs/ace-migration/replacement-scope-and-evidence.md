@@ -458,3 +458,8 @@ PLAN-982（M2-A + M2-B 全案交付）完成 AutoMan 侧 ACE 候选生产路径�
 
 - **目标范围**：`crates/auto-lang-ace-host` 移除 crate 级 `#![cfg(windows)]`，将 `shell_bridge`（`ShellHost` / `run_shell_script`）与 pure/console 车道开放至 `x86_64-unknown-linux-gnu` 与 `x86_64-pc-windows-msvc`；`ace-abi` F0 provider 装配（`ProviderEntry`、`register_*provider`、`run_foreign`、`run_sys_script`、`run_console_text`）维持 `#[cfg(windows)]`（非 Windows 返回 `ace.provider/unsupported` 等具名拒绝）。
 - **已验边界**：Windows 与 Linux（WSL2 Ubuntu 22.04 `x86_64-unknown-linux-gnu`）上 `cargo test -p auto-lang-ace-host --lib`（1/1）与 `cargo test -p ace-av-core --lib shell_host`（18/18）通过；消费端 `ash` 在 Linux 实装包上通过 `ace_script`（25/25）与 `ace_repl_linux`（3/3，PTY 会话共享与 Ctrl+C 回收）。macOS 待实机验证。
+
+## PLAN-1068 M2-B 五后端齐平与出口收据（SD-EXIT）
+
+- 2026-12-05，[PLAN-1068](../../plans/archive/1068-ace-m2b-three-backend-parity-and-aac-proof.md) 完成 M2-B 五后端（AV / AC / A2R / A2C / A2PY）齐平与 AAC CL 实证总收口；详细支持矩阵、桌面 W2/W3/AGE 实证与具名遗留边界见 [m2-three-backend-parity.md](m2-three-backend-parity.md) 与 [m2-certification.md](m2-certification.md)。
+- Linux/WSL 用例按 2026-11-14 裁定排除于 Windows 门禁之外，归 `PLAN-1061` / `PLAN-1063` 独立认证；`A2C` 完整语言齐平作为增强项独立跟踪，原 required ABI 与 `V-HELLO` 已全绿交割。

@@ -27,3 +27,8 @@ Spec 归 PLAN-1049 (SD-01) 交付。描述已落地的 Auto 侧控制效果分�
   text ... } }` 声明给出模块/名字/span 分类(`DOMAIN-NODE`),不把领域节点
   静默当作标量运行时代码;无 renderer 时本阶段只签语义,真实 host 执行
   为具名后继(1053)。
+
+## 4. 原语方法与泛型构造事实（SD-AACCL-02，PLAN-1068）
+
+- **`Str` / `char` 原语方法**：`builtin_member_call` 与 `type_prefix_ref` / `type_prefix_kind` 共同识别 `Str.char_at(int) -> char`、`char.to_codepoint() -> int` 与静态 `char.from_codepoint(int) -> char`，接入推导与校验；非接收者类型（如 `int.char_at`）或错参类型在 typecheck 阶段具名拒绝（`type.member` / `type.argument`）。
+- **`List<T>.new()` 泛型构造**：在推导与校验中共用 `generic-atom` 的 `List` / `new` 识别，复用注解类型应用与 intern 表构造 `List<T>`（含嵌套 `List<List<int>>.new()`），零实参通过、额外实参报 `type.argument`，未知类型/参数数错误/未知方法报 `type.unresolved`，不引入隐式转换。
