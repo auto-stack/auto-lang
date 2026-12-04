@@ -2033,7 +2033,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     RExpr::Ref { inner: Box::new(v) }
                 };
                 RExpr::StrFn {
-                    func: format!("a2x_rt_clone_{}", rust_record_name(&rec.name)),
+                    func: format!("a2x_coll_clone_{}", rust_record_name(&rec.name)),
                     args: vec![arg],
                 }
             }
@@ -2922,7 +2922,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                                     other => other,
                                 };
                                 RExpr::StrFn {
-                                    func: format!("a2x_rt_clone_{rec_name}"),
+                                    func: format!("a2x_coll_clone_{rec_name}"),
                                     args: vec![borrowed],
                                 }
                             }
@@ -4605,7 +4605,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     id,
                     rname.clone(),
                     RExpr::StrFn {
-                        func: format!("a2x_rt_clone_{rname}"),
+                        func: format!("a2x_coll_clone_{rname}"),
                         args: vec![RExpr::Ref { inner: Box::new(b) }],
                     },
                     out,

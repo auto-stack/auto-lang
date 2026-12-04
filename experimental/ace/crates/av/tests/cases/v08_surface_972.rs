@@ -376,6 +376,7 @@ fn v08_surface_manifest_and_five_end_exercise() {
             &[
                 "byte_len",
                 "char_code_at",
+                "compare",
                 "contains",
                 "ends_with",
                 "equal",
@@ -388,6 +389,7 @@ fn v08_surface_manifest_and_five_end_exercise() {
                 "scalar_len",
                 "split",
                 "starts_with",
+                "substr",
                 "trim",
                 "upper_ascii",
             ],
@@ -437,17 +439,38 @@ fn v08_surface_manifest_and_five_end_exercise() {
             ],
         ),
     ];
+    // Subsequent M2 stdlib plans (1184/1186/1196/1202-1205) added 8 pure-Auto
+    // assembled modules beyond PLAN-972's 8-module snapshot; list them explicitly
+    // so undeclared modules still fail while PLAN-972's 8-module public surface
+    // remains pinned.
+    const EXTRA_M2_STDLIB_MODULES: &[&str] = &[
+        "csvstream",
+        "datetime",
+        "digest",
+        "gzip",
+        "jsonstream",
+        "regex",
+        "unicode",
+        "url",
+    ];
     let files = ace_core::source::packages::stdlib_assembled_files();
     let mut module_names: Vec<&str> = files
         .iter()
         .map(|(n, _)| n.trim_end_matches(".at"))
         .collect();
     module_names.sort_unstable();
-    let mut required_names: Vec<&str> = required.iter().map(|(m, _)| *m).collect();
-    required_names.sort_unstable();
-    assert_eq!(module_names, required_names, "assembled module set");
+    let mut expected_names: Vec<&str> = required
+        .iter()
+        .map(|(m, _)| *m)
+        .chain(EXTRA_M2_STDLIB_MODULES.iter().copied())
+        .collect();
+    expected_names.sort_unstable();
+    assert_eq!(module_names, expected_names, "assembled module set");
     for (name, content) in &files {
         let module = name.trim_end_matches(".at");
+        if EXTRA_M2_STDLIB_MODULES.contains(&module) {
+            continue;
+        }
         let mut pubs: Vec<&str> = content
             .lines()
             .filter_map(|l| {

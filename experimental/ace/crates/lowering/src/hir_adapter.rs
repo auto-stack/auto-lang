@@ -3863,6 +3863,11 @@ struct Task {
     exit: Option<Exit>,
 }
 
+/// Exact size of the lowering traversal `Task` cell for admission-accounting tests.
+pub fn traversal_task_bytes() -> usize {
+    std::mem::size_of::<Task>()
+}
+
 fn grow_emission<T>(
     values: &mut Vec<T>,
     live: &mut usize,

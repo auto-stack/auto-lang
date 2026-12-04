@@ -1389,6 +1389,10 @@ pub fn print_coll_prelude_from(
     };
     let ctx = PrintCtx::new(&fake);
     let mut out = String::new();
+    if has_recursive_record(&fake) {
+        out.push_str(REC_DEPTH_GUARD_SOURCE);
+        out.push('\n');
+    }
     for r in records {
         out.push_str(&print_record(&ctx, r));
         out.push('\n');
