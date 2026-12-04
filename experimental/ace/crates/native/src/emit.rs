@@ -1372,6 +1372,11 @@ fn emit_unit_coff_mode(
                         import_syms.push(item);
                     }
                 }
+                let has_out_bytes = declaration.resource().is_some_and(|r| {
+                    r.params
+                        .iter()
+                        .any(|p| matches!(p, ace_foreign_contract::resource::ResKind::OutBytes))
+                });
                 if matches!(
                     declaration.function.form,
                     ace_foreign_contract::FnForm::Fallible { .. }
@@ -1379,10 +1384,19 @@ fn emit_unit_coff_mode(
                     .params()
                     .contains(&ace_foreign_contract::LaneKind::Bool)
                     || declaration.result() == ace_foreign_contract::LaneKind::Bool
+                    || has_out_bytes
                 {
                     let item = ("foreign-status-runtime/1".into(), "ace_foreign_fail".into());
                     if !import_syms.contains(&item) {
                         import_syms.push(item);
+                    }
+                }
+                if has_out_bytes {
+                    for sym in ["ace_foreign_out_acquire", "ace_foreign_out_commit"] {
+                        let item = ("foreign-status-runtime/1".into(), sym.into());
+                        if !import_syms.contains(&item) {
+                            import_syms.push(item);
+                        }
                     }
                 }
             }

@@ -510,3 +510,259 @@ fn db975_sqlite_at_packages_module_face() {
             .collect::<Vec<_>>()
     );
 }
+
+#[test]
+fn db975_sqlite_file_persistence_rollback_and_ac_native_pe() {
+    let root = scope("db-file-ac");
+    let sqlite_346 = locate_pinned_sqlite("3.46.0")
+        .expect("pinned SQLite 3.46.0 required in cargo registry (missing pin cannot PASS)");
+    verify_sqlite_pin(&sqlite_346, "3.46.0").expect("the staged pin matches by content");
+
+    let proj = root.join("proj");
+    std::fs::create_dir_all(&proj).unwrap();
+    std::fs::write(proj.join("p967_sqlite.h"), p967_sqlite_header()).unwrap();
+    std::fs::write(proj.join("p967_sqlite.c"), p967_sqlite_source()).unwrap();
+    stage_pinned_sqlite(&proj, &sqlite_346).expect("stages the pinned amalgamation");
+    let provider = open_c_provider(&proj, "p967_sqlite").expect("imports");
+    let sqlite_obj =
+        compile_c_unit(&root, &proj.join("sqlite3.c")).expect("the amalgamation compiles once");
+    let dll = build_c_dll_with(
+        &provider,
+        &root,
+        &[sqlite_obj, proj.join("sqlite3.h")],
+        &sdk_include_dirs(),
+    )
+    .expect("the provider+amalgamation DLL builds");
+    let import_lib = dll.with_extension("lib");
+    assert!(import_lib.is_file(), "p967_sqlite DLL import lib exists");
+
+    let authority = c_authority(&provider, 1);
+    let environment = provider.manifest.clone().admit(&authority).expect("admits");
+    let stdlib_sqlite = include_str!("../../../../../../stdlib/ace/std/sqlite.at");
+
+    // 1. AV file-backed persistence + reopen + rollback
+    let lib = RawLibrary::load(&dll).expect("the DLL loads");
+    let mut table = ForeignStubTable::new(1);
+    for decl in environment.source_declarations_ref() {
+        let symbol = decl.function.symbol.as_str();
+        if !symbol.starts_with("p967_") || !decl.is_fallible() {
+            continue;
+        }
+        let callable = unsafe {
+            ForeignCallable::FallibleOutI32(std::mem::transmute::<
+                _,
+                unsafe extern "C" fn(*const u8, u64, *mut i32) -> i32,
+            >(lib.symbol(symbol).expect("export")))
+        };
+        table
+            .insert(ForeignStub {
+                provider: decl.provider.clone(),
+                symbol: decl.function.symbol.clone(),
+                content_version: decl.content_version.clone(),
+                generation: 1,
+                callable,
+                frame: false,
+            })
+            .unwrap();
+    }
+    let av_db = root.join("p1224_av.db");
+    let av_db_s = av_db.to_string_lossy().replace('\\', "/");
+    let av_seed = run_p975(
+        &format!(
+            r#"use.c p967_sqlite
+{stdlib_sqlite}
+fn main() int {{
+    if sqlite_open("{av_db_s}") != 1 {{ return 10 }}
+    if sqlite_exec("CREATE TABLE t(a INTEGER); INSERT INTO t VALUES (4); INSERT INTO t VALUES (5);") != 1 {{ return 20 }}
+    if sqlite_close() != 1 {{ return 30 }}
+    return 42
+}}"#
+        ),
+        &mut table,
+        &environment,
+    );
+    assert!(
+        matches!(av_seed, ExecOutcome::Success { value: ace_av_core::contract::Value::I32(42), .. }),
+        "AV file seed failed: {av_seed:?}"
+    );
+    assert!(av_db.is_file(), "AV created SQLite file on disk");
+
+    let av_reopen = run_p975(
+        &format!(
+            r#"use.c p967_sqlite
+{stdlib_sqlite}
+fn main() int {{
+    if sqlite_open("{av_db_s}") != 1 {{ return 10 }}
+    if sqlite_query_int("SELECT SUM(a) FROM t") != 9 {{ return 20 }}
+    if sqlite_exec("BEGIN; INSERT INTO t VALUES (100); ROLLBACK;") != 1 {{ return 30 }}
+    if sqlite_query_int("SELECT SUM(a) FROM t") != 9 {{ return 40 }}
+    if sqlite_close() != 1 {{ return 50 }}
+    return 9
+}}"#
+        ),
+        &mut table,
+        &environment,
+    );
+    assert!(
+        matches!(av_reopen, ExecOutcome::Success { value: ace_av_core::contract::Value::I32(9), .. }),
+        "AV file reopen failed: {av_reopen:?}"
+    );
+
+    // 2. Real AC native PE execution with stdlib/ace/std/sqlite.at + pinned p967_sqlite DLL
+    let run_ac_sqlite = |tag: &str, src: &str, expect_exit: i32| {
+        let mut session = ace_source_query::SourceQuerySession::new("p1224db", "m1224db");
+        let caps = [
+            ace_foreign_contract::manual::SOURCE_CAP.to_string(),
+            ace_foreign_contract::resource::RESOURCE_CAP.to_string(),
+        ];
+        let (_prod, units) = ace_native::foreign_lower::compile_source_units(
+            src,
+            "db975nat",
+            &caps,
+            &environment,
+            &mut session,
+        )
+        .expect("compile_source_units");
+        let run_dir = root.join(tag);
+        std::fs::create_dir_all(&run_dir).unwrap();
+        std::fs::copy(&dll, run_dir.join(dll.file_name().unwrap())).unwrap();
+        let mut objs = Vec::new();
+        let mut entry_sym: Option<String> = None;
+        for (i, u) in units.iter().enumerate() {
+            let obj = ace_native::emit::emit_foreign_unit_coff(u, &environment)
+                .expect("emit_foreign_unit_coff");
+            if u.funcs[0].name == "d_main" {
+                entry_sym = Some(obj.symbol.clone());
+            }
+            objs.push((i, obj));
+        }
+        let entry_sym = entry_sym.expect("d_main unit present");
+        let wrapper = ace_native::emit::emit_wrapper_coff(&entry_sym).expect("wrapper");
+        let inputs: Vec<ace_native::link_driver::ObjectInput> = objs
+            .into_iter()
+            .map(|(i, o)| ace_native::link_driver::ObjectInput {
+                name: format!("u{i}"),
+                bytes: o.bytes,
+            })
+            .collect();
+        let linked = ace_native::link_driver::link_only(
+            &inputs,
+            &wrapper,
+            "ac_start",
+            &run_dir,
+            &[import_lib.clone()],
+            "plan1224 sqlite ac",
+        )
+        .expect("link");
+        let out = std::process::Command::new(&linked.exe_path)
+            .current_dir(&run_dir)
+            .output()
+            .expect("run ac sqlite PE");
+        assert_eq!(out.status.code(), Some(expect_exit), "{tag}: exit={:?}", out.status.code());
+    };
+
+    // AC :memory: roundtrip + rollback
+    run_ac_sqlite(
+        "ac_mem",
+        &format!(
+            r#"use.c p967_sqlite
+{stdlib_sqlite}
+fn main() int {{
+    if sqlite_open_memory() != 1 {{ return 10 }}
+    if sqlite_exec("CREATE TABLE t(a INTEGER); INSERT INTO t VALUES (4); INSERT INTO t VALUES (5);") != 1 {{ return 20 }}
+    if sqlite_query_int("SELECT SUM(a) FROM t") != 9 {{ return 30 }}
+    if sqlite_exec("BEGIN; INSERT INTO t VALUES (100); ROLLBACK;") != 1 {{ return 40 }}
+    let s = sqlite_query_int("SELECT SUM(a) FROM t")
+    if sqlite_close() != 1 {{ return 50 }}
+    return s
+}}"#
+        ),
+        9,
+    );
+
+    // AC file-backed persistence across separate PE processes + rollback + failing-tx trap
+    let ac_db = root.join("p1224_ac.db");
+    let ac_db_s = ac_db.to_string_lossy().replace('\\', "/");
+    run_ac_sqlite(
+        "ac_file_seed",
+        &format!(
+            r#"use.c p967_sqlite
+{stdlib_sqlite}
+fn main() int {{
+    if sqlite_open("{ac_db_s}") != 1 {{ return 10 }}
+    if sqlite_exec("CREATE TABLE t(a INTEGER); INSERT INTO t VALUES (4); INSERT INTO t VALUES (5);") != 1 {{ return 20 }}
+    if sqlite_close() != 1 {{ return 30 }}
+    return 42
+}}"#
+        ),
+        42,
+    );
+    assert!(ac_db.is_file(), "AC PE created SQLite file on disk");
+
+    // Process 2: reopen, run tx + ROLLBACK, verify SUM=9 and COUNT=2
+    run_ac_sqlite(
+        "ac_file_reopen",
+        &format!(
+            r#"use.c p967_sqlite
+{stdlib_sqlite}
+fn main() int {{
+    if sqlite_open("{ac_db_s}") != 1 {{ return 10 }}
+    if sqlite_query_int("SELECT SUM(a) FROM t") != 9 {{ return 20 }}
+    if sqlite_query_int("SELECT COUNT(*) FROM t") != 2 {{ return 30 }}
+    if sqlite_exec("BEGIN; INSERT INTO t VALUES (100); ROLLBACK;") != 1 {{ return 40 }}
+    if sqlite_query_int("SELECT SUM(a) FROM t") != 9 {{ return 50 }}
+    if sqlite_close() != 1 {{ return 60 }}
+    return 9
+}}"#
+        ),
+        9,
+    );
+
+    // Process 3: failing SQL inside tx traps with exit 70 without committing
+    run_ac_sqlite(
+        "ac_file_tx_fail",
+        &format!(
+            r#"use.c p967_sqlite
+{stdlib_sqlite}
+fn main() int {{
+    if sqlite_open("{ac_db_s}") != 1 {{ return 10 }}
+    let _s = sqlite_exec("BEGIN; INSERT INTO t VALUES (50);")
+    return sqlite_exec("INSERT INTO missing_tbl VALUES (1)")
+}}"#
+        ),
+        70,
+    );
+
+    // Process 4: reopen after tx_fail confirms uncommitted 50 was rolled back on close/recovery
+    run_ac_sqlite(
+        "ac_file_verify_after_fail",
+        &format!(
+            r#"use.c p967_sqlite
+{stdlib_sqlite}
+fn main() int {{
+    if sqlite_open("{ac_db_s}") != 1 {{ return 10 }}
+    let s = sqlite_query_int("SELECT SUM(a) FROM t")
+    if sqlite_close() != 1 {{ return 20 }}
+    return s
+}}"#
+        ),
+        9,
+    );
+
+    // Negative controls on AC native PE: missing directory open -> exit 70, no file created
+    let bad_dir = root.join("no_such_dir_1224");
+    let bad_db = bad_dir.join("bad.db");
+    let bad_db_s = bad_db.to_string_lossy().replace('\\', "/");
+    run_ac_sqlite(
+        "ac_file_bad_path",
+        &format!(
+            r#"use.c p967_sqlite
+{stdlib_sqlite}
+fn main() int {{
+    return sqlite_open("{bad_db_s}")
+}}"#
+        ),
+        70,
+    );
+    assert!(!bad_dir.exists(), "failed open must not create missing dir");
+}

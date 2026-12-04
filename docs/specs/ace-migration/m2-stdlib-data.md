@@ -126,6 +126,10 @@ JSON 与 CSV 入口对文本的使用是**每次调用一次**区间投影：按
 - **`JsonValue` 兼容方法（`stdlib/ace/std/json_auto.at`）**：新增 `to_string() Str`（委托 `minify` 序列化）、`as_i64() i64` 与 `get_i64(key str) i64`（支持超 `i32` 范围但可精确表示的整数，同时保留既有 `as_int()` / `get_int()` `i32` 合同不变）。
 - **`std.fs` 兼容入口（`stdlib/ace/sys/fs.at`）**：新增 `pub fn mkdir_all(path Str) int`（递归建目录，已存在目录幂等返回 `0`）、`pub fn list_dir(path Str) List<Str>`（基于 `fs_dir_open`/`fs_dir_next`/`fs_dir_close`）与 `pub fn is_binary(path Str) bool`（读首块 ≤8192 字节检测 NUL 字节 `0`）。由 `p1194_package_stdlib_a2r`（V-03）与 `plan1194_stdlib_data_cli` 验证。
 
+### 9. SQLite 包车道与跨进程文件事务（PLAN-1224，2026-12-04）
+
+- **`std.sqlite` 真实 AC 原生 PE 与文件事务**：`db_975::db975_sqlite_file_persistence_rollback_and_ac_native_pe`（`ace-abi` `db975` 4/4 PASS）在 AV 与真实 AC 原生 PE（`stdlib/ace/std/sqlite.at` + 钉版 `p967_sqlite` 3.46.0 DLL/import lib）上验证 `:memory:`、`ROLLBACK`、跨独立 PE 进程文件持久化、失败事务陷阱回滚（退出码 70 且保留 `SUM=9`）及坏路径负控。Windows 宿主按 2026-11-14 裁定排除 Linux 腿，Linux SQLite 边界仍按 `PLAN-1063` 记录。
+
 ## 具名边界与跨 Plan 承接（不冒已支持）
 
 - **外部归属边界**：SQLite 宿主磁盘文件持久化/崩溃恢复归 **`PLAN-973`/`PLAN-1064`**；`packages` 跨模块 `p967_*` provider 执行装配归 **`PLAN-1043`**；schema 迁移策略归 **`PLAN-986`**；**Linux 实跑（PLAN-1063，2026-12-03）**：`json_975`（AV/A2R/A2PY）、`csv_975`（AV/A2R）、`redis_975`（AV/AC-Direct/A2R/A2PY 4/4 对真环回 RESP2）与 `sys_archive_digest_1186`（AV/A2R/A2PY）已在 Aunix `bundle-frozen` `06242db3...` 实跑通过；`std.sqlite`（`use.c p967_sqlite` 外库 `cdylib`）因 `x86_64-unknown-linux-musl` 不支持产 `cdylib` 保持 `NOT_RUN`（详见 [linux-validation](../stdlib/design/linux-validation.md)）；`KNOWN-DEBT-AND-RISKS.md` 记录跨仓待办，旧 `stdlib/auto/encoding/csv.at` 注释占位不参与 AV 加载。

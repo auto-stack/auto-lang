@@ -133,6 +133,7 @@ pub fn assemble_auto_package_stdlib_inputs(
             "std.cli",
             "std.log",
             "std.config",
+            "std.archive",
         ]
         .iter()
         .any(|m| mentions(m));

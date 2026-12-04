@@ -5831,6 +5831,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             size: u64,
         }
         let mut shadows: Vec<RecShadow> = Vec::new();
+        let mut acquired_out: Vec<Value> = Vec::new();
         for (i, p) in res.params.iter().enumerate() {
             let slot = args[i];
             match p {
@@ -5859,7 +5860,39 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     values.push(self.fb.ins().uextend(types::I64, len));
                 }
                 ResKind::OutBytes => {
-                    return Err("foreign out-bytes borrow lane runs on the AV host frame".into());
+                    let buf_id = self.fb.use_var(self.v_scalar(slot)?);
+                    let dst_ss = self.fb.create_sized_stack_slot(StackSlotData::new(
+                        StackSlotKind::ExplicitSlot,
+                        8,
+                        3,
+                    ));
+                    let cap_ss = self.fb.create_sized_stack_slot(StackSlotData::new(
+                        StackSlotKind::ExplicitSlot,
+                        8,
+                        3,
+                    ));
+                    let dst_addr = self.fb.ins().stack_addr(types::I64, dst_ss, 0);
+                    let cap_addr = self.fb.ins().stack_addr(types::I64, cap_ss, 0);
+                    let mut acq_sig =
+                        Signature::new(cranelift_codegen::isa::CallConv::WindowsFastcall);
+                    acq_sig.params.push(AbiParam::new(types::I32));
+                    acq_sig.params.push(AbiParam::new(types::I64));
+                    acq_sig.params.push(AbiParam::new(types::I64));
+                    acq_sig.returns.push(AbiParam::new(types::I32));
+                    let acq_id = self
+                        .om
+                        .declare_function("ace_foreign_out_acquire", Linkage::Import, &acq_sig)
+                        .map_err(|e| format!("declare ace_foreign_out_acquire: {e}"))?;
+                    let acq_ref = self.om.declare_func_in_func(acq_id, self.fb.func);
+                    let acq_call = self.fb.ins().call(acq_ref, &[buf_id, dst_addr, cap_addr]);
+                    let acq_st = self.fb.inst_results(acq_call)[0];
+                    let acq_bad = self.fb.ins().icmp_imm(IntCC::NotEqual, acq_st, 0);
+                    self.foreign_failure_on(acq_bad, acq_st)?;
+                    let dst_ptr = self.fb.ins().stack_load(types::I64, dst_ss, 0);
+                    let cap = self.fb.ins().stack_load(types::I64, cap_ss, 0);
+                    values.push(dst_ptr);
+                    values.push(cap);
+                    acquired_out.push(buf_id);
                 }
                 ResKind::Rec { role, .. } => {
                     let addr = self.view_addr(slot)?;
@@ -5983,6 +6016,22 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     ResOut::I64 | ResOut::Handle { .. } => checked_narrow!(result, false),
                     ResOut::U64 => checked_narrow!(result, true),
                 };
+                for buf_id in &acquired_out {
+                    let mut cmt_sig =
+                        Signature::new(cranelift_codegen::isa::CallConv::WindowsFastcall);
+                    cmt_sig.params.push(AbiParam::new(types::I32));
+                    cmt_sig.params.push(AbiParam::new(types::I32));
+                    cmt_sig.returns.push(AbiParam::new(types::I32));
+                    let cmt_id = self
+                        .om
+                        .declare_function("ace_foreign_out_commit", Linkage::Import, &cmt_sig)
+                        .map_err(|e| format!("declare ace_foreign_out_commit: {e}"))?;
+                    let cmt_ref = self.om.declare_func_in_func(cmt_id, self.fb.func);
+                    let cmt_call = self.fb.ins().call(cmt_ref, &[*buf_id, result]);
+                    let cmt_st = self.fb.inst_results(cmt_call)[0];
+                    let cmt_bad = self.fb.ins().icmp_imm(IntCC::NotEqual, cmt_st, 0);
+                    self.foreign_failure_on(cmt_bad, cmt_st)?;
+                }
                 self.def_scalar(dst, result)?;
             }
             ResourceForm::Fallible { out, .. } => {
@@ -6022,6 +6071,22 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     ResOut::I64 | ResOut::Handle { .. } => checked_narrow!(loaded, false),
                     ResOut::U64 => checked_narrow!(loaded, true),
                 };
+                for buf_id in &acquired_out {
+                    let mut cmt_sig =
+                        Signature::new(cranelift_codegen::isa::CallConv::WindowsFastcall);
+                    cmt_sig.params.push(AbiParam::new(types::I32));
+                    cmt_sig.params.push(AbiParam::new(types::I32));
+                    cmt_sig.returns.push(AbiParam::new(types::I32));
+                    let cmt_id = self
+                        .om
+                        .declare_function("ace_foreign_out_commit", Linkage::Import, &cmt_sig)
+                        .map_err(|e| format!("declare ace_foreign_out_commit: {e}"))?;
+                    let cmt_ref = self.om.declare_func_in_func(cmt_id, self.fb.func);
+                    let cmt_call = self.fb.ins().call(cmt_ref, &[*buf_id, result]);
+                    let cmt_st = self.fb.inst_results(cmt_call)[0];
+                    let cmt_bad = self.fb.ins().icmp_imm(IntCC::NotEqual, cmt_st, 0);
+                    self.foreign_failure_on(cmt_bad, cmt_st)?;
+                }
                 self.def_scalar(dst, result)?;
                 for sh in shadows {
                     self.copy_bytes_aligned(sh.orig, sh.shadow, sh.size, true);

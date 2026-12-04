@@ -294,6 +294,8 @@ const ASM_CLI_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/c
 const ASM_LOG_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/log.at");
 /// PLAN-1231 T-04: pure-Auto L3 in-memory .env & TOML-lite config parser.
 const ASM_CONFIG_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/config.at");
+/// PLAN-1232 T-03: pure-Auto L3 streaming decompression & pure-Auto ZIP reader.
+const ASM_ARCHIVE_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/archive.at");
 
 /// 装配标准库集的平铺文件闭包（discover/assemble 消费；按名排序由调用方
 /// 的 assemble 逻辑负责）。纯 Auto 模块无来源候选（provider 选择面允许
@@ -328,6 +330,7 @@ pub fn stdlib_assembled_files() -> Vec<(String, String)> {
         ("cli.at".to_string(), ASM_CLI_PUBLIC.to_string()),
         ("log.at".to_string(), ASM_LOG_PUBLIC.to_string()),
         ("config.at".to_string(), ASM_CONFIG_PUBLIC.to_string()),
+        ("archive.at".to_string(), ASM_ARCHIVE_PUBLIC.to_string()),
     ]
 }
 
@@ -453,6 +456,7 @@ pub fn is_frozen_std_assembled_module(
         || matches!(id, "cli" if source == ASM_CLI_PUBLIC)
         || matches!(id, "log" if source == ASM_LOG_PUBLIC)
         || matches!(id, "config" if source == ASM_CONFIG_PUBLIC)
+        || matches!(id, "archive" if source == ASM_ARCHIVE_PUBLIC)
 }
 
 #[cfg(test)]

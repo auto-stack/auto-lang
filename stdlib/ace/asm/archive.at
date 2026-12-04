@@ -1,0 +1,462 @@
+// ACE assembled stdlib L3 streaming decompression & pure-Auto ZIP reader (PLAN-1232 T-03):
+// - Composable std.streamio (BufReader/BufWriter) Gzip decompression pipeline
+// - Pure-Auto in-memory / Storage ZIP archive reader (Stored Method 0 & Deflated Method 8)
+// Zero OS/platform imports; compatible with AV, AC PE, and A2R.
+
+use std.gzip.deflate_decompress_bytes
+use std.gzip.gzip_reader_new
+use std.gzip.gzip_reader_feed
+use std.gzip.gzip_reader_finish
+use std.gzip.gzip_reader_read
+use std.gzip.gzip_reader_total_out
+use std.digest.crc32_verify
+use std.memstorage.fixed_new
+use std.memstorage.storage_len
+use std.memstorage.storage_read_slice
+use std.streamio.reader_new
+use std.streamio.writer_new
+use std.streamio.buf_reader_new
+use std.streamio.buf_reader_read
+use std.streamio.buf_writer_new
+use std.streamio.buf_writer_write
+use std.streamio.buf_writer_flush
+use std.bytes.utf8_len
+use std.bytes.byte_of
+use std.bytes.decode_utf8
+
+// ---- Constants -------------------------------------------------------------
+
+pub fn ZIP_OK() int { return 0 }
+pub fn ZIP_ERR_CORRUPT() int { return -1 }
+pub fn ZIP_ERR_OVER_LIMIT() int { return -2 }
+pub fn ZIP_ERR_CRC_MISMATCH() int { return -3 }
+pub fn ZIP_ERR_UNSUPPORTED() int { return -4 }
+pub fn ZIP_ERR_UNSAFE_PATH() int { return -5 }
+pub fn ZIP_ERR_NOT_FOUND() int { return -6 }
+pub fn ZIP_ERR_INVALID_ARG() int { return -7 }
+
+pub fn ZIP_METHOD_STORED() int { return 0 }
+pub fn ZIP_METHOD_DEFLATED() int { return 8 }
+pub fn ZIP_MAX_ENTRIES() int { return 4096 }
+pub fn ZIP_MAX_ARCHIVE_BYTES() int { return 16777216 }
+
+// ---- 1. Composable std.streamio Gzip decompression pipeline ----------------
+
+pub fn gzip_stream_copy(br List<int>, r List<int>, src_store List<int>, rbuf List<int>, bw List<int>, w List<int>, dst_store List<int>, wbuf List<int>, max_bytes int) int {
+    var gr = gzip_reader_new(max_bytes)
+    var chunk = List<int>.new()
+    for (true) {
+        chunk.clear()
+        let nr = buf_reader_read(br, r, src_store, rbuf, chunk, 256)
+        if (nr < 0) { return nr }
+        if (nr == 0) { break }
+        let fr = gzip_reader_feed(gr, chunk, 0, nr)
+        if (fr < 0) { return fr }
+    }
+    let fin = gzip_reader_finish(gr)
+    if (fin < 0) { return fin }
+
+    var pbuf = List<int>.new()
+    for (true) {
+        pbuf.clear()
+        let np = gzip_reader_read(gr, pbuf, 256)
+        if (np < 0) { return np }
+        if (np == 0) { break }
+        let nw = buf_writer_write(bw, w, dst_store, wbuf, pbuf, 0, np)
+        if (nw < 0) { return nw }
+    }
+    let fl = buf_writer_flush(bw, w, dst_store, wbuf)
+    if (fl < 0) { return fl }
+    return gzip_reader_total_out(gr)
+}
+
+pub fn gzip_decompress_storage(src_store List<int>, dst_store List<int>, max_bytes int) int {
+    var r = reader_new(0)
+    var br = buf_reader_new()
+    var rbuf = fixed_new(256)
+    var w = writer_new(0)
+    var bw = buf_writer_new()
+    var wbuf = fixed_new(256)
+    return gzip_stream_copy(br, r, src_store, rbuf, bw, w, dst_store, wbuf, max_bytes)
+}
+
+// ---- 2. Pure-Auto ZIP Archive Reader ---------------------------------------
+
+fn rd_u16_le(raw List<int>, pos int) int {
+    return raw.get(pos) + raw.get(pos + 1) * 256
+}
+
+fn rd_u32_i64(raw List<int>, pos int) i64 {
+    let b0 = raw.get(pos).to(i64)
+    let b1 = raw.get(pos + 1).to(i64)
+    let b2 = raw.get(pos + 2).to(i64)
+    let b3 = raw.get(pos + 3).to(i64)
+    return b0 + b1 * 256i64 + b2 * 65536i64 + b3 * 16777216i64
+}
+
+fn str_to_utf8(s Str, out List<int>) int {
+    let n = s.len()
+    var i = 0
+    for (i < n) {
+        let cp = s.char_at(i).to_codepoint()
+        let nb = utf8_len(cp)
+        var k = 0
+        for (k < nb) {
+            out.push(byte_of(cp, k))
+            k = k + 1
+        }
+        i = i + 1
+    }
+    return 0
+}
+
+fn decode_slice(buf List<int>, off int, blen int) Str {
+    if (blen <= 0) { return "" }
+    var sub = List<int>.new()
+    var i = 0
+    for (i < blen) {
+        sub.push(buf.get(off + i))
+        i = i + 1
+    }
+    let dec = decode_utf8(sub)
+    var out = ""
+    is dec {
+        Some(s) -> { out = s }
+        None -> {}
+    }
+    return out
+}
+
+fn is_safe_entry_name(raw List<int>, off int, nlen int) bool {
+    if (nlen <= 0) { return false }
+    let b0 = raw.get(off)
+    if (b0 == 47 || b0 == 92) { return false }
+    var seg_start = 0
+    var i = 0
+    for (i < nlen) {
+        let b = raw.get(off + i)
+        if (b == 0 || b == 92) { return false }
+        if (b == 47) {
+            let slen = i - seg_start
+            if (slen == 2 && raw.get(off + seg_start) == 46 && raw.get(off + seg_start + 1) == 46) {
+                return false
+            }
+            seg_start = i + 1
+        }
+        i = i + 1
+    }
+    let tail_len = nlen - seg_start
+    if (tail_len == 2 && raw.get(off + seg_start) == 46 && raw.get(off + seg_start + 1) == 46) {
+        return false
+    }
+    return true
+}
+
+fn find_eocd(raw List<int>, n int) int {
+    if (n < 22) { return -1 }
+    var min_off = n - 65557
+    if (min_off < 0) { min_off = 0 }
+    var p = n - 22
+    for (p >= min_off) {
+        if (raw.get(p) == 80 && raw.get(p + 1) == 75 && raw.get(p + 2) == 5 && raw.get(p + 3) == 6) {
+            let clen = rd_u16_le(raw, p + 20)
+            if (p + 22 + clen == n) {
+                return p
+            }
+        }
+        p = p - 1
+    }
+    return -1
+}
+
+fn zr_err(code int) List<int> {
+    var zr = List<int>.new()
+    zr.push(0)
+    zr.push(code)
+    zr.push(0)
+    return zr
+}
+
+// Index layout:
+//   zr[0] = ok (1 or 0)
+//   zr[1] = err_code
+//   zr[2] = entry_count
+//   zr[3..] = entries:
+//     [method, crc_lo16, crc_hi16, comp_size, uncomp_size, data_off, name_len, name_bytes...]
+
+pub fn zip_reader_open_bytes(raw List<int>) List<int> {
+    let n = raw.len()
+    if (n > ZIP_MAX_ARCHIVE_BYTES()) {
+        return zr_err(ZIP_ERR_OVER_LIMIT())
+    }
+    var vi = 0
+    for (vi < n) {
+        let bv = raw.get(vi)
+        if (bv < 0 || bv > 255) {
+            return zr_err(ZIP_ERR_INVALID_ARG())
+        }
+        vi = vi + 1
+    }
+    let eocd = find_eocd(raw, n)
+    if (eocd < 0) {
+        return zr_err(ZIP_ERR_CORRUPT())
+    }
+    let disk_no = rd_u16_le(raw, eocd + 4)
+    let cd_disk = rd_u16_le(raw, eocd + 6)
+    let entries_disk = rd_u16_le(raw, eocd + 8)
+    let entries_total = rd_u16_le(raw, eocd + 10)
+    let cd_size64 = rd_u32_i64(raw, eocd + 12)
+    let cd_off64 = rd_u32_i64(raw, eocd + 16)
+    if (disk_no != 0 || cd_disk != 0 || entries_disk != entries_total) {
+        return zr_err(ZIP_ERR_UNSUPPORTED())
+    }
+    if (entries_total == 65535 || cd_size64 == 4294967295i64 || cd_off64 == 4294967295i64) {
+        return zr_err(ZIP_ERR_UNSUPPORTED())
+    }
+    if (entries_total > ZIP_MAX_ENTRIES()) {
+        return zr_err(ZIP_ERR_OVER_LIMIT())
+    }
+    let cd_off = cd_off64.to(i32)
+    let cd_size = cd_size64.to(i32)
+    if (cd_off < 0 || cd_size < 0 || cd_off64 + cd_size64 > eocd.to(i64)) {
+        return zr_err(ZIP_ERR_CORRUPT())
+    }
+
+    var zr = List<int>.new()
+    zr.push(1)
+    zr.push(ZIP_OK())
+    zr.push(entries_total)
+
+    var pos = cd_off
+    let cd_end = cd_off + cd_size
+    var ei = 0
+    for (ei < entries_total) {
+        if (pos + 46 > cd_end) { return zr_err(ZIP_ERR_CORRUPT()) }
+        if (raw.get(pos) != 80 || raw.get(pos + 1) != 75 || raw.get(pos + 2) != 1 || raw.get(pos + 3) != 2) {
+            return zr_err(ZIP_ERR_CORRUPT())
+        }
+        let flags = rd_u16_le(raw, pos + 8)
+        let method = rd_u16_le(raw, pos + 10)
+        let crc_lo = rd_u16_le(raw, pos + 16)
+        let crc_hi = rd_u16_le(raw, pos + 18)
+        let comp64 = rd_u32_i64(raw, pos + 20)
+        let uncomp64 = rd_u32_i64(raw, pos + 24)
+        let nlen = rd_u16_le(raw, pos + 28)
+        let elen = rd_u16_le(raw, pos + 30)
+        let clen = rd_u16_le(raw, pos + 32)
+        let lfh64 = rd_u32_i64(raw, pos + 42)
+        if (pos + 46 + nlen + elen + clen > cd_end) {
+            return zr_err(ZIP_ERR_CORRUPT())
+        }
+        if (flags % 2 == 1) {
+            return zr_err(ZIP_ERR_UNSUPPORTED())
+        }
+        if (method != ZIP_METHOD_STORED() && method != ZIP_METHOD_DEFLATED()) {
+            return zr_err(ZIP_ERR_UNSUPPORTED())
+        }
+        if (comp64 == 4294967295i64 || uncomp64 == 4294967295i64 || lfh64 == 4294967295i64) {
+            return zr_err(ZIP_ERR_UNSUPPORTED())
+        }
+        if (!is_safe_entry_name(raw, pos + 46, nlen)) {
+            return zr_err(ZIP_ERR_UNSAFE_PATH())
+        }
+        if (lfh64 + 30i64 > cd_off64) {
+            return zr_err(ZIP_ERR_CORRUPT())
+        }
+        let lfh = lfh64.to(i32)
+        if (raw.get(lfh) != 80 || raw.get(lfh + 1) != 75 || raw.get(lfh + 2) != 3 || raw.get(lfh + 3) != 4) {
+            return zr_err(ZIP_ERR_CORRUPT())
+        }
+        let lfh_nlen = rd_u16_le(raw, lfh + 26)
+        let lfh_elen = rd_u16_le(raw, lfh + 28)
+        let data_off64 = lfh64 + 30i64 + lfh_nlen.to(i64) + lfh_elen.to(i64)
+        if (data_off64 + comp64 > cd_off64) {
+            return zr_err(ZIP_ERR_CORRUPT())
+        }
+        let comp_sz = comp64.to(i32)
+        let uncomp_sz = uncomp64.to(i32)
+        let data_off = data_off64.to(i32)
+
+        zr.push(method)
+        zr.push(crc_lo)
+        zr.push(crc_hi)
+        zr.push(comp_sz)
+        zr.push(uncomp_sz)
+        zr.push(data_off)
+        zr.push(nlen)
+        var ni = 0
+        for (ni < nlen) {
+            zr.push(raw.get(pos + 46 + ni))
+            ni = ni + 1
+        }
+
+        pos = pos + 46 + nlen + elen + clen
+        ei = ei + 1
+    }
+    return zr
+}
+
+pub fn zip_reader_open_storage(src_store List<int>) List<int> {
+    let slen = storage_len(src_store)
+    if (slen < 0) { return zr_err(ZIP_ERR_INVALID_ARG()) }
+    var raw = List<int>.new()
+    let rrc = storage_read_slice(src_store, 0, slen, raw)
+    if (rrc < 0) { return zr_err(ZIP_ERR_INVALID_ARG()) }
+    return zip_reader_open_bytes(raw)
+}
+
+fn zr_entry_pos(zr List<int>, idx int) int {
+    if (zr.len() < 3 || zr.get(0) != 1) { return -1 }
+    let cnt = zr.get(2)
+    if (idx < 0 || idx >= cnt) { return -1 }
+    var pos = 3
+    var i = 0
+    for (i < idx) {
+        let nlen = zr.get(pos + 6)
+        pos = pos + 7 + nlen
+        i = i + 1
+    }
+    return pos
+}
+
+pub fn zip_reader_ok(zr List<int>) bool {
+    if (zr.len() < 3) { return false }
+    return zr.get(0) == 1
+}
+
+pub fn zip_reader_err(zr List<int>) int {
+    if (zr.len() < 3) { return ZIP_ERR_INVALID_ARG() }
+    return zr.get(1)
+}
+
+pub fn zip_reader_entry_count(zr List<int>) int {
+    if (zr.len() < 3 || zr.get(0) != 1) { return 0 }
+    return zr.get(2)
+}
+
+pub fn zip_reader_entry_name(zr List<int>, idx int) Str {
+    let pos = zr_entry_pos(zr, idx)
+    if (pos < 0) { return "" }
+    return decode_slice(zr, pos + 7, zr.get(pos + 6))
+}
+
+pub fn zip_reader_entry_method(zr List<int>, idx int) int {
+    let pos = zr_entry_pos(zr, idx)
+    if (pos < 0) { return -1 }
+    return zr.get(pos)
+}
+
+pub fn zip_reader_entry_comp_size(zr List<int>, idx int) int {
+    let pos = zr_entry_pos(zr, idx)
+    if (pos < 0) { return -1 }
+    return zr.get(pos + 3)
+}
+
+pub fn zip_reader_entry_uncomp_size(zr List<int>, idx int) int {
+    let pos = zr_entry_pos(zr, idx)
+    if (pos < 0) { return -1 }
+    return zr.get(pos + 4)
+}
+
+pub fn zip_reader_find_entry(zr List<int>, name Str) int {
+    if (zr.len() < 3 || zr.get(0) != 1) { return -1 }
+    var nbytes = List<int>.new()
+    let _u = str_to_utf8(name, nbytes)
+    let want_len = nbytes.len()
+    let cnt = zr.get(2)
+    var pos = 3
+    var i = 0
+    for (i < cnt) {
+        let nlen = zr.get(pos + 6)
+        if (nlen == want_len) {
+            var eq = true
+            var j = 0
+            for (j < nlen) {
+                if (zr.get(pos + 7 + j) != nbytes.get(j)) { eq = false }
+                j = j + 1
+            }
+            if (eq) { return i }
+        }
+        pos = pos + 7 + nlen
+        i = i + 1
+    }
+    return -1
+}
+
+pub fn zip_reader_read_entry_bytes(zr List<int>, raw List<int>, idx int, max_bytes int, out List<int>) int {
+    out.clear()
+    if (max_bytes < 0) { return ZIP_ERR_INVALID_ARG() }
+    let pos = zr_entry_pos(zr, idx)
+    if (pos < 0) { return ZIP_ERR_NOT_FOUND() }
+
+    let method = zr.get(pos)
+    let crc_lo = zr.get(pos + 1)
+    let crc_hi = zr.get(pos + 2)
+    let comp_sz = zr.get(pos + 3)
+    let uncomp_sz = zr.get(pos + 4)
+    let data_off = zr.get(pos + 5)
+
+    if (data_off < 0 || comp_sz < 0 || data_off + comp_sz > raw.len()) {
+        return ZIP_ERR_CORRUPT()
+    }
+    if (uncomp_sz > max_bytes) {
+        return ZIP_ERR_OVER_LIMIT()
+    }
+
+    if (method == ZIP_METHOD_STORED()) {
+        if (comp_sz != uncomp_sz || comp_sz > max_bytes) {
+            return ZIP_ERR_OVER_LIMIT()
+        }
+        var i = 0
+        for (i < comp_sz) {
+            out.push(raw.get(data_off + i))
+            i = i + 1
+        }
+    } else {
+        if (method == ZIP_METHOD_DEFLATED()) {
+            var comp = List<int>.new()
+            var i = 0
+            for (i < comp_sz) {
+                comp.push(raw.get(data_off + i))
+                i = i + 1
+            }
+            let st = deflate_decompress_bytes(comp, max_bytes, out)
+            if (st != 0) {
+                out.clear()
+                return st
+            }
+        } else {
+            return ZIP_ERR_UNSUPPORTED()
+        }
+    }
+
+    if (out.len() != uncomp_sz) {
+        out.clear()
+        return ZIP_ERR_CORRUPT()
+    }
+    if (!crc32_verify(out, crc_hi, crc_lo)) {
+        out.clear()
+        return ZIP_ERR_CRC_MISMATCH()
+    }
+    return out.len()
+}
+
+pub fn zip_reader_extract_to_writer(zr List<int>, src_store List<int>, idx int, bw List<int>, w List<int>, dst_store List<int>, wbuf List<int>, max_bytes int) int {
+    let slen = storage_len(src_store)
+    if (slen < 0) { return ZIP_ERR_INVALID_ARG() }
+    var raw = List<int>.new()
+    let rrc = storage_read_slice(src_store, 0, slen, raw)
+    if (rrc < 0) { return ZIP_ERR_INVALID_ARG() }
+
+    var plain = List<int>.new()
+    let rc = zip_reader_read_entry_bytes(zr, raw, idx, max_bytes, plain)
+    if (rc < 0) { return rc }
+
+    if (rc > 0) {
+        let nw = buf_writer_write(bw, w, dst_store, wbuf, plain, 0, rc)
+        if (nw < 0) { return nw }
+        let fl = buf_writer_flush(bw, w, dst_store, wbuf)
+        if (fl < 0) { return fl }
+    }
+    return rc
+}
