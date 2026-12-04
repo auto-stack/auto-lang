@@ -635,6 +635,7 @@ fn add_model(
             &input_names,
             &str_owned_fields,
             &store_targets,
+            false,
             &mut seq,
         );
         output.handlers.push(AgeWidgetRuntimeHandler {
@@ -1028,19 +1029,20 @@ fn expand_store_call_markers(
     input_names: &[String],
     str_owned_fields: &[bool],
     targets: &BTreeMap<String, (String, Vec<TypeAnn>)>,
+    preserve_on_unwind: bool,
     seq: &mut usize,
 ) {
     let mut out = Vec::with_capacity(stmts.len());
     for mut stmt in stmts.drain(..) {
         match &mut stmt {
             Stmt::If { then, els, .. } => {
-                expand_store_call_markers(&mut then.stmts, node, model, queues, input_names, str_owned_fields, targets, seq);
+                expand_store_call_markers(&mut then.stmts, node, model, queues, input_names, str_owned_fields, targets, preserve_on_unwind, seq);
                 if let Some(els) = els {
-                    expand_store_call_markers(&mut els.stmts, node, model, queues, input_names, str_owned_fields, targets, seq);
+                    expand_store_call_markers(&mut els.stmts, node, model, queues, input_names, str_owned_fields, targets, preserve_on_unwind, seq);
                 }
             }
             Stmt::While { body, .. } | Stmt::Loop { body, .. } | Stmt::ForIn { body, .. } => {
-                expand_store_call_markers(&mut body.stmts, node, model, queues, input_names, str_owned_fields, targets, seq);
+                expand_store_call_markers(&mut body.stmts, node, model, queues, input_names, str_owned_fields, targets, preserve_on_unwind, seq);
             }
             Stmt::Try {
                 body,
@@ -1048,12 +1050,12 @@ fn expand_store_call_markers(
                 finally,
                 ..
             } => {
-                expand_store_call_markers(&mut body.stmts, node, model, queues, input_names, str_owned_fields, targets, seq);
+                expand_store_call_markers(&mut body.stmts, node, model, queues, input_names, str_owned_fields, targets, true, seq);
                 if let Some(catch) = catch {
-                    expand_store_call_markers(&mut catch.body.stmts, node, model, queues, input_names, str_owned_fields, targets, seq);
+                    expand_store_call_markers(&mut catch.body.stmts, node, model, queues, input_names, str_owned_fields, targets, preserve_on_unwind, seq);
                 }
                 if let Some(finally) = finally {
-                    expand_store_call_markers(&mut finally.stmts, node, model, queues, input_names, str_owned_fields, targets, seq);
+                    expand_store_call_markers(&mut finally.stmts, node, model, queues, input_names, str_owned_fields, targets, preserve_on_unwind, seq);
                 }
             }
             _ => {}
@@ -1095,19 +1097,54 @@ fn expand_store_call_markers(
             arg_locals.push(local_ident);
         }
         // 2) Pack current field locals + queues into Model { ... } and call target transition fn.
+        // Inside `try { ... }`, a throw before Step 3 unpacks would leave moved
+        // state slots dead on `catch` -> handler return; snapshot via `let` so
+        // `resolve.rs::is_age_state_slot` clones owned slots while scalars copy.
         let mut fields: Vec<NamedCtorField> = node
             .fields
             .iter()
-            .map(|field| NamedCtorField {
-                name: ident(&field.name, field.span),
-                value: variable(&ident(local_name(0, &field.name), field.span)),
-                span: field.span,
+            .enumerate()
+            .map(|(fi, field)| {
+                let src_ident = ident(local_name(0, &field.name), field.span);
+                let val_ident = if preserve_on_unwind {
+                    let snap = ident(format!("__age_sc_f_{call_id}_{fi}"), field.span);
+                    out.push(Stmt::Let {
+                        kw: field.span,
+                        name: snap.clone(),
+                        ann: None,
+                        mutable: false,
+                        value: variable(&src_ident),
+                        span: field.span,
+                    });
+                    snap
+                } else {
+                    src_ident
+                };
+                NamedCtorField {
+                    name: ident(&field.name, field.span),
+                    value: variable(&val_ident),
+                    span: field.span,
+                }
             })
             .collect();
-        for &queue in queues {
+        for (qi, &queue) in queues.iter().enumerate() {
             let q = ident(queue, span);
+            let val_ident = if preserve_on_unwind {
+                let snap = ident(format!("__age_sc_q_{call_id}_{qi}"), span);
+                out.push(Stmt::Let {
+                    kw: span,
+                    name: snap.clone(),
+                    ann: None,
+                    mutable: false,
+                    value: variable(&q),
+                    span,
+                });
+                snap
+            } else {
+                q.clone()
+            };
             fields.push(NamedCtorField {
-                value: variable(&q),
+                value: variable(&val_ident),
                 name: q,
                 span,
             });
