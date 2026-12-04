@@ -1170,7 +1170,7 @@ B仍按原EVENT-SPLIT/三波/UI→OS→候选/安装/退役；不等完整982/98
 | Wave 1-B | [1219 FFI 帧边界、AV/C 与 Linux Provider 对齐](../../plans/archive/1219-m2-ffi-frames-avc-and-linux-providers.md) | `archived`（7/7 已落主）。`FFI Frame` 契约、`stdlib/ace/avc/` 骨架与 Linux 宿主双端 Provider 实跑。 |
 | Wave 1-C | [1220 Storage 落地与可组合字节流 I/O](../../plans/archive/1220-m2-storage-and-composable-io.md) | `archived（7/7 已落主）`。`Storage<T>`（`Fixed`/`Heap`/`Arena`/`Pool`）落地与 `Reader`/`Writer`/`Buf`/`Tee`/`Limit` 积木链。 |
 | Wave 2-A | [1228 Storage 绑定容器族与纯 Auto 算法](../../plans/archive/1228-m2-storage-bound-collections-and-algorithms.md) | `archived（7/7 已落主）`。`std.collections`（`RingBuf`/`Vec`/`HashMap`/`HashSet`）与 `std.algo`（稳定排序/二分查找）。 |
-| Wave 2-B | [1229 CSPRNG、HMAC、HKDF 与 ChaCha20-Poly1305](../../plans/1229-m2-csprng-hmac-hkdf-and-aead.md) | `drafting`（0/7）。`std.rand.secure_bytes` 与 `std.crypto`（`ct_eq`/HMAC/HKDF/ChaCha20-Poly1305）。 |
+| Wave 2-B | [1229 CSPRNG、HMAC、HKDF 与 ChaCha20-Poly1305](../../plans/archive/1229-m2-csprng-hmac-hkdf-and-aead.md) | `archived（7/7 已落主）`。`std.rand.secure_bytes` 与 `std.crypto`（`ct_eq`/HMAC/HKDF/ChaCha20-Poly1305）。 |
 | Wave 2-C | [1230 结构化取消与可组合同步原语](../../plans/1230-m2-structured-concurrency-sync-and-cancelscope.md) | `drafting`（0/7）。`std.cancel`（`CancelScope`/`Deadline`）与 `std.sync`（`Mutex`/`RwLock`/`Condvar`/有界 `Channel`）。 |
 
 ### 已交付纯 Auto 积木与 Wave 2–4 待建方向（2026-12-04）
@@ -1182,7 +1182,7 @@ B仍按原EVENT-SPLIT/三波/UI→OS→候选/安装/退役；不等完整982/98
 | **流式 JSON／CSV** | [PLAN-1204](../../plans/archive/1204-m2-streaming-json-and-csv.md) `archived`（7/7 已落主）：纯 Auto 增量流式 `std.jsonstream`（含精确 `u64`/`i64`）与 `std.csvstream`。 |
 | **流式压缩与归档写入** | [PLAN-1196](../../plans/archive/1196-m2-streaming-compression-and-archive-write.md) `archived`（7/7 已落主）：已交 `std.gzip`、`std.gzipfile` 与 `std.zip` Stored 写入（复用 `std.digest` 公共 CRC-32）。 |
 | **脚本常用库（首片）** | [PLAN-1202](../../plans/archive/1202-m2-datetime-duration-and-rfc3339.md) `archived`（7/7 已落主）：纯 Auto `std.datetime`（Duration、UTC 日期时间、RFC 3339）与 `std.time.now_rfc3339_utc()`。 |
-| **Wave 2 进展** | [PLAN-1228](../../plans/archive/1228-m2-storage-bound-collections-and-algorithms.md)（`archived`，7/7 已落主）、[PLAN-1229](../../plans/1229-m2-csprng-hmac-hkdf-and-aead.md)（`drafting`，0/7）、[PLAN-1230](../../plans/1230-m2-structured-concurrency-sync-and-cancelscope.md)（`drafting`，0/7）。 |
+| **Wave 2 进展** | [PLAN-1228](../../plans/archive/1228-m2-storage-bound-collections-and-algorithms.md)（`archived`，7/7 已落主）、[PLAN-1229](../../plans/archive/1229-m2-csprng-hmac-hkdf-and-aead.md)（`archived`，7/7 已落主）、[PLAN-1230](../../plans/1230-m2-structured-concurrency-sync-and-cancelscope.md)（`drafting`，0/7）。 |
 | **Wave 3 待建** | `std.cli`、结构化日志与环境/配置解析；Gzip/Deflate/Zip 流式解压与归档读取；进程管道、信号处理与终端控制（TTY）。 |
 | **Wave 4 待建** | 异步 I/O 反应器与结构化任务组（Reactor/TaskGroup）；六端矩阵对齐、零开销裁剪审计与文档生成。 |
 

@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1229
-status: drafting               # drafting → executing → execution_done → reviewed → archived
+status: archived               # drafting → executing → execution_done → reviewed → archived
 plan_revision: 1
 feature_name: m2-csprng-hmac-hkdf-and-aead
 author: []
@@ -10,6 +10,7 @@ design:
   - docs/design/72-ace-modular-stdlib-evolution.md
 specs:
   - docs/specs/stdlib/design/ace-digests-and-checksums.md
+  - docs/specs/stdlib/design/ace-crypto.md
 supersedes_spec_components: []
 new_spec_components:
   - stdlib/sys/rand-bytes
@@ -19,7 +20,7 @@ touched_goals:
   - ace-m2-crypto-foundation
 affects:
   - docs/specs/stdlib/design/ace-digests-and-checksums.md
-current_step: 0
+current_step: 7
 total_steps: 7
 ---
 
@@ -99,17 +100,20 @@ total_steps: 7
 
 ## 8. 执行步骤
 
-- [ ] `T-01`: (`work`) 创建 `D:/autostack/.wt/lang-1229/auto-lang`（`plan-1229-dev`）及 `D:/autostack/plan-artifacts/plan-1229/`，核对 `std.rand` 与 `std.digest` 边界。
-- [ ] `T-02`: (`work`) 在 `stdlib/ace/sys/rand.at` 增量实现 `secure_bytes` 与 `secure_u32_pair`。
-- [ ] `T-03`: (`work`) 实现 `stdlib/ace/asm/crypto.at` 的恒定时间比较、HMAC-SHA256 与 HKDF-SHA256。
-- [ ] `T-04`: (`work`) 实现 `stdlib/ace/asm/crypto.at` 的 ChaCha20、Poly1305 与 AEAD `seal`/`open`。
-- [ ] `T-05`: (`work`) 在 `experimental/ace/crates/core/src/source/packages/stdlib.rs` 与 `experimental/ace/crates/source-query/src/modules/packages.rs` 注册 `std.crypto`（仅 `uses_any_asm`）。
-- [ ] `T-06`: (`work`) 编写并跑通 `crypto_1229.rs`（V-01/V-02/V-03 三端与零 OS 门禁，单用例 `<= 10.000s`）及回归测试。
-- [ ] `T-07`: (`review` / `merge`) 沉淀规范至 `docs/specs/stdlib/design/ace-crypto.md` 与 `ace-digests-and-checksums.md`，完成独立复审、`--ff-only` 落主、归档与 worktree 清理。
+- [x] `T-01`: (`work`) 创建 `D:/autostack/.wt/lang-1229/auto-lang`（`plan-1229-dev`）及 `D:/autostack/plan-artifacts/plan-1229/`，核对 `std.rand` 与 `std.digest` 边界。
+- [x] `T-02`: (`work`) 在 `stdlib/ace/sys/rand.at` 增量实现 `secure_bytes` 与 `secure_u32_pair`。
+- [x] `T-03`: (`work`) 实现 `stdlib/ace/asm/crypto.at` 的恒定时间比较、HMAC-SHA256 与 HKDF-SHA256。
+- [x] `T-04`: (`work`) 实现 `stdlib/ace/asm/crypto.at` 的 ChaCha20、Poly1305 与 AEAD `seal`/`open`。
+- [x] `T-05`: (`work`) 在 `experimental/ace/crates/core/src/source/packages/stdlib.rs` 与 `experimental/ace/crates/source-query/src/modules/packages.rs` 注册 `std.crypto`（仅 `uses_any_asm`）。
+- [x] `T-06`: (`work`) 编写并跑通 `crypto_1229.rs`（V-01/V-02/V-03 三端与零 OS 门禁，单用例 `<= 10.000s`）及回归测试。
+- [x] `T-07`: (`review` / `merge`) 沉淀规范至 `docs/specs/stdlib/design/ace-crypto.md` 与 `ace-digests-and-checksums.md`，完成独立复审、`--ff-only` 落主、归档与 worktree 清理。
 
 ## 9. 复审记录
 
 - `stage: new` (2026-12-04): `plan_id: PLAN-1229`, `plan_revision: 1`, `outcome: pass`, `next: work` — 基于 `std.digest`（PLAN-1186）与 `std.rand`（PLAN-973）完成 Wave 2 密码学基石建档。
+- `stage: goal` (2026-12-04): started in D:/autostack/.wt/lang-1229/auto-lang (plan-1229-dev).
+- `stage: reviewed` (2026-12-04): independent planner review APPROVED (`3381ccdb82`, `crypto_1229` 5/5 PASS: `v01_ac_pe` `2.633s`, `v01a_av` `6.506s`, `v01b_av` `1.236s`, `v02_csprng_av` `3.367s`, `v03_a2r` `2.272s`; `ace-stdlib` + `ace-a2x` PASS; `ace-core stdlib::tests` 4/4 PASS `0.52s`; `ace-crypto.md` SHA256 `A1F3CD8CE8DA7644E15DB46A3BF1680EEAFEF62C596BA14F23D5D6D557F5E026`, `ace-digests-and-checksums.md` SHA256 `71921B252AC8E458D98FBDF34031910F1FC038F825096800EB1FF92FA72B4CF5`).
+- `stage: merged` (2026-12-04): landed on master via --ff-only (`3381ccdb82a9bfd93c6a88162ebbfd56fbceabef`), archived to `docs/plans/archive/1229-m2-csprng-hmac-hkdf-and-aead.md`.
 
 ## 10. 待澄清事项与 Re-plan 条件
 
