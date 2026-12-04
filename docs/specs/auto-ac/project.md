@@ -323,6 +323,7 @@ source函数候选/坐标与深验恢复；正式suite40检查使原14L/V native
     - **Rust/C 外部 Provider（F1）与节点 CPU Oracle（F3）**：属于直接 AC 义务；消费 `prepare_tools.py` 预备的 `f0_text` / `parity1093_c`（`.lib` + `.dll`）实机原生调用（5/5 PASS），节点行复用 979 `observe_age_h0` 校验 `nodes`（1/1 PASS）。
     - **Python 外部 Provider（`use.py`，F1 67 行）**：**明确不属于直接原生 AC PE 面域**（独立 PE 不内嵌 CPython 运行时，归 AV 与 A2PY 车道），保行记 `AC-SCOPE-PYTHON`（owner `PLAN-1164`），直接提交由 `mn-worker` 具名拒绝 `mn.unsupported.foreign-python`。
     - **运行期 Trap 观测（`D-1144-04`）**：语言车道附加 nonce 认证 `MN-LANG-TRAP <nonce> <mn.trap.*>` 帧以支持 `Stage::Run` 精确判定（8/8 PASS），同时保持非语言 `MN-COLL-TRAP code=N` 逐字节不变。
-  - 其余语义/后端缺口仍按 [feature-organized-corpus §2.1](../auto-test-case/feature-organized-corpus.md) 具名保行（`D-1144-C*` / `D-1144-01` / `D-1163-02` 归 `PLAN-1068` 逐行接管）；AV 专属运行时（trace/取消/生成器状态机）与调度/CT 未收口族继续具名保留。
+  - **PLAN-1171 扩容（2026-12-04，已归档）**：接入 `ace-source-cte`（`prepare_ct_language`，`ac.source.cte.scalar/v1`）与多文件/包前门（`compile_language_project` 复用 `compile_package_product_auto_prepared` + 按文件 `source-v1` 诊断绑定），并将 100 条直接 AC 行（52 换用 `ac/mir-native-language-v1`、10 `Verify`→`typecheck` 对齐、14 CTE、24 包/多文件）晋级至 **508 PASS / 135 SKIP / 0 FAIL / 0 ERROR**。其余 135 SKIP 分为 67 `AC-SCOPE-PYTHON`、67 `PLAN-1223`（后端/lowering/模块全局/runtime-value/variant-arm）与 1 `PLAN-1226`（`cookbook.asynchronous.002_timeout`）。
+  - 其余语义/后端缺口仍按 [feature-organized-corpus §2.1](../auto-test-case/feature-organized-corpus.md) 具名保行（`D-1144-C*` / `D-1144-01` / `D-1163-02` 归 `PLAN-1068` 逐行接管）；AV 专属运行时（trace/取消/生成器状态机）仍具名保留。
 - 原生执行事实：working-exe 为 `mn-worker`（MIR→CLIF→函数 COFF→rust-lld→PE），
   报告带 worker 与 toolchain 身份；错误的 exit/stage/result/stdout/nodes/trap 预期、缺失 prepared provider root 或运行期改输入都会使行或门失败。
