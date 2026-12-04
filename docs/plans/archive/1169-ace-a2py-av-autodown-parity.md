@@ -41,11 +41,11 @@ Windows x64，声明的 `A2PY_PYTHON`、CPython 3.14.2 基线，AutoDown TestCas
 
 ## 4. 需求分析与背景调查
 
-- 用户授权建立计划，要求实施时保证测试通过，必要时修复引擎，验证可分批。当前交付为计划文档。按 [Specs 总览](../../specs/overview.md 检查 [A2PY 运行规范](../../specs/auto-a2x/python-stdlib-readiness.md、[Python 生态规范](../../specs/auto-a2x/python-ecosystem-integration.md 和 [共享语料规范](../../specs/auto-test-case/feature-organized-corpus.md。
+- 用户授权建立计划，要求实施时保证测试通过，必要时修复引擎，验证可分批。当前交付为计划文档。按 [Specs 总览](../../specs/overview.md) 检查 [A2PY 运行规范](../../specs/auto-a2x/python-stdlib-readiness.md)、[Python 生态规范](../../specs/auto-a2x/python-ecosystem-integration.md) 和 [共享语料规范](../../specs/auto-test-case/feature-organized-corpus.md)。
 - 2026-11-30，基面 `58e12bf6bbed` 用现有 `auto-case inventory --suite crates/auto-lang/test/cases/language.suite.ad` 盘点，suite SHA256 为 `78c26d5ecacf9dfb70a8c02c59e0d4697c97893a59e8f4e3528d406b2b4750b1`。发现 1668 条跨目标检查，623 个启用 AV Case，38 个同 Case 的运行型 A2PY 检查，585 个缺 A2PY 检查，没有挂出的 A2PY SKIP。本次 discovery 执行数为 0。缺项中脚本目录 34 例（夹具 17、`python-context` 10、`python-mixed` 7），其余 551 例，缺项里有 28 个多源 Case。
-- [1148 真实回归](1148-av-corpus-python-fixtures.md 记录 `case-a2py-language-parity` 38 PASS，AV 的 17 条夹具检查已进入日常。1137 的 [同源语料](../../../crates/auto-lang/test/cases/language/20_script/python-reflected-arithmetic.case.ad 和 [独立 Python 参考](../../../crates/auto-lang/test/cases/ace-m2/python-1137/reflected_ref.py 可复用。用已声明解释器 `-I -B` 实测 PyTorch 2.14.0+cpu、NumPy 2.5.1 和 stdlib 依赖可导入，默认路径缺 `pyops_1137`。这只证明依赖现状，不能为未执行语料签通过。
-- [文档用例合同](../../specs/auto-test-case/document-cases.md 的 `import-module` 由 1148 在 AV 落地。当前 [A2PY TestCase 适配器](../../../crates/auto-lang-core/src/test_cases/ac_a2py_hir.rs 只取入口源传给 [A2PY worker](../../../experimental/ace/crates/a2x-worker/src/bin/a2x-worker.rs，尚未消费夹具和完整工程闭包。隔离启动见 [pyrun.rs](../../../experimental/ace/crates/a2x-worker/src/pyrun.rs。T-01 核普通 `.at`、`python-script`、多文件和 host 场景的实际入口，不能从扩展名或当前 profile 缺口直接推导不适用。
-- [1136 归档](1136-ace-arithmetic-operator-overloads.md 与 [D-1136-01](../KNOWN-DEBT-AND-RISKS.md 有现成引擎证据。A2PY collections 记录 seed 对 `float/double` 字段具名拒绝。T-04 用原浮点 Tensor Case 检查，并按根因补齐适用行为。[1168](../1168-ace-a2r-av-autodown-parity.md 提供同套件逐义务对账办法，负责 A2R。1068 现有 A2PY 义务可消费本计划的适用结果，原验收范围沿现行合同公开。
+- [1148 真实回归](1148-av-corpus-python-fixtures.md) 记录 `case-a2py-language-parity` 38 PASS，AV 的 17 条夹具检查已进入日常。1137 的 [同源语料](../../../crates/auto-lang/test/cases/language/20_script/python-reflected-arithmetic.case.ad) 和 [独立 Python 参考](../../../crates/auto-lang/test/cases/ace-m2/python-1137/reflected_ref.py) 可复用。用已声明解释器 `-I -B` 实测 PyTorch 2.14.0+cpu、NumPy 2.5.1 和 stdlib 依赖可导入，默认路径缺 `pyops_1137`。这只证明依赖现状，不能为未执行语料签通过。
+- [文档用例合同](../../specs/auto-test-case/document-cases.md) 的 `import-module` 由 1148 在 AV 落地。当前 [A2PY TestCase 适配器](../../../crates/auto-lang-core/src/test_cases/ac_a2py_hir.rs) 只取入口源传给 [A2PY worker](../../../experimental/ace/crates/a2x-worker/src/bin/a2x-worker.rs)，尚未消费夹具和完整工程闭包。隔离启动见 [pyrun.rs](../../../experimental/ace/crates/a2x-worker/src/pyrun.rs)。T-01 核普通 `.at`、`python-script`、多文件和 host 场景的实际入口，不能从扩展名或当前 profile 缺口直接推导不适用。
+- [1136 归档](1136-ace-arithmetic-operator-overloads.md) 与 [D-1136-01](../KNOWN-DEBT-AND-RISKS.md) 有现成引擎证据。A2PY collections 记录 seed 对 `float/double` 字段具名拒绝。T-04 用原浮点 Tensor Case 检查，并按根因补齐适用行为。[1168](../1168-ace-a2r-av-autodown-parity.md) 提供同套件逐义务对账办法，负责 A2R。1068 现有 A2PY 义务可消费本计划的适用结果，原验收范围沿现行合同公开。
 
 ## 5. 详细设计
 
@@ -97,7 +97,7 @@ T-01 先用当前 inventory 和真正的目标选择规则重冻。每条记录�
 | V-05 工程及组合 | 以 `av.parity.1095.module-closure-generic` 等逐例核完整闭包和适用入口。对适用项实跑，删掉依赖文件、改变模块源或只发射产物的控制须分别被识别。目标特有场景核正式排除依据。 | AC-01/03/04 |
 | V-06 冻结并集 | 对照每个 check 的源、闭包、预期、工件/解释器身份及实际 PASS。复核所有具名排除和原 AV 正例。聚合器按 Case/check 报漏行、重复、旧身份、非通过和仅生成。所有适用行齐全并通过才可闭合。 | AC-03/04 |
 
-正式入口为 `cargo t case-a2py-language-parity case-av-language-parity`。按改面并入 `auto-test-case ace-source ace-semantics ace-lowering ace-a2x ace-adapters ace-python ace-m2-build` 的实际职责组。A2PY 专项、工作验证批次和合入冻结并集沿 [固定组](../../../scripts/test-groups.toml 与现行仓规。Linux/WSL 依当前平台裁定排除；周期全量按交付编号与具名里程碑独立判断。
+正式入口为 `cargo t case-a2py-language-parity case-av-language-parity`。按改面并入 `auto-test-case ace-source ace-semantics ace-lowering ace-a2x ace-adapters ace-python ace-m2-build` 的实际职责组。A2PY 专项、工作验证批次和合入冻结并集沿 [固定组](../../../scripts/test-groups.toml) 与现行仓规。Linux/WSL 依当前平台裁定排除；周期全量按交付编号与具名里程碑独立判断。
 
 ## 7. 验收标准
 
@@ -128,7 +128,7 @@ T-01 先用当前 inventory 和真正的目标选择规则重冻。每条记录�
 | 备好的 Rust provider DLL 未进入 Python 文件集目录 | `run_py` 暂存已备好的 DLL |
 | 异步体返回 64 位整数 | 走邮箱 int 通道 |
 
-- **具名 SKIP（2）**：`av.parity.1093.explicit-c-library`、`av.parity.1093.c-header-spelling-rejected`（A2X 各车道的合同只收 Rust provider，worker 具名拒绝 `a2x.foreign-kind`，A2R 亦无此二例行）。依据与责任见 [KNOWN-DEBT](../KNOWN-DEBT-AND-RISKS.md 的 D-1169-02（D-1169-01 经复审撤销：该行通过适配器的包闭包可正常运行）。
+- **具名 SKIP（2）**：`av.parity.1093.explicit-c-library`、`av.parity.1093.c-header-spelling-rejected`（A2X 各车道的合同只收 Rust provider，worker 具名拒绝 `a2x.foreign-kind`，A2R 亦无此二例行）。依据与责任见 [KNOWN-DEBT](../KNOWN-DEBT-AND-RISKS.md) 的 D-1169-02（D-1169-01 经复审撤销：该行通过适配器的包闭包可正常运行）。
 - **超过 10 秒的行（终局门 `run-lm3461ar`，主机有并行构建）**：`py.slicing.1127.torch-negative` 18.3 s、`torch-zero` 17.5 s、`py.operators.1136.gradient` 14.6 s、`py.float-args.1129.torch-lr-computed` 13.7 s、`py.slicing.1127.numpy-torch` 10.2 s，均为既有的 PyTorch 相关行，本计划未改动其源或预期；其余 618 行均在 10 s 内。
 - **不计为通过的既有红项（均非本计划代码触面，逐项在主检出 `master` 上复现并留有日志）**：`ace-source` 的 3 条（`age_package_legacy_list_default_types_match_their_elements`、`p1072_untyped_scalar_field_stays_rejected`、`p981_grammar_ids_match_the_recorded_frozen_values`，主检出直接 nextest 重跑 0/3，日志 `t06-master-ace-source-3.log`）；`cargo t a2r` 在主检出以 `read-only input discovery failed: vm-cache-inputs` 失败（工具层，日志 `t06-master-a2r.log`；A2R 内容覆盖见 `case-a2r-language-parity`）。`case-av-language-parity` 在主机高负载的一次运行（`run-34rxg4nr`）录得 2 条 Torch 行 `infra failure` 与 `legacy.cookbook.asynchronous.002_timeout` 1 条 FAIL；同步后的终局门 `run-lm3461ar`：AV 621 PASS / 4 ERROR，四条均为 Torch 行，错因 `av.resource.execution-wall: foreign call exceeded wall budget`（`py.slicing.1127.numpy-torch`、`torch-negative`、`py.float-args.1129.torch-lr-computed`、`py.reflected.1137.torch-both-sides`；对 `torch-negative` 单例隔离重放同样命中）。`ace-a2x`、`ace-adapters` 在主机并行构建时出现过 release 编译超时与 stdin 管道关闭（os error 232）的瞬时红，隔离重放均绿。
 - **平台**：Windows x64、CPython 3.14.2（`D:\autostack\.tools\a2py-py314-numpy`）；Linux/WSL 用例按 2026-11-14 裁定不在本环境执行。
