@@ -134,6 +134,7 @@ created: 2026-12-04
 - `stage: goal` (2026-12-04): started in D:/autostack/.wt/lang-1220/auto-lang (plan-1220-dev).
 - `stage: reviewed` (2026-12-04): independent planner review APPROVED (checklist 7/7, zero workarounds/stray prints, zero new warnings, AV/AC PE/A2R all <= 5.601s on rebased tip, bare-metal zero-OS gate PASS).
 - `stage: merged` (2026-12-04): landed on master via --ff-only (b755d165b411eb2399d10309ab16f421db858a8a), archived to docs/plans/archive/1220-m2-storage-and-composable-io.md.
+- `stage: cleaned` (2026-12-04): wt-guard.ps1 clean; removed D:/autostack/.wt/lang-1220/auto-lang, D:/autostack/.wt/lang-1220, branch plan-1220-dev, and D:/autostack/plan-artifacts/plan-1220/.
 
 ---
 
