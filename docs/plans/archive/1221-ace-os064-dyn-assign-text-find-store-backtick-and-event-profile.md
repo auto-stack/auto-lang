@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1221
-status: execution_done
+status: archived
 feature_name: ace-os064-dyn-assign-text-find-store-backtick-and-event-profile
 author: [Antigravity]
 created_at: 2026-12-04
@@ -11,7 +11,7 @@ new_spec_components: []
 touched_goals: [GOAL-002]
 
 affects: [ace-core, ace-av]
-current_step: 4
+current_step: 5
 total_steps: 5
 ---
 
@@ -39,5 +39,5 @@ total_steps: 5
   - `ace-core --test conformance` (`RUST_MIN_STACK=8388608`): 1109 passed, 2 failed（仅 `master` 既有基线红：`p1072_untyped_scalar_field_stays_rejected`、`p981_grammar_ids_match_the_recorded_frozen_values` `Closures`）
   - `ace-av --lib`: 48/48 PASS
   - `ace-av --test conformance`: `plan1221` 2/2 PASS、`plan1146` 4/4 PASS、`plan1152` 7/7 PASS、`plan1153` 13/13 PASS、`plan1215` 3/3 PASS；`plan981` 116 passed, 2 failed（仅 `master` 既有 `p107_chart_*` 基线红）
-- [ ] T-04 独立只读复审 `PASS`
-- [ ] T-05 合入 `master`、归档并清理 worktree
+- [x] T-04 独立只读复审 `PASS`（`PLAN-1221 Code Reviewer`：Category A 零违规、5 项根因无 workaround、`ace-core` & `ace-av` `plan1221` 全过）
+- [x] T-05 合入 `master`（`41b0434f0f`）、归档并清理 worktree
