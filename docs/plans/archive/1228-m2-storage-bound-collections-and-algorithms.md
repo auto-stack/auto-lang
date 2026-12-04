@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1228
-status: drafting               # drafting → executing → execution_done → reviewed → archived
+status: archived               # drafting → executing → execution_done → reviewed → archived
 plan_revision: 1
 feature_name: m2-storage-bound-collections-and-algorithms
 author: []
@@ -20,7 +20,7 @@ touched_goals:
   - ace-m2-storage-collections
 affects:
   - docs/specs/stdlib/design/ace-collections.md
-current_step: 0
+current_step: 7
 total_steps: 7
 ---
 
@@ -108,17 +108,20 @@ total_steps: 7
 
 ## 8. 执行步骤
 
-- [ ] `T-01`: (`work`) 创建 `D:/autostack/.wt/lang-1228/auto-lang`（`plan-1228-dev`）及 `D:/autostack/plan-artifacts/plan-1228/`，核对 `std.memstorage` 与 `std.hash` 签名。
-- [ ] `T-02`: (`work`) 实现 `stdlib/ace/asm/collections.at`（`RingBuf`、`ByteVec`/`IntVec`、`HashMap`、`HashSet`）。
-- [ ] `T-03`: (`work`) 实现 `stdlib/ace/asm/algo.at`（稳定归并排序、二分查找、游标迭代器、去重与反转）。
-- [ ] `T-04`: (`work`) 在 `experimental/ace/crates/core/src/source/packages/stdlib.rs` 与 `experimental/ace/crates/source-query/src/modules/packages.rs` 注册 `std.collections` 与 `std.algo`（仅 `uses_any_asm`）。
-- [ ] `T-05`: (`work`) 编写并跑通 `collections_algo_1228.rs`（`AV` / `AC PE` / `A2R` 三端与零 OS 门禁，单用例 `<= 10.000s`）。
-- [ ] `T-06`: (`work`) 跑通回归 `cargo t ace-stdlib ace-a2x` 与 `ace-core stdlib::tests`。
-- [ ] `T-07`: (`review` / `merge`) 沉淀规范至 `docs/specs/stdlib/design/ace-collections.md`（及必要算法小节），完成独立复审、`--ff-only` 落主、归档与 worktree 清理。
+- [x] `T-01`: (`work`) 创建 `D:/autostack/.wt/lang-1228/auto-lang`（`plan-1228-dev`）及 `D:/autostack/plan-artifacts/plan-1228/`，核对 `std.memstorage` 与 `std.hash` 签名。
+- [x] `T-02`: (`work`) 实现 `stdlib/ace/asm/collections.at`（`RingBuf`、`ByteVec`/`IntVec`、`HashMap`、`HashSet`）。
+- [x] `T-03`: (`work`) 实现 `stdlib/ace/asm/algo.at`（稳定归并排序、二分查找、游标迭代器、去重与反转）。
+- [x] `T-04`: (`work`) 在 `experimental/ace/crates/core/src/source/packages/stdlib.rs` 与 `experimental/ace/crates/source-query/src/modules/packages.rs` 注册 `std.collections` 与 `std.algo`（仅 `uses_any_asm`）。
+- [x] `T-05`: (`work`) 编写并跑通 `collections_algo_1228.rs`（`AV` / `AC PE` / `A2R` 三端与零 OS 门禁，单用例 `<= 10.000s`）。
+- [x] `T-06`: (`work`) 跑通回归 `cargo t ace-stdlib ace-a2x` 与 `ace-core stdlib::tests`。
+- [x] `T-07`: (`review` / `merge`) 沉淀规范至 `docs/specs/stdlib/design/ace-collections.md`（及必要算法小节），完成独立复审、`--ff-only` 落主、归档与 worktree 清理。
 
 ## 9. 复审记录
 
 - `stage: new` (2026-12-04): `plan_id: PLAN-1228`, `plan_revision: 1`, `outcome: pass`, `next: work` — 基于 `PLAN-1220` 已交付的 `std.memstorage` 与 `docs/design/72-ace-modular-stdlib-evolution.md` §4 Wave 2 完成建档与验收契约冻结。
+- `stage: goal` (2026-12-04): started in D:/autostack/.wt/lang-1228/auto-lang (plan-1228-dev).
+- `stage: reviewed` (2026-12-04): independent planner review APPROVED (`591e796acf`, `collections_1228` 5/5 PASS: `v01_ac_pe` `1.611s`, `v01_av` `0.631s`, `v02_ac_pe` `0.557s`, `v02_av` `0.114s`, `v03_a2r` `4.496s`; `ace-stdlib` + `ace-a2x` PASS; `ace-core stdlib::tests` 4/4 PASS `0.41s`; `ace-collections.md` SHA256 `DF075314CBB3FFC4DC055A5B5336AFC3F06A457367206578A93807223DF2CDD5`).
+- `stage: merged` (2026-12-04): landed on master via --ff-only (`591e796acf88ff7ac7a8b61321be40f8b25f0ece`), archived to `docs/plans/archive/1228-m2-storage-bound-collections-and-algorithms.md`.
 
 ## 10. 待澄清事项与 Re-plan 条件
 
