@@ -124,6 +124,9 @@ const PY_STDLIB_RUN_RECIPE: &str = "ac-a2py/hir-stdlib-run-v1";
 /// `hir-language-run-v1` recipe's twin; served by `run-py` on the
 /// `language` profile).
 const PY_LANG_RUN_RECIPE: &str = "ac-a2py/hir-language-run-v1";
+/// PLAN-1169: the source name of the module-globals entry wrapper fragment
+/// (a module with module-scope globals enters through it).
+const LANG_ENTRY: &str = "lang_entry";
 /// PLAN-976: the TypeScript/JavaScript channels (one shared provider crate;
 /// each manifest carries its concrete `backend`). Dispatched by the
 /// `daily-emit-ts`/`run-ts` ops with `target_lang` selecting the leg.
@@ -1920,7 +1923,7 @@ fn emit_py(v: &serde_json::Value) -> (EmitOutcome, ace_a2x_core::FileSet) {
             Err(e) => fail_at("lowering", &format!("{}: {}", e.code, e.detail)),
         }
     }
-    let frags: Vec<FragmentText<'_>> = fns
+    let mut frags: Vec<FragmentText<'_>> = fns
         .iter()
         .zip(texts.iter())
         .zip(sem_fps.iter())
@@ -1935,6 +1938,29 @@ fn emit_py(v: &serde_json::Value) -> (EmitOutcome, ace_a2x_core::FileSet) {
         Ok(s) => s,
         Err(e) => fail_at("lowering", &format!("{}: {}", e.code, e.detail)),
     };
+    // PLAN-1169: a module with module-scope globals enters through the
+    // wrapper that runs the binder's init chain first.
+    let (wrapper_text, wrapper_fp, entry) = if profile == "language" {
+        let entry_fn = ace_a2x_python::py_fn_name(&entry);
+        match ace_a2x_python::lower::language_globals_fragment(&view, &entry_fn) {
+            Ok(Some(text)) => {
+                let fp = sha256_hex(text.as_bytes());
+                (Some(text), Some(fp), LANG_ENTRY.to_string())
+            }
+            Ok(None) => (None, None, entry),
+            Err(e) => fail_at("lowering", &format!("{}: {}", e.code, e.detail)),
+        }
+    } else {
+        (None, None, entry)
+    };
+    if let (Some(text), Some(fp)) = (wrapper_text.as_ref(), wrapper_fp.as_ref()) {
+        frags.push(FragmentText {
+            def_index: usize::MAX,
+            source_name: LANG_ENTRY,
+            sem_fp: fp,
+            text,
+        });
+    }
     let fileset = match provider.assemble_fileset(FilesetRequest {
         entry: &entry,
         input_hash: &compiled.input_hash,

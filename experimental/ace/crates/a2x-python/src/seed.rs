@@ -72,6 +72,9 @@ pub enum SeedCollTy {
     /// PLAN-1169: a dynamic slot (Dyn / object / nil) — nothing to free,
     /// the value passes through.
     Dyn,
+    /// PLAN-1169: a non-owned scalar/borrowed/closure slot (the token is
+    /// the type's own name) — the value is copied, nothing is freed.
+    Plain(&'static str),
 }
 
 impl SeedCollTy {
@@ -84,6 +87,7 @@ impl SeedCollTy {
             SeedCollTy::Variant(n) => format!("V:{n}"),
             SeedCollTy::List(e) => format!("L:{}", e.token()),
             SeedCollTy::Dyn => "D".into(),
+            SeedCollTy::Plain(name) => (*name).into(),
         }
     }
 
@@ -100,6 +104,20 @@ impl SeedCollTy {
             "bool" => Ok(SeedCollTy::Bool),
             "Str" => Ok(SeedCollTy::StrOwned),
             "D" => Ok(SeedCollTy::Dyn),
+            "char" | "str" | "fn" | "i8" | "u8" | "u32" | "i64" | "u64" | "f32" | "f64" => {
+                Ok(SeedCollTy::Plain(match tok {
+                    "char" => "char",
+                    "str" => "str",
+                    "fn" => "fn",
+                    "i8" => "i8",
+                    "u8" => "u8",
+                    "u32" => "u32",
+                    "i64" => "i64",
+                    "u64" => "u64",
+                    "f32" => "f32",
+                    _ => "f64",
+                }))
+            }
             other if other.starts_with("R:") => {
                 let name = &other[2..];
                 validate_ident_token(name, "record ref")?;
@@ -131,6 +149,7 @@ impl SeedCollTy {
             SeedCollTy::Variant(n) => format!("var_{}", sanitize_ident(n)),
             SeedCollTy::List(e) => format!("list_{}", e.elem_tag()),
             SeedCollTy::Dyn => "dyn".into(),
+            SeedCollTy::Plain(name) => (*name).into(),
         }
     }
 }
@@ -226,6 +245,18 @@ fn seed_coll_ty(view: &SemanticView<'_>, ty: Ty) -> Result<SeedCollTy, A2xReject
         }
         // PLAN-1169: the dynamic family passes through the seed
         Ty::Dyn | Ty::Object(_) | Ty::Nil => Ok(SeedCollTy::Dyn),
+        // PLAN-1169: typed scalars, borrowed text and closure values are
+        // copied by value — the slot has no owner to release.
+        Ty::Char => Ok(SeedCollTy::Plain("char")),
+        Ty::Str => Ok(SeedCollTy::Plain("str")),
+        Ty::Closure(_) => Ok(SeedCollTy::Plain("fn")),
+        Ty::I8 => Ok(SeedCollTy::Plain("i8")),
+        Ty::U8 => Ok(SeedCollTy::Plain("u8")),
+        Ty::U32 => Ok(SeedCollTy::Plain("u32")),
+        Ty::I64 => Ok(SeedCollTy::Plain("i64")),
+        Ty::U64 => Ok(SeedCollTy::Plain("u64")),
+        Ty::F32 => Ok(SeedCollTy::Plain("f32")),
+        Ty::F64 => Ok(SeedCollTy::Plain("f64")),
         other => Err(A2xReject::unsupported_type(format!(
             "python collections seed does not admit type `{other:?}`"
         ))),
@@ -611,21 +642,26 @@ pub fn render_coll_seed_helpers(coll: &SeedColl) -> String {
             // (a scalar payload has nothing to release)
             let freed = match payload {
                 Some(SeedCollTy::StrOwned) => Some("a2x_str_free(val.payload)".to_string()),
-                Some(SeedCollTy::Record(inner)) => {
-                    Some(format!("a2x_py_rec_free_{}(val.payload)", sanitize_ident(inner)))
-                }
-                Some(SeedCollTy::Variant(inner)) => {
-                    Some(format!("a2x_py_var_free_{}(val.payload)", sanitize_ident(inner)))
-                }
-                Some(SeedCollTy::List(inner)) => {
-                    Some(format!("a2x_py_list_free_{}(val.payload)", inner.elem_tag()))
-                }
+                Some(SeedCollTy::Record(inner)) => Some(format!(
+                    "a2x_py_rec_free_{}(val.payload)",
+                    sanitize_ident(inner)
+                )),
+                Some(SeedCollTy::Variant(inner)) => Some(format!(
+                    "a2x_py_var_free_{}(val.payload)",
+                    sanitize_ident(inner)
+                )),
+                Some(SeedCollTy::List(inner)) => Some(format!(
+                    "a2x_py_list_free_{}(val.payload)",
+                    inner.elem_tag()
+                )),
                 _ => None,
             };
             if let Some(free_call) = freed {
                 let prefix = if any_arm { "elif" } else { "if" };
                 any_arm = true;
-                out.push_str(&format!("    {prefix} tag == {idx}:\n        {free_call}\n"));
+                out.push_str(&format!(
+                    "    {prefix} tag == {idx}:\n        {free_call}\n"
+                ));
             }
         }
         if !any_arm {

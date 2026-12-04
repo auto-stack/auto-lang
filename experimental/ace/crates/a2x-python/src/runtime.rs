@@ -281,11 +281,21 @@ A2X_DEFAULT_BUDGET = 1 << 24
 
 
 class A2xTrap(Exception):
-    def __init__(self, code: str, detail: str = "", port_id: str | None = None):
+    def __init__(
+        self,
+        code: str,
+        detail: str = "",
+        port_id: str | None = None,
+        note: str | None = None,
+    ):
         super().__init__(detail or code)
         self.code = code
         self.detail = detail
         self.port_id = port_id
+        # PLAN-1169 language lane: the text a protected region's `catch`
+        # observes for THIS trap (the Rust lane's language error slot) —
+        # `fail(msg)` and the checked index traps carry one, others read "".
+        self.note = note
 
 
 class _RuntimeLedger:
@@ -649,6 +659,54 @@ def a2x_str_free(v):
         v.explicit_free()
 
 
+# Unicode White_Space (what Rust's `char::is_whitespace` admits) — Python's
+# `str.strip()` whitespace set is wider (it also strips U+001C..U+001F).
+_A2X_WHITE_SPACE = frozenset(
+    [chr(c) for c in (0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x20, 0x85, 0xA0, 0x1680,
+                      0x2028, 0x2029, 0x202F, 0x205F, 0x3000)]
+    + [chr(c) for c in range(0x2000, 0x200B)]
+)
+
+
+def a2x_str_find(s, sub, start: int) -> int:
+    """PLAN-1169: the checked text-scan helper — scalar indices, -1 = absent,
+    an out-of-range start traps TextIndex (the Rust lane's rule)."""
+    text = _decode_utf8_strict(a2x_as_bytes(s))
+    needle = _decode_utf8_strict(a2x_as_bytes(sub))
+    st = int(start)
+    if st < 0 or st > len(text):
+        raise A2xTrap("TextIndex", f"find start {st} out of bounds {len(text)}")
+    hit = text.find(needle, st)
+    return -1 if hit < 0 else a2x_i32(hit)
+
+
+def _a2x_str_trim_view(s) -> str:
+    text = _decode_utf8_strict(a2x_as_bytes(s))
+    # Unicode White_Space (Rust `char::is_whitespace`), not Python's wider set
+    start, end = 0, len(text)
+    while start < end and text[start] in _A2X_WHITE_SPACE:
+        start += 1
+    while end > start and text[end - 1] in _A2X_WHITE_SPACE:
+        end -= 1
+    return text[start:end]
+
+
+def a2x_str_trim(s) -> A2xOwnedStr:
+    return A2xOwnedStr(_a2x_str_trim_view(s).encode("utf-8"))
+
+
+def a2x_str_trim_len(s) -> int:
+    return a2x_i32(len(_a2x_str_trim_view(s)))
+
+
+def a2x_str_upper(s) -> A2xOwnedStr:
+    return A2xOwnedStr(_decode_utf8_strict(a2x_as_bytes(s)).upper().encode("utf-8"))
+
+
+def a2x_str_lower(s) -> A2xOwnedStr:
+    return A2xOwnedStr(_decode_utf8_strict(a2x_as_bytes(s)).lower().encode("utf-8"))
+
+
 def a2x_char_to_codepoint(cp: int) -> int:
     return a2x_i32(cp)
 
@@ -695,7 +753,11 @@ class A2xList:
             raise A2xTrap("Resource", "insert on freed list")
         i = int(idx)
         if i < 0 or i > len(self.elems):
-            raise A2xTrap("ListIndex", f"insert index {i} out of bounds")
+            raise A2xTrap(
+                "ListIndex",
+                f"insert index {i} out of bounds",
+                note=f"IndexError: index {i} out of range",
+            )
         _RT.bill(2)
         self.elems.insert(i, val)
 
@@ -704,7 +766,11 @@ class A2xList:
             raise A2xTrap("Resource", "set on freed list")
         i = int(idx)
         if i < 0 or i >= len(self.elems):
-            raise A2xTrap("ListIndex", f"set index {i} out of bounds")
+            raise A2xTrap(
+                "ListIndex",
+                f"set index {i} out of bounds",
+                note=f"IndexError: index {i} out of range",
+            )
         self.elems[i] = val
 
     def get(self, idx: int):
@@ -712,7 +778,11 @@ class A2xList:
             raise A2xTrap("Resource", "get on freed list")
         i = int(idx)
         if i < 0 or i >= len(self.elems):
-            raise A2xTrap("ListIndex", f"get index {i} out of bounds")
+            raise A2xTrap(
+                "ListIndex",
+                f"get index {i} out of bounds",
+                note=f"IndexError: index {i} out of range",
+            )
         return self.elems[i]
 
     def remove(self, idx: int):
@@ -720,7 +790,11 @@ class A2xList:
             raise A2xTrap("Resource", "remove on freed list")
         i = int(idx)
         if i < 0 or i >= len(self.elems):
-            raise A2xTrap("ListIndex", f"remove index {i} out of bounds")
+            raise A2xTrap(
+                "ListIndex",
+                f"remove index {i} out of bounds",
+                note=f"IndexError: index {i} out of range",
+            )
         return self.elems.pop(i)
 
     def clear(self):
@@ -762,6 +836,16 @@ class A2xVariant:
         self.payload = None
         self.disc = -1
         return p
+
+    def view(self, expected_disc: int):
+        """PLAN-1169 language lane: the NON-consuming arm read (a pattern
+        binding or a spec receiver borrows the payload; the scrutinee stays
+        live for the next test)."""
+        if self.freed:
+            raise A2xTrap("Resource", "project on freed variant")
+        if self.disc != expected_disc:
+            raise A2xTrap("VariantBranch", f"expected arm {expected_disc}, got {self.disc}")
+        return self.payload
 
     def explicit_free(self):
         if self.freed:
@@ -805,6 +889,11 @@ def a2x_list_clear(lst: A2xList):
 
 def a2x_variant_project(var: A2xVariant, expected_disc: int):
     return var.project(expected_disc)
+
+
+def a2x_variant_view(var: A2xVariant, expected_disc: int):
+    """PLAN-1169 language lane: read one arm's payload without consuming it."""
+    return var.view(expected_disc)
 
 
 def a2x_coll_poll():
@@ -1683,7 +1772,8 @@ def a2x_key_of(v):
     if isinstance(v, int):
         return ("i", v)
     if isinstance(v, A2xOwnedStr):
-        return ("s", v.data)
+        # the key holds the bytes (an owned buffer is a bytearray, unhashable)
+        return ("s", bytes(v.data))
     if isinstance(v, (bytes, bytearray)):
         return ("s", bytes(v))
     if isinstance(v, str):
@@ -1765,9 +1855,65 @@ def a2x_dyn_ne(a, b) -> bool:
     return _a2x_dyn_tag(a) != _a2x_dyn_tag(b)
 
 
+def _a2x_key_text(key) -> str:
+    """The source spelling of an object/record key: a tagged text key, an
+    int/bool key, or a record's plain field name."""
+    if isinstance(key, tuple):
+        family, raw = key[0], key[1]
+        if family == "s":
+            return bytes(raw).decode("utf-8", "replace")
+        if family == "b":
+            return "true" if raw else "false"
+        return str(raw)
+    return str(key)
+
+
+def a2x_render_value(v, quote_str: bool = False) -> str:
+    """PLAN-1169: the language lane's value rendering — scalars as display
+    text, containers in the AV lane's literal shape (`[a, "b"]`, `{k: 1}`);
+    text is quoted inside a container and bare at the top level."""
+    if v is None:
+        return "null"
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, int):
+        return str(v)
+    if isinstance(v, A2xOwnedStr):
+        text = v.as_bytes().decode("utf-8", "replace")
+    elif isinstance(v, (bytes, bytearray)):
+        text = bytes(v).decode("utf-8", "replace")
+    elif isinstance(v, A2xList):
+        return "[" + ", ".join(a2x_render_value(e, True) for e in v.elems) + "]"
+    elif isinstance(v, dict):
+        return (
+            "{"
+            + ", ".join(
+                f"{_a2x_key_text(k)}: {a2x_render_value(item, True)}"
+                for k, item in v.items()
+            )
+            + "}"
+        )
+    elif isinstance(v, A2xVariant):
+        name = v.name if v.name else str(v.disc)
+        if v.payload is None:
+            return name
+        return f"{name}({a2x_render_value(v.payload, True)})"
+    else:
+        return str(v)
+    return f'"{text}"' if quote_str else text
+
+
 def a2x_display_i32(v) -> A2xOwnedStr:
     """PLAN-1169: TextDisplay of a checked i32."""
     return A2xOwnedStr(str(int(v)).encode("ascii"))
+
+
+def a2x_display_option(v) -> A2xOwnedStr:
+    """PLAN-1169: the `?int` display — `Some` renders its payload, `None`
+    renders `None` (the A2R lane's option display helper)."""
+    if v.tag == 0:
+        return a2x_display_i32(v.payload)
+    return A2xOwnedStr(b"None")
 
 
 def a2x_display_f64(v) -> A2xOwnedStr:
@@ -1796,16 +1942,41 @@ def a2x_deep_clone(v):
     return v
 
 
+def a2x_ret_keep(v) -> frozenset:
+    """PLAN-1169 language lane: the identities of every owned node reachable
+    from a returned value. A frame's exit sweep exempts them all — a local
+    can still own a string that the returned aggregate carries."""
+    seen = set()
+    stack = [v]
+    while stack:
+        cur = stack.pop()
+        if cur is None or isinstance(cur, (int, float, bool, str, bytes, bytearray)):
+            continue
+        ident = id(cur)
+        if ident in seen:
+            continue
+        seen.add(ident)
+        if isinstance(cur, A2xList):
+            stack.extend(cur.elems)
+        elif isinstance(cur, dict):
+            stack.extend(cur.values())
+        elif isinstance(cur, A2xVariant):
+            stack.append(cur.payload)
+    return frozenset(seen)
+
+
 def a2x_lang_catch(error):
     """PLAN-1169 language lane: a protected region records every language
-    trap as kind 4 with the trap's own message (an owned Str)."""
-    return A2xOwnedStr(str(error.detail).encode("utf-8"))
+    trap as kind 4 with the trap's carried text (an owned Str) — `fail(msg)`
+    and the checked index traps carry one, any other trap reads ""."""
+    return A2xOwnedStr((error.note or "").encode("utf-8"))
 
 
 def a2x_lang_fail(message):
     """PLAN-1169 language lane: `fail(msg)` and the re-raise path unwind as
     the catchable LangError trap; the message keeps its exact bytes."""
-    raise A2xTrap("LangError", a2x_as_bytes(message).decode("utf-8", "replace"))
+    text = a2x_as_bytes(message).decode("utf-8", "replace")
+    raise A2xTrap("LangError", text, note=text)
 
 
 def a2x_run_main(entry_fn):
@@ -1826,6 +1997,9 @@ def a2x_run_main(entry_fn):
             out_line = b"value:" + res.data + b"\n"
         elif unit_silent and isinstance(res, (bytes, bytearray)):
             out_line = b"value:" + bytes(res) + b"\n"
+        elif unit_silent and isinstance(res, (A2xList, dict, A2xVariant)):
+            # a container entry result reports the lane's literal rendering
+            out_line = b"value:" + a2x_render_value(res).encode("utf-8") + b"\n"
         else:
             out_line = f"value:{int(res)}\n".encode("utf-8")
         sys.stdout.buffer.write(out_line)
