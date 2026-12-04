@@ -232,3 +232,21 @@ AV 从其装配的 CPython 解析同组包。环境配法见
 - **已知边界**：文本操作数的既有约束不变（拼接表达式须先绑定局部变量）。
 
 来源见 [PLAN-1137](../../plans/archive/1137-ace-python-reflected-arithmetic.md)。
+
+## 共享语料的 A2PY 逐例对账（PLAN-1169，已交并实测）
+
+`language.suite.ad` 的 625 个启用 AV Case 全部有 A2PY 行：70 个 top-level 脚本程序走
+python-script profile（含 1137 的 17 条夹具用例、1094 的 `with` 语句 10 例、1133 的 7 例），
+其余 555 个走 language profile；`case-a2py-language-parity` 623 PASS / 2 SKIP（C provider 两例，
+D-1169-02）。
+
+- **解释器与依赖**：声明的 CPython 3.14.2（`A2PY_PYTHON`，`-I -B`），PyTorch、NumPy 与 stdlib
+  依赖在隔离启动下可导入；Torch 相关行在主机负载下 10–18 s。
+- **夹具**：`import-module: "ace-m2/python-1137/pyops_1137.py"` 的 17 个 Case 以 AV 同一份已哈希字节
+  交给 worker，隔离导入，17/17 通过；合同见 [文档用例](../auto-test-case/document-cases.md)。
+- **AV 同源混合程序（1133）**：`py.mixed.1133.*` 的 7 例按 AV 的 `resolve/source.py-domain` 拒绝
+  判定（脚本车道的结构化前端拒绝是结果，不是环境错误）。
+- **上下文管理器（1094）**：`with closing(...) as r` 的 `__enter__`、`__exit__` 与抑制测试按受检体
+  结构降低到原生 CPython 调用；脚本车道里的 `fail` 是可捕获的语言错误，经 `__exit__` 传给外层
+  `catch`；`catch e { e.to(str) }` 的文本与 AV 一致。被捕获的 Python 异常在 A2PY 行以
+  `error-type` / `error-kind` / `error-span` 声明，取值来自 AV 车道自身的观察。

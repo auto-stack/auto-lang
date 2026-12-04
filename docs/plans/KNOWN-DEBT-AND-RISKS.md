@@ -1,3 +1,17 @@
+## D-1169-01 — 受检前端不绑定 `#in sys { ... }` 块内的条件 `use`（CLOSED，2026-12-04 PLAN-1169 复审撤销）
+
+- **现象**：`av.parity.1091.assembly-namespace-package` 的 `#in sys { if current == Windows { use auto.math.answer } ... }` 经 ACE 受检前门（`compile_language_source`，A2X 各车道共用）时报 `resolve/source.module-missing: unknown module `auto.math``；该模块是 Case 自带的包文件 `math.at`。AV 行通过，A2PY 行以 `skip-issue: ACE-CORE-FRONTEND-GAP` 具名跳过。
+- **owner**：ace-core 受检前端（`experimental/ace/crates/core/src/source`）。不在 PLAN-1169 的 Python 车道范围内。
+- **关闭条件**：受检前门绑定编译期条件块内的 `use` 后，移除该行的 `#ignore`，`case-a2py-language-parity` 与 `case-a2r-language-parity` 下该行按 AV 预期 `value:42` 通过。
+
+- **关闭**：PLAN-1169 独立复审 F-01 核实该缺口不存在——通过 TestCase 适配器的完整包闭包，受检前门正常绑定该 `use`；此前的拒绝来自调试探针未带包闭包。该行已取消跳过并在 `case-a2py-language-parity` 实跑通过（`4247768472`）。
+
+## D-1169-02 — A2X 各车道只收 Rust provider，C provider 无接线（OPEN，2026-12-04 PLAN-1169 登记）
+
+- **现象**：`use.c parity1093_c` 的两例（`av.parity.1093.explicit-c-library`、`av.parity.1093.c-header-spelling-rejected`）在 A2PY、A2R 车道均被 worker 具名拒绝：`a2x.foreign-kind: provider kind `c` is outside the A2R support domain (rust only on this lane)`。A2PY 两行以 `skip-issue: A2X-C-PROVIDER-UNSUPPORTED` 具名跳过；A2R 无对应行。
+- **owner**：A2X foreign 接线（`a2x-worker` 的 `load_prepared_foreign` 与各目标的 foreign bridge）。
+- **关闭条件**：worker 与至少一个目标车道接线 C provider 的准备闭包后，移除两行的 `#ignore` 并按各自 AV 预期（`exit: 5` 与 `resolve/source.use-rs.provider`）通过。
+
 ## D-1188-01 — `auto-code-rs/auto` 与 `auto-coder/coder` 原工程依赖 28–50 项旧 `a2r-std` 运行时 API 与 `Map<K,V>`（CLOSED-BY-PLAN-1188，2026-12-04 复验闭合）
 
 - **现象**：PLAN-1188 P1+P2 共用前门合入时，两原工程可达闭包仍直接调用未接入的旧 `a2r-std` 原语与 `Map<K,V>`。

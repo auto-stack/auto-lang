@@ -409,3 +409,23 @@ Windows x64，CPython 3.14.2，torch 2.14.0+cpu，rustc 1.98.0。
   `verify/verify.immutable-write`，与原跳过理由（`mn.unsupported.frontend`）不同；是否解除跳过归 `PLAN-1068` 裁定。
 - **执行与反控**：普通 Windows 选组仍无隐式 Linux/WSL 执行；Linux 交叉构建与 Aunix 实跑入口见
   [ACE Linux 原生专组](ace-linux-suite.md)。来源见 [PLAN-1181](../../plans/archive/1181-ace-linux-language-basics-controls.md)。
+
+## PLAN-1169 A2PY 视图（AV 语料逐例对账，2026-12-04）
+
+固定组 `case-a2py-language-parity`（runner=case）选择 `language.suite.ad` 中 recipe 为
+`ac-a2py/hir-language-run-v1` 或 `ac-a2py/hir-stdlib-run-v1` 的 probe/run 检查；`language.suite.ad`
+的每个启用 AV Case 都有同 Case 的 `### Probe a2py` 行，取与 AV 行相同的 `### Auto` 源与包闭包。
+
+- **冻结规模**：suite SHA256 `0c4a4f93bad040acae576723e1e0f74b7cf1b8ce83854c80caabd369a8b083c4`，
+  645 Case、AV RUN 625、A2PY 625 行（555 条 language-run、70 条 stdlib-run 的 python-script profile）。
+  `cargo t case-a2py-language-parity`：**623 PASS / 2 SKIP / 0 FAIL / 0 ERROR**。
+- **取行规则**：A2PY 行是 AV oracle 的信封投影——AV 的 `exit: N` 且无 stdout 投影为 `exit: 0` 加
+  stdout `value:N`；AV 的 run 期语言错误投影为 stdout 的 `trap:<Name>` 行；负例取受检前端同一
+  阶段与错误码（前端阶段名 `bind`/`type` 对应语料的 `resolve`/`typecheck`）。被验证的语义、作者源
+  与 AV 行字节不变；不得以观察值改写预期。
+- **适用性**：top-level 脚本程序走 python-script profile；`.at` 程序与带 `fn main` 的 `.as` 程序走
+  language profile；声明 Rust provider 的行由 `ACE_AV_PROVIDER_ROOT` 的准备闭包供给。
+- **具名跳过（2）**：`av.parity.1093.explicit-c-library`、`av.parity.1093.c-header-spelling-rejected`
+  ——A2X 各车道只收 Rust provider（worker 具名拒绝 `a2x.foreign-kind`，D-1169-02）。跳过行不充 PASS，
+  保 AV 原判据供重开复验。Linux/WSL 用例依 2026-11-14 裁定不在 Windows 环境执行。
+- **耗时读数**：Torch 导入相关的既有行在主机负载下 10–18 s，其余行均在 10 s 内。
