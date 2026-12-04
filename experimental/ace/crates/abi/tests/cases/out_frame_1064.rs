@@ -632,3 +632,442 @@ pub fn fill(dst: &mut [u8]) -> i32 { 0 }
             == "c-import.target"
     );
 }
+
+#[test]
+fn v_frame_native_rust_and_c_providers_and_guards() {
+    let t0 = std::time::Instant::now();
+    let root = scope("native");
+    let data_path = root.join("sample.bin");
+    let sample_bytes: Vec<u8> = vec![
+        b'A', 0xE4, 0xB8, 0xAD, 0x00, 0xFF, 0xF0, 0x9F, 0x98, 0x80,
+    ];
+    std::fs::write(&data_path, &sample_bytes).unwrap();
+    let path_str = data_path.to_string_lossy().replace('\\', "/");
+
+    let out_runtime_c = r#"
+#include <stdint.h>
+__declspec(dllimport) void __stdcall ExitProcess(unsigned int code);
+__declspec(dllimport) void* __stdcall CreateFileA(const char* name, uint32_t access, uint32_t share, void* sec, uint32_t disp, uint32_t flags, void* tmpl);
+__declspec(dllimport) int __stdcall ReadFile(void* h, void* buf, uint32_t len, uint32_t* read, void* ov);
+__declspec(dllimport) int __stdcall WriteFile(void* h, const void* buf, uint32_t len, uint32_t* written, void* ov);
+__declspec(dllimport) int __stdcall CloseHandle(void* h);
+
+static void mem_set(void* dst, uint8_t v, size_t n) {
+    volatile uint8_t* p = (volatile uint8_t*)dst;
+    for (size_t i = 0; i < n; i++) p[i] = v;
+}
+static void mem_copy(void* dst, const void* src, size_t n) {
+    volatile uint8_t* d = (volatile uint8_t*)dst;
+    const volatile uint8_t* s = (const volatile uint8_t*)src;
+    for (size_t i = 0; i < n; i++) d[i] = s[i];
+}
+
+#define GUARD_LEN 16
+#define GUARD_PRE 0xA5
+#define GUARD_POST 0x5A
+#define MAX_FRAMES 16
+#define MAX_BACKING 256
+
+typedef struct {
+    int32_t used;
+    int32_t id;
+    int32_t owner;      // 1 = "av"
+    int32_t origin;     // 1 = "guest"
+    int32_t generation; // 1 = current
+    int32_t rights;     // 1 = ReadWrite, 0 = ReadOnly
+    int32_t closed;
+    int32_t pinned;
+    uint32_t offset;
+    uint32_t capacity;
+    uint32_t backing_len;
+    uint32_t last_published;
+    uint8_t backing[MAX_BACKING];
+} OutFrameDisk;
+
+static OutFrameDisk g_frames[MAX_FRAMES];
+static uint8_t g_shadows[MAX_FRAMES][GUARD_LEN + MAX_BACKING + GUARD_LEN];
+static int g_loaded = 0;
+
+static void ensure_loaded(void) {
+    if (g_loaded) return;
+    g_loaded = 1;
+    void* h = CreateFileA("frames.bin", 0x80000000u, 1u, 0, 3u, 0x80u, 0);
+    if (h != (void*)(intptr_t)-1) {
+        uint32_t rd = 0;
+        ReadFile(h, g_frames, sizeof(g_frames), &rd, 0);
+        CloseHandle(h);
+    }
+}
+
+static void flush_frames(void) {
+    void* h = CreateFileA("frames.bin", 0x40000000u, 0u, 0, 2u, 0x80u, 0);
+    if (h != (void*)(intptr_t)-1) {
+        uint32_t wr = 0;
+        WriteFile(h, g_frames, sizeof(g_frames), &wr, 0);
+        CloseHandle(h);
+    }
+}
+
+void ace_foreign_fail(int status) {
+    (void)status;
+    flush_frames();
+    ExitProcess(70);
+}
+
+static int find_idx(int id) {
+    for (int i = 0; i < MAX_FRAMES; i++) {
+        if (g_frames[i].used && g_frames[i].id == id) return i;
+    }
+    return -1;
+}
+
+int ace_foreign_out_acquire(int buf_id, uint64_t* out_dst, uint64_t* out_cap) {
+    ensure_loaded();
+    int idx = find_idx(buf_id);
+    if (idx < 0) return -2147483643;
+    OutFrameDisk* f = &g_frames[idx];
+    if (f->closed || f->pinned) return -2147483643;
+    if (f->rights != 1) return -2147483643;
+    if (f->owner != 1 || f->origin != 1 || f->generation != 1) return -2147483643;
+    if ((uint64_t)f->offset + (uint64_t)f->capacity > (uint64_t)f->backing_len) return -2147483643;
+    if (f->capacity > MAX_BACKING) return -2147483643;
+    f->pinned = 1;
+    uint8_t* sh = g_shadows[idx];
+    mem_set(sh, GUARD_PRE, GUARD_LEN);
+    mem_set(sh + GUARD_LEN, 0, f->capacity);
+    mem_set(sh + GUARD_LEN + f->capacity, GUARD_POST, GUARD_LEN);
+    *out_dst = (uint64_t)(uintptr_t)(sh + GUARD_LEN);
+    *out_cap = (uint64_t)f->capacity;
+    return 0;
+}
+
+int ace_foreign_out_commit(int buf_id, int written) {
+    int idx = find_idx(buf_id);
+    if (idx < 0) return -2147483643;
+    OutFrameDisk* f = &g_frames[idx];
+    uint8_t* sh = g_shadows[idx];
+    f->pinned = 0;
+    for (int i = 0; i < GUARD_LEN; i++) {
+        if (sh[i] != GUARD_PRE) return -2147483643;
+        if (sh[GUARD_LEN + f->capacity + i] != GUARD_POST) return -2147483643;
+    }
+    if (written < 0) {
+        f->last_published = 0;
+        flush_frames();
+        return 0;
+    }
+    if ((uint32_t)written > f->capacity) return -2147483643;
+    if (written > 0) {
+        mem_copy(f->backing + f->offset, sh + GUARD_LEN, (size_t)written);
+    }
+    f->last_published = (uint32_t)written;
+    flush_frames();
+    return 0;
+}
+"#;
+    std::fs::write(root.join("out_runtime.c"), out_runtime_c).unwrap();
+    let out_runtime_obj = root.join("out_runtime.obj");
+    ace_abi::ctool::compile_c(&root.join("out_runtime.c"), &root, &out_runtime_obj)
+        .expect("out_runtime.c compiles");
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct DiskFrame {
+        used: i32,
+        id: i32,
+        owner: i32,
+        origin: i32,
+        generation: i32,
+        rights: i32,
+        closed: i32,
+        pinned: i32,
+        offset: u32,
+        capacity: u32,
+        backing_len: u32,
+        last_published: u32,
+        backing: [u8; 256],
+    }
+    impl Default for DiskFrame {
+        fn default() -> Self {
+            Self {
+                used: 0,
+                id: 0,
+                owner: 0,
+                origin: 0,
+                generation: 0,
+                rights: 0,
+                closed: 0,
+                pinned: 0,
+                offset: 0,
+                capacity: 0,
+                backing_len: 0,
+                last_published: 0,
+                backing: [0u8; 256],
+            }
+        }
+    }
+    let write_frames = |dir: &std::path::Path, frames: &[DiskFrame]| {
+        let mut arr = [DiskFrame::default(); 16];
+        for (i, f) in frames.iter().enumerate() {
+            arr[i] = *f;
+        }
+        let bytes = unsafe {
+            std::slice::from_raw_parts(arr.as_ptr() as *const u8, std::mem::size_of_val(&arr))
+        };
+        std::fs::write(dir.join("frames.bin"), bytes).unwrap();
+    };
+    let read_frames = |dir: &std::path::Path| -> [DiskFrame; 16] {
+        let bytes = std::fs::read(dir.join("frames.bin")).unwrap();
+        let mut arr = [DiskFrame::default(); 16];
+        unsafe {
+            std::ptr::copy_nonoverlapping(
+                bytes.as_ptr(),
+                arr.as_mut_ptr() as *mut u8,
+                std::mem::size_of_val(&arr),
+            );
+        }
+        arr
+    };
+    let mk_frame = |id: i32,
+                    owner: i32,
+                    origin: i32,
+                    generation: i32,
+                    rights: i32,
+                    closed: i32,
+                    pinned: i32,
+                    offset: u32,
+                    capacity: u32,
+                    backing_len: u32,
+                    fill: u8| {
+        let mut f = DiskFrame {
+            used: 1,
+            id,
+            owner,
+            origin,
+            generation,
+            rights,
+            closed,
+            pinned,
+            offset,
+            capacity,
+            backing_len,
+            last_published: 0,
+            backing: [0u8; 256],
+        };
+        for b in &mut f.backing[..backing_len as usize] {
+            *b = fill;
+        }
+        f
+    };
+
+    // 1. Rust provider (`f0_outread`) compiled & linked into native PE
+    let build =
+        build_source(&root.join("rust_prov"), rust_reader_provider_source()).expect("rust out provider");
+    let rust_f0 = open_session_from_build(&build, 1).expect("opens");
+    let rust_import_lib = build.cdylib.with_extension("dll.lib");
+    assert!(rust_import_lib.is_file(), "cdylib import lib exists");
+
+    let run_rust_pe = |tag: &str, src: &str, frames: &[DiskFrame], expect_exit: i32| -> [DiskFrame; 16] {
+        let mut session = ace_source_query::SourceQuerySession::new("p1224f", "m1224f");
+        let caps = [
+            ace_foreign_contract::manual::SOURCE_CAP.to_string(),
+            ace_foreign_contract::resource::RESOURCE_CAP.to_string(),
+        ];
+        let (_prod, units) = ace_native::foreign_lower::compile_source_units(
+            src,
+            "f0frame_nat",
+            &caps,
+            &rust_f0.admitted,
+            &mut session,
+        )
+        .expect("compile_source_units");
+        let caller_obj = ace_native::emit::emit_foreign_unit_coff(&units[0], &rust_f0.admitted)
+            .expect("emit_foreign_unit_coff");
+        let wrapper = ace_native::emit::emit_wrapper_coff(&caller_obj.symbol).expect("wrapper");
+        let run_dir = root.join(tag);
+        std::fs::create_dir_all(&run_dir).unwrap();
+        std::fs::copy(&build.cdylib, run_dir.join(build.cdylib.file_name().unwrap())).unwrap();
+        write_frames(&run_dir, frames);
+        let linked = ace_native::link_driver::link_only(
+            &[
+                ace_native::link_driver::ObjectInput {
+                    name: "caller".into(),
+                    bytes: caller_obj.bytes,
+                },
+                ace_native::link_driver::ObjectInput {
+                    name: "out_rt".into(),
+                    bytes: std::fs::read(&out_runtime_obj).unwrap(),
+                },
+            ],
+            &wrapper,
+            "ac_start",
+            &run_dir,
+            &[rust_import_lib.clone()],
+            "plan1224 outbytes rust",
+        )
+        .expect("link");
+        let run = std::process::Command::new(&linked.exe_path)
+            .current_dir(&run_dir)
+            .output()
+            .expect("run");
+        assert_eq!(run.status.code(), Some(expect_exit), "{tag}: exit={:?}", run.status.code());
+        read_frames(&run_dir)
+    };
+
+    // Rust positive: full read (10 bytes w/ UTF-8 + NUL + 0xFF), partial read (cap=4), cap=0, missing (-2)
+    let out_pos = run_rust_pe(
+        "nat_rust_pos",
+        &format!(
+            "use.rs f0_outread
+fn main() int {{
+    let a = read_into(\"{path_str}\", 1)
+    if a != 10 {{ return 100 + a }}
+    let b = read_into(\"{path_str}\", 2)
+    if b != 4 {{ return 200 + b }}
+    let c = read_into(\"{path_str}\", 3)
+    if c != 0 {{ return 300 + c }}
+    let d = read_into(\"{path_str}.missing\", 4)
+    if d != -2 {{ return 400 + d }}
+    return 42
+}}"
+        ),
+        &[
+            mk_frame(1, 1, 1, 1, 1, 0, 0, 4, 16, 24, 0xEE),
+            mk_frame(2, 1, 1, 1, 1, 0, 0, 2, 4, 8, 0xCC),
+            mk_frame(3, 1, 1, 1, 1, 0, 0, 1, 0, 4, 0xBB),
+            mk_frame(4, 1, 1, 1, 1, 0, 0, 0, 8, 8, 0xAA),
+        ],
+        42,
+    );
+    assert_eq!(out_pos[0].pinned, 0);
+    assert_eq!(out_pos[0].last_published, 10);
+    assert_eq!(&out_pos[0].backing[..4], &[0xEEu8; 4]);
+    assert_eq!(&out_pos[0].backing[4..14], &sample_bytes[..]);
+    assert_eq!(&out_pos[0].backing[14..24], &[0xEEu8; 10]);
+    assert_eq!(out_pos[1].last_published, 4);
+    assert_eq!(&out_pos[1].backing[..2], &[0xCC, 0xCC]);
+    assert_eq!(&out_pos[1].backing[2..6], &sample_bytes[..4]);
+    assert_eq!(&out_pos[1].backing[6..8], &[0xCC, 0xCC]);
+    assert_eq!(&out_pos[2].backing[..4], &[0xBBu8; 4]);
+    assert_eq!(out_pos[3].last_published, 0);
+    assert_eq!(&out_pos[3].backing[..8], &[0xAAu8; 8]);
+
+    // Rust negative controls: oob_claim & guard_scribble -> exit 70, backing untouched
+    let out_oob = run_rust_pe(
+        "nat_rust_oob",
+        "use.rs f0_outread\nfn main() int { return oob_claim(1) }",
+        &[mk_frame(1, 1, 1, 1, 1, 0, 0, 0, 4, 4, 0x99)],
+        70,
+    );
+    assert_eq!(out_oob[0].pinned, 0);
+    assert_eq!(&out_oob[0].backing[..4], &[0x99u8; 4]);
+
+    let out_scribble = run_rust_pe(
+        "nat_rust_scribble",
+        "use.rs f0_outread\nfn main() int { return guard_scribble(1) }",
+        &[mk_frame(1, 1, 1, 1, 1, 0, 0, 0, 4, 4, 0x99)],
+        70,
+    );
+    assert_eq!(out_scribble[0].pinned, 0);
+    assert_eq!(&out_scribble[0].backing[..4], &[0x99u8; 4]);
+
+    // Frame security negatives (owner, origin, generation, readonly, bounds, closed, pinned) -> exit 70
+    for (idx, frame) in [
+        (1, mk_frame(1, 0, 1, 1, 1, 0, 0, 0, 4, 4, 0x11)), // wrong owner
+        (2, mk_frame(1, 1, 0, 1, 1, 0, 0, 0, 4, 4, 0x11)), // wrong origin
+        (3, mk_frame(1, 1, 1, 9, 1, 0, 0, 0, 4, 4, 0x11)), // wrong generation
+        (4, mk_frame(1, 1, 1, 1, 0, 0, 0, 0, 4, 4, 0x11)), // ReadOnly
+        (5, mk_frame(1, 1, 1, 1, 1, 0, 0, 2, 4, 4, 0x11)), // out-bounds
+        (6, mk_frame(1, 1, 1, 1, 1, 1, 0, 0, 4, 4, 0x11)), // closed
+        (7, mk_frame(1, 1, 1, 1, 1, 0, 1, 0, 4, 4, 0x11)), // already pinned
+    ] {
+        let out_neg = run_rust_pe(
+            &format!("nat_rust_neg_{idx}"),
+            &format!("use.rs f0_outread\nfn main() int {{ return read_into(\"{path_str}\", 1) }}"),
+            &[frame],
+            70,
+        );
+        assert_eq!(&out_neg[0].backing[..4], &[0x11u8; 4]);
+    }
+
+    // 2. C provider (`f0_cout`) compiled & linked into native PE
+    let c_proj = root.join("c_proj");
+    std::fs::create_dir_all(&c_proj).unwrap();
+    let header = r#"// auto-ffi-c provider f0_cout/1.0.0 target=x86_64-pc-windows-msvc
+#pragma once
+#include <stdint.h>
+// auto-ffi-c fn c_read_into form=pure ret=i32
+int32_t c_read_into(const uint8_t* path, uint64_t path_len, uint8_t* dst, uint64_t cap);
+"#;
+    let impl_c = r#"#include <stdint.h>
+int32_t c_read_into(const uint8_t* path, uint64_t path_len, uint8_t* dst, uint64_t cap) {
+    (void)path; (void)path_len;
+    static const uint8_t sample[10] = { 'C', 0x00, 0xE4, 0xB8, 0xAD, 0xFF, 0xF0, 0x9F, 0x98, 0x80 };
+    volatile uint8_t* d = (volatile uint8_t*)dst;
+    uint64_t n = cap < 10 ? cap : 10;
+    for (uint64_t i = 0; i < n; i++) d[i] = sample[i];
+    return (int32_t)n;
+}
+"#;
+    std::fs::write(c_proj.join("f0_cout.h"), header).unwrap();
+    std::fs::write(c_proj.join("f0_cout.c"), impl_c).unwrap();
+    let c_prov = open_c_provider(&c_proj, "f0_cout").expect("c provider");
+    let c_auth = c_authority(&c_prov, 1);
+    let c_admitted = c_prov.manifest.clone().admit(&c_auth).expect("admits");
+    let mut c_sess = ace_source_query::SourceQuerySession::new("p1224c", "m1224c");
+    let caps = [
+        ace_foreign_contract::manual::SOURCE_CAP.to_string(),
+        ace_foreign_contract::resource::RESOURCE_CAP.to_string(),
+    ];
+    let (_prod, c_units) = ace_native::foreign_lower::compile_source_units(
+        "use.c f0_cout\nfn main() int { return c_read_into(\"sample.bin\", 10) }",
+        "f0cout_nat",
+        &caps,
+        &c_admitted,
+        &mut c_sess,
+    )
+    .expect("compile c unit");
+    let c_caller = ace_native::emit::emit_foreign_unit_coff(&c_units[0], &c_admitted)
+        .expect("emit c caller");
+    let c_wrapper = ace_native::emit::emit_wrapper_coff(&c_caller.symbol).expect("c wrapper");
+    let c_run_dir = root.join("nat_c_pos");
+    std::fs::create_dir_all(&c_run_dir).unwrap();
+    write_frames(&c_run_dir, &[mk_frame(10, 1, 1, 1, 1, 0, 0, 2, 12, 16, 0x55)]);
+    let c_linked = ace_native::link_driver::link_only(
+        &[
+            ace_native::link_driver::ObjectInput {
+                name: "caller".into(),
+                bytes: c_caller.bytes,
+            },
+            ace_native::link_driver::ObjectInput {
+                name: "provider".into(),
+                bytes: std::fs::read(&c_prov.object).unwrap(),
+            },
+            ace_native::link_driver::ObjectInput {
+                name: "out_rt".into(),
+                bytes: std::fs::read(&out_runtime_obj).unwrap(),
+            },
+        ],
+        &c_wrapper,
+        "ac_start",
+        &c_run_dir,
+        &[],
+        "plan1224 outbytes c",
+    )
+    .expect("c link");
+    let c_run = std::process::Command::new(&c_linked.exe_path)
+        .current_dir(&c_run_dir)
+        .output()
+        .expect("c run");
+    assert_eq!(c_run.status.code(), Some(10), "C OutBytes native PE failed");
+    let c_frames = read_frames(&c_run_dir);
+    assert_eq!(c_frames[0].pinned, 0);
+    assert_eq!(c_frames[0].last_published, 10);
+    assert_eq!(&c_frames[0].backing[..2], &[0x55u8; 2]);
+    assert_eq!(
+        &c_frames[0].backing[2..12],
+        &[b'C', 0x00, 0xE4, 0xB8, 0xAD, 0xFF, 0xF0, 0x9F, 0x98, 0x80]
+    );
+    assert_eq!(&c_frames[0].backing[12..16], &[0x55u8; 4]);
+    assert!(t0.elapsed().as_millis() <= 60_000, "test exceeded 60s");
+}

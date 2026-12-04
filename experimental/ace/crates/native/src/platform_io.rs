@@ -313,6 +313,7 @@ pub fn is_sys973_kind(kind: PlatformOpKind) -> bool {
             | ProcRelease
             | ProcExit
             | ProcCmdlineW16
+            | ProcRunArgvW16
             | ProcCmdlineFillBytes
             | ProcCwdW16
             | ProcCwdBytes
@@ -1773,6 +1774,7 @@ fn emit_platform_shim_inner(
     for kind in SYS973_WINDOWS_N_KINDS {
         emit_sys973_stub(&mut om, *kind, WINCALL)?;
     }
+    emit_sys973_stub(&mut om, PlatformOpKind::ProcRunArgvW16, WINCALL)?;
     // PLAN-1147 T-03: byte-buffer / publish ops — named-unsupported stubs on
     // frozen console/sched lanes; ordinary AC links real bodies from
     // `ace-collections-runtime`.
