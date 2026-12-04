@@ -175,3 +175,118 @@ fn plan1216_w4c_clipboard_set_text_resolves_under_widget_host() {
     )
     .expect("clipboard_set_text should resolve under widget.host/1");
 }
+
+fn compile_pkg_event(units: Vec<PackageModuleInput>, caps: &[&str]) -> Result<(), String> {
+    let cap_vec: Vec<String> = caps.iter().map(|s| (*s).to_string()).collect();
+    ace_core::source::age_package::compile_age_package_event_program(
+        &units,
+        "app::app",
+        LegacyWidgetAlias::Accept,
+        &cap_vec,
+        None,
+        true,
+    )
+    .map(|_| ())
+    .map_err(|ds| {
+        ds.iter()
+            .map(|d| format!("{}: {} @{:?}", d.code, d.message, d.span))
+            .collect::<Vec<_>>()
+            .join(" | ")
+    })
+}
+
+#[test]
+fn plan1225_try_store_call_preserves_widget_list_state_across_unwind() {
+    let mut msgs = Vec::new();
+    let mut handlers = Vec::new();
+    for i in 0..14 {
+        msgs.push(format!("M{i}"));
+        handlers.push(format!("        .M{i} -> {{ .count = .count + {i} }}"));
+    }
+    let app_src = format!(
+        r#"widget App {{
+    msg {{
+        Run,
+        Helper,
+        {msgs}
+    }}
+    model {{
+        var count int = 0
+        var photos List<Str> = []
+        var err str = ""
+    }}
+    view {{
+        col {{
+            text .err {{}}
+            button "Run" (onclick: .Run) {{}}
+        }}
+    }}
+    on {{
+        .Run -> {{
+            try {{
+                let parsed = json.parse("{{}}")
+                if parsed.ok {{
+                    .Helper()
+                }}
+            }} catch {{
+                .err = "failed"
+            }}
+        }}
+        .Helper -> {{
+            .count = .count + 1
+        }}
+{handlers}
+    }}
+}}
+"#,
+        msgs = msgs.join(", "),
+        handlers = handlers.join("\n"),
+    );
+    compile_pkg_event(
+        vec![unit("app", "app", &app_src)],
+        &[PACKAGES_CAPABILITY, "json.value/1"],
+    )
+    .expect("store_call inside try/catch should snapshot widget List state without mir.use-after-move");
+}
+
+#[test]
+fn plan1225_user_local_moved_in_try_still_rejected() {
+    let app_src = r#"type Item {
+    name Str
+    code int
+}
+
+widget App {
+    msg { Run }
+    model {
+        var rows []Item = []
+        var texts []Str = []
+        var err str = ""
+    }
+    view {
+        col {
+            text .err {}
+            button "Run" (onclick: .Run) {}
+        }
+    }
+    on {
+        .Run -> {
+            try {
+                .texts.push(.rows[0])
+            } catch {
+                .err = "failed"
+            }
+        }
+    }
+}
+"#;
+    let err = compile_pkg_event(
+        vec![unit("app", "app", app_src)],
+        &[PACKAGES_CAPABILITY],
+    )
+    .expect_err("implicit move of borrowed record view inside try must still be rejected");
+    assert!(
+        err.contains("source.move-required") || err.contains("source.view-escape"),
+        "expected ownership error, got: {err}"
+    );
+}

@@ -125,6 +125,26 @@ pub(crate) unsafe fn active_root() -> *mut u8 {
     root()
 }
 
+/// True iff `ptr` is in the ledger with an allocation id strictly above
+/// `EPOCH_START_ID` (allocated inside the current open epoch, so it cannot be
+/// referenced by the pre-epoch snapshot). Caller must hold `LedgerGuard::lock()`.
+pub(crate) unsafe fn is_epoch_local(ptr: *mut u8) -> bool {
+    let start = addr_of!(EPOCH_START_ID).read();
+    let (ledger, cap, _) = crate::led_state();
+    if ledger.is_null() || cap == 0 {
+        return false;
+    }
+    let mut i = 0;
+    while i < cap {
+        let e = read_volatile(ledger.add(i));
+        if !e.ptr.is_null() && e.ptr == ptr {
+            return e.id > start;
+        }
+        i += 1;
+    }
+    false
+}
+
 /// A free while an epoch is open only enqueues.
 pub(crate) unsafe fn defer_free(base: *mut u8, ptr: *mut u8) {
     enqueue(base, ptr);

@@ -603,14 +603,20 @@ fn owned_free(ptr: *mut u8) {
     if ptr.is_null() {
         return;
     }
-    // PLAN-1165: under an open dispatch epoch a release is deferred to the
-    // call boundary; the value stays valid until commit (or until the
-    // rollback sweep releases it).
+    // PLAN-1165 / PLAN-1225 (D-1097-17): under an open dispatch epoch,
+    // pre-epoch allocations (`e.id <= EPOCH_START_ID`) are deferred to the
+    // call boundary so snapshot rollback still sees them; intra-epoch
+    // temporaries (`e.id > EPOCH_START_ID`) cannot be in any pre-epoch
+    // snapshot and are released immediately without consuming queue slots.
     unsafe {
         if crate::epoch::active() {
             let base = crate::epoch::active_root();
-            let _guard = LedgerGuard::lock();
-            crate::epoch::defer_free(base, ptr);
+            let mut ledger = LedgerGuard::lock();
+            if crate::epoch::is_epoch_local(ptr) {
+                release_locked(ptr, ledger.counters());
+            } else {
+                crate::epoch::defer_free(base, ptr);
+            }
             return;
         }
     }

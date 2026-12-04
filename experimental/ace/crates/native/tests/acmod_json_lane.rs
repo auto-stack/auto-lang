@@ -140,9 +140,10 @@ use jsonpkg.jsonpkg: round, name_of, age_of, ok_of, key_exists, has_after_a_drop
     big_list, too_big
 
 node Demo {
-    msg { Round(str), Name(str), Age(str), Ok(str), Has(str, str), HasAfterDrop(str, str), Row, List, F32, F32Neg, LoopRound(int), BigRound, BigList, TooBig }
+    msg { Round(str), Pair(str), Name(str), Age(str), Ok(str), Has(str, str), HasAfterDrop(str, str), Row, List, F32, F32Neg, LoopRound(int), BigRound, BigList, TooBig }
     model {
         var out str = "seed"
+        var out2 str = "seed2"
         var n int = 0
         var flag bool = false
     }
@@ -153,6 +154,10 @@ node Demo {
     }
     on {
         .Round(t) -> { .out = round(t) }
+        .Pair(t) -> {
+            .out = round(t)
+            .out2 = round(t)
+        }
         .Name(t) -> { .out = name_of(t) }
         .Age(t) -> { .n = age_of(t) }
         .Ok(t) -> { .flag = ok_of(t) }
@@ -622,19 +627,16 @@ fn stringify_output_crosses_4k_and_1m() {
     assert_eq!(rooted.release(), 0);
 }
 
-/// D-1097-17, reproduced: a handler that grows a text in a loop frees the
-/// previous text every turn, the deferred-free queue is sized per call from
-/// the text-leaf count, and the dispatch fails with the queue-full status
-/// (`-31`) and rolls back. Using linear growth (`s + "a"` for 256 turns,
-/// 292 B final text) keeps the allocation well under the 1 MiB text budget
-/// while overflowing the per-call queue estimate (`queue_cap` > 19 after
-/// PLAN-1190/1217). This case turns green when D-1097-17 closes.
+/// PLAN-1225 (T-03, closing D-1097-17): a handler that grows a text in a loop
+/// frees intra-epoch temporaries immediately without consuming deferred-free
+/// queue slots, so `LoopRound(256)` succeeds cleanly and releases everything.
 #[test]
-fn a_loop_that_grows_text_still_hits_the_deferred_free_queue() {
+fn a_loop_that_grows_text_completes_without_overflowing_the_deferred_free_queue() {
     let mut rooted = Rooted::build();
     let status = rooted.call_int("LoopRound", 256);
-    assert_eq!(status, -31, "D-1097-17: ERR_QUEUE_FULL");
-    assert_eq!(rooted.out(), b"seed", "the dispatch rolled back");
+    assert_eq!(status, 0, "D-1097-17 closed: intra-epoch temporaries release immediately");
+    let expected = format!("\"{}{}\"", UNIT, "a".repeat(256));
+    assert_eq!(rooted.out(), expected.as_bytes());
     assert_eq!(rooted.release(), 0);
 }
 
@@ -728,16 +730,11 @@ fn a_document_nested_past_the_depth_budget_is_refused() {
     assert_eq!(rooted.release(), 0);
 }
 
-/// D-1097-17 as the JSON lane meets it: every text buffer released while a
-/// dispatch is open is deferred into the state root's queue, and the queue is
-/// sized per call from the module's static text leaves — a parsed value's
-/// strings are not among them. A document with more strings than that
-/// estimate therefore builds and parses, then fails at the sweep with the
-/// queue-full status and rolls back. This is the bound on JSON in handlers
-/// until that debt closes (the same rule with a document of few strings is
-/// in budget, as the corpus above shows).
+/// PLAN-1225 (T-03, closing D-1097-17): parsed JSON strings are intra-epoch
+/// allocations (`id > EPOCH_START_ID`), so freeing them during/after parse
+/// does not consume deferred-free queue slots and `deep` succeeds cleanly.
 #[test]
-fn a_parsed_document_with_more_strings_than_the_queue_estimate_fails_at_the_sweep() {
+fn a_parsed_document_with_many_strings_completes_without_overflowing_the_queue() {
     let shallow = format!("{}1{}", "{\"a\":".repeat(4), "}".repeat(4));
     let deep = format!("{}1{}", "{\"a\":".repeat(120), "}".repeat(120));
     for text in [&shallow, &deep] {
@@ -755,9 +752,32 @@ fn a_parsed_document_with_more_strings_than_the_queue_estimate_fails_at_the_swee
     assert_eq!(rooted.out(), av_round(&shallow));
     assert_eq!(
         rooted.call_text("Round", &deep),
-        -31,
-        "D-1097-17: ERR_QUEUE_FULL"
+        0,
+        "D-1097-17 closed: intra-epoch parsed strings do not overflow the queue"
     );
-    assert_eq!(rooted.out(), av_round(&shallow), "the dispatch rolled back");
+    assert_eq!(rooted.out(), av_round(&deep));
+    assert_eq!(rooted.release(), 0);
+}
+
+/// Negative control for D-1097-17: pre-epoch allocations (`e.id <= EPOCH_START_ID`)
+/// freed during an epoch still go through the deferred-free queue so rollback can
+/// restore them; when pre-epoch frees exceed `H_QCAP`, the epoch is poisoned,
+/// returns `-31` (`ERR_QUEUE_FULL`), and rolls back state cleanly.
+#[test]
+fn pre_epoch_deferred_free_overflow_still_returns_err_queue_full_and_rolls_back() {
+    let mut rooted = Rooted::build();
+    // Populate both `out` and `out2` with pre-epoch buffers.
+    assert_eq!(rooted.call_text("Pair", "{\"a\":1}"), 0);
+    let committed = av_round("{\"a\":1}");
+    assert_eq!(rooted.out(), committed);
+    // Cap H_QCAP (header offset 16 = word 2) to 1 so freeing both pre-epoch
+    // cells in one dispatch overflows the deferred-free queue.
+    rooted.root[2] = 1;
+    assert_eq!(
+        rooted.call_text("Pair", "{\"b\":2}"),
+        -31,
+        "exceeding H_QCAP with pre-epoch frees must still return ERR_QUEUE_FULL"
+    );
+    assert_eq!(rooted.out(), committed, "failed dispatch must roll back state");
     assert_eq!(rooted.release(), 0);
 }

@@ -16204,7 +16204,14 @@ impl<'a, 's> FnResolver<'a, 's> {
     /// such a slot at a store or local binding is copied, so the slot stays readable.
     fn is_age_state_slot(&self, local: LocalRef) -> bool {
         self.locals.get(local.0).is_some_and(|def| {
-            def.name.starts_with("__age_s_") || def.name.starts_with(Self::WIDGET_INPUT_PREFIX)
+            def.name.starts_with("__age_s_")
+                || def.name.starts_with(Self::WIDGET_INPUT_PREFIX)
+                || matches!(
+                    def.name.as_str(),
+                    super::age_component::outbound::FIELD
+                        | super::age_component::outbound::FOCUS_FIELD
+                        | super::age_component::outbound::NAVIGATION_FIELD
+                )
         })
     }
 
