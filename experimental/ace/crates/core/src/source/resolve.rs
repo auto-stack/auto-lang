@@ -6150,7 +6150,7 @@ fn vt_of_ann_coll(
             VT::Variant(vi)
         }
         ast::TypeRef::Generic { name, args } => match (name.name.as_str(), args.len()) {
-            (super::sched_desugar::ACTOR_PAYLOAD_TYPE, 0) if coll.ordinary_auto => VT::Dyn,
+            (super::sched_desugar::ACTOR_PAYLOAD_TYPE, 0) if coll.ordinary_auto || coll.age_future => VT::Dyn,
             (INFERRED_OBJECT_TYPE, 0) if coll.aggregates_admission => {
                 VT::Object(coll.intern_object(VT::Dyn))
             }
@@ -25714,6 +25714,10 @@ impl<'a, 's> FnResolver<'a, 's> {
                         args: vec![view],
                     },
                 };
+            }
+            if recv.vt == VT::Dyn && to_word.is_none() && name.name == "replace" {
+                let view = Self::coerce_dynamic(recv, VT::Str);
+                return self.resolve_std_text_method(name, view, args, span);
             }
             // PLAN-984 (B-SHELL): `shell_query` hands back an erased list, so
             // its shape is not in the static type — but `.len()` is a

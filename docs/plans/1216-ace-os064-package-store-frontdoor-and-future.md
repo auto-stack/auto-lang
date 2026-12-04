@@ -1,17 +1,17 @@
 ---
 plan_id: PLAN-1216
-status: drafting
+status: executing
 feature_name: ace-os064-package-store-frontdoor-and-future
 author: [Antigravity]
 created_at: 2026-12-03
-updated_at: 2026-12-03
+updated_at: 2026-12-04
 
 supersedes_spec_components: []
 new_spec_components: []
 touched_goals: [GOAL-002]
 
 affects: [ace-core, ace-av]
-current_step: 1
+current_step: 2
 total_steps: 5
 ---
 
@@ -62,8 +62,17 @@ total_steps: 5
 
 ## 执行步骤
 
-- [ ] T-01 创建独立 worktree 并缩出 3 组最小复现用例
+- [x] T-01 创建独立 worktree 并缩出 3 组最小复现用例
 - [ ] T-02 实施包面 Store 与跨单元绑定修复（`A01/A05/A06/A16/A17/A18/A25`）
 - [ ] T-03 实施剩余前门语法与 `link` 修复（`A04/A10/A13/A14/A26`）
 - [ ] T-04 实施 `future` / `.await` 类型修复（`A19/A23/A24`）并补齐全套回归测试
 - [ ] T-05 独立只读复审 `PASS` 后合入 `master` 并归档清理
+
+## Wave 1 实施记录（零语法哈希变更）
+
+- **`A27` (`Dyn.replace`)**：`resolve.rs` 为 `VT::Dyn` 的 `.replace(...)` 补充 `coerce_dynamic(recv, VT::Str)` + `resolve_std_text_method` 路由。
+- **`A10`/`A26` (`\uXXXX`)**：`lexer.rs` 与 `cst/lex.rs` 在保留 `\u{...}` 的同时支持 4 位十六进制 `\uXXXX` 并复用 `text.invalid-scalar` / `text.invalid-escape` 校验。
+- **`A09` (`auto-syslog` 事件 profile)**：`age_component.rs` `derive_event_items` 当 `node.messages` 含 `str` 载荷时同步切 `SourceProfile::Auto`。
+- **`A05`/`A18` (未注解 store 字段)**：`cst/project.rs` / `age_component.rs` / `packages/binding.rs` / `age_package.rs` 为无类型 `null`/`nil` 与 `{ ... }` 字面量 store 字段提供 `ACTOR_PAYLOAD_TYPE` (`VT::Dyn`) / `INFERRED_OBJECT_TYPE` (`VT::Object(Dyn)`) 投影。
+- **`A25` (Store 共享导入)**：`packages/binding.rs` 对 Store 继承导入与组件显式导入指向同一模块后缀路径时视为等价。
+- **异步 `.await` 合同**：按已落主 `PLAN-1173` 裁定，`ace_back_api` 生成 `~T` 客户端，调用方未写 `.await` 属产品迁移面（`A19/A23/A24`），保留 `source.age.await` / `found future` 显式拒绝合同。

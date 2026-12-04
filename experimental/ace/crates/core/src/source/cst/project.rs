@@ -5655,8 +5655,15 @@ impl<'a> Engine<'a> {
                         // 写这类字段（`.playlist = data.entries ?? []`），旧的"只读
                         // view-data"跳过会把它变成 undeclared field。
                         //
+                        let init_spelling = self.cx.spelling(init_node);
+                        let trimmed_init = init_spelling.trim();
                         let untyped_empty_list = self.cx.field_child(field, "ty").is_none()
-                            && self.cx.spelling(init_node).trim() == "[]";
+                            && trimmed_init == "[]";
+                        let untyped_null = self.cx.field_child(field, "ty").is_none()
+                            && matches!(trimmed_init, "null" | "nil");
+                        let untyped_obj = self.cx.field_child(field, "ty").is_none()
+                            && trimmed_init.starts_with('{')
+                            && trimmed_init.ends_with('}');
                         // 先定型（无类型的其余形态在这里就跳过），再投影初值——
                         // 无类型初值是 view-data 文本节点，project_expr_sync 不承载。
                         let field_ty = match self.cx.field_child(field, "ty") {
@@ -5668,6 +5675,40 @@ impl<'a> Engine<'a> {
                                 // 撞上 `Str`。拼 `"[]"` 走"动态列表 + 空字面量"分支 →
                                 // `List(Dyn)`（与空字面量自身的推断一致）。
                                 ("[]".to_string(), self.cx.span_of(field), None).into()
+                            }
+                            None if untyped_null => {
+                                let sp = self.cx.span_of(field);
+                                Some((
+                                    "any".to_string(),
+                                    sp,
+                                    Some(crate::source::ast::TypeAnn {
+                                        kind: crate::source::ast::TypeRef::Generic {
+                                            name: crate::source::ast::Ident {
+                                                name: crate::source::sched_desugar::ACTOR_PAYLOAD_TYPE.to_string(),
+                                                span: sp,
+                                            },
+                                            args: Vec::new(),
+                                        },
+                                        span: sp,
+                                    }),
+                                ))
+                            }
+                            None if untyped_obj => {
+                                let sp = self.cx.span_of(field);
+                                Some((
+                                    "object".to_string(),
+                                    sp,
+                                    Some(crate::source::ast::TypeAnn {
+                                        kind: crate::source::ast::TypeRef::Generic {
+                                            name: crate::source::ast::Ident {
+                                                name: crate::source::resolve::INFERRED_OBJECT_TYPE.to_string(),
+                                                span: sp,
+                                            },
+                                            args: Vec::new(),
+                                        },
+                                        span: sp,
+                                    }),
+                                ))
                             }
                             None => None,
                         };
