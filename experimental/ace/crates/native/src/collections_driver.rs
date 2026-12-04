@@ -394,15 +394,12 @@ impl MnDriver {
                 }
                 blob.clone()
             } else {
-                let bytes = crate::collections_memory::scoped(Partition::Io, || {
-                    std::fs::read(&runtime.library)
-                })
-                .map_err(|e| MnError::Infra(e.to_string()))?;
-                obs.ledger.charge(Partition::Io, bytes.len() as u64);
-                let blob = obs.span("runtime_persist", |_| {
-                    art::put_blob(self.store.as_ref().unwrap(), "runtime", &bytes)
-                })?;
-                obs.ledger.discharge(Partition::Io, bytes.len() as u64);
+                let blob = art::put_blob_from_file(
+                    self.store.as_ref().unwrap(),
+                    "runtime",
+                    &runtime.library,
+                    &mut obs.ledger,
+                )?;
                 if blob.hash != runtime.identity.content_hash {
                     return Err(bad("runtime changed after preparation"));
                 }
@@ -611,21 +608,35 @@ impl MnDriver {
         unit_entry: bool,
     ) -> Result<(MnBuild, Option<link_driver::PeRun>), MnError> {
         let entry_meta = check_closure(units, entry, unit_entry)?;
-        // PLAN-1163 (T-03): a Dyn-result language entry unboxes its i32
-        // tail value for the process exit; every other entry keeps the
-        // frozen cell ABI.
+        // PLAN-1163 (T-03) / PLAN-1164 (T-03): a Dyn-result language entry
+        // dispatches scalar exits and Str/List/Object result frames through
+        // `DynAuto` when a language nonce is active; non-nonce callers keep
+        // `DynI32`; every other entry keeps the frozen cell ABI.
+        let use_lang_nonce = unit_entry
+            && self.lang_nonce != 0
+            && crate::console::admit_lang_error_channel(
+                units
+                    .iter()
+                    .flat_map(|u| u.host_imports.iter().map(|h| h.symbol.as_str())),
+            )
+            .is_ok();
+        self.collections_lang_nonce = if use_lang_nonce { self.lang_nonce } else { 0 };
         self.collections_exit_mode = if entry_meta.dyn_entry {
-            let entry_unit = units
-                .iter()
-                .find(|u| u.funcs[0].name == entry_meta.unit)
-                .ok_or_else(|| bad("entry unit is missing from the split set"))?;
-            let layouts = crate::collections_layout::descriptors(entry_unit)?;
-            let idx = entry_unit
-                .types
-                .iter()
-                .position(|t| matches!(t, MirType::I32))
-                .ok_or_else(|| bad("Dyn entry has no i32 descriptor"))?;
-            crate::collections_lower::ExitMode::DynI32(layouts[idx].words())
+            if use_lang_nonce {
+                crate::collections_lower::ExitMode::DynAuto
+            } else {
+                let entry_unit = units
+                    .iter()
+                    .find(|u| u.funcs[0].name == entry_meta.unit)
+                    .ok_or_else(|| bad("entry unit is missing from the split set"))?;
+                let layouts = crate::collections_layout::descriptors(entry_unit)?;
+                let idx = entry_unit
+                    .types
+                    .iter()
+                    .position(|t| matches!(t, MirType::I32))
+                    .ok_or_else(|| bad("Dyn entry has no i32 descriptor"))?;
+                crate::collections_lower::ExitMode::DynI32(layouts[idx].words())
+            }
         } else {
             crate::collections_lower::ExitMode::Cell
         };
@@ -713,15 +724,11 @@ impl MnDriver {
         };
         if persist {
             let store = self.store.as_ref().unwrap();
-            let bytes =
-                std::fs::read(&runtime.library).map_err(|e| MnError::Infra(e.to_string()))?;
-            obs.ledger.charge(Partition::Io, bytes.len() as u64);
-            manifest.runtime_blob = art::put_blob(store, "runtime", &bytes)?;
+            manifest.runtime_blob =
+                art::put_blob_from_file(store, "runtime", &runtime.library, &mut obs.ledger)?;
             if manifest.runtime_blob.hash != manifest.runtime.content_hash {
                 return Err(bad("runtime library changed after preparation"));
             }
-            obs.ledger.discharge(Partition::Io, bytes.len() as u64);
-            drop(bytes);
             manifest.source = art::put_blob(store, "source", source.as_bytes())?;
             if entries.len() != units.len() {
                 return Err(bad("missing persisted COFF row"));
@@ -1241,6 +1248,8 @@ impl MnDriver {
         let exit_mode = std::mem::take(&mut self.collections_exit_mode);
         // PLAN-1170 T-03: consume the request's language-error report flag.
         knobs.lang_error = std::mem::take(&mut self.collections_lang_error);
+        // PLAN-1164: consume the request's language-lane nonce (0 outside language lane).
+        knobs.lang_nonce = std::mem::take(&mut self.collections_lang_nonce);
         // PLAN-1068 T-17: when linking `mn-platform-shim` together with
         // `ace-collections-runtime`, bind the four ledger hooks before `entry`.
         if !self.test_omit_collections_runtime
@@ -1255,6 +1264,7 @@ impl MnDriver {
                 lower::ExitMode::DynI32(words) => {
                     lower::emit_wrapper_coff_dyn_entry(symbol, &knobs, words)
                 }
+                lower::ExitMode::DynAuto => lower::emit_wrapper_coff_dyn_auto(symbol, &knobs),
             }
         })?;
         obs.ledger.charge(Partition::Staging, wrapper.len() as u64);

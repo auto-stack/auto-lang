@@ -1,0 +1,80 @@
+// PLAN-1219 T-03: AV/C `process` C provider fragment (Windows + POSIX).
+// --- HEADER ---
+// auto-ffi-c fn avc_proc_pid form=pure ret=i32
+int avc_proc_pid(const uint8_t* data, uint64_t len);
+int __avc_proc_pid_impl(const uint8_t* data, uint64_t len);
+
+// auto-ffi-c fn avc_proc_env_len form=pure ret=i32
+int avc_proc_env_len(const uint8_t* data, uint64_t len);
+int __avc_proc_env_len_impl(const uint8_t* data, uint64_t len);
+
+// auto-ffi-c fn avc_proc_env_has form=pure ret=bool
+bool avc_proc_env_has(const uint8_t* data, uint64_t len);
+bool __avc_proc_env_has_impl(const uint8_t* data, uint64_t len);
+
+// auto-ffi-c fn avc_proc_cwd_len form=pure ret=i32
+int avc_proc_cwd_len(const uint8_t* data, uint64_t len);
+int __avc_proc_cwd_len_impl(const uint8_t* data, uint64_t len);
+
+// auto-ffi-c fn avc_proc_exit_normalize form=pure ret=i32
+int avc_proc_exit_normalize(const uint8_t* data, uint64_t len, int32_t code);
+int __avc_proc_exit_normalize_impl(const uint8_t* data, uint64_t len, int32_t code);
+
+// --- IMPL ---
+int __avc_proc_pid_impl(const uint8_t* data, uint64_t len) {
+    (void)data;
+    (void)len;
+#ifdef _WIN32
+    return (int)GetCurrentProcessId();
+#else
+    return (int)getpid();
+#endif
+}
+
+int __avc_proc_env_len_impl(const uint8_t* data, uint64_t len) {
+    char name[4096];
+    int rc = avc_copy_env_name(data, len, name, sizeof(name));
+    if (rc != 0) return rc;
+#ifdef _WIN32
+    DWORD needed = GetEnvironmentVariableA(name, NULL, 0);
+    if (needed == 0) {
+        return (GetLastError() == ERROR_ENVVAR_NOT_FOUND) ? -203 : -8;
+    }
+    return (int)(needed - 1);
+#else
+    const char* val = getenv(name);
+    if (!val) return -203;
+    return (int)strlen(val);
+#endif
+}
+
+bool __avc_proc_env_has_impl(const uint8_t* data, uint64_t len) {
+    char name[4096];
+    if (avc_copy_env_name(data, len, name, sizeof(name)) != 0) return 0;
+#ifdef _WIN32
+    DWORD needed = GetEnvironmentVariableA(name, NULL, 0);
+    return (needed > 0) ? 1 : 0;
+#else
+    return getenv(name) != NULL ? 1 : 0;
+#endif
+}
+
+int __avc_proc_cwd_len_impl(const uint8_t* data, uint64_t len) {
+    (void)data;
+    (void)len;
+    char buf[4096];
+#ifdef _WIN32
+    DWORD n = GetCurrentDirectoryA((DWORD)sizeof(buf), buf);
+    if (n == 0 || n >= (DWORD)sizeof(buf)) return -8;
+    return (int)n;
+#else
+    if (!getcwd(buf, sizeof(buf))) return -8;
+    return (int)strlen(buf);
+#endif
+}
+
+int __avc_proc_exit_normalize_impl(const uint8_t* data, uint64_t len, int32_t code) {
+    (void)data;
+    (void)len;
+    return (int)((unsigned int)code & 0xFFu);
+}

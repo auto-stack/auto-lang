@@ -1,0 +1,120 @@
+# Control-flow loops, zero-iteration, and short-circuit branch guards (PLAN-1164)
+tags: ["plan-1164", "controls", "ac-native-corpus"]
+links: ["PLAN-1164"]
+
+Merged from crates/auto-lang/test/cases/ac-native/{core-run,scalar-run}.document.case.ad
+with exact source preservation and independent ac/mir-native-language-v1 oracles.
+Legacy ac-native.suite.ad remains untouched for reference/regression parity.
+
+## Case: 090-while-loop-retest
+id: "lang.01_controls_090_while_loop_retest"
+links: ["PLAN-1164", "PLAN-788"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+final-newline: false
+
+```auto
+fn main() int { var i = 0; while i < 3 { i = i + 1 }; return i }
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 3
+
+## Case: 100-while-false-zero
+id: "lang.01_controls_100_while_false_zero"
+links: ["PLAN-1164", "PLAN-788"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+final-newline: false
+
+```auto
+fn main() int { var i = 1; while false { i = i + 1 }; return i }
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 1
+
+## Case: 110-unexecuted-branch-trap
+id: "lang.01_controls_110_unexecuted_branch_trap"
+links: ["PLAN-1164", "PLAN-788"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+final-newline: false
+
+```auto
+fn main() int { if false { return 2147483647 + 1 } else { return 0 } }
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 0
+
+## Case: 120-bool-fn-branch
+id: "lang.01_controls_120_bool_fn_branch"
+links: ["PLAN-1164", "PLAN-788"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+final-newline: false
+
+```auto
+fn below(x int) bool { return x < 3 }
+fn main() int { let b bool = below(2); if b { return 4 } else { return 0 } }
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 4
+
+## Case: 130-cond-for-break-continue
+id: "lang.01_controls_130_cond_for_break_continue"
+links: ["PLAN-1164", "PLAN-788"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+// V-12: conditional for — zero-iteration body, per-round condition
+// re-evaluation, nested break/continue on the nearest loop.
+fn main() int {
+    var zero = 0
+    for 1 > 2 {
+        zero = zero + 1
+    }
+    if zero != 0 { return 1 }
+
+    var total = 0
+    var i = 0
+    for i < 3 {
+        var j = 0
+        for j < 3 {
+            j = j + 1
+            if j == 2 { continue }
+            if j == 3 { break }
+            total = total + 10
+        }
+        i = i + 1
+    }
+    if total != 30 { return 2 }
+    return 0
+}
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 0

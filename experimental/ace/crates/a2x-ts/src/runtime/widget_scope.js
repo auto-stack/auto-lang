@@ -57,6 +57,7 @@ function a2x_widget_host_call(symbol, ...args) {
     'auto.widget.diff.snapshots.v1': 'diff_snapshots',
     'auto.widget.scroll.to.v1': 'scroll_to',
     'auto.widget.shell.add-recent.v1': 'shell_add_recent',
+    'auto.widget.clipboard.set-text.v1': 'clipboard_set_text',
     'auto.widget.frame.begin-ms.v1': 'frame_begin_ms',
     'auto.widget.frame.present-ms.v1': 'frame_present_ms',
     'auto.widget.fs.tree.v1': 'fs_tree',
@@ -88,6 +89,12 @@ function a2x_widget_host_call(symbol, ...args) {
       return host.time_now_sec() | 0;
     }
     return Math.floor(Date.now() / 1000);
+  }
+  if (symbol === 'auto.widget.time.now-ms.v1') {
+    if (typeof host?.time_now_ms === 'function') {
+      return host.time_now_ms() | 0;
+    }
+    return Date.now() & 0x7fffffff;
   }
   const fnName = map[symbol];
   const target = (host && fnName && typeof host[fnName] === 'function')

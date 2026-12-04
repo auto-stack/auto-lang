@@ -33,10 +33,12 @@
 
 use ace_av::console_host::ConsoleCapture;
 use ace_av_core::av::{execute_sched, CancelFlag};
+use ace_av_core::contract::AvSemanticsVersion;
 use ace_av_core::host::HostError;
 use ace_av_core::mir::MirModule;
 use ace_av_core::shell_host::ShellHostProvider;
 use auto_lang_core::{AceConsoleReport, AceRequest, AceRunReport};
+use sha2::{Digest, Sha256};
 
 /// The capability the script is compiled with; it is what makes the bare
 /// builtin names resolve (a script's own function of the same name wins).
@@ -148,6 +150,13 @@ pub trait ShellHost {
                 .map_err(|_| ShellHostError::Failed("query records are not valid UTF-8".into()))
         })
     }
+    /// PLAN-087: `shell_exec(cmd)` structured single-command result as JSON v1.
+    fn exec(&mut self, cmd: &str) -> Result<String, ShellHostError> {
+        let _ = cmd;
+        Err(ShellHostError::Failed(
+            "shell_exec is not supported by this host".into(),
+        ))
+    }
     /// Export an environment variable.
     fn export(&mut self, key: &str, value: &str) -> Result<(), ShellHostError>;
     /// `state_save`: keep `value` under `key` in the host's carry table, so
@@ -201,6 +210,10 @@ impl ShellHostProvider for HostAdapter<'_> {
 
     fn query(&mut self, cmd: &str) -> Result<String, HostError> {
         self.host.query(cmd).map_err(ShellHostError::to_host)
+    }
+
+    fn exec(&mut self, cmd: &str) -> Result<String, HostError> {
+        self.host.exec(cmd).map_err(ShellHostError::to_host)
     }
 
     fn last_status(&mut self) -> i32 {
@@ -306,6 +319,185 @@ fn compile_on_vm_stack(source: &str) -> Result<MirModule, AceRunReport> {
     }
 }
 
+/// PLAN-088: Identity scope binding a [`PreparedShellScript`] to one
+/// interactive session, schema epoch, and target triple.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShellCompileScope {
+    pub session_id: u64,
+    pub schema_epoch: u64,
+    pub target: String,
+}
+
+impl ShellCompileScope {
+    pub fn current(session_id: u64, schema_epoch: u64) -> Self {
+        Self {
+            session_id,
+            schema_epoch,
+            target: format!("{}-{}", std::env::consts::ARCH, std::env::consts::OS),
+        }
+    }
+}
+
+/// PLAN-088: Opaque verified AV script artifact prepared once and reusable
+/// across invocations within the same [`ShellCompileScope`] and source text.
+/// Holds no `ShellHost`, no runtime values, no permissions, and no cancel flag.
+pub struct PreparedShellScript {
+    loaded: ace_av_core::abc_verify::LoadedModule,
+    uses_console: bool,
+    scope: ShellCompileScope,
+    source_sha256: [u8; 32],
+    capabilities: Vec<String>,
+    av_semantics: AvSemanticsVersion,
+}
+
+impl PreparedShellScript {
+    pub fn scope(&self) -> &ShellCompileScope {
+        &self.scope
+    }
+
+    pub fn uses_console(&self) -> bool {
+        self.uses_console
+    }
+
+    pub fn matches(&self, expected_scope: &ShellCompileScope, source: &str) -> bool {
+        self.scope == *expected_scope
+            && self.source_sha256 == source_digest(source)
+            && self.capabilities == lane_capabilities()
+            && self.av_semantics == self.loaded.av_semantics()
+    }
+}
+
+fn source_digest(source: &str) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(source.as_bytes());
+    hasher.finalize().into()
+}
+
+fn validate_shell_request(request: &AceRequest<'_>) -> Result<(), AceRunReport> {
+    if ace_av_core::shell_host::inside_host_call() {
+        return Err(crate::denied_report(
+            "host.reentry",
+            "reentrant shell host call: a script run started from inside a shell host callback is refused",
+        ));
+    }
+    if !request.args.is_empty() {
+        return Err(crate::denied_report(
+            "ace.args/unsupported",
+            "the shell script lane takes no argv; the request is refused rather than silently dropped",
+        ));
+    }
+    if request.input.is_some() {
+        return Err(crate::denied_report(
+            "ace.input/unsupported",
+            "the shell script lane takes no stdin text; the request is refused rather than silently dropped",
+        ));
+    }
+    if request.entry_def_id != "d_main" {
+        return Err(crate::denied_report(
+            "ace.entry/unsupported",
+            "the shell script lane runs the script's own entry (requested as `d_main`)",
+        ));
+    }
+    if !request.capabilities.is_empty() {
+        return Err(crate::denied_report(
+            "ace.capability/unsupported",
+            "the shell script lane grants exactly `shell.host/1`; other capabilities are refused",
+        ));
+    }
+    if !request.grants.is_empty() {
+        return Err(crate::denied_report(
+            "ace.grant/unsupported",
+            "the shell script lane takes its console authority from `console` alone; per-run grants are refused rather than ignored",
+        ));
+    }
+    if request.provider.is_some() {
+        return Err(crate::denied_report(
+            "ace.provider/unsupported",
+            "the shell script lane takes no provider; the request is refused rather than silently dropped",
+        ));
+    }
+    Ok(())
+}
+
+fn execute_loaded(
+    loaded: &ace_av_core::abc_verify::LoadedModule,
+    uses_console: bool,
+    request: &AceRequest<'_>,
+    host: &mut dyn ShellHost,
+) -> AceRunReport {
+    if uses_console && !request.console {
+        return crate::denied_report(
+            "ace.console/required",
+            "the script writes to the console (print or shell_run) but the request did not select the console lane",
+        );
+    }
+    let mut adapter = HostAdapter { host };
+    let mut cap = ConsoleCapture::default();
+    let fallback = CancelFlag::new(false);
+    let (outcome, _trace) = {
+        ace_av_core::shell_host::with_borrowed_host(&mut adapter, || {
+            execute_sched(
+                loaded,
+                &crate::limits_from(request),
+                crate::cancel_flag(request, &fallback),
+                &mut cap,
+            )
+        })
+    };
+    let mut out = crate::map_outcome(outcome, None, None);
+    out.console = Some(AceConsoleReport {
+        stdout: cap.stdout.clone(),
+        stderr: cap.stderr.clone(),
+        dispatches: cap.dispatches,
+    });
+    out
+}
+
+/// PLAN-088: Compile, lower, verify, and wire-admit `source` once for reuse
+/// within `scope`.
+pub fn prepare_shell_script(
+    source: &str,
+    scope: &ShellCompileScope,
+) -> Result<PreparedShellScript, AceRunReport> {
+    let mir = compile_on_vm_stack(source)?;
+    let uses_console = mir.host_imports.iter().any(|h| {
+        h.capability == ace_av_core::host::STDOUT
+            || h.capability == ace_av_core::host::STDERR
+            || h.symbol == ace_av_core::shell_host::RUN
+    });
+    let loaded = crate::wire_admit(&mir, None)?;
+    let av_semantics = loaded.av_semantics();
+    Ok(PreparedShellScript {
+        loaded,
+        uses_console,
+        scope: scope.clone(),
+        source_sha256: source_digest(source),
+        capabilities: lane_capabilities(),
+        av_semantics,
+    })
+}
+
+/// PLAN-088: Execute a [`PreparedShellScript`] with a fresh per-call `host`
+/// and `request`, refusing stale artifacts (`ace.shell/stale-prepared`) before
+/// any execution.
+pub fn execute_prepared_shell_script(
+    prepared: &PreparedShellScript,
+    expected_scope: &ShellCompileScope,
+    request: &AceRequest<'_>,
+    host: &mut dyn ShellHost,
+) -> AceRunReport {
+    if let Err(report) = validate_shell_request(request) {
+        return report;
+    }
+    if !prepared.matches(expected_scope, request.source) {
+        return crate::denied_report(
+            "ace.shell/stale-prepared",
+            "prepared shell script does not match the current session, schema epoch, target, or source",
+        );
+    }
+    execute_loaded(&prepared.loaded, prepared.uses_console, request, host)
+}
+
 /// Run one script through the `shell.host/1` builtins on the calling thread.
 ///
 /// `request.source` is ordinary Auto source — top-level statements are the
@@ -320,92 +512,125 @@ fn compile_on_vm_stack(source: &str) -> Result<MirModule, AceRunReport> {
 /// does not take, or a script that writes to the console while `console` is
 /// not selected (`ace.console/required`).
 pub fn run_shell_script(request: &AceRequest<'_>, host: &mut dyn ShellHost) -> AceRunReport {
-    if ace_av_core::shell_host::inside_host_call() {
-        return crate::denied_report(
-            "host.reentry",
-            "reentrant shell host call: a script run started from inside a shell host callback is refused",
-        );
+    if let Err(report) = validate_shell_request(request) {
+        return report;
     }
-    if !request.args.is_empty() {
-        return crate::denied_report(
-            "ace.args/unsupported",
-            "the shell script lane takes no argv; the request is refused rather than silently dropped",
-        );
-    }
-    if request.input.is_some() {
-        return crate::denied_report(
-            "ace.input/unsupported",
-            "the shell script lane takes no stdin text; the request is refused rather than silently dropped",
-        );
-    }
-    if request.entry_def_id != "d_main" {
-        return crate::denied_report(
-            "ace.entry/unsupported",
-            "the shell script lane runs the script's own entry (requested as `d_main`)",
-        );
-    }
-    if !request.capabilities.is_empty() {
-        return crate::denied_report(
-            "ace.capability/unsupported",
-            "the shell script lane grants exactly `shell.host/1`; other capabilities are refused",
-        );
-    }
-    if !request.grants.is_empty() {
-        return crate::denied_report(
-            "ace.grant/unsupported",
-            "the shell script lane takes its console authority from `console` alone; per-run grants are refused rather than ignored",
-        );
-    }
-    if request.provider.is_some() {
-        return crate::denied_report(
-            "ace.provider/unsupported",
-            "the shell script lane takes no provider; the request is refused rather than silently dropped",
-        );
-    }
-
-    let mir = match compile_on_vm_stack(request.source) {
-        Ok(mir) => mir,
+    let scope = ShellCompileScope::current(0, 0);
+    let prepared = match prepare_shell_script(request.source, &scope) {
+        Ok(prepared) => prepared,
         Err(report) => return report,
     };
+    execute_loaded(&prepared.loaded, prepared.uses_console, request, host)
+}
 
-    // Per-run console authority, decided before anything runs (a structural
-    // credential carries none): a script that prints, or whose `shell_run`
-    // writes its output, needs the console lane selected.
-    let uses_console = mir.host_imports.iter().any(|h| {
-        h.capability == ace_av_core::host::STDOUT
-            || h.capability == ace_av_core::host::STDERR
-            || h.symbol == ace_av_core::shell_host::RUN
-    });
-    if uses_console && !request.console {
-        return crate::denied_report(
-            "ace.console/required",
-            "the script writes to the console (print or shell_run) but the request did not select the console lane",
-        );
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use auto_lang_core::AceOutcome;
+    use std::collections::HashMap;
+
+    struct MapHost {
+        state: HashMap<String, String>,
+        runs: usize,
+        deny_run: bool,
     }
 
-    let loaded = match crate::wire_admit(&mir, None) {
-        Ok(loaded) => loaded,
-        Err(report) => return report,
-    };
+    impl ShellHost for MapHost {
+        fn run(&mut self, cmd: &str) -> Result<ShellRun, ShellHostError> {
+            if self.deny_run {
+                return Err(ShellHostError::Denied("policy denied".into()));
+            }
+            self.runs += 1;
+            Ok(ShellRun {
+                status: 0,
+                stdout: format!("{cmd}:{}", self.runs).into_bytes(),
+                stderr: Vec::new(),
+            })
+        }
 
-    let mut adapter = HostAdapter { host };
-    let mut cap = ConsoleCapture::default();
-    let fallback = CancelFlag::new(false);
-    let (outcome, _trace) = {
-        ace_av_core::shell_host::with_borrowed_host(&mut adapter, || {
-            execute_sched(
-                &loaded,
-                &crate::limits_from(request),
-                crate::cancel_flag(request, &fallback),
-                &mut cap,
-            )
-        })
-    };
-    let mut out = crate::map_outcome(outcome, None, None);
-    out.console = Some(AceConsoleReport {
-        stdout: cap.stdout.clone(),
-        stderr: cap.stderr.clone(),
-        dispatches: cap.dispatches,
-    });
-    out
+        fn last_status(&mut self) -> i32 {
+            0
+        }
+
+        fn export(&mut self, _key: &str, _value: &str) -> Result<(), ShellHostError> {
+            Ok(())
+        }
+
+        fn save(&mut self, key: &str, value: StateValue) -> Result<(), ShellHostError> {
+            let json = match value {
+                StateValue::Text(s) => serde_json::to_string(&s).unwrap(),
+                StateValue::Int(i) => i.to_string(),
+                StateValue::Bool(b) => b.to_string(),
+                StateValue::Float(f) => f.to_string(),
+                StateValue::Records(r) => r,
+            };
+            self.state.insert(key.to_string(), json);
+            Ok(())
+        }
+
+        fn load(&mut self, key: &str) -> Result<String, ShellHostError> {
+            self.state
+                .get(key)
+                .cloned()
+                .ok_or_else(|| ShellHostError::Failed(format!("missing `{key}`")))
+        }
+    }
+
+    fn req<'a>(source: &'a str, console: bool) -> AceRequest<'a> {
+        AceRequest {
+            source,
+            entry_def_id: "d_main",
+            capabilities: &[],
+            grants: &[],
+            provider: None,
+            wall: None,
+            cancel: None,
+            console,
+            args: &[],
+            input: None,
+        }
+    }
+
+    #[test]
+    fn prepared_shell_script_reuses_and_refuses_stale_scopes() {
+        let src = "var x = state_load_int(\"k\")\nprint((x + 1).to_str())\n";
+        let scope = ShellCompileScope::current(10, 1);
+        let prepared = prepare_shell_script(src, &scope).expect("prepare");
+
+        let mut host = MapHost {
+            state: HashMap::from([("k".to_string(), "41".to_string())]),
+            runs: 0,
+            deny_run: false,
+        };
+        let r1 = execute_prepared_shell_script(&prepared, &scope, &req(src, true), &mut host);
+        assert!(matches!(r1.outcome, AceOutcome::Success { .. }));
+        assert_eq!(r1.console.as_ref().unwrap().stdout, b"42\n");
+
+        // Changing live value on host reuses the same PreparedShellScript.
+        host.state.insert("k".to_string(), "99".to_string());
+        let r2 = execute_prepared_shell_script(&prepared, &scope, &req(src, true), &mut host);
+        assert!(matches!(r2.outcome, AceOutcome::Success { .. }));
+        assert_eq!(r2.console.as_ref().unwrap().stdout, b"100\n");
+
+        // Stale session, epoch, target, or source is refused before execution.
+        let stale_session = ShellCompileScope::current(11, 1);
+        let s1 = execute_prepared_shell_script(&prepared, &stale_session, &req(src, true), &mut host);
+        assert!(matches!(s1.outcome, AceOutcome::Denied { ref code, .. } if code == "ace.shell/stale-prepared"));
+
+        let stale_epoch = ShellCompileScope::current(10, 2);
+        let s2 = execute_prepared_shell_script(&prepared, &stale_epoch, &req(src, true), &mut host);
+        assert!(matches!(s2.outcome, AceOutcome::Denied { ref code, .. } if code == "ace.shell/stale-prepared"));
+
+        let mut stale_target = scope.clone();
+        stale_target.target = "other-arch".to_string();
+        let s3 = execute_prepared_shell_script(&prepared, &stale_target, &req(src, true), &mut host);
+        assert!(matches!(s3.outcome, AceOutcome::Denied { ref code, .. } if code == "ace.shell/stale-prepared"));
+
+        let s4 = execute_prepared_shell_script(&prepared, &scope, &req("print(\"other\")\n", true), &mut host);
+        assert!(matches!(s4.outcome, AceOutcome::Denied { ref code, .. } if code == "ace.shell/stale-prepared"));
+
+        // Per-call console refusal still applies.
+        let c = execute_prepared_shell_script(&prepared, &scope, &req(src, false), &mut host);
+        assert!(matches!(c.outcome, AceOutcome::Denied { ref code, .. } if code == "ace.console/required"));
+    }
 }

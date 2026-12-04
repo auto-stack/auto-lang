@@ -9,6 +9,7 @@ description = "PLAN-818: shared CheckedMir -> per-function COFF -> multi-obj PE,
 [dependencies]
 ace-core = { path = "../core" }
 ace-foreign-contract = { path = "../foreign-contract" }
+ace-source-cte = { path = "../source-cte" }
 ace-source-query = { path = "../source-query" }
 ace-av-core = { path = "../av-core" }
 ace-av = { path = "../av" }
@@ -133,6 +134,10 @@ path = "tests/closures_t04_1170.rs"
 [[test]]
 name = "lang_error_t03_1170"
 path = "tests/lang_error_t03_1170.rs"
+
+[[test]]
+name = "plan1164_language_corpus"
+path = "tests/plan1164_language_corpus.rs"
 
 [[test]]
 name = "linux"

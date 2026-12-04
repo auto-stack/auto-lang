@@ -1024,6 +1024,7 @@ pub fn restore_context(
             function_types,
             objects: Vec::new(),
             sched_tasks: Vec::new(),
+            age_future: false,
         },
         rec_index,
         sigs,

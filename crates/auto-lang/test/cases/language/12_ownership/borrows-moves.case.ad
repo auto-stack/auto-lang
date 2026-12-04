@@ -192,11 +192,7 @@ code: "a2x.unsupported-expr"
 message-contains: "use-after-move"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "native language lane named gap mn.admit.mir: Invalid { code: 'mir.use-after-move', message: 'read of moved slot `a` (list source)', span: Some(SpanInfo { func: 0, start: 65, end: 72 }) }"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "verify"
@@ -510,14 +506,10 @@ stage: "verify"
 code: "verify.immutable-write"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Verify/verify.immutable-write: expr `e2`: local `l0` is immutable and cannot be mutably borrowed"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
-stage: "verify"
+stage: "typecheck"
 code: "verify.immutable-write"
 
 
@@ -549,14 +541,10 @@ stage: "verify"
 code: "verify.mut-conflict"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Verify/verify.mut-conflict: multiple accesses to local `p` during one mutable call"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
-stage: "verify"
+stage: "typecheck"
 code: "verify.mut-conflict"
 
 
@@ -602,12 +590,10 @@ value:hello
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-N3"
-skip-reason: "native language lane named gap mn.admit.collections-closure: Dyn entry has no i32 descriptor"
-skip-owner: "PLAN-1144"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
+channel: "text"
+result: "hello"
 
 
 ## Case: 150-view-multiple
@@ -699,12 +685,10 @@ value:hello
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-N3"
-skip-reason: "native language lane named gap mn.admit.collections-closure: Dyn entry has no i32 descriptor"
-skip-owner: "PLAN-1144"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
+channel: "text"
+result: "hello"
 
 
 ## Case: 170-view-preserves
@@ -936,12 +920,10 @@ value:first
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-N3"
-skip-reason: "native language lane named gap mn.admit.collections-closure: Dyn entry has no i32 descriptor"
-skip-owner: "PLAN-1144"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
+channel: "text"
+result: "first"
 
 
 ## Case: 220-str-sliceview
@@ -986,12 +968,10 @@ value:hello world
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-N3"
-skip-reason: "native language lane named gap mn.admit.collections-closure: Dyn entry has no i32 descriptor"
-skip-owner: "PLAN-1144"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
+channel: "text"
+result: "hello world"
 
 
 ## Case: 230-str-slice-multi
@@ -1037,12 +1017,10 @@ value:[hello, hello]
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-N3"
-skip-reason: "native language lane named gap mn.admit.collections-closure: Dyn entry has no i32 descriptor"
-skip-owner: "PLAN-1144"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
+channel: "text"
+result: "[hello, hello]"
 
 
 ## Case: 240-str-slice-nested
@@ -1087,12 +1065,10 @@ value:hello
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-N3"
-skip-reason: "native language lane named gap mn.admit.collections-closure: Dyn entry has no i32 descriptor"
-skip-owner: "PLAN-1144"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
+channel: "text"
+result: "hello"
 
 
 ## Case: 250-str-slice-take
@@ -1137,12 +1113,10 @@ value:hello
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-N3"
-skip-reason: "native language lane named gap mn.admit.collections-closure: Dyn entry has no i32 descriptor"
-skip-owner: "PLAN-1144"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
+channel: "text"
+result: "hello"
 
 
 ## Case: 260-str-slice-mixed
@@ -1175,11 +1149,7 @@ stage: "verify"
 code: "mir.mut-conflict"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "native language lane named gap mn.admit.mir: Invalid { code: 'mir.mut-conflict', message: 'MOVE of `s` conflicts an active borrow', span: Some(SpanInfo { func: 0, start: 39, end: 45 }) }"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "verify"
@@ -1228,12 +1198,10 @@ value:hello
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-N3"
-skip-reason: "native language lane named gap mn.admit.collections-closure: Dyn entry has no i32 descriptor"
-skip-owner: "PLAN-1144"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
+channel: "text"
+result: "hello"
 
 
 ## Case: 280-mutfn-int-return
@@ -1654,11 +1622,7 @@ code: "a2x.unsupported-expr"
 message-contains: "borrow-escape"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "native language lane named gap mn.unsupported.mir: mir.mir.borrow-escape: Invalid { code: 'mir.borrow-escape', message: 'returned view `slot#5` is rooted at this frame's slot `s` (dies at return)', span: Some(SpanInfo { func: 0, start: 63, end: 64 }) "
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "verify"
@@ -1743,12 +1707,10 @@ value:[10, 20]
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-N3"
-skip-reason: "native language lane named gap mn.admit.collections-observation: missing/truncated/over-cap stderr"
-skip-owner: "PLAN-1144"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
+channel: "text"
+result: "[10, 20]"
 
 
 ## Case: 370-borrow-diff-types
@@ -1793,12 +1755,10 @@ value:[42, "hello"]
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-N3"
-skip-reason: "native language lane named gap mn.admit.collections-observation: missing resource observation"
-skip-owner: "PLAN-1144"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
+channel: "text"
+result: "[42, \"hello\"]"
 
 
 ## Case: 380-field-rw
@@ -2419,12 +2379,10 @@ value:hello world
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-N3"
-skip-reason: "native language lane named gap mn.admit.collections-closure: Dyn entry has no i32 descriptor"
-skip-owner: "PLAN-1144"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
+channel: "text"
+result: "hello world"
 
 
 ## Case: 470-str-slice-in-array
@@ -2474,12 +2432,10 @@ value:["hello", "world"]
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-N3"
-skip-reason: "native language lane named gap mn.admit.collections-closure: Dyn entry has no i32 descriptor"
-skip-owner: "PLAN-1144"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
+channel: "text"
+result: "[\"hello\", \"world\"]"
 
 
 ## Case: 480-nested-mutfn
@@ -2962,11 +2918,7 @@ beta
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.instruction: closures native instruction ListFieldView { dst: 10, base: 1, index: 9, path: [0] } is not supported"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 0
 
@@ -3151,15 +3103,11 @@ trap:ListIndex
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-04"
-skip-reason: "run-stage trap observation divergence (PLAN-1170): the program runs on the language lane and the out-of-range/overflow read ends as the native trap exit 70 with an MN-COLL-TRAP line, while the row oracle names the AV run-stage trap kind; the language recipe reports plain exit codes for native traps"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "run"
-code: "av.trap.list-index"
+code: "mn.trap.list-index"
 
 
 ## Case: 570-copy-independent
@@ -3259,11 +3207,7 @@ stage: "resolve"
 code: "source.view-escape"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.view-escape: a whole owned element is a view, not a value; read through it (`the bound value.get(i)`, field projection) or move it out (`remove`)"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "resolve"
@@ -3312,11 +3256,7 @@ stage: "resolve"
 code: "source.view-escape"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.view-escape: a whole owned element is a view, not a value; read through it (`the bound value.get(i)`, field projection) or move it out (`remove`)"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "resolve"
@@ -3453,11 +3393,7 @@ stage: "verify"
 code: "mir.ownership-required"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C2"
-skip-reason: "native language lane named gap mn.unsupported.mir: mir.mir.ownership-required: Invalid { code: 'mir.ownership-required', message: 'MOVE of copyable type 1 (ownership transfer is for owned data)', span: Some(SpanInfo { func: 1, start: 118, end: 124 }) "
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "verify"
@@ -3504,11 +3440,7 @@ stage: "verify"
 code: "mir.ownership-required"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C2"
-skip-reason: "native language lane named gap mn.unsupported.mir: mir.mir.ownership-required: Invalid { code: 'mir.ownership-required', message: 'MOVE of copyable type 1 (ownership transfer is for owned data)', span: Some(SpanInfo { func: 1, start: 118, end: 124 }) "
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "verify"
@@ -3552,14 +3484,10 @@ stage: "verify"
 code: "verify.immutable-write"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C2"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Verify/verify.immutable-write: local `l0` is immutable and cannot be assigned"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
-stage: "verify"
+stage: "typecheck"
 code: "verify.immutable-write"
 
 

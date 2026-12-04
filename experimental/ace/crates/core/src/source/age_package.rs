@@ -1894,6 +1894,7 @@ pub fn compile_age_package_event_program_with_node(
         super::adapter::graft_package_text_predicates(&mut product.bound, uses_text_split)
             .map_err(|d| vec![d])?;
     }
+    let _ = super::adapter::graft_package_text_compare(&mut product.bound).map_err(|d| vec![d])?;
     super::adapter::graft_package_integer_parse(&mut product.bound).map_err(|d| vec![d])?;
     // P-03: the post-bind transforms (widget properties, record-literal
     // expansion) author items after the derived rewrite; re-apply the declared
@@ -1934,8 +1935,13 @@ pub fn compile_age_package_event_program_with_node(
                     ann.kind,
                     TypeRef::Optional(_) | TypeRef::Builtin(TypeWord::U64 | TypeWord::I64)
                 )
+                || matches!(&ann.kind, TypeRef::Record(id) if id.name == "dynamic")
                 || matches!(&ann.kind, TypeRef::Generic { name, args }
-                    if (name.name == "Option" || name.name == "Future") && args.len() == 1)
+                    if ((name.name == "Option" || name.name == "Future") && args.len() == 1)
+                        || (name.name == "Map" && args.len() == 2)
+                        || ((name.name == crate::source::sched_desugar::ACTOR_PAYLOAD_TYPE
+                            || name.name == crate::source::resolve::INFERRED_OBJECT_TYPE)
+                            && args.is_empty()))
         };
         match item {
             Item::Fn(function) => {
@@ -2182,6 +2188,11 @@ fn compile_age_package_mode(
                 .map_err(|d| vec![d])?;
         product.sources.push(source);
     }
+    if let Some(source) =
+        super::adapter::graft_package_text_compare(&mut product.bound).map_err(|d| vec![d])?
+    {
+        product.sources.push(source);
+    }
     // PLAN-118：包面 `.to(int)` 解析接枝（与文本谓词接枝同位，独立 helper）。
     super::adapter::graft_package_integer_parse(&mut product.bound).map_err(|d| vec![d])?;
 
@@ -2199,7 +2210,13 @@ fn compile_age_package_mode(
                 ann.kind,
                 TypeRef::Optional(_) | TypeRef::Builtin(TypeWord::U64 | TypeWord::I64)
             )
-            || matches!(&ann.kind, TypeRef::Generic { name, args } if (name.name == "Option" || name.name == "Future") && args.len() == 1)
+            || matches!(&ann.kind, TypeRef::Record(id) if id.name == "dynamic")
+            || matches!(&ann.kind, TypeRef::Generic { name, args }
+                if ((name.name == "Option" || name.name == "Future") && args.len() == 1)
+                    || (name.name == "Map" && args.len() == 2)
+                    || ((name.name == crate::source::sched_desugar::ACTOR_PAYLOAD_TYPE
+                        || name.name == crate::source::resolve::INFERRED_OBJECT_TYPE)
+                        && args.is_empty()))
     };
     let profile = if uses_checked_text_methods
         || product.bound.program.items.iter().any(|item| match item {
@@ -2607,7 +2624,12 @@ fn function_has_typed_list(function: &FnItem) -> bool {
     while let Some(block) = pending.pop() {
         for statement in &block.stmts {
             match statement {
-                Stmt::Let { ann: Some(ty), .. } if is_list_annotation(ty) => return true,
+                Stmt::Let { ann: Some(ty), .. }
+                    if is_list_annotation(ty)
+                        || matches!(&ty.kind, TypeRef::Generic { name, args } if name.name == "Map" && args.len() == 2) =>
+                {
+                    return true
+                }
                 Stmt::If { then, els, .. } => {
                     pending.push(then);
                     pending.extend(els.iter());
@@ -2878,18 +2900,48 @@ impl ModelRecordLiteral<'_> {
                         span,
                     ));
                 };
-                for item in items {
-                    self.expand(item, Some(element), true)?;
-                }
-                if nested {
+                if nested || !items.is_empty() {
+                    let taken = std::mem::take(items);
                     let name = Ident {
                         name: format!("{AGE_PACKAGE_HIDDEN_PREFIX}model_data_{}", self.next),
                         span,
                     };
                     self.next += 1;
-                    let replacement = ExprKind::Method {
+                    self.stmts.push(Stmt::Let {
+                        kw: span,
+                        name: name.clone(),
+                        ann: Some(ann.clone()),
+                        mutable: !taken.is_empty(),
+                        value: Expr {
+                            kind: ExprKind::ArrayLit(Vec::new()),
+                            span,
+                        },
+                        span,
+                    });
+                    for mut item in taken {
+                        let item_span = item.span;
+                        self.expand(&mut item, Some(element), true)?;
+                        self.stmts.push(Stmt::ExprStmt {
+                            value: Expr {
+                                kind: ExprKind::Method {
+                                    recv: Box::new(Expr {
+                                        kind: ExprKind::Var(name.clone()),
+                                        span: item_span,
+                                    }),
+                                    name: Ident {
+                                        name: "push".into(),
+                                        span: item_span,
+                                    },
+                                    args: vec![Arg::Pos(item)],
+                                },
+                                span: item_span,
+                            },
+                            span: item_span,
+                        });
+                    }
+                    expr.kind = ExprKind::Method {
                         recv: Box::new(Expr {
-                            kind: ExprKind::Var(name.clone()),
+                            kind: ExprKind::Var(name),
                             span,
                         }),
                         name: Ident {
@@ -2898,15 +2950,6 @@ impl ModelRecordLiteral<'_> {
                         },
                         args: Vec::new(),
                     };
-                    let kind = std::mem::replace(&mut expr.kind, replacement);
-                    self.stmts.push(Stmt::Let {
-                        kw: span,
-                        name,
-                        ann: Some(ann.clone()),
-                        mutable: false,
-                        value: Expr { kind, span },
-                        span,
-                    });
                 }
             }
             ExprKind::ObjectLit { fields } => {
@@ -3179,6 +3222,10 @@ fn read_back_components(
             handler_forwards: p.node.handlers.iter().filter_map(|handler| {
                 widget_runtime::unit_callback_literal(&p.node, handler)
                     .map(|(channel, args)| (handler.msg.clone(), (channel, args)))
+                    .or_else(|| {
+                        widget_runtime::passthrough_callback(&p.node, handler)
+                            .map(|channel| (handler.msg.clone(), (channel.to_owned(), Vec::new())))
+                    })
             }).collect(),
             emits_outbound: super::age_component::outbound::has_messages(&p.node),
             has_watches: p.node.members.iter().any(|row| row.watch_body.is_some()),
@@ -4995,6 +5042,23 @@ impl WidgetArgumentSite<'_> {
                     return Err(error(
                         "source.age.widget-prop-message",
                         format!("widget channel `{}` forwards without a payload", param.name),
+                        value.span,
+                    ));
+                }
+                if let Some(handler) = target.node.handlers.iter().find(|handler| {
+                    widget_runtime::passthrough_callback(&target.node, handler)
+                        == Some(param.name.as_str())
+                        && handler.params.len() != variant.payload.len()
+                }) {
+                    return Err(error(
+                        "source.age.widget-prop-message",
+                        format!(
+                            "widget channel `{}` forwards {} argument(s) to parent message `{}` expecting {}",
+                            param.name,
+                            handler.params.len(),
+                            variant.name,
+                            variant.payload.len()
+                        ),
                         value.span,
                     ));
                 }

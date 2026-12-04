@@ -1,0 +1,7 @@
+// PLAN-1219 T-03: the AV/C stdlib `time` contract face (public API record).
+// Monotonic and Unix-epoch millisecond timestamps split into (lo, hi) 32-bit
+// halves per the ACE sys lane's frozen 64-bit convention.
+pub spec fn avc_time_mono_ms_lo(tag str) int
+pub spec fn avc_time_mono_ms_hi(tag str) int
+pub spec fn avc_time_unix_ms_lo(tag str) int
+pub spec fn avc_time_unix_ms_hi(tag str) int

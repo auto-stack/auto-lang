@@ -236,6 +236,17 @@
       "warm": [
         "prepare-avrs-tls"
       ]
+    },
+    "tls-stream-provider": {
+      "workspace": "experimental/ace",
+      "package": "ace-tls-stream-provider",
+      "binaries": [],
+      "artifacts": [
+        "ace_tls_stream_provider.dll"
+      ],
+      "profile": "debug",
+      "target": "experimental/ace/target",
+      "env": "ACE_TLS_STREAM_PROVIDER_DLL"
     }
   }
 }

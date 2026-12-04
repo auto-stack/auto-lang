@@ -23,15 +23,19 @@
 //! are created and closed inside the request — cross-request warm
 //! sessions, edits and async are NOT part of this slice.
 
-#![cfg(windows)]
-// (crate root gate, the ace-abi pattern: this crate path-depends on the
-// Windows-only ace-abi provider lane, so non-Windows builds compile it as
-// an empty crate rather than failing on ace-abi types)
+// PLAN-086: `shell_bridge` and the pure/console ACE lanes compile on both
+// Windows and Linux; the `ace-abi` F0 provider lane and Win32 platform
+// backends remain `#[cfg(windows)]`.
 
+#[cfg(windows)]
 use std::collections::HashMap;
+#[cfg(windows)]
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock, RwLock};
+#[cfg(windows)]
+use std::sync::atomic::AtomicBool;
+#[cfg(windows)]
+use std::sync::RwLock;
+use std::sync::{Arc, OnceLock};
 
 use ace_av_core::av::{CancelFlag, ExecLimits};
 use ace_av_core::contract::{fnv1a64, ExecOutcome, Value};
@@ -62,6 +66,10 @@ pub const ENGINE_ID: &str = "av";
 // Host-owned provider registry
 // ---------------------------------------------------------------------------
 
+#[cfg(windows)]
+use std::sync::atomic::Ordering;
+
+#[cfg(windows)]
 struct ProviderEntry {
     build: ace_abi::rust_provider::RustProviderBuild,
     /// Revoked entries refuse every request BEFORE any dispatch until the
@@ -73,6 +81,7 @@ struct ProviderEntry {
 }
 
 struct HostExecutor {
+    #[cfg(windows)]
     providers: RwLock<HashMap<String, Arc<ProviderEntry>>>,
 }
 
@@ -81,6 +90,7 @@ static EXECUTOR: OnceLock<Arc<HostExecutor>> = OnceLock::new();
 fn host() -> &'static Arc<HostExecutor> {
     EXECUTOR.get_or_init(|| {
         Arc::new(HostExecutor {
+            #[cfg(windows)]
             providers: RwLock::new(HashMap::new()),
         })
     })
@@ -130,6 +140,7 @@ pub fn build_f0_text_providers(names: &[&str], root: &Path) -> Result<(), String
     Ok(())
 }
 
+#[cfg(windows)]
 fn register_built_provider(
     name: &str,
     build: &ace_abi::rust_provider::RustProviderBuild,
@@ -753,6 +764,7 @@ pub fn run_sys_script(_request: &AceRequest<'_>) -> AceRunReport {
 }
 
 /// Build the per-run win32-quoted argv line `[argv0, ...args]` (UTF-16).
+#[cfg(windows)]
 fn sys_argv_line(args: &[&str]) -> Vec<u16> {
     let mut line = String::new();
     // argv0 沿用 legacy 契约：宿主进程自己的 argv[0]。
@@ -767,6 +779,7 @@ fn sys_argv_line(args: &[&str]) -> Vec<u16> {
 /// MSVCRT argument quoting — the exact inverse of the stdlib's
 /// `parse_win32_cmdline` (empty/space/tab/quote-bearing args are quoted;
 /// backslashes before a quote double up; a trailing run doubles too).
+#[cfg(windows)]
 fn quote_win32_arg(arg: &str, out: &mut String) {
     let needs = arg.is_empty() || arg.chars().any(|c| c == ' ' || c == '\t' || c == '"');
     if !needs {
@@ -992,6 +1005,14 @@ impl HostExecutor {
     }
 
     // -- F0 Rust provider lane (Windows: the provider build/load chain) ----
+
+    #[cfg(not(windows))]
+    fn run_foreign(&self, _request: &AceRequest<'_>, name: &str) -> AceRunReport {
+        denied_report(
+            "ace.provider/unsupported",
+            format!("foreign provider `{name}` is only supported on Windows in this bridge"),
+        )
+    }
 
     #[cfg(windows)]
     fn run_foreign(&self, request: &AceRequest<'_>, name: &str) -> AceRunReport {

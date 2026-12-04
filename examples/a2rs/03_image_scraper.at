@@ -1,302 +1,240 @@
-/// Example 3: Image Scraper
+/// Example 3: Image Scraper (Migrated to ACE Standard Library, PLAN-1218)
 ///
-/// Downloads all images from a webpage
+/// Downloads all images from an HTTP or HTTPS webpage using ACE `std.httpclient`,
+/// `std.url`, `std.file`, `std.path`, `std.text`, `std.env`, `std.process`, and `std.time`.
 ///
 /// Usage:
-///   auto build examples/a2rs/03_image_scraper.at
-///   ./build/03_image_scraper https://example.com/gallery
+///   AUTO_SCRAPER_URL=https://127.0.0.1:8443/ AUTO_SCRAPER_OUT=./out AUTO_SCRAPER_TRUST=file:ca.pem ...
 
-use auto.http
-use auto.file
-use auto.str
-use auto.path
-use auto.time
+use std.httpclient.http_request
+use std.httpclient.http_req_header
+use std.httpclient.http_req_timeout
+use std.httpclient.http_req_max_redirects
+use std.httpclient.http_req_trust
+use std.httpclient.http_send
+use std.httpclient.http_header_get
+use std.httpclient.http_body_read_text
+use std.httpclient.http_body_read_all
+use std.httpclient.http_body_close
+use std.url.url_parse_absolute
+use std.url.url_resolve
+use std.url.url_format
+use std.file.exists
+use std.file.create_dir
+use std.file.write_bytes
+use std.path.join
+use std.path.filename
+use std.text.find
+use std.text.substr
+use std.text.starts_with
+use std.text.ends_with
+use std.text.contains
+use std.text.lower_ascii
+use std.env.get_or
 
-// Configuration
-let OUTPUT_DIR = "./downloaded_images"
-let MAX_IMAGES = 50
-let REQUEST_TIMEOUT = 10000  // 10 seconds
-
-fn main() {
-    // Get URL from command line or use default
-    let args = process.args()
-    let url = if list.len(args) > 1 {
-        args[1]
-    } else {
-        "https://picsum.photos"  // Default: lorem picsum
+fn find_from(hay Str, needle Str, start int) int {
+    if (start < 0 || start >= hay.len()) { return -1 }
+    let tail Str = substr(hay.clone(), start, hay.len() - start)
+    let hit = find(tail, needle)
+    var out = -1
+    is hit {
+        Some(idx) -> { out = start + idx }
+        None -> {}
     }
-    
-    print("========================================")
-    print("  AutoLang Image Scraper")
-    print("========================================")
-    print(f"  URL: ${url}")
-    print(f"  Output: ${OUTPUT_DIR}")
-    print(f"  Max images: ${MAX_IMAGES}")
-    print("========================================")
-    
-    // Create output directory
-    if !file.exists(OUTPUT_DIR) {
-        file.create_dir(OUTPUT_DIR)
-        print("Created output directory")
-    }
-    
-    // Fetch page
-    print(f"\nFetching page: ${url}")
-    let res = http.get(url)
-    
-    if res == nil {
-        print("ERROR: Failed to fetch page")
-        process.exit(1)
-    }
-    
-    print(f"Status: ${res.status()}")
-    
-    let html = res.body()
-    
-    // Extract image URLs
-    let image_urls = extract_image_urls(html, url)
-    print(f"Found ${list.len(image_urls)} images")
-    
-    // Download images
-    let downloaded = 0
-    let failed = 0
-    
-    for img_url in image_urls {
-        if downloaded >= MAX_IMAGES {
-            print(f"\nReached maximum of ${MAX_IMAGES} images")
-            break
-        }
-        
-        if download_image(img_url, OUTPUT_DIR) {
-            downloaded += 1
-        } else {
-            failed += 1
-        }
-    }
-    
-    // Summary
-    print("\n========================================")
-    print("  Download Complete")
-    print("========================================")
-    print(f"  Downloaded: ${downloaded}")
-    print(f"  Failed: ${failed}")
-    print(f"  Location: ${OUTPUT_DIR}")
-    print("========================================")
+    return out
 }
 
-/// Extract all image URLs from HTML
-fn extract_image_urls(html str, base_url str) List<str> {
-    let images = List.new()
-    
-    // Extract from <img src="...">
+fn str_or(opt ?Str, fallback Str) Str {
+    is opt {
+        Some(v) -> { return v }
+        None -> {}
+    }
+    return fallback.clone()
+}
+
+fn extract_attribute(html_tag Str, attr Str) Str {
+    let dq Str = "\""
+    let sq Str = "'"
+    let eq_dq Str = attr.clone() + "=" + dq.clone()
+    var quote Str = dq.clone()
+    var start = find_from(html_tag.clone(), eq_dq.clone(), 0)
+    var prefix_len = eq_dq.len()
+    if (start < 0) {
+        let eq_sq Str = attr.clone() + "=" + sq.clone()
+        start = find_from(html_tag.clone(), eq_sq.clone(), 0)
+        quote = sq.clone()
+        prefix_len = eq_sq.len()
+    }
+    if (start < 0) { return "" }
+    let value_start = start + prefix_len
+    let value_end = find_from(html_tag.clone(), quote, value_start)
+    if (value_end < 0) { return "" }
+    return substr(html_tag, value_start, value_end - value_start)
+}
+
+fn is_image_url(u Str) bool {
+    let l Str = lower_ascii(u)
+    return (ends_with(l.clone(), ".jpg") || ends_with(l.clone(), ".jpeg") || ends_with(l.clone(), ".png") || ends_with(l.clone(), ".gif") || ends_with(l.clone(), ".webp") || ends_with(l.clone(), ".svg") || ends_with(l, ".bmp"))
+}
+
+fn resolve_image_url(raw Str, base_url Str) Str {
+    if (starts_with(raw.clone(), "http://") || starts_with(raw.clone(), "https://")) {
+        return raw.clone()
+    }
+    let base = url_parse_absolute(base_url)
+    if (!base.ok) { return "" }
+    let resolved = url_resolve(base, raw)
+    if (!resolved.ok) { return "" }
+    return url_format(resolved)
+}
+
+fn extract_image_urls(html Str, base_url Str) List<Str> {
+    let images = List<Str>.new()
+    var seen Str = "\n"
     var pos = 0
-    loop {
-        let img_start = str.find_from(html, "<img", pos)
-        if img_start < 0 { break }
-        
-        // Find the end of the tag
-        let tag_end = str.find_from(html, ">", img_start)
-        if tag_end < 0 { break }
-        
-        let tag = str.substr(html, img_start, tag_end + 1)
-        
-        // Extract src attribute
-        let src = extract_attribute(tag, "src")
-        if str.len(src) > 0 {
-            // Handle data URIs (skip)
-            if str.starts_with(src, "data:") {
-                pos = tag_end
-                continue
+    for (pos < html.len()) {
+        let img_start = find_from(html.clone(), "<img", pos)
+        if (img_start < 0) { break }
+        let tag_end = find_from(html.clone(), ">", img_start)
+        if (tag_end < 0) { break }
+        let el Str = substr(html.clone(), img_start, tag_end + 1 - img_start)
+        let src Str = extract_attribute(el, "src")
+        if (src.len() > 0 && !starts_with(src.clone(), "data:")) {
+            let full Str = resolve_image_url(src, base_url.clone())
+            let marker Str = "\n" + full.clone() + "\n"
+            if (full.len() > 0 && !contains(seen.clone(), marker)) {
+                seen = seen + full.clone() + "\n"
+                images.push(full.move)
             }
-            
-            // Resolve relative URLs
-            let full_url = resolve_url(src, base_url)
-            images.push(full_url)
         }
-        
-        pos = tag_end
+        pos = tag_end + 1
     }
-    
-    // Also check for <a> tags linking to images
+
     pos = 0
-    loop {
-        let a_start = str.find_from(html, "<a", pos)
-        if a_start < 0 { break }
-        
-        let tag_end = str.find_from(html, ">", a_start)
-        if tag_end < 0 { break }
-        
-        let tag = str.substr(html, a_start, tag_end + 1)
-        let href = extract_attribute(tag, "href")
-        
-        if str.len(href) > 0 && is_image_url(href) {
-            let full_url = resolve_url(href, base_url)
-            if !list.contains(images, full_url) {
-                images.push(full_url)
+    for (pos < html.len()) {
+        let a_start = find_from(html.clone(), "<a", pos)
+        if (a_start < 0) { break }
+        let tag_end = find_from(html.clone(), ">", a_start)
+        if (tag_end < 0) { break }
+        let el Str = substr(html.clone(), a_start, tag_end + 1 - a_start)
+        let href Str = extract_attribute(el, "href")
+        if (href.len() > 0 && is_image_url(href.clone())) {
+            let full Str = resolve_image_url(href, base_url.clone())
+            let marker Str = "\n" + full.clone() + "\n"
+            if (full.len() > 0 && !contains(seen.clone(), marker)) {
+                seen = seen + full.clone() + "\n"
+                images.push(full.move)
             }
         }
-        
-        pos = tag_end
+        pos = tag_end + 1
     }
-    
-    images
+    return images
 }
 
-/// Extract an attribute value from an HTML tag
-fn extract_attribute(tag str, attr str) str {
-    let search = f"${attr}=\""
-    let start = str.find(tag, search)
-    
-    if start < 0 {
-        // Try single quotes
-        search = f"${attr}='"
-        start = str.find(tag, search)
-    }
-    
-    if start < 0 { return "" }
-    
-    let value_start = start + str.len(search)
-    let value_end = str.find_from(tag, "\"", value_start)
-    
-    if value_end < 0 {
-        value_end = str.find_from(tag, "'", value_start)
-    }
-    
-    if value_end < 0 { return "" }
-    
-    str.substr(tag, value_start, value_end)
+fn extension_from_content_type(ct Str) Str {
+    let l Str = lower_ascii(ct)
+    if (contains(l.clone(), "jpeg") || contains(l.clone(), "jpg")) { return "jpg" }
+    if (contains(l.clone(), "png")) { return "png" }
+    if (contains(l.clone(), "gif")) { return "gif" }
+    if (contains(l.clone(), "webp")) { return "webp" }
+    if (contains(l.clone(), "svg")) { return "svg" }
+    return "bin"
 }
 
-/// Check if URL points to an image
-fn is_image_url(url str) bool {
-    let lower = str.lower(url)
-    str.ends_with(lower, ".jpg") ||
-    str.ends_with(lower, ".jpeg") ||
-    str.ends_with(lower, ".png") ||
-    str.ends_with(lower, ".gif") ||
-    str.ends_with(lower, ".webp") ||
-    str.ends_with(lower, ".svg") ||
-    str.ends_with(lower, ".bmp")
+fn int_to_dec(num int) Str {
+    if (num == 0) { return "0" }
+    var x = num
+    var neg = false
+    if (x < 0) {
+        neg = true
+        x = 0 - x
+    }
+    let digits Str = "0123456789"
+    var out Str = ""
+    for (x > 0) {
+        let d = x % 10
+        out = substr(digits.clone(), d, 1) + out
+        x = x / 10
+    }
+    if (neg) { return "-" + out }
+    return out
 }
 
-/// Resolve relative URL to absolute URL
-fn resolve_url(url str, base_url str) str {
-    // Already absolute
-    if str.starts_with(url, "http://") || str.starts_with(url, "https://") {
-        return url
+fn generate_filename(u Str, ct Str) Str {
+    var fname Str = filename(u)
+    let qmark = find(fname.clone(), "?")
+    is qmark {
+        Some(idx) -> { fname = substr(fname.clone(), 0, idx) }
+        None -> {}
     }
-    
-    // Protocol-relative
-    if str.starts_with(url, "//") {
-        let protocol_end = str.find(base_url, "://")
-        if protocol_end > 0 {
-            let protocol = str.substr(base_url, 0, protocol_end)
-            return f"${protocol}:${url}"
-        }
-        return f"https:${url}"
+    if (fname.len() > 0 && contains(fname.clone(), ".")) {
+        return fname
     }
-    
-    // Absolute path
-    if str.starts_with(url, "/") {
-        let proto_end = str.find(base_url, "://")
-        if proto_end > 0 {
-            let after_proto = str.substr(base_url, proto_end + 3)
-            let path_start = str.find(after_proto, "/")
-            
-            let domain = if path_start > 0 {
-                str.substr(after_proto, 0, path_start)
-            } else {
-                after_proto
-            }
-            
-            return f"https://${domain}${url}"
-        }
-    }
-    
-    // Relative path - just append to base
-    let base = str.trim_end(base_url, "/")
-    return f"${base}/${str.trim_start(url, "/")}"
+    let img_ext Str = extension_from_content_type(ct)
+    let ts = clock_mono_ms()
+    return "image_" + int_to_dec(ts) + "." + img_ext
 }
 
-/// Download an image and save to disk
-fn download_image(url str, output_dir str) bool {
-    print(f"\n  Downloading: ${url}")
-    
-    // Make request
-    let res = http.request("GET", url).header("User-Agent", "AutoLang-ImageScraper/1.0").timeout(REQUEST_TIMEOUT).send()
-    
-    if res == nil {
-        print("    ✗ Request failed")
+fn download_image(u Str, output_dir Str, trust Str) bool {
+    var req = http_request("GET", u.clone())
+    req = http_req_header(req, "User-Agent", "AutoLang-ImageScraper/1.0")
+    req = http_req_timeout(req, 10000)
+    req = http_req_max_redirects(req, 3)
+    if (trust.len() > 0) {
+        req = http_req_trust(req, trust)
+    }
+    let resp = http_send(req)
+    if (!resp.ok) { return false }
+    if (resp.status != 200) {
+        let _c = http_body_close(resp.body_handle)
         return false
     }
-    
-    if res.status() != 200 {
-        print(f"    ✗ HTTP ${res.status()}")
+    let ct Str = lower_ascii(str_or(http_header_get(resp.headers, "content-type"), ""))
+    if (!starts_with(ct.clone(), "image/")) {
+        let _c = http_body_close(resp.body_handle)
         return false
     }
-    
-    // Check content type
-    let content_type = res.header("content-type")
-    if !str.starts_with(content_type, "image/") {
-        print(f"    ✗ Not an image: ${content_type}")
-        return false
-    }
-    
-    // Extract filename from URL
-    let filename = generate_filename(url, content_type)
-    let output_path = path.join(output_dir, filename)
-    
-    // Save binary data
-    let bytes = res.bytes()
-    
-    match file.write_bytes(output_path, bytes) {
-        Ok(_) -> {
-            let size_kb = list.len(bytes) / 1024
-            print(f"    ✓ Saved: ${filename} (${size_kb}KB)")
-            true
-        }
-        Err(e) -> {
-            print(f"    ✗ Save failed: ${e}")
-            false
-        }
-    }
+    let body = http_body_read_all(resp.body_handle, 1048576)
+    if (!body.ok) { return false }
+    let fname Str = generate_filename(u, ct)
+    let out_path Str = join(output_dir, fname)
+    let wrc = write_bytes(out_path, body.bytes)
+    return wrc >= 0
 }
 
-/// Generate a unique filename for an image
-fn generate_filename(url str, content_type str) str {
-    // Try to get filename from URL
-    let url_filename = path.filename(url)
-    
-    // Remove query string
-    let qmark = str.find(url_filename, "?")
-    if qmark > 0 {
-        url_filename = str.substr(url_filename, 0, qmark)
-    }
-    
-    // If we have a valid filename with extension
-    if str.len(url_filename) > 0 && str.contains(url_filename, ".") {
-        return url_filename
-    }
-    
-    // Generate from timestamp and content type
-    let ext = extension_from_content_type(content_type)
-    let timestamp = time.now_ms()
-    f"image_${timestamp}.${ext}"
-}
+fn main() int {
+    let url Str = get_or("AUTO_SCRAPER_URL", "https://picsum.photos")
+    let output_dir Str = get_or("AUTO_SCRAPER_OUT", "./downloaded_images")
+    let trust Str = get_or("AUTO_SCRAPER_TRUST", "system")
 
-/// Get file extension from content type
-fn extension_from_content_type(content_type str) str {
-    if str.contains(content_type, "jpeg") || str.contains(content_type, "jpg") {
-        "jpg"
-    } else if str.contains(content_type, "png") {
-        "png"
-    } else if str.contains(content_type, "gif") {
-        "gif"
-    } else if str.contains(content_type, "webp") {
-        "webp"
-    } else if str.contains(content_type, "svg") {
-        "svg"
-    } else {
-        "bin"
+    if (!exists(output_dir.clone())) {
+        let mk = create_dir(output_dir.clone())
+        if (mk < 0) { return 2 }
     }
+
+    var req = http_request("GET", url)
+    req = http_req_header(req, "User-Agent", "AutoLang-ImageScraper/1.0")
+    req = http_req_timeout(req, 10000)
+    req = http_req_max_redirects(req, 3)
+    if (trust.len() > 0) {
+        req = http_req_trust(req, trust.clone())
+    }
+    let resp = http_send(req)
+    if (!resp.ok) { return 1 }
+    if (resp.status != 200) {
+        let _c = http_body_close(resp.body_handle)
+        return 1
+    }
+    let html_res = http_body_read_text(resp.body_handle, 1048576)
+    if (!html_res.ok) { return 1 }
+
+    var image_urls = extract_image_urls(html_res.text, resp.final_url)
+    var downloaded = 0
+    for (image_urls.len() > 0 && downloaded < 50) {
+        let next_url Str = image_urls.remove(0)
+        if (download_image(next_url, output_dir.clone(), trust.clone())) {
+            downloaded = downloaded + 1
+        }
+    }
+    return 0
 }

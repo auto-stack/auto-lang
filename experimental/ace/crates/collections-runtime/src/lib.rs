@@ -358,6 +358,11 @@ const OBJECT: u32 = 7;
 const OBJECT_MISSING: i32 = -31;
 const OBJECT_CYCLE: i32 = -32;
 const OBJECT_DUPLICATE: i32 = -33;
+/// PLAN-1164: disambiguate runtime traps that share legacy numeric codes (-30/-31)
+/// on the `ac/mir-native-language-v1` lane without altering `MN-COLL-TRAP code=N`.
+const TRAP_KIND_NONE: u32 = 0;
+const TRAP_KIND_DYN_TYPE: u32 = 1;
+const TRAP_KIND_OBJECT_MISSING: u32 = 2;
 #[repr(C)]
 struct Node {
     type_fp: [u64; 4],
@@ -435,6 +440,10 @@ struct State {
     node_table: *mut *mut Node,
     node_cap: usize,
     node_count: usize,
+    /// PLAN-1164: per-request language-lane nonce (0 outside language lane).
+    lang_nonce: u64,
+    /// PLAN-1164: last runtime trap kind for `-30`/`-31` disambiguation.
+    last_trap_kind: u32,
 }
 static mut STATE: State = State {
     head: null_mut(),
@@ -464,6 +473,8 @@ static mut STATE: State = State {
     node_table: null_mut(),
     node_cap: 0,
     node_count: 0,
+    lang_nonce: 0,
+    last_trap_kind: TRAP_KIND_NONE,
 };
 fn state() -> &'static mut State {
     unsafe { &mut *core::ptr::addr_of_mut!(STATE) }
@@ -1285,7 +1296,13 @@ fn owner(p: *mut Node) -> Cell {
     }
 }
 fn status(r: Result<(), i32>) -> i32 {
-    r.err().unwrap_or(0)
+    match r {
+        Ok(()) => {
+            state().last_trap_kind = TRAP_KIND_NONE;
+            0
+        }
+        Err(e) => e,
+    }
 }
 
 #[no_mangle]
@@ -1813,6 +1830,87 @@ pub unsafe extern "system" fn ac_rt_storage_set(
         return storage_stage(key, new_value, actual_value as usize);
     }
     storage_apply(key, new_value, actual_value as usize)
+}
+
+const CONSOLE_KEY: &[u8] = b"\0__ace_console";
+const CONSOLE_MAX_LINES: usize = 200;
+const CONSOLE_MAX_BYTES: usize = 2048;
+
+/// `ac_rt_console_log(msg, len) -> i32`: prepend `msg` to the newest-first
+/// in-module console ring buffer (using the staged storage table under a
+/// reserved internal key so epoch commit/rollback applies automatically).
+#[no_mangle]
+pub unsafe extern "system" fn ac_rt_console_log(msg: *const u8, len: i32) -> i32 {
+    if len < 0 || (len > 0 && msg.is_null()) {
+        return INVALID;
+    }
+    if let Err(code) = ensure_allocator() {
+        return code;
+    }
+    let line = if len == 0 {
+        &[][..]
+    } else {
+        core::slice::from_raw_parts(msg, len as usize)
+    };
+    let mut buf = [0u8; CONSOLE_MAX_BYTES];
+    let head = line.len().min(CONSOLE_MAX_BYTES);
+    buf[..head].copy_from_slice(&line[..head]);
+    let mut total = head;
+    let existing = ac_rt_storage_get(
+        CONSOLE_KEY.as_ptr(),
+        CONSOLE_KEY.len() as i32,
+        buf.as_mut_ptr().add(head),
+        (CONSOLE_MAX_BYTES.saturating_sub(head)) as i32,
+    );
+    if existing > 0 && head < CONSOLE_MAX_BYTES {
+        let avail = CONSOLE_MAX_BYTES - head;
+        let existing_len = (existing as usize).min(avail);
+        if avail > 1 {
+            // Shift existing down by 1 byte to insert '\n' between newest and older.
+            let copy_len = existing_len.min(avail - 1);
+            core::ptr::copy(
+                buf.as_ptr().add(head),
+                buf.as_mut_ptr().add(head + 1),
+                copy_len,
+            );
+            buf[head] = b'\n';
+            total = head + 1 + copy_len;
+        }
+    }
+    // Enforce max line count (`CONSOLE_MAX_LINES`, newest-first).
+    let mut lines = 1usize;
+    for idx in 0..total {
+        if buf[idx] == b'\n' {
+            if lines >= CONSOLE_MAX_LINES {
+                total = idx;
+                break;
+            }
+            lines += 1;
+        }
+    }
+    ac_rt_storage_set(
+        CONSOLE_KEY.as_ptr(),
+        CONSOLE_KEY.len() as i32,
+        buf.as_ptr(),
+        total as i32,
+    )
+}
+
+/// `ac_rt_console_lines(out, cap) -> i32`: read the newest-first console lines.
+#[no_mangle]
+pub unsafe extern "system" fn ac_rt_console_lines(out: *mut u8, cap: i32) -> i32 {
+    ac_rt_storage_get(CONSOLE_KEY.as_ptr(), CONSOLE_KEY.len() as i32, out, cap)
+}
+
+/// `ac_rt_console_clear() -> i32`: clear the in-module console lines.
+#[no_mangle]
+pub unsafe extern "system" fn ac_rt_console_clear() -> i32 {
+    ac_rt_storage_set(
+        CONSOLE_KEY.as_ptr(),
+        CONSOLE_KEY.len() as i32,
+        core::ptr::null(),
+        0,
+    )
 }
 
 /// Put one `(key, value)` into the table, replacing an present entry.
@@ -2777,13 +2875,55 @@ pub unsafe extern "system" fn mn_coll_dyn_take(
     d: u64,
 ) -> i32 {
     status((|| {
-        let node = of_kind(bits, DYNAMIC)?;
-        if read((*node).data.cast::<[u64; 4]>()) != [a, b, c, d] {
+        let mut cur_bits = bits;
+        let mut depth = 0usize;
+        let node = loop {
+            let n = of_kind(cur_bits, DYNAMIC)?;
+            if read((*n).data.cast::<[u64; 4]>()) == [a, b, c, d] {
+                break n;
+            }
+            if (*n).payload.owned == 1 && of_kind((*n).payload.bits, DYNAMIC).is_ok() {
+                depth += 1;
+                if depth >= 256 {
+                    return Err(OBJECT_CYCLE);
+                }
+                cur_bits = (*n).payload.bits;
+                continue;
+            }
+            state().last_trap_kind = TRAP_KIND_DYN_TYPE;
             return Err(DYN_TYPE);
-        }
+        };
         let value = (*node).payload;
         retain(value)?;
         commit(dst, value);
+        ev_own(dst, true);
+        Ok(())
+    })())
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_coll_retain_handle(dst: *mut Cell, bits: u64) -> i32 {
+    status((|| {
+        if bits == 0 {
+            commit(dst, Cell { bits: 0, owned: 0 });
+            return Ok(());
+        }
+        node(bits)?;
+        let cell = Cell { bits, owned: 1 };
+        retain(cell)?;
+        commit(dst, cell);
+        ev_own(dst, true);
+        Ok(())
+    })())
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_coll_dyn_take_object(dst: *mut Cell, bits: u64) -> i32 {
+    status((|| {
+        let object = object_node(bits)?;
+        let cell = owner(object);
+        retain(cell)?;
+        commit(dst, cell);
         ev_own(dst, true);
         Ok(())
     })())
@@ -2800,14 +2940,22 @@ struct ObjectEntry {
 }
 
 fn object_node(bits: u64) -> Result<*mut Node, i32> {
-    let candidate = node(bits)?;
-    unsafe {
-        match (*candidate).kind {
-            OBJECT => Ok(candidate),
-            DYNAMIC if (*candidate).payload.owned == 1 => {
-                of_kind((*candidate).payload.bits, OBJECT)
+    let mut cur = bits;
+    let mut depth = 0usize;
+    loop {
+        let candidate = node(cur)?;
+        unsafe {
+            match (*candidate).kind {
+                OBJECT => return Ok(candidate),
+                DYNAMIC if (*candidate).payload.owned == 1 => {
+                    depth += 1;
+                    if depth >= 256 {
+                        return Err(OBJECT_CYCLE);
+                    }
+                    cur = (*candidate).payload.bits;
+                }
+                _ => return Err(INVALID),
             }
-            _ => Err(INVALID),
         }
     }
 }
@@ -3000,6 +3148,7 @@ pub unsafe extern "system" fn mn_coll_object_get(
                 }
                 let index = key_cell.bits as u32 as i32;
                 if index < 0 || index as usize >= (*list).len {
+                    state().last_trap_kind = TRAP_KIND_OBJECT_MISSING;
                     return Err(OBJECT_MISSING);
                 }
                 let element = read((*list).data.cast::<Cell>().add(index as usize));
@@ -3011,10 +3160,33 @@ pub unsafe extern "system" fn mn_coll_object_get(
                 return Ok(());
             }
         };
-        let index = object_index(object, tag, read(key))?.ok_or(OBJECT_MISSING)?;
+        let index = match object_index(object, tag, read(key))? {
+            Some(i) => i,
+            None => {
+                state().last_trap_kind = TRAP_KIND_OBJECT_MISSING;
+                return Err(OBJECT_MISSING);
+            }
+        };
         let entry = read((*object).data.cast::<ObjectEntry>().add(index));
-        if entry.value_type != [a, b, c, d] && allow_dyn == 0 {
-            return Err(DYN_TYPE);
+        if entry.value_type != [a, b, c, d] {
+            if allow_dyn == 0 {
+                state().last_trap_kind = TRAP_KIND_DYN_TYPE;
+                return Err(DYN_TYPE);
+            }
+            let already_dyn =
+                entry.value.owned == 1 && of_kind(entry.value.bits, DYNAMIC).is_ok();
+            if !already_dyn {
+                let boxed = new_node(DYNAMIC, 0, 16)?;
+                if let Err(error) = retain(entry.value) {
+                    release(owner(boxed));
+                    return Err(error);
+                }
+                write((*boxed).data.cast::<[u64; 4]>(), entry.value_type);
+                (*boxed).payload = entry.value;
+                commit(dst, owner(boxed));
+                ev_own(dst, false);
+                return Ok(());
+            }
         }
         let value = entry.value;
         retain(value)?;
@@ -3509,7 +3681,7 @@ pub unsafe extern "system" fn mn_coll_variant_project(
             return Err(VARIANT);
         }
         let c = (*p).payload;
-        if moving != 0 {
+        if moving != 0 && (*p).refs == 1 {
             (*p).payload = EMPTY;
             (*p).moved = true;
         } else {
@@ -3617,6 +3789,12 @@ fn line(prefix: &[u8], value: u64) {
 }
 #[no_mangle]
 pub extern "system" fn mn_coll_summary() {
+    // PLAN-1164 (T-03): when all collection/text nodes are already freed
+    // (including an entry out-cell dropped right before summary), release
+    // idle text-runtime metadata so arena_live reaches the clean 0 baseline.
+    if state().nodes == 0 {
+        ac_text_runtime::ac_rt_release_idle_metadata();
+    }
     let process = physical::finish();
     if !ac_text_runtime::resource_diagnostics_enabled() {
         return;
@@ -3676,6 +3854,7 @@ pub unsafe extern "system" fn mn_coll_abort(code: i32) -> ! {
     // leaks its metadata (observed: arena_live=288 after the sweep).
     ac_text_runtime::ac_rt_release_idle_metadata();
     line(b"MN-COLL-TRAP code=", code.unsigned_abs() as u64);
+    emit_lang_trap_line(code);
     mn_coll_summary();
     #[cfg(all(not(feature = "in-process"), windows))]
     {
@@ -3803,4 +3982,409 @@ pub unsafe extern "system" fn mn_coll_lang_take(
         );
         Ok(())
     })())
+}
+
+// ---- PLAN-1164: language-lane nonce, trap disambiguation & result channel ---
+
+const HEX_DIGITS: &[u8; 16] = b"0123456789abcdef";
+
+fn format_nonce_hex(nonce: u64, dst: &mut [u8; 16]) {
+    let mut i = 0usize;
+    while i < 16 {
+        let shift = (15 - i) * 4;
+        let nib = ((nonce >> shift) & 0xf) as usize;
+        unsafe {
+            write(dst.as_mut_ptr().add(i), read(HEX_DIGITS.as_ptr().add(nib)));
+        }
+        i += 1;
+    }
+}
+
+/// Install the per-request language-lane nonce (0 outside the language lane).
+#[no_mangle]
+pub extern "system" fn mn_coll_set_lang_nonce(nonce: u64) {
+    state().lang_nonce = nonce;
+}
+
+fn emit_lang_trap_line(code: i32) {
+    let nonce = state().lang_nonce;
+    if nonce == 0 {
+        return;
+    }
+    let kind: &[u8] = match code {
+        INDEX => b"mn.trap.list-index",
+        VARIANT => b"mn.trap.variant-arm",
+        DYN_TYPE if state().last_trap_kind == TRAP_KIND_DYN_TYPE => b"mn.trap.dyn-type",
+        -30 => b"mn.trap.int-overflow",
+        OBJECT_MISSING if state().last_trap_kind == TRAP_KIND_OBJECT_MISSING => {
+            b"mn.trap.object-missing"
+        }
+        -31 => b"mn.trap.div-by-zero",
+        OBJECT_CYCLE => b"mn.trap.object-cycle",
+        OBJECT_DUPLICATE => b"mn.trap.object-duplicate",
+        GLOBAL_MOVED => b"mn.trap.global-moved",
+        _ => b"mn.trap.resource",
+    };
+    let mut nonce_hex = [0u8; 16];
+    format_nonce_hex(nonce, &mut nonce_hex);
+    write_out(b"MN-LANG-TRAP ");
+    write_out(&nonce_hex);
+    write_out(b" ");
+    write_out(kind);
+    write_out(b"\n");
+}
+
+struct HexSink {
+    buf: [u8; 256],
+    len: usize,
+    total_raw: usize,
+    overflowed: bool,
+}
+
+impl HexSink {
+    const MAX_RAW: usize = 1 << 20;
+
+    fn new() -> Self {
+        Self {
+            buf: [0u8; 256],
+            len: 0,
+            total_raw: 0,
+            overflowed: false,
+        }
+    }
+
+    fn flush(&mut self) {
+        if self.len > 0 {
+            write_out(&self.buf[..self.len]);
+            self.len = 0;
+        }
+    }
+
+    fn push_byte(&mut self, b: u8) {
+        if self.overflowed {
+            return;
+        }
+        if self.total_raw >= Self::MAX_RAW {
+            self.overflowed = true;
+            return;
+        }
+        self.total_raw += 1;
+        if self.len + 2 > self.buf.len() {
+            self.flush();
+        }
+        let hi = ((b >> 4) & 0xf) as usize;
+        let lo = (b & 0xf) as usize;
+        unsafe {
+            write(
+                self.buf.as_mut_ptr().add(self.len),
+                read(HEX_DIGITS.as_ptr().add(hi)),
+            );
+            write(
+                self.buf.as_mut_ptr().add(self.len + 1),
+                read(HEX_DIGITS.as_ptr().add(lo)),
+            );
+        }
+        self.len += 2;
+    }
+
+    fn push_bytes(&mut self, bytes: &[u8]) {
+        let mut i = 0usize;
+        while i < bytes.len() && !self.overflowed {
+            let b = unsafe { read(bytes.as_ptr().add(i)) };
+            self.push_byte(b);
+            i += 1;
+        }
+    }
+
+    fn push_i32(&mut self, value: i32) {
+        if value < 0 {
+            self.push_byte(b'-');
+        }
+        let mut v = value.unsigned_abs();
+        let mut digits = [0u8; 12];
+        let mut k = 0usize;
+        loop {
+            unsafe {
+                write(digits.as_mut_ptr().add(k), b'0' + (v % 10) as u8);
+            }
+            k += 1;
+            v /= 10;
+            if v == 0 {
+                break;
+            }
+        }
+        while k > 0 {
+            k -= 1;
+            let b = unsafe { read(digits.as_ptr().add(k)) };
+            self.push_byte(b);
+        }
+    }
+
+    fn push_json_str(&mut self, bytes: &[u8]) {
+        self.push_byte(b'"');
+        let mut i = 0usize;
+        while i < bytes.len() && !self.overflowed {
+            let b = unsafe { read(bytes.as_ptr().add(i)) };
+            match b {
+                b'"' => self.push_bytes(b"\\\""),
+                b'\\' => self.push_bytes(b"\\\\"),
+                0x08 => self.push_bytes(b"\\b"),
+                0x0c => self.push_bytes(b"\\f"),
+                b'\n' => self.push_bytes(b"\\n"),
+                b'\r' => self.push_bytes(b"\\r"),
+                b'\t' => self.push_bytes(b"\\t"),
+                0x00..=0x1f => {
+                    self.push_bytes(b"\\u00");
+                    let hi = ((b >> 4) & 0xf) as usize;
+                    let lo = (b & 0xf) as usize;
+                    unsafe {
+                        self.push_byte(read(HEX_DIGITS.as_ptr().add(hi)));
+                        self.push_byte(read(HEX_DIGITS.as_ptr().add(lo)));
+                    }
+                }
+                _ => self.push_byte(b),
+            }
+            i += 1;
+        }
+        self.push_byte(b'"');
+    }
+}
+
+/// Canonical type-table indices passed from the language wrapper:
+/// `[0]=i32`, `[1]=bool`, `[2]=nil`, `[3]=utf8`, `[4]=list<bool>`, `[5]=list<utf8>`.
+const RT_I32: usize = 0;
+const RT_BOOL: usize = 1;
+const RT_NIL: usize = 2;
+const RT_STR: usize = 3;
+const RT_LIST_BOOL: usize = 4;
+const RT_LIST_STR: usize = 5;
+
+unsafe fn fmt_text_node(p: *mut Node, quote: bool, sink: &mut HexSink) {
+    let data = (*p).data;
+    let len = (*p).len;
+    let slice = if !data.is_null() && len > 0 {
+        core::slice::from_raw_parts(data, len)
+    } else {
+        b""
+    };
+    if quote {
+        sink.push_json_str(slice);
+    } else {
+        sink.push_bytes(slice);
+    }
+}
+
+unsafe fn fmt_result_cell(
+    cell: Cell,
+    fp: Option<[u64; 4]>,
+    in_list: bool,
+    depth: u32,
+    table: *const [u64; 4],
+    sink: &mut HexSink,
+) -> Result<(), i32> {
+    if depth > 64 {
+        return Err(RESOURCE);
+    }
+    let bool_fp = read(table.add(RT_BOOL));
+    let nil_fp = read(table.add(RT_NIL));
+    let str_fp = read(table.add(RT_STR));
+    let list_bool_fp = read(table.add(RT_LIST_BOOL));
+    let list_str_fp = read(table.add(RT_LIST_STR));
+
+    if cell.owned == 1 {
+        let p = node(cell.bits)?;
+        match (*p).kind {
+            DYNAMIC => {
+                let inner_fp = read((*p).data.cast::<[u64; 4]>());
+                let payload = (*p).payload;
+                fmt_result_cell(payload, Some(inner_fp), in_list, depth + 1, table, sink)
+            }
+            TEXT => {
+                fmt_text_node(p, in_list, sink);
+                Ok(())
+            }
+            LIST => {
+                let elem_fp = match fp {
+                    Some(f) if f == list_bool_fp => Some(bool_fp),
+                    Some(f) if f == list_str_fp => Some(str_fp),
+                    _ => None,
+                };
+                sink.push_byte(b'[');
+                let elems = (*p).data.cast::<Cell>();
+                let mut i = 0usize;
+                while i < (*p).len {
+                    if i > 0 {
+                        sink.push_bytes(b", ");
+                    }
+                    let elem = read(elems.add(i));
+                    fmt_result_cell(elem, elem_fp, true, depth + 1, table, sink)?;
+                    i += 1;
+                }
+                sink.push_byte(b']');
+                Ok(())
+            }
+            OBJECT => {
+                sink.push_byte(b'{');
+                let entries = (*p).data.cast::<ObjectEntry>();
+                let mut i = 0usize;
+                while i < (*p).len {
+                    if i > 0 {
+                        sink.push_bytes(b", ");
+                    }
+                    let entry = read(entries.add(i));
+                    match entry.tag {
+                        1 => {
+                            let kp = of_kind(entry.key.bits, TEXT)?;
+                            fmt_text_node(kp, false, sink);
+                        }
+                        2 => sink.push_i32(entry.key.bits as u32 as i32),
+                        3 => sink.push_bytes(if entry.key.bits != 0 { b"true" } else { b"false" }),
+                        _ => return Err(INVALID),
+                    }
+                    sink.push_bytes(b": ");
+                    fmt_result_cell(
+                        entry.value,
+                        Some(entry.value_type),
+                        false,
+                        depth + 1,
+                        table,
+                        sink,
+                    )?;
+                    i += 1;
+                }
+                sink.push_byte(b'}');
+                Ok(())
+            }
+            _ => {
+                state().last_trap_kind = TRAP_KIND_DYN_TYPE;
+                Err(DYN_TYPE)
+            }
+        }
+    } else if cell.owned == 0 {
+        match fp {
+            Some(f) if f == bool_fp => {
+                sink.push_bytes(if cell.bits != 0 { b"true" } else { b"false" });
+                Ok(())
+            }
+            Some(f) if f == nil_fp => {
+                sink.push_bytes(b"None");
+                Ok(())
+            }
+            Some(f) if f == str_fp => {
+                let p = of_kind(cell.bits, TEXT)?;
+                fmt_text_node(p, in_list, sink);
+                Ok(())
+            }
+            _ => {
+                // Borrowed TEXT views in unannotated list cells may carry a live TEXT handle.
+                if cell.bits != 0 {
+                    if let Ok(p) = node(cell.bits) {
+                        if (*p).kind == TEXT {
+                            fmt_text_node(p, in_list, sink);
+                            return Ok(());
+                        }
+                    }
+                }
+                sink.push_i32(cell.bits as u32 as i32);
+                Ok(())
+            }
+        }
+    } else {
+        Err(INVALID)
+    }
+}
+
+/// PLAN-1164 (T-03): dispatch a language-lane `Dyn` (or direct Text/List/Object)
+/// entry result. Scalar `i32`/`bool` values return directly as the process exit
+/// code without emitting any result frame; `Str`/`List`/`Object`/`Nil` values
+/// emit a nonce-authenticated `MN-LANG-RESULT <nonce> <text|object> <hex>` frame
+/// on stderr (completely separate from guest `stdout`) and return exit code `0`.
+#[no_mangle]
+pub unsafe extern "system" fn mn_coll_dyn_result(
+    out: *mut Cell,
+    table: *const [u64; 4],
+) -> i32 {
+    if out.is_null() || table.is_null() {
+        mn_coll_abort(INVALID);
+    }
+    let cell = read(out);
+    if cell.owned == 0 {
+        return cell.bits as u32 as i32;
+    }
+    let i32_fp = read(table.add(RT_I32));
+    let bool_fp = read(table.add(RT_BOOL));
+    let nil_fp = read(table.add(RT_NIL));
+
+    let n = match node(cell.bits) {
+        Ok(p) => p,
+        Err(code) => {
+            mn_coll_drop(out);
+            mn_coll_abort(code);
+        }
+    };
+    let (val_cell, val_fp) = if (*n).kind == DYNAMIC {
+        let fp = read((*n).data.cast::<[u64; 4]>());
+        let payload = (*n).payload;
+        if fp == i32_fp {
+            return payload.bits as u32 as i32;
+        }
+        if fp == bool_fp {
+            return i32::from(payload.bits != 0);
+        }
+        (payload, Some(fp))
+    } else {
+        (cell, None)
+    };
+
+    let nonce = state().lang_nonce;
+    if nonce == 0 {
+        state().last_trap_kind = TRAP_KIND_DYN_TYPE;
+        mn_coll_drop(out);
+        mn_coll_abort(DYN_TYPE);
+    }
+
+    let channel: &[u8] = if val_cell.owned == 1 {
+        match node(val_cell.bits) {
+            Ok(inner) if (*inner).kind == OBJECT => b"object",
+            Ok(inner) if (*inner).kind == DYNAMIC => {
+                let inner_payload = (*inner).payload;
+                if inner_payload.owned == 1
+                    && node(inner_payload.bits)
+                        .map(|p| (*p).kind == OBJECT)
+                        .unwrap_or(false)
+                {
+                    b"object"
+                } else {
+                    b"text"
+                }
+            }
+            _ => b"text",
+        }
+    } else if val_fp == Some(nil_fp) {
+        b"text"
+    } else {
+        b"text"
+    };
+
+    let mut nonce_hex = [0u8; 16];
+    format_nonce_hex(nonce, &mut nonce_hex);
+    write_out(b"MN-LANG-RESULT ");
+    write_out(&nonce_hex);
+    write_out(b" ");
+    write_out(channel);
+    write_out(b" ");
+    let mut sink = HexSink::new();
+    if let Err(code) = fmt_result_cell(val_cell, val_fp, false, 0, table, &mut sink) {
+        sink.flush();
+        write_out(b"\n");
+        mn_coll_drop(out);
+        mn_coll_abort(code);
+    }
+    sink.flush();
+    write_out(b"\n");
+    if sink.overflowed {
+        mn_coll_drop(out);
+        mn_coll_abort(RESOURCE);
+    }
+    0
 }

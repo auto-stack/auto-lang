@@ -1,0 +1,710 @@
+// ACE assembled stdlib L3 CLI parser module (PLAN-1231 T-02):
+// Pure-Auto POSIX/GNU argument & subcommand parser.
+// Zero OS/platform imports; compatible with AV, AC PE, and A2R.
+
+use std.bytes.utf8_len
+use std.bytes.byte_of
+use std.bytes.decode_utf8
+
+// ---- Constants -------------------------------------------------------------
+
+pub fn CLI_OK() int { return 0 }
+pub fn CLI_ERR_INVALID_ARG() int { return -1 }
+pub fn CLI_ERR_UNKNOWN_FLAG() int { return -2 }
+pub fn CLI_ERR_MISSING_VALUE() int { return -3 }
+pub fn CLI_ERR_DUPLICATE_OPT() int { return -4 }
+
+fn CLI_KIND_FLAG() int { return 1 }
+fn CLI_KIND_OPT() int { return 2 }
+fn CLI_KIND_SUBCMD() int { return 3 }
+
+// ---- UTF-8 byte-string encoding helpers ------------------------------------
+
+fn push_str_bytes(out List<int>, s Str) int {
+    let n = s.len()
+    var ci = 0
+    for (ci < n) {
+        let cp = s.char_at(ci).to_codepoint()
+        let nb = utf8_len(cp)
+        var k = 0
+        for (k < nb) {
+            out.push(byte_of(cp, k))
+            k = k + 1
+        }
+        ci = ci + 1
+    }
+    return 0
+}
+
+fn push_len_str(out List<int>, s Str) int {
+    var tmp = List<int>.new()
+    let _p = push_str_bytes(tmp, s)
+    let blen = tmp.len()
+    out.push(blen)
+    var i = 0
+    for (i < blen) {
+        out.push(tmp.get(i))
+        i = i + 1
+    }
+    return 0
+}
+
+fn decode_len_str(buf List<int>, pos int) Str {
+    if (pos < 0 || pos >= buf.len()) { return "" }
+    let blen = buf.get(pos)
+    if (blen <= 0 || pos + 1 + blen > buf.len()) { return "" }
+    var bs = List<int>.new()
+    var i = 0
+    for (i < blen) {
+        bs.push(buf.get(pos + 1 + i))
+        i = i + 1
+    }
+    let dec = decode_utf8(bs)
+    var out = ""
+    is dec {
+        Some(s) -> { out = s }
+        None -> {}
+    }
+    return out
+}
+
+fn eq_str_at(buf List<int>, pos int, s Str) bool {
+    if (pos < 0 || pos >= buf.len()) { return false }
+    let blen = buf.get(pos)
+    var tmp = List<int>.new()
+    let _p = push_str_bytes(tmp, s)
+    if (blen != tmp.len()) { return false }
+    if (pos + 1 + blen > buf.len()) { return false }
+    var i = 0
+    for (i < blen) {
+        if (buf.get(pos + 1 + i) != tmp.get(i)) { return false }
+        i = i + 1
+    }
+    return true
+}
+
+fn eq_slice_str(buf List<int>, off int, blen int, s Str) bool {
+    var tmp = List<int>.new()
+    let _p = push_str_bytes(tmp, s)
+    if (blen != tmp.len()) { return false }
+    var i = 0
+    for (i < blen) {
+        if (buf.get(off + i) != tmp.get(i)) { return false }
+        i = i + 1
+    }
+    return true
+}
+
+fn copy_slice(src List<int>, off int, n int, dst List<int>) int {
+    dst.push(n)
+    var i = 0
+    for (i < n) {
+        dst.push(src.get(off + i))
+        i = i + 1
+    }
+    return 0
+}
+
+fn copy_len_str(src List<int>, pos int, dst List<int>) int {
+    let blen = src.get(pos)
+    return copy_slice(src, pos + 1, blen, dst)
+}
+
+fn decode_slice(buf List<int>, off int, blen int) Str {
+    if (blen <= 0) { return "" }
+    var bs = List<int>.new()
+    var i = 0
+    for (i < blen) {
+        bs.push(buf.get(off + i))
+        i = i + 1
+    }
+    let dec = decode_utf8(bs)
+    var out = ""
+    is dec {
+        Some(s) -> { out = s }
+        None -> {}
+    }
+    return out
+}
+
+// ---- Spec layout -----------------------------------------------------------
+// sp[0] = entry_count
+// sp[1..] = [prog_len, prog_bytes...]
+// followed by entries:
+//   [kind, short_cp, long_len, long_bytes..., def_len, def_bytes..., help_len, help_bytes...]
+
+pub fn cli_spec_new(prog_name Str) List<int> {
+    var sp = List<int>.new()
+    sp.push(0)
+    let _p = push_len_str(sp, prog_name)
+    return sp
+}
+
+fn spec_entries_start(sp List<int>) int {
+    if (sp.len() < 2) { return -1 }
+    let plen = sp.get(1)
+    return 2 + plen
+}
+
+fn spec_next_entry(sp List<int>, pos int) int {
+    // [kind, short_cp, long, def, help]
+    let p_long = pos + 2
+    let long_len = sp.get(p_long)
+    let p_def = p_long + 1 + long_len
+    let def_len = sp.get(p_def)
+    let p_help = p_def + 1 + def_len
+    let help_len = sp.get(p_help)
+    return p_help + 1 + help_len
+}
+
+fn spec_add_entry(sp List<int>, kind int, short_cp int, long_name Str, def_val Str, help Str) int {
+    if (sp.len() < 2 || long_name.len() == 0) {
+        return CLI_ERR_INVALID_ARG()
+    }
+    if (short_cp < 0 || short_cp > 127) {
+        return CLI_ERR_INVALID_ARG()
+    }
+    sp.set(0, sp.get(0) + 1)
+    sp.push(kind)
+    sp.push(short_cp)
+    let _l = push_len_str(sp, long_name)
+    let _d = push_len_str(sp, def_val)
+    let _h = push_len_str(sp, help)
+    return CLI_OK()
+}
+
+pub fn cli_spec_add_flag(sp List<int>, short_cp int, long_name Str, help Str) int {
+    return spec_add_entry(sp, CLI_KIND_FLAG(), short_cp, long_name, "", help)
+}
+
+pub fn cli_spec_add_opt(sp List<int>, short_cp int, long_name Str, default_val Str, help Str) int {
+    return spec_add_entry(sp, CLI_KIND_OPT(), short_cp, long_name, default_val, help)
+}
+
+pub fn cli_spec_add_subcmd(sp List<int>, name Str, help Str) int {
+    return spec_add_entry(sp, CLI_KIND_SUBCMD(), 0, name, "", help)
+}
+
+fn spec_find_by_long(sp List<int>, buf List<int>, off int, blen int) int {
+    let n = sp.get(0)
+    var pos = spec_entries_start(sp)
+    var i = 0
+    for (i < n) {
+        let kind = sp.get(pos)
+        if (kind == CLI_KIND_FLAG() || kind == CLI_KIND_OPT()) {
+            let p_long = pos + 2
+            let l_len = sp.get(p_long)
+            if (l_len == blen) {
+                var eq = true
+                var j = 0
+                for (j < blen) {
+                    if (sp.get(p_long + 1 + j) != buf.get(off + j)) {
+                        eq = false
+                    }
+                    j = j + 1
+                }
+                if (eq) { return i }
+            }
+        }
+        pos = spec_next_entry(sp, pos)
+        i = i + 1
+    }
+    return -1
+}
+
+fn spec_find_by_short(sp List<int>, cp int) int {
+    if (cp <= 0) { return -1 }
+    let n = sp.get(0)
+    var pos = spec_entries_start(sp)
+    var i = 0
+    for (i < n) {
+        let kind = sp.get(pos)
+        if ((kind == CLI_KIND_FLAG() || kind == CLI_KIND_OPT()) && sp.get(pos + 1) == cp) {
+            return i
+        }
+        pos = spec_next_entry(sp, pos)
+        i = i + 1
+    }
+    return -1
+}
+
+fn spec_find_subcmd(sp List<int>, buf List<int>, off int, blen int) int {
+    let n = sp.get(0)
+    var pos = spec_entries_start(sp)
+    var i = 0
+    for (i < n) {
+        if (sp.get(pos) == CLI_KIND_SUBCMD()) {
+            let p_long = pos + 2
+            let l_len = sp.get(p_long)
+            if (l_len == blen) {
+                var eq = true
+                var j = 0
+                for (j < blen) {
+                    if (sp.get(p_long + 1 + j) != buf.get(off + j)) {
+                        eq = false
+                    }
+                    j = j + 1
+                }
+                if (eq) { return i }
+            }
+        }
+        pos = spec_next_entry(sp, pos)
+        i = i + 1
+    }
+    return -1
+}
+
+fn spec_entry_pos(sp List<int>, idx int) int {
+    var pos = spec_entries_start(sp)
+    var i = 0
+    for (i < idx) {
+        pos = spec_next_entry(sp, pos)
+        i = i + 1
+    }
+    return pos
+}
+
+pub fn cli_usage(sp List<int>) Str {
+    if (sp.len() < 2) { return "" }
+    let prog = decode_len_str(sp, 1)
+    var out = "Usage: " + prog + " [OPTIONS] [COMMAND]"
+    let n = sp.get(0)
+    var pos = spec_entries_start(sp)
+    var has_cmd = false
+    var i = 0
+    for (i < n) {
+        if (sp.get(pos) == CLI_KIND_SUBCMD()) { has_cmd = true }
+        pos = spec_next_entry(sp, pos)
+        i = i + 1
+    }
+    if (has_cmd) {
+        out = out + "\nCommands:"
+        pos = spec_entries_start(sp)
+        i = 0
+        for (i < n) {
+            if (sp.get(pos) == CLI_KIND_SUBCMD()) {
+                let p_long = pos + 2
+                let name = decode_len_str(sp, p_long)
+                let p_def = p_long + 1 + sp.get(p_long)
+                let p_help = p_def + 1 + sp.get(p_def)
+                let help = decode_len_str(sp, p_help)
+                out = out + "\n  " + name + "  " + help
+            }
+            pos = spec_next_entry(sp, pos)
+            i = i + 1
+        }
+    }
+    out = out + "\nOptions:"
+    pos = spec_entries_start(sp)
+    i = 0
+    for (i < n) {
+        let kind = sp.get(pos)
+        if (kind == CLI_KIND_FLAG() || kind == CLI_KIND_OPT()) {
+            let scp = sp.get(pos + 1)
+            let p_long = pos + 2
+            let lname = decode_len_str(sp, p_long)
+            let p_def = p_long + 1 + sp.get(p_long)
+            let p_help = p_def + 1 + sp.get(p_def)
+            let help = decode_len_str(sp, p_help)
+            var short_part = "    "
+            if (scp > 0) {
+                var sb = List<int>.new()
+                sb.push(scp)
+                var sstr = ""
+                let dec = decode_utf8(sb)
+                is dec {
+                    Some(ss) -> { sstr = ss }
+                    None -> {}
+                }
+                short_part = "-" + sstr + ", "
+            }
+            var val_part = ""
+            if (kind == CLI_KIND_OPT()) {
+                val_part = " <VAL>"
+            }
+            out = out + "\n  " + short_part + "--" + lname + val_part + "  " + help
+        }
+        pos = spec_next_entry(sp, pos)
+        i = i + 1
+    }
+    return out
+}
+
+// ---- Argv buffer -----------------------------------------------------------
+// argv_buf[0] = argc
+// argv_buf[1..] = [len, b0, b1, ...]
+
+pub fn cli_argv_new() List<int> {
+    var b = List<int>.new()
+    b.push(0)
+    return b
+}
+
+pub fn cli_argv_push(argv_buf List<int>, arg Str) int {
+    if (argv_buf.len() < 1) { return CLI_ERR_INVALID_ARG() }
+    argv_buf.set(0, argv_buf.get(0) + 1)
+    return push_len_str(argv_buf, arg)
+}
+
+// ---- Result layout ---------------------------------------------------------
+// res[0] = ok (1 or 0)
+// res[1] = err_code
+// res[2] = entry_count (mirrors sp[0])
+// res[3] = pos_count
+// res[4..] = [err_msg_len, ...], [subcmd_len, ...],
+//   then for each entry i in 0..entry_count-1:
+//     [kind, flag_count, long_len, long_bytes..., val_len, val_bytes...]
+//   then pos_count positional strings:
+//     [plen, pbytes...]
+
+fn build_err_result(err_code int, err_msg Str) List<int> {
+    var res = List<int>.new()
+    res.push(0)
+    res.push(err_code)
+    res.push(0)
+    res.push(0)
+    let _m = push_len_str(res, err_msg)
+    let _s = push_len_str(res, "")
+    return res
+}
+
+fn find_eq_byte(buf List<int>, off int, blen int) int {
+    var i = 0
+    for (i < blen) {
+        if (buf.get(off + i) == 61) { return i }
+        i = i + 1
+    }
+    return -1
+}
+
+fn is_ascii_digit(b int) bool {
+    return b >= 48 && b <= 57
+}
+
+pub fn cli_parse_buf(sp List<int>, argv_buf List<int>) List<int> {
+    if (sp.len() < 2 || argv_buf.len() < 1) {
+        return build_err_result(CLI_ERR_INVALID_ARG(), "invalid spec or argv")
+    }
+    let n_entries = sp.get(0)
+    var counts = List<int>.new()
+    var val_set = List<int>.new()
+    var val_buf = List<int>.new()
+    var val_off = List<int>.new()
+    var val_len = List<int>.new()
+    var ei = 0
+    for (ei < n_entries) {
+        counts.push(0)
+        val_set.push(0)
+        val_off.push(0)
+        val_len.push(0)
+        ei = ei + 1
+    }
+    var subcmd_off = -1
+    var subcmd_len = 0
+    var pos_offs = List<int>.new()
+    var pos_lens = List<int>.new()
+
+    let argc = argv_buf.get(0)
+    var arg_offs = List<int>.new()
+    var arg_lens = List<int>.new()
+    var ap = 1
+    var ai = 0
+    for (ai < argc) {
+        let alen = argv_buf.get(ap)
+        arg_offs.push(ap + 1)
+        arg_lens.push(alen)
+        ap = ap + 1 + alen
+        ai = ai + 1
+    }
+
+    var end_opts = false
+    var i = 0
+    for (i < argc) {
+        let off = arg_offs.get(i)
+        let alen = arg_lens.get(i)
+        if (end_opts) {
+            pos_offs.push(off)
+            pos_lens.push(alen)
+            i = i + 1
+        } else {
+            if (alen == 2 && argv_buf.get(off) == 45 && argv_buf.get(off + 1) == 45) {
+                end_opts = true
+                i = i + 1
+            } else {
+                if (alen >= 3 && argv_buf.get(off) == 45 && argv_buf.get(off + 1) == 45) {
+                    // Long option: --name or --name=val
+                    let eq_idx = find_eq_byte(argv_buf, off + 2, alen - 2)
+                    var name_len = alen - 2
+                    if (eq_idx >= 0) { name_len = eq_idx }
+                    let idx = spec_find_by_long(sp, argv_buf, off + 2, name_len)
+                    if (idx < 0) {
+                        let bad = decode_slice(argv_buf, off, alen)
+                        return build_err_result(CLI_ERR_UNKNOWN_FLAG(), "unknown option: " + bad)
+                    }
+                    let epos = spec_entry_pos(sp, idx)
+                    let kind = sp.get(epos)
+                    if (kind == CLI_KIND_FLAG()) {
+                        if (eq_idx >= 0) {
+                            let bad = decode_slice(argv_buf, off, alen)
+                            return build_err_result(CLI_ERR_INVALID_ARG(), "flag takes no value: " + bad)
+                        }
+                        counts.set(idx, counts.get(idx) + 1)
+                        i = i + 1
+                    } else {
+                        // CLI_KIND_OPT
+                        if (eq_idx >= 0) {
+                            let voff = off + 2 + eq_idx + 1
+                            let vlen = alen - (2 + eq_idx + 1)
+                            val_set.set(idx, 1)
+                            val_off.set(idx, val_buf.len())
+                            val_len.set(idx, vlen)
+                            var k = 0
+                            for (k < vlen) {
+                                val_buf.push(argv_buf.get(voff + k))
+                                k = k + 1
+                            }
+                            i = i + 1
+                        } else {
+                            if (i + 1 >= argc) {
+                                let bad = decode_slice(argv_buf, off, alen)
+                                return build_err_result(CLI_ERR_MISSING_VALUE(), "missing value for option: " + bad)
+                            }
+                            let noff = arg_offs.get(i + 1)
+                            let nlen = arg_lens.get(i + 1)
+                            val_set.set(idx, 1)
+                            val_off.set(idx, val_buf.len())
+                            val_len.set(idx, nlen)
+                            var k = 0
+                            for (k < nlen) {
+                                val_buf.push(argv_buf.get(noff + k))
+                                k = k + 1
+                            }
+                            i = i + 2
+                        }
+                    }
+                } else {
+                    if (alen >= 2 && argv_buf.get(off) == 45) {
+                        // Short option or cluster or negative number
+                        let b1 = argv_buf.get(off + 1)
+                        if (is_ascii_digit(b1) && spec_find_by_short(sp, b1) < 0) {
+                            pos_offs.push(off)
+                            pos_lens.push(alen)
+                            i = i + 1
+                        } else {
+                            var si = 1
+                            var consumed_next = false
+                            for (si < alen) {
+                                let ch = argv_buf.get(off + si)
+                                let idx = spec_find_by_short(sp, ch)
+                                if (idx < 0) {
+                                    let bad = decode_slice(argv_buf, off, alen)
+                                    return build_err_result(CLI_ERR_UNKNOWN_FLAG(), "unknown short flag in: " + bad)
+                                }
+                                let epos = spec_entry_pos(sp, idx)
+                                let kind = sp.get(epos)
+                                if (kind == CLI_KIND_FLAG()) {
+                                    counts.set(idx, counts.get(idx) + 1)
+                                    si = si + 1
+                                } else {
+                                    // CLI_KIND_OPT: rest of token if any, else next arg
+                                    if (si + 1 < alen) {
+                                        let voff = off + si + 1
+                                        let vlen = alen - (si + 1)
+                                        val_set.set(idx, 1)
+                                        val_off.set(idx, val_buf.len())
+                                        val_len.set(idx, vlen)
+                                        var k = 0
+                                        for (k < vlen) {
+                                            val_buf.push(argv_buf.get(voff + k))
+                                            k = k + 1
+                                        }
+                                        si = alen
+                                    } else {
+                                        if (i + 1 >= argc) {
+                                            let bad = decode_slice(argv_buf, off, alen)
+                                            return build_err_result(CLI_ERR_MISSING_VALUE(), "missing value for option: " + bad)
+                                        }
+                                        let noff = arg_offs.get(i + 1)
+                                        let nlen = arg_lens.get(i + 1)
+                                        val_set.set(idx, 1)
+                                        val_off.set(idx, val_buf.len())
+                                        val_len.set(idx, nlen)
+                                        var k = 0
+                                        for (k < nlen) {
+                                            val_buf.push(argv_buf.get(noff + k))
+                                            k = k + 1
+                                        }
+                                        consumed_next = true
+                                        si = alen
+                                    }
+                                }
+                            }
+                            if (consumed_next) {
+                                i = i + 2
+                            } else {
+                                i = i + 1
+                            }
+                        }
+                    } else {
+                        // Positional or subcommand
+                        if (subcmd_off < 0 && pos_offs.len() == 0) {
+                            let sidx = spec_find_subcmd(sp, argv_buf, off, alen)
+                            if (sidx >= 0) {
+                                subcmd_off = off
+                                subcmd_len = alen
+                            } else {
+                                pos_offs.push(off)
+                                pos_lens.push(alen)
+                            }
+                        } else {
+                            pos_offs.push(off)
+                            pos_lens.push(alen)
+                        }
+                        i = i + 1
+                    }
+                }
+            }
+        }
+    }
+
+    // Serialize success result
+    var res = List<int>.new()
+    res.push(1)
+    res.push(CLI_OK())
+    res.push(n_entries)
+    res.push(pos_offs.len())
+    let _em = push_len_str(res, "")
+    if (subcmd_off >= 0) {
+        let _sc = copy_slice(argv_buf, subcmd_off, subcmd_len, res)
+    } else {
+        res.push(0)
+    }
+    var ri = 0
+    for (ri < n_entries) {
+        let epos = spec_entry_pos(sp, ri)
+        let kind = sp.get(epos)
+        let p_long = epos + 2
+        let p_def = p_long + 1 + sp.get(p_long)
+        res.push(kind)
+        res.push(counts.get(ri))
+        let _ln = copy_len_str(sp, p_long, res)
+        if (val_set.get(ri) != 0) {
+            let _vo = copy_slice(val_buf, val_off.get(ri), val_len.get(ri), res)
+        } else {
+            let _vd = copy_len_str(sp, p_def, res)
+        }
+        ri = ri + 1
+    }
+    var pi = 0
+    for (pi < pos_offs.len()) {
+        let _po = copy_slice(argv_buf, pos_offs.get(pi), pos_lens.get(pi), res)
+        pi = pi + 1
+    }
+    return res
+}
+
+pub fn cli_parse(sp List<int>, argv List<Str>) List<int> {
+    var buf = cli_argv_new()
+    for (argv.len() > 0) {
+        let _p = cli_argv_push(buf, argv.remove(0))
+    }
+    return cli_parse_buf(sp, buf)
+}
+
+// ---- Result query API ------------------------------------------------------
+
+pub fn cli_ok(res List<int>) bool {
+    if (res.len() < 4) { return false }
+    return res.get(0) == 1
+}
+
+pub fn cli_err_code(res List<int>) int {
+    if (res.len() < 4) { return CLI_ERR_INVALID_ARG() }
+    return res.get(1)
+}
+
+pub fn cli_err_msg(res List<int>) Str {
+    if (res.len() < 5) { return "" }
+    return decode_len_str(res, 4)
+}
+
+fn res_subcmd_pos(res List<int>) int {
+    let em_len = res.get(4)
+    return 5 + em_len
+}
+
+pub fn cli_subcmd(res List<int>) Str {
+    if (res.len() < 6 || res.get(0) != 1) { return "" }
+    return decode_len_str(res, res_subcmd_pos(res))
+}
+
+fn res_entries_start(res List<int>) int {
+    let sc_pos = res_subcmd_pos(res)
+    return sc_pos + 1 + res.get(sc_pos)
+}
+
+fn res_next_entry(res List<int>, pos int) int {
+    // [kind, count, long_len, long_bytes..., val_len, val_bytes...]
+    let p_long = pos + 2
+    let p_val = p_long + 1 + res.get(p_long)
+    return p_val + 1 + res.get(p_val)
+}
+
+pub fn cli_flag_count(res List<int>, long_name Str) int {
+    if (res.len() < 6 || res.get(0) != 1) { return 0 }
+    let n = res.get(2)
+    var pos = res_entries_start(res)
+    var i = 0
+    for (i < n) {
+        if (res.get(pos) == CLI_KIND_FLAG() && eq_str_at(res, pos + 2, long_name.clone())) {
+            return res.get(pos + 1)
+        }
+        pos = res_next_entry(res, pos)
+        i = i + 1
+    }
+    return 0
+}
+
+pub fn cli_has_flag(res List<int>, long_name Str) bool {
+    return cli_flag_count(res, long_name) > 0
+}
+
+pub fn cli_get_opt(res List<int>, long_name Str) Str {
+    if (res.len() < 6 || res.get(0) != 1) { return "" }
+    let n = res.get(2)
+    var pos = res_entries_start(res)
+    var i = 0
+    for (i < n) {
+        if (res.get(pos) == CLI_KIND_OPT() && eq_str_at(res, pos + 2, long_name.clone())) {
+            let p_val = pos + 3 + res.get(pos + 2)
+            return decode_len_str(res, p_val)
+        }
+        pos = res_next_entry(res, pos)
+        i = i + 1
+    }
+    return ""
+}
+
+pub fn cli_pos_count(res List<int>) int {
+    if (res.len() < 6 || res.get(0) != 1) { return 0 }
+    return res.get(3)
+}
+
+pub fn cli_pos_get(res List<int>, idx int) Str {
+    if (res.len() < 6 || res.get(0) != 1) { return "" }
+    let pcnt = res.get(3)
+    if (idx < 0 || idx >= pcnt) { return "" }
+    let n = res.get(2)
+    var pos = res_entries_start(res)
+    var i = 0
+    for (i < n) {
+        pos = res_next_entry(res, pos)
+        i = i + 1
+    }
+    var pi = 0
+    for (pi < idx) {
+        pos = pos + 1 + res.get(pos)
+        pi = pi + 1
+    }
+    return decode_len_str(res, pos)
+}

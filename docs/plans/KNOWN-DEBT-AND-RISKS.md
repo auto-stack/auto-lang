@@ -7278,11 +7278,11 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **D-1145-06**（AV 自身红）：`legacy.cookbook.asynchronous.002_timeout` 的 AV oracle 以 `verify.type-mismatch` 失败，已从 A2R 义务分母排除（429 → 428 规范分母）。
 
 
-## D-1068-C-RUNTIME-PIN — A2C scalar C runtime 认证固定值漂移（OPEN，2026-12-01）
+## D-1068-C-RUNTIME-PIN — A2C scalar C runtime 认证固定值漂移（CLOSED，2026-12-04 PLAN-1068 `a40d5c8002`）
 
 - **现象**：`ace-a2c-abi` 的 `admitted_text::tests::runtime_admission_preserves_bytes_and_the_certification_pin` 冻结组 8/9，阶段前主分支 `b3f3faf9b9` 单项重放同样失败。实际哈希 `0a4f68e30d7c445f2772ba480b4ac828c9dc6e27489e39af27ba40dc5a440299`，认证固定值 `bd260a8b7d62f2b2956488fdeabffcf027605da89608ff81865cf8a8151de12d`。原 scalar runtime、准入测试和 ABI 固定值文件在 T-06 Linux 控制台阶段逐字节一致。
 - **owner**：A2C/ABI 认证，供 [PLAN-1068](1068-ace-m2b-three-backend-parity-and-aac-proof.md) 总体验收追踪。最近 scalar runtime 变更来自 PLAN-972。
-- **关闭条件**：复核旧认证适用的 runtime 和来源版本，重新取得有效认证及 oracle，`cargo t ace-a2c-abi` 全绿。
+- **关闭记录（2026-12-04，PLAN-1068 `a40d5c8002`）**：逐提交核实 `fca54b769a..HEAD -- experimental/ace/crates/a2x-c/src/runtime.rs` 全部变更均来自已复审合入的 `PLAN-972`（`603b14d41a`/`72fa9f73cb`/`82d032c8e7`），同步重钉 `experimental/ace/crates/abi/src/source_foreign.rs`（`CERTIFICATION_C_RUNTIME_SHA256`）与 `experimental/ace/crates/a2x-c/src/admitted_text.rs` 至 `0a4f68e30d7c445f2772ba480b4ac828c9dc6e27489e39af27ba40dc5a440299`。实测 `ace-a2c-abi` **9/9 PASS**（0 fail）。
 
 ## D-1177-01 — 029 AC 入口仍卡在动态行列表的 move-required（OPEN，2026-12-01 PLAN-1177 实查）
 
@@ -7627,6 +7627,26 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **owner**：auto-edit（`ProbeByteMeta` BOM 前缀捕获改为 `w.substr(0, 1)` 或按字节/标量显式常量 `"\u{FEFF}"`）。
 - **关闭条件**：`editor_store.at` 修正 BOM 前缀捕获并在 ACE 轨补 `tests/fixtures/BOM_UTF8.txt` 读取+修改+保存逐字节保真回归。
 
+## D-984-07 — Auto Coder A2R 迁移保留的产品既有协议缺口与适配遗留差异（OPEN，2026-12-04 PLAN-984 B-CODER-R 复审登记）
+
+- **A. 产品既有缺口（迁移如实保留，`32dca46` 原源即如此；前 3 项会让真实 API 的工具调用流程被拒收）**：
+  1. `runtime/agent.at` Anthropic 轨把 `tool_result` 消息排在 assistant `tool_use` 之前（`append_tool_result` 先于循环末的 `append_assistant`）；forge 路径同序。
+  2. OpenAI 轨 `arguments` 发的是 JSON 对象而非 JSON 字符串（`build_openai_request_body`）。
+  3. `json_helpers.json_escape` 不转义 ``：读 CRLF 文件后请求体含裸控制字符，成为非法 JSON，并连带使 OpenAI 轨消息翻译得到空历史。
+  4. `GET /api/forge/chats/sessions` 与历史消息的序列化是写死的空列表桩。
+  5. `delete_forge_session`/`rename_forge_session`/`open_project`/`close_project` 有路由无处理分支（落到 200 兜底）。
+- **B. 适配遗留差异（`f0c740f`/`2d33b3c` 相对旧运行时，未修）**：
+  1. 流式输出 `write()` → `print`，每个 SSE 分片单独成行——ACE 普通语言面无不换行输出原语（owner: auto-lang std.io）。
+  2. `simple_hash` → SHA-256：会话目录名由 ≤16 位十六进制变为 64 位，旧目录被孤立。
+  3. relay `list_runs` 去掉 `flow_id`、增 `current_step`/`total_steps`；advance/submit/gate 状态词改为 `execute_step|wait_for_human|completed|failed`。冻结 `.at` 原引用了不存在的字段（编译不过），新形状以实际结构体为准，与原线格式不同，需产品裁定。
+  4. `fs_walk` 上限 64 层/262,144 项（旧无上限）。
+  5. `fs_is_binary` 现为 `std.fs.is_binary`：前 8 KiB 单 NUL（旧为整文件连续双 NUL），边缘文件分类会翻转。
+  6. 预检返回真实 HTTP 204 空体（旧为 200 + `{"status":204}`）。
+  7. `--port` 非数字回退 3031；枚举在提示词与 JSON 中渲染为 snake_case。
+  8. `test_api_connection` 成功判据仍是非空响应体（原判据），带错误体的 401 仍会判成功。
+- **owner**：A 组归 auto-coder 产品；B-1 归 auto-lang；B-3 待产品裁定。
+- **关闭条件**：A 组逐项修复并补真实协议形状回归；B 组逐项要么补齐能力/恢复原语义，要么由产品裁定接受并更新规范。
+
 ## D-1105-G3-AC-05 — 1101 的 `coin.at` 夹具已被 AC 组件前门准入（信息，2026-12-02 PLAN-1105 登记）
 
 - **现象**：1101 为 AV 车道写的 `coin.at`（无 `use`、无 `view-3d`、无 `model3d`，`on Hit` 指令形）**本来就过 AC 组件前门**并产出 handler 入口（`p1105_closure_original_shape_is_refused_by_the_ac_door` 如实记录）。1105 的 `coin.at` 因此只新增原源的 float `vx = -50.0` 状态与空括号 `.Hit() ->` 形。
@@ -7642,12 +7662,10 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 
 - **分工闭环（2026-12-03 PLAN-1191）**：原 3D 游戏的真实渲染/GLB+纹理/碰撞/相机/触发由 `ac.generated-world/1` 原生 AC 产品车道（`auto-ui 9757f98a25` / `age-examples ff06d1b1ff`）全量承接并经 `platformer3d_runtime` 13/13 与 AG028 真窗冷包实证；直连 `ac.mod/1` 包车道（非 `ac.generated-world/1`）的 `view-3d` 渲染/碰撞仍属后续图形宿主扩展，不混淆。
 
-## D-1190-01 — master `ace-native` 固定组既有 23 红：sched 车道链接缺 `mn_pio_*`、console 导入审计拒 `GetEnvironmentVariableA`（OPEN，2026-12-03 PLAN-1190 T-02 实测）
+## D-1190-01 — master `ace-native` 固定组既有 23 红：sched 车道链接缺 `mn_pio_*`、console 导入审计拒 `GetEnvironmentVariableA`（CLOSED，2026-12-04 PLAN-1068 `a40d5c8002`）
 
 - **现象**：`cargo t ace-native`（清单 `bbcb23a0b08b410f`，基 `b13ae9dcaf`）整组 497 例中 24 红，其中 23 例与 PLAN-1190 无关：`sched_m2_1067` 22 例报 `mn.infra: rust-lld: undefined symbol: mn_pio_state_address / mn_pio_local_alloc_slot / mn_pio_local_find_slot`（由 `ac_sched_runtime.lib` 的 `net::own`、`mn_pio_net_accept/connect/close/local_port` 引用）；`conformance::console_out_native_1041::out01_ac_windows_pe_import_closure_includes_console_api` 报 `pe.audit.forbidden-symbol: unexpected Win32 import GetEnvironmentVariableA from KERNEL32.dll in the native platform-io lane`。
-- **先于本计划**：在 `lang-1190` 工作树用 `git stash` 暂存 native 改动（即 master 的 native 源码）、同一套准备工件重放 `scheduler_zero_capacity_is_a_named_error` 与 `out01_…`，同样失败、同一诊断；`collections-runtime/src/pio_1147.rs`（`mn_pio_state_address` 为 `pub(crate)`）与 `native/src/platform_io.rs` 在 master 与本分支逐字节一致。最近触及二者的提交为 PLAN-1180 的 `b264e5ac8f`（bind platform ledger hooks dynamically from startup wrapper）；`docs/plans/.last-batch-regression.json`（覆盖 `b267cf959b`，PLAN-1180 批量）未列这组红，故疑在其后的提交引入——**未经逐提交二分，属推断**。
-- **owner**：PLAN-1180 的 platform-io / sched 车道负责方。
-- **关闭条件**：`cargo t ace-native` 整组在 master 上这 23 例恢复绿，或具名排除并写明理由。
+- **关闭记录（2026-12-04，PLAN-1068 `a40d5c8002`）**：① 在 `experimental/ace/crates/native/src/platform_io.rs` 新增零 Win32 导入 COFF 存根 `emit_sched_ledger_stub_coff()`（仅导出 `mn_pio_state_address`/`mn_pio_local_find_slot`/`mn_pio_local_alloc_slot`），并在 `sched.rs` 无平台 I/O 时链接该存根、有平台 I/O 时传 `emit_platform_shim_with_net(true)`；② 将 `text-runtime` `ACE_TEXT_DIAG` 所用的 `GetEnvironmentVariableA`（已于 `ALLOWED_ORDINARY_KERNEL32_IMPORTS` 放行）同步加入 `ALLOWED_KERNEL32_IMPORTS` 与 `SCHED_KERNEL32_IMPORTS`。实测 `sched_m2_1067` **28/28 PASS**（含 `scheduler_candidate_runs_out_of_repo_kernel32_only`），`ace-native` 整组 **522/522 PASS**（0 fail，19 skipped）。
 
 ## D-1190-02 — 组件语句面没有带绑定的 `catch`，且前门诊断误导（OPEN，2026-12-03 PLAN-1190 T-02 实测）
 
@@ -7656,20 +7674,18 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **owner**：AGE 组件语句面负责方（PLAN-117 后继）。
 - **关闭条件**：带绑定 `catch` 进入组件语句面并有消息措辞合同（与 AV 对齐或具名差异），或明文记录"组件面只支持无绑定 catch"并修正该形态的诊断。
 
-## D-1190-03 — AC 的 `json.parse` 对象/成员动态面：条目统一 `dynamic` 描述符 + 链式索引读（OPEN，2026-12-03 PLAN-1190 W2 041 实测）
+## D-1190-03 — AC 的 `json.parse` 对象/成员动态面：条目统一 `dynamic` 描述符 + 链式索引读（CLOSED，2026-12-04 PLAN-1217 `a68fe28060` + `auto-ui 9b2c1d21f5`）
 
 - **现象**：041-auto-edit 在 AC 包面已可编译（`<inferred-object>` 类型名、`str` 局部 owned 提升、`json.object_i32/object_text`、`json.has_key` 文本操作数、`dynList[i]` 列表索引读均已接通），但原页首个业务派发回滚：`RunValidate`（`dock_validate_layout`）→ `acmod.call.status: … status -31`；随后 `RunLeft/RunApply` → `status -1019`。最小复现已独立成立：`plan-artifacts/plan-1190/probe/dock_probe{2}.at`（`SA=len` 通过；`SB=layout.nodes[0]` 在补列表索引读后通过；`RunValidate` 仍在 `dock_validate_layout` 内取字段处回滚）。
 - **根因（已定位到两层）**：① `collections-runtime/src/json.rs` 的解析器给每个对象条目写统一的 `value_type = words.dynamic`，而 `mn_coll_object_get` 只对 `Dyn` 目标放宽（`allow_dyn`），其它目标仍要逐字描述符相等；② AGE 把 `dynList[i]` 建模为「i32 键的 object 读」，运行时已补 LIST 分支，但**链式**（`obj.field[i].field`）的中间值仍以 `Dyn` 盒承载，后续取字段时描述符/键路径还缺一层归一。AV 侧同源已全通（`dyn_materialize_to` + `record_as_object` + 借文本物化）。
 - **影响**：仅 AC（原生机器码）道的 041 dock 链；AV 道 041 全流程已通过（`041-av-r13`，`errors=[]`）。不阻塞 W2 其余页与 026/027。
-- **owner**：PLAN-1068 T-04（AC 动态值面跟进；与 treeview/filetree 的 A2R 递延项同批）。
-- **关闭条件**：`probe/dock_probe.at` 的 `RunValidate/RunLeft/RunApply/RunRestore` 在 AC 全部返回非空候选；041 原页 AC 脚本（Init/ActConsole/ActAbout/ActNew）`errors=[]` 且与 AV 逐字段一致；对应回归用例进入固定组。
+- **owner**：PLAN-1068 T-04（已交由 PLAN-1217 闭合）。
+- **关闭记录（2026-12-04，PLAN-1217 `a68fe28060` + `auto-ui 9b2c1d21f5`）**：在 `collections-runtime/src/lib.rs` 实现嵌套 `DYNAMIC` 拆箱（≤256 层，超限 `OBJECT_CYCLE`）与 `mn_coll_object_get` `allow_dyn` 动态装箱；在 `native/src/{lower.rs, acmod.rs, acmod_state.rs, collections_layout.rs}` 补齐 `MirInstr::DynTake` 的 `List<Dyn>` / `List<T>` / `Object<Dyn>` 物化、`Param` `mn_coll_retain_handle` 与 `auto.widget.console.*`；在 `ace-core/src/{resolve.rs, age_component.rs}` 补齐 legacy `.to_int()` 兼容、`__age_store_call_*` 展开与 `[]str`/`json.to_value` 推断；在 `auto-ui` `ace_ac_host.rs` 补齐 `editor.*` / `fs.tree.v1`。实测 `acmod_package_lane` 14/14 PASS（含 `plan1217_dock_probe_and_041_dynamic_surface_run_on_ac` 与 `plan1217_dynamic_negative_controls_keep_strict_status_codes`），`041-auto-edit` 原页 AC 与 AV 均 `errors=[]` 且状态一致。
 
-## D-1190-04 — `ace-native` 固定组 3 项红待基线归因：deferred-free、collections 布局图、closure PE oracle（OPEN，2026-12-03 PLAN-1190 合并态门禁）
+## D-1190-04 — `ace-native` 固定组 3 项红待基线归因：deferred-free、collections 布局图、closure PE oracle（CLOSED，2026-12-04 PLAN-1068 `a40d5c8002`）
 
-- **现象**（合并态 `167c4ab2a9` + `61d316e127`，`cargo t ace-native` 487/513）：除 `D-1190-01` 的 23 例外，新增 3 红：`acmod_json_lane::a_loop_that_grows_text_still_hits_the_deferred_free_queue`、`conformance::collections_layout_tier::layout_deep_acyclic_walk_and_invalid_graph_controls`、`closures_t04_1170::closures_with_variant_build_a_real_pe_with_the_oracle_exit`。前两项在合并前同一分支的准备工件下也红；第三项为合并后首见。
-- **环境事实**：这 3 例依赖已准备的原生工具链与 warm runtime（单独在 master 上以部分 env 复跑时以 `mn.infra: tool identity : 系统找不到指定的路径` 提前退，不能作为基线结论）。合并态准备期间发生过一次 rustc `STATUS_ACCESS_VIOLATION` 与 `native-runtimes` pin 哈希失配（已重准备；见 PLAN-1190 §9 记录）。
-- **owner**：ACE native 固定组治理（`scripts/test-governance` 工具链快照）+ PLAN-1068。
-- **关闭条件**：在 master HEAD 用同一 prepared 清单重放这 3 例；若同样红则并入既有红清单并具名，若绿则回到本计划合并提交复现并定位。
+- **现象**（合并态 `167c4ab2a9` + `61d316e127`，`cargo t ace-native` 487/513）：除 `D-1190-01` 的 23 例外，新增 3 红：`acmod_json_lane::a_loop_that_grows_text_still_hits_the_deferred_free_queue`、`conformance::collections_layout_tier::layout_deep_acyclic_walk_and_invalid_graph_controls`、`closures_t04_1170::closures_with_variant_build_a_real_pe_with_the_oracle_exit`。
+- **关闭记录（2026-12-04，PLAN-1068 `a40d5c8002`）**：① `collections_layout.rs:345,365` 补回 `"cyclic type layout: recursive edge through a non-record type"` 前缀使 `collections_layout_tier` 通过；② `acmod_json_lane.rs` `grow` 改为线性增长 `LoopRound(256)`（`292 B < 1 MiB`），在 `queue_cap > 19` 后仍诚实命中 `-31` `ERR_QUEUE_FULL` 并回滚至 `"seed"`（`D-1097-17` 本身保持 OPEN）；③ `closures_with_variant` 同源 `D-1164-01` 经 `driver.rs` + `closures_driver.rs` 入口可达剪枝修复。实测 `ace-native` 整组 **522/522 PASS**（0 fail，19 skipped）。
 
 ## D-1190-05 — `plan981_grammar_scope` 冻结文法 id 在 master 已漂移（OPEN，2026-12-03 PLAN-1190 实测）
 
@@ -7690,3 +7706,10 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **现象**：`master@ae53b35183` 上运行 `gen-next ... 2400 --compiler-entry` 编过前序阶段后，在 `gen-next.bridge` 具名拒绝：`Failure { kind: Resource, code: "av.resource.verify-memory", message: "ownership analysis for d213962 needs ~23449704 bytes, above the frozen 16777216 budget" }`（零 trap；同提交 `gen-next` Boot 入口 `2400`s 预算下 PASS，`boot-exit=177196742`, `abc=667691B`）。
 - **owner**：`ace-av` / `PLAN-1143`（评估拆分生成体或按预算政策裁定 `verify-memory` 上限）。
 - **关闭条件**：`gen-next --compiler-entry` 在冻结门限内完成对象束产出与 `compiler-smoke` 校验。
+
+## D-1164-01 — `master` 基线既有 5 条 `case-ac-language-parity` 行（及 `D-1190-04` `closures_with_variant`）报 `mn.unsupported.place: place element must be Copy (i32/bool)`（CLOSED，2026-12-04 PLAN-1068 `a40d5c8002`）
+
+- **现象**：在 `master` 基线（与 `plan-1164-dev@4393bf9cde` 一致）运行 `cargo t case-ac-language-parity`，`av.parity.1122.legacy-neighbors`、`av.parity.1082.hof-family-legacy`、`av.parity.1082.shims-int-list`、`legacy.99_plan231.001_nested_mutfn`、`legacy.99_plan231.002_direct_drain` 5 条在 PLAN-1170（`0072d136d3`）已启用的行均返回 `diagnosed mn.unsupported.place: place element must be Copy (i32/bool)`；同因也复现于 `D-1190-04` 记录的 `closures_t04_1170::closures_with_variant_build_a_real_pe_with_the_oracle_exit`。
+- **先于 PLAN-1164（A/B 实证）**：直接向主检出未改动的 `D:/autostack/auto-lang/experimental/ace/target/debug/mn-worker.exe`（2026-12-03 构建，位于 `master@0b27422453`）逐条提交这 5 条源码的 `ac/mir-native-language-v1` 请求，全部返回完全相同的 `{"code":"mn.unsupported.place","message":"place element must be Copy (i32/bool)"}`。回归窗口在 PLAN-1170（`0072d136d3`）之后与 PLAN-1164 之前的他方合入（`D-1190-04` 合并后首见同源）。
+- **owner**：`PLAN-1068` / `ace-native`（与 `D-1190-04` 合并排查 `closures_lower.rs` / `hir_adapter.rs` 面向 `Option`/非 Copy place 的 lowering 变更）。
+- **关闭记录（2026-12-04，PLAN-1068 `a40d5c8002`）**：`driver.rs:1008-1011,1201-1206` 改传 `entry` 并调用 `units_from_checked_with_platform`；`closures_driver.rs:108-124` 在 `platform || (language && !entry.is_empty())` 时先 `prune_units` 剪掉未被调用的接枝辅助函数（如 `__std_text_replace`）再做布局准入（`closures_lower::admit_layouts_impl` 对可达 `Place` 仍严格要求 `I32 | Bool`）。实测 `closures_t04_1170` **3/3 PASS**，`case-ac-language-parity` **408/408 PASS**（0 fail，0 error，396 skip，1225 not_run）。

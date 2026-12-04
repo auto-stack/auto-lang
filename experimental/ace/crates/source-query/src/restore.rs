@@ -155,6 +155,7 @@ pub fn restore_bind(
                 function_types: Vec::new(),
                 objects: Vec::new(),
                             sched_tasks: Vec::new(),
+                            age_future: false,
             },
             Vec::new(),
             BodyTypeSupply::new(),

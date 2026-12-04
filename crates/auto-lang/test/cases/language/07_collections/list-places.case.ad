@@ -431,15 +431,11 @@ trap:ListIndex
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-04"
-skip-reason: "run-stage trap observation divergence (PLAN-1170): the program runs on the language lane and the out-of-range/overflow read ends as the native trap exit 70 with an MN-COLL-TRAP line, while the row oracle names the AV run-stage trap kind; the language recipe reports plain exit codes for native traps"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "run"
-code: "av.trap.list-index"
+code: "mn.trap.list-index"
 
 
 ### Notes
@@ -483,15 +479,11 @@ trap:ListIndex
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-04"
-skip-reason: "run-stage trap observation divergence (PLAN-1170): the program runs on the language lane and the out-of-range/overflow read ends as the native trap exit 70 with an MN-COLL-TRAP line, while the row oracle names the AV run-stage trap kind; the language recipe reports plain exit codes for native traps"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "run"
-code: "av.trap.list-index"
+code: "mn.trap.list-index"
 
 
 ### Notes
@@ -535,15 +527,11 @@ trap:ListIndex
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-04"
-skip-reason: "run-stage trap observation divergence (PLAN-1170): the program runs on the language lane and the out-of-range/overflow read ends as the native trap exit 70 with an MN-COLL-TRAP line, while the row oracle names the AV run-stage trap kind; the language recipe reports plain exit codes for native traps"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "run"
-code: "av.trap.list-index"
+code: "mn.trap.list-index"
 
 
 ### Notes
@@ -587,15 +575,11 @@ trap:ListIndex
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-04"
-skip-reason: "run-stage trap observation divergence (PLAN-1170): the program runs on the language lane and the out-of-range/overflow read ends as the native trap exit 70 with an MN-COLL-TRAP line, while the row oracle names the AV run-stage trap kind; the language recipe reports plain exit codes for native traps"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "run"
-code: "av.trap.list-index"
+code: "mn.trap.list-index"
 
 
 ### Notes
@@ -1444,11 +1428,7 @@ stage: "resolve"
 code: "source.array-lit-empty"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.array-lit-empty: an empty array literal needs an expected List type; write List<T>.new() instead"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "resolve"
@@ -1491,11 +1471,7 @@ stage: "resolve"
 code: "source.list-new-empty"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C2"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.list-new-empty: `List.new()` cannot infer an element type; write `List<T>.new()` for an empty list"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "resolve"
@@ -1540,11 +1516,7 @@ stage: "resolve"
 code: "source.place-elem-field"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.place-elem-field: writing a field of an indexed element (`xs[i].f = v`) is not part of this profile yet; replace the element (`xs[i] = v`) or project the field on the records face"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "resolve"

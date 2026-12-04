@@ -108,11 +108,7 @@ stage: "resolve"
 code: "source.attribute-unknown"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.attribute-unknown: unknown attribute `parity_unknown_attribute`"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "resolve"
@@ -150,11 +146,7 @@ stage: "resolve"
 code: "source.attribute-duplicate"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.attribute-duplicate: duplicate attribute `test`"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "resolve"
@@ -191,11 +183,7 @@ stage: "resolve"
 code: "source.attribute-position"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.attribute-position: `test` marks a function body and takes no arguments"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "resolve"
@@ -240,12 +228,9 @@ value:42
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.cte.capability: a `#{ ... }` compile-time demand requires the ac.source.cte.scalar/v1 capability (this bind lane was not granted it)"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "ac.source.cte.scalar/v1", "cte.meta.fields/v1"]
 exit: 42
 
 ## Case: 070-imported-record-metadata
@@ -290,12 +275,9 @@ value:42
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "ac.source.cte.scalar/v1", "cte.meta.fields/v1"]
 exit: 42
 
 
@@ -328,12 +310,9 @@ stage: "resolve"
 code: "source.cte.meta-capability"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.cte.capability: a `#{ ... }` compile-time demand requires the ac.source.cte.scalar/v1 capability (this bind lane was not granted it)"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "ac.source.cte.scalar/v1"]
 diagnostics: "source-v1"
 stage: "resolve"
 code: "source.cte.meta-capability"
@@ -424,11 +403,7 @@ value:42
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
@@ -514,11 +489,7 @@ stage: "resolve"
 code: "source.sched-singleton"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.sched-singleton: task `Ordinary` needs `#[single]` for static access"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "resolve"
@@ -603,12 +574,9 @@ value:42
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.cte.capability: a `#{ ... }` compile-time demand requires the ac.source.cte.scalar/v1 capability (this bind lane was not granted it)"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "ac.source.cte.scalar/v1", "cte.meta.fields/v1"]
 exit: 42
 
 ## Case: 150-with-requires-a-nominal-witness
@@ -643,11 +611,7 @@ stage: "resolve"
 code: "source.instances-bound"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.instances-bound: type argument `Unclaimed` does not satisfy `S` (bound of `T` in `get`)"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "resolve"
@@ -782,11 +746,7 @@ stage: "resolve"
 code: "source.attribute-duplicate"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.attribute-duplicate: duplicate type parameter `T`"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "resolve"

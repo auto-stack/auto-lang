@@ -25,3 +25,4 @@
 
 - **AAC**（`experimental/ace/aac/support/digest.at`）：移除重复 SHA-256 常量与压缩轮，直接调用 `std.digest`，保留 `sha256_hex` / `sha256_hex_bytes` / `sha256_hex_parts` 既有签名及 BLAKE3/帧业务。
 - **ZIP**（`stdlib/ace/sys/zip.at`）：移除重复 CRC-32 表与更新循环，`verify_crc32` 直接调用 `std.digest.crc32_verify`，保留现有解压、坏 CRC 负控与预算行为。
+- **Crypto（PLAN-1229）**：`std.crypto`（`stdlib/ace/asm/crypto.at`）消费 `std.digest` 提供 HMAC-SHA256、HKDF-SHA256 与 ChaCha20-Poly1305 AEAD，详见 [ace-crypto.md](ace-crypto.md)。

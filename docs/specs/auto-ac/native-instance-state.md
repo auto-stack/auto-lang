@@ -124,6 +124,7 @@ Win64 整数槽同形，state + 7 字）。`Tick` 由宿主泵派发（`.Tick` +
   根因实测与三条候选路线（A 对象值域改声明型 / B `DynType` 句柄节点 / C 状态根 record-cell 镜像）
   见 [Design 69](../../design/69-age-object-value-domain-and-recursive-records.md)；
   后续如需支持应按 Design 69 另立计划，不在此扩写。
+  - **2026-12-04 更新（PLAN-1217，`a68fe28060` + `auto-ui 9b2c1d21f5`）**：Design 69 r2 已在 AV/AC/A2R 三端落地（允许 `Record -> List<Record>` 回边、`256` 类型节点 / `256` 回边 / `MAX_DYN_DEPTH = 256` 预算、`variant` 递归载荷与非 record 环继续具名拒）；`treeview`/`filetree` 原页在 AV/AC/A2R 三端均 `errors=[]` 且状态对账一致；`041-auto-edit` AC 动态值面（`D-1190-03`）同步闭合。
 - **AC W2 的其余 20 页按能力面转出**（2026-12-01 PLAN-1097 r58 用户裁定「全部转出、按现状结项」）：
   下列五类在 WAVE2 census（107 输入，合同分母 104）里**未通过且本计划内不可修**，
   自 AC W2 分母转出至各自后续计划，不计 PASS、不充红；每类的首错与根因实测见 PLAN-1097 r53–r57。

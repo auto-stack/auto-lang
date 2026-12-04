@@ -383,6 +383,29 @@ pub fn lower_coll_fn_c(view: &SemanticView<'_>, f: &FnFacts<'_>) -> Result<CFnCo
         passes.insert(*idx, pass);
         params.push((cty, local_name(&l.name, *idx)));
     }
+    let mut unused_params = Vec::new();
+    for (_p, (idx, l)) in f.params.iter().zip(param_locals.iter()) {
+        let pname = local_name(&l.name, *idx);
+        let referenced = f.body.exprs.iter().any(|e| {
+            matches!(
+                e.kind,
+                hir::ExprKind::ReadLocal { local }
+                    | hir::ExprKind::BorrowMut { local }
+                    if local.0 == *idx
+            )
+        }) || f
+            .body
+            .places
+            .iter()
+            .any(|pl| pl.local.0 == *idx)
+            || facts
+                .exit_frees
+                .values()
+                .any(|fs| fs.iter().any(|r| matches!(r, FreeRef::Local(id) if *id == *idx)));
+        if !referenced {
+            unused_params.push(pname);
+        }
+    }
     let mut w = CollLowerC {
         view,
         f,
@@ -404,6 +427,10 @@ pub fn lower_coll_fn_c(view: &SemanticView<'_>, f: &FnFacts<'_>) -> Result<CFnCo
         t = t,
         fwd = w.ret_fwd
     ));
+    for pname in &unused_params {
+        w.out
+            .push(format!("(void){}; /* /W4: unused param */", pname));
+    }
     w.block(f.body.entry)?;
     Ok(CFnColl {
         name: c_fn_name(f.source_name),
@@ -1041,8 +1068,6 @@ impl<'a, 'v> CollLowerC<'a, 'v> {
                             .view
                             .resolve_use_ty(self.f.body.exprs[lhs.0 as usize].ty)?;
                         if matches!(ty, Ty::StrOwned) {
-                            let l = self.str_value_of(lhs)?;
-                            let r = self.str_value_of(rhs)?;
                             Ok(format!("a2x_str_eq(&{l}, &{r})"))
                         } else {
                             Ok(format!("({l} == {r})"))
@@ -1053,8 +1078,6 @@ impl<'a, 'v> CollLowerC<'a, 'v> {
                             .view
                             .resolve_use_ty(self.f.body.exprs[lhs.0 as usize].ty)?;
                         if matches!(ty, Ty::StrOwned) {
-                            let l = self.str_value_of(lhs)?;
-                            let r = self.str_value_of(rhs)?;
                             Ok(format!("a2x_str_ne(&{l}, &{r})"))
                         } else {
                             Ok(format!("({l} != {r})"))
@@ -1221,16 +1244,21 @@ impl<'a, 'v> CollLowerC<'a, 'v> {
                         self.expr(*a)?
                     };
                     if shared_list_param.get(i).copied().unwrap_or(false) {
-                        args.push(format!("&{v}"));
+                        if v.starts_with('&') {
+                            args.push(v);
+                        } else {
+                            args.push(format!("&{v}"));
+                        }
                     } else if ref_ptr_param.get(i).copied().unwrap_or(false) {
-                        let already_ptr = matches!(
-                            &self.f.body.exprs[a.0 as usize].kind,
-                            hir::ExprKind::ReadLocal { local }
-                                if matches!(
-                                    self.passes.get(&local.0),
-                                    Some(ParamPass::ConstPtr) | Some(ParamPass::MutPtr)
-                                )
-                        );
+                        let already_ptr = v.starts_with('&')
+                            || matches!(
+                                &self.f.body.exprs[a.0 as usize].kind,
+                                hir::ExprKind::ReadLocal { local }
+                                    if matches!(
+                                        self.passes.get(&local.0),
+                                        Some(ParamPass::ConstPtr) | Some(ParamPass::MutPtr)
+                                    )
+                            );
                         if already_ptr {
                             args.push(v);
                         } else {
@@ -1748,4 +1776,44 @@ fn c_str_lit(value: &str) -> String {
 
 fn is_lit(body: &hir::Body, id: hir::ExprId) -> bool {
     matches!(body.exprs[id.0 as usize].kind, hir::ExprKind::StrLit { .. })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn owned_str_eq_and_ne_evaluate_fallible_operands_once_and_silence_unused_params() {
+        let src = r#"
+fn helper(unused int, a Str, b Str) bool {
+    let same = (a + "x") == (b + "y")
+    let diff = (a + "z") != (b + "w")
+    return same && diff
+}
+fn main() int {
+    return 0
+}
+"#;
+        let compiled = ace_core::source::compile_collections_source(src, "t.at", &[]).unwrap();
+        let view = SemanticView::from_checked(&compiled.checked).unwrap();
+        let helper = view.functions().iter().find(|f| f.source_name.ends_with("helper")).unwrap();
+        let cfn = lower_coll_fn_c(&view, helper).unwrap();
+        let body = cfn.body.join("\n");
+        assert!(
+            body.contains("(void)l0_unused; /* /W4: unused param */"),
+            "expected unused param (void) cast in:\n{body}"
+        );
+        // Every temp `e<N>` declared by `a2x_stro_result e<N>;` must appear at most once.
+        let mut seen = std::collections::HashSet::new();
+        for line in &cfn.body {
+            if let Some(rest) = line.strip_prefix("a2x_stro_result ") {
+                if let Some(name) = rest.split(';').next() {
+                    assert!(
+                        seen.insert(name.to_string()),
+                        "duplicate temp declaration `{name}` in:\n{body}"
+                    );
+                }
+            }
+        }
+    }
 }

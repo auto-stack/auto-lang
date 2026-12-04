@@ -2210,3 +2210,542 @@ while True:
     proc.stop();
     assert!(!proc.is_alive());
 }
+
+#[test]
+fn marketplace_tuf_lite_anti_downgrade_multi_source_and_sideload() {
+    use crate::marketplace::{
+        sideload_apepkg, sign_tuf_catalog, validate_marketplace_url,
+        verify_and_advance_tuf_catalog, RemoteSource, SourceRegistry,
+    };
+    use crate::remote::RemoteEntry;
+    use crate::{KeyPairFile, Payload};
+
+    validate_marketplace_url("https://plugins.auto-lang.org/v1").unwrap();
+    validate_marketplace_url("http://127.0.0.1:8080/ape").unwrap();
+    assert!(matches!(
+        validate_marketplace_url("http://untrusted.example.com/ape"),
+        Err(crate::Error::Trust(_))
+    ));
+
+    let dir = tempfile::tempdir().unwrap();
+    let kp_official = KeyPairFile::generate("official-k1").unwrap();
+    let kp_mirror = KeyPairFile::generate("mirror-k1").unwrap();
+
+    let mut reg = SourceRegistry::default();
+    reg.upsert_source(RemoteSource {
+        id: "official".into(),
+        url: "https://plugins.auto-lang.org".into(),
+        priority: 100,
+        allow_override: false,
+        root_key_id: kp_official.key_id.clone(),
+        root_pubkey_hex: kp_official.public_key_hex.clone(),
+    })
+    .unwrap();
+    reg.upsert_source(RemoteSource {
+        id: "third_mirror".into(),
+        url: "https://mirror.example.org".into(),
+        priority: 10,
+        allow_override: false,
+        root_key_id: kp_mirror.key_id.clone(),
+        root_pubkey_hex: kp_mirror.public_key_hex.clone(),
+    })
+    .unwrap();
+    assert_eq!(reg.sources[0].id, "official");
+
+    let entry = RemoteEntry {
+        id: "acme.pkg".into(),
+        version: "1.0.0".into(),
+        point: "editor.syntax/v1".into(),
+        language: "toml".into(),
+        suffix: ".toml".into(),
+        payload: Payload::Resource,
+        publisher: Some("acme".into()),
+        digest: "a".repeat(64),
+        manifest_path: "plugin.atom".into(),
+        payload_path: "syntax.json".into(),
+    };
+
+    let cat_v2 = sign_tuf_catalog("official", 2, 2_000_000_000, vec![entry.clone()], &kp_official).unwrap();
+    verify_and_advance_tuf_catalog(&mut reg, &cat_v2, 1_700_000_000).unwrap();
+    reg.save(dir.path()).unwrap();
+    let reloaded = SourceRegistry::load(dir.path()).unwrap();
+    assert_eq!(reloaded.watermarks.get("official"), Some(&2));
+
+    // Downgrade replay rejected
+    let cat_v1 = sign_tuf_catalog("official", 1, 2_000_000_000, vec![entry.clone()], &kp_official).unwrap();
+    assert!(matches!(
+        verify_and_advance_tuf_catalog(&mut reg, &cat_v1, 1_700_000_000),
+        Err(crate::Error::Trust(_))
+    ));
+
+    // Expired catalog rejected
+    let cat_exp = sign_tuf_catalog("official", 3, 1_600_000_000, vec![entry.clone()], &kp_official).unwrap();
+    assert!(matches!(
+        verify_and_advance_tuf_catalog(&mut reg, &cat_exp, 1_700_000_000),
+        Err(crate::Error::Trust(_))
+    ));
+
+    // Tampered signature rejected
+    let mut cat_bad_sig = cat_v2.clone();
+    cat_bad_sig.catalog_version = 4;
+    assert!(matches!(
+        verify_and_advance_tuf_catalog(&mut reg, &cat_bad_sig, 1_700_000_000),
+        Err(crate::Error::Trust(_))
+    ));
+
+    // Cross-source hijack rejected
+    let hijack = sign_tuf_catalog("third_mirror", 1, 2_000_000_000, vec![entry], &kp_mirror).unwrap();
+    assert!(matches!(
+        verify_and_advance_tuf_catalog(&mut reg, &hijack, 1_700_000_000),
+        Err(crate::Error::Conflict(_))
+    ));
+
+    // Offline .apepkg sideload
+    let src_dir = dir.path().join("src");
+    fs::create_dir_all(&src_dir).unwrap();
+    fs::write(src_dir.join("rules.json"), r#"[{"word":"ok","category":"keyword"}]"#).unwrap();
+    let decl = dir.path().join("side.at");
+    fs::write(
+        &decl,
+        r#"{
+  schema: "ape.plugin/v2"
+  id: "acme.sideload"
+  version: "1.0.0"
+  host: "autoedit"
+  contributes: [{ id: "syn", point: "editor.syntax/v1", language: "auto", suffixes: [".xyz"], payload: "resource", file: "rules.json" }]
+}
+"#,
+    )
+    .unwrap();
+    let apkg = dir.path().join("side.apepkg");
+    crate::store::pack_apepkg(&decl, &src_dir, &apkg).unwrap();
+    let store = PackageStore::for_host(dir.path().join("store"), "autoedit").unwrap();
+    let cat = sideload_apepkg(&store, 0, &apkg, |_, _| Ok(())).unwrap();
+    assert_eq!(cat.active_version("acme.sideload"), Some("1.0.0"));
+}
+
+#[test]
+fn dev_toolchain_init_test_pack_publish_and_dev_sandbox_reload() {
+    use crate::dev::{
+        dev_reload_once, init_plugin_project, publish_plugin_to_tuf_catalog, test_plugin_project,
+        DevTemplate,
+    };
+    use crate::host_sdk::ApeHostSdk;
+    use crate::KeyPairFile;
+
+    let dir = tempfile::TempDir::new().unwrap();
+    for (idx, tpl) in [
+        DevTemplate::Syntax,
+        DevTemplate::Outline,
+        DevTemplate::Command,
+        DevTemplate::UiPanel,
+        DevTemplate::Lsp,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let pdir = dir.path().join(format!("proj-{idx}"));
+        let id = format!("acme.tpl{idx}");
+        init_plugin_project(&pdir, &id, tpl).unwrap();
+        let report = test_plugin_project(&pdir).unwrap();
+        assert!(report.manifest_ok);
+        assert!(report.permission_guard_ok);
+        assert!(report.utf8_budget_ok);
+        assert!(report.apepkg_roundtrip_ok);
+    }
+
+    // Command template publish + third-host install
+    let cmd_proj = dir.path().join("proj-2");
+    let pair = KeyPairFile::generate("pub-k1").unwrap();
+    let pub_dir = dir.path().join("tuf-out");
+    let published = publish_plugin_to_tuf_catalog(
+        &cmd_proj,
+        &pair,
+        "acme-dev",
+        "local-dev",
+        &pub_dir,
+        1,
+        4_000_000_000,
+    )
+    .unwrap();
+    assert!(published.pkg_path.exists());
+    assert!(published.catalog_path.exists());
+
+    let host_root = dir.path().join("automan-root");
+    let sdk = ApeHostSdk::for_automan(&host_root).unwrap();
+    sdk.store()
+        .update_trust(|cfg| cfg.add_publisher_key("acme-dev", "pub-k1", &pair.public_key_hex))
+        .unwrap();
+    let cat = sdk.sideload(&published.pkg_path).unwrap();
+    assert_eq!(cat.active_version("acme.tpl2"), Some("0.1.0"));
+
+    // Dev sandbox reload: v1 -> v2 -> broken v3 preserves v2 -> fixed v4 recovers,
+    // without touching production trust.json.
+    let sandbox_root = dir.path().join("sandbox-host");
+    let r1 = dev_reload_once(&cmd_proj, &sandbox_root).unwrap();
+    assert!(r1.reloaded);
+    assert!(r1.state.dev_mode);
+    assert_eq!(r1.state.badge, "[DEV]");
+    assert_eq!(r1.state.generation, 1);
+
+    let pac_v2 = fs::read_to_string(cmd_proj.join("pac.at"))
+        .unwrap()
+        .replace("0.1.0", "0.2.0");
+    fs::write(cmd_proj.join("pac.at"), pac_v2).unwrap();
+    let r2 = dev_reload_once(&cmd_proj, &sandbox_root).unwrap();
+    assert!(r2.reloaded);
+    assert_eq!(r2.state.active_version, "0.2.0");
+    assert_eq!(r2.state.generation, 2);
+
+    fs::write(cmd_proj.join("plugin.at"), "fn broken() {\n SYNTAX_ERROR\n").unwrap();
+    let r3 = dev_reload_once(&cmd_proj, &sandbox_root).unwrap();
+    assert!(!r3.reloaded);
+    assert!(r3.preserved_previous);
+    assert_eq!(r3.state.active_version, "0.2.0");
+    assert_eq!(r3.state.generation, 2);
+    assert!(r3.diagnostic.is_some());
+
+    fs::write(
+        cmd_proj.join("plugin.at"),
+        "fn run_command(arg str) str {\n    return \"fixed\"\n}\n",
+    )
+    .unwrap();
+    let r4 = dev_reload_once(&cmd_proj, &sandbox_root).unwrap();
+    assert!(r4.reloaded);
+    assert_eq!(r4.state.generation, 3);
+    assert!(r4.diagnostic.is_none());
+    assert!(!sandbox_root.join("trust.json").exists());
+}
+
+#[test]
+fn third_host_sdk_automan_isolation_and_reuse() {
+    use crate::dev::{init_plugin_project, DevTemplate};
+    use crate::host_sdk::{ApeHostSdk, TOOL_COMMAND_POINT};
+
+    let dir = tempfile::TempDir::new().unwrap();
+    let automan_root = dir.path().join("automan-host");
+    let autoedit_root = dir.path().join("autoedit-host");
+
+    let mut sdk = ApeHostSdk::for_automan(&automan_root).unwrap();
+    let cmd_proj = dir.path().join("cmd-plugin");
+    init_plugin_project(&cmd_proj, "acme.cli", DevTemplate::Command).unwrap();
+    let apkg = dir.path().join("acme.cli.apepkg");
+    crate::store::pack_apepkg(&cmd_proj.join("pac.at"), &cmd_proj.join("payload"), &apkg).unwrap();
+
+    sdk.sideload(&apkg).unwrap();
+    let selected = sdk.select_contribution(TOOL_COMMAND_POINT, ".any").unwrap();
+    assert!(selected.is_some());
+
+    sdk.record_invocation("acme.cli", 120, None);
+    let snap = sdk.metrics_snapshot().unwrap();
+    assert_eq!(snap.host_id, "automan");
+    assert_eq!(snap.metrics["acme.cli"].invocations, 1);
+    assert_eq!(snap.metrics["acme.cli"].total_fuel, 120);
+
+    // Reject AutoEdit-only syntax plugin on automan host
+    let syn_proj = dir.path().join("syn-plugin");
+    init_plugin_project(&syn_proj, "acme.syn", DevTemplate::Syntax).unwrap();
+    let syn_apkg = dir.path().join("acme.syn.apepkg");
+    crate::store::pack_apepkg(&syn_proj.join("pac.at"), &syn_proj.join("payload"), &syn_apkg)
+        .unwrap();
+    assert!(sdk.sideload(&syn_apkg).is_err());
+
+    // Revoke & uninstall cleanly without touching AutoEdit root
+    sdk.revoke("acme.cli").unwrap();
+    assert!(sdk.select_contribution(TOOL_COMMAND_POINT, ".any").is_err());
+    sdk.uninstall("acme.cli").unwrap();
+    assert!(!autoedit_root.exists());
+}
+
+fn der_tlv(tag: u8, content: &[u8]) -> Vec<u8> {
+    let mut out = vec![tag];
+    let len = content.len();
+    if len < 128 {
+        out.push(len as u8);
+    } else if len < 256 {
+        out.push(0x81);
+        out.push(len as u8);
+    } else {
+        out.push(0x82);
+        out.push((len >> 8) as u8);
+        out.push((len & 0xff) as u8);
+    }
+    out.extend_from_slice(content);
+    out
+}
+
+fn generate_loopback_ed25519_cert() -> (
+    rustls_pki_types::CertificateDer<'static>,
+    rustls_pki_types::PrivateKeyDer<'static>,
+) {
+    use ring::signature::{Ed25519KeyPair, KeyPair};
+    let rng = ring::rand::SystemRandom::new();
+    let pkcs8 = Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
+    let keypair = Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).unwrap();
+    let pub_bytes = keypair.public_key().as_ref();
+
+    // OID 1.3.101.112 (Ed25519)
+    let ed_alg = der_tlv(0x30, &[0x06, 0x03, 0x2b, 0x65, 0x70]);
+    // CN=localhost
+    let atv = der_tlv(
+        0x30,
+        &[
+            &[0x06, 0x03, 0x55, 0x04, 0x03][..],
+            &der_tlv(0x0c, b"localhost"),
+        ]
+        .concat(),
+    );
+    let name = der_tlv(0x30, &der_tlv(0x31, &atv));
+    // Validity: 2020-01-01 .. 2040-01-01
+    let validity = der_tlv(
+        0x30,
+        &[
+            der_tlv(0x17, b"200101000000Z"),
+            der_tlv(0x17, b"400101000000Z"),
+        ]
+        .concat(),
+    );
+    // SPKI
+    let mut pub_bits = vec![0x00];
+    pub_bits.extend_from_slice(pub_bytes);
+    let spki = der_tlv(0x30, &[ed_alg.as_slice(), &der_tlv(0x03, &pub_bits)].concat());
+
+    // Extensions: SAN(DNS:localhost, IP:127.0.0.1) for end-entity self-signed root cert
+    let san_val = der_tlv(
+        0x30,
+        &[
+            der_tlv(0x82, b"localhost"),
+            der_tlv(0x87, &[127, 0, 0, 1]),
+        ]
+        .concat(),
+    );
+    let san_ext = der_tlv(
+        0x30,
+        &[
+            &[0x06, 0x03, 0x55, 0x1d, 0x11][..], // OID 2.5.29.17
+            &der_tlv(0x04, &san_val),
+        ]
+        .concat(),
+    );
+    let exts = der_tlv(0xa3, &der_tlv(0x30, &san_ext));
+
+    let tbs = der_tlv(
+        0x30,
+        &[
+            der_tlv(0xa0, &der_tlv(0x02, &[2])), // v3
+            der_tlv(0x02, &[1]),                 // serial=1
+            ed_alg.clone(),
+            name.clone(),
+            validity,
+            name,
+            spki,
+            exts,
+        ]
+        .concat(),
+    );
+    let sig = keypair.sign(&tbs);
+    let mut sig_bits = vec![0x00];
+    sig_bits.extend_from_slice(sig.as_ref());
+    let cert_der = der_tlv(
+        0x30,
+        &[tbs, ed_alg, der_tlv(0x03, &sig_bits)].concat(),
+    );
+    (
+        rustls_pki_types::CertificateDer::from(cert_der),
+        rustls_pki_types::PrivateKeyDer::Pkcs8(
+            rustls_pki_types::PrivatePkcs8KeyDer::from(pkcs8.as_ref().to_vec()),
+        ),
+    )
+}
+
+#[test]
+fn https_tls_tuf_catalog_real_handshake_and_untrusted_ca_rejection() {
+    use crate::dev::{init_plugin_project, publish_plugin_to_tuf_catalog, DevTemplate};
+    use crate::marketplace::{
+        fetch_and_verify_tuf_catalog_with_roots, install_from_tuf_source_with_roots,
+        RemoteSource, SourceRegistry,
+    };
+    use crate::KeyPairFile;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::Arc;
+
+    let dir = tempfile::TempDir::new().unwrap();
+    let proj = dir.path().join("cmd-proj");
+    init_plugin_project(&proj, "acme.https", DevTemplate::Command).unwrap();
+    let pair = KeyPairFile::generate("https-k1").unwrap();
+    let pub_dir = dir.path().join("pub");
+    let published = publish_plugin_to_tuf_catalog(
+        &proj,
+        &pair,
+        "acme-pub",
+        "https-src",
+        &pub_dir,
+        2,
+        4_000_000_000,
+    )
+    .unwrap();
+    let pkg_bytes = fs::read(&published.pkg_path).unwrap();
+
+    let (cert_der, key_der) = generate_loopback_ed25519_cert();
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add(cert_der.clone()).unwrap();
+
+    let server_cfg = Arc::new(
+        rustls::ServerConfig::builder_with_provider(Arc::new(
+            rustls::crypto::ring::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![cert_der], key_der)
+        .unwrap(),
+    );
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let base_url = format!("https://127.0.0.1:{port}");
+
+    // Rewrite catalog entry URL to point to our HTTPS loopback server
+    let mut signed_cat: crate::SignedRemoteCatalog =
+        serde_json::from_slice(&fs::read(&published.catalog_path).unwrap()).unwrap();
+    signed_cat.entries[0].manifest_path = format!("{base_url}/pkg.apepkg");
+    signed_cat.entries[0].payload_path = format!("{base_url}/pkg.apepkg");
+    // Re-sign catalog after URL rewrite
+    let signed_cat = crate::sign_tuf_catalog(
+        "https-src",
+        2,
+        4_000_000_000,
+        signed_cat.entries,
+        &pair,
+    )
+    .unwrap();
+    let cat_bytes = serde_json::to_vec(&signed_cat).unwrap();
+    let downgrade_cat = crate::sign_tuf_catalog(
+        "https-src",
+        1,
+        4_000_000_000,
+        signed_cat.entries.clone(),
+        &pair,
+    )
+    .unwrap();
+    let downgrade_bytes = serde_json::to_vec(&downgrade_cat).unwrap();
+
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let stop_srv = stop.clone();
+    let srv = std::thread::spawn(move || {
+        listener.set_nonblocking(true).unwrap();
+        while !stop_srv.load(std::sync::atomic::Ordering::Relaxed) {
+            match listener.accept() {
+                Ok((mut tcp, _)) => {
+                    let _ = tcp.set_nonblocking(false);
+                    let mut conn = rustls::ServerConnection::new(server_cfg.clone()).unwrap();
+                    let mut tls = rustls::Stream::new(&mut conn, &mut tcp);
+                    let mut buf = [0u8; 2048];
+                    if let Ok(n) = tls.read(&mut buf) {
+                        let req = String::from_utf8_lossy(&buf[..n]);
+                        let path = req
+                            .lines()
+                            .next()
+                            .and_then(|l| l.split_whitespace().nth(1))
+                            .unwrap_or("/");
+                        let (status, body): (&str, &[u8]) = if path == "/tuf-catalog.json" {
+                            ("200 OK", &cat_bytes)
+                        } else if path == "/downgrade.json" {
+                            ("200 OK", &downgrade_bytes)
+                        } else if path == "/pkg.apepkg" {
+                            ("200 OK", &pkg_bytes)
+                        } else if path == "/redirect" {
+                            ("302 Found", b"")
+                        } else {
+                            ("404 Not Found", b"")
+                        };
+                        let header = if status.starts_with("302") {
+                            format!(
+                                "HTTP/1.1 {status}\r\nLocation: {base_url}/pkg.apepkg\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                            )
+                        } else {
+                            format!(
+                                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                                body.len()
+                            )
+                        };
+                        let _ = tls.write_all(header.as_bytes());
+                        let _ = tls.write_all(body);
+                        let _ = tls.flush();
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                Err(_) => break,
+            }
+        }
+    });
+
+    let mut reg = SourceRegistry {
+        schema: "ape.sources/v1".into(),
+        sources: vec![RemoteSource {
+            id: "https-src".into(),
+            url: format!("https://127.0.0.1:{port}"),
+            priority: 1,
+            allow_override: false,
+            root_key_id: "https-k1".into(),
+            root_pubkey_hex: pair.public_key_hex.clone(),
+        }],
+        ..Default::default()
+    };
+
+    // 1. Untrusted/empty roots must fail TLS handshake
+    let empty_roots = rustls::RootCertStore::empty();
+    let untrusted = fetch_and_verify_tuf_catalog_with_roots(
+        &mut reg,
+        "https-src",
+        &format!("https://127.0.0.1:{port}/tuf-catalog.json"),
+        1_700_000_000,
+        Some(&empty_roots),
+    );
+    assert!(untrusted.is_err());
+
+    // 2. Valid root CA downloads & installs over real HTTPS + TLS
+    let store = PackageStore::for_host(dir.path().join("automan-store"), "automan").unwrap();
+    store
+        .update_trust(|cfg| cfg.add_publisher_key("acme-pub", "https-k1", &pair.public_key_hex))
+        .unwrap();
+    let cat = install_from_tuf_source_with_roots(
+        &store,
+        &mut reg,
+        "https-src",
+        &format!("https://127.0.0.1:{port}/tuf-catalog.json"),
+        "acme.https",
+        "0.1.0",
+        1_700_000_000,
+        Some(&roots),
+        |_, _| Ok(()),
+    )
+    .unwrap();
+    assert_eq!(cat.active_version("acme.https"), Some("0.1.0"));
+    assert_eq!(reg.watermarks.get("https-src").copied(), Some(2));
+
+    // 3. Downgrade catalog over HTTPS rejected
+    let downgrade = fetch_and_verify_tuf_catalog_with_roots(
+        &mut reg,
+        "https-src",
+        &format!("https://127.0.0.1:{port}/downgrade.json"),
+        1_700_000_000,
+        Some(&roots),
+    );
+    assert!(downgrade.is_err());
+    assert_eq!(reg.watermarks.get("https-src").copied(), Some(2));
+
+    // 4. 302 redirect over HTTPS refused
+    let redir = crate::remote::http_get_bounded_with_roots(
+        &format!("https://127.0.0.1:{port}/redirect"),
+        1024,
+        Some(&roots),
+    );
+    assert!(redir.is_err());
+
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    let _ = srv.join();
+}

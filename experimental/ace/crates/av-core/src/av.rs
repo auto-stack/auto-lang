@@ -2428,6 +2428,18 @@ pub(crate) trait ModuleView {
     fn is_strview_type(&self, func: u32, ty: u32) -> bool;
     /// The raw MIR type of an index (PLAN-821 entry admission for char).
     fn mir_type_of(&self, func: u32, ty: u32) -> Option<&crate::mir::MirType>;
+    fn find_record_type(&self, func: u32, owner: &str, name: &str) -> Option<u32> {
+        let mut idx = 0u32;
+        while let Some(ty) = self.mir_type_of(func, idx) {
+            if let crate::mir::MirType::Record(r) = ty {
+                if r.owner_module == owner && r.name == name {
+                    return Some(idx);
+                }
+            }
+            idx += 1;
+        }
+        None
+    }
     /// Whether a type index OWNS resources (Str / resource record) —
     /// move-in CALL semantics and slot kills (PLAN-821).
     fn type_is_owned(&self, func: u32, ty: u32) -> bool;
@@ -8536,7 +8548,7 @@ fn dispatch_with_host<V: ModuleView>(
                                 // fields under the descriptor's names; the
                                 // packed record itself stays a record.
                                 let materialized = record_as_object(d.as_value(), d.ty(), &want)
-                                    .or_else(|| dyn_materialize_to(d.as_value(), &want));
+                                    .or_else(|| dyn_materialize_to(v, func_idx, d.as_value(), &want));
                                 match materialized {
                                     Some(m) => {
                                         if let Err(out) =
@@ -8570,6 +8582,26 @@ fn dispatch_with_host<V: ModuleView>(
                                 commit_slot_write(st, *dst as usize, inner.clone(), limits)
                             {
                                 return Some(out);
+                            }
+                        }
+                        inner @ Value::Object(_)
+                            if matches!(want, crate::dynamic::DynType::Record { .. }) =>
+                        {
+                            match dyn_materialize_to(v, func_idx, inner, &want) {
+                                Some(m) => {
+                                    if let Err(out) =
+                                        commit_slot_write(st, *dst as usize, m, limits)
+                                    {
+                                        return Some(out);
+                                    }
+                                }
+                                None => {
+                                    return Some(ExecOutcome::Trap {
+                                        kind: crate::contract::TrapKind::DynTypeMismatch,
+                                        span: span_of(func, flat)
+                                            .map(|sp| v.map_span(func_idx, sp)),
+                                    });
+                                }
                             }
                         }
                         // PLAN-1190 (026): a bare `Value::Record` taken as an
@@ -12750,16 +12782,48 @@ fn record_as_object(
     ))))
 }
 
-fn dyn_materialize_to(value: &Value, want: &crate::dynamic::DynType) -> Option<Value> {
+fn dyn_materialize_to<V: ModuleView>(
+    v: &V,
+    func_idx: u32,
+    value: &Value,
+    want: &crate::dynamic::DynType,
+) -> Option<Value> {
     match (value, want) {
-        (Value::Dyn(d), want) => dyn_materialize_to(d.as_value(), want),
+        (Value::Dyn(d), want) => dyn_materialize_to(v, func_idx, d.as_value(), want),
         (Value::List(h), crate::dynamic::DynType::List(elem)) => {
             let buf = h.rc.try_borrow().ok()?;
             let mut out = Vec::with_capacity(buf.elems.len());
             for e in &buf.elems {
-                out.push(dyn_materialize_to(e, elem)?);
+                out.push(dyn_materialize_to(v, func_idx, e, elem)?);
             }
             Some(Value::List(crate::contract::ListHandle::detached(out)))
+        }
+        (
+            Value::Object(obj),
+            crate::dynamic::DynType::Record {
+                owner,
+                name,
+                fields,
+            },
+        ) => {
+            let ty_idx = v.find_record_type(func_idx, owner, name)?;
+            let data = obj.try_borrow().ok()?;
+            let mut out_fields = Vec::with_capacity(fields.len());
+            for field in fields {
+                let raw = data.entries.iter().rev().find_map(|(k, val)| match k {
+                    crate::contract::ObjectKey::Text(h) if h.bytes() == field.name.as_bytes() => {
+                        Some(val)
+                    }
+                    _ => None,
+                })?;
+                out_fields.push(dyn_materialize_to(v, func_idx, raw, &field.ty)?);
+            }
+            Some(Value::Record(std::rc::Rc::new(
+                crate::contract::RecordValue {
+                    ty: ty_idx,
+                    fields: out_fields,
+                },
+            )))
         }
         (Value::Object(_), crate::dynamic::DynType::Object) => Some(value.clone()),
         // A row's bare object meets an opaque dynamic element (a nested

@@ -218,6 +218,18 @@ rustc 编译+受控执行，父侧按行自有 oracle 精确判定。
   （标量域边界：5 类型拒 + 4 记录 take 准入侵拒）、generator 6（List 视图别名债 D-1168-01）、
   scheduler 5（变体载荷/`unreplied`/撤下的顺序行/跨线程 catch 债 D-1168-02..04）、ffi 2
   （C provider 准入边界）、t03 1（D-1145-04 语义差异）、t04 1（`#in sys` 两臂解析 D-1168-05）。
+
+## PLAN-1164 增量（直接 AC 语料扩容与面域补齐，2026-12-04）
+
+- **语料扩容与 `ac-native` 42 案归属（T-01）**：
+  - 对 `crates/auto-lang/test/cases/ac-native/` 全部 42 案按 `(case id, source sha256, oracle)` 与共享语料 `language.suite.ad` 做三向对账：
+    - **20 案并入共享语料**（新增 4 份唯一作者文件并追加至 `language.suite.ad`：`language/01_controls/loops-conditions.case.ad` 5 案、`language/02_basics/syntax-bindings.case.ad` 10 案、`language/03_numbers/overflow-traps.case.ad` 4 案、`language/05_calls/named-arguments.case.ad` 1 案），精确保留原 Auto 源并配独立 `ac/mir-native-language-v1` 预期，实测 20/20 PASS。
+    - **22 案按规范引用/去重保留于原套件**：1 案与共享语料精确同源同预期（`220-scalar-div-zero-trap`）、9 案 HIR 文本专属、5 案旧标量/语法 profile 专属、3 案测试框架故意红反控、2 案 `trace-marks` 支持库专属、2 案同源多动作复用；`crates/auto-lang/test/cases/ac-native/ac-native.suite.ad` 保持原样供 `case-ac-native` / `case-ac-mn` 回归对拍。
+  - **inventory 守恒**：`language.suite.ad` 从 37 文件 / 625 Case / 2,009 check 精确增至 **41 文件 / 645 Case / 2,029 check**（净增 +4 文件 / +20 Case / +20 `ac-direct` check）。
+- **直接 AC 面域扩展（T-02～T-04，全部加法落在 `ac/mir-native-language-v1`）**：
+  - `ac/mir-native-language-v1` 现支持 `syntax: "auto-script"`（`.as`）、`channel: "text" | "object"` + `result`（经 nonce 认证 stderr 传输帧，与 `#### stdout` 独立判定）、`foreign: { kind: "rust"|"c", provider }`（prepared provider `.lib` + `.dll` 链接，日常零编译）、`nodes: { Name: [texts] }`（复用 979 `observe_age_h0`）与 `Stage::Run` `mn.trap.*` 运行期 trap 观测；`ac/mir-native-scalar-v1` 仍严格拒绝上述扩展。详见 [script-entry-and-result-observation.md](../auto-ac/script-entry-and-result-observation.md)。
+  - **逐族收口**：活跃 `ac-direct` 检查由 337 增至 **408**（+71 活跃行：T-01 20 + N1 20 + N3 18 + F1 Rust/C 5 + D-1144-04 8；另 F3 1 行在原活跃行上追加 `nodes` oracle）。`N1` 唯一未转 PASS 行 `py.mixed.1133.list-pure` 已通过 `.as` 前端并止于后端 `mn.unsupported.place`（`D-1144-01`，owner `PLAN-1068`）。Python foreign 67 行裁定不属于直接原生 AC PE 面域，保行保原 oracle 登记 `skip-issue: "AC-SCOPE-PYTHON"`（owner `PLAN-1164`，归 AV/A2PY）。原 `D-1144-N1`/`N3`/`F1`/`F3`/`04` 标记全部清零。
+
 - **证据规则**：行级 `identity`（source/oracle sha256）、`detail` 的 `stage=` 归因、收据
   `parity-receipt.json`（533/194/339、337+92+1、`freeze_union` 与具名排除）；`--target av`
   视图不受 A2R 行影响。

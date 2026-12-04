@@ -1,0 +1,215 @@
+# Syntax, binding, type, and entry rejection corpus (PLAN-1164)
+tags: ["plan-1164", "basics", "ac-native-corpus"]
+links: ["PLAN-1164"]
+
+Merged from crates/auto-lang/test/cases/ac-native/{src-invalid,core-run}.document.case.ad
+with exact source preservation and independent ac/mir-native-language-v1 oracles.
+Legacy ac-native.suite.ad remains untouched for reference/regression parity.
+
+## Case: 120-unclosed-brace
+id: "lang.02_basics_120_unclosed_brace"
+links: ["PLAN-1164", "PLAN-788"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+final-newline: false
+
+```auto
+fn main() int { return 3
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "parse"
+code: "source.syntax"
+
+## Case: 130-unclosed-scalar-for
+id: "lang.02_basics_130_unclosed_scalar_for"
+links: ["PLAN-1164", "PLAN-788"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+    for true {
+    return 0
+}
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "parse"
+code: "source.unsupported"
+
+## Case: 140-undefined-local
+id: "lang.02_basics_140_undefined_local"
+links: ["PLAN-1164", "PLAN-788"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+final-newline: false
+
+```auto
+fn main() int { return x }
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.undefined"
+
+## Case: 150-undefined-fn
+id: "lang.02_basics_150_undefined_fn"
+links: ["PLAN-1164", "PLAN-788"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+final-newline: false
+
+```auto
+fn main() int { return helper() }
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.undefined"
+
+## Case: 160-type-not-on-int
+id: "lang.02_basics_160_type_not_on_int"
+links: ["PLAN-1164", "PLAN-788"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() bool {
+    let x = !1
+    return x
+}
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "typecheck"
+code: "source.type-mismatch"
+
+## Case: 170-type-neg-on-bool
+id: "lang.02_basics_170_type_neg_on_bool"
+links: ["PLAN-1164", "PLAN-788"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() bool {
+    let x = -true
+    return x
+}
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "typecheck"
+code: "source.type-mismatch"
+
+## Case: 180-newline-rhs
+id: "lang.02_basics_180_newline_rhs"
+links: ["PLAN-1164", "PLAN-788"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+ return 1 +
+ 2
+}
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "parse"
+code: "source.syntax"
+
+## Case: 190-newline-call
+id: "lang.02_basics_190_newline_call"
+links: ["PLAN-1164", "PLAN-788"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn f(x int) int { return x }
+fn main() int { return f
+(3) }
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "typecheck"
+code: "source.type-mismatch"
+
+## Case: 200-entry-missing
+id: "lang.02_basics_200_entry_missing"
+links: ["PLAN-1164", "PLAN-788"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+final-newline: false
+
+```auto
+fn helper() int { return 1 }
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+stage: "typecheck"
+code: "mn.unsupported.adapter"
+
+## Case: 210-trace-without-capability
+id: "lang.02_basics_210_trace_without_capability"
+links: ["PLAN-1164", "PLAN-788"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+final-newline: false
+
+```auto
+fn main() int { let observed = mark_a(); return 2147483647 + 1 }
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.undefined"

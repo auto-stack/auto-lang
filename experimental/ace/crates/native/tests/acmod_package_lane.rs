@@ -538,11 +538,12 @@ fn a_dyn_local_enters_with_the_nil_placeholder_on_the_package_lane() {
         std::env::var("ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB")
             .expect("the in-process collections runtime"),
     ));
+    let dock_caps = caps();
     let product = acmod::build_root_package(
         &units,
         "app::app",
         LegacyWidgetAlias::Accept,
-        &caps(),
+        &dock_caps,
         &dir,
         &libs,
     )
@@ -666,11 +667,12 @@ fn a_dynamic_list_element_reads_into_an_owned_text_cell() {
             provider: None,
         },
     ];
+    let dock_caps = caps();
     let product = acmod::build_root_package(
         &units,
         "app::app",
         LegacyWidgetAlias::Accept,
-        &caps(),
+        &dock_caps,
         &dir,
         &libs,
     );
@@ -767,11 +769,12 @@ fn plan1190_dyn_param_borrowed_return_and_list_boxing_run_on_ac() {
             provider: None,
         },
     ];
+    let dock_caps = caps();
     let product = acmod::build_root_package(
         &units,
         "app::app",
         LegacyWidgetAlias::Accept,
-        &caps(),
+        &dock_caps,
         &dir,
         &libs,
     )
@@ -1066,11 +1069,12 @@ widget TreeProbe {
             provider: None,
         },
     ];
+    let dock_caps = caps();
     let product = acmod::build_root_package(
         &units,
         "app::app",
         LegacyWidgetAlias::Accept,
-        &caps(),
+        &dock_caps,
         &dir,
         &libs,
     )
@@ -1275,11 +1279,12 @@ widget App {
             std::env::var("ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB").expect("collections lib"),
         ),
     ];
+    let dock_caps = caps();
     let product = acmod::build_root_package(
         &units,
         "app::app",
         LegacyWidgetAlias::Accept,
-        &caps(),
+        &dock_caps,
         &dir,
         &libs,
     )
@@ -1353,6 +1358,314 @@ widget App {
     assert_eq!(status, 0);
     assert_eq!(read_rc, 4);
     assert_eq!(id_sum, 13, "1 + 2 (customers) + 10 (categories)");
+    let release = loaded.symbol(&state.release_entry).expect("release");
+    unsafe {
+        let f: extern "C" fn(i64) -> i32 = std::mem::transmute(release.address());
+        let _ = f(root.as_mut_ptr() as i64);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+const DOCK_LAYOUT_MODEL_041: &str =
+    include_str!("../../../../../../auto-ui/packages/dock-layout/layout_model.at");
+
+const DOCK_PROBE_ENTRY_041: &str = r##"
+use dock_layout.layout_model: dock_apply, dock_group_for, dock_validate_layout
+
+node DockProbe041 {
+    msg { RunValidate, RunLeft, RunApply, RunRestore, RunInitTree }
+    model {
+        var dock_default str = "{\"version\":1,\"root\":\"workspace\",\"nodes\":[{\"id\":\"workspace\",\"kind\":\"split\",\"axis\":\"horizontal\",\"children\":[\"files\",\"documents\"],\"weights\":[2000,8000]},{\"id\":\"files\",\"kind\":\"tabs\",\"panels\":[\"explorer\"],\"active\":\"explorer\"},{\"id\":\"documents\",\"kind\":\"tabs\",\"panels\":[\"editor\"],\"active\":\"editor\"}],\"hidden\":[\"console\"]}"
+        var dock_layout_data str = "{\"version\":1,\"root\":\"workspace\",\"nodes\":[{\"id\":\"workspace\",\"kind\":\"split\",\"axis\":\"horizontal\",\"children\":[\"files\",\"documents\"],\"weights\":[2000,8000]},{\"id\":\"files\",\"kind\":\"tabs\",\"panels\":[\"explorer\"],\"active\":\"explorer\"},{\"id\":\"documents\",\"kind\":\"tabs\",\"panels\":[\"editor\"],\"active\":\"editor\"}],\"hidden\":[\"console\"]}"
+        var dock_panels List = [
+            {id: "explorer", title: "Files", slotName: "panel-explorer", closable: true, minWidth: 168, minHeight: 120},
+            {id: "editor", title: "Editor", slotName: "panel-editor", closable: false, minWidth: 260, minHeight: 150},
+            {id: "console", title: "Console", slotName: "panel-console", closable: true, minWidth: 200, minHeight: 140}
+        ]
+        var tree_nodes List = []
+        var out_valid str = "unset"
+        var out_group str = ""
+        var out_applied str = ""
+        var out_restored str = ""
+        var out_tree_len int = 0
+    }
+    view {
+        col {
+            text .out_valid
+        }
+    }
+    on {
+        .RunValidate -> {
+            .out_valid = dock_validate_layout(.dock_layout_data, .dock_panels)
+        }
+        .RunLeft -> {
+            let current = json.parse(.dock_layout_data)
+            .out_group = dock_group_for(current.nodes, "editor")
+        }
+        .RunApply -> {
+            let cmd = {type: "move", panelId: "console", targetGroupId: "documents", placement: "bottom"}
+            .out_applied = dock_apply(.dock_layout_data, .dock_default, .dock_panels, cmd)
+        }
+        .RunRestore -> {
+            let cmd = {type: "restore", panelId: "console"}
+            .out_restored = dock_apply(.dock_layout_data, .dock_default, .dock_panels, cmd)
+        }
+        .RunInitTree -> {
+            .tree_nodes = json.parse("[{\"id\":\"src\",\"label\":\"src\",\"children\":[]}]")
+            .out_tree_len = .tree_nodes.len()
+        }
+    }
+}
+"##;
+
+#[test]
+fn plan1217_dock_probe_and_041_dynamic_surface_run_on_ac() {
+    if std::env::var("ACE_TEXT_RUNTIME_LIB").is_err()
+        || std::env::var("ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB").is_err()
+    {
+        eprintln!("SKIP: ACE_TEXT_RUNTIME_LIB or ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB is not set");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("acmod-dock-probe-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let libs = vec![
+        std::path::PathBuf::from(runtime()),
+        std::path::PathBuf::from(
+            std::env::var("ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB").expect("collections lib"),
+        ),
+    ];
+    let units = vec![
+        PackageModuleInput {
+            package: "dock_layout".to_string(),
+            version: "0.1.0".to_string(),
+            id: "layout_model".to_string(),
+            source: DOCK_LAYOUT_MODEL_041
+                .replace("use auto.json\r\n", "")
+                .replace("use auto.json\n", "")
+                .replace(") str {", ") Str {"),
+            provider: None,
+        },
+        PackageModuleInput {
+            package: "app".to_string(),
+            version: "1.0.0".to_string(),
+            id: "app".to_string(),
+            source: DOCK_PROBE_ENTRY_041.to_string(),
+            provider: None,
+        },
+    ];
+    let dock_caps = caps();
+    let product = acmod::build_root_package(
+        &units,
+        "app::app",
+        LegacyWidgetAlias::Accept,
+        &dock_caps,
+        &dir,
+        &libs,
+    )
+    .expect("041 dock_probe must build on AC");
+    let receipt = acmod_load::parse_receipt(&product.receipt_json).expect("receipt");
+    let loaded = acmod_load::LoadedModule::load(&product.module_path, &receipt).expect("load");
+    let state = receipt.state.as_ref().expect("root mode");
+    let mut root = vec![0u64; (state.size as usize).div_ceil(8)];
+    let open_rc = unsafe {
+        let f: extern "C" fn(i64, i64) -> i32 =
+            std::mem::transmute(loaded.symbol(&state.open_entry).unwrap().address());
+        f(root.as_mut_ptr() as i64, state.size as i64)
+    };
+    assert_eq!(open_rc, 0);
+    let init_entry = product
+        .entries
+        .iter()
+        .find(|e| e.kind.as_str() == "init")
+        .expect("init");
+    let init_rc = unsafe {
+        let f: extern "C" fn(i64) -> i32 =
+            std::mem::transmute(loaded.symbol(&init_entry.symbol).unwrap().address());
+        f(root.as_mut_ptr() as i64)
+    };
+    assert_eq!(init_rc, 0);
+
+    let mut statuses = Vec::new();
+    for msg in ["RunInitTree", "RunValidate", "RunLeft", "RunApply", "RunRestore"] {
+        let entry = product
+            .entries
+            .iter()
+            .find(|e| e.msg.as_deref() == Some(msg))
+            .unwrap_or_else(|| panic!("missing entry {msg}"));
+        let rc = unsafe {
+            let f: extern "C" fn(i64) -> i32 =
+                std::mem::transmute(loaded.symbol(&entry.symbol).unwrap().address());
+            f(root.as_mut_ptr() as i64)
+        };
+        statuses.push((msg, rc));
+    }
+    assert_eq!(
+        statuses,
+        vec![
+            ("RunInitTree", 0),
+            ("RunValidate", 0),
+            ("RunLeft", 0),
+            ("RunApply", 0),
+            ("RunRestore", 0),
+        ],
+        "all dock_probe actions must succeed"
+    );
+
+    let mut read_str = |name: &str| -> String {
+        let idx = product
+            .cells
+            .iter()
+            .position(|c| c.name == name)
+            .unwrap_or_else(|| panic!("cell {name}"));
+        let mut out = vec![0u8; 4096];
+        let mut status: i32 = 0;
+        let n = unsafe {
+            let f: extern "C" fn(i64, *mut u8, i32, *mut i32) -> i32 = std::mem::transmute(
+                loaded.symbol(&receipt.cell_symbols[idx]).unwrap().address(),
+            );
+            f(
+                root.as_mut_ptr() as i64,
+                out.as_mut_ptr(),
+                out.len() as i32,
+                &mut status,
+            )
+        };
+        assert_eq!(status, 0, "cell {name} status");
+        String::from_utf8_lossy(&out[..n as usize]).into_owned()
+    };
+    assert_eq!(read_str("out_valid"), "");
+    assert_eq!(read_str("out_group"), "documents");
+    let applied = read_str("out_applied");
+    assert!(!applied.is_empty(), "dock_apply move must return candidate");
+    assert!(applied.contains("\"console\""), "applied layout must include console: {applied}");
+    let restored = read_str("out_restored");
+    assert!(!restored.is_empty(), "dock_apply restore must return candidate");
+    assert!(restored.contains("\"console\""), "restored layout must include console: {restored}");
+    assert!(restored.contains("\"hidden\":[]"), "restored layout must clear hidden: {restored}");
+    let tree_len_idx = product
+        .cells
+        .iter()
+        .position(|c| c.name == "out_tree_len")
+        .expect("out_tree_len cell");
+    let mut tree_len_bytes = [0u8; 4];
+    let mut tree_len_status: i32 = 0;
+    let _ = unsafe {
+        let f: extern "C" fn(i64, *mut u8, i32, *mut i32) -> i32 = std::mem::transmute(
+            loaded
+                .symbol(&receipt.cell_symbols[tree_len_idx])
+                .unwrap()
+                .address(),
+        );
+        f(
+            root.as_mut_ptr() as i64,
+            tree_len_bytes.as_mut_ptr(),
+            4,
+            &mut tree_len_status,
+        )
+    };
+    assert_eq!(tree_len_status, 0);
+    assert_eq!(i32::from_le_bytes(tree_len_bytes), 1);
+
+    let release = loaded.symbol(&state.release_entry).expect("release");
+    unsafe {
+        let f: extern "C" fn(i64) -> i32 = std::mem::transmute(release.address());
+        let _ = f(root.as_mut_ptr() as i64);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn plan1217_dynamic_negative_controls_keep_strict_status_codes() {
+    if std::env::var("ACE_TEXT_RUNTIME_LIB").is_err()
+        || std::env::var("ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB").is_err()
+    {
+        eprintln!("SKIP: ACE_TEXT_RUNTIME_LIB or ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB is not set");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("acmod-dyn-neg-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let libs = vec![
+        std::path::PathBuf::from(runtime()),
+        std::path::PathBuf::from(
+            std::env::var("ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB").expect("collections lib"),
+        ),
+    ];
+    let src = r#"
+node DynNeg {
+    msg { MissingKey, TypeMismatch, CycleDepth }
+    model {
+        var out str = "seed"
+    }
+    view {
+        col {
+            text .out
+        }
+    }
+    on {
+        .MissingKey -> {
+            let obj = json.parse("{\"a\":1}")
+            .out = obj.missing
+        }
+        .TypeMismatch -> {
+            let obj = json.parse("{\"a\":123}")
+            .out = obj.a
+        }
+        .CycleDepth -> {
+            var depth int = 0
+            var s str = "1"
+            while depth < 300 {
+                s = "{\"v\":" + s + "}"
+                depth = depth + 1
+            }
+            let parsed = json.parse(s)
+            .out = json.stringify(parsed)
+        }
+    }
+}
+"#;
+    let units = vec![PackageModuleInput {
+        package: "app".to_string(),
+        version: "1.0.0".to_string(),
+        id: "app".to_string(),
+        source: src.to_string(),
+        provider: None,
+    }];
+    let product = acmod::build_root_package(
+        &units,
+        "app::app",
+        LegacyWidgetAlias::Accept,
+        &caps(),
+        &dir,
+        &libs,
+    )
+    .expect("DynNeg must build");
+    let receipt = acmod_load::parse_receipt(&product.receipt_json).expect("receipt");
+    let loaded = acmod_load::LoadedModule::load(&product.module_path, &receipt).expect("load");
+    let state = receipt.state.as_ref().expect("root mode");
+    let mut root = vec![0u64; (state.size as usize).div_ceil(8)];
+    let open_rc = unsafe {
+        let f: extern "C" fn(i64, i64) -> i32 =
+            std::mem::transmute(loaded.symbol(&state.open_entry).unwrap().address());
+        f(root.as_mut_ptr() as i64, state.size as i64)
+    };
+    assert_eq!(open_rc, 0);
+
+    let mut call = |msg: &str| -> i32 {
+        let entry = product
+            .entries
+            .iter()
+            .find(|e| e.msg.as_deref() == Some(msg))
+            .unwrap_or_else(|| panic!("missing {msg}"));
+        unsafe {
+            let f: extern "C" fn(i64) -> i32 =
+                std::mem::transmute(loaded.symbol(&entry.symbol).unwrap().address());
+            f(root.as_mut_ptr() as i64)
+        }
+    };
+    assert_eq!(call("MissingKey"), -1029, "OBJECT_MISSING must trap");
+    assert_eq!(call("TypeMismatch"), -1019, "DYN_TYPE must trap");
+    assert!(call("CycleDepth") < 0, "over-depth JSON must reject cleanly");
+
     let release = loaded.symbol(&state.release_entry).expect("release");
     unsafe {
         let f: extern "C" fn(i64) -> i32 = std::mem::transmute(release.address());

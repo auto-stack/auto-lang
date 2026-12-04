@@ -308,3 +308,31 @@ mod plan1176_inline_view_events;
 mod plan1206_os064_frontdoor_and_binding;
 #[path = "cases/plan1215_age_syntax_and_backticks.rs"]
 mod plan1215_age_syntax_and_backticks;
+#[path = "cases/plan1221_os064_frontdoor_and_profile.rs"]
+mod plan1221_os064_frontdoor_and_profile;
+#[path = "cases/plan1216_wave1.rs"]
+mod plan1216_wave1;
+#[path = "cases/plan1216_wave2.rs"]
+mod plan1216_wave2;
+#[path = "cases/plan1216_wave3.rs"]
+mod plan1216_wave3;
+#[path = "cases/plan1216_wave4.rs"]
+mod plan1216_wave4;
+#[path = "cases/plan1216_wave4b.rs"]
+mod plan1216_wave4b;
+#[path = "cases/plan1216_wave4c.rs"]
+mod plan1216_wave4c;
+#[path = "cases/plan1216_wave4d.rs"]
+mod plan1216_wave4d;
+#[path = "cases/plan1216_wave4e.rs"]
+mod plan1216_wave4e;
+#[path = "cases/plan1216_wave4f.rs"]
+mod plan1216_wave4f;
+#[path = "cases/plan1216_wave4g.rs"]
+mod plan1216_wave4g;
+#[path = "cases/plan1216_wave4h.rs"]
+mod plan1216_wave4h;
+#[path = "cases/plan1216_wave4i.rs"]
+mod plan1216_wave4i;
+#[path = "cases/plan1216_wave4j.rs"]
+mod plan1216_wave4j;

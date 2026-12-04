@@ -10,7 +10,7 @@ updated_at: 2026-12-03
 
 ## 1. 范围与模块分层
 
-- `std.gzip`（`stdlib/ace/asm/gzip.at`，纯 Auto 装配集 `stdlib_assembled_files`）：RFC 1952（gzip）与 RFC 1951（DEFLATE）流式编码与有界解码。纯 `i32` 算术，无 OS 或外部 C/Rust 依赖，复用 `std.digest` IEEE CRC-32。
+- `std.gzip`（`stdlib/ace/asm/gzip.at`，纯 Auto 装配集 `stdlib_assembled_files`）：RFC 1952（gzip）与 RFC 1951（DEFLATE）流式编码与有界解码。纯 `i32` 算术，无 OS 或外部 C/Rust 依赖，复用 `std.digest` IEEE CRC-32。（裸 DEFLATE 与分片 `GzipReader`、`std.archive` 流式解压及纯 Auto ZIP 读取见 [ace-streaming-decompress-and-archive-read.md](ace-streaming-decompress-and-archive-read.md)。）
 - `std.gzipfile`（`stdlib/ace/sys/gzipfile.at`，系统库装配集 `stdlib_sys_files`）：原子文件级 gzip 压缩与有界解压包装，复用 `std.file` 原子替换（`.acegz.tmp` + `replace_atomic`）。
 - `std.zip`（`stdlib/ace/sys/zip.at`，系统库装配集 `stdlib_sys_files`）：在既有 `list_json` / `read_text` / `extract_entry` 读取接口基础上，提供 ZIP Stored（Method 0）构建与原子落盘接口。
 

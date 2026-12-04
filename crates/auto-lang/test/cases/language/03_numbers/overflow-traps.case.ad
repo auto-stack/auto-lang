@@ -1,0 +1,85 @@
+# Signed integer overflow and division-by-zero native traps (PLAN-1164)
+tags: ["plan-1164", "numbers", "ac-native-corpus"]
+links: ["PLAN-1164"]
+
+Merged from crates/auto-lang/test/cases/ac-native/{core-run,scalar-run}.document.case.ad
+with exact source preservation and independent ac/mir-native-language-v1 oracles.
+Legacy ac-native.suite.ad remains untouched for reference/regression parity.
+
+## Case: 160-add-overflow-trap
+id: "lang.03_numbers_160_add_overflow_trap"
+links: ["PLAN-1164", "PLAN-788"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+final-newline: false
+
+```auto
+fn main() int { return 2147483647 + 1 }
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 70
+
+## Case: 170-mul-overflow-trap
+id: "lang.03_numbers_170_mul_overflow_trap"
+links: ["PLAN-1164", "PLAN-788"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+final-newline: false
+
+```auto
+fn main() int { return 2147483647 * 2 }
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 70
+
+## Case: 180-div-zero-trap
+id: "lang.03_numbers_180_div_zero_trap"
+links: ["PLAN-1164", "PLAN-788"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+final-newline: false
+
+```auto
+fn main() int { return 1 / 0 }
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 70
+
+## Case: 190-short-circuit-div-zero-trap
+id: "lang.03_numbers_190_short_circuit_div_zero_trap"
+links: ["PLAN-1164", "PLAN-788"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+// V-04 (trap polarity): the skipped RHS never executes its division by
+// zero; the executed one traps (exit 70) before the final return.
+fn main() int {
+    let safe = false && 1 / 0 > 0
+    if safe { return 1 }
+    let boom = true && 1 / 0 > 0
+    return 0
+}
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 70

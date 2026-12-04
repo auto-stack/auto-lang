@@ -337,3 +337,13 @@ MIR/ABC 指令。`av.rs` 的 `PlatformCall` 分支没有改，新符号落在既
 - 类型化读取只建 `I32`、`Str`、`Bool`、`F32` 四种；`double` 可以保存（按 `F64`），取回经 `state_load_float` 窄成 `F32`。其他整数类型裸着或装在类型化容器里时在调用处被拒；装在 `Dyn` 元素的容器里时见「可携带的值域」。
 - 列表字面量的元素要新值或 `.move`（`[s, s]` 得 `source.move-required`）；文本切片按 Unicode 标量计。
 - 嵌套的列表字面量让前端线程栈溢出并中止进程（上一节已登记的前端递归性质）：公开桥缺省的 16 MiB 前端栈上 194 层起，2 MiB 上 22 层起、8 MiB 上 96 层起，32 MiB 上 255 层仍能保存。
+
+## PLAN-1219：L0 `FFI Frame`、`stdlib/ace/avc/` 与 Linux 双端对齐（2026-12-04）
+
+- **L0 `FFI Frame` 原语**：`stdlib/ace/asm/ffi_frame.at`（已接入 `std.ffi_frame`）提供纯 Auto `CView`、`CMutView`、`CResult`、`OpaqueHandle`、有界 C 路径校验 `ffi_check_cstr_path`（内嵌 NUL `-7`、超长 `-9`、零截断）与 `ffi_normalize_posix_errno` / `ffi_normalize_win32_error`，Windows AV 与 AC PE 零额外系统导入验证通过。
+- **AV/C 骨架与双端验证**：`stdlib/ace/avc/` 落地 `fs`、`process`、`time` 三模块（`.at` 契约面 + `.c.at` Windows/POSIX 双端实现）；`ace-abi::rust_provider::{compose_avc_provider, open_delivered_avc_session}` 在 Windows 走 `cl /EP` + `cl /LD` 装载进 AV `ForeignStubTable`，Linux 端经 `scripts/verify_linux_1219.py` 交叉编译 `x86_64-unknown-linux-musl` 并在 `visus@192.168.29.131` 实跑通过。详细覆盖矩阵见 [av-c-provider-coverage](../stdlib/design/av-c-provider-coverage.md) 与 [av-rust-provider-coverage](../stdlib/design/av-rust-provider-coverage.md)。
+
+## PLAN-1224：AC 原生 `OutBytes` 输出帧与 `ProcRunArgvW16` Win64 桩（2026-12-04）
+
+- **原生 `OutBytes` 机器输出帧**：`ace-native` 的 `emit.rs` 在声明资源含 `ResKind::OutBytes` 时向 `foreign-status-runtime/1` 注册 `ace_foreign_fail`、`ace_foreign_out_acquire` 与 `ace_foreign_out_commit`；`lower.rs` 在 `emit_resource_foreign_call`（`Pure` 与 `Fallible` 双臂）经 `ace_foreign_out_acquire` 取 `(dst_ptr, cap)` 传给外库调用并在返回后经 `ace_foreign_out_commit` 提交实写长度，非零状态经 `foreign_failure_on` 具名陷阱。`out_frame_1064`（`v_frame_native_rust_and_c_providers_and_guards`）以 Rust provider（`f0_outread`）与 C provider（`f0_cout`）真 PE 链接运行通过（含 9 项守卫/跨代/越界负控，4/4 PASS）。
+- **Win64 平台 ABI 桩与数值立即数/转换**：`platform_io.rs` 将 `PlatformOpKind::ProcRunArgvW16` 纳入 `is_sys973_kind` 并发射 `WINCALL` 桩；`closures_lower.rs` / `closures_layout.rs` 补全 `MirInstr::Conv`、64/8/32 位整数与浮点 `MirConst` 立即数（仅 `roots.is_some()` 平台路由开放，冻结非平台 `descriptors(m)` 不变）及 `BinOp::Num`，支撑 `ac_stdlib_1224` 5/5 PASS。

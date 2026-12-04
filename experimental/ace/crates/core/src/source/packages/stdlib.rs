@@ -270,6 +270,32 @@ const ASM_JSONSTREAM_PUBLIC: &str = include_str!("../../../../../../../stdlib/ac
 const ASM_CSVSTREAM_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/csvstream.at");
 /// PLAN-1205 T-01: pure-Auto bounded Thompson NFA regex engine over std.unicode.
 const ASM_REGEX_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/regex.at");
+/// PLAN-1219 T-02: pure-Auto L0 FFI Frame descriptors, bounded C-string path check, and error normalization.
+const ASM_FFI_FRAME_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/ffi_frame.at");
+/// PLAN-1220 T-02: pure-Auto L0 Storage strategies (Fixed, Arena, Pool, Heap) & unified dispatch.
+const ASM_MEMSTORAGE_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/memstorage.at");
+/// PLAN-1220 T-03: pure-Auto L2 composable byte-stream I/O (Reader, Writer, Seek, Buf, Limit, Tee, copy).
+const ASM_STREAMIO_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/streamio.at");
+/// PLAN-1220 T-04: pure-Auto L2/L3 digest I/O composition (TeeReader + CRC-32/SHA-256 + BufWriter).
+const ASM_DIGEST_IO_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/digest_io.at");
+/// PLAN-1228 T-02: pure-Auto L2 storage-bound collections (RingBuf, ByteVec, IntVec, HashMap, HashSet).
+const ASM_COLLECTIONS_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/collections.at");
+/// PLAN-1228 T-03: pure-Auto L2 algorithms (stable merge sort, binary search, lower/upper bound, iter).
+const ASM_ALGO_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/algo.at");
+/// PLAN-1229 T-03: pure-Auto L3 cryptography (ct_eq, HMAC-SHA256, HKDF-SHA256, ChaCha20-Poly1305 AEAD).
+const ASM_CRYPTO_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/crypto.at");
+/// PLAN-1230 T-02: pure-Auto L2 structured CancelScope tree & split monotonic Deadline.
+const ASM_CANCEL_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/cancel.at");
+/// PLAN-1230 T-03: pure-Auto L2 Mutex, writer-preference RwLock, Condvar, and bounded Channel.
+const ASM_SYNC_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/sync.at");
+/// PLAN-1231 T-02: pure-Auto L3 POSIX/GNU CLI parser & subcommand dispatcher.
+const ASM_CLI_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/cli.at");
+/// PLAN-1231 T-03: pure-Auto L3 leveled structured logger (logfmt/JSON + BufWriter).
+const ASM_LOG_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/log.at");
+/// PLAN-1231 T-04: pure-Auto L3 in-memory .env & TOML-lite config parser.
+const ASM_CONFIG_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/config.at");
+/// PLAN-1232 T-03: pure-Auto L3 streaming decompression & pure-Auto ZIP reader.
+const ASM_ARCHIVE_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/archive.at");
 
 /// 装配标准库集的平铺文件闭包（discover/assemble 消费；按名排序由调用方
 /// 的 assemble 逻辑负责）。纯 Auto 模块无来源候选（provider 选择面允许
@@ -292,6 +318,19 @@ pub fn stdlib_assembled_files() -> Vec<(String, String)> {
         ("jsonstream.at".to_string(), ASM_JSONSTREAM_PUBLIC.to_string()),
         ("csvstream.at".to_string(), ASM_CSVSTREAM_PUBLIC.to_string()),
         ("regex.at".to_string(), ASM_REGEX_PUBLIC.to_string()),
+        ("ffi_frame.at".to_string(), ASM_FFI_FRAME_PUBLIC.to_string()),
+        ("memstorage.at".to_string(), ASM_MEMSTORAGE_PUBLIC.to_string()),
+        ("streamio.at".to_string(), ASM_STREAMIO_PUBLIC.to_string()),
+        ("digest_io.at".to_string(), ASM_DIGEST_IO_PUBLIC.to_string()),
+        ("collections.at".to_string(), ASM_COLLECTIONS_PUBLIC.to_string()),
+        ("algo.at".to_string(), ASM_ALGO_PUBLIC.to_string()),
+        ("crypto.at".to_string(), ASM_CRYPTO_PUBLIC.to_string()),
+        ("cancel.at".to_string(), ASM_CANCEL_PUBLIC.to_string()),
+        ("sync.at".to_string(), ASM_SYNC_PUBLIC.to_string()),
+        ("cli.at".to_string(), ASM_CLI_PUBLIC.to_string()),
+        ("log.at".to_string(), ASM_LOG_PUBLIC.to_string()),
+        ("config.at".to_string(), ASM_CONFIG_PUBLIC.to_string()),
+        ("archive.at".to_string(), ASM_ARCHIVE_PUBLIC.to_string()),
     ]
 }
 
@@ -405,6 +444,19 @@ pub fn is_frozen_std_assembled_module(
         || matches!(id, "jsonstream" if source == ASM_JSONSTREAM_PUBLIC)
         || matches!(id, "csvstream" if source == ASM_CSVSTREAM_PUBLIC)
         || matches!(id, "regex" if source == ASM_REGEX_PUBLIC)
+        || matches!(id, "ffi_frame" if source == ASM_FFI_FRAME_PUBLIC)
+        || matches!(id, "memstorage" if source == ASM_MEMSTORAGE_PUBLIC)
+        || matches!(id, "streamio" if source == ASM_STREAMIO_PUBLIC)
+        || matches!(id, "digest_io" if source == ASM_DIGEST_IO_PUBLIC)
+        || matches!(id, "collections" if source == ASM_COLLECTIONS_PUBLIC)
+        || matches!(id, "algo" if source == ASM_ALGO_PUBLIC)
+        || matches!(id, "crypto" if source == ASM_CRYPTO_PUBLIC)
+        || matches!(id, "cancel" if source == ASM_CANCEL_PUBLIC)
+        || matches!(id, "sync" if source == ASM_SYNC_PUBLIC)
+        || matches!(id, "cli" if source == ASM_CLI_PUBLIC)
+        || matches!(id, "log" if source == ASM_LOG_PUBLIC)
+        || matches!(id, "config" if source == ASM_CONFIG_PUBLIC)
+        || matches!(id, "archive" if source == ASM_ARCHIVE_PUBLIC)
 }
 
 #[cfg(test)]

@@ -485,7 +485,69 @@ pub fn tokenize_with(src: &str, text: bool) -> Result<Vec<Token>, Diagnostic> {
                                 }
                                 Some(b'u') => {
                                     lx.pos += 1;
-                                    if lx.b.get(lx.pos) != Some(&b'{') {
+                                    if lx.b.get(lx.pos) == Some(&b'{') {
+                                        lx.pos += 1;
+                                        let mut hex = String::new();
+                                        while matches!(lx.b.get(lx.pos), Some(c) if c.is_ascii_hexdigit())
+                                        {
+                                            hex.push(lx.b[lx.pos] as char);
+                                            lx.pos += 1;
+                                        }
+                                        if lx.b.get(lx.pos) != Some(&b'}')
+                                            || hex.is_empty()
+                                            || hex.len() > 6
+                                        {
+                                            return Err(Diagnostic::new(
+                                                Stage::Text,
+                                                "text.invalid-escape",
+                                                "escape \\u{...} expects 1-6 hex digits and `}`",
+                                                Span {
+                                                    start: esc_start,
+                                                    end: lx.pos,
+                                                },
+                                            ));
+                                        }
+                                        lx.pos += 1;
+                                        let cp = u32::from_str_radix(&hex, 16).unwrap();
+                                        match char::from_u32(cp) {
+                                            Some(ch) => value.push(ch),
+                                            None => {
+                                                return Err(Diagnostic::new(
+                                                    Stage::Text,
+                                                    "text.invalid-scalar",
+                                                    format!(
+                                                        "\\u{{{}}} is not a Unicode scalar value",
+                                                        hex
+                                                    ),
+                                                    Span {
+                                                        start: esc_start,
+                                                        end: lx.pos,
+                                                    },
+                                                ));
+                                            }
+                                        }
+                                    } else if lx.b.get(lx.pos..lx.pos + 4).is_some_and(|s| s.iter().all(|c| c.is_ascii_hexdigit())) {
+                                        let hex = std::str::from_utf8(&lx.b[lx.pos..lx.pos + 4]).unwrap();
+                                        lx.pos += 4;
+                                        let cp = u32::from_str_radix(hex, 16).unwrap();
+                                        match char::from_u32(cp) {
+                                            Some(ch) => value.push(ch),
+                                            None => {
+                                                return Err(Diagnostic::new(
+                                                    Stage::Text,
+                                                    "text.invalid-scalar",
+                                                    format!(
+                                                        "\\u{} is not a Unicode scalar value",
+                                                        hex
+                                                    ),
+                                                    Span {
+                                                        start: esc_start,
+                                                        end: lx.pos,
+                                                    },
+                                                ));
+                                            }
+                                        }
+                                    } else {
                                         return Err(Diagnostic::new(
                                             Stage::Text,
                                             "text.invalid-escape",
@@ -495,46 +557,6 @@ pub fn tokenize_with(src: &str, text: bool) -> Result<Vec<Token>, Diagnostic> {
                                                 end: lx.pos,
                                             },
                                         ));
-                                    }
-                                    lx.pos += 1;
-                                    let mut hex = String::new();
-                                    while matches!(lx.b.get(lx.pos), Some(c) if c.is_ascii_hexdigit())
-                                    {
-                                        hex.push(lx.b[lx.pos] as char);
-                                        lx.pos += 1;
-                                    }
-                                    if lx.b.get(lx.pos) != Some(&b'}')
-                                        || hex.is_empty()
-                                        || hex.len() > 6
-                                    {
-                                        return Err(Diagnostic::new(
-                                            Stage::Text,
-                                            "text.invalid-escape",
-                                            "escape \\u{...} expects 1-6 hex digits and `}`",
-                                            Span {
-                                                start: esc_start,
-                                                end: lx.pos,
-                                            },
-                                        ));
-                                    }
-                                    lx.pos += 1;
-                                    let cp = u32::from_str_radix(&hex, 16).unwrap();
-                                    match char::from_u32(cp) {
-                                        Some(ch) => value.push(ch),
-                                        None => {
-                                            return Err(Diagnostic::new(
-                                                Stage::Text,
-                                                "text.invalid-scalar",
-                                                format!(
-                                                    "\\u{{{}}} is not a Unicode scalar value",
-                                                    hex
-                                                ),
-                                                Span {
-                                                    start: esc_start,
-                                                    end: lx.pos,
-                                                },
-                                            ));
-                                        }
                                     }
                                 }
                                 _ => {
@@ -622,7 +644,62 @@ pub fn tokenize_with(src: &str, text: bool) -> Result<Vec<Token>, Diagnostic> {
                             }
                             Some(b'u') => {
                                 lx.pos += 1;
-                                if lx.b.get(lx.pos) != Some(&b'{') {
+                                if lx.b.get(lx.pos) == Some(&b'{') {
+                                    lx.pos += 1;
+                                    let mut hex = String::new();
+                                    while matches!(lx.b.get(lx.pos), Some(c) if c.is_ascii_hexdigit()) {
+                                        hex.push(lx.b[lx.pos] as char);
+                                        lx.pos += 1;
+                                    }
+                                    if lx.b.get(lx.pos) != Some(&b'}')
+                                        || hex.is_empty()
+                                        || hex.len() > 6
+                                    {
+                                        return Err(Diagnostic::new(
+                                            Stage::Text,
+                                            "text.invalid-escape",
+                                            "escape \\u{...} expects 1-6 hex digits and `}`",
+                                            Span {
+                                                start: esc_start,
+                                                end: lx.pos,
+                                            },
+                                        ));
+                                    }
+                                    lx.pos += 1;
+                                    let cp = u32::from_str_radix(&hex, 16).unwrap();
+                                    match char::from_u32(cp) {
+                                        Some(ch) => ch,
+                                        None => {
+                                            return Err(Diagnostic::new(
+                                                Stage::Text,
+                                                "text.invalid-scalar",
+                                                format!("\\u{{{}}} is not a Unicode scalar value", hex),
+                                                Span {
+                                                    start: esc_start,
+                                                    end: lx.pos,
+                                                },
+                                            ));
+                                        }
+                                    }
+                                } else if lx.b.get(lx.pos..lx.pos + 4).is_some_and(|s| s.iter().all(|c| c.is_ascii_hexdigit())) {
+                                    let hex = std::str::from_utf8(&lx.b[lx.pos..lx.pos + 4]).unwrap();
+                                    lx.pos += 4;
+                                    let cp = u32::from_str_radix(hex, 16).unwrap();
+                                    match char::from_u32(cp) {
+                                        Some(ch) => ch,
+                                        None => {
+                                            return Err(Diagnostic::new(
+                                                Stage::Text,
+                                                "text.invalid-scalar",
+                                                format!("\\u{} is not a Unicode scalar value", hex),
+                                                Span {
+                                                    start: esc_start,
+                                                    end: lx.pos,
+                                                },
+                                            ));
+                                        }
+                                    }
+                                } else {
                                     return Err(Diagnostic::new(
                                         Stage::Text,
                                         "text.invalid-escape",
@@ -632,42 +709,6 @@ pub fn tokenize_with(src: &str, text: bool) -> Result<Vec<Token>, Diagnostic> {
                                             end: lx.pos,
                                         },
                                     ));
-                                }
-                                lx.pos += 1;
-                                let mut hex = String::new();
-                                while matches!(lx.b.get(lx.pos), Some(c) if c.is_ascii_hexdigit()) {
-                                    hex.push(lx.b[lx.pos] as char);
-                                    lx.pos += 1;
-                                }
-                                if lx.b.get(lx.pos) != Some(&b'}')
-                                    || hex.is_empty()
-                                    || hex.len() > 6
-                                {
-                                    return Err(Diagnostic::new(
-                                        Stage::Text,
-                                        "text.invalid-escape",
-                                        "escape \\u{...} expects 1-6 hex digits and `}`",
-                                        Span {
-                                            start: esc_start,
-                                            end: lx.pos,
-                                        },
-                                    ));
-                                }
-                                lx.pos += 1;
-                                let cp = u32::from_str_radix(&hex, 16).unwrap();
-                                match char::from_u32(cp) {
-                                    Some(ch) => ch,
-                                    None => {
-                                        return Err(Diagnostic::new(
-                                            Stage::Text,
-                                            "text.invalid-scalar",
-                                            format!("\\u{{{}}} is not a Unicode scalar value", hex),
-                                            Span {
-                                                start: esc_start,
-                                                end: lx.pos,
-                                            },
-                                        ));
-                                    }
                                 }
                             }
                             _ => {

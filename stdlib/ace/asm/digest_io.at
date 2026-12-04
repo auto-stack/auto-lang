@@ -1,0 +1,70 @@
+// ACE assembled stdlib digest I/O composition module (PLAN-1220 T-04):
+// Composes std.streamio (LimitReader, BufWriter) with std.digest (CRC-32, SHA-256)
+// Writer adapters. Zero OS/platform imports; compatible with AV, AC PE, A2R, A2PY.
+
+use std.streamio.IO_ERR_INVALID_ARG
+use std.streamio.limit_reader_new
+use std.streamio.limit_reader_remaining
+use std.streamio.limit_reader_read
+use std.streamio.buf_writer_write
+use std.streamio.buf_writer_flush
+use std.digest.crc32_writer_write
+use std.digest.sha256_writer_write
+
+pub fn tee_crc32_read(lr List<int>, r List<int>, src_store List<int>, crc_st List<int>, out List<int>, max_n int) int {
+    let before = out.len()
+    let nr = limit_reader_read(lr, r, src_store, out, max_n)
+    if (nr <= 0) { return nr }
+    let wn = crc32_writer_write(crc_st, out, before, nr)
+    if (wn < 0) { return wn }
+    return nr
+}
+
+pub fn tee_sha256_read(lr List<int>, r List<int>, src_store List<int>, sha_st List<int>, out List<int>, max_n int) int {
+    let before = out.len()
+    let nr = limit_reader_read(lr, r, src_store, out, max_n)
+    if (nr <= 0) { return nr }
+    let wn = sha256_writer_write(sha_st, out, before, nr)
+    if (wn < 0) { return wn }
+    return nr
+}
+
+pub fn pipeline_limit_tee_crc32_bufwrite(r List<int>, src_store List<int>, limit int, crc_st List<int>, bw List<int>, w List<int>, dst_store List<int>, bw_buf List<int>, chunk_size int) int {
+    if (limit < 0 || chunk_size <= 0) {
+        return IO_ERR_INVALID_ARG()
+    }
+    var lr = limit_reader_new(limit)
+    var total = 0
+    for (limit_reader_remaining(lr) > 0) {
+        var tmp = List<int>.new()
+        let nr = tee_crc32_read(lr, r, src_store, crc_st, tmp, chunk_size)
+        if (nr < 0) { return nr }
+        if (nr == 0) { break }
+        let wn = buf_writer_write(bw, w, dst_store, bw_buf, tmp, 0, nr)
+        if (wn < 0) { return wn }
+        total = total + nr
+    }
+    let frc = buf_writer_flush(bw, w, dst_store, bw_buf)
+    if (frc != 0) { return frc }
+    return total
+}
+
+pub fn pipeline_limit_tee_sha256_bufwrite(r List<int>, src_store List<int>, limit int, sha_st List<int>, bw List<int>, w List<int>, dst_store List<int>, bw_buf List<int>, chunk_size int) int {
+    if (limit < 0 || chunk_size <= 0) {
+        return IO_ERR_INVALID_ARG()
+    }
+    var lr = limit_reader_new(limit)
+    var total = 0
+    for (limit_reader_remaining(lr) > 0) {
+        var tmp = List<int>.new()
+        let nr = tee_sha256_read(lr, r, src_store, sha_st, tmp, chunk_size)
+        if (nr < 0) { return nr }
+        if (nr == 0) { break }
+        let wn = buf_writer_write(bw, w, dst_store, bw_buf, tmp, 0, nr)
+        if (wn < 0) { return wn }
+        total = total + nr
+    }
+    let frc = buf_writer_flush(bw, w, dst_store, bw_buf)
+    if (frc != 0) { return frc }
+    return total
+}

@@ -445,11 +445,7 @@ stage: "resolve"
 code: "source.yield-outside-generator"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.yield-outside-generator: `yield` can only be used inside a `~Iter<T>` generator function"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "resolve"
@@ -484,6 +480,19 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
 
 ### Probe ac-direct
 recipe: "ac/mir-native-language-v1"
@@ -605,12 +614,21 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1163-02"
-skip-reason: "native representation defect (PLAN-1170): the program now runs on the language lane and ends in MN-COLL-TRAP code=24 — the generator/variant state projects an already-moved payload or a mismatched discriminant; AV completes with exit 42. Not reachable through the error-unwind scheme"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
@@ -719,11 +737,7 @@ value:42
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
@@ -819,11 +833,7 @@ stage: "resolve"
 code: "source.generator-borrow-param"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.generator-borrow-param: borrowed input is used after suspension"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "resolve"
@@ -866,11 +876,7 @@ stage: "resolve"
 code: "source.generator-borrow-escape"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.generator-borrow-escape: an iterator with borrowed inputs requires a direct for-in consumer"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "resolve"
@@ -931,11 +937,7 @@ value:42
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1163-02"
-skip-reason: "native representation defect, not an exit-code divergence (PLAN-1170 ruling): the generator/variant state projects an already-moved payload or a mismatched discriminant and the collections runtime refuses it (MN-COLL-TRAP code=24); AV completes with exit 42. Not reachable through the error-unwind scheme"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
@@ -976,12 +978,21 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1163-02"
-skip-reason: "native representation defect (PLAN-1170): the program now runs on the language lane and ends in MN-COLL-TRAP code=24 — the generator/variant state projects an already-moved payload or a mismatched discriminant; AV completes with exit 42. Not reachable through the error-unwind scheme"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
@@ -1014,6 +1025,19 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
 
 ### Probe ac-direct
 recipe: "ac/mir-native-language-v1"
@@ -1077,11 +1101,7 @@ value:42
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1163-02"
-skip-reason: "native representation defect, not an exit-code divergence (PLAN-1170 ruling): the generator/variant state projects an already-moved payload or a mismatched discriminant and the collections runtime refuses it (MN-COLL-TRAP code=24); AV completes with exit 42. Not reachable through the error-unwind scheme"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
@@ -1232,11 +1252,7 @@ value:42
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
@@ -1299,11 +1315,7 @@ value:42
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1163-02"
-skip-reason: "native representation defect, not an exit-code divergence (PLAN-1170 ruling): the generator/variant state projects an already-moved payload or a mismatched discriminant and the collections runtime refuses it (MN-COLL-TRAP code=24); AV completes with exit 42. Not reachable through the error-unwind scheme"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
@@ -1340,12 +1352,21 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1163-02"
-skip-reason: "native representation defect (PLAN-1170): the program now runs on the language lane and ends in MN-COLL-TRAP code=24 — the generator/variant state projects an already-moved payload or a mismatched discriminant; AV completes with exit 42. Not reachable through the error-unwind scheme"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
@@ -1381,6 +1402,19 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
 
 ### Probe ac-direct
 recipe: "ac/mir-native-language-v1"

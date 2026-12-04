@@ -189,6 +189,13 @@ pub const WIDGET_HOST_OPS: &[WidgetHostOp] = &[
         result: VT::Bool,
         capability: WIDGET_HOST_CAPABILITY,
     },
+    WidgetHostOp {
+        callee: "clipboard_set_text",
+        symbol: "auto.widget.clipboard.set-text.v1",
+        params: P_STR,
+        result: VT::Bool,
+        capability: WIDGET_HOST_CAPABILITY,
+    },
     // ---- Console builtins (widget.host/1) ---------------------------------
     WidgetHostOp {
         callee: "console_log",
@@ -285,6 +292,13 @@ pub const WIDGET_HOST_OPS: &[WidgetHostOp] = &[
     WidgetHostOp {
         callee: "Time.now_sec",
         symbol: "auto.widget.time.now-sec.v1",
+        params: P_EMPTY,
+        result: VT::I32,
+        capability: WIDGET_HOST_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "Time.now_ms",
+        symbol: "auto.widget.time.now-ms.v1",
         params: P_EMPTY,
         result: VT::I32,
         capability: WIDGET_HOST_CAPABILITY,

@@ -224,6 +224,18 @@ pub fn descriptors_reachable(
                 h.update(&result[s.result as usize].fingerprint);
                 (5, s.params.len() as u32)
             }
+            MirType::I64
+            | MirType::U64
+            | MirType::I8
+            | MirType::U8
+            | MirType::U32
+            | MirType::F32
+            | MirType::F64
+                if roots.is_some() =>
+            {
+                text(&mut h, "numeric-immediate");
+                (0, 0)
+            }
             other => {
                 // PLAN-1147 T-02b: name the offending entry — an index and a
                 // short shape, never the whole recursive type.

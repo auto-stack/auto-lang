@@ -58,9 +58,9 @@ exit: 0
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `repr` in this module"
-skip-owner: "PLAN-1068"
+skip-issue: "AC-SCOPE-PYTHON"
+skip-reason: "ruling (PLAN-1164): Python foreign provider (use.py) is outside direct native AC PE scope; owned by AV and A2PY lanes (docs/specs/auto-ac/project.md)"
+skip-owner: "PLAN-1164"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
@@ -126,9 +126,9 @@ exit: 0
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `complex` in this module"
-skip-owner: "PLAN-1068"
+skip-issue: "AC-SCOPE-PYTHON"
+skip-reason: "ruling (PLAN-1164): Python foreign provider (use.py) is outside direct native AC PE scope; owned by AV and A2PY lanes (docs/specs/auto-ac/project.md)"
+skip-owner: "PLAN-1164"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
@@ -228,11 +228,7 @@ value:0
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.place: place element must be Copy (i32/bool)"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 0
 
@@ -323,9 +319,9 @@ find
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `repr` in this module"
-skip-owner: "PLAN-1068"
+skip-issue: "AC-SCOPE-PYTHON"
+skip-reason: "ruling (PLAN-1164): Python foreign provider (use.py) is outside direct native AC PE scope; owned by AV and A2PY lanes (docs/specs/auto-ac/project.md)"
+skip-owner: "PLAN-1164"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
@@ -388,9 +384,9 @@ message-contains: "extract an Auto number"
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-F1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `complex` in this module"
-skip-owner: "PLAN-1068"
+skip-issue: "AC-SCOPE-PYTHON"
+skip-reason: "ruling (PLAN-1164): Python foreign provider (use.py) is outside direct native AC PE scope; owned by AV and A2PY lanes (docs/specs/auto-ac/project.md)"
+skip-owner: "PLAN-1164"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 diagnostics: "source-v1"
@@ -429,9 +425,9 @@ message-contains: "extract an Auto number"
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-F1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `complex` in this module"
-skip-owner: "PLAN-1068"
+skip-issue: "AC-SCOPE-PYTHON"
+skip-reason: "ruling (PLAN-1164): Python foreign provider (use.py) is outside direct native AC PE scope; owned by AV and A2PY lanes (docs/specs/auto-ac/project.md)"
+skip-owner: "PLAN-1164"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 diagnostics: "source-v1"
@@ -470,9 +466,9 @@ message-contains: "extract an Auto number"
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-F1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `complex` in this module"
-skip-owner: "PLAN-1068"
+skip-issue: "AC-SCOPE-PYTHON"
+skip-reason: "ruling (PLAN-1164): Python foreign provider (use.py) is outside direct native AC PE scope; owned by AV and A2PY lanes (docs/specs/auto-ac/project.md)"
+skip-owner: "PLAN-1164"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 diagnostics: "source-v1"
@@ -511,9 +507,9 @@ message-contains: "extract an Auto number"
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-F1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `complex` in this module"
-skip-owner: "PLAN-1068"
+skip-issue: "AC-SCOPE-PYTHON"
+skip-reason: "ruling (PLAN-1164): Python foreign provider (use.py) is outside direct native AC PE scope; owned by AV and A2PY lanes (docs/specs/auto-ac/project.md)"
+skip-owner: "PLAN-1164"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 diagnostics: "source-v1"
@@ -552,9 +548,9 @@ message-contains: "extract an Auto number"
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-F1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `complex` in this module"
-skip-owner: "PLAN-1068"
+skip-issue: "AC-SCOPE-PYTHON"
+skip-reason: "ruling (PLAN-1164): Python foreign provider (use.py) is outside direct native AC PE scope; owned by AV and A2PY lanes (docs/specs/auto-ac/project.md)"
+skip-owner: "PLAN-1164"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 diagnostics: "source-v1"
@@ -596,11 +592,7 @@ stage: "resolve"
 code: "source.type-mismatch"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-N1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.type-mismatch: `filter` expects a predicate taking one Str element and returning bool"
-skip-owner: "PLAN-1144"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "resolve"
@@ -637,9 +629,9 @@ message-contains: "predicate taking one Str element and returning bool"
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-F1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.type-mismatch: `filter` expects a predicate taking one Str element and returning bool"
-skip-owner: "PLAN-1068"
+skip-issue: "AC-SCOPE-PYTHON"
+skip-reason: "ruling (PLAN-1164): Python foreign provider (use.py) is outside direct native AC PE scope; owned by AV and A2PY lanes (docs/specs/auto-ac/project.md)"
+skip-owner: "PLAN-1164"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 diagnostics: "source-v1"

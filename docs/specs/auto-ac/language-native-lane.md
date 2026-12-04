@@ -84,6 +84,8 @@ exit 判定。**零新前端、零新 IR**；AV/A2R/Gen1 车道读取同一份�
 - 调度、错误展开、float 打印三条旧边界已由 [native-scheduler-and-unwind.md](native-scheduler-and-unwind.md)
   取代；该规范 §4 列出新的具名边界（future/detach、singleton、owned 元素 place、`Dyn(List)`
   动态下标、`D-1163-02` 等）。
-- CT（`#{…}`/`#if`）不接入（CTE 车道独立；行保持 frontend 具名）。
-- auto-script 入口域、文本返回值观测、FFI provider 绑定归 PLAN-1164；packages/多文件与
-  其余前端面归前端面计划（1171，待立）。
+- CT（`#{…}`/`#if`）与包/多文件（`use`）：**自 PLAN-1171（2026-12-04，归档收据见 `docs/plans/archive/1171-ac-direct-frontend-parity.md`）起已接入直接 AC 语言车道**：
+  - CTE：`ace-native/src/driver.rs::prepare_ct_language` 接入 `ace-source-cte`（`CtService::for_auto` + `prepare_auto_ct`），以 `ac.source.cte.scalar/v1` 能力门控制，缺能力/越权按 `source.cte.capability` / `cte.capability/denied` / `cte.resource/*` / `cte.type/value-domain` 精确拒绝。
+  - 包/多文件：`ac_mn.rs` → `mn-worker.rs` → `driver.rs::compile_language_project` 复用 `compile_package_product_auto_prepared`，并按报错文件精确绑定 `source-v1` 的 `path`/`source_len`/`source_sha256`/`span`。
+- 实测覆盖更新（PLAN-1171，2026-12-04）：`case-ac-language-parity` 活跃 `ac-direct` 由 408 增至 **508 PASS / 135 SKIP / 0 FAIL / 0 ERROR**（`67` `AC-SCOPE-PYTHON`、`67` 移交 `PLAN-1223` 含模块全局/lowering/place/variant-arm、`1` 移交 `PLAN-1226` `cookbook.asynchronous.002_timeout`）。
+- 实测覆盖更新（PLAN-1223，2026-12-04，代码合入 `9bc3f5d4bc`）：`case-ac-language-parity` 活跃 `ac-direct` 由 508 增至 **528 PASS / 115 SKIP / 0 FAIL / 0 ERROR**（+20 行：`12_ownership/borrows-moves` 6、`14_generators/yield-close` 7、`15_generics/list-methods` 4、`15_generics/spec-dispatch` 1、`17_async/tasks-actors` 1、`20_script/python-mixed` 1）；`ace-native`（`--lib --test conformance --test sched_m2_1067`）**324/324 PASS**、`case-ac-native` **PASS**（44 checks）。同时 `collections_artifacts::put_blob_from_file` 在保留 8 MiB `Partition::Io` 冻结上限的前提下改为按 `PAGE_BYTES`（256 KiB）流式持久化 `ace_collections_runtime.lib`，关闭 `D-1180-01`（`ACE_NATIVE_RUNTIME_MODE=run-debug` `collections_paged_coff_hit_keeps_required_closure_and_bounds_page_reads` **PASS**）。`Arm::Language` 的 `verify_mir` 失败现经 `MnError::MirVerify` 映射为 `source-v1` `stage: "verify"`（`mir.*`）。余 115 SKIP 中 67 属 `AC-SCOPE-PYTHON`（`PLAN-1164`）、48 属既有前端/运行时显式边界（`PLAN-1068` 其余前置与后续裁定）。

@@ -3117,6 +3117,7 @@ fn decode_options(
                     resource,
                     history,
                     turnaround,
+                    foreign: None,
                 })
             }
         };
@@ -3653,6 +3654,10 @@ pub struct ProbeMnSpec {
     /// the approved P90 wall bound (858), judged from the parent-observed
     /// per-edit windows.
     pub turnaround: Option<ProbeMnTurnaroundSpec>,
+    /// PLAN-1164: declarative prepared foreign provider binding on
+    /// `ac/mir-native-language-v1` (same shape as AV/A2R: kind + provider;
+    /// resolved from `ACE_AV_PROVIDER_ROOT` at run time without compiling).
+    pub foreign: Option<ProbeAvForeignSpec>,
 }
 
 /// PLAN-1000 (I11) turnaround oracle: judged parent-side from the REAL

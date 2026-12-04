@@ -4,17 +4,31 @@ pub mod av;
 #[cfg(feature = "av")]
 pub mod resident;
 pub mod abi;
+pub mod dev;
+pub mod host_sdk;
 pub mod lsp;
+pub mod marketplace;
 pub mod pkg;
 pub mod remote;
 pub mod store;
 pub mod trust;
 pub mod ui;
+pub use dev::{
+    dev_reload_once, init_plugin_project, publish_plugin_to_tuf_catalog, test_plugin_project,
+    DevPublishOutcome, DevReloadOutcome, DevSandboxState, DevTemplate, DevTestReport,
+};
+pub use host_sdk::{ApeHostSdk, HostMetricsSnapshot, HostPluginMetrics, TOOL_COMMAND_POINT};
 pub use lsp::{
     encode_lsp_frame, read_lsp_frame_bounded, validate_intelligence_response,
     validate_lsp_server_spec, verify_binary_sha256, CompletionItem, HoverInfo,
     IntelligenceResponse, LspServerSpec, ManagedLspProcess, CAP_PROCESS_LSP,
     LANG_INTELLIGENCE_POINT, LANG_LSP_POINT, MAX_COMPLETIONS, MAX_LSP_FRAME_BYTES,
+};
+pub use marketplace::{
+    fetch_and_verify_tuf_catalog, fetch_and_verify_tuf_catalog_with_roots,
+    install_from_tuf_source_with_roots, sideload_apepkg, sign_tuf_catalog,
+    validate_marketplace_url, verify_and_advance_tuf_catalog, RemoteSource, SignedRemoteCatalog,
+    SourceRegistry,
 };
 pub use ui::{
     derive_settings_form, validate_and_persist_setting, validate_panel_descriptor,
@@ -34,7 +48,7 @@ pub use abi::{
 };
 pub use pkg::{Contribution, Dependency, SettingKind, SettingSpec, CURRENT_HOST_API};
 pub use remote::{RemoteCatalog, RemoteConfig, RemoteEntry, RemotePackageStatus};
-pub use store::{Catalog, Command, Package, PackageStore, Payload};
+pub use store::{Catalog, CatalogPluginSummary, Command, Package, PackageStore, Payload};
 pub use trust::{KeyPairFile, TrustConfig};
 
 use serde::{Deserialize, Serialize};

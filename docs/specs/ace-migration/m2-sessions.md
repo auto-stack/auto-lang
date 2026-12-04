@@ -36,3 +36,9 @@ Linux 调试包包含 `av-repl`。直接启动后，终端显示 `av>`，逐行�
 ## 验证入口（permanent fixtures）
 
 `crates/auto-lang-ace-host/tests/t970_sessions.rs`（12例：B01 14→17→20、隔离、变量携带、bool通道、reshape+保留名、错误后继续、异步混代、取消/关闭、重置、cap、快照、编辑负控）；`t970_consumers.rs`（3例：真实named pipe wire往返（wire侧偏移edit＋cancel→二次async→跑完）、MCP工具面、持久化记录三阶段）；`auto-lang-core`单测`p970_*`（14例：注册表纪律、协议版本/幂等/坏行、MCP协商/工具表）；T-01冻结probe P1..P10（38检查）证据已折入计划§5/§8。覆盖组：`ace-facade`、`ace-av`、`auto-lang-core`、`integration`。
+
+## Shell 交互会话复用桥（PLAN-088，2026-12-04）
+
+- `auto_lang_ace_host::shell_bridge` 增设 `ShellCompileScope { session_id, schema_epoch, target }`、不透明 `PreparedShellScript`、`prepare_shell_script(source, scope)` 与 `execute_prepared_shell_script(prepared, expected_scope, request, host)`。
+- `PreparedShellScript` 仅携带已通过 `wire_admit` 的不可变 `LoadedModule`、`uses_console`、源 SHA-256、能力集合与 `AvSemanticsVersion`，不持有 `ShellHost`、运行期绑定、权限或取消标志；每次执行均按当次 `request` 与 `host` 重新绑定。
+- `execute_prepared_shell_script` 在执行前校验 `expected_scope`、源 SHA-256、能力集合与 `AvSemanticsVersion`，任一不匹配均以 `AceOutcome::Denied { code: "ace.shell/stale-prepared" }` 具名拒绝。单测：`cargo test -p auto-lang-ace-host --lib shell_bridge::tests::prepared_shell_script_reuses_and_refuses_stale_scopes`。

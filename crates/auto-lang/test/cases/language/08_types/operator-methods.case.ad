@@ -74,13 +74,17 @@ value:0
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-01"
-skip-reason: "recipe syntax gate: auto-script sources are outside ac/mir-native-language-v1 (PLAN-1164 domain)"
-skip-owner: "PLAN-1164"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 0
+
+#### stdout
+
+```text
+6
+7
+2
+```
 
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
@@ -251,13 +255,22 @@ value:0
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-01"
-skip-reason: "recipe syntax gate: auto-script sources are outside ac/mir-native-language-v1 (PLAN-1164 domain)"
-skip-owner: "PLAN-1164"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 0
+
+#### stdout
+
+```text
+left
+right
+mul
+left
+add
+right
+add
+11
+```
 
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
@@ -345,13 +358,17 @@ value:0
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.backend.lowering: `d_main`: mn.unsupported.param: call argument type outside the mn data/owned ABI"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 0
+
+#### stdout
+
+```text
+6
+7
+2.5
+```
 
 ## Case: 370-operand-without-a-slot
 id: "ops.methods.1136.operand-without-a-slot"
@@ -393,11 +410,7 @@ stage: "resolve"
 code: "source.operator-unbound"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-N1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.operator-unbound: no `+` of `Tensor` takes a right operand of type `i32` (declared for f32)"
-skip-owner: "PLAN-1144"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "resolve"
@@ -445,11 +458,7 @@ stage: "resolve"
 code: "source.operator-unbound"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-N1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.operator-unbound: operator `-` is not defined for `Tensor`"
-skip-owner: "PLAN-1144"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "resolve"
@@ -496,11 +505,7 @@ stage: "resolve"
 code: "source.type-mismatch"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-N1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.type-mismatch: binary `+` requires same-type numeric operands (f32 vs record); mixed widths need an explicit conversion"
-skip-owner: "PLAN-1144"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "resolve"
@@ -547,11 +552,7 @@ stage: "resolve"
 code: "source.operator-method"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-N1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.operator-method: operator method `+` is called by its operator (`a + b`), not by name"
-skip-owner: "PLAN-1144"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "resolve"
@@ -595,11 +596,7 @@ stage: "parse"
 code: "source.operator-method"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-N1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Text/source.operator-method: an operator method is a readonly instance method declared in an `ext` block"
-skip-owner: "PLAN-1144"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "parse"
@@ -642,11 +639,7 @@ stage: "parse"
 code: "source.unsupported"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-N1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Text/source.unsupported: `ext` is not part of this source profile"
-skip-owner: "PLAN-1144"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "parse"
@@ -695,11 +688,7 @@ stage: "resolve"
 code: "source.operator-ambiguous"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-N1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.operator-ambiguous: operator `+` of `Tensor` for a right operand of type `f32` is declared more than once"
-skip-owner: "PLAN-1144"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "resolve"

@@ -85,6 +85,13 @@ pub enum MnError {
     /// the exact legacy `mn.unsupported.frontend` projection, so default
     /// consumers see no change; `source-v1` consumers read the fact.
     Source(Box<source_diagnostics::SourceDiagnosticSnapshot>),
+    /// PLAN-1223: shared `verify_mir` `MirVerifyError::Invalid` on `Arm::Language`,
+    /// converted to `MnError::Source` (`stage: "verify"`) at the source entry.
+    MirVerify {
+        code: String,
+        message: String,
+        span: Option<(usize, usize)>,
+    },
 }
 
 impl MnError {
@@ -96,6 +103,7 @@ impl MnError {
             MnError::Resource(k, _) => format!("mn.resource.{k}"),
             MnError::Infra(_) => "mn.infra".to_string(),
             MnError::Source(_) => "mn.unsupported.frontend".to_string(),
+            MnError::MirVerify { .. } => "mn.unsupported.mir".to_string(),
         }
     }
 
@@ -105,6 +113,7 @@ impl MnError {
             MnError::Backend(m) | MnError::Infra(m) => m.clone(),
             MnError::Resource(_, m) => m.clone(),
             MnError::Source(s) => s.legacy_message(),
+            MnError::MirVerify { code, message, .. } => format!("{code}: {message}"),
         }
     }
 

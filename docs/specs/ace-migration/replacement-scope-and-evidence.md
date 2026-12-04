@@ -453,3 +453,8 @@ PLAN-982（M2-A + M2-B 全案交付）完成 AutoMan 侧 ACE 候选生产路径�
 | DEVSDK（`man-install.py --profile ace-candidate` 安装/回退/重定位、候选 watch 零 `cargo`/`rustc`、Rust 变更重建、双端同版 SDK 对账） | `implemented-verified` | `test_install_transaction.py` 10/10 + `test-man-install-compat.py` + `plan982_ace_watch_fastpath` 4/4；默认发行切换与旧链退役归 PLAN-986/987 |
 
 **范围裁定一致性（SD-TARGET-SCOPE）**：Godot 后置（r7）、A2Ark/A2Jet 移动端 Demo 记（2026-11-19）、IAR/GHS C 导出延期（2026-11-19）、Tauri 归 PLAN-1073 独立产品义务；生产 Vue Web 与桌面 Iced 双端闭环已按现行用户裁定交付。
+
+## AutoShell PLAN-086 增量：可移植 Shell 桥（SD-02，2026-12-04）
+
+- **目标范围**：`crates/auto-lang-ace-host` 移除 crate 级 `#![cfg(windows)]`，将 `shell_bridge`（`ShellHost` / `run_shell_script`）与 pure/console 车道开放至 `x86_64-unknown-linux-gnu` 与 `x86_64-pc-windows-msvc`；`ace-abi` F0 provider 装配（`ProviderEntry`、`register_*provider`、`run_foreign`、`run_sys_script`、`run_console_text`）维持 `#[cfg(windows)]`（非 Windows 返回 `ace.provider/unsupported` 等具名拒绝）。
+- **已验边界**：Windows 与 Linux（WSL2 Ubuntu 22.04 `x86_64-unknown-linux-gnu`）上 `cargo test -p auto-lang-ace-host --lib`（1/1）与 `cargo test -p ace-av-core --lib shell_host`（18/18）通过；消费端 `ash` 在 Linux 实装包上通过 `ace_script`（25/25）与 `ace_repl_linux`（3/3，PTY 会话共享与 Ctrl+C 回收）。macOS 待实机验证。

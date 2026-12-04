@@ -227,3 +227,75 @@ fn options_default_face_stays_representable() {
     let case = one("### VM result\n\n```text\n7\n```\n");
     assert_eq!(case.spec.checks[0].options, Options::default());
 }
+
+#[test]
+fn plan1164_mn_language_accepts_result_channel_foreign_and_nodes() {
+    let case = one(
+        "### Probe ac-direct\nrecipe: \"ac/mir-native-language-v1\"\nentry: \"d_main\"\nchannel: \"text\"\nresult: \"hello\"\n",
+    );
+    let check = &case.spec.checks[0];
+    assert_eq!(check.expect.av_channel.as_deref(), Some("text"));
+    assert_eq!(
+        check.expect.result.as_ref().map(|r| r.text.as_str()),
+        Some("hello")
+    );
+
+    let obj = one(
+        "### Probe ac-direct\nrecipe: \"ac/mir-native-language-v1\"\nentry: \"d_main\"\nchannel: \"object\"\nresult: \"{a: 1}\"\n",
+    );
+    assert_eq!(obj.spec.checks[0].expect.av_channel.as_deref(), Some("object"));
+
+    let ffi = one(
+        "### Probe ac-direct\nrecipe: \"ac/mir-native-language-v1\"\nentry: \"d_main\"\ncaps: [\"foreign.scalar\"]\nforeign: { kind: \"rust\", provider: \"f0_text\" }\nexit: 9\n",
+    );
+    let foreign = ffi.spec.checks[0]
+        .options
+        .probe_mn
+        .as_ref()
+        .and_then(|mn| mn.foreign.as_ref())
+        .expect("foreign decoded on language recipe");
+    assert_eq!(foreign.kind, "rust");
+    assert_eq!(foreign.provider, "f0_text");
+
+    let node = one(
+        "### Probe ac-direct\nrecipe: \"ac/mir-native-language-v1\"\nentry: \"d_main\"\nexit: 42\nnodes: { Hello: [\"你好\"] }\n",
+    );
+    assert_eq!(
+        node.spec.checks[0].expect.nodes.as_deref(),
+        Some(&[("Hello".to_string(), vec!["你好".to_string()])][..])
+    );
+}
+
+#[test]
+fn plan1164_mn_scalar_still_rejects_result_channel_foreign_and_nodes() {
+    let e = error_of(
+        "### Probe ac-direct\nrecipe: \"ac/mir-native-scalar-v1\"\nentry: \"d_main\"\nchannel: \"text\"\nresult: \"hello\"\n",
+    );
+    assert!(e.message.contains("channel"), "{e:?}");
+
+    let e = error_of(
+        "### Probe ac-direct\nrecipe: \"ac/mir-native-scalar-v1\"\nentry: \"d_main\"\nforeign: { kind: \"rust\", provider: \"f0_text\" }\nexit: 9\n",
+    );
+    assert!(e.message.contains("foreign"), "{e:?}");
+
+    let e = error_of(
+        "### Probe ac-direct\nrecipe: \"ac/mir-native-scalar-v1\"\nentry: \"d_main\"\nexit: 42\nnodes: { Hello: [\"你好\"] }\n",
+    );
+    assert!(e.message.contains("nodes"), "{e:?}");
+
+    // Language recipe rejects channel without result, channel + exit, and channel + error.
+    let e = error_of(
+        "### Probe ac-direct\nrecipe: \"ac/mir-native-language-v1\"\nentry: \"d_main\"\nchannel: \"text\"\n",
+    );
+    assert!(e.message.contains("result"), "{e:?}");
+
+    let e = error_of(
+        "### Probe ac-direct\nrecipe: \"ac/mir-native-language-v1\"\nentry: \"d_main\"\nchannel: \"text\"\nresult: \"x\"\nexit: 0\n",
+    );
+    assert!(e.message.contains("result"), "{e:?}");
+
+    let e = error_of(
+        "### Probe ac-direct\nrecipe: \"ac/mir-native-language-v1\"\nentry: \"d_main\"\nchannel: \"text\"\nstage: \"run\"\ncode: \"lang.error\"\n",
+    );
+    assert!(e.message.contains("channel"), "{e:?}");
+}

@@ -136,6 +136,7 @@ plans 记录过程并在收尾时经 `/auto-plan:merge` 把知识沉淀回 specs
 | 68 | [AC 原生语义面加法决策](68-ac-native-scheduler-and-unwind.md) | 语言调度路由（lane 表 + 宽整数 tag）、错误展开（失败值 + 显式分支，无 landing pad）与剩余指令族的取舍、分母冻结与具名边界 | 2026-11-30，PLAN-1170 T-01 决策记录；承接 Design 64 与 1163 冻结的 359 条具名缺口 |
 | 69 | [AGE 对象值域与递归记录承载](69-age-object-value-domain-and-recursive-records.md) | 对象字面量值域的 `Object(Dyn)` 单元素型限制、`DynType` 有限物化树与递归记录的三条候选路线 | 2026-12-01，PLAN-1097 D-1097-26 定位；草案 r1 待评审 |
 | 70 | [Auto Plugin Engine（APE）](70-auto-plugin-engine.md) · [交付路线](strategy/ape-delivery-roadmap.md) | Auto/Atom 声明、渐进载荷光谱、双向宿主 ABI、安全点热更、AutoUI 面板与跨端插件市场 | 2026-12-03，设计 r2（首期与 Wave I 已交付，Wave II～V 已规划 PLAN-1207～1214） |
+| 72 | [ACE 模块化标准库演进与全能积木体系](72-ace-modular-stdlib-evolution.md) · [M2 路线 §43](strategy/ace-m2-delivery-roadmap.md#43-字节流交付后的标准库扩充2026-12-02) | 五层正交积木架构（L0–L4）、六大能力缺口、四波演进路线与 Wave 1（PLAN-1218～1220） | 2026-12-04，proposed r1（Wave 1 已立项 `drafting`） |
 
 专题设计：[ACE原生平台I/O：Windows/Linux无libc基础库](stdlib/native-platform-io.md)——Draft 0.7（2026-11-16）；Zig/Go固定源码、Windows DLL装载/按需加载、直接syscall及Auto算法分层；1039–1043已交，Linux后续分支先实现不测试，1061隔离入口、1063待环境完善后验证。
 

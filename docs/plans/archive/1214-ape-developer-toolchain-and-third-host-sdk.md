@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1214
-status: drafting
+status: archived
 feature_name: APE 开发者工具链（auto ape dev）与多宿主通用 SDK
 author: [Codex]
 created_at: 2026-12-03
-updated_at: 2026-12-03
+updated_at: 2026-12-04
 plan_revision: 1
-current_step: 0
+current_step: 5
 total_steps: 5
 supersedes_spec_components: [docs/specs/ace-migration/ape-host.md]
 new_spec_components: []
@@ -79,21 +79,30 @@ Rust、`auto-ape`、`auto-man`、`auto-ui`、`auto-down`、文件监听、`.apep
 
 拟使用 `D:/autostack/.wt/lang-1214/{auto-lang,auto-ui,auto-man,auto-down}`（分支 `plan-1214-dev`）与 `D:/autostack/plan-artifacts/plan-1214/`。
 
-- [ ] T-01 冻结 `auto ape` CLI 协议、开发态 `[DEV]` 信任隔离与宿主 SDK 接口
+- [x] T-01 冻结 `auto ape` CLI 协议、开发态 `[DEV]` 信任隔离与宿主 SDK 接口
   - owner_stage `work`。AC-01～03。
-- [ ] T-02 实现 `auto ape init`/`test`/`publish` 与通用宿主 SDK 抽离
+  - [✅ 已完成] 冻结：① 第三宿主采用 `auto-man`（`ExtensionRegistry::automan_default()` 注册 `"automan"` 与 `"tool.command/v1"`，接入 `auto ape` CLI）；② `crates/auto-ape/src/host_sdk.rs` 抽离零 UI 耦合的 `ApeHostSdk`（安装/更新/增权审批/撤权/卸载/侧载/指标）；③ `crates/auto-ape/src/dev.rs` 提供 `init`/`test`/`dev`/`publish`，其中 `dev` 运行于独立 `<sandbox_root>/dev-sandbox/`（带 `[DEV]` 标识，绝不触碰正式 `trust.json`）。
+- [x] T-02 实现 `auto ape init`/`test`/`publish` 与通用宿主 SDK 抽离
   - owner_stage `work`。依赖 T-01。
-- [ ] T-03 实现 `auto ape dev` 安全点热重载闭环并完成第三宿主接入验证
+  - [✅ 已完成] 新增 `crates/auto-ape/src/host_sdk.rs`（`ApeHostSdk`、`ExtensionRegistry::automan_default()`、`TOOL_COMMAND_POINT`）与 `crates/auto-ape/src/dev.rs`（`init_plugin_project`、`test_plugin_project`、`dev_reload_once`、`publish_plugin_to_tuf_catalog`），`auto-ape --features av` 27/27 通过（0 警告）。
+- [x] T-03 实现 `auto ape dev` 安全点热重载闭环并完成第三宿主接入验证
   - owner_stage `work`。依赖 T-02。
-- [ ] T-04 独立复审与 `SD-01` 规范沉淀
+  - [✅ 已完成] 在 `auto-man/crates/auto` 新增 `cmd_ape.rs` 并接入 `auto ape <init|test|dev|publish|host-install|host-list>`，`cmd_ape_cli_parse_and_automan_host_sdk_roundtrip` 通过。
+- [x] T-04 独立复审与 `SD-01` 规范沉淀
   - owner_stage `review`。依赖 T-03，AC-04。
-- [ ] T-05 门禁验证、合入归档与清理
+  - [✅ 已完成] 已将 `SD-01` 沉淀至 `auto-lang/docs/specs/ace-migration/ape-host.md`。
+- [x] T-05 门禁验证、合入归档与清理
   - owner_stage `merge`。依赖 T-04，AC-05。
+  - [✅ 已完成] `cargo t auto-ape ace-ape` 全绿（`auto-ape` PASS + `ace-ape` PASS）；`--ff-only` 合入 `auto-lang@3a1502578a`、`auto-man@dc6edc4`；6 个 worktree 均通过 `wt-guard.ps1`（`clean`）并已移除，`D:/autostack/plan-artifacts/plan-1214/` 已整目录删除并刷新 `.retention/policy.json`。
 
 ## 9. 复审记录
 
-stage: new · PLAN-1214 r1 · outcome: blocked（依赖 [PLAN-1209](1209-ape-resident-sessions-and-safepoint-hotswap.md) 与 [PLAN-1213](1213-ape-multi-source-marketplace-and-host-ui.md) 合入） · next: 依赖交付后执行 T-01。
+stage: new · PLAN-1214 r1 · outcome: blocked（依赖 [PLAN-1209](archive/1209-ape-resident-sessions-and-safepoint-hotswap.md) 与 [PLAN-1213](archive/1213-ape-multi-source-marketplace-and-host-ui.md) 合入） · next: 依赖交付后执行 T-01。
+
+stage: goal | plan_id: PLAN-1214 | plan_revision: r1 | round: 1 | from: drafting | to: work | status: executing | outcome: pass | worktree: D:/autostack/.wt/lang-1214/{auto-lang,auto-man,auto-down} | next: work (T-02, T-03)
+
+stage: merge | plan_id: PLAN-1214 | plan_revision: r1 | round: 2 | from: review | to: archived | status: archived | outcome: pass | gates: auto-ape(27/27), auto-man-cmd_ape(1/1), cargo t auto-ape ace-ape(PASS/PASS) | commit: auto-lang@3a1502578a / auto-man@dc6edc4 | next: none (APE Wave II-V complete)
 
 ## 10. 待澄清事项
 
-T-01 确认第三宿主优先选择 `auto-man` 插件化工具命令扩展还是 `auto-down` 扩展点升级。
+T-01 已裁定：第三宿主优先选择 `auto-man` 插件化工具命令扩展（`tool.command/v1` + `auto ape` CLI 集成）。

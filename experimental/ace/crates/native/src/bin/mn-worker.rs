@@ -15,9 +15,11 @@
 use std::io::BufRead;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-// PLAN-1170 (round-2 review): the language-error classifier the worker
-// applies to a finished language run (the crate's real-PE tests drive it too).
-use ace_native::config::language_run_error;
+// PLAN-1170 (round-2 review) / PLAN-1164: language-lane run classifiers and
+// transport stripping (used by `serve_language` and crate real-PE tests).
+use ace_native::config::{
+    language_run_error, language_run_result, language_run_trap, strip_lang_transport_lines,
+};
 
 mod console_case_run {
     //! PLAN-947: the `ac/mn/console-run-v1` recipe — the console/1 native
@@ -1693,6 +1695,10 @@ mod case_run {
             "nonce",
             "request_hash",
             "source_b64",
+            "source_syntax",
+            "source_path",
+            "project",
+            "foreign",
             "entry",
             "caps",
             "workdir",
@@ -1773,6 +1779,112 @@ mod case_run {
             .get("tracelib")
             .and_then(|v| v.as_str())
             .map(PathBuf::from);
+        let source_syntax = req
+            .get("source_syntax")
+            .and_then(|v| v.as_str())
+            .unwrap_or("auto");
+        let module_path = match source_syntax {
+            "auto" => {
+                let p = req
+                    .get("source_path")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("mn.at");
+                if !p.ends_with(".at") {
+                    return fail(
+                        echo,
+                        "mn.worker.request",
+                        format!("source_syntax `auto` requires a .at path (got {p:?})"),
+                    );
+                }
+                p.to_string()
+            }
+            "auto-script" => {
+                let p = req
+                    .get("source_path")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("main.as");
+                if !p.ends_with(".as") {
+                    return fail(
+                        echo,
+                        "mn.worker.request",
+                        format!("source_syntax `auto-script` requires a .as path (got {p:?})"),
+                    );
+                }
+                p.to_string()
+            }
+            other => {
+                return fail(
+                    echo,
+                    "mn.worker.request",
+                    format!("unsupported source_syntax {other:?}"),
+                );
+            }
+        };
+        let foreign_link: Option<ace_native::driver::LanguageForeignLink> =
+            if let Some(fv) = req.get("foreign") {
+                let spec: ace_av::foreign_source::ForeignSpec =
+                    match serde_json::from_value(fv.clone()) {
+                        Ok(s) => s,
+                        Err(e) => {
+                            return fail(
+                                echo,
+                                "mn.worker.request",
+                                format!("invalid foreign binding: {e}"),
+                            );
+                        }
+                    };
+                if spec.kind == "python" || spec.provider == "py" {
+                    let mut ok = serde_json::json!({
+                        "recipe": LANGUAGE_RECIPE,
+                        "worker_version": MN_WORKER_VERSION,
+                        "mn_abi": ace_native::config::MN_ABI,
+                        "mn_target": ace_native::config::MN_TARGET,
+                        "counters": {},
+                        "spans": {},
+                    });
+                    echo_mode(&mut ok, diag_mode);
+                    let mut resp = echo.clone();
+                    resp["ok"] = ok;
+                    resp["ok"]["diagnostic"] = serde_json::json!({
+                        "code": "mn.unsupported.foreign-python",
+                        "message": "Python foreign provider (use.py) is outside direct native AC PE scope; owned by AV and A2PY lanes",
+                    });
+                    println!("{resp}");
+                    return ExitCode::SUCCESS;
+                }
+                #[cfg(windows)]
+                {
+                    match ace_av::foreign_source::load_provider_for_native(&spec) {
+                        Ok(art) => Some(ace_native::driver::LanguageForeignLink {
+                            environment: art.admitted,
+                            import_lib: art.import_lib,
+                            runtime_dll: art.runtime_dll,
+                            runtime_dll_name: art.runtime_dll_name,
+                        }),
+                        Err(diag_json) => {
+                            let code = diag_json
+                                .get("code")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("foreign.prepared");
+                            let msg = diag_json
+                                .get("message")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("prepared foreign provider error");
+                            return fail(echo, code, msg.to_string());
+                        }
+                    }
+                }
+                #[cfg(not(windows))]
+                {
+                    return fail(
+                        echo,
+                        "foreign.platform",
+                        "prepared foreign providers require Windows".into(),
+                    );
+                }
+            } else {
+                None
+            };
         let mut driver = ace_native::driver::MnDriver::ephemeral();
         // PLAN-1170 (round-2 review): the request's language-error nonce —
         // generated HERE, handed to the driver only (it embeds it into the
@@ -1782,13 +1894,66 @@ mod case_run {
         // read that image (`console::admit_lang_error_channel`).
         let lang_nonce = lang_error_nonce(req.get("nonce").and_then(|v| v.as_str()));
         driver.set_lang_nonce(lang_nonce);
-        let r = driver.request_language(
-            &source,
-            &entry,
-            &caps,
-            Path::new(&workdir),
-            tracelib.as_deref(),
-        );
+        let r = if let Some(proj) = req.get("project") {
+            let Some(proj_entry_path) = proj.get("entry_path").and_then(|v| v.as_str()) else {
+                return fail(echo, "mn.worker.request", "project missing entry_path".into());
+            };
+            let Some(proj_files) = proj.get("files").and_then(|v| v.as_array()) else {
+                return fail(echo, "mn.worker.request", "project missing files array".into());
+            };
+            let mut files = std::collections::BTreeMap::from([(proj_entry_path.to_string(), source.clone())]);
+            for f in proj_files {
+                let Some(fpath) = f.get("path").and_then(|v| v.as_str()) else {
+                    return fail(echo, "mn.worker.request", "project file missing path".into());
+                };
+                let Some(fb64) = f.get("source_b64").and_then(|v| v.as_str()) else {
+                    return fail(
+                        echo,
+                        "mn.worker.request",
+                        format!("project file {fpath} missing source_b64"),
+                    );
+                };
+                let Ok(fbytes) = base64::engine::general_purpose::STANDARD.decode(fb64) else {
+                    return fail(
+                        echo,
+                        "mn.worker.request",
+                        format!("project file {fpath} has invalid base64"),
+                    );
+                };
+                let Ok(fsrc) = String::from_utf8(fbytes) else {
+                    return fail(
+                        echo,
+                        "mn.worker.request",
+                        format!("project file {fpath} is not UTF-8"),
+                    );
+                };
+                if files.insert(fpath.to_string(), fsrc).is_some() {
+                    return fail(
+                        echo,
+                        "mn.worker.request",
+                        format!("duplicate project path {fpath}"),
+                    );
+                }
+            }
+            driver.request_language_project(
+                proj_entry_path,
+                files,
+                &entry,
+                &caps,
+                Path::new(&workdir),
+                tracelib.as_deref(),
+            )
+        } else {
+            driver.request_language_with(
+                &source,
+                &module_path,
+                &entry,
+                &caps,
+                Path::new(&workdir),
+                tracelib.as_deref(),
+                foreign_link,
+            )
+        };
         let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
         let mut ok = serde_json::json!({
             "recipe": LANGUAGE_RECIPE,
@@ -1827,11 +1992,29 @@ mod case_run {
                         resp["ok"]["diagnostic"] =
                             serde_json::json!({"code": "lang.error", "message": message});
                     }
-                    None => {
-                        resp["ok"]["exit_code"] = serde_json::json!(r.exit_code);
-                        resp["ok"]["stderr_hex"] = serde_json::json!(hex(&r.stderr));
-                        resp["ok"]["stdout_hex"] = serde_json::json!(hex(&r.stdout));
-                    }
+                    None => match language_run_trap(r.exit_code, &r.stderr, lang_nonce) {
+                        Some(trap_code) => {
+                            resp["ok"]["diagnostic"] = serde_json::json!({
+                                "code": trap_code,
+                                "message": format!("native language runtime trap ({trap_code})"),
+                            });
+                        }
+                        None => {
+                            if let Some((channel, text)) =
+                                language_run_result(r.exit_code, &r.stderr, lang_nonce)
+                            {
+                                resp["ok"]["result_channel"] = serde_json::json!(channel);
+                                resp["ok"]["result_text"] = serde_json::json!(text);
+                            }
+                            let clean_stderr = strip_lang_transport_lines(&r.stderr, lang_nonce);
+                            resp["ok"]["exit_code"] = serde_json::json!(r.exit_code);
+                            resp["ok"]["stderr_hex"] = serde_json::json!(hex(&clean_stderr));
+                            resp["ok"]["stdout_hex"] = serde_json::json!(hex(&r.stdout));
+                            if let Some(nodes) = observe_node_facts(&source, &module_path) {
+                                resp["ok"]["nodes"] = serde_json::json!(nodes);
+                            }
+                        }
+                    },
                 }
                 println!("{resp}");
                 ExitCode::SUCCESS
@@ -1848,6 +2031,50 @@ mod case_run {
             }
             _ => fail(echo, "mn.worker.internal", "inconsistent result".into()),
         }
+    }
+
+    /// PLAN-1164 (T-04 / F3): observe AGE domain node CPU facts on the exact
+    /// same source via the shared 979 producer (`observe_age_h0`). Runs only
+    /// when the source parses with a `node` item — zero cost otherwise.
+    fn observe_node_facts(source: &str, path: &str) -> Option<Vec<serde_json::Value>> {
+        use ace_core::source::{parse_program_with, SourceProfile};
+        let program = parse_program_with(source, SourceProfile::Auto).ok()?;
+        let has_node = program
+            .items
+            .iter()
+            .any(|item| matches!(item, ace_core::source::ast::Item::Node(_)));
+        if !has_node {
+            return None;
+        }
+        let observed = ace_av::age_h0::observe_age_h0(
+            source,
+            path,
+            ace_core::source::age_h0::LegacyWidgetAlias::Reject,
+        )
+        .ok()?;
+        if observed.nodes.is_empty() {
+            return None;
+        }
+        Some(
+            observed
+                .nodes
+                .iter()
+                .map(|n| {
+                    serde_json::json!({
+                        "name": n.name,
+                        "head_role": n.head_role,
+                        "view": {
+                            "role": n.view.role,
+                            "texts": n.view.texts.iter().map(|t| serde_json::json!({
+                                "role": t.role,
+                                "value": t.value,
+                                "kind": format!("{:?}", t.kind),
+                            })).collect::<Vec<_>>(),
+                        },
+                    })
+                })
+                .collect(),
+        )
     }
 }
 

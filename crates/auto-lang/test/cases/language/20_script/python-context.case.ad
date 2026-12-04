@@ -39,9 +39,9 @@ exit: 42
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no local named `int` in scope"
-skip-owner: "PLAN-1068"
+skip-issue: "AC-SCOPE-PYTHON"
+skip-reason: "ruling (PLAN-1164): Python foreign provider (use.py) is outside direct native AC PE scope; owned by AV and A2PY lanes (docs/specs/auto-ac/project.md)"
+skip-owner: "PLAN-1164"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 42
@@ -89,9 +89,9 @@ error-span: "51..61"
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no local named `int` in scope"
-skip-owner: "PLAN-1068"
+skip-issue: "AC-SCOPE-PYTHON"
+skip-reason: "ruling (PLAN-1164): Python foreign provider (use.py) is outside direct native AC PE scope; owned by AV and A2PY lanes (docs/specs/auto-ac/project.md)"
+skip-owner: "PLAN-1164"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 42
@@ -162,9 +162,9 @@ error-span: "45..55"
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-F1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no local named `int` in scope"
-skip-owner: "PLAN-1068"
+skip-issue: "AC-SCOPE-PYTHON"
+skip-reason: "ruling (PLAN-1164): Python foreign provider (use.py) is outside direct native AC PE scope; owned by AV and A2PY lanes (docs/specs/auto-ac/project.md)"
+skip-owner: "PLAN-1164"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 diagnostics: "source-v1"
@@ -222,9 +222,9 @@ error-span: "81..92"
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `list` in this module"
-skip-owner: "PLAN-1068"
+skip-issue: "AC-SCOPE-PYTHON"
+skip-reason: "ruling (PLAN-1164): Python foreign provider (use.py) is outside direct native AC PE scope; owned by AV and A2PY lanes (docs/specs/auto-ac/project.md)"
+skip-owner: "PLAN-1164"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 42
@@ -277,9 +277,9 @@ exit: 7
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `list` in this module"
-skip-owner: "PLAN-1068"
+skip-issue: "AC-SCOPE-PYTHON"
+skip-reason: "ruling (PLAN-1164): Python foreign provider (use.py) is outside direct native AC PE scope; owned by AV and A2PY lanes (docs/specs/auto-ac/project.md)"
+skip-owner: "PLAN-1164"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 7
@@ -345,9 +345,9 @@ exit: 42
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `StringIO` in this module"
-skip-owner: "PLAN-1068"
+skip-issue: "AC-SCOPE-PYTHON"
+skip-reason: "ruling (PLAN-1164): Python foreign provider (use.py) is outside direct native AC PE scope; owned by AV and A2PY lanes (docs/specs/auto-ac/project.md)"
+skip-owner: "PLAN-1164"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 42
@@ -395,9 +395,9 @@ exit: 42
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `str` in this module"
-skip-owner: "PLAN-1068"
+skip-issue: "AC-SCOPE-PYTHON"
+skip-reason: "ruling (PLAN-1164): Python foreign provider (use.py) is outside direct native AC PE scope; owned by AV and A2PY lanes (docs/specs/auto-ac/project.md)"
+skip-owner: "PLAN-1164"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 42
@@ -449,9 +449,9 @@ exit: 0
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `arange` in this module"
-skip-owner: "PLAN-1068"
+skip-issue: "AC-SCOPE-PYTHON"
+skip-reason: "ruling (PLAN-1164): Python foreign provider (use.py) is outside direct native AC PE scope; owned by AV and A2PY lanes (docs/specs/auto-ac/project.md)"
+skip-owner: "PLAN-1164"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
@@ -561,9 +561,9 @@ end
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no local named `int` in scope"
-skip-owner: "PLAN-1068"
+skip-issue: "AC-SCOPE-PYTHON"
+skip-reason: "ruling (PLAN-1164): Python foreign provider (use.py) is outside direct native AC PE scope; owned by AV and A2PY lanes (docs/specs/auto-ac/project.md)"
+skip-owner: "PLAN-1164"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
@@ -621,9 +621,9 @@ end
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `StringIO` in this module"
-skip-owner: "PLAN-1068"
+skip-issue: "AC-SCOPE-PYTHON"
+skip-reason: "ruling (PLAN-1164): Python foreign provider (use.py) is outside direct native AC PE scope; owned by AV and A2PY lanes (docs/specs/auto-ac/project.md)"
+skip-owner: "PLAN-1164"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
@@ -672,9 +672,9 @@ caught: PyException TypeError: 'int' object is not callable
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no local named `int` in scope"
-skip-owner: "PLAN-1068"
+skip-issue: "AC-SCOPE-PYTHON"
+skip-reason: "ruling (PLAN-1164): Python foreign provider (use.py) is outside direct native AC PE scope; owned by AV and A2PY lanes (docs/specs/auto-ac/project.md)"
+skip-owner: "PLAN-1164"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
@@ -728,9 +728,9 @@ exit: 42
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `StringIO` in this module"
-skip-owner: "PLAN-1068"
+skip-issue: "AC-SCOPE-PYTHON"
+skip-reason: "ruling (PLAN-1164): Python foreign provider (use.py) is outside direct native AC PE scope; owned by AV and A2PY lanes (docs/specs/auto-ac/project.md)"
+skip-owner: "PLAN-1164"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 42
@@ -781,9 +781,9 @@ exit: 42
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `StringIO` in this module"
-skip-owner: "PLAN-1068"
+skip-issue: "AC-SCOPE-PYTHON"
+skip-reason: "ruling (PLAN-1164): Python foreign provider (use.py) is outside direct native AC PE scope; owned by AV and A2PY lanes (docs/specs/auto-ac/project.md)"
+skip-owner: "PLAN-1164"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 42

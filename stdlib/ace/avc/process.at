@@ -1,0 +1,8 @@
+// PLAN-1219 T-03: the AV/C stdlib `process` contract face (public API record).
+// Sentinels: -2 = empty name, -7 = invalid env name (NUL or '='), -9 = overlong,
+// -8 = OS error, -203 = env unset.
+pub spec fn avc_proc_pid(tag str) int
+pub spec fn avc_proc_env_len(name str) int
+pub spec fn avc_proc_env_has(name str) bool
+pub spec fn avc_proc_cwd_len(tag str) int
+pub spec fn avc_proc_exit_normalize(tag str, code int) int

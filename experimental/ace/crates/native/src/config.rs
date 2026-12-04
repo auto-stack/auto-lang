@@ -161,6 +161,104 @@ pub fn language_run_error(exit_code: Option<i32>, stderr: &[u8], nonce: u64) -> 
     }
     None
 }
+
+/// PLAN-1164 (D-1144-04): authenticate a native runtime trap line on stderr
+/// (`MN-LANG-TRAP <16-hex-nonce> <mn.trap.*>`) paired with exit 70.
+/// Unauthenticated or mismatched-nonce lines are ignored so guest output
+/// cannot forge a runtime trap diagnosis.
+pub fn language_run_trap(exit_code: Option<i32>, stderr: &[u8], nonce: u64) -> Option<String> {
+    const ALLOWED: &[&str] = &[
+        "mn.trap.list-index",
+        "mn.trap.int-overflow",
+        "mn.trap.div-by-zero",
+        "mn.trap.dyn-type",
+        "mn.trap.object-missing",
+        "mn.trap.object-cycle",
+        "mn.trap.object-duplicate",
+        "mn.trap.global-moved",
+        "mn.trap.variant-arm",
+        "mn.trap.resource",
+    ];
+    if exit_code != Some(TRAP_EXIT_CODE) || nonce == 0 {
+        return None;
+    }
+    let prefix = format!("MN-LANG-TRAP {nonce:016x} ");
+    let mut found: Option<String> = None;
+    for raw in stderr.split(|b| *b == b'\n') {
+        let Ok(line) = std::str::from_utf8(raw.trim_ascii_end()) else {
+            continue;
+        };
+        let Some(kind) = line.strip_prefix(&prefix) else {
+            continue;
+        };
+        if !ALLOWED.contains(&kind) || found.replace(kind.to_string()).is_some() {
+            return None;
+        }
+    }
+    found
+}
+
+/// PLAN-1164 (T-03): authenticate a language-lane text/object result frame on
+/// stderr (`MN-LANG-RESULT <16-hex-nonce> <text|object> <hex-utf8>`) paired
+/// with exit 0. Separate from guest `stdout` so `print(...)` and returned
+/// values are observed independently.
+pub fn language_run_result(
+    exit_code: Option<i32>,
+    stderr: &[u8],
+    nonce: u64,
+) -> Option<(String, String)> {
+    if exit_code != Some(0) || nonce == 0 {
+        return None;
+    }
+    let prefix = format!("MN-LANG-RESULT {nonce:016x} ");
+    let mut found: Option<(String, String)> = None;
+    for raw in stderr.split(|b| *b == b'\n') {
+        let Ok(line) = std::str::from_utf8(raw.trim_ascii_end()) else {
+            continue;
+        };
+        let Some(rest) = line.strip_prefix(&prefix) else {
+            continue;
+        };
+        let (channel, hex) = rest.split_once(' ')?;
+        if !matches!(channel, "text" | "object") || hex.len() % 2 != 0 {
+            return None;
+        }
+        let mut bytes = Vec::with_capacity(hex.len() / 2);
+        let raw_hex = hex.as_bytes();
+        let mut i = 0;
+        while i < raw_hex.len() {
+            let hi = (raw_hex[i] as char).to_digit(16)?;
+            let lo = (raw_hex[i + 1] as char).to_digit(16)?;
+            bytes.push(((hi << 4) | lo) as u8);
+            i += 2;
+        }
+        let text = String::from_utf8(bytes).ok()?;
+        if found.replace((channel.to_string(), text)).is_some() {
+            return None;
+        }
+    }
+    found
+}
+
+/// Strip authenticated internal `MN-LANG-RESULT` / `MN-LANG-TRAP` transport
+/// lines from stderr before exposing guest stderr bytes.
+pub fn strip_lang_transport_lines(stderr: &[u8], nonce: u64) -> Vec<u8> {
+    if nonce == 0 {
+        return stderr.to_vec();
+    }
+    let res_prefix = format!("MN-LANG-RESULT {nonce:016x} ");
+    let trap_prefix = format!("MN-LANG-TRAP {nonce:016x} ");
+    let mut out = Vec::with_capacity(stderr.len());
+    for chunk in stderr.split_inclusive(|b| *b == b'\n') {
+        if let Ok(line) = std::str::from_utf8(chunk) {
+            if line.starts_with(&res_prefix) || line.starts_with(&trap_prefix) {
+                continue;
+            }
+        }
+        out.extend_from_slice(chunk);
+    }
+    out
+}
 /// The console shim symbol every console unit's HostCall emission
 /// targets; defined once per console link by the shim object (kernel32
 /// GetStdHandle/WriteFile + the cumulative run-byte counter).
@@ -357,7 +455,10 @@ pub const SOURCE_MEMO_LAYER: LayerSpec = LayerSpec {
 
 #[cfg(test)]
 mod status_word_tests {
-    use super::{STATUS_LANG_FAIL, STATUS_TRAP_BASE};
+    use super::{
+        language_run_result, language_run_trap, strip_lang_transport_lines, STATUS_LANG_FAIL,
+        STATUS_TRAP_BASE, TRAP_EXIT_CODE,
+    };
 
     #[test]
     fn the_lang_fail_word_never_collides_with_a_guard_status() {
@@ -367,5 +468,44 @@ mod status_word_tests {
             assert_ne!(guard, STATUS_LANG_FAIL, "reason {reason} collides");
             assert!(guard < 0);
         }
+    }
+
+    #[test]
+    fn language_run_result_authenticates_nonce_and_strips_transport() {
+        let nonce = 0x1234_5678_9abc_def0_u64;
+        // "hello" = 68656c6c6f
+        let stderr = format!("guest err\nMN-LANG-RESULT {nonce:016x} text 68656c6c6f\nMN-COLL live=0\n");
+        assert_eq!(
+            language_run_result(Some(0), stderr.as_bytes(), nonce),
+            Some(("text".into(), "hello".into()))
+        );
+        // Wrong nonce, zero nonce, or non-zero exit must never authenticate.
+        assert_eq!(language_run_result(Some(0), stderr.as_bytes(), nonce ^ 1), None);
+        assert_eq!(language_run_result(Some(0), stderr.as_bytes(), 0), None);
+        assert_eq!(language_run_result(Some(1), stderr.as_bytes(), nonce), None);
+        // Object channel round-trips UTF-8.
+        let obj_hex = "7b613a20312c20623a20327d"; // {a: 1, b: 2}
+        let obj_stderr = format!("MN-LANG-RESULT {nonce:016x} object {obj_hex}\n");
+        assert_eq!(
+            language_run_result(Some(0), obj_stderr.as_bytes(), nonce),
+            Some(("object".into(), "{a: 1, b: 2}".into()))
+        );
+        // Transport stripping removes only the authenticated line.
+        let stripped = strip_lang_transport_lines(stderr.as_bytes(), nonce);
+        assert_eq!(String::from_utf8(stripped).unwrap(), "guest err\nMN-COLL live=0\n");
+    }
+
+    #[test]
+    fn language_run_trap_authenticates_nonce_and_rejects_unknown_or_forged() {
+        let nonce = 0xfedc_ba98_7654_3210_u64;
+        let stderr = format!("MN-COLL-TRAP code=21\nMN-LANG-TRAP {nonce:016x} mn.trap.list-index\n");
+        assert_eq!(
+            language_run_trap(Some(TRAP_EXIT_CODE), stderr.as_bytes(), nonce),
+            Some("mn.trap.list-index".into())
+        );
+        assert_eq!(language_run_trap(Some(0), stderr.as_bytes(), nonce), None);
+        assert_eq!(language_run_trap(Some(TRAP_EXIT_CODE), stderr.as_bytes(), nonce ^ 1), None);
+        let bogus = format!("MN-LANG-TRAP {nonce:016x} mn.trap.bogus\n");
+        assert_eq!(language_run_trap(Some(TRAP_EXIT_CODE), bogus.as_bytes(), nonce), None);
     }
 }

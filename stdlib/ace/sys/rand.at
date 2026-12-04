@@ -80,3 +80,38 @@ fn hex_digit(v int) Str {
 fn HEX_CHARS() Str {
     return "0123456789abcdef"
 }
+
+// PLAN-1229 T-02: raw CSPRNG byte fill into caller List<int> (additive).
+pub fn secure_bytes(n int, out List<int>) int {
+    if (n < 0 || n > 32768) {
+        return -3
+    }
+    if (n == 0) {
+        return 0
+    }
+    let region = buf_alloc(n)
+    if (region < 0) {
+        return region
+    }
+    let r = pf_rand_fill(region, 0, n)
+    if (r != 0) {
+        let _df = buf_free(region)
+        return r
+    }
+    var i = 0
+    for (i < n) {
+        let b = mem_read_u8(region, i)
+        if (b < 0) {
+            let _df2 = buf_free(region)
+            return -8
+        }
+        out.push(b)
+        i = i + 1
+    }
+    let _df3 = buf_free(region)
+    return n
+}
+
+pub fn secure_u32_pair(out List<int>) int {
+    return secure_bytes(8, out)
+}

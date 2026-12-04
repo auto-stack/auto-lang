@@ -104,9 +104,11 @@ mod tests {
         // here first, before any host qualification compares the pin.
         // PLAN-961: re-pinned — the C runtime gained the numeric helper
         // family (typed channels, checked matrix, shifts, conversions).
+        // D-1068-C-RUNTIME-PIN (PLAN-972 T-03/T-08/T-09): re-pinned for C
+        // collections numeric/closure/variant/float helpers.
         assert_eq!(
             ace_a2x_core::sha256::sha256_hex(runtime_source(&[]).as_bytes()),
-            "bd260a8b7d62f2b2956488fdeabffcf027605da89608ff81865cf8a8151de12d"
+            "0a4f68e30d7c445f2772ba480b4ac828c9dc6e27489e39af27ba40dc5a440299"
         );
     }
 

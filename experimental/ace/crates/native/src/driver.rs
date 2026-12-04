@@ -178,6 +178,210 @@ pub(crate) fn compile_escalating(
 /// reuses it (never a second parser) and lowers with the shared
 /// `lower_checked_auto_language`. The prepare hook mirrors the AV caller:
 /// generic instances are materialised by the shared source-query pass.
+/// PLAN-1164 (T-04): prepared foreign provider link closure passed into a
+/// single `request_language_with` call (never compiled in the driver).
+#[derive(Clone, Debug)]
+pub struct LanguageForeignLink {
+    pub environment: ace_foreign_contract::manual::AdmittedForeign,
+    pub import_lib: std::path::PathBuf,
+    pub runtime_dll: std::path::PathBuf,
+    pub runtime_dll_name: String,
+}
+
+pub(crate) fn compile_language_foreign(
+    src: &str,
+    module_path: &str,
+    caps: &[String],
+    foreign: &ace_foreign_contract::manual::AdmittedForeign,
+) -> Result<Domain, sd::CompileFailure> {
+    let profile = sd::SourceProfile::Language;
+    match ace_core::source::adapter::compile_language_source_with_foreign(
+        src,
+        module_path,
+        caps,
+        foreign,
+    ) {
+        Ok(compiled) => Ok(Domain::LanguageAuto(compiled)),
+        Err(diagnostics) => Err(sd::CompileFailure {
+            profile,
+            attempted: vec![profile],
+            surface_rejections: Vec::new(),
+            diagnostics,
+        }),
+    }
+}
+
+pub(crate) fn prepare_ct_language(
+    program: &mut ace_core::source::ast::Program,
+    source: &str,
+    path: &str,
+    caps: &[String],
+) -> Result<(), Vec<ace_core::atom_text::Diagnostic>> {
+    use sha2::{Digest, Sha256};
+    let sites = ace_source_cte::schedule::all_hash_sites(program);
+    let Some((_, span)) = sites.first() else {
+        return Ok(());
+    };
+    if !caps
+        .iter()
+        .any(|cap| cap == ace_core::source::cst::CT_CAPABILITY)
+    {
+        return Err(vec![ace_core::atom_text::Diagnostic::new(
+            ace_core::atom_text::Stage::Bind,
+            "source.cte.capability",
+            "a compile-time expression requires ac.source.cte.scalar/v1",
+            *span,
+        )]);
+    }
+    let mut axes = caps.to_vec();
+    let context = ace_core::source::packages::PackageAssemblyContext::local_av();
+    axes.push(context.identity());
+    axes.push(format!("{:?}", context.sys_facts()));
+    axes.push(ace_lowering::AUTO_LANGUAGE_MIR_LOWERING_VERSION.into());
+    let mut hasher = Sha256::new();
+    hasher.update(source.as_bytes());
+    let identity: String = hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let mut service =
+        ace_source_cte::CtService::for_auto(ace_source_cte::MemoryEnvelopeSink::new(), axes);
+    service.bind_source_closure(identity);
+    ace_source_cte::product::prepare_auto_ct(&mut service, program, source, path, caps)
+}
+
+fn project_module_input(
+    path: &str,
+    source: String,
+) -> Option<ace_core::source::packages::PackageModuleInput> {
+    let (package, file) = path.split_once('/').unwrap_or(("auto", path));
+    let id = file.strip_suffix(".at").or_else(|| file.strip_suffix(".as"))?;
+    let valid_segment = |part: &str| {
+        part.bytes()
+            .next()
+            .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
+            && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    };
+    if !valid_segment(package) || !valid_segment(id) {
+        return None;
+    }
+    Some(ace_core::source::packages::PackageModuleInput {
+        package: package.into(),
+        version: "0".into(),
+        id: id.into(),
+        source,
+        provider: None,
+    })
+}
+
+pub(crate) fn compile_language_project(
+    entry_path: &str,
+    files: std::collections::BTreeMap<String, String>,
+    caps: &[String],
+) -> Result<Domain, (String, String, sd::CompileFailure)> {
+    use ace_core::atom_text::{Diagnostic, Stage};
+    let profile = sd::SourceProfile::Language;
+    let make_fail = |path: String, src: String, diagnostics: Vec<Diagnostic>| {
+        (
+            path,
+            src,
+            sd::CompileFailure {
+                profile,
+                attempted: vec![profile],
+                surface_rejections: Vec::new(),
+                diagnostics,
+            },
+        )
+    };
+    let mut paths = std::collections::BTreeMap::new();
+    let mut inputs = Vec::with_capacity(files.len());
+    let mut entry = None;
+    for (path, source) in &files {
+        let Some(module) = project_module_input(path, source.clone()) else {
+            return Err(make_fail(
+                path.clone(),
+                source.clone(),
+                vec![Diagnostic::new(
+                    Stage::Bind,
+                    "source.module-path",
+                    "project files must use module.at or package/module.at",
+                    ace_core::atom_text::Span { start: 0, end: 0 },
+                )],
+            ));
+        };
+        let key = format!("{}::{}", module.package, module.id);
+        if path == entry_path {
+            entry = Some(key.clone());
+        }
+        if paths.insert(key.clone(), path.clone()).is_some() {
+            return Err(make_fail(
+                path.clone(),
+                source.clone(),
+                vec![Diagnostic::new(
+                    Stage::Bind,
+                    "source.module-identity",
+                    format!("duplicate package module {key}"),
+                    ace_core::atom_text::Span { start: 0, end: 0 },
+                )],
+            ));
+        }
+        inputs.push(module);
+    }
+    let Some(entry) = entry else {
+        let src = files.get(entry_path).cloned().unwrap_or_default();
+        return Err(make_fail(
+            entry_path.to_string(),
+            src,
+            vec![Diagnostic::new(
+                Stage::Bind,
+                "source.module-path",
+                "project files must use module.at or package/module.at",
+                ace_core::atom_text::Span { start: 0, end: 0 },
+            )],
+        ));
+    };
+    match ace_source_query::modules::packages::compile_package_product_auto_prepared(
+        &inputs,
+        &entry,
+        caps,
+        ace_core::source::cst::FrontBudget::WORK_OWNED_64MIB,
+        |bound| {
+            if !bound
+                .segments
+                .iter()
+                .any(|segment| segment.source.contains('#'))
+            {
+                return Ok(());
+            }
+            let mut source = String::with_capacity(bound.source_len());
+            for segment in &bound.segments {
+                while source.len() < segment.start {
+                    source.push('\n');
+                }
+                source.push_str(&segment.source);
+            }
+            prepare_ct_language(&mut bound.program, &source, &entry, &bound.capabilities)
+        },
+    ) {
+        Ok(product) => Ok(Domain::LanguageAuto(product.compiled)),
+        Err(ds) => {
+            let d = &ds[0];
+            let failing_path = paths
+                .get(&d.module)
+                .map(String::as_str)
+                .unwrap_or(entry_path)
+                .to_string();
+            let failing_source = files.get(&failing_path).cloned().unwrap_or_default();
+            Err(make_fail(
+                failing_path,
+                failing_source,
+                vec![d.diagnostic.clone()],
+            ))
+        }
+    }
+}
+
 pub(crate) fn compile_language(
     src: &str,
     module_path: &str,
@@ -188,9 +392,12 @@ pub(crate) fn compile_language(
         src,
         module_path,
         caps,
-        |program, _projected, has_instances| {
+        |program, projected, has_instances| {
             if has_instances {
                 ace_source_query::instantiate_auto_program(program, module_path, caps)?;
+            }
+            if src.contains('#') {
+                prepare_ct_language(program, projected, module_path, caps)?;
             }
             Ok(())
         },
@@ -326,6 +533,12 @@ pub struct MnDriver {
     /// (consumed by `finish_collections` / `finish_closures`, like the exit
     /// mode).
     pub(crate) collections_lang_error: bool,
+    /// PLAN-1164: per-request nonce consumed by the cell-lane wrappers
+    /// (`finish_collections` / `finish_closures`) when admitted.
+    pub(crate) collections_lang_nonce: u64,
+    /// PLAN-1164 (T-04): prepared foreign provider link artifacts active for
+    /// the current `request_language_with` call only.
+    foreign_language: Option<LanguageForeignLink>,
     /// PLAN-1170 (round-2 review): the language-error nonce of the NEXT
     /// language-route request(s) — the worker generates one per request and
     /// hands it over through `set_lang_nonce`; 0 (the default) means "no
@@ -405,6 +618,8 @@ impl MnDriver {
             pending_source_memo: None,
             collections_exit_mode: crate::collections_lower::ExitMode::Cell,
             collections_lang_error: false,
+            collections_lang_nonce: 0,
+            foreign_language: None,
             lang_nonce: 0,
             last_source_memo: std::collections::HashMap::new(),
         }
@@ -426,6 +641,8 @@ impl MnDriver {
             pending_source_memo: None,
             collections_exit_mode: crate::collections_lower::ExitMode::Cell,
             collections_lang_error: false,
+            collections_lang_nonce: 0,
+            foreign_language: None,
             lang_nonce: 0,
             last_source_memo: std::collections::HashMap::new(),
         })
@@ -448,6 +665,8 @@ impl MnDriver {
             pending_source_memo: None,
             collections_exit_mode: crate::collections_lower::ExitMode::Cell,
             collections_lang_error: false,
+            collections_lang_nonce: 0,
+            foreign_language: None,
             lang_nonce: 0,
             last_source_memo: std::collections::HashMap::new(),
         }
@@ -537,25 +756,113 @@ impl MnDriver {
         workdir: &Path,
         trace_lib: Option<&Path>,
     ) -> MnRequest {
+        self.request_language_with(src, "mn.at", entry, caps, workdir, trace_lib, None)
+    }
+
+    /// PLAN-1164 (T-02 / T-04): language-lane request supporting explicit
+    /// module path (`.at` vs `.as` auto-script dialect) and optional prepared
+    /// foreign provider link closure (`use.rs` / `use.c`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn request_language_with(
+        &mut self,
+        src: &str,
+        module_path: &str,
+        entry: &str,
+        caps: &[String],
+        workdir: &Path,
+        trace_lib: Option<&Path>,
+        foreign: Option<LanguageForeignLink>,
+    ) -> MnRequest {
         let mut obs = Obs::default();
+        self.foreign_language = None;
         let result = if src.len() > MAX_INPUT_BYTES {
             Err(MnError::Unsupported(
                 "input-size",
                 format!("source is {} bytes, above the frozen input cap", src.len()),
             ))
         } else {
-            compile_language(src, "mn.at", caps)
+            let compiled = match &foreign {
+                Some(f) => compile_language_foreign(src, module_path, caps, &f.environment),
+                None => compile_language(src, module_path, caps),
+            };
+            compiled
                 .map_err(|failure| {
                     obs.counter("frontend_reject", 1);
                     sd::mn_error_from_compile_failure(
                         src,
-                        "mn.at",
+                        module_path,
                         failure,
                         sd::Operation::cold(src),
                     )
                 })
                 .and_then(|compiled| {
+                    self.foreign_language = foreign;
                     let snapshot = ace_av_core::contract::fnv1a64(src.as_bytes());
+                    let r = self.run_arm(
+                        compiled.arm(),
+                        compiled.checked(),
+                        entry,
+                        workdir,
+                        trace_lib,
+                        snapshot,
+                        &mut obs,
+                    );
+                    self.foreign_language = None;
+                    r.map_err(|e| match e {
+                        MnError::MirVerify {
+                            code,
+                            message,
+                            span,
+                        } => sd::mn_error_from_mir_verify(
+                            src,
+                            module_path,
+                            &code,
+                            message,
+                            span,
+                            sd::Operation::cold(src),
+                        ),
+                        other => other,
+                    })
+                })
+        };
+        self.foreign_language = None;
+        MnRequest::of(result, obs, workdir)
+    }
+
+    /// PLAN-1171 (T-04): multi-file / package language-lane request using the
+    /// shared `compile_package_product_auto_prepared` front door.
+    #[allow(clippy::too_many_arguments)]
+    pub fn request_language_project(
+        &mut self,
+        entry_path: &str,
+        files: std::collections::BTreeMap<String, String>,
+        entry: &str,
+        caps: &[String],
+        workdir: &Path,
+        trace_lib: Option<&Path>,
+    ) -> MnRequest {
+        let mut obs = Obs::default();
+        self.foreign_language = None;
+        let total_bytes: usize = files.values().map(|s| s.len()).sum();
+        let entry_src = files.get(entry_path).cloned().unwrap_or_default();
+        let result = if total_bytes > MAX_INPUT_BYTES {
+            Err(MnError::Unsupported(
+                "input-size",
+                format!("project source is {total_bytes} bytes, above the frozen input cap"),
+            ))
+        } else {
+            compile_language_project(entry_path, files, caps)
+                .map_err(|(failing_path, failing_src, failure)| {
+                    obs.counter("frontend_reject", 1);
+                    sd::mn_error_from_compile_failure(
+                        &failing_src,
+                        &failing_path,
+                        failure,
+                        sd::Operation::cold(&failing_src),
+                    )
+                })
+                .and_then(|compiled| {
+                    let snapshot = ace_av_core::contract::fnv1a64(entry_src.as_bytes());
                     self.run_arm(
                         compiled.arm(),
                         compiled.checked(),
@@ -565,6 +872,21 @@ impl MnDriver {
                         snapshot,
                         &mut obs,
                     )
+                    .map_err(|e| match e {
+                        MnError::MirVerify {
+                            code,
+                            message,
+                            span,
+                        } => sd::mn_error_from_mir_verify(
+                            &entry_src,
+                            entry_path,
+                            &code,
+                            message,
+                            span,
+                            sd::Operation::cold(&entry_src),
+                        ),
+                        other => other,
+                    })
                 })
         };
         MnRequest::of(result, obs, workdir)
@@ -933,10 +1255,26 @@ impl MnDriver {
                     MnError::Resource("adapter", message)
                 }
             })?;
+            if arm == Arm::Language {
+                if let Err(MirVerifyError::Invalid {
+                    code,
+                    message,
+                    span,
+                }) = verify_mir(&module)
+                {
+                    return Err(MnError::MirVerify {
+                        code,
+                        message,
+                        span: span.map(|s| (s.start as usize, s.end as usize)),
+                    });
+                }
+            }
             if closures::module_has_closure_instructions(&module) {
                 let units = if arm == Arm::Language {
                     let caps = ace_lowering::hir_adapter::base_capabilities(checked);
-                    closures::units_from_checked_with(checked, snapshot, &caps, true)?
+                    closures::units_from_checked_with_platform(
+                        checked, snapshot, &caps, true, false, entry,
+                    )?
                 } else {
                     closures::units_from_checked(checked, snapshot)?
                 };
@@ -1130,7 +1468,9 @@ impl MnDriver {
             let units = if arm == Arm::Language {
                 let mut caps = ace_lowering::hir_adapter::base_capabilities(checked);
                 caps.extend(granted_caps.iter().cloned());
-                closures::units_from_checked_with(checked, snapshot, &caps, true)?
+                closures::units_from_checked_with_platform(
+                    checked, snapshot, &caps, true, false, entry,
+                )?
             } else if capability_lane {
                 // PLAN-1147 T-02: the ordinary project's per-function units
                 // carry the whole module's base capabilities plus the
@@ -1250,12 +1590,21 @@ impl MnDriver {
                     .map(|h| h.symbol.as_str()),
             )?;
         }
+        let foreign_env = if arm == Arm::Language {
+            self.foreign_language
+                .as_ref()
+                .map(|f| f.environment.clone())
+        } else {
+            None
+        };
         let emit_fn: &dyn Fn(&MirModule) -> Result<emit::UnitObject, MnError> =
             match (&sched_ctx, arm) {
                 (Some(ctx), _) => {
                     &|unit| emit::emit_language_sched_unit_coff_with(unit, ctx, lang_err)
                 }
-                (None, Arm::Language) => &|unit| emit::emit_language_unit_coff_with(unit, lang_err),
+                (None, Arm::Language) => &|unit| {
+                    emit::emit_language_unit_coff_with_foreign(unit, lang_err, foreign_env.as_ref())
+                },
                 (None, _) => &emit::emit_unit_coff,
             };
         let meta_for = |unit: &MirModule, fp: String| {
@@ -1518,6 +1867,11 @@ impl MnDriver {
                 support_libs.push(t.clone());
             }
         }
+        if arm == Arm::Language {
+            if let Some(f) = &self.foreign_language {
+                support_libs.push(f.import_lib.clone());
+            }
+        }
         let linked = obs.span("link", |o| {
             o.counter("link_invocations", 1);
             link_driver::link_only(
@@ -1529,6 +1883,22 @@ impl MnDriver {
                 &format!("manifest-fp {fp}\nunits {}\n", manifest.units.len()),
             )
         })?;
+        // PLAN-1164 (T-04): stage the prepared provider DLL beside the linked
+        // PE so Windows's loader resolves the import library's runtime module.
+        if arm == Arm::Language {
+            if let Some(f) = &self.foreign_language {
+                if let Some(exe_dir) = linked.exe_path.parent() {
+                    let dst = exe_dir.join(&f.runtime_dll_name);
+                    std::fs::copy(&f.runtime_dll, &dst).map_err(|e| {
+                        MnError::Infra(format!(
+                            "stage prepared provider dll {} -> {}: {e}",
+                            f.runtime_dll.display(),
+                            dst.display()
+                        ))
+                    })?;
+                }
+            }
+        }
         // Ledger peaks enter the observable trace (T-05 evidence).
         let peaks = obs.ledger.peaks();
         let peak_total = obs.ledger.peak_total();
@@ -2216,5 +2586,61 @@ mod p969_audit03_tests {
             ),
             diag("source.syntax", Stage::Text, "y", None),
         ]));
+    }
+
+    #[test]
+    fn compile_language_wires_cte_positive_and_capability_negatives() {
+        let ok_src = "fn sum(a int, b int) int { return a + b }\nfn main() int { let n = #{ sum(20, 22) }; return n }";
+        if let Err(e) = compile_language(
+            ok_src,
+            "cte.at",
+            &[ace_core::source::cst::CT_CAPABILITY.to_string()],
+        ) {
+            panic!("expected CTE compile success, got {e:?}");
+        }
+
+        let err = match compile_language(ok_src, "cte.at", &[]) {
+            Err(e) => e,
+            Ok(_) => panic!("missing CTE capability must reject"),
+        };
+        assert_eq!(err.diagnostics[0].code, "source.cte.capability");
+
+        let io_src = "fn helper() int { print(42); return 42 }\nfn main() int { return #{ helper() } }";
+        let io_err = match compile_language(
+            io_src,
+            "cte_io.at",
+            &[ace_core::source::cst::CT_CAPABILITY.to_string()],
+        ) {
+            Err(e) => e,
+            Ok(_) => panic!("forbidden IO in CTE must reject"),
+        };
+        assert_eq!(io_err.diagnostics[0].code, "cte.capability/denied");
+    }
+
+    #[test]
+    fn compile_language_project_resolves_multifile_and_rejects_missing_import() {
+        let files = std::collections::BTreeMap::from([
+            (
+                "main.at".to_string(),
+                "use lib.answer\nfn main() int { return answer() }".to_string(),
+            ),
+            (
+                "lib.at".to_string(),
+                "pub fn answer() int { return 42 }".to_string(),
+            ),
+        ]);
+        if let Err((_, _, e)) = compile_language_project("main.at", files, &[]) {
+            panic!("expected multifile compile success, got {e:?}");
+        }
+
+        let missing = std::collections::BTreeMap::from([(
+            "main.at".to_string(),
+            "use absent.answer\nfn main() int { return answer() }".to_string(),
+        )]);
+        let (_, _, err) = match compile_language_project("main.at", missing, &[]) {
+            Err(e) => e,
+            Ok(_) => panic!("missing import must reject"),
+        };
+        assert_eq!(err.diagnostics[0].code, "source.module-missing");
     }
 }

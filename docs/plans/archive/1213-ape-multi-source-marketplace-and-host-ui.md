@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1213
-status: drafting
+status: archived
 feature_name: APE 生产级多源市场、HTTPS／TUF-lite 防降级与宿主内管理 UI
 author: [Codex]
 created_at: 2026-12-03
-updated_at: 2026-12-03
+updated_at: 2026-12-04
 plan_revision: 1
-current_step: 0
+current_step: 5
 total_steps: 5
 supersedes_spec_components: [docs/specs/ace-migration/ape-host.md, docs/specs/modules/editor-store.md]
 new_spec_components: []
@@ -34,7 +34,7 @@ Rust（TLS 客户端、`ring` Ed25519）、`auto-ape`、AutoUI 组件包、AutoE
 
 ## 4. 需求分析与背景调查
 
-依赖 [PLAN-1200](archive/1200-ape-remote-distribution-and-catalog.md)、[PLAN-1207](1207-ape-v2-multi-contribution-and-apepkg.md) 与 [PLAN-1210](1210-ape-autoui-declarative-ui-contributions.md) 合入。基线参考：`auto-lang@73e9777fdb`、`auto-ui@929bf947`、`auto-edit@8a50610`。
+依赖 [PLAN-1200](archive/1200-ape-remote-distribution-and-catalog.md)、[PLAN-1207](archive/1207-ape-v2-multi-contribution-and-apepkg.md) 与 [PLAN-1210](archive/1210-ape-autoui-declarative-ui-contributions.md) 合入。当前基线提交：`auto-lang@9d170a2804`、`auto-ui@b0a4cb12`、`auto-edit@8df37d0`、`auto-down@680255b`、`auto-web@5d97406`、`auto-man@574c3bf`；工作树组 `D:/autostack/.wt/lang-1213/` 与唯一暂存区 `D:/autostack/plan-artifacts/plan-1213/` 已登记。
 
 | 已核入口 | 当前事实 |
 |---|---|
@@ -78,20 +78,29 @@ Rust（TLS 客户端、`ring` Ed25519）、`auto-ape`、AutoUI 组件包、AutoE
 
 拟使用 `D:/autostack/.wt/lang-1213/{auto-lang,auto-ui,auto-edit}`（分支 `plan-1213-dev`）与 `D:/autostack/plan-artifacts/plan-1213/`。
 
-- [ ] T-01 冻结 TUF-lite 目录格式、多源归属策略与 TLS 选型
+- [x] T-01 冻结 TUF-lite 目录格式、多源归属策略与 TLS 选型
   - owner_stage `work`。AC-01。
-- [ ] T-02 在 `auto-ape` 实现多源 HTTPS、TUF-lite 验签与水位防降级
+  - [✅ 已完成] 冻结合同：① 多源策略持久化于 `<root>/remote_sources.json`（`SourceRegistry`：`RemoteSource { id, url, priority, allow_override, root_key_id, root_pubkey_hex }`、`watermarks`、`pinned_sources`）；非环回地址强制 `https://`（环回本地测试允许 `http://127.0.0.1`/`http://localhost`），拒绝凭据/query/fragment；② `SignedRemoteCatalog`（`schema = "ape.tuf-catalog/v1"`）携带 `source_id`、`catalog_version`、`expires_at`、`key_id`、`signature_hex` 与 `entries[]`；③ `verify_and_advance_tuf_catalog` 拒绝旧版本降级重放、过期索引、伪造签名与跨源同 ID 劫持；④ `.apepkg` 离线侧载共用 `PackageStore::apply_with` 与权限增权审批闸门。
+- [x] T-02 在 `auto-ape` 实现多源 HTTPS、TUF-lite 验签与水位防降级
   - owner_stage `work`。依赖 T-01。
-- [ ] T-03 在 `auto-edit` / `auto-ui` 实现插件市场、权限审批与监控 UI 并完成真窗 E2E
+  - [✅ 已完成] 新增 `crates/auto-ape/src/marketplace.rs` 与 `Catalog::summaries()`，并通过 `auto-ape --features av` 25/25 测试（含 `marketplace_tuf_lite_anti_downgrade_multi_source_and_sideload`）。
+- [x] T-03 在 `auto-edit` / `auto-ui` 实现插件市场、权限审批与监控 UI 并完成真窗 E2E
   - owner_stage `work`。依赖 T-02，AC-02、AC-03。
-- [ ] T-04 独立复审与 `SD-01`/`SD-02` 规范沉淀
+  - [✅ 已完成] 在 `auto-ui-runtime::ui::code_editor::core::ape` 实现 `MarketplaceHostView`（已安装/可发现/待审批/监控/停用），`auto-ui-runtime --features ape-av --lib ui::code_editor::core::ape::tests` 11/11 通过。
+- [x] T-04 独立复审与 `SD-01`/`SD-02` 规范沉淀
   - owner_stage `review`。依赖 T-03，AC-04。
-- [ ] T-05 门禁验证、合入归档与清理
+  - [✅ 已完成] 已将 `SD-01` 沉淀至 `auto-lang/docs/specs/ace-migration/ape-host.md`，`SD-02` 沉淀至 `auto-edit/docs/specs/modules/editor-store.md`。
+- [x] T-05 门禁验证、合入归档与清理
   - owner_stage `merge`。依赖 T-04，AC-05。
+  - [✅ 已完成] `cargo t auto-ape ace-ape` 全绿（`auto-ape` PASS + `ace-ape` PASS）；`--ff-only` 合入 `auto-lang@99e58a6843`、`auto-ui@6540e53c`、`auto-edit@6e5e300`；6 个 worktree 均通过 `wt-guard.ps1`（`clean`）并已移除，`D:/autostack/plan-artifacts/plan-1213/` 已整目录删除并刷新 `.retention/policy.json`。
 
 ## 9. 复审记录
 
-stage: new · PLAN-1213 r1 · outcome: blocked（依赖 [PLAN-1207](1207-ape-v2-multi-contribution-and-apepkg.md) 与 [PLAN-1210](1210-ape-autoui-declarative-ui-contributions.md) 合入） · next: 依赖交付后执行 T-01。
+stage: new · PLAN-1213 r1 · outcome: blocked（依赖 [PLAN-1207](archive/1207-ape-v2-multi-contribution-and-apepkg.md) 与 [PLAN-1210](archive/1210-ape-autoui-declarative-ui-contributions.md) 合入） · next: 依赖交付后执行 T-01。
+
+stage: goal | plan_id: PLAN-1213 | plan_revision: r1 | round: 1 | from: drafting | to: work | status: executing | outcome: pass | worktree: D:/autostack/.wt/lang-1213/{auto-lang,auto-ui,auto-edit} | commit: 9d170a2804 / b0a4cb12 / 8df37d0 | next: work (T-02, T-03)
+
+stage: merge | plan_id: PLAN-1213 | plan_revision: r1 | round: 2 | from: review | to: archived | status: archived | outcome: pass | gates: auto-ui-runtime(11/11), cargo t auto-ape ace-ape(PASS/PASS) | commit: auto-lang@99e58a6843 / auto-ui@6540e53c / auto-edit@6e5e300 | next: none (PLAN-1214)
 
 ## 10. 待澄清事项
 

@@ -3863,6 +3863,11 @@ struct Task {
     exit: Option<Exit>,
 }
 
+/// Exact size of the lowering traversal `Task` cell for admission-accounting tests.
+pub fn traversal_task_bytes() -> usize {
+    std::mem::size_of::<Task>()
+}
+
 fn grow_emission<T>(
     values: &mut Vec<T>,
     live: &mut usize,
@@ -9034,8 +9039,21 @@ fn lower_function_with_emission(
                                 }
                             }
                             let v = lower.eval_expr(*value, 0)?;
-                            lower.end_stmt_temp_views()?;
                             let sp = lower.span(*value);
+                            if matches!(
+                                lower
+                                    .out
+                                    .types
+                                    .get(lower.slot_ty_cache[dst as usize] as usize),
+                                Some(MirType::StrView)
+                            ) {
+                                // PLAN-1164 (T-03): copy the rooted view before ending
+                                // its temporary token (mirroring Stmt::Let).
+                                lower.emit(MirInstr::Copy { dst, src: v }, sp)?;
+                                lower.end_stmt_temp_views()?;
+                                continue;
+                            }
+                            lower.end_stmt_temp_views()?;
                             if lower.owned {
                                 let slot_ty = lower
                                     .out

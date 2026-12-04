@@ -51,12 +51,10 @@ value:9
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `text_byte_len` in this module"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
+caps: ["foreign.scalar", "foreign.resource"]
+foreign: { kind: "rust", provider: "f0_text" }
 exit: 9
 
 ### Notes
@@ -110,12 +108,10 @@ value:0
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `text_byte_len` in this module"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
+caps: ["foreign.scalar", "foreign.resource"]
+foreign: { kind: "rust", provider: "f0_text" }
 exit: 0
 
 ### Notes
@@ -154,12 +150,10 @@ exit: 5
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `c_strlen` in this module"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
+caps: ["foreign.scalar", "foreign.resource"]
+foreign: { kind: "c", provider: "parity1093_c" }
 exit: 5
 
 ### Notes
@@ -200,12 +194,9 @@ stage: "resolve"
 code: "source.foreign-capability"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-F1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `text_byte_len` in this module"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
+foreign: { kind: "rust", provider: "f0_text" }
 diagnostics: "source-v1"
 stage: "resolve"
 code: "source.foreign-capability"
@@ -239,12 +230,10 @@ stage: "resolve"
 code: "source.use-rs.provider"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-F1"
-skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `c_strlen` in this module"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
+caps: ["foreign.scalar", "foreign.resource"]
+foreign: { kind: "c", provider: "parity1093_c" }
 diagnostics: "source-v1"
 stage: "resolve"
 code: "source.use-rs.provider"

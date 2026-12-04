@@ -1,17 +1,17 @@
 ---
 plan_id: PLAN-1216
-status: drafting
+status: executing
 feature_name: ace-os064-package-store-frontdoor-and-future
 author: [Antigravity]
 created_at: 2026-12-03
-updated_at: 2026-12-03
+updated_at: 2026-12-04
 
 supersedes_spec_components: []
 new_spec_components: []
 touched_goals: [GOAL-002]
 
 affects: [ace-core, ace-av]
-current_step: 1
+current_step: 2
 total_steps: 5
 ---
 
@@ -62,8 +62,31 @@ total_steps: 5
 
 ## 执行步骤
 
-- [ ] T-01 创建独立 worktree 并缩出 3 组最小复现用例
+- [x] T-01 创建独立 worktree 并缩出 3 组最小复现用例
 - [ ] T-02 实施包面 Store 与跨单元绑定修复（`A01/A05/A06/A16/A17/A18/A25`）
 - [ ] T-03 实施剩余前门语法与 `link` 修复（`A04/A10/A13/A14/A26`）
 - [ ] T-04 实施 `future` / `.await` 类型修复（`A19/A23/A24`）并补齐全套回归测试
 - [ ] T-05 独立只读复审 `PASS` 后合入 `master` 并归档清理
+
+## Wave 1 实施记录（零语法哈希变更）
+
+- **`A27` (`Dyn.replace`)**：`resolve.rs` 为 `VT::Dyn` 的 `.replace(...)` 补充 `coerce_dynamic(recv, VT::Str)` + `resolve_std_text_method` 路由。
+- **`A10`/`A26` (`\uXXXX`)**：`lexer.rs` 与 `cst/lex.rs` 在保留 `\u{...}` 的同时支持 4 位十六进制 `\uXXXX` 并复用 `text.invalid-scalar` / `text.invalid-escape` 校验。
+- **`A09` (`auto-syslog` 事件 profile)**：`age_component.rs` `derive_event_items` 当 `node.messages` 含 `str` 载荷时同步切 `SourceProfile::Auto`。
+- **`A05`/`A18` (未注解 store 字段)**：`cst/project.rs` / `age_component.rs` / `packages/binding.rs` / `age_package.rs` 为无类型 `null`/`nil` 与 `{ ... }` 字面量 store 字段提供 `ACTOR_PAYLOAD_TYPE` (`VT::Dyn`) / `INFERRED_OBJECT_TYPE` (`VT::Object(Dyn)`) 投影。
+- **`A25` (Store 共享导入)**：`packages/binding.rs` 对 Store 继承导入与组件显式导入指向同一模块后缀路径时视为等价。
+- **异步 `.await` 合同**：按已落主 `PLAN-1173` 裁定，`ace_back_api` 生成 `~T` 客户端，调用方未写 `.await` 属产品迁移面（`A19/A23/A24`），保留 `source.age.await` / `found future` 显式拒绝合同。
+
+## Wave 2 实施记录（零语法哈希变更）
+
+- **`A24` (`__std_text_compare` 接枝)**：`adapter.rs` 新增 `graft_package_text_compare`，并在 `age_package.rs` 的包面事件/编译入口为含非箭头 `<`/`>` 比较且尚未接枝 `text_predicates` 的程序按需接枝 `compare` / `compare_at`（保持 `SourceProfile::AgePackage` 不变）。
+- **`A09` (`compile_component_scenario_with_initials` `Auto` profile)**：`age_component.rs` 在场景编译器中同步检测 `needs_coll && has_borrowed_str_param`（含 `node.messages` `str` 载荷），按需切换 `SourceProfile::Auto` + `verify_auto_language_age_elem_view`。
+- **`A25` (目录包别名跨模块等价)**：`packages/binding.rs` 在 `directory_packages` 中补充 declaring unit package 作用域，并在 Store 继承导入冲突检查中按目录包别名解析同一 `(target_key, symbol)` 对（保留异模块同名冲突的 `source.age.store-import` 拒绝）。
+- **回归测试**：`experimental/ace/crates/core/tests/cases/plan1216_wave2.rs`（3 用例全绿）。
+
+## Wave 3 实施记录（零语法哈希变更）
+
+- **`A09` (`039-syslog` 单文件 `HirDomain::Closures` lowering)**：`crates/av/src/age_component.rs` `execute_value` 为 `HirDomain::Closures` 分派 `ace_lowering::lower_checked_age_package`。
+- **`A18` (`018-book-reader` `dynamic` 内建类型词)**：`packages/binding.rs`、`resolve.rs`、`age_package.rs`、`age_component.rs` 将未遮蔽的 `dynamic` 作为 `VT::Dyn` 内建类型别名并启用 `SourceProfile::Auto`。
+- **`A25` (`026-database` Store 扁平记录元素克隆)**：`resolve.rs` 允许 `age_package` 下含纯文本/布尔/数值字段的扁平记录元素局部读取（与 `legacy_widget` 同规则），普通 Auto `source.view-escape` 保持不变。
+- **回归测试**：`experimental/ace/crates/core/tests/cases/plan1216_wave3.rs`（2 用例）+ `experimental/ace/crates/av/tests/cases/plan1216_wave3_av.rs`（1 用例）全绿。

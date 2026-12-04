@@ -137,6 +137,10 @@ pub fn print_program(p: &RustProgram) -> String {
         }
     }
     if p.coll {
+        if has_recursive_record(p) {
+            out.push_str(REC_DEPTH_GUARD_SOURCE);
+            out.push('\n');
+        }
         for r in &p.records {
             out.push_str(&coll_record_helpers(&ctx, r, p));
             out.push('\n');
@@ -182,10 +186,10 @@ fn clone_helper_closure(p: &RustProgram) -> Vec<String> {
 
 fn clone_helper(rec: &RustRecord, p: &RustProgram) -> String {
     if p.coll {
-        return format!(
-            "pub fn a2x_rt_clone_{n}(src: &{n}) -> A2xResult<{n}> {{\n    a2x_coll_clone_{n}(src)\n}}\n",
-            n = rec.name
-        );
+        // Emitted once per record by `coll_record_helpers` so cross-module
+        // imported records (whose `type_index` lives in another unit) never
+        // miss their `a2x_rt_clone_*` wrapper.
+        return String::new();
     }
     let mut inits = Vec::new();
     for (fname, ty) in &rec.fields {
@@ -451,7 +455,16 @@ fn render_stmt(ctx: &PrintCtx<'_>, s: &RStmt, ind: usize) -> String {
             out.push_str(&format!("{}}}\n", pad));
             out
         }
+        RStmt::LabeledLoop { label, body } => {
+            let mut out = format!("{}{}: loop {{\n", pad, label);
+            for s in body {
+                out.push_str(&render_stmt(ctx, s, ind + 1));
+            }
+            out.push_str(&format!("{}}}\n", pad));
+            out
+        }
         RStmt::Break => format!("{}break;\n", pad),
+        RStmt::LabeledBreak { label } => format!("{}break {};\n", pad, label),
         RStmt::Continue => format!("{}continue;\n", pad),
         RStmt::Return { value } => format!("{}return Ok({});\n", pad, render_val(value)),
         // ---- PLAN-904 collections surface ----
@@ -715,13 +728,14 @@ fn render_expr(e: &RExpr) -> String {
 {}            if matches!(e, AutoTrap::LangError | AutoTrap::ListIndex | AutoTrap::TextIndex) {{
                 {} = 4;
                 {} = a2x_lang_take_err();
-                break;
+                break {};
             }} else {{ return Err(e) }}
         }} }}",
                 render_expr(&d.inner),
                 frees,
                 d.kind,
-                d.msg
+                d.msg,
+                d.label
             )
         }
         // PLAN-972 (T-03): indirect call through a closure value.
@@ -949,6 +963,7 @@ fn rt_prelude_into(
         borrowed: false,
         variants: Vec::new(),
         coll: false,
+        lang_channel: false,
     };
     let ctx = PrintCtx::new(&fake);
     for r in &fake.records {
@@ -998,6 +1013,75 @@ fn print_variant(ctx: &PrintCtx<'_>, v: &crate::lower::RustVariant) -> String {
     )
 }
 
+/// Design 69 r2 (PLAN-1217): runtime recursion depth guard (MAX_DYN_DEPTH = 256)
+/// for recursive record clones. RAII Drop ensures depth is always decremented
+/// on both Ok and Err returns.
+const REC_DEPTH_GUARD_SOURCE: &str = r#"const A2X_REC_MAX_DEPTH: u32 = 256;
+thread_local! {
+    static A2X_REC_DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+struct A2xRecDepthGuard;
+impl Drop for A2xRecDepthGuard {
+    fn drop(&mut self) {
+        A2X_REC_DEPTH.with(|d| d.set(d.get().saturating_sub(1)));
+    }
+}
+fn a2x_rec_depth_enter() -> A2xResult<A2xRecDepthGuard> {
+    let next = A2X_REC_DEPTH.with(|d| {
+        let n = d.get().saturating_add(1);
+        d.set(n);
+        n
+    });
+    let guard = A2xRecDepthGuard;
+    if next > A2X_REC_MAX_DEPTH {
+        return Err(AutoTrap::Budget);
+    }
+    Ok(guard)
+}
+"#;
+
+fn is_recursive_record(r: &crate::lower::RustRecord, p: &RustProgram) -> bool {
+    fn reaches(
+        target: u32,
+        ty: Ty,
+        p: &RustProgram,
+        seen: &mut std::collections::BTreeSet<u32>,
+    ) -> bool {
+        match ty {
+            Ty::Record(id) => {
+                if id == target {
+                    return true;
+                }
+                if !seen.insert(id) {
+                    return false;
+                }
+                p.records
+                    .iter()
+                    .find(|rec| rec.type_index == id)
+                    .is_some_and(|rec| rec.fields.iter().any(|(_, fty)| reaches(target, *fty, p, seen)))
+            }
+            Ty::List(id) => {
+                if !seen.insert(id) {
+                    return false;
+                }
+                p.list_elems
+                    .iter()
+                    .find(|(lid, _)| **lid == id)
+                    .is_some_and(|(_, elem)| reaches(target, *elem, p, seen))
+            }
+            _ => false,
+        }
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    r.fields
+        .iter()
+        .any(|(_, ty)| reaches(r.type_index, *ty, p, &mut seen))
+}
+
+fn has_recursive_record(p: &RustProgram) -> bool {
+    p.records.iter().any(|r| is_recursive_record(r, p))
+}
+
 /// PLAN-904: per-record explicit helpers + the list-element impl.
 fn coll_record_helpers(
     ctx: &PrintCtx<'_>,
@@ -1029,7 +1113,7 @@ fn coll_record_helpers(
         // Copy records hold no resources: free is a no-op, clone is a value
         // copy with the ctor charge only.
         return format!(
-            "fn a2x_coll_free_{n}(_v: &mut {n}) {{}}\nfn a2x_coll_clone_{n}(src: &{n}) -> A2xResult<{n}> {{ a2x_coll_charge_ctor()?; Ok(*src) }}\nimpl A2xCollElem for {n} {{\n    fn a2x_elem_free(&mut self) {{}}\n    fn a2x_elem_deep_clone(&self) -> A2xResult<Self> {{ a2x_coll_clone_{n}(self) }}\n    fn a2x_elem_str_bytes(&self) -> u64 {{ 0 }}\n}}\n",
+            "fn a2x_coll_free_{n}(_v: &mut {n}) {{}}\nfn a2x_coll_clone_{n}(src: &{n}) -> A2xResult<{n}> {{ a2x_coll_charge_ctor()?; Ok(*src) }}\n#[allow(dead_code)]\npub fn a2x_rt_clone_{n}(src: &{n}) -> A2xResult<{n}> {{ a2x_coll_clone_{n}(src) }}\nimpl A2xCollElem for {n} {{\n    fn a2x_elem_free(&mut self) {{}}\n    fn a2x_elem_deep_clone(&self) -> A2xResult<Self> {{ a2x_coll_clone_{n}(self) }}\n    fn a2x_elem_str_bytes(&self) -> u64 {{ 0 }}\n}}\n",
             n = r.name
         );
     }
@@ -1060,7 +1144,11 @@ fn coll_record_helpers(
             _ => {}
         }
     }
-    let mut clone_stmts = String::from("    a2x_coll_charge_ctor()?;\n");
+    let mut clone_stmts = if is_recursive_record(r, p) {
+        String::from("    let _rec_guard = a2x_rec_depth_enter()?;\n    a2x_coll_charge_ctor()?;\n")
+    } else {
+        String::from("    a2x_coll_charge_ctor()?;\n")
+    };
     let mut owned: Vec<(String, String)> = Vec::new();
     for (fname, ty) in &r.fields {
         match ty {
@@ -1117,7 +1205,7 @@ fn coll_record_helpers(
         .collect();
     clone_stmts.push_str(&format!("    Ok({} {{ {} }})\n", r.name, inits.join(", ")));
     format!(
-        "fn a2x_coll_free_{n}(v: &mut {n}) {{\n{fb}}}\nfn a2x_coll_clone_{n}(src: &{n}) -> A2xResult<{n}> {{\n{cs}}}\nimpl A2xCollElem for {n} {{\n    fn a2x_elem_free(&mut self) {{ a2x_coll_free_{n}(self) }}\n    fn a2x_elem_deep_clone(&self) -> A2xResult<Self> {{ a2x_coll_clone_{n}(self) }}\n    fn a2x_elem_str_bytes(&self) -> u64 {{ let mut b = 0u64; {bb}    b }}\n}}\n",
+        "fn a2x_coll_free_{n}(v: &mut {n}) {{\n{fb}}}\nfn a2x_coll_clone_{n}(src: &{n}) -> A2xResult<{n}> {{\n{cs}}}\n#[allow(dead_code)]\npub fn a2x_rt_clone_{n}(src: &{n}) -> A2xResult<{n}> {{ a2x_coll_clone_{n}(src) }}\nimpl A2xCollElem for {n} {{\n    fn a2x_elem_free(&mut self) {{ a2x_coll_free_{n}(self) }}\n    fn a2x_elem_deep_clone(&self) -> A2xResult<Self> {{ a2x_coll_clone_{n}(self) }}\n    fn a2x_elem_str_bytes(&self) -> u64 {{ let mut b = 0u64; {bb}    b }}\n}}\n",
         n = r.name,
         fb = free_body,
         cs = clone_stmts,
@@ -1215,8 +1303,23 @@ fn coll_variant_helpers(
                 a = arm,
                 inner = variant_name_of(p, *id)
             )),
-            Some(Ty::List(_)) => clone_arms.push_str(&format!(
-                "            {n}::{a}(p) => Ok({n}::{a}(a2x_coll_list_clone(p)?)),\n",
+            Some(Ty::List(_)) => {
+                if p.lang_channel && v.name.starts_with("A2xvOption") {
+                    clone_arms.push_str(&format!(
+                        "            {n}::{a}(p) => Ok({n}::{a}(a2x_coll_list_alias(p))),\n",
+                        n = v.name,
+                        a = arm
+                    ));
+                } else {
+                    clone_arms.push_str(&format!(
+                        "            {n}::{a}(p) => Ok({n}::{a}(a2x_coll_list_clone(p)?)),\n",
+                        n = v.name,
+                        a = arm
+                    ));
+                }
+            }
+            Some(Ty::Dyn | Ty::Nil | Ty::Object(_)) => clone_arms.push_str(&format!(
+                "            {n}::{a}(p) => Ok({n}::{a}(a2x_dyn_deep(p)?)),\n",
                 n = v.name,
                 a = arm
             )),
@@ -1309,9 +1412,14 @@ pub fn print_coll_prelude_from(
         borrowed: false,
         variants: variants.to_vec(),
         coll: true,
+        lang_channel: false,
     };
     let ctx = PrintCtx::new(&fake);
     let mut out = String::new();
+    if has_recursive_record(&fake) {
+        out.push_str(REC_DEPTH_GUARD_SOURCE);
+        out.push('\n');
+    }
     for r in records {
         out.push_str(&print_record(&ctx, r));
         out.push('\n');

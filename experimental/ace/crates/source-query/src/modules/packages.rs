@@ -121,6 +121,19 @@ pub fn assemble_auto_package_stdlib_inputs(
             "std.digest",
             "std.unicode",
             "std.regex",
+            "std.ffi_frame",
+            "std.memstorage",
+            "std.streamio",
+            "std.digest_io",
+            "std.collections",
+            "std.algo",
+            "std.crypto",
+            "std.cancel",
+            "std.sync",
+            "std.cli",
+            "std.log",
+            "std.config",
+            "std.archive",
         ]
         .iter()
         .any(|m| mentions(m));

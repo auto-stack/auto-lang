@@ -976,9 +976,19 @@ pub fn emit_language_unit_coff_with(
     unit: &MirModule,
     lang_err: bool,
 ) -> Result<UnitObject, MnError> {
+    emit_language_unit_coff_with_foreign(unit, lang_err, None)
+}
+
+/// PLAN-1164 (T-04): `emit_language_unit_coff_with` carrying an explicitly
+/// admitted prepared foreign provider contract (`use.rs` / `use.c`).
+pub fn emit_language_unit_coff_with_foreign(
+    unit: &MirModule,
+    lang_err: bool,
+    environment: Option<&ace_foreign_contract::manual::AdmittedForeign>,
+) -> Result<UnitObject, MnError> {
     emit_unit_coff_mode(
         unit,
-        None,
+        environment,
         None,
         lower::LowerMode::Language,
         false,
@@ -1264,6 +1274,9 @@ fn emit_unit_coff_mode(
             crate::foreign_lower::admit(unit, environment)
                 .map_err(|e| MnError::Unsupported("foreign.authority", e))?;
         }
+        if mode == lower::LowerMode::Language {
+            admit_language_host_calls(unit)?;
+        }
     } else {
         admit_unit_in_mode(unit, mode)?;
         // PLAN-1163 (T-03): the language lane's host-call door — every live
@@ -1359,6 +1372,11 @@ fn emit_unit_coff_mode(
                         import_syms.push(item);
                     }
                 }
+                let has_out_bytes = declaration.resource().is_some_and(|r| {
+                    r.params
+                        .iter()
+                        .any(|p| matches!(p, ace_foreign_contract::resource::ResKind::OutBytes))
+                });
                 if matches!(
                     declaration.function.form,
                     ace_foreign_contract::FnForm::Fallible { .. }
@@ -1366,10 +1384,19 @@ fn emit_unit_coff_mode(
                     .params()
                     .contains(&ace_foreign_contract::LaneKind::Bool)
                     || declaration.result() == ace_foreign_contract::LaneKind::Bool
+                    || has_out_bytes
                 {
                     let item = ("foreign-status-runtime/1".into(), "ace_foreign_fail".into());
                     if !import_syms.contains(&item) {
                         import_syms.push(item);
+                    }
+                }
+                if has_out_bytes {
+                    for sym in ["ace_foreign_out_acquire", "ace_foreign_out_commit"] {
+                        let item = ("foreign-status-runtime/1".into(), sym.into());
+                        if !import_syms.contains(&item) {
+                            import_syms.push(item);
+                        }
                     }
                 }
             }

@@ -510,10 +510,10 @@ fn support_lib_plan(
 ) -> Result<Vec<std::path::PathBuf>, MnError> {
     // A list cell needs the collections runtime; so does the in-module
     // widget-host storage service (PLAN-1167 T-03 AC-HOST).
-    let needs_storage_service = module
-        .host_imports
-        .iter()
-        .any(|h| h.symbol.starts_with("auto.widget.storage."));
+    let needs_storage_service = module.host_imports.iter().any(|h| {
+        h.symbol.starts_with("auto.widget.storage.")
+            || h.symbol.starts_with("auto.widget.console.")
+    });
     let needs_collections = needs_storage_service
         || program
             .cell_names

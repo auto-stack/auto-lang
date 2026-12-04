@@ -175,6 +175,241 @@ pub fn load_provider(
     }
 }
 
+/// PLAN-1164 T-04: prepared foreign provider artifacts for direct native AC
+/// linking (`rust-lld` consumes `import_lib`; the linked PE loads `runtime_dll`
+/// staged beside the executable under `runtime_dll_name`). No compilation happens here.
+#[cfg(windows)]
+#[derive(Debug, Clone)]
+pub struct NativeProviderArtifacts {
+    pub admitted: ace_foreign_contract::manual::AdmittedForeign,
+    pub import_lib: PathBuf,
+    pub runtime_dll: PathBuf,
+    pub runtime_dll_name: String,
+}
+
+/// PLAN-1164 T-04: verify a prepared foreign provider closure and return its
+/// `AdmittedForeign` contract plus static import-lib / runtime DLL paths for
+/// direct native AC linking. Reuses the exact AV descriptor/stamp/SHA checks
+/// without loading the DLL into the worker process.
+#[cfg(windows)]
+pub fn load_provider_for_native(spec: &ForeignSpec) -> Result<NativeProviderArtifacts, Json> {
+    let root = Path::new(&spec.artifact_root);
+    let descriptor_path = root.join(format!("{}.descriptor.json", spec.provider));
+    let bytes = std::fs::read(&descriptor_path).map_err(|e| {
+        diag(
+            "foreign.prepared",
+            format!(
+                "prepared provider closure missing at {}: {e} (run the prepare lane)",
+                descriptor_path.display()
+            ),
+        )
+    })?;
+    let descriptor: ProviderDescriptor = serde_json::from_slice(&bytes)
+        .map_err(|e| diag("foreign.prepared", format!("bad provider descriptor: {e}")))?;
+    if descriptor.schema != DESCRIPTOR_SCHEMA {
+        return Err(diag(
+            "foreign.prepared",
+            format!("expected {DESCRIPTOR_SCHEMA}, got {}", descriptor.schema),
+        ));
+    }
+    if descriptor.kind != spec.kind || descriptor.provider != spec.provider {
+        return Err(diag(
+            "foreign.prepared",
+            format!(
+                "provider descriptor identity mismatch: declared {} {} but closure holds {} {}",
+                spec.kind, spec.provider, descriptor.kind, descriptor.provider
+            ),
+        ));
+    }
+    match descriptor.kind.as_str() {
+        "rust" => {
+            let source_bytes = descriptor
+                .source_b64
+                .as_deref()
+                .ok_or_else(|| diag("foreign.prepared", "rust provider closure lacks its source"))?;
+            let provider_source = String::from_utf8(b64_bytes(source_bytes, "foreign.source")?)
+                .map_err(|e| diag("foreign.source", format!("{e}")))?;
+            let manifest = auto_bindgen::rust_import::import(&provider_source)
+                .map_err(|e| diag("foreign.import", format!("{}: {}", e.code, e.message)))?;
+            let shim_source = auto_bindgen::rust_import::generate_shim(&manifest);
+            let provider_digest = auto_bindgen::rust_import::provider_digest(&provider_source);
+            let shim_digest = auto_bindgen::rust_import::shim_digest(&shim_source);
+            let manual = auto_bindgen::rust_import::to_manual_manifest(
+                &manifest,
+                "f0-rust-provider/1",
+                &provider_digest,
+                &shim_digest,
+            )
+            .map_err(|e| diag("foreign.manifest", e))?;
+            let rustc_identity = descriptor.rustc_identity.as_deref().ok_or_else(|| {
+                diag(
+                    "foreign.prepared",
+                    "rust provider closure lacks a rustc identity",
+                )
+            })?;
+            let dll_name = descriptor
+                .dll
+                .clone()
+                .unwrap_or_else(|| "f0_text_provider.dll".to_string());
+            let lib_name = descriptor
+                .lib
+                .clone()
+                .unwrap_or_else(|| "f0_text_provider.lib".to_string());
+            let stamp_name = descriptor
+                .stamp
+                .clone()
+                .unwrap_or_else(|| "f0-build-stamp.txt".to_string());
+            let out = root.join("out");
+            let stamp_path = out.join(&stamp_name);
+            let stamp = format!("{provider_digest}\n{shim_digest}\n{rustc_identity}\n");
+            let dll = out.join(&dll_name);
+            let dll_import_lib = out.join(format!("{dll_name}.lib"));
+            let lib = if dll_import_lib.is_file() {
+                dll_import_lib
+            } else {
+                out.join(&lib_name)
+            };
+            let prepared = stamp_path.is_file()
+                && std::fs::read_to_string(&stamp_path)
+                    .map(|s| s == stamp)
+                    .unwrap_or(false)
+                && dll.is_file()
+                && lib.is_file();
+            if !prepared {
+                return Err(diag(
+                    "foreign.prepared",
+                    format!(
+                        "prepared Rust provider missing or stale at {} (run the prepare lane)",
+                        out.display()
+                    ),
+                ));
+            }
+            let actual = sha256_hex(&dll).map_err(diag_wrap("foreign.artifact"))?;
+            if actual != descriptor.artifact_sha256 {
+                return Err(diag(
+                    "foreign.artifact",
+                    format!(
+                        "prepared provider dll sha {actual} != declared {}",
+                        descriptor.artifact_sha256
+                    ),
+                ));
+            }
+            let authority = ace_foreign_contract::manual::HostAuthority {
+                review_id: manual.review_id.clone(),
+                contract_digest: manual
+                    .contract_digest()
+                    .map_err(|e| diag("foreign.manifest", e))?,
+                provider: manual.provider.clone(),
+                provider_digest,
+                header_digest: manual.header_digest.clone(),
+                physical_table_digest: manual.physical_table_digest.clone(),
+                target: manual.target.clone(),
+                capabilities: manual.facts.capabilities.iter().cloned().collect(),
+                available_symbols: manifest.functions.iter().map(|f| f.export.clone()).collect(),
+                binding_generation: 1,
+            };
+            let admitted = manual
+                .admit(&authority)
+                .map_err(|e| diag("foreign.admit", e))?;
+            Ok(NativeProviderArtifacts {
+                admitted,
+                import_lib: lib,
+                runtime_dll: dll,
+                runtime_dll_name: dll_name,
+            })
+        }
+        "c" => {
+            let manifest_b64 = descriptor
+                .manifest_b64
+                .as_deref()
+                .ok_or_else(|| diag("foreign.prepared", "c provider closure lacks its manifest"))?;
+            let manifest: ace_foreign_contract::manual::ManualManifest =
+                serde_json::from_slice(&b64_bytes(manifest_b64, "foreign.manifest")?)
+                    .map_err(|e| diag("foreign.manifest", format!("{e}")))?;
+            if manifest.provider != descriptor.provider {
+                return Err(diag(
+                    "foreign.identity",
+                    format!(
+                        "prepared C manifest declares provider `{}` but the closure is `{}`",
+                        manifest.provider, descriptor.provider
+                    ),
+                ));
+            }
+            let dll_name = descriptor
+                .dll
+                .clone()
+                .unwrap_or_else(|| format!("{}.dll", descriptor.provider));
+            let dll = PathBuf::from(root).join(&dll_name);
+            let actual = sha256_hex(&dll).map_err(diag_wrap("foreign.artifact"))?;
+            if actual != descriptor.artifact_sha256 {
+                return Err(diag(
+                    "foreign.artifact",
+                    format!(
+                        "prepared provider dll sha {actual} != declared {}",
+                        descriptor.artifact_sha256
+                    ),
+                ));
+            }
+            let lib_name = descriptor
+                .lib
+                .clone()
+                .unwrap_or_else(|| format!("{}.lib", descriptor.provider));
+            let lib = PathBuf::from(root).join(&lib_name);
+            if !lib.is_file() {
+                return Err(diag(
+                    "foreign.prepared",
+                    format!(
+                        "prepared C provider import library missing at {} (run the prepare lane)",
+                        lib.display()
+                    ),
+                ));
+            }
+            let provider_digest = descriptor
+                .provider_digest
+                .clone()
+                .ok_or_else(|| diag("foreign.prepared", "c provider closure lacks a header digest"))?;
+            let header = descriptor
+                .source_b64
+                .as_deref()
+                .ok_or_else(|| diag("foreign.prepared", "c provider closure lacks its header source"))?;
+            let header_source = b64_bytes(header, "foreign.source")?;
+            if ace_foreign_contract::blake3_hex(&header_source) != provider_digest {
+                return Err(diag(
+                    "foreign.identity",
+                    format!(
+                        "prepared C header source hashes to {} but the closure declares {provider_digest}",
+                        ace_foreign_contract::blake3_hex(&header_source)
+                    ),
+                ));
+            }
+            let authority = ace_foreign_contract::manual::HostAuthority {
+                review_id: manifest.review_id.clone(),
+                contract_digest: manifest
+                    .contract_digest()
+                    .map_err(|e| diag("foreign.manifest", e))?,
+                provider: manifest.provider.clone(),
+                provider_digest,
+                header_digest: manifest.header_digest.clone(),
+                physical_table_digest: manifest.physical_table_digest.clone(),
+                target: manifest.target.clone(),
+                capabilities: manifest.facts.capabilities.iter().cloned().collect(),
+                available_symbols: manifest.facts.functions.iter().map(|f| f.symbol.clone()).collect(),
+                binding_generation: 1,
+            };
+            let admitted = manifest
+                .admit(&authority)
+                .map_err(|e| diag("foreign.admit", e))?;
+            Ok(NativeProviderArtifacts {
+                admitted,
+                import_lib: lib,
+                runtime_dll: dll,
+                runtime_dll_name: format!("{}_provider.dll", descriptor.provider),
+            })
+        }
+        other => Err(diag("foreign.kind", format!("unknown provider kind {other:?}"))),
+    }
+}
+
 /// Prepared providers currently use the Windows DLL loader.
 #[cfg(not(windows))]
 pub fn load_provider(

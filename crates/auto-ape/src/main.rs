@@ -1,4 +1,8 @@
 use auto_ape::{
+    dev::{
+        dev_reload_once, init_plugin_project, publish_plugin_to_tuf_catalog, test_plugin_project,
+        DevTemplate,
+    },
     store::{inspect_apepkg, pack, pack_apepkg, sign_apepkg, sign_package_dir},
     Command, KeyPairFile, PackageStore,
 };
@@ -141,6 +145,32 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         [action, pkg_path] if action == "inspect-pkg" => {
             let pkg = inspect_apepkg(Path::new(pkg_path))?;
             println!("{}", serde_json::to_string_pretty(&pkg)?);
+        }
+        [action, dir, id, template] if action == "init" => {
+            let tpl = DevTemplate::parse(template.to_str().ok_or(usage())?)?;
+            init_plugin_project(Path::new(dir), id.to_str().ok_or(usage())?, tpl)?;
+            println!("initialized {} ({})", id.to_string_lossy(), tpl.as_str());
+        }
+        [action, dir] if action == "test" => {
+            let report = test_plugin_project(Path::new(dir))?;
+            println!("{}", serde_json::to_string_pretty(&report)?);
+        }
+        [action, dir, sandbox_root] if action == "dev" => {
+            let outcome = dev_reload_once(Path::new(dir), Path::new(sandbox_root))?;
+            println!("{}", serde_json::to_string_pretty(&outcome)?);
+        }
+        [action, dir, key_path, publisher, source_id, out_dir] if action == "publish" => {
+            let pair = KeyPairFile::load(Path::new(key_path))?;
+            let out = publish_plugin_to_tuf_catalog(
+                Path::new(dir),
+                &pair,
+                publisher.to_str().ok_or(usage())?,
+                source_id.to_str().ok_or(usage())?,
+                Path::new(out_dir),
+                1,
+                4_000_000_000,
+            )?;
+            println!("{}", serde_json::to_string_pretty(&out)?);
         }
         #[cfg(feature = "av")]
         [action, source, output] if action == "compile" => {

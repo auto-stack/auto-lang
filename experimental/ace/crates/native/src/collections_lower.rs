@@ -1559,11 +1559,33 @@ impl Lower<'_, '_> {
             }
             DynPack { dst, src } => {
                 let ty = self.m.funcs[0].slots[*src as usize].ty;
-                let mut args = vec![(self.addr(*dst), types::I64), (self.addr(*src), types::I64)];
-                for word in self.erased_words(ty) {
-                    args.push((self.i64(word as i64), types::I64));
+                if matches!(self.m.types[ty as usize], MirType::StrView) {
+                    // PLAN-1164 (T-03): a boxed `Dyn` value may outlive the frame
+                    // (e.g. `if cond { "a" } else { "b" }` as a script tail result).
+                    // Materialize a borrowed `StrView` into an owned TEXT node and
+                    // bind its type descriptor before packing, so `mn_coll_dyn_pack`
+                    // retains a real owner instead of a frame-bound view handle.
+                    let staged = self.addr(self.scratch);
+                    let bits = self.bits(*src);
+                    self.checked(
+                        "mn_coll_str_to_owned",
+                        &[(staged, types::I64), (bits, types::I64)],
+                    )?;
+                    let staged_bits = self.bits(self.scratch);
+                    self.check_bits(staged_bits, ty, true)?;
+                    let mut args = vec![(self.addr(*dst), types::I64), (staged, types::I64)];
+                    for word in self.erased_words(ty) {
+                        args.push((self.i64(word as i64), types::I64));
+                    }
+                    self.checked("mn_coll_dyn_pack", &args)?;
+                    self.call("mn_coll_drop", &[(staged, types::I64)], None)?;
+                } else {
+                    let mut args = vec![(self.addr(*dst), types::I64), (self.addr(*src), types::I64)];
+                    for word in self.erased_words(ty) {
+                        args.push((self.i64(word as i64), types::I64));
+                    }
+                    self.checked("mn_coll_dyn_pack", &args)?;
                 }
-                self.checked("mn_coll_dyn_pack", &args)?;
             }
             DynIs { dst, src, ty } => {
                 let mut args = vec![(self.bits(*src), types::I64)];
@@ -2808,6 +2830,9 @@ pub struct WrapperKnobs {
     /// PLAN-1180 T-02: the ordinary AC build uses authorized WinSock calls —
     /// drain open sockets and call `WSACleanup` before `ExitProcess`.
     pub net_drain: bool,
+    /// PLAN-1164: per-request language-lane nonce installed via
+    /// `mn_coll_set_lang_nonce` before `entry` (0 outside the language lane).
+    pub lang_nonce: u64,
 }
 
 /// Adapt the collection internal out-cell ABI to the unchanged zero-argument
@@ -2938,8 +2963,8 @@ pub fn emit_program_wrapper_coff_hosted(
     )
 }
 
-/// PLAN-1163 (T-03): how the wrapper derives the process exit from the
-/// entry's out cell.
+/// PLAN-1163 (T-03) / PLAN-1164 (T-03): how the wrapper derives the process
+/// exit (and optional text/object result frame) from the entry's out cell.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ExitMode {
     /// The out cell IS the i32 result (the frozen cell ABI).
@@ -2948,6 +2973,43 @@ pub enum ExitMode {
     /// The out cell holds a `Dyn` node; unbox an i32 through
     /// `mn_coll_dyn_take` (descriptor words carried) and exit with it.
     DynI32([u64; 4]),
+    /// PLAN-1164 (T-03): dispatch a language-lane `Dyn` (or direct Text/List/
+    /// Object) result through `mn_coll_dyn_result` — scalar i32/bool returns
+    /// directly as exit code; Str/List/Object/Nil emits a nonce-authenticated
+    /// `MN-LANG-RESULT` frame on stderr and exits 0.
+    DynAuto,
+}
+
+/// PLAN-1164 (T-03): Windows COFF wrapper using `ExitMode::DynAuto`.
+pub fn emit_wrapper_coff_dyn_auto(
+    entry_symbol: &str,
+    knobs: &WrapperKnobs,
+) -> Result<Vec<u8>, MnError> {
+    emit_wrapper(
+        entry_symbol,
+        knobs,
+        None,
+        &[],
+        0,
+        ExitMode::DynAuto,
+        crate::mn_target::MnOsTarget::WinMsvc,
+    )
+}
+
+/// PLAN-1164 / PLAN-1181: Linux ELF counterpart of `emit_wrapper_coff_dyn_auto`.
+pub fn emit_wrapper_elf_dyn_auto(
+    entry_symbol: &str,
+    knobs: &WrapperKnobs,
+) -> Result<Vec<u8>, MnError> {
+    emit_wrapper(
+        entry_symbol,
+        knobs,
+        None,
+        &[],
+        0,
+        ExitMode::DynAuto,
+        crate::mn_target::MnOsTarget::LinuxGnu,
+    )
 }
 
 fn emit_wrapper(
@@ -3063,6 +3125,15 @@ fn emit_wrapper(
             }
             if let Some(n) = knobs.fail_nth {
                 knob_u64(&mut om, &mut fb, call_conv, "mn_coll_fail_nth", n)?;
+            }
+            if knobs.lang_nonce != 0 {
+                knob_u64(
+                    &mut om,
+                    &mut fb,
+                    call_conv,
+                    "mn_coll_set_lang_nonce",
+                    knobs.lang_nonce,
+                )?;
             }
             if let Some((seam, n)) = knobs.fail_seam {
                 let sig = Signature {
@@ -3344,6 +3415,76 @@ fn emit_wrapper(
                 fb.ins().call(drop, &[value_cell]);
                 fb.ins().call(drop, &[out]);
                 value
+            }
+            ExitMode::DynAuto => {
+                // PLAN-1164 (T-03): define the canonical 6-entry type table in
+                // read-only COFF data and invoke `mn_coll_dyn_result(out, &table)`.
+                let table = crate::collections_layout::canonical_result_type_table();
+                let mut raw = Vec::with_capacity(6 * 32);
+                for words in &table {
+                    for w in words {
+                        raw.extend_from_slice(&w.to_le_bytes());
+                    }
+                }
+                let data_id = om
+                    .declare_data("mn_lang_result_types", Linkage::Local, false, false)
+                    .map_err(backend)?;
+                let mut dd = DataDescription::new();
+                dd.define(raw.into_boxed_slice());
+                om.define_data(data_id, &dd).map_err(backend)?;
+                let table_gv = om.declare_data_in_func(data_id, fb.func);
+
+                let dyn_res_sig = Signature {
+                    call_conv,
+                    params: vec![AbiParam::new(types::I64), AbiParam::new(types::I64)],
+                    returns: vec![AbiParam::new(types::I32)],
+                };
+                let dyn_res = om
+                    .declare_function("mn_coll_dyn_result", Linkage::Import, &dyn_res_sig)
+                    .map_err(backend)?;
+                let dyn_res = om.declare_func_in_func(dyn_res, fb.func);
+
+                let drop_sig = Signature {
+                    call_conv,
+                    params: vec![AbiParam::new(types::I64)],
+                    returns: vec![],
+                };
+                let drop = om
+                    .declare_function("mn_coll_drop", Linkage::Import, &drop_sig)
+                    .map_err(backend)?;
+                let drop = om.declare_func_in_func(drop, fb.func);
+
+                if let Some(pending_flag) = pending {
+                    let ok_blk = fb.create_block();
+                    let fail_blk = fb.create_block();
+                    let merge = fb.create_block();
+                    fb.append_block_param(merge, types::I32);
+                    fb.ins().brif(pending_flag, fail_blk, &[], ok_blk, &[]);
+                    fb.seal_block(fail_blk);
+                    fb.seal_block(ok_blk);
+
+                    fb.switch_to_block(fail_blk);
+                    fb.ins().call(drop, &[out]);
+                    let zero_exit = fb.ins().iconst(types::I32, 0);
+                    fb.ins().jump(merge, &[zero_exit.into()]);
+
+                    fb.switch_to_block(ok_blk);
+                    let table_ptr = fb.ins().global_value(types::I64, table_gv);
+                    let call = fb.ins().call(dyn_res, &[out, table_ptr]);
+                    let val = fb.inst_results(call)[0];
+                    fb.ins().call(drop, &[out]);
+                    fb.ins().jump(merge, &[val.into()]);
+
+                    fb.switch_to_block(merge);
+                    fb.seal_block(merge);
+                    fb.block_params(merge)[0]
+                } else {
+                    let table_ptr = fb.ins().global_value(types::I64, table_gv);
+                    let call = fb.ins().call(dyn_res, &[out, table_ptr]);
+                    let val = fb.inst_results(call)[0];
+                    fb.ins().call(drop, &[out]);
+                    val
+                }
             }
         };
         if let Some(frame) = globals_frame {

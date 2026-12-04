@@ -7,40 +7,73 @@
 // row (B-09). `file_read_into` would ride the checked out-buffer frame
 // (PLAN-1064 `&mut [u8]` auto-binding); the read_byte lane observes
 // exact content bytes instead. Composed under `avrs/1`.
+fn avrs_check_path(path: &str) -> Result<(), i32> {
+    if path.is_empty() {
+        return Err(-2);
+    }
+    if path.as_bytes().contains(&0) {
+        return Err(-7);
+    }
+    if path.len() >= 4096 {
+        return Err(-9);
+    }
+    Ok(())
+}
+
+fn avrs_map_io_err(e: &std::io::Error) -> i32 {
+    match e.kind() {
+        std::io::ErrorKind::InvalidInput => -7,
+        std::io::ErrorKind::TimedOut => -11,
+        _ => -8,
+    }
+}
+
 // auto-ffi fn file_write_byte symbol=avrs.file.write_byte.v1 form=pure ret=i32
 pub fn file_write_byte(path: &str, byte: i32) -> i32 {
     use std::io::Write;
+    if let Err(code) = avrs_check_path(path) {
+        return code;
+    }
     let b = byte.clamp(0, 255) as u8;
     match std::fs::File::create(path) {
         Ok(mut file) => match file.write_all(&[b]) {
             Ok(()) => 0,
-            Err(_) => -8,
+            Err(e) => avrs_map_io_err(&e),
         },
-        Err(_) => -8,
+        Err(e) => avrs_map_io_err(&e),
     }
 }
 // auto-ffi fn file_append_byte symbol=avrs.file.append_byte.v1 form=pure ret=i32
 pub fn file_append_byte(path: &str, byte: i32) -> i32 {
     use std::io::Write;
+    if let Err(code) = avrs_check_path(path) {
+        return code;
+    }
     let b = byte.clamp(0, 255) as u8;
     let mut file = match std::fs::OpenOptions::new().append(true).create(true).open(path) {
         Ok(file) => file,
-        Err(_) => return -8,
+        Err(e) => return avrs_map_io_err(&e),
     };
     match file.write_all(&[b]) {
         Ok(()) => 0,
-        Err(_) => -8,
+        Err(e) => avrs_map_io_err(&e),
     }
 }
 // auto-ffi fn file_read_len symbol=avrs.file.read_len.v1 form=pure ret=i32
 pub fn file_read_len(path: &str) -> i32 {
+    if let Err(code) = avrs_check_path(path) {
+        return code;
+    }
     match std::fs::read(path) {
         Ok(bytes) => bytes.len() as i32,
-        Err(_) => -8,
+        Err(e) => avrs_map_io_err(&e),
     }
 }
 // auto-ffi fn file_read_byte symbol=avrs.file.read_byte.v1 form=pure ret=i32
 pub fn file_read_byte(path: &str, idx: i32) -> i32 {
+    if let Err(code) = avrs_check_path(path) {
+        return code;
+    }
     match std::fs::read(path) {
         Ok(bytes) => {
             if idx < 0 {
@@ -52,17 +85,23 @@ pub fn file_read_byte(path: &str, idx: i32) -> i32 {
                 None => -1,
             }
         }
-        Err(_) => -8,
+        Err(e) => avrs_map_io_err(&e),
     }
 }
 // auto-ffi fn file_exists symbol=avrs.file.exists.v1 form=pure ret=bool
 pub fn file_exists(path: &str) -> bool {
+    if avrs_check_path(path).is_err() {
+        return false;
+    }
     std::path::Path::new(path).is_file()
 }
 // auto-ffi fn file_remove symbol=avrs.file.remove.v1 form=pure ret=i32
 pub fn file_remove(path: &str) -> i32 {
+    if let Err(code) = avrs_check_path(path) {
+        return code;
+    }
     match std::fs::remove_file(path) {
         Ok(()) => 0,
-        Err(_) => -8,
+        Err(e) => avrs_map_io_err(&e),
     }
 }

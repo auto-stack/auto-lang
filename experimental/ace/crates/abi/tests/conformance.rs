@@ -91,3 +91,6 @@ mod tls_sse_1195;
 mod runtime_services_1195;
 #[path = "cases/http_listen_1195.rs"]
 mod http_listen_1195;
+#[cfg(windows)]
+#[path = "cases/avc_1219.rs"]
+mod avc_1219;
