@@ -11534,7 +11534,11 @@ impl<'a, 's> FnResolver<'a, 's> {
         } else {
             key
         };
-        let mut value = self.expr_with_expect(&place.value, Some(VT::Dyn));
+        let elem = match base.vt {
+            VT::Object(object) => self.coll.objects[object],
+            _ => VT::Dyn,
+        };
+        let mut value = self.expr_with_expect(&place.value, Some(elem));
         if place.op != ast::PlaceOp::Set {
             let old = Self::object_get(base.clone(), key.clone(), VT::Dyn, place.span);
             value = Self::coerce_dynamic(
@@ -11549,6 +11553,14 @@ impl<'a, 's> FnResolver<'a, 's> {
                 },
                 VT::Dyn,
             );
+            if elem != VT::Dyn {
+                value = Self::coerce_dynamic(value, elem);
+            }
+        } else {
+            self.check_push_value(&elem, &mut value, place.span);
+            if value.vt != elem {
+                value = Self::coerce_dynamic(value, elem);
+            }
         }
         self.emit_stmt(RStmt::ExprStmt {
             span: place.span,
@@ -18788,6 +18800,19 @@ impl<'a, 's> FnResolver<'a, 's> {
                             name.span.join(value.span),
                         );
                     }
+                    if ann_vt == Some(VT::I32) {
+                        if let Some(scan_args) = self.extract_text_find_args(&value) {
+                            self.used_intrinsics.insert("__ace_text_find");
+                            value = ResolvedExpr {
+                                span: value.span,
+                                vt: VT::I32,
+                                kind: RExprKind::CallIntrinsic {
+                                    symbol: "__ace_text_find",
+                                    args: scan_args,
+                                },
+                            };
+                        }
+                    }
                     let cached_find = (ann.is_none() && !*mutable)
                         .then(|| self.cache_text_find_index(&mut value))
                         .flatten();
@@ -25089,9 +25114,7 @@ impl<'a, 's> FnResolver<'a, 's> {
     /// conversion, and the bare `.move` wrapper. User names never shadow
     /// the builtin table and the builtins never hijack user functions
     /// (distinct namespaces).
-    /// Preserve the integer returned by a text search before its Option
-    /// is constructed. Both uses observe the one checked search.
-    fn cache_text_find_index(&mut self, value: &mut ResolvedExpr) -> Option<LocalRef> {
+    fn extract_text_find_args(&self, value: &ResolvedExpr) -> Option<Vec<ResolvedExpr>> {
         let RExprKind::CallFn { fn_index, args } = &value.kind else {
             return None;
         };
@@ -25099,14 +25122,21 @@ impl<'a, 's> FnResolver<'a, 's> {
         if find.index != *fn_index {
             return None;
         }
-        let wrap = self.sigs.get("__av_text_find_option")?.index;
-        let span = value.span;
         let mut scan_args: Vec<_> = args.iter().map(|arg| arg.value.clone()).collect();
         scan_args.push(ResolvedExpr {
-            span,
+            span: value.span,
             vt: VT::I32,
             kind: RExprKind::IntLit(0),
         });
+        Some(scan_args)
+    }
+
+    /// Preserve the integer returned by a text search before its Option
+    /// is constructed. Both uses observe the one checked search.
+    fn cache_text_find_index(&mut self, value: &mut ResolvedExpr) -> Option<LocalRef> {
+        let scan_args = self.extract_text_find_args(value)?;
+        let wrap = self.sigs.get("__av_text_find_option")?.index;
+        let span = value.span;
         let index = self.agg_temp("find_index", VT::I32, false, span);
         self.used_intrinsics.insert("__ace_text_find");
         self.emit_stmt(RStmt::Let {
