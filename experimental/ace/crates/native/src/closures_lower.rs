@@ -14,7 +14,7 @@
 use crate::{emit, symbols, MnError};
 use ace_av_core::contract::AV_CLOSURES_PROFILE;
 use ace_av_core::mir::*;
-use cranelift_codegen::ir::condcodes::IntCC;
+use cranelift_codegen::ir::condcodes::{FloatCC, IntCC};
 use cranelift_codegen::ir::{
     types, AbiParam, Block, FuncRef, InstBuilder, MemFlags, Signature, StackSlotData,
     StackSlotKind, TrapCode, Type, Value,
@@ -244,7 +244,14 @@ fn admit_layouts_impl(
             // i64-returning file queries) even when this unit never uses
             // them; no instruction reads such a type here, so admission lets
             // the table through on the authorized route only.
-            MirType::I64 if platform => {}
+            MirType::I64
+            | MirType::U64
+            | MirType::I8
+            | MirType::U8
+            | MirType::U32
+            | MirType::F32
+            | MirType::F64
+                if platform => {}
             // PLAN-1170 (T-04): the container surface a closures-lane unit
             // may carry next to its closure vocabulary (ported from the
             // collections lane's `admit_layouts`; same cells, same
@@ -458,6 +465,7 @@ fn admit_layouts_impl(
                         | MirInstr::StrFind { .. }
                         | MirInstr::StrTrim { .. }
                         | MirInstr::TextDisplay { .. }
+                        | MirInstr::Conv { .. }
                 );
             // PLAN-1147 T-02b (ruling 6a): ONLY the explicitly authorized
             // ordinary-package route admits platform calls; every frozen
@@ -1280,6 +1288,26 @@ impl Lower<'_, '_> {
         let v = self.bits(s);
         self.fb.ins().ireduce(types::I32, v)
     }
+    fn word_to(&mut self, s: u32, value: Value) {
+        let a = self.addr(s);
+        self.fb.ins().store(MemFlags::new(), value, a, 0);
+    }
+    fn float_of(&mut self, fty: Type, bits: Value) -> Value {
+        if fty == types::F32 {
+            let narrow = self.fb.ins().ireduce(types::I32, bits);
+            self.fb.ins().bitcast(types::F32, MemFlags::new(), narrow)
+        } else {
+            self.fb.ins().bitcast(fty, MemFlags::new(), bits)
+        }
+    }
+    fn float_word(&mut self, value: Value, fty: Type) -> Value {
+        if fty == types::F32 {
+            let narrow = self.fb.ins().bitcast(types::I32, MemFlags::new(), value);
+            self.fb.ins().uextend(types::I64, narrow)
+        } else {
+            self.fb.ins().bitcast(types::I64, MemFlags::new(), value)
+        }
+    }
     fn scalar_to(&mut self, s: u32, value: Value) {
         let a = self.addr(s);
         let bits = self.fb.ins().uextend(types::I64, value);
@@ -1362,7 +1390,7 @@ impl Lower<'_, '_> {
             }
             BorrowEnd { .. } => vec![],
             Drop { slot } => vec![*slot],
-            StrLen { view, .. } | StrLenBytes { view, .. } => vec![*view],
+            StrLen { view, .. } | StrLenBytes { view, .. } | Conv { src: view, .. } => vec![*view],
             StrCmp { lhs, rhs, .. } => vec![*lhs, *rhs],
             StrCharAt { view, index, .. }
             | StrSlice {
@@ -1438,6 +1466,7 @@ impl Lower<'_, '_> {
             | CreateClosure { dst, .. }
             | CallClosure { dst, .. }
             | EnvGet { dst, .. }
+            | Conv { dst, .. }
             | Call { dst, .. } => Some(*dst),
             VariantSwitch { root, .. } => Some(*root),
             _ => None,
@@ -1495,6 +1524,34 @@ impl Lower<'_, '_> {
                 // PLAN-1170 (T-04): a char constant is its codepoint.
                 MirConst::Char(c) => {
                     let v = self.i32(*c as u32 as i32);
+                    self.scalar_to(*dst, v);
+                }
+                MirConst::I64(n) => {
+                    let v = self.fb.ins().iconst(types::I64, *n);
+                    self.word_to(*dst, v);
+                }
+                MirConst::F64Bits(n) => {
+                    let v = self.fb.ins().iconst(types::I64, *n as i64);
+                    self.word_to(*dst, v);
+                }
+                MirConst::F32Bits(n) => {
+                    let v = self.fb.ins().iconst(types::I64, *n as i64);
+                    self.word_to(*dst, v);
+                }
+                MirConst::U64(n) => {
+                    let v = self.fb.ins().iconst(types::I64, *n as i64);
+                    self.word_to(*dst, v);
+                }
+                MirConst::I8(n) => {
+                    let v = self.i32(*n as i32);
+                    self.scalar_to(*dst, v);
+                }
+                MirConst::U8(n) => {
+                    let v = self.i32(*n as i32);
+                    self.scalar_to(*dst, v);
+                }
+                MirConst::U32(n) => {
+                    let v = self.i32(*n as i32);
                     self.scalar_to(*dst, v);
                 }
                 MirConst::Str(bytes) => {
@@ -2197,7 +2254,7 @@ impl Lower<'_, '_> {
                 let v = self.checked("mn_coll_char_from_codepoint", &[(c, types::I32)])?;
                 self.scalar_to(*dst, v);
             }
-            Bin { op, dst, lhs, rhs } => self.binary(*op, *dst, *lhs, *rhs),
+            Bin { op, dst, lhs, rhs } => self.binary(*op, *dst, *lhs, *rhs)?,
             Un { op, dst, operand } => {
                 let v = self.scalar(*operand);
                 let result = match op {
@@ -2272,6 +2329,202 @@ impl Lower<'_, '_> {
                             ),
                         ))
                     }
+                }
+            }
+            Conv { dst, src } => {
+                #[derive(Copy, Clone, PartialEq, Eq)]
+                enum ConvNumTy {
+                    I8,
+                    U8,
+                    I32,
+                    U32,
+                    I64,
+                    U64,
+                }
+                let from = self.m.funcs[0].slots[*src as usize].ty;
+                let to = self.m.funcs[0].slots[*dst as usize].ty;
+                let float_ty = |t: &MirType| -> Option<Type> {
+                    match t {
+                        MirType::F32 => Some(types::F32),
+                        MirType::F64 => Some(types::F64),
+                        _ => None,
+                    }
+                };
+                if let (Some(ffrom), Some(fto)) = (
+                    float_ty(&self.m.types[from as usize]),
+                    float_ty(&self.m.types[to as usize]),
+                ) {
+                    let bits = self.bits(*src);
+                    let v = self.float_of(ffrom, bits);
+                    let r = if fto == types::F64 && ffrom == types::F32 {
+                        self.fb.ins().fpromote(types::F64, v)
+                    } else if fto == types::F32 && ffrom == types::F64 {
+                        self.fb.ins().fdemote(types::F32, v)
+                    } else {
+                        v
+                    };
+                    let w = self.float_word(r, fto);
+                    self.word_to(*dst, w);
+                    return Ok(());
+                }
+                let num = |t: &MirType| -> Result<ConvNumTy, MnError> {
+                    Ok(match t {
+                        MirType::I8 => ConvNumTy::I8,
+                        MirType::U8 => ConvNumTy::U8,
+                        MirType::I32 => ConvNumTy::I32,
+                        MirType::U32 => ConvNumTy::U32,
+                        MirType::I64 => ConvNumTy::I64,
+                        MirType::U64 => ConvNumTy::U64,
+                        other => {
+                            return Err(unsupported(
+                                "instruction",
+                                format!("closures native Conv {other:?} is not supported"),
+                            ))
+                        }
+                    })
+                };
+                match (
+                    float_ty(&self.m.types[from as usize]),
+                    float_ty(&self.m.types[to as usize]),
+                ) {
+                    (Some(_), Some(_)) => unreachable!("float↔float handled above"),
+                    (Some(fty), None) => {
+                        let ta = num(&self.m.types[to as usize])?;
+                        let bits = self.bits(*src);
+                        let fv = if fty == types::F32 {
+                            let f32v = self.float_of(types::F32, bits);
+                            self.fb.ins().fpromote(types::F64, f32v)
+                        } else {
+                            self.float_of(types::F64, bits)
+                        };
+                        let (lo, hi): (f64, f64) = match ta {
+                            ConvNumTy::I8 => (i8::MIN as f64, 128.0),
+                            ConvNumTy::U8 => (0.0, 256.0),
+                            ConvNumTy::I32 => (-2147483648.0, 2147483648.0),
+                            ConvNumTy::U32 => (0.0, 4294967296.0),
+                            ConvNumTy::I64 => (-9223372036854775808.0, 9223372036854775808.0),
+                            ConvNumTy::U64 => (0.0, 18446744073709551616.0),
+                        };
+                        let lo_c = self.fb.ins().f64const(lo);
+                        let hi_c = self.fb.ins().f64const(hi);
+                        let ok_lo = self.fb.ins().fcmp(FloatCC::GreaterThanOrEqual, fv, lo_c);
+                        let ok_hi = self.fb.ins().fcmp(FloatCC::LessThan, fv, hi_c);
+                        let good = self.fb.ins().band(ok_lo, ok_hi);
+                        let e = self.fb.ins().iconst(types::I32, -30);
+                        self.guard(good, e);
+                        let iv = if matches!(ta, ConvNumTy::U8 | ConvNumTy::U32 | ConvNumTy::U64) {
+                            self.fb.ins().fcvt_to_uint_sat(types::I64, fv)
+                        } else {
+                            self.fb.ins().fcvt_to_sint_sat(types::I64, fv)
+                        };
+                        if matches!(ta, ConvNumTy::I64 | ConvNumTy::U64) {
+                            self.word_to(*dst, iv);
+                        } else {
+                            let n = self.fb.ins().ireduce(types::I32, iv);
+                            self.scalar_to(*dst, n);
+                        }
+                        return Ok(());
+                    }
+                    (None, Some(fty)) => {
+                        let bits = self.bits(*src);
+                        let src_ty = &self.m.types[from as usize];
+                        let narrow = match src_ty {
+                            MirType::I8 | MirType::U8 => Some(types::I8),
+                            MirType::I32 | MirType::U32 => Some(types::I32),
+                            _ => None,
+                        };
+                        let iv = match narrow {
+                            Some(nt) => {
+                                let n = self.fb.ins().ireduce(nt, bits);
+                                if matches!(src_ty, MirType::I8 | MirType::I32) {
+                                    self.fb.ins().sextend(types::I64, n)
+                                } else {
+                                    self.fb.ins().uextend(types::I64, n)
+                                }
+                            }
+                            None => bits,
+                        };
+                        let f64v = if matches!(src_ty, MirType::U8 | MirType::U32 | MirType::U64) {
+                            self.fb.ins().fcvt_from_uint(types::F64, iv)
+                        } else {
+                            self.fb.ins().fcvt_from_sint(types::F64, iv)
+                        };
+                        let r = if fty == types::F32 {
+                            self.fb.ins().fdemote(types::F32, f64v)
+                        } else {
+                            f64v
+                        };
+                        let w = self.float_word(r, fty);
+                        self.word_to(*dst, w);
+                        return Ok(());
+                    }
+                    (None, None) => {}
+                }
+                let (fa, ta) = (
+                    num(&self.m.types[from as usize])?,
+                    num(&self.m.types[to as usize])?,
+                );
+                let bits_of = |t: ConvNumTy| -> u32 {
+                    match t {
+                        ConvNumTy::I8 | ConvNumTy::U8 => 8,
+                        ConvNumTy::I32 | ConvNumTy::U32 => 32,
+                        ConvNumTy::I64 | ConvNumTy::U64 => 64,
+                    }
+                };
+                let signed_from = matches!(fa, ConvNumTy::I8 | ConvNumTy::I32 | ConvNumTy::I64);
+                let signed_to = matches!(ta, ConvNumTy::I8 | ConvNumTy::I32 | ConvNumTy::I64);
+                let wide = types::I128;
+                let v = self.bits(*src);
+                let v = if bits_of(fa) <= 32 {
+                    let narrow = if bits_of(fa) == 8 { types::I8 } else { types::I32 };
+                    let v = self.fb.ins().ireduce(narrow, v);
+                    if signed_from {
+                        self.fb.ins().sextend(wide, v)
+                    } else {
+                        self.fb.ins().uextend(wide, v)
+                    }
+                } else if signed_from {
+                    self.fb.ins().sextend(wide, v)
+                } else {
+                    self.fb.ins().uextend(wide, v)
+                };
+                if bits_of(ta) < bits_of(fa) {
+                    let v64 = self.fb.ins().ireduce(types::I64, v);
+                    let (lo, hi): (i64, i64) = match ta {
+                        ConvNumTy::I8 => (i8::MIN as i64, i8::MAX as i64),
+                        ConvNumTy::U8 => (0, u8::MAX as i64),
+                        ConvNumTy::I32 => (i32::MIN as i64, i32::MAX as i64),
+                        ConvNumTy::U32 => (0, u32::MAX as i64),
+                        ConvNumTy::I64 => (i64::MIN, i64::MAX),
+                        ConvNumTy::U64 => (0, -1),
+                    };
+                    let (low, high) = if signed_to {
+                        (
+                            self.fb.ins().icmp_imm(IntCC::SignedGreaterThanOrEqual, v64, lo),
+                            self.fb.ins().icmp_imm(IntCC::SignedLessThanOrEqual, v64, hi),
+                        )
+                    } else {
+                        (
+                            self.fb.ins().icmp_imm(IntCC::UnsignedGreaterThanOrEqual, v64, lo),
+                            self.fb.ins().icmp_imm(IntCC::UnsignedLessThanOrEqual, v64, hi),
+                        )
+                    };
+                    let good = self.fb.ins().band(low, high);
+                    let e = self.fb.ins().iconst(types::I32, -30);
+                    self.guard(good, e);
+                }
+                let target_ty = if ta == ConvNumTy::I64 || ta == ConvNumTy::U64 {
+                    types::I64
+                } else if ta == ConvNumTy::I32 || ta == ConvNumTy::U32 {
+                    types::I32
+                } else {
+                    types::I8
+                };
+                let r = self.fb.ins().ireduce(target_ty, v);
+                if target_ty == types::I64 {
+                    self.word_to(*dst, r);
+                } else {
+                    self.scalar_to(*dst, r);
                 }
             }
             // PLAN-1147 T-02b (ruling 6a): the checked platform call of the
@@ -2366,14 +2619,252 @@ impl Lower<'_, '_> {
         let len = self.fb.ins().ireduce(types::I32, raw);
         Ok((data, len))
     }
-    fn binary(&mut self, op: BinOp, dst: u32, lhs: u32, rhs: u32) {
+    fn binary(&mut self, op: BinOp, dst: u32, lhs: u32, rhs: u32) -> Result<(), MnError> {
+        if let BinOp::Num { op, ty } = op {
+            return self.binary_num(op, ty, dst, lhs, rhs);
+        }
         // PLAN-1069: the i32 lane is emitted by the family-shared
-        // `lower_arith` owner (byte-identical emission). Typed numeric ops
-        // still never reach this family.
+        // `lower_arith` owner (byte-identical emission).
         let a = self.scalar(lhs);
         let b = self.scalar(rhs);
         let value = crate::lower_arith::emit_i32_binary(&mut self.fb, self.trap, op, a, b)
             .unwrap_or_else(|| unreachable!("non-i32 binary op reached the closures emitter"));
         self.scalar_to(dst, value);
+        Ok(())
+    }
+
+    fn binary_num(
+        &mut self,
+        op: NumOp,
+        ty: NumTy,
+        dst: u32,
+        lhs: u32,
+        rhs: u32,
+    ) -> Result<(), MnError> {
+        use NumOp::*;
+        use NumTy::*;
+        let signed = matches!(ty, I8 | I32 | I64);
+        if matches!(ty, F32 | F64) {
+            let fty = if ty == F64 { types::F64 } else { types::F32 };
+            let lhs_bits = self.bits(lhs);
+            let rhs_bits = self.bits(rhs);
+            let fa = self.float_of(fty, lhs_bits);
+            let fbv = self.float_of(fty, rhs_bits);
+            let fcc = match op {
+                Lt => Some(FloatCC::LessThan),
+                Le => Some(FloatCC::LessThanOrEqual),
+                Gt => Some(FloatCC::GreaterThan),
+                Ge => Some(FloatCC::GreaterThanOrEqual),
+                Eq => Some(FloatCC::Equal),
+                Ne => Some(FloatCC::NotEqual),
+                _ => None,
+            };
+            if let Some(c) = fcc {
+                let r = self.fb.ins().fcmp(c, fa, fbv);
+                let r = self.fb.ins().uextend(types::I32, r);
+                self.scalar_to(dst, r);
+                return Ok(());
+            }
+            let zero = if ty == F64 {
+                self.fb.ins().f64const(0.0)
+            } else {
+                self.fb.ins().f32const(0.0)
+            };
+            let value = match op {
+                Add => self.fb.ins().fadd(fa, fbv),
+                Sub => self.fb.ins().fsub(fa, fbv),
+                Mul => self.fb.ins().fmul(fa, fbv),
+                Div => {
+                    let nz = self.fb.ins().fcmp(FloatCC::NotEqual, fbv, zero);
+                    let e = self.i32(-31);
+                    self.guard(nz, e);
+                    self.fb.ins().fdiv(fa, fbv)
+                }
+                Rem | And | Or | Xor | Shl | Shr => {
+                    return Err(unsupported(
+                        "instruction",
+                        "PLAN-972 float rem/bit emission stays a named follow-up",
+                    ))
+                }
+                _ => return Err(unsupported("instruction", "float op mismatch")),
+            };
+            let w = self.float_word(value, fty);
+            self.word_to(dst, w);
+            return Ok(());
+        }
+        let (a, b) = match ty {
+            I64 | U64 => (self.bits(lhs), self.bits(rhs)),
+            I8 | U8 | U32 | I32 => {
+                let a = self.bits(lhs);
+                let b = self.bits(rhs);
+                let narrow = if matches!(ty, I8 | U8) {
+                    types::I8
+                } else {
+                    types::I32
+                };
+                let a = self.fb.ins().ireduce(narrow, a);
+                let b = self.fb.ins().ireduce(narrow, b);
+                (a, b)
+            }
+            F32 | F64 => unreachable!("handled above"),
+        };
+        let cc = |op: NumOp| -> Option<IntCC> {
+            Some(match op {
+                Lt => {
+                    if signed {
+                        IntCC::SignedLessThan
+                    } else {
+                        IntCC::UnsignedLessThan
+                    }
+                }
+                Le => {
+                    if signed {
+                        IntCC::SignedLessThanOrEqual
+                    } else {
+                        IntCC::UnsignedLessThanOrEqual
+                    }
+                }
+                Gt => {
+                    if signed {
+                        IntCC::SignedGreaterThan
+                    } else {
+                        IntCC::UnsignedGreaterThan
+                    }
+                }
+                Ge => {
+                    if signed {
+                        IntCC::SignedGreaterThanOrEqual
+                    } else {
+                        IntCC::UnsignedGreaterThanOrEqual
+                    }
+                }
+                Eq => IntCC::Equal,
+                Ne => IntCC::NotEqual,
+                _ => return None,
+            })
+        };
+        if let Some(c) = cc(op) {
+            let r = self.fb.ins().icmp(c, a, b);
+            let r = self.fb.ins().uextend(types::I32, r);
+            self.scalar_to(dst, r);
+            return Ok(());
+        }
+        if ty == U64 {
+            let value = self.binary_u64(op, a, b)?;
+            self.word_to(dst, value);
+            return Ok(());
+        }
+        if matches!(op, And | Or | Xor | Shl | Shr) && ty == I32 {
+            let v = match op {
+                And => self.fb.ins().band(a, b),
+                Or => self.fb.ins().bor(a, b),
+                Xor => self.fb.ins().bxor(a, b),
+                Shl | Shr => {
+                    let zero = self.fb.ins().iconst(types::I32, 0);
+                    let width = self.fb.ins().iconst(types::I32, 32);
+                    let ge_zero = self.fb.ins().icmp(IntCC::SignedGreaterThanOrEqual, b, zero);
+                    let lt_width = self.fb.ins().icmp(IntCC::SignedLessThan, b, width);
+                    let good = self.fb.ins().band(ge_zero, lt_width);
+                    let e = self.i32(-30);
+                    self.guard(good, e);
+                    if op == Shl {
+                        self.fb.ins().ishl(a, b)
+                    } else {
+                        self.fb.ins().sshr(a, b)
+                    }
+                }
+                _ => unreachable!(),
+            };
+            self.scalar_to(dst, v);
+            return Ok(());
+        }
+        if ty != I64 {
+            return Err(unsupported(
+                "instruction",
+                "PLAN-972 narrow typed arithmetic awaits the numeric backend unit",
+            ));
+        }
+        let value = match op {
+            Add | Sub | Mul => {
+                let wide = types::I128;
+                let a = self.fb.ins().sextend(wide, a);
+                let b = self.fb.ins().sextend(wide, b);
+                let value = match op {
+                    Add => self.fb.ins().iadd(a, b),
+                    Sub => self.fb.ins().isub(a, b),
+                    _ => self.fb.ins().imul(a, b),
+                };
+                let low =
+                    self.fb
+                        .ins()
+                        .icmp_imm(IntCC::SignedGreaterThanOrEqual, value, i64::MIN as i64);
+                let high =
+                    self.fb
+                        .ins()
+                        .icmp_imm(IntCC::SignedLessThanOrEqual, value, i64::MAX as i64);
+                let good = self.fb.ins().band(low, high);
+                let e = self.i32(-30);
+                self.guard(good, e);
+                self.fb.ins().ireduce(types::I64, value)
+            }
+            Div | Rem => {
+                let nz = self.fb.ins().icmp_imm(IntCC::NotEqual, b, 0);
+                let e = self.i32(-31);
+                self.guard(nz, e);
+                let min = self.fb.ins().icmp_imm(IntCC::Equal, a, i64::MIN as i64);
+                let neg = self.fb.ins().icmp_imm(IntCC::Equal, b, -1);
+                let overflow = self.fb.ins().band(min, neg);
+                let good = self.fb.ins().icmp_imm(IntCC::Equal, overflow, 0);
+                let e = self.i32(-30);
+                self.guard(good, e);
+                if op == Div {
+                    self.fb.ins().sdiv(a, b)
+                } else {
+                    self.fb.ins().srem(a, b)
+                }
+            }
+            And | Or | Xor => match op {
+                And => self.fb.ins().band(a, b),
+                Or => self.fb.ins().bor(a, b),
+                _ => self.fb.ins().bxor(a, b),
+            },
+            Shl | Shr => {
+                return Err(unsupported(
+                    "instruction",
+                    "PLAN-972 typed bit/shift emission awaits the numeric backend unit",
+                ))
+            }
+            _ => return Err(unsupported("instruction", "typed numeric op mismatch")),
+        };
+        self.word_to(dst, value);
+        Ok(())
+    }
+
+    fn binary_u64(&mut self, op: NumOp, lhs: Value, rhs: Value) -> Result<Value, MnError> {
+        use NumOp::*;
+        if matches!(op, Div | Rem) {
+            let nonzero = self.fb.ins().icmp_imm(IntCC::NotEqual, rhs, 0);
+            let error = self.i32(-31);
+            self.guard(nonzero, error);
+            return Ok(match op {
+                Div => self.fb.ins().udiv(lhs, rhs),
+                _ => self.fb.ins().urem(lhs, rhs),
+            });
+        }
+        let (value, overflow) = match op {
+            Add => self.fb.ins().uadd_overflow(lhs, rhs),
+            Sub => self.fb.ins().usub_overflow(lhs, rhs),
+            Mul => self.fb.ins().umul_overflow(lhs, rhs),
+            _ => {
+                return Err(unsupported(
+                    "instruction",
+                    "U64 bit/shift emission is unsupported",
+                ))
+            }
+        };
+        let fits = self.fb.ins().icmp_imm(IntCC::Equal, overflow, 0);
+        let error = self.i32(-30);
+        self.guard(fits, error);
+        Ok(value)
     }
 }
