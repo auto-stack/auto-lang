@@ -69,6 +69,9 @@ pub enum SeedCollTy {
     Record(String),
     Variant(String),
     List(Box<SeedCollTy>),
+    /// PLAN-1169: a dynamic slot (Dyn / object / nil) — nothing to free,
+    /// the value passes through.
+    Dyn,
 }
 
 impl SeedCollTy {
@@ -80,6 +83,7 @@ impl SeedCollTy {
             SeedCollTy::Record(n) => format!("R:{n}"),
             SeedCollTy::Variant(n) => format!("V:{n}"),
             SeedCollTy::List(e) => format!("L:{}", e.token()),
+            SeedCollTy::Dyn => "D".into(),
         }
     }
 
@@ -95,6 +99,7 @@ impl SeedCollTy {
             "i32" => Ok(SeedCollTy::I32),
             "bool" => Ok(SeedCollTy::Bool),
             "Str" => Ok(SeedCollTy::StrOwned),
+            "D" => Ok(SeedCollTy::Dyn),
             other if other.starts_with("R:") => {
                 let name = &other[2..];
                 validate_ident_token(name, "record ref")?;
@@ -125,6 +130,7 @@ impl SeedCollTy {
             SeedCollTy::Record(n) => format!("rec_{}", sanitize_ident(n)),
             SeedCollTy::Variant(n) => format!("var_{}", sanitize_ident(n)),
             SeedCollTy::List(e) => format!("list_{}", e.elem_tag()),
+            SeedCollTy::Dyn => "dyn".into(),
         }
     }
 }
@@ -218,6 +224,8 @@ fn seed_coll_ty(view: &SemanticView<'_>, ty: Ty) -> Result<SeedCollTy, A2xReject
             let elem = view.list_elem(i)?;
             Ok(SeedCollTy::List(Box::new(seed_coll_ty(view, elem)?)))
         }
+        // PLAN-1169: the dynamic family passes through the seed
+        Ty::Dyn | Ty::Object(_) | Ty::Nil => Ok(SeedCollTy::Dyn),
         other => Err(A2xReject::unsupported_type(format!(
             "python collections seed does not admit type `{other:?}`"
         ))),

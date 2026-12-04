@@ -1675,6 +1675,96 @@ def a2x_port_call(op_id: str, sem_ver: int, modes: tuple, dep_sha: str, *args, s
     raise A2xTrap("PortContract", f"unhandled port {op_id}", op_id)
 
 
+def a2x_key_of(v):
+    """PLAN-1169: an object key is TAGGED so `1`, `true` and `"1"` stay
+    distinct (int / bool / text / nil families)."""
+    if isinstance(v, bool):
+        return ("b", v)
+    if isinstance(v, int):
+        return ("i", v)
+    if isinstance(v, A2xOwnedStr):
+        return ("s", v.data)
+    if isinstance(v, (bytes, bytearray)):
+        return ("s", bytes(v))
+    if isinstance(v, str):
+        return ("s", v.encode("utf-8"))
+    if v is None:
+        return ("n",)
+    raise A2xTrap("ObjectKey", "object key is not int, bool, text or nil")
+
+
+def a2x_obj_init(obj, key, value):
+    obj[a2x_key_of(key)] = value
+
+
+def a2x_obj_get(obj, key):
+    if isinstance(obj, A2xList):
+        return a2x_list_get(obj, key)
+    hit = obj.get(a2x_key_of(key), _A2X_MISSING)
+    if hit is _A2X_MISSING:
+        raise A2xTrap("ObjectMissing", "object key is missing")
+    return hit
+
+
+def a2x_obj_set(obj, key, value):
+    if isinstance(obj, A2xList):
+        return a2x_list_set(obj, key, value)
+    obj[a2x_key_of(key)] = value
+
+
+_A2X_MISSING = object()
+
+
+def a2x_dyn_is_nil(v) -> bool:
+    return v is None
+
+
+def a2x_dyn_as_int(v) -> int:
+    if isinstance(v, bool) or not isinstance(v, int):
+        raise A2xTrap("DynType", "dynamic value is not an int")
+    return v
+
+
+def a2x_dyn_as_bool(v) -> bool:
+    if not isinstance(v, bool):
+        raise A2xTrap("DynType", "dynamic value is not a bool")
+    return v
+
+
+def a2x_dyn_as_char(v) -> int:
+    return a2x_dyn_as_int(v)
+
+
+def a2x_dyn_as_str(v) -> A2xOwnedStr:
+    if isinstance(v, A2xOwnedStr):
+        return A2xOwnedStr(v.data)
+    if isinstance(v, (bytes, bytearray)):
+        return A2xOwnedStr(bytes(v))
+    raise A2xTrap("DynType", "dynamic value is not text")
+
+
+def _a2x_dyn_tag(v):
+    if v is None:
+        return ("nil", None)
+    if isinstance(v, bool):
+        return ("bool", v)
+    if isinstance(v, int):
+        return ("int", v)
+    if isinstance(v, A2xOwnedStr):
+        return ("text", v.data)
+    if isinstance(v, (bytes, bytearray)):
+        return ("text", bytes(v))
+    return ("ref", id(v))
+
+
+def a2x_dyn_eq(a, b) -> bool:
+    return _a2x_dyn_tag(a) == _a2x_dyn_tag(b)
+
+
+def a2x_dyn_ne(a, b) -> bool:
+    return _a2x_dyn_tag(a) != _a2x_dyn_tag(b)
+
+
 def a2x_display_i32(v) -> A2xOwnedStr:
     """PLAN-1169: TextDisplay of a checked i32."""
     return A2xOwnedStr(str(int(v)).encode("ascii"))
@@ -1731,6 +1821,11 @@ def a2x_run_main(entry_fn):
             out_line = f"value:{1 if res else 0}\n".encode("utf-8")
         elif res is None:
             out_line = b"" if unit_silent else b"value:0\n"
+        elif unit_silent and isinstance(res, A2xOwnedStr):
+            # the language lane reports a text entry result as its text
+            out_line = b"value:" + res.data + b"\n"
+        elif unit_silent and isinstance(res, (bytes, bytearray)):
+            out_line = b"value:" + bytes(res) + b"\n"
         else:
             out_line = f"value:{int(res)}\n".encode("utf-8")
         sys.stdout.buffer.write(out_line)

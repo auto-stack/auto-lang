@@ -205,7 +205,7 @@ fn lower_single_fn(
     param_locals.sort_by_key(|(_, l)| l.index.unwrap_or(u32::MAX));
 
     for (p, (idx, l)) in facts.params.iter().zip(param_locals.iter()) {
-        validate_family_param_ty(view, p.ty, family)?;
+        validate_family_param_ty(view, p.ty, family, lang_channel)?;
         let pname = format!("p{idx}_{}", sanitize(&l.name));
         params.push(pname.clone());
         local_names.insert(*idx, pname);
@@ -231,7 +231,7 @@ fn lower_single_fn(
             local_names.insert(*idx, cname);
         }
     }
-    validate_family_ret_ty(view, facts.result, family)?;
+    validate_family_ret_ty(view, facts.result, family, lang_channel)?;
 
     let mut ctx = PyLowerCtx {
         view,
@@ -321,7 +321,12 @@ fn validate_family_param_ty(
     view: &SemanticView<'_>,
     ty: Ty,
     family: LowerFamily,
+    lang_channel: bool,
 ) -> Result<(), A2xReject> {
+    // PLAN-1169: the language channel admits the dynamic family
+    if lang_channel && matches!(ty, Ty::Dyn | Ty::Object(_) | Ty::Nil) {
+        return Ok(());
+    }
     match (family, ty) {
         (
             LowerFamily::Scalar,
@@ -363,7 +368,12 @@ fn validate_family_ret_ty(
     _view: &SemanticView<'_>,
     ty: Ty,
     family: LowerFamily,
+    lang_channel: bool,
 ) -> Result<(), A2xReject> {
+    // PLAN-1169: the language channel admits the dynamic family
+    if lang_channel && matches!(ty, Ty::Dyn | Ty::Object(_) | Ty::Nil) {
+        return Ok(());
+    }
     match (family, ty) {
         (_, Ty::Unit) => Ok(()),
         (
@@ -620,6 +630,7 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
                     .unwrap_or_else(|| "i32".into());
                 format!("list_{tag}")
             }
+            Ty::Dyn | Ty::Object(_) | Ty::Nil => "dyn".into(),
             _ => "i32".into(),
         }
     }
@@ -1253,18 +1264,23 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
         Ok(expr)
     }
 
-    fn list_operand_local(&self, e: hir::ExprId) -> Result<String, A2xReject> {
+    /// The operand of a list operation. A whole-local (or `&mut` local)
+    /// read is the local's own handle; any other list-typed expression
+    /// (a nested place such as `m[0]`, a field path, a borrowed view) lowers
+    /// to the expression that yields the SAME shared buffer — PLAN-1169: the
+    /// element write then mutates the real element in place.
+    fn list_operand(&mut self, e: hir::ExprId) -> Result<String, A2xReject> {
         let expr = self
             .facts
             .body
             .exprs
             .get(e.0 as usize)
-            .ok_or_else(|| A2xReject::new("a2x.internal", "list expr out of range"))?;
+            .ok_or_else(|| A2xReject::new("a2x.internal", "list expr out of range"))?
+            .clone();
         match &expr.kind {
             hir::ExprKind::ReadLocal { local } => Ok(self.local_name(local.0)?.to_string()),
-            _ => Err(A2xReject::unsupported_expr(
-                "list operand must be a whole-local read",
-            )),
+            hir::ExprKind::BorrowMut { local } => Ok(self.local_name(local.0)?.to_string()),
+            _ => self.lower_expr(e),
         }
     }
 
@@ -1353,24 +1369,25 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
                     hir::BinOp::LeI32 => self.emit_line(&format!("{t} = ({l} <= {r})")),
                     hir::BinOp::GtI32 => self.emit_line(&format!("{t} = ({l} > {r})")),
                     hir::BinOp::GeI32 => self.emit_line(&format!("{t} = ({l} >= {r})")),
-                    hir::BinOp::Eq => {
-                        let is_text = self
-                            .expr_ty(*lhs)
-                            .map(|ty| matches!(ty, Ty::Str | Ty::StrOwned))
-                            .unwrap_or(false);
-                        if is_text {
-                            self.emit_line(&format!("{t} = a2x_str_eq({l}, {r})"));
+                    hir::BinOp::Eq | hir::BinOp::Ne => {
+                        let lhs_ty = self.expr_ty(*lhs).unwrap_or(Ty::I32);
+                        let is_text = matches!(lhs_ty, Ty::Str | Ty::StrOwned);
+                        // PLAN-1169: dynamic-family equality — nil, dyn and
+                        // object operands compare through the tagged comparator
+                        let is_dyn = matches!(lhs_ty, Ty::Dyn | Ty::Object(_) | Ty::Nil);
+                        let (eq, ne) = if is_dyn {
+                            ("a2x_dyn_eq", "a2x_dyn_ne")
                         } else {
+                            ("a2x_str_eq", "a2x_str_ne")
+                        };
+                        if is_text || is_dyn {
+                            if *op == hir::BinOp::Eq {
+                                self.emit_line(&format!("{t} = {eq}({l}, {r})"));
+                            } else {
+                                self.emit_line(&format!("{t} = {ne}({l}, {r})"));
+                            }
+                        } else if *op == hir::BinOp::Eq {
                             self.emit_line(&format!("{t} = ({l} == {r})"));
-                        }
-                    }
-                    hir::BinOp::Ne => {
-                        let is_text = self
-                            .expr_ty(*lhs)
-                            .map(|ty| matches!(ty, Ty::Str | Ty::StrOwned))
-                            .unwrap_or(false);
-                        if is_text {
-                            self.emit_line(&format!("{t} = a2x_str_ne({l}, {r})"));
                         } else {
                             self.emit_line(&format!("{t} = ({l} != {r})"));
                         }
@@ -1700,47 +1717,47 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
                 Ok(t)
             }
             hir::ExprKind::ListLen { list } => {
-                let l = self.list_operand_local(*list)?;
+                let l = self.list_operand(*list)?;
                 let t = self.fresh_temp();
                 self.emit_line(&format!("{t} = a2x_list_len({l})"));
                 Ok(t)
             }
             hir::ExprKind::ListPush { list, value } => {
-                let l = self.list_operand_local(*list)?;
+                let l = self.list_operand(*list)?;
                 let v = self.lower_expr(*value)?;
                 self.emit_line(&format!("a2x_list_push({l}, {v})"));
                 Ok("None".to_string())
             }
             hir::ExprKind::ListInsert { list, index, value } => {
-                let l = self.list_operand_local(*list)?;
+                let l = self.list_operand(*list)?;
                 let i = self.lower_expr(*index)?;
                 let v = self.lower_expr(*value)?;
                 self.emit_line(&format!("a2x_list_insert({l}, {i}, {v})"));
                 Ok("None".to_string())
             }
             hir::ExprKind::ListSet { list, index, value } => {
-                let l = self.list_operand_local(*list)?;
+                let l = self.list_operand(*list)?;
                 let i = self.lower_expr(*index)?;
                 let v = self.lower_expr(*value)?;
                 self.emit_line(&format!("a2x_list_set({l}, {i}, {v})"));
                 Ok("None".to_string())
             }
             hir::ExprKind::ListGet { list, index } => {
-                let l = self.list_operand_local(*list)?;
+                let l = self.list_operand(*list)?;
                 let i = self.lower_expr(*index)?;
                 let t = self.fresh_temp();
                 self.emit_line(&format!("{t} = a2x_list_get({l}, {i})"));
                 Ok(t)
             }
             hir::ExprKind::ListRemove { list, index } => {
-                let l = self.list_operand_local(*list)?;
+                let l = self.list_operand(*list)?;
                 let i = self.lower_expr(*index)?;
                 let t = self.fresh_temp();
                 self.emit_line(&format!("{t} = a2x_list_remove({l}, {i})"));
                 Ok(t)
             }
             hir::ExprKind::ListClear { list } => {
-                let l = self.list_operand_local(*list)?;
+                let l = self.list_operand(*list)?;
                 self.emit_line(&format!("a2x_list_clear({l})"));
                 Ok("None".to_string())
             }
@@ -1768,6 +1785,78 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
                 let t = self.fresh_temp();
                 self.emit_line(&format!("{t} = a2x_variant_project({r}, {disc})"));
                 Ok(t)
+            }
+            // ---- PLAN-1169: the ordinary dynamic surface -----------------
+            hir::ExprKind::NilLit => Ok("None".to_string()),
+            hir::ExprKind::DynCast { operand, test_nil } => {
+                let o = self.lower_expr(*operand)?;
+                let from = self.expr_ty(*operand).unwrap_or(Ty::Dyn);
+                let to = self.view.resolve_use_ty(e.ty).unwrap_or(Ty::Dyn);
+                let dynamic = |ty: Ty| matches!(ty, Ty::Dyn | Ty::Object(_) | Ty::Nil);
+                if *test_nil {
+                    let t = self.fresh_temp();
+                    self.emit_line(&format!("{t} = a2x_dyn_is_nil({o})"));
+                    return Ok(t);
+                }
+                if dynamic(from) && dynamic(to) {
+                    // already the dynamic representation
+                    return Ok(o);
+                }
+                if dynamic(to) {
+                    // T -> Dyn: a dynamic value IS its Python value
+                    return Ok(o);
+                }
+                // Dyn -> T: the checked recover (a mismatch traps DynType)
+                let func = match to {
+                    Ty::I32 => "a2x_dyn_as_int",
+                    Ty::Bool => "a2x_dyn_as_bool",
+                    Ty::Char => "a2x_dyn_as_char",
+                    Ty::StrOwned | Ty::Str => "a2x_dyn_as_str",
+                    other => {
+                        return Err(A2xReject::unsupported_op(format!(
+                            "dyn recover to `{}` awaits the dyn-conversion unit",
+                            other.as_str()
+                        )))
+                    }
+                };
+                let t = self.fresh_temp();
+                self.emit_line(&format!("{t} = {func}({o})"));
+                Ok(t)
+            }
+            hir::ExprKind::ObjectCtor {
+                eval_args, keys, ..
+            } => {
+                // source-order entry values (each kept as its own value),
+                // then the shared object under TAGGED keys
+                let mut vals = Vec::new();
+                for a in eval_args {
+                    vals.push(self.lower_expr(*a)?);
+                }
+                let t = self.fresh_temp();
+                self.emit_line(&format!("{t} = {{}}"));
+                for (k, v) in keys.iter().zip(vals.into_iter()) {
+                    let key = match k {
+                        hir::ObjectKey::Text(text) => py_bytes_literal(text.as_bytes()),
+                        hir::ObjectKey::Int(i) => format!("{i}"),
+                        hir::ObjectKey::Bool(b) => if *b { "True" } else { "False" }.to_string(),
+                    };
+                    self.emit_line(&format!("a2x_obj_init({t}, {key}, {v})"));
+                }
+                Ok(t)
+            }
+            hir::ExprKind::ObjectGet { base, key } => {
+                let b = self.lower_expr(*base)?;
+                let k = self.lower_expr(*key)?;
+                let t = self.fresh_temp();
+                self.emit_line(&format!("{t} = a2x_obj_get({b}, {k})"));
+                Ok(t)
+            }
+            hir::ExprKind::ObjectSet { base, key, value } => {
+                let b = self.lower_expr(*base)?;
+                let k = self.lower_expr(*key)?;
+                let v = self.lower_expr(*value)?;
+                self.emit_line(&format!("a2x_obj_set({b}, {k}, {v})"));
+                Ok("None".to_string())
             }
             other => Err(A2xReject::unsupported_expr(format!(
                 "Python lowering does not serve expression `{other:?}` in {:?}",
@@ -1948,7 +2037,8 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
             (n, params)
         } else {
             return Err(A2xReject::unsupported_expr(format!(
-                "call target def #{target_id} is not an admitted Python function"
+                "call target def #{target_id} (`{}`) is not an admitted Python function",
+                self.view.def_name_for_diagnostic(target_id).unwrap_or("?")
             )));
         };
 
