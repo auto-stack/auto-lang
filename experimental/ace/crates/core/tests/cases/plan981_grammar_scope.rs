@@ -414,6 +414,9 @@ fn p981_age_package_grammar_id_is_frozen() {
         // PLAN-1215 (`A08`/`A09`): `age-view-entry` now accepts `age-view-entry-sep`
         // (`;` or `,`), moving `age-component` and `age-package`; all other frozen
         // profiles remain byte-identical.
-        "302833957b9f9b74aaeda7b5035b575a4d7b4e2205f3fc015693a39b064a53a5"
+        // PLAN-1216 Wave 5a: `cut: true` on `lbrace` in `age-node-c-item`, `age-store-item`,
+        // `age-model-member`, `age-msg-member`, `age-on-widget-member`, plus `age-text-attrs-expr-body`
+        // (`text (attrs) { expr }`) on `age-package`.
+        "53970aaf2b5c79274dba7ec4fcec2e044ac019d56ff37fbd3e30ad7caeaee16d"
     );
 }
