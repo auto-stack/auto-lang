@@ -21,3 +21,4 @@
 
 - `experimental/ace/crates/av/tests/cases/sync_cancel_1230.rs`
 - `cargo t ace-stdlib ace-a2x`
+- **PLAN-1234 增量（2026-12-05）**：结构化 `TaskGroup`、纯 Auto `std.reactor` 与按需 `std.netpoll` 多路复用契约见 [ace-reactor-and-taskgroup.md](ace-reactor-and-taskgroup.md)。

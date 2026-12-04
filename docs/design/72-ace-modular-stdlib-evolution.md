@@ -118,7 +118,7 @@ flowchart TB
 | **Wave 3** | **[PLAN-1231 `std.cli`、结构化日志与环境/配置解析](../plans/archive/1231-m2-cli-structured-log-and-config-parsers.md)** | POSIX/GNU 参数解析 `std.cli`、`std.log`（logfmt/JSON + `BufWriter`）、`std.config`（`.env`/TOML-lite） | 关闭 G5（脚本与 CLI 生态） | `archived（7/7 已落主）` |
 | **Wave 3** | **[PLAN-1232 Gzip/Deflate 流式解压与纯 Auto Zip 读取](../plans/archive/1232-m2-streaming-decompress-and-zip-reader.md)** | `std.gzip`（裸 DEFLATE + 分片 `GzipReader`）、`std.archive`（`BufReader`/`BufWriter` 解压链与纯 Auto ZIP 读取） | 关闭 G6（压缩闭环） | `archived（7/7 已落主）` |
 | **Wave 3** | **[PLAN-1233 进程流式管道、信号处理与终端控制（TTY）](../plans/archive/1233-m2-process-pipes-signals-and-tty.md)** | `std.process` 流式管道 + `CancelScope`、`std.signal`（`SIGINT/SIGTERM` 锁存）、`std.tty` 与纯 Auto `std.ansi` | 完善 L1 `sys` | `archived（7/7 已落主）` |
-| **Wave 4** | **[PLAN-1234 异步 I/O 反应器与结构化任务组（Reactor/TaskGroup）](../plans/1234-m2-async-reactor-and-taskgroup.md)** | 基于 `CancelScope` 的 `std.taskgroup`、纯 Auto `std.reactor` 与按需 `std.netpoll`（Win32 `WSAPoll` / Linux `SYS_POLL`） | 高并发网络超越 Go/Rust 基础能力 | `drafting（0/7 已建档）` |
+| **Wave 4** | **[PLAN-1234 异步 I/O 反应器与结构化任务组（Reactor/TaskGroup）](../plans/archive/1234-m2-async-reactor-and-taskgroup.md)** | 基于 `CancelScope` 的 `std.taskgroup`、纯 Auto `std.reactor` 与按需 `std.netpoll`（Win32 `WSAPoll` / Linux `SYS_POLL`） | 高并发网络超越 Go/Rust 基础能力 | `archived（7/7 已落主）` |
 | **Wave 4** | **[PLAN-1235 六端矩阵对齐、零开销裁剪审计与 API 文档生成](../plans/1235-m2-six-backend-matrix-size-audit-and-api-docs.md)** | 全标准库 `bare-metal` 二进制体积门禁、六端覆盖率矩阵与 API 手册生成 | 完成全能积木体系收官 | `drafting（0/7 已建档）` |
 
 ---
