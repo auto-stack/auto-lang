@@ -10337,6 +10337,12 @@ impl<'a, 's> FnResolver<'a, 's> {
                 }
             }
         }
+        if dotted == "json.stringify"
+            && ((rargs.len() == 2 && rargs[1].vt == VT::Nil)
+                || (rargs.len() == 3 && rargs[1].vt == VT::Nil && rargs[2].vt == VT::I32))
+        {
+            rargs.truncate(1);
+        }
         let vts: Vec<VT> = rargs.iter().map(|r| r.vt).collect();
         let Some(op) = super::json_ops::lookup_callee(&dotted, &vts)
             .or_else(|| super::json_ops::lookup_callee_with_dynamic_args(&dotted, &vts))
@@ -19223,6 +19229,19 @@ impl<'a, 's> FnResolver<'a, 's> {
                     // PLAN-962: storing a whole-element view into a local
                     // is a view escape (the alias must not materialize).
                     value = self.copy_script_text_view(value);
+                    if self.coll.age_package
+                        && matches!(value.kind, RExprKind::ReadLocal(_))
+                        && matches!(value.vt, VT::Rec(ri) if self.records[ri].fields.iter().all(|field|
+                            field.vt.is_text() || field.vt == VT::Bool || vt_is_numeric(field.vt)))
+                    {
+                        value = ResolvedExpr {
+                            span: value.span,
+                            vt: value.vt,
+                            kind: RExprKind::RecordClone {
+                                base: Box::new(value),
+                            },
+                        };
+                    }
                     self.reject_elem_view_use(&value, "the assigned value");
                     // PLAN-1146: a list or owned text read out of a synthesized
                     // read-only slot (state snapshot, widget input parameter)

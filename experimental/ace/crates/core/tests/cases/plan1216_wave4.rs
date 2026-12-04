@@ -65,7 +65,7 @@ fn plan1216_w4_self_handler_inlining_preserves_foreign_and_rejects_recursion() {
         }
         .CopyForeign -> {
             .Rebuild()
-            clipboard_set_text(.count)
+            unknown_foreign_call(.count)
         }
     }
 }
@@ -84,7 +84,7 @@ fn plan1216_w4_self_handler_inlining_preserves_foreign_and_rejects_recursion() {
         .expect("CopyForeign handler");
     assert!(
         copy.body_foreign,
-        "CopyForeign must keep body_foreign because clipboard_set_text remains"
+        "CopyForeign must keep body_foreign because unknown_foreign_call remains"
     );
 
     let rec_src = r#"widget RecursiveWidget {

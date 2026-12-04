@@ -2453,6 +2453,47 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
                         out.push(ComponentStmt::Effect { value, span });
                     }
                 }
+                ComponentStmt::Send {
+                    message,
+                    args,
+                    span,
+                } => {
+                    if as_call {
+                        if let Some(key) = message.strip_prefix("St_") {
+                            if let Some((resolved_key, _, params)) =
+                                bodies.iter().find(|(m, _, _)| m == key)
+                            {
+                                if params.len() == args.len() {
+                                    out.push(ComponentStmt::Effect {
+                                        value: Expr {
+                                            span,
+                                            kind: ExprKind::Call {
+                                                callee: Ident {
+                                                    name: format!(
+                                                        "{STORE_CALL_MARKER}{}",
+                                                        store_msg_prefixed(resolved_key)
+                                                    ),
+                                                    span,
+                                                },
+                                                args: args
+                                                    .into_iter()
+                                                    .map(crate::source::ast::Arg::Pos)
+                                                    .collect(),
+                                            },
+                                        },
+                                        span,
+                                    });
+                                    continue;
+                                }
+                            }
+                        }
+                    }
+                    out.push(ComponentStmt::Send {
+                        message,
+                        args,
+                        span,
+                    });
+                }
                 other => out.push(other),
             }
         }
