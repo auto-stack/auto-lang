@@ -156,13 +156,18 @@ pub fn make_label() Str {
     return m.label
 }
 "#;
-    let shadow_app = r#"use libview: make_label
+    let shadow_app = r#"use libview: Map, make_label
 
 widget App {
     msg { Run }
     model { var out str = "" }
     view { col { text .out {} } }
-    on { .Run -> { .out = make_label() } }
+    on {
+        .Run -> {
+            var local_m = Map { label: make_label() }
+            .out = local_m.label
+        }
+    }
 }
 "#;
     let shadow_ok = compile_pkg(vec![

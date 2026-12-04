@@ -4110,7 +4110,6 @@ impl<'a> Walker<'a> {
                 crate::source::sched_desugar::ACTOR_PAYLOAD_TYPE
                     | crate::source::resolve::INFERRED_OBJECT_TYPE
                     | "dynamic"
-                    | "Map"
             )
         {
             return Ok(name.name.clone());
