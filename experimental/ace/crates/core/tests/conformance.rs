@@ -340,3 +340,5 @@ mod plan1216_wave4j;
 mod plan1216_wave5a;
 #[path = "cases/plan1216_wave5b.rs"]
 mod plan1216_wave5b;
+#[path = "cases/plan1216_wave5c.rs"]
+mod plan1216_wave5c;

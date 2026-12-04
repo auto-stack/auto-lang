@@ -574,7 +574,13 @@ pub fn project_age_package_unit(
                 }
                 Err(errors) => {
                     if let Some(error) = errors.first() {
-                        projection_errors.insert(key, format!("{}: {}", error.code, error.message));
+                        projection_errors.insert(
+                            key,
+                            format!(
+                                "{}: {} @{}..{}",
+                                error.code, error.message, error.span.start, error.span.end
+                            ),
+                        );
                     }
                 }
                 Ok(_) => {}

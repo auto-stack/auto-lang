@@ -910,7 +910,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         }
         age-on-handler-params(profiles: [age-component, age-package]) {
             lparen(same-line: true) {}
-            ident(field: "param")
+            age-handler-param-name(field: "param")
             // PLAN-113（026 真语料）：组件面接受 handler 参数**类型注解**
             //（`.PageChanged(ev str) ->`——msg payload 已定型，注解与包面
             // 同一条 notation 校验链；age-component 面 ann-ty 无 f32 臂沿用）。
@@ -919,8 +919,14 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             rparen() {}
         }
         age-on-handler-param-tail(profiles: [age-component, age-package]) {
-            comma() {} ident(field: "param")
+            comma() {} age-handler-param-name(field: "param")
             opt { ann-ty(field: "param_ann") {} }
+        }
+        // PLAN-1216 Wave 5c (`A14` map_view.at `.PickSpec(spec)`): allow `spec`
+        // (no `spec-item` in `age-package`) as a handler parameter name.
+        age-handler-param-name(profiles: [age-component, age-package]) {
+            alt { ident() {} }
+            alt(profiles: [age-package]) { r-spec() {} }
         }
         // PLAN-118：显式空参数表——`.Msg() ->` 绑定零参（payload 不绑定、
         // 由 check_handler_bindings 放行；与缺省 `.Msg ->` 的隐式零参区分）。
@@ -1571,6 +1577,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             list-nl { age-on-branch-stmt() {} }
             rbrace() {}
             r-catch(field: "catch")
+            opt(profiles: [age-package]) { ident(field: "err") {} }
             lbrace(same-line: true) {}
             list-nl { age-on-branch-stmt() {} }
             rbrace() {}
@@ -4269,6 +4276,9 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             // 它当表达式名（`button tag`——上一条循环绑定的标签按钮）。只开
             // 两个 AGE 面；`tag` 声明形（tag-item）不在 AGE 面，无歧义。
             alt(profiles: [age-component, age-package]) { r-tag() {} }
+            // PLAN-1216 Wave 5c (`A14` map_view.at `json.parse(spec)`): `spec`
+            // is a soft keyword in `age-package` (no `spec-item` in this profile).
+            alt(profiles: [age-package]) { r-spec() {} }
             // PLAN-1094: a keyword-spelled NAME atom — ONLY the numeric
             // type words (`int`/`float`/`bool`/`i32`/… as the py lane's
             // builtin callables). Statement keywords (return/break/if/…)
@@ -4553,6 +4563,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         ctor-fields {
             ctor-field() {}
             many { ctor-tail() {} }
+            opt(profiles: [age-package]) { comma() {} }
         }
         ctor-tail {
             alt { comma() {} ctor-field() {} }

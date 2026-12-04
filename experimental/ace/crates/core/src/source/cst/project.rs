@@ -13891,7 +13891,9 @@ impl<'a> Engine<'a> {
             // PLAN-111（023 真语料）：`tag` 是软关键字，AGE 视图里作者把它当
             // 表达式名（`button tag`——标签按钮的标签就是循环值）。文法只在
             // 两个 AGE 面开这个原子；投影同开口，其它面仍按关键字拒。
-            if ck == self.cx.k.tok_r_tag && self.cx.age_face {
+            if (ck == self.cx.k.tok_r_tag && self.cx.age_face)
+                || (ck == self.cx.k.tok_r_spec && self.cx.profile == SourceProfile::AgePackage)
+            {
                 let span = self.cx.span_of(c);
                 self.vals.push(Val::E(Expr {
                     kind: ExprKind::Var(Ident {

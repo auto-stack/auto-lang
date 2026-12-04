@@ -1216,8 +1216,9 @@ pub struct CollTables {
 }
 
 fn legacy_span_at(spans: &[Span], span: Span) -> bool {
-    let index = spans.partition_point(|outer| outer.start <= span.start);
-    index > 0 && span.end <= spans[index - 1].end
+    spans
+        .iter()
+        .any(|outer| outer.start <= span.start && span.end <= outer.end)
 }
 
 impl CollTables {
@@ -6265,6 +6266,8 @@ fn vt_of_ann_coll(
                     | VT::U64
                     | VT::F32
                     | VT::F64
+                    | VT::Object(_)
+                    | VT::Dyn
                         if coll.aggregates_admission =>
                     {
                         VT::List(coll.intern_list(elem))
@@ -14731,7 +14734,16 @@ impl<'a, 's> FnResolver<'a, 's> {
                 );
                 RecvClass::Value
             }
-            VT::Char | VT::I8 | VT::U8 | VT::U32 | VT::I64 | VT::U64 | VT::F32 | VT::F64
+            VT::Char
+            | VT::I8
+            | VT::U8
+            | VT::U32
+            | VT::I64
+            | VT::U64
+            | VT::F32
+            | VT::F64
+            | VT::Object(_)
+            | VT::Dyn
                 if self.coll.aggregates_admission =>
             {
                 RecvClass::ListCtor(self.coll.intern_list(elem))
