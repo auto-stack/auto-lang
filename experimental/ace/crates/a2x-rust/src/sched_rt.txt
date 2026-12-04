@@ -5,10 +5,15 @@
 // and an orderly post-main drain (pending mailboxes deliver first, then
 // stop flags run the drivers' stop hooks and every thread joins).
 
+pub struct SendAny(Box<dyn std::any::Any>);
+unsafe impl Send for SendAny {}
+
 pub enum SchedValue {
     I(i32),
     B(bool),
     S(A2xStr),
+    LangErr(String),
+    Any(std::sync::Arc<std::sync::Mutex<Option<SendAny>>>),
 }
 
 impl Clone for SchedValue {
@@ -19,6 +24,8 @@ impl Clone for SchedValue {
             SchedValue::S(s) => SchedValue::S(
                 a2x_str_clone(s.as_str()).unwrap_or_else(|_| a2x_str_clone("").unwrap()),
             ),
+            SchedValue::LangErr(m) => SchedValue::LangErr(m.clone()),
+            SchedValue::Any(a) => SchedValue::Any(a.clone()),
         }
     }
 }
@@ -26,6 +33,24 @@ impl Clone for SchedValue {
 pub fn a2x_v_i(v: i32) -> SchedValue { SchedValue::I(v) }
 pub fn a2x_v_b(v: bool) -> SchedValue { SchedValue::B(v) }
 pub fn a2x_v_s(v: A2xStr) -> SchedValue { SchedValue::S(v) }
+pub fn a2x_v_any<T: 'static>(v: T) -> SchedValue {
+    SchedValue::Any(std::sync::Arc::new(std::sync::Mutex::new(Some(SendAny(Box::new(v))))))
+}
+pub fn a2x_un_any<T: 'static>(v: SchedValue) -> T {
+    match v {
+        SchedValue::Any(slot) => {
+            let boxed = slot
+                .lock()
+                .unwrap()
+                .take()
+                .unwrap_or_else(|| a2x_sched_fail("sched: message payload already consumed"));
+            *boxed.0
+                .downcast::<T>()
+                .unwrap_or_else(|_| a2x_sched_fail("sched: message payload type mismatch"))
+        }
+        _ => a2x_sched_fail("sched: expected composite message payload"),
+    }
+}
 // PLAN-1168 T-03: a unit-returning async body joins the value domain as 0
 // (the future's completion is the observation) and awaiting it yields unit.
 pub fn a2x_v_unit(_v: ()) -> SchedValue { SchedValue::I(0) }
@@ -35,12 +60,13 @@ pub fn a2x_v_lit(v: &str) -> SchedValue { SchedValue::S(a2x_str_from_lit(v).unwr
 // message declared as a 64-bit int narrows on send and widens on receive.
 pub fn a2x_v_i64(v: i64) -> SchedValue { SchedValue::I(v as i32) }
 pub fn a2x_un_i64(v: SchedValue) -> i64 {
-    match v { SchedValue::I(x) => x as i64, SchedValue::B(b) => i64::from(b), SchedValue::S(_) => 0 }
-}pub fn a2x_un_i(v: SchedValue) -> i32 {
-    match v { SchedValue::I(x) => x, SchedValue::B(b) => i32::from(b), SchedValue::S(_) => 0 }
+    match v { SchedValue::I(x) => x as i64, SchedValue::B(b) => i64::from(b), _ => 0 }
+}
+pub fn a2x_un_i(v: SchedValue) -> i32 {
+    match v { SchedValue::I(x) => x, SchedValue::B(b) => i32::from(b), _ => 0 }
 }
 pub fn a2x_un_b(v: SchedValue) -> bool {
-    match v { SchedValue::B(b) => b, SchedValue::I(x) => x != 0, SchedValue::S(_) => false }
+    match v { SchedValue::B(b) => b, SchedValue::I(x) => x != 0, _ => false }
 }
 pub fn a2x_un_s(v: SchedValue) -> A2xStr {
     match v {
@@ -243,29 +269,39 @@ pub fn a2x_sched_reply(value: SchedValue) -> i32 {
     0
 }
 
-pub fn a2x_sched_await(port: i32) -> SchedValue {
-    // PLAN-1067/PLAN-968 frozen contract: an out-of-range, already-consumed or
-    // closed future is a NAMED process-level sched failure (the lane's
-    // conformance tests assert exit 70 + the named stderr cause).
+pub fn a2x_sched_await_raw(port: i32) -> Result<SchedValue, &'static str> {
     let rrx = {
         let mut reg = registry().lock().unwrap();
         let idx = (port - 1).max(0) as usize;
         if idx >= reg.awaiters.len() {
-            a2x_sched_fail("sched: await on an unknown future");
+            return Err("sched: await on an unknown future");
         }
         reg.awaiters[idx].take()
     };
     let Some(rrx) = rrx else {
-        a2x_sched_fail("sched: await on an already-consumed future");
+        return Err("sched: await on an already-consumed future");
     };
     match rrx.recv() {
+        Ok(v) => Ok(v),
+        Err(_) => Err("sched: task closed without replying"),
+    }
+}
+
+pub fn a2x_sched_await(port: i32) -> SchedValue {
+    // PLAN-1067/PLAN-968 frozen contract: an out-of-range, already-consumed or
+    // closed future is a NAMED process-level sched failure (the lane's
+    // conformance tests assert exit 70 + the named stderr cause).
+    match a2x_sched_await_raw(port) {
+        Ok(SchedValue::LangErr(msg)) => a2x_sched_fail(&msg),
         Ok(v) => v,
-        Err(_) => a2x_sched_fail("sched: task closed without replying"),
+        Err(msg) => a2x_sched_fail(msg),
     }
 }
 
 pub fn a2x_sched_recv() -> SchedValue {
-
+    // Drop any previous unreplied ask reply port before waiting for the next
+    // message so an ask awaiter sees closure instead of deadlocking.
+    TASK_REPLY.with(|c| *c.borrow_mut() = None);
     let stashed = TASK_STASH.with(|st| st.borrow_mut().take());
     let got = match stashed {
         Some(env) => Some(env),
@@ -298,6 +334,7 @@ pub fn a2x_sched_stopping() -> bool {
     if RECV_REAL.with(|f| f.replace(false)) {
             return false;
     }
+    TASK_REPLY.with(|c| *c.borrow_mut() = None);
     // Stopping = the mailbox is EXHAUSTED (nothing stashed and the
     // channel disconnected): pending messages deliver first, the
     // stop hooks then run on the closing handoff (AV drain order).
@@ -345,7 +382,7 @@ pub fn a2x_sched_future_lazy(f: fn(Vec<SchedValue>) -> SchedValue, env: Vec<Sche
 /// Materialize a deferred value: a negative lazy-future handle spawns the
 /// thunk (once) and becomes its published port; a positive ask port is
 /// already live and passes through.
-fn a2x_sched_materialize(handle: i32) -> i32 {
+pub fn a2x_sched_materialize(handle: i32) -> i32 {
     if handle >= 0 {
         return handle;
     }

@@ -105,7 +105,14 @@ pub enum RStmt {
     Loop {
         body: Vec<RStmt>,
     },
+    LabeledLoop {
+        label: String,
+        body: Vec<RStmt>,
+    },
     Break,
+    LabeledBreak {
+        label: String,
+    },
     Continue,
     Return {
         value: RExpr,
@@ -170,6 +177,7 @@ pub struct WrapInterceptData {
     pub frees: Vec<(String, String)>,
     pub kind: String,
     pub msg: String,
+    pub label: String,
 }
 
 /// One emitted Rust expression. Rendering (print.rs) appends `?` where a
@@ -521,6 +529,8 @@ pub struct RustProgram {
     pub variants: Vec<RustVariant>,
     /// Whether this program is a collections-channel program (PLAN-904).
     pub coll: bool,
+    /// PLAN-1222: whether this program is a language-channel program.
+    pub lang_channel: bool,
     /// PLAN-973: list type-index -> element type (the printer renders
     ///  payloads; populated by the collections lowerer).
     pub list_elems: std::collections::BTreeMap<u32, Ty>,
@@ -704,6 +714,7 @@ where
         variants: Vec::new(),
         list_elems: std::collections::BTreeMap::new(),
         coll: false,
+        lang_channel: false,
     })
 }
 
