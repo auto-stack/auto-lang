@@ -1938,6 +1938,7 @@ pub fn compile_age_package_event_program_with_node(
                 || matches!(&ann.kind, TypeRef::Record(id) if id.name == "dynamic")
                 || matches!(&ann.kind, TypeRef::Generic { name, args }
                     if ((name.name == "Option" || name.name == "Future") && args.len() == 1)
+                        || (name.name == "Map" && args.len() == 2)
                         || ((name.name == crate::source::sched_desugar::ACTOR_PAYLOAD_TYPE
                             || name.name == crate::source::resolve::INFERRED_OBJECT_TYPE)
                             && args.is_empty()))
@@ -2212,6 +2213,7 @@ fn compile_age_package_mode(
             || matches!(&ann.kind, TypeRef::Record(id) if id.name == "dynamic")
             || matches!(&ann.kind, TypeRef::Generic { name, args }
                 if ((name.name == "Option" || name.name == "Future") && args.len() == 1)
+                    || (name.name == "Map" && args.len() == 2)
                     || ((name.name == crate::source::sched_desugar::ACTOR_PAYLOAD_TYPE
                         || name.name == crate::source::resolve::INFERRED_OBJECT_TYPE)
                         && args.is_empty()))
@@ -2622,7 +2624,12 @@ fn function_has_typed_list(function: &FnItem) -> bool {
     while let Some(block) = pending.pop() {
         for statement in &block.stmts {
             match statement {
-                Stmt::Let { ann: Some(ty), .. } if is_list_annotation(ty) => return true,
+                Stmt::Let { ann: Some(ty), .. }
+                    if is_list_annotation(ty)
+                        || matches!(&ty.kind, TypeRef::Generic { name, args } if name.name == "Map" && args.len() == 2) =>
+                {
+                    return true
+                }
                 Stmt::If { then, els, .. } => {
                     pending.push(then);
                     pending.extend(els.iter());
