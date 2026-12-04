@@ -288,6 +288,12 @@ const ASM_CRYPTO_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/as
 const ASM_CANCEL_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/cancel.at");
 /// PLAN-1230 T-03: pure-Auto L2 Mutex, writer-preference RwLock, Condvar, and bounded Channel.
 const ASM_SYNC_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/sync.at");
+/// PLAN-1231 T-02: pure-Auto L3 POSIX/GNU CLI parser & subcommand dispatcher.
+const ASM_CLI_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/cli.at");
+/// PLAN-1231 T-03: pure-Auto L3 leveled structured logger (logfmt/JSON + BufWriter).
+const ASM_LOG_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/log.at");
+/// PLAN-1231 T-04: pure-Auto L3 in-memory .env & TOML-lite config parser.
+const ASM_CONFIG_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/config.at");
 
 /// 装配标准库集的平铺文件闭包（discover/assemble 消费；按名排序由调用方
 /// 的 assemble 逻辑负责）。纯 Auto 模块无来源候选（provider 选择面允许
@@ -319,6 +325,9 @@ pub fn stdlib_assembled_files() -> Vec<(String, String)> {
         ("crypto.at".to_string(), ASM_CRYPTO_PUBLIC.to_string()),
         ("cancel.at".to_string(), ASM_CANCEL_PUBLIC.to_string()),
         ("sync.at".to_string(), ASM_SYNC_PUBLIC.to_string()),
+        ("cli.at".to_string(), ASM_CLI_PUBLIC.to_string()),
+        ("log.at".to_string(), ASM_LOG_PUBLIC.to_string()),
+        ("config.at".to_string(), ASM_CONFIG_PUBLIC.to_string()),
     ]
 }
 
@@ -441,6 +450,9 @@ pub fn is_frozen_std_assembled_module(
         || matches!(id, "crypto" if source == ASM_CRYPTO_PUBLIC)
         || matches!(id, "cancel" if source == ASM_CANCEL_PUBLIC)
         || matches!(id, "sync" if source == ASM_SYNC_PUBLIC)
+        || matches!(id, "cli" if source == ASM_CLI_PUBLIC)
+        || matches!(id, "log" if source == ASM_LOG_PUBLIC)
+        || matches!(id, "config" if source == ASM_CONFIG_PUBLIC)
 }
 
 #[cfg(test)]

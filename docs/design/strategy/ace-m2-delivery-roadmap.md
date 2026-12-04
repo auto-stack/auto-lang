@@ -1172,7 +1172,7 @@ B仍按原EVENT-SPLIT/三波/UI→OS→候选/安装/退役；不等完整982/98
 | Wave 2-A | [1228 Storage 绑定容器族与纯 Auto 算法](../../plans/archive/1228-m2-storage-bound-collections-and-algorithms.md) | `archived（7/7 已落主）`。`std.collections`（`RingBuf`/`Vec`/`HashMap`/`HashSet`）与 `std.algo`（稳定排序/二分查找）。 |
 | Wave 2-B | [1229 CSPRNG、HMAC、HKDF 与 ChaCha20-Poly1305](../../plans/archive/1229-m2-csprng-hmac-hkdf-and-aead.md) | `archived（7/7 已落主）`。`std.rand.secure_bytes` 与 `std.crypto`（`ct_eq`/HMAC/HKDF/ChaCha20-Poly1305）。 |
 | Wave 2-C | [1230 结构化取消与可组合同步原语](../../plans/archive/1230-m2-structured-concurrency-sync-and-cancelscope.md) | `archived（7/7 已落主）`。`std.cancel`（`CancelScope`/`Deadline`）与 `std.sync`（`Mutex`/`RwLock`/`Condvar`/有界 `Channel`）。 |
-| Wave 3-A | [1231 `std.cli`、结构化日志与 `.env`/TOML-lite 解析](../../plans/1231-m2-cli-structured-log-and-config-parsers.md) | `drafting（0/7 已建档）`。纯 Auto `std.cli`、`std.log`（logfmt/JSON + `BufWriter`）与 `std.config`（`.env`/TOML-lite）。 |
+| Wave 3-A | [1231 `std.cli`、结构化日志与 `.env`/TOML-lite 解析](../../plans/archive/1231-m2-cli-structured-log-and-config-parsers.md) | `archived（7/7 已落主）`。纯 Auto `std.cli`、`std.log`（logfmt/JSON + `BufWriter`）与 `std.config`（`.env`/TOML-lite）。 |
 | Wave 3-B | [1232 Gzip/Deflate 流式解压与纯 Auto Zip 读取](../../plans/1232-m2-streaming-decompress-and-zip-reader.md) | `drafting（0/7 已建档）`。`std.gzip`（裸 DEFLATE + 分片 `GzipReader`）与 `std.archive`（`streamio` 解压链与纯 Auto ZIP 读取）。 |
 | Wave 3-C | [1233 进程流式管道、信号处理与 TTY 控制](../../plans/1233-m2-process-pipes-signals-and-tty.md) | `drafting（0/7 已建档）`。`std.process` 流式管道 + `CancelScope`、`std.signal`、`std.tty` 与纯 Auto `std.ansi`。 |
 
@@ -1186,7 +1186,7 @@ B仍按原EVENT-SPLIT/三波/UI→OS→候选/安装/退役；不等完整982/98
 | **流式压缩与归档写入** | [PLAN-1196](../../plans/archive/1196-m2-streaming-compression-and-archive-write.md) `archived`（7/7 已落主）：已交 `std.gzip`、`std.gzipfile` 与 `std.zip` Stored 写入（复用 `std.digest` 公共 CRC-32）。 |
 | **脚本常用库（首片）** | [PLAN-1202](../../plans/archive/1202-m2-datetime-duration-and-rfc3339.md) `archived`（7/7 已落主）：纯 Auto `std.datetime`（Duration、UTC 日期时间、RFC 3339）与 `std.time.now_rfc3339_utc()`。 |
 | **Wave 2 已落主** | [PLAN-1228](../../plans/archive/1228-m2-storage-bound-collections-and-algorithms.md)（`archived`，7/7）、[PLAN-1229](../../plans/archive/1229-m2-csprng-hmac-hkdf-and-aead.md)（`archived`，7/7）、[PLAN-1230](../../plans/archive/1230-m2-structured-concurrency-sync-and-cancelscope.md)（`archived`，7/7）。 |
-| **Wave 3 已建档** | [PLAN-1231](../../plans/1231-m2-cli-structured-log-and-config-parsers.md)（`drafting`，0/7）、[PLAN-1232](../../plans/1232-m2-streaming-decompress-and-zip-reader.md)（`drafting`，0/7）、[PLAN-1233](../../plans/1233-m2-process-pipes-signals-and-tty.md)（`drafting`，0/7）。 |
+| **Wave 3 进行中** | [PLAN-1231](../../plans/archive/1231-m2-cli-structured-log-and-config-parsers.md)（`archived`，7/7）、[PLAN-1232](../../plans/1232-m2-streaming-decompress-and-zip-reader.md)（`drafting`，0/7）、[PLAN-1233](../../plans/1233-m2-process-pipes-signals-and-tty.md)（`drafting`，0/7）。 |
 | **Wave 4 待建** | 异步 I/O 反应器与结构化任务组（Reactor/TaskGroup）；六端矩阵对齐、零开销裁剪审计与文档生成。 |
 
 Wave 2–4 方向尚未取号，按 [Design 72](../72-ace-modular-stdlib-evolution.md#4-四波演进路线wave-1--wave-4共-11-项计划) 依赖关系分批立项。Windows 三端组合证据由 [1068](../../plans/1068-ace-m2b-three-backend-parity-and-aac-proof.md) 接收，A2PY 与 AV 适用来源、原 A2C 义务照现行合同，Linux 实跑沿用 [1063](../../plans/archive/1063-ace-stdlib-linux-deferred-validation.md) 验证闭环。D-1147-02 请求量与实际交付量差继续按现行合同跟踪，扩充包不得以放宽通用预算代替单包验收。

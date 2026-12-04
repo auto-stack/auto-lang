@@ -5007,7 +5007,11 @@ pub(crate) fn resolve_lambda_in_context(
     // The ONE resolve walk this edit performs — the changed lambda's.
     crate::body_work::record_resolve(&site.name);
     let lb = {
-        let mut r = FnResolver {
+            let mut dyn_field_locals = BTreeSet::new();
+            if let ast::ClosureBody::Block(block) = body.as_ref() {
+                scan_dynamic_field_locals_block(block, &mut dyn_field_locals);
+            }
+            let mut r = FnResolver {
             instance_probe: None,
             sigs: &env.sigs,
             trace_enabled: env.trace_enabled,
@@ -5053,6 +5057,7 @@ pub(crate) fn resolve_lambda_in_context(
             iterate_targets: Vec::new(),
             for_latches: Vec::new(),
             shared_cell_spans,
+            dyn_field_locals,
             owner_name: site.owner.clone(),
             closure_count: site.ordinal,
             lambda_sites: &mut nested_sites,
@@ -6641,6 +6646,10 @@ struct FnResolver<'a, 's> {
     /// function's non-move closures write (function-wide static grouping;
     /// `scan_shared_capture_cells` owns the scope model).
     shared_cell_spans: BTreeSet<usize>,
+    /// PLAN-1216 Wave 4i: local variable names accessed as `<name>.<field>` in
+    /// the current function body, used to widen unannotated mutable `var x = []`
+    /// bindings that are later reassigned a dynamic JSON object.
+    dyn_field_locals: BTreeSet<String>,
     /// PLAN-1121: per-local value face of a grafted migration HashMap
     /// receiver (0 unknown / 1 int / 2 str) — the legacy monomorphic
     /// `<str,int>` dispatch is reproduced statically per receiver local.
@@ -6909,6 +6918,11 @@ fn resolve_fn_reuse<'a, 's>(
         iterate_targets: Vec::new(),
         for_latches: Vec::new(),
         shared_cell_spans: super::closure_capture::scan_shared_capture_cells(&f.params, &f.body),
+        dyn_field_locals: {
+            let mut out = BTreeSet::new();
+            scan_dynamic_field_locals_block(&f.body, &mut out);
+            out
+        },
         // PLAN-1081 (T-07 F-1): a nested item's lambdas qualify their wire
         // names with the MANGLED owner — same-name nested items under
         // different owners would otherwise mint colliding
@@ -10440,6 +10454,36 @@ impl<'a, 's> FnResolver<'a, 's> {
                 _ => unreachable!("positional checked above"),
             };
             rargs.push(self.expr_iterative(x));
+        }
+        if self.coll.age_package
+            && rargs.len() == 2
+            && matches!(
+                dotted.as_str(),
+                "Http.post"
+                    | "Http.post_json"
+                    | "Http.put"
+                    | "Http.put_json"
+                    | "Http.patch"
+                    | "Http.patch_json"
+            )
+            && matches!(rargs[1].vt, VT::Object(_) | VT::Dyn)
+        {
+            let body = rargs.pop().expect("body present");
+            let body_span = body.span;
+            let body = if matches!(body.vt, VT::Object(_)) {
+                Self::coerce_dynamic(body, VT::Dyn)
+            } else {
+                body
+            };
+            self.used_intrinsics.insert("auto.json.stringify.v1");
+            rargs.push(ResolvedExpr {
+                span: body_span,
+                vt: VT::StrOwned,
+                kind: RExprKind::CallIntrinsic {
+                    symbol: "auto.json.stringify.v1",
+                    args: vec![body],
+                },
+            });
         }
         let vts: Vec<VT> = rargs.iter().map(|r| r.vt).collect();
         match super::http_ops::lookup_callee(&dotted, &vts) {
@@ -18786,8 +18830,14 @@ impl<'a, 's> FnResolver<'a, 's> {
                             );
                         }
                         self.declared_names.insert(name.name.clone());
-                        let lref = self.fresh_local(&name.name, VT::List(li), *mutable);
-                        if self.profile.is_auto_language() && legacy_text {
+                        let widen_dyn_object = *mutable
+                            && ann.is_none()
+                            && elems.is_empty()
+                            && self.coll.age_package
+                            && self.dyn_field_locals.contains(&name.name);
+                        let local_vt = if widen_dyn_object { VT::Dyn } else { VT::List(li) };
+                        let lref = self.fresh_local(&name.name, local_vt, *mutable);
+                        if !widen_dyn_object && self.profile.is_auto_language() && legacy_text {
                             self.legacy_text_lists.insert(lref);
                         }
                         self.scopes
@@ -18795,11 +18845,14 @@ impl<'a, 's> FnResolver<'a, 's> {
                             .unwrap()
                             .names
                             .insert(name.name.clone(), lref);
-                        let new_expr = ResolvedExpr {
+                        let mut new_expr = ResolvedExpr {
                             span: value.span,
                             vt: VT::List(li),
                             kind: RExprKind::ListNew { list: li },
                         };
+                        if widen_dyn_object {
+                            new_expr = Self::coerce_dynamic(new_expr, VT::Dyn);
+                        }
                         stack
                             .last_mut()
                             .expect("resolve frame")
@@ -24928,6 +24981,21 @@ impl<'a, 's> FnResolver<'a, 's> {
                         out[dest] = self.py_binop(op, span, l, r);
                         continue;
                     }
+                    if op == BinOp::Add && self.coll.age_package {
+                        if l.vt.is_text() && r.vt == VT::Dyn {
+                            r = ResolvedExpr {
+                                span: r.span,
+                                vt: VT::StrOwned,
+                                kind: RExprKind::TextDisplay { operand: Box::new(r) },
+                            };
+                        } else if r.vt.is_text() && l.vt == VT::Dyn {
+                            l = ResolvedExpr {
+                                span: l.span,
+                                vt: VT::StrOwned,
+                                kind: RExprKind::TextDisplay { operand: Box::new(l) },
+                            };
+                        }
+                    }
                     // PLAN-117（round-31 ②）：json 值链操作数位 coerce——单侧
                     // Dyn 按对侧具体类型 DYN_TAKE（Eq/Ne 判空已分流；结果型
                     // 运算随对侧类型参与统一）。
@@ -29415,5 +29483,233 @@ pub fn reanchor_env_declarations(
         r.item_span = f.span;
     }
     Ok(())
+}
+
+/// PLAN-1216 Wave 4i: collect local names accessed via `<name>.<field>` in
+/// `block` (ignoring nested `fn` items, which have their own `FnResolver`).
+fn scan_dynamic_field_locals_block(block: &ast::Block, out: &mut BTreeSet<String>) {
+    for stmt in &block.stmts {
+        scan_dynamic_field_locals_stmt(stmt, out);
+    }
+}
+
+fn scan_dynamic_field_locals_stmt(stmt: &ast::Stmt, out: &mut BTreeSet<String>) {
+    match stmt {
+        ast::Stmt::ExprStmt { value, .. }
+        | ast::Stmt::Return { value, .. }
+        | ast::Stmt::Yield { value, .. }
+        | ast::Stmt::Let { value, .. }
+        | ast::Stmt::LetDestruct { value, .. } => scan_dynamic_field_locals_expr(value, out),
+        ast::Stmt::Assign { target, value, .. } => {
+            if !target.path.is_empty() {
+                out.insert(target.base.name.clone());
+            }
+            scan_dynamic_field_locals_expr(value, out);
+        }
+        ast::Stmt::IndexAssign(ia) => {
+            scan_dynamic_field_locals_expr(&ia.index, out);
+            scan_dynamic_field_locals_expr(&ia.value, out);
+        }
+        ast::Stmt::PlaceAssign(pa) => {
+            for step in &pa.steps {
+                if let ast::PlaceStep::Index(ix) = step {
+                    scan_dynamic_field_locals_expr(ix, out);
+                }
+            }
+            scan_dynamic_field_locals_expr(&pa.value, out);
+        }
+        ast::Stmt::If { cond, then, els, .. } => {
+            scan_dynamic_field_locals_expr(cond, out);
+            scan_dynamic_field_locals_block(then, out);
+            if let Some(els) = els {
+                scan_dynamic_field_locals_block(els, out);
+            }
+        }
+        ast::Stmt::While { cond, body, .. } => {
+            scan_dynamic_field_locals_expr(cond, out);
+            scan_dynamic_field_locals_block(body, out);
+        }
+        ast::Stmt::Loop { body, .. } | ast::Stmt::Hold { body, .. } => {
+            scan_dynamic_field_locals_block(body, out);
+        }
+        ast::Stmt::ForIn { iter, body, .. } => {
+            scan_dynamic_field_locals_expr(iter, out);
+            scan_dynamic_field_locals_block(body, out);
+        }
+        ast::Stmt::IsMatch { arms, .. } => {
+            for arm in arms {
+                scan_dynamic_field_locals_block(&arm.body, out);
+            }
+        }
+        ast::Stmt::AggIsMatch { scrutinee, arms, .. } => {
+            scan_dynamic_field_locals_expr(scrutinee, out);
+            for arm in arms {
+                match &arm.body {
+                    ast::AggArmBody::Block(b) => scan_dynamic_field_locals_block(b, out),
+                    ast::AggArmBody::Expr(e) => scan_dynamic_field_locals_expr(e, out),
+                }
+            }
+        }
+        ast::Stmt::Try { body, catch, finally, .. } => {
+            scan_dynamic_field_locals_block(body, out);
+            if let Some(c) = catch {
+                scan_dynamic_field_locals_block(&c.body, out);
+            }
+            if let Some(f) = finally {
+                scan_dynamic_field_locals_block(f, out);
+            }
+        }
+        ast::Stmt::HashIf { then, els, .. } => {
+            scan_dynamic_field_locals_block(then, out);
+            if let Some(els) = els {
+                scan_dynamic_field_locals_block(els, out);
+            }
+        }
+        ast::Stmt::HashFor { body, .. } => scan_dynamic_field_locals_block(body, out),
+        ast::Stmt::HashIs { arms, .. } => {
+            for arm in arms {
+                scan_dynamic_field_locals_block(&arm.body, out);
+            }
+        }
+        ast::Stmt::With { expr, body, .. } => {
+            scan_dynamic_field_locals_expr(expr, out);
+            scan_dynamic_field_locals_block(body, out);
+        }
+        ast::Stmt::NestedFn { .. }
+        | ast::Stmt::VarUninit { .. }
+        | ast::Stmt::Break { .. }
+        | ast::Stmt::Continue { .. } => {}
+    }
+}
+
+fn scan_dynamic_field_locals_arg(arg: &ast::Arg, out: &mut BTreeSet<String>) {
+    match arg {
+        ast::Arg::Pos(e) | ast::Arg::MovePos(e) | ast::Arg::Named { value: e, .. } => {
+            scan_dynamic_field_locals_expr(e, out);
+        }
+    }
+}
+
+fn scan_dynamic_field_locals_expr(expr: &ast::Expr, out: &mut BTreeSet<String>) {
+    match &expr.kind {
+        ast::ExprKind::Field { base, .. } => {
+            if let ast::ExprKind::Var(id) = &base.kind {
+                out.insert(id.name.clone());
+            }
+            scan_dynamic_field_locals_expr(base, out);
+        }
+        ast::ExprKind::HashExpr { expr: inner }
+        | ast::ExprKind::Await(inner)
+        | ast::ExprKind::Go(inner)
+        | ast::ExprKind::Unary { operand: inner, .. }
+        | ast::ExprKind::TextDisplay(inner)
+        | ast::ExprKind::Propagate { inner } => scan_dynamic_field_locals_expr(inner, out),
+        ast::ExprKind::If {
+            cond,
+            then,
+            else_chain,
+            els,
+            ..
+        } => {
+            scan_dynamic_field_locals_expr(cond, out);
+            scan_dynamic_field_locals_expr(then, out);
+            for (c, t) in else_chain {
+                scan_dynamic_field_locals_expr(c, out);
+                scan_dynamic_field_locals_expr(t, out);
+            }
+            if let Some(els) = els {
+                scan_dynamic_field_locals_expr(els, out);
+            }
+        }
+        ast::ExprKind::Range { start, end, .. } => {
+            scan_dynamic_field_locals_expr(start, out);
+            scan_dynamic_field_locals_expr(end, out);
+        }
+        ast::ExprKind::ArrayConditionalElem { cond, value } => {
+            scan_dynamic_field_locals_expr(cond, out);
+            scan_dynamic_field_locals_expr(value, out);
+        }
+        ast::ExprKind::ArrayLit(elems) | ast::ExprKind::TupleLit(elems) => {
+            for e in elems {
+                scan_dynamic_field_locals_expr(e, out);
+            }
+        }
+        ast::ExprKind::GridLit { rows, .. } => {
+            for row in rows {
+                for e in row {
+                    scan_dynamic_field_locals_expr(e, out);
+                }
+            }
+        }
+        ast::ExprKind::Index { base, index } => {
+            scan_dynamic_field_locals_expr(base, out);
+            scan_dynamic_field_locals_expr(index, out);
+        }
+        ast::ExprKind::PySlice { base, bounds } => {
+            scan_dynamic_field_locals_expr(base, out);
+            for b in bounds.iter().flatten() {
+                scan_dynamic_field_locals_expr(b, out);
+            }
+        }
+        ast::ExprKind::Call { args, .. } | ast::ExprKind::ConstCall { args, .. } => {
+            for a in args {
+                scan_dynamic_field_locals_arg(a, out);
+            }
+        }
+        ast::ExprKind::CallValue { callee, args } => {
+            scan_dynamic_field_locals_expr(callee, out);
+            for a in args {
+                scan_dynamic_field_locals_arg(a, out);
+            }
+        }
+        ast::ExprKind::Method { recv, args, .. } | ast::ExprKind::MethodCall { recv, args, .. } => {
+            scan_dynamic_field_locals_expr(recv, out);
+            for a in args {
+                scan_dynamic_field_locals_arg(a, out);
+            }
+        }
+        ast::ExprKind::Binary { lhs, rhs, .. } => {
+            scan_dynamic_field_locals_expr(lhs, out);
+            scan_dynamic_field_locals_expr(rhs, out);
+        }
+        ast::ExprKind::CtorNamed { fields, .. } => {
+            for f in fields {
+                scan_dynamic_field_locals_expr(&f.value, out);
+            }
+        }
+        ast::ExprKind::ObjectLit { fields } => {
+            for f in fields {
+                scan_dynamic_field_locals_expr(&f.value, out);
+            }
+        }
+        ast::ExprKind::Closure { body, .. } => match body.as_ref() {
+            ast::ClosureBody::Expr(e) => scan_dynamic_field_locals_expr(e, out),
+            ast::ClosureBody::Block(b) => scan_dynamic_field_locals_block(b, out),
+        },
+        ast::ExprKind::UnwrapOr { inner, fallback } => {
+            scan_dynamic_field_locals_expr(inner, out);
+            scan_dynamic_field_locals_expr(fallback, out);
+        }
+        ast::ExprKind::IsExpr { scrutinee, arms } => {
+            scan_dynamic_field_locals_expr(scrutinee, out);
+            for arm in arms {
+                match &arm.body {
+                    ast::AggArmBody::Block(b) => scan_dynamic_field_locals_block(b, out),
+                    ast::AggArmBody::Expr(e) => scan_dynamic_field_locals_expr(e, out),
+                }
+            }
+        }
+        ast::ExprKind::Var(_)
+        | ast::ExprKind::IntLit(_)
+        | ast::ExprKind::BoolLit(_)
+        | ast::ExprKind::StrLit(_)
+        | ast::ExprKind::CharLit(_)
+        | ast::ExprKind::TypeWordArg(_)
+        | ast::ExprKind::MutArg { .. }
+        | ast::ExprKind::ViewArg { .. }
+        | ast::ExprKind::GenericType { .. }
+        | ast::ExprKind::TypedLit { .. }
+        | ast::ExprKind::NilLit => {}
+    }
 }
 

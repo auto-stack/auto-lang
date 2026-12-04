@@ -778,9 +778,10 @@ impl ChildrenProgram {
                 )?;
                 mount.model = Some(session.snapshot.save_global_cells(&[model])?);
             }
+            let forwarded = if literals.is_empty() { payload } else { &literals };
             let parent = mount.parent.clone();
             return self.deliver(
-                session, &parent, target, &literals, children, limits, remaining, None,
+                session, &parent, target, forwarded, children, limits, remaining, None,
             );
         }
         let entry = child.handlers.get(message).ok_or_else(|| {
