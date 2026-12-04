@@ -2499,7 +2499,7 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
     // bodies into every caller (avoids 470x MIR explosion). Single-component
     // event-lane widgets (empty `imported_stores`) and small stores keep the
     // exact prior inline path.
-    let use_store_calls = !node.imported_stores.is_empty() && store_bodies.len() > 24;
+    let use_store_calls = !node.imported_stores.is_empty() && store_bodies.len() > 12;
     for h in &mut node.handlers {
         let stmts = std::mem::take(&mut h.stmts);
         h.stmts = expand_store_calls(stmts, &store_bodies, &owners, 0, use_store_calls)?;
@@ -10093,6 +10093,53 @@ pub fn compile_component_event_program_allow_stateless(
     })
 }
 
+fn scalar_lists_for_node(node: &ComponentNode) -> Vec<bool> {
+    node.view_data
+        .iter()
+        .map(|field| {
+            if node
+                .handlers
+                .iter()
+                .flat_map(|handler| &handler.assigns)
+                .any(|assign| !assign.bare && assign.field == field.name)
+            {
+                return false;
+            }
+            let Some(init) = view_data_init_expr(&field.literal) else {
+                return false;
+            };
+            let ExprKind::ArrayLit(elements) = &init.kind else {
+                return false;
+            };
+            !elements.is_empty()
+                && elements.iter().all(|element| {
+                    matches!(
+                        element.kind,
+                        ExprKind::IntLit(_) | ExprKind::BoolLit(_) | ExprKind::StrLit(_)
+                    )
+                })
+        })
+        .collect()
+}
+
+/// Returns `true` when a single-file component has any non-foreign handler
+/// reading non-scalar `view_data` (e.g. `var rows = []`), so the host can
+/// route it to the checked package lane instead of dropping those handlers.
+pub fn node_needs_package_view_data_lane(node: &ComponentNode) -> bool {
+    if node.view_data.is_empty() {
+        return false;
+    }
+    let scalar_lists = scalar_lists_for_node(node);
+    node.handlers.iter().any(|handler| {
+        !handler.body_foreign
+            && handler.channel_calls.is_empty()
+            && handler_reads_view_data(&handler.stmts, &node.view_data)
+                .into_iter()
+                .zip(&scalar_lists)
+                .any(|(read, scalar_list)| read && !scalar_list)
+    })
+}
+
 /// PLAN-1165 B-4: the state-root lane's front door. Same component slice,
 /// plus `record` model fields whose leaves are the lane's owned/scalar
 /// shapes (the root keeps them per instance; the AV observation channel
@@ -10282,33 +10329,8 @@ fn derive_event_items(
     synthesize_view_lambda_handlers(node);
     // The event lane can materialize a scalar list from its literal. Reassigned
     // view data, empty lists, and untyped record rows stay projection-only.
+    let scalar_lists = scalar_lists_for_node(node);
     let view_data = &node.view_data;
-    let scalar_lists: Vec<_> = view_data
-        .iter()
-        .map(|field| {
-            if node
-                .handlers
-                .iter()
-                .flat_map(|handler| &handler.assigns)
-                .any(|assign| !assign.bare && assign.field == field.name)
-            {
-                return false;
-            }
-            let Some(init) = view_data_init_expr(&field.literal) else {
-                return false;
-            };
-            let ExprKind::ArrayLit(elements) = &init.kind else {
-                return false;
-            };
-            !elements.is_empty()
-                && elements.iter().all(|element| {
-                    matches!(
-                        element.kind,
-                        ExprKind::IntLit(_) | ExprKind::BoolLit(_) | ExprKind::StrLit(_)
-                    )
-                })
-        })
-        .collect();
     let mut pre_absent_handlers: Vec<(String, String)> = Vec::new();
     node.handlers.retain(|handler| {
         if handler.body_foreign {

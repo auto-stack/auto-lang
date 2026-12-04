@@ -15482,6 +15482,9 @@ impl<'a, 's> FnResolver<'a, 's> {
             "join" if rargs.len() == 1 && matches!(elem, VT::Str | VT::StrOwned | VT::Dyn) => {
                 self.join_text_list(li, *list, rargs.remove(0), span)
             }
+            "sort" if rargs.is_empty() && matches!(elem, VT::Str | VT::StrOwned | VT::Dyn) => {
+                self.sort_text_list(li, *list, span)
+            }
             "clear" if rargs.is_empty() => mk(VT::Unit, RExprKind::ListClear { list }),
             "clone" if rargs.is_empty() => {
                 self.bind_err(
@@ -15677,6 +15680,212 @@ impl<'a, 's> FnResolver<'a, 's> {
                 inner: Box::new(read_out()),
             },
         )
+    }
+
+    /// PLAN-1216 Wave 4b (`A18` `018-book-reader`): in-place insertion sort for
+    /// `List<Str>` / `List<Dyn>` using `script_text_compare`.
+    fn sort_text_list(&mut self, li: usize, list: ResolvedExpr, span: Span) -> ResolvedExpr {
+        let expr = |vt, kind| ResolvedExpr { span, vt, kind };
+        let elem = self.coll.lists[li];
+        self.reject_elem_view_use(&list, "the sorted list");
+        let length = self.eval_once(expr(
+            VT::I32,
+            RExprKind::ListLen {
+                list: Box::new(list.clone()),
+            },
+        ));
+        let owned = self.vt_is_coll_owned(elem);
+        let read_at = |idx: ResolvedExpr| -> ResolvedExpr {
+            if owned {
+                Self::clone_text_element(expr(
+                    elem,
+                    RExprKind::ElemView {
+                        list: Box::new(list.clone()),
+                        index: Box::new(idx),
+                        path: Vec::new(),
+                    },
+                ))
+            } else {
+                expr(
+                    elem,
+                    RExprKind::ListGet {
+                        list: Box::new(list.clone()),
+                        index: Box::new(idx),
+                    },
+                )
+            }
+        };
+        let as_cmp_text = |val: ResolvedExpr| -> ResolvedExpr {
+            if elem == VT::Dyn {
+                Self::coerce_dynamic(val, VT::Str)
+            } else if elem == VT::StrOwned {
+                Self::clone_owned_text(val)
+            } else {
+                val
+            }
+        };
+
+        let i_local = self.agg_temp("sort_i", VT::I32, true, span);
+        self.emit_stmt(RStmt::Let {
+            local: i_local,
+            value: expr(VT::I32, RExprKind::IntLit(1)),
+            span,
+        });
+        let read_i = || expr(VT::I32, RExprKind::ReadLocal(i_local));
+
+        let key_local = self.agg_temp("sort_key", elem, false, span);
+        let read_key = || expr(elem, RExprKind::ReadLocal(key_local));
+        let cmp_vt = if elem == VT::Str { VT::Str } else { VT::StrOwned };
+        let key_cmp_local = self.agg_temp("sort_key_cmp", cmp_vt, false, span);
+        let read_key_cmp = || {
+            let r = expr(cmp_vt, RExprKind::ReadLocal(key_cmp_local));
+            if cmp_vt == VT::StrOwned {
+                Self::clone_owned_text(r)
+            } else {
+                r
+            }
+        };
+
+        let j_local = self.agg_temp("sort_j", VT::I32, true, span);
+        let read_j = || expr(VT::I32, RExprKind::ReadLocal(j_local));
+        let j_plus_1 = || {
+            expr(
+                VT::I32,
+                RExprKind::Binary {
+                    op: BinOp::Add,
+                    lhs: Box::new(read_j()),
+                    rhs: Box::new(expr(VT::I32, RExprKind::IntLit(1))),
+                },
+            )
+        };
+
+        let inner_target = LoopRef(self.loop_count);
+        self.loop_count += 1;
+        let cur_cmp = as_cmp_text(read_at(read_j()));
+        let gt_key = self.script_text_compare(BinOp::Gt, cur_cmp, read_key_cmp(), span);
+        let shift_stmt = RStmt::ExprStmt {
+            span,
+            value: expr(
+                VT::Unit,
+                RExprKind::ListSet {
+                    list: Box::new(list.clone()),
+                    index: Box::new(j_plus_1()),
+                    value: Box::new(read_at(read_j())),
+                },
+            ),
+        };
+        let dec_j = RStmt::Assign {
+            local: j_local,
+            path: Vec::new(),
+            value: expr(
+                VT::I32,
+                RExprKind::Binary {
+                    op: BinOp::Sub,
+                    lhs: Box::new(read_j()),
+                    rhs: Box::new(expr(VT::I32, RExprKind::IntLit(1))),
+                },
+            ),
+            span,
+        };
+        let inner_while = RStmt::While {
+            target: inner_target,
+            cond: expr(
+                VT::Bool,
+                RExprKind::Binary {
+                    op: BinOp::Ge,
+                    lhs: Box::new(read_j()),
+                    rhs: Box::new(expr(VT::I32, RExprKind::IntLit(0))),
+                },
+            ),
+            body: RBlock {
+                stmts: vec![RStmt::If {
+                    cond: gt_key,
+                    then: RBlock {
+                        stmts: vec![shift_stmt, dec_j],
+                        span,
+                    },
+                    els: Some(RBlock {
+                        stmts: vec![RStmt::Break {
+                            target: Some(inner_target),
+                            span,
+                        }],
+                        span,
+                    }),
+                    span,
+                }],
+                span,
+            },
+            span,
+        };
+
+        let outer_target = LoopRef(self.loop_count);
+        self.loop_count += 1;
+        let outer_while = RStmt::While {
+            target: outer_target,
+            cond: expr(
+                VT::Bool,
+                RExprKind::Binary {
+                    op: BinOp::Lt,
+                    lhs: Box::new(read_i()),
+                    rhs: Box::new(length),
+                },
+            ),
+            body: RBlock {
+                stmts: vec![
+                    RStmt::Let {
+                        local: key_local,
+                        value: read_at(read_i()),
+                        span,
+                    },
+                    RStmt::Let {
+                        local: key_cmp_local,
+                        value: as_cmp_text(read_at(read_i())),
+                        span,
+                    },
+                    RStmt::Let {
+                        local: j_local,
+                        value: expr(
+                            VT::I32,
+                            RExprKind::Binary {
+                                op: BinOp::Sub,
+                                lhs: Box::new(read_i()),
+                                rhs: Box::new(expr(VT::I32, RExprKind::IntLit(1))),
+                            },
+                        ),
+                        span,
+                    },
+                    inner_while,
+                    RStmt::ExprStmt {
+                        span,
+                        value: expr(
+                            VT::Unit,
+                            RExprKind::ListSet {
+                                list: Box::new(list),
+                                index: Box::new(j_plus_1()),
+                                value: Box::new(read_key()),
+                            },
+                        ),
+                    },
+                    RStmt::Assign {
+                        local: i_local,
+                        path: Vec::new(),
+                        value: expr(
+                            VT::I32,
+                            RExprKind::Binary {
+                                op: BinOp::Add,
+                                lhs: Box::new(read_i()),
+                                rhs: Box::new(expr(VT::I32, RExprKind::IntLit(1))),
+                            },
+                        ),
+                        span,
+                    },
+                ],
+                span,
+            },
+            span,
+        };
+        self.emit_stmt(outer_while);
+        expr(VT::Unit, RExprKind::Unit)
     }
 
     /// PLAN-118（用户裁定①，088 ColorPicker 准入）：具体文本列表 → 动态列表

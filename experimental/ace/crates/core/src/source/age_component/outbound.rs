@@ -86,7 +86,7 @@ pub(crate) fn empty_queue(field: &str, span: Span) -> Stmt {
         kw: span,
         name: ident(field, span),
         ann: Some(queue_type(span)),
-        mutable: false,
+        mutable: true,
         value: Expr {
             kind: ExprKind::ArrayLit(Vec::new()),
             span,

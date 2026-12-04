@@ -944,6 +944,9 @@ pub(super) fn graft_package_text_compare(
         if segment.package == "__ace" {
             return false;
         }
+        if segment.source.contains(".sort(") {
+            return true;
+        }
         let bytes = segment.source.as_bytes();
         bytes.iter().enumerate().any(|(i, &b)| {
             (b == b'<' && bytes.get(i + 1) != Some(&b'-'))
