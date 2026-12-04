@@ -93,6 +93,7 @@ const SPECS: &[WidgetHostSpec] = &[
     WidgetHostSpec { symbol: "auto.widget.storage.get.v1", category: CATEGORY_HOST, params: P_TEXT, result: ResultKind::Str },
     WidgetHostSpec { symbol: "auto.widget.storage.set.v1", category: CATEGORY_HOST, params: P_2TEXT, result: ResultKind::UnitAsI32 },
     WidgetHostSpec { symbol: "auto.widget.time.now-sec.v1", category: CATEGORY_HOST, params: P_EMPTY, result: ResultKind::I32 },
+    WidgetHostSpec { symbol: "auto.widget.time.now-ms.v1", category: CATEGORY_HOST, params: P_EMPTY, result: ResultKind::I32 },
     WidgetHostSpec { symbol: "auto.widget.scroll.state.v1", category: CATEGORY_HOST, params: P_TEXT, result: ResultKind::Str },
     WidgetHostSpec { symbol: "auto.widget.frame.begin-ms.v1", category: CATEGORY_HOST, params: P_EMPTY, result: ResultKind::I64 },
     WidgetHostSpec { symbol: "auto.widget.frame.present-ms.v1", category: CATEGORY_HOST, params: P_EMPTY, result: ResultKind::I64 },
@@ -237,6 +238,11 @@ pub trait WidgetHostProvider: Send {
 
     /// PLAN-1155: wall-clock seconds (`Time.now_sec()` parity).
     fn time_now_sec(&mut self) -> Result<i32, HostError>;
+
+    /// PLAN-1216 Wave 4h: monotonic/wall-clock milliseconds (`Time.now_ms()`).
+    fn time_now_ms(&mut self) -> Result<i32, HostError> {
+        self.time_now_sec().map(|s| s.saturating_mul(1000))
+    }
 
     /// PLAN-1190 (W2 041 dock-layout): scroll viewport geometry JSON snapshot.
     fn scroll_state(&mut self, _handle: &str) -> Result<String, HostError> {
@@ -497,6 +503,9 @@ pub fn dispatch(
         }
         "auto.widget.time.now-sec.v1" => {
             guard.time_now_sec().map(Value::I32)
+        }
+        "auto.widget.time.now-ms.v1" => {
+            guard.time_now_ms().map(Value::I32)
         }
         "auto.widget.scroll.state.v1" => {
             let handle = text_str(args.first().ok_or_else(|| HostError::Io("missing handle".into()))?, symbol)?;

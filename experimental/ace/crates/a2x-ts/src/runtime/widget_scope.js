@@ -90,6 +90,12 @@ function a2x_widget_host_call(symbol, ...args) {
     }
     return Math.floor(Date.now() / 1000);
   }
+  if (symbol === 'auto.widget.time.now-ms.v1') {
+    if (typeof host?.time_now_ms === 'function') {
+      return host.time_now_ms() | 0;
+    }
+    return Date.now() & 0x7fffffff;
+  }
   const fnName = map[symbol];
   const target = (host && fnName && typeof host[fnName] === 'function')
     ? host[fnName].bind(host)
