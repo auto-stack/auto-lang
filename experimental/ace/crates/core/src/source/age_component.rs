@@ -4036,7 +4036,8 @@ pub fn compile_age_component(
                 &name,
                 &leaf.expr,
                 leaf.expr.span,
-                text_leaf_is_int_field(&leaf.expr, &n.fields),
+                text_leaf_is_int_field(&leaf.expr, &n.fields)
+                    || text_leaf_is_int_param(&leaf.expr, &n.params),
                 hir_profile == SourceProfile::Collections,
             )));
             leaves.push((name, ni, ti));
@@ -4401,6 +4402,18 @@ pub(crate) fn text_leaf_is_int_field(expr: &Expr, fields: &[ComponentField]) -> 
             return fields
                 .iter()
                 .any(|f| f.name == name.name && field_type(f) == Some(TypeWord::I32));
+        }
+    }
+    false
+}
+
+pub(crate) fn text_leaf_is_int_param(expr: &Expr, params: &[ComponentParam]) -> bool {
+    if let ExprKind::Field { base, name } = &expr.kind {
+        let is_self = matches!(&base.kind, ExprKind::Var(v) if v.name == "self");
+        if is_self {
+            return params
+                .iter()
+                .any(|p| p.name == name.name && matches!(p.ty.as_str(), "int" | "i32"));
         }
     }
     false
@@ -5079,7 +5092,8 @@ fn compile_component_scenario_full(
                     &name,
                     &bound,
                     leaf.expr.span,
-                    text_leaf_is_int_field(&leaf.expr, &node.fields),
+                    text_leaf_is_int_field(&leaf.expr, &node.fields)
+                        || text_leaf_is_int_param(&leaf.expr, &node.params),
                     hir_profile != SourceProfile::TextRecord,
                 )));
                 leaves.push((name, inst, ti));
@@ -12261,7 +12275,8 @@ fn derive_event_items(
                 &fn_name,
                 &bound,
                 leaf.expr.span,
-                text_leaf_is_int_field(&leaf.expr, &node.fields),
+                text_leaf_is_int_field(&leaf.expr, &node.fields)
+                    || text_leaf_is_int_param(&leaf.expr, &node.params),
                 hir_profile != SourceProfile::TextRecord,
             )));
             text_def_ids.push(super::adapter::free_fn_def_id(&fn_name));

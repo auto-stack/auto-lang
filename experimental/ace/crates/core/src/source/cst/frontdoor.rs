@@ -1874,6 +1874,9 @@ pub(crate) fn project_packages_front_with_widget_lists(
                                 crate::source::age_component::text_leaf_is_int_field(
                                     &leaf.expr,
                                     &node.fields,
+                                ) || crate::source::age_component::text_leaf_is_int_param(
+                                    &leaf.expr,
+                                    &node.params,
                                 ),
                             );
                         let body = std::mem::take(&mut text.body.stmts);
