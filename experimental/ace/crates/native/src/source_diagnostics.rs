@@ -333,6 +333,48 @@ pub fn mn_error_from_compile_failure(
     }
 }
 
+/// Convert a shared `verify_mir` `MirVerifyError::Invalid` on `Arm::Language`
+/// into a structured `source-v1` diagnostic (`stage: "verify"`), so `mn-worker`
+/// reports `source_error` with the exact `mir.*` code rather than `mn.unsupported.mir`.
+pub fn mn_error_from_mir_verify(
+    src: &str,
+    path: &str,
+    code: &str,
+    message: String,
+    span: Option<(usize, usize)>,
+    operation: Operation,
+) -> MnError {
+    let code = if code.starts_with("mir.") {
+        code.to_string()
+    } else {
+        format!("mir.{code}")
+    };
+    let (start, end) = span.unwrap_or((0, 0));
+    let start = start.min(src.len());
+    let end = end.clamp(start, src.len());
+    let snap = SourceDiagnosticSnapshot {
+        schema: SD_SCHEMA.to_string(),
+        mode: SD_MODE.to_string(),
+        producer: SD_PRODUCER.to_string(),
+        profile: SourceProfile::Language,
+        attempted: vec![SourceProfile::Language],
+        surface_rejections: vec![],
+        path: path.to_string(),
+        source_sha256: sha256_hex(src.as_bytes()),
+        source_len: src.len(),
+        span_basis: SD_SPAN_BASIS.to_string(),
+        causes: vec![RawCause {
+            stage: "verify".to_string(),
+            code,
+            message,
+            span: RawSpan { start, end },
+        }],
+        primary: 0,
+        operation,
+    };
+    MnError::Source(Box::new(snap))
+}
+
 /// Why a warm edit was refused — the Rust enum, serialized directly;
 /// never derived from the rendered reason text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

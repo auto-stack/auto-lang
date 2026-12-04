@@ -228,10 +228,6 @@ value:0
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-01"
-skip-reason: "auto-script entry admitted (PLAN-1164); reaches backend gap mn.unsupported.place: place element must be Copy (i32/bool)"
-skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 0

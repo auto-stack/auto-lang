@@ -808,7 +808,21 @@ impl MnDriver {
                         &mut obs,
                     );
                     self.foreign_language = None;
-                    r
+                    r.map_err(|e| match e {
+                        MnError::MirVerify {
+                            code,
+                            message,
+                            span,
+                        } => sd::mn_error_from_mir_verify(
+                            src,
+                            module_path,
+                            &code,
+                            message,
+                            span,
+                            sd::Operation::cold(src),
+                        ),
+                        other => other,
+                    })
                 })
         };
         self.foreign_language = None;
@@ -858,6 +872,21 @@ impl MnDriver {
                         snapshot,
                         &mut obs,
                     )
+                    .map_err(|e| match e {
+                        MnError::MirVerify {
+                            code,
+                            message,
+                            span,
+                        } => sd::mn_error_from_mir_verify(
+                            &entry_src,
+                            entry_path,
+                            &code,
+                            message,
+                            span,
+                            sd::Operation::cold(&entry_src),
+                        ),
+                        other => other,
+                    })
                 })
         };
         MnRequest::of(result, obs, workdir)
@@ -1226,6 +1255,20 @@ impl MnDriver {
                     MnError::Resource("adapter", message)
                 }
             })?;
+            if arm == Arm::Language {
+                if let Err(MirVerifyError::Invalid {
+                    code,
+                    message,
+                    span,
+                }) = verify_mir(&module)
+                {
+                    return Err(MnError::MirVerify {
+                        code,
+                        message,
+                        span: span.map(|s| (s.start as usize, s.end as usize)),
+                    });
+                }
+            }
             if closures::module_has_closure_instructions(&module) {
                 let units = if arm == Arm::Language {
                     let caps = ace_lowering::hir_adapter::base_capabilities(checked);

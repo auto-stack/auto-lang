@@ -3681,7 +3681,7 @@ pub unsafe extern "system" fn mn_coll_variant_project(
             return Err(VARIANT);
         }
         let c = (*p).payload;
-        if moving != 0 {
+        if moving != 0 && (*p).refs == 1 {
             (*p).payload = EMPTY;
             (*p).moved = true;
         } else {

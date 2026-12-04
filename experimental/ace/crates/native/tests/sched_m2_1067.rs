@@ -1079,3 +1079,126 @@ fn main() {
     assert_eq!(observed.stderr, "", "stderr noise");
     assert!(elapsed < std::time::Duration::from_secs(5), "{elapsed:?}");
 }
+
+#[test]
+fn scheduler_unreplied_ask_reports_closed_without_replying() {
+    let src = r#"
+task Silent {
+    on {
+        n int -> {
+            let _x = n + 1
+        }
+    }
+}
+fn main() {
+    let h = Task.spawn("Silent", 4)
+    let p = h.ask(7)
+    let v = await p
+    print(v)
+}
+"#;
+    let (observed, elapsed) = run_timed("unreplied-ask", src);
+    assert_eq!(observed.exit, Some(70), "expected named trap: {observed:?}");
+    assert!(
+        observed.stderr.contains("closed without replying"),
+        "expected closed-without-replying stderr, got: {:?}",
+        observed.stderr
+    );
+    assert!(elapsed < std::time::Duration::from_secs(5), "{elapsed:?}");
+}
+
+#[test]
+fn scheduler_platform_call_authorized_succeeds_and_unauthorized_rejects() {
+    let src = r#"
+task Worker {
+    on {
+        n int -> {
+            let ps = mem_page_size()
+            if ps > 0 { reply(n + 1) } else { reply(0) }
+        }
+    }
+}
+fn main() int {
+    let h = Task.spawn("Worker", 4)
+    let v = await h.ask(41)
+    return v
+}
+"#;
+    let dir = workdir("sched-platform");
+    let mut driver = ace_native::driver::MnDriver::with_store(&dir.join("store"), "sched-plat")
+        .expect("driver");
+    let run = driver.request_language_with(
+        src,
+        "mn.at",
+        "d_main",
+        &[
+            "ac.source.language.av/v1".into(),
+            "platform.mem".into(),
+        ],
+        &dir.join("ok"),
+        None,
+        None,
+    );
+    // On the language route, `platform.mem` is refused by `admit_lang_error_channel`
+    // because of the lang-error nonce boundary (`native-scheduler-and-unwind.md` §2).
+    assert!(!run.ok);
+    let err = run.error.as_ref().expect("expected error");
+    assert_eq!(err.code(), "mn.unsupported.native.lang-error-channel", "{err:?}");
+
+    // Authorized non-reading platform op (`platform.net` `net_tcp_listen` + `net_tcp_local_port`)
+    // executes inside a real scheduler task PE and returns the bound port > 0 with zero leaks.
+    let net_src = r#"
+task NetWorker {
+    on {
+        n int -> {
+            let sock = net_tcp_listen(0)
+            let port = net_tcp_local_port(sock)
+            let _c = net_tcp_close(sock)
+            if port > 0 { reply(n + 1) } else { reply(0) }
+        }
+    }
+}
+fn main() int {
+    let h = Task.spawn("NetWorker", 4)
+    let v = await h.ask(41)
+    return v
+}
+"#;
+    let net_ok = driver.request_language_with(
+        net_src,
+        "mn.at",
+        "d_main",
+        &[
+            "ac.source.language.av/v1".into(),
+            "platform.net".into(),
+        ],
+        &dir.join("net_ok"),
+        None,
+        None,
+    );
+    assert!(net_ok.ok, "authorized net_tcp_listen in scheduler task failed: {:?}", net_ok.error);
+    assert_eq!(net_ok.exit_code, Some(42), "expected exit 42, got {:?}", net_ok.exit_code);
+
+    // Unauthorized `PlatformCall` at the native emitter gate: lower `net_src`
+    // via the language frontend, strip `platform.net` from the MIR module's
+    // capabilities, and verify `sched_native_build` rejects with
+    // `native.sched-platform` (`emit.rs:527`).
+    let checked = ace_core::source::compile_language_source(
+        net_src,
+        "mn.at",
+        &[
+            "ac.source.language.av/v1".into(),
+            "platform.net".into(),
+        ],
+    )
+    .expect("language compile");
+    let mut bad_mod = ace_lowering::lower_checked_auto_language(&checked.checked, "d_main", 0)
+        .expect("language lowering");
+    bad_mod.capabilities.clear();
+    let uerr = match ace_native::sched::sched_native_build(&bad_mod, "d_main", &dir.join("unauth")) {
+        Ok(_) => panic!("expected native.sched-platform rejection"),
+        Err(e) => e,
+    };
+    assert_eq!(uerr.code(), "mn.unsupported.sched.mir", "{uerr:?}");
+    assert!(format!("{uerr}").contains("host.unauthorized"), "{uerr:?}");
+}

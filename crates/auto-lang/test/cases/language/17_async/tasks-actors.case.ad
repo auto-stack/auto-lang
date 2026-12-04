@@ -1564,11 +1564,7 @@ code: "a2x.program-exit"
 message-contains: "task closed without replying"
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap: the ask is never replied and the scheduler runtime has no handler-exited-without-reply detection, so the native run blocks until the execution deadline; AV reports run/lang.error"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 diagnostics: "source-v1"
 stage: "run"

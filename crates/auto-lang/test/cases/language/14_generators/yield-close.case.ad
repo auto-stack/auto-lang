@@ -628,11 +628,7 @@ value:42
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1163-02"
-skip-reason: "native representation defect (PLAN-1170): the program now runs on the language lane and ends in MN-COLL-TRAP code=24 — the generator/variant state projects an already-moved payload or a mismatched discriminant; AV completes with exit 42. Not reachable through the error-unwind scheme"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
@@ -741,11 +737,7 @@ value:42
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
@@ -945,11 +937,7 @@ value:42
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1163-02"
-skip-reason: "native representation defect, not an exit-code divergence (PLAN-1170 ruling): the generator/variant state projects an already-moved payload or a mismatched discriminant and the collections runtime refuses it (MN-COLL-TRAP code=24); AV completes with exit 42. Not reachable through the error-unwind scheme"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
@@ -1004,11 +992,7 @@ value:42
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1163-02"
-skip-reason: "native representation defect (PLAN-1170): the program now runs on the language lane and ends in MN-COLL-TRAP code=24 — the generator/variant state projects an already-moved payload or a mismatched discriminant; AV completes with exit 42. Not reachable through the error-unwind scheme"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
@@ -1117,11 +1101,7 @@ value:42
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1163-02"
-skip-reason: "native representation defect, not an exit-code divergence (PLAN-1170 ruling): the generator/variant state projects an already-moved payload or a mismatched discriminant and the collections runtime refuses it (MN-COLL-TRAP code=24); AV completes with exit 42. Not reachable through the error-unwind scheme"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
@@ -1335,11 +1315,7 @@ value:42
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1163-02"
-skip-reason: "native representation defect, not an exit-code divergence (PLAN-1170 ruling): the generator/variant state projects an already-moved payload or a mismatched discriminant and the collections runtime refuses it (MN-COLL-TRAP code=24); AV completes with exit 42. Not reachable through the error-unwind scheme"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
@@ -1390,11 +1366,7 @@ value:42
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1163-02"
-skip-reason: "native representation defect (PLAN-1170): the program now runs on the language lane and ends in MN-COLL-TRAP code=24 — the generator/variant state projects an already-moved payload or a mismatched discriminant; AV completes with exit 42. Not reachable through the error-unwind scheme"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
