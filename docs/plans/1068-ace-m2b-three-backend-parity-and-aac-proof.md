@@ -1038,6 +1038,8 @@ stage: new/revision | outcome: pass（规划合同预检） | 本轮用户仅授
 
 ## 10. 待澄清事项
 
+**2026-12-04（r19，T-04 接收 PLAN-1217 交付）**：独立生产计划 **[PLAN-1217](archive/1217-ace-t04-ac-dyn-and-a2r-recursive-records.md)**（`auto-lang@a68fe28060` + `auto-ui@9b2c1d21f5`）已合入并关闭 `T-04` 余下 2 项阻断：① `041-auto-edit` AC 动态值面（`D-1190-03` **CLOSED**，AV/AC 原页 `errors=[]` 对账一致，`acmod_package_lane` 14/14 PASS）；② `treeview`/`filetree` A2R 递归记录（Design 69 r2 `256/256` + `MAX_DYN_DEPTH=256`，AV/AC/A2R 三端 `errors=[]` 且 `treeview` 4 动作逐状态一致）。`T-04` 仍余 `015-notes`（`D-1173-01`）与 `028-launcher`（`D-1097-17`）在既有债务线跟踪。
+
 **2026-12-04（r18，T-16/T-17 已合入关闭；更新待裁项）**：`D-1190-06` 已由 `8ef0b657c3` 关闭，`T-16`/`T-17` 已随 `a85af500ed..ae53b35183` `--ff-only` 合入 `master`；`gen1_corpus_sweep_ac_native_probes` 在 `0b27422453..ae53b35183` 实测 `8.602s <= 10.0s`（24/24 PASS）。仍待裁定两项：① `gen-next` 默认 `900s` 预算对当前全树（101 模块 / `compile_ms=1579483`）已不足，是否上调默认值或拆分编译单元；② **`D-1068-GEN2-COMPILER-MEM`**（`gen-next --compiler-entry` 触发 `av.resource.verify-memory` ~23.45 MB > 16 MB 上限，owner `ace-av`/`PLAN-1143`）。
 
 **2026-12-03（r17，T-16/T-17 合入被上游回归阻断——已解决）**：T-16/T-17 修复切片原停在 `plan-1068-dev@3da14c318c`（见上 `2026-12-04 r18` 已解锁合并）。

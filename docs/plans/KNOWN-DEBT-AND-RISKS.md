@@ -7627,6 +7627,26 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **owner**：auto-edit（`ProbeByteMeta` BOM 前缀捕获改为 `w.substr(0, 1)` 或按字节/标量显式常量 `"\u{FEFF}"`）。
 - **关闭条件**：`editor_store.at` 修正 BOM 前缀捕获并在 ACE 轨补 `tests/fixtures/BOM_UTF8.txt` 读取+修改+保存逐字节保真回归。
 
+## D-984-07 — Auto Coder A2R 迁移保留的产品既有协议缺口与适配遗留差异（OPEN，2026-12-04 PLAN-984 B-CODER-R 复审登记）
+
+- **A. 产品既有缺口（迁移如实保留，`32dca46` 原源即如此；前 3 项会让真实 API 的工具调用流程被拒收）**：
+  1. `runtime/agent.at` Anthropic 轨把 `tool_result` 消息排在 assistant `tool_use` 之前（`append_tool_result` 先于循环末的 `append_assistant`）；forge 路径同序。
+  2. OpenAI 轨 `arguments` 发的是 JSON 对象而非 JSON 字符串（`build_openai_request_body`）。
+  3. `json_helpers.json_escape` 不转义 ``：读 CRLF 文件后请求体含裸控制字符，成为非法 JSON，并连带使 OpenAI 轨消息翻译得到空历史。
+  4. `GET /api/forge/chats/sessions` 与历史消息的序列化是写死的空列表桩。
+  5. `delete_forge_session`/`rename_forge_session`/`open_project`/`close_project` 有路由无处理分支（落到 200 兜底）。
+- **B. 适配遗留差异（`f0c740f`/`2d33b3c` 相对旧运行时，未修）**：
+  1. 流式输出 `write()` → `print`，每个 SSE 分片单独成行——ACE 普通语言面无不换行输出原语（owner: auto-lang std.io）。
+  2. `simple_hash` → SHA-256：会话目录名由 ≤16 位十六进制变为 64 位，旧目录被孤立。
+  3. relay `list_runs` 去掉 `flow_id`、增 `current_step`/`total_steps`；advance/submit/gate 状态词改为 `execute_step|wait_for_human|completed|failed`。冻结 `.at` 原引用了不存在的字段（编译不过），新形状以实际结构体为准，与原线格式不同，需产品裁定。
+  4. `fs_walk` 上限 64 层/262,144 项（旧无上限）。
+  5. `fs_is_binary` 现为 `std.fs.is_binary`：前 8 KiB 单 NUL（旧为整文件连续双 NUL），边缘文件分类会翻转。
+  6. 预检返回真实 HTTP 204 空体（旧为 200 + `{"status":204}`）。
+  7. `--port` 非数字回退 3031；枚举在提示词与 JSON 中渲染为 snake_case。
+  8. `test_api_connection` 成功判据仍是非空响应体（原判据），带错误体的 401 仍会判成功。
+- **owner**：A 组归 auto-coder 产品；B-1 归 auto-lang；B-3 待产品裁定。
+- **关闭条件**：A 组逐项修复并补真实协议形状回归；B 组逐项要么补齐能力/恢复原语义，要么由产品裁定接受并更新规范。
+
 ## D-1105-G3-AC-05 — 1101 的 `coin.at` 夹具已被 AC 组件前门准入（信息，2026-12-02 PLAN-1105 登记）
 
 - **现象**：1101 为 AV 车道写的 `coin.at`（无 `use`、无 `view-3d`、无 `model3d`，`on Hit` 指令形）**本来就过 AC 组件前门**并产出 handler 入口（`p1105_closure_original_shape_is_refused_by_the_ac_door` 如实记录）。1105 的 `coin.at` 因此只新增原源的 float `vx = -50.0` 状态与空括号 `.Hit() ->` 形。
@@ -7656,13 +7676,13 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **owner**：AGE 组件语句面负责方（PLAN-117 后继）。
 - **关闭条件**：带绑定 `catch` 进入组件语句面并有消息措辞合同（与 AV 对齐或具名差异），或明文记录"组件面只支持无绑定 catch"并修正该形态的诊断。
 
-## D-1190-03 — AC 的 `json.parse` 对象/成员动态面：条目统一 `dynamic` 描述符 + 链式索引读（OPEN，2026-12-03 PLAN-1190 W2 041 实测）
+## D-1190-03 — AC 的 `json.parse` 对象/成员动态面：条目统一 `dynamic` 描述符 + 链式索引读（CLOSED，2026-12-04 PLAN-1217 `a68fe28060` + `auto-ui 9b2c1d21f5`）
 
 - **现象**：041-auto-edit 在 AC 包面已可编译（`<inferred-object>` 类型名、`str` 局部 owned 提升、`json.object_i32/object_text`、`json.has_key` 文本操作数、`dynList[i]` 列表索引读均已接通），但原页首个业务派发回滚：`RunValidate`（`dock_validate_layout`）→ `acmod.call.status: … status -31`；随后 `RunLeft/RunApply` → `status -1019`。最小复现已独立成立：`plan-artifacts/plan-1190/probe/dock_probe{2}.at`（`SA=len` 通过；`SB=layout.nodes[0]` 在补列表索引读后通过；`RunValidate` 仍在 `dock_validate_layout` 内取字段处回滚）。
 - **根因（已定位到两层）**：① `collections-runtime/src/json.rs` 的解析器给每个对象条目写统一的 `value_type = words.dynamic`，而 `mn_coll_object_get` 只对 `Dyn` 目标放宽（`allow_dyn`），其它目标仍要逐字描述符相等；② AGE 把 `dynList[i]` 建模为「i32 键的 object 读」，运行时已补 LIST 分支，但**链式**（`obj.field[i].field`）的中间值仍以 `Dyn` 盒承载，后续取字段时描述符/键路径还缺一层归一。AV 侧同源已全通（`dyn_materialize_to` + `record_as_object` + 借文本物化）。
 - **影响**：仅 AC（原生机器码）道的 041 dock 链；AV 道 041 全流程已通过（`041-av-r13`，`errors=[]`）。不阻塞 W2 其余页与 026/027。
-- **owner**：PLAN-1068 T-04（AC 动态值面跟进；与 treeview/filetree 的 A2R 递延项同批）。
-- **关闭条件**：`probe/dock_probe.at` 的 `RunValidate/RunLeft/RunApply/RunRestore` 在 AC 全部返回非空候选；041 原页 AC 脚本（Init/ActConsole/ActAbout/ActNew）`errors=[]` 且与 AV 逐字段一致；对应回归用例进入固定组。
+- **owner**：PLAN-1068 T-04（已交由 PLAN-1217 闭合）。
+- **关闭记录（2026-12-04，PLAN-1217 `a68fe28060` + `auto-ui 9b2c1d21f5`）**：在 `collections-runtime/src/lib.rs` 实现嵌套 `DYNAMIC` 拆箱（≤256 层，超限 `OBJECT_CYCLE`）与 `mn_coll_object_get` `allow_dyn` 动态装箱；在 `native/src/{lower.rs, acmod.rs, acmod_state.rs, collections_layout.rs}` 补齐 `MirInstr::DynTake` 的 `List<Dyn>` / `List<T>` / `Object<Dyn>` 物化、`Param` `mn_coll_retain_handle` 与 `auto.widget.console.*`；在 `ace-core/src/{resolve.rs, age_component.rs}` 补齐 legacy `.to_int()` 兼容、`__age_store_call_*` 展开与 `[]str`/`json.to_value` 推断；在 `auto-ui` `ace_ac_host.rs` 补齐 `editor.*` / `fs.tree.v1`。实测 `acmod_package_lane` 14/14 PASS（含 `plan1217_dock_probe_and_041_dynamic_surface_run_on_ac` 与 `plan1217_dynamic_negative_controls_keep_strict_status_codes`），`041-auto-edit` 原页 AC 与 AV 均 `errors=[]` 且状态一致。
 
 ## D-1190-04 — `ace-native` 固定组 3 项红待基线归因：deferred-free、collections 布局图、closure PE oracle（OPEN，2026-12-03 PLAN-1190 合并态门禁）
 

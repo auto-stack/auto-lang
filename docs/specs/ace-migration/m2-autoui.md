@@ -1221,6 +1221,11 @@ AV MIR 准入/执行与 A2X TS 发射都读这张表。
 - 动态值索引：`dynList[i]` 在 AGE 受检面按「i32 键的对象读」建模；运行时的对象读取在键为整数且对象位是（盒装）LIST 时按列表下标取值（`mn_coll_object_get`），越界仍报缺失；目标为 `Dyn` 时接受任意盒装条目（`allow_dyn`）。
 - 文本局部：`var name str` 被赋予 owned 文本（`name = name + "-"`、`let digits str = json.stringify(v)`）时绑定/赋值位把局部提升为 owned（`Str`）槽，lowering 以 MOVE/`StrToOwned` 落位，消除 `mir.copy-type`/`mir.mut-conflict`；typecheck 在 AGE 面允许 Let 的文本跨借用/owned。
 
+**2026-12-04（PLAN-1217，`a68fe28060` + `auto-ui 9b2c1d21f5`）**：闭合 `041-auto-edit` AC 动态值面（`D-1190-03`）与 `treeview`/`filetree` A2R 递归记录（Design 69 r2）：
+
+- AC 动态值面：`collections-runtime` 支持嵌套 `DYNAMIC` 拆箱（深度上限 `256`，超限具名 `OBJECT_CYCLE`）与 `mn_coll_object_get` 动态装箱（`allow_dyn`），`native/lower.rs` 打通 `MirInstr::DynTake` 的 `List<Dyn>` / `List<T>` / `Object<Dyn>` 物化与 `auto.widget.console.*`，`auto-ui` `UiAcHostProvider` 补齐 `editor.*`/`fs.tree.v1`，`041-auto-edit` AC 与 AV 原页对账均 `errors=[]`。
+- A2R 递归记录：`a2x-core`/`a2x-rust` 落地 Design 69 r2（`MAX_RECURSIVE_TYPE_NODES = 256`、`MAX_RECURSIVE_BACK_EDGES = 256`、`A2X_REC_MAX_DEPTH = 256` RAII 守卫与 `A2X_MAX_DYN_DEPTH = 256`，同时保持 `D-1190-06` `collections_runtime_source` 零 `A2xDyn` 引用）；`age_package.rs` `ModelRecordLiteral::expand` 流式展开嵌套列表（`filetree` A2R 产物 ~184 MB → ~4.8 MB）；`ace_a2r_guest.rs` 支持单 `str` 跨 2-word 载体派发；`treeview`（AV/AC/A2R 4 动作逐状态一致）与 `filetree`（AV/AC/A2R 均 `errors=[]`）达成三端闭合。
+
 ## 受检通知通道与包面宿主存储/时钟（PLAN-1155）
 
 - **通知（W1，复用 legacy `__toast` 通道）**：外部 `toast()`/`toast.<variant>(msg,
