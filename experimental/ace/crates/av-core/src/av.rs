@@ -8547,8 +8547,23 @@ fn dispatch_with_host<V: ModuleView>(
                                 // whose field is taken by name) presents its
                                 // fields under the descriptor's names; the
                                 // packed record itself stays a record.
-                                let materialized = record_as_object(d.as_value(), d.ty(), &want)
-                                    .or_else(|| dyn_materialize_to(v, func_idx, d.as_value(), &want));
+                                let materialized =
+                                    match record_as_object(d.as_value(), d.ty(), &want) {
+                                        Some(m) => Some(m),
+                                        None => match dyn_materialize_to(
+                                            v,
+                                            func_idx,
+                                            d.as_value(),
+                                            &want,
+                                            st,
+                                            limits,
+                                            cancel,
+                                            started,
+                                        ) {
+                                            Ok(m) => m,
+                                            Err(out) => return Some(out),
+                                        },
+                                    };
                                 match materialized {
                                     Some(m) => {
                                         if let Err(out) =
@@ -8587,21 +8602,31 @@ fn dispatch_with_host<V: ModuleView>(
                         inner @ Value::Object(_)
                             if matches!(want, crate::dynamic::DynType::Record { .. }) =>
                         {
-                            match dyn_materialize_to(v, func_idx, inner, &want) {
-                                Some(m) => {
+                            match dyn_materialize_to(
+                                v,
+                                func_idx,
+                                inner,
+                                &want,
+                                st,
+                                limits,
+                                cancel,
+                                started,
+                            ) {
+                                Ok(Some(m)) => {
                                     if let Err(out) =
                                         commit_slot_write(st, *dst as usize, m, limits)
                                     {
                                         return Some(out);
                                     }
                                 }
-                                None => {
+                                Ok(None) => {
                                     return Some(ExecOutcome::Trap {
                                         kind: crate::contract::TrapKind::DynTypeMismatch,
                                         span: span_of(func, flat)
                                             .map(|sp| v.map_span(func_idx, sp)),
                                     });
                                 }
+                                Err(out) => return Some(out),
                             }
                         }
                         // PLAN-1190 (026): a bare `Value::Record` taken as an
@@ -12787,16 +12812,32 @@ fn dyn_materialize_to<V: ModuleView>(
     func_idx: u32,
     value: &Value,
     want: &crate::dynamic::DynType,
-) -> Option<Value> {
+    st: &mut LoopState,
+    limits: &ExecLimits,
+    cancel: &CancelFlag,
+    started: Instant,
+) -> Result<Option<Value>, ExecOutcome> {
     match (value, want) {
-        (Value::Dyn(d), want) => dyn_materialize_to(v, func_idx, d.as_value(), want),
+        (Value::Dyn(d), want) => {
+            dyn_materialize_to(v, func_idx, d.as_value(), want, st, limits, cancel, started)
+        }
         (Value::List(h), crate::dynamic::DynType::List(elem)) => {
-            let buf = h.rc.try_borrow().ok()?;
-            let mut out = Vec::with_capacity(buf.elems.len());
-            for e in &buf.elems {
-                out.push(dyn_materialize_to(v, func_idx, e, elem)?);
+            let elems = {
+                let Ok(buf) = h.rc.try_borrow() else {
+                    return Ok(None);
+                };
+                buf.elems.clone()
+            };
+            let mut out = Vec::with_capacity(elems.len());
+            for e in &elems {
+                let Some(item) =
+                    dyn_materialize_to(v, func_idx, e, elem, st, limits, cancel, started)?
+                else {
+                    return Ok(None);
+                };
+                out.push(item);
             }
-            Some(Value::List(crate::contract::ListHandle::detached(out)))
+            Ok(Some(Value::List(crate::contract::ListHandle::detached(out))))
         }
         (
             Value::Object(obj),
@@ -12806,94 +12847,132 @@ fn dyn_materialize_to<V: ModuleView>(
                 fields,
             },
         ) => {
-            let ty_idx = v.find_record_type(func_idx, owner, name)?;
-            let data = obj.try_borrow().ok()?;
+            let Some(ty_idx) = v.find_record_type(func_idx, owner, name) else {
+                return Ok(None);
+            };
+            let entries = {
+                let Ok(data) = obj.try_borrow() else {
+                    return Ok(None);
+                };
+                data.entries.clone()
+            };
             let mut out_fields = Vec::with_capacity(fields.len());
             for field in fields {
-                let raw = data.entries.iter().rev().find_map(|(k, val)| match k {
+                let Some(raw) = entries.iter().rev().find_map(|(k, val)| match k {
                     crate::contract::ObjectKey::Text(h) if h.bytes() == field.name.as_bytes() => {
                         Some(val)
                     }
                     _ => None,
-                })?;
-                out_fields.push(dyn_materialize_to(v, func_idx, raw, &field.ty)?);
+                }) else {
+                    return Ok(None);
+                };
+                let Some(field_val) =
+                    dyn_materialize_to(v, func_idx, raw, &field.ty, st, limits, cancel, started)?
+                else {
+                    return Ok(None);
+                };
+                out_fields.push(field_val);
             }
-            Some(Value::Record(std::rc::Rc::new(
+            Ok(Some(Value::Record(std::rc::Rc::new(
                 crate::contract::RecordValue {
                     ty: ty_idx,
                     fields: out_fields,
                 },
-            )))
+            ))))
         }
-        (Value::Object(_), crate::dynamic::DynType::Object) => Some(value.clone()),
+        (Value::Record(r), crate::dynamic::DynType::Object) => {
+            let rec_ty = match resolve_dyn_type(v, func_idx, r.ty, st, limits, cancel, started) {
+                DynTypeResolve::Ready(t) => t,
+                DynTypeResolve::Stopped(out) => return Err(out),
+                DynTypeResolve::OutsideClosure => return Ok(None),
+            };
+            Ok(record_as_object(value, &rec_ty, want))
+        }
+        (Value::Record(r), crate::dynamic::DynType::Dyn) => {
+            let rec_ty = match resolve_dyn_type(v, func_idx, r.ty, st, limits, cancel, started) {
+                DynTypeResolve::Ready(t) => t,
+                DynTypeResolve::Stopped(out) => return Err(out),
+                DynTypeResolve::OutsideClosure => return Ok(None),
+            };
+            let Some(obj) = record_as_object(value, &rec_ty, &crate::dynamic::DynType::Object)
+            else {
+                return Ok(None);
+            };
+            Ok(
+                crate::dynamic::DynValue::pack(obj, crate::dynamic::DynType::Object)
+                    .ok()
+                    .map(|d| Value::Dyn(std::rc::Rc::new(d))),
+            )
+        }
+        (Value::Object(_), crate::dynamic::DynType::Object) => Ok(Some(value.clone())),
         // A row's bare object meets an opaque dynamic element (a nested
         // `children` list handed to a `List` parameter): box it as an
         // object, the form every dynamic-list element otherwise takes.
-        (value @ Value::Object(_), crate::dynamic::DynType::Dyn) => {
+        (value @ Value::Object(_), crate::dynamic::DynType::Dyn) => Ok(
             crate::dynamic::DynValue::pack(value.clone(), crate::dynamic::DynType::Object)
                 .ok()
-                .map(|d| Value::Dyn(std::rc::Rc::new(d)))
-        }
-        (Value::Str(_), crate::dynamic::DynType::Str) => Some(value.clone()),
+                .map(|d| Value::Dyn(std::rc::Rc::new(d))),
+        ),
+        (Value::Str(_), crate::dynamic::DynType::Str) => Ok(Some(value.clone())),
         // PLAN-1190 (W2 041): a borrowed text element taken as dynamic text
         // materializes an owned copy (the box owns its bytes).
-        (Value::StrView(_), crate::dynamic::DynType::Str) => Some(own_text_deep(value.clone())),
+        (Value::StrView(_), crate::dynamic::DynType::Str) => Ok(Some(own_text_deep(value.clone()))),
         // PLAN-1190 (W2 041 dock-layout): a concrete `List<Str>`/`List<int>`
         // taken as a `List` (dynamic elements) boxes each element — the
         // direction `check_shape` needs for `panels: [panel_id]` handed to an
         // untyped list cell. Scalars and text only; records keep their
         // descriptor-carrying paths above.
-        (Value::Str(_), crate::dynamic::DynType::Dyn) => {
+        (Value::Str(_), crate::dynamic::DynType::Dyn) => Ok(
             crate::dynamic::DynValue::pack(value.clone(), crate::dynamic::DynType::Str)
                 .ok()
-                .map(|d| Value::Dyn(std::rc::Rc::new(d)))
-        }
-        (Value::Bool(_), crate::dynamic::DynType::Dyn) => {
+                .map(|d| Value::Dyn(std::rc::Rc::new(d))),
+        ),
+        (Value::Bool(_), crate::dynamic::DynType::Dyn) => Ok(
             crate::dynamic::DynValue::pack(value.clone(), crate::dynamic::DynType::Bool)
                 .ok()
-                .map(|d| Value::Dyn(std::rc::Rc::new(d)))
-        }
-        (Value::I32(_), crate::dynamic::DynType::Dyn) => {
+                .map(|d| Value::Dyn(std::rc::Rc::new(d))),
+        ),
+        (Value::I32(_), crate::dynamic::DynType::Dyn) => Ok(
             crate::dynamic::DynValue::pack(value.clone(), crate::dynamic::DynType::I32)
                 .ok()
-                .map(|d| Value::Dyn(std::rc::Rc::new(d)))
-        }
-        (Value::I64(_), crate::dynamic::DynType::Dyn) => {
+                .map(|d| Value::Dyn(std::rc::Rc::new(d))),
+        ),
+        (Value::I64(_), crate::dynamic::DynType::Dyn) => Ok(
             crate::dynamic::DynValue::pack(value.clone(), crate::dynamic::DynType::I64)
                 .ok()
-                .map(|d| Value::Dyn(std::rc::Rc::new(d)))
-        }
-        (Value::F32(_), crate::dynamic::DynType::Dyn) => {
+                .map(|d| Value::Dyn(std::rc::Rc::new(d))),
+        ),
+        (Value::F32(_), crate::dynamic::DynType::Dyn) => Ok(
             crate::dynamic::DynValue::pack(value.clone(), crate::dynamic::DynType::F32)
                 .ok()
-                .map(|d| Value::Dyn(std::rc::Rc::new(d)))
-        }
-        (Value::F64(_), crate::dynamic::DynType::Dyn) => {
+                .map(|d| Value::Dyn(std::rc::Rc::new(d))),
+        ),
+        (Value::F64(_), crate::dynamic::DynType::Dyn) => Ok(
             crate::dynamic::DynValue::pack(value.clone(), crate::dynamic::DynType::F64)
                 .ok()
-                .map(|d| Value::Dyn(std::rc::Rc::new(d)))
-        }
-        (Value::Nil, crate::dynamic::DynType::Dyn) => {
+                .map(|d| Value::Dyn(std::rc::Rc::new(d))),
+        ),
+        (Value::Nil, crate::dynamic::DynType::Dyn) => Ok(
             crate::dynamic::DynValue::pack(Value::Nil, crate::dynamic::DynType::Nil)
                 .ok()
-                .map(|d| Value::Dyn(std::rc::Rc::new(d)))
-        }
-        (Value::I32(_), crate::dynamic::DynType::I32) => Some(value.clone()),
-        (Value::I64(_), crate::dynamic::DynType::I64) => Some(value.clone()),
-        (Value::U64(_), crate::dynamic::DynType::U64) => Some(value.clone()),
-        (Value::F32(_), crate::dynamic::DynType::F32) => Some(value.clone()),
-        (Value::F64(_), crate::dynamic::DynType::F64) => Some(value.clone()),
-        (Value::Bool(_), crate::dynamic::DynType::Bool) => Some(value.clone()),
-        (Value::Char(_), crate::dynamic::DynType::Char) => Some(value.clone()),
-        (Value::Nil, crate::dynamic::DynType::Nil) => Some(Value::Nil),
+                .map(|d| Value::Dyn(std::rc::Rc::new(d))),
+        ),
+        (Value::I32(_), crate::dynamic::DynType::I32) => Ok(Some(value.clone())),
+        (Value::I64(_), crate::dynamic::DynType::I64) => Ok(Some(value.clone())),
+        (Value::U64(_), crate::dynamic::DynType::U64) => Ok(Some(value.clone())),
+        (Value::F32(_), crate::dynamic::DynType::F32) => Ok(Some(value.clone())),
+        (Value::F64(_), crate::dynamic::DynType::F64) => Ok(Some(value.clone())),
+        (Value::Bool(_), crate::dynamic::DynType::Bool) => Ok(Some(value.clone())),
+        (Value::Char(_), crate::dynamic::DynType::Char) => Ok(Some(value.clone())),
+        (Value::Nil, crate::dynamic::DynType::Nil) => Ok(Some(Value::Nil)),
         // A dynamic number taken as a wider numeric type widens (a row's
         // integer handed to a float parameter). Lossless directions only:
         // narrowing keeps the type trap.
-        (Value::I32(value), crate::dynamic::DynType::F32) => Some(Value::F32(*value as f32)),
-        (Value::I32(value), crate::dynamic::DynType::F64) => Some(Value::F64(*value as f64)),
-        (Value::F32(value), crate::dynamic::DynType::F64) => Some(Value::F64(*value as f64)),
-        (Value::I64(value), crate::dynamic::DynType::F64) => Some(Value::F64(*value as f64)),
-        _ => None,
+        (Value::I32(value), crate::dynamic::DynType::F32) => Ok(Some(Value::F32(*value as f32))),
+        (Value::I32(value), crate::dynamic::DynType::F64) => Ok(Some(Value::F64(*value as f64))),
+        (Value::F32(value), crate::dynamic::DynType::F64) => Ok(Some(Value::F64(*value as f64))),
+        (Value::I64(value), crate::dynamic::DynType::F64) => Ok(Some(Value::F64(*value as f64))),
+        _ => Ok(None),
     }
 }
 
