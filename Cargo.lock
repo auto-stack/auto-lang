@@ -607,11 +607,15 @@ dependencies = [
  "auto-atom",
  "auto-val",
  "ring",
+ "rustls",
+ "rustls-pki-types",
  "serde",
  "serde_json",
  "sha2",
  "tempfile",
  "thiserror 2.0.21",
+ "ureq",
+ "webpki-roots 0.26.11",
 ]
 
 [[package]]
