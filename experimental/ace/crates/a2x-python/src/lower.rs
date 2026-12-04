@@ -2853,7 +2853,9 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
                 Ty::Str | Ty::StrOwned => format!("a2x_un_s({expr})"),
                 Ty::Unit => format!("a2x_un_unit({expr})"),
                 Ty::Variant(_) => expr,
-                Ty::I64 | Ty::U64 => format!("a2x_un_i64({expr})"),
+                Ty::I64 | Ty::U64 | Ty::U32 | Ty::I8 | Ty::U8 => {
+                    format!("a2x_un_i64({expr})")
+                }
                 _ => format!("a2x_un_i({expr})"),
             }
         };
@@ -3021,6 +3023,9 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
                 Ty::Bool => "a2x_v_b",
                 Ty::Str | Ty::StrOwned => "a2x_v_s",
                 Ty::Unit => "a2x_v_unit",
+                // the 64-bit-typed integer results ride the mailbox's int
+                // lane (the same narrowing the A2R lane's `a2x_v_i64` does)
+                Ty::I64 | Ty::U64 | Ty::U32 | Ty::I8 | Ty::U8 => "a2x_v_i64",
                 other => {
                     return Err(A2xReject::unsupported_type(format!(
                         "an async body returning `{}` is outside the scheduler value domain",

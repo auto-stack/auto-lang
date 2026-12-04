@@ -263,7 +263,10 @@ fn native_python_order_and_once() {
 #[test]
 fn the_float_tensor_runs_with_the_av_oracle() {
     let (source, a2py) = case_of(OPERATORS, "360-tensor-forward");
-    assert!(a2py.contains("exit: 0"), "the float field is no longer refused");
+    assert!(
+        a2py.contains("exit: 0"),
+        "the float field is no longer refused"
+    );
     let stdout = run_source("float", source);
     let lines: Vec<&str> = stdout.lines().collect();
     assert_eq!(lines, ["6", "7", "2.5", "value:0"], "{stdout}");

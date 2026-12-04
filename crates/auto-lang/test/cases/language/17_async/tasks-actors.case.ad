@@ -2527,10 +2527,6 @@ fn main() ~void {
 ```
 
 ### Probe a2py
-#ignore
-skip-issue: "ACE-CORE-FRONTEND-GAP"
-skip-reason: "checked-frontend `~uint` literal return: the synthesized async body (`k0`) types `return 89` as i32 against the `uint` result (verify.type-mismatch); the AV lane's own language-parity run observes the same diagnostic for this row (checked-frontend owner)"
-skip-owner: "PLAN-1169"
 recipe: "ac-a2py/hir-language-run-v1"
 profile: "language"
 entry: "main"
