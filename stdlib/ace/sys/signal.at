@@ -1,0 +1,42 @@
+// ACE system library — signal module (PLAN-1233).
+// Calls pf_signal_* via std.sysplat_sig (CAP_SIGNAL = "platform.signal") so
+// ordinary std.sys programs that do not use std.signal never require it.
+
+use std.sysplat_sig.pf_signal_install
+use std.sysplat_sig.pf_signal_poll
+use std.sysplat_sig.pf_signal_raise_self
+
+pub fn SIG_INT() int {
+    return 1
+}
+
+pub fn SIG_TERM() int {
+    return 2
+}
+
+pub fn signal_install(mask int) int {
+    return pf_signal_install(mask)
+}
+
+pub fn signal_poll() int {
+    return pf_signal_poll()
+}
+
+pub fn signal_has(mask int, sig int) bool {
+    if (mask <= 0) { return false }
+    if (sig != 1 && sig != 2) { return false }
+    return (mask / sig) % 2 == 1
+}
+
+pub fn signal_raise_self(sig int) int {
+    return pf_signal_raise_self(sig)
+}
+
+pub fn signal_bind_cancel(tree List<int>, scope_id int) int {
+    let m = signal_poll()
+    if (m > 0) {
+        let _c = std.cancel.scope_cancel(tree, scope_id, std.cancel.CANCEL_ERR_CANCELLED())
+        return m
+    }
+    return 0
+}

@@ -257,6 +257,18 @@ pub fn shim_symbol_for(kind: PlatformOpKind) -> &'static str {
         PlatformOpKind::ProcCwdBytes => "mn_pio_proc_cwd_bytes",
         PlatformOpKind::ProcChdirW16 => "mn_pio_proc_chdir_w16",
         PlatformOpKind::ProcChdirBytes => "mn_pio_proc_chdir_bytes",
+        PlatformOpKind::ProcSpawnPipedW16 => "mn_pio_proc_spawn_piped_w16",
+        PlatformOpKind::ProcSpawnPipedBytes => "mn_pio_proc_spawn_piped_bytes",
+        PlatformOpKind::ProcPipeWrite => "mn_pio_proc_pipe_write",
+        PlatformOpKind::ProcPipeClose => "mn_pio_proc_pipe_close",
+        PlatformOpKind::ProcTryWait => "mn_pio_proc_try_wait",
+        PlatformOpKind::ProcKill => "mn_pio_proc_kill",
+        PlatformOpKind::SignalInstall => "mn_pio_signal_install",
+        PlatformOpKind::SignalPoll => "mn_pio_signal_poll",
+        PlatformOpKind::SignalRaiseSelf => "mn_pio_signal_raise_self",
+        PlatformOpKind::TtyIsTty => "mn_pio_tty_is_tty",
+        PlatformOpKind::TtySize => "mn_pio_tty_size",
+        PlatformOpKind::TtySetRaw => "mn_pio_tty_set_raw",
     }
 }
 
@@ -329,6 +341,18 @@ pub fn is_sys973_kind(kind: PlatformOpKind) -> bool {
             | MemViewCheck
             | MemViewReadU8
             | MemViewWriteU8
+            | ProcSpawnPipedW16
+            | ProcSpawnPipedBytes
+            | ProcPipeWrite
+            | ProcPipeClose
+            | ProcTryWait
+            | ProcKill
+            | SignalInstall
+            | SignalPoll
+            | SignalRaiseSelf
+            | TtyIsTty
+            | TtySize
+            | TtySetRaw
     )
 }
 
@@ -427,6 +451,19 @@ pub const BUF_1147_KINDS: &[PlatformOpKind] = &[
     PlatformOpKind::FileReadSomeDeadline,
     PlatformOpKind::FileWriteSomeDeadline,
     PlatformOpKind::FileStageRegisterW16,
+    // PLAN-1233: process streaming pipes, signal latch, and TTY control.
+    PlatformOpKind::ProcSpawnPipedW16,
+    PlatformOpKind::ProcSpawnPipedBytes,
+    PlatformOpKind::ProcPipeWrite,
+    PlatformOpKind::ProcPipeClose,
+    PlatformOpKind::ProcTryWait,
+    PlatformOpKind::ProcKill,
+    PlatformOpKind::SignalInstall,
+    PlatformOpKind::SignalPoll,
+    PlatformOpKind::SignalRaiseSelf,
+    PlatformOpKind::TtyIsTty,
+    PlatformOpKind::TtySize,
+    PlatformOpKind::TtySetRaw,
 ];
 
 /// PLAN-973: the shim signature for a sys973 kind, derived from the
@@ -2083,6 +2120,9 @@ pub const ALLOWED_KERNEL32_IMPORTS: &[&str] = &[
     "VirtualFree",
     // PLAN-1041: Windows text-console classification + Unicode write.
     "GetConsoleMode",
+    "SetConsoleMode",
+    "SetConsoleCtrlHandler",
+    "GetConsoleScreenBufferInfo",
     "WriteConsoleW",
     // PLAN-1065: sys973 system-resource bodies (public kernel32 entry
     // points only — file/path/dir/env/clock/process surfaces).
@@ -2143,6 +2183,9 @@ pub const ALLOWED_ORDINARY_KERNEL32_IMPORTS: &[&str] = &[
     "VirtualAlloc",
     "VirtualFree",
     "GetConsoleMode",
+    "SetConsoleMode",
+    "SetConsoleCtrlHandler",
+    "GetConsoleScreenBufferInfo",
     "WriteConsoleW",
     "CloseHandle",
     "CreateDirectoryW",
@@ -2200,6 +2243,9 @@ pub const ALLOWED_ORDINARY_NET_KERNEL32_IMPORTS: &[&str] = &[
     "VirtualAlloc",
     "VirtualFree",
     "GetConsoleMode",
+    "SetConsoleMode",
+    "SetConsoleCtrlHandler",
+    "GetConsoleScreenBufferInfo",
     "WriteConsoleW",
     "CloseHandle",
     "CreateDirectoryW",

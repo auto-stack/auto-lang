@@ -192,6 +192,39 @@ extern "system" {
     ) -> isize;
     fn FlushFileBuffers(h: isize) -> i32;
     fn CloseHandle(h: isize) -> i32;
+    fn CreatePipe(
+        read_pipe: *mut isize,
+        write_pipe: *mut isize,
+        sa: *mut WinSecurityAttributes,
+        size: u32,
+    ) -> i32;
+    fn SetHandleInformation(h: isize, mask: u32, flags: u32) -> i32;
+    fn CreateJobObjectW(sa: *mut u8, name: *const u16) -> isize;
+    fn SetInformationJobObject(job: isize, class: i32, info: *mut u8, len: u32) -> i32;
+    fn AssignProcessToJobObject(job: isize, proc_h: isize) -> i32;
+    fn TerminateJobObject(job: isize, exit_code: u32) -> i32;
+    fn CreateProcessW(
+        app: *const u16,
+        cmd: *mut u16,
+        pa: *mut u8,
+        ta: *mut u8,
+        inherit: i32,
+        flags: u32,
+        env: *mut u8,
+        cwd: *const u16,
+        si: *mut WinStartupInfoW,
+        pi: *mut WinProcessInformation,
+    ) -> i32;
+    fn WaitForSingleObject(h: isize, ms: u32) -> u32;
+    fn GetExitCodeProcess(h: isize, code: *mut u32) -> i32;
+    fn GetStdHandle(id: i32) -> isize;
+    fn GetConsoleMode(h: isize, mode: *mut u32) -> i32;
+    fn SetConsoleMode(h: isize, mode: u32) -> i32;
+    fn SetConsoleCtrlHandler(
+        handler: Option<unsafe extern "system" fn(u32) -> i32>,
+        add: i32,
+    ) -> i32;
+    fn GetConsoleScreenBufferInfo(h: isize, info: *mut u8) -> i32;
 }
 
 #[derive(Clone, Copy)]
@@ -881,5 +914,450 @@ pub unsafe extern "system" fn mn_pio_file_write_some_deadline(
         }
         (*header).last_os_error = if err == 0 { 5 } else { err as i32 };
         return ERR_OS_FAILED;
+    }
+}
+
+// ---- PLAN-1233: Streaming process pipes, signals & TTY (Windows AC) --------
+
+#[cfg(windows)]
+#[repr(C)]
+struct WinSecurityAttributes {
+    n_length: u32,
+    lp_security_descriptor: *mut u8,
+    b_inherit_handle: i32,
+}
+
+#[cfg(windows)]
+#[repr(C)]
+struct WinStartupInfoW {
+    cb: u32,
+    lp_reserved: *mut u16,
+    lp_desktop: *mut u16,
+    lp_title: *mut u16,
+    dw_x: u32,
+    dw_y: u32,
+    dw_x_size: u32,
+    dw_y_size: u32,
+    dw_x_count_chars: u32,
+    dw_y_count_chars: u32,
+    dw_fill_attribute: u32,
+    dw_flags: u32,
+    w_show_window: u16,
+    cb_reserved2: u16,
+    lp_reserved2: *mut u8,
+    h_std_input: isize,
+    h_std_output: isize,
+    h_std_error: isize,
+}
+
+#[cfg(windows)]
+#[repr(C)]
+struct WinProcessInformation {
+    h_process: isize,
+    h_thread: isize,
+    dw_process_id: u32,
+    dw_thread_id: u32,
+}
+
+#[cfg(windows)]
+#[repr(C)]
+struct WinJobExtendedLimit {
+    basic_per_process_user: i64,
+    basic_per_job_user: i64,
+    basic_limit_flags: u32,
+    basic_min_ws: usize,
+    basic_max_ws: usize,
+    basic_active_limit: u32,
+    basic_affinity: usize,
+    basic_priority: u32,
+    basic_sched_class: u32,
+    io_read_ops: u64,
+    io_write_ops: u64,
+    io_other_ops: u64,
+    io_read_bytes: u64,
+    io_write_bytes: u64,
+    io_other_bytes: u64,
+    process_memory_limit: usize,
+    job_memory_limit: usize,
+    peak_process_memory_used: usize,
+    peak_job_memory_used: usize,
+}
+
+#[cfg(windows)]
+const S_PROC_JOB_OFF: usize = 48;
+#[cfg(windows)]
+const S_PROC_OUT_OFF: usize = 56;
+#[cfg(windows)]
+const S_PROC_ERR_OFF: usize = 64;
+#[cfg(windows)]
+const S_PROC_IN_OFF: usize = 72;
+
+#[cfg(windows)]
+static WIN_SIG_LATCH: core::sync::atomic::AtomicI32 = core::sync::atomic::AtomicI32::new(0);
+#[cfg(windows)]
+static mut WIN_SIG_MASK: i32 = 0;
+#[cfg(windows)]
+static mut WIN_SIG_INSTALLED: bool = false;
+#[cfg(windows)]
+static mut WIN_ORIG_STDIN_MODE: u32 = 0;
+#[cfg(windows)]
+static mut WIN_HAS_ORIG_STDIN_MODE: bool = false;
+
+#[cfg(windows)]
+unsafe extern "system" fn mn_win_ctrl_handler(ctrl_type: u32) -> i32 {
+    if ctrl_type == 0 || ctrl_type == 1 {
+        WIN_SIG_LATCH.fetch_or(1, core::sync::atomic::Ordering::SeqCst);
+        return 1;
+    }
+    if ctrl_type == 2 || ctrl_type == 5 || ctrl_type == 6 {
+        WIN_SIG_LATCH.fetch_or(2, core::sync::atomic::Ordering::SeqCst);
+        return 1;
+    }
+    0
+}
+
+#[cfg(windows)]
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_proc_spawn_piped_w16(
+    cmd_region: i32,
+    uoff: i32,
+    ulen: i32,
+) -> i32 {
+    if uoff < 0 || ulen <= 0 || ulen > MAX_PATH_UNITS as i32 {
+        return ERR_INVALID_BOUNDS;
+    }
+    let (mslot, _) = match find_mem_slot(cmd_region) {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    let byte_off = (uoff as u64) * 2;
+    let byte_len = (ulen as u64) * 2;
+    if byte_off + byte_len > (*mslot).logical_len {
+        return ERR_INVALID_BOUNDS;
+    }
+    if (ulen as usize) >= MAX_PATH_UNITS {
+        return ERR_INVALID_BOUNDS;
+    }
+    let cmd_ptr = core::ptr::addr_of_mut!(W16_SRC) as *mut u16;
+    let src = ((*mslot).address as *const u8).add(byte_off as usize) as *const u16;
+    core::ptr::copy_nonoverlapping(src, cmd_ptr, ulen as usize);
+    *cmd_ptr.add(ulen as usize) = 0;
+
+    let job = CreateJobObjectW(core::ptr::null_mut(), core::ptr::null());
+    if job == 0 {
+        return ERR_OS_FAILED;
+    }
+    let mut jinfo: WinJobExtendedLimit = core::mem::zeroed();
+    jinfo.basic_limit_flags = 0x2000;
+    if SetInformationJobObject(
+        job,
+        9,
+        &mut jinfo as *mut _ as *mut u8,
+        core::mem::size_of::<WinJobExtendedLimit>() as u32,
+    ) == 0
+    {
+        CloseHandle(job);
+        return ERR_OS_FAILED;
+    }
+    let mut sa = WinSecurityAttributes {
+        n_length: core::mem::size_of::<WinSecurityAttributes>() as u32,
+        lp_security_descriptor: core::ptr::null_mut(),
+        b_inherit_handle: 1,
+    };
+    let (mut in_r, mut in_w) = (0isize, 0isize);
+    let (mut out_r, mut out_w) = (0isize, 0isize);
+    let (mut err_r, mut err_w) = (0isize, 0isize);
+    if CreatePipe(&mut in_r, &mut in_w, &mut sa, 1 << 20) == 0 {
+        CloseHandle(job);
+        return ERR_OS_FAILED;
+    }
+    if CreatePipe(&mut out_r, &mut out_w, &mut sa, 1 << 20) == 0 {
+        CloseHandle(in_r);
+        CloseHandle(in_w);
+        CloseHandle(job);
+        return ERR_OS_FAILED;
+    }
+    if CreatePipe(&mut err_r, &mut err_w, &mut sa, 1 << 20) == 0 {
+        CloseHandle(in_r);
+        CloseHandle(in_w);
+        CloseHandle(out_r);
+        CloseHandle(out_w);
+        CloseHandle(job);
+        return ERR_OS_FAILED;
+    }
+    SetHandleInformation(in_w, 0x1, 0);
+    SetHandleInformation(out_r, 0x1, 0);
+    SetHandleInformation(err_r, 0x1, 0);
+
+    let mut si: WinStartupInfoW = core::mem::zeroed();
+    si.cb = core::mem::size_of::<WinStartupInfoW>() as u32;
+    si.dw_flags = 0x100;
+    si.h_std_input = in_r;
+    si.h_std_output = out_w;
+    si.h_std_error = err_w;
+    let mut pi: WinProcessInformation = core::mem::zeroed();
+    let ok = CreateProcessW(
+        core::ptr::null(),
+        cmd_ptr,
+        core::ptr::null_mut(),
+        core::ptr::null_mut(),
+        1,
+        0x0800_0000,
+        core::ptr::null_mut(),
+        core::ptr::null(),
+        &mut si,
+        &mut pi,
+    );
+    CloseHandle(in_r);
+    CloseHandle(out_w);
+    CloseHandle(err_w);
+    if ok == 0 {
+        CloseHandle(in_w);
+        CloseHandle(out_r);
+        CloseHandle(err_r);
+        CloseHandle(job);
+        return ERR_OS_FAILED;
+    }
+    CloseHandle(pi.h_thread);
+    AssignProcessToJobObject(job, pi.h_process);
+    let h = mn_pio_local_alloc_slot(KIND_PROC, pi.h_process as usize, 0, 0, 0);
+    if h <= 0 {
+        TerminateJobObject(job, 1);
+        CloseHandle(in_w);
+        CloseHandle(out_r);
+        CloseHandle(err_r);
+        CloseHandle(job);
+        CloseHandle(pi.h_process);
+        return h;
+    }
+    let pslot = mn_pio_local_find_slot(h, KIND_PROC);
+    if pslot > 0 {
+        let base = pslot as *mut u8;
+        *(base.add(S_PROC_JOB_OFF) as *mut usize) = job as usize;
+        *(base.add(S_PROC_OUT_OFF) as *mut usize) = out_r as usize;
+        *(base.add(S_PROC_ERR_OFF) as *mut usize) = err_r as usize;
+        *(base.add(S_PROC_IN_OFF) as *mut usize) = in_w as usize;
+    }
+    h
+}
+
+#[cfg(windows)]
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_proc_spawn_piped_bytes(_blob: *const u8, _blen: i32) -> i32 {
+    ERR_UNSUPPORTED
+}
+
+#[cfg(windows)]
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_proc_pipe_write(
+    handle: i32,
+    region: i32,
+    off: i32,
+    len: i32,
+    _timeout_ms: i32,
+) -> i32 {
+    if !(0..=MAX_PLATFORM_CALL_BYTES).contains(&len) {
+        return ERR_BUDGET;
+    }
+    let pslot = mn_pio_local_find_slot(handle, KIND_PROC);
+    if pslot <= 0 {
+        return ERR_INVALID_HANDLE;
+    }
+    let in_w = *((pslot as *const u8).add(S_PROC_IN_OFF) as *const usize) as isize;
+    if in_w == 0 {
+        return ERR_INVALID_VALUE;
+    }
+    let (mslot, _) = match find_mem_slot(region) {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    if off < 0 || len < 0 || (off as u64) + (len as u64) > (*mslot).logical_len {
+        return ERR_INVALID_BOUNDS;
+    }
+    if len == 0 {
+        return 0;
+    }
+    let header = mn_pio_state_address();
+    if (*header).written_total + (len as i64) > MAX_PLATFORM_RUN_BYTES {
+        return ERR_BUDGET;
+    }
+    let buf = ((*mslot).address as *const u8).add(off as usize);
+    let mut written: u32 = 0;
+    if WriteFile(in_w, buf, len as u32, &mut written, core::ptr::null_mut()) == 0 {
+        return ERR_OS_FAILED;
+    }
+    (*header).written_total += written as i64;
+    written as i32
+}
+
+#[cfg(windows)]
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_proc_pipe_close(handle: i32, which: i32) -> i32 {
+    if which != 0 {
+        return ERR_INVALID_VALUE;
+    }
+    let pslot = mn_pio_local_find_slot(handle, KIND_PROC);
+    if pslot <= 0 {
+        return ERR_INVALID_HANDLE;
+    }
+    let ptr = (pslot as *mut u8).add(S_PROC_IN_OFF) as *mut usize;
+    let in_w = *ptr as isize;
+    if in_w == 0 {
+        return ERR_INVALID_VALUE;
+    }
+    *ptr = 0;
+    if CloseHandle(in_w) == 0 {
+        return ERR_OS_FAILED;
+    }
+    0
+}
+
+#[cfg(windows)]
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_proc_try_wait(handle: i32) -> i32 {
+    let pslot = mn_pio_local_find_slot(handle, KIND_PROC);
+    if pslot <= 0 {
+        return ERR_INVALID_HANDLE;
+    }
+    let proc_h = (*(pslot as *const PioRecord)).address as isize;
+    let wr = WaitForSingleObject(proc_h, 0);
+    if wr == 0 {
+        let mut code: u32 = 0;
+        if GetExitCodeProcess(proc_h, &mut code) == 0 {
+            return ERR_OS_FAILED;
+        }
+        return code as i32;
+    }
+    if wr == 0x102 {
+        return -12;
+    }
+    ERR_OS_FAILED
+}
+
+#[cfg(windows)]
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_proc_kill(handle: i32) -> i32 {
+    let pslot = mn_pio_local_find_slot(handle, KIND_PROC);
+    if pslot <= 0 {
+        return ERR_INVALID_HANDLE;
+    }
+    let base = pslot as *mut u8;
+    let in_ptr = base.add(S_PROC_IN_OFF) as *mut usize;
+    if *in_ptr != 0 {
+        CloseHandle(*in_ptr as isize);
+        *in_ptr = 0;
+    }
+    let job = *(base.add(S_PROC_JOB_OFF) as *const usize) as isize;
+    let proc_h = (*(pslot as *const PioRecord)).address as isize;
+    if job != 0 {
+        TerminateJobObject(job, 1);
+    }
+    WaitForSingleObject(proc_h, 5000);
+    0
+}
+
+#[cfg(windows)]
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_signal_install(mask: i32) -> i32 {
+    if !(0..=3).contains(&mask) {
+        return ERR_INVALID_VALUE;
+    }
+    WIN_SIG_MASK = mask;
+    if !WIN_SIG_INSTALLED {
+        WIN_SIG_INSTALLED = true;
+        SetConsoleCtrlHandler(Some(mn_win_ctrl_handler), 1);
+    }
+    0
+}
+
+#[cfg(windows)]
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_signal_poll() -> i32 {
+    WIN_SIG_LATCH.swap(0, core::sync::atomic::Ordering::SeqCst) & WIN_SIG_MASK
+}
+
+#[cfg(windows)]
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_signal_raise_self(sig: i32) -> i32 {
+    if sig != 1 && sig != 2 {
+        return ERR_INVALID_VALUE;
+    }
+    WIN_SIG_LATCH.fetch_or(sig, core::sync::atomic::Ordering::SeqCst);
+    0
+}
+
+#[cfg(windows)]
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_tty_is_tty(stream_id: i32) -> i32 {
+    let std_id = match stream_id {
+        0 => -10,
+        1 => -11,
+        2 => -12,
+        _ => return ERR_INVALID_VALUE,
+    };
+    let h = GetStdHandle(std_id);
+    if h == 0 || h == INVALID_HANDLE_VALUE {
+        return 0;
+    }
+    let mut mode: u32 = 0;
+    if GetConsoleMode(h, &mut mode) != 0 { 1 } else { 0 }
+}
+
+#[cfg(windows)]
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_tty_size(stream_id: i32) -> i32 {
+    let std_id = match stream_id {
+        0 => -10,
+        1 => -11,
+        2 => -12,
+        _ => return ERR_INVALID_VALUE,
+    };
+    let h = GetStdHandle(std_id);
+    if h == 0 || h == INVALID_HANDLE_VALUE {
+        return 0;
+    }
+    let mut csbi = [0u8; 24];
+    if GetConsoleScreenBufferInfo(h, csbi.as_mut_ptr()) == 0 {
+        return 0;
+    }
+    let left = i16::from_le_bytes([csbi[10], csbi[11]]) as i32;
+    let top = i16::from_le_bytes([csbi[12], csbi[13]]) as i32;
+    let right = i16::from_le_bytes([csbi[14], csbi[15]]) as i32;
+    let bottom = i16::from_le_bytes([csbi[16], csbi[17]]) as i32;
+    (right - left + 1).max(0) * 65536 + (bottom - top + 1).max(0)
+}
+
+#[cfg(windows)]
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_tty_set_raw(enable: i32) -> i32 {
+    let h = GetStdHandle(-10);
+    if h == 0 || h == INVALID_HANDLE_VALUE {
+        return -14;
+    }
+    let mut mode: u32 = 0;
+    if GetConsoleMode(h, &mut mode) == 0 {
+        return -14;
+    }
+    if enable != 0 {
+        if !WIN_HAS_ORIG_STDIN_MODE {
+            WIN_ORIG_STDIN_MODE = mode;
+            WIN_HAS_ORIG_STDIN_MODE = true;
+        }
+        let raw = mode & !(0x0001 | 0x0002 | 0x0004);
+        if SetConsoleMode(h, raw) == 0 {
+            return ERR_OS_FAILED;
+        }
+        0
+    } else {
+        let restore = if WIN_HAS_ORIG_STDIN_MODE {
+            WIN_HAS_ORIG_STDIN_MODE = false;
+            WIN_ORIG_STDIN_MODE
+        } else {
+            mode | 0x0007
+        };
+        if SetConsoleMode(h, restore) == 0 {
+            return ERR_OS_FAILED;
+        }
+        0
     }
 }

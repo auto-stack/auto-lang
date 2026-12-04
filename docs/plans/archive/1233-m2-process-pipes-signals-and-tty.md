@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1233
-status: drafting               # drafting → executing → execution_done → reviewed → archived
+status: archived                # drafting → executing → execution_done → reviewed → archived
 plan_revision: 1
 feature_name: m2-process-pipes-signals-and-tty
 author: []
@@ -23,7 +23,7 @@ touched_goals:
 affects:
   - docs/specs/stdlib/design/ace-host-services.md
   - docs/specs/stdlib/design/ace-process-signal-tty.md
-current_step: 0
+current_step: 7
 total_steps: 7
 ---
 
@@ -120,19 +120,39 @@ total_steps: 7
 - `AC-4`: `std.ansi` 通过 `AV` / `AC PE` / `A2R` 三端一致与零 `sys.*` 门禁。
 - `AC-5`: Linux VM（`192.168.29.131`）交叉实跑全部通过，Windows 端零新增编译告警。
 
+### 验证记录（已执行）
+
+1. `ace-core stdlib::tests`: `4 passed; 0 failed`（冻结 stdlib 身份校验全绿）。
+2. `process_signal_tty_1233`（rebase 后 `eafb7e7561` 实测）：
+   - `process_signal_tty_1233_v01_pipes_and_cancel_ac_pe`: PASS `2.299s`（流式 `stdin`/`stdout` + `CancelScope` 树杀 + `audit_ordinary_pe_imports` 零额外 DLL）
+   - `process_signal_tty_1233_v01_pipes_and_cancel_av`: PASS `8.226s`（流式读写 + 关闭后写/无效句柄负控 + `CancelScope` 树杀）
+   - `process_signal_tty_1233_v01_no_proc_denied_av`: PASS（缺失 `platform.process` 能力拒绝）
+   - `process_signal_tty_1233_v02_signal_and_tty`: PASS `4.108s`（`SIG_TERM` 自触发联动 `CancelScope` + 缺失 `platform.signal` 拒绝 + 重定向管道 `is_tty==false`/`tty_cols==0`/`tty_enter_raw()==-14`/`NO_COLOR=1`）
+   - `process_signal_tty_1233_v02_ansi_zero_os_av_ac`: PASS `2.290s`（零 `sys.*` 依赖 + AV/AC PE 一致）
+   - `process_signal_tty_1233_v02_ansi_a2r_parity`: PASS `1.890s`（A2R `rustc --edition 2021` 一致）
+3. 回归门禁：`cargo t ace-stdlib ace-a2x` -> `PASS: ace-stdlib`, `PASS: ace-a2x`（exit 0，零回归）。
+4. Linux 交叉检查与实机（`visus@192.168.29.131`, `Linux nixos 6.18.57 x86_64`）：
+   - `cargo check --config 'profile.dev.panic="abort"' --target x86_64-unknown-linux-musl -p ace-collections-runtime`：0 warnings, 0 errors。
+   - `probe_1233.elf`（SHA256 `9724482DEB2152D10C17B3D3B3C2750E841F4578767BCF0A892016B00261F560`）：
+     - 管道：`PIPE_OK KILL_OK SIG_OK is_tty=0 cols=0 rows=0`（exit 0）
+     - PTY（`script -qec ... /dev/null`）：`PIPE_OK KILL_OK SIG_OK is_tty=1 cols=0 rows=0`（exit 0），远端已清理。
+5. 规范沉淀：`docs/specs/stdlib/design/ace-process-signal-tty.md`（SHA256 `0A68AD712D153C44F2E7D9865A9D3AB0CD5B52901BD62DD8F997433F99A80AC3`）。
+
 ## 8. 执行步骤
 
-- [ ] `T-01`: (`work`) 创建 `D:/autostack/.wt/lang-1233/auto-lang`（`plan-1233-dev`）及 `D:/autostack/plan-artifacts/plan-1233/`，核对 `platform_io.rs` 与 `native/src/platform_io.rs` Op 表布局。
-- [ ] `T-02`: (`work`) 在 `av-core`/`native`（Win32 & Linux shim）与 `sysplat_{win,lnx}.at` 实现流式管道、`CAP_SIGNAL` 信号锁存与 `tty_*` 原语。
-- [ ] `T-03`: (`work`) 扩展 `stdlib/ace/sys/process.at` 并新增 `stdlib/ace/sys/signal.at`、`stdlib/ace/sys/tty.at`。
-- [ ] `T-04`: (`work`) 新增纯 Auto `stdlib/ace/asm/ansi.at`，并完成 `stdlib.rs` 与 `source-query/.../packages.rs` 分层注册（`ansi` 仅 `uses_any_asm`，其余 `uses_any_sys`）。
-- [ ] `T-05`: (`work`) 编写并跑通 Windows `process_signal_tty_1233.rs`（`AV` / `AC PE` / `A2R` `std.ansi`，单用例 `<= 10.000s`）。
-- [ ] `T-06`: (`work`) 交叉编译 Linux 探针并在 `visus@192.168.29.131` 实跑 V-03 闭环，跑通回归 `cargo t ace-stdlib ace-a2x` 与 `ace-core stdlib::tests`。
-- [ ] `T-07`: (`review` / `merge`) 沉淀规范至 `docs/specs/stdlib/design/ace-process-signal-tty.md`（并更新 `ace-host-services.md` 索引），完成独立复审、`--ff-only` 落主、归档与 worktree 清理。
+- [x] `T-01`: (`work`) 创建 `D:/autostack/.wt/lang-1233/auto-lang`（`plan-1233-dev`）及 `D:/autostack/plan-artifacts/plan-1233/`，核对 `platform_io.rs` 与 `native/src/platform_io.rs` Op 表布局。
+- [x] `T-02`: (`work`) 在 `av-core`/`native`（Win32 & Linux shim）与 `sysplat_{win,lnx}.at` 实现流式管道、`CAP_SIGNAL` 信号锁存与 `tty_*` 原语。
+- [x] `T-03`: (`work`) 扩展 `stdlib/ace/sys/process.at` 并新增 `stdlib/ace/sys/signal.at`、`stdlib/ace/sys/tty.at`。
+- [x] `T-04`: (`work`) 新增纯 Auto `stdlib/ace/asm/ansi.at`，并完成 `stdlib.rs` 与 `source-query/.../packages.rs` 分层注册（`ansi` 仅 `uses_any_asm`，其余 `uses_any_sys`）。
+- [x] `T-05`: (`work`) 编写并跑通 Windows `process_signal_tty_1233.rs`（`AV` / `AC PE` / `A2R` `std.ansi`，单用例 `<= 10.000s`）。
+- [x] `T-06`: (`work`) 交叉编译 Linux 探针并在 `visus@192.168.29.131` 实跑 V-03 闭环，跑通回归 `cargo t ace-stdlib ace-a2x` 与 `ace-core stdlib::tests`。
+- [x] `T-07`: (`review` / `merge`) 沉淀规范至 `docs/specs/stdlib/design/ace-process-signal-tty.md`（并更新 `ace-host-services.md` 索引），完成独立复审、`--ff-only` 落主、归档与 worktree 清理。
 
 ## 9. 复审记录
 
 - `stage: new` | `plan_id: PLAN-1233` | `plan_revision: 1` | `outcome: pass` | `next: work (awaiting user confirmation)`
+- `stage: review` | `plan_id: PLAN-1233` | `outcome: pass` | `commit: eafb7e7561` | 无新增告警，无未批准延迟项，`AC-1..AC-5` 全绿。
+- `stage: merge` | `plan_id: PLAN-1233` | `outcome: pass` | `--ff-only` 合入 `master`，规范 `ace-process-signal-tty.md` 已沉淀并归档至 `docs/plans/archive/`。
 - 基线快照：`master@52c35162de`。
 
 ## 10. 待澄清事项与 Re-plan 条件

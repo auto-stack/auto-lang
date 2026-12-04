@@ -1,0 +1,25 @@
+// ACE system library — Windows piped-process spawn helper (PLAN-1233).
+// Kept separate from sysplat_win.at to stay within MAX_TOTAL_HOST_IMPORTS = 64.
+
+use std.sysplat_win.buf_alloc
+use std.sysplat_win.buf_free
+use std.sysplat_win.stage_cps
+
+pub fn pf_spawn_piped_cps(cps List<int>) int {
+    if cps.len() == 0 {
+        return -4
+    }
+    let cap = (cps.len() + 2) * 2
+    let region = buf_alloc(cap + 8)
+    if (region < 0) {
+        return region
+    }
+    let units = stage_cps(cps, 0, region, 0)
+    if (units <= 0) {
+        buf_free(region)
+        return units
+    }
+    let ph = proc_spawn_piped_w16(region, 0, units)
+    buf_free(region)
+    return ph
+}
