@@ -2036,10 +2036,19 @@ fn run_py(v: &serde_json::Value) -> serde_json::Value {
     if let Some(module) = v.get("import_module") {
         stage_import_fixture(module, &out, Path::new(out_dir));
     }
+    let mut extra_envs: Vec<(&str, &str)> = Vec::new();
+    if let Some(env) = envs.as_ref() {
+        extra_envs.extend(env.iter().copied());
+    }
+    // PLAN-1169: the language lane observes a unit entry through its
+    // prints only (the A2R lane's own protocol).
+    if out.profile == "language" {
+        extra_envs.push(("ACE_A2PY_LANG_UNIT_SILENT", "1"));
+    }
     let exec = match ace_a2x_worker::pyrun::run_py_fileset(
         &py,
         Path::new(out_dir),
-        envs.as_ref().map_or(&[], |env| &env[..]),
+        &extra_envs,
     ) {
         Ok(e) => e,
         Err(e) => fail(&format!("python.exec: {e}")),

@@ -1721,12 +1721,16 @@ def a2x_lang_fail(message):
 def a2x_run_main(entry_fn):
     a2x_rt_reset()
     exit_code = 0
+    # PLAN-1169 language lane: a unit entry is observed through its prints
+    # only (the A2R lane's own protocol); the product channels keep their
+    # frozen `value:0` line.
+    unit_silent = os.environ.get("ACE_A2PY_LANG_UNIT_SILENT", "") == "1"
     try:
         res = entry_fn()
         if isinstance(res, bool):
             out_line = f"value:{1 if res else 0}\n".encode("utf-8")
         elif res is None:
-            out_line = b"value:0\n"
+            out_line = b"" if unit_silent else b"value:0\n"
         else:
             out_line = f"value:{int(res)}\n".encode("utf-8")
         sys.stdout.buffer.write(out_line)

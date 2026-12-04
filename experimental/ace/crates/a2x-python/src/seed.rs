@@ -599,35 +599,25 @@ pub fn render_coll_seed_helpers(coll: &SeedColl) -> String {
         out.push_str("    tag = val.tag\n");
         let mut any_arm = false;
         for (idx, (_, payload)) in v.arms.iter().enumerate() {
-            if let Some(pty) = payload {
+            // only an arm that actually frees something joins the chain
+            // (a scalar payload has nothing to release)
+            let freed = match payload {
+                Some(SeedCollTy::StrOwned) => Some("a2x_str_free(val.payload)".to_string()),
+                Some(SeedCollTy::Record(inner)) => {
+                    Some(format!("a2x_py_rec_free_{}(val.payload)", sanitize_ident(inner)))
+                }
+                Some(SeedCollTy::Variant(inner)) => {
+                    Some(format!("a2x_py_var_free_{}(val.payload)", sanitize_ident(inner)))
+                }
+                Some(SeedCollTy::List(inner)) => {
+                    Some(format!("a2x_py_list_free_{}(val.payload)", inner.elem_tag()))
+                }
+                _ => None,
+            };
+            if let Some(free_call) = freed {
                 let prefix = if any_arm { "elif" } else { "if" };
                 any_arm = true;
-                match pty {
-                    SeedCollTy::StrOwned => {
-                        out.push_str(&format!(
-                            "    {prefix} tag == {idx}:\n        a2x_str_free(val.payload)\n"
-                        ));
-                    }
-                    SeedCollTy::Record(inner) => {
-                        let ir = sanitize_ident(inner);
-                        out.push_str(&format!(
-                            "    {prefix} tag == {idx}:\n        a2x_py_rec_free_{ir}(val.payload)\n"
-                        ));
-                    }
-                    SeedCollTy::Variant(inner) => {
-                        let iv = sanitize_ident(inner);
-                        out.push_str(&format!(
-                            "    {prefix} tag == {idx}:\n        a2x_py_var_free_{iv}(val.payload)\n"
-                        ));
-                    }
-                    SeedCollTy::List(inner) => {
-                        let tag = inner.elem_tag();
-                        out.push_str(&format!(
-                            "    {prefix} tag == {idx}:\n        a2x_py_list_free_{tag}(val.payload)\n"
-                        ));
-                    }
-                    _ => {}
-                }
+                out.push_str(&format!("    {prefix} tag == {idx}:\n        {free_call}\n"));
             }
         }
         if !any_arm {
