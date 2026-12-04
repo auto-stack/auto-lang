@@ -5667,6 +5667,29 @@ k 0
                 {
                     return self.lower_dynamic_equality(*op, *lhs, *rhs, depth + 1, sp);
                 }
+                if matches!(op, hir::BinOp::Eq | hir::BinOp::Ne)
+                    && self.owned
+                    && matches!(self.out.types.get(lhs_type as usize), Some(MirType::Char))
+                {
+                    let l = self.eval_expr(*lhs, depth + 1)?;
+                    let r = self.eval_expr(*rhs, depth + 1)?;
+                    let l_cp = self.temp(ScalarShape::I32)?;
+                    self.emit(MirInstr::CharToCodepoint { dst: l_cp, ch: l }, sp)?;
+                    let r_cp = self.temp(ScalarShape::I32)?;
+                    self.emit(MirInstr::CharToCodepoint { dst: r_cp, ch: r }, sp)?;
+                    let dst = self.temp_ty(ty)?;
+                    let mop = map_binop(*op)?;
+                    self.emit(
+                        MirInstr::Bin {
+                            op: mop,
+                            dst,
+                            lhs: l_cp,
+                            rhs: r_cp,
+                        },
+                        sp,
+                    )?;
+                    return Ok(dst);
+                }
                 let l = self.eval_expr(*lhs, depth + 1)?;
                 let r = self.eval_expr(*rhs, depth + 1)?;
                 let dst = self.temp_ty(ty)?;
