@@ -278,6 +278,10 @@ const ASM_MEMSTORAGE_PUBLIC: &str = include_str!("../../../../../../../stdlib/ac
 const ASM_STREAMIO_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/streamio.at");
 /// PLAN-1220 T-04: pure-Auto L2/L3 digest I/O composition (TeeReader + CRC-32/SHA-256 + BufWriter).
 const ASM_DIGEST_IO_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/digest_io.at");
+/// PLAN-1228 T-02: pure-Auto L2 storage-bound collections (RingBuf, ByteVec, IntVec, HashMap, HashSet).
+const ASM_COLLECTIONS_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/collections.at");
+/// PLAN-1228 T-03: pure-Auto L2 algorithms (stable merge sort, binary search, lower/upper bound, iter).
+const ASM_ALGO_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/algo.at");
 
 /// 装配标准库集的平铺文件闭包（discover/assemble 消费；按名排序由调用方
 /// 的 assemble 逻辑负责）。纯 Auto 模块无来源候选（provider 选择面允许
@@ -304,6 +308,8 @@ pub fn stdlib_assembled_files() -> Vec<(String, String)> {
         ("memstorage.at".to_string(), ASM_MEMSTORAGE_PUBLIC.to_string()),
         ("streamio.at".to_string(), ASM_STREAMIO_PUBLIC.to_string()),
         ("digest_io.at".to_string(), ASM_DIGEST_IO_PUBLIC.to_string()),
+        ("collections.at".to_string(), ASM_COLLECTIONS_PUBLIC.to_string()),
+        ("algo.at".to_string(), ASM_ALGO_PUBLIC.to_string()),
     ]
 }
 
@@ -421,6 +427,8 @@ pub fn is_frozen_std_assembled_module(
         || matches!(id, "memstorage" if source == ASM_MEMSTORAGE_PUBLIC)
         || matches!(id, "streamio" if source == ASM_STREAMIO_PUBLIC)
         || matches!(id, "digest_io" if source == ASM_DIGEST_IO_PUBLIC)
+        || matches!(id, "collections" if source == ASM_COLLECTIONS_PUBLIC)
+        || matches!(id, "algo" if source == ASM_ALGO_PUBLIC)
 }
 
 #[cfg(test)]

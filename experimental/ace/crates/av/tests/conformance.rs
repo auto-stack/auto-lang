@@ -488,3 +488,5 @@ mod plan1216_wave4b_av;
 mod ffi_frame_1219;
 #[path = "cases/storage_io_1220.rs"]
 mod storage_io_1220;
+#[path = "cases/collections_algo_1228.rs"]
+mod collections_algo_1228;

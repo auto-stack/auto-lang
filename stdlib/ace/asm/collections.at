@@ -1,0 +1,657 @@
+// ACE assembled stdlib L2 Storage-bound Collections module (PLAN-1228):
+// Pure-Auto RingBuf, ByteVec, IntVec, open-addressing HashMap, and HashSet
+// backed by std.memstorage (FixedStorage or HeapStorage).
+// Zero OS/platform imports; compatible with AV, AC PE, A2R, and A2PY.
+
+use std.memstorage.ALLOC_OK
+use std.memstorage.ALLOC_ERR_OUT_OF_CAPACITY
+use std.memstorage.ALLOC_ERR_OUT_OF_MEMORY
+use std.memstorage.ALLOC_ERR_INVALID_ARG
+use std.memstorage.ALLOC_ERR_OUT_OF_BOUNDS
+use std.memstorage.ALLOC_ERR_WRONG_KIND
+use std.memstorage.fixed_new
+use std.memstorage.heap_new
+use std.memstorage.storage_cap
+use std.memstorage.storage_len
+use std.memstorage.storage_write_slice
+use std.memstorage.storage_get_byte
+use std.memstorage.storage_clear
+
+// ---- Error & Kind Constants ------------------------------------------------
+
+pub fn COLL_ERR_EMPTY() int { return -10 }
+pub fn COLL_ERR_NOT_FOUND() int { return -11 }
+
+fn COLL_KIND_RING() int { return 20 }
+fn COLL_KIND_IVEC() int { return 21 }
+fn COLL_KIND_HMAP() int { return 22 }
+
+// ---- 1. RingBuf: [kind=20, mode(0=fixed/1=heap), cap, max_cap, head, len, data[0..cap]]
+
+pub fn ring_new(cap int, use_heap bool, max_cap int) List<int> {
+    var rb = List<int>.new()
+    if (cap <= 0 || max_cap < cap) {
+        return rb
+    }
+    var mode = 0
+    if (use_heap) {
+        mode = 1
+    }
+    rb.push(COLL_KIND_RING())
+    rb.push(mode)
+    rb.push(cap)
+    rb.push(max_cap)
+    rb.push(0)
+    rb.push(0)
+    var i = 0
+    for (i < cap) {
+        rb.push(0)
+        i = i + 1
+    }
+    return rb
+}
+
+fn ring_valid(rb List<int>) int {
+    if (rb.len() < 6) { return ALLOC_ERR_INVALID_ARG() }
+    if (rb.get(0) != COLL_KIND_RING()) { return ALLOC_ERR_WRONG_KIND() }
+    let cap = rb.get(2)
+    let rlen = rb.get(5)
+    let head = rb.get(4)
+    if (cap <= 0 || rlen < 0 || rlen > cap || head < 0 || head >= cap || rb.len() < 6 + cap) {
+        return ALLOC_ERR_INVALID_ARG()
+    }
+    return ALLOC_OK()
+}
+
+pub fn ring_cap(rb List<int>) int {
+    let rc = ring_valid(rb)
+    if (rc != 0) { return rc }
+    return rb.get(2)
+}
+
+pub fn ring_len(rb List<int>) int {
+    let rc = ring_valid(rb)
+    if (rc != 0) { return rc }
+    return rb.get(5)
+}
+
+pub fn ring_is_empty(rb List<int>) bool {
+    if (ring_valid(rb) != 0) { return true }
+    return rb.get(5) == 0
+}
+
+pub fn ring_is_full(rb List<int>) bool {
+    if (ring_valid(rb) != 0) { return true }
+    return rb.get(5) >= rb.get(2)
+}
+
+pub fn ring_clear(rb List<int>) int {
+    let rc = ring_valid(rb)
+    if (rc != 0) { return rc }
+    rb.set(4, 0)
+    rb.set(5, 0)
+    return ALLOC_OK()
+}
+
+fn ring_grow(rb List<int>) int {
+    let cap = rb.get(2)
+    let mcap = rb.get(3)
+    if (rb.get(1) == 0) {
+        return ALLOC_ERR_OUT_OF_CAPACITY()
+    }
+    if (cap >= mcap) {
+        return ALLOC_ERR_OUT_OF_MEMORY()
+    }
+    var new_cap = cap * 2
+    if (new_cap > mcap) {
+        new_cap = mcap
+    }
+    // Linearize existing elements into tmp before expanding
+    var tmp = List<int>.new()
+    let head = rb.get(4)
+    let rlen = rb.get(5)
+    var i = 0
+    for (i < rlen) {
+        let idx = (head + i) % cap
+        tmp.push(rb.get(6 + idx))
+        i = i + 1
+    }
+    var j = cap
+    for (j < new_cap) {
+        rb.push(0)
+        j = j + 1
+    }
+    var k = 0
+    for (k < rlen) {
+        rb.set(6 + k, tmp.get(k))
+        k = k + 1
+    }
+    rb.set(2, new_cap)
+    rb.set(4, 0)
+    return ALLOC_OK()
+}
+
+pub fn ring_push_back(rb List<int>, val int) int {
+    let rc = ring_valid(rb)
+    if (rc != 0) { return rc }
+    if (rb.get(5) >= rb.get(2)) {
+        let gr = ring_grow(rb)
+        if (gr != 0) { return gr }
+    }
+    let cap = rb.get(2)
+    let head = rb.get(4)
+    let rlen = rb.get(5)
+    let tail = (head + rlen) % cap
+    rb.set(6 + tail, val)
+    rb.set(5, rlen + 1)
+    return ALLOC_OK()
+}
+
+pub fn ring_push_front(rb List<int>, val int) int {
+    let rc = ring_valid(rb)
+    if (rc != 0) { return rc }
+    if (rb.get(5) >= rb.get(2)) {
+        let gr = ring_grow(rb)
+        if (gr != 0) { return gr }
+    }
+    let cap = rb.get(2)
+    let head = rb.get(4)
+    let rlen = rb.get(5)
+    let new_head = (head + cap - 1) % cap
+    rb.set(6 + new_head, val)
+    rb.set(4, new_head)
+    rb.set(5, rlen + 1)
+    return ALLOC_OK()
+}
+
+pub fn ring_pop_front(rb List<int>, out_val List<int>) int {
+    let rc = ring_valid(rb)
+    if (rc != 0) { return rc }
+    let rlen = rb.get(5)
+    if (rlen == 0) {
+        return COLL_ERR_EMPTY()
+    }
+    let cap = rb.get(2)
+    let head = rb.get(4)
+    out_val.push(rb.get(6 + head))
+    rb.set(4, (head + 1) % cap)
+    rb.set(5, rlen - 1)
+    return ALLOC_OK()
+}
+
+pub fn ring_pop_back(rb List<int>, out_val List<int>) int {
+    let rc = ring_valid(rb)
+    if (rc != 0) { return rc }
+    let rlen = rb.get(5)
+    if (rlen == 0) {
+        return COLL_ERR_EMPTY()
+    }
+    let cap = rb.get(2)
+    let head = rb.get(4)
+    let tail = (head + rlen - 1) % cap
+    out_val.push(rb.get(6 + tail))
+    rb.set(5, rlen - 1)
+    return ALLOC_OK()
+}
+
+pub fn ring_peek_front(rb List<int>, out_val List<int>) int {
+    let rc = ring_valid(rb)
+    if (rc != 0) { return rc }
+    if (rb.get(5) == 0) {
+        return COLL_ERR_EMPTY()
+    }
+    out_val.push(rb.get(6 + rb.get(4)))
+    return ALLOC_OK()
+}
+
+// ---- 2. ByteVec (delegates directly to std.memstorage Fixed/Heap) ----------
+
+pub fn bvec_new_fixed(cap int) List<int> {
+    return fixed_new(cap)
+}
+
+pub fn bvec_new_heap(init_cap int, max_cap int) List<int> {
+    return heap_new(init_cap, max_cap)
+}
+
+pub fn bvec_len(bv List<int>) int {
+    return storage_len(bv)
+}
+
+pub fn bvec_cap(bv List<int>) int {
+    return storage_cap(bv)
+}
+
+pub fn bvec_push(bv List<int>, b int) int {
+    var tmp = List<int>.new()
+    tmp.push(b)
+    let rc = storage_write_slice(bv, tmp, 0, 1)
+    if (rc < 0) { return rc }
+    return ALLOC_OK()
+}
+
+pub fn bvec_get(bv List<int>, idx int) int {
+    return storage_get_byte(bv, idx)
+}
+
+pub fn bvec_clear(bv List<int>) int {
+    return storage_clear(bv)
+}
+
+pub fn bvec_append_slice(bv List<int>, src List<int>, off int, n int) int {
+    return storage_write_slice(bv, src, off, n)
+}
+
+// ---- 3. IntVec: [kind=21, mode(0=fixed/1=heap), cap, max_cap, len, data[0..cap]]
+
+pub fn ivec_new(cap int, use_heap bool, max_cap int) List<int> {
+    var iv = List<int>.new()
+    if (cap < 0 || max_cap < cap) {
+        return iv
+    }
+    var mode = 0
+    if (use_heap) {
+        mode = 1
+    }
+    iv.push(COLL_KIND_IVEC())
+    iv.push(mode)
+    iv.push(cap)
+    iv.push(max_cap)
+    iv.push(0)
+    var i = 0
+    for (i < cap) {
+        iv.push(0)
+        i = i + 1
+    }
+    return iv
+}
+
+fn ivec_valid(iv List<int>) int {
+    if (iv.len() < 5) { return ALLOC_ERR_INVALID_ARG() }
+    if (iv.get(0) != COLL_KIND_IVEC()) { return ALLOC_ERR_WRONG_KIND() }
+    let cap = iv.get(2)
+    let vlen = iv.get(4)
+    if (cap < 0 || vlen < 0 || vlen > cap || iv.len() < 5 + cap) {
+        return ALLOC_ERR_INVALID_ARG()
+    }
+    return ALLOC_OK()
+}
+
+pub fn ivec_cap(iv List<int>) int {
+    let rc = ivec_valid(iv)
+    if (rc != 0) { return rc }
+    return iv.get(2)
+}
+
+pub fn ivec_len(iv List<int>) int {
+    let rc = ivec_valid(iv)
+    if (rc != 0) { return rc }
+    return iv.get(4)
+}
+
+pub fn ivec_reserve(iv List<int>, needed int) int {
+    let rc = ivec_valid(iv)
+    if (rc != 0) { return rc }
+    if (needed < 0) { return ALLOC_ERR_INVALID_ARG() }
+    let cap = iv.get(2)
+    if (needed <= cap) { return ALLOC_OK() }
+    if (iv.get(1) == 0) { return ALLOC_ERR_OUT_OF_CAPACITY() }
+    let mcap = iv.get(3)
+    if (needed > mcap) { return ALLOC_ERR_OUT_OF_MEMORY() }
+    var new_cap = cap
+    if (new_cap == 0) {
+        new_cap = 8
+        if (new_cap > mcap) { new_cap = mcap }
+    }
+    for (new_cap < needed) {
+        if (new_cap > mcap / 2) {
+            new_cap = mcap
+        } else {
+            new_cap = new_cap * 2
+        }
+    }
+    var i = cap
+    for (i < new_cap) {
+        iv.push(0)
+        i = i + 1
+    }
+    iv.set(2, new_cap)
+    return ALLOC_OK()
+}
+
+pub fn ivec_push(iv List<int>, val int) int {
+    let rc = ivec_valid(iv)
+    if (rc != 0) { return rc }
+    let vlen = iv.get(4)
+    let rrc = ivec_reserve(iv, vlen + 1)
+    if (rrc != 0) { return rrc }
+    iv.set(5 + vlen, val)
+    iv.set(4, vlen + 1)
+    return ALLOC_OK()
+}
+
+pub fn ivec_pop(iv List<int>, out_val List<int>) int {
+    let rc = ivec_valid(iv)
+    if (rc != 0) { return rc }
+    let vlen = iv.get(4)
+    if (vlen == 0) { return COLL_ERR_EMPTY() }
+    out_val.push(iv.get(5 + vlen - 1))
+    iv.set(4, vlen - 1)
+    return ALLOC_OK()
+}
+
+pub fn ivec_get(iv List<int>, idx int, out_val List<int>) int {
+    let rc = ivec_valid(iv)
+    if (rc != 0) { return rc }
+    let vlen = iv.get(4)
+    if (idx < 0 || idx >= vlen) { return ALLOC_ERR_OUT_OF_BOUNDS() }
+    out_val.push(iv.get(5 + idx))
+    return ALLOC_OK()
+}
+
+pub fn ivec_set(iv List<int>, idx int, val int) int {
+    let rc = ivec_valid(iv)
+    if (rc != 0) { return rc }
+    let vlen = iv.get(4)
+    if (idx < 0 || idx >= vlen) { return ALLOC_ERR_OUT_OF_BOUNDS() }
+    iv.set(5 + idx, val)
+    return ALLOC_OK()
+}
+
+pub fn ivec_truncate(iv List<int>, new_len int) int {
+    let rc = ivec_valid(iv)
+    if (rc != 0) { return rc }
+    if (new_len < 0 || new_len > iv.get(4)) { return ALLOC_ERR_OUT_OF_BOUNDS() }
+    iv.set(4, new_len)
+    return ALLOC_OK()
+}
+
+pub fn ivec_clear(iv List<int>) int {
+    let rc = ivec_valid(iv)
+    if (rc != 0) { return rc }
+    iv.set(4, 0)
+    return ALLOC_OK()
+}
+
+// ---- 4. Open-Addressing HashMap: [kind=22, mode, cap, max_cap, count, tombstones, slots[3*cap]]
+
+fn SLOT_EMPTY() int { return 0 }
+fn SLOT_OCCUPIED() int { return 1 }
+fn SLOT_TOMB() int { return 2 }
+
+pub fn hmap_new(init_cap int, max_cap int, use_heap bool) List<int> {
+    var m = List<int>.new()
+    if (init_cap <= 0 || max_cap < init_cap) {
+        return m
+    }
+    var mode = 0
+    if (use_heap) {
+        mode = 1
+    }
+    m.push(COLL_KIND_HMAP())
+    m.push(mode)
+    m.push(init_cap)
+    m.push(max_cap)
+    m.push(0)
+    m.push(0)
+    var i = 0
+    let total = init_cap * 3
+    for (i < total) {
+        m.push(0)
+        i = i + 1
+    }
+    return m
+}
+
+fn hmap_valid(m List<int>) int {
+    if (m.len() < 6) { return ALLOC_ERR_INVALID_ARG() }
+    if (m.get(0) != COLL_KIND_HMAP()) { return ALLOC_ERR_WRONG_KIND() }
+    let cap = m.get(2)
+    let cnt = m.get(4)
+    let tomb = m.get(5)
+    if (cap <= 0 || cnt < 0 || tomb < 0 || cnt + tomb > cap || m.len() < 6 + cap * 3) {
+        return ALLOC_ERR_INVALID_ARG()
+    }
+    return ALLOC_OK()
+}
+
+pub fn hmap_cap(m List<int>) int {
+    let rc = hmap_valid(m)
+    if (rc != 0) { return rc }
+    return m.get(2)
+}
+
+pub fn hmap_len(m List<int>) int {
+    let rc = hmap_valid(m)
+    if (rc != 0) { return rc }
+    return m.get(4)
+}
+
+fn hash_i32(key int, cap int) int {
+    var h = key
+    if (h < 0) {
+        h = -(h + 1)
+    }
+    let lo = h % 65536
+    let hi = h / 65536
+    let mix = ((lo * 131 + hi * 17) % cap + cap) % cap
+    return mix
+}
+
+pub fn hmap_rehash(m List<int>, new_cap int) int {
+    let rc = hmap_valid(m)
+    if (rc != 0) { return rc }
+    let old_cap = m.get(2)
+    let cnt = m.get(4)
+    if (new_cap < cnt || new_cap <= 0 || new_cap > m.get(3)) {
+        return ALLOC_ERR_INVALID_ARG()
+    }
+    var keys = List<int>.new()
+    var vals = List<int>.new()
+    var i = 0
+    for (i < old_cap) {
+        let base = 6 + i * 3
+        if (m.get(base) == SLOT_OCCUPIED()) {
+            keys.push(m.get(base + 1))
+            vals.push(m.get(base + 2))
+        }
+        i = i + 1
+    }
+    var grow_i = old_cap * 3
+    let target_slots = new_cap * 3
+    for (grow_i < target_slots) {
+        m.push(0)
+        grow_i = grow_i + 1
+    }
+    var z = 0
+    for (z < target_slots) {
+        m.set(6 + z, 0)
+        z = z + 1
+    }
+    m.set(2, new_cap)
+    m.set(4, 0)
+    m.set(5, 0)
+    var k = 0
+    let klen = keys.len()
+    for (k < klen) {
+        let key = keys.get(k)
+        let val = vals.get(k)
+        let start = hash_i32(key, new_cap)
+        var p = 0
+        for (p < new_cap) {
+            let slot = (start + p) % new_cap
+            let base = 6 + slot * 3
+            if (m.get(base) == SLOT_EMPTY()) {
+                m.set(base, SLOT_OCCUPIED())
+                m.set(base + 1, key)
+                m.set(base + 2, val)
+                m.set(4, m.get(4) + 1)
+                break
+            }
+            p = p + 1
+        }
+        k = k + 1
+    }
+    return ALLOC_OK()
+}
+
+pub fn hmap_put(m List<int>, key int, val int) int {
+    let rc = hmap_valid(m)
+    if (rc != 0) { return rc }
+    let cap0 = m.get(2)
+    let start0 = hash_i32(key, cap0)
+    var p0 = 0
+    for (p0 < cap0) {
+        let slot0 = (start0 + p0) % cap0
+        let base0 = 6 + slot0 * 3
+        let st0 = m.get(base0)
+        if (st0 == SLOT_EMPTY()) {
+            break
+        }
+        if (st0 == SLOT_OCCUPIED() && m.get(base0 + 1) == key) {
+            m.set(base0 + 2, val)
+            return 0
+        }
+        p0 = p0 + 1
+    }
+
+    var cap = m.get(2)
+    let cnt = m.get(4)
+    let tomb = m.get(5)
+    if ((cnt + tomb + 1) * 10 > cap * 7) {
+        if (m.get(1) == 1 && cap < m.get(3)) {
+            var new_cap = cap * 2
+            if (new_cap > m.get(3)) {
+                new_cap = m.get(3)
+            }
+            let rrc = hmap_rehash(m, new_cap)
+            if (rrc != 0) { return rrc }
+            cap = m.get(2)
+        } else {
+            if (tomb > 0) {
+                let crc = hmap_rehash(m, cap)
+                if (crc != 0) { return crc }
+            }
+        }
+    }
+    if (m.get(4) >= cap) {
+        if (m.get(1) == 0) { return ALLOC_ERR_OUT_OF_CAPACITY() }
+        return ALLOC_ERR_OUT_OF_MEMORY()
+    }
+    let start = hash_i32(key, cap)
+    var p = 0
+    for (p < cap) {
+        let slot = (start + p) % cap
+        let base = 6 + slot * 3
+        let st = m.get(base)
+        if (st == SLOT_EMPTY() || st == SLOT_TOMB()) {
+            if (st == SLOT_TOMB()) {
+                m.set(5, m.get(5) - 1)
+            }
+            m.set(base, SLOT_OCCUPIED())
+            m.set(base + 1, key)
+            m.set(base + 2, val)
+            m.set(4, m.get(4) + 1)
+            return 1
+        }
+        p = p + 1
+    }
+    if (m.get(1) == 0) { return ALLOC_ERR_OUT_OF_CAPACITY() }
+    return ALLOC_ERR_OUT_OF_MEMORY()
+}
+
+pub fn hmap_get(m List<int>, key int, out_val List<int>) int {
+    let rc = hmap_valid(m)
+    if (rc != 0) { return rc }
+    let cap = m.get(2)
+    let start = hash_i32(key, cap)
+    var p = 0
+    for (p < cap) {
+        let slot = (start + p) % cap
+        let base = 6 + slot * 3
+        let st = m.get(base)
+        if (st == SLOT_EMPTY()) {
+            return COLL_ERR_NOT_FOUND()
+        }
+        if (st == SLOT_OCCUPIED() && m.get(base + 1) == key) {
+            out_val.push(m.get(base + 2))
+            return ALLOC_OK()
+        }
+        p = p + 1
+    }
+    return COLL_ERR_NOT_FOUND()
+}
+
+pub fn hmap_has(m List<int>, key int) bool {
+    var tmp = List<int>.new()
+    return hmap_get(m, key, tmp) == ALLOC_OK()
+}
+
+pub fn hmap_remove(m List<int>, key int) bool {
+    if (hmap_valid(m) != 0) { return false }
+    let cap = m.get(2)
+    let start = hash_i32(key, cap)
+    var p = 0
+    for (p < cap) {
+        let slot = (start + p) % cap
+        let base = 6 + slot * 3
+        let st = m.get(base)
+        if (st == SLOT_EMPTY()) {
+            return false
+        }
+        if (st == SLOT_OCCUPIED() && m.get(base + 1) == key) {
+            m.set(base, SLOT_TOMB())
+            m.set(base + 1, 0)
+            m.set(base + 2, 0)
+            m.set(4, m.get(4) - 1)
+            m.set(5, m.get(5) + 1)
+            return true
+        }
+        p = p + 1
+    }
+    return false
+}
+
+pub fn hmap_clear(m List<int>) int {
+    let rc = hmap_valid(m)
+    if (rc != 0) { return rc }
+    let total = m.get(2) * 3
+    var i = 0
+    for (i < total) {
+        m.set(6 + i, 0)
+        i = i + 1
+    }
+    m.set(4, 0)
+    m.set(5, 0)
+    return ALLOC_OK()
+}
+
+// ---- 5. HashSet (delegates to HashMap) -------------------------------------
+
+pub fn hset_new(init_cap int, max_cap int, use_heap bool) List<int> {
+    return hmap_new(init_cap, max_cap, use_heap)
+}
+
+pub fn hset_insert(s List<int>, key int) int {
+    return hmap_put(s, key, 1)
+}
+
+pub fn hset_contains(s List<int>, key int) bool {
+    return hmap_has(s, key)
+}
+
+pub fn hset_remove(s List<int>, key int) bool {
+    return hmap_remove(s, key)
+}
+
+pub fn hset_len(s List<int>) int {
+    return hmap_len(s)
+}
+
+pub fn hset_cap(s List<int>) int {
+    return hmap_cap(s)
+}
+
+pub fn hset_clear(s List<int>) int {
+    return hmap_clear(s)
+}

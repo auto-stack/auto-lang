@@ -1,0 +1,262 @@
+// ACE assembled stdlib L2 Pure-Auto Algorithms module (PLAN-1228):
+// Iterative bottom-up stable merge sort, binary search (exact, lower_bound,
+// upper_bound), cursor iterator, dedup_sorted, and reverse.
+// Zero external imports; compatible with AV, AC PE, A2R, and A2PY.
+
+pub fn ALGO_OK() int { return 0 }
+pub fn ALGO_ERR_INVALID_ARG() int { return -3 }
+pub fn ALGO_ERR_OUT_OF_BOUNDS() int { return -4 }
+
+fn min_i(a int, b int) int {
+    if (a < b) { return a }
+    return b
+}
+
+pub fn is_sorted_i32(xs List<int>) bool {
+    let n = xs.len()
+    var i = 1
+    for (i < n) {
+        if (xs.get(i - 1) > xs.get(i)) {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+pub fn sort_i32_range_stable(xs List<int>, off int, n int) int {
+    if (off < 0 || n < 0 || off + n > xs.len()) {
+        return ALGO_ERR_OUT_OF_BOUNDS()
+    }
+    if (n <= 1) {
+        return ALGO_OK()
+    }
+    var aux = List<int>.new()
+    var ai = 0
+    for (ai < n) {
+        aux.push(0)
+        ai = ai + 1
+    }
+    var width = 1
+    for (width < n) {
+        var left = 0
+        for (left < n) {
+            let mid = min_i(left + width, n)
+            let right = min_i(left + width * 2, n)
+            if (mid < right) {
+                var i = left
+                var j = mid
+                var k = left
+                for (i < mid && j < right) {
+                    let vi = xs.get(off + i)
+                    let vj = xs.get(off + j)
+                    if (vi <= vj) {
+                        aux.set(k, vi)
+                        i = i + 1
+                    } else {
+                        aux.set(k, vj)
+                        j = j + 1
+                    }
+                    k = k + 1
+                }
+                for (i < mid) {
+                    aux.set(k, xs.get(off + i))
+                    i = i + 1
+                    k = k + 1
+                }
+                for (j < right) {
+                    aux.set(k, xs.get(off + j))
+                    j = j + 1
+                    k = k + 1
+                }
+                var c = left
+                for (c < right) {
+                    xs.set(off + c, aux.get(c))
+                    c = c + 1
+                }
+            }
+            left = left + width * 2
+        }
+        width = width * 2
+    }
+    return ALGO_OK()
+}
+
+pub fn sort_i32_stable(xs List<int>) int {
+    return sort_i32_range_stable(xs, 0, xs.len())
+}
+
+pub fn sort_pairs_by_key_stable(keys List<int>, vals List<int>) int {
+    let n = keys.len()
+    if (vals.len() != n) {
+        return ALGO_ERR_INVALID_ARG()
+    }
+    if (n <= 1) {
+        return ALGO_OK()
+    }
+    var aux_k = List<int>.new()
+    var aux_v = List<int>.new()
+    var ai = 0
+    for (ai < n) {
+        aux_k.push(0)
+        aux_v.push(0)
+        ai = ai + 1
+    }
+    var width = 1
+    for (width < n) {
+        var left = 0
+        for (left < n) {
+            let mid = min_i(left + width, n)
+            let right = min_i(left + width * 2, n)
+            if (mid < right) {
+                var i = left
+                var j = mid
+                var k = left
+                for (i < mid && j < right) {
+                    let ki = keys.get(i)
+                    let kj = keys.get(j)
+                    if (ki <= kj) {
+                        aux_k.set(k, ki)
+                        aux_v.set(k, vals.get(i))
+                        i = i + 1
+                    } else {
+                        aux_k.set(k, kj)
+                        aux_v.set(k, vals.get(j))
+                        j = j + 1
+                    }
+                    k = k + 1
+                }
+                for (i < mid) {
+                    aux_k.set(k, keys.get(i))
+                    aux_v.set(k, vals.get(i))
+                    i = i + 1
+                    k = k + 1
+                }
+                for (j < right) {
+                    aux_k.set(k, keys.get(j))
+                    aux_v.set(k, vals.get(j))
+                    j = j + 1
+                    k = k + 1
+                }
+                var c = left
+                for (c < right) {
+                    keys.set(c, aux_k.get(c))
+                    vals.set(c, aux_v.get(c))
+                    c = c + 1
+                }
+            }
+            left = left + width * 2
+        }
+        width = width * 2
+    }
+    return ALGO_OK()
+}
+
+pub fn lower_bound_i32(xs List<int>, target int) int {
+    var lo = 0
+    var hi = xs.len()
+    for (lo < hi) {
+        let mid = lo + (hi - lo) / 2
+        if (xs.get(mid) < target) {
+            lo = mid + 1
+        } else {
+            hi = mid
+        }
+    }
+    return lo
+}
+
+pub fn upper_bound_i32(xs List<int>, target int) int {
+    var lo = 0
+    var hi = xs.len()
+    for (lo < hi) {
+        let mid = lo + (hi - lo) / 2
+        if (xs.get(mid) <= target) {
+            lo = mid + 1
+        } else {
+            hi = mid
+        }
+    }
+    return lo
+}
+
+pub fn binary_search_i32(xs List<int>, target int) int {
+    let idx = lower_bound_i32(xs, target)
+    if (idx < xs.len() && xs.get(idx) == target) {
+        return idx
+    }
+    return -1
+}
+
+pub fn reverse_i32(xs List<int>, off int, n int) int {
+    if (off < 0 || n < 0 || off + n > xs.len()) {
+        return ALGO_ERR_OUT_OF_BOUNDS()
+    }
+    var lo = off
+    var hi = off + n - 1
+    for (lo < hi) {
+        let tmp = xs.get(lo)
+        xs.set(lo, xs.get(hi))
+        xs.set(hi, tmp)
+        lo = lo + 1
+        hi = hi - 1
+    }
+    return ALGO_OK()
+}
+
+pub fn dedup_sorted_i32(xs List<int>) int {
+    let n = xs.len()
+    if (n <= 1) {
+        return n
+    }
+    var write_idx = 1
+    var i = 1
+    for (i < n) {
+        let cur = xs.get(i)
+        if (cur != xs.get(write_idx - 1)) {
+            xs.set(write_idx, cur)
+            write_idx = write_idx + 1
+        }
+        i = i + 1
+    }
+    var pop_i = n - 1
+    for (pop_i >= write_idx) {
+        let _r = xs.remove(pop_i)
+        pop_i = pop_i - 1
+    }
+    return write_idx
+}
+
+// ---- Cursor Iterator: [pos, len] -------------------------------------------
+
+pub fn iter_new(n int) List<int> {
+    var it = List<int>.new()
+    if (n < 0) {
+        it.push(0)
+        it.push(0)
+        return it
+    }
+    it.push(0)
+    it.push(n)
+    return it
+}
+
+pub fn iter_has_next(it List<int>) bool {
+    if (it.len() < 2) { return false }
+    return it.get(0) < it.get(1)
+}
+
+pub fn iter_next(it List<int>) int {
+    if (it.len() < 2) { return -1 }
+    let pos = it.get(0)
+    let n = it.get(1)
+    if (pos >= n) { return -1 }
+    it.set(0, pos + 1)
+    return pos
+}
+
+pub fn iter_reset(it List<int>) int {
+    if (it.len() < 2) { return ALGO_ERR_INVALID_ARG() }
+    it.set(0, 0)
+    return ALGO_OK()
+}
