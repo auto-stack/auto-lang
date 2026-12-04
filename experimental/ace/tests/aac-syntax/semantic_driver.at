@@ -33,6 +33,7 @@ use app.binding.module_script_error
 use app.binding.competing_entries_error
 use app.binding.operator_method_parse_error
 use app.binding.operator_ambiguous
+use app.binding.self_assign_error
 use app.binding.first_param_word
 use app.binding.op_symbol
 use app.binding.source_unresolved
@@ -252,6 +253,7 @@ fn diagnostic_stage(code int) Str {
     if (code == borrow_escape_mir()) { return " verify cannot return a view rooted at this frame" }
     if (code == view_escape_error()) { return " resolve a whole owned or mutable-list record element is a view, not a value" }
     if (code == operator_method_parse_error()) { return " parse an operator method is a readonly instance method declared in an `ext` block" }
+    if (code == self_assign_error()) { return " resolve assigning the receiver itself is not supported" }
     if (code == object_key_error()) { return " resolve object key must be int, bool, or str" }
     if (code == object_duplicate_error()) { return " resolve duplicate object key" }
     if (code == instance_inference_conflict()) { return " resolve arguments disagree on the inferred type parameter" }
@@ -395,6 +397,7 @@ fn diagnostic_name(code int) Str {
     if (code == borrow_escape_mir()) { return "mir.borrow-escape" }
     if (code == view_escape_error()) { return "source.view-escape" }
     if (code == operator_method_parse_error()) { return "source.operator-method" }
+    if (code == self_assign_error()) { return "source.unsupported" }
     if (code == object_key_error()) { return "source.object-key" }
     if (code == object_duplicate_error()) { return "source.object-duplicate" }
     if (code == operator_ambiguous()) { return "source.operator-ambiguous" }
