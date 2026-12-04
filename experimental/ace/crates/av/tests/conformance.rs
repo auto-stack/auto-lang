@@ -506,3 +506,5 @@ mod collections_algo_1228;
 mod crypto_1229;
 #[path = "cases/sync_cancel_1230.rs"]
 mod sync_cancel_1230;
+#[path = "cases/cli_log_config_1231.rs"]
+mod cli_log_config_1231;

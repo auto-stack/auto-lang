@@ -1,0 +1,359 @@
+// ACE assembled stdlib L3 structured logging module (PLAN-1231 T-03):
+// Pure-Auto leveled structured logger supporting logfmt & JSON formatting
+// and composable std.streamio.BufWriter emission.
+// Zero OS/platform imports; compatible with AV, AC PE, and A2R.
+
+use std.bytes.utf8_len
+use std.bytes.byte_of
+use std.bytes.decode_utf8
+use std.conv.from_int
+use std.streamio.buf_writer_write
+
+// ---- Constants -------------------------------------------------------------
+
+pub fn LOG_TRACE() int { return 10 }
+pub fn LOG_DEBUG() int { return 20 }
+pub fn LOG_INFO() int { return 30 }
+pub fn LOG_WARN() int { return 40 }
+pub fn LOG_ERROR() int { return 50 }
+pub fn LOG_OFF() int { return 60 }
+
+pub fn LOG_FMT_LOGFMT() int { return 0 }
+pub fn LOG_FMT_JSON() int { return 1 }
+
+fn FIELD_STR() int { return 1 }
+fn FIELD_INT() int { return 2 }
+fn FIELD_BOOL() int { return 3 }
+
+// ---- UTF-8 helpers ---------------------------------------------------------
+
+fn push_str_bytes(out List<int>, s Str) int {
+    let n = s.len()
+    var ci = 0
+    for (ci < n) {
+        let cp = s.char_at(ci).to_codepoint()
+        let nb = utf8_len(cp)
+        var k = 0
+        for (k < nb) {
+            out.push(byte_of(cp, k))
+            k = k + 1
+        }
+        ci = ci + 1
+    }
+    return 0
+}
+
+fn push_len_str(out List<int>, s Str) int {
+    var tmp = List<int>.new()
+    let _p = push_str_bytes(tmp, s)
+    let blen = tmp.len()
+    out.push(blen)
+    var i = 0
+    for (i < blen) {
+        out.push(tmp.get(i))
+        i = i + 1
+    }
+    return 0
+}
+
+fn decode_len_str(buf List<int>, pos int) Str {
+    if (pos < 0 || pos >= buf.len()) { return "" }
+    let blen = buf.get(pos)
+    if (blen <= 0 || pos + 1 + blen > buf.len()) { return "" }
+    var bs = List<int>.new()
+    var i = 0
+    for (i < blen) {
+        bs.push(buf.get(pos + 1 + i))
+        i = i + 1
+    }
+    let dec = decode_utf8(bs)
+    var out = ""
+    is dec {
+        Some(s) -> { out = s }
+        None -> {}
+    }
+    return out
+}
+
+// ---- Logger handle: [min_level, fmt] ---------------------------------------
+
+pub fn log_new(min_level int, fmt int) List<int> {
+    var lg = List<int>.new()
+    lg.push(min_level)
+    if (fmt == LOG_FMT_JSON()) {
+        lg.push(LOG_FMT_JSON())
+    } else {
+        lg.push(LOG_FMT_LOGFMT())
+    }
+    return lg
+}
+
+pub fn log_set_level(lg List<int>, level int) int {
+    if (lg.len() < 2) { return -1 }
+    lg.set(0, level)
+    return 0
+}
+
+pub fn log_set_format(lg List<int>, fmt int) int {
+    if (lg.len() < 2) { return -1 }
+    if (fmt == LOG_FMT_JSON()) {
+        lg.set(1, LOG_FMT_JSON())
+    } else {
+        lg.set(1, LOG_FMT_LOGFMT())
+    }
+    return 0
+}
+
+pub fn log_enabled(lg List<int>, level int) bool {
+    if (lg.len() < 2) { return false }
+    let min_lv = lg.get(0)
+    if (min_lv >= LOG_OFF()) { return false }
+    return level >= min_lv
+}
+
+pub fn log_level_name(level int) Str {
+    if (level == LOG_TRACE()) { return "TRACE" }
+    if (level == LOG_DEBUG()) { return "DEBUG" }
+    if (level == LOG_INFO()) { return "INFO" }
+    if (level == LOG_WARN()) { return "WARN" }
+    if (level == LOG_ERROR()) { return "ERROR" }
+    return "UNKNOWN"
+}
+
+// ---- Record builder --------------------------------------------------------
+// rec[0] = level
+// rec[1] = field_count
+// rec[2..] = [msg_len, msg_bytes...], then field_count entries:
+//   [kind, klen, kbytes..., vdata...]
+//     kind=1 (str): [vlen, vbytes...]
+//     kind=2 (int): [ival]
+//     kind=3 (bool): [0|1]
+
+pub fn log_rec_new(level int, msg Str) List<int> {
+    var rec = List<int>.new()
+    rec.push(level)
+    rec.push(0)
+    let _m = push_len_str(rec, msg)
+    return rec
+}
+
+pub fn log_rec_str(rec List<int>, key Str, val Str) int {
+    if (rec.len() < 3) { return -1 }
+    rec.set(1, rec.get(1) + 1)
+    rec.push(FIELD_STR())
+    let _k = push_len_str(rec, key)
+    let _v = push_len_str(rec, val)
+    return 0
+}
+
+pub fn log_rec_int(rec List<int>, key Str, val int) int {
+    if (rec.len() < 3) { return -1 }
+    rec.set(1, rec.get(1) + 1)
+    rec.push(FIELD_INT())
+    let _k = push_len_str(rec, key)
+    rec.push(val)
+    return 0
+}
+
+pub fn log_rec_bool(rec List<int>, key Str, val bool) int {
+    if (rec.len() < 3) { return -1 }
+    rec.set(1, rec.get(1) + 1)
+    rec.push(FIELD_BOOL())
+    let _k = push_len_str(rec, key)
+    if (val) {
+        rec.push(1)
+    } else {
+        rec.push(0)
+    }
+    return 0
+}
+
+// ---- Escaping & formatting -------------------------------------------------
+
+fn needs_logfmt_quote(s Str) bool {
+    let n = s.len()
+    if (n == 0) { return true }
+    var i = 0
+    for (i < n) {
+        let cp = s.char_at(i).to_codepoint()
+        if (cp == 32 || cp == 9 || cp == 34 || cp == 92 || cp == 10 || cp == 13 || cp == 61) {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn push_escaped_bytes(out List<int>, s Str, is_json bool) int {
+    let n = s.len()
+    var i = 0
+    for (i < n) {
+        let cp = s.char_at(i).to_codepoint()
+        if (cp == 34) {
+            out.push(92)
+            out.push(34)
+        } else {
+            if (cp == 92) {
+                out.push(92)
+                out.push(92)
+            } else {
+                if (cp == 10) {
+                    out.push(92)
+                    out.push(110)
+                } else {
+                    if (cp == 13) {
+                        out.push(92)
+                        out.push(114)
+                    } else {
+                        if (cp == 9) {
+                            out.push(92)
+                            out.push(116)
+                        } else {
+                            if (is_json && cp < 32) {
+                                // \u00XX
+                                let hex = "0123456789abcdef"
+                                out.push(92)
+                                out.push(117)
+                                out.push(48)
+                                out.push(48)
+                                let hi = cp / 16
+                                let lo = cp % 16
+                                out.push(hex.char_at(hi).to_codepoint())
+                                out.push(hex.char_at(lo).to_codepoint())
+                            } else {
+                                let nb = utf8_len(cp)
+                                var k = 0
+                                for (k < nb) {
+                                    out.push(byte_of(cp, k))
+                                    k = k + 1
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        i = i + 1
+    }
+    return 0
+}
+
+fn format_logfmt_val(s Str) Str {
+    if (!needs_logfmt_quote(s.clone())) {
+        return s.clone()
+    }
+    var bs = List<int>.new()
+    bs.push(34)
+    let _e = push_escaped_bytes(bs, s, false)
+    bs.push(34)
+    let dec = decode_utf8(bs)
+    var out = "\"\""
+    is dec {
+        Some(res) -> { out = res }
+        None -> {}
+    }
+    return out
+}
+
+fn format_json_str(s Str) Str {
+    var bs = List<int>.new()
+    bs.push(34)
+    let _e = push_escaped_bytes(bs, s, true)
+    bs.push(34)
+    let dec = decode_utf8(bs)
+    var out = "\"\""
+    is dec {
+        Some(res) -> { out = res }
+        None -> {}
+    }
+    return out
+}
+
+pub fn log_format_line(lg List<int>, rec List<int>) Str {
+    if (lg.len() < 2 || rec.len() < 3) { return "" }
+    let level = rec.get(0)
+    if (!log_enabled(lg, level)) { return "" }
+    let fmt = lg.get(1)
+    let lname = log_level_name(level)
+    let msg = decode_len_str(rec, 2)
+    let fcount = rec.get(1)
+    var pos = 3 + rec.get(2)
+
+    if (fmt == LOG_FMT_JSON()) {
+        var out = "{\"level\":" + format_json_str(lname) + ",\"msg\":" + format_json_str(msg)
+        var fi = 0
+        for (fi < fcount) {
+            let kind = rec.get(pos)
+            let p_key = pos + 1
+            let key = decode_len_str(rec, p_key)
+            let p_val = p_key + 1 + rec.get(p_key)
+            out = out + "," + format_json_str(key) + ":"
+            if (kind == FIELD_STR()) {
+                let sv = decode_len_str(rec, p_val)
+                out = out + format_json_str(sv)
+                pos = p_val + 1 + rec.get(p_val)
+            } else {
+                if (kind == FIELD_INT()) {
+                    out = out + from_int(rec.get(p_val))
+                    pos = p_val + 1
+                } else {
+                    if (rec.get(p_val) != 0) {
+                        out = out + "true"
+                    } else {
+                        out = out + "false"
+                    }
+                    pos = p_val + 1
+                }
+            }
+            fi = fi + 1
+        }
+        out = out + "}"
+        return out
+    }
+
+    // LOG_FMT_LOGFMT
+    var out = "level=" + lname + " msg=" + format_logfmt_val(msg)
+    var fi = 0
+    for (fi < fcount) {
+        let kind = rec.get(pos)
+        let p_key = pos + 1
+        let key = decode_len_str(rec, p_key)
+        let p_val = p_key + 1 + rec.get(p_key)
+        out = out + " " + key + "="
+        if (kind == FIELD_STR()) {
+            let sv = decode_len_str(rec, p_val)
+            out = out + format_logfmt_val(sv)
+            pos = p_val + 1 + rec.get(p_val)
+        } else {
+            if (kind == FIELD_INT()) {
+                out = out + from_int(rec.get(p_val))
+                pos = p_val + 1
+            } else {
+                if (rec.get(p_val) != 0) {
+                    out = out + "true"
+                } else {
+                    out = out + "false"
+                }
+                pos = p_val + 1
+            }
+        }
+        fi = fi + 1
+    }
+    return out
+}
+
+pub fn log_emit_bytes(lg List<int>, rec List<int>, out List<int>) int {
+    let line = log_format_line(lg, rec)
+    if (line.len() == 0) { return 0 }
+    let before = out.len()
+    let _p = push_str_bytes(out, line)
+    out.push(10)
+    return out.len() - before
+}
+
+pub fn log_emit_writer(lg List<int>, rec List<int>, bw List<int>, w List<int>, dst_store List<int>, buf_store List<int>) int {
+    var tmp = List<int>.new()
+    let nb = log_emit_bytes(lg, rec, tmp)
+    if (nb == 0) { return 0 }
+    return buf_writer_write(bw, w, dst_store, buf_store, tmp, 0, nb)
+}

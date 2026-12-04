@@ -1,0 +1,781 @@
+// ACE assembled stdlib L3 configuration parser module (PLAN-1231 T-04):
+// Pure-Auto in-memory .env and TOML-lite parsers with 1-based line diagnostics
+// and unified typed query interface.
+// Zero OS/platform imports; compatible with AV, AC PE, and A2R.
+
+use std.bytes.utf8_len
+use std.bytes.byte_of
+use std.bytes.decode_utf8
+use std.conv.to_int
+
+// ---- Constants -------------------------------------------------------------
+
+pub fn CFG_OK() int { return 0 }
+pub fn CFG_ERR_SYNTAX() int { return -1 }
+pub fn CFG_ERR_UNTERMINATED_QUOTE() int { return -2 }
+pub fn CFG_ERR_INVALID_SECTION() int { return -3 }
+pub fn CFG_ERR_INVALID_VALUE() int { return -4 }
+pub fn CFG_ERR_INVALID_KEY() int { return -5 }
+
+fn VAL_STR() int { return 1 }
+fn VAL_INT() int { return 2 }
+fn VAL_BOOL() int { return 3 }
+fn VAL_STR_ARR() int { return 4 }
+fn VAL_INT_ARR() int { return 5 }
+
+// ---- Byte/UTF-8 helpers ----------------------------------------------------
+
+fn str_to_bytes(s Str) List<int> {
+    var bs = List<int>.new()
+    let n = s.len()
+    var ci = 0
+    for (ci < n) {
+        let cp = s.char_at(ci).to_codepoint()
+        let nb = utf8_len(cp)
+        var k = 0
+        for (k < nb) {
+            bs.push(byte_of(cp, k))
+            k = k + 1
+        }
+        ci = ci + 1
+    }
+    return bs
+}
+
+fn decode_slice(bs List<int>, off int, blen int) Str {
+    if (blen <= 0) { return "" }
+    var sub = List<int>.new()
+    var i = 0
+    for (i < blen) {
+        sub.push(bs.get(off + i))
+        i = i + 1
+    }
+    let dec = decode_utf8(sub)
+    var out = ""
+    is dec {
+        Some(s) -> { out = s }
+        None -> {}
+    }
+    return out
+}
+
+fn is_ws(b int) bool {
+    return b == 32 || b == 9
+}
+
+fn is_key_start(b int) bool {
+    let is_upper = b >= 65 && b <= 90
+    let is_lower = b >= 97 && b <= 122
+    return is_upper || is_lower || b == 95
+}
+
+fn is_key_char(b int, allow_dot bool) bool {
+    if (is_key_start(b)) { return true }
+    if (b >= 48 && b <= 57) { return true }
+    if (b == 45) { return true }
+    if (allow_dot && b == 46) { return true }
+    return false
+}
+
+fn valid_key_slice(bs List<int>, off int, len int, allow_dot bool) bool {
+    if (len <= 0) { return false }
+    if (!is_key_start(bs.get(off))) { return false }
+    var i = 1
+    for (i < len) {
+        if (!is_key_char(bs.get(off + i), allow_dot)) { return false }
+        i = i + 1
+    }
+    return true
+}
+
+fn trim_bounds_end(bs List<int>, lo int, hi int) int {
+    var e = hi
+    for (e > lo && is_ws(bs.get(e - 1))) {
+        e = e - 1
+    }
+    return e
+}
+
+fn skip_ws(bs List<int>, pos int, hi int) int {
+    var p = pos
+    for (p < hi && is_ws(bs.get(p))) {
+        p = p + 1
+    }
+    return p
+}
+
+// ---- Store layout ----------------------------------------------------------
+// c[0] = ok (1 or 0)
+// c[1] = err_code
+// c[2] = err_line (1-based on error)
+// c[3] = entry_count
+// c[4..] = entries:
+//   [kind, klen, kbytes..., payload...]
+//     VAL_STR (1): [vlen, vbytes...]
+//     VAL_INT (2): [ival]
+//     VAL_BOOL (3): [0|1]
+//     VAL_STR_ARR (4): [cnt, len0, b0..., len1, b1..., ...]
+//     VAL_INT_ARR (5): [cnt, v0, v1, ...]
+
+fn cfg_new_ok() List<int> {
+    var c = List<int>.new()
+    c.push(1)
+    c.push(CFG_OK())
+    c.push(0)
+    c.push(0)
+    return c
+}
+
+fn cfg_err(code int, line int) List<int> {
+    var c = List<int>.new()
+    c.push(0)
+    c.push(code)
+    c.push(line)
+    c.push(0)
+    return c
+}
+
+fn cfg_push_key(c List<int>, kbs List<int>, koff int, klen int) int {
+    c.push(klen)
+    var i = 0
+    for (i < klen) {
+        c.push(kbs.get(koff + i))
+        i = i + 1
+    }
+    return 0
+}
+
+fn cfg_add_str(c List<int>, kbs List<int>, koff int, klen int, vbs List<int>, voff int, vlen int) int {
+    c.set(3, c.get(3) + 1)
+    c.push(VAL_STR())
+    let _k = cfg_push_key(c, kbs, koff, klen)
+    c.push(vlen)
+    var i = 0
+    for (i < vlen) {
+        c.push(vbs.get(voff + i))
+        i = i + 1
+    }
+    return 0
+}
+
+fn cfg_add_int(c List<int>, kbs List<int>, koff int, klen int, iv int) int {
+    c.set(3, c.get(3) + 1)
+    c.push(VAL_INT())
+    let _k = cfg_push_key(c, kbs, koff, klen)
+    c.push(iv)
+    return 0
+}
+
+fn cfg_add_bool(c List<int>, kbs List<int>, koff int, klen int, bv bool) int {
+    c.set(3, c.get(3) + 1)
+    c.push(VAL_BOOL())
+    let _k = cfg_push_key(c, kbs, koff, klen)
+    if (bv) { c.push(1) } else { c.push(0) }
+    return 0
+}
+
+fn cfg_next_entry(c List<int>, pos int) int {
+    let kind = c.get(pos)
+    let p_key = pos + 1
+    let p_val = p_key + 1 + c.get(p_key)
+    if (kind == VAL_STR()) {
+        return p_val + 1 + c.get(p_val)
+    }
+    if (kind == VAL_INT() || kind == VAL_BOOL()) {
+        return p_val + 1
+    }
+    if (kind == VAL_INT_ARR()) {
+        return p_val + 1 + c.get(p_val)
+    }
+    // VAL_STR_ARR
+    let cnt = c.get(p_val)
+    var p = p_val + 1
+    var i = 0
+    for (i < cnt) {
+        p = p + 1 + c.get(p)
+        i = i + 1
+    }
+    return p
+}
+
+fn cfg_key_eq(c List<int>, p_key int, kbs List<int>) bool {
+    let klen = c.get(p_key)
+    if (klen != kbs.len()) { return false }
+    var i = 0
+    for (i < klen) {
+        if (c.get(p_key + 1 + i) != kbs.get(i)) { return false }
+        i = i + 1
+    }
+    return true
+}
+
+fn cfg_find_last(c List<int>, key Str) int {
+    if (c.len() < 4 || c.get(0) != 1) { return -1 }
+    let kbs = str_to_bytes(key)
+    let n = c.get(3)
+    var pos = 4
+    var found = -1
+    var i = 0
+    for (i < n) {
+        if (cfg_key_eq(c, pos + 1, kbs)) {
+            found = pos
+        }
+        pos = cfg_next_entry(c, pos)
+        i = i + 1
+    }
+    return found
+}
+
+// ---- Quoted string parsing -------------------------------------------------
+// Returns 0 on success (appends decoded bytes to out_val, sets end_pos[0] to index after closing quote),
+// or negative CFG_ERR_* on failure.
+
+fn parse_double_quoted(bs List<int>, pos int, hi int, out_val List<int>, end_pos List<int>) int {
+    // bs[pos] == '"' (34)
+    var p = pos + 1
+    for (p < hi) {
+        let b = bs.get(p)
+        if (b == 34) {
+            end_pos.set(0, p + 1)
+            return 0
+        }
+        if (b == 92) {
+            if (p + 1 >= hi) {
+                return CFG_ERR_UNTERMINATED_QUOTE()
+            }
+            let esc = bs.get(p + 1)
+            if (esc == 110) { out_val.push(10) }
+            else {
+                if (esc == 114) { out_val.push(13) }
+                else {
+                    if (esc == 116) { out_val.push(9) }
+                    else {
+                        if (esc == 34) { out_val.push(34) }
+                        else {
+                            if (esc == 92) { out_val.push(92) }
+                            else {
+                                out_val.push(esc)
+                            }
+                        }
+                    }
+                }
+            }
+            p = p + 2
+        } else {
+            out_val.push(b)
+            p = p + 1
+        }
+    }
+    return CFG_ERR_UNTERMINATED_QUOTE()
+}
+
+fn parse_single_quoted(bs List<int>, pos int, hi int, out_val List<int>, end_pos List<int>) int {
+    // bs[pos] == '\'' (39)
+    var p = pos + 1
+    for (p < hi) {
+        let b = bs.get(p)
+        if (b == 39) {
+            end_pos.set(0, p + 1)
+            return 0
+        }
+        out_val.push(b)
+        p = p + 1
+    }
+    return CFG_ERR_UNTERMINATED_QUOTE()
+}
+
+fn check_trailing_comment(bs List<int>, pos int, hi int) bool {
+    let p = skip_ws(bs, pos, hi)
+    if (p >= hi) { return true }
+    return bs.get(p) == 35
+}
+
+// ---- .env parser -----------------------------------------------------------
+
+fn starts_with_export(bs List<int>, p int, hi int) bool {
+    if (p + 7 > hi) { return false }
+    if (bs.get(p) == 101 && bs.get(p + 1) == 120 && bs.get(p + 2) == 112 && bs.get(p + 3) == 111 && bs.get(p + 4) == 114 && bs.get(p + 5) == 116 && is_ws(bs.get(p + 6))) {
+        return true
+    }
+    return false
+}
+
+pub fn dotenv_parse(src Str) List<int> {
+    let bs = str_to_bytes(src)
+    let n = bs.len()
+    var c = cfg_new_ok()
+    var pos = 0
+    var line_no = 1
+    var end_pos = List<int>.new()
+    end_pos.push(0)
+
+    for (pos < n) {
+        var line_end = pos
+        for (line_end < n && bs.get(line_end) != 10) {
+            line_end = line_end + 1
+        }
+        var content_end = line_end
+        if (content_end > pos && bs.get(content_end - 1) == 13) {
+            content_end = content_end - 1
+        }
+
+        var p = skip_ws(bs, pos, content_end)
+        if (p < content_end && bs.get(p) != 35) {
+            if (starts_with_export(bs, p, content_end)) {
+                p = skip_ws(bs, p + 6, content_end)
+            }
+            var eq = p
+            for (eq < content_end && bs.get(eq) != 61) {
+                eq = eq + 1
+            }
+            if (eq >= content_end) {
+                return cfg_err(CFG_ERR_SYNTAX(), line_no)
+            }
+            let kend = trim_bounds_end(bs, p, eq)
+            let klen = kend - p
+            if (!valid_key_slice(bs, p, klen, true)) {
+                return cfg_err(CFG_ERR_INVALID_KEY(), line_no)
+            }
+            let vp = skip_ws(bs, eq + 1, content_end)
+            var vbs = List<int>.new()
+            if (vp < content_end && bs.get(vp) == 34) {
+                let qrc = parse_double_quoted(bs, vp, content_end, vbs, end_pos)
+                if (qrc != 0) { return cfg_err(qrc, line_no) }
+                if (!check_trailing_comment(bs, end_pos.get(0), content_end)) {
+                    return cfg_err(CFG_ERR_SYNTAX(), line_no)
+                }
+            } else {
+                if (vp < content_end && bs.get(vp) == 39) {
+                    let qrc = parse_single_quoted(bs, vp, content_end, vbs, end_pos)
+                    if (qrc != 0) { return cfg_err(qrc, line_no) }
+                    if (!check_trailing_comment(bs, end_pos.get(0), content_end)) {
+                        return cfg_err(CFG_ERR_SYNTAX(), line_no)
+                    }
+                } else {
+                    // Unquoted value: stop at `#` preceded by whitespace
+                    var vend = vp
+                    for (vend < content_end) {
+                        if (bs.get(vend) == 35 && vend > vp && is_ws(bs.get(vend - 1))) {
+                            break
+                        }
+                        vend = vend + 1
+                    }
+                    vend = trim_bounds_end(bs, vp, vend)
+                    var vi = vp
+                    for (vi < vend) {
+                        vbs.push(bs.get(vi))
+                        vi = vi + 1
+                    }
+                }
+            }
+            let _a = cfg_add_str(c, bs, p, klen, vbs, 0, vbs.len())
+        }
+
+        if (line_end < n) {
+            pos = line_end + 1
+        } else {
+            pos = n
+        }
+        line_no = line_no + 1
+    }
+    return c
+}
+
+// ---- TOML-lite parser ------------------------------------------------------
+
+fn parse_toml_int_slice(bs List<int>, lo int, hi int, out_iv List<int>) bool {
+    if (lo >= hi) { return false }
+    var clean = List<int>.new()
+    var i = lo
+    if (bs.get(i) == 45 || bs.get(i) == 43) {
+        if (bs.get(i) == 45) { clean.push(45) }
+        i = i + 1
+    }
+    if (i >= hi) { return false }
+    var saw_digit = false
+    var prev_us = false
+    for (i < hi) {
+        let b = bs.get(i)
+        if (b == 95) {
+            if (!saw_digit || prev_us) { return false }
+            prev_us = true
+        } else {
+            if (b < 48 || b > 57) { return false }
+            clean.push(b)
+            saw_digit = true
+            prev_us = false
+        }
+        i = i + 1
+    }
+    if (!saw_digit || prev_us) { return false }
+    let s = decode_slice(clean, 0, clean.len())
+    let parsed = to_int(s)
+    var ok = false
+    is parsed {
+        Some(v) -> {
+            out_iv.set(0, v)
+            ok = true
+        }
+        None -> {}
+    }
+    return ok
+}
+
+fn is_bool_true(bs List<int>, lo int, hi int) bool {
+    return hi - lo == 4 && bs.get(lo) == 116 && bs.get(lo + 1) == 114 && bs.get(lo + 2) == 117 && bs.get(lo + 3) == 101
+}
+
+fn is_bool_false(bs List<int>, lo int, hi int) bool {
+    return hi - lo == 5 && bs.get(lo) == 102 && bs.get(lo + 1) == 97 && bs.get(lo + 2) == 108 && bs.get(lo + 3) == 115 && bs.get(lo + 4) == 101
+}
+
+fn strip_unquoted_comment(bs List<int>, lo int, hi int) int {
+    var i = lo
+    for (i < hi) {
+        if (bs.get(i) == 35) { return i }
+        i = i + 1
+    }
+    return hi
+}
+
+fn parse_toml_array(c List<int>, full_k List<int>, bs List<int>, vp int, content_end int, end_pos List<int>) int {
+    // bs[vp] == '[' (91)
+    var p = skip_ws(bs, vp + 1, content_end)
+    if (p >= content_end) { return CFG_ERR_INVALID_VALUE() }
+    if (bs.get(p) == 93) {
+        if (!check_trailing_comment(bs, p + 1, content_end)) {
+            return CFG_ERR_SYNTAX()
+        }
+        c.set(3, c.get(3) + 1)
+        c.push(VAL_STR_ARR())
+        let _k = cfg_push_key(c, full_k, 0, full_k.len())
+        c.push(0)
+        return 0
+    }
+    var elem_kind = 0 // 1=str, 2=int
+    var str_flat = List<int>.new()
+    var int_vals = List<int>.new()
+    var count = 0
+    var iv_box = List<int>.new()
+    iv_box.push(0)
+
+    for (p < content_end) {
+        p = skip_ws(bs, p, content_end)
+        if (p >= content_end) { return CFG_ERR_INVALID_VALUE() }
+        if (bs.get(p) == 93) {
+            if (!check_trailing_comment(bs, p + 1, content_end)) {
+                return CFG_ERR_SYNTAX()
+            }
+            break
+        }
+        let b0 = bs.get(p)
+        if (b0 == 34 || b0 == 39) {
+            if (elem_kind == 2) { return CFG_ERR_INVALID_VALUE() }
+            elem_kind = 1
+            var vbs = List<int>.new()
+            var qrc = 0
+            if (b0 == 34) {
+                qrc = parse_double_quoted(bs, p, content_end, vbs, end_pos)
+            } else {
+                qrc = parse_single_quoted(bs, p, content_end, vbs, end_pos)
+            }
+            if (qrc != 0) { return qrc }
+            str_flat.push(vbs.len())
+            var j = 0
+            for (j < vbs.len()) {
+                str_flat.push(vbs.get(j))
+                j = j + 1
+            }
+            count = count + 1
+            p = end_pos.get(0)
+        } else {
+            if (elem_kind == 1) { return CFG_ERR_INVALID_VALUE() }
+            elem_kind = 2
+            var tok_end = p
+            for (tok_end < content_end && bs.get(tok_end) != 44 && bs.get(tok_end) != 93 && !is_ws(bs.get(tok_end))) {
+                tok_end = tok_end + 1
+            }
+            if (!parse_toml_int_slice(bs, p, tok_end, iv_box)) {
+                return CFG_ERR_INVALID_VALUE()
+            }
+            int_vals.push(iv_box.get(0))
+            count = count + 1
+            p = tok_end
+        }
+        p = skip_ws(bs, p, content_end)
+        if (p >= content_end) { return CFG_ERR_INVALID_VALUE() }
+        if (bs.get(p) == 44) {
+            p = p + 1
+        } else {
+            if (bs.get(p) == 93) {
+                if (!check_trailing_comment(bs, p + 1, content_end)) {
+                    return CFG_ERR_SYNTAX()
+                }
+                break
+            } else {
+                return CFG_ERR_INVALID_VALUE()
+            }
+        }
+    }
+
+    c.set(3, c.get(3) + 1)
+    if (elem_kind == 1) {
+        c.push(VAL_STR_ARR())
+        let _k = cfg_push_key(c, full_k, 0, full_k.len())
+        c.push(count)
+        var j = 0
+        for (j < str_flat.len()) {
+            c.push(str_flat.get(j))
+            j = j + 1
+        }
+    } else {
+        c.push(VAL_INT_ARR())
+        let _k = cfg_push_key(c, full_k, 0, full_k.len())
+        c.push(count)
+        var j = 0
+        for (j < int_vals.len()) {
+            c.push(int_vals.get(j))
+            j = j + 1
+        }
+    }
+    return 0
+}
+
+pub fn toml_parse(src Str) List<int> {
+    let bs = str_to_bytes(src)
+    let n = bs.len()
+    var c = cfg_new_ok()
+    var section = List<int>.new()
+    var pos = 0
+    var line_no = 1
+    var end_pos = List<int>.new()
+    end_pos.push(0)
+    var iv_box = List<int>.new()
+    iv_box.push(0)
+
+    for (pos < n) {
+        var line_end = pos
+        for (line_end < n && bs.get(line_end) != 10) {
+            line_end = line_end + 1
+        }
+        var content_end = line_end
+        if (content_end > pos && bs.get(content_end - 1) == 13) {
+            content_end = content_end - 1
+        }
+
+        var p = skip_ws(bs, pos, content_end)
+        if (p < content_end && bs.get(p) != 35) {
+            if (bs.get(p) == 91) {
+                // [section]
+                var rb = p + 1
+                for (rb < content_end && bs.get(rb) != 93) {
+                    rb = rb + 1
+                }
+                if (rb >= content_end) {
+                    return cfg_err(CFG_ERR_INVALID_SECTION(), line_no)
+                }
+                if (!check_trailing_comment(bs, rb + 1, content_end)) {
+                    return cfg_err(CFG_ERR_INVALID_SECTION(), line_no)
+                }
+                let slo = skip_ws(bs, p + 1, rb)
+                let shi = trim_bounds_end(bs, slo, rb)
+                if (!valid_key_slice(bs, slo, shi - slo, true)) {
+                    return cfg_err(CFG_ERR_INVALID_SECTION(), line_no)
+                }
+                section.clear()
+                var si = slo
+                for (si < shi) {
+                    section.push(bs.get(si))
+                    si = si + 1
+                }
+            } else {
+                var eq = p
+                for (eq < content_end && bs.get(eq) != 61) {
+                    eq = eq + 1
+                }
+                if (eq >= content_end) {
+                    return cfg_err(CFG_ERR_SYNTAX(), line_no)
+                }
+                let kend = trim_bounds_end(bs, p, eq)
+                let klen = kend - p
+                if (!valid_key_slice(bs, p, klen, true)) {
+                    return cfg_err(CFG_ERR_INVALID_KEY(), line_no)
+                }
+                var full_k = List<int>.new()
+                if (section.len() > 0) {
+                    var si = 0
+                    for (si < section.len()) {
+                        full_k.push(section.get(si))
+                        si = si + 1
+                    }
+                    full_k.push(46)
+                }
+                var ki = p
+                for (ki < kend) {
+                    full_k.push(bs.get(ki))
+                    ki = ki + 1
+                }
+
+                let vp = skip_ws(bs, eq + 1, content_end)
+                if (vp >= content_end) {
+                    return cfg_err(CFG_ERR_INVALID_VALUE(), line_no)
+                }
+                let vb0 = bs.get(vp)
+                if (vb0 == 34 || vb0 == 39) {
+                    var vbs = List<int>.new()
+                    var qrc = 0
+                    if (vb0 == 34) {
+                        qrc = parse_double_quoted(bs, vp, content_end, vbs, end_pos)
+                    } else {
+                        qrc = parse_single_quoted(bs, vp, content_end, vbs, end_pos)
+                    }
+                    if (qrc != 0) { return cfg_err(qrc, line_no) }
+                    if (!check_trailing_comment(bs, end_pos.get(0), content_end)) {
+                        return cfg_err(CFG_ERR_SYNTAX(), line_no)
+                    }
+                    let _a = cfg_add_str(c, full_k, 0, full_k.len(), vbs, 0, vbs.len())
+                } else {
+                    if (vb0 == 91) {
+                        let arc = parse_toml_array(c, full_k, bs, vp, content_end, end_pos)
+                        if (arc != 0) { return cfg_err(arc, line_no) }
+                    } else {
+                        let c_stop = strip_unquoted_comment(bs, vp, content_end)
+                        let vend = trim_bounds_end(bs, vp, c_stop)
+                        if (is_bool_true(bs, vp, vend)) {
+                            let _a = cfg_add_bool(c, full_k, 0, full_k.len(), true)
+                        } else {
+                            if (is_bool_false(bs, vp, vend)) {
+                                let _a = cfg_add_bool(c, full_k, 0, full_k.len(), false)
+                            } else {
+                                if (parse_toml_int_slice(bs, vp, vend, iv_box)) {
+                                    let _a = cfg_add_int(c, full_k, 0, full_k.len(), iv_box.get(0))
+                                } else {
+                                    return cfg_err(CFG_ERR_INVALID_VALUE(), line_no)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (line_end < n) {
+            pos = line_end + 1
+        } else {
+            pos = n
+        }
+        line_no = line_no + 1
+    }
+    return c
+}
+
+// ---- Unified query API -----------------------------------------------------
+
+pub fn cfg_ok(c List<int>) bool {
+    if (c.len() < 4) { return false }
+    return c.get(0) == 1
+}
+
+pub fn cfg_err_code(c List<int>) int {
+    if (c.len() < 4) { return CFG_ERR_SYNTAX() }
+    return c.get(1)
+}
+
+pub fn cfg_err_line(c List<int>) int {
+    if (c.len() < 4) { return 0 }
+    return c.get(2)
+}
+
+pub fn cfg_key_count(c List<int>) int {
+    if (c.len() < 4 || c.get(0) != 1) { return 0 }
+    return c.get(3)
+}
+
+pub fn cfg_has(c List<int>, key Str) bool {
+    return cfg_find_last(c, key) >= 0
+}
+
+pub fn cfg_get_str(c List<int>, key Str, def Str) Str {
+    let pos = cfg_find_last(c, key)
+    if (pos < 0) { return def.clone() }
+    let kind = c.get(pos)
+    let p_val = pos + 2 + c.get(pos + 1)
+    if (kind == VAL_STR()) {
+        return decode_slice(c, p_val + 1, c.get(p_val))
+    }
+    if (kind == VAL_BOOL()) {
+        if (c.get(p_val) != 0) { return "true" }
+        return "false"
+    }
+    return def.clone()
+}
+
+pub fn cfg_get_int(c List<int>, key Str, def int) int {
+    let pos = cfg_find_last(c, key)
+    if (pos < 0) { return def }
+    let kind = c.get(pos)
+    let p_val = pos + 2 + c.get(pos + 1)
+    if (kind == VAL_INT()) {
+        return c.get(p_val)
+    }
+    if (kind == VAL_STR()) {
+        let s = decode_slice(c, p_val + 1, c.get(p_val))
+        let parsed = to_int(s)
+        var res = def
+        is parsed {
+            Some(v) -> { res = v }
+            None -> {}
+        }
+        return res
+    }
+    return def
+}
+
+pub fn cfg_get_bool(c List<int>, key Str, def bool) bool {
+    let pos = cfg_find_last(c, key)
+    if (pos < 0) { return def }
+    let kind = c.get(pos)
+    let p_val = pos + 2 + c.get(pos + 1)
+    if (kind == VAL_BOOL()) {
+        return c.get(p_val) != 0
+    }
+    if (kind == VAL_STR()) {
+        let s = decode_slice(c, p_val + 1, c.get(p_val))
+        if (s == "true" || s == "1") { return true }
+        if (s == "false" || s == "0") { return false }
+    }
+    return def
+}
+
+pub fn cfg_array_len(c List<int>, key Str) int {
+    let pos = cfg_find_last(c, key)
+    if (pos < 0) { return -1 }
+    let kind = c.get(pos)
+    if (kind != VAL_STR_ARR() && kind != VAL_INT_ARR()) { return -1 }
+    let p_val = pos + 2 + c.get(pos + 1)
+    return c.get(p_val)
+}
+
+pub fn cfg_array_get_str(c List<int>, key Str, idx int) Str {
+    let pos = cfg_find_last(c, key)
+    if (pos < 0 || c.get(pos) != VAL_STR_ARR()) { return "" }
+    let p_val = pos + 2 + c.get(pos + 1)
+    let cnt = c.get(p_val)
+    if (idx < 0 || idx >= cnt) { return "" }
+    var p = p_val + 1
+    var i = 0
+    for (i < idx) {
+        p = p + 1 + c.get(p)
+        i = i + 1
+    }
+    return decode_slice(c, p + 1, c.get(p))
+}
+
+pub fn cfg_array_get_int(c List<int>, key Str, idx int) int {
+    let pos = cfg_find_last(c, key)
+    if (pos < 0 || c.get(pos) != VAL_INT_ARR()) { return 0 }
+    let p_val = pos + 2 + c.get(pos + 1)
+    let cnt = c.get(p_val)
+    if (idx < 0 || idx >= cnt) { return 0 }
+    return c.get(p_val + 1 + idx)
+}
