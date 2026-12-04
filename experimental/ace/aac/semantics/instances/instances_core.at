@@ -59,6 +59,8 @@ pub fn instance_recursive() int { return -73 }
 pub fn instance_const_range() int { return -109 }
 pub fn instance_arg_kind() int { return -112 }
 pub fn instance_arity_mismatch() int { return -113 }
+// Two call arguments bound to one type parameter disagree.
+pub fn instance_inference_conflict() int { return -110 }
 
 pub fn ty_i32() int { return 1 }
 pub fn ty_bool() int { return 2 }

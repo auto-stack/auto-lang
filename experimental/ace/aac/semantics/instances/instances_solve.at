@@ -24,6 +24,7 @@ use app.instances_core.instance_arity
 use app.instances_core.instance_arity_mismatch
 use app.instances_core.instance_arg_kind
 use app.instances_core.instance_const_range
+use app.instances_core.instance_inference_conflict
 use app.instances_core.instance_unsupported
 use app.instances_core.solve_arg_type
 use app.instances_core.template_module
@@ -358,14 +359,30 @@ pub fn discover_demands(pg List<int>, ast List<List<int>>, links List<List<int>>
                 let arg_status = positional_arg_values(pg, ast, links, row, arg_values, fuel, deadline)
                 if (arg_status == -100) { return -100 }
                 let fn_row = paged_get(tpls, tpl * tpl_stride())
+                var fn_sig = fn_row
+                let fn_tail = child_with_kind(pg, ast, links, fn_row, "fn-tail")
+                if (fn_tail >= 0) { fn_sig = fn_tail }
+                let fn_params = call_parameter_slots(pg, ast, links, fn_sig)
                 for (position < decl_count) {
                     if (decl_kind(decl_order, tpl, position) != tp_type()) { return instance_arity() }
                     let tp_name = spelling(src, ast, decl_name_token(decl_names, tpl, position))
-                    let arg_idx = param_slot_for_type(pg, ast, links, src, fn_row, tp_name, position)
+                    let arg_idx = param_slot_for_type(pg, ast, links, src, fn_row, tp_name.clone(), position)
                     if (arg_idx < 0 || arg_idx >= paged_len(arg_values)) { return instance_arity() }
                     let solved = solve_call_arg(pg, ast, links, src, tpls, targets, paged_get(arg_values, arg_idx), 0, fuel, deadline)
                     if (solved == -100) { return -100 }
                     if (solved < 0) { return instance_arity() }
+                    // One type parameter named by several parameters must get
+                    // the same lane from every argument that binds to it.
+                    var pslot = 0
+                    for (pslot < paged_len(fn_params) && pslot < paged_len(arg_values)) {
+                        let pann = child_with_role(pg, ast, links, paged_get(fn_params, pslot), "ty")
+                        if (pann >= 0 && spelling(src, ast, pann) == tp_name) {
+                            let other = solve_call_arg(pg, ast, links, src, tpls, targets, paged_get(arg_values, pslot), 0, fuel, deadline)
+                            if (other == -100) { return -100 }
+                            if (other >= 0 && other != solved) { return instance_inference_conflict() }
+                        }
+                        pslot = pslot + 1
+                    }
                     paged_push(values, solved)
                     position = position + 1
                 }

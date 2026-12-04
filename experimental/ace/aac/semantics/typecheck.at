@@ -144,6 +144,8 @@ pub fn mismatch_predicate_str() int { return -108 }
 pub fn list_new_empty_error() int { return -103 }
 pub fn legacy_to_uint_error() int { return -105 }
 pub fn inference_error() int { return -114 }
+// PLAN-1142 T-05: `.?` outside any function has nothing to propagate into.
+pub fn propagate_incompatible() int { return -115 }
 // PLAN-1142 T-06: a parameterized type whose head names nothing at all is the
 // oracle's resolve-stage source.undefined ("no parameterized type named").
 pub fn undefined_type() int { return -75 }
@@ -1925,6 +1927,17 @@ fn validate_indirect(pg List<int>, ast List<List<int>>, links List<List<int>>, f
 fn validate(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, implicit_results List<List<int>>, facts List<List<int>>, types List<List<int>>, errors List<int>, fuel List<int>, deadline i64) int {
     var row = 0
     let count = row_count(ast)
+    // PLAN-1142 T-05: a bare `.?` propagation outside any function has no
+    // enclosing Option/Result return lane to propagate into; report that
+    // before flagging an untyped `None` binding earlier in the script.
+    var qrow = 0
+    for (qrow < count) {
+        if (!take_step(fuel, deadline)) { return failure(errors, qrow, bind_budget()) }
+        if (kind(pg, ast, qrow) == "postfix-step" && child_with_kind(pg, ast, links, qrow, "dotquestion") >= 0 && child_with_role(pg, ast, links, qrow, "fallback") < 0) {
+            if (enclosing_function(pg, ast, declarations, qrow) < 0) { return failure(errors, qrow, propagate_incompatible()) }
+        }
+        qrow = qrow + 1
+    }
     for (row < count) {
         if (!take_step(fuel, deadline)) { return failure(errors, row, bind_budget()) }
         let node_kind = kind(pg, ast, row)

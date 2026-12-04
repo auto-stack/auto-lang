@@ -772,7 +772,7 @@ fn gen1_negative_controls_stage_codes() {
     let negatives: &[(&str, &str)] = &[
         ("bind.unresolved", "fn main() int { return missing_name }\n"),
         (
-            "bind.immutable",
+            "verify.immutable-write",
             "fn main() int { let x = 1\n x = 2\n return x }\n",
         ),
         ("type.return", "fn main() int { return true }\n"),

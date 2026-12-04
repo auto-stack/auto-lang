@@ -1451,6 +1451,7 @@ fn stated_diagnostic(code: &str, head: &str) -> Option<(Stage, String)> {
     // state their stage the same way.
     if !code.starts_with("source.")
         && !code.starts_with("cte.")
+        && !code.starts_with("verify.")
         && code != "type-mismatch"
         && code != "type-arity-mismatch"
         && code != "ambiguous-candidates"
@@ -1480,7 +1481,7 @@ fn stage_for_code(code: &str) -> Option<Stage> {
         "source.syntax" | "source.utf8" => Some(Stage::Parse),
         code if code.starts_with("bind.") => Some(Stage::Resolve),
         code if code.starts_with("type.") => Some(Stage::Typecheck),
-        code if code.starts_with("hir.") || code.starts_with("mir.") => Some(Stage::Verify),
+        code if code.starts_with("hir.") || code.starts_with("mir.") || code.starts_with("verify.") => Some(Stage::Verify),
         _ => None,
     }
 }

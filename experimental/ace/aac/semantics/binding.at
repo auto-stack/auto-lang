@@ -820,7 +820,11 @@ fn bind_occurrences(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
                     if (external_signature(target) < 0 && platform_signature(target) < 0 && builtin_choice_kind(target) == 0 && type_prefix_kind(target) == 0 && console_print_kind(target) == 0) {
                         if (target < 0) { return fail(errors, row, target) }
                         let cat = decl_category(declarations, target)
-                        if (write && cat != local_var_decl() && cat != global_var_decl()) {
+                        // PLAN-1142 T-05: writing an element through a `let`
+                        // binding is interior mutation of the list, not a write
+                        // to the binding (the oracle runs it).
+                        let element_write = node_kind == "index-assign-stmt"
+                        if (write && !element_write && cat != local_var_decl() && cat != global_var_decl()) {
                             return fail(errors, row, bind_immutable())
                         }
                     }

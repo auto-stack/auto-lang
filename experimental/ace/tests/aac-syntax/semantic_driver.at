@@ -79,6 +79,7 @@ use app.typecheck.mismatch_predicate_str
 use app.typecheck.list_new_empty_error
 use app.typecheck.legacy_to_uint_error
 use app.typecheck.inference_error
+use app.typecheck.propagate_incompatible
 use app.typecheck.undefined_type
 use app.typecheck.ambiguous_candidates
 use app.typecheck.instances_unsupported_source
@@ -93,6 +94,7 @@ use app.instances_core.instance_arity
 use app.instances_core.instance_arity_mismatch
 use app.instances_core.instance_arg_kind
 use app.instances_core.instance_const_range
+use app.instances_core.instance_inference_conflict
 use app.instances_core.instance_constraint
 use app.instances_core.instance_recursive
 use app.instances_core.instance_unsupported
@@ -228,6 +230,9 @@ fn diagnostic_stage(code int) Str {
     if (code == instance_arg_kind()) { return " resolve explicit instance argument kind does not match template parameter" }
     if (code == instance_arity_mismatch()) { return " resolve explicit type argument count disagrees with template parameters" }
     if (code == inference_error()) { return " resolve unannotated parameter type inference failed" }
+    if (code == bind_immutable()) { return " verify a let binding cannot be assigned" }
+    if (code == propagate_incompatible()) { return " resolve a question propagation outside a function has nothing to propagate into" }
+    if (code == instance_inference_conflict()) { return " resolve arguments disagree on the inferred type parameter" }
     if (code == ambiguous_candidates()) { return " resolve several claimed specs provide this member" }
     if (code == instances_unsupported_source()) { return " resolve explicit instance arguments on a member that declares no parameters" }
     if (code == cte_undefined_macro()) { return " resolve the macro is not one of the known compile-time macros" }
@@ -271,7 +276,7 @@ fn diagnostic_name(code int) Str {
     if (code == bind_unresolved()) { return "bind.unresolved" }
     if (code == source_unresolved()) { return "source.unresolved" }
     if (code == nested_fn_capture()) { return "source.nested-fn-no-capture" }
-    if (code == bind_immutable()) { return "bind.immutable" }
+    if (code == bind_immutable()) { return "verify.immutable-write" }
     if (code == bind_budget()) { return "resource.semantic" }
     if (code == bind_arguments()) { return "bind.arguments" }
     if (code == argument_missing() || code == argument_duplicate() || code == argument_unknown()) { return "source.argument" }
@@ -362,6 +367,8 @@ fn diagnostic_name(code int) Str {
     if (code == instance_arg_kind()) { return "source.instances-argument-kind" }
     if (code == instance_arity_mismatch()) { return "type-arity-mismatch" }
     if (code == inference_error()) { return "source.inference" }
+    if (code == propagate_incompatible()) { return "source.propagate-incompatible" }
+    if (code == instance_inference_conflict()) { return "type-mismatch" }
     return "internal.semantic"
 }
 
