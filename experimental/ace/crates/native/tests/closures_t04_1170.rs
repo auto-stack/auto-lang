@@ -128,7 +128,9 @@ fn negative_controls_wrong_exit_and_named_rejection() {
     assert_ne!(t.exit_code, Some(0), "an out-of-range read must not exit 0");
     assert_ne!(t.exit_code, Some(7), "exit");
 
-    // (b) the kept named rejection.
+    // (b) PLAN-1223 lifted the Copy-element restriction on AC so owned-element
+    // places (`List<Str>.filter`) now execute natively; keep a genuine named
+    // rejection negative control (type-mismatched closure parameter).
     let owned_place = r#"fn main() int {
     let xs = List<Str>.new(["a", "b"])
     let ys = xs.filter(fn(s Str) bool { return s.len() > 0 })
@@ -136,13 +138,20 @@ fn negative_controls_wrong_exit_and_named_rejection() {
 }
 "#;
     let p = run("owned-place", owned_place);
-    assert!(!p.ok, "an owned-element place must stay rejected");
-    let err = p.error.expect("named rejection");
-    assert_eq!(err.code(), "mn.unsupported.place");
+    assert!(p.ok, "owned-element filter should run on AC after PLAN-1223: {:?}", p.error);
+    assert_eq!(p.exit_code, Some(2));
+
+    let bad_closure = r#"fn main() int {
+    let xs = List<Str>.new(["a", "b"])
+    let ys = xs.filter(fn(s int) bool { return s > 0 })
+    return ys.len()
+}
+"#;
+    let bad = run("bad-closure-param", bad_closure);
+    assert!(!bad.ok, "mismatched closure param type must stay rejected");
+    let err = bad.error.expect("named rejection");
     assert!(
-        err.message()
-            .contains("place element must be Copy (i32/bool)"),
-        "unexpected message: {}",
-        err.message()
+        !err.code().is_empty(),
+        "expected named rejection code, got empty"
     );
 }

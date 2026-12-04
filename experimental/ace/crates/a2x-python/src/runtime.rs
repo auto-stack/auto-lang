@@ -1070,6 +1070,18 @@ PORT_SPECS = {
     "process.cwd_bytes": (1, ("View", "View"), "int"),
     "process.chdir_w16": (1, ("View", "View", "View"), "int"),
     "process.chdir_bytes": (1, ("View",), "int"),
+    "process.spawn_piped_w16": (1, ("View", "View", "View"), "int"),
+    "process.spawn_piped_bytes": (1, ("View",), "int"),
+    "process.pipe_write": (1, ("View", "View", "View", "View", "View"), "int"),
+    "process.pipe_close": (1, ("View", "View"), "int"),
+    "process.try_wait": (1, ("View",), "int"),
+    "process.kill": (1, ("View",), "int"),
+    "signal.install": (1, ("View",), "int"),
+    "signal.poll": (1, (), "int"),
+    "signal.raise_self": (1, ("View",), "int"),
+    "tty.is_tty": (1, ("View",), "int"),
+    "tty.size": (1, ("View",), "int"),
+    "tty.set_raw": (1, ("View",), "int"),
     "math.private_square": (1, ("View",), "int"),
     "math.private_cube": (1, ("View",), "int"),
     "text.byte_length": (1, ("View",), "int"),
@@ -2096,6 +2108,11 @@ _SYS_PROC = {
     "process.cmdline_w16", "process.cmdline_fill_bytes", "process.run_argv_w16",
     "process.cwd_w16", "process.cwd_bytes", "process.chdir_w16",
     "process.chdir_bytes",
+    "process.spawn_piped_w16", "process.spawn_piped_bytes",
+    "process.pipe_write", "process.pipe_close",
+    "process.try_wait", "process.kill",
+    "signal.install", "signal.poll", "signal.raise_self",
+    "tty.is_tty", "tty.size", "tty.set_raw",
 }
 
 
@@ -2594,6 +2611,127 @@ def _sys_proc_op(op_id, args):
             if isinstance(e, OSError):
                 return _sys_io_error(e)
             return -4
+    if op_id in ("process.spawn_piped_w16", "process.spawn_piped_bytes"):
+        if op_id == "process.spawn_piped_w16":
+            cmd = _region_w16_to_path(args[0], args[1], args[2])
+        else:
+            try:
+                cmd = a2x_as_bytes(args[0]).decode("utf-8")
+            except UnicodeDecodeError:
+                return -4
+        if not cmd:
+            return -4
+        parts = [p for p in cmd.split("\x00") if p] if "\x00" in cmd else _split_win32_cmdline(cmd)
+        if not parts:
+            return -4
+        try:
+            p = subprocess.Popen(
+                parts,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+        except OSError as e:
+            return _sys_io_error(e)
+        _RT.sys_next += 1
+        pid = _RT.sys_next
+        _RT.sys_procs[pid] = {"p": p, "hi": 0, "stdin_closed": False}
+        return pid
+    if op_id == "process.pipe_write":
+        pid = a2x_i32(args[0])
+        rec = _RT.sys_procs.get(pid)
+        if rec is None:
+            return -2
+        p = rec["p"]
+        if rec.get("stdin_closed") or p.stdin is None:
+            return -3
+        buf = _RT.pio_bufs.get(a2x_i32(args[1]))
+        off = a2x_i32(args[2])
+        n = a2x_i32(args[3])
+        if buf is None or off < 0 or n < 0 or off + n > len(buf):
+            return -4
+        if n == 0:
+            return 0
+        try:
+            p.stdin.write(bytes(buf[off:off + n]))
+            p.stdin.flush()
+            return n
+        except OSError as e:
+            return _sys_io_error(e)
+    if op_id == "process.pipe_close":
+        pid = a2x_i32(args[0])
+        which = a2x_i32(args[1])
+        if which != 0:
+            return -4
+        rec = _RT.sys_procs.get(pid)
+        if rec is None:
+            return -2
+        p = rec["p"]
+        if rec.get("stdin_closed") or p.stdin is None:
+            return -3
+        rec["stdin_closed"] = True
+        try:
+            p.stdin.close()
+        except OSError:
+            pass
+        return 0
+    if op_id == "process.try_wait":
+        pid = a2x_i32(args[0])
+        rec = _RT.sys_procs.get(pid)
+        if rec is None:
+            return -2
+        rc = rec["p"].poll()
+        return -12 if rc is None else int(rc)
+    if op_id == "process.kill":
+        pid = a2x_i32(args[0])
+        rec = _RT.sys_procs.get(pid)
+        if rec is None:
+            return -2
+        p = rec["p"]
+        if not rec.get("stdin_closed") and p.stdin is not None:
+            rec["stdin_closed"] = True
+            try:
+                p.stdin.close()
+            except OSError:
+                pass
+        if p.poll() is None:
+            p.kill()
+            p.wait()
+        return 0
+    if op_id == "signal.install":
+        mask = a2x_i32(args[0])
+        if mask < 0 or mask > 3:
+            return -4
+        _RT.sig_mask = mask
+        return 0
+    if op_id == "signal.poll":
+        mask = getattr(_RT, "sig_mask", 0)
+        latch = getattr(_RT, "sig_latch", 0)
+        _RT.sig_latch = 0
+        return latch & mask
+    if op_id == "signal.raise_self":
+        sig = a2x_i32(args[0])
+        if sig not in (1, 2):
+            return -4
+        _RT.sig_latch = getattr(_RT, "sig_latch", 0) | sig
+        return 0
+    if op_id == "tty.is_tty":
+        import sys as _sys
+        sid = a2x_i32(args[0])
+        if sid == 0:
+            return 1 if _sys.stdin.isatty() else 0
+        if sid == 1:
+            return 1 if _sys.stdout.isatty() else 0
+        if sid == 2:
+            return 1 if _sys.stderr.isatty() else 0
+        return -4
+    if op_id == "tty.size":
+        sid = a2x_i32(args[0])
+        if sid not in (0, 1, 2):
+            return -4
+        return 0
+    if op_id == "tty.set_raw":
+        return -14
     return -10
 
 

@@ -829,7 +829,11 @@ impl<'a, 'v> CollLowerC<'a, 'v> {
             }
             hir::Stmt::If { cond, then, els } => {
                 let c = self.expr(*cond)?;
-                self.out.push(format!("if ({}) {{", c));
+                // Materialize into a bool temporary so constant conditions
+                // (e.g. `if (true)` / `for (true)`) do not trigger MSVC C4127.
+                let t = self.fresh_temp();
+                self.out.push(format!("bool {} = (bool)({});", t, c));
+                self.out.push(format!("if ({}) {{", t));
                 self.block(*then)?;
                 if let Some(eb) = els {
                     self.out.push("} else {".to_string());

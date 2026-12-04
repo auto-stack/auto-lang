@@ -444,12 +444,26 @@ fn v08_surface_manifest_and_five_end_exercise() {
     // so undeclared modules still fail while PLAN-972's 8-module public surface
     // remains pinned.
     const EXTRA_M2_STDLIB_MODULES: &[&str] = &[
+        "algo",
+        "ansi",
+        "archive",
+        "cancel",
+        "cli",
+        "collections",
+        "config",
+        "crypto",
         "csvstream",
         "datetime",
         "digest",
+        "digest_io",
+        "ffi_frame",
         "gzip",
         "jsonstream",
+        "log",
+        "memstorage",
         "regex",
+        "streamio",
+        "sync",
         "unicode",
         "url",
     ];

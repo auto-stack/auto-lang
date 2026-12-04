@@ -246,7 +246,7 @@ fn main() int {{
     return 0
 }}"#
     );
-    let keep = &["bytes", "text", "syscommon", "sysplat_win", "io", "process"];
+    let keep = &["bytes", "text", "syscommon", "sysplat_win", "sysplat_win_proc", "cancel", "datetime", "time", "io", "process"];
     let (exe, store, bdir) = build_a2r_exe("v03_cap", &src, keep);
     let out = std::process::Command::new(&exe)
         .current_dir(&bdir)

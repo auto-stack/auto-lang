@@ -1568,6 +1568,7 @@ struct SysHandle {
     dir: Option<std::fs::ReadDir>,
     pending: Option<String>,
     child: Option<std::process::Child>,
+    stdin: Option<std::process::ChildStdin>,
     out: Option<std::process::ChildStdout>,
     err: Option<std::process::ChildStderr>,
     hi: u32,
@@ -1729,6 +1730,7 @@ pub fn a2x_file_open_w16(region: i32, uoff: i32, ulen: i32, flags: i32) -> i32 {
                     out: None,
                     err: None,
                     hi: 0,
+                    stdin: None,
                     closed: false,
                 });
                 if id > 0 {
@@ -1754,6 +1756,7 @@ pub fn a2x_file_open_bytes(path: &str, flags: i32) -> i32 {
                     out: None,
                     err: None,
                     hi: 0,
+                    stdin: None,
                     closed: false,
                 });
                 if id > 0 {
@@ -2156,6 +2159,7 @@ pub fn a2x_dir_open_w16(region: i32, uoff: i32, ulen: i32) -> i32 {
                     out: None,
                     err: None,
                     hi: 0,
+                    stdin: None,
                     closed: false,
                 });
                 if id > 0 {
@@ -2180,6 +2184,7 @@ pub fn a2x_dir_open_bytes(path: &str) -> i32 {
                 out: None,
                 err: None,
                 hi: 0,
+                stdin: None,
                 closed: false,
             });
             if id > 0 {
@@ -2586,6 +2591,7 @@ pub fn a2x_proc_spawn_w16(region: i32, uoff: i32, ulen: i32, mode: i32) -> i32 {
                     out,
                     err,
                     hi: 0,
+                    stdin: None,
                     closed: false,
                 })
             }
@@ -2638,6 +2644,7 @@ pub fn a2x_proc_spawn_bytes(blob: &str, mode: i32) -> i32 {
                     out,
                     err,
                     hi: 0,
+                    stdin: None,
                     closed: false,
                 })
             }
@@ -2938,6 +2945,7 @@ pub fn a2x_proc_spawn_in_dir_w16(
                     out,
                     err,
                     hi: 0,
+                    stdin: None,
                     closed: false,
                 })
             }
@@ -2985,12 +2993,236 @@ pub fn a2x_proc_spawn_in_dir_bytes(blob: &str, dir: &str, mode: i32) -> i32 {
                     out,
                     err,
                     hi: 0,
+                    stdin: None,
                     closed: false,
                 })
             }
             Err(e) => map_io_err(&e),
         }
     }
+}
+
+static A2X_SIG_LATCH: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+static A2X_SIG_MASK: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
+pub fn a2x_proc_spawn_piped_w16(region: i32, uoff: i32, ulen: i32) -> i32 {
+    unsafe {
+        let Some(cmd) = region_w16_to_string(region, uoff, ulen) else {
+            return -4;
+        };
+        let parts = split_cmdline(&cmd);
+        if parts.is_empty() {
+            return -4;
+        }
+        let mut command = std::process::Command::new(&parts[0]);
+        for a in &parts[1..] {
+            command.arg(a);
+        }
+        command
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped());
+        match command.spawn() {
+            Ok(mut child) => {
+                let stdin = child.stdin.take();
+                let out = child.stdout.take();
+                let err = child.stderr.take();
+                let id = sys_insert(SysHandle {
+                    kind: H_PROC,
+                    file: None,
+                    dir: None,
+                    pending: None,
+                    child: Some(child),
+                    out,
+                    err,
+                    hi: 0,
+                    stdin: None,
+                    closed: false,
+                });
+                if id > 0 {
+                    if let Some(sl) = sys_slot(id) {
+                        sl.stdin = stdin;
+                    }
+                }
+                id
+            }
+            Err(e) => map_io_err(&e),
+        }
+    }
+}
+
+pub fn a2x_proc_spawn_piped_bytes(blob: &str) -> i32 {
+    unsafe {
+        let parts: Vec<String> = blob
+            .split('\0')
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string())
+            .collect();
+        if parts.is_empty() {
+            return -4;
+        }
+        let mut command = std::process::Command::new(&parts[0]);
+        for a in &parts[1..] {
+            command.arg(a);
+        }
+        command
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped());
+        match command.spawn() {
+            Ok(mut child) => {
+                let stdin = child.stdin.take();
+                let out = child.stdout.take();
+                let err = child.stderr.take();
+                let id = sys_insert(SysHandle {
+                    kind: H_PROC,
+                    file: None,
+                    dir: None,
+                    pending: None,
+                    child: Some(child),
+                    out,
+                    err,
+                    hi: 0,
+                    stdin: None,
+                    closed: false,
+                });
+                if id > 0 {
+                    if let Some(sl) = sys_slot(id) {
+                        sl.stdin = stdin;
+                    }
+                }
+                id
+            }
+            Err(e) => map_io_err(&e),
+        }
+    }
+}
+
+pub fn a2x_proc_pipe_write(ph: i32, region: i32, off: i32, len: i32, _timeout_ms: i32) -> i32 {
+    unsafe {
+        if off < 0 || len < 0 {
+            return -4;
+        }
+        let Some(sl) = sys_slot(ph) else {
+            return -2;
+        };
+        if sl.kind != H_PROC {
+            return -3;
+        }
+        let Some(stdin) = sl.stdin.as_mut() else {
+            return -3;
+        };
+        let Some(bytes) = region_bytes(region, off, len) else {
+            return -4;
+        };
+        if bytes.is_empty() {
+            return 0;
+        }
+        use std::io::Write;
+        match stdin.write_all(&bytes) {
+            Ok(()) => {
+                let _ = stdin.flush();
+                bytes.len() as i32
+            }
+            Err(e) => map_io_err(&e),
+        }
+    }
+}
+
+pub fn a2x_proc_pipe_close(ph: i32, which: i32) -> i32 {
+    unsafe {
+        if which != 0 {
+            return -4;
+        }
+        let Some(sl) = sys_slot(ph) else {
+            return -2;
+        };
+        if sl.kind != H_PROC {
+            return -3;
+        }
+        if sl.stdin.take().is_none() {
+            return -3;
+        }
+        0
+    }
+}
+
+pub fn a2x_proc_try_wait(ph: i32) -> i32 {
+    unsafe {
+        let Some(sl) = sys_slot(ph) else {
+            return -2;
+        };
+        if sl.kind != H_PROC {
+            return -3;
+        }
+        let Some(child) = sl.child.as_mut() else {
+            return -3;
+        };
+        match child.try_wait() {
+            Ok(Some(st)) => st.code().unwrap_or(-1),
+            Ok(None) => -12,
+            Err(e) => map_io_err(&e),
+        }
+    }
+}
+
+pub fn a2x_proc_kill(ph: i32) -> i32 {
+    unsafe {
+        let Some(sl) = sys_slot(ph) else {
+            return -2;
+        };
+        if sl.kind != H_PROC {
+            return -3;
+        }
+        sl.stdin = None;
+        if let Some(child) = sl.child.as_mut() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        0
+    }
+}
+
+pub fn a2x_signal_install(mask: i32) -> i32 {
+    if !(0..=3).contains(&mask) {
+        return -4;
+    }
+    A2X_SIG_MASK.store(mask, std::sync::atomic::Ordering::SeqCst);
+    0
+}
+
+pub fn a2x_signal_poll() -> i32 {
+    let mask = A2X_SIG_MASK.load(std::sync::atomic::Ordering::SeqCst);
+    A2X_SIG_LATCH.swap(0, std::sync::atomic::Ordering::SeqCst) & mask
+}
+
+pub fn a2x_signal_raise_self(sig: i32) -> i32 {
+    if sig != 1 && sig != 2 {
+        return -4;
+    }
+    A2X_SIG_LATCH.fetch_or(sig, std::sync::atomic::Ordering::SeqCst);
+    0
+}
+
+pub fn a2x_tty_is_tty(stream_id: i32) -> i32 {
+    use std::io::IsTerminal;
+    match stream_id {
+        0 => i32::from(std::io::stdin().is_terminal()),
+        1 => i32::from(std::io::stdout().is_terminal()),
+        2 => i32::from(std::io::stderr().is_terminal()),
+        _ => -4,
+    }
+}
+
+pub fn a2x_tty_size(stream_id: i32) -> i32 {
+    if !(0..=2).contains(&stream_id) {
+        return -4;
+    }
+    0
+}
+
+pub fn a2x_tty_set_raw(_enable: i32) -> i32 {
+    -14
 }
 "#;
 

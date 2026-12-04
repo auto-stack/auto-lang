@@ -511,23 +511,26 @@ pub fn push_str_arg(vm: &crate::vm::engine::AutoVM, task: &mut crate::vm::task::
 #[cfg(test)]
 mod tests {
     use super::*;
-    use auto_val::{Array, Node, Value};
+    use auto_val::{Node, Value};
 
     #[test]
     fn heap_object_to_json_serializes_auto_val_node() {
-        let mut vm = crate::vm::engine::AutoVM::new();
-        let tags_arr = Array::from(vec![
-            Value::str("intro"),
-            Value::str("w2"),
-        ]);
-        let tags_id = vm.alloc_heap_object(Box::new(tags_arr));
+        let vm = crate::vm::engine::AutoVM::new_without_host_snapshot(
+            crate::vm::virt_memory::VirtualFlash::new(1024),
+            1024,
+        );
+        let tags_list = crate::vm::types::ListData::<Value> {
+            elems: vec![Value::str("intro"), Value::str("w2")],
+            storage: None,
+        };
+        let tags_id = vm.insert_heap_object(tags_list);
 
         let mut node = Node::new("Note");
         node.set_prop("id", Value::Int(1));
         node.set_prop("title", Value::str("Welcome"));
         node.set_prop("pinned", Value::Bool(true));
         node.set_prop("tags", Value::Int(tags_id as i32));
-        let node_id = vm.alloc_heap_object(Box::new(node));
+        let node_id = vm.insert_heap_object(node);
 
         let json = heap_object_to_json(&vm, node_id, 0).expect("Node must serialize to JSON");
         let parsed: serde_json::Value = serde_json::from_str(&json).expect("valid JSON");

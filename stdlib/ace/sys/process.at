@@ -54,6 +54,9 @@ use std.syscommon.json_escape
 use std.syscommon.read_region_bytes
 use std.syscommon.ticks16
 use std.syscommon.ticks64
+use std.cancel.scope_is_cancelled
+use std.cancel.CANCEL_ERR_CANCELLED
+use std.time.sleep_ms
 
 // ---- argv / cwd (D-05) ----------------------------------------------------------
 
@@ -350,7 +353,7 @@ fn parse_json_str_at(s Str, qpos int) JsonStrStep {
             if (cp < 32) { return JsonStrStep(-1, "") }
             if (cp == 34) {
                 if (i > run_start) { acc = acc + s.slice(run_start, i).clone() }
-                return JsonStrStep(i + 1, acc.move)
+                return JsonStrStep(i + 1, acc.clone())
             }
             if (cp == 92) {
                 if (i > run_start) { acc = acc + s.slice(run_start, i).clone() }
@@ -384,29 +387,36 @@ fn parse_json_args_list(s Str) ?List<Str> {
     var i = skip_json_ws(s.clone(), 0)
     if (i >= n || s.char_at(i).to_codepoint() != 91) { return None }
     i = skip_json_ws(s.clone(), i + 1)
+    var done = false
     if (i < n && s.char_at(i).to_codepoint() == 93) {
-        if (skip_json_ws(s.clone(), i + 1) == n) { return Some(out.move) }
-        return None
+        if (skip_json_ws(s.clone(), i + 1) == n) { done = true } else { return None }
     }
-    let t16 = ticks16()
-    let t64 = ticks64()
-    for a in t16 {
-        for b in t64 {
-            let st = parse_json_str_at(s.clone(), i)
-            if (st.next < 0) { return None }
-            var piece = st.value.clone()
-            out.push(piece.move)
-            i = skip_json_ws(s.clone(), st.next)
-            if (i >= n) { return None }
-            let sep = s.char_at(i).to_codepoint()
-            if (sep == 93) {
-                if (skip_json_ws(s.clone(), i + 1) == n) { return Some(out.move) }
-                return None
+    if (!done) {
+        let t16 = ticks16()
+        let t64 = ticks64()
+        for a in t16 {
+            if (done) { break }
+            for b in t64 {
+                let st = parse_json_str_at(s.clone(), i)
+                if (st.next < 0) { return None }
+                var piece = st.value.clone()
+                out.push(piece.move)
+                i = skip_json_ws(s.clone(), st.next)
+                if (i >= n) { return None }
+                let sep = s.char_at(i).to_codepoint()
+                if (sep == 93) {
+                    if (skip_json_ws(s.clone(), i + 1) == n) {
+                        done = true
+                        break
+                    }
+                    return None
+                }
+                if (sep != 44) { return None }
+                i = skip_json_ws(s.clone(), i + 1)
             }
-            if (sep != 44) { return None }
-            i = skip_json_ws(s.clone(), i + 1)
         }
     }
+    if (done) { return Some(out.move) }
     return None
 }
 
@@ -582,7 +592,7 @@ fn drain_pipe_timed(ph int, which int, reg int, cap int, timeout_ms int) ?List<i
     for (true) {
         let n = pf_pipe_read(ph, which, reg, 0, 4096, tmo)
         if (n == 0) {
-            return Some(out.move)
+            break
         }
         if (n < 0) {
             return None
@@ -594,7 +604,7 @@ fn drain_pipe_timed(ph int, which int, reg int, cap int, timeout_ms int) ?List<i
             return None
         }
     }
-    return None
+    return Some(out.move)
 }
 
 pub fn shell_exec(cmd Str, timeout_ms int) Str {
@@ -854,9 +864,9 @@ pub fn child_wait_cancel(ph int, tree List<int>, scope_id int, poll_ms int, tota
     let t64 = ticks64()
     for a in t64 {
         for b in t64 {
-            if (std.cancel.scope_is_cancelled(tree, scope_id)) {
+            if (scope_is_cancelled(tree, scope_id)) {
                 let _k = child_kill(ph)
-                return std.cancel.CANCEL_ERR_CANCELLED()
+                return CANCEL_ERR_CANCELLED()
             }
             let st = child_try_wait(ph)
             if (st != -12) {
@@ -866,7 +876,7 @@ pub fn child_wait_cancel(ph int, tree List<int>, scope_id int, poll_ms int, tota
                 let _k = child_kill(ph)
                 return -11
             }
-            let _s = std.time.sleep_ms(step)
+            let _s = sleep_ms(step)
             elapsed = elapsed + step
         }
     }

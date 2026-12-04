@@ -1430,9 +1430,9 @@ pub fn http_sse_next(body_handle int) HttpSseEvent {
                         ok: true,
                         done: false,
                         err: HTTP_OK(),
-                        event: cur_event.move,
-                        data: cur_data.move,
-                        id: cur_id.move
+                        event: cur_event.clone(),
+                        data: cur_data.clone(),
+                        id: cur_id.clone()
                     }
                 }
             } else {

@@ -3231,6 +3231,18 @@ fn platform_port_id(symbol: &str) -> Result<String, A2xReject> {
         "process.cwd_bytes" => "process.cwd_bytes",
         "process.chdir_w16" => "process.chdir_w16",
         "process.chdir_bytes" => "process.chdir_bytes",
+        "process.spawn_piped_w16" => "process.spawn_piped_w16",
+        "process.spawn_piped_bytes" => "process.spawn_piped_bytes",
+        "process.pipe_write" => "process.pipe_write",
+        "process.pipe_close" => "process.pipe_close",
+        "process.try_wait" => "process.try_wait",
+        "process.kill" => "process.kill",
+        "signal.install" => "signal.install",
+        "signal.poll" => "signal.poll",
+        "signal.raise_self" => "signal.raise_self",
+        "tty.is_tty" => "tty.is_tty",
+        "tty.size" => "tty.size",
+        "tty.set_raw" => "tty.set_raw",
         other => {
             return Err(A2xReject::unsupported_expr(format!(
                 "platform operation `{other}` has no python port"
