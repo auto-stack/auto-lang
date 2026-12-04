@@ -147,6 +147,7 @@ created: 2026-12-04
 - `stage: review | plan_id: PLAN-1219 | commit: cb85c0527c9ca60ebb1b974cb19a249d7361aeed | outcome: pass` — 独立复审通过：`T-01..T-07` 与 `AC-1..AC-4` 全部兑现，20 个变更文件无 `docs/plans/attachments/`、无 >5MB 文件、无 workaround、新增文件零告警；规范 SHA-256：`docs/specs/stdlib/design/av-c-provider-coverage.md`=`6AA8C0A648D1DCBB1A5F49B626F059E96D45B12E90A918D86B0BF49A0D89B04F`，`docs/specs/stdlib/design/av-rust-provider-coverage.md`=`711F2F2B83332923BDCB8B42FA022B158B5D80C9C80CA846D51C010D6F13C96A`，`docs/specs/ace-migration/m2-host.md`=`2A24A221B0281FCD2C18CFDBA12C54680AE5D9B05A98D9B633032FFB89AAC569`。
 - `stage: merged | plan_id: PLAN-1219 | commit: cb85c0527c9ca60ebb1b974cb19a249d7361aeed | outcome: pass` — 已 `--ff-only` 合入 `master`，三份规范 SHA-256 与 worktree 复核完全一致。
 - `stage: archived | plan_id: PLAN-1219 | status: archived | outcome: pass` — 已通过 `git mv` 移入 `docs/plans/archive/` 并更新 Design 72 与交付路线 §43 状态。
+- `stage: cleaned | plan_id: PLAN-1219 | outcome: pass` — 路径对账：`wt-guard.ps1` 检查 `clean`，已移除 worktree `D:/autostack/.wt/lang-1219/auto-lang`、分支 `plan-1219-dev`、空组目录 `D:/autostack/.wt/lang-1219`、Windows `D:/autostack/plan-artifacts/plan-1219/`（`wt_exists=False`, `artifacts_exists=False`）及 Linux VM `/home/visus/plan-artifacts/plan-1219/`，无散落目录。
 
 ---
 
