@@ -33,7 +33,7 @@ fixture（`crates/auto-lang-ace-host/tests/p984_embed.rs`，固定组 `ace-host`
 （e0_facade/t970/sdk_pack 等）按原身份复用，本切片新增的只是**实际仓外 consumer**
 与组合合同。
 
-## B 批次阶段收据（非 OS 产品全齐 + OS-064 在途，合同见 PLAN-984 §5）
+## B 批次阶段收据（非 OS 产品全齐 + OS-064 已归档，合同见 PLAN-984 §5）
 
 984 全部 6 个非 OS 产品批次（`EMBED` / `SHELL` / `AI` / `EDIT` / `CODERS` / `CODER`）及两项非清单可达消费者子批次（`B-CLOSURE-BOOK` / `B-CLOSURE-ASHGUI`）均已通过独立只读复审并合入对应主线；`B-CLOSURE` 与 `T-05..T-07` 仅余 `auto-os/PLAN-064` 最终交付与 `UK-10`（`F-06 auto-gen`）用户裁定。
 
@@ -77,8 +77,13 @@ fixture（`crates/auto-lang-ace-host/tests/p984_embed.rs`，固定组 `ace-host`
 - **`B-CLOSURE-BOOK`（`F-10 book`）**：`book@fe30cc9`（按 `SD-02` 选项 A 交付，独立复审 `b2dd1d94-ba64-419f-897a-096cbccffbbb` **PASS**）；彻底解耦旧 `auto-lang` 依赖，581 个 `main.at` 零改动；`ace_oracle` **6/6 PASS** + `listings` **78/78 active PASS**（950 ignored 具名处置）。
 - **`B-CLOSURE-ASHGUI`（`F-13 ash-gui/ash-server`）**：`auto-shell@bcbada0` + `auto-lang@ff89f833ab`（独立复审 `719d4186-8186-4393-a06e-38efdee92ede` **PASS**）；`ash-server` **22/22 PASS**、`p1157_state_carry_bridge` **16/16 PASS**、`ace-core adapter` **15/15 PASS**、`auto-shell` **19/19 PASS**；`D-984-03` 仅余 `PLAN-986` 安装产物 GUI smoke 腿。
 
-### OS-064 阶段指针（`auto-os@8767507`，76/103 在途）
+### OS-064 归档收据（`auto-os main@66661fd`，closeout `110e834`；`PLAN-064` r32 `103/103` 已归档）
 
-- **已交付子项**：`auto-os@8767507` 阶段推进至 `76/103`（`apps.manifest` 29 活跃 + 1 已由 `PLAN-092` `19a2668` 退役合入 `013-todo` 的 `kanban` = 30；其中 `24` 项 `launch: "ace"` + `1` 项 `B-A29 auto-scape@33fb87a` 原生交付）。
-- **已落主接收入账**：`B-A08 (028-launcher)` 已由 `auto-launcher@92ff75c` / `auto-os@74e4ff5` 正式交付（`tests/ace_acceptance.py` 2/2 PASS，独立复审 `18e01e2c` **PASS**），对应义务 `F-08` 闭合。
-- **仍待 OS-064 完成**：剩余 4 个独立 App（`B-A02 auto-musk`、`B-A03 jade-garden`、`B-A10 jade-edit`、`B-A28 os-config`）及 `B-HOST` / `B-PROOF` / `B-ASSEMBLY` / `T-05..T-07`。
+- **来源**：`auto-os/docs/plans/archive/064-ace-desktop-and-app-migration-batches.md`（`status: archived`、r32、`103/103`；归档提交 `b6f303a`，`6f5782d` 为 `B-HOST` + `B-PROOF` + `V-MIX` + `SD-01`，均 `main@110e834` 祖先）；正式报告 `auto-os/docs/reports/plan-064-ace-migration-closeout.md`；规范 `SD-01` `auto-os/docs/specs/shell/ace-desktop-and-app-compatibility.md`（SHA-256 前 16 `84d9a5fbbbe218d7`，closeout 提交后的终值）、`SD-02` `15dd84148e9ee0e1`、`SD-03` `c954312d398d38c2`。
+- **交付面（按归档正文与 closeout，不外推）**：`B-HOST` / `B-PROOF` / `V-MIX`（`ace_host.rs` 的 `--ace-launch` / `--ace-stamp-candidate` / `--ace-engine <ace|a2r|ac>`，`vm` / `legacy` 与篡改 manifest fail-closed）；`A01`–`A30` 逐批 I/V/R 全闭，`apps.manifest` 29 活跃（28 `launch: "ace"` + 1 `launch: "native"` `auto-scape`）+ `auto-kanban` 退役由 `013-todo` 承接，合计仍是 A01–A30 的 30 个身份；`V-SHELL-AGE`、画廊容器与桌面 Vue 车道。
+- **独立复审**：`B-HOST & B-PROOF`（`d9a104a9`）PASS；`B-ASSEMBLY-R & T-05`（`7c2e13e7`）PASS（0 P0/P1/P2）。
+- **归档后在 `main` 上的门**：`check-app-submodules.ps1` `healthy`（`manifest_repo_entries=28 missing_pac_at=0`）；`test_v_shell_age.py --strict-shell` 18/18；`test_galleries_ace.py` 4/4；`test_vue_desktop_track.py` 3/3；`test_v_neg_and_ba01.py` 5/5；`test_host_proof_mix.py` 4/4；`cargo test -p os-desktop --offline` 36/36 + 5/5。
+- **985 侧接收（本节只落有直接归档收据的行）**：`S-20`（media/image 域，`B-A20` / `B-A21` / `B-A22`）、`S-21`（terminal 域，`B-A04 auto-term`）、`F-02`（OS Apps 载体，A01–A30 产品矩阵）、`F-03`（jade-garden，`B-A03`）、`F-04`（auto-musk，`B-A02`；`MUSK_BACKEND=vm` opt-in 车道归 `987`，`D-984-10`）由 `pending` 转 `landed`。
+- **随收据保留的具名边界（不阻断上述接收）**：`shell/desktop.at` 的 A2R 车道（`MenuRemove` 命中 `a2x.unsupported-stmt`，`D-984-08` → `PLAN-1249`）；`shell/*.at` 的 AC 车道缺同源 `ac_text_runtime.lib`（`D-984-09` → `PLAN-986`）；`auto-term` 的 `a2r-std` / `auto-lang` 路径钉归 `987`（`D-984-10`）；`ui-gallery` 仍是 Vue 生产构建（`render: "vue"`）。
+- **仍留 `pending` 的 OS 行**：`F-01`（桌面 `shell/*.at` 的 A2R / AC 车道未闭）、`F-14`（`config` 腿待 `984 B-CLOSURE-V`）、`K-03`、`K-05`（归档收据无直接覆盖，待 `984` / `986` / `987` 收口）。
+- **保留件**：`D:/autostack/plan-artifacts/plan-064/` 下 4 文件（`ace-candidate.json`、`auto-ui-tool.exe`、`ui-desktop.exe`、`auto.exe`）具名持有，owner `PLAN-064 → PLAN-984 & PLAN-985`，直至 M2-B 发行打包取代该 debug 候选路径。

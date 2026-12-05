@@ -113,3 +113,10 @@ AV 视图逐 required 行真实执行，新增 control-effects / source-change /
 - **正式接收**：将 [m2-os-apps.md](m2-os-apps.md)（SHA-16 `c5ec2d5ffe431739`）沉淀的 `984` 全部 6 个非 OS 产品批次（`EMBED` / `SHELL` / `AI` / `EDIT` / `CODERS` / `CODER`）、非清单可达消费者子批次（`B-CLOSURE-BOOK` / `B-CLOSURE-ASHGUI`）以及 `auto-os/PLAN-064` 已落主的 `B-A08 (028-launcher)` 阶段收据纳入 M2-B 认证账本。
 - **账本状态（`ab-obligations.tsv`）**：由 `134/162 landed` 推进至 **`137/162 landed`（`25 pending`、`0 inflight`）**，新增落位 3 行（`F-05`、`F-08`、`F-09`），并重钉 `F-13` 至 `m2-os-apps.md:c5ec2d5ffe431739`。
 - **余留 `pending`（25 行，具名归属）**：`2` 行用户裁定延期（`B-04`、`B-06`）；`1` 行 M3/v0.7（`C-05`）；`1` 行 `PLAN-982`（`A-11`）；`9` 行 `PLAN-984` / `auto-os/PLAN-064`（`S-20`、`S-21`、`F-01`..`F-04`、`F-14`、`K-03`、`K-05`）；`12` 行 `PLAN-986` / `987` / `959` 安装切换与退役（`S-25`、`B-10`、`C-08`、`C-11`、`F-12`、`F-15`、`K-01`、`K-02`、`K-04`、`K-06`、`K-07`、`K-08`）。
+
+## PLAN-985 r49 阶段接收（M2-B 义务账本 142/162 landed）
+
+- **正式接收**：`auto-os/PLAN-064` 归档收据（r32、`103/103`，`b6f303a`；`main@66661fd`，closeout `110e834`）及其在 [m2-os-apps.md](m2-os-apps.md)（SHA-16 `c8e590c61a27464e`）的「OS-064 归档收据」节：`B-HOST` / `B-PROOF` / `V-MIX`、`A01`–`A30` 逐批 I/V/R、`V-SHELL-AGE`、画廊容器与桌面 Vue 车道，两份独立复审 PASS。
+- **账本状态（`ab-obligations.tsv`）**：由 `137/162 landed` 推进至 **`142/162 landed`（`20 pending`、`0 inflight`）**，新增落位 5 行（`S-20`、`S-21`、`F-02`、`F-03`、`F-04`），并重钉既有锚点 `F-05` / `F-08` / `F-09` / `F-13` 至 `m2-os-apps.md:c8e590c61a27464e`。
+- **随收据保留的具名边界**：`D-984-08`（桌面 `shell/*.at` A2R 车道 → `PLAN-1249`）、`D-984-09`（AC 车道缺同源 `ac_text_runtime.lib` → `PLAN-986`）、`D-984-10`（已交付产品内的旧引擎可达 → `987`）。
+- **余留 `pending`（20 行，具名归属）**：`2` 行用户裁定延期（`B-04`、`B-06`）；`1` 行 M3/v0.7（`C-05`）；`1` 行 `PLAN-982`（`A-11`）；`4` 行 `PLAN-984` / `auto-os/PLAN-064` 余项（`F-01`、`F-14`、`K-03`、`K-05`）；`12` 行 `PLAN-986` / `987` / `959` 安装切换与退役（`S-25`、`B-10`、`C-08`、`C-11`、`F-12`、`F-15`、`K-01`、`K-02`、`K-04`、`K-06`、`K-07`、`K-08`）。
