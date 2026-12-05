@@ -875,6 +875,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt { age-view-assign-stmt() {} }
             alt(profiles: [age-component, age-package]) { age-on-return() {} }
             alt(profiles: [age-package]) { age-on-assign() {} }
+            alt(profiles: [age-package]) { age-on-assign-soft() {} }
             alt(profiles: [age-package]) { age-on-var() {} }
             // PLAN-117（U05 029 真语料）：索引赋值（`used[best] = true`）须先于
             // 表达式语句（view-call）尝试——否则 `used[best]` 被当普通表达式
@@ -882,6 +883,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [age-component, age-package]) { age-on-index-set() {} }
             alt(profiles: [age-component]) { age-view-call-stmt() {} }
             alt { age-on-let() {} }
+            alt(profiles: [age-package]) { age-on-let-soft() {} }
             alt(profiles: [age-package]) { age-on-message() {} }
             alt(profiles: [age-package]) { age-on-focus() {} }
             alt { age-on-if() {} }
@@ -930,6 +932,10 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             // PLAN-1216 Wave 5d (`A06` tetris_store.at `var spawn []int = ...`): `spawn`
             // is a soft keyword in `age-package` (`task-item` is absent).
             alt(profiles: [age-package]) { r-spawn() {} }
+            // PLAN-1216 Wave 5o (`A10`/`A26`): allow soft keywords `tag`, `ext`, `has` as handler parameter names.
+            alt(profiles: [age-package]) { r-tag() {} }
+            alt(profiles: [age-package]) { r-ext() {} }
+            alt(profiles: [age-package]) { r-has() {} }
         }
         // PLAN-118：显式空参数表——`.Msg() ->` 绑定零参（payload 不绑定、
         // 由 check_handler_bindings 放行；与缺省 `.Msg ->` 的隐式零参区分）。
@@ -1384,12 +1390,14 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         age-on-stmt(profiles: [age-component, age-package], expect: "an `on` handler statement (`<field> = <expr>`; hook-local `let` / `if-else` allowed on both faces)") {
             alt(profiles: [age-package]) { age-on-member-assign() {} }
             alt { age-on-assign() {} }
+            alt(profiles: [age-package]) { age-on-assign-soft() {} }
             alt(profiles: [age-component, age-package]) { age-on-return() {} }
             alt(profiles: [age-package]) { age-on-var() {} }
             // 并集注记（F-R21-3）：980 on-if 刀先开组件面 if（let 仍包面专属）；
             // 本刀（排程⑤）两面同开 let+if——980 的「let 仍拒」G2 负控修订
             // 按 981 语义 reconcile（见 plan981_g2_hooks）。
             alt { age-on-let() {} }
+            alt(profiles: [age-package]) { age-on-let-soft() {} }
             alt { age-on-if() {} }
             // PLAN-1190（020/030 真语料 `for i in 0..length`）：handler 范围循环
             // 先于通用 `age-on-for`，避免 `0..length` 被 `condition-expr` 截断。
@@ -1456,6 +1464,25 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         age-var-name(profiles: [age-package]) {
             alt { ident() {} }
             alt { r-spawn() {} }
+            alt { r-ext() {} }
+            alt { r-has() {} }
+            alt { r-tag() {} }
+        }
+        // PLAN-1216 Wave 5o (`A26`/`A10`): package-only `let` / assignment forms
+        // admitting soft keywords (`ext`, `has`, `tag`, `spawn`) without altering
+        // shared `age-on-let` / `age-on-assign` grammar hashes on `age-component`.
+        age-on-let-soft(profiles: [age-package]) {
+            let(field: "kw") {}
+            age-var-name(field: "name") {}
+            opt { ann-ty(field: "ann") {} }
+            assign() {}
+            pratt(of: "wide-ops", field: "value") {}
+            opt { age-stmt-semi() {} }
+        }
+        age-on-assign-soft(profiles: [age-package]) {
+            age-var-name(field: "field") {}
+            age-assign-op(field: "op") {}
+            pratt(of: "wide-ops", field: "rhs") {}
         }
         age-on-message(profiles: [age-package], expect: "a widget message `.Name(arguments)`") {
             dot() {}
@@ -1518,12 +1545,14 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             // age-on-widget-stmt：置于通用赋值之前）。
             alt { age-view-assign-viewdata-stmt() {} }
             alt { age-on-assign() {} }
+            alt(profiles: [age-package]) { age-on-assign-soft() {} }
             alt { age-view-assign-stmt() {} }
             alt(profiles: [age-component, age-package]) { age-on-return() {} }
             // PLAN-105 T-02（U03 真语料 013）：分支/循环体里的调用语句
             // （`update_todo(…)` / `.Recompute()`）——与 handler 顶层同一条
             // 调用语句规则（PEG 序在赋值后，避免 `a.b(…)` 被误读为赋值）。
             alt { age-on-let() {} }
+            alt(profiles: [age-package]) { age-on-let-soft() {} }
             alt(profiles: [age-package]) { age-on-var() {} }
             alt(profiles: [age-package]) { age-on-message() {} }
             alt(profiles: [age-package]) { age-on-focus() {} }
@@ -1584,10 +1613,14 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             age-on-try-body() {}
             rbrace() {}
             r-catch(field: "catch")
-            opt(profiles: [age-package]) { ident(field: "err") {} }
+            opt(profiles: [age-package]) { age-on-try-catch-err() {} }
             lbrace(same-line: true) {}
             age-on-try-body() {}
             rbrace() {}
+        }
+        age-on-try-catch-err(profiles: [age-package]) {
+            alt { lparen() {} ident(field: "err") {} rparen() {} }
+            alt { ident(field: "err") {} }
         }
         age-on-try-body(profiles: [age-component, age-package]) {
             alt(profiles: [age-component]) { list-nl { age-on-branch-stmt() {} } }
@@ -4105,6 +4138,9 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             // 服务受检投影/价目仍由 `AGE_GFX_SERVICE_OPS` 决定（ctor 之外的
             // `.spawn` 未声明在表里时按共享 resolve 的未定义拒，不静默）。
             alt(profiles: [age-component, age-package]) { dot(same-line: true) r-spawn(same-line: true, field: "member") }
+            alt(profiles: [age-package]) { dot(same-line: true) r-ext(same-line: true, field: "member") }
+            alt(profiles: [age-package]) { dot(same-line: true) r-tag(same-line: true, field: "member") }
+            alt(profiles: [age-package]) { dot(same-line: true) r-has(same-line: true, field: "member") }
             alt(profiles: [text, text-record, age-h0, age-component, text-record-instances, host-console, collections, closures, packages-modules, packages-ct, numeric, aggregates, auto, packages-aggregates, scheduler, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, config-document, auto-packages]) { dot(same-line: true) r-move(same-line: true, field: "member") }
             alt(profiles: [text, text-record, age-h0, age-component, text-record-instances, host-console, packages-modules, packages-ct, packages-aggregates, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, config-document]) { dot(same-line: true) r-to(same-line: true) lparen(same-line: true) ident(field: "word") rparen() {} }
             // PLAN-961：`.as(T)` 数值转换后缀（T 为数值类型词；`.to(T)`
@@ -4303,6 +4339,9 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             // PLAN-1216 Wave 5d (`A06` tetris_store.at `var spawn []int = ...`): `spawn`
             // is a soft keyword in `age-package` (`task-item` is absent).
             alt(profiles: [age-package]) { r-spawn() {} }
+            // PLAN-1216 Wave 5o (`A26`/`A10`): soft keywords `ext`, `has` as atoms.
+            alt(profiles: [age-package]) { r-ext() {} }
+            alt(profiles: [age-package]) { r-has() {} }
             // PLAN-1094: a keyword-spelled NAME atom — ONLY the numeric
             // type words (`int`/`float`/`bool`/`i32`/… as the py lane's
             // builtin callables). Statement keywords (return/break/if/…)
@@ -4442,6 +4481,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         object-fields(profiles: [aggregates, auto, closures, scheduler, age-component, age-package, config-document, auto-packages]) {
             object-field() {}
             many { object-field-tail() {} }
+            opt(profiles: [age-package]) { comma() {} }
         }
         object-field-tail(profiles: [aggregates, auto, closures, scheduler, age-component, age-package, config-document, auto-packages]) {
             comma() {}
@@ -4480,6 +4520,9 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             // object-key position — flow-diagram's `{ from: …, to: … }` edge
             // records otherwise fell back out of the whole model list.
             alt { r-to(field: "key") }
+            alt(profiles: [age-package]) { r-tag(field: "key") }
+            alt(profiles: [age-package]) { r-ext(field: "key") }
+            alt(profiles: [age-package]) { r-has(field: "key") }
             alt(profiles: [auto, auto-packages]) { int-lit(field: "key") }
             alt(profiles: [auto, auto-packages]) { signed-object-key(field: "key") {} }
             alt(profiles: [auto, auto-packages]) { true-kw(field: "key") }

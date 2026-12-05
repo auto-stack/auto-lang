@@ -2964,7 +2964,7 @@ impl<'c, 'a> Walker<'c, 'a> {
                 }
             } else if text == "true" || text == "false" {
                 self.i += 1;
-            } else if text == "tag" && self.cx.age_face {
+            } else if matches!(text, "tag" | "ext" | "has" | "spec" | "spawn") && self.cx.age_face {
                 // PLAN-111（023 真语料）：`tag` 是软关键字，AGE 视图里作者把它
                 // 当表达式名（`button tag`——标签按钮的标签就是循环值）。文法
                 // 只在两个 AGE 面开了这个原子，投影同开口；其它面仍按关键字拒。
@@ -10692,7 +10692,7 @@ impl<'a> Engine<'a> {
                 };
                 Some(ComponentStmt::Return { value, span: self.cx.span_of(inner) })
             }
-            "age-on-assign" => {
+            "age-on-assign" | "age-on-assign-soft" => {
                 let field_leaf = self
                     .cx
                     .field_child(inner, "field")
@@ -10743,9 +10743,11 @@ impl<'a> Engine<'a> {
                     }))
                 }
             }
-            "age-on-let" | "age-on-var" => {
+            "age-on-let" | "age-on-var" | "age-on-let-soft" => {
                 let (let_node, mutable) = if self.rule_name_of(inner) == "age-on-var" {
                     (inner, true)
+                } else if self.rule_name_of(inner) == "age-on-let-soft" {
+                    (inner, false)
                 } else {
                     let variant = self.unwrap_child(inner);
                     let tail = self.cx.children(variant).into_iter()
@@ -13927,7 +13929,10 @@ impl<'a> Engine<'a> {
             // 表达式名（`button tag`——标签按钮的标签就是循环值）。文法只在
             // 两个 AGE 面开这个原子；投影同开口，其它面仍按关键字拒。
             if (ck == self.cx.k.tok_r_tag && self.cx.age_face)
-                || ((ck == self.cx.k.tok_r_spec || ck == self.cx.k.tok_r_spawn)
+                || ((ck == self.cx.k.tok_r_spec
+                    || ck == self.cx.k.tok_r_spawn
+                    || ck == self.cx.k.tok_r_ext
+                    || ck == self.cx.k.tok_r_has)
                     && self.cx.profile == SourceProfile::AgePackage)
             {
                 let span = self.cx.span_of(c);
@@ -14232,7 +14237,12 @@ impl<'a> Engine<'a> {
                 || self.cx.k.tok_r_nil.is_some_and(|n| mk == n)
                 // PLAN-968: `Task.spawn` member leaf (`spawn` is reserved).
                 || mk == self.cx.k.tok_r_spawn
-                || (self.cx.profile == SourceProfile::AgePackage && (mk == self.cx.k.tok_r_link || mk == self.cx.k.tok_r_task))
+                || (self.cx.profile == SourceProfile::AgePackage
+                    && (mk == self.cx.k.tok_r_link
+                        || mk == self.cx.k.tok_r_task
+                        || mk == self.cx.k.tok_r_ext
+                        || mk == self.cx.k.tok_r_tag
+                        || mk == self.cx.k.tok_r_has))
                 || (self.cx.profile.is_auto_language()
                     && (mk == self.cx.k.tok_r_await || mk == self.cx.k.tok_r_go))
                 // PLAN-1134（T-02）：AGE 两面接受 `.await` 后缀（`~T` 的显式

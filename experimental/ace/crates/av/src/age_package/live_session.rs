@@ -3026,5 +3026,81 @@ widget App {
         );
         assert!(v2.contains("8"), "continue must skip i==2 (1+3+4=8): {v2}");
     }
+
+    #[test]
+    fn p1216_w5o_age_package_soft_keywords_catch_parens_and_trailing_comma() {
+        let src = r#"
+widget App {
+    msg Msg {
+        Run,
+        TagToggle(str),
+    }
+    model {
+        var out str = ""
+    }
+    on {
+        .TagToggle(tag) -> {
+            let ext str = "md"
+            var has bool = false
+            has = true
+            var row = {
+                tag: tag,
+                ext: ext,
+                has: has,
+            }
+            var r_list = []
+            r_list.push({
+                tag: row.tag,
+                ext: row.ext,
+                has: row.has,
+            })
+            var ok_val str = ""
+            try {
+                let parsed = json.parse("{\"k\":\"ok\"}")
+                ok_val = parsed.k
+            } catch (e) {
+                ok_val = "err"
+            }
+            .out = r_list[0].tag + ":" + r_list[0].ext + ":" + ok_val
+        }
+        .Run -> {
+            .TagToggle("notes")
+        }
+    }
+    view { text .out {} }
+}
+"#;
+        let input = PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: "main".into(),
+            source: src.into(),
+            provider: None,
+        };
+        let compiled = compile_age_package_widget_runtime(
+            std::slice::from_ref(&input),
+            "app::main",
+            LegacyWidgetAlias::Accept,
+            &[PACKAGES_CAPABILITY.into()],
+        )
+        .expect("wave 5o soft keywords / catch (e) / trailing comma must compile");
+        let program = WidgetProgram::prepare(&compiled, "app::main").expect("prepare");
+        let limits = ExecLimits::default();
+        let session = program.open(1, &limits).expect("open");
+
+        session
+            .dispatch("Run", &[], &limits)
+            .expect("Run");
+        let v = format!(
+            "{:?}",
+            session
+                .package_view(&compiled.description, &compiled.widget_refs, &limits)
+                .unwrap()
+        );
+        assert!(
+            v.contains("notes:md:ok"),
+            "expected notes:md:ok in view, got: {v}"
+        );
+    }
 }
 
