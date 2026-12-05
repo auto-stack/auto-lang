@@ -37,7 +37,7 @@ Windows x64 MSVC，AAC Auto 主体和仓内 Rust 测试/机器后端。实施使
 
 用户于 2026-11-26 要求核查 1054 归档债务并起草后继计划，本次交付范围为仓内计划和追踪文档。与已落地的 CL 生产成果一起验证全部正式支持义务。
 
-1054 的 `UnsignedCandidate` 用于验证独立判定器路径，所用完整 CL 是合成收据，真实 31/551 的结果为 `cert.cl-incomplete`。消费 [1141](archive/1141-aac-cl-corpus-oracles-and-replay.md) 的语料和适配合同、[1142](1142-aac-cl-compiler-implementation-and-hir-verification.md) 的语言与 HIR 验收，以及 1068 对同一源码修订有效的逐项证据，1068 的 M2 三端签收与本计划的 AAC 签章各走相应门。 1054 复审也记录两种继承红。`aac_baseline` 摘要钉漂移沿 D-BATCH-01-PINS-STALE 的维护方处理，本包以实际 pin 检查和 owner 收据核对发布候选。空记录 oracle 的修复已见 1139/T-05，验证时核正式版本。
+1054 的 `UnsignedCandidate` 用于验证独立判定器路径，所用完整 CL 是合成收据，真实 31/551 的结果为 `cert.cl-incomplete`。消费 [1141](archive/1141-aac-cl-corpus-oracles-and-replay.md) 的语料和适配合同、[1142](archive/1142-aac-cl-compiler-implementation-and-hir-verification.md) 的语言与 HIR 验收，以及 1068 对同一源码修订有效的逐项证据，1068 的 M2 三端签收与本计划的 AAC 签章各走相应门。 1054 复审也记录两种继承红。`aac_baseline` 摘要钉漂移沿 D-BATCH-01-PINS-STALE 的维护方处理，本包以实际 pin 检查和 owner 收据核对发布候选。空记录 oracle 的修复已见 1139/T-05，验证时核正式版本。
 
 依据 [1054 归档](archive/1054-aac-generations-and-independent-certification.md)、[债务清单](KNOWN-DEBT-AND-RISKS.md)、[1068 现行任务](1068-ace-m2b-three-backend-parity-and-aac-proof.md) 与 [aac-certification.md](../specs/auto-ac/aac-certification.md).
 

@@ -1,6 +1,6 @@
 # PLAN-1142 Independent Review — r7 (2026-12-04)
 
-- **Plan**: `docs/plans/1142-aac-cl-compiler-implementation-and-hir-verification.md` (plan_revision 7, status `executing`)
+- **Plan**: `docs/plans/archive/1142-aac-cl-compiler-implementation-and-hir-verification.md` (plan_revision 7, status `executing`)
 - **Scope**: the six commits `9d170a2804..3ce8c54675` on `plan-1142-dev` (slices 1–6 of the 2026-12-04 continuation: `c1ac96544d`, `aafce54b1d`, `112141b957`, `c62264568b`, `64e2e22bd3`, `3ce8c54675`), the recorded plan-1142 evidence under `D:/autostack/plan-artifacts/plan-1142/`, and §7 AC-01..AC-06 / §8 T-01..T-12 against their own criteria (including §0 r5 items 1–4 and r6 items 1–3 for T-03/T-04/T-05).
 - **Reviewer**: Independent Plan Reviewer (separate agent context; did not write this code). Limits: read-only on implementation; no formatter/`cargo fix`; the only repo file written is this review (uncommitted); scratch outputs confined to `D:/autostack/plan-artifacts/plan-1142/review-r7/`. Reviewer did not independently re-run: dense-1x/2x ABC→PE chains, the 19 cell/rel/div/txt PE probes, `gen-next` at 4200 s, or the full 7-group fixed union — those are judged from recorded receipts plus targeted spot checks (hashes, manifests, row ledgers), noted per item.
 - **File-location note**: the coordinator suggested `docs/reviews/PLAN-1142-review-r7.md`; the repo's existing convention is `docs/plans/reports/<plan>-review-r<N>.md` (e.g. `738-review-r7.md`, `751-review-r2.md`), so this review follows that convention.

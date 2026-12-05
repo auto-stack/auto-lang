@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1142
-status: reviewed
+status: archived
 feature_name: AAC CL 编译能力补齐与 HIR 验证收口
 author: [Codex]
 created_at: 2026-11-26
@@ -242,7 +242,9 @@ B
   - **片六 `3ce8c54675`（T-06，2026-12-04）——`mut fn` 方法体落地**。拒绝点的更正：`self.n = self.n + 2` 的主因在**读取**一侧——显式 `self` 在绑定表里是 `self_ref` 标记，HIR 表达式 pass 只认声明行，未给它登记读取，右操作数 `self.n + 2` 缺左操作数而整句被拒（span 45..55 是右侧，纯读 `return self.n + 1` 同样失败）；写入一侧的 `target < 0` 是第二层。前一条撤回的尝试只改了第二层。修法：显式 `self` 在非静态方法内登记为对合成 `self` 局部（`.member` 简写所读的同一槽）的 `read`；`self.字段 = …` / `+=` 的写入落到该局部，可变性仍由绑定阶段把关。矩阵 `cl-s20`（`gen1-s20` / `native-s20`）：**203 PASS / 17 FAIL / 404 named_gap / 0 adapter_error**（wall 288.6 s）——对片五 +6、丢失 0：`1083.method-value-family` 与 `legacy.99_plan231.006`–`010` 五条 `mutfn` 用例由 `hir.unsupported` 转为通过。回归（同一构建）：`ac_gen1` 单测 15/15；`semantic_conformance` 77/78、`aac1050_mir` 67/69、`ace-aac-gen1` 12/14——五条红**全部是墙钟门**（`verifies_borrowed_text_lifetime_and_scalar_length` 的 descriptor 准入、`aac1068_t16` 两条、语料扫描 10 s、`gen1_boot_native`），其中 `verifies_borrowed…` 单独重放一败一过（9.86 s 败 / 12.68 s 过），`gen1_boot_native` 单放 0.64 s 通过；该改动只在 `uses == -220` 时执行，这些用例源码里没有 `self`。**机器当日已慢到多条 5 s 门临界，不充 PASS。****仍未闭**：`self.xs[i] = v`（经 `self` 字段的下标写）、`self = …` 整体赋值、lambda 内捕获 `self`、隐式 `.n = v` 写——均照旧拒绝；`1086.mut-return` / `method-write` / `mut-resource` 仍为 `named_gap`（未逐行看停在哪一阶段）。运算符重载正向路径与 HOF lowering 未做（前者随 T-09 移交）。
   - ◐ 2026-12-04（T-06 尝试，**未落地**）：`mut fn` 方法体的 `self.n = …` 写入在 HIR 停 `hir.unsupported 0 45..55`。`self.n` 的读取已能降低；在 `lower_place_write` 里放行「`self` 的单字段写」并绕开声明类别检查后，同一输入在同一位置仍被拒（两轮：`native-s18`、`native-s19`），**说明该赋值没有走到这个函数**，上游入口未定位。改动已撤回（`git checkout`），工作树与 `64e2e22bd3` 一致，无残留。`1086.method-write` / `mut-return` 等保持 `named_gap:hir.unsupported`。
   - ◐ 2026-12-04 **向 1068 / 1143 的交接（r7 范围）**：交给 1143 的冻结输入与收据 = 片一至片五的五个提交（`c1ac96544d`..`64e2e22bd3`）、矩阵 `cl-s17`（197 / 17 / 410 / 0）、`gen-next` Boot 记录（见 T-03）、固定组并集首跑记录（见上）。**1143 完整验收仍须覆盖本计划未闭的 17 条 FAIL、410 行 `named_gap`，以及 r7 移交的 T-08 / T-09 required 行**（168 行），这些不是 1142 的通过项。交 1068 的同源证据：`gen-next` 编译耗时当日下午实测 3,320,744 ms，1068 当日上午为 1,579,483 ms（同一机器变慢，未做代码侧对照，不能据此断言与代码无关）；三条固定组时长门红的复现条件见上。**未做**：`cargo t all` 批量回归（非 10 的倍数计划，未触发）；Linux 腿按 2026-11-14 裁定不在 Windows 执行。
-- [ ] T-12 落地和交接
+- [x] T-12 落地和交接
+  - ◐ 2026-12-05 **已落地并归档**：master `ef958347c3`（快进）；规范沉淀落点与哈希见 §9 末条；清理见 §9 末条。
+
   - owner_stage: merge。前置 T-11。核正式身份，按实测更新 HIR 债务，归档并按守卫清理。AC-06。
 
 ## 9. 复审记录
@@ -581,6 +583,12 @@ end
   - **固定组并集 `fixed-s27-run`：`gate_passed=false`（跑前/跑后外部 rustc 为 0–3）。** PASS 四组：`ace-aac-bridge`、`ace-aac`、`ace-aac-incremental`、`case-aac-gen1-language-parity`。红三组：`ace-aac-syntax` 44/53（上述 master 既有的 8 条 + `aac1046_corpus_text` 8.1 s 墙钟门）；`ace-aac-gen1` 23/24（语料扫描 15.4 s，另 1 skipped 为原有条件）；`ace-aac-host` **22/22 用例全过**、组门红——进程树 meter 报 `descendants live after workload exit`，残留为 MSVC 遥测进程 `vctip.exe`（`cleanup_complete: true`），与 2026-12-01 记录的环境产物相同。
   - **落地判断**：本计划代码在合并态无回归（矩阵零差异、本计划相关的三组与四套件结果不变）；并集的每一条红都能指到 master 既有问题或环境产物，无一条落在本计划改动的面上。门不绿照实携带，不充 PASS；门槛未改。
 
+- **2026-12-05 合并态复验第二轮（`ef958347c3` = 计划分支合入 master `bc1cda3901`；期间 master 又落地 PLAN-1238 等——`av-core` 的 `mir_verify`、追加标准库 `stdlib/ace/asm/{collections_ext,iter}.at`、`core` 的包源；`s28` 全部重新构建与准备，全程外部 rustc 为 0）**：
+  - 矩阵 `cl-s28`：**208 PASS / 17 FAIL / 399 named_gap / 0 adapter_error**（645 行，wall 196.5 s），对 `cl-s27` **逐行零差异**。
+  - 套件：`semantic_conformance` 78/78（43.3 s）、`aac1050_mir` 69/69（34.0 s）、`ac_gen1` 15/15、`conformance` 45/53（与 `s27` 相同的 8 条 master 既有语法数据漂移）、`ace-aac-gen1` 13/14（语料扫描 11.04 s）。
+  - **固定组并集 `fixed-s28-run`：`gate_passed=false`。PASS 五组**：`ace-aac-bridge`、`ace-aac`、`ace-aac-host`（22/22，组门本次通过）、`ace-aac-incremental`、`case-aac-gen1-language-parity`。红两组：`ace-aac-syntax` 45/53——**恰好是那 8 条 master 既有漂移**（`aac1046_corpus_text` 本次 8 s 门内通过）；`ace-aac-gen1` 23/24——语料扫描 10.95 s（D-1142-22）。即并集的全部红只余两条上游成因，无一落在 PLAN-1142 的改动面上。
+- **落地（2026-12-05）**：`git merge --ff-only plan-1142-dev`，**master = `ef958347c3`**（快进前的 master 为 `bc1cda3901`，仅含本计划的文档提交）。带入 master 的本计划代码提交：`c1ac96544d`、`aafce54b1d`、`112141b957`、`c62264568b`、`64e2e22bd3`、`3ce8c54675`、`3f6bfcd7cc`、`24a0dc8c8d`（上游桥接修复）、`52fd61f6cd`、`cf388cea78`，以及此前各阶段合并。落地后核对：`experimental/ace/crates/aac-bridge/src/execution.rs` 在 master 上含 `MnError::MirVerify { .. } => FailureKind::Admission`。
+
 ## 10. 待澄清事项
 
 - 原 dense 输入可追溯身份已由 T-02 核定：**不可恢复**（1054 材料全删），本轮以独立同形样本替代并记录形状与成本差异；「同原预算」不再可声称，规模条款按 AC-01 partial 处理。
@@ -598,3 +606,6 @@ end
   - **未绿门（合入时照实携带，不充 PASS）**：固定组并集两条墙钟门——`aac1046_corpus_text`（隔离通过）与语料扫描 10 s 门（master 基线同样超门，上游债务）。
 
   - **T-03 保持 `[~]`**：全树 S 单包 `gen-next` Boot 仅在显式 4200 s 预算下取得通过记录（§8），默认 900 s 与 2400 s 各超时一次；默认预算按 r7 裁定不改，默认值下的通过记录未取得。
+- **2026-12-05 stage: merge → archived | plan_revision: r8 | landed_commit: `ef958347c3`（master 快进前的 `bc1cda3901`）| reviewed_commit: `cf388cea78`（最终复审）；合并态复验 `aa39c413b6`（s27）与 `ef958347c3`（s28，落地树）**
+  - **canonical_verified**：`docs/specs/auto-ac/aac-complete-semantics.md` §5（SD-01，SHA-256 `daced4a796034a1aa4b91f468c3145d54b179f4269473940ad0edca2fcb04019`）、`docs/specs/auto-ac/aac-instantiation-and-cte.md` §4（SD-02，`4423648db132b44b7db9686b17867ac4788d40ddcd1cb151c9ef3007e5cbdfe7`）、`docs/specs/auto-ac/aac-certification.md` §4（SD-03，`0dd1b9532608d5032d0d92b107bf4913e755bfebc4b863962d9db99931273e2b`），提交 `577455c833`；`docs/specs/goals.md` GOAL-002 行同提交；债务 `docs/plans/KNOWN-DEBT-AND-RISKS.md` `D-1142-21..23`、`D-1223-01`，提交 `36277e77b6`。`new_spec_components` 为空；未写 specs.json 与派生索引。
+  - **未绿门（随归档携带）**：固定组并集 `gate_passed=false`，全部红为两条上游成因——master 的 PLAN-1216 语法数据漂移（8 条）与语料扫描 10 s 门（D-1142-22）。门槛未改。
