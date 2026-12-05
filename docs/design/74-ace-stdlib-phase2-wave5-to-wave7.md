@@ -1,6 +1,6 @@
 # Design 74: ACE 标准库二期演进——基础补强、并发网络硬实力与六端全绿闭环（Wave 5 – Wave 7）
 
-- **状态**: `active`（Wave 5 `PLAN-1236..1238` 已全部 `archived` 落主；Wave 6–7 待取号）
+- **状态**: `active`（Wave 5 `PLAN-1236..1238` 已全部 `archived` 落主；Wave 6 `PLAN-1241..1243` `drafting` 已建档；Wave 7 待取号）
 - **日期**: 2026-12-05
 - **前置基线**: [Design 72: ACE 模块化标准库演进（Wave 1 – Wave 4，11/11 `archived`）](72-ace-modular-stdlib-evolution.md)
 - **关联文档**:
@@ -43,9 +43,9 @@
 | **Wave 5** | **[PLAN-1236 `std.bits`、`std.mathx`、`std.fmt` 与 `std.prng`/UUID](../plans/archive/1236-m2-bits-mathx-fmt-prng-and-uuid.md)** | 16/32 位运算/字节序/LEB128/饱和算术、完整初等数学、浮点格式化/解析、零 OS PRNG 与 RFC 9562 UUID v4/v7 | 关闭 D1（L0 数值与格式化基石） | `archived（7/7 已落主）` |
 | **Wave 5** | **[PLAN-1237 `std.error` 结构化错误链与 `std.testing` 测试/基准框架](../plans/archive/1237-m2-structured-error-and-test-bench-framework.md)** | `std.error` 错误链与域归类、`std.testing` 断言 diff / JSON 报告 / 基准统计 / 确定性模糊生成器 | 关闭 D2（工程测试与错误治理） | `archived（7/7 已落主）` |
 | **Wave 5** | **[PLAN-1238 有序容器、优先队列、位图、LRU、哈希串表与 `std.iter`](../plans/archive/1238-m2-ordered-collections-heap-bitset-and-iter.md)** | `std.collections_ext`（`BinaryHeap`/`BitSet`/`BTreeMap`/`LruCache`/`StrMap`）与 `std.iter`（序列管道/Top-K/KMP/字符串排序） | 关闭 D3（容器与算法完整体） | `archived（7/7 已交付）` |
-| **Wave 6** | **Wave 6-A：`sys.thread` 与 `std.atomic`（OS 多线程、硬件原子与 Futex）** | `platform.thread.*` / `WaitOnAddress` / `futex` 宿主原语、硬件 CAS/fetch_add、`std.sync` 多核真阻塞升级 | 关闭 D4（多核并行底座） | `planned（待 Wave 5 收官取号）` |
-| **Wave 6** | **Wave 6-B：`sys.net` 全家桶（UDP、UDS/Named Pipe、IPv6/DNS、TLS 服务端、WebSocket/HTTP 路由）** | UDP Socket、本机 IPC、IPv6/DNS、TLS 服务端/mTLS/ALPN、RFC 6455 WebSocket 与 HTTP 路由/SSE 服务端 | 关闭 D4（全功能网络栈） | `planned（待取号）` |
-| **Wave 6** | **Wave 6-C：`sys.fs` 高级原语、`sys.info`、`sys.dl` 与 `std.tz`** | `symlink`/`chmod`/`flock`/`mmap`/目录监听、`env.vars()`/`current_exe()`、`sys.info`、`sys.dl` 动态库、本地时区 `std.tz` | 关闭 D4（OS 系统能力完备） | `planned（待取号）` |
+| **Wave 6** | **[PLAN-1241 `sys.thread` 与 `std.atomic`（OS 多线程、硬件原子与 Futex）](../plans/1241-m2-os-threads-atomics-and-futex.md)** | `platform.thread.*` / `SRWLOCK+CV` / `futex` 宿主原语、硬件 CAS/fetch_add、`os_mutex_*` 与受控 OS worker 线程 | 关闭 D4（多核并行底座） | `drafting（0/7 已建档）` |
+| **Wave 6** | **[PLAN-1242 `sys.net` 全家桶（UDP、本机 IPC、IPv6/DNS、TLS 服务端、WebSocket/HTTP 路由）](../plans/1242-m2-net-udp-ipc-ipv6-tls-server-and-ws.md)** | `std.netaddr`/`std.wsframe`/`std.httprouter`（纯 Auto）+ `std.udp`/`std.ipc`/`std.dns`/TLS 服务端/mTLS/ALPN | 关闭 D4（全功能网络栈） | `drafting（0/7 已建档）` |
+| **Wave 6** | **[PLAN-1243 `sys.fs` 高级原语、`sys.info`、`sys.dl` 与 `std.tz`](../plans/1243-m2-fs-advanced-info-dl-and-timezone.md)** | `std.tz`（纯 Auto 时区与 DST）+ `std.fsx`（链接/`flock`/`mmap`/监听）+ `env_list_keys`/`sys.info`/`sys.dl` | 关闭 D4（OS 系统能力完备） | `drafting（0/7 已建档）` |
 | **Wave 7** | **Wave 7-A：高级密码学与证书体系** | SHA-512 / BLAKE3、AES-GCM、PBKDF2/Argon2、Ed25519 / X25519、PEM / ASN.1 DER / X.509 解析 | 关闭 D5（现代安全生态） | `planned（待取号）` |
 | **Wave 7** | **Wave 7-B：现代归档、二进制编码与 `std.db` 契约** | `std.tar`（`.tar`/`.tar.gz`）、ZIP Deflate 写入、Base32/Base64URL、CBOR/MsgPack、统一 JSON Writer 与 `std.db` | 关闭 D5（数据与归档闭环） | `planned（待取号）` |
 | **Wave 7** | **Wave 7-C：六端全绿闭环、项目级 `use.c`/`use.rs` 与泛型 Spec 升级** | `AV/C` 与 `AV/Rust` 补齐 L1 `sys.*`、`A2R`/`A2PY` 六端矩阵全绿、开放项目级 `use.c`/`use.rs` 与容器/IO 泛型 Spec 化 | 六端全绿 + 超越四门对标语言 | `planned（待取号）` |
