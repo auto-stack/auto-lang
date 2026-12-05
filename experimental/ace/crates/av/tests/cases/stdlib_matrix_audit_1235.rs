@@ -301,6 +301,27 @@ fn stdlib_matrix_audit_1235_v03_matrix_and_api_reference_completeness_gate() {
         );
     }
 
+    // PLAN-1247 T-05: Section 1 must include A2PY column and every stdlib_assembled_files()
+    // module must have a non-empty A2PY support cell ("supported").
+    assert!(
+        matrix.contains("| 模块 | 层级 | AV/native | AV/C | AV/Rust | AC/Win32 | AC/Linux | A2R | A2PY | 说明 |"),
+        "ace-six-backend-matrix.md Section 1 missing A2PY column header"
+    );
+    for (name, _) in stdlib_assembled_files() {
+        let id = name.trim_end_matches(".at");
+        let needle = format!("| `std.{id}` |");
+        let line = matrix
+            .lines()
+            .find(|l| l.starts_with(&needle))
+            .unwrap_or_else(|| panic!("missing Section 1 row for `std.{id}`"));
+        let cols: Vec<&str> = line.split('|').map(str::trim).collect();
+        // Leading/trailing '|' produce empty outer elements: ["", 模块, 层级, AV/native, AV/C, AV/Rust, AC/Win32, AC/Linux, A2R, A2PY, 说明, ""]
+        assert!(
+            cols.len() >= 12 && cols[9] == "supported",
+            "Section 1 row for `std.{id}` missing A2PY=supported: {line}"
+        );
+    }
+
     let script = root.join("scripts/gen_ace_stdlib_api_docs.py");
     let out = std::process::Command::new("python")
         .arg(&script)

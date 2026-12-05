@@ -1,0 +1,49 @@
+// PLAN-1247 T-02: AV/C `io` C provider fragment (Windows + POSIX).
+// --- HEADER ---
+// auto-ffi-c fn avc_io_mkdir form=pure ret=i32
+int avc_io_mkdir(const uint8_t* data, uint64_t len);
+int __avc_io_mkdir_impl(const uint8_t* data, uint64_t len);
+
+// auto-ffi-c fn avc_io_rmdir form=pure ret=i32
+int avc_io_rmdir(const uint8_t* data, uint64_t len);
+int __avc_io_rmdir_impl(const uint8_t* data, uint64_t len);
+
+// auto-ffi-c fn avc_io_is_dir form=pure ret=bool
+bool avc_io_is_dir(const uint8_t* data, uint64_t len);
+bool __avc_io_is_dir_impl(const uint8_t* data, uint64_t len);
+
+// --- IMPL ---
+int __avc_io_mkdir_impl(const uint8_t* data, uint64_t len) {
+    char path[4096];
+    int rc = avc_copy_cstr(data, len, path, sizeof(path));
+    if (rc != 0) return rc;
+#ifdef _WIN32
+    return CreateDirectoryA(path, NULL) ? 0 : -8;
+#else
+    return mkdir(path, 0755) == 0 ? 0 : -8;
+#endif
+}
+
+int __avc_io_rmdir_impl(const uint8_t* data, uint64_t len) {
+    char path[4096];
+    int rc = avc_copy_cstr(data, len, path, sizeof(path));
+    if (rc != 0) return rc;
+#ifdef _WIN32
+    return RemoveDirectoryA(path) ? 0 : -8;
+#else
+    return rmdir(path) == 0 ? 0 : -8;
+#endif
+}
+
+bool __avc_io_is_dir_impl(const uint8_t* data, uint64_t len) {
+    char path[4096];
+    if (avc_copy_cstr(data, len, path, sizeof(path)) != 0) return 0;
+#ifdef _WIN32
+    DWORD attr = GetFileAttributesA(path);
+    return (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY) != 0) ? 1 : 0;
+#else
+    struct stat st;
+    if (stat(path, &st) != 0) return 0;
+    return S_ISDIR(st.st_mode) ? 1 : 0;
+#endif
+}

@@ -1,0 +1,3 @@
+// PLAN-1247 T-02: AV/C `rand` contract face (OS entropy / CSPRNG).
+pub spec fn avc_rand_u31(tag str) int
+pub spec fn avc_rand_range(tag str, bound int) int

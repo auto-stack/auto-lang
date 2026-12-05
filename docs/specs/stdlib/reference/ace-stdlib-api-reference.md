@@ -2,7 +2,7 @@
 
 > 由 `scripts/gen_ace_stdlib_api_docs.py` 从 `stdlib/ace/{asm,sys,avc}/*.at` 确定性生成；
 > `python scripts/gen_ace_stdlib_api_docs.py --check` 强制校验零漂移（PLAN-1235）。
-> 统计：共 **104** 个模块文件、**1686** 个公开导出函数/原型。
+> 统计：共 **113** 个模块文件、**1728** 个公开导出函数/原型。
 
 
 ## 1. L0/L2/L3 纯 Auto 装配模块（`stdlib/ace/asm/`，零 OS 依赖）
@@ -1107,6 +1107,44 @@ pub fn regex_find_all(pattern Str, text Str, out_spans List<int>) int
 pub fn regex_replace_first(pattern Str, text Str, repl Str) Str
 pub fn regex_replace_all(pattern Str, text Str, repl Str) Str
 pub fn regex_match(pattern Str, text Str) int
+```
+
+### `std.specs` (`stdlib/ace/asm/specs.at`)
+
+> ACE assembled stdlib L3 Pure-Auto Standard Spec Adapters & Contracts (PLAN-1247). Provides concrete package-level adapters matching the seven standard spec contracts:
+
+```auto
+pub fn SPEC_CONTRACT_VERSION() int
+pub fn SPEC_SEEK_SET() int
+pub fn SPEC_SEEK_CUR() int
+pub fn SPEC_SEEK_END() int
+pub fn mem_reader_new(data List<int>) List<int>
+pub fn mem_reader_len(r List<int>) int
+pub fn mem_reader_pos(r List<int>) int
+pub fn mem_reader_remaining(r List<int>) int
+pub fn mem_reader_peek(r List<int>) int
+pub fn mem_reader_read_byte(r List<int>) int
+pub fn mem_reader_seek(r List<int>, offset int, whence int) int
+pub fn mem_reader_read_n(r List<int>, count int, out List<int>) int
+pub fn mem_writer_new() List<int>
+pub fn mem_writer_write_byte(w List<int>, b int) int
+pub fn mem_writer_write_bytes(w List<int>, src List<int>) int
+pub fn mem_writer_len(w List<int>) int
+pub fn mem_writer_byte_at(w List<int>, idx int) int
+pub fn mem_writer_clear(w List<int>) int
+pub fn stream_copy_mem(r List<int>, w List<int>, max_bytes int) int
+pub fn int_seq_new() List<int>
+pub fn int_seq_len(c List<int>) int
+pub fn int_seq_is_empty(c List<int>) bool
+pub fn int_seq_push(c List<int>, v int) int
+pub fn int_seq_get(c List<int>, idx int) int
+pub fn int_seq_clear(c List<int>) int
+pub fn kv_box_new() List<int>
+pub fn kv_box_len(kv List<int>) int
+pub fn kv_box_has(kv List<int>, key Str) bool
+pub fn kv_box_get(kv List<int>, key Str, fallback int) int
+pub fn kv_box_set(kv List<int>, key Str, val int) int
+pub fn kv_box_remove(kv List<int>, key Str) bool
 ```
 
 ### `std.streamio` (`stdlib/ace/asm/streamio.at`)
@@ -2358,6 +2396,22 @@ pub fn zip_writer_write_file(w List<int>, dest_path Str) int
 
 ## 3. L1 AV/C 原生 Provider 骨架（`stdlib/ace/avc/`）
 
+### `avc/env` (`stdlib/ace/avc/env.at`)
+
+> PLAN-1247 T-02: AV/C `env` contract face. Sentinels match `stdlib/ace/avrs/env.at`:
+
+_（无公开导出函数）_
+
+### `avc/env` (`stdlib/ace/avc/env.c.at`)
+
+> PLAN-1247 T-02: AV/C `env` C provider fragment (Windows + POSIX). --- HEADER ---
+
+```auto
+bool avc_env_has(const uint8_t* data, uint64_t len)
+int avc_env_get_len(const uint8_t* data, uint64_t len)
+int avc_env_get_byte(const uint8_t* data, uint64_t len, int32_t idx)
+```
+
 ### `avc/fs` (`stdlib/ace/avc/fs.at`)
 
 > PLAN-1219 T-03: the AV/C stdlib `fs` contract face (public API record). Sentinels match `std.ffi_frame` / `stdlib/ace/avrs/file.at`:
@@ -2377,6 +2431,38 @@ bool avc_file_exists(const uint8_t* data, uint64_t len)
 int avc_file_remove(const uint8_t* data, uint64_t len)
 ```
 
+### `avc/io` (`stdlib/ace/avc/io.at`)
+
+> PLAN-1247 T-02: AV/C `io` contract face (directory & path inspection).
+
+_（无公开导出函数）_
+
+### `avc/io` (`stdlib/ace/avc/io.c.at`)
+
+> PLAN-1247 T-02: AV/C `io` C provider fragment (Windows + POSIX). --- HEADER ---
+
+```auto
+int avc_io_mkdir(const uint8_t* data, uint64_t len)
+int avc_io_rmdir(const uint8_t* data, uint64_t len)
+bool avc_io_is_dir(const uint8_t* data, uint64_t len)
+```
+
+### `avc/net` (`stdlib/ace/avc/net.at`)
+
+> PLAN-1247 T-02: AV/C `net` contract face (IPv4 parsing & OS socket connect probe).
+
+_（无公开导出函数）_
+
+### `avc/net` (`stdlib/ace/avc/net.c.at`)
+
+> PLAN-1247 T-02: AV/C `net` C provider fragment (Windows + POSIX). --- HEADER ---
+
+```auto
+bool avc_net_parse_ipv4_ok(const uint8_t* data, uint64_t len)
+int avc_net_ipv4_octet(const uint8_t* data, uint64_t len, int32_t idx)
+int avc_net_tcp_probe_closed(const uint8_t* data, uint64_t len, int32_t port)
+```
+
 ### `avc/process` (`stdlib/ace/avc/process.at`)
 
 > PLAN-1219 T-03: the AV/C stdlib `process` contract face (public API record). Sentinels: -2 = empty name, -7 = invalid env name (NUL or '='), -9 = overlong,
@@ -2393,6 +2479,21 @@ int avc_proc_env_len(const uint8_t* data, uint64_t len)
 bool avc_proc_env_has(const uint8_t* data, uint64_t len)
 int avc_proc_cwd_len(const uint8_t* data, uint64_t len)
 int avc_proc_exit_normalize(const uint8_t* data, uint64_t len, int32_t code)
+```
+
+### `avc/rand` (`stdlib/ace/avc/rand.at`)
+
+> PLAN-1247 T-02: AV/C `rand` contract face (OS entropy / CSPRNG).
+
+_（无公开导出函数）_
+
+### `avc/rand` (`stdlib/ace/avc/rand.c.at`)
+
+> PLAN-1247 T-02: AV/C `rand` C provider fragment (Windows + POSIX). --- HEADER ---
+
+```auto
+int avc_rand_u31(const uint8_t* data, uint64_t len)
+int avc_rand_range(const uint8_t* data, uint64_t len, int32_t bound)
 ```
 
 ### `avc/time` (`stdlib/ace/avc/time.at`)

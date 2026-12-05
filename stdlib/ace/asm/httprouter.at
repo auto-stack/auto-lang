@@ -136,11 +136,12 @@ fn match_pattern(pattern Str, path Str, out_params List<Str>) bool {
             return true
         }
         if (pi >= un) { return false }
-        let useg = seg_at(u_segs, pi)
         if (pseg.len() > 0 && pseg.char_at(0).to_codepoint() == 58) {
+            let useg = seg_at(u_segs, pi)
             out_params.push(pseg.slice(1, pseg.len()).clone())
             out_params.push(useg.move)
         } else {
+            let useg = seg_at(u_segs, pi)
             if (!(pseg == useg)) { return false }
         }
         pi = pi + 1

@@ -94,6 +94,9 @@ mod http_listen_1195;
 #[cfg(windows)]
 #[path = "cases/avc_1219.rs"]
 mod avc_1219;
+
+#[path = "cases/project_ffi_avc_avrs_1247.rs"]
+mod project_ffi_avc_avrs_1247;
 #[cfg(windows)]
 #[path = "cases/netpoll_1234.rs"]
 mod netpoll_1234;

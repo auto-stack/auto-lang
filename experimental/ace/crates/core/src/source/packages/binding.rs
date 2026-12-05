@@ -1183,6 +1183,7 @@ fn bind_packages_face_with(
             context,
             face,
             age_out.as_mut().map(|out| &mut *out.components),
+            None,
         )
     } else {
         bind_package_syntax(inputs, entry, caps, budget, units)
@@ -1654,6 +1655,7 @@ pub fn bind_package_syntax(
         None,
         Faces::Plain,
         None,
+        None,
     )
 }
 
@@ -1675,6 +1677,7 @@ pub fn bind_package_syntax_aggregates(
         BTreeMap::new(),
         None,
         Faces::Aggregates,
+        None,
         None,
     )
 }
@@ -1699,6 +1702,7 @@ pub fn bind_package_syntax_assembled(
         Some(ctx),
         Faces::Plain,
         None,
+        None,
     )
 }
 
@@ -1720,6 +1724,7 @@ fn bind_package_syntax_inner(
     ctx: Option<&super::provider_sources::PackageAssemblyContext>,
     face: Faces,
     age_out: Option<&mut Vec<PackagedAgeComponent>>,
+    foreign: Option<&ace_foreign_contract::manual::AdmittedForeign>,
 ) -> Result<BoundPackages, PackageDiagnostic> {
     let zero = Span { start: 0, end: 0 };
     if !caps.iter().any(|c| c == PACKAGES_CAPABILITY)
@@ -2728,6 +2733,7 @@ fn bind_package_syntax_inner(
     let shell_host = caps
         .iter()
         .any(|cap| cap == crate::source::shell_ops::SHELL_HOST_CAPABILITY);
+    let mut use_rs_seen: Option<(String, String)> = None;
     for (key, unit) in &units {
         let (pkg, module) = split_key(key);
         identity.push_str(&format!(
@@ -2793,6 +2799,9 @@ fn bind_package_syntax_inner(
                 && caps.iter().any(|cap| cap == GENERATED_WORLD_CAPABILITY),
             age: face == Faces::Age,
             shell_host,
+            foreign: foreign.filter(|_| {
+                unit.program.items.iter().any(|i| matches!(i, Item::UseRs(_)))
+            }),
         };
         let mut inits: Vec<String> = Vec::new();
         for item in &unit.program.items {
@@ -2813,12 +2822,45 @@ fn bind_package_syntax_inner(
                     ));
                 }
                 Item::UseRs(u) => {
-                    return Err(fail(
-                        key,
-                        "source.use-rs.surface",
-                        "the use.rs import belongs to the single-module source surface, not package modules",
-                        u.span,
-                    ))
+                    let Some(f) = foreign else {
+                        return Err(fail(
+                            key,
+                            "source.use-rs.surface",
+                            "the use.rs import belongs to the single-module source surface, not package modules",
+                            u.span,
+                        ));
+                    };
+                    let family_prefix = if u.lang == "c" { "c/" } else { "rust/" };
+                    if u.provider.name != f.manifest().provider
+                        || !f.manifest().facts.logical.starts_with(family_prefix)
+                    {
+                        return Err(fail(
+                            key,
+                            "source.use-rs.provider",
+                            format!(
+                                "`use.{} {}` does not match the admitted provider `{}` (family `{}`)",
+                                u.lang,
+                                u.provider.name,
+                                f.manifest().provider,
+                                f.manifest().facts.logical
+                            ),
+                            u.provider.span,
+                        ));
+                    }
+                    if let Some((prev_lang, prev_prov)) = &use_rs_seen {
+                        if prev_lang != &u.lang || prev_prov != &u.provider.name {
+                            return Err(fail(
+                                key,
+                                "source.use-rs.duplicate",
+                                "at most one `use.rs`/`use.c` provider is allowed per package",
+                                u.span,
+                            ));
+                        }
+                    } else {
+                        use_rs_seen = Some((u.lang.clone(), u.provider.name.clone()));
+                        let delta = offset;
+                        program_items.push(shift_item(Item::UseRs(u.clone()), delta));
+                    }
                 }
                 Item::UsePy(u) => {
                     return Err(fail(
@@ -3907,6 +3949,7 @@ struct Walker<'a> {
     /// `exit` 等裸名）才在包体透传给 resolver；关闭时沿用绑定层自己的
     /// `unknown function` 拒绝（目录存在之前的行为）。
     shell_host: bool,
+    foreign: Option<&'a ace_foreign_contract::manual::AdmittedForeign>,
 }
 
 const WALK_WORK_BUDGET: usize = 1 << 22;
@@ -5047,6 +5090,9 @@ impl<'a> Walker<'a> {
                         // 为宿主内在调用。能力位关闭时不走此分支：这些名字
                         // 太普通，未定义时仍由绑定层按 `unknown function`
                         // 拒绝。绑定层不改写符号。
+                    } else if self.foreign.is_some_and(|f| f.declaration_digest(&callee.name).is_some()) {
+                        // PLAN-1247 T-03: opt-in package-level use.rs/use.c foreign callee passes
+                        // through unmangled for resolve_aggregates_with_foreign.
                     } else if self.auto_language && matches!(callee.name.as_str(), "mark_a" | "mark_b" | "take" | "__fstr") {
                         // Capability admission remains the shared resolver's job.
                     } else if self.auto_language && matches!(callee.name.as_str(), "assert" | "assert_eq") {
@@ -6996,6 +7042,89 @@ pub fn bind_packages_assembled_aggregates(
     budget: FrontBudget,
     ctx: &super::provider_sources::PackageAssemblyContext,
 ) -> Result<BoundPackages, PackageDiagnostic> {
+    bind_packages_assembled_aggregates_inner(inputs, entry, caps, budget, ctx, None)
+}
+
+/// PLAN-1247 T-03: opt-in package-level `use.rs` / `use.c` binding entrypoint
+/// with an explicitly admitted `AdmittedForeign` provider.
+pub fn bind_packages_assembled_aggregates_with_foreign(
+    inputs: &[PackageModuleInput],
+    entry: &str,
+    caps: &[String],
+    budget: FrontBudget,
+    ctx: &super::provider_sources::PackageAssemblyContext,
+    foreign: &ace_foreign_contract::manual::AdmittedForeign,
+) -> Result<BoundPackages, PackageDiagnostic> {
+    bind_packages_assembled_aggregates_inner(inputs, entry, caps, budget, ctx, Some(foreign))
+}
+
+fn extract_foreign_use_headers(src: &str) -> (String, Vec<crate::source::ast::UseRsItem>) {
+    let mut sanitized = String::with_capacity(src.len());
+    let mut items = Vec::new();
+    let mut offset = 0usize;
+    for chunk in src.split_inclusive('\n') {
+        let (body, eol) = if let Some(b) = chunk.strip_suffix("\r\n") {
+            (b, "\r\n")
+        } else if let Some(b) = chunk.strip_suffix('\n') {
+            (b, "\n")
+        } else {
+            (chunk, "")
+        };
+        let lead_ws = body.len() - body.trim_start().len();
+        let trimmed = body.trim();
+        let parsed = if let Some(rest) = trimmed.strip_prefix("use.rs ") {
+            Some(("rs", rest.trim()))
+        } else if let Some(rest) = trimmed.strip_prefix("use.c ") {
+            Some(("c", rest.trim()))
+        } else {
+            None
+        };
+        if let Some((lang, rest)) = parsed {
+            if !rest.is_empty() && !rest.chars().any(char::is_whitespace) {
+                let name = rest
+                    .trim_start_matches('<')
+                    .trim_end_matches('>')
+                    .trim()
+                    .to_string();
+                let prov_rel = body.rfind(rest).unwrap_or(lead_ws);
+                let prov_start = offset + prov_rel;
+                let prov_end = prov_start + rest.len();
+                items.push(crate::source::ast::UseRsItem {
+                    lang: lang.to_string(),
+                    provider: Ident {
+                        name,
+                        span: Span {
+                            start: prov_start,
+                            end: prov_end,
+                        },
+                    },
+                    span: Span {
+                        start: offset + lead_ws,
+                        end: offset + lead_ws + trimmed.len(),
+                    },
+                });
+                for _ in 0..body.len() {
+                    sanitized.push(' ');
+                }
+                sanitized.push_str(eol);
+                offset += chunk.len();
+                continue;
+            }
+        }
+        sanitized.push_str(chunk);
+        offset += chunk.len();
+    }
+    (sanitized, items)
+}
+
+fn bind_packages_assembled_aggregates_inner(
+    inputs: &[PackageModuleInput],
+    entry: &str,
+    caps: &[String],
+    budget: FrontBudget,
+    ctx: &super::provider_sources::PackageAssemblyContext,
+    foreign: Option<&ace_foreign_contract::manual::AdmittedForeign>,
+) -> Result<BoundPackages, PackageDiagnostic> {
     let zero = Span { start: 0, end: 0 };
     if !caps.iter().any(|c| c == super::IN_CAPABILITY) {
         return Err(fail(
@@ -7062,11 +7191,28 @@ pub fn bind_packages_assembled_aggregates(
                 zero,
             ));
         }
-        let syntax = super::parse_package_source_aggregates_ct(&input.source, caps, budget)
-            .map_err(|mut ds| PackageDiagnostic {
-                module: key.clone(),
-                diagnostic: ds.remove(0),
-            })?;
+        let syntax = if foreign.is_some() {
+            let (sanitized, foreign_uses) = extract_foreign_use_headers(&input.source);
+            let mut s = super::parse_package_source_aggregates_ct(&sanitized, caps, budget)
+                .map_err(|mut ds| PackageDiagnostic {
+                    module: key.clone(),
+                    diagnostic: ds.remove(0),
+                })?;
+            if !foreign_uses.is_empty() {
+                s.program
+                    .items
+                    .splice(0..0, foreign_uses.into_iter().map(Item::UseRs));
+                s.source_hash = crate::runtime_contract::sha256_hex(input.source.as_bytes());
+            }
+            s
+        } else {
+            super::parse_package_source_aggregates_ct(&input.source, caps, budget).map_err(
+                |mut ds| PackageDiagnostic {
+                    module: key.clone(),
+                    diagnostic: ds.remove(0),
+                },
+            )?
+        };
         if let Some(layer) = &input.provider {
             let isyntax = super::parse_package_source_aggregates_ct(&layer.source, caps, budget)
                 .map_err(|mut ds| PackageDiagnostic {
@@ -7083,7 +7229,9 @@ pub fn bind_packages_assembled_aggregates(
         }
         units.insert(key, syntax);
     }
-    bind_package_syntax_assembled_aggregates(inputs, entry, caps, budget, units, impls, ctx)
+    bind_package_syntax_assembled_aggregates_inner(
+        inputs, entry, caps, budget, units, impls, ctx, foreign,
+    )
 }
 
 /// PLAN-972（T-02）：装配 aggregates 线的已解析输入绑定（恢复/再编译共用；
@@ -7097,6 +7245,21 @@ pub fn bind_package_syntax_assembled_aggregates(
     impls: BTreeMap<String, PackageImplSyntax>,
     ctx: &super::provider_sources::PackageAssemblyContext,
 ) -> Result<BoundPackages, PackageDiagnostic> {
+    bind_package_syntax_assembled_aggregates_inner(
+        inputs, entry, caps, budget, units, impls, ctx, None,
+    )
+}
+
+fn bind_package_syntax_assembled_aggregates_inner(
+    inputs: &[PackageModuleInput],
+    entry: &str,
+    caps: &[String],
+    budget: FrontBudget,
+    units: BTreeMap<String, PackageSyntax>,
+    impls: BTreeMap<String, PackageImplSyntax>,
+    ctx: &super::provider_sources::PackageAssemblyContext,
+    foreign: Option<&ace_foreign_contract::manual::AdmittedForeign>,
+) -> Result<BoundPackages, PackageDiagnostic> {
     let mut bound = bind_package_syntax_inner(
         inputs,
         entry,
@@ -7107,6 +7270,7 @@ pub fn bind_package_syntax_assembled_aggregates(
         Some(ctx),
         Faces::AggregatesCt,
         None,
+        foreign,
     )?;
     omit_unrequested_wide_conversions(&mut bound);
     Ok(bound)

@@ -1,0 +1,286 @@
+// ACE assembled stdlib L3 Pure-Auto Standard Spec Adapters & Contracts (PLAN-1247).
+// Provides concrete package-level adapters matching the seven standard spec contracts:
+//   ByteReader, ByteWriter, ByteSeek, ByteStream, Container, KeyValue, StorageBackend.
+// Zero OS/platform imports; compatible with AV, AC bare-metal PE, A2R, and A2PY.
+
+use std.bytes.utf8_len
+use std.bytes.byte_of
+
+pub fn SPEC_CONTRACT_VERSION() int { return 1 }
+pub fn SPEC_SEEK_SET() int { return 0 }
+pub fn SPEC_SEEK_CUR() int { return 1 }
+pub fn SPEC_SEEK_END() int { return 2 }
+
+fn spec_str_to_utf8(s Str, out List<int>) int {
+    out.clear()
+    let n = s.len()
+    var i = 0
+    for (i < n) {
+        let p = s.char_at(i).to_codepoint()
+        let k = utf8_len(p)
+        var j = 0
+        for (j < k) { out.push(byte_of(p, j)); j = j + 1 }
+        i = i + 1
+    }
+    return 0
+}
+
+// ---- 1. ByteReader & ByteSeek: MemByteReader ([pos, len, b0, ...]) ---------
+
+pub fn mem_reader_new(data List<int>) List<int> {
+    var r = List<int>.new()
+    r.push(0)
+    r.push(data.len())
+    var i = 0
+    for (i < data.len()) {
+        r.push(data.get(i) & 255)
+        i = i + 1
+    }
+    return r
+}
+
+pub fn mem_reader_len(r List<int>) int {
+    if (r.len() < 2) { return 0 }
+    return r.get(1)
+}
+
+pub fn mem_reader_pos(r List<int>) int {
+    if (r.len() < 2) { return 0 }
+    return r.get(0)
+}
+
+pub fn mem_reader_remaining(r List<int>) int {
+    if (r.len() < 2) { return 0 }
+    let rem = r.get(1) - r.get(0)
+    if (rem < 0) { return 0 }
+    return rem
+}
+
+pub fn mem_reader_peek(r List<int>) int {
+    if (r.len() < 2) { return -1 }
+    let pos = r.get(0)
+    let total = r.get(1)
+    if (pos < 0 || pos >= total) { return -1 }
+    return r.get(2 + pos)
+}
+
+pub fn mem_reader_read_byte(r List<int>) int {
+    if (r.len() < 2) { return -1 }
+    let pos = r.get(0)
+    let total = r.get(1)
+    if (pos < 0 || pos >= total) { return -1 }
+    let b = r.get(2 + pos)
+    r.set(0, pos + 1)
+    return b
+}
+
+pub fn mem_reader_seek(r List<int>, offset int, whence int) int {
+    if (r.len() < 2) { return -1 }
+    let total = r.get(1)
+    let cur = r.get(0)
+    var target = -1
+    if (whence == SPEC_SEEK_SET()) {
+        target = offset
+    } else {
+        if (whence == SPEC_SEEK_CUR()) {
+            target = cur + offset
+        } else {
+            if (whence == SPEC_SEEK_END()) {
+                target = total + offset
+            } else {
+                return -1
+            }
+        }
+    }
+    if (target < 0 || target > total) { return -1 }
+    r.set(0, target)
+    return target
+}
+
+pub fn mem_reader_read_n(r List<int>, count int, out List<int>) int {
+    out.clear()
+    if (count < 0) { return -1 }
+    var read_cnt = 0
+    for (read_cnt < count) {
+        let b = mem_reader_read_byte(r)
+        if (b < 0) { break }
+        out.push(b)
+        read_cnt = read_cnt + 1
+    }
+    return read_cnt
+}
+
+// ---- 2. ByteWriter & ByteStream: MemByteWriter ([b0, ...]) -----------------
+
+pub fn mem_writer_new() List<int> {
+    return List<int>.new()
+}
+
+pub fn mem_writer_write_byte(w List<int>, b int) int {
+    w.push(b & 255)
+    return 1
+}
+
+pub fn mem_writer_write_bytes(w List<int>, src List<int>) int {
+    var i = 0
+    for (i < src.len()) {
+        w.push(src.get(i) & 255)
+        i = i + 1
+    }
+    return src.len()
+}
+
+pub fn mem_writer_len(w List<int>) int {
+    return w.len()
+}
+
+pub fn mem_writer_byte_at(w List<int>, idx int) int {
+    if (idx < 0 || idx >= w.len()) { return -1 }
+    return w.get(idx)
+}
+
+pub fn mem_writer_clear(w List<int>) int {
+    w.clear()
+    return 0
+}
+
+pub fn stream_copy_mem(r List<int>, w List<int>, max_bytes int) int {
+    if (max_bytes < 0) { return -1 }
+    var copied = 0
+    for (copied < max_bytes) {
+        let b = mem_reader_read_byte(r)
+        if (b < 0) { break }
+        w.push(b)
+        copied = copied + 1
+    }
+    return copied
+}
+
+// ---- 3. Container: IntSeqBox ([v0, ...]) -----------------------------------
+
+pub fn int_seq_new() List<int> {
+    return List<int>.new()
+}
+
+pub fn int_seq_len(c List<int>) int {
+    return c.len()
+}
+
+pub fn int_seq_is_empty(c List<int>) bool {
+    return c.len() == 0
+}
+
+pub fn int_seq_push(c List<int>, v int) int {
+    c.push(v)
+    return c.len()
+}
+
+pub fn int_seq_get(c List<int>, idx int) int {
+    if (idx < 0 || idx >= c.len()) { return -1 }
+    return c.get(idx)
+}
+
+pub fn int_seq_clear(c List<int>) int {
+    c.clear()
+    return 0
+}
+
+// ---- 4. KeyValue & StorageBackend: StrIntKvBox -----------------------------
+// Layout: [count, klen0, val0, k0_b0..., klen1, val1, k1_b0...]
+
+pub fn kv_box_new() List<int> {
+    var kv = List<int>.new()
+    kv.push(0)
+    return kv
+}
+
+pub fn kv_box_len(kv List<int>) int {
+    if (kv.len() < 1) { return 0 }
+    return kv.get(0)
+}
+
+fn kv_find_entry(kv List<int>, kb List<int>) int {
+    if (kv.len() < 1) { return -1 }
+    let count = kv.get(0)
+    var off = 1
+    var idx = 0
+    for (idx < count && off + 2 <= kv.len()) {
+        let klen = kv.get(off)
+        if (off + 2 + klen > kv.len()) { break }
+        if (klen == kb.len()) {
+            var eq = true
+            var j = 0
+            for (j < klen) {
+                if (kv.get(off + 2 + j) != kb.get(j)) {
+                    eq = false
+                    break
+                }
+                j = j + 1
+            }
+            if (eq) { return off }
+        }
+        off = off + 2 + klen
+        idx = idx + 1
+    }
+    return -1
+}
+
+pub fn kv_box_has(kv List<int>, key Str) bool {
+    var kb = List<int>.new()
+    spec_str_to_utf8(key, kb)
+    return kv_find_entry(kv, kb) >= 0
+}
+
+pub fn kv_box_get(kv List<int>, key Str, fallback int) int {
+    var kb = List<int>.new()
+    spec_str_to_utf8(key, kb)
+    let off = kv_find_entry(kv, kb)
+    if (off < 0) { return fallback }
+    return kv.get(off + 1)
+}
+
+pub fn kv_box_set(kv List<int>, key Str, val int) int {
+    if (kv.len() < 1) { kv.push(0) }
+    var kb = List<int>.new()
+    spec_str_to_utf8(key, kb)
+    let off = kv_find_entry(kv, kb)
+    if (off >= 0) {
+        kv.set(off + 1, val)
+        return 0
+    }
+    kv.set(0, kv.get(0) + 1)
+    kv.push(kb.len())
+    kv.push(val)
+    var i = 0
+    for (i < kb.len()) {
+        kv.push(kb.get(i))
+        i = i + 1
+    }
+    return 1
+}
+
+pub fn kv_box_remove(kv List<int>, key Str) bool {
+    if (kv.len() < 1) { return false }
+    var kb = List<int>.new()
+    spec_str_to_utf8(key, kb)
+    let off = kv_find_entry(kv, kb)
+    if (off < 0) { return false }
+    let klen = kv.get(off)
+    let end_off = off + 2 + klen
+    var rebuilt = List<int>.new()
+    rebuilt.push(kv.get(0) - 1)
+    var i = 1
+    for (i < kv.len()) {
+        if (i < off || i >= end_off) {
+            rebuilt.push(kv.get(i))
+        }
+        i = i + 1
+    }
+    kv.clear()
+    var j = 0
+    for (j < rebuilt.len()) {
+        kv.push(rebuilt.get(j))
+        j = j + 1
+    }
+    return true
+}

@@ -1,0 +1,4 @@
+// PLAN-1247 T-02: AV/C `net` contract face (IPv4 parsing & OS socket connect probe).
+pub spec fn avc_net_parse_ipv4_ok(addr str) bool
+pub spec fn avc_net_ipv4_octet(addr str, idx int) int
+pub spec fn avc_net_tcp_probe_closed(host str, port int) int

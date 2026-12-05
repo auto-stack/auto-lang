@@ -1,0 +1,3 @@
+// PLAN-1247 T-02: AV/Rust `entropy` contract face (OS-seeded RandomState + SystemTime entropy).
+pub spec fn entropy_u31(tag str) int
+pub spec fn entropy_byte(tag str, idx int) int

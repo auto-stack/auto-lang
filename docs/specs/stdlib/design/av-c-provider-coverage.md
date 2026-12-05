@@ -24,12 +24,16 @@
 | 重复导出守卫 | 跨模块重复导出名以 `avc.duplicate-fn` 具名拒绝 |
 | 边界守卫 | `avc_copy_cstr` / `avc_copy_env_name` 在局部 `char[4096]` 栈帧完成：空输入 `-2`、内嵌 NUL（或环境变量含 `=`）`-7`、超长 `>= 4096` `-9`，无全局可变暂存区 |
 
-### 逐操作覆盖矩阵（`fs` / `process` / `time`）
+### 逐操作覆盖矩阵（`env` / `fs` / `io` / `net` / `process` / `rand` / `time`）
 
 | 模块 | 操作 | 平台实跑 | 归一化返回 / 哨兵 |
 |---|---|---|---|
+| `env` | `avc_env_has` / `avc_env_get_len` / `avc_env_get_byte` | W + L | `-203` 未设置、`-7` 非法名（空/NUL/`=`/超长）、`-1` 越界 |
 | `fs` | `avc_file_write_byte` / `avc_file_append_byte` / `avc_file_read_len` / `avc_file_read_byte` / `avc_file_exists` / `avc_file_remove` | W + L | `0` 成功、`-1` EOF、`-2` 空路径、`-7` NUL、`-8` 缺路径/IO 失败、`-9` 超长 |
+| `io` | `avc_io_mkdir` / `avc_io_rmdir` / `avc_io_is_dir` | W + L | `0` 成功、`-2` 空路径、`-7` NUL、`-8` IO 失败、`-9` 超长 |
+| `net` | `avc_net_parse_ipv4_ok` / `avc_net_ipv4_octet` / `avc_net_tcp_probe_closed` | W + L | IPv4 解析校验、`connect` 探测（`0` 连通 / `-8` 拒连 / `-2` 非法端口或地址） |
 | `process` | `avc_proc_pid` / `avc_proc_env_len` / `avc_proc_env_has` / `avc_proc_cwd_len` / `avc_proc_exit_normalize` | W + L | `-203` 环境变量未设置、`-7` 非法名（空/NUL/`=`）、`exit_normalize` 归约至 `0..255` |
+| `rand` | `avc_rand_u31` / `avc_rand_range` | W + L | OS CSPRNG（Win32 `BCryptGenRandom` / POSIX `/dev/urandom`），`bound <= 0` 返回 `-2` |
 | `time` | `avc_time_mono_ms_lo` / `avc_time_mono_ms_hi` / `avc_time_unix_ms_lo` / `avc_time_unix_ms_hi` | W + L | Win32 `QPC`/`FileTime` 与 POSIX `clock_gettime(CLOCK_MONOTONIC/REALTIME)` 64 位拆高低 32 位 |
 
 - Windows 验证：`cargo test --manifest-path experimental/ace/Cargo.toml -p ace-abi --test conformance avc_1219_v01`

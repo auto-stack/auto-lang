@@ -1,0 +1,4 @@
+// PLAN-1247 T-02: AV/Rust `process` contract face.
+pub spec fn process_pid(tag str) int
+pub spec fn process_cwd_len(tag str) int
+pub spec fn process_cwd_byte(tag str, idx int) int

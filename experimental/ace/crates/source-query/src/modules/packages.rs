@@ -168,6 +168,7 @@ pub fn assemble_auto_package_stdlib_inputs(
             "std.binenc",
             "std.jsonwriter",
             "std.db",
+            "std.specs",
         ]
         .iter()
         .any(|m| mentions(m));
@@ -1101,6 +1102,55 @@ pub fn compile_assembled_aggregates_inputs(
     )
     .map_err(|e| vec![convert_asm_diag(e)])?;
     compile_bound_packages_aggregates(bound, &lane_caps)
+}
+
+/// PLAN-1247 T-03: opt-in package-level `use.rs` / `use.c` compilation with an
+/// explicitly admitted `AdmittedForeign` provider.
+pub fn compile_assembled_aggregates_inputs_with_foreign(
+    inputs: &[AsmInput],
+    entry: &str,
+    budget: FrontBudget,
+    ctx: &PackageAssemblyContext,
+    foreign: &ace_foreign_contract::manual::AdmittedForeign,
+) -> Result<PackageProduct, Vec<PackageDiagnostic>> {
+    let mut lane_caps = assembled_aggregates_caps();
+    for cap in [
+        ace_foreign_contract::manual::SOURCE_CAP,
+        ace_foreign_contract::resource::RESOURCE_CAP,
+    ] {
+        if !lane_caps.iter().any(|c| c == cap) {
+            lane_caps.push(cap.to_string());
+        }
+    }
+    let bound = ace_core::source::packages::bind_packages_assembled_aggregates_with_foreign(
+        inputs, entry, &lane_caps, budget, ctx, foreign,
+    )
+    .map_err(|e| vec![convert_asm_diag(e)])?;
+    let resolved = ace_core::source::resolve::resolve_aggregates_with_foreign(
+        &bound.program,
+        &lane_caps,
+        foreign,
+    )
+    .map_err(|ds| locate_all(&bound, ds))?;
+    typecheck_with(&resolved, SourceProfile::Aggregates).map_err(|ds| locate_all(&bound, ds))?;
+    let parts = emit_resolved_packages_parts_profile(
+        &resolved,
+        &bound,
+        "packages",
+        SourceProfile::Aggregates,
+    )
+    .map_err(|ds| locate_all(&bound, ds))?;
+    let checked = ace_core::verify::verify_foreign_closures(parts.bundle, foreign)
+        .map_err(|ds| locate_all(&bound, ds))?;
+    Ok(PackageProduct {
+        compiled: CompiledSource {
+            profile: parts.profile,
+            input_hash: parts.input_hash,
+            atom_text: parts.atom_text,
+            checked,
+        },
+        bound,
+    })
 }
 
 fn convert_asm_diag(d: AsmPackageDiagnostic) -> PackageDiagnostic {

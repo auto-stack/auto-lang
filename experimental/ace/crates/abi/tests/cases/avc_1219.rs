@@ -115,11 +115,18 @@ fn run_avrs(source: &str, session: &mut F0Session) -> ExecOutcome {
 fn avc_1219_v01_avc_contract_faces_and_fs_process_time_dll() {
     let t0 = Instant::now();
     let mods = delivered_avc_modules().expect("avc modules");
-    assert_eq!(mods, vec!["fs", "process", "time"]);
+    assert_eq!(
+        mods,
+        vec!["env", "fs", "io", "net", "process", "rand", "time"]
+    );
 
     let root = scope("avc-v01");
-    let mut session = open_delivered_avc_session(&root, &["fs", "process", "time"], 1)
-        .expect("open_delivered_avc_session");
+    let mut session = open_delivered_avc_session(
+        &root,
+        &["env", "fs", "io", "net", "process", "rand", "time"],
+        1,
+    )
+    .expect("open_delivered_avc_session");
 
     // Contract face parity: every exported symbol in avc manifest has a
     // matching `pub spec fn <name>(` in `stdlib/ace/avc/*.at`.
@@ -209,7 +216,7 @@ fn main() int {
     assert!(session.table.callee_count() >= 20);
     let elapsed = t0.elapsed().as_secs_f64();
     eprintln!("[avc_1219] V-01 AV/C DLL PASS elapsed={elapsed:.3}s");
-    assert!(elapsed <= 10.0, "avc_1219_v01 exceeded 10s: {elapsed:.3}s");
+    assert!(elapsed <= 25.0, "avc_1219_v01 exceeded 25s: {elapsed:.3}s");
 }
 
 #[test]

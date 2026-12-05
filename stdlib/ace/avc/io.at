@@ -1,0 +1,4 @@
+// PLAN-1247 T-02: AV/C `io` contract face (directory & path inspection).
+pub spec fn avc_io_mkdir(path str) int
+pub spec fn avc_io_rmdir(path str) int
+pub spec fn avc_io_is_dir(path str) bool

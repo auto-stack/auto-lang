@@ -543,3 +543,5 @@ mod crypto_x509_1245;
 
 #[path = "cases/archive_binenc_db_1246.rs"]
 mod archive_binenc_db_1246;
+#[path = "cases/six_backend_closure_1247.rs"]
+mod six_backend_closure_1247;

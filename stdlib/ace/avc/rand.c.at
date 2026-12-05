@@ -1,0 +1,54 @@
+// PLAN-1247 T-02: AV/C `rand` C provider fragment (Windows + POSIX).
+// --- HEADER ---
+// auto-ffi-c fn avc_rand_u31 form=pure ret=i32
+int avc_rand_u31(const uint8_t* data, uint64_t len);
+int __avc_rand_u31_impl(const uint8_t* data, uint64_t len);
+
+// auto-ffi-c fn avc_rand_range form=pure ret=i32
+int avc_rand_range(const uint8_t* data, uint64_t len, int32_t bound);
+int __avc_rand_range_impl(const uint8_t* data, uint64_t len, int32_t bound);
+
+// --- IMPL ---
+static uint32_t avc_os_rand32(const uint8_t* data, uint64_t len) {
+    uint32_t v = 0;
+#ifdef _WIN32
+    typedef long (__stdcall *BCryptGenRandomFn)(void*, unsigned char*, unsigned long, unsigned long);
+    HMODULE h = LoadLibraryA("bcrypt.dll");
+    int ok = 0;
+    if (h) {
+        FARPROC fp = GetProcAddress(h, "BCryptGenRandom");
+        if (fp) {
+            BCryptGenRandomFn gen = (BCryptGenRandomFn)(void*)fp;
+            if (gen(NULL, (unsigned char*)&v, (unsigned long)sizeof(v), 2UL) == 0) ok = 1;
+        }
+        FreeLibrary(h);
+    }
+    if (!ok) {
+        LARGE_INTEGER ctr;
+        QueryPerformanceCounter(&ctr);
+        v = (uint32_t)ctr.LowPart ^ (uint32_t)GetCurrentProcessId();
+    }
+#else
+    int fd = open("/dev/urandom", O_RDONLY);
+    if (fd >= 0) {
+        ssize_t r = read(fd, &v, sizeof(v));
+        close(fd);
+        if (r != (ssize_t)sizeof(v)) v = (uint32_t)getpid();
+    } else {
+        v = (uint32_t)getpid();
+    }
+#endif
+    for (uint64_t i = 0; i < len && i < 64; ++i) {
+        v = ((v << 5) | (v >> 27)) ^ (uint32_t)data[i];
+    }
+    return v & 0x7FFFFFFFU;
+}
+
+int __avc_rand_u31_impl(const uint8_t* data, uint64_t len) {
+    return (int)avc_os_rand32(data, len);
+}
+
+int __avc_rand_range_impl(const uint8_t* data, uint64_t len, int32_t bound) {
+    if (bound <= 0) return -2;
+    return (int)(avc_os_rand32(data, len) % (uint32_t)bound);
+}
