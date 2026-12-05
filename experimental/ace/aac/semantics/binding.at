@@ -892,7 +892,8 @@ fn bind_occurrences(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
                         target = self_ref()
                         // Assigning the receiver itself (`self = …`) has no
                         // carrier; refuse by name instead of trapping later.
-                        if (write && kind(pg, ast, parent(ast, row)) == "assign-stmt") { return fail(errors, row, self_assign_error()) }
+                        let parent_kind = kind(pg, ast, parent(ast, row))
+                        if (write && (parent_kind == "assign-stmt" || parent_kind == "place-assign-stmt")) { return fail(errors, row, self_assign_error()) }
                         if (write && !method_has_mut_receiver(pg, ast, links, enclosing_m)) {
                             return fail(errors, row, bind_immutable())
                         }

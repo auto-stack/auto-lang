@@ -128,8 +128,7 @@ fn explicit_iargs(pg List<int>, ast List<List<int>>, links List<List<int>>, src 
                     // record applications all resolve through one surface.
                     var empty_values = paged_new()
                     let code = resolve_type_code(pg, ast, links, src, dir, ann, tpls, tpl_stride, -1, decl_order, decl_names, empty_values, rec_dir, rec_args, rec_arena, 0, fuel, deadline)
-                    if (code == -100) { return -100 }
-                    if (code < 0) { return -1 }
+                    if (code < 0) { return -100 }
                     paged_push(kinds, tp_type())
                     paged_push(values, code)
                 } else {
