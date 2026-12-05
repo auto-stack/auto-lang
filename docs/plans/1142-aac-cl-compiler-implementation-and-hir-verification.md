@@ -555,6 +555,18 @@ end
   - **来源与核实范围**：实例化实现由独立子任务完成，协调方**未逐行阅读实现**，只核对了矩阵逐行差异、套件结果、diff 无调试残留，以及别名相关约 190 行。子任务的完整报告未送达。
   - **固定组并集（`fixed-s25-run`，树 = `52fd61f6cd`）**：PASS 五组（`ace-aac-bridge`、`ace-aac`、`ace-aac-host`、`ace-aac-incremental`、`case-aac-gen1-language-parity`）；红两组——`ace-aac-syntax` 52/53（`aac1046_corpus_text` 8.28 s）、`ace-aac-gen1` 22/24（语料扫描 26.6 s、`gen1_relocated_package_runs_and_refuses_missing_helper` 8.17 s，后者为墙钟门形态、**未单独重放**）。跑前机器有 4 个其他会话的编译进程、跑后 12 个，非空载；`gate_passed=false`，不充 PASS。
 
+- **2026-12-05 复审增量 r8（`3ce8c54675..52fd61f6cd`，静态审，未跑构建）：pass-with-notes，无 blocker。** 逐行读完片七全部 diff。核实：桥接层 `MirVerify → Admission` 映射正确且 `MnError` 七个变体全覆盖；实例化各新循环均带深度上限与 fuel（`resolve_type_code` 深度 >6、`call_shape_code` ≥4、`local_let_code` >5），互递归别名与 `type A<T> { next A<T> }` 不会死循环；别名守卫不误拒 `type A = List<int>` / `type B = A` / `type C = int`；合并提交无冲突解决内容；无调试残留，`git diff --check` 干净。
+  - **F-9（should-fix，已修）**：F-3 守卫只认 `assign-stmt`，`self += v`（`place-assign-stmt`，零个 place-step）漏网，仍会把 -220 标记当目标落到 HIR。`binding.at` 改为两种父节点都报 `self_assign_error`（-127）。
+  - **F-11（should-fix，已修，但口径更正）**：片七把 `explicit_iargs` 的「类型实参无法解析」返回从 -100 改成 -1。复审称改前是具名 `instance.arity`（-72），**diff 核对不成立**——改前同为内部码 -100。本次只恢复为 -100（片七之前的行为），具名诊断仍缺。
+  - **F-10（should-fix，未修，记债务）**：`instances_expand.at` `concrete_fn_text` 有一个未使用的临时列表 `empty_values`，同时以 `paged_new()` 作为 `rec_args` 传给 `resolve_type_code`；若此处新驻留应用名，登记表会记下错误偏移。现无消费者受影响（发现阶段在它之前跑完，结果只做 `>= ty_record_base()` 比较）。协调方曾改为传 `rec_args`，但该名字不在此函数作用域内，自举编译报 `source.undefined`，准备失败后**回退为片七原样**；正确修法需改签名与调用方。
+  - **备注级，未改**：F-12 `resolve_type_code` 在 `sub_values` 为空时潜在越界读（现有调用方均填满）；F-13 `local_let_code` 按行序首配、不识别作用域、最坏平方级（有 fuel，退化为预算拒绝）；F-14 跨模块改写仅按短模块名后缀匹配、且函数体内的使用点不登记 `use_pairs`；F-15 实例文本不再做拼写归一（`i32`/`Str` 原样保留，注释称为有意）；F-16 七个新函数 `) int  {` 双空格、`call_shape_code` 重复读同一行等风格项；F-17 F-3 与别名守卫均无仓内回归用例（覆盖只在计划探针）。
+- **修复提交 `cf388cea78`**（F-9 + F-11；`s26` = `gen1-s26` / `native-s26` / `native-plain-s26`）：
+  - 矩阵 `cl-s26`：**208 PASS / 17 FAIL / 399 named_gap / 0 adapter_error**（645 行，wall 232.8 s），对 `cl-s25` **逐行零差异**（含 code）。
+  - 套件：`semantic_conformance` 78/78（45.7 s）、`aac1050_mir` 69/69、`conformance` 53/53、`ac_gen1` 15/15、`ace-aac-gen1` 13/14（语料扫描门，见下）。
+  - **固定组并集 `fixed-s26-run`（空载：跑前/跑后外部 rustc 均为 0）：`gate_passed=false`。** PASS 五组；`ace-aac-syntax` 52/53、`ace-aac-gen1` 22/24。隔离重放把两条红分开：
+    - `aac1046_corpus_text` 单跑 3/3 通过（6.01 / 6.03 / 6.20 s，门 8 s）——并集自身并行调度下 8.19 s 超门，余量薄；**不充 PASS**。
+    - **`gen1_corpus_sweep_ac_native_probes` 单跑 2/2 仍红（16.10 s / 12.12 s，门 10 s）——真实红，此前各轮把它记为负载归因不成立，此处更正。** 根因对照：在临时 worktree `fix-1142-baseline`（master `dd5e064491` + 桥接修复 `24a0dc8c8d`；master 原样因 PLAN-1223 缺 `MirVerify` 臂无法构建）上以同一方式准备 gen1 树并单跑 3 次：**14.34 / 13.18 / 17.38 s，同样超门**。结论：**该门在 master 上已红，非本计划引入**（合并带进的语料探针增长这一成因未单独证实）；两分支区间重叠，未见本计划额外拖慢的证据，但样本各仅 2–3 次，且期间外部 rustc 计数曾到 2。门槛不动，记上游债务（KNOWN-DEBT 登记待合并收尾，该文件当前有他人未提交改动）。合并前历史值：合并 master 之前隔离重放 8.18 s 通过（§7）。
+
 ## 10. 待澄清事项
 
 - 原 dense 输入可追溯身份已由 T-02 核定：**不可恢复**（1054 材料全删），本轮以独立同形样本替代并记录形状与成本差异；「同原预算」不再可声称，规模条款按 AC-01 partial 处理。
