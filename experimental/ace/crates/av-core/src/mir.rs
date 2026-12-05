@@ -1187,15 +1187,26 @@ impl MirModule {
     /// 内联的是同一批 handler，但带 `av.language-values/1` 时有意不挂元素
     /// 视图标记（两套能力集互斥），此前因此落回 16MB 基线档——同一 029
     /// handler 的估计 ~33.7MB 在组件面档内、在基线档外。该线同样走 AGE 档。
-    pub fn verify_analysis_budget(&self) -> usize {
-        let age_face = self.capabilities.iter().any(|c| {
+    pub(crate) fn is_age_face(&self) -> bool {
+        self.capabilities.iter().any(|c| {
             c == crate::contract::AGE_ELEM_VIEW_CAPABILITY
                 || c == crate::contract::SHARED_COLLECTION_ARGS_CAPABILITY
-        });
-        if age_face {
+        })
+    }
+
+    pub fn verify_analysis_budget(&self) -> usize {
+        if self.is_age_face() {
             crate::contract::MAX_VERIFY_ANALYSIS_BYTES_AGE_COMPONENT
         } else {
             crate::contract::MAX_VERIFY_ANALYSIS_BYTES
+        }
+    }
+
+    pub fn decoded_module_budget(&self) -> usize {
+        if self.is_age_face() {
+            crate::contract::MAX_DECODED_MODULE_BYTES_AGE_COMPONENT
+        } else {
+            crate::contract::MAX_DECODED_MODULE_BYTES
         }
     }
 
@@ -1726,7 +1737,8 @@ pub struct MirHostImport {
 mod verify_budget_tier_tests {
     use super::{MirModule, OwnerScope};
     use crate::contract::{
-        AGE_ELEM_VIEW_CAPABILITY, MAX_VERIFY_ANALYSIS_BYTES,
+        AGE_ELEM_VIEW_CAPABILITY, MAX_DECODED_MODULE_BYTES,
+        MAX_DECODED_MODULE_BYTES_AGE_COMPONENT, MAX_VERIFY_ANALYSIS_BYTES,
         MAX_VERIFY_ANALYSIS_BYTES_AGE_COMPONENT, SHARED_COLLECTION_ARGS_CAPABILITY,
     };
 
@@ -1747,6 +1759,11 @@ mod verify_budget_tier_tests {
             module(&["av.aggregates/1"]).verify_analysis_budget(),
             MAX_VERIFY_ANALYSIS_BYTES
         );
+        assert_eq!(module(&[]).decoded_module_budget(), MAX_DECODED_MODULE_BYTES);
+        assert_eq!(
+            module(&["av.aggregates/1"]).decoded_module_budget(),
+            MAX_DECODED_MODULE_BYTES
+        );
     }
 
     /// PLAN-1156 (D-1135-11): the AGE package dynamic line carries
@@ -1762,6 +1779,15 @@ mod verify_budget_tier_tests {
             module(&["av.language-values/1", SHARED_COLLECTION_ARGS_CAPABILITY])
                 .verify_analysis_budget(),
             MAX_VERIFY_ANALYSIS_BYTES_AGE_COMPONENT
+        );
+        assert_eq!(
+            module(&[AGE_ELEM_VIEW_CAPABILITY]).decoded_module_budget(),
+            MAX_DECODED_MODULE_BYTES_AGE_COMPONENT
+        );
+        assert_eq!(
+            module(&["av.language-values/1", SHARED_COLLECTION_ARGS_CAPABILITY])
+                .decoded_module_budget(),
+            MAX_DECODED_MODULE_BYTES_AGE_COMPONENT
         );
     }
 }
