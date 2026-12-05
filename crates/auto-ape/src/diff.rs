@@ -181,6 +181,29 @@ pub struct DiffProviderInput {
     pub settings: serde_json::Value,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TableDiffRowStatus {
+    Same,
+    Added,
+    Deleted,
+    Modified,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StructuredTableRow {
+    pub row_id: String,
+    pub status: TableDiffRowStatus,
+    pub cells: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changed_cells: Vec<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub orig_line_a: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub orig_line_b: Option<usize>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "mode", rename_all = "snake_case")]
 pub enum DiffProviderOutput {
@@ -197,8 +220,10 @@ pub enum DiffProviderOutput {
         diagnostics: Vec<String>,
     },
     StructuredTable {
-        #[serde(flatten)]
-        raw: serde_json::Value,
+        columns: Vec<crate::ui::TableColumn>,
+        rows: Vec<StructuredTableRow>,
+        #[serde(default)]
+        diagnostics: Vec<String>,
     },
 }
 
@@ -301,10 +326,124 @@ pub fn validate_diff_provider_output(out: &DiffProviderOutput) -> Result<(), Err
             }
             Ok(())
         }
-        DiffProviderOutput::StructuredTable { .. } => Err(Error::Compatibility(
-            "structured_table mode is reserved for Wave VI-A2".into(),
-        )),
+        DiffProviderOutput::StructuredTable {
+            columns,
+            rows,
+            diagnostics,
+        } => {
+            if columns.is_empty() {
+                return Err(Error::Result);
+            }
+            if columns.len() > crate::ui::MAX_TABLE_COLUMNS {
+                return Err(Error::Budget("ui table columns"));
+            }
+            let mut col_ids = BTreeSet::new();
+            for col in columns {
+                if col.id.is_empty()
+                    || col.id.len() > 64
+                    || col.title.trim().is_empty()
+                    || col.title.len() > 128
+                    || crate::ui::contains_unsafe_markup(&col.id)
+                    || crate::ui::contains_unsafe_markup(&col.title)
+                {
+                    return Err(Error::Result);
+                }
+                if !col_ids.insert(col.id.as_str()) {
+                    return Err(Error::Result);
+                }
+            }
+            if rows.len() > MAX_DIFF_PROVIDER_LINES {
+                return Err(Error::Budget("diff provider lines"));
+            }
+            for row in rows {
+                if row.row_id.is_empty()
+                    || row.row_id.len() > 64
+                    || crate::ui::contains_unsafe_markup(&row.row_id)
+                    || row.cells.len() != columns.len()
+                    || (!row.changed_cells.is_empty() && row.changed_cells.len() != columns.len())
+                {
+                    return Err(Error::Result);
+                }
+                for cell in &row.cells {
+                    if cell.len() > crate::ui::MAX_TABLE_CELL_BYTES {
+                        return Err(Error::Budget("ui table cell bytes"));
+                    }
+                    if crate::ui::contains_unsafe_markup(cell) {
+                        return Err(Error::Result);
+                    }
+                }
+            }
+            if diagnostics.len() > MAX_DIFF_PROVIDER_DIAGNOSTICS {
+                return Err(Error::Budget("diff provider diagnostics"));
+            }
+            for diag in diagnostics {
+                if diag.len() > 512 {
+                    return Err(Error::Budget("diff provider diagnostic bytes"));
+                }
+            }
+            Ok(())
+        }
     }
+}
+
+/// Project a validated `StructuredTable` viewport slice into `UiNode::Table`.
+pub fn structured_table_to_ui_node(
+    id: &str,
+    columns: &[crate::ui::TableColumn],
+    rows: &[StructuredTableRow],
+    offset: usize,
+    limit: usize,
+    row_action: Option<&str>,
+) -> Result<crate::ui::UiNode, Error> {
+    let total_rows = rows.len();
+    let clamped_offset = offset.min(total_rows);
+    let end = clamped_offset
+        .saturating_add(limit.min(crate::ui::MAX_TABLE_ROWS))
+        .min(total_rows);
+    let view_rows = rows[clamped_offset..end]
+        .iter()
+        .map(|row| {
+            let status_tone = match row.status {
+                TableDiffRowStatus::Same => None,
+                TableDiffRowStatus::Added => Some("added"),
+                TableDiffRowStatus::Deleted => Some("deleted"),
+                TableDiffRowStatus::Modified => Some("modified"),
+            };
+            let cells = row
+                .cells
+                .iter()
+                .enumerate()
+                .map(|(idx, text)| {
+                    let cell_changed = row.changed_cells.get(idx).copied().unwrap_or(false);
+                    let tone = if cell_changed {
+                        Some("modified".to_string())
+                    } else {
+                        status_tone.map(str::to_string)
+                    };
+                    crate::ui::TableCell {
+                        text: text.clone(),
+                        tone,
+                    }
+                })
+                .collect();
+            crate::ui::TableRow {
+                row_id: row.row_id.clone(),
+                cells,
+                source_line: row.orig_line_a,
+                source_line_b: row.orig_line_b,
+            }
+        })
+        .collect();
+    let node = crate::ui::UiNode::Table {
+        id: id.to_string(),
+        columns: columns.to_vec(),
+        rows: view_rows,
+        total_rows,
+        offset: clamped_offset,
+        row_action: row_action.map(str::to_string),
+    };
+    crate::ui::validate_ui_node(&node)?;
+    Ok(node)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

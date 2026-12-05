@@ -2340,6 +2340,9 @@ fn dev_toolchain_init_test_pack_publish_and_dev_sandbox_reload() {
         DevTemplate::Command,
         DevTemplate::UiPanel,
         DevTemplate::Lsp,
+        DevTemplate::DiffFilter,
+        DevTemplate::DiffProvider,
+        DevTemplate::EditorTab,
     ]
     .into_iter()
     .enumerate()
@@ -2952,14 +2955,40 @@ fn diff_provider_manifest_permissions_and_output_validation() {
         Err(crate::Error::Budget("diff provider lines"))
     ));
 
-    // Output validation: StructuredTable reserved for Wave VI-A2 -> Error::Compatibility.
-    let table = DiffProviderOutput::StructuredTable {
-        raw: serde_json::json!({"columns": []}),
+    // Output validation: typed StructuredTable (Wave VI-A2) rejects empty columns and accepts valid rows.
+    let invalid_table = DiffProviderOutput::StructuredTable {
+        columns: vec![],
+        rows: vec![],
+        diagnostics: vec![],
     };
     assert!(matches!(
-        validate_diff_provider_output(&table),
-        Err(crate::Error::Compatibility(_))
+        validate_diff_provider_output(&invalid_table),
+        Err(crate::Error::Result)
     ));
+    let valid_table = DiffProviderOutput::StructuredTable {
+        columns: vec![
+            crate::TableColumn {
+                id: "k".into(),
+                title: "Key".into(),
+                width_hint: Some(120),
+            },
+            crate::TableColumn {
+                id: "v".into(),
+                title: "Value".into(),
+                width_hint: None,
+            },
+        ],
+        rows: vec![crate::StructuredTableRow {
+            row_id: "r1".into(),
+            status: crate::TableDiffRowStatus::Modified,
+            cells: vec!["port".into(), "8080 -> 9090".into()],
+            changed_cells: vec![false, true],
+            orig_line_a: Some(3),
+            orig_line_b: Some(3),
+        }],
+        diagnostics: vec![],
+    };
+    assert!(validate_diff_provider_output(&valid_table).is_ok());
 }
 
 #[cfg(feature = "av")]
@@ -3105,4 +3134,550 @@ fn text_str_entry_capability_and_filter_code_gating() {
         runner.run_with_cancel(&too_big, 1, 1, &cancel),
         Err(crate::Error::Budget("diff filter code input bytes"))
     ));
+}
+
+#[test]
+fn ui_node_table_validation_and_negative_controls() {
+    use crate::{
+        validate_ui_node, validate_ui_view_bytes, TableCell, TableColumn, TableRow, UiNode,
+        MAX_EDITOR_TAB_VIEW_BYTES, MAX_TABLE_CELL_BYTES, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS,
+    };
+
+    let cols = vec![
+        TableColumn {
+            id: "col_a".into(),
+            title: "Column A".into(),
+            width_hint: Some(160),
+        },
+        TableColumn {
+            id: "col_b".into(),
+            title: "Column B".into(),
+            width_hint: None,
+        },
+    ];
+    let ok_table = UiNode::Table {
+        id: "csv_diff".into(),
+        columns: cols.clone(),
+        rows: vec![TableRow {
+            row_id: "row-1".into(),
+            cells: vec![
+                TableCell {
+                    text: "alpha".into(),
+                    tone: Some("same".into()),
+                },
+                TableCell {
+                    text: "beta".into(),
+                    tone: Some("modified".into()),
+                },
+            ],
+            source_line: Some(1),
+            source_line_b: Some(2),
+        }],
+        total_rows: 10,
+        offset: 0,
+        row_action: Some("jump_row".into()),
+    };
+    assert_eq!(validate_ui_node(&ok_table).unwrap(), 1);
+    assert!(validate_ui_view_bytes(&ok_table, MAX_EDITOR_TAB_VIEW_BYTES).is_ok());
+
+    // > 32 columns rejected
+    let too_many_cols = UiNode::Table {
+        id: "t".into(),
+        columns: (0..=MAX_TABLE_COLUMNS)
+            .map(|i| TableColumn {
+                id: format!("c{i}"),
+                title: format!("C{i}"),
+                width_hint: None,
+            })
+            .collect(),
+        rows: vec![],
+        total_rows: 0,
+        offset: 0,
+        row_action: None,
+    };
+    assert!(matches!(
+        validate_ui_node(&too_many_cols),
+        Err(crate::Error::Budget("ui table columns"))
+    ));
+
+    // > 200 rows rejected
+    let too_many_rows = UiNode::Table {
+        id: "t".into(),
+        columns: cols.clone(),
+        rows: (0..=MAX_TABLE_ROWS)
+            .map(|i| TableRow {
+                row_id: format!("r{i}"),
+                cells: vec![
+                    TableCell { text: "a".into(), tone: None },
+                    TableCell { text: "b".into(), tone: None },
+                ],
+                source_line: None,
+                source_line_b: None,
+            })
+            .collect(),
+        total_rows: MAX_TABLE_ROWS + 1,
+        offset: 0,
+        row_action: None,
+    };
+    assert!(matches!(
+        validate_ui_node(&too_many_rows),
+        Err(crate::Error::Budget("ui table rows"))
+    ));
+
+    // Cell > 512 B rejected
+    let oversized_cell = UiNode::Table {
+        id: "t".into(),
+        columns: cols.clone(),
+        rows: vec![TableRow {
+            row_id: "r1".into(),
+            cells: vec![
+                TableCell {
+                    text: "x".repeat(MAX_TABLE_CELL_BYTES + 1),
+                    tone: None,
+                },
+                TableCell {
+                    text: "ok".into(),
+                    tone: None,
+                },
+            ],
+            source_line: None,
+            source_line_b: None,
+        }],
+        total_rows: 1,
+        offset: 0,
+        row_action: None,
+    };
+    assert!(matches!(
+        validate_ui_node(&oversized_cell),
+        Err(crate::Error::Budget("ui table cell bytes"))
+    ));
+
+    // offset + rows.len() > total_rows rejected
+    let bad_offset = UiNode::Table {
+        id: "t".into(),
+        columns: cols.clone(),
+        rows: vec![TableRow {
+            row_id: "r1".into(),
+            cells: vec![
+                TableCell { text: "a".into(), tone: None },
+                TableCell { text: "b".into(), tone: None },
+            ],
+            source_line: None,
+            source_line_b: None,
+        }],
+        total_rows: 5,
+        offset: 5,
+        row_action: None,
+    };
+    assert!(matches!(
+        validate_ui_node(&bad_offset),
+        Err(crate::Error::Resource(_))
+    ));
+
+    // Unsafe markup rejected
+    let xss_cell = UiNode::Table {
+        id: "t".into(),
+        columns: cols,
+        rows: vec![TableRow {
+            row_id: "r1".into(),
+            cells: vec![
+                TableCell {
+                    text: "<script>alert(1)</script>".into(),
+                    tone: None,
+                },
+                TableCell {
+                    text: "javascript:void(0)".into(),
+                    tone: None,
+                },
+            ],
+            source_line: None,
+            source_line_b: None,
+        }],
+        total_rows: 1,
+        offset: 0,
+        row_action: None,
+    };
+    assert!(matches!(
+        validate_ui_node(&xss_cell),
+        Err(crate::Error::Resource(_))
+    ));
+}
+
+#[test]
+fn editor_tab_admission_and_host_isolation_autoscape() {
+    use crate::{
+        validate_editor_tab_permissions, validate_tab_descriptor, ExtensionRegistry,
+        PackageStore, Payload, TabDescriptor, UiNode, UI_EDITOR_TAB_POINT,
+    };
+    use std::collections::BTreeSet;
+
+    let edit_reg = ExtensionRegistry::autoedit_default();
+    let scape_reg = ExtensionRegistry::autoscape_default();
+    assert!(edit_reg.get(UI_EDITOR_TAB_POINT).is_some());
+    assert!(scape_reg.get(UI_EDITOR_TAB_POINT).is_some());
+
+    // Missing ui.render permission rejected
+    assert!(matches!(
+        validate_editor_tab_permissions(UI_EDITOR_TAB_POINT, Payload::Resource, &[]),
+        Err(crate::Error::Permission(_))
+    ));
+    // Abc without code.abc rejected
+    assert!(matches!(
+        validate_editor_tab_permissions(
+            UI_EDITOR_TAB_POINT,
+            Payload::Abc,
+            &["ui.render".to_string()]
+        ),
+        Err(crate::Error::Permission(_))
+    ));
+
+    let desc = TabDescriptor {
+        tab_type: "csv-diff".into(),
+        title: "CSV Diff".into(),
+        icon: Some("table".into()),
+        activation: vec!["on_suffix:.csv".into()],
+        supports_multiple_instances: true,
+        view: Some(UiNode::Text {
+            value: "ready".into(),
+        }),
+    };
+    let no_perm = BTreeSet::new();
+    assert!(matches!(
+        validate_tab_descriptor(&desc, Some(&no_perm)),
+        Err(crate::Error::Permission(_))
+    ));
+    let mut granted = BTreeSet::new();
+    granted.insert("ui.render".into());
+    assert!(validate_tab_descriptor(&desc, Some(&granted)).is_ok());
+
+    // Verify PackageStore::for_host isolation for autoscape
+    let dir = tempfile::TempDir::new().unwrap();
+    let pkg_dir = dir.path().join("pkg");
+    std::fs::create_dir_all(&pkg_dir).unwrap();
+    let tab_json = serde_json::to_vec(&desc).unwrap();
+    let pac = r#"{
+  schema: "ape.plugin/v2"
+  id: "acme.scape-tab"
+  version: "1.0.0"
+  host: "autoscape"
+  permissions: ["ui.render"]
+  contributes: [
+    { id: "csv-tab", point: "ui.editor_tab/v1", payload: "resource", file: "editor_tab.json" }
+  ]
+}"#;
+    let dec = dir.path().join("pac.at");
+    let pay_dir = dir.path().join("payload");
+    std::fs::create_dir_all(&pay_dir).unwrap();
+    std::fs::write(&dec, pac).unwrap();
+    std::fs::write(pay_dir.join("editor_tab.json"), &tab_json).unwrap();
+    let apkg = dir.path().join("scape-tab.apepkg");
+    crate::store::pack_apepkg(&dec, &pay_dir, &apkg).unwrap();
+
+    let scape_store = PackageStore::for_host(dir.path(), "autoscape").unwrap();
+    let cat = scape_store
+        .apply_with(0, Command::Install(&apkg), |pkg, _| {
+            scape_reg.verify_package("autoscape", pkg)
+        })
+        .unwrap();
+    assert!(cat.select_all_for_point(UI_EDITOR_TAB_POINT).unwrap().len() == 1);
+
+    // Cross-host install into autoedit must fail compatibility
+    let edit_store = PackageStore::for_host(dir.path(), "autoedit").unwrap();
+    assert!(matches!(
+        edit_store.apply_with(0, Command::Install(&apkg), |pkg, _| {
+            edit_reg.verify_package("autoedit", pkg)
+        }),
+        Err(crate::Error::Compatibility(_))
+    ));
+}
+
+#[test]
+fn editor_tab_multi_instance_stale_generation_and_close_recovery() {
+    use crate::{
+        EditorTabManager, EditorTabReply, TabDescriptor, TabInstanceStatus, UiNode,
+    };
+    use std::collections::BTreeSet;
+    use std::sync::atomic::Ordering;
+
+    let mut granted = BTreeSet::new();
+    granted.insert("ui.render".into());
+
+    let multi_desc = TabDescriptor {
+        tab_type: "csv-diff".into(),
+        title: "CSV Diff".into(),
+        icon: None,
+        activation: vec![],
+        supports_multiple_instances: true,
+        view: Some(UiNode::Text {
+            value: "init".into(),
+        }),
+    };
+
+    let mut mgr = EditorTabManager::new();
+    let t1 = mgr
+        .open_tab(
+            "acme.csv",
+            "csv-tab",
+            1,
+            &multi_desc,
+            &granted,
+            serde_json::json!({"file": "a.csv"}),
+            None,
+        )
+        .unwrap();
+    let t2 = mgr
+        .open_tab(
+            "acme.csv",
+            "csv-tab",
+            1,
+            &multi_desc,
+            &granted,
+            serde_json::json!({"file": "b.csv"}),
+            None,
+        )
+        .unwrap();
+    assert_ne!(t1.tab_id, t2.tab_id);
+    assert_eq!(mgr.open_count(), 2);
+
+    // Event on t1 advances only t1's request_gen and state
+    let (gen1, cancel1, req1, _, _, _) = mgr
+        .begin_event(
+            &t1.tab_id,
+            "filter",
+            &serde_json::json!({"q": "foo"}),
+            serde_json::json!({}),
+        )
+        .unwrap();
+    assert_eq!(gen1, 2);
+    assert_eq!(req1.state, serde_json::json!({"file": "a.csv"}));
+
+    // A newer event on t1 cancels gen1 and bumps to gen3
+    let (gen2, _cancel2, _, _, _, _) = mgr
+        .begin_event(
+            &t1.tab_id,
+            "filter",
+            &serde_json::json!({"q": "bar"}),
+            serde_json::json!({}),
+        )
+        .unwrap();
+    assert!(cancel1.load(Ordering::Acquire));
+    assert_eq!(gen2, 3);
+
+    // Stale gen1 result must be dropped silently!
+    let stale_committed = mgr
+        .commit_async_result(
+            &t1.tab_id,
+            gen1,
+            Ok(EditorTabReply {
+                title: Some("STALE".into()),
+                view: UiNode::Text {
+                    value: "stale".into(),
+                },
+                state: None,
+                host_action: None,
+            }),
+        )
+        .unwrap();
+    assert!(!stale_committed);
+    assert_eq!(mgr.get_view(&t1.tab_id).unwrap().title, "CSV Diff");
+
+    // Current gen2 result commits only to t1; t2 remains untouched
+    let committed = mgr
+        .commit_async_result(
+            &t1.tab_id,
+            gen2,
+            Ok(EditorTabReply {
+                title: Some("CSV Diff (bar)".into()),
+                view: UiNode::Text {
+                    value: "bar-rows".into(),
+                },
+                state: Some(serde_json::json!({"file": "a.csv", "q": "bar"})),
+                host_action: None,
+            }),
+        )
+        .unwrap();
+    assert!(committed);
+    assert_eq!(
+        mgr.get_view(&t1.tab_id).unwrap().view,
+        Some(UiNode::Text {
+            value: "bar-rows".into()
+        })
+    );
+    assert_eq!(
+        mgr.get_view(&t2.tab_id).unwrap().view,
+        Some(UiNode::Text {
+            value: "init".into()
+        })
+    );
+
+    // Fault on t1 preserves last_good_view and keeps t2 Active
+    let (gen3, _, _, _, _, _) = mgr
+        .begin_event(&t1.tab_id, "boom", &serde_json::json!({}), serde_json::json!({}))
+        .unwrap();
+    mgr.commit_async_result(&t1.tab_id, gen3, Err(crate::Error::Budget("AV execution")))
+        .unwrap();
+    let faulted = mgr.get_view(&t1.tab_id).unwrap();
+    assert_eq!(faulted.status, TabInstanceStatus::Faulted);
+    assert_eq!(
+        faulted.view,
+        Some(UiNode::Text {
+            value: "bar-rows".into()
+        })
+    );
+    assert_eq!(mgr.get_view(&t2.tab_id).unwrap().status, TabInstanceStatus::Active);
+
+    // Close t1 reclaims t1 without affecting t2
+    assert!(mgr.close_tab(&t1.tab_id));
+    assert!(mgr.get_view(&t1.tab_id).is_none());
+    assert_eq!(mgr.open_count(), 1);
+    assert_eq!(mgr.get_view(&t2.tab_id).unwrap().status, TabInstanceStatus::Active);
+
+    // Single-instance tab rejects second open
+    let single_desc = TabDescriptor {
+        tab_type: "singleton".into(),
+        title: "Single".into(),
+        icon: None,
+        activation: vec![],
+        supports_multiple_instances: false,
+        view: Some(UiNode::Divider),
+    };
+    mgr.open_tab("acme.s", "s", 2, &single_desc, &granted, serde_json::json!({}), None)
+        .unwrap();
+    assert!(matches!(
+        mgr.open_tab("acme.s", "s", 2, &single_desc, &granted, serde_json::json!({}), None),
+        Err(crate::Error::Conflict(_))
+    ));
+}
+
+#[cfg(feature = "av")]
+#[test]
+fn editor_tab_av_execution_and_single_tab_fault_isolation() {
+    use crate::{
+        av::compile_text_str_abc, EditorTabCodeRunner, EditorTabExecConfig, EditorTabManager,
+        Payload, TabDescriptor, TabInstanceStatus, UiNode,
+    };
+    use std::collections::BTreeSet;
+    use std::sync::atomic::AtomicBool;
+
+    let src_ok = br#"fn main(input str) str {
+        return "{\"title\":\"Live CSV\",\"view\":{\"kind\":\"table\",\"id\":\"csv\",\"columns\":[{\"id\":\"k\",\"title\":\"Key\"}],\"rows\":[{\"row_id\":\"1\",\"cells\":[{\"text\":\"ok\",\"tone\":\"same\"}]}],\"total_rows\":1,\"offset\":0},\"state\":{\"count\":1}}"
+    }"#;
+    let abc_ok = compile_text_str_abc(src_ok).unwrap();
+    let runner_ok = EditorTabCodeRunner::prepare(Payload::Abc, &abc_ok).unwrap();
+
+    let src_loop = br#"fn main(input str) str {
+        while true {}
+        return "{}"
+    }"#;
+    let abc_loop = compile_text_str_abc(src_loop).unwrap();
+    let runner_loop = EditorTabCodeRunner::prepare(Payload::Abc, &abc_loop).unwrap();
+
+    let mut granted = BTreeSet::new();
+    granted.insert("ui.render".into());
+    granted.insert("code.abc".into());
+    let desc = TabDescriptor {
+        tab_type: "live-csv".into(),
+        title: "Live".into(),
+        icon: None,
+        activation: vec![],
+        supports_multiple_instances: true,
+        view: None,
+    };
+
+    let mut mgr = EditorTabManager::new();
+    let cfg = EditorTabExecConfig::default();
+    let cancel = AtomicBool::new(false);
+    let init_req = crate::EditorTabRequest {
+        op: "open".into(),
+        tab_id: "ape-tab-1".into(),
+        tab_type: "live-csv".into(),
+        request_gen: 1,
+        init: serde_json::json!({}),
+        state: serde_json::json!({}),
+        action: None,
+        payload: None,
+        settings: serde_json::json!({}),
+    };
+    let reply1 = runner_ok.run_with_cancel(&init_req, &cfg, &cancel);
+    let snap1 = mgr
+        .open_tab("acme.live", "live", 1, &desc, &granted, serde_json::json!({}), Some(reply1))
+        .unwrap();
+    let snap2 = mgr
+        .open_tab(
+            "acme.live",
+            "live",
+            1,
+            &desc,
+            &granted,
+            serde_json::json!({}),
+            Some(runner_ok.run_with_cancel(&init_req, &cfg, &cancel)),
+        )
+        .unwrap();
+    assert_eq!(snap1.status, TabInstanceStatus::Active);
+    assert!(matches!(snap1.view, Some(UiNode::Table { .. })));
+
+    // Tab 1 hits infinite loop AV budget -> Faulted, last_good_view preserved, Tab 2 unaffected
+    let (g1, c1, r1, _, _, _) = mgr
+        .begin_event(&snap1.tab_id, "loop", &serde_json::json!({}), serde_json::json!({}))
+        .unwrap();
+    let small_cfg = EditorTabExecConfig {
+        max_steps: 2_000,
+        ..cfg
+    };
+    let loop_out = runner_loop.run_with_cancel(&r1, &small_cfg, &c1);
+    mgr.commit_async_result(&snap1.tab_id, g1, loop_out).unwrap();
+    let s1_after = mgr.get_view(&snap1.tab_id).unwrap();
+    assert_eq!(s1_after.status, TabInstanceStatus::Faulted);
+    assert!(matches!(s1_after.view, Some(UiNode::Table { .. })));
+    assert_eq!(mgr.get_view(&snap2.tab_id).unwrap().status, TabInstanceStatus::Active);
+}
+
+#[test]
+fn structured_table_viewport_projection_and_bounds() {
+    use crate::{
+        structured_table_to_ui_node, StructuredTableRow, TableColumn, TableDiffRowStatus, UiNode,
+    };
+
+    let cols = vec![
+        TableColumn {
+            id: "name".into(),
+            title: "Name".into(),
+            width_hint: None,
+        },
+        TableColumn {
+            id: "val".into(),
+            title: "Value".into(),
+            width_hint: None,
+        },
+    ];
+    let rows: Vec<StructuredTableRow> = (0..5)
+        .map(|i| StructuredTableRow {
+            row_id: format!("r{i}"),
+            status: if i % 2 == 0 {
+                TableDiffRowStatus::Same
+            } else {
+                TableDiffRowStatus::Modified
+            },
+            cells: vec![format!("k{i}"), format!("v{i}")],
+            changed_cells: vec![false, i % 2 != 0],
+            orig_line_a: Some(i + 1),
+            orig_line_b: Some(i + 1),
+        })
+        .collect();
+    let node = structured_table_to_ui_node("csv", &cols, &rows, 1, 2, Some("jump")).unwrap();
+    match node {
+        UiNode::Table {
+            rows: view_rows,
+            total_rows,
+            offset,
+            ..
+        } => {
+            assert_eq!(total_rows, 5);
+            assert_eq!(offset, 1);
+            assert_eq!(view_rows.len(), 2);
+            assert_eq!(view_rows[0].cells[1].tone.as_deref(), Some("modified"));
+            assert_eq!(view_rows[0].source_line, Some(2));
+        }
+        other => panic!("expected Table, got {other:?}"),
+    }
 }

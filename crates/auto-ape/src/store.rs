@@ -40,6 +40,7 @@ impl Payload {
             (Self::Resource, crate::ui::UI_PANEL_POINT) => "panel.json",
             (Self::Resource, crate::ui::UI_STATUS_POINT) => "status.json",
             (Self::Resource, crate::ui::UI_SETTINGS_POINT) => "settings_ui.json",
+            (Self::Resource, crate::ui::UI_EDITOR_TAB_POINT) => "editor_tab.json",
             (Self::Resource, crate::lsp::LANG_INTELLIGENCE_POINT) => "intelligence.json",
             (Self::Resource, crate::lsp::LANG_LSP_POINT) => "lsp.json",
             (Self::Resource, crate::diff::DIFF_FILTER_POINT) => "diff_filter.json",
@@ -55,6 +56,7 @@ impl Payload {
             (Self::Resource, crate::diff::DIFF_FILTER_POINT) => {
                 crate::diff::MAX_DIFF_FILTER_RESOURCE_BYTES
             }
+            (Self::Resource, crate::ui::UI_EDITOR_TAB_POINT) => crate::ui::MAX_UI_BYTES,
             (Self::Resource, _) => Rules::MAX_BYTES.max(OutlineRules::MAX_BYTES),
             (Self::Source | Self::Abc, _) => MAX_PAYLOAD,
             (Self::TreesitterQuery, _) => MAX_QUERY_BYTES,
@@ -210,6 +212,11 @@ impl Declaration {
                 for contrib in &self.contributes {
                     contrib.verify_decl()?;
                     crate::diff::validate_diff_permissions(
+                        &contrib.point,
+                        contrib.payload,
+                        &self.permissions,
+                    )?;
+                    crate::editor_tab::validate_editor_tab_permissions(
                         &contrib.point,
                         contrib.payload,
                         &self.permissions,
@@ -1228,6 +1235,23 @@ fn admit_candidate_for_point(point: &str, payload: Payload, bytes: &[u8]) -> Res
                 crate::ui::validate_panel_descriptor(&panel, None)
             }
             Payload::Source | Payload::Abc => Ok(()),
+            Payload::TreesitterQuery => Err(Error::Compatibility(point.to_string())),
+        };
+    }
+    if point == crate::ui::UI_EDITOR_TAB_POINT {
+        return match payload {
+            Payload::Resource => {
+                let tab: crate::editor_tab::TabDescriptor =
+                    serde_json::from_slice(bytes).map_err(|err| Error::Resource(err.to_string()))?;
+                crate::editor_tab::validate_tab_descriptor(&tab, None)
+            }
+            Payload::Source | Payload::Abc => {
+                #[cfg(feature = "av")]
+                {
+                    crate::editor_tab::EditorTabCodeRunner::prepare(payload, bytes)?;
+                }
+                Ok(())
+            }
             Payload::TreesitterQuery => Err(Error::Compatibility(point.to_string())),
         };
     }

@@ -6,6 +6,7 @@ pub mod resident;
 pub mod abi;
 pub mod dev;
 pub mod diff;
+pub mod editor_tab;
 pub mod host_sdk;
 pub mod lsp;
 pub mod marketplace;
@@ -15,9 +16,10 @@ pub mod store;
 pub mod trust;
 pub mod ui;
 pub use diff::{
-    parse_diff_filter_resource, validate_diff_permissions, validate_diff_provider_output,
-    DiffFallbackNotice, DiffFilterCodeOutput, DiffFilterDocument, DiffFilterRule,
-    DiffProviderConfig, DiffProviderInput, DiffProviderOutput, DiffProviderRunOutcome,
+    parse_diff_filter_resource, structured_table_to_ui_node, validate_diff_permissions,
+    validate_diff_provider_output, DiffFallbackNotice, DiffFilterCodeOutput, DiffFilterDocument,
+    DiffFilterRule, DiffProviderConfig, DiffProviderInput, DiffProviderOutput,
+    DiffProviderRunOutcome, StructuredTableRow, TableDiffRowStatus,
     DEFAULT_DIFF_PROVIDER_INPUT_BYTES, DIFF_FILTER_POINT, DIFF_FILTER_SCHEMA, DIFF_PROVIDER_POINT,
     MAX_DIFF_FILTER_CODE_INPUT_BYTES, MAX_DIFF_FILTER_REGEX_BYTES,
     MAX_DIFF_FILTER_RESOURCE_BYTES, MAX_DIFF_FILTER_RULES, MAX_DIFF_PROVIDER_INPUT_BYTES,
@@ -25,6 +27,15 @@ pub use diff::{
 };
 #[cfg(feature = "av")]
 pub use diff::{DiffFilterCodeRunner, DiffProviderRunner};
+pub use editor_tab::{
+    validate_editor_tab_permissions, validate_editor_tab_reply, validate_tab_descriptor,
+    EditorTabExecConfig, EditorTabInstance, EditorTabManager, EditorTabReply, EditorTabRequest,
+    EditorTabViewSnapshot, TabDescriptor, TabInstanceStatus, MAX_OPEN_EDITOR_TABS,
+    MAX_TAB_ACTION_BYTES, MAX_TAB_HOST_ACTION_BYTES, MAX_TAB_PAYLOAD_BYTES, MAX_TAB_REQUEST_BYTES,
+    MAX_TAB_STATE_BYTES,
+};
+#[cfg(feature = "av")]
+pub use editor_tab::EditorTabCodeRunner;
 pub use dev::{
     dev_reload_once, init_plugin_project, publish_plugin_to_tuf_catalog, test_plugin_project,
     DevPublishOutcome, DevReloadOutcome, DevSandboxState, DevTemplate, DevTestReport,
@@ -44,10 +55,11 @@ pub use marketplace::{
 };
 pub use ui::{
     derive_settings_form, validate_and_persist_setting, validate_panel_descriptor,
-    validate_setting_value, validate_status_item, validate_ui_node, PanelDescriptor,
-    PanelLocation, SettingsFormField, StatusAlignment, StatusItemDescriptor, UiNode,
-    CAP_UI_RENDER, MAX_UI_BYTES, MAX_UI_DEPTH, MAX_UI_NODES, UI_PANEL_POINT, UI_SETTINGS_POINT,
-    UI_STATUS_POINT,
+    validate_setting_value, validate_status_item, validate_ui_node, validate_ui_view_bytes,
+    PanelDescriptor, PanelLocation, SettingsFormField, StatusAlignment, StatusItemDescriptor,
+    TableCell, TableColumn, TableRow, UiNode, CAP_UI_RENDER, MAX_EDITOR_TAB_VIEW_BYTES,
+    MAX_TABLE_CELL_BYTES, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS, MAX_UI_BYTES, MAX_UI_DEPTH,
+    MAX_UI_NODES, UI_EDITOR_TAB_POINT, UI_PANEL_POINT, UI_SETTINGS_POINT, UI_STATUS_POINT,
 };
 pub use abi::{
     apply_action_edits, read_workspace_file_bounded, require_capability, require_http_capability,
@@ -507,6 +519,7 @@ impl ExtensionRegistry {
             UI_PANEL_POINT,
             UI_STATUS_POINT,
             UI_SETTINGS_POINT,
+            UI_EDITOR_TAB_POINT,
             LANG_INTELLIGENCE_POINT,
         ] {
             let _ = reg.register(ExtensionPointDescriptor {
@@ -530,6 +543,24 @@ impl ExtensionRegistry {
             host_id: "autoedit".into(),
             allowed_payloads: vec![Payload::Source, Payload::Abc],
         });
+        reg
+    }
+
+    pub fn autoscape_default() -> Self {
+        let mut reg = Self::new();
+        for point in [
+            COMMAND_POINT,
+            UI_PANEL_POINT,
+            UI_STATUS_POINT,
+            UI_SETTINGS_POINT,
+            UI_EDITOR_TAB_POINT,
+        ] {
+            let _ = reg.register(ExtensionPointDescriptor {
+                id: point.into(),
+                host_id: "autoscape".into(),
+                allowed_payloads: vec![Payload::Resource, Payload::Source, Payload::Abc],
+            });
+        }
         reg
     }
 
@@ -593,6 +624,11 @@ impl ExtensionRegistry {
                 )));
             }
             crate::diff::validate_diff_permissions(
+                &contrib.point,
+                contrib.payload,
+                package.permissions(),
+            )?;
+            crate::editor_tab::validate_editor_tab_permissions(
                 &contrib.point,
                 contrib.payload,
                 package.permissions(),

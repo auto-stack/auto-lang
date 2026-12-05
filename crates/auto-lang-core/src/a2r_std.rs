@@ -1388,6 +1388,58 @@ pub mod diff {
     }
 }
 
+/// PLAN-1241: APE `ui.editor_tab/v1` native bridge (`9943..=9946`).
+pub mod ape {
+    pub fn code_editor_ape_tab_open(
+        plugin_id: impl AsRef<str>,
+        tab_type: impl AsRef<str>,
+        init_json: impl AsRef<str>,
+    ) -> String {
+        match crate::vm::host_capabilities::process_default_code_editor_host_provider() {
+            Some(provider) => {
+                provider.ape_tab_open(plugin_id.as_ref(), tab_type.as_ref(), init_json.as_ref())
+            }
+            None => "{\"ok\":false,\"tab_id\":\"\",\"plugin_id\":\"\",\"tab_type\":\"\",\"title\":\"\",\"status\":\"closed\",\"request_gen\":0,\"view\":null,\"host_action\":null,\"err\":\"ape host disabled\"}".to_string(),
+        }
+    }
+
+    pub fn code_editor_ape_tab_event(
+        tab_id: impl AsRef<str>,
+        action: impl AsRef<str>,
+        payload_json: impl AsRef<str>,
+    ) -> String {
+        match crate::vm::host_capabilities::process_default_code_editor_host_provider() {
+            Some(provider) => {
+                provider.ape_tab_event(tab_id.as_ref(), action.as_ref(), payload_json.as_ref())
+            }
+            None => format!(
+                "{{\"ok\":false,\"tab_id\":{},\"plugin_id\":\"\",\"tab_type\":\"\",\"title\":\"\",\"status\":\"closed\",\"request_gen\":0,\"view\":null,\"host_action\":null,\"err\":\"ape host disabled\"}}",
+                serde_json::to_string(tab_id.as_ref()).unwrap_or_else(|_| "\"\"".into())
+            ),
+        }
+    }
+
+    pub fn code_editor_ape_tab_close(tab_id: impl AsRef<str>) -> String {
+        match crate::vm::host_capabilities::process_default_code_editor_host_provider() {
+            Some(provider) => provider.ape_tab_close(tab_id.as_ref()),
+            None => format!(
+                "{{\"ok\":false,\"tab_id\":{},\"closed\":false,\"err\":\"ape host disabled\"}}",
+                serde_json::to_string(tab_id.as_ref()).unwrap_or_else(|_| "\"\"".into())
+            ),
+        }
+    }
+
+    pub fn code_editor_ape_tab_view(tab_id: impl AsRef<str>) -> String {
+        match crate::vm::host_capabilities::process_default_code_editor_host_provider() {
+            Some(provider) => provider.ape_tab_view(tab_id.as_ref()),
+            None => format!(
+                "{{\"ok\":false,\"tab_id\":{},\"plugin_id\":\"\",\"tab_type\":\"\",\"title\":\"\",\"status\":\"closed\",\"request_gen\":0,\"view\":null,\"host_action\":null,\"err\":\"ape host disabled\"}}",
+                serde_json::to_string(tab_id.as_ref()).unwrap_or_else(|_| "\"\"".into())
+            ),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

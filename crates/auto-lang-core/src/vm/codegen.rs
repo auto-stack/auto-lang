@@ -11,6 +11,8 @@ use crate::vm::native::{
     NATIVE_CLIPBOARD_FILES_GET, NATIVE_CLIPBOARD_FILES_SET, NATIVE_CLIPBOARD_IMAGE_GET,
     NATIVE_CLIPBOARD_IMAGE_SET, NATIVE_CLIPBOARD_SET_TEXT, NATIVE_CLIPBOARD_TEXT,
     NATIVE_CODE_EDITOR_APE_ACTION, NATIVE_CODE_EDITOR_APE_DIFF, NATIVE_CODE_EDITOR_APE_DIFF_CATALOG,
+    NATIVE_CODE_EDITOR_APE_TAB_CLOSE, NATIVE_CODE_EDITOR_APE_TAB_EVENT,
+    NATIVE_CODE_EDITOR_APE_TAB_OPEN, NATIVE_CODE_EDITOR_APE_TAB_VIEW,
     NATIVE_CODE_EDITOR_APE_OUTLINE, NATIVE_CODE_EDITOR_APE_STATE, NATIVE_CODE_EDITOR_COPY,
     NATIVE_CODE_EDITOR_CURSOR_COL, NATIVE_CODE_EDITOR_CURSOR_LINE,
     NATIVE_CODE_EDITOR_CUT, NATIVE_CODE_EDITOR_DELTA, NATIVE_CODE_EDITOR_EDIT,
@@ -693,6 +695,22 @@ fn build_bare_native_intrinsics() -> HashMap<String, u16> {
     intrinsics.insert(
         "code_editor_ape_diff".to_string(),
         NATIVE_CODE_EDITOR_APE_DIFF,
+    );
+    intrinsics.insert(
+        "code_editor_ape_tab_open".to_string(),
+        NATIVE_CODE_EDITOR_APE_TAB_OPEN,
+    );
+    intrinsics.insert(
+        "code_editor_ape_tab_event".to_string(),
+        NATIVE_CODE_EDITOR_APE_TAB_EVENT,
+    );
+    intrinsics.insert(
+        "code_editor_ape_tab_close".to_string(),
+        NATIVE_CODE_EDITOR_APE_TAB_CLOSE,
+    );
+    intrinsics.insert(
+        "code_editor_ape_tab_view".to_string(),
+        NATIVE_CODE_EDITOR_APE_TAB_VIEW,
     );
     // Plan 428 P1: code folding natives (view state).
     intrinsics.insert(
