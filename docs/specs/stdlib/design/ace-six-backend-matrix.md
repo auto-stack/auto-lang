@@ -44,6 +44,8 @@
 | `std.mathx` | L0 | supported | pure-auto | pure-auto | supported | supported | supported | 舍入、初等超越函数、`hypot` 与整数 `gcd`/`isqrt`/`ipow` |
 | `std.fmt` | L0 | supported | pure-auto | pure-auto | supported | supported | supported | `format_f64`/`parse_f64`、进制/填充与位置模板 |
 | `std.prng` | L0 | supported | pure-auto | pure-auto | supported | supported | supported | 零 OS 确定性 PRNG 与 RFC 9562 UUID v4/v7 |
+| `std.error` | L0 | supported | pure-auto | pure-auto | supported | supported | supported | 统一错误类别、因果链包装与链路格式化 |
+| `std.testing` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | 结构化断言 diff、JSON 报告、基准统计与模糊生成 |
 
 ## 2. L1 系统与宿主服务模块（`stdlib_sys_files` + 按需 opt-in 集合）
 

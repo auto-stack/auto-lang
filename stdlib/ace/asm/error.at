@@ -1,0 +1,215 @@
+// ACE assembled stdlib L0/L2 Structured Error & Causal Chain module (PLAN-1237):
+// Pure Auto, zero OS imports. Stores error nodes in a flat List<int> arena:
+//   [0] = node_count
+//   each node: [kind, code, cause_id, domain_len, msg_len, domain_bytes..., msg_bytes...]
+
+use std.bytes.utf8_len
+use std.bytes.byte_of
+use std.bytes.decode_utf8
+use std.conv.from_int
+
+pub fn ERR_KIND_OK() int { return 0 }
+pub fn ERR_KIND_INVALID_ARG() int { return 1 }
+pub fn ERR_KIND_NOT_FOUND() int { return 2 }
+pub fn ERR_KIND_OUT_OF_BOUNDS() int { return 3 }
+pub fn ERR_KIND_TIMEOUT() int { return 4 }
+pub fn ERR_KIND_CANCELLED() int { return 5 }
+pub fn ERR_KIND_IO() int { return 6 }
+pub fn ERR_KIND_AUTH() int { return 7 }
+pub fn ERR_KIND_OVERFLOW() int { return 8 }
+pub fn ERR_KIND_STATE() int { return 9 }
+pub fn ERR_KIND_PROTOCOL() int { return 10 }
+pub fn ERR_KIND_INTERNAL() int { return 11 }
+
+pub fn err_chain_new() List<int> {
+    let st = List<int>.new()
+    st.push(0)
+    return st
+}
+
+fn str_utf8_len(s Str) int {
+    var total = 0
+    var i = 0
+    let n = s.len()
+    for (i < n) {
+        total = total + utf8_len(s.char_at(i).to_codepoint())
+        i = i + 1
+    }
+    return total
+}
+
+fn push_str_bytes(st List<int>, s Str) int {
+    var total = 0
+    var i = 0
+    let n = s.len()
+    for (i < n) {
+        let p = s.char_at(i).to_codepoint()
+        let blen = utf8_len(p)
+        var k = 0
+        for (k < blen) {
+            st.push(byte_of(p, k))
+            k = k + 1
+        }
+        total = total + blen
+        i = i + 1
+    }
+    return total
+}
+
+fn read_str_slice(st List<int>, off int, n int) Str {
+    if (n <= 0 || off < 0 || off + n > st.len()) { return "" }
+    let bs = List<int>.new()
+    var i = 0
+    for (i < n) {
+        bs.push(st.get(off + i))
+        i = i + 1
+    }
+    let dec = decode_utf8(bs)
+    is dec {
+        Some(s) -> { return s }
+        None -> { return "" }
+    }
+}
+
+fn node_offset(st List<int>, id int) int {
+    if (st.len() < 1 || id < 0 || id >= st.get(0)) { return -1 }
+    var pos = 1
+    var k = 0
+    for (k < id) {
+        if (pos + 5 > st.len()) { return -1 }
+        let dlen = st.get(pos + 3)
+        let mlen = st.get(pos + 4)
+        pos = pos + 5 + dlen + mlen
+        k = k + 1
+    }
+    if (pos + 5 > st.len()) { return -1 }
+    return pos
+}
+
+pub fn err_root(st List<int>, kind int, code int, domain Str, msg Str) int {
+    return err_wrap(st, -1, kind, code, domain, msg)
+}
+
+pub fn err_wrap(st List<int>, cause_id int, kind int, code int, domain Str, msg Str) int {
+    if (st.len() < 1) { return -1 }
+    let count = st.get(0)
+    var valid_cause = -1
+    if (cause_id >= 0 && cause_id < count) {
+        valid_cause = cause_id
+    }
+    let dlen = str_utf8_len(domain.clone())
+    let mlen = str_utf8_len(msg.clone())
+    st.push(kind)
+    st.push(code)
+    st.push(valid_cause)
+    st.push(dlen)
+    st.push(mlen)
+    let _d = push_str_bytes(st, domain)
+    let _m = push_str_bytes(st, msg)
+    st.set(0, count + 1)
+    return count
+}
+
+pub fn err_count(st List<int>) int {
+    if (st.len() < 1) { return 0 }
+    return st.get(0)
+}
+
+pub fn err_kind(st List<int>, id int) int {
+    let off = node_offset(st, id)
+    if (off < 0) { return -1 }
+    return st.get(off)
+}
+
+pub fn err_code(st List<int>, id int) int {
+    let off = node_offset(st, id)
+    if (off < 0) { return 0 }
+    return st.get(off + 1)
+}
+
+pub fn err_cause(st List<int>, id int) int {
+    let off = node_offset(st, id)
+    if (off < 0) { return -1 }
+    return st.get(off + 2)
+}
+
+pub fn err_domain(st List<int>, id int) Str {
+    let off = node_offset(st, id)
+    if (off < 0) { return "" }
+    let dlen = st.get(off + 3)
+    return read_str_slice(st, off + 5, dlen)
+}
+
+pub fn err_msg(st List<int>, id int) Str {
+    let off = node_offset(st, id)
+    if (off < 0) { return "" }
+    let dlen = st.get(off + 3)
+    let mlen = st.get(off + 4)
+    return read_str_slice(st, off + 5 + dlen, mlen)
+}
+
+pub fn err_depth(st List<int>, id int) int {
+    var cur = id
+    var depth = 0
+    let limit = err_count(st) + 1
+    for (cur >= 0 && depth < limit) {
+        let off = node_offset(st, cur)
+        if (off < 0) { return depth }
+        depth = depth + 1
+        cur = st.get(off + 2)
+    }
+    return depth
+}
+
+pub fn err_is_kind(st List<int>, id int, kind int) bool {
+    var cur = id
+    var steps = 0
+    let limit = err_count(st) + 1
+    for (cur >= 0 && steps < limit) {
+        let off = node_offset(st, cur)
+        if (off < 0) { return false }
+        if (st.get(off) == kind) { return true }
+        cur = st.get(off + 2)
+        steps = steps + 1
+    }
+    return false
+}
+
+pub fn err_is_code(st List<int>, id int, code int) bool {
+    var cur = id
+    var steps = 0
+    let limit = err_count(st) + 1
+    for (cur >= 0 && steps < limit) {
+        let off = node_offset(st, cur)
+        if (off < 0) { return false }
+        if (st.get(off + 1) == code) { return true }
+        cur = st.get(off + 2)
+        steps = steps + 1
+    }
+    return false
+}
+
+pub fn err_format_chain(st List<int>, id int) Str {
+    var cur = id
+    var out = ""
+    var steps = 0
+    let limit = err_count(st) + 1
+    for (cur >= 0 && steps < limit) {
+        let off = node_offset(st, cur)
+        if (off < 0) { break }
+        let code = st.get(off + 1)
+        let dlen = st.get(off + 3)
+        let mlen = st.get(off + 4)
+        let dom = read_str_slice(st, off + 5, dlen)
+        let msg = read_str_slice(st, off + 5 + dlen, mlen)
+        let seg = "[" + dom + "#" + from_int(code) + "] " + msg
+        if (steps == 0) {
+            out = seg
+        } else {
+            out = out + " -> caused by: " + seg
+        }
+        cur = st.get(off + 2)
+        steps = steps + 1
+    }
+    return out
+}

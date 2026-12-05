@@ -330,6 +330,10 @@ const ASM_MATHX_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm
 const ASM_FMT_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/fmt.at");
 /// PLAN-1236 T-02: pure-Auto zero-OS deterministic PRNG & RFC 9562 UUID v4/v7 codec.
 const ASM_PRNG_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/prng.at");
+/// PLAN-1237 T-02: pure-Auto zero-OS structured error domains & causal chain store.
+const ASM_ERROR_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/error.at");
+/// PLAN-1237 T-02: pure-Auto zero-OS test suite, structured diff assertions, bench stats & fuzz gen.
+const ASM_TESTING_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/testing.at");
 
 /// 装配标准库集的平铺文件闭包（discover/assemble 消费；按名排序由调用方
 /// 的 assemble 逻辑负责）。纯 Auto 模块无来源候选（provider 选择面允许
@@ -374,6 +378,8 @@ pub fn stdlib_assembled_files() -> Vec<(String, String)> {
         ("mathx.at".to_string(), ASM_MATHX_PUBLIC.to_string()),
         ("fmt.at".to_string(), ASM_FMT_PUBLIC.to_string()),
         ("prng.at".to_string(), ASM_PRNG_PUBLIC.to_string()),
+        ("error.at".to_string(), ASM_ERROR_PUBLIC.to_string()),
+        ("testing.at".to_string(), ASM_TESTING_PUBLIC.to_string()),
     ]
 }
 
@@ -537,6 +543,8 @@ pub fn is_frozen_std_assembled_module(
         || matches!(id, "mathx" if source == ASM_MATHX_PUBLIC)
         || matches!(id, "fmt" if source == ASM_FMT_PUBLIC)
         || matches!(id, "prng" if source == ASM_PRNG_PUBLIC)
+        || matches!(id, "error" if source == ASM_ERROR_PUBLIC)
+        || matches!(id, "testing" if source == ASM_TESTING_PUBLIC)
 }
 
 #[cfg(test)]

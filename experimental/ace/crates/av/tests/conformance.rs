@@ -528,3 +528,5 @@ mod stdlib_matrix_audit_1235;
 mod collections_iter_1238;
 #[path = "cases/bits_mathx_fmt_prng_1236.rs"]
 mod bits_mathx_fmt_prng_1236;
+#[path = "cases/error_testing_1237.rs"]
+mod error_testing_1237;

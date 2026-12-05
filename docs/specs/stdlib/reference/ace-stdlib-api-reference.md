@@ -2,7 +2,7 @@
 
 > 由 `scripts/gen_ace_stdlib_api_docs.py` 从 `stdlib/ace/{asm,sys,avc}/*.at` 确定性生成；
 > `python scripts/gen_ace_stdlib_api_docs.py --check` 强制校验零漂移（PLAN-1235）。
-> 统计：共 **75** 个模块文件、**1280** 个公开导出函数/原型。
+> 统计：共 **77** 个模块文件、**1338** 个公开导出函数/原型。
 
 
 ## 1. L0/L2/L3 纯 Auto 装配模块（`stdlib/ace/asm/`，零 OS 依赖）
@@ -499,6 +499,38 @@ pub fn tee_crc32_read(lr List<int>, r List<int>, src_store List<int>, crc_st Lis
 pub fn tee_sha256_read(lr List<int>, r List<int>, src_store List<int>, sha_st List<int>, out List<int>, max_n int) int
 pub fn pipeline_limit_tee_crc32_bufwrite(r List<int>, src_store List<int>, limit int, crc_st List<int>, bw List<int>, w List<int>, dst_store List<int>, bw_buf List<int>, chunk_size int) int
 pub fn pipeline_limit_tee_sha256_bufwrite(r List<int>, src_store List<int>, limit int, sha_st List<int>, bw List<int>, w List<int>, dst_store List<int>, bw_buf List<int>, chunk_size int) int
+```
+
+### `std.error` (`stdlib/ace/asm/error.at`)
+
+> ACE assembled stdlib L0/L2 Structured Error & Causal Chain module (PLAN-1237): Pure Auto, zero OS imports. Stores error nodes in a flat List<int> arena:
+
+```auto
+pub fn ERR_KIND_OK() int
+pub fn ERR_KIND_INVALID_ARG() int
+pub fn ERR_KIND_NOT_FOUND() int
+pub fn ERR_KIND_OUT_OF_BOUNDS() int
+pub fn ERR_KIND_TIMEOUT() int
+pub fn ERR_KIND_CANCELLED() int
+pub fn ERR_KIND_IO() int
+pub fn ERR_KIND_AUTH() int
+pub fn ERR_KIND_OVERFLOW() int
+pub fn ERR_KIND_STATE() int
+pub fn ERR_KIND_PROTOCOL() int
+pub fn ERR_KIND_INTERNAL() int
+pub fn err_chain_new() List<int>
+pub fn err_root(st List<int>, kind int, code int, domain Str, msg Str) int
+pub fn err_wrap(st List<int>, cause_id int, kind int, code int, domain Str, msg Str) int
+pub fn err_count(st List<int>) int
+pub fn err_kind(st List<int>, id int) int
+pub fn err_code(st List<int>, id int) int
+pub fn err_cause(st List<int>, id int) int
+pub fn err_domain(st List<int>, id int) Str
+pub fn err_msg(st List<int>, id int) Str
+pub fn err_depth(st List<int>, id int) int
+pub fn err_is_kind(st List<int>, id int, kind int) bool
+pub fn err_is_code(st List<int>, id int, code int) bool
+pub fn err_format_chain(st List<int>, id int) Str
 ```
 
 ### `std.ffi_frame` (`stdlib/ace/asm/ffi_frame.at`)
@@ -1007,6 +1039,46 @@ pub fn tg_next_ready(tg List<int>) int
 pub fn tg_pending_count(tg List<int>) int
 pub fn tg_first_error(tg List<int>) int
 pub fn tg_is_settled(tg List<int>) bool
+```
+
+### `std.testing` (`stdlib/ace/asm/testing.at`)
+
+> ACE assembled stdlib L2 Testing, Assertions, Benchmark Stats & Fuzz Generators (PLAN-1237): Pure Auto, zero OS imports.
+
+```auto
+pub fn suite_new(name Str) List<int>
+pub fn suite_case_begin(s List<int>) int
+pub fn suite_case_end(s List<int>) int
+pub fn suite_skip(s List<int>) int
+pub fn suite_passed_count(s List<int>) int
+pub fn suite_failed_count(s List<int>) int
+pub fn suite_skipped_count(s List<int>) int
+pub fn suite_assertion_count(s List<int>) int
+pub fn suite_failed_assertion_count(s List<int>) int
+pub fn suite_is_ok(s List<int>) bool
+pub fn assert_true(s List<int>, label Str, cond bool) bool
+pub fn assert_false(s List<int>, label Str, cond bool) bool
+pub fn assert_eq_i32(s List<int>, label Str, actual int, expected int) bool
+pub fn assert_ne_i32(s List<int>, label Str, actual int, unexpected int) bool
+pub fn assert_eq_str(s List<int>, label Str, actual Str, expected Str) bool
+pub fn assert_contains_str(s List<int>, label Str, haystack Str, needle Str) bool
+pub fn assert_near_f64(s List<int>, label Str, actual double, expected double, tol double) bool
+pub fn assert_eq_bytes(s List<int>, label Str, actual List<int>, expected List<int>) bool
+pub fn suite_report(s List<int>) Str
+pub fn suite_report_json(s List<int>) Str
+pub fn bench_stats_new() List<int>
+pub fn bench_record(b List<int>, sample int) int
+pub fn bench_count(b List<int>) int
+pub fn bench_min(b List<int>) int
+pub fn bench_max(b List<int>) int
+pub fn bench_mean(b List<int>) int
+pub fn bench_p50(b List<int>) int
+pub fn bench_p95(b List<int>) int
+pub fn bench_format_summary(b List<int>, name Str) Str
+pub fn fuzz_gen_i32(rng List<int>, lo int, hi int) int
+pub fn fuzz_gen_ascii_str(rng List<int>, min_len int, max_len int) Str
+pub fn fuzz_gen_bytes(rng List<int>, len int, out List<int>) int
+pub fn fuzz_shrink_i32(v int, target int) int
 ```
 
 ### `std.text` (`stdlib/ace/asm/text.at`)

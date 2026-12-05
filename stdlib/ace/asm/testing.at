@@ -1,0 +1,346 @@
+// ACE assembled stdlib L2 Testing, Assertions, Benchmark Stats & Fuzz Generators (PLAN-1237):
+// Pure Auto, zero OS imports.
+
+use std.bytes.utf8_len
+use std.bytes.byte_of
+use std.bytes.decode_utf8
+use std.conv.from_int
+use std.math.abs_f
+use std.fmt.format_f64
+use std.prng.prng_next_range
+use std.prng.prng_fill_bytes
+use std.algo.sort_i32_stable
+
+fn str_utf8_len(s Str) int {
+    var total = 0
+    var i = 0
+    let n = s.len()
+    for (i < n) {
+        total = total + utf8_len(s.char_at(i).to_codepoint())
+        i = i + 1
+    }
+    return total
+}
+
+fn push_bytes(st List<int>, s Str) int {
+    var total = 0
+    var i = 0
+    let n = s.len()
+    for (i < n) {
+        let p = s.char_at(i).to_codepoint()
+        let blen = utf8_len(p)
+        var k = 0
+        for (k < blen) {
+            st.push(byte_of(p, k))
+            k = k + 1
+        }
+        total = total + blen
+        i = i + 1
+    }
+    return total
+}
+
+fn read_bytes_str(st List<int>, off int, n int) Str {
+    if (n <= 0 || off < 0 || off + n > st.len()) { return "" }
+    let bs = List<int>.new()
+    var i = 0
+    for (i < n) {
+        bs.push(st.get(off + i))
+        i = i + 1
+    }
+    let dec = decode_utf8(bs)
+    is dec {
+        Some(s) -> { return s }
+        None -> { return "" }
+    }
+}
+
+// Suite layout:
+// [0] passed_cases, [1] failed_cases, [2] skipped_cases,
+// [3] cur_case_failed (0/1), [4] total_assertions, [5] failed_assertions,
+// [6] name_len, [7..7+name_len] name_bytes,
+// followed by failure records: [label_len, msg_len, label_bytes..., msg_bytes...]
+pub fn suite_new(name Str) List<int> {
+    let s = List<int>.new()
+    s.push(0)
+    s.push(0)
+    s.push(0)
+    s.push(0)
+    s.push(0)
+    s.push(0)
+    let nlen = str_utf8_len(name.clone())
+    s.push(nlen)
+    let _p = push_bytes(s, name)
+    return s
+}
+
+pub fn suite_case_begin(s List<int>) int {
+    if (s.len() < 7) { return -3 }
+    s.set(3, 0)
+    return 0
+}
+
+pub fn suite_case_end(s List<int>) int {
+    if (s.len() < 7) { return -3 }
+    if (s.get(3) == 0) {
+        s.set(0, s.get(0) + 1)
+    } else {
+        s.set(1, s.get(1) + 1)
+    }
+    s.set(3, 0)
+    return 0
+}
+
+pub fn suite_skip(s List<int>) int {
+    if (s.len() < 7) { return -3 }
+    s.set(2, s.get(2) + 1)
+    return 0
+}
+
+pub fn suite_passed_count(s List<int>) int {
+    if (s.len() < 7) { return 0 }
+    return s.get(0)
+}
+
+pub fn suite_failed_count(s List<int>) int {
+    if (s.len() < 7) { return 0 }
+    return s.get(1)
+}
+
+pub fn suite_skipped_count(s List<int>) int {
+    if (s.len() < 7) { return 0 }
+    return s.get(2)
+}
+
+pub fn suite_assertion_count(s List<int>) int {
+    if (s.len() < 7) { return 0 }
+    return s.get(4)
+}
+
+pub fn suite_failed_assertion_count(s List<int>) int {
+    if (s.len() < 7) { return 0 }
+    return s.get(5)
+}
+
+pub fn suite_is_ok(s List<int>) bool {
+    if (s.len() < 7) { return false }
+    return s.get(1) == 0 && s.get(5) == 0
+}
+
+fn record_pass(s List<int>) bool {
+    if (s.len() >= 7) {
+        s.set(4, s.get(4) + 1)
+    }
+    return true
+}
+
+fn record_fail(s List<int>, label Str, msg Str) bool {
+    if (s.len() < 7) { return false }
+    s.set(3, 1)
+    s.set(4, s.get(4) + 1)
+    s.set(5, s.get(5) + 1)
+    let llen = str_utf8_len(label.clone())
+    let mlen = str_utf8_len(msg.clone())
+    s.push(llen)
+    s.push(mlen)
+    let _a = push_bytes(s, label)
+    let _b = push_bytes(s, msg)
+    return false
+}
+
+pub fn assert_true(s List<int>, label Str, cond bool) bool {
+    if (cond) { return record_pass(s) }
+    return record_fail(s, label, "expected true, got false")
+}
+
+pub fn assert_false(s List<int>, label Str, cond bool) bool {
+    if (!cond) { return record_pass(s) }
+    return record_fail(s, label, "expected false, got true")
+}
+
+pub fn assert_eq_i32(s List<int>, label Str, actual int, expected int) bool {
+    if (actual == expected) { return record_pass(s) }
+    return record_fail(s, label, "expected " + from_int(expected) + ", got " + from_int(actual))
+}
+
+pub fn assert_ne_i32(s List<int>, label Str, actual int, unexpected int) bool {
+    if (actual != unexpected) { return record_pass(s) }
+    return record_fail(s, label, "expected != " + from_int(unexpected))
+}
+
+pub fn assert_eq_str(s List<int>, label Str, actual Str, expected Str) bool {
+    if (actual == expected) { return record_pass(s) }
+    return record_fail(s, label, "expected '" + expected + "', got '" + actual + "'")
+}
+
+pub fn assert_contains_str(s List<int>, label Str, haystack Str, needle Str) bool {
+    let hlen = haystack.len()
+    let nlen = needle.len()
+    if (nlen == 0) { return record_pass(s) }
+    if (nlen <= hlen) {
+        var i = 0
+        for (i <= hlen - nlen) {
+            if (haystack.slice(i, i + nlen).clone() == needle) {
+                return record_pass(s)
+            }
+            i = i + 1
+        }
+    }
+    return record_fail(s, label, "missing substring '" + needle + "'")
+}
+
+pub fn assert_near_f64(s List<int>, label Str, actual double, expected double, tol double) bool {
+    let diff = abs_f(actual - expected)
+    if (diff <= tol) { return record_pass(s) }
+    return record_fail(s, label, "expected " + format_f64(expected, 6) + " +/- " + format_f64(tol, 6) + ", got " + format_f64(actual, 6))
+}
+
+pub fn assert_eq_bytes(s List<int>, label Str, actual List<int>, expected List<int>) bool {
+    if (actual.len() != expected.len()) {
+        return record_fail(s, label, "byte len mismatch: expected " + from_int(expected.len()) + ", got " + from_int(actual.len()))
+    }
+    var i = 0
+    for (i < actual.len()) {
+        if (actual.get(i) != expected.get(i)) {
+            return record_fail(s, label, "byte diff at [" + from_int(i) + "]: expected " + from_int(expected.get(i)) + ", got " + from_int(actual.get(i)))
+        }
+        i = i + 1
+    }
+    return record_pass(s)
+}
+
+pub fn suite_report(s List<int>) Str {
+    if (s.len() < 7) { return "invalid suite" }
+    let nlen = s.get(6)
+    let name = read_bytes_str(s, 7, nlen)
+    var out = "suite " + name + ": passed=" + from_int(s.get(0)) + " failed=" + from_int(s.get(1)) + " skipped=" + from_int(s.get(2))
+    var pos = 7 + nlen
+    for (pos + 2 <= s.len()) {
+        let llen = s.get(pos)
+        let mlen = s.get(pos + 1)
+        let lbl = read_bytes_str(s, pos + 2, llen)
+        let msg = read_bytes_str(s, pos + 2 + llen, mlen)
+        out = out + "\n  FAIL [" + lbl + "]: " + msg
+        pos = pos + 2 + llen + mlen
+    }
+    return out
+}
+
+pub fn suite_report_json(s List<int>) Str {
+    if (s.len() < 7) { return "{}" }
+    let nlen = s.get(6)
+    let name = read_bytes_str(s, 7, nlen)
+    var ok_s = "false"
+    if (suite_is_ok(s)) { ok_s = "true" }
+    return "{\"suite\":\"" + name + "\",\"ok\":" + ok_s + ",\"passed\":" + from_int(s.get(0)) + ",\"failed\":" + from_int(s.get(1)) + ",\"skipped\":" + from_int(s.get(2)) + ",\"assertions\":" + from_int(s.get(4)) + ",\"failed_assertions\":" + from_int(s.get(5)) + "}"
+}
+
+// ---- Benchmark Statistics (Zero OS) -----------------------------------------
+
+pub fn bench_stats_new() List<int> {
+    return List<int>.new()
+}
+
+pub fn bench_record(b List<int>, sample int) int {
+    b.push(sample)
+    return b.len()
+}
+
+pub fn bench_count(b List<int>) int {
+    return b.len()
+}
+
+pub fn bench_min(b List<int>) int {
+    if (b.len() == 0) { return 0 }
+    var m = b.get(0)
+    var i = 1
+    for (i < b.len()) {
+        if (b.get(i) < m) { m = b.get(i) }
+        i = i + 1
+    }
+    return m
+}
+
+pub fn bench_max(b List<int>) int {
+    if (b.len() == 0) { return 0 }
+    var m = b.get(0)
+    var i = 1
+    for (i < b.len()) {
+        if (b.get(i) > m) { m = b.get(i) }
+        i = i + 1
+    }
+    return m
+}
+
+pub fn bench_mean(b List<int>) int {
+    if (b.len() == 0) { return 0 }
+    var sum = 0i64
+    var i = 0
+    for (i < b.len()) {
+        sum = sum + b.get(i).to(i64)
+        i = i + 1
+    }
+    return (sum / b.len().to(i64)).to(i32)
+}
+
+fn bench_percentile(b List<int>, pct int) int {
+    let n = b.len()
+    if (n == 0) { return 0 }
+    let sorted = List<int>.new()
+    var i = 0
+    for (i < n) {
+        sorted.push(b.get(i))
+        i = i + 1
+    }
+    let _s = sort_i32_stable(sorted)
+    var idx = ((n - 1) * pct) / 100
+    if (idx < 0) { idx = 0 }
+    if (idx >= n) { idx = n - 1 }
+    return sorted.get(idx)
+}
+
+pub fn bench_p50(b List<int>) int {
+    return bench_percentile(b, 50)
+}
+
+pub fn bench_p95(b List<int>) int {
+    return bench_percentile(b, 95)
+}
+
+pub fn bench_format_summary(b List<int>, name Str) Str {
+    return "bench " + name + " n=" + from_int(bench_count(b)) + " min=" + from_int(bench_min(b)) + " mean=" + from_int(bench_mean(b)) + " p50=" + from_int(bench_p50(b)) + " p95=" + from_int(bench_p95(b)) + " max=" + from_int(bench_max(b))
+}
+
+// ---- Deterministic Property / Fuzz Generators (over std.prng) ---------------
+
+pub fn fuzz_gen_i32(rng List<int>, lo int, hi int) int {
+    return prng_next_range(rng, lo, hi)
+}
+
+pub fn fuzz_gen_ascii_str(rng List<int>, min_len int, max_len int) Str {
+    var lo = min_len
+    var hi = max_len
+    if (lo < 0) { lo = 0 }
+    if (hi < lo) { hi = lo }
+    let len = prng_next_range(rng, lo, hi + 1)
+    let alpha Str = "abcdefghijklmnopqrstuvwxyz0123456789_-"
+    var out = ""
+    var i = 0
+    for (i < len) {
+        let idx = prng_next_range(rng, 0, alpha.len())
+        out = out + alpha.slice(idx, idx + 1).clone()
+        i = i + 1
+    }
+    return out
+}
+
+pub fn fuzz_gen_bytes(rng List<int>, len int, out List<int>) int {
+    return prng_fill_bytes(rng, len, out)
+}
+
+pub fn fuzz_shrink_i32(v int, target int) int {
+    if (v == target) { return target }
+    let diff = v - target
+    if (diff == 1 || diff == -1) { return target }
+    return target + (diff / 2)
+}
