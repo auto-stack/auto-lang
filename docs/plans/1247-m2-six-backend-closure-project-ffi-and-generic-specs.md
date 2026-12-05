@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1247
-status: drafting                 # drafting → executing → execution_done → reviewed → archived
+status: executing                # drafting → executing → execution_done → reviewed → archived
 plan_revision: 1
 feature_name: m2-six-backend-closure-project-ffi-and-generic-specs
 author: []
@@ -54,7 +54,7 @@ affects:
   - docs/specs/stdlib/design/av-c-provider-coverage.md
   - docs/specs/stdlib/design/av-rust-provider-coverage.md
   - docs/specs/stdlib/reference/ace-stdlib-api-reference.md
-current_step: 0
+current_step: 1
 total_steps: 7
 ---
 
@@ -96,7 +96,7 @@ total_steps: 7
 
 ## 5. 执行步骤
 
-- [ ] `T-01`: (`work`) 创建 `D:/autostack/.wt/lang-1247/auto-lang`（分支 `plan-1247-dev`）及 `D:/autostack/plan-artifacts/plan-1247/`。
+- [x] `T-01`: (`work`) 创建 `D:/autostack/.wt/lang-1247/auto-lang`（分支 `plan-1247-dev`）及 `D:/autostack/plan-artifacts/plan-1247/`。
 - [ ] `T-02`: (`work`) 扩充 `stdlib/ace/avc/{env,io,net,rand}` 与 `stdlib/ace/avrs/{process,entropy}`，同步 `avc_1219.rs` 与覆盖矩阵文档，并在 Linux VM 实跑 `zig cc` 探针。
 - [ ] `T-03`: (`work`) 在 `binding.rs` 与 `source-query` 开放项目级显式 `foreign` 包绑定入口，编写 `project_ffi_avc_avrs_1247.rs` 验证多模块 `use.c`/`use.rs` 与负控。
 - [ ] `T-04`: (`work`) 实现并注册 `stdlib/ace/asm/specs.at`，编写 `ace-six-backend-closure.md` 并重生成 `ace-stdlib-api-reference.md`。
