@@ -4,8 +4,8 @@ status: executing
 feature_name: M2两阶段验收与完整义务联合认证
 author: [Codex]
 created_at: 2026-11-06
-updated_at: 2026-12-05
-plan_revision: 50
+updated_at: 2026-12-06
+plan_revision: 51
 current_step: 6
 total_steps: 14
 depends_on: [PLAN-971, PLAN-972, PLAN-973, PLAN-974, PLAN-975, PLAN-976, PLAN-977, PLAN-978, PLAN-984, PLAN-941, PLAN-1064, PLAN-1065, PLAN-1068, PLAN-1071, PLAN-1072, PLAN-1073, PLAN-1074, PLAN-1075, PLAN-1076, PLAN-1077, PLAN-1097, PLAN-1099, PLAN-1100, PLAN-1101, PLAN-1102, PLAN-1103, PLAN-1104, PLAN-1105]
@@ -17,6 +17,14 @@ touched_goals: [GOAL-002]
 # [PLAN-985] M2两阶段验收与完整义务联合认证
 
 ## 0. 变更摘要
+
+### 2026-12-06 r51 · 用户裁定：延期三行按延期处置记终态；`PLAN-1249` 完成即可合并（账本不变）
+
+- **裁定一（延期行处置）**：用户 2026-12-06 回复"延期处理（这几个 v0.7 在单独做）"。`B-04`（A2GD Godot）、`B-06`（SCENE）、`C-05`（jet/ark）在 985 终验时按**已裁定的具名延期**记终态：分母 162 不变、三行不删除、不要求 M2 内交付，承接方为单独推进的 v0.7。本裁定只定终验口径，**不是交付收据**——三行此刻仍为 `pending`，不改 `evidence_state`，终态落账归 `T-04`/`T-05`（届时按账本词表落位并由 `obligation_ledger` 守卫核对）。r50 所记"需用户裁定"一项就此关闭。
+- **裁定二（`PLAN-1249` 合并）**：用户同日回复"1249 如果完成了就合并"。核对现状：`1249` 的 `T-01..T-06` 已完成、独立复审 `PASS`（0 blocker、1 should-fix 已处理并复验），代码在两仓计划分支上（auto-lang `plan-1249-dev`、auto-ui `plan-1249-dev`），仅余 `T-07` 合入。**本会话未执行合并**：`lang-1249` 工作树内另有一个会话正在跑回归（`full-regression-driver test ace-workspace ace-adapters`，12-05 23:31 起，持有固定测试租约），与并行合并同一计划会冲突，故交由该会话按 `T-07` 收口。
+- **本会话对 `1249` 分支做过的唯一改动（需该 owner 知悉）**：在发现上述运行之前，已把两仓的 `plan-1249-dev` 变基到各自 master 尖端（auto-lang `c15c3eab3a` → `b8a553d099`，auto-ui `7c09b929` → `deb0d921`）。两处均无冲突、提交内容不变（auto-lang 侧带入的 master 增量全是计划文档与 985 账本/规范文件）；正在跑的回归从 23:32 预备的归档包取测试，不受工作树文件变化影响。`T-07` 原本就要求先变基到主干尖端，这一步可直接沿用。
+- **未执行**：`cargo t ace-a2x`（被租约拒绝，`exit=2`，零用例执行——不是红、不是通过）；`1249` 的合并、Spec 沉淀、归档与清树；985 固定组（本轮只有计划簿记）。
+- **账本**：保持 `142 landed` / `20 pending` / `0 inflight`。`1249` 落主并归档后，`F-01` 的 A2R 车道一半（`D-984-08`）可随 `984 B-CLOSURE-V` 的重探结果接收；AC 车道（`D-984-09` → `986`）仍开。
 
 ### 2026-12-05 r50 · 上游核查：无新归档收据，985 终验受限于上游（账本不变，`142/162 landed`）
 
@@ -1623,6 +1631,8 @@ T-02依赖T-01；T-03依赖T-02；T-04在所有work能力完成后；T-05→06�
 
 
 ## 9. 复审记录
+
+- 2026-12-06 r51：`stage: work`（用户裁定落账；账本与规范零改动），`outcome: pass`（簿记），`next: wait`（`1249` 落主归档 → `984 B-CLOSURE-V/R` → `986`/`987` 收据；终验时 `B-04`/`B-06`/`C-05` 按裁定一的延期口径落账）。
 
 - 2026-12-05 r50 再续：对 `7ab3ea2f28` 的独立只读复审 `outcome: pass`（0 blocker、0 should-fix、0 info；diff 恰 3 文件、仅 9 格摘要后缀变更、HEAD `87ac9e05eb` 上 142 条收据哈希重算一致、`D-984-10` 措辞与债务台账及 984 的 2 个阻塞项一致、`m2-os-apps.md` 全部链接可解析）。无后续修复提交，r49/r50 的账本与规范改动至此全部经独立复审。上游复核（同日）：`984` 20/25、`1249` 6/7、`986` 0/9、`987` drafting，仍无归档，无可接收收据。非整包 review。
 - 2026-12-05 r50 续：对 `88d617bb0d` 的独立只读复审 `outcome: pass`（0 blocker、1 should-fix 已修）；`value_json` 腿定位并补跑 3/3 PASS。非整包 review。
