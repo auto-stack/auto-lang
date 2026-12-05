@@ -1,8 +1,9 @@
 ---
 plan_id: 1241
 title: APE Wave VI-A2（ui.editor_tab/v1 主区插件页签底座、UiNode::Table 与 Step 2 四桥接端点）
-status: executing
+status: archived
 created: 2026-12-05
+completed: 2026-12-05
 depends_on: [1239]
 touched_specs:
   - docs/specs/ace-migration/ape-host.md
@@ -42,20 +43,22 @@ touched_specs:
 
 ## 3. 任务清单
 
-- [ ] Step 0: 分配 PLAN-1241，创建 `D:/autostack/.wt/lang-1241/{auto-lang,auto-ui,auto-down,auto-core}` 兄弟 worktree 组（零 junction/symlink）与 `D:/autostack/plan-artifacts/plan-1241/`
-- [ ] Step 1: `crates/auto-ape` 实现 `UiNode::Table`、`ui.editor_tab/v1` 三层模型、`StructuredTable` 类型化校验与视口投影、`autoscape_default()`、3 套 `DevTemplate` 及全套单测/负控
-- [ ] Step 2: `crates/auto-lang-core` 注册原生 `9943..=9946`（VM shim、codegen、a2r_std::ape、bare builtins）与 `plan1241_ape_tab_tests`
-- [ ] Step 3: `auto-ui` (`auto-ui-runtime` + `auto-ui-compiler`) 接入 `ui.editor_tab/v1` 准入、`Host.tabs` 托管、`reconcile_catalog` 与 4 桥接端点及端到端单测
-- [ ] Step 4: 全量门禁验证（`auto-ape`、`ace-ape`、`auto-text-core`、`auto-lang-core`、`auto-ui-runtime`、`auto-ui-compiler`）
-- [ ] Step 5: 独立复审、双仓合入 `master`、沉淀 `SD-01` 至 `docs/specs/ace-migration/ape-host.md`、更新路线图、归档并清理 worktree 与暂存目录
+- [x] Step 0: 分配 PLAN-1241，创建 `D:/autostack/.wt/lang-1241/{auto-lang,auto-ui,auto-down,auto-web}` 兄弟 worktree 组（零 junction/symlink）与 `D:/autostack/plan-artifacts/plan-1241/`
+- [x] Step 1: `crates/auto-ape` 实现 `UiNode::Table`、`ui.editor_tab/v1` 三层模型、`StructuredTable` 类型化校验与视口投影、`autoscape_default()`、3 套 `DevTemplate` 及全套单测/负控
+- [x] Step 2: `crates/auto-lang-core` 注册原生 `9943..=9946`（VM shim、codegen、a2r_std::ape、bare builtins）与 `plan1241_ape_tab_tests`
+- [x] Step 3: `auto-ui` (`auto-ui-runtime` + `auto-ui-compiler`) 接入 `ui.editor_tab/v1` 准入、`Host.tabs` 托管、`reconcile_catalog` 与 4 桥接端点及端到端单测
+- [x] Step 4: 全量门禁验证（`auto-ape`、`ace-ape`、`auto-text-core`、`auto-lang-core`、`auto-ui-runtime`、`auto-ui-compiler`）
+- [x] Step 5: 独立复审、双仓合入 `master`、沉淀 `SD-01` 至 `docs/specs/ace-migration/ape-host.md`、更新路线图、归档并清理 worktree 与暂存目录
 
 ---
 
-## 4. 验收与负控矩阵
+## 4. 验收与负控矩阵（实测收口）
 
-1. `cargo t auto-ape ace-ape`
-2. `cargo nextest run -p auto-lang-core --lib plan1241_ape_tab_tests` & `plan1239_ape_diff_tests` & `trans::rust::`
-3. `cargo t auto-text-core`
-4. `cargo test -p auto-ui-runtime --features ape-av --lib ui::code_editor::core::ape::tests`
-5. `cargo test -p auto-ui-runtime --lib ui::code_editor_provider::tests`
-6. `cargo test -p auto-ui-compiler --lib ui_gen::rust::tests`
+- **交付提交**：`auto-lang@cb2a641719`、`auto-ui@4f78367d`（`master` fast-forward）。
+- **`cargo nextest run -p auto-ape --features av`**：37/37 passed，0 skipped，0 warnings in `auto-ape`。
+- **`cargo nextest run -p auto-lang-core --lib -E 'test(plan1241_ape_tab_tests) | test(plan1239_ape_diff_tests) | test(trans::rust::)'`**：14/14 passed（1805 skipped by filter）。
+- **`cargo t auto-ape ace-ape auto-text-core`**：PASS（3 groups 全部通过）。
+- **`cargo test -p auto-ui-runtime --features ape-av --lib ui::code_editor::core::ape::tests`**：15 passed, 0 failed。
+- **`cargo test -p auto-ui-runtime --lib ui::code_editor_provider::tests`**：1 passed, 0 failed。
+- **`cargo test -p auto-ui-compiler --lib ui_gen::rust::tests`**：70 passed, 0 failed, 2 ignored（既有的冷编译 ignore 用例）。
+- **独立复审**：15 个计划内 `auto-lang` 文件与 5 个计划内 `auto-ui` 文件 diff 核对无绕过/临时 hack，冻结的 `9915`/`9921`/`9927`/`9928` 契约零变更，worktree 经 `wt-guard.ps1` 全部 `clean` 清理。
