@@ -123,14 +123,14 @@ C-08	C	冻结SDK	981/987	B	product-B	pending
 C-09	C	aura	980/DIALECT	B	product-B	landed	docs/specs/ace-migration/m2-autoui.md:d10314e56946532f
 C-10	C	auto-ui测试	985/980	B	product-B	landed	docs/specs/ace-migration/m2-three-backend-parity.md:94ec964eaeb3792e
 C-11	C	auto-ui安装	986	B	product-B	pending	
-D-01	D	new/init/build/gen命令族	982/CONFIG	B	product-B	landed	docs/specs/ace-migration/m2-man-gen.md:64a6438e98b68b04
-D-02	D	ui/bp/wizard/add命令族	982	B	product-B	landed	docs/specs/ace-migration/m2-man-gen.md:64a6438e98b68b04
-D-03	D	fetch/deps/device/export/info命令族	982	B	product-B	landed	docs/specs/ace-migration/m2-man-gen.md:64a6438e98b68b04
-D-04	D	run/service命令	982/EXEC	B	product-B	landed	docs/specs/ace-migration/m2-man-gen.md:64a6438e98b68b04
+D-01	D	new/init/build/gen命令族	982/CONFIG	B	product-B	landed	docs/specs/ace-migration/m2-man-gen.md:e57762fb0e3868e6
+D-02	D	ui/bp/wizard/add命令族	982	B	product-B	landed	docs/specs/ace-migration/m2-man-gen.md:e57762fb0e3868e6
+D-03	D	fetch/deps/device/export/info命令族	982	B	product-B	landed	docs/specs/ace-migration/m2-man-gen.md:e57762fb0e3868e6
+D-04	D	run/service命令	982/EXEC	B	product-B	landed	docs/specs/ace-migration/m2-man-gen.md:e57762fb0e3868e6
 D-05	D	test/test:ui命令	982/971	AB	product-B	landed	docs/specs/ace-migration/m2-tools.md:ee3d2b965455d72e
-D-06	D	watch命令	982/DEVSDK	B	product-B	landed	docs/specs/ace-migration/m2-man-gen.md:64a6438e98b68b04
+D-06	D	watch命令	982/DEVSDK	B	product-B	landed	docs/specs/ace-migration/m2-man-gen.md:e57762fb0e3868e6
 D-07	D	old-repl/serve/req/mcp命令	970/971/967	AB	product-B	landed	docs/specs/ace-migration/m2-tools.md:ee3d2b965455d72e
-D-08	D	trans/c/rust/python等转译命令	982	B	product-B	landed	docs/specs/ace-migration/m2-man-gen.md:64a6438e98b68b04
+D-08	D	trans/c/rust/python等转译命令	982	B	product-B	landed	docs/specs/ace-migration/m2-man-gen.md:e57762fb0e3868e6
 D-09	D	debug/cffi/stdlib/docs等命令	971/967/973/975	B	product-B	landed	docs/specs/ace-migration/m2-tools.md:ee3d2b965455d72e
 E-01	E	auto-web端口/嵌入面	983/PORT	B	product-B	landed	docs/specs/ace-migration/m2-web.md:9c6bf861930275d4
 E-02	E	AV服务线程模型	983/AVSERVICE	B	product-B	landed	docs/specs/ace-migration/m2-web.md:9c6bf861930275d4
@@ -143,7 +143,7 @@ F-02	F	OS Apps载体	OS064	B	product-B	pending
 F-03	F	jade-garden	OS064/983	B	product-B	pending	
 F-04	F	auto-musk	OS064/A02	B	product-B	pending	
 F-05	F	auto-edit	984/EDIT	B	product-B	landed	docs/specs/ace-migration/m2-os-apps.md:c5ec2d5ffe431739
-F-06	F	auto-gen	982/TEMPLATE	B	product-B	landed	docs/specs/ace-migration/m2-man-gen.md:64a6438e98b68b04
+F-06	F	auto-gen	982/TEMPLATE	B	product-B	landed	docs/specs/ace-migration/m2-man-gen.md:e57762fb0e3868e6
 F-07	F	auto-vscode	971/986	AB	product-B	landed	docs/specs/ace-migration/m2-tools.md:ee3d2b965455d72e
 F-08	F	launcher	OS064/A08	B	product-B	landed	docs/specs/ace-migration/m2-os-apps.md:c5ec2d5ffe431739
 F-09	F	coder/ai	984	B	product-B	landed	docs/specs/ace-migration/m2-os-apps.md:c5ec2d5ffe431739
