@@ -1,0 +1,311 @@
+// ACE assembled stdlib L0 Extended Math module (PLAN-1236):
+// Pure Auto, zero OS imports, IEEE double rounding, transcendentals, and integer math.
+// Leaves frozen stdlib/ace/asm/math.at untouched.
+
+use std.math.abs_f
+use std.math.sqrt
+use std.math.sin
+use std.math.cos
+
+pub fn MATH_PI() double { return 3.141592653589793d }
+pub fn MATH_TAU() double { return 6.283185307179586d }
+pub fn MATH_E() double { return 2.718281828459045d }
+pub fn MATH_LN2() double { return 0.6931471805599453d }
+pub fn MATH_LN10() double { return 2.302585092994046d }
+pub fn MATH_SQRT2() double { return 1.4142135623730951d }
+
+pub fn min_f(a double, b double) double {
+    if (a < b) { return a }
+    return b
+}
+
+pub fn max_f(a double, b double) double {
+    if (a > b) { return a }
+    return b
+}
+
+pub fn clamp_f(x double, lo double, hi double) double {
+    if (lo > hi) { return lo }
+    if (x < lo) { return lo }
+    if (x > hi) { return hi }
+    return x
+}
+
+pub fn lerp_f(a double, b double, t double) double {
+    return a + (b - a) * t
+}
+
+pub fn trunc_f(x double) double {
+    if (x > -9007199254740992.0d && x < 9007199254740992.0d) {
+        return x.to(i64).to(double)
+    }
+    return x
+}
+
+pub fn floor_f(x double) double {
+    let t = trunc_f(x)
+    if (x < t) {
+        return t - 1.0d
+    }
+    return t
+}
+
+pub fn ceil_f(x double) double {
+    let t = trunc_f(x)
+    if (x > t) {
+        return t + 1.0d
+    }
+    return t
+}
+
+pub fn round_f(x double) double {
+    if (x >= 0.0d) {
+        return floor_f(x + 0.5d)
+    }
+    return ceil_f(x - 0.5d)
+}
+
+pub fn fract_f(x double) double {
+    return x - floor_f(x)
+}
+
+pub fn fmod_f(x double, y double) double {
+    if (y == 0.0d) { return 0.0d }
+    return x - trunc_f(x / y) * y
+}
+
+pub fn hypot_f(x double, y double) double {
+    let ax = abs_f(x)
+    let ay = abs_f(y)
+    if (ax == 0.0d && ay == 0.0d) { return 0.0d }
+    if (ax >= ay) {
+        let r = ay / ax
+        return ax * sqrt(1.0d + r * r)
+    }
+    let r = ax / ay
+    return ay * sqrt(1.0d + r * r)
+}
+
+// ---- Transcendentals --------------------------------------------------------
+
+fn scale2_f(r double, k int) double {
+    var acc = r
+    var i = 0
+    if (k >= 0) {
+        for (i < k) {
+            acc = acc * 2.0d
+            i = i + 1
+        }
+        return acc
+    }
+    let nk = -k
+    for (i < nk) {
+        acc = acc * 0.5d
+        i = i + 1
+    }
+    return acc
+}
+
+pub fn exp_f(x double) double {
+    if (x == 0.0d) { return 1.0d }
+    if (x > 709.0d) { return 1.0d }
+    if (x < -709.0d) { return 0.0d }
+    let t = x / MATH_LN2()
+    let k = t.to(i64).to(i32)
+    let r = x - k.to(double) * MATH_LN2()
+    var term = 1.0d
+    var acc = 1.0d
+    var n = 1
+    for (n <= 24) {
+        term = term * r / n.to(double)
+        acc = acc + term
+        n = n + 1
+    }
+    return scale2_f(acc, k)
+}
+
+pub fn exp2_f(x double) double {
+    if (x == 0.0d) { return 1.0d }
+    return exp_f(x * MATH_LN2())
+}
+
+fn ln_norm_x(x double, k int) double {
+    if (x >= 1.4142135623730951d) {
+        return ln_norm_x(x * 0.5d, k + 1)
+    }
+    if (x < 0.7071067811865476d) {
+        return ln_norm_x(x * 2.0d, k - 1)
+    }
+    let z = (x - 1.0d) / (x + 1.0d)
+    let z2 = z * z
+    var term = z
+    var acc = 0.0d
+    var n = 1
+    for (n <= 29) {
+        acc = acc + term / n.to(double)
+        term = term * z2
+        n = n + 2
+    }
+    return 2.0d * acc + MATH_LN2() * k.to(double)
+}
+
+pub fn ln_f(x double) double {
+    if (x <= 0.0d) { return 0.0d }
+    return ln_norm_x(x, 0)
+}
+
+pub fn log2_f(x double) double {
+    if (x <= 0.0d) { return 0.0d }
+    return ln_f(x) / MATH_LN2()
+}
+
+pub fn log10_f(x double) double {
+    if (x <= 0.0d) { return 0.0d }
+    return ln_f(x) / MATH_LN10()
+}
+
+pub fn tan_f(x double) double {
+    let c = cos(x)
+    if (abs_f(c) < 0.000000000000001d) { return 0.0d }
+    return sin(x) / c
+}
+
+fn atan_unit(x double) double {
+    if (x > 0.2679491924311227d) {
+        let tan_pi6 = 0.5773502691896257d
+        let num = x - tan_pi6
+        let den = 1.0d + x * tan_pi6
+        return 0.5235987755982988d + atan_unit(num / den)
+    }
+    let x2 = x * x
+    var term = x
+    var acc = 0.0d
+    var n = 1
+    var sign = 1.0d
+    for (n <= 25) {
+        acc = acc + sign * term / n.to(double)
+        term = term * x2
+        sign = -sign
+        n = n + 2
+    }
+    return acc
+}
+
+pub fn atan_f(x double) double {
+    if (x < 0.0d) {
+        return -atan_f(-x)
+    }
+    if (x > 1.0d) {
+        return MATH_PI() * 0.5d - atan_unit(1.0d / x)
+    }
+    return atan_unit(x)
+}
+
+pub fn atan2_f(y double, x double) double {
+    if (x > 0.0d) { return atan_f(y / x) }
+    if (x < 0.0d) {
+        if (y >= 0.0d) { return atan_f(y / x) + MATH_PI() }
+        return atan_f(y / x) - MATH_PI()
+    }
+    if (y > 0.0d) { return MATH_PI() * 0.5d }
+    if (y < 0.0d) { return -(MATH_PI() * 0.5d) }
+    return 0.0d
+}
+
+pub fn asin_f(x double) double {
+    if (x <= -1.0d) { return -(MATH_PI() * 0.5d) }
+    if (x >= 1.0d) { return MATH_PI() * 0.5d }
+    return atan2_f(x, sqrt(1.0d - x * x))
+}
+
+pub fn acos_f(x double) double {
+    return MATH_PI() * 0.5d - asin_f(x)
+}
+
+pub fn sinh_f(x double) double {
+    if (x == 0.0d) { return 0.0d }
+    let ep = exp_f(x)
+    let em = exp_f(-x)
+    return (ep - em) * 0.5d
+}
+
+pub fn cosh_f(x double) double {
+    if (x == 0.0d) { return 1.0d }
+    let ep = exp_f(x)
+    let em = exp_f(-x)
+    return (ep + em) * 0.5d
+}
+
+pub fn tanh_f(x double) double {
+    if (x > 20.0d) { return 1.0d }
+    if (x < -20.0d) { return -1.0d }
+    let ep = exp_f(x)
+    let em = exp_f(-x)
+    return (ep - em) / (ep + em)
+}
+
+// ---- Integer Math Helpers ---------------------------------------------------
+
+pub fn gcd_i32(a int, b int) int {
+    var x = a
+    if (x < 0) { x = -x }
+    var y = b
+    if (y < 0) { y = -y }
+    for (y != 0) {
+        let t = x % y
+        x = y
+        y = t
+    }
+    return x
+}
+
+pub fn lcm_i32(a int, b int) ?int {
+    if (a == 0 || b == 0) { return Some(0) }
+    let g = gcd_i32(a, b)
+    var ax = a.to(i64)
+    if (ax < 0i64) { ax = -ax }
+    var bx = b.to(i64)
+    if (bx < 0i64) { bx = -bx }
+    let res = (ax / g.to(i64)) * bx
+    if (res > 2147483647i64) { return None }
+    return Some(res.to(i32))
+}
+
+pub fn isqrt_i32(n int) int {
+    if (n <= 0) { return 0 }
+    var lo = 1
+    var hi = n
+    if (hi > 46340) { hi = 46340 }
+    var ans = 1
+    for (lo <= hi) {
+        let mid = lo + (hi - lo) / 2
+        let sq = mid * mid
+        if (sq == n) { return mid }
+        if (sq < n) {
+            ans = mid
+            lo = mid + 1
+        } else {
+            hi = mid - 1
+        }
+    }
+    return ans
+}
+
+pub fn ipow_i32(base int, exp int) ?int {
+    if (exp < 0) { return None }
+    var res = 1i64
+    var b = base.to(i64)
+    var e = exp
+    for (e > 0) {
+        if (e % 2 == 1) {
+            res = res * b
+            if (res > 2147483647i64 || res < -2147483648i64) { return None }
+        }
+        e = e / 2
+        if (e > 0) {
+            b = b * b
+            if (b > 2147483647i64 || b < -2147483648i64) { return None }
+        }
+    }
+    return Some(res.to(i32))
+}

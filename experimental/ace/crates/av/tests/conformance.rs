@@ -526,3 +526,5 @@ mod reactor_taskgroup_1234;
 mod stdlib_matrix_audit_1235;
 #[path = "cases/collections_iter_1238.rs"]
 mod collections_iter_1238;
+#[path = "cases/bits_mathx_fmt_prng_1236.rs"]
+mod bits_mathx_fmt_prng_1236;

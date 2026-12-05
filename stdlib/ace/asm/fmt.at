@@ -1,0 +1,303 @@
+// ACE assembled stdlib L0 Formatting & Float Text Conversion module (PLAN-1236):
+// Pure Auto, zero OS imports: format_f64, parse_f64, hex/binary formatting,
+// padding, and positional template interpolation.
+
+fn digit_char(d int) Str {
+    let table Str = "0123456789"
+    return table.slice(d, d + 1).clone()
+}
+
+fn hex_char(d int, upper bool) Str {
+    if (upper) {
+        let t Str = "0123456789ABCDEF"
+        return t.slice(d, d + 1).clone()
+    }
+    let t Str = "0123456789abcdef"
+    return t.slice(d, d + 1).clone()
+}
+
+pub fn format_hex_u16(v int, upper bool) Str {
+    var x = v % 65536
+    if (x < 0) { x = x + 65536 }
+    if (x == 0) { return "0" }
+    var out = ""
+    for (x > 0) {
+        out = hex_char(x % 16, upper) + out
+        x = x / 16
+    }
+    return out
+}
+
+pub fn format_hex_u32(hi16 int, lo16 int, upper bool) Str {
+    var h = hi16 % 65536
+    if (h < 0) { h = h + 65536 }
+    var l = lo16 % 65536
+    if (l < 0) { l = l + 65536 }
+    var out = ""
+    var i = 0
+    for (i < 4) {
+        out = hex_char(l % 16, upper) + out
+        l = l / 16
+        i = i + 1
+    }
+    var j = 0
+    for (j < 4) {
+        out = hex_char(h % 16, upper) + out
+        h = h / 16
+        j = j + 1
+    }
+    return out
+}
+
+pub fn format_bin_u16(v int, width int) Str {
+    var x = v % 65536
+    if (x < 0) { x = x + 65536 }
+    var out = ""
+    if (x == 0) {
+        out = "0"
+    } else {
+        for (x > 0) {
+            out = digit_char(x % 2) + out
+            x = x / 2
+        }
+    }
+    return pad_left(out, width, "0")
+}
+
+pub fn pad_left(s Str, width int, pad Str) Str {
+    if (s.len() >= width || pad.len() == 0) { return s.clone() }
+    var prefix = ""
+    let need = width - s.len()
+    var i = 0
+    for (i < need) {
+        prefix = prefix + pad
+        i = i + 1
+    }
+    return prefix + s
+}
+
+pub fn pad_right(s Str, width int, pad Str) Str {
+    if (s.len() >= width || pad.len() == 0) { return s.clone() }
+    var suffix = ""
+    let need = width - s.len()
+    var i = 0
+    for (i < need) {
+        suffix = suffix + pad
+        i = i + 1
+    }
+    return s + suffix
+}
+
+fn digits_of_i64(m i64) Str {
+    if (m == 0i64) { return "0" }
+    var x = m
+    var out = ""
+    for (x > 0i64) {
+        let d = (x % 10i64).to(i32)
+        out = digit_char(d) + out
+        x = x / 10i64
+    }
+    return out
+}
+
+pub fn format_f64(x double, prec int) Str {
+    var p = prec
+    if (p < 0) { p = 0 }
+    if (p > 9) { p = 9 }
+    var neg = false
+    var v = x
+    if (v < 0.0d) {
+        neg = true
+        v = -v
+    }
+    var scale = 1.0d
+    var scale_i = 1i64
+    var k = 0
+    for (k < p) {
+        scale = scale * 10.0d
+        scale_i = scale_i * 10i64
+        k = k + 1
+    }
+    let int_part = v.to(i64)
+    let frac_raw = (v - int_part.to(double)) * scale + 0.5d
+    var frac_i = frac_raw.to(i64)
+    var carry = 0i64
+    if (frac_i >= scale_i) {
+        frac_i = frac_i - scale_i
+        carry = 1i64
+    }
+    let final_int = int_part + carry
+    var out = digits_of_i64(final_int)
+    if (p > 0) {
+        var frac_str = digits_of_i64(frac_i)
+        frac_str = pad_left(frac_str, p, "0")
+        out = out + "." + frac_str
+    }
+    if (neg && (final_int > 0i64 || frac_i > 0i64)) {
+        return "-" + out
+    }
+    return out
+}
+
+pub fn parse_f64(s Str) ?double {
+    let n = s.len()
+    if (n == 0) { return None }
+    var i = 0
+    var neg = false
+    let c0 = s.char_at(0).to_codepoint()
+    if (c0 == 45) {
+        neg = true
+        i = 1
+    } else {
+        if (c0 == 43) {
+            i = 1
+        }
+    }
+    if (i >= n) { return None }
+    var int_acc = 0.0d
+    var saw_digit = false
+    for (i < n) {
+        let cp = s.char_at(i).to_codepoint()
+        if (cp >= 48 && cp <= 57) {
+            saw_digit = true
+            int_acc = int_acc * 10.0d + (cp - 48).to(double)
+            i = i + 1
+        } else {
+            break
+        }
+    }
+    var frac_acc = 0.0d
+    var frac_div = 1.0d
+    if (i < n && s.char_at(i).to_codepoint() == 46) {
+        i = i + 1
+        for (i < n) {
+            let cp = s.char_at(i).to_codepoint()
+            if (cp >= 48 && cp <= 57) {
+                saw_digit = true
+                frac_div = frac_div * 10.0d
+                frac_acc = frac_acc * 10.0d + (cp - 48).to(double)
+                i = i + 1
+            } else {
+                break
+            }
+        }
+    }
+    if (!saw_digit) { return None }
+    var val = int_acc + frac_acc / frac_div
+    if (i < n) {
+        let ec = s.char_at(i).to_codepoint()
+        if (ec == 101 || ec == 69) {
+            i = i + 1
+            if (i >= n) { return None }
+            var exp_neg = false
+            let sc = s.char_at(i).to_codepoint()
+            if (sc == 45) {
+                exp_neg = true
+                i = i + 1
+            } else {
+                if (sc == 43) {
+                    i = i + 1
+                }
+            }
+            if (i >= n) { return None }
+            var exp_val = 0
+            var saw_exp = false
+            for (i < n) {
+                let cp = s.char_at(i).to_codepoint()
+                if (cp < 48 || cp > 57) { return None }
+                saw_exp = true
+                if (exp_val > 300) { return None }
+                exp_val = exp_val * 10 + (cp - 48)
+                i = i + 1
+            }
+            if (!saw_exp) { return None }
+            var pow10 = 1.0d
+            var k = 0
+            for (k < exp_val) {
+                pow10 = pow10 * 10.0d
+                k = k + 1
+            }
+            if (exp_neg) {
+                val = val / pow10
+            } else {
+                val = val * pow10
+            }
+        } else {
+            return None
+        }
+    }
+    if (neg) { return Some(-val) }
+    return Some(val)
+}
+
+fn pick_arg3(idx int, a0 Str, a1 Str, a2 Str) ?Str {
+    if (idx == 0) { return Some(a0.clone()) }
+    if (idx == 1) { return Some(a1.clone()) }
+    if (idx == 2) { return Some(a2.clone()) }
+    return None
+}
+
+pub fn format_template3(tpl Str, a0 Str, a1 Str, a2 Str) Str {
+    let n = tpl.len()
+    var out = ""
+    var i = 0
+    for (i < n) {
+        let cp = tpl.char_at(i).to_codepoint()
+        if (cp == 123) {
+            if (i + 1 < n && tpl.char_at(i + 1).to_codepoint() == 123) {
+                out = out + "{"
+                i = i + 2
+            } else {
+                var j = i + 1
+                var idx = 0
+                var ok = false
+                for (j < n) {
+                    let c2 = tpl.char_at(j).to_codepoint()
+                    if (c2 == 125) {
+                        break
+                    }
+                    if (c2 < 48 || c2 > 57) {
+                        ok = false
+                        break
+                    }
+                    ok = true
+                    idx = idx * 10 + (c2 - 48)
+                    j = j + 1
+                }
+                if (ok && j < n && tpl.char_at(j).to_codepoint() == 125) {
+                    let picked = pick_arg3(idx, a0.clone(), a1.clone(), a2.clone())
+                    is picked {
+                        Some(val) -> {
+                            out = out + val
+                            i = j + 1
+                        }
+                        None -> {
+                            out = out + tpl.slice(i, i + 1).clone()
+                            i = i + 1
+                        }
+                    }
+                } else {
+                    out = out + tpl.slice(i, i + 1).clone()
+                    i = i + 1
+                }
+            }
+        } else {
+            if (cp == 125 && i + 1 < n && tpl.char_at(i + 1).to_codepoint() == 125) {
+                out = out + "}"
+                i = i + 2
+            } else {
+                out = out + tpl.slice(i, i + 1).clone()
+                i = i + 1
+            }
+        }
+    }
+    return out
+}
+
+pub fn format_template1(tpl Str, a0 Str) Str {
+    return format_template3(tpl, a0, "", "")
+}
+
+pub fn format_template2(tpl Str, a0 Str, a1 Str) Str {
+    return format_template3(tpl, a0, a1, "")
+}

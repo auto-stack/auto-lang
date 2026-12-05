@@ -40,6 +40,10 @@
 | `std.taskgroup` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | 结构化 `TaskGroup`（联动 `CancelScope`） |
 | `std.collections_ext` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | `BinaryHeap`/`BitSet`/`BTreeMap`/`LruCache`/`StrMap` |
 | `std.iter` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | 序列管道、`top_k`、集合运算、字符串排序与 KMP |
+| `std.bits` | L0 | supported | pure-auto | pure-auto | supported | supported | supported | 16/32 位位运算、大小端、ULEB128/ZigZag 与饱和算术 |
+| `std.mathx` | L0 | supported | pure-auto | pure-auto | supported | supported | supported | 舍入、初等超越函数、`hypot` 与整数 `gcd`/`isqrt`/`ipow` |
+| `std.fmt` | L0 | supported | pure-auto | pure-auto | supported | supported | supported | `format_f64`/`parse_f64`、进制/填充与位置模板 |
+| `std.prng` | L0 | supported | pure-auto | pure-auto | supported | supported | supported | 零 OS 确定性 PRNG 与 RFC 9562 UUID v4/v7 |
 
 ## 2. L1 系统与宿主服务模块（`stdlib_sys_files` + 按需 opt-in 集合）
 

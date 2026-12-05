@@ -322,6 +322,14 @@ const ASM_COLLECTIONS_EXT_PUBLIC: &str =
     include_str!("../../../../../../../stdlib/ace/asm/collections_ext.at");
 /// PLAN-1238 T-02: pure-Auto L2 sequence pipeline, top-k, sorted set algebra, and KMP/Str sort.
 const ASM_ITER_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/iter.at");
+/// PLAN-1236 T-02: pure-Auto zero-OS 16/32-bit bitwise, endian, checked/saturating & ULEB128/ZigZag codecs.
+const ASM_BITS_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/bits.at");
+/// PLAN-1236 T-02: pure-Auto zero-OS extended math (rounding, transcendentals, gcd/lcm/isqrt/ipow).
+const ASM_MATHX_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/mathx.at");
+/// PLAN-1236 T-02: pure-Auto zero-OS formatting, parse_f64/format_f64 & positional templates.
+const ASM_FMT_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/fmt.at");
+/// PLAN-1236 T-02: pure-Auto zero-OS deterministic PRNG & RFC 9562 UUID v4/v7 codec.
+const ASM_PRNG_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/prng.at");
 
 /// 装配标准库集的平铺文件闭包（discover/assemble 消费；按名排序由调用方
 /// 的 assemble 逻辑负责）。纯 Auto 模块无来源候选（provider 选择面允许
@@ -362,6 +370,10 @@ pub fn stdlib_assembled_files() -> Vec<(String, String)> {
         ("taskgroup.at".to_string(), ASM_TASKGROUP_PUBLIC.to_string()),
         ("collections_ext.at".to_string(), ASM_COLLECTIONS_EXT_PUBLIC.to_string()),
         ("iter.at".to_string(), ASM_ITER_PUBLIC.to_string()),
+        ("bits.at".to_string(), ASM_BITS_PUBLIC.to_string()),
+        ("mathx.at".to_string(), ASM_MATHX_PUBLIC.to_string()),
+        ("fmt.at".to_string(), ASM_FMT_PUBLIC.to_string()),
+        ("prng.at".to_string(), ASM_PRNG_PUBLIC.to_string()),
     ]
 }
 
@@ -521,6 +533,10 @@ pub fn is_frozen_std_assembled_module(
         || matches!(id, "taskgroup" if source == ASM_TASKGROUP_PUBLIC)
         || matches!(id, "collections_ext" if source == ASM_COLLECTIONS_EXT_PUBLIC)
         || matches!(id, "iter" if source == ASM_ITER_PUBLIC)
+        || matches!(id, "bits" if source == ASM_BITS_PUBLIC)
+        || matches!(id, "mathx" if source == ASM_MATHX_PUBLIC)
+        || matches!(id, "fmt" if source == ASM_FMT_PUBLIC)
+        || matches!(id, "prng" if source == ASM_PRNG_PUBLIC)
 }
 
 #[cfg(test)]

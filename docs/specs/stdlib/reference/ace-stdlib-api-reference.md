@@ -2,7 +2,7 @@
 
 > 由 `scripts/gen_ace_stdlib_api_docs.py` 从 `stdlib/ace/{asm,sys,avc}/*.at` 确定性生成；
 > `python scripts/gen_ace_stdlib_api_docs.py --check` 强制校验零漂移（PLAN-1235）。
-> 统计：共 **71** 个模块文件、**1183** 个公开导出函数/原型。
+> 统计：共 **75** 个模块文件、**1280** 个公开导出函数/原型。
 
 
 ## 1. L0/L2/L3 纯 Auto 装配模块（`stdlib/ace/asm/`，零 OS 依赖）
@@ -80,6 +80,51 @@ pub fn zip_reader_entry_uncomp_size(zr List<int>, idx int) int
 pub fn zip_reader_find_entry(zr List<int>, name Str) int
 pub fn zip_reader_read_entry_bytes(zr List<int>, raw List<int>, idx int, max_bytes int, out List<int>) int
 pub fn zip_reader_extract_to_writer(zr List<int>, src_store List<int>, idx int, bw List<int>, w List<int>, dst_store List<int>, wbuf List<int>, max_bytes int) int
+```
+
+### `std.bits` (`stdlib/ace/asm/bits.at`)
+
+> ACE assembled stdlib L0 Bits, Endian & Checked Arithmetic module (PLAN-1236): Pure Auto, zero OS imports, 16-bit & 32-bit (hi16, lo16) bitwise operations,
+
+```auto
+pub fn BITS_OK() int
+pub fn BITS_ERR_INVALID_ARG() int
+pub fn BITS_ERR_OUT_OF_BOUNDS() int
+pub fn BITS_ERR_OVERFLOW() int
+pub fn bit_and16(a int, b int) int
+pub fn bit_or16(a int, b int) int
+pub fn bit_xor16(a int, b int) int
+pub fn bit_not16(a int) int
+pub fn shl16(a int, n int) int
+pub fn shr16(a int, n int) int
+pub fn popcount16(a int) int
+pub fn popcount_u32(hi16 int, lo16 int) int
+pub fn clz16(a int) int
+pub fn clz_u32(hi16 int, lo16 int) int
+pub fn ctz16(a int) int
+pub fn ctz_u32(hi16 int, lo16 int) int
+pub fn rotl_u32_hi(hi16 int, lo16 int, n int) int
+pub fn rotl_u32_lo(hi16 int, lo16 int, n int) int
+pub fn rotr_u32_hi(hi16 int, lo16 int, n int) int
+pub fn rotr_u32_lo(hi16 int, lo16 int, n int) int
+pub fn checked_add_i32(a int, b int) ?int
+pub fn checked_sub_i32(a int, b int) ?int
+pub fn checked_mul_i32(a int, b int) ?int
+pub fn saturating_add_i32(a int, b int) int
+pub fn saturating_sub_i32(a int, b int) int
+pub fn clamp_i32(v int, lo int, hi int) int
+pub fn read_u16_le(buf List<int>, off int) int
+pub fn read_u16_be(buf List<int>, off int) int
+pub fn write_u16_le(out List<int>, v int) int
+pub fn write_u16_be(out List<int>, v int) int
+pub fn read_u32_le_pair(buf List<int>, off int, out_pair List<int>) int
+pub fn read_u32_be_pair(buf List<int>, off int, out_pair List<int>) int
+pub fn write_u32_le(out List<int>, hi16 int, lo16 int) int
+pub fn write_u32_be(out List<int>, hi16 int, lo16 int) int
+pub fn encode_uleb128(v int, out List<int>) int
+pub fn decode_uleb128(buf List<int>, off int, out_pair List<int>) int
+pub fn zigzag_encode_i32(n int) int
+pub fn zigzag_decode_i32(z int) int
 ```
 
 ### `std.builder` (`stdlib/ace/asm/builder.at`)
@@ -495,6 +540,23 @@ pub fn ffi_normalize_posix_errno(errno_val int) int
 pub fn ffi_normalize_win32_error(err int) int
 ```
 
+### `std.fmt` (`stdlib/ace/asm/fmt.at`)
+
+> ACE assembled stdlib L0 Formatting & Float Text Conversion module (PLAN-1236): Pure Auto, zero OS imports: format_f64, parse_f64, hex/binary formatting,
+
+```auto
+pub fn format_hex_u16(v int, upper bool) Str
+pub fn format_hex_u32(hi16 int, lo16 int, upper bool) Str
+pub fn format_bin_u16(v int, width int) Str
+pub fn pad_left(s Str, width int, pad Str) Str
+pub fn pad_right(s Str, width int, pad Str) Str
+pub fn format_f64(x double, prec int) Str
+pub fn parse_f64(s Str) ?double
+pub fn format_template3(tpl Str, a0 Str, a1 Str, a2 Str) Str
+pub fn format_template1(tpl Str, a0 Str) Str
+pub fn format_template2(tpl Str, a0 Str, a1 Str) Str
+```
+
 ### `std.gzip` (`stdlib/ace/asm/gzip.at`)
 
 > ACE assembled stdlib gzip module (PLAN-1196): Single-source pure-Auto RFC 1952 (gzip) + RFC 1951 (DEFLATE) streaming
@@ -647,6 +709,47 @@ pub fn cos(x double) double
 pub fn powf(x double, y double) double
 ```
 
+### `std.mathx` (`stdlib/ace/asm/mathx.at`)
+
+> ACE assembled stdlib L0 Extended Math module (PLAN-1236): Pure Auto, zero OS imports, IEEE double rounding, transcendentals, and integer math.
+
+```auto
+pub fn MATH_PI() double
+pub fn MATH_TAU() double
+pub fn MATH_E() double
+pub fn MATH_LN2() double
+pub fn MATH_LN10() double
+pub fn MATH_SQRT2() double
+pub fn min_f(a double, b double) double
+pub fn max_f(a double, b double) double
+pub fn clamp_f(x double, lo double, hi double) double
+pub fn lerp_f(a double, b double, t double) double
+pub fn trunc_f(x double) double
+pub fn floor_f(x double) double
+pub fn ceil_f(x double) double
+pub fn round_f(x double) double
+pub fn fract_f(x double) double
+pub fn fmod_f(x double, y double) double
+pub fn hypot_f(x double, y double) double
+pub fn exp_f(x double) double
+pub fn exp2_f(x double) double
+pub fn ln_f(x double) double
+pub fn log2_f(x double) double
+pub fn log10_f(x double) double
+pub fn tan_f(x double) double
+pub fn atan_f(x double) double
+pub fn atan2_f(y double, x double) double
+pub fn asin_f(x double) double
+pub fn acos_f(x double) double
+pub fn sinh_f(x double) double
+pub fn cosh_f(x double) double
+pub fn tanh_f(x double) double
+pub fn gcd_i32(a int, b int) int
+pub fn lcm_i32(a int, b int) ?int
+pub fn isqrt_i32(n int) int
+pub fn ipow_i32(base int, exp int) ?int
+```
+
 ### `std.memstorage` (`stdlib/ace/asm/memstorage.at`)
 
 > ACE assembled stdlib L0 memory storage module (PLAN-1220 T-01/T-02): Pure-Auto L0 storage strategies: FixedStorage (zero-growth bounded slab),
@@ -716,6 +819,28 @@ pub fn storage_write_slice(st List<int>, src List<int>, off int, n int) int
 pub fn storage_get_byte(st List<int>, idx int) int
 pub fn storage_read_slice(st List<int>, off int, n int, dst List<int>) int
 pub fn storage_clear(st List<int>) int
+```
+
+### `std.prng` (`stdlib/ace/asm/prng.at`)
+
+> ACE assembled stdlib L0 Zero-OS Deterministic PRNG & RFC 9562 UUID Codec (PLAN-1236): Pure Auto, zero OS imports. State is [hi16, lo16] using Xorshift32 over std.bits.
+
+```auto
+pub fn PRNG_OK() int
+pub fn PRNG_ERR_INVALID_ARG() int
+pub fn prng_new(seed_hi int, seed_lo int) List<int>
+pub fn prng_next_u32(st List<int>, out_pair List<int>) int
+pub fn prng_next_u31(st List<int>) int
+pub fn prng_next_range(st List<int>, lo int, hi int) int
+pub fn prng_next_bool(st List<int>) bool
+pub fn prng_fill_bytes(st List<int>, n int, out List<int>) int
+pub fn prng_shuffle_i32(st List<int>, xs List<int>) int
+pub fn uuid_format(bytes16 List<int>) Str
+pub fn uuid_v4_from_bytes(rand16 List<int>) Str
+pub fn uuid_v7_from_ms_and_bytes(ms_hi int, ms_lo int, rand10 List<int>) Str
+pub fn uuid_parse(s Str, out16 List<int>) int
+pub fn uuid_is_valid(s Str) bool
+pub fn uuid_version(s Str) int
 ```
 
 ### `std.reactor` (`stdlib/ace/asm/reactor.at`)

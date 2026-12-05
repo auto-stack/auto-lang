@@ -430,6 +430,13 @@ fn encode_ty(ty: &Ty) -> String {
 fn decode_ty(tok: &str) -> Option<Ty> {
     Some(match tok {
         "i32" => Ty::I32,
+        "i8" => Ty::I8,
+        "u8" => Ty::U8,
+        "u32" => Ty::U32,
+        "i64" => Ty::I64,
+        "u64" => Ty::U64,
+        "f32" => Ty::F32,
+        "f64" => Ty::F64,
         "bool" => Ty::Bool,
         "char" => Ty::Char,
         "str" => Ty::Str,

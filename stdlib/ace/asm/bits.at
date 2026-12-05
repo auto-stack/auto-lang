@@ -1,0 +1,376 @@
+// ACE assembled stdlib L0 Bits, Endian & Checked Arithmetic module (PLAN-1236):
+// Pure Auto, zero OS imports, 16-bit & 32-bit (hi16, lo16) bitwise operations,
+// checked/saturating i32 arithmetic, endian codecs, and ULEB128/ZigZag codecs.
+
+pub fn BITS_OK() int { return 0 }
+pub fn BITS_ERR_INVALID_ARG() int { return -3 }
+pub fn BITS_ERR_OUT_OF_BOUNDS() int { return -4 }
+pub fn BITS_ERR_OVERFLOW() int { return -15 }
+
+fn mask16(v int) int {
+    let r = v % 65536
+    if (r < 0) { return r + 65536 }
+    return r
+}
+
+fn mask8(v int) int {
+    let r = v % 256
+    if (r < 0) { return r + 256 }
+    return r
+}
+
+pub fn bit_and16(a int, b int) int {
+    var x = mask16(a)
+    var y = mask16(b)
+    var res = 0
+    var p = 1
+    var k = 0
+    for (k < 16) {
+        if (x % 2 == 1 && y % 2 == 1) {
+            res = res + p
+        }
+        x = x / 2
+        y = y / 2
+        p = p * 2
+        k = k + 1
+    }
+    return res
+}
+
+pub fn bit_or16(a int, b int) int {
+    var x = mask16(a)
+    var y = mask16(b)
+    var res = 0
+    var p = 1
+    var k = 0
+    for (k < 16) {
+        if (x % 2 == 1 || y % 2 == 1) {
+            res = res + p
+        }
+        x = x / 2
+        y = y / 2
+        p = p * 2
+        k = k + 1
+    }
+    return res
+}
+
+pub fn bit_xor16(a int, b int) int {
+    var x = mask16(a)
+    var y = mask16(b)
+    var res = 0
+    var p = 1
+    var k = 0
+    for (k < 16) {
+        if (x % 2 != y % 2) {
+            res = res + p
+        }
+        x = x / 2
+        y = y / 2
+        p = p * 2
+        k = k + 1
+    }
+    return res
+}
+
+pub fn bit_not16(a int) int {
+    return 65535 - mask16(a)
+}
+
+pub fn shl16(a int, n int) int {
+    if (n <= 0) { return mask16(a) }
+    if (n >= 16) { return 0 }
+    var v = mask16(a)
+    var i = 0
+    for (i < n) {
+        v = (v * 2) % 65536
+        i = i + 1
+    }
+    return v
+}
+
+pub fn shr16(a int, n int) int {
+    if (n <= 0) { return mask16(a) }
+    if (n >= 16) { return 0 }
+    var v = mask16(a)
+    var i = 0
+    for (i < n) {
+        v = v / 2
+        i = i + 1
+    }
+    return v
+}
+
+pub fn popcount16(a int) int {
+    var v = mask16(a)
+    var c = 0
+    var k = 0
+    for (k < 16) {
+        c = c + (v % 2)
+        v = v / 2
+        k = k + 1
+    }
+    return c
+}
+
+pub fn popcount_u32(hi16 int, lo16 int) int {
+    return popcount16(hi16) + popcount16(lo16)
+}
+
+pub fn clz16(a int) int {
+    let v = mask16(a)
+    if (v == 0) { return 16 }
+    var tmp = v
+    var bits = 0
+    for (tmp > 0) {
+        tmp = tmp / 2
+        bits = bits + 1
+    }
+    let res = 16 - bits
+    if (res < 0) { return 0 }
+    return res
+}
+
+pub fn clz_u32(hi16 int, lo16 int) int {
+    let h = mask16(hi16)
+    if (h != 0) {
+        return clz16(h)
+    }
+    return 16 + clz16(lo16)
+}
+
+pub fn ctz16(a int) int {
+    var v = mask16(a)
+    if (v == 0) { return 16 }
+    var c = 0
+    for (v % 2 == 0) {
+        v = v / 2
+        c = c + 1
+    }
+    return c
+}
+
+pub fn ctz_u32(hi16 int, lo16 int) int {
+    let l = mask16(lo16)
+    if (l != 0) {
+        return ctz16(l)
+    }
+    return 16 + ctz16(hi16)
+}
+
+pub fn rotl_u32_hi(hi16 int, lo16 int, n int) int {
+    var r = n % 32
+    if (r < 0) { r = r + 32 }
+    var h = mask16(hi16)
+    var l = mask16(lo16)
+    if (r >= 16) {
+        let tmp = h
+        h = l
+        l = tmp
+        r = r - 16
+    }
+    if (r == 0) { return h }
+    return mask16(shl16(h, r) + shr16(l, 16 - r))
+}
+
+pub fn rotl_u32_lo(hi16 int, lo16 int, n int) int {
+    var r = n % 32
+    if (r < 0) { r = r + 32 }
+    var h = mask16(hi16)
+    var l = mask16(lo16)
+    if (r >= 16) {
+        let tmp = h
+        h = l
+        l = tmp
+        r = r - 16
+    }
+    if (r == 0) { return l }
+    return mask16(shl16(l, r) + shr16(h, 16 - r))
+}
+
+pub fn rotr_u32_hi(hi16 int, lo16 int, n int) int {
+    var r = n % 32
+    if (r < 0) { r = r + 32 }
+    return rotl_u32_hi(hi16, lo16, 32 - r)
+}
+
+pub fn rotr_u32_lo(hi16 int, lo16 int, n int) int {
+    var r = n % 32
+    if (r < 0) { r = r + 32 }
+    return rotl_u32_lo(hi16, lo16, 32 - r)
+}
+
+// ---- Checked & Saturating i32 Arithmetic -----------------------------------
+
+pub fn checked_add_i32(a int, b int) ?int {
+    let s = a.to(i64) + b.to(i64)
+    if (s < -2147483648i64 || s > 2147483647i64) {
+        return None
+    }
+    return Some(s.to(i32))
+}
+
+pub fn checked_sub_i32(a int, b int) ?int {
+    let s = a.to(i64) - b.to(i64)
+    if (s < -2147483648i64 || s > 2147483647i64) {
+        return None
+    }
+    return Some(s.to(i32))
+}
+
+pub fn checked_mul_i32(a int, b int) ?int {
+    let s = a.to(i64) * b.to(i64)
+    if (s < -2147483648i64 || s > 2147483647i64) {
+        return None
+    }
+    return Some(s.to(i32))
+}
+
+pub fn saturating_add_i32(a int, b int) int {
+    let s = a.to(i64) + b.to(i64)
+    if (s < -2147483648i64) { return -2147483647 - 1 }
+    if (s > 2147483647i64) { return 2147483647 }
+    return s.to(i32)
+}
+
+pub fn saturating_sub_i32(a int, b int) int {
+    let s = a.to(i64) - b.to(i64)
+    if (s < -2147483648i64) { return -2147483647 - 1 }
+    if (s > 2147483647i64) { return 2147483647 }
+    return s.to(i32)
+}
+
+pub fn clamp_i32(v int, lo int, hi int) int {
+    if (lo > hi) { return lo }
+    if (v < lo) { return lo }
+    if (v > hi) { return hi }
+    return v
+}
+
+// ---- Endian Codecs over List<int> Byte Slices ------------------------------
+
+pub fn read_u16_le(buf List<int>, off int) int {
+    if (off < 0 || off + 2 > buf.len()) { return BITS_ERR_OUT_OF_BOUNDS() }
+    return mask8(buf.get(off)) + mask8(buf.get(off + 1)) * 256
+}
+
+pub fn read_u16_be(buf List<int>, off int) int {
+    if (off < 0 || off + 2 > buf.len()) { return BITS_ERR_OUT_OF_BOUNDS() }
+    return mask8(buf.get(off)) * 256 + mask8(buf.get(off + 1))
+}
+
+pub fn write_u16_le(out List<int>, v int) int {
+    let u = mask16(v)
+    out.push(u % 256)
+    out.push(u / 256)
+    return 0
+}
+
+pub fn write_u16_be(out List<int>, v int) int {
+    let u = mask16(v)
+    out.push(u / 256)
+    out.push(u % 256)
+    return 0
+}
+
+pub fn read_u32_le_pair(buf List<int>, off int, out_pair List<int>) int {
+    if (off < 0 || off + 4 > buf.len()) { return BITS_ERR_OUT_OF_BOUNDS() }
+    let lo = mask8(buf.get(off)) + mask8(buf.get(off + 1)) * 256
+    let hi = mask8(buf.get(off + 2)) + mask8(buf.get(off + 3)) * 256
+    out_pair.clear()
+    out_pair.push(hi)
+    out_pair.push(lo)
+    return 0
+}
+
+pub fn read_u32_be_pair(buf List<int>, off int, out_pair List<int>) int {
+    if (off < 0 || off + 4 > buf.len()) { return BITS_ERR_OUT_OF_BOUNDS() }
+    let hi = mask8(buf.get(off)) * 256 + mask8(buf.get(off + 1))
+    let lo = mask8(buf.get(off + 2)) * 256 + mask8(buf.get(off + 3))
+    out_pair.clear()
+    out_pair.push(hi)
+    out_pair.push(lo)
+    return 0
+}
+
+pub fn write_u32_le(out List<int>, hi16 int, lo16 int) int {
+    let _a = write_u16_le(out, lo16)
+    let _b = write_u16_le(out, hi16)
+    return 0
+}
+
+pub fn write_u32_be(out List<int>, hi16 int, lo16 int) int {
+    let _a = write_u16_be(out, hi16)
+    let _b = write_u16_be(out, lo16)
+    return 0
+}
+
+// ---- ULEB128 & ZigZag Codecs (non-negative i32) ----------------------------
+
+pub fn encode_uleb128(v int, out List<int>) int {
+    if (v < 0) { return BITS_ERR_INVALID_ARG() }
+    var x = v
+    var written = 0
+    if (x == 0) {
+        out.push(0)
+        return 1
+    }
+    for (x > 0) {
+        let low = x % 128
+        x = x / 128
+        if (x > 0) {
+            out.push(low + 128)
+        } else {
+            out.push(low)
+        }
+        written = written + 1
+    }
+    return written
+}
+
+pub fn decode_uleb128(buf List<int>, off int, out_pair List<int>) int {
+    if (off < 0 || off >= buf.len()) { return BITS_ERR_OUT_OF_BOUNDS() }
+    var val = 0i64
+    var shift = 0
+    var i = off
+    for (i < buf.len()) {
+        if (shift >= 31) { return BITS_ERR_OVERFLOW() }
+        let b = mask8(buf.get(i))
+        let low = b % 128
+        var mul = 1i64
+        var s = 0
+        for (s < shift) {
+            mul = mul * 2i64
+            s = s + 1
+        }
+        val = val + low.to(i64) * mul
+        if (val > 2147483647i64) { return BITS_ERR_OVERFLOW() }
+        i = i + 1
+        if (b < 128) {
+            out_pair.clear()
+            out_pair.push(val.to(i32))
+            out_pair.push(i - off)
+            return 0
+        }
+        shift = shift + 7
+    }
+    return BITS_ERR_OUT_OF_BOUNDS()
+}
+
+pub fn zigzag_encode_i32(n int) int {
+    if (n >= 0) {
+        if (n > 1073741823) { return BITS_ERR_OVERFLOW() }
+        return n * 2
+    }
+    let mag = -(n.to(i64))
+    if (mag > 1073741824i64) { return BITS_ERR_OVERFLOW() }
+    return (mag * 2i64 - 1i64).to(i32)
+}
+
+pub fn zigzag_decode_i32(z int) int {
+    if (z < 0) { return BITS_ERR_INVALID_ARG() }
+    if (z % 2 == 0) {
+        return z / 2
+    }
+    return -((z / 2) + 1)
+}
