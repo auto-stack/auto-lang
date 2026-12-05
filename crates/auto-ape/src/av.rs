@@ -3,7 +3,8 @@ use ace_av_core::abc::{decode_abc_limited, encode_abc};
 use ace_av_core::abc_verify::{verify_abc, LoadedModule};
 use ace_av_core::av::{execute_entry_text, CancelFlag, ExecLimits};
 use ace_av_core::contract::{
-    ExecOutcome, Value, ABC_PROFILE_CLOSURES, MIR_CLOSURES_SCHEMA, TEXT_I32_LIST_ENTRY_CAPABILITY,
+    ExecOutcome, Value, ABC_PROFILE_CLOSURES, MIR_CLOSURES_SCHEMA,
+    TEXT_I32_LIST_ENTRY_CAPABILITY, TEXT_STR_ENTRY_CAPABILITY,
 };
 use ace_av_core::mir::{MirType, OwnerScope};
 use std::time::Duration;
@@ -161,6 +162,115 @@ fn decode_token(values: &[Value]) -> Result<Token, Error> {
         end: usize::try_from(*end).map_err(|_| Error::Result)?,
         category,
     })
+}
+
+/// Compile Auto source with `fn main(input str) str` into closures ABC (`av.text-entry.str/1`).
+pub fn compile_text_str_abc(source: &[u8]) -> Result<Vec<u8>, Error> {
+    if source.len() > 32768 {
+        return Err(Error::Budget("source bytes"));
+    }
+    let source = std::str::from_utf8(source).map_err(|err| Error::Code(err.to_string()))?;
+    let capabilities = [
+        ace_core::source::AUTO_SOURCE_ADMISSION_CAP.to_string(),
+        TEXT_ENTRY.to_string(),
+    ];
+    use ace_core::source::{cst::FrontBudget, packages::PackageModuleInput};
+    let inputs = [PackageModuleInput {
+        package: "ape-plugin".into(),
+        version: "1".into(),
+        id: "diff".into(),
+        source: source.into(),
+        provider: None,
+    }];
+    let mut product = ace_source_query::modules::packages::compile_package_product_auto(
+        &inputs,
+        "ape-plugin::diff",
+        &capabilities,
+        FrontBudget::WORK_OWNED_64MIB,
+    )
+    .map_err(|errors| Error::Code(format!("{errors:?}")))?;
+    product.compiled.checked.require_capability(TEXT_ENTRY);
+    product
+        .compiled
+        .checked
+        .require_capability(TEXT_STR_ENTRY_CAPABILITY);
+    let mir = ace_lowering::lower_checked_auto_language(&product.compiled.checked, ENTRY, 0)
+        .map_err(|err| Error::Code(format!("{err:?}")))?;
+    let bytes = encode_abc(&mir)
+        .map_err(|err| Error::Code(err.code()))?
+        .to_flat();
+    TextStrCodeProvider::load(&bytes)?;
+    Ok(bytes)
+}
+
+pub(crate) struct TextStrCodeProvider(LoadedModule);
+
+impl TextStrCodeProvider {
+    pub(crate) fn load(bytes: &[u8]) -> Result<Self, Error> {
+        let decoded =
+            decode_abc_limited(bytes, BYTECODE_LIMIT).map_err(|err| Error::Code(err.code()))?;
+        let module = &decoded.module;
+        if decoded.profile != ABC_PROFILE_CLOSURES
+            || module.is_unit
+            || !module.host_imports.is_empty()
+            || !module.imports.is_empty()
+            || !module.globals.is_empty()
+            || !module.init.is_empty()
+            || !module
+                .capabilities
+                .iter()
+                .any(|cap| cap == TEXT_STR_ENTRY_CAPABILITY)
+        {
+            return Err(Error::Code(
+                "unsupported profile, host import or module state".into(),
+            ));
+        }
+        let Some(function) = module.funcs.get(module.entry as usize) else {
+            return Err(Error::Code("entry missing".into()));
+        };
+        let Some(signature) = module.sig_of(function.sig) else {
+            return Err(Error::Code("entry signature missing".into()));
+        };
+        let signature_ok = match signature.params.as_slice() {
+            [text] if module.types.get(*text as usize) == Some(&MirType::StrView) => {
+                matches!(
+                    module.types.get(signature.result as usize),
+                    Some(MirType::Str | MirType::StrView)
+                )
+            }
+            _ => false,
+        };
+        if function.name != ENTRY || !module.has_text_entry_capability() || !signature_ok {
+            return Err(Error::Code("expected main(input str) str".into()));
+        }
+        let owner = OwnerScope {
+            schema: MIR_CLOSURES_SCHEMA.into(),
+            module: MODULE.into(),
+        };
+        let loaded = verify_abc(decoded, &owner).map_err(|err| Error::Code(err.to_string()))?;
+        if !loaded.executable() {
+            return Err(Error::Code("unlinked bytecode".into()));
+        }
+        Ok(Self(loaded))
+    }
+
+    pub(crate) fn call_with_cancel(
+        &self,
+        input: &str,
+        limits: &ExecLimits,
+        cancel: &CancelFlag,
+    ) -> Result<String, Error> {
+        let (outcome, _) = execute_entry_text(&self.0, limits, cancel, &[input.as_bytes()]);
+        match outcome {
+            ExecOutcome::Success {
+                value: Value::Str(handle),
+                ..
+            } => String::from_utf8(handle.bytes().to_vec()).map_err(|_| Error::Result),
+            ExecOutcome::Cancelled => Err(Error::Cancelled),
+            ExecOutcome::Resource { .. } => Err(Error::Budget("AV execution")),
+            other => Err(Error::Code(format!("{other:?}"))),
+        }
+    }
 }
 
 #[cfg(test)]

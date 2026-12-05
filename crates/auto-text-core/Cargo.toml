@@ -12,6 +12,7 @@ keywords = ["rope", "diff", "text", "snapshot"]
 # must NOT depend on auto-lang/auto-man/auto-ui/auto-vm or any interpreter
 # stack (pinned by test/fixtures/modularity/text-core-consumer).
 imara-diff = { version = "0.2", default-features = false }
+regex = "1.11.1"
 
 [dev-dependencies]
 # Envelope window tests parse envelopes back for row-by-row comparison.

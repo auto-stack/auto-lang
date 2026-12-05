@@ -1090,6 +1090,7 @@ name = "auto-text-core"
 version = "0.1.0"
 dependencies = [
  "imara-diff",
+ "regex",
 ]
 
 [[package]]

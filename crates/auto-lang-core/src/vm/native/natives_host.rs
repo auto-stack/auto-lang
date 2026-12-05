@@ -489,6 +489,99 @@ pub fn shim_code_editor_ape_action(task: &mut AutoTask, vm: &AutoVM) -> Result<(
     Ok(())
 }
 
+/// Native fallback for `code_editor_ape_diff` when no host APE provider is bound.
+pub(crate) fn fallback_native_ape_diff(
+    path_a: &str,
+    path_b: &str,
+    ctx: usize,
+    hide_unimportant: bool,
+) -> String {
+    use auto_text_core::diff::envelope::{diff_files_envelope_ext, DiffExtOptions};
+    use std::path::Path;
+
+    let ctx = if ctx == 0 { 3 } else { ctx };
+    let err_json = |msg: &str| {
+        serde_json::json!({
+            "hunks": [],
+            "rows": [],
+            "adds": 0,
+            "dels": 0,
+            "important_adds": 0,
+            "important_dels": 0,
+            "unimportant_hunks": 0,
+            "truncated": false,
+            "degraded": false,
+            "err": msg,
+            "active_provider": "",
+            "active_filter": "",
+            "ape_notice": serde_json::Value::Null,
+        })
+        .to_string()
+    };
+    if !Path::new(path_a).is_file() {
+        return err_json(&format!("文件不存在: {path_a}"));
+    }
+    if !Path::new(path_b).is_file() {
+        return err_json(&format!("文件不存在: {path_b}"));
+    }
+    match (
+        std::fs::read_to_string(path_a),
+        std::fs::read_to_string(path_b),
+    ) {
+        (Ok(a), Ok(b)) => {
+            let env = diff_files_envelope_ext(
+                &a,
+                &b,
+                &DiffExtOptions {
+                    ctx,
+                    hide_unimportant,
+                    ..Default::default()
+                },
+            );
+            let mut body = env.trim_end_matches('}').to_string();
+            body.push_str(",\"active_provider\":\"\",\"active_filter\":\"\",\"ape_notice\":null}");
+            body
+        }
+        (Err(e), _) | (_, Err(e)) => err_json(&format!("读取失败: {e}")),
+    }
+}
+
+/// `code_editor_ape_diff_catalog() -> String` — PLAN-1239 authorized `diff.provider/v1` and `diff.filter/v1` catalog JSON.
+pub fn shim_code_editor_ape_diff_catalog(task: &mut AutoTask, vm: &AutoVM) -> Result<(), VMError> {
+    let json = match vm.native_interface.code_editor_provider() {
+        Some(provider) => provider.ape_diff_catalog(),
+        None => "{\"providers\":[],\"filters\":[],\"err\":\"\"}".to_string(),
+    };
+    let idx = vm.add_string(json.into_bytes());
+    vm.rc_push_str_idx(task, idx as usize);
+    Ok(())
+}
+
+/// `code_editor_ape_diff(path_a, path_b, ctx, provider_id, filter_id, hide_unimportant) -> String` — PLAN-1239.
+pub fn shim_code_editor_ape_diff(task: &mut AutoTask, vm: &AutoVM) -> Result<(), VMError> {
+    // Args push left-to-right: pop right-to-left.
+    let hide_unimportant = auto_val::decode_bool(task.ram.pop_nv());
+    let filter_id = pop_string_arg(task, vm);
+    let provider_id = pop_string_arg(task, vm);
+    let ctx = pop_arg_i32(task).max(0) as usize;
+    let path_b = pop_string_arg(task, vm);
+    let path_a = pop_string_arg(task, vm);
+    let json = match vm.native_interface.code_editor_provider() {
+        Some(provider) => provider.ape_diff(
+            &path_a,
+            &path_b,
+            ctx,
+            &provider_id,
+            &filter_id,
+            hide_unimportant,
+        ),
+        None => fallback_native_ape_diff(&path_a, &path_b, ctx, hide_unimportant),
+    };
+    let idx = vm.add_string(json.into_bytes());
+    vm.rc_push_str_idx(task, idx as usize);
+    Ok(())
+}
+
 /// `clipboard_text() -> String` (empty when the clipboard is unavailable).
 pub fn shim_clipboard_text(task: &mut AutoTask, vm: &AutoVM) -> Result<(), VMError> {
     match vm.native_interface.clipboard_text_provider() {
@@ -1024,5 +1117,118 @@ mod plan988_dialog_tests {
         ".txt".to_owned().push_to_stack(&mut task, &vm).unwrap();
         shim_dialog_open(&mut task, &vm).unwrap();
         assert_eq!(String::pop_from_stack(&mut task, &vm).unwrap(), "single");
+    }
+}
+
+
+#[cfg(test)]
+mod plan1239_ape_diff_tests {
+    use super::*;
+    use crate::vm::{
+        ffi::VMConvertible,
+        host_capabilities::{
+            CodeEditorCursorDto, CodeEditorHostProvider, CodeEditorScrollOffsetDto,
+        },
+        virt_memory::VirtualFlash,
+    };
+    use std::sync::Arc;
+
+    struct MockDiffProvider;
+    impl CodeEditorHostProvider for MockDiffProvider {
+        fn text(&self, _: &str) -> Option<String> { None }
+        fn delta(&self, _: &str) -> Option<String> { None }
+        fn edit(&self, _: &str, _: usize, _: usize, _: &str) -> bool { false }
+        fn cursor(&self, _: &str) -> Option<CodeEditorCursorDto> { None }
+        fn find(&self, _: &str) -> bool { false }
+        fn set_text(&self, _: &str, _: &str) -> bool { false }
+        fn load_file(&self, _: &str, _: &str) -> Option<i64> { None }
+        fn save(&self, _: &str, _: &str) -> bool { false }
+        fn set_cursor(&self, _: &str, _: usize, _: usize) -> bool { false }
+        fn scroll_offset(&self, _: &str) -> CodeEditorScrollOffsetDto { Default::default() }
+        fn scroll_to(&self, _: &str, _: f64, _: f64) -> bool { false }
+        fn fold_toggle(&self, _: &str, _: usize) -> bool { false }
+        fn fold_hidden_count(&self, _: &str) -> usize { 0 }
+        fn undo(&self, _: &str) -> bool { false }
+        fn redo(&self, _: &str) -> bool { false }
+        fn select_all(&self, _: &str) -> bool { false }
+        fn cut(&self, _: &str) -> Option<bool> { None }
+        fn copy(&self, _: &str) -> Option<bool> { None }
+        fn paste(&self, _: &str) -> Option<bool> { None }
+        fn ape_diff_catalog(&self) -> String {
+            "{\"providers\":[{\"id\":\"mock\"}],\"filters\":[],\"err\":\"\"}".into()
+        }
+        fn ape_diff(
+            &self,
+            path_a: &str,
+            path_b: &str,
+            ctx: usize,
+            provider_id: &str,
+            filter_id: &str,
+            hide_unimportant: bool,
+        ) -> String {
+            serde_json::json!({
+                "path_a": path_a,
+                "path_b": path_b,
+                "ctx": ctx,
+                "provider_id": provider_id,
+                "filter_id": filter_id,
+                "hide_unimportant": hide_unimportant,
+                "err": ""
+            })
+            .to_string()
+        }
+    }
+
+    #[test]
+    fn vm_bare_calls_dispatch_9927_and_9928_with_balanced_stack() {
+        let mut vm = AutoVM::new_without_host_snapshot(VirtualFlash::new_with_code(vec![]), 1024);
+        vm.set_code_editor_provider(Arc::new(MockDiffProvider));
+
+        let mut task = AutoTask::new(1, 1024, 0);
+        shim_code_editor_ape_diff_catalog(&mut task, &vm).unwrap();
+        let cat_json = String::pop_from_stack(&mut task, &vm).unwrap();
+        assert!(cat_json.contains("\"id\":\"mock\""));
+
+        // Push 6 args left-to-right: path_a, path_b, ctx, provider_id, filter_id, hide_unimportant
+        "left.json".to_owned().push_to_stack(&mut task, &vm).unwrap();
+        "right.json".to_owned().push_to_stack(&mut task, &vm).unwrap();
+        task.ram.push_i32(3);
+        "auto".to_owned().push_to_stack(&mut task, &vm).unwrap();
+        "flt".to_owned().push_to_stack(&mut task, &vm).unwrap();
+        task.ram.push_nv(auto_val::encode_bool(true));
+        shim_code_editor_ape_diff(&mut task, &vm).unwrap();
+        let diff_json = String::pop_from_stack(&mut task, &vm).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&diff_json).unwrap();
+        assert_eq!(v["path_a"], "left.json");
+        assert_eq!(v["path_b"], "right.json");
+        assert_eq!(v["ctx"], 3);
+        assert_eq!(v["provider_id"], "auto");
+        assert_eq!(v["filter_id"], "flt");
+        assert_eq!(v["hide_unimportant"], true);
+
+        // End-to-end Auto source VM compilation & execution via bare intrinsics.
+        let dir = tempfile::tempdir().unwrap();
+        let pa = dir.path().join("a.txt");
+        let pb = dir.path().join("b.txt");
+        std::fs::write(&pa, "hello\n").unwrap();
+        std::fs::write(&pb, "world\n").unwrap();
+        let pa_s = pa.to_string_lossy().replace('\\', "\\\\");
+        let pb_s = pb.to_string_lossy().replace('\\', "\\\\");
+        let code = format!(
+            "fn main() {{\n  let c = code_editor_ape_diff_catalog()\n  let d = code_editor_ape_diff(\"{pa_s}\", \"{pb_s}\", 2, \"native\", \"\", false)\n  print(c)\n  print(d)\n}}"
+        );
+        let (_res, out) = crate::run_with_capture(&code).unwrap();
+        assert!(out.contains("\"providers\":[]"));
+        assert!(out.contains("\"active_provider\":\"\""));
+        assert!(out.contains("\"err\":\"\""));
+    }
+
+    #[test]
+    fn a2r_transpiler_emits_ape_diff_builtins() {
+        let code = "#[vm]\nfn code_editor_ape_diff_catalog() str\n#[vm]\nfn code_editor_ape_diff(a str, b str, ctx int, p str, f str, h bool) str\nfn probe() str {\n  let c = code_editor_ape_diff_catalog()\n  return code_editor_ape_diff(\"a\", \"b\", 3, \"auto\", \"\", true)\n}\n";
+        let sink = crate::trans::rust::transpile_rust("probe", code).unwrap();
+        let rs = String::from_utf8_lossy(&sink.body);
+        assert!(rs.contains("a2r_std::diff::code_editor_ape_diff_catalog()"));
+        assert!(rs.contains("a2r_std::diff::code_editor_ape_diff("));
     }
 }
