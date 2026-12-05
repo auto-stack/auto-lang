@@ -39,6 +39,13 @@
   把它与本进程链接的执行器比对，不同即 `m2build.run.host-mismatch`（运行错误不回退、不换
   执行器）。`host` 为增量字段，旧包无该键照常装载。AV 包不含运行时，实际装载身份即宿主
   可执行文件内嵌的执行器，以该字段与清单对账。
+- 清单文件名与 stdlib loader 的探测合同（PLAN-986 裁定，按设计）：候选 SDK 的清单**有意**沿用
+  `install-manifest.json`——语言侧 loader（`crates/auto-lang-core/src/stdlib_assembly/loader.rs`，
+  `PORTABLE_ROOT = "stdlib/auto"`）凭可执行文件旁的这个文件认定"相邻受管安装"，再读
+  `<selected>/stdlib/auto`。带 stdlib 封包的候选 SDK 因此本身就是合法的已选 SDK（布局对照见
+  `sdk_identity.rs::p986_packed_stdlib_matches_the_loader_probe_layout`）；不带 stdlib 的候选包
+  没有 `stdlib/` 目录，**不得与 `auto` 系可执行文件并排安装**——loader 会具名报
+  `selected SDK stdlib missing`，而不回退到开发检出或用户目录。
 
 ## 2. 身份分层（ID-01..03）
 
