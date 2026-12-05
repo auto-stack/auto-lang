@@ -212,7 +212,7 @@ archived_at: 2026-12-06
 14/15 通过；原始诊断（`assigns undeclared model field`、`.store.waste_card is not a field`、
 `cannot project Store declarations`、`expected fn, found widget/store`、`found link`、`found future`）均不再出现。
 `auto-kanban` 的原始阻塞已消失，但该 App 现停在另一条运行期错误上；auto-os PLAN-064 已将其记为"退役核销"，
-不计入通过，登记为 D-1216-06。A19/A23/A24 对应的 App 均能进入运行期，与 §8 关于 `.await` 的裁定一致。
+不计入通过，登记为 D-1216-06（用户 2026-12-06 裁定：随退役处置算作关闭）。A19/A23/A24 对应的 App 均能进入运行期，与 §8 关于 `.await` 的裁定一致。
 下游 auto-os PLAN-064 的逐 App 收据（已归档 103/103）作为补充记录保留。
 
 ## §8 验收对账
@@ -223,7 +223,8 @@ archived_at: 2026-12-06
   反例由收尾的 `plan1216_wave5_neg_av.rs` 补齐（5m 未声明绑定名、5n 循环外 break/continue、
   5o 硬关键字仍拒且软名局部保型、5p 叶视图不启用 live_children、5s `contains` 非文本参数）。
   5k（期望值 25 区分真假分支）与 5q（冻结基线守卫）的原用例自带判别性断言。单例均 ≤10s。
-  产品原入口 15 项对应 App 实跑 14/15 通过（`auto-kanban` 见 §7，D-1216-06）。
+  产品原入口 15 项对应 App 实跑 14/15 通过；未通过的 `auto-kanban` 已退役，用户 2026-12-06 裁定随退役关闭
+  （D-1216-06 CLOSED），其原始阻塞本身已消失。AC-02 满足。
 - **AC-03**：两轮独立只读复审（§9），零 workaround；已合入 `master`，工作树已清理。
 - **原始 15 项**：A01/A18/A05/A06/A16/A17/A25 由 Wave 1–3、4b、4c、5b、5d、5h、5r 覆盖；
   A04/A10/A14/A26（`expected fn, found widget`）由 5a、5b、5c、5o 覆盖；A13（`link`）由 5b、5d 覆盖；
@@ -262,4 +263,4 @@ archived_at: 2026-12-06
    owner 不变（PLAN-1182/1206）。
 6. **D-1216-04**：`plan1079` 混合宽度、`plan1100`/`plan1101` 旧方言诊断类别三条既有红（补登记）。
 7. **D-1216-05**：`io_seam_1147_ac_used_wide_type_still_rejected` 回归，二分首坏 `82cbed399ef`（PLAN-1224）。
-8. **D-1216-06**：`auto-kanban` 入口运行期 `global.shared-store` 错误（App 已退役核销）。
+8. **D-1216-06**（CLOSED）：`auto-kanban` 入口运行期 `global.shared-store` 错误——用户 2026-12-06 裁定随退役处置关闭。
