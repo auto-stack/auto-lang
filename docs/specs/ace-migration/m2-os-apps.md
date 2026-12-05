@@ -35,11 +35,11 @@ fixture（`crates/auto-lang-ace-host/tests/p984_embed.rs`，固定组 `ace-host`
 
 ## B 批次阶段收据（非 OS 产品全齐 + OS-064 已归档，合同见 PLAN-984 §5）
 
-984 全部 6 个非 OS 产品批次（`EMBED` / `SHELL` / `AI` / `EDIT` / `CODERS` / `CODER`）及两项非清单可达消费者子批次（`B-CLOSURE-BOOK` / `B-CLOSURE-ASHGUI`）均已通过独立只读复审并合入对应主线；`auto-os/PLAN-064` 已归档（见下节「OS-064 归档收据」），`UK-10`（`F-06 auto-gen`）已由 [PLAN-1240](../../plans/archive/1240-ace-auto-gen-uk10-migration.md) 关闭；`984` 的 `B-CLOSURE` 余 `B-CLOSURE-V` / `B-CLOSURE-R` 与 `T-05..T-07`，阻塞项为桌面 `shell/*.at` 的 A2R 车道（`D-984-08` → `PLAN-1249`）、AC 车道（`D-984-09` → `PLAN-986`）与已交付产品内的旧引擎可达（`D-984-10` → `987`）。
+984 全部 6 个非 OS 产品批次（`EMBED` / `SHELL` / `AI` / `EDIT` / `CODERS` / `CODER`）及两项非清单可达消费者子批次（`B-CLOSURE-BOOK` / `B-CLOSURE-ASHGUI`）均已通过独立只读复审并合入对应主线；`auto-os/PLAN-064` 已归档（见下节「OS-064 归档收据」），`UK-10`（`F-06 auto-gen`）已由 [PLAN-1240](../../plans/archive/1240-ace-auto-gen-uk10-migration.md) 关闭；`984` 的 `B-CLOSURE` 余 `B-CLOSURE-V` / `B-CLOSURE-R` 与 `T-05..T-07`，阻塞项为桌面 `shell/*.at` 的 A2R 车道（`D-984-08` → `PLAN-1249`）、AC 车道（`D-984-09` → `PLAN-986`）；另有两行已具名交接的旧引擎可达（`D-984-10`，信息，不计阻塞，→ `987`）。
 
 ### 984/SHELL：AutoShell 脚本与结构化管道
 
-承接方是 auto-shell 的 [PLAN-084](../../../../auto-shell/docs/plans/084-ace-av-script-pilot.md)（主线 `auto-shell@c302f3c`、`82/82 PASS`、`p984_embed` + `p1182_shell_language` `45/45 PASS`、`p984-embed-consumer` `5/5` 腿 PASS）。
+承接方是 auto-shell 的 [PLAN-084](../../../../auto-shell/docs/plans/archive/084-ace-av-script-pilot.md)（主线 `auto-shell@c302f3c`、`82/82 PASS`、`p984_embed` + `p1182_shell_language` `45/45 PASS`、`p984-embed-consumer` `5/5` 腿 PASS）。
 本仓侧的交付有两件：[PLAN-1150](../../plans/archive/1150-ace-host-shell-callback-lane.md)，
 即 [Design 62](../../design/62-ace-host-callback-lane.md) 的阶段 1——`shell.host/1`
 内建目录与公开桥 `run_shell_script`；以及 [PLAN-1157](../../plans/archive/1157-ace-shell-host-state-carry.md)，

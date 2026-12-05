@@ -67,8 +67,8 @@ S-16	S	net/http/sse/url域	948/974/983	A	inherited	landed	docs/specs/ace-migrati
 S-17	S	sqlite域	975	A	inherited	landed	docs/specs/ace-migration/m2-stdlib-data.md:9c71d3d15809c996
 S-18	S	redis域	975	A	inherited	landed	docs/specs/ace-migration/m2-stdlib-data.md:9c71d3d15809c996
 S-19	S	task/async/sched(timer)域	947/968/973/974	A	inherited	landed	docs/specs/ace-migration/m2-scheduler.md:3ca57992d5efe8e6
-S-20	S	media(image)域	980/OS064	B	inherited	landed	docs/specs/ace-migration/m2-os-apps.md:55b5440898d7e5b9
-S-21	S	terminal域	984/OS064	B	inherited	landed	docs/specs/ace-migration/m2-os-apps.md:55b5440898d7e5b9
+S-20	S	media(image)域	980/OS064	B	inherited	landed	docs/specs/ace-migration/m2-os-apps.md:dd1f963e777d6679
+S-21	S	terminal域	984/OS064	B	inherited	landed	docs/specs/ace-migration/m2-os-apps.md:dd1f963e777d6679
 S-22	S	clipboard/dialog/dnd/i18n/frame宿主面	967/980	A	inherited	landed	docs/specs/ace-migration/m2-host.md:32110ea3ab6a7697
 S-23	S	ui.at/widget/aura域	979/980	A	inherited	landed	docs/specs/ace-migration/m2-schema.md:1ab3508b3edcd351
 S-24	S	test.at/test_mod域	971	A	inherited	landed	docs/specs/ace-migration/m2-tools.md:ee3d2b965455d72e
@@ -139,18 +139,18 @@ E-04	E	四仓TCP闭环	983/CONSUMERS	B	product-B	landed	docs/specs/ace-migration
 E-05	E	serve/dispatch/parked owner	983	B	product-B	landed	docs/specs/ace-migration/m2-web.md:9c6bf861930275d4
 E-06	E	api_gen嵌入消费	983	B	product-B	landed	docs/specs/ace-migration/m2-web.md:9c6bf861930275d4
 F-01	F	OS host/desktop	OS064/HOST	B	product-B	pending	
-F-02	F	OS Apps载体	OS064	B	product-B	landed	docs/specs/ace-migration/m2-os-apps.md:55b5440898d7e5b9
-F-03	F	jade-garden	OS064/983	B	product-B	landed	docs/specs/ace-migration/m2-os-apps.md:55b5440898d7e5b9
-F-04	F	auto-musk	OS064/A02	B	product-B	landed	docs/specs/ace-migration/m2-os-apps.md:55b5440898d7e5b9
-F-05	F	auto-edit	984/EDIT	B	product-B	landed	docs/specs/ace-migration/m2-os-apps.md:55b5440898d7e5b9
+F-02	F	OS Apps载体	OS064	B	product-B	landed	docs/specs/ace-migration/m2-os-apps.md:dd1f963e777d6679
+F-03	F	jade-garden	OS064/983	B	product-B	landed	docs/specs/ace-migration/m2-os-apps.md:dd1f963e777d6679
+F-04	F	auto-musk	OS064/A02	B	product-B	landed	docs/specs/ace-migration/m2-os-apps.md:dd1f963e777d6679
+F-05	F	auto-edit	984/EDIT	B	product-B	landed	docs/specs/ace-migration/m2-os-apps.md:dd1f963e777d6679
 F-06	F	auto-gen	982/TEMPLATE	B	product-B	landed	docs/specs/ace-migration/m2-man-gen.md:e57762fb0e3868e6
 F-07	F	auto-vscode	971/986	AB	product-B	landed	docs/specs/ace-migration/m2-tools.md:ee3d2b965455d72e
-F-08	F	launcher	OS064/A08	B	product-B	landed	docs/specs/ace-migration/m2-os-apps.md:55b5440898d7e5b9
-F-09	F	coder/ai	984	B	product-B	landed	docs/specs/ace-migration/m2-os-apps.md:55b5440898d7e5b9
+F-08	F	launcher	OS064/A08	B	product-B	landed	docs/specs/ace-migration/m2-os-apps.md:dd1f963e777d6679
+F-09	F	coder/ai	984	B	product-B	landed	docs/specs/ace-migration/m2-os-apps.md:dd1f963e777d6679
 F-10	F	book harness(11 .at含#[test])	984/971	AB	product-B	landed	docs/specs/ace-migration/m2-tools.md:ee3d2b965455d72e
 F-11	F	ag-examples外部engine消费	981	B	product-B	landed	docs/specs/ace-migration/m2-age.md:8fad3e0237058b7a
 F-12	F	安装脚本	986	B	product-B	pending	
-F-13	F	auto-shell(ash)	984/SHELL	B	product-B	landed	docs/specs/ace-migration/m2-os-apps.md:55b5440898d7e5b9
+F-13	F	auto-shell(ash)	984/SHELL	B	product-B	landed	docs/specs/ace-migration/m2-os-apps.md:dd1f963e777d6679
 F-14	F	20个auto-*应用仓+config	OS064/984	B	product-B	pending	
 F-15	F	零引擎引用账(守卫)	959	B	inherited	pending	
 K-01	K	man-install.py	986	B	product-B	pending	
