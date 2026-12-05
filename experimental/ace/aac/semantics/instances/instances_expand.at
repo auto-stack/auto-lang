@@ -14,14 +14,19 @@ use app.binding.take_step
 use app.digest.utf8_bytes
 use app.instances_core.args_text
 use app.instances_core.collect_templates
+use app.instances_core.collect_type_decls
+use app.instances_core.concrete_application_name
 use app.instances_core.concrete_name
 use app.instances_core.concrete_type_spelling
+use app.instances_core.resolve_type_code
+use app.instances_core.ty_record_base
 use app.instances_core.decl_kind
 use app.instances_core.decl_name_token
 use app.instances_core.hex_text
 use app.instances_core.instance_arity
 use app.instances_core.key_parts_for
 use app.instances_core.sq_hash_bytes
+use app.instances_core.suffix_of
 use app.instances_core.template_identities
 use app.instances_core.template_module
 use app.instances_core.template_spelling
@@ -38,9 +43,10 @@ use app.instances_solve.discover_demands
 use app.instances_solve.instance_index
 use app.instances_solve.key_hex
 use app.instances_types.closing_token
-use app.instances_types.concrete_application_name
+use app.instances_types.collect_type_templates
 use app.instances_types.nested_application
 use app.instances_types.run_type_pass
+use app.instances_types.single_param_template
 use app.semantic_tree.child_with_kind
 use app.semantic_tree.child_with_role
 use app.semantic_tree.first_child
@@ -143,7 +149,7 @@ pub fn rewrite_range(src List<List<int>>, lo int, hi int, edits List<List<int>>,
 // concretized and const-param references replaced by their values.
 // ---------------------------------------------------------------------------
 
-fn concretize_annotation(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, tpls List<List<int>>, decl_order List<List<int>>, decl_names List<List<int>>, tpl int, values List<List<int>>, ann int, edits List<List<int>>, arena List<List<int>>, fuel List<int>, deadline i64) int {
+fn concretize_annotation(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, tpls List<List<int>>, decl_order List<List<int>>, decl_names List<List<int>>, tpl int, values List<List<int>>, ann int, edits List<List<int>>, arena List<List<int>>, rec_dir List<List<int>>, rec_arena List<List<int>>, fuel List<int>, deadline i64) int {
     if (!take_step(fuel, deadline)) { return -100 }
     // The annotation node's span may include trivia; the type token itself
     // is the "word" child, whose span is the exact substitution site.
@@ -162,7 +168,7 @@ fn concretize_annotation(pg List<int>, ast List<List<int>>, links List<List<int>
         }
     }
     if (inner >= 0 && kind(pg, ast, inner) == "generic-ty") {
-        let concrete = concrete_application_name(pg, ast, links, src, tpls, tpl_stride(), decl_order, decl_names, tpl, values, inner, fuel, deadline)
+        let concrete = concrete_application_name(pg, ast, links, src, tpls, tpl_stride(), decl_order, decl_names, tpl, values, rec_dir, rec_arena, inner, fuel, deadline)
         if (concrete.len() == 0) { return instance_arity() }
         let ofs = paged_len(arena)
         let bytes = utf8_bytes(concrete)
@@ -181,7 +187,7 @@ fn concretize_annotation(pg List<int>, ast List<List<int>>, links List<List<int>
     for (position < decl_count) {
         if (!take_step(fuel, deadline)) { return -100 }
         if (decl_kind(decl_order, tpl, position) == tp_type() && spelling(src, ast, decl_name_token(decl_names, tpl, position)) == spelling_at) {
-            let concrete = concrete_type_spelling(paged_get(values, position))
+            let concrete = concrete_type_spelling(rec_dir, rec_arena, paged_get(values, position))
             if (concrete.len() == 0) { return instance_arity() }
             let ofs = paged_len(arena)
             let bytes = utf8_bytes(concrete)
@@ -199,7 +205,7 @@ fn concretize_annotation(pg List<int>, ast List<List<int>>, links List<List<int>
     return 0
 }
 
-fn concrete_fn_text(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, tpls List<List<int>>, decl_order List<List<int>>, decl_names List<List<int>>, tpl int, values List<List<int>>, constant_uses List<List<int>>, fuel List<int>, deadline i64) Str {
+fn concrete_fn_text(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, tpls List<List<int>>, decl_order List<List<int>>, decl_names List<List<int>>, tpl int, values List<List<int>>, constant_uses List<List<int>>, tts List<List<int>>, dir List<List<int>>, rec_dir List<List<int>>, rec_arena List<List<int>>, fuel List<int>, deadline i64) Str {
     let fn_row = paged_get(tpls, tpl * tpl_stride())
     let sig_start = paged_get(tpls, tpl * tpl_stride() + 3)
     let sig_end = paged_get(tpls, tpl * tpl_stride() + 4)
@@ -218,7 +224,7 @@ fn concrete_fn_text(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
     }
     let name = child_with_role(pg, ast, links, paged_get(sig, 0), "name")
     if (name >= 0) {
-        let concrete = concrete_name(src, ast, tpls, decl_order, decl_names, tpl, values)
+        let concrete = concrete_name(src, ast, tpls, decl_order, decl_names, tpl, values, rec_dir, rec_arena)
         let ofs = paged_len(arena)
         let bytes = utf8_bytes(concrete)
         var b = 0
@@ -235,14 +241,34 @@ fn concrete_fn_text(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
         if (!take_step(fuel, deadline)) { return "" }
         let ann = child_with_role(pg, ast, links, paged_get(slots, slot), "ty")
         if (ann >= 0) {
-            let status = concretize_annotation(pg, ast, links, src, tpls, decl_order, decl_names, tpl, values, ann, edits, arena, fuel, deadline)
+            let status = concretize_annotation(pg, ast, links, src, tpls, decl_order, decl_names, tpl, values, ann, edits, arena, rec_dir, rec_arena, fuel, deadline)
             if (status != 0) { return "" }
+            // A parameter bound to a record instance is an owning parameter:
+            // the lowered view slot would fail the MIR admission when the
+            // value is returned or moved into a field.
+            var empty_values = paged_new()
+            let lane = resolve_type_code(pg, ast, links, src, dir, ann, tpls, tpl_stride(), tpl, decl_order, decl_names, values, rec_dir, paged_new(), rec_arena, 0, fuel, deadline)
+            if (lane == -100) { return "" }
+            if (lane >= ty_record_base()) {
+                let pname = child_with_role(pg, ast, links, paged_get(slots, slot), "name")
+                if (pname >= 0) {
+                    let ofs = paged_len(arena)
+                    let bytes = utf8_bytes("move ")
+                    var b = 0
+                    for (b < bytes.len()) {
+                        paged_push(arena, bytes.get(b))
+                        b = b + 1
+                    }
+                    let inserted = insert_edit(edits, start_of(ast, pname), start_of(ast, pname), ofs, bytes.len(), fuel, deadline)
+                    if (inserted != 0) { return "" }
+                }
+            }
         }
         slot = slot + 1
     }
     let ret = child_with_role(pg, ast, links, paged_get(sig, 0), "ty")
     if (ret >= 0) {
-        let status = concretize_annotation(pg, ast, links, src, tpls, decl_order, decl_names, tpl, values, ret, edits, arena, fuel, deadline)
+        let status = concretize_annotation(pg, ast, links, src, tpls, decl_order, decl_names, tpl, values, ret, edits, arena, rec_dir, rec_arena, fuel, deadline)
         if (status != 0) { return "" }
     }
     // Body applications concretize too: an annotation or constructor head
@@ -257,7 +283,7 @@ fn concrete_fn_text(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
             let nested = nested_application(pg, ast, links, brow, fuel, deadline)
             if (nested < 0) { return "" }
             if (nested == 0) {
-                let concrete = concrete_application_name(pg, ast, links, src, tpls, tpl_stride(), decl_order, decl_names, tpl, values, brow, fuel, deadline)
+                let concrete = concrete_application_name(pg, ast, links, src, tpls, tpl_stride(), decl_order, decl_names, tpl, values, rec_dir, rec_arena, brow, fuel, deadline)
                 if (concrete.len() == 0) { return "" }
                 let ofs = paged_len(arena)
                 let bytes = utf8_bytes(concrete)
@@ -283,28 +309,51 @@ fn concrete_fn_text(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
                 let nested = nested_application(pg, ast, links, brow, fuel, deadline)
                 if (nested < 0) { return "" }
                 if (nested == 0) {
-                    let status = concretize_annotation(pg, ast, links, src, tpls, decl_order, decl_names, tpl, values, brow, edits, arena, fuel, deadline)
+                    let status = concretize_annotation(pg, ast, links, src, tpls, decl_order, decl_names, tpl, values, brow, edits, arena, rec_dir, rec_arena, fuel, deadline)
                     if (status != 0) { return "" }
                 }
             } else {
-                // Direct recursive self-call inside the template body (`same(n-1, x)`).
-                if (in_body && bkind == "ident" && spelling(src, ast, brow) == template_spelling(src, ast, tpls, tpl)) {
-                    let p1 = parent(ast, brow)
-                    if (p1 >= 0 && kind(pg, ast, p1) == "atom-expr") {
-                        let p2 = parent(ast, p1)
-                        if (p2 >= 0 && kind(pg, ast, p2) == "postfix-expr") {
-                            let p3 = parent(ast, p2)
-                            if (p3 >= 0 && kind(pg, ast, p3) == "call") {
-                                let concrete = concrete_name(src, ast, tpls, decl_order, decl_names, tpl, values)
-                                let ofs = paged_len(arena)
-                                let bytes = utf8_bytes(concrete)
-                                var b = 0
-                                for (b < bytes.len()) {
-                                    paged_push(arena, bytes.get(b))
-                                    b = b + 1
+                // An unparameterized construction of a single-parameter
+                // record template (`Box { value: v }`) binds the enclosing
+                // instance's own first type argument.
+                if (in_body && bkind == "ctor-expr") {
+                    let ty_child = child_with_role(pg, ast, links, brow, "ty")
+                    if (ty_child >= 0) {
+                        let tpl_at = single_param_template(tts, src, ast, spelling(src, ast, ty_child), fuel, deadline)
+                        if (tpl_at == -100) { return "" }
+                        if (tpl_at >= 0 && paged_len(values) > 0) {
+                            let concrete = spelling(src, ast, ty_child) + "_" + suffix_of(concrete_type_spelling(rec_dir, rec_arena, paged_get(values, 0)))
+                            let ofs = paged_len(arena)
+                            let bytes = utf8_bytes(concrete)
+                            var b = 0
+                            for (b < bytes.len()) {
+                                paged_push(arena, bytes.get(b))
+                                b = b + 1
+                            }
+                            let inserted = insert_edit(edits, start_of(ast, ty_child), end_of(ast, ty_child), ofs, bytes.len(), fuel, deadline)
+                            if (inserted != 0) { return "" }
+                        }
+                    }
+                } else {
+                    // Direct recursive self-call inside the template body (`same(n-1, x)`).
+                    if (in_body && bkind == "ident" && spelling(src, ast, brow) == template_spelling(src, ast, tpls, tpl)) {
+                        let p1 = parent(ast, brow)
+                        if (p1 >= 0 && kind(pg, ast, p1) == "atom-expr") {
+                            let p2 = parent(ast, p1)
+                            if (p2 >= 0 && kind(pg, ast, p2) == "postfix-expr") {
+                                let p3 = parent(ast, p2)
+                                if (p3 >= 0 && kind(pg, ast, p3) == "call") {
+                                    let concrete = concrete_name(src, ast, tpls, decl_order, decl_names, tpl, values, rec_dir, rec_arena)
+                                    let ofs = paged_len(arena)
+                                    let bytes = utf8_bytes(concrete)
+                                    var b = 0
+                                    for (b < bytes.len()) {
+                                        paged_push(arena, bytes.get(b))
+                                        b = b + 1
+                                    }
+                                    let inserted = insert_edit(edits, start_of(ast, brow), end_of(ast, brow), ofs, bytes.len(), fuel, deadline)
+                                    if (inserted != 0) { return "" }
                                 }
-                                let inserted = insert_edit(edits, start_of(ast, brow), end_of(ast, brow), ofs, bytes.len(), fuel, deadline)
-                                if (inserted != 0) { return "" }
                             }
                         }
                     }
@@ -433,10 +482,25 @@ pub fn run_instance_pass(pg List<int>, ast List<List<int>>, links List<List<int>
     let collected = collect_templates(pg, ast, links, src, modules, tpls, decl_order, decl_names, fuel, deadline)
     if (collected != 0) { return collected }
     let count = tpl_count(tpls)
+    // The record/nominal registry: demand solving may name concrete record
+    // instances (`Box<int>`, `Entry`) whose codes the concrete-name helpers
+    // spell; the type pass consumes the same registry.
+    var rec_dir = paged_new()
+    var rec_args = paged_new()
+    var rec_arena = paged_new()
+    // The type template table (the type pass's own collection) so the
+    // instance texts can concretize unparameterized constructions.
+    var tts = paged_new()
+    var tparams = paged_new()
+    let typed = collect_type_templates(pg, ast, links, src, tts, tparams, fuel, deadline)
+    if (typed != 0) { return typed }
+    var tdecls = paged_new()
+    let cataloged = collect_type_decls(pg, ast, links, src, tdecls, fuel, deadline)
+    if (cataloged != 0) { return cataloged }
     if (count == 0) {
         // Type templates (`type Box<T> { .. }`) are monomorphized by the same
         // rewrite, with no function instance to materialize.
-        return run_type_pass(pg, ast, links, src, tpls, tpl_stride(), module_total, decl_order, decl_names, paged_new(), paged_new(), paged_new(), edits, arena, inst_texts, inst_meta, mod_insts, lines, fuel, deadline)
+        return run_type_pass(pg, ast, links, src, tpls, tpl_stride(), module_total, decl_order, decl_names, paged_new(), paged_new(), paged_new(), edits, arena, inst_texts, inst_meta, mod_insts, lines, modules, rec_dir, rec_args, rec_arena, fuel, deadline)
     }
     var hex_bytes = paged_new()
     var z = 0
@@ -447,7 +511,7 @@ pub fn run_instance_pass(pg List<int>, ast List<List<int>>, links List<List<int>
     let identified = template_identities(pg, ast, links, src, modules, tpls, hex_bytes, fuel, deadline)
     if (identified != 0) { return identified }
     var demands = paged_new()
-    let discovered = discover_demands(pg, ast, links, src, tpls, decl_order, decl_names, targets, demands, fuel, deadline)
+    let discovered = discover_demands(pg, ast, links, src, tpls, decl_order, decl_names, targets, demands, rec_dir, rec_args, rec_arena, fuel, deadline)
     if (discovered != 0) { return discovered }
     var keys = paged_new()
     var inst_tpl = paged_new()
@@ -458,7 +522,7 @@ pub fn run_instance_pass(pg List<int>, ast List<List<int>>, links List<List<int>
         let tpl = demand_tpl(demands, at)
         var values = paged_new()
         demand_values_into(demands, at, values)
-        let key = sq_hash_bytes("ac935/instance-key/v1", key_parts_for(hex_bytes, tpls, decl_order, decl_names, src, ast, tpl, values))
+        let key = sq_hash_bytes("ac935/instance-key/v1", key_parts_for(hex_bytes, tpls, decl_order, decl_names, src, ast, tpl, values, rec_dir, rec_arena))
         let idx = instance_index(keys, inst_tpl, key, tpl, fuel, deadline)
         if (idx == -100) { return -100 }
         paged_push(demand_instance, idx)
@@ -481,7 +545,7 @@ pub fn run_instance_pass(pg List<int>, ast List<List<int>>, links List<List<int>
         if (first < 0) { return instance_arity() }
         var values = paged_new()
         demand_values_into(demands, first, values)
-        lines.push("INSTANCE " + key_hex(keys, inst) + " " + hex_text(hex_bytes, tpl, 0) + " " + template_spelling(src, ast, tpls, tpl) + " " + args_text(src, ast, tpls, decl_order, decl_names, tpl, values) + " " + concrete_name(src, ast, tpls, decl_order, decl_names, tpl, values))
+        lines.push("INSTANCE " + key_hex(keys, inst) + " " + hex_text(hex_bytes, tpl, 0) + " " + template_spelling(src, ast, tpls, tpl) + " " + args_text(src, ast, tpls, decl_order, decl_names, tpl, values, rec_dir, rec_arena) + " " + concrete_name(src, ast, tpls, decl_order, decl_names, tpl, values, rec_dir, rec_arena))
         inst = inst + 1
     }
     var d = 0
@@ -519,7 +583,7 @@ pub fn run_instance_pass(pg List<int>, ast List<List<int>>, links List<List<int>
         if (first < 0) { return instance_arity() }
         var values = paged_new()
         demand_values_into(demands, first, values)
-        let text = concrete_fn_text(pg, ast, links, src, tpls, decl_order, decl_names, tpl, values, constant_uses, fuel, deadline)
+        let text = concrete_fn_text(pg, ast, links, src, tpls, decl_order, decl_names, tpl, values, constant_uses, tts, tdecls, rec_dir, rec_arena, fuel, deadline)
         if (text.len() == 0) { return instance_arity() }
         let ofs = paged_len(inst_texts)
         let bytes = utf8_bytes(text)
@@ -567,7 +631,7 @@ pub fn run_instance_pass(pg List<int>, ast List<List<int>>, links List<List<int>
         let tpl = demand_tpl(demands, d)
         var values = paged_new()
         demand_values_into(demands, d, values)
-        var concrete = concrete_name(src, ast, tpls, decl_order, decl_names, tpl, values)
+        var concrete = concrete_name(src, ast, tpls, decl_order, decl_names, tpl, values, rec_dir, rec_arena)
         let call = demand_call(demands, d)
         let tpl_mod = template_module(ast, tpls, tpl)
         if (source_id(ast, call) != tpl_mod) {
@@ -596,5 +660,5 @@ pub fn run_instance_pass(pg List<int>, ast List<List<int>>, links List<List<int>
         d = d + demand_stride_of(demands, d)
         di = di + 1
     }
-    return run_type_pass(pg, ast, links, src, tpls, tpl_stride(), module_total, decl_order, decl_names, demands, inst_tpl, demand_instance, edits, arena, inst_texts, inst_meta, mod_insts, lines, fuel, deadline)
+    return run_type_pass(pg, ast, links, src, tpls, tpl_stride(), module_total, decl_order, decl_names, demands, inst_tpl, demand_instance, edits, arena, inst_texts, inst_meta, mod_insts, lines, modules, rec_dir, rec_args, rec_arena, fuel, deadline)
 }

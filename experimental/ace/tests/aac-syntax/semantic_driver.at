@@ -826,6 +826,42 @@ fn contains_instance_template(pg List<int>, ast List<List<int>>) bool {
     return false
 }
 
+// The first `type A = Head<..>` whose `Head` is a type template, or -1.
+fn alias_of_type_application(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>) int {
+    var row = 0
+    for (row < row_count(ast)) {
+        if (kind(pg, ast, row) == "type-item") {
+            let tail = child_with_role(pg, ast, links, row, "tail")
+            var target = -1
+            if (tail >= 0) { target = child_with_role(pg, ast, links, tail, "alias") }
+            var inner = target
+            var guard = 0
+            for (guard < 6 && inner >= 0 && kind(pg, ast, inner) != "generic-ty") {
+                inner = first_child(links, inner)
+                guard = guard + 1
+            }
+            if (inner >= 0 && kind(pg, ast, inner) == "generic-ty") {
+                let head = child_with_role(pg, ast, links, inner, "name")
+                if (head >= 0 && type_template_named(pg, ast, links, src, spelling(src, ast, head))) { return row }
+            }
+        }
+        row = row + 1
+    }
+    return -1
+}
+
+fn type_template_named(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, name Str) bool {
+    var row = 0
+    for (row < row_count(ast)) {
+        if (kind(pg, ast, row) == "type-item" && child_with_role(pg, ast, links, row, "type_params") >= 0) {
+            let declared = child_with_role(pg, ast, links, row, "name")
+            if (declared >= 0 && spelling(src, ast, declared) == name) { return true }
+        }
+        row = row + 1
+    }
+    return false
+}
+
 // PLAN-1048: rewrite template declarations and calls to concrete instances,
 // then rebuild the module tables before binding and checking the closure.
 // Explicit instance reports retain their worksheet requirement.
@@ -847,6 +883,11 @@ fn expand_instances(pg List<int>, src List<List<int>>, ast List<List<int>>, base
     if (pre != 0) {
         return "ERROR " + diagnostic_name(pre) + " " + location(ast, pre_errors.get(0), bases) + diagnostic_stage(pre) + "\n"
     }
+    // PLAN-1142 T-06: an alias of a generic record's application (`type A = Box<int>`)
+    // is typed as a nominal of its own after the instance pass, which disagrees
+    // with the instance's own record; refuse it by name until it is carried.
+    let alias_row = alias_of_type_application(pg, ast, links, src)
+    if (alias_row >= 0) { return "ERROR instance.unsupported " + location(ast, alias_row, bases) + "\n" }
     var targets = paged_new()
     var constant_uses = paged_new()
     var errors = List<int>.new()

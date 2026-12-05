@@ -75,6 +75,102 @@ pub fn ty_list_owned_str() int { return 9 }
 pub fn tp_type() int { return 1 }
 pub fn tp_const() int { return 2 }
 
+// PLAN-1142: dynamic record/nominal lane. Type arguments that name a concrete
+// record or enum instance (`Box<int>`, `Entry`) carry codes at or above this
+// base; the registry stores each instance's concrete name (the same spelling
+// the type pass materializes) and its argument codes, so demand solving can
+// descend through nested shapes (`Box<Box<T>>`) and the concrete-name helpers
+// can spell record-typed parameters.
+pub fn ty_record_base() int { return 64 }
+
+// Registry layout: rec_dir stride 4 — [name_ofs, name_len, args_base,
+// args_count] into rec_arena (name bytes) and rec_args (argument codes).
+fn rec_stride() int { return 4 }
+
+pub fn record_name(rec_dir List<List<int>>, rec_arena List<List<int>>, code int) Str {
+    let at = (code - ty_record_base()) * rec_stride()
+    return span_text(rec_arena, paged_get(rec_dir, at), paged_get(rec_dir, at) + paged_get(rec_dir, at + 1))
+}
+
+fn record_entry_at(rec_dir List<List<int>>, code int) int {
+    return (code - ty_record_base()) * rec_stride()
+}
+
+pub fn record_arg(rec_dir List<List<int>>, rec_args List<List<int>>, code int, index int) int {
+    let at = record_entry_at(rec_dir, code)
+    return paged_get(rec_args, paged_get(rec_dir, at + 2) + index)
+}
+
+// Intern one concrete record/enum instance by its concrete name; the argument
+// codes append to rec_args. Deduplication is by name, so every producer of
+// the same application shares one code.
+pub fn intern_record(rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, name Str, args List<List<int>>, fuel List<int>, deadline i64) int {
+    var at = 0
+    for (at < paged_len(rec_dir)) {
+        if (!take_step(fuel, deadline)) { return -100 }
+        if (span_text(rec_arena, paged_get(rec_dir, at), paged_get(rec_dir, at) + paged_get(rec_dir, at + 1)) == name) {
+            return ty_record_base() + at / rec_stride()
+        }
+        at = at + rec_stride()
+    }
+    let name_ofs = arena_push_text(rec_arena, name)
+    paged_push(rec_dir, name_ofs)
+    paged_push(rec_dir, name.len())
+    paged_push(rec_dir, paged_len(rec_args))
+    paged_push(rec_dir, paged_len(args))
+    var i = 0
+    for (i < paged_len(args)) {
+        paged_push(rec_args, paged_get(args, i))
+        i = i + 1
+    }
+    return ty_record_base() + (paged_len(rec_dir) / rec_stride() - 1)
+}
+
+fn arena_push_text(arena List<List<int>>, text Str) int {
+    let ofs = paged_len(arena)
+    let bytes = utf8_bytes(text)
+    var b = 0
+    for (b < bytes.len()) {
+        paged_push(arena, bytes.get(b))
+        b = b + 1
+    }
+    return ofs
+}
+
+// ---------------------------------------------------------------------------
+// Argument spelling lanes (shared with the type pass): keyword lanes get a
+// canonical spelling and a short name suffix; anything else is a nominal
+// type name used verbatim.
+// ---------------------------------------------------------------------------
+
+fn lane_suffix(text Str) Str {
+    if (text == "int" || text == "i32") { return "i32" }
+    if (text == "bool") { return "bool" }
+    if (text == "str" || text == "Str") { return "text" }
+    return ""
+}
+
+fn lane_spelling(text Str) Str {
+    if (text == "int" || text == "i32") { return "int" }
+    if (text == "bool") { return "bool" }
+    if (text == "str" || text == "Str") { return "str" }
+    return ""
+}
+
+pub fn suffix_of(text Str) Str {
+    let lane = lane_suffix(text)
+    if (lane.len() > 0) { return lane }
+    // The parameter is a borrowed view; concatenation yields the owned text
+    // the owned return lane requires.
+    return text + ""
+}
+
+pub fn spelling_of(text Str) Str {
+    let lane = lane_spelling(text)
+    if (lane.len() > 0) { return lane }
+    return text + ""
+}
+
 // ---------------------------------------------------------------------------
 // Framed identity (SQ_PRODUCER "plan934/source-sq" ‖ 0 ‖ domain ‖ 0 ‖
 // { u64le(len) ‖ part }*), exactly the Rust sq_hash framing.
@@ -421,7 +517,8 @@ pub fn solve_arg_type(pg List<int>, ast List<List<int>>, links List<List<int>>, 
 // Key parts, concrete names, fixed hex.
 // ---------------------------------------------------------------------------
 
-pub fn ty_suffix(code int) Str {
+pub fn ty_suffix(rec_dir List<List<int>>, rec_arena List<List<int>>, code int) Str {
+    if (code >= ty_record_base()) { return record_name(rec_dir, rec_arena, code) }
     if (code == ty_i32()) { return "i32" }
     if (code == ty_bool()) { return "bool" }
     if (code == ty_text()) { return "text" }
@@ -433,7 +530,8 @@ pub fn ty_suffix(code int) Str {
     return ""
 }
 
-pub fn concrete_type_spelling(code int) Str {
+pub fn concrete_type_spelling(rec_dir List<List<int>>, rec_arena List<List<int>>, code int) Str {
+    if (code >= ty_record_base()) { return record_name(rec_dir, rec_arena, code) }
     if (code == ty_i32()) { return "int" }
     if (code == ty_bool()) { return "bool" }
     if (code == ty_text()) { return "str" }
@@ -457,7 +555,331 @@ pub fn fixed_hex(value int) Str {
     return hex
 }
 
-pub fn key_parts_for(hex_bytes List<List<int>>, tpls List<List<int>>, decl_order List<List<int>>, decl_names List<List<int>>, src List<List<int>>, ast List<List<int>>, tpl int, values List<List<int>>) List<Str> {
+// ---------------------------------------------------------------------------
+// Concrete application naming (shared by the demand solver and the type
+// pass): `Box<T>` at T=int names the record `Box_i32`. A nested application
+// is named by its own concrete name.
+// ---------------------------------------------------------------------------
+
+// Position of `text` among a function template's type parameters, -1 when it
+// names none, -100 on budget.
+pub fn sub_type_param(tpls List<List<int>>, tpl_stride int, sub_tpl int, sub_order List<List<int>>, sub_names List<List<int>>, src List<List<int>>, ast List<List<int>>, text Str, fuel List<int>, deadline i64) int {
+    let count = paged_get(tpls, sub_tpl * tpl_stride + 2)
+    var position = 0
+    for (position < count) {
+        if (!take_step(fuel, deadline)) { return -100 }
+        if (decl_kind(sub_order, sub_tpl, position) == tp_type() && spelling(src, ast, decl_name_token(sub_names, sub_tpl, position)) == text) { return position }
+        position = position + 1
+    }
+    return -1
+}
+
+fn concrete_arg_suffix(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, tpls List<List<int>>, tpl_stride int, sub_order List<List<int>>, sub_names List<List<int>>, sub_tpl int, sub_values List<List<int>>, rec_dir List<List<int>>, rec_arena List<List<int>>, node int, fuel List<int>, deadline i64) Str {
+    if (kind(pg, ast, node) == "generic-ty") {
+        return concrete_application_name(pg, ast, links, src, tpls, tpl_stride, sub_order, sub_names, sub_tpl, sub_values, rec_dir, rec_arena, node, fuel, deadline)
+    }
+    let text = spelling(src, ast, node)
+    if (text.len() == 0) { return "" }
+    if (sub_tpl >= 0) {
+        let position = sub_type_param(tpls, tpl_stride, sub_tpl, sub_order, sub_names, src, ast, text, fuel, deadline)
+        if (position < 0) { return "" }
+        if (position >= 0 && paged_len(sub_values) > 0) {
+            let concrete = concrete_type_spelling(rec_dir, rec_arena, paged_get(sub_values, position))
+            if (concrete.len() == 0) { return "" }
+            return suffix_of(concrete)
+        }
+        return ""
+    }
+    return suffix_of(spelling_of(text))
+}
+
+pub fn concrete_application_name(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, tpls List<List<int>>, tpl_stride int, sub_order List<List<int>>, sub_names List<List<int>>, sub_tpl int, sub_values List<List<int>>, rec_dir List<List<int>>, rec_arena List<List<int>>, node int, fuel List<int>, deadline i64) Str {
+    var name_role = "name"
+    if (kind(pg, ast, node) == "typed-ctor-expr") { name_role = "ty" }
+    let name = child_with_role(pg, ast, links, node, name_role)
+    if (name < 0) { return "" }
+    var out = spelling(src, ast, name)
+    let args = child_with_role(pg, ast, links, node, "args")
+    if (args < 0) { return "" }
+    var child = first_child(links, args)
+    for (child >= 0) {
+        if (!take_step(fuel, deadline)) { return "" }
+        let node_kind = kind(pg, ast, child)
+        if (node_kind == "type-arg" || node_kind == "type-arg-tail") {
+            var inner = child
+            for (kind(pg, ast, inner) == "type-arg" || kind(pg, ast, inner) == "type-arg-tail") {
+                let sub = first_child(links, inner)
+                if (sub < 0) { return "" }
+                inner = sub
+            }
+            let suffix = concrete_arg_suffix(pg, ast, links, src, tpls, tpl_stride, sub_order, sub_names, sub_tpl, sub_values, rec_dir, rec_arena, inner, fuel, deadline)
+            if (suffix.len() == 0) { return "" }
+            out = out + "_" + suffix
+        }
+        child = next_sibling(links, child)
+    }
+    return out
+}
+
+// ---------------------------------------------------------------------------
+// Shared type resolution: declared type directory, annotation-to-code
+// resolution, template-parameter paths and code descent. The demand solver
+// and the type pass both consume this surface.
+// ---------------------------------------------------------------------------
+
+// Declared type directory: [name_token, decl_row] pairs covering type-items
+// and enum-items (the nominal spellings a type argument can name).
+pub fn collect_type_decls(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, dir List<List<int>>, fuel List<int>, deadline i64) int  {
+    var row = 0
+    for (row < row_count(ast)) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        let node_kind = kind(pg, ast, row)
+        if (node_kind == "type-item" || node_kind == "enum-item") {
+            let name = child_with_role(pg, ast, links, row, "name")
+            if (name >= 0) {
+                paged_push(dir, name)
+                paged_push(dir, row)
+            }
+        }
+        row = row + 1
+    }
+    return 0
+}
+
+fn type_decl_row(dir List<List<int>>, src List<List<int>>, ast List<List<int>>, text Str, fuel List<int>, deadline i64) int {
+    var at = 0
+    for (at + 1 < paged_len(dir)) {
+        if (!take_step(fuel, deadline)) { return -100 }
+        if (spelling(src, ast, paged_get(dir, at)) == text) { return paged_get(dir, at + 1) }
+        at = at + 2
+    }
+    return -1
+}
+
+fn type_decl_is_template(pg List<int>, ast List<List<int>>, links List<List<int>>, decl int) bool {
+    return child_with_role(pg, ast, links, decl, "type_params") >= 0
+}
+
+fn alias_target_node(pg List<int>, ast List<List<int>>, links List<List<int>>, decl int) int {
+    let tail = child_with_role(pg, ast, links, decl, "tail")
+    if (tail < 0) { return -1 }
+    return child_with_role(pg, ast, links, tail, "alias")
+}
+
+// The concrete name of one application head over resolved argument codes:
+// `Box` over [i32] names `Box_i32`. Built-in containers keep their own lanes
+// and are refused here.
+pub fn application_code(head_text Str, codes List<List<int>>, rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, fuel List<int>, deadline i64) int  {
+    if (head_text == "List" || head_text == "Option" || head_text == "Result" || head_text == "Future" || head_text == "Iter") { return -1 }
+    var name = head_text
+    var i = 0
+    for (i < paged_len(codes)) {
+        let spelling_c = concrete_type_spelling(rec_dir, rec_arena, paged_get(codes, i))
+        if (spelling_c.len() == 0) { return -1 }
+        name = name + "_" + suffix_of(spelling_c)
+        i = i + 1
+    }
+    return intern_record(rec_dir, rec_args, rec_arena, name, codes, fuel, deadline)
+}
+
+// Resolve every type argument of a `name<...>` argument list to codes.
+pub fn type_args_codes(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, dir List<List<int>>, targs int, codes List<List<int>>, tpls List<List<int>>, tpl_stride int, sub_tpl int, sub_order List<List<int>>, sub_names List<List<int>>, sub_values List<List<int>>, rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, fuel List<int>, deadline i64) int  {
+    var child = first_child(links, targs)
+    for (child >= 0) {
+        if (!take_step(fuel, deadline)) { return -100 }
+        let ck = kind(pg, ast, child)
+        if (ck == "type-arg" || ck == "type-arg-tail") {
+            let c = resolve_type_code(pg, ast, links, src, dir, child, tpls, tpl_stride, sub_tpl, sub_order, sub_names, sub_values, rec_dir, rec_args, rec_arena, 0, fuel, deadline)
+            if (c < 0) { return c }
+            paged_push(codes, c)
+        }
+        child = next_sibling(links, child)
+    }
+    return 0
+}
+
+// The type code a typed construction names (`Box<int> { .. }` names the
+// record `Box_i32`), -1 when any argument stays unresolved.
+pub fn typed_ctor_code(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, dir List<List<int>>, node int, tpls List<List<int>>, tpl_stride int, sub_tpl int, sub_order List<List<int>>, sub_names List<List<int>>, sub_values List<List<int>>, rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, fuel List<int>, deadline i64) int  {
+    let head = child_with_role(pg, ast, links, node, "ty")
+    let targs = child_with_role(pg, ast, links, node, "args")
+    if (head < 0 || targs < 0) { return -1 }
+    var codes = paged_new()
+    let collected = type_args_codes(pg, ast, links, src, dir, targs, codes, tpls, tpl_stride, sub_tpl, sub_order, sub_names, sub_values, rec_dir, rec_args, rec_arena, fuel, deadline)
+    if (collected < 0) { return collected }
+    return application_code(spelling(src, ast, head), codes, rec_dir, rec_args, rec_arena, fuel, deadline)
+}
+
+// The lane code of a declared non-template nominal type (record or enum
+// name), -1 when the name is not one.
+pub fn nominal_decl_code(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, dir List<List<int>>, nom_text Str, rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, fuel List<int>, deadline i64) int {
+    let decl = type_decl_row(dir, src, ast, nom_text, fuel, deadline)
+    if (decl == -100) { return -100 }
+    if (decl < 0) { return -1 }
+    if (type_decl_is_template(pg, ast, links, decl)) { return -1 }
+    let alias_node = alias_target_node(pg, ast, links, decl)
+    if (alias_node >= 0) { return -1 }
+    var empty = paged_new()
+    return intern_record(rec_dir, rec_args, rec_arena, nom_text, empty, fuel, deadline)
+}
+
+// Resolve one type node (word, ann-ty, type-arg, generic-ty) to a lane code.
+// When sub_tpl >= 0, the named function template's own type parameters
+// substitute from sub_values. -1 = unresolved, -100 = budget.
+pub fn resolve_type_code(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, dir List<List<int>>, node int, tpls List<List<int>>, tpl_stride int, sub_tpl int, sub_order List<List<int>>, sub_names List<List<int>>, sub_values List<List<int>>, rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, depth int, fuel List<int>, deadline i64) int  {
+    if (!take_step(fuel, deadline)) { return -100 }
+    if (depth > 6) { return -1 }
+    var inner = node
+    if (kind(pg, ast, inner) == "ann-ty" || kind(pg, ast, inner) == "ret-ty") {
+        let generic = child_with_role(pg, ast, links, inner, "generic")
+        if (generic >= 0) { inner = generic } else {
+            let sub = first_child(links, inner)
+            if (sub < 0) { return -1 }
+            inner = sub
+        }
+    }
+    for (kind(pg, ast, inner) == "type-arg" || kind(pg, ast, inner) == "type-arg-tail") {
+        let sub = first_child(links, inner)
+        if (sub < 0) { return -1 }
+        inner = sub
+    }
+    if (kind(pg, ast, inner) == "generic-ty") {
+        let builtin = annotation_code(pg, ast, src, inner, fuel, deadline)
+        if (builtin == -100) { return -100 }
+        if (builtin >= 0) { return builtin }
+        let head = child_with_role(pg, ast, links, inner, "name")
+        let args = child_with_role(pg, ast, links, inner, "args")
+        if (head < 0 || args < 0) { return -1 }
+        var codes = paged_new()
+        var child = first_child(links, args)
+        for (child >= 0) {
+            if (!take_step(fuel, deadline)) { return -100 }
+            let ck = kind(pg, ast, child)
+            if (ck == "type-arg" || ck == "type-arg-tail") {
+                let c = resolve_type_code(pg, ast, links, src, dir, child, tpls, tpl_stride, sub_tpl, sub_order, sub_names, sub_values, rec_dir, rec_args, rec_arena, depth + 1, fuel, deadline)
+                if (c < 0) { return c }
+                paged_push(codes, c)
+            }
+            child = next_sibling(links, child)
+        }
+        return application_code(spelling(src, ast, head), codes, rec_dir, rec_args, rec_arena, fuel, deadline)
+    }
+    let text = spelling(src, ast, inner)
+    if (text.len() == 0) { return -1 }
+    let scalar = annotation_code(pg, ast, src, inner, fuel, deadline)
+    if (scalar == -100) { return -100 }
+    if (scalar >= 0) { return scalar }
+    if (sub_tpl >= 0) {
+        let position = sub_type_param(tpls, tpl_stride, sub_tpl, sub_order, sub_names, src, ast, text, fuel, deadline)
+        if (position == -100) { return -100 }
+        if (position >= 0) { return paged_get(sub_values, position) }
+    }
+    let decl = type_decl_row(dir, src, ast, text, fuel, deadline)
+    if (decl == -100) { return -100 }
+    if (decl >= 0) {
+        if (!type_decl_is_template(pg, ast, links, decl)) {
+            let alias_node = alias_target_node(pg, ast, links, decl)
+            if (alias_node >= 0) {
+                return resolve_type_code(pg, ast, links, src, dir, alias_node, tpls, tpl_stride, sub_tpl, sub_order, sub_names, sub_values, rec_dir, rec_args, rec_arena, depth + 1, fuel, deadline)
+            }
+            var empty = paged_new()
+            return intern_record(rec_dir, rec_args, rec_arena, text, empty, fuel, deadline)
+        }
+        return -1
+    }
+    return -1
+}
+
+// The argument-index path from an annotation root to a bare type-parameter
+// reference (`Box<Box<T>>` names [0, 0], a bare `T` names []).
+// 1 = found (path filled root-first), 0 = the name does not appear,
+// -100 = budget.
+fn find_in_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, node int, tp_name Str, path List<List<int>>, fuel List<int>, deadline i64) int {
+    if (!take_step(fuel, deadline)) { return -100 }
+    var inner = node
+    if (kind(pg, ast, inner) == "ann-ty" || kind(pg, ast, inner) == "ret-ty") {
+        let generic = child_with_role(pg, ast, links, inner, "generic")
+        if (generic >= 0) { inner = generic } else {
+            let sub = first_child(links, inner)
+            if (sub < 0) { return 0 }
+            inner = sub
+        }
+    }
+    for (kind(pg, ast, inner) == "type-arg" || kind(pg, ast, inner) == "type-arg-tail") {
+        let sub = first_child(links, inner)
+        if (sub < 0) { return 0 }
+        inner = sub
+    }
+    if (kind(pg, ast, inner) == "ann-ty") {
+        let generic = child_with_role(pg, ast, links, inner, "generic")
+        if (generic >= 0) { inner = generic } else {
+            let sub = first_child(links, inner)
+            if (sub < 0) { return 0 }
+            inner = sub
+        }
+    }
+    if (kind(pg, ast, inner) != "generic-ty") {
+        if (spelling(src, ast, inner) == tp_name) { return 1 }
+        return 0
+    }
+    let args = child_with_role(pg, ast, links, inner, "args")
+    if (args < 0) { return 0 }
+    var child = first_child(links, args)
+    var index = 0
+    for (child >= 0) {
+        if (!take_step(fuel, deadline)) { return -100 }
+        let ck = kind(pg, ast, child)
+        if (ck == "type-arg" || ck == "type-arg-tail") {
+            let found = find_in_type(pg, ast, links, src, child, tp_name, path, fuel, deadline)
+            if (found == -100) { return -100 }
+            if (found == 1) {
+                // The child pushed its own deeper indexes first; this
+                // application's index lands in front once the caller
+                // reverses the path.
+                paged_push(path, index)
+                return 1
+            }
+            index = index + 1
+        }
+        child = next_sibling(links, child)
+    }
+    return 0
+}
+
+pub fn find_param_path(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, ann int, tp_name Str, path List<List<int>>, fuel List<int>, deadline i64) int  {
+    let found = find_in_type(pg, ast, links, src, ann, tp_name, path, fuel, deadline)
+    if (found != 1) { return found }
+    var lo = 0
+    var hi = paged_len(path) - 1
+    for (lo < hi) {
+        let a = paged_get(path, lo)
+        paged_set(path, lo, paged_get(path, hi))
+        paged_set(path, hi, a)
+        lo = lo + 1
+        hi = hi - 1
+    }
+    return 1
+}
+
+pub fn record_arg_count(rec_dir List<List<int>>, code int) int {
+    return paged_get(rec_dir, record_entry_at(rec_dir, code) + 3)
+}
+
+// Walk a resolved code down a path of argument indexes.
+pub fn descend_code(rec_dir List<List<int>>, rec_args List<List<int>>, code int, path List<List<int>>, at int) int  {
+    var cur = code
+    var i = at
+    for (i < paged_len(path)) {
+        if (cur < ty_record_base()) { return -1 }
+        let index = paged_get(path, i)
+        if (index < 0 || index >= record_arg_count(rec_dir, cur)) { return -1 }
+        cur = record_arg(rec_dir, rec_args, cur, index)
+        i = i + 1
+    }
+    return cur
+}
+
+pub fn key_parts_for(hex_bytes List<List<int>>, tpls List<List<int>>, decl_order List<List<int>>, decl_names List<List<int>>, src List<List<int>>, ast List<List<int>>, tpl int, values List<List<int>>, rec_dir List<List<int>>, rec_arena List<List<int>>) List<Str> {
     var parts = List<Str>.new()
     parts.push(hex_text(hex_bytes, tpl, 0))
     parts.push("sig")
@@ -470,7 +892,7 @@ pub fn key_parts_for(hex_bytes List<List<int>>, tpls List<List<int>>, decl_order
         let name = spelling(src, ast, decl_name_token(decl_names, tpl, position))
         if (decl_k == tp_type()) {
             parts.push(name.move)
-            parts.push(ty_suffix(paged_get(values, position)))
+            parts.push(ty_suffix(rec_dir, rec_arena, paged_get(values, position)))
         } else {
             parts.push(name.move)
             parts.push("u32")
@@ -483,13 +905,13 @@ pub fn key_parts_for(hex_bytes List<List<int>>, tpls List<List<int>>, decl_order
     return parts
 }
 
-pub fn concrete_name(src List<List<int>>, ast List<List<int>>, tpls List<List<int>>, decl_order List<List<int>>, decl_names List<List<int>>, tpl int, values List<List<int>>) Str {
+pub fn concrete_name(src List<List<int>>, ast List<List<int>>, tpls List<List<int>>, decl_order List<List<int>>, decl_names List<List<int>>, tpl int, values List<List<int>>, rec_dir List<List<int>>, rec_arena List<List<int>>) Str {
     var name = template_spelling(src, ast, tpls, tpl)
     var position = 0
     for (position < paged_get(tpls, tpl * tpl_stride() + 2)) {
         let decl_k = decl_kind(decl_order, tpl, position)
         if (decl_k == tp_type()) {
-            name = name + "_" + ty_suffix(paged_get(values, position))
+            name = name + "_" + ty_suffix(rec_dir, rec_arena, paged_get(values, position))
         } else {
             name = name + "_u32_" + from_int(paged_get(values, position))
         }
@@ -498,14 +920,14 @@ pub fn concrete_name(src List<List<int>>, ast List<List<int>>, tpls List<List<in
     return name
 }
 
-pub fn args_text(src List<List<int>>, ast List<List<int>>, tpls List<List<int>>, decl_order List<List<int>>, decl_names List<List<int>>, tpl int, values List<List<int>>) Str {
+pub fn args_text(src List<List<int>>, ast List<List<int>>, tpls List<List<int>>, decl_order List<List<int>>, decl_names List<List<int>>, tpl int, values List<List<int>>, rec_dir List<List<int>>, rec_arena List<List<int>>) Str {
     var text = ""
     var position = 0
     for (position < paged_get(tpls, tpl * tpl_stride() + 2)) {
         let decl_k = decl_kind(decl_order, tpl, position)
         if (position > 0) { text = text + "," }
         if (decl_k == tp_type()) {
-            text = text + ty_suffix(paged_get(values, position))
+            text = text + ty_suffix(rec_dir, rec_arena, paged_get(values, position))
         } else {
             text = text + "u32=" + from_int(paged_get(values, position))
         }

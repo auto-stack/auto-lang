@@ -18,14 +18,19 @@ use app.paged.paged_set
 use app.binding.bind_budget
 use app.binding.take_step
 use app.digest.utf8_bytes
+use app.instances_core.application_code
+use app.instances_core.collect_type_decls
 use app.instances_core.concrete_type_spelling
-use app.instances_core.decl_kind
-use app.instances_core.decl_name_token
 use app.instances_core.instance_arity
 use app.instances_core.instance_unsupported
-use app.instances_core.tp_type
+use app.instances_core.suffix_of
+use app.instances_core.sub_type_param
+use app.instances_core.type_args_codes
+use app.instances_core.ty_bool
+use app.instances_core.ty_i32
 use app.instances_solve.demand_stride_of
 use app.instances_solve.demand_value
+use app.semantic_tree.module_name_at
 use app.semantic_tree.child_with_kind
 use app.semantic_tree.child_with_role
 use app.semantic_tree.end_of
@@ -123,96 +128,10 @@ fn assemble(src List<List<int>>, lo int, hi int, edits List<List<int>>, arena Li
     return out
 }
 
-// ---------------------------------------------------------------------------
-// Argument spelling: keyword lanes get a canonical spelling and a short name
-// suffix; anything else is a nominal type name used verbatim.
-// ---------------------------------------------------------------------------
-
 // Sentinel arg_parts status: the site spells a type parameter of the
 // enclosing function template, so only a materialized instance (the demand
 // walk) can concretize it; the caller skips the site.
 fn fn_param_site() int { return -101 }
-
-fn lane_suffix(text Str) Str {
-    if (text == "int" || text == "i32") { return "i32" }
-    if (text == "bool") { return "bool" }
-    if (text == "str" || text == "Str") { return "text" }
-    return ""
-}
-
-fn lane_spelling(text Str) Str {
-    if (text == "int" || text == "i32") { return "int" }
-    if (text == "bool") { return "bool" }
-    if (text == "str" || text == "Str") { return "str" }
-    return ""
-}
-
-pub fn suffix_of(text Str) Str {
-    let lane = lane_suffix(text)
-    if (lane.len() > 0) { return lane }
-    // The parameter is a borrowed view; concatenation yields the owned text
-    // the owned return lane requires.
-    return text + ""
-}
-
-pub fn spelling_of(text Str) Str {
-    let lane = lane_spelling(text)
-    if (lane.len() > 0) { return lane }
-    return text + ""
-}
-
-// ---------------------------------------------------------------------------
-// Concrete application naming (shared with the function pass's annotation
-// concretization): `Box<T>` at T=int names the record `Box_i32`. A nested
-// application is named by its own concrete name.
-// ---------------------------------------------------------------------------
-
-pub fn concrete_application_name(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, tpls List<List<int>>, tpl_stride int, sub_order List<List<int>>, sub_names List<List<int>>, sub_tpl int, sub_values List<List<int>>, node int, fuel List<int>, deadline i64) Str {
-    var name_role = "name"
-    if (kind(pg, ast, node) == "typed-ctor-expr") { name_role = "ty" }
-    let name = child_with_role(pg, ast, links, node, name_role)
-    if (name < 0) { return "" }
-    var out = spelling(src, ast, name)
-    let args = child_with_role(pg, ast, links, node, "args")
-    if (args < 0) { return "" }
-    var child = first_child(links, args)
-    for (child >= 0) {
-        if (!take_step(fuel, deadline)) { return "" }
-        let node_kind = kind(pg, ast, child)
-        if (node_kind == "type-arg" || node_kind == "type-arg-tail") {
-            var inner = child
-            for (kind(pg, ast, inner) == "type-arg" || kind(pg, ast, inner) == "type-arg-tail") {
-                let sub = first_child(links, inner)
-                if (sub < 0) { return "" }
-                inner = sub
-            }
-            let suffix = concrete_arg_suffix(pg, ast, links, src, tpls, tpl_stride, sub_order, sub_names, sub_tpl, sub_values, inner, fuel, deadline)
-            if (suffix.len() == 0) { return "" }
-            out = out + "_" + suffix
-        }
-        child = next_sibling(links, child)
-    }
-    return out
-}
-
-fn concrete_arg_suffix(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, tpls List<List<int>>, tpl_stride int, sub_order List<List<int>>, sub_names List<List<int>>, sub_tpl int, sub_values List<List<int>>, node int, fuel List<int>, deadline i64) Str {
-    if (kind(pg, ast, node) == "generic-ty") {
-        return concrete_application_name(pg, ast, links, src, tpls, tpl_stride, sub_order, sub_names, sub_tpl, sub_values, node, fuel, deadline)
-    }
-    let text = spelling(src, ast, node)
-    if (text.len() == 0) { return "" }
-    if (sub_tpl >= 0) {
-        let position = sub_type_param(tpls, tpl_stride, sub_tpl, sub_order, sub_names, src, ast, text, fuel, deadline)
-        if (position < 0) { return "" }
-        if (position >= 0 && paged_len(sub_values) > 0) {
-            let concrete = concrete_type_spelling(paged_get(sub_values, position))
-            if (concrete.len() == 0) { return "" }
-            return suffix_of(concrete)
-        }
-        return ""
-    }
-    return suffix_of(spelling_of(text))
-}
 
 // ---------------------------------------------------------------------------
 // Template collection.
@@ -262,6 +181,99 @@ fn collect_templates(pg List<int>, ast List<List<int>>, links List<List<int>>, s
         row = row + 1
     }
     return 0
+}
+
+// The same collection, published for the function pass: the instance texts
+// concretize unparameterized constructions against this table.
+pub fn collect_type_templates(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, tts List<List<int>>, params List<List<int>>, fuel List<int>, deadline i64) int {
+    return collect_templates(pg, ast, links, src, tts, params, fuel, deadline)
+}
+
+// The type template named `text` with exactly one parameter, -1 when none,
+// -100 on budget.
+pub fn single_param_template(tts List<List<int>>, src List<List<int>>, ast List<List<int>>, text Str, fuel List<int>, deadline i64) int {
+    var at = 0
+    for (at < template_count(tts)) {
+        if (!take_step(fuel, deadline)) { return -100 }
+        if (spelling(src, ast, template_field(tts, at, 1)) == text && template_field(tts, at, 4) == 1) { return at }
+        at = at + 1
+    }
+    return -1
+}
+
+// One concrete argument inferred from the field initializers of an
+// unparameterized construction (`Box { value: 42 }`): every field value must
+// resolve to the same code. -1 = unresolved, -100 = budget.
+fn ctor_inferred_code(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, dir List<List<int>>, row int, rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, fuel List<int>, deadline i64) int {
+    let fields = child_with_kind(pg, ast, links, row, "ctor-fields")
+    if (fields < 0) { return -1 }
+    var found = -1
+    var child = first_child(links, fields)
+    for (child >= 0) {
+        if (!take_step(fuel, deadline)) { return -100 }
+        let ck = kind(pg, ast, child)
+        var value = -1
+        if (ck == "ctor-field") { value = child_with_role(pg, ast, links, child, "value") }
+        if (ck == "ctor-tail") {
+            var sub = first_child(links, child)
+            for (sub >= 0) {
+                if (!take_step(fuel, deadline)) { return -100 }
+                if (kind(pg, ast, sub) == "ctor-field") {
+                    let v = child_with_role(pg, ast, links, sub, "value")
+                    if (v >= 0) {
+                        let code = ctor_value_code(pg, ast, links, src, dir, v, rec_dir, rec_args, rec_arena, fuel, deadline)
+                        if (code == -100) { return -100 }
+                        if (code < 0) { return -1 }
+                        if (found >= 0 && found != code) { return -1 }
+                        found = code
+                    }
+                }
+                sub = next_sibling(links, sub)
+            }
+        }
+        if (value >= 0) {
+            let code = ctor_value_code(pg, ast, links, src, dir, value, rec_dir, rec_args, rec_arena, fuel, deadline)
+            if (code == -100) { return -100 }
+            if (code < 0) { return -1 }
+            if (found >= 0 && found != code) { return -1 }
+            found = code
+        }
+        child = next_sibling(links, child)
+    }
+    return found
+}
+
+// The conservative lane code of one field initializer expression.
+fn ctor_value_code(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, dir List<List<int>>, value int, rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, fuel List<int>, deadline i64) int {
+    var node = value
+    var unwrap = 0
+    for (unwrap < 8) {
+        if (!take_step(fuel, deadline)) { return -100 }
+        let wrapper = kind(pg, ast, node)
+        if (wrapper == "expr" || wrapper == "unary-expr" || wrapper == "atom-expr" || wrapper == "postfix-expr" || wrapper == "int-literal") {
+            let child = first_child(links, node)
+            if (child < 0) { return -1 }
+            node = child
+            unwrap = unwrap + 1
+            continue
+        }
+        break
+    }
+    let nk = kind(pg, ast, node)
+    if (nk == "affix-num" || nk == "int-lit") { return ty_i32() }
+    if (nk == "true-kw" || nk == "false-kw") { return ty_bool() }
+    if (nk == "typed-ctor-expr") {
+        let targs = child_with_role(pg, ast, links, node, "args")
+        if (targs < 0) { return -1 }
+        var codes = paged_new()
+        let collected = type_args_codes(pg, ast, links, src, dir, targs, codes, paged_new(), 0, -1, paged_new(), paged_new(), paged_new(), rec_dir, rec_args, rec_arena, fuel, deadline)
+        if (collected == -100) { return -100 }
+        if (collected < 0) { return -1 }
+        let head = child_with_role(pg, ast, links, node, "ty")
+        if (head < 0) { return -1 }
+        return application_code(spelling(src, ast, head), codes, rec_dir, rec_args, rec_arena, fuel, deadline)
+    }
+    return -1
 }
 
 fn match_template(tts List<List<int>>, src List<List<int>>, ast List<List<int>>, name_token int, fuel List<int>, deadline i64) int {
@@ -324,7 +336,7 @@ fn register_instance(tts List<List<int>>, tis List<List<int>>, tarena List<List<
 // `sub_tpl` >= 0 names the enclosing function template whose type parameters
 // substitute from `sub_values` (empty in a template context: a parameter
 // reference then reports fn_param_site()).
-fn arg_parts(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, tts List<List<int>>, params List<List<int>>, tis List<List<int>>, tarena List<List<int>>, node int, parts List<List<int>>, tpls List<List<int>>, tpl_stride int, sub_tpl int, sub_order List<List<int>>, sub_names List<List<int>>, sub_values List<List<int>>, fuel List<int>, deadline i64) int {
+fn arg_parts(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, tts List<List<int>>, params List<List<int>>, tis List<List<int>>, tarena List<List<int>>, node int, parts List<List<int>>, tpls List<List<int>>, tpl_stride int, sub_tpl int, sub_order List<List<int>>, sub_names List<List<int>>, sub_values List<List<int>>, rec_dir List<List<int>>, rec_arena List<List<int>>, fuel List<int>, deadline i64) int {
     if (!take_step(fuel, deadline)) { return bind_budget() }
     var inner = node
     for (kind(pg, ast, inner) == "type-arg" || kind(pg, ast, inner) == "type-arg-tail") {
@@ -340,7 +352,7 @@ fn arg_parts(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<
         let args = child_with_role(pg, ast, links, inner, "args")
         if (args < 0) { return instance_arity() }
         var sub = paged_new()
-        let status = args_parts(pg, ast, links, src, tts, params, tis, tarena, args, sub, tpls, tpl_stride, sub_tpl, sub_order, sub_names, sub_values, fuel, deadline)
+        let status = args_parts(pg, ast, links, src, tts, params, tis, tarena, args, sub, tpls, tpl_stride, sub_tpl, sub_order, sub_names, sub_values, rec_dir, rec_arena, fuel, deadline)
         if (status != 0) { return status }
         let inst = register_instance(tts, tis, tarena, src, ast, tpl, sub, fuel, deadline)
         if (inst < 0) { return instance_unsupported() }
@@ -355,7 +367,7 @@ fn arg_parts(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<
         if (position < 0) { return position }
         if (position >= 0 && paged_len(sub_values) == 0) { return fn_param_site() }
         if (position >= 0) {
-            let concrete = concrete_type_spelling(paged_get(sub_values, position))
+            let concrete = concrete_type_spelling(rec_dir, rec_arena, paged_get(sub_values, position))
             if (concrete.len() == 0) { return instance_arity() }
             paged_push(parts, push_bytes(tarena, concrete))
             paged_push(parts, concrete.len())
@@ -364,32 +376,21 @@ fn arg_parts(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<
     }
     let declared = declared_param(params, src, ast, text, fuel, deadline)
     if (declared < 0) { return bind_budget() }
-    let concrete = spelling_of(text)
+    // Record fields keep the argument's own spelling: a `Str` argument
+    // spells an owned field (the instance name suffix is unchanged).
+    let concrete = text + ""
     paged_push(parts, push_bytes(tarena, concrete))
     paged_push(parts, concrete.len())
     return 0
 }
 
-// Position of `text` among the function template's type parameters, -1 when
-// it names none, -100 on budget.
-fn sub_type_param(tpls List<List<int>>, tpl_stride int, sub_tpl int, sub_order List<List<int>>, sub_names List<List<int>>, src List<List<int>>, ast List<List<int>>, text Str, fuel List<int>, deadline i64) int {
-    let count = paged_get(tpls, sub_tpl * tpl_stride + 2)
-    var position = 0
-    for (position < count) {
-        if (!take_step(fuel, deadline)) { return -100 }
-        if (decl_kind(sub_order, sub_tpl, position) == tp_type() && spelling(src, ast, decl_name_token(sub_names, sub_tpl, position)) == text) { return position }
-        position = position + 1
-    }
-    return -1
-}
-
-fn args_parts(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, tts List<List<int>>, params List<List<int>>, tis List<List<int>>, tarena List<List<int>>, args int, parts List<List<int>>, tpls List<List<int>>, tpl_stride int, sub_tpl int, sub_order List<List<int>>, sub_names List<List<int>>, sub_values List<List<int>>, fuel List<int>, deadline i64) int {
+fn args_parts(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, tts List<List<int>>, params List<List<int>>, tis List<List<int>>, tarena List<List<int>>, args int, parts List<List<int>>, tpls List<List<int>>, tpl_stride int, sub_tpl int, sub_order List<List<int>>, sub_names List<List<int>>, sub_values List<List<int>>, rec_dir List<List<int>>, rec_arena List<List<int>>, fuel List<int>, deadline i64) int {
     var child = first_child(links, args)
     for (child >= 0) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
         let node_kind = kind(pg, ast, child)
         if (node_kind == "type-arg" || node_kind == "type-arg-tail") {
-            let status = arg_parts(pg, ast, links, src, tts, params, tis, tarena, child, parts, tpls, tpl_stride, sub_tpl, sub_order, sub_names, sub_values, fuel, deadline)
+            let status = arg_parts(pg, ast, links, src, tts, params, tis, tarena, child, parts, tpls, tpl_stride, sub_tpl, sub_order, sub_names, sub_values, rec_dir, rec_arena, fuel, deadline)
             if (status != 0) { return status }
         }
         child = next_sibling(links, child)
@@ -412,6 +413,19 @@ pub fn closing_token(pg List<int>, ast List<List<int>>, links List<List<int>>, n
 
 fn inside(lo int, hi int, start int) bool {
     return start >= lo && start < hi
+}
+
+// The short (last dot segment) spelling of a module name.
+fn short_module_name_of(names List<List<int>>, id int) Str {
+    let full = module_name_at(names, id)
+    var last = -1
+    var i = 0
+    for (i < full.len()) {
+        if (full.char_at(i).to_codepoint() == 46) { last = i }
+        i = i + 1
+    }
+    if (last >= 0 && last + 1 < full.len()) { return full.slice(last + 1, full.len()).clone() }
+    return full + ""
 }
 
 // A use site inside a type template's declaration is materialized through
@@ -490,7 +504,7 @@ fn decl_text(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<
                 if (text == spelling(src, ast, paged_get(params, base + position))) {
                     let arg_ofs = paged_get(tis, args_of(tis, inst) + position * span_stride())
                     let arg_len = paged_get(tis, args_of(tis, inst) + position * span_stride() + 1)
-                    let concrete = spelling_of(span_text(tarena, arg_ofs, arg_ofs + arg_len))
+                    let concrete = span_text(tarena, arg_ofs, arg_ofs + arg_len) + ""
                     let ofs = push_bytes(arena, concrete)
                     let inserted = push_edit(edits, start, end_of(ast, row), ofs, concrete.len(), fuel, deadline)
                     if (inserted != 0) { return "" }
@@ -500,7 +514,15 @@ fn decl_text(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<
         }
         row = row + 1
     }
-    return assemble(src, lo, hi, edits, arena)
+    // A public template materializes public instances: importing modules
+    // resolve the concrete name through the module boundary.
+    var prefix = ""
+    let wrap_pub = parent(ast, decl_row)
+    if (wrap_pub >= 0 && kind(pg, ast, wrap_pub) == "public-body") {
+        let pub_item = parent(ast, wrap_pub)
+        if (pub_item >= 0 && kind(pg, ast, pub_item) == "public-item") { prefix = "pub " }
+    }
+    return prefix + assemble(src, lo, hi, edits, arena)
 }
 
 // ---------------------------------------------------------------------------
@@ -515,7 +537,7 @@ fn decl_text(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<
 
 
 
-pub fn run_type_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, tpls List<List<int>>, tpl_stride int, module_total int, sub_order List<List<int>>, sub_names List<List<int>>, demands List<List<int>>, inst_tpl List<List<int>>, demand_instance List<List<int>>, edits List<List<int>>, arena List<List<int>>, inst_texts List<List<int>>, inst_meta List<List<int>>, mod_insts List<List<int>>, lines List<Str>, fuel List<int>, deadline i64) int {
+pub fn run_type_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, tpls List<List<int>>, tpl_stride int, module_total int, sub_order List<List<int>>, sub_names List<List<int>>, demands List<List<int>>, inst_tpl List<List<int>>, demand_instance List<List<int>>, edits List<List<int>>, arena List<List<int>>, inst_texts List<List<int>>, inst_meta List<List<int>>, mod_insts List<List<int>>, lines List<Str>, modules List<List<int>>, rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, fuel List<int>, deadline i64) int {
     var tts = paged_new()
     var params = paged_new()
     var tis = paged_new()
@@ -523,20 +545,26 @@ pub fn run_type_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, s
     let collected = collect_templates(pg, ast, links, src, tts, params, fuel, deadline)
     if (collected != 0) { return collected }
     if (template_count(tts) == 0) { return 0 }
+    var dir = paged_new()
+    let cataloged = collect_type_decls(pg, ast, links, src, dir, fuel, deadline)
+    if (cataloged != 0) { return cataloged }
+    // Use sites in a module other than the template's own reference the
+    // concrete record through an import: (site module, instance) pairs.
+    var use_pairs = paged_new()
     var row = 0
     for (row < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
         let node_kind = kind(pg, ast, row)
-        if (node_kind == "generic-ty" || node_kind == "typed-ctor-expr") {
-            // generic-ty names its head slot "name"; typed-ctor-expr names
-            // it "ty" (both carry the argument list as "args").
+        if (node_kind == "generic-ty" || node_kind == "typed-ctor-expr" || node_kind == "ctor-expr") {
+            // generic-ty names its head slot "name"; both construction forms
+            // name it "ty". Only the application forms carry "args".
             var head_role = "name"
-            if (node_kind == "typed-ctor-expr") { head_role = "ty" }
+            if (node_kind != "generic-ty") { head_role = "ty" }
             let head = child_with_role(pg, ast, links, row, head_role)
             let args = child_with_role(pg, ast, links, row, "args")
-            if (head >= 0 && args >= 0) {
+            if (head >= 0 && (args >= 0 || node_kind == "ctor-expr")) {
                 var open = start_of(ast, row)
-                if (node_kind == "typed-ctor-expr") { open = start_of(ast, head) }
+                if (node_kind != "generic-ty") { open = start_of(ast, head) }
                 let tpl = match_template(tts, src, ast, head, fuel, deadline)
                 if (tpl == -100) { return bind_budget() }
                 if (tpl >= 0) {
@@ -549,7 +577,27 @@ pub fn run_type_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                     if (nested == 0 && guarded == 0 && inside_fn == -1) {
                         var sub_values = paged_new()
                         var parts = paged_new()
-                        let status = args_parts(pg, ast, links, src, tts, params, tis, tarena, args, parts, tpls, tpl_stride, -1, sub_order, sub_names, sub_values, fuel, deadline)
+                        var status = 0
+                        if (args >= 0) {
+                            status = args_parts(pg, ast, links, src, tts, params, tis, tarena, args, parts, tpls, tpl_stride, -1, sub_order, sub_names, sub_values, rec_dir, rec_arena, fuel, deadline)
+                        } else {
+                            // Unparameterized construction of a
+                            // single-parameter record template: the argument
+                            // is inferred from the field initializers.
+                            if (template_field(tts, tpl, 4) == 1) {
+                                let inferred = ctor_inferred_code(pg, ast, links, src, dir, row, rec_dir, rec_args, rec_arena, fuel, deadline)
+                                if (inferred == -100) { return bind_budget() }
+                                if (inferred >= 0) {
+                                    let concrete = concrete_type_spelling(rec_dir, rec_arena, inferred)
+                                    paged_push(parts, push_bytes(tarena, concrete))
+                                    paged_push(parts, concrete.len())
+                                } else {
+                                    status = fn_param_site()
+                                }
+                            } else {
+                                status = fn_param_site()
+                            }
+                        }
                         if (status != fn_param_site()) {
                             if (status != 0) { return status }
                             let inst = register_instance(tts, tis, tarena, src, ast, tpl, parts, fuel, deadline)
@@ -560,8 +608,11 @@ pub fn run_type_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                             let ofs = push_bytes(arena, name)
                             var close = end_of(ast, row)
                             if (node_kind == "typed-ctor-expr") { close = end_of(ast, closing_token(pg, ast, links, row, args)) }
+                            if (node_kind == "ctor-expr") { close = end_of(ast, head) }
                             let inserted = push_edit(edits, open, close, ofs, name.len(), fuel, deadline)
                             if (inserted != 0) { return inserted }
+                            paged_push(use_pairs, source_id(ast, row))
+                            paged_push(use_pairs, inst)
                         }
                     }
                 }
@@ -615,9 +666,32 @@ pub fn run_type_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                             if (nested < 0) { return bind_budget() }
                             if (nested == 0) {
                                 var parts = paged_new()
-                                let status = args_parts(pg, ast, links, src, tts, params, tis, tarena, args, parts, tpls, tpl_stride, ftpl, sub_order, sub_names, values, fuel, deadline)
+                                let status = args_parts(pg, ast, links, src, tts, params, tis, tarena, args, parts, tpls, tpl_stride, ftpl, sub_order, sub_names, values, rec_dir, rec_arena, fuel, deadline)
                                 if (status != fn_param_site()) {
                                     if (status != 0) { return status }
+                                    let inst = register_instance(tts, tis, tarena, src, ast, tpl, parts, fuel, deadline)
+                                    if (inst < 0) { return instance_unsupported() }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    // The instance text's unparameterized constructions bind
+                    // the enclosing instance's own first type argument; the
+                    // text rewrite names them, this walk registers them.
+                    if (node_kind == "ctor-expr") {
+                        let head = child_with_role(pg, ast, links, row, "ty")
+                        if (head >= 0) {
+                            let tpl = match_template(tts, src, ast, head, fuel, deadline)
+                            if (tpl == -100) { return bind_budget() }
+                            if (tpl >= 0 && template_field(tts, tpl, 4) == 1 && paged_len(values) > 0) {
+                                let nested = nested_application(pg, ast, links, row, fuel, deadline)
+                                if (nested < 0) { return bind_budget() }
+                                if (nested == 0) {
+                                    let concrete = concrete_type_spelling(rec_dir, rec_arena, paged_get(values, 0))
+                                    var parts = paged_new()
+                                    paged_push(parts, push_bytes(tarena, concrete))
+                                    paged_push(parts, concrete.len())
                                     let inst = register_instance(tts, tis, tarena, src, ast, tpl, parts, fuel, deadline)
                                     if (inst < 0) { return instance_unsupported() }
                                 }
@@ -634,6 +708,54 @@ pub fn run_type_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, s
         // Nothing concrete to materialize. The declarations stay in the source
         // and the declaration scan keeps reporting them as pending work.
         return 0
+    }
+    // Cross-module use sites name the concrete record through imports: every
+    // stale `use <mod>.<template>` becomes one `use <mod>.<instance>` line
+    // per instance that module actually uses (blanked when none).
+    var t2 = 0
+    for (t2 < template_count(tts)) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        let tpl_mod = template_field(tts, t2, 7)
+        let mod_short = short_module_name_of(modules, tpl_mod)
+        let tpl_name = spelling(src, ast, template_field(tts, t2, 1))
+        let target_suffix = mod_short + "." + tpl_name
+        var row2 = 0
+        for (row2 < row_count(ast)) {
+            if (!take_step(fuel, deadline)) { return bind_budget() }
+            let rk = kind(pg, ast, row2)
+            if ((rk == "use-item" || rk == "use-item-p") && source_id(ast, row2) != tpl_mod) {
+                let text = span_text(src, start_of(ast, row2), end_of(ast, row2))
+                if (text.len() >= target_suffix.len()) {
+                    let tail = text.slice(text.len() - target_suffix.len(), text.len()).clone()
+                    if (tail == target_suffix) {
+                        // The instances of this template that this module uses.
+                        var used = paged_new()
+                        var p = 0
+                        for (p + 1 < paged_len(use_pairs)) {
+                            if (paged_get(use_pairs, p) == source_id(ast, row2) && paged_get(tis, paged_get(use_pairs, p + 1)) == t2) {
+                                paged_push(used, paged_get(use_pairs, p + 1))
+                            }
+                            p = p + 2
+                        }
+                        var replacement = ""
+                        var u = 0
+                        for (u < paged_len(used)) {
+                            if (u > 0) { replacement = replacement + "\n" }
+                            let inst = paged_get(used, u)
+                            let name_ofs = paged_get(tis, inst + 2)
+                            let name_len = paged_get(tis, inst + 3)
+                            replacement = replacement + "use " + mod_short + "." + span_text(tarena, name_ofs, name_ofs + name_len)
+                            u = u + 1
+                        }
+                        let ofs = push_bytes(arena, replacement)
+                        let inserted = push_edit(edits, start_of(ast, row2), end_of(ast, row2), ofs, replacement.len(), fuel, deadline)
+                        if (inserted != 0) { return inserted }
+                    }
+                }
+            }
+            row2 = row2 + 1
+        }
+        t2 = t2 + 1
     }
     let first_index = paged_len(inst_meta) / 2
     var instance_module = paged_new()
@@ -652,7 +774,20 @@ pub fn run_type_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, s
     var t = 0
     for (t < template_count(tts)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
-        let inserted = push_edit(edits, template_field(tts, t, 5), template_field(tts, t, 6), 0, 0, fuel, deadline)
+        // A `pub` wrapper is part of the declaration: deleting only the
+        // type-item row would leave the keyword dangling in the module.
+        var removed_row = template_field(tts, t, 0)
+        var removed_start = template_field(tts, t, 5)
+        var removed_end = template_field(tts, t, 6)
+        let wrapper = parent(ast, removed_row)
+        if (wrapper >= 0 && kind(pg, ast, wrapper) == "public-body") {
+            let item = parent(ast, wrapper)
+            if (item >= 0 && kind(pg, ast, item) == "public-item") {
+                removed_start = start_of(ast, item)
+                removed_end = end_of(ast, item)
+            }
+        }
+        let inserted = push_edit(edits, removed_start, removed_end, 0, 0, fuel, deadline)
         if (inserted != 0) { return inserted }
         t = t + 1
     }
