@@ -1,11 +1,11 @@
 ---
 plan_id: PLAN-986
-status: drafting
+status: executing
 feature_name: 独立发行安装升级与默认切换
 author: [Codex]
 created_at: 2026-11-06
-updated_at: 2026-11-19
-plan_revision: 13
+updated_at: 2026-12-06
+plan_revision: 16
 current_step: 0
 total_steps: 9
 depends_on: [PLAN-985, PLAN-982]
@@ -17,6 +17,12 @@ touched_goals: [GOAL-002]
 # [PLAN-986] 独立发行安装升级与默认切换
 
 ## 0. 变更摘要
+
+### 2026-12-04 r15 · PREP准备与FINAL最终接管
+
+用户确认现在修订986/987，使发行闭包盘点、工具开发、隔离安装预演和可独立验证的前置修复可提前开展。本包在M2-B内分为**PREP（现在可按实际正式输入推进）**和**FINAL（985/B已审落主候选齐后完成全产品接管）**，合同见§5–8。frontmatter依赖表示整包最终输入，不成为PREP的整包等待门；原9任务、`executing 0/9`及Windows `ash`先行切片保持。本轮仅修订合同，不实施、建树、安装、切换默认或签发新收据。
+
+PREP可独立复审并phase fold交工具/已验产品切片，不能冒FINAL安装认证或整包归档。987审计与隔离试删不等待本包FINAL；987正式退役仍消费本包相应安装结果。旧“接985/B候选后执行”约束FINAL职责，不取消本次明确的PREP入口；原最终范围、反例、用户数据与回滚要求全部保持。
 
 2026-11-19。图形 W2 及实际 AC 域结果由 [1097](archive/1097-ace-ac-autoui-w2-and-age-host.md) 交付。W1 完整范围取 1071 已交子面及其后继完整 AV 收据，W3 取 1074，1068 交三端最终验收。
 
@@ -57,7 +63,7 @@ touched_goals: [GOAL-002]
 
 ## 2. 架构方案
 
-整包最终依赖以frontmatter为准；局部A的启动只核§5已列的最小能力/PROOF接口及正式来源，不等待本Plan或其他产品的B整包。B实现先核985/A的M2A-08已合入收据，再核本批原前置。WIP或分支reviewed不替正式来源。
+整包最终依赖以frontmatter为准；当前按§5的PREP/FINAL任务级输入选择就绪切片。PREP核M2A-08及所用已审落主能力/产品，不等待1068、OS064、984或985/B整包；FINAL消费985/B正式候选及原required。WIP或分支reviewed不替正式来源。
 数据流：原源码/工程输入→统一Schema/CST→共享绑定/query/Checked HIR→AV/AC共享MIR或新A2X provider→中立runtime/领域consumer→实际可观察输出。领域IR不旁路行为verify；缓存不储存信任和宿主授权。
 
 ## 3. 技术栈
@@ -65,6 +71,12 @@ touched_goals: [GOAL-002]
 现有Rust ACE workspace、Auto公共源、共享语法/查询/工件系统及真实目标工具链。跨仓使用同组兄弟worktree与显式SDK身份，不创建junction/symlink。
 
 ## 4. 需求分析与背景调查
+
+### r15准备入口与本轮取材
+
+本轮仅授权修订原计划，不新增计划号或自动进入work；后续执行者可按本合同选择PREP，无需再裁定“是否允许提前准备”。读取主线`46b1a8a53a869d70a7c8fe515b35f0bcc0d6d122`，核§9 Windows `ash`先行收据及已有SDK/装配契约。已读实际入口：`experimental/ace/crates/m2-build/tests/sdk_pack.rs`（重定位、缺件/身份拒绝与发布）、`crates/auto-lang-core/src/stdlib_assembly/loader.rs`、`auto-man/scripts/man-install.py`（staging、备份交换与install-manifest）。后者现有legacy SDK输入须列差额，不把现成脚本直接当ACE发行已就绪。
+
+1068维护能力候选，OS064/984维护产品与组合，985维护联合认证；本包只修发行/安装接缝，能力缺口回实际owner，不抢写上游在途树。`ash`按其源码/产物/安装形态和原范围复用，不推定全产品升级/回滚已交。实现及验证在本包唯一组，材料在唯一scope；本次文档工作未创建它们。
 
 本次授权只含设计、路线与相关Plan修订，未含源码/测试实现、生成fixture/SDK、构建、产品运行或merge。阶段依据为用户本轮正式决定；取材当前959冻结分母、TestCase/固定组/ACE源码重放规范及现存owner入口，旧overview的物理路径/别名不覆盖当前Cargo。
 
@@ -107,6 +119,25 @@ Godot排除粒度是目标/consumer腿；同一旧源的普通Auto语义、AV/A2
 
 ## 5. 详细设计
 
+### r15当前执行合同：PREP与FINAL
+
+| 阶段 | 进入条件 | 原任务及独立交付 | 完成边界 |
+|---|---|---|---|
+| PREP闭包盘点 | 正式M2A-08及当前已落主能力/产品；缺某产品只阻该行 | T-01列真实二进制、SDK/runtime/provider、标准库/领域包/资源、生成时与运行时工具、来源hash、target/ABI、安装相对路径、数据归属与验证owner | 每行有producer→封包→已安装consumer路径；已证/未知/未交分列，缺口有文件/符号、owner和关闭条件，不冒完整候选 |
+| PREP工具与局部产品 | T-01对应行已冻结接缝 | T-02/03复用m2-build/Man链开发封包、校验、隔离安装/升级/回滚工具与永久反例；按已交`ash`及适用SDK/产品预演，T-08/09仅取对应切片 | 工具真实消费声称产物；失败保旧、数据不损及修复后重装各有独立结果。新fixture/命令由任务落实后记录，不虚构现成入口 |
+| PREP交接 | 对应work及具名验证齐 | T-05/06按phase独立复审、修复、正式合入，交拟收据`IF-986-PREP`或具名产品切片 | 只声明工具版本、已验产品和FINAL余量；status保持executing，未满足全部义务的原任务不勾，唯一树/scope保留 |
+| FINAL接管 | 985/B完整候选已审落主；原产品/组合、SDK及配置required齐 | T-01重绑最终身份；T-02/03补差；T-08/09全量安装/升级/回滚/默认；T-04汇总→T-05独立final→T-06/07正式交付清理 | 原V/AC、用户数据与支持范围全部闭合；候选发行交987，无legacy重建终验仍由987承担 |
+
+**提前合入边界。** 工具、具名检查和不改变既定产品行为的发行接缝修复，可在唯一worktree实施，经切片独立复审与受影响验证后phase fold。每次记录源码/工具/产物身份和消费者；上游变更只使实际受影响证据过期。原§9 `ash`默认切换授权和收据保持，PREP不扩成全生态默认切换、不改用户现用安装、不发布正式版本。所有安装/坏包/回滚写入只在本包scope内显式标记的隔离根，不认领或删除未知目录。
+
+**无环与证据复用。** 本包PREP、987 PREP、1068和OS064可按实际接口并行；985/B候选→本包FINAL→987 FINAL不变。本包不反等987最终结果。清单复用现有manifest和计划行，不新建全仓注册系统；`IF-986-PREP`只是拟交接标识，未执行前不存在PASS。FINAL核PREP与候选的源码/工具/产物/读集差额，未变证据具名复用，变动及原未验行必须实跑。
+
+### 接收 985/B 候选验收与安装后复验
+
+T-01 与 T-04 接收 [985/B 最终测试审计](985-ace-m2-certification.md#m2-b-合并前全量测试审计与候选验收)的已审候选，核仓/依赖 SHA、目标/profile、SDK/包清单、实际产物与逐义务结果。T-08/09 继续按原 V-08/V-09 和原安装组合，在仓外干净安装、升级、失败回滚与默认切换后跑真实 CLI、标准库/FFI 及既定产品入口，核实际使用的已安装路径、依赖与结果。选择代表性合法安装，再以错版本构件或缺必需包验证确能拒绝、保旧可启动，修复后首次重新安装/执行正确。原 A2C/A2PY 等目标和平台适用条件跟随已签范围逐行接收。
+
+把候选与安装后身份差集、需补验的检查、真实子终态、冷准备/安装/运行/清理、CPU 时间、峰值内存及异常分别折入原 AC-01…03/06/07 收据。缺数据具名，普通运行依已准备工具，真实发行构建与安装阶段成本另列。能证明同输入、同工具/产物及实际行为的原收据可复用。只对安装、封包或身份变化影响的角色补验，并将未完成的退役后验证交 987。
+
 ### 配置求值安装闭包（2026-11-17）
 
 候选安装必须消费[982/B-CONFIG](982-ace-m2-man-gen.md)已审正式IF-982-CONFIG-ACE和985/B配置格结果，沿[设计](../design/ace-config-document-evaluation.md)的V-CFG-RETIRE核已安装SDK/host/profile/值协议、真实pac/am/index/state与args/env/相对根/坏源恢复；无开发树/旧VM/provider仍能实际新AV配置并运行候选工具，缺新桥具名拒绝。
@@ -127,7 +158,7 @@ AV包（源/字节码与runtime）、AC机器码包、A2R生成/编译包明确�
 
 ### M2阶段执行合同（当前优先）
 
-依据[Design55两阶段合同](../design/55-ace-m2-complete-language-and-product-replacement.md#16-m2两阶段正式合同与验证方法2026-11-09当前)；本包=M2-B。本包全部实现/验证/正式交付均在B，开工先消费M2A-08的已合入收据与原Plan依赖；A只允许只读准备。
+依据[Design55两阶段合同](../design/55-ace-m2-complete-language-and-product-replacement.md#16-m2两阶段正式合同与验证方法2026-11-09当前)；本包=M2-B。当前B内部按r15 PREP/FINAL分别核任务级正式输入。A只允许只读准备；该历史A期限制不禁止M2A-08已交之后的PREP工具开发和切片交付。
 
 | 阶段 | 当前任务归属（保原ID/义务） |
 |---|---|
@@ -219,6 +250,8 @@ struct InstallTransaction { previous: InstallationId, candidate: ReleaseId, stat
 
 ### 规范增量
 
+本轮r15只调整执行分期，不改变已交产品能力或提前改写current-state Spec。PREP实际工具/已验切片沿原SD-01如实沉淀，标明适用范围和FINAL欠账；对应AC-PREP-CLOSURE/TOOLS/HANDOFF。完整发行支持仍待原FINAL验证，不以准备收据回填已安装/已支持。
+
 | delta_id | add/modify/retire | docs/specs target | before/after rule | rationale | acceptance IDs |
 |---|---|---|---|---|---|
 | SD-CFG-HANDOFF | modify（拟，原owner） | `docs/specs/ace-migration/m2-release.md` | 原候选接收→实际配置新AV来源/宿主与guest边界、错误恢复/原平台，真实交付后才写已支持 | 982生产一次，本包只核实际消费者/安装退役阶段；A收据保留 | AC-CFG-HANDOFF、原AC与最终review |
@@ -266,6 +299,16 @@ AAC在M2-B期间逐模块实证、修复回原能力/库owner；本包不等待1
 | SD-RELEASE-WAVES | modify | docs/specs/ace-migration/m2-release.md及replacement-scope-and-evidence.md（实际交付） | 发行/退役来源明确A最小、三波、OS候选与各后端包/工具依赖；无环接收，不降最终门 | 用户本轮三波与A最小出口裁定 | AC-RELEASE-WAVES |
 
 ## 6. 测试设计
+
+### r15准备切片验证（拟实施）
+
+| ID / 原owner任务 | 实际输入与入口 | 独立预期与负控 | 边界 |
+|---|---|---|---|
+| V-PREP-CLOSURE / T-01/02 | 已交SDK或`ash`真实来源/产物；沿现有manifest和SDK入口 | 实际加载的runtime/provider/资源与清单一致；缺必需包、错ABI/版本/hash在消费前拒；系统库/构建工具不误算随包文件 | 源扫描不代真实装配闭包 |
+| V-PREP-INSTALL / T-02/03、T-08/09切片 | scope内带原数据的隔离旧安装，合法包换根、坏更新/缺件、随后修复重装 | 安装产物身份正确，B01沿原输入返回14或所选产品满足原业务oracle；失败保旧物/用户数据hash且旧入口仍可启动；修复后第一次重装执行正确；开发仓PATH/缓存不可暗补 | 不动现用安装；已有证据按真实形态复用 |
+| V-PREP-HANDOFF / T-05/06切片；FINAL T-01/04 | 准备收据的工具/源/产物/适用格与正式候选对账 | 准备收据不得冒985/B或完整安装PASS；变更实际SDK/ABI/provider/源必须使受影响格失效补验，未变证据具名复用 | 全产品原V/AC保留FINAL，不以样例缩分母 |
+
+开工按`scripts/test-groups.toml`核实际职责组，候选`ace-m2-build`及实际触面的`ace-artifacts`/`ace-abi`/`ace-stdlib`；Man/Shell用各仓现有安装和产品入口。只跑受影响完整组及必要消费者，不附每轮全仓、正式性能或GUI全量。新验证先在原owner落实，再记录实际命令。
 
 ### V-CFG-HANDOFF（本轮新增接收控制，未执行）
 
@@ -352,6 +395,14 @@ AAC在M2-B期间逐模块实证、修复回原能力/库owner；本包不等待1
 
 ## 7. 验收标准
 
+### r15阶段验收（原最终AC全部保留）
+
+| ID | owner_stage | 完成谓词 | 原任务/验证 |
+|---|---|---|---|
+| AC-PREP-CLOSURE | work | 真实安装闭包、缺口、修改位置与owner已冻结，已交/未知/未交分列，退役项交987 | T-01 / V-PREP-CLOSURE |
+| AC-PREP-TOOLS | work | 正式产品的工具/隔离安装、失败保旧和修复后重装有永久验证，未暗用开发树或切换其他产品默认 | T-02/03、T-08/09切片 / V-PREP-INSTALL |
+| AC-PREP-HANDOFF | review / merge（各自职责） | 独立切片复审后正式交来源/适用格及FINAL欠账；最终身份改变精确补验，准备结果不冒全量PASS | T-05/06切片；FINAL T-01/04与原final / V-PREP-HANDOFF |
+
 - [ ] **AC-CFG-HANDOFF / work**：§5本包实际配置consumer/阶段的正式来源和V-CFG-HANDOFF闭合，区分宿主AV与目标业务、原A与完整B；不以未交接口/上游状态或peer-equal代真实consumer与独立oracle。原工作任务负责，原final独立复审核验。
 
 | ID | owner_stage | 标准 | 核验 |
@@ -382,11 +433,15 @@ AAC在M2-B期间逐模块实证、修复回原能力/库owner；本包不等待1
 
 ## 8. 执行步骤
 
-当前共9任务，0完成。下面是唯一当前执行清单；原ID/AC保留。任务按A/B分组，组内按§5实际前置选择就绪任务，不把行号当依赖。完整Plan只有原终态归档，A部分完成不清唯一树。
+当前共9任务，0整项完成；§9已交Windows `ash`切片保留。原任务清单按§5 r15 PREP/FINAL执行，部分交付不勾整项，不新增第二套任务计数；PREP不归档或清唯一树。
+
+### r15下一可执行切片
+
+T-01/PREP现在就绪，不等待1068或OS064整包。某产品行冻结后，T-02/03接工具/安装切片；T-05/06按phase独立审交。T-01最终候选冻结、T-08/09全量安装/默认、T-04和整包final仍等FINAL入口。原任务全部原义务及新增适用条件齐才勾整项，PREP和FINAL收据分列§9。
 
 ### M2-B：全产品接管与完整收口
 
-所有本组实现任务先核M2A-08已合入收据，再核本批§5前置；只读准备不充B执行结果。A接口变化须回能力owner修复并定向更新A收据，不静默沿用旧证据。
+所有实现先核M2A-08及§5 r15相应PREP/FINAL前置；PREP不要求985/B整包已交。只读盘点不充工具/产品执行结果，阶段交付不充最终任务PASS；A接口变化回真实owner并更新受影响证据。
 
 - [ ] **T-01｜M2-B｜work｜AC-01**：核依赖与§4路径，完成§5有界全链前探、语义/支持/owner/命令冻结；输出决定摘要入本Plan，不扩大或缩减范围。 按本轮三波/OS来源合同冻结实际候选输入与后端包身份；不将本包反置为A/UI波/OS或985候选前提。
 
@@ -410,9 +465,9 @@ B收口：所有B work、原全产品/组合及A证据适用性齐→原全包�
 
 ### 工作位置与材料
 
-预定唯一实施树 `D:/autostack/.wt/lang-986/auto-lang`，分支 `plan-986-dev`（沿仓规），尚未创建。跨仓同组每仓唯一树。计划簿记留主检出；实现和构建测试只在专属树。
+唯一实施组`D:/autostack/.wt/lang-986/`，语言树路径`auto-lang`、计划开发分支按`plan-986-dev`；§9已有`auto-shell`先行切片及冻结依赖树，不能沿旧“尚未创建”描述重复建树。开工先核现有注册、owner、分支/冻结身份与WIP，协调后复用；仍供在途消费者使用的冻结树不可擅自变基/转分支，仅阻对应写面，不阻只读盘点。缺失的仓树才按当地流程补到同组，每Plan每仓一树，无链接。本轮未新增或改动这些树；簿记留主检出，实现/构建测试在专属树。
 
-T-02依赖T-01；T-03依赖T-02；T-04在所有work能力完成后；T-05→06→07串行。外仓owner交付可按稳定接口提前准备，但最终不得拿未交付接口背书。
+PREP按T-01对应行→T-02工具→T-03产品→T-05/06切片独立审交。FINAL重绑候选后沿T-01/02/03及T-08/09→T-04→T-05/06/07完成。T-07仅整包结束清理；不重复建树或把整包依赖反加为盘点前提。
 材料唯一目录 `D:/autostack/plan-artifacts/plan-986/`，开工登记owner/用途/在途；本轮未创建。不可另建attachments/证据仓目录，不留第二套target/SDK副本。
 
 
@@ -420,6 +475,121 @@ T-02依赖T-01；T-03依赖T-02；T-04在所有work能力完成后；T-05→06�
 
 
 ## 9. 复审记录
+
+### 2026-12-06 · PREP T-01 闭包盘点与有界前探（work；T-01 整项未勾）
+
+`stage: work | PLAN-986 r16 | outcome: pass（PREP 探针切片；非 FINAL、非整包 PASS） | tree: D:/autostack/.wt/lang-986/auto-lang @ plan-986-dev | base: master 9fe2cf811f | fix: f3da73facc | task_ids: T-01（PREP 盘点）、T-02/03（接缝修复切片） | status 保持 executing 0/9`。
+
+**树与身份**。语言树原为 detached `ea2444287f`（master 祖先、树干净、无其他计划登记引用），切为 `plan-986-dev`@`9fe2cf811f`。组内 `auto-shell`（分支 `codex/shell-986-av-default`@`47222a44`，已随 AutoShell PLAN-086 合入 main `d86b27a9`；该仓现 main `1517dc1`）与 `auto-ai`@`2f60fb88bb6e` 未动。读取面身份：`m2-build/src/driver.rs`=`84270cff924c2899`、`recipe.rs`=`c4fab78de9ee4a6c`、auto-man `scripts/man-install.py`@auto-man master `2077b81`=`2bc3f3ed944f0593`、`stdlib_assembly/loader.rs`=`d850bd6e67560eeb`、`B01.at`=`b7e5f25e46902be2`（与 §5 表一致）。材料唯一 scope `D:/autostack/plan-artifacts/plan-986/prep/`。
+
+**闭包盘点（Windows x64；PREP 输入＝M2A-08 与已落主产品）**
+
+| 行 | producer → 封包 → 已安装 consumer | 分列 | 余量 / owner |
+|---|---|---|---|
+| AutoShell `ash` | AutoShell 仓（main `1517dc1` 含 086）→ 单文件 `ash-windows-x86_64.exe`（`cargo install --root <隔离根>`）→ `<根>/bin/ash.exe` + 隔离 ASH home | **已证**（本节 2026-12-02 收据、§10 084/086 交接） | 升级/失败回滚/全产品默认未验：T-08/09 FINAL |
+| 候选 SDK（Auto 源，AV） | `ac-build sdk`（m2-build）→ `ace-m2-build/sdk-recipe/1` 单根目录（`install-manifest.json`+`sources/`+`targets/`+`providers/`+可选 `stdlib/auto/`）→ `ac-build run --sdk`（进程内 ace-av-core 执行**包内源**） | **已证**（下表探针） | 无安装事务（G-986-02）；宿主身份未绑定（G-986-05）：T-02 |
+| 候选 SDK（native / A2R 预编译） | 构建期 `rustc`/`rust-lld` → `targets/<target>/<name>.exe` → 直接起进程，运行期仅 msvc 动态 CRT | **已证**（native 探针；A2R 由 `a2r_project_1116` 永久例覆盖，本次组内通过） | 构建工具身份带本机绝对路径（G-986-04）：T-02 |
+| A2C / A2PY | A2C 仅 fileset emit，**无运行 lane**；A2PY 经声明 python 解释器跑 `targets/a2py/a2x_main.py` | A2C **已证为拒绝**（本次修复后具名拒绝）；A2PY 由 `py_project_1107` 永久例覆盖，本次未实跑 | 解释器身份/版本随 manifest 明示：T-02 |
+| Man 安装链 | 开发树源码 + debug 构建 → `man-install/1`（profiles core/full/ace-candidate；staging/备份/交换事务、全树 hash 对账、未知非空目录不认领）→ `<install-root>/{auto,auto-ui-tool,sdk/}` | **事务已证**（auto-man 既有 `test_install_transaction`）；**输入未交**：仍是 legacy 源 SDK，`ace-candidate` 为 debug 构建+整棵 ace 源树，不是 985/B 候选产物（G-986-06） | T-02/03 + 985/B；FINAL |
+| stdlib 装配 loader | 定位序 `AUTO_STDLIB_ROOT` → `AUTO_DELIVERY_SOURCE_ROOT`/`AUTO_LANG_ROOT`/`AUTO_LANG_CRATE` → exe 旁 `sdk/`（`install-manifest.json` 存在才认） | **已读事实** | 与 recipe 根的相邻探测语义未定义；两 schema 同名 `install-manifest.json`（G-986-07）：T-02 |
+| UI 三波 / OS064 / 984 产品 | 1071、1097（已归档）、1074、1068、984 → 985/B 联合候选 | **未在本包盘点**（未知/未交分列由各 owner 维护） | 985/B 候选齐后 FINAL T-01 重绑 |
+| 配置求值 | 982 B-CONFIG `IF-982-CONFIG-ACE` | **未交**（owner 982） | AC-CFG-HANDOFF |
+| Linux 标准库 | 1063 | deferred-required / NOT_RUN | 1063 |
+| Godot 脚本/TSCN | — | 用户后置，不计已支持 | — |
+
+**有界前探**（隔离根，运行 PATH 仅 `C:\Windows\System32;C:\Windows`，`AUTO_*`/`CARGO_TARGET_DIR` 已 unset；`ac-build` debug 构建 1m40s，SHA-256 `5877b2bd6b69…` 为修复前二进制）。正例：B01 原件经 `ac-build sdk --target av` 封包 → 复制到远端兄弟目录 → 删构建根与原包 → `verify` 退出 0 → `run --target av` 退出码 14；av+native 包同样重定位后 `run --target native`=14（`sdk-exe` 派发 1 次，包内无 `autostack` 绝对路径串），构建根删除不影响运行。每次命令 0.04–0.25 s，native 封包 3.9 s。
+
+| 反例 / 恢复 | 结果 |
+|---|---|
+| 包内多出未声明 `smuggled.dll` | `verify` 与 `run` 均 `m2build.recipe.extra-file`（派发前拒） |
+| 声明工件内容被改 / 被删 / 根不存在 | `m2build.recipe.integrity` / `m2build.recipe.missing` |
+| 包内源改为返回 99 | `m2build.recipe.integrity`（源 hash 漂移） |
+| manifest 改 `threading`、随后重装后旧 manifest 回放 | `m2build.recipe.integrity`（收据 hash 漂移先于兼容检查暴露） |
+| 修复：同源重新封包进同根 → 首次 `verify`/`run` | 0 / 14 |
+| 干净 PATH 下 `--target av,native` 封包 | `m2build.lane-native`：`spawn rustc --print sysroot: program not found`（构建期工具边界成立；改为构建带工具链、运行干净 PATH 后通过） |
+| 修复前 `run --target a2c` 于 av+native 包 | **退出 0 并执行了 native exe**（跨后端派发缺口） |
+| 无 provider 包传 `--grant other` | 14（无 selection 时 grant 不参与，属预期） |
+
+**缺口（文件/符号 → owner → 关闭条件）**
+
+| ID | 事实 | owner / 关闭 |
+|---|---|---|
+| G-986-01（已修） | `M2Build::run_sdk` 预编译臂对 `native|a2r|a2c` 取包内第一个 `targets/*.exe`，native exe 可冒 a2r/a2c。修复 `f3da73facc`：只认 `targets/<请求目标>/`，未封包后端保持 `m2build.run.requires-build-lane`。永久例 `sdk_pack::p986_run_dispatches_only_the_requested_targets_exe`（av+native 包上 a2r/a2c 具名拒、native 仍 14 且恰派发 1 次） | 本切片 |
+| G-986-02 | `SdkRecipe::write_to_dir`（recipe.rs）直接写目标根，仅保证 manifest 最后写；无 staging/备份/交换。坏更新中断可留半写根。Man 的 `install_payload` 有事务但只认 `man-install/1` | T-02：隔离根上"坏更新保旧、修复后重装"永久验证（V-PREP-INSTALL） |
+| G-986-03 | `build-receipt.json` 含 `wall_ms`，同源两次封包字节不同（收据 `95bdfb12…` → `2f566cad…`），发行身份不可复现 | T-01/T-02 与 978 owner 确认：同输入同工具封包字节一致，或具名裁定 |
+| G-986-04 | `build_inputs` 的 linker/rustc identity 把本机绝对路径（`C:\Users\…\.rustup\…\rust-lld.exe`）写进随包 manifest；是来源记录不是依赖，但与"清除绝对路径"要求待裁定 | T-02：脱敏为工具链身份+hash 或具名裁定 |
+| G-986-05 | AV 包不含运行时，`run_dependencies` 只记名 `ace-av-core`（`in-process AV executor abc/2`），无宿主二进制 hash 绑定；实际装载身份无法与清单对账（V-02） | T-02 |
+| G-986-06 | Man 安装链输入仍是 legacy 源 SDK | T-02/03 + 985/B；FINAL |
+| G-986-07 | `man-install/1` 与 `ace-m2-build/sdk-recipe/1` 同名 `install-manifest.json`；loader 的 exe 旁 `sdk/` 探测对 recipe 根的语义未定义 | T-02，与 stdlib_assembly owner |
+
+**验证**。`cargo t ace-m2-build`（本树，首次需 `--prepare-only`）：准备 5m37s，运行 1m41s（墙钟 95.5 s），列 51 / 执行 51 / 通过 51 / 条件排除 0（Linux 腿按裁定由组表达式排除）；Job 峰值约 2.8 GB。格式化后单例复跑 `cargo test -p ace-m2-build --test sdk_pack p986`：冷跑 26.17 s（他会话 nextest 占机时含 native 构建），热跑 1.79 s。rustfmt：本 crate 另有 14 处既有漂移（driver.rs:661/735、receipt.rs、a2r_*/identity_cache），ace-native/core 亦有既有 unused 警告（如 `native/src/lower.rs:1479`），均不在本切片触面，未改。本次未跑：Man/Shell/OS 产品入口、A2PY 实跑、升级/回滚、默认切换——均属 T-08/09 与 FINAL。
+
+**切片独立复审与 phase fold**。独立复审代理（只读）对 `f3da73facc` 结论 PASS、无阻塞项：唯一调用方为 `ac-build` CLI 与本 crate 测试；exe 产出仅 `targets/native/`（`lane_native`）与 `targets/a2r/`（A2R 语言腿）且与 `TargetKind::name()` 一致，a2c 从不产 exe；`rust_project.rs::run_sdk` 与 `receipt.rs::find_a2r_exe` 均按精确键取件，无同类遗漏；新例在修复前必红（`expect_err` 处 panic）。两条提示性备注已在 `58fceb5bba` 落实：被拒后端断言零派发、`docs/specs/ace-migration/m2-build.md` 预编译消费 lane 措辞收紧为"只走该目标自己的 `targets/<target>/`"。合入：master 合并提交 `dbbf1b818e`（merge `plan-986-dev`，仅 3 文件，未 push）。实施树保留并已与 master 同步，供后续 PREP 切片；T-01 整项未勾（FINAL 候选重绑未做），`IF-986-PREP` 整体交接仍未签发。
+
+### 2026-12-06 · PREP T-02 安装事务（work；关闭 G-986-02）
+
+`stage: work | PLAN-986 r16 | outcome: pass（PREP 切片；非 FINAL） | tree: lang-986/auto-lang @ plan-986-dev | fix: 2ae9af2e98 + e97879ead4 | fold: master e9448df467 | task_ids: T-02（切片）、T-03（CLI 接线切片）、T-08/09（V-PREP-INSTALL 切片） | status 保持 executing 0/9`。
+
+**实现**。新增 `experimental/ace/crates/m2-build/src/install.rs`：`install`（新包写到根旁 staging 兄弟目录并 `load_verify` 自检 → 旧根移到 `.<name>.ace-prev` → staging 换入 → 对已安装根复验；任一步失败旧安装回到根位，失败的新包不留驻）、`rollback`（显式换回上一代；无上一代 `m2build.rollback.no-previous`、上一代不复验 `m2build.rollback.previous-invalid`，均不改现状）。非空且非 `ace-m2-build/sdk-recipe/1` 的根、以及根路径是文件，一律 `m2build.install.unmanaged-root` 不认领；根缺失而上一代在位（两次 rename 之间中断）时下一次安装先恢复。`M2Build::install_sdk` 与 CLI `ac-build install --root <安装根> [--build-root]` / `ac-build rollback --sdk <根>` 接线；`build_sdk` 的打包体原样提成内存态 `pack_sdk`（复审逐字节比对一致），就地写语义不变。AV Rust-provider 包走其自身闭包发布，不适用本事务（`m2build.install.rust-lane`）。规范增量已落 `docs/specs/ace-migration/m2-build.md` §1"受管安装事务"。
+
+**验证**。永久例 `crates/m2-build/tests/sdk_install.rs`（`ace.m2.p986.sdk-install`，8 条）：新装可运行；升级保留上一代、回滚换回旧版（14↔17，再回滚再换）；坏包（声明工件缺、未声明文件）拒且旧安装字节不变、修复后首次重装=17；三个中断点（staging 后/旧根移走后/换入后）均旧安装可用、无 staging 残留、修复重装=17；未托管根与外来 schema 根不认领；根路径为文件不认领；崩溃窗口内**失败**的安装先恢复旧根；回滚无上一代/上一代损坏时拒绝且现状不变。`cargo t ace-m2-build`：列 59 / 执行 59 / 通过 59 / 条件排除 0，运行墙钟 72.5 s，Job 峰值约 3.4 GB，8 条新例各 0.73–4.47 s。首次完整组两红后重跑绿：一条是本切片收据路径断言写错（已修），一条是既有 `coverage_lanes` 的 native 腿 11041 ms 撞 10 s 门（他会话占机时序，与本改动无关，重跑通过）。实机走查（隔离根 `prep/probe/tx`，运行 PATH 仅系统目录）：`install`→14，升级→17 且收据指向 `.install.ace-prev`，`rollback`→14，未托管根拒认且原文件未动。
+
+**切片独立复审**（只读代理）结论 PASS-with-notes，已落实：崩溃窗口用例对 `recover()` 原不具区分力（改为在窗口内驱动失败安装并观察恢复）、根路径为文件时原被静默认领、失败包"换出又失败"时原跳过恢复（改为换出不成则删除）、用法文本/多余空格/重复 `read_dir`。未改、记为后续：`failed-*`/`rollback-*` 旁置目录无自动回收；非 Windows 下 Rust-provider 包 `build_sdk` 不再就地写（该 lane 本就 `cfg(windows)`，仓按 2026-11-14 裁定 Windows-only）；`ac-build install` 默认构建根 `%TEMP%\ac-build-install` 跨调用共享，并发安装需各自给 `--build-root`。
+
+**余量**：G-986-03（收据含 `wall_ms`，封包不可复现）、G-986-04（工具链身份带本机绝对路径）、G-986-05（AV 包无宿主二进制身份绑定）、G-986-07（两 schema 同名 manifest 与 loader 探测语义）仍开，归 T-02 后续切片；G-986-06 与全产品升级/回滚/默认切换归 FINAL。
+
+### 2026-12-06 · PREP T-02 包身份切片（work；关闭 G-986-03/04/05）
+
+`stage: work | PLAN-986 r16 | outcome: pass（PREP 切片；非 FINAL） | tree: lang-986/auto-lang @ plan-986-dev | fix: 2a290bf020 + 3c6f5dd2de | fold: master 987de234d3 | task_ids: T-02（切片）、T-04（V-02 对账切片） | status 保持 executing 0/9`。
+
+**实现**。(03) AV 构建收据不再记 `wall_ms`，只记 schema/target/observed/channel。(04) native 的 linker 身份由安装路径改为二进制内容标识 `rust-lld@sha256:<hex>`（每进程读一次），清单各 lane 的自由字符串均无本机路径。(05) 含 AV 目标的包在清单 `host` 字段声明打包进程链接的进程内执行器身份（`ace-av-core` + `av.core-i32/1 abc/<n>`）；`run_sdk` 与 `verify_sdk` 在任何派发前与本进程链接的执行器比对，不同即 `m2build.run.host-mismatch`。该字段为增量字段（`serde(default)`），无该键的旧包照常装载运行；新包在旧 `ac-build` 上也可读。规范增量已落 `docs/specs/ace-migration/m2-build.md` §1"包身份与宿主绑定"。
+
+**验证**。永久例 `crates/m2-build/tests/sdk_identity.rs`（`ace.m2.p986.sdk-identity`，4 条）：两个构建根对同源各封一次，包内每个文件含清单逐字节相同；av+native 包清单所有字符串无盘符路径（`\` 与 `/` 两种形式）、无用户目录，linker 为 64 位 hex 的内容标识；清单声明宿主执行器且 `verify` 报告之，改成另一执行器后 AV 与 native 请求都被 `host-mismatch` 拒、`verify` 同拒，改回后运行=14；去掉 `host` 键的包仍装载并运行。`cargo t ace-m2-build`：列 63 / 执行 63 / 通过 63 / 条件排除 0，运行墙钟 43.2 s，Job 峰值约 3.7 GB；4 条新例 0.32–8.25 s（含 native 冷构建的那条在占机时到过 10.16 s）。
+
+**切片独立复审**（只读代理）结论 PASS-with-notes。确认：`wall_ms` 无任何读者；`rustc_identity` 只取 `rustc --version` 输出、不含 sysroot；`check_host` 在 `load_verify` 之后、Rust-provider 分支之前；crate 内无其他调用方受 `verify` 新拒绝影响；四条用例对各自修复均可区分。已落实的备注：linker hash 每进程只算一次、路径扫描补 `C:/` 形式、上一提交引入的 3 处格式漂移。**如实边界**：宿主比对是"代际级"身份（ABC 版本常量），能挡住包跑在另一 AV 字节码代际的执行器上，不是执行器代码的 hash，也不是防篡改（清单本身不受完整性保护）；native/A2R 包因含已编译 exe，跨进程/跨机的逐字节可复现**未验证**（本次只证 AV 包），留待 FINAL 发行身份冻结时处理。
+
+**仍开**：G-986-07（两 schema 同名 `install-manifest.json`、loader 的 exe 旁 `sdk/` 探测对候选 SDK 根的语义）——改清单文件名或改 loader 探测都动到 stdlib_assembly 既有公开行为，需该 owner 裁定后再做，不在本包单方面改。G-986-06 与全产品升级/回滚/默认切换归 FINAL。
+
+### 2026-12-06 · G-986-07 裁定：清单同名按设计（work；关闭 G-986-07）
+
+`stage: work | PLAN-986 r16 | outcome: pass（PREP 切片） | tree: lang-986/auto-lang @ plan-986-dev | commits: a9043107cf + 131f10cfdc + ed3fcaa2e5 | fold: master 4aa8ce09c4 | task_ids: T-02（切片） | status 保持 executing 0/9`。
+
+**用户裁定（2026-12-06）**：候选 SDK 清单继续叫 `install-manifest.json`，认定按设计，不换名、不改 loader；另裁定本计划文件连同 r15 修订整文件提交。
+
+**核实的事实**（`crates/auto-lang-core/src/stdlib_assembly/loader.rs` `repo_stdlib_root`）：未设 `AUTO_STDLIB_ROOT`/`AUTO_DELIVERY_SOURCE_ROOT`/`AUTO_LANG_ROOT`/`AUTO_LANG_CRATE` 时，可执行文件目录下有 `sdk/` **或** `install-manifest.json` 即认定相邻受管安装（只看存在性，不读内容与 schema），随后固定读 `<exe 目录>/sdk/stdlib/auto`；缺则具名报 `selected SDK stdlib missing`，不回退开发检出或用户目录。978 的 `recipe.rs` 头注释本就写明与该探测合同对齐。两条约束随之写明：候选 SDK 应作为该 `sdk/` 目录安装，而不是把可执行文件放进包根；包内 stdlib 须声明在 `stdlib/auto/` 下——这是约定，m2-build 不强制该前缀。
+
+**实现**。仅一条永久例 `sdk_identity.rs::p986_packed_stdlib_matches_the_loader_probe_layout`：带 stdlib 封包的包在 `stdlib/auto/` 下有该文件、provenance 声明同路径、整包搬移后仍复验并运行=14；不带 stdlib 的包没有 `stdlib/` 目录。规范条目落 `docs/specs/ace-migration/m2-build.md` §1。该对照是**单向**的：ACE 工作区不能依赖 auto-lang-core，loader 侧 `PORTABLE_ROOT` 变更不会使此例变红。`cargo t ace-m2-build`：列 64 / 执行 64 / 通过 64 / 条件排除 0，运行墙钟 55.7 s（首次运行既有 `coverage_lanes` 的 native 段超 10 s 门判红，重跑通过，属占机时序）。
+
+**切片独立复审**（只读代理）PASS-with-notes，已落实：规范措辞改为 loader 的真实几何（触发条件含 `sdk/`、被选路径恒为 `<exe 目录>/sdk`、前缀不强制）；用例改为先收集目录项再改名。
+
+**本切片事故（已纠正）**：替换规范条目时截到了文件末尾，`131f10cfdc` 把 `m2-build.md` 第 2 节起的 111 行一并删除并随 `32628eb8c0` 合入 master。发现于合并统计，随即以 `987de234d3` 版本重建文件、只保留新增条目（`ed3fcaa2e5`，合入 `4aa8ce09c4`）；核对 master 相对 `987de234d3` 该文件仅 +11 行、章节数 11/11 一致。master 历史中 `32628eb8c0` 这一个合并点上的该文件是残缺的，未 push，历史不改写。
+
+**PREP 现状**：G-986-01..05、07 关闭；G-986-06（Man 安装链输入仍是 legacy 源 SDK）与 T-08/09 全量安装、升级、回滚、默认切换、用户数据、T-04–T-07 均属 FINAL，等 985/B 候选；native/A2R 包的跨进程可复现未验证。`IF-986-PREP` 整体交接仍未签发，T-01/T-02 整项未勾。
+
+2026-12-04 `stage: new/revision | PLAN-986 r15 | outcome: pass（规划静态核对，非实现复审或产品PASS） | next: work/T-01（PREP切片）`。用户本轮授权修订提前准备合同；§5新增PREP/FINAL输入、phase交付与合入边界，§6/7各三项V-PREP/AC-PREP挂原任务。原9任务ID/顺序/勾选、状态/0进度/最终depends_on和`ash`历史收据保持；新增检查待实施。本轮未建树、改源码/测试/已验Spec、构建、安装、切默认、合入、归档或签阶段。后续work按本revision核实际输入和唯一组，不重复裁定是否允许准备。
+
+本轮文档校验：两计划共18个原任务ID/顺序/勾选保持，0–10章节及已提交历史收据保留；7项V-PREP、6项AC-PREP及6张新增表逐项对照，变更行5处本地引用可达，6个候选固定组均存在；显式PREP/FINAL图6节点7边无环，目标文件`git diff --check`通过。仅静态合同核对，未执行产品门禁，不签准备切片或FINAL结果。
+
+### 2026-12-02 · Windows `ash` 默认切换先行（T-01、T-03、T-08/09 的产品切片）
+
+用户授权先执行设计 041 的 Windows 安装验收。开工接收 M2A-08（`95c7fbad8`）与 PLAN-984 B-SHELL 已复审合入版本（AutoShell `c302f3c070d5`、AutoLang `ea2444287f32`、AutoAI `2f60fb88bb6e`）。实施树 `D:/autostack/.wt/lang-986/auto-shell`，分支 `codex/shell-986-av-default`。同组 AutoLang、AutoAI 使用上述冻结提交的只读检出。
+
+Windows 发布工作流的资产为单文件 `ash-windows-x86_64.exe`。本切片以 `cargo install --locked --path ash/ash --root <隔离根> --target x86_64-pc-windows-msvc --profile release --bin ash` 安装 CLI，运行时以安装目录的可执行文件和隔离 ASH home 为准。默认脚本入口核 stdin、直接文件和 `-c source`。真实控制台不传任何参数，核启动脚本、导入、提示符、F2、Ctrl+O、跨入口状态和正常退出。两类进程均核 AV 派发及 AutoVM 初始化、注册、派发各为零，同一安装二进制的显式 AutoVM 提供正对照。安装证据归 `D:/autostack/plan-artifacts/plan-986/auto-shell`；985/B 联合候选、其他产品与全部原任务按各自入口验收。
+
+`stage: work | outcome: pass (ash Windows x64 installation slice) | revision: 14 | shell_commit: 47222a44586ec988a673450bffec3ebecd5448e0 | base: c302f3c070d5 | task_ids: T-01, T-03, T-08, T-09 (slice) | spec_candidate: auto-shell/docs/specs/script-runtime.md@ab235eb7d91326c85058156cd22c2e039638bc04`。Windows build 26200、Rust/Cargo 1.98，`--locked --offline`，release 构建、单文件发布形态和隔离目录安装二进制的 SHA-256 一致，均为 `CDEC4C2E7435B3AD8E4363467156E7F1046A04EA48EAE119BD597C03490EAFAE`。安装路径为上述证据目录下的 `windows-install-av/bin/ash.exe`，单文件候选为 `windows-package/ash-windows-x86_64.exe`。按 Cargo 安装清单核来源，运行 PATH 只含安装目录与 Windows 系统目录。Bash 对拍另加 Git 命令目录。
+
+| Windows 安装证据 | 结果 | 执行墙钟 |
+|---|---|---:|
+| 调用安装二进制的进程探针 | stdin、直接文件、`-c source` 分别输出预期并退出 0，每例 1 次 AV 派发，AutoVM `0 / 0 / 0`。同二进制显式 AutoVM 正对照 `1 / 1 / 1`，切换前源对应基线三条默认入口也各为 `1 / 1 / 1` | 每进程 0.02–0.04 s |
+| `ace_script` | 27/27；结构化脚本上同版 AutoVM 正对照 `1 / 1 / 1`，默认 AV `0 / 0 / 0` | 9.42 s，默认脚本用例 0.139 s |
+| `ace_repl` | 7/7；无参数从首次生成 `.ashrc` 到正常退出，验证脚本导入、提示符、F2、Ctrl+O 与跨入口变量；8 条 AV 派发，全程 AutoVM `0 / 0 / 0`；显式 AV 与 AutoVM 对照也通过 | 22.22 s，无参数新用例 1.410 s |
+| `examples_smoke` 与 `examples_parity` | 1/1 与 4/4 | 2.04 s 与 0.31 s |
+
+两套测试都通过 `ASH_TEST_BIN` 调用同一个已安装 release 文件，复跑前后校验 SHA-256。初轮测试驱动编译 126.39 s，最终复用测试产物准备 0.89 s。初次 release 构建和安装 554.85 s。实际安装包首启定位到 `.ashrc` 注释前缀导致函数存在、提示符却识别失败。修复用会话扫描器识别声明标记，保留回放源码；同一真实首启输入复验通过。修复版增量编译 31.36 s，之前的临时安装文件仍由测试进程占用，随后切到新的隔离安装根，安装 0.83 s。Windows 证据定位见 `windows-package-receipt.json`（SHA-256 `8AB32874BA0F16A7D78F53D653C8FBA95DBE30A6D239FE1BF77A05BBE9567AAD`）、`windows-installed-probe.json`（`6F1C26F15E6115DCCE29D2A0E0031995C8E39D9681986F4DAA8FA86765714409`）和 `windows-final-ace_repl-stderr.log`（`EAE5CCA9C9063A22E78F605DC73C9ED9B183DB4248AA39C3779FE89AC666BA25`）。
+
+本次收据对应 Windows `ash` CLI 安装与默认选路。985/B 联合候选身份、升级/回滚、GUI、其他平台及整包审查继续沿原任务执行。总进度保留 0/9。
+
+2026-12-02 `stage: new/revision`，`outcome: pass`（规划自检）。依据用户授权对接 PLAN-985 r45 最终测试审计，原状态、任务、进度和历史收据保留。新增收据和区分性验证在原任务实施时执行。
 
 ### 2026-11-17 CONFIG-ACE-B规划交接（r12；非实施验收）
 
@@ -462,7 +632,18 @@ stage: new/revision | outcome: pass（规划合同预检） | 本轮用户仅授
 
 ## 10. 待澄清事项
 
+### r15执行就绪与后续决定
+
+PREP入口已经本轮用户确认，不等待985/B或再次确认准备方向；本次仅修订，未来work按T-01核工具/产品实际来源。封包格式复用、安装事务入口和测试落点由T-01/02有界调查决定，等价内部实现无需重复审批。只有真实范围、兼容承诺或预算变更才提出具名决定；未知产品行回原owner并保留FINAL欠账，不阻其他就绪准备切片。FINAL仍须985/B完整候选；不把1068/OS064自报完成替该收据。
+
 Godot是否属于本次M2、是否等Godot环境已由用户明确：不属于、不等待。生产TS闭包由原T-01/实际consumer冻结，规范允许的合法构造不得因没Demo而省略；独立TS额外产品面不自动纳入。本轮不要求再次裁定相同目标范围。
 
 T-01负责未决实现策略/平台provider/真实入口和资源门，缺决定不得进入依赖实现；无需为等价内部实现重复审批。若领域现行Spec与原行为冲突，记录最小输入、双方结果与建议，不私改expected。
 本包涉及批量产品/目标时，T-01按独立可验证consumer拆执行批次；若需要多个中等Plan承载，必须在本Plan修订中逐AC迁移到正式后继，保持本包终验责任和分母，不能以一份盘点替全部交付。
+
+### AutoShell PLAN-086 交接（2026-12-04）
+
+- **冻结提交**：AutoShell `d86b27a91b080ce2c7d67ae8e67f7fec3245c8e8`（合入 `main`），AutoLang `bf9512fb7ef894b16426600a160a5788b22aec7d`（合入 `master` `c3c2c9f3e7f80013e6a2f5d9b77ba38b6e32f9ed`）。
+- **Linux x64 候选与实装验证**：WSL2 Ubuntu 22.04（`x86_64-unknown-linux-gnu`），独立安装路径 `/home/visus/ash-install-086/bin/ash`（SHA-256 `e1896530f41731e3efad9c4947a04623872ded568cf322d5be0668bfeb743473`）。`ace_repl_linux` 3/3（V-01 文件/stdin 输出 `42`、PTY `source`/提示符/F2/Ctrl+O 共享会话且 `ASH_AUTOVM_TRACE` 为空；V-02 Ctrl+C 回收子进程 PID、`--read-only` 零副作用拒绝；V-03 `--script-engine autovm` 正对照观察到 `initialize`/`register`/`dispatch`）与 `ace_script` 25/25 通过；AutoLang `auto-lang-ace-host --lib` 1/1、`ace-av-core --lib shell_host` 18/18 通过。
+- **Windows x64 回归**：`ace_script` 27/27、`ace_repl` 6/6、`auto-lang-ace-host --lib` 1/1、`ace-av-core --lib shell_host` 18/18 通过；`auto-shell --lib` 760/761（唯一失败 `shell::tests::test_auto_expression_execution` 为既有 AutoVM `<obj#4000000>` 基线差异）。
+- **适用入口与待验**：Linux/Windows CLI `-s`、`<script>`、REPL 提示符、F2、Ctrl+O 显式 `--script-engine av` 就绪；macOS 缺实机设备，保留为待实机验证。
