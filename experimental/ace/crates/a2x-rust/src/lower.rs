@@ -2088,19 +2088,23 @@ impl<'v, 'a> FnLowering<'v, 'a> {
                         };
                         args.push(expr);
                     }
-                    let ret = matches!(
+                    let bool_ret = matches!(
                         decl.resource().map(|r| &r.form),
-                        Some(ace_foreign_contract::ResourceForm::Pure {
-                            ret: ace_foreign_contract::ResOut::Bool
-                        })
+                        Some(
+                            ace_foreign_contract::ResourceForm::Pure {
+                                ret: ace_foreign_contract::ResOut::Bool
+                            } | ace_foreign_contract::ResourceForm::Fallible {
+                                out: Some(ace_foreign_contract::ResOut::Bool),
+                                ..
+                            }
+                        )
                     );
-                    let _ = ret;
                     return Ok((
                         RExpr::Call {
                             func: wrapper,
                             args,
                         },
-                        Ty::I32,
+                        if bool_ret { Ty::Bool } else { Ty::I32 },
                     ));
                 }
                 // PLAN-1103: AGE resource/value constructors on the package
