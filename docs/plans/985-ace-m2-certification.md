@@ -34,14 +34,14 @@ touched_goals: [GOAL-002]
   - `S-25`、`B-10`、`C-08`、`K-02`、`K-06` ← `987`；`C-11`、`F-12`、`K-01`、`K-04`、`K-07`、`K-08` ← `986`（`K-07` 跨 `984`）；`F-15` ← `959` 零引擎引用守卫的最终账，随 `986`/`987` 收口；`A-11` ← `982` 归档时留给 `987` 的余项。
   - `B-04`、`B-06` 为用户裁定延期，`C-05` 归 M3/v0.7：**这三行不随上游归档自动闭合**，整包终验（T-04/T-05）前需用户裁定是按延期处置记终态还是继续挂起。
 - **对 985 终验的影响**：`T-02`/`T-03` 的 OS 行接收、`T-08[B]` 的桌面 `shell/*.at` 三车道、`T-04` 的冻结候选全量验证均依赖上表计划归档；`T-05`/`T-06`/`T-07` 串行在其后。985 侧当前没有不依赖上游即可推进的 B 期工作项；`D:/autostack/.wt/lang-985` 与 `plan-artifacts/plan-985/` 按规保留至整包归档。
-- **本轮未执行**：`obligation_ledger`（账本与规范自 `88d617bb0d` 起未变，沿用 r49 的 8/8）；固定组（纯计划簿记）；r48 所记 `value_json` 腿仍未定位到对应测试名，保持未跑。
+- **补跑与补审（同日续）**：`value_json` 腿已定位为 `auto-lang-core` 模块 `vm/ffi/http_server/value_json.rs`，在 `88d617bb0d` 上实跑 `cargo test -p auto-lang-core --lib value_json --offline`：**3/3 PASS**（0.05s）。对 `88d617bb0d` 补做独立只读复审：`outcome: pass`、0 blocker（diff 恰 3 文件、仅 9 格摘要变更、142 条收据哈希重算一致、984 余项与 `UK-10`/`1240`、裁定 (c) 转述均核对属实）；1 条 should-fix 已修——`D-984-10` 在债务台账是信息性的具名交接、不计 984 阻塞（984 的门为 2 个阻塞项），`m2-os-apps.md` 原把它写成第三个阻塞项；同时修掉复审指出的既有坏链接（`auto-shell PLAN-084` 改指 `archive/`）。修复提交后重钉 9 行，重跑 `obligation_ledger` **8/8 PASS**（0.19s）与 `value_json` **3/3 PASS**。固定组仍未跑（纯账本/文档改动）。延期三行（`B-04`/`B-06`/`C-05`）的终态处置已向用户提问，未获答复，保持挂起、不替用户裁定。
 
 ### 2026-12-05 r49 · M2-B 阶段收据接收（`auto-os/PLAN-064` 归档入账，`142/162 landed`）
 
 - **正式接收**：`auto-os/PLAN-064` 已归档（r32、`103/103`；归档 `b6f303a`、`6f5782d` `B-HOST` + `B-PROOF` + `V-MIX` + `SD-01`，均 `main` 祖先；closeout `110e834`，`main@66661fd`）。交付面：`B-HOST` / `B-PROOF` / `V-MIX`、`A01`–`A30` 逐批 I/V/R、`V-SHELL-AGE`、画廊容器与桌面 Vue 车道；独立复审 `d9a104a9`、`7c2e13e7` 均 PASS。`984` 侧 `B-CLOSURE-I` 同日按此收据完成对账（`984` r17，20/25，`waiting (PLAN-1249)`）。
 - **规范与账本更新（`D:/autostack/.wt/lang-985/auto-lang` `plan-985-dev` → `--ff-only` 落主 `master`）**：
-  - [m2-os-apps.md](../specs/ace-migration/m2-os-apps.md)（SHA-16 `55b5440898d7e5b9`）的「OS-064 阶段指针（76/103 在途）」节改写为「OS-064 归档收据」：来源、交付面、独立复审、归档后在 `main` 上的门、随收据保留的具名边界、保留件（`plan-artifacts/plan-064/` 4 文件具名持有，owner `PLAN-064 → PLAN-984 & PLAN-985`）。
-  - `crates/auto-lang/test/cases/ace-m2/m2-cert-985/ab-obligations.tsv`（SHA-256 `205ccd1c4f4f0503d7fee594ffe0ec62ab41f6432e9a14f812eb01d749bf3d0a`）：按归档收据的直接覆盖面，将 **`S-20`**（`B-A20` / `B-A21` / `B-A22`）、**`S-21`**（`B-A04 auto-term`）、**`F-02`**（`A01`–`A30` 产品矩阵）、**`F-03`**（`B-A03 jade-garden`）、**`F-04`**（`B-A02 auto-musk`）由 `pending` 转为 `landed`（总计 **162 行：`142 landed`、`20 pending`、`0 inflight`**），并把既有锚点 `F-05` / `F-08` / `F-09` / `F-13` 重钉至 `m2-os-apps.md:55b5440898d7e5b9`；同步更新 [m2-certification.md](../specs/ace-migration/m2-certification.md)。
+  - [m2-os-apps.md](../specs/ace-migration/m2-os-apps.md)（SHA-16 `dd1f963e777d6679`）的「OS-064 阶段指针（76/103 在途）」节改写为「OS-064 归档收据」：来源、交付面、独立复审、归档后在 `main` 上的门、随收据保留的具名边界、保留件（`plan-artifacts/plan-064/` 4 文件具名持有，owner `PLAN-064 → PLAN-984 & PLAN-985`）。
+  - `crates/auto-lang/test/cases/ace-m2/m2-cert-985/ab-obligations.tsv`（SHA-256 `0f50ac8d476062675a5b7225117ed87f21dbf74e3138989d2ea7ef12cf5762c8`）：按归档收据的直接覆盖面，将 **`S-20`**（`B-A20` / `B-A21` / `B-A22`）、**`S-21`**（`B-A04 auto-term`）、**`F-02`**（`A01`–`A30` 产品矩阵）、**`F-03`**（`B-A03 jade-garden`）、**`F-04`**（`B-A02 auto-musk`）由 `pending` 转为 `landed`（总计 **162 行：`142 landed`、`20 pending`、`0 inflight`**），并把既有锚点 `F-05` / `F-08` / `F-09` / `F-13` 重钉至 `m2-os-apps.md:dd1f963e777d6679`；同步更新 [m2-certification.md](../specs/ace-migration/m2-certification.md)。
 - **有意保留 `pending` 的 OS 行（4 行）**：`F-01`（桌面 `shell/*.at` 的 A2R 车道 `D-984-08` → `1249`、AC 车道 `D-984-09` → `986`）、`F-14`（`config` 腿待 `984 B-CLOSURE-V`）、`K-03`、`K-05`（归档收据无直接覆盖）。
 - **余留 `pending`（20 行，暂不勾选 T-02..T-07，待 `PLAN-984` / `1249` 与 `986`/`987` 收口后最终归档）**：
   - 用户裁定延期（2 行）：`B-04`、`B-06`；M3/v0.7（1 行）：`C-05`；`982`（1 行）：`A-11`；`984` / `1249`（4 行）：`F-01`、`F-14`、`K-03`、`K-05`；`986` / `987` / `959`（12 行）：`S-25`、`B-10`、`C-08`、`C-11`、`F-12`、`F-15`、`K-01`、`K-02`、`K-04`、`K-06`、`K-07`、`K-08`。
@@ -1623,6 +1623,8 @@ T-02依赖T-01；T-03依赖T-02；T-04在所有work能力完成后；T-05→06�
 
 
 ## 9. 复审记录
+
+- 2026-12-05 r50 续：对 `88d617bb0d` 的独立只读复审 `outcome: pass`（0 blocker、1 should-fix 已修）；`value_json` 腿定位并补跑 3/3 PASS。非整包 review。
 
 - 2026-12-05 r50：`stage: work`（上游核查，无新收据；账本不变），`outcome: blocked-on-upstream`，`next: wait`（`984` / `1249` / `986` / `987` 任一归档后按 r49 流程接收；`B-04` / `B-06` / `C-05` 的终态处置待用户裁定）。仅计划簿记，无代码、规范或账本改动。
 
