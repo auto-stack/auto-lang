@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1239
-status: executing               # drafting → executing → execution_done → reviewed → archived
+status: archived               # drafting → executing → execution_done → reviewed → archived
 feature_name: ape-diff-extensions
 author: [Antigravity]
 created_at: 2026-12-05
 updated_at: 2026-12-05
 plan_revision: 1
-current_step: 1
+current_step: 6
 total_steps: 6
 supersedes_spec_components: [docs/specs/ace-migration/ape-host.md]
 new_spec_components: []
@@ -112,16 +112,23 @@ Rust、`auto-text-core`（`imara-diff` + `regex = "1.11.1"`）、`auto-ape`（`s
 
 拟用分组平铺 worktree：`D:/autostack/.wt/lang-1239/{auto-lang,auto-ui,auto-down,auto-web}`（分支 `plan-1239-dev`），唯一暂存区：`D:/autostack/plan-artifacts/plan-1239/`。
 
-- [ ] T-01 落盘 `PLAN-1239`、创建分组 worktree 与唯一暂存区登记
-- [ ] T-02 实现供① `auto-text-core` `FilterRuleSet` 与 `diff_files_envelope_ext` / `diff_lines_envelope_ext` 及单测/负控/闭包校验
-- [ ] T-03 实现 `ace-av-core` `av.text-entry.str/1` 与 `auto-ape` 供② `diff.filter/v1` + 供③ `diff.provider/v1`（含 AV 管线、权限边界与降级负控）
-- [ ] T-04 实现供⑤ `auto-lang-core`（9927/9928、`CodeEditorHostProvider`、VM shim/codegen、`a2r_std`、`call_bare_builtins`）
-- [ ] T-05 实现跨仓联动 `auto-ui-runtime`（`ape.rs`/`code_editor_provider.rs`/`mod.rs`）与 `auto-ui-compiler`（`ui_gen/rust.rs`）及端到端单测
-- [ ] T-06 独立复审、冻结并集门禁、规范沉淀（`SD-01`）、双仓合入、守卫清理与计划归档
+- [x] T-01 落盘 `PLAN-1239`、创建分组 worktree 与唯一暂存区登记
+  - [✅ 已完成] 分配 `PLAN-1239` 并提交至 master（`4664874594`），建立 `D:/autostack/.wt/lang-1239/{auto-lang,auto-ui,auto-down,auto-web}` 与 `D:/autostack/plan-artifacts/plan-1239/`。
+- [x] T-02 实现供① `auto-text-core` `FilterRuleSet` 与 `diff_files_envelope_ext` / `diff_lines_envelope_ext` 及单测/负控/闭包校验
+  - [✅ 已完成] `cargo t auto-text-core` PASS，`text-core-consumer` `cargo test` 3/3 passed，`cargo tree` 闭包纯净。
+- [x] T-03 实现 `ace-av-core` `av.text-entry.str/1` 与 `auto-ape` 供② `diff.filter/v1` + 供③ `diff.provider/v1`（含 AV 管线、权限边界与降级负控）
+  - [✅ 已完成] `cargo t auto-ape` PASS，`cargo t ace-ape` PASS（32/32），`ace-av-core --lib` 115/115 passed。
+- [x] T-04 实现供⑤ `auto-lang-core`（9927/9928、`CodeEditorHostProvider`、VM shim/codegen、`a2r_std`、`call_bare_builtins`）
+  - [✅ 已完成] `code-editor-provider-consumer` 7/7 passed，`plan1239_ape_diff_tests` 2/2 passed。
+- [x] T-05 实现跨仓联动 `auto-ui-runtime`（`ape.rs`/`code_editor_provider.rs`/`mod.rs`）与 `auto-ui-compiler`（`ui_gen/rust.rs`）及端到端单测
+  - [✅ 已完成] `auto-ui-runtime --features ape-av --lib ui::code_editor::core::ape::tests` 14/14 passed，`ui::code_editor_provider::tests` 1/1 passed，`auto-ui-compiler --lib ui_gen::rust::tests` 69/69 passed。
+- [x] T-06 独立复审、冻结并集门禁、规范沉淀（`SD-01`）、双仓合入、守卫清理与计划归档
+  - [✅ 已完成] 冻结提交（`auto-lang@26f058d9d9`、`auto-ui@40539a71`）验证：`cargo t auto-text-core auto-ape ace-ape` PASS、`auto-lang-core` `plan1239_ape_diff_tests` + `trans::rust::*` 12/12 passed、`envelope.rs` 前 883 行零改动；已沉淀 `SD-01` 至 `docs/specs/ace-migration/ape-host.md` 并更新 `ape-delivery-roadmap.md`；合入 `auto-lang@0e1041e099`、`auto-ui@d13c1cf5`；清理 worktree 与 `plan-artifacts/plan-1239/` 并归档。
 
 ## 9. 复审记录
 
 stage: new | plan_id: PLAN-1239 | plan_revision: r1 | status: executing | outcome: pass | next: work (T-01 -> T-02)
+stage: merge | plan_id: PLAN-1239 | plan_revision: r1 | status: archived | outcome: pass | delivery: auto-lang@0e1041e099, auto-ui@d13c1cf5 | gates: cargo t auto-text-core auto-ape ace-ape (PASS), ace-av-core --lib (115 passed), text-core-consumer (3 passed), code-editor-provider-consumer (7 passed), auto-lang-core plan1239_ape_diff_tests+trans::rust (12 passed), auto-ui-runtime ape::tests (14 passed), code_editor_provider::tests (1 passed), auto-ui-compiler ui_gen::rust::tests (69 passed) | cleanup: wt-guard clean, worktrees/branches removed, plan-artifacts/plan-1239 deleted-at-merge, SD-01 deposited
 
 ## 10. 待澄清事项
 
