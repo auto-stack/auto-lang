@@ -163,6 +163,11 @@ pub fn assemble_auto_package_stdlib_inputs(
             "std.kdf",
             "std.ecc",
             "std.x509",
+            "std.tar",
+            "std.zipwrite",
+            "std.binenc",
+            "std.jsonwriter",
+            "std.db",
         ]
         .iter()
         .any(|m| mentions(m));

@@ -538,3 +538,6 @@ mod net_extended_1242;
 mod fs_info_dl_tz_1243;
 #[path = "cases/crypto_x509_1245.rs"]
 mod crypto_x509_1245;
+
+#[path = "cases/archive_binenc_db_1246.rs"]
+mod archive_binenc_db_1246;

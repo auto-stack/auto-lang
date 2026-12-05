@@ -373,6 +373,16 @@ const ASM_KDF_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/k
 const ASM_ECC_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/ecc.at");
 /// PLAN-1245: pure-Auto zero-OS PEM, ASN.1 DER & X.509 v3.
 const ASM_X509_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/x509.at");
+/// PLAN-1246: pure-Auto zero-OS POSIX USTAR & .tar.gz.
+const ASM_TAR_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/tar.at");
+/// PLAN-1246: pure-Auto zero-OS ZIP writer (Stored + Deflated).
+const ASM_ZIPWRITE_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/zipwrite.at");
+/// PLAN-1246: pure-Auto zero-OS Base32, Base64URL, CBOR & MessagePack.
+const ASM_BINENC_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/binenc.at");
+/// PLAN-1246: pure-Auto zero-OS streaming JSON writer.
+const ASM_JSONWRITER_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/jsonwriter.at");
+/// PLAN-1246: pure-Auto zero-OS database contract & in-memory SQL engine.
+const ASM_DB_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/db.at");
 
 /// 装配标准库集的平铺文件闭包（discover/assemble 消费；按名排序由调用方
 /// 的 assemble 逻辑负责）。纯 Auto 模块无来源候选（provider 选择面允许
@@ -427,6 +437,11 @@ pub fn stdlib_assembled_files() -> Vec<(String, String)> {
         ("kdf.at".to_string(), ASM_KDF_PUBLIC.to_string()),
         ("ecc.at".to_string(), ASM_ECC_PUBLIC.to_string()),
         ("x509.at".to_string(), ASM_X509_PUBLIC.to_string()),
+        ("tar.at".to_string(), ASM_TAR_PUBLIC.to_string()),
+        ("zipwrite.at".to_string(), ASM_ZIPWRITE_PUBLIC.to_string()),
+        ("binenc.at".to_string(), ASM_BINENC_PUBLIC.to_string()),
+        ("jsonwriter.at".to_string(), ASM_JSONWRITER_PUBLIC.to_string()),
+        ("db.at".to_string(), ASM_DB_PUBLIC.to_string()),
     ]
 }
 
@@ -658,6 +673,11 @@ pub fn is_frozen_std_assembled_module(
         || matches!(id, "kdf" if source == ASM_KDF_PUBLIC)
         || matches!(id, "ecc" if source == ASM_ECC_PUBLIC)
         || matches!(id, "x509" if source == ASM_X509_PUBLIC)
+        || matches!(id, "tar" if source == ASM_TAR_PUBLIC)
+        || matches!(id, "zipwrite" if source == ASM_ZIPWRITE_PUBLIC)
+        || matches!(id, "binenc" if source == ASM_BINENC_PUBLIC)
+        || matches!(id, "jsonwriter" if source == ASM_JSONWRITER_PUBLIC)
+        || matches!(id, "db" if source == ASM_DB_PUBLIC)
 }
 
 #[cfg(test)]

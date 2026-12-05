@@ -2,7 +2,7 @@
 
 > 由 `scripts/gen_ace_stdlib_api_docs.py` 从 `stdlib/ace/{asm,sys,avc}/*.at` 确定性生成；
 > `python scripts/gen_ace_stdlib_api_docs.py --check` 强制校验零漂移（PLAN-1235）。
-> 统计：共 **99** 个模块文件、**1573** 个公开导出函数/原型。
+> 统计：共 **104** 个模块文件、**1686** 个公开导出函数/原型。
 
 
 ## 1. L0/L2/L3 纯 Auto 装配模块（`stdlib/ace/asm/`，零 OS 依赖）
@@ -80,6 +80,44 @@ pub fn zip_reader_entry_uncomp_size(zr List<int>, idx int) int
 pub fn zip_reader_find_entry(zr List<int>, name Str) int
 pub fn zip_reader_read_entry_bytes(zr List<int>, raw List<int>, idx int, max_bytes int, out List<int>) int
 pub fn zip_reader_extract_to_writer(zr List<int>, src_store List<int>, idx int, bw List<int>, w List<int>, dst_store List<int>, wbuf List<int>, max_bytes int) int
+```
+
+### `std.binenc` (`stdlib/ace/asm/binenc.at`)
+
+> ACE assembled stdlib L3 Pure-Auto Binary Encodings (PLAN-1246): - Base32 (RFC 4648) & Base64URL (RFC 4648 §5)
+
+```auto
+pub fn BINENC_OK() int
+pub fn BINENC_ERR_INVALID() int
+pub fn BINENC_ERR_TRUNCATED() int
+pub fn BINENC_ERR_TYPE() int
+pub fn base32_encode(data List<int>) Str
+pub fn base32_decode(s Str, out List<int>) int
+pub fn base64url_encode(data List<int>, padded bool) Str
+pub fn base64url_decode(s Str, out List<int>) int
+pub fn cbor_enc_uint(out List<int>, v int) int
+pub fn cbor_enc_int(out List<int>, v int) int
+pub fn cbor_enc_bool(out List<int>, v bool) int
+pub fn cbor_enc_null(out List<int>) int
+pub fn cbor_enc_bytes(out List<int>, bs List<int>) int
+pub fn cbor_enc_str(out List<int>, s Str) int
+pub fn cbor_enc_array_hdr(out List<int>, len int) int
+pub fn cbor_enc_map_hdr(out List<int>, len int) int
+pub fn cbor_dec_peek(buf List<int>, pos int, out_info List<int>) int
+pub fn cbor_dec_int(buf List<int>, pos int, out_val List<int>) int
+pub fn cbor_dec_str(buf List<int>, pos int, out_next List<int>) Str
+pub fn cbor_dec_bytes(buf List<int>, pos int, out_bytes List<int>, out_next List<int>) int
+pub fn msgpack_enc_nil(out List<int>) int
+pub fn msgpack_enc_bool(out List<int>, v bool) int
+pub fn msgpack_enc_int(out List<int>, v int) int
+pub fn msgpack_enc_str(out List<int>, s Str) int
+pub fn msgpack_enc_bin(out List<int>, bs List<int>) int
+pub fn msgpack_enc_array_hdr(out List<int>, len int) int
+pub fn msgpack_enc_map_hdr(out List<int>, len int) int
+pub fn msgpack_dec_int(buf List<int>, pos int, out_val List<int>) int
+pub fn msgpack_dec_str(buf List<int>, pos int, out_next List<int>) Str
+pub fn msgpack_dec_bin(buf List<int>, pos int, out_bytes List<int>, out_next List<int>) int
+pub fn msgpack_dec_hdr(buf List<int>, pos int, out_info List<int>) int
 ```
 
 ### `std.bits` (`stdlib/ace/asm/bits.at`)
@@ -484,6 +522,46 @@ pub fn rfc3339_format_utc(dt List<int>) Str
 pub fn rfc3339_parse_utc(s Str, out List<int>) int
 ```
 
+### `std.db` (`stdlib/ace/asm/db.at`)
+
+> ACE assembled stdlib L3 Pure-Auto Database Contract & In-Memory SQL Subset (PLAN-1246). Provides standard error/value/parameter contract, wire encoding, and zero-OS
+
+```auto
+pub fn DB_OK() int
+pub fn DB_ERR_SYNTAX() int
+pub fn DB_ERR_NOT_FOUND() int
+pub fn DB_ERR_CONSTRAINT() int
+pub fn DB_ERR_TYPE() int
+pub fn DB_ERR_TX() int
+pub fn DB_ERR_INVALID_ARG() int
+pub fn DB_VAL_NULL() int
+pub fn DB_VAL_INT() int
+pub fn DB_VAL_STR() int
+pub fn DB_VAL_BOOL() int
+pub fn db_params_new() List<int>
+pub fn db_params_count(p List<int>) int
+pub fn db_params_push_null(p List<int>) int
+pub fn db_params_push_int(p List<int>, v int) int
+pub fn db_params_push_bool(p List<int>, v bool) int
+pub fn db_params_push_str(p List<int>, s Str) int
+pub fn db_encode_params(p List<int>, out List<int>) int
+pub fn db_decode_row(wire List<int>, out_row List<int>) int
+pub fn db_open_mem() List<int>
+pub fn db_close(db List<int>) int
+pub fn db_last_err(db List<int>) int
+pub fn db_begin(db List<int>) int
+pub fn db_commit(db List<int>) int
+pub fn db_rollback(db List<int>) int
+pub fn db_exec(db List<int>, sql_str Str, params List<int>) int
+pub fn db_query(db List<int>, sql_str Str, params List<int>, out_rows List<int>) int
+pub fn db_row_count(rows List<int>) int
+pub fn db_row_col_count(rows List<int>, row_idx int) int
+pub fn db_row_is_null(rows List<int>, row_idx int, col_idx int) bool
+pub fn db_row_get_int(rows List<int>, row_idx int, col_idx int) int
+pub fn db_row_get_bool(rows List<int>, row_idx int, col_idx int) bool
+pub fn db_row_get_str(rows List<int>, row_idx int, col_idx int) Str
+```
+
 ### `std.digest` (`stdlib/ace/asm/digest.at`)
 
 > ACE assembled stdlib digest module (PLAN-1186): Single-source pure-Auto FIPS 180-4 SHA-256 and IEEE CRC-32 (`0xEDB88320`)
@@ -712,6 +790,31 @@ pub fn json_stream_finish(st List<int>) int
 pub fn json_stream_next_token(buf List<int>, st List<int>, out_text List<Str>) int
 pub fn json_is_exact_u64(lex Str) bool
 pub fn json_is_exact_i64(lex Str) bool
+```
+
+### `std.jsonwriter` (`stdlib/ace/asm/jsonwriter.at`)
+
+> ACE assembled stdlib L3 Pure-Auto Streaming JSON Writer (PLAN-1246). Strict container/key/value state machine, compact and pretty output.
+
+```auto
+pub fn JW_OK() int
+pub fn JW_ERR_STATE() int
+pub fn JW_ERR_DEPTH() int
+pub fn JW_ERR_INVALID_NUM() int
+pub fn jw_new() List<int>
+pub fn jw_new_pretty(indent int) List<int>
+pub fn jw_last_err(jw List<int>) int
+pub fn jw_begin_obj(jw List<int>) int
+pub fn jw_end_obj(jw List<int>) int
+pub fn jw_begin_arr(jw List<int>) int
+pub fn jw_end_arr(jw List<int>) int
+pub fn jw_key(jw List<int>, k Str) int
+pub fn jw_str(jw List<int>, s Str) int
+pub fn jw_int(jw List<int>, v int) int
+pub fn jw_bool(jw List<int>, v bool) int
+pub fn jw_null(jw List<int>) int
+pub fn jw_raw_num(jw List<int>, num_lex Str) int
+pub fn jw_finish(jw List<int>) Str
 ```
 
 ### `std.kdf` (`stdlib/ace/asm/kdf.at`)
@@ -1106,6 +1209,36 @@ pub fn chan_send_with_scope(ch List<int>, tree List<int>, scope_id int, now_lo i
 pub fn chan_recv_with_scope(ch List<int>, tree List<int>, scope_id int, now_lo int, now_hi int, out_val List<int>) int
 ```
 
+### `std.tar` (`stdlib/ace/asm/tar.at`)
+
+> ACE assembled stdlib L3 Pure-Auto POSIX USTAR & .tar.gz module (PLAN-1246). Zero OS/platform imports.
+
+```auto
+pub fn TAR_OK() int
+pub fn TAR_ERR_CORRUPT() int
+pub fn TAR_ERR_UNSAFE_PATH() int
+pub fn TAR_ERR_INVALID_ARG() int
+pub fn TAR_ERR_NOT_FOUND() int
+pub fn TAR_ERR_OVER_LIMIT() int
+pub fn TAR_TYPE_FILE() int
+pub fn TAR_TYPE_DIR() int
+pub fn tar_writer_new() List<int>
+pub fn tar_writer_add_file(w List<int>, name Str, data List<int>, mode int) int
+pub fn tar_writer_add_dir(w List<int>, name Str, mode int) int
+pub fn tar_writer_finish(w List<int>, out List<int>) int
+pub fn tar_open(raw List<int>) List<int>
+pub fn tar_ok(tr List<int>) bool
+pub fn tar_err(tr List<int>) int
+pub fn tar_entry_count(tr List<int>) int
+pub fn tar_entry_name(tr List<int>, raw List<int>, idx int) Str
+pub fn tar_entry_size(tr List<int>, idx int) int
+pub fn tar_entry_type(tr List<int>, idx int) int
+pub fn tar_find_entry(tr List<int>, raw List<int>, name Str) int
+pub fn tar_read_entry_bytes(tr List<int>, raw List<int>, idx int, max_bytes int, out List<int>) int
+pub fn targz_compress(tar_raw List<int>, out List<int>) int
+pub fn targz_decompress(gz_raw List<int>, max_bytes int, out List<int>) int
+```
+
 ### `std.taskgroup` (`stdlib/ace/asm/taskgroup.at`)
 
 > ACE assembled library — pure-Auto zero-OS structured TaskGroup (PLAN-1234). Built on std.cancel.CancelScope tree:
@@ -1325,6 +1458,21 @@ pub fn der_read_str(buf List<int>, val_off int, val_len int) Str
 pub fn x509_parse_der(der List<int>, out_fields List<Str>, out_tbs_bounds List<int>, out_spki_pk List<int>, out_sig List<int>, out_sans List<Str>) int
 pub fn x509_parse_pem(pem_text Str, out_fields List<Str>, out_tbs_bounds List<int>, out_spki_pk List<int>, out_sig List<int>, out_sans List<Str>) int
 pub fn x509_verify_ed25519_self_signed(der List<int>) int
+```
+
+### `std.zipwrite` (`stdlib/ace/asm/zipwrite.at`)
+
+> ACE assembled stdlib L3 Pure-Auto ZIP Writer (Method 0 Stored + Method 8 Deflated) (PLAN-1246). Interoperates with std.archive.zip_reader_open_bytes. Zero OS/platform imports.
+
+```auto
+pub fn ZIPW_OK() int
+pub fn ZIPW_ERR_INVALID_ARG() int
+pub fn ZIPW_ERR_UNSAFE_PATH() int
+pub fn ZIPW_ERR_TOO_LARGE() int
+pub fn zipw_new() List<int>
+pub fn zipw_add_stored(zw List<int>, name Str, data List<int>) int
+pub fn zipw_add_deflated(zw List<int>, name Str, data List<int>) int
+pub fn zipw_finish(zw List<int>, out List<int>) int
 ```
 
 ## 2. L1 系统与宿主服务模块（`stdlib/ace/sys/`）

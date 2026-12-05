@@ -54,6 +54,11 @@
 | `std.kdf` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | BLAKE2b-512、PBKDF2-SHA256/512 与 Argon2id |
 | `std.ecc` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | X25519 ECDH 与 Ed25519 签名/验签 |
 | `std.x509` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | PEM、ASN.1 DER 与 X.509 v3 解析及 Ed25519 验签 |
+| `std.tar` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | POSIX USTAR 读写、路径遍历拒绝与 `.tar.gz` 流（PLAN-1246） |
+| `std.zipwrite` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | ZIP Stored + Deflated（LZ77/Fixed Huffman）写入（PLAN-1246） |
+| `std.binenc` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | Base32、Base64URL、CBOR 与 MessagePack 编解码（PLAN-1246） |
+| `std.jsonwriter` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | 流式严格状态机 JSON Writer（PLAN-1246） |
+| `std.db` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | 数据库契约、线编码与纯 Auto 内存 SQL 子集/事务（PLAN-1246） |
 
 ## 2. L1 系统与宿主服务模块（`stdlib_sys_files` + 按需 opt-in 集合）
 

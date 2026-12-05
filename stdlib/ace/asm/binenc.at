@@ -1,0 +1,569 @@
+// ACE assembled stdlib L3 Pure-Auto Binary Encodings (PLAN-1246):
+// - Base32 (RFC 4648) & Base64URL (RFC 4648 §5)
+// - CBOR (RFC 8949) & MessagePack
+// Zero OS/platform imports.
+
+use std.bytes.utf8_len
+use std.bytes.byte_of
+use std.bytes.decode_utf8
+
+pub fn BINENC_OK() int { return 0 }
+pub fn BINENC_ERR_INVALID() int { return -1 }
+pub fn BINENC_ERR_TRUNCATED() int { return -2 }
+pub fn BINENC_ERR_TYPE() int { return -3 }
+
+fn binenc_str_to_utf8(s Str, out List<int>) int {
+    out.clear()
+    let n = s.len()
+    var i = 0
+    for (i < n) {
+        let p = s.char_at(i).to_codepoint()
+        let k = utf8_len(p)
+        var j = 0
+        for (j < k) { out.push(byte_of(p, j)); j = j + 1 }
+        i = i + 1
+    }
+    return 0
+}
+
+fn bytes_to_str(bs List<int>) Str {
+    let dec = decode_utf8(bs)
+    is dec {
+        Some(s) -> { return s }
+        None -> {}
+    }
+    return ""
+}
+
+// ---- 1. Base32 (RFC 4648) ---------------------------------------------------
+
+fn b32_char(v int) int {
+    if (v >= 0 && v <= 25) { return 65 + v }
+    if (v >= 26 && v <= 31) { return 50 + (v - 26) }
+    return 65
+}
+
+fn b32_val(c int) int {
+    if (c >= 65 && c <= 90) { return c - 65 }
+    if (c >= 97 && c <= 122) { return c - 97 }
+    if (c >= 50 && c <= 55) { return 26 + (c - 50) }
+    return -1
+}
+
+pub fn base32_encode(data List<int>) Str {
+    var out = List<int>.new()
+    let n = data.len()
+    var i = 0
+    for (i < n) {
+        let b0 = data.get(i) % 256
+        var b1 = 0
+        var b2 = 0
+        var b3 = 0
+        var b4 = 0
+        var cnt = 1
+        if (i + 1 < n) { b1 = data.get(i + 1) % 256; cnt = 2 }
+        if (i + 2 < n) { b2 = data.get(i + 2) % 256; cnt = 3 }
+        if (i + 3 < n) { b3 = data.get(i + 3) % 256; cnt = 4 }
+        if (i + 4 < n) { b4 = data.get(i + 4) % 256; cnt = 5 }
+
+        out.push(b32_char(b0 / 8))
+        out.push(b32_char(((b0 % 8) * 4) + (b1 / 64)))
+        if (cnt >= 2) {
+            out.push(b32_char((b1 / 2) % 32))
+            out.push(b32_char(((b1 % 2) * 16) + (b2 / 16)))
+        } else {
+            out.push(61); out.push(61)
+        }
+        if (cnt >= 3) {
+            out.push(b32_char(((b2 % 16) * 2) + (b3 / 128)))
+        } else {
+            out.push(61)
+        }
+        if (cnt >= 4) {
+            out.push(b32_char((b3 / 4) % 32))
+            out.push(b32_char(((b3 % 4) * 8) + (b4 / 32)))
+        } else {
+            out.push(61); out.push(61)
+        }
+        if (cnt >= 5) {
+            out.push(b32_char(b4 % 32))
+        } else {
+            out.push(61)
+        }
+        i = i + 5
+    }
+    return bytes_to_str(out)
+}
+
+pub fn base32_decode(s Str, out List<int>) int {
+    out.clear()
+    var sbs = List<int>.new()
+    binenc_str_to_utf8(s, sbs)
+    let n = sbs.len()
+    if (n == 0) { return 0 }
+    if ((n % 8) != 0) { return BINENC_ERR_INVALID() }
+    var i = 0
+    for (i < n) {
+        var pad = 0
+        var vals = List<int>.new()
+        var k = 0
+        for (k < 8) {
+            let c = sbs.get(i + k)
+            if (c == 61) {
+                pad = pad + 1
+                vals.push(0)
+            } else {
+                if (pad > 0) { return BINENC_ERR_INVALID() }
+                let v = b32_val(c)
+                if (v < 0) { return BINENC_ERR_INVALID() }
+                vals.push(v)
+            }
+            k = k + 1
+        }
+        if (pad > 0 && i + 8 != n) { return BINENC_ERR_INVALID() }
+        if (pad != 0 && pad != 1 && pad != 3 && pad != 4 && pad != 6) { return BINENC_ERR_INVALID() }
+        let v0 = vals.get(0); let v1 = vals.get(1); let v2 = vals.get(2); let v3 = vals.get(3)
+        let v4 = vals.get(4); let v5 = vals.get(5); let v6 = vals.get(6); let v7 = vals.get(7)
+        out.push(v0 * 8 + v1 / 4)
+        if (pad <= 4) { out.push(((v1 % 4) * 64) + (v2 * 2) + (v3 / 16)) }
+        if (pad <= 3) { out.push(((v3 % 16) * 16) + (v4 / 2)) }
+        if (pad <= 1) { out.push(((v4 % 2) * 128) + (v5 * 4) + (v6 / 8)) }
+        if (pad == 0) { out.push(((v6 % 8) * 32) + v7) }
+        i = i + 8
+    }
+    return 0
+}
+
+// ---- 2. Base64URL (RFC 4648 §5) ---------------------------------------------
+
+fn b64u_char(v int) int {
+    if (v >= 0 && v <= 25) { return 65 + v }
+    if (v >= 26 && v <= 51) { return 97 + (v - 26) }
+    if (v >= 52 && v <= 61) { return 48 + (v - 52) }
+    if (v == 62) { return 45 }
+    return 95
+}
+
+fn b64u_val(c int) int {
+    if (c >= 65 && c <= 90) { return c - 65 }
+    if (c >= 97 && c <= 122) { return 26 + (c - 97) }
+    if (c >= 48 && c <= 57) { return 52 + (c - 48) }
+    if (c == 45) { return 62 }
+    if (c == 95) { return 63 }
+    return -1
+}
+
+pub fn base64url_encode(data List<int>, padded bool) Str {
+    var out = List<int>.new()
+    let n = data.len()
+    var i = 0
+    for (i < n) {
+        let b0 = data.get(i) % 256
+        var b1 = 0
+        var b2 = 0
+        var cnt = 1
+        if (i + 1 < n) { b1 = data.get(i + 1) % 256; cnt = 2 }
+        if (i + 2 < n) { b2 = data.get(i + 2) % 256; cnt = 3 }
+        out.push(b64u_char(b0 / 4))
+        out.push(b64u_char(((b0 % 4) * 16) + (b1 / 16)))
+        if (cnt >= 2) {
+            out.push(b64u_char(((b1 % 16) * 4) + (b2 / 64)))
+        } else {
+            if (padded) { out.push(61) }
+        }
+        if (cnt >= 3) {
+            out.push(b64u_char(b2 % 64))
+        } else {
+            if (padded) { out.push(61) }
+        }
+        i = i + 3
+    }
+    return bytes_to_str(out)
+}
+
+pub fn base64url_decode(s Str, out List<int>) int {
+    out.clear()
+    var sbs = List<int>.new()
+    binenc_str_to_utf8(s, sbs)
+    var n = sbs.len()
+    if (n == 0) { return 0 }
+    for (n > 0 && sbs.get(n - 1) == 61) {
+        n = n - 1
+    }
+    if ((n % 4) == 1) { return BINENC_ERR_INVALID() }
+    var i = 0
+    for (i + 4 <= n) {
+        let v0 = b64u_val(sbs.get(i))
+        let v1 = b64u_val(sbs.get(i + 1))
+        let v2 = b64u_val(sbs.get(i + 2))
+        let v3 = b64u_val(sbs.get(i + 3))
+        if (v0 < 0 || v1 < 0 || v2 < 0 || v3 < 0) { return BINENC_ERR_INVALID() }
+        out.push(v0 * 4 + v1 / 16)
+        out.push(((v1 % 16) * 16) + v2 / 4)
+        out.push(((v2 % 4) * 64) + v3)
+        i = i + 4
+    }
+    let rem = n - i
+    if (rem == 2) {
+        let v0 = b64u_val(sbs.get(i))
+        let v1 = b64u_val(sbs.get(i + 1))
+        if (v0 < 0 || v1 < 0) { return BINENC_ERR_INVALID() }
+        out.push(v0 * 4 + v1 / 16)
+    } else {
+        if (rem == 3) {
+            let v0 = b64u_val(sbs.get(i))
+            let v1 = b64u_val(sbs.get(i + 1))
+            let v2 = b64u_val(sbs.get(i + 2))
+            if (v0 < 0 || v1 < 0 || v2 < 0) { return BINENC_ERR_INVALID() }
+            out.push(v0 * 4 + v1 / 16)
+            out.push(((v1 % 16) * 16) + v2 / 4)
+        }
+    }
+    return 0
+}
+
+// ---- 3. CBOR (RFC 8949) -----------------------------------------------------
+
+fn cbor_write_head(out List<int>, major int, val int) int {
+    let mb = major * 32
+    if (val < 24) {
+        out.push(mb + val)
+    } else {
+        if (val < 256) {
+            out.push(mb + 24)
+            out.push(val)
+        } else {
+            if (val < 65536) {
+                out.push(mb + 25)
+                out.push(val / 256)
+                out.push(val % 256)
+            } else {
+                out.push(mb + 26)
+                out.push((val / 16777216) % 256)
+                out.push((val / 65536) % 256)
+                out.push((val / 256) % 256)
+                out.push(val % 256)
+            }
+        }
+    }
+    return 0
+}
+
+pub fn cbor_enc_uint(out List<int>, v int) int {
+    if (v < 0) { return BINENC_ERR_INVALID() }
+    return cbor_write_head(out, 0, v)
+}
+
+pub fn cbor_enc_int(out List<int>, v int) int {
+    if (v >= 0) { return cbor_write_head(out, 0, v) }
+    return cbor_write_head(out, 1, -1 - v)
+}
+
+pub fn cbor_enc_bool(out List<int>, v bool) int {
+    if (v) { out.push(0xf5) } else { out.push(0xf4) }
+    return 0
+}
+
+pub fn cbor_enc_null(out List<int>) int {
+    out.push(0xf6)
+    return 0
+}
+
+pub fn cbor_enc_bytes(out List<int>, bs List<int>) int {
+    let n = bs.len()
+    cbor_write_head(out, 2, n)
+    var i = 0
+    for (i < n) { out.push(bs.get(i) % 256); i = i + 1 }
+    return 0
+}
+
+pub fn cbor_enc_str(out List<int>, s Str) int {
+    var sbs = List<int>.new()
+    binenc_str_to_utf8(s, sbs)
+    let n = sbs.len()
+    cbor_write_head(out, 3, n)
+    var i = 0
+    for (i < n) { out.push(sbs.get(i)); i = i + 1 }
+    return 0
+}
+
+pub fn cbor_enc_array_hdr(out List<int>, len int) int {
+    if (len < 0) { return BINENC_ERR_INVALID() }
+    return cbor_write_head(out, 4, len)
+}
+
+pub fn cbor_enc_map_hdr(out List<int>, len int) int {
+    if (len < 0) { return BINENC_ERR_INVALID() }
+    return cbor_write_head(out, 5, len)
+}
+
+pub fn cbor_dec_peek(buf List<int>, pos int, out_info List<int>) int {
+    // out_info: [major, arg_val, next_pos]
+    out_info.clear()
+    let n = buf.len()
+    if (pos < 0 || pos >= n) { return BINENC_ERR_TRUNCATED() }
+    let ib = buf.get(pos)
+    let major = ib / 32
+    let ai = ib % 32
+    var arg = ai
+    var np = pos + 1
+    if (ai == 24) {
+        if (np + 1 > n) { return BINENC_ERR_TRUNCATED() }
+        arg = buf.get(np)
+        np = np + 1
+    } else {
+        if (ai == 25) {
+            if (np + 2 > n) { return BINENC_ERR_TRUNCATED() }
+            arg = buf.get(np) * 256 + buf.get(np + 1)
+            np = np + 2
+        } else {
+            if (ai == 26) {
+                if (np + 4 > n) { return BINENC_ERR_TRUNCATED() }
+                arg = ((buf.get(np) * 256 + buf.get(np + 1)) * 256 + buf.get(np + 2)) * 256 + buf.get(np + 3)
+                np = np + 4
+            } else {
+                if (ai >= 27) { return BINENC_ERR_INVALID() }
+            }
+        }
+    }
+    out_info.push(major)
+    out_info.push(arg)
+    out_info.push(np)
+    return 0
+}
+
+pub fn cbor_dec_int(buf List<int>, pos int, out_val List<int>) int {
+    out_val.clear()
+    var info = List<int>.new()
+    let rc = cbor_dec_peek(buf, pos, info)
+    if (rc != 0) { return rc }
+    let maj = info.get(0)
+    let arg = info.get(1)
+    let np = info.get(2)
+    if (maj == 0) {
+        out_val.push(arg); out_val.push(np); return 0
+    }
+    if (maj == 1) {
+        out_val.push(-1 - arg); out_val.push(np); return 0
+    }
+    return BINENC_ERR_TYPE()
+}
+
+pub fn cbor_dec_str(buf List<int>, pos int, out_next List<int>) Str {
+    out_next.clear()
+    var info = List<int>.new()
+    let rc = cbor_dec_peek(buf, pos, info)
+    if (rc != 0 || info.get(0) != 3) { out_next.push(-1); return "" }
+    let slen = info.get(1)
+    let start = info.get(2)
+    if (start + slen > buf.len()) { out_next.push(-1); return "" }
+    var bs = List<int>.new()
+    var i = 0
+    for (i < slen) { bs.push(buf.get(start + i)); i = i + 1 }
+    out_next.push(start + slen)
+    return bytes_to_str(bs)
+}
+
+pub fn cbor_dec_bytes(buf List<int>, pos int, out_bytes List<int>, out_next List<int>) int {
+    out_bytes.clear()
+    out_next.clear()
+    var info = List<int>.new()
+    let rc = cbor_dec_peek(buf, pos, info)
+    if (rc != 0) { return rc }
+    if (info.get(0) != 2) { return BINENC_ERR_TYPE() }
+    let blen = info.get(1)
+    let start = info.get(2)
+    if (start + blen > buf.len()) { return BINENC_ERR_TRUNCATED() }
+    var i = 0
+    for (i < blen) { out_bytes.push(buf.get(start + i)); i = i + 1 }
+    out_next.push(start + blen)
+    return 0
+}
+
+// ---- 4. MessagePack ---------------------------------------------------------
+
+pub fn msgpack_enc_nil(out List<int>) int {
+    out.push(0xc0)
+    return 0
+}
+
+pub fn msgpack_enc_bool(out List<int>, v bool) int {
+    if (v) { out.push(0xc3) } else { out.push(0xc2) }
+    return 0
+}
+
+pub fn msgpack_enc_int(out List<int>, v int) int {
+    if (v >= 0 && v <= 127) {
+        out.push(v)
+        return 0
+    }
+    if (v >= -32 && v < 0) {
+        out.push(256 + v)
+        return 0
+    }
+    if (v >= -128 && v <= 127) {
+        out.push(0xd0)
+        if (v < 0) { out.push(256 + v) } else { out.push(v) }
+        return 0
+    }
+    if (v >= -32768 && v <= 32767) {
+        out.push(0xd1)
+        var uv = v
+        if (uv < 0) { uv = 65536 + uv }
+        out.push(uv / 256)
+        out.push(uv % 256)
+        return 0
+    }
+    out.push(0xd2)
+    var b3 = (v / 16777216) % 256
+    var b2 = (v / 65536) % 256
+    var b1 = (v / 256) % 256
+    var b0 = v % 256
+    if (b0 < 0) { b0 = b0 + 256 }
+    if (b1 < 0) { b1 = b1 + 256 }
+    if (b2 < 0) { b2 = b2 + 256 }
+    if (b3 < 0) { b3 = b3 + 256 }
+    out.push(b3); out.push(b2); out.push(b1); out.push(b0)
+    return 0
+}
+
+pub fn msgpack_enc_str(out List<int>, s Str) int {
+    var sbs = List<int>.new()
+    binenc_str_to_utf8(s, sbs)
+    let n = sbs.len()
+    if (n <= 31) {
+        out.push(0xa0 + n)
+    } else {
+        if (n < 256) {
+            out.push(0xd9); out.push(n)
+        } else {
+            out.push(0xda); out.push(n / 256); out.push(n % 256)
+        }
+    }
+    var i = 0
+    for (i < n) { out.push(sbs.get(i)); i = i + 1 }
+    return 0
+}
+
+pub fn msgpack_enc_bin(out List<int>, bs List<int>) int {
+    let n = bs.len()
+    if (n < 256) {
+        out.push(0xc4); out.push(n)
+    } else {
+        out.push(0xc5); out.push(n / 256); out.push(n % 256)
+    }
+    var i = 0
+    for (i < n) { out.push(bs.get(i) % 256); i = i + 1 }
+    return 0
+}
+
+pub fn msgpack_enc_array_hdr(out List<int>, len int) int {
+    if (len < 0) { return BINENC_ERR_INVALID() }
+    if (len <= 15) { out.push(0x90 + len); return 0 }
+    out.push(0xdc); out.push(len / 256); out.push(len % 256)
+    return 0
+}
+
+pub fn msgpack_enc_map_hdr(out List<int>, len int) int {
+    if (len < 0) { return BINENC_ERR_INVALID() }
+    if (len <= 15) { out.push(0x80 + len); return 0 }
+    out.push(0xde); out.push(len / 256); out.push(len % 256)
+    return 0
+}
+
+pub fn msgpack_dec_int(buf List<int>, pos int, out_val List<int>) int {
+    out_val.clear()
+    let n = buf.len()
+    if (pos < 0 || pos >= n) { return BINENC_ERR_TRUNCATED() }
+    let b = buf.get(pos)
+    if (b <= 0x7f) { out_val.push(b); out_val.push(pos + 1); return 0 }
+    if (b >= 0xe0) { out_val.push(b - 256); out_val.push(pos + 1); return 0 }
+    if (b == 0xcc) {
+        if (pos + 2 > n) { return BINENC_ERR_TRUNCATED() }
+        out_val.push(buf.get(pos + 1)); out_val.push(pos + 2); return 0
+    }
+    if (b == 0xd0) {
+        if (pos + 2 > n) { return BINENC_ERR_TRUNCATED() }
+        var v = buf.get(pos + 1)
+        if (v >= 128) { v = v - 256 }
+        out_val.push(v); out_val.push(pos + 2); return 0
+    }
+    if (b == 0xd1) {
+        if (pos + 3 > n) { return BINENC_ERR_TRUNCATED() }
+        var v = buf.get(pos + 1) * 256 + buf.get(pos + 2)
+        if (v >= 32768) { v = v - 65536 }
+        out_val.push(v); out_val.push(pos + 3); return 0
+    }
+    if (b == 0xd2) {
+        if (pos + 5 > n) { return BINENC_ERR_TRUNCATED() }
+        let u = ((buf.get(pos + 1) * 256 + buf.get(pos + 2)) * 256 + buf.get(pos + 3)) * 256 + buf.get(pos + 4)
+        out_val.push(u); out_val.push(pos + 5); return 0
+    }
+    return BINENC_ERR_TYPE()
+}
+
+pub fn msgpack_dec_str(buf List<int>, pos int, out_next List<int>) Str {
+    out_next.clear()
+    let n = buf.len()
+    if (pos < 0 || pos >= n) { out_next.push(-1); return "" }
+    let b = buf.get(pos)
+    var slen = -1
+    var start = pos + 1
+    if (b >= 0xa0 && b <= 0xbf) {
+        slen = b - 0xa0
+    } else {
+        if (b == 0xd9 && pos + 2 <= n) {
+            slen = buf.get(pos + 1); start = pos + 2
+        } else {
+            if (b == 0xda && pos + 3 <= n) {
+                slen = buf.get(pos + 1) * 256 + buf.get(pos + 2); start = pos + 3
+            }
+        }
+    }
+    if (slen < 0 || start + slen > n) { out_next.push(-1); return "" }
+    var bs = List<int>.new()
+    var i = 0
+    for (i < slen) { bs.push(buf.get(start + i)); i = i + 1 }
+    out_next.push(start + slen)
+    return bytes_to_str(bs)
+}
+
+pub fn msgpack_dec_bin(buf List<int>, pos int, out_bytes List<int>, out_next List<int>) int {
+    out_bytes.clear()
+    out_next.clear()
+    let n = buf.len()
+    if (pos < 0 || pos >= n) { return BINENC_ERR_TRUNCATED() }
+    let b = buf.get(pos)
+    var blen = -1
+    var start = pos + 2
+    if (b == 0xc4 && pos + 2 <= n) {
+        blen = buf.get(pos + 1); start = pos + 2
+    } else {
+        if (b == 0xc5 && pos + 3 <= n) {
+            blen = buf.get(pos + 1) * 256 + buf.get(pos + 2); start = pos + 3
+        } else {
+            return BINENC_ERR_TYPE()
+        }
+    }
+    if (start + blen > n) { return BINENC_ERR_TRUNCATED() }
+    var i = 0
+    for (i < blen) { out_bytes.push(buf.get(start + i)); i = i + 1 }
+    out_next.push(start + blen)
+    return 0
+}
+
+pub fn msgpack_dec_hdr(buf List<int>, pos int, out_info List<int>) int {
+    // out_info: [kind (1=array,2=map,3=nil,4=bool), val_or_len, next_pos]
+    out_info.clear()
+    let n = buf.len()
+    if (pos < 0 || pos >= n) { return BINENC_ERR_TRUNCATED() }
+    let b = buf.get(pos)
+    if (b == 0xc0) { out_info.push(3); out_info.push(0); out_info.push(pos + 1); return 0 }
+    if (b == 0xc2) { out_info.push(4); out_info.push(0); out_info.push(pos + 1); return 0 }
+    if (b == 0xc3) { out_info.push(4); out_info.push(1); out_info.push(pos + 1); return 0 }
+    if (b >= 0x90 && b <= 0x9f) { out_info.push(1); out_info.push(b - 0x90); out_info.push(pos + 1); return 0 }
+    if (b == 0xdc && pos + 3 <= n) { out_info.push(1); out_info.push(buf.get(pos + 1) * 256 + buf.get(pos + 2)); out_info.push(pos + 3); return 0 }
+    if (b >= 0x80 && b <= 0x8f) { out_info.push(2); out_info.push(b - 0x80); out_info.push(pos + 1); return 0 }
+    if (b == 0xde && pos + 3 <= n) { out_info.push(2); out_info.push(buf.get(pos + 1) * 256 + buf.get(pos + 2)); out_info.push(pos + 3); return 0 }
+    return BINENC_ERR_TYPE()
+}

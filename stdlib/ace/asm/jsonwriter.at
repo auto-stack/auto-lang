@@ -1,0 +1,317 @@
+// ACE assembled stdlib L3 Pure-Auto Streaming JSON Writer (PLAN-1246).
+// Strict container/key/value state machine, compact and pretty output.
+// Interoperates with std.jsonstream. Zero OS/platform imports.
+
+use std.bytes.utf8_len
+use std.bytes.byte_of
+use std.bytes.decode_utf8
+use std.conv.from_int
+
+pub fn JW_OK() int { return 0 }
+pub fn JW_ERR_STATE() int { return -1 }
+pub fn JW_ERR_DEPTH() int { return -2 }
+pub fn JW_ERR_INVALID_NUM() int { return -3 }
+
+// State layout in jw List<int>:
+//   0: err (0=ok)
+//   1: indent (0=compact, >0=spaces per level)
+//   2: expect_val (0=normal, 1=just wrote key, expecting value)
+//   3: depth (0..64)
+//   4: root_done (0=no root written yet, 1=root value started/written)
+//   5..68: stack[0..63] (1=arr empty, 2=arr non-empty, 3=obj empty, 4=obj non-empty)
+//   69..: UTF-8 output bytes
+
+fn jw_init(indent int) List<int> {
+    var jw = List<int>.new()
+    jw.push(0)
+    var ind = indent
+    if (ind < 0) { ind = 0 }
+    jw.push(ind)
+    jw.push(0)
+    jw.push(0)
+    jw.push(0)
+    var i = 0
+    for (i < 64) { jw.push(0); i = i + 1 }
+    return jw
+}
+
+pub fn jw_new() List<int> {
+    return jw_init(0)
+}
+
+pub fn jw_new_pretty(indent int) List<int> {
+    return jw_init(indent)
+}
+
+pub fn jw_last_err(jw List<int>) int {
+    if (jw.len() < 69) { return JW_ERR_STATE() }
+    return jw.get(0)
+}
+
+fn jw_str_to_utf8(s Str, out List<int>) int {
+    out.clear()
+    let n = s.len()
+    var i = 0
+    for (i < n) {
+        let p = s.char_at(i).to_codepoint()
+        let k = utf8_len(p)
+        var j = 0
+        for (j < k) { out.push(byte_of(p, j)); j = j + 1 }
+        i = i + 1
+    }
+    return 0
+}
+
+fn jw_push_str_raw(jw List<int>, s Str) int {
+    var bs = List<int>.new()
+    jw_str_to_utf8(s, bs)
+    let n = bs.len()
+    var i = 0
+    for (i < n) {
+        jw.push(bs.get(i))
+        i = i + 1
+    }
+    return 0
+}
+
+fn jw_push_indent(jw List<int>, depth int) int {
+    let ind = jw.get(1)
+    if (ind <= 0) { return 0 }
+    jw.push(10) // '\n'
+    let total = depth * ind
+    var i = 0
+    for (i < total) {
+        jw.push(32)
+        i = i + 1
+    }
+    return 0
+}
+
+fn jw_before_val(jw List<int>) int {
+    if (jw.get(0) != 0) { return jw.get(0) }
+    let d = jw.get(3)
+    if (d == 0) {
+        if (jw.get(4) != 0) {
+            jw.set(0, JW_ERR_STATE())
+            return JW_ERR_STATE()
+        }
+        jw.set(4, 1)
+        return 0
+    }
+    let top = jw.get(5 + d - 1)
+    if (top == 3 || top == 4) {
+        // Inside object: must have expect_val == 1
+        if (jw.get(2) != 1) {
+            jw.set(0, JW_ERR_STATE())
+            return JW_ERR_STATE()
+        }
+        jw.set(2, 0)
+        return 0
+    }
+    // Inside array
+    if (top == 2) {
+        jw.push(44) // ','
+    } else {
+        jw.set(5 + d - 1, 2)
+    }
+    jw_push_indent(jw, d)
+    return 0
+}
+
+fn jw_hex_digit(v int) int {
+    if (v < 10) { return 48 + v }
+    return 97 + (v - 10)
+}
+
+fn jw_write_escaped(jw List<int>, s Str) int {
+    jw.push(34) // '"'
+    var bs = List<int>.new()
+    jw_str_to_utf8(s, bs)
+    let n = bs.len()
+    var i = 0
+    for (i < n) {
+        let b = bs.get(i)
+        if (b == 34) { jw.push(92); jw.push(34) }
+        else { if (b == 92) { jw.push(92); jw.push(92) }
+        else { if (b == 8) { jw.push(92); jw.push(98) }
+        else { if (b == 12) { jw.push(92); jw.push(102) }
+        else { if (b == 10) { jw.push(92); jw.push(110) }
+        else { if (b == 13) { jw.push(92); jw.push(114) }
+        else { if (b == 9) { jw.push(92); jw.push(116) }
+        else { if (b < 32) {
+            jw.push(92); jw.push(117); jw.push(48); jw.push(48)
+            jw.push(jw_hex_digit(b / 16))
+            jw.push(jw_hex_digit(b % 16))
+        } else {
+            jw.push(b)
+        } } } } } } } }
+        i = i + 1
+    }
+    jw.push(34)
+    return 0
+}
+
+pub fn jw_begin_obj(jw List<int>) int {
+    let rc = jw_before_val(jw)
+    if (rc != 0) { return rc }
+    let d = jw.get(3)
+    if (d >= 64) { jw.set(0, JW_ERR_DEPTH()); return JW_ERR_DEPTH() }
+    jw.push(123) // '{'
+    jw.set(5 + d, 3)
+    jw.set(3, d + 1)
+    return 0
+}
+
+pub fn jw_end_obj(jw List<int>) int {
+    if (jw.get(0) != 0) { return jw.get(0) }
+    let d = jw.get(3)
+    if (d <= 0 || jw.get(2) != 0) { jw.set(0, JW_ERR_STATE()); return JW_ERR_STATE() }
+    let top = jw.get(5 + d - 1)
+    if (top != 3 && top != 4) { jw.set(0, JW_ERR_STATE()); return JW_ERR_STATE() }
+    jw.set(3, d - 1)
+    if (top == 4) {
+        jw_push_indent(jw, d - 1)
+    }
+    jw.push(125) // '}'
+    return 0
+}
+
+pub fn jw_begin_arr(jw List<int>) int {
+    let rc = jw_before_val(jw)
+    if (rc != 0) { return rc }
+    let d = jw.get(3)
+    if (d >= 64) { jw.set(0, JW_ERR_DEPTH()); return JW_ERR_DEPTH() }
+    jw.push(91) // '['
+    jw.set(5 + d, 1)
+    jw.set(3, d + 1)
+    return 0
+}
+
+pub fn jw_end_arr(jw List<int>) int {
+    if (jw.get(0) != 0) { return jw.get(0) }
+    let d = jw.get(3)
+    if (d <= 0) { jw.set(0, JW_ERR_STATE()); return JW_ERR_STATE() }
+    let top = jw.get(5 + d - 1)
+    if (top != 1 && top != 2) { jw.set(0, JW_ERR_STATE()); return JW_ERR_STATE() }
+    jw.set(3, d - 1)
+    if (top == 2) {
+        jw_push_indent(jw, d - 1)
+    }
+    jw.push(93) // ']'
+    return 0
+}
+
+pub fn jw_key(jw List<int>, k Str) int {
+    if (jw.get(0) != 0) { return jw.get(0) }
+    let d = jw.get(3)
+    if (d <= 0 || jw.get(2) != 0) { jw.set(0, JW_ERR_STATE()); return JW_ERR_STATE() }
+    let top = jw.get(5 + d - 1)
+    if (top != 3 && top != 4) { jw.set(0, JW_ERR_STATE()); return JW_ERR_STATE() }
+    if (top == 4) {
+        jw.push(44) // ','
+    } else {
+        jw.set(5 + d - 1, 4)
+    }
+    jw_push_indent(jw, d)
+    jw_write_escaped(jw, k)
+    jw.push(58) // ':'
+    if (jw.get(1) > 0) { jw.push(32) }
+    jw.set(2, 1)
+    return 0
+}
+
+pub fn jw_str(jw List<int>, s Str) int {
+    let rc = jw_before_val(jw)
+    if (rc != 0) { return rc }
+    return jw_write_escaped(jw, s)
+}
+
+pub fn jw_int(jw List<int>, v int) int {
+    let rc = jw_before_val(jw)
+    if (rc != 0) { return rc }
+    return jw_push_str_raw(jw, from_int(v))
+}
+
+pub fn jw_bool(jw List<int>, v bool) int {
+    let rc = jw_before_val(jw)
+    if (rc != 0) { return rc }
+    if (v) { return jw_push_str_raw(jw, "true") }
+    return jw_push_str_raw(jw, "false")
+}
+
+pub fn jw_null(jw List<int>) int {
+    let rc = jw_before_val(jw)
+    if (rc != 0) { return rc }
+    return jw_push_str_raw(jw, "null")
+}
+
+fn jw_is_valid_json_num_bytes(bs List<int>) bool {
+    let n = bs.len()
+    if (n == 0) { return false }
+    var i = 0
+    if (bs.get(i) == 45) {
+        i = i + 1
+        if (i >= n) { return false }
+    }
+    let d0 = bs.get(i)
+    if (d0 == 48) {
+        i = i + 1
+    } else {
+        if (d0 >= 49 && d0 <= 57) {
+            i = i + 1
+            for (i < n && bs.get(i) >= 48 && bs.get(i) <= 57) { i = i + 1 }
+        } else {
+            return false
+        }
+    }
+    if (i < n && bs.get(i) == 46) {
+        i = i + 1
+        if (i >= n || bs.get(i) < 48 || bs.get(i) > 57) { return false }
+        for (i < n && bs.get(i) >= 48 && bs.get(i) <= 57) { i = i + 1 }
+    }
+    if (i < n && (bs.get(i) == 101 || bs.get(i) == 69)) {
+        i = i + 1
+        if (i < n && (bs.get(i) == 43 || bs.get(i) == 45)) { i = i + 1 }
+        if (i >= n || bs.get(i) < 48 || bs.get(i) > 57) { return false }
+        for (i < n && bs.get(i) >= 48 && bs.get(i) <= 57) { i = i + 1 }
+    }
+    return i == n
+}
+
+pub fn jw_raw_num(jw List<int>, num_lex Str) int {
+    var bs = List<int>.new()
+    jw_str_to_utf8(num_lex, bs)
+    if (!jw_is_valid_json_num_bytes(bs)) {
+        jw.set(0, JW_ERR_INVALID_NUM())
+        return JW_ERR_INVALID_NUM()
+    }
+    let rc = jw_before_val(jw)
+    if (rc != 0) { return rc }
+    var i = 0
+    for (i < bs.len()) {
+        jw.push(bs.get(i))
+        i = i + 1
+    }
+    return 0
+}
+
+pub fn jw_finish(jw List<int>) Str {
+    if (jw.get(0) != 0) { return "" }
+    if (jw.get(3) != 0 || jw.get(4) == 0 || jw.get(2) != 0) {
+        jw.set(0, JW_ERR_STATE())
+        return ""
+    }
+    var bs = List<int>.new()
+    var i = 69
+    let n = jw.len()
+    for (i < n) {
+        bs.push(jw.get(i))
+        i = i + 1
+    }
+    let dec = decode_utf8(bs)
+    is dec {
+        Some(s) -> { return s }
+        None -> {}
+    }
+    return ""
+}

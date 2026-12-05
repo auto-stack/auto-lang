@@ -1,0 +1,357 @@
+// ACE assembled stdlib L3 Pure-Auto POSIX USTAR & .tar.gz module (PLAN-1246).
+// Zero OS/platform imports.
+
+use std.bytes.utf8_len
+use std.bytes.byte_of
+use std.bytes.decode_utf8
+use std.gzip.gzip_compress_bytes
+use std.gzip.gzip_decompress_bytes
+
+pub fn TAR_OK() int { return 0 }
+pub fn TAR_ERR_CORRUPT() int { return -1 }
+pub fn TAR_ERR_UNSAFE_PATH() int { return -2 }
+pub fn TAR_ERR_INVALID_ARG() int { return -3 }
+pub fn TAR_ERR_NOT_FOUND() int { return -4 }
+pub fn TAR_ERR_OVER_LIMIT() int { return -5 }
+
+pub fn TAR_TYPE_FILE() int { return 48 }
+pub fn TAR_TYPE_DIR() int { return 53 }
+
+fn tar_str_to_utf8(s Str, out List<int>) int {
+    out.clear()
+    let n = s.len()
+    var i = 0
+    for (i < n) {
+        let p = s.char_at(i).to_codepoint()
+        let k = utf8_len(p)
+        var j = 0
+        for (j < k) { out.push(byte_of(p, j)); j = j + 1 }
+        i = i + 1
+    }
+    return 0
+}
+
+fn tar_is_safe_path_bytes(bs List<int>) bool {
+    let n = bs.len()
+    if (n <= 0 || n > 100) { return false }
+    if (bs.get(0) == 47 || bs.get(0) == 92) { return false }
+    var i = 0
+    var seg_start = 0
+    for (i <= n) {
+        var b = 47
+        if (i < n) { b = bs.get(i) }
+        if (b == 0 || b == 92 || b == 58) { return false }
+        if (b == 47) {
+            let seg_len = i - seg_start
+            if (seg_len == 2 && bs.get(seg_start) == 46 && bs.get(seg_start + 1) == 46) {
+                return false
+            }
+            seg_start = i + 1
+        }
+        i = i + 1
+    }
+    return true
+}
+
+fn tar_is_safe_path(name Str) bool {
+    var bs = List<int>.new()
+    tar_str_to_utf8(name, bs)
+    return tar_is_safe_path_bytes(bs)
+}
+
+fn tar_write_octal(buf List<int>, off int, width int, val int) int {
+    // Writes width-1 octal digits followed by NUL (0)
+    var v = val
+    if (v < 0) { v = 0 }
+    var i = width - 2
+    for (i >= 0) {
+        buf.set(off + i, 48 + (v % 8))
+        v = v / 8
+        i = i - 1
+    }
+    buf.set(off + width - 1, 0)
+    return 0
+}
+
+fn tar_write_str(buf List<int>, off int, max_len int, s Str) int {
+    var bs = List<int>.new()
+    tar_str_to_utf8(s, bs)
+    let n = bs.len()
+    var i = 0
+    for (i < n && i < max_len) {
+        buf.set(off + i, bs.get(i))
+        i = i + 1
+    }
+    return 0
+}
+
+fn tar_append_header_bytes(w List<int>, nbs List<int>, size int, mode int, typeflag int) int {
+    let hdr_off = w.len()
+    var i = 0
+    for (i < 512) {
+        w.push(0)
+        i = i + 1
+    }
+    let n = nbs.len()
+    i = 0
+    for (i < n && i < 100) {
+        w.set(hdr_off + i, nbs.get(i))
+        i = i + 1
+    }
+    tar_write_octal(w, hdr_off + 100, 8, mode)
+    tar_write_octal(w, hdr_off + 108, 8, 0)
+    tar_write_octal(w, hdr_off + 116, 8, 0)
+    tar_write_octal(w, hdr_off + 124, 12, size)
+    tar_write_octal(w, hdr_off + 136, 12, 0)
+    // Checksum field initially 8 spaces (32)
+    i = 0
+    for (i < 8) {
+        w.set(hdr_off + 148 + i, 32)
+        i = i + 1
+    }
+    w.set(hdr_off + 156, typeflag)
+    // ustar\0 + 00
+    w.set(hdr_off + 257, 117); w.set(hdr_off + 258, 115); w.set(hdr_off + 259, 116)
+    w.set(hdr_off + 260, 97); w.set(hdr_off + 261, 114); w.set(hdr_off + 262, 0)
+    w.set(hdr_off + 263, 48); w.set(hdr_off + 264, 48)
+
+    var sum = 0
+    i = 0
+    for (i < 512) {
+        sum = sum + w.get(hdr_off + i)
+        i = i + 1
+    }
+    tar_write_octal(w, hdr_off + 148, 7, sum)
+    w.set(hdr_off + 155, 32)
+    return 0
+}
+
+pub fn tar_writer_new() List<int> {
+    return List<int>.new()
+}
+
+pub fn tar_writer_add_file(w List<int>, name Str, data List<int>, mode int) int {
+    var nbs = List<int>.new()
+    tar_str_to_utf8(name, nbs)
+    if (!tar_is_safe_path_bytes(nbs)) { return TAR_ERR_UNSAFE_PATH() }
+    let n = data.len()
+    var i = 0
+    for (i < n) {
+        let b = data.get(i)
+        if (b < 0 || b > 255) { return TAR_ERR_INVALID_ARG() }
+        i = i + 1
+    }
+    tar_append_header_bytes(w, nbs, n, mode, TAR_TYPE_FILE())
+    i = 0
+    for (i < n) {
+        w.push(data.get(i))
+        i = i + 1
+    }
+    let rem = n % 512
+    if (rem != 0) {
+        let pad = 512 - rem
+        var p = 0
+        for (p < pad) {
+            w.push(0)
+            p = p + 1
+        }
+    }
+    return 0
+}
+
+pub fn tar_writer_add_dir(w List<int>, name Str, mode int) int {
+    var nbs = List<int>.new()
+    tar_str_to_utf8(name, nbs)
+    if (!tar_is_safe_path_bytes(nbs)) { return TAR_ERR_UNSAFE_PATH() }
+    tar_append_header_bytes(w, nbs, 0, mode, TAR_TYPE_DIR())
+    return 0
+}
+
+pub fn tar_writer_finish(w List<int>, out List<int>) int {
+    out.clear()
+    var i = 0
+    let n = w.len()
+    for (i < n) {
+        out.push(w.get(i))
+        i = i + 1
+    }
+    i = 0
+    for (i < 1024) {
+        out.push(0)
+        i = i + 1
+    }
+    return 0
+}
+
+fn tar_is_zero_block(raw List<int>, off int) bool {
+    var i = 0
+    for (i < 512) {
+        if (raw.get(off + i) != 0) { return false }
+        i = i + 1
+    }
+    return true
+}
+
+fn tar_parse_octal(raw List<int>, off int, width int) int {
+    var i = 0
+    for (i < width && (raw.get(off + i) == 32 || raw.get(off + i) == 0)) {
+        i = i + 1
+    }
+    if (i >= width) { return 0 }
+    var acc = 0
+    for (i < width) {
+        let c = raw.get(off + i)
+        if (c == 0 || c == 32) { break }
+        if (c < 48 || c > 55) { return -1 }
+        acc = acc * 8 + (c - 48)
+        i = i + 1
+    }
+    return acc
+}
+
+fn tar_cstr_len(raw List<int>, off int, max_len int) int {
+    var i = 0
+    for (i < max_len) {
+        if (raw.get(off + i) == 0) { return i }
+        i = i + 1
+    }
+    return max_len
+}
+
+pub fn tar_open(raw List<int>) List<int> {
+    // [err, count, (name_off, name_len, data_off, data_len, typeflag)...]
+    var tr = List<int>.new()
+    tr.push(0)
+    tr.push(0)
+    let n = raw.len()
+    if (n < 1024 || (n % 512) != 0) {
+        tr.set(0, TAR_ERR_CORRUPT())
+        return tr
+    }
+    var pos = 0
+    var count = 0
+    for (pos + 512 <= n) {
+        if (tar_is_zero_block(raw, pos)) { break }
+        let want_sum = tar_parse_octal(raw, pos + 148, 8)
+        if (want_sum < 0) { tr.set(0, TAR_ERR_CORRUPT()); return tr }
+        var sum = 0
+        var i = 0
+        for (i < 512) {
+            if (i >= 148 && i < 156) {
+                sum = sum + 32
+            } else {
+                sum = sum + raw.get(pos + i)
+            }
+            i = i + 1
+        }
+        if (sum != want_sum) { tr.set(0, TAR_ERR_CORRUPT()); return tr }
+        let nlen = tar_cstr_len(raw, pos, 100)
+        var nbytes = List<int>.new()
+        i = 0
+        for (i < nlen) { nbytes.push(raw.get(pos + i)); i = i + 1 }
+        let dec = decode_utf8(nbytes)
+        var name_ok = false
+        is dec {
+            Some(nm) -> {
+                if (tar_is_safe_path(nm)) { name_ok = true }
+            }
+            None -> {}
+        }
+        if (!name_ok) { tr.set(0, TAR_ERR_UNSAFE_PATH()); return tr }
+        let sz = tar_parse_octal(raw, pos + 124, 12)
+        if (sz < 0) { tr.set(0, TAR_ERR_CORRUPT()); return tr }
+        let tf = raw.get(pos + 156)
+        let data_off = pos + 512
+        let blocks = (sz + 511) / 512
+        let next_pos = data_off + blocks * 512
+        if (next_pos > n) { tr.set(0, TAR_ERR_CORRUPT()); return tr }
+        tr.push(pos)
+        tr.push(nlen)
+        tr.push(data_off)
+        tr.push(sz)
+        tr.push(tf)
+        count = count + 1
+        pos = next_pos
+    }
+    tr.set(1, count)
+    return tr
+}
+
+pub fn tar_ok(tr List<int>) bool {
+    if (tr.len() < 2) { return false }
+    return tr.get(0) == 0
+}
+
+pub fn tar_err(tr List<int>) int {
+    if (tr.len() < 1) { return TAR_ERR_CORRUPT() }
+    return tr.get(0)
+}
+
+pub fn tar_entry_count(tr List<int>) int {
+    if (!tar_ok(tr)) { return 0 }
+    return tr.get(1)
+}
+
+pub fn tar_entry_name(tr List<int>, raw List<int>, idx int) Str {
+    if (!tar_ok(tr) || idx < 0 || idx >= tr.get(1)) { return "" }
+    let base = 2 + idx * 5
+    let noff = tr.get(base)
+    let nlen = tr.get(base + 1)
+    var bs = List<int>.new()
+    var i = 0
+    for (i < nlen) {
+        bs.push(raw.get(noff + i))
+        i = i + 1
+    }
+    let dec = decode_utf8(bs)
+    is dec {
+        Some(s) -> { return s }
+        None -> {}
+    }
+    return ""
+}
+
+pub fn tar_entry_size(tr List<int>, idx int) int {
+    if (!tar_ok(tr) || idx < 0 || idx >= tr.get(1)) { return -1 }
+    return tr.get(2 + idx * 5 + 3)
+}
+
+pub fn tar_entry_type(tr List<int>, idx int) int {
+    if (!tar_ok(tr) || idx < 0 || idx >= tr.get(1)) { return -1 }
+    return tr.get(2 + idx * 5 + 4)
+}
+
+pub fn tar_find_entry(tr List<int>, raw List<int>, name Str) int {
+    if (!tar_ok(tr)) { return -1 }
+    let cnt = tr.get(1)
+    var i = 0
+    for (i < cnt) {
+        if (tar_entry_name(tr, raw, i) == name) { return i }
+        i = i + 1
+    }
+    return -1
+}
+
+pub fn tar_read_entry_bytes(tr List<int>, raw List<int>, idx int, max_bytes int, out List<int>) int {
+    out.clear()
+    if (!tar_ok(tr) || idx < 0 || idx >= tr.get(1)) { return TAR_ERR_NOT_FOUND() }
+    let base = 2 + idx * 5
+    let doff = tr.get(base + 2)
+    let dlen = tr.get(base + 3)
+    if (dlen > max_bytes) { return TAR_ERR_OVER_LIMIT() }
+    if (doff + dlen > raw.len()) { return TAR_ERR_CORRUPT() }
+    var i = 0
+    for (i < dlen) {
+        out.push(raw.get(doff + i))
+        i = i + 1
+    }
+    return 0
+}
+
+pub fn targz_compress(tar_raw List<int>, out List<int>) int {
+    return gzip_compress_bytes(tar_raw, out)
+}
+
+pub fn targz_decompress(gz_raw List<int>, max_bytes int, out List<int>) int {
+    return gzip_decompress_bytes(gz_raw, max_bytes, out)
+}

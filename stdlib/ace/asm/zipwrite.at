@@ -1,0 +1,402 @@
+// ACE assembled stdlib L3 Pure-Auto ZIP Writer (Method 0 Stored + Method 8 Deflated) (PLAN-1246).
+// Interoperates with std.archive.zip_reader_open_bytes. Zero OS/platform imports.
+
+use std.bytes.utf8_len
+use std.bytes.byte_of
+use std.digest.crc32_new
+use std.digest.crc32_update
+use std.digest.crc32_finalize_hi
+use std.digest.crc32_peek_lo
+
+pub fn ZIPW_OK() int { return 0 }
+pub fn ZIPW_ERR_INVALID_ARG() int { return -1 }
+pub fn ZIPW_ERR_UNSAFE_PATH() int { return -2 }
+pub fn ZIPW_ERR_TOO_LARGE() int { return -3 }
+
+fn zipw_str_to_utf8(s Str, out List<int>) int {
+    out.clear()
+    let n = s.len()
+    var i = 0
+    for (i < n) {
+        let p = s.char_at(i).to_codepoint()
+        let k = utf8_len(p)
+        var j = 0
+        for (j < k) { out.push(byte_of(p, j)); j = j + 1 }
+        i = i + 1
+    }
+    return 0
+}
+
+fn zipw_is_safe_path_bytes(bs List<int>) bool {
+    let n = bs.len()
+    if (n <= 0 || n > 1024) { return false }
+    if (bs.get(0) == 47 || bs.get(0) == 92) { return false }
+    var i = 0
+    var seg_start = 0
+    for (i <= n) {
+        var b = 47
+        if (i < n) { b = bs.get(i) }
+        if (b == 0 || b == 92 || b == 58) { return false }
+        if (b == 47) {
+            let seg_len = i - seg_start
+            if (seg_len == 2 && bs.get(seg_start) == 46 && bs.get(seg_start + 1) == 46) {
+                return false
+            }
+            seg_start = i + 1
+        }
+        i = i + 1
+    }
+    return true
+}
+
+fn push_u16_le(out List<int>, v int) int {
+    out.push(v % 256)
+    out.push((v / 256) % 256)
+    return 0
+}
+
+fn push_u32_le_lohi(out List<int>, lo int, hi int) int {
+    out.push(lo % 256)
+    out.push((lo / 256) % 256)
+    out.push(hi % 256)
+    out.push((hi / 256) % 256)
+    return 0
+}
+
+fn push_u32_le(out List<int>, v int) int {
+    out.push(v % 256)
+    out.push((v / 256) % 256)
+    out.push((v / 65536) % 256)
+    out.push((v / 16777216) % 256)
+    return 0
+}
+
+fn read_u16_le(buf List<int>, off int) int {
+    return buf.get(off) + buf.get(off + 1) * 256
+}
+
+fn read_u32_le_trunc(buf List<int>, off int) int {
+    return buf.get(off) + buf.get(off + 1) * 256 + buf.get(off + 2) * 65536
+}
+
+// ---- RFC 1951 Deflate (BTYPE=1 Fixed Huffman + LZ77) -----------------------
+
+fn bw_push_bits_lsb(bw List<int>, val int, nbits int) int {
+    // bw: [bitbuf, bitcnt, bytes...]
+    var bb = bw.get(0)
+    var bc = bw.get(1)
+    var i = 0
+    var v = val
+    for (i < nbits) {
+        let bit = v % 2
+        v = v / 2
+        var p = 1
+        var k = 0
+        for (k < bc) { p = p * 2; k = k + 1 }
+        bb = bb + bit * p
+        bc = bc + 1
+        if (bc == 8) {
+            bw.push(bb)
+            bb = 0
+            bc = 0
+        }
+        i = i + 1
+    }
+    bw.set(0, bb)
+    bw.set(1, bc)
+    return 0
+}
+
+fn bw_push_bits_msb(bw List<int>, code int, nbits int) int {
+    // Huffman codes are written MSB-first into the LSB-first DEFLATE bit stream.
+    var i = nbits - 1
+    for (i >= 0) {
+        var p = 1
+        var k = 0
+        for (k < i) { p = p * 2; k = k + 1 }
+        let bit = (code / p) % 2
+        bw_push_bits_lsb(bw, bit, 1)
+        i = i - 1
+    }
+    return 0
+}
+
+fn emit_fixed_lit_len(bw List<int>, sym int) int {
+    if (sym <= 143) {
+        bw_push_bits_msb(bw, 0x30 + sym, 8)
+    } else {
+        if (sym <= 255) {
+            bw_push_bits_msb(bw, 0x190 + (sym - 144), 9)
+        } else {
+            if (sym <= 279) {
+                bw_push_bits_msb(bw, sym - 256, 7)
+            } else {
+                bw_push_bits_msb(bw, 0xc0 + (sym - 280), 8)
+            }
+        }
+    }
+    return 0
+}
+
+fn emit_length(bw List<int>, length int) int {
+    if (length == 258) {
+        emit_fixed_lit_len(bw, 285)
+        return 0
+    }
+    // Base lengths for codes 257..284
+    if (length <= 10) {
+        emit_fixed_lit_len(bw, 257 + (length - 3))
+        return 0
+    }
+    var bases = List<int>.new()
+    bases.push(11); bases.push(13); bases.push(15); bases.push(17)
+    bases.push(19); bases.push(23); bases.push(27); bases.push(31)
+    bases.push(35); bases.push(43); bases.push(51); bases.push(59)
+    bases.push(67); bases.push(83); bases.push(99); bases.push(115)
+    bases.push(131); bases.push(163); bases.push(195); bases.push(227)
+    var idx = 0
+    for (idx < 20) {
+        let base = bases.get(idx)
+        let ebits = (idx / 4) + 1
+        var span = 1
+        var k = 0
+        for (k < ebits) { span = span * 2; k = k + 1 }
+        if (length >= base && length < base + span) {
+            emit_fixed_lit_len(bw, 265 + idx)
+            bw_push_bits_lsb(bw, length - base, ebits)
+            return 0
+        }
+        idx = idx + 1
+    }
+    return 0
+}
+
+fn emit_distance(bw List<int>, dist int) int {
+    if (dist <= 4) {
+        bw_push_bits_msb(bw, dist - 1, 5)
+        return 0
+    }
+    var base = 5
+    var code = 4
+    var ebits = 1
+    for (code < 30) {
+        var span = 1
+        var k = 0
+        for (k < ebits) { span = span * 2; k = k + 1 }
+        if (dist >= base && dist < base + span) {
+            bw_push_bits_msb(bw, code, 5)
+            bw_push_bits_lsb(bw, dist - base, ebits)
+            return 0
+        }
+        base = base + span
+        code = code + 1
+        if (dist >= base && dist < base + span) {
+            bw_push_bits_msb(bw, code, 5)
+            bw_push_bits_lsb(bw, dist - base, ebits)
+            return 0
+        }
+        base = base + span
+        code = code + 1
+        ebits = ebits + 1
+    }
+    return 0
+}
+
+fn deflate_fixed(data List<int>, out List<int>) int {
+    out.clear()
+    var bw = List<int>.new()
+    bw.push(0)
+    bw.push(0)
+    // BFINAL=1, BTYPE=01 (LSB-first: 1, then 01 -> 3 bits: 0b011 = 3)
+    bw_push_bits_lsb(bw, 1, 1)
+    bw_push_bits_lsb(bw, 1, 2)
+
+    let n = data.len()
+    // 3-byte hash table for LZ77
+    let hsz = 4096
+    var head = List<int>.new()
+    var i = 0
+    for (i < hsz) { head.push(-1); i = i + 1 }
+
+    var pos = 0
+    for (pos < n) {
+        var best_len = 0
+        var best_dist = 0
+        if (pos + 2 < n) {
+            let b0 = data.get(pos)
+            let b1 = data.get(pos + 1)
+            let b2 = data.get(pos + 2)
+            let h = ((b0 * 257 + b1 * 17 + b2) % hsz)
+            let cand = head.get(h)
+            head.set(h, pos)
+            if (cand >= 0 && pos - cand <= 32768) {
+                var mlen = 0
+                for (mlen < 258 && pos + mlen < n && data.get(cand + mlen) == data.get(pos + mlen)) {
+                    mlen = mlen + 1
+                }
+                if (mlen >= 3) {
+                    best_len = mlen
+                    best_dist = pos - cand
+                }
+            }
+        }
+        if (best_len >= 3) {
+            emit_length(bw, best_len)
+            emit_distance(bw, best_dist)
+            // Update hash for skipped positions
+            var s = 1
+            for (s < best_len && pos + s + 2 < n) {
+                let b0 = data.get(pos + s)
+                let b1 = data.get(pos + s + 1)
+                let b2 = data.get(pos + s + 2)
+                let h = ((b0 * 257 + b1 * 17 + b2) % hsz)
+                head.set(h, pos + s)
+                s = s + 1
+            }
+            pos = pos + best_len
+        } else {
+            emit_fixed_lit_len(bw, data.get(pos))
+            pos = pos + 1
+        }
+    }
+    emit_fixed_lit_len(bw, 256)
+    if (bw.get(1) > 0) {
+        bw.push(bw.get(0))
+    }
+    i = 2
+    let bn = bw.len()
+    for (i < bn) {
+        out.push(bw.get(i))
+        i = i + 1
+    }
+    return 0
+}
+
+pub fn zipw_new() List<int> {
+    return List<int>.new()
+}
+
+fn zipw_append_entry(zw List<int>, name Str, uncomp List<int>, comp_payload List<int>, method int) int {
+    var nbs = List<int>.new()
+    zipw_str_to_utf8(name, nbs)
+    if (!zipw_is_safe_path_bytes(nbs)) { return ZIPW_ERR_UNSAFE_PATH() }
+    let ulen = uncomp.len()
+    var clen = ulen
+    if (method != 0) { clen = comp_payload.len() }
+    var i = 0
+    for (i < ulen) {
+        let b = uncomp.get(i)
+        if (b < 0 || b > 255) { return ZIPW_ERR_INVALID_ARG() }
+        i = i + 1
+    }
+    var st = crc32_new()
+    crc32_update(st, uncomp)
+    let crc_hi = crc32_finalize_hi(st)
+    let crc_lo = crc32_peek_lo(st)
+
+    let nlen = nbs.len()
+    // Local file header signature PK\x03\x04
+    zw.push(0x50); zw.push(0x4b); zw.push(0x03); zw.push(0x04)
+    push_u16_le(zw, 20) // version needed 2.0
+    push_u16_le(zw, 0)  // flags
+    push_u16_le(zw, method)
+    push_u16_le(zw, 0)  // mtime
+    push_u16_le(zw, 0x5421) // mdate
+    push_u32_le_lohi(zw, crc_lo, crc_hi)
+    push_u32_le(zw, clen)
+    push_u32_le(zw, ulen)
+    push_u16_le(zw, nlen)
+    push_u16_le(zw, 0)  // extra len
+    i = 0
+    for (i < nlen) {
+        zw.push(nbs.get(i))
+        i = i + 1
+    }
+    i = 0
+    if (method == 0) {
+        for (i < ulen) {
+            zw.push(uncomp.get(i))
+            i = i + 1
+        }
+    } else {
+        for (i < clen) {
+            zw.push(comp_payload.get(i))
+            i = i + 1
+        }
+    }
+    return 0
+}
+
+pub fn zipw_add_stored(zw List<int>, name Str, data List<int>) int {
+    var empty = List<int>.new()
+    return zipw_append_entry(zw, name, data, empty, 0)
+}
+
+pub fn zipw_add_deflated(zw List<int>, name Str, data List<int>) int {
+    var comp = List<int>.new()
+    deflate_fixed(data, comp)
+    return zipw_append_entry(zw, name, data, comp, 8)
+}
+
+pub fn zipw_finish(zw List<int>, out List<int>) int {
+    out.clear()
+    let zlen = zw.len()
+    var i = 0
+    for (i < zlen) {
+        out.push(zw.get(i))
+        i = i + 1
+    }
+    let cd_off = out.len()
+    var pos = 0
+    var count = 0
+    for (pos + 30 <= zlen) {
+        if (zw.get(pos) != 0x50 || zw.get(pos + 1) != 0x4b || zw.get(pos + 2) != 0x03 || zw.get(pos + 3) != 0x04) {
+            out.clear()
+            return ZIPW_ERR_INVALID_ARG()
+        }
+        let method = read_u16_le(zw, pos + 8)
+        let nlen = read_u16_le(zw, pos + 26)
+        let elen = read_u16_le(zw, pos + 28)
+        let clen = read_u32_le_trunc(zw, pos + 18)
+
+        // Central directory file header PK\x01\x02
+        out.push(0x50); out.push(0x4b); out.push(0x01); out.push(0x02)
+        push_u16_le(out, 20) // version made by
+        push_u16_le(out, 20) // version needed
+        push_u16_le(out, 0)  // flags
+        push_u16_le(out, method)
+        push_u16_le(out, 0)  // mtime
+        push_u16_le(out, 0x5421) // mdate
+        // crc32(4), comp_size(4), uncomp_size(4)
+        var k = 14
+        for (k < 26) {
+            out.push(zw.get(pos + k))
+            k = k + 1
+        }
+        push_u16_le(out, nlen)
+        push_u16_le(out, 0) // extra len
+        push_u16_le(out, 0) // comment len
+        push_u16_le(out, 0) // disk start
+        push_u16_le(out, 0) // internal attrs
+        push_u32_le(out, 0) // external attrs
+        push_u32_le(out, pos) // local header offset
+        k = 0
+        for (k < nlen) {
+            out.push(zw.get(pos + 30 + k))
+            k = k + 1
+        }
+        count = count + 1
+        pos = pos + 30 + nlen + elen + clen
+    }
+    let cd_size = out.len() - cd_off
+    // EOCD PK\x05\x06
+    out.push(0x50); out.push(0x4b); out.push(0x05); out.push(0x06)
+    push_u16_le(out, 0)
+    push_u16_le(out, 0)
+    push_u16_le(out, count)
+    push_u16_le(out, count)
+    push_u32_le(out, cd_size)
+    push_u32_le(out, cd_off)
+    push_u16_le(out, 0)
+    return 0
+}
