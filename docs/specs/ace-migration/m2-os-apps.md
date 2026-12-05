@@ -4,7 +4,7 @@
 > 见 [PLAN-984](../../plans/984-ace-m2-os-apps.md) §5/§8/§9）。本文件是该包的规范
 > 落点（SD-01/SD-PHASE/SD-DETAIL/SD-OS-WAVES 的 A 切片段；B 批次交付后补齐）。
 > OS 桌面/28 App/双 Host 验收正文只在
-> [auto-os/PLAN-064](../../../../auto-os/docs/plans/064-ace-desktop-and-app-migration-batches.md)——
+> [auto-os/PLAN-064](../../../../auto-os/docs/plans/archive/064-ace-desktop-and-app-migration-batches.md)——
 > 本文件不复制 OS 产品规范，只登记本包覆盖核对与指针。
 
 ## M2-A 已验：通用嵌入 consumer（984/EMBED）
@@ -35,7 +35,7 @@ fixture（`crates/auto-lang-ace-host/tests/p984_embed.rs`，固定组 `ace-host`
 
 ## B 批次阶段收据（非 OS 产品全齐 + OS-064 已归档，合同见 PLAN-984 §5）
 
-984 全部 6 个非 OS 产品批次（`EMBED` / `SHELL` / `AI` / `EDIT` / `CODERS` / `CODER`）及两项非清单可达消费者子批次（`B-CLOSURE-BOOK` / `B-CLOSURE-ASHGUI`）均已通过独立只读复审并合入对应主线；`B-CLOSURE` 与 `T-05..T-07` 仅余 `auto-os/PLAN-064` 最终交付与 `UK-10`（`F-06 auto-gen`）用户裁定。
+984 全部 6 个非 OS 产品批次（`EMBED` / `SHELL` / `AI` / `EDIT` / `CODERS` / `CODER`）及两项非清单可达消费者子批次（`B-CLOSURE-BOOK` / `B-CLOSURE-ASHGUI`）均已通过独立只读复审并合入对应主线；`auto-os/PLAN-064` 已归档（见下节「OS-064 归档收据」），`UK-10`（`F-06 auto-gen`）已由 [PLAN-1240](../../plans/archive/1240-ace-auto-gen-uk10-migration.md) 关闭；`984` 的 `B-CLOSURE` 余 `B-CLOSURE-V` / `B-CLOSURE-R` 与 `T-05..T-07`，阻塞项为桌面 `shell/*.at` 的 A2R 车道（`D-984-08` → `PLAN-1249`）、AC 车道（`D-984-09` → `PLAN-986`）与已交付产品内的旧引擎可达（`D-984-10` → `987`）。
 
 ### 984/SHELL：AutoShell 脚本与结构化管道
 
@@ -80,7 +80,7 @@ fixture（`crates/auto-lang-ace-host/tests/p984_embed.rs`，固定组 `ace-host`
 ### OS-064 归档收据（`auto-os main@66661fd`，closeout `110e834`；`PLAN-064` r32 `103/103` 已归档）
 
 - **来源**：`auto-os/docs/plans/archive/064-ace-desktop-and-app-migration-batches.md`（`status: archived`、r32、`103/103`；归档提交 `b6f303a`，`6f5782d` 为 `B-HOST` + `B-PROOF` + `V-MIX` + `SD-01`，均 `main@110e834` 祖先）；正式报告 `auto-os/docs/reports/plan-064-ace-migration-closeout.md`；规范 `SD-01` `auto-os/docs/specs/shell/ace-desktop-and-app-compatibility.md`（SHA-256 前 16 `84d9a5fbbbe218d7`，closeout 提交后的终值）、`SD-02` `15dd84148e9ee0e1`、`SD-03` `c954312d398d38c2`。
-- **交付面（按归档正文与 closeout，不外推）**：`B-HOST` / `B-PROOF` / `V-MIX`（`ace_host.rs` 的 `--ace-launch` / `--ace-stamp-candidate` / `--ace-engine <ace|a2r|ac>`，`vm` / `legacy` 与篡改 manifest fail-closed）；`A01`–`A30` 逐批 I/V/R 全闭，`apps.manifest` 29 活跃（28 `launch: "ace"` + 1 `launch: "native"` `auto-scape`）+ `auto-kanban` 退役由 `013-todo` 承接，合计仍是 A01–A30 的 30 个身份；`V-SHELL-AGE`、画廊容器与桌面 Vue 车道。
+- **交付面（按归档正文与 closeout，不外推）**：`B-HOST` / `B-PROOF` / `V-MIX`（`ace_host.rs` 的 `--ace-launch` / `--ace-stamp-candidate` / `--ace-engine <ace|a2r|ac>`，`vm` / `legacy` 与篡改 manifest fail-closed）；`A01`–`A30` 逐批 I/V/R 全闭（按各自声明模式验收，不逐 App 探测 AC/A2R 多车道——`984` §10 用户裁定 (c)），`apps.manifest` 29 活跃（28 `launch: "ace"` + 1 `launch: "native"` `auto-scape`）+ `auto-kanban` 退役由 `013-todo` 承接，合计仍是 A01–A30 的 30 个身份；`V-SHELL-AGE`、画廊容器与桌面 Vue 车道。
 - **独立复审**：`B-HOST & B-PROOF`（`d9a104a9`）PASS；`B-ASSEMBLY-R & T-05`（`7c2e13e7`）PASS（0 P0/P1/P2）。
 - **归档后在 `main` 上的门**：`check-app-submodules.ps1` `healthy`（`manifest_repo_entries=28 missing_pac_at=0`）；`test_v_shell_age.py --strict-shell` 18/18；`test_galleries_ace.py` 4/4；`test_vue_desktop_track.py` 3/3；`test_v_neg_and_ba01.py` 5/5；`test_host_proof_mix.py` 4/4；`cargo test -p os-desktop --offline` 36/36 + 5/5。
 - **985 侧接收（本节只落有直接归档收据的行）**：`S-20`（media/image 域，`B-A20` / `B-A21` / `B-A22`）、`S-21`（terminal 域，`B-A04 auto-term`）、`F-02`（OS Apps 载体，A01–A30 产品矩阵）、`F-03`（jade-garden，`B-A03`）、`F-04`（auto-musk，`B-A02`；`MUSK_BACKEND=vm` opt-in 车道归 `987`，`D-984-10`）由 `pending` 转 `landed`。
