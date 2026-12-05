@@ -132,9 +132,9 @@ fn run(
     // `std.syscommon`, ...), so the project lane must carry the same std
     // closure the assembly lanes use. Modules ride the `std/<stem>` prefix
     // (the driver's owner-prefixed inventory form) under `<project>/std/`.
-    // The Windows target keeps only the win32 platform module: the lane is
-    // pinned to `Domains::windows`, so the linux platform source is not part
-    // of this target's closure.
+    // The Windows target keeps only the win32 platform family: the lane is
+    // pinned to `Domains::windows`, so the linux platform modules are not
+    // part of this target's closure.
     let std_dir = project.join("std");
     std::fs::create_dir_all(&std_dir).map_err(|e| ("gen-next.io", e.to_string()))?;
     for (stem, source) in ace_core::source::packages::stdlib_assembled_files()
@@ -142,7 +142,7 @@ fn run(
         .chain(ace_core::source::packages::stdlib_sys_files())
     {
         let module = stem.strip_suffix(".at").unwrap_or(&stem).to_string();
-        if module.ends_with("_lnx") {
+        if is_linux_platform_module(&module) {
             continue;
         }
         std::fs::write(std_dir.join(format!("{module}.at")), source.as_bytes())
@@ -585,6 +585,17 @@ fn read_project_inputs(project: &Path, inventory: &[String]) -> std::io::Result<
     })
 }
 
+/// A module of the Linux platform family (`std.sysplat_lnx`,
+/// `std.sysplat_lnx_proc`, ...). The public sys modules select the Windows
+/// or the Linux family with `#in sys is current { ... }`, so a Windows-lane
+/// project must drop the WHOLE Linux family: keeping one of its members
+/// while dropping the one it imports is a `source.module-missing` refusal.
+/// (PLAN-1233 split the piped-process helper into `sysplat_lnx_proc`, which
+/// the earlier `_lnx` suffix test did not match.)
+fn is_linux_platform_module(module: &str) -> bool {
+    module.starts_with("sysplat_lnx")
+}
+
 fn check_boot_exit(observed: i32) -> Result<(), (&'static str, String)> {
     let expected = ace_aac_gen1_conformance::expected_boot_reduction();
     if observed != expected {
@@ -607,6 +618,29 @@ mod tests {
         let stdlib = digest_parts("aac-gen-next stdlib v1", [&b"abc"[..], &b"d"[..]]);
         assert_ne!(input, shifted);
         assert_ne!(input, stdlib);
+    }
+
+    #[test]
+    fn windows_lane_drops_the_whole_linux_platform_family() {
+        use super::is_linux_platform_module;
+
+        for linux in ["sysplat_lnx", "sysplat_lnx_proc", "sysplat_lnx_anything"] {
+            assert!(is_linux_platform_module(linux), "{linux} is a Linux platform module");
+        }
+        for windows in [
+            "sysplat_win",
+            "sysplat_win_proc",
+            "process",
+            "tty",
+            "signal",
+            "syscommon",
+            "lnx_helper",
+        ] {
+            assert!(
+                !is_linux_platform_module(windows),
+                "{windows} is not a Linux platform module"
+            );
+        }
     }
 
     #[test]
