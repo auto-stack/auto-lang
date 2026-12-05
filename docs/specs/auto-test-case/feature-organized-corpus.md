@@ -410,6 +410,32 @@ Windows x64，CPython 3.14.2，torch 2.14.0+cpu，rustc 1.98.0。
 - **执行与反控**：普通 Windows 选组仍无隐式 Linux/WSL 执行；Linux 交叉构建与 Aunix 实跑入口见
   [ACE Linux 原生专组](ace-linux-suite.md)。来源见 [PLAN-1181](../../plans/archive/1181-ace-linux-language-basics-controls.md)。
 
+## Linux 原生三端普通语言 A 批（PLAN-1251）
+
+`03_numbers`（`literals-conversions`、`wide-unsigned-conversion`、`overflow-traps`）、`04_text`
+（`interpolation-unicode`）、`22_domain`（`node-values`）与 `23_stdlib`（`json-csv`）六份作者文件按同一投影
+在原生 Linux x86-64 执行，**不改作者源字节、Check ID 与各端独立预期**：
+
+- **分母**（冻结于 `language.suite.ad` SHA-256 `0c4a4f93…83c4`）：33 Case / 91 条所选后端检查，
+  88 启用 + 3 具名 `ac-direct` 跳过。按后端：`av` 29、`ac-direct` 30 启用 + 3 跳过、`a2r` 29。
+  直接 AC 启用行按实际构建臂为通用 12、集合 13、闭包 2 与前端诊断 3。Windows 基线与 Aunix 冻结复跑
+  均为 88/88 启用行 PASS、0 FAIL，逐格一致。
+- **一项义务由缺检查补齐**：`av.parity.1095.node-ordinary-coexist` 的 `nodes: { Hello: ["你好"] }` 是
+  `av` 与 `ac-direct` 两个 probe 各自声明的原义务（PLAN-1095 F3），Windows 两个父侧均判定；migration-v2
+  投影此前未带出该 oracle，Linux 端只核了 exit 42。现投影 `expect.nodes`（有序 `[name, [视图文本]]`），
+  Linux 端 AV 取 step 自带的节点报告、直接 AC 取同一 979 生产者对同源的观测（`av-worker node-observe`）。
+  检查数不变（仍 91），该行两端的判定从“仅出口”变为“出口 + 节点视图文本”。
+- **具名跳过保原归属**（owner `PLAN-1068`，均在 Linux 以声明的 scalar recipe 复核、未执行充 PASS）：
+  - `av.parity.1079.overflow-is-not-wrap`（`D-1144-C4`）：声明 `run/av.trap.int-overflow`；Windows 以 exit 70
+    结束、无种类；Linux 在 lowering 以 `lower.domain`（`scalar-i32-draft` 不匹配集合族 lowering）拒绝。
+    声明的 AV 词表陷阱码在原生车道两端都不可观测。
+  - `av.parity.1122.legacy-global`（`D-1144-C1`）：Linux 与登记一致，`Text/source.unsupported`（`use`）。
+  - `av.parity.1124.csv-rfc4180`（`D-1144-01`）：Windows 登记为 `mn.admit.runtime-value`；Linux 在
+    `Text/source.syntax`（`try`）拒绝。两端拒绝点不同，均不满足声明的 exit 42。
+- **平台边界**：Windows 默认组维持原平台约束（不执行 Linux/WSL）。来源见
+  [PLAN-1251](../../plans/1251-ace-linux-language-numbers-text-data.md)；执行入口与判定见
+  [ACE Linux 原生专组](ace-linux-suite.md)。
+
 ## PLAN-1169 A2PY 视图（AV 语料逐例对账，2026-12-04）
 
 固定组 `case-a2py-language-parity`（runner=case）选择 `language.suite.ad` 中 recipe 为
