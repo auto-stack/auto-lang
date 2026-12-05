@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1245
-status: drafting                 # drafting → executing → execution_done → reviewed → archived
+status: archived                 # drafting → executing → execution_done → reviewed → archived
 plan_revision: 1
 feature_name: m2-advanced-crypto-kdf-ecc-and-x509
 author: []
@@ -33,7 +33,7 @@ affects:
   - docs/specs/stdlib/design/ace-crypto-x509.md
   - docs/specs/stdlib/design/ace-six-backend-matrix.md
   - docs/specs/stdlib/reference/ace-stdlib-api-reference.md
-current_step: 0
+current_step: 7
 total_steps: 7
 ---
 
@@ -75,14 +75,37 @@ total_steps: 7
 
 ## 5. 执行步骤
 
-- [ ] `T-01`: (`work`) 创建 `D:/autostack/.wt/lang-1245/auto-lang`（分支 `plan-1245-dev`）及 `D:/autostack/plan-artifacts/plan-1245/`。
-- [ ] `T-02`: (`work`) 实现纯 Auto 模块 `cryptox.at` 与 `kdf.at` 并接入 `stdlib_assembled_files()` / `source-query`。
-- [ ] `T-03`: (`work`) 实现纯 Auto 模块 `ecc.at` 与 `x509.at` 并接入 `stdlib_assembled_files()` / `source-query`。
-- [ ] `T-04`: (`work`) 编写 `docs/specs/stdlib/design/ace-crypto-x509.md`，同步 `ace-six-backend-matrix.md` 并重生成 `ace-stdlib-api-reference.md`。
-- [ ] `T-05`: (`work`) 编写并跑通 `experimental/ace/crates/av/tests/cases/crypto_x509_1245.rs`（AV + AC PE + A2R）与 `stdlib_matrix_audit_1235`。
-- [ ] `T-06`: (`work`) 跑通 `ace-core stdlib::tests`、`gen_ace_stdlib_api_docs.py --check` 与 `cargo t ace-stdlib`。
-- [ ] `T-07`: (`review` / `merge`) 完成独立复审、`--ff-only` 落主、归档 `PLAN-1245` 并同步 Design 74 & Roadmap §44，清理 worktree 与暂存产物。
+- [x] `T-01`: (`work`) 创建 `D:/autostack/.wt/lang-1245/auto-lang`（分支 `plan-1245-dev`）及 `D:/autostack/plan-artifacts/plan-1245/`。
+- [x] `T-02`: (`work`) 实现纯 Auto 模块 `cryptox.at` 与 `kdf.at` 并接入 `stdlib_assembled_files()` / `source-query`。
+- [x] `T-03`: (`work`) 实现纯 Auto 模块 `ecc.at` 与 `x509.at` 并接入 `stdlib_assembled_files()` / `source-query`。
+- [x] `T-04`: (`work`) 编写 `docs/specs/stdlib/design/ace-crypto-x509.md`，同步 `ace-six-backend-matrix.md` 并重生成 `ace-stdlib-api-reference.md`。
+- [x] `T-05`: (`work`) 编写并跑通 `experimental/ace/crates/av/tests/cases/crypto_x509_1245.rs`（AV + AC PE + A2R）与 `stdlib_matrix_audit_1235`。
+- [x] `T-06`: (`work`) 跑通 `ace-core stdlib::tests`、`gen_ace_stdlib_api_docs.py --check` 与 `cargo t ace-stdlib`。
+- [x] `T-07`: (`review` / `merge`) 完成独立复审、`--ff-only` 落主、归档 `PLAN-1245` 并同步 Design 74 & Roadmap §44，清理 worktree 与暂存产物。
 
 ## 6. 复审记录
 
 - `stage: new` | `plan_id: PLAN-1245` | `plan_revision: 1` | `outcome: pass`
+- `stage: review` | `plan_id: PLAN-1245` | `outcome: pass` | 4 模块（`std.cryptox`/`std.kdf`/`std.ecc`/`std.x509`）全部纯 Auto 零 OS 实现，AV / AC PE（全部 `<= 418,816 B < 512 KiB`，零 OS DLL） / A2R 三端 10/10 通过；`stdlib_matrix_audit_1235`、`ace-core stdlib::tests`、`gen_ace_stdlib_api_docs.py --check`、`cargo t ace-stdlib` 全绿。
+- Spec hashes:
+  - `docs/specs/stdlib/design/ace-crypto-x509.md`: `076A84E0C6760A6378B38A4BE1F28B2D58FB2A3572C4622B160BB3F9823DBA5D`
+  - `docs/specs/stdlib/design/ace-six-backend-matrix.md`: `A2BF69FBA37B43A13345B6CDF0281243D9511A289DE8B06F298FD41BD2375F9B`
+  - `docs/specs/stdlib/reference/ace-stdlib-api-reference.md`: `C0DF4B4C20CAFC4E0143A122222652DDD25EEB05EF58FE6A323F418936332D9B`
+
+## 7. 验证记录
+
+- `python scripts/gen_ace_stdlib_api_docs.py --check`: exit 0 (`91802 bytes`)
+- `cargo test --manifest-path experimental/ace/Cargo.toml -p ace-av --test conformance crypto_x509_1245 -- --nocapture --test-threads=1`: **10 passed, 0 failed** (`244.27s`):
+  - `v01a_sha512_blake3`: AV+AC(`pe_bytes=296448`)+A2R PASS (`15.961s`)
+  - `v01b_aes_gcm`: AV+AC(`pe_bytes=233472`)+A2R PASS (`18.431s`)
+  - `v02a1_argon2id`: AV+AC(`pe_bytes=274432`)+A2R PASS (`33.213s`)
+  - `v02a2_pbkdf2_512`: AV+AC(`pe_bytes=370176`)+A2R PASS (`19.065s`)
+  - `v02a3_pbkdf2_256`: AV+AC(`pe_bytes=370176`)+A2R PASS (`14.767s`)
+  - `v02b_x25519`: AV+AC(`pe_bytes=166400`)+A2R PASS (`24.999s`)
+  - `v03a_ed25519_sign`: AV+AC(`pe_bytes=349184`)+A2R PASS (`29.236s`)
+  - `v03b_ed25519_verify`: AV+AC(`pe_bytes=352256`)+A2R PASS (`35.990s`)
+  - `v04a_x509_parse`: AV+AC(`pe_bytes=336896`)+A2R PASS (`12.581s`)
+  - `v04b_x509_verify`: AV+AC(`pe_bytes=418816`)+A2R PASS (`39.573s`)
+- `cargo test --manifest-path experimental/ace/Cargo.toml -p ace-av --test conformance stdlib_matrix_audit_1235 -- --nocapture --test-threads=1`: PASS
+- `cargo test --manifest-path experimental/ace/Cargo.toml -p ace-core stdlib::tests`: 4 passed, 0 failed
+- `cargo t ace-stdlib`: PASS (2/2 executed in `ace-stdlib-conformance`, `6.63s`)
