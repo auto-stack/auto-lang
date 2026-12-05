@@ -2548,8 +2548,14 @@ impl Codegen {
                         } else if name == "code_editor_text" {
                             // Plan 413: code_editor_text(key) -> String
                             self.last_expr_type = ObjectType::String;
-                        } else if name == "code_editor_delta" {
-                            // Plan 673 T-01: code_editor_delta(key) -> String (JSON)
+                        } else if name == "code_editor_delta"
+                            || name == "code_editor_ape_outline"
+                            || name == "code_editor_ape_state"
+                            || name == "code_editor_ape_action"
+                            || name == "code_editor_ape_diff_catalog"
+                            || name == "code_editor_ape_diff"
+                        {
+                            // Plan 673 T-01 / PLAN-1198 / PLAN-1227 / PLAN-1239: JSON String returns
                             self.last_expr_type = ObjectType::String;
                         } else if name == "code_editor_cursor_line"
                             || name == "code_editor_cursor_col"

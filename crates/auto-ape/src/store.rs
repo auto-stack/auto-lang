@@ -42,6 +42,7 @@ impl Payload {
             (Self::Resource, crate::ui::UI_SETTINGS_POINT) => "settings_ui.json",
             (Self::Resource, crate::lsp::LANG_INTELLIGENCE_POINT) => "intelligence.json",
             (Self::Resource, crate::lsp::LANG_LSP_POINT) => "lsp.json",
+            (Self::Resource, crate::diff::DIFF_FILTER_POINT) => "diff_filter.json",
             (Self::Resource, _) => "syntax.json",
             (Self::Source, _) => "highlight.at",
             (Self::Abc, _) => "highlight.abc",
@@ -49,11 +50,14 @@ impl Payload {
         }
     }
 
-    fn size_limit(self) -> usize {
-        match self {
-            Self::Resource => Rules::MAX_BYTES.max(OutlineRules::MAX_BYTES),
-            Self::Source | Self::Abc => MAX_PAYLOAD,
-            Self::TreesitterQuery => MAX_QUERY_BYTES,
+    fn size_limit_for(self, point: &str) -> usize {
+        match (self, point) {
+            (Self::Resource, crate::diff::DIFF_FILTER_POINT) => {
+                crate::diff::MAX_DIFF_FILTER_RESOURCE_BYTES
+            }
+            (Self::Resource, _) => Rules::MAX_BYTES.max(OutlineRules::MAX_BYTES),
+            (Self::Source | Self::Abc, _) => MAX_PAYLOAD,
+            (Self::TreesitterQuery, _) => MAX_QUERY_BYTES,
         }
     }
 }
@@ -205,6 +209,11 @@ impl Declaration {
                 let mut seen_ids = BTreeSet::new();
                 for contrib in &self.contributes {
                     contrib.verify_decl()?;
+                    crate::diff::validate_diff_permissions(
+                        &contrib.point,
+                        contrib.payload,
+                        &self.permissions,
+                    )?;
                     if !seen_ids.insert(contrib.id.as_str()) {
                         return Err(Error::Manifest(format!(
                             "duplicate contribution id {}",
@@ -812,7 +821,10 @@ impl PackageStore {
 
     pub fn read_payload(&self, package: &Package) -> Result<Vec<u8>, Error> {
         package.verify()?;
-        let bytes = read_bounded(&self.blob(package.digest()), package.payload().size_limit())?;
+        let bytes = read_bounded(
+            &self.blob(package.digest()),
+            package.payload().size_limit_for(package.point()),
+        )?;
         verify_digest(package, &bytes)?;
         Ok(bytes)
     }
@@ -823,7 +835,10 @@ impl PackageStore {
         contrib: &Contribution,
     ) -> Result<Vec<u8>, Error> {
         package.verify()?;
-        let bytes = read_bounded(&self.blob(&contrib.digest), contrib.payload.size_limit())?;
+        let bytes = read_bounded(
+            &self.blob(&contrib.digest),
+            contrib.payload.size_limit_for(&contrib.point),
+        )?;
         if digest(&bytes) != contrib.digest {
             return Err(Error::Integrity);
         }
@@ -1250,6 +1265,34 @@ fn admit_candidate_for_point(point: &str, payload: Payload, bytes: &[u8]) -> Res
             }
         };
     }
+    if point == crate::diff::DIFF_FILTER_POINT {
+        return match payload {
+            Payload::Resource => {
+                crate::diff::parse_diff_filter_resource(bytes)?;
+                Ok(())
+            }
+            Payload::Source | Payload::Abc => {
+                #[cfg(feature = "av")]
+                {
+                    crate::diff::DiffFilterCodeRunner::prepare(payload, bytes)?;
+                }
+                Ok(())
+            }
+            Payload::TreesitterQuery => Err(Error::Compatibility(point.to_string())),
+        };
+    }
+    if point == crate::diff::DIFF_PROVIDER_POINT {
+        return match payload {
+            Payload::Source | Payload::Abc => {
+                #[cfg(feature = "av")]
+                {
+                    crate::diff::DiffProviderRunner::prepare(payload, bytes)?;
+                }
+                Ok(())
+            }
+            Payload::Resource | Payload::TreesitterQuery => Err(Error::Compatibility(point.to_string())),
+        };
+    }
     match payload {
         Payload::TreesitterQuery => {
             validate_query_source(bytes)?;
@@ -1267,7 +1310,10 @@ pub fn pack(source: &Path, payload: &Path, output: &Path) -> Result<(), Error> {
         .deserialize_into()
         .map_err(|err| Error::Manifest(err.to_string()))?;
     declaration.verify()?;
-    let bytes = read_bounded(payload, declaration.payload.size_limit())?;
+    let bytes = read_bounded(
+        payload,
+        declaration.payload.size_limit_for(&declaration.point),
+    )?;
     admit_candidate_for_point(&declaration.point, declaration.payload, &bytes)?;
     let filename = declaration.payload.filename_for(&declaration.point);
     let package = Package {
@@ -1325,7 +1371,7 @@ pub(crate) fn open_distribution(directory: &Path) -> Result<(Package, Vec<u8>), 
     package.verify()?;
     let bytes = read_bounded(
         &directory.join(package.payload().filename_for(package.point())),
-        package.payload().size_limit(),
+        package.payload().size_limit_for(package.point()),
     )?;
     verify_digest(&package, &bytes)?;
     Ok((package, bytes))
@@ -1432,7 +1478,7 @@ fn open_distribution_any(path: &Path) -> Result<(Package, BTreeMap<String, Vec<u
             let bytes = entries
                 .get(&contrib.file)
                 .ok_or_else(|| Error::Manifest(format!("apepkg missing {}", contrib.file)))?;
-            if bytes.len() > contrib.payload.size_limit() {
+            if bytes.len() > contrib.payload.size_limit_for(&contrib.point) {
                 return Err(Error::Budget("payload bytes"));
             }
             if digest(bytes) != contrib.digest {
@@ -1459,7 +1505,10 @@ fn open_distribution_any(path: &Path) -> Result<(Package, BTreeMap<String, Vec<u
         } else {
             contrib.file.clone()
         };
-        let bytes = read_bounded(&path.join(&rel), contrib.payload.size_limit())?;
+        let bytes = read_bounded(
+            &path.join(&rel),
+            contrib.payload.size_limit_for(&contrib.point),
+        )?;
         if digest(&bytes) != contrib.digest {
             return Err(Error::Integrity);
         }
@@ -1479,7 +1528,10 @@ pub fn pack_apepkg(source: &Path, payload_root: &Path, out_pkg: &Path) -> Result
     }
     let mut entries = BTreeMap::new();
     for contrib in &mut declaration.contributes {
-        let bytes = read_bounded(&payload_root.join(&contrib.file), contrib.payload.size_limit())?;
+        let bytes = read_bounded(
+            &payload_root.join(&contrib.file),
+            contrib.payload.size_limit_for(&contrib.point),
+        )?;
         admit_candidate_for_point(&contrib.point, contrib.payload, &bytes)?;
         contrib.digest = digest(&bytes);
         entries.insert(contrib.file.clone(), bytes);

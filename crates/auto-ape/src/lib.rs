@@ -5,6 +5,7 @@ pub mod av;
 pub mod resident;
 pub mod abi;
 pub mod dev;
+pub mod diff;
 pub mod host_sdk;
 pub mod lsp;
 pub mod marketplace;
@@ -13,6 +14,17 @@ pub mod remote;
 pub mod store;
 pub mod trust;
 pub mod ui;
+pub use diff::{
+    parse_diff_filter_resource, validate_diff_permissions, validate_diff_provider_output,
+    DiffFallbackNotice, DiffFilterCodeOutput, DiffFilterDocument, DiffFilterRule,
+    DiffProviderConfig, DiffProviderInput, DiffProviderOutput, DiffProviderRunOutcome,
+    DEFAULT_DIFF_PROVIDER_INPUT_BYTES, DIFF_FILTER_POINT, DIFF_FILTER_SCHEMA, DIFF_PROVIDER_POINT,
+    MAX_DIFF_FILTER_CODE_INPUT_BYTES, MAX_DIFF_FILTER_REGEX_BYTES,
+    MAX_DIFF_FILTER_RESOURCE_BYTES, MAX_DIFF_FILTER_RULES, MAX_DIFF_PROVIDER_INPUT_BYTES,
+    MAX_DIFF_PROVIDER_LINES, MAX_DIFF_PROVIDER_LINE_BYTES,
+};
+#[cfg(feature = "av")]
+pub use diff::{DiffFilterCodeRunner, DiffProviderRunner};
 pub use dev::{
     dev_reload_once, init_plugin_project, publish_plugin_to_tuf_catalog, test_plugin_project,
     DevPublishOutcome, DevReloadOutcome, DevSandboxState, DevTemplate, DevTestReport,
@@ -508,6 +520,16 @@ impl ExtensionRegistry {
             host_id: "autoedit".into(),
             allowed_payloads: vec![Payload::Resource],
         });
+        let _ = reg.register(ExtensionPointDescriptor {
+            id: DIFF_FILTER_POINT.into(),
+            host_id: "autoedit".into(),
+            allowed_payloads: vec![Payload::Resource, Payload::Source, Payload::Abc],
+        });
+        let _ = reg.register(ExtensionPointDescriptor {
+            id: DIFF_PROVIDER_POINT.into(),
+            host_id: "autoedit".into(),
+            allowed_payloads: vec![Payload::Source, Payload::Abc],
+        });
         reg
     }
 
@@ -570,6 +592,11 @@ impl ExtensionRegistry {
                     contrib.payload, contrib.point
                 )));
             }
+            crate::diff::validate_diff_permissions(
+                &contrib.point,
+                contrib.payload,
+                package.permissions(),
+            )?;
         }
         Ok(())
     }

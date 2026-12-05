@@ -470,6 +470,27 @@ pub trait CodeEditorHostProvider: Send + Sync {
     fn ape_action(&self, _action_json: &str) -> String {
         "{\"ok\":false,\"error\":\"unavailable\"}".to_string()
     }
+    /// 9927：PLAN-1239 查询宿主当前已授权的 `diff.provider/v1` 与 `diff.filter/v1` 目录 JSON。
+    fn ape_diff_catalog(&self) -> String {
+        "{\"providers\":[],\"filters\":[],\"err\":\"\"}".to_string()
+    }
+    /// 9928：PLAN-1239 执行 APE 扩展 Diff（降级/错误均以 JSON 值返回，绝不 raise）。
+    fn ape_diff(
+        &self,
+        path_a: &str,
+        path_b: &str,
+        ctx: usize,
+        _provider_id: &str,
+        _filter_id: &str,
+        hide_unimportant: bool,
+    ) -> String {
+        crate::vm::native::fallback_native_ape_diff(
+            path_a,
+            path_b,
+            ctx,
+            hide_unimportant,
+        )
+    }
 }
 
 /// 进程级默认 code editor host provider（显式注册；None = 未注册 → shim

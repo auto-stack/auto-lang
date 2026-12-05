@@ -881,3 +881,480 @@ same
         assert_eq!(got, want, "跨 hunk 窗口切片");
     }
 }
+
+
+// ── PLAN-1239 (Wave VI-A1 供①): extended diff envelope with FilterRuleSet &
+// orig_line_a/b passthrough. Frozen 9915/9921 functions above remain untouched. ──
+
+/// Options for [`diff_lines_envelope_ext`] and [`diff_files_envelope_ext`].
+#[derive(Debug, Default)]
+pub struct DiffExtOptions<'a> {
+    pub ctx: usize,
+    pub filter: Option<&'a super::FilterRuleSet>,
+    pub orig_line_a: Option<&'a [usize]>,
+    pub orig_line_b: Option<&'a [usize]>,
+    pub unimportant_lines_a: Option<&'a [usize]>,
+    pub unimportant_lines_b: Option<&'a [usize]>,
+    pub hide_unimportant: bool,
+}
+
+struct ExtRow {
+    row: Row,
+    orig_lo: usize,
+    orig_ro: usize,
+    imp: &'static str,
+}
+
+impl ExtRow {
+    fn to_json(&self) -> String {
+        format!(
+            "{{\"lo\":{},\"ro\":{},\"orig_lo\":{},\"orig_ro\":{},\"ln\":{},\"rn\":{},\"lk\":{},\"rk\":{},\"lpre\":{},\"lmid\":{},\"lpost\":{},\"rpre\":{},\"rmid\":{},\"rpost\":{},\"imp\":{}}}",
+            self.row.lo,
+            self.row.ro,
+            self.orig_lo,
+            self.orig_ro,
+            json_str(&self.row.ln),
+            json_str(&self.row.rn),
+            json_str(self.row.lk),
+            json_str(self.row.rk),
+            json_str(&self.row.lpre),
+            json_str(&self.row.lmid),
+            json_str(&self.row.lpost),
+            json_str(&self.row.rpre),
+            json_str(&self.row.rmid),
+            json_str(&self.row.rpost),
+            json_str(self.imp),
+        )
+    }
+}
+
+/// Build an extended diff envelope from two full text strings.
+/// Automatically skips `opts.filter` when either side exceeds [`super::MAX_FILTER_FILE_BYTES`].
+pub fn diff_files_envelope_ext(a_text: &str, b_text: &str, opts: &DiffExtOptions<'_>) -> String {
+    let a_lines = split_lines_universal(a_text);
+    let b_lines = split_lines_universal(b_text);
+    if a_text.len().max(b_text.len()) > super::MAX_FILTER_FILE_BYTES && opts.filter.is_some() {
+        let clamped = DiffExtOptions {
+            ctx: opts.ctx,
+            filter: None,
+            orig_line_a: opts.orig_line_a,
+            orig_line_b: opts.orig_line_b,
+            unimportant_lines_a: opts.unimportant_lines_a,
+            unimportant_lines_b: opts.unimportant_lines_b,
+            hide_unimportant: opts.hide_unimportant,
+        };
+        return diff_lines_envelope_ext(&a_lines, &b_lines, &clamped);
+    }
+    diff_lines_envelope_ext(&a_lines, &b_lines, opts)
+}
+
+/// Build an extended diff envelope from pre-split line slices (e.g. `canonical_lines`).
+pub fn diff_lines_envelope_ext(
+    a_lines: &[&str],
+    b_lines: &[&str],
+    opts: &DiffExtOptions<'_>,
+) -> String {
+    use std::collections::HashSet;
+
+    let ctx = if opts.ctx == 0 { 3 } else { opts.ctx };
+    let inp = intern_lines(a_lines, b_lines);
+    let changes = engine_changes(&inp, false);
+    let adds = changes.iter().filter(|c| !c.del).count();
+    let dels = changes.iter().filter(|c| c.del).count();
+    let grouped = group_hunks_annotated(&changes, a_lines.len(), b_lines.len(), ctx);
+
+    let unimp_a: HashSet<usize> = opts
+        .unimportant_lines_a
+        .map(|s| s.iter().copied().collect())
+        .unwrap_or_default();
+    let unimp_b: HashSet<usize> = opts
+        .unimportant_lines_b
+        .map(|s| s.iter().copied().collect())
+        .unwrap_or_default();
+
+    const KEEP: u8 = 0;
+    const DEL: u8 = 1;
+    const ADD: u8 = 2;
+    let mut stream: Vec<(u8, usize, usize)> = Vec::with_capacity(a_lines.len() + b_lines.len());
+    let (mut i, mut j) = (0usize, 0usize);
+    let mut chg_stream: Vec<usize> = Vec::with_capacity(changes.len());
+    for c in &changes {
+        while i < c.i && j < c.j {
+            stream.push((KEEP, i, j));
+            i += 1;
+            j += 1;
+        }
+        chg_stream.push(stream.len());
+        stream.push((if c.del { DEL } else { ADD }, c.i, c.j));
+        if c.del {
+            i += 1;
+        } else {
+            j += 1;
+        }
+    }
+    while i < a_lines.len() && j < b_lines.len() {
+        stream.push((KEEP, i, j));
+        i += 1;
+        j += 1;
+    }
+
+    let orig_a = |idx: usize| -> usize {
+        opts.orig_line_a
+            .map_or(idx + 1, |m| m.get(idx).copied().unwrap_or(0))
+    };
+    let orig_b = |idx: usize| -> usize {
+        opts.orig_line_b
+            .map_or(idx + 1, |m| m.get(idx).copied().unwrap_or(0))
+    };
+
+    let mut hunk_important: Vec<bool> = Vec::with_capacity(grouped.len());
+    let mut rows: Vec<ExtRow> = Vec::new();
+    let mut important_adds = 0usize;
+    let mut important_dels = 0usize;
+    let mut unimportant_hunks = 0usize;
+
+    for g in &grouped {
+        let h = &g.hunk;
+        let lo = chg_stream[g.fc].saturating_sub(g.fi.saturating_sub(h.a1));
+        let mut hi = chg_stream[g.lc] + 1;
+        while hi < stream.len() && stream[hi].0 != KEEP {
+            hi += 1;
+        }
+        while hi < stream.len()
+            && stream[hi].0 == KEEP
+            && stream[hi].1 < h.a2
+            && stream[hi].2 < h.b2
+        {
+            hi += 1;
+        }
+
+        let mut hunk_rows: Vec<ExtRow> = Vec::new();
+        let mut has_important_change = false;
+        let mut k = lo;
+        while k < hi {
+            let (kind, si, sj) = stream[k];
+            if kind == KEEP {
+                let text = a_lines[si];
+                hunk_rows.push(ExtRow {
+                    row: ctx_row(si + 1, sj + 1, text),
+                    orig_lo: orig_a(si),
+                    orig_ro: orig_b(sj),
+                    imp: "important",
+                });
+                k += 1;
+                continue;
+            }
+            let mut block_end = k;
+            while block_end < hi && stream[block_end].0 != KEEP {
+                block_end += 1;
+            }
+            let mut del_idxs: Vec<usize> = Vec::new();
+            let mut add_idxs: Vec<usize> = Vec::new();
+            for &(kind, si, sj) in &stream[k..block_end] {
+                if kind == DEL {
+                    del_idxs.push(si);
+                } else {
+                    add_idxs.push(sj);
+                }
+            }
+            k = block_end;
+            let n = del_idxs.len().max(add_idxs.len());
+            for idx in 0..n {
+                match (del_idxs.get(idx), add_idxs.get(idx)) {
+                    (Some(&di), Some(&aj)) => {
+                        let (x, y) = (a_lines[di], b_lines[aj]);
+                        let unimp = (unimp_a.contains(&di) && unimp_b.contains(&aj))
+                            || opts
+                                .filter
+                                .is_some_and(|f| f.is_pair_unimportant(x, y));
+                        let imp = if unimp { "unimportant" } else { "important" };
+                        if !unimp {
+                            has_important_change = true;
+                            important_dels += 1;
+                            important_adds += 1;
+                        }
+                        let r = super::refine_inline(x, y);
+                        let (xc, yc) = (x.chars().count(), y.chars().count());
+                        let (lpre, lmid, lpost) = slice_three(x, r.pre, xc - r.post);
+                        let (rpre, rmid, rpost) = slice_three(y, r.pre, yc - r.post);
+                        hunk_rows.push(ExtRow {
+                            row: Row {
+                                lo: di + 1,
+                                ro: aj + 1,
+                                ln: x.to_string(),
+                                rn: y.to_string(),
+                                lk: "del",
+                                rk: "add",
+                                lpre,
+                                lmid,
+                                lpost,
+                                rpre,
+                                rmid,
+                                rpost,
+                            },
+                            orig_lo: orig_a(di),
+                            orig_ro: orig_b(aj),
+                            imp,
+                        });
+                    }
+                    (Some(&di), None) => {
+                        let x = a_lines[di];
+                        let unimp = unimp_a.contains(&di)
+                            || opts.filter.is_some_and(|f| f.is_line_unimportant(x));
+                        let imp = if unimp { "unimportant" } else { "important" };
+                        if !unimp {
+                            has_important_change = true;
+                            important_dels += 1;
+                        }
+                        hunk_rows.push(ExtRow {
+                            row: Row {
+                                lo: di + 1,
+                                ro: 0,
+                                ln: x.to_string(),
+                                rn: String::new(),
+                                lk: "del",
+                                rk: "",
+                                lpre: String::new(),
+                                lmid: x.to_string(),
+                                lpost: String::new(),
+                                rpre: String::new(),
+                                rmid: String::new(),
+                                rpost: String::new(),
+                            },
+                            orig_lo: orig_a(di),
+                            orig_ro: 0,
+                            imp,
+                        });
+                    }
+                    (None, Some(&aj)) => {
+                        let y = b_lines[aj];
+                        let unimp = unimp_b.contains(&aj)
+                            || opts.filter.is_some_and(|f| f.is_line_unimportant(y));
+                        let imp = if unimp { "unimportant" } else { "important" };
+                        if !unimp {
+                            has_important_change = true;
+                            important_adds += 1;
+                        }
+                        hunk_rows.push(ExtRow {
+                            row: Row {
+                                lo: 0,
+                                ro: aj + 1,
+                                ln: String::new(),
+                                rn: y.to_string(),
+                                lk: "",
+                                rk: "add",
+                                lpre: String::new(),
+                                lmid: String::new(),
+                                lpost: String::new(),
+                                rpre: String::new(),
+                                rmid: y.to_string(),
+                                rpost: String::new(),
+                            },
+                            orig_lo: 0,
+                            orig_ro: orig_b(aj),
+                            imp,
+                        });
+                    }
+                    (None, None) => unreachable!(),
+                }
+            }
+        }
+
+        hunk_important.push(has_important_change);
+        if !has_important_change {
+            unimportant_hunks += 1;
+        }
+        if opts.hide_unimportant {
+            if has_important_change {
+                for r in hunk_rows {
+                    if r.row.lk == "ctx" || r.imp == "important" {
+                        rows.push(r);
+                    }
+                }
+            }
+        } else {
+            rows.extend(hunk_rows);
+        }
+    }
+
+    let mut out = String::with_capacity(1024 + rows.len() * 128);
+    out.push_str("{\"hunks\":[");
+    for (idx, (g, imp)) in grouped.iter().zip(hunk_important.iter()).enumerate() {
+        if idx > 0 {
+            out.push(',');
+        }
+        let h = &g.hunk;
+        out.push_str(&format!(
+            "{{\"a1\":{},\"a2\":{},\"b1\":{},\"b2\":{},\"important\":{imp}}}",
+            h.a1, h.a2, h.b1, h.b2
+        ));
+    }
+    out.push_str("],\"rows\":[");
+    for (idx, r) in rows.iter().enumerate() {
+        if idx > 0 {
+            out.push(',');
+        }
+        out.push_str(&r.to_json());
+    }
+    out.push_str(&format!(
+        "],\"adds\":{adds},\"dels\":{dels},\"important_adds\":{important_adds},\"important_dels\":{important_dels},\"unimportant_hunks\":{unimportant_hunks},\"truncated\":false,\"degraded\":false,\"err\":\"\"}}"
+    ));
+    out
+}
+
+#[cfg(test)]
+mod plan1239_ext {
+    use super::*;
+    use crate::diff::{
+        FilterRuleError, FilterRuleSet, FilterRuleSpec, MAX_FILTER_REGEX_BYTES, MAX_FILTER_RULES,
+    };
+
+    #[test]
+    fn default_9915_and_9921_have_zero_ext_fields() {
+        let a = "alpha\nbeta\ngamma\n";
+        let b = "alpha\nBETA\ngamma\n";
+        let def = diff_files_envelope(a, b, 3);
+        let win = diff_files_envelope_window(a, b, 3, 0, 100);
+        for s in [&def, &win] {
+            assert!(!s.contains("\"imp\""), "frozen ③ must not emit imp");
+            assert!(!s.contains("\"orig_lo\""), "frozen ③ must not emit orig_lo");
+            assert!(!s.contains("\"important\""), "frozen ③ must not emit important");
+        }
+    }
+
+    #[test]
+    fn filter_rules_mark_unimportant_and_hide_unimportant_hunks() {
+        let specs = vec![
+            FilterRuleSpec::IgnoreLeadingTrailingWs {
+                id: "ws-trim".into(),
+            },
+            FilterRuleSpec::LineCommentPrefixes {
+                id: "comments".into(),
+                prefixes: vec!["//".into(), "#".into()],
+            },
+            FilterRuleSpec::UnimportantRegex {
+                id: "iso-ts".into(),
+                pattern: r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z".into(),
+            },
+        ];
+        let filter = FilterRuleSet::compile(&specs).unwrap();
+        let a = "fn main() {\n  let x = 1\n  // old comment\n  let ts = \"2026-01-01T00:00:00Z\"\n}\n";
+        let b = "fn main() {\n    let x = 1\n  // new comment\n  let ts = \"2026-12-05T12:00:00Z\"\n  let real = 2\n}\n";
+
+        let shown = diff_files_envelope_ext(
+            a,
+            b,
+            &DiffExtOptions {
+                ctx: 1,
+                filter: Some(&filter),
+                hide_unimportant: false,
+                ..Default::default()
+            },
+        );
+        let sv: serde_json::Value = serde_json::from_str(&shown).unwrap();
+        assert_eq!(sv["adds"], 4);
+        assert_eq!(sv["dels"], 3);
+        assert_eq!(sv["important_adds"], 1);
+        assert_eq!(sv["important_dels"], 0);
+        assert_eq!(sv["hunks"][0]["important"], true);
+        let rows = sv["rows"].as_array().unwrap();
+        let unimp_count = rows.iter().filter(|r| r["imp"] == "unimportant").count();
+        assert_eq!(unimp_count, 3);
+
+        let hidden = diff_files_envelope_ext(
+            a,
+            b,
+            &DiffExtOptions {
+                ctx: 1,
+                filter: Some(&filter),
+                hide_unimportant: true,
+                ..Default::default()
+            },
+        );
+        let hv: serde_json::Value = serde_json::from_str(&hidden).unwrap();
+        let hrows = hv["rows"].as_array().unwrap();
+        assert!(hrows.iter().all(|r| r["imp"] == "important"));
+        assert!(hrows.iter().any(|r| r["rn"] == "  let real = 2"));
+
+        // Purely unimportant diff yields unimportant_hunks == 1 and empty rows when hidden.
+        let pure_unimp = diff_files_envelope_ext(
+            "// a\n",
+            "// b\n",
+            &DiffExtOptions {
+                ctx: 1,
+                filter: Some(&filter),
+                hide_unimportant: true,
+                ..Default::default()
+            },
+        );
+        let pv: serde_json::Value = serde_json::from_str(&pure_unimp).unwrap();
+        assert_eq!(pv["unimportant_hunks"], 1);
+        assert_eq!(pv["hunks"][0]["important"], false);
+        assert!(pv["rows"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn orig_line_map_and_virtual_lines_pass_through() {
+        let a_lines = ["{", "  \"a\": 1,", "  \"b\": 2", "}"];
+        let b_lines = ["{", "  \"a\": 1,", "  \"b\": 3", "}"];
+        let orig_a = [1usize, 4, 2, 5];
+        let orig_b = [1usize, 2, 0, 4]; // 0 = virtual/synthetic line
+        let json = diff_lines_envelope_ext(
+            &a_lines,
+            &b_lines,
+            &DiffExtOptions {
+                ctx: 1,
+                orig_line_a: Some(&orig_a),
+                orig_line_b: Some(&orig_b),
+                ..Default::default()
+            },
+        );
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let rows = v["rows"].as_array().unwrap();
+        let change = rows.iter().find(|r| r["lk"] == "del").unwrap();
+        assert_eq!(change["lo"], 3);
+        assert_eq!(change["ro"], 3);
+        assert_eq!(change["orig_lo"], 2);
+        assert_eq!(change["orig_ro"], 0);
+    }
+
+    #[test]
+    fn filter_rule_limits_and_redos_safety() {
+        let too_many: Vec<FilterRuleSpec> = (0..=MAX_FILTER_RULES)
+            .map(|i| FilterRuleSpec::IgnoreAllWs {
+                id: format!("r{i}"),
+            })
+            .collect();
+        assert!(matches!(
+            FilterRuleSet::compile(&too_many),
+            Err(FilterRuleError::TooManyRules(_))
+        ));
+
+        let too_long = vec![FilterRuleSpec::UnimportantRegex {
+            id: "long".into(),
+            pattern: "a".repeat(MAX_FILTER_REGEX_BYTES + 1),
+        }];
+        assert!(matches!(
+            FilterRuleSet::compile(&too_long),
+            Err(FilterRuleError::PatternTooLong { .. })
+        ));
+
+        let invalid = vec![FilterRuleSpec::UnimportantRegex {
+            id: "bad".into(),
+            pattern: "([a-z".into(),
+        }];
+        assert!(matches!(
+            FilterRuleSet::compile(&invalid),
+            Err(FilterRuleError::InvalidRegex { .. })
+        ));
+
+        // Linear-time finite automaton guarantees no catastrophic backtracking on `(a+)+b`.
+        let redos = FilterRuleSet::compile(&[FilterRuleSpec::UnimportantRegex {
+            id: "redos".into(),
+            pattern: "(a+)+b".into(),
+        }])
+        .unwrap();
+        let long_non_match = format!("{}c", "a".repeat(5000));
+        assert!(!redos.is_line_unimportant(&long_non_match));
+    }
+}

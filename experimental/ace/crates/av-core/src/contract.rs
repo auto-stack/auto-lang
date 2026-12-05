@@ -113,6 +113,8 @@ pub const AV_COLLECTIONS_SEMANTICS: AvSemanticsVersion = AvSemanticsVersion(1);
 pub const MIR_CLOSURES_SCHEMA: &str = "auto.mir.av-closures/1";
 /// Opt-in borrowed text entry with an owned, fixed-element integer result.
 pub const TEXT_I32_LIST_ENTRY_CAPABILITY: &str = "av.text-entry.i32-list/1";
+/// Opt-in borrowed text entry with an owned string result (PLAN-1239).
+pub const TEXT_STR_ENTRY_CAPABILITY: &str = "av.text-entry.str/1";
 /// Checked erasure and recovery in the ordinary AV language lowering.
 pub const LANGUAGE_VALUES_CAPABILITY: &str = "av.language-values/1";
 /// Keep the source collections calling convention when an AGE package uses

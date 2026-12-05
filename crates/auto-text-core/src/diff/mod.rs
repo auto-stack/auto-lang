@@ -39,7 +39,12 @@ use crate::rope::RopeSnapshot;
 
 pub mod dirs;
 pub mod envelope;
+pub mod filter;
 pub use dirs::{DirCounts, DirDiffError, DirDiffIter, DirDiffOptions, DirEntryDiff, DirStatus};
+pub use filter::{
+    FilterRuleError, FilterRuleSet, FilterRuleSpec, MAX_FILTER_FILE_BYTES,
+    MAX_FILTER_REGEX_BYTES, MAX_FILTER_RULES,
+};
 
 /// Context radius for hunk grouping (lines shown around each change).
 /// Zero falls back to the downstream default of 3.

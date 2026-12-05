@@ -2749,3 +2749,360 @@ fn https_tls_tuf_catalog_real_handshake_and_untrusted_ca_rejection() {
     stop.store(true, std::sync::atomic::Ordering::Relaxed);
     let _ = srv.join();
 }
+
+
+#[test]
+fn diff_filter_resource_admission_and_limits() {
+    use crate::store::pack_apepkg;
+    use crate::{
+        parse_diff_filter_resource, DIFF_FILTER_POINT, MAX_DIFF_FILTER_REGEX_BYTES,
+        MAX_DIFF_FILTER_RESOURCE_BYTES, MAX_DIFF_FILTER_RULES,
+    };
+
+    let valid = serde_json::json!({
+        "schema": "ape.diff-filter/v1",
+        "rules": [
+            { "id": "ws-trim", "kind": "ignore_leading_trailing_ws" },
+            { "id": "comments", "kind": "line_comment_prefixes", "prefixes": ["//", "#"] },
+            { "id": "iso-ts", "kind": "unimportant_regex", "pattern": r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z" }
+        ]
+    });
+    let valid_bytes = serde_json::to_vec(&valid).unwrap();
+    assert_eq!(
+        parse_diff_filter_resource(&valid_bytes).unwrap().rules.len(),
+        3
+    );
+
+    // > 8 KiB but <= 16 KiB must succeed for diff.filter/v1.
+    let mut padded = valid_bytes.clone();
+    padded.resize(12 * 1024, b' ');
+    assert!(parse_diff_filter_resource(&padded).is_ok());
+
+    // > 16 KiB rejected with Error::Budget.
+    let mut over_16k = valid_bytes.clone();
+    over_16k.resize(MAX_DIFF_FILTER_RESOURCE_BYTES + 1, b' ');
+    assert!(matches!(
+        parse_diff_filter_resource(&over_16k),
+        Err(crate::Error::Budget("diff filter bytes"))
+    ));
+
+    // > 64 rules rejected.
+    let too_many_rules: Vec<_> = (0..=MAX_DIFF_FILTER_RULES)
+        .map(|i| serde_json::json!({ "id": format!("r{i}"), "kind": "ignore_all_ws" }))
+        .collect();
+    let over_rules = serde_json::to_vec(&serde_json::json!({
+        "schema": "ape.diff-filter/v1",
+        "rules": too_many_rules
+    }))
+    .unwrap();
+    assert!(matches!(
+        parse_diff_filter_resource(&over_rules),
+        Err(crate::Error::Budget("diff filter rules"))
+    ));
+
+    // Regex pattern > 256 B rejected.
+    let over_regex = serde_json::to_vec(&serde_json::json!({
+        "schema": "ape.diff-filter/v1",
+        "rules": [{ "id": "big", "kind": "unimportant_regex", "pattern": "a".repeat(MAX_DIFF_FILTER_REGEX_BYTES + 1) }]
+    }))
+    .unwrap();
+    assert!(matches!(
+        parse_diff_filter_resource(&over_regex),
+        Err(crate::Error::Budget("diff filter regex bytes"))
+    ));
+
+    // Invalid regex rejected with Error::Resource.
+    let bad_regex = serde_json::to_vec(&serde_json::json!({
+        "schema": "ape.diff-filter/v1",
+        "rules": [{ "id": "bad", "kind": "unimportant_regex", "pattern": "([a-z" }]
+    }))
+    .unwrap();
+    assert!(matches!(
+        parse_diff_filter_resource(&bad_regex),
+        Err(crate::Error::Resource(_))
+    ));
+
+    // PackageStore admission for > 8 KiB <= 16 KiB diff.filter/v1 .apepkg + fs.* rejection.
+    let dir = tempfile::tempdir().unwrap();
+    let src_dir = dir.path().join("pkg_src");
+    fs::create_dir_all(&src_dir).unwrap();
+    fs::write(src_dir.join("diff_filter.json"), &padded).unwrap();
+    fs::write(
+        src_dir.join("plugin.at"),
+        format!(
+            r#"{{
+                schema: "ape.plugin/v2"
+                id: "acme.diff-filters"
+                version: "1.0.0"
+                host: "autoedit"
+                contributes: [{{
+                    id: "auto-comments"
+                    point: "{DIFF_FILTER_POINT}"
+                    language: "auto"
+                    suffixes: [".at"]
+                    payload: "resource"
+                    file: "diff_filter.json"
+                }}]
+                activation_events: ["on_suffix:.at"]
+            }}"#
+        ),
+    )
+    .unwrap();
+    let apkg = dir.path().join("filters.apepkg");
+    pack_apepkg(&src_dir.join("plugin.at"), &src_dir, &apkg).unwrap();
+    let store = PackageStore::for_host(dir.path().join("store"), "autoedit").unwrap();
+    let cat = store.apply(0, Command::Install(&apkg)).unwrap();
+    assert_eq!(cat.select_all_for_point(DIFF_FILTER_POINT).unwrap().len(), 1);
+
+    // Forbid fs.workspace.read on diff.filter/v1.
+    fs::write(
+        src_dir.join("bad_perm.at"),
+        format!(
+            r#"{{
+                schema: "ape.plugin/v2"
+                id: "acme.bad-filter"
+                version: "1.0.0"
+                host: "autoedit"
+                permissions: ["fs.workspace.read"]
+                contributes: [{{
+                    id: "auto-comments"
+                    point: "{DIFF_FILTER_POINT}"
+                    language: "auto"
+                    suffixes: [".at"]
+                    payload: "resource"
+                    file: "diff_filter.json"
+                }}]
+            }}"#
+        ),
+    )
+    .unwrap();
+    let bad_apkg = dir.path().join("bad.apepkg");
+    assert!(matches!(
+        pack_apepkg(&src_dir.join("bad_perm.at"), &src_dir, &bad_apkg),
+        Err(crate::Error::Permission(_))
+    ));
+}
+
+#[test]
+fn diff_provider_manifest_permissions_and_output_validation() {
+    use crate::{
+        validate_diff_permissions, validate_diff_provider_output, DiffProviderOutput,
+        ExtensionRegistry, Payload, DIFF_PROVIDER_POINT, MAX_DIFF_PROVIDER_LINES,
+    };
+
+    let reg = ExtensionRegistry::autoedit_default();
+    assert!(reg.get(DIFF_PROVIDER_POINT).is_some());
+
+    // Resource payload rejected for diff.provider/v1.
+    assert!(matches!(
+        validate_diff_permissions(DIFF_PROVIDER_POINT, Payload::Resource, &[]),
+        Err(crate::Error::Compatibility(_))
+    ));
+    // Abc without code.abc rejected.
+    assert!(matches!(
+        validate_diff_permissions(DIFF_PROVIDER_POINT, Payload::Abc, &[]),
+        Err(crate::Error::Permission(_))
+    ));
+    // fs.* or net.* rejected even with code.abc.
+    assert!(matches!(
+        validate_diff_permissions(
+            DIFF_PROVIDER_POINT,
+            Payload::Abc,
+            &["code.abc".into(), "fs.workspace.read".into()]
+        ),
+        Err(crate::Error::Permission(_))
+    ));
+    assert!(matches!(
+        validate_diff_permissions(
+            DIFF_PROVIDER_POINT,
+            Payload::Abc,
+            &["code.abc".into(), "net.http:https://example.com".into()]
+        ),
+        Err(crate::Error::Permission(_))
+    ));
+    assert!(validate_diff_permissions(DIFF_PROVIDER_POINT, Payload::Abc, &["code.abc".into()]).is_ok());
+
+    // Output validation: orig_line length mismatch -> Error::Result.
+    let mismatch = DiffProviderOutput::CanonicalLines {
+        lines_a: vec!["a".into(), "b".into()],
+        lines_b: vec!["a".into()],
+        orig_line_a: vec![1],
+        orig_line_b: vec![1],
+        unimportant_lines_a: vec![],
+        unimportant_lines_b: vec![],
+        diagnostics: vec![],
+    };
+    assert!(matches!(
+        validate_diff_provider_output(&mismatch),
+        Err(crate::Error::Result)
+    ));
+
+    // Output validation: lines > MAX_DIFF_PROVIDER_LINES -> Error::Budget.
+    let too_many_lines = DiffProviderOutput::CanonicalLines {
+        lines_a: vec!["x".into(); MAX_DIFF_PROVIDER_LINES + 1],
+        lines_b: vec![],
+        orig_line_a: vec![1; MAX_DIFF_PROVIDER_LINES + 1],
+        orig_line_b: vec![],
+        unimportant_lines_a: vec![],
+        unimportant_lines_b: vec![],
+        diagnostics: vec![],
+    };
+    assert!(matches!(
+        validate_diff_provider_output(&too_many_lines),
+        Err(crate::Error::Budget("diff provider lines"))
+    ));
+
+    // Output validation: StructuredTable reserved for Wave VI-A2 -> Error::Compatibility.
+    let table = DiffProviderOutput::StructuredTable {
+        raw: serde_json::json!({"columns": []}),
+    };
+    assert!(matches!(
+        validate_diff_provider_output(&table),
+        Err(crate::Error::Compatibility(_))
+    ));
+}
+
+#[cfg(feature = "av")]
+#[test]
+fn diff_provider_av_execution_and_fallback_controls() {
+    use crate::{
+        av::compile_text_str_abc, DiffProviderConfig, DiffProviderInput, DiffProviderOutput,
+        DiffProviderRunOutcome, DiffProviderRunner, Payload,
+    };
+    use std::sync::atomic::AtomicBool;
+
+    let source = br#"fn main(input str) str {
+        return "{\"mode\":\"canonical_lines\",\"lines_a\":[\"{\\\"a\\\":1}\"],\"lines_b\":[\"{\\\"a\\\":2}\"],\"orig_line_a\":[2],\"orig_line_b\":[1],\"unimportant_lines_a\":[],\"unimportant_lines_b\":[],\"diagnostics\":[]}"
+    }"#;
+    let abc = compile_text_str_abc(source).unwrap();
+    let runner = DiffProviderRunner::prepare(Payload::Abc, &abc).unwrap();
+    let cfg = DiffProviderConfig::default();
+    let cancel = AtomicBool::new(false);
+    let input = DiffProviderInput {
+        path_a: "a.json".into(),
+        path_b: "b.json".into(),
+        text_a: "{}".into(),
+        text_b: "{}".into(),
+        settings: serde_json::json!({}),
+    };
+    match runner.run_with_cancel("acme.json-diff", &input, &cfg, &cancel) {
+        DiffProviderRunOutcome::Ok(DiffProviderOutput::CanonicalLines {
+            lines_a,
+            orig_line_a,
+            ..
+        }) => {
+            assert_eq!(lines_a, vec!["{\"a\":1}"]);
+            assert_eq!(orig_line_a, vec![2]);
+        }
+        other => panic!("expected CanonicalLines, got {other:?}"),
+    }
+
+    // 1. Oversized input -> automatic fallback `input_too_large`.
+    let oversized = DiffProviderInput {
+        path_a: "a.json".into(),
+        path_b: "b.json".into(),
+        text_a: "x".repeat(cfg.max_input_bytes + 1),
+        text_b: "{}".into(),
+        settings: serde_json::json!({}),
+    };
+    match runner.run_with_cancel("acme.json-diff", &oversized, &cfg, &cancel) {
+        DiffProviderRunOutcome::Fallback(n) => assert_eq!(n.code, "input_too_large"),
+        other => panic!("expected input_too_large fallback, got {other:?}"),
+    }
+
+    // 2. Cancelled -> `av_cancelled`.
+    let cancelled = AtomicBool::new(true);
+    match runner.run_with_cancel("acme.json-diff", &input, &cfg, &cancelled) {
+        DiffProviderRunOutcome::Fallback(n) => assert_eq!(n.code, "av_cancelled"),
+        other => panic!("expected av_cancelled fallback, got {other:?}"),
+    }
+
+    // 3. Diagnostics non-empty -> `provider_diagnostic`.
+    let diag_src = br#"fn main(input str) str {
+        return "{\"mode\":\"canonical_lines\",\"lines_a\":[],\"lines_b\":[],\"orig_line_a\":[],\"orig_line_b\":[],\"diagnostics\":[\"invalid JSON at line 1\"]}"
+    }"#;
+    let diag_runner = DiffProviderRunner::prepare(Payload::Source, diag_src).unwrap();
+    match diag_runner.run_with_cancel("acme.json-diff", &input, &cfg, &cancel) {
+        DiffProviderRunOutcome::Fallback(n) => {
+            assert_eq!(n.code, "provider_diagnostic");
+            assert!(n.message.contains("invalid JSON"));
+        }
+        other => panic!("expected provider_diagnostic fallback, got {other:?}"),
+    }
+
+    // 4. Infinite loop -> `av_budget`.
+    let loop_src = br#"fn main(input str) str {
+        while true {}
+        return ""
+    }"#;
+    let loop_runner = DiffProviderRunner::prepare(Payload::Source, loop_src).unwrap();
+    let tight = DiffProviderConfig {
+        max_steps: 1000,
+        ..cfg
+    };
+    match loop_runner.run_with_cancel("acme.json-diff", &input, &tight, &cancel) {
+        DiffProviderRunOutcome::Fallback(n) => assert_eq!(n.code, "av_budget"),
+        other => panic!("expected av_budget fallback, got {other:?}"),
+    }
+}
+
+
+#[cfg(feature = "av")]
+#[test]
+fn text_str_entry_capability_and_filter_code_gating() {
+    use crate::{
+        av::compile_text_str_abc, DiffFilterCodeRunner, DiffProviderInput, Payload,
+        MAX_DIFF_FILTER_CODE_INPUT_BYTES,
+    };
+    use ace_av_core::abc::decode_abc_limited;
+    use ace_av_core::abc_verify::{verify_abc, AbcAdmissionError};
+    use ace_av_core::contract::{MIR_CLOSURES_SCHEMA, TEXT_STR_ENTRY_CAPABILITY};
+    use ace_av_core::mir::OwnerScope;
+    use std::sync::atomic::AtomicBool;
+
+    let src = br#"fn main(input str) str {
+        return "{\"unimportant_lines_a\":[0],\"unimportant_lines_b\":[0],\"diagnostics\":[]}"
+    }"#;
+    let abc = compile_text_str_abc(src).unwrap();
+
+    // Stripping TEXT_STR_ENTRY_CAPABILITY must be rejected with mir.entry-sig.
+    let mut decoded = decode_abc_limited(&abc, 256 * 1024).unwrap();
+    decoded
+        .module
+        .capabilities
+        .retain(|cap| cap != TEXT_STR_ENTRY_CAPABILITY);
+    let owner = OwnerScope {
+        schema: MIR_CLOSURES_SCHEMA.into(),
+        module: "packages".into(),
+    };
+    let err = verify_abc(decoded, &owner).unwrap_err();
+    assert!(matches!(
+        err,
+        AbcAdmissionError::Verify(e) if e.code() == "mir.entry-sig"
+    ));
+
+    // DiffFilterCodeRunner small-file gating (<= 256 KiB ok, > 256 KiB Error::Budget).
+    let runner = DiffFilterCodeRunner::prepare(Payload::Abc, &abc).unwrap();
+    let cancel = AtomicBool::new(false);
+    let ok_input = DiffProviderInput {
+        path_a: "a.at".into(),
+        path_b: "b.at".into(),
+        text_a: "a".into(),
+        text_b: "b".into(),
+        settings: serde_json::json!({}),
+    };
+    let out = runner.run_with_cancel(&ok_input, 1, 1, &cancel).unwrap();
+    assert_eq!(out.unimportant_lines_a, vec![0]);
+
+    let too_big = DiffProviderInput {
+        path_a: "a.at".into(),
+        path_b: "b.at".into(),
+        text_a: "x".repeat(MAX_DIFF_FILTER_CODE_INPUT_BYTES + 1),
+        text_b: "b".into(),
+        settings: serde_json::json!({}),
+    };
+    assert!(matches!(
+        runner.run_with_cancel(&too_big, 1, 1, &cancel),
+        Err(crate::Error::Budget("diff filter code input bytes"))
+    ));
+}

@@ -62,6 +62,8 @@ impl Contribution {
                 | crate::ui::UI_SETTINGS_POINT
                 | crate::lsp::LANG_INTELLIGENCE_POINT
                 | crate::lsp::LANG_LSP_POINT
+                | crate::diff::DIFF_FILTER_POINT
+                | crate::diff::DIFF_PROVIDER_POINT
                 | crate::host_sdk::TOOL_COMMAND_POINT
         ) {
             return Err(Error::Compatibility(self.point.clone()));
@@ -115,6 +117,11 @@ impl Contribution {
                 }
             }
             Payload::Resource => {
+                if self.point == crate::diff::DIFF_PROVIDER_POINT {
+                    return Err(Error::Compatibility(
+                        "diff.provider/v1 supports abc or first-party source payload".into(),
+                    ));
+                }
                 if self.parser.is_some() || self.parser_abi.is_some() {
                     return Err(Error::Manifest(
                         "parser metadata is only valid for treesitter_query payload".into(),

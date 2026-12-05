@@ -1355,6 +1355,37 @@ pub mod diff {
     pub fn diff_snapshots(_key_a: &str, _key_b: &str) -> String {
         panic!("diff_snapshots: the `code-editor` feature is disabled")
     }
+
+    /// PLAN-1239: query authorized `diff.provider/v1` and `diff.filter/v1` catalog JSON.
+    pub fn code_editor_ape_diff_catalog() -> String {
+        match crate::vm::host_capabilities::process_default_code_editor_host_provider() {
+            Some(provider) => provider.ape_diff_catalog(),
+            None => "{\"providers\":[],\"filters\":[],\"err\":\"\"}".to_string(),
+        }
+    }
+
+    /// PLAN-1239: execute APE extended diff with automatic fallback to native text diff.
+    pub fn code_editor_ape_diff(
+        path_a: &str,
+        path_b: &str,
+        ctx: i64,
+        provider_id: &str,
+        filter_id: &str,
+        hide_unimportant: bool,
+    ) -> String {
+        let ctx_u = ctx.max(0) as usize;
+        match crate::vm::host_capabilities::process_default_code_editor_host_provider() {
+            Some(provider) => {
+                provider.ape_diff(path_a, path_b, ctx_u, provider_id, filter_id, hide_unimportant)
+            }
+            None => crate::vm::native::fallback_native_ape_diff(
+                path_a,
+                path_b,
+                ctx_u,
+                hide_unimportant,
+            ),
+        }
+    }
 }
 
 #[cfg(test)]
