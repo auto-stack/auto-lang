@@ -31,6 +31,14 @@
   根缺失而上一代在位（两次 rename 之间中断）时，下一次安装先把上一代放回。
   AV Rust-provider 包走其自身的闭包发布，不适用本事务（`m2build.install.rust-lane`）。
   永久验证：`crates/m2-build/tests/sdk_install.rs`（`ace.m2.p986.sdk-install`）。
+- 包身份与宿主绑定（PLAN-986，`sdk_identity.rs`，`ace.m2.p986.sdk-identity`）：**同输入同工具
+  封包字节一致**——AV 构建收据只记 schema/target/observed/channel，不记耗时；清单不携带任何
+  本机绝对路径，native 的 linker 以二进制内容标识（`rust-lld@sha256:<hex>`），不是安装路径。
+  含 AV 目标的包在清单 `host` 字段声明所打包的进程内执行器身份（`ace-av-core` +
+  `av.core-i32/1 abc/<n>`，即打包进程链接的执行器）；`run_sdk` 与 `verify_sdk` 在任何派发前
+  把它与本进程链接的执行器比对，不同即 `m2build.run.host-mismatch`（运行错误不回退、不换
+  执行器）。`host` 为增量字段，旧包无该键照常装载。AV 包不含运行时，实际装载身份即宿主
+  可执行文件内嵌的执行器，以该字段与清单对账。
 
 ## 2. 身份分层（ID-01..03）
 

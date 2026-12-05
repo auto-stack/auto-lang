@@ -42,7 +42,7 @@ pub use compat::{
 pub use driver::{M2Build, ProjectInputs, RunObservation};
 pub use identity::{ProjectBuildIdentity, SourceFile, TargetKind, M978B_LAYER};
 pub use load::{select_layers, LoadSelection};
-pub use recipe::{SdkRecipe, SDK_RECIPE_SCHEMA};
+pub use recipe::{host_identity, HostRequirement, SdkRecipe, SDK_RECIPE_SCHEMA};
 pub use selection::{
     admit_selection, AdmissionReceipt, ProviderArtifact, ProviderSelection, SelectionRejection,
 };
