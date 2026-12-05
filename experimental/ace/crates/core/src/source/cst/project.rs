@@ -11160,6 +11160,15 @@ impl<'a> Engine<'a> {
                     span: self.cx.span_of(inner),
                 })
             }
+            "" => match self.cx.spelling(inner).trim() {
+                "break" => Some(ComponentStmt::Break {
+                    span: self.cx.span_of(inner),
+                }),
+                "continue" => Some(ComponentStmt::Continue {
+                    span: self.cx.span_of(inner),
+                }),
+                _ => None,
+            },
             _ => None,
         }
     }
