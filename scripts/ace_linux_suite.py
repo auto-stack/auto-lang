@@ -28,6 +28,8 @@ EXPECTED_HELLO = b'Hello, world!\n'
 BINARIES = ('ace-native-linux', 'mn-linux-av-runner', 'elf-linker')
 REPL_BINARY = 'av-repl'
 AV_WORKER_BINARY = 'av-worker'
+# PLAN-1251: the 979 node CPU observer shipped for the direct AC `nodes` oracle.
+NODE_OBSERVER_BINARY = 'node-observer'
 LANGUAGE_PLAN = 'language-plan.json'
 STDLIB_PLAN = 'stdlib-plan.json'
 HELLO_FILES = ('hello.at', 'hello.abc', 'av-owner.txt', 'hello-ac.elf')
@@ -131,6 +133,10 @@ def admit_language_plan(bundle, manifest):
                 raise ValueError(f"PREPARATION_REQUIRED: duplicate project path for {row['case']}/{row['check']}")
         if row['state'] != 'RUN':
             continue
+        if (row['backend'] == 'ac-direct' and (row['expect'].get('nodes') or [])
+                and NODE_OBSERVER_BINARY not in files):
+            raise ValueError(f'PREPARATION_REQUIRED: {NODE_OBSERVER_BINARY} is missing for the '
+                             f"nodes oracle of {row['case']}/{row['check']}")
         prepared = row.get('prepared') or {}
         if row['backend'] in ('ac-direct', 'a2r') and prepared.get('status') == 'ready':
             artifact = prepared.get('artifact')
@@ -159,6 +165,8 @@ def admit_bundle(bundle, revision, manifest_sha256):
         runnable.append(REPL_BINARY)
     if has_lang:
         runnable.append(AV_WORKER_BINARY)
+    if NODE_OBSERVER_BINARY in files:
+        runnable.append(NODE_OBSERVER_BINARY)
     roots = {*runnable, *HELLO_FILES, 'linux-text.o', CONFIG, 'ace_linux_suite.py'}
     if has_lang and LANGUAGE_PLAN in files:
         roots.add(LANGUAGE_PLAN)
@@ -385,6 +393,21 @@ def _language_transport(exit_code, stderr_bytes, lang_nonce_hex):
     return None, None, bytes(guest)
 
 
+def _check_nodes_oracle(want_nodes, observed):
+    """PLAN-1095 node CPU oracle, judged as the Windows parents do: each declared
+    `name -> [view texts]` must find the observed node of that name whose view
+    text values match exactly (order-sensitive)."""
+    mismatches = []
+    for want_name, want_texts in want_nodes or []:
+        node = next((n for n in observed if n.get('name') == want_name), None)
+        texts = [t.get('value') for t in ((node or {}).get('view') or {}).get('texts') or []]
+        if node is None or texts != list(want_texts):
+            mismatches.append(f'nodes texts mismatch: expected {want_name}: {list(want_texts)!r}, '
+                              f'actual {want_name}: '
+                              f'{texts if node is not None else ["<missing>"]!r}')
+    return mismatches
+
+
 def judge_language_av(row, bundle, output, work, env, tag):
     store = work / f'store-{tag}'
     store.mkdir(parents=True, exist_ok=True)
@@ -455,6 +478,7 @@ def judge_language_av(row, bundle, output, work, env, tag):
                 mismatches.append(f'stdout mismatch: expected {want_out!r}, actual {raw_stdout!r}')
             if raw_stderr != want_err:
                 mismatches.append(f'stderr mismatch: expected {want_err!r}, actual {raw_stderr!r}')
+            mismatches.extend(_check_nodes_oracle(expect.get('nodes'), step.get('nodes') or []))
     elif step.get('outcome') == 'trap':
         # The Windows parent judges a runtime trap on the step's own `trap`
         # kind at the run stage (`ac_av.rs` outcome "trap").
@@ -491,12 +515,23 @@ def judge_language_ac(row, bundle, output, work, env, tag):
         lang_err_msg = _language_run_error(
             code, stderr, nonce_hex if prepared.get('lang_error') else None)
         trap, result_frame, stderr = _language_transport(code, stderr, nonce_hex)
+        observed_nodes = []
+        if expect.get('nodes'):
+            # the same 979 producer the Windows parent runs on the exact source
+            ncode, nstdout, nstderr, _ = invoke(
+                [bundle / NODE_OBSERVER_BINARY, row['virtual_path']], work, env, 10,
+                input_bytes=row['source_text'].encode('utf-8'))
+            observed_nodes = (json.loads(nstdout.decode('utf-8')) or []) if ncode == 0 else None
+            if observed_nodes is None:
+                mismatches.append(f'{NODE_OBSERVER_BINARY} exited {ncode}: '
+                                  f'{nstderr.decode("utf-8", "replace")[:300]}')
         (output / f'{tag}.stdout').write_bytes(stdout)
         (output / f'{tag}.stderr').write_bytes(stderr)
         observation = {'exit': code, 'wall_seconds': elapsed, 'arm': prepared.get('arm'),
                        'artifact': prepared['artifact'], 'trap': trap,
                        'result_channel': result_frame[0] if result_frame else None,
-                       'stdout_bytes': len(stdout), 'stderr_bytes': len(stderr)}
+                       'stdout_bytes': len(stdout), 'stderr_bytes': len(stderr),
+                       'nodes': observed_nodes or None}
         if lang_err_msg is not None:
             mismatches.extend(_check_diagnostic_oracle(comp, 'run', 'lang.error', lang_err_msg))
         elif trap is not None and comp['kind'] == 'error':
@@ -532,6 +567,8 @@ def judge_language_ac(row, bundle, output, work, env, tag):
                 want_err = expect['stderr']['text'].encode('utf-8')
                 if stderr != want_err:
                     mismatches.append(f'stderr mismatch: expected {want_err!r}, actual {stderr!r}')
+            if observed_nodes is not None:
+                mismatches.extend(_check_nodes_oracle(expect.get('nodes'), observed_nodes))
         else:
             mismatches.append(f'expected diagnostic {comp.get("stage")}/{comp.get("code")}, actual exit={code}')
         return {**observation, 'result': 'PASS' if not mismatches else 'FAIL',
@@ -1013,6 +1050,7 @@ def run_bundle(bundle, revision, manifest_sha256, output, *, stage, test_name=No
         exec_names.add(REPL_BINARY)
     if has_lang:
         exec_names.add(AV_WORKER_BINARY)
+        exec_names.add(NODE_OBSERVER_BINARY)
     for name in manifest['files']:
         if name in exec_names or name.endswith('.elf'):
             path = bundle / name

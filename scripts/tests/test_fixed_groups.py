@@ -801,6 +801,71 @@ class FixedGroups(unittest.TestCase):
             self.assertTrue(any('code mismatch' in m for m in
                                 suite.judge_language_av(av_row, out, out, out, {}, 'a1')['mismatches']))
 
+    def test_linux_language_judges_the_node_cpu_oracle_on_av_and_direct_ac(self):
+        """PLAN-1251: the PLAN-1095 `nodes` oracle — the AV step's own node
+        report and, on direct AC, the shipped 979 observer run on the exact
+        source — is judged by exact, order-sensitive view texts per node name."""
+        import base64
+        import hashlib
+        import ace_linux_suite as suite
+
+        nodes = [{'name': 'Hello', 'head_role': 'leaf', 'view': {'role': 'view',
+                                                                'texts': [{'role': 'text', 'value': '你好'}]}}]
+        self.assertEqual(suite._check_nodes_oracle([['Hello', ['你好']]], nodes), [])
+        self.assertTrue(any('expected Hello' in m for m in
+                            suite._check_nodes_oracle([['Hello', ['你好', 'x']]], nodes)))
+        self.assertTrue(any('<missing>' in m for m in
+                            suite._check_nodes_oracle([['Other', ['你好']]], nodes)))
+        self.assertEqual(suite._check_nodes_oracle(None, []), [])
+
+        src_sha = hashlib.sha256(b'n').hexdigest()
+        common = {'case': 'av.parity.1095.node-ordinary-coexist', 'source_sha256': src_sha, 'source_text': 'n',
+                  'virtual_path': 'main.at', 'state': 'RUN', 'skip': None, 'project': None, 'expect': {'completion': {'kind': 'success'}, 'exit': 42,
+                                                        'stdout': {'text': ''}, 'stderr': {'text': ''},
+                                                        'nodes': [['Hello', ['你好']]]}}
+        av_row = {**common, 'check': 'av', 'backend': 'av', 'recipe': 'ac-av/language-source-run-v1',
+                  'entry': 'd_main', 'caps': []}
+        ac_row = {**common, 'check': 'ac-direct', 'backend': 'ac-direct',
+                  'prepared': {'status': 'ready', 'artifact': 'n.elf', 'arm': 'generic',
+                               'lang_error': False, 'lang_nonce_hex': '0011223344556677'}}
+
+        def fake(argv, cwd, env, timeout, *, input_bytes=None):
+            if argv[0].name == 'n.elf':
+                return (42, b'', b'', 0.01)
+            if argv[0].name == suite.NODE_OBSERVER_BINARY:
+                self.assertEqual(argv[1:], ['main.at'])
+                self.assertEqual(input_bytes, b'n')
+                return (0, json.dumps(nodes if observer_ok[0] else None).encode('utf-8'), b'', 0.01)
+            req = json.loads(input_bytes.decode('utf-8'))
+            resp = {'schema': 'avworker/1', 'nonce': req['nonce'], 'request_hash': req['request_hash'],
+                    'ok': {'recipe': req['recipe'], 'av_core_version': 'av.closures/1',
+                           'steps': [{'outcome': 'exit', 'value': 42, 'nodes': nodes if av_nodes[0] else [],
+                                      'console': {'stdout_b64': '', 'stderr_b64': ''}}]}}
+            return (0, (json.dumps(resp) + '\n').encode('utf-8'), b'', 0.01)
+
+        observer_ok, av_nodes = [True], [True]
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(suite, 'invoke', side_effect=fake):
+            out = Path(tmp)
+            self.assertEqual(suite.judge_language_av(av_row, out, out, out, {}, 'n0')['result'], 'PASS')
+            judged = suite.judge_language_ac(ac_row, out, out, out, {}, 'n1')
+            self.assertEqual((judged['result'], judged['nodes']), ('PASS', nodes))
+            # an AV step without the node report, or an observer that saw nothing, fails the row
+            av_nodes[0] = False
+            self.assertTrue(any('nodes texts mismatch' in m for m in
+                                suite.judge_language_av(av_row, out, out, out, {}, 'n2')['mismatches']))
+            av_nodes[0] = True
+            observer_ok[0] = False
+            self.assertTrue(any('nodes texts mismatch' in m for m in
+                                suite.judge_language_ac(ac_row, out, out, out, {}, 'n3')['mismatches']))
+            # admission refuses a direct AC nodes row when the bundle ships no observer
+            plan = {'schema': 'ace-linux-language-plan/1', 'rows': [ac_row],
+                    'expected_cells': [[ac_row['case'], ac_row['check'], ac_row['backend']]]}
+            bundle = out / 'bundle'
+            bundle.mkdir()
+            (bundle / suite.LANGUAGE_PLAN).write_text(json.dumps(plan), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'node-observer is missing'):
+                suite.admit_language_plan(bundle, {'files': {}})
+
 
     def test_incompatible_packages_remain_separate(self):
         self.assertEqual(len(fixed.invocations(fixed.select(['lexer', 'parser'], self.value, self.groups))), 2)

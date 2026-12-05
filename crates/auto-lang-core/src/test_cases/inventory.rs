@@ -664,6 +664,11 @@ fn suite_migration_inventory_impl(
                             "completion": completion_json,
                             "exit": oracle.exit,
                             "av_channel": oracle.av_channel,
+                            // PLAN-1251: the PLAN-1095 node CPU oracle (`nodes:`
+                            // on a probe) rides the "lossless" v2 projection as
+                            // ordered `[name, [view texts]]` pairs, the same
+                            // shape both Windows parents judge.
+                            "nodes": oracle.nodes,
                             "result": oracle.result.as_ref().map(|r| serde_json::json!({
                                 "format": r.format,
                                 "text": r.text,
@@ -751,6 +756,37 @@ mod tests {
 
     fn cases_root() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../auto-lang/test/cases")
+    }
+
+    /// PLAN-1251: the v2 projection is lossless for the PLAN-1095 node CPU
+    /// oracle — a probe that declares `nodes:` projects it (and a probe that
+    /// does not projects `null`), so a consumer of the projection can judge
+    /// the same obligation the Windows parents judge.
+    #[test]
+    fn migration_inventory_v2_projects_the_node_cpu_oracle() {
+        let inv = suite_migration_inventory_v2(
+            &cases_root().join("language.suite.ad"),
+            &Limits::defaults(),
+        )
+        .unwrap();
+        let rows = inv["checks"].as_array().unwrap();
+        let node = |check: &str| {
+            rows.iter()
+                .find(|r| {
+                    r["semantic"]["case"]["id"] == "av.parity.1095.node-ordinary-coexist"
+                        && r["semantic"]["check"]["id"] == check
+                })
+                .unwrap_or_else(|| panic!("check {check} missing"))
+        };
+        assert_eq!(
+            node("av")["semantic"]["expect"]["nodes"],
+            serde_json::json!([["Hello", ["你好"]]])
+        );
+        assert_eq!(
+            node("ac-direct")["semantic"]["expect"]["nodes"],
+            serde_json::json!([["Hello", ["你好"]]])
+        );
+        assert!(node("a2r")["semantic"]["expect"]["nodes"].is_null());
     }
 
     #[test]
