@@ -31,6 +31,7 @@ pub mod print;
 /// Rust-coupled produce/fileset logic).
 pub mod provider;
 pub mod rt;
+pub mod rt_sys_ext;
 pub mod target;
 
 pub use artifacts::{

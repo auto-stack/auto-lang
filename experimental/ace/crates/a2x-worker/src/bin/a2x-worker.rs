@@ -462,7 +462,7 @@ struct EmitOutcome {
     hir_domain: String,
     /// PLAN-1116 (T-03): a prepared foreign provider rides the request —
     /// (provider out dir, DLL file name) for the link/run closure.
-    foreign_lib: Option<(String, String)>,
+    foreign_lib: Option<(String, String, String)>,
 }
 
 /// PLAN-1034 IPC-01：一次 cap+1 有界快照——text/hash/compile 消费同一
@@ -543,12 +543,27 @@ struct ProviderDescriptor {
     pub provider: String,
     /// SHA-256 hex of the provider DLL the run binds.
     pub artifact_sha256: String,
-    /// The frozen provider source (rust), base64.
+    /// The frozen provider source: Rust annotated source (rust) or the
+    /// annotated header text (c), base64.
     #[serde(default)]
     pub source_b64: Option<String>,
+    /// The C provider implementation unit (c only), base64.
+    #[serde(default)]
+    #[allow(dead_code)]
+    pub unit_b64: Option<String>,
+    /// The prepared manifest JSON (c only), base64.
+    #[serde(default)]
+    pub manifest_b64: Option<String>,
+    /// SHA-256 hex of staged C project sources (c only).
+    #[serde(default)]
+    #[allow(dead_code)]
+    pub source_sha256: Option<std::collections::BTreeMap<String, String>>,
     /// The rustc identity the prepared Rust build used (stamp axis).
     #[serde(default)]
     pub rustc_identity: Option<String>,
+    /// The C provider header digest (blake3 hex, c only).
+    #[serde(default)]
+    pub provider_digest: Option<String>,
     #[serde(default)]
     pub dll: Option<String>,
     #[serde(default)]
@@ -559,26 +574,21 @@ struct ProviderDescriptor {
 
 const PROVIDER_DESCRIPTOR_SCHEMA: &str = "plan1093.provider-descriptor/1";
 
-/// PLAN-1116 (T-03): resolve + verify the prepared provider closure (the
-/// RUST branch of the AV lane's loader, without the in-process binding —
-/// the A2R lane links the checked shim exports at rustc time and loads
-/// the DLL as a process dependency). Every identity axis is checked
-/// before the compile front door sees the admitted foreign: descriptor
-/// schema/kind/provider, the frozen-source-derived digests (re-derived
-/// here, never trusted from the descriptor), the prepare stamp, the
-/// artifacts' presence, and the DLL's sha256.
+/// PLAN-1116 (T-03) / PLAN-1248 (T-03): resolve + verify the prepared
+/// provider closure (`rust` or `c` branch) without in-process DLL loading.
 fn load_prepared_foreign(
     v: &serde_json::Value,
 ) -> (
     ace_foreign_contract::manual::AdmittedForeign,
     String,
     String,
+    String,
 ) {
     let spec: ForeignSpec = serde_json::from_value(v["foreign"].clone())
         .unwrap_or_else(|e| fail(&format!("a2x.foreign-spec: invalid foreign binding: {e}")));
-    if spec.kind != "rust" {
+    if spec.kind != "rust" && spec.kind != "c" {
         fail(&format!(
-            "a2x.foreign-kind: provider kind `{}` is outside the A2R support domain (rust only on this lane)",
+            "a2x.foreign-kind: provider kind `{}` is outside the A2R support domain (rust or c only on this lane)",
             spec.kind
         ));
     }
@@ -604,10 +614,98 @@ fn load_prepared_foreign(
             spec.kind, spec.provider, descriptor.kind, descriptor.provider
         ));
     }
+    use base64::Engine as _;
+    if descriptor.kind == "c" {
+        let manifest_b64 = descriptor.manifest_b64.as_deref().unwrap_or_else(|| {
+            fail("a2x.foreign-prepared: c provider closure lacks its manifest")
+        });
+        let manifest_bytes = base64::engine::general_purpose::STANDARD
+            .decode(manifest_b64)
+            .unwrap_or_else(|e| fail(&format!("a2x.foreign-manifest: {e}")));
+        let manifest: ace_foreign_contract::manual::ManualManifest =
+            serde_json::from_slice(&manifest_bytes)
+                .unwrap_or_else(|e| fail(&format!("a2x.foreign-manifest: {e}")));
+        if manifest.provider != descriptor.provider {
+            fail(&format!(
+                "a2x.foreign-identity: prepared C manifest declares provider `{}` but the closure is `{}`",
+                manifest.provider, descriptor.provider
+            ));
+        }
+        let dll_name = descriptor
+            .dll
+            .clone()
+            .unwrap_or_else(|| format!("{}.dll", descriptor.provider));
+        let dll = root.join(&dll_name);
+        let actual = sha256_hex(
+            &std::fs::read(&dll)
+                .unwrap_or_else(|e| fail(&format!("a2x.foreign-artifact: read {}: {e}", dll.display()))),
+        );
+        if actual != descriptor.artifact_sha256 {
+            fail(&format!(
+                "a2x.foreign-artifact: prepared provider dll sha {actual} != declared {}",
+                descriptor.artifact_sha256
+            ));
+        }
+        let lib_name = descriptor
+            .lib
+            .clone()
+            .unwrap_or_else(|| format!("{}.lib", descriptor.provider));
+        let lib = root.join(&lib_name);
+        if !lib.is_file() {
+            fail(&format!(
+                "a2x.foreign-prepared: prepared C provider import library missing at {} (run the prepare lane)",
+                lib.display()
+            ));
+        }
+        let provider_digest = descriptor
+            .provider_digest
+            .clone()
+            .unwrap_or_else(|| fail("a2x.foreign-prepared: c provider closure lacks a header digest"));
+        let header_b64 = descriptor
+            .source_b64
+            .as_deref()
+            .unwrap_or_else(|| fail("a2x.foreign-prepared: c provider closure lacks its header source"));
+        let header_bytes = base64::engine::general_purpose::STANDARD
+            .decode(header_b64)
+            .unwrap_or_else(|e| fail(&format!("a2x.foreign-source: {e}")));
+        let actual_digest = ace_foreign_contract::blake3_hex(&header_bytes);
+        if actual_digest != provider_digest {
+            fail(&format!(
+                "a2x.foreign-identity: prepared C header source hashes to {actual_digest} but the closure declares {provider_digest}"
+            ));
+        }
+        let authority = ace_foreign_contract::manual::HostAuthority {
+            review_id: manifest.review_id.clone(),
+            contract_digest: manifest
+                .contract_digest()
+                .unwrap_or_else(|e| fail(&format!("a2x.foreign-manifest: {e}"))),
+            provider: manifest.provider.clone(),
+            provider_digest,
+            header_digest: manifest.header_digest.clone(),
+            physical_table_digest: manifest.physical_table_digest.clone(),
+            target: manifest.target.clone(),
+            capabilities: manifest.facts.capabilities.iter().cloned().collect(),
+            available_symbols: manifest
+                .facts
+                .functions
+                .iter()
+                .map(|f| f.symbol.clone())
+                .collect(),
+            binding_generation: 1,
+        };
+        let admitted = manifest
+            .admit(&authority)
+            .unwrap_or_else(|e| fail(&format!("a2x.foreign-admit: {e}")));
+        return (
+            admitted,
+            root.to_string_lossy().to_string(),
+            dll_name,
+            lib.to_string_lossy().to_string(),
+        );
+    }
     let source_b64 = descriptor.source_b64.as_deref().unwrap_or_else(|| {
         fail("a2x.foreign-prepared: rust provider closure lacks its source")
     });
-    use base64::Engine as _;
     let provider_source = String::from_utf8(
         base64::engine::general_purpose::STANDARD
             .decode(source_b64)
@@ -689,7 +787,18 @@ fn load_prepared_foreign(
     let admitted = manual
         .admit(&authority)
         .unwrap_or_else(|e| fail(&format!("a2x.foreign-admit: {e}")));
-    (admitted, out.to_string_lossy().to_string(), dll_name)
+    let dll_import_lib = out.join(format!("{dll_name}.lib"));
+    let import_lib = if dll_import_lib.is_file() {
+        dll_import_lib
+    } else {
+        out.join(&lib_name)
+    };
+    (
+        admitted,
+        out.to_string_lossy().to_string(),
+        dll_name,
+        import_lib.to_string_lossy().to_string(),
+    )
 }
 
 fn emit(v: &serde_json::Value) -> EmitOutcome {
@@ -833,7 +942,7 @@ fn emit(v: &serde_json::Value) -> EmitOutcome {
         source_sha256,
         recipe: RECIPE.to_string(),
         hir_domain: view.domain.as_str().to_string(),
-        foreign_lib: foreign.map(|(_, out, dll)| (out, dll)),
+        foreign_lib: foreign.map(|(_, out, dll, import_lib)| (out, dll, import_lib)),
     }
 }
 
@@ -891,6 +1000,7 @@ fn compile_language_source(
     caps: &[String],
     foreign: Option<&(
         ace_foreign_contract::manual::AdmittedForeign,
+        String,
         String,
         String,
     )>,
@@ -1035,7 +1145,7 @@ fn compile_language_source(
         }
     } else {
         match foreign {
-            Some((admitted, _, _)) => {
+            Some((admitted, _, _, _)) => {
                 ace_core::source::adapter::compile_language_source_with_foreign(
                     &src,
                     &module_path,
@@ -2045,7 +2155,7 @@ fn run_py(v: &serde_json::Value) -> serde_json::Value {
     // the same artifact the Rust lane links, staged like the Rust lane's
     // process dependency).
     if v.get("foreign").is_some() && out.profile == "language" {
-        let (_admitted, lib_dir, dll) = load_prepared_foreign(v);
+        let (_admitted, lib_dir, dll, _import_lib) = load_prepared_foreign(v);
         let from = std::path::Path::new(&lib_dir).join(&dll);
         std::fs::copy(&from, std::path::Path::new(out_dir).join(&dll))
             .unwrap_or_else(|e| fail(&format!("a2x.foreign-artifact: stage {dll}: {e}")));
@@ -2541,7 +2651,7 @@ fn compile_and_run(
     dir: &Path,
     src: &str,
     exe_name: &str,
-    foreign_lib: Option<&(String, String)>,
+    foreign_lib: Option<&(String, String, String)>,
 ) -> (String, String, serde_json::Value) {
     let rustc = std::env::var("RUSTC").unwrap_or_else(|_| "rustc".to_string());
     let exe = dir.join(exe_name);
@@ -2553,16 +2663,13 @@ fn compile_and_run(
         .current_dir(dir);
     // PLAN-1116 (T-03): the checked provider's import library directory
     // (the generated bridge's `#[link(name = ...)]` resolves here).
-    if let Some((lib_dir, _)) = foreign_lib {
+    if let Some((lib_dir, _, _)) = foreign_lib {
         compile.arg("-L").arg(lib_dir);
     }
-    // PLAN-1168 T-05: the provider build lays down BOTH a staticlib and the
-    // cdylib import library under the same base name (`X.lib` vs
-    // `X.dll.lib`); `#[link(name)]` picks the static one and leaves the shim
-    // symbols unresolved (link.exe 1120). Hand the IMPORT library to the
-    // linker explicitly.
-    if let Some((lib_dir, dll)) = foreign_lib {
-        let import = std::path::Path::new(lib_dir).join(format!("{dll}.lib"));
+    // PLAN-1168 T-05 / PLAN-1248 T-03: pass the checked import library
+    // directly to the linker (`X.dll.lib` for Rust cdylib, `X.lib` for C).
+    if let Some((_, _, import_lib)) = foreign_lib {
+        let import = std::path::Path::new(import_lib);
         if import.is_file() {
             compile.arg("-C").arg(format!("link-arg={}", import.display()));
         }
@@ -2588,7 +2695,7 @@ fn compile_and_run(
     }
     // The provider DLL loads as a process dependency — place it next to
     // the produced exe (a DLL search location on Windows).
-    if let Some((lib_dir, dll)) = foreign_lib {
+    if let Some((lib_dir, dll, _)) = foreign_lib {
         std::fs::copy(std::path::Path::new(lib_dir).join(dll), dir.join(dll))
             .unwrap_or_else(|e| fail(&format!("a2x.foreign-artifact: stage {dll}: {e}")));
     }
