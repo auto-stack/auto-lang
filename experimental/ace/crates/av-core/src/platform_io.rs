@@ -23,6 +23,7 @@ pub const CATEGORY_ENTROPY: &str = "platform.entropy/1";
 pub const CATEGORY_PROC: &str = "platform.process/1";
 pub const CATEGORY_SIGNAL: &str = "platform.signal/1";
 pub const CATEGORY_TTY: &str = "platform.tty/1";
+pub const CATEGORY_THREAD: &str = "platform.thread/1";
 /// PLAN-1040: the Linux direct-syscall internal probe seam (category
 /// `platform.probe/1`). NOT a public file API — the full public File/path
 /// contract stays PLAN-973's. These ops exist so the 1040 acceptance can
@@ -55,6 +56,8 @@ pub const CAP_CLOCK: &str = "platform.clock";
 pub const CAP_ENTROPY: &str = "platform.entropy";
 pub const CAP_PROC: &str = "platform.process";
 pub const CAP_SIGNAL: &str = "platform.signal";
+pub const CAP_THREAD: &str = "platform.thread";
+pub const CAP_ATOMIC: &str = "platform.atomic";
 /// PLAN-982 (Q-982-2 ruling (a), step 1): the narrow argv-read grant. It
 /// satisfies the per-run argv op AND the two cmdline-read imports (reading
 /// the process command line IS an argv read), without opening the spawn
@@ -99,6 +102,8 @@ pub const MAX_PLATFORM_CALL_BYTES: usize = 65_536;
 pub const MAX_PLATFORM_RUN_BYTES: usize = 1_048_576;
 pub const MAX_OS_REGION_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_LEDGER_HANDLES: usize = 1024;
+pub const MAX_ATOMIC_SLOTS: usize = 256;
+pub const MAX_THREAD_HANDLES: usize = 16;
 /// PLAN-974: concurrent TCP sockets per run (the ledger counts them).
 pub const MAX_NET_SOCKETS: usize = 16;
 /// PLAN-974: cumulative net bytes (read + written) per run.
@@ -474,6 +479,23 @@ pub enum PlatformOpKind {
     TtyIsTty,
     TtySize,
     TtySetRaw,
+    // PLAN-1241: OS threads, hardware atomics & futex (16 ops total).
+    ThreadQuery,
+    ThreadParkTimeout,
+    ThreadUnpark,
+    ThreadSpawnWork,
+    ThreadJoin,
+    ThreadIsFinished,
+    ThreadRelease,
+    AtomicNew,
+    AtomicLoad,
+    AtomicStore,
+    AtomicSwap,
+    AtomicCas,
+    AtomicFetchAdd,
+    AtomicWait,
+    AtomicWake,
+    AtomicRelease,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1968,6 +1990,199 @@ pub const PLATFORM_OPS: &[PlatformOpSpec] = &[
         symbol: "auto.platform.tty.set_raw.v1",
         category: CATEGORY_TTY,
         capability: CAP_STDIN,
+        params: P_I32,
+        param_dirs: D_1,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    // ---- PLAN-1241: OS threads, hardware atomics & futex ----
+    PlatformOpSpec {
+        kind: PlatformOpKind::ThreadQuery,
+        callee: "thread_query",
+        symbol: "auto.platform.thread.query.v1",
+        category: CATEGORY_THREAD,
+        capability: CAP_THREAD,
+        params: P_I32,
+        param_dirs: D_1,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::ThreadParkTimeout,
+        callee: "thread_park_timeout",
+        symbol: "auto.platform.thread.park_timeout.v1",
+        category: CATEGORY_THREAD,
+        capability: CAP_THREAD,
+        params: P_I32,
+        param_dirs: D_1,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::ThreadUnpark,
+        callee: "thread_unpark",
+        symbol: "auto.platform.thread.unpark.v1",
+        category: CATEGORY_THREAD,
+        capability: CAP_THREAD,
+        params: P_I32,
+        param_dirs: D_1,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::ThreadSpawnWork,
+        callee: "thread_spawn_work",
+        symbol: "auto.platform.thread.spawn_work.v1",
+        category: CATEGORY_THREAD,
+        capability: CAP_THREAD,
+        params: P_4I32,
+        param_dirs: D_4,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::ThreadJoin,
+        callee: "thread_join",
+        symbol: "auto.platform.thread.join.v1",
+        category: CATEGORY_THREAD,
+        capability: CAP_THREAD,
+        params: P_2I32,
+        param_dirs: D_2,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::ThreadIsFinished,
+        callee: "thread_is_finished",
+        symbol: "auto.platform.thread.is_finished.v1",
+        category: CATEGORY_THREAD,
+        capability: CAP_THREAD,
+        params: P_I32,
+        param_dirs: D_1,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::ThreadRelease,
+        callee: "thread_release",
+        symbol: "auto.platform.thread.release.v1",
+        category: CATEGORY_THREAD,
+        capability: CAP_THREAD,
+        params: P_I32,
+        param_dirs: D_1,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::AtomicNew,
+        callee: "atomic_new",
+        symbol: "auto.platform.atomic.new.v1",
+        category: CATEGORY_THREAD,
+        capability: CAP_ATOMIC,
+        params: P_I32,
+        param_dirs: D_1,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::AtomicLoad,
+        callee: "atomic_load",
+        symbol: "auto.platform.atomic.load.v1",
+        category: CATEGORY_THREAD,
+        capability: CAP_ATOMIC,
+        params: P_I32,
+        param_dirs: D_1,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::AtomicStore,
+        callee: "atomic_store",
+        symbol: "auto.platform.atomic.store.v1",
+        category: CATEGORY_THREAD,
+        capability: CAP_ATOMIC,
+        params: P_2I32,
+        param_dirs: D_2,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::AtomicSwap,
+        callee: "atomic_swap",
+        symbol: "auto.platform.atomic.swap.v1",
+        category: CATEGORY_THREAD,
+        capability: CAP_ATOMIC,
+        params: P_2I32,
+        param_dirs: D_2,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::AtomicCas,
+        callee: "atomic_cas",
+        symbol: "auto.platform.atomic.cas.v1",
+        category: CATEGORY_THREAD,
+        capability: CAP_ATOMIC,
+        params: P_3I32,
+        param_dirs: D_3,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::AtomicFetchAdd,
+        callee: "atomic_fetch_add",
+        symbol: "auto.platform.atomic.fetch_add.v1",
+        category: CATEGORY_THREAD,
+        capability: CAP_ATOMIC,
+        params: P_2I32,
+        param_dirs: D_2,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::AtomicWait,
+        callee: "atomic_wait",
+        symbol: "auto.platform.atomic.wait.v1",
+        category: CATEGORY_THREAD,
+        capability: CAP_ATOMIC,
+        params: P_3I32,
+        param_dirs: D_3,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::AtomicWake,
+        callee: "atomic_wake",
+        symbol: "auto.platform.atomic.wake.v1",
+        category: CATEGORY_THREAD,
+        capability: CAP_ATOMIC,
+        params: P_2I32,
+        param_dirs: D_2,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::AtomicRelease,
+        callee: "atomic_release",
+        symbol: "auto.platform.atomic.release.v1",
+        category: CATEGORY_THREAD,
+        capability: CAP_ATOMIC,
         params: P_I32,
         param_dirs: D_1,
         len_unit: LenUnit::None,
@@ -7809,6 +8024,47 @@ pub struct PlatformResourceLedger {
     staged_paths: Vec<Vec<u16>>,
     /// PLAN-1233: installed signal bitmask (bit0=SIGINT, bit1=SIGTERM).
     signal_mask: i32,
+    /// PLAN-1241: checked atomic slots, OS worker threads & per-tid park state.
+    atomic_slots: Vec<AvAtomicSlotEntry>,
+    thread_slots: Vec<AvThreadSlotEntry>,
+    park_slots: std::sync::Arc<
+        std::sync::Mutex<
+            std::collections::BTreeMap<i32, std::sync::Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>>,
+        >,
+    >,
+}
+
+#[derive(Debug)]
+struct AvAtomicSlot {
+    val: std::sync::atomic::AtomicI32,
+    lock: std::sync::Mutex<u64>,
+    cv: std::sync::Condvar,
+}
+
+#[derive(Debug)]
+struct AvAtomicSlotEntry {
+    generation: i32,
+    active: bool,
+    inner: std::sync::Arc<AvAtomicSlot>,
+}
+
+#[derive(Debug)]
+struct AvThreadSlotEntry {
+    generation: i32,
+    active: bool,
+    done: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    result: std::sync::Arc<std::sync::atomic::AtomicI32>,
+    done_cv: std::sync::Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>,
+    handle: Option<std::thread::JoinHandle<()>>,
+}
+
+static NEXT_AV_TID: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(1);
+std::thread_local! {
+    static AV_CURRENT_TID: i32 = NEXT_AV_TID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn av_current_tid() -> i32 {
+    AV_CURRENT_TID.with(|id| *id)
 }
 
 /// PLAN-1147 T-06 (ruling 1): one transfer instance — the default payload
@@ -7844,6 +8100,9 @@ impl PlatformResourceLedger {
             transfer: None,
             staged_paths: Vec::new(),
             signal_mask: 0,
+            atomic_slots: Vec::new(),
+            thread_slots: Vec::new(),
+            park_slots: std::sync::Arc::new(std::sync::Mutex::new(std::collections::BTreeMap::new())),
         }
     }
 
@@ -8455,6 +8714,52 @@ impl PlatformResourceLedger {
                 Ok(v) => v,
                 Err(err) => self.os_fail(err),
             },
+            // ---- PLAN-1241: OS threads, hardware atomics & futex ----
+            PlatformOpKind::ThreadQuery => match as_i32(&args[0])? {
+                0 => av_current_tid(),
+                1 => std::thread::available_parallelism()
+                    .map(|n| (n.get().min(i32::MAX as usize)) as i32)
+                    .unwrap_or(1),
+                2 => {
+                    std::thread::yield_now();
+                    0
+                }
+                _ => ERR_INVALID_VALUE,
+            },
+            PlatformOpKind::ThreadParkTimeout => self.op_thread_park_timeout(as_i32(&args[0])?),
+            PlatformOpKind::ThreadUnpark => self.op_thread_unpark(as_i32(&args[0])?),
+            PlatformOpKind::ThreadSpawnWork => self.op_thread_spawn_work(
+                as_i32(&args[0])?,
+                as_i32(&args[1])?,
+                as_i32(&args[2])?,
+                as_i32(&args[3])?,
+            ),
+            PlatformOpKind::ThreadJoin => {
+                self.op_thread_join(as_i32(&args[0])?, as_i32(&args[1])?)
+            }
+            PlatformOpKind::ThreadIsFinished => self.op_thread_is_finished(as_i32(&args[0])?),
+            PlatformOpKind::ThreadRelease => self.op_thread_release(as_i32(&args[0])?),
+            PlatformOpKind::AtomicNew => self.op_atomic_new(as_i32(&args[0])?),
+            PlatformOpKind::AtomicLoad => self.op_atomic_load(as_i32(&args[0])?),
+            PlatformOpKind::AtomicStore => {
+                self.op_atomic_store(as_i32(&args[0])?, as_i32(&args[1])?)
+            }
+            PlatformOpKind::AtomicSwap => {
+                self.op_atomic_swap(as_i32(&args[0])?, as_i32(&args[1])?)
+            }
+            PlatformOpKind::AtomicCas => {
+                self.op_atomic_cas(as_i32(&args[0])?, as_i32(&args[1])?, as_i32(&args[2])?)
+            }
+            PlatformOpKind::AtomicFetchAdd => {
+                self.op_atomic_fetch_add(as_i32(&args[0])?, as_i32(&args[1])?)
+            }
+            PlatformOpKind::AtomicWait => {
+                self.op_atomic_wait(as_i32(&args[0])?, as_i32(&args[1])?, as_i32(&args[2])?)
+            }
+            PlatformOpKind::AtomicWake => {
+                self.op_atomic_wake(as_i32(&args[0])?, as_i32(&args[1])? != 0)
+            }
+            PlatformOpKind::AtomicRelease => self.op_atomic_release(as_i32(&args[0])?),
         };
         // PLAN-1180 T-03: propagate in-flight backend cancel (Win32 995 / Linux
         // 125) as `HostError::Cancelled` so AV terminates with `Cancelled`
@@ -11741,6 +12046,464 @@ impl PlatformResourceLedger {
         }
     }
 
+    fn lookup_atomic(&self, handle: i32) -> Option<std::sync::Arc<AvAtomicSlot>> {
+        if handle <= 0 {
+            return None;
+        }
+        let idx = ((handle as usize) & 0xFFF).checked_sub(1)?;
+        let gen = (handle >> 12) & 0x7FFF;
+        let entry = self.atomic_slots.get(idx)?;
+        if entry.active && entry.generation == gen {
+            Some(entry.inner.clone())
+        } else {
+            None
+        }
+    }
+
+    fn op_atomic_new(&mut self, init: i32) -> i32 {
+        let mut reuse_idx = None;
+        for (i, e) in self.atomic_slots.iter().enumerate() {
+            if !e.active {
+                reuse_idx = Some(i);
+                break;
+            }
+        }
+        let gen = self.next_gen as i32 & 0x7FFF;
+        self.next_gen = self.next_gen.wrapping_add(1).max(1);
+        let gen = gen.max(1);
+        let inner = std::sync::Arc::new(AvAtomicSlot {
+            val: std::sync::atomic::AtomicI32::new(init),
+            lock: std::sync::Mutex::new(0),
+            cv: std::sync::Condvar::new(),
+        });
+        let idx = if let Some(i) = reuse_idx {
+            self.atomic_slots[i] = AvAtomicSlotEntry {
+                generation: gen,
+                active: true,
+                inner,
+            };
+            i
+        } else {
+            if self.atomic_slots.len() >= MAX_ATOMIC_SLOTS {
+                return ERR_BUDGET;
+            }
+            self.atomic_slots.push(AvAtomicSlotEntry {
+                generation: gen,
+                active: true,
+                inner,
+            });
+            self.atomic_slots.len() - 1
+        };
+        (gen << 12) | ((idx + 1) as i32)
+    }
+
+    fn op_atomic_load(&self, handle: i32) -> i32 {
+        let Some(slot) = self.lookup_atomic(handle) else {
+            return ERR_INVALID_HANDLE;
+        };
+        slot.val.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn op_atomic_store(&self, handle: i32, val: i32) -> i32 {
+        let Some(slot) = self.lookup_atomic(handle) else {
+            return ERR_INVALID_HANDLE;
+        };
+        slot.val.store(val, std::sync::atomic::Ordering::SeqCst);
+        0
+    }
+
+    fn op_atomic_swap(&self, handle: i32, val: i32) -> i32 {
+        let Some(slot) = self.lookup_atomic(handle) else {
+            return ERR_INVALID_HANDLE;
+        };
+        slot.val.swap(val, std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn op_atomic_cas(&self, handle: i32, expected: i32, desired: i32) -> i32 {
+        let Some(slot) = self.lookup_atomic(handle) else {
+            return ERR_INVALID_HANDLE;
+        };
+        match slot.val.compare_exchange(
+            expected,
+            desired,
+            std::sync::atomic::Ordering::SeqCst,
+            std::sync::atomic::Ordering::SeqCst,
+        ) {
+            Ok(_) => 1,
+            Err(_) => 0,
+        }
+    }
+
+    fn op_atomic_fetch_add(&self, handle: i32, delta: i32) -> i32 {
+        let Some(slot) = self.lookup_atomic(handle) else {
+            return ERR_INVALID_HANDLE;
+        };
+        slot.val.fetch_add(delta, std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn op_atomic_wait(&self, handle: i32, expected: i32, timeout_ms: i32) -> i32 {
+        let Some(slot) = self.lookup_atomic(handle) else {
+            return ERR_INVALID_HANDLE;
+        };
+        Self::atomic_wait_slot(&slot, expected, timeout_ms)
+    }
+
+    fn atomic_wait_slot(slot: &AvAtomicSlot, expected: i32, timeout_ms: i32) -> i32 {
+        let mut seq = slot.lock.lock().unwrap();
+        if slot.val.load(std::sync::atomic::Ordering::SeqCst) != expected {
+            return 1;
+        }
+        if timeout_ms == 0 {
+            return ERR_TIMEOUT;
+        }
+        let start_seq = *seq;
+        if timeout_ms < 0 {
+            while *seq == start_seq
+                && slot.val.load(std::sync::atomic::Ordering::SeqCst) == expected
+            {
+                seq = slot.cv.wait(seq).unwrap();
+            }
+            return 0;
+        }
+        let deadline =
+            std::time::Instant::now() + std::time::Duration::from_millis(timeout_ms as u64);
+        while *seq == start_seq && slot.val.load(std::sync::atomic::Ordering::SeqCst) == expected
+        {
+            let now = std::time::Instant::now();
+            if now >= deadline {
+                return ERR_TIMEOUT;
+            }
+            let (next_seq, res) = slot.cv.wait_timeout(seq, deadline - now).unwrap();
+            seq = next_seq;
+            if res.timed_out()
+                && *seq == start_seq
+                && slot.val.load(std::sync::atomic::Ordering::SeqCst) == expected
+            {
+                return ERR_TIMEOUT;
+            }
+        }
+        0
+    }
+
+    fn atomic_wake_slot(slot: &AvAtomicSlot, all: bool) {
+        let mut seq = slot.lock.lock().unwrap();
+        *seq = seq.wrapping_add(1);
+        if all {
+            slot.cv.notify_all();
+        } else {
+            slot.cv.notify_one();
+        }
+    }
+
+    fn op_atomic_wake(&self, handle: i32, all: bool) -> i32 {
+        let Some(slot) = self.lookup_atomic(handle) else {
+            return ERR_INVALID_HANDLE;
+        };
+        Self::atomic_wake_slot(&slot, all);
+        0
+    }
+
+    fn op_atomic_release(&mut self, handle: i32) -> i32 {
+        if handle <= 0 {
+            return ERR_INVALID_HANDLE;
+        }
+        let Some(idx) = ((handle as usize) & 0xFFF).checked_sub(1) else {
+            return ERR_INVALID_HANDLE;
+        };
+        let gen = (handle >> 12) & 0x7FFF;
+        let Some(entry) = self.atomic_slots.get_mut(idx) else {
+            return ERR_INVALID_HANDLE;
+        };
+        if !entry.active || entry.generation != gen {
+            return ERR_INVALID_HANDLE;
+        }
+        entry.active = false;
+        0
+    }
+
+    fn get_or_insert_park_slot(
+        map: &std::sync::Arc<
+            std::sync::Mutex<
+                std::collections::BTreeMap<
+                    i32,
+                    std::sync::Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>,
+                >,
+            >,
+        >,
+        tid: i32,
+    ) -> std::sync::Arc<(std::sync::Mutex<bool>, std::sync::Condvar)> {
+        let mut guard = map.lock().unwrap();
+        guard
+            .entry(tid)
+            .or_insert_with(|| {
+                std::sync::Arc::new((std::sync::Mutex::new(false), std::sync::Condvar::new()))
+            })
+            .clone()
+    }
+
+    fn op_thread_park_timeout(&self, timeout_ms: i32) -> i32 {
+        let tid = av_current_tid();
+        let slot = Self::get_or_insert_park_slot(&self.park_slots, tid);
+        let (lock, cv) = &*slot;
+        let mut token = lock.lock().unwrap();
+        if *token {
+            *token = false;
+            return 0;
+        }
+        if timeout_ms == 0 {
+            return ERR_TIMEOUT;
+        }
+        if timeout_ms < 0 {
+            while !*token {
+                token = cv.wait(token).unwrap();
+            }
+            *token = false;
+            return 0;
+        }
+        let deadline =
+            std::time::Instant::now() + std::time::Duration::from_millis(timeout_ms as u64);
+        while !*token {
+            let now = std::time::Instant::now();
+            if now >= deadline {
+                return ERR_TIMEOUT;
+            }
+            let (next_token, res) = cv.wait_timeout(token, deadline - now).unwrap();
+            token = next_token;
+            if res.timed_out() && !*token {
+                return ERR_TIMEOUT;
+            }
+        }
+        *token = false;
+        0
+    }
+
+    fn op_thread_unpark(&self, tid: i32) -> i32 {
+        if tid <= 0 {
+            return ERR_INVALID_VALUE;
+        }
+        let slot = Self::get_or_insert_park_slot(&self.park_slots, tid);
+        let (lock, cv) = &*slot;
+        let mut token = lock.lock().unwrap();
+        *token = true;
+        cv.notify_all();
+        0
+    }
+
+    fn op_thread_spawn_work(&mut self, op_kind: i32, ah: i32, arg0: i32, arg1: i32) -> i32 {
+        if !(1..=5).contains(&op_kind) {
+            return ERR_INVALID_VALUE;
+        }
+        let primary_slot = if op_kind == 4 {
+            if arg0 <= 0 {
+                return ERR_INVALID_VALUE;
+            }
+            None
+        } else {
+            let Some(s) = self.lookup_atomic(ah) else {
+                return ERR_INVALID_HANDLE;
+            };
+            Some(s)
+        };
+        let secondary_slot = if op_kind == 5 {
+            let Some(s) = self.lookup_atomic(arg0) else {
+                return ERR_INVALID_HANDLE;
+            };
+            Some(s)
+        } else {
+            None
+        };
+        let mut reuse_idx = None;
+        for (i, e) in self.thread_slots.iter().enumerate() {
+            if !e.active {
+                reuse_idx = Some(i);
+                break;
+            }
+        }
+        if reuse_idx.is_none() && self.thread_slots.len() >= MAX_THREAD_HANDLES {
+            return ERR_BUDGET;
+        }
+        let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let result = std::sync::Arc::new(std::sync::atomic::AtomicI32::new(0));
+        let done_cv = std::sync::Arc::new((std::sync::Mutex::new(false), std::sync::Condvar::new()));
+        let done_c = done.clone();
+        let result_c = result.clone();
+        let done_cv_c = done_cv.clone();
+        let park_map_c = self.park_slots.clone();
+        let handle = std::thread::spawn(move || {
+            let out = match op_kind {
+                1 => {
+                    let s = primary_slot.unwrap();
+                    let count = arg0.clamp(1, 1_000_000);
+                    let yield_every = arg1;
+                    for i in 0..count {
+                        s.val.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        if yield_every > 0 && (i + 1) % yield_every == 0 {
+                            std::thread::yield_now();
+                        }
+                    }
+                    count
+                }
+                2 | 3 => {
+                    let s = primary_slot.unwrap();
+                    let delay = arg1.clamp(0, 5_000);
+                    if delay > 0 {
+                        std::thread::sleep(std::time::Duration::from_millis(delay as u64));
+                    }
+                    s.val.store(arg0, std::sync::atomic::Ordering::SeqCst);
+                    Self::atomic_wake_slot(&s, op_kind == 3);
+                    arg0
+                }
+                4 => {
+                    let delay = arg1.clamp(0, 5_000);
+                    if delay > 0 {
+                        std::thread::sleep(std::time::Duration::from_millis(delay as u64));
+                    }
+                    let slot = Self::get_or_insert_park_slot(&park_map_c, arg0);
+                    let (lock, cv) = &*slot;
+                    let mut token = lock.lock().unwrap();
+                    *token = true;
+                    cv.notify_all();
+                    arg0
+                }
+                5 => {
+                    let mtx = primary_slot.unwrap();
+                    let ctr = secondary_slot.unwrap();
+                    let count = arg1.clamp(1, 100_000);
+                    for _ in 0..count {
+                        if mtx
+                            .val
+                            .compare_exchange(
+                                0,
+                                1,
+                                std::sync::atomic::Ordering::SeqCst,
+                                std::sync::atomic::Ordering::SeqCst,
+                            )
+                            .is_err()
+                        {
+                            loop {
+                                let prev = mtx.val.swap(2, std::sync::atomic::Ordering::SeqCst);
+                                if prev == 0 {
+                                    break;
+                                }
+                                let _ = Self::atomic_wait_slot(&mtx, 2, -1);
+                            }
+                        }
+                        let cur = ctr.val.load(std::sync::atomic::Ordering::SeqCst);
+                        ctr.val.store(cur + 1, std::sync::atomic::Ordering::SeqCst);
+                        if mtx.val.swap(0, std::sync::atomic::Ordering::SeqCst) == 2 {
+                            Self::atomic_wake_slot(&mtx, false);
+                        }
+                    }
+                    count
+                }
+                _ => ERR_INVALID_VALUE,
+            };
+            result_c.store(out, std::sync::atomic::Ordering::SeqCst);
+            done_c.store(true, std::sync::atomic::Ordering::Release);
+            let (lock, cv) = &*done_cv_c;
+            let mut flag = lock.lock().unwrap();
+            *flag = true;
+            cv.notify_all();
+        });
+
+        let gen = (self.next_gen as i32 & 0x7FFF).max(1);
+        self.next_gen = self.next_gen.wrapping_add(1).max(1);
+        let entry = AvThreadSlotEntry {
+            generation: gen,
+            active: true,
+            done,
+            result,
+            done_cv,
+            handle: Some(handle),
+        };
+        let idx = if let Some(i) = reuse_idx {
+            self.thread_slots[i] = entry;
+            i
+        } else {
+            self.thread_slots.push(entry);
+            self.thread_slots.len() - 1
+        };
+        (gen << 8) | ((idx + 1) as i32)
+    }
+
+    fn lookup_thread_idx(&self, handle: i32) -> Option<usize> {
+        if handle <= 0 {
+            return None;
+        }
+        let idx = ((handle as usize) & 0xFF).checked_sub(1)?;
+        let gen = (handle >> 8) & 0x7FFF;
+        let entry = self.thread_slots.get(idx)?;
+        if entry.active && entry.generation == gen {
+            Some(idx)
+        } else {
+            None
+        }
+    }
+
+    fn op_thread_join(&mut self, handle: i32, timeout_ms: i32) -> i32 {
+        let Some(idx) = self.lookup_thread_idx(handle) else {
+            return ERR_INVALID_HANDLE;
+        };
+        let done_cv = self.thread_slots[idx].done_cv.clone();
+        let done = self.thread_slots[idx].done.clone();
+        let result = self.thread_slots[idx].result.clone();
+        if !done.load(std::sync::atomic::Ordering::Acquire) {
+            if timeout_ms == 0 {
+                return ERR_TIMEOUT;
+            }
+            let (lock, cv) = &*done_cv;
+            let mut flag = lock.lock().unwrap();
+            if timeout_ms < 0 {
+                while !*flag {
+                    flag = cv.wait(flag).unwrap();
+                }
+            } else {
+                let deadline =
+                    std::time::Instant::now() + std::time::Duration::from_millis(timeout_ms as u64);
+                while !*flag {
+                    let now = std::time::Instant::now();
+                    if now >= deadline {
+                        return ERR_TIMEOUT;
+                    }
+                    let (next_flag, res) = cv.wait_timeout(flag, deadline - now).unwrap();
+                    flag = next_flag;
+                    if res.timed_out() && !*flag {
+                        return ERR_TIMEOUT;
+                    }
+                }
+            }
+        }
+        if let Some(jh) = self.thread_slots[idx].handle.take() {
+            let _ = jh.join();
+        }
+        result.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    fn op_thread_is_finished(&self, handle: i32) -> i32 {
+        let Some(idx) = self.lookup_thread_idx(handle) else {
+            return ERR_INVALID_HANDLE;
+        };
+        if self.thread_slots[idx]
+            .done
+            .load(std::sync::atomic::Ordering::Acquire)
+        {
+            1
+        } else {
+            0
+        }
+    }
+
+    fn op_thread_release(&mut self, handle: i32) -> i32 {
+        let Some(idx) = self.lookup_thread_idx(handle) else {
+            return ERR_INVALID_HANDLE;
+        };
+        if let Some(jh) = self.thread_slots[idx].handle.take() {
+            let _ = jh.join();
+        }
+        self.thread_slots[idx].active = false;
+        0
+    }
+
     pub fn cleanup(&mut self, backend: &mut dyn PlatformIoBackend) {
         for entry in &mut self.entries {
             match &mut entry.payload {
@@ -11806,6 +12569,14 @@ impl PlatformResourceLedger {
                     }
                 }
                 LedgerPayload::NetListener { .. } => {}
+            }
+        }
+        for slot in &mut self.thread_slots {
+            if slot.active {
+                if let Some(jh) = slot.handle.take() {
+                    let _ = jh.join();
+                }
+                slot.active = false;
             }
         }
         // PLAN-1180 T-03: AFTER every file and socket handle is closed, unlink

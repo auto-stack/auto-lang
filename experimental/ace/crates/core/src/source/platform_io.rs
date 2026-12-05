@@ -30,6 +30,8 @@ pub const CAP_CLOCK: &str = "platform.clock";
 pub const CAP_ENTROPY: &str = "platform.entropy";
 pub const CAP_PROC: &str = "platform.process";
 pub const CAP_SIGNAL: &str = "platform.signal";
+pub const CAP_THREAD: &str = "platform.thread";
+pub const CAP_ATOMIC: &str = "platform.atomic";
 
 #[derive(Clone, Copy, Debug)]
 pub struct PlatformSourceOp {
@@ -908,6 +910,119 @@ pub const PLATFORM_SOURCE_OPS: &[PlatformSourceOp] = &[
         params: P_2STR_I32,
         result: VT::I32,
         capability: CAP_PROC,
+    },
+    // ---- PLAN-1241: OS threads, hardware atomics & futex ----
+    PlatformSourceOp {
+        callee: "thread_query",
+        symbol: "auto.platform.thread.query.v1",
+        params: P_I32,
+        result: VT::I32,
+        capability: CAP_THREAD,
+    },
+    PlatformSourceOp {
+        callee: "thread_park_timeout",
+        symbol: "auto.platform.thread.park_timeout.v1",
+        params: P_I32,
+        result: VT::I32,
+        capability: CAP_THREAD,
+    },
+    PlatformSourceOp {
+        callee: "thread_unpark",
+        symbol: "auto.platform.thread.unpark.v1",
+        params: P_I32,
+        result: VT::I32,
+        capability: CAP_THREAD,
+    },
+    PlatformSourceOp {
+        callee: "thread_spawn_work",
+        symbol: "auto.platform.thread.spawn_work.v1",
+        params: P_4I32,
+        result: VT::I32,
+        capability: CAP_THREAD,
+    },
+    PlatformSourceOp {
+        callee: "thread_join",
+        symbol: "auto.platform.thread.join.v1",
+        params: P_2I32,
+        result: VT::I32,
+        capability: CAP_THREAD,
+    },
+    PlatformSourceOp {
+        callee: "thread_is_finished",
+        symbol: "auto.platform.thread.is_finished.v1",
+        params: P_I32,
+        result: VT::I32,
+        capability: CAP_THREAD,
+    },
+    PlatformSourceOp {
+        callee: "thread_release",
+        symbol: "auto.platform.thread.release.v1",
+        params: P_I32,
+        result: VT::I32,
+        capability: CAP_THREAD,
+    },
+    PlatformSourceOp {
+        callee: "atomic_new",
+        symbol: "auto.platform.atomic.new.v1",
+        params: P_I32,
+        result: VT::I32,
+        capability: CAP_ATOMIC,
+    },
+    PlatformSourceOp {
+        callee: "atomic_load",
+        symbol: "auto.platform.atomic.load.v1",
+        params: P_I32,
+        result: VT::I32,
+        capability: CAP_ATOMIC,
+    },
+    PlatformSourceOp {
+        callee: "atomic_store",
+        symbol: "auto.platform.atomic.store.v1",
+        params: P_2I32,
+        result: VT::I32,
+        capability: CAP_ATOMIC,
+    },
+    PlatformSourceOp {
+        callee: "atomic_swap",
+        symbol: "auto.platform.atomic.swap.v1",
+        params: P_2I32,
+        result: VT::I32,
+        capability: CAP_ATOMIC,
+    },
+    PlatformSourceOp {
+        callee: "atomic_cas",
+        symbol: "auto.platform.atomic.cas.v1",
+        params: P_3I32,
+        result: VT::I32,
+        capability: CAP_ATOMIC,
+    },
+    PlatformSourceOp {
+        callee: "atomic_fetch_add",
+        symbol: "auto.platform.atomic.fetch_add.v1",
+        params: P_2I32,
+        result: VT::I32,
+        capability: CAP_ATOMIC,
+    },
+    PlatformSourceOp {
+        callee: "atomic_wait",
+        symbol: "auto.platform.atomic.wait.v1",
+        params: P_3I32,
+        result: VT::I32,
+        capability: CAP_ATOMIC,
+    },
+    PlatformSourceOp {
+        callee: "atomic_wake",
+        symbol: "auto.platform.atomic.wake.v1",
+        params: P_2I32,
+        result: VT::I32,
+        capability: CAP_ATOMIC,
+    },
+    PlatformSourceOp {
+        callee: "atomic_release",
+        symbol: "auto.platform.atomic.release.v1",
+        params: P_I32,
+        result: VT::I32,
+        capability: CAP_ATOMIC,
     },
 ];
 

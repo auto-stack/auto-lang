@@ -2,7 +2,7 @@
 
 > 由 `scripts/gen_ace_stdlib_api_docs.py` 从 `stdlib/ace/{asm,sys,avc}/*.at` 确定性生成；
 > `python scripts/gen_ace_stdlib_api_docs.py --check` 强制校验零漂移（PLAN-1235）。
-> 统计：共 **77** 个模块文件、**1338** 个公开导出函数/原型。
+> 统计：共 **81** 个模块文件、**1392** 个公开导出函数/原型。
 
 
 ## 1. L0/L2/L3 纯 Auto 装配模块（`stdlib/ace/asm/`，零 OS 依赖）
@@ -1178,6 +1178,33 @@ pub fn url_join_path(a Str, b Str) Str
 
 ## 2. L1 系统与宿主服务模块（`stdlib/ace/sys/`）
 
+### `std.atomic` (`stdlib/ace/sys/atomic.at`)
+
+> ACE system library — hardware atomic slots, futex wait/wake & OS mutex (PLAN-1241). Opt-in via stdlib_thread_files(); requires CAP_ATOMIC ("platform.atomic").
+
+```auto
+pub fn ATOMIC_WAIT_WOKEN() int
+pub fn ATOMIC_WAIT_MISMATCH() int
+pub fn ATOMIC_ERR_TIMEOUT() int
+pub fn atomic_new(init int) int
+pub fn atomic_load(ah int) int
+pub fn atomic_store(ah int, val int) int
+pub fn atomic_swap(ah int, val int) int
+pub fn atomic_cas(ah int, expected int, desired int) int
+pub fn atomic_fetch_add(ah int, delta int) int
+pub fn atomic_fetch_sub(ah int, delta int) int
+pub fn atomic_wait(ah int, expected int, timeout_ms int) int
+pub fn atomic_wake_one(ah int) int
+pub fn atomic_wake_all(ah int) int
+pub fn atomic_release(ah int) int
+pub fn os_mutex_new() int
+pub fn os_mutex_try_lock(mh int) bool
+pub fn os_mutex_lock(mh int) int
+pub fn os_mutex_lock_timeout(mh int, timeout_ms int) int
+pub fn os_mutex_unlock(mh int) int
+pub fn os_mutex_release(mh int) int
+```
+
 ### `std.buffer` (`stdlib/ace/sys/buffer.at`)
 
 > ACE system library — byte buffer module (PLAN-1147 T-03, ruling 2). Opaque byte-buffer handles over the platform ledger plus GENERATION-CHECKED
@@ -1589,6 +1616,22 @@ pub fn json_escape(s Str) Str
 pub fn parse_win32_cmdline(cmd Str) List<Str>
 ```
 
+### `std.sysplat_atomic` (`stdlib/ace/sys/sysplat_atomic.at`)
+
+> ACE system library — opt-in hardware atomic & futex platform shim (PLAN-1241). Kept in stdlib_thread_files() so CAP_ATOMIC ("platform.atomic") is only
+
+```auto
+pub fn pf_atomic_new(init int) int
+pub fn pf_atomic_load(ah int) int
+pub fn pf_atomic_store(ah int, val int) int
+pub fn pf_atomic_swap(ah int, val int) int
+pub fn pf_atomic_cas(ah int, expected int, desired int) int
+pub fn pf_atomic_fetch_add(ah int, delta int) int
+pub fn pf_atomic_wait(ah int, expected int, timeout_ms int) int
+pub fn pf_atomic_wake(ah int, all int) int
+pub fn pf_atomic_release(ah int) int
+```
+
 ### `std.sysplat_lnx` (`stdlib/ace/sys/sysplat_lnx.at`)
 
 > ACE system library — Linux platform module (PLAN-973 T-02). Pure Auto wrappers over the frozen Linux-side platform ops: paths are raw bytes
@@ -1691,6 +1734,20 @@ pub fn pf_signal_poll() int
 pub fn pf_signal_raise_self(sig int) int
 ```
 
+### `std.sysplat_thread` (`stdlib/ace/sys/sysplat_thread.at`)
+
+> ACE system library — opt-in OS thread platform shim (PLAN-1241). Kept in stdlib_thread_files() so CAP_THREAD ("platform.thread") is only
+
+```auto
+pub fn pf_thread_query(kind int) int
+pub fn pf_thread_park_timeout(ms int) int
+pub fn pf_thread_unpark(tid int) int
+pub fn pf_thread_spawn_work(op_kind int, ah int, arg0 int, arg1 int) int
+pub fn pf_thread_join(th int, timeout_ms int) int
+pub fn pf_thread_is_finished(th int) int
+pub fn pf_thread_release(th int) int
+```
+
 ### `std.sysplat_win` (`stdlib/ace/sys/sysplat_win.at`)
 
 > ACE system library — Windows platform module (PLAN-973 T-02). Pure Auto wrappers over the frozen Windows-side platform ops: paths/values stage
@@ -1772,6 +1829,31 @@ pub fn pf_args() List<Str>
 
 ```auto
 pub fn pf_spawn_piped_cps(cps List<int>) int
+```
+
+### `std.thread` (`stdlib/ace/sys/thread.at`)
+
+> ACE system library — OS threads, park/unpark & bounded worker handles (PLAN-1241). Opt-in via stdlib_thread_files(); requires CAP_THREAD ("platform.thread").
+
+```auto
+pub fn WORK_ATOMIC_INC() int
+pub fn WORK_ATOMIC_DELAY_WAKE_ONE() int
+pub fn WORK_ATOMIC_DELAY_WAKE_ALL() int
+pub fn WORK_UNPARK_TID() int
+pub fn WORK_MUTEX_INC() int
+pub fn current_id() int
+pub fn available_parallelism() int
+pub fn yield_now() int
+pub fn park_timeout(ms int) int
+pub fn unpark(tid int) int
+pub fn spawn_atomic_inc(ah int, count int, yield_every int) int
+pub fn spawn_atomic_wake(ah int, new_val int, delay_ms int, wake_all bool) int
+pub fn spawn_unpark(tid int, delay_ms int) int
+pub fn spawn_mutex_inc(mh int, counter_ah int, count int) int
+pub fn join(th int, timeout_ms int) int
+pub fn is_finished(th int) bool
+pub fn release(th int) int
+pub fn join_cancel(th int, tree List<int>, scope_id int, poll_ms int, total_timeout_ms int) int
 ```
 
 ### `std.time` (`stdlib/ace/sys/time.at`)

@@ -1,0 +1,39 @@
+// ACE system library — opt-in hardware atomic & futex platform shim (PLAN-1241).
+// Kept in stdlib_thread_files() so CAP_ATOMIC ("platform.atomic") is only
+// required when std.atomic is used.
+
+pub fn pf_atomic_new(init int) int {
+    return atomic_new(init)
+}
+
+pub fn pf_atomic_load(ah int) int {
+    return atomic_load(ah)
+}
+
+pub fn pf_atomic_store(ah int, val int) int {
+    return atomic_store(ah, val)
+}
+
+pub fn pf_atomic_swap(ah int, val int) int {
+    return atomic_swap(ah, val)
+}
+
+pub fn pf_atomic_cas(ah int, expected int, desired int) int {
+    return atomic_cas(ah, expected, desired)
+}
+
+pub fn pf_atomic_fetch_add(ah int, delta int) int {
+    return atomic_fetch_add(ah, delta)
+}
+
+pub fn pf_atomic_wait(ah int, expected int, timeout_ms int) int {
+    return atomic_wait(ah, expected, timeout_ms)
+}
+
+pub fn pf_atomic_wake(ah int, all int) int {
+    return atomic_wake(ah, all)
+}
+
+pub fn pf_atomic_release(ah int) int {
+    return atomic_release(ah)
+}

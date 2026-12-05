@@ -530,3 +530,5 @@ mod collections_iter_1238;
 mod bits_mathx_fmt_prng_1236;
 #[path = "cases/error_testing_1237.rs"]
 mod error_testing_1237;
+#[path = "cases/thread_atomic_1241.rs"]
+mod thread_atomic_1241;

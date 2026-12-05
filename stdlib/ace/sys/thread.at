@@ -1,0 +1,106 @@
+// ACE system library — OS threads, park/unpark & bounded worker handles (PLAN-1241).
+// Opt-in via stdlib_thread_files(); requires CAP_THREAD ("platform.thread").
+
+use std.sysplat_thread.pf_thread_query
+use std.sysplat_thread.pf_thread_park_timeout
+use std.sysplat_thread.pf_thread_unpark
+use std.sysplat_thread.pf_thread_spawn_work
+use std.sysplat_thread.pf_thread_join
+use std.sysplat_thread.pf_thread_is_finished
+use std.sysplat_thread.pf_thread_release
+use std.cancel.scope_is_cancelled
+use std.cancel.CANCEL_ERR_CANCELLED
+
+pub fn WORK_ATOMIC_INC() int {
+    return 1
+}
+
+pub fn WORK_ATOMIC_DELAY_WAKE_ONE() int {
+    return 2
+}
+
+pub fn WORK_ATOMIC_DELAY_WAKE_ALL() int {
+    return 3
+}
+
+pub fn WORK_UNPARK_TID() int {
+    return 4
+}
+
+pub fn WORK_MUTEX_INC() int {
+    return 5
+}
+
+pub fn current_id() int {
+    return pf_thread_query(0)
+}
+
+pub fn available_parallelism() int {
+    return pf_thread_query(1)
+}
+
+pub fn yield_now() int {
+    return pf_thread_query(2)
+}
+
+pub fn park_timeout(ms int) int {
+    return pf_thread_park_timeout(ms)
+}
+
+pub fn unpark(tid int) int {
+    return pf_thread_unpark(tid)
+}
+
+pub fn spawn_atomic_inc(ah int, count int, yield_every int) int {
+    return pf_thread_spawn_work(1, ah, count, yield_every)
+}
+
+pub fn spawn_atomic_wake(ah int, new_val int, delay_ms int, wake_all bool) int {
+    var op = 2
+    if (wake_all) {
+        op = 3
+    }
+    return pf_thread_spawn_work(op, ah, new_val, delay_ms)
+}
+
+pub fn spawn_unpark(tid int, delay_ms int) int {
+    return pf_thread_spawn_work(4, 0, tid, delay_ms)
+}
+
+pub fn spawn_mutex_inc(mh int, counter_ah int, count int) int {
+    return pf_thread_spawn_work(5, mh, counter_ah, count)
+}
+
+pub fn join(th int, timeout_ms int) int {
+    return pf_thread_join(th, timeout_ms)
+}
+
+pub fn is_finished(th int) bool {
+    return pf_thread_is_finished(th) == 1
+}
+
+pub fn release(th int) int {
+    return pf_thread_release(th)
+}
+
+pub fn join_cancel(th int, tree List<int>, scope_id int, poll_ms int, total_timeout_ms int) int {
+    var step = poll_ms
+    if (step <= 0) {
+        step = 10
+    }
+    var elapsed = 0
+    for true {
+        if (scope_is_cancelled(tree, scope_id)) {
+            return CANCEL_ERR_CANCELLED()
+        }
+        let r = pf_thread_join(th, step)
+        if (r != -11) {
+            return r
+        }
+        elapsed = elapsed + step
+        if (total_timeout_ms >= 0 && elapsed >= total_timeout_ms) {
+            return -11
+        }
+    }
+    return -11
+}

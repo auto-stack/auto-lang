@@ -80,6 +80,10 @@
 | `std.signal` | `signal` (opt-in) | supported | — | — | supported | supported | — | `platform.signal` |
 | `std.sysplat_netpoll` | `netpoll` (opt-in) | supported | — | — | supported | supported | — | `platform.net.read` |
 | `std.netpoll` | `netpoll` (opt-in) | supported | — | — | supported | supported | — | `platform.net.read` |
+| `std.sysplat_thread` | `thread` (opt-in) | supported | — | — | supported | supported | — | `platform.thread` |
+| `std.sysplat_atomic` | `thread` (opt-in) | supported | — | — | supported | supported | — | `platform.atomic` |
+| `std.atomic` | `thread` (opt-in) | supported | — | — | supported | supported | — | `platform.atomic` |
+| `std.thread` | `thread` (opt-in) | supported | — | — | supported | supported | — | `platform.thread` |
 
 ## 3. L1 AV/C 原生 Provider 骨架（`stdlib/ace/avc/`）
 

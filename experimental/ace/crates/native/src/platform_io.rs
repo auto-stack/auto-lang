@@ -270,6 +270,23 @@ pub fn shim_symbol_for(kind: PlatformOpKind) -> &'static str {
         PlatformOpKind::TtyIsTty => "mn_pio_tty_is_tty",
         PlatformOpKind::TtySize => "mn_pio_tty_size",
         PlatformOpKind::TtySetRaw => "mn_pio_tty_set_raw",
+        // PLAN-1241: OS threads, hardware atomics & futex.
+        PlatformOpKind::ThreadQuery => "mn_pio_thread_query",
+        PlatformOpKind::ThreadParkTimeout => "mn_pio_thread_park_timeout",
+        PlatformOpKind::ThreadUnpark => "mn_pio_thread_unpark",
+        PlatformOpKind::ThreadSpawnWork => "mn_pio_thread_spawn_work",
+        PlatformOpKind::ThreadJoin => "mn_pio_thread_join",
+        PlatformOpKind::ThreadIsFinished => "mn_pio_thread_is_finished",
+        PlatformOpKind::ThreadRelease => "mn_pio_thread_release",
+        PlatformOpKind::AtomicNew => "mn_pio_atomic_new",
+        PlatformOpKind::AtomicLoad => "mn_pio_atomic_load",
+        PlatformOpKind::AtomicStore => "mn_pio_atomic_store",
+        PlatformOpKind::AtomicSwap => "mn_pio_atomic_swap",
+        PlatformOpKind::AtomicCas => "mn_pio_atomic_cas",
+        PlatformOpKind::AtomicFetchAdd => "mn_pio_atomic_fetch_add",
+        PlatformOpKind::AtomicWait => "mn_pio_atomic_wait",
+        PlatformOpKind::AtomicWake => "mn_pio_atomic_wake",
+        PlatformOpKind::AtomicRelease => "mn_pio_atomic_release",
     }
 }
 
@@ -355,6 +372,22 @@ pub fn is_sys973_kind(kind: PlatformOpKind) -> bool {
             | TtySize
             | TtySetRaw
             | NetPollReady
+            | ThreadQuery
+            | ThreadParkTimeout
+            | ThreadUnpark
+            | ThreadSpawnWork
+            | ThreadJoin
+            | ThreadIsFinished
+            | ThreadRelease
+            | AtomicNew
+            | AtomicLoad
+            | AtomicStore
+            | AtomicSwap
+            | AtomicCas
+            | AtomicFetchAdd
+            | AtomicWait
+            | AtomicWake
+            | AtomicRelease
     )
 }
 
@@ -467,6 +500,23 @@ pub const BUF_1147_KINDS: &[PlatformOpKind] = &[
     PlatformOpKind::TtySize,
     PlatformOpKind::TtySetRaw,
     PlatformOpKind::NetPollReady,
+    // PLAN-1241: OS threads, hardware atomics & futex.
+    PlatformOpKind::ThreadQuery,
+    PlatformOpKind::ThreadParkTimeout,
+    PlatformOpKind::ThreadUnpark,
+    PlatformOpKind::ThreadSpawnWork,
+    PlatformOpKind::ThreadJoin,
+    PlatformOpKind::ThreadIsFinished,
+    PlatformOpKind::ThreadRelease,
+    PlatformOpKind::AtomicNew,
+    PlatformOpKind::AtomicLoad,
+    PlatformOpKind::AtomicStore,
+    PlatformOpKind::AtomicSwap,
+    PlatformOpKind::AtomicCas,
+    PlatformOpKind::AtomicFetchAdd,
+    PlatformOpKind::AtomicWait,
+    PlatformOpKind::AtomicWake,
+    PlatformOpKind::AtomicRelease,
 ];
 
 /// PLAN-973: the shim signature for a sys973 kind, derived from the
@@ -2168,6 +2218,14 @@ pub const ALLOWED_KERNEL32_IMPORTS: &[&str] = &[
     "WaitForSingleObject",
     "AssignProcessToJobObject",
     "TerminateJobObject",
+    "GetCurrentThreadId",
+    "SwitchToThread",
+    "CreateThread",
+    "AcquireSRWLockExclusive",
+    "ReleaseSRWLockExclusive",
+    "SleepConditionVariableSRW",
+    "WakeConditionVariable",
+    "WakeAllConditionVariable",
 ];
 
 /// PLAN-1065: the CSPRNG entry lives in bcrypt.dll — the ONE non-kernel32
@@ -2232,6 +2290,14 @@ pub const ALLOWED_ORDINARY_KERNEL32_IMPORTS: &[&str] = &[
     "WaitForSingleObject",
     "AssignProcessToJobObject",
     "TerminateJobObject",
+    "GetCurrentThreadId",
+    "SwitchToThread",
+    "CreateThread",
+    "AcquireSRWLockExclusive",
+    "ReleaseSRWLockExclusive",
+    "SleepConditionVariableSRW",
+    "WakeConditionVariable",
+    "WakeAllConditionVariable",
 ];
 
 /// PLAN-1218: ordinary net-capable AC PEs may also dynamically load the explicit
@@ -2294,6 +2360,14 @@ pub const ALLOWED_ORDINARY_NET_KERNEL32_IMPORTS: &[&str] = &[
     "WaitForSingleObject",
     "AssignProcessToJobObject",
     "TerminateJobObject",
+    "GetCurrentThreadId",
+    "SwitchToThread",
+    "CreateThread",
+    "AcquireSRWLockExclusive",
+    "ReleaseSRWLockExclusive",
+    "SleepConditionVariableSRW",
+    "WakeConditionVariable",
+    "WakeAllConditionVariable",
 ];
 
 /// PLAN-1180 T-02 (D-1147-04 ruling (a)): minimal named `ws2_32.dll` client

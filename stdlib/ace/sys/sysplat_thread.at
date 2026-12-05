@@ -1,0 +1,31 @@
+// ACE system library — opt-in OS thread platform shim (PLAN-1241).
+// Kept in stdlib_thread_files() so CAP_THREAD ("platform.thread") is only
+// required when std.thread is used.
+
+pub fn pf_thread_query(kind int) int {
+    return thread_query(kind)
+}
+
+pub fn pf_thread_park_timeout(ms int) int {
+    return thread_park_timeout(ms)
+}
+
+pub fn pf_thread_unpark(tid int) int {
+    return thread_unpark(tid)
+}
+
+pub fn pf_thread_spawn_work(op_kind int, ah int, arg0 int, arg1 int) int {
+    return thread_spawn_work(op_kind, ah, arg0, arg1)
+}
+
+pub fn pf_thread_join(th int, timeout_ms int) int {
+    return thread_join(th, timeout_ms)
+}
+
+pub fn pf_thread_is_finished(th int) int {
+    return thread_is_finished(th)
+}
+
+pub fn pf_thread_release(th int) int {
+    return thread_release(th)
+}

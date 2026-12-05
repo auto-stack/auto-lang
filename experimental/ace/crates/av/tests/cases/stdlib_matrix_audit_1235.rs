@@ -12,7 +12,8 @@
 use ace_core::source::cst::FrontBudget;
 use ace_core::source::packages::{
     stdlib_assembled_files, stdlib_http_files, stdlib_netpoll_files, stdlib_signal_files,
-    stdlib_sys_files, AssemblyBackend, PackageAssemblyContext, ProviderChoice, TargetOs,
+    stdlib_sys_files, stdlib_thread_files, AssemblyBackend, PackageAssemblyContext,
+    ProviderChoice, TargetOs,
 };
 use ace_native::driver::MnDriver;
 use ace_native::platform_io::audit_ordinary_pe_imports;
@@ -61,7 +62,8 @@ fn compile_and_measure_bare_metal_pe(
                     m.id.as_str(),
                     "file" | "fs" | "path" | "env" | "process" | "time" | "io" | "storage" | "http"
                         | "httpwire" | "httpfile" | "httpclient" | "httpserver" | "tty" | "signal"
-                        | "netpoll" | "sysplat_win" | "sysplat_lnx" | "syscommon"
+                        | "netpoll" | "sysplat_thread" | "sysplat_atomic" | "atomic" | "thread"
+                        | "sysplat_win" | "sysplat_lnx" | "syscommon"
                 ),
                 "{tag} bare-metal pulled sys.{}",
                 m.id
@@ -212,7 +214,17 @@ fn stdlib_matrix_audit_1235_v02_scene_assembly_profiles_gate() {
         &mut ctx,
     )
     .unwrap();
-    for opt in ["http", "httpwire", "httpclient", "signal", "netpoll"] {
+    for opt in [
+        "http",
+        "httpwire",
+        "httpclient",
+        "signal",
+        "netpoll",
+        "sysplat_thread",
+        "sysplat_atomic",
+        "atomic",
+        "thread",
+    ] {
         assert!(
             cli.iter().all(|m| m.id != opt),
             "cli-tool must not pull opt-in {opt}"
@@ -268,6 +280,7 @@ fn stdlib_matrix_audit_1235_v03_matrix_and_api_reference_completeness_gate() {
         .chain(stdlib_http_files())
         .chain(stdlib_signal_files())
         .chain(stdlib_netpoll_files())
+        .chain(stdlib_thread_files())
     {
         all_ids.push(name.trim_end_matches(".at").to_string());
     }

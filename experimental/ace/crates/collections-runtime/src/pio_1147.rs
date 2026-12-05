@@ -225,6 +225,42 @@ extern "system" {
         add: i32,
     ) -> i32;
     fn GetConsoleScreenBufferInfo(h: isize, info: *mut u8) -> i32;
+    fn GetCurrentThreadId() -> u32;
+    fn SwitchToThread() -> i32;
+    fn GetSystemInfo(info: *mut WinSystemInfo);
+    fn CreateThread(
+        sa: *mut u8,
+        stack_size: usize,
+        start: unsafe extern "system" fn(*mut u8) -> u32,
+        param: *mut u8,
+        flags: u32,
+        tid: *mut u32,
+    ) -> isize;
+    fn AcquireSRWLockExclusive(lock: *mut usize);
+    fn ReleaseSRWLockExclusive(lock: *mut usize);
+    fn SleepConditionVariableSRW(
+        cv: *mut usize,
+        lock: *mut usize,
+        ms: u32,
+        flags: u32,
+    ) -> i32;
+    fn WakeConditionVariable(cv: *mut usize);
+    fn WakeAllConditionVariable(cv: *mut usize);
+}
+
+#[cfg(windows)]
+#[repr(C)]
+struct WinSystemInfo {
+    dw_oem_id: u32,
+    dw_page_size: u32,
+    lp_min: usize,
+    lp_max: usize,
+    dw_active_proc_mask: usize,
+    dw_number_of_processors: u32,
+    dw_processor_type: u32,
+    dw_alloc_granularity: u32,
+    w_processor_level: u16,
+    w_processor_revision: u16,
 }
 
 #[derive(Clone, Copy)]
@@ -1360,4 +1396,668 @@ pub unsafe extern "system" fn mn_pio_tty_set_raw(enable: i32) -> i32 {
         }
         0
     }
+}
+
+// ---------------------------------------------------------------------------
+// PLAN-1241: OS threads, hardware atomics & futex (Win32 kernel32 only)
+// ---------------------------------------------------------------------------
+
+#[cfg(windows)]
+mod win_thread_atomic {
+    use super::*;
+    use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
+
+    const MAX_ATOMIC_SLOTS: usize = 256;
+    const MAX_THREAD_HANDLES: usize = 16;
+    const MAX_PARK_SLOTS: usize = 32;
+    const INFINITE: u32 = 0xFFFF_FFFF;
+    const WAIT_OBJECT_0: u32 = 0;
+    const WAIT_TIMEOUT: u32 = 0x0000_0102;
+
+    struct WinAtomicSlot {
+        active: AtomicBool,
+        generation: AtomicI32,
+        val: AtomicI32,
+        srw: usize,
+        cv: usize,
+        wake_seq: AtomicU32,
+    }
+
+    impl WinAtomicSlot {
+        const fn empty() -> Self {
+            Self {
+                active: AtomicBool::new(false),
+                generation: AtomicI32::new(0),
+                val: AtomicI32::new(0),
+                srw: 0,
+                cv: 0,
+                wake_seq: AtomicU32::new(0),
+            }
+        }
+    }
+
+    struct WinParkSlot {
+        tid: AtomicU32,
+        token: AtomicBool,
+        srw: usize,
+        cv: usize,
+    }
+
+    impl WinParkSlot {
+        const fn empty() -> Self {
+            Self {
+                tid: AtomicU32::new(0),
+                token: AtomicBool::new(false),
+                srw: 0,
+                cv: 0,
+            }
+        }
+    }
+
+    struct WinThreadSlot {
+        active: AtomicBool,
+        generation: AtomicI32,
+        done: AtomicBool,
+        result: AtomicI32,
+        os_handle: isize,
+        op_kind: i32,
+        ah: i32,
+        arg0: i32,
+        arg1: i32,
+    }
+
+    impl WinThreadSlot {
+        const fn empty() -> Self {
+            Self {
+                active: AtomicBool::new(false),
+                generation: AtomicI32::new(0),
+                done: AtomicBool::new(false),
+                result: AtomicI32::new(0),
+                os_handle: 0,
+                op_kind: 0,
+                ah: 0,
+                arg0: 0,
+                arg1: 0,
+            }
+        }
+    }
+
+    static mut ATOMIC_SLOTS: [WinAtomicSlot; MAX_ATOMIC_SLOTS] =
+        [const { WinAtomicSlot::empty() }; MAX_ATOMIC_SLOTS];
+    static mut PARK_SLOTS: [WinParkSlot; MAX_PARK_SLOTS] =
+        [const { WinParkSlot::empty() }; MAX_PARK_SLOTS];
+    static mut THREAD_SLOTS: [WinThreadSlot; MAX_THREAD_HANDLES] =
+        [const { WinThreadSlot::empty() }; MAX_THREAD_HANDLES];
+    static NEXT_GEN: AtomicI32 = AtomicI32::new(1);
+    static TABLE_LOCK: AtomicBool = AtomicBool::new(false);
+
+    #[inline]
+    fn spin_lock() {
+        while TABLE_LOCK
+            .compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .is_err()
+        {
+            core::hint::spin_loop();
+        }
+    }
+
+    #[inline]
+    fn spin_unlock() {
+        TABLE_LOCK.store(false, Ordering::Release);
+    }
+
+    unsafe fn lookup_atomic(handle: i32) -> Option<*mut WinAtomicSlot> {
+        if handle <= 0 {
+            return None;
+        }
+        let idx = ((handle as usize) & 0xFFF).checked_sub(1)?;
+        if idx >= MAX_ATOMIC_SLOTS {
+            return None;
+        }
+        let gen = (handle >> 12) & 0x7FFF;
+        let slot = &raw mut ATOMIC_SLOTS[idx];
+        if (*slot).active.load(Ordering::Acquire)
+            && (*slot).generation.load(Ordering::Acquire) == gen
+        {
+            Some(slot)
+        } else {
+            None
+        }
+    }
+
+    unsafe fn find_or_alloc_park(tid: u32) -> Option<*mut WinParkSlot> {
+        if tid == 0 {
+            return None;
+        }
+        spin_lock();
+        let mut free_idx: Option<usize> = None;
+        for i in 0..MAX_PARK_SLOTS {
+            let slot = &raw mut PARK_SLOTS[i];
+            let t = (*slot).tid.load(Ordering::Relaxed);
+            if t == tid {
+                spin_unlock();
+                return Some(slot);
+            }
+            if t == 0 && free_idx.is_none() {
+                free_idx = Some(i);
+            }
+        }
+        if let Some(i) = free_idx {
+            let slot = &raw mut PARK_SLOTS[i];
+            (*slot).tid.store(tid, Ordering::Release);
+            (*slot).token.store(false, Ordering::Release);
+            spin_unlock();
+            Some(slot)
+        } else {
+            spin_unlock();
+            None
+        }
+    }
+
+    unsafe fn atomic_wait_ptr(slot: *mut WinAtomicSlot, expected: i32, timeout_ms: i32) -> i32 {
+        AcquireSRWLockExclusive(&raw mut (*slot).srw);
+        if (*slot).val.load(Ordering::SeqCst) != expected {
+            ReleaseSRWLockExclusive(&raw mut (*slot).srw);
+            return 1;
+        }
+        if timeout_ms == 0 {
+            ReleaseSRWLockExclusive(&raw mut (*slot).srw);
+            return ERR_TIMEOUT;
+        }
+        let start_seq = (*slot).wake_seq.load(Ordering::Acquire);
+        let wait_ms = if timeout_ms < 0 {
+            INFINITE
+        } else {
+            timeout_ms as u32
+        };
+        let mut res = 0i32;
+        while (*slot).wake_seq.load(Ordering::Acquire) == start_seq
+            && (*slot).val.load(Ordering::SeqCst) == expected
+        {
+            let ok = SleepConditionVariableSRW(
+                &raw mut (*slot).cv,
+                &raw mut (*slot).srw,
+                wait_ms,
+                0,
+            );
+            if ok == 0 {
+                res = ERR_TIMEOUT;
+                break;
+            }
+        }
+        ReleaseSRWLockExclusive(&raw mut (*slot).srw);
+        res
+    }
+
+    unsafe fn atomic_wake_ptr(slot: *mut WinAtomicSlot, all: bool) {
+        AcquireSRWLockExclusive(&raw mut (*slot).srw);
+        (*slot).wake_seq.fetch_add(1, Ordering::Release);
+        ReleaseSRWLockExclusive(&raw mut (*slot).srw);
+        if all {
+            WakeAllConditionVariable(&raw mut (*slot).cv);
+        } else {
+            WakeConditionVariable(&raw mut (*slot).cv);
+        }
+    }
+
+    unsafe extern "system" fn worker_entry(param: *mut u8) -> u32 {
+        let slot = param as *mut WinThreadSlot;
+        let op_kind = (*slot).op_kind;
+        let ah = (*slot).ah;
+        let arg0 = (*slot).arg0;
+        let arg1 = (*slot).arg1;
+        let out = match op_kind {
+            1 => {
+                if let Some(s) = lookup_atomic(ah) {
+                    let count = arg0.clamp(1, 1_000_000);
+                    for i in 0..count {
+                        (*s).val.fetch_add(1, Ordering::SeqCst);
+                        if arg1 > 0 && (i + 1) % arg1 == 0 {
+                            SwitchToThread();
+                        }
+                    }
+                    count
+                } else {
+                    ERR_INVALID_HANDLE
+                }
+            }
+            2 | 3 => {
+                if let Some(s) = lookup_atomic(ah) {
+                    let delay = arg1.clamp(0, 5_000);
+                    if delay > 0 {
+                        SleepEx(delay as u32, 0);
+                    }
+                    (*s).val.store(arg0, Ordering::SeqCst);
+                    atomic_wake_ptr(s, op_kind == 3);
+                    arg0
+                } else {
+                    ERR_INVALID_HANDLE
+                }
+            }
+            4 => {
+                let delay = arg1.clamp(0, 5_000);
+                if delay > 0 {
+                    SleepEx(delay as u32, 0);
+                }
+                let _ = unpark_tid(arg0);
+                arg0
+            }
+            5 => {
+                if let (Some(mtx), Some(ctr)) = (lookup_atomic(ah), lookup_atomic(arg0)) {
+                    let count = arg1.clamp(1, 100_000);
+                    for _ in 0..count {
+                        if (*mtx)
+                            .val
+                            .compare_exchange(0, 1, Ordering::SeqCst, Ordering::SeqCst)
+                            .is_err()
+                        {
+                            loop {
+                                if (*mtx).val.swap(2, Ordering::SeqCst) == 0 {
+                                    break;
+                                }
+                                let _ = atomic_wait_ptr(mtx, 2, -1);
+                            }
+                        }
+                        let cur = (*ctr).val.load(Ordering::SeqCst);
+                        (*ctr).val.store(cur + 1, Ordering::SeqCst);
+                        if (*mtx).val.swap(0, Ordering::SeqCst) == 2 {
+                            atomic_wake_ptr(mtx, false);
+                        }
+                    }
+                    count
+                } else {
+                    ERR_INVALID_HANDLE
+                }
+            }
+            _ => ERR_INVALID_VALUE,
+        };
+        (*slot).result.store(out, Ordering::SeqCst);
+        (*slot).done.store(true, Ordering::Release);
+        0
+    }
+
+    pub unsafe fn unpark_tid(tid: i32) -> i32 {
+        if tid <= 0 {
+            return ERR_INVALID_VALUE;
+        }
+        let Some(slot) = find_or_alloc_park(tid as u32) else {
+            return ERR_BUDGET;
+        };
+        AcquireSRWLockExclusive(&raw mut (*slot).srw);
+        (*slot).token.store(true, Ordering::Release);
+        ReleaseSRWLockExclusive(&raw mut (*slot).srw);
+        WakeAllConditionVariable(&raw mut (*slot).cv);
+        0
+    }
+
+    pub unsafe fn park_timeout(timeout_ms: i32) -> i32 {
+        let tid = GetCurrentThreadId();
+        let Some(slot) = find_or_alloc_park(tid) else {
+            return ERR_BUDGET;
+        };
+        AcquireSRWLockExclusive(&raw mut (*slot).srw);
+        if (*slot).token.swap(false, Ordering::AcqRel) {
+            ReleaseSRWLockExclusive(&raw mut (*slot).srw);
+            return 0;
+        }
+        if timeout_ms == 0 {
+            ReleaseSRWLockExclusive(&raw mut (*slot).srw);
+            return ERR_TIMEOUT;
+        }
+        let wait_ms = if timeout_ms < 0 {
+            INFINITE
+        } else {
+            timeout_ms as u32
+        };
+        let mut res = 0i32;
+        while !(*slot).token.load(Ordering::Acquire) {
+            let ok = SleepConditionVariableSRW(
+                &raw mut (*slot).cv,
+                &raw mut (*slot).srw,
+                wait_ms,
+                0,
+            );
+            if ok == 0 {
+                res = ERR_TIMEOUT;
+                break;
+            }
+        }
+        (*slot).token.store(false, Ordering::Release);
+        ReleaseSRWLockExclusive(&raw mut (*slot).srw);
+        res
+    }
+
+    pub unsafe fn atomic_new(init: i32) -> i32 {
+        spin_lock();
+        let mut found: Option<usize> = None;
+        for i in 0..MAX_ATOMIC_SLOTS {
+            if !ATOMIC_SLOTS[i].active.load(Ordering::Acquire) {
+                found = Some(i);
+                break;
+            }
+        }
+        let Some(idx) = found else {
+            spin_unlock();
+            return ERR_BUDGET;
+        };
+        let gen = (NEXT_GEN.fetch_add(1, Ordering::Relaxed) & 0x7FFF).max(1);
+        let slot = &raw mut ATOMIC_SLOTS[idx];
+        (*slot).generation.store(gen, Ordering::Release);
+        (*slot).val.store(init, Ordering::SeqCst);
+        (*slot).active.store(true, Ordering::Release);
+        spin_unlock();
+        (gen << 12) | ((idx + 1) as i32)
+    }
+
+    pub unsafe fn atomic_load(ah: i32) -> i32 {
+        match lookup_atomic(ah) {
+            Some(s) => (*s).val.load(Ordering::SeqCst),
+            None => ERR_INVALID_HANDLE,
+        }
+    }
+
+    pub unsafe fn atomic_store(ah: i32, val: i32) -> i32 {
+        match lookup_atomic(ah) {
+            Some(s) => {
+                (*s).val.store(val, Ordering::SeqCst);
+                0
+            }
+            None => ERR_INVALID_HANDLE,
+        }
+    }
+
+    pub unsafe fn atomic_swap(ah: i32, val: i32) -> i32 {
+        match lookup_atomic(ah) {
+            Some(s) => (*s).val.swap(val, Ordering::SeqCst),
+            None => ERR_INVALID_HANDLE,
+        }
+    }
+
+    pub unsafe fn atomic_cas(ah: i32, expected: i32, desired: i32) -> i32 {
+        match lookup_atomic(ah) {
+            Some(s) => {
+                if (*s)
+                    .val
+                    .compare_exchange(expected, desired, Ordering::SeqCst, Ordering::SeqCst)
+                    .is_ok()
+                {
+                    1
+                } else {
+                    0
+                }
+            }
+            None => ERR_INVALID_HANDLE,
+        }
+    }
+
+    pub unsafe fn atomic_fetch_add(ah: i32, delta: i32) -> i32 {
+        match lookup_atomic(ah) {
+            Some(s) => (*s).val.fetch_add(delta, Ordering::SeqCst),
+            None => ERR_INVALID_HANDLE,
+        }
+    }
+
+    pub unsafe fn atomic_wait(ah: i32, expected: i32, timeout_ms: i32) -> i32 {
+        match lookup_atomic(ah) {
+            Some(s) => atomic_wait_ptr(s, expected, timeout_ms),
+            None => ERR_INVALID_HANDLE,
+        }
+    }
+
+    pub unsafe fn atomic_wake(ah: i32, all: bool) -> i32 {
+        match lookup_atomic(ah) {
+            Some(s) => {
+                atomic_wake_ptr(s, all);
+                0
+            }
+            None => ERR_INVALID_HANDLE,
+        }
+    }
+
+    pub unsafe fn atomic_release(ah: i32) -> i32 {
+        let Some(s) = lookup_atomic(ah) else {
+            return ERR_INVALID_HANDLE;
+        };
+        (*s).active.store(false, Ordering::Release);
+        0
+    }
+
+    pub unsafe fn spawn_work(op_kind: i32, ah: i32, arg0: i32, arg1: i32) -> i32 {
+        if !(1..=5).contains(&op_kind) {
+            return ERR_INVALID_VALUE;
+        }
+        if op_kind == 4 {
+            if arg0 <= 0 {
+                return ERR_INVALID_VALUE;
+            }
+        } else {
+            if lookup_atomic(ah).is_none() {
+                return ERR_INVALID_HANDLE;
+            }
+            if op_kind == 5 && lookup_atomic(arg0).is_none() {
+                return ERR_INVALID_HANDLE;
+            }
+        }
+        spin_lock();
+        let mut found: Option<usize> = None;
+        for i in 0..MAX_THREAD_HANDLES {
+            if !THREAD_SLOTS[i].active.load(Ordering::Acquire) {
+                found = Some(i);
+                break;
+            }
+        }
+        let Some(idx) = found else {
+            spin_unlock();
+            return ERR_BUDGET;
+        };
+        let gen = (NEXT_GEN.fetch_add(1, Ordering::Relaxed) & 0x7FFF).max(1);
+        let slot = &raw mut THREAD_SLOTS[idx];
+        (*slot).generation.store(gen, Ordering::Release);
+        (*slot).done.store(false, Ordering::Release);
+        (*slot).result.store(0, Ordering::Release);
+        (*slot).os_handle = 0;
+        (*slot).op_kind = op_kind;
+        (*slot).ah = ah;
+        (*slot).arg0 = arg0;
+        (*slot).arg1 = arg1;
+        (*slot).active.store(true, Ordering::Release);
+        spin_unlock();
+
+        let mut tid: u32 = 0;
+        let h = CreateThread(
+            core::ptr::null_mut(),
+            0,
+            worker_entry,
+            slot as *mut u8,
+            0,
+            &mut tid,
+        );
+        if h == 0 {
+            (*slot).active.store(false, Ordering::Release);
+            return ERR_OS_FAILED;
+        }
+        (*slot).os_handle = h;
+        (gen << 8) | ((idx + 1) as i32)
+    }
+
+    unsafe fn lookup_thread(handle: i32) -> Option<*mut WinThreadSlot> {
+        if handle <= 0 {
+            return None;
+        }
+        let idx = ((handle as usize) & 0xFF).checked_sub(1)?;
+        if idx >= MAX_THREAD_HANDLES {
+            return None;
+        }
+        let gen = (handle >> 8) & 0x7FFF;
+        let slot = &raw mut THREAD_SLOTS[idx];
+        if (*slot).active.load(Ordering::Acquire)
+            && (*slot).generation.load(Ordering::Acquire) == gen
+        {
+            Some(slot)
+        } else {
+            None
+        }
+    }
+
+    pub unsafe fn thread_join(th: i32, timeout_ms: i32) -> i32 {
+        let Some(slot) = lookup_thread(th) else {
+            return ERR_INVALID_HANDLE;
+        };
+        if !(*slot).done.load(Ordering::Acquire) {
+            let h = (*slot).os_handle;
+            if h != 0 {
+                let wait_ms = if timeout_ms < 0 {
+                    INFINITE
+                } else {
+                    timeout_ms as u32
+                };
+                let w = WaitForSingleObject(h, wait_ms);
+                if w == WAIT_TIMEOUT {
+                    return ERR_TIMEOUT;
+                }
+                if w != WAIT_OBJECT_0 {
+                    return ERR_OS_FAILED;
+                }
+            }
+        }
+        (*slot).result.load(Ordering::Acquire)
+    }
+
+    pub unsafe fn thread_is_finished(th: i32) -> i32 {
+        let Some(slot) = lookup_thread(th) else {
+            return ERR_INVALID_HANDLE;
+        };
+        if (*slot).done.load(Ordering::Acquire) {
+            1
+        } else {
+            0
+        }
+    }
+
+    pub unsafe fn thread_release(th: i32) -> i32 {
+        let Some(slot) = lookup_thread(th) else {
+            return ERR_INVALID_HANDLE;
+        };
+        let h = (*slot).os_handle;
+        if h != 0 {
+            let _ = WaitForSingleObject(h, INFINITE);
+            let _ = CloseHandle(h);
+            (*slot).os_handle = 0;
+        }
+        (*slot).active.store(false, Ordering::Release);
+        0
+    }
+}
+
+#[cfg(windows)]
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_thread_query(kind: i32) -> i32 {
+    match kind {
+        0 => (GetCurrentThreadId() & 0x7FFF_FFFF).max(1) as i32,
+        1 => {
+            let mut info = core::mem::zeroed::<WinSystemInfo>();
+            GetSystemInfo(&mut info);
+            (info.dw_number_of_processors as i32).max(1)
+        }
+        2 => {
+            SwitchToThread();
+            0
+        }
+        _ => ERR_INVALID_VALUE,
+    }
+}
+
+#[cfg(windows)]
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_thread_park_timeout(ms: i32) -> i32 {
+    win_thread_atomic::park_timeout(ms)
+}
+
+#[cfg(windows)]
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_thread_unpark(tid: i32) -> i32 {
+    win_thread_atomic::unpark_tid(tid)
+}
+
+#[cfg(windows)]
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_thread_spawn_work(
+    op_kind: i32,
+    ah: i32,
+    arg0: i32,
+    arg1: i32,
+) -> i32 {
+    win_thread_atomic::spawn_work(op_kind, ah, arg0, arg1)
+}
+
+#[cfg(windows)]
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_thread_join(th: i32, timeout_ms: i32) -> i32 {
+    win_thread_atomic::thread_join(th, timeout_ms)
+}
+
+#[cfg(windows)]
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_thread_is_finished(th: i32) -> i32 {
+    win_thread_atomic::thread_is_finished(th)
+}
+
+#[cfg(windows)]
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_thread_release(th: i32) -> i32 {
+    win_thread_atomic::thread_release(th)
+}
+
+#[cfg(windows)]
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_atomic_new(init: i32) -> i32 {
+    win_thread_atomic::atomic_new(init)
+}
+
+#[cfg(windows)]
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_atomic_load(ah: i32) -> i32 {
+    win_thread_atomic::atomic_load(ah)
+}
+
+#[cfg(windows)]
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_atomic_store(ah: i32, val: i32) -> i32 {
+    win_thread_atomic::atomic_store(ah, val)
+}
+
+#[cfg(windows)]
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_atomic_swap(ah: i32, val: i32) -> i32 {
+    win_thread_atomic::atomic_swap(ah, val)
+}
+
+#[cfg(windows)]
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_atomic_cas(ah: i32, expected: i32, desired: i32) -> i32 {
+    win_thread_atomic::atomic_cas(ah, expected, desired)
+}
+
+#[cfg(windows)]
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_atomic_fetch_add(ah: i32, delta: i32) -> i32 {
+    win_thread_atomic::atomic_fetch_add(ah, delta)
+}
+
+#[cfg(windows)]
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_atomic_wait(ah: i32, expected: i32, timeout_ms: i32) -> i32 {
+    win_thread_atomic::atomic_wait(ah, expected, timeout_ms)
+}
+
+#[cfg(windows)]
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_atomic_wake(ah: i32, all: i32) -> i32 {
+    win_thread_atomic::atomic_wake(ah, all != 0)
+}
+
+#[cfg(windows)]
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_atomic_release(ah: i32) -> i32 {
+    win_thread_atomic::atomic_release(ah)
 }

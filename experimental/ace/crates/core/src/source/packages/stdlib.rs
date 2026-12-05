@@ -260,6 +260,13 @@ const SYS_SIGNAL: &str = include_str!("../../../../../../../stdlib/ace/sys/signa
 const SYS_SYSPLAT_NETPOLL: &str =
     include_str!("../../../../../../../stdlib/ace/sys/sysplat_netpoll.at");
 const SYS_NETPOLL: &str = include_str!("../../../../../../../stdlib/ace/sys/netpoll.at");
+/// PLAN-1241: opt-in OS thread, hardware atomic & futex modules (CAP_THREAD / CAP_ATOMIC).
+const SYS_SYSPLAT_THREAD: &str =
+    include_str!("../../../../../../../stdlib/ace/sys/sysplat_thread.at");
+const SYS_SYSPLAT_ATOMIC: &str =
+    include_str!("../../../../../../../stdlib/ace/sys/sysplat_atomic.at");
+const SYS_ATOMIC: &str = include_str!("../../../../../../../stdlib/ace/sys/atomic.at");
+const SYS_THREAD: &str = include_str!("../../../../../../../stdlib/ace/sys/thread.at");
 
 const ASM_LIST_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/list.at");
 const ASM_MATH_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/math.at");
@@ -445,6 +452,18 @@ pub fn stdlib_netpoll_files() -> Vec<(String, String)> {
     ]
 }
 
+/// Thread & atomic modules (PLAN-1241) are assembled only for consumers that name
+/// `std.thread` or `std.atomic` so ordinary/bare-metal programs never inherit
+/// `platform.thread` or `platform.atomic`.
+pub fn stdlib_thread_files() -> Vec<(String, String)> {
+    vec![
+        ("sysplat_thread.at".to_string(), SYS_SYSPLAT_THREAD.to_string()),
+        ("sysplat_atomic.at".to_string(), SYS_SYSPLAT_ATOMIC.to_string()),
+        ("atomic.at".to_string(), SYS_ATOMIC.to_string()),
+        ("thread.at".to_string(), SYS_THREAD.to_string()),
+    ]
+}
+
 /// 系统库装配集的 `std` 身份保留（与 972 集同一防遮蔽纪律）。
 /// PLAN-982 (Q-982-2 裁定 B): `process` 有两个冻结仓内面——公共全集
 /// (`sys/process.at`) 与 argv 窄面（`sys-argv/process.at`，sys 脚本车道
@@ -475,6 +494,10 @@ pub fn is_frozen_std_sys_module(id: &str, version: &str, source: &str) -> bool {
             || matches!(id, "signal" if source == SYS_SIGNAL)
             || matches!(id, "sysplat_netpoll" if source == SYS_SYSPLAT_NETPOLL)
             || matches!(id, "netpoll" if source == SYS_NETPOLL)
+            || matches!(id, "sysplat_thread" if source == SYS_SYSPLAT_THREAD)
+            || matches!(id, "sysplat_atomic" if source == SYS_SYSPLAT_ATOMIC)
+            || matches!(id, "atomic" if source == SYS_ATOMIC)
+            || matches!(id, "thread" if source == SYS_THREAD)
             || matches!(id, "httpwire" if source == SYS_HTTPWIRE)
             || matches!(id, "httpfile" if source == SYS_HTTPFILE)
             || matches!(id, "httpclient" if source == SYS_HTTPCLIENT)
