@@ -1,0 +1,79 @@
+// ACE system library — opt-in IPv4/IPv6 UDP sockets (PLAN-1242).
+// Requires CAP_NET_UDP ("platform.net.udp").
+
+use std.sysplat_netx.pf_net_udp_bind
+use std.sysplat_netx.pf_net_udp_send_to
+use std.sysplat_netx.pf_net_udp_recv_from
+use std.sysplat_netx.pf_net_udp_ctrl
+use std.bytes.decode_utf8
+
+pub fn udp_bind(addr Str, port int) int {
+    return pf_net_udp_bind(addr, port)
+}
+
+pub fn udp_local_port(uh int) int {
+    return pf_net_udp_ctrl(uh, 0, 0)
+}
+
+pub fn udp_set_reuseaddr(uh int, enable bool) int {
+    var v = 0
+    if (enable) { v = 1 }
+    return pf_net_udp_ctrl(uh, 2, v)
+}
+
+pub fn udp_set_broadcast(uh int, enable bool) int {
+    var v = 0
+    if (enable) { v = 1 }
+    return pf_net_udp_ctrl(uh, 3, v)
+}
+
+pub fn udp_close(uh int) int {
+    return pf_net_udp_ctrl(uh, 1, 0)
+}
+
+pub fn udp_send_bytes(uh int, peer Str, data List<int>) int {
+    let n = data.len()
+    let reg = mem_alloc(n + 1)
+    if (reg < 0) { return reg }
+    var i = 0
+    for (i < n) {
+        let _w = mem_write_u8(reg, i, data.get(i) % 256)
+        i = i + 1
+    }
+    let res = pf_net_udp_send_to(uh, peer, reg, n)
+    let _f = mem_free(reg)
+    return res
+}
+
+pub fn udp_recv_bytes(uh int, max_len int, timeout_ms int, out_data List<int>, out_peer_port List<int>) Str {
+    let reg = mem_alloc(max_len + 64)
+    if (reg < 0) { return "" }
+    let n = pf_net_udp_recv_from(uh, reg, max_len, timeout_ms)
+    if (n < 0) {
+        let _f = mem_free(reg)
+        out_peer_port.push(n)
+        return ""
+    }
+    let p_lo = mem_read_u8(reg, 0)
+    let p_hi = mem_read_u8(reg, 1)
+    let plen = mem_read_u8(reg, 2)
+    out_peer_port.push(p_lo + p_hi * 256)
+    var pbs = List<int>.new()
+    var i = 0
+    for (i < plen) {
+        pbs.push(mem_read_u8(reg, 3 + i))
+        i = i + 1
+    }
+    i = 0
+    for (i < n) {
+        out_data.push(mem_read_u8(reg, 3 + plen + i))
+        i = i + 1
+    }
+    let _f = mem_free(reg)
+    let dec = decode_utf8(pbs)
+    is dec {
+        Some(s) -> { return s }
+        None -> {}
+    }
+    return ""
+}

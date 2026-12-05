@@ -1,0 +1,423 @@
+// ACE standard library — pure-Auto zero-OS IPv4/IPv6, SocketAddr & CIDR (PLAN-1242).
+
+use std.conv.from_int
+
+fn hex_val(cp int) int {
+    if (cp >= 48 && cp <= 57) { return cp - 48 }
+    if (cp >= 65 && cp <= 70) { return cp - 55 }
+    if (cp >= 97 && cp <= 102) { return cp - 87 }
+    return -1
+}
+
+fn hex_char(v int) Str {
+    if (v == 0) { return "0" }
+    if (v == 1) { return "1" }
+    if (v == 2) { return "2" }
+    if (v == 3) { return "3" }
+    if (v == 4) { return "4" }
+    if (v == 5) { return "5" }
+    if (v == 6) { return "6" }
+    if (v == 7) { return "7" }
+    if (v == 8) { return "8" }
+    if (v == 9) { return "9" }
+    if (v == 10) { return "a" }
+    if (v == 11) { return "b" }
+    if (v == 12) { return "c" }
+    if (v == 13) { return "d" }
+    if (v == 14) { return "e" }
+    return "f"
+}
+
+fn u16_to_hex(v int) Str {
+    if (v == 0) { return "0" }
+    var out = ""
+    var started = false
+    var shift = 12
+    for (shift >= 0) {
+        var nib = 0
+        if (shift == 12) { nib = (v / 4096) % 16 }
+        if (shift == 8) { nib = (v / 256) % 16 }
+        if (shift == 4) { nib = (v / 16) % 16 }
+        if (shift == 0) { nib = v % 16 }
+        if (nib != 0 || started || shift == 0) {
+            started = true
+            out = out + hex_char(nib)
+        }
+        shift = shift - 4
+    }
+    return out
+}
+
+fn parse_dec_octet(s Str, start int, stop int) int {
+    let len = stop - start
+    if (len <= 0 || len > 3) { return -1 }
+    if (len > 1 && s.char_at(start).to_codepoint() == 48) { return -1 }
+    var acc = 0
+    var i = start
+    for (i < stop) {
+        let cp = s.char_at(i).to_codepoint()
+        if (cp < 48 || cp > 57) { return -1 }
+        acc = acc * 10 + (cp - 48)
+        i = i + 1
+    }
+    if (acc > 255) { return -1 }
+    return acc
+}
+
+pub fn ipv4_parse(s Str, out List<int>) int {
+    let n = s.len()
+    if (n < 7 || n > 15) { return -1 }
+    var parts = List<int>.new()
+    var seg_start = 0
+    var i = 0
+    for (i <= n) {
+        var is_sep = false
+        if (i == n) {
+            is_sep = true
+        } else {
+            if (s.char_at(i).to_codepoint() == 46) {
+                is_sep = true
+            }
+        }
+        if (is_sep) {
+            let v = parse_dec_octet(s.clone(), seg_start, i)
+            if (v < 0) { return -1 }
+            parts.push(v)
+            seg_start = i + 1
+        }
+        i = i + 1
+    }
+    if (parts.len() != 4) { return -1 }
+    out.push(parts.get(0))
+    out.push(parts.get(1))
+    out.push(parts.get(2))
+    out.push(parts.get(3))
+    return 0
+}
+
+pub fn ipv4_format(octets List<int>, off int) Str {
+    if (off < 0 || off + 4 > octets.len()) { return "" }
+    return from_int(octets.get(off)) + "." + from_int(octets.get(off + 1)) + "." + from_int(octets.get(off + 2)) + "." + from_int(octets.get(off + 3))
+}
+
+pub fn ipv4_is_loopback(octets List<int>, off int) bool {
+    if (off < 0 || off + 4 > octets.len()) { return false }
+    return octets.get(off) == 127
+}
+
+pub fn ipv4_is_private(octets List<int>, off int) bool {
+    if (off < 0 || off + 4 > octets.len()) { return false }
+    let a = octets.get(off)
+    let b = octets.get(off + 1)
+    if (a == 10) { return true }
+    if (a == 172 && b >= 16 && b <= 31) { return true }
+    if (a == 192 && b == 168) { return true }
+    return false
+}
+
+pub fn ipv4_is_link_local(octets List<int>, off int) bool {
+    if (off < 0 || off + 4 > octets.len()) { return false }
+    return octets.get(off) == 169 && octets.get(off + 1) == 254
+}
+
+fn parse_hex_groups(s Str, start int, stop int, out_groups List<int>) int {
+    if (start == stop) { return 0 }
+    var seg_start = start
+    var i = start
+    for (i <= stop) {
+        var is_colon = false
+        if (i == stop) {
+            is_colon = true
+        } else {
+            if (s.char_at(i).to_codepoint() == 58) {
+                is_colon = true
+            }
+        }
+        if (is_colon) {
+            let sub = s.slice(seg_start, i).clone()
+            var has_dot = false
+            var j = 0
+            for (j < sub.len()) {
+                if (sub.char_at(j).to_codepoint() == 46) {
+                    has_dot = true
+                }
+                j = j + 1
+            }
+            if (has_dot) {
+                if (i != stop) { return -1 }
+                var v4 = List<int>.new()
+                if (ipv4_parse(sub, v4) != 0) { return -1 }
+                out_groups.push(v4.get(0) * 256 + v4.get(1))
+                out_groups.push(v4.get(2) * 256 + v4.get(3))
+            } else {
+                let gl = i - seg_start
+                if (gl <= 0 || gl > 4) { return -1 }
+                var acc = 0
+                var k = seg_start
+                for (k < i) {
+                    let hv = hex_val(s.char_at(k).to_codepoint())
+                    if (hv < 0) { return -1 }
+                    acc = acc * 16 + hv
+                    k = k + 1
+                }
+                out_groups.push(acc)
+            }
+            seg_start = i + 1
+        }
+        i = i + 1
+    }
+    return 0
+}
+
+pub fn ipv6_parse(s Str, out List<int>) int {
+    let n = s.len()
+    if (n < 2 || n > 45) { return -1 }
+    var dc_pos = -1
+    var i = 0
+    for (i + 1 < n) {
+        if (s.char_at(i).to_codepoint() == 58 && s.char_at(i + 1).to_codepoint() == 58) {
+            if (dc_pos >= 0) { return -1 }
+            dc_pos = i
+        }
+        i = i + 1
+    }
+    var groups = List<int>.new()
+    if (dc_pos < 0) {
+        if (parse_hex_groups(s, 0, n, groups) != 0) { return -1 }
+        if (groups.len() != 8) { return -1 }
+    } else {
+        var left = List<int>.new()
+        var right = List<int>.new()
+        if (parse_hex_groups(s.clone(), 0, dc_pos, left) != 0) { return -1 }
+        if (parse_hex_groups(s, dc_pos + 2, n, right) != 0) { return -1 }
+        let total = left.len() + right.len()
+        if (total >= 8) { return -1 }
+        var j = 0
+        for (j < left.len()) {
+            groups.push(left.get(j))
+            j = j + 1
+        }
+        var z = 0
+        for (z < 8 - total) {
+            groups.push(0)
+            z = z + 1
+        }
+        j = 0
+        for (j < right.len()) {
+            groups.push(right.get(j))
+            j = j + 1
+        }
+    }
+    var g = 0
+    for (g < 8) {
+        let val = groups.get(g)
+        out.push(val / 256)
+        out.push(val % 256)
+        g = g + 1
+    }
+    return 0
+}
+
+pub fn ipv6_format(bytes List<int>, off int) Str {
+    if (off < 0 || off + 16 > bytes.len()) { return "" }
+    var groups = List<int>.new()
+    var g = 0
+    for (g < 8) {
+        let hi = bytes.get(off + g * 2)
+        let lo = bytes.get(off + g * 2 + 1)
+        groups.push(hi * 256 + lo)
+        g = g + 1
+    }
+    var best_start = -1
+    var best_len = 0
+    var cur_start = -1
+    var cur_len = 0
+    g = 0
+    for (g < 8) {
+        if (groups.get(g) == 0) {
+            if (cur_start < 0) {
+                cur_start = g
+                cur_len = 1
+            } else {
+                cur_len = cur_len + 1
+            }
+            if (cur_len > best_len) {
+                best_start = cur_start
+                best_len = cur_len
+            }
+        } else {
+            cur_start = -1
+            cur_len = 0
+        }
+        g = g + 1
+    }
+    if (best_len < 2) {
+        best_start = -1
+        best_len = 0
+    }
+    var out = ""
+    g = 0
+    for (g < 8) {
+        if (g == best_start) {
+            out = out + "::"
+            g = g + best_len
+        } else {
+            if (g > 0 && (best_start < 0 || g != best_start + best_len)) {
+                out = out + ":"
+            }
+            out = out + u16_to_hex(groups.get(g))
+            g = g + 1
+        }
+    }
+    return out
+}
+
+pub fn ipv6_is_loopback(bytes List<int>, off int) bool {
+    if (off < 0 || off + 16 > bytes.len()) { return false }
+    var i = 0
+    for (i < 15) {
+        if (bytes.get(off + i) != 0) { return false }
+        i = i + 1
+    }
+    return bytes.get(off + 15) == 1
+}
+
+pub fn ipv6_is_link_local(bytes List<int>, off int) bool {
+    if (off < 0 || off + 16 > bytes.len()) { return false }
+    return bytes.get(off) == 254 && (bytes.get(off + 1) / 64) == 2
+}
+
+pub fn ipv6_is_unique_local(bytes List<int>, off int) bool {
+    if (off < 0 || off + 16 > bytes.len()) { return false }
+    return (bytes.get(off) / 2) == 126
+}
+
+fn parse_port_str(s Str, start int, stop int) int {
+    let len = stop - start
+    if (len <= 0 || len > 5) { return -1 }
+    var acc = 0
+    var i = start
+    for (i < stop) {
+        let cp = s.char_at(i).to_codepoint()
+        if (cp < 48 || cp > 57) { return -1 }
+        acc = acc * 10 + (cp - 48)
+        i = i + 1
+    }
+    if (acc > 65535) { return -1 }
+    return acc
+}
+
+pub fn sockaddr_parse(s Str, out_ip List<int>) int {
+    let n = s.len()
+    if (n < 3) { return -1 }
+    if (s.char_at(0).to_codepoint() == 91) {
+        var rb = -1
+        var i = 1
+        for (i < n) {
+            if (s.char_at(i).to_codepoint() == 93) {
+                rb = i
+                i = n
+            }
+            i = i + 1
+        }
+        if (rb < 2 || rb + 2 >= n) { return -1 }
+        if (s.char_at(rb + 1).to_codepoint() != 58) { return -1 }
+        let port = parse_port_str(s.clone(), rb + 2, n)
+        if (port < 0) { return -1 }
+        var v6 = List<int>.new()
+        if (ipv6_parse(s.slice(1, rb).clone(), v6) != 0) { return -1 }
+        out_ip.push(6)
+        var j = 0
+        for (j < 16) {
+            out_ip.push(v6.get(j))
+            j = j + 1
+        }
+        return port
+    }
+    var colon = -1
+    var i = n - 1
+    for (i >= 0) {
+        if (s.char_at(i).to_codepoint() == 58) {
+            colon = i
+            i = 0
+        }
+        i = i - 1
+    }
+    if (colon <= 0 || colon + 1 >= n) { return -1 }
+    let port = parse_port_str(s.clone(), colon + 1, n)
+    if (port < 0) { return -1 }
+    var v4 = List<int>.new()
+    if (ipv4_parse(s.slice(0, colon).clone(), v4) != 0) { return -1 }
+    out_ip.push(4)
+    var j = 0
+    for (j < 4) {
+        out_ip.push(v4.get(j))
+        j = j + 1
+    }
+    return port
+}
+
+pub fn sockaddr_format(ip List<int>, port int) Str {
+    if (ip.len() < 1 || port < 0 || port > 65535) { return "" }
+    let fam = ip.get(0)
+    if (fam == 4 && ip.len() >= 5) {
+        return ipv4_format(ip, 1) + ":" + from_int(port)
+    }
+    if (fam == 6 && ip.len() >= 17) {
+        return "[" + ipv6_format(ip, 1) + "]:" + from_int(port)
+    }
+    return ""
+}
+
+fn find_slash(s Str) int {
+    var i = 0
+    for (i < s.len()) {
+        if (s.char_at(i).to_codepoint() == 47) { return i }
+        i = i + 1
+    }
+    return -1
+}
+
+fn match_prefix_bytes(net List<int>, addr List<int>, count int, prefix int) bool {
+    var full = prefix / 8
+    var rem = prefix % 8
+    var i = 0
+    for (i < full && i < count) {
+        if (net.get(i) != addr.get(i)) { return false }
+        i = i + 1
+    }
+    if (rem > 0 && full < count) {
+        var div = 1
+        var k = 0
+        for (k < 8 - rem) {
+            div = div * 2
+            k = k + 1
+        }
+        if ((net.get(full) / div) != (addr.get(full) / div)) { return false }
+    }
+    return true
+}
+
+pub fn cidr_contains_v4(cidr Str, ip Str) bool {
+    let sl = find_slash(cidr.clone())
+    if (sl <= 0 || sl + 1 >= cidr.len()) { return false }
+    let prefix = parse_port_str(cidr.clone(), sl + 1, cidr.len())
+    if (prefix < 0 || prefix > 32) { return false }
+    var net = List<int>.new()
+    var addr = List<int>.new()
+    if (ipv4_parse(cidr.slice(0, sl).clone(), net) != 0) { return false }
+    if (ipv4_parse(ip, addr) != 0) { return false }
+    return match_prefix_bytes(net, addr, 4, prefix)
+}
+
+pub fn cidr_contains_v6(cidr Str, ip Str) bool {
+    let sl = find_slash(cidr.clone())
+    if (sl <= 0 || sl + 1 >= cidr.len()) { return false }
+    let prefix = parse_port_str(cidr.clone(), sl + 1, cidr.len())
+    if (prefix < 0 || prefix > 128) { return false }
+    var net = List<int>.new()
+    var addr = List<int>.new()
+    if (ipv6_parse(cidr.slice(0, sl).clone(), net) != 0) { return false }
+    if (ipv6_parse(ip, addr) != 0) { return false }
+    return match_prefix_bytes(net, addr, 16, prefix)
+}

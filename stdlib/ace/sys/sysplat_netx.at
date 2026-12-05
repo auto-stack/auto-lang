@@ -1,0 +1,47 @@
+// ACE system library — opt-in extended network platform shim (PLAN-1242).
+// Kept in stdlib_netx_files() so CAP_NET_UDP / CAP_NET_IPC / CAP_NET_DNS /
+// CAP_NET_TLS_SERVER are only required when std.udp / std.ipc / std.dns are used.
+
+pub fn pf_net_udp_bind(addr Str, port int) int {
+    return net_udp_bind(addr, port)
+}
+
+pub fn pf_net_udp_send_to(uh int, peer Str, reg int, len int) int {
+    return net_udp_send_to(uh, peer, reg, len)
+}
+
+pub fn pf_net_udp_recv_from(uh int, reg int, max_len int, timeout_ms int) int {
+    return net_udp_recv_from(uh, reg, max_len, timeout_ms)
+}
+
+pub fn pf_net_udp_ctrl(uh int, op int, val int) int {
+    return net_udp_ctrl(uh, op, val)
+}
+
+pub fn pf_net_ipc_open(mode int, name Str, timeout_ms int, flags int) int {
+    return net_ipc_open(mode, name, timeout_ms, flags)
+}
+
+pub fn pf_net_ipc_accept(lh int, timeout_ms int) int {
+    return net_ipc_accept(lh, timeout_ms)
+}
+
+pub fn pf_net_ipc_io(ih int, op int, reg int, off int, len int, timeout_ms int) int {
+    return net_ipc_io(ih, op, reg, off, len, timeout_ms)
+}
+
+pub fn pf_net_dns_resolve(family_hint int, host Str, reg int, max_len int) int {
+    return net_dns_resolve(family_hint, host, reg, max_len)
+}
+
+pub fn pf_net_sock_opt(sh int, op int, val int) int {
+    return net_sock_opt(sh, op, val)
+}
+
+pub fn pf_net_tls_srv_open(port int, cfg_spec Str, flags int, timeout_ms int) int {
+    return net_tls_srv_open(port, cfg_spec, flags, timeout_ms)
+}
+
+pub fn pf_net_tls_srv_io(h int, op int, reg int, off int, len int, timeout_ms int) int {
+    return net_tls_srv_io(h, op, reg, off, len, timeout_ms)
+}

@@ -2,7 +2,7 @@
 
 > 由 `scripts/gen_ace_stdlib_api_docs.py` 从 `stdlib/ace/{asm,sys,avc}/*.at` 确定性生成；
 > `python scripts/gen_ace_stdlib_api_docs.py --check` 强制校验零漂移（PLAN-1235）。
-> 统计：共 **81** 个模块文件、**1392** 个公开导出函数/原型。
+> 统计：共 **88** 个模块文件、**1466** 个公开导出函数/原型。
 
 
 ## 1. L0/L2/L3 纯 Auto 装配模块（`stdlib/ace/asm/`，零 OS 依赖）
@@ -617,6 +617,20 @@ pub fn gzip_reader_total_out(r List<int>) int
 pub fn codepoint_hash(s Str) i64
 ```
 
+### `std.httprouter` (`stdlib/ace/asm/httprouter.at`)
+
+> ACE standard library — pure-Auto zero-OS HTTP router, query parser & SSE framing (PLAN-1242).
+
+```auto
+pub fn router_new() List<int>
+pub fn router_add(r List<int>, method Str, pattern Str, handler_id Str) int
+pub fn router_match(r List<int>, method Str, path Str, out_params List<Str>) Str
+pub fn query_get(query Str, key Str) Str
+pub fn http_should_keep_alive(version Str, connection_hdr Str) bool
+pub fn sse_format_event(event Str, id Str, data Str, retry_ms int) Str
+pub fn sse_parse_data_line(line Str) Str
+```
+
 ### `std.iter` (`stdlib/ace/asm/iter.at`)
 
 > ACE assembled stdlib L2 Sequence Pipeline & String Algorithms module (PLAN-1238): Pure-Auto sequence combinators, top-k, sorted set algebra, stable Str merge
@@ -851,6 +865,27 @@ pub fn storage_write_slice(st List<int>, src List<int>, off int, n int) int
 pub fn storage_get_byte(st List<int>, idx int) int
 pub fn storage_read_slice(st List<int>, off int, n int, dst List<int>) int
 pub fn storage_clear(st List<int>) int
+```
+
+### `std.netaddr` (`stdlib/ace/asm/netaddr.at`)
+
+> ACE standard library — pure-Auto zero-OS IPv4/IPv6, SocketAddr & CIDR (PLAN-1242).
+
+```auto
+pub fn ipv4_parse(s Str, out List<int>) int
+pub fn ipv4_format(octets List<int>, off int) Str
+pub fn ipv4_is_loopback(octets List<int>, off int) bool
+pub fn ipv4_is_private(octets List<int>, off int) bool
+pub fn ipv4_is_link_local(octets List<int>, off int) bool
+pub fn ipv6_parse(s Str, out List<int>) int
+pub fn ipv6_format(bytes List<int>, off int) Str
+pub fn ipv6_is_loopback(bytes List<int>, off int) bool
+pub fn ipv6_is_link_local(bytes List<int>, off int) bool
+pub fn ipv6_is_unique_local(bytes List<int>, off int) bool
+pub fn sockaddr_parse(s Str, out_ip List<int>) int
+pub fn sockaddr_format(ip List<int>, port int) Str
+pub fn cidr_contains_v4(cidr Str, ip Str) bool
+pub fn cidr_contains_v6(cidr Str, ip Str) bool
 ```
 
 ### `std.prng` (`stdlib/ace/asm/prng.at`)
@@ -1176,6 +1211,25 @@ pub fn url_encode_form_pairs(pairs UrlQuery) Str
 pub fn url_join_path(a Str, b Str) Str
 ```
 
+### `std.wsframe` (`stdlib/ace/asm/wsframe.at`)
+
+> ACE standard library — pure-Auto zero-OS RFC 6455 WebSocket handshake & framing (PLAN-1242).
+
+```auto
+pub fn WS_OP_CONT() int
+pub fn WS_OP_TEXT() int
+pub fn WS_OP_BINARY() int
+pub fn WS_OP_CLOSE() int
+pub fn WS_OP_PING() int
+pub fn WS_OP_PONG() int
+pub fn ws_accept_key(client_key Str) Str
+pub fn ws_encode_frame(fin bool, opcode int, masked bool, mask_key List<int>, payload List<int>, out List<int>) int
+pub fn ws_decode_frame(buf List<int>, off int, out_meta List<int>, out_payload List<int>) int
+pub fn ws_is_valid_close_code(code int) bool
+pub fn ws_encode_close(code int, reason Str, out List<int>) int
+pub fn ws_close_code(payload List<int>) int
+```
+
 ## 2. L1 系统与宿主服务模块（`stdlib/ace/sys/`）
 
 ### `std.atomic` (`stdlib/ace/sys/atomic.at`)
@@ -1265,6 +1319,27 @@ pub fn ERR_BAD_ARG() int
 pub fn MAX_CHUNK() int
 pub fn copy_stream(read_h int, write_h int, region int, chunk int, limit int) int
 pub fn copy_stream_deadline(read_h int, write_h int, region int, chunk int, limit int, deadline_lo int, deadline_hi int) int
+```
+
+### `std.dns` (`stdlib/ace/sys/dns.at`)
+
+> ACE system library — opt-in DNS resolution, socket options & TLS server seam (PLAN-1242).
+
+```auto
+pub fn DNS_ANY() int
+pub fn DNS_IPV4() int
+pub fn DNS_IPV6() int
+pub fn SHUT_RD() int
+pub fn SHUT_WR() int
+pub fn SHUT_BOTH() int
+pub fn dns_resolve(host Str, family_hint int) Str
+pub fn tcp_set_nodelay(sh int, enable bool) int
+pub fn tcp_set_reuseaddr(sh int, enable bool) int
+pub fn tcp_shutdown(sh int, how int) int
+pub fn tls_server_open(port int, cfg_spec Str) int
+pub fn tls_server_port(lh int) int
+pub fn tls_server_accept(lh int, timeout_ms int) int
+pub fn tls_server_close(h int) int
 ```
 
 ### `std.env` (`stdlib/ace/sys/env.at`)
@@ -1461,6 +1536,9 @@ pub fn http_listen_port(lid int) int
 pub fn http_listen_close(lid int) int
 pub fn http_accept_request(lid int, timeout_ms int) HttpServerRequest
 pub fn http_send_response(client_sock int, status int, content_type Str, body Str) int
+pub fn http_send_keep_alive(client_sock int, status int, content_type Str, body Str) int
+pub fn http_send_sse_chunk(client_sock int, event Str, data Str) int
+pub fn http_ws_upgrade_response(client_sock int, accept_key Str) int
 ```
 
 ### `std.httpwire` (`stdlib/ace/sys/httpwire.at`)
@@ -1492,6 +1570,19 @@ pub fn parse_response_head(region int, n int, is_head_req bool) WireHead
 
 ```auto
 pub fn read_line() Str
+```
+
+### `std.ipc` (`stdlib/ace/sys/ipc.at`)
+
+> ACE system library — opt-in local IPC (Unix Domain Socket / Named Pipe) (PLAN-1242). Requires CAP_NET_IPC ("platform.net.ipc").
+
+```auto
+pub fn ipc_listen(name Str) int
+pub fn ipc_accept(lh int, timeout_ms int) int
+pub fn ipc_connect(name Str, timeout_ms int) int
+pub fn ipc_write_bytes(ih int, data List<int>) int
+pub fn ipc_read_bytes(ih int, max_len int, timeout_ms int, out List<int>) int
+pub fn ipc_close(ih int) int
 ```
 
 ### `std.netpoll` (`stdlib/ace/sys/netpoll.at`)
@@ -1724,6 +1815,24 @@ pub fn pf_spawn_piped_cps(cps List<int>) int
 pub fn pf_net_poll_ready(region int, count int, timeout_ms int) int
 ```
 
+### `std.sysplat_netx` (`stdlib/ace/sys/sysplat_netx.at`)
+
+> ACE system library — opt-in extended network platform shim (PLAN-1242). Kept in stdlib_netx_files() so CAP_NET_UDP / CAP_NET_IPC / CAP_NET_DNS /
+
+```auto
+pub fn pf_net_udp_bind(addr Str, port int) int
+pub fn pf_net_udp_send_to(uh int, peer Str, reg int, len int) int
+pub fn pf_net_udp_recv_from(uh int, reg int, max_len int, timeout_ms int) int
+pub fn pf_net_udp_ctrl(uh int, op int, val int) int
+pub fn pf_net_ipc_open(mode int, name Str, timeout_ms int, flags int) int
+pub fn pf_net_ipc_accept(lh int, timeout_ms int) int
+pub fn pf_net_ipc_io(ih int, op int, reg int, off int, len int, timeout_ms int) int
+pub fn pf_net_dns_resolve(family_hint int, host Str, reg int, max_len int) int
+pub fn pf_net_sock_opt(sh int, op int, val int) int
+pub fn pf_net_tls_srv_open(port int, cfg_spec Str, flags int, timeout_ms int) int
+pub fn pf_net_tls_srv_io(h int, op int, reg int, off int, len int, timeout_ms int) int
+```
+
 ### `std.sysplat_sig` (`stdlib/ace/sys/sysplat_sig.at`)
 
 > ACE system library — signal platform shim (PLAN-1233). Kept in stdlib_signal_files() so CAP_SIGNAL ("platform.signal") is only
@@ -1884,6 +1993,20 @@ pub fn tty_rows(stream int) int
 pub fn tty_enter_raw() int
 pub fn tty_exit_raw() int
 pub fn tty_supports_color(stream int) bool
+```
+
+### `std.udp` (`stdlib/ace/sys/udp.at`)
+
+> ACE system library — opt-in IPv4/IPv6 UDP sockets (PLAN-1242). Requires CAP_NET_UDP ("platform.net.udp").
+
+```auto
+pub fn udp_bind(addr Str, port int) int
+pub fn udp_local_port(uh int) int
+pub fn udp_set_reuseaddr(uh int, enable bool) int
+pub fn udp_set_broadcast(uh int, enable bool) int
+pub fn udp_close(uh int) int
+pub fn udp_send_bytes(uh int, peer Str, data List<int>) int
+pub fn udp_recv_bytes(uh int, max_len int, timeout_ms int, out_data List<int>, out_peer_port List<int>) Str
 ```
 
 ### `std.zip` (`stdlib/ace/sys/zip.at`)

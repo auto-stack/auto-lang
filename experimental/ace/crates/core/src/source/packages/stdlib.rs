@@ -267,6 +267,12 @@ const SYS_SYSPLAT_ATOMIC: &str =
     include_str!("../../../../../../../stdlib/ace/sys/sysplat_atomic.at");
 const SYS_ATOMIC: &str = include_str!("../../../../../../../stdlib/ace/sys/atomic.at");
 const SYS_THREAD: &str = include_str!("../../../../../../../stdlib/ace/sys/thread.at");
+/// PLAN-1242: opt-in UDP, IPC, DNS, socket option & TLS server modules (`platform.net.*`).
+const SYS_SYSPLAT_NETX: &str =
+    include_str!("../../../../../../../stdlib/ace/sys/sysplat_netx.at");
+const SYS_UDP: &str = include_str!("../../../../../../../stdlib/ace/sys/udp.at");
+const SYS_IPC: &str = include_str!("../../../../../../../stdlib/ace/sys/ipc.at");
+const SYS_DNS: &str = include_str!("../../../../../../../stdlib/ace/sys/dns.at");
 
 const ASM_LIST_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/list.at");
 const ASM_MATH_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/math.at");
@@ -341,6 +347,12 @@ const ASM_PRNG_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/
 const ASM_ERROR_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/error.at");
 /// PLAN-1237 T-02: pure-Auto zero-OS test suite, structured diff assertions, bench stats & fuzz gen.
 const ASM_TESTING_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/testing.at");
+/// PLAN-1242 T-02: pure-Auto zero-OS IPv4/IPv6, SocketAddr & CIDR.
+const ASM_NETADDR_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/netaddr.at");
+/// PLAN-1242 T-02: pure-Auto zero-OS RFC 6455 WebSocket handshake & framing.
+const ASM_WSFRAME_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/wsframe.at");
+/// PLAN-1242 T-02: pure-Auto zero-OS HTTP router, query parser & SSE framing.
+const ASM_HTTPROUTER_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/httprouter.at");
 
 /// 装配标准库集的平铺文件闭包（discover/assemble 消费；按名排序由调用方
 /// 的 assemble 逻辑负责）。纯 Auto 模块无来源候选（provider 选择面允许
@@ -387,6 +399,9 @@ pub fn stdlib_assembled_files() -> Vec<(String, String)> {
         ("prng.at".to_string(), ASM_PRNG_PUBLIC.to_string()),
         ("error.at".to_string(), ASM_ERROR_PUBLIC.to_string()),
         ("testing.at".to_string(), ASM_TESTING_PUBLIC.to_string()),
+        ("netaddr.at".to_string(), ASM_NETADDR_PUBLIC.to_string()),
+        ("wsframe.at".to_string(), ASM_WSFRAME_PUBLIC.to_string()),
+        ("httprouter.at".to_string(), ASM_HTTPROUTER_PUBLIC.to_string()),
     ]
 }
 
@@ -464,6 +479,18 @@ pub fn stdlib_thread_files() -> Vec<(String, String)> {
     ]
 }
 
+/// Extended network modules (PLAN-1242) are assembled only for consumers that name
+/// `std.udp`, `std.ipc`, `std.dns`, or `std.sysplat_netx` so ordinary/bare-metal
+/// programs never inherit `platform.net.*` or `MAX_PLATFORM_IMPORTS` pressure.
+pub fn stdlib_netx_files() -> Vec<(String, String)> {
+    vec![
+        ("sysplat_netx.at".to_string(), SYS_SYSPLAT_NETX.to_string()),
+        ("udp.at".to_string(), SYS_UDP.to_string()),
+        ("ipc.at".to_string(), SYS_IPC.to_string()),
+        ("dns.at".to_string(), SYS_DNS.to_string()),
+    ]
+}
+
 /// 系统库装配集的 `std` 身份保留（与 972 集同一防遮蔽纪律）。
 /// PLAN-982 (Q-982-2 裁定 B): `process` 有两个冻结仓内面——公共全集
 /// (`sys/process.at`) 与 argv 窄面（`sys-argv/process.at`，sys 脚本车道
@@ -498,6 +525,10 @@ pub fn is_frozen_std_sys_module(id: &str, version: &str, source: &str) -> bool {
             || matches!(id, "sysplat_atomic" if source == SYS_SYSPLAT_ATOMIC)
             || matches!(id, "atomic" if source == SYS_ATOMIC)
             || matches!(id, "thread" if source == SYS_THREAD)
+            || matches!(id, "sysplat_netx" if source == SYS_SYSPLAT_NETX)
+            || matches!(id, "udp" if source == SYS_UDP)
+            || matches!(id, "ipc" if source == SYS_IPC)
+            || matches!(id, "dns" if source == SYS_DNS)
             || matches!(id, "httpwire" if source == SYS_HTTPWIRE)
             || matches!(id, "httpfile" if source == SYS_HTTPFILE)
             || matches!(id, "httpclient" if source == SYS_HTTPCLIENT)
@@ -568,6 +599,9 @@ pub fn is_frozen_std_assembled_module(
         || matches!(id, "prng" if source == ASM_PRNG_PUBLIC)
         || matches!(id, "error" if source == ASM_ERROR_PUBLIC)
         || matches!(id, "testing" if source == ASM_TESTING_PUBLIC)
+        || matches!(id, "netaddr" if source == ASM_NETADDR_PUBLIC)
+        || matches!(id, "wsframe" if source == ASM_WSFRAME_PUBLIC)
+        || matches!(id, "httprouter" if source == ASM_HTTPROUTER_PUBLIC)
 }
 
 #[cfg(test)]

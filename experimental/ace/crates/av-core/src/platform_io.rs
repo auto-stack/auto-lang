@@ -46,6 +46,10 @@ pub const CAP_NET_READ: &str = "platform.net.read";
 pub const CAP_NET_CLOSE: &str = "platform.net.close";
 /// PLAN-974 (T-02 inc3): the server face (listen + accept).
 pub const CAP_NET_LISTEN: &str = "platform.net.listen";
+pub const CAP_NET_UDP: &str = "platform.net.udp";
+pub const CAP_NET_IPC: &str = "platform.net.ipc";
+pub const CAP_NET_DNS: &str = "platform.net.dns";
+pub const CAP_NET_TLS_SERVER: &str = "platform.net.tls_server";
 /// PLAN-973 capabilities. One capability per resource family; stdin joins
 /// the io category with its own grant so a session can take output-only.
 pub const CAP_STDIN: &str = "platform.io.stdin";
@@ -496,6 +500,18 @@ pub enum PlatformOpKind {
     AtomicWait,
     AtomicWake,
     AtomicRelease,
+    // PLAN-1242: UDP, IPC, DNS, socket options & TLS server.
+    NetUdpBind,
+    NetUdpSendTo,
+    NetUdpRecvFrom,
+    NetUdpCtrl,
+    NetIpcOpen,
+    NetIpcAccept,
+    NetIpcIo,
+    NetDnsResolve,
+    NetSockOpt,
+    NetTlsSrvOpen,
+    NetTlsSrvIo,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -2189,6 +2205,139 @@ pub const PLATFORM_OPS: &[PlatformOpSpec] = &[
         origin: HandleOrigin::None,
         max_call_bytes: 0,
     },
+    // ---- PLAN-1242: UDP, IPC, DNS, socket options & TLS server ----
+    PlatformOpSpec {
+        kind: PlatformOpKind::NetUdpBind,
+        callee: "net_udp_bind",
+        symbol: "auto.platform.net.udp_bind.v1",
+        category: CATEGORY_NET,
+        capability: CAP_NET_UDP,
+        params: P_STR_I32,
+        param_dirs: D_2,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::NetUdpSendTo,
+        callee: "net_udp_send_to",
+        symbol: "auto.platform.net.udp_send_to.v1",
+        category: CATEGORY_NET,
+        capability: CAP_NET_UDP,
+        params: P_I32_STR_2I32,
+        param_dirs: D_4,
+        len_unit: LenUnit::ByteCount,
+        origin: HandleOrigin::OsMemRegion,
+        max_call_bytes: MAX_PLATFORM_CALL_BYTES as u32,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::NetUdpRecvFrom,
+        callee: "net_udp_recv_from",
+        symbol: "auto.platform.net.udp_recv_from.v1",
+        category: CATEGORY_NET,
+        capability: CAP_NET_UDP,
+        params: P_4I32,
+        param_dirs: D_4,
+        len_unit: LenUnit::ByteCount,
+        origin: HandleOrigin::OsMemRegion,
+        max_call_bytes: MAX_PLATFORM_CALL_BYTES as u32,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::NetUdpCtrl,
+        callee: "net_udp_ctrl",
+        symbol: "auto.platform.net.udp_ctrl.v1",
+        category: CATEGORY_NET,
+        capability: CAP_NET_UDP,
+        params: P_3I32,
+        param_dirs: D_3,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::NetIpcOpen,
+        callee: "net_ipc_open",
+        symbol: "auto.platform.net.ipc_open.v1",
+        category: CATEGORY_NET,
+        capability: CAP_NET_IPC,
+        params: P_I32_STR_2I32,
+        param_dirs: D_4,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::NetIpcAccept,
+        callee: "net_ipc_accept",
+        symbol: "auto.platform.net.ipc_accept.v1",
+        category: CATEGORY_NET,
+        capability: CAP_NET_IPC,
+        params: P_2I32,
+        param_dirs: D_2,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::NetIpcIo,
+        callee: "net_ipc_io",
+        symbol: "auto.platform.net.ipc_io.v1",
+        category: CATEGORY_NET,
+        capability: CAP_NET_IPC,
+        params: P_6I32,
+        param_dirs: D_6,
+        len_unit: LenUnit::ByteCount,
+        origin: HandleOrigin::OsMemRegion,
+        max_call_bytes: MAX_PLATFORM_CALL_BYTES as u32,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::NetDnsResolve,
+        callee: "net_dns_resolve",
+        symbol: "auto.platform.net.dns_resolve.v1",
+        category: CATEGORY_NET,
+        capability: CAP_NET_DNS,
+        params: P_I32_STR_2I32,
+        param_dirs: D_4,
+        len_unit: LenUnit::ByteCount,
+        origin: HandleOrigin::OsMemRegion,
+        max_call_bytes: MAX_PLATFORM_CALL_BYTES as u32,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::NetSockOpt,
+        callee: "net_sock_opt",
+        symbol: "auto.platform.net.sock_opt.v1",
+        category: CATEGORY_NET,
+        capability: CAP_NET_WRITE,
+        params: P_3I32,
+        param_dirs: D_3,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::NetSocket,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::NetTlsSrvOpen,
+        callee: "net_tls_srv_open",
+        symbol: "auto.platform.net.tls_srv_open.v1",
+        category: CATEGORY_NET,
+        capability: CAP_NET_TLS_SERVER,
+        params: P_I32_STR_2I32,
+        param_dirs: D_4,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::NetTlsSrvIo,
+        callee: "net_tls_srv_io",
+        symbol: "auto.platform.net.tls_srv_io.v1",
+        category: CATEGORY_NET,
+        capability: CAP_NET_TLS_SERVER,
+        params: P_6I32,
+        param_dirs: D_6,
+        len_unit: LenUnit::ByteCount,
+        origin: HandleOrigin::OsMemRegion,
+        max_call_bytes: MAX_PLATFORM_CALL_BYTES as u32,
+    },
 ];
 
 pub fn lookup_callee(callee: &str) -> Option<&'static PlatformOpSpec> {
@@ -2345,6 +2494,23 @@ pub trait PlatformIoBackend {
         _timeout_ms: i32,
     ) -> Result<usize, u32> {
         Err(NET_TCP_UNSUPPORTED)
+    }
+    /// PLAN-1242: socket options (0=TCP_NODELAY, 1=SO_REUSEADDR, 2=shutdown).
+    fn net_sock_opt(&mut self, _socket: u64, _op: i32, _val: i32) -> i32 {
+        -10
+    }
+    /// PLAN-1242: TLS server open/io via explicit TLS provider.
+    fn net_tls_srv_open(&mut self, _port: i32, _spec: &[u8]) -> i32 {
+        -99
+    }
+    fn net_tls_srv_io(
+        &mut self,
+        _h: i32,
+        _op: i32,
+        _buf: &mut [u8],
+        _timeout_ms: i32,
+    ) -> i32 {
+        -99
     }
     /// PLAN-1218: streaming TLS transport port (explicit provider; -99 = unsupported).
     fn net_tls_connect(
@@ -3122,6 +3288,8 @@ struct AvTlsProviderFns {
     read: unsafe extern "C" fn(i32, *mut u8, usize, i32) -> i32,
     cancel: extern "C" fn(i32) -> i32,
     close: extern "C" fn(i32) -> i32,
+    server_open: Option<unsafe extern "C" fn(u16, *const u8, usize) -> i32>,
+    server_io: Option<unsafe extern "C" fn(i32, i32, *mut u8, usize, i32) -> i32>,
 }
 
 #[cfg(windows)]
@@ -3158,12 +3326,24 @@ fn win32_load_tls_provider(path: &std::path::Path) -> Option<AvTlsProviderFns> {
         {
             return None;
         }
+        let p_srv_open = win32::GetProcAddress(h, b"ace_tls_server_open\0".as_ptr());
+        let p_srv_io = win32::GetProcAddress(h, b"ace_tls_server_io\0".as_ptr());
         let fns = AvTlsProviderFns {
             connect: core::mem::transmute(p_conn),
             write: core::mem::transmute(p_write),
             read: core::mem::transmute(p_read),
             cancel: core::mem::transmute(p_cancel),
             close: core::mem::transmute(p_close),
+            server_open: if p_srv_open.is_null() {
+                None
+            } else {
+                Some(core::mem::transmute(p_srv_open))
+            },
+            server_io: if p_srv_io.is_null() {
+                None
+            } else {
+                Some(core::mem::transmute(p_srv_io))
+            },
         };
         if let Ok(mut guard) = cache.lock() {
             guard.insert(path.to_path_buf(), fns);
@@ -3447,6 +3627,78 @@ impl PlatformIoBackend for Win32PlatformIo {
             }
         }
         Ok(ready)
+    }
+
+    #[cfg(windows)]
+    fn net_sock_opt(&mut self, socket: u64, op: i32, val: i32) -> i32 {
+        use std::net::Shutdown;
+        use std::os::windows::io::AsRawSocket;
+        #[link(name = "ws2_32")]
+        extern "system" {
+            fn setsockopt(s: usize, level: i32, optname: i32, optval: *const u8, optlen: i32) -> i32;
+        }
+        let idx = socket.saturating_sub(1) as usize;
+        let socks = self.net_sockets.borrow();
+        let Some(Some(stream)) = socks.get(idx) else {
+            return ERR_INVALID_HANDLE;
+        };
+        match op {
+            0 => {
+                if stream.set_nodelay(val != 0).is_ok() {
+                    0
+                } else {
+                    ERR_OS_FAILED
+                }
+            }
+            1 => {
+                let raw = stream.as_raw_socket() as usize;
+                let v: i32 = if val != 0 { 1 } else { 0 };
+                let rc = unsafe {
+                    setsockopt(raw, 0xFFFF, 0x0004, &v as *const i32 as *const u8, 4)
+                };
+                if rc == 0 { 0 } else { ERR_OS_FAILED }
+            }
+            2 => {
+                let how = match val {
+                    0 => Shutdown::Read,
+                    1 => Shutdown::Write,
+                    _ => Shutdown::Both,
+                };
+                if stream.shutdown(how).is_ok() {
+                    0
+                } else {
+                    ERR_OS_FAILED
+                }
+            }
+            _ => ERR_INVALID_VALUE,
+        }
+    }
+
+    #[cfg(windows)]
+    fn net_tls_srv_open(&mut self, port: i32, spec: &[u8]) -> i32 {
+        let fns = match self.resolve_tls_provider() {
+            Ok(f) => f,
+            Err(e) => return e,
+        };
+        let Some(srv_open) = fns.server_open else {
+            return -99;
+        };
+        if !(0..=65535).contains(&port) {
+            return ERR_INVALID_VALUE;
+        }
+        unsafe { srv_open(port as u16, spec.as_ptr(), spec.len()) }
+    }
+
+    #[cfg(windows)]
+    fn net_tls_srv_io(&mut self, h: i32, op: i32, buf: &mut [u8], timeout_ms: i32) -> i32 {
+        let fns = match self.resolve_tls_provider() {
+            Ok(f) => f,
+            Err(e) => return e,
+        };
+        let Some(srv_io) = fns.server_io else {
+            return -99;
+        };
+        unsafe { srv_io(h, op, buf.as_mut_ptr(), buf.len(), timeout_ms) }
     }
 
     #[cfg(windows)]
@@ -8032,6 +8284,34 @@ pub struct PlatformResourceLedger {
             std::collections::BTreeMap<i32, std::sync::Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>>,
         >,
     >,
+    /// PLAN-1242: UDP sockets, Named Pipe / AF_UNIX IPC handles, and TLS server handles.
+    udp_slots: Vec<AvUdpSlot>,
+    ipc_slots: Vec<AvIpcSlot>,
+    tls_srv_handles: Vec<i32>,
+}
+
+#[derive(Debug)]
+struct AvUdpSlot {
+    active: bool,
+    generation: i32,
+    sock: Option<std::net::UdpSocket>,
+}
+
+#[derive(Debug)]
+struct AvIpcSlot {
+    active: bool,
+    generation: i32,
+    is_listener: bool,
+    #[cfg(windows)]
+    raw_handle: isize,
+    #[cfg(windows)]
+    _pipe_name_w16: Vec<u16>,
+    #[cfg(unix)]
+    listener: Option<std::os::unix::net::UnixListener>,
+    #[cfg(unix)]
+    stream: Option<std::os::unix::net::UnixStream>,
+    #[cfg(unix)]
+    unix_path: Option<String>,
 }
 
 #[derive(Debug)]
@@ -8103,6 +8383,9 @@ impl PlatformResourceLedger {
             atomic_slots: Vec::new(),
             thread_slots: Vec::new(),
             park_slots: std::sync::Arc::new(std::sync::Mutex::new(std::collections::BTreeMap::new())),
+            udp_slots: Vec::new(),
+            ipc_slots: Vec::new(),
+            tls_srv_handles: Vec::new(),
         }
     }
 
@@ -8760,6 +9043,68 @@ impl PlatformResourceLedger {
                 self.op_atomic_wake(as_i32(&args[0])?, as_i32(&args[1])? != 0)
             }
             PlatformOpKind::AtomicRelease => self.op_atomic_release(as_i32(&args[0])?),
+            // ---- PLAN-1242: UDP, IPC, DNS, socket options & TLS server ----
+            PlatformOpKind::NetUdpBind => {
+                self.op_net_udp_bind(as_str_bytes(&args[0])?, as_i32(&args[1])?)
+            }
+            PlatformOpKind::NetUdpSendTo => self.op_net_udp_send_to(
+                as_i32(&args[0])?,
+                as_str_bytes(&args[1])?,
+                as_i32(&args[2])?,
+                as_i32(&args[3])?,
+            ),
+            PlatformOpKind::NetUdpRecvFrom => self.op_net_udp_recv_from(
+                as_i32(&args[0])?,
+                as_i32(&args[1])?,
+                as_i32(&args[2])?,
+                as_i32(&args[3])?,
+            ),
+            PlatformOpKind::NetUdpCtrl => {
+                self.op_net_udp_ctrl(as_i32(&args[0])?, as_i32(&args[1])?, as_i32(&args[2])?)
+            }
+            PlatformOpKind::NetIpcOpen => self.op_net_ipc_open(
+                as_i32(&args[0])?,
+                as_str_bytes(&args[1])?,
+                as_i32(&args[2])?,
+                as_i32(&args[3])?,
+            ),
+            PlatformOpKind::NetIpcAccept => {
+                self.op_net_ipc_accept(as_i32(&args[0])?, as_i32(&args[1])?)
+            }
+            PlatformOpKind::NetIpcIo => self.op_net_ipc_io(
+                as_i32(&args[0])?,
+                as_i32(&args[1])?,
+                as_i32(&args[2])?,
+                as_i32(&args[3])?,
+                as_i32(&args[4])?,
+                as_i32(&args[5])?,
+            ),
+            PlatformOpKind::NetDnsResolve => self.op_net_dns_resolve(
+                as_i32(&args[0])?,
+                as_str_bytes(&args[1])?,
+                as_i32(&args[2])?,
+                as_i32(&args[3])?,
+            ),
+            PlatformOpKind::NetSockOpt => self.op_net_sock_opt(
+                backend,
+                as_i32(&args[0])?,
+                as_i32(&args[1])?,
+                as_i32(&args[2])?,
+            ),
+            PlatformOpKind::NetTlsSrvOpen => self.op_net_tls_srv_open(
+                backend,
+                as_i32(&args[0])?,
+                as_str_bytes(&args[1])?,
+            ),
+            PlatformOpKind::NetTlsSrvIo => self.op_net_tls_srv_io(
+                backend,
+                as_i32(&args[0])?,
+                as_i32(&args[1])?,
+                as_i32(&args[2])?,
+                as_i32(&args[3])?,
+                as_i32(&args[4])?,
+                as_i32(&args[5])?,
+            ),
         };
         // PLAN-1180 T-03: propagate in-flight backend cancel (Win32 995 / Linux
         // 125) as `HostError::Cancelled` so AV terminates with `Cancelled`
@@ -12504,6 +12849,734 @@ impl PlatformResourceLedger {
         0
     }
 
+    fn lookup_udp_mut(&mut self, handle: i32) -> Option<&mut AvUdpSlot> {
+        if handle <= 0 {
+            return None;
+        }
+        let idx = ((handle as usize) & 0xFF).checked_sub(1)?;
+        let gen = (handle >> 8) & 0x7FFF;
+        let slot = self.udp_slots.get_mut(idx)?;
+        if slot.active && slot.generation == gen && slot.sock.is_some() {
+            Some(slot)
+        } else {
+            None
+        }
+    }
+
+    fn op_net_udp_bind(&mut self, addr_bytes: &[u8], port: i32) -> i32 {
+        if !(0..=65535).contains(&port) {
+            return ERR_INVALID_VALUE;
+        }
+        let Ok(addr_str) = core::str::from_utf8(addr_bytes) else {
+            return ERR_INVALID_VALUE;
+        };
+        let Ok(ip) = addr_str.parse::<std::net::IpAddr>() else {
+            return ERR_INVALID_VALUE;
+        };
+        let sa = std::net::SocketAddr::new(ip, port as u16);
+        let Ok(sock) = std::net::UdpSocket::bind(sa) else {
+            return ERR_OS_FAILED;
+        };
+        let _ = sock.set_nonblocking(true);
+        let mut reuse_idx = None;
+        for (i, s) in self.udp_slots.iter().enumerate() {
+            if !s.active {
+                reuse_idx = Some(i);
+                break;
+            }
+        }
+        if reuse_idx.is_none() && self.udp_slots.len() >= MAX_NET_SOCKETS {
+            return ERR_BUDGET;
+        }
+        let gen = (self.next_gen as i32 & 0x7FFF).max(1);
+        self.next_gen = self.next_gen.wrapping_add(1).max(1);
+        let slot = AvUdpSlot {
+            active: true,
+            generation: gen,
+            sock: Some(sock),
+        };
+        let idx = if let Some(i) = reuse_idx {
+            self.udp_slots[i] = slot;
+            i
+        } else {
+            self.udp_slots.push(slot);
+            self.udp_slots.len() - 1
+        };
+        (gen << 8) | ((idx + 1) as i32)
+    }
+
+    fn op_net_udp_send_to(&mut self, uh: i32, peer: &[u8], reg: i32, len: i32) -> i32 {
+        if len < 0 || len > MAX_PLATFORM_CALL_BYTES as i32 {
+            return ERR_INVALID_BOUNDS;
+        }
+        let Ok(peer_str) = core::str::from_utf8(peer) else {
+            return ERR_INVALID_VALUE;
+        };
+        let Ok(sa) = peer_str.parse::<std::net::SocketAddr>() else {
+            return ERR_INVALID_VALUE;
+        };
+        let (base, logical) = match self.region_base(reg) {
+            Ok(v) => v,
+            Err(e) => return e,
+        };
+        if (len as usize) > logical {
+            return ERR_INVALID_BOUNDS;
+        }
+        let bytes = unsafe { core::slice::from_raw_parts(base, len as usize) }.to_vec();
+        let Some(slot) = self.lookup_udp_mut(uh) else {
+            return ERR_INVALID_HANDLE;
+        };
+        let Some(sock) = slot.sock.as_ref() else {
+            return ERR_INVALID_HANDLE;
+        };
+        match sock.send_to(&bytes, sa) {
+            Ok(n) => n as i32,
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => -10,
+            Err(_) => ERR_OS_FAILED,
+        }
+    }
+
+    fn op_net_udp_recv_from(&mut self, uh: i32, reg: i32, max_len: i32, timeout_ms: i32) -> i32 {
+        if max_len < 0 || max_len > MAX_PLATFORM_CALL_BYTES as i32 {
+            return ERR_INVALID_BOUNDS;
+        }
+        let (base, logical) = match self.region_base(reg) {
+            Ok(v) => v,
+            Err(e) => return e,
+        };
+        let Some(slot) = self.lookup_udp_mut(uh) else {
+            return ERR_INVALID_HANDLE;
+        };
+        let Some(sock) = slot.sock.as_ref() else {
+            return ERR_INVALID_HANDLE;
+        };
+        let mut buf = vec![0u8; max_len as usize];
+        let deadline = if timeout_ms > 0 {
+            Some(std::time::Instant::now() + std::time::Duration::from_millis(timeout_ms as u64))
+        } else {
+            None
+        };
+        let (n, peer) = loop {
+            match sock.recv_from(&mut buf) {
+                Ok(v) => break v,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    if timeout_ms == 0 {
+                        return ERR_TIMEOUT;
+                    }
+                    if let Some(dl) = deadline {
+                        if std::time::Instant::now() >= dl {
+                            return ERR_TIMEOUT;
+                        }
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(2));
+                }
+                Err(_) => return ERR_OS_FAILED,
+            }
+        };
+        let peer_s = peer.ip().to_string();
+        let peer_b = peer_s.as_bytes();
+        let need = 3 + peer_b.len() + n;
+        if need > logical {
+            return ERR_INVALID_BOUNDS;
+        }
+        let port = peer.port();
+        unsafe {
+            *base = (port & 0xFF) as u8;
+            *base.add(1) = ((port >> 8) & 0xFF) as u8;
+            *base.add(2) = peer_b.len().min(255) as u8;
+            core::ptr::copy_nonoverlapping(peer_b.as_ptr(), base.add(3), peer_b.len());
+            core::ptr::copy_nonoverlapping(buf.as_ptr(), base.add(3 + peer_b.len()), n);
+        }
+        n as i32
+    }
+
+    fn op_net_udp_ctrl(&mut self, uh: i32, op: i32, val: i32) -> i32 {
+        let Some(slot) = self.lookup_udp_mut(uh) else {
+            return ERR_INVALID_HANDLE;
+        };
+        match op {
+            0 => slot
+                .sock
+                .as_ref()
+                .and_then(|s| s.local_addr().ok())
+                .map(|a| a.port() as i32)
+                .unwrap_or(ERR_OS_FAILED),
+            1 => {
+                slot.sock = None;
+                slot.active = false;
+                0
+            }
+            2 => {
+                let Some(sock) = slot.sock.as_ref() else {
+                    return ERR_INVALID_HANDLE;
+                };
+                #[cfg(windows)]
+                {
+                    use std::os::windows::io::AsRawSocket;
+                    #[link(name = "ws2_32")]
+                    extern "system" {
+                        fn setsockopt(s: usize, level: i32, optname: i32, optval: *const u8, optlen: i32) -> i32;
+                    }
+                    let v: i32 = if val != 0 { 1 } else { 0 };
+                    let rc = unsafe {
+                        setsockopt(sock.as_raw_socket() as usize, 0xFFFF, 0x0004, &v as *const i32 as *const u8, 4)
+                    };
+                    if rc == 0 { 0 } else { ERR_OS_FAILED }
+                }
+                #[cfg(unix)]
+                {
+                    let _ = (sock, val);
+                    0
+                }
+            }
+            3 => {
+                let Some(sock) = slot.sock.as_ref() else {
+                    return ERR_INVALID_HANDLE;
+                };
+                if sock.set_broadcast(val != 0).is_ok() {
+                    0
+                } else {
+                    ERR_OS_FAILED
+                }
+            }
+            _ => ERR_INVALID_VALUE,
+        }
+    }
+
+    fn op_net_ipc_open(&mut self, mode: i32, name: &[u8], timeout_ms: i32, _flags: i32) -> i32 {
+        let Ok(name_s) = core::str::from_utf8(name) else {
+            return ERR_INVALID_VALUE;
+        };
+        if name_s.is_empty() || name_s.contains('\0') {
+            return ERR_INVALID_VALUE;
+        }
+        let mut reuse_idx = None;
+        for (i, s) in self.ipc_slots.iter().enumerate() {
+            if !s.active {
+                reuse_idx = Some(i);
+                break;
+            }
+        }
+        if reuse_idx.is_none() && self.ipc_slots.len() >= MAX_NET_SOCKETS {
+            return ERR_BUDGET;
+        }
+        let gen = (self.next_gen as i32 & 0x7FFF).max(1);
+        self.next_gen = self.next_gen.wrapping_add(1).max(1);
+
+        #[cfg(windows)]
+        let slot = {
+            #[link(name = "kernel32")]
+            extern "system" {
+                fn CreateNamedPipeW(
+                    name: *const u16,
+                    open_mode: u32,
+                    pipe_mode: u32,
+                    max_instances: u32,
+                    out_buf: u32,
+                    in_buf: u32,
+                    default_timeout: u32,
+                    sa: *mut u8,
+                ) -> isize;
+                fn WaitNamedPipeW(name: *const u16, timeout: u32) -> i32;
+            }
+            let full = if name_s.starts_with("\\\\.\\pipe\\") {
+                name_s.to_string()
+            } else {
+                format!("\\\\.\\pipe\\{name_s}")
+            };
+            let mut w16: Vec<u16> = full.encode_utf16().collect();
+            w16.push(0);
+            if mode == 0 {
+                let h = unsafe {
+                    CreateNamedPipeW(
+                        w16.as_ptr(),
+                        0x0000_0003, // PIPE_ACCESS_DUPLEX
+                        0x0000_0001, // PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_NOWAIT
+                        4,
+                        4096,
+                        4096,
+                        1000,
+                        core::ptr::null_mut(),
+                    )
+                };
+                if h == -1 || h == 0 {
+                    return ERR_OS_FAILED;
+                }
+                AvIpcSlot {
+                    active: true,
+                    generation: gen,
+                    is_listener: true,
+                    raw_handle: h,
+                    _pipe_name_w16: w16,
+                }
+            } else if mode == 1 {
+                let wait = if timeout_ms <= 0 { 1000 } else { timeout_ms as u32 };
+                let _ = unsafe { WaitNamedPipeW(w16.as_ptr(), wait) };
+                let h = unsafe {
+                    win32::CreateFileW(
+                        w16.as_ptr(),
+                        0xC000_0000, // GENERIC_READ | GENERIC_WRITE
+                        0,
+                        core::ptr::null_mut(),
+                        3, // OPEN_EXISTING
+                        0x0000_0080,
+                        0,
+                    )
+                };
+                if h == -1 || h == 0 {
+                    return ERR_OS_FAILED;
+                }
+                AvIpcSlot {
+                    active: true,
+                    generation: gen,
+                    is_listener: false,
+                    raw_handle: h,
+                    _pipe_name_w16: w16,
+                }
+            } else {
+                return ERR_INVALID_VALUE;
+            }
+        };
+
+        #[cfg(unix)]
+        let slot = {
+            use std::os::unix::net::{UnixListener, UnixStream};
+            let path = if name_s.starts_with('/') {
+                name_s.to_string()
+            } else {
+                format!("/tmp/{name_s}")
+            };
+            if mode == 0 {
+                let _ = std::fs::remove_file(&path);
+                let Ok(l) = UnixListener::bind(&path) else {
+                    return ERR_OS_FAILED;
+                };
+                let _ = l.set_nonblocking(true);
+                AvIpcSlot {
+                    active: true,
+                    generation: gen,
+                    is_listener: true,
+                    listener: Some(l),
+                    stream: None,
+                    unix_path: Some(path),
+                }
+            } else if mode == 1 {
+                let Ok(s) = UnixStream::connect(&path) else {
+                    return ERR_OS_FAILED;
+                };
+                let _ = s.set_nonblocking(true);
+                AvIpcSlot {
+                    active: true,
+                    generation: gen,
+                    is_listener: false,
+                    listener: None,
+                    stream: Some(s),
+                    unix_path: None,
+                }
+            } else {
+                return ERR_INVALID_VALUE;
+            }
+        };
+
+        let idx = if let Some(i) = reuse_idx {
+            self.ipc_slots[i] = slot;
+            i
+        } else {
+            self.ipc_slots.push(slot);
+            self.ipc_slots.len() - 1
+        };
+        (gen << 8) | ((idx + 1) as i32)
+    }
+
+    fn op_net_ipc_accept(&mut self, lh: i32, timeout_ms: i32) -> i32 {
+        if lh <= 0 {
+            return ERR_INVALID_HANDLE;
+        }
+        let Some(idx) = ((lh as usize) & 0xFF).checked_sub(1) else {
+            return ERR_INVALID_HANDLE;
+        };
+        let gen = (lh >> 8) & 0x7FFF;
+        let Some(slot) = self.ipc_slots.get(idx) else {
+            return ERR_INVALID_HANDLE;
+        };
+        if !slot.active || slot.generation != gen || !slot.is_listener {
+            return ERR_INVALID_HANDLE;
+        }
+        #[cfg(windows)]
+        {
+            #[link(name = "kernel32")]
+            extern "system" {
+                fn ConnectNamedPipe(h: isize, overlapped: *mut u8) -> i32;
+                fn SetNamedPipeHandleState(
+                    h: isize,
+                    mode: *const u32,
+                    max_coll: *const u32,
+                    timeout: *const u32,
+                ) -> i32;
+            }
+            let h = slot.raw_handle;
+            let deadline = if timeout_ms > 0 {
+                Some(std::time::Instant::now() + std::time::Duration::from_millis(timeout_ms as u64))
+            } else {
+                None
+            };
+            loop {
+                let ok = unsafe { ConnectNamedPipe(h, core::ptr::null_mut()) };
+                let err = unsafe { win32::GetLastError() };
+                if ok != 0 || err == 535 {
+                    // ERROR_PIPE_CONNECTED (535)
+                    let wait_mode: u32 = 0x0000_0000; // PIPE_WAIT | PIPE_READMODE_BYTE
+                    unsafe {
+                        SetNamedPipeHandleState(h, &wait_mode, core::ptr::null(), core::ptr::null());
+                    }
+                    return lh;
+                }
+                if err == 536 {
+                    // ERROR_PIPE_LISTENING (536) in PIPE_NOWAIT mode
+                    if timeout_ms == 0 {
+                        return ERR_TIMEOUT;
+                    }
+                    if let Some(dl) = deadline {
+                        if std::time::Instant::now() >= dl {
+                            return ERR_TIMEOUT;
+                        }
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(2));
+                    continue;
+                }
+                return ERR_OS_FAILED;
+            }
+        }
+        #[cfg(unix)]
+        {
+            let Some(l) = slot.listener.as_ref() else {
+                return ERR_INVALID_HANDLE;
+            };
+            let deadline = if timeout_ms > 0 {
+                Some(std::time::Instant::now() + std::time::Duration::from_millis(timeout_ms as u64))
+            } else {
+                None
+            };
+            let stream = loop {
+                match l.accept() {
+                    Ok((s, _)) => break s,
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        if timeout_ms == 0 {
+                            return ERR_TIMEOUT;
+                        }
+                        if let Some(dl) = deadline {
+                            if std::time::Instant::now() >= dl {
+                                return ERR_TIMEOUT;
+                            }
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(2));
+                    }
+                    Err(_) => return ERR_OS_FAILED,
+                }
+            };
+            let _ = stream.set_nonblocking(true);
+            let mut reuse_idx = None;
+            for (i, s) in self.ipc_slots.iter().enumerate() {
+                if !s.active {
+                    reuse_idx = Some(i);
+                    break;
+                }
+            }
+            if reuse_idx.is_none() && self.ipc_slots.len() >= MAX_NET_SOCKETS {
+                return ERR_BUDGET;
+            }
+            let cgen = (self.next_gen as i32 & 0x7FFF).max(1);
+            self.next_gen = self.next_gen.wrapping_add(1).max(1);
+            let cslot = AvIpcSlot {
+                active: true,
+                generation: cgen,
+                is_listener: false,
+                listener: None,
+                stream: Some(stream),
+                unix_path: None,
+            };
+            let cidx = if let Some(i) = reuse_idx {
+                self.ipc_slots[i] = cslot;
+                i
+            } else {
+                self.ipc_slots.push(cslot);
+                self.ipc_slots.len() - 1
+            };
+            (cgen << 8) | ((cidx + 1) as i32)
+        }
+    }
+
+    fn op_net_ipc_io(
+        &mut self,
+        ih: i32,
+        op: i32,
+        reg: i32,
+        off: i32,
+        len: i32,
+        timeout_ms: i32,
+    ) -> i32 {
+        if ih <= 0 {
+            return ERR_INVALID_HANDLE;
+        }
+        let Some(idx) = ((ih as usize) & 0xFF).checked_sub(1) else {
+            return ERR_INVALID_HANDLE;
+        };
+        let gen = (ih >> 8) & 0x7FFF;
+        if op == 2 {
+            let Some(slot) = self.ipc_slots.get_mut(idx) else {
+                return ERR_INVALID_HANDLE;
+            };
+            if !slot.active || slot.generation != gen {
+                return ERR_INVALID_HANDLE;
+            }
+            #[cfg(windows)]
+            {
+                if slot.raw_handle != 0 && slot.raw_handle != -1 {
+                    unsafe { win32::CloseHandle(slot.raw_handle); }
+                    slot.raw_handle = 0;
+                }
+            }
+            #[cfg(unix)]
+            {
+                slot.listener = None;
+                slot.stream = None;
+                if let Some(p) = slot.unix_path.take() {
+                    let _ = std::fs::remove_file(p);
+                }
+            }
+            slot.active = false;
+            return 0;
+        }
+        if off < 0 || len < 0 || len > MAX_PLATFORM_CALL_BYTES as i32 {
+            return ERR_INVALID_BOUNDS;
+        }
+        let (base, logical) = match self.region_base(reg) {
+            Ok(v) => v,
+            Err(e) => return e,
+        };
+        if (off as usize).saturating_add(len as usize) > logical {
+            return ERR_INVALID_BOUNDS;
+        }
+        let Some(slot) = self.ipc_slots.get_mut(idx) else {
+            return ERR_INVALID_HANDLE;
+        };
+        if !slot.active || slot.generation != gen {
+            return ERR_INVALID_HANDLE;
+        }
+        #[cfg(windows)]
+        {
+            let h = slot.raw_handle;
+            if op == 0 {
+                let deadline = if timeout_ms > 0 {
+                    Some(std::time::Instant::now() + std::time::Duration::from_millis(timeout_ms as u64))
+                } else {
+                    None
+                };
+                loop {
+                    let mut avail: u32 = 0;
+                    let ok = unsafe {
+                        win32::PeekNamedPipe(
+                            h,
+                            core::ptr::null_mut(),
+                            0,
+                            core::ptr::null_mut(),
+                            &mut avail,
+                            core::ptr::null_mut(),
+                        )
+                    };
+                    if ok == 0 {
+                        let e = unsafe { win32::GetLastError() };
+                        if e == 109 {
+                            return 0; // ERROR_BROKEN_PIPE => EOF
+                        }
+                        return ERR_OS_FAILED;
+                    }
+                    if avail > 0 {
+                        break;
+                    }
+                    if timeout_ms == 0 {
+                        return ERR_TIMEOUT;
+                    }
+                    if let Some(dl) = deadline {
+                        if std::time::Instant::now() >= dl {
+                            return ERR_TIMEOUT;
+                        }
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(2));
+                }
+                let mut got: u32 = 0;
+                let ok = unsafe {
+                    win32::ReadFile(h, base.add(off as usize), len as u32, &mut got, core::ptr::null_mut())
+                };
+                if ok == 0 {
+                    let e = unsafe { win32::GetLastError() };
+                    if e == 109 {
+                        return 0;
+                    }
+                    return ERR_OS_FAILED;
+                }
+                return got as i32;
+            } else if op == 1 {
+                let mut wrote: u32 = 0;
+                let ok = unsafe {
+                    win32::WriteFile(h, base.add(off as usize), len as u32, &mut wrote, core::ptr::null_mut())
+                };
+                if ok == 0 {
+                    return ERR_OS_FAILED;
+                }
+                return wrote as i32;
+            }
+            ERR_INVALID_VALUE
+        }
+        #[cfg(unix)]
+        {
+            use std::io::{Read, Write};
+            let Some(s) = slot.stream.as_mut() else {
+                return ERR_INVALID_HANDLE;
+            };
+            let slice = unsafe { core::slice::from_raw_parts_mut(base.add(off as usize), len as usize) };
+            if op == 0 {
+                let deadline = if timeout_ms > 0 {
+                    Some(std::time::Instant::now() + std::time::Duration::from_millis(timeout_ms as u64))
+                } else {
+                    None
+                };
+                loop {
+                    match s.read(slice) {
+                        Ok(n) => return n as i32,
+                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                            if timeout_ms == 0 {
+                                return ERR_TIMEOUT;
+                            }
+                            if let Some(dl) = deadline {
+                                if std::time::Instant::now() >= dl {
+                                    return ERR_TIMEOUT;
+                                }
+                            }
+                            std::thread::sleep(std::time::Duration::from_millis(2));
+                        }
+                        Err(_) => return ERR_OS_FAILED,
+                    }
+                }
+            } else if op == 1 {
+                match s.write(slice) {
+                    Ok(n) => n as i32,
+                    Err(_) => ERR_OS_FAILED,
+                }
+            } else {
+                ERR_INVALID_VALUE
+            }
+        }
+    }
+
+    fn op_net_dns_resolve(&mut self, family_hint: i32, host: &[u8], reg: i32, max_len: i32) -> i32 {
+        use std::net::ToSocketAddrs;
+        if max_len < 0 || max_len > MAX_PLATFORM_CALL_BYTES as i32 {
+            return ERR_INVALID_BOUNDS;
+        }
+        let Ok(host_s) = core::str::from_utf8(host) else {
+            return ERR_INVALID_VALUE;
+        };
+        if host_s.is_empty() || host_s.contains('\0') {
+            return ERR_INVALID_VALUE;
+        }
+        let (base, logical) = match self.region_base(reg) {
+            Ok(v) => v,
+            Err(e) => return e,
+        };
+        if (max_len as usize) > logical {
+            return ERR_INVALID_BOUNDS;
+        }
+        let Ok(addrs) = (host_s, 0u16).to_socket_addrs() else {
+            return ERR_OS_FAILED;
+        };
+        let mut out = String::new();
+        for sa in addrs {
+            let matches_family = match family_hint {
+                4 => sa.is_ipv4(),
+                6 => sa.is_ipv6(),
+                _ => true,
+            };
+            if matches_family {
+                if !out.is_empty() {
+                    out.push('\n');
+                }
+                out.push_str(&sa.ip().to_string());
+            }
+        }
+        let bytes = out.as_bytes();
+        let n = bytes.len().min(max_len as usize);
+        unsafe {
+            core::ptr::copy_nonoverlapping(bytes.as_ptr(), base, n);
+        }
+        n as i32
+    }
+
+    fn op_net_sock_opt(
+        &mut self,
+        backend: &mut dyn PlatformIoBackend,
+        handle: i32,
+        op: i32,
+        val: i32,
+    ) -> i32 {
+        let Ok((idx, _)) = self.decode_handle(handle) else {
+            return ERR_INVALID_HANDLE;
+        };
+        let socket = match &self.entries[idx].payload {
+            LedgerPayload::NetSocket { socket, released } if !*released => *socket,
+            _ => return ERR_INVALID_HANDLE,
+        };
+        backend.net_sock_opt(socket, op, val)
+    }
+
+    fn op_net_tls_srv_open(
+        &mut self,
+        backend: &mut dyn PlatformIoBackend,
+        port: i32,
+        spec: &[u8],
+    ) -> i32 {
+        let h = backend.net_tls_srv_open(port, spec);
+        if h > 0 {
+            self.tls_srv_handles.push(h);
+        }
+        h
+    }
+
+    fn op_net_tls_srv_io(
+        &mut self,
+        backend: &mut dyn PlatformIoBackend,
+        h: i32,
+        op: i32,
+        reg: i32,
+        off: i32,
+        len: i32,
+        timeout_ms: i32,
+    ) -> i32 {
+        if op == 0 || op == 1 || op == 5 {
+            let mut empty = [];
+            let res = backend.net_tls_srv_io(h, op, &mut empty, timeout_ms);
+            if op == 1 && res > 0 {
+                self.tls_srv_handles.push(res);
+            }
+            if op == 5 && res == 0 {
+                self.tls_srv_handles.retain(|&x| x != h);
+            }
+            return res;
+        }
+        if off < 0 || len < 0 || len > MAX_PLATFORM_CALL_BYTES as i32 {
+            return ERR_INVALID_BOUNDS;
+        }
+        let (base, logical) = match self.region_base(reg) {
+            Ok(v) => v,
+            Err(e) => return e,
+        };
+        if (off as usize).saturating_add(len as usize) > logical {
+            return ERR_INVALID_BOUNDS;
+        }
+        let slice = unsafe { core::slice::from_raw_parts_mut(base.add(off as usize), len as usize) };
+        backend.net_tls_srv_io(h, op, slice, timeout_ms)
+    }
+
     pub fn cleanup(&mut self, backend: &mut dyn PlatformIoBackend) {
         for entry in &mut self.entries {
             match &mut entry.payload {
@@ -12578,6 +13651,34 @@ impl PlatformResourceLedger {
                 }
                 slot.active = false;
             }
+        }
+        for slot in &mut self.udp_slots {
+            slot.sock = None;
+            slot.active = false;
+        }
+        #[cfg(windows)]
+        for slot in &mut self.ipc_slots {
+            if slot.active && slot.raw_handle != 0 && slot.raw_handle != -1 {
+                unsafe {
+                    win32::CloseHandle(slot.raw_handle);
+                }
+                slot.raw_handle = 0;
+            }
+            slot.active = false;
+        }
+        #[cfg(unix)]
+        for slot in &mut self.ipc_slots {
+            slot.listener = None;
+            slot.stream = None;
+            if let Some(p) = slot.unix_path.take() {
+                let _ = std::fs::remove_file(p);
+            }
+            slot.active = false;
+        }
+        let srv_hs = std::mem::take(&mut self.tls_srv_handles);
+        for h in srv_hs {
+            let mut empty = [];
+            let _ = backend.net_tls_srv_io(h, 5, &mut empty, 0);
         }
         // PLAN-1180 T-03: AFTER every file and socket handle is closed, unlink
         // any registered staging path whose atomic publish did not succeed.

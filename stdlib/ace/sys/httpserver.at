@@ -63,22 +63,27 @@ fn write_tcp_all(sock int, reg int, len int, dlo int, dhi int) int {
     return 0
 }
 
-fn send_raw_and_close(sock int, msg Str) int {
+fn send_raw_keep_open(sock int, msg Str) int {
     let n = msg.len()
+    if (n <= 0) { return 0 }
     let reg = mem_alloc(n + 1)
-    if (reg >= 0) {
-        var i = 0
-        for (i < n) {
-            let _w = mem_write_u8(reg, i, msg.char_at(i).to_codepoint())
-            i = i + 1
-        }
-        let now_lo = clock_mono_ms()
-        let now_hi = clock_hi()
-        let dlo = pf_deadline_add_lo(now_lo, 2000)
-        let dhi = pf_deadline_add_hi(now_lo, now_hi, 2000)
-        let _wr = write_tcp_all(sock, reg, n, dlo, dhi)
-        let _f = mem_free(reg)
+    if (reg < 0) { return -8 }
+    var i = 0
+    for (i < n) {
+        let _w = mem_write_u8(reg, i, msg.char_at(i).to_codepoint())
+        i = i + 1
     }
+    let now_lo = clock_mono_ms()
+    let now_hi = clock_hi()
+    let dlo = pf_deadline_add_lo(now_lo, 2000)
+    let dhi = pf_deadline_add_hi(now_lo, now_hi, 2000)
+    let wr = write_tcp_all(sock, reg, n, dlo, dhi)
+    let _f = mem_free(reg)
+    return wr
+}
+
+fn send_raw_and_close(sock int, msg Str) int {
+    let _wr = send_raw_keep_open(sock, msg)
     let _c = net_tcp_close(sock)
     return 0
 }
@@ -340,4 +345,24 @@ pub fn http_send_response(client_sock int, status int, content_type Str, body St
     let head Str = "HTTP/1.1 " + int_to_dec_str(status) + " " + reason_phrase(status) + "\r\nContent-Type: " + content_type + "\r\nContent-Length: " + int_to_dec_str(body.len()) + "\r\nConnection: close\r\n\r\n"
     let full Str = head + body
     return send_raw_and_close(client_sock, full)
+}
+
+pub fn http_send_keep_alive(client_sock int, status int, content_type Str, body Str) int {
+    let head Str = "HTTP/1.1 " + int_to_dec_str(status) + " " + reason_phrase(status) + "\r\nContent-Type: " + content_type + "\r\nContent-Length: " + int_to_dec_str(body.len()) + "\r\nConnection: keep-alive\r\n\r\n"
+    let full Str = head + body
+    return send_raw_keep_open(client_sock, full)
+}
+
+pub fn http_send_sse_chunk(client_sock int, event Str, data Str) int {
+    var payload Str = ""
+    if (event.len() > 0) {
+        payload = payload + "event: " + event + "\n"
+    }
+    payload = payload + "data: " + data + "\n\n"
+    return send_raw_keep_open(client_sock, payload)
+}
+
+pub fn http_ws_upgrade_response(client_sock int, accept_key Str) int {
+    let resp Str = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + accept_key + "\r\n\r\n"
+    return send_raw_keep_open(client_sock, resp)
 }

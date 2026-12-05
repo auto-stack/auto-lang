@@ -81,6 +81,46 @@ extern "system" {
     fn GetEnvironmentVariableW(name: *const u16, buf: *mut u16, size: u32) -> u32;
     fn LoadLibraryW(lpLibFileName: *const u16) -> isize;
     fn GetProcAddress(hModule: isize, lpProcName: *const u8) -> *const core::ffi::c_void;
+    fn CreateNamedPipeW(
+        name: *const u16,
+        open_mode: u32,
+        pipe_mode: u32,
+        max_instances: u32,
+        out_buf: u32,
+        in_buf: u32,
+        default_timeout: u32,
+        sa: *mut u8,
+    ) -> isize;
+    fn ConnectNamedPipe(h: isize, overlapped: *mut u8) -> i32;
+    fn WaitNamedPipeW(name: *const u16, timeout: u32) -> i32;
+    fn SetNamedPipeHandleState(
+        h: isize,
+        mode: *const u32,
+        max_coll: *const u32,
+        timeout: *const u32,
+    ) -> i32;
+    fn CreateFileW(
+        name: *const u16,
+        access: u32,
+        share: u32,
+        sec: *mut u8,
+        disp: u32,
+        attrs: u32,
+        template: isize,
+    ) -> isize;
+    fn ReadFile(h: isize, buf: *mut u8, len: u32, read: *mut u32, over: *mut u8) -> i32;
+    fn WriteFile(h: isize, buf: *const u8, len: u32, written: *mut u32, over: *mut u8) -> i32;
+    fn PeekNamedPipe(
+        h: isize,
+        buf: *mut u8,
+        buf_len: u32,
+        read: *mut u32,
+        avail: *mut u32,
+        left: *mut u32,
+    ) -> i32;
+    fn CloseHandle(h: isize) -> i32;
+    fn GetLastError() -> u32;
+    fn SleepEx(ms: u32, alertable: i32) -> u32;
 }
 
 #[link(name = "ws2_32", kind = "raw-dylib")]
@@ -112,6 +152,26 @@ extern "system" {
     fn send(s: Socket, buf: *const u8, len: i32, flags: i32) -> i32;
     fn recv(s: Socket, buf: *mut u8, len: i32, flags: i32) -> i32;
     fn closesocket(s: Socket) -> i32;
+    fn bind(s: Socket, name: *const u8, namelen: i32) -> i32;
+    fn sendto(
+        s: Socket,
+        buf: *const u8,
+        len: i32,
+        flags: i32,
+        to: *const u8,
+        tolen: i32,
+    ) -> i32;
+    fn recvfrom(
+        s: Socket,
+        buf: *mut u8,
+        len: i32,
+        flags: i32,
+        from: *mut u8,
+        fromlen: *mut i32,
+    ) -> i32;
+    fn getsockname(s: Socket, name: *mut u8, namelen: *mut i32) -> i32;
+    fn setsockopt(s: Socket, level: i32, optname: i32, optval: *const u8, optlen: i32) -> i32;
+    fn shutdown(s: Socket, how: i32) -> i32;
 }
 
 static mut WINSOCK_STARTED: bool = false;
@@ -930,4 +990,795 @@ pub unsafe extern "system" fn mn_pio_net_poll_ready(
         }
     }
     ready
+}
+
+// ---------------------------------------------------------------------------
+// PLAN-1242: UDP, Named Pipe IPC, DNS, socket options & TLS server (Win32)
+// ---------------------------------------------------------------------------
+
+const KIND_UDP: i32 = 8;
+const KIND_IPC: i32 = 9;
+const SOCK_DGRAM: i32 = 2;
+const IPPROTO_UDP: i32 = 17;
+
+unsafe fn parse_ipv4_bytes(s: &[u8]) -> Option<[u8; 4]> {
+    let mut out = [0u8; 4];
+    let mut oct = 0usize;
+    let mut val = 0u32;
+    let mut has = false;
+    for &b in s {
+        if b == b'.' {
+            if !has || oct >= 3 || val > 255 {
+                return None;
+            }
+            out[oct] = val as u8;
+            oct += 1;
+            val = 0;
+            has = false;
+        } else if b.is_ascii_digit() {
+            val = val * 10 + (b - b'0') as u32;
+            if val > 255 {
+                return None;
+            }
+            has = true;
+        } else {
+            return None;
+        }
+    }
+    if !has || oct != 3 || val > 255 {
+        return None;
+    }
+    out[3] = val as u8;
+    Some(out)
+}
+
+unsafe fn parse_ipv6_bytes(s: &[u8]) -> Option<[u8; 16]> {
+    let mut out = [0u8; 16];
+    if s == b"::1" {
+        out[15] = 1;
+        return Some(out);
+    }
+    if s == b"::" {
+        return Some(out);
+    }
+    let mut dc: Option<usize> = None;
+    let mut i = 0;
+    while i + 1 < s.len() {
+        if s[i] == b':' && s[i + 1] == b':' {
+            if dc.is_some() {
+                return None;
+            }
+            dc = Some(i);
+            i += 2;
+            continue;
+        }
+        i += 1;
+    }
+    let parse_side = |part: &[u8], buf: &mut [u16; 8]| -> Option<usize> {
+        if part.is_empty() {
+            return Some(0);
+        }
+        let mut cnt = 0usize;
+        let mut start = 0usize;
+        for idx in 0..=part.len() {
+            if idx == part.len() || part[idx] == b':' {
+                let seg = &part[start..idx];
+                if seg.is_empty() || seg.len() > 4 || cnt >= 8 {
+                    return None;
+                }
+                let mut v = 0u16;
+                for &c in seg {
+                    let d = match c {
+                        b'0'..=b'9' => (c - b'0') as u16,
+                        b'a'..=b'f' => (c - b'a' + 10) as u16,
+                        b'A'..=b'F' => (c - b'A' + 10) as u16,
+                        _ => return None,
+                    };
+                    v = v * 16 + d;
+                }
+                buf[cnt] = v;
+                cnt += 1;
+                start = idx + 1;
+            }
+        }
+        Some(cnt)
+    };
+    let mut groups = [0u16; 8];
+    if let Some(p) = dc {
+        let mut left = [0u16; 8];
+        let mut right = [0u16; 8];
+        let lc = parse_side(&s[..p], &mut left)?;
+        let rc = parse_side(&s[p + 2..], &mut right)?;
+        if lc + rc >= 8 {
+            return None;
+        }
+        for k in 0..lc {
+            groups[k] = left[k];
+        }
+        for k in 0..rc {
+            groups[8 - rc + k] = right[k];
+        }
+    } else {
+        let c = parse_side(s, &mut groups)?;
+        if c != 8 {
+            return None;
+        }
+    }
+    for k in 0..8 {
+        out[k * 2] = (groups[k] >> 8) as u8;
+        out[k * 2 + 1] = (groups[k] & 0xFF) as u8;
+    }
+    Some(out)
+}
+
+unsafe fn encode_sockaddr(addr: &[u8], port: u16, out: &mut [u8; 28]) -> Option<i32> {
+    out.fill(0);
+    if let Some(v4) = parse_ipv4_bytes(addr) {
+        out[0..2].copy_from_slice(&(2u16).to_le_bytes()); // AF_INET
+        out[2..4].copy_from_slice(&port.to_be_bytes());
+        out[4..8].copy_from_slice(&v4);
+        return Some(16);
+    }
+    if let Some(v6) = parse_ipv6_bytes(addr) {
+        out[0..2].copy_from_slice(&(23u16).to_le_bytes()); // AF_INET6 on Windows
+        out[2..4].copy_from_slice(&port.to_be_bytes());
+        out[8..24].copy_from_slice(&v6);
+        return Some(28);
+    }
+    None
+}
+
+unsafe fn parse_peer_addr(peer: &[u8], out: &mut [u8; 28]) -> Option<i32> {
+    let (host, port_s) = if peer.starts_with(b"[") {
+        let rb = peer.iter().position(|&b| b == b']')?;
+        if rb + 2 >= peer.len() || peer[rb + 1] != b':' {
+            return None;
+        }
+        (&peer[1..rb], &peer[rb + 2..])
+    } else {
+        let c = peer.iter().rposition(|&b| b == b':')?;
+        (&peer[..c], &peer[c + 1..])
+    };
+    let mut port = 0u32;
+    if port_s.is_empty() {
+        return None;
+    }
+    for &b in port_s {
+        if !b.is_ascii_digit() {
+            return None;
+        }
+        port = port * 10 + (b - b'0') as u32;
+        if port > 65535 {
+            return None;
+        }
+    }
+    encode_sockaddr(host, port as u16, out)
+}
+
+unsafe fn fmt_u16_dec(mut v: u16, buf: &mut [u8], pos: &mut usize) {
+    let mut tmp = [0u8; 5];
+    let mut n = 0usize;
+    if v == 0 {
+        buf[*pos] = b'0';
+        *pos += 1;
+        return;
+    }
+    while v > 0 {
+        tmp[n] = b'0' + (v % 10) as u8;
+        v /= 10;
+        n += 1;
+    }
+    while n > 0 {
+        n -= 1;
+        buf[*pos] = tmp[n];
+        *pos += 1;
+    }
+}
+
+unsafe fn fmt_hex_u16(v: u16, buf: &mut [u8], pos: &mut usize) {
+    let hex = b"0123456789abcdef";
+    let mut started = false;
+    for shift in [12, 8, 4, 0] {
+        let nib = ((v >> shift) & 0xF) as usize;
+        if nib != 0 || started || shift == 0 {
+            started = true;
+            buf[*pos] = hex[nib];
+            *pos += 1;
+        }
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_net_udp_bind(
+    addr_ptr: *const u8,
+    addr_len: i32,
+    port: i32,
+) -> i32 {
+    if addr_ptr.is_null() || addr_len <= 0 || !(0..=65535).contains(&port) {
+        return INVALID_VALUE;
+    }
+    if let Err(e) = start_winsock() {
+        return e;
+    }
+    let addr = core::slice::from_raw_parts(addr_ptr, addr_len as usize);
+    let mut sa = [0u8; 28];
+    let Some(sa_len) = encode_sockaddr(addr, port as u16, &mut sa) else {
+        return INVALID_VALUE;
+    };
+    let af = if sa_len == 28 { 23 } else { 2 };
+    let sock = socket(af, SOCK_DGRAM, IPPROTO_UDP);
+    if sock == INVALID_SOCKET {
+        return last_error();
+    }
+    if bind(sock, sa.as_ptr(), sa_len) != 0 {
+        let err = last_error();
+        closesocket(sock);
+        return err;
+    }
+    let _ = make_nonblocking(sock);
+    let h = mn_pio_local_alloc_slot(KIND_UDP, sock, 0, 0, af);
+    if h < 0 {
+        closesocket(sock);
+    }
+    h
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_net_udp_send_to(
+    uh: i32,
+    peer_ptr: *const u8,
+    peer_len: i32,
+    reg: i32,
+    len: i32,
+) -> i32 {
+    if peer_ptr.is_null() || peer_len <= 0 || len < 0 || len > MAX_CALL_BYTES {
+        return INVALID_BOUNDS;
+    }
+    let uslot = match record(uh, KIND_UDP) {
+        Ok(s) => s,
+        Err(e) => return e,
+    };
+    let mslot = match record(reg, KIND_MEM) {
+        Ok(s) => s,
+        Err(e) => return e,
+    };
+    if (len as u64) > (*mslot).logical_len {
+        return INVALID_BOUNDS;
+    }
+    let peer = core::slice::from_raw_parts(peer_ptr, peer_len as usize);
+    let mut sa = [0u8; 28];
+    let Some(sa_len) = parse_peer_addr(peer, &mut sa) else {
+        return INVALID_VALUE;
+    };
+    let n = sendto(
+        (*uslot).address,
+        (*mslot).address as *const u8,
+        len,
+        0,
+        sa.as_ptr(),
+        sa_len,
+    );
+    if n < 0 {
+        let e = WSAGetLastError();
+        if e == WSAEWOULDBLOCK {
+            return RETRY;
+        }
+        return os_error(e);
+    }
+    n
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_net_udp_recv_from(
+    uh: i32,
+    reg: i32,
+    max_len: i32,
+    timeout_ms: i32,
+) -> i32 {
+    if max_len < 0 || max_len > MAX_CALL_BYTES {
+        return INVALID_BOUNDS;
+    }
+    let uslot = match record(uh, KIND_UDP) {
+        Ok(s) => s,
+        Err(e) => return e,
+    };
+    let mslot = match record(reg, KIND_MEM) {
+        Ok(s) => s,
+        Err(e) => return e,
+    };
+    if (3 + 48 + max_len as u64) > (*mslot).logical_len {
+        return INVALID_BOUNDS;
+    }
+    let sock = (*uslot).address;
+    let mut pfd = WsaPollFd {
+        fd: sock,
+        events: POLLRDNORM,
+        revents: 0,
+    };
+    let wait = if timeout_ms < 0 { -1 } else { timeout_ms };
+    let pr = WSAPoll(&mut pfd, 1, wait);
+    if pr == 0 {
+        return TIMEOUT;
+    }
+    if pr < 0 {
+        return last_error();
+    }
+    let base = (*mslot).address as *mut u8;
+    let mut sa = [0u8; 28];
+    let mut sa_len = 28i32;
+    let n = recvfrom(
+        sock,
+        base.add(3 + 48),
+        max_len,
+        0,
+        sa.as_mut_ptr(),
+        &mut sa_len,
+    );
+    if n < 0 {
+        let e = WSAGetLastError();
+        if e == WSAEWOULDBLOCK {
+            return TIMEOUT;
+        }
+        return os_error(e);
+    }
+    let af = u16::from_le_bytes([sa[0], sa[1]]);
+    let port = u16::from_be_bytes([sa[2], sa[3]]);
+    let mut peer_buf = [0u8; 48];
+    let mut plen = 0usize;
+    if af == 2 {
+        for i in 0..4 {
+            if i > 0 {
+                peer_buf[plen] = b'.';
+                plen += 1;
+            }
+            fmt_u16_dec(sa[4 + i] as u16, &mut peer_buf, &mut plen);
+        }
+    } else if af == 23 {
+        let is_lo = sa[8..23].iter().all(|&b| b == 0) && sa[23] == 1;
+        if is_lo {
+            peer_buf[0..3].copy_from_slice(b"::1");
+            plen = 3;
+        } else {
+            for g in 0..8 {
+                if g > 0 {
+                    peer_buf[plen] = b':';
+                    plen += 1;
+                }
+                let w = u16::from_be_bytes([sa[8 + g * 2], sa[9 + g * 2]]);
+                fmt_hex_u16(w, &mut peer_buf, &mut plen);
+            }
+        }
+    }
+    if 3 + plen + (n as usize) > (*mslot).logical_len as usize {
+        return INVALID_BOUNDS;
+    }
+    *base = (port & 0xFF) as u8;
+    *base.add(1) = (port >> 8) as u8;
+    *base.add(2) = plen as u8;
+    core::ptr::copy_nonoverlapping(peer_buf.as_ptr(), base.add(3), plen);
+    core::ptr::copy(base.add(3 + 48), base.add(3 + plen), n as usize);
+    n
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_net_udp_ctrl(uh: i32, op: i32, val: i32) -> i32 {
+    let uslot = match record(uh, KIND_UDP) {
+        Ok(s) => s,
+        Err(e) => return e,
+    };
+    let sock = (*uslot).address;
+    match op {
+        0 => {
+            let mut sa = [0u8; 28];
+            let mut sl = 28i32;
+            if getsockname(sock, sa.as_mut_ptr(), &mut sl) != 0 {
+                return last_error();
+            }
+            u16::from_be_bytes([sa[2], sa[3]]) as i32
+        }
+        1 => {
+            (*uslot).released = 1;
+            closesocket(sock);
+            0
+        }
+        2 => {
+            let v: i32 = if val != 0 { 1 } else { 0 };
+            if setsockopt(sock, SOL_SOCKET, 0x0004, &v as *const i32 as *const u8, 4) != 0 {
+                return last_error();
+            }
+            0
+        }
+        3 => {
+            let v: i32 = if val != 0 { 1 } else { 0 };
+            if setsockopt(sock, SOL_SOCKET, 0x0020, &v as *const i32 as *const u8, 4) != 0 {
+                return last_error();
+            }
+            0
+        }
+        _ => INVALID_VALUE,
+    }
+}
+
+unsafe fn build_pipe_w16(name: &[u8], out: &mut [u16; 260]) -> usize {
+    let prefix = b"\\\\.\\pipe\\";
+    let mut n = 0usize;
+    if !name.starts_with(prefix) {
+        for &b in prefix {
+            out[n] = b as u16;
+            n += 1;
+        }
+    }
+    for &b in name {
+        if n + 1 >= out.len() {
+            break;
+        }
+        out[n] = b as u16;
+        n += 1;
+    }
+    out[n] = 0;
+    n
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_net_ipc_open(
+    mode: i32,
+    name_ptr: *const u8,
+    name_len: i32,
+    timeout_ms: i32,
+    _flags: i32,
+) -> i32 {
+    if name_ptr.is_null() || name_len <= 0 {
+        return INVALID_VALUE;
+    }
+    let name = core::slice::from_raw_parts(name_ptr, name_len as usize);
+    let mut w16 = [0u16; 260];
+    let _ = build_pipe_w16(name, &mut w16);
+    if mode == 0 {
+        let h = CreateNamedPipeW(
+            w16.as_ptr(),
+            0x0000_0003,
+            0x0000_0001,
+            4,
+            4096,
+            4096,
+            1000,
+            null_mut(),
+        );
+        if h == -1 || h == 0 {
+            return os_error(GetLastError() as i32);
+        }
+        let ih = mn_pio_local_alloc_slot(KIND_IPC, h as usize, 0, 0, 1);
+        if ih < 0 {
+            CloseHandle(h);
+        }
+        ih
+    } else if mode == 1 {
+        let wait = if timeout_ms <= 0 { 1000 } else { timeout_ms as u32 };
+        let _ = WaitNamedPipeW(w16.as_ptr(), wait);
+        let h = CreateFileW(w16.as_ptr(), 0xC000_0000, 0, null_mut(), 3, 0x0000_0080, 0);
+        if h == -1 || h == 0 {
+            return os_error(GetLastError() as i32);
+        }
+        let ih = mn_pio_local_alloc_slot(KIND_IPC, h as usize, 0, 0, 0);
+        if ih < 0 {
+            CloseHandle(h);
+        }
+        ih
+    } else {
+        INVALID_VALUE
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_net_ipc_accept(lh: i32, timeout_ms: i32) -> i32 {
+    let islot = match record(lh, KIND_IPC) {
+        Ok(s) => s,
+        Err(e) => return e,
+    };
+    let h = (*islot).address as isize;
+    let start = mono_ms_now();
+    loop {
+        let ok = ConnectNamedPipe(h, null_mut());
+        let err = GetLastError();
+        if ok != 0 || err == 535 {
+            let wait_mode: u32 = 0;
+            SetNamedPipeHandleState(h, &wait_mode, null(), null());
+            return lh;
+        }
+        if err == 536 {
+            if timeout_ms == 0 || (timeout_ms > 0 && mono_ms_now() - start >= timeout_ms as i64) {
+                return TIMEOUT;
+            }
+            SleepEx(2, 0);
+            continue;
+        }
+        return os_error(err as i32);
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_net_ipc_io(
+    ih: i32,
+    op: i32,
+    reg: i32,
+    off: i32,
+    len: i32,
+    timeout_ms: i32,
+) -> i32 {
+    let islot = match record(ih, KIND_IPC) {
+        Ok(s) => s,
+        Err(e) => return e,
+    };
+    let h = (*islot).address as isize;
+    if op == 2 {
+        (*islot).released = 1;
+        CloseHandle(h);
+        return 0;
+    }
+    if off < 0 || len < 0 || len > MAX_CALL_BYTES {
+        return INVALID_BOUNDS;
+    }
+    let mslot = match record(reg, KIND_MEM) {
+        Ok(s) => s,
+        Err(e) => return e,
+    };
+    if (off as u64).saturating_add(len as u64) > (*mslot).logical_len {
+        return INVALID_BOUNDS;
+    }
+    let ptr = ((*mslot).address as *mut u8).add(off as usize);
+    if op == 0 {
+        let start = mono_ms_now();
+        loop {
+            let mut avail: u32 = 0;
+            if PeekNamedPipe(h, null_mut(), 0, null_mut(), &mut avail, null_mut()) == 0 {
+                let e = GetLastError();
+                if e == 109 {
+                    return 0;
+                }
+                return os_error(e as i32);
+            }
+            if avail > 0 {
+                break;
+            }
+            if timeout_ms == 0 || (timeout_ms > 0 && mono_ms_now() - start >= timeout_ms as i64) {
+                return TIMEOUT;
+            }
+            SleepEx(2, 0);
+        }
+        let mut got: u32 = 0;
+        if ReadFile(h, ptr, len as u32, &mut got, null_mut()) == 0 {
+            let e = GetLastError();
+            if e == 109 {
+                return 0;
+            }
+            return os_error(e as i32);
+        }
+        got as i32
+    } else if op == 1 {
+        let mut wrote: u32 = 0;
+        if WriteFile(h, ptr, len as u32, &mut wrote, null_mut()) == 0 {
+            return os_error(GetLastError() as i32);
+        }
+        wrote as i32
+    } else {
+        INVALID_VALUE
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_net_dns_resolve(
+    family_hint: i32,
+    host_ptr: *const u8,
+    host_len: i32,
+    reg: i32,
+    max_len: i32,
+) -> i32 {
+    if host_ptr.is_null() || host_len <= 0 || max_len < 0 || max_len > MAX_CALL_BYTES {
+        return INVALID_BOUNDS;
+    }
+    if let Err(e) = start_winsock() {
+        return e;
+    }
+    let mslot = match record(reg, KIND_MEM) {
+        Ok(s) => s,
+        Err(e) => return e,
+    };
+    if (max_len as u64) > (*mslot).logical_len {
+        return INVALID_BOUNDS;
+    }
+    let host = core::slice::from_raw_parts(host_ptr, host_len as usize);
+    if host.len() >= 256 {
+        return INVALID_VALUE;
+    }
+    let mut w16 = [0u16; 256];
+    for (i, &b) in host.iter().enumerate() {
+        w16[i] = b as u16;
+    }
+    let hints = AddrInfoW {
+        ai_flags: 0,
+        ai_family: match family_hint {
+            4 => 2,
+            6 => 23,
+            _ => 0,
+        },
+        ai_socktype: 0,
+        ai_protocol: 0,
+        ai_addrlen: 0,
+        ai_canonname: null_mut(),
+        ai_addr: null_mut(),
+        ai_next: null_mut(),
+    };
+    let mut res: *mut AddrInfoW = null_mut();
+    let rc = GetAddrInfoW(w16.as_ptr(), null(), &hints, &mut res);
+    if rc != 0 || res.is_null() {
+        return os_error(rc);
+    }
+    let dst = core::slice::from_raw_parts_mut((*mslot).address as *mut u8, max_len as usize);
+    let mut pos = 0usize;
+    let mut cur = res;
+    while !cur.is_null() {
+        let af = (*cur).ai_family;
+        let sa = (*cur).ai_addr;
+        if !sa.is_null() && (af == 2 || af == 23) {
+            let mut line = [0u8; 48];
+            let mut llen = 0usize;
+            if af == 2 {
+                for i in 0..4 {
+                    if i > 0 {
+                        line[llen] = b'.';
+                        llen += 1;
+                    }
+                    fmt_u16_dec(*sa.add(4 + i) as u16, &mut line, &mut llen);
+                }
+            } else {
+                let s6 = core::slice::from_raw_parts(sa.add(8), 16);
+                if s6[..15].iter().all(|&b| b == 0) && s6[15] == 1 {
+                    line[0..3].copy_from_slice(b"::1");
+                    llen = 3;
+                } else {
+                    for g in 0..8 {
+                        if g > 0 {
+                            line[llen] = b':';
+                            llen += 1;
+                        }
+                        let w = u16::from_be_bytes([s6[g * 2], s6[g * 2 + 1]]);
+                        fmt_hex_u16(w, &mut line, &mut llen);
+                    }
+                }
+            }
+            let need = if pos > 0 { llen + 1 } else { llen };
+            if pos + need <= dst.len() {
+                if pos > 0 {
+                    dst[pos] = b'\n';
+                    pos += 1;
+                }
+                dst[pos..pos + llen].copy_from_slice(&line[..llen]);
+                pos += llen;
+            }
+        }
+        cur = (*cur).ai_next;
+    }
+    FreeAddrInfoW(res);
+    pos as i32
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_net_sock_opt(sh: i32, op: i32, val: i32) -> i32 {
+    let sslot = match record(sh, KIND_SOCKET) {
+        Ok(s) => s,
+        Err(e) => return e,
+    };
+    let sock = (*sslot).address;
+    match op {
+        0 => {
+            let v: i32 = if val != 0 { 1 } else { 0 };
+            if setsockopt(sock, IPPROTO_TCP, 1, &v as *const i32 as *const u8, 4) != 0 {
+                return last_error();
+            }
+            0
+        }
+        1 => {
+            let v: i32 = if val != 0 { 1 } else { 0 };
+            if setsockopt(sock, SOL_SOCKET, 0x0004, &v as *const i32 as *const u8, 4) != 0 {
+                return last_error();
+            }
+            0
+        }
+        2 => {
+            let how = match val {
+                0 => 0,
+                1 => 1,
+                _ => 2,
+            };
+            if shutdown(sock, how) != 0 {
+                return last_error();
+            }
+            0
+        }
+        _ => INVALID_VALUE,
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_net_tls_srv_open(
+    port: i32,
+    spec_ptr: *const u8,
+    spec_len: i32,
+    _flags: i32,
+    _timeout_ms: i32,
+) -> i32 {
+    if spec_ptr.is_null() || spec_len <= 0 || !(0..=65535).contains(&port) {
+        return INVALID_VALUE;
+    }
+    let mut env_buf = [0u16; 512];
+    let env_name: [u16; 21] = [
+        b'A' as u16, b'U' as u16, b'T' as u16, b'O' as u16, b'_' as u16, b'A' as u16, b'C' as u16,
+        b'E' as u16, b'_' as u16, b'T' as u16, b'L' as u16, b'S' as u16, b'_' as u16, b'P' as u16,
+        b'R' as u16, b'O' as u16, b'V' as u16, b'I' as u16, b'D' as u16, b'E' as u16, 0,
+    ];
+    let _ = env_name;
+    let n = GetEnvironmentVariableW(
+        b"A\0U\0T\0O\0_\0A\0C\0E\0_\0T\0L\0S\0_\0P\0R\0O\0V\0I\0D\0E\0R\0\0\0".as_ptr()
+            as *const u16,
+        env_buf.as_mut_ptr(),
+        env_buf.len() as u32,
+    );
+    if n == 0 || n as usize >= env_buf.len() {
+        return -99;
+    }
+    let h = LoadLibraryW(env_buf.as_ptr());
+    if h == 0 {
+        return OS_FAILED;
+    }
+    let p = GetProcAddress(h, b"ace_tls_server_open\0".as_ptr());
+    if p.is_null() {
+        return -99;
+    }
+    let f: unsafe extern "C" fn(u16, *const u8, usize) -> i32 = core::mem::transmute(p);
+    f(port as u16, spec_ptr, spec_len as usize)
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_net_tls_srv_io(
+    h: i32,
+    op: i32,
+    reg: i32,
+    off: i32,
+    len: i32,
+    timeout_ms: i32,
+) -> i32 {
+    let mut env_buf = [0u16; 512];
+    let n = GetEnvironmentVariableW(
+        b"A\0U\0T\0O\0_\0A\0C\0E\0_\0T\0L\0S\0_\0P\0R\0O\0V\0I\0D\0E\0R\0\0\0".as_ptr()
+            as *const u16,
+        env_buf.as_mut_ptr(),
+        env_buf.len() as u32,
+    );
+    if n == 0 || n as usize >= env_buf.len() {
+        return -99;
+    }
+    let mod_h = LoadLibraryW(env_buf.as_ptr());
+    if mod_h == 0 {
+        return OS_FAILED;
+    }
+    let p = GetProcAddress(mod_h, b"ace_tls_server_io\0".as_ptr());
+    if p.is_null() {
+        return -99;
+    }
+    let f: unsafe extern "C" fn(i32, i32, *mut u8, usize, i32) -> i32 = core::mem::transmute(p);
+    if op == 0 || op == 1 || op == 5 {
+        return f(h, op, null_mut(), 0, timeout_ms);
+    }
+    if off < 0 || len < 0 || len > MAX_CALL_BYTES {
+        return INVALID_BOUNDS;
+    }
+    let mslot = match record(reg, KIND_MEM) {
+        Ok(s) => s,
+        Err(e) => return e,
+    };
+    if (off as u64).saturating_add(len as u64) > (*mslot).logical_len {
+        return INVALID_BOUNDS;
+    }
+    let ptr = ((*mslot).address as *mut u8).add(off as usize);
+    f(h, op, ptr, len as usize, timeout_ms)
 }

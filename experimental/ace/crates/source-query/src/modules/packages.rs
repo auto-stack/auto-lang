@@ -86,10 +86,15 @@ pub fn assemble_auto_package_stdlib_inputs(
     let uses_signal = mentions("std.signal");
     let uses_netpoll = mentions("std.netpoll");
     let uses_thread = mentions("std.thread") || mentions("std.atomic");
+    let uses_netx = mentions("std.udp")
+        || mentions("std.ipc")
+        || mentions("std.dns")
+        || mentions("std.sysplat_netx");
     let uses_any_sys = uses_any_http
         || uses_signal
         || uses_netpoll
         || uses_thread
+        || uses_netx
         || [
             "std.syscommon",
             "std.sysplat_win",
@@ -144,6 +149,9 @@ pub fn assemble_auto_package_stdlib_inputs(
             "std.ansi",
             "std.reactor",
             "std.taskgroup",
+            "std.netaddr",
+            "std.wsframe",
+            "std.httprouter",
         ]
         .iter()
         .any(|m| mentions(m));
@@ -190,6 +198,11 @@ pub fn assemble_auto_package_stdlib_inputs(
     }
     if uses_thread {
         for (name, content) in ace_core::source::packages::stdlib_thread_files() {
+            push(&mut out, &name, content);
+        }
+    }
+    if uses_netx {
+        for (name, content) in ace_core::source::packages::stdlib_netx_files() {
             push(&mut out, &name, content);
         }
     }
@@ -879,6 +892,15 @@ pub fn assemble_stdlib_sys_inputs(
     }
     if mentions("std.thread") || mentions("std.atomic") {
         for (name, content) in ace_core::source::packages::stdlib_thread_files() {
+            push(&name, &content);
+        }
+    }
+    if mentions("std.udp")
+        || mentions("std.ipc")
+        || mentions("std.dns")
+        || mentions("std.sysplat_netx")
+    {
+        for (name, content) in ace_core::source::packages::stdlib_netx_files() {
             push(&name, &content);
         }
     }

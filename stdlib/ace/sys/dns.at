@@ -1,0 +1,70 @@
+// ACE system library — opt-in DNS resolution, socket options & TLS server seam (PLAN-1242).
+
+use std.sysplat_netx.pf_net_dns_resolve
+use std.sysplat_netx.pf_net_sock_opt
+use std.sysplat_netx.pf_net_tls_srv_open
+use std.sysplat_netx.pf_net_tls_srv_io
+use std.bytes.decode_utf8
+
+pub fn DNS_ANY() int { return 0 }
+pub fn DNS_IPV4() int { return 4 }
+pub fn DNS_IPV6() int { return 6 }
+
+pub fn SHUT_RD() int { return 0 }
+pub fn SHUT_WR() int { return 1 }
+pub fn SHUT_BOTH() int { return 2 }
+
+pub fn dns_resolve(host Str, family_hint int) Str {
+    let reg = mem_alloc(2048)
+    if (reg < 0) { return "" }
+    let n = pf_net_dns_resolve(family_hint, host, reg, 2048)
+    if (n <= 0) {
+        let _f = mem_free(reg)
+        return ""
+    }
+    var bs = List<int>.new()
+    var i = 0
+    for (i < n) {
+        bs.push(mem_read_u8(reg, i))
+        i = i + 1
+    }
+    let _f = mem_free(reg)
+    let dec = decode_utf8(bs)
+    is dec {
+        Some(s) -> { return s }
+        None -> {}
+    }
+    return ""
+}
+
+pub fn tcp_set_nodelay(sh int, enable bool) int {
+    var v = 0
+    if (enable) { v = 1 }
+    return pf_net_sock_opt(sh, 0, v)
+}
+
+pub fn tcp_set_reuseaddr(sh int, enable bool) int {
+    var v = 0
+    if (enable) { v = 1 }
+    return pf_net_sock_opt(sh, 1, v)
+}
+
+pub fn tcp_shutdown(sh int, how int) int {
+    return pf_net_sock_opt(sh, 2, how)
+}
+
+pub fn tls_server_open(port int, cfg_spec Str) int {
+    return pf_net_tls_srv_open(port, cfg_spec, 0, 5000)
+}
+
+pub fn tls_server_port(lh int) int {
+    return pf_net_tls_srv_io(lh, 0, 0, 0, 0, 1000)
+}
+
+pub fn tls_server_accept(lh int, timeout_ms int) int {
+    return pf_net_tls_srv_io(lh, 1, 0, 0, 0, timeout_ms)
+}
+
+pub fn tls_server_close(h int) int {
+    return pf_net_tls_srv_io(h, 5, 0, 0, 0, 0)
+}

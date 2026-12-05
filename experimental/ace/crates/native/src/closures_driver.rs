@@ -596,6 +596,29 @@ impl MnDriver {
                     })
                 })
             });
+        let uses_netx = uses_net
+            && units.iter().any(|u| {
+                u.funcs.iter().any(|f| {
+                    f.blocks.iter().any(|b| {
+                        b.instrs.iter().any(|i| match i {
+                            ace_av_core::mir::MirInstr::PlatformCall { host, .. } => u
+                                .host_imports
+                                .get(*host as usize)
+                                .and_then(|h| ace_av_core::platform_io::lookup_symbol(&h.symbol))
+                                .is_some_and(|s| {
+                                    matches!(
+                                        s.capability,
+                                        ace_av_core::platform_io::CAP_NET_UDP
+                                            | ace_av_core::platform_io::CAP_NET_IPC
+                                            | ace_av_core::platform_io::CAP_NET_DNS
+                                            | ace_av_core::platform_io::CAP_NET_TLS_SERVER
+                                    )
+                                }),
+                            _ => false,
+                        })
+                    })
+                })
+            });
         // PLAN-1147 T-02b (ruling 6a) + PLAN-1180 T-02: the authorized package
         // route links the ordinary platform shim; when `uses_net` is true, the
         // shim exports ledger hooks and `ws2_32.lib` is added at link time.
@@ -723,6 +746,7 @@ impl MnDriver {
             execute,
             platform,
             uses_net,
+            uses_netx,
         )
     }
 
@@ -939,6 +963,7 @@ impl MnDriver {
             true,
             false,
             false,
+            false,
         )
         .map(|r| r.0)
     }
@@ -958,6 +983,7 @@ impl MnDriver {
         execute: bool,
         platform: bool,
         uses_net: bool,
+        uses_netx: bool,
     ) -> Result<(MnBuild, Option<link_driver::PeRun>), crate::MnError> {
         self.last_closures_run = None;
         let mut knobs = self.resource_knobs;
@@ -1013,7 +1039,9 @@ impl MnDriver {
             if platform {
                 let pe_bytes = std::fs::read(&linked.exe_path)
                     .map_err(|e| crate::MnError::Infra(format!("read linked PE for audit: {e}")))?;
-                if uses_net {
+                if uses_netx {
+                    crate::platform_io::audit_ordinary_netx_pe_imports(&pe_bytes)?;
+                } else if uses_net {
                     crate::platform_io::audit_ordinary_net_pe_imports(&pe_bytes)?;
                 } else {
                     crate::platform_io::audit_ordinary_pe_imports(&pe_bytes)?;

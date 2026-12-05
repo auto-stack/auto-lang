@@ -20,6 +20,10 @@ pub const CAP_NET_READ: &str = "platform.net.read";
 pub const CAP_NET_CLOSE: &str = "platform.net.close";
 /// PLAN-974 (T-02 inc3): the server face — listen + accept share one cap.
 pub const CAP_NET_LISTEN: &str = "platform.net.listen";
+pub const CAP_NET_UDP: &str = "platform.net.udp";
+pub const CAP_NET_IPC: &str = "platform.net.ipc";
+pub const CAP_NET_DNS: &str = "platform.net.dns";
+pub const CAP_NET_TLS_SERVER: &str = "platform.net.tls_server";
 // PLAN-973 system-resource capabilities (one per resource family; stdin
 // joins io with its own grant so a session can take output-only).
 pub const CAP_STDIN: &str = "platform.io.stdin";
@@ -1023,6 +1027,84 @@ pub const PLATFORM_SOURCE_OPS: &[PlatformSourceOp] = &[
         params: P_I32,
         result: VT::I32,
         capability: CAP_ATOMIC,
+    },
+    // ---- PLAN-1242: UDP, IPC, DNS, socket options & TLS server ----
+    PlatformSourceOp {
+        callee: "net_udp_bind",
+        symbol: "auto.platform.net.udp_bind.v1",
+        params: P_STR_I32,
+        result: VT::I32,
+        capability: CAP_NET_UDP,
+    },
+    PlatformSourceOp {
+        callee: "net_udp_send_to",
+        symbol: "auto.platform.net.udp_send_to.v1",
+        params: P_I32_STR_2I32,
+        result: VT::I32,
+        capability: CAP_NET_UDP,
+    },
+    PlatformSourceOp {
+        callee: "net_udp_recv_from",
+        symbol: "auto.platform.net.udp_recv_from.v1",
+        params: P_4I32,
+        result: VT::I32,
+        capability: CAP_NET_UDP,
+    },
+    PlatformSourceOp {
+        callee: "net_udp_ctrl",
+        symbol: "auto.platform.net.udp_ctrl.v1",
+        params: P_3I32,
+        result: VT::I32,
+        capability: CAP_NET_UDP,
+    },
+    PlatformSourceOp {
+        callee: "net_ipc_open",
+        symbol: "auto.platform.net.ipc_open.v1",
+        params: P_I32_STR_2I32,
+        result: VT::I32,
+        capability: CAP_NET_IPC,
+    },
+    PlatformSourceOp {
+        callee: "net_ipc_accept",
+        symbol: "auto.platform.net.ipc_accept.v1",
+        params: P_2I32,
+        result: VT::I32,
+        capability: CAP_NET_IPC,
+    },
+    PlatformSourceOp {
+        callee: "net_ipc_io",
+        symbol: "auto.platform.net.ipc_io.v1",
+        params: P_6I32,
+        result: VT::I32,
+        capability: CAP_NET_IPC,
+    },
+    PlatformSourceOp {
+        callee: "net_dns_resolve",
+        symbol: "auto.platform.net.dns_resolve.v1",
+        params: P_I32_STR_2I32,
+        result: VT::I32,
+        capability: CAP_NET_DNS,
+    },
+    PlatformSourceOp {
+        callee: "net_sock_opt",
+        symbol: "auto.platform.net.sock_opt.v1",
+        params: P_3I32,
+        result: VT::I32,
+        capability: CAP_NET_WRITE,
+    },
+    PlatformSourceOp {
+        callee: "net_tls_srv_open",
+        symbol: "auto.platform.net.tls_srv_open.v1",
+        params: P_I32_STR_2I32,
+        result: VT::I32,
+        capability: CAP_NET_TLS_SERVER,
+    },
+    PlatformSourceOp {
+        callee: "net_tls_srv_io",
+        symbol: "auto.platform.net.tls_srv_io.v1",
+        params: P_6I32,
+        result: VT::I32,
+        capability: CAP_NET_TLS_SERVER,
     },
 ];
 

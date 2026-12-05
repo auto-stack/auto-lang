@@ -996,6 +996,10 @@ impl<'a, 'r> Verifier<'a, 'r> {
                             | crate::platform_io::CAP_NET_READ
                             | crate::platform_io::CAP_NET_CLOSE
                             | crate::platform_io::CAP_NET_LISTEN
+                            | crate::platform_io::CAP_NET_UDP
+                            | crate::platform_io::CAP_NET_IPC
+                            | crate::platform_io::CAP_NET_DNS
+                            | crate::platform_io::CAP_NET_TLS_SERVER
                     ))
             // PLAN-973: the system-resource capability spellings are
             // KNOWN admissions (units may carry them transitively from

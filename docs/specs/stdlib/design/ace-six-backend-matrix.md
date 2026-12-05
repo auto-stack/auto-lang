@@ -46,6 +46,9 @@
 | `std.prng` | L0 | supported | pure-auto | pure-auto | supported | supported | supported | 零 OS 确定性 PRNG 与 RFC 9562 UUID v4/v7 |
 | `std.error` | L0 | supported | pure-auto | pure-auto | supported | supported | supported | 统一错误类别、因果链包装与链路格式化 |
 | `std.testing` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | 结构化断言 diff、JSON 报告、基准统计与模糊生成 |
+| `std.netaddr` | L0 | supported | pure-auto | pure-auto | supported | supported | supported | IPv4/IPv6/CIDR/SocketAddr 纯 Auto 解析与分类 |
+| `std.wsframe` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | RFC 6455 WebSocket SHA-1 握手与帧编解码 |
+| `std.httprouter` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | `:param`/`*wildcard` 路由、Query 与 Cookie 编解码 |
 
 ## 2. L1 系统与宿主服务模块（`stdlib_sys_files` + 按需 opt-in 集合）
 
@@ -84,6 +87,10 @@
 | `std.sysplat_atomic` | `thread` (opt-in) | supported | — | — | supported | supported | — | `platform.atomic` |
 | `std.atomic` | `thread` (opt-in) | supported | — | — | supported | supported | — | `platform.atomic` |
 | `std.thread` | `thread` (opt-in) | supported | — | — | supported | supported | — | `platform.thread` |
+| `std.sysplat_netx` | `netx` (opt-in) | supported | — | — | supported | supported | — | `platform.net.*` |
+| `std.udp` | `netx` (opt-in) | supported | — | — | supported | supported | — | `platform.net.*` |
+| `std.ipc` | `netx` (opt-in) | supported | — | — | supported | supported | — | `platform.net.*` |
+| `std.dns` | `netx` (opt-in) | supported | — | — | supported | supported | — | `platform.net.*` |
 
 ## 3. L1 AV/C 原生 Provider 骨架（`stdlib/ace/avc/`）
 

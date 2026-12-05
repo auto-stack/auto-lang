@@ -287,6 +287,18 @@ pub fn shim_symbol_for(kind: PlatformOpKind) -> &'static str {
         PlatformOpKind::AtomicWait => "mn_pio_atomic_wait",
         PlatformOpKind::AtomicWake => "mn_pio_atomic_wake",
         PlatformOpKind::AtomicRelease => "mn_pio_atomic_release",
+        // PLAN-1242: UDP, IPC, DNS, socket options & TLS server.
+        PlatformOpKind::NetUdpBind => "mn_pio_net_udp_bind",
+        PlatformOpKind::NetUdpSendTo => "mn_pio_net_udp_send_to",
+        PlatformOpKind::NetUdpRecvFrom => "mn_pio_net_udp_recv_from",
+        PlatformOpKind::NetUdpCtrl => "mn_pio_net_udp_ctrl",
+        PlatformOpKind::NetIpcOpen => "mn_pio_net_ipc_open",
+        PlatformOpKind::NetIpcAccept => "mn_pio_net_ipc_accept",
+        PlatformOpKind::NetIpcIo => "mn_pio_net_ipc_io",
+        PlatformOpKind::NetDnsResolve => "mn_pio_net_dns_resolve",
+        PlatformOpKind::NetSockOpt => "mn_pio_net_sock_opt",
+        PlatformOpKind::NetTlsSrvOpen => "mn_pio_net_tls_srv_open",
+        PlatformOpKind::NetTlsSrvIo => "mn_pio_net_tls_srv_io",
     }
 }
 
@@ -388,6 +400,17 @@ pub fn is_sys973_kind(kind: PlatformOpKind) -> bool {
             | AtomicWait
             | AtomicWake
             | AtomicRelease
+            | NetUdpBind
+            | NetUdpSendTo
+            | NetUdpRecvFrom
+            | NetUdpCtrl
+            | NetIpcOpen
+            | NetIpcAccept
+            | NetIpcIo
+            | NetDnsResolve
+            | NetSockOpt
+            | NetTlsSrvOpen
+            | NetTlsSrvIo
     )
 }
 
@@ -517,6 +540,18 @@ pub const BUF_1147_KINDS: &[PlatformOpKind] = &[
     PlatformOpKind::AtomicWait,
     PlatformOpKind::AtomicWake,
     PlatformOpKind::AtomicRelease,
+    // PLAN-1242: UDP, IPC, DNS, socket options & TLS server.
+    PlatformOpKind::NetUdpBind,
+    PlatformOpKind::NetUdpSendTo,
+    PlatformOpKind::NetUdpRecvFrom,
+    PlatformOpKind::NetUdpCtrl,
+    PlatformOpKind::NetIpcOpen,
+    PlatformOpKind::NetIpcAccept,
+    PlatformOpKind::NetIpcIo,
+    PlatformOpKind::NetDnsResolve,
+    PlatformOpKind::NetSockOpt,
+    PlatformOpKind::NetTlsSrvOpen,
+    PlatformOpKind::NetTlsSrvIo,
 ];
 
 /// PLAN-973: the shim signature for a sys973 kind, derived from the
@@ -2435,6 +2470,116 @@ pub fn audit_ordinary_net_pe_imports(pe_bytes: &[u8]) -> Result<PeImportReport, 
             ("ws2_32.dll", ALLOWED_ORDINARY_WS2_32_IMPORTS),
         ],
         "ordinary platform-net",
+    )
+}
+
+/// PLAN-1242: opt-in extended network allowlist (UDP, Named Pipe IPC, DNS, socket options).
+pub const ALLOWED_ORDINARY_NETX_KERNEL32_IMPORTS: &[&str] = &[
+    "ExitProcess",
+    "GetStdHandle",
+    "WriteFile",
+    "GetLastError",
+    "GetSystemInfo",
+    "VirtualAlloc",
+    "VirtualFree",
+    "GetConsoleMode",
+    "SetConsoleMode",
+    "SetConsoleCtrlHandler",
+    "GetConsoleScreenBufferInfo",
+    "WriteConsoleW",
+    "CloseHandle",
+    "CreateDirectoryW",
+    "CreateFileW",
+    "CreateJobObjectW",
+    "CreatePipe",
+    "CreateProcessW",
+    "CreateNamedPipeW",
+    "ConnectNamedPipe",
+    "DisconnectNamedPipe",
+    "WaitNamedPipeW",
+    "SetNamedPipeHandleState",
+    "GetOverlappedResult",
+    "CreateEventW",
+    "CancelIoEx",
+    "DeleteFileW",
+    "FindClose",
+    "FindFirstFileW",
+    "FindNextFileW",
+    "FlushFileBuffers",
+    "GetCommandLineW",
+    "GetCurrentDirectoryW",
+    "GetCurrentProcess",
+    "GetEnvironmentVariableA",
+    "GetEnvironmentVariableW",
+    "GetExitCodeProcess",
+    "GetFileAttributesW",
+    "GetFileInformationByHandle",
+    "GetFileSizeEx",
+    "GetFinalPathNameByHandleW",
+    "GetProcessHeap",
+    "GetProcAddress",
+    "GetSystemTimeAsFileTime",
+    "HeapAlloc",
+    "HeapFree",
+    "K32GetProcessMemoryInfo",
+    "LoadLibraryW",
+    "MoveFileExW",
+    "PeekNamedPipe",
+    "QueryPerformanceCounter",
+    "QueryPerformanceFrequency",
+    "ReadFile",
+    "RemoveDirectoryW",
+    "SetCurrentDirectoryW",
+    "SetEnvironmentVariableW",
+    "SetFilePointerEx",
+    "SetHandleInformation",
+    "SetInformationJobObject",
+    "SetLastError",
+    "SleepEx",
+    "WaitForSingleObject",
+    "AssignProcessToJobObject",
+    "TerminateJobObject",
+    "GetCurrentThreadId",
+    "SwitchToThread",
+    "CreateThread",
+    "AcquireSRWLockExclusive",
+    "ReleaseSRWLockExclusive",
+    "SleepConditionVariableSRW",
+    "WakeConditionVariable",
+    "WakeAllConditionVariable",
+];
+
+pub const ALLOWED_ORDINARY_NETX_WS2_32_IMPORTS: &[&str] = &[
+    "WSAStartup",
+    "WSACleanup",
+    "WSAGetLastError",
+    "WSAPoll",
+    "GetAddrInfoW",
+    "FreeAddrInfoW",
+    "socket",
+    "bind",
+    "connect",
+    "sendto",
+    "recvfrom",
+    "getsockname",
+    "getsockopt",
+    "setsockopt",
+    "shutdown",
+    "ioctlsocket",
+    "send",
+    "recv",
+    "closesocket",
+];
+
+pub fn audit_ordinary_netx_pe_imports(pe_bytes: &[u8]) -> Result<PeImportReport, MnError> {
+    audit_pe_imports_table(
+        pe_bytes,
+        &[
+            ("kernel32.dll", ALLOWED_ORDINARY_NETX_KERNEL32_IMPORTS),
+            ("bcrypt.dll", ALLOWED_BCRYPT_IMPORTS),
+            ("ws2_32.dll", ALLOWED_ORDINARY_NETX_WS2_32_IMPORTS),
+        ],
+        "ordinary platform-netx",
     )
 }
 

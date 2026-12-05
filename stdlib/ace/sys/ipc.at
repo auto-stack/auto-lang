@@ -1,0 +1,51 @@
+// ACE system library — opt-in local IPC (Unix Domain Socket / Named Pipe) (PLAN-1242).
+// Requires CAP_NET_IPC ("platform.net.ipc").
+
+use std.sysplat_netx.pf_net_ipc_open
+use std.sysplat_netx.pf_net_ipc_accept
+use std.sysplat_netx.pf_net_ipc_io
+
+pub fn ipc_listen(name Str) int {
+    return pf_net_ipc_open(0, name, 1000, 0)
+}
+
+pub fn ipc_accept(lh int, timeout_ms int) int {
+    return pf_net_ipc_accept(lh, timeout_ms)
+}
+
+pub fn ipc_connect(name Str, timeout_ms int) int {
+    return pf_net_ipc_open(1, name, timeout_ms, 0)
+}
+
+pub fn ipc_write_bytes(ih int, data List<int>) int {
+    let n = data.len()
+    let reg = mem_alloc(n + 1)
+    if (reg < 0) { return reg }
+    var i = 0
+    for (i < n) {
+        let _w = mem_write_u8(reg, i, data.get(i) % 256)
+        i = i + 1
+    }
+    let res = pf_net_ipc_io(ih, 1, reg, 0, n, 1000)
+    let _f = mem_free(reg)
+    return res
+}
+
+pub fn ipc_read_bytes(ih int, max_len int, timeout_ms int, out List<int>) int {
+    let reg = mem_alloc(max_len + 1)
+    if (reg < 0) { return reg }
+    let n = pf_net_ipc_io(ih, 0, reg, 0, max_len, timeout_ms)
+    if (n > 0) {
+        var i = 0
+        for (i < n) {
+            out.push(mem_read_u8(reg, i))
+            i = i + 1
+        }
+    }
+    let _f = mem_free(reg)
+    return n
+}
+
+pub fn ipc_close(ih int) int {
+    return pf_net_ipc_io(ih, 2, 0, 0, 0, 0)
+}
