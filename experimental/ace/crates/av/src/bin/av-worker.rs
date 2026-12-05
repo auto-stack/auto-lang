@@ -45,6 +45,7 @@ fn main() {
         "closures-request" => closures_request(&args[1..]),
         "gc-loop" => gc_loop(&args[1..]),
         "case-serve" => case_serve(),
+        "node-observe" => node_observe(),
         #[cfg(feature = "test-case-batch")]
         "test-batch-serve" => {
             if let Err(error) = test_batch::serve(case_request) {
@@ -89,6 +90,7 @@ fn usage() -> ! {
     eprintln!("       av-worker frontend-attribution  (PLAN-828 T-07: Line-A frontend transient, isolated, one JSON line)");
     eprintln!("       av-worker session-serve  (PLAN-828 T-08: persistent formal-session worker, JSON-lines on stdio)");
     eprintln!("       av-worker case-serve  (PLAN-798 T-07: AutoDown probe envelope on stdin)");
+    eprintln!("       av-worker node-observe (PLAN-1251: node CPU facts of one source on stdin)");
     exit(2)
 }
 
@@ -905,6 +907,67 @@ fn case_serve() -> ! {
     };
     let response = case_request(req);
     let mut line = serde_json::to_string(&response).unwrap_or_default();
+    line.push('\n');
+    std::io::stdout().write_all(line.as_bytes()).ok();
+    exit(0)
+}
+
+/// PLAN-1251: the 979 node CPU observer as its own operation. The Windows
+/// direct AC parent observes a case's `nodes` oracle by running the shared
+/// producer on the exact same source (`mn-worker.rs` `observe_node_facts`);
+/// a Linux runner has no parent process for a bare ELF, so the same
+/// observation is served from the worker.
+///
+/// stdin: `{"source_b64", "source_path"}`. stdout: one line
+/// `{"schema":"avworker/1","op":"node-observe","nodes":[…]|null}` — `null`
+/// when the source declares no node or the H0 observation yields none (the
+/// caller judges that as "nothing observed", never as a worker failure).
+fn node_observe() -> ! {
+    use base64::Engine;
+    use std::io::Read;
+    const REQUEST_CAP: usize = 4 * 1024 * 1024;
+    let mut buf = Vec::new();
+    match std::io::stdin()
+        .take(REQUEST_CAP as u64 + 1)
+        .read_to_end(&mut buf)
+    {
+        Ok(n) if n > REQUEST_CAP => {
+            eprintln!("request exceeds {REQUEST_CAP} bytes");
+            exit(2);
+        }
+        Ok(_) => {}
+        Err(e) => {
+            eprintln!("read stdin: {e}");
+            exit(2);
+        }
+    }
+    let req: serde_json::Value = match serde_json::from_slice(&buf) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("bad request json: {e}");
+            exit(2);
+        }
+    };
+    let source = match req["source_b64"]
+        .as_str()
+        .and_then(|b| base64::engine::general_purpose::STANDARD.decode(b).ok())
+        .ok_or("missing/invalid source_b64")
+        .and_then(|bytes| String::from_utf8(bytes).map_err(|_| "source is not utf-8"))
+    {
+        Ok(source) => source,
+        Err(error) => {
+            eprintln!("{error}");
+            exit(2);
+        }
+    };
+    let path = req["source_path"].as_str().unwrap_or("main.at");
+    let nodes = ace_av::language_source_worker::observe_node_facts(&source, path);
+    let mut line = serde_json::to_string(&serde_json::json!({
+        "schema": "avworker/1",
+        "op": "node-observe",
+        "nodes": nodes,
+    }))
+    .unwrap_or_default();
     line.push('\n');
     std::io::stdout().write_all(line.as_bytes()).ok();
     exit(0)

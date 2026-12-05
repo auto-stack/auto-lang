@@ -16,7 +16,6 @@ from ace_linux_suite import (
     CONFIG,
     LANGUAGE_PLAN,
     LANGUAGE_SCHEMA,
-    NODE_OBSERVER_BINARY,
     REPL_BINARY,
     SCHEMA,
     STDLIB_PLAN,
@@ -228,15 +227,6 @@ def _prepare_language_corpus(output, prep, *, modules, cases, win_lld, worker, c
     )
     shutil.copyfile(av_worker, output / AV_WORKER_BINARY)
     check_elf(output / AV_WORKER_BINARY)
-
-    # PLAN-1251: the direct AC lane's `nodes` oracle observer (static Linux).
-    node_observer = prep.cargo(
-        ['build', '--target', TARGET, '-p', 'ace-av', '--example', 'ace-linux-node-observe'],
-        'ace-linux-node-observe', env=env,
-    )
-    shutil.copyfile(node_observer, output / NODE_OBSERVER_BINARY)
-    check_elf(output / NODE_OBSERVER_BINARY)
-
     prep.checked(
         ['cargo', 'build', '--locked', '--target', TARGET, '--profile', 'runtime-dev',
          '-p', 'ace-text-runtime', '-p', 'ace-collections-runtime', '--target-dir', ACE / 'target'],
@@ -633,9 +623,8 @@ def prepare(output, zig, elf_linker, *, language_modules=None, language_cases=No
             check_elf(path)
         for path in (output / 'stdlib').glob('*.elf') if (output / 'stdlib').is_dir() else ():
             check_elf(path)
-        for name in ('ace-native-linux', 'mn-linux-av-runner', REPL_BINARY, NODE_OBSERVER_BINARY):
-            if (output / name).is_file():
-                check_elf(output / name)
+        for name in ('ace-native-linux', 'mn-linux-av-runner', REPL_BINARY):
+            check_elf(output / name)
         check_elf(text_object, relocatable=True)
         if not allow_dirty and (prep.checked(['git', 'rev-parse', 'HEAD']) != revision
                                 or prep.checked(['git', 'status', '--porcelain'])):

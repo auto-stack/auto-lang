@@ -426,7 +426,10 @@ fn auto_path_literal(dir: &str) -> Result<String, String> {
 /// 979 producer (`compile_age_h0` + the shared execution chain). Only runs
 /// when the ordinary parse admits a node declaration; a non-H0 node body or
 /// any other failure skips the observation (never fails the request).
-fn observe_node_facts(source: &str, path: &str) -> Option<Vec<Json>> {
+///
+/// PLAN-1251: public for the `av-worker node-observe` operation — the Linux
+/// direct AC lane's parent-side `nodes` oracle observation.
+pub fn observe_node_facts(source: &str, path: &str) -> Option<Vec<Json>> {
     use ace_core::source::{parse_program_with, SourceProfile};
     let program = parse_program_with(source, SourceProfile::Auto).ok()?;
     let has_node = program

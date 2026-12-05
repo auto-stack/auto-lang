@@ -804,7 +804,8 @@ class FixedGroups(unittest.TestCase):
     def test_linux_language_judges_the_node_cpu_oracle_on_av_and_direct_ac(self):
         """PLAN-1251: the PLAN-1095 `nodes` oracle — the AV step's own node
         report and, on direct AC, the shipped 979 observer run on the exact
-        source — is judged by exact, order-sensitive view texts per node name."""
+        source, served by `av-worker node-observe` — is judged by exact,
+        order-sensitive view texts per node name."""
         import base64
         import hashlib
         import ace_linux_suite as suite
@@ -832,10 +833,12 @@ class FixedGroups(unittest.TestCase):
         def fake(argv, cwd, env, timeout, *, input_bytes=None):
             if argv[0].name == 'n.elf':
                 return (42, b'', b'', 0.01)
-            if argv[0].name == suite.NODE_OBSERVER_BINARY:
-                self.assertEqual(argv[1:], ['main.at'])
-                self.assertEqual(input_bytes, b'n')
-                return (0, json.dumps(nodes if observer_ok[0] else None).encode('utf-8'), b'', 0.01)
+            if argv[1:] == ['node-observe']:
+                req = json.loads(input_bytes.decode('utf-8'))
+                self.assertEqual((base64.b64decode(req['source_b64']), req['source_path']), (b'n', 'main.at'))
+                return (0, json.dumps({'schema': 'avworker/1', 'op': 'node-observe',
+                                          'nodes': nodes if observer_ok[0] else None}).encode('utf-8') + b'\n',
+                        b'', 0.01)
             req = json.loads(input_bytes.decode('utf-8'))
             resp = {'schema': 'avworker/1', 'nonce': req['nonce'], 'request_hash': req['request_hash'],
                     'ok': {'recipe': req['recipe'], 'av_core_version': 'av.closures/1',
@@ -857,14 +860,12 @@ class FixedGroups(unittest.TestCase):
             observer_ok[0] = False
             self.assertTrue(any('nodes texts mismatch' in m for m in
                                 suite.judge_language_ac(ac_row, out, out, out, {}, 'n3')['mismatches']))
-            # admission refuses a direct AC nodes row when the bundle ships no observer
-            plan = {'schema': 'ace-linux-language-plan/1', 'rows': [ac_row],
-                    'expected_cells': [[ac_row['case'], ac_row['check'], ac_row['backend']]]}
-            bundle = out / 'bundle'
-            bundle.mkdir()
-            (bundle / suite.LANGUAGE_PLAN).write_text(json.dumps(plan), encoding='utf-8')
-            with self.assertRaisesRegex(ValueError, 'node-observer is missing'):
-                suite.admit_language_plan(bundle, {'files': {}})
+            # a worker without the operation (an older bundle) is a named failure
+            with mock.patch.object(suite, 'invoke', side_effect=[
+                    (42, b'', b'', 0.01), (2, b'', b'unknown request', 0.01)]):
+                stale = suite.judge_language_ac(ac_row, out, out, out, {}, 'n4')
+            self.assertEqual(stale['result'], 'FAIL')
+            self.assertTrue(any('no node report' in m for m in stale['mismatches']))
 
 
     def test_incompatible_packages_remain_separate(self):

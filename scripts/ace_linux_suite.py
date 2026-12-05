@@ -28,8 +28,6 @@ EXPECTED_HELLO = b'Hello, world!\n'
 BINARIES = ('ace-native-linux', 'mn-linux-av-runner', 'elf-linker')
 REPL_BINARY = 'av-repl'
 AV_WORKER_BINARY = 'av-worker'
-# PLAN-1251: the 979 node CPU observer shipped for the direct AC `nodes` oracle.
-NODE_OBSERVER_BINARY = 'node-observer'
 LANGUAGE_PLAN = 'language-plan.json'
 STDLIB_PLAN = 'stdlib-plan.json'
 HELLO_FILES = ('hello.at', 'hello.abc', 'av-owner.txt', 'hello-ac.elf')
@@ -133,10 +131,7 @@ def admit_language_plan(bundle, manifest):
                 raise ValueError(f"PREPARATION_REQUIRED: duplicate project path for {row['case']}/{row['check']}")
         if row['state'] != 'RUN':
             continue
-        if (row['backend'] == 'ac-direct' and (row['expect'].get('nodes') or [])
-                and NODE_OBSERVER_BINARY not in files):
-            raise ValueError(f'PREPARATION_REQUIRED: {NODE_OBSERVER_BINARY} is missing for the '
-                             f"nodes oracle of {row['case']}/{row['check']}")
+
         prepared = row.get('prepared') or {}
         if row['backend'] in ('ac-direct', 'a2r') and prepared.get('status') == 'ready':
             artifact = prepared.get('artifact')
@@ -165,8 +160,6 @@ def admit_bundle(bundle, revision, manifest_sha256):
         runnable.append(REPL_BINARY)
     if has_lang:
         runnable.append(AV_WORKER_BINARY)
-    if NODE_OBSERVER_BINARY in files:
-        runnable.append(NODE_OBSERVER_BINARY)
     roots = {*runnable, *HELLO_FILES, 'linux-text.o', CONFIG, 'ace_linux_suite.py'}
     if has_lang and LANGUAGE_PLAN in files:
         roots.add(LANGUAGE_PLAN)
@@ -517,13 +510,21 @@ def judge_language_ac(row, bundle, output, work, env, tag):
         trap, result_frame, stderr = _language_transport(code, stderr, nonce_hex)
         observed_nodes = []
         if expect.get('nodes'):
-            # the same 979 producer the Windows parent runs on the exact source
+            # the same 979 producer the Windows parent runs on the exact source,
+            # served by the bundled worker
             ncode, nstdout, nstderr, _ = invoke(
-                [bundle / NODE_OBSERVER_BINARY, row['virtual_path']], work, env, 10,
-                input_bytes=row['source_text'].encode('utf-8'))
-            observed_nodes = (json.loads(nstdout.decode('utf-8')) or []) if ncode == 0 else None
+                [bundle / AV_WORKER_BINARY, 'node-observe'], work, env, 10,
+                input_bytes=json.dumps({
+                    'source_b64': base64.b64encode(row['source_text'].encode('utf-8')).decode('ascii'),
+                    'source_path': row['virtual_path'],
+                }).encode('utf-8'))
+            observed_nodes = None
+            if ncode == 0:
+                report = json.loads(nstdout.decode('utf-8'))
+                if report.get('schema') == 'avworker/1' and report.get('op') == 'node-observe':
+                    observed_nodes = report.get('nodes') or []
             if observed_nodes is None:
-                mismatches.append(f'{NODE_OBSERVER_BINARY} exited {ncode}: '
+                mismatches.append(f'av-worker node-observe gave no node report (exit {ncode}): '
                                   f'{nstderr.decode("utf-8", "replace")[:300]}')
         (output / f'{tag}.stdout').write_bytes(stdout)
         (output / f'{tag}.stderr').write_bytes(stderr)
@@ -1050,7 +1051,6 @@ def run_bundle(bundle, revision, manifest_sha256, output, *, stage, test_name=No
         exec_names.add(REPL_BINARY)
     if has_lang:
         exec_names.add(AV_WORKER_BINARY)
-        exec_names.add(NODE_OBSERVER_BINARY)
     for name in manifest['files']:
         if name in exec_names or name.endswith('.elf'):
             path = bundle / name
