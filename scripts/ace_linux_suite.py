@@ -114,6 +114,15 @@ def admit_language_plan(bundle, manifest):
     for row in rows:
         if hashlib.sha256(row['source_text'].encode('utf-8')).hexdigest() != row['source_sha256']:
             raise ValueError(f"PREPARATION_REQUIRED: source SHA-256 drift for {row['case']}/{row['check']}")
+        project = row.get('project')
+        if project is not None:
+            paths = [project['entry_path']]
+            for extra in project['files']:
+                if hashlib.sha256(extra['text'].encode('utf-8')).hexdigest() != extra['sha256']:
+                    raise ValueError(f"PREPARATION_REQUIRED: project file SHA-256 drift for {extra['path']}")
+                paths.append(extra['path'])
+            if len(set(paths)) != len(paths):
+                raise ValueError(f"PREPARATION_REQUIRED: duplicate project path for {row['case']}/{row['check']}")
         if row['state'] != 'RUN':
             continue
         prepared = row.get('prepared') or {}
@@ -289,6 +298,15 @@ def _language_run_error(exit_code, stderr_bytes, lang_nonce_hex):
     return msg_line
 
 
+def _project_hashes(row):
+    """The entry source plus every sibling module: a project diagnostic is
+    bound to the FAILING file's source hash, which need not be the entry."""
+    hashes = {row['source_sha256']}
+    for extra in (row.get('project') or {}).get('files', []):
+        hashes.add(extra['sha256'])
+    return hashes
+
+
 def judge_language_av(row, bundle, output, work, env, tag):
     store = work / f'store-{tag}'
     store.mkdir(parents=True, exist_ok=True)
@@ -303,6 +321,14 @@ def judge_language_av(row, bundle, output, work, env, tag):
         'caps': row['caps'],
         'store_root': str(store),
     }
+    project = row.get('project')
+    if project is not None:
+        req['project'] = {
+            'entry_path': project['entry_path'],
+            'files': [{'path': extra['path'],
+                       'source_b64': base64.b64encode(extra['text'].encode('utf-8')).decode('ascii')}
+                      for extra in project['files']],
+        }
     req['request_hash'] = hashlib.sha256(
         json.dumps(req, sort_keys=True, separators=(',', ':')).encode('utf-8')
     ).hexdigest()
@@ -414,7 +440,7 @@ def judge_language_ac(row, bundle, output, work, env, tag):
         se = prepared.get('source_error')
         if not se or se.get('schema') != 'mn.source-diagnostic/1':
             mismatches.append(f'missing mn.source-diagnostic/1 envelope: {prepared.get("code")}')
-        elif se.get('source_sha256') != row['source_sha256']:
+        elif se.get('source_sha256') not in _project_hashes(row):
             mismatches.append('mn.source-diagnostic/1 source_sha256 mismatch')
         elif comp['kind'] != 'error':
             mismatches.append(f'unexpected frontend diagnosis: {prepared.get("message")}')
@@ -480,7 +506,7 @@ def judge_language_a2r(row, bundle, output, work, env, tag):
         diag = prepared.get('diagnostics')
         if not diag or diag.get('schema') != 'a2x.source-diagnostic/1':
             mismatches.append(f'missing a2x.source-diagnostic/1 envelope: {prepared.get("detail")}')
-        elif diag.get('source_sha256') != row['source_sha256']:
+        elif diag.get('source_sha256') not in _project_hashes(row):
             mismatches.append('a2x.source-diagnostic/1 source_sha256 mismatch')
         elif comp['kind'] != 'error':
             mismatches.append(f'unexpected frontend diagnosis: {prepared.get("detail")}')

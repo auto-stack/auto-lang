@@ -51,28 +51,13 @@ pub fn build_direct_ac_linux(
     lang_nonce: u64,
 ) -> LinuxAcBuildOutcome {
     if src.len() > config::MAX_INPUT_BYTES {
-        return LinuxAcBuildOutcome::Error {
-            code: "mn.unsupported.input-size".into(),
-            message: format!("source is {} bytes, above the frozen input cap", src.len()),
-        };
+        return oversized(src.len());
     }
     match recipe {
         "ac/mir-native-scalar-v1" => {
             let compiled = match driver::compile_escalating(src, caps) {
                 Ok(c) => c,
-                Err(failure) => {
-                    let err = sd::mn_error_from_compile_failure(
-                        src,
-                        "mn.at",
-                        failure,
-                        sd::Operation::cold(src),
-                    );
-                    return LinuxAcBuildOutcome::Diagnosed {
-                        code: err.code().to_string(),
-                        message: err.message().to_string(),
-                        source_error: err.source_diagnostic().cloned(),
-                    };
-                }
+                Err(failure) => return diagnosed(src, "mn.at", failure),
             };
             let snapshot = fnv1a64(src.as_bytes());
             let module = match ace_lowering::lower_checked_auto_language(
@@ -81,12 +66,7 @@ pub fn build_direct_ac_linux(
                 snapshot,
             ) {
                 Ok(m) => m,
-                Err(e) => {
-                    return LinuxAcBuildOutcome::Error {
-                        code: "mn.unsupported.adapter".into(),
-                        message: format!("{e:?}"),
-                    };
-                }
+                Err(e) => return adapter_error(&e),
             };
             build_module_elf(
                 module,
@@ -101,19 +81,7 @@ pub fn build_direct_ac_linux(
         "ac/mir-native-language-v1" => {
             let compiled = match driver::compile_language(src, "mn.at", caps) {
                 Ok(c) => c,
-                Err(failure) => {
-                    let err = sd::mn_error_from_compile_failure(
-                        src,
-                        "mn.at",
-                        failure,
-                        sd::Operation::cold(src),
-                    );
-                    return LinuxAcBuildOutcome::Diagnosed {
-                        code: err.code().to_string(),
-                        message: err.message().to_string(),
-                        source_error: err.source_diagnostic().cloned(),
-                    };
-                }
+                Err(failure) => return diagnosed(src, "mn.at", failure),
             };
             let snapshot = fnv1a64(src.as_bytes());
             let module = match ace_lowering::lower_checked_auto_language(
@@ -122,12 +90,7 @@ pub fn build_direct_ac_linux(
                 snapshot,
             ) {
                 Ok(m) => m,
-                Err(e) => {
-                    return LinuxAcBuildOutcome::Error {
-                        code: "mn.unsupported.adapter".into(),
-                        message: format!("{e:?}"),
-                    };
-                }
+                Err(e) => return adapter_error(&e),
             };
             build_module_elf(
                 module,
@@ -143,6 +106,79 @@ pub fn build_direct_ac_linux(
             code: "mn.worker.request".into(),
             message: format!("unsupported direct AC recipe `{other}`"),
         },
+    }
+}
+
+/// PLAN-1251: the multi-file twin of `build_direct_ac_linux`. The entry
+/// source and its sibling modules ride exactly the `project` map the Windows
+/// parent hands `mn-worker` (`request_language_project`): the same project
+/// front door, language lowering, ELF emission and link as the single-file
+/// path.
+#[allow(clippy::too_many_arguments)]
+pub fn build_direct_ac_linux_project(
+    entry_path: &str,
+    files: std::collections::BTreeMap<String, String>,
+    entry: &str,
+    caps: &[String],
+    workdir: &Path,
+    out_elf: &Path,
+    text_lib_linux: &Path,
+    collections_lib_linux: &Path,
+    lang_nonce: u64,
+) -> LinuxAcBuildOutcome {
+    let total_bytes: usize = files.values().map(|s| s.len()).sum();
+    if total_bytes > config::MAX_INPUT_BYTES {
+        return oversized(total_bytes);
+    }
+    let Some(entry_src) = files.get(entry_path) else {
+        return LinuxAcBuildOutcome::Error {
+            code: "mn.worker.request".into(),
+            message: format!("project entry path `{entry_path}` is not among the project files"),
+        };
+    };
+    let snapshot = fnv1a64(entry_src.as_bytes());
+    let compiled = match driver::compile_language_project(entry_path, files, caps) {
+        Ok(c) => c,
+        Err((failing_path, failing_src, failure)) => {
+            return diagnosed(&failing_src, &failing_path, failure)
+        }
+    };
+    let module =
+        match ace_lowering::lower_checked_auto_language(compiled.checked(), entry, snapshot) {
+            Ok(m) => m,
+            Err(e) => return adapter_error(&e),
+        };
+    build_module_elf(
+        module,
+        entry,
+        workdir,
+        out_elf,
+        text_lib_linux,
+        collections_lib_linux,
+        lang_nonce,
+    )
+}
+
+fn oversized(bytes: usize) -> LinuxAcBuildOutcome {
+    LinuxAcBuildOutcome::Error {
+        code: "mn.unsupported.input-size".into(),
+        message: format!("source is {bytes} bytes, above the frozen input cap"),
+    }
+}
+
+fn adapter_error(e: &ace_lowering::AdapterError) -> LinuxAcBuildOutcome {
+    LinuxAcBuildOutcome::Error {
+        code: "mn.unsupported.adapter".into(),
+        message: format!("{e:?}"),
+    }
+}
+
+fn diagnosed(src: &str, path: &str, failure: sd::CompileFailure) -> LinuxAcBuildOutcome {
+    let err = sd::mn_error_from_compile_failure(src, path, failure, sd::Operation::cold(src));
+    LinuxAcBuildOutcome::Diagnosed {
+        code: err.code().to_string(),
+        message: err.message().to_string(),
+        source_error: err.source_diagnostic().cloned(),
     }
 }
 

@@ -602,6 +602,102 @@ class FixedGroups(unittest.TestCase):
                 self.assertEqual(bad_av['result'], 'FAIL')
                 self.assertTrue(any('result mismatch' in m for m in bad_av['mismatches']))
 
+    def test_linux_language_multifile_project_rides_all_three_backends(self):
+        """PLAN-1251: a case with sibling modules reaches the workers as the
+        same `project` the Windows parents send; a drifting or duplicated
+        sibling is rejected before execution and a sibling-bound diagnostic
+        is judged against the sibling's own source hash."""
+        import base64
+        import hashlib
+        import importlib
+        import ace_linux_suite as suite
+
+        spec = importlib.util.spec_from_file_location('prepare_ace_linux', ROOT / 'scripts' / 'prepare_ace_linux.py')
+        prep = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(prep)
+        entry = 'use model.Item\nuse std.json: encode\nuse pkg.util.run\nfn main() int { return 42 }\n'
+        model = 'pub type Item { code Str }\n'
+        util = 'pub fn run() int { return 1 }\n'
+        sha = lambda text: hashlib.sha256(text.encode('utf-8')).hexdigest()  # noqa: E731
+        files = [{'path': 'model.at', 'text': model, 'sha256': sha(model)},
+                 {'path': 'util.at', 'text': util, 'sha256': sha(util)},
+                 {'path': 'pkg/lib.at', 'text': util, 'sha256': sha(util)},
+                 {'path': 'other/leaf.at', 'text': util, 'sha256': sha(util)}]
+        uses = prep._source_uses([entry, *(f['text'] for f in files)])
+        modules = prep._a2r_package_modules(files, uses)
+        # `use model.Item` names the entry package; `use std.json:` a foreign
+        # package; `use pkg.util.run` package `pkg`; an unimported sibling stays `app`.
+        self.assertEqual([(m['path'], m['package']) for m in modules],
+                         [('model.at', 'app'), ('util.at', 'pkg'), ('pkg/lib.at', 'app'), ('other/leaf.at', 'app')])
+        self.assertEqual(sorted(set(uses)), [('', 'model'), ('pkg', 'util'), ('std', 'json')])
+
+        project = {'entry_path': 'main.at', 'files': files}
+        src_sha = sha(entry)
+        row = {
+            'case': 'av.parity.1124.json-csv-packages', 'check': 'av', 'backend': 'av',
+            'recipe': 'ac-av/language-source-run-v1', 'entry': 'd_main',
+            'caps': ['ac.source.language.av/v1'], 'state': 'RUN', 'skip': None,
+            'virtual_path': 'main.at', 'source_text': entry, 'source_sha256': src_sha,
+            'expect': {'completion': {'kind': 'success'}, 'exit': 42, 'stdout': {'text': ''}, 'stderr': {'text': ''}},
+            'project': project,
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            seen = {}
+
+            def fake_av(argv, cwd, env, timeout, *, input_bytes=None):
+                req = json.loads(input_bytes.decode('utf-8'))
+                seen['project'] = req['project'] if 'project' in req else None
+                resp = {'schema': 'avworker/1', 'nonce': req['nonce'], 'request_hash': req['request_hash'],
+                        'ok': {'recipe': req['recipe'], 'av_core_version': 'av.closures/1',
+                               'steps': [{'outcome': 'exit', 'value': 42,
+                                          'console': {'stdout_b64': '', 'stderr_b64': ''}}]}}
+                return (0, (json.dumps(resp) + '\n').encode('utf-8'), b'', 0.01)
+            with mock.patch.object(suite, 'invoke', side_effect=fake_av):
+                self.assertEqual(suite.judge_language_av(row, out, out, out, {}, 'p0')['result'], 'PASS')
+            self.assertEqual(seen['project'], {
+                'entry_path': 'main.at',
+                'files': [{'path': f['path'], 'source_b64': base64.b64encode(f['text'].encode('utf-8')).decode('ascii')}
+                          for f in files]})
+            single = copy.deepcopy(row)
+            seen.clear()
+            with mock.patch.object(suite, 'invoke', side_effect=fake_av):
+                suite.judge_language_av(single, out, out, out, {}, 'p1')
+            self.assertNotIn('project', seen)
+
+            # A diagnostic bound to the FAILING sibling file is the same verdict
+            # as one bound to the entry; an unrelated hash is not.
+            ac_row = copy.deepcopy(row)
+            ac_row['backend'] = ac_row['check'] = 'ac-direct'
+            ac_row['expect'] = {'completion': {'kind': 'error', 'stage': 'typecheck', 'code': 'source.type'}}
+            ac_row['prepared'] = {'status': 'diagnosed', 'source_error': {
+                'schema': 'mn.source-diagnostic/1', 'source_sha256': sha(model), 'primary': 0,
+                'causes': [{'stage': 'typecheck', 'code': 'source.type', 'message': 'bad'}]}}
+            self.assertEqual(suite.judge_language_ac(ac_row, out, out, out, {}, 'p2')['result'], 'PASS')
+            ac_row['prepared']['source_error']['source_sha256'] = sha('unrelated')
+            self.assertTrue(any('source_sha256 mismatch' in m for m in
+                                suite.judge_language_ac(ac_row, out, out, out, {}, 'p3')['mismatches']))
+
+            # Admission: the intact project passes; a drifting sibling hash and
+            # a duplicate sibling path are refused before any execution.
+            bundle = out / 'bundle'
+            bundle.mkdir()
+            plan = {'schema': 'ace-linux-language-plan/1', 'rows': [row],
+                    'expected_cells': [[row['case'], row['check'], row['backend']]]}
+            plan_file = bundle / suite.LANGUAGE_PLAN
+            plan_file.write_text(json.dumps(plan), encoding='utf-8')
+            self.assertEqual(len(suite.admit_language_plan(bundle, {'files': {}})['rows']), 1)
+            drift = copy.deepcopy(plan)
+            drift['rows'][0]['project']['files'][0]['text'] = model + '// drift\n'
+            plan_file.write_text(json.dumps(drift), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'project file SHA-256 drift'):
+                suite.admit_language_plan(bundle, {'files': {}})
+            dup = copy.deepcopy(plan)
+            dup['rows'][0]['project']['files'].append(dict(files[0]))
+            plan_file.write_text(json.dumps(dup), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'duplicate project path'):
+                suite.admit_language_plan(bundle, {'files': {}})
+
 
     def test_incompatible_packages_remain_separate(self):
         self.assertEqual(len(fixed.invocations(fixed.select(['lexer', 'parser'], self.value, self.groups))), 2)
