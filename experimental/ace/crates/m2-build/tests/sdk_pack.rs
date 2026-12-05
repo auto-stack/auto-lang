@@ -401,14 +401,20 @@ fn p986_run_dispatches_only_the_requested_targets_exe() {
             "run:t1",
         )
         .expect("pack");
-    for (target, spawns) in [(TargetKind::A2r, "a2r"), (TargetKind::A2c, "a2c")] {
-        let err = M2Build::new(&root.join(spawns))
+    for target in [TargetKind::A2r, TargetKind::A2c] {
+        let mut consumer = M2Build::new(&root.join(target.name()));
+        let err = consumer
             .run_sdk(&sdk, target, "run:t1")
             .expect_err("a backend that is not packed must be refused");
         assert_eq!(err.code, "m2build.run.requires-build-lane", "{err}");
         assert!(
-            err.detail.contains(&format!("target `{}`", spawns)),
+            err.detail.contains(&format!("target `{}`", target.name())),
             "the rejection names the requested target: {err}"
+        );
+        assert!(
+            consumer.spawn_counts().is_empty(),
+            "a refused backend spawns nothing: {:?}",
+            consumer.spawn_counts()
         );
     }
     let mut consumer = M2Build::new(&root.join("native"));

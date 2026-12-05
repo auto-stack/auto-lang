@@ -16,7 +16,8 @@
   **PLAN-1117 delta**：a2r 车道发射腿改走普通语言通道（session-less，
   `auto.a2x.rust.language.fileset/1`），a2c/a2py 不动。
 - 预编译消费 lane（`ac-build run --sdk`）：先 selection 准入→runtime 兼容核对
-  →再 dispatch；AV 进程内、native/a2r 走 SDK 内预编译 exe、a2py 经声明解释器
+  →再 dispatch；AV 进程内、native/a2r 只走 SDK 内**该目标自己**的预编译 exe（`targets/<target>/`，
+  不以其他后端的 exe 代跑；PLAN-986）、a2py 经声明解释器
   执行生成的 `a2x_main.py` runner；缺预编译产物=具名拒绝
   `m2build.run.requires-build-lane`，不以 emit 冒 run。
 - 候选 SDK：单根可重定位目录（`install-manifest.json` + `sources/` +
