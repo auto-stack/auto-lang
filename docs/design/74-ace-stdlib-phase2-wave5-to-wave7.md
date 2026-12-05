@@ -1,6 +1,6 @@
 # Design 74: ACE 标准库二期演进——基础补强、并发网络硬实力与六端全绿闭环（Wave 5 – Wave 7）
 
-- **状态**: `active`（Wave 5 `PLAN-1236..1238` 与 Wave 6 `PLAN-1241..1243` 已全部 `archived` 落主；Wave 7 `PLAN-1245..1247` `drafting` 已建档）
+- **状态**: `completed`（Wave 5 `PLAN-1236..1238`、Wave 6 `PLAN-1241..1243`、Wave 7 `PLAN-1245..1247` 与 `PLAN-1248`/`PLAN-1250` 已全部 `archived` 落主，全 97 模块闭环）
 - **日期**: 2026-12-05
 - **前置基线**: [Design 72: ACE 模块化标准库演进（Wave 1 – Wave 4，11/11 `archived`）](72-ace-modular-stdlib-evolution.md)
 - **关联文档**:
@@ -48,7 +48,7 @@
 | **Wave 6** | **[PLAN-1243 `sys.fs` 高级原语、`sys.info`、`sys.dl` 与 `std.tz`](../plans/archive/1243-m2-fs-advanced-info-dl-and-timezone.md)** | `std.tz`（纯 Auto 时区与 DST）+ `std.fsx`（链接/`flock`/`mmap`/监听）+ `env_list_keys`/`sys.info`/`sys.dl` | 关闭 D4（OS 系统能力完备） | `archived（7/7 已落主）` |
 | **Wave 7** | **[PLAN-1245 高级密码学、KDF、Curve25519 与 X.509](../plans/archive/1245-m2-advanced-crypto-kdf-ecc-and-x509.md)** | SHA-512 / BLAKE3、AES-GCM、PBKDF2/Argon2id、Ed25519 / X25519、PEM / ASN.1 DER / X.509 解析 | 关闭 D5（现代安全生态） | `archived（7/7 已完成，10/10 三端全绿）` |
 | **Wave 7** | **[PLAN-1246 现代归档、二进制编码、JSON Writer 与 `std.db`](../plans/archive/1246-m2-tar-zipwrite-binenc-jsonwriter-and-db.md)** | `std.tar`（`.tar`/`.tar.gz`）、ZIP Deflate 写入、Base32/Base64URL、CBOR/MsgPack、统一 JSON Writer 与 `std.db` | 关闭 D5（数据与归档闭环） | `archived（7/7 已完成，5/5 三端全绿）` |
-| **Wave 7** | **[PLAN-1247 六端全绿闭环、项目级 `use.c`/`use.rs` 与泛型 Spec 契约](../plans/1247-m2-six-backend-closure-project-ffi-and-generic-specs.md)** | `AV/C` 与 `AV/Rust` 补齐 L1 `sys.*`、`A2R`/`A2PY` 六端矩阵全绿、开放项目级 `use.c`/`use.rs` 与容器/IO 泛型 Spec 化 | 六端全绿 + 超越四门对标语言 | `drafting（0/7 已建档）` |
+| **Wave 7** | **[PLAN-1247 六端全绿闭环、项目级 `use.c`/`use.rs` 与泛型 Spec 契约](../plans/archive/1247-m2-six-backend-closure-project-ffi-and-generic-specs.md)** | `AV/C` 与 `AV/Rust` 补齐 L1 `sys.*`、`A2R`/`A2PY` 六端矩阵全绿、开放项目级 `use.c`/`use.rs` 与容器/IO 泛型 Spec 化 | 六端全绿 + 超越四门对标语言 | `archived（7/7 已完成，六端全绿）` |
 | **Wave 7-C Slice 1** | **[PLAN-1248 A2R L1 157/157 平台运行时与 `use.c` C Provider 接线](../plans/archive/1248-ace-a2r-l1-stdlib-and-c-provider.md)** | `a2x_runtime` 补齐全部 48 个缺失 `a2x_*` 平台原语（`157/157` 覆盖）、A2R `use.c` 准备闭包验证与链接/DLL 打包 | 关闭 `D-1169-02`（A2R 侧）与 A2R L1 矩阵全绿 | `archived（6/6 已交付）` |
 | **Wave 7-C Slice 2** | **[PLAN-1250 A2R/A2PY 富 `ResourceSig` 外语桥与 A2PY `use.c` C Provider 接线](../plans/archive/1250-ace-a2x-rich-foreign-bridge-and-a2py-c-provider.md)** | A2R/A2PY 精确参数序、多 `ViewText`、0 参、`Handle`、受检 `I64/U64/Handle` 返回与 A2PY 动态多 provider DLL 装载 | 彻底关闭 `D-1169-02`（A2R+A2PY 双车道） | `archived（6/6 已交付）` |
 
