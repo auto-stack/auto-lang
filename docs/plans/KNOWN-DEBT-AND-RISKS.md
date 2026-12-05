@@ -7833,3 +7833,27 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **现象**：Wave 5o（`85796eec81`）改 `auto-source.at` 后未重冻 age-package 哈希；另 Wave 5a/5c/5d/5l 改两面共用规则（`lbrace` `cut: true`、`age-handler-param-name`、`age-var-name`、`age-on-try-body` 等）使 age-component 哈希漂移而未重冻，且被 D-1190-05 的 Closures 首失短路掩盖。
 
 - **关闭记录**：`1764c00db9` 具名重冻 age-package `3077950b…→2277fcd2…` 与 age-component `c94f79d2…→256d235f…`；`1246c3e3b7` 新增独立用例 `p981_age_component_grammar_id_is_frozen`，不再依赖被短路的逐行循环。D-1190-05（Closures/Aggregates/Scheduler）本身仍 OPEN，owner 不变。
+
+## D-1216-04 — ace-av 三条源码负控既有红未具名登记：`plan1079` 混合宽度、`plan1100`/`plan1101` 旧方言诊断类别（OPEN，2026-12-06 PLAN-1216 收尾 `cargo t ace-av` 实测）
+
+- **现象**：`plan1079_language_semantics::conversions_are_checked_and_mixed_widths_are_source_rejections`（`1i64 + 1` 应报源码诊断却 `Ok`）；`plan1100_platformer2d_av::p1100_original_dialect_is_named_rejected` 与 `plan1101_platformer3d_av::p1101_original_dialect_is_named_rejected`（旧式 `var state = 0` 模型仍被拒，但诊断是 `source.undefined` 而非用例要求的 `syntax` 类）。
+
+- **归因**：三条在 PLAN-1216 首波之前的 `a4756b8632` 上同样失败，早于 PLAN-1216。
+
+- **owner**：PLAN-1079（数值转换检查）/ PLAN-1100、PLAN-1101（原方言具名拒）。**关闭条件**：三条用例恢复绿，或按实际合同更新期望并留证。
+
+## D-1216-05 — `io_seam_1147_ac_used_wide_type_still_rejected` 回归：AC 车道上"使用了的 i64 不应构建"现已能构建（OPEN，2026-12-06 PLAN-1216 收尾 `cargo t ace-av` 实测）
+
+- **现象**：`io_seam_1147.rs:1046` 断言 `a used i64 must not build` 失败，观察到 `exit=Some(0)`。
+
+- **归因**：`a4756b8632` 上绿；二分（好 `a4756b8632` / 坏 master `ed301e59e3`，两端均实测）首坏提交 `82cbed399ef`（PLAN-1224 AC native package stdlib / OutBytes / SQLite）。非 PLAN-1216 引入。
+
+- **owner**：PLAN-1224。**关闭条件**：用例恢复绿，或确认 i64 支持属预期合同并更新期望。
+
+## D-1216-06 — `auto-kanban` 在 ACE 入口报 `global.shared-store: field type cannot cross widget programs`（OPEN，2026-12-06 PLAN-1216 收尾产品入口实跑）
+
+- **现象**：`AUTO_UI_ENGINE=ace auto-ui-tool.exe --internal-vm-exec-ace D:/autostack/auto-kanban/src/front/app.at` 打印 topology 行后 `rc=1`，`VM_SESSION_FATAL: ace node desktop app lane: global.shared-store: field type cannot cross widget programs`。
+
+- **背景**：PLAN-1216 的原始阻塞（`assigns undeclared model field meta`）已消失；auto-os PLAN-064 已将该 App 记为"退役核销"。
+
+- **owner**：auto-kanban（已退役）/ auto-ui `global.shared-store` 跨组件字段类型校验。**关闭条件**：随退役处置具名关闭，或修复后入口进入运行期。

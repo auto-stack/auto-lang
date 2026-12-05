@@ -163,26 +163,67 @@ archived_at: 2026-12-06
 
 - 修复前对照（master `004302fde9`）：`ace-core` 全量 1168 passed / **3** failed，其中
   `p981_age_package_grammar_id_is_frozen` 为 1216 引入的新红；`ace-av --test conformance plan1216` 17/17。
-- `ace-av --test conformance` 全量在裸 `cargo test` 下 1957 passed / 79 failed，红项集中在
-  c_provider（`cl` spawn Deadline）、crypto/x509、py_lane、io_seam 等依赖预编工具或外部工具链的用例，
-  属环境/入口口径（日常口径为 `cargo t ace-av`），不充 PASS；与本计划相关的 `plan1216`、
-  `live_session`、`component_event_sessions` 以定向过滤为准。
+- **`cargo t ace-av` 固定组（日常口径，主检出单实例，master `ed301e59e3`）**：准备
+  `python scripts/fixed-tests.py ace-av --prepare-only` 38s；执行 1536.8s，**2257 例：2225 passed / 32 failed / 34 skipped**。
+  32 条红逐条对账，**零条归本计划**：
+  - 已登记环境红 20：`c_provider_1125` ×8、`py_lane_probe_1094` ×7、`import_fixture_1148` ×5（D-1097-19 所列）。
+  - 已登记 strict 负控红 2：`plan981_age_package_av::p107_chart_*`（D-1097-19 及后继）。
+  - 并行负载红，隔离重放转绿 5：`crypto_x509_1245_v03b_ecc_ed25519_verify`、`crypto_x509_1245_v04b_x509_ed25519_verify`、
+    `stdlib_sys_973::sys973_v03_process_spawn_capture_timeout_exit`（台账已登记墙钟预算项）、
+    `bits_mathx_fmt_prng_1236_v03_zero_os_and_a2r_parity`、`crypto_1229_v01a_hmac_hkdf_av`。
+  - 台账已登记的负载断言红 1：`bstr_1064_v01_large_64k_a2r`。
+  - 既有红、本次补登记 3：`plan1079_language_semantics::conversions_are_checked_and_mixed_widths_are_source_rejections`、
+    `plan1100_platformer2d_av::p1100_original_dialect_is_named_rejected`、`plan1101_platformer3d_av::p1101_original_dialect_is_named_rejected`
+    ——在 1216 首波之前的 `a4756b8632` 上同样失败（D-1216-04）。
+  - 他计划回归 1：`io_seam_1147::io_seam_1147_ac_used_wide_type_still_rejected`——`a4756b8632` 上绿，
+    二分首坏提交 `82cbed399ef`（PLAN-1224，两端均实测；D-1216-05）。
+  合计 20 + 2 + 5 + 1 + 3 + 1 = 32。
 - **既有红（均在 1216 首波之前的提交 `a4756b8632` 上以同一断言复现，不归本计划）**：
   - `plan1072_component_style::p1072_untyped_scalar_field_stays_rejected`（core）
   - `plan981_grammar_scope::p981_grammar_ids_match_the_recorded_frozen_values`（Closures/Aggregates/Scheduler，D-1190-05）
   - `plan981_age_package_av::p107_chart_empty_model_list_uses_the_handler_record_shape`、`p107_legacy_chart_label_reads_snapshot_the_list_text`（av；前一条已登记为 D-1097-19，2026-12-01 即在干净 master 上红）
 
-**产品原入口（AC-02 后半）**：`auto-ui-tool --internal-vm-exec-ace` 的逐 App 实测由下游
-auto-os PLAN-064 执行并留有收据（该计划已归档 103/103，见其 `docs/reports/plan-064-ace-migration-closeout.md`）。
-本次收尾未重跑产品入口，沿用其记录。
+**产品原入口（AC-02 后半，本次实跑）**：工具 `D:/autostack/auto-ui/target/debug/auto-ui-tool.exe`
+（构建于 2026-12-05 22:48，晚于 Wave 5s 合入；本计划收尾提交仅改测试与冻结常量，不影响编译器行为）。
+命令形式沿用 auto-os PLAN-064：`AUTO_UI_ENGINE=ace auto-ui-tool.exe --internal-vm-exec-ace <app>/src/front/app.at`，
+在 `D:/autostack/auto-ui` 下逐个串行执行，每例 40s 窗口后由 `timeout` 结束。
+判据经负控验证：故意写坏的入口（`let let x = 1`）不打印 topology 行、`rc=1`、
+`VM_SESSION_FATAL: … source.age.structure …`；因此"打印 `[ace-desktop] topology: merged` + 无 `source.*`/`FATAL`
++ 进程存活到窗口结束（`rc=124`）"等价于源码准备通过并进入运行期。
+
+| App（原始项） | 入口 | rc | 结果 |
+|---|---|---|---|
+| `auto-reader`（A18） | `auto-reader/src/front/app.at` | 124 | 通过，有 API 请求 |
+| `auto-solitaire`（A05） | `auto-solitaire/src/front/app.at` | 124 | 通过 |
+| `auto-tetris`（A06） | `auto-tetris/src/front/app.at` | 124 | 通过，有 API 请求 |
+| `auto-calendar`（A16） | `auto-calendar/src/front/app.at` | 124 | 通过，有 API 请求 |
+| `auto-chat`（A17） | `auto-chat/src/front/app.at` | 124 | 通过 |
+| `auto-database`（A25） | `auto-database/src/front/app.at` | 124 | 通过 |
+| `auto-term`（A04） | `auto-term/app/src/front/app.at` | 124 | 通过，大量 API 请求 |
+| `jade-edit`（A10） | `jade-edit/src/front/app.at` | 124 | 通过 |
+| `auto-weather`（A14） | `auto-weather/src/front/app.at` | 124 | 通过，有 API 请求 |
+| `auto-explorer`（A26） | `auto-explorer/src/front/app.at` | 124 | 通过，有 API 请求 |
+| `auto-todo`（A13） | `auto-todo/src/front/app.at` | 124 | 通过，有 API 请求 |
+| `auto-blog`（A19） | `auto-blog/src/front/app.at` | 124 | 通过，有 API 请求 |
+| `auto-paint`（A23） | `auto-paint/src/front/app.at` | 124 | 通过 |
+| `auto-monitor`（A24） | `auto-monitor/src/front/app.at` | 124 | 通过，有 API 请求 |
+| `auto-kanban`（A01） | `auto-kanban/src/front/app.at` | 1 | **未通过**：`VM_SESSION_FATAL: global.shared-store: field type cannot cross widget programs` |
+
+14/15 通过；原始诊断（`assigns undeclared model field`、`.store.waste_card is not a field`、
+`cannot project Store declarations`、`expected fn, found widget/store`、`found link`、`found future`）均不再出现。
+`auto-kanban` 的原始阻塞已消失，但该 App 现停在另一条运行期错误上；auto-os PLAN-064 已将其记为"退役核销"，
+不计入通过，登记为 D-1216-06。A19/A23/A24 对应的 App 均能进入运行期，与 §8 关于 `.await` 的裁定一致。
+下游 auto-os PLAN-064 的逐 App 收据（已归档 103/103）作为补充记录保留。
 
 ## §8 验收对账
 
-- **AC-01**：3 组修复落地；`ace-core` 全量零新增失败（仅 2 条既有红），`ace-av` `plan1216` 全绿。
+- **AC-01**：3 组修复落地；`ace-core` 全量零新增失败（仅 2 条既有红）；`ace-av` `plan1216` 22/22，
+  `cargo t ace-av` 固定组 32 条红逐条对账零条归本计划（见 §7）。
 - **AC-02**：各项均有独立用例；Wave 1–4j、5a–5l 的用例文件自带正反例；5k/5m–5s 的正例内联在源码旁，
   反例由收尾的 `plan1216_wave5_neg_av.rs` 补齐（5m 未声明绑定名、5n 循环外 break/continue、
   5o 硬关键字仍拒且软名局部保型、5p 叶视图不启用 live_children、5s `contains` 非文本参数）。
   5k（期望值 25 区分真假分支）与 5q（冻结基线守卫）的原用例自带判别性断言。单例均 ≤10s。
+  产品原入口 15 项对应 App 实跑 14/15 通过（`auto-kanban` 见 §7，D-1216-06）。
 - **AC-03**：两轮独立只读复审（§9），零 workaround；已合入 `master`，工作树已清理。
 - **原始 15 项**：A01/A18/A05/A06/A16/A17/A25 由 Wave 1–3、4b、4c、5b、5d、5h、5r 覆盖；
   A04/A10/A14/A26（`expected fn, found widget`）由 5a、5b、5c、5o 覆盖；A13（`link`）由 5b、5d 覆盖；
@@ -219,3 +260,6 @@ auto-os PLAN-064 执行并留有收据（该计划已归档 103/103，见其 `do
 4. **D-1216-03**（CLOSED）：本计划的文法冻结值漏重冻，已在 `1764c00db9` / `1246c3e3b7` 关闭。
 5. **文法冻结漂移** D-1190-05 仍 OPEN（Closures/Aggregates/Scheduler），使逐行冻结循环短路；
    owner 不变（PLAN-1182/1206）。
+6. **D-1216-04**：`plan1079` 混合宽度、`plan1100`/`plan1101` 旧方言诊断类别三条既有红（补登记）。
+7. **D-1216-05**：`io_seam_1147_ac_used_wide_type_still_rejected` 回归，二分首坏 `82cbed399ef`（PLAN-1224）。
+8. **D-1216-06**：`auto-kanban` 入口运行期 `global.shared-store` 错误（App 已退役核销）。
