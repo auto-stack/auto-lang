@@ -5,7 +5,7 @@ feature_name: M2两阶段验收与完整义务联合认证
 author: [Codex]
 created_at: 2026-11-06
 updated_at: 2026-12-06
-plan_revision: 51
+plan_revision: 53
 current_step: 6
 total_steps: 14
 depends_on: [PLAN-971, PLAN-972, PLAN-973, PLAN-974, PLAN-975, PLAN-976, PLAN-977, PLAN-978, PLAN-984, PLAN-941, PLAN-1064, PLAN-1065, PLAN-1068, PLAN-1071, PLAN-1072, PLAN-1073, PLAN-1074, PLAN-1075, PLAN-1076, PLAN-1077, PLAN-1097, PLAN-1099, PLAN-1100, PLAN-1101, PLAN-1102, PLAN-1103, PLAN-1104, PLAN-1105]
@@ -18,6 +18,56 @@ touched_goals: [GOAL-002]
 
 ## 0. 变更摘要
 
+### 2026-12-06 r53 · T-04 同版候选验收：**候选不通过，不可签发**（账本 `143/162 landed`）
+
+按 r52 候选交接门执行 T-02/03 接收与 T-04 实跑。结论：**985 自身的 B 候选必验项存在真实产品红、未执行项与测试基建阻断，`AC-B-TEST-AUDIT` 的阻签条件被触发，本轮不签发候选收据、不向 986 交付候选。** 以下全部为 `D:/autostack/plan-artifacts/plan-985/t04/` 内的本会话实测，未引用任何未经复验的旧收据来充数。
+
+**候选身份**（各仓默认分支提交）：auto-lang `3a597e300d`（计划分支在其上加 `a51b66879e` 的账本/规范簿记，代码同源）、auto-ui `deb0d921`、auto-man `2078b810`、auto-web `5d974063`、auto-down `5b2dd60`、auto-os `f6fd61c8`。候选工具包由该组源码构建并盖章（`ui-desktop.exe --ace-stamp-candidate`），sha256 前 16：`auto-ui-tool.exe 4b71d556a8230bed`、`auto.exe 9e31aba98ded400d`、`ui-desktop.exe 1018fb9ea8d4142c`（含 `ace-min`）。
+
+**(1) 必验覆盖**
+- 义务账本：`F-14` 落位（config 腿由 984 配置消费者登记解除），`143 landed / 19 pending`；26 条钉值因规范演进而重钉。`obligation_ledger` 8/8、`value_json` 3/3（最终 TSV 上实跑，命令/退出码/TSV sha256 见 `t04/ledger-value-json-receipt.txt`）。
+- 候选实查：`K-03` 仍开（`apps/auto-notes/vendor/auto-down/jade-garden/back/server/Cargo.toml:8` 绝对路径引活 auto-lang）；`K-05` 仍开（auto-musk `install.sh:49-50` 无身份克隆 auto-lang master 并 `reset --hard`）；`F-15` 冻结账与现状不符——959 分母写 `auto-forge-legacy`"仅 `spawn_task_plan` 字面量"，实际其后端 `Cargo.toml:36-37` 路径依赖 auto-lang 仓的 `auto-atom`/`auto-val` 并 `use auto_val::{Kid, Node, Value}`（按 F-15 自身规则应入账；未改冻结账）。其余点名目录（含实际名为 `age-examples`/`age-platformer-2d`）零引用。
+- 外仓收据适用性：自 984 最后一次验证（`a01d7ae5fe`）以来编译器包源解析有改动，故在候选工具包上重跑 OS-064 四道门（见 (2)）。**未重跑**：AutoUI 三波 104 页逐页收据、30 个 App 的逐 App 验收、Web/Man/Gen 产品收据——它们仍是各自归档版本上的收据，对本候选的适用性**未经复验**，列为具名缺口。
+
+**(2) 测试结果**（命令 / 退出码 / 计数）
+- 主检出 `cargo t all`（预备 576s + 运行 237s，峰值 Job 2.48 GiB）：38 组 = **31 PASS / 4 FAIL / 3 N/A**，执行 3116 项，`gate_passed=false`。红组：`auto-lang`（输入发现 panic `vm-cache-inputs`，**整组 0 执行**，`D-1148-02`）；`auto-lang-core`（1692 执行 12 红：`obligation_ledger p985_*`×5 = 钉值过期，已由 `a51b66879e` 重钉；`aac_baseline v01–v06` = `D-1108-03`；`plan814 declared_path_deps_all_in_identity_sources` = 1180 起旧红）；`auto-generation-core`（51 执行 5 红，`plan988_byte_consumers` 预备运行缺 rlib，`D-1108-02` 族）；`infra-fixed`（108 执行 1 红：`test_all_is_explicit_language_only`——**新发现**，PLAN-1183 `4adcb804a7` 把 `ace-ape` 组设 `all=true`，违反 PLAN-898 "all 只含语言组"守卫；此后未跑过批量回归故未暴露）。
+- `cargo t ace`（预备 739s + 运行 1999s，峰值 9.84 GiB）：`ace-workspace` 选中 5624 / 执行 3541（3488 通过、53 红）/ **2083 未执行**，退出码 124 撞 1800s 截止；`ace-adapters` PASS 122/122；`ace-batch` 3 通过 9 红（7 条 `case fence missing`，`D-1098-02`；另 2 条为同模块的 inventory/oracle 断言）；`ace-facade` 220 通过 6 红。
+- 补跑（同一预备归档、同一配置、带驱动 `tool_env`，按包分三段直接调 nextest；**非官方驱动收据**）：3023 项 / 400s——A 段 1698（1695 通过、3 红）、B 段 530（504 通过、26 红）、C 段 795（766 通过、29 红）。官方 30 分钟没排上的两千余项实际只需约 5 分钟，截止是被动辄 130–280s 的慢测试占满并发耗掉的。
+- 其余官方组：`ace-host-suites` 17 通过 8 红；`ace-toolchain` 93 通过 4 红；`ace-av` 2241 通过 16 红（无未执行）；`ace-abi` 394 通过 3 红（退出码 124 但全有终态）；`ace-native` **PASS 530/530**；`ace-runtime` 65 通过 19 红。
+- ACE 官方组合计 4604 个不同用例有终态，**75 个在任何组里都未通过**；另有 28 个仅在补跑中执行且失败——其中 26 个是上述 `acmod_*` 预备缺口，2 个是产品红（`plan1072_component_style::p1072_untyped_scalar_field_stays_rejected`、`plan981_grammar_scope::p981_grammar_ids_match_the_recorded_frozen_values`）。
+- OS-064 四道门在候选工具包上：`test_v_shell_age.py --strict-shell` **21/21 PASS**（含 Node 根三车道一致、四桌面包的 AC/A2R）；`test_v_neg_and_ba01.py` **5/5**；`test_host_proof_mix.py`（`AUTO_OS_CANDIDATE_DIR` 指向本候选，日志回显该目录与候选清单）**4/4 OK**；`check-app-submodules.ps1` healthy（28 项，无缺失）；桌面五模块探针 **AV 5/5、A2R 5/5 存活、AC 0/5**（首错 `ACE_TEXT_RUNTIME_LIB is not set`，即 `D-984-09` → 986）。
+- 候选构建：`--locked` 下 auto-man `auto` 与 auto-os `ui-desktop` 构建失败（两仓主干 `Cargo.lock` 未随 auto-lang 新增依赖更新）；去掉 `--locked` 后三产物均编出，锁差异纯新增（auto-man +7 行、auto-os +8 行：`regex`、`rustls`、`rustls-pki-types`、`ureq`、`webpki-roots`、`ring`、`ace-source-cte`）。即 OS 正式入口脚本 `desktop.ps1`（用 `--locked`）在本候选上构建不出完整宿主。
+
+**(3) 时间与资源**：见上各项墙钟；`cargo t ace` 墙钟 1999s、CPU 10919s、峰值 9.84 GiB；`ace-av`+`ace-abi` 1824s / 6.57 GiB。时间预算首红 11 条隔离串行重放（`-j 1`、`NEXTEST_TEST_THREADS=1`，181s）：**10 条转绿**（负载敏感），其中 `crypto_x509_1245_v03b` 39.4s、`v04b` 43.9s、`sys973_v03` 27.7s 即使单独跑也远超 10s 口径；**`bstr_1064_v01_large_64k_a2r` 隔离下仍红**（44.3s，并发时 117–125s；`D-1157-01`）。所有官方运行 `discovery_complete=false`。
+
+**(4) 测试缺陷与阻断（75 个恒红用例的归因，多为未登记债务）**
+- 产品/编译器红（**阻断**）：`plan981_grammar_scope::p981_grammar_ids_match_the_recorded_frozen_values`（Closures profile 文法 ID 与冻结记录不符）；`p1194_v04`（报错正文即新诊断 `source.list-new-empty`：`List.new()` 无法推断元素类型）与 `source::packages::tests::age_package_legacy_list_default_types_match_their_elements`（断言 `[]` 默认值为 `StrOwned`；该测试自 117 起未改，1216 Wave 5c `8a16032c21` 改了空列表推断——归因为时间线推断，未做 git bisect）；`p969_t02_console_lane_grants_and_capture`（错误控制台入口应被类型化拒绝，实得 `Success`，负控失效）；`plan1072_component_style::p1072_untyped_scalar_field_stays_rejected`；`plan1079`/`p1100`/`p1101` 诊断类别（`D-1216-04`）；`io_seam_1147_ac_used_wide_type_still_rejected`（`D-1216-05`）；`p107_chart` ×2（`D-1097-19` 覆盖其一）；`cache::native_cache_trace_records_stage_spans`、`protocol::ac_stage_valid_check_carries_canonical_hir_and_trace`（trace 缺 emit 阶段）；`ace-toolchain` 4 条（A2X 拒 `F64` "超出集合域" ×2、`v08_surface` 模块集合、`http_1147_c01` 资源预算）。
+- 治理/认证套件红（**阻断**）：`governance::*` 9 条（`v07_emit_not_run`、`reuse_obligations_run_green_via_original_suites` 等——"emit 不得冒 run"与"复用义务须真跑"两道治理门本身是红的）、`ace_m1_*` 6 条（T-A02 记为组内已知基线红，至今未闭）、`a2r_hir_*` 2 条、`abi_recipe_binding_exclusivity`、`av_source_inventory_denominators_replayable`（AP-16 scan-error）。
+- 测试基建红：`ace-batch` 9 条（`D-1098-02`）；`ace-runtime` 19 条（rust-lld `undefined symbol: _fltused`，975 时期已记为 master 预存红但无债务条目）；`infra-fixed` 1 条（新）；`D-1148-02`、`D-1108-02`、`D-1108-03`、`plan814`。
+- 环境/配置缺口（非产品，已在各自专门组转绿或需本机配置）：`ace-workspace` 的 `tools` 声明缺 `tls-stream-provider` 与 `collections-runtime-inprocess`，共 41 条因此失败，来源分两拨：15 条在 `ace-workspace` **官方运行**中红、在 `ace-av`/`ace-abi` 官方组转绿（`avrs_tls_1123` 8 条、TLS provider 7 条）；另 26 条 `acmod_*` 在官方运行里未排上，只在 `ace-workspace` 预备下的补跑 B 段中红，而在官方 `ace-native` 组（与补跑 B 段为同一批 530 个用例名）530/530 通过；`avrs-stdlib` provider 闭包无任何固定组预备（8 条 `avrs_tls_1123`）；本机 cargo registry 无钉定 SQLite 3.46.0（`db_975` 3 条）；`ace-native` 一条测试 `include_str!` 硬编码上溯六级相对路径读 auto-ui，组布局外不可解析。
+- **未执行**：`auto-lang` 固定组整组（`D-1148-02`）；`ace-perf`（未跑：候选在正确性门已不通过，且 2026-11-12 裁定正式压力套件不作每计划门——此为本会话判断，非计划豁免）；Linux 腿按 2026-11-14 裁定排除；`V-B-TEST-DEFECT`（对一条必验阻断走旧失败/修复/回归）未执行——修复属原 owner，本会话未越界。
+- 已有的控制证据：`V-B-TEST-CENSUS` 取 `obligation_ledger` 的缺行/重复行/pending 带收据三族负控（8/8）与零选择拒绝（首次 `cargo t ace` 因无预备清单被拒、零执行）；`V-B-TEST-PARITY` 取 `ace_m2_p985_cover_wrong_oracle_is_red`（通过）及 25 条防篡改、31 条负控用例的终态；`V-B-TEST-COST` 的 10s 边界由本次真实首红与隔离重放对照给出，报告器边界单测在 `infra-meter`/`infra-ace-cost-report` 组内通过。
+
+**候选上未发现回归的面**：OS 桌面五模块与 Node 根在 AV/A2R 车道、`ace-native` 530/530、`ace-adapters` 122/122——包源解析的改动没有破坏 OS 桌面这一层。
+
+**下游待证清单（随本记录交接，不随候选签发）**
+- → **986 FINAL**：`F-01` 的 AC 分项 `D-984-09`（验证入口：OS-064 模块构建流程并冻结同源 `ac_text_runtime.lib`，探针 `plan-artifacts/plan-984/b-closure/probe_desktop_lanes.py`；关闭条件：AC 车道 5/5 存活）；`D-984-03`、UK-11/UK-12；`K-05`（候选实查仍开）；`C-11`、`F-12`、`K-01`、`K-04`、`K-06`、`K-07`、`K-08`；auto-man 与 auto-os 主干 `Cargo.lock` 须先落上述新增依赖，否则 `desktop.ps1 --locked` 在该候选上失败。Node 根 AV+A2R 端到端在本候选上已由 `V-SHELL-AGE` 21/21 覆盖。
+- → **987**：`D-984-10` 与 UK-06（987 侧仍无接收记录）；`K-03`（候选实查仍开）；`F-15` 账目更正（`auto-forge-legacy` 的 `auto-atom`/`auto-val` 路径依赖）；`S-25`、`B-10`、`C-08`、`K-02`、`A-11`。
+- → **编译器/语言 owner**：文法 ID 冻结红；`List.new()` 推断改动的两条波及；`p969_t02_console` 负控失效；`governance`/`ace_m1` 套件。
+- → **固定驱动/测试 owner**：`ace-ape` 入 `all`；`ace-workspace` 的截止与 `tools` 声明；`avrs-stdlib` provider 无组预备；`_fltused` 19 条；`D-1148-02`、`D-1108-02/03`、`plan988`、`plan814`。
+
+**顺手发现（未处置）**：auto-os 主检出 `.auto/ace-candidate/` 的三个产物来自三次不同时间的构建（`auto.exe` 12-04、`ui-desktop.exe` 12-05 17:24、`auto-ui-tool.exe` 12-05 23:34），不是同一身份——本会话第一次跑 `test_host_proof_mix.py` 时误用了它（4/4），该次结果作废，已用本候选重跑；auto-lang 主检出根目录有未跟踪的 `rust/src`（约 7 MB，疑为 984 B-CODER 验证的生成物）。
+
+**本会话新建、待 985 收尾清理**：`D:/autostack/.wt/lang-985/{auto-ui,auto-man,auto-web,auto-down,auto-os}` 五个 detached 检出（其中 auto-man、auto-os 的 `Cargo.lock` 有上述未锁构建带来的本地改动）；`plan-artifacts/plan-985/t04/`（含约 0.5 GB 候选包与构建 target）。
+
+**未做**：候选落主与交 986（候选不通过，不做）；`KNOWN-DEBT` 登记（主检出该文件有他人未提交改动，债务候选先记于此，待落账）。T-05 独立复审见 §9（pass，判定成立）。
+
+### 2026-12-06 r52 · B 候选先复审落主，安装与退役随后验证
+
+- 按用户裁定，985 先接收 984 正式产品交接，完成 T-04 同版候选验收、T-05 独立复审和 T-06 候选落主交接。986 从已审落主的候选启动 FINAL，987 的正式退役复验随后接收 985 候选与 986 安装结果。986、987 的归档与其下游验收结果均不构成 985/B 候选的前置。
+- `F-01` 继续保留桌面车道的分项证据。A2R 按 1249 已归档、984 复验及正式交接接收；AC 的 `D-984-09` 明确交 [986 FINAL](986-ace-m2-release.md#接收-985b-候选验收与安装后复验) 在同版候选上补证。候选收据保留这条未完成义务及其 owner、验证入口和关闭条件。原矩阵分母、候选自身的必验项、原三项具名延期与任务进度保持。
+- 基线 `auto-lang master@ed301e59e3`。984 已过 T-05 最终复审，23/25，继续 T-06/T-07；1249 已归档。本轮只修订执行合同，未接收或签发任何新收据，账本仍为 `142 landed / 20 pending / 0 inflight`。
+
 ### 2026-12-06 r51 · 用户裁定：延期三行按延期处置记终态；`PLAN-1249` 完成即可合并（账本不变）
 
 - **裁定一（延期行处置）**：用户 2026-12-06 回复"延期处理（这几个 v0.7 在单独做）"。`B-04`（A2GD Godot）、`B-06`（SCENE）、`C-05`（jet/ark）在 985 终验时按**已裁定的具名延期**记终态：分母 162 不变、三行不删除、不要求 M2 内交付，承接方为单独推进的 v0.7。本裁定只定终验口径，**不是交付收据**——三行此刻仍为 `pending`，不改 `evidence_state`，终态落账归 `T-04`/`T-05`（届时按账本词表落位并由 `obligation_ledger` 守卫核对）。r50 所记"需用户裁定"一项就此关闭。
@@ -27,6 +77,8 @@ touched_goals: [GOAL-002]
 - **账本**：保持 `142 landed` / `20 pending` / `0 inflight`。`1249` 落主并归档后，`F-01` 的 A2R 车道一半（`D-984-08`）可随 `984 B-CLOSURE-V` 的重探结果接收；AC 车道（`D-984-09` → `986`）仍开。
 
 ### 2026-12-05 r50 · 上游核查：无新归档收据，985 终验受限于上游（账本不变，`142/162 landed`）
+
+下方保留 r50 当时的核查记录。其中要求等待 986/987 完成再验 B 候选的排程已由 r52 取代。
 
 - **核查结果（主检出 `master@914f98c593`）**：r49 落主后再次核对余留 `pending` 的各 owner，**均未归档，无可接收的新收据**，本轮不翻行、不重钉，账本保持 `142 landed` / `20 pending` / `0 inflight`。
 
@@ -422,9 +474,11 @@ Godot排除粒度是目标/consumer腿；同一旧源的普通Auto语义、AV/A2
 
 T-04 提交一份验收摘要，链接原义务表、有效来源与具名缺口，分开报告「必验覆盖」「测试结果」「时间与资源」「测试缺陷」。后继 986 消费候选来源做隔离安装验证，987 对退役后变化的闭包实施重建并补验。T-05 独立查分母、oracle、失效与真实终态，T-06核最终证据适用性。所有材料沿本计划既有 scope，最终结论与关键日志摘要折回本计划。
 
+**r52 候选交接门。** T-02/03 与 T-08[B] 先按真实收据接收三波、OS-064、984 产品闭合与其他候选必验输入。T-04 同版候选逐项验证 985 所负责的结果，另列明确交给 986、987 的未完成义务（原矩阵行、owner、验证入口、关闭条件）。`F-01` 的 AC 分项 `D-984-09` 在此列为 986 FINAL 待证。T-05 独立审查候选与交接清单。T-06 把已审候选落主并交付具名收据，记录涉及仓与依赖 SHA、候选 SDK/包清单与产物身份、复审结果、适用范围、未闭行与下游 owner。986 凭该落主收据启动 FINAL，随后交 987。T-04/T-05/T-06 无需等 986 或 987 的验收、合入或归档。候选收据只签候选能力与产品验收结果，完整发行、默认切换和退役各有自己的验证与签收。
+
 | delta_id | 类型 | 规范目标 | 交付后沉淀 | 验收 |
 |---|---|---|---|---|
-| SD-B-TEST-AUDIT | modify | `docs/specs/ace-migration/m2-certification.md` | B 候选收据字段、义务与唯一执行双账、成本/缺陷判定及 986/987 变化后证据复核。用已有 A 规范与预算，不新增执行器 | AC-B-TEST-AUDIT |
+| SD-B-TEST-AUDIT | modify | `docs/specs/ace-migration/m2-certification.md` | B 候选收据字段、义务与唯一执行双账、成本/缺陷判定及 986/987 变化后证据复核。T-06 沉淀已审落主候选与下游待证义务，作为 986/987 后续验证的来源。用已有 A 规范、预算及执行器 | AC-B-TEST-AUDIT |
 
 ### AV-ONLY接收与本目标启用
 
@@ -1502,7 +1556,7 @@ A原required的实际语言/库/FFI/非GUIA2R仍要真实关闭；旧载体可�
 
 ## 7. 验收标准
 
-- [ ] **AC-B-TEST-AUDIT｜work + 独立 review**：T-02/03 完成所需与实际的对照及具名修复归属，T-04 在冻结候选提供上述四类结果、V-B-TEST 全部适用证据和当前必要固定组/产品去向。B-required 无未解释缺口、未执行、弱判决、陈旧收据或未闭阻断。T-05 独立核验并绑定 revision 与候选，T-06核并入结果及合并失效影响。原平台延期按既定边界，与 PASS 分列。
+- [ ] **AC-B-TEST-AUDIT｜work + 独立 review**：T-02/03 完成所需与实际的对照及具名修复归属，T-04 在冻结候选提供上述四类结果、V-B-TEST 全部适用证据和当前必要固定组/产品去向。985 自身的 B 候选必验项须有有效终态，缺口、未执行、弱判决或陈旧收据均阻签。原平台延期与下游待证行按各自依据登记，与 PASS 分列。T-05 独立核验并绑定 revision、候选与下游待证清单。T-06 核并入结果与合并失效影响，交付已审落主候选收据。
 
 - [ ] **AC-FC｜owner_stage: work**：V-FC-CONSUMER及§5 FC逐原义务满足，公共语言唯一作者/本目标真实动作与独立结果/迁移映射均可追溯；原独立review复核，merge只接真实落主来源。未交required目标保pending，不因共享目录、少文件或另一端通过而降门。
 
@@ -1611,11 +1665,11 @@ A交接：本组work/原正反例齐→独立复核相应A切片→按owner流�
 
 - [ ] **T-05｜M2-B｜review｜AC-04**：独立复审，逐项核验和遗漏扫描；债务候选写KNOWN-DEBT，in-scope缺陷回同树修复，停止实现并发写入。
 
-- [ ] **T-06｜M2-B｜merge｜AC-05**：review pass后核冻结并集与来源，落规范增量、合回、归档，保M1/M2证据分账。
+- [ ] **T-06｜M2-B｜merge｜AC-05**：T-05 通过后核冻结并集与来源，落规范增量，将已审 B 候选合回默认分支并把落主收据交 986。下游待证行随候选具名交接，985 本身按原归档流程收尾，保 M1/M2 证据分账。
 
 - [ ] **T-07｜M2-B｜merge｜AC-05**：命令实际输出逐目录对账；摘要折入Plan，删除统一scope（具名未解决持有除外），刷新retention，wt-guard clean后清树/分支并核最终状态。
 
-B收口：所有B work、原全产品/组合及A证据适用性齐→原全包独立review→正式合入/Spec/归档→输出对账/清理；各批R与全包final分别执行，不能只数批次替原AC。
+B 收口：985 候选 work、原全产品/组合及 A 证据适用性齐 → T-05 独立复审 → T-06 规范沉淀、候选落主并交 986 → 985 按原约定完成归档与输出对账/清理。各批 R 与本包候选 final 分别执行。986 FINAL 的安装实证随后交 987。
 
 T-08是唯一跨阶段任务：上方只登记一次，A片段关闭是T-A03的前置，B片段在T-04前关闭；勾整项须A/B都完成。T-A05是阶段来源交接，整包T-06/07仍在B，旧安装/退役义务完整交986/987。
 
@@ -1631,6 +1685,12 @@ T-02依赖T-01；T-03依赖T-02；T-04在所有work能力完成后；T-05→06�
 
 
 ## 9. 复审记录
+
+- 2026-12-06 r53 T-05：**独立只读复审**（独立上下文；对 `plan-artifacts/plan-985/t04/` 原始产物逐项重算，不采信执行摘要）`outcome: pass`，**0 blocker、2 should-fix、7 info**；**"候选不通过、不可签发"的判定成立**。复审重算并全部一致：六仓候选提交与三个产物的 sha256；`cargo t all` 38 组 31/4/3、执行 3116、`auto-lang-core` 12 红的构成、`infra-fixed` 红及其引入提交 `4adcb804a7`；`cargo t ace` 各计数与资源；补跑三段 1698/530/795；ACE 官方组 4604 个不同用例、75 个恒红；隔离重放 10 绿 1 红；OS 四道门与探针的候选清单一致性；`--locked` 失败与锁差异；`F-15`/`K-03`/`K-05` 实查；账本 143 条落位收据哈希 143/143 一致。should-fix 已修：① 原"41 条在该组恒红、在专门组通过"把三拨来源并作一句——改为 15 条在 `ace-workspace` 官方运行红并在 `ace-av`/`ace-abi` 转绿、26 条 `acmod_*` 只在补跑 B 段红并在官方 `ace-native`（同一批 530 个用例名）530/530 通过（复审认为后者无据，经本会话按用例名逐一对应核实为有据，措辞按来源拆开写明）；② "另有 2 个仅在补跑中失败"改为 28 个（26 条预备缺口 + 2 条产品红）。info 已采纳：`ace-batch` 9 红中 7 条为 fence 缺失；补全 `plan1072` 用例全名；`age_package_legacy_list_default_types` 的 1216 归因标注为时间线推断、未做 bisect；补留 `obligation_ledger`/`value_json` 的命令与退出码收据（`t04/ledger-value-json-receipt.txt`）；宿主/证明/组合日志回显候选目录与清单并重跑仍 4/4。
+
+- 2026-12-06 r53：`stage: work`（T-02/03 接收 + T-04 候选实跑），`outcome: **fail——候选不可签发**`（`AC-B-TEST-AUDIT` 阻签条件触发：必验项真实红、`auto-lang` 组整组未执行、外仓逐页/逐 App 收据未复验），`next: T-05 独立复审本验收记录`。`obligation_ledger` 8/8、`value_json` 3/3（最终 TSV）。
+
+- 2026-12-06 r52：`stage: new/revision | PLAN-985 r52 | outcome: pass（计划静态核对） | next: T-02/03 接收 984 正式交接，随后 T-04 → T-05 → T-06`。按用户裁定解除对 986/987 归档的反向等待，明确候选落主收据与 `F-01` AC 分项的 986 FINAL 归属。保持 `executing 6/14`，本轮未运行测试或签发收据。
 
 - 2026-12-06 r51：`stage: work`（用户裁定落账；账本与规范零改动），`outcome: pass`（簿记），`next: wait`（`1249` 落主归档 → `984 B-CLOSURE-V/R` → `986`/`987` 收据；终验时 `B-04`/`B-06`/`C-05` 按裁定一的延期口径落账）。
 
@@ -1782,6 +1842,8 @@ stage: work | PLAN-985 | r16 | 2026-11-16 | outcome: pass (T-01) | worktree: D:/
 本轮文档静态预检（非产品PASS）：8份规划/路线/债务文档；980/981/985原80个任务ID、勾选、32/34/14总数与12/3/4完成、状态及依赖并集保留，原AC/V/SD标识未删除。新增表格/引用/任务和阶段映射、Markdown围栏（含985原四反引号嵌套例）与空白通过；最终阶段图32节点37边无环。12份读取的代码/用例/规范内容hash未变，980并发round41收据完整保留；所报两红只完成归属规划、未修复/复测。新增V-EVT均未创建/运行，实际矩阵/SDK/目标状态及canonical Specs未改。next为原owner后续按现合同执行；当前只规划，不签代码/独立产品review或A出口。
 
 ## 10. 待澄清事项
+
+**r52 恢复顺序已裁定。** 985 先接 984 正式产品交接并完成候选自身的验收/复审/落主。候选落主即通知 986，安装与退役结果由 986/987 随后各自提交。r50/r51 的等待记录为历史。
 
 Godot是否属于本次M2、是否等Godot环境已由用户明确：不属于、不等待。生产TS闭包由原T-01/实际consumer冻结，规范允许的合法构造不得因没Demo而省略；独立TS额外产品面不自动纳入。本轮不要求再次裁定相同目标范围。
 

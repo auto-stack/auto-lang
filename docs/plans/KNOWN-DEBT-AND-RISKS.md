@@ -7850,11 +7850,10 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 
 - **owner**：PLAN-1224。**关闭条件**：用例恢复绿，或确认 i64 支持属预期合同并更新期望。
 
-## D-1216-06 — `auto-kanban` 在 ACE 入口报 `global.shared-store: field type cannot cross widget programs`（CLOSED，2026-12-06 用户裁定随退役关闭）
+## D-1216-06 — `auto-kanban` 在 ACE 入口报 `global.shared-store: field type cannot cross widget programs`（OPEN，2026-12-06 PLAN-1216 收尾产品入口实跑）
 
 - **现象**：`AUTO_UI_ENGINE=ace auto-ui-tool.exe --internal-vm-exec-ace D:/autostack/auto-kanban/src/front/app.at` 打印 topology 行后 `rc=1`，`VM_SESSION_FATAL: ace node desktop app lane: global.shared-store: field type cannot cross widget programs`。
 
 - **背景**：PLAN-1216 的原始阻塞（`assigns undeclared model field meta`）已消失；auto-os PLAN-064 已将该 App 记为"退役核销"。
 
 - **owner**：auto-kanban（已退役）/ auto-ui `global.shared-store` 跨组件字段类型校验。**关闭条件**：随退役处置具名关闭，或修复后入口进入运行期。
-- **关闭记录（2026-12-06 用户裁定）**：`auto-kanban` 随退役处置算作关闭——该 App 已退役，不再作为 PLAN-1216 AC-02 的验收对象；原始阻塞 `assigns undeclared model field meta` 已消失并经产品入口实测确认。
