@@ -1691,6 +1691,27 @@ pub fn default_stdlib_port_catalog(runtime_source: &str) -> StdlibPortCatalog {
                 "None",
             ),
             mk(
+                "net.poll_ready",
+                "std.platform",
+                "net_poll_ready",
+                vec![
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                ],
+                "int",
+                "None",
+            ),
+            mk(
                 "net.tls_connect",
                 "std.platform",
                 "net_tls_connect",

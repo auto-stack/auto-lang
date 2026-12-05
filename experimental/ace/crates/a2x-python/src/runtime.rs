@@ -988,6 +988,7 @@ PORT_SPECS = {
     "net.tcp_local_port": (1, ("View",), "int"),
     "net.tcp_accept": (1, ("View",), "int"),
     "net.tcp_listener_close": (1, ("View",), "int"),
+    "net.poll_ready": (1, ("View", "View", "View"), "int"),
     "net.tls_connect": (1, ("View", "View", "View", "View", "View"), "int"),
     "net.tls_write_region_deadline": (1, ("View", "View", "View", "View", "View", "View"), "int"),
     "net.tls_read_into_deadline": (1, ("View", "View", "View", "View", "View", "View"), "int"),
@@ -1308,6 +1309,59 @@ def a2x_port_call(op_id: str, sem_ver: int, modes: tuple, dep_sha: str, *args, s
             return srv.getsockname()[1]
         except OSError:
             return -8
+    if op_id == "net.poll_ready":
+        import select as _sel
+        reg = a2x_i32(args[0])
+        count = a2x_i32(args[1])
+        timeout_ms = a2x_i32(args[2])
+        if count < 0 or count > 64:
+            return -4
+        buf = _RT.pio_bufs.get(reg)
+        if buf is None:
+            return -2
+        need = count * 12
+        if need > len(buf):
+            return -4
+        if count == 0:
+            return 0
+        socks = []
+        rlist = []
+        wlist = []
+        xlist = []
+        for i in range(count):
+            off = i * 12
+            h = int.from_bytes(buf[off:off + 4], "little", signed=True)
+            ev = int.from_bytes(buf[off + 4:off + 8], "little", signed=True)
+            s = _RT.pio_socks.get(h)
+            if s is None:
+                return -2
+            socks.append((off, s, ev))
+            if (ev & 1) != 0:
+                rlist.append(s)
+            if (ev & 2) != 0:
+                wlist.append(s)
+            xlist.append(s)
+        tsec = None if timeout_ms < 0 else max(0.0, timeout_ms / 1000.0)
+        try:
+            rr, wr, xr = _sel.select(rlist, wlist, xlist, tsec)
+        except OSError:
+            return -8
+        rset = set(id(x) for x in rr)
+        wset = set(id(x) for x in wr)
+        xset = set(id(x) for x in xr)
+        ready = 0
+        for off, s, _ev in socks:
+            out = 0
+            if id(s) in rset:
+                out |= 1
+            if id(s) in wset:
+                out |= 2
+            if id(s) in xset:
+                out |= 4
+            buf[off + 8:off + 12] = int(out).to_bytes(4, "little", signed=True)
+            if out != 0:
+                ready += 1
+        return ready
     if op_id == "net.tcp_accept":
         lid = a2x_i32(args[0])
         srv = getattr(_RT, "pio_listeners", {}).get(lid)

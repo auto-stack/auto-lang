@@ -946,6 +946,145 @@ pub fn a2x_net_tcp_listener_close(lid: i32) -> i32 {
     }
 }
 
+pub fn a2x_net_poll_ready(region: i32, count: i32, timeout_ms: i32) -> i32 {
+    if !(0..=64).contains(&count) {
+        return -4;
+    }
+    let Some(buf) = (unsafe { pio_slot(region) }) else {
+        return -2;
+    };
+    let need = (count as usize) * 12;
+    if need > buf.len() {
+        return -4;
+    }
+    if count == 0 {
+        return 0;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawSocket;
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct A2xWsaPollFd {
+            fd: usize,
+            events: i16,
+            revents: i16,
+        }
+        #[link(name = "ws2_32")]
+        extern "system" {
+            fn WSAPoll(fds: *mut A2xWsaPollFd, nfds: u32, timeout: i32) -> i32;
+        }
+        let mut fds = [A2xWsaPollFd { fd: 0, events: 0, revents: 0 }; 64];
+        for i in 0..(count as usize) {
+            let off = i * 12;
+            let h = i32::from_le_bytes([buf[off], buf[off + 1], buf[off + 2], buf[off + 3]]);
+            let ev = i32::from_le_bytes([buf[off + 4], buf[off + 5], buf[off + 6], buf[off + 7]]);
+            let Some(sock) = net_sock(h) else {
+                return -2;
+            };
+            let mut wev: i16 = 0;
+            if (ev & 1) != 0 {
+                wev |= 0x0100;
+            }
+            if (ev & 2) != 0 {
+                wev |= 0x0010;
+            }
+            fds[i] = A2xWsaPollFd {
+                fd: sock.as_raw_socket() as usize,
+                events: wev,
+                revents: 0,
+            };
+        }
+        let rc = unsafe { WSAPoll(fds.as_mut_ptr(), count as u32, timeout_ms) };
+        if rc < 0 {
+            return -8;
+        }
+        let mut ready = 0i32;
+        for i in 0..(count as usize) {
+            let r = fds[i].revents;
+            let mut out = 0i32;
+            if (r & 0x0100) != 0 {
+                out |= 1;
+            }
+            if (r & 0x0010) != 0 {
+                out |= 2;
+            }
+            if (r & 0x0001) != 0 {
+                out |= 4;
+            }
+            if (r & (0x0002 | 0x0004)) != 0 {
+                out |= 8;
+            }
+            buf[i * 12 + 8..i * 12 + 12].copy_from_slice(&out.to_le_bytes());
+            if out != 0 {
+                ready += 1;
+            }
+        }
+        ready
+    }
+    #[cfg(not(windows))]
+    {
+        use std::os::fd::AsRawFd;
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct A2xPosixPollFd {
+            fd: i32,
+            events: i16,
+            revents: i16,
+        }
+        extern "C" {
+            fn poll(fds: *mut A2xPosixPollFd, nfds: usize, timeout: i32) -> i32;
+        }
+        let mut fds = [A2xPosixPollFd { fd: -1, events: 0, revents: 0 }; 64];
+        for i in 0..(count as usize) {
+            let off = i * 12;
+            let h = i32::from_le_bytes([buf[off], buf[off + 1], buf[off + 2], buf[off + 3]]);
+            let ev = i32::from_le_bytes([buf[off + 4], buf[off + 5], buf[off + 6], buf[off + 7]]);
+            let Some(sock) = net_sock(h) else {
+                return -2;
+            };
+            let mut pev: i16 = 0;
+            if (ev & 1) != 0 {
+                pev |= 0x0001;
+            }
+            if (ev & 2) != 0 {
+                pev |= 0x0004;
+            }
+            fds[i] = A2xPosixPollFd {
+                fd: sock.as_raw_fd(),
+                events: pev,
+                revents: 0,
+            };
+        }
+        let rc = unsafe { poll(fds.as_mut_ptr(), count as usize, timeout_ms) };
+        if rc < 0 {
+            return -8;
+        }
+        let mut ready = 0i32;
+        for i in 0..(count as usize) {
+            let r = fds[i].revents;
+            let mut out = 0i32;
+            if (r & 0x0001) != 0 {
+                out |= 1;
+            }
+            if (r & 0x0004) != 0 {
+                out |= 2;
+            }
+            if (r & 0x0008) != 0 {
+                out |= 4;
+            }
+            if (r & 0x0010) != 0 {
+                out |= 8;
+            }
+            buf[i * 12 + 8..i * 12 + 12].copy_from_slice(&out.to_le_bytes());
+            if out != 0 {
+                ready += 1;
+            }
+        }
+        ready
+    }
+}
+
 #[derive(Clone, Copy)]
 struct TlsProviderFns {
     connect: unsafe extern "C" fn(*const u8, usize, u16, *const u8, usize, i32) -> i32,

@@ -3152,6 +3152,7 @@ fn platform_port_id(symbol: &str) -> Result<String, A2xReject> {
         "net.tcp_local_port" => "net.tcp_local_port",
         "net.tcp_accept" => "net.tcp_accept",
         "net.tcp_listener_close" => "net.tcp_listener_close",
+        "net.poll_ready" => "net.poll_ready",
         "net.tls_connect" => "net.tls_connect",
         "net.tls_write_region_deadline" => "net.tls_write_region_deadline",
         "net.tls_read_into_deadline" => "net.tls_read_into_deadline",

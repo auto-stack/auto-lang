@@ -14,7 +14,7 @@ M2-B 在同一冻结作者源与独立预期下按各后端适用范围完成收
 | **A2R**（Auto→Rust） | 公共语言 + 标准库 + 调度 + W3/AGE 原生窗 | `case-a2r-language-parity`: **544 PASS / 278 SKIP / 0 FAIL / 0 ERROR**；`ace-a2x`: **PASS** | `av.parity.1090.typed-handle-return` 为 OS 线程并发合同边界（PLAN-1222） |
 | **A2PY**（Auto→Python） | 公共语言 + Python 夹具/互操作 + 标准库 | `case-a2py-language-parity`: **623 PASS / 2 SKIP / 0 FAIL / 0 ERROR**；`ace-python`: **PASS** | 2 条 C-provider 跳过（`av.parity.1093.explicit-c-library` / `c-header-spelling-rejected`，`D-1169-02`） |
 | **A2C**（Auto→C） | 原 required C ABI 与运行时校验；Linux 控制台 `V-HELLO` | `ace-a2c-abi`: **10/10 PASS**；`PLAN-1061 V-HELLO`: **4/4 PASS**（`master@5e814f8d6c`） | 完整语言齐平属增强项，不阻塞 M2-B 出口 |
-| **共享运行时 / 构件 / 调度 / 契约** | 包标准库、外部契约、多端构建、构件、ABI | `ace-stdlib` / `ace-foreign-contract` / `case-ace-m2-scheduler-968` / `ace-m2-build` / `ace-artifacts` 全 **PASS**；`ace-toolchain` 补跑 **9/9 PASS** | `ace-abi` 385/400 PASS（`py_binop_1137` 不属本包；5 项 `1195` `-j 1` 隔离 **PASS**，3 项功能通过但超硬编码 `10s` 门 11.96–13.38s） |
+| **共享运行时 / 构件 / 调度 / 契约** | 包标准库、外部契约、多端构建、构件、ABI | `ace-stdlib` / `ace-foreign-contract` / `case-ace-m2-scheduler-968` / `ace-m2-build` / `ace-artifacts` / `ace-abi` 全 **PASS**；`ace-toolchain` 补跑 **9/9 PASS** | `fix-1068-tail` 收尾修复 `py_binop_1137` 计数断言、A2R 包不可达函数裁剪 + `1195` 隔离使 `ace-abi` 达 100% PASS，并补齐 `PLAN-1234` `net_poll_ready` 的 A2R/A2PY 实证（`netpoll_1234` 2/2 PASS）与 `9aba26ad64` 上 T-07 `ace-m2-build`/`ace-artifacts` 复验 |
 
 ## 2. Linux / WSL 排除与跨平台口径
 
