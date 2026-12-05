@@ -606,6 +606,7 @@ dependencies = [
  "ace-source-query",
  "auto-atom",
  "auto-val",
+ "regex",
  "ring",
  "rustls",
  "rustls-pki-types",
@@ -1032,6 +1033,7 @@ name = "auto-text-core"
 version = "0.1.0"
 dependencies = [
  "imara-diff",
+ "regex",
  "serde_json",
 ]
 

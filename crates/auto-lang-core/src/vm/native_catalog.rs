@@ -555,6 +555,9 @@ macro_rules! for_each_native {
             // === PLAN-1227: APE host state & action natives ===
             (9925, NATIVE_CODE_EDITOR_APE_STATE, shim_code_editor_ape_state, "auto.code_editor.ape_state"),
             (9926, NATIVE_CODE_EDITOR_APE_ACTION, shim_code_editor_ape_action, "auto.code_editor.ape_action"),
+            // === PLAN-1239: Wave VI-A1 APE diff catalog & extended diff ===
+            (9927, NATIVE_CODE_EDITOR_APE_DIFF_CATALOG, shim_code_editor_ape_diff_catalog, "auto.code_editor.ape_diff_catalog"),
+            (9928, NATIVE_CODE_EDITOR_APE_DIFF, shim_code_editor_ape_diff, "auto.code_editor.ape_diff"),
             // 014 直键入:terminal 键入队列 → 引擎裸写(键盘直键入泵)。
             (2957, NATIVE_TERM_ENGINE_PUMP_INPUT, shim_term_pump_input, "auto.term.engine_pump_input"),
             // 014:几何随动 + 光标格(apply_resize 取注册表待定几何;
@@ -895,6 +898,8 @@ macro_rules! for_each_bigvm_native {
             ("auto.code_editor.ape_outline", 9924, String),
             ("auto.code_editor.ape_state", 9925, String),
             ("auto.code_editor.ape_action", 9926, String),
+            ("auto.code_editor.ape_diff_catalog", 9927, String),
+            ("auto.code_editor.ape_diff", 9928, String),
             // === Plan 413 follow-up: console natives (in-app Console panel) ===
             ("auto.console.log", 2916, Bool),
             ("auto.console.lines", 2917, String),
@@ -2122,6 +2127,8 @@ pub const NATIVE_ID_ENTRIES: &[(&str, u16)] = &[
     ("auto.code_editor.ape_outline", 9924),
     ("auto.code_editor.ape_state", 9925),
     ("auto.code_editor.ape_action", 9926),
+    ("auto.code_editor.ape_diff_catalog", 9927),
+    ("auto.code_editor.ape_diff", 9928),
     // Plan 555 T06: 分发组合子（interop.* 限定名 + 裸名别名——裸名
     // resolve_qualified 经 NATIVE_ID_MAP 惰性注册命中）。
     ("interop.obj_get", 1860),

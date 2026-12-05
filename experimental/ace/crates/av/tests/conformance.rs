@@ -524,3 +524,5 @@ mod process_signal_tty_1233;
 mod reactor_taskgroup_1234;
 #[path = "cases/stdlib_matrix_audit_1235.rs"]
 mod stdlib_matrix_audit_1235;
+#[path = "cases/collections_iter_1238.rs"]
+mod collections_iter_1238;

@@ -2,7 +2,7 @@
 
 > 由 `scripts/gen_ace_stdlib_api_docs.py` 从 `stdlib/ace/{asm,sys,avc}/*.at` 确定性生成；
 > `python scripts/gen_ace_stdlib_api_docs.py --check` 强制校验零漂移（PLAN-1235）。
-> 统计：共 **69** 个模块文件、**1093** 个公开导出函数/原型。
+> 统计：共 **71** 个模块文件、**1183** 个公开导出函数/原型。
 
 
 ## 1. L0/L2/L3 纯 Auto 装配模块（`stdlib/ace/asm/`，零 OS 依赖）
@@ -234,6 +234,80 @@ pub fn hset_cap(s List<int>) int
 pub fn hset_clear(s List<int>) int
 ```
 
+### `std.collections_ext` (`stdlib/ace/asm/collections_ext.at`)
+
+> ACE assembled stdlib L2 Ordered & Extended Collections module (PLAN-1238): Pure-Auto BinaryHeap (min/max), BitSet, BTreeMap (sorted int->int),
+
+```auto
+pub fn CEXT_OK() int
+pub fn CEXT_ERR_INVALID_ARG() int
+pub fn CEXT_ERR_OUT_OF_BOUNDS() int
+pub fn CEXT_ERR_WRONG_KIND() int
+pub fn CEXT_ERR_EMPTY() int
+pub fn CEXT_ERR_NOT_FOUND() int
+pub fn heap_new_min() List<int>
+pub fn heap_new_max() List<int>
+pub fn heap_len(h List<int>) int
+pub fn heap_is_empty(h List<int>) bool
+pub fn heap_clear(h List<int>) int
+pub fn heap_push_kv(h List<int>, key int, val int) int
+pub fn heap_push(h List<int>, key int) int
+pub fn heap_peek(h List<int>, out_key List<int>) int
+pub fn heap_peek_kv(h List<int>, out_kv List<int>) int
+pub fn heap_pop_kv(h List<int>, out_kv List<int>) int
+pub fn heap_pop(h List<int>, out_key List<int>) int
+pub fn bitset_new(nbits int) List<int>
+pub fn bitset_nbits(bs List<int>) int
+pub fn bitset_set(bs List<int>, idx int) int
+pub fn bitset_clear(bs List<int>, idx int) int
+pub fn bitset_toggle(bs List<int>, idx int) int
+pub fn bitset_test(bs List<int>, idx int) bool
+pub fn bitset_count(bs List<int>) int
+pub fn bitset_clear_all(bs List<int>) int
+pub fn bitset_next_set(bs List<int>, after int) int
+pub fn bitset_first_set(bs List<int>) int
+pub fn bitset_union(a List<int>, b List<int>) List<int>
+pub fn bitset_intersect(a List<int>, b List<int>) List<int>
+pub fn bitset_diff(a List<int>, b List<int>) List<int>
+pub fn bitset_xor(a List<int>, b List<int>) List<int>
+pub fn btree_new() List<int>
+pub fn btree_len(m List<int>) int
+pub fn btree_is_empty(m List<int>) bool
+pub fn btree_clear(m List<int>) int
+pub fn btree_put(m List<int>, key int, val int) int
+pub fn btree_get(m List<int>, key int, out_val List<int>) int
+pub fn btree_has(m List<int>, key int) bool
+pub fn btree_remove(m List<int>, key int) bool
+pub fn btree_min_key(m List<int>, out_kv List<int>) int
+pub fn btree_max_key(m List<int>, out_kv List<int>) int
+pub fn btree_floor(m List<int>, key int, out_kv List<int>) int
+pub fn btree_ceil(m List<int>, key int, out_kv List<int>) int
+pub fn btree_range(m List<int>, lo int, hi int, out_keys List<int>, out_vals List<int>) int
+pub fn lru_new(cap int) List<int>
+pub fn lru_cap(c List<int>) int
+pub fn lru_len(c List<int>) int
+pub fn lru_clear(c List<int>) int
+pub fn lru_put(c List<int>, key int, val int) int
+pub fn lru_get(c List<int>, key int, out_val List<int>) int
+pub fn lru_peek(c List<int>, key int, out_val List<int>) int
+pub fn lru_has(c List<int>, key int) bool
+pub fn lru_remove(c List<int>, key int) bool
+pub fn lru_mru_key(c List<int>, out_key List<int>) int
+pub fn lru_lru_key(c List<int>, out_key List<int>) int
+pub fn fnv1a_hash_str(s Str) int
+pub fn strmap_new(init_cap int) List<int>
+pub fn strmap_len(m List<int>) int
+pub fn strmap_cap(m List<int>) int
+pub fn strmap_clear(m List<int>) int
+pub fn strmap_put_int(m List<int>, key Str, val int) int
+pub fn strmap_put_str(m List<int>, key Str, val Str) int
+pub fn strmap_get_int(m List<int>, key Str, out_val List<int>) int
+pub fn strmap_get_str(m List<int>, key Str, out_val List<Str>) int
+pub fn strmap_has(m List<int>, key Str) bool
+pub fn strmap_remove(m List<int>, key Str) bool
+pub fn strmap_keys(m List<int>, out_keys List<Str>) int
+```
+
 ### `std.config` (`stdlib/ace/asm/config.at`)
 
 > ACE assembled stdlib L3 configuration parser module (PLAN-1231 T-04): Pure-Auto in-memory .env and TOML-lite parsers with 1-based line diagnostics
@@ -447,6 +521,36 @@ pub fn gzip_reader_total_out(r List<int>) int
 
 ```auto
 pub fn codepoint_hash(s Str) i64
+```
+
+### `std.iter` (`stdlib/ace/asm/iter.at`)
+
+> ACE assembled stdlib L2 Sequence Pipeline & String Algorithms module (PLAN-1238): Pure-Auto sequence combinators, top-k, sorted set algebra, stable Str merge
+
+```auto
+pub fn ITER_OK() int
+pub fn ITER_ERR_INVALID_ARG() int
+pub fn ITER_ERR_EMPTY() int
+pub fn seq_range(start int, stop int, step int) List<int>
+pub fn seq_take(xs List<int>, n int) List<int>
+pub fn seq_skip(xs List<int>, n int) List<int>
+pub fn seq_slice(xs List<int>, start int, end int) List<int>
+pub fn seq_concat(a List<int>, b List<int>) List<int>
+pub fn seq_zip_pairs(a List<int>, b List<int>) List<int>
+pub fn seq_sum(xs List<int>) int
+pub fn seq_min(xs List<int>, out_val List<int>) int
+pub fn seq_max(xs List<int>, out_val List<int>) int
+pub fn seq_filter_range(xs List<int>, lo int, hi int) List<int>
+pub fn seq_top_k(xs List<int>, k int) List<int>
+pub fn set_union_sorted(a List<int>, b List<int>) List<int>
+pub fn set_intersect_sorted(a List<int>, b List<int>) List<int>
+pub fn set_diff_sorted(a List<int>, b List<int>) List<int>
+pub fn is_sorted_str(xs List<Str>) bool
+pub fn sort_str_stable(xs List<Str>) int
+pub fn binary_search_str(xs List<Str>, target Str) int
+pub fn kmp_find_all(haystack Str, needle Str) List<int>
+pub fn kmp_find_first(haystack Str, needle Str) int
+pub fn kmp_count(haystack Str, needle Str) int
 ```
 
 ### `std.jsonstream` (`stdlib/ace/asm/jsonstream.at`)

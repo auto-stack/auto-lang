@@ -38,6 +38,8 @@
 | `std.ansi` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | 零 OS ANSI 转义序列与剥离 |
 | `std.reactor` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | 事件反应器状态机与 TimerWheel |
 | `std.taskgroup` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | 结构化 `TaskGroup`（联动 `CancelScope`） |
+| `std.collections_ext` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | `BinaryHeap`/`BitSet`/`BTreeMap`/`LruCache`/`StrMap` |
+| `std.iter` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | 序列管道、`top_k`、集合运算、字符串排序与 KMP |
 
 ## 2. L1 系统与宿主服务模块（`stdlib_sys_files` + 按需 opt-in 集合）
 
@@ -92,3 +94,5 @@
   - `bm_collections_algo`（`memstorage + collections + algo`）：`77,824` B（`76.0 KiB`，零 `sys.*`，零 `ws2_32/advapi32/bcrypt`）
   - `bm_digest_crypto`（`bytes + digest + crypto`）：`121,856` B（`119.0 KiB`，零 `sys.*`，零 `ws2_32/advapi32/bcrypt`）
   - `bm_reactor_taskgroup`（`cancel + reactor + taskgroup`）：`86,016` B（`84.0 KiB`，零 `sys.*`，零 `ws2_32/advapi32/bcrypt`）
+  - `v01_collections_ext`（`bytes + conv + text + collections_ext`）：`422,400` B（`412.5 KiB`，零 `sys.*`，零 `ws2_32/advapi32/bcrypt`）
+  - `v02_iter`（`bytes + text + collections_ext + iter`）：`224,256` B（`219.0 KiB`，零 `sys.*`，零 `ws2_32/advapi32/bcrypt`）

@@ -1,0 +1,1332 @@
+// ACE assembled stdlib L2 Ordered & Extended Collections module (PLAN-1238):
+// Pure-Auto BinaryHeap (min/max), BitSet, BTreeMap (sorted int->int),
+// O(1) LruCache, and FNV-1a open-addressing StrMap (Str->int / Str->Str).
+// Zero OS/platform imports; compatible with AV, AC PE, and A2R.
+
+use std.bytes.utf8_len
+use std.bytes.byte_of
+use std.bytes.decode_utf8
+
+// ---- Error & Kind Constants ------------------------------------------------
+
+pub fn CEXT_OK() int { return 0 }
+pub fn CEXT_ERR_INVALID_ARG() int { return -3 }
+pub fn CEXT_ERR_OUT_OF_BOUNDS() int { return -4 }
+pub fn CEXT_ERR_WRONG_KIND() int { return -5 }
+pub fn CEXT_ERR_EMPTY() int { return -10 }
+pub fn CEXT_ERR_NOT_FOUND() int { return -11 }
+
+fn CEXT_KIND_HEAP() int { return 30 }
+fn CEXT_KIND_BITSET() int { return 31 }
+fn CEXT_KIND_BTREE() int { return 32 }
+fn CEXT_KIND_LRU() int { return 33 }
+fn CEXT_KIND_STRMAP() int { return 34 }
+
+// ---- 1. BinaryHeap (min/max, key or (key, val)) ----------------------------
+// Layout: [kind=30, is_max(0/1), len, k0, v0, k1, v1, ...]
+
+pub fn heap_new_min() List<int> {
+    var h = List<int>.new()
+    h.push(CEXT_KIND_HEAP())
+    h.push(0)
+    h.push(0)
+    return h
+}
+
+pub fn heap_new_max() List<int> {
+    var h = List<int>.new()
+    h.push(CEXT_KIND_HEAP())
+    h.push(1)
+    h.push(0)
+    return h
+}
+
+fn heap_valid(h List<int>) int {
+    if (h.len() < 3) { return CEXT_ERR_INVALID_ARG() }
+    if (h.get(0) != CEXT_KIND_HEAP()) { return CEXT_ERR_WRONG_KIND() }
+    let n = h.get(2)
+    if (n < 0 || h.len() < 3 + n * 2) { return CEXT_ERR_INVALID_ARG() }
+    return CEXT_OK()
+}
+
+fn heap_better(is_max int, a int, b int) bool {
+    if (is_max != 0) {
+        return a > b
+    }
+    return a < b
+}
+
+fn heap_swap(h List<int>, i int, j int) int {
+    let bi = 3 + i * 2
+    let bj = 3 + j * 2
+    let tk = h.get(bi)
+    let tv = h.get(bi + 1)
+    h.set(bi, h.get(bj))
+    h.set(bi + 1, h.get(bj + 1))
+    h.set(bj, tk)
+    h.set(bj + 1, tv)
+    return 0
+}
+
+pub fn heap_len(h List<int>) int {
+    let rc = heap_valid(h)
+    if (rc != 0) { return rc }
+    return h.get(2)
+}
+
+pub fn heap_is_empty(h List<int>) bool {
+    if (heap_valid(h) != 0) { return true }
+    return h.get(2) == 0
+}
+
+pub fn heap_clear(h List<int>) int {
+    let rc = heap_valid(h)
+    if (rc != 0) { return rc }
+    h.set(2, 0)
+    return CEXT_OK()
+}
+
+pub fn heap_push_kv(h List<int>, key int, val int) int {
+    let rc = heap_valid(h)
+    if (rc != 0) { return rc }
+    let n = h.get(2)
+    let pos = 3 + n * 2
+    if (pos + 1 < h.len()) {
+        h.set(pos, key)
+        h.set(pos + 1, val)
+    } else {
+        h.push(key)
+        h.push(val)
+    }
+    h.set(2, n + 1)
+    let is_max = h.get(1)
+    var idx = n
+    for (idx > 0) {
+        let parent = (idx - 1) / 2
+        let pk = h.get(3 + parent * 2)
+        let ck = h.get(3 + idx * 2)
+        if (heap_better(is_max, ck, pk)) {
+            let _s = heap_swap(h, idx, parent)
+            idx = parent
+        } else {
+            break
+        }
+    }
+    return CEXT_OK()
+}
+
+pub fn heap_push(h List<int>, key int) int {
+    return heap_push_kv(h, key, 0)
+}
+
+pub fn heap_peek(h List<int>, out_key List<int>) int {
+    let rc = heap_valid(h)
+    if (rc != 0) { return rc }
+    if (h.get(2) == 0) { return CEXT_ERR_EMPTY() }
+    out_key.push(h.get(3))
+    return CEXT_OK()
+}
+
+pub fn heap_peek_kv(h List<int>, out_kv List<int>) int {
+    let rc = heap_valid(h)
+    if (rc != 0) { return rc }
+    if (h.get(2) == 0) { return CEXT_ERR_EMPTY() }
+    out_kv.push(h.get(3))
+    out_kv.push(h.get(4))
+    return CEXT_OK()
+}
+
+fn heap_sift_down(h List<int>, n int) int {
+    let is_max = h.get(1)
+    var idx = 0
+    for (idx * 2 + 1 < n) {
+        let left = idx * 2 + 1
+        let right = left + 1
+        var best = left
+        if (right < n) {
+            if (heap_better(is_max, h.get(3 + right * 2), h.get(3 + left * 2))) {
+                best = right
+            }
+        }
+        if (heap_better(is_max, h.get(3 + best * 2), h.get(3 + idx * 2))) {
+            let _s = heap_swap(h, idx, best)
+            idx = best
+        } else {
+            break
+        }
+    }
+    return 0
+}
+
+pub fn heap_pop_kv(h List<int>, out_kv List<int>) int {
+    let rc = heap_valid(h)
+    if (rc != 0) { return rc }
+    let n = h.get(2)
+    if (n == 0) { return CEXT_ERR_EMPTY() }
+    out_kv.push(h.get(3))
+    out_kv.push(h.get(4))
+    let last = n - 1
+    if (last > 0) {
+        h.set(3, h.get(3 + last * 2))
+        h.set(4, h.get(3 + last * 2 + 1))
+    }
+    h.set(2, last)
+    if (last > 1) {
+        let _sd = heap_sift_down(h, last)
+    }
+    return CEXT_OK()
+}
+
+pub fn heap_pop(h List<int>, out_key List<int>) int {
+    var kv = List<int>.new()
+    let rc = heap_pop_kv(h, kv)
+    if (rc != 0) { return rc }
+    out_key.push(kv.get(0))
+    return CEXT_OK()
+}
+
+// ---- 2. BitSet (16 bits per non-negative word, pure arithmetic) -------------
+// Layout: [kind=31, nbits, nwords, w0, w1, ...]
+
+fn pow2_16(b int) int {
+    var p = 1
+    var i = 0
+    for (i < b) {
+        p = p * 2
+        i = i + 1
+    }
+    return p
+}
+
+fn word_get_bit(w int, b int) int {
+    return (w / pow2_16(b)) % 2
+}
+
+fn word_op16(a int, b int, op int) int {
+    // op: 0=OR, 1=AND, 2=DIFF(a & ~b), 3=XOR
+    var res = 0
+    var p = 1
+    var i = 0
+    for (i < 16) {
+        let ba = (a / p) % 2
+        let bb = (b / p) % 2
+        var bit = 0
+        if (op == 0) {
+            if (ba == 1 || bb == 1) { bit = 1 }
+        }
+        if (op == 1) {
+            if (ba == 1 && bb == 1) { bit = 1 }
+        }
+        if (op == 2) {
+            if (ba == 1 && bb == 0) { bit = 1 }
+        }
+        if (op == 3) {
+            if (ba != bb) { bit = 1 }
+        }
+        if (bit == 1) {
+            res = res + p
+        }
+        p = p * 2
+        i = i + 1
+    }
+    return res
+}
+
+fn word_popcount16(w int) int {
+    var c = 0
+    var x = w
+    var i = 0
+    for (i < 16) {
+        if (x % 2 == 1) { c = c + 1 }
+        x = x / 2
+        i = i + 1
+    }
+    return c
+}
+
+pub fn bitset_new(nbits int) List<int> {
+    var bs = List<int>.new()
+    if (nbits < 0) { return bs }
+    let nwords = (nbits + 15) / 16
+    bs.push(CEXT_KIND_BITSET())
+    bs.push(nbits)
+    bs.push(nwords)
+    var i = 0
+    for (i < nwords) {
+        bs.push(0)
+        i = i + 1
+    }
+    return bs
+}
+
+fn bitset_valid(bs List<int>) int {
+    if (bs.len() < 3) { return CEXT_ERR_INVALID_ARG() }
+    if (bs.get(0) != CEXT_KIND_BITSET()) { return CEXT_ERR_WRONG_KIND() }
+    let nbits = bs.get(1)
+    let nwords = bs.get(2)
+    if (nbits < 0 || nwords < 0 || bs.len() < 3 + nwords) {
+        return CEXT_ERR_INVALID_ARG()
+    }
+    return CEXT_OK()
+}
+
+pub fn bitset_nbits(bs List<int>) int {
+    let rc = bitset_valid(bs)
+    if (rc != 0) { return rc }
+    return bs.get(1)
+}
+
+pub fn bitset_set(bs List<int>, idx int) int {
+    let rc = bitset_valid(bs)
+    if (rc != 0) { return rc }
+    if (idx < 0 || idx >= bs.get(1)) { return CEXT_ERR_OUT_OF_BOUNDS() }
+    let wi = idx / 16
+    let bi = idx % 16
+    let w = bs.get(3 + wi)
+    if (word_get_bit(w, bi) == 0) {
+        bs.set(3 + wi, w + pow2_16(bi))
+    }
+    return CEXT_OK()
+}
+
+pub fn bitset_clear(bs List<int>, idx int) int {
+    let rc = bitset_valid(bs)
+    if (rc != 0) { return rc }
+    if (idx < 0 || idx >= bs.get(1)) { return CEXT_ERR_OUT_OF_BOUNDS() }
+    let wi = idx / 16
+    let bi = idx % 16
+    let w = bs.get(3 + wi)
+    if (word_get_bit(w, bi) == 1) {
+        bs.set(3 + wi, w - pow2_16(bi))
+    }
+    return CEXT_OK()
+}
+
+pub fn bitset_toggle(bs List<int>, idx int) int {
+    let rc = bitset_valid(bs)
+    if (rc != 0) { return rc }
+    if (idx < 0 || idx >= bs.get(1)) { return CEXT_ERR_OUT_OF_BOUNDS() }
+    let wi = idx / 16
+    let bi = idx % 16
+    let w = bs.get(3 + wi)
+    if (word_get_bit(w, bi) == 1) {
+        bs.set(3 + wi, w - pow2_16(bi))
+    } else {
+        bs.set(3 + wi, w + pow2_16(bi))
+    }
+    return CEXT_OK()
+}
+
+pub fn bitset_test(bs List<int>, idx int) bool {
+    if (bitset_valid(bs) != 0) { return false }
+    if (idx < 0 || idx >= bs.get(1)) { return false }
+    let wi = idx / 16
+    let bi = idx % 16
+    return word_get_bit(bs.get(3 + wi), bi) == 1
+}
+
+pub fn bitset_count(bs List<int>) int {
+    let rc = bitset_valid(bs)
+    if (rc != 0) { return rc }
+    let nwords = bs.get(2)
+    var total = 0
+    var i = 0
+    for (i < nwords) {
+        total = total + word_popcount16(bs.get(3 + i))
+        i = i + 1
+    }
+    return total
+}
+
+pub fn bitset_clear_all(bs List<int>) int {
+    let rc = bitset_valid(bs)
+    if (rc != 0) { return rc }
+    let nwords = bs.get(2)
+    var i = 0
+    for (i < nwords) {
+        bs.set(3 + i, 0)
+        i = i + 1
+    }
+    return CEXT_OK()
+}
+
+pub fn bitset_next_set(bs List<int>, after int) int {
+    if (bitset_valid(bs) != 0) { return -1 }
+    let nbits = bs.get(1)
+    var start = after + 1
+    if (start < 0) { start = 0 }
+    if (start >= nbits) { return -1 }
+    let nwords = bs.get(2)
+    var wi = start / 16
+    var bi = start % 16
+    for (wi < nwords) {
+        let w = bs.get(3 + wi)
+        if (w != 0) {
+            for (bi < 16) {
+                let idx = wi * 16 + bi
+                if (idx >= nbits) { return -1 }
+                if (word_get_bit(w, bi) == 1) { return idx }
+                bi = bi + 1
+            }
+        }
+        wi = wi + 1
+        bi = 0
+    }
+    return -1
+}
+
+pub fn bitset_first_set(bs List<int>) int {
+    return bitset_next_set(bs, -1)
+}
+
+fn bitset_combine(a List<int>, b List<int>, op int) List<int> {
+    var out = List<int>.new()
+    if (bitset_valid(a) != 0 || bitset_valid(b) != 0) { return out }
+    let na = a.get(1)
+    let nb = b.get(1)
+    var nbits = na
+    if (nb > nbits) { nbits = nb }
+    out = bitset_new(nbits)
+    let wa = a.get(2)
+    let wb = b.get(2)
+    let wout = out.get(2)
+    var i = 0
+    for (i < wout) {
+        var va = 0
+        var vb = 0
+        if (i < wa) { va = a.get(3 + i) }
+        if (i < wb) { vb = b.get(3 + i) }
+        out.set(3 + i, word_op16(va, vb, op))
+        i = i + 1
+    }
+    return out
+}
+
+pub fn bitset_union(a List<int>, b List<int>) List<int> {
+    return bitset_combine(a, b, 0)
+}
+
+pub fn bitset_intersect(a List<int>, b List<int>) List<int> {
+    return bitset_combine(a, b, 1)
+}
+
+pub fn bitset_diff(a List<int>, b List<int>) List<int> {
+    return bitset_combine(a, b, 2)
+}
+
+pub fn bitset_xor(a List<int>, b List<int>) List<int> {
+    return bitset_combine(a, b, 3)
+}
+
+// ---- 3. BTreeMap (ordered int -> int, binary search O(log n)) --------------
+// Layout: [kind=32, len, k0, v0, k1, v1, ...] sorted ascending by key
+
+pub fn btree_new() List<int> {
+    var m = List<int>.new()
+    m.push(CEXT_KIND_BTREE())
+    m.push(0)
+    return m
+}
+
+fn btree_valid(m List<int>) int {
+    if (m.len() < 2) { return CEXT_ERR_INVALID_ARG() }
+    if (m.get(0) != CEXT_KIND_BTREE()) { return CEXT_ERR_WRONG_KIND() }
+    let n = m.get(1)
+    if (n < 0 || m.len() < 2 + n * 2) { return CEXT_ERR_INVALID_ARG() }
+    return CEXT_OK()
+}
+
+fn btree_lower_bound(m List<int>, n int, key int) int {
+    var lo = 0
+    var hi = n
+    for (lo < hi) {
+        let mid = lo + (hi - lo) / 2
+        if (m.get(2 + mid * 2) < key) {
+            lo = mid + 1
+        } else {
+            hi = mid
+        }
+    }
+    return lo
+}
+
+pub fn btree_len(m List<int>) int {
+    let rc = btree_valid(m)
+    if (rc != 0) { return rc }
+    return m.get(1)
+}
+
+pub fn btree_is_empty(m List<int>) bool {
+    if (btree_valid(m) != 0) { return true }
+    return m.get(1) == 0
+}
+
+pub fn btree_clear(m List<int>) int {
+    let rc = btree_valid(m)
+    if (rc != 0) { return rc }
+    m.set(1, 0)
+    return CEXT_OK()
+}
+
+pub fn btree_put(m List<int>, key int, val int) int {
+    let rc = btree_valid(m)
+    if (rc != 0) { return rc }
+    let n = m.get(1)
+    let idx = btree_lower_bound(m, n, key)
+    if (idx < n && m.get(2 + idx * 2) == key) {
+        m.set(2 + idx * 2 + 1, val)
+        return 0
+    }
+    if (2 + (n + 1) * 2 > m.len()) {
+        m.push(0)
+        m.push(0)
+    }
+    var j = n
+    for (j > idx) {
+        m.set(2 + j * 2, m.get(2 + (j - 1) * 2))
+        m.set(2 + j * 2 + 1, m.get(2 + (j - 1) * 2 + 1))
+        j = j - 1
+    }
+    m.set(2 + idx * 2, key)
+    m.set(2 + idx * 2 + 1, val)
+    m.set(1, n + 1)
+    return 1
+}
+
+pub fn btree_get(m List<int>, key int, out_val List<int>) int {
+    let rc = btree_valid(m)
+    if (rc != 0) { return rc }
+    let n = m.get(1)
+    let idx = btree_lower_bound(m, n, key)
+    if (idx < n && m.get(2 + idx * 2) == key) {
+        out_val.push(m.get(2 + idx * 2 + 1))
+        return CEXT_OK()
+    }
+    return CEXT_ERR_NOT_FOUND()
+}
+
+pub fn btree_has(m List<int>, key int) bool {
+    var tmp = List<int>.new()
+    return btree_get(m, key, tmp) == CEXT_OK()
+}
+
+pub fn btree_remove(m List<int>, key int) bool {
+    if (btree_valid(m) != 0) { return false }
+    let n = m.get(1)
+    let idx = btree_lower_bound(m, n, key)
+    if (idx >= n || m.get(2 + idx * 2) != key) {
+        return false
+    }
+    var j = idx
+    for (j + 1 < n) {
+        m.set(2 + j * 2, m.get(2 + (j + 1) * 2))
+        m.set(2 + j * 2 + 1, m.get(2 + (j + 1) * 2 + 1))
+        j = j + 1
+    }
+    m.set(1, n - 1)
+    return true
+}
+
+pub fn btree_min_key(m List<int>, out_kv List<int>) int {
+    let rc = btree_valid(m)
+    if (rc != 0) { return rc }
+    if (m.get(1) == 0) { return CEXT_ERR_EMPTY() }
+    out_kv.push(m.get(2))
+    out_kv.push(m.get(3))
+    return CEXT_OK()
+}
+
+pub fn btree_max_key(m List<int>, out_kv List<int>) int {
+    let rc = btree_valid(m)
+    if (rc != 0) { return rc }
+    let n = m.get(1)
+    if (n == 0) { return CEXT_ERR_EMPTY() }
+    out_kv.push(m.get(2 + (n - 1) * 2))
+    out_kv.push(m.get(2 + (n - 1) * 2 + 1))
+    return CEXT_OK()
+}
+
+pub fn btree_floor(m List<int>, key int, out_kv List<int>) int {
+    let rc = btree_valid(m)
+    if (rc != 0) { return rc }
+    let n = m.get(1)
+    if (n == 0) { return CEXT_ERR_NOT_FOUND() }
+    let idx = btree_lower_bound(m, n, key)
+    if (idx < n && m.get(2 + idx * 2) == key) {
+        out_kv.push(m.get(2 + idx * 2))
+        out_kv.push(m.get(2 + idx * 2 + 1))
+        return CEXT_OK()
+    }
+    if (idx == 0) { return CEXT_ERR_NOT_FOUND() }
+    out_kv.push(m.get(2 + (idx - 1) * 2))
+    out_kv.push(m.get(2 + (idx - 1) * 2 + 1))
+    return CEXT_OK()
+}
+
+pub fn btree_ceil(m List<int>, key int, out_kv List<int>) int {
+    let rc = btree_valid(m)
+    if (rc != 0) { return rc }
+    let n = m.get(1)
+    let idx = btree_lower_bound(m, n, key)
+    if (idx >= n) { return CEXT_ERR_NOT_FOUND() }
+    out_kv.push(m.get(2 + idx * 2))
+    out_kv.push(m.get(2 + idx * 2 + 1))
+    return CEXT_OK()
+}
+
+pub fn btree_range(m List<int>, lo int, hi int, out_keys List<int>, out_vals List<int>) int {
+    let rc = btree_valid(m)
+    if (rc != 0) { return rc }
+    if (lo > hi) { return 0 }
+    let n = m.get(1)
+    var idx = btree_lower_bound(m, n, lo)
+    var count = 0
+    for (idx < n) {
+        let k = m.get(2 + idx * 2)
+        if (k > hi) { break }
+        out_keys.push(k)
+        out_vals.push(m.get(2 + idx * 2 + 1))
+        count = count + 1
+        idx = idx + 1
+    }
+    return count
+}
+
+// ---- 4. LruCache (O(1) hash + intrusive doubly-linked list) ----------------
+// Layout: [kind=33, cap, len, head, tail, free_head, hash_cap, hash_off,
+//          nodes (cap * 5: key, val, prev, next, in_use),
+//          hash_slots (hash_cap: -1=empty, -2=tomb, >=0=node_idx)]
+
+fn lru_hash_i32(k int, hcap int) int {
+    var x = k.to(i64)
+    if (x < 0i64) { x = -x }
+    let m = (x * 2654435i64) % 2147483647i64
+    return m.to(int) % hcap
+}
+
+pub fn lru_new(cap int) List<int> {
+    var c = List<int>.new()
+    if (cap <= 0) { return c }
+    var hcap = 8
+    for (hcap < cap * 2) {
+        hcap = hcap * 2
+    }
+    let hash_off = 8 + cap * 5
+    c.push(CEXT_KIND_LRU())
+    c.push(cap)
+    c.push(0)
+    c.push(-1)
+    c.push(-1)
+    c.push(0)
+    c.push(hcap)
+    c.push(hash_off)
+    var i = 0
+    for (i < cap) {
+        c.push(0)
+        c.push(0)
+        c.push(-1)
+        if (i + 1 < cap) {
+            c.push(i + 1)
+        } else {
+            c.push(-1)
+        }
+        c.push(0)
+        i = i + 1
+    }
+    var s = 0
+    for (s < hcap) {
+        c.push(-1)
+        s = s + 1
+    }
+    return c
+}
+
+fn lru_valid(c List<int>) int {
+    if (c.len() < 8) { return CEXT_ERR_INVALID_ARG() }
+    if (c.get(0) != CEXT_KIND_LRU()) { return CEXT_ERR_WRONG_KIND() }
+    let cap = c.get(1)
+    let n = c.get(2)
+    let hcap = c.get(6)
+    let hoff = c.get(7)
+    if (cap <= 0 || n < 0 || n > cap || hcap <= 0 || hoff != 8 + cap * 5 || c.len() < hoff + hcap) {
+        return CEXT_ERR_INVALID_ARG()
+    }
+    return CEXT_OK()
+}
+
+pub fn lru_cap(c List<int>) int {
+    let rc = lru_valid(c)
+    if (rc != 0) { return rc }
+    return c.get(1)
+}
+
+pub fn lru_len(c List<int>) int {
+    let rc = lru_valid(c)
+    if (rc != 0) { return rc }
+    return c.get(2)
+}
+
+fn lru_node_off(idx int) int {
+    return 8 + idx * 5
+}
+
+fn lru_find_node(c List<int>, key int) int {
+    let hcap = c.get(6)
+    let hoff = c.get(7)
+    let start = lru_hash_i32(key, hcap)
+    var p = 0
+    for (p < hcap) {
+        let slot = (start + p) % hcap
+        let v = c.get(hoff + slot)
+        if (v == -1) { return -1 }
+        if (v >= 0) {
+            let noff = lru_node_off(v)
+            if (c.get(noff) == key) { return v }
+        }
+        p = p + 1
+    }
+    return -1
+}
+
+fn lru_hash_rehash(c List<int>) int {
+    let cap = c.get(1)
+    let hcap = c.get(6)
+    let hoff = c.get(7)
+    var s = 0
+    for (s < hcap) {
+        c.set(hoff + s, -1)
+        s = s + 1
+    }
+    var i = 0
+    for (i < cap) {
+        let noff = lru_node_off(i)
+        if (c.get(noff + 4) == 1) {
+            let key = c.get(noff)
+            let start = lru_hash_i32(key, hcap)
+            var p = 0
+            for (p < hcap) {
+                let slot = (start + p) % hcap
+                if (c.get(hoff + slot) == -1) {
+                    c.set(hoff + slot, i)
+                    break
+                }
+                p = p + 1
+            }
+        }
+        i = i + 1
+    }
+    return 0
+}
+
+fn lru_hash_insert(c List<int>, key int, node_idx int) int {
+    let hcap = c.get(6)
+    let hoff = c.get(7)
+    let start = lru_hash_i32(key, hcap)
+    var first_tomb = -1
+    var p = 0
+    for (p < hcap) {
+        let slot = (start + p) % hcap
+        let v = c.get(hoff + slot)
+        if (v == -1) {
+            if (first_tomb >= 0) {
+                c.set(hoff + first_tomb, node_idx)
+            } else {
+                c.set(hoff + slot, node_idx)
+            }
+            return 0
+        }
+        if (v == -2 && first_tomb < 0) {
+            first_tomb = slot
+        }
+        p = p + 1
+    }
+    if (first_tomb >= 0) {
+        c.set(hoff + first_tomb, node_idx)
+        return 0
+    }
+    let _rh = lru_hash_rehash(c)
+    return lru_hash_insert(c, key, node_idx)
+}
+
+fn lru_hash_erase(c List<int>, key int) int {
+    let hcap = c.get(6)
+    let hoff = c.get(7)
+    let start = lru_hash_i32(key, hcap)
+    var p = 0
+    for (p < hcap) {
+        let slot = (start + p) % hcap
+        let v = c.get(hoff + slot)
+        if (v == -1) { return 0 }
+        if (v >= 0 && c.get(lru_node_off(v)) == key) {
+            c.set(hoff + slot, -2)
+            return 1
+        }
+        p = p + 1
+    }
+    return 0
+}
+
+fn lru_unlink(c List<int>, idx int) int {
+    let noff = lru_node_off(idx)
+    let prev = c.get(noff + 2)
+    let next = c.get(noff + 3)
+    if (prev >= 0) {
+        c.set(lru_node_off(prev) + 3, next)
+    } else {
+        c.set(3, next)
+    }
+    if (next >= 0) {
+        c.set(lru_node_off(next) + 2, prev)
+    } else {
+        c.set(4, prev)
+    }
+    c.set(noff + 2, -1)
+    c.set(noff + 3, -1)
+    return 0
+}
+
+fn lru_push_front(c List<int>, idx int) int {
+    let noff = lru_node_off(idx)
+    let head = c.get(3)
+    c.set(noff + 2, -1)
+    c.set(noff + 3, head)
+    if (head >= 0) {
+        c.set(lru_node_off(head) + 2, idx)
+    } else {
+        c.set(4, idx)
+    }
+    c.set(3, idx)
+    return 0
+}
+
+pub fn lru_clear(c List<int>) int {
+    let rc = lru_valid(c)
+    if (rc != 0) { return rc }
+    let cap = c.get(1)
+    let hcap = c.get(6)
+    let hoff = c.get(7)
+    c.set(2, 0)
+    c.set(3, -1)
+    c.set(4, -1)
+    c.set(5, 0)
+    var i = 0
+    for (i < cap) {
+        let noff = lru_node_off(i)
+        c.set(noff, 0)
+        c.set(noff + 1, 0)
+        c.set(noff + 2, -1)
+        if (i + 1 < cap) {
+            c.set(noff + 3, i + 1)
+        } else {
+            c.set(noff + 3, -1)
+        }
+        c.set(noff + 4, 0)
+        i = i + 1
+    }
+    var s = 0
+    for (s < hcap) {
+        c.set(hoff + s, -1)
+        s = s + 1
+    }
+    return CEXT_OK()
+}
+
+pub fn lru_put(c List<int>, key int, val int) int {
+    let rc = lru_valid(c)
+    if (rc != 0) { return rc }
+    let existing = lru_find_node(c, key)
+    if (existing >= 0) {
+        c.set(lru_node_off(existing) + 1, val)
+        let _u = lru_unlink(c, existing)
+        let _p = lru_push_front(c, existing)
+        return 0
+    }
+    let cap = c.get(1)
+    let n = c.get(2)
+    var idx = -1
+    var evicted = 0
+    if (n < cap) {
+        idx = c.get(5)
+        c.set(5, c.get(lru_node_off(idx) + 3))
+        c.set(2, n + 1)
+    } else {
+        idx = c.get(4)
+        let old_key = c.get(lru_node_off(idx))
+        let _e = lru_hash_erase(c, old_key)
+        let _u = lru_unlink(c, idx)
+        evicted = 1
+    }
+    let noff = lru_node_off(idx)
+    c.set(noff, key)
+    c.set(noff + 1, val)
+    c.set(noff + 4, 1)
+    let _pf = lru_push_front(c, idx)
+    let _hi = lru_hash_insert(c, key, idx)
+    if (evicted == 1) { return 2 }
+    return 1
+}
+
+pub fn lru_get(c List<int>, key int, out_val List<int>) int {
+    let rc = lru_valid(c)
+    if (rc != 0) { return rc }
+    let idx = lru_find_node(c, key)
+    if (idx < 0) { return CEXT_ERR_NOT_FOUND() }
+    out_val.push(c.get(lru_node_off(idx) + 1))
+    let _u = lru_unlink(c, idx)
+    let _pf = lru_push_front(c, idx)
+    return CEXT_OK()
+}
+
+pub fn lru_peek(c List<int>, key int, out_val List<int>) int {
+    let rc = lru_valid(c)
+    if (rc != 0) { return rc }
+    let idx = lru_find_node(c, key)
+    if (idx < 0) { return CEXT_ERR_NOT_FOUND() }
+    out_val.push(c.get(lru_node_off(idx) + 1))
+    return CEXT_OK()
+}
+
+pub fn lru_has(c List<int>, key int) bool {
+    if (lru_valid(c) != 0) { return false }
+    return lru_find_node(c, key) >= 0
+}
+
+pub fn lru_remove(c List<int>, key int) bool {
+    if (lru_valid(c) != 0) { return false }
+    let idx = lru_find_node(c, key)
+    if (idx < 0) { return false }
+    let _e = lru_hash_erase(c, key)
+    let _u = lru_unlink(c, idx)
+    let noff = lru_node_off(idx)
+    c.set(noff, 0)
+    c.set(noff + 1, 0)
+    c.set(noff + 3, c.get(5))
+    c.set(noff + 4, 0)
+    c.set(5, idx)
+    c.set(2, c.get(2) - 1)
+    return true
+}
+
+pub fn lru_mru_key(c List<int>, out_key List<int>) int {
+    let rc = lru_valid(c)
+    if (rc != 0) { return rc }
+    let head = c.get(3)
+    if (head < 0) { return CEXT_ERR_EMPTY() }
+    out_key.push(c.get(lru_node_off(head)))
+    return CEXT_OK()
+}
+
+pub fn lru_lru_key(c List<int>, out_key List<int>) int {
+    let rc = lru_valid(c)
+    if (rc != 0) { return rc }
+    let tail = c.get(4)
+    if (tail < 0) { return CEXT_ERR_EMPTY() }
+    out_key.push(c.get(lru_node_off(tail)))
+    return CEXT_OK()
+}
+
+// ---- 5. StrMap (FNV-1a open-addressing hash map: Str -> int / Str -> Str) ---
+// Layout: [kind=34, cap, len, tomb, pool_len, 0, 0, 0,
+//          slots (cap * 5: state, hash, key_off, vkind(1=int/2=str), val_or_off),
+//          byte_pool (pool_len ints: length-prefixed UTF-8 byte sequences)]
+
+fn xor8_arith(a int, b int) int {
+    var res = 0
+    var p = 1
+    var i = 0
+    for (i < 8) {
+        let ba = (a / p) % 2
+        let bb = (b / p) % 2
+        if (ba != bb) {
+            res = res + p
+        }
+        p = p * 2
+        i = i + 1
+    }
+    return res
+}
+
+fn fnv1a_step_byte(hi int, lo int, b int, out_hl List<int>) int {
+    // XOR low byte of (hi, lo) with b, then multiply by FNV-1a prime 0x01000193 (256 * 65536 + 403)
+    let lo_hi8 = lo / 256
+    let lo_lo8 = lo % 256
+    let xlo = lo_hi8 * 256 + xor8_arith(lo_lo8, b)
+    let prod_lo = xlo * 403
+    let new_lo = prod_lo % 65536
+    let carry = prod_lo / 65536
+    let t1 = (hi * 403) % 65536
+    let t2 = (xlo * 256) % 65536
+    let new_hi = (t1 + t2 + carry) % 65536
+    out_hl.push(new_hi)
+    out_hl.push(new_lo)
+    return 0
+}
+
+pub fn fnv1a_hash_str(s Str) int {
+    // 32-bit FNV-1a offset basis 0x811c9dc5 -> hi=33052, lo=40389; folded to non-negative 31-bit
+    var hi = 33052
+    var lo = 40389
+    let n = s.len()
+    var ci = 0
+    for (ci < n) {
+        let cp = s.char_at(ci).to_codepoint()
+        let nb = utf8_len(cp)
+        var k = 0
+        for (k < nb) {
+            var hl = List<int>.new()
+            let _sb = fnv1a_step_byte(hi, lo, byte_of(cp, k), hl)
+            hi = hl.get(0)
+            lo = hl.get(1)
+            k = k + 1
+        }
+        ci = ci + 1
+    }
+    return (hi % 32768) * 65536 + lo
+}
+
+fn strmap_encode_str_bytes(s Str, out List<int>) int {
+    let n = s.len()
+    var ci = 0
+    for (ci < n) {
+        let cp = s.char_at(ci).to_codepoint()
+        let nb = utf8_len(cp)
+        var k = 0
+        for (k < nb) {
+            out.push(byte_of(cp, k))
+            k = k + 1
+        }
+        ci = ci + 1
+    }
+    return 0
+}
+
+fn strmap_pool_append(m List<int>, bytes List<int>) int {
+    let cap = m.get(1)
+    let plen = m.get(4)
+    let pstart = 8 + cap * 5
+    let blen = bytes.len()
+    let need = pstart + plen + 1 + blen
+    for (m.len() < need) {
+        m.push(0)
+    }
+    m.set(pstart + plen, blen)
+    var i = 0
+    for (i < blen) {
+        m.set(pstart + plen + 1 + i, bytes.get(i))
+        i = i + 1
+    }
+    m.set(4, plen + 1 + blen)
+    return plen
+}
+
+fn strmap_pool_eq(m List<int>, off int, bytes List<int>) bool {
+    let cap = m.get(1)
+    let pstart = 8 + cap * 5
+    let blen = m.get(pstart + off)
+    if (blen != bytes.len()) { return false }
+    var i = 0
+    for (i < blen) {
+        if (m.get(pstart + off + 1 + i) != bytes.get(i)) { return false }
+        i = i + 1
+    }
+    return true
+}
+
+fn strmap_pool_decode(m List<int>, off int) Str {
+    let cap = m.get(1)
+    let pstart = 8 + cap * 5
+    let blen = m.get(pstart + off)
+    if (blen <= 0) { return "" }
+    var bs = List<int>.new()
+    var i = 0
+    for (i < blen) {
+        bs.push(m.get(pstart + off + 1 + i))
+        i = i + 1
+    }
+    let dec = decode_utf8(bs)
+    var out = ""
+    is dec {
+        Some(s) -> { out = s }
+        None -> {}
+    }
+    return out
+}
+
+pub fn strmap_new(init_cap int) List<int> {
+    var m = List<int>.new()
+    var cap = init_cap
+    if (cap < 8) { cap = 8 }
+    m.push(CEXT_KIND_STRMAP())
+    m.push(cap)
+    m.push(0)
+    m.push(0)
+    m.push(0)
+    m.push(0)
+    m.push(0)
+    m.push(0)
+    var i = 0
+    for (i < cap * 5) {
+        m.push(0)
+        i = i + 1
+    }
+    return m
+}
+
+fn strmap_valid(m List<int>) int {
+    if (m.len() < 8) { return CEXT_ERR_INVALID_ARG() }
+    if (m.get(0) != CEXT_KIND_STRMAP()) { return CEXT_ERR_WRONG_KIND() }
+    let cap = m.get(1)
+    let plen = m.get(4)
+    if (cap <= 0 || plen < 0 || m.len() < 8 + cap * 5 + plen) {
+        return CEXT_ERR_INVALID_ARG()
+    }
+    return CEXT_OK()
+}
+
+pub fn strmap_len(m List<int>) int {
+    let rc = strmap_valid(m)
+    if (rc != 0) { return rc }
+    return m.get(2)
+}
+
+pub fn strmap_cap(m List<int>) int {
+    let rc = strmap_valid(m)
+    if (rc != 0) { return rc }
+    return m.get(1)
+}
+
+pub fn strmap_clear(m List<int>) int {
+    let rc = strmap_valid(m)
+    if (rc != 0) { return rc }
+    let cap = m.get(1)
+    var i = 0
+    for (i < cap * 5) {
+        m.set(8 + i, 0)
+        i = i + 1
+    }
+    m.set(2, 0)
+    m.set(3, 0)
+    m.set(4, 0)
+    return CEXT_OK()
+}
+
+fn strmap_rehash(m List<int>, new_cap int) int {
+    let old_cap = m.get(1)
+    let plen = m.get(4)
+    let old_pstart = 8 + old_cap * 5
+    var old_slots = List<int>.new()
+    var i = 0
+    for (i < old_cap * 5) {
+        old_slots.push(m.get(8 + i))
+        i = i + 1
+    }
+    var old_pool = List<int>.new()
+    var p = 0
+    for (p < plen) {
+        old_pool.push(m.get(old_pstart + p))
+        p = p + 1
+    }
+    let new_pstart = 8 + new_cap * 5
+    let need = new_pstart + plen
+    for (m.len() < need) {
+        m.push(0)
+    }
+    var s = 0
+    for (s < new_cap * 5) {
+        m.set(8 + s, 0)
+        s = s + 1
+    }
+    var q = 0
+    for (q < plen) {
+        m.set(new_pstart + q, old_pool.get(q))
+        q = q + 1
+    }
+    m.set(1, new_cap)
+    m.set(2, 0)
+    m.set(3, 0)
+    var k = 0
+    for (k < old_cap) {
+        let base = k * 5
+        if (old_slots.get(base) == 1) {
+            let h = old_slots.get(base + 1)
+            let koff = old_slots.get(base + 2)
+            let vkind = old_slots.get(base + 3)
+            let vdata = old_slots.get(base + 4)
+            let start = h % new_cap
+            var probe = 0
+            for (probe < new_cap) {
+                let slot = (start + probe) % new_cap
+                let nbase = 8 + slot * 5
+                if (m.get(nbase) == 0) {
+                    m.set(nbase, 1)
+                    m.set(nbase + 1, h)
+                    m.set(nbase + 2, koff)
+                    m.set(nbase + 3, vkind)
+                    m.set(nbase + 4, vdata)
+                    m.set(2, m.get(2) + 1)
+                    break
+                }
+                probe = probe + 1
+            }
+        }
+        k = k + 1
+    }
+    return CEXT_OK()
+}
+
+fn strmap_find_slot(m List<int>, h int, kbytes List<int>) int {
+    let cap = m.get(1)
+    let start = h % cap
+    var p = 0
+    for (p < cap) {
+        let slot = (start + p) % cap
+        let base = 8 + slot * 5
+        let st = m.get(base)
+        if (st == 0) { return -1 }
+        if (st == 1 && m.get(base + 1) == h && strmap_pool_eq(m, m.get(base + 2), kbytes)) {
+            return slot
+        }
+        p = p + 1
+    }
+    return -1
+}
+
+fn strmap_put_raw(m List<int>, key Str, vkind int, val_int int, val_str Str) int {
+    let rc = strmap_valid(m)
+    if (rc != 0) { return rc }
+    let h = fnv1a_hash_str(key.clone())
+    var kbytes = List<int>.new()
+    let _ek = strmap_encode_str_bytes(key.clone(), kbytes)
+
+    let existing = strmap_find_slot(m, h, kbytes)
+    if (existing >= 0) {
+        let base = 8 + existing * 5
+        m.set(base + 3, vkind)
+        if (vkind == 1) {
+            m.set(base + 4, val_int)
+        } else {
+            var vbytes = List<int>.new()
+            let _ev = strmap_encode_str_bytes(val_str.clone(), vbytes)
+            let voff = strmap_pool_append(m, vbytes)
+            m.set(base + 4, voff)
+        }
+        return 0
+    }
+
+    var cap = m.get(1)
+    let cnt = m.get(2)
+    let tomb = m.get(3)
+    if ((cnt + tomb + 1) * 10 > cap * 7) {
+        let _rh = strmap_rehash(m, cap * 2)
+        cap = m.get(1)
+    }
+
+    let koff = strmap_pool_append(m, kbytes)
+    var vdata = val_int
+    if (vkind == 2) {
+        var vbytes = List<int>.new()
+        let _ev2 = strmap_encode_str_bytes(val_str.clone(), vbytes)
+        vdata = strmap_pool_append(m, vbytes)
+    }
+
+    let start = h % cap
+    var p = 0
+    for (p < cap) {
+        let slot = (start + p) % cap
+        let base = 8 + slot * 5
+        let st = m.get(base)
+        if (st == 0 || st == 2) {
+            if (st == 2) {
+                m.set(3, m.get(3) - 1)
+            }
+            m.set(base, 1)
+            m.set(base + 1, h)
+            m.set(base + 2, koff)
+            m.set(base + 3, vkind)
+            m.set(base + 4, vdata)
+            m.set(2, m.get(2) + 1)
+            return 1
+        }
+        p = p + 1
+    }
+    return CEXT_ERR_INVALID_ARG()
+}
+
+pub fn strmap_put_int(m List<int>, key Str, val int) int {
+    return strmap_put_raw(m, key, 1, val, "")
+}
+
+pub fn strmap_put_str(m List<int>, key Str, val Str) int {
+    return strmap_put_raw(m, key, 2, 0, val)
+}
+
+pub fn strmap_get_int(m List<int>, key Str, out_val List<int>) int {
+    let rc = strmap_valid(m)
+    if (rc != 0) { return rc }
+    let h = fnv1a_hash_str(key.clone())
+    var kbytes = List<int>.new()
+    let _ek = strmap_encode_str_bytes(key, kbytes)
+    let slot = strmap_find_slot(m, h, kbytes)
+    if (slot < 0) { return CEXT_ERR_NOT_FOUND() }
+    let base = 8 + slot * 5
+    if (m.get(base + 3) != 1) { return CEXT_ERR_WRONG_KIND() }
+    out_val.push(m.get(base + 4))
+    return CEXT_OK()
+}
+
+pub fn strmap_get_str(m List<int>, key Str, out_val List<Str>) int {
+    let rc = strmap_valid(m)
+    if (rc != 0) { return rc }
+    let h = fnv1a_hash_str(key.clone())
+    var kbytes = List<int>.new()
+    let _ek = strmap_encode_str_bytes(key, kbytes)
+    let slot = strmap_find_slot(m, h, kbytes)
+    if (slot < 0) { return CEXT_ERR_NOT_FOUND() }
+    let base = 8 + slot * 5
+    if (m.get(base + 3) != 2) { return CEXT_ERR_WRONG_KIND() }
+    out_val.push(strmap_pool_decode(m, m.get(base + 4)))
+    return CEXT_OK()
+}
+
+pub fn strmap_has(m List<int>, key Str) bool {
+    if (strmap_valid(m) != 0) { return false }
+    let h = fnv1a_hash_str(key.clone())
+    var kbytes = List<int>.new()
+    let _ek = strmap_encode_str_bytes(key, kbytes)
+    return strmap_find_slot(m, h, kbytes) >= 0
+}
+
+pub fn strmap_remove(m List<int>, key Str) bool {
+    if (strmap_valid(m) != 0) { return false }
+    let h = fnv1a_hash_str(key.clone())
+    var kbytes = List<int>.new()
+    let _ek = strmap_encode_str_bytes(key, kbytes)
+    let slot = strmap_find_slot(m, h, kbytes)
+    if (slot < 0) { return false }
+    let base = 8 + slot * 5
+    m.set(base, 2)
+    m.set(base + 1, 0)
+    m.set(base + 2, 0)
+    m.set(base + 3, 0)
+    m.set(base + 4, 0)
+    m.set(2, m.get(2) - 1)
+    m.set(3, m.get(3) + 1)
+    return true
+}
+
+pub fn strmap_keys(m List<int>, out_keys List<Str>) int {
+    let rc = strmap_valid(m)
+    if (rc != 0) { return rc }
+    let cap = m.get(1)
+    var count = 0
+    var i = 0
+    for (i < cap) {
+        let base = 8 + i * 5
+        if (m.get(base) == 1) {
+            out_keys.push(strmap_pool_decode(m, m.get(base + 2)))
+            count = count + 1
+        }
+        i = i + 1
+    }
+    return count
+}

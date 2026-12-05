@@ -42,7 +42,7 @@
 |---|---|---|---|---|
 | **Wave 5** | **[PLAN-1236 `std.bits`、`std.mathx`、`std.fmt` 与 `std.prng`/UUID](../plans/1236-m2-bits-mathx-fmt-prng-and-uuid.md)** | 16/32 位运算/字节序/LEB128/饱和算术、完整初等数学、浮点格式化/解析、零 OS PRNG 与 RFC 9562 UUID v4/v7 | 关闭 D1（L0 数值与格式化基石） | `drafting（0/7 已建档）` |
 | **Wave 5** | **[PLAN-1237 `std.error` 结构化错误链与 `std.testing` 测试/基准框架](../plans/1237-m2-structured-error-and-test-bench-framework.md)** | `std.error` 错误链与域归类、`std.testing` 断言 diff / JSON 报告 / 基准统计 / 确定性模糊生成器 | 关闭 D2（工程测试与错误治理） | `drafting（0/7 已建档）` |
-| **Wave 5** | **[PLAN-1238 有序容器、优先队列、位图、LRU、哈希串表与 `std.iter`](../plans/1238-m2-ordered-collections-heap-bitset-and-iter.md)** | `std.collections_ext`（`BinaryHeap`/`BitSet`/`BTreeMap`/`LruCache`/`StrMap`）与 `std.iter`（序列管道/Top-K/KMP/字符串排序） | 关闭 D3（容器与算法完整体） | `drafting（0/7 已建档）` |
+| **Wave 5** | **[PLAN-1238 有序容器、优先队列、位图、LRU、哈希串表与 `std.iter`](../plans/archive/1238-m2-ordered-collections-heap-bitset-and-iter.md)** | `std.collections_ext`（`BinaryHeap`/`BitSet`/`BTreeMap`/`LruCache`/`StrMap`）与 `std.iter`（序列管道/Top-K/KMP/字符串排序） | 关闭 D3（容器与算法完整体） | `archived（7/7 已交付）` |
 | **Wave 6** | **Wave 6-A：`sys.thread` 与 `std.atomic`（OS 多线程、硬件原子与 Futex）** | `platform.thread.*` / `WaitOnAddress` / `futex` 宿主原语、硬件 CAS/fetch_add、`std.sync` 多核真阻塞升级 | 关闭 D4（多核并行底座） | `planned（待 Wave 5 收官取号）` |
 | **Wave 6** | **Wave 6-B：`sys.net` 全家桶（UDP、UDS/Named Pipe、IPv6/DNS、TLS 服务端、WebSocket/HTTP 路由）** | UDP Socket、本机 IPC、IPv6/DNS、TLS 服务端/mTLS/ALPN、RFC 6455 WebSocket 与 HTTP 路由/SSE 服务端 | 关闭 D4（全功能网络栈） | `planned（待取号）` |
 | **Wave 6** | **Wave 6-C：`sys.fs` 高级原语、`sys.info`、`sys.dl` 与 `std.tz`** | `symlink`/`chmod`/`flock`/`mmap`/目录监听、`env.vars()`/`current_exe()`、`sys.info`、`sys.dl` 动态库、本地时区 `std.tz` | 关闭 D4（OS 系统能力完备） | `planned（待取号）` |

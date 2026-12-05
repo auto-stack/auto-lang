@@ -317,6 +317,11 @@ const ASM_ANSI_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/
 const ASM_REACTOR_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/reactor.at");
 /// PLAN-1234 T-03: pure-Auto zero-OS structured TaskGroup over CancelScope.
 const ASM_TASKGROUP_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/taskgroup.at");
+/// PLAN-1238 T-02: pure-Auto L2 BinaryHeap, BitSet, BTreeMap, LruCache, and FNV-1a StrMap.
+const ASM_COLLECTIONS_EXT_PUBLIC: &str =
+    include_str!("../../../../../../../stdlib/ace/asm/collections_ext.at");
+/// PLAN-1238 T-02: pure-Auto L2 sequence pipeline, top-k, sorted set algebra, and KMP/Str sort.
+const ASM_ITER_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/iter.at");
 
 /// 装配标准库集的平铺文件闭包（discover/assemble 消费；按名排序由调用方
 /// 的 assemble 逻辑负责）。纯 Auto 模块无来源候选（provider 选择面允许
@@ -355,6 +360,8 @@ pub fn stdlib_assembled_files() -> Vec<(String, String)> {
         ("ansi.at".to_string(), ASM_ANSI_PUBLIC.to_string()),
         ("reactor.at".to_string(), ASM_REACTOR_PUBLIC.to_string()),
         ("taskgroup.at".to_string(), ASM_TASKGROUP_PUBLIC.to_string()),
+        ("collections_ext.at".to_string(), ASM_COLLECTIONS_EXT_PUBLIC.to_string()),
+        ("iter.at".to_string(), ASM_ITER_PUBLIC.to_string()),
     ]
 }
 
@@ -512,6 +519,8 @@ pub fn is_frozen_std_assembled_module(
         || matches!(id, "ansi" if source == ASM_ANSI_PUBLIC)
         || matches!(id, "reactor" if source == ASM_REACTOR_PUBLIC)
         || matches!(id, "taskgroup" if source == ASM_TASKGROUP_PUBLIC)
+        || matches!(id, "collections_ext" if source == ASM_COLLECTIONS_EXT_PUBLIC)
+        || matches!(id, "iter" if source == ASM_ITER_PUBLIC)
 }
 
 #[cfg(test)]

@@ -325,6 +325,45 @@ pub fn execute_entry_text(
             let elems = list.rc.borrow().elems.clone();
             *value = Value::List(crate::contract::ListHandle::detached(elems));
         }
+    } else if module.module().capabilities.iter()
+        .any(|cap| cap == crate::contract::TEXT_STR_ENTRY_CAPABILITY)
+    {
+        if let ExecOutcome::Success { value, .. } = &mut outcome {
+            let bytes: Vec<u8> = match value {
+                Value::Str(handle) => handle.bytes().to_vec(),
+                Value::StrView(view) => {
+                    let raw: &[u8] = match &view.src {
+                        crate::contract::StrViewSrc::Share(h) => h.bytes(),
+                        crate::contract::StrViewSrc::Static { buf } => buf,
+                    };
+                    let Ok(text) = std::str::from_utf8(raw) else {
+                        return (
+                            ExecOutcome::Infra("text entry string result is not valid UTF-8".into()),
+                            trace,
+                        );
+                    };
+                    let start_b = text
+                        .char_indices()
+                        .nth(view.start as usize)
+                        .map(|(i, _)| i)
+                        .unwrap_or(text.len());
+                    let end_b = text
+                        .char_indices()
+                        .nth(view.end as usize)
+                        .map(|(i, _)| i)
+                        .unwrap_or(text.len());
+                    text.as_bytes()[start_b..end_b].to_vec()
+                }
+                _ => {
+                    return (
+                        ExecOutcome::Infra("expected text entry string result".into()),
+                        trace,
+                    );
+                }
+            };
+            let detached = crate::contract::StrHandle::detached(bytes.into_boxed_slice());
+            *value = Value::Str(detached);
+        }
     }
     // 实参里持有 `StrViewSrc::Share(StrHandle)`（视图的**共享缓冲**引用）：
     // 先释放实参，再核对 arena 收支——这样"归零"校验的是**执行本身**是否泄漏。
