@@ -1,0 +1,507 @@
+// ACE assembled stdlib L2 Sequence Pipeline & String Algorithms module (PLAN-1238):
+// Pure-Auto sequence combinators, top-k, sorted set algebra, stable Str merge
+// sort, Str binary search, and KMP substring search.
+// Zero OS/platform imports; compatible with AV, AC PE, and A2R.
+
+use std.text.compare
+use std.collections_ext.heap_new_min
+use std.collections_ext.heap_len
+use std.collections_ext.heap_push
+use std.collections_ext.heap_peek
+use std.collections_ext.heap_pop
+
+pub fn ITER_OK() int { return 0 }
+pub fn ITER_ERR_INVALID_ARG() int { return -3 }
+pub fn ITER_ERR_EMPTY() int { return -10 }
+
+// ---- 1. Sequence Pipeline --------------------------------------------------
+
+pub fn seq_range(start int, stop int, step int) List<int> {
+    var out = List<int>.new()
+    if (step == 0) { return out }
+    var x = start
+    if (step > 0) {
+        for (x < stop) {
+            out.push(x)
+            x = x + step
+        }
+    } else {
+        for (x > stop) {
+            out.push(x)
+            x = x + step
+        }
+    }
+    return out
+}
+
+pub fn seq_take(xs List<int>, n int) List<int> {
+    var out = List<int>.new()
+    if (n <= 0) { return out }
+    var lim = n
+    if (lim > xs.len()) { lim = xs.len() }
+    var i = 0
+    for (i < lim) {
+        out.push(xs.get(i))
+        i = i + 1
+    }
+    return out
+}
+
+pub fn seq_skip(xs List<int>, n int) List<int> {
+    var out = List<int>.new()
+    var i = n
+    if (i < 0) { i = 0 }
+    let len = xs.len()
+    for (i < len) {
+        out.push(xs.get(i))
+        i = i + 1
+    }
+    return out
+}
+
+pub fn seq_slice(xs List<int>, start int, end int) List<int> {
+    var out = List<int>.new()
+    let len = xs.len()
+    var s = start
+    if (s < 0) { s = 0 }
+    var e = end
+    if (e > len) { e = len }
+    var i = s
+    for (i < e) {
+        out.push(xs.get(i))
+        i = i + 1
+    }
+    return out
+}
+
+pub fn seq_concat(a List<int>, b List<int>) List<int> {
+    var out = List<int>.new()
+    var i = 0
+    for (i < a.len()) {
+        out.push(a.get(i))
+        i = i + 1
+    }
+    var j = 0
+    for (j < b.len()) {
+        out.push(b.get(j))
+        j = j + 1
+    }
+    return out
+}
+
+pub fn seq_zip_pairs(a List<int>, b List<int>) List<int> {
+    var out = List<int>.new()
+    var n = a.len()
+    if (b.len() < n) { n = b.len() }
+    var i = 0
+    for (i < n) {
+        out.push(a.get(i))
+        out.push(b.get(i))
+        i = i + 1
+    }
+    return out
+}
+
+pub fn seq_sum(xs List<int>) int {
+    var s = 0
+    var i = 0
+    let n = xs.len()
+    for (i < n) {
+        s = s + xs.get(i)
+        i = i + 1
+    }
+    return s
+}
+
+pub fn seq_min(xs List<int>, out_val List<int>) int {
+    let n = xs.len()
+    if (n == 0) { return ITER_ERR_EMPTY() }
+    var best = xs.get(0)
+    var i = 1
+    for (i < n) {
+        let v = xs.get(i)
+        if (v < best) { best = v }
+        i = i + 1
+    }
+    out_val.push(best)
+    return ITER_OK()
+}
+
+pub fn seq_max(xs List<int>, out_val List<int>) int {
+    let n = xs.len()
+    if (n == 0) { return ITER_ERR_EMPTY() }
+    var best = xs.get(0)
+    var i = 1
+    for (i < n) {
+        let v = xs.get(i)
+        if (v > best) { best = v }
+        i = i + 1
+    }
+    out_val.push(best)
+    return ITER_OK()
+}
+
+pub fn seq_filter_range(xs List<int>, lo int, hi int) List<int> {
+    var out = List<int>.new()
+    if (lo > hi) { return out }
+    var i = 0
+    let n = xs.len()
+    for (i < n) {
+        let v = xs.get(i)
+        if (v >= lo && v <= hi) {
+            out.push(v)
+        }
+        i = i + 1
+    }
+    return out
+}
+
+pub fn seq_top_k(xs List<int>, k int) List<int> {
+    var out = List<int>.new()
+    if (k <= 0 || xs.len() == 0) { return out }
+    var h = heap_new_min()
+    var i = 0
+    let n = xs.len()
+    for (i < n) {
+        let v = xs.get(i)
+        if (heap_len(h) < k) {
+            let _p = heap_push(h, v)
+        } else {
+            var top = List<int>.new()
+            let _pk = heap_peek(h, top)
+            if (v > top.get(0)) {
+                var dropped = List<int>.new()
+                let _pp = heap_pop(h, dropped)
+                let _p2 = heap_push(h, v)
+            }
+        }
+        i = i + 1
+    }
+    var asc = List<int>.new()
+    for (heap_len(h) > 0) {
+        let _pp2 = heap_pop(h, asc)
+    }
+    var j = asc.len() - 1
+    for (j >= 0) {
+        out.push(asc.get(j))
+        j = j - 1
+    }
+    return out
+}
+
+// ---- 2. Sorted Set Operations (deduped ascending) --------------------------
+
+fn push_unique_asc(out List<int>, v int) int {
+    let n = out.len()
+    if (n == 0 || out.get(n - 1) != v) {
+        out.push(v)
+    }
+    return 0
+}
+
+pub fn set_union_sorted(a List<int>, b List<int>) List<int> {
+    var out = List<int>.new()
+    var i = 0
+    var j = 0
+    let na = a.len()
+    let nb = b.len()
+    for (i < na && j < nb) {
+        let va = a.get(i)
+        let vb = b.get(j)
+        if (va < vb) {
+            let _p = push_unique_asc(out, va)
+            i = i + 1
+        } else {
+            if (vb < va) {
+                let _p = push_unique_asc(out, vb)
+                j = j + 1
+            } else {
+                let _p = push_unique_asc(out, va)
+                i = i + 1
+                j = j + 1
+            }
+        }
+    }
+    for (i < na) {
+        let _p = push_unique_asc(out, a.get(i))
+        i = i + 1
+    }
+    for (j < nb) {
+        let _p = push_unique_asc(out, b.get(j))
+        j = j + 1
+    }
+    return out
+}
+
+pub fn set_intersect_sorted(a List<int>, b List<int>) List<int> {
+    var out = List<int>.new()
+    var i = 0
+    var j = 0
+    let na = a.len()
+    let nb = b.len()
+    for (i < na && j < nb) {
+        let va = a.get(i)
+        let vb = b.get(j)
+        if (va < vb) {
+            i = i + 1
+        } else {
+            if (vb < va) {
+                j = j + 1
+            } else {
+                let _p = push_unique_asc(out, va)
+                i = i + 1
+                j = j + 1
+            }
+        }
+    }
+    return out
+}
+
+pub fn set_diff_sorted(a List<int>, b List<int>) List<int> {
+    var out = List<int>.new()
+    var i = 0
+    var j = 0
+    let na = a.len()
+    let nb = b.len()
+    for (i < na && j < nb) {
+        let va = a.get(i)
+        let vb = b.get(j)
+        if (va < vb) {
+            let _p = push_unique_asc(out, va)
+            i = i + 1
+        } else {
+            if (vb < va) {
+                j = j + 1
+            } else {
+                for (i < na && a.get(i) == va) {
+                    i = i + 1
+                }
+                for (j < nb && b.get(j) == vb) {
+                    j = j + 1
+                }
+            }
+        }
+    }
+    for (i < na) {
+        let _p = push_unique_asc(out, a.get(i))
+        i = i + 1
+    }
+    return out
+}
+
+// ---- 3. String Sorting & Binary Search -------------------------------------
+
+pub fn is_sorted_str(xs List<Str>) bool {
+    let n = xs.len()
+    if (n <= 1) { return true }
+    var sorted = true
+    var tmp = List<Str>.new()
+    var prev = xs.remove(0)
+    for (xs.len() > 0) {
+        let cur Str = xs.remove(0)
+        if (compare(prev.clone(), cur.clone()) > 0) {
+            sorted = false
+        }
+        tmp.push(prev.clone())
+        prev = cur.move
+    }
+    tmp.push(prev.move)
+    for (tmp.len() > 0) {
+        let s Str = tmp.remove(0)
+        xs.push(s.move)
+    }
+    return sorted
+}
+
+pub fn sort_str_stable(xs List<Str>) int {
+    let n = xs.len()
+    if (n <= 1) { return ITER_OK() }
+    var width = 1
+    for (width < n) {
+        var next = List<Str>.new()
+        for (xs.len() > 0) {
+            var lbuf = List<Str>.new()
+            var li = 0
+            for (li < width && xs.len() > 0) {
+                let s Str = xs.remove(0)
+                lbuf.push(s.move)
+                li = li + 1
+            }
+            var rbuf = List<Str>.new()
+            var ri = 0
+            for (ri < width && xs.len() > 0) {
+                let s Str = xs.remove(0)
+                rbuf.push(s.move)
+                ri = ri + 1
+            }
+            var has_l = 0
+            var l_cur = ""
+            var has_r = 0
+            var r_cur = ""
+            for (has_l == 1 || lbuf.len() > 0 || has_r == 1 || rbuf.len() > 0) {
+                if (has_l == 0 && lbuf.len() > 0) {
+                    l_cur = lbuf.remove(0)
+                    has_l = 1
+                }
+                if (has_r == 0 && rbuf.len() > 0) {
+                    r_cur = rbuf.remove(0)
+                    has_r = 1
+                }
+                if (has_l == 1 && has_r == 1) {
+                    if (compare(l_cur.clone(), r_cur.clone()) <= 0) {
+                        next.push(l_cur.clone())
+                        has_l = 0
+                    } else {
+                        next.push(r_cur.clone())
+                        has_r = 0
+                    }
+                } else {
+                    if (has_l == 1) {
+                        next.push(l_cur.clone())
+                        has_l = 0
+                    } else {
+                        next.push(r_cur.clone())
+                        has_r = 0
+                    }
+                }
+            }
+        }
+        for (next.len() > 0) {
+            let s Str = next.remove(0)
+            xs.push(s.move)
+        }
+        width = width * 2
+    }
+    return ITER_OK()
+}
+
+fn compare_pool_slice(pool List<int>, off int, slen int, target List<int>) int {
+    let tlen = target.len()
+    var m = slen
+    if (tlen < m) { m = tlen }
+    var k = 0
+    for (k < m) {
+        let ca = pool.get(off + k)
+        let cb = target.get(k)
+        if (ca < cb) { return -1 }
+        if (ca > cb) { return 1 }
+        k = k + 1
+    }
+    if (slen < tlen) { return -1 }
+    if (slen > tlen) { return 1 }
+    return 0
+}
+
+pub fn binary_search_str(xs List<Str>, target Str) int {
+    let n = xs.len()
+    if (n == 0) { return -1 }
+    var tmp = List<Str>.new()
+    var offs = List<int>.new()
+    var lens = List<int>.new()
+    var pool = List<int>.new()
+    for (xs.len() > 0) {
+        let s Str = xs.remove(0)
+        let slen = s.len()
+        offs.push(pool.len())
+        lens.push(slen)
+        var k = 0
+        for (k < slen) {
+            let ch = s.char_at(k)
+            pool.push(ch.to_codepoint())
+            k = k + 1
+        }
+        tmp.push(s.move)
+    }
+    for (tmp.len() > 0) {
+        let s Str = tmp.remove(0)
+        xs.push(s.move)
+    }
+    let tcps = extract_codepoints(target)
+    var lo = 0
+    var hi = n
+    for (lo < hi) {
+        let mid = lo + (hi - lo) / 2
+        let cmp = compare_pool_slice(pool, offs.get(mid), lens.get(mid), tcps)
+        if (cmp == 0) { return mid }
+        if (cmp < 0) {
+            lo = mid + 1
+        } else {
+            hi = mid
+        }
+    }
+    return -1
+}
+
+// ---- 4. KMP Substring Search (Unicode scalar indices) ----------------------
+
+fn extract_codepoints(s Str) List<int> {
+    var cps = List<int>.new()
+    let n = s.len()
+    var i = 0
+    for (i < n) {
+        cps.push(s.char_at(i).to_codepoint())
+        i = i + 1
+    }
+    return cps
+}
+
+pub fn kmp_find_all(haystack Str, needle Str) List<int> {
+    var out = List<int>.new()
+    let m = needle.len()
+    let n = haystack.len()
+    if (m <= 0 || m > n) { return out }
+    let h = extract_codepoints(haystack)
+    let p = extract_codepoints(needle)
+    var lps = List<int>.new()
+    var k = 0
+    for (k < m) {
+        lps.push(0)
+        k = k + 1
+    }
+    var len = 0
+    var i = 1
+    for (i < m) {
+        if (p.get(i) == p.get(len)) {
+            len = len + 1
+            lps.set(i, len)
+            i = i + 1
+        } else {
+            if (len != 0) {
+                len = lps.get(len - 1)
+            } else {
+                lps.set(i, 0)
+                i = i + 1
+            }
+        }
+    }
+    var hi = 0
+    var pi = 0
+    for (hi < n) {
+        if (h.get(hi) == p.get(pi)) {
+            hi = hi + 1
+            pi = pi + 1
+            if (pi == m) {
+                out.push(hi - m)
+                pi = lps.get(pi - 1)
+            }
+        } else {
+            if (pi != 0) {
+                pi = lps.get(pi - 1)
+            } else {
+                hi = hi + 1
+            }
+        }
+    }
+    return out
+}
+
+pub fn kmp_find_first(haystack Str, needle Str) int {
+    let matches = kmp_find_all(haystack, needle)
+    if (matches.len() == 0) { return -1 }
+    return matches.get(0)
+}
+
+pub fn kmp_count(haystack Str, needle Str) int {
+    let matches = kmp_find_all(haystack, needle)
+    return matches.len()
+}
