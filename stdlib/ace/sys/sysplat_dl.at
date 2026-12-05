@@ -1,0 +1,19 @@
+// ACE system library — opt-in dynamic library platform shim (PLAN-1243).
+// Isolated in stdlib_dl_files() so CAP_DL = "platform.dl" is NEVER required
+// by ordinary or std.fsx/std.info consumers.
+
+pub fn pf_dl_open(path Str) int {
+    return dl_open(path)
+}
+
+pub fn pf_dl_sym(dh int, name Str) int {
+    return dl_sym(dh, name)
+}
+
+pub fn pf_dl_call(sh int, argc int, arg0 int) int {
+    return dl_call(sh, argc, arg0)
+}
+
+pub fn pf_dl_close(dh int) int {
+    return dl_close(dh)
+}

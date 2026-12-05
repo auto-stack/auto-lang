@@ -534,3 +534,5 @@ mod error_testing_1237;
 mod thread_atomic_1241;
 #[path = "cases/net_extended_1242.rs"]
 mod net_extended_1242;
+#[path = "cases/fs_info_dl_tz_1243.rs"]
+mod fs_info_dl_tz_1243;

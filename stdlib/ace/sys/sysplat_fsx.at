@@ -1,0 +1,26 @@
+// ACE system library — opt-in extended FS platform shim (PLAN-1243).
+// Isolated so only std.fsx consumers inherit platform.file.advanced.
+
+pub fn pf_fs_link_op(op int, a Str, b Str, reg int, max_len int) int {
+    return fs_link_op(op, a, b, reg, max_len)
+}
+
+pub fn pf_fs_attr_op(op int, path Str, arg1 int, arg2 int) int {
+    return fs_attr_op(op, path, arg1, arg2)
+}
+
+pub fn pf_fs_lock_op(fh int, op int, flags int) int {
+    return fs_lock_op(fh, op, flags)
+}
+
+pub fn pf_fs_mmap_open(path Str, max_len int) int {
+    return fs_mmap_open(path, max_len)
+}
+
+pub fn pf_fs_mmap_ctrl(mh int, op int, reg int, off int, len int) int {
+    return fs_mmap_ctrl(mh, op, reg, off, len)
+}
+
+pub fn pf_fs_watch_op(op int, path Str, wh int, reg int) int {
+    return fs_watch_op(op, path, wh, reg)
+}

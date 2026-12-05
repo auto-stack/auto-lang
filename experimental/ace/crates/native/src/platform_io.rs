@@ -299,6 +299,18 @@ pub fn shim_symbol_for(kind: PlatformOpKind) -> &'static str {
         PlatformOpKind::NetSockOpt => "mn_pio_net_sock_opt",
         PlatformOpKind::NetTlsSrvOpen => "mn_pio_net_tls_srv_open",
         PlatformOpKind::NetTlsSrvIo => "mn_pio_net_tls_srv_io",
+        PlatformOpKind::FsLinkOp => "mn_pio_fs_link_op",
+        PlatformOpKind::FsAttrOp => "mn_pio_fs_attr_op",
+        PlatformOpKind::FsLockOp => "mn_pio_fs_lock_op",
+        PlatformOpKind::FsMmapOpen => "mn_pio_fs_mmap_open",
+        PlatformOpKind::FsMmapCtrl => "mn_pio_fs_mmap_ctrl",
+        PlatformOpKind::FsWatchOp => "mn_pio_fs_watch_op",
+        PlatformOpKind::SysInfoStr => "mn_pio_sys_info_str",
+        PlatformOpKind::SysInfoI32 => "mn_pio_sys_info_i32",
+        PlatformOpKind::DlOpen => "mn_pio_dl_open",
+        PlatformOpKind::DlSym => "mn_pio_dl_sym",
+        PlatformOpKind::DlCall => "mn_pio_dl_call",
+        PlatformOpKind::DlClose => "mn_pio_dl_close",
     }
 }
 
@@ -411,6 +423,18 @@ pub fn is_sys973_kind(kind: PlatformOpKind) -> bool {
             | NetSockOpt
             | NetTlsSrvOpen
             | NetTlsSrvIo
+            | FsLinkOp
+            | FsAttrOp
+            | FsLockOp
+            | FsMmapOpen
+            | FsMmapCtrl
+            | FsWatchOp
+            | SysInfoStr
+            | SysInfoI32
+            | DlOpen
+            | DlSym
+            | DlCall
+            | DlClose
     )
 }
 
@@ -552,6 +576,18 @@ pub const BUF_1147_KINDS: &[PlatformOpKind] = &[
     PlatformOpKind::NetSockOpt,
     PlatformOpKind::NetTlsSrvOpen,
     PlatformOpKind::NetTlsSrvIo,
+    PlatformOpKind::FsLinkOp,
+    PlatformOpKind::FsAttrOp,
+    PlatformOpKind::FsLockOp,
+    PlatformOpKind::FsMmapOpen,
+    PlatformOpKind::FsMmapCtrl,
+    PlatformOpKind::FsWatchOp,
+    PlatformOpKind::SysInfoStr,
+    PlatformOpKind::SysInfoI32,
+    PlatformOpKind::DlOpen,
+    PlatformOpKind::DlSym,
+    PlatformOpKind::DlCall,
+    PlatformOpKind::DlClose,
 ];
 
 /// PLAN-973: the shim signature for a sys973 kind, derived from the
@@ -2580,6 +2616,99 @@ pub fn audit_ordinary_netx_pe_imports(pe_bytes: &[u8]) -> Result<PeImportReport,
             ("ws2_32.dll", ALLOWED_ORDINARY_NETX_WS2_32_IMPORTS),
         ],
         "ordinary platform-netx",
+    )
+}
+
+/// PLAN-1243: opt-in `std.fsx` / `std.info` / `std.dl` Win32 kernel32 allowlist.
+pub const ALLOWED_ORDINARY_SYSX_DL_KERNEL32_IMPORTS: &[&str] = &[
+    "ExitProcess",
+    "GetStdHandle",
+    "WriteFile",
+    "GetLastError",
+    "GetSystemInfo",
+    "VirtualAlloc",
+    "VirtualFree",
+    "GetConsoleMode",
+    "SetConsoleMode",
+    "SetConsoleCtrlHandler",
+    "GetConsoleScreenBufferInfo",
+    "WriteConsoleW",
+    "CloseHandle",
+    "CreateDirectoryW",
+    "CreateFileW",
+    "CreateJobObjectW",
+    "CreatePipe",
+    "CreateProcessW",
+    "DeleteFileW",
+    "FindClose",
+    "FindFirstFileW",
+    "FindNextFileW",
+    "FlushFileBuffers",
+    "GetCommandLineW",
+    "GetCurrentDirectoryW",
+    "GetCurrentProcess",
+    "GetCurrentProcessId",
+    "GetEnvironmentStringsW",
+    "FreeEnvironmentStringsW",
+    "GetEnvironmentVariableA",
+    "GetEnvironmentVariableW",
+    "GetExitCodeProcess",
+    "GetFileAttributesExW",
+    "GetFileAttributesW",
+    "SetFileAttributesW",
+    "GetFileInformationByHandle",
+    "GetFileSizeEx",
+    "GetFinalPathNameByHandleW",
+    "GetProcessHeap",
+    "GetSystemTimeAsFileTime",
+    "HeapAlloc",
+    "HeapFree",
+    "K32GetProcessMemoryInfo",
+    "QueryPerformanceCounter",
+    "QueryPerformanceFrequency",
+    "GetModuleFileNameW",
+    "GetComputerNameExW",
+    "GetTimeZoneInformation",
+    "CreateHardLinkW",
+    "CreateSymbolicLinkW",
+    "SetFileTime",
+    "LockFileEx",
+    "UnlockFileEx",
+    "CreateFileMappingW",
+    "MapViewOfFile",
+    "UnmapViewOfFile",
+    "FindFirstChangeNotificationW",
+    "FindNextChangeNotification",
+    "FindCloseChangeNotification",
+    "LoadLibraryA",
+    "GetProcAddress",
+    "FreeLibrary",
+    "GetOverlappedResult",
+    "GetTickCount64",
+    "MoveFileExW",
+    "PeekNamedPipe",
+    "ReadFile",
+    "RemoveDirectoryW",
+    "SetCurrentDirectoryW",
+    "SetEnvironmentVariableW",
+    "SetFilePointerEx",
+    "SetHandleInformation",
+    "SetInformationJobObject",
+    "SetLastError",
+    "SleepEx",
+    "WaitForSingleObject",
+    "AssignProcessToJobObject",
+    "TerminateJobObject",
+];
+
+pub fn audit_ordinary_sysx_dl_pe_imports(pe_bytes: &[u8]) -> Result<PeImportReport, MnError> {
+    audit_pe_imports_table(
+        pe_bytes,
+        &[
+            ("kernel32.dll", ALLOWED_ORDINARY_SYSX_DL_KERNEL32_IMPORTS),
+            ("bcrypt.dll", ALLOWED_BCRYPT_IMPORTS),
+        ],
+        "ordinary platform-sysx-dl",
     )
 }
 

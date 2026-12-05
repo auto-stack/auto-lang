@@ -1,0 +1,135 @@
+// ACE system library — opt-in advanced filesystem primitives (PLAN-1243).
+
+use std.bytes.decode_utf8
+use std.sysplat_fsx.pf_fs_attr_op
+use std.sysplat_fsx.pf_fs_link_op
+use std.sysplat_fsx.pf_fs_lock_op
+use std.sysplat_fsx.pf_fs_mmap_ctrl
+use std.sysplat_fsx.pf_fs_mmap_open
+use std.sysplat_fsx.pf_fs_watch_op
+
+pub fn LSTAT_MISSING() int { return 0 }
+pub fn LSTAT_FILE() int { return 1 }
+pub fn LSTAT_DIR() int { return 2 }
+pub fn LSTAT_SYMLINK() int { return 3 }
+
+pub fn hard_link(existing Str, link_path Str) int {
+    return pf_fs_link_op(0, existing, link_path, 0, 0)
+}
+
+pub fn symlink(target Str, link_path Str, is_dir bool) int {
+    var d = 0
+    if (is_dir) { d = 1 }
+    return pf_fs_link_op(1, target, link_path, d, 0)
+}
+
+pub fn read_link(path Str) Str {
+    let reg = mem_alloc(512)
+    if (reg < 0) { return "" }
+    let n = pf_fs_link_op(2, path, "", reg, 512)
+    if (n <= 0) {
+        let _f = mem_free(reg)
+        return ""
+    }
+    var bs = List<int>.new()
+    var i = 0
+    for (i < n) {
+        bs.push(mem_read_u8(reg, i))
+        i = i + 1
+    }
+    let _f = mem_free(reg)
+    let dec = decode_utf8(bs)
+    is dec {
+        Some(s) -> { return s }
+        None -> {}
+    }
+    return ""
+}
+
+pub fn lstat_kind(path Str) int {
+    return pf_fs_attr_op(0, path, 0, 0)
+}
+
+pub fn set_readonly(path Str, readonly bool) int {
+    var v = 0
+    if (readonly) { v = 1 }
+    return pf_fs_attr_op(1, path, v, 0)
+}
+
+pub fn chmod_mode(path Str, mode int) int {
+    return pf_fs_attr_op(2, path, mode, 0)
+}
+
+pub fn set_mtime_epoch_ms(path Str, lo int, hi int) int {
+    return pf_fs_attr_op(3, path, lo, hi)
+}
+
+pub fn file_lock(fh int, exclusive bool, nonblocking bool) int {
+    var flags = 0
+    if (exclusive) { flags = flags + 1 }
+    if (nonblocking) { flags = flags + 2 }
+    return pf_fs_lock_op(fh, 0, flags)
+}
+
+pub fn file_unlock(fh int) int {
+    return pf_fs_lock_op(fh, 1, 0)
+}
+
+pub fn mmap_open_ro(path Str, max_len int) int {
+    return pf_fs_mmap_open(path, max_len)
+}
+
+pub fn mmap_len(mh int) int {
+    return pf_fs_mmap_ctrl(mh, 0, 0, 0, 0)
+}
+
+pub fn mmap_read_bytes(mh int, off int, len int, out List<int>) int {
+    if (len <= 0) { return 0 }
+    let reg = mem_alloc(len)
+    if (reg < 0) { return reg }
+    let n = pf_fs_mmap_ctrl(mh, 1, reg, off, len)
+    if (n > 0) {
+        var i = 0
+        for (i < n) {
+            out.push(mem_read_u8(reg, i))
+            i = i + 1
+        }
+    }
+    let _f = mem_free(reg)
+    return n
+}
+
+pub fn mmap_close(mh int) int {
+    return pf_fs_mmap_ctrl(mh, 2, 0, 0, 0)
+}
+
+pub fn dir_watch_open(path Str) int {
+    return pf_fs_watch_op(0, path, 0, 0)
+}
+
+pub fn dir_watch_poll(wh int) Str {
+    let reg = mem_alloc(1024)
+    if (reg < 0) { return "" }
+    let n = pf_fs_watch_op(1, "", wh, reg)
+    if (n <= 0) {
+        let _f = mem_free(reg)
+        return ""
+    }
+    var bs = List<int>.new()
+    var i = 0
+    for (i < n) {
+        bs.push(mem_read_u8(reg, i))
+        i = i + 1
+    }
+    let _f = mem_free(reg)
+    let dec = decode_utf8(bs)
+    is dec {
+        Some(s) -> { return s }
+        None -> {}
+    }
+    return ""
+}
+
+pub fn dir_watch_close(wh int) int {
+    return pf_fs_watch_op(2, "", wh, 0)
+}

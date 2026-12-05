@@ -24,6 +24,8 @@ pub const CATEGORY_PROC: &str = "platform.process/1";
 pub const CATEGORY_SIGNAL: &str = "platform.signal/1";
 pub const CATEGORY_TTY: &str = "platform.tty/1";
 pub const CATEGORY_THREAD: &str = "platform.thread/1";
+pub const CATEGORY_SYS_INFO: &str = "platform.sys.info/1";
+pub const CATEGORY_DL: &str = "platform.dl/1";
 /// PLAN-1040: the Linux direct-syscall internal probe seam (category
 /// `platform.probe/1`). NOT a public file API — the full public File/path
 /// contract stays PLAN-973's. These ops exist so the 1040 acceptance can
@@ -55,10 +57,13 @@ pub const CAP_NET_TLS_SERVER: &str = "platform.net.tls_server";
 pub const CAP_STDIN: &str = "platform.io.stdin";
 pub const CAP_FILE: &str = "platform.file";
 pub const CAP_PATH: &str = "platform.file.path";
+pub const CAP_FS_ADV: &str = "platform.file.advanced";
 pub const CAP_ENV: &str = "platform.env";
 pub const CAP_CLOCK: &str = "platform.clock";
 pub const CAP_ENTROPY: &str = "platform.entropy";
 pub const CAP_PROC: &str = "platform.process";
+pub const CAP_SYS_INFO: &str = "platform.sys.info";
+pub const CAP_DL: &str = "platform.dl";
 pub const CAP_SIGNAL: &str = "platform.signal";
 pub const CAP_THREAD: &str = "platform.thread";
 pub const CAP_ATOMIC: &str = "platform.atomic";
@@ -512,6 +517,18 @@ pub enum PlatformOpKind {
     NetSockOpt,
     NetTlsSrvOpen,
     NetTlsSrvIo,
+    FsLinkOp,
+    FsAttrOp,
+    FsLockOp,
+    FsMmapOpen,
+    FsMmapCtrl,
+    FsWatchOp,
+    SysInfoStr,
+    SysInfoI32,
+    DlOpen,
+    DlSym,
+    DlCall,
+    DlClose,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -581,6 +598,13 @@ const P_STR_I32_STR_2I32: &[MirType] = &[
     MirType::I32,
 ];
 const P_2STR_I32: &[MirType] = &[MirType::StrView, MirType::StrView, MirType::I32];
+const P_I32_2STR_2I32: &[MirType] = &[
+    MirType::I32,
+    MirType::StrView,
+    MirType::StrView,
+    MirType::I32,
+    MirType::I32,
+];
 
 pub const PLATFORM_OPS: &[PlatformOpSpec] = &[
     PlatformOpSpec {
@@ -2338,6 +2362,150 @@ pub const PLATFORM_OPS: &[PlatformOpSpec] = &[
         origin: HandleOrigin::OsMemRegion,
         max_call_bytes: MAX_PLATFORM_CALL_BYTES as u32,
     },
+    PlatformOpSpec {
+        kind: PlatformOpKind::FsLinkOp,
+        callee: "fs_link_op",
+        symbol: "auto.platform.file.link_op.v1",
+        category: CATEGORY_FILE,
+        capability: CAP_FS_ADV,
+        params: P_I32_2STR_2I32,
+        param_dirs: D_5,
+        len_unit: LenUnit::ByteCount,
+        origin: HandleOrigin::OsMemRegion,
+        max_call_bytes: MAX_PLATFORM_CALL_BYTES as u32,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::FsAttrOp,
+        callee: "fs_attr_op",
+        symbol: "auto.platform.file.attr_op.v1",
+        category: CATEGORY_FILE,
+        capability: CAP_FS_ADV,
+        params: P_I32_STR_2I32,
+        param_dirs: D_4,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::FsLockOp,
+        callee: "fs_lock_op",
+        symbol: "auto.platform.file.lock_op.v1",
+        category: CATEGORY_FILE,
+        capability: CAP_FS_ADV,
+        params: P_3I32,
+        param_dirs: D_3,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::OsFile,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::FsMmapOpen,
+        callee: "fs_mmap_open",
+        symbol: "auto.platform.file.mmap_open.v1",
+        category: CATEGORY_FILE,
+        capability: CAP_FS_ADV,
+        params: P_STR_I32,
+        param_dirs: D_2,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::FsMmapCtrl,
+        callee: "fs_mmap_ctrl",
+        symbol: "auto.platform.file.mmap_ctrl.v1",
+        category: CATEGORY_FILE,
+        capability: CAP_FS_ADV,
+        params: P_5I32,
+        param_dirs: D_5,
+        len_unit: LenUnit::ByteCount,
+        origin: HandleOrigin::OsMemRegion,
+        max_call_bytes: MAX_PLATFORM_CALL_BYTES as u32,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::FsWatchOp,
+        callee: "fs_watch_op",
+        symbol: "auto.platform.file.watch_op.v1",
+        category: CATEGORY_FILE,
+        capability: CAP_FS_ADV,
+        params: P_I32_STR_2I32,
+        param_dirs: D_4,
+        len_unit: LenUnit::ByteCount,
+        origin: HandleOrigin::OsMemRegion,
+        max_call_bytes: MAX_PLATFORM_CALL_BYTES as u32,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::SysInfoStr,
+        callee: "sys_info_str",
+        symbol: "auto.platform.sys.info_str.v1",
+        category: CATEGORY_SYS_INFO,
+        capability: CAP_SYS_INFO,
+        params: P_3I32,
+        param_dirs: D_3,
+        len_unit: LenUnit::ByteCount,
+        origin: HandleOrigin::OsMemRegion,
+        max_call_bytes: MAX_PLATFORM_CALL_BYTES as u32,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::SysInfoI32,
+        callee: "sys_info_i32",
+        symbol: "auto.platform.sys.info_i32.v1",
+        category: CATEGORY_SYS_INFO,
+        capability: CAP_SYS_INFO,
+        params: P_I32,
+        param_dirs: D_1,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::DlOpen,
+        callee: "dl_open",
+        symbol: "auto.platform.dl.open.v1",
+        category: CATEGORY_DL,
+        capability: CAP_DL,
+        params: P_STR,
+        param_dirs: D_1,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::DlSym,
+        callee: "dl_sym",
+        symbol: "auto.platform.dl.sym.v1",
+        category: CATEGORY_DL,
+        capability: CAP_DL,
+        params: P_I32_STR,
+        param_dirs: D_2,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::DlCall,
+        callee: "dl_call",
+        symbol: "auto.platform.dl.call.v1",
+        category: CATEGORY_DL,
+        capability: CAP_DL,
+        params: P_3I32,
+        param_dirs: D_3,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::DlClose,
+        callee: "dl_close",
+        symbol: "auto.platform.dl.close.v1",
+        category: CATEGORY_DL,
+        capability: CAP_DL,
+        params: P_I32,
+        param_dirs: D_1,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
 ];
 
 pub fn lookup_callee(callee: &str) -> Option<&'static PlatformOpSpec> {
@@ -2510,6 +2678,43 @@ pub trait PlatformIoBackend {
         _buf: &mut [u8],
         _timeout_ms: i32,
     ) -> i32 {
+        -99
+    }
+    /// PLAN-1243: opt-in advanced FS, sys.info & sys.dl backend hooks.
+    fn fs_link_op(&mut self, _op: i32, _a: &[u8], _b: &[u8], _flag: i32, _out: &mut [u8]) -> i32 {
+        -99
+    }
+    fn fs_attr_op(&mut self, _op: i32, _path: &[u8], _arg1: i32, _arg2: i32) -> i32 {
+        -99
+    }
+    fn fs_lock_op(&mut self, _os_handle: i64, _op: i32, _flags: i32) -> i32 {
+        -99
+    }
+    fn fs_mmap_open(&mut self, _path: &[u8], _max_len: i32) -> i32 {
+        -99
+    }
+    fn fs_mmap_ctrl(&mut self, _mh: i32, _op: i32, _off: i32, _out: &mut [u8]) -> i32 {
+        -99
+    }
+    fn fs_watch_op(&mut self, _op: i32, _path: &[u8], _wh: i32, _out: &mut [u8]) -> i32 {
+        -99
+    }
+    fn sys_info_str(&mut self, _kind: i32, _out: &mut [u8]) -> i32 {
+        -99
+    }
+    fn sys_info_i32(&mut self, _kind: i32) -> i32 {
+        -99
+    }
+    fn dl_open(&mut self, _path: &[u8]) -> i32 {
+        -99
+    }
+    fn dl_sym(&mut self, _dh: i32, _name: &[u8]) -> i32 {
+        -99
+    }
+    fn dl_call(&mut self, _sh: i32, _argc: i32, _arg0: i32) -> i32 {
+        -99
+    }
+    fn dl_close(&mut self, _dh: i32) -> i32 {
         -99
     }
     /// PLAN-1218: streaming TLS transport port (explicit provider; -99 = unsupported).
@@ -3279,6 +3484,13 @@ pub struct Win32PlatformIo {
     pub net_tls_sessions: std::cell::RefCell<Vec<Option<i32>>>,
     /// PLAN-1233: original stdin console mode saved before raw-mode entry.
     pub orig_stdin_mode: std::cell::Cell<Option<u32>>,
+    /// PLAN-1243: bounded RO mmap buffers, directory watch snapshots & dl handles.
+    pub mmap_slots: std::cell::RefCell<Vec<Option<Vec<u8>>>>,
+    pub watch_slots: std::cell::RefCell<
+        Vec<Option<(std::path::PathBuf, std::collections::BTreeMap<String, (u64, i128)>)>>,
+    >,
+    pub dl_libs: std::cell::RefCell<Vec<Option<isize>>>,
+    pub dl_syms: std::cell::RefCell<Vec<Option<usize>>>,
 }
 
 #[derive(Clone, Copy)]
@@ -3699,6 +3911,463 @@ impl PlatformIoBackend for Win32PlatformIo {
             return -99;
         };
         unsafe { srv_io(h, op, buf.as_mut_ptr(), buf.len(), timeout_ms) }
+    }
+
+    #[cfg(windows)]
+    fn fs_link_op(&mut self, op: i32, a: &[u8], b: &[u8], flag: i32, out: &mut [u8]) -> i32 {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn CreateHardLinkW(
+                lp_file_name: *const u16,
+                lp_existing_file_name: *const u16,
+                lp_security_attributes: *mut core::ffi::c_void,
+            ) -> i32;
+            fn CreateSymbolicLinkW(
+                lp_symlink_file_name: *const u16,
+                lp_target_file_name: *const u16,
+                dw_flags: u32,
+            ) -> u8;
+        }
+        let Ok(sa) = core::str::from_utf8(a) else {
+            return ERR_INVALID_VALUE;
+        };
+        let Ok(sb) = core::str::from_utf8(b) else {
+            return ERR_INVALID_VALUE;
+        };
+        match op {
+            0 => {
+                let existing: Vec<u16> = sa.encode_utf16().chain(core::iter::once(0)).collect();
+                let link: Vec<u16> = sb.encode_utf16().chain(core::iter::once(0)).collect();
+                let ok = unsafe { CreateHardLinkW(link.as_ptr(), existing.as_ptr(), core::ptr::null_mut()) };
+                if ok == 0 { ERR_OS_FAILED } else { 0 }
+            }
+            1 => {
+                let target: Vec<u16> = sa.encode_utf16().chain(core::iter::once(0)).collect();
+                let link: Vec<u16> = sb.encode_utf16().chain(core::iter::once(0)).collect();
+                let flags = if flag != 0 { 0x1 | 0x2 } else { 0x2 };
+                let ok = unsafe { CreateSymbolicLinkW(link.as_ptr(), target.as_ptr(), flags) };
+                if ok == 0 { ERR_OS_FAILED } else { 0 }
+            }
+            2 => match std::fs::read_link(sa) {
+                Ok(p) => {
+                    let bytes = p.to_string_lossy().as_bytes().to_vec();
+                    let n = bytes.len().min(out.len());
+                    out[..n].copy_from_slice(&bytes[..n]);
+                    n as i32
+                }
+                Err(_) => ERR_OS_FAILED,
+            },
+            _ => ERR_INVALID_VALUE,
+        }
+    }
+
+    #[cfg(windows)]
+    fn fs_attr_op(&mut self, op: i32, path: &[u8], arg1: i32, arg2: i32) -> i32 {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn SetFileTime(
+                h_file: isize,
+                lp_creation_time: *const u64,
+                lp_last_access_time: *const u64,
+                lp_last_write_time: *const u64,
+            ) -> i32;
+        }
+        let Ok(ps) = core::str::from_utf8(path) else {
+            return ERR_INVALID_VALUE;
+        };
+        match op {
+            0 => match std::fs::symlink_metadata(ps) {
+                Ok(md) => {
+                    let ft = md.file_type();
+                    if ft.is_symlink() {
+                        3
+                    } else if ft.is_dir() {
+                        2
+                    } else if ft.is_file() {
+                        1
+                    } else {
+                        1
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => 0,
+                Err(_) => ERR_OS_FAILED,
+            },
+            1 | 2 => {
+                let Ok(md) = std::fs::metadata(ps) else {
+                    return ERR_OS_FAILED;
+                };
+                let mut perms = md.permissions();
+                let ro = if op == 1 { arg1 != 0 } else { (arg1 & 0o200) == 0 };
+                perms.set_readonly(ro);
+                if std::fs::set_permissions(ps, perms).is_err() {
+                    ERR_OS_FAILED
+                } else {
+                    0
+                }
+            }
+            3 => {
+                let ms = ((arg2 as u32 as u64) << 32) | (arg1 as u32 as u64);
+                let ft = ms.saturating_mul(10_000).saturating_add(116_444_736_000_000_000);
+                let w16: Vec<u16> = ps.encode_utf16().chain(core::iter::once(0)).collect();
+                let h = unsafe {
+                    win32::CreateFileW(
+                        w16.as_ptr(),
+                        0x0100, // FILE_WRITE_ATTRIBUTES
+                        0x7,
+                        core::ptr::null_mut(),
+                        3, // OPEN_EXISTING
+                        0x0200_0000,
+                        0,
+                    )
+                };
+                if h == 0 || h == win32::INVALID_HANDLE_VALUE {
+                    return ERR_OS_FAILED;
+                }
+                let ok = unsafe { SetFileTime(h, core::ptr::null(), core::ptr::null(), &ft) };
+                unsafe {
+                    let _ = win32::CloseHandle(h);
+                }
+                if ok == 0 { ERR_OS_FAILED } else { 0 }
+            }
+            _ => ERR_INVALID_VALUE,
+        }
+    }
+
+    #[cfg(windows)]
+    fn fs_lock_op(&mut self, os_handle: i64, op: i32, flags: i32) -> i32 {
+        #[repr(C)]
+        struct Overlapped {
+            internal: usize,
+            internal_high: usize,
+            offset: u32,
+            offset_high: u32,
+            h_event: isize,
+        }
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn LockFileEx(
+                h_file: isize,
+                dw_flags: u32,
+                dw_reserved: u32,
+                n_bytes_low: u32,
+                n_bytes_high: u32,
+                lp_overlapped: *mut Overlapped,
+            ) -> i32;
+            fn UnlockFileEx(
+                h_file: isize,
+                dw_reserved: u32,
+                n_bytes_low: u32,
+                n_bytes_high: u32,
+                lp_overlapped: *mut Overlapped,
+            ) -> i32;
+        }
+        let mut ov = Overlapped {
+            internal: 0,
+            internal_high: 0,
+            offset: 0,
+            offset_high: 0,
+            h_event: 0,
+        };
+        let h = os_handle as isize;
+        match op {
+            0 => {
+                let mut dw = 0u32;
+                if (flags & 1) != 0 {
+                    dw |= 2; // LOCKFILE_EXCLUSIVE_LOCK
+                }
+                if (flags & 2) != 0 {
+                    dw |= 1; // LOCKFILE_FAIL_IMMEDIATELY
+                }
+                let ok = unsafe { LockFileEx(h, dw, 0, u32::MAX, 0, &mut ov) };
+                if ok == 0 {
+                    let err = unsafe { win32::GetLastError() };
+                    if err == 33 {
+                        // ERROR_LOCK_VIOLATION
+                        return -10; // RETRY
+                    }
+                    return ERR_OS_FAILED;
+                }
+                0
+            }
+            1 => {
+                let ok = unsafe { UnlockFileEx(h, 0, u32::MAX, 0, &mut ov) };
+                if ok == 0 { ERR_OS_FAILED } else { 0 }
+            }
+            _ => ERR_INVALID_VALUE,
+        }
+    }
+
+    #[cfg(windows)]
+    fn fs_mmap_open(&mut self, path: &[u8], max_len: i32) -> i32 {
+        let Ok(ps) = core::str::from_utf8(path) else {
+            return ERR_INVALID_VALUE;
+        };
+        let cap = if max_len <= 0 { 1 << 20 } else { (max_len as usize).min(4 << 20) };
+        let Ok(data) = std::fs::read(ps) else {
+            return ERR_OS_FAILED;
+        };
+        let bounded = if data.len() > cap { data[..cap].to_vec() } else { data };
+        let mut slots = self.mmap_slots.borrow_mut();
+        slots.push(Some(bounded));
+        slots.len() as i32
+    }
+
+    #[cfg(windows)]
+    fn fs_mmap_ctrl(&mut self, mh: i32, op: i32, off: i32, out: &mut [u8]) -> i32 {
+        let mut slots = self.mmap_slots.borrow_mut();
+        let idx = (mh - 1) as usize;
+        let Some(Some(buf)) = slots.get_mut(idx) else {
+            return ERR_INVALID_HANDLE;
+        };
+        match op {
+            0 => buf.len() as i32,
+            1 => {
+                if off < 0 || (off as usize) > buf.len() {
+                    return ERR_INVALID_BOUNDS;
+                }
+                let avail = buf.len() - (off as usize);
+                let n = out.len().min(avail);
+                out[..n].copy_from_slice(&buf[off as usize..off as usize + n]);
+                n as i32
+            }
+            2 => {
+                slots[idx] = None;
+                0
+            }
+            _ => ERR_INVALID_VALUE,
+        }
+    }
+
+    #[cfg(windows)]
+    fn fs_watch_op(&mut self, op: i32, path: &[u8], wh: i32, out: &mut [u8]) -> i32 {
+        fn snapshot_dir(
+            dir: &std::path::Path,
+        ) -> Option<std::collections::BTreeMap<String, (u64, i128)>> {
+            let rd = std::fs::read_dir(dir).ok()?;
+            let mut map = std::collections::BTreeMap::new();
+            for ent in rd.flatten() {
+                let name = ent.file_name().to_string_lossy().into_owned();
+                let (sz, mt) = match ent.metadata() {
+                    Ok(m) => {
+                        let ns = m
+                            .modified()
+                            .ok()
+                            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                            .map(|d| d.as_nanos() as i128)
+                            .unwrap_or(0);
+                        (m.len(), ns)
+                    }
+                    Err(_) => (0, 0),
+                };
+                map.insert(name, (sz, mt));
+            }
+            Some(map)
+        }
+        match op {
+            0 => {
+                let Ok(ps) = core::str::from_utf8(path) else {
+                    return ERR_INVALID_VALUE;
+                };
+                let pb = std::path::PathBuf::from(ps);
+                let Some(snap) = snapshot_dir(&pb) else {
+                    return ERR_OS_FAILED;
+                };
+                let mut slots = self.watch_slots.borrow_mut();
+                slots.push(Some((pb, snap)));
+                slots.len() as i32
+            }
+            1 => {
+                let mut slots = self.watch_slots.borrow_mut();
+                let idx = (wh - 1) as usize;
+                let Some(Some((pb, prev))) = slots.get_mut(idx) else {
+                    return ERR_INVALID_HANDLE;
+                };
+                let Some(cur) = snapshot_dir(pb) else {
+                    return ERR_OS_FAILED;
+                };
+                let mut changed = String::new();
+                for (k, v) in &cur {
+                    if prev.get(k) != Some(v) {
+                        if !changed.is_empty() {
+                            changed.push('\n');
+                        }
+                        changed.push_str(k);
+                    }
+                }
+                for k in prev.keys() {
+                    if !cur.contains_key(k) {
+                        if !changed.is_empty() {
+                            changed.push('\n');
+                        }
+                        changed.push_str(k);
+                    }
+                }
+                *prev = cur;
+                let bytes = changed.as_bytes();
+                let n = bytes.len().min(out.len());
+                out[..n].copy_from_slice(&bytes[..n]);
+                n as i32
+            }
+            2 => {
+                let mut slots = self.watch_slots.borrow_mut();
+                let idx = (wh - 1) as usize;
+                let Some(slot) = slots.get_mut(idx) else {
+                    return ERR_INVALID_HANDLE;
+                };
+                *slot = None;
+                0
+            }
+            _ => ERR_INVALID_VALUE,
+        }
+    }
+
+    #[cfg(windows)]
+    fn sys_info_str(&mut self, kind: i32, out: &mut [u8]) -> i32 {
+        let s: String = match kind {
+            0 => std::env::consts::OS.to_string(),
+            1 => std::env::consts::ARCH.to_string(),
+            2 => std::env::var("COMPUTERNAME")
+                .or_else(|_| std::env::var("HOSTNAME"))
+                .unwrap_or_else(|_| "localhost".to_string()),
+            3 => match std::env::current_exe() {
+                Ok(p) => p.to_string_lossy().into_owned(),
+                Err(_) => return ERR_OS_FAILED,
+            },
+            4 => {
+                let mut keys: Vec<String> = std::env::vars().map(|(k, _)| k).collect();
+                keys.sort();
+                keys.join("\n")
+            }
+            _ => return ERR_INVALID_VALUE,
+        };
+        let bytes = s.as_bytes();
+        let n = bytes.len().min(out.len());
+        out[..n].copy_from_slice(&bytes[..n]);
+        n as i32
+    }
+
+    #[cfg(windows)]
+    fn sys_info_i32(&mut self, kind: i32) -> i32 {
+        #[repr(C)]
+        struct TzInfo {
+            bias: i32,
+            std_name: [u16; 32],
+            std_date: [u16; 8],
+            std_bias: i32,
+            dst_name: [u16; 32],
+            dst_date: [u16; 8],
+            dst_bias: i32,
+        }
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetTimeZoneInformation(lp_tzi: *mut TzInfo) -> u32;
+        }
+        match kind {
+            0 => std::thread::available_parallelism()
+                .map(|n| n.get() as i32)
+                .unwrap_or(1),
+            1 => 4096,
+            2 => {
+                let mut tzi = TzInfo {
+                    bias: 0,
+                    std_name: [0; 32],
+                    std_date: [0; 8],
+                    std_bias: 0,
+                    dst_name: [0; 32],
+                    dst_date: [0; 8],
+                    dst_bias: 0,
+                };
+                let mode = unsafe { GetTimeZoneInformation(&mut tzi) };
+                let extra = if mode == 2 { tzi.dst_bias } else { tzi.std_bias };
+                -(tzi.bias + extra) * 60
+            }
+            _ => ERR_INVALID_VALUE,
+        }
+    }
+
+    #[cfg(windows)]
+    fn dl_open(&mut self, path: &[u8]) -> i32 {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn LoadLibraryA(lp_lib_file_name: *const u8) -> isize;
+        }
+        if path.is_empty() || path.contains(&0) {
+            return ERR_INVALID_VALUE;
+        }
+        let mut cstr = Vec::with_capacity(path.len() + 1);
+        cstr.extend_from_slice(path);
+        cstr.push(0);
+        let h = unsafe { LoadLibraryA(cstr.as_ptr()) };
+        if h == 0 {
+            return ERR_OS_FAILED;
+        }
+        let mut libs = self.dl_libs.borrow_mut();
+        libs.push(Some(h));
+        libs.len() as i32
+    }
+
+    #[cfg(windows)]
+    fn dl_sym(&mut self, dh: i32, name: &[u8]) -> i32 {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetProcAddress(
+                h_module: isize,
+                lp_proc_name: *const u8,
+            ) -> *const core::ffi::c_void;
+        }
+        if name.is_empty() || name.contains(&0) {
+            return ERR_INVALID_VALUE;
+        }
+        let libs = self.dl_libs.borrow();
+        let Some(Some(h)) = libs.get((dh - 1) as usize) else {
+            return ERR_INVALID_HANDLE;
+        };
+        let mut cstr = Vec::with_capacity(name.len() + 1);
+        cstr.extend_from_slice(name);
+        cstr.push(0);
+        let addr = unsafe { GetProcAddress(*h, cstr.as_ptr()) as usize };
+        if addr == 0 {
+            return ERR_OS_FAILED;
+        }
+        let mut syms = self.dl_syms.borrow_mut();
+        syms.push(Some(addr));
+        syms.len() as i32
+    }
+
+    #[cfg(windows)]
+    fn dl_call(&mut self, sh: i32, argc: i32, arg0: i32) -> i32 {
+        let syms = self.dl_syms.borrow();
+        let Some(Some(addr)) = syms.get((sh - 1) as usize) else {
+            return ERR_INVALID_HANDLE;
+        };
+        let p = *addr;
+        match argc {
+            0 => {
+                let f: unsafe extern "system" fn() -> i32 = unsafe { core::mem::transmute(p) };
+                unsafe { f() }
+            }
+            1 => {
+                let f: unsafe extern "system" fn(i32) -> i32 = unsafe { core::mem::transmute(p) };
+                unsafe { f(arg0) }
+            }
+            _ => ERR_INVALID_VALUE,
+        }
+    }
+
+    #[cfg(windows)]
+    fn dl_close(&mut self, dh: i32) -> i32 {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn FreeLibrary(h_lib_module: isize) -> i32;
+        }
+        let mut libs = self.dl_libs.borrow_mut();
+        let idx = (dh - 1) as usize;
+        let Some(Some(h)) = libs.get(idx).copied().flatten().map(Some) else {
+            return ERR_INVALID_HANDLE;
+        };
+        libs[idx] = None;
+        let ok = unsafe { FreeLibrary(h) };
+        if ok == 0 { ERR_OS_FAILED } else { 0 }
     }
 
     #[cfg(windows)]
@@ -9105,6 +9774,58 @@ impl PlatformResourceLedger {
                 as_i32(&args[4])?,
                 as_i32(&args[5])?,
             ),
+            PlatformOpKind::FsLinkOp => self.op_fs_link_op(
+                backend,
+                as_i32(&args[0])?,
+                as_str_bytes(&args[1])?,
+                as_str_bytes(&args[2])?,
+                as_i32(&args[3])?,
+                as_i32(&args[4])?,
+            ),
+            PlatformOpKind::FsAttrOp => backend.fs_attr_op(
+                as_i32(&args[0])?,
+                as_str_bytes(&args[1])?,
+                as_i32(&args[2])?,
+                as_i32(&args[3])?,
+            ),
+            PlatformOpKind::FsLockOp => self.op_fs_lock_op(
+                backend,
+                as_i32(&args[0])?,
+                as_i32(&args[1])?,
+                as_i32(&args[2])?,
+            ),
+            PlatformOpKind::FsMmapOpen => backend.fs_mmap_open(
+                as_str_bytes(&args[0])?,
+                as_i32(&args[1])?,
+            ),
+            PlatformOpKind::FsMmapCtrl => self.op_fs_mmap_ctrl(
+                backend,
+                as_i32(&args[0])?,
+                as_i32(&args[1])?,
+                as_i32(&args[2])?,
+                as_i32(&args[3])?,
+                as_i32(&args[4])?,
+            ),
+            PlatformOpKind::FsWatchOp => self.op_fs_watch_op(
+                backend,
+                as_i32(&args[0])?,
+                as_str_bytes(&args[1])?,
+                as_i32(&args[2])?,
+                as_i32(&args[3])?,
+            ),
+            PlatformOpKind::SysInfoStr => self.op_sys_info_str(
+                backend,
+                as_i32(&args[0])?,
+                as_i32(&args[1])?,
+                as_i32(&args[2])?,
+            ),
+            PlatformOpKind::SysInfoI32 => backend.sys_info_i32(as_i32(&args[0])?),
+            PlatformOpKind::DlOpen => backend.dl_open(as_str_bytes(&args[0])?),
+            PlatformOpKind::DlSym => backend.dl_sym(as_i32(&args[0])?, as_str_bytes(&args[1])?),
+            PlatformOpKind::DlCall => {
+                backend.dl_call(as_i32(&args[0])?, as_i32(&args[1])?, as_i32(&args[2])?)
+            }
+            PlatformOpKind::DlClose => backend.dl_close(as_i32(&args[0])?),
         };
         // PLAN-1180 T-03: propagate in-flight backend cancel (Win32 995 / Linux
         // 125) as `HostError::Cancelled` so AV terminates with `Cancelled`
@@ -13575,6 +14296,115 @@ impl PlatformResourceLedger {
         }
         let slice = unsafe { core::slice::from_raw_parts_mut(base.add(off as usize), len as usize) };
         backend.net_tls_srv_io(h, op, slice, timeout_ms)
+    }
+
+    fn op_fs_link_op(
+        &mut self,
+        backend: &mut dyn PlatformIoBackend,
+        op: i32,
+        a: &[u8],
+        b: &[u8],
+        reg: i32,
+        max_len: i32,
+    ) -> i32 {
+        if op == 0 || op == 1 {
+            let mut empty = [];
+            return backend.fs_link_op(op, a, b, reg, &mut empty);
+        }
+        if max_len < 0 || max_len > MAX_PLATFORM_CALL_BYTES as i32 {
+            return ERR_INVALID_BOUNDS;
+        }
+        let (base, logical) = match self.region_base(reg) {
+            Ok(v) => v,
+            Err(e) => return e,
+        };
+        if (max_len as usize) > logical {
+            return ERR_INVALID_BOUNDS;
+        }
+        let out = unsafe { core::slice::from_raw_parts_mut(base, max_len as usize) };
+        backend.fs_link_op(op, a, b, 0, out)
+    }
+
+    fn op_fs_lock_op(
+        &mut self,
+        backend: &mut dyn PlatformIoBackend,
+        handle: i32,
+        op: i32,
+        flags: i32,
+    ) -> i32 {
+        let Ok((os_handle, None)) = self.file_target(handle, false) else {
+            return ERR_WRONG_ORIGIN;
+        };
+        backend.fs_lock_op(os_handle as i64, op, flags)
+    }
+
+    fn op_fs_mmap_ctrl(
+        &mut self,
+        backend: &mut dyn PlatformIoBackend,
+        mh: i32,
+        op: i32,
+        reg: i32,
+        off: i32,
+        len: i32,
+    ) -> i32 {
+        if op == 0 || op == 2 {
+            let mut empty = [];
+            return backend.fs_mmap_ctrl(mh, op, off, &mut empty);
+        }
+        if len < 0 || len > MAX_PLATFORM_CALL_BYTES as i32 {
+            return ERR_INVALID_BOUNDS;
+        }
+        let (base, logical) = match self.region_base(reg) {
+            Ok(v) => v,
+            Err(e) => return e,
+        };
+        if (len as usize) > logical {
+            return ERR_INVALID_BOUNDS;
+        }
+        let out = unsafe { core::slice::from_raw_parts_mut(base, len as usize) };
+        backend.fs_mmap_ctrl(mh, op, off, out)
+    }
+
+    fn op_fs_watch_op(
+        &mut self,
+        backend: &mut dyn PlatformIoBackend,
+        op: i32,
+        path: &[u8],
+        wh: i32,
+        reg: i32,
+    ) -> i32 {
+        if op == 0 || op == 2 {
+            let mut empty = [];
+            return backend.fs_watch_op(op, path, wh, &mut empty);
+        }
+        let (base, logical) = match self.region_base(reg) {
+            Ok(v) => v,
+            Err(e) => return e,
+        };
+        let cap = logical.min(MAX_PLATFORM_CALL_BYTES);
+        let out = unsafe { core::slice::from_raw_parts_mut(base, cap) };
+        backend.fs_watch_op(op, path, wh, out)
+    }
+
+    fn op_sys_info_str(
+        &mut self,
+        backend: &mut dyn PlatformIoBackend,
+        kind: i32,
+        reg: i32,
+        max_len: i32,
+    ) -> i32 {
+        if max_len < 0 || max_len > MAX_PLATFORM_CALL_BYTES as i32 {
+            return ERR_INVALID_BOUNDS;
+        }
+        let (base, logical) = match self.region_base(reg) {
+            Ok(v) => v,
+            Err(e) => return e,
+        };
+        if (max_len as usize) > logical {
+            return ERR_INVALID_BOUNDS;
+        }
+        let out = unsafe { core::slice::from_raw_parts_mut(base, max_len as usize) };
+        backend.sys_info_str(kind, out)
     }
 
     pub fn cleanup(&mut self, backend: &mut dyn PlatformIoBackend) {

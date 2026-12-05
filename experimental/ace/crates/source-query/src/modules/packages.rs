@@ -90,11 +90,17 @@ pub fn assemble_auto_package_stdlib_inputs(
         || mentions("std.ipc")
         || mentions("std.dns")
         || mentions("std.sysplat_netx");
+    let uses_fsx = mentions("std.fsx") || mentions("std.sysplat_fsx");
+    let uses_info = mentions("std.info") || mentions("std.sysplat_info");
+    let uses_sysx = uses_fsx || uses_info;
+    let uses_dl = mentions("std.dl") || mentions("std.sysplat_dl");
     let uses_any_sys = uses_any_http
         || uses_signal
         || uses_netpoll
         || uses_thread
         || uses_netx
+        || uses_sysx
+        || uses_dl
         || [
             "std.syscommon",
             "std.sysplat_win",
@@ -152,6 +158,7 @@ pub fn assemble_auto_package_stdlib_inputs(
             "std.netaddr",
             "std.wsframe",
             "std.httprouter",
+            "std.tz",
         ]
         .iter()
         .any(|m| mentions(m));
@@ -203,6 +210,23 @@ pub fn assemble_auto_package_stdlib_inputs(
     }
     if uses_netx {
         for (name, content) in ace_core::source::packages::stdlib_netx_files() {
+            push(&mut out, &name, content);
+        }
+    }
+    if uses_sysx {
+        for (name, content) in ace_core::source::packages::stdlib_sysx_files() {
+            let needed = match name.as_str() {
+                "sysplat_fsx.at" | "fsx.at" => uses_fsx,
+                "sysplat_info.at" | "info.at" => uses_info,
+                _ => true,
+            };
+            if needed {
+                push(&mut out, &name, content);
+            }
+        }
+    }
+    if uses_dl {
+        for (name, content) in ace_core::source::packages::stdlib_dl_files() {
             push(&mut out, &name, content);
         }
     }
@@ -901,6 +925,25 @@ pub fn assemble_stdlib_sys_inputs(
         || mentions("std.sysplat_netx")
     {
         for (name, content) in ace_core::source::packages::stdlib_netx_files() {
+            push(&name, &content);
+        }
+    }
+    let uses_fsx2 = mentions("std.fsx") || mentions("std.sysplat_fsx");
+    let uses_info2 = mentions("std.info") || mentions("std.sysplat_info");
+    if uses_fsx2 || uses_info2 {
+        for (name, content) in ace_core::source::packages::stdlib_sysx_files() {
+            let needed = match name.as_str() {
+                "sysplat_fsx.at" | "fsx.at" => uses_fsx2,
+                "sysplat_info.at" | "info.at" => uses_info2,
+                _ => true,
+            };
+            if needed {
+                push(&name, &content);
+            }
+        }
+    }
+    if mentions("std.dl") || mentions("std.sysplat_dl") {
+        for (name, content) in ace_core::source::packages::stdlib_dl_files() {
             push(&name, &content);
         }
     }

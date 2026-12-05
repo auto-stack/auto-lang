@@ -29,10 +29,13 @@ pub const CAP_NET_TLS_SERVER: &str = "platform.net.tls_server";
 pub const CAP_STDIN: &str = "platform.io.stdin";
 pub const CAP_FILE: &str = "platform.file";
 pub const CAP_PATH: &str = "platform.file.path";
+pub const CAP_FS_ADV: &str = "platform.file.advanced";
 pub const CAP_ENV: &str = "platform.env";
 pub const CAP_CLOCK: &str = "platform.clock";
 pub const CAP_ENTROPY: &str = "platform.entropy";
 pub const CAP_PROC: &str = "platform.process";
+pub const CAP_SYS_INFO: &str = "platform.sys.info";
+pub const CAP_DL: &str = "platform.dl";
 pub const CAP_SIGNAL: &str = "platform.signal";
 pub const CAP_THREAD: &str = "platform.thread";
 pub const CAP_ATOMIC: &str = "platform.atomic";
@@ -65,6 +68,7 @@ const P_2STR: &[VT] = &[VT::Str, VT::Str];
 const P_STR_2I32: &[VT] = &[VT::Str, VT::I32, VT::I32];
 const P_STR_I32_STR_2I32: &[VT] = &[VT::Str, VT::I32, VT::Str, VT::I32, VT::I32];
 const P_2STR_I32: &[VT] = &[VT::Str, VT::Str, VT::I32];
+const P_I32_2STR_2I32: &[VT] = &[VT::I32, VT::Str, VT::Str, VT::I32, VT::I32];
 
 pub const PLATFORM_SOURCE_OPS: &[PlatformSourceOp] = &[
     PlatformSourceOp {
@@ -1105,6 +1109,90 @@ pub const PLATFORM_SOURCE_OPS: &[PlatformSourceOp] = &[
         params: P_6I32,
         result: VT::I32,
         capability: CAP_NET_TLS_SERVER,
+    },
+    PlatformSourceOp {
+        callee: "fs_link_op",
+        symbol: "auto.platform.file.link_op.v1",
+        params: P_I32_2STR_2I32,
+        result: VT::I32,
+        capability: CAP_FS_ADV,
+    },
+    PlatformSourceOp {
+        callee: "fs_attr_op",
+        symbol: "auto.platform.file.attr_op.v1",
+        params: P_I32_STR_2I32,
+        result: VT::I32,
+        capability: CAP_FS_ADV,
+    },
+    PlatformSourceOp {
+        callee: "fs_lock_op",
+        symbol: "auto.platform.file.lock_op.v1",
+        params: P_3I32,
+        result: VT::I32,
+        capability: CAP_FS_ADV,
+    },
+    PlatformSourceOp {
+        callee: "fs_mmap_open",
+        symbol: "auto.platform.file.mmap_open.v1",
+        params: P_STR_I32,
+        result: VT::I32,
+        capability: CAP_FS_ADV,
+    },
+    PlatformSourceOp {
+        callee: "fs_mmap_ctrl",
+        symbol: "auto.platform.file.mmap_ctrl.v1",
+        params: P_5I32,
+        result: VT::I32,
+        capability: CAP_FS_ADV,
+    },
+    PlatformSourceOp {
+        callee: "fs_watch_op",
+        symbol: "auto.platform.file.watch_op.v1",
+        params: P_I32_STR_2I32,
+        result: VT::I32,
+        capability: CAP_FS_ADV,
+    },
+    PlatformSourceOp {
+        callee: "sys_info_str",
+        symbol: "auto.platform.sys.info_str.v1",
+        params: P_3I32,
+        result: VT::I32,
+        capability: CAP_SYS_INFO,
+    },
+    PlatformSourceOp {
+        callee: "sys_info_i32",
+        symbol: "auto.platform.sys.info_i32.v1",
+        params: P_I32,
+        result: VT::I32,
+        capability: CAP_SYS_INFO,
+    },
+    PlatformSourceOp {
+        callee: "dl_open",
+        symbol: "auto.platform.dl.open.v1",
+        params: P_STR,
+        result: VT::I32,
+        capability: CAP_DL,
+    },
+    PlatformSourceOp {
+        callee: "dl_sym",
+        symbol: "auto.platform.dl.sym.v1",
+        params: P_I32_STR,
+        result: VT::I32,
+        capability: CAP_DL,
+    },
+    PlatformSourceOp {
+        callee: "dl_call",
+        symbol: "auto.platform.dl.call.v1",
+        params: P_3I32,
+        result: VT::I32,
+        capability: CAP_DL,
+    },
+    PlatformSourceOp {
+        callee: "dl_close",
+        symbol: "auto.platform.dl.close.v1",
+        params: P_I32,
+        result: VT::I32,
+        capability: CAP_DL,
     },
 ];
 

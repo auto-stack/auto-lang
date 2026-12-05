@@ -11,8 +11,9 @@
 
 use ace_core::source::cst::FrontBudget;
 use ace_core::source::packages::{
-    stdlib_assembled_files, stdlib_http_files, stdlib_netpoll_files, stdlib_netx_files,
-    stdlib_signal_files, stdlib_sys_files, stdlib_thread_files, AssemblyBackend, PackageAssemblyContext,
+    stdlib_assembled_files, stdlib_dl_files, stdlib_http_files, stdlib_netpoll_files,
+    stdlib_netx_files, stdlib_signal_files, stdlib_sys_files, stdlib_sysx_files,
+    stdlib_thread_files, AssemblyBackend, PackageAssemblyContext,
     ProviderChoice, TargetOs,
 };
 use ace_native::driver::MnDriver;
@@ -258,6 +259,7 @@ fn stdlib_matrix_audit_1235_v02_scene_assembly_profiles_gate() {
     assert!(net.iter().any(|m| m.id == "netpoll"));
     assert!(net.iter().all(|m| m.id != "signal"));
     assert!(net.iter().all(|m| m.id != "udp" && m.id != "ipc" && m.id != "dns"));
+    assert!(net.iter().all(|m| m.id != "fsx" && m.id != "info" && m.id != "dl"));
 
     let elapsed = t0.elapsed().as_secs_f64();
     eprintln!("[stdlib_matrix_audit_1235] V-02 L4 profiles PASS elapsed={elapsed:.3}s");
@@ -283,6 +285,8 @@ fn stdlib_matrix_audit_1235_v03_matrix_and_api_reference_completeness_gate() {
         .chain(stdlib_netpoll_files())
         .chain(stdlib_thread_files())
         .chain(stdlib_netx_files())
+        .chain(stdlib_sysx_files())
+        .chain(stdlib_dl_files())
     {
         all_ids.push(name.trim_end_matches(".at").to_string());
     }

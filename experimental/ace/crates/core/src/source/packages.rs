@@ -651,8 +651,9 @@ pub(crate) mod stdlib;
 pub use stdlib::{
     is_frozen_std_assembled_module, is_frozen_std_module, is_frozen_std_sys_module,
     auto_csv_input, auto_json_input, stdlib_aggregates_inputs, stdlib_assembled_files,
-    stdlib_http_files, stdlib_inputs, stdlib_netpoll_files, stdlib_netx_files, stdlib_signal_files,
-    stdlib_sys_argv_process_source, stdlib_sys_files, stdlib_thread_files, unwired_reason,
+    stdlib_dl_files, stdlib_http_files, stdlib_inputs, stdlib_netpoll_files, stdlib_netx_files,
+    stdlib_signal_files, stdlib_sys_argv_process_source, stdlib_sys_files, stdlib_sysx_files,
+    stdlib_thread_files, unwired_reason,
     STDLIB_PACKAGE, STDLIB_RESERVED, STDLIB_UNWIRED, STDLIB_VERSION,
 };
 

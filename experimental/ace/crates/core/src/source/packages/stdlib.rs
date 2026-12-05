@@ -273,6 +273,16 @@ const SYS_SYSPLAT_NETX: &str =
 const SYS_UDP: &str = include_str!("../../../../../../../stdlib/ace/sys/udp.at");
 const SYS_IPC: &str = include_str!("../../../../../../../stdlib/ace/sys/ipc.at");
 const SYS_DNS: &str = include_str!("../../../../../../../stdlib/ace/sys/dns.at");
+/// PLAN-1243: opt-in advanced FS & sys.info modules (`platform.file.advanced`, `platform.sys.info`).
+const SYS_SYSPLAT_FSX: &str =
+    include_str!("../../../../../../../stdlib/ace/sys/sysplat_fsx.at");
+const SYS_SYSPLAT_INFO: &str =
+    include_str!("../../../../../../../stdlib/ace/sys/sysplat_info.at");
+const SYS_FSX: &str = include_str!("../../../../../../../stdlib/ace/sys/fsx.at");
+const SYS_INFO: &str = include_str!("../../../../../../../stdlib/ace/sys/info.at");
+/// PLAN-1243: opt-in dynamic library module (`platform.dl`).
+const SYS_SYSPLAT_DL: &str = include_str!("../../../../../../../stdlib/ace/sys/sysplat_dl.at");
+const SYS_DL: &str = include_str!("../../../../../../../stdlib/ace/sys/dl.at");
 
 const ASM_LIST_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/list.at");
 const ASM_MATH_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/math.at");
@@ -353,6 +363,8 @@ const ASM_NETADDR_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/a
 const ASM_WSFRAME_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/wsframe.at");
 /// PLAN-1242 T-02: pure-Auto zero-OS HTTP router, query parser & SSE framing.
 const ASM_HTTPROUTER_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/httprouter.at");
+/// PLAN-1243 T-02: pure-Auto zero-OS timezone, POSIX TZ DST, IANA aliases & strftime/strptime.
+const ASM_TZ_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/tz.at");
 
 /// 装配标准库集的平铺文件闭包（discover/assemble 消费；按名排序由调用方
 /// 的 assemble 逻辑负责）。纯 Auto 模块无来源候选（provider 选择面允许
@@ -402,6 +414,7 @@ pub fn stdlib_assembled_files() -> Vec<(String, String)> {
         ("netaddr.at".to_string(), ASM_NETADDR_PUBLIC.to_string()),
         ("wsframe.at".to_string(), ASM_WSFRAME_PUBLIC.to_string()),
         ("httprouter.at".to_string(), ASM_HTTPROUTER_PUBLIC.to_string()),
+        ("tz.at".to_string(), ASM_TZ_PUBLIC.to_string()),
     ]
 }
 
@@ -491,6 +504,26 @@ pub fn stdlib_netx_files() -> Vec<(String, String)> {
     ]
 }
 
+/// Advanced filesystem & host info modules (PLAN-1243) are assembled only when
+/// `std.fsx`, `std.info`, or `std.sysplat_sysx` is named.
+pub fn stdlib_sysx_files() -> Vec<(String, String)> {
+    vec![
+        ("sysplat_fsx.at".to_string(), SYS_SYSPLAT_FSX.to_string()),
+        ("sysplat_info.at".to_string(), SYS_SYSPLAT_INFO.to_string()),
+        ("fsx.at".to_string(), SYS_FSX.to_string()),
+        ("info.at".to_string(), SYS_INFO.to_string()),
+    ]
+}
+
+/// Dynamic library modules (PLAN-1243) are assembled only when `std.dl` or
+/// `std.sysplat_dl` is named so `platform.dl` never leaks into other consumers.
+pub fn stdlib_dl_files() -> Vec<(String, String)> {
+    vec![
+        ("sysplat_dl.at".to_string(), SYS_SYSPLAT_DL.to_string()),
+        ("dl.at".to_string(), SYS_DL.to_string()),
+    ]
+}
+
 /// 系统库装配集的 `std` 身份保留（与 972 集同一防遮蔽纪律）。
 /// PLAN-982 (Q-982-2 裁定 B): `process` 有两个冻结仓内面——公共全集
 /// (`sys/process.at`) 与 argv 窄面（`sys-argv/process.at`，sys 脚本车道
@@ -529,6 +562,12 @@ pub fn is_frozen_std_sys_module(id: &str, version: &str, source: &str) -> bool {
             || matches!(id, "udp" if source == SYS_UDP)
             || matches!(id, "ipc" if source == SYS_IPC)
             || matches!(id, "dns" if source == SYS_DNS)
+            || matches!(id, "sysplat_fsx" if source == SYS_SYSPLAT_FSX)
+            || matches!(id, "sysplat_info" if source == SYS_SYSPLAT_INFO)
+            || matches!(id, "fsx" if source == SYS_FSX)
+            || matches!(id, "info" if source == SYS_INFO)
+            || matches!(id, "sysplat_dl" if source == SYS_SYSPLAT_DL)
+            || matches!(id, "dl" if source == SYS_DL)
             || matches!(id, "httpwire" if source == SYS_HTTPWIRE)
             || matches!(id, "httpfile" if source == SYS_HTTPFILE)
             || matches!(id, "httpclient" if source == SYS_HTTPCLIENT)
@@ -602,6 +641,7 @@ pub fn is_frozen_std_assembled_module(
         || matches!(id, "netaddr" if source == ASM_NETADDR_PUBLIC)
         || matches!(id, "wsframe" if source == ASM_WSFRAME_PUBLIC)
         || matches!(id, "httprouter" if source == ASM_HTTPROUTER_PUBLIC)
+        || matches!(id, "tz" if source == ASM_TZ_PUBLIC)
 }
 
 #[cfg(test)]

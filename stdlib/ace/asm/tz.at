@@ -1,0 +1,589 @@
+// ACE standard library — pure-Auto zero-OS timezone, POSIX TZ DST, IANA aliases & strftime/strptime (PLAN-1243).
+
+use std.bytes.decode_utf8
+use std.conv.from_int
+use std.datetime.civil_from_days
+use std.datetime.datetime_is_valid
+use std.datetime.day_of_year
+use std.datetime.days_from_civil
+use std.datetime.days_in_month
+use std.datetime.weekday_from_days
+
+fn pad2(v int) Str {
+    if (v < 0) { return "00" }
+    if (v < 10) { return "0" + from_int(v) }
+    return from_int(v)
+}
+
+fn pad4(v int) Str {
+    if (v < 10) { return "000" + from_int(v) }
+    if (v < 100) { return "00" + from_int(v) }
+    if (v < 1000) { return "0" + from_int(v) }
+    return from_int(v)
+}
+
+fn is_alpha_cp(cp int) bool {
+    return (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122)
+}
+
+fn is_digit_cp(cp int) bool {
+    return cp >= 48 && cp <= 57
+}
+
+fn parse_uint_span(s Str, start int, stop int) int {
+    if (stop <= start) { return -1 }
+    var v = 0
+    var i = start
+    for (i < stop) {
+        let cp = s.char_at(i).to_codepoint()
+        if (!is_digit_cp(cp)) { return -1 }
+        v = v * 10 + (cp - 48)
+        i = i + 1
+    }
+    return v
+}
+
+pub fn tz_fixed(offset_sec int, out List<int>) int {
+    if (offset_sec < -86400 || offset_sec > 86400) { return -1 }
+    out.push(0)
+    out.push(offset_sec)
+    out.push(offset_sec)
+    var i = 0
+    for (i < 8) {
+        out.push(0)
+        i = i + 1
+    }
+    return 0
+}
+
+fn parse_hms_offset(s Str, pos List<int>) int {
+    let p0 = pos.get(0)
+    let n = s.len()
+    if (p0 >= n) { return 0 }
+    var p = p0
+    var sign = -1
+    let c0 = s.char_at(p).to_codepoint()
+    if (c0 == 43) {
+        sign = -1
+        p = p + 1
+    } else {
+        if (c0 == 45) {
+            sign = 1
+            p = p + 1
+        }
+    }
+    let h_start = p
+    for (p < n && is_digit_cp(s.char_at(p).to_codepoint())) {
+        p = p + 1
+    }
+    let hh = parse_uint_span(s.clone(), h_start, p)
+    if (hh < 0 || hh > 24) { return 999999 }
+    var mm = 0
+    var ss = 0
+    if (p < n && s.char_at(p).to_codepoint() == 58) {
+        p = p + 1
+        let m_start = p
+        for (p < n && is_digit_cp(s.char_at(p).to_codepoint())) {
+            p = p + 1
+        }
+        mm = parse_uint_span(s.clone(), m_start, p)
+        if (mm < 0 || mm > 59) { return 999999 }
+        if (p < n && s.char_at(p).to_codepoint() == 58) {
+            p = p + 1
+            let s_start = p
+            for (p < n && is_digit_cp(s.char_at(p).to_codepoint())) {
+                p = p + 1
+            }
+            ss = parse_uint_span(s.clone(), s_start, p)
+            if (ss < 0 || ss > 59) { return 999999 }
+        }
+    }
+    pos.set(0, p)
+    return sign * (hh * 3600 + mm * 60 + ss)
+}
+
+fn parse_m_rule(s Str, pos List<int>, out List<int>) int {
+    let p0 = pos.get(0)
+    let n = s.len()
+    if (p0 >= n || s.char_at(p0).to_codepoint() != 77) { return -1 }
+    var p = p0 + 1
+    let m_start = p
+    for (p < n && is_digit_cp(s.char_at(p).to_codepoint())) { p = p + 1 }
+    let m = parse_uint_span(s.clone(), m_start, p)
+    if (m < 1 || m > 12 || p >= n || s.char_at(p).to_codepoint() != 46) { return -1 }
+    p = p + 1
+    let w_start = p
+    for (p < n && is_digit_cp(s.char_at(p).to_codepoint())) { p = p + 1 }
+    let w = parse_uint_span(s.clone(), w_start, p)
+    if (w < 1 || w > 5 || p >= n || s.char_at(p).to_codepoint() != 46) { return -1 }
+    p = p + 1
+    let d_start = p
+    for (p < n && is_digit_cp(s.char_at(p).to_codepoint())) { p = p + 1 }
+    let d = parse_uint_span(s.clone(), d_start, p)
+    if (d < 0 || d > 6) { return -1 }
+    var t_sec = 7200
+    if (p < n && s.char_at(p).to_codepoint() == 47) {
+        p = p + 1
+        let t_pos = List<int>.new()
+        t_pos.push(p)
+        let h_start = p
+        for (p < n && is_digit_cp(s.char_at(p).to_codepoint())) { p = p + 1 }
+        let hh = parse_uint_span(s.clone(), h_start, p)
+        if (hh < 0 || hh > 24) { return -1 }
+        var mm = 0
+        var ss = 0
+        if (p < n && s.char_at(p).to_codepoint() == 58) {
+            p = p + 1
+            let m2 = p
+            for (p < n && is_digit_cp(s.char_at(p).to_codepoint())) { p = p + 1 }
+            mm = parse_uint_span(s.clone(), m2, p)
+            if (mm < 0 || mm > 59) { return -1 }
+        }
+        t_sec = hh * 3600 + mm * 60 + ss
+    }
+    pos.set(0, p)
+    out.push(m)
+    out.push(w)
+    out.push(d)
+    out.push(t_sec)
+    return 0
+}
+
+pub fn tz_parse_posix(tz_spec Str, out List<int>) int {
+    let n = tz_spec.len()
+    if (n < 3) { return -1 }
+    var p = 0
+    for (p < n && is_alpha_cp(tz_spec.char_at(p).to_codepoint())) {
+        p = p + 1
+    }
+    if (p < 3 || p >= n) { return -1 }
+    var pos = List<int>.new()
+    pos.push(p)
+    let std_off = parse_hms_offset(tz_spec.clone(), pos)
+    if (std_off == 999999) { return -1 }
+    p = pos.get(0)
+    if (p == n) {
+        return tz_fixed(std_off, out)
+    }
+    let dst_start = p
+    for (p < n && is_alpha_cp(tz_spec.char_at(p).to_codepoint())) {
+        p = p + 1
+    }
+    if (p - dst_start < 3) { return -1 }
+    var dst_off = std_off + 3600
+    if (p < n && tz_spec.char_at(p).to_codepoint() != 44) {
+        pos.set(0, p)
+        dst_off = parse_hms_offset(tz_spec.clone(), pos)
+        if (dst_off == 999999) { return -1 }
+        p = pos.get(0)
+    }
+    if (p >= n || tz_spec.char_at(p).to_codepoint() != 44) { return -1 }
+    p = p + 1
+    var sr = List<int>.new()
+    pos.set(0, p)
+    if (parse_m_rule(tz_spec.clone(), pos, sr) != 0) { return -1 }
+    p = pos.get(0)
+    if (p >= n || tz_spec.char_at(p).to_codepoint() != 44) { return -1 }
+    p = p + 1
+    var er = List<int>.new()
+    pos.set(0, p)
+    if (parse_m_rule(tz_spec.clone(), pos, er) != 0) { return -1 }
+    if (pos.get(0) != n) { return -1 }
+
+    out.push(1)
+    out.push(std_off)
+    out.push(dst_off)
+    out.push(sr.get(0))
+    out.push(sr.get(1))
+    out.push(sr.get(2))
+    out.push(sr.get(3))
+    out.push(er.get(0))
+    out.push(er.get(1))
+    out.push(er.get(2))
+    out.push(er.get(3))
+    return 0
+}
+
+pub fn tz_from_iana(name Str, out List<int>) int {
+    if (name == "UTC" || name == "Etc/UTC" || name == "GMT") {
+        return tz_parse_posix("UTC0", out)
+    }
+    if (name == "Asia/Shanghai" || name == "Asia/Hong_Kong" || name == "Asia/Taipei" || name == "Asia/Singapore") {
+        return tz_parse_posix("CST-8", out)
+    }
+    if (name == "Asia/Tokyo" || name == "Asia/Seoul") {
+        return tz_parse_posix("JST-9", out)
+    }
+    if (name == "America/New_York") {
+        return tz_parse_posix("EST5EDT,M3.2.0,M11.1.0", out)
+    }
+    if (name == "America/Chicago") {
+        return tz_parse_posix("CST6CDT,M3.2.0,M11.1.0", out)
+    }
+    if (name == "America/Denver") {
+        return tz_parse_posix("MST7MDT,M3.2.0,M11.1.0", out)
+    }
+    if (name == "America/Los_Angeles") {
+        return tz_parse_posix("PST8PDT,M3.2.0,M11.1.0", out)
+    }
+    if (name == "Europe/London") {
+        return tz_parse_posix("GMT0BST,M3.5.0/1,M10.5.0", out)
+    }
+    if (name == "Europe/Berlin" || name == "Europe/Paris" || name == "Europe/Rome") {
+        return tz_parse_posix("CET-1CEST,M3.5.0,M10.5.0/3", out)
+    }
+    return tz_parse_posix(name, out)
+}
+
+fn nth_weekday_day(year int, month int, w int, target_wd int) int {
+    let dim = days_in_month(year, month)
+    if (w == 5) {
+        var d = dim
+        for (d >= 1) {
+            if (weekday_from_days(days_from_civil(year, month, d)) == target_wd) {
+                return d
+            }
+            d = d - 1
+        }
+        return dim
+    }
+    let first_wd = weekday_from_days(days_from_civil(year, month, 1))
+    var diff = target_wd - first_wd
+    if (diff < 0) { diff = diff + 7 }
+    let day = 1 + diff + (w - 1) * 7
+    if (day > dim) { return dim }
+    return day
+}
+
+fn cmp_sec_point(d1 int, s1 int, d2 int, s2 int) int {
+    if (d1 < d2) { return -1 }
+    if (d1 > d2) { return 1 }
+    if (s1 < s2) { return -1 }
+    if (s1 > s2) { return 1 }
+    return 0
+}
+
+fn normalize_day_sec(day int, sec int, out List<int>) int {
+    var d = day
+    var s = sec
+    for (s < 0) {
+        s = s + 86400
+        d = d - 1
+    }
+    for (s >= 86400) {
+        s = s - 86400
+        d = d + 1
+    }
+    out.push(d)
+    out.push(s)
+    return 0
+}
+
+pub fn tz_is_dst_utc(rule List<int>, y int, m int, d int, hh int, mm int, ss int) bool {
+    if (rule.len() < 11 || rule.get(0) == 0) { return false }
+    let std_off = rule.get(1)
+    let dst_off = rule.get(2)
+    let sm = rule.get(3)
+    let sw = rule.get(4)
+    let sd = rule.get(5)
+    let st = rule.get(6)
+    let em = rule.get(7)
+    let ew = rule.get(8)
+    let ed = rule.get(9)
+    let et = rule.get(10)
+
+    let s_day = days_from_civil(y, sm, nth_weekday_day(y, sm, sw, sd))
+    var s_norm = List<int>.new()
+    let _sn = normalize_day_sec(s_day, st - std_off, s_norm)
+
+    let e_day = days_from_civil(y, em, nth_weekday_day(y, em, ew, ed))
+    var e_norm = List<int>.new()
+    let _en = normalize_day_sec(e_day, et - dst_off, e_norm)
+
+    let u_day = days_from_civil(y, m, d)
+    let u_sec = hh * 3600 + mm * 60 + ss
+
+    let after_start = cmp_sec_point(u_day, u_sec, s_norm.get(0), s_norm.get(1)) >= 0
+    let before_end = cmp_sec_point(u_day, u_sec, e_norm.get(0), e_norm.get(1)) < 0
+    if (cmp_sec_point(s_norm.get(0), s_norm.get(1), e_norm.get(0), e_norm.get(1)) < 0) {
+        return after_start && before_end
+    }
+    return after_start || before_end
+}
+
+pub fn tz_offset_at_utc(rule List<int>, y int, m int, d int, hh int, mm int, ss int) int {
+    if (rule.len() < 3) { return 0 }
+    if (tz_is_dst_utc(rule, y, m, d, hh, mm, ss)) {
+        return rule.get(2)
+    }
+    return rule.get(1)
+}
+
+pub fn tz_utc_to_local(rule List<int>, utc_dt List<int>, out_local List<int>) int {
+    if (utc_dt.len() < 7 || rule.len() < 3) { return -1 }
+    let y = utc_dt.get(0)
+    let m = utc_dt.get(1)
+    let d = utc_dt.get(2)
+    let hh = utc_dt.get(3)
+    let mm = utc_dt.get(4)
+    let ss = utc_dt.get(5)
+    let ms = utc_dt.get(6)
+    if (!datetime_is_valid(y, m, d, hh, mm, ss, ms)) { return -1 }
+    let is_dst = tz_is_dst_utc(rule, y, m, d, hh, mm, ss)
+    var off = rule.get(1)
+    if (is_dst) { off = rule.get(2) }
+    var norm = List<int>.new()
+    let _n = normalize_day_sec(days_from_civil(y, m, d), hh * 3600 + mm * 60 + ss + off, norm)
+    var civ = List<int>.new()
+    let _c = civil_from_days(norm.get(0), civ)
+    let lsec = norm.get(1)
+    out_local.push(civ.get(0))
+    out_local.push(civ.get(1))
+    out_local.push(civ.get(2))
+    out_local.push(lsec / 3600)
+    out_local.push((lsec % 3600) / 60)
+    out_local.push(lsec % 60)
+    out_local.push(ms)
+    out_local.push(off)
+    if (is_dst) { out_local.push(1) } else { out_local.push(0) }
+    return 0
+}
+
+pub fn tz_local_to_utc(rule List<int>, local_dt List<int>, out_utc List<int>) int {
+    if (local_dt.len() < 7 || rule.len() < 3) { return -1 }
+    let y = local_dt.get(0)
+    let m = local_dt.get(1)
+    let d = local_dt.get(2)
+    let hh = local_dt.get(3)
+    let mm = local_dt.get(4)
+    let ss = local_dt.get(5)
+    let ms = local_dt.get(6)
+    if (!datetime_is_valid(y, m, d, hh, mm, ss, ms)) { return -1 }
+    let lday = days_from_civil(y, m, d)
+    let lsec = hh * 3600 + mm * 60 + ss
+    var guess = List<int>.new()
+    let _g = normalize_day_sec(lday, lsec - rule.get(1), guess)
+    var gciv = List<int>.new()
+    let _gc = civil_from_days(guess.get(0), gciv)
+    let gs = guess.get(1)
+    let dst1 = tz_is_dst_utc(rule, gciv.get(0), gciv.get(1), gciv.get(2), gs / 3600, (gs % 3600) / 60, gs % 60)
+    var off = rule.get(1)
+    var is_dst = 0
+    if (dst1 && rule.get(0) != 0) {
+        off = rule.get(2)
+        is_dst = 1
+    }
+    var norm = List<int>.new()
+    let _n = normalize_day_sec(lday, lsec - off, norm)
+    var civ = List<int>.new()
+    let _c = civil_from_days(norm.get(0), civ)
+    let usec = norm.get(1)
+    out_utc.push(civ.get(0))
+    out_utc.push(civ.get(1))
+    out_utc.push(civ.get(2))
+    out_utc.push(usec / 3600)
+    out_utc.push((usec % 3600) / 60)
+    out_utc.push(usec % 60)
+    out_utc.push(ms)
+    out_utc.push(off)
+    out_utc.push(is_dst)
+    return 0
+}
+
+fn format_offset_str(off_sec int, colon bool) Str {
+    if (off_sec == 0 && colon) { return "Z" }
+    var sign = "+"
+    var abs_s = off_sec
+    if (abs_s < 0) {
+        sign = "-"
+        abs_s = 0 - abs_s
+    }
+    let hh = abs_s / 3600
+    let mm = (abs_s % 3600) / 60
+    if (colon) { return sign + pad2(hh) + ":" + pad2(mm) }
+    return sign + pad2(hh) + pad2(mm)
+}
+
+pub fn tz_format_rfc3339(dt List<int>) Str {
+    if (dt.len() < 8) { return "" }
+    let base = pad4(dt.get(0)) + "-" + pad2(dt.get(1)) + "-" + pad2(dt.get(2)) + "T" + pad2(dt.get(3)) + ":" + pad2(dt.get(4)) + ":" + pad2(dt.get(5))
+    return base + format_offset_str(dt.get(7), true)
+}
+
+pub fn tz_parse_rfc3339(s Str, out List<int>) int {
+    let n = s.len()
+    if (n < 20) { return -1 }
+    if (s.char_at(4).to_codepoint() != 45 || s.char_at(7).to_codepoint() != 45) { return -1 }
+    let t_cp = s.char_at(10).to_codepoint()
+    if (t_cp != 84 && t_cp != 116 && t_cp != 32) { return -1 }
+    if (s.char_at(13).to_codepoint() != 58 || s.char_at(16).to_codepoint() != 58) { return -1 }
+    let y = parse_uint_span(s.clone(), 0, 4)
+    let m = parse_uint_span(s.clone(), 5, 7)
+    let d = parse_uint_span(s.clone(), 8, 10)
+    let hh = parse_uint_span(s.clone(), 11, 13)
+    let mm = parse_uint_span(s.clone(), 14, 16)
+    let ss = parse_uint_span(s.clone(), 17, 19)
+    var p = 19
+    var ms = 0
+    if (p < n && s.char_at(p).to_codepoint() == 46) {
+        p = p + 1
+        var f = 0
+        var digits = 0
+        for (p < n && is_digit_cp(s.char_at(p).to_codepoint())) {
+            if (digits < 3) {
+                f = f * 10 + (s.char_at(p).to_codepoint() - 48)
+                digits = digits + 1
+            }
+            p = p + 1
+        }
+        for (digits < 3) {
+            f = f * 10
+            digits = digits + 1
+        }
+        ms = f
+    }
+    if (!datetime_is_valid(y, m, d, hh, mm, ss, ms)) { return -1 }
+    var off_sec = 0
+    if (p >= n) { return -1 }
+    let z_cp = s.char_at(p).to_codepoint()
+    if (z_cp == 90 || z_cp == 122) {
+        if (p + 1 != n) { return -1 }
+        off_sec = 0
+    } else {
+        if (z_cp != 43 && z_cp != 45) { return -1 }
+        if (p + 6 != n || s.char_at(p + 3).to_codepoint() != 58) { return -1 }
+        let oh = parse_uint_span(s.clone(), p + 1, p + 3)
+        let om = parse_uint_span(s.clone(), p + 4, p + 6)
+        if (oh < 0 || oh > 23 || om < 0 || om > 59) { return -1 }
+        off_sec = oh * 3600 + om * 60
+        if (z_cp == 45) { off_sec = 0 - off_sec }
+    }
+    out.push(y)
+    out.push(m)
+    out.push(d)
+    out.push(hh)
+    out.push(mm)
+    out.push(ss)
+    out.push(ms)
+    out.push(off_sec)
+    return 0
+}
+
+pub fn tz_strftime(fmt Str, dt List<int>, abbr Str) Str {
+    if (dt.len() < 7) { return "" }
+    let y = dt.get(0)
+    let m = dt.get(1)
+    let d = dt.get(2)
+    let hh = dt.get(3)
+    let mm = dt.get(4)
+    let ss = dt.get(5)
+    var off = 0
+    if (dt.len() >= 8) { off = dt.get(7) }
+    var out = ""
+    var i = 0
+    let n = fmt.len()
+    for (i < n) {
+        let cp = fmt.char_at(i).to_codepoint()
+        if (cp == 37 && i + 1 < n) {
+            let sp = fmt.char_at(i + 1).to_codepoint()
+            if (sp == 89) { out = out + pad4(y) }
+            else { if (sp == 109) { out = out + pad2(m) }
+            else { if (sp == 100) { out = out + pad2(d) }
+            else { if (sp == 72) { out = out + pad2(hh) }
+            else { if (sp == 77) { out = out + pad2(mm) }
+            else { if (sp == 83) { out = out + pad2(ss) }
+            else { if (sp == 122) { out = out + format_offset_str(off, false) }
+            else { if (sp == 90) { out = out + abbr }
+            else { if (sp == 106) {
+                let doy = day_of_year(y, m, d)
+                if (doy < 10) { out = out + "00" + from_int(doy) }
+                else { if (doy < 100) { out = out + "0" + from_int(doy) } else { out = out + from_int(doy) } }
+            }
+            else { if (sp == 119) {
+                out = out + from_int(weekday_from_days(days_from_civil(y, m, d)))
+            }
+            else { if (sp == 37) { out = out + "%" }
+            else { out = out + fmt.slice(i, i + 2).clone() } } } } } } } } } } }
+            i = i + 2
+        } else {
+            var bs = List<int>.new()
+            bs.push(cp)
+            let dec = decode_utf8(bs)
+            is dec {
+                Some(ch) -> { out = out + ch }
+                None -> {}
+            }
+            i = i + 1
+        }
+    }
+    return out
+}
+
+pub fn tz_strptime(s Str, fmt Str, out List<int>) int {
+    var y = 1970
+    var m = 1
+    var d = 1
+    var hh = 0
+    var mm = 0
+    var ss = 0
+    var off = 0
+    var si = 0
+    var fi = 0
+    let sn = s.len()
+    let fn_len = fmt.len()
+    for (fi < fn_len) {
+        let fcp = fmt.char_at(fi).to_codepoint()
+        if (fcp == 37 && fi + 1 < fn_len) {
+            let sp = fmt.char_at(fi + 1).to_codepoint()
+            if (sp == 89) {
+                if (si + 4 > sn) { return -1 }
+                y = parse_uint_span(s.clone(), si, si + 4)
+                if (y < 0) { return -1 }
+                si = si + 4
+            } else { if (sp == 109 || sp == 100 || sp == 72 || sp == 77 || sp == 83) {
+                if (si + 2 > sn) { return -1 }
+                let v = parse_uint_span(s.clone(), si, si + 2)
+                if (v < 0) { return -1 }
+                if (sp == 109) { m = v }
+                if (sp == 100) { d = v }
+                if (sp == 72) { hh = v }
+                if (sp == 77) { mm = v }
+                if (sp == 83) { ss = v }
+                si = si + 2
+            } else { if (sp == 122) {
+                if (si >= sn) { return -1 }
+                let sg = s.char_at(si).to_codepoint()
+                if (sg == 90 || sg == 122) {
+                    off = 0
+                    si = si + 1
+                } else {
+                    if ((sg != 43 && sg != 45) || si + 5 > sn) { return -1 }
+                    let oh = parse_uint_span(s.clone(), si + 1, si + 3)
+                    let om = parse_uint_span(s.clone(), si + 3, si + 5)
+                    if (oh < 0 || oh > 23 || om < 0 || om > 59) { return -1 }
+                    off = oh * 3600 + om * 60
+                    if (sg == 45) { off = 0 - off }
+                    si = si + 5
+                }
+            } else { if (sp == 37) {
+                if (si >= sn || s.char_at(si).to_codepoint() != 37) { return -1 }
+                si = si + 1
+            } else { return -1 } } } }
+            fi = fi + 2
+        } else {
+            if (si >= sn || s.char_at(si).to_codepoint() != fcp) { return -1 }
+            si = si + 1
+            fi = fi + 1
+        }
+    }
+    if (si != sn || !datetime_is_valid(y, m, d, hh, mm, ss, 0)) { return -1 }
+    out.push(y)
+    out.push(m)
+    out.push(d)
+    out.push(hh)
+    out.push(mm)
+    out.push(ss)
+    out.push(0)
+    out.push(off)
+    return 0
+}

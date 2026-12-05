@@ -1,0 +1,38 @@
+// ACE system library — opt-in host system info, exe path, env keys & local tz offset (PLAN-1243).
+
+use std.bytes.decode_utf8
+use std.sysplat_info.pf_sys_info_i32
+use std.sysplat_info.pf_sys_info_str
+
+fn read_info_str(kind int, max_len int) Str {
+    let reg = mem_alloc(max_len)
+    if (reg < 0) { return "" }
+    let n = pf_sys_info_str(kind, reg, max_len)
+    if (n <= 0) {
+        let _f = mem_free(reg)
+        return ""
+    }
+    var bs = List<int>.new()
+    var i = 0
+    for (i < n) {
+        bs.push(mem_read_u8(reg, i))
+        i = i + 1
+    }
+    let _f = mem_free(reg)
+    let dec = decode_utf8(bs)
+    is dec {
+        Some(s) -> { return s }
+        None -> {}
+    }
+    return ""
+}
+
+pub fn sys_os_name() Str { return read_info_str(0, 64) }
+pub fn sys_arch_name() Str { return read_info_str(1, 64) }
+pub fn sys_hostname() Str { return read_info_str(2, 256) }
+pub fn current_exe_path() Str { return read_info_str(3, 512) }
+pub fn env_list_keys() Str { return read_info_str(4, 16384) }
+
+pub fn sys_cpu_count() int { return pf_sys_info_i32(0) }
+pub fn sys_page_size() int { return pf_sys_info_i32(1) }
+pub fn sys_local_tz_offset_sec() int { return pf_sys_info_i32(2) }

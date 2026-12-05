@@ -1,0 +1,10 @@
+// ACE system library — opt-in host sys.info platform shim (PLAN-1243).
+// Isolated so only std.info consumers inherit platform.sys.info.
+
+pub fn pf_sys_info_str(kind int, reg int, max_len int) int {
+    return sys_info_str(kind, reg, max_len)
+}
+
+pub fn pf_sys_info_i32(kind int) int {
+    return sys_info_i32(kind)
+}

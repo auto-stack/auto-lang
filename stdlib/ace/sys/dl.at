@@ -1,0 +1,26 @@
+// ACE system library — opt-in capability-gated dynamic library loader (PLAN-1243).
+
+use std.sysplat_dl.pf_dl_call
+use std.sysplat_dl.pf_dl_close
+use std.sysplat_dl.pf_dl_open
+use std.sysplat_dl.pf_dl_sym
+
+pub fn dl_open_lib(path Str) int {
+    return pf_dl_open(path)
+}
+
+pub fn dl_find_sym(dh int, name Str) int {
+    return pf_dl_sym(dh, name)
+}
+
+pub fn dl_call_0(sh int) int {
+    return pf_dl_call(sh, 0, 0)
+}
+
+pub fn dl_call_1(sh int, arg0 int) int {
+    return pf_dl_call(sh, 1, arg0)
+}
+
+pub fn dl_close_lib(dh int) int {
+    return pf_dl_close(dh)
+}

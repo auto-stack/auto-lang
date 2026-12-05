@@ -49,6 +49,7 @@
 | `std.netaddr` | L0 | supported | pure-auto | pure-auto | supported | supported | supported | IPv4/IPv6/CIDR/SocketAddr 纯 Auto 解析与分类 |
 | `std.wsframe` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | RFC 6455 WebSocket SHA-1 握手与帧编解码 |
 | `std.httprouter` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | `:param`/`*wildcard` 路由、Query 与 Cookie 编解码 |
+| `std.tz` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | 固定偏移、POSIX TZ 夏令时、IANA 别名与 `strftime`/`strptime` |
 
 ## 2. L1 系统与宿主服务模块（`stdlib_sys_files` + 按需 opt-in 集合）
 
@@ -91,6 +92,12 @@
 | `std.udp` | `netx` (opt-in) | supported | — | — | supported | supported | — | `platform.net.*` |
 | `std.ipc` | `netx` (opt-in) | supported | — | — | supported | supported | — | `platform.net.*` |
 | `std.dns` | `netx` (opt-in) | supported | — | — | supported | supported | — | `platform.net.*` |
+| `std.sysplat_fsx` | `sysx` (opt-in) | supported | — | — | supported | supported | — | `platform.file.advanced` |
+| `std.sysplat_info` | `sysx` (opt-in) | supported | — | — | supported | supported | — | `platform.sys.info` |
+| `std.fsx` | `sysx` (opt-in) | supported | — | — | supported | supported | — | `platform.file.advanced` |
+| `std.info` | `sysx` (opt-in) | supported | — | — | supported | supported | — | `platform.sys.info` |
+| `std.sysplat_dl` | `dl` (opt-in) | supported | — | — | supported | supported | — | `platform.dl` |
+| `std.dl` | `dl` (opt-in) | supported | — | — | supported | supported | — | `platform.dl` |
 
 ## 3. L1 AV/C 原生 Provider 骨架（`stdlib/ace/avc/`）
 

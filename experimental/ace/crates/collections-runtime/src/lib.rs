@@ -17,8 +17,12 @@ mod pio_1147;
 mod pio_linux;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod pio_linux_net;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod pio_linux_sysx;
 #[cfg(windows)]
 mod pio_net;
+#[cfg(windows)]
+mod pio_sysx;
 
 use core::ptr::{null_mut, read, write};
 

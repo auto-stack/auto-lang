@@ -1018,6 +1018,9 @@ impl<'a, 'r> Verifier<'a, 'r> {
                         | crate::platform_io::CAP_SIGNAL
                         | crate::platform_io::CAP_THREAD
                         | crate::platform_io::CAP_ATOMIC
+                        | crate::platform_io::CAP_FS_ADV
+                        | crate::platform_io::CAP_SYS_INFO
+                        | crate::platform_io::CAP_DL
                         // PLAN-982 (Q-982-2 (a) step 1): the narrow argv-read
                         // grant (the per-run argv op; the cmdline-read imports
                         // accept it at the run-time grant ledger).
