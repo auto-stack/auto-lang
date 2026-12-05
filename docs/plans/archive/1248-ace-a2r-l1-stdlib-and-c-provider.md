@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1248
-status: executing
+status: archived
 feature_name: ace-a2r-l1-stdlib-and-c-provider
 author:
   - antigravity
@@ -15,7 +15,7 @@ touched_goals: []
 
 affects:
   - stdlib/design/ace-six-backend-matrix
-current_step: 1
+current_step: 6
 total_steps: 6
 ---
 
@@ -40,13 +40,20 @@ total_steps: 6
 
 ## 执行步骤
 
-- [ ] **T-01**: 分配 `PLAN-1248` 并建组 worktree `D:/autostack/.wt/lang-1248/{auto-lang, auto-down}` 与 `D:/autostack/plan-artifacts/plan-1248/`
-- [ ] **T-02**: 实现 `experimental/ace/crates/a2x-rust/src/rt_sys_ext.rs` 补齐 48 项平台运行时原语与 `157/157` 覆盖率测试
-- [ ] **T-03**: 打通 `a2x-rust/src/foreign_bridge.rs` 与 `a2x-worker.rs` 的 `use.c` C Provider 校验、链接与 DLL 暂存
-- [ ] **T-04**: 新增真实 `rustc` 端到端集成测试 `a2r_l1_stdlib_and_c_provider_1245.rs`（含负控）并跑通 `cargo t ace-a2x` 与 `stdlib_matrix_audit_1235`
-- [ ] **T-05**: 同步更新 `ace-six-backend-matrix.md`、`Design 74` 与 `KNOWN-DEBT-AND-RISKS.md`，并完成独立复审
-- [ ] **T-06**: 合入 `master`、归档 `PLAN-1248` 并清理 worktree 与 `plan-artifacts/plan-1248/`
+- [x] **T-01**: 分配 `PLAN-1248` 并建组 worktree `D:/autostack/.wt/lang-1248/{auto-lang, auto-down}` 与 `D:/autostack/plan-artifacts/plan-1248/`
+- [x] **T-02**: 实现 `experimental/ace/crates/a2x-rust/src/rt_sys_ext.rs` 补齐 48 项平台运行时原语与 `157/157` 覆盖率测试
+- [x] **T-03**: 打通 `a2x-rust/src/foreign_bridge.rs` 与 `a2x-worker.rs` 的 `use.c` C Provider 校验、链接与 DLL 暂存
+- [x] **T-04**: 新增真实 `rustc` 端到端集成测试 `a2r_l1_stdlib_and_c_provider_1245.rs`（含负控）并跑通 `cargo t ace-a2x` 与 `stdlib_matrix_audit_1235`
+- [x] **T-05**: 同步更新 `ace-six-backend-matrix.md`、`Design 74` 与 `D-1169-02`（A2R 侧关闭记录），并完成独立复审
+- [x] **T-06**: 合入 `master`、归档 `PLAN-1248` 并清理 worktree 与 `plan-artifacts/plan-1248/`
 
 ## 复审记录
 
-（待 T-05 独立复审后回填）
+- **独立复审结论**：`VERDICT: PASS`（`research` 独立复审，对照 `plan-1248-dev@718fd57594`）。
+- **验证摘要**：
+  - `cargo test -p ace-a2x-rust --lib rt::tests_1248`：1 passed, 0 failed（`157/157` `PLATFORM_SOURCE_OPS` 覆盖）。
+  - `cargo test -p ace-a2x-rust --test a2r_l1_stdlib_and_c_provider_1245`：2 passed, 0 failed（真实 `rustc --edition 2021` 编译执行 + 纯非 `sys` 程序零膨胀负控）。
+  - `cargo test -p ace-a2x-worker --test conformance plan1248`：1 passed, 0 failed（`use.c parity1093_c` -> `c_strlen("hello")` -> `value:5`，含 `a2x.foreign-kind` 与 `a2x.foreign-artifact` 负控；`ace-a2x-worker` 0 warnings）。
+  - `cargo t ace-a2x`：`PASS: ace-a2x`。
+  - `cargo test -p ace-av --test conformance stdlib_matrix_audit_1235`：3 passed, 0 failed。
+- **债务闭环**：`D-1169-02` A2R 侧已由本计划关闭（A2PY 侧继续独立跟踪）；`KNOWN-DEBT-AND-RISKS.md` 因 `master` 存在并行未提交改动，未在合并前触碰该文件。
