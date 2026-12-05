@@ -1924,6 +1924,47 @@ class PreparedRunGate(unittest.TestCase):
                     self.assertEqual(command, runner[0])
                 self.assertEqual(seen['legacy'][1], ROOT)
 
+    def test_vm_cache_oracle_is_scoped_to_its_mapped_check(self):
+        from input_inventory import _document_oracle
+
+        text = '\n'.join([
+            '## Case: first',
+            '### VM result', 'check-id: "vm-result"', 'final-newline: false',
+            '```text', 'first', '```',
+            '### VM diagnostic', 'check-id: "vm-error"',
+            '## Case: second',
+            '### VM result', 'check-id: "vm-result"', 'final-newline: false',
+            '```text', 'second', '```',
+            '### VM diagnostic', 'check-id: "vm-error"',
+        ])
+        mapped = {'heading_line': 10, 'end_line': 19,
+                  'check_lines': {'vm-result': 11}}
+        self.assertEqual(_document_oracle(text, mapped),
+                         {'stdout': None, 'result': 'second', 'error_presence': False})
+        with self.assertRaisesRegex(ValueError, 'check span differs: vm-result'):
+            _document_oracle(text, dict(mapped, check_lines={'vm-result': 2}))
+        with self.assertRaisesRegex(ValueError, 'check declaration differs: vm-result'):
+            _document_oracle(text, dict(mapped, check_lines={'vm-result': 17}))
+
+        no_result = '\n'.join([
+            '## Case: fence-free',
+            '### VM result', 'check-id: "vm-result"',
+            '### VM result', 'check-id: "vm-stdout"',
+            '````text', '```', '#### part of the output', '````',
+        ])
+        self.assertEqual(_document_oracle(no_result, {
+            'heading_line': 1, 'end_line': 10,
+            'check_lines': {'vm-result': 2, 'vm-stdout': 4},
+        }), {'stdout': '```\n#### part of the output\n', 'result': None, 'error_presence': False})
+        stream_only = '\n'.join([
+            '## Case: stream-only',
+            '### VM result', 'check-id: "vm-result"',
+            '#### stdout', '```text', 'stream', '```',
+        ])
+        self.assertEqual(_document_oracle(stream_only, {
+            'heading_line': 1, 'end_line': 8, 'check_lines': {'vm-result': 2},
+        }), {'stdout': None, 'result': None, 'error_presence': False})
+
     def test_verified_manifest_passes(self):
         with tempfile.TemporaryDirectory() as temp:
             fixed.verify_prepared(self._manifest(temp))
