@@ -78,9 +78,15 @@ pub fn wrapper_source(decl: &SourceDecl) -> Result<String, A2xReject> {
         // rendered — the wrapper appends &mut out at its call site)
         extern_params.push_str(", out: *mut i32");
     }
-    let mut out = format!(
-        "#[link(name = \"f0_text_provider\")]\nextern \"C\" {{ pub fn {symbol}({extern_params}) -> {ret_c}; }}\n"
-    );
+    let mut out = if decl.provider == "f0_text" {
+        format!(
+            "#[link(name = \"f0_text_provider\")]\nextern \"C\" {{ pub fn {symbol}({extern_params}) -> {ret_c}; }}\n"
+        )
+    } else {
+        format!(
+            "extern \"C\" {{ pub fn {symbol}({extern_params}) -> {ret_c}; }}\n"
+        )
+    };
     let mut wrapper_params = wrapper_params.clone();
     for (i, scalar) in scalars.iter().enumerate() {
         if !wrapper_params.is_empty() {

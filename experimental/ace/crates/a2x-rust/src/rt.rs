@@ -174,7 +174,7 @@ pub fn record_text_runtime_source_with(marks: &[&'static str], platform: bool) -
             "
 ",
         );
-        s.push_str(PLATFORM_RT);
+        s.push_str(&platform_rt_source());
     }
     for &mark in marks {
         let (suffix, value) = if mark == "hir.test.mark_a" {
@@ -198,8 +198,8 @@ pub fn record_text_runtime_source_with(marks: &[&'static str], platform: bool) -
 /// Deterministic negative i32 error codes mirror the AV/AC backends; the
 /// Windows console path calls GetConsoleMode/WriteConsoleW directly; the
 /// byte sink uses std::io::Write with REAL partial-write progress.
-pub(crate) fn platform_rt_source() -> &'static str {
-    PLATFORM_RT
+pub(crate) fn platform_rt_source() -> String {
+    format!("{}\n{}", PLATFORM_RT, crate::rt_sys_ext::PLATFORM_RT_EXT)
 }
 
 const PLATFORM_RT: &str = r#"
@@ -4167,4 +4167,25 @@ pub fn a2x_widget_time_now_sec() -> A2xResult<i32> {
 
 "##
     .to_string()
+}
+
+#[cfg(test)]
+mod tests_1248 {
+    #[test]
+    fn a2r_platform_rt_covers_all_platform_source_ops() {
+        let rt = super::platform_rt_source();
+        let mut missing = Vec::new();
+        for op in ace_core::source::platform_io::PLATFORM_SOURCE_OPS {
+            let sig = format!("pub fn a2x_{}(", op.callee);
+            if !rt.contains(&sig) {
+                missing.push(op.callee);
+            }
+        }
+        assert!(
+            missing.is_empty(),
+            "a2x_runtime missing {} PLATFORM_SOURCE_OPS: {:?}",
+            missing.len(),
+            missing
+        );
+    }
 }

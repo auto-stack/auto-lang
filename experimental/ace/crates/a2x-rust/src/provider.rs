@@ -117,7 +117,7 @@ impl TargetProvider for RustTargetProvider {
         // modules' a2x_<callee> stubs; mirrors the record-text join).
         if family == Family::Collections && view.has_platform_ops() {
             source.push_str("\n\n// PLAN-973: platform-operation runtime (system library).\n");
-            source.push_str(crate::rt::platform_rt_source());
+            source.push_str(&crate::rt::platform_rt_source());
         }
         if !foreign_bridge.is_empty() {
             source.push_str(
