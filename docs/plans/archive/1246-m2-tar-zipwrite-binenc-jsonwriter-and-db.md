@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1246
-status: executing                # drafting → executing → execution_done → reviewed → archived
+status: archived                 # drafting → executing → execution_done → reviewed → archived
 plan_revision: 1
 feature_name: m2-tar-zipwrite-binenc-jsonwriter-and-db
 author: []
@@ -35,7 +35,7 @@ affects:
   - docs/specs/stdlib/design/ace-archive-binenc-db.md
   - docs/specs/stdlib/design/ace-six-backend-matrix.md
   - docs/specs/stdlib/reference/ace-stdlib-api-reference.md
-current_step: 1
+current_step: 7
 total_steps: 7
 ---
 
@@ -80,13 +80,31 @@ total_steps: 7
 ## 5. 执行步骤
 
 - [x] `T-01`: (`work`) 创建 `D:/autostack/.wt/lang-1246/auto-lang`（分支 `plan-1246-dev`）及 `D:/autostack/plan-artifacts/plan-1246/`。
-- [ ] `T-02`: (`work`) 实现纯 Auto 模块 `tar.at` 与 `zipwrite.at` 并接入 `stdlib_assembled_files()` / `source-query`。
-- [ ] `T-03`: (`work`) 实现纯 Auto 模块 `binenc.at`、`jsonwriter.at` 与 `db.at` 并接入 `stdlib_assembled_files()` / `source-query`。
-- [ ] `T-04`: (`work`) 编写 `docs/specs/stdlib/design/ace-archive-binenc-db.md`，同步 `ace-six-backend-matrix.md` 并重生成 `ace-stdlib-api-reference.md`。
-- [ ] `T-05`: (`work`) 编写并跑通 `experimental/ace/crates/av/tests/cases/archive_binenc_db_1246.rs`（AV + AC PE + A2R）与 `stdlib_matrix_audit_1235`。
-- [ ] `T-06`: (`work`) 跑通 `ace-core stdlib::tests`、`gen_ace_stdlib_api_docs.py --check` 与 `cargo t ace-stdlib`。
-- [ ] `T-07`: (`review` / `merge`) 完成独立复审、`--ff-only` 落主、归档 `PLAN-1246` 并同步 Design 74 & Roadmap §44，清理 worktree 与暂存产物。
+- [x] `T-02`: (`work`) 实现纯 Auto 模块 `tar.at` 与 `zipwrite.at` 并接入 `stdlib_assembled_files()` / `source-query`。
+- [x] `T-03`: (`work`) 实现纯 Auto 模块 `binenc.at`、`jsonwriter.at` 与 `db.at` 并接入 `stdlib_assembled_files()` / `source-query`。
+- [x] `T-04`: (`work`) 编写 `docs/specs/stdlib/design/ace-archive-binenc-db.md`，同步 `ace-six-backend-matrix.md` 并重生成 `ace-stdlib-api-reference.md`。
+- [x] `T-05`: (`work`) 编写并跑通 `experimental/ace/crates/av/tests/cases/archive_binenc_db_1246.rs`（AV + AC PE + A2R）与 `stdlib_matrix_audit_1235`。
+- [x] `T-06`: (`work`) 跑通 `ace-core stdlib::tests`、`gen_ace_stdlib_api_docs.py --check` 与 `cargo t ace-stdlib`。
+- [x] `T-07`: (`review` / `merge`) 完成独立复审、`--ff-only` 落主、归档 `PLAN-1246` 并同步 Design 74 & Roadmap §44，清理 worktree 与暂存产物。
 
 ## 6. 复审记录
 
 - `stage: new` | `plan_id: PLAN-1246` | `plan_revision: 1` | `outcome: pass`
+- `stage: review` | `plan_id: PLAN-1246` | `outcome: pass` | 5 模块（`std.tar`/`std.zipwrite`/`std.binenc`/`std.jsonwriter`/`std.db`）全部纯 Auto 零 OS 实现，AV / AC PE（全部 `<= 414,720 B < 512 KiB`，零 OS DLL） / A2R 三端 5/5 通过；`stdlib_matrix_audit_1235`（3/3）、`ace-core stdlib::tests`（4/4）、`gen_ace_stdlib_api_docs.py --check`、`cargo t ace-stdlib` 全绿。
+- Spec hashes:
+  - `docs/specs/stdlib/design/ace-archive-binenc-db.md`: `FA61C2CA53FF230AA5F623A16559127A0FB432CF8F72399622EDEB178AC1FED7`
+  - `docs/specs/stdlib/design/ace-six-backend-matrix.md`: `1BA31F7BF827DA0CBAC7816BA5C8424B8EE900539A537E66613ABEE16CB7D91B`
+  - `docs/specs/stdlib/reference/ace-stdlib-api-reference.md`: `63ABF21BC7C8340ED792CBF9204946FD787560CDFCF4BB537CF88B3C2B22BF2A`
+
+## 7. 验证记录
+
+- `python scripts/gen_ace_stdlib_api_docs.py --check`: exit 0 (`97910 bytes`)
+- `cargo test --manifest-path experimental/ace/Cargo.toml -p ace-av --test conformance archive_binenc_db_1246 -- --nocapture --test-threads=1`: **5 passed, 0 failed** (`70.99s`):
+  - `v01_tar_targz`: AV+AC(`pe_bytes=379392`)+A2R PASS (`12.628s`)
+  - `v02_zipwrite`: AV+AC(`pe_bytes=414720`)+A2R PASS (`20.947s`)
+  - `v03_binenc`: AV+AC(`pe_bytes=250880`)+A2R PASS (`8.346s`)
+  - `v04_jsonwriter`: AV+AC(`pe_bytes=262144`)+A2R PASS (`10.537s`)
+  - `v05_db`: AV+AC(`pe_bytes=359424`)+A2R PASS (`18.207s`)
+- `cargo test --manifest-path experimental/ace/Cargo.toml -p ace-av --test conformance stdlib_matrix_audit_1235 -- --nocapture --test-threads=1`: **3 passed, 0 failed** (`9.32s`)
+- `cargo test --manifest-path experimental/ace/Cargo.toml -p ace-core stdlib::tests`: **4 passed, 0 failed** (`0.36s`)
+- `cargo t ace-stdlib`: PASS (`PASS: ace-stdlib`)
