@@ -2945,5 +2945,86 @@ widget App {
         );
         assert!(v3.contains("7"), "try with empty catch must run: {v3}");
     }
+
+    #[test]
+    fn p1216_w5n_age_on_loop_break_and_continue_execute() {
+        let src = r#"
+widget App {
+    msg { RunBreak, RunContinue }
+    model {
+        var out int = 0
+    }
+    on {
+        .RunBreak -> {
+            var i int = 0
+            var sum int = 0
+            loop {
+                if i >= 3 {
+                    break
+                }
+                sum = sum + 10
+                i = i + 1
+            }
+            .out = sum
+        }
+        .RunContinue -> {
+            var i int = 0
+            var sum int = 0
+            loop {
+                if i >= 4 {
+                    break
+                }
+                i = i + 1
+                if i == 2 {
+                    continue
+                }
+                sum = sum + i
+            }
+            .out = sum
+        }
+    }
+    view { text .out {} }
+}
+"#;
+        let input = PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: "main".into(),
+            source: src.into(),
+            provider: None,
+        };
+        let compiled = compile_age_package_widget_runtime(
+            std::slice::from_ref(&input),
+            "app::main",
+            LegacyWidgetAlias::Accept,
+            &[PACKAGES_CAPABILITY.into()],
+        )
+        .expect("loop break/continue widget must compile");
+        let program = WidgetProgram::prepare(&compiled, "app::main").expect("prepare");
+        let limits = ExecLimits::default();
+        let session = program.open(1, &limits).expect("open");
+
+        session
+            .dispatch("RunBreak", &[], &limits)
+            .expect("RunBreak");
+        let v1 = format!(
+            "{:?}",
+            session
+                .package_view(&compiled.description, &compiled.widget_refs, &limits)
+                .unwrap()
+        );
+        assert!(v1.contains("30"), "break must exit loop at i==3: {v1}");
+
+        session
+            .dispatch("RunContinue", &[], &limits)
+            .expect("RunContinue");
+        let v2 = format!(
+            "{:?}",
+            session
+                .package_view(&compiled.description, &compiled.widget_refs, &limits)
+                .unwrap()
+        );
+        assert!(v2.contains("8"), "continue must skip i==2 (1+3+4=8): {v2}");
+    }
 }
 
