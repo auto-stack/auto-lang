@@ -541,6 +541,12 @@ pub fn assemble_event_program_module(
         lib.push_str(&crate::coll::language_runtime_source(&lowered.marks));
     } else {
         lib.push_str(&record_text_runtime_source(&lowered.marks));
+        // PLAN-1249: scan helpers only for a module that carries a
+        // text-scan intrinsic.
+        if view.has_text_scan() {
+            lib.push('\n');
+            lib.push_str(crate::rt::RT_TEXT_SCAN);
+        }
     }
     lib.push('\n');
     lib.push_str(&crate::rt::age_host_runtime_source());

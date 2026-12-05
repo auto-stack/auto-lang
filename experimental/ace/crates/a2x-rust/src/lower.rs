@@ -1240,6 +1240,10 @@ impl<'v, 'a> FnLowering<'v, 'a> {
                 self.drain_frees(out);
                 out.push(RStmt::Continue);
             }
+            // PLAN-1249: the unit-effect statement on the record/text lane
+            // (an AGE handler dropping a call's result). Cold fn — `lower_stmt`
+            // sits on the depth-budgeted recursive path.
+            hir::Stmt::Eval { value } => self.lower_eval_stmt(*value, out)?,
             other => {
                 return Err(A2xReject::unsupported_stmt(format!(
                     "in `{}`: statement kind `{:?}` is outside the compute surface",
@@ -1313,6 +1317,72 @@ impl<'v, 'a> FnLowering<'v, 'a> {
     /// recursive `lower_expr_inner` frame — its locals must not inflate the
     /// depth-budgeted call frame (500-deep fixtures flip on a few extra
     /// bytes).
+    /// PLAN-1249: lower one checked text-scan intrinsic call to its runtime
+    /// helper. Scalar results (`find`/`trim_len`) ride the fallible-call form;
+    /// owned-text results ride the string-fn form. String operands pass as
+    /// views. Lives outside the recursive `lower_expr` frame on purpose.
+    #[inline(never)]
+    fn lower_text_scan_call(
+        &mut self,
+        sym: &'static str,
+        eval_args: &[hir::ExprId],
+        out: &mut Vec<RStmt>,
+        ty: Ty,
+    ) -> Result<(RExpr, Ty), A2xReject> {
+        let func: &'static str = match sym {
+            "__ace_text_find" => "a2x_str_find",
+            "__ace_text_trim" => "a2x_str_trim",
+            "__ace_text_trim_len" => "a2x_str_trim_len",
+            "__ace_text_lower" => "a2x_str_lower",
+            _ => "a2x_str_upper",
+        };
+        let mut args = Vec::new();
+        for arg in eval_args.iter() {
+            let (v, vty) = self.lower_expr(*arg, out)?;
+            args.push(self.as_str_form(v, vty));
+        }
+        let value = match sym {
+            "__ace_text_find" | "__ace_text_trim_len" => RExpr::Checked { func, args },
+            _ => RExpr::StrFn {
+                func: func.to_string(),
+                args,
+            },
+        };
+        Ok((value, ty))
+    }
+
+    /// PLAN-1249: the unit-effect statement — evaluate for the effect and
+    /// drop the value (same shape as the collections lowerer's arm); the
+    /// value's view temps free right after it.
+    #[inline(never)]
+    fn lower_eval_stmt(
+        &mut self,
+        value: hir::ExprId,
+        out: &mut Vec<RStmt>,
+    ) -> Result<(), A2xReject> {
+        let mark = self.pending_frees.len();
+        let (v, vty) = self.lower_expr(value, out)?;
+        // The AGE front door already refuses a non-unit expression statement,
+        // so an owned result cannot get here from source; the lowerer still
+        // refuses it by name rather than dropping an owned buffer untracked
+        // (the runtime's allocation budget would never be released).
+        if matches!(
+            vty,
+            Ty::StrOwned | Ty::Record(_) | Ty::List(_) | Ty::Variant(_)
+        ) {
+            return Err(A2xReject::unsupported_stmt(format!(
+                "in `{}`: a unit-effect statement must not discard an owned value ({})",
+                self.facts.name,
+                vty.as_str()
+            )));
+        }
+        if !matches!(v, RExpr::UnitExpr) {
+            out.push(RStmt::EvalExpr { expr: v });
+        }
+        self.drain_since(mark, out);
+        Ok(())
+    }
+
     #[inline(never)]
     fn lower_global_accessor(
         &mut self,
@@ -2050,6 +2120,15 @@ impl<'v, 'a> FnLowering<'v, 'a> {
                 bindings,
             } => {
                 let target_id = callee.0 as usize;
+                // PLAN-1249: the checked text-scan intrinsics map to the
+                // record/text runtime's scan helpers (the same table the
+                // collections lowerer has used since PLAN-1115 T-05). They
+                // ride the trace-def list, so this must precede the
+                // argument-free trace-mark arm below. Kept in a cold fn: this
+                // is the depth-budgeted recursive frame.
+                if let Some(sym) = self.view.text_scan_symbol(target_id) {
+                    return self.lower_text_scan_call(sym, eval_args, out, ty);
+                }
                 if let Some(sym) = self.view.trace_symbol(target_id) {
                     if !eval_args.is_empty() {
                         return Err(A2xReject::new(

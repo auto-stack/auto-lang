@@ -1059,6 +1059,12 @@ impl<'a> SemanticView<'a> {
         !self.platform_defs.is_empty()
     }
 
+    /// PLAN-1249: whether a text-scan intrinsic is present (the record/text
+    /// targets append the scan runtime helpers only then).
+    pub fn has_text_scan(&self) -> bool {
+        self.trace_defs.iter().any(|(_, s)| *s == "hir.text.scan")
+    }
+
     /// PLAN-1041: the platform-operation symbol an intrinsic def carries,
     /// if any (call targets reaching the target lowers' runtime stubs).
     pub fn platform_symbol(&self, def_index: usize) -> Option<&str> {
@@ -1565,6 +1571,11 @@ impl<'a> SemanticView<'a> {
             {
                 Ok(())
             }
+            // PLAN-1249: a single-source AGE event handler (checked under the
+            // text-record domain) carries the same unit-effect statement — a
+            // call whose result the source drops. The record/text lowerer's
+            // `Eval` arm lowers it.
+            hir::Stmt::Eval { .. } if self.domain == hir::HirDomain::TextRecord => Ok(()),
             hir::Stmt::Drop { .. } if self.profile == "auto.source.aggregates.draft" => Ok(()),
             other => Err(A2xReject::unsupported_stmt(format!(
                 "in `{}`: statement kind `{}` is outside the compute surface",

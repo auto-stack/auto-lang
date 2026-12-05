@@ -3655,6 +3655,28 @@ pub fn a2x_char_from_codepoint(n: i32) -> A2xResult<char> {
 }
 "#;
 
+/// PLAN-1249: the checked text-scan helpers for the record/text lane. Same
+/// contract as the collections runtime's PLAN-1115 (T-05) helpers (scalar
+/// indices, -1 = absent); appended only when a module carries a text-scan
+/// intrinsic, so every other emitted runtime keeps its bytes.
+pub const RT_TEXT_SCAN: &str = r#"// ---- PLAN-1249 text-scan runtime (record/text lane) -----------------------
+pub fn a2x_str_find(s: &str, sub: &str, start: i32) -> A2xResult<i32> {
+    let scalars: Vec<(usize, char)> = s.char_indices().collect();
+    let total = scalars.len() as i32;
+    if start < 0 || start > total { return Err(AutoTrap::TextIndex) }
+    let byte_start = scalars.get(start as usize).map(|(b, _)| *b).unwrap_or(s.len());
+    match s[byte_start..].find(sub) {
+        Some(hit) => Ok(s[..byte_start + hit].chars().count() as i32),
+        None => Ok(-1),
+    }
+}
+
+pub fn a2x_str_trim(s: &str) -> A2xResult<A2xStr> { a2x_str_clone(s.trim()) }
+pub fn a2x_str_trim_len(s: &str) -> A2xResult<i32> { Ok(s.trim().chars().count() as i32) }
+pub fn a2x_str_upper(s: &str) -> A2xResult<A2xStr> { a2x_str_clone(&s.to_uppercase()) }
+pub fn a2x_str_lower(s: &str) -> A2xResult<A2xStr> { a2x_str_clone(&s.to_lowercase()) }
+"#;
+
 /// PLAN-961 numeric runtime helpers (shared by every emitted fileset).
 pub const RT_NUMERIC: &str = r#"// ---- PLAN-961 numeric runtime (frozen T-01 §2/§3 matrix) ----------------
 // Trap mapping: width overflow -> Overflow; /0, MIN/-1 -> the frozen div/rem
