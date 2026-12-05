@@ -239,7 +239,9 @@ fn p981_grammar_ids_match_the_recorded_frozen_values() {
             // `cut: true`（`age-node-c-item`/`age-store-item`/`age-model-member`/
             // `age-msg-member`/`age-on-widget-member`，两面共用）、5c `age-handler-param-name`
             // 取代 handler 参数位 `ident`、5d `age-var-name` 取代 `age-on-let` 名位 `ident`、
-            // 5l `age-on-try-body` / `age-keyword-field-name` / 成员位 `r-task`——
+            // 5l `age-on-try-body` / `age-keyword-field-name` / 成员位 `r-task`、5d 把未门控的
+        // `ctor-field` 包进 `alt { … }` 以加入包面专属 `r-link` 臂（单臂包裹对非
+        // age-package profile 规范化后字节不变）——
             // c94f79d2… → 本值；10 个非 AGE 邻居中仅 D-1190-05 已登记的
             // Closures/Aggregates/Scheduler 三面不等（其余逐行相等）。
             "256d235f70afbcf07d192b42f215b47164b72ad70315465291475029cd97d4b2",
@@ -439,3 +441,13 @@ fn p981_age_package_grammar_id_is_frozen() {
     );
 }
 
+/// age-component 的冻结值单独受检：`p981_grammar_ids_match_the_recorded_frozen_values`
+/// 的逐行循环在 D-1190-05 已登记的 Closures 漂移处首失即停，走不到本条目。
+#[test]
+fn p981_age_component_grammar_id_is_frozen() {
+    // 与上表 AgeComponent 条目同值（PLAN-1216 2026-12-06 具名重基线，见该条注记）。
+    assert_eq!(
+        id_of(SourceProfile::AgeComponent),
+        "256d235f70afbcf07d192b42f215b47164b72ad70315465291475029cd97d4b2"
+    );
+}

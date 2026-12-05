@@ -9,7 +9,9 @@
 //!   `age-package` only — a hard keyword stays a syntax error, and a
 //!   soft-named binding is a real typed local (type mismatches are rejected);
 //! - 5p: `live_children` is enabled by a child widget only — a leaf view keeps it off
-//!   (the positive case is `p1216_w5p_live_children_enabled_for_parameterized_child_widget`);
+//!   (the positive case is the in-source
+//!   `age_package::live_session` test
+//!   `p1216_w5p_live_children_enabled_for_parameterized_child_widget`);
 //! - 5s: `Str.contains` on the component event lane still requires text.
 
 use ace_av::age_package::live_session::WidgetProgram;
