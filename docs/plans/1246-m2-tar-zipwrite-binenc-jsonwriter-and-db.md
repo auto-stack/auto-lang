@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1246
-status: drafting                 # drafting → executing → execution_done → reviewed → archived
+status: executing                # drafting → executing → execution_done → reviewed → archived
 plan_revision: 1
 feature_name: m2-tar-zipwrite-binenc-jsonwriter-and-db
 author: []
@@ -35,7 +35,7 @@ affects:
   - docs/specs/stdlib/design/ace-archive-binenc-db.md
   - docs/specs/stdlib/design/ace-six-backend-matrix.md
   - docs/specs/stdlib/reference/ace-stdlib-api-reference.md
-current_step: 0
+current_step: 1
 total_steps: 7
 ---
 
@@ -79,7 +79,7 @@ total_steps: 7
 
 ## 5. 执行步骤
 
-- [ ] `T-01`: (`work`) 创建 `D:/autostack/.wt/lang-1246/auto-lang`（分支 `plan-1246-dev`）及 `D:/autostack/plan-artifacts/plan-1246/`。
+- [x] `T-01`: (`work`) 创建 `D:/autostack/.wt/lang-1246/auto-lang`（分支 `plan-1246-dev`）及 `D:/autostack/plan-artifacts/plan-1246/`。
 - [ ] `T-02`: (`work`) 实现纯 Auto 模块 `tar.at` 与 `zipwrite.at` 并接入 `stdlib_assembled_files()` / `source-query`。
 - [ ] `T-03`: (`work`) 实现纯 Auto 模块 `binenc.at`、`jsonwriter.at` 与 `db.at` 并接入 `stdlib_assembled_files()` / `source-query`。
 - [ ] `T-04`: (`work`) 编写 `docs/specs/stdlib/design/ace-archive-binenc-db.md`，同步 `ace-six-backend-matrix.md` 并重生成 `ace-stdlib-api-reference.md`。
