@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1242
-status: drafting                # drafting → executing → execution_done → reviewed → archived
+status: archived                # drafting → executing → execution_done → reviewed → archived
 plan_revision: 1
 feature_name: m2-net-udp-ipc-ipv6-tls-server-and-ws
 author: []
@@ -42,7 +42,7 @@ affects:
   - docs/specs/stdlib/design/ace-net-extended.md
   - docs/specs/stdlib/design/ace-six-backend-matrix.md
   - docs/specs/stdlib/reference/ace-stdlib-api-reference.md
-current_step: 0
+current_step: 7
 total_steps: 7
 ---
 
@@ -92,14 +92,22 @@ total_steps: 7
 
 ## 5. 执行步骤
 
-- [ ] `T-01`: (`work`) 创建 `D:/autostack/.wt/lang-1242/auto-lang`（分支 `plan-1242-dev`）及 `D:/autostack/plan-artifacts/plan-1242/`。
-- [ ] `T-02`: (`work`) 实现纯 Auto 零 OS 模块 `stdlib/ace/asm/{netaddr,wsframe,httprouter}.at` 并接入 `stdlib_assembled_files()`。
-- [ ] `T-03`: (`work`) 在 `av-core` / `native` / `collections-runtime`（`pio_net.rs` & `pio_linux_net.rs`）与 `tls-stream-provider` 实现 UDP、IPC（Named Pipe / `AF_UNIX`）、DNS、Socket 选项与 TLS 服务端/mTLS/ALPN。
-- [ ] `T-04`: (`work`) 实现 `stdlib/ace/sys/{sysplat_netx,udp,ipc,dns}.at`（`stdlib_netx_files()`）并扩展 `httpserver.at`；编写 `ace-net-extended.md`、更新六端矩阵与 `stdlib_matrix_audit_1235.rs` 并重生成 API 手册。
-- [ ] `T-05`: (`work`) 编写并跑通 `experimental/ace/crates/av/tests/cases/net_extended_1242.rs`（AV + AC PE + A2R + 权限负控）与 `stdlib_matrix_audit_1235`。
-- [ ] `T-06`: (`work`) 验证 `x86_64-unknown-linux-musl` 零告警编译并在 `visus@192.168.29.131` 实跑 Linux UDP/UDS 探针，跑通 `ace-core stdlib::tests`、`gen_ace_stdlib_api_docs.py --check` 与 `cargo t ace-stdlib ace-a2x`。
-- [ ] `T-07`: (`review` / `merge`) 完成独立复审、`--ff-only` 落主、归档 `PLAN-1242` 并同步 Design 74 & Roadmap §44，清理 worktree 与暂存产物。
+- [x] `T-01`: (`work`) 创建 `D:/autostack/.wt/lang-1242/auto-lang`（分支 `plan-1242-dev`）及 `D:/autostack/plan-artifacts/plan-1242/`。
+- [x] `T-02`: (`work`) 实现纯 Auto 零 OS 模块 `stdlib/ace/asm/{netaddr,wsframe,httprouter}.at` 并接入 `stdlib_assembled_files()`。
+- [x] `T-03`: (`work`) 在 `av-core` / `native` / `collections-runtime`（`pio_net.rs` & `pio_linux_net.rs`）与 `tls-stream-provider` 实现 UDP、IPC（Named Pipe / `AF_UNIX`）、DNS、Socket 选项与 TLS 服务端/mTLS/ALPN。
+- [x] `T-04`: (`work`) 实现 `stdlib/ace/sys/{sysplat_netx,udp,ipc,dns}.at`（`stdlib_netx_files()`）并扩展 `httpserver.at`；编写 `ace-net-extended.md`、更新六端矩阵与 `stdlib_matrix_audit_1235.rs` 并重生成 API 手册。
+- [x] `T-05`: (`work`) 编写并跑通 `experimental/ace/crates/av/tests/cases/net_extended_1242.rs`（AV + AC PE + A2R + 权限负控）与 `stdlib_matrix_audit_1235`。
+- [x] `T-06`: (`work`) 验证 `x86_64-unknown-linux-musl` 零告警编译并在 `visus@192.168.29.131` 实跑 Linux UDP/UDS 探针，跑通 `ace-core stdlib::tests`、`gen_ace_stdlib_api_docs.py --check` 与 `cargo t ace-stdlib ace-a2x`。
+- [x] `T-07`: (`review` / `merge`) 完成独立复审、`--ff-only` 落主、归档 `PLAN-1242` 并同步 Design 74 & Roadmap §44，清理 worktree 与暂存产物。
 
 ## 6. 复审记录
 
 - `stage: new` | `plan_id: PLAN-1242` | `plan_revision: 1` | `outcome: pass`
+- `stage: review+merge` | `commit: fcf46c68b8bf20e9af77eec9f4c91739b4cc92dd` | `outcome: pass`
+  - `cargo test -p ace-tls-stream-provider`: `1 passed; 0 failed` (`tls_server_alpn_and_mtls_roundtrip`).
+  - `net_extended_1242`: V-01 (`AV+AC+A2R PASS pe_bytes=418816 elapsed=4.594s`), V-02 (`AV+denial+AC PE PASS pe_bytes=191488 elapsed=2.229s`), V-03 (`TLS server + SSE/WS loopback PASS elapsed=2.684s`).
+  - `stdlib_matrix_audit_1235`: V-01/V-02/V-03 PASS (`modules=80`), `ace-core stdlib::tests`: `4 passed; 0 failed`.
+  - `gen_ace_stdlib_api_docs.py --check`: exit 0 (`84076 bytes`).
+  - `x86_64-unknown-linux-musl` (`panic="abort"`): 0 warnings; `probe_1242` (SHA256 `B1A992CD39807C9C777C577CD56530845EC199753448811EB6B93E22EEC8F738`) on `visus@192.168.29.131` -> `NETX_LINUX_1242_OK udp4=PING4 udp6=PING6 uds=UDS_OK dns4=127.0.0.1 dns6=::1` (`RC=0`).
+  - `cargo t ace-stdlib ace-a2x`: `PASS: ace-stdlib`; `ace-a2x`: `443 passed, 15 skipped` (`exit: 0`, MSVC `vctip.exe` telemetry daemon `descendants live after workload exit` environment attribution).
+  - Spec SHA256: `ace-net-extended.md` = `FA2348643FB89023409854D89B4AEE03DA2B2B6462FD3F781A8D6B8BEC9557D4`; `ace-six-backend-matrix.md` = `01F65D23FA8D609F3CCABB17EC4AA75222C112B0109663CF5BC2CCE18C8FB302`; `ace-stdlib-api-reference.md` = `51090E41D4F3587439CF2937BF6ADEFD8010452754DF6DE49F052C2F61D463AA`.
