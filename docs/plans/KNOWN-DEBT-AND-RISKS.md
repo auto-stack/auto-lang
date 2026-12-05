@@ -7782,12 +7782,12 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **2026-12-05 深夜再更正（以真实对象逐块对照为准）**：上条「记录/文本车道缺文本查找一族」成立；「被拒的 `Eval` 是 `__ace_text_find` 调用」不成立——删除法定位到它是处理器里的 `storage.set(...)` 语句，文本查找是紧随其后的第二处缺口。PLAN-1249 在 `.wt/lang-1249` 内两处均已修，重建工具后桌面 5 模块 A2R 车道 **5/5**（3 轮），AV 5/5 无回退；永久用例 4 条（auto-ui）且负控成立；A2X 回归 51/51 + 50/50。**尚未提交、未合入 master**，本条待 PLAN-1249 落主后关闭。
 - **承接计划**：PLAN-1249（2026-12-05 用户裁定 A2R 车道留在 984 闭合范围内）；工作已完成，待用户就合入/提交作出决定。
 - **关闭条件**：三项各自有具名修复与回归；`probe_desktop_lanes.py` 的 a2r 车道 5/5 存活；或由用户裁定桌面模块 A2R 车道移出 984 闭合范围并落到具名计划。
-- **2026-12-06 关闭（PLAN-984 r18，用户裁定 A2R 车道留在 984 闭合）**：PLAN-1249 已落主归档（auto-lang `a01d7ae5fe` + 归档 `b12cf3770e`，auto-ui `deb0d921`）。用其候选重探桌面五模块，`ace` 5/5、`a2r` 5/5 存活（三轮：并行会话一轮 + 984 会话独立两轮）；`audit_closure.py --check --controls` rc=0，`CLOSURE_GATE: PASS (0 open blockers)`、负控 7/7。三项各有具名修复：`Eval` 单位效果语句的准入与降级、文本查找一族的降级分支与按需运行时助手（auto-lang PLAN-1249）、缓存名并入包图摘要（auto-ui 主干 `170171fa`）。`shell.at` 约 1/10 的既有启动期静默退出另记 `D-984-11`。
+- **2026-12-06 关闭（PLAN-984 r18，用户裁定 A2R 车道留在 984 闭合）**：PLAN-1249 已落主归档（auto-lang `a01d7ae5fe` + 归档 `b12cf3770e`，auto-ui `deb0d921`）。用其候选重探桌面五模块，`ace` 5/5、`a2r` 5/5 存活（四轮：并行会话一轮 + 984 会话独立两轮 + 独立复审一轮）；`audit_closure.py --check --controls` rc=0，`CLOSURE_GATE: PASS (0 open blockers)`、负控 7/7。三项各有具名修复：`Eval` 单位效果语句的准入与降级、文本查找一族的降级分支与按需运行时助手（auto-lang PLAN-1249）、缓存名去掉非法字符 `::`（auto-ui 主干 `170171fa`）与缓存名并入包图摘要（auto-ui `deb0d921`，PLAN-1249）。`shell.at` 约 1/10 的既有启动期静默退出另记 `D-984-11`。
 
 ## D-984-09 — 桌面 `shell/*.at` 的 AC 波次未执行（OPEN，2026-12-05 PLAN-984 B-CLOSURE-V）
 
 - **现象**：`AUTO_UI_ENGINE=ac` 下 5 模块全部 exit 1：`ace.desktop.ac-module: ACE_TEXT_RUNTIME_LIB is not set`（`AUTO_UI_ACMOD_DIR` 未设时同样落到该错误）。
-- **性质**：未执行，不是失败。AC 车道要求与候选同源的 `ac_text_runtime.lib`（`ace-native --profile runtime-dev` 构建）；本机仅有 `plan-artifacts/plan-031/ag-examples/rt-target/runtime-dev/` 的旧版，与 PLAN-064 候选身份不符，未拿来充数。PLAN-064 的 4 文件保留候选包不含该库，OS-064 也没有桌面模块的 AC 车道收据。
+- **性质**：未执行，不是失败。AC 车道要求与候选同源的 `ac_text_runtime.lib`（`ace-native --profile runtime-dev` 构建）；2026-12-06 更正（984 B-CLOSURE-R 复审指出）：此前写「本机仅有 plan-031 旧版库、OS-064 没有 AC 车道收据」，与 auto-os 已提交证据不符——OS-064 在 **1249 之前**的候选上已有三车道 `V-SHELL-AGE` 21/21（`auto-os` `66661fd`、`313d336`，`DEBTS.md` `OS064-AC-PKG-COLON` 已关），且 `ac_text_runtime.lib` / `ace_collections_runtime.lib` 就在 `test_v_shell_age.py` 的默认路径（`experimental/ace/target{,-runtime-ip}/runtime-release/`，2026-12-05 21:20 构建）。缺口因此收窄为：**1249 之后的候选**没有同源库与 AC 收据；984 的探针只设环境变量再探仍 0/5（模块须经 OS-064 流程的构建步骤）。交接 986 的裁定不变。
 - **984 侧影响**：AC-B-CLOSURE 要求"不以旧 AV/A2R 用语豁免 AC"，所以 AC 波次缺证即阻闭合。
 - **owner**：PLAN-986（2026-12-05 用户裁定：AC 波次移出 984 闭合范围，随候选装配验证；`auto-ui` AC guest 宿主配合）。2026-12-06 用户裁定 986 接收，已落 986 r17 `V-RELEASE-WAVES`：T-01 冻结与候选同源的 `ac_text_runtime.lib`、T-03 用正式桌面入口实跑五模块 AC 车道、T-04 汇总收据。
 - **关闭条件**：以同源运行时库执行 5 模块 AC 车道并留收据（通过，或具名失败转 D-98x 缺陷）；或由用户裁定归入 986/后续计划。
@@ -7805,6 +7805,8 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **归属**：既有。AV 车道（`AUTO_UI_ENGINE=ace`，新工具 10 次里 1 次）与 A2R 车道（新旧工具各 10 次里 1 次）均出现；OS-064 保留的旧候选同样会抖。不是 PLAN-1249 引入。
 - **影响**：以“4s 存活”为判据的单次探针/门（含 OS-064 的 `V-SHELL-AGE`）对 `shell.at` 有偶发失败的可能；多次取多数可区分。
 - **owner**：auto-ui（`ace_node_desktop` 启动路径）/ auto-os shell。**关闭条件**：定位该退出码的来源（非 Rust panic 形态），修复或在探针里具名排除并留证。
+
+
 
 
 

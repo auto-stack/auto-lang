@@ -393,7 +393,9 @@ AAC在M2-B期间逐模块实证、修复回原能力/库owner；本包不等待1
 | V / 原owner | 判别输入与独立关闭 |
 |---|---|
 | V-RELEASE-WAVES / T-01/03/04、T-09 | 完整同版三波/OS/985候选及AV/AC/A2R包，核真实安装/运行/身份与独立业务/数据；删一波/一App、旧来源、A2R冒AC或最小Hello冒全UI须拒。前两波不被迫测试本包。 |
-| V-RELEASE-WAVES / T-01/03/04 · D-984-09 接收 | OS-064 正式桌面 `shell/*.at` 五模块（`shell`/`desktop`/`switcher`/`notification_center`/`dashboard`）的 **AC 车道**：T-01 冻结与候选同源的 `ac_text_runtime.lib`（来源、身份与候选清单一并记）；T-03 用正式桌面入口（同 `auto-os` `test_v_shell_age.py` 的隔离方式，`AUTO_UI_ENGINE=ac`）实跑五模块并留收据；T-04 汇总。独立关闭＝五模块各留通过收据，或具名失败转新债务并登记 owner。复用 984 探针脚本 `probe_desktop_lanes.py` 的 `ac` 腿与 4s 存活判据，不新造 runner。 |
+| V-RELEASE-WAVES / T-01/03/04 · D-984-09 接收 | OS-064 正式桌面 `shell/*.at` 五模块（`shell`/`desktop`/`switcher`/`notification_center`/`dashboard`）的 **AC 车道**：T-01 冻结与候选同源的 `ac_text_runtime.lib`（来源、身份与候选清单一并记）；T-03 用正式桌面入口（同 `auto-os` `test_v_shell_age.py` 的隔离方式，`AUTO_UI_ENGINE=ac`）实跑五模块并留收据；T-04 汇总。独立关闭＝五模块各留通过收据，或具名失败转新债务并登记 owner。复用 984 探针脚本 `probe_desktop_lanes.py` 的 `ac` 腿与 4s 存活判据，不新造 runner。执行入口取 OS-064 `scripts/tests/test_v_shell_age.py` 的模块构建流程：984 r19 实测，只设运行时库环境变量而不经该流程，1249 之后的候选 AC 车道仍 0/5。T-01/T-03 同时补一次 Node 根 AV+A2R 在 1249 之后候选上的端到端重跑（984 B-CLOSURE-R 指出该项目前只有归档收据的祖先核验）。 |
+
+984 B-CLOSURE 对账的其余交接行一并在此落账（984 r19 补记；只登记接收，未开工）：`D-984-03`（`ash-gui`/`ash-server` 装后 GUI 冒烟）、UK-11（OS064/HOST 安装图）、UK-12（983 打包）→ 归 T-03/T-04 汇总；关闭条件以债务台账各条为准。 |
 | V-RELEASE-RESTORE / T-08/09、T-04 | 原升级失败/回滚/旧数据与无旧链重建规则不变；所选包缺依赖/错ABI拒并保持可恢复状态，修复后再真实消费。只用dev树/旧binary/父exit0不通过。 |
 
 上述由原T-01/03/08/09/04在既有安装/产品/固定组入口补负控，精确命令/版本在T-01核真实工具冻结，不新增虚构runner；独立final仍先于归档。Linux、正式性能与原平台适用性保持，不以Windows证据充Linux认证。
@@ -483,7 +485,7 @@ PREP按T-01对应行→T-02工具→T-03产品→T-05/06切片独立审交。FIN
 
 ### 2026-12-06 · 接收 D-984-09（r17，簿记；未执行）
 
-`stage: work | PLAN-986 r17 | from: user（2026-12-06 裁定：986 接收 D-984-09） | outcome: 接收已登记，任务未开工`。依据 984 §10 的闭合范围裁定，把 OS-064 桌面 `shell/*.at` 的 AC 波次落到 `V-RELEASE-WAVES` 的 T-01/T-03/T-04（见 §6 表行）。现状收据：984 在 PLAN-1249 合入后的候选（auto-lang `a01d7ae5fe` + auto-ui `deb0d921`）上两轮重探，AV 5/5、A2R 5/5 存活，AC 0/5——五模块启动即退出，首错均为 `ACE_TEXT_RUNTIME_LIB is not set`。本条只登记，不构成任何 AC 证据；`D-984-09` 保持 OPEN，owner 由"986"具体为上述三条任务。
+`stage: work | PLAN-986 r17 | from: user（2026-12-06 裁定：986 接收 D-984-09） | outcome: 接收已登记，任务未开工`。依据 984 §10 的闭合范围裁定，把 OS-064 桌面 `shell/*.at` 的 AC 波次落到 `V-RELEASE-WAVES` 的 T-01/T-03/T-04（见 §6 表行）。现状收据：984 在 PLAN-1249 合入后的候选（auto-lang `a01d7ae5fe` + auto-ui `deb0d921`）上两轮重探，AV 5/5、A2R 5/5 存活，AC 0/5——五模块启动即退出，五行首错均含 `ACE_TEXT_RUNTIME_LIB is not set`。本条只登记，不构成任何 AC 证据；`D-984-09` 保持 OPEN，owner 由"986"具体为上述三条任务。2026-12-06 补记（984 B-CLOSURE-R Should-fix）：① 执行入口须是 OS-064 `test_v_shell_age.py` 的模块构建流程——984 带运行时库再探，1249 之后候选的 AC 车道仍 0/5；② 同批接收 `D-984-03`、UK-11、UK-12 三行交接；③ T-01/T-03 补 Node 根 AV+A2R 在 1249 之后候选上的端到端重跑。
 
 ### 2026-12-06 · PREP T-01 闭包盘点与有界前探（work；T-01 整项未勾）
 

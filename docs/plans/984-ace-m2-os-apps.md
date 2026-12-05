@@ -5,8 +5,8 @@ feature_name: AutoOS全部应用与系统宿主迁移
 author: [Codex]
 created_at: 2026-11-06
 updated_at: 2026-12-06
-plan_revision: 18
-current_step: 21
+plan_revision: 19
+current_step: 22
 total_steps: 25
 depends_on: [PLAN-959, PLAN-969, PLAN-970, PLAN-971, PLAN-972, PLAN-973, PLAN-974, PLAN-975, PLAN-977, PLAN-978, PLAN-980, PLAN-981, PLAN-982, PLAN-983, PLAN-1188, PLAN-1194, PLAN-1195, PLAN-1249, auto-os/PLAN-064]
 supersedes_spec_components: [docs/specs/ace-migration/replacement-scope-and-evidence.md]
@@ -17,6 +17,8 @@ touched_goals: [GOAL-002]
 # [PLAN-984] AutoOS全部应用与系统宿主迁移
 
 ## 0. 变更摘要
+
+2026-12-06 r19。B-CLOSURE-R 独立复审通过（22/25）：0 Blocker；复审者独立复现对账门、桌面探针与配置消费者登记，另指出 `D-984-09` 台账表述与 OS-064 已提交证据不符、部分交接行在 owner 计划缺接收记录，均已处置或登记。补充事实：带 AC 运行时库再探一次，1249 之后的候选 AC 车道仍 0/5——模块要先经 OS-064 流程的构建步骤，由 986 用完整流程执行。未决：`D-984-10`/UK-06 在 987 的接收记录尚未补。下一步 T-05 最终复审。
 
 2026-12-06 r18。B-CLOSURE-V 闭合（21/25）：PLAN-1249 已落主归档（auto-lang `a01d7ae5fe` + 归档 `b12cf3770e`，auto-ui `deb0d921`），用其候选重探桌面五模块——AV 5/5、A2R 5/5 存活，`D-984-08` 关闭；AC 波次按 §10 裁定交 PLAN-986（986 r17 已接收 T-01/T-03/T-04），`D-984-09` 保持 OPEN；对账门独立重跑 `CLOSURE_GATE: PASS`、负控 7/7；CFG-HANDOFF 腿按"逐产品登记"闭合（本包无 ACE 配置文档消费者）。`ace-workspace` 整组仍记未完整验证（见 1249 归档 r7）。下一步 B-CLOSURE-R 独立复审。
 
@@ -654,7 +656,7 @@ struct ConsumerCoverage { entry: EntryIdentity, source: SourceId, engine_path: P
 
 ## 8. 执行步骤
 
-当前共25任务，20完成（2026-12-05；余 B-CLOSURE-V、B-CLOSURE-R、T-05、T-06、T-07）。下面是唯一当前执行清单；原ID/AC保留。任务按A/B分组，组内按§5实际前置选择就绪任务，不把行号当依赖。完整Plan只有原终态归档，A部分完成不清唯一树。
+当前共25任务，22完成（2026-12-06；余 T-05、T-06、T-07）。下面是唯一当前执行清单；原ID/AC保留。任务按A/B分组，组内按§5实际前置选择就绪任务，不把行号当依赖。完整Plan只有原终态归档，A部分完成不清唯一树。
 
 ### M2-A：能力与必要真实验证
 
@@ -735,9 +737,10 @@ A交接：本组work/原正反例齐→独立复核相应A切片→按owner流�
 
 - [x] **B-CLOSURE-V｜M2-B｜owner_stage: work｜AC-B-CLOSURE**：执行V-B-CLOSURE完整职责与consumer，独立expected/旧数据/资源/身份/终态齐。 按本轮UI三波/OS来源表核公共桌面三端和App实际模式，不以旧AV/A2R用语豁免AC，缺波次/App/producer须红。 CFG-HANDOFF：落实§5配置接收与V-CFG-HANDOFF/AC-CFG-HANDOFF，按真实所用接口分阶段接，不等待不相干整包。
   - [进行中 2026-12-05，不勾选] **已执行**：OS-064 四道正式门在 `auto-os main@110e834` + 保留候选上独立复放全绿（子模块 healthy / `V-SHELL-AGE` 8/8 / `V-NEG`+`B-A01` 5/5 / `V-HOST`+`V-PROOF`+`V-MIX` 4/4）；30 App 身份、35 条 OS 交付提交、6 个 984 批次与 3 个非 manifest 消费者的来源逐条核过；负控 7/7。**未闭**：(1) 桌面 `shell/*.at` 的 A2R 车道 1/5 存活（`D-984-08`，三项具名失败）；(2) 桌面 `shell/*.at` 的 AC 波次未执行（`D-984-09`，缺同源 `ac_text_runtime.lib`）。App 侧 28 个 `launch: "ace"` 的多车道（AC/A2R）未逐个探测——OS-064 的收据是"按各 App 声明模式"，本包尚未就"每 App 是否须三端"取得口径，随 §10 一并裁定。CFG-HANDOFF 腿未执行。
-  [✅ 2026-12-06] PLAN-1249 落主后闭合（21/25）。(1) **A2R 车道**：候选 `candidate-post1249`（auto-lang `a01d7ae5fe` + auto-ui `deb0d921`，`auto-ui-tool.exe` sha256 `3effb9fb…944eb`）上 `probe_desktop_lanes.py` 三轮（并行会话一轮 + 本会话独立两轮）均 **`ace` 5/5 alive、`a2r` 5/5 alive**；`D-984-08` 关闭。(2) **AC 波次**：同探针 `ac` 0/5，五模块启动即退出，首错均为 `ACE_TEXT_RUNTIME_LIB is not set`——按 §10 裁定交 PLAN-986（r17 已在 `V-RELEASE-WAVES` T-01/T-03/T-04 接收），`D-984-09` 保持 OPEN，不充 PASS。(3) **对账门**：本会话独立重跑 `audit_closure.py --check --controls`（rc=0）→ `STRUCTURAL_INTEGRITY: PASS`、`CLOSURE_GATE: PASS (0 open blockers)`、`NEGATIVE_CONTROLS: 7/7 PASS`；UK 13 行无 `open`，交接行均有具名 owner（986/987）。(4) **App**：按声明模式验收，口径见 §10。(5) **CFG-HANDOFF 腿**：按 §5"CLOSURE 逐产品登记真实配置入口/零旧求值事实"执行——对各交付仓已跟踪文件 `git grep`（`eval_config_with_vm|eval_request|AceConfigRequest|config_document::`，正控在 auto-lang 自身命中 56 文件）：`auto-shell@1517dc1`、`auto-ai@e7a00bd`、`auto-coder@367db8b`、`auto-code-rs@f537fdc`、`auto-edit@8029703`、`auto-os@313d336`（含全部子模块）**均 0 命中**；唯一真实配置入口是 auto-ai 的 `aaid --config` / `~/.config/autoos/ai-daemon.at`，由其自带的文本解析器 `ai_config::parse_daemon_config` 读取，不经 Auto 求值。故本包无 ACE 配置文档消费者、无旧配置求值，V-CFG-HANDOFF 九行 Case 对本包无可适用的 consumer（不增加虚假依赖）；事实交 985/B。证据 `plan-artifacts/plan-984/b-closure/{audit-rerun-0119.out, desktop-lane-probe-rerun{1,2}.json, cfg-handoff-tracked-search.txt}`。边界如实记：探针时 `auto-os` 检出有 31 个未提交改动；`shell.at` 另有约 1/10 的既有启动期静默退出（`D-984-11`），本轮三轮未出现。
+  [✅ 2026-12-06] PLAN-1249 落主后闭合（21/25）。(1) **A2R 车道**：候选 `candidate-post1249`（auto-lang `a01d7ae5fe` + auto-ui `deb0d921`，`auto-ui-tool.exe` sha256 `3effb9fb…944eb`）上 `probe_desktop_lanes.py` 三轮（并行会话一轮 + 本会话独立两轮）均 **`ace` 5/5 alive、`a2r` 5/5 alive**；`D-984-08` 关闭。(2) **AC 波次**：同探针 `ac` 0/5，五模块启动即退出，五行首错均含 `ACE_TEXT_RUNTIME_LIB is not set`（`shell`/`desktop` 两行以 `AUTO_UI_ACMOD_DIR is not set and the module cannot be built` 起头）——按 §10 裁定交 PLAN-986（r17 已在 `V-RELEASE-WAVES` T-01/T-03/T-04 接收），`D-984-09` 保持 OPEN，不充 PASS。(3) **对账门**：本会话独立重跑 `audit_closure.py --check --controls`（rc=0）→ `STRUCTURAL_INTEGRITY: PASS`、`CLOSURE_GATE: PASS (0 open blockers)`、`NEGATIVE_CONTROLS: 7/7 PASS`；UK 13 行无 `open`，交接行均有具名 owner（986/987）。(4) **App**：按声明模式验收，口径见 §10。(5) **CFG-HANDOFF 腿**：按 §5"CLOSURE 逐产品登记真实配置入口/零旧求值事实"执行——对各交付仓已跟踪文件 `git grep`（`eval_config_with_vm|eval_request|AceConfigRequest|config_document::`，正控在 auto-lang 自身命中 56 文件）：`auto-shell@1517dc1`、`auto-ai@e7a00bd`、`auto-coder@367db8b`、`auto-code-rs@f537fdc`、`auto-edit@8029703`、`auto-os@313d336`（含全部子模块）**均 0 命中**；唯一真实配置入口是 auto-ai 的 `aaid --config` / `~/.config/autoos/ai-daemon.at`，由其自带的文本解析器 `ai_config::parse_daemon_config` 读取，不经 Auto 求值。故本包无 ACE 配置文档消费者、无旧配置求值，V-CFG-HANDOFF 九行 Case 对本包无可适用的 consumer（不增加虚假依赖）；事实交 985/B。证据 `plan-artifacts/plan-984/b-closure/{audit-rerun-0119.out, desktop-lane-probe-rerun{1,2}.json, cfg-handoff-tracked-search.txt}`。边界如实记：探针时 `auto-os` 检出有 31 个未提交改动；`shell.at` 另有约 1/10 的既有启动期静默退出（`D-984-11`），本轮三轮未出现。
 
-- [ ] **B-CLOSURE-R｜M2-B｜owner_stage: review｜AC-04**：停写后独立核本批AC/反例/差额/来源，无scope遗漏；缺陷回本I，不冒全包交付。
+- [x] **B-CLOSURE-R｜M2-B｜owner_stage: review｜AC-04**：停写后独立核本批AC/反例/差额/来源，无scope遗漏；缺陷回本I，不冒全包交付。
+  [✅ 2026-12-06] 独立只读子代理复审（不采信实施记录，禁改/禁构建）：**PASS，0 Blocker**。复现项——1249 两仓提交均为 master 祖先且修复代码在位；候选工具 sha256 与清单一致；复审者自跑 `audit_closure.py --check --controls` 得 `CLOSURE_GATE: PASS`、负控 7/7、rc=0，并读码确认 AC 车道记为交接 986 而非通过；自跑桌面探针得 `ace` 5/5、`a2r` 5/5、`ac` 0/5；用更宽的符号集（982 真实 API 名 `eval_request`/`ConfigDocument`/`ConfigEngineChoice`/`AutoConfigReader` 等）复核"无 ACE 配置文档消费者"成立（仅 auto-musk 一处注释提及）；28 个 `launch:"ace"` App 靠 OS-064 的逐 App `ace_acceptance.py` 执行收据；§8 勾选计数正确；auto-os 的 31 个未提交改动不含 `shell/*.at`。**Should-fix 处置**：① `D-984-09` 的"OS-064 无 AC 车道收据/本机仅有旧版库"两处表述与 auto-os 已提交证据不符——OS-064 在 1249 之前的候选上已有三车道 `V-SHELL-AGE` 21/21（`66661fd`/`313d336`），且 AC 运行时库就在该测试的默认路径；已在台账更正，交接决定不变（1249 之后的候选无同源库）。② 交接落账：`D-984-09` 已在 986 r17 接收；其余交接行（`D-984-03`/UK-11/UK-12 → 986，`D-984-10`/UK-06 → 987）此前在 owner 计划里没有接收记录——986 侧本轮补记，**987 侧未补**（不在本次裁定范围，987 工作区另有他人未提交改动，留作待办）。③ Node 根 AV+A2R 在 1249 之后没有端到端重跑（闭合靠归档收据的祖先核验），已写入 986 的 T-01/T-03 接收行。④ §8 头部计数过期，已改。台账 `D-984-08` 关闭行把两处修复的提交写混（`170171fa` 是缓存名去 `::`，包图摘要入缓存名是 auto-ui `deb0d921`），已更正。
 
 - [ ] **T-05｜M2-B｜owner_stage: review｜AC-04**：核全部批次及OS正式交付与959分母，审遗漏/延期/workaround、warning/fmt/debug/Spec，unknown阻通过。
 
@@ -758,6 +761,8 @@ B收口：所有B work、原全产品/组合及A证据适用性齐→原全包�
 
 
 ## 9. 复审记录
+
+stage: review | PLAN-984 | r19 | 2026-12-06 | reviewed: B-CLOSURE 批次（I/V 全部勾选项与 r16–r18 记录）| reviewer: 独立只读子代理（禁改/禁构建；只允许重跑对账脚本与桌面探针）| outcome: **PASS，0 Blocker / 4 Should-fix（3 项已处理，987 接收记录待办）**。复现数字与 r18 一致；复审者补充核实：auto-ui 主检出当前在 `fix/av-desktop-run` 分支（早于 `deb0d921`），从它构建的工具不含 1249 修复；对账门的桌面行只读 00:56 那份探针文件，候选身份靠清单与哈希绑定。带 AC 运行时库（`experimental/ace/target{,-runtime-ip}/runtime-release/`，2026-12-05 21:20 构建，与 1249 之后候选不同源）并设 `AUTO_UI_ACMOD_DIR` 再探：`ac` 仍 0/5——`shell`/`desktop` 报读不到预构建的 `*.acmod.json`，其余三模块 `LIT len=1` 后退出；即单靠环境变量补不上，须走 OS-064 `test_v_shell_age.py` 的模块构建流程。该结果只作信息，不是闭合证据，也不改变"AC 交 986"的裁定。产物 `plan-artifacts/plan-984/b-closure/desktop-lane-probe-acenv.json`。
 
 stage: work | PLAN-984 | r18 | 2026-12-06 | from: user（2026-12-06 三条裁定：1249 不再等合入确认、986 接收 D-984-09、提交簿记不推送） | outcome: **B-CLOSURE-V 闭合（21/25）；D-984-08 关闭；986 接收 D-984-09** | verification: 本会话独立重跑，不采信并行会话的探针文件——`audit_closure.py --check --controls` rc=0（`STRUCTURAL_INTEGRITY: PASS` / `CLOSURE_GATE: PASS (0 open blockers)` / `NEGATIVE_CONTROLS: 7/7 PASS`）；`probe_desktop_lanes.py` 对 `candidate-post1249` 两轮均 `ace` 5/5、`a2r` 5/5、`ac` 0/5（`ACE_TEXT_RUNTIME_LIB is not set`）；候选工具 sha256 与 986/并行记录一致。CFG-HANDOFF 腿：各交付仓已跟踪文件 `git grep` 0 命中（正控 56 文件），auto-ai 的 `ai-daemon.at` 由自带文本解析器读取，登记事实交 985/B。边界：探针时 `auto-os` 有 31 个未提交改动；1249 的 `ace-workspace` 整组无一次完整结果（固定门 30 分钟截止 3129/51/2422 未执行；本会话的无截止补跑因工作树被移除未留下任何结果），按未完整验证记账。未做：B-CLOSURE-R、T-05..07、`AC-CFG-HANDOFF` 的勾选（留最终复审核）。
 
