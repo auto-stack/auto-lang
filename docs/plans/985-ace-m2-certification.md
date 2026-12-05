@@ -5,7 +5,7 @@ feature_name: M2两阶段验收与完整义务联合认证
 author: [Codex]
 created_at: 2026-11-06
 updated_at: 2026-12-05
-plan_revision: 47
+plan_revision: 48
 current_step: 6
 total_steps: 14
 depends_on: [PLAN-971, PLAN-972, PLAN-973, PLAN-974, PLAN-975, PLAN-976, PLAN-977, PLAN-978, PLAN-984, PLAN-941, PLAN-1064, PLAN-1065, PLAN-1068, PLAN-1071, PLAN-1072, PLAN-1073, PLAN-1074, PLAN-1075, PLAN-1076, PLAN-1077, PLAN-1097, PLAN-1099, PLAN-1100, PLAN-1101, PLAN-1102, PLAN-1103, PLAN-1104, PLAN-1105]
@@ -17,6 +17,14 @@ touched_goals: [GOAL-002]
 # [PLAN-985] M2两阶段验收与完整义务联合认证
 
 ## 0. 变更摘要
+
+### 2026-12-05 r48 · M2-B 阶段收据接收（`984` 非 OS 批次与 `OS-064/A08` 入账，`137/162 landed`）
+
+- **规范与账本更新（`D:/autostack/.wt/lang-985/auto-lang` `plan-985-dev` → `--ff-only` 落主 `master`）**：
+  - 更新 [m2-os-apps.md](../specs/ace-migration/m2-os-apps.md)（SHA-16 `c5ec2d5ffe431739`），沉淀 `PLAN-984` 全部 6 个非 OS 产品批次（`EMBED` / `SHELL` / `AI` / `EDIT` / `CODERS` / `CODER`）、`B-CLOSURE-BOOK`、`B-CLOSURE-ASHGUI` 与 `OS-064` 阶段指针（`auto-os@8767507` `76/103`，含 `B-A08 028-launcher@92ff75c`）。
+  - 更新 `crates/auto-lang/test/cases/ace-m2/m2-cert-985/ab-obligations.tsv`（SHA-256 `a696f7dfaf57bca732691421214b846dba0bff8970ba9a0ab010f61a7080dfbb`）：重钉 `F-13` 至 `m2-os-apps.md:c5ec2d5ffe431739`，并将 **`F-05`（`auto-edit`）、`F-08`（`launcher`）、`F-09`（`coder/ai`）** 由 `pending` 转为 `landed`（总计 **162 行：`137 landed`、`25 pending`、`0 inflight`**），同步更新 [m2-certification.md](../specs/ace-migration/m2-certification.md)。
+- **余留 `pending`（25 行，暂不勾选 T-02..T-07，待 `PLAN-984` / `auto-os/PLAN-064` 与 `986`/`987` 收口后最终归档）**：
+  - 用户裁定延期（2 行）：`B-04`、`B-06`；M3/v0.7（1 行）：`C-05`；`982`（1 行）：`A-11`；`OS064` / `984`（9 行）：`S-20`、`S-21`、`F-01`..`F-04`、`F-14`、`K-03`、`K-05`；`986` / `987` / `959`（12 行）：`S-25`、`B-10`、`C-08`、`C-11`、`F-12`、`F-15`、`K-01`、`K-02`、`K-04`、`K-06`、`K-07`、`K-08`。
 
 ### 2026-12-05 r47 · M2-B 阶段收据接收（PLAN-1068 等归档入账，134/162 landed）
 

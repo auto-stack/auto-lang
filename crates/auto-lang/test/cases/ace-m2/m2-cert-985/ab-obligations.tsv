@@ -142,15 +142,15 @@ F-01	F	OS host/desktop	OS064/HOST	B	product-B	pending
 F-02	F	OS Apps载体	OS064	B	product-B	pending	
 F-03	F	jade-garden	OS064/983	B	product-B	pending	
 F-04	F	auto-musk	OS064/A02	B	product-B	pending	
-F-05	F	auto-edit	984/EDIT	B	product-B	pending	
+F-05	F	auto-edit	984/EDIT	B	product-B	landed	docs/specs/ace-migration/m2-os-apps.md:c5ec2d5ffe431739
 F-06	F	auto-gen	982/TEMPLATE	B	product-B	landed	docs/specs/ace-migration/m2-man-gen.md:64a6438e98b68b04
 F-07	F	auto-vscode	971/986	AB	product-B	landed	docs/specs/ace-migration/m2-tools.md:ee3d2b965455d72e
-F-08	F	launcher	OS064/A08	B	product-B	pending	
-F-09	F	coder/ai	984	B	product-B	pending	
+F-08	F	launcher	OS064/A08	B	product-B	landed	docs/specs/ace-migration/m2-os-apps.md:c5ec2d5ffe431739
+F-09	F	coder/ai	984	B	product-B	landed	docs/specs/ace-migration/m2-os-apps.md:c5ec2d5ffe431739
 F-10	F	book harness(11 .at含#[test])	984/971	AB	product-B	landed	docs/specs/ace-migration/m2-tools.md:ee3d2b965455d72e
 F-11	F	ag-examples外部engine消费	981	B	product-B	landed	docs/specs/ace-migration/m2-age.md:8fad3e0237058b7a
 F-12	F	安装脚本	986	B	product-B	pending	
-F-13	F	auto-shell(ash)	984/SHELL	B	product-B	landed	docs/specs/ace-migration/m2-os-apps.md:fc3006d56e6bc24f
+F-13	F	auto-shell(ash)	984/SHELL	B	product-B	landed	docs/specs/ace-migration/m2-os-apps.md:c5ec2d5ffe431739
 F-14	F	20个auto-*应用仓+config	OS064/984	B	product-B	pending	
 F-15	F	零引擎引用账(守卫)	959	B	inherited	pending	
 K-01	K	man-install.py	986	B	product-B	pending	
