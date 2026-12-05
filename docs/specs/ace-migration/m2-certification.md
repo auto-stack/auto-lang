@@ -101,3 +101,9 @@ AV 视图逐 required 行真实执行，新增 control-effects / source-change /
 - **M2-B 五后端齐平出口成立**：AV / AC / A2R / A2C / A2PY 逐行矩阵、库/调度/ABI/构件、`PLAN-1169`（A2PY 623 PASS / 2 SKIP）、`PLAN-1171`（AC 前端）、`PLAN-1222`（A2R 544 PASS）、`PLAN-1223`（AC 原生 528 PASS）、`PLAN-1224`（包标准库/OutBytes/SQLite）、`PLAN-1225`（W2 原页 AC）、`PLAN-1226`（调度/固定组）及 `PLAN-1061 V-HELLO`（A2C Linux 控制台 `5e814f8d6c`）均已完成接收，详见 [m2-three-backend-parity.md](m2-three-backend-parity.md)。
 - **A2C 口径修订（SD-EXIT）**：A2C 保留原 required ABI/构建/运行与 `V-HELLO`；完整语言齐平记为增强项，不阻 M2-B 出口。
 - **桌面 W2/W3 与 AGE**：W2 原页 AC 与 W3/AGE 实证均已接收，A2R 静态/标量页沿 2026-12-03 `a2r_overlay` 裁定闭合；`obligation_ledger` `L-29` `D-1108-03` 钉漂移（`3 passed; 5 failed`）继续归 `PLAN-985` 处理。
+
+## PLAN-985 r47 阶段接收（M2-B 义务账本 134/162 landed）
+
+- **正式接收**：已归档的 [PLAN-1068](../../plans/archive/1068-ace-m2b-three-backend-parity-and-aac-proof.md)（`4eddc8def1` + `0fb9fc3c81` 收尾修复）及其前置（`1169`、`1171`、`1188`、`1190`、`1217`、`1222`–`1226`、`1234`、`1235`）以及已归档的 `980` / `977` / `971` / `984/SHELL` 正式收据已纳入 M2-B 认证账本。
+- **账本状态（`ab-obligations.tsv`）**：由 `126/162 landed` 推进至 **`134/162 landed`（`28 pending`、`0 inflight`）**，新增落位 8 行（`L-45`、`C-01`、`C-04`、`C-09`、`C-10`、`B-07`、`D-09`、`F-13`），并重钉全部 `landed` 行的最新规范 SHA-16 摘要；`obligation_ledger` **8/8 PASS**（关闭当前 `master` 上的 `D-1108-03` 钉漂移）。
+- **余留 `pending`（28 行，具名归属）**：`2` 行用户裁定延期（`B-04`、`B-06`）；`1` 行 M3/v0.7（`C-05`）；`1` 行 `PLAN-982`（`A-11`）；`12` 行 `PLAN-984` / `auto-os/PLAN-064`（`S-20`、`S-21`、`F-01`..`F-05`、`F-08`、`F-09`、`F-14`、`K-03`、`K-05`）；`12` 行 `PLAN-986` / `987` / `959` 安装切换与退役（`S-25`、`B-10`、`C-08`、`C-11`、`F-12`、`F-15`、`K-01`、`K-02`、`K-04`、`K-06`、`K-07`、`K-08`）。
