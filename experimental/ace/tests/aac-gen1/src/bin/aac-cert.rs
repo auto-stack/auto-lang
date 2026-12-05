@@ -3,11 +3,12 @@
 //! on-disk products and hands it to `evaluate_bundle`; nothing is asserted
 //! that is not read back from a file or observed by running an image.
 //!
-//! Usage:
+//! Usage (each generation is supplied whole or not at all; a child needs its
+//! parent, and an absent generation is the gate's `cert.missing-generation`):
 //!   aac-cert evaluate --manifest <cl-corpus-manifest.json> [--boot-exit <n>]
 //!     --gen1 <prep-dir> --gen1-cl <receipt.json>
-//!     --gen2-boot <dir> --gen2-compile <dir> --gen2-cl <receipt.json>
-//!     --gen3-boot <dir> --gen3-compile <dir> --gen3-cl <receipt.json>
+//!     [--gen2-boot <dir> --gen2-compile <dir> --gen2-cl <receipt.json>
+//!      [--gen3-boot <dir> --gen3-compile <dir> --gen3-cl <receipt.json>]]
 //!     [--gen0 <blake3-hex>] [--out <candidate.json>]
 //!
 //! Exit codes: 0 candidate produced, 3 the gate refused (the refusal is the
@@ -39,8 +40,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use ace_aac_gen1_conformance::certification::{
-    evaluate_bundle, evaluate_corpus_ledger, CertificationBundle, CorpusLedger, CorpusReceipt,
-    GateRefusal, GenerationId, GenerationReceipt, RequiredCorpus, SUPPORTED_TARGET,
+    corpus_incomplete, evaluate_bundle, evaluate_corpus_ledger, CertificationBundle, CorpusLedger,
+    CorpusReceipt, GateRefusal, GenerationId, GenerationReceipt, RequiredCorpus, SUPPORTED_TARGET,
 };
 use ace_aac_gen1_conformance::{
     compile_fingerprint, gen1_fingerprint, gen1_modules, BRIDGE_EXE, COMPILE_EXE, COMPILE_MANIFEST,
@@ -110,6 +111,22 @@ fn run(args: &[String]) -> Result<String, Failure> {
         .map_err(|detail| Failure::Preparation("manifest.invalid", detail))?;
 
     let subject = subject_digest();
+    // A generation is supplied whole or not at all, and a child needs its
+    // parent: the gate then refuses the absent generations by name instead
+    // of the entry inventing them.
+    let supplied = |part: &str| options.contains_key(part);
+    let whole = |parts: &[&str]| {
+        let present = parts.iter().filter(|part| supplied(part)).count();
+        if present != 0 && present != parts.len() {
+            usage();
+        }
+        present != 0
+    };
+    let has_gen2 = whole(&["--gen2-boot", "--gen2-compile", "--gen2-cl"]);
+    let has_gen3 = whole(&["--gen3-boot", "--gen3-compile", "--gen3-cl"]);
+    if has_gen3 && !has_gen2 {
+        usage();
+    }
     let gen1 = load_gen1(
         &options,
         &option("--gen1"),
@@ -118,34 +135,67 @@ fn run(args: &[String]) -> Result<String, Failure> {
         boot_exit,
         subject,
     )?;
-    let (gen2, gen2_env) = load_child(
-        GenerationId::Gen2,
-        &option("--gen2-boot"),
-        &option("--gen2-compile"),
-        &option("--gen2-cl"),
-        gen1.compile_exe_digest,
-        &manifest,
-        boot_exit,
-        subject,
-    )?;
-    let (gen3, gen3_env) = load_child(
-        GenerationId::Gen3,
-        &option("--gen3-boot"),
-        &option("--gen3-compile"),
-        &option("--gen3-cl"),
-        gen2.compile_exe_digest,
-        &manifest,
-        boot_exit,
-        subject,
-    )?;
-    if gen2_env != gen3_env {
-        return Err(Failure::Refused(GateRefusal {
-            code: "cert.identity-drift",
-            detail: format!(
-                "Gen3 bridge inputs differ from Gen2: {:?} vs {:?}",
-                gen3_env, gen2_env
-            ),
-        }));
+    let gen2 = if has_gen2 {
+        Some(load_child(
+            GenerationId::Gen2,
+            &option("--gen2-boot"),
+            &option("--gen2-compile"),
+            &option("--gen2-cl"),
+            gen1.compile_exe_digest,
+            &manifest,
+            boot_exit,
+            subject,
+        )?)
+    } else {
+        None
+    };
+    let gen3 = match (&gen2, has_gen3) {
+        (Some((gen2, gen2_env)), true) => {
+            let (gen3, gen3_env) = load_child(
+                GenerationId::Gen3,
+                &option("--gen3-boot"),
+                &option("--gen3-compile"),
+                &option("--gen3-cl"),
+                gen2.compile_exe_digest,
+                &manifest,
+                boot_exit,
+                subject,
+            )?;
+            if gen2_env != &gen3_env {
+                return Err(Failure::Refused(GateRefusal {
+                    code: "cert.identity-drift",
+                    detail: format!(
+                        "Gen3 bridge inputs differ from Gen2: {gen3_env:?} vs {gen2_env:?}"
+                    ),
+                }));
+            }
+            Some(gen3)
+        }
+        _ => None,
+    };
+
+    // Each supplied generation's corpus receipts are reported the way the
+    // gate judges them, so an incomplete generation is named with its real
+    // counts before anything absent is.
+    for receipt in [
+        Some(&gen1),
+        gen2.as_ref().map(|(receipt, _)| receipt),
+        gen3.as_ref(),
+    ] {
+        let Some(receipt) = receipt else { continue };
+        for kind in ["CL", "CS"] {
+            let corpus = if kind == "CL" {
+                &receipt.cl_receipt
+            } else {
+                &receipt.cs_receipt
+            };
+            let ignored_is_incomplete = kind != "CL" || corpus.ledger.is_none();
+            if let Some(refusal) =
+                corpus_incomplete(receipt.generation, kind, corpus, ignored_is_incomplete)
+            {
+                return Err(Failure::Refused(refusal));
+            }
+        }
     }
 
     let bundle = CertificationBundle {
@@ -155,8 +205,8 @@ fn run(args: &[String]) -> Result<String, Failure> {
         gen0_compiler_digest: gen1.parent_compiler_digest,
         required_corpus: manifest,
         gen1: Some(gen1),
-        gen2: Some(gen2),
-        gen3: Some(gen3),
+        gen2: gen2.map(|(receipt, _)| receipt),
+        gen3,
         review_signoff: None,
     };
     match evaluate_bundle(&bundle) {

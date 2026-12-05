@@ -658,34 +658,49 @@ fn verify_corpus_receipt(
     // receipt without a ledger keeps the strict rule: any ignored row is
     // incomplete.
     let ignored_is_incomplete = kind != "CL" || receipt.ledger.is_none();
+    if let Some(refusal) = corpus_incomplete(generation, kind, receipt, ignored_is_incomplete) {
+        return Err(refusal);
+    }
+    Ok(())
+}
+
+/// The completeness rule of a corpus receipt: every required row passed, and
+/// nothing failed, is pending, ignored or errored. `ignored_is_incomplete`
+/// is whether excluded rows count against it (see `verify_corpus_receipt`).
+pub fn corpus_incomplete(
+    generation: GenerationId,
+    kind: &str,
+    receipt: &CorpusReceipt,
+    ignored_is_incomplete: bool,
+) -> Option<GateRefusal> {
     let incomplete = receipt.required_rows == 0
         || receipt.passed_rows != receipt.required_rows
         || receipt.failed_rows > 0
         || receipt.pending_rows > 0
         || (ignored_is_incomplete && receipt.ignored_rows > 0)
         || receipt.error_rows > 0;
-    if incomplete {
-        let code = if kind == "CL" {
-            "cert.cl-incomplete"
-        } else {
-            "cert.cs-incomplete"
-        };
-        return Err(GateRefusal::new(
-            code,
-            format!(
-                "{} {} incomplete: passed={}/{} failed={} pending={} ignored={} errors={}",
-                generation.label(),
-                kind,
-                receipt.passed_rows,
-                receipt.required_rows,
-                receipt.failed_rows,
-                receipt.pending_rows,
-                receipt.ignored_rows,
-                receipt.error_rows
-            ),
-        ));
+    if !incomplete {
+        return None;
     }
-    Ok(())
+    let code = if kind == "CL" {
+        "cert.cl-incomplete"
+    } else {
+        "cert.cs-incomplete"
+    };
+    Some(GateRefusal::new(
+        code,
+        format!(
+            "{} {} incomplete: passed={}/{} failed={} pending={} ignored={} errors={}",
+            generation.label(),
+            kind,
+            receipt.passed_rows,
+            receipt.required_rows,
+            receipt.failed_rows,
+            receipt.pending_rows,
+            receipt.ignored_rows,
+            receipt.error_rows
+        ),
+    ))
 }
 
 fn verify_generation(
