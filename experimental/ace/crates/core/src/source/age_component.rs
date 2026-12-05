@@ -3387,6 +3387,22 @@ pub(crate) fn inline_store_decl_with_helpers(
             rewrite_store_stmts(body, &widget_fields)?;
         }
     }
+    // PLAN-1216 Wave 5r: `design` entries may reference flattened Store fields
+    // (e.g. `mode: if .dark_mode { "dark" } else { "light" }` reading `Theme.dark_mode`).
+    for entry in &mut node.design {
+        if let Some(value) = &mut entry.value {
+            rewrite_store_expr(value, &widget_fields)?;
+        }
+        if let Some(cond) = &mut entry.cond {
+            rewrite_store_expr(cond, &widget_fields)?;
+        }
+        if let Some(then_value) = &mut entry.then_value {
+            rewrite_store_expr(then_value, &widget_fields)?;
+        }
+        if let Some(else_value) = &mut entry.else_value {
+            rewrite_store_expr(else_value, &widget_fields)?;
+        }
+    }
     // The declarations are consumed: only the inlined fields/messages remain.
     node.stores.clear();
     Ok(())
@@ -13043,5 +13059,187 @@ node Game {
         assert!(
             model_list_type(&field("List<Row>")).is_none(),
             "model_list_type must not resolve the generic spelling"
+        );
+    }
+
+    #[test]
+    fn wave5r_design_entry_rewrites_imported_store_field() {
+        use crate::source::packages::PackageModuleInput;
+        let caps = vec![
+            "ac.runtime.text.v1".to_string(),
+            "json.value/1".to_string(),
+            crate::source::packages::PACKAGES_CAPABILITY.to_string(),
+        ];
+        let theme_store = r#"
+store Theme {
+    model {
+        var dark_mode bool = true
+    }
+    msg Msg { Toggle }
+    on {
+        .Toggle -> { .dark_mode = !.dark_mode }
+    }
+}
+"#;
+        let app_src = r#"
+use theme_store: Theme
+
+widget App {
+    msg Msg { Init }
+    model {
+        var title str = "cfg"
+    }
+    design {
+        theme: "Auto"
+        mode: if .dark_mode { "dark" } else { "light" }
+    }
+    view {
+        text .title {}
+    }
+    on {
+        .Init -> {}
+    }
+}
+"#;
+        let inputs = vec![
+            PackageModuleInput {
+                package: "app".to_string(),
+                version: "0.1.0".to_string(),
+                id: "theme_store".to_string(),
+                source: theme_store.to_string(),
+                provider: None,
+            },
+            PackageModuleInput {
+                package: "app".to_string(),
+                version: "0.1.0".to_string(),
+                id: "app".to_string(),
+                source: app_src.to_string(),
+                provider: None,
+            },
+        ];
+        let scenario = ComponentScenario {
+            instances: 1,
+            ops: Vec::new(),
+        };
+        let product = crate::source::packages::bind_packages_age_mode(
+            &inputs,
+            "app::app",
+            &caps,
+            FrontBudget::WORK_OWNED_64MIB,
+            &scenario,
+            false,
+        )
+        .unwrap_or_else(|failure| panic!("imported store field in design should compile: {failure:?}"));
+        let app = product
+            .age_components
+            .iter()
+            .find(|c| c.module == "app::app")
+            .expect("app component");
+        let mode_entry = app
+            .node
+            .design
+            .iter()
+            .find(|d| d.key == "mode")
+            .expect("mode design entry");
+        let cond = mode_entry.cond.as_ref().expect("mode design cond");
+        assert!(
+            matches!(
+                &cond.kind,
+                ExprKind::Field { base, name }
+                    if matches!(&base.kind, ExprKind::Var(v) if v.name == "self")
+                        && name.name == "st_dark_mode"
+            ),
+            "expected design[mode].cond to be rewritten to self.st_dark_mode, got: {cond:?}"
+        );
+    }
+
+    #[test]
+    fn wave5r_design_entry_preserves_local_field_over_imported_store() {
+        use crate::source::packages::PackageModuleInput;
+        let caps = vec![
+            "ac.runtime.text.v1".to_string(),
+            "json.value/1".to_string(),
+            crate::source::packages::PACKAGES_CAPABILITY.to_string(),
+        ];
+        let theme_store = r#"
+store Theme {
+    model {
+        var dark_mode bool = true
+    }
+    msg Msg { Toggle }
+    on {
+        .Toggle -> { .dark_mode = !.dark_mode }
+    }
+}
+"#;
+        let app_src = r#"
+use theme_store: Theme
+
+widget App {
+    msg Msg { Init }
+    model {
+        var dark_mode bool = false
+    }
+    design {
+        theme: "Auto"
+        mode: if .dark_mode { "dark" } else { "light" }
+    }
+    view {
+        text "ok" {}
+    }
+    on {
+        .Init -> {}
+    }
+}
+"#;
+        let inputs = vec![
+            PackageModuleInput {
+                package: "app".to_string(),
+                version: "0.1.0".to_string(),
+                id: "theme_store".to_string(),
+                source: theme_store.to_string(),
+                provider: None,
+            },
+            PackageModuleInput {
+                package: "app".to_string(),
+                version: "0.1.0".to_string(),
+                id: "app".to_string(),
+                source: app_src.to_string(),
+                provider: None,
+            },
+        ];
+        let scenario = ComponentScenario {
+            instances: 1,
+            ops: Vec::new(),
+        };
+        let product = crate::source::packages::bind_packages_age_mode(
+            &inputs,
+            "app::app",
+            &caps,
+            FrontBudget::WORK_OWNED_64MIB,
+            &scenario,
+            false,
+        )
+        .unwrap_or_else(|failure| panic!("local field in design should compile: {failure:?}"));
+        let app = product
+            .age_components
+            .iter()
+            .find(|c| c.module == "app::app")
+            .expect("app component");
+        let mode_entry = app
+            .node
+            .design
+            .iter()
+            .find(|d| d.key == "mode")
+            .expect("mode design entry");
+        let cond = mode_entry.cond.as_ref().expect("mode design cond");
+        assert!(
+            matches!(
+                &cond.kind,
+                ExprKind::Field { base, name }
+                    if matches!(&base.kind, ExprKind::Var(v) if v.name == "self")
+                        && name.name == "dark_mode"
+            ),
+            "expected design[mode].cond to keep local self.dark_mode, got: {cond:?}"
         );
     }
