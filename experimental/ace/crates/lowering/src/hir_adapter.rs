@@ -2081,6 +2081,11 @@ fn lower_checked_owned_module(
                     env: None,
                 });
             }
+            hir::DefKind::Intrinsic { symbol, .. }
+                if ace_core::source::adapter::text_scan_signature(symbol).is_some() =>
+            {
+                // Lowered directly to `MirInstr::StrFind` / `StrTrim` / `StrUpper` / `StrLower` at call sites.
+            }
             hir::DefKind::Intrinsic { .. } => {
                 return Err(AdapterError::uns(
                     "lower.intrinsic",
@@ -2274,6 +2279,11 @@ pub fn lower_function_owned_unit_with_modes(
                 if d.id_text == def_id_text {
                     target = Some((di as u32, *ty, *body));
                 }
+            }
+            hir::DefKind::Intrinsic { symbol, .. }
+                if ace_core::source::adapter::text_scan_signature(symbol).is_some() =>
+            {
+                // Lowered directly to `MirInstr::StrFind` / `StrTrim` / `StrUpper` / `StrLower` at call sites.
             }
             hir::DefKind::Intrinsic { .. } => {
                 return Err(AdapterError::uns(

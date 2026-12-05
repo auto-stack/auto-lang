@@ -206,7 +206,11 @@ impl ComponentEventSessionProgram {
         // 面的组件事件道标准能力；与 http.client/1 的生产授予同纪律——后者
         // 在桥按需授予，这里 http 未入默认集因 provider 按注册生效；json
         // 解析纯本域无宿主依赖，默认集安全）。
-        let caps = ["ac.runtime.text.v1".to_string(), "json.value/1".to_string()];
+        let caps = [
+            "ac.runtime.text.v1".to_string(),
+            "json.value/1".to_string(),
+            "av.text.scan/1".to_string(),
+        ];
         let attempt = |emit_texts: bool| -> Result<CoreEventProgram, String> {
             let core =
                 compile_component_event_program(src, module_path, alias, &caps, None, emit_texts)
@@ -1348,5 +1352,54 @@ impl Drop for ComponentEventSession {
     fn drop(&mut self) {
         // 释放路径与 close 同一语义（最后 owner drop = 状态根释放）。
         self.close();
+    }
+}
+
+#[cfg(test)]
+mod wave5s_tests {
+    use super::*;
+
+    #[test]
+    fn wave5s_component_event_contains() {
+        let src = r#"
+node DesktopShell {
+    model {
+        var running str = ",notes,clock,"
+        var item str = "notes"
+        var hit bool = false
+    }
+    msg Msg { Check, SetItem(str) }
+    on {
+        .SetItem(v) -> {
+            .item = v
+        }
+        .Check -> {
+            var needle str = "," + .item + ","
+            if .running.contains(needle) {
+                .hit = true
+            } else {
+                .hit = false
+            }
+        }
+    }
+}
+"#;
+        let prog = ComponentEventSessionProgram::compile(src, "desktop", LegacyWidgetAlias::Reject)
+            .expect("Wave 5s component event program should compile with Str.contains");
+        let mut sess = prog.open_session(&[]).expect("open_session");
+
+        sess.dispatch("Check", &[]).expect("dispatch Check (match)");
+        assert_eq!(
+            sess.read_state("hit").expect("read hit"),
+            Some(ComponentFieldValue::Bool(true))
+        );
+
+        sess.dispatch("SetItem", &[ComponentFieldValue::Str("missing".to_string())])
+            .expect("dispatch SetItem");
+        sess.dispatch("Check", &[]).expect("dispatch Check (non-match)");
+        assert_eq!(
+            sess.read_state("hit").expect("read hit"),
+            Some(ComponentFieldValue::Bool(false))
+        );
     }
 }

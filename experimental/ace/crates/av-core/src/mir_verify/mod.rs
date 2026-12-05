@@ -1025,6 +1025,7 @@ impl<'a, 'r> Verifier<'a, 'r> {
                         // 写入受检产物；运行端从入口所属单元核对能力与
                         // `StrView` 签名——`execute_program_text_platform`）。
                         | crate::contract::TEXT_RUNTIME_CAPABILITY
+                        | crate::contract::TEXT_SCAN_CAPABILITY
                         | crate::contract::AGE_ELEM_VIEW_CAPABILITY
                         // sys-library units stage through io/mem primitives
                         | crate::platform_io::CAP_WRITE
@@ -4721,7 +4722,14 @@ impl<'a, 'r> Verifier<'a, 'r> {
                 pattern,
                 start,
             } => {
-                if !(self.is_closures || (self.is_dynamic && self.module.shares_collection_arguments()))
+                if !(self.is_closures
+                    || (self.is_dynamic && self.module.shares_collection_arguments())
+                    || (self.is_owned
+                        && self
+                            .module
+                            .capabilities
+                            .iter()
+                            .any(|c| c == crate::contract::TEXT_RUNTIME_CAPABILITY)))
                     || !self
                         .module
                         .capabilities
