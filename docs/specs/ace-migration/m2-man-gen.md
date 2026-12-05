@@ -36,6 +36,7 @@
 - `AUTO_ACE_TEMPLATE` 开关与五族模板 ACE 求值、族键派生、用户模板目录、事务写盘 `materialize_transactional`（`copy`/`copy_user` 共用）。
 - 取消与回滚：`AUTO_ACE_TEMPLATE_CANCEL_AFTER_MS`（`0`＝确定性立即取消，每次物化前清旗不跨 run 残留）＋中断回滚（新建文件删除、既有文件截断前字节快照还原、新建空目录逆序清理），失败具名 `ace.template/write` / `ace.template/cancelled`。
 - **存量具名**：`clib` 模板默认不插值节点位（设 `AUTO_ACE_TEMPLATE_NODE_INTERP=1` 可插值并可读回）；`clib` materializes 腿的 P583 存量红移交 P583 线。
+- **独立 `auto-gen` 仓复活与迁移（PLAN-1240，关闭 `UK-10`，2026-12-05）**：`auto-lang-ace-host::template`（`eval_template`）提供公开零 legacy 回退的 ACE AV 模板求值桥（支持自定义 `note` 字符、强类型记录架构统一与列表/条件控制流）；独立仓 `D:/autostack/auto-gen`（`crates/auto-gen`、`crates/autodbc`、`crates/autodcm`）已彻底移除旧 `auto-lang` 与失效 `gpui`/`auto-ui` 依赖并全量纳入 workspace，迁移至 `auto_lang_ace_host::template` 与 `clap` CLI，任意模板/绑定失败均逐字节保留既有输出文件。
 
 ## 4. Rust 多模块与桌面 Iced A2R CLI（982/RUST · `V-UI-CLI-ICED`）
 

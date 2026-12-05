@@ -58,6 +58,8 @@ pub mod rust_transpile;
 pub mod script_transpile;
 /// PLAN-1150: the public Shell host bridge (`ShellHost`, `run_shell_script`).
 pub mod shell_bridge;
+/// PLAN-1240: the public ACE template evaluation bridge (`eval_template`).
+pub mod template;
 pub use ace_session_host as session_bridge;
 
 pub const ENGINE_ID: &str = "av";
