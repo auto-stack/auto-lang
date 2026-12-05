@@ -1,6 +1,6 @@
 # Design 74: ACE 标准库二期演进——基础补强、并发网络硬实力与六端全绿闭环（Wave 5 – Wave 7）
 
-- **状态**: `active`（Wave 5 `PLAN-1236..1238` 与 Wave 6 `PLAN-1241..1243` 已全部 `archived` 落主；Wave 7 待取号）
+- **状态**: `active`（Wave 5 `PLAN-1236..1238` 与 Wave 6 `PLAN-1241..1243` 已全部 `archived` 落主；Wave 7 `PLAN-1245..1247` `drafting` 已建档）
 - **日期**: 2026-12-05
 - **前置基线**: [Design 72: ACE 模块化标准库演进（Wave 1 – Wave 4，11/11 `archived`）](72-ace-modular-stdlib-evolution.md)
 - **关联文档**:
@@ -46,9 +46,9 @@
 | **Wave 6** | **[PLAN-1241 `sys.thread` 与 `std.atomic`（OS 多线程、硬件原子与 Futex）](../plans/archive/1241-m2-os-threads-atomics-and-futex.md)** | `platform.thread.*` / `SRWLOCK+CV` / `futex` 宿主原语、硬件 CAS/fetch_add、`os_mutex_*` 与受控 OS worker 线程 | 关闭 D4（多核并行底座） | `archived（7/7 已落主）` |
 | **Wave 6** | **[PLAN-1242 `sys.net` 全家桶（UDP、本机 IPC、IPv6/DNS、TLS 服务端、WebSocket/HTTP 路由）](../plans/archive/1242-m2-net-udp-ipc-ipv6-tls-server-and-ws.md)** | `std.netaddr`/`std.wsframe`/`std.httprouter`（纯 Auto）+ `std.udp`/`std.ipc`/`std.dns`/TLS 服务端/mTLS/ALPN | 关闭 D4（全功能网络栈） | `archived（7/7 已落主）` |
 | **Wave 6** | **[PLAN-1243 `sys.fs` 高级原语、`sys.info`、`sys.dl` 与 `std.tz`](../plans/archive/1243-m2-fs-advanced-info-dl-and-timezone.md)** | `std.tz`（纯 Auto 时区与 DST）+ `std.fsx`（链接/`flock`/`mmap`/监听）+ `env_list_keys`/`sys.info`/`sys.dl` | 关闭 D4（OS 系统能力完备） | `archived（7/7 已落主）` |
-| **Wave 7** | **Wave 7-A：高级密码学与证书体系** | SHA-512 / BLAKE3、AES-GCM、PBKDF2/Argon2、Ed25519 / X25519、PEM / ASN.1 DER / X.509 解析 | 关闭 D5（现代安全生态） | `planned（待取号）` |
-| **Wave 7** | **Wave 7-B：现代归档、二进制编码与 `std.db` 契约** | `std.tar`（`.tar`/`.tar.gz`）、ZIP Deflate 写入、Base32/Base64URL、CBOR/MsgPack、统一 JSON Writer 与 `std.db` | 关闭 D5（数据与归档闭环） | `planned（待取号）` |
-| **Wave 7** | **Wave 7-C：六端全绿闭环、项目级 `use.c`/`use.rs` 与泛型 Spec 升级** | `AV/C` 与 `AV/Rust` 补齐 L1 `sys.*`、`A2R`/`A2PY` 六端矩阵全绿、开放项目级 `use.c`/`use.rs` 与容器/IO 泛型 Spec 化 | 六端全绿 + 超越四门对标语言 | `planned（待取号）` |
+| **Wave 7** | **[PLAN-1245 高级密码学、KDF、Curve25519 与 X.509](../plans/1245-m2-advanced-crypto-kdf-ecc-and-x509.md)** | SHA-512 / BLAKE3、AES-GCM、PBKDF2/Argon2id、Ed25519 / X25519、PEM / ASN.1 DER / X.509 解析 | 关闭 D5（现代安全生态） | `drafting（0/7 已建档）` |
+| **Wave 7** | **[PLAN-1246 现代归档、二进制编码、JSON Writer 与 `std.db`](../plans/1246-m2-tar-zipwrite-binenc-jsonwriter-and-db.md)** | `std.tar`（`.tar`/`.tar.gz`）、ZIP Deflate 写入、Base32/Base64URL、CBOR/MsgPack、统一 JSON Writer 与 `std.db` | 关闭 D5（数据与归档闭环） | `drafting（0/7 已建档）` |
+| **Wave 7** | **[PLAN-1247 六端全绿闭环、项目级 `use.c`/`use.rs` 与泛型 Spec 契约](../plans/1247-m2-six-backend-closure-project-ffi-and-generic-specs.md)** | `AV/C` 与 `AV/Rust` 补齐 L1 `sys.*`、`A2R`/`A2PY` 六端矩阵全绿、开放项目级 `use.c`/`use.rs` 与容器/IO 泛型 Spec 化 | 六端全绿 + 超越四门对标语言 | `drafting（0/7 已建档）` |
 
 ---
 
