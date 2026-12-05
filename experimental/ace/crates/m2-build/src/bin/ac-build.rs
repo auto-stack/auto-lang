@@ -7,7 +7,13 @@
 //! ac-build run     --sdk <dir> --target <t> [--grant <g>]
 //! ac-build verify  --sdk <dir>
 //! ac-build restore --root <dir> --project <name>
+//! ac-build install  --project <dir> --target <t> --root <dir> [--grant <g>] [--provider <file>]
+//! ac-build rollback --sdk <dir>
 //! ```
+//! `install` (PLAN-986) goes through the managed transaction: the pack is
+//! staged and verified before it replaces the installation at `--root`; a
+//! failure keeps the old install, and the replaced install is kept beside it
+//! as the previous generation for an explicit `rollback`.
 //! A project directory is `project.json`
 //! (`{"name","entry","caps":[],"stdlib":[]}`) plus one `src/*.at` public
 //! source. Every command prints a JSON receipt to stdout and exits
@@ -38,6 +44,8 @@ fn main() -> ExitCode {
         "run" => cmd_run(&flags),
         "verify" => cmd_verify(&flags),
         "restore" => cmd_restore(&flags),
+        "install" => cmd_install(&flags),
+        "rollback" => cmd_rollback(&flags),
         "help" | "--help" | "-h" => {
             usage();
             return ExitCode::from(EXIT_USAGE);
@@ -74,6 +82,10 @@ fn usage() {
     eprintln!("  run     --sdk <dir> --target <t> [--grant <g>]");
     eprintln!("  verify  --sdk <dir>");
     eprintln!("  restore --root <dir> --project <name>");
+    eprintln!(
+        "  install  --project <dir> --target <t> --root <dir> [--build-root <dir>] [--grant <g>]"
+    );
+    eprintln!("  rollback --sdk <dir>");
 }
 
 fn parse_flags(args: &[String]) -> Vec<(String, String)> {
@@ -265,6 +277,25 @@ fn cmd_sdk(flags: &[(String, String)]) -> Result<String, ace_m2_build::M2Reject>
     let grant = flag(flags, "grant").unwrap_or("run:default");
     let targets = parse_targets(flag(flags, "target").unwrap_or("av"))?;
     let inputs = load_project(Path::new(project))?;
+    let providers = providers(flags)?;
+    let mut driver = M2Build::new(Path::new(root));
+    let recipe = driver.build_sdk(&inputs, &targets, Path::new(out), providers, grant)?;
+    Ok(serde_json::to_string_pretty(&serde_json::json!({
+        "ok": true,
+        "command": "sdk",
+        "project": recipe.project,
+        "targets": recipe.targets,
+        "artifacts": recipe.artifacts.len(),
+        "run_dependencies": recipe.run_dependencies,
+        "build_inputs": recipe.build_inputs,
+        "provider_selection": recipe.provider_selection.is_some(),
+    }))
+    .unwrap())
+}
+
+fn providers(
+    flags: &[(String, String)],
+) -> Result<Vec<ace_m2_build::driver::ProviderArtifactInput>, ace_m2_build::M2Reject> {
     let mut providers = Vec::new();
     if let Some(spec) = flag(flags, "provider") {
         // <id>:<kind>:<file>
@@ -289,17 +320,51 @@ fn cmd_sdk(flags: &[(String, String)]) -> Result<String, ace_m2_build::M2Reject>
             });
         }
     }
-    let mut driver = M2Build::new(Path::new(root));
-    let recipe = driver.build_sdk(&inputs, &targets, Path::new(out), providers, grant)?;
+    Ok(providers)
+}
+
+/// PLAN-986: `sdk` + the managed install transaction, in one step.
+fn cmd_install(flags: &[(String, String)]) -> Result<String, ace_m2_build::M2Reject> {
+    let project = flag(flags, "project").ok_or_else(|| usage_err("--project <dir>"))?;
+    let install_root = flag(flags, "root").ok_or_else(|| usage_err("--root <dir>"))?;
+    let build_root = flag(flags, "build-root")
+        .map(str::to_owned)
+        .unwrap_or_else(|| {
+            std::env::temp_dir()
+                .join("ac-build-install")
+                .to_string_lossy()
+                .to_string()
+        });
+    let grant = flag(flags, "grant").unwrap_or("run:default");
+    let targets = parse_targets(flag(flags, "target").unwrap_or("av"))?;
+    let inputs = load_project(Path::new(project))?;
+    let providers = providers(flags)?;
+    let mut driver = M2Build::new(Path::new(&build_root));
+    let receipt = driver.install_sdk(
+        &inputs,
+        &targets,
+        Path::new(install_root),
+        providers,
+        grant,
+        None,
+    )?;
     Ok(serde_json::to_string_pretty(&serde_json::json!({
         "ok": true,
-        "command": "sdk",
-        "project": recipe.project,
-        "targets": recipe.targets,
-        "artifacts": recipe.artifacts.len(),
-        "run_dependencies": recipe.run_dependencies,
-        "build_inputs": recipe.build_inputs,
-        "provider_selection": recipe.provider_selection.is_some(),
+        "command": "install",
+        "receipt": receipt,
+        "tool_spawns": driver.spawn_counts(),
+    }))
+    .unwrap())
+}
+
+/// PLAN-986: explicit rollback to the preserved previous generation.
+fn cmd_rollback(flags: &[(String, String)]) -> Result<String, ace_m2_build::M2Reject> {
+    let sdk = flag(flags, "sdk").ok_or_else(|| usage_err("--sdk <dir>"))?;
+    let receipt = ace_m2_build::install::rollback(Path::new(sdk))?;
+    Ok(serde_json::to_string_pretty(&serde_json::json!({
+        "ok": true,
+        "command": "rollback",
+        "receipt": receipt,
     }))
     .unwrap())
 }

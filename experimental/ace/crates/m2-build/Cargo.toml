@@ -53,6 +53,10 @@ name = "sdk_pack"
 path = "tests/sdk_pack.rs"
 
 [[test]]
+name = "sdk_install"
+path = "tests/sdk_install.rs"
+
+[[test]]
 name = "restore_recovery"
 path = "tests/restore_recovery.rs"
 
