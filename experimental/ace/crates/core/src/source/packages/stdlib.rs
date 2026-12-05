@@ -365,6 +365,14 @@ const ASM_WSFRAME_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/a
 const ASM_HTTPROUTER_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/httprouter.at");
 /// PLAN-1243 T-02: pure-Auto zero-OS timezone, POSIX TZ DST, IANA aliases & strftime/strptime.
 const ASM_TZ_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/tz.at");
+/// PLAN-1245: pure-Auto zero-OS SHA-512/384, BLAKE3, AES-GCM.
+const ASM_CRYPTOX_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/cryptox.at");
+/// PLAN-1245: pure-Auto zero-OS BLAKE2b, PBKDF2, Argon2id.
+const ASM_KDF_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/kdf.at");
+/// PLAN-1245: pure-Auto zero-OS X25519 & Ed25519.
+const ASM_ECC_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/ecc.at");
+/// PLAN-1245: pure-Auto zero-OS PEM, ASN.1 DER & X.509 v3.
+const ASM_X509_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/x509.at");
 
 /// 装配标准库集的平铺文件闭包（discover/assemble 消费；按名排序由调用方
 /// 的 assemble 逻辑负责）。纯 Auto 模块无来源候选（provider 选择面允许
@@ -415,6 +423,10 @@ pub fn stdlib_assembled_files() -> Vec<(String, String)> {
         ("wsframe.at".to_string(), ASM_WSFRAME_PUBLIC.to_string()),
         ("httprouter.at".to_string(), ASM_HTTPROUTER_PUBLIC.to_string()),
         ("tz.at".to_string(), ASM_TZ_PUBLIC.to_string()),
+        ("cryptox.at".to_string(), ASM_CRYPTOX_PUBLIC.to_string()),
+        ("kdf.at".to_string(), ASM_KDF_PUBLIC.to_string()),
+        ("ecc.at".to_string(), ASM_ECC_PUBLIC.to_string()),
+        ("x509.at".to_string(), ASM_X509_PUBLIC.to_string()),
     ]
 }
 
@@ -642,6 +654,10 @@ pub fn is_frozen_std_assembled_module(
         || matches!(id, "wsframe" if source == ASM_WSFRAME_PUBLIC)
         || matches!(id, "httprouter" if source == ASM_HTTPROUTER_PUBLIC)
         || matches!(id, "tz" if source == ASM_TZ_PUBLIC)
+        || matches!(id, "cryptox" if source == ASM_CRYPTOX_PUBLIC)
+        || matches!(id, "kdf" if source == ASM_KDF_PUBLIC)
+        || matches!(id, "ecc" if source == ASM_ECC_PUBLIC)
+        || matches!(id, "x509" if source == ASM_X509_PUBLIC)
 }
 
 #[cfg(test)]

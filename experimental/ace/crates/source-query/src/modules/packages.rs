@@ -159,6 +159,10 @@ pub fn assemble_auto_package_stdlib_inputs(
             "std.wsframe",
             "std.httprouter",
             "std.tz",
+            "std.cryptox",
+            "std.kdf",
+            "std.ecc",
+            "std.x509",
         ]
         .iter()
         .any(|m| mentions(m));

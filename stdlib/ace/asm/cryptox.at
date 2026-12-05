@@ -1,0 +1,1205 @@
+// ACE assembled stdlib L3 Pure-Auto Advanced Cryptography module (PLAN-1245):
+// - SHA-512 / SHA-384 / HMAC-SHA512 (FIPS 180-4 / RFC 2104)
+// - BLAKE3 (hash, keyed_hash, derive_key)
+// - AES-128-GCM / AES-256-GCM (FIPS 197 + NIST SP 800-38D)
+// Zero OS/platform imports; overflow-safe 16-bit limb arithmetic.
+
+use std.crypto.ct_eq_range
+
+pub fn CRYPTOX_OK() int { return 0 }
+pub fn CRYPTOX_ERR_INVALID_ARG() int { return -3 }
+pub fn CRYPTOX_ERR_AUTH_FAILED() int { return -16 }
+
+// ---- Helpers ---------------------------------------------------------------
+
+fn check_bytes(bs List<int>) bool {
+    var i = 0
+    let n = bs.len()
+    for (i < n) {
+        let b = bs.get(i)
+        if (b < 0 || b > 255) { return false }
+        i = i + 1
+    }
+    return true
+}
+
+fn hex_nib(v int) Str {
+    if (v == 0) { return "0" }
+    if (v == 1) { return "1" }
+    if (v == 2) { return "2" }
+    if (v == 3) { return "3" }
+    if (v == 4) { return "4" }
+    if (v == 5) { return "5" }
+    if (v == 6) { return "6" }
+    if (v == 7) { return "7" }
+    if (v == 8) { return "8" }
+    if (v == 9) { return "9" }
+    if (v == 10) { return "a" }
+    if (v == 11) { return "b" }
+    if (v == 12) { return "c" }
+    if (v == 13) { return "d" }
+    if (v == 14) { return "e" }
+    return "f"
+}
+
+pub fn cryptox_bytes_to_hex(bs List<int>) Str {
+    var acc = ""
+    var i = 0
+    let n = bs.len()
+    for (i < n) {
+        let b = bs.get(i)
+        acc = acc + hex_nib(b / 16) + hex_nib(b % 16)
+        i = i + 1
+    }
+    return acc
+}
+
+fn build_xor4(t List<int>) int {
+    var a = 0
+    for (a < 16) {
+        var b = 0
+        for (b < 16) {
+            let r0 = ((a % 2) + (b % 2)) % 2
+            let r1 = (((a / 2) % 2) + ((b / 2) % 2)) % 2
+            let r2 = (((a / 4) % 2) + ((b / 4) % 2)) % 2
+            let r3 = (((a / 8) % 2) + ((b / 8) % 2)) % 2
+            t.push(r0 + r1 * 2 + r2 * 4 + r3 * 8)
+            b = b + 1
+        }
+        a = a + 1
+    }
+    return 0
+}
+
+fn xor8(xt List<int>, a int, b int) int {
+    let lo = xt.get((a % 16) * 16 + (b % 16))
+    let hi = xt.get((a / 16) * 16 + (b / 16))
+    return hi * 16 + lo
+}
+
+fn xor16(xt List<int>, a int, b int) int {
+    let x0 = xt.get((a % 16) * 16 + (b % 16))
+    let x1 = xt.get(((a / 16) % 16) * 16 + ((b / 16) % 16))
+    let x2 = xt.get(((a / 256) % 16) * 16 + ((b / 256) % 16))
+    let x3 = xt.get((a / 4096) * 16 + (b / 4096))
+    return ((x3 * 16 + x2) * 16 + x1) * 16 + x0
+}
+
+fn and4(a int, b int) int {
+    var r = 0
+    if ((a % 2) == 1 && (b % 2) == 1) { r = r + 1 }
+    if (((a / 2) % 2) == 1 && ((b / 2) % 2) == 1) { r = r + 2 }
+    if (((a / 4) % 2) == 1 && ((b / 4) % 2) == 1) { r = r + 4 }
+    if (((a / 8) % 2) == 1 && ((b / 8) % 2) == 1) { r = r + 8 }
+    return r
+}
+
+fn and16(a int, b int) int {
+    let r0 = and4(a % 16, b % 16)
+    let r1 = and4((a / 16) % 16, (b / 16) % 16)
+    let r2 = and4((a / 256) % 16, (b / 256) % 16)
+    let r3 = and4(a / 4096, b / 4096)
+    return ((r3 * 16 + r2) * 16 + r1) * 16 + r0
+}
+
+fn pow2(k int) int {
+    var p = 1
+    var i = 0
+    for (i < k) {
+        p = p * 2
+        i = i + 1
+    }
+    return p
+}
+
+// ---- 64-bit limbs [w0(msw), w1, w2, w3(lsw)] -------------------------------
+
+fn push_u64(arr List<int>, w0 int, w1 int, w2 int, w3 int) int {
+    arr.push(w0)
+    arr.push(w1)
+    arr.push(w2)
+    arr.push(w3)
+    return 0
+}
+
+fn u64_add(arr List<int>, dst int, a int, b int) int {
+    let s3 = arr.get(a + 3) + arr.get(b + 3)
+    let c3 = s3 / 65536
+    let s2 = arr.get(a + 2) + arr.get(b + 2) + c3
+    let c2 = s2 / 65536
+    let s1 = arr.get(a + 1) + arr.get(b + 1) + c2
+    let c1 = s1 / 65536
+    let s0 = arr.get(a) + arr.get(b) + c1
+    arr.set(dst, s0 % 65536)
+    arr.set(dst + 1, s1 % 65536)
+    arr.set(dst + 2, s2 % 65536)
+    arr.set(dst + 3, s3 % 65536)
+    return 0
+}
+
+fn u64_xor(xt List<int>, arr List<int>, dst int, a int, b int) int {
+    arr.set(dst, xor16(xt, arr.get(a), arr.get(b)))
+    arr.set(dst + 1, xor16(xt, arr.get(a + 1), arr.get(b + 1)))
+    arr.set(dst + 2, xor16(xt, arr.get(a + 2), arr.get(b + 2)))
+    arr.set(dst + 3, xor16(xt, arr.get(a + 3), arr.get(b + 3)))
+    return 0
+}
+
+fn u64_rotr(arr List<int>, dst int, src int, n int) int {
+    let nw = n / 16
+    let nb = n % 16
+    let w0 = arr.get(src + ((4 - nw) % 4))
+    let w1 = arr.get(src + ((5 - nw) % 4))
+    let w2 = arr.get(src + ((6 - nw) % 4))
+    let w3 = arr.get(src + ((7 - nw) % 4))
+    if (nb == 0) {
+        arr.set(dst, w0)
+        arr.set(dst + 1, w1)
+        arr.set(dst + 2, w2)
+        arr.set(dst + 3, w3)
+        return 0
+    }
+    let d = pow2(nb)
+    let m = pow2(16 - nb)
+    arr.set(dst, (w0 / d) + ((w3 % d) * m))
+    arr.set(dst + 1, (w1 / d) + ((w0 % d) * m))
+    arr.set(dst + 2, (w2 / d) + ((w1 % d) * m))
+    arr.set(dst + 3, (w3 / d) + ((w2 % d) * m))
+    return 0
+}
+
+fn u64_shr(arr List<int>, dst int, src int, n int) int {
+    let nw = n / 16
+    let nb = n % 16
+    var t0 = 0
+    var t1 = 0
+    var t2 = 0
+    var t3 = 0
+    if (nw == 0) {
+        t0 = arr.get(src)
+        t1 = arr.get(src + 1)
+        t2 = arr.get(src + 2)
+        t3 = arr.get(src + 3)
+    } else {
+        if (nw == 1) {
+            t1 = arr.get(src)
+            t2 = arr.get(src + 1)
+            t3 = arr.get(src + 2)
+        } else {
+            if (nw == 2) {
+                t2 = arr.get(src)
+                t3 = arr.get(src + 1)
+            } else {
+                if (nw == 3) {
+                    t3 = arr.get(src)
+                }
+            }
+        }
+    }
+    if (nb == 0) {
+        arr.set(dst, t0)
+        arr.set(dst + 1, t1)
+        arr.set(dst + 2, t2)
+        arr.set(dst + 3, t3)
+        return 0
+    }
+    let d = pow2(nb)
+    let m = pow2(16 - nb)
+    arr.set(dst, t0 / d)
+    arr.set(dst + 1, (t1 / d) + ((t0 % d) * m))
+    arr.set(dst + 2, (t2 / d) + ((t1 % d) * m))
+    arr.set(dst + 3, (t3 / d) + ((t2 % d) * m))
+    return 0
+}
+
+// ---- 1. SHA-512 / SHA-384 / HMAC-SHA512 ------------------------------------
+
+fn sha512_k_init(k List<int>) int {
+    push_u64(k, 0x428a, 0x2f98, 0xd728, 0xae22)
+    push_u64(k, 0x7137, 0x4491, 0x23ef, 0x65cd)
+    push_u64(k, 0xb5c0, 0xfbcf, 0xec4d, 0x3b2f)
+    push_u64(k, 0xe9b5, 0xdba5, 0x8189, 0xdbbc)
+    push_u64(k, 0x3956, 0xc25b, 0xf348, 0xb538)
+    push_u64(k, 0x59f1, 0x11f1, 0xb605, 0xd019)
+    push_u64(k, 0x923f, 0x82a4, 0xaf19, 0x4f9b)
+    push_u64(k, 0xab1c, 0x5ed5, 0xda6d, 0x8118)
+    push_u64(k, 0xd807, 0xaa98, 0xa303, 0x0242)
+    push_u64(k, 0x1283, 0x5b01, 0x4570, 0x6fbe)
+    push_u64(k, 0x2431, 0x85be, 0x4ee4, 0xb28c)
+    push_u64(k, 0x550c, 0x7dc3, 0xd5ff, 0xb4e2)
+    push_u64(k, 0x72be, 0x5d74, 0xf27b, 0x896f)
+    push_u64(k, 0x80de, 0xb1fe, 0x3b16, 0x96b1)
+    push_u64(k, 0x9bdc, 0x06a7, 0x25c7, 0x1235)
+    push_u64(k, 0xc19b, 0xf174, 0xcf69, 0x2694)
+    push_u64(k, 0xe49b, 0x69c1, 0x9ef1, 0x4ad2)
+    push_u64(k, 0xefbe, 0x4786, 0x384f, 0x25e3)
+    push_u64(k, 0x0fc1, 0x9dc6, 0x8b8c, 0xd5b5)
+    push_u64(k, 0x240c, 0xa1cc, 0x77ac, 0x9c65)
+    push_u64(k, 0x2de9, 0x2c6f, 0x592b, 0x0275)
+    push_u64(k, 0x4a74, 0x84aa, 0x6ea6, 0xe483)
+    push_u64(k, 0x5cb0, 0xa9dc, 0xbd41, 0xfbd4)
+    push_u64(k, 0x76f9, 0x88da, 0x8311, 0x53b5)
+    push_u64(k, 0x983e, 0x5152, 0xee66, 0xdfab)
+    push_u64(k, 0xa831, 0xc66d, 0x2db4, 0x3210)
+    push_u64(k, 0xb003, 0x27c8, 0x98fb, 0x213f)
+    push_u64(k, 0xbf59, 0x7fc7, 0xbeef, 0x0ee4)
+    push_u64(k, 0xc6e0, 0x0bf3, 0x3da8, 0x8fc2)
+    push_u64(k, 0xd5a7, 0x9147, 0x930a, 0xa725)
+    push_u64(k, 0x06ca, 0x6351, 0xe003, 0x826f)
+    push_u64(k, 0x1429, 0x2967, 0x0a0e, 0x6e70)
+    push_u64(k, 0x27b7, 0x0a85, 0x46d2, 0x2ffc)
+    push_u64(k, 0x2e1b, 0x2138, 0x5c26, 0xc926)
+    push_u64(k, 0x4d2c, 0x6dfc, 0x5ac4, 0x2aed)
+    push_u64(k, 0x5338, 0x0d13, 0x9d95, 0xb3df)
+    push_u64(k, 0x650a, 0x7354, 0x8baf, 0x63de)
+    push_u64(k, 0x766a, 0x0abb, 0x3c77, 0xb2a8)
+    push_u64(k, 0x81c2, 0xc92e, 0x47ed, 0xaee6)
+    push_u64(k, 0x9272, 0x2c85, 0x1482, 0x353b)
+    push_u64(k, 0xa2bf, 0xe8a1, 0x4cf1, 0x0364)
+    push_u64(k, 0xa81a, 0x664b, 0xbc42, 0x3001)
+    push_u64(k, 0xc24b, 0x8b70, 0xd0f8, 0x9791)
+    push_u64(k, 0xc76c, 0x51a3, 0x0654, 0xbe30)
+    push_u64(k, 0xd192, 0xe819, 0xd6ef, 0x5218)
+    push_u64(k, 0xd699, 0x0624, 0x5565, 0xa910)
+    push_u64(k, 0xf40e, 0x3585, 0x5771, 0x202a)
+    push_u64(k, 0x106a, 0xa070, 0x32bb, 0xd1b8)
+    push_u64(k, 0x19a4, 0xc116, 0xb8d2, 0xd0c8)
+    push_u64(k, 0x1e37, 0x6c08, 0x5141, 0xab53)
+    push_u64(k, 0x2748, 0x774c, 0xdf8e, 0xeb99)
+    push_u64(k, 0x34b0, 0xbcb5, 0xe19b, 0x48a8)
+    push_u64(k, 0x391c, 0x0cb3, 0xc5c9, 0x5a63)
+    push_u64(k, 0x4ed8, 0xaa4a, 0xe341, 0x8acb)
+    push_u64(k, 0x5b9c, 0xca4f, 0x7763, 0xe373)
+    push_u64(k, 0x682e, 0x6ff3, 0xd6b2, 0xb8a3)
+    push_u64(k, 0x748f, 0x82ee, 0x5def, 0xb2fc)
+    push_u64(k, 0x78a5, 0x636f, 0x4317, 0x2f60)
+    push_u64(k, 0x84c8, 0x7814, 0xa1f0, 0xab72)
+    push_u64(k, 0x8cc7, 0x0208, 0x1a64, 0x39ec)
+    push_u64(k, 0x90be, 0xfffa, 0x2363, 0x1e28)
+    push_u64(k, 0xa450, 0x6ceb, 0xde82, 0xbde9)
+    push_u64(k, 0xbef9, 0xa3f7, 0xb2c6, 0x7915)
+    push_u64(k, 0xc671, 0x78f2, 0xe372, 0x532b)
+    push_u64(k, 0xca27, 0x3ece, 0xea26, 0x619c)
+    push_u64(k, 0xd186, 0xb8c7, 0x21c0, 0xc207)
+    push_u64(k, 0xeada, 0x7dd6, 0xcde0, 0xeb1e)
+    push_u64(k, 0xf57d, 0x4f7f, 0xee6e, 0xd178)
+    push_u64(k, 0x06f0, 0x67aa, 0x7217, 0x6fba)
+    push_u64(k, 0x0a63, 0x7dc5, 0xa2c8, 0x98a6)
+    push_u64(k, 0x113f, 0x9804, 0xbef9, 0x0dae)
+    push_u64(k, 0x1b71, 0x0b35, 0x131c, 0x471b)
+    push_u64(k, 0x28db, 0x77f5, 0x2304, 0x7d84)
+    push_u64(k, 0x32ca, 0xab7b, 0x40c7, 0x2493)
+    push_u64(k, 0x3c9e, 0xbe0a, 0x15c9, 0xbebc)
+    push_u64(k, 0x431d, 0x67c4, 0x9c10, 0x0d4c)
+    push_u64(k, 0x4cc5, 0xd4be, 0xcb3e, 0x42b6)
+    push_u64(k, 0x597f, 0x299c, 0xfc65, 0x7e2a)
+    push_u64(k, 0x5fcb, 0x6fab, 0x3ad6, 0xfaec)
+    push_u64(k, 0x6c44, 0x198c, 0x4a47, 0x5817)
+    return 0
+}
+
+fn sha512_core(data List<int>, is384 bool, out List<int>) int {
+    if (!check_bytes(data)) { return CRYPTOX_ERR_INVALID_ARG() }
+    var xt = List<int>.new()
+    build_xor4(xt)
+    var ktab = List<int>.new()
+    sha512_k_init(ktab)
+
+    var msg = List<int>.new()
+    var i = 0
+    let n = data.len()
+    for (i < n) {
+        msg.push(data.get(i))
+        i = i + 1
+    }
+    msg.push(128)
+    for ((msg.len() % 128) != 112) {
+        msg.push(0)
+    }
+    var pz = 0
+    for (pz < 12) {
+        msg.push(0)
+        pz = pz + 1
+    }
+    let n_div_32 = n / 32
+    msg.push((n_div_32 / 65536) % 256)
+    msg.push((n_div_32 / 256) % 256)
+    msg.push(n_div_32 % 256)
+    msg.push((n % 32) * 8)
+
+    // st: 0..32 H, 32..64 a..h, 64..384 W, 384..408 scratch
+    var st = List<int>.new()
+    if (is384) {
+        push_u64(st, 0xcbbb, 0x9d5d, 0xc105, 0x9ed8)
+        push_u64(st, 0x629a, 0x292a, 0x367c, 0xd507)
+        push_u64(st, 0x9159, 0x015a, 0x3070, 0xdd17)
+        push_u64(st, 0x152f, 0xecd8, 0xf70e, 0x5939)
+        push_u64(st, 0x6733, 0x2667, 0xffc0, 0x0b31)
+        push_u64(st, 0x8eb4, 0x4a87, 0x6858, 0x1511)
+        push_u64(st, 0xdb0c, 0x2e0d, 0x64f9, 0x8fa7)
+        push_u64(st, 0x47b5, 0x481d, 0xbefa, 0x4fa4)
+    } else {
+        push_u64(st, 0x6a09, 0xe667, 0xf3bc, 0xc908)
+        push_u64(st, 0xbb67, 0xae85, 0x84ca, 0xa73b)
+        push_u64(st, 0x3c6e, 0xf372, 0xfe94, 0xf82b)
+        push_u64(st, 0xa54f, 0xf53a, 0x5f1d, 0x36f1)
+        push_u64(st, 0x510e, 0x527f, 0xade6, 0x82d1)
+        push_u64(st, 0x9b05, 0x688c, 0x2b3e, 0x6c1f)
+        push_u64(st, 0x1f83, 0xd9ab, 0xfb41, 0xbd6b)
+        push_u64(st, 0x5be0, 0xcd19, 0x137e, 0x2179)
+    }
+    var zi = 0
+    for (zi < 376) {
+        st.push(0)
+        zi = zi + 1
+    }
+
+    let blocks = msg.len() / 128
+    var blk = 0
+    for (blk < blocks) {
+        let boff = blk * 128
+        var t = 0
+        for (t < 16) {
+            let p = boff + t * 8
+            let woff = 64 + t * 4
+            st.set(woff, msg.get(p) * 256 + msg.get(p + 1))
+            st.set(woff + 1, msg.get(p + 2) * 256 + msg.get(p + 3))
+            st.set(woff + 2, msg.get(p + 4) * 256 + msg.get(p + 5))
+            st.set(woff + 3, msg.get(p + 6) * 256 + msg.get(p + 7))
+            t = t + 1
+        }
+        t = 16
+        for (t < 80) {
+            let woff = 64 + t * 4
+            let wm2 = 64 + (t - 2) * 4
+            let wm7 = 64 + (t - 7) * 4
+            let wm15 = 64 + (t - 15) * 4
+            let wm16 = 64 + (t - 16) * 4
+            u64_rotr(st, 384, wm15, 1)
+            u64_rotr(st, 388, wm15, 8)
+            u64_shr(st, 392, wm15, 7)
+            u64_xor(xt, st, 384, 384, 388)
+            u64_xor(xt, st, 384, 384, 392)
+            u64_rotr(st, 388, wm2, 19)
+            u64_rotr(st, 392, wm2, 61)
+            u64_shr(st, 396, wm2, 6)
+            u64_xor(xt, st, 388, 388, 392)
+            u64_xor(xt, st, 388, 388, 396)
+            u64_add(st, woff, wm16, 384)
+            u64_add(st, woff, woff, wm7)
+            u64_add(st, woff, woff, 388)
+            t = t + 1
+        }
+
+        var wi = 0
+        for (wi < 32) {
+            st.set(32 + wi, st.get(wi))
+            wi = wi + 1
+        }
+
+        t = 0
+        for (t < 80) {
+            u64_rotr(st, 384, 48, 14)
+            u64_rotr(st, 388, 48, 18)
+            u64_rotr(st, 392, 48, 41)
+            u64_xor(xt, st, 384, 384, 388)
+            u64_xor(xt, st, 384, 384, 392)
+            var l = 0
+            for (l < 4) {
+                let ev = st.get(48 + l)
+                let fv = st.get(52 + l)
+                let gv = st.get(56 + l)
+                st.set(388 + l, xor16(xt, and16(ev, fv), and16(65535 - ev, gv)))
+                l = l + 1
+            }
+            st.set(392, ktab.get(t * 4))
+            st.set(393, ktab.get(t * 4 + 1))
+            st.set(394, ktab.get(t * 4 + 2))
+            st.set(395, ktab.get(t * 4 + 3))
+            u64_add(st, 396, 60, 384)
+            u64_add(st, 396, 396, 388)
+            u64_add(st, 396, 396, 392)
+            u64_add(st, 396, 396, 64 + t * 4)
+
+            u64_rotr(st, 384, 32, 28)
+            u64_rotr(st, 388, 32, 34)
+            u64_rotr(st, 392, 32, 39)
+            u64_xor(xt, st, 384, 384, 388)
+            u64_xor(xt, st, 384, 384, 392)
+            l = 0
+            for (l < 4) {
+                let av = st.get(32 + l)
+                let bv = st.get(36 + l)
+                let cv = st.get(40 + l)
+                let xab = xor16(xt, and16(av, bv), and16(av, cv))
+                st.set(388 + l, xor16(xt, xab, and16(bv, cv)))
+                l = l + 1
+            }
+            u64_add(st, 400, 384, 388)
+
+            // h=g(56->60), g=f(52->56), f=e(48->52), e=d(44)+T1(396)->48
+            l = 0
+            for (l < 4) {
+                st.set(60 + l, st.get(56 + l))
+                st.set(56 + l, st.get(52 + l))
+                st.set(52 + l, st.get(48 + l))
+                l = l + 1
+            }
+            u64_add(st, 48, 44, 396)
+            // d=c(40->44), c=b(36->40), b=a(32->36), a=T1(396)+T2(400)->32
+            l = 0
+            for (l < 4) {
+                st.set(44 + l, st.get(40 + l))
+                st.set(40 + l, st.get(36 + l))
+                st.set(36 + l, st.get(32 + l))
+                l = l + 1
+            }
+            u64_add(st, 32, 396, 400)
+            t = t + 1
+        }
+
+        var hi = 0
+        for (hi < 8) {
+            u64_add(st, hi * 4, hi * 4, 32 + hi * 4)
+            hi = hi + 1
+        }
+        blk = blk + 1
+    }
+
+    out.clear()
+    var words = 8
+    if (is384) { words = 6 }
+    var w = 0
+    for (w < words) {
+        var j = 0
+        for (j < 4) {
+            let v = st.get(w * 4 + j)
+            out.push(v / 256)
+            out.push(v % 256)
+            j = j + 1
+        }
+        w = w + 1
+    }
+    return 0
+}
+
+pub fn sha512_bytes(data List<int>, out List<int>) int {
+    return sha512_core(data, false, out)
+}
+
+pub fn sha512_hex(data List<int>) Str {
+    var out = List<int>.new()
+    if (sha512_bytes(data, out) != 0) { return "" }
+    return cryptox_bytes_to_hex(out)
+}
+
+pub fn sha384_bytes(data List<int>, out List<int>) int {
+    return sha512_core(data, true, out)
+}
+
+pub fn sha384_hex(data List<int>) Str {
+    var out = List<int>.new()
+    if (sha384_bytes(data, out) != 0) { return "" }
+    return cryptox_bytes_to_hex(out)
+}
+
+pub fn hmac_sha512_bytes(key List<int>, msg List<int>, out List<int>) int {
+    if (!check_bytes(key) || !check_bytes(msg)) { return CRYPTOX_ERR_INVALID_ARG() }
+    var xt = List<int>.new()
+    build_xor4(xt)
+    var k0 = List<int>.new()
+    if (key.len() > 128) {
+        let rc = sha512_bytes(key, k0)
+        if (rc != 0) { return rc }
+    } else {
+        var i = 0
+        for (i < key.len()) {
+            k0.push(key.get(i))
+            i = i + 1
+        }
+    }
+    for (k0.len() < 128) {
+        k0.push(0)
+    }
+
+    var ipad = List<int>.new()
+    var opad = List<int>.new()
+    var i = 0
+    for (i < 128) {
+        let kb = k0.get(i)
+        ipad.push(xor8(xt, kb, 0x36))
+        opad.push(xor8(xt, kb, 0x5c))
+        i = i + 1
+    }
+    var m_i = 0
+    for (m_i < msg.len()) {
+        ipad.push(msg.get(m_i))
+        m_i = m_i + 1
+    }
+    var inner = List<int>.new()
+    let rc1 = sha512_bytes(ipad, inner)
+    if (rc1 != 0) { return rc1 }
+    var j = 0
+    for (j < 64) {
+        opad.push(inner.get(j))
+        j = j + 1
+    }
+    return sha512_bytes(opad, out)
+}
+
+pub fn hmac_sha512_hex(key List<int>, msg List<int>) Str {
+    var out = List<int>.new()
+    if (hmac_sha512_bytes(key, msg, out) != 0) { return "" }
+    return cryptox_bytes_to_hex(out)
+}
+
+// ---- 2. BLAKE3 (32-bit words as [hi16, lo16]) -------------------------------
+
+fn push_u32(arr List<int>, hi int, lo int) int {
+    arr.push(hi)
+    arr.push(lo)
+    return 0
+}
+
+fn u32_add(arr List<int>, dst int, a int, b int) int {
+    let slo = arr.get(a + 1) + arr.get(b + 1)
+    let shi = arr.get(a) + arr.get(b) + (slo / 65536)
+    arr.set(dst, shi % 65536)
+    arr.set(dst + 1, slo % 65536)
+    return 0
+}
+
+fn u32_xor(xt List<int>, arr List<int>, dst int, a int, b int) int {
+    arr.set(dst, xor16(xt, arr.get(a), arr.get(b)))
+    arr.set(dst + 1, xor16(xt, arr.get(a + 1), arr.get(b + 1)))
+    return 0
+}
+
+fn u32_rotr(arr List<int>, dst int, n int) int {
+    let hi = arr.get(dst)
+    let lo = arr.get(dst + 1)
+    if (n == 16) {
+        arr.set(dst, lo)
+        arr.set(dst + 1, hi)
+        return 0
+    }
+    if (n == 12) {
+        arr.set(dst, (hi / 4096) + ((lo % 4096) * 16))
+        arr.set(dst + 1, (lo / 4096) + ((hi % 4096) * 16))
+        return 0
+    }
+    if (n == 8) {
+        arr.set(dst, (hi / 256) + ((lo % 256) * 256))
+        arr.set(dst + 1, (lo / 256) + ((hi % 256) * 256))
+        return 0
+    }
+    if (n == 7) {
+        arr.set(dst, (hi / 128) + ((lo % 128) * 512))
+        arr.set(dst + 1, (lo / 128) + ((hi % 128) * 512))
+        return 0
+    }
+    return 0
+}
+
+fn b3_g(xt List<int>, v List<int>, a int, b int, c int, d int, mx_idx int, my_idx int) int {
+    let ai = a * 2
+    let bi = b * 2
+    let ci = c * 2
+    let di = d * 2
+    u32_add(v, ai, ai, bi)
+    u32_add(v, ai, ai, mx_idx)
+    u32_xor(xt, v, di, di, ai)
+    u32_rotr(v, di, 16)
+    u32_add(v, ci, ci, di)
+    u32_xor(xt, v, bi, bi, ci)
+    u32_rotr(v, bi, 12)
+    u32_add(v, ai, ai, bi)
+    u32_add(v, ai, ai, my_idx)
+    u32_xor(xt, v, di, di, ai)
+    u32_rotr(v, di, 8)
+    u32_add(v, ci, ci, di)
+    u32_xor(xt, v, bi, bi, ci)
+    u32_rotr(v, bi, 7)
+    return 0
+}
+
+fn b3_compress(xt List<int>, cv List<int>, cv_off int, blk List<int>, blk_off int, ctr_lo int, ctr_hi int, blen int, flags int, out_v List<int>) int {
+    // v[0..16] = 32 ints, m[0..16] = 32 ints -> placed at v[32..64]
+    out_v.clear()
+    var i = 0
+    for (i < 16) {
+        out_v.push(cv.get(cv_off + i))
+        i = i + 1
+    }
+    // IV[0..3]
+    push_u32(out_v, 0x6a09, 0xe667)
+    push_u32(out_v, 0xbb67, 0xae85)
+    push_u32(out_v, 0x3c6e, 0xf372)
+    push_u32(out_v, 0xa54f, 0xf53a)
+    // counter (64-bit split: low 32 at v[12], high 32 at v[13]), block_len v[14], flags v[15]
+    push_u32(out_v, ctr_hi, ctr_lo)
+    push_u32(out_v, 0, 0)
+    push_u32(out_v, 0, blen)
+    push_u32(out_v, 0, flags)
+
+    // m[0..16] little-endian u32 at out_v[32..64]
+    var mi = 0
+    for (mi < 16) {
+        let p = blk_off + mi * 4
+        var b0 = 0; var b1 = 0; var b2 = 0; var b3 = 0
+        if (p < blk.len()) { b0 = blk.get(p) }
+        if (p + 1 < blk.len()) { b1 = blk.get(p + 1) }
+        if (p + 2 < blk.len()) { b2 = blk.get(p + 2) }
+        if (p + 3 < blk.len()) { b3 = blk.get(p + 3) }
+        push_u32(out_v, b3 * 256 + b2, b1 * 256 + b0)
+        mi = mi + 1
+    }
+
+    var perm = List<int>.new()
+    perm.push(2); perm.push(6); perm.push(3); perm.push(10); perm.push(7); perm.push(0); perm.push(4); perm.push(13)
+    perm.push(1); perm.push(11); perm.push(12); perm.push(5); perm.push(9); perm.push(14); perm.push(15); perm.push(8)
+
+    var m_idx = List<int>.new()
+    var k = 0
+    for (k < 16) { m_idx.push(32 + k * 2); k = k + 1 }
+
+    var round = 0
+    for (round < 7) {
+        b3_g(xt, out_v, 0, 4, 8, 12, m_idx.get(0), m_idx.get(1))
+        b3_g(xt, out_v, 1, 5, 9, 13, m_idx.get(2), m_idx.get(3))
+        b3_g(xt, out_v, 2, 6, 10, 14, m_idx.get(4), m_idx.get(5))
+        b3_g(xt, out_v, 3, 7, 11, 15, m_idx.get(6), m_idx.get(7))
+        b3_g(xt, out_v, 0, 5, 10, 15, m_idx.get(8), m_idx.get(9))
+        b3_g(xt, out_v, 1, 6, 11, 12, m_idx.get(10), m_idx.get(11))
+        b3_g(xt, out_v, 2, 7, 8, 13, m_idx.get(12), m_idx.get(13))
+        b3_g(xt, out_v, 3, 4, 9, 14, m_idx.get(14), m_idx.get(15))
+
+        var next_m = List<int>.new()
+        k = 0
+        for (k < 16) {
+            next_m.push(m_idx.get(perm.get(k)))
+            k = k + 1
+        }
+        m_idx = next_m
+        round = round + 1
+    }
+
+    i = 0
+    for (i < 8) {
+        u32_xor(xt, out_v, i * 2, i * 2, (i + 8) * 2)
+        i = i + 1
+    }
+    return 0
+}
+
+fn b3_words_to_bytes(v List<int>, out List<int>) int {
+    out.clear()
+    var i = 0
+    for (i < 8) {
+        let hi = v.get(i * 2)
+        let lo = v.get(i * 2 + 1)
+        out.push(lo % 256)
+        out.push(lo / 256)
+        out.push(hi % 256)
+        out.push(hi / 256)
+        i = i + 1
+    }
+    return 0
+}
+
+fn b3_iv_init(cv List<int>) int {
+    cv.clear()
+    push_u32(cv, 0x6a09, 0xe667)
+    push_u32(cv, 0xbb67, 0xae85)
+    push_u32(cv, 0x3c6e, 0xf372)
+    push_u32(cv, 0xa54f, 0xf53a)
+    push_u32(cv, 0x510e, 0x527f)
+    push_u32(cv, 0x9b05, 0x688c)
+    push_u32(cv, 0x1f83, 0xd9ab)
+    push_u32(cv, 0x5be0, 0xcd19)
+    return 0
+}
+
+fn b3_core(iv List<int>, data List<int>, base_flags int, out List<int>) int {
+    if (!check_bytes(data)) { return CRYPTOX_ERR_INVALID_ARG() }
+    var xt = List<int>.new()
+    build_xor4(xt)
+
+    // flags: CHUNK_START=1, CHUNK_END=2, PARENT=4, ROOT=8
+    let total = data.len()
+    var stack = List<int>.new() // flat stack of CVs (16 ints each)
+    var stack_len = 0
+    var chunk_idx = 0
+    var pos = 0
+
+    for (true) {
+        let rem = total - pos
+        var chunk_len = rem
+        if (rem > 1024) { chunk_len = 1024 }
+        var cv = List<int>.new()
+        var ci = 0
+        for (ci < 16) { cv.push(iv.get(ci)); ci = ci + 1 }
+
+        var nblocks = (chunk_len + 63) / 64
+        if (nblocks == 0) { nblocks = 1 }
+        var b = 0
+        var tmp_v = List<int>.new()
+        for (b < nblocks) {
+            let boff = pos + b * 64
+            var blen = 64
+            if (b == nblocks - 1) { blen = chunk_len - b * 64 }
+            var blk = List<int>.new()
+            var j = 0
+            for (j < 64) {
+                if (j < blen) { blk.push(data.get(boff + j)) } else { blk.push(0) }
+                j = j + 1
+            }
+            var fl = base_flags
+            if (b == 0) { fl = fl + 1 }
+            if (b == nblocks - 1) { fl = fl + 2 }
+            let is_single_root = (total <= 1024) && (b == nblocks - 1)
+            if (is_single_root) { fl = fl + 8 }
+
+            b3_compress(xt, cv, 0, blk, 0, chunk_idx % 65536, chunk_idx / 65536, blen, fl, tmp_v)
+            if (is_single_root) {
+                return b3_words_to_bytes(tmp_v, out)
+            }
+            var wi = 0
+            for (wi < 16) { cv.set(wi, tmp_v.get(wi)); wi = wi + 1 }
+            b = b + 1
+        }
+
+        // Push CV to stack and merge while trailing 1 bits of (chunk_idx + 1) allow
+        var wi = 0
+        for (wi < 16) {
+            if (stack_len + wi < stack.len()) {
+                stack.set(stack_len + wi, cv.get(wi))
+            } else {
+                stack.push(cv.get(wi))
+            }
+            wi = wi + 1
+        }
+        stack_len = stack_len + 16
+        var total_chunks = chunk_idx + 1
+        for ((total_chunks % 2) == 0) {
+            let right_off = stack_len - 16
+            let left_off = stack_len - 32
+            var pblk = List<int>.new()
+            // Convert left + right CVs into 64-byte block
+            var k = 0
+            for (k < 16) {
+                var off = right_off + (k - 8) * 2
+                if (k < 8) { off = left_off + k * 2 }
+                let hi = stack.get(off)
+                let lo = stack.get(off + 1)
+                pblk.push(lo % 256); pblk.push(lo / 256)
+                pblk.push(hi % 256); pblk.push(hi / 256)
+                k = k + 1
+            }
+            var p_fl = base_flags + 4
+            let is_root_merge = (pos + chunk_len >= total) && (stack_len == 32)
+            if (is_root_merge) { p_fl = p_fl + 8 }
+            b3_compress(xt, iv, 0, pblk, 0, 0, 0, 64, p_fl, tmp_v)
+            if (is_root_merge) {
+                return b3_words_to_bytes(tmp_v, out)
+            }
+            k = 0
+            for (k < 16) { stack.set(left_off + k, tmp_v.get(k)); k = k + 1 }
+            stack_len = stack_len - 16
+            total_chunks = total_chunks / 2
+        }
+
+        pos = pos + chunk_len
+        chunk_idx = chunk_idx + 1
+        if (pos >= total) { break }
+    }
+
+    // Drain remaining stack
+    var tmp_v = List<int>.new()
+    for (stack_len > 16) {
+        let right_off = stack_len - 16
+        let left_off = stack_len - 32
+        var pblk = List<int>.new()
+        var k = 0
+        for (k < 16) {
+            var off = right_off + (k - 8) * 2
+            if (k < 8) { off = left_off + k * 2 }
+            let hi = stack.get(off)
+            let lo = stack.get(off + 1)
+            pblk.push(lo % 256); pblk.push(lo / 256)
+            pblk.push(hi % 256); pblk.push(hi / 256)
+            k = k + 1
+        }
+        var p_fl = base_flags + 4
+        if (stack_len == 32) { p_fl = p_fl + 8 }
+        b3_compress(xt, iv, 0, pblk, 0, 0, 0, 64, p_fl, tmp_v)
+        if (stack_len == 32) {
+            return b3_words_to_bytes(tmp_v, out)
+        }
+        k = 0
+        for (k < 16) { stack.set(left_off + k, tmp_v.get(k)); k = k + 1 }
+        stack_len = stack_len - 16
+    }
+    return 0
+}
+
+pub fn blake3_hash(data List<int>, out List<int>) int {
+    var iv = List<int>.new()
+    b3_iv_init(iv)
+    return b3_core(iv, data, 0, out)
+}
+
+pub fn blake3_hex(data List<int>) Str {
+    var out = List<int>.new()
+    if (blake3_hash(data, out) != 0) { return "" }
+    return cryptox_bytes_to_hex(out)
+}
+
+pub fn blake3_keyed_hash(key32 List<int>, data List<int>, out List<int>) int {
+    if (key32.len() != 32 || !check_bytes(key32)) { return CRYPTOX_ERR_INVALID_ARG() }
+    var kv = List<int>.new()
+    var i = 0
+    for (i < 8) {
+        let p = i * 4
+        push_u32(kv, key32.get(p + 3) * 256 + key32.get(p + 2), key32.get(p + 1) * 256 + key32.get(p))
+        i = i + 1
+    }
+    // KEYED_HASH = 16
+    return b3_core(kv, data, 16, out)
+}
+
+pub fn blake3_derive_key(context List<int>, key_material List<int>, out List<int>) int {
+    if (!check_bytes(context) || !check_bytes(key_material)) { return CRYPTOX_ERR_INVALID_ARG() }
+    var iv = List<int>.new()
+    b3_iv_init(iv)
+    var ctx_key = List<int>.new()
+    // DERIVE_KEY_CONTEXT = 32
+    let rc = b3_core(iv, context, 32, ctx_key)
+    if (rc != 0) { return rc }
+    var kv = List<int>.new()
+    var i = 0
+    for (i < 8) {
+        let p = i * 4
+        push_u32(kv, ctx_key.get(p + 3) * 256 + ctx_key.get(p + 2), ctx_key.get(p + 1) * 256 + ctx_key.get(p))
+        i = i + 1
+    }
+    // DERIVE_KEY_MATERIAL = 64
+    return b3_core(kv, key_material, 64, out)
+}
+
+// ---- 3. AES-128-GCM & AES-256-GCM ------------------------------------------
+
+fn aes_build_sbox(sb List<int>) int {
+    sb.push(0x63);sb.push(0x7c);sb.push(0x77);sb.push(0x7b);sb.push(0xf2);sb.push(0x6b);sb.push(0x6f);sb.push(0xc5);sb.push(0x30);sb.push(0x01);sb.push(0x67);sb.push(0x2b);sb.push(0xfe);sb.push(0xd7);sb.push(0xab);sb.push(0x76)
+    sb.push(0xca);sb.push(0x82);sb.push(0xc9);sb.push(0x7d);sb.push(0xfa);sb.push(0x59);sb.push(0x47);sb.push(0xf0);sb.push(0xad);sb.push(0xd4);sb.push(0xa2);sb.push(0xaf);sb.push(0x9c);sb.push(0xa4);sb.push(0x72);sb.push(0xc0)
+    sb.push(0xb7);sb.push(0xfd);sb.push(0x93);sb.push(0x26);sb.push(0x36);sb.push(0x3f);sb.push(0xf7);sb.push(0xcc);sb.push(0x34);sb.push(0xa5);sb.push(0xe5);sb.push(0xf1);sb.push(0x71);sb.push(0xd8);sb.push(0x31);sb.push(0x15)
+    sb.push(0x04);sb.push(0xc7);sb.push(0x23);sb.push(0xc3);sb.push(0x18);sb.push(0x96);sb.push(0x05);sb.push(0x9a);sb.push(0x07);sb.push(0x12);sb.push(0x80);sb.push(0xe2);sb.push(0xeb);sb.push(0x27);sb.push(0xb2);sb.push(0x75)
+    sb.push(0x09);sb.push(0x83);sb.push(0x2c);sb.push(0x1a);sb.push(0x1b);sb.push(0x6e);sb.push(0x5a);sb.push(0xa0);sb.push(0x52);sb.push(0x3b);sb.push(0xd6);sb.push(0xb3);sb.push(0x29);sb.push(0xe3);sb.push(0x2f);sb.push(0x84)
+    sb.push(0x53);sb.push(0xd1);sb.push(0x00);sb.push(0xed);sb.push(0x20);sb.push(0xfc);sb.push(0xb1);sb.push(0x5b);sb.push(0x6a);sb.push(0xcb);sb.push(0xbe);sb.push(0x39);sb.push(0x4a);sb.push(0x4c);sb.push(0x58);sb.push(0xcf)
+    sb.push(0xd0);sb.push(0xef);sb.push(0xaa);sb.push(0xfb);sb.push(0x43);sb.push(0x4d);sb.push(0x33);sb.push(0x85);sb.push(0x45);sb.push(0xf9);sb.push(0x02);sb.push(0x7f);sb.push(0x50);sb.push(0x3c);sb.push(0x9f);sb.push(0xa8)
+    sb.push(0x51);sb.push(0xa3);sb.push(0x40);sb.push(0x8f);sb.push(0x92);sb.push(0x9d);sb.push(0x38);sb.push(0xf5);sb.push(0xbc);sb.push(0xb6);sb.push(0xda);sb.push(0x21);sb.push(0x10);sb.push(0xff);sb.push(0xf3);sb.push(0xd2)
+    sb.push(0xcd);sb.push(0x0c);sb.push(0x13);sb.push(0xec);sb.push(0x5f);sb.push(0x97);sb.push(0x44);sb.push(0x17);sb.push(0xc4);sb.push(0xa7);sb.push(0x7e);sb.push(0x3d);sb.push(0x64);sb.push(0x5d);sb.push(0x19);sb.push(0x73)
+    sb.push(0x60);sb.push(0x81);sb.push(0x4f);sb.push(0xdc);sb.push(0x22);sb.push(0x2a);sb.push(0x90);sb.push(0x88);sb.push(0x46);sb.push(0xee);sb.push(0xb8);sb.push(0x14);sb.push(0xde);sb.push(0x5e);sb.push(0x0b);sb.push(0xdb)
+    sb.push(0xe0);sb.push(0x32);sb.push(0x3a);sb.push(0x0a);sb.push(0x49);sb.push(0x06);sb.push(0x24);sb.push(0x5c);sb.push(0xc2);sb.push(0xd3);sb.push(0xac);sb.push(0x62);sb.push(0x91);sb.push(0x95);sb.push(0xe4);sb.push(0x79)
+    sb.push(0xe7);sb.push(0xc8);sb.push(0x37);sb.push(0x6d);sb.push(0x8d);sb.push(0xd5);sb.push(0x4e);sb.push(0xa9);sb.push(0x6c);sb.push(0x56);sb.push(0xf4);sb.push(0xea);sb.push(0x65);sb.push(0x7a);sb.push(0xae);sb.push(0x08)
+    sb.push(0xba);sb.push(0x78);sb.push(0x25);sb.push(0x2e);sb.push(0x1c);sb.push(0xa6);sb.push(0xb4);sb.push(0xc6);sb.push(0xe8);sb.push(0xdd);sb.push(0x74);sb.push(0x1f);sb.push(0x4b);sb.push(0xbd);sb.push(0x8b);sb.push(0x8a)
+    sb.push(0x70);sb.push(0x3e);sb.push(0xb5);sb.push(0x66);sb.push(0x48);sb.push(0x03);sb.push(0xf6);sb.push(0x0e);sb.push(0x61);sb.push(0x35);sb.push(0x57);sb.push(0xb9);sb.push(0x86);sb.push(0xc1);sb.push(0x1d);sb.push(0x9e)
+    sb.push(0xe1);sb.push(0xf8);sb.push(0x98);sb.push(0x11);sb.push(0x69);sb.push(0xd9);sb.push(0x8e);sb.push(0x94);sb.push(0x9b);sb.push(0x1e);sb.push(0x87);sb.push(0xe9);sb.push(0xce);sb.push(0x55);sb.push(0x28);sb.push(0xdf)
+    sb.push(0x8c);sb.push(0xa1);sb.push(0x89);sb.push(0x0d);sb.push(0xbf);sb.push(0xe6);sb.push(0x42);sb.push(0x68);sb.push(0x41);sb.push(0x99);sb.push(0x2d);sb.push(0x0f);sb.push(0xb0);sb.push(0x54);sb.push(0xbb);sb.push(0x16)
+    return 0
+}
+
+fn aes_xtime(xt List<int>, x int) int {
+    let hi = x / 128
+    let s = (x * 2) % 256
+    if (hi == 1) { return xor8(xt, s, 0x1b) }
+    return s
+}
+
+fn aes_key_expand(xt List<int>, sb List<int>, key List<int>, rk List<int>) int {
+    let nk = key.len() / 4
+    let nr = nk + 6
+    let total_words = 4 * (nr + 1)
+    rk.clear()
+    var i = 0
+    for (i < key.len()) {
+        rk.push(key.get(i))
+        i = i + 1
+    }
+    var rcon = 1
+    i = nk
+    for (i < total_words) {
+        var t0 = rk.get((i - 1) * 4)
+        var t1 = rk.get((i - 1) * 4 + 1)
+        var t2 = rk.get((i - 1) * 4 + 2)
+        var t3 = rk.get((i - 1) * 4 + 3)
+        if ((i % nk) == 0) {
+            let tmp = t0
+            t0 = xor8(xt, sb.get(t1), rcon)
+            t1 = sb.get(t2)
+            t2 = sb.get(t3)
+            t3 = sb.get(tmp)
+            rcon = aes_xtime(xt, rcon)
+        } else {
+            if (nk > 6 && (i % nk) == 4) {
+                t0 = sb.get(t0)
+                t1 = sb.get(t1)
+                t2 = sb.get(t2)
+                t3 = sb.get(t3)
+            }
+        }
+        let prev = (i - nk) * 4
+        rk.push(xor8(xt, rk.get(prev), t0))
+        rk.push(xor8(xt, rk.get(prev + 1), t1))
+        rk.push(xor8(xt, rk.get(prev + 2), t2))
+        rk.push(xor8(xt, rk.get(prev + 3), t3))
+        i = i + 1
+    }
+    return nr
+}
+
+fn aes_encrypt_block(xt List<int>, sb List<int>, rk List<int>, nr int, inp List<int>, out List<int>) int {
+    var s = List<int>.new()
+    var i = 0
+    for (i < 16) {
+        s.push(xor8(xt, inp.get(i), rk.get(i)))
+        i = i + 1
+    }
+    var rnd = 1
+    for (rnd <= nr) {
+        // SubBytes
+        i = 0
+        for (i < 16) { s.set(i, sb.get(s.get(i))); i = i + 1 }
+        // ShiftRows (column-major: row r, col c is index c*4 + r)
+        let r1 = s.get(1); s.set(1, s.get(5)); s.set(5, s.get(9)); s.set(9, s.get(13)); s.set(13, r1)
+        let r2a = s.get(2); let r2b = s.get(6); s.set(2, s.get(10)); s.set(6, s.get(14)); s.set(10, r2a); s.set(14, r2b)
+        let r3 = s.get(15); s.set(15, s.get(11)); s.set(11, s.get(7)); s.set(7, s.get(3)); s.set(3, r3)
+
+        if (rnd < nr) {
+            var c = 0
+            for (c < 4) {
+                let p = c * 4
+                let a0 = s.get(p); let a1 = s.get(p + 1); let a2 = s.get(p + 2); let a3 = s.get(p + 3)
+                let t = xor8(xt, xor8(xt, a0, a1), xor8(xt, a2, a3))
+                s.set(p, xor8(xt, a0, xor8(xt, t, aes_xtime(xt, xor8(xt, a0, a1)))))
+                s.set(p + 1, xor8(xt, a1, xor8(xt, t, aes_xtime(xt, xor8(xt, a1, a2)))))
+                s.set(p + 2, xor8(xt, a2, xor8(xt, t, aes_xtime(xt, xor8(xt, a2, a3)))))
+                s.set(p + 3, xor8(xt, a3, xor8(xt, t, aes_xtime(xt, xor8(xt, a3, a0)))))
+                c = c + 1
+            }
+        }
+        let rk_off = rnd * 16
+        i = 0
+        for (i < 16) {
+            s.set(i, xor8(xt, s.get(i), rk.get(rk_off + i)))
+            i = i + 1
+        }
+        rnd = rnd + 1
+    }
+    out.clear()
+    i = 0
+    for (i < 16) { out.push(s.get(i)); i = i + 1 }
+    return 0
+}
+
+fn gf128_mul(xt List<int>, x List<int>, y List<int>, out List<int>) int {
+    var z = List<int>.new()
+    var v = List<int>.new()
+    var i = 0
+    for (i < 16) {
+        z.push(0)
+        v.push(y.get(i))
+        i = i + 1
+    }
+    i = 0
+    for (i < 128) {
+        let xb = x.get(i / 8)
+        let bit = (xb / pow2(7 - (i % 8))) % 2
+        if (bit == 1) {
+            var j = 0
+            for (j < 16) { z.set(j, xor8(xt, z.get(j), v.get(j))); j = j + 1 }
+        }
+        let lsb = v.get(15) % 2
+        var j = 15
+        for (j > 0) {
+            v.set(j, (v.get(j) / 2) + ((v.get(j - 1) % 2) * 128))
+            j = j - 1
+        }
+        v.set(0, v.get(0) / 2)
+        if (lsb == 1) {
+            v.set(0, xor8(xt, v.get(0), 0xe1))
+        }
+        i = i + 1
+    }
+    out.clear()
+    i = 0
+    for (i < 16) { out.push(z.get(i)); i = i + 1 }
+    return 0
+}
+
+fn ghash_update(xt List<int>, h List<int>, state List<int>, data List<int>) int {
+    var pos = 0
+    let n = data.len()
+    var blk = List<int>.new()
+    var mul_out = List<int>.new()
+    for (pos < n) {
+        blk.clear()
+        var i = 0
+        for (i < 16) {
+            var b = 0
+            if (pos + i < n) { b = data.get(pos + i) }
+            blk.push(xor8(xt, state.get(i), b))
+            i = i + 1
+        }
+        gf128_mul(xt, blk, h, mul_out)
+        i = 0
+        for (i < 16) { state.set(i, mul_out.get(i)); i = i + 1 }
+        pos = pos + 16
+    }
+    return 0
+}
+
+fn gcm_inc32(ctr List<int>) int {
+    var c = 1
+    var i = 15
+    for (i >= 12) {
+        let s = ctr.get(i) + c
+        ctr.set(i, s % 256)
+        c = s / 256
+        i = i - 1
+    }
+    return 0
+}
+
+fn gcm_tag(xt List<int>, sb List<int>, rk List<int>, nr int, h List<int>, j0 List<int>, aad List<int>, ct List<int>, out_tag List<int>) int {
+    var s = List<int>.new()
+    var i = 0
+    for (i < 16) { s.push(0); i = i + 1 }
+    ghash_update(xt, h, s, aad)
+    ghash_update(xt, h, s, ct)
+
+    var len_blk = List<int>.new()
+    let aad_bits_div32 = aad.len() / 32
+    len_blk.push(0); len_blk.push(0); len_blk.push(0); len_blk.push(0)
+    len_blk.push((aad_bits_div32 / 65536) % 256)
+    len_blk.push((aad_bits_div32 / 256) % 256)
+    len_blk.push(aad_bits_div32 % 256)
+    len_blk.push((aad.len() % 32) * 8)
+
+    let ct_bits_div32 = ct.len() / 32
+    len_blk.push(0); len_blk.push(0); len_blk.push(0); len_blk.push(0)
+    len_blk.push((ct_bits_div32 / 65536) % 256)
+    len_blk.push((ct_bits_div32 / 256) % 256)
+    len_blk.push(ct_bits_div32 % 256)
+    len_blk.push((ct.len() % 32) * 8)
+
+    ghash_update(xt, h, s, len_blk)
+
+    var enc_j0 = List<int>.new()
+    aes_encrypt_block(xt, sb, rk, nr, j0, enc_j0)
+    out_tag.clear()
+    i = 0
+    for (i < 16) {
+        out_tag.push(xor8(xt, s.get(i), enc_j0.get(i)))
+        i = i + 1
+    }
+    return 0
+}
+
+pub fn aes_gcm_seal(key List<int>, nonce12 List<int>, aad List<int>, pt List<int>, out_ct List<int>, out_tag16 List<int>) int {
+    if ((key.len() != 16 && key.len() != 32) || nonce12.len() != 12) {
+        return CRYPTOX_ERR_INVALID_ARG()
+    }
+    if (!check_bytes(key) || !check_bytes(nonce12) || !check_bytes(aad) || !check_bytes(pt)) {
+        return CRYPTOX_ERR_INVALID_ARG()
+    }
+    var xt = List<int>.new()
+    build_xor4(xt)
+    var sb = List<int>.new()
+    aes_build_sbox(sb)
+    var rk = List<int>.new()
+    let nr = aes_key_expand(xt, sb, key, rk)
+
+    var zero = List<int>.new()
+    var i = 0
+    for (i < 16) { zero.push(0); i = i + 1 }
+    var h = List<int>.new()
+    aes_encrypt_block(xt, sb, rk, nr, zero, h)
+
+    var j0 = List<int>.new()
+    i = 0
+    for (i < 12) { j0.push(nonce12.get(i)); i = i + 1 }
+    j0.push(0); j0.push(0); j0.push(0); j0.push(1)
+
+    var ctr = List<int>.new()
+    i = 0
+    for (i < 16) { ctr.push(j0.get(i)); i = i + 1 }
+
+    out_ct.clear()
+    var ks = List<int>.new()
+    var pos = 0
+    let n = pt.len()
+    for (pos < n) {
+        gcm_inc32(ctr)
+        aes_encrypt_block(xt, sb, rk, nr, ctr, ks)
+        var j = 0
+        for (j < 16 && pos + j < n) {
+            out_ct.push(xor8(xt, pt.get(pos + j), ks.get(j)))
+            j = j + 1
+        }
+        pos = pos + 16
+    }
+    return gcm_tag(xt, sb, rk, nr, h, j0, aad, out_ct, out_tag16)
+}
+
+pub fn aes_gcm_open(key List<int>, nonce12 List<int>, aad List<int>, ct List<int>, tag16 List<int>, out_pt List<int>) int {
+    if ((key.len() != 16 && key.len() != 32) || nonce12.len() != 12 || tag16.len() != 16) {
+        return CRYPTOX_ERR_INVALID_ARG()
+    }
+    if (!check_bytes(key) || !check_bytes(nonce12) || !check_bytes(aad) || !check_bytes(ct) || !check_bytes(tag16)) {
+        return CRYPTOX_ERR_INVALID_ARG()
+    }
+    var xt = List<int>.new()
+    build_xor4(xt)
+    var sb = List<int>.new()
+    aes_build_sbox(sb)
+    var rk = List<int>.new()
+    let nr = aes_key_expand(xt, sb, key, rk)
+
+    var zero = List<int>.new()
+    var i = 0
+    for (i < 16) { zero.push(0); i = i + 1 }
+    var h = List<int>.new()
+    aes_encrypt_block(xt, sb, rk, nr, zero, h)
+
+    var j0 = List<int>.new()
+    i = 0
+    for (i < 12) { j0.push(nonce12.get(i)); i = i + 1 }
+    j0.push(0); j0.push(0); j0.push(0); j0.push(1)
+
+    var calc_tag = List<int>.new()
+    gcm_tag(xt, sb, rk, nr, h, j0, aad, ct, calc_tag)
+    if (!ct_eq_range(calc_tag, 0, tag16, 0, 16)) {
+        out_pt.clear()
+        return CRYPTOX_ERR_AUTH_FAILED()
+    }
+
+    var ctr = List<int>.new()
+    i = 0
+    for (i < 16) { ctr.push(j0.get(i)); i = i + 1 }
+    out_pt.clear()
+    var ks = List<int>.new()
+    var pos = 0
+    let n = ct.len()
+    for (pos < n) {
+        gcm_inc32(ctr)
+        aes_encrypt_block(xt, sb, rk, nr, ctr, ks)
+        var j = 0
+        for (j < 16 && pos + j < n) {
+            out_pt.push(xor8(xt, ct.get(pos + j), ks.get(j)))
+            j = j + 1
+        }
+        pos = pos + 16
+    }
+    return 0
+}

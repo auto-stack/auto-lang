@@ -1,0 +1,693 @@
+// ACE assembled stdlib L3 Pure-Auto Key Derivation Functions module (PLAN-1245):
+// - BLAKE2b-512 & variable-length BLAKE2b H' (RFC 7693 / RFC 9106)
+// - PBKDF2-HMAC-SHA256 & PBKDF2-HMAC-SHA512 (RFC 2898 / RFC 6070)
+// - Argon2id (RFC 9106, p=1)
+// Zero OS/platform imports; overflow-safe 16-bit limb arithmetic.
+
+use std.crypto.hmac_sha256_bytes
+use std.cryptox.hmac_sha512_bytes
+use std.cryptox.cryptox_bytes_to_hex
+
+pub fn KDF_OK() int { return 0 }
+pub fn KDF_ERR_INVALID_ARG() int { return -3 }
+
+// ---- Helpers ---------------------------------------------------------------
+
+fn check_bytes(bs List<int>) bool {
+    var i = 0
+    let n = bs.len()
+    for (i < n) {
+        let b = bs.get(i)
+        if (b < 0 || b > 255) { return false }
+        i = i + 1
+    }
+    return true
+}
+
+fn build_xor4(t List<int>) int {
+    var a = 0
+    for (a < 16) {
+        var b = 0
+        for (b < 16) {
+            let r0 = ((a % 2) + (b % 2)) % 2
+            let r1 = (((a / 2) % 2) + ((b / 2) % 2)) % 2
+            let r2 = (((a / 4) % 2) + ((b / 4) % 2)) % 2
+            let r3 = (((a / 8) % 2) + ((b / 8) % 2)) % 2
+            t.push(r0 + r1 * 2 + r2 * 4 + r3 * 8)
+            b = b + 1
+        }
+        a = a + 1
+    }
+    return 0
+}
+
+fn xor8(xt List<int>, a int, b int) int {
+    let lo = xt.get((a % 16) * 16 + (b % 16))
+    let hi = xt.get((a / 16) * 16 + (b / 16))
+    return hi * 16 + lo
+}
+
+fn xor16(xt List<int>, a int, b int) int {
+    let x0 = xt.get((a % 16) * 16 + (b % 16))
+    let x1 = xt.get(((a / 16) % 16) * 16 + ((b / 16) % 16))
+    let x2 = xt.get(((a / 256) % 16) * 16 + ((b / 256) % 16))
+    let x3 = xt.get((a / 4096) * 16 + (b / 4096))
+    return ((x3 * 16 + x2) * 16 + x1) * 16 + x0
+}
+
+fn push_u32_le(out List<int>, v int) int {
+    out.push(v % 256)
+    out.push((v / 256) % 256)
+    out.push((v / 65536) % 256)
+    out.push((v / 16777216) % 256)
+    return 0
+}
+
+// 64-bit limbs [w0(msw), w1, w2, w3(lsw)]
+fn push_u64(arr List<int>, w0 int, w1 int, w2 int, w3 int) int {
+    arr.push(w0); arr.push(w1); arr.push(w2); arr.push(w3)
+    return 0
+}
+
+fn u64_add(arr List<int>, dst int, a int, b int) int {
+    let s3 = arr.get(a + 3) + arr.get(b + 3)
+    let s2 = arr.get(a + 2) + arr.get(b + 2) + (s3 / 65536)
+    let s1 = arr.get(a + 1) + arr.get(b + 1) + (s2 / 65536)
+    let s0 = arr.get(a) + arr.get(b) + (s1 / 65536)
+    arr.set(dst, s0 % 65536)
+    arr.set(dst + 1, s1 % 65536)
+    arr.set(dst + 2, s2 % 65536)
+    arr.set(dst + 3, s3 % 65536)
+    return 0
+}
+
+fn u64_add3(arr List<int>, dst int, a int, b int, c int) int {
+    u64_add(arr, dst, a, b)
+    u64_add(arr, dst, dst, c)
+    return 0
+}
+
+fn u64_xor(xt List<int>, arr List<int>, dst int, a int, b int) int {
+    arr.set(dst, xor16(xt, arr.get(a), arr.get(b)))
+    arr.set(dst + 1, xor16(xt, arr.get(a + 1), arr.get(b + 1)))
+    arr.set(dst + 2, xor16(xt, arr.get(a + 2), arr.get(b + 2)))
+    arr.set(dst + 3, xor16(xt, arr.get(a + 3), arr.get(b + 3)))
+    return 0
+}
+
+fn u64_rotr(arr List<int>, dst int, n int) int {
+    let w0 = arr.get(dst); let w1 = arr.get(dst + 1); let w2 = arr.get(dst + 2); let w3 = arr.get(dst + 3)
+    if (n == 32) {
+        arr.set(dst, w2); arr.set(dst + 1, w3); arr.set(dst + 2, w0); arr.set(dst + 3, w1)
+        return 0
+    }
+    if (n == 24) {
+        // nw=1, nb=8: shift right 1 word -> [w3, w0, w1, w2], then rotr 8
+        arr.set(dst, (w3 / 256) + ((w2 % 256) * 256))
+        arr.set(dst + 1, (w0 / 256) + ((w3 % 256) * 256))
+        arr.set(dst + 2, (w1 / 256) + ((w0 % 256) * 256))
+        arr.set(dst + 3, (w2 / 256) + ((w1 % 256) * 256))
+        return 0
+    }
+    if (n == 16) {
+        arr.set(dst, w3); arr.set(dst + 1, w0); arr.set(dst + 2, w1); arr.set(dst + 3, w2)
+        return 0
+    }
+    if (n == 63) {
+        // rotr 63 == rotl 1
+        arr.set(dst, ((w0 * 2) % 65536) + (w1 / 32768))
+        arr.set(dst + 1, ((w1 * 2) % 65536) + (w2 / 32768))
+        arr.set(dst + 2, ((w2 * 2) % 65536) + (w3 / 32768))
+        arr.set(dst + 3, ((w3 * 2) % 65536) + (w0 / 32768))
+        return 0
+    }
+    return 0
+}
+
+// ---- 1. BLAKE2b (RFC 7693) -------------------------------------------------
+
+fn b2b_iv_push(arr List<int>) int {
+    push_u64(arr, 0x6a09, 0xe667, 0xf3bc, 0xc908)
+    push_u64(arr, 0xbb67, 0xae85, 0x84ca, 0xa73b)
+    push_u64(arr, 0x3c6e, 0xf372, 0xfe94, 0xf82b)
+    push_u64(arr, 0xa54f, 0xf53a, 0x5f1d, 0x36f1)
+    push_u64(arr, 0x510e, 0x527f, 0xade6, 0x82d1)
+    push_u64(arr, 0x9b05, 0x688c, 0x2b3e, 0x6c1f)
+    push_u64(arr, 0x1f83, 0xd9ab, 0xfb41, 0xbd6b)
+    push_u64(arr, 0x5be0, 0xcd19, 0x137e, 0x2179)
+    return 0
+}
+
+fn b2b_g(xt List<int>, v List<int>, a int, b int, c int, d int, xi int, yi int) int {
+    let ai = a * 4; let bi = b * 4; let ci = c * 4; let di = d * 4
+    u64_add3(v, ai, ai, bi, xi * 4)
+    u64_xor(xt, v, di, di, ai)
+    u64_rotr(v, di, 32)
+    u64_add(v, ci, ci, di)
+    u64_xor(xt, v, bi, bi, ci)
+    u64_rotr(v, bi, 24)
+    u64_add3(v, ai, ai, bi, yi * 4)
+    u64_xor(xt, v, di, di, ai)
+    u64_rotr(v, di, 16)
+    u64_add(v, ci, ci, di)
+    u64_xor(xt, v, bi, bi, ci)
+    u64_rotr(v, bi, 63)
+    return 0
+}
+
+fn b2b_sigma(sig List<int>) int {
+    // 10 rounds * 16 (and rounds 10, 11 reuse 0, 1)
+    sig.push(0);sig.push(1);sig.push(2);sig.push(3);sig.push(4);sig.push(5);sig.push(6);sig.push(7);sig.push(8);sig.push(9);sig.push(10);sig.push(11);sig.push(12);sig.push(13);sig.push(14);sig.push(15)
+    sig.push(14);sig.push(10);sig.push(4);sig.push(8);sig.push(9);sig.push(15);sig.push(13);sig.push(6);sig.push(1);sig.push(12);sig.push(0);sig.push(2);sig.push(11);sig.push(7);sig.push(5);sig.push(3)
+    sig.push(11);sig.push(8);sig.push(12);sig.push(0);sig.push(5);sig.push(2);sig.push(15);sig.push(13);sig.push(10);sig.push(14);sig.push(3);sig.push(6);sig.push(7);sig.push(1);sig.push(9);sig.push(4)
+    sig.push(7);sig.push(9);sig.push(3);sig.push(1);sig.push(13);sig.push(12);sig.push(11);sig.push(14);sig.push(2);sig.push(6);sig.push(5);sig.push(10);sig.push(4);sig.push(0);sig.push(15);sig.push(8)
+    sig.push(9);sig.push(0);sig.push(5);sig.push(7);sig.push(2);sig.push(4);sig.push(10);sig.push(15);sig.push(14);sig.push(1);sig.push(11);sig.push(12);sig.push(6);sig.push(8);sig.push(3);sig.push(13)
+    sig.push(2);sig.push(12);sig.push(6);sig.push(10);sig.push(0);sig.push(11);sig.push(8);sig.push(3);sig.push(4);sig.push(13);sig.push(7);sig.push(5);sig.push(15);sig.push(14);sig.push(1);sig.push(9)
+    sig.push(12);sig.push(5);sig.push(1);sig.push(15);sig.push(14);sig.push(13);sig.push(4);sig.push(10);sig.push(0);sig.push(7);sig.push(6);sig.push(3);sig.push(9);sig.push(2);sig.push(8);sig.push(11)
+    sig.push(13);sig.push(11);sig.push(7);sig.push(14);sig.push(12);sig.push(1);sig.push(3);sig.push(9);sig.push(5);sig.push(0);sig.push(15);sig.push(4);sig.push(8);sig.push(6);sig.push(2);sig.push(10)
+    sig.push(6);sig.push(15);sig.push(14);sig.push(9);sig.push(11);sig.push(3);sig.push(0);sig.push(8);sig.push(12);sig.push(2);sig.push(13);sig.push(7);sig.push(1);sig.push(4);sig.push(10);sig.push(5)
+    sig.push(10);sig.push(2);sig.push(8);sig.push(4);sig.push(7);sig.push(6);sig.push(1);sig.push(5);sig.push(15);sig.push(11);sig.push(9);sig.push(14);sig.push(3);sig.push(12);sig.push(13);sig.push(0)
+    return 0
+}
+
+fn b2b_compress(xt List<int>, sig List<int>, h List<int>, blk List<int>, boff int, t_lo int, t_hi int, is_last bool) int {
+    // v[0..64] = 16 u64, m[0..64] appended at 64..128 so u64_add3 can index 64 + word_idx*4!
+    var v = List<int>.new()
+    var i = 0
+    for (i < 32) { v.push(h.get(i)); i = i + 1 }
+    b2b_iv_push(v)
+    // v[12] ^= t (little-endian counter: t_hi in hi32, t_lo in lo32)
+    v.set(12 * 4 + 2, xor16(xt, v.get(12 * 4 + 2), t_hi))
+    v.set(12 * 4 + 3, xor16(xt, v.get(12 * 4 + 3), t_lo))
+    if (is_last) {
+        v.set(14 * 4, xor16(xt, v.get(14 * 4), 0xffff))
+        v.set(14 * 4 + 1, xor16(xt, v.get(14 * 4 + 1), 0xffff))
+        v.set(14 * 4 + 2, xor16(xt, v.get(14 * 4 + 2), 0xffff))
+        v.set(14 * 4 + 3, xor16(xt, v.get(14 * 4 + 3), 0xffff))
+    }
+    // Load 16 LE u64 words into v[64..128]
+    i = 0
+    for (i < 16) {
+        let p = boff + i * 8
+        var b0 = 0; var b1 = 0; var b2 = 0; var b3 = 0; var b4 = 0; var b5 = 0; var b6 = 0; var b7 = 0
+        if (p < blk.len()) { b0 = blk.get(p) }
+        if (p + 1 < blk.len()) { b1 = blk.get(p + 1) }
+        if (p + 2 < blk.len()) { b2 = blk.get(p + 2) }
+        if (p + 3 < blk.len()) { b3 = blk.get(p + 3) }
+        if (p + 4 < blk.len()) { b4 = blk.get(p + 4) }
+        if (p + 5 < blk.len()) { b5 = blk.get(p + 5) }
+        if (p + 6 < blk.len()) { b6 = blk.get(p + 6) }
+        if (p + 7 < blk.len()) { b7 = blk.get(p + 7) }
+        push_u64(v, b7 * 256 + b6, b5 * 256 + b4, b3 * 256 + b2, b1 * 256 + b0)
+        i = i + 1
+    }
+
+    var r = 0
+    for (r < 12) {
+        let soff = (r % 10) * 16
+        b2b_g(xt, v, 0, 4, 8, 12, 16 + sig.get(soff), 16 + sig.get(soff + 1))
+        b2b_g(xt, v, 1, 5, 9, 13, 16 + sig.get(soff + 2), 16 + sig.get(soff + 3))
+        b2b_g(xt, v, 2, 6, 10, 14, 16 + sig.get(soff + 4), 16 + sig.get(soff + 5))
+        b2b_g(xt, v, 3, 7, 11, 15, 16 + sig.get(soff + 6), 16 + sig.get(soff + 7))
+        b2b_g(xt, v, 0, 5, 10, 15, 16 + sig.get(soff + 8), 16 + sig.get(soff + 9))
+        b2b_g(xt, v, 1, 6, 11, 12, 16 + sig.get(soff + 10), 16 + sig.get(soff + 11))
+        b2b_g(xt, v, 2, 7, 8, 13, 16 + sig.get(soff + 12), 16 + sig.get(soff + 13))
+        b2b_g(xt, v, 3, 4, 9, 14, 16 + sig.get(soff + 14), 16 + sig.get(soff + 15))
+        r = r + 1
+    }
+
+    i = 0
+    for (i < 8) {
+        let hi = i * 4
+        var j = 0
+        for (j < 4) {
+            h.set(hi + j, xor16(xt, h.get(hi + j), xor16(xt, v.get(hi + j), v.get(hi + 32 + j))))
+            j = j + 1
+        }
+        i = i + 1
+    }
+    return 0
+}
+
+pub fn blake2b_hash(data List<int>, out_len int, out List<int>) int {
+    if (out_len < 1 || out_len > 64 || !check_bytes(data)) { return KDF_ERR_INVALID_ARG() }
+    var xt = List<int>.new()
+    build_xor4(xt)
+    var sig = List<int>.new()
+    b2b_sigma(sig)
+
+    var h = List<int>.new()
+    b2b_iv_push(h)
+    // h[0] ^= 0x01010000 ^ out_len (lsw = out_len, word2 = 0x0101)
+    h.set(2, xor16(xt, h.get(2), 0x0101))
+    h.set(3, xor16(xt, h.get(3), out_len))
+
+    let n = data.len()
+    if (n == 0) {
+        var empty = List<int>.new()
+        b2b_compress(xt, sig, h, empty, 0, 0, 0, true)
+    } else {
+        var pos = 0
+        for (pos + 128 < n) {
+            let t = pos + 128
+            b2b_compress(xt, sig, h, data, pos, t % 65536, t / 65536, false)
+            pos = pos + 128
+        }
+        b2b_compress(xt, sig, h, data, pos, n % 65536, n / 65536, true)
+    }
+
+    out.clear()
+    var wi = 0
+    for (wi < 8 && out.len() < out_len) {
+        let woff = wi * 4
+        let w3 = h.get(woff + 3); let w2 = h.get(woff + 2); let w1 = h.get(woff + 1); let w0 = h.get(woff)
+        var bs = List<int>.new()
+        bs.push(w3 % 256); bs.push(w3 / 256)
+        bs.push(w2 % 256); bs.push(w2 / 256)
+        bs.push(w1 % 256); bs.push(w1 / 256)
+        bs.push(w0 % 256); bs.push(w0 / 256)
+        var k = 0
+        for (k < 8 && out.len() < out_len) {
+            out.push(bs.get(k))
+            k = k + 1
+        }
+        wi = wi + 1
+    }
+    return 0
+}
+
+pub fn blake2b_512_bytes(data List<int>, out List<int>) int {
+    return blake2b_hash(data, 64, out)
+}
+
+pub fn blake2b_512_hex(data List<int>) Str {
+    var out = List<int>.new()
+    if (blake2b_512_bytes(data, out) != 0) { return "" }
+    return cryptox_bytes_to_hex(out)
+}
+
+pub fn blake2b_var_bytes(data List<int>, out_len int, out List<int>) int {
+    if (out_len < 1 || !check_bytes(data)) { return KDF_ERR_INVALID_ARG() }
+    var inp = List<int>.new()
+    push_u32_le(inp, out_len)
+    var i = 0
+    for (i < data.len()) { inp.push(data.get(i)); i = i + 1 }
+
+    out.clear()
+    if (out_len <= 64) {
+        return blake2b_hash(inp, out_len, out)
+    }
+    var vi = List<int>.new()
+    let rc = blake2b_hash(inp, 64, vi)
+    if (rc != 0) { return rc }
+    i = 0
+    for (i < 32) { out.push(vi.get(i)); i = i + 1 }
+
+    var rem = out_len - 32
+    var next_v = List<int>.new()
+    for (rem > 64) {
+        blake2b_hash(vi, 64, next_v)
+        i = 0
+        for (i < 32) { out.push(next_v.get(i)); i = i + 1 }
+        vi.clear()
+        i = 0
+        for (i < 64) { vi.push(next_v.get(i)); i = i + 1 }
+        rem = rem - 32
+    }
+    blake2b_hash(vi, rem, next_v)
+    i = 0
+    for (i < rem) { out.push(next_v.get(i)); i = i + 1 }
+    return 0
+}
+
+// ---- 2. PBKDF2-HMAC-SHA256 / SHA512 ----------------------------------------
+
+fn pbkdf2_core(password List<int>, salt List<int>, iters int, dk_len int, use_sha512 bool, out List<int>) int {
+    if (iters < 1 || dk_len < 1 || !check_bytes(password) || !check_bytes(salt)) {
+        return KDF_ERR_INVALID_ARG()
+    }
+    var xt = List<int>.new()
+    build_xor4(xt)
+    var hlen = 32
+    if (use_sha512) { hlen = 64 }
+    let blocks = (dk_len + hlen - 1) / hlen
+    out.clear()
+
+    var blk = 1
+    for (blk <= blocks) {
+        var u_in = List<int>.new()
+        var i = 0
+        for (i < salt.len()) { u_in.push(salt.get(i)); i = i + 1 }
+        u_in.push((blk / 16777216) % 256)
+        u_in.push((blk / 65536) % 256)
+        u_in.push((blk / 256) % 256)
+        u_in.push(blk % 256)
+
+        var u = List<int>.new()
+        var rc0 = 0
+        if (use_sha512) {
+            rc0 = hmac_sha512_bytes(password, u_in, u)
+        } else {
+            u = hmac_sha256_bytes(password, u_in)
+            if (u.len() != 32) { rc0 = KDF_ERR_INVALID_ARG() }
+        }
+        if (rc0 != 0) { return rc0 }
+
+        var t = List<int>.new()
+        i = 0
+        for (i < hlen) { t.push(u.get(i)); i = i + 1 }
+
+        var c = 2
+        var next_u = List<int>.new()
+        for (c <= iters) {
+            var rcc = 0
+            if (use_sha512) {
+                rcc = hmac_sha512_bytes(password, u, next_u)
+            } else {
+                next_u = hmac_sha256_bytes(password, u)
+                if (next_u.len() != 32) { rcc = KDF_ERR_INVALID_ARG() }
+            }
+            if (rcc != 0) { return rcc }
+            i = 0
+            for (i < hlen) {
+                t.set(i, xor8(xt, t.get(i), next_u.get(i)))
+                u.set(i, next_u.get(i))
+                i = i + 1
+            }
+            c = c + 1
+        }
+
+        i = 0
+        for (i < hlen && out.len() < dk_len) {
+            out.push(t.get(i))
+            i = i + 1
+        }
+        blk = blk + 1
+    }
+    return 0
+}
+
+pub fn pbkdf2_sha256_bytes(password List<int>, salt List<int>, iters int, dk_len int, out List<int>) int {
+    return pbkdf2_core(password, salt, iters, dk_len, false, out)
+}
+
+pub fn pbkdf2_sha256_hex(password List<int>, salt List<int>, iters int, dk_len int) Str {
+    var out = List<int>.new()
+    if (pbkdf2_sha256_bytes(password, salt, iters, dk_len, out) != 0) { return "" }
+    return cryptox_bytes_to_hex(out)
+}
+
+pub fn pbkdf2_sha512_bytes(password List<int>, salt List<int>, iters int, dk_len int, out List<int>) int {
+    return pbkdf2_core(password, salt, iters, dk_len, true, out)
+}
+
+pub fn pbkdf2_sha512_hex(password List<int>, salt List<int>, iters int, dk_len int) Str {
+    var out = List<int>.new()
+    if (pbkdf2_sha512_bytes(password, salt, iters, dk_len, out) != 0) { return "" }
+    return cryptox_bytes_to_hex(out)
+}
+
+// ---- 3. Argon2id (RFC 9106, p=1) -------------------------------------------
+
+fn a2_fblamka(xt List<int>, v List<int>, dst int, a int, b int) int {
+    // dst = a + b + 2 * (lo32(a) * lo32(b))
+    // lo32(a) = (a_w2, a_w3) where a_w2 = bits 31..16, a_w3 = bits 15..0
+    let a0 = v.get(a + 3).to(i64)
+    let a1 = v.get(a + 2).to(i64)
+    let b0 = v.get(b + 3).to(i64)
+    let b1 = v.get(b + 2).to(i64)
+
+    let p00 = a0 * b0
+    let p01 = a0 * b1
+    let p10 = a1 * b0
+    let p11 = a1 * b1
+
+    // Split p00 into 16-bit limbs (max 65535*65535 < 2^32)
+    let m0 = p00 % 65536i64
+    let mid1 = (p00 / 65536i64) + (p01 % 65536i64) + (p10 % 65536i64)
+    let m1 = mid1 % 65536i64
+    let mid2 = (mid1 / 65536i64) + (p01 / 65536i64) + (p10 / 65536i64) + (p11 % 65536i64)
+    let m2 = mid2 % 65536i64
+    let m3 = ((mid2 / 65536i64) + (p11 / 65536i64)) % 65536i64
+
+    // 2 * prod + a + b
+    let s3 = m0.to(int) * 2 + v.get(a + 3) + v.get(b + 3)
+    let s2 = m1.to(int) * 2 + v.get(a + 2) + v.get(b + 2) + (s3 / 65536)
+    let s1 = m2.to(int) * 2 + v.get(a + 1) + v.get(b + 1) + (s2 / 65536)
+    let s0 = m3.to(int) * 2 + v.get(a) + v.get(b) + (s1 / 65536)
+    v.set(dst, s0 % 65536)
+    v.set(dst + 1, s1 % 65536)
+    v.set(dst + 2, s2 % 65536)
+    v.set(dst + 3, s3 % 65536)
+    return 0
+}
+
+fn a2_g(xt List<int>, v List<int>, i0 int, i1 int, i2 int, i3 int) int {
+    let a = i0 * 4; let b = i1 * 4; let c = i2 * 4; let d = i3 * 4
+    a2_fblamka(xt, v, a, a, b)
+    u64_xor(xt, v, d, d, a)
+    u64_rotr(v, d, 32)
+    a2_fblamka(xt, v, c, c, d)
+    u64_xor(xt, v, b, b, c)
+    u64_rotr(v, b, 24)
+    a2_fblamka(xt, v, a, a, b)
+    u64_xor(xt, v, d, d, a)
+    u64_rotr(v, d, 16)
+    a2_fblamka(xt, v, c, c, d)
+    u64_xor(xt, v, b, b, c)
+    u64_rotr(v, b, 63)
+    return 0
+}
+
+fn a2_p(xt List<int>, v List<int>, base int, step int) int {
+    // 16 u64 words at base + k*step*4
+    var w = List<int>.new()
+    var k = 0
+    for (k < 16) {
+        let p = base + k * step * 4
+        w.push(v.get(p)); w.push(v.get(p + 1)); w.push(v.get(p + 2)); w.push(v.get(p + 3))
+        k = k + 1
+    }
+    a2_g(xt, w, 0, 4, 8, 12)
+    a2_g(xt, w, 1, 5, 9, 13)
+    a2_g(xt, w, 2, 6, 10, 14)
+    a2_g(xt, w, 3, 7, 11, 15)
+    a2_g(xt, w, 0, 5, 10, 15)
+    a2_g(xt, w, 1, 6, 11, 12)
+    a2_g(xt, w, 2, 7, 8, 13)
+    a2_g(xt, w, 3, 4, 9, 14)
+    k = 0
+    for (k < 16) {
+        let p = base + k * step * 4
+        v.set(p, w.get(k * 4))
+        v.set(p + 1, w.get(k * 4 + 1))
+        v.set(p + 2, w.get(k * 4 + 2))
+        v.set(p + 3, w.get(k * 4 + 3))
+        k = k + 1
+    }
+    return 0
+}
+
+fn a2_compress(xt List<int>, mem List<int>, x_blk int, y_blk int, out_r List<int>) int {
+    // Each block is 128 u64 words = 512 ints
+    let xoff = x_blk * 512
+    let yoff = y_blk * 512
+    var r = List<int>.new()
+    var i = 0
+    for (i < 512) {
+        r.push(xor16(xt, mem.get(xoff + i), mem.get(yoff + i)))
+        i = i + 1
+    }
+    out_r.clear()
+    i = 0
+    for (i < 512) { out_r.push(r.get(i)); i = i + 1 }
+
+    var row = 0
+    for (row < 8) {
+        a2_p(xt, out_r, row * 64, 1)
+        row = row + 1
+    }
+    var col = 0
+    for (col < 8) {
+        a2_p(xt, out_r, col * 4, 8)
+        col = col + 1
+    }
+    i = 0
+    for (i < 512) {
+        out_r.set(i, xor16(xt, out_r.get(i), r.get(i)))
+        i = i + 1
+    }
+    return 0
+}
+
+fn a2_bytes_to_block(bs List<int>, mem List<int>, blk_idx int) int {
+    let off = blk_idx * 512
+    var w = 0
+    for (w < 128) {
+        let p = w * 8
+        let w3 = bs.get(p + 1) * 256 + bs.get(p)
+        let w2 = bs.get(p + 3) * 256 + bs.get(p + 2)
+        let w1 = bs.get(p + 5) * 256 + bs.get(p + 4)
+        let w0 = bs.get(p + 7) * 256 + bs.get(p + 6)
+        mem.set(off + w * 4, w0)
+        mem.set(off + w * 4 + 1, w1)
+        mem.set(off + w * 4 + 2, w2)
+        mem.set(off + w * 4 + 3, w3)
+        w = w + 1
+    }
+    return 0
+}
+
+pub fn argon2id_hash(password List<int>, salt List<int>, t_cost int, m_cost_kib int, tag_len int, out_tag List<int>) int {
+    if (t_cost < 1 || m_cost_kib < 8 || tag_len < 4 || tag_len > 1024) {
+        return KDF_ERR_INVALID_ARG()
+    }
+    if (!check_bytes(password) || !check_bytes(salt)) {
+        return KDF_ERR_INVALID_ARG()
+    }
+    var xt = List<int>.new()
+    build_xor4(xt)
+
+    let m_blocks = (m_cost_kib / 4) * 4
+    let seg_len = m_blocks / 4
+
+    // H0 = BLAKE2b-512(p=1, T, m, t, v=0x13, type=2, len(P), P, len(S), S, 0, 0)
+    var h0_in = List<int>.new()
+    push_u32_le(h0_in, 1)
+    push_u32_le(h0_in, tag_len)
+    push_u32_le(h0_in, m_blocks)
+    push_u32_le(h0_in, t_cost)
+    push_u32_le(h0_in, 0x13)
+    push_u32_le(h0_in, 2) // Argon2id
+    push_u32_le(h0_in, password.len())
+    var i = 0
+    for (i < password.len()) { h0_in.push(password.get(i)); i = i + 1 }
+    push_u32_le(h0_in, salt.len())
+    i = 0
+    for (i < salt.len()) { h0_in.push(salt.get(i)); i = i + 1 }
+    push_u32_le(h0_in, 0)
+    push_u32_le(h0_in, 0)
+
+    var h0 = List<int>.new()
+    let rc0 = blake2b_512_bytes(h0_in, h0)
+    if (rc0 != 0) { return rc0 }
+
+    // Allocate memory: m_blocks * 512 ints + 2 scratch blocks (zero_blk at m_blocks, z_blk at m_blocks+1)
+    var mem = List<int>.new()
+    var zi = 0
+    let total_ints = (m_blocks + 2) * 512
+    for (zi < total_ints) { mem.push(0); zi = zi + 1 }
+
+    // B[0] = H'(H0 || 0 || 0), B[1] = H'(H0 || 1 || 0)
+    var b_seed = List<int>.new()
+    var b_bytes = List<int>.new()
+    var bi = 0
+    for (bi < 2) {
+        b_seed.clear()
+        i = 0
+        for (i < 64) { b_seed.push(h0.get(i)); i = i + 1 }
+        push_u32_le(b_seed, bi)
+        push_u32_le(b_seed, 0)
+        blake2b_var_bytes(b_seed, 1024, b_bytes)
+        a2_bytes_to_block(b_bytes, mem, bi)
+        bi = bi + 1
+    }
+
+    var new_blk = List<int>.new()
+    var addr_blk = List<int>.new()
+    var pass = 0
+    for (pass < t_cost) {
+        var slice = 0
+        for (slice < 4) {
+            let is_argon2i = (pass == 0) && (slice < 2)
+            addr_blk.clear()
+            var addr_counter = 0
+            var idx = 0
+            for (idx < seg_len) {
+                let cur = slice * seg_len + idx
+                if (pass == 0 && cur < 2) {
+                    idx = idx + 1
+                    continue
+                }
+                var prev = cur - 1
+                if (cur == 0) { prev = m_blocks - 1 }
+
+                var j1_hi = 0
+                var j1_lo = 0
+                if (is_argon2i) {
+                    if (addr_blk.len() == 0 || (idx % 128) == 0) {
+                        addr_counter = addr_counter + 1
+                        // Build input block at mem[m_blocks+1]
+                        let zoff = (m_blocks + 1) * 512
+                        var k = 0
+                        for (k < 512) { mem.set(zoff + k, 0); k = k + 1 }
+                        mem.set(zoff + 3, pass)
+                        mem.set(zoff + 7, 0)
+                        mem.set(zoff + 11, slice)
+                        mem.set(zoff + 15, m_blocks)
+                        mem.set(zoff + 19, t_cost)
+                        mem.set(zoff + 23, 2)
+                        mem.set(zoff + 27, addr_counter)
+                        var tmp_addr = List<int>.new()
+                        a2_compress(xt, mem, m_blocks, m_blocks + 1, tmp_addr)
+                        k = 0
+                        for (k < 512) { mem.set(zoff + k, tmp_addr.get(k)); k = k + 1 }
+                        a2_compress(xt, mem, m_blocks, m_blocks + 1, addr_blk)
+                    }
+                    let woff = (idx % 128) * 4
+                    j1_hi = addr_blk.get(woff + 2)
+                    j1_lo = addr_blk.get(woff + 3)
+                } else {
+                    let poff = prev * 512
+                    j1_hi = mem.get(poff + 2)
+                    j1_lo = mem.get(poff + 3)
+                }
+
+                // Map 32-bit j1 = (j1_hi, j1_lo) to reference index
+                var ref_area = m_blocks - seg_len + idx - 1
+                if (pass == 0) {
+                    if (slice == 0) { ref_area = cur - 1 } else { ref_area = slice * seg_len + idx - 1 }
+                }
+                let jh = j1_hi.to(i64)
+                let jl = j1_lo.to(i64)
+                let x64 = jh * jh + (2i64 * jh * jl + (jl * jl) / 65536i64) / 65536i64
+                let y64 = (ref_area.to(i64) * x64) / 65536i64 / 65536i64
+                var zz = ref_area - 1 - y64.to(int)
+                if (zz < 0) { zz = 0 }
+                var start_pos = 0
+                if (pass != 0 && slice != 3) { start_pos = (slice + 1) * seg_len }
+                let ref_idx = (start_pos + zz) % m_blocks
+
+                a2_compress(xt, mem, prev, ref_idx, new_blk)
+                let coff = cur * 512
+                if (pass == 0) {
+                    var k = 0
+                    for (k < 512) { mem.set(coff + k, new_blk.get(k)); k = k + 1 }
+                } else {
+                    var k = 0
+                    for (k < 512) { mem.set(coff + k, xor16(xt, mem.get(coff + k), new_blk.get(k))); k = k + 1 }
+                }
+                idx = idx + 1
+            }
+            slice = slice + 1
+        }
+        pass = pass + 1
+    }
+
+    // Finalize: H'(mem[m_blocks - 1] in LE bytes, tag_len)
+    let loff = (m_blocks - 1) * 512
+    var last_bytes = List<int>.new()
+    var w = 0
+    for (w < 128) {
+        let w0 = mem.get(loff + w * 4)
+        let w1 = mem.get(loff + w * 4 + 1)
+        let w2 = mem.get(loff + w * 4 + 2)
+        let w3 = mem.get(loff + w * 4 + 3)
+        last_bytes.push(w3 % 256); last_bytes.push(w3 / 256)
+        last_bytes.push(w2 % 256); last_bytes.push(w2 / 256)
+        last_bytes.push(w1 % 256); last_bytes.push(w1 / 256)
+        last_bytes.push(w0 % 256); last_bytes.push(w0 / 256)
+        w = w + 1
+    }
+    return blake2b_var_bytes(last_bytes, tag_len, out_tag)
+}

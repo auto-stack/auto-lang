@@ -2,7 +2,7 @@
 
 > 由 `scripts/gen_ace_stdlib_api_docs.py` 从 `stdlib/ace/{asm,sys,avc}/*.at` 确定性生成；
 > `python scripts/gen_ace_stdlib_api_docs.py --check` 强制校验零漂移（PLAN-1235）。
-> 统计：共 **95** 个模块文件、**1522** 个公开导出函数/原型。
+> 统计：共 **99** 个模块文件、**1573** 个公开导出函数/原型。
 
 
 ## 1. L0/L2/L3 纯 Auto 装配模块（`stdlib/ace/asm/`，零 OS 依赖）
@@ -418,6 +418,29 @@ pub fn aead_chacha20_poly1305_seal(key32 List<int>, nonce12 List<int>, aad List<
 pub fn aead_chacha20_poly1305_open(key32 List<int>, nonce12 List<int>, aad List<int>, ciphertext List<int>, tag16 List<int>, out_pt List<int>) int
 ```
 
+### `std.cryptox` (`stdlib/ace/asm/cryptox.at`)
+
+> ACE assembled stdlib L3 Pure-Auto Advanced Cryptography module (PLAN-1245): - SHA-512 / SHA-384 / HMAC-SHA512 (FIPS 180-4 / RFC 2104)
+
+```auto
+pub fn CRYPTOX_OK() int
+pub fn CRYPTOX_ERR_INVALID_ARG() int
+pub fn CRYPTOX_ERR_AUTH_FAILED() int
+pub fn cryptox_bytes_to_hex(bs List<int>) Str
+pub fn sha512_bytes(data List<int>, out List<int>) int
+pub fn sha512_hex(data List<int>) Str
+pub fn sha384_bytes(data List<int>, out List<int>) int
+pub fn sha384_hex(data List<int>) Str
+pub fn hmac_sha512_bytes(key List<int>, msg List<int>, out List<int>) int
+pub fn hmac_sha512_hex(key List<int>, msg List<int>) Str
+pub fn blake3_hash(data List<int>, out List<int>) int
+pub fn blake3_hex(data List<int>) Str
+pub fn blake3_keyed_hash(key32 List<int>, data List<int>, out List<int>) int
+pub fn blake3_derive_key(context List<int>, key_material List<int>, out List<int>) int
+pub fn aes_gcm_seal(key List<int>, nonce12 List<int>, aad List<int>, pt List<int>, out_ct List<int>, out_tag16 List<int>) int
+pub fn aes_gcm_open(key List<int>, nonce12 List<int>, aad List<int>, ct List<int>, tag16 List<int>, out_pt List<int>) int
+```
+
 ### `std.csvstream` (`stdlib/ace/asm/csvstream.at`)
 
 > ACE assembled stdlib streaming RFC 4180 CSV parser (PLAN-1204): Single-source pure-Auto incremental CSV row lexer over scalar codepoint buffer,
@@ -499,6 +522,23 @@ pub fn tee_crc32_read(lr List<int>, r List<int>, src_store List<int>, crc_st Lis
 pub fn tee_sha256_read(lr List<int>, r List<int>, src_store List<int>, sha_st List<int>, out List<int>, max_n int) int
 pub fn pipeline_limit_tee_crc32_bufwrite(r List<int>, src_store List<int>, limit int, crc_st List<int>, bw List<int>, w List<int>, dst_store List<int>, bw_buf List<int>, chunk_size int) int
 pub fn pipeline_limit_tee_sha256_bufwrite(r List<int>, src_store List<int>, limit int, sha_st List<int>, bw List<int>, w List<int>, dst_store List<int>, bw_buf List<int>, chunk_size int) int
+```
+
+### `std.ecc` (`stdlib/ace/asm/ecc.at`)
+
+> ACE assembled stdlib L3 Pure-Auto Elliptic Curve Cryptography module (PLAN-1245): - X25519 ECDH (RFC 7748)
+
+```auto
+pub fn ECC_OK() int
+pub fn ECC_ERR_INVALID_ARG() int
+pub fn ECC_ERR_VERIFY_FAILED() int
+pub fn ECC_ERR_ALL_ZERO() int
+pub fn x25519_scalarmult(scalar32 List<int>, u_coord32 List<int>, out32 List<int>) int
+pub fn x25519_public_key(scalar32 List<int>, out32 List<int>) int
+pub fn ed25519_public_key(seed32 List<int>, out_pk32 List<int>) int
+pub fn ed25519_sign_with_pk(seed32 List<int>, pk32 List<int>, msg List<int>, out_sig64 List<int>) int
+pub fn ed25519_sign(seed32 List<int>, msg List<int>, out_sig64 List<int>) int
+pub fn ed25519_verify(pk32 List<int>, msg List<int>, sig64 List<int>) int
 ```
 
 ### `std.error` (`stdlib/ace/asm/error.at`)
@@ -672,6 +712,24 @@ pub fn json_stream_finish(st List<int>) int
 pub fn json_stream_next_token(buf List<int>, st List<int>, out_text List<Str>) int
 pub fn json_is_exact_u64(lex Str) bool
 pub fn json_is_exact_i64(lex Str) bool
+```
+
+### `std.kdf` (`stdlib/ace/asm/kdf.at`)
+
+> ACE assembled stdlib L3 Pure-Auto Key Derivation Functions module (PLAN-1245): - BLAKE2b-512 & variable-length BLAKE2b H' (RFC 7693 / RFC 9106)
+
+```auto
+pub fn KDF_OK() int
+pub fn KDF_ERR_INVALID_ARG() int
+pub fn blake2b_hash(data List<int>, out_len int, out List<int>) int
+pub fn blake2b_512_bytes(data List<int>, out List<int>) int
+pub fn blake2b_512_hex(data List<int>) Str
+pub fn blake2b_var_bytes(data List<int>, out_len int, out List<int>) int
+pub fn pbkdf2_sha256_bytes(password List<int>, salt List<int>, iters int, dk_len int, out List<int>) int
+pub fn pbkdf2_sha256_hex(password List<int>, salt List<int>, iters int, dk_len int) Str
+pub fn pbkdf2_sha512_bytes(password List<int>, salt List<int>, iters int, dk_len int, out List<int>) int
+pub fn pbkdf2_sha512_hex(password List<int>, salt List<int>, iters int, dk_len int) Str
+pub fn argon2id_hash(password List<int>, salt List<int>, t_cost int, m_cost_kib int, tag_len int, out_tag List<int>) int
 ```
 
 ### `std.list` (`stdlib/ace/asm/list.at`)
@@ -1246,6 +1304,27 @@ pub fn ws_decode_frame(buf List<int>, off int, out_meta List<int>, out_payload L
 pub fn ws_is_valid_close_code(code int) bool
 pub fn ws_encode_close(code int, reason Str, out List<int>) int
 pub fn ws_close_code(payload List<int>) int
+```
+
+### `std.x509` (`stdlib/ace/asm/x509.at`)
+
+> ACE assembled stdlib L3 Pure-Auto PEM / ASN.1 DER / X.509 v3 module (PLAN-1245): - PEM encode/decode (RFC 7468)
+
+```auto
+pub fn X509_OK() int
+pub fn X509_ERR_INVALID_PEM() int
+pub fn X509_ERR_INVALID_DER() int
+pub fn X509_ERR_UNSUPPORTED() int
+pub fn X509_ERR_VERIFY_FAILED() int
+pub fn pem_encode(label Str, der List<int>) Str
+pub fn pem_decode(pem_text Str, out_labels List<Str>, out_der List<int>) int
+pub fn der_read_tlv(buf List<int>, pos int, out_hdr List<int>) int
+pub fn der_decode_oid(buf List<int>, val_off int, val_len int) Str
+pub fn der_read_int_hex(buf List<int>, val_off int, val_len int) Str
+pub fn der_read_str(buf List<int>, val_off int, val_len int) Str
+pub fn x509_parse_der(der List<int>, out_fields List<Str>, out_tbs_bounds List<int>, out_spki_pk List<int>, out_sig List<int>, out_sans List<Str>) int
+pub fn x509_parse_pem(pem_text Str, out_fields List<Str>, out_tbs_bounds List<int>, out_spki_pk List<int>, out_sig List<int>, out_sans List<Str>) int
+pub fn x509_verify_ed25519_self_signed(der List<int>) int
 ```
 
 ## 2. L1 系统与宿主服务模块（`stdlib/ace/sys/`）

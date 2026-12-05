@@ -1,0 +1,839 @@
+// ACE assembled stdlib L3 Pure-Auto Elliptic Curve Cryptography module (PLAN-1245):
+// - X25519 ECDH (RFC 7748)
+// - Ed25519 Signatures (RFC 8032)
+// Zero OS/platform imports; 16-limb 16-bit arithmetic with i64 accumulator.
+
+use std.cryptox.sha512_bytes
+
+pub fn ECC_OK() int { return 0 }
+pub fn ECC_ERR_INVALID_ARG() int { return -3 }
+pub fn ECC_ERR_VERIFY_FAILED() int { return -16 }
+pub fn ECC_ERR_ALL_ZERO() int { return -18 }
+
+fn check_bytes(bs List<int>) bool {
+    var i = 0
+    let n = bs.len()
+    for (i < n) {
+        let b = bs.get(i)
+        if (b < 0 || b > 255) { return false }
+        i = i + 1
+    }
+    return true
+}
+
+fn fe_zero() List<int> {
+    var r = List<int>.new()
+    var i = 0
+    for (i < 16) { r.push(0); i = i + 1 }
+    return r
+}
+
+fn fe_one() List<int> {
+    var r = fe_zero()
+    r.set(0, 1)
+    return r
+}
+
+fn fe_copy(a List<int>) List<int> {
+    var r = List<int>.new()
+    var i = 0
+    for (i < 16) { r.push(a.get(i)); i = i + 1 }
+    return r
+}
+
+fn fe_from_bytes(bs List<int>, off int) List<int> {
+    var r = List<int>.new()
+    var i = 0
+    for (i < 16) {
+        let lo = bs.get(off + i * 2)
+        let hi = bs.get(off + i * 2 + 1)
+        r.push(lo + hi * 256)
+        i = i + 1
+    }
+    r.set(15, r.get(15) % 32768)
+    return r
+}
+
+fn fe_carry(r List<int>) List<int> {
+    var c = 0i64
+    var i = 0
+    for (i < 16) {
+        let v = r.get(i).to(i64) + c
+        var q = (v - 65535i64) / 65536i64
+        if (v >= 0i64) { q = v / 65536i64 }
+        r.set(i, (v - q * 65536i64).to(int))
+        c = q
+        i = i + 1
+    }
+    let top = r.get(15)
+    let hi_bit = top / 32768
+    r.set(15, top % 32768)
+    var c2 = c * 38i64 + hi_bit.to(i64) * 19i64
+    i = 0
+    for (i < 16 && c2 != 0i64) {
+        let v = r.get(i).to(i64) + c2
+        var q = (v - 65535i64) / 65536i64
+        if (v >= 0i64) { q = v / 65536i64 }
+        r.set(i, (v - q * 65536i64).to(int))
+        c2 = q
+        i = i + 1
+    }
+    return r
+}
+
+fn fe_reduce(a List<int>) List<int> {
+    var r = fe_carry(fe_copy(a))
+    r = fe_carry(r)
+    // Canonical subtraction of p = 2^255 - 19 if r >= p
+    var t = fe_zero()
+    var s0 = r.get(0) + 19
+    t.set(0, s0 % 65536)
+    var car = s0 / 65536
+    var i = 1
+    for (i < 15) {
+        let s = r.get(i) + car
+        t.set(i, s % 65536)
+        car = s / 65536
+        i = i + 1
+    }
+    let s15 = r.get(15) + car - 32768
+    if (s15 >= 0) {
+        t.set(15, s15)
+        return t
+    }
+    return r
+}
+
+fn fe_to_bytes(a List<int>, out List<int>) int {
+    let r = fe_reduce(a)
+    out.clear()
+    var i = 0
+    for (i < 16) {
+        let w = r.get(i)
+        out.push(w % 256)
+        out.push(w / 256)
+        i = i + 1
+    }
+    return 0
+}
+
+fn fe_add(a List<int>, b List<int>) List<int> {
+    var r = List<int>.new()
+    var c = 0
+    var i = 0
+    for (i < 16) {
+        let s = a.get(i) + b.get(i) + c
+        r.push(s % 65536)
+        c = s / 65536
+        i = i + 1
+    }
+    if (c > 0) {
+        var c2 = c * 38
+        i = 0
+        for (i < 16 && c2 > 0) {
+            let s = r.get(i) + c2
+            r.set(i, s % 65536)
+            c2 = s / 65536
+            i = i + 1
+        }
+    }
+    return fe_carry(r)
+}
+
+fn fe_sub(a List<int>, b List<int>) List<int> {
+    // r = a - b + 2*p (2*p = 2^256 - 38)
+    var r = List<int>.new()
+    var c = -38i64
+    var i = 0
+    for (i < 16) {
+        let v = a.get(i).to(i64) - b.get(i).to(i64) + c
+        var q = (v - 65535i64) / 65536i64
+        if (v >= 0i64) { q = v / 65536i64 }
+        r.push((v - q * 65536i64).to(int))
+        c = q
+        i = i + 1
+    }
+    // Add 2^256 -> c += 1
+    c = c + 1i64
+    if (c != 0i64) {
+        var c2 = c * 38i64
+        i = 0
+        for (i < 16 && c2 != 0i64) {
+            let v = r.get(i).to(i64) + c2
+            var q = (v - 65535i64) / 65536i64
+        if (v >= 0i64) { q = v / 65536i64 }
+            r.set(i, (v - q * 65536i64).to(int))
+            c2 = q
+            i = i + 1
+        }
+    }
+    return fe_carry(r)
+}
+
+fn fe_neg(a List<int>) List<int> {
+    return fe_sub(fe_zero(), a)
+}
+
+fn fe_mul(a List<int>, b List<int>) List<int> {
+    var r = List<int>.new()
+    var acc = 0i64
+    var k = 0
+    for (k < 16) {
+        var i = 0
+        for (i <= k) {
+            acc = acc + a.get(i).to(i64) * b.get(k - i).to(i64)
+            i = i + 1
+        }
+        i = k + 1
+        for (i < 16) {
+            acc = acc + 38i64 * a.get(i).to(i64) * b.get(16 + k - i).to(i64)
+            i = i + 1
+        }
+        r.push((acc % 65536i64).to(int))
+        acc = acc / 65536i64
+        k = k + 1
+    }
+    var fold = acc * 38i64
+    k = 0
+    for (k < 16 && fold != 0i64) {
+        let v = r.get(k).to(i64) + fold
+        r.set(k, (v % 65536i64).to(int))
+        fold = v / 65536i64
+        k = k + 1
+    }
+    return fe_carry(r)
+}
+
+fn fe_sq(a List<int>) List<int> {
+    let b = fe_copy(a)
+    return fe_mul(a, b)
+}
+
+fn fe_inv(z List<int>) List<int> {
+    // z^(p - 2) where p - 2 = 2^255 - 21
+    let z2 = fe_sq(z)
+    let z9 = fe_mul(fe_sq(fe_sq(z2)), z)
+    let z11 = fe_mul(z9, z2)
+    let z2_5_0 = fe_mul(fe_sq(z11), z9)
+    var t = fe_sq(z2_5_0)
+    var i = 1
+    for (i < 5) { t = fe_sq(t); i = i + 1 }
+    let z2_10_0 = fe_mul(t, z2_5_0)
+    t = fe_sq(z2_10_0)
+    i = 1
+    for (i < 10) { t = fe_sq(t); i = i + 1 }
+    let z2_20_0 = fe_mul(t, z2_10_0)
+    t = fe_sq(z2_20_0)
+    i = 1
+    for (i < 20) { t = fe_sq(t); i = i + 1 }
+    let z2_40_0 = fe_mul(t, z2_20_0)
+    t = fe_sq(z2_40_0)
+    i = 1
+    for (i < 10) { t = fe_sq(t); i = i + 1 }
+    let z2_50_0 = fe_mul(t, z2_10_0)
+    t = fe_sq(z2_50_0)
+    i = 1
+    for (i < 50) { t = fe_sq(t); i = i + 1 }
+    let z2_100_0 = fe_mul(t, z2_50_0)
+    t = fe_sq(z2_100_0)
+    i = 1
+    for (i < 100) { t = fe_sq(t); i = i + 1 }
+    let z2_200_0 = fe_mul(t, z2_100_0)
+    t = fe_sq(z2_200_0)
+    i = 1
+    for (i < 50) { t = fe_sq(t); i = i + 1 }
+    let z2_250_0 = fe_mul(t, z2_50_0)
+    t = fe_sq(z2_250_0)
+    i = 1
+    for (i < 5) { t = fe_sq(t); i = i + 1 }
+    return fe_mul(t, z11)
+}
+
+fn fe_cswap(a List<int>, b List<int>, swap int) int {
+    if (swap == 0) { return 0 }
+    var i = 0
+    for (i < 16) {
+        let t = a.get(i)
+        a.set(i, b.get(i))
+        b.set(i, t)
+        i = i + 1
+    }
+    return 0
+}
+
+fn fe_eq(a List<int>, b List<int>) bool {
+    let ra = fe_reduce(a)
+    let rb = fe_reduce(b)
+    var i = 0
+    for (i < 16) {
+        if (ra.get(i) != rb.get(i)) { return false }
+        i = i + 1
+    }
+    return true
+}
+
+// ---- 1. X25519 (RFC 7748) --------------------------------------------------
+
+pub fn x25519_scalarmult(scalar32 List<int>, u_coord32 List<int>, out32 List<int>) int {
+    if (scalar32.len() != 32 || u_coord32.len() != 32 || !check_bytes(scalar32) || !check_bytes(u_coord32)) {
+        return ECC_ERR_INVALID_ARG()
+    }
+    var k = List<int>.new()
+    var i = 0
+    for (i < 32) { k.push(scalar32.get(i)); i = i + 1 }
+    k.set(0, (k.get(0) / 8) * 8)
+    k.set(31, (k.get(31) % 64) + 64)
+
+    let x1 = fe_from_bytes(u_coord32, 0)
+    var x2 = fe_one()
+    var z2 = fe_zero()
+    var x3 = fe_copy(x1)
+    var z3 = fe_one()
+    var a24 = fe_zero()
+    a24.set(0, 121665 % 65536)
+    a24.set(1, 121665 / 65536)
+
+    var swap = 0
+    var t = 254
+    for (t >= 0) {
+        let kb = k.get(t / 8)
+        let bit_shift = t % 8
+        var p2 = 1
+        var s = 0
+        for (s < bit_shift) { p2 = p2 * 2; s = s + 1 }
+        let kt = (kb / p2) % 2
+        if (swap != kt) {
+            fe_cswap(x2, x3, 1)
+            fe_cswap(z2, z3, 1)
+        }
+        swap = kt
+
+        let a = fe_add(x2, z2)
+        let aa = fe_sq(a)
+        let b = fe_sub(x2, z2)
+        let bb = fe_sq(b)
+        let e = fe_sub(aa, bb)
+        let c = fe_add(x3, z3)
+        let d = fe_sub(x3, z3)
+        let da = fe_mul(d, a)
+        let cb = fe_mul(c, b)
+        x3 = fe_sq(fe_add(da, cb))
+        z3 = fe_mul(x1, fe_sq(fe_sub(da, cb)))
+        x2 = fe_mul(aa, bb)
+        z2 = fe_mul(e, fe_add(aa, fe_mul(a24, e)))
+        t = t - 1
+    }
+    if (swap != 0) {
+        fe_cswap(x2, x3, 1)
+        fe_cswap(z2, z3, 1)
+    }
+    let res = fe_mul(x2, fe_inv(z2))
+    fe_to_bytes(res, out32)
+    var nz = 0
+    i = 0
+    for (i < 32) { nz = nz + out32.get(i); i = i + 1 }
+    if (nz == 0) { return ECC_ERR_ALL_ZERO() }
+    return 0
+}
+
+pub fn x25519_public_key(scalar32 List<int>, out32 List<int>) int {
+    var base = List<int>.new()
+    base.push(9)
+    var i = 1
+    for (i < 32) { base.push(0); i = i + 1 }
+    return x25519_scalarmult(scalar32, base, out32)
+}
+
+// ---- 2. Ed25519 (RFC 8032) -------------------------------------------------
+
+fn fe_const_d() List<int> {
+    // d = -121665 / 121666 mod p = 0x52036cee2b6ffe738cc740797779e89800700a4d4141d8ab75eb4dca135978a3
+    var r = List<int>.new()
+    r.push(0x78a3); r.push(0x1359); r.push(0x4dca); r.push(0x75eb)
+    r.push(0xd8ab); r.push(0x4141); r.push(0x0a4d); r.push(0x0070)
+    r.push(0xe898); r.push(0x7779); r.push(0x4079); r.push(0x8cc7)
+    r.push(0xfe73); r.push(0x2b6f); r.push(0x6cee); r.push(0x5203)
+    return r
+}
+
+fn fe_const_2d() List<int> {
+    let d = fe_const_d()
+    let d2 = fe_copy(d)
+    return fe_add(d, d2)
+}
+
+fn fe_const_sqrt_m1() List<int> {
+    // sqrt(-1) mod p = 0x2b8324804fc1df0b2b4d00993dfbd7a72f431806ad2fe478c4ee1b274a0ea0b0
+    var r = List<int>.new()
+    r.push(0xa0b0); r.push(0x4a0e); r.push(0x1b27); r.push(0xc4ee)
+    r.push(0xe478); r.push(0xad2f); r.push(0x1806); r.push(0x2f43)
+    r.push(0xd7a7); r.push(0x3dfb); r.push(0x0099); r.push(0x2b4d)
+    r.push(0xdf0b); r.push(0x4fc1); r.push(0x2480); r.push(0x2b83)
+    return r
+}
+
+fn fe_base_x() List<int> {
+    // Gx = 0x216936d3cd6e53fec0a4e231fdd6dc5c692cc7609525a7b2c9562d608f25d51a
+    var r = List<int>.new()
+    r.push(0xd51a); r.push(0x8f25); r.push(0x2d60); r.push(0xc956)
+    r.push(0xa7b2); r.push(0x9525); r.push(0xc760); r.push(0x692c)
+    r.push(0xdc5c); r.push(0xfdd6); r.push(0xe231); r.push(0xc0a4)
+    r.push(0x53fe); r.push(0xcd6e); r.push(0x36d3); r.push(0x2169)
+    return r
+}
+
+fn fe_base_y() List<int> {
+    // Gy = 4/5 mod p = 0x6666666666666666666666666666666666666666666666666666666666666658
+    var r = List<int>.new()
+    r.push(0x6658)
+    var i = 1
+    for (i < 16) { r.push(0x6666); i = i + 1 }
+    return r
+}
+
+// Extended point represented as 4 * 16 = 64 ints: [X(0..16), Y(16..32), Z(32..48), T(48..64)]
+fn pt_new(x List<int>, y List<int>, z List<int>, t List<int>) List<int> {
+    var p = List<int>.new()
+    var i = 0
+    for (i < 16) { p.push(x.get(i)); i = i + 1 }
+    i = 0
+    for (i < 16) { p.push(y.get(i)); i = i + 1 }
+    i = 0
+    for (i < 16) { p.push(z.get(i)); i = i + 1 }
+    i = 0
+    for (i < 16) { p.push(t.get(i)); i = i + 1 }
+    return p
+}
+
+fn pt_slice(p List<int>, off int) List<int> {
+    var r = List<int>.new()
+    var i = 0
+    for (i < 16) { r.push(p.get(off + i)); i = i + 1 }
+    return r
+}
+
+fn pt_neutral() List<int> {
+    return pt_new(fe_zero(), fe_one(), fe_one(), fe_zero())
+}
+
+fn pt_base() List<int> {
+    let x = fe_base_x()
+    let y = fe_base_y()
+    return pt_new(x, y, fe_one(), fe_mul(x, y))
+}
+
+fn pt_add(p List<int>, q List<int>, d2 List<int>) List<int> {
+    let x1 = pt_slice(p, 0); let y1 = pt_slice(p, 16); let z1 = pt_slice(p, 32); let t1 = pt_slice(p, 48)
+    let x2 = pt_slice(q, 0); let y2 = pt_slice(q, 16); let z2 = pt_slice(q, 32); let t2 = pt_slice(q, 48)
+
+    let a = fe_mul(fe_sub(y1, x1), fe_sub(y2, x2))
+    let b = fe_mul(fe_add(y1, x1), fe_add(y2, x2))
+    let c = fe_mul(fe_mul(t1, d2), t2)
+    let z1c = fe_copy(z1)
+    let d = fe_mul(fe_add(z1, z1c), z2)
+    let e = fe_sub(b, a)
+    let f = fe_sub(d, c)
+    let g = fe_add(d, c)
+    let h = fe_add(b, a)
+    return pt_new(fe_mul(e, f), fe_mul(g, h), fe_mul(f, g), fe_mul(e, h))
+}
+
+fn pt_double(p List<int>) List<int> {
+    let x1 = pt_slice(p, 0); let y1 = pt_slice(p, 16); let z1 = pt_slice(p, 32)
+    let a = fe_sq(x1)
+    let b = fe_sq(y1)
+    let z1s = fe_sq(z1)
+    let z1sc = fe_copy(z1s)
+    let c = fe_add(z1s, z1sc)
+    let h = fe_add(a, b)
+    let e = fe_sub(h, fe_sq(fe_add(x1, y1)))
+    let g = fe_sub(a, b)
+    let f = fe_add(c, g)
+    return pt_new(fe_mul(e, f), fe_mul(g, h), fe_mul(f, g), fe_mul(e, h))
+}
+
+fn pt_scalarmult(p List<int>, scalar32 List<int>, d2 List<int>) List<int> {
+    // 4-bit fixed window: precompute 1..15 * P in flat table (15 * 64 ints)
+    var table = List<int>.new()
+    var cur = pt_slice_64(p, 0)
+    var w = 1
+    for (w <= 15) {
+        var j = 0
+        for (j < 64) { table.push(cur.get(j)); j = j + 1 }
+        if (w < 15) { cur = pt_add(cur, p, d2) }
+        w = w + 1
+    }
+    var acc = pt_neutral()
+    var bi = 31
+    for (bi >= 0) {
+        let sb = scalar32.get(bi)
+        var half = 1
+        for (half >= 0) {
+            var nib = sb % 16
+            if (half == 1) { nib = sb / 16 }
+            acc = pt_double(acc)
+            acc = pt_double(acc)
+            acc = pt_double(acc)
+            acc = pt_double(acc)
+            if (nib > 0) {
+                var tp = pt_slice_64(table, (nib - 1) * 64)
+                acc = pt_add(acc, tp, d2)
+            }
+            half = half - 1
+        }
+        bi = bi - 1
+    }
+    return acc
+}
+
+fn pt_slice_64(tab List<int>, off int) List<int> {
+    var r = List<int>.new()
+    var i = 0
+    for (i < 64) { r.push(tab.get(off + i)); i = i + 1 }
+    return r
+}
+
+fn pt_double_scalarmult(b_pt List<int>, s32 List<int>, neg_a List<int>, k32 List<int>, d2 List<int>) List<int> {
+    // Shamir's trick: compute [s]B - [k]A in a single 256-step loop
+    let b_plus_nega = pt_add(b_pt, neg_a, d2)
+    var acc = pt_neutral()
+    var bit = 255
+    for (bit >= 0) {
+        acc = pt_double(acc)
+        let byte_idx = bit / 8
+        let sh = bit % 8
+        var pw = 1
+        var c = 0
+        for (c < sh) { pw = pw * 2; c = c + 1 }
+        let sb = (s32.get(byte_idx) / pw) % 2
+        let kb = (k32.get(byte_idx) / pw) % 2
+        if (sb == 1 && kb == 1) {
+            acc = pt_add(acc, b_plus_nega, d2)
+        } else {
+            if (sb == 1) {
+                acc = pt_add(acc, b_pt, d2)
+            } else {
+                if (kb == 1) {
+                    acc = pt_add(acc, neg_a, d2)
+                }
+            }
+        }
+        bit = bit - 1
+    }
+    return acc
+}
+
+fn pt_encode(p List<int>, out32 List<int>) int {
+    let zi = fe_inv(pt_slice(p, 32))
+    let x = fe_reduce(fe_mul(pt_slice(p, 0), zi))
+    let y = fe_reduce(fe_mul(pt_slice(p, 16), zi))
+    fe_to_bytes(y, out32)
+    let x_lsb = x.get(0) % 2
+    if (x_lsb == 1) {
+        out32.set(31, (out32.get(31) % 128) + 128)
+    }
+    return 0
+}
+
+fn pt_decode(bs List<int>) List<int> {
+    // Returns 64-int point on success, or empty list on invalid encoding
+    var y = fe_from_bytes(bs, 0)
+    // Check canonical y < p (fe_from_bytes masks bit 255; verify raw y < p)
+    var raw_y_lo = List<int>.new()
+    fe_to_bytes(y, raw_y_lo)
+    var i = 0
+    for (i < 31) {
+        if (raw_y_lo.get(i) != bs.get(i)) { return List<int>.new() }
+        i = i + 1
+    }
+    if (raw_y_lo.get(31) != (bs.get(31) % 128)) { return List<int>.new() }
+
+    let x_sign = bs.get(31) / 128
+    let y2 = fe_sq(y)
+    let u = fe_sub(y2, fe_one())
+    let v = fe_add(fe_mul(fe_const_d(), y2), fe_one())
+    let v3 = fe_mul(fe_sq(v), v)
+    let v7 = fe_mul(fe_sq(v3), v)
+    // x = (u * v^3) * (u * v^7)^((p-5)/8)
+    let uv7 = fe_mul(u, v7)
+    // (p - 5) / 8 = 2^252 - 3: compute via square-and-multiply from bytes
+    var exp = List<int>.new()
+    exp.push(0xfd)
+    i = 1
+    for (i < 31) { exp.push(0xff); i = i + 1 }
+    exp.push(0x0f)
+
+    var r = fe_one()
+    var base = uv7
+    i = 0
+    for (i < 252) {
+        let eb = exp.get(i / 8)
+        let sh = i % 8
+        var pw = 1
+        var k = 0
+        for (k < sh) { pw = pw * 2; k = k + 1 }
+        if ((eb / pw) % 2 == 1) { r = fe_mul(r, base) }
+        base = fe_sq(base)
+        i = i + 1
+    }
+    var x = fe_mul(fe_mul(u, v3), r)
+    let vx2 = fe_mul(v, fe_sq(x))
+    if (!fe_eq(vx2, u)) {
+        if (fe_eq(vx2, fe_neg(u))) {
+            x = fe_mul(x, fe_const_sqrt_m1())
+        } else {
+            return List<int>.new()
+        }
+    }
+    let rx = fe_reduce(x)
+    var is_zero = true
+    i = 0
+    for (i < 16) { if (rx.get(i) != 0) { is_zero = false }; i = i + 1 }
+    if (is_zero && x_sign == 1) { return List<int>.new() }
+    if ((rx.get(0) % 2) != x_sign) { x = fe_neg(x) }
+    return pt_new(x, y, fe_one(), fe_mul(x, y))
+}
+
+fn sc_const_l() List<int> {
+    // L = 2^252 + 27742317777372353535851937790883648493 (32 bytes LE)
+    var l = List<int>.new()
+    l.push(0xed); l.push(0xd3); l.push(0xf5); l.push(0x5c)
+    l.push(0x1a); l.push(0x63); l.push(0x12); l.push(0x58)
+    l.push(0xd6); l.push(0x9c); l.push(0xf7); l.push(0xa2)
+    l.push(0xde); l.push(0xf9); l.push(0xde); l.push(0x14)
+    l.push(0x00); l.push(0x00); l.push(0x00); l.push(0x00)
+    l.push(0x00); l.push(0x00); l.push(0x00); l.push(0x00)
+    l.push(0x00); l.push(0x00); l.push(0x00); l.push(0x00)
+    l.push(0x00); l.push(0x00); l.push(0x00); l.push(0x10)
+    return l
+}
+
+fn sc_lt_l(s32 List<int>) bool {
+    let l = sc_const_l()
+    var i = 31
+    for (i >= 0) {
+        if (s32.get(i) < l.get(i)) { return true }
+        if (s32.get(i) > l.get(i)) { return false }
+        i = i - 1
+    }
+    return false
+}
+
+fn sc_reduce64(h64 List<int>, out32 List<int>) int {
+    // Reduce 64-byte LE integer mod L using shift-and-subtract (bit 511 down to 252)
+    let l = sc_const_l()
+    var x = List<int>.new()
+    var i = 0
+    for (i < 64) { x.push(h64.get(i)); i = i + 1 }
+
+    // Subtract shifted L from bit 259 down to 0? Wait: L has top bit at 252, so shifts s = 259 down to 0
+    var s = 259
+    for (s >= 0) {
+        // Build shifted L << s in 65 bytes and compare x >= (L << s)
+        let byte_sh = s / 8
+        let bit_sh = s % 8
+        var pw = 1
+        var k = 0
+        for (k < bit_sh) { pw = pw * 2; k = k + 1 }
+
+        var sl = List<int>.new()
+        var zi = 0
+        for (zi < 65) { sl.push(0); zi = zi + 1 }
+        var carry = 0
+        i = 0
+        for (i < 32) {
+            let v = l.get(i) * pw + carry
+            if (i + byte_sh < 65) { sl.set(i + byte_sh, v % 256) }
+            carry = v / 256
+            i = i + 1
+        }
+        if (32 + byte_sh < 65) { sl.set(32 + byte_sh, carry) }
+
+        var ge = (sl.get(64) == 0)
+        if (ge) {
+            i = 63
+            for (i >= 0) {
+                if (x.get(i) > sl.get(i)) { break }
+                if (x.get(i) < sl.get(i)) { ge = false; break }
+                i = i - 1
+            }
+        }
+        if (ge) {
+            var borrow = 0
+            i = 0
+            for (i < 64) {
+                let d = x.get(i) - sl.get(i) - borrow
+                if (d < 0) {
+                    x.set(i, d + 256)
+                    borrow = 1
+                } else {
+                    x.set(i, d)
+                    borrow = 0
+                }
+                i = i + 1
+            }
+        }
+        s = s - 1
+    }
+    out32.clear()
+    i = 0
+    for (i < 32) { out32.push(x.get(i)); i = i + 1 }
+    return 0
+}
+
+fn sc_muladd(a32 List<int>, b32 List<int>, c32 List<int>, out32 List<int>) int {
+    // (a * b + c) mod L
+    var prod = List<int>.new()
+    var i = 0
+    for (i < 64) { prod.push(0); i = i + 1 }
+    i = 0
+    for (i < 32) {
+        prod.set(i, c32.get(i))
+        i = i + 1
+    }
+    i = 0
+    for (i < 32) {
+        var carry = 0
+        let ai = a32.get(i)
+        var j = 0
+        for (j < 32) {
+            let v = prod.get(i + j) + ai * b32.get(j) + carry
+            prod.set(i + j, v % 256)
+            carry = v / 256
+            j = j + 1
+        }
+        var k = i + 32
+        for (carry > 0 && k < 64) {
+            let v = prod.get(k) + carry
+            prod.set(k, v % 256)
+            carry = v / 256
+            k = k + 1
+        }
+        i = i + 1
+    }
+    return sc_reduce64(prod, out32)
+}
+
+fn clamp_scalar(h32 List<int>, s32 List<int>) int {
+    s32.clear()
+    var i = 0
+    for (i < 32) { s32.push(h32.get(i)); i = i + 1 }
+    s32.set(0, (s32.get(0) / 8) * 8)
+    s32.set(31, (s32.get(31) % 64) + 64)
+    return 0
+}
+
+pub fn ed25519_public_key(seed32 List<int>, out_pk32 List<int>) int {
+    if (seed32.len() != 32 || !check_bytes(seed32)) { return ECC_ERR_INVALID_ARG() }
+    var h = List<int>.new()
+    let rc = sha512_bytes(seed32, h)
+    if (rc != 0) { return rc }
+    var a = List<int>.new()
+    clamp_scalar(h, a)
+    let d2 = fe_const_2d()
+    let p = pt_scalarmult(pt_base(), a, d2)
+    return pt_encode(p, out_pk32)
+}
+
+pub fn ed25519_sign_with_pk(seed32 List<int>, pk32 List<int>, msg List<int>, out_sig64 List<int>) int {
+    if (seed32.len() != 32 || pk32.len() != 32 || !check_bytes(seed32) || !check_bytes(pk32) || !check_bytes(msg)) {
+        return ECC_ERR_INVALID_ARG()
+    }
+    var h = List<int>.new()
+    let rc = sha512_bytes(seed32, h)
+    if (rc != 0) { return rc }
+    var a = List<int>.new()
+    clamp_scalar(h, a)
+
+    // r = SHA512(prefix(h[32..64]) || msg) mod L
+    var r_in = List<int>.new()
+    var i = 32
+    for (i < 64) { r_in.push(h.get(i)); i = i + 1 }
+    i = 0
+    for (i < msg.len()) { r_in.push(msg.get(i)); i = i + 1 }
+    var r_hash = List<int>.new()
+    sha512_bytes(r_in, r_hash)
+    var r = List<int>.new()
+    sc_reduce64(r_hash, r)
+
+    let d2 = fe_const_2d()
+    var r_enc = List<int>.new()
+    pt_encode(pt_scalarmult(pt_base(), r, d2), r_enc)
+
+    // k = SHA512(R || A || msg) mod L
+    var k_in = List<int>.new()
+    i = 0
+    for (i < 32) { k_in.push(r_enc.get(i)); i = i + 1 }
+    i = 0
+    for (i < 32) { k_in.push(pk32.get(i)); i = i + 1 }
+    i = 0
+    for (i < msg.len()) { k_in.push(msg.get(i)); i = i + 1 }
+    var k_hash = List<int>.new()
+    sha512_bytes(k_in, k_hash)
+    var k = List<int>.new()
+    sc_reduce64(k_hash, k)
+
+    var s = List<int>.new()
+    sc_muladd(k, a, r, s)
+
+    out_sig64.clear()
+    i = 0
+    for (i < 32) { out_sig64.push(r_enc.get(i)); i = i + 1 }
+    i = 0
+    for (i < 32) { out_sig64.push(s.get(i)); i = i + 1 }
+    return 0
+}
+
+pub fn ed25519_sign(seed32 List<int>, msg List<int>, out_sig64 List<int>) int {
+    var pk = List<int>.new()
+    let rc = ed25519_public_key(seed32, pk)
+    if (rc != 0) { return rc }
+    return ed25519_sign_with_pk(seed32, pk, msg, out_sig64)
+}
+
+pub fn ed25519_verify(pk32 List<int>, msg List<int>, sig64 List<int>) int {
+    if (pk32.len() != 32 || sig64.len() != 64 || !check_bytes(pk32) || !check_bytes(msg) || !check_bytes(sig64)) {
+        return ECC_ERR_INVALID_ARG()
+    }
+    var r_bytes = List<int>.new()
+    var s_bytes = List<int>.new()
+    var i = 0
+    for (i < 32) {
+        r_bytes.push(sig64.get(i))
+        s_bytes.push(sig64.get(32 + i))
+        i = i + 1
+    }
+    if (!sc_lt_l(s_bytes)) { return ECC_ERR_VERIFY_FAILED() }
+    let pt_a = pt_decode(pk32)
+    if (pt_a.len() != 64) { return ECC_ERR_VERIFY_FAILED() }
+
+    var k_in = List<int>.new()
+    i = 0
+    for (i < 32) { k_in.push(r_bytes.get(i)); i = i + 1 }
+    i = 0
+    for (i < 32) { k_in.push(pk32.get(i)); i = i + 1 }
+    i = 0
+    for (i < msg.len()) { k_in.push(msg.get(i)); i = i + 1 }
+    var k_hash = List<int>.new()
+    sha512_bytes(k_in, k_hash)
+    var k = List<int>.new()
+    sc_reduce64(k_hash, k)
+
+    // Negate A: (-X, Y, Z, -T)
+    let xa = pt_slice(pt_a, 0)
+    let ya = pt_slice(pt_a, 16)
+    let za = pt_slice(pt_a, 32)
+    let ta = pt_slice(pt_a, 48)
+    let neg_a = pt_new(fe_neg(xa), ya, za, fe_neg(ta))
+
+    let d2 = fe_const_2d()
+    let calc_r_pt = pt_double_scalarmult(pt_base(), s_bytes, neg_a, k, d2)
+    var calc_r = List<int>.new()
+    pt_encode(calc_r_pt, calc_r)
+    i = 0
+    for (i < 32) {
+        if (calc_r.get(i) != r_bytes.get(i)) { return ECC_ERR_VERIFY_FAILED() }
+        i = i + 1
+    }
+    return 0
+}

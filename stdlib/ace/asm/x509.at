@@ -1,0 +1,590 @@
+// ACE assembled stdlib L3 Pure-Auto PEM / ASN.1 DER / X.509 v3 module (PLAN-1245):
+// - PEM encode/decode (RFC 7468)
+// - ASN.1 DER TLV, OID, INTEGER hex, and String decoding
+// - X.509 v3 certificate parsing & Ed25519 self-signed verification (RFC 5280 / RFC 8410)
+// Zero OS/platform imports.
+
+use std.bytes.utf8_len
+use std.bytes.byte_of
+use std.bytes.decode_utf8
+use std.conv.from_int
+use std.ecc.ed25519_verify
+use std.cryptox.cryptox_bytes_to_hex
+
+pub fn X509_OK() int { return 0 }
+pub fn X509_ERR_INVALID_PEM() int { return -1 }
+pub fn X509_ERR_INVALID_DER() int { return -2 }
+pub fn X509_ERR_UNSUPPORTED() int { return -4 }
+pub fn X509_ERR_VERIFY_FAILED() int { return -16 }
+
+fn check_bytes(bs List<int>) bool {
+    var i = 0
+    let n = bs.len()
+    for (i < n) {
+        let b = bs.get(i)
+        if (b < 0 || b > 255) { return false }
+        i = i + 1
+    }
+    return true
+}
+
+fn str_to_utf8(s Str, out List<int>) int {
+    out.clear()
+    let n = s.len()
+    var i = 0
+    for (i < n) {
+        let cp = s.char_at(i).to_codepoint()
+        let nb = utf8_len(cp)
+        var k = 0
+        for (k < nb) {
+            out.push(byte_of(cp, k))
+            k = k + 1
+        }
+        i = i + 1
+    }
+    return 0
+}
+
+fn b64_char(idx int) Str {
+    let alpha = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    return "" + alpha.slice(idx, idx + 1)
+}
+
+fn b64_val(c int) int {
+    if (c >= 65 && c <= 90) { return c - 65 }
+    if (c >= 97 && c <= 122) { return c - 97 + 26 }
+    if (c >= 48 && c <= 57) { return c - 48 + 52 }
+    if (c == 43) { return 62 }
+    if (c == 47) { return 63 }
+    return -1
+}
+
+// ---- 1. PEM Encode / Decode (RFC 7468) -------------------------------------
+
+pub fn pem_encode(label Str, der List<int>) Str {
+    if (!check_bytes(der)) { return "" }
+    var b64 = ""
+    let n = der.len()
+    var i = 0
+    for (i < n) {
+        let b0 = der.get(i)
+        let has1 = i + 1 < n
+        let has2 = i + 2 < n
+        var b1 = 0
+        if (has1) { b1 = der.get(i + 1) }
+        var b2 = 0
+        if (has2) { b2 = der.get(i + 2) }
+        let triple = b0 * 65536 + b1 * 256 + b2
+        b64 = b64 + b64_char((triple / 262144) % 64)
+        b64 = b64 + b64_char((triple / 4096) % 64)
+        if (has1) { b64 = b64 + b64_char((triple / 64) % 64) } else { b64 = b64 + "=" }
+        if (has2) { b64 = b64 + b64_char(triple % 64) } else { b64 = b64 + "=" }
+        i = i + 3
+    }
+    var out = "-----BEGIN " + label + "-----\n"
+    var pos = 0
+    for (pos < b64.len()) {
+        var end = b64.len()
+        if (pos + 64 < b64.len()) { end = pos + 64 }
+        out = out + b64.slice(pos, end) + "\n"
+        pos = end
+    }
+    out = out + "-----END " + label + "-----\n"
+    return out
+}
+
+fn find_bytes_from(hay List<int>, needle List<int>, start int) int {
+    let hlen = hay.len()
+    let nlen = needle.len()
+    if (nlen == 0) { return start }
+    var i = start
+    for (i + nlen <= hlen) {
+        var ok = true
+        var j = 0
+        for (j < nlen) {
+            if (hay.get(i + j) != needle.get(j)) {
+                ok = false
+                break
+            }
+            j = j + 1
+        }
+        if (ok) { return i }
+        i = i + 1
+    }
+    return -1
+}
+
+pub fn pem_decode(pem_text Str, out_labels List<Str>, out_der List<int>) int {
+    var pbs = List<int>.new()
+    str_to_utf8(pem_text, pbs)
+    var b_pfx = List<int>.new(); str_to_utf8("-----BEGIN ", b_pfx)
+    var d5 = List<int>.new(); str_to_utf8("-----", d5)
+
+    let bpos = find_bytes_from(pbs, b_pfx, 0)
+    if (bpos < 0) { return X509_ERR_INVALID_PEM() }
+    let lbl_start = bpos + 11
+    let lbl_end = find_bytes_from(pbs, d5, lbl_start)
+    if (lbl_end <= lbl_start) { return X509_ERR_INVALID_PEM() }
+
+    var end_pat = List<int>.new()
+    str_to_utf8("-----END ", end_pat)
+    var li = lbl_start
+    for (li < lbl_end) { end_pat.push(pbs.get(li)); li = li + 1 }
+    var d5_b = List<int>.new(); str_to_utf8("-----", d5_b)
+    li = 0
+    for (li < d5_b.len()) { end_pat.push(d5_b.get(li)); li = li + 1 }
+
+    let body_start = lbl_end + 5
+    let epos = find_bytes_from(pbs, end_pat, body_start)
+    if (epos < 0) { return X509_ERR_INVALID_PEM() }
+
+    var clean = List<int>.new()
+    var i = body_start
+    for (i < epos) {
+        let c = pbs.get(i)
+        if (c == 10 || c == 13 || c == 32 || c == 9) {
+            i = i + 1
+            continue
+        }
+        clean.push(c)
+        i = i + 1
+    }
+    if (clean.len() == 0 || (clean.len() % 4) != 0) { return X509_ERR_INVALID_PEM() }
+
+    out_der.clear()
+    i = 0
+    let cn = clean.len()
+    for (i < cn) {
+        let c0 = clean.get(i); let c1 = clean.get(i + 1)
+        let c2 = clean.get(i + 2); let c3 = clean.get(i + 3)
+        let v0 = b64_val(c0); let v1 = b64_val(c1)
+        if (v0 < 0 || v1 < 0) { return X509_ERR_INVALID_PEM() }
+        if (c2 == 61) {
+            if (c3 != 61 || i + 4 != cn) { return X509_ERR_INVALID_PEM() }
+            let val = v0 * 64 + v1
+            out_der.push(val / 16)
+        } else {
+            if (c3 == 61) {
+                if (i + 4 != cn) { return X509_ERR_INVALID_PEM() }
+                let v2 = b64_val(c2)
+                if (v2 < 0) { return X509_ERR_INVALID_PEM() }
+                let val = (v0 * 64 + v1) * 64 + v2
+                out_der.push((val / 1024) % 256)
+                out_der.push((val / 4) % 256)
+            } else {
+                let v2 = b64_val(c2); let v3 = b64_val(c3)
+                if (v2 < 0 || v3 < 0) { return X509_ERR_INVALID_PEM() }
+                let val = ((v0 * 64 + v1) * 64 + v2) * 64 + v3
+                out_der.push((val / 65536) % 256)
+                out_der.push((val / 256) % 256)
+                out_der.push(val % 256)
+            }
+        }
+        i = i + 4
+    }
+    out_labels.clear()
+    out_labels.push(der_read_str(pbs, lbl_start, lbl_end - lbl_start))
+    return 0
+}
+
+// ---- 2. ASN.1 DER Primitives -----------------------------------------------
+
+pub fn der_read_tlv(buf List<int>, pos int, out_hdr List<int>) int {
+    // out_hdr: [tag, val_off, val_len, next_pos]
+    let n = buf.len()
+    if (pos < 0 || pos + 2 > n) { return X509_ERR_INVALID_DER() }
+    let der_tag = buf.get(pos)
+    // Reject high-tag-number form in this bounded DER parser
+    if ((der_tag % 32) == 31) { return X509_ERR_INVALID_DER() }
+    let l0 = buf.get(pos + 1)
+    var val_off = pos + 2
+    var val_len = 0
+    if (l0 < 128) {
+        val_len = l0
+    } else {
+        let ll = l0 - 128
+        if (ll == 0 || ll > 3 || pos + 2 + ll > n) { return X509_ERR_INVALID_DER() }
+        var i = 0
+        for (i < ll) {
+            val_len = val_len * 256 + buf.get(pos + 2 + i)
+            i = i + 1
+        }
+        // Canonical DER length check: multi-byte length must be >= 128 and no leading zero
+        if (val_len < 128 || buf.get(pos + 2) == 0) { return X509_ERR_INVALID_DER() }
+        val_off = pos + 2 + ll
+    }
+    if (val_off + val_len > n) { return X509_ERR_INVALID_DER() }
+    out_hdr.clear()
+    out_hdr.push(der_tag)
+    out_hdr.push(val_off)
+    out_hdr.push(val_len)
+    out_hdr.push(val_off + val_len)
+    return 0
+}
+
+pub fn der_decode_oid(buf List<int>, val_off int, val_len int) Str {
+    if (val_len < 1 || val_off < 0 || val_off + val_len > buf.len()) { return "" }
+    let b0 = buf.get(val_off)
+    var first = b0 / 40
+    var second = b0 % 40
+    if (b0 >= 80) {
+        first = 2
+        second = b0 - 80
+    }
+    var out = from_int(first) + "." + from_int(second)
+
+    var cur = 0
+    var has_arc = false
+    var i = 1
+    for (i < val_len) {
+        let b = buf.get(val_off + i)
+        if (!has_arc && b == 128) { return "" } // non-canonical leading 0x80
+        has_arc = true
+        if (b < 128) {
+            cur = cur * 128 + b
+            out = out + "." + from_int(cur)
+            cur = 0
+            has_arc = false
+        } else {
+            cur = cur * 128 + (b - 128)
+        }
+        i = i + 1
+    }
+    if (has_arc) { return "" }
+    return out
+}
+
+pub fn der_read_int_hex(buf List<int>, val_off int, val_len int) Str {
+    if (val_len < 1 || val_off < 0 || val_off + val_len > buf.len()) { return "" }
+    var sub = List<int>.new()
+    var i = 0
+    for (i < val_len) {
+        sub.push(buf.get(val_off + i))
+        i = i + 1
+    }
+    return cryptox_bytes_to_hex(sub)
+}
+
+pub fn der_read_str(buf List<int>, val_off int, val_len int) Str {
+    if (val_len < 0 || val_off < 0 || val_off + val_len > buf.len()) { return "" }
+    if (val_len == 0) { return "" }
+    var sub = List<int>.new()
+    var i = 0
+    for (i < val_len) {
+        sub.push(buf.get(val_off + i))
+        i = i + 1
+    }
+    let dec = decode_utf8(sub)
+    var out = ""
+    is dec {
+        Some(s) -> { out = s }
+        None -> {}
+    }
+    return out
+}
+
+fn parse_name_cn(buf List<int>, name_off int, name_len int) Str {
+    let end = name_off + name_len
+    var pos = name_off
+    var h_set = List<int>.new()
+    var h_seq = List<int>.new()
+    var h_oid = List<int>.new()
+    var h_val = List<int>.new()
+    for (pos < end) {
+        if (der_read_tlv(buf, pos, h_set) != 0) { return "" }
+        if (h_set.get(0) == 0x31) {
+            var sp = h_set.get(1)
+            let send = h_set.get(3)
+            for (sp < send) {
+                if (der_read_tlv(buf, sp, h_seq) != 0) { return "" }
+                if (h_seq.get(0) == 0x30) {
+                    let p0 = h_seq.get(1)
+                    if (der_read_tlv(buf, p0, h_oid) == 0 && h_oid.get(0) == 0x06) {
+                        let oid = der_decode_oid(buf, h_oid.get(1), h_oid.get(2))
+                        if (der_read_tlv(buf, h_oid.get(3), h_val) == 0 && oid == "2.5.4.3") {
+                            return der_read_str(buf, h_val.get(1), h_val.get(2))
+                        }
+                    }
+                }
+                sp = h_seq.get(3)
+            }
+        }
+        pos = h_set.get(3)
+    }
+    return ""
+}
+
+// ---- 3. X.509 v3 Parser & Ed25519 Self-Signed Verification -----------------
+
+pub fn x509_parse_der(der List<int>, out_fields List<Str>, out_tbs_bounds List<int>, out_spki_pk List<int>, out_sig List<int>, out_sans List<Str>) int {
+    if (!check_bytes(der)) { return X509_ERR_INVALID_DER() }
+    var h_cert = List<int>.new()
+    if (der_read_tlv(der, 0, h_cert) != 0 || h_cert.get(0) != 0x30 || h_cert.get(3) != der.len()) {
+        return X509_ERR_INVALID_DER()
+    }
+    let cert_end = h_cert.get(3)
+    var pos = h_cert.get(1)
+
+    // 1. tbsCertificate
+    var h_tbs = List<int>.new()
+    if (der_read_tlv(der, pos, h_tbs) != 0 || h_tbs.get(0) != 0x30) { return X509_ERR_INVALID_DER() }
+    out_tbs_bounds.clear()
+    out_tbs_bounds.push(pos)
+    out_tbs_bounds.push(h_tbs.get(3) - pos)
+    pos = h_tbs.get(3)
+
+    // 2. signatureAlgorithm
+    var h_sigalg = List<int>.new()
+    if (der_read_tlv(der, pos, h_sigalg) != 0 || h_sigalg.get(0) != 0x30) { return X509_ERR_INVALID_DER() }
+    var h_sa_oid = List<int>.new()
+    if (der_read_tlv(der, h_sigalg.get(1), h_sa_oid) != 0 || h_sa_oid.get(0) != 0x06) { return X509_ERR_INVALID_DER() }
+    let sig_alg_oid = der_decode_oid(der, h_sa_oid.get(1), h_sa_oid.get(2))
+    pos = h_sigalg.get(3)
+
+    // 3. signatureValue (BIT STRING 0x03)
+    var h_sig = List<int>.new()
+    if (der_read_tlv(der, pos, h_sig) != 0 || h_sig.get(0) != 0x03 || h_sig.get(2) < 1 || h_sig.get(3) != cert_end) {
+        return X509_ERR_INVALID_DER()
+    }
+    out_sig.clear()
+    var si = 1
+    for (si < h_sig.get(2)) {
+        out_sig.push(der.get(h_sig.get(1) + si))
+        si = si + 1
+    }
+
+    // Parse tbsCertificate fields
+    var tp = h_tbs.get(1)
+    let tend = h_tbs.get(3)
+    var h_f = List<int>.new()
+
+    // Optional [0] EXPLICIT version
+    var version_str = "1"
+    if (der_read_tlv(der, tp, h_f) != 0) { return X509_ERR_INVALID_DER() }
+    if (h_f.get(0) == 0xa0) {
+        var h_v = List<int>.new()
+        if (der_read_tlv(der, h_f.get(1), h_v) != 0 || h_v.get(0) != 0x02 || h_v.get(2) != 1) {
+            return X509_ERR_INVALID_DER()
+        }
+        version_str = from_int(der.get(h_v.get(1)) + 1)
+        tp = h_f.get(3)
+        if (der_read_tlv(der, tp, h_f) != 0) { return X509_ERR_INVALID_DER() }
+    }
+
+    // serialNumber (INTEGER 0x02)
+    if (h_f.get(0) != 0x02) { return X509_ERR_INVALID_DER() }
+    let serial_hex = der_read_int_hex(der, h_f.get(1), h_f.get(2))
+    tp = h_f.get(3)
+
+    // signature AlgorithmIdentifier (skip; already captured outer)
+    if (der_read_tlv(der, tp, h_f) != 0 || h_f.get(0) != 0x30) { return X509_ERR_INVALID_DER() }
+    tp = h_f.get(3)
+
+    // issuer Name
+    if (der_read_tlv(der, tp, h_f) != 0 || h_f.get(0) != 0x30) { return X509_ERR_INVALID_DER() }
+    let issuer_cn = parse_name_cn(der, h_f.get(1), h_f.get(2))
+    tp = h_f.get(3)
+
+    // validity SEQUENCE { notBefore, notAfter }
+    if (der_read_tlv(der, tp, h_f) != 0 || h_f.get(0) != 0x30) { return X509_ERR_INVALID_DER() }
+    var h_nb = List<int>.new()
+    var h_na = List<int>.new()
+    if (der_read_tlv(der, h_f.get(1), h_nb) != 0 || der_read_tlv(der, h_nb.get(3), h_na) != 0) {
+        return X509_ERR_INVALID_DER()
+    }
+    let not_before = der_read_str(der, h_nb.get(1), h_nb.get(2))
+    let not_after = der_read_str(der, h_na.get(1), h_na.get(2))
+    tp = h_f.get(3)
+
+    // subject Name
+    if (der_read_tlv(der, tp, h_f) != 0 || h_f.get(0) != 0x30) { return X509_ERR_INVALID_DER() }
+    let subject_cn = parse_name_cn(der, h_f.get(1), h_f.get(2))
+    tp = h_f.get(3)
+
+    // subjectPublicKeyInfo SEQUENCE { algorithm, subjectPublicKey BIT STRING }
+    if (der_read_tlv(der, tp, h_f) != 0 || h_f.get(0) != 0x30) { return X509_ERR_INVALID_DER() }
+    var h_spki_alg = List<int>.new()
+    var h_spki_oid = List<int>.new()
+    var h_spki_bs = List<int>.new()
+    if (der_read_tlv(der, h_f.get(1), h_spki_alg) != 0 || h_spki_alg.get(0) != 0x30) { return X509_ERR_INVALID_DER() }
+    if (der_read_tlv(der, h_spki_alg.get(1), h_spki_oid) != 0 || h_spki_oid.get(0) != 0x06) { return X509_ERR_INVALID_DER() }
+    let spki_alg_oid = der_decode_oid(der, h_spki_oid.get(1), h_spki_oid.get(2))
+    if (der_read_tlv(der, h_spki_alg.get(3), h_spki_bs) != 0 || h_spki_bs.get(0) != 0x03 || h_spki_bs.get(2) < 1) {
+        return X509_ERR_INVALID_DER()
+    }
+    out_spki_pk.clear()
+    var pki = 1
+    for (pki < h_spki_bs.get(2)) {
+        out_spki_pk.push(der.get(h_spki_bs.get(1) + pki))
+        pki = pki + 1
+    }
+    tp = h_f.get(3)
+
+    // Optional extensions [3] EXPLICIT (0xa3)
+    var is_ca_str = "false"
+    out_sans.clear()
+    for (tp < tend) {
+        if (der_read_tlv(der, tp, h_f) != 0) { return X509_ERR_INVALID_DER() }
+        if (h_f.get(0) == 0xa3) {
+            var h_exts = List<int>.new()
+            if (der_read_tlv(der, h_f.get(1), h_exts) != 0 || h_exts.get(0) != 0x30) { return X509_ERR_INVALID_DER() }
+            var ep = h_exts.get(1)
+            let eend = h_exts.get(3)
+            var h_ext = List<int>.new()
+            var h_eoid = List<int>.new()
+            var h_eval = List<int>.new()
+            for (ep < eend) {
+                if (der_read_tlv(der, ep, h_ext) != 0 || h_ext.get(0) != 0x30) { return X509_ERR_INVALID_DER() }
+                if (der_read_tlv(der, h_ext.get(1), h_eoid) == 0 && h_eoid.get(0) == 0x06) {
+                    let ext_oid = der_decode_oid(der, h_eoid.get(1), h_eoid.get(2))
+                    var vp = h_eoid.get(3)
+                    if (der_read_tlv(der, vp, h_eval) == 0) {
+                        if (h_eval.get(0) == 0x01) { // skip critical BOOLEAN
+                            vp = h_eval.get(3)
+                            der_read_tlv(der, vp, h_eval)
+                        }
+                        if (h_eval.get(0) == 0x04) {
+                            if (ext_oid == "2.5.29.19") {
+                                // BasicConstraints SEQUENCE { cA BOOLEAN OPTIONAL }
+                                var h_bc = List<int>.new()
+                                if (der_read_tlv(der, h_eval.get(1), h_bc) == 0 && h_bc.get(2) > 0) {
+                                    var h_ca = List<int>.new()
+                                    if (der_read_tlv(der, h_bc.get(1), h_ca) == 0 && h_ca.get(0) == 0x01 && der.get(h_ca.get(1)) != 0) {
+                                        is_ca_str = "true"
+                                    }
+                                }
+                            } else {
+                                if (ext_oid == "2.5.29.17") {
+                                    // SubjectAltName SEQUENCE of GeneralName ([2] dNSName = 0x82)
+                                    var h_san_seq = List<int>.new()
+                                    if (der_read_tlv(der, h_eval.get(1), h_san_seq) == 0 && h_san_seq.get(0) == 0x30) {
+                                        var sp = h_san_seq.get(1)
+                                        let send = h_san_seq.get(3)
+                                        var h_gn = List<int>.new()
+                                        for (sp < send) {
+                                            if (der_read_tlv(der, sp, h_gn) != 0) { break }
+                                            if (h_gn.get(0) == 0x82) {
+                                                out_sans.push(der_read_str(der, h_gn.get(1), h_gn.get(2)))
+                                            }
+                                            sp = h_gn.get(3)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                ep = h_ext.get(3)
+            }
+        }
+        tp = h_f.get(3)
+    }
+
+    out_fields.clear()
+    out_fields.push(version_str.move)
+    out_fields.push(serial_hex.move)
+    out_fields.push(sig_alg_oid.move)
+    out_fields.push(issuer_cn.move)
+    out_fields.push(subject_cn.move)
+    out_fields.push(not_before.move)
+    out_fields.push(not_after.move)
+    out_fields.push(spki_alg_oid.move)
+    out_fields.push(is_ca_str.move)
+    return 0
+}
+
+pub fn x509_parse_pem(pem_text Str, out_fields List<Str>, out_tbs_bounds List<int>, out_spki_pk List<int>, out_sig List<int>, out_sans List<Str>) int {
+    var labels = List<Str>.new()
+    var der = List<int>.new()
+    let rc = pem_decode(pem_text, labels, der)
+    if (rc != 0) { return rc }
+    return x509_parse_der(der, out_fields, out_tbs_bounds, out_spki_pk, out_sig, out_sans)
+}
+
+fn der_is_ed25519_alg(buf List<int>, seq_off int, seq_len int) bool {
+    var hdr = List<int>.new()
+    if (der_read_tlv(buf, seq_off, hdr) != 0) { return false }
+    if (hdr.get(0) != 0x06 || hdr.get(2) != 3) { return false }
+    let vo = hdr.get(1)
+    if (hdr.get(3) > seq_off + seq_len) { return false }
+    return buf.get(vo) == 0x2b && buf.get(vo + 1) == 0x65 && buf.get(vo + 2) == 0x70
+}
+
+pub fn x509_verify_ed25519_self_signed(der List<int>) int {
+    var h_cert = List<int>.new()
+    if (der_read_tlv(der, 0, h_cert) != 0 || h_cert.get(0) != 0x30) { return X509_ERR_INVALID_DER() }
+    let cert_end = h_cert.get(1) + h_cert.get(2)
+    var pos = h_cert.get(1)
+
+    var h_tbs = List<int>.new()
+    if (der_read_tlv(der, pos, h_tbs) != 0 || h_tbs.get(0) != 0x30) { return X509_ERR_INVALID_DER() }
+    let tbs_start = pos
+    let tbs_end = h_tbs.get(3)
+    pos = tbs_end
+
+    var h_salg = List<int>.new()
+    if (der_read_tlv(der, pos, h_salg) != 0 || h_salg.get(0) != 0x30) { return X509_ERR_INVALID_DER() }
+    if (!der_is_ed25519_alg(der, h_salg.get(1), h_salg.get(2))) { return X509_ERR_UNSUPPORTED() }
+    pos = h_salg.get(3)
+
+    var h_sig = List<int>.new()
+    if (der_read_tlv(der, pos, h_sig) != 0 || h_sig.get(0) != 0x03) { return X509_ERR_INVALID_DER() }
+    if (h_sig.get(3) != cert_end || h_sig.get(2) != 65 || der.get(h_sig.get(1)) != 0) {
+        return X509_ERR_INVALID_DER()
+    }
+    var sig = List<int>.new()
+    var si = 0
+    for (si < 64) {
+        sig.push(der.get(h_sig.get(1) + 1 + si))
+        si = si + 1
+    }
+
+    // Walk TBSCertificate to extract SubjectPublicKeyInfo
+    var tp = h_tbs.get(1)
+    var h = List<int>.new()
+    if (der_read_tlv(der, tp, h) != 0) { return X509_ERR_INVALID_DER() }
+    if (h.get(0) == 0xa0) {
+        tp = h.get(3)
+        if (der_read_tlv(der, tp, h) != 0) { return X509_ERR_INVALID_DER() }
+    }
+    if (h.get(0) != 0x02) { return X509_ERR_INVALID_DER() }
+    tp = h.get(3)
+    if (der_read_tlv(der, tp, h) != 0 || h.get(0) != 0x30) { return X509_ERR_INVALID_DER() }
+    if (!der_is_ed25519_alg(der, h.get(1), h.get(2))) { return X509_ERR_UNSUPPORTED() }
+    tp = h.get(3)
+    if (der_read_tlv(der, tp, h) != 0 || h.get(0) != 0x30) { return X509_ERR_INVALID_DER() }
+    tp = h.get(3)
+    if (der_read_tlv(der, tp, h) != 0 || h.get(0) != 0x30) { return X509_ERR_INVALID_DER() }
+    tp = h.get(3)
+    if (der_read_tlv(der, tp, h) != 0 || h.get(0) != 0x30) { return X509_ERR_INVALID_DER() }
+    tp = h.get(3)
+
+    // SubjectPublicKeyInfo SEQUENCE
+    var h_spki = List<int>.new()
+    if (der_read_tlv(der, tp, h_spki) != 0 || h_spki.get(0) != 0x30) { return X509_ERR_INVALID_DER() }
+    var sp = h_spki.get(1)
+    var h_spki_alg = List<int>.new()
+    if (der_read_tlv(der, sp, h_spki_alg) != 0 || h_spki_alg.get(0) != 0x30) { return X509_ERR_INVALID_DER() }
+    if (!der_is_ed25519_alg(der, h_spki_alg.get(1), h_spki_alg.get(2))) { return X509_ERR_UNSUPPORTED() }
+    sp = h_spki_alg.get(3)
+    var h_pk = List<int>.new()
+    if (der_read_tlv(der, sp, h_pk) != 0 || h_pk.get(0) != 0x03) { return X509_ERR_INVALID_DER() }
+    if (h_pk.get(2) != 33 || der.get(h_pk.get(1)) != 0) { return X509_ERR_INVALID_DER() }
+    var pk = List<int>.new()
+    var pi = 0
+    for (pi < 32) {
+        pk.push(der.get(h_pk.get(1) + 1 + pi))
+        pi = pi + 1
+    }
+
+    var tbs = List<int>.new()
+    var i = tbs_start
+    for (i < tbs_end) {
+        tbs.push(der.get(i))
+        i = i + 1
+    }
+    if (ed25519_verify(pk, tbs, sig) != 0) {
+        return X509_ERR_VERIFY_FAILED()
+    }
+    return 0
+}
