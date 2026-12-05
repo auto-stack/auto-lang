@@ -4,8 +4,8 @@ status: executing
 feature_name: M2两阶段验收与完整义务联合认证
 author: [Codex]
 created_at: 2026-11-06
-updated_at: 2026-12-03
-plan_revision: 46
+updated_at: 2026-12-05
+plan_revision: 47
 current_step: 6
 total_steps: 14
 depends_on: [PLAN-971, PLAN-972, PLAN-973, PLAN-974, PLAN-975, PLAN-976, PLAN-977, PLAN-978, PLAN-984, PLAN-941, PLAN-1064, PLAN-1065, PLAN-1068, PLAN-1071, PLAN-1072, PLAN-1073, PLAN-1074, PLAN-1075, PLAN-1076, PLAN-1077, PLAN-1097, PLAN-1099, PLAN-1100, PLAN-1101, PLAN-1102, PLAN-1103, PLAN-1104, PLAN-1105]
@@ -17,6 +17,15 @@ touched_goals: [GOAL-002]
 # [PLAN-985] M2两阶段验收与完整义务联合认证
 
 ## 0. 变更摘要
+
+### 2026-12-05 r47 · M2-B 阶段收据接收（PLAN-1068 等归档入账，134/162 landed）
+
+- **工作树与账本维护（`D:/autostack/.wt/lang-985/auto-lang` `plan-985-dev` @ `607a839300` → `--ff-only` 落主 `master`）**：
+  - 正式接收已归档的 **[PLAN-1068](archive/1068-ace-m2b-three-backend-parity-and-aac-proof.md)**（`4eddc8def1` + `0fb9fc3c81` 收尾修复）及其前置（`1169`、`1171`、`1188`、`1190`、`1217`、`1222`–`1226`、`1234`、`1235`），以及已归档的 `980` / `977` / `971` / `984/SHELL` 正式收据。
+  - 更新 `crates/auto-lang/test/cases/ace-m2/m2-cert-985/ab-obligations.tsv`（SHA-256 `29ef2a50b2b44a1cee7076718cdb7d1821234ecdbe25ba2da3ba18eab8f9f681`）：重钉全部 55 条过期 SHA-16 摘要（含 `L-29` `D-1108-03`），并将 **8 条 B 期义务**（`L-45`、`C-01`、`C-04`、`C-09`、`C-10`、`B-07`、`D-09`、`F-13`）由 `pending` 转为 `landed`（总计 **162 行：`134 landed`、`28 pending`、`0 inflight`**），同步更新 [m2-certification.md](../specs/ace-migration/m2-certification.md)。
+  - **验证与复审**：`obligation_ledger` **8/8 PASS**（`0.11s`，`value_json` **3/3 PASS**）；独立只读复审（`e9daffd7-5af7-4b42-bb0f-afb1bf238971`）返回 **`outcome: pass`**（0 阻塞）。
+- **余留 `pending`（28 行，暂不勾选 T-02..T-07，待 `PLAN-984` / `auto-os/PLAN-064` 与 `986`/`987` 收口后最终归档）**：
+  - 用户裁定延期（2 行）：`B-04`、`B-06`；M3/v0.7（1 行）：`C-05`；`982`（1 行）：`A-11`；`OS064` / `984`（12 行）：`S-20`、`S-21`、`F-01`..`F-05`、`F-08`、`F-09`、`F-14`、`K-03`、`K-05`；`986` / `987` / `959`（12 行）：`S-25`、`B-10`、`C-08`、`C-11`、`F-12`、`F-15`、`K-01`、`K-02`、`K-04`、`K-06`、`K-07`、`K-08`。
 
 2026-11-19。B 最终按 [AGE 交付表](../design/strategy/age-m2-three-route-strategy.md#后继交付与消费) 逐域接收 AV、AC、A2R 和两游戏发行。源、行为、oracle 和两个 ZIP 原分母保持；已签 A 冻结收据及任务进度保持。
 
