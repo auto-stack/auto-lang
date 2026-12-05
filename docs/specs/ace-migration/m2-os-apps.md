@@ -94,7 +94,7 @@ fixture（`crates/auto-lang-ace-host/tests/p984_embed.rs`，固定组 `ace-host`
 
 **App 多车道口径**：28 个 `launch: "ace"` 的 App **按各自声明模式**验收（OS-064 逐 App `ace_acceptance.py` 执行收据），不要求逐个三端探测——PLAN-984 §10 用户裁定 (c)，2026-12-05。
 
-**配置文档消费者登记（CFG-HANDOFF）**：984 交付的五个产品（`auto-shell`、`auto-ai`、`auto-coder`、`auto-code-rs`、`auto-edit`）与 auto-os（含全部子模块）的已跟踪文件均**不消费** ACE 配置文档（982 `IF-982-CONFIG-ACE`：`eval_request`/`AceConfigRequest`/`ConfigDocument` 等），也不调用旧 `eval_config_with_vm`（`git grep` 0 命中；正控：auto-lang 自身 56 个文件；两名复审者独立复现）。唯一真实配置入口是 auto-ai 的 `aaid --config` / `~/.config/autoos/ai-daemon.at`，由其自带的文本解析器读取，不经 Auto 求值。配置引擎的产品消费者是 auto-man（982 的 B-CONFIG），不在 984 批次内。按 V-CFG-HANDOFF「实际未用配置的域不增加虚假依赖」，登记即闭合。本节是交给 985/B 的事实；**985 的计划文件里尚未记录接收**（985 面板的 984 行仍停在 r17、20/25）。
+**配置文档消费者登记（CFG-HANDOFF）**：984 交付的五个产品（`auto-shell`、`auto-ai`、`auto-coder`、`auto-code-rs`、`auto-edit`）与 auto-os（含全部子模块）的已跟踪文件均**不消费** ACE 配置文档（982 `IF-982-CONFIG-ACE`：`eval_request`/`AceConfigRequest`/`ConfigDocument` 等），也不调用旧 `eval_config_with_vm`（`git grep` 0 命中；正控：auto-lang 自身 56 个文件；两名复审者独立复现）。唯一真实配置入口是 auto-ai 的 `aaid --config` / `~/.config/autoos/ai-daemon.at`，由其自带的文本解析器读取，不经 Auto 求值。配置引擎的产品消费者是 auto-man（982 的 B-CONFIG），不在 984 批次内。按 V-CFG-HANDOFF「实际未用配置的域不增加虚假依赖」，登记即闭合。本节是交给 985/B 的事实；**985 已于 2026-12-06 r53 接收**（[PLAN-985](../../plans/985-ace-m2-certification.md) §0 r53）：配置消费者登记按 V-CFG-HANDOFF「实际未用配置的域不增加虚假依赖」登记闭合，`F-14` 的 `config` 腿随之落位。
 
 **交接（不计 984 阻塞，以 owner 计划的接收记录为准）**
 
@@ -121,5 +121,5 @@ fixture（`crates/auto-lang-ace-host/tests/p984_embed.rs`，固定组 `ace-host`
 - **OS-064 自己的三车道覆盖范围（`66661fd` 时期，1249 之前的候选）**：`shell` / `switcher` / `notification_center` / `dashboard` 四模块在 `ace` / `ac` / `a2r` 三车道均验过；`desktop.at` **只在 `ace` 车道**验过。因此 `desktop.at` 的 A2R 是 1249 才补上的，它的 AC 车道在任何候选上都尚未验证。
 - **985 侧接收（本节只落有直接归档收据的行）**：`S-20`（media/image 域，`B-A20` / `B-A21` / `B-A22`）、`S-21`（terminal 域，`B-A04 auto-term`）、`F-02`（OS Apps 载体，A01–A30 产品矩阵）、`F-03`（jade-garden，`B-A03`）、`F-04`（auto-musk，`B-A02`；`MUSK_BACKEND=vm` opt-in 车道归 `987`，`D-984-10`）由 `pending` 转 `landed`。
 - **随收据保留的具名边界（不阻断上述接收）**：`shell/*.at` 在 1249 之后候选上的 AC 车道（`D-984-09` → `PLAN-986`，986 r17 已接收）；`auto-term` 的 `a2r-std` / `auto-lang` 路径钉与 `auto-musk` 的 `MUSK_BACKEND=vm` 可选车道归 `987`（`D-984-10`，987 侧接收记录待补）；`ui-gallery` 仍是 Vue 生产构建（`render: "vue"`）。原 `desktop.at` 的 A2R 车道边界（`D-984-08`）已由 PLAN-1249 关闭。
-- **仍留 `pending` 的 OS 行**：`F-01` 的 AC 半边（A2R 半边已闭，`D-984-09` → `986`）；`K-03`、`K-05`（归档收据无直接覆盖，待 `986` / `987` 收口）。`F-14` 的 `config` 腿已由 984 B-CLOSURE-V 的配置消费者登记解除（见「B-CLOSURE 收口」）。
+- **984 归档后的 985 侧接收（2026-12-06 r53）**：`F-14`（20 个 `auto-*` 应用仓 + config）由 `pending` 转 `landed`——仓的部分取 OS-064 的子模块健康检查与 A01–A30 产品矩阵，`config` 部分取上节配置消费者登记（984 T-05 独立复审确认 F-15 零引用账齐）。**仍留 `pending` 的 OS 行**：`F-01` 只剩 AC 半边（A2R 半边已闭；`D-984-09` → `986` FINAL，985 候选收据列为下游待证）；`K-03`、`K-05`、`K-07` 的 OS 部分无直接收据，待 `986` / `987` 收口。
 - **保留件**：`D:/autostack/plan-artifacts/plan-064/` 下 4 文件（`ace-candidate.json`、`auto-ui-tool.exe`、`ui-desktop.exe`、`auto.exe`）具名持有，owner `PLAN-064 → PLAN-984 & PLAN-985`，直至 M2-B 发行打包取代该 debug 候选路径。
