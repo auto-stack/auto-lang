@@ -50,6 +50,7 @@ use app.base_ir.list_remove_instruction
 use app.base_ir.list_push_instruction
 use app.base_ir.list_set_instruction
 use app.base_ir.parameter_slot
+use app.base_ir.owned_parameter_slot
 use app.base_ir.return_terminator
 use app.base_ir.slot_stride
 use app.base_ir.str_char_at_instruction
@@ -604,9 +605,9 @@ fn check_indexed_shape(entry int, functions List<List<int>>, slots List<List<int
             let row = paged_get(views, range.get(0) + scan)
             let kind = paged_get(slots, row + 2)
             let lane = paged_get(slots, row + 1)
-            if (!data_value(recs, lane) || kind < parameter_slot() || kind > list_place_slot()) { return invalid_mir_type() }
+            if (!data_value(recs, lane) || kind < parameter_slot() || kind > owned_parameter_slot()) { return invalid_mir_type() }
             if (kind == list_place_slot() && !list_element_uses_place(recs, list_element(recs, lane))) { return invalid_mir_type() }
-            if (kind == parameter_slot()) {
+            if (kind == parameter_slot() || kind == owned_parameter_slot()) {
                 if (after_parameter) { return invalid_mir_type() }
                 arity = arity + 1
             } else {

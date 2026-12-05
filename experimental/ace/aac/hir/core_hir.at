@@ -259,6 +259,12 @@ fn initialize_op() int { return 1 }
 fn assign_op() int { return 2 }
 fn immutable_slot() int { return -1 }
 fn mutable_slot() int { return -2 }
+fn owned_param_bias() int { return 1000000 }
+fn is_owned_param_slot(slot int) bool { return slot >= owned_param_bias() }
+fn param_slot_index(slot int) int {
+    if (slot >= owned_param_bias()) { return slot - owned_param_bias() }
+    return slot
+}
 
 // Decode a source escape into the same bytes used by HIR and MIR.
 fn decode_unicode_escape(src List<List<int>>, begin int, limit int, bytes List<List<int>>) int {
@@ -1985,12 +1991,26 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                             }
                         }
                         if (record_shape_at(records, lane) >= 0) {
-                            let borrowed = count * 7 + source_arg
-                            append_expression(exprs, expr_pos, borrowed, owner, record_view_op(), lane, evaluation)
-                            paged_push(args, borrowed)
-                            paged_push(args, evaluation)
-                            paged_push(args, 0)
-                            evaluation = borrowed
+                            if (!loaded_params) {
+                                params = call_parameter_slots(pg, ast, links, target)
+                                loaded_params = true
+                            }
+                            var is_move_param = false
+                            if (slot >= 0 && slot < paged_len(params)) {
+                                var mode_row = child_with_role(pg, ast, links, paged_get(params, slot), "mode")
+                                for (mode_row >= 0) {
+                                    if (role(pg, ast, mode_row) == "mode" && kind(pg, ast, mode_row) == "r-move") { is_move_param = true }
+                                    mode_row = next_sibling(links, mode_row)
+                                }
+                            }
+                            if (!is_move_param) {
+                                let borrowed = count * 7 + source_arg
+                                append_expression(exprs, expr_pos, borrowed, owner, record_view_op(), lane, evaluation)
+                                paged_push(args, borrowed)
+                                paged_push(args, evaluation)
+                                paged_push(args, 0)
+                                evaluation = borrowed
+                            }
                         }
                         paged_push(args, row)
                         paged_push(args, evaluation)
@@ -4197,15 +4217,21 @@ fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
                 // local — the call site already transfers the value (the
                 // argument transfer op is a MOVE for owned lanes). A `mut`
                 // parameter still needs the mutable-borrow carrier.
+                var is_move_param = false
                 var mode_row = child_with_role(pg, ast, links, param, "mode")
                 for (mode_row >= 0) {
-                    if (role(pg, ast, mode_row) == "mode" && kind(pg, ast, mode_row) != "r-move") { return failed(errors, param, hir_unsupported()) }
+                    if (role(pg, ast, mode_row) == "mode") {
+                        if (kind(pg, ast, mode_row) != "r-move") { return failed(errors, param, hir_unsupported()) }
+                        is_move_param = true
+                    }
                     mode_row = next_sibling(links, mode_row)
                 }
+                var encoded_slot = slot + param_offset
+                if (is_move_param) { encoded_slot = owned_param_bias() + encoded_slot }
                 paged_push(locals, row)
                 paged_push(locals, param)
                 paged_push(locals, ty)
-                paged_push(locals, slot + param_offset)
+                paged_push(locals, encoded_slot)
                 slot = slot + 1
             }
         } else {
@@ -4846,7 +4872,7 @@ fn param_at(views List<List<int>>, parameters List<List<int>>, owner int, slot i
     var at = 0
     for (at < range.get(1)) {
         let row = paged_get(views, range.get(0) + at)
-        if (paged_get(parameters, row + 3) == slot) { return row }
+        if (param_slot_index(paged_get(parameters, row + 3)) == slot) { return row }
         at = at + 1
     }
     return -1
@@ -4910,7 +4936,7 @@ fn verify_call(views List<List<int>>, defs List<List<int>>, parameters List<List
             if (!fresh) { return hir_type_error() }
         }
         let lane = paged_get(exprs, arg + 3)
-        if (record_shape_at(records, lane) >= 0 && paged_get(exprs, arg + 2) != record_view_op()) { return hir_borrow_error() }
+        if (record_shape_at(records, lane) >= 0 && !is_owned_param_slot(paged_get(parameters, param + 3)) && paged_get(exprs, arg + 2) != record_view_op()) { return hir_borrow_error() }
         paged_set(slots, slot, 1)
         found = found + 1
         i = i + 1
@@ -6418,12 +6444,13 @@ fn emit_body(def int, entry_block int, parameters List<List<int>>, exprs List<Li
             let param = paged_get(parameters, param_at + 1)
             var name = "global_status_" + from_int(param)
             if (param < row_count(ast)) { name = spelling(src, ast, decl_name(declarations, param)) }
-            let slot = paged_get(parameters, param_at + 3)
+            let raw_slot = paged_get(parameters, param_at + 3)
+            let slot = param_slot_index(raw_slot)
             var entries = "binding; mutable: false"
-            if (slot == mutable_slot()) { entries = "binding; mutable: true" }
+            if (raw_slot == mutable_slot()) { entries = "binding; mutable: true" }
             if (slot >= 0) { entries = "param; index: " + from_int(slot) + "u32" }
             let lane = paged_get(parameters, param_at + 2)
-            if (slot >= 0 && (lane == text_view_type() || record_shape_at(records, lane) >= 0)) { entries = entries + "; mode: view" }
+            if (slot >= 0 && (lane == text_view_type() || (record_shape_at(records, lane) >= 0 && !is_owned_param_slot(raw_slot)))) { entries = entries + "; mode: view" }
             let line = " local " + id("l", param) + " " + type_id_text(lane, false) + " { name: \"" + name + "\"; role: " + entries + " }\n"
             output.push(line.move)
         }
@@ -6611,14 +6638,14 @@ fn supported_source_item(pg List<int>, ast List<List<int>>, links List<List<int>
     if (global_category(decl_category(declarations, item))) { return true }
     // PLAN-1142 T-05: an enum declaration is admitted; its members are
     // discriminant constants and its patterns compare against them.
-    if (node_kind == "enum-item") { return true }
+    if (node_kind == "enum-item" || node_kind == "spec-item") { return true }
     if (node_kind == "public-item") {
         let body = child_with_role(pg, ast, links, item, "body")
         if (body < 0) { return false }
         let actual = first_child(links, body)
         if (actual < 0) { return false }
         let form = kind(pg, ast, actual)
-        return form == "fn-item" || form == "use-tail-p" || form == "type-item" || global_category(decl_category(declarations, actual))
+        return form == "fn-item" || form == "use-tail-p" || form == "type-item" || form == "spec-item" || global_category(decl_category(declarations, actual))
     }
     if (node_kind == "script-item") {
         // PLAN-1142 T-04: a program written at the top level parses as one
@@ -6633,7 +6660,7 @@ fn supported_source_item(pg List<int>, ast List<List<int>>, links List<List<int>
                 if (entry < 0) { return false }
                 let entry_form = kind(pg, ast, entry)
                 let declared = global_entry(pg, ast, links, declarations, entry)
-                let item_form = entry_form == "fn-item" || entry_form == "nested-fn-stmt" || entry_form == "type-item" || entry_form == "use-item-p" || entry_form == "enum-item" || entry_form == "public-item"
+                let item_form = entry_form == "fn-item" || entry_form == "nested-fn-stmt" || entry_form == "type-item" || entry_form == "use-item-p" || entry_form == "enum-item" || entry_form == "spec-item" || entry_form == "public-item"
                 if (!declared && !item_form) { return false }
                 if (declared) { globals = globals + 1 }
             }

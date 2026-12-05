@@ -20,6 +20,7 @@ pub fn local_slot() int { return 1 }
 pub fn temporary_slot() int { return 2 }
 // A MIR-only temporary whose lane names the enclosing list.
 pub fn list_place_slot() int { return 3 }
+pub fn owned_parameter_slot() int { return 4 }
 pub fn constant_instruction() int { return 1 }
 pub fn copy_instruction() int { return 2 }
 // AV opcode 0x0B (MOVE) — transfer of an owned value; kills the source.

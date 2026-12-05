@@ -56,6 +56,7 @@ use app.base_ir.instruction_stride
 use app.base_ir.invalid_mir_reference
 use app.base_ir.jump_terminator
 use app.base_ir.parameter_slot
+use app.base_ir.owned_parameter_slot
 use app.base_ir.record_view_wire_tag
 use app.base_ir.record_wire_tag
 use app.base_ir.return_terminator
@@ -898,8 +899,13 @@ fn write_function(out List<List<int>>, sidecar List<List<int>>, ast List<List<in
             paged_push(out, temporary_slot())
             word(out, record_index(recs, lane, extra) + 1, 4)
         } else {
-            paged_push(out, role)
-            word(out, wire_type_of(recs, lane, role == parameter_slot(), text_types, extra, true), 4)
+            if (role == owned_parameter_slot()) {
+                paged_push(out, parameter_slot())
+                word(out, wire_type_of(recs, lane, false, text_types, extra, true), 4)
+            } else {
+                paged_push(out, role)
+                word(out, wire_type_of(recs, lane, role == parameter_slot(), text_types, extra, true), 4)
+            }
         }
         row_index = row_index + 1
     }
@@ -1226,8 +1232,9 @@ pub fn encode_base_abc(out List<List<int>>, ast List<List<int>>, src List<List<i
         var index = 0
         for (index < slot_rows.get(1)) {
             let at = paged_get(views, slot_rows.get(0) + index)
-            if (paged_get(slots, at + 2) == parameter_slot()) {
-                word(out, wire_type_of(recs, paged_get(slots, at + 1), true, text_types, extra, unit_types), 4)
+            let p_role = paged_get(slots, at + 2)
+            if (p_role == parameter_slot() || p_role == owned_parameter_slot()) {
+                word(out, wire_type_of(recs, paged_get(slots, at + 1), p_role == parameter_slot(), text_types, extra, unit_types), 4)
             }
             index = index + 1
         }

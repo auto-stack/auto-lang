@@ -435,6 +435,68 @@ fn actual_arg_spelling(pg List<int>, ast List<List<int>>, links List<List<int>>,
     }
     return ""
 }
+fn resolve_alias_spelling(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, name Str, depth int, fuel List<int>, deadline i64) Str {
+    if (depth > 6) { return lane_spelling_of(name) }
+    var row = 0
+    let count = row_count(ast)
+    for (row < count) {
+        if (!take_step(fuel, deadline)) { return "" }
+        if (kind(pg, ast, row) == "type-item") {
+            let decl_name = child_with_role(pg, ast, links, row, "name")
+            if (decl_name >= 0 && spelling(src, ast, decl_name) == name) {
+                let target = alias_target(pg, ast, links, row)
+                if (target >= 0) {
+                    return explicit_node_spelling(pg, ast, links, src, target, depth + 1, fuel, deadline)
+                }
+            }
+        }
+        row = row + 1
+    }
+    return lane_spelling_of(name)
+}
+
+fn explicit_node_spelling(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, node int, depth int, fuel List<int>, deadline i64) Str {
+    var inner = node
+    if (kind(pg, ast, inner) == "instance-arg") {
+        let ann = child_with_kind(pg, ast, links, inner, "ann-ty")
+        if (ann >= 0) { inner = ann }
+    }
+    if (kind(pg, ast, inner) == "ann-ty") {
+        let generic = child_with_role(pg, ast, links, inner, "generic")
+        if (generic >= 0) { inner = generic } else {
+            let ty = child_with_role(pg, ast, links, inner, "ty")
+            if (ty >= 0) { inner = ty } else { inner = first_child(links, inner) }
+        }
+        if (inner < 0) { return "" }
+    }
+    for (kind(pg, ast, inner) == "type-arg" || kind(pg, ast, inner) == "type-arg-tail") {
+        let sub = first_child(links, inner)
+        if (sub < 0) { return "" }
+        inner = sub
+    }
+    if (kind(pg, ast, inner) == "generic-ty") {
+        let head = child_with_role(pg, ast, links, inner, "name")
+        let args = child_with_role(pg, ast, links, inner, "args")
+        if (head < 0 || args < 0) { return "" }
+        var out = spelling(src, ast, head)
+        var child = first_child(links, args)
+        for (child >= 0) {
+            if (!take_step(fuel, deadline)) { return "" }
+            let arg_kind = kind(pg, ast, child)
+            if (arg_kind == "type-arg" || arg_kind == "type-arg-tail") {
+                let one = explicit_node_spelling(pg, ast, links, src, child, depth + 1, fuel, deadline)
+                if (one.len() == 0) { return "" }
+                out = out + "_" + lane_spelling_of(one)
+            }
+            child = next_sibling(links, child)
+        }
+        return out
+    }
+    let text = spelling(src, ast, inner)
+    if (text.len() == 0) { return "" }
+    return resolve_alias_spelling(pg, ast, links, src, text, depth, fuel, deadline)
+}
+
 // The verify-stage check over every explicit type application in the source.
 pub fn verify_explicit_applications(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, errors List<int>, fuel List<int>, deadline i64) int {
     // Names live in one flat byte arena; each lookup walks a stride-2
@@ -505,9 +567,7 @@ pub fn verify_explicit_applications(pg List<int>, ast List<List<int>>, links Lis
                                 if (arg_kind == "instance-arg-tail") { one = first_child(links, child) }
                                 if (one < 0) { ok = false }
                                 else {
-                                    let ty = child_with_role(pg, ast, links, one, "ty")
-                                    var text = ""
-                                    if (ty >= 0) { text = lane_spelling_of(spelling(src, ast, ty)) }
+                                    let text = explicit_node_spelling(pg, ast, links, src, one, 0, fuel, deadline)
                                     let bytes = utf8_bytes(text)
                                     paged_push(explicit, paged_len(explicit_arena))
                                     paged_push(explicit, bytes.len())
@@ -1068,7 +1128,7 @@ fn spec_member_type(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
 // member two claims provide is the oracle's ambiguous-candidates.
 fn claimed_member_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, facts List<List<int>>, types List<List<int>>, owner int, token int, fuel List<int>, deadline i64) int {
     var claims = paged_new()
-    let listed = claimed_specs(pg, ast, links, owner, claims, fuel, deadline)
+    let listed = claimed_specs(pg, ast, links, src, owner, claims, fuel, deadline)
     if (listed != 0) { return listed }
     var found = 0
     var count = 0

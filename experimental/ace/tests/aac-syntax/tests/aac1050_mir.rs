@@ -2070,3 +2070,69 @@ fn main() int {
     assert!(abc.is_none());
 }
 
+#[test]
+fn plan1252_t02a_generic_record_aliases_execute_in_av() {
+    let local_alias = br#"type Box<T> { value T }
+type IntBox = Box<int>
+fn identity<T>(x T) T { return x }
+fn main() int { let v IntBox = Box { value: 42 }; let b = identity<IntBox>(v); return b.value }"#;
+    let abc1 = run(local_alias).expect("local generic alias MIR");
+    assert!(matches!(
+        execute_owned_auto_mir(&abc1),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let nested_alias = br#"type Box<T> { item T }
+type Inner = Box<int>
+fn make<T>(x T) Box<T> { return Box { item: x } }
+fn read<T>(x Box<Box<T>>) T { return x.item.item }
+fn main() int { return read(make<Inner>(make(42))) }"#;
+    let abc2 = run(nested_alias).expect("nested generic alias MIR");
+    assert!(matches!(
+        execute_owned_auto_mir(&abc2),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let numeric_alias = br#"type Index = int
+fn identity<T>(x T) T { return x }
+fn main() int { return identity<Index>(42) }"#;
+    let abc3 = run(numeric_alias).expect("numeric alias explicit MIR");
+    assert!(matches!(
+        execute_auto_mir(&abc3),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let explicit_nominal = br#"type Box<T> { v T }
+fn value<T>(x T) int { return x.v }
+fn main() int { return value<Box<int>>(Box<int> { v: 42 }) }"#;
+    let abc4 = run(explicit_nominal).expect("explicit nominal type MIR");
+    assert!(matches!(
+        execute_owned_auto_mir(&abc4),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+}
+
+#[test]
+fn plan1252_t02a_spec_bounds_execute_in_av() {
+    let inherited = br#"spec Base { fn value() int }
+spec Derived: Base {}
+type Num as Derived { v int; fn value() int { return self.v } }
+fn get<T has Base>(x T) int { return x.value() }
+fn main() int { return get(Num { v: 42 }) }"#;
+    let abc1 = run(inherited).expect("inherited spec bound MIR");
+    assert!(matches!(
+        execute_owned_auto_mir(&abc1),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let generic_record_bound = br#"spec Base { fn value() int }
+type Box<T> as Base { content T; fn value() int { return 42 } }
+fn get<T has Base>(value T) int { return value.value() }
+fn main() int { return get(Box<Box<int>> { content: Box<int> { content: 19 } }) }"#;
+    let abc2 = run(generic_record_bound).expect("generic record spec bound MIR");
+    assert!(matches!(
+        execute_owned_auto_mir(&abc2),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+}
+

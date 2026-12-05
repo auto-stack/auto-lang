@@ -47,6 +47,7 @@ use app.instances_core.ty_list_owned_str
 use app.instances_core.ty_list_str
 use app.instances_core.ty_owned_text
 use app.instances_core.ty_text
+use app.instances_core.instance_unresolved_type
 use app.semantic_tree.child_with_kind
 use app.semantic_tree.child_with_role
 use app.semantic_tree.end_of
@@ -95,7 +96,7 @@ fn explicit_iargs(pg List<int>, ast List<List<int>>, links List<List<int>>, src 
             for (probe >= 0 && kind(pg, ast, probe) != "const-arg") { probe = next_sibling(links, probe) }
             if (probe >= 0) {
                 let lit = child_with_kind(pg, ast, links, probe, "int-lit")
-                if (lit < 0) { return -100 }
+                if (lit < 0) { return instance_const_range() }
                 let parsed = to_int(spelling(src, ast, lit))
                 is parsed {
                     Some(value) -> {
@@ -128,11 +129,12 @@ fn explicit_iargs(pg List<int>, ast List<List<int>>, links List<List<int>>, src 
                     // record applications all resolve through one surface.
                     var empty_values = paged_new()
                     let code = resolve_type_code(pg, ast, links, src, dir, ann, tpls, tpl_stride, -1, decl_order, decl_names, empty_values, rec_dir, rec_args, rec_arena, 0, fuel, deadline)
-                    if (code < 0) { return -100 }
+                    if (code == -100) { return -100 }
+                    if (code < 0) { return instance_unresolved_type() }
                     paged_push(kinds, tp_type())
                     paged_push(values, code)
                 } else {
-                    return -100
+                    return instance_unresolved_type()
                 }
             }
         }
@@ -385,11 +387,49 @@ fn call_shape_code(pg List<int>, ast List<List<int>>, links List<List<int>>, src
 // initializer expression.
 fn local_let_code(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, tpls List<List<int>>, targets List<List<int>>, dir List<List<int>>, decl_order List<List<int>>, decl_names List<List<int>>, ident int, path List<List<int>>, rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, depth int, fuel List<int>, deadline i64) int {
     if (depth > 5) { return -1 }
+    let ident_pos = start_of(ast, ident)
+    let name = spelling(src, ast, ident)
     var at = parent(ast, ident)
     var fn_row = -1
     for (at >= 0) {
         if (!take_step(fuel, deadline)) { return -100 }
-        if (kind(pg, ast, at) == "fn-item") {
+        let ak = kind(pg, ast, at)
+        if (ak == "block") {
+            var matched = -1
+            var stmt = first_child(links, at)
+            for (stmt >= 0) {
+                if (!take_step(fuel, deadline)) { return -100 }
+                if (start_of(ast, stmt) >= ident_pos) { break }
+                var decl = stmt
+                if (kind(pg, ast, stmt) == "stmt") {
+                    let inner = first_child(links, stmt)
+                    if (inner >= 0) { decl = inner }
+                }
+                let dk = kind(pg, ast, decl)
+                if (dk == "let-stmt" || dk == "var-stmt") {
+                    let nm = child_with_role(pg, ast, links, decl, "name")
+                    if (nm >= 0 && spelling(src, ast, nm) == name) {
+                        matched = decl
+                    }
+                }
+                stmt = next_sibling(links, stmt)
+            }
+            if (matched >= 0) {
+                let ann = child_with_role(pg, ast, links, matched, "ann")
+                if (ann >= 0) {
+                    var empty_values = paged_new()
+                    let code = resolve_type_code(pg, ast, links, src, dir, ann, tpls, tpl_stride(), -1, decl_order, decl_names, empty_values, rec_dir, rec_args, rec_arena, 0, fuel, deadline)
+                    if (code < 0) { return code }
+                    return descend_code(rec_dir, rec_args, code, path, 0)
+                }
+                let value = child_with_role(pg, ast, links, matched, "value")
+                if (value >= 0) {
+                    return solve_param_arg(pg, ast, links, src, tpls, targets, dir, decl_order, decl_names, value, path, rec_dir, rec_args, rec_arena, depth + 1, fuel, deadline)
+                }
+                return -1
+            }
+        }
+        if (ak == "fn-item") {
             fn_row = at
             at = -1
         } else {
@@ -399,7 +439,6 @@ fn local_let_code(pg List<int>, ast List<List<int>>, links List<List<int>>, src 
     if (fn_row < 0) { return -1 }
     // A parameter of the enclosing function resolves through its own
     // annotation (`fn outer(x Box<int>) { inner(x) }`).
-    let name0 = spelling(src, ast, ident)
     var probe = 0
     var probe_sig = fn_row
     let probe_tail = child_with_kind(pg, ast, links, fn_row, "fn-tail")
@@ -408,7 +447,7 @@ fn local_let_code(pg List<int>, ast List<List<int>>, links List<List<int>>, src 
     for (probe < paged_len(probe_slots)) {
         if (!take_step(fuel, deadline)) { return -100 }
         let pname = child_with_role(pg, ast, links, paged_get(probe_slots, probe), "name")
-        if (pname >= 0 && spelling(src, ast, pname) == name0) {
+        if (pname >= 0 && spelling(src, ast, pname) == name) {
             let pann = child_with_role(pg, ast, links, paged_get(probe_slots, probe), "ty")
             if (pann >= 0) {
                 var empty_values = paged_new()
@@ -419,32 +458,6 @@ fn local_let_code(pg List<int>, ast List<List<int>>, links List<List<int>>, src 
             return -1
         }
         probe = probe + 1
-    }
-    let lo = start_of(ast, fn_row)
-    let hi = end_of(ast, fn_row)
-    let name = spelling(src, ast, ident)
-    var row = 0
-    for (row < row_count(ast)) {
-        if (!take_step(fuel, deadline)) { return -100 }
-        let rstart = start_of(ast, row)
-        if (rstart >= lo && rstart < hi && kind(pg, ast, row) == "let-stmt") {
-            let nm = child_with_role(pg, ast, links, row, "name")
-            if (nm >= 0 && spelling(src, ast, nm) == name) {
-                let ann = child_with_role(pg, ast, links, row, "ann")
-                if (ann >= 0) {
-                    var empty_values = paged_new()
-                    let code = resolve_type_code(pg, ast, links, src, dir, ann, tpls, tpl_stride(), -1, decl_order, decl_names, empty_values, rec_dir, rec_args, rec_arena, 0, fuel, deadline)
-                    if (code < 0) { return code }
-                    return descend_code(rec_dir, rec_args, code, path, 0)
-                }
-                let value = child_with_role(pg, ast, links, row, "value")
-                if (value >= 0) {
-                    return solve_param_arg(pg, ast, links, src, tpls, targets, dir, decl_order, decl_names, value, path, rec_dir, rec_args, rec_arena, depth + 1, fuel, deadline)
-                }
-                return -1
-            }
-        }
-        row = row + 1
     }
     return -1
 }
@@ -505,6 +518,15 @@ fn solve_param_arg(pg List<int>, ast List<List<int>>, links List<List<int>>, src
         if (code < 0) { return code }
         return descend_code(rec_dir, rec_args, code, path, 1)
     }
+    if (nk == "ctor-expr") {
+        let ty_node = child_with_role(pg, ast, links, node, "ty")
+        if (ty_node >= 0) {
+            let code = nominal_decl_code(pg, ast, links, src, dir, spelling(src, ast, ty_node), rec_dir, rec_args, rec_arena, fuel, deadline)
+            if (code == -100) { return -100 }
+            if (code >= 0) { return descend_code(rec_dir, rec_args, code, path, 0) }
+        }
+        return -1
+    }
     if (nk == "call" || nk == "generic-call") {
         let postfix = call_postfix(pg, ast, links, node)
         if (postfix >= 0) {
@@ -538,6 +560,12 @@ fn solve_param_arg(pg List<int>, ast List<List<int>>, links List<List<int>>, src
                         if (code == -100) { return -100 }
                         if (code >= 0) { return descend_code(rec_dir, rec_args, code, path, 0) }
                     }
+                }
+                // A direct record/type constructor call (`Num()` or `Point(1, 2)`).
+                if (inner >= 0 && kind(pg, ast, inner) == "ident" && step < 0) {
+                    let code = nominal_decl_code(pg, ast, links, src, dir, spelling(src, ast, inner), rec_dir, rec_args, rec_arena, fuel, deadline)
+                    if (code == -100) { return -100 }
+                    if (code >= 0) { return descend_code(rec_dir, rec_args, code, path, 0) }
                 }
             }
         }
@@ -576,7 +604,7 @@ pub fn discover_demands(pg List<int>, ast List<List<int>>, links List<List<int>>
             if (iargs_node >= 0) {
                 let collected = explicit_iargs(pg, ast, links, src, dir, iargs_node, i_kinds, i_values, tpls, tpl_stride(), decl_order, decl_names, rec_dir, rec_args, rec_arena, fuel, deadline)
                 if (collected == instance_const_range()) { return collected }
-                if (collected == -100) { return instance_arity() }
+                if (collected == -100) { return bind_budget() }
                 if (collected != 0) { return collected }
             }
             var values = paged_new()

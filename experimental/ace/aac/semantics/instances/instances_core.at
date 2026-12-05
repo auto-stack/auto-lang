@@ -36,6 +36,8 @@ use app.binding.take_step
 use app.digest.blake3_bytes
 use app.digest.blake3_hex_bytes
 use app.digest.utf8_bytes
+use app.specs.instances_bound
+use app.specs.declaration_claims
 use app.semantic_tree.child_with_kind
 use app.semantic_tree.child_with_role
 use app.semantic_tree.end_of
@@ -61,6 +63,7 @@ pub fn instance_arg_kind() int { return -112 }
 pub fn instance_arity_mismatch() int { return -113 }
 // Two call arguments bound to one type parameter disagree.
 pub fn instance_inference_conflict() int { return -110 }
+pub fn instance_unresolved_type() int { return -20 }
 
 pub fn ty_i32() int { return 1 }
 pub fn ty_bool() int { return 2 }
@@ -255,7 +258,6 @@ fn template_decls(pg List<int>, ast List<List<int>>, links List<List<int>>, src 
         if (param >= 0 && kind(pg, ast, param) == "type-param") {
             let name = child_with_role(pg, ast, links, param, "name")
             if (name < 0) { return instance_arity() }
-            if (child_with_role(pg, ast, links, param, "constraint") >= 0) { return instance_unsupported() }
             let const_kw = child_with_role(pg, ast, links, param, "const_kw")
             if (const_kw >= 0) {
                 let annotation = child_with_role(pg, ast, links, param, "ty")
@@ -582,13 +584,13 @@ fn concrete_arg_suffix(pg List<int>, ast List<List<int>>, links List<List<int>>,
     if (text.len() == 0) { return "" }
     if (sub_tpl >= 0) {
         let position = sub_type_param(tpls, tpl_stride, sub_tpl, sub_order, sub_names, src, ast, text, fuel, deadline)
-        if (position < 0) { return "" }
-        if (position >= 0 && paged_len(sub_values) > 0) {
+        if (position == -100) { return "" }
+        if (position >= 0) {
+            if (position >= paged_len(sub_values)) { return "" }
             let concrete = concrete_type_spelling(rec_dir, rec_arena, paged_get(sub_values, position))
             if (concrete.len() == 0) { return "" }
             return suffix_of(concrete)
         }
-        return ""
     }
     return suffix_of(spelling_of(text))
 }
@@ -629,7 +631,7 @@ pub fn concrete_application_name(pg List<int>, ast List<List<int>>, links List<L
 
 // Declared type directory: [name_token, decl_row] pairs covering type-items
 // and enum-items (the nominal spellings a type argument can name).
-pub fn collect_type_decls(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, dir List<List<int>>, fuel List<int>, deadline i64) int  {
+pub fn collect_type_decls(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, dir List<List<int>>, fuel List<int>, deadline i64) int {
     var row = 0
     for (row < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
@@ -669,7 +671,7 @@ fn alias_target_node(pg List<int>, ast List<List<int>>, links List<List<int>>, d
 // The concrete name of one application head over resolved argument codes:
 // `Box` over [i32] names `Box_i32`. Built-in containers keep their own lanes
 // and are refused here.
-pub fn application_code(head_text Str, codes List<List<int>>, rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, fuel List<int>, deadline i64) int  {
+pub fn application_code(head_text Str, codes List<List<int>>, rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, fuel List<int>, deadline i64) int {
     if (head_text == "List" || head_text == "Option" || head_text == "Result" || head_text == "Future" || head_text == "Iter") { return -1 }
     var name = head_text
     var i = 0
@@ -683,7 +685,7 @@ pub fn application_code(head_text Str, codes List<List<int>>, rec_dir List<List<
 }
 
 // Resolve every type argument of a `name<...>` argument list to codes.
-pub fn type_args_codes(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, dir List<List<int>>, targs int, codes List<List<int>>, tpls List<List<int>>, tpl_stride int, sub_tpl int, sub_order List<List<int>>, sub_names List<List<int>>, sub_values List<List<int>>, rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, fuel List<int>, deadline i64) int  {
+pub fn type_args_codes(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, dir List<List<int>>, targs int, codes List<List<int>>, tpls List<List<int>>, tpl_stride int, sub_tpl int, sub_order List<List<int>>, sub_names List<List<int>>, sub_values List<List<int>>, rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, fuel List<int>, deadline i64) int {
     var child = first_child(links, targs)
     for (child >= 0) {
         if (!take_step(fuel, deadline)) { return -100 }
@@ -700,7 +702,7 @@ pub fn type_args_codes(pg List<int>, ast List<List<int>>, links List<List<int>>,
 
 // The type code a typed construction names (`Box<int> { .. }` names the
 // record `Box_i32`), -1 when any argument stays unresolved.
-pub fn typed_ctor_code(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, dir List<List<int>>, node int, tpls List<List<int>>, tpl_stride int, sub_tpl int, sub_order List<List<int>>, sub_names List<List<int>>, sub_values List<List<int>>, rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, fuel List<int>, deadline i64) int  {
+pub fn typed_ctor_code(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, dir List<List<int>>, node int, tpls List<List<int>>, tpl_stride int, sub_tpl int, sub_order List<List<int>>, sub_names List<List<int>>, sub_values List<List<int>>, rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, fuel List<int>, deadline i64) int {
     let head = child_with_role(pg, ast, links, node, "ty")
     let targs = child_with_role(pg, ast, links, node, "args")
     if (head < 0 || targs < 0) { return -1 }
@@ -726,7 +728,7 @@ pub fn nominal_decl_code(pg List<int>, ast List<List<int>>, links List<List<int>
 // Resolve one type node (word, ann-ty, type-arg, generic-ty) to a lane code.
 // When sub_tpl >= 0, the named function template's own type parameters
 // substitute from sub_values. -1 = unresolved, -100 = budget.
-pub fn resolve_type_code(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, dir List<List<int>>, node int, tpls List<List<int>>, tpl_stride int, sub_tpl int, sub_order List<List<int>>, sub_names List<List<int>>, sub_values List<List<int>>, rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, depth int, fuel List<int>, deadline i64) int  {
+pub fn resolve_type_code(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, dir List<List<int>>, node int, tpls List<List<int>>, tpl_stride int, sub_tpl int, sub_order List<List<int>>, sub_names List<List<int>>, sub_values List<List<int>>, rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, depth int, fuel List<int>, deadline i64) int {
     if (!take_step(fuel, deadline)) { return -100 }
     if (depth > 6) { return -1 }
     var inner = node
@@ -772,7 +774,10 @@ pub fn resolve_type_code(pg List<int>, ast List<List<int>>, links List<List<int>
     if (sub_tpl >= 0) {
         let position = sub_type_param(tpls, tpl_stride, sub_tpl, sub_order, sub_names, src, ast, text, fuel, deadline)
         if (position == -100) { return -100 }
-        if (position >= 0) { return paged_get(sub_values, position) }
+        if (position >= 0) {
+            if (position < paged_len(sub_values)) { return paged_get(sub_values, position) }
+            return -1
+        }
     }
     let decl = type_decl_row(dir, src, ast, text, fuel, deadline)
     if (decl == -100) { return -100 }
@@ -846,7 +851,7 @@ fn find_in_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
     return 0
 }
 
-pub fn find_param_path(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, ann int, tp_name Str, path List<List<int>>, fuel List<int>, deadline i64) int  {
+pub fn find_param_path(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, ann int, tp_name Str, path List<List<int>>, fuel List<int>, deadline i64) int {
     let found = find_in_type(pg, ast, links, src, ann, tp_name, path, fuel, deadline)
     if (found != 1) { return found }
     var lo = 0
@@ -866,7 +871,7 @@ pub fn record_arg_count(rec_dir List<List<int>>, code int) int {
 }
 
 // Walk a resolved code down a path of argument indexes.
-pub fn descend_code(rec_dir List<List<int>>, rec_args List<List<int>>, code int, path List<List<int>>, at int) int  {
+pub fn descend_code(rec_dir List<List<int>>, rec_args List<List<int>>, code int, path List<List<int>>, at int) int {
     var cur = code
     var i = at
     for (i < paged_len(path)) {
@@ -934,4 +939,120 @@ pub fn args_text(src List<List<int>>, ast List<List<int>>, tpls List<List<int>>,
         position = position + 1
     }
     return text
+}
+
+fn find_spec_item(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, name Str, fuel List<int>, deadline i64) int {
+    var row = 0
+    for (row < row_count(ast)) {
+        if (!take_step(fuel, deadline)) { return -100 }
+        if (kind(pg, ast, row) == "spec-item") {
+            let nm = child_with_role(pg, ast, links, row, "name")
+            if (nm >= 0 && spelling(src, ast, nm) == name) { return row }
+        }
+        row = row + 1
+    }
+    return -1
+}
+
+fn spec_inherits(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, spec_row int, wanted Str, depth int, fuel List<int>, deadline i64) bool {
+    if (depth > 8 || spec_row < 0) { return false }
+    let nm = child_with_role(pg, ast, links, spec_row, "name")
+    if (nm >= 0 && spelling(src, ast, nm) == wanted) { return true }
+    let supers = child_with_role(pg, ast, links, spec_row, "supers")
+    if (supers < 0) { return false }
+    var child = first_child(links, supers)
+    for (child >= 0) {
+        if (!take_step(fuel, deadline)) { return false }
+        var head = -1
+        let ck = kind(pg, ast, child)
+        if (ck == "ident") { head = child }
+        if (ck == "super-spec-tail") { head = child_with_role(pg, ast, links, child, "head") }
+        if (head >= 0) {
+            let sname = spelling(src, ast, head)
+            if (sname == wanted) { return true }
+            let parent_spec = find_spec_item(pg, ast, links, src, sname, fuel, deadline)
+            if (parent_spec >= 0 && spec_inherits(pg, ast, links, src, parent_spec, wanted, depth + 1, fuel, deadline)) {
+                return true
+            }
+        }
+        child = next_sibling(links, child)
+    }
+    return false
+}
+
+fn decl_satisfies_spec(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, decl_row int, spec_row int, wanted Str, fuel List<int>, deadline i64) bool {
+    if (declaration_claims(pg, ast, links, src, decl_row, spec_row, fuel, deadline)) { return true }
+    let tail = child_with_role(pg, ast, links, decl_row, "tail")
+    if (tail < 0) { return false }
+    let specs = child_with_role(pg, ast, links, tail, "specs")
+    if (specs < 0) { return false }
+    var child = first_child(links, specs)
+    for (child >= 0) {
+        if (!take_step(fuel, deadline)) { return false }
+        var reference = child
+        if (kind(pg, ast, child) == "as-spec-tail") { reference = child_with_kind(pg, ast, links, child, "spec-ref") }
+        if (reference >= 0 && kind(pg, ast, reference) == "spec-ref") {
+            let claim = child_with_role(pg, ast, links, reference, "spec")
+            if (claim >= 0) {
+                let claimed_spec = find_spec_item(pg, ast, links, src, spelling(src, ast, claim), fuel, deadline)
+                if (claimed_spec >= 0 && spec_inherits(pg, ast, links, src, claimed_spec, wanted, 0, fuel, deadline)) {
+                    return true
+                }
+            }
+        }
+        child = next_sibling(links, child)
+    }
+    return false
+}
+
+fn find_decl_for_concrete(dir List<List<int>>, src List<List<int>>, ast List<List<int>>, name Str, fuel List<int>, deadline i64) int {
+    let direct = type_decl_row(dir, src, ast, name, fuel, deadline)
+    if (direct != -1) { return direct }
+    var underscore = -1
+    var i = 0
+    for (i < name.len()) {
+        if (name.char_at(i).to_codepoint() == 95) {
+            underscore = i
+            break
+        }
+        i = i + 1
+    }
+    if (underscore > 0) {
+        return type_decl_row(dir, src, ast, name.slice(0, underscore).clone(), fuel, deadline)
+    }
+    return -1
+}
+
+pub fn check_type_param_bounds(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, dir List<List<int>>, tp_node int, values List<List<int>>, rec_dir List<List<int>>, rec_arena List<List<int>>, fuel List<int>, deadline i64) int {
+    if (tp_node < 0) { return 0 }
+    var pos = 0
+    var child = first_child(links, tp_node)
+    for (child >= 0) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        var param = child
+        if (kind(pg, ast, child) == "type-param-tail") {
+            param = child_with_kind(pg, ast, links, child, "type-param")
+        }
+        if (param >= 0 && kind(pg, ast, param) == "type-param") {
+            let constraint = child_with_role(pg, ast, links, param, "constraint")
+            if (constraint >= 0 && pos < paged_len(values)) {
+                let bound = child_with_role(pg, ast, links, constraint, "bound")
+                if (bound < 0) { return instances_bound() }
+                let wanted = spelling(src, ast, bound)
+                let spec_row = find_spec_item(pg, ast, links, src, wanted, fuel, deadline)
+                if (spec_row == -100) { return bind_budget() }
+                if (spec_row < 0) { return instances_bound() }
+                let concrete = concrete_type_spelling(rec_dir, rec_arena, paged_get(values, pos))
+                if (concrete.len() == 0) { return instances_bound() }
+                let decl_row = find_decl_for_concrete(dir, src, ast, concrete, fuel, deadline)
+                if (decl_row == -100) { return bind_budget() }
+                if (decl_row < 0 || !decl_satisfies_spec(pg, ast, links, src, decl_row, spec_row, wanted, fuel, deadline)) {
+                    return instances_bound()
+                }
+            }
+            pos = pos + 1
+        }
+        child = next_sibling(links, child)
+    }
+    return 0
 }

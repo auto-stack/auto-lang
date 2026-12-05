@@ -103,6 +103,7 @@ use app.base_ir.local_slot
 use app.base_ir.outside_base_profile
 use app.base_ir.move_instruction
 use app.base_ir.parameter_slot
+use app.base_ir.owned_parameter_slot
 use app.base_ir.return_terminator
 use app.base_ir.slot_stride
 use app.base_ir.view_instruction
@@ -223,12 +224,14 @@ fn declared_slot(views List<List<int>>, slots List<List<int>>, owner int, local 
     return invalid_mir_reference()
 }
 
+fn is_any_param_slot(role int) bool { return role == parameter_slot() || role == owned_parameter_slot() }
+
 // The k-th declared parameter lane of `target` (parameters precede locals).
 fn parameter_lane(views List<List<int>>, slots List<List<int>>, target int, k int) int {
     let first = index_first(views, slots_by_function(), target)
     if (first < 0) { return 0 }
     let row = first + k * slot_stride()
-    if (row >= paged_len(slots) || paged_get(slots, row) != target || paged_get(slots, row + 2) != parameter_slot()) { return 0 }
+    if (row >= paged_len(slots) || paged_get(slots, row) != target || !is_any_param_slot(paged_get(slots, row + 2))) { return 0 }
     return paged_get(slots, row + 1)
 }
 
@@ -1129,8 +1132,15 @@ pub fn lower_base(defs List<List<int>>, locals List<List<int>>, exprs List<List<
             row = 0
             for (row < count) {
                 let at = paged_get(views, begin + row)
-                if (paged_get(locals, at + 3) == formal) {
-                    add_slot(slots, function, paged_get(locals, at + 2), parameter_slot(), paged_get(locals, at + 1))
+                let raw_formal = paged_get(locals, at + 3)
+                var formal_idx = raw_formal
+                var slot_role = parameter_slot()
+                if (raw_formal >= 1000000) {
+                    formal_idx = raw_formal - 1000000
+                    slot_role = owned_parameter_slot()
+                }
+                if (formal_idx == formal) {
+                    add_slot(slots, function, paged_get(locals, at + 2), slot_role, paged_get(locals, at + 1))
                     break
                 }
                 row = row + 1
