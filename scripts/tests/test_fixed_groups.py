@@ -647,7 +647,7 @@ class FixedGroups(unittest.TestCase):
 
             def fake_av(argv, cwd, env, timeout, *, input_bytes=None):
                 req = json.loads(input_bytes.decode('utf-8'))
-                seen['project'] = req['project'] if 'project' in req else None
+                seen['project'] = req.get('project')
                 resp = {'schema': 'avworker/1', 'nonce': req['nonce'], 'request_hash': req['request_hash'],
                         'ok': {'recipe': req['recipe'], 'av_core_version': 'av.closures/1',
                                'steps': [{'outcome': 'exit', 'value': 42,
@@ -660,10 +660,10 @@ class FixedGroups(unittest.TestCase):
                 'files': [{'path': f['path'], 'source_b64': base64.b64encode(f['text'].encode('utf-8')).decode('ascii')}
                           for f in files]})
             single = copy.deepcopy(row)
-            seen.clear()
+            single.pop('project')
             with mock.patch.object(suite, 'invoke', side_effect=fake_av):
                 suite.judge_language_av(single, out, out, out, {}, 'p1')
-            self.assertNotIn('project', seen)
+            self.assertIsNone(seen['project'])
 
             # A diagnostic bound to the FAILING sibling file is the same verdict
             # as one bound to the entry; an unrelated hash is not.
@@ -697,6 +697,109 @@ class FixedGroups(unittest.TestCase):
             plan_file.write_text(json.dumps(dup), encoding='utf-8')
             with self.assertRaisesRegex(ValueError, 'duplicate project path'):
                 suite.admit_language_plan(bundle, {'files': {}})
+
+    def test_linux_language_judges_authenticated_trap_and_result_frames(self):
+        """PLAN-1251: the Linux AC judge reads the language lane's run-stage
+        transport the way the Windows parent does — an authenticated trap
+        line is a run-stage `mn.trap.*` diagnosis, a result frame is the
+        text/object channel, guest stderr never carries either, and a line
+        without THIS link's nonce (or the wrong exit) is no observation."""
+        import hashlib
+        import ace_linux_suite as suite
+
+        nonce = '0123456789abcdef'
+        trap_line = f'MN-LANG-TRAP {nonce} mn.trap.int-overflow\n'
+        result_line = f'MN-LANG-RESULT {nonce} text ' + b'42'.hex() + '\n'
+        # trap + exit 70 -> the trap code; the line is stripped from guest stderr
+        self.assertEqual(suite._language_transport(70, b'guest\n' + trap_line.encode(), nonce),
+                         ('mn.trap.int-overflow', None, b'guest\n'))
+        # result frame + exit 0 -> the channel pair
+        self.assertEqual(suite._language_transport(0, result_line.encode(), nonce),
+                         (None, ('text', '42'), b''))
+        # wrong exit for the line, a foreign nonce, an unknown kind, a forged
+        # duplicate and a malformed frame are all "no observation"
+        self.assertEqual(suite._language_transport(0, trap_line.encode(), nonce)[0], None)
+        self.assertEqual(suite._language_transport(70, trap_line.encode(), 'f' * 16)[0], None)
+        forged = f'MN-LANG-TRAP {nonce} mn.trap.bogus\n'.encode()
+        self.assertEqual(suite._language_transport(70, forged, nonce)[0], None)
+        twice = (trap_line + trap_line).encode()
+        self.assertEqual(suite._language_transport(70, twice, nonce)[0], None)
+        bad_frame = f'MN-LANG-RESULT {nonce} text zz\n'.encode()
+        self.assertEqual(suite._language_transport(0, bad_frame, nonce)[1], None)
+        # a lone CR inside guest bytes is not a line break for the native reader
+        cr_guest = b'a\rb\n' + trap_line.encode()
+        self.assertEqual(suite._language_transport(70, cr_guest, nonce)[2], b'a\rb\n')
+
+        src_sha = hashlib.sha256(b'x').hexdigest()
+        base = {'case': 'c', 'check': 'ac-direct', 'backend': 'ac-direct', 'source_sha256': src_sha,
+                'prepared': {'status': 'ready', 'artifact': 'a.elf', 'arm': 'collections',
+                             'lang_error': False, 'lang_nonce_hex': nonce}}
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+
+            def run(row, code, stderr):
+                with mock.patch.object(suite, 'invoke', return_value=(code, b'', stderr, 0.01)):
+                    return suite.judge_language_ac(row, out, out, out, {}, 'k')
+
+            trap_row = {**copy.deepcopy(base),
+                        'expect': {'completion': {'kind': 'error', 'stage': 'run', 'code': 'mn.trap.int-overflow'},
+                                   'exit': None, 'stdout': None, 'stderr': {'text': 'guest\n'}}}
+            good = run(trap_row, 70, b'guest\n' + trap_line.encode())
+            self.assertEqual((good['result'], good['trap']), ('PASS', 'mn.trap.int-overflow'))
+            # the bare exit 70 without the authenticated line stays unobserved
+            self.assertEqual(run(trap_row, 70, b'guest\n')['result'], 'FAIL')
+            other = copy.deepcopy(trap_row)
+            other['expect']['completion']['code'] = 'mn.trap.div-by-zero'
+            self.assertTrue(any('code mismatch' in m for m in run(other, 70, trap_line.encode())['mismatches']))
+            # a success oracle rejects a program that trapped
+            success_trap = {**copy.deepcopy(base),
+                            'expect': {'completion': {'kind': 'success'}, 'exit': 42, 'stdout': None, 'stderr': None}}
+            self.assertEqual(run(success_trap, 70, trap_line.encode())['result'], 'FAIL')
+            # the result frame serves the channel oracle; a scalar-exit oracle refuses it
+            channel_row = {**copy.deepcopy(base),
+                           'expect': {'completion': {'kind': 'success'}, 'exit': None, 'av_channel': 'text',
+                                      'result': '42', 'stdout': None, 'stderr': None}}
+            self.assertEqual(run(channel_row, 0, result_line.encode())['result'], 'PASS')
+            scalar = {**copy.deepcopy(base),
+                      'expect': {'completion': {'kind': 'success'}, 'exit': 42, 'stdout': None, 'stderr': None}}
+            self.assertTrue(any('no text/object result frame' in m
+                                for m in run(scalar, 0, result_line.encode())['mismatches']))
+
+        # the native `verify` producer stage is the direct AC probe `typecheck`
+        # stage; the AV/A2R oracles keep the producer's own name
+        self.assertEqual(suite._mn_corpus_stage('verify'), 'typecheck')
+        self.assertEqual(suite._corpus_stage('verify'), 'verify')
+        with tempfile.TemporaryDirectory() as tmp2:
+            mn_diag = {'case': 'c', 'check': 'ac-direct', 'backend': 'ac-direct',
+                       'source_sha256': src_sha,
+                       'expect': {'completion': {'kind': 'error', 'stage': 'typecheck',
+                                                 'code': 'source.type-mismatch'}},
+                       'prepared': {'status': 'diagnosed', 'source_error': {
+                           'schema': 'mn.source-diagnostic/1', 'source_sha256': src_sha, 'primary': 0,
+                           'causes': [{'stage': 'verify', 'code': 'source.type-mismatch',
+                                       'message': 'bad'}]}}}
+            self.assertEqual(suite.judge_language_ac(mn_diag, Path(tmp2), Path(tmp2), Path(tmp2), {},
+                                                     'k9')['result'], 'PASS')
+        av_src_sha = hashlib.sha256(b'y').hexdigest()
+        av_row = {'case': 'c', 'check': 'av', 'backend': 'av', 'recipe': 'ac-av/language-source-run-v1',
+                  'virtual_path': 'main.at', 'entry': 'd_main', 'caps': [], 'source_text': 'y',
+                  'source_sha256': av_src_sha,
+                  'expect': {'completion': {'kind': 'error', 'stage': 'run', 'code': 'av.trap.int-overflow'}}}
+
+        def fake_trap(argv, cwd, env, timeout, *, input_bytes=None):
+            req = json.loads(input_bytes.decode('utf-8'))
+            resp = {'schema': 'avworker/1', 'nonce': req['nonce'], 'request_hash': req['request_hash'],
+                    'ok': {'recipe': req['recipe'], 'av_core_version': 'av.closures/1',
+                           'steps': [{'outcome': 'trap', 'trap': 'av.trap.int-overflow',
+                                      'console': {'stdout_b64': '', 'stderr_b64': ''}}]}}
+            return (0, (json.dumps(resp) + '\n').encode('utf-8'), b'', 0.01)
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(suite, 'invoke', side_effect=fake_trap):
+            out = Path(tmp)
+            judged = suite.judge_language_av(av_row, out, out, out, {}, 'a0')
+            self.assertEqual((judged['result'], judged['trap']), ('PASS', 'av.trap.int-overflow'))
+            av_row['expect']['completion']['code'] = 'av.trap.div-by-zero'
+            self.assertTrue(any('code mismatch' in m for m in
+                                suite.judge_language_av(av_row, out, out, out, {}, 'a1')['mismatches']))
 
 
     def test_incompatible_packages_remain_separate(self):

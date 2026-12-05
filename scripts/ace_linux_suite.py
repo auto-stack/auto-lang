@@ -32,7 +32,13 @@ LANGUAGE_PLAN = 'language-plan.json'
 STDLIB_PLAN = 'stdlib-plan.json'
 HELLO_FILES = ('hello.at', 'hello.abc', 'av-owner.txt', 'hello-ac.elf')
 CONFIG = 'test-groups.toml'
+# The probe stage vocabulary (`ac_mn.rs`: the RAW producer stage decides:
+# text->parse, bind->resolve, verify->typecheck).
 STAGE_MAP = {'text': 'parse', 'bind': 'resolve', 'type': 'typecheck'}
+# The direct AC probe vocabulary (`ac_mn.rs`: the RAW producer stage decides:
+# text->parse, bind->resolve, verify->typecheck). The AV and A2R oracles keep
+# their producers' own stage names.
+MN_STAGE_MAP = {**STAGE_MAP, 'verify': 'typecheck'}
 LANG_ERROR_EXIT_CODE = 73
 LANG_ERROR_PREFIX = 'MN-LANG-ERROR: '
 LANG_ERROR_TRAILER_PREFIX = 'MN-LANG-EXIT '
@@ -268,6 +274,10 @@ def _corpus_stage(stage):
     return STAGE_MAP.get(stage or '', stage or '')
 
 
+def _mn_corpus_stage(stage):
+    return MN_STAGE_MAP.get(stage or '', stage or '')
+
+
 def _check_diagnostic_oracle(expect_completion, obs_stage, obs_code, obs_message):
     mismatches = []
     want_stage = expect_completion.get('stage')
@@ -305,6 +315,74 @@ def _project_hashes(row):
     for extra in (row.get('project') or {}).get('files', []):
         hashes.add(extra['sha256'])
     return hashes
+
+
+CR_LF = chr(13) + chr(10)
+LANG_TRAP_PREFIX = 'MN-LANG-TRAP '
+LANG_RESULT_PREFIX = 'MN-LANG-RESULT '
+LANG_TRAP_KINDS = (
+    'mn.trap.list-index', 'mn.trap.int-overflow', 'mn.trap.div-by-zero', 'mn.trap.dyn-type',
+    'mn.trap.object-missing', 'mn.trap.object-cycle', 'mn.trap.object-duplicate',
+    'mn.trap.global-moved', 'mn.trap.variant-arm', 'mn.trap.resource',
+)
+
+
+def _language_transport(exit_code, stderr_bytes, lang_nonce_hex):
+    """Port of the native parent's run-stage transport readers
+    (`config::language_run_trap`, `language_run_result`,
+    `strip_lang_transport_lines`): an authenticated runtime trap line pairs
+    with exit 70, a result frame with exit 0; both carry THIS link's nonce so
+    guest output cannot forge either, and both are stripped from guest stderr.
+
+    Returns `(trap_code | None, (channel, text) | None, guest_stderr_bytes)`.
+    """
+    if not lang_nonce_hex:
+        return None, None, stderr_bytes
+    trap_prefix = f'{LANG_TRAP_PREFIX}{lang_nonce_hex} '
+    result_prefix = f'{LANG_RESULT_PREFIX}{lang_nonce_hex} '
+    trap = None
+    result = None
+    guest = bytearray()
+    # Line framing follows the native reader (split on LF only, keep ends).
+    chunks = []
+    start = 0
+    for index, byte in enumerate(stderr_bytes):
+        if byte == 10:
+            chunks.append(stderr_bytes[start:index + 1])
+            start = index + 1
+    chunks.append(stderr_bytes[start:])
+    for chunk in chunks:
+        try:
+            line = chunk.decode('utf-8')
+        except UnicodeDecodeError:
+            guest.extend(chunk)
+            continue
+        body = line.rstrip(CR_LF)
+        if body.startswith(trap_prefix):
+            kind = body[len(trap_prefix):]
+            if kind not in LANG_TRAP_KINDS or trap is not None:
+                trap = None
+            else:
+                trap = kind
+            continue
+        if body.startswith(result_prefix):
+            rest = body[len(result_prefix):]
+            channel, sep, hex_text = rest.partition(' ')
+            try:
+                if not sep or channel not in ('text', 'object') or len(hex_text) % 2:
+                    raise ValueError
+                frame = (channel, bytes.fromhex(hex_text).decode('utf-8'))
+            except ValueError:
+                frame = None
+            # A malformed or repeated frame is not an observation at all.
+            result = frame if frame is not None and result is None else None
+            continue
+        guest.extend(chunk)
+    if exit_code == 70 and trap is not None:
+        return trap, None, bytes(guest)
+    if exit_code == 0 and result is not None:
+        return None, result, bytes(guest)
+    return None, None, bytes(guest)
 
 
 def judge_language_av(row, bundle, output, work, env, tag):
@@ -377,6 +455,10 @@ def judge_language_av(row, bundle, output, work, env, tag):
                 mismatches.append(f'stdout mismatch: expected {want_out!r}, actual {raw_stdout!r}')
             if raw_stderr != want_err:
                 mismatches.append(f'stderr mismatch: expected {want_err!r}, actual {raw_stderr!r}')
+    elif step.get('outcome') == 'trap':
+        # The Windows parent judges a runtime trap on the step's own `trap`
+        # kind at the run stage (`ac_av.rs` outcome "trap").
+        mismatches.extend(_check_diagnostic_oracle(comp, 'run', step.get('trap'), step.get('trap')))
     else:
         if step.get('outcome') != 'diag' or not step.get('diag'):
             mismatches.append(f'expected diagnostic {comp.get("stage")}/{comp.get("code")}, actual outcome={step.get("outcome")!r}')
@@ -390,6 +472,7 @@ def judge_language_av(row, bundle, output, work, env, tag):
         'outcome': step.get('outcome'),
         'value': step.get('value'),
         'channel': step.get('channel'),
+        'trap': step.get('trap') if step.get('outcome') == 'trap' else None,
         'stdout_bytes': len(raw_stdout),
         'stderr_bytes': len(raw_stderr),
         'mismatches': mismatches,
@@ -404,15 +487,43 @@ def judge_language_ac(row, bundle, output, work, env, tag):
     if prepared['status'] == 'ready':
         elf = bundle / prepared['artifact']
         code, stdout, stderr, elapsed = invoke([elf], work, env, 10)
+        nonce_hex = prepared.get('lang_nonce_hex')
+        lang_err_msg = _language_run_error(
+            code, stderr, nonce_hex if prepared.get('lang_error') else None)
+        trap, result_frame, stderr = _language_transport(code, stderr, nonce_hex)
         (output / f'{tag}.stdout').write_bytes(stdout)
         (output / f'{tag}.stderr').write_bytes(stderr)
-        lang_err_msg = _language_run_error(
-            code, stderr, prepared.get('lang_nonce_hex') if prepared.get('lang_error') else None)
-        if comp['kind'] == 'success':
-            if lang_err_msg is not None:
-                mismatches.append(f'unexpected lang.error: {lang_err_msg}')
-            elif code != expect['exit']:
-                mismatches.append(f'exit mismatch: expected {expect["exit"]!r}, actual {code!r}')
+        observation = {'exit': code, 'wall_seconds': elapsed, 'arm': prepared.get('arm'),
+                       'artifact': prepared['artifact'], 'trap': trap,
+                       'result_channel': result_frame[0] if result_frame else None,
+                       'stdout_bytes': len(stdout), 'stderr_bytes': len(stderr)}
+        if lang_err_msg is not None:
+            mismatches.extend(_check_diagnostic_oracle(comp, 'run', 'lang.error', lang_err_msg))
+        elif trap is not None and comp['kind'] == 'error':
+            # PLAN-1164 (D-1144-04): an authenticated native runtime trap is a
+            # run-stage `mn.trap.*` diagnosis, the same verdict as the Windows parent.
+            mismatches.extend(_check_diagnostic_oracle(
+                comp, 'run', trap, f'native language runtime trap ({trap})'))
+        elif comp['kind'] == 'success':
+            if expect.get('av_channel') is not None:
+                if code != 0:
+                    mismatches.append(f'exit mismatch: expected 0, actual {code!r}')
+                if (result_frame or (None,))[0] != expect['av_channel']:
+                    mismatches.append(f'channel mismatch: expected {expect["av_channel"]!r}, '
+                                      f'actual {(result_frame or (None,))[0]!r}')
+                if expect.get('result') is not None:
+                    want_res = expect['result']
+                    want_text = want_res['text'] if isinstance(want_res, dict) else want_res
+                    if (result_frame or (None, None))[1] != want_text:
+                        mismatches.append(f'result mismatch: expected {want_text!r}, '
+                                          f'actual {(result_frame or (None, None))[1]!r}')
+            elif expect['exit'] is not None:
+                if result_frame is not None:
+                    mismatches.append('channel mismatch: expected scalar exit '
+                                      '(no text/object result frame), '
+                                      f'actual {result_frame[0]}')
+                elif code != expect['exit']:
+                    mismatches.append(f'exit mismatch: expected {expect["exit"]!r}, actual {code!r}')
             if expect.get('stdout') is not None:
                 want_out = expect['stdout']['text'].encode('utf-8')
                 if stdout != want_out:
@@ -422,20 +533,9 @@ def judge_language_ac(row, bundle, output, work, env, tag):
                 if stderr != want_err:
                     mismatches.append(f'stderr mismatch: expected {want_err!r}, actual {stderr!r}')
         else:
-            if lang_err_msg is not None:
-                mismatches.extend(_check_diagnostic_oracle(comp, 'run', 'lang.error', lang_err_msg))
-            else:
-                mismatches.append(f'expected diagnostic {comp.get("stage")}/{comp.get("code")}, actual exit={code}')
-        return {
-            'result': 'PASS' if not mismatches else 'FAIL',
-            'exit': code,
-            'wall_seconds': elapsed,
-            'arm': prepared.get('arm'),
-            'artifact': prepared['artifact'],
-            'stdout_bytes': len(stdout),
-            'stderr_bytes': len(stderr),
-            'mismatches': mismatches,
-        }
+            mismatches.append(f'expected diagnostic {comp.get("stage")}/{comp.get("code")}, actual exit={code}')
+        return {**observation, 'result': 'PASS' if not mismatches else 'FAIL',
+                'mismatches': mismatches}
     if prepared['status'] == 'diagnosed':
         se = prepared.get('source_error')
         if not se or se.get('schema') != 'mn.source-diagnostic/1':
@@ -448,7 +548,7 @@ def judge_language_ac(row, bundle, output, work, env, tag):
             causes = se.get('causes') or []
             primary = causes[se.get('primary', 0)] if causes else {}
             mismatches.extend(_check_diagnostic_oracle(
-                comp, _corpus_stage(primary.get('stage')), primary.get('code'), primary.get('message')))
+                comp, _mn_corpus_stage(primary.get('stage')), primary.get('code'), primary.get('message')))
         return {
             'result': 'PASS' if not mismatches else 'FAIL',
             'wall_seconds': 0.0,
