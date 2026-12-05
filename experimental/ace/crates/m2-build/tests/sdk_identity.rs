@@ -84,7 +84,7 @@ fn p986_manifest_carries_no_machine_path() {
         assert!(
             !(text.len() >= 3
                 && text.as_bytes()[1] == b':'
-                && text.as_bytes()[2..].starts_with(br"\"))
+                && matches!(text.as_bytes()[2], b'\\' | b'/'))
                 && !text.contains("\\Users\\")
                 && !text.contains("/home/"),
             "a machine path rode along in the manifest: {text}"

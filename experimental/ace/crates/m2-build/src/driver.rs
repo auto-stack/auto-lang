@@ -212,15 +212,24 @@ pub(crate) fn lane_entry(entry: &str) -> String {
     }
 }
 
+/// The linker's content identity, read once per process (the binary is
+/// ~100 MB and every native build asks for it, cache hits included).
+/// Content, never the machine path: a pack must not carry where the
+/// linker was installed.
 fn ace_core_linker_identity() -> String {
-    match ace_core::link::find_rust_lld() {
-        // Content identity, never the machine path (a pack must not carry
-        // where the linker was installed).
-        Ok(p) => std::fs::read(&p).map(|bytes| {
-            format!("rust-lld@sha256:{}", ace_a2x_core::sha256::sha256_hex(&bytes))
-        }).unwrap_or_else(|_| "rust-lld:unreadable".into()),
-        Err(_) => "rust-lld:unresolved".into(),
-    }
+    static IDENTITY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    IDENTITY
+        .get_or_init(|| match ace_core::link::find_rust_lld() {
+            Ok(p) => match std::fs::read(&p) {
+                Ok(bytes) => format!(
+                    "rust-lld@sha256:{}",
+                    ace_a2x_core::sha256::sha256_hex(&bytes)
+                ),
+                Err(_) => "rust-lld:unreadable".into(),
+            },
+            Err(_) => "rust-lld:unresolved".into(),
+        })
+        .clone()
 }
 
 impl M2Build {
@@ -1240,7 +1249,6 @@ impl M2Build {
         }
         Ok(checks)
     }
-
 }
 
 /// PLAN-986 (G-986-05): an AV pack names the host executor identity it was
@@ -1255,10 +1263,7 @@ pub fn check_host(recipe: &SdkRecipe) -> Result<crate::recipe::HostRequirement, 
                 "m2build.run.host-mismatch",
                 format!(
                     "the pack requires host executor `{}/{}`; this host provides `{}/{}`",
-                    required.executor,
-                    required.executor_abi,
-                    actual.executor,
-                    actual.executor_abi
+                    required.executor, required.executor_abi, actual.executor, actual.executor_abi
                 ),
             ));
         }
