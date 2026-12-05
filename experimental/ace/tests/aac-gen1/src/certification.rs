@@ -29,9 +29,207 @@ impl GenerationId {
     }
 }
 
+/// PLAN-1143 T-04: one row of a generation's `aac-cl-receipt/1` ledger, reduced
+/// to the identity-bearing fields the parent gate binds. A summary count is
+/// never admitted on its own: the gate recomputes every count from rows and
+/// reconciles each row against the frozen corpus manifest.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LedgerRow {
+    pub case: String,
+    pub check: String,
+    pub status: String,
+    pub phase: String,
+    pub channel: String,
+    pub source_sha256: String,
+    pub oracle_sha256: String,
+    pub compiler_blake3: String,
+    pub executable_blake3: String,
+    pub scalar_trap_native_reason: String,
+}
+
+/// A generation's whole CL ledger (`aac-cl-receipt/1`) plus the tool identity
+/// it claims to have been produced with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CorpusLedger {
+    pub generation: String,
+    pub suite_sha256: String,
+    pub compile_manifest_blake3: String,
+    pub rows_total: usize,
+    pub rows: Vec<LedgerRow>,
+}
+
+/// The closed row-status vocabulary of `aac-cl-receipt/1` (owner:
+/// `auto-lang-core::test_cases::ac_gen1_receipt`). `declared_skip` and
+/// `no_paired_av_check` are the corpus's own applicability exclusions.
+const LEDGER_ROW_STATUSES: &[&str] = &[
+    "PASS",
+    "FAIL",
+    "named_gap",
+    "declared_skip",
+    "no_paired_av_check",
+];
+const LEDGER_EXCLUDED_STATUSES: &[&str] = &["declared_skip", "no_paired_av_check"];
+
+fn field(value: &serde_json::Value, key: &str) -> Result<String, String> {
+    value
+        .get(key)
+        .and_then(|value| value.as_str())
+        .map(str::to_owned)
+        .ok_or_else(|| format!("field {key:?} is missing or not a string"))
+}
+
+fn evidence_field(row: &serde_json::Value, key: &str) -> String {
+    row["evidence"]
+        .get(key)
+        .and_then(|value| value.as_str())
+        .unwrap_or("")
+        .to_owned()
+}
+
+impl CorpusLedger {
+    /// Read an `aac-cl-receipt/1` document. Only structural errors are
+    /// reported here; every trust check is the gate's job.
+    pub fn parse_json(text: &str) -> Result<Self, String> {
+        let value: serde_json::Value =
+            serde_json::from_str(text).map_err(|error| format!("parse the CL receipt: {error}"))?;
+        let schema = field(&value, "schema")?;
+        if schema != "aac-cl-receipt/1" {
+            return Err(format!(
+                "receipt schema is {schema:?}, expected \"aac-cl-receipt/1\""
+            ));
+        }
+        let rows = value
+            .get("rows")
+            .and_then(|rows| rows.as_array())
+            .ok_or("field \"rows\" is missing or not an array")?
+            .iter()
+            .map(|row| {
+                Ok(LedgerRow {
+                    case: field(row, "case")?,
+                    check: field(row, "check")?,
+                    status: field(row, "status")?,
+                    phase: field(row, "phase").unwrap_or_default(),
+                    channel: field(row, "channel").unwrap_or_default(),
+                    source_sha256: field(row, "source_sha256").unwrap_or_default(),
+                    oracle_sha256: field(row, "oracle_sha256").unwrap_or_default(),
+                    compiler_blake3: evidence_field(row, "compiler_blake3"),
+                    executable_blake3: evidence_field(row, "executable_blake3"),
+                    scalar_trap_native_reason: evidence_field(row, "scalar_trap_native_reason"),
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        Ok(Self {
+            generation: field(&value, "generation")?,
+            suite_sha256: field(&value, "suite_sha256")?,
+            compile_manifest_blake3: field(&value["tool_identity"], "compile_manifest_blake3")?,
+            rows_total: value
+                .get("rows_total")
+                .and_then(|count| count.as_u64())
+                .ok_or("field \"rows_total\" is missing or not a counter")?
+                as usize,
+            rows,
+        })
+    }
+}
+
+/// One row of the frozen corpus manifest (`aac-cl-manifest/1`): the
+/// pre-fixed required list, independent of any generation's result. It is a
+/// pure function of the corpus suite (case/check identity, independent
+/// expectation, source and oracle digests, and the corpus's own
+/// applicability exclusions).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ManifestRow {
+    pub case: String,
+    pub check: String,
+    pub required: bool,
+    pub source_sha256: String,
+    pub oracle_sha256: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RequiredCorpus {
+    pub suite_sha256: String,
+    pub rows: Vec<ManifestRow>,
+}
+
+impl RequiredCorpus {
+    pub const SCHEMA: &'static str = "aac-cl-manifest/1";
+
+    pub fn required_rows(&self) -> impl Iterator<Item = &ManifestRow> {
+        self.rows.iter().filter(|row| row.required)
+    }
+
+    pub fn denominator(&self) -> usize {
+        self.required_rows().count()
+    }
+
+    /// Read and structurally validate an `aac-cl-manifest/1` document.
+    pub fn parse_json(text: &str) -> Result<Self, String> {
+        let value: serde_json::Value = serde_json::from_str(text)
+            .map_err(|error| format!("parse the corpus manifest: {error}"))?;
+        let schema = field(&value, "schema")?;
+        if schema != Self::SCHEMA {
+            return Err(format!(
+                "manifest schema is {schema:?}, expected {:?}",
+                Self::SCHEMA
+            ));
+        }
+        let corpus = Self {
+            suite_sha256: field(&value, "suite_sha256")?,
+            rows: value
+                .get("rows")
+                .and_then(|rows| rows.as_array())
+                .ok_or("field \"rows\" is missing or not an array")?
+                .iter()
+                .map(|row| {
+                    Ok(ManifestRow {
+                        case: field(row, "case")?,
+                        check: field(row, "check")?,
+                        required: row
+                            .get("required")
+                            .and_then(|required| required.as_bool())
+                            .ok_or("field \"required\" is missing or not a boolean")?,
+                        source_sha256: field(row, "source_sha256").unwrap_or_default(),
+                        oracle_sha256: field(row, "oracle_sha256").unwrap_or_default(),
+                    })
+                })
+                .collect::<Result<Vec<_>, String>>()?,
+        };
+        let declared = value
+            .get("denominator")
+            .and_then(|count| count.as_u64())
+            .ok_or("field \"denominator\" is missing or not a counter")?;
+        if declared as usize != corpus.denominator() {
+            return Err(format!(
+                "manifest denominator {declared} disagrees with its {} required rows",
+                corpus.denominator()
+            ));
+        }
+        let mut keys = std::collections::BTreeSet::new();
+        if corpus.rows.is_empty() || corpus.denominator() == 0 {
+            return Err("the frozen corpus manifest carries no required rows".into());
+        }
+        for row in &corpus.rows {
+            if row.case.trim().is_empty() || row.check.trim().is_empty() {
+                return Err("the frozen corpus manifest has a row without case/check".into());
+            }
+            if !keys.insert((&row.case, &row.check)) {
+                return Err(format!(
+                    "the frozen corpus manifest duplicates row {} :: {}",
+                    row.case, row.check
+                ));
+            }
+        }
+        Ok(corpus)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CorpusReceipt {
     pub compiler_digest: blake3::Hash,
+    /// The row-level ledger the counts were derived from (PLAN-1143). A CL
+    /// receipt without a ledger is refused: summary counts alone never pass.
+    pub ledger: Option<CorpusLedger>,
     pub corpus_digest: blake3::Hash,
     pub required_rows: usize,
     pub passed_rows: usize,
@@ -58,6 +256,9 @@ pub struct GenerationReceipt {
     pub boot_exit: i32,
     pub compile_exe_digest: blake3::Hash,
     pub compile_pe_bytes: Vec<u8>,
+    /// BLAKE3 of the generation's `compile.manifest` bytes: the tool
+    /// preparation identity its CL ledger must be bound to.
+    pub compile_manifest_blake3: String,
     pub cl_receipt: CorpusReceipt,
     pub cs_receipt: CorpusReceipt,
     pub host_verified: bool,
@@ -79,6 +280,9 @@ pub struct CertificationBundle {
     pub expected_subject_digest: blake3::Hash,
     pub expected_boot_exit: i32,
     pub gen0_compiler_digest: blake3::Hash,
+    /// The frozen required CL list every generation's ledger is reconciled
+    /// against (PLAN-1143). Fixed from the corpus before any result exists.
+    pub required_corpus: RequiredCorpus,
     pub gen1: Option<GenerationReceipt>,
     pub gen2: Option<GenerationReceipt>,
     pub gen3: Option<GenerationReceipt>,
@@ -123,11 +327,253 @@ pub enum CertificationOutcome {
     },
 }
 
+fn is_sha256_hex(text: &str) -> bool {
+    text.len() == 64 && text.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Derive the counted receipt from one generation's row ledger, reconciling
+/// every row against the frozen corpus manifest (PLAN-1143 T-04 / V-04).
+///
+/// Refuses, fail-closed and by name: a ledger for another suite or another
+/// generation, an identity not bound to the generation's compiler
+/// preparation, a row total that disagrees with the rows, duplicate rows,
+/// rows outside the frozen manifest, a required row re-labelled as a corpus
+/// exclusion, a status outside the closed vocabulary, a PASS that is not bound
+/// to the manifest's source/oracle identity or to this generation's compiler
+/// and native product, and any absent required row.
+pub fn evaluate_corpus_ledger(
+    generation: GenerationId,
+    kind: &str,
+    ledger: &CorpusLedger,
+    expected_compiler: blake3::Hash,
+    expected_compile_manifest_blake3: Option<&str>,
+    required: &RequiredCorpus,
+) -> Result<CorpusReceipt, GateRefusal> {
+    let label = generation.label();
+    if ledger.suite_sha256 != required.suite_sha256 {
+        return Err(GateRefusal::new(
+            "cert.corpus-mismatch",
+            format!(
+                "{label} {kind} ledger is for suite {} instead of the frozen corpus {}",
+                ledger.suite_sha256, required.suite_sha256
+            ),
+        ));
+    }
+    if !ledger.generation.eq_ignore_ascii_case(label) {
+        return Err(GateRefusal::new(
+            "cert.stale-generation-report",
+            format!(
+                "{label} {kind} ledger names generation {:?}; a report of another generation cannot stand in for {label}",
+                ledger.generation
+            ),
+        ));
+    }
+    if let Some(expected) = expected_compile_manifest_blake3 {
+        if ledger.compile_manifest_blake3 != expected {
+            return Err(GateRefusal::new(
+                "cert.identity-drift",
+                format!(
+                    "{label} {kind} ledger binds compile manifest {} instead of the generation's {}",
+                    ledger.compile_manifest_blake3, expected
+                ),
+            ));
+        }
+    }
+    if ledger.rows_total != ledger.rows.len() {
+        return Err(GateRefusal::new(
+            "cert.ledger-inconsistent",
+            format!(
+                "{label} {kind} ledger declares {} rows but carries {}",
+                ledger.rows_total,
+                ledger.rows.len()
+            ),
+        ));
+    }
+    let expected_compiler_hex = expected_compiler.to_hex().to_string();
+    let manifest: std::collections::BTreeMap<(&str, &str), &ManifestRow> = required
+        .rows
+        .iter()
+        .map(|row| ((row.case.as_str(), row.check.as_str()), row))
+        .collect();
+    let incomplete_code = if kind == "CL" {
+        "cert.cl-incomplete"
+    } else {
+        "cert.cs-incomplete"
+    };
+    let mut seen: std::collections::BTreeSet<(&str, &str)> = std::collections::BTreeSet::new();
+    let mut receipt = CorpusReceipt {
+        compiler_digest: expected_compiler,
+        corpus_digest: blake3::hash(required.suite_sha256.as_bytes()),
+        ledger: None,
+        required_rows: required.denominator(),
+        passed_rows: 0,
+        failed_rows: 0,
+        pending_rows: 0,
+        ignored_rows: 0,
+        error_rows: 0,
+        legacy_aavm_claimed: false,
+        preview_only: false,
+    };
+    for row in &ledger.rows {
+        let key = (row.case.as_str(), row.check.as_str());
+        if !seen.insert(key) {
+            return Err(GateRefusal::new(
+                "cert.duplicate-row",
+                format!(
+                    "{label} {kind} ledger duplicates row {} :: {}",
+                    row.case, row.check
+                ),
+            ));
+        }
+        let Some(frozen) = manifest.get(&key) else {
+            return Err(GateRefusal::new(
+                "cert.unexpected-row",
+                format!(
+                    "{label} {kind} ledger row {} :: {} is outside the frozen corpus manifest",
+                    row.case, row.check
+                ),
+            ));
+        };
+        let excluded = LEDGER_EXCLUDED_STATUSES.contains(&row.status.as_str());
+        if !LEDGER_ROW_STATUSES.contains(&row.status.as_str()) {
+            receipt.error_rows += 1;
+            continue;
+        }
+        if excluded {
+            if frozen.required {
+                return Err(GateRefusal::new(
+                    incomplete_code,
+                    format!(
+                        "{label} {kind} required row {} :: {} is re-labelled {:?} (a required row cannot become a corpus exclusion)",
+                        row.case, row.check, row.status
+                    ),
+                ));
+            }
+            receipt.ignored_rows += 1;
+            continue;
+        }
+        if !frozen.required {
+            return Err(GateRefusal::new(
+                "cert.unexpected-row",
+                format!(
+                    "{label} {kind} ledger reports corpus exclusion {} :: {} as {:?}",
+                    row.case, row.check, row.status
+                ),
+            ));
+        }
+        match row.status.as_str() {
+            "FAIL" => receipt.failed_rows += 1,
+            "named_gap" => receipt.pending_rows += 1,
+            "PASS" => {
+                if !row.source_sha256.is_empty()
+                    && !frozen.source_sha256.is_empty()
+                    && row.source_sha256 != frozen.source_sha256
+                {
+                    return Err(GateRefusal::new(
+                        "cert.source-mismatch",
+                        format!(
+                            "{label} {kind} PASS row {} :: {} was judged on source {} instead of the corpus source {}",
+                            row.case, row.check, row.source_sha256, frozen.source_sha256
+                        ),
+                    ));
+                }
+                if row.oracle_sha256 != frozen.oracle_sha256 || !is_sha256_hex(&row.oracle_sha256) {
+                    return Err(GateRefusal::new(
+                        "cert.oracle-mismatch",
+                        format!(
+                            "{label} {kind} PASS row {} :: {} cites oracle {} instead of the corpus oracle {}",
+                            row.case, row.check, row.oracle_sha256, frozen.oracle_sha256
+                        ),
+                    ));
+                }
+                if !row.compiler_blake3.is_empty() && row.compiler_blake3 != expected_compiler_hex {
+                    return Err(GateRefusal::new(
+                        "cert.stale-generation-report",
+                        format!(
+                            "{label} {kind} PASS row {} :: {} was produced by compiler {} instead of this generation's {}",
+                            row.case, row.check, row.compiler_blake3, expected_compiler_hex
+                        ),
+                    ));
+                }
+                if row.phase == "run" {
+                    // An executed PASS must bind this generation's compiler
+                    // and the native product it really ran.
+                    if row.compiler_blake3.is_empty() {
+                        return Err(GateRefusal::new(
+                            "cert.stale-generation-report",
+                            format!(
+                                "{label} {kind} PASS run row {} :: {} binds no compiler identity",
+                                row.case, row.check
+                            ),
+                        ));
+                    }
+                    if row.channel.is_empty() {
+                        return Err(GateRefusal::new(
+                            "cert.identity-drift",
+                            format!(
+                                "{label} {kind} PASS run row {} :: {} records no entry channel",
+                                row.case, row.check
+                            ),
+                        ));
+                    }
+                    if row.executable_blake3.is_empty() && row.scalar_trap_native_reason.is_empty()
+                    {
+                        return Err(GateRefusal::new(
+                            "cert.identity-drift",
+                            format!(
+                                "{label} {kind} PASS run row {} :: {} binds no native product identity",
+                                row.case, row.check
+                            ),
+                        ));
+                    }
+                }
+                receipt.passed_rows += 1;
+            }
+            // The closed-vocabulary check above admits only PASS / FAIL /
+            // named_gap here.
+            _ => receipt.error_rows += 1,
+        }
+    }
+    let present_required = seen
+        .iter()
+        .filter(|key| manifest.get(key).is_some_and(|row| row.required))
+        .count();
+    if present_required != receipt.required_rows {
+        let absent: Vec<String> = required
+            .required_rows()
+            .filter(|row| !seen.contains(&(row.case.as_str(), row.check.as_str())))
+            .take(8)
+            .map(|row| format!("{} :: {}", row.case, row.check))
+            .collect();
+        return Err(GateRefusal::new(
+            incomplete_code,
+            format!(
+                "{label} {kind} ledger under-reports the denominator: {present_required}/{} required rows present, {} absent (e.g. {})",
+                receipt.required_rows,
+                receipt.required_rows - present_required,
+                absent.join(", ")
+            ),
+        ));
+    }
+    if receipt.error_rows > 0 {
+        return Err(GateRefusal::new(
+            "cert.adapter-error",
+            format!(
+                "{label} {kind} ledger carries {} row(s) outside the closed status vocabulary",
+                receipt.error_rows
+            ),
+        ));
+    }
+    Ok(receipt)
+}
+
 fn verify_corpus_receipt(
     generation: GenerationId,
     kind: &str,
     receipt: &CorpusReceipt,
     expected_compiler: blake3::Hash,
+    expected_compile_manifest_blake3: Option<&str>,
+    required: &RequiredCorpus,
 ) -> Result<(), GateRefusal> {
     if receipt.legacy_aavm_claimed {
         return Err(GateRefusal::new(
@@ -161,11 +607,62 @@ fn verify_corpus_receipt(
             ),
         ));
     }
+    if kind == "CL" {
+        // PLAN-1143: a CL receipt is only as trustworthy as its row ledger.
+        let ledger = receipt.ledger.as_ref().ok_or_else(|| {
+            GateRefusal::new(
+                "cert.ledger-missing",
+                format!(
+                    "{} {kind} receipt carries summary counts without a row ledger",
+                    generation.label()
+                ),
+            )
+        })?;
+        let derived = evaluate_corpus_ledger(
+            generation,
+            kind,
+            ledger,
+            expected_compiler,
+            expected_compile_manifest_blake3,
+            required,
+        )?;
+        if derived.passed_rows != receipt.passed_rows
+            || derived.failed_rows != receipt.failed_rows
+            || derived.pending_rows != receipt.pending_rows
+            || derived.ignored_rows != receipt.ignored_rows
+            || derived.required_rows != receipt.required_rows
+            || receipt.error_rows > 0
+        {
+            return Err(GateRefusal::new(
+                "cert.ledger-count-mismatch",
+                format!(
+                "{} {kind} receipt counts (passed={} failed={} pending={} ignored={} errors={}) disagree with its ledger (passed={} failed={} pending={} ignored={})",
+                generation.label(),
+                receipt.passed_rows,
+                    receipt.failed_rows,
+                    receipt.pending_rows,
+                    receipt.ignored_rows,
+                    receipt.error_rows,
+                    derived.passed_rows,
+                    derived.failed_rows,
+                    derived.pending_rows,
+                    derived.ignored_rows
+                ),
+            ));
+        }
+    }
+    // A ledger-backed CL receipt already proved that every excluded row is
+    // a corpus-declared exclusion of the frozen manifest (a required row
+    // re-labelled as excluded was refused above), so its excluded rows are
+    // the corpus's own applicability and not an ignored obligation. A CS
+    // receipt without a ledger keeps the strict rule: any ignored row is
+    // incomplete.
+    let ignored_is_incomplete = kind != "CL" || receipt.ledger.is_none();
     let incomplete = receipt.required_rows == 0
         || receipt.passed_rows != receipt.required_rows
         || receipt.failed_rows > 0
         || receipt.pending_rows > 0
-        || receipt.ignored_rows > 0
+        || (ignored_is_incomplete && receipt.ignored_rows > 0)
         || receipt.error_rows > 0;
     if incomplete {
         let code = if kind == "CL" {
@@ -197,6 +694,7 @@ fn verify_generation(
     expected_parent: blake3::Hash,
     expected_subject: blake3::Hash,
     expected_boot_exit: i32,
+    required: &RequiredCorpus,
 ) -> Result<(), GateRefusal> {
     if receipt.generation != expected_id {
         return Err(GateRefusal::new(
@@ -250,19 +748,28 @@ fn verify_generation(
     if receipt.fake_checked {
         return Err(GateRefusal::new(
             "cert.fake-checked",
-            format!("{} reports synthetic/fake Checked flag", expected_id.label()),
+            format!(
+                "{} reports synthetic/fake Checked flag",
+                expected_id.label()
+            ),
         ));
     }
     if !receipt.host_verified {
         return Err(GateRefusal::new(
             "cert.unverified-host",
-            format!("{} real host execution was not verified", expected_id.label()),
+            format!(
+                "{} real host execution was not verified",
+                expected_id.label()
+            ),
         ));
     }
     if blake3::hash(&receipt.boot_pe_bytes) != receipt.boot_exe_digest {
         return Err(GateRefusal::new(
             "cert.identity-drift",
-            format!("{} boot PE bytes do not match boot_exe_digest", expected_id.label()),
+            format!(
+                "{} boot PE bytes do not match boot_exe_digest",
+                expected_id.label()
+            ),
         ));
     }
     if blake3::hash(&receipt.compile_pe_bytes) != receipt.compile_exe_digest {
@@ -286,8 +793,23 @@ fn verify_generation(
             format!("{} compile PE imports: {detail}", expected_id.label()),
         )
     })?;
-    verify_corpus_receipt(expected_id, "CL", &receipt.cl_receipt, receipt.compile_exe_digest)?;
-    verify_corpus_receipt(expected_id, "CS", &receipt.cs_receipt, receipt.compile_exe_digest)?;
+    let compile_manifest = receipt.compile_manifest_blake3.as_str();
+    verify_corpus_receipt(
+        expected_id,
+        "CL",
+        &receipt.cl_receipt,
+        receipt.compile_exe_digest,
+        Some(compile_manifest),
+        required,
+    )?;
+    verify_corpus_receipt(
+        expected_id,
+        "CS",
+        &receipt.cs_receipt,
+        receipt.compile_exe_digest,
+        Some(compile_manifest),
+        required,
+    )?;
     Ok(())
 }
 
@@ -315,14 +837,22 @@ fn compare_bounded_pe(
     gen3_bytes: &[u8],
 ) -> Result<blake3::Hash, GateRefusal> {
     let n2 = normalize_pe_for_determinism(gen2_bytes).map_err(|e| {
-        GateRefusal::new("cert.determinism-code-diff", format!("Gen2 {label} PE: {e}"))
+        GateRefusal::new(
+            "cert.determinism-code-diff",
+            format!("Gen2 {label} PE: {e}"),
+        )
     })?;
     let n3 = normalize_pe_for_determinism(gen3_bytes).map_err(|e| {
-        GateRefusal::new("cert.determinism-code-diff", format!("Gen3 {label} PE: {e}"))
+        GateRefusal::new(
+            "cert.determinism-code-diff",
+            format!("Gen3 {label} PE: {e}"),
+        )
     })?;
     if n2.normalized_blake3 != n3.normalized_blake3 {
-        let diff_at = first_diff_offset(&n2.normalized_bytes, &n3.normalized_bytes)
-            .map_or_else(|| "length mismatch".into(), |off| format!("offset {off:#x}"));
+        let diff_at = first_diff_offset(&n2.normalized_bytes, &n3.normalized_bytes).map_or_else(
+            || "length mismatch".into(),
+            |off| format!("offset {off:#x}"),
+        );
         return Err(GateRefusal::new(
             "cert.determinism-code-diff",
             format!(
@@ -355,12 +885,19 @@ pub fn evaluate_bundle(bundle: &CertificationBundle) -> Result<CertificationOutc
         GateRefusal::new("cert.missing-generation", "Gen3 generation receipt missing")
     })?;
 
+    if bundle.required_corpus.denominator() == 0 {
+        return Err(GateRefusal::new(
+            "cert.corpus-mismatch",
+            "the bundle freezes no required CL rows",
+        ));
+    }
     verify_generation(
         gen1,
         GenerationId::Gen1,
         bundle.gen0_compiler_digest,
         bundle.expected_subject_digest,
         bundle.expected_boot_exit,
+        &bundle.required_corpus,
     )?;
     verify_generation(
         gen2,
@@ -368,6 +905,7 @@ pub fn evaluate_bundle(bundle: &CertificationBundle) -> Result<CertificationOutc
         gen1.compile_exe_digest,
         bundle.expected_subject_digest,
         bundle.expected_boot_exit,
+        &bundle.required_corpus,
     )?;
     verify_generation(
         gen3,
@@ -375,6 +913,7 @@ pub fn evaluate_bundle(bundle: &CertificationBundle) -> Result<CertificationOutc
         gen2.compile_exe_digest,
         bundle.expected_subject_digest,
         bundle.expected_boot_exit,
+        &bundle.required_corpus,
     )?;
 
     check_shared_env(gen1, gen2)?;
@@ -386,6 +925,44 @@ pub fn evaluate_bundle(bundle: &CertificationBundle) -> Result<CertificationOutc
         compare_bounded_pe("compile", &gen2.compile_pe_bytes, &gen3.compile_pe_bytes)?;
 
     let mut hasher = blake3::Hasher::new_derive_key("aac1054-certification-candidate/1");
+    hasher.update(bundle.target_platform.as_bytes());
+    hasher.update(bundle.expected_subject_digest.as_bytes());
+    // PLAN-1143: the candidate is bound to the frozen corpus and to each
+    // generation's ledger, so a different required list or a re-judged row
+    // is a different candidate.
+    hasher.update(bundle.required_corpus.suite_sha256.as_bytes());
+    for row in &bundle.required_corpus.rows {
+        for part in [
+            row.case.as_str(),
+            row.check.as_str(),
+            row.source_sha256.as_str(),
+            row.oracle_sha256.as_str(),
+            if row.required { "1" } else { "0" },
+        ] {
+            hasher.update(&(part.len() as u64).to_le_bytes());
+            hasher.update(part.as_bytes());
+        }
+    }
+    for ledger in [&bundle.gen1, &bundle.gen2, &bundle.gen3]
+        .into_iter()
+        .filter_map(|receipt| receipt.as_ref()?.cl_receipt.ledger.as_ref())
+    {
+        for row in &ledger.rows {
+            for part in [
+                row.case.as_str(),
+                row.check.as_str(),
+                row.status.as_str(),
+                row.phase.as_str(),
+                row.source_sha256.as_str(),
+                row.oracle_sha256.as_str(),
+                row.compiler_blake3.as_str(),
+                row.executable_blake3.as_str(),
+            ] {
+                hasher.update(&(part.len() as u64).to_le_bytes());
+                hasher.update(part.as_bytes());
+            }
+        }
+    }
     hasher.update(bundle.target_platform.as_bytes());
     hasher.update(bundle.expected_subject_digest.as_bytes());
     hasher.update(gen1.compile_exe_digest.as_bytes());

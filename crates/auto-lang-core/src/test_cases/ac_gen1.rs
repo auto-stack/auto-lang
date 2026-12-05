@@ -42,6 +42,96 @@ use super::materialize;
 pub const GEN1_RECIPE: &str = "ac-aac-gen1/native-run-v1";
 const PE_STREAM_CAP: usize = 4096;
 
+// ------------------------------------------------------------------
+// PLAN-1143 T-01: the frozen corpus manifest (`aac-cl-manifest/1`).
+// ------------------------------------------------------------------
+
+/// Freeze the required CL list from the corpus suite alone: the same row
+/// enumeration `gen1_cl_matrix_replay` judges, with no compiler run and no
+/// result in existence. Each row carries the corpus's own case/check
+/// identity, the resolved source and oracle digests, and the corpus's own
+/// applicability exclusions. The certification parent gate reconciles every
+/// generation's receipt against this list, so the denominator is fixed
+/// before any generation can report.
+pub fn freeze_corpus_manifest(
+    suite_path: &Path,
+    limits: &auto_test_case::admission::Limits,
+) -> Result<super::ac_gen1_receipt::CorpusManifest, String> {
+    use auto_test_case::ir::{resolve_case, resolve_oracle};
+    use auto_test_case::{discovery, suite};
+
+    use super::ac_av::{AV_LANGUAGE_SOURCE_RECIPE, AV_RECIPE};
+    use super::ac_gen1_receipt::{CorpusManifest, ManifestRow, CL_MANIFEST_SCHEMA};
+
+    let suite = discovery::load_suite(suite_path, limits)
+        .map_err(|error| format!("load the CL suite: {error}"))?;
+    if !suite.errors.is_empty() {
+        return Err(format!(
+            "canonical CL discovery is not clean: {:?}",
+            suite.errors
+        ));
+    }
+    let mut rows = Vec::new();
+    for file in &suite.cases {
+        for spec in &file.specs {
+            let checks: Vec<CheckSpec> = spec
+                .checks
+                .iter()
+                .map(|check| suite::apply_defaults(check, &suite.suite.defaults).0)
+                .filter(|check| {
+                    matches!(
+                        check.options.probe_recipe.as_deref(),
+                        Some(AV_LANGUAGE_SOURCE_RECIPE) | Some(AV_RECIPE)
+                    )
+                })
+                .collect();
+            let source_sha256 = resolve_case(spec.clone(), &file.doc, &suite.fixture_base, limits)
+                .map(|case| case.source_sha256)
+                .unwrap_or_default();
+            if checks.is_empty() {
+                rows.push(ManifestRow {
+                    case: spec.id.clone(),
+                    check: "none".into(),
+                    required: false,
+                    source_sha256,
+                    oracle_sha256: String::new(),
+                    reason: "case declares no AV language-source probe check".into(),
+                });
+                continue;
+            }
+            for check in checks {
+                let skip = spec.status_skip.as_ref().or(check.skip.as_ref());
+                let oracle_sha256 = resolve_oracle(&spec.id, &check, &suite.fixture_base, limits)
+                    .map(|oracle| oracle.oracle_sha256)
+                    .unwrap_or_default();
+                rows.push(ManifestRow {
+                    case: spec.id.clone(),
+                    check: check.id.clone(),
+                    required: skip.is_none(),
+                    source_sha256: source_sha256.clone(),
+                    oracle_sha256,
+                    reason: skip
+                        .map(|skip| format!("{} (issue {})", skip.reason, skip.issue))
+                        .unwrap_or_default(),
+                });
+            }
+        }
+    }
+    let mut manifest = CorpusManifest {
+        schema: CL_MANIFEST_SCHEMA.into(),
+        suite_path: suite_path.display().to_string(),
+        suite_sha256: suite.suite_sha256.clone(),
+        rows_total: 0,
+        denominator: 0,
+        rows,
+    };
+    manifest.recompute();
+    manifest
+        .validate()
+        .map_err(|errors| format!("frozen corpus manifest is not trustworthy: {errors:#?}"))?;
+    Ok(manifest)
+}
+
 /// Locate (and on first use build) the gen1-worker binary. Env override
 /// first (read on EVERY call — the fault-injection seam stays injectable);
 /// otherwise find `experimental/ace/tests/aac-gen1` above this crate's
@@ -362,14 +452,13 @@ pub fn run_check_observed(
             // entry boundary, so a program whose value is text stops there.
             // That is a named production boundary of the lane, not an
             // infrastructure fault: the row stays a gap, never a PASS.
-            let entry_result = detail.contains("mir.entry-sig")
-                || detail.contains("bridge.native-entry");
+            let entry_result =
+                detail.contains("mir.entry-sig") || detail.contains("bridge.native-entry");
             // PLAN-1142 T-05: the machine backend's own verifier rejects some
             // admitted MIR (a printed float conversion, for now) without a
             // diagnostic this lane can read. Named as a boundary of the native
             // backend: a gap, never a PASS.
-            let native_backend = code == "gen1.bridge"
-                && detail.contains("mn.backend.lowering");
+            let native_backend = code == "gen1.bridge" && detail.contains("mn.backend.lowering");
             // PLAN-1142 T-06: a capturing closure reaches the native lane,
             // whose closure environment unit (PLAN-972) is not built yet —
             // the named production boundary of that lane, never a PASS and
@@ -1322,7 +1411,11 @@ fn judge_refusal_row(
     // (the same code can belong to more than one stage, so it is never looked
     // up by code here); every other refusal keeps the code-led identification.
     let stated = stated_diagnostic(code, head.trim_end());
-    let Some(stage) = stated.as_ref().map(|(stage, _)| *stage).or_else(|| stage_for_code(code)) else {
+    let Some(stage) = stated
+        .as_ref()
+        .map(|(stage, _)| *stage)
+        .or_else(|| stage_for_code(code))
+    else {
         // The adapter does not mirror every diagnostic family's Stage (the
         // source checker, the AAC instance solver and the pending-work gate
         // report their own families). A matching CODE alone is not a PASS: the
@@ -1482,7 +1575,12 @@ fn stage_for_code(code: &str) -> Option<Stage> {
         "source.syntax" | "source.utf8" => Some(Stage::Parse),
         code if code.starts_with("bind.") => Some(Stage::Resolve),
         code if code.starts_with("type.") => Some(Stage::Typecheck),
-        code if code.starts_with("hir.") || code.starts_with("mir.") || code.starts_with("verify.") => Some(Stage::Verify),
+        code if code.starts_with("hir.")
+            || code.starts_with("mir.")
+            || code.starts_with("verify.") =>
+        {
+            Some(Stage::Verify)
+        }
         _ => None,
     }
 }
@@ -1743,7 +1841,8 @@ mod tests {
         assert_eq!(run.verdict.status, Status::Fail);
         // PLAN-1142 T-06: the same self-stated comparison covers the
         // type-mismatch family in both stages.
-        let mismatch = "ERROR source.type-mismatch 0 1..5 verify explicit `bool` disagrees with the argument";
+        let mismatch =
+            "ERROR source.type-mismatch 0 1..5 verify explicit `bool` disagrees with the argument";
         let want = Completion::Error {
             stage: Stage::Verify,
             code: Some("source.type-mismatch".into()),
@@ -1759,7 +1858,8 @@ mod tests {
         };
         let run = judge_refusal_row(mismatch, &wrong_stage, None).unwrap();
         assert_eq!(run.verdict.status, Status::Fail);
-        let inference = "ERROR type-mismatch 0 1..5 resolve arguments disagree on the inferred type";
+        let inference =
+            "ERROR type-mismatch 0 1..5 resolve arguments disagree on the inferred type";
         let want = Completion::Error {
             stage: Stage::Resolve,
             code: Some("type-mismatch".into()),
@@ -1770,7 +1870,8 @@ mod tests {
         assert!(run.gap.is_none());
         // The prefix-less ambiguous-candidates verdict states its own stage
         // too (several claimed specs provide the member).
-        let ambiguous = "ERROR ambiguous-candidates 0 1..5 resolve several claimed specs provide this member";
+        let ambiguous =
+            "ERROR ambiguous-candidates 0 1..5 resolve several claimed specs provide this member";
         let want = Completion::Error {
             stage: Stage::Resolve,
             code: Some("ambiguous-candidates".into()),
@@ -2339,8 +2440,52 @@ mod tests {
         evidence
     }
 
+    /// PLAN-1143: which generation's compiler the replay judges. The
+    /// preparation directory names the generation; the receipt and its row
+    /// ledger are filed under it so three replays cannot overwrite each
+    /// other or pass one generation's report off as another's.
+    fn cl_generation() -> &'static str {
+        match std::env::var("AAC1054_CL_GENERATION").as_deref() {
+            Ok("gen1") | Err(_) => "gen1",
+            Ok("gen2") => "gen2",
+            Ok("gen3") => "gen3",
+            Ok(other) => panic!("AAC1054_CL_GENERATION must be gen1, gen2 or gen3, got {other:?}"),
+        }
+    }
+
     #[test]
-    #[ignore = "manual canonical CL replay with the pinned Gen1 compiler"]
+    #[ignore = "manual canonical CL corpus freeze; no compiler runs"]
+    fn gen1_cl_corpus_freeze() {
+        use auto_test_case::admission::Limits;
+        use std::path::PathBuf;
+
+        let suite_path = std::env::var_os("AAC1054_CL_SUITE")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                    .join("../auto-lang/test/cases/language.suite.ad")
+            });
+        assert!(
+            suite_path.is_absolute(),
+            "AAC1054_CL_SUITE must be absolute"
+        );
+        let output = PathBuf::from(std::env::var_os("AAC1054_CL_OUT").expect("set AAC1054_CL_OUT"));
+        assert!(output.is_absolute(), "AAC1054_CL_OUT must be absolute");
+        let manifest = super::freeze_corpus_manifest(&suite_path, &Limits::defaults())
+            .expect("freeze the canonical CL corpus");
+        std::fs::write(
+            output.join("cl-corpus-manifest.json"),
+            manifest.to_json_pretty(),
+        )
+        .expect("write the frozen corpus manifest");
+        eprintln!(
+            "canonical CL corpus suite sha256={} rows={} required={}",
+            manifest.suite_sha256, manifest.rows_total, manifest.denominator
+        );
+    }
+
+    #[test]
+    #[ignore = "manual canonical CL replay with the pinned compiler of one generation"]
     fn gen1_cl_matrix_replay() {
         use auto_test_case::admission::Limits;
         use auto_test_case::ir::{resolve_case, resolve_oracle};
@@ -2353,6 +2498,7 @@ mod tests {
         };
 
         let started = std::time::Instant::now();
+        let generation = cl_generation();
         let suite_path = std::env::var_os("AAC1054_CL_SUITE")
             .map(PathBuf::from)
             .unwrap_or_else(|| {
@@ -2366,7 +2512,7 @@ mod tests {
         let output = PathBuf::from(std::env::var_os("AAC1054_CL_OUT").expect("set AAC1054_CL_OUT"));
         assert!(output.is_absolute(), "AAC1054_CL_OUT must be absolute");
         let prep = PathBuf::from(
-            std::env::var_os("AAC1053_GEN1_DIR").expect("set the prepared Gen1 directory"),
+            std::env::var_os("AAC1053_GEN1_DIR").expect("set the prepared compiler directory"),
         );
         assert!(prep.is_absolute(), "AAC1053_GEN1_DIR must be absolute");
         let matrix_dir = tempfile::Builder::new()
@@ -2548,7 +2694,7 @@ mod tests {
         }
         let mut receipt = ClReceipt {
             schema: CL_RECEIPT_SCHEMA.into(),
-            generation: "gen1".into(),
+            generation: generation.into(),
             suite_path: suite_path.display().to_string(),
             suite_sha256: suite.suite_sha256.clone(),
             tool_identity: ToolIdentity {
@@ -2569,20 +2715,68 @@ mod tests {
             .map(|row| serde_json::to_string(row).expect("row serialization"))
             .collect::<Vec<_>>()
             .join("\n");
-        std::fs::write(output.join("gen1-cl-rows.jsonl"), format!("{rows_jsonl}\n"))
-            .expect("write the CL row ledger");
         std::fs::write(
-            output.join("gen1-cl-receipt.json"),
+            output.join(format!("{generation}-cl-rows.jsonl")),
+            format!("{rows_jsonl}\n"),
+        )
+        .expect("write the CL row ledger");
+        std::fs::write(
+            output.join(format!("{generation}-cl-receipt.json")),
             receipt.to_json_pretty(),
         )
         .expect("write the CL receipt");
         let adapter_errors = receipt.count_status("adapter_error");
         eprintln!(
-            "gen1 CL receipt denominator={} rows={} counts={:?} wall={:?}",
+            "{generation} CL receipt denominator={} rows={} counts={:?} wall={:?}",
             receipt.denominator,
             receipt.rows_total,
             receipt.status_counts,
             started.elapsed()
+        );
+        // PLAN-1143 T-01: the replay judged exactly the frozen corpus — the
+        // same rows, and every PASS on the corpus's own source and oracle.
+        let frozen = super::freeze_corpus_manifest(&suite_path, &limits)
+            .expect("freeze the canonical CL corpus");
+        assert_eq!(
+            frozen.suite_sha256, receipt.suite_sha256,
+            "the frozen corpus and the replay read different suites"
+        );
+        let frozen_rows: std::collections::BTreeMap<(&str, &str), &_> = frozen
+            .rows
+            .iter()
+            .map(|row| ((row.case.as_str(), row.check.as_str()), row))
+            .collect();
+        for row in &receipt.rows {
+            let Some(frozen_row) = frozen_rows.get(&(row.case.as_str(), row.check.as_str())) else {
+                panic!(
+                    "replay row {} :: {} is not in the frozen corpus",
+                    row.case, row.check
+                );
+            };
+            let excluded = crate::test_cases::ac_gen1_receipt::EXCLUDED_STATUSES
+                .contains(&row.status.as_str());
+            assert_eq!(
+                frozen_row.required, !excluded,
+                "replay row {} :: {} ({}) disagrees with the frozen corpus applicability",
+                row.case, row.check, row.status
+            );
+            if row.status == "PASS" {
+                assert_eq!(
+                    row.source_sha256, frozen_row.source_sha256,
+                    "PASS {} :: {} source",
+                    row.case, row.check
+                );
+                assert_eq!(
+                    row.oracle_sha256, frozen_row.oracle_sha256,
+                    "PASS {} :: {} oracle",
+                    row.case, row.check
+                );
+            }
+        }
+        assert_eq!(
+            receipt.rows.len(),
+            frozen.rows.len(),
+            "the replay did not judge every frozen corpus row"
         );
         assert!(
             suite.errors.is_empty(),

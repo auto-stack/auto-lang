@@ -16,6 +16,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub const CL_RECEIPT_SCHEMA: &str = "aac-cl-receipt/1";
 
+pub const CL_MANIFEST_SCHEMA: &str = "aac-cl-manifest/1";
+
 /// The closed row-status vocabulary. `named_gap` is a first-class result: a
 /// required row the Gen1 lane cannot yet produce, with a named code and
 /// owner. `declared_skip` / `no_paired_av_check` are the corpus's own
@@ -46,6 +48,112 @@ pub struct ToolIdentity {
     pub tools_manifest_blake3: String,
     pub compile_manifest_blake3: String,
     pub driver_manifest_blake3: String,
+}
+
+/// One row of the frozen corpus manifest (PLAN-1143): the corpus's own
+/// identity of a language-corpus row, fixed before any generation runs.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ManifestRow {
+    pub case: String,
+    pub check: String,
+    /// A required row; `false` only for the corpus's own declared
+    /// applicability exclusions.
+    pub required: bool,
+    /// SHA-256 of the resolved source (empty when resolution itself fails).
+    #[serde(default)]
+    pub source_sha256: String,
+    /// SHA-256 of the independent oracle (empty when it cannot be resolved).
+    #[serde(default)]
+    pub oracle_sha256: String,
+    /// The corpus's own exclusion reason (empty on required rows).
+    #[serde(default)]
+    pub reason: String,
+}
+
+/// The frozen required CL list (`aac-cl-manifest/1`): a pure function of the
+/// corpus suite, written once and reconciled by the certification parent gate
+/// against every generation's `aac-cl-receipt/1`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct CorpusManifest {
+    pub schema: String,
+    pub suite_path: String,
+    pub suite_sha256: String,
+    pub rows_total: usize,
+    /// The REQUIRED denominator: the count of required rows.
+    pub denominator: usize,
+    pub rows: Vec<ManifestRow>,
+}
+
+impl CorpusManifest {
+    pub fn recompute(&mut self) {
+        self.rows_total = self.rows.len();
+        self.denominator = self.rows.iter().filter(|row| row.required).count();
+    }
+
+    pub fn to_json_pretty(&self) -> String {
+        serde_json::to_string_pretty(self).expect("the corpus manifest is serializable")
+    }
+
+    pub fn parse(text: &str) -> Result<Self, String> {
+        serde_json::from_str(text).map_err(|error| format!("parse the corpus manifest: {error}"))
+    }
+
+    /// Fail-closed manifest validation: the denominator cannot shrink, rows
+    /// are unique, and an exclusion carries the corpus's own reason.
+    pub fn validate(&self) -> Result<(), Vec<String>> {
+        let mut errors = Vec::new();
+        if self.schema != CL_MANIFEST_SCHEMA {
+            errors.push(format!(
+                "manifest schema is {:?}, expected {CL_MANIFEST_SCHEMA}",
+                self.schema
+            ));
+        }
+        if self.suite_sha256.len() != 64
+            || !self.suite_sha256.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            errors.push("manifest suite_sha256 is not a 64-hex identity".into());
+        }
+        if self.rows_total != self.rows.len() {
+            errors.push(format!(
+                "manifest rows_total {} disagrees with its {} rows",
+                self.rows_total,
+                self.rows.len()
+            ));
+        }
+        let actual_denominator = self.rows.iter().filter(|row| row.required).count();
+        if self.denominator != actual_denominator {
+            errors.push(format!(
+                "manifest denominator {} under-reports the {actual_denominator} required rows",
+                self.denominator
+            ));
+        }
+        if actual_denominator == 0 {
+            errors.push("manifest carries no required rows".into());
+        }
+        let mut seen = BTreeSet::new();
+        for row in &self.rows {
+            if row.case.trim().is_empty() || row.check.trim().is_empty() {
+                errors.push("manifest row names no case/check".into());
+            }
+            if !seen.insert((row.case.clone(), row.check.clone())) {
+                errors.push(format!(
+                    "duplicate manifest row {} :: {}",
+                    row.case, row.check
+                ));
+            }
+            if !row.required && row.reason.trim().is_empty() {
+                errors.push(format!(
+                    "excluded manifest row {} :: {} records no applicability reason",
+                    row.case, row.check
+                ));
+            }
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors)
+        }
+    }
 }
 
 /// One language-corpus row of one generation's replay.
@@ -380,6 +488,83 @@ mod tests {
         };
         receipt.recompute();
         receipt
+    }
+
+    fn sample_manifest(rows: Vec<ManifestRow>) -> CorpusManifest {
+        let mut manifest = CorpusManifest {
+            schema: CL_MANIFEST_SCHEMA.into(),
+            suite_path: "D:/suite/language.suite.ad".into(),
+            suite_sha256: sha('c'),
+            rows_total: 0,
+            denominator: 0,
+            rows,
+        };
+        manifest.recompute();
+        manifest
+    }
+
+    fn mrow(case: &str, check: &str, required: bool) -> ManifestRow {
+        ManifestRow {
+            case: case.into(),
+            check: check.into(),
+            required,
+            source_sha256: sha('a'),
+            oracle_sha256: sha('b'),
+            reason: if required {
+                String::new()
+            } else {
+                "declared reason".into()
+            },
+        }
+    }
+
+    #[test]
+    fn manifest_freezes_the_required_denominator() {
+        let manifest = sample_manifest(vec![
+            mrow("a", "av", true),
+            mrow("b", "av", true),
+            mrow("c", "none", false),
+        ]);
+        assert_eq!(manifest.denominator, 2);
+        manifest.validate().expect("a complete manifest is valid");
+        let parsed = CorpusManifest::parse(&manifest.to_json_pretty()).expect("round trip");
+        assert_eq!(parsed, manifest);
+    }
+
+    #[test]
+    fn manifest_refuses_an_under_reported_denominator_and_duplicates() {
+        let mut manifest = sample_manifest(vec![mrow("a", "av", true), mrow("b", "av", true)]);
+        manifest.denominator = 1;
+        let errors = manifest.validate().expect_err("under-reporting is refused");
+        assert!(
+            errors.iter().any(|e| e.contains("under-reports")),
+            "{errors:?}"
+        );
+
+        let manifest = sample_manifest(vec![mrow("a", "av", true), mrow("a", "av", false)]);
+        let errors = manifest.validate().expect_err("duplicates are refused");
+        assert!(errors.iter().any(|e| e.contains("duplicate")), "{errors:?}");
+    }
+
+    #[test]
+    fn manifest_refuses_an_empty_denominator_and_an_unexplained_exclusion() {
+        let errors = sample_manifest(vec![mrow("a", "av", false)])
+            .validate()
+            .expect_err("a corpus with no required row is not a manifest");
+        assert!(
+            errors.iter().any(|e| e.contains("no required rows")),
+            "{errors:?}"
+        );
+
+        let mut unexplained = mrow("a", "av", false);
+        unexplained.reason.clear();
+        let errors = sample_manifest(vec![mrow("b", "av", true), unexplained])
+            .validate()
+            .expect_err("an exclusion must carry the corpus's own reason");
+        assert!(
+            errors.iter().any(|e| e.contains("applicability reason")),
+            "{errors:?}"
+        );
     }
 
     #[test]
