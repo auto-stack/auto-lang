@@ -174,13 +174,16 @@ fn p986_pack_without_host_field_still_loads() {
 }
 
 /// G-986-07 (ruled by design, 2026-12-06): the recipe document keeps the
-/// name `install-manifest.json` ON PURPOSE — the language-side stdlib
-/// loader (`crates/auto-lang-core/src/stdlib_assembly/loader.rs`,
-/// `PORTABLE_ROOT = "stdlib/auto"`) selects an adjacent install by that
-/// file and then reads `<selected>/stdlib/auto`. A candidate SDK that packs
-/// a stdlib therefore IS a valid selected SDK; one that packs none must
-/// not be laid beside an `auto`-family executable (the loader would name
-/// `selected SDK stdlib missing` rather than fall back to a checkout).
+/// name `install-manifest.json` ON PURPOSE. The language-side stdlib loader
+/// (`crates/auto-lang-core/src/stdlib_assembly/loader.rs`,
+/// `repo_stdlib_root`) selects an adjacent install when, with no explicit
+/// SDK environment variable set, the executable's directory holds `sdk/`
+/// or `install-manifest.json`; it then reads `<exe dir>/sdk/stdlib/auto`
+/// (`PORTABLE_ROOT = "stdlib/auto"`) and names `selected SDK stdlib
+/// missing` rather than falling back to a checkout. This is a layout
+/// control only (the two workspaces cannot depend on each other): a pack
+/// that declares its stdlib under `stdlib/auto/` is what such a selected
+/// SDK must contain, and a pack without a stdlib has no `stdlib/` at all.
 #[test]
 fn p986_packed_stdlib_matches_the_loader_probe_layout() {
     let with = scratch("identity-stdlib-layout");
@@ -209,7 +212,8 @@ fn p986_packed_stdlib_matches_the_loader_probe_layout() {
     // Relocated: the whole layout moves, the loader contract with it.
     let moved = with.join("elsewhere").join("sdk");
     std::fs::create_dir_all(&moved).unwrap();
-    for entry in std::fs::read_dir(&sdk).unwrap().flatten() {
+    let entries: Vec<_> = std::fs::read_dir(&sdk).unwrap().flatten().collect();
+    for entry in entries {
         std::fs::rename(entry.path(), moved.join(entry.file_name())).unwrap();
     }
     let (loaded, files) = SdkRecipe::load_verify(&moved).expect("the relocated pack verifies");
