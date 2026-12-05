@@ -15,8 +15,8 @@
 //! accepted. Legal CFG cycles are dataflow, not errors.
 
 use crate::contract::{
-    ResourceKind, SpanInfo, MAX_DECODED_MODULE_BYTES, MAX_TABLE_ENTRIES, MAX_VERIFY_ANALYSIS_BYTES,
-    MAX_VERIFY_WALL, MAX_VERIFY_WORK_STEPS, TRACE_CAPABILITY,
+    ResourceKind, SpanInfo, MAX_TABLE_ENTRIES, MAX_VERIFY_ANALYSIS_BYTES, MAX_VERIFY_WALL,
+    MAX_VERIFY_WORK_STEPS, TRACE_CAPABILITY,
 };
 use crate::mir::*;
 use crate::clock::MonotonicInstant as Instant;
@@ -476,12 +476,13 @@ impl<'a, 'r> Verifier<'a, 'r> {
         // Structural heap estimate BEFORE deep verification: wire length is
         // not a working-set proxy (F798-R3-08).
         let heap_est = self.module.heap_estimate();
-        if heap_est > MAX_DECODED_MODULE_BYTES {
+        let decode_budget = self.module.decoded_module_budget();
+        if heap_est > decode_budget {
             return Err(MirVerifyError::Resource {
                 kind: ResourceKind::DecodeMemory,
                 message: format!(
                     "decoded module heap estimate {} bytes exceeds the frozen budget {}",
-                    heap_est, MAX_DECODED_MODULE_BYTES
+                    heap_est, decode_budget
                 ),
             });
         }
