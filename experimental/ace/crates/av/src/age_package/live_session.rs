@@ -28,8 +28,8 @@ use ace_av_core::{
     EntryArg, HttpEntryOutcome, SuspendedHttp,
 };
 use ace_core::source::age_package::{
-    AgePackageCompilation, AgePackageDescription, AgeWidgetRefs, AGE_PACKAGE_HIDDEN_PREFIX,
-    FILE_LIST_BINDING, TODO_SERVICE_BINDING, WIDGET_NAVIGATION_FIELD,
+    AgePackageCompilation, AgePackageDescription, AgeWidgetProperty, AgeWidgetRefs,
+    AGE_PACKAGE_HIDDEN_PREFIX, FILE_LIST_BINDING, TODO_SERVICE_BINDING, WIDGET_NAVIGATION_FIELD,
 };
 use ace_core::source::age_component::ImportedStore;
 
@@ -300,10 +300,31 @@ impl WidgetProgram {
         if host_replies.len() != host_messages.len() {
             return Err("a host reply binding has no checked handler".into());
         }
-        let children = (!root.imported_stores.is_empty() || compiled.widget_runtime.iter().any(|runtime| {
-            runtime.outbound || runtime.focus || runtime.navigation || runtime.context_handler.is_some()
-                || runtime.viewport_handler.is_some() || !runtime.watches.is_empty() || (runtime.node != index && !runtime.timers.is_empty())
-        }))
+        let requires_child_state = compiled.widget_refs.values().flatten().any(|site| {
+            site.properties
+                .iter()
+                .any(|property| !matches!(property, AgeWidgetProperty::Message { .. }))
+                || compiled
+                    .description
+                    .components
+                    .iter()
+                    .find(|node| node.module == site.module && node.name == site.node)
+                    .is_some_and(|child| {
+                        !child.fields.is_empty()
+                            || child.handler_msgs.len() != child.handler_forwards.len()
+                    })
+        });
+        let children = (requires_child_state
+            || !root.imported_stores.is_empty()
+            || compiled.widget_runtime.iter().any(|runtime| {
+                runtime.outbound
+                    || runtime.focus
+                    || runtime.navigation
+                    || runtime.context_handler.is_some()
+                    || runtime.viewport_handler.is_some()
+                    || !runtime.watches.is_empty()
+                    || (runtime.node != index && !runtime.timers.is_empty())
+            }))
             .then(|| ChildrenProgram::prepare(compiled, &mut mir, index, model_cell as u32))
             .transpose()?;
         // PLAN-110：宿主键入经 `value: .field` 回写模型（与旧车道「先写绑定字段、
@@ -3101,6 +3122,84 @@ widget App {
             v.contains("notes:md:ok"),
             "expected notes:md:ok in view, got: {v}"
         );
+    }
+
+    #[test]
+    fn p1216_w5p_live_children_enabled_for_parameterized_child_widget() {
+        let child_src = r#"
+widget Badge (label: str = "init", count: int = 0) {
+    view {
+        text .label + ":" + .count.str() {}
+    }
+}
+"#;
+        let app_src = r#"
+use comp.badge: Badge
+widget App {
+    use { package: comp from "./comp" }
+    model {
+        var title str = "alpha"
+        var n int = 1
+    }
+    on {
+        .Bump -> {
+            .title = "beta"
+            .n = 7
+        }
+    }
+    view {
+        col {
+            Badge (label: .title, count: .n) {}
+        }
+    }
+}
+"#;
+        let inputs = vec![
+            PackageModuleInput {
+                package: "comp".into(),
+                version: "1.0.0".into(),
+                id: "badge".into(),
+                source: child_src.into(),
+                provider: None,
+            },
+            PackageModuleInput {
+                package: "app".into(),
+                version: "1.0.0".into(),
+                id: "main".into(),
+                source: app_src.into(),
+                provider: None,
+            },
+        ];
+        let compiled = compile_age_package_widget_runtime(
+            &inputs,
+            "app::main",
+            LegacyWidgetAlias::Accept,
+            &[PACKAGES_CAPABILITY.into()],
+        )
+        .expect("parameterized child widget must compile");
+        let program = WidgetProgram::prepare(&compiled, "app::main").expect("prepare");
+        assert!(
+            program.has_live_children(),
+            "parameterized child widget must enable live_children"
+        );
+        let limits = ExecLimits::default();
+        let session = program.open(1, &limits).expect("open");
+        let v1 = format!(
+            "{:?}",
+            session
+                .package_view(&compiled.description, &compiled.widget_refs, &limits)
+                .unwrap()
+        );
+        assert!(v1.contains("alpha:1"), "expected alpha:1 in view, got: {v1}");
+
+        session.dispatch("Bump", &[], &limits).expect("Bump");
+        let v2 = format!(
+            "{:?}",
+            session
+                .package_view(&compiled.description, &compiled.widget_refs, &limits)
+                .unwrap()
+        );
+        assert!(v2.contains("beta:7"), "expected beta:7 in view, got: {v2}");
     }
 }
 
