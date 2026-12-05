@@ -23,3 +23,19 @@
 
 - 已交付范围覆盖 **S 全树 Boot（86 模块）与 Compiler（73 模块）同源 `Gen1 → Gen2 → Gen3` 自编译固定点**及独立 PE 确定性/导入审计。
 - **完整 CL（`language.suite.ad`）尚未闭环（T-14 deferred）**：当前首轮全量实测仅 `31 PASS / 551 checks`（`248 FAIL`、`106 ERROR`、`128 adapter_error`、`32 unsupported_entry`、`5 unsupported_av_options`、`1 no_paired_av_check`），`evaluate_bundle` 在真实 CL 回执上如实拒绝 `cert.cl-incomplete`。剩余语言子系统缺口与适配器修复归后续独立 Plan 承接，见 [KNOWN-DEBT-AND-RISKS](../../plans/KNOWN-DEBT-AND-RISKS.md#d-1054-cl-incomplete--aac-gen1-cl-矩阵仅-31551-通过t-14-转后续独立-planopen2026-11-26-plan-1054-scoped-merge)。
+
+## 4. HIR 规模与全树 Boot 复验（SD-03，PLAN-1142）
+
+- **4× 样本**（238,042 B / 34,005 行）现报 `resource.semantic` 而非
+  `source.utf8`（预算拒绝先于解码失败）。
+- **全树 S 单包 `gen-next` Boot**：本机仅在**显式 4200 s 预算**下取得通过记录
+  （`boot-exit=177196742`、`compile_ms=3,320,744`、ABC 671,531 B、`objects=158`）；
+  默认 900 s 与 2400 s 各超时一次。默认预算保持 900 s（PLAN-1142 r7 裁定），
+  是否上调沿 PLAN-1068 r18 的待裁项。**这不是认证结论**。
+- **CL 矩阵**：645 行 208 PASS / 17 FAIL / 399 named_gap / 0 adapter_error；
+  `evaluate_bundle` 对完整 CL 的拒绝（`cert.cl-incomplete`）**不变**，正式认证
+  状态由 PLAN-1143 落地。
+- **上游构建破损（随 PLAN-1142 合入的修复）**：PLAN-1223（`3300c6cb6a`）新增
+  `MnError::MirVerify` 后 `aac-bridge` 的 `native_failure` 未覆盖该变体，master
+  自身无法构建；已补为 `FailureKind::Admission`（与 `abc_admission_failure` 对
+  同类校验失败的映射一致）。归属 PLAN-1223 的收尾核对。
