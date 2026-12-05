@@ -383,6 +383,50 @@ fn p978_concurrent_current_no_lost_update() {
     assert!(ids.contains(&roots[0]));
 }
 
+/// PLAN-986 `ace.m2.p986.run-target-identity`: the run lane dispatches the
+/// REQUESTED backend's own product. In an av+native pack a request for a2r
+/// or a2c is a named rejection before any spawn — the packed native exe
+/// must not answer for another backend.
+#[test]
+fn p986_run_dispatches_only_the_requested_targets_exe() {
+    let root = scratch("run-target-identity");
+    let mut driver = M2Build::new(&root);
+    let sdk = root.join("sdk");
+    driver
+        .build_sdk(
+            &b01_inputs(),
+            &[TargetKind::Av, TargetKind::Native],
+            &sdk,
+            vec![],
+            "run:t1",
+        )
+        .expect("pack");
+    for target in [TargetKind::A2r, TargetKind::A2c] {
+        let mut consumer = M2Build::new(&root.join(target.name()));
+        let err = consumer
+            .run_sdk(&sdk, target, "run:t1")
+            .expect_err("a backend that is not packed must be refused");
+        assert_eq!(err.code, "m2build.run.requires-build-lane", "{err}");
+        assert!(
+            err.detail.contains(&format!("target `{}`", target.name())),
+            "the rejection names the requested target: {err}"
+        );
+        assert!(
+            consumer.spawn_counts().is_empty(),
+            "a refused backend spawns nothing: {:?}",
+            consumer.spawn_counts()
+        );
+    }
+    let mut consumer = M2Build::new(&root.join("native"));
+    assert_eq!(
+        run_exit(&consumer.run_sdk(&sdk, TargetKind::Native, "run:t1")),
+        14,
+        "the packed backend still runs"
+    );
+    assert_eq!(consumer.spawn_counts().get("sdk-exe"), Some(&1));
+    std::fs::remove_dir_all(root).expect("remove test scratch");
+}
+
 fn copy_dir(src: &Path, dst: &Path) {
     std::fs::create_dir_all(dst).unwrap();
     for entry in std::fs::read_dir(src).unwrap().flatten() {
