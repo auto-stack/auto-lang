@@ -29,6 +29,7 @@ pub const CAP_ENV: &str = "platform.env";
 pub const CAP_CLOCK: &str = "platform.clock";
 pub const CAP_ENTROPY: &str = "platform.entropy";
 pub const CAP_PROC: &str = "platform.process";
+pub const CAP_SIGNAL: &str = "platform.signal";
 
 #[derive(Clone, Copy, Debug)]
 pub struct PlatformSourceOp {
@@ -747,6 +748,90 @@ pub const PLATFORM_SOURCE_OPS: &[PlatformSourceOp] = &[
         capability: CAP_PROC,
     },
     PlatformSourceOp {
+        callee: "proc_spawn_piped_w16",
+        symbol: "auto.platform.process.spawn_piped_w16.v1",
+        params: P_3I32,
+        result: VT::I32,
+        capability: CAP_PROC,
+    },
+    PlatformSourceOp {
+        callee: "proc_spawn_piped_bytes",
+        symbol: "auto.platform.process.spawn_piped_bytes.v1",
+        params: P_STR,
+        result: VT::I32,
+        capability: CAP_PROC,
+    },
+    PlatformSourceOp {
+        callee: "proc_pipe_write",
+        symbol: "auto.platform.process.pipe_write.v1",
+        params: P_5I32,
+        result: VT::I32,
+        capability: CAP_PROC,
+    },
+    PlatformSourceOp {
+        callee: "proc_pipe_close",
+        symbol: "auto.platform.process.pipe_close.v1",
+        params: P_2I32,
+        result: VT::I32,
+        capability: CAP_PROC,
+    },
+    PlatformSourceOp {
+        callee: "proc_try_wait",
+        symbol: "auto.platform.process.try_wait.v1",
+        params: P_I32,
+        result: VT::I32,
+        capability: CAP_PROC,
+    },
+    PlatformSourceOp {
+        callee: "proc_kill",
+        symbol: "auto.platform.process.kill.v1",
+        params: P_I32,
+        result: VT::I32,
+        capability: CAP_PROC,
+    },
+    PlatformSourceOp {
+        callee: "signal_install",
+        symbol: "auto.platform.signal.install.v1",
+        params: P_I32,
+        result: VT::I32,
+        capability: CAP_SIGNAL,
+    },
+    PlatformSourceOp {
+        callee: "signal_poll",
+        symbol: "auto.platform.signal.poll.v1",
+        params: P_EMPTY,
+        result: VT::I32,
+        capability: CAP_SIGNAL,
+    },
+    PlatformSourceOp {
+        callee: "signal_raise_self",
+        symbol: "auto.platform.signal.raise_self.v1",
+        params: P_I32,
+        result: VT::I32,
+        capability: CAP_SIGNAL,
+    },
+    PlatformSourceOp {
+        callee: "tty_is_tty",
+        symbol: "auto.platform.tty.is_tty.v1",
+        params: P_I32,
+        result: VT::I32,
+        capability: CAP_STDOUT,
+    },
+    PlatformSourceOp {
+        callee: "tty_size",
+        symbol: "auto.platform.tty.size.v1",
+        params: P_I32,
+        result: VT::I32,
+        capability: CAP_STDOUT,
+    },
+    PlatformSourceOp {
+        callee: "tty_set_raw",
+        symbol: "auto.platform.tty.set_raw.v1",
+        params: P_I32,
+        result: VT::I32,
+        capability: CAP_STDIN,
+    },
+    PlatformSourceOp {
         callee: "proc_chdir_bytes",
         symbol: "auto.platform.process.chdir_bytes.v1",
         params: P_STR,
@@ -795,6 +880,13 @@ pub const PLATFORM_SOURCE_OPS: &[PlatformSourceOp] = &[
         params: P_I32,
         result: VT::I32,
         capability: CAP_NET_LISTEN,
+    },
+    PlatformSourceOp {
+        callee: "net_poll_ready",
+        symbol: "auto.platform.net.poll_ready.v1",
+        params: P_3I32,
+        result: VT::I32,
+        capability: CAP_NET_READ,
     },
     PlatformSourceOp {
         callee: "io_stdin_read_some",

@@ -2060,7 +2060,7 @@ fn run_check_impl(
 // Transport changes do not create a second admission/expectation comparator.
 /// PLAN-1148: write the admitted import-fixture bytes under `artifact_dir`
 /// and return the directory the worker puts on the module search path.
-fn materialize_import_fixture(
+pub(super) fn materialize_import_fixture(
     module: &auto_test_case::ir::ResolvedImportModule,
     artifact_dir: &Path,
 ) -> Result<PathBuf, String> {

@@ -115,6 +115,7 @@ pub enum ComponentStmt {
     },
     /// End the current handler and publish its effects up to this point.
     Return {
+        value: Option<Expr>,
         span: Span,
     },
     Break {
@@ -350,7 +351,7 @@ fn specialize_legacy_vm_handlers(
             | ComponentStmt::Effect { span, .. }
             | ComponentStmt::Call { span, .. }
             | ComponentStmt::Try { span, .. }
-            | ComponentStmt::Return { span }
+            | ComponentStmt::Return { span, .. }
             | ComponentStmt::Break { span }
             | ComponentStmt::Continue { span } => *span,
         }
@@ -1413,10 +1414,13 @@ fn rewrite_store_stmts(
                 rewrite_store_stmts(body, map)?;
                 rewrite_store_stmts(catch, map)?;
             }
+            ComponentStmt::Return {
+                value: Some(value), ..
+            } => rewrite_store_expr(value, map)?,
             ComponentStmt::Navigate {
                 destination: None, ..
             }
-            | ComponentStmt::Return { .. }
+            | ComponentStmt::Return { value: None, .. }
             | ComponentStmt::Break { .. }
             | ComponentStmt::Continue { .. } => {}
         }
@@ -1651,10 +1655,13 @@ fn subst_params_stmts(stmts: &mut [ComponentStmt], subs: &[(String, Expr)]) {
                 subst_params_stmts(body, subs);
                 subst_params_stmts(catch, subs);
             }
+            ComponentStmt::Return {
+                value: Some(value), ..
+            } => subst_params_expr(value, subs),
             ComponentStmt::Navigate {
                 destination: None, ..
             }
-            | ComponentStmt::Return { .. }
+            | ComponentStmt::Return { value: None, .. }
             | ComponentStmt::Break { .. }
             | ComponentStmt::Continue { .. } => {}
         }
@@ -1916,10 +1923,13 @@ fn inline_computed_stmts(
                 inline_computed_stmts(body, computed)?;
                 inline_computed_stmts(catch, computed)?;
             }
+            ComponentStmt::Return {
+                value: Some(value), ..
+            } => inline_computed_expr(value, computed, 0)?,
             ComponentStmt::Navigate {
                 destination: None, ..
             }
-            | ComponentStmt::Return { .. }
+            | ComponentStmt::Return { value: None, .. }
             | ComponentStmt::Break { .. }
             | ComponentStmt::Continue { .. } => {}
         }
@@ -2099,11 +2109,781 @@ fn store_call_message(call: &Expr) -> Option<String> {
     is_store.then(|| name.name.clone())
 }
 
+fn stmts_have_return_value(stmts: &[ComponentStmt]) -> bool {
+    stmts.iter().any(|st| match st {
+        ComponentStmt::Return { value: Some(_), .. } => true,
+        ComponentStmt::If { then, els, .. } => {
+            stmts_have_return_value(then) || els.as_deref().is_some_and(stmts_have_return_value)
+        }
+        ComponentStmt::While { body, .. } | ComponentStmt::For { body, .. } => {
+            stmts_have_return_value(body)
+        }
+        ComponentStmt::Try { body, catch, .. } => {
+            stmts_have_return_value(body) || stmts_have_return_value(catch)
+        }
+        _ => false,
+    })
+}
+
+fn expr_touches_store_state(e: &Expr, store_name: &str) -> bool {
+    match &e.kind {
+        ExprKind::Field { base, .. } => {
+            matches!(&base.kind, ExprKind::Var(v) if v.name == "self" || v.name == "store" || v.name == store_name)
+                || expr_touches_store_state(base, store_name)
+        }
+        ExprKind::Method { recv, args, .. } | ExprKind::MethodCall { recv, args, .. } => {
+            expr_touches_store_state(recv, store_name)
+                || args.iter().any(|a| match a {
+                    crate::source::ast::Arg::Pos(x)
+                    | crate::source::ast::Arg::MovePos(x)
+                    | crate::source::ast::Arg::Named { value: x, .. } => {
+                        expr_touches_store_state(x, store_name)
+                    }
+                })
+        }
+        ExprKind::Call { args, .. } | ExprKind::ConstCall { args, .. } => args.iter().any(|a| match a {
+            crate::source::ast::Arg::Pos(x)
+            | crate::source::ast::Arg::MovePos(x)
+            | crate::source::ast::Arg::Named { value: x, .. } => {
+                expr_touches_store_state(x, store_name)
+            }
+        }),
+        ExprKind::CallValue { callee, args } => {
+            expr_touches_store_state(callee, store_name)
+                || args.iter().any(|a| match a {
+                    crate::source::ast::Arg::Pos(x)
+                    | crate::source::ast::Arg::MovePos(x)
+                    | crate::source::ast::Arg::Named { value: x, .. } => {
+                        expr_touches_store_state(x, store_name)
+                    }
+                })
+        }
+        ExprKind::TextDisplay(inner) | ExprKind::Await(inner) | ExprKind::Go(inner) => {
+            expr_touches_store_state(inner, store_name)
+        }
+        ExprKind::Unary { operand, .. } => expr_touches_store_state(operand, store_name),
+        ExprKind::Binary { lhs, rhs, .. } => {
+            expr_touches_store_state(lhs, store_name) || expr_touches_store_state(rhs, store_name)
+        }
+        ExprKind::Index { base, index } => {
+            expr_touches_store_state(base, store_name) || expr_touches_store_state(index, store_name)
+        }
+        ExprKind::If {
+            cond,
+            then,
+            else_chain,
+            els,
+            ..
+        } => {
+            expr_touches_store_state(cond, store_name)
+                || expr_touches_store_state(then, store_name)
+                || else_chain.iter().any(|(c, v)| {
+                    expr_touches_store_state(c, store_name)
+                        || expr_touches_store_state(v, store_name)
+                })
+                || els
+                    .as_deref()
+                    .is_some_and(|x| expr_touches_store_state(x, store_name))
+        }
+        ExprKind::ArrayLit(items) | ExprKind::TupleLit(items) => {
+            items.iter().any(|x| expr_touches_store_state(x, store_name))
+        }
+        ExprKind::ArrayConditionalElem { cond, value } => {
+            expr_touches_store_state(cond, store_name) || expr_touches_store_state(value, store_name)
+        }
+        ExprKind::ObjectLit { fields, .. } => fields
+            .iter()
+            .any(|f| expr_touches_store_state(&f.value, store_name)),
+        ExprKind::CtorNamed { fields, .. } => fields
+            .iter()
+            .any(|f| expr_touches_store_state(&f.value, store_name)),
+        _ => false,
+    }
+}
+
+fn stmts_touch_store_state(stmts: &[ComponentStmt], store_name: &str) -> bool {
+    stmts.iter().any(|st| match st {
+        ComponentStmt::Assign(_)
+        | ComponentStmt::Send { .. }
+        | ComponentStmt::Focus { .. }
+        | ComponentStmt::Navigate { .. } => true,
+        ComponentStmt::Let { value, .. }
+        | ComponentStmt::AssignLocal { value, .. }
+        | ComponentStmt::Effect { value, .. }
+        | ComponentStmt::Call { call: value, .. } => expr_touches_store_state(value, store_name),
+        ComponentStmt::Return { value: Some(v), .. } => expr_touches_store_state(v, store_name),
+        ComponentStmt::Return { value: None, .. }
+        | ComponentStmt::Break { .. }
+        | ComponentStmt::Continue { .. } => false,
+        ComponentStmt::If { cond, then, els, .. } => {
+            expr_touches_store_state(cond, store_name)
+                || stmts_touch_store_state(then, store_name)
+                || els
+                    .as_deref()
+                    .is_some_and(|e| stmts_touch_store_state(e, store_name))
+        }
+        ComponentStmt::While { cond, body, .. } => {
+            expr_touches_store_state(cond, store_name) || stmts_touch_store_state(body, store_name)
+        }
+        ComponentStmt::For { iter, body, .. } => {
+            expr_touches_store_state(iter, store_name) || stmts_touch_store_state(body, store_name)
+        }
+        ComponentStmt::Try { body, catch, .. } => {
+            stmts_touch_store_state(body, store_name) || stmts_touch_store_state(catch, store_name)
+        }
+    })
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum InferredHelperRet {
+    Str,
+    Bool,
+    Int,
+    Unknown,
+}
+
+fn infer_helper_expr_kind(e: &Expr) -> InferredHelperRet {
+    match &e.kind {
+        ExprKind::StrLit(_) => InferredHelperRet::Str,
+        ExprKind::BoolLit(_) => InferredHelperRet::Bool,
+        ExprKind::IntLit(_) | ExprKind::Index { .. } => InferredHelperRet::Int,
+        ExprKind::MethodCall { name, .. } | ExprKind::Method { name, .. }
+            if name.name == "to_string" =>
+        {
+            InferredHelperRet::Str
+        }
+        ExprKind::Binary { op, lhs, rhs } => {
+            use crate::source::ast::BinOp;
+            match op {
+                BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge
+                | BinOp::And | BinOp::Or => InferredHelperRet::Bool,
+                BinOp::Add => {
+                    if infer_helper_expr_kind(lhs) == InferredHelperRet::Str
+                        || infer_helper_expr_kind(rhs) == InferredHelperRet::Str
+                    {
+                        InferredHelperRet::Str
+                    } else if infer_helper_expr_kind(lhs) == InferredHelperRet::Int
+                        && infer_helper_expr_kind(rhs) == InferredHelperRet::Int
+                    {
+                        InferredHelperRet::Int
+                    } else {
+                        InferredHelperRet::Unknown
+                    }
+                }
+                BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem => InferredHelperRet::Int,
+                _ => InferredHelperRet::Unknown,
+            }
+        }
+        ExprKind::If { then, else_chain, els, .. } => {
+            let t = infer_helper_expr_kind(then);
+            if t != InferredHelperRet::Unknown {
+                t
+            } else if let Some(found) = else_chain
+                .iter()
+                .map(|(_, v)| infer_helper_expr_kind(v))
+                .find(|k| *k != InferredHelperRet::Unknown)
+            {
+                found
+            } else {
+                els.as_deref()
+                    .map(infer_helper_expr_kind)
+                    .unwrap_or(InferredHelperRet::Unknown)
+            }
+        }
+        _ => InferredHelperRet::Unknown,
+    }
+}
+
+fn infer_helper_return_type(stmts: &[ComponentStmt], span: Span) -> TypeAnn {
+    fn walk(stmts: &[ComponentStmt]) -> InferredHelperRet {
+        for st in stmts {
+            match st {
+                ComponentStmt::Return { value: Some(v), .. } => {
+                    let k = infer_helper_expr_kind(v);
+                    if k != InferredHelperRet::Unknown {
+                        return k;
+                    }
+                }
+                ComponentStmt::If { then, els, .. } => {
+                    let k = walk(then);
+                    if k != InferredHelperRet::Unknown {
+                        return k;
+                    }
+                    if let Some(e) = els {
+                        let k = walk(e);
+                        if k != InferredHelperRet::Unknown {
+                            return k;
+                        }
+                    }
+                }
+                ComponentStmt::While { body, .. } | ComponentStmt::For { body, .. } => {
+                    let k = walk(body);
+                    if k != InferredHelperRet::Unknown {
+                        return k;
+                    }
+                }
+                ComponentStmt::Try { body, catch, .. } => {
+                    let k = walk(body);
+                    if k != InferredHelperRet::Unknown {
+                        return k;
+                    }
+                    let k = walk(catch);
+                    if k != InferredHelperRet::Unknown {
+                        return k;
+                    }
+                }
+                _ => {}
+            }
+        }
+        InferredHelperRet::Unknown
+    }
+    let kind = match walk(stmts) {
+        InferredHelperRet::Str => TypeRef::Builtin(crate::source::ast::TypeWord::StrOwned),
+        InferredHelperRet::Bool => TypeRef::Builtin(crate::source::ast::TypeWord::Bool),
+        InferredHelperRet::Int => TypeRef::Builtin(crate::source::ast::TypeWord::I32),
+        InferredHelperRet::Unknown => TypeRef::Generic {
+            name: Ident {
+                name: crate::source::sched_desugar::ACTOR_PAYLOAD_TYPE.to_string(),
+                span,
+            },
+            args: Vec::new(),
+        },
+    };
+    TypeAnn { kind, span }
+}
+
+fn rewrite_helper_calls_expr(
+    e: &mut Expr,
+    helpers: &[(String, String, String)],
+    self_store: Option<&str>,
+) {
+    match &mut e.kind {
+        ExprKind::Method { recv, name, args, .. }
+        | ExprKind::MethodCall { recv, name, args, .. } => {
+            for a in args.iter_mut() {
+                match a {
+                    crate::source::ast::Arg::Pos(x)
+                    | crate::source::ast::Arg::MovePos(x)
+                    | crate::source::ast::Arg::Named { value: x, .. } => {
+                        rewrite_helper_calls_expr(x, helpers, self_store);
+                    }
+                }
+            }
+            let matched = match &recv.kind {
+                ExprKind::Var(v) if v.name == "self" => self_store.and_then(|s| {
+                    helpers
+                        .iter()
+                        .find(|(st, msg, _)| st == s && msg == &name.name)
+                        .map(|(_, _, fn_name)| fn_name.clone())
+                }),
+                ExprKind::Var(v) if v.name == "store" => helpers
+                    .iter()
+                    .find(|(_, msg, _)| msg == &name.name)
+                    .map(|(_, _, fn_name)| fn_name.clone()),
+                ExprKind::Var(v) => helpers
+                    .iter()
+                    .find(|(st, msg, _)| st == &v.name && msg == &name.name)
+                    .map(|(_, _, fn_name)| fn_name.clone()),
+                ExprKind::Field { base, name: field_name }
+                    if field_name.name == "store"
+                        && matches!(&base.kind, ExprKind::Var(v) if v.name == "self") =>
+                {
+                    helpers
+                        .iter()
+                        .find(|(_, msg, _)| msg == &name.name)
+                        .map(|(_, _, fn_name)| fn_name.clone())
+                }
+                _ => {
+                    rewrite_helper_calls_expr(recv, helpers, self_store);
+                    None
+                }
+            };
+            if let Some(fn_name) = matched {
+                let taken_args = std::mem::take(args);
+                let span = e.span;
+                e.kind = ExprKind::Call {
+                    callee: Ident { name: fn_name, span },
+                    args: taken_args,
+                };
+            }
+        }
+        ExprKind::Field { base, .. } => rewrite_helper_calls_expr(base, helpers, self_store),
+        ExprKind::Call { callee, args } => {
+            for a in args {
+                match a {
+                    crate::source::ast::Arg::Pos(x)
+                    | crate::source::ast::Arg::MovePos(x)
+                    | crate::source::ast::Arg::Named { value: x, .. } => {
+                        rewrite_helper_calls_expr(x, helpers, self_store);
+                    }
+                }
+            }
+            if let Some(s) = self_store {
+                if let Some((_, _, fn_name)) = helpers
+                    .iter()
+                    .find(|(st, msg, _)| st == s && msg == &callee.name)
+                {
+                    callee.name = fn_name.clone();
+                }
+            }
+        }
+        ExprKind::ConstCall { args, .. } => {
+            for a in args {
+                match a {
+                    crate::source::ast::Arg::Pos(x)
+                    | crate::source::ast::Arg::MovePos(x)
+                    | crate::source::ast::Arg::Named { value: x, .. } => {
+                        rewrite_helper_calls_expr(x, helpers, self_store);
+                    }
+                }
+            }
+        }
+        ExprKind::CallValue { callee, args } => {
+            rewrite_helper_calls_expr(callee, helpers, self_store);
+            for a in args {
+                match a {
+                    crate::source::ast::Arg::Pos(x)
+                    | crate::source::ast::Arg::MovePos(x)
+                    | crate::source::ast::Arg::Named { value: x, .. } => {
+                        rewrite_helper_calls_expr(x, helpers, self_store);
+                    }
+                }
+            }
+        }
+        ExprKind::TextDisplay(inner) | ExprKind::Await(inner) | ExprKind::Go(inner) => {
+            rewrite_helper_calls_expr(inner, helpers, self_store)
+        }
+        ExprKind::Unary { operand, .. } => rewrite_helper_calls_expr(operand, helpers, self_store),
+        ExprKind::Binary { lhs, rhs, .. } => {
+            rewrite_helper_calls_expr(lhs, helpers, self_store);
+            rewrite_helper_calls_expr(rhs, helpers, self_store);
+        }
+        ExprKind::Index { base, index } => {
+            rewrite_helper_calls_expr(base, helpers, self_store);
+            rewrite_helper_calls_expr(index, helpers, self_store);
+        }
+        ExprKind::If {
+            cond,
+            then,
+            else_chain,
+            els,
+            ..
+        } => {
+            rewrite_helper_calls_expr(cond, helpers, self_store);
+            rewrite_helper_calls_expr(then, helpers, self_store);
+            for (c, v) in else_chain {
+                rewrite_helper_calls_expr(c, helpers, self_store);
+                rewrite_helper_calls_expr(v, helpers, self_store);
+            }
+            if let Some(els_expr) = els.as_deref_mut() {
+                rewrite_helper_calls_expr(els_expr, helpers, self_store);
+            }
+        }
+        ExprKind::ArrayLit(items) | ExprKind::TupleLit(items) => {
+            for item in items {
+                rewrite_helper_calls_expr(item, helpers, self_store);
+            }
+        }
+        ExprKind::ArrayConditionalElem { cond, value } => {
+            rewrite_helper_calls_expr(cond, helpers, self_store);
+            rewrite_helper_calls_expr(value, helpers, self_store);
+        }
+        ExprKind::ObjectLit { fields, .. } => {
+            for f in fields {
+                rewrite_helper_calls_expr(&mut f.value, helpers, self_store);
+            }
+        }
+        ExprKind::CtorNamed { fields, .. } => {
+            for f in fields {
+                rewrite_helper_calls_expr(&mut f.value, helpers, self_store);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn rewrite_helper_calls_stmts(
+    stmts: &mut [ComponentStmt],
+    helpers: &[(String, String, String)],
+    self_store: Option<&str>,
+) {
+    for st in stmts {
+        match st {
+            ComponentStmt::Assign(a) => rewrite_helper_calls_expr(&mut a.rhs, helpers, self_store),
+            ComponentStmt::Let { value, .. }
+            | ComponentStmt::AssignLocal { value, .. }
+            | ComponentStmt::Effect { value, .. }
+            | ComponentStmt::Call { call: value, .. }
+            | ComponentStmt::Focus { target: value, .. } => {
+                rewrite_helper_calls_expr(value, helpers, self_store);
+            }
+            ComponentStmt::Return { value: Some(v), .. }
+            | ComponentStmt::Navigate {
+                destination: Some(v), ..
+            } => rewrite_helper_calls_expr(v, helpers, self_store),
+            ComponentStmt::Send { args, .. } => {
+                for a in args {
+                    rewrite_helper_calls_expr(a, helpers, self_store);
+                }
+            }
+            ComponentStmt::If { cond, then, els, .. } => {
+                rewrite_helper_calls_expr(cond, helpers, self_store);
+                rewrite_helper_calls_stmts(then, helpers, self_store);
+                if let Some(e) = els {
+                    rewrite_helper_calls_stmts(e, helpers, self_store);
+                }
+            }
+            ComponentStmt::While { cond, body, .. } => {
+                rewrite_helper_calls_expr(cond, helpers, self_store);
+                rewrite_helper_calls_stmts(body, helpers, self_store);
+            }
+            ComponentStmt::For { iter, body, .. } => {
+                rewrite_helper_calls_expr(iter, helpers, self_store);
+                rewrite_helper_calls_stmts(body, helpers, self_store);
+            }
+            ComponentStmt::Try { body, catch, .. } => {
+                rewrite_helper_calls_stmts(body, helpers, self_store);
+                rewrite_helper_calls_stmts(catch, helpers, self_store);
+            }
+            ComponentStmt::Return { value: None, .. }
+            | ComponentStmt::Navigate {
+                destination: None, ..
+            }
+            | ComponentStmt::Break { .. }
+            | ComponentStmt::Continue { .. } => {}
+        }
+    }
+}
+
+fn lower_store_helper_stmts(
+    stmts: Vec<ComponentStmt>,
+    out: &mut Vec<Stmt>,
+) -> Result<(), Vec<Diagnostic>> {
+    for st in stmts {
+        match st {
+            ComponentStmt::Let {
+                name,
+                ann,
+                mutable,
+                value,
+                span,
+            } => {
+                out.push(Stmt::Let {
+                    kw: span,
+                    name,
+                    ann,
+                    mutable,
+                    value,
+                    span,
+                });
+            }
+            ComponentStmt::AssignLocal { name, value, span } => {
+                out.push(Stmt::Assign {
+                    target: crate::source::ast::AssignTarget {
+                        base: name,
+                        path: Vec::new(),
+                    },
+                    value,
+                    span,
+                });
+            }
+            ComponentStmt::If {
+                cond,
+                then,
+                els,
+                span,
+            } => {
+                let mut then_stmts = Vec::new();
+                lower_store_helper_stmts(then, &mut then_stmts)?;
+                let els_block = match els {
+                    Some(e) => {
+                        let mut els_stmts = Vec::new();
+                        lower_store_helper_stmts(e, &mut els_stmts)?;
+                        Some(Block {
+                            stmts: els_stmts,
+                            span,
+                        })
+                    }
+                    None => None,
+                };
+                out.push(Stmt::If {
+                    cond,
+                    then: Block {
+                        stmts: then_stmts,
+                        span,
+                    },
+                    els: els_block,
+                    span,
+                });
+            }
+            ComponentStmt::While { cond, body, span } => {
+                let mut body_stmts = Vec::new();
+                lower_store_helper_stmts(body, &mut body_stmts)?;
+                out.push(Stmt::While {
+                    cond,
+                    body: Block {
+                        stmts: body_stmts,
+                        span,
+                    },
+                    span,
+                });
+            }
+            ComponentStmt::For {
+                name,
+                iter,
+                body,
+                span,
+            } => {
+                let mut body_stmts = Vec::new();
+                lower_store_helper_stmts(body, &mut body_stmts)?;
+                out.push(Stmt::ForIn {
+                    var: name,
+                    value: None,
+                    iter,
+                    body: Block {
+                        stmts: body_stmts,
+                        span,
+                    },
+                    span,
+                });
+            }
+            ComponentStmt::Return {
+                value: Some(value),
+                span,
+            } => {
+                out.push(Stmt::Return { value, span });
+            }
+            ComponentStmt::Break { span } => out.push(Stmt::Break { span }),
+            ComponentStmt::Continue { span } => out.push(Stmt::Continue { span }),
+            ComponentStmt::Effect { value, span }
+            | ComponentStmt::Call { call: value, span } => {
+                out.push(Stmt::ExprStmt { value, span });
+            }
+            other => {
+                let sp = match &other {
+                    ComponentStmt::Assign(a) => a.span,
+                    ComponentStmt::Let { span, .. }
+                    | ComponentStmt::If { span, .. }
+                    | ComponentStmt::While { span, .. }
+                    | ComponentStmt::Send { span, .. }
+                    | ComponentStmt::Focus { span, .. }
+                    | ComponentStmt::Navigate { span, .. }
+                    | ComponentStmt::For { span, .. }
+                    | ComponentStmt::AssignLocal { span, .. }
+                    | ComponentStmt::Effect { span, .. }
+                    | ComponentStmt::Call { span, .. }
+                    | ComponentStmt::Try { span, .. }
+                    | ComponentStmt::Return { span, .. }
+                    | ComponentStmt::Break { span }
+                    | ComponentStmt::Continue { span } => *span,
+                };
+                return Err(vec![text_diag(
+                    "source.age.handler-return-value",
+                    "store helper contains unsupported statement for pure value-returning function"
+                        .to_string(),
+                    sp,
+                )]);
+            }
+        }
+    }
+    Ok(())
+}
+
+fn collect_store_param_field_types(
+    stmts: &[ComponentStmt],
+    param: &str,
+    fields: &[ComponentField],
+    out: &mut Vec<String>,
+) {
+    for stmt in stmts {
+        match stmt {
+            ComponentStmt::Assign(a) if a.path.is_empty() && !a.bare => {
+                if matches!(&a.rhs.kind, ExprKind::Var(id) if id.name == param) {
+                    if let Some(f) = fields.iter().find(|f| f.name == a.field && !f.ty.is_empty()) {
+                        out.push(f.ty.clone());
+                    }
+                }
+            }
+            ComponentStmt::If { then, els, .. } => {
+                collect_store_param_field_types(then, param, fields, out);
+                if let Some(e) = els {
+                    collect_store_param_field_types(e, param, fields, out);
+                }
+            }
+            ComponentStmt::While { body, .. } | ComponentStmt::For { body, .. } => {
+                collect_store_param_field_types(body, param, fields, out);
+            }
+            ComponentStmt::Try { body, catch, .. } => {
+                collect_store_param_field_types(body, param, fields, out);
+                collect_store_param_field_types(catch, param, fields, out);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn infer_store_handler_param_type(
+    stmts: &[ComponentStmt],
+    param: &str,
+    fields: &[ComponentField],
+) -> Option<String> {
+    let mut found = Vec::new();
+    collect_store_param_field_types(stmts, param, fields, &mut found);
+    let first = found.first()?.clone();
+    if found.iter().all(|ty| *ty == first) {
+        Some(first)
+    } else {
+        None
+    }
+}
+
 /// 把 node 内 `store` 声明内联成前缀字段/消息/处理器，并重写组件侧
 /// `.store.field` 引用。返回具名诊断（未知字段 / store 方法 / 多 store）。
 pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diagnostic>> {
+    inline_store_decl_with_helpers(node, &mut Vec::new())
+}
+
+pub(crate) fn inline_store_decl_with_helpers(
+    node: &mut ComponentNode,
+    extra_items: &mut Vec<Item>,
+) -> Result<(), Vec<Diagnostic>> {
     if node.stores.is_empty() {
         return Ok(());
+    }
+    let mut helper_fns: Vec<(String, String, String)> = Vec::new();
+    let mut helper_names_by_store: Vec<(String, std::collections::BTreeSet<String>)> = Vec::new();
+    for store in &node.stores {
+        let mut names = std::collections::BTreeSet::new();
+        for h in &store.handlers {
+            if stmts_have_return_value(&h.stmts) {
+                if stmts_touch_store_state(&h.stmts, &store.name.name) {
+                    return Err(vec![text_diag(
+                        "source.age.handler-return-value",
+                        format!(
+                            "store helper `{}.{}` accesses store state and cannot return a value",
+                            store.name.name, h.msg
+                        ),
+                        h.span,
+                    )]);
+                }
+                let fn_name = format!("__age_store_helper_{}_{}", store.name.name, h.msg);
+                helper_fns.push((store.name.name.clone(), h.msg.clone(), fn_name));
+                names.insert(h.msg.clone());
+            }
+        }
+        helper_names_by_store.push((store.name.name.clone(), names));
+    }
+    if !helper_fns.is_empty() {
+        for store in &node.stores {
+            let store_name = &store.name.name;
+            for h in &store.handlers {
+                if !stmts_have_return_value(&h.stmts) {
+                    continue;
+                }
+                let fn_name = format!("__age_store_helper_{}_{}", store_name, h.msg);
+                if extra_items
+                    .iter()
+                    .any(|it| matches!(it, Item::Fn(f) if f.name.name == fn_name))
+                {
+                    continue;
+                }
+                let msg_payload = store
+                    .messages
+                    .iter()
+                    .find(|m| m.name == h.msg)
+                    .map(|m| &m.payload);
+                let mut params = Vec::with_capacity(h.params.len());
+                for (idx, (param_name, pspan)) in h.params.iter().enumerate() {
+                    let ty_str = if let Some(payload) = msg_payload {
+                        if payload.len() != h.params.len() {
+                            return Err(vec![text_diag(
+                                "source.age.component-unsupported",
+                                format!(
+                                    "store helper `{}.{}` parameter count does not match `msg` payload",
+                                    store_name, h.msg
+                                ),
+                                *pspan,
+                            )]);
+                        }
+                        payload[idx].as_str()
+                    } else if let Some((ty, _)) = h
+                        .param_annotations
+                        .get(idx)
+                        .and_then(|annotation| annotation.as_ref())
+                    {
+                        ty.as_str()
+                    } else {
+                        return Err(vec![text_diag(
+                            "source.age.component-unsupported",
+                            format!(
+                                "store helper `{}.{}` parameter `{param_name}` has no type annotation",
+                                store_name, h.msg
+                            ),
+                            *pspan,
+                        )]);
+                    };
+                    let ty = handler_payload(node, ty_str, *pspan).unwrap_or_else(|| TypeAnn {
+                        kind: TypeRef::Generic {
+                            name: Ident {
+                                name: crate::source::sched_desugar::ACTOR_PAYLOAD_TYPE.to_string(),
+                                span: *pspan,
+                            },
+                            args: Vec::new(),
+                        },
+                        span: *pspan,
+                    });
+                    params.push(crate::source::ast::Param {
+                        name: Ident {
+                            name: param_name.clone(),
+                            span: *pspan,
+                        },
+                        ty,
+                        mode: crate::source::ast::ParamMode::Default,
+                        default: None,
+                        span: *pspan,
+                    });
+                }
+                let ret = infer_helper_return_type(&h.stmts, h.span);
+                let mut helper_stmts = h.stmts.clone();
+                rewrite_helper_calls_stmts(&mut helper_stmts, &helper_fns, Some(store_name));
+                let mut ast_stmts = Vec::new();
+                lower_store_helper_stmts(helper_stmts, &mut ast_stmts)?;
+                extra_items.push(Item::Fn(crate::source::ast::FnItem {
+                    name: Ident {
+                        name: fn_name,
+                        span: h.span,
+                    },
+                    type_params: Vec::new(),
+                    params,
+                    ret,
+                    body: Block {
+                        stmts: ast_stmts,
+                        span: h.span,
+                    },
+                    span: h.span,
+                    receiver: crate::source::ast::Receiver::Free,
+                    owner: None,
+                    script: false,
+                    proto: false,
+                    test_attribute: None,
+                }));
+            }
+        }
+        for h in &mut node.handlers {
+            rewrite_helper_calls_stmts(&mut h.stmts, &helper_fns, None);
+            for a in &mut h.assigns {
+                rewrite_helper_calls_expr(&mut a.rhs, &helper_fns, None);
+            }
+        }
+        for store in &mut node.stores {
+            let sname = store.name.name.clone();
+            for h in &mut store.handlers {
+                rewrite_helper_calls_stmts(&mut h.stmts, &helper_fns, Some(&sname));
+                for a in &mut h.assigns {
+                    rewrite_helper_calls_expr(&mut a.rhs, &helper_fns, Some(&sname));
+                }
+            }
+        }
     }
     let imported = !node.imported_stores.is_empty();
     // With several Stores in one unit a message name alone does not identify
@@ -2187,6 +2967,7 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
         for h in node.handlers.iter_mut() {
             tag_qualified_store_calls(&mut h.stmts, &store_name, multi.then_some(&store_name));
         }
+        let helper_names = &helper_names_by_store[index].1;
         let mut messages = store.messages.clone();
         // PLAN-116（U05 020 真语料）：store 可以**只写 `on` 而不写 `msg` 块**
         // （020 `PlayerStore` 的形态；030 有 `msg`）——`on` 处理器即该 store 的
@@ -2195,16 +2976,18 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
         if !store.handlers.is_empty() {
             let mut derived = Vec::new();
             for h in &store.handlers {
-                if messages.iter().any(|m| m.name == h.msg) {
+                if helper_names.contains(&h.msg) || messages.iter().any(|m| m.name == h.msg) {
                     continue;
                 }
                 let mut payload = Vec::with_capacity(h.params.len());
                 for (idx, (param, span)) in h.params.iter().enumerate() {
-                    let Some((ty, _)) = h
+                    let resolved_ty = h
                         .param_annotations
                         .get(idx)
                         .and_then(|annotation| annotation.as_ref())
-                    else {
+                        .map(|(ty, _)| ty.clone())
+                        .or_else(|| infer_store_handler_param_type(&h.stmts, param, &store.fields));
+                    let Some(ty) = resolved_ty else {
                         return Err(vec![text_diag(
                             "source.age.component-unsupported",
                             format!(
@@ -2215,7 +2998,7 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
                             *span,
                         )]);
                     };
-                    payload.push(ty.clone());
+                    payload.push(ty);
                 }
                 derived.push(ComponentMsgVariant {
                     name: h.msg.clone(),
@@ -2228,6 +3011,9 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
         }
         // 消息并入。
         for m in &messages {
+            if helper_names.contains(&m.name) {
+                continue;
+            }
             let mut nm = m.clone();
             nm.name = store_msg_prefixed(&key_of(&store_name, &m.name));
             store_msgs.push((m.name.clone(), nm.name.clone()));
@@ -2242,6 +3028,9 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
             store_names: &store_names,
         };
         for h in &store.handlers {
+            if helper_names.contains(&h.msg) {
+                continue;
+            }
             let mut nh = h.clone();
             // The Store's own qualified self-calls (`PlayerStore.SelectIndex(…)`).
             tag_qualified_store_calls(&mut nh.stmts, &store_name, multi.then_some(&store_name));
@@ -2894,10 +3683,13 @@ fn needs_collections_face(node: &ComponentNode) -> bool {
             ComponentStmt::Try { body, catch, .. } => {
                 body.iter().any(stmt_needs) || catch.iter().any(stmt_needs)
             }
+            ComponentStmt::Return {
+                value: Some(value), ..
+            } => needs_collections_face_expr(value),
             ComponentStmt::Navigate {
                 destination: None, ..
             }
-            | ComponentStmt::Return { .. }
+            | ComponentStmt::Return { value: None, .. }
             | ComponentStmt::Break { .. }
             | ComponentStmt::Continue { .. } => false,
         }
@@ -3127,10 +3919,18 @@ pub(crate) fn stmt_refs_store(stmts: &[ComponentStmt]) -> Option<Span> {
                 }
                 let _ = span;
             }
+            ComponentStmt::Return {
+                value: Some(value),
+                span,
+            } => {
+                if expr_refs_store(value) {
+                    return Some(*span);
+                }
+            }
             ComponentStmt::Navigate {
                 destination: None, ..
             }
-            | ComponentStmt::Return { .. }
+            | ComponentStmt::Return { value: None, .. }
             | ComponentStmt::Break { .. }
             | ComponentStmt::Continue { .. } => {}
         }
@@ -3236,7 +4036,8 @@ pub fn compile_age_component(
                 &name,
                 &leaf.expr,
                 leaf.expr.span,
-                text_leaf_is_int_field(&leaf.expr, &n.fields),
+                text_leaf_is_int_field(&leaf.expr, &n.fields)
+                    || text_leaf_is_int_param(&leaf.expr, &n.params),
                 hir_profile == SourceProfile::Collections,
             )));
             leaves.push((name, ni, ti));
@@ -3601,6 +4402,18 @@ pub(crate) fn text_leaf_is_int_field(expr: &Expr, fields: &[ComponentField]) -> 
             return fields
                 .iter()
                 .any(|f| f.name == name.name && field_type(f) == Some(TypeWord::I32));
+        }
+    }
+    false
+}
+
+pub(crate) fn text_leaf_is_int_param(expr: &Expr, params: &[ComponentParam]) -> bool {
+    if let ExprKind::Field { base, name } = &expr.kind {
+        let is_self = matches!(&base.kind, ExprKind::Var(v) if v.name == "self");
+        if is_self {
+            return params
+                .iter()
+                .any(|p| p.name == name.name && matches!(p.ty.as_str(), "int" | "i32"));
         }
     }
     false
@@ -4279,7 +5092,8 @@ fn compile_component_scenario_full(
                     &name,
                     &bound,
                     leaf.expr.span,
-                    text_leaf_is_int_field(&leaf.expr, &node.fields),
+                    text_leaf_is_int_field(&leaf.expr, &node.fields)
+                        || text_leaf_is_int_param(&leaf.expr, &node.params),
                     hir_profile != SourceProfile::TextRecord,
                 )));
                 leaves.push((name, inst, ti));
@@ -4881,10 +5695,17 @@ fn walk_stmt_exprs(
                 walk_stmt_exprs(body, f)?;
                 walk_stmt_exprs(catch, f)?;
             }
+            ComponentStmt::Return {
+                value: Some(value), ..
+            } => {
+                if let Some(ds) = f(value) {
+                    return Err(ds);
+                }
+            }
             ComponentStmt::Navigate {
                 destination: None, ..
             }
-            | ComponentStmt::Return { .. }
+            | ComponentStmt::Return { value: None, .. }
             | ComponentStmt::Break { .. }
             | ComponentStmt::Continue { .. } => {}
         }
@@ -5267,6 +6088,8 @@ fn behavior_check_fn(
         allow_outbound: has_outbound && behavior.allow_outbound,
         allow_focus: has_focus,
         allow_navigation: has_navigation,
+        emit_send_as_call: package_lists,
+        owner_ordinal: Some(handler_index),
         ..Default::default()
     };
     if has_outbound {
@@ -5626,7 +6449,7 @@ pub(crate) fn lambda_value_fn(
             | ComponentStmt::Send { span, .. }
             | ComponentStmt::Focus { span, .. }
             | ComponentStmt::Navigate { span, .. }
-            | ComponentStmt::Return { span }
+            | ComponentStmt::Return { span, .. }
             | ComponentStmt::Break { span }
             | ComponentStmt::Continue { span }
             | ComponentStmt::Try { span, .. } => *span,
@@ -5796,6 +6619,8 @@ struct HandlerLocals {
     allow_outbound: bool,
     allow_focus: bool,
     allow_navigation: bool,
+    emit_send_as_call: bool,
+    owner_ordinal: Option<usize>,
     exit_flag: Option<Ident>,
 }
 
@@ -6377,7 +7202,17 @@ fn hook_stmts_lower(
                 let name = locals.bind(inst, seq, "route_destination");
                 outbound::append_navigation(destination, &name, *span, out);
             }
-            ComponentStmt::Return { span } => {
+            ComponentStmt::Return {
+                value: Some(_),
+                span,
+            } => {
+                return Err(vec![text_diag(
+                    "source.age.handler-return-value",
+                    "a widget handler cannot return a value".to_string(),
+                    *span,
+                )]);
+            }
+            ComponentStmt::Return { value: None, span } => {
                 let flag = match &locals.exit_flag {
                     Some(flag) => flag.clone(),
                     None => {
@@ -6532,6 +7367,101 @@ fn hook_stmts_lower(
                         span: arg.span,
                     });
                     params.push((name.clone(), local, *param_span));
+                }
+                if locals.emit_send_as_call {
+                    fn check_send_graph(
+                        node: &ComponentNode,
+                        stmts: &[ComponentStmt],
+                        stack: &mut Vec<usize>,
+                        span: Span,
+                    ) -> Result<(), Vec<Diagnostic>> {
+                        for st in stmts {
+                            match st {
+                                ComponentStmt::Send { message, .. } => {
+                                    let Some((ord, target)) = node
+                                        .handlers
+                                        .iter()
+                                        .enumerate()
+                                        .find(|(_, h)| h.msg == *message)
+                                    else {
+                                        continue;
+                                    };
+                                    if stack.contains(&ord) {
+                                        return Err(vec![text_diag(
+                                            "source.age.handler-cycle",
+                                            format!("recursive message call to `{message}`"),
+                                            span,
+                                        )]);
+                                    }
+                                    if stack.len() >= 64 {
+                                        return Err(vec![text_diag(
+                                            "source.age.handler-expansion",
+                                            "message calls are nested more than 64 levels",
+                                            span,
+                                        )]);
+                                    }
+                                    stack.push(ord);
+                                    check_send_graph(node, &target.stmts, stack, span)?;
+                                    stack.pop();
+                                }
+                                ComponentStmt::If { then, els, .. } => {
+                                    check_send_graph(node, then, stack, span)?;
+                                    if let Some(els) = els {
+                                        check_send_graph(node, els, stack, span)?;
+                                    }
+                                }
+                                ComponentStmt::For { body, .. }
+                                | ComponentStmt::While { body, .. } => {
+                                    check_send_graph(node, body, stack, span)?;
+                                }
+                                ComponentStmt::Try { body, catch, .. } => {
+                                    check_send_graph(node, body, stack, span)?;
+                                    check_send_graph(node, catch, stack, span)?;
+                                }
+                                _ => {}
+                            }
+                        }
+                        Ok(())
+                    }
+                    let mut stack = Vec::new();
+                    if let Some(owner) = locals.owner_ordinal {
+                        stack.push(owner);
+                    }
+                    if stack.contains(&ordinal) {
+                        return Err(diagnostic(
+                            "source.age.handler-cycle",
+                            format!("recursive message call to `{message}`"),
+                        ));
+                    }
+                    stack.push(ordinal);
+                    check_send_graph(node, &target.stmts, &mut stack, *span)?;
+                    let call_args = params
+                        .into_iter()
+                        .map(|(_, local, p_span)| {
+                            crate::source::ast::Arg::Pos(Expr {
+                                span: p_span,
+                                kind: ExprKind::Var(Ident {
+                                    name: local,
+                                    span: p_span,
+                                }),
+                            })
+                        })
+                        .collect();
+                    stmts.push(Stmt::ExprStmt {
+                        value: Expr {
+                            span: *span,
+                            kind: ExprKind::Call {
+                                callee: Ident {
+                                    name: format!("{STORE_CALL_MARKER}{message}"),
+                                    span: *span,
+                                },
+                                args: call_args,
+                            },
+                        },
+                        span: *span,
+                    });
+                    out.extend(stmts);
+                    continue;
                 }
                 // PLAN-117（round-29，029 真语料 unbound 根因）：内联展开体
                 // 携带被展开 handler 的**读改写**（`__age_s_0_*`），其物化
@@ -8249,10 +9179,13 @@ fn event_stmt_collections(st: &ComponentStmt, vd: &[ComponentViewDataField]) -> 
             body.iter().any(|s| event_stmt_collections(s, vd))
                 || catch.iter().any(|s| event_stmt_collections(s, vd))
         }
+        ComponentStmt::Return {
+            value: Some(value), ..
+        } => needs_collections_face_expr(value),
         ComponentStmt::Navigate {
             destination: None, ..
         }
-        | ComponentStmt::Return { .. }
+        | ComponentStmt::Return { value: None, .. }
         | ComponentStmt::Break { .. }
         | ComponentStmt::Continue { .. } => false,
     }
@@ -8353,10 +9286,13 @@ pub(super) fn handler_reads_view_data(
                     stmt_reads(body, vd, hits);
                     stmt_reads(catch, vd, hits);
                 }
+                ComponentStmt::Return {
+                    value: Some(value), ..
+                } => expr_reads(value, vd, hits),
                 ComponentStmt::Navigate {
                     destination: None, ..
                 }
-                | ComponentStmt::Return { .. }
+                | ComponentStmt::Return { value: None, .. }
                 | ComponentStmt::Break { .. }
                 | ComponentStmt::Continue { .. } => {}
             }
@@ -8692,10 +9628,13 @@ fn rewrite_view_data_reads_in(
                     rewrite_stmts(body, vd, pending_surfaces);
                     rewrite_stmts(catch, vd, pending_surfaces);
                 }
+                ComponentStmt::Return {
+                    value: Some(value), ..
+                } => rewrite_expr(value, vd, pending_surfaces),
                 ComponentStmt::Navigate {
                     destination: None, ..
                 }
-                | ComponentStmt::Return { .. }
+                | ComponentStmt::Return { value: None, .. }
                 | ComponentStmt::Break { .. }
                 | ComponentStmt::Continue { .. } => {}
             }
@@ -11336,7 +12275,8 @@ fn derive_event_items(
                 &fn_name,
                 &bound,
                 leaf.expr.span,
-                text_leaf_is_int_field(&leaf.expr, &node.fields),
+                text_leaf_is_int_field(&leaf.expr, &node.fields)
+                    || text_leaf_is_int_param(&leaf.expr, &node.params),
                 hir_profile != SourceProfile::TextRecord,
             )));
             text_def_ids.push(super::adapter::free_fn_def_id(&fn_name));

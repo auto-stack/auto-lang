@@ -172,3 +172,14 @@ provider 与授予集。
 - **AC 进程内受检后端**：`NodeDesktopBridge::load_front_package` 在 merged 拓扑下同时支持 `BridgeEngine::Ac`，经 `AcGuestEngine::set_app_backend` → `UiAcHostProvider::set_app_backend` 将进程内 `FileBackendSession` 挂到共享 `UiHttpProvider`，复用 1172 的日志、挂起/重放、超时与关窗取消契约。
 - **回归绑定**：`ace-core::plan1173_page_await_wiring`（5 例）、`ace-native::acmod_host_lane::a_package_derived_page_suspends_on_explicit_await_and_bare_await_stmt`、`auto-ui-runtime::ace_source_prep::plan1173_clone_store_field_reads_preserves_trailing_await`、`auto-ui-runtime::ace_node_desktop_ac_http::a_back_api_package_page_awaits_through_the_ac_host_and_drops_late_replies_after_close`。原页 `031-image-viewer` 在 AC 入口 `exit=0`（`engine=ac`、`errors=[]`）；`015`/`019`/`022`/`023` 均越过 `found future` 首错，后续卡点为非 await 面（`D-1173-02`～`04`）。
 
+### 8.5 W2 剩余原页边界与验收（PLAN-1225）
+
+- **多段 `.await` 与 `auto_val::Node` JSON 序列化（`015-notes` / `D-1173-01`）**：
+  - `auto-lang-core/src/vm/ffi/http_server/value_json.rs::heap_object_to_json` 补齐 `auto_val::Node`（`CREATE_NODE` 结构体/类型字面量）分支，按 `node.props_iter()` 递归序列化为 JSON 对象（消除 `GET /api/notes` 返回 `[null, ...]` 导致的 `-1019 DYN_TYPE` 与 `POST /api/notes` 返回 HTTP 500 导致的 `-1103 ac.host.denied`）。
+  - `auto-ui-runtime/src/ui/ace_back_api.rs::JsonDecoder::decode` 移除 `JsonType::List(inner)` 上对 `Int | Bool | Text` 的排除守卫，使 `[]str`（如 `Note.tags`）逐元素解码；`ace_source_prep.rs::copy_reused_list_stores` 与 `rewrite_compound_blocks` 在重写块时保留首尾换行（确保 `tag_input.at` 解析）；`back_proxy/native_files.rs` 在非 2xx 应答错误中保留 UTF-8 body 诊断。
+- **Epoch 内临时字符串即时释放与跨 epoch 延后释放（`028-launcher` / `D-1097-17`）**：
+  - `text-runtime/src/epoch.rs` 新增 `is_epoch_local(ptr)`（`e.id > EPOCH_START_ID`）：在活动 epoch 内分配的临时字符串不可能存在于 pre-epoch 快照中，`owned_free` 直接走 `release_locked` 即时释放，不再占满 `H_QCAP` 延后释放队列；pre-epoch 分配仍走 `defer_free`，超限依然返回 `-31 ERR_QUEUE_FULL` 并完整回滚。
+- **`try { ... } catch { ... }` 内 self-handler 跨 unwind 状态快照（`029-photo-gallery` / `D-1177-01`）**：
+  - `ace-core/src/source/age_package/widget_runtime.rs::expand_store_call_markers` 在 `Stmt::Try` 主体传 `preserve_on_unwind = true`，在 `CtorNamed` 打包前用 `Stmt::Let` 快照组件状态槽与出站队列；`resolve.rs::is_age_state_slot` 覆盖 `age_component::outbound::{FIELD, FOCUS_FIELD, NAVIGATION_FIELD}`，由既有克隆规则在只读处克隆拥有槽位、拷贝标量，避免异常 unwind 边触发 `mir.use-after-move`；用户局部变量不快照，仍受 `source.move-required` / `mir.use-after-move` 严格拒绝。
+- **原页与回归绑定**：四页原工程真窗（`AUTO_UI_ENGINE=ac`）全部 `exit 0`、`errors=[]`、`frames_rendered>=43`（`015-notes` 6→7 笔记、`028-launcher` 12 启动项、`029-photo-gallery` 7 张真实 PNG、`widgets/code-editor` 去重 `.CursorMoved` 后游标/编辑脚本通过）。回归：`auto-lang-core::value_json`、`ace-core::plan1216_wave4c`、`ace-native::acmod_package_lane`（16/16）、`ace-native::acmod_json_lane`（12/12）、`auto-ui-runtime::ace_node_desktop_ac_host`（12/12）、`ace_node_desktop_ac_http`（多 `.await` + `015-notes` 往返）。
+

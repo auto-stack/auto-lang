@@ -1216,8 +1216,9 @@ pub struct CollTables {
 }
 
 fn legacy_span_at(spans: &[Span], span: Span) -> bool {
-    let index = spans.partition_point(|outer| outer.start <= span.start);
-    index > 0 && span.end <= spans[index - 1].end
+    spans
+        .iter()
+        .any(|outer| outer.start <= span.start && span.end <= outer.end)
 }
 
 impl CollTables {
@@ -6265,6 +6266,8 @@ fn vt_of_ann_coll(
                     | VT::U64
                     | VT::F32
                     | VT::F64
+                    | VT::Object(_)
+                    | VT::Dyn
                         if coll.aggregates_admission =>
                     {
                         VT::List(coll.intern_list(elem))
@@ -8943,7 +8946,13 @@ impl<'a, 's> FnResolver<'a, 's> {
         }
     }
 
-    fn emit_return_to_out(&mut self, val: Option<ResolvedExpr>, span: Span, out: &mut Vec<RStmt>) {
+    fn emit_return_to_out(&mut self, mut val: Option<ResolvedExpr>, span: Span, out: &mut Vec<RStmt>) {
+        // PLAN-1169: an integer literal returned to a wider/narrower integer
+        // result is contextual (`fn f() ~uint { return 89 }` returns a
+        // `uint`, as AV reads it — the checked verify must not see i32)
+        if let Some(v) = val.as_mut() {
+            retag_integer_literal(v, self.fn_result);
+        }
         if self.has_enclosing_try() {
             let cs = self.ensure_ctrl_state(span);
             out.push(RStmt::Assign {
@@ -14725,7 +14734,16 @@ impl<'a, 's> FnResolver<'a, 's> {
                 );
                 RecvClass::Value
             }
-            VT::Char | VT::I8 | VT::U8 | VT::U32 | VT::I64 | VT::U64 | VT::F32 | VT::F64
+            VT::Char
+            | VT::I8
+            | VT::U8
+            | VT::U32
+            | VT::I64
+            | VT::U64
+            | VT::F32
+            | VT::F64
+            | VT::Object(_)
+            | VT::Dyn
                 if self.coll.aggregates_admission =>
             {
                 RecvClass::ListCtor(self.coll.intern_list(elem))
@@ -16186,7 +16204,14 @@ impl<'a, 's> FnResolver<'a, 's> {
     /// such a slot at a store or local binding is copied, so the slot stays readable.
     fn is_age_state_slot(&self, local: LocalRef) -> bool {
         self.locals.get(local.0).is_some_and(|def| {
-            def.name.starts_with("__age_s_") || def.name.starts_with(Self::WIDGET_INPUT_PREFIX)
+            def.name.starts_with("__age_s_")
+                || def.name.starts_with(Self::WIDGET_INPUT_PREFIX)
+                || matches!(
+                    def.name.as_str(),
+                    super::age_component::outbound::FIELD
+                        | super::age_component::outbound::FOCUS_FIELD
+                        | super::age_component::outbound::NAVIGATION_FIELD
+                )
         })
     }
 

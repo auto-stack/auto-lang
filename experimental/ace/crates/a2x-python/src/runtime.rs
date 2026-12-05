@@ -65,6 +65,10 @@ _a2x_python_handled = 0
 
 def a2x_py_intercept(error):
     global _a2x_python_observation, _a2x_python_handled
+    if isinstance(error, A2xTrap):
+        # a language `fail`: its carried text is the error value; it is not
+        # a Python exception and never enters the Python error observation
+        return A2xOwnedStr((error.note or "").encode("utf-8"))
     message = _A2xPythonErrorText(error)
     _a2x_python_observation = error.observation()
     _a2x_python_handled += 1
@@ -73,7 +77,10 @@ def a2x_py_intercept(error):
 def a2x_py_fail(message):
     if isinstance(message, _A2xPythonErrorText):
         raise A2xPythonError(*message.origin)
-    raise RuntimeError(message)
+    # PLAN-1169: a language `fail` is the catchable language error (the
+    # language lane's own `LangError` trap), never a bare host exception
+    text = a2x_as_bytes(message).decode("utf-8", "replace")
+    raise A2xTrap("LangError", text, note=text)
 
 _a2x_run_main_without_py_observation = a2x_run_main
 
@@ -179,8 +186,17 @@ def _a2x_console_fmt_f32(v) -> str:
     return repr(float(v))
 
 def _a2x_console_write(stream, text):
-    stream.write(text + "\n")
-    stream.flush()
+    # PLAN-1169: the console stream is a BYTE channel — the same `\n` line
+    # endings on every target. CPython's text layer would translate to CRLF
+    # on Windows, so write the encoded line through the binary buffer.
+    buffer = getattr(stream, "buffer", None)
+    line = (text + "\n").encode("utf-8")
+    if buffer is not None:
+        buffer.write(line)
+        buffer.flush()
+    else:
+        stream.write(text + "\n")
+        stream.flush()
 
 def a2x_console_print_i32(v):
     _a2x_console_write(_a2x_sys.stdout, str(int(v)))
@@ -272,11 +288,21 @@ A2X_DEFAULT_BUDGET = 1 << 24
 
 
 class A2xTrap(Exception):
-    def __init__(self, code: str, detail: str = "", port_id: str | None = None):
+    def __init__(
+        self,
+        code: str,
+        detail: str = "",
+        port_id: str | None = None,
+        note: str | None = None,
+    ):
         super().__init__(detail or code)
         self.code = code
         self.detail = detail
         self.port_id = port_id
+        # PLAN-1169 language lane: the text a protected region's `catch`
+        # observes for THIS trap (the Rust lane's language error slot) —
+        # `fail(msg)` and the checked index traps carry one, others read "".
+        self.note = note
 
 
 class _RuntimeLedger:
@@ -640,6 +666,54 @@ def a2x_str_free(v):
         v.explicit_free()
 
 
+# Unicode White_Space (what Rust's `char::is_whitespace` admits) — Python's
+# `str.strip()` whitespace set is wider (it also strips U+001C..U+001F).
+_A2X_WHITE_SPACE = frozenset(
+    [chr(c) for c in (0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x20, 0x85, 0xA0, 0x1680,
+                      0x2028, 0x2029, 0x202F, 0x205F, 0x3000)]
+    + [chr(c) for c in range(0x2000, 0x200B)]
+)
+
+
+def a2x_str_find(s, sub, start: int) -> int:
+    """PLAN-1169: the checked text-scan helper — scalar indices, -1 = absent,
+    an out-of-range start traps TextIndex (the Rust lane's rule)."""
+    text = _decode_utf8_strict(a2x_as_bytes(s))
+    needle = _decode_utf8_strict(a2x_as_bytes(sub))
+    st = int(start)
+    if st < 0 or st > len(text):
+        raise A2xTrap("TextIndex", f"find start {st} out of bounds {len(text)}")
+    hit = text.find(needle, st)
+    return -1 if hit < 0 else a2x_i32(hit)
+
+
+def _a2x_str_trim_view(s) -> str:
+    text = _decode_utf8_strict(a2x_as_bytes(s))
+    # Unicode White_Space (Rust `char::is_whitespace`), not Python's wider set
+    start, end = 0, len(text)
+    while start < end and text[start] in _A2X_WHITE_SPACE:
+        start += 1
+    while end > start and text[end - 1] in _A2X_WHITE_SPACE:
+        end -= 1
+    return text[start:end]
+
+
+def a2x_str_trim(s) -> A2xOwnedStr:
+    return A2xOwnedStr(_a2x_str_trim_view(s).encode("utf-8"))
+
+
+def a2x_str_trim_len(s) -> int:
+    return a2x_i32(len(_a2x_str_trim_view(s)))
+
+
+def a2x_str_upper(s) -> A2xOwnedStr:
+    return A2xOwnedStr(_decode_utf8_strict(a2x_as_bytes(s)).upper().encode("utf-8"))
+
+
+def a2x_str_lower(s) -> A2xOwnedStr:
+    return A2xOwnedStr(_decode_utf8_strict(a2x_as_bytes(s)).lower().encode("utf-8"))
+
+
 def a2x_char_to_codepoint(cp: int) -> int:
     return a2x_i32(cp)
 
@@ -686,7 +760,11 @@ class A2xList:
             raise A2xTrap("Resource", "insert on freed list")
         i = int(idx)
         if i < 0 or i > len(self.elems):
-            raise A2xTrap("ListIndex", f"insert index {i} out of bounds")
+            raise A2xTrap(
+                "ListIndex",
+                f"insert index {i} out of bounds",
+                note=f"IndexError: index {i} out of range",
+            )
         _RT.bill(2)
         self.elems.insert(i, val)
 
@@ -695,7 +773,11 @@ class A2xList:
             raise A2xTrap("Resource", "set on freed list")
         i = int(idx)
         if i < 0 or i >= len(self.elems):
-            raise A2xTrap("ListIndex", f"set index {i} out of bounds")
+            raise A2xTrap(
+                "ListIndex",
+                f"set index {i} out of bounds",
+                note=f"IndexError: index {i} out of range",
+            )
         self.elems[i] = val
 
     def get(self, idx: int):
@@ -703,7 +785,11 @@ class A2xList:
             raise A2xTrap("Resource", "get on freed list")
         i = int(idx)
         if i < 0 or i >= len(self.elems):
-            raise A2xTrap("ListIndex", f"get index {i} out of bounds")
+            raise A2xTrap(
+                "ListIndex",
+                f"get index {i} out of bounds",
+                note=f"IndexError: index {i} out of range",
+            )
         return self.elems[i]
 
     def remove(self, idx: int):
@@ -711,7 +797,11 @@ class A2xList:
             raise A2xTrap("Resource", "remove on freed list")
         i = int(idx)
         if i < 0 or i >= len(self.elems):
-            raise A2xTrap("ListIndex", f"remove index {i} out of bounds")
+            raise A2xTrap(
+                "ListIndex",
+                f"remove index {i} out of bounds",
+                note=f"IndexError: index {i} out of range",
+            )
         return self.elems.pop(i)
 
     def clear(self):
@@ -753,6 +843,16 @@ class A2xVariant:
         self.payload = None
         self.disc = -1
         return p
+
+    def view(self, expected_disc: int):
+        """PLAN-1169 language lane: the NON-consuming arm read (a pattern
+        binding or a spec receiver borrows the payload; the scrutinee stays
+        live for the next test)."""
+        if self.freed:
+            raise A2xTrap("Resource", "project on freed variant")
+        if self.disc != expected_disc:
+            raise A2xTrap("VariantBranch", f"expected arm {expected_disc}, got {self.disc}")
+        return self.payload
 
     def explicit_free(self):
         if self.freed:
@@ -796,6 +896,11 @@ def a2x_list_clear(lst: A2xList):
 
 def a2x_variant_project(var: A2xVariant, expected_disc: int):
     return var.project(expected_disc)
+
+
+def a2x_variant_view(var: A2xVariant, expected_disc: int):
+    """PLAN-1169 language lane: read one arm's payload without consuming it."""
+    return var.view(expected_disc)
 
 
 def a2x_coll_poll():
@@ -883,6 +988,7 @@ PORT_SPECS = {
     "net.tcp_local_port": (1, ("View",), "int"),
     "net.tcp_accept": (1, ("View",), "int"),
     "net.tcp_listener_close": (1, ("View",), "int"),
+    "net.poll_ready": (1, ("View", "View", "View"), "int"),
     "net.tls_connect": (1, ("View", "View", "View", "View", "View"), "int"),
     "net.tls_write_region_deadline": (1, ("View", "View", "View", "View", "View", "View"), "int"),
     "net.tls_read_into_deadline": (1, ("View", "View", "View", "View", "View", "View"), "int"),
@@ -965,6 +1071,18 @@ PORT_SPECS = {
     "process.cwd_bytes": (1, ("View", "View"), "int"),
     "process.chdir_w16": (1, ("View", "View", "View"), "int"),
     "process.chdir_bytes": (1, ("View",), "int"),
+    "process.spawn_piped_w16": (1, ("View", "View", "View"), "int"),
+    "process.spawn_piped_bytes": (1, ("View",), "int"),
+    "process.pipe_write": (1, ("View", "View", "View", "View", "View"), "int"),
+    "process.pipe_close": (1, ("View", "View"), "int"),
+    "process.try_wait": (1, ("View",), "int"),
+    "process.kill": (1, ("View",), "int"),
+    "signal.install": (1, ("View",), "int"),
+    "signal.poll": (1, (), "int"),
+    "signal.raise_self": (1, ("View",), "int"),
+    "tty.is_tty": (1, ("View",), "int"),
+    "tty.size": (1, ("View",), "int"),
+    "tty.set_raw": (1, ("View",), "int"),
     "math.private_square": (1, ("View",), "int"),
     "math.private_cube": (1, ("View",), "int"),
     "text.byte_length": (1, ("View",), "int"),
@@ -1191,6 +1309,59 @@ def a2x_port_call(op_id: str, sem_ver: int, modes: tuple, dep_sha: str, *args, s
             return srv.getsockname()[1]
         except OSError:
             return -8
+    if op_id == "net.poll_ready":
+        import select as _sel
+        reg = a2x_i32(args[0])
+        count = a2x_i32(args[1])
+        timeout_ms = a2x_i32(args[2])
+        if count < 0 or count > 64:
+            return -4
+        buf = _RT.pio_bufs.get(reg)
+        if buf is None:
+            return -2
+        need = count * 12
+        if need > len(buf):
+            return -4
+        if count == 0:
+            return 0
+        socks = []
+        rlist = []
+        wlist = []
+        xlist = []
+        for i in range(count):
+            off = i * 12
+            h = int.from_bytes(buf[off:off + 4], "little", signed=True)
+            ev = int.from_bytes(buf[off + 4:off + 8], "little", signed=True)
+            s = _RT.pio_socks.get(h)
+            if s is None:
+                return -2
+            socks.append((off, s, ev))
+            if (ev & 1) != 0:
+                rlist.append(s)
+            if (ev & 2) != 0:
+                wlist.append(s)
+            xlist.append(s)
+        tsec = None if timeout_ms < 0 else max(0.0, timeout_ms / 1000.0)
+        try:
+            rr, wr, xr = _sel.select(rlist, wlist, xlist, tsec)
+        except OSError:
+            return -8
+        rset = set(id(x) for x in rr)
+        wset = set(id(x) for x in wr)
+        xset = set(id(x) for x in xr)
+        ready = 0
+        for off, s, _ev in socks:
+            out = 0
+            if id(s) in rset:
+                out |= 1
+            if id(s) in wset:
+                out |= 2
+            if id(s) in xset:
+                out |= 4
+            buf[off + 8:off + 12] = int(out).to_bytes(4, "little", signed=True)
+            if out != 0:
+                ready += 1
+        return ready
     if op_id == "net.tcp_accept":
         lid = a2x_i32(args[0])
         srv = getattr(_RT, "pio_listeners", {}).get(lid)
@@ -1666,15 +1837,285 @@ def a2x_port_call(op_id: str, sem_ver: int, modes: tuple, dep_sha: str, *args, s
     raise A2xTrap("PortContract", f"unhandled port {op_id}", op_id)
 
 
+def a2x_key_of(v):
+    """PLAN-1169: an object key is TAGGED so `1`, `true` and `"1"` stay
+    distinct (int / bool / text / nil families)."""
+    if isinstance(v, bool):
+        return ("b", v)
+    if isinstance(v, int):
+        return ("i", v)
+    if isinstance(v, A2xOwnedStr):
+        # the key holds the bytes (an owned buffer is a bytearray, unhashable)
+        return ("s", bytes(v.data))
+    if isinstance(v, (bytes, bytearray)):
+        return ("s", bytes(v))
+    if isinstance(v, str):
+        return ("s", v.encode("utf-8"))
+    if v is None:
+        return ("n",)
+    raise A2xTrap("ObjectKey", "object key is not int, bool, text or nil")
+
+
+def a2x_obj_init(obj, key, value):
+    obj[a2x_key_of(key)] = value
+
+
+def a2x_obj_get(obj, key):
+    if isinstance(obj, A2xList):
+        return a2x_list_get(obj, key)
+    hit = obj.get(a2x_key_of(key), _A2X_MISSING)
+    if hit is _A2X_MISSING:
+        raise A2xTrap("ObjectMissing", "object key is missing")
+    return hit
+
+
+def _a2x_container_reaches(value, target) -> bool:
+    """Whether the dynamic `value` is `target` or reaches it through its
+    fields / elements (the A2R lane's `a2x_dyn_reaches_*`)."""
+    seen = set()
+    stack = [value]
+    while stack:
+        cur = stack.pop()
+        if cur is target:
+            return True
+        if id(cur) in seen:
+            continue
+        seen.add(id(cur))
+        if isinstance(cur, dict):
+            stack.extend(cur.values())
+        elif isinstance(cur, A2xList):
+            stack.extend(cur.elems)
+    return False
+
+
+def a2x_obj_set(obj, key, value):
+    # a self-referential insert (a container into itself or into anything it
+    # already reaches) is the runtime object-cycle trap
+    if isinstance(value, (dict, A2xList)) and _a2x_container_reaches(value, obj):
+        raise A2xTrap("ObjectCycle", "object cycle: a container stored into itself")
+    if isinstance(obj, A2xList):
+        return a2x_list_set(obj, key, value)
+    obj[a2x_key_of(key)] = value
+
+
+_A2X_MISSING = object()
+
+
+def a2x_dyn_is_nil(v) -> bool:
+    return v is None
+
+
+def a2x_dyn_as_int(v) -> int:
+    if isinstance(v, bool) or not isinstance(v, int):
+        raise A2xTrap("DynType", "dynamic value is not an int")
+    return v
+
+
+def a2x_dyn_as_bool(v) -> bool:
+    if not isinstance(v, bool):
+        raise A2xTrap("DynType", "dynamic value is not a bool")
+    return v
+
+
+def a2x_dyn_as_char(v) -> int:
+    return a2x_dyn_as_int(v)
+
+
+def a2x_dyn_as_str(v) -> A2xOwnedStr:
+    if isinstance(v, A2xOwnedStr):
+        return A2xOwnedStr(v.data)
+    if isinstance(v, (bytes, bytearray)):
+        return A2xOwnedStr(bytes(v))
+    raise A2xTrap("DynType", "dynamic value is not text")
+
+
+def _a2x_dyn_tag(v):
+    if v is None:
+        return ("nil", None)
+    if isinstance(v, bool):
+        return ("bool", v)
+    if isinstance(v, int):
+        return ("int", v)
+    if isinstance(v, A2xOwnedStr):
+        return ("text", v.data)
+    if isinstance(v, (bytes, bytearray)):
+        return ("text", bytes(v))
+    return ("ref", id(v))
+
+
+def a2x_dyn_eq(a, b) -> bool:
+    return _a2x_dyn_tag(a) == _a2x_dyn_tag(b)
+
+
+def a2x_dyn_ne(a, b) -> bool:
+    return _a2x_dyn_tag(a) != _a2x_dyn_tag(b)
+
+
+def _a2x_key_text(key) -> str:
+    """The source spelling of an object/record key: a tagged text key, an
+    int/bool key, or a record's plain field name."""
+    if isinstance(key, tuple):
+        family, raw = key[0], key[1]
+        if family == "s":
+            return bytes(raw).decode("utf-8", "replace")
+        if family == "b":
+            return "true" if raw else "false"
+        return str(raw)
+    return str(key)
+
+
+def a2x_render_value(v, quote_str: bool = False) -> str:
+    """PLAN-1169: the language lane's value rendering — scalars as display
+    text, containers in the AV lane's literal shape (`[a, "b"]`, `{k: 1}`);
+    text is quoted inside a container and bare at the top level."""
+    if v is None:
+        return "null"
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, int):
+        return str(v)
+    if isinstance(v, A2xOwnedStr):
+        text = v.as_bytes().decode("utf-8", "replace")
+    elif isinstance(v, (bytes, bytearray)):
+        text = bytes(v).decode("utf-8", "replace")
+    elif isinstance(v, A2xList):
+        return "[" + ", ".join(a2x_render_value(e, True) for e in v.elems) + "]"
+    elif isinstance(v, dict):
+        return (
+            "{"
+            + ", ".join(
+                f"{_a2x_key_text(k)}: {a2x_render_value(item, True)}"
+                for k, item in v.items()
+            )
+            + "}"
+        )
+    elif isinstance(v, A2xVariant):
+        name = v.name if v.name else str(v.disc)
+        if v.payload is None:
+            return name
+        return f"{name}({a2x_render_value(v.payload, True)})"
+    else:
+        return str(v)
+    return f'"{text}"' if quote_str else text
+
+
+def a2x_display_i32(v) -> A2xOwnedStr:
+    """PLAN-1169: TextDisplay of a checked i32."""
+    return A2xOwnedStr(str(int(v)).encode("ascii"))
+
+
+def a2x_display_option(v) -> A2xOwnedStr:
+    """PLAN-1169: the `?int` display — `Some` renders its payload, `None`
+    renders `None` (the A2R lane's option display helper)."""
+    if v.tag == 0:
+        return a2x_display_i32(v.payload)
+    return A2xOwnedStr(b"None")
+
+
+def a2x_display_f64(v) -> A2xOwnedStr:
+    return A2xOwnedStr(_a2x_console_fmt_f64(v).encode("ascii"))
+
+
+def a2x_display_f32(v) -> A2xOwnedStr:
+    return A2xOwnedStr(_a2x_console_fmt_f32(v).encode("ascii"))
+
+
+def a2x_deep_clone(v):
+    """PLAN-1169: an independent copy of an owned aggregate (record / list /
+    variant / Str); scalars pass through."""
+    if isinstance(v, A2xOwnedStr):
+        return A2xOwnedStr(v.data)
+    if isinstance(v, A2xList):
+        out = A2xList(v.elem_kind)
+        out.elems.extend(a2x_deep_clone(item) for item in v.elems)
+        return out
+    if isinstance(v, A2xVariant):
+        return A2xVariant(v.disc, a2x_deep_clone(v.payload), v.name)
+    if isinstance(v, dict):
+        return {k: a2x_deep_clone(item) for k, item in v.items()}
+    if isinstance(v, list):
+        return [a2x_deep_clone(item) for item in v]
+    return v
+
+
+A2X_GLOBAL_MOVED = object()
+
+
+def a2x_global_read(cell):
+    """PLAN-1169: read a module-scope global's cell; a `move`d-out global
+    (a take) leaves this marker and every later read traps."""
+    if cell is A2X_GLOBAL_MOVED:
+        raise A2xTrap("GlobalMoved", "read of a moved module global")
+    return cell
+
+
+def a2x_ret_keep(*values) -> frozenset:
+    """PLAN-1169 language lane: the identities of every owned node reachable
+    from the given value(s). A frame's exit sweep exempts them all — a local
+    can still own a string that the returned aggregate (or a module global
+    it just wrote) carries."""
+    seen = set()
+    stack = list(values)
+    while stack:
+        cur = stack.pop()
+        if cur is None or isinstance(cur, (int, float, bool, str, bytes, bytearray)):
+            continue
+        ident = id(cur)
+        if ident in seen:
+            continue
+        seen.add(ident)
+        if isinstance(cur, A2xOwnedStr):
+            continue
+        if isinstance(cur, A2xList):
+            stack.extend(cur.elems)
+        elif isinstance(cur, dict):
+            stack.extend(cur.values())
+        elif isinstance(cur, A2xVariant):
+            stack.append(cur.payload)
+        elif isinstance(cur, (list, tuple)):
+            stack.extend(cur)
+    return frozenset(seen)
+
+
+def a2x_lang_catch(error):
+    """PLAN-1169 language lane: a protected region records every language
+    trap as kind 4 with the trap's carried text (an owned Str) — `fail(msg)`
+    and the checked index traps carry one, any other trap reads ""."""
+    return A2xOwnedStr((error.note or "").encode("utf-8"))
+
+
+def a2x_lang_fail(message):
+    """PLAN-1169 language lane: `fail(msg)` and the re-raise path unwind as
+    the catchable LangError trap; the message keeps its exact bytes."""
+    text = a2x_as_bytes(message).decode("utf-8", "replace")
+    raise A2xTrap("LangError", text, note=text)
+
+
 def a2x_run_main(entry_fn):
     a2x_rt_reset()
     exit_code = 0
+    # PLAN-1169 language lane: a unit entry is observed through its prints
+    # only (the A2R lane's own protocol); the product channels keep their
+    # frozen `value:0` line.
+    unit_silent = os.environ.get("ACE_A2PY_LANG_UNIT_SILENT", "") == "1"
     try:
         res = entry_fn()
+        # PLAN-1169: the scheduler's orderly drain runs BEFORE the entry's
+        # value is reported (buffered messages and stop hooks observe first)
+        if "_A2X_SCHED" in globals():
+            a2x_sched_drain_if_used()
         if isinstance(res, bool):
             out_line = f"value:{1 if res else 0}\n".encode("utf-8")
         elif res is None:
-            out_line = b"value:0\n"
+            out_line = b"" if unit_silent else b"value:0\n"
+        elif unit_silent and isinstance(res, A2xOwnedStr):
+            # the language lane reports a text entry result as its text
+            out_line = b"value:" + res.data + b"\n"
+        elif unit_silent and isinstance(res, (bytes, bytearray)):
+            out_line = b"value:" + bytes(res) + b"\n"
+        elif unit_silent and isinstance(res, (A2xList, dict, A2xVariant)):
+            # a container entry result reports the lane's literal rendering
+            out_line = b"value:" + a2x_render_value(res).encode("utf-8") + b"\n"
         else:
             out_line = f"value:{int(res)}\n".encode("utf-8")
         sys.stdout.buffer.write(out_line)
@@ -1689,7 +2130,8 @@ def a2x_run_main(entry_fn):
     if trace_path:
         with open(trace_path, "wb") as fh:
             fh.write(json.dumps(_RT.snapshot(), sort_keys=True).encode("utf-8"))
-    sys.exit(exit_code)
+    if "_A2X_SCHED" in globals():
+        a2x_sched_finish(exit_code)
 
 
 # ---- PLAN-973 system-resource helpers (python target runtime) ----
@@ -1720,6 +2162,11 @@ _SYS_PROC = {
     "process.cmdline_w16", "process.cmdline_fill_bytes", "process.run_argv_w16",
     "process.cwd_w16", "process.cwd_bytes", "process.chdir_w16",
     "process.chdir_bytes",
+    "process.spawn_piped_w16", "process.spawn_piped_bytes",
+    "process.pipe_write", "process.pipe_close",
+    "process.try_wait", "process.kill",
+    "signal.install", "signal.poll", "signal.raise_self",
+    "tty.is_tty", "tty.size", "tty.set_raw",
 }
 
 
@@ -2218,6 +2665,127 @@ def _sys_proc_op(op_id, args):
             if isinstance(e, OSError):
                 return _sys_io_error(e)
             return -4
+    if op_id in ("process.spawn_piped_w16", "process.spawn_piped_bytes"):
+        if op_id == "process.spawn_piped_w16":
+            cmd = _region_w16_to_path(args[0], args[1], args[2])
+        else:
+            try:
+                cmd = a2x_as_bytes(args[0]).decode("utf-8")
+            except UnicodeDecodeError:
+                return -4
+        if not cmd:
+            return -4
+        parts = [p for p in cmd.split("\x00") if p] if "\x00" in cmd else _split_win32_cmdline(cmd)
+        if not parts:
+            return -4
+        try:
+            p = subprocess.Popen(
+                parts,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+        except OSError as e:
+            return _sys_io_error(e)
+        _RT.sys_next += 1
+        pid = _RT.sys_next
+        _RT.sys_procs[pid] = {"p": p, "hi": 0, "stdin_closed": False}
+        return pid
+    if op_id == "process.pipe_write":
+        pid = a2x_i32(args[0])
+        rec = _RT.sys_procs.get(pid)
+        if rec is None:
+            return -2
+        p = rec["p"]
+        if rec.get("stdin_closed") or p.stdin is None:
+            return -3
+        buf = _RT.pio_bufs.get(a2x_i32(args[1]))
+        off = a2x_i32(args[2])
+        n = a2x_i32(args[3])
+        if buf is None or off < 0 or n < 0 or off + n > len(buf):
+            return -4
+        if n == 0:
+            return 0
+        try:
+            p.stdin.write(bytes(buf[off:off + n]))
+            p.stdin.flush()
+            return n
+        except OSError as e:
+            return _sys_io_error(e)
+    if op_id == "process.pipe_close":
+        pid = a2x_i32(args[0])
+        which = a2x_i32(args[1])
+        if which != 0:
+            return -4
+        rec = _RT.sys_procs.get(pid)
+        if rec is None:
+            return -2
+        p = rec["p"]
+        if rec.get("stdin_closed") or p.stdin is None:
+            return -3
+        rec["stdin_closed"] = True
+        try:
+            p.stdin.close()
+        except OSError:
+            pass
+        return 0
+    if op_id == "process.try_wait":
+        pid = a2x_i32(args[0])
+        rec = _RT.sys_procs.get(pid)
+        if rec is None:
+            return -2
+        rc = rec["p"].poll()
+        return -12 if rc is None else int(rc)
+    if op_id == "process.kill":
+        pid = a2x_i32(args[0])
+        rec = _RT.sys_procs.get(pid)
+        if rec is None:
+            return -2
+        p = rec["p"]
+        if not rec.get("stdin_closed") and p.stdin is not None:
+            rec["stdin_closed"] = True
+            try:
+                p.stdin.close()
+            except OSError:
+                pass
+        if p.poll() is None:
+            p.kill()
+            p.wait()
+        return 0
+    if op_id == "signal.install":
+        mask = a2x_i32(args[0])
+        if mask < 0 or mask > 3:
+            return -4
+        _RT.sig_mask = mask
+        return 0
+    if op_id == "signal.poll":
+        mask = getattr(_RT, "sig_mask", 0)
+        latch = getattr(_RT, "sig_latch", 0)
+        _RT.sig_latch = 0
+        return latch & mask
+    if op_id == "signal.raise_self":
+        sig = a2x_i32(args[0])
+        if sig not in (1, 2):
+            return -4
+        _RT.sig_latch = getattr(_RT, "sig_latch", 0) | sig
+        return 0
+    if op_id == "tty.is_tty":
+        import sys as _sys
+        sid = a2x_i32(args[0])
+        if sid == 0:
+            return 1 if _sys.stdin.isatty() else 0
+        if sid == 1:
+            return 1 if _sys.stdout.isatty() else 0
+        if sid == 2:
+            return 1 if _sys.stderr.isatty() else 0
+        return -4
+    if op_id == "tty.size":
+        sid = a2x_i32(args[0])
+        if sid not in (0, 1, 2):
+            return -4
+        return 0
+    if op_id == "tty.set_raw":
+        return -14
     return -10
 
 

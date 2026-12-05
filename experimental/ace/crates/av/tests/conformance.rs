@@ -498,6 +498,10 @@ mod plan1216_wave4g_av;
 mod plan1216_wave4h_av;
 #[path = "cases/plan1216_wave4i_av.rs"]
 mod plan1216_wave4i_av;
+#[path = "cases/plan1216_wave5e_av.rs"]
+mod plan1216_wave5e_av;
+#[path = "cases/plan1216_wave5f_av.rs"]
+mod plan1216_wave5f_av;
 #[path = "cases/ffi_frame_1219.rs"]
 mod ffi_frame_1219;
 #[path = "cases/storage_io_1220.rs"]
@@ -514,3 +518,9 @@ mod cli_log_config_1231;
 mod decompress_archive_1232;
 #[path = "cases/ac_stdlib_1224.rs"]
 mod ac_stdlib_1224;
+#[path = "cases/process_signal_tty_1233.rs"]
+mod process_signal_tty_1233;
+#[path = "cases/reactor_taskgroup_1234.rs"]
+mod reactor_taskgroup_1234;
+#[path = "cases/stdlib_matrix_audit_1235.rs"]
+mod stdlib_matrix_audit_1235;

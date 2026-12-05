@@ -435,7 +435,7 @@ fn cps_to_str(cps List<int>) ?Str {
     return decode_utf8(bytes)
 }
 
-fn cps_to_argv_blob(cps List<int>) ?Str {
+pub fn cps_to_argv_blob(cps List<int>) ?Str {
     let cmd_opt = cps_to_str(cps)
     var cmd = ""
     is cmd_opt {

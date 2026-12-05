@@ -235,7 +235,9 @@ pub fn run_check(
         return Err(format!("{recipe} takes exactly one `run` step"));
     }
     let source_file = if python_script {
-        case.files.iter().find(|file| file.virtual_path == case.entry_path)
+        case.files
+            .iter()
+            .find(|file| file.virtual_path == case.entry_path)
     } else {
         case.files.first()
     };
@@ -275,7 +277,7 @@ pub fn run_check(
     } else {
         "daily-emit-py"
     };
-    let request = serde_json::json!({
+    let mut request = serde_json::json!({
         "op": op,
         "recipe": recipe,
         "source_path": source_path,
@@ -286,6 +288,28 @@ pub fn run_check(
         "out_dir": actual_dir,
         "nonce": nonce,
     });
+    // PLAN-1169 T-02: a script case that declares an import fixture hands the
+    // worker the SAME admitted bytes `resolve_case` read, hashed and
+    // escape-checked — materialized into this check's own artifact dir (the
+    // lane-neutral twin of the AV recipe's PLAN-1148 seam). The worker copies
+    // exactly that module beside the generated entry; the declared hash rides
+    // the request so a missing or altered fixture is a named refusal, never a
+    // different module's behaviour. An import fixture is a Python-script
+    // property: any other profile is a contract violation.
+    if let Some(module) = &case.import_module {
+        if !(recipe == A2PY_STDLIB_RUN_RECIPE && python_script) {
+            return Err(format!(
+                "case declares the import fixture {:?} but the a2py check is not a python-script run",
+                module.virtual_path
+            ));
+        }
+        let dir = super::ac_av::materialize_import_fixture(module, artifact_dir)?;
+        request["import_module"] = serde_json::json!({
+            "path": module.virtual_path,
+            "dir": dir.display().to_string(),
+            "sha256": module.sha256,
+        });
+    }
     let request_text = request.to_string();
     let exchange = super::execution_trace::WorkerExchange::start(
         artifact_dir,
@@ -302,23 +326,50 @@ pub fn run_check(
     } else {
         super::a2x_exchange::A2XExchangePolicy::daily_emit()
     };
-    let out = match super::a2x_exchange::exchange(&worker, &request_text, policy) {
-        Ok(out) => out,
-        Err(e) => {
-            if let Some(exchange) = exchange {
-                let _ = exchange.finish(&[], &[], None, Some(&e.0));
+    // PLAN-1169: the observed form — a non-success worker exit still
+    // hands back its stdout, so a structured frontend rejection is judged
+    // against the row instead of being reported as an infra fault.
+    let (out, _exchange_ms) =
+        match super::a2x_exchange::exchange_observed(&worker, &request_text, policy) {
+            Ok(observed) => observed,
+            Err(e) => {
+                if let Some(exchange) = exchange {
+                    let _ = exchange.finish(&[], &[], None, Some(&e.0));
+                }
+                return Ok(Verdict {
+                    status: Status::Error,
+                    detail: Some(e.0),
+                    ..Verdict::pass()
+                });
             }
-            return Ok(Verdict {
-                status: Status::Error,
-                detail: Some(e.0),
-                ..Verdict::pass()
-            });
-        }
-    };
+        };
     if let Some(exchange) = exchange {
         exchange.finish(&out.stdout, &out.stderr, Some(0), None)?;
     }
     if out.exit_kind != auto_tool_execution::ExitKind::Success {
+        // PLAN-1169: a structured frontend rejection (the script lane's
+        // negative rows) is the observable outcome, not an infra fault —
+        // judged against the row like the language lane's own.
+        if let Ok(v) =
+            serde_json::from_str::<serde_json::Value>(&String::from_utf8_lossy(&out.stdout))
+        {
+            let diag = if v["diagnostics"]["schema"] == "a2x.source-diagnostic/1" {
+                Some(&v["diagnostics"])
+            } else if v["schema"] == "a2x.source-diagnostic/1" {
+                Some(&v)
+            } else {
+                None
+            };
+            if let Some(diag) = diag {
+                let cause = &diag["causes"][diag["primary"].as_u64().unwrap_or(0) as usize];
+                return Ok(super::ac_a2py_lang::judge_frontend_rejection(
+                    oracle,
+                    super::ac_a2py_lang::corpus_stage(cause["stage"].as_str().unwrap_or("")),
+                    cause["code"].as_str().unwrap_or(""),
+                    cause["message"].as_str().unwrap_or(""),
+                ));
+            }
+        }
         return Ok(Verdict {
             status: Status::Error,
             detail: Some(format!(
@@ -810,6 +861,217 @@ case {
         let v = run_check(&resolved, &check, &oracle, &tmp, &tmp.join("art"), &tmp)
             .expect("run_check ok");
         assert_eq!(v.status, Status::Pass, "verdict mismatch: {:?}", v.detail);
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// PLAN-1169 T-02 (V-02): the declared import fixture reaches the
+    /// generated entry as EXACTLY the admitted module — a missing, altered,
+    /// ambiguous or pre-occupied fixture is a named refusal, an environment
+    /// module of the same name never substitutes for it, and a run without
+    /// the declaration never sees the module.
+    #[test]
+    fn import_fixture_controls_plan1169() {
+        let worker = worker_binary().expect("prebuilt a2x-worker must exist for ace-adapters");
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let module_bytes = std::fs::read(
+            repo.join("crates/auto-lang/test/cases/ace-m2/python-1137/pyops_1137.py"),
+        )
+        .expect("corpus fixture pyops_1137.py");
+        let module_sha = hex(&sha256(&module_bytes));
+        let source = "use.py pyops_1137: Left, Right
+
+fn main() int {
+    var a = Left(5)
+    var b = Right(7)
+    var r = a + b
+    print(r.to(float))
+    return 0
+}
+";
+        let tmp = std::env::temp_dir().join(format!("plan1169_fixture_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let root = tmp.join("root");
+        std::fs::create_dir_all(root.join("fixture")).unwrap();
+        let src = root.join("main.as");
+        std::fs::write(&src, source).unwrap();
+        // the admitted fixture directory
+        std::fs::write(root.join("fixture/pyops_1137.py"), &module_bytes).unwrap();
+
+        let run = |name: &str,
+                   fixture_dir: Option<&Path>,
+                   sha: &str,
+                   pre: Option<&dyn Fn(&Path)>|
+         -> (bool, serde_json::Value) {
+            let out_dir = tmp.join(name);
+            let _ = std::fs::remove_dir_all(&out_dir);
+            std::fs::create_dir_all(&out_dir).unwrap();
+            if let Some(pre) = pre {
+                pre(&out_dir);
+            }
+            let mut request = serde_json::json!({
+                "op": "run-py",
+                "recipe": A2PY_STDLIB_RUN_RECIPE,
+                "source_path": src,
+                "logical_path": "main.as",
+                "profile": "python-script",
+                "entry": "main",
+                "caps": ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"],
+                "out_dir": out_dir,
+                "nonce": "n1",
+            });
+            if let Some(dir) = fixture_dir {
+                request["import_module"] = serde_json::json!({
+                    "path": "ace-m2/python-1137/pyops_1137.py",
+                    "dir": dir,
+                    "sha256": sha,
+                });
+            }
+            let out = Command::new(&worker)
+                .arg(request.to_string())
+                .env("PYTHONPATH", tmp.join("fx-decoy"))
+                .current_dir(&tmp)
+                .output()
+                .expect("spawn worker");
+            let resp: serde_json::Value = serde_json::from_slice(if out.stdout.is_empty() {
+                &out.stderr
+            } else {
+                &out.stdout
+            })
+            .unwrap_or(serde_json::Value::Null);
+            (out.status.success(), resp)
+        };
+        let detail = |resp: &serde_json::Value| resp["detail"].as_str().unwrap_or("").to_string();
+
+        // (a) the admitted module reaches the entry and answers
+        let (ok, resp) = run("ok", Some(&root.join("fixture")), &module_sha, None);
+        assert!(ok, "admitted fixture must run: {}", detail(&resp));
+        // the script lane prints in text mode (CRLF on Windows) and the
+        // entry wrapper appends its `value:` line
+        let text = String::from_utf8(decode_hex(resp["stdout_hex"].as_str().unwrap()).unwrap())
+            .unwrap()
+            .replace("\r\n", "\n");
+        assert_eq!(
+            text,
+            "105
+value:0
+"
+        );
+        assert_eq!(resp["exit_code"], 0);
+        assert_eq!(
+            hex(&sha256(
+                &std::fs::read(tmp.join("ok/pyops_1137.py")).unwrap()
+            )),
+            module_sha,
+            "the staged module is the admitted bytes"
+        );
+
+        // (b) missing: an empty fixture directory
+        let empty = tmp.join("fx-empty");
+        std::fs::create_dir_all(&empty).unwrap();
+        let (ok, resp) = run("missing", Some(&empty), &module_sha, None);
+        assert!(
+            !ok && detail(&resp).contains("a2py.import-fixture"),
+            "{resp}"
+        );
+
+        // (c) altered: the declared hash no longer describes the bytes
+        let altered = tmp.join("fx-altered");
+        std::fs::create_dir_all(&altered).unwrap();
+        std::fs::write(
+            altered.join("pyops_1137.py"),
+            [
+                &module_bytes[..],
+                b"
+# altered
+",
+            ]
+            .concat(),
+        )
+        .unwrap();
+        let (ok, resp) = run("altered", Some(&altered), &module_sha, None);
+        assert!(!ok && detail(&resp).contains("content hash"), "{resp}");
+
+        // (d) ambiguous: a second file rides the fixture directory
+        let twin = tmp.join("fx-twin");
+        std::fs::create_dir_all(&twin).unwrap();
+        std::fs::write(twin.join("pyops_1137.py"), &module_bytes).unwrap();
+        std::fs::write(
+            twin.join("other.py"),
+            b"x = 1
+",
+        )
+        .unwrap();
+        let (ok, resp) = run("twin", Some(&twin), &module_sha, None);
+        assert!(!ok && detail(&resp).contains("exactly"), "{resp}");
+
+        // (e) occupied: something already sits at the module's destination
+        let occupy = |out_dir: &Path| {
+            std::fs::write(
+                out_dir.join("pyops_1137.py"),
+                b"raise RuntimeError('decoy')
+",
+            )
+            .unwrap();
+        };
+        let (ok, resp) = run(
+            "occupied",
+            Some(&root.join("fixture")),
+            &module_sha,
+            Some(&occupy),
+        );
+        assert!(
+            !ok && detail(&resp).contains("destination occupied"),
+            "{resp}"
+        );
+
+        // (f) an environment module of the same name never substitutes:
+        //     PYTHONPATH names a decoy, the admitted module still answers
+        let decoy = tmp.join("fx-decoy");
+        std::fs::create_dir_all(&decoy).unwrap();
+        std::fs::write(
+            decoy.join("pyops_1137.py"),
+            b"class Left:
+    def __init__(self, v): self.v = v
+class Right(Left):
+    pass
+",
+        )
+        .unwrap();
+        std::fs::write(
+            tmp.join("pyops_1137.py"),
+            b"raise RuntimeError('cwd decoy')
+",
+        )
+        .unwrap();
+        let (ok, resp) = run("decoy", Some(&root.join("fixture")), &module_sha, None);
+        assert!(
+            ok,
+            "admitted fixture wins over PYTHONPATH/cwd decoys: {}",
+            detail(&resp)
+        );
+        // the script lane prints in text mode (CRLF on Windows) and the
+        // entry wrapper appends its `value:` line
+        let text = String::from_utf8(decode_hex(resp["stdout_hex"].as_str().unwrap()).unwrap())
+            .unwrap()
+            .replace("\r\n", "\n");
+        assert_eq!(
+            text,
+            "105
+value:0
+"
+        );
+
+        // (g) no declaration, no module: the same source without the
+        //     fixture never imports it, and nothing is staged
+        let (ok, resp) = run("undeclared", None, "", None);
+        assert!(ok, "the worker answers: {}", detail(&resp));
+        assert_ne!(
+            resp["exit_code"], 0,
+            "an undeclared import must not pass: {resp}"
+        );
+        assert_eq!(resp["language_error"]["name"], "ModuleNotFoundError");
+        assert!(!tmp.join("undeclared/pyops_1137.py").exists());
 
         let _ = std::fs::remove_dir_all(&tmp);
     }

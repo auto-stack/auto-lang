@@ -613,9 +613,13 @@ pub fn assemble_event_program_module(
     // C surface. PLAN-1103: the package resource/global initializers run
     // in the checked dependency order BEFORE the event init (the AC state
     // root does the same). UI pages carry no package init fns.
+    // The globals plan may spell the event init by its raw def id
+    // (`d___age_ev_init`) while the entry is defined under the stripped
+    // spelling; both name the same function, which must not run twice.
+    let init_raw_name = rust_fn_name(&program.init_def_id);
     let mut init_calls = String::new();
     for name in &lowered.init_fns {
-        if name != &init_name {
+        if name != &init_name && name != &init_raw_name {
             init_calls.push_str(&format!("        let _ = {name}()?;\n"));
         }
     }

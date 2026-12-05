@@ -36,6 +36,21 @@ entry: "d_main"
 exit: 14
 
 
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+
+```text
+value:14
+```
+
+
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
@@ -105,6 +120,21 @@ entry: "d_main"
 exit: 3
 
 
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+
+```text
+value:3
+```
+
+
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
@@ -149,6 +179,21 @@ exit: 2
 recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 2
+
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+
+```text
+value:2
+```
 
 
 ### Probe a2r
@@ -197,6 +242,21 @@ entry: "d_main"
 exit: 11
 
 
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+
+```text
+value:11
+```
+
+
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
@@ -240,6 +300,21 @@ exit: 2
 recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 2
+
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+
+```text
+value:2
+```
 
 
 ### Probe a2r
@@ -287,6 +362,21 @@ entry: "d_main"
 exit: 41
 
 
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+
+```text
+value:41
+```
+
+
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
@@ -324,6 +414,15 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "verify"
 code: "verify.immutable-write"
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "verify"
+code: "verify.immutable-write"
+
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
@@ -374,6 +473,21 @@ entry: "d_main"
 exit: 10
 
 
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+
+```text
+value:10
+```
+
+
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
@@ -422,6 +536,21 @@ entry: "d_main"
 exit: 10
 
 
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+
+```text
+value:10
+```
+
+
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
@@ -468,6 +597,21 @@ entry: "d_main"
 exit: 2
 
 
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+
+```text
+value:2
+```
+
+
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
@@ -500,6 +644,15 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "parse"
 code: "source.syntax"
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "parse"
+code: "source.syntax"
+
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"

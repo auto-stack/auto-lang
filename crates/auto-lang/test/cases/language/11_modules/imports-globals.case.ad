@@ -25,6 +25,21 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+
+```text
+value:42
+```
+
+
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
@@ -77,6 +92,21 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+
+```text
+value:42
+```
+
+
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
@@ -119,6 +149,15 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "ac.source.modules.packages/v1", "console.stdout", "console.stderr"]
 stage: "resolve"
 code: "source.module-missing"
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "ac.source.modules.packages/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.module-missing"
+
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
@@ -167,6 +206,21 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+
+```text
+value:42
+```
+
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
@@ -217,6 +271,15 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "resolve"
 code: "source.module-private"
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.module-private"
+
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
@@ -285,6 +348,31 @@ final-newline: false
 aba
 ```
 
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "hir.test.trace.v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+
+```text
+value:42
+```
+
+#### stderr
+
+compare: "lf"
+
+```text
+mark_a
+mark_b
+mark_a
+```
+
+
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
@@ -350,6 +438,21 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+
+```text
+value:42
+```
+
+
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
@@ -407,6 +510,15 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "resolve"
 code: "source.module-cycle"
 
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.module-cycle"
+
+
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
@@ -438,6 +550,21 @@ fn take(move p Packet) int { if p.text == "answer" { return 42 }; return 0 }
 fn main() int { return take(packet.move) }
 ```
 
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "ac.source.modules.packages/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+
+#### stdout
+
+```text
+value:42
+```
+
+
 ### Probe av
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
@@ -467,6 +594,20 @@ var packet = Packet("answer".clone())
 fn take(move p Packet) int { if p.text == "answer" { return 42 }; return 0 }
 fn main() int { let value = take(packet.move); return packet.text.len() + value }
 ```
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "ac.source.modules.packages/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+trap:GlobalMoved
+```
+
 
 ### Probe av
 recipe: "ac-av/language-source-run-v1"
@@ -509,6 +650,20 @@ fn consume(move p Packet) int { return p.text.len() }
 pub fn run() int { let used = consume(packet.move); return used + packet.text.len() }
 ```
 
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+trap:GlobalMoved
+```
+
+
 ### Probe av
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
@@ -543,6 +698,21 @@ fn take(move p Packet) int { if p.text == "answer" { return 42 }; return 0 }
 fn main() int { let value = take(packet.move); packet = Packet("again".clone()); return packet.text.len() + value }
 ```
 
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "ac.source.modules.packages/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+
+#### stdout
+
+```text
+value:47
+```
+
+
 ### Probe av
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
@@ -570,6 +740,21 @@ path: "main.at"
 var title Str = "old".clone()
 fn main() int { title = "hello".clone(); return title.len() }
 ```
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "ac.source.modules.packages/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+
+#### stdout
+
+```text
+value:5
+```
+
 
 ### Probe av
 recipe: "ac-av/language-source-run-v1"
@@ -599,6 +784,21 @@ var items = [20, 22]
 fn main() int { return items[0] + items[1] }
 ```
 
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "ac.source.modules.packages/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+
+#### stdout
+
+```text
+value:42
+```
+
+
 ### Probe av
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
@@ -626,6 +826,21 @@ path: "main.at"
 var state ?int = Some(42)
 fn main() int { return is state { Some(n) -> n; None -> 0 } }
 ```
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "ac.source.modules.packages/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+
+#### stdout
+
+```text
+value:42
+```
+
 
 ### Probe av
 recipe: "ac-av/language-source-run-v1"
@@ -660,6 +875,21 @@ var hit = 0
 fn main() int { hit = hit + 1; return f(39) + hit }
 ```
 
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "ac.source.modules.packages/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+
+#### stdout
+
+```text
+value:42
+```
+
+
 ### Probe av
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
@@ -692,6 +922,21 @@ fn main() int {
     return 0
 }
 ```
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "ac.source.modules.packages/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+
+#### stdout
+
+```text
+value:42
+```
+
 
 ### Probe av
 recipe: "ac-av/language-source-run-v1"
@@ -758,6 +1003,22 @@ world
 3
 ```
 
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+
+```text
+world
+3
+```
+
+
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
@@ -803,6 +1064,21 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "ac.source.modules.packages/v1", "console.stdout", "console.stderr"]
 exit: 42
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "ac.source.modules.packages/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+
+```text
+value:42
+```
+
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
@@ -851,6 +1127,15 @@ caps: ["ac.source.language.av/v1", "ac.source.modules.packages/v1", "console.std
 stage: "resolve"
 code: "source.module-script"
 
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "ac.source.modules.packages/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.module-script"
+
+
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
@@ -888,6 +1173,15 @@ caps: ["ac.source.language.av/v1", "ac.source.modules.packages/v1", "console.std
 stage: "resolve"
 code: "source.module-duplicate-declaration"
 
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "ac.source.modules.packages/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.module-duplicate-declaration"
+
+
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
@@ -924,6 +1218,21 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "ac.source.modules.packages/v1", "console.stdout", "console.stderr"]
 exit: 42
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "ac.source.modules.packages/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+
+```text
+value:42
+```
+
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
@@ -967,6 +1276,15 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "ac.source.modules.packages/v1", "console.stdout", "console.stderr"]
 stage: "resolve"
 code: "source.module-init-cycle"
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "ac.source.modules.packages/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.module-init-cycle"
+
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"

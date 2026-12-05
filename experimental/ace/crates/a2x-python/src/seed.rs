@@ -69,6 +69,12 @@ pub enum SeedCollTy {
     Record(String),
     Variant(String),
     List(Box<SeedCollTy>),
+    /// PLAN-1169: a dynamic slot (Dyn / object / nil) — nothing to free,
+    /// the value passes through.
+    Dyn,
+    /// PLAN-1169: a non-owned scalar/borrowed/closure slot (the token is
+    /// the type's own name) — the value is copied, nothing is freed.
+    Plain(&'static str),
 }
 
 impl SeedCollTy {
@@ -80,6 +86,8 @@ impl SeedCollTy {
             SeedCollTy::Record(n) => format!("R:{n}"),
             SeedCollTy::Variant(n) => format!("V:{n}"),
             SeedCollTy::List(e) => format!("L:{}", e.token()),
+            SeedCollTy::Dyn => "D".into(),
+            SeedCollTy::Plain(name) => (*name).into(),
         }
     }
 
@@ -95,6 +103,21 @@ impl SeedCollTy {
             "i32" => Ok(SeedCollTy::I32),
             "bool" => Ok(SeedCollTy::Bool),
             "Str" => Ok(SeedCollTy::StrOwned),
+            "D" => Ok(SeedCollTy::Dyn),
+            "char" | "str" | "fn" | "i8" | "u8" | "u32" | "i64" | "u64" | "f32" | "f64" => {
+                Ok(SeedCollTy::Plain(match tok {
+                    "char" => "char",
+                    "str" => "str",
+                    "fn" => "fn",
+                    "i8" => "i8",
+                    "u8" => "u8",
+                    "u32" => "u32",
+                    "i64" => "i64",
+                    "u64" => "u64",
+                    "f32" => "f32",
+                    _ => "f64",
+                }))
+            }
             other if other.starts_with("R:") => {
                 let name = &other[2..];
                 validate_ident_token(name, "record ref")?;
@@ -125,6 +148,8 @@ impl SeedCollTy {
             SeedCollTy::Record(n) => format!("rec_{}", sanitize_ident(n)),
             SeedCollTy::Variant(n) => format!("var_{}", sanitize_ident(n)),
             SeedCollTy::List(e) => format!("list_{}", e.elem_tag()),
+            SeedCollTy::Dyn => "dyn".into(),
+            SeedCollTy::Plain(name) => (*name).into(),
         }
     }
 }
@@ -218,6 +243,20 @@ fn seed_coll_ty(view: &SemanticView<'_>, ty: Ty) -> Result<SeedCollTy, A2xReject
             let elem = view.list_elem(i)?;
             Ok(SeedCollTy::List(Box::new(seed_coll_ty(view, elem)?)))
         }
+        // PLAN-1169: the dynamic family passes through the seed
+        Ty::Dyn | Ty::Object(_) | Ty::Nil => Ok(SeedCollTy::Dyn),
+        // PLAN-1169: typed scalars, borrowed text and closure values are
+        // copied by value — the slot has no owner to release.
+        Ty::Char => Ok(SeedCollTy::Plain("char")),
+        Ty::Str => Ok(SeedCollTy::Plain("str")),
+        Ty::Closure(_) => Ok(SeedCollTy::Plain("fn")),
+        Ty::I8 => Ok(SeedCollTy::Plain("i8")),
+        Ty::U8 => Ok(SeedCollTy::Plain("u8")),
+        Ty::U32 => Ok(SeedCollTy::Plain("u32")),
+        Ty::I64 => Ok(SeedCollTy::Plain("i64")),
+        Ty::U64 => Ok(SeedCollTy::Plain("u64")),
+        Ty::F32 => Ok(SeedCollTy::Plain("f32")),
+        Ty::F64 => Ok(SeedCollTy::Plain("f64")),
         other => Err(A2xReject::unsupported_type(format!(
             "python collections seed does not admit type `{other:?}`"
         ))),
@@ -521,6 +560,21 @@ pub fn render_coll_seed_helpers(coll: &SeedColl) -> String {
     let mut out = String::new();
     for r in &coll.records {
         let rname = sanitize_ident(&r.name);
+        // PLAN-1169: a generator ITERATOR record is a handle — AV aliases
+        // the generator frame through every copy of the handle, so its
+        // captured owned locals are shared, never deep-copied and never
+        // released by a handle's own drop (the `close` pattern clones the
+        // handle and runs the finally chain on the copy, which must see
+        // the caller's objects)
+        if r.name.starts_with("__ace_iter_") {
+            out.push_str(&format!(
+                "def a2x_py_rec_free_{rname}(rec):\n    # a handle drop releases nothing: the frame is shared\n    return\n\n"
+            ));
+            out.push_str(&format!(
+                "def a2x_py_rec_clone_{rname}(src):\n    return dict(src)\n\n"
+            ));
+            continue;
+        }
         out.push_str(&format!("def a2x_py_rec_free_{rname}(rec):\n"));
         out.push_str("    if rec is None:\n        return\n");
         let mut wrote = false;
@@ -599,35 +653,30 @@ pub fn render_coll_seed_helpers(coll: &SeedColl) -> String {
         out.push_str("    tag = val.tag\n");
         let mut any_arm = false;
         for (idx, (_, payload)) in v.arms.iter().enumerate() {
-            if let Some(pty) = payload {
+            // only an arm that actually frees something joins the chain
+            // (a scalar payload has nothing to release)
+            let freed = match payload {
+                Some(SeedCollTy::StrOwned) => Some("a2x_str_free(val.payload)".to_string()),
+                Some(SeedCollTy::Record(inner)) => Some(format!(
+                    "a2x_py_rec_free_{}(val.payload)",
+                    sanitize_ident(inner)
+                )),
+                Some(SeedCollTy::Variant(inner)) => Some(format!(
+                    "a2x_py_var_free_{}(val.payload)",
+                    sanitize_ident(inner)
+                )),
+                Some(SeedCollTy::List(inner)) => Some(format!(
+                    "a2x_py_list_free_{}(val.payload)",
+                    inner.elem_tag()
+                )),
+                _ => None,
+            };
+            if let Some(free_call) = freed {
                 let prefix = if any_arm { "elif" } else { "if" };
                 any_arm = true;
-                match pty {
-                    SeedCollTy::StrOwned => {
-                        out.push_str(&format!(
-                            "    {prefix} tag == {idx}:\n        a2x_str_free(val.payload)\n"
-                        ));
-                    }
-                    SeedCollTy::Record(inner) => {
-                        let ir = sanitize_ident(inner);
-                        out.push_str(&format!(
-                            "    {prefix} tag == {idx}:\n        a2x_py_rec_free_{ir}(val.payload)\n"
-                        ));
-                    }
-                    SeedCollTy::Variant(inner) => {
-                        let iv = sanitize_ident(inner);
-                        out.push_str(&format!(
-                            "    {prefix} tag == {idx}:\n        a2x_py_var_free_{iv}(val.payload)\n"
-                        ));
-                    }
-                    SeedCollTy::List(inner) => {
-                        let tag = inner.elem_tag();
-                        out.push_str(&format!(
-                            "    {prefix} tag == {idx}:\n        a2x_py_list_free_{tag}(val.payload)\n"
-                        ));
-                    }
-                    _ => {}
-                }
+                out.push_str(&format!(
+                    "    {prefix} tag == {idx}:\n        {free_call}\n"
+                ));
             }
         }
         if !any_arm {

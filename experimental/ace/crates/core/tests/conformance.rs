@@ -336,3 +336,21 @@ mod plan1216_wave4h;
 mod plan1216_wave4i;
 #[path = "cases/plan1216_wave4j.rs"]
 mod plan1216_wave4j;
+#[path = "cases/plan1216_wave5a.rs"]
+mod plan1216_wave5a;
+#[path = "cases/plan1216_wave5b.rs"]
+mod plan1216_wave5b;
+#[path = "cases/plan1216_wave5c.rs"]
+mod plan1216_wave5c;
+#[path = "cases/plan1216_wave5d.rs"]
+mod plan1216_wave5d;
+#[path = "cases/plan1216_wave5g.rs"]
+mod plan1216_wave5g;
+#[path = "cases/plan1216_wave5h.rs"]
+mod plan1216_wave5h;
+#[path = "cases/plan1216_wave5i.rs"]
+mod plan1216_wave5i;
+#[path = "cases/plan1216_wave5j.rs"]
+mod plan1216_wave5j;
+#[path = "cases/plan1216_wave5l.rs"]
+mod plan1216_wave5l;

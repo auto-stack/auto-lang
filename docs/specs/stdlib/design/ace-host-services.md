@@ -145,3 +145,4 @@ foreign 调用且 host-import 表全为 `auto.console.*`"（编译期对应条�
 - 具名未闭：A2R 端 argv 读取经复合程序形状非确定损坏（内容与长度均曾红）——
   V-05 的 argv 值子腿具名阻塞，owner=a2x runtime，见
   `docs/plans/KNOWN-DEBT-AND-RISKS.md` D-1045-01；Linux host 运行归 PLAN-1063。
+- **PLAN-1233 增量（2026-12-04）**：流式子进程 `stdin`/`stdout`/`stderr` 管道、`try_wait`/`kill`、`CancelScope` 取消绑定、`CAP_SIGNAL = "platform.signal"` 按需信号锁存与 `std.tty` / 纯 Auto `std.ansi` 契约见 [ace-process-signal-tty.md](ace-process-signal-tty.md)。

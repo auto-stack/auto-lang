@@ -1,0 +1,108 @@
+// ACE system library — opt-in OS socket readiness multiplexing (PLAN-1234).
+
+use std.syscommon.ticks64
+use std.sysplat_netpoll.pf_net_poll_ready
+
+#in sys is current {
+    Windows -> {
+        use std.sysplat_win.buf_alloc
+        use std.sysplat_win.buf_free
+    }
+    Linux -> {
+        use std.sysplat_lnx.buf_alloc
+        use std.sysplat_lnx.buf_free
+    }
+}
+
+pub fn POLL_READ() int { return 1 }
+pub fn POLL_WRITE() int { return 2 }
+pub fn POLL_ERR() int { return 4 }
+pub fn POLL_HUP() int { return 8 }
+
+fn write_i32_le(reg int, off int, val int) int {
+    var v = val
+    if (v < 0) {
+        // Two's complement for negative ints not expected for handles/events;
+        // clamp negative to 0 for safety.
+        v = 0
+    }
+    let b0 = v % 256
+    let q1 = v / 256
+    let b1 = q1 % 256
+    let q2 = q1 / 256
+    let b2 = q2 % 256
+    let b3 = (q2 / 256) % 256
+    let r0 = mem_write_u8(reg, off, b0)
+    if (r0 != 0) { return r0 }
+    let r1 = mem_write_u8(reg, off + 1, b1)
+    if (r1 != 0) { return r1 }
+    let r2 = mem_write_u8(reg, off + 2, b2)
+    if (r2 != 0) { return r2 }
+    return mem_write_u8(reg, off + 3, b3)
+}
+
+fn read_i32_le(reg int, off int) int {
+    let b0 = mem_read_u8(reg, off)
+    let b1 = mem_read_u8(reg, off + 1)
+    let b2 = mem_read_u8(reg, off + 2)
+    let b3 = mem_read_u8(reg, off + 3)
+    if (b0 < 0 || b1 < 0 || b2 < 0 || b3 < 0) { return -1 }
+    return b0 + b1 * 256 + b2 * 65536 + b3 * 16777216
+}
+
+pub fn netpoll_wait_batch(handles List<int>, events List<int>, out_revents List<int>, timeout_ms int) int {
+    let n = handles.len()
+    if (n != events.len()) { return -4 }
+    if (n < 0 || n > 64) { return -4 }
+    out_revents.clear()
+    if (n == 0) { return 0 }
+    let reg = buf_alloc(n * 12)
+    if (reg < 0) { return reg }
+    var i = 0
+    let t64 = ticks64()
+    for _t in t64 {
+        if (i >= n) { break }
+        let off = i * 12
+        let w0 = write_i32_le(reg, off, handles.get(i))
+        if (w0 != 0) {
+            let _df = buf_free(reg)
+            return w0
+        }
+        let w1 = write_i32_le(reg, off + 4, events.get(i))
+        if (w1 != 0) {
+            let _df = buf_free(reg)
+            return w1
+        }
+        let w2 = write_i32_le(reg, off + 8, 0)
+        if (w2 != 0) {
+            let _df = buf_free(reg)
+            return w2
+        }
+        i = i + 1
+    }
+    let ready = pf_net_poll_ready(reg, n, timeout_ms)
+    if (ready < 0) {
+        let _df = buf_free(reg)
+        return ready
+    }
+    var j = 0
+    for _t in t64 {
+        if (j >= n) { break }
+        out_revents.push(read_i32_le(reg, j * 12 + 8))
+        j = j + 1
+    }
+    let _df = buf_free(reg)
+    return ready
+}
+
+pub fn netpoll_wait_one(handle int, events int, timeout_ms int) int {
+    let hs = List<int>.new()
+    hs.push(handle)
+    let evs = List<int>.new()
+    evs.push(events)
+    let revs = List<int>.new()
+    let r = netpoll_wait_batch(hs, evs, revs, timeout_ms)
+    if (r < 0) { return r }
+    if (r == 0 || revs.len() == 0) { return 0 }
+    return revs.get(0)
+}

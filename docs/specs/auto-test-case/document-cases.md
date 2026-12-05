@@ -140,3 +140,13 @@
 - 已知既有缺口（非本格式引入）：`auto-case stale` 对 `ac/mir-native-scalar-v1`
   行的 worker 家族解析落入 sema 桶（recipe 轴噪声），修复属 stale 家族表
   owner（1024 线）。
+
+## A2PY 夹具消费（PLAN-1169，SD-02）
+
+`import-module` 夹具由 A2PY 车道同样消费：TestCase 适配器把 `resolve_case` 已读入、已哈希并做过
+转义检查的**同一份字节**落到本检查自己的工件目录，随 `ac-a2py/hir-stdlib-run-v1` 的 `run-py` 请求
+以 `import_module { path, dir, sha256 }` 交给 a2x worker；worker 重新读取、重算哈希后只把这一个文件
+复制到生成的入口旁，隔离子进程以 `-I -B` 导入。缺件、哈希不符、目录内出现第二个文件、不是纯 `.py`
+模块名或目的地已被占用，都是 `a2py.import-fixture` 的具名拒绝（工具阶段，不是语言判定）。夹具只在
+python-script profile 上服务，其余 profile 声明夹具是合同违反。语料中声明夹具的 17 个 Case 在
+`case-a2py-language-parity` 下全部实跑通过。

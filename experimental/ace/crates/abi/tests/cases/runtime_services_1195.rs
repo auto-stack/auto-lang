@@ -94,7 +94,7 @@ fn main() int {
     let (exe, store, bdir) = build_a2r_exe(
         "v02_shell",
         src,
-        &["bytes", "text", "syscommon", "sysplat_win", "io", "process"],
+        &["bytes", "text", "syscommon", "sysplat_win", "sysplat_win_proc", "cancel", "datetime", "time", "io", "process"],
     );
     let run = std::process::Command::new(&exe)
         .current_dir(&bdir)
@@ -133,7 +133,7 @@ fn main() int {
     let (exe, store, bdir) = build_a2r_exe(
         "v02_env_time",
         src,
-        &["bytes", "text", "syscommon", "sysplat_win", "env", "datetime", "time", "io", "process"],
+        &["bytes", "text", "syscommon", "sysplat_win", "sysplat_win_proc", "cancel", "env", "datetime", "time", "io", "process"],
     );
     let run = std::process::Command::new(&exe)
         .arg("arg1")

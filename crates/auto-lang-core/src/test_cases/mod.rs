@@ -45,6 +45,7 @@ mod abi_source;
 pub mod ac;
 pub mod ac_a2c_hir;
 pub mod ac_a2py_hir;
+pub mod ac_a2py_lang;
 pub mod ac_a2r_hir;
 pub mod ac_a2r_lang;
 pub mod ac_av;
@@ -1177,6 +1178,21 @@ fn dispatch_check(
             // per-case `case_dir` is the isolation boundary every other
             // adapter already runs under (PLAN-1060).
             ac_a2r_lang::run_language_check(
+                resolved,
+                check,
+                oracle,
+                &project_dir,
+                &artifact_dir,
+                &case_dir,
+            )
+        }
+        // PLAN-1169: the ordinary-language A2PY RUN recipe (real CPython
+        // execution inside the prebuilt worker; the corpus rows' own
+        // oracle; append-only registration).
+        (Adapter::Probe, auto_test_case::contract::Action::Run)
+            if check.options.probe_recipe.as_deref() == Some(ac_a2py_lang::A2PY_LANG_RUN_RECIPE) =>
+        {
+            ac_a2py_lang::run_language_check(
                 resolved,
                 check,
                 oracle,

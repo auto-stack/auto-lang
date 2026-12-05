@@ -128,6 +128,8 @@ plans 记录过程并在收尾时经 `/auto-plan:merge` 把知识沉淀回 specs
 | 59 | [AAC编译器主体与原生自举](59-aac-native-bootstrap-and-compiler-subject.md) | 主体范围、CS/CL两轴、语言/模块化库需求审计、显式后端/AV桥、代际验收；[执行路线](strategy/aac-delivery-roadmap.md) | proposed r4（2026-11-16）；1044–1056仅规划，M2-A稳定后可与M2-B并行，独立验收且非M2硬门 |
 | 60 | [ACE Rust 路线](60-ace-rust-route.md) | AV/RS 普通工程、`*.rs.at` 标准库、纯 Rust A2R 和 v0.5 接管 | 2026-11-20 规划，1113–1117 按 AV/RS → A2R 推进 |
 | 62 | [ACE 宿主回调车道](62-ace-host-callback-lane.md) | Shell 宿主回调走平台操作车道、脚本侧动态记录、会话文本 | 2026-11-28 规划，1150 交付阶段 1；承接 auto-shell PLAN-084 |
+| 72 | [ACE 模块化标准库演进与全能积木体系](72-ace-modular-stdlib-evolution.md) | Wave 1–4（`PLAN-1218..1235`）五层正交积木体系、61 模块矩阵与零开销裁剪审计 | `archived`（11/11 已全部落主） |
+| 74 | [ACE 标准库二期演进（Wave 5 – Wave 7）](74-ace-stdlib-phase2-wave5-to-wave7.md) | 对标 C/Go/Zig/Rust 补强 L0 数值/位运算/格式化/PRNG、L0/L2 错误与测试框架、L2 有序容器/Iter、L1 线程/网络全家桶与六端全绿闭环 | `active`（Wave 5 `PLAN-1236..1238` 已建档；Wave 6–7 待取号） |
 | 63 | [AC 组件宿主接缝](63-ac-autoui-native-host-seam.md) | AutoUI 源到 AC 机器码的可加载模块、状态根与宿主派发面；AV 侧已有面复用、三件接缝取舍 | 2026-11-29 规划，1160（编译器侧）/1161（宿主侧）承接；1097 保留收据签发 |
 | 64 | [ACE 语言源直达原生 PE](64-cst-language-native-bridge.md) | 复用 AV 语言前端与共享 Typed MIR，把同一 Auto 源编到 ace-native 真实 PE；族覆盖矩阵与分阶段收口，面域（脚本入口/文本返回值/FFI）另立 | 2026-11-29 规划，由 PLAN-1144 的 604 条具名缺口与用户裁定驱动；1163（桥接）/1164（语料扩容）承接 |
 | 66 | [AC 状态根的 `List` 状态载体](66-ac-list-state-carrier.md) | 根车道 `List` 模型字段：handle cell、epoch 释放、宿主长度/逐元素读回协议、元素形状准入 | 2026-11-30 设计草案（L2，待评审；承接 PLAN-1097 T-03 与 D-1166-01，实施见 PLAN-1167） |
@@ -137,6 +139,7 @@ plans 记录过程并在收尾时经 `/auto-plan:merge` 把知识沉淀回 specs
 | 69 | [AGE 对象值域与递归记录承载](69-age-object-value-domain-and-recursive-records.md) | 对象字面量值域的 `Object(Dyn)` 单元素型限制、`DynType` 有限物化树与递归记录的三条候选路线 | 2026-12-01，PLAN-1097 D-1097-26 定位；草案 r1 待评审 |
 | 70 | [Auto Plugin Engine（APE）](70-auto-plugin-engine.md) · [交付路线](strategy/ape-delivery-roadmap.md) | Auto/Atom 声明、渐进载荷光谱、双向宿主 ABI、安全点热更、AutoUI 面板与跨端插件市场 | 2026-12-03，设计 r2（首期与 Wave I 已交付，Wave II～V 已规划 PLAN-1207～1214） |
 | 72 | [ACE 模块化标准库演进与全能积木体系](72-ace-modular-stdlib-evolution.md) · [M2 路线 §43](strategy/ace-m2-delivery-roadmap.md#43-字节流交付后的标准库扩充2026-12-02) | 五层正交积木架构（L0–L4）、六大能力缺口、四波演进路线与 Wave 1（PLAN-1218～1220） | 2026-12-04，proposed r1（Wave 1 已立项 `drafting`） |
+| 73 | [ACE M2-B 公共能力差额与实施边界](73-ace-m2b-parity-closure.md) | 直接 AC 前端、原生运行时与包标准库，以及 A2R、W2 和固定门禁的交付边界 | 2026-12-04，proposed r1，候选实现按各计划的审计结果确定 |
 
 专题设计：[ACE原生平台I/O：Windows/Linux无libc基础库](stdlib/native-platform-io.md)——Draft 0.7（2026-11-16）；Zig/Go固定源码、Windows DLL装载/按需加载、直接syscall及Auto算法分层；1039–1043已交，Linux后续分支先实现不测试，1061隔离入口、1063待环境完善后验证。
 

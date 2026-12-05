@@ -1,0 +1,1575 @@
+# ACE 标准库全量 API 参考（自动生成）
+
+> 由 `scripts/gen_ace_stdlib_api_docs.py` 从 `stdlib/ace/{asm,sys,avc}/*.at` 确定性生成；
+> `python scripts/gen_ace_stdlib_api_docs.py --check` 强制校验零漂移（PLAN-1235）。
+> 统计：共 **69** 个模块文件、**1093** 个公开导出函数/原型。
+
+
+## 1. L0/L2/L3 纯 Auto 装配模块（`stdlib/ace/asm/`，零 OS 依赖）
+
+### `std.algo` (`stdlib/ace/asm/algo.at`)
+
+> ACE assembled stdlib L2 Pure-Auto Algorithms module (PLAN-1228): Iterative bottom-up stable merge sort, binary search (exact, lower_bound,
+
+```auto
+pub fn ALGO_OK() int
+pub fn ALGO_ERR_INVALID_ARG() int
+pub fn ALGO_ERR_OUT_OF_BOUNDS() int
+pub fn is_sorted_i32(xs List<int>) bool
+pub fn sort_i32_range_stable(xs List<int>, off int, n int) int
+pub fn sort_i32_stable(xs List<int>) int
+pub fn sort_pairs_by_key_stable(keys List<int>, vals List<int>) int
+pub fn lower_bound_i32(xs List<int>, target int) int
+pub fn upper_bound_i32(xs List<int>, target int) int
+pub fn binary_search_i32(xs List<int>, target int) int
+pub fn reverse_i32(xs List<int>, off int, n int) int
+pub fn dedup_sorted_i32(xs List<int>) int
+pub fn iter_new(n int) List<int>
+pub fn iter_has_next(it List<int>) bool
+pub fn iter_next(it List<int>) int
+pub fn iter_reset(it List<int>) int
+```
+
+### `std.ansi` (`stdlib/ace/asm/ansi.at`)
+
+> ACE assembled library — pure Auto ANSI escape sequences (PLAN-1233). Zero OS / sys.* dependencies; safe on bare-metal, AV, AC, and A2R.
+
+```auto
+pub fn ANSI_RED() int
+pub fn ANSI_GREEN() int
+pub fn ANSI_YELLOW() int
+pub fn ANSI_BLUE() int
+pub fn ANSI_MAGENTA() int
+pub fn ANSI_CYAN() int
+pub fn ansi_reset() Str
+pub fn ansi_fg(code int, text Str) Str
+pub fn ansi_bold(text Str) Str
+pub fn ansi_dim(text Str) Str
+pub fn ansi_strip(text Str) Str
+pub fn ansi_visible_len(text Str) int
+```
+
+### `std.archive` (`stdlib/ace/asm/archive.at`)
+
+> ACE assembled stdlib L3 streaming decompression & pure-Auto ZIP reader (PLAN-1232 T-03): - Composable std.streamio (BufReader/BufWriter) Gzip decompression pipeline
+
+```auto
+pub fn ZIP_OK() int
+pub fn ZIP_ERR_CORRUPT() int
+pub fn ZIP_ERR_OVER_LIMIT() int
+pub fn ZIP_ERR_CRC_MISMATCH() int
+pub fn ZIP_ERR_UNSUPPORTED() int
+pub fn ZIP_ERR_UNSAFE_PATH() int
+pub fn ZIP_ERR_NOT_FOUND() int
+pub fn ZIP_ERR_INVALID_ARG() int
+pub fn ZIP_METHOD_STORED() int
+pub fn ZIP_METHOD_DEFLATED() int
+pub fn ZIP_MAX_ENTRIES() int
+pub fn ZIP_MAX_ARCHIVE_BYTES() int
+pub fn gzip_stream_copy(br List<int>, r List<int>, src_store List<int>, rbuf List<int>, bw List<int>, w List<int>, dst_store List<int>, wbuf List<int>, max_bytes int) int
+pub fn gzip_decompress_storage(src_store List<int>, dst_store List<int>, max_bytes int) int
+pub fn zip_reader_open_bytes(raw List<int>) List<int>
+pub fn zip_reader_open_storage(src_store List<int>) List<int>
+pub fn zip_reader_ok(zr List<int>) bool
+pub fn zip_reader_err(zr List<int>) int
+pub fn zip_reader_entry_count(zr List<int>) int
+pub fn zip_reader_entry_name(zr List<int>, idx int) Str
+pub fn zip_reader_entry_method(zr List<int>, idx int) int
+pub fn zip_reader_entry_comp_size(zr List<int>, idx int) int
+pub fn zip_reader_entry_uncomp_size(zr List<int>, idx int) int
+pub fn zip_reader_find_entry(zr List<int>, name Str) int
+pub fn zip_reader_read_entry_bytes(zr List<int>, raw List<int>, idx int, max_bytes int, out List<int>) int
+pub fn zip_reader_extract_to_writer(zr List<int>, src_store List<int>, idx int, bw List<int>, w List<int>, dst_store List<int>, wbuf List<int>, max_bytes int) int
+```
+
+### `std.builder` (`stdlib/ace/asm/builder.at`)
+
+> PLAN-1131 T-03: the ordinary-face StringBuilder legacy compat graft — a pure Auto record over the frozen collections List<Str> and the `+`
+
+_（无公开导出函数）_
+
+### `std.bytes` (`stdlib/ace/asm/bytes.at`)
+
+> ACE assembled stdlib bytes module (PLAN-972 T-02): the S-03 byte-access surface as pure Auto single-source algorithms over the scalar-indexed
+
+```auto
+pub fn byte_at(s Str, i int) ?int
+pub fn utf8_len(p int) int
+pub fn byte_of(p int, k int) int
+pub fn byte_hash(s Str) i64
+pub fn to_hex(s Str) Str
+pub fn to_base64(s Str) Str
+pub fn decode_utf8(bytes List<int>) ?Str
+pub fn decode_hex(s Str) ?List<int>
+pub fn decode_base64(s Str) ?List<int>
+pub fn decode_hex_str(s Str) ?Str
+pub fn decode_base64_str(s Str) ?Str
+```
+
+### `std.cancel` (`stdlib/ace/asm/cancel.at`)
+
+> ACE assembled stdlib L2 Pure-Auto Structured Cancellation & Deadline module (PLAN-1230): Split monotonic (lo, hi) deadline arithmetic (lo in 0..999_999_999 ms, hi >= 0,
+
+```auto
+pub fn CANCEL_OK() int
+pub fn CANCEL_ERR_INVALID_ARG() int
+pub fn CANCEL_ERR_CLOSED() int
+pub fn CANCEL_ERR_DEADLINE_EXCEEDED() int
+pub fn CANCEL_ERR_CANCELLED() int
+pub fn DEADLINE_NONE() int
+pub fn DEADLINE_BASE_LO() int
+pub fn deadline_has(dl_lo int, dl_hi int) bool
+pub fn deadline_cmp(a_lo int, a_hi int, b_lo int, b_hi int) int
+pub fn deadline_from_offset(now_lo int, now_hi int, delta_ms int, out_dl List<int>) int
+pub fn deadline_min(a_lo int, a_hi int, b_lo int, b_hi int, out_dl List<int>) int
+pub fn deadline_expired(dl_lo int, dl_hi int, now_lo int, now_hi int) bool
+pub fn deadline_remaining_ms(dl_lo int, dl_hi int, now_lo int, now_hi int) int
+pub fn scope_tree_new() List<int>
+pub fn scope_root(t List<int>, dl_lo int, dl_hi int) int
+pub fn scope_child(t List<int>, parent_id int, dl_lo int, dl_hi int) int
+pub fn scope_cancel(t List<int>, scope_id int, reason int) int
+pub fn scope_is_cancelled(t List<int>, scope_id int) bool
+pub fn scope_reason(t List<int>, scope_id int) int
+pub fn scope_deadline_lo(t List<int>, scope_id int) int
+pub fn scope_deadline_hi(t List<int>, scope_id int) int
+pub fn scope_check(t List<int>, scope_id int, now_lo int, now_hi int) int
+pub fn scope_close(t List<int>, scope_id int) int
+```
+
+### `std.char` (`stdlib/ace/asm/char.at`)
+
+> ACE assembled stdlib char module (PLAN-972 T-02): the S-02 char predicate family as pure Auto algorithms over codepoints. ASCII-subset boundaries
+
+```auto
+pub fn is_digit(c char) bool
+pub fn is_alpha_ascii(c char) bool
+pub fn is_alphanum_ascii(c char) bool
+pub fn is_ident_ascii(c char) bool
+pub fn is_whitespace(c char) bool
+pub fn to_upper_ascii(p int) int
+pub fn to_lower_ascii(p int) int
+```
+
+### `std.cli` (`stdlib/ace/asm/cli.at`)
+
+> ACE assembled stdlib L3 CLI parser module (PLAN-1231 T-02): Pure-Auto POSIX/GNU argument & subcommand parser.
+
+```auto
+pub fn CLI_OK() int
+pub fn CLI_ERR_INVALID_ARG() int
+pub fn CLI_ERR_UNKNOWN_FLAG() int
+pub fn CLI_ERR_MISSING_VALUE() int
+pub fn CLI_ERR_DUPLICATE_OPT() int
+pub fn cli_spec_new(prog_name Str) List<int>
+pub fn cli_spec_add_flag(sp List<int>, short_cp int, long_name Str, help Str) int
+pub fn cli_spec_add_opt(sp List<int>, short_cp int, long_name Str, default_val Str, help Str) int
+pub fn cli_spec_add_subcmd(sp List<int>, name Str, help Str) int
+pub fn cli_usage(sp List<int>) Str
+pub fn cli_argv_new() List<int>
+pub fn cli_argv_push(argv_buf List<int>, arg Str) int
+pub fn cli_parse_buf(sp List<int>, argv_buf List<int>) List<int>
+pub fn cli_parse(sp List<int>, argv List<Str>) List<int>
+pub fn cli_ok(res List<int>) bool
+pub fn cli_err_code(res List<int>) int
+pub fn cli_err_msg(res List<int>) Str
+pub fn cli_subcmd(res List<int>) Str
+pub fn cli_flag_count(res List<int>, long_name Str) int
+pub fn cli_has_flag(res List<int>, long_name Str) bool
+pub fn cli_get_opt(res List<int>, long_name Str) Str
+pub fn cli_pos_count(res List<int>) int
+pub fn cli_pos_get(res List<int>, idx int) Str
+```
+
+### `std.collections` (`stdlib/ace/asm/collections.at`)
+
+> ACE assembled stdlib L2 Storage-bound Collections module (PLAN-1228): Pure-Auto RingBuf, ByteVec, IntVec, open-addressing HashMap, and HashSet
+
+```auto
+pub fn COLL_ERR_EMPTY() int
+pub fn COLL_ERR_NOT_FOUND() int
+pub fn ring_new(cap int, use_heap bool, max_cap int) List<int>
+pub fn ring_cap(rb List<int>) int
+pub fn ring_len(rb List<int>) int
+pub fn ring_is_empty(rb List<int>) bool
+pub fn ring_is_full(rb List<int>) bool
+pub fn ring_clear(rb List<int>) int
+pub fn ring_push_back(rb List<int>, val int) int
+pub fn ring_push_front(rb List<int>, val int) int
+pub fn ring_pop_front(rb List<int>, out_val List<int>) int
+pub fn ring_pop_back(rb List<int>, out_val List<int>) int
+pub fn ring_peek_front(rb List<int>, out_val List<int>) int
+pub fn bvec_new_fixed(cap int) List<int>
+pub fn bvec_new_heap(init_cap int, max_cap int) List<int>
+pub fn bvec_len(bv List<int>) int
+pub fn bvec_cap(bv List<int>) int
+pub fn bvec_push(bv List<int>, b int) int
+pub fn bvec_get(bv List<int>, idx int) int
+pub fn bvec_clear(bv List<int>) int
+pub fn bvec_append_slice(bv List<int>, src List<int>, off int, n int) int
+pub fn ivec_new(cap int, use_heap bool, max_cap int) List<int>
+pub fn ivec_cap(iv List<int>) int
+pub fn ivec_len(iv List<int>) int
+pub fn ivec_reserve(iv List<int>, needed int) int
+pub fn ivec_push(iv List<int>, val int) int
+pub fn ivec_pop(iv List<int>, out_val List<int>) int
+pub fn ivec_get(iv List<int>, idx int, out_val List<int>) int
+pub fn ivec_set(iv List<int>, idx int, val int) int
+pub fn ivec_truncate(iv List<int>, new_len int) int
+pub fn ivec_clear(iv List<int>) int
+pub fn hmap_new(init_cap int, max_cap int, use_heap bool) List<int>
+pub fn hmap_cap(m List<int>) int
+pub fn hmap_len(m List<int>) int
+pub fn hmap_rehash(m List<int>, new_cap int) int
+pub fn hmap_put(m List<int>, key int, val int) int
+pub fn hmap_get(m List<int>, key int, out_val List<int>) int
+pub fn hmap_has(m List<int>, key int) bool
+pub fn hmap_remove(m List<int>, key int) bool
+pub fn hmap_clear(m List<int>) int
+pub fn hset_new(init_cap int, max_cap int, use_heap bool) List<int>
+pub fn hset_insert(s List<int>, key int) int
+pub fn hset_contains(s List<int>, key int) bool
+pub fn hset_remove(s List<int>, key int) bool
+pub fn hset_len(s List<int>) int
+pub fn hset_cap(s List<int>) int
+pub fn hset_clear(s List<int>) int
+```
+
+### `std.config` (`stdlib/ace/asm/config.at`)
+
+> ACE assembled stdlib L3 configuration parser module (PLAN-1231 T-04): Pure-Auto in-memory .env and TOML-lite parsers with 1-based line diagnostics
+
+```auto
+pub fn CFG_OK() int
+pub fn CFG_ERR_SYNTAX() int
+pub fn CFG_ERR_UNTERMINATED_QUOTE() int
+pub fn CFG_ERR_INVALID_SECTION() int
+pub fn CFG_ERR_INVALID_VALUE() int
+pub fn CFG_ERR_INVALID_KEY() int
+pub fn dotenv_parse(src Str) List<int>
+pub fn toml_parse(src Str) List<int>
+pub fn cfg_ok(c List<int>) bool
+pub fn cfg_err_code(c List<int>) int
+pub fn cfg_err_line(c List<int>) int
+pub fn cfg_key_count(c List<int>) int
+pub fn cfg_has(c List<int>, key Str) bool
+pub fn cfg_get_str(c List<int>, key Str, def Str) Str
+pub fn cfg_get_int(c List<int>, key Str, def int) int
+pub fn cfg_get_bool(c List<int>, key Str, def bool) bool
+pub fn cfg_array_len(c List<int>, key Str) int
+pub fn cfg_array_get_str(c List<int>, key Str, idx int) Str
+pub fn cfg_array_get_int(c List<int>, key Str, idx int) int
+```
+
+### `std.conv` (`stdlib/ace/asm/conv.at`)
+
+> ACE assembled stdlib conv module (PLAN-972 T-02): the S-05 parse/format family as pure Auto algorithms (scalar-indexed, codepoint arithmetic;
+
+```auto
+pub fn to_int(s Str) ?int
+pub fn is_uint(s Str) bool
+pub fn from_uint(n int) Str
+pub fn from_int(n int) Str
+pub fn parse_u64(s Str) ?u64
+pub fn from_u64(n u64) Str
+```
+
+### `std.crypto` (`stdlib/ace/asm/crypto.at`)
+
+> ACE assembled stdlib L3 Pure-Auto Cryptography module (PLAN-1229): Constant-time byte comparison, HMAC-SHA256 (RFC 2104 / RFC 4231),
+
+```auto
+pub fn CRYPTO_OK() int
+pub fn CRYPTO_ERR_INVALID_ARG() int
+pub fn CRYPTO_ERR_OUT_OF_BOUNDS() int
+pub fn CRYPTO_ERR_AUTH_FAILED() int
+pub fn CRYPTO_ERR_OUTPUT_TOO_LONG() int
+pub fn crypto_bytes_to_hex(bs List<int>) Str
+pub fn ct_eq_range(a List<int>, a_off int, b List<int>, b_off int, n int) bool
+pub fn ct_eq_bytes(a List<int>, b List<int>) bool
+pub fn hmac_sha256_bytes(key List<int>, msg List<int>) List<int>
+pub fn hmac_sha256_hex(key List<int>, msg List<int>) Str
+pub fn hmac_sha256_verify(key List<int>, msg List<int>, expected List<int>) bool
+pub fn hkdf_sha256_extract(salt List<int>, ikm List<int>) List<int>
+pub fn hkdf_sha256_expand(prk List<int>, info List<int>, okm_len int) List<int>
+pub fn hkdf_sha256(salt List<int>, ikm List<int>, info List<int>, okm_len int) List<int>
+pub fn chacha20_block(key32 List<int>, nonce12 List<int>, counter int, out64 List<int>) int
+pub fn chacha20_xor(key32 List<int>, nonce12 List<int>, counter int, input List<int>, out List<int>) int
+pub fn poly1305_mac(key32 List<int>, msg List<int>, out_tag16 List<int>) int
+pub fn aead_chacha20_poly1305_seal(key32 List<int>, nonce12 List<int>, aad List<int>, plaintext List<int>, out_ct List<int>, out_tag16 List<int>) int
+pub fn aead_chacha20_poly1305_open(key32 List<int>, nonce12 List<int>, aad List<int>, ciphertext List<int>, tag16 List<int>, out_pt List<int>) int
+```
+
+### `std.csvstream` (`stdlib/ace/asm/csvstream.at`)
+
+> ACE assembled stdlib streaming RFC 4180 CSV parser (PLAN-1204): Single-source pure-Auto incremental CSV row lexer over scalar codepoint buffer,
+
+```auto
+pub fn csv_stream_new_state(delim_cp int) List<int>
+pub fn csv_stream_feed(buf List<int>, st List<int>, chunk Str) int
+pub fn csv_stream_finish(st List<int>) int
+pub fn csv_stream_next_row(buf List<int>, st List<int>, out_fields List<Str>) int
+```
+
+### `std.datetime` (`stdlib/ace/asm/datetime.at`)
+
+> ACE assembled stdlib datetime module (PLAN-1202): Single-source pure-Auto Gregorian calendar, Duration, UTC DateTime, and
+
+```auto
+pub fn is_leap_year(year int) bool
+pub fn days_in_month(year int, month int) int
+pub fn is_valid_date(year int, month int, day int) bool
+pub fn days_from_civil(year int, month int, day int) int
+pub fn civil_from_days(z int, out List<int>) int
+pub fn weekday_from_days(z int) int
+pub fn day_of_year(year int, month int, day int) int
+pub fn duration_from_ms(ms int) List<int>
+pub fn duration_from_secs(secs int) List<int>
+pub fn duration_from_hms_ms(hours int, mins int, secs int, ms int) List<int>
+pub fn duration_days(d List<int>) int
+pub fn duration_ms_of_day(d List<int>) int
+pub fn duration_add(a List<int>, b List<int>) List<int>
+pub fn duration_sub(a List<int>, b List<int>) List<int>
+pub fn duration_cmp(a List<int>, b List<int>) int
+pub fn duration_total_secs(d List<int>) int
+pub fn duration_format_iso(d List<int>) Str
+pub fn datetime_is_valid(y int, m int, d int, hh int, mm int, ss int, ms int) bool
+pub fn datetime_to_epoch_parts(dt List<int>, out List<int>) int
+pub fn datetime_from_epoch_parts(days int, ms_of_day int, out List<int>) int
+pub fn datetime_add_duration(dt List<int>, dur List<int>, out List<int>) int
+pub fn datetime_diff(a List<int>, b List<int>, out List<int>) int
+pub fn datetime_cmp(a List<int>, b List<int>) int
+pub fn rfc3339_format_utc(dt List<int>) Str
+pub fn rfc3339_parse_utc(s Str, out List<int>) int
+```
+
+### `std.digest` (`stdlib/ace/asm/digest.at`)
+
+> ACE assembled stdlib digest module (PLAN-1186): Single-source pure-Auto FIPS 180-4 SHA-256 and IEEE CRC-32 (`0xEDB88320`)
+
+```auto
+pub fn sha256_new() List<int>
+pub fn sha256_update_range(st List<int>, data List<int>, off int, len int) int
+pub fn sha256_update(st List<int>, data List<int>) int
+pub fn sha256_update_str(st List<int>, s Str) int
+pub fn sha256_finalize_bytes(st List<int>) List<int>
+pub fn sha256_finalize_hex(st List<int>) Str
+pub fn sha256_bytes(bs List<int>) List<int>
+pub fn sha256_hex_bytes(bs List<int>) Str
+pub fn sha256_hex(data Str) Str
+pub fn sha256_bytes_str(data Str) List<int>
+pub fn crc32_new() List<int>
+pub fn crc32_update_range(st List<int>, data List<int>, off int, len int) int
+pub fn crc32_update(st List<int>, data List<int>) int
+pub fn crc32_update_str(st List<int>, s Str) int
+pub fn crc32_finalize_hex(st List<int>) Str
+pub fn crc32_finalize_hi(st List<int>) int
+pub fn crc32_peek_lo(st List<int>) int
+pub fn crc32_hex_bytes(bs List<int>) Str
+pub fn crc32_hex(data Str) Str
+pub fn crc32_verify(bs List<int>, want_hi int, want_lo int) bool
+pub fn crc32_writer_write(st List<int>, data List<int>, off int, len int) int
+pub fn sha256_writer_write(st List<int>, data List<int>, off int, len int) int
+```
+
+### `std.digest_io` (`stdlib/ace/asm/digest_io.at`)
+
+> ACE assembled stdlib digest I/O composition module (PLAN-1220 T-04): Composes std.streamio (LimitReader, BufWriter) with std.digest (CRC-32, SHA-256)
+
+```auto
+pub fn tee_crc32_read(lr List<int>, r List<int>, src_store List<int>, crc_st List<int>, out List<int>, max_n int) int
+pub fn tee_sha256_read(lr List<int>, r List<int>, src_store List<int>, sha_st List<int>, out List<int>, max_n int) int
+pub fn pipeline_limit_tee_crc32_bufwrite(r List<int>, src_store List<int>, limit int, crc_st List<int>, bw List<int>, w List<int>, dst_store List<int>, bw_buf List<int>, chunk_size int) int
+pub fn pipeline_limit_tee_sha256_bufwrite(r List<int>, src_store List<int>, limit int, sha_st List<int>, bw List<int>, w List<int>, dst_store List<int>, bw_buf List<int>, chunk_size int) int
+```
+
+### `std.ffi_frame` (`stdlib/ace/asm/ffi_frame.at`)
+
+> ACE assembled stdlib FFI Frame module (PLAN-1219 T-01/T-02): L0 pure-Auto FFI boundary primitives: borrowed/mutable view descriptors,
+
+```auto
+pub fn FFI_OK() int
+pub fn FFI_ERR_NULL_PTR() int
+pub fn FFI_ERR_EOF() int
+pub fn FFI_ERR_INVALID_LEN() int
+pub fn FFI_ERR_OUT_OF_BOUNDS() int
+pub fn FFI_ERR_STALE_HANDLE() int
+pub fn FFI_ERR_NUL_IN_PATH() int
+pub fn FFI_ERR_IO() int
+pub fn FFI_ERR_PATH_TOO_LONG() int
+pub fn FFI_ERR_TIMEOUT() int
+pub fn FFI_ERR_UNSET() int
+pub fn FFI_MAX_CSTR_BYTES() int
+pub fn cview_new(ptr_id int, len int, cap int) CView
+pub fn cview_validate(v CView) int
+pub fn cview_is_empty(v CView) bool
+pub fn cview_subslice(v CView, sub_off int, sub_len int) CView
+pub fn cmutview_new(ptr_id int, cap int, writable bool) CMutView
+pub fn cmutview_validate(v CMutView) int
+pub fn cmutview_check_write(v CMutView, written int) int
+pub fn cmutview_advance(v CMutView, written int) CMutView
+pub fn cresult_ok(v int) CResult
+pub fn cresult_err(code int) CResult
+pub fn cresult_is_ok(r CResult) bool
+pub fn cresult_unwrap_or(r CResult, fallback int) int
+pub fn handle_new(id int, generation int, kind int) OpaqueHandle
+pub fn handle_is_live(h OpaqueHandle) bool
+pub fn handle_check(h OpaqueHandle, expected_gen int, expected_kind int) int
+pub fn handle_close_status(h OpaqueHandle, expected_gen int) CResult
+pub fn handle_mark_closed(h OpaqueHandle) OpaqueHandle
+pub fn ffi_check_cstr_path(path Str, max_bytes int) int
+pub fn ffi_normalize_posix_errno(errno_val int) int
+pub fn ffi_normalize_win32_error(err int) int
+```
+
+### `std.gzip` (`stdlib/ace/asm/gzip.at`)
+
+> ACE assembled stdlib gzip module (PLAN-1196): Single-source pure-Auto RFC 1952 (gzip) + RFC 1951 (DEFLATE) streaming
+
+```auto
+pub fn gzip_writer_new() List<int>
+pub fn gzip_writer_write_range(w List<int>, data List<int>, off int, len int) int
+pub fn gzip_writer_write(w List<int>, data List<int>) int
+pub fn gzip_writer_finish(w List<int>, out List<int>) int
+pub fn gzip_compress_bytes(data List<int>, out List<int>) int
+pub fn gzip_decompress_bytes(raw List<int>, max_bytes int, out List<int>) int
+pub fn deflate_decompress_bytes(raw List<int>, max_bytes int, out List<int>) int
+pub fn gzip_reader_new(max_bytes int) List<int>
+pub fn gzip_reader_feed(r List<int>, chunk List<int>, off int, len int) int
+pub fn gzip_reader_finish(r List<int>) int
+pub fn gzip_reader_read(r List<int>, out List<int>, max_n int) int
+pub fn gzip_reader_eof(r List<int>) bool
+pub fn gzip_reader_total_out(r List<int>) int
+```
+
+### `std.hash` (`stdlib/ace/asm/hash.at`)
+
+> ACE assembled stdlib hash module (PLAN-972 T-02): the S-06 default hash over the codepoint domain (scalar units — consistent with scalar_len /
+
+```auto
+pub fn codepoint_hash(s Str) i64
+```
+
+### `std.jsonstream` (`stdlib/ace/asm/jsonstream.at`)
+
+> ACE assembled stdlib streaming JSON tokenizer & exact i64/u64 validator (PLAN-1204): Single-source pure-Auto incremental JSON lexer over scalar codepoint buffer,
+
+```auto
+pub fn json_stream_new_state() List<int>
+pub fn json_stream_feed(buf List<int>, st List<int>, chunk Str) int
+pub fn json_stream_finish(st List<int>) int
+pub fn json_stream_next_token(buf List<int>, st List<int>, out_text List<Str>) int
+pub fn json_is_exact_u64(lex Str) bool
+pub fn json_is_exact_i64(lex Str) bool
+```
+
+### `std.list` (`stdlib/ace/asm/list.at`)
+
+> ACE assembled stdlib list module (PLAN-972 T-02): the PLAN-946 frozen slice superset (sum/find_first_gt/pop/total_len over the frozen collections
+
+```auto
+pub fn sum(xs List<int>) int
+pub fn find_first_gt(xs List<int>, threshold int) ?int
+pub fn pop(xs List<int>) ?int
+pub fn total_len(xs List<Str>) int
+pub fn reduce(xs List<int>, init int, f fn(int, int) -> int) int
+pub fn find(xs List<int>, p fn(int) -> bool) ?int
+pub fn any(xs List<int>, p fn(int) -> bool) bool
+pub fn all(xs List<int>, p fn(int) -> bool) bool
+pub fn filter(xs List<int>, p fn(int) -> bool) List<int>
+pub fn map(xs List<int>, f fn(int) -> int) List<int>
+pub fn sort(xs List<int>) List<int>
+```
+
+### `std.log` (`stdlib/ace/asm/log.at`)
+
+> ACE assembled stdlib L3 structured logging module (PLAN-1231 T-03): Pure-Auto leveled structured logger supporting logfmt & JSON formatting
+
+```auto
+pub fn LOG_TRACE() int
+pub fn LOG_DEBUG() int
+pub fn LOG_INFO() int
+pub fn LOG_WARN() int
+pub fn LOG_ERROR() int
+pub fn LOG_OFF() int
+pub fn LOG_FMT_LOGFMT() int
+pub fn LOG_FMT_JSON() int
+pub fn log_new(min_level int, fmt int) List<int>
+pub fn log_set_level(lg List<int>, level int) int
+pub fn log_set_format(lg List<int>, fmt int) int
+pub fn log_enabled(lg List<int>, level int) bool
+pub fn log_level_name(level int) Str
+pub fn log_rec_new(level int, msg Str) List<int>
+pub fn log_rec_str(rec List<int>, key Str, val Str) int
+pub fn log_rec_int(rec List<int>, key Str, val int) int
+pub fn log_rec_bool(rec List<int>, key Str, val bool) int
+pub fn log_format_line(lg List<int>, rec List<int>) Str
+pub fn log_emit_bytes(lg List<int>, rec List<int>, out List<int>) int
+pub fn log_emit_writer(lg List<int>, rec List<int>, bw List<int>, w List<int>, dst_store List<int>, buf_store List<int>) int
+```
+
+### `std.map` (`stdlib/ace/asm/map.at`)
+
+> ACE assembled stdlib map module (PLAN-972 T-02): the collections full-set map slice as a pure Auto algorithm over the instantiated
+
+```auto
+pub fn map_new() List<int>
+pub fn map_put(m List<int>, k int, v int) int
+pub fn map_get(m List<int>, k int) ?int
+pub fn map_has(m List<int>, k int) bool
+pub fn map_len(m List<int>) int
+pub fn map_remove(m List<int>, k int) bool
+```
+
+### `std.map_str` (`stdlib/ace/asm/map_str.at`)
+
+> PLAN-1121 T-02: the ordinary-face HashMap/HashSet migration compat graft — pure Auto over the frozen collections method table
+
+_（无公开导出函数）_
+
+### `std.math` (`stdlib/ace/asm/math.at`)
+
+> ACE assembled stdlib math module (PLAN-972 T-02/T-09): the S-01 int/i64 domain as pure Auto single-source algorithms. The i64 public family
+
+```auto
+pub fn abs(n i64) i64
+pub fn min(a i64, b i64) i64
+pub fn max(a i64, b i64) i64
+pub fn square(x int) int
+pub fn cube(x int) int
+pub fn abs_f(x double) double
+pub fn sqrt(x double) double
+pub fn sin(x double) double
+pub fn cos(x double) double
+pub fn powf(x double, y double) double
+```
+
+### `std.memstorage` (`stdlib/ace/asm/memstorage.at`)
+
+> ACE assembled stdlib L0 memory storage module (PLAN-1220 T-01/T-02): Pure-Auto L0 storage strategies: FixedStorage (zero-growth bounded slab),
+
+```auto
+pub fn ALLOC_OK() int
+pub fn ALLOC_ERR_OUT_OF_CAPACITY() int
+pub fn ALLOC_ERR_OUT_OF_MEMORY() int
+pub fn ALLOC_ERR_INVALID_ARG() int
+pub fn ALLOC_ERR_OUT_OF_BOUNDS() int
+pub fn ALLOC_ERR_STALE_OR_FREED() int
+pub fn ALLOC_ERR_LEAK_DETECTED() int
+pub fn ALLOC_ERR_WRONG_KIND() int
+pub fn STORAGE_KIND_FIXED() int
+pub fn STORAGE_KIND_ARENA() int
+pub fn STORAGE_KIND_POOL() int
+pub fn STORAGE_KIND_HEAP() int
+pub fn fixed_new(cap int) List<int>
+pub fn fixed_cap(st List<int>) int
+pub fn fixed_len(st List<int>) int
+pub fn fixed_remaining(st List<int>) int
+pub fn fixed_clear(st List<int>) int
+pub fn fixed_push_byte(st List<int>, b int) int
+pub fn fixed_write_slice(st List<int>, src List<int>, off int, n int) int
+pub fn fixed_get_byte(st List<int>, idx int) int
+pub fn fixed_set_byte(st List<int>, idx int, b int) int
+pub fn fixed_set_len(st List<int>, new_len int) int
+pub fn fixed_read_slice(st List<int>, off int, n int, dst List<int>) int
+pub fn arena_new(cap int) List<int>
+pub fn arena_cap(st List<int>) int
+pub fn arena_used(st List<int>) int
+pub fn arena_remaining(st List<int>) int
+pub fn arena_epoch(st List<int>) int
+pub fn arena_alloc(st List<int>, size int, align int) int
+pub fn arena_mark(st List<int>) int
+pub fn arena_reset_to(st List<int>, mark int) int
+pub fn arena_reset(st List<int>) int
+pub fn arena_write_at(st List<int>, req_epoch int, off int, src List<int>, src_off int, n int) int
+pub fn arena_read_at(st List<int>, req_epoch int, off int, n int, dst List<int>) int
+pub fn pool_new(block_size int, block_count int) List<int>
+pub fn pool_block_size(st List<int>) int
+pub fn pool_block_count(st List<int>) int
+pub fn pool_free_count(st List<int>) int
+pub fn pool_live_count(st List<int>) int
+pub fn pool_borrow(st List<int>) int
+pub fn pool_release(st List<int>, slot int) int
+pub fn pool_write_block(st List<int>, slot int, off int, src List<int>, src_off int, n int) int
+pub fn pool_read_block(st List<int>, slot int, off int, n int, dst List<int>) int
+pub fn heap_new(init_cap int, max_cap int) List<int>
+pub fn heap_cap(st List<int>) int
+pub fn heap_len(st List<int>) int
+pub fn heap_max_cap(st List<int>) int
+pub fn heap_grow_count(st List<int>) int
+pub fn heap_is_freed(st List<int>) bool
+pub fn heap_reserve(st List<int>, needed int) int
+pub fn heap_push_byte(st List<int>, b int) int
+pub fn heap_write_slice(st List<int>, src List<int>, off int, n int) int
+pub fn heap_get_byte(st List<int>, idx int) int
+pub fn heap_read_slice(st List<int>, off int, n int, dst List<int>) int
+pub fn heap_clear(st List<int>) int
+pub fn heap_free(st List<int>) int
+pub fn heap_check_no_leak(st List<int>) int
+pub fn storage_kind(st List<int>) int
+pub fn storage_cap(st List<int>) int
+pub fn storage_len(st List<int>) int
+pub fn storage_write_slice(st List<int>, src List<int>, off int, n int) int
+pub fn storage_get_byte(st List<int>, idx int) int
+pub fn storage_read_slice(st List<int>, off int, n int, dst List<int>) int
+pub fn storage_clear(st List<int>) int
+```
+
+### `std.reactor` (`stdlib/ace/asm/reactor.at`)
+
+> ACE assembled library — pure-Auto zero-OS event reactor & timer wheel (PLAN-1234). Layout: flat List<int>:
+
+```auto
+pub fn REACTOR_READ() int
+pub fn REACTOR_WRITE() int
+pub fn REACTOR_ERR() int
+pub fn REACTOR_HUP() int
+pub fn REACTOR_TIMER() int
+pub fn REACTOR_CANCEL() int
+pub fn reactor_new() List<int>
+pub fn reactor_register(r List<int>, fd int, interest int, token int) int
+pub fn reactor_modify(r List<int>, slot_id int, interest int) int
+pub fn reactor_deregister(r List<int>, slot_id int) int
+pub fn reactor_add_timer(r List<int>, dl_lo int, dl_hi int, token int) int
+pub fn reactor_cancel_timer(r List<int>, timer_id int) int
+pub fn reactor_next_deadline_ms(r List<int>, now_lo int, now_hi int) int
+pub fn reactor_inject_ready(r List<int>, token int, revents int) int
+pub fn reactor_tick(r List<int>, now_lo int, now_hi int, out_tokens List<int>, out_revents List<int>) int
+pub fn reactor_active_sources(r List<int>) int
+pub fn reactor_active_timers(r List<int>) int
+```
+
+### `std.regex` (`stdlib/ace/asm/regex.at`)
+
+> ACE assembled stdlib bounded regex engine (PLAN-1205): Single-source pure-Auto Thompson NFA bytecode compiler & linear-time
+
+```auto
+pub fn regex_validate(pattern Str) int
+pub fn regex_find(pattern Str, text Str, out_span List<int>) int
+pub fn regex_is_match(pattern Str, text Str) int
+pub fn regex_find_all(pattern Str, text Str, out_spans List<int>) int
+pub fn regex_replace_first(pattern Str, text Str, repl Str) Str
+pub fn regex_replace_all(pattern Str, text Str, repl Str) Str
+pub fn regex_match(pattern Str, text Str) int
+```
+
+### `std.streamio` (`stdlib/ace/asm/streamio.at`)
+
+> ACE assembled stdlib L2 composable byte-stream I/O module (PLAN-1220 T-03): Pure-Auto Reader, Writer, Seek, BufReader, BufWriter, LimitReader, TeeReader,
+
+```auto
+pub fn IO_OK() int
+pub fn IO_ERR_INVALID_ARG() int
+pub fn IO_ERR_OUT_OF_BOUNDS() int
+pub fn IO_ERR_CLOSED() int
+pub fn IO_ERR_SHORT_WRITE() int
+pub fn IO_ERR_CAPACITY() int
+pub fn IO_ERR_SEEK_INVALID() int
+pub fn IO_ERR_UNEXPECTED_EOF() int
+pub fn SEEK_START() int
+pub fn SEEK_CURRENT() int
+pub fn SEEK_END() int
+pub fn reader_new(max_chunk int) List<int>
+pub fn reader_pos(r List<int>) int
+pub fn reader_remaining(r List<int>, src_store List<int>) int
+pub fn reader_close(r List<int>) int
+pub fn reader_seek(r List<int>, src_store List<int>, offset int, whence int) int
+pub fn reader_read_slice(r List<int>, src_store List<int>, out List<int>, max_n int) int
+pub fn writer_new(max_chunk int) List<int>
+pub fn writer_written(w List<int>) int
+pub fn writer_calls(w List<int>) int
+pub fn writer_close(w List<int>) int
+pub fn writer_write_some(w List<int>, dst_store List<int>, src List<int>, off int, n int) int
+pub fn writer_write_all(w List<int>, dst_store List<int>, src List<int>, off int, n int) int
+pub fn buf_reader_new() List<int>
+pub fn buf_reader_buffered(br List<int>) int
+pub fn buf_reader_fill_calls(br List<int>) int
+pub fn buf_reader_fill(br List<int>, r List<int>, src_store List<int>, buf_store List<int>) int
+pub fn buf_reader_read(br List<int>, r List<int>, src_store List<int>, buf_store List<int>, out List<int>, max_n int) int
+pub fn buf_reader_read_byte(br List<int>, r List<int>, src_store List<int>, buf_store List<int>) int
+pub fn buf_writer_new() List<int>
+pub fn buf_writer_buffered(buf_store List<int>) int
+pub fn buf_writer_flush_calls(bw List<int>) int
+pub fn buf_writer_total_flushed(bw List<int>) int
+pub fn buf_writer_flush(bw List<int>, w List<int>, dst_store List<int>, buf_store List<int>) int
+pub fn buf_writer_write(bw List<int>, w List<int>, dst_store List<int>, buf_store List<int>, src List<int>, off int, n int) int
+pub fn buf_writer_close(bw List<int>, w List<int>, dst_store List<int>, buf_store List<int>) int
+pub fn limit_reader_new(limit int) List<int>
+pub fn limit_reader_remaining(lr List<int>) int
+pub fn limit_reader_total_read(lr List<int>) int
+pub fn limit_reader_read(lr List<int>, r List<int>, src_store List<int>, out List<int>, max_n int) int
+pub fn tee_reader_new() List<int>
+pub fn tee_reader_total_teed(tr List<int>) int
+pub fn tee_reader_read(tr List<int>, r List<int>, src_store List<int>, tee_w List<int>, tee_store List<int>, out List<int>, max_n int) int
+pub fn tee_limit_read(tr List<int>, lr List<int>, r List<int>, src_store List<int>, tee_w List<int>, tee_store List<int>, out List<int>, max_n int) int
+pub fn copy_all(r List<int>, src_store List<int>, bw List<int>, w List<int>, dst_store List<int>, bw_buf List<int>, chunk_size int) int
+pub fn copy_n(r List<int>, src_store List<int>, bw List<int>, w List<int>, dst_store List<int>, bw_buf List<int>, n_limit int, chunk_size int) int
+pub fn copy_exact(r List<int>, src_store List<int>, bw List<int>, w List<int>, dst_store List<int>, bw_buf List<int>, n_req int, chunk_size int) int
+```
+
+### `std.sync` (`stdlib/ace/asm/sync.at`)
+
+> ACE assembled stdlib L2 Pure-Auto Synchronization & Bounded Channel module (PLAN-1230): Cooperative/deterministic Mutex, writer-preference RwLock, Condvar (paired with
+
+```auto
+pub fn SYNC_OK() int
+pub fn SYNC_ERR_WOULD_BLOCK() int
+pub fn SYNC_ERR_NOT_OWNER() int
+pub fn SYNC_ERR_POISONED() int
+pub fn SYNC_ERR_CLOSED() int
+pub fn SYNC_ERR_FULL() int
+pub fn SYNC_ERR_EMPTY() int
+pub fn SYNC_WAIT_PENDING() int
+pub fn SYNC_WAIT_NOTIFIED() int
+pub fn mutex_new() List<int>
+pub fn mutex_is_locked(m List<int>) bool
+pub fn mutex_is_poisoned(m List<int>) bool
+pub fn mutex_owner(m List<int>) int
+pub fn mutex_try_lock(m List<int>, owner_id int) int
+pub fn mutex_unlock(m List<int>, owner_id int) int
+pub fn mutex_mark_poisoned(m List<int>) int
+pub fn rwlock_new() List<int>
+pub fn rwlock_reader_count(rw List<int>) int
+pub fn rwlock_has_writer(rw List<int>) bool
+pub fn rwlock_request_write(rw List<int>) int
+pub fn rwlock_try_read(rw List<int>) int
+pub fn rwlock_read_unlock(rw List<int>) int
+pub fn rwlock_try_write(rw List<int>, owner_id int) int
+pub fn rwlock_write_unlock(rw List<int>, owner_id int) int
+pub fn cond_new() List<int>
+pub fn cond_waiting_count(cv List<int>) int
+pub fn cond_wait_begin(cv List<int>, m List<int>, owner_id int, waiter_id int) int
+pub fn cond_notify_one(cv List<int>) int
+pub fn cond_notify_all(cv List<int>) int
+pub fn cond_poll_waiter(cv List<int>, tree List<int>, scope_id int, now_lo int, now_hi int, waiter_id int) int
+pub fn chan_new(cap int) List<int>
+pub fn chan_cap(ch List<int>) int
+pub fn chan_len(ch List<int>) int
+pub fn chan_is_closed(ch List<int>) bool
+pub fn chan_close(ch List<int>) int
+pub fn chan_try_send(ch List<int>, val int) int
+pub fn chan_try_recv(ch List<int>, out_val List<int>) int
+pub fn chan_send_with_scope(ch List<int>, tree List<int>, scope_id int, now_lo int, now_hi int, val int) int
+pub fn chan_recv_with_scope(ch List<int>, tree List<int>, scope_id int, now_lo int, now_hi int, out_val List<int>) int
+```
+
+### `std.taskgroup` (`stdlib/ace/asm/taskgroup.at`)
+
+> ACE assembled library — pure-Auto zero-OS structured TaskGroup (PLAN-1234). Built on std.cancel.CancelScope tree:
+
+```auto
+pub fn TASK_PENDING() int
+pub fn TASK_READY() int
+pub fn TASK_RUNNING() int
+pub fn TASK_DONE() int
+pub fn TASK_FAILED() int
+pub fn TASK_CANCELLED() int
+pub fn tg_new(cancel_tree List<int>, parent_scope int, cancel_on_error bool) List<int>
+pub fn tg_scope_id(tg List<int>) int
+pub fn tg_spawn(tg List<int>, cancel_tree List<int>, kind int, arg int) int
+pub fn tg_task_state(tg List<int>, task_id int) int
+pub fn tg_task_scope(tg List<int>, task_id int) int
+pub fn tg_task_result(tg List<int>, task_id int) int
+pub fn tg_mark_running(tg List<int>, task_id int) int
+pub fn tg_complete(tg List<int>, task_id int, result int) int
+pub fn tg_fail(tg List<int>, cancel_tree List<int>, task_id int, err_code int) int
+pub fn tg_cancel_all(tg List<int>, cancel_tree List<int>, reason int) int
+pub fn tg_sync_cancel(tg List<int>, cancel_tree List<int>, now_lo int, now_hi int) int
+pub fn tg_next_ready(tg List<int>) int
+pub fn tg_pending_count(tg List<int>) int
+pub fn tg_first_error(tg List<int>) int
+pub fn tg_is_settled(tg List<int>) bool
+```
+
+### `std.text` (`stdlib/ace/asm/text.at`)
+
+> ACE assembled stdlib text module (PLAN-972 T-02): pure Auto single-source text algorithms over the lane's admitted surface (Str owned values,
+
+```auto
+pub fn byte_len(s Str) int
+pub fn scalar_len(s Str) int
+pub fn char_code_at(s Str, i int) int
+pub fn equal(s Str, t Str) bool
+pub fn compare(s Str, t Str) int
+pub fn starts_with(s Str, prefix Str) bool
+pub fn ends_with(s Str, suffix Str) bool
+pub fn contains(s Str, needle Str) bool
+pub fn repeat(s Str, n int) Str
+pub fn upper_ascii(s Str) Str
+pub fn lower_ascii(s Str) Str
+pub fn find(s Str, sub Str) ?int
+pub fn substr(s Str, start int, count int) Str
+pub fn reverse(s Str) Str
+pub fn trim(s Str) Str
+pub fn replace(s Str, from Str, into Str) Str
+pub fn split(s Str, sep Str) List<Str>
+pub fn lines(s Str) List<Str>
+```
+
+### `std.unicode` (`stdlib/ace/asm/unicode.at`)
+
+> GENERATED by scripts/gen_unicode_tables.py — DO NOT HAND-EDIT. Pinned Unicode Standard version: 16.0.0 (PLAN-1203).
+
+```auto
+pub fn unicode_version() Str
+pub fn is_valid_scalar(cp int) bool
+pub fn scalar_count(s Str) int
+pub fn utf8_byte_len(s Str) int
+pub fn str_to_codepoints(s Str, out List<int>) int
+pub fn codepoints_to_utf8_bytes(cps List<int>, out List<int>) int
+pub fn codepoints_to_str(cps List<int>) Str
+pub fn is_unicode_whitespace(cp int) bool
+pub fn is_unicode_digit(cp int) bool
+pub fn is_unicode_letter(cp int) bool
+pub fn is_unicode_alnum(cp int) bool
+pub fn is_unicode_mark(cp int) bool
+pub fn combining_class(cp int) int
+pub fn to_lower_cp(cp int) int
+pub fn to_upper_cp(cp int) int
+pub fn case_fold_cp(cp int, out List<int>) int
+pub fn case_fold_str(s Str) Str
+pub fn case_eq_unicode(a Str, b Str) bool
+pub fn normalize_nfd_cps(cps List<int>, out List<int>) int
+pub fn normalize_nfc_cps(cps List<int>, out List<int>) int
+pub fn normalize_nfd(s Str) Str
+pub fn normalize_nfc(s Str) Str
+pub fn is_nfd(s Str) bool
+pub fn is_nfc(s Str) bool
+```
+
+### `std.url` (`stdlib/ace/asm/url.at`)
+
+> ACE assembled stdlib URL module (PLAN-1184 T-02): Pure-Auto RFC 3986 URI / URI-reference parser, relative resolver,
+
+```auto
+pub fn URL_OK() int
+pub fn URL_ERR_SYNTAX() int
+pub fn URL_ERR_SCHEME() int
+pub fn URL_ERR_HOST() int
+pub fn URL_ERR_PORT() int
+pub fn URL_ERR_PERCENT() int
+pub fn URL_ERR_UTF8() int
+pub fn url_encode(s Str) Str
+pub fn url_encode_path_segment(s Str) Str
+pub fn url_encode_query_component(s Str) Str
+pub fn url_encode_form_component(s Str) Str
+pub fn url_decode_bytes(s Str, plus_as_space bool) UrlDecodeBytesResult
+pub fn url_decode(s Str) UrlDecodeResult
+pub fn url_decode_form(s Str) UrlDecodeResult
+pub fn url_parse(input Str) Url
+pub fn url_parse_absolute(input Str) Url
+pub fn url_authority(u Url) Str
+pub fn url_request_target(u Url) Str
+pub fn url_format(u Url) Str
+pub fn url_effective_port(u Url) int
+pub fn url_same_origin(a Url, b Url) bool
+pub fn url_resolve(base Url, rel_str Str) Url
+pub fn url_query_new() UrlQuery
+pub fn url_query_add(q UrlQuery, key Str, value Str) UrlQuery
+pub fn url_query_count(q UrlQuery) int
+pub fn url_parse_query(q Str) UrlQuery
+pub fn url_parse_form(q Str) UrlQuery
+pub fn url_query_get(pairs UrlQuery, key Str) ?Str
+pub fn url_query_get_all(pairs UrlQuery, key Str) List<Str>
+pub fn url_encode_query_pairs(pairs UrlQuery) Str
+pub fn url_encode_form_pairs(pairs UrlQuery) Str
+pub fn url_join_path(a Str, b Str) Str
+```
+
+## 2. L1 系统与宿主服务模块（`stdlib/ace/sys/`）
+
+### `std.buffer` (`stdlib/ace/sys/buffer.at`)
+
+> ACE system library — byte buffer module (PLAN-1147 T-03, ruling 2). Opaque byte-buffer handles over the platform ledger plus GENERATION-CHECKED
+
+```auto
+pub fn ERR_INVALID_HANDLE() int
+pub fn ERR_WRONG_ORIGIN() int
+pub fn ERR_OUT_OF_BOUNDS() int
+pub fn ERR_ALREADY_RELEASED() int
+pub fn ERR_INVALID_BYTE() int
+pub fn ERR_STALE_RANGE() int
+pub fn ERR_VARINT_TRUNCATED() int
+pub fn ERR_VARINT_OVERFLOW() int
+pub fn ERR_VARINT_OVERLONG() int
+pub fn create(capacity int) int
+pub fn capacity(h int) int
+pub fn length(h int) int
+pub fn cursor(h int) int
+pub fn epoch(h int) int
+pub fn set_cursor(h int, pos int) int
+pub fn set_length(h int, n int) int
+pub fn reset(h int) int
+pub fn free(h int) int
+pub fn read_u8(h int, off int) int
+pub fn write_u8(h int, off int, v int) int
+pub fn write_bytes(h int, off int, data List<int>) int
+pub fn read_bytes(h int, off int, n int, out List<int>) int
+pub fn get_u8(h int) int
+pub fn put_u8(h int, v int) int
+pub fn get_u16le(h int) int
+pub fn get_u16be(h int) int
+pub fn put_u16le(h int, v int) int
+pub fn put_u16be(h int, v int) int
+pub fn get_u32le(h int) i64
+pub fn get_u32be(h int) i64
+pub fn put_u32le(h int, v i64) int
+pub fn put_u32be(h int, v i64) int
+pub fn get_u64le(h int) i64
+pub fn get_u64be(h int) i64
+pub fn put_u64le(h int, v i64) int
+pub fn put_u64be(h int, v i64) int
+pub fn put_varint(h int, v i64) int
+pub fn get_varint(h int) i64
+pub fn range_open(h int, off int, n int) int
+pub fn range_read_u8(h int, re int, off int, n int, i int) int
+pub fn range_write_u8(h int, re int, off int, n int, i int, v int) int
+pub fn range_read_bytes(h int, re int, off int, n int, out List<int>) int
+pub fn range_write_bytes(h int, re int, off int, n int, data List<int>) int
+```
+
+### `std.bytestream` (`stdlib/ace/sys/bytestream.at`)
+
+```auto
+pub fn ERR_WOULD() int
+pub fn ERR_TIMEOUT() int
+pub fn ERR_STALLED() int
+pub fn ERR_BAD_ARG() int
+pub fn MAX_CHUNK() int
+pub fn copy_stream(read_h int, write_h int, region int, chunk int, limit int) int
+pub fn copy_stream_deadline(read_h int, write_h int, region int, chunk int, limit int, deadline_lo int, deadline_hi int) int
+```
+
+### `std.env` (`stdlib/ace/sys/env.at`)
+
+> ACE system library — env module (PLAN-973 T-02). Legacy contracts: get "" when unset, set/remove 0/-1. Windows is fully live
+
+```auto
+pub fn get(key Str) Str
+pub fn get_or(key Str, default Str) Str
+pub fn home_dir() Str
+pub fn local_data_dir() Str
+pub fn set(key Str, value Str) int
+pub fn remove(key Str) int
+```
+
+### `std.file` (`stdlib/ace/sys/file.at`)
+
+> ACE system library — File/path module (PLAN-973 T-02). The public API keeps the legacy sentinel contracts (read_text "" on error, write_text
+
+```auto
+pub fn exists(path Str) bool
+pub fn is_dir(path Str) bool
+pub fn is_read_only(path Str) bool
+pub fn read_bytes(path Str) ?List<int>
+pub fn read_bytes_or_empty(path Str) List<int>
+pub fn read_bytes_len(path Str) int
+pub fn read_text(path Str) Str
+pub fn read_text_range(path Str, offset int, limit int) Str
+pub fn dir_names(path Str) List<Str>
+pub fn write_text(path Str, content Str) int
+pub fn append_text(path Str, content Str) int
+pub fn write_bytes(path Str, bytes List<int>) int
+pub fn size(path Str) i64
+pub fn mtime_ms(path Str) i64
+pub fn delete(path Str) int
+pub fn create_dir(path Str) int
+pub fn remove_dir(path Str) int
+pub fn rename(src Str, dst Str) int
+pub fn replace_atomic(src Str, dst Str) int
+pub fn copy_file(src Str, dst Str) int
+```
+
+### `std.filedigest` (`stdlib/ace/sys/filedigest.at`)
+
+> ACE system library — Streaming file digests (PLAN-1186 T-04). Reads files in bounded 4096-byte chunks over platform file ports and
+
+```auto
+pub fn file_sha256_stream(path Str, max_bytes int) FileDigestResult
+pub fn file_crc32_stream(path Str, max_bytes int) FileDigestResult
+pub fn file_sha256(path Str) Str
+```
+
+### `std.fs` (`stdlib/ace/sys/fs.at`)
+
+> ACE system library — Filesystem, path walk/glob, and exclusive temp resources (PLAN-1185). Pure Auto implementation over platform attrs/file/dir/entropy/env primitives.
+
+```auto
+pub fn classify_os_err(code int, raw int) Str
+pub fn fs_metadata(path Str) FsMetadata
+pub fn fs_metadata_json(path Str) Str
+pub fn fs_dir_open(path Str) FsDirCursor
+pub fn fs_dir_next(cur FsDirCursor) FsDirEntry
+pub fn fs_dir_close(cur FsDirCursor) int
+pub fn fs_read_dir_json(path Str) Str
+pub fn fs_walk(root Str, max_depth int, max_entries int) FsWalkResult
+pub fn fs_walk_files(root Str, max_depth int, max_entries int) FsWalkResult
+pub fn fs_walk_count(res FsWalkResult) int
+pub fn fs_walk_entry_kind(res FsWalkResult, idx int) Str
+pub fn fs_walk_entry_rel(res FsWalkResult, idx int) Str
+pub fn fs_walk_entry_path(res FsWalkResult, idx int) Str
+pub fn fs_walk_json(res FsWalkResult) Str
+pub fn fs_glob_validate_pattern(pattern Str) Str
+pub fn fs_glob_match(pattern Str, rel_path Str) bool
+pub fn fs_glob(root Str, pattern Str, max_depth int, max_entries int) FsWalkResult
+pub fn fs_temp_base_dir() Str
+pub fn fs_temp_file_create_at(path Str) FsTempFile
+pub fn fs_temp_file_in(dir Str, prefix Str, max_retries int) FsTempFile
+pub fn fs_temp_file_close(tf FsTempFile, keep bool) FsCloseResult
+pub fn fs_temp_dir_create_at(path Str) FsTempDir
+pub fn fs_temp_dir_in(dir Str, prefix Str, max_retries int) FsTempDir
+pub fn fs_temp_dir_close(td FsTempDir, keep bool) FsCloseResult
+pub fn mkdir_all(path Str) int
+pub fn list_dir(path Str) List<Str>
+pub fn is_binary(path Str) bool
+```
+
+### `std.gzipfile` (`stdlib/ace/sys/gzipfile.at`)
+
+> ACE system library — atomic gzip file compression & decompression (PLAN-1196). Thin wrapper over std.gzip + std.file:
+
+```auto
+pub fn gzip_compress_file(src_path Str, dest_path Str, max_bytes int) int
+pub fn gzip_decompress_file(src_path Str, dest_path Str, max_bytes int) int
+```
+
+### `std.http` (`stdlib/ace/sys/http.at`)
+
+```auto
+pub fn download_deadline(url Str, path Str, timeout_ms int) int
+pub fn download(url Str, path Str) bool
+pub fn transfer_download(url Str, path Str, receipt int) int
+pub fn transfer_wait(receipt int) int
+pub fn download_resume(url Str, path Str, offset int) bool
+pub fn upload(url Str, path Str, receipt int) int
+```
+
+### `std.httpclient` (`stdlib/ace/sys/httpclient.at`)
+
+> ACE system library — Pure-Auto HTTP/1.1 streaming client (PLAN-1184 T-03). Composes `std.url`, `std.httpwire`, and the checked `net_tcp_*` /
+
+```auto
+pub fn HTTP_OK() int
+pub fn HTTP_ERR_URL() int
+pub fn HTTP_ERR_UNSUPPORTED_SCHEME() int
+pub fn HTTP_ERR_INVALID_HEADER() int
+pub fn HTTP_ERR_BAD_ARG() int
+pub fn HTTP_ERR_TRANSPORT() int
+pub fn HTTP_ERR_TIMEOUT() int
+pub fn HTTP_ERR_PROTOCOL() int
+pub fn HTTP_ERR_FRAMING() int
+pub fn HTTP_ERR_TRUNCATED() int
+pub fn HTTP_ERR_TOO_MANY_REDIRECTS() int
+pub fn HTTP_ERR_BAD_REDIRECT() int
+pub fn HTTP_ERR_BODY_LIMIT() int
+pub fn HTTP_ERR_UPGRADE() int
+pub fn HTTP_ERR_TLS_UNTRUSTED() int
+pub fn HTTP_ERR_TLS_HOSTNAME() int
+pub fn HTTP_ERR_TLS_TRUST() int
+pub fn HTTP_ERR_TLS_HANDSHAKE() int
+pub fn HTTP_ERR_CANCELLED() int
+pub fn HTTP_DEFAULT_MAX_HEAD_BYTES() int
+pub fn HTTP_DEFAULT_TIMEOUT_MS() int
+pub fn http_request(method Str, url Str) HttpRequest
+pub fn http_req_header(req HttpRequest, name Str, value Str) HttpRequest
+pub fn http_req_body(req HttpRequest, data List<int>) HttpRequest
+pub fn http_req_body_text(req HttpRequest, text Str) HttpRequest
+pub fn http_req_timeout(req HttpRequest, ms int) HttpRequest
+pub fn http_req_max_redirects(req HttpRequest, limit int) HttpRequest
+pub fn http_req_max_head_bytes(req HttpRequest, limit int) HttpRequest
+pub fn http_req_trust(req HttpRequest, trust Str) HttpRequest
+pub fn http_header_count(headers HttpHeaders) int
+pub fn http_header_get(headers HttpHeaders, key Str) ?Str
+pub fn http_header_get_all(headers HttpHeaders, key Str) List<Str>
+pub fn http_header_join(headers HttpHeaders, key Str) ?Str
+pub fn http_body_cancel(body_handle int) int
+pub fn http_body_close(body_handle int) int
+pub fn http_body_stats(body_handle int) HttpBodyStats
+pub fn http_body_read_into(body_handle int, dst_region int, off int, max_len int) int
+pub fn http_body_read_all(body_handle int, max_bytes int) HttpBodyBytes
+pub fn http_body_read_text(body_handle int, max_bytes int) HttpBodyText
+pub fn http_send(req HttpRequest) HttpResponse
+pub fn http_get(url Str) HttpResponse
+pub fn http_get_bytes(url Str, timeout_ms int, max_bytes int) HttpBodyBytes
+pub fn http_sse_next(body_handle int) HttpSseEvent
+pub fn http_post_with_key(url Str, body Str, api_key Str, trust Str) HttpSyncResponse
+pub fn http_post_bearer(url Str, body Str, token Str, trust Str) HttpSyncResponse
+```
+
+### `std.httpfile` (`stdlib/ace/sys/httpfile.at`)
+
+```auto
+pub fn ERR_HEAD_WINDOW() int
+pub fn ERR_TRUNCATED() int
+pub fn ERR_STATUS_NOT_OK() int
+pub fn ERR_BODY_WRITE() int
+pub fn download_to_staging(host Str, port int, request List<int>, staging Str, receipt int) int
+pub fn err_class(code int) int
+pub fn ERR_NOT_PARTIAL() int
+pub fn ERR_BAD_RANGE() int
+pub fn ERR_WEAK_RANGE_VALIDATOR() int
+pub fn ERR_NO_RANGE_VALIDATOR() int
+pub fn copy_prefix(src Str, dst Str, n int) int
+pub fn resume_into_staging(host Str, port int, request List<int>, staging Str, offset int, receipt int) int
+pub fn resume_checked(host Str, port int, request List<int>, staging Str, offset int, receipt int) int
+pub fn ERR_UPLOAD_HEAD() int
+pub fn ERR_UPLOAD_SOURCE() int
+pub fn ERR_UPLOAD_STATUS() int
+pub fn ERR_UPLOAD_RESPONSE_OVER() int
+pub fn ERR_UPLOAD_SIZE() int
+pub fn UPLOAD_CHUNK() int
+pub fn UPLOAD_RESPONSE_CAP() int
+pub fn receipt_finish(receipt int, class int, done int) int
+pub fn upload_file(host Str, port int, path Str, head List<int>, part List<int>, tail List<int>, receipt int) int
+pub fn download_to_staging_deadline(host Str, port int, request List<int>, staging Str, receipt int, dlo int, dhi int) int
+```
+
+### `std.httpserver` (`stdlib/ace/sys/httpserver.at`)
+
+> ACE system library — minimal HTTP/1.1 server (PLAN-1195 T-05 / B3). Selectively assembled ONLY when `std.httpserver` is imported, so client-only
+
+```auto
+pub fn http_listen_open(port int) int
+pub fn http_listen_port(lid int) int
+pub fn http_listen_close(lid int) int
+pub fn http_accept_request(lid int, timeout_ms int) HttpServerRequest
+pub fn http_send_response(client_sock int, status int, content_type Str, body Str) int
+```
+
+### `std.httpwire` (`stdlib/ace/sys/httpwire.at`)
+
+```auto
+pub fn ERR_STATUS() int
+pub fn ERR_LENGTH() int
+pub fn ERR_HEAD() int
+pub fn head_end_of(region int, n int) int
+pub fn status_of(region int, n int) int
+pub fn content_length_of(region int, n int) int
+pub fn chunked_of(region int, n int) int
+pub fn if_range_state(region int, n int) int
+pub fn content_range_start(region int, n int) int
+pub fn ERR_HEADER_SYNTAX() int
+pub fn ERR_CONFLICT_FRAMING() int
+pub fn is_valid_method(s Str) bool
+pub fn is_valid_header_name(s Str) bool
+pub fn is_valid_header_value(s Str) bool
+pub fn is_valid_request_target(s Str) bool
+pub fn is_no_body_status(status int) bool
+pub fn head_end_iter(region int, n int) int
+pub fn parse_response_head(region int, n int, is_head_req bool) WireHead
+```
+
+### `std.io` (`stdlib/ace/sys/io.at`)
+
+> ACE system library — io module (PLAN-1195 T-03). Controlled terminal read_line over platform.io.stdin (no platform.process dependency).
+
+```auto
+pub fn read_line() Str
+```
+
+### `std.netpoll` (`stdlib/ace/sys/netpoll.at`)
+
+> ACE system library — opt-in OS socket readiness multiplexing (PLAN-1234).
+
+```auto
+pub fn POLL_READ() int
+pub fn POLL_WRITE() int
+pub fn POLL_ERR() int
+pub fn POLL_HUP() int
+pub fn netpoll_wait_batch(handles List<int>, events List<int>, out_revents List<int>, timeout_ms int) int
+pub fn netpoll_wait_one(handle int, events int, timeout_ms int) int
+```
+
+### `std.path` (`stdlib/ace/sys/path.at`)
+
+> ACE system library — path module (PLAN-973 T-02 + PLAN-1064 D-04).
+
+```auto
+pub fn is_sep(c char) bool
+pub fn join(base Str, rest Str) Str
+pub fn parent(path Str) Str
+pub fn filename(path Str) Str
+pub fn extension(path Str) Str
+pub fn stem(path Str) Str
+pub fn canonicalize(path Str) Str
+pub fn canonical(path Str) Str
+```
+
+### `std.process` (`stdlib/ace/sys/process.at`)
+
+> ACE system library — process module (PLAN-973 T-02). Legacy contracts: spawn WAITS and returns the child's exit code (-1 on spawn failure);
+
+```auto
+pub fn args() List<Str>
+pub fn current_dir() Str
+pub fn set_current_dir(path Str) int
+pub fn spawn_wait_cps(cps List<int>, timeout_ms int) int
+pub fn spawn5(prog Str, a1 Str, a2 Str, a3 Str, a4 Str, timeout_ms int) int
+pub fn spawn_capture_counts5(prog Str, a1 Str, a2 Str, a3 Str, a4 Str) int
+pub fn exit(code int) int
+pub fn spawn_with_output(args_json Str) Str
+pub fn shell_exec(cmd Str, timeout_ms int) Str
+pub fn shell_capture_in_dir(dir Str, cmd Str) Str
+pub fn shell_capture(cmd Str) Str
+pub fn read_line() Str
+pub fn child_spawn_piped_cps(cps List<int>) int
+pub fn child_spawn_piped(prog Str, a1 Str, a2 Str, a3 Str, a4 Str) int
+pub fn child_write_stdin(ph int, data List<int>) int
+pub fn child_close_stdin(ph int) int
+pub fn child_read_stdout(ph int, out List<int>, max_n int, timeout_ms int) int
+pub fn child_read_stderr(ph int, out List<int>, max_n int, timeout_ms int) int
+pub fn child_try_wait(ph int) int
+pub fn child_wait(ph int, timeout_ms int) int
+pub fn child_kill(ph int) int
+pub fn child_release(ph int) int
+pub fn child_wait_cancel(ph int, tree List<int>, scope_id int, poll_ms int, total_timeout_ms int) int
+```
+
+### `std.rand` (`stdlib/ace/sys/rand.at`)
+
+> ACE system library — rand module (PLAN-973 T-02). The credential-grade surface only: secure_hex(n) = n CSPRNG bytes as 2n lowercase hex (the
+
+```auto
+pub fn last_error() Str
+pub fn secure_hex(n int) Str
+pub fn secure_bytes(n int, out List<int>) int
+pub fn secure_u32_pair(out List<int>) int
+```
+
+### `std.signal` (`stdlib/ace/sys/signal.at`)
+
+> ACE system library — signal module (PLAN-1233). Calls pf_signal_* via std.sysplat_sig (CAP_SIGNAL = "platform.signal") so
+
+```auto
+pub fn SIG_INT() int
+pub fn SIG_TERM() int
+pub fn signal_install(mask int) int
+pub fn signal_poll() int
+pub fn signal_has(mask int, sig int) bool
+pub fn signal_raise_self(sig int) int
+pub fn signal_bind_cancel(tree List<int>, scope_id int) int
+```
+
+### `std.storage` (`stdlib/ace/sys/storage.at`)
+
+> ACE system library — persistent atomic KV storage (`ACE-KV/1`, PLAN-1064 D-07 / T-KV). Wire format (`ACE-KV/1\n`):
+
+```auto
+pub fn kv_get(path Str, key Str) KVRead
+pub fn get(path Str, key Str) KVRead
+pub fn kv_set(path Str, key Str, value Str) int
+pub fn set(path Str, key Str, value Str) int
+pub fn kv_remove(path Str, key Str) int
+pub fn remove(path Str, key Str) int
+```
+
+### `std.syscommon` (`stdlib/ace/sys/syscommon.at`)
+
+> ACE system-library shared helpers (PLAN-973 T-02): OS-neutral pure-Auto utilities over the frozen platform ops and the 972 std set — UTF-8 byte
+
+```auto
+pub fn INNER() int
+pub fn MID() int
+pub fn min_i(a int, b int) int
+pub fn max_i(a int, b int) int
+pub fn advance_if(s Str, i int, n int) int
+pub fn utf8_len(p int) int
+pub fn byte_of(p int, k int) int
+pub fn encode_into(s Str, region int, off int) int
+pub fn combine64(hi int, lo int) i64
+pub fn from_i64(v i64) Str
+pub fn escape(s Str) Str
+pub fn unescape(s Str) Str
+pub fn str_bytes_len(s Str) int
+pub fn read_region_bytes(region int, offset int, length int, out List<int>) int
+pub fn decode_utf8_region(region int, offset int, length int) ?Str
+pub fn ticks16() List<int>
+pub fn ticks64() List<int>
+pub fn json_escape(s Str) Str
+pub fn parse_win32_cmdline(cmd Str) List<Str>
+```
+
+### `std.sysplat_lnx` (`stdlib/ace/sys/sysplat_lnx.at`)
+
+> ACE system library — Linux platform module (PLAN-973 T-02). Pure Auto wrappers over the frozen Linux-side platform ops: paths are raw bytes
+
+```auto
+pub fn buf_alloc(bytes int) int
+pub fn buf_free(region int) int
+pub fn OPEN_READ() int
+pub fn OPEN_WRITE() int
+pub fn OPEN_CREATE() int
+pub fn OPEN_TRUNCATE() int
+pub fn OPEN_EXCLUSIVE() int
+pub fn OPEN_APPEND() int
+pub fn pf_open(path Str, flags int) int
+pub fn pf_read_some(h int, region int, off int, len int) int
+pub fn pf_write_some(h int, region int, off int, len int) int
+pub fn pf_read_some_deadline(h int, region int, off int, len int, deadline_lo int, deadline_hi int) int
+pub fn pf_write_some_deadline(h int, region int, off int, len int, deadline_lo int, deadline_hi int) int
+pub fn pf_deadline_add_lo(lo int, delta_ms int) int
+pub fn pf_deadline_add_hi(lo int, hi int, delta_ms int) int
+pub fn pf_seek_set(h int, pos i64) int
+pub fn pf_seek_cur(h int, delta i64) int
+pub fn pf_seek_end(h int, delta i64) int
+pub fn pf_tell(h int) i64
+pub fn pf_size(h int) i64
+pub fn pf_size32(h int) int
+pub fn pf_mtime_ms(h int) i64
+pub fn pf_size_lo(h int) int
+pub fn pf_size_hi(h int) int
+pub fn pf_mtime_lo(h int) int
+pub fn pf_mtime_hi(h int) int
+pub fn pf_flush(h int) int
+pub fn pf_close(h int) int
+pub fn pf_stdin() int
+pub fn pf_stdin_read_some(region int, off int, len int) int
+pub fn pf_shell_prog() Str
+pub fn pf_shell_flag() Str
+pub fn pf_attrs(path Str) int
+pub fn pf_delete(path Str) int
+pub fn pf_mkdir(path Str) int
+pub fn pf_rmdir(path Str) int
+pub fn pf_replace(src Str, dst Str) int
+pub fn utf16_len(cp int) int
+pub fn stage_w16(s Str, region int, off int) int
+pub fn pf_stage_register(path Str) int
+pub fn pf_publish(src Str, dst Str, mode int) int
+pub fn pf_env_set(name Str, value Str) int
+pub fn pf_env_remove(name Str) int
+pub fn pf_now_ms() i64
+pub fn pf_mono_ms() i64
+pub fn pf_sleep_ms(ms int) int
+pub fn pf_rand_fill(region int, off int, len int) int
+pub fn cps_to_argv_blob(cps List<int>) ?Str
+pub fn pf_spawn_cps(cps List<int>, capture int) int
+pub fn pf_spawn_in_dir_cps(cps List<int>, dir Str, capture int) int
+pub fn pf_spawn(argv_blob Str, capture int) int
+pub fn pf_pipe_read(ph int, which int, region int, off int, cap int, timeout_ms int) int
+pub fn pf_wait(ph int, timeout_ms int) int
+pub fn pf_release(ph int) int
+pub fn pf_exit(code int) int
+pub fn pf_chdir(path Str) int
+pub fn pf_dir_names(path Str) List<Str>
+pub fn pf_env_get_opt(key Str) ?Str
+pub fn pf_home_dir() Str
+pub fn pf_local_data_dir() Str
+pub fn pf_canonical(path Str) Str
+pub fn pf_current_dir() Str
+pub fn pf_args() List<Str>
+pub fn pf_dir_open(path Str) int
+pub fn pf_dir_next_w16(dh int, nreg int, cap int) int
+pub fn pf_dir_close(dh int) int
+pub fn decode_w16_region(region int, off int, n_units int) ?Str
+pub fn pf_decode_w16(reg int, off int, n int) ?Str
+pub fn pf_temp_base_dir() Str
+```
+
+### `std.sysplat_lnx_proc` (`stdlib/ace/sys/sysplat_lnx_proc.at`)
+
+> ACE system library — Linux piped-process spawn helper (PLAN-1233). Kept separate from sysplat_lnx.at to stay within MAX_TOTAL_HOST_IMPORTS = 64.
+
+```auto
+pub fn pf_spawn_piped_cps(cps List<int>) int
+```
+
+### `std.sysplat_netpoll` (`stdlib/ace/sys/sysplat_netpoll.at`)
+
+> ACE system library — opt-in network poll platform shim (PLAN-1234). Kept in stdlib_netpoll_files() so CAP_NET_READ ("platform.net.read") is
+
+```auto
+pub fn pf_net_poll_ready(region int, count int, timeout_ms int) int
+```
+
+### `std.sysplat_sig` (`stdlib/ace/sys/sysplat_sig.at`)
+
+> ACE system library — signal platform shim (PLAN-1233). Kept in stdlib_signal_files() so CAP_SIGNAL ("platform.signal") is only
+
+```auto
+pub fn pf_signal_install(mask int) int
+pub fn pf_signal_poll() int
+pub fn pf_signal_raise_self(sig int) int
+```
+
+### `std.sysplat_win` (`stdlib/ace/sys/sysplat_win.at`)
+
+> ACE system library — Windows platform module (PLAN-973 T-02). Pure Auto wrappers over the frozen Windows-side platform ops: paths/values stage
+
+```auto
+pub fn utf16_len(cp int) int
+pub fn stage_w16(s Str, region int, off int) int
+pub fn buf_alloc(bytes int) int
+pub fn buf_free(region int) int
+pub fn OPEN_READ() int
+pub fn OPEN_WRITE() int
+pub fn OPEN_CREATE() int
+pub fn OPEN_TRUNCATE() int
+pub fn OPEN_EXCLUSIVE() int
+pub fn OPEN_APPEND() int
+pub fn pf_open(path Str, flags int) int
+pub fn pf_read_some(h int, region int, off int, len int) int
+pub fn pf_write_some(h int, region int, off int, len int) int
+pub fn pf_read_some_deadline(h int, region int, off int, len int, deadline_lo int, deadline_hi int) int
+pub fn pf_write_some_deadline(h int, region int, off int, len int, deadline_lo int, deadline_hi int) int
+pub fn pf_deadline_add_lo(lo int, delta_ms int) int
+pub fn pf_deadline_add_hi(lo int, hi int, delta_ms int) int
+pub fn pf_seek_set(h int, pos i64) int
+pub fn pf_seek_cur(h int, delta i64) int
+pub fn pf_seek_end(h int, delta i64) int
+pub fn pf_tell(h int) i64
+pub fn pf_size(h int) i64
+pub fn pf_size32(h int) int
+pub fn pf_mtime_ms(h int) i64
+pub fn pf_size_lo(h int) int
+pub fn pf_size_hi(h int) int
+pub fn pf_mtime_lo(h int) int
+pub fn pf_mtime_hi(h int) int
+pub fn pf_flush(h int) int
+pub fn pf_close(h int) int
+pub fn pf_stdin() int
+pub fn pf_stdin_read_some(region int, off int, len int) int
+pub fn pf_shell_prog() Str
+pub fn pf_shell_flag() Str
+pub fn pf_attrs(path Str) int
+pub fn pf_delete(path Str) int
+pub fn pf_mkdir(path Str) int
+pub fn pf_rmdir(path Str) int
+pub fn pf_stage_register(path Str) int
+pub fn pf_publish(src Str, dst Str, mode int) int
+pub fn pf_replace(src Str, dst Str) int
+pub fn pf_env_set(name Str, value Str) int
+pub fn pf_env_remove(name Str) int
+pub fn pf_now_ms() i64
+pub fn pf_mono_ms() i64
+pub fn pf_sleep_ms(ms int) int
+pub fn pf_rand_fill(region int, off int, len int) int
+pub fn pf_spawn_cps(cps List<int>, capture int) int
+pub fn pf_spawn_in_dir_cps(cps List<int>, dir Str, capture int) int
+pub fn stage_cps(cps List<int>, i int, region int, units int) int
+pub fn pf_pipe_read(ph int, which int, region int, off int, cap int, timeout_ms int) int
+pub fn pf_wait(ph int, timeout_ms int) int
+pub fn pf_release(ph int) int
+pub fn pf_exit(code int) int
+pub fn pf_chdir(path Str) int
+pub fn decode_w16_region(region int, off int, n_units int) ?Str
+pub fn pf_dir_open(path Str) int
+pub fn pf_dir_next_w16(dh int, nreg int, cap int) int
+pub fn pf_dir_close(dh int) int
+pub fn pf_decode_w16(reg int, off int, n int) ?Str
+pub fn pf_temp_base_dir() Str
+pub fn pf_dir_names(path Str) List<Str>
+pub fn pf_env_get_opt(key Str) ?Str
+pub fn pf_home_dir() Str
+pub fn pf_local_data_dir() Str
+pub fn pf_canonical(path Str) Str
+pub fn pf_current_dir() Str
+pub fn pf_args() List<Str>
+```
+
+### `std.sysplat_win_proc` (`stdlib/ace/sys/sysplat_win_proc.at`)
+
+> ACE system library — Windows piped-process spawn helper (PLAN-1233). Kept separate from sysplat_win.at to stay within MAX_TOTAL_HOST_IMPORTS = 64.
+
+```auto
+pub fn pf_spawn_piped_cps(cps List<int>) int
+```
+
+### `std.time` (`stdlib/ace/sys/time.at`)
+
+> ACE system library — time module (PLAN-973 T-02). now_ms/now_sec are i64 epoch values (the lo/hi platform pair composed in Auto); sleep_ms
+
+```auto
+pub fn now_ms() i64
+pub fn now_sec() i64
+pub fn mono_ms() i64
+pub fn sleep_ms(ms int) int
+pub fn now() Str
+pub fn now_rfc3339_utc() Str
+```
+
+### `std.tty` (`stdlib/ace/sys/tty.at`)
+
+> ACE system library — TTY inspection & raw-mode module (PLAN-1233).
+
+```auto
+pub fn STREAM_STDIN() int
+pub fn STREAM_STDOUT() int
+pub fn STREAM_STDERR() int
+pub fn TTY_ERR_NOT_A_TTY() int
+pub fn is_tty(stream int) bool
+pub fn tty_cols(stream int) int
+pub fn tty_rows(stream int) int
+pub fn tty_enter_raw() int
+pub fn tty_exit_raw() int
+pub fn tty_supports_color(stream int) bool
+```
+
+### `std.zip` (`stdlib/ace/sys/zip.at`)
+
+> ACE system library — pure-Auto ZIP container (PLAN-1064 D-08 / T-04). Supported formats:
+
+```auto
+pub fn list_json(zip_path Str) Str
+pub fn read_text(zip_path Str, entry_name Str, max_bytes int) Str
+pub fn extract_entry(zip_path Str, entry_name Str, dest_path Str, max_bytes int) int
+pub fn zip_writer_new() List<int>
+pub fn zip_writer_add_stored_bytes(w List<int>, entry_name Str, data List<int>) int
+pub fn zip_writer_add_stored_text(w List<int>, entry_name Str, text Str) int
+pub fn zip_writer_finish_bytes(w List<int>, out List<int>) int
+pub fn zip_writer_write_file(w List<int>, dest_path Str) int
+```
+
+## 3. L1 AV/C 原生 Provider 骨架（`stdlib/ace/avc/`）
+
+### `avc/fs` (`stdlib/ace/avc/fs.at`)
+
+> PLAN-1219 T-03: the AV/C stdlib `fs` contract face (public API record). Sentinels match `std.ffi_frame` / `stdlib/ace/avrs/file.at`:
+
+_（无公开导出函数）_
+
+### `avc/fs` (`stdlib/ace/avc/fs.c.at`)
+
+> PLAN-1219 T-03: AV/C `fs` C provider fragment (Windows + POSIX). --- HEADER ---
+
+```auto
+int avc_file_write_byte(const uint8_t* data, uint64_t len, int32_t byte)
+int avc_file_append_byte(const uint8_t* data, uint64_t len, int32_t byte)
+int avc_file_read_len(const uint8_t* data, uint64_t len)
+int avc_file_read_byte(const uint8_t* data, uint64_t len, int32_t idx)
+bool avc_file_exists(const uint8_t* data, uint64_t len)
+int avc_file_remove(const uint8_t* data, uint64_t len)
+```
+
+### `avc/process` (`stdlib/ace/avc/process.at`)
+
+> PLAN-1219 T-03: the AV/C stdlib `process` contract face (public API record). Sentinels: -2 = empty name, -7 = invalid env name (NUL or '='), -9 = overlong,
+
+_（无公开导出函数）_
+
+### `avc/process` (`stdlib/ace/avc/process.c.at`)
+
+> PLAN-1219 T-03: AV/C `process` C provider fragment (Windows + POSIX). --- HEADER ---
+
+```auto
+int avc_proc_pid(const uint8_t* data, uint64_t len)
+int avc_proc_env_len(const uint8_t* data, uint64_t len)
+bool avc_proc_env_has(const uint8_t* data, uint64_t len)
+int avc_proc_cwd_len(const uint8_t* data, uint64_t len)
+int avc_proc_exit_normalize(const uint8_t* data, uint64_t len, int32_t code)
+```
+
+### `avc/time` (`stdlib/ace/avc/time.at`)
+
+> PLAN-1219 T-03: the AV/C stdlib `time` contract face (public API record). Monotonic and Unix-epoch millisecond timestamps split into (lo, hi) 32-bit
+
+_（无公开导出函数）_
+
+### `avc/time` (`stdlib/ace/avc/time.c.at`)
+
+> PLAN-1219 T-03: AV/C `time` C provider fragment (Windows + POSIX). --- HEADER ---
+
+```auto
+int avc_time_mono_ms_lo(const uint8_t* data, uint64_t len)
+int avc_time_mono_ms_hi(const uint8_t* data, uint64_t len)
+int avc_time_unix_ms_lo(const uint8_t* data, uint64_t len)
+int avc_time_unix_ms_hi(const uint8_t* data, uint64_t len)
+```

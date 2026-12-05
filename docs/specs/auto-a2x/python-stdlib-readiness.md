@@ -99,3 +99,25 @@
    作者属性 `error-type`（A2PY python-script 专属）与 `error-kind`/`error-span` 组成
    `python-error` 期望，经 contract/author 双侧解码并计入 check 身份（改期望使旧 PASS
    失效）。
+
+## 附：PLAN-1169 追加（language profile 的实跑能力与信封）
+
+`ac-a2py/hir-language-run-v1`（profile `language`，入口 `fn main`）是 A2PY 对共享普通语言语料的
+运行车道，收 `.at` 程序与带 `fn main` 的 `.as` 程序。截至 2026-12-04 实测并纳入
+`case-a2py-language-parity` 的能力：
+
+- **调度面**：`__sched_*` 内建降低到追加的 Python 调度运行时（`a2x-python/src/sched.rs`，A2R 调度
+  运行时的对应物）：每任务链一个 OS 线程、有界 FIFO 邮箱与发送方背压、单消费者 ask/reply、惰性
+  future、出口有序排空。任务按 spawn 序交接，每个 handler 运行到其下一个阻塞等待，后来的任务才
+  观察（AV 的确定性逐任务顺序）。被 await 的 future 体内 trap 作为可捕获语言错误传到等待端；
+  ask 的 handler 未回复即返回时，其 future 以 `task closed without replying` 结束。
+- **生成器**：`~Iter<T>` 的迭代器记录是共享句柄——复制别名同一生成器帧，句柄自身 drop 不释放；
+  `close` 在句柄副本上跑 finally 链并观察调用方的对象。
+- **信封**：程序结果以 stdout 的 `value:<n>` 行报告、退出 0；可捕获语言错误为 `trap:<Name>` 行；
+  Python 进程非零退出在父侧判为 `run/a2x.program-exit`，捕获的流进入 detail 供 `message-contains`
+  断言原因；降低期拒绝为 `backend` 阶段的 `a2x.*` 码。
+- **所有权**：移动后的根或其视图再读取是降低期的 `use-after-move` 拒绝（AV 的
+  `mir.use-after-move` / `mir.mut-conflict`）；把动态对象存入自身或其可达处是运行期 `ObjectCycle`。
+- **provider**：声明 Rust provider 的行，worker 把备好的 provider DLL 暂存到生成的 Python 文件集
+  目录，由 ctypes 桥按绝对路径加载。C provider 在 A2X 各车道域外（`a2x.foreign-kind`）。
+- **记录 seed**：`float/double` 等标量字段不再被具名拒绝，按原类型直通。

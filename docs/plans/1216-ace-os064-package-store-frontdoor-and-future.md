@@ -90,3 +90,13 @@ total_steps: 5
 - **`A18` (`018-book-reader` `dynamic` 内建类型词)**：`packages/binding.rs`、`resolve.rs`、`age_package.rs`、`age_component.rs` 将未遮蔽的 `dynamic` 作为 `VT::Dyn` 内建类型别名并启用 `SourceProfile::Auto`。
 - **`A25` (`026-database` Store 扁平记录元素克隆)**：`resolve.rs` 允许 `age_package` 下含纯文本/布尔/数值字段的扁平记录元素局部读取（与 `legacy_widget` 同规则），普通 Auto `source.view-escape` 保持不变。
 - **回归测试**：`experimental/ace/crates/core/tests/cases/plan1216_wave3.rs`（2 用例）+ `experimental/ace/crates/av/tests/cases/plan1216_wave3_av.rs`（1 用例）全绿。
+
+## Wave 5e 实施记录（零语法哈希变更）
+
+- **`A14` (`List<Record>` 物化入 `List<Dyn>` / `List<Object>`)**：`crates/av-core/src/av.rs` `dyn_materialize_to` 线程化传递 `st/limits/cancel/started`（返回 `Result<Option<Value>, ExecOutcome>`），新增 `(Value::Record(r), DynType::Object)` 与 `(Value::Record(r), DynType::Dyn)` 臂——经 `resolve_dyn_type` 解析记录描述符后通过 `record_as_object` 转为 `Value::Object`（`Dyn` 臂再经 `DynValue::pack(..., DynType::Object)` 装箱），使 `auto-weather` 等应用将 `List<HourPoint>`/`List<DayPoint>` 赋给未定型模型列表 `.hourly`/`.daily` 后在 handler 与 view 循环读取字段时不再触发 `DynTypeMismatch`。
+- **回归测试**：`experimental/ace/crates/av/tests/cases/plan1216_wave5e_av.rs`（2 用例：正例验证 `List<Row>` 赋入 `var items = []` 后遍历渲染；反例验证类型不匹配读取仍以 `DynTypeMismatch` 陷阱拒绝）。
+
+## Wave 5f 实施记录（零语法哈希变更）
+
+- **`A27` (`ObjectGet` 支持 `Value::Dyn(Value::Record)`)**：`crates/av-core/src/av.rs` `MirInstr::ObjectGet` 新增 `(Value::Record(record), DynType::Record { fields, .. })` 臂——解析文本键并匹配记录字段，按 `field.ty.reify_subtype(d.ty())` 经 `DynValue::pack(own_text_deep(raw_val), field_ty)` 返回装箱 `Dyn` 值；缺键返回 `TrapKind::ObjectMissing`，打包/非对象标量仍返回 `TrapKind::DynTypeMismatch`。解除 `auto-charts` `line_chart.at` / `area_chart.at` / `donut_chart.at` 在 `d[f]` / `d[iname]` / `d[.field]` 上的 `DynTypeMismatch`。
+- **回归测试**：`experimental/ace/crates/av/tests/cases/plan1216_wave5f_av.rs`（3 用例：正例 `r[ks]`/`r[ki]`、缺键 `ObjectMissing`、标量 `Dyn(I32)` `DynTypeMismatch`）。

@@ -1,0 +1,7 @@
+// ACE system library — opt-in network poll platform shim (PLAN-1234).
+// Kept in stdlib_netpoll_files() so CAP_NET_READ ("platform.net.read") is
+// only required when std.netpoll is explicitly used.
+
+pub fn pf_net_poll_ready(region int, count int, timeout_ms int) int {
+    return net_poll_ready(region, count, timeout_ms)
+}

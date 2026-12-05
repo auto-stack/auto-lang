@@ -158,6 +158,24 @@ recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 0
 
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+
+```text
+6
+7
+2
+value:0
+```
+
+
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
@@ -341,6 +359,23 @@ exit: 0
 2.5
 ```
 
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+6
+7
+2.5
+value:0
+```
+
+
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
@@ -401,6 +436,15 @@ stage: "resolve"
 code: "source.operator-unbound"
 message-contains: "no `+` of `Tensor` takes a right operand of type `i32` (declared for f32)"
 
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.operator-unbound"
+
+
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
@@ -449,6 +493,15 @@ stage: "resolve"
 code: "source.operator-unbound"
 message-contains: "operator `-` is not defined for `Tensor`"
 
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.operator-unbound"
+
+
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
@@ -495,6 +548,15 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "resolve"
 code: "source.type-mismatch"
 message-contains: "binary `+` requires same-type numeric operands (f32 vs record)"
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.type-mismatch"
+
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
@@ -543,6 +605,15 @@ stage: "resolve"
 code: "source.operator-method"
 message-contains: "operator method `+` is called by its operator (`a + b`), not by name"
 
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.operator-method"
+
+
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
@@ -587,6 +658,15 @@ stage: "parse"
 code: "source.operator-method"
 message-contains: "an operator method is a readonly instance method declared in an `ext` block"
 
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "parse"
+code: "source.operator-method"
+
+
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
@@ -629,6 +709,15 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "parse"
 code: "source.unsupported"
 message-contains: "`ext` is not part of this source profile"
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "parse"
+code: "source.unsupported"
+
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
@@ -678,6 +767,15 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "resolve"
 code: "source.operator-ambiguous"
 message-contains: "operator `+` of `Tensor` for a right operand of type `f32` is declared more than once"
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.operator-ambiguous"
+
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"

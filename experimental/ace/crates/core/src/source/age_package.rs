@@ -1978,9 +1978,24 @@ pub fn compile_age_package_event_program_with_node(
             })
         })
         .collect();
+    let entry_pkg = entry.split_once("::").map(|(p, _)| p);
+    let legacy_component_pkgs: std::collections::BTreeSet<&str> = product
+        .age_components
+        .iter()
+        .filter(|component| component.node.legacy_widget)
+        .filter_map(|component| component.module.split_once("::").map(|(p, _)| p))
+        .filter(|pkg| Some(*pkg) != entry_pkg)
+        .collect();
     let mut numeric_promote = legacy_widgets.clone();
     if !legacy_widgets.is_empty() {
         for segment in &product.bound.segments {
+            if legacy_component_pkgs.contains(segment.package.as_str()) {
+                numeric_promote.push(Span {
+                    start: segment.start,
+                    end: segment.start + segment.source.len(),
+                });
+                continue;
+            }
             for (start, end) in use_statement_lines(&segment.source) {
                 numeric_promote.push(Span {
                     start: segment.start + start,
@@ -2253,9 +2268,24 @@ fn compile_age_package_mode(
     // 同型（`plan981_age_package_av::p107_legacy_chart_coordinates_widen_...`
     // 的负控继续成立）。只放宽数值提升，文本/所有权语义仍走 widget 跨度
     //（`CollTables::legacy_age_widget_at`）。
+    let entry_pkg = entry.split_once("::").map(|(p, _)| p);
+    let legacy_component_pkgs: std::collections::BTreeSet<&str> = product
+        .age_components
+        .iter()
+        .filter(|component| component.node.legacy_widget)
+        .filter_map(|component| component.module.split_once("::").map(|(p, _)| p))
+        .filter(|pkg| Some(*pkg) != entry_pkg)
+        .collect();
     let mut numeric_promote = legacy_widgets.clone();
     if !legacy_widgets.is_empty() {
         for segment in &product.bound.segments {
+            if legacy_component_pkgs.contains(segment.package.as_str()) {
+                numeric_promote.push(Span {
+                    start: segment.start,
+                    end: segment.start + segment.source.len(),
+                });
+                continue;
+            }
             for (start, end) in use_statement_lines(&segment.source) {
                 numeric_promote.push(Span {
                     start: segment.start + start,
@@ -4513,14 +4543,25 @@ fn walk_widget_sites(
                 )));
             }
         }
-        let scope: BTreeSet<_> = directories.keys().copied().chain([own_package]).collect();
-        let widgets: Vec<_> = scope
+        let mut package_tiers: Vec<&str> = vec![own_package];
+        for declaration in node.package_imports.iter().rev() {
+            let name = declaration.package.name.as_str();
+            if !package_tiers.contains(&name) {
+                package_tiers.push(name);
+            }
+        }
+        let visible_widgets = |pkg_name: &str| {
+            supplied
+                .get(pkg_name)
+                .into_iter()
+                .flatten()
+                .filter(|target| {
+                    target.node.legacy_widget || target.node.public || target.module == component.module
+                })
+        };
+        let widgets: Vec<_> = package_tiers
             .iter()
-            .filter_map(|name| supplied.get(name))
-            .flatten()
-            .filter(|target| {
-                target.node.legacy_widget || target.node.public || target.module == component.module
-            })
+            .flat_map(|name| visible_widgets(name))
             .collect();
         let mut use_index = 0;
         let mut work: Vec<_> = node
@@ -4542,16 +4583,21 @@ fn walk_widget_sites(
                         if import.bound_name() != element.tag {
                             return None;
                         }
-                        let [module, name] = import.path.as_slice() else {
-                            return None;
+                        let (pkg, module, name): (&str, String, &str) = match import.path.as_slice()
+                        {
+                            [module, name] => (own_package, module.clone(), name.as_str()),
+                            [pkg, rest @ .., name] if !rest.is_empty() => {
+                                (pkg.as_str(), rest.join("."), name.as_str())
+                            }
+                            _ => return None,
                         };
-                        supplied.get(own_package)?.iter().copied().find(|target| {
+                        supplied.get(pkg)?.iter().copied().find(|target| {
                             target
                                 .module
                                 .split_once("::")
                                 .is_some_and(|(_, id)| id == module)
-                                && target.node.authored_name == *name
-                                && target.node.legacy_widget
+                                && target.node.authored_name == name
+                                && (target.node.legacy_widget || target.node.public)
                         })
                     });
                     if imported_widget.is_none()
@@ -4563,23 +4609,33 @@ fn walk_widget_sites(
                     let specialized = sites
                         .get(&(component.module.clone(), element.span.start))
                         .map(|&index| &components[index]);
-                    let mut matching = widgets.iter().copied().filter(|target| {
-                        specialized.map_or_else(
-                            || {
-                                imported_widget.map_or_else(
-                                    || widget_tag_matches(&element.tag, &target.node.name.name),
-                                    |selected| {
-                                        selected.module == target.module
-                                            && selected.node.name.name == target.node.name.name
-                                    },
-                                )
-                            },
-                            |selected| {
-                                selected.module == target.module
-                                    && selected.node.name.name == target.node.name.name
-                            },
-                        )
-                    });
+                    let matches_vec: Vec<_> = if let Some(selected) = specialized {
+                        if widgets.iter().any(|target| {
+                            selected.module == target.module
+                                && selected.node.name.name == target.node.name.name
+                        }) || imported_widget.is_some()
+                        {
+                            vec![selected]
+                        } else {
+                            Vec::new()
+                        }
+                    } else if let Some(selected) = imported_widget {
+                        vec![selected]
+                    } else {
+                        let mut tier_matches = Vec::new();
+                        for pkg_name in &package_tiers {
+                            let found: Vec<_> = visible_widgets(pkg_name)
+                                .copied()
+                                .filter(|target| widget_tag_matches(&element.tag, &target.node.name.name))
+                                .collect();
+                            if !found.is_empty() {
+                                tier_matches = found;
+                                break;
+                            }
+                        }
+                        tier_matches
+                    };
+                    let mut matching = matches_vec.into_iter();
                     let Some(target) = matching.next() else {
                         if let Some(import) = node.package_imports.iter().find(|import| {
                             !available_packages.contains(import.package.name.as_str())

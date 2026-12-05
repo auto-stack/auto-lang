@@ -120,6 +120,13 @@ const PY_RECIPE: &str = "ac-a2py/hir-scalar-emit-v1";
 const PY_RT_RECIPE: &str = "ac-a2py/hir-record-text-emit-v1";
 const PY_COLL_RECIPE: &str = "ac-a2py/hir-collections-emit-v1";
 const PY_STDLIB_RUN_RECIPE: &str = "ac-a2py/hir-stdlib-run-v1";
+/// PLAN-1169: the ordinary-language Python RUN lane (the A2R
+/// `hir-language-run-v1` recipe's twin; served by `run-py` on the
+/// `language` profile).
+const PY_LANG_RUN_RECIPE: &str = "ac-a2py/hir-language-run-v1";
+/// PLAN-1169: the source name of the module-globals entry wrapper fragment
+/// (a module with module-scope globals enters through it).
+const LANG_ENTRY: &str = "lang_entry";
 /// PLAN-976: the TypeScript/JavaScript channels (one shared provider crate;
 /// each manifest carries its concrete `backend`). Dispatched by the
 /// `daily-emit-ts`/`run-ts` ops with `target_lang` selecting the leg.
@@ -703,43 +710,7 @@ fn emit(v: &serde_json::Value) -> EmitOutcome {
     // `console.stdout`) is the named `verify/host.unauthorized` rejection —
     // the same obligation the AV lane enforces, never a silent success.
     if profile == "language" {
-        let mut denied: Option<(&str, usize)> = None;
-        let bytes = src.as_bytes();
-        for (needle, cap) in [("eprint(", "console.stderr"), ("print(", "console.stdout")] {
-            let mut from = 0;
-            while let Some(off) = src[from..].find(needle) {
-                let at = from + off;
-                // `print(` inside `eprint(` is not a stdout call
-                let preceded_by_e = at > 0 && bytes[at - 1] == b'e';
-                if !(needle == "print(" && preceded_by_e)
-                    && !caps.iter().any(|c| c == cap)
-                {
-                    denied = Some((cap, at));
-                    break;
-                }
-                from = at + needle.len();
-            }
-            if denied.is_some() {
-                break;
-            }
-        }
-        if let Some((cap, at)) = denied {
-            let d = ace_core::atom_text::Diagnostic::new(
-                ace_core::atom_text::Stage::Verify,
-                "host.unauthorized",
-                format!("`{cap}` is not granted for this console call"),
-                ace_core::atom_text::Span { start: at, end: at + 1 },
-            );
-            let path = v["source_path"].as_str().unwrap_or("");
-            fail_source_diagnostics(
-                "frontend diagnostics: host.unauthorized",
-                path,
-                &src,
-                &source_sha256,
-                &profile,
-                &[d],
-            );
-        }
+        language_console_admission(v, &src, &caps);
     }
     // PLAN-1116 (T-03): a prepared foreign provider closure rides the
     // request on the language lane only.
@@ -769,185 +740,7 @@ fn emit(v: &serde_json::Value) -> EmitOutcome {
         // prepared foreign provider rides the request through the shared
         // admitted-foreign front door (the same checked closure the AV
         // lane binds; the run phase never compiles).
-        "language" => {
-            // PLAN-1168 T-03: the source file NAME carries the dialect
-            // (`.as` = script mode → script-error semantics); the request's
-            // source_path basename is the compile identity.
-            let module_path = v
-                .get("source_path")
-                .and_then(|p| p.as_str())
-                .and_then(|p| std::path::Path::new(p).file_name())
-                .and_then(|n| n.to_str())
-                .map(|n| n.to_string())
-                .unwrap_or_else(|| "a2x-worker".to_string());
-            // PLAN-1168 T-04: the PACKAGE front door (`package` request key).
-            // Module-scope globals and `use` module graphs need the package
-            // binder/init graph — the ordinary Auto resolver + language HIR
-            // (`compile_package_product_auto`), whose checked module feeds the
-            // SAME semantic view the single-source door yields.
-            if let Some(package) = v.get("package").and_then(|p| p.as_str()) {
-                let stem = std::path::Path::new(v["source_path"].as_str().unwrap_or("main.at"))
-                    .file_stem()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("main");
-                let mut inputs = vec![ace_core::source::packages::PackageModuleInput {
-                    package: package.to_string(),
-                    version: "1.0.0".into(),
-                    id: stem.to_string(),
-                    source: src.clone(),
-                    provider: None,
-                }];
-                // Additional modules (fixtures/imports) ride `files`; each
-                // names its PACKAGE (`use <pkg>.<module>...` derived by the
-                // caller) and falls back to the request's package.
-                if let Some(files) = v.get("files").and_then(|f| f.as_array()) {
-                    for file in files {
-                        let Some(path) = file.get("path").and_then(|p| p.as_str()) else {
-                            continue;
-                        };
-                        let Some(text) = file.get("text").and_then(|t| t.as_str()) else {
-                            continue;
-                        };
-                        let Some(id) = file
-                            .get("id")
-                            .and_then(|i| i.as_str())
-                            .map(|i| i.to_string())
-                            .or_else(|| {
-                                std::path::Path::new(path)
-                                    .file_stem()
-                                    .and_then(|s| s.to_str())
-                                    .map(|s| s.to_string())
-                            })
-                        else {
-                            continue;
-                        };
-                        if id == stem {
-                            continue;
-                        }
-                        let file_package = file
-                            .get("package")
-                            .and_then(|p| p.as_str())
-                            .unwrap_or(package);
-                        inputs.push(ace_core::source::packages::PackageModuleInput {
-                            package: file_package.to_string(),
-                            version: "1.0.0".into(),
-                            id: id.to_string(),
-                            source: text.to_string(),
-                            provider: None,
-                        });
-                    }
-                }
-                let entry_key = format!("{package}::{stem}");
-                // PLAN-1168 T-04: package-side CT demands (`#{...}` in any
-                // module) are served by the same CT service the single-source
-                // path runs, through the package prepare hook.
-                let any_ct = src.contains('#')
-                    || v.get("files")
-                        .and_then(|f| f.as_array())
-                        .map(|files| {
-                            files.iter().any(|f| {
-                                f.get("text")
-                                    .and_then(|t| t.as_str())
-                                    .is_some_and(|t| t.contains('#'))
-                            })
-                        })
-                        .unwrap_or(false);
-                let ct_src = src.clone();
-                let ct_caps = caps.clone();
-                let ct_path = module_path.clone();
-                match ace_source_query::modules::packages::compile_package_product_auto_prepared(
-                    &inputs,
-                    &entry_key,
-                    &caps,
-                    ace_core::source::cst::FrontBudget::WORK_OWNED_64MIB,
-                    move |bound| {
-                        if !any_ct {
-                            return Ok(());
-                        }
-                        let mut service = ace_source_cte::CtService::for_auto(
-                            ace_source_cte::MemoryEnvelopeSink::new(),
-                            ct_caps.clone(),
-                        );
-                        let _counters = service.counters();
-                        ace_source_cte::product::prepare_auto_ct(
-                            &mut service,
-                            &mut bound.program,
-                            &ct_src,
-                            &ct_path,
-                            &ct_caps,
-                        )
-                    },
-                ) {
-                    Ok(product) => {
-                        // PLAN-981's frozen pattern: the binder's global facts
-                        // pin the ModuleGlobalsPlan on the checked module; the
-                        // scalar-global representation is the flattened
-                        // single-module program + that plan.
-                        let mut product = product;
-                        let plan = ace_core::verify::ModuleGlobalsPlan {
-                            init_order: product.bound.init_order.clone(),
-                            init_fns: product
-                                .bound
-                                .module_init_order
-                                .iter()
-                                .filter_map(|k| product.bound.module_init_fns.get(k).cloned())
-                                .collect(),
-                            facts: product
-                                .bound
-                                .globals
-                                .iter()
-                                .map(|(sym, decl)| ace_core::verify::GlobalFact {
-                                    symbol: sym.clone(),
-                                    name: decl.name.clone(),
-                                    mutable: decl.mutable,
-                                })
-                                .collect(),
-                        };
-                        product.compiled.checked.set_module_globals(plan);
-                        Ok(product.compiled)
-                    }
-                    Err(ds) => Err(ds.into_iter().map(|d| d.diagnostic).collect()),
-                }
-            } else {
-                match &foreign {
-                Some((admitted, _, _)) => ace_core::source::adapter::compile_language_source_with_foreign(
-                    &src,
-                    &module_path,
-                    &caps,
-                    admitted,
-                ),
-                None => ace_core::source::adapter::compile_language_source_prepared(
-                    &src,
-                    &module_path,
-                    &caps,
-            |program, projected_source, has_instances| {
-                if has_instances {
-                    ace_source_query::instantiate_auto_program(program, &module_path, &caps)?;
-                }
-                if src.contains('#') {
-                    // PLAN-1168 T-03: the CT service carries the request's
-                    // capability axes (the AV lane's own constructor), so
-                    // meta/capability diagnostics match the declared caps.
-                    let mut service = ace_source_cte::CtService::for_auto(
-                        ace_source_cte::MemoryEnvelopeSink::new(),
-                        caps.clone(),
-                    );
-                    let _counters = service.counters();
-                    ace_source_cte::product::prepare_auto_ct(
-                        &mut service,
-                        program,
-                        projected_source,
-                        &module_path,
-                        &caps,
-                    )
-                } else {
-                    Ok(())
-                }
-            },
-            ),
-            }
-            }
-        }
+        "language" => compile_language_source(v, &src, &caps, foreign.as_ref()),
         other => fail(&format!("unknown source profile `{}`", other)),
     };
     let compiled = match compiled {
@@ -1041,6 +834,245 @@ fn emit(v: &serde_json::Value) -> EmitOutcome {
         recipe: RECIPE.to_string(),
         hir_domain: view.domain.as_str().to_string(),
         foreign_lib: foreign.map(|(_, out, dll)| (out, dll)),
+    }
+}
+
+/// PLAN-1168 T-05 (review repair) / PLAN-1169: console authorization is
+/// verified BEFORE the program is compiled/scheduled. An async body's
+/// `eprint` without the `console.stderr` grant (or `print` without
+/// `console.stdout`) is the named `verify/host.unauthorized` rejection —
+/// the same obligation the AV lane enforces, never a silent success.
+fn language_console_admission(v: &serde_json::Value, src: &str, caps: &[String]) {
+    let mut denied: Option<(&str, usize)> = None;
+    let bytes = src.as_bytes();
+    for (needle, cap) in [("eprint(", "console.stderr"), ("print(", "console.stdout")] {
+        let mut from = 0;
+        while let Some(off) = src[from..].find(needle) {
+            let at = from + off;
+            // `print(` inside `eprint(` is not a stdout call
+            let preceded_by_e = at > 0 && bytes[at - 1] == b'e';
+            if !(needle == "print(" && preceded_by_e) && !caps.iter().any(|c| c == cap) {
+                denied = Some((cap, at));
+                break;
+            }
+            from = at + needle.len();
+        }
+        if denied.is_some() {
+            break;
+        }
+    }
+    if let Some((cap, at)) = denied {
+        let d = ace_core::atom_text::Diagnostic::new(
+            ace_core::atom_text::Stage::Verify,
+            "host.unauthorized",
+            format!("`{cap}` is not granted for this console call"),
+            ace_core::atom_text::Span { start: at, end: at + 1 },
+        );
+        let path = v["source_path"].as_str().unwrap_or("");
+        fail_source_diagnostics(
+            "frontend diagnostics: host.unauthorized",
+            path,
+            src,
+            &sha256_hex(src.as_bytes()),
+            "language",
+            &[d],
+        );
+    }
+}
+
+/// PLAN-1115/1168/1169: the ordinary-language front door shared by the
+/// A2R and A2PY run lanes — the single-source door (instances + CT hooks,
+/// the optional prepared foreign provider) or the PACKAGE door when the
+/// request names a package (module graphs, module-scope globals). The
+/// source file NAME carries the dialect (`.as` = script mode).
+fn compile_language_source(
+    v: &serde_json::Value,
+    src: &str,
+    caps: &[String],
+    foreign: Option<&(
+        ace_foreign_contract::manual::AdmittedForeign,
+        String,
+        String,
+    )>,
+) -> Result<ace_core::source::CompiledSource, Vec<ace_core::atom_text::Diagnostic>> {
+    // PLAN-1168 T-03: the source file NAME carries the dialect
+    // (`.as` = script mode → script-error semantics); the request's
+    // source_path basename is the compile identity.
+    let module_path = v
+        .get("source_path")
+        .and_then(|p| p.as_str())
+        .and_then(|p| std::path::Path::new(p).file_name())
+        .and_then(|n| n.to_str())
+        .map(|n| n.to_string())
+        .unwrap_or_else(|| "a2x-worker".to_string());
+    // PLAN-1168 T-04: the PACKAGE front door (`package` request key).
+    // Module-scope globals and `use` module graphs need the package
+    // binder/init graph — the ordinary Auto resolver + language HIR
+    // (`compile_package_product_auto`), whose checked module feeds the
+    // SAME semantic view the single-source door yields.
+    if let Some(package) = v.get("package").and_then(|p| p.as_str()) {
+        let stem = std::path::Path::new(v["source_path"].as_str().unwrap_or("main.at"))
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("main");
+        let mut inputs = vec![ace_core::source::packages::PackageModuleInput {
+            package: package.to_string(),
+            version: "1.0.0".into(),
+            id: stem.to_string(),
+            source: src.to_string(),
+            provider: None,
+        }];
+        // Additional modules (fixtures/imports) ride `files`; each
+        // names its PACKAGE (`use <pkg>.<module>...` derived by the
+        // caller) and falls back to the request's package.
+        if let Some(files) = v.get("files").and_then(|f| f.as_array()) {
+            for file in files {
+                let Some(path) = file.get("path").and_then(|p| p.as_str()) else {
+                    continue;
+                };
+                let Some(text) = file.get("text").and_then(|t| t.as_str()) else {
+                    continue;
+                };
+                let Some(id) = file
+                    .get("id")
+                    .and_then(|i| i.as_str())
+                    .map(|i| i.to_string())
+                    .or_else(|| {
+                        std::path::Path::new(path)
+                            .file_stem()
+                            .and_then(|s| s.to_str())
+                            .map(|s| s.to_string())
+                    })
+                else {
+                    continue;
+                };
+                if id == stem {
+                    continue;
+                }
+                let file_package = file
+                    .get("package")
+                    .and_then(|p| p.as_str())
+                    .unwrap_or(package);
+                inputs.push(ace_core::source::packages::PackageModuleInput {
+                    package: file_package.to_string(),
+                    version: "1.0.0".into(),
+                    id: id.to_string(),
+                    source: text.to_string(),
+                    provider: None,
+                });
+            }
+        }
+        let entry_key = format!("{package}::{stem}");
+        // PLAN-1168 T-04: package-side CT demands (`#{...}` in any
+        // module) are served by the same CT service the single-source
+        // path runs, through the package prepare hook.
+        let any_ct = src.contains('#')
+            || v.get("files")
+                .and_then(|f| f.as_array())
+                .map(|files| {
+                    files.iter().any(|f| {
+                        f.get("text")
+                            .and_then(|t| t.as_str())
+                            .is_some_and(|t| t.contains('#'))
+                    })
+                })
+                .unwrap_or(false);
+        let ct_src = src;
+        let ct_caps = caps.to_vec();
+        let ct_path = module_path.clone();
+        match ace_source_query::modules::packages::compile_package_product_auto_prepared(
+            &inputs,
+            &entry_key,
+            &caps,
+            ace_core::source::cst::FrontBudget::WORK_OWNED_64MIB,
+            move |bound| {
+                if !any_ct {
+                    return Ok(());
+                }
+                let mut service = ace_source_cte::CtService::for_auto(
+                    ace_source_cte::MemoryEnvelopeSink::new(),
+                    ct_caps.to_vec(),
+                );
+                let _counters = service.counters();
+                ace_source_cte::product::prepare_auto_ct(
+                    &mut service,
+                    &mut bound.program,
+                    &ct_src,
+                    &ct_path,
+                    &ct_caps,
+                )
+            },
+        ) {
+            Ok(product) => {
+                // PLAN-981's frozen pattern: the binder's global facts
+                // pin the ModuleGlobalsPlan on the checked module; the
+                // scalar-global representation is the flattened
+                // single-module program + that plan.
+                let mut product = product;
+                let plan = ace_core::verify::ModuleGlobalsPlan {
+                    init_order: product.bound.init_order.clone(),
+                    init_fns: product
+                        .bound
+                        .module_init_order
+                        .iter()
+                        .filter_map(|k| product.bound.module_init_fns.get(k).cloned())
+                        .collect(),
+                    facts: product
+                        .bound
+                        .globals
+                        .iter()
+                        .map(|(sym, decl)| ace_core::verify::GlobalFact {
+                            symbol: sym.clone(),
+                            name: decl.name.clone(),
+                            mutable: decl.mutable,
+                        })
+                        .collect(),
+                };
+                product.compiled.checked.set_module_globals(plan);
+                Ok(product.compiled)
+            }
+            Err(ds) => Err(ds.into_iter().map(|d| d.diagnostic).collect()),
+        }
+    } else {
+        match foreign {
+            Some((admitted, _, _)) => {
+                ace_core::source::adapter::compile_language_source_with_foreign(
+                    &src,
+                    &module_path,
+                    &caps,
+                    admitted,
+                )
+            }
+            None => ace_core::source::adapter::compile_language_source_prepared(
+                &src,
+                &module_path,
+                &caps,
+                |program, projected_source, has_instances| {
+                    if has_instances {
+                        ace_source_query::instantiate_auto_program(program, &module_path, &caps)?;
+                    }
+                    if src.contains('#') {
+                        // PLAN-1168 T-03: the CT service carries the request's
+                        // capability axes (the AV lane's own constructor), so
+                        // meta/capability diagnostics match the declared caps.
+                        let mut service = ace_source_cte::CtService::for_auto(
+                            ace_source_cte::MemoryEnvelopeSink::new(),
+                            caps.to_vec(),
+                        );
+                        let _counters = service.counters();
+                        ace_source_cte::product::prepare_auto_ct(
+                            &mut service,
+                            program,
+                            projected_source,
+                            &module_path,
+                            &caps,
+                        )
+                    } else {
+                        Ok(())
+                    }
+                },
+            ),
+        }
     }
 }
 
@@ -1770,6 +1802,21 @@ fn emit_py(v: &serde_json::Value) -> (EmitOutcome, ace_a2x_core::FileSet) {
                 &src, user_path, &caps, &foreign,
             )
         }
+        // PLAN-1169: the ordinary-language face — the SAME front door the
+        // A2R run lane runs (instances, CT hooks, package modules, prepared
+        // foreign providers), lowered by the Python target provider.
+        "language" => {
+            if v["op"] != "run-py" || v["recipe"] != PY_LANG_RUN_RECIPE {
+                fail("a2py.admission: the language profile requires the language run recipe");
+            }
+            language_console_admission(v, &src, &caps);
+            let foreign = if v.get("foreign").is_some() {
+                Some(load_prepared_foreign(v))
+            } else {
+                None
+            };
+            compile_language_source(v, &src, &caps, foreign.as_ref())
+        }
         "core" => compile_source(&src, "a2x-worker", &caps),
         "scalar" => compile_scalar_product_934(&src, &caps),
         "record" => compile_record_source(&src, "a2x-worker", &caps),
@@ -1777,7 +1824,7 @@ fn emit_py(v: &serde_json::Value) -> (EmitOutcome, ace_a2x_core::FileSet) {
         "text-record" => compile_text_record_source(&src, "a2x-worker", &caps),
         "collections" => compile_collections_source(&src, "a2x-worker", &caps),
         other => fail(&format!(
-            "a2x.domain: the Python channel serves core/scalar/record/text/text-record/collections, not `{}`",
+            "a2x.domain: the Python channel serves core/scalar/record/text/text-record/collections/python-script/language, not `{}`",
             other
         )),
     };
@@ -1801,12 +1848,19 @@ fn emit_py(v: &serde_json::Value) -> (EmitOutcome, ace_a2x_core::FileSet) {
     };
     let view = match SemanticView::from_checked(&compiled.checked) {
         Ok(v) => v,
-        Err(e) => fail(&format!("{}: {}", e.code, e.detail)),
+        Err(e) => fail_at("lowering", &format!("{}: {}", e.code, e.detail)),
     };
+    // PLAN-1169: the language entry obeys the A2R lane's own entry rule
+    // (a free, parameterless `main` resulting in i32 or unit).
+    if profile == "language" {
+        if let Err(e) = view.entry_language(&entry) {
+            fail_at("lowering", &format!("lowering: entry: {}", e.detail));
+        }
+    }
     let provider = ace_a2x_python::PythonTargetProvider;
     let family = match profile.as_str() {
         "record" | "text" | "text-record" => Family::RecordText,
-        "collections" | "python-script" => Family::Collections,
+        "collections" | "python-script" | "language" => Family::Collections,
         _ => Family::Scalar,
     };
     let expected_schema = match family {
@@ -1819,7 +1873,8 @@ fn emit_py(v: &serde_json::Value) -> (EmitOutcome, ace_a2x_core::FileSet) {
             if r == PY_RECIPE
                 || r == PY_RT_RECIPE
                 || r == PY_COLL_RECIPE
-                || r == PY_STDLIB_RUN_RECIPE =>
+                || r == PY_STDLIB_RUN_RECIPE
+                || r == PY_LANG_RUN_RECIPE =>
         {
             r
         }
@@ -1832,25 +1887,43 @@ fn emit_py(v: &serde_json::Value) -> (EmitOutcome, ace_a2x_core::FileSet) {
     };
     let runtime = match provider.runtime_source(&view, family) {
         Ok(r) => r,
-        Err(e) => fail(&format!("{}: {}", e.code, e.detail)),
+        Err(e) => fail_at("lowering", &format!("{}: {}", e.code, e.detail)),
     };
     let fns: Vec<&ace_a2x_core::FnFacts<'_>> = view
         .functions()
         .iter()
         .filter(|f| view.py_ops().is_none() || !ace_a2x_python::provider::is_py_lane_helper(f.name))
         .collect();
-    let texts = match provider.produce_fragments(&view, &fns, family) {
+    let texts = match if profile == "language" {
+        // PLAN-1169: the language channel lowers through the Collections
+        // surface WITH the cross-frame error slot enabled.
+        fns.iter()
+            .map(|f| ace_a2x_python::lower::lower_language_fn_py(&view, f))
+            .collect::<Result<Vec<_>, _>>()
+            .map(|fs| fs.iter().map(ace_a2x_python::lower::print_fragment).collect::<Vec<_>>())
+    } else {
+        provider.produce_fragments(&view, &fns, family)
+    } {
         Ok(t) => t,
-        Err(e) => fail(&format!("{}: {}", e.code, e.detail)),
+        Err(e) => fail_at("lowering", &format!("{}: {}", e.code, e.detail)),
     };
     let mut sem_fps = Vec::with_capacity(fns.len());
     for f in &fns {
         match ace_a2x_core::semantic_fingerprint(&view, f) {
             Ok(fp) => sem_fps.push(fp),
-            Err(e) => fail(&format!("{}: {}", e.code, e.detail)),
+            // PLAN-1169: the store serializer covers the product channels'
+            // operand surface; the language lane is never stored, so a
+            // refusal there (e.g. a unit-typed operand) is not a lowering
+            // fact. The declaration's canonical signature stands in.
+            Err(_) if profile == "language" => {
+                sem_fps.push(sha256_hex(
+                    format!("a2x-lang/1|{}|{}", f.source_name, view.canonical_signature(f)).as_bytes(),
+                ))
+            }
+            Err(e) => fail_at("lowering", &format!("{}: {}", e.code, e.detail)),
         }
     }
-    let frags: Vec<FragmentText<'_>> = fns
+    let mut frags: Vec<FragmentText<'_>> = fns
         .iter()
         .zip(texts.iter())
         .zip(sem_fps.iter())
@@ -1863,8 +1936,31 @@ fn emit_py(v: &serde_json::Value) -> (EmitOutcome, ace_a2x_core::FileSet) {
         .collect();
     let prelude_seed = match provider.capture_prelude_seed(&view, family) {
         Ok(s) => s,
-        Err(e) => fail(&format!("{}: {}", e.code, e.detail)),
+        Err(e) => fail_at("lowering", &format!("{}: {}", e.code, e.detail)),
     };
+    // PLAN-1169: a module with module-scope globals enters through the
+    // wrapper that runs the binder's init chain first.
+    let (wrapper_text, wrapper_fp, entry) = if profile == "language" {
+        let entry_fn = ace_a2x_python::py_fn_name(&entry);
+        match ace_a2x_python::lower::language_globals_fragment(&view, &entry_fn) {
+            Ok(Some(text)) => {
+                let fp = sha256_hex(text.as_bytes());
+                (Some(text), Some(fp), LANG_ENTRY.to_string())
+            }
+            Ok(None) => (None, None, entry),
+            Err(e) => fail_at("lowering", &format!("{}: {}", e.code, e.detail)),
+        }
+    } else {
+        (None, None, entry)
+    };
+    if let (Some(text), Some(fp)) = (wrapper_text.as_ref(), wrapper_fp.as_ref()) {
+        frags.push(FragmentText {
+            def_index: usize::MAX,
+            source_name: LANG_ENTRY,
+            sem_fp: fp,
+            text,
+        });
+    }
     let fileset = match provider.assemble_fileset(FilesetRequest {
         entry: &entry,
         input_hash: &compiled.input_hash,
@@ -1877,7 +1973,7 @@ fn emit_py(v: &serde_json::Value) -> (EmitOutcome, ace_a2x_core::FileSet) {
         source_sha256: Some(&source_sha256),
     }) {
         Ok(fs) => fs,
-        Err(e) => fail(&format!("{}: {}", e.code, e.detail)),
+        Err(e) => fail_at("lowering", &format!("{}: {}", e.code, e.detail)),
     };
     if let Err(reason) = ace_a2x_python::verify_python_fileset_manifest(
         &fileset.manifest,
@@ -1885,7 +1981,7 @@ fn emit_py(v: &serde_json::Value) -> (EmitOutcome, ace_a2x_core::FileSet) {
         ace_a2x_python::PY_PRODUCER,
         expected_schema,
     ) {
-        fail(&format!("a2py.manifest: {reason}"));
+        fail_at("lowering", &format!("a2py.manifest: {reason}"));
     }
     let outcome = EmitOutcome {
         files: fileset.files.clone(),
@@ -1944,6 +2040,16 @@ fn run_py(v: &serde_json::Value) -> serde_json::Value {
     };
     let (out, _fileset) = emit_py(v);
     write_out_dir(out_dir, &out);
+    // PLAN-1169: a prepared foreign provider's DLL rides the fileset
+    // directory (the generated ctypes bridge loads it by absolute path —
+    // the same artifact the Rust lane links, staged like the Rust lane's
+    // process dependency).
+    if v.get("foreign").is_some() && out.profile == "language" {
+        let (_admitted, lib_dir, dll) = load_prepared_foreign(v);
+        let from = std::path::Path::new(&lib_dir).join(&dll);
+        std::fs::copy(&from, std::path::Path::new(out_dir).join(&dll))
+            .unwrap_or_else(|e| fail(&format!("a2x.foreign-artifact: stage {dll}: {e}")));
+    }
     let trace_dir = (out.profile == "python-script").then(|| {
         tempfile::Builder::new()
             .prefix(".py-observation-")
@@ -1958,10 +2064,22 @@ fn run_py(v: &serde_json::Value) -> serde_json::Value {
                 .unwrap_or_else(|| fail("python.observation: non-UTF-8 path")),
         )]
     });
+    if let Some(module) = v.get("import_module") {
+        stage_import_fixture(module, &out, Path::new(out_dir));
+    }
+    let mut extra_envs: Vec<(&str, &str)> = Vec::new();
+    if let Some(env) = envs.as_ref() {
+        extra_envs.extend(env.iter().copied());
+    }
+    // PLAN-1169: the language lane observes a unit entry through its
+    // prints only (the A2R lane's own protocol).
+    if out.profile == "language" {
+        extra_envs.push(("ACE_A2PY_LANG_UNIT_SILENT", "1"));
+    }
     let exec = match ace_a2x_worker::pyrun::run_py_fileset(
         &py,
         Path::new(out_dir),
-        envs.as_ref().map_or(&[], |env| &env[..]),
+        &extra_envs,
     ) {
         Ok(e) => e,
         Err(e) => fail(&format!("python.exec: {e}")),
@@ -1992,6 +2110,10 @@ fn run_py(v: &serde_json::Value) -> serde_json::Value {
     r["stderr"] = String::from_utf8_lossy(&exec.stderr).to_string().into();
     r["stdout_hex"] = bytes_hex(&exec.stdout).into();
     r["stderr_hex"] = bytes_hex(&exec.stderr).into();
+    if out.profile == "language" {
+        r["logical_path"] = v["logical_path"].clone();
+        r["source_syntax"] = "auto".into();
+    }
     if let Some(path) = trace_path {
         r["logical_path"] = v["logical_path"].clone();
         r["source_syntax"] = "auto-script".into();
@@ -2017,6 +2139,85 @@ fn run_py(v: &serde_json::Value) -> serde_json::Value {
         .map(serde_json::Value::from)
         .unwrap_or(serde_json::Value::Null);
     r
+}
+
+/// Upper bound on one staged import fixture (the deterministic dispatch
+/// modules are a few KiB).
+const IMPORT_FIXTURE_MAX_BYTES: usize = 1 << 20;
+
+/// PLAN-1169 T-02: place a case's declared import fixture beside the generated
+/// entry. The request names the module's virtual path, the directory holding
+/// EXACTLY the admitted bytes (the parent materialized them) and their
+/// sha256; the worker re-reads, re-hashes and copies that one file. A missing
+/// or altered fixture, a second file in the directory, a path that is not a
+/// plain `.py` module name, or an occupied destination is a named refusal —
+/// the run never imports a module nobody admitted.
+fn stage_import_fixture(module: &serde_json::Value, out: &EmitOutcome, out_dir: &Path) {
+    if out.profile != "python-script" {
+        fail("a2py.import-fixture: an import fixture is only served on the python-script profile");
+    }
+    let path = module["path"]
+        .as_str()
+        .unwrap_or_else(|| fail("a2py.import-fixture: missing path"));
+    let dir = module["dir"]
+        .as_str()
+        .unwrap_or_else(|| fail("a2py.import-fixture: missing dir"));
+    let want_sha = module["sha256"]
+        .as_str()
+        .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+        .unwrap_or_else(|| fail("a2py.import-fixture: missing or malformed sha256"));
+    let name = match path.rsplit('/').next() {
+        Some(name)
+            if name.len() > 3
+                && name.len() <= 255
+                && name.ends_with(".py")
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'.') =>
+        {
+            name.to_string()
+        }
+        _ => fail("a2py.import-fixture: the fixture path must name a plain `.py` module"),
+    };
+    if out.files.iter().any(|(p, _)| p == &name) {
+        fail("a2py.import-fixture: the fixture collides with a generated file name");
+    }
+    let entries: Vec<_> = match std::fs::read_dir(dir) {
+        Ok(rd) => rd.filter_map(|e| e.ok()).collect(),
+        Err(e) => fail(&format!("a2py.import-fixture: read fixture dir: {e}")),
+    };
+    if entries.len() != 1 {
+        fail(&format!(
+            "a2py.import-fixture: the fixture directory must hold exactly the declared module, found {} entries",
+            entries.len()
+        ));
+    }
+    let source = entries[0].path();
+    let is_link = source
+        .symlink_metadata()
+        .map(|m| m.file_type().is_symlink())
+        .unwrap_or(true);
+    if source.file_name().and_then(|n| n.to_str()) != Some(name.as_str())
+        || !source.is_file()
+        || is_link
+    {
+        fail("a2py.import-fixture: the fixture directory holds a different entry than declared");
+    }
+    let bytes = match std::fs::read(&source) {
+        Ok(bytes) if bytes.len() <= IMPORT_FIXTURE_MAX_BYTES => bytes,
+        Ok(_) => fail("a2py.import-fixture: the fixture exceeds its size limit"),
+        Err(e) => fail(&format!("a2py.import-fixture: read fixture: {e}")),
+    };
+    if sha256_hex(&bytes) != want_sha {
+        fail("a2py.import-fixture: fixture content hash disagrees with the declared identity");
+    }
+    let dest = out_dir.join(&name);
+    if dest.symlink_metadata().is_ok() {
+        fail("a2py.import-fixture: destination occupied");
+    }
+    if let Err(e) = std::fs::write(&dest, &bytes) {
+        fail(&format!("a2py.import-fixture: stage module: {e}"));
+    }
 }
 
 fn check_ts_admission(v: &serde_json::Value) {

@@ -128,17 +128,28 @@ fn p1137_corpus_lists_every_case_in_file_order() {
     assert_eq!(CORPUS.matches("### Probe av\n").count(), EVERY_CASE.len());
     assert_eq!(
         CORPUS.matches("### Probe a2py\n").count(),
-        2,
-        "only the torch cases run under the corpus A2PY runner"
+        EVERY_CASE.len(),
+        "every case runs under the corpus A2PY runner (PLAN-1169)"
     );
     // PLAN-1148: the corpus AV runner imports the fixture module through the
     // case's declared import fixture — every dispatch probe is enabled (no
     // check-level `#ignore`) and declares exactly the shared module; a torch
     // probe imports nothing of its own and declares nothing.
     let declared = "import-module: \"ace-m2/python-1137/pyops_1137.py\"";
+    // PLAN-1148 / PLAN-1169: every `av` and `a2py` probe of this corpus is
+    // enabled (no `#ignore`); `ac-direct` keeps `#ignore` (`AC-SCOPE-PYTHON`,
+    // PLAN-1171).
+    let non_ac_ignores = CORPUS
+        .split("\n### Probe ")
+        .skip(1)
+        .filter(|sec| !sec.starts_with("ac-direct\n"))
+        .any(|sec| {
+            let body = sec.split("\n## Case: ").next().unwrap_or(sec);
+            body.contains("\n#ignore\n")
+        });
     assert!(
-        !CORPUS.contains("\n#ignore\n"),
-        "no probe of this corpus is skipped any more"
+        !non_ac_ignores,
+        "no av/a2py probe of this corpus is skipped any more"
     );
     for name in EVERY_CASE {
         let (source, probe) = corpus_case(name);

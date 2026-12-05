@@ -25,8 +25,10 @@ const SYS_POLL: isize = 7;
 const SYS_LSEEK: isize = 8;
 const SYS_MMAP: isize = 9;
 const SYS_MUNMAP: isize = 11;
+const SYS_RT_SIGACTION: isize = 13;
 const SYS_IOCTL: isize = 16;
 const SYS_NANOSLEEP: isize = 35;
+const SYS_GETPID: isize = 39;
 const SYS_FORK: isize = 57;
 const SYS_EXECVE: isize = 59;
 const SYS_WAIT4: isize = 61;
@@ -132,6 +134,11 @@ unsafe fn rec_proc_out_ptr(rec: *mut PioRecord) -> *mut i64 {
 #[inline]
 unsafe fn rec_proc_err_ptr(rec: *mut PioRecord) -> *mut i64 {
     (rec as *mut u8).add(64) as *mut i64
+}
+
+#[inline]
+unsafe fn rec_proc_in_ptr(rec: *mut PioRecord) -> *mut i64 {
+    (rec as *mut u8).add(72) as *mut i64
 }
 
 #[inline]
@@ -1578,8 +1585,10 @@ unsafe fn proc_spawn_inner(
     }
 
     let capture = (mode & 1) != 0;
+    let piped_in = (mode & 2) != 0;
     let mut out_pipe = [-1i32; 2];
     let mut err_pipe = [-1i32; 2];
+    let mut in_pipe = [-1i32; 2];
     if capture {
         let r1 = sc2(SYS_PIPE2, out_pipe.as_mut_ptr() as usize, O_CLOEXEC as usize);
         if is_errno(r1) {
@@ -1592,6 +1601,18 @@ unsafe fn proc_spawn_inner(
             return set_last_err((-r2) as u32);
         }
     }
+    if piped_in {
+        let r3 = sc2(SYS_PIPE2, in_pipe.as_mut_ptr() as usize, O_CLOEXEC as usize);
+        if is_errno(r3) {
+            if capture {
+                let _ = sc1(SYS_CLOSE, out_pipe[0] as usize);
+                let _ = sc1(SYS_CLOSE, out_pipe[1] as usize);
+                let _ = sc1(SYS_CLOSE, err_pipe[0] as usize);
+                let _ = sc1(SYS_CLOSE, err_pipe[1] as usize);
+            }
+            return set_last_err((-r3) as u32);
+        }
+    }
     let pid = sc0(SYS_FORK);
     if is_errno(pid) {
         if capture {
@@ -1600,10 +1621,21 @@ unsafe fn proc_spawn_inner(
             let _ = sc1(SYS_CLOSE, err_pipe[0] as usize);
             let _ = sc1(SYS_CLOSE, err_pipe[1] as usize);
         }
+        if piped_in {
+            let _ = sc1(SYS_CLOSE, in_pipe[0] as usize);
+            let _ = sc1(SYS_CLOSE, in_pipe[1] as usize);
+        }
         return set_last_err((-pid) as u32);
     }
     if pid == 0 {
         let _ = sc2(SYS_SETPGID, 0, 0);
+        if piped_in {
+            let _ = sc1(SYS_CLOSE, in_pipe[1] as usize);
+            let _ = sc2(SYS_DUP2, in_pipe[0] as usize, 0);
+            if in_pipe[0] > 2 {
+                let _ = sc1(SYS_CLOSE, in_pipe[0] as usize);
+            }
+        }
         if capture {
             let _ = sc1(SYS_CLOSE, out_pipe[0] as usize);
             let _ = sc1(SYS_CLOSE, err_pipe[0] as usize);
@@ -1654,6 +1686,12 @@ unsafe fn proc_spawn_inner(
     } else {
         (0, 0)
     };
+    let in_w = if piped_in {
+        let _ = sc1(SYS_CLOSE, in_pipe[0] as usize);
+        in_pipe[1] as i64
+    } else {
+        0
+    };
     let h = mn_pio_local_alloc_slot(KIND_PROC, pid as usize, 0, 0, 0);
     if h <= 0 {
         return h;
@@ -1664,6 +1702,7 @@ unsafe fn proc_spawn_inner(
         *rec_proc_job_ptr(rec) = pid as i64;
         *rec_proc_out_ptr(rec) = out_r;
         *rec_proc_err_ptr(rec) = err_r;
+        *rec_proc_in_ptr(rec) = in_w;
         *rec_stream_id_ptr(rec) = 0;
         *rec_last_hi_ptr(rec) = 0; // reaped flag
     }
@@ -1811,11 +1850,16 @@ pub unsafe extern "system" fn mn_pio_proc_release(handle: i32) -> i32 {
     let rec = pslot as *mut PioRecord;
     let out_fd = *rec_proc_out_ptr(rec);
     let err_fd = *rec_proc_err_ptr(rec);
+    let in_fd = *rec_proc_in_ptr(rec);
     if out_fd > 2 {
         let _ = sc1(SYS_CLOSE, out_fd as usize);
     }
     if err_fd > 2 {
         let _ = sc1(SYS_CLOSE, err_fd as usize);
+    }
+    if in_fd > 2 {
+        let _ = sc1(SYS_CLOSE, in_fd as usize);
+        *rec_proc_in_ptr(rec) = 0;
     }
     if *rec_last_hi_ptr(rec) == 0 {
         let pgid = *rec_proc_job_ptr(rec);
@@ -1981,6 +2025,289 @@ pub unsafe extern "system" fn mn_pio_env_get_w16(
 #[no_mangle]
 pub unsafe extern "system" fn mn_pio_proc_spawn_w16(_r: i32, _o: i32, _n: i32, _m: i32) -> i32 {
     ERR_UNSUPPORTED
+}
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_proc_spawn_piped_w16(_r: i32, _o: i32, _n: i32) -> i32 {
+    ERR_UNSUPPORTED
+}
+
+// ---- PLAN-1233: Streaming process pipes, signals & TTY (Linux AC) ----------
+
+static LNX_SIG_LATCH: core::sync::atomic::AtomicI32 = core::sync::atomic::AtomicI32::new(0);
+static mut LNX_SIG_MASK: i32 = 0;
+static mut LNX_ORIG_TERMIOS: [u8; 64] = [0u8; 64];
+static mut LNX_HAS_ORIG_TERMIOS: bool = false;
+
+#[repr(C)]
+struct LnxSigAction {
+    sa_handler: usize,
+    sa_flags: usize,
+    sa_restorer: usize,
+    sa_mask: u64,
+}
+
+#[repr(C)]
+struct LnxWinsize {
+    ws_row: u16,
+    ws_col: u16,
+    ws_xpixel: u16,
+    ws_ypixel: u16,
+}
+
+unsafe extern "C" fn lnx_sig_handler(sig: i32) {
+    if sig == 2 {
+        LNX_SIG_LATCH.fetch_or(1, core::sync::atomic::Ordering::SeqCst);
+    } else if sig == 15 {
+        LNX_SIG_LATCH.fetch_or(2, core::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+core::arch::global_asm!(
+    ".globl mn_lnx_sig_restorer",
+    "mn_lnx_sig_restorer:",
+    "mov rax, 15",
+    "syscall",
+);
+
+#[cfg(target_arch = "x86_64")]
+extern "C" {
+    fn mn_lnx_sig_restorer();
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_proc_spawn_piped_bytes(blob: *const u8, blen: i32) -> i32 {
+    proc_spawn_inner(blob, blen, core::ptr::null(), 0, 3)
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_proc_pipe_write(
+    handle: i32,
+    region: i32,
+    off: i32,
+    len: i32,
+    _timeout_ms: i32,
+) -> i32 {
+    if off < 0 || len < 0 || len > MAX_PLATFORM_CALL_BYTES {
+        return ERR_INVALID_BOUNDS;
+    }
+    let pslot = mn_pio_local_find_slot(handle, KIND_PROC);
+    if pslot <= 0 {
+        return if pslot < 0 { pslot as i32 } else { ERR_INVALID_HANDLE };
+    }
+    let rec = pslot as *mut PioRecord;
+    let in_fd = *rec_proc_in_ptr(rec);
+    if in_fd <= 2 {
+        return ERR_INVALID_VALUE;
+    }
+    let (mslot, _) = match find_mem_slot(region) {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    if (off as u64) + (len as u64) > (*mslot).logical_len {
+        return ERR_INVALID_BOUNDS;
+    }
+    if len == 0 {
+        return 0;
+    }
+    let ptr = ((*mslot).address as *const u8).add(off as usize);
+    let n = sc3(SYS_WRITE, in_fd as usize, ptr as usize, len as usize);
+    if is_errno(n) {
+        return set_last_err((-n) as u32);
+    }
+    clear_last_err();
+    n as i32
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_proc_pipe_close(handle: i32, which: i32) -> i32 {
+    if which != 0 {
+        return ERR_INVALID_VALUE;
+    }
+    let pslot = mn_pio_local_find_slot(handle, KIND_PROC);
+    if pslot <= 0 {
+        return if pslot < 0 { pslot as i32 } else { ERR_INVALID_HANDLE };
+    }
+    let rec = pslot as *mut PioRecord;
+    let in_fd = *rec_proc_in_ptr(rec);
+    if in_fd <= 2 {
+        return ERR_INVALID_VALUE;
+    }
+    *rec_proc_in_ptr(rec) = 0;
+    let r = sc1(SYS_CLOSE, in_fd as usize);
+    if is_errno(r) {
+        return set_last_err((-r) as u32);
+    }
+    clear_last_err();
+    0
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_proc_try_wait(handle: i32) -> i32 {
+    let pslot = mn_pio_local_find_slot(handle, KIND_PROC);
+    if pslot <= 0 {
+        return if pslot < 0 { pslot as i32 } else { ERR_INVALID_HANDLE };
+    }
+    let rec = pslot as *mut PioRecord;
+    if *rec_last_hi_ptr(rec) != 0 {
+        let st = *rec_stream_id_ptr(rec);
+        return if st & 0x7F == 0 {
+            (st >> 8) & 0xFF
+        } else {
+            -(st & 0x7F)
+        };
+    }
+    let pid = (*rec).address;
+    let mut status: i32 = 0;
+    let ret = sc4(SYS_WAIT4, pid, &mut status as *mut i32 as usize, 1, 0);
+    if is_errno(ret) {
+        return set_last_err((-ret) as u32);
+    }
+    if ret == pid as isize {
+        *rec_stream_id_ptr(rec) = status;
+        *rec_last_hi_ptr(rec) = 1;
+        clear_last_err();
+        return if status & 0x7F == 0 {
+            (status >> 8) & 0xFF
+        } else {
+            -(status & 0x7F)
+        };
+    }
+    -12
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_proc_kill(handle: i32) -> i32 {
+    let pslot = mn_pio_local_find_slot(handle, KIND_PROC);
+    if pslot <= 0 {
+        return if pslot < 0 { pslot as i32 } else { ERR_INVALID_HANDLE };
+    }
+    let rec = pslot as *mut PioRecord;
+    let in_fd = *rec_proc_in_ptr(rec);
+    if in_fd > 2 {
+        let _ = sc1(SYS_CLOSE, in_fd as usize);
+        *rec_proc_in_ptr(rec) = 0;
+    }
+    if *rec_last_hi_ptr(rec) == 0 {
+        let pgid = *rec_proc_job_ptr(rec);
+        let _ = sc2(SYS_KILL, (-(pgid as isize)) as usize, 9);
+        let mut status: i32 = 0;
+        let _ = sc4(SYS_WAIT4, (*rec).address, &mut status as *mut i32 as usize, 0, 0);
+        *rec_stream_id_ptr(rec) = status;
+        *rec_last_hi_ptr(rec) = 1;
+    }
+    clear_last_err();
+    0
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_signal_install(mask: i32) -> i32 {
+    if !(0..=3).contains(&mask) {
+        return ERR_INVALID_VALUE;
+    }
+    LNX_SIG_MASK = mask;
+    #[cfg(target_arch = "x86_64")]
+    {
+        let sa = LnxSigAction {
+            sa_handler: lnx_sig_handler as *const () as usize,
+            sa_flags: 0x1400_0000, // SA_RESTART | SA_RESTORER
+            sa_restorer: mn_lnx_sig_restorer as *const () as usize,
+            sa_mask: 0,
+        };
+        if (mask & 1) != 0 {
+            let _ = sc4(SYS_RT_SIGACTION, 2, &sa as *const LnxSigAction as usize, 0, 8);
+        }
+        if (mask & 2) != 0 {
+            let _ = sc4(SYS_RT_SIGACTION, 15, &sa as *const LnxSigAction as usize, 0, 8);
+        }
+    }
+    0
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_signal_poll() -> i32 {
+    LNX_SIG_LATCH.swap(0, core::sync::atomic::Ordering::SeqCst) & LNX_SIG_MASK
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_signal_raise_self(sig: i32) -> i32 {
+    let os_sig = match sig {
+        1 => 2,
+        2 => 15,
+        _ => return ERR_INVALID_VALUE,
+    };
+    let pid = sc0(SYS_GETPID);
+    let r = sc2(SYS_KILL, pid as usize, os_sig);
+    if is_errno(r) {
+        return set_last_err((-r) as u32);
+    }
+    0
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_tty_is_tty(stream_id: i32) -> i32 {
+    if !(0..=2).contains(&stream_id) {
+        return ERR_INVALID_VALUE;
+    }
+    let mut termios = [0u8; 64];
+    let r = sc3(SYS_IOCTL, stream_id as usize, 0x5401, termios.as_mut_ptr() as usize);
+    if is_errno(r) { 0 } else { 1 }
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_tty_size(stream_id: i32) -> i32 {
+    if !(0..=2).contains(&stream_id) {
+        return ERR_INVALID_VALUE;
+    }
+    let mut ws = LnxWinsize { ws_row: 0, ws_col: 0, ws_xpixel: 0, ws_ypixel: 0 };
+    let r = sc3(SYS_IOCTL, stream_id as usize, 0x5413, &mut ws as *mut LnxWinsize as usize);
+    if is_errno(r) {
+        return 0;
+    }
+    (ws.ws_col as i32) * 65536 + (ws.ws_row as i32)
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_tty_set_raw(enable: i32) -> i32 {
+    let mut termios = [0u8; 64];
+    let r = sc3(SYS_IOCTL, 0, 0x5401, termios.as_mut_ptr() as usize);
+    if is_errno(r) {
+        return -14;
+    }
+    if enable != 0 {
+        if !LNX_HAS_ORIG_TERMIOS {
+            LNX_ORIG_TERMIOS = termios;
+            LNX_HAS_ORIG_TERMIOS = true;
+        }
+        // c_iflag (offset 0, u32): clear BRKINT|ICRNL|INPCK|ISTRIP|IXON (0x532)
+        // c_lflag (offset 12, u32): clear ECHO|ICANON|IEXTEN|ISIG (0x800B)
+        let iflag_ptr = termios.as_mut_ptr() as *mut u32;
+        let lflag_ptr = termios.as_mut_ptr().add(12) as *mut u32;
+        *iflag_ptr &= !(0x0002 | 0x0100 | 0x0010 | 0x0020 | 0x0400);
+        *lflag_ptr &= !(0x0008 | 0x0002 | 0x8000 | 0x0001);
+        termios[17 + 6] = 1; // VMIN = 1
+        termios[17 + 5] = 0; // VTIME = 0
+        let sr = sc3(SYS_IOCTL, 0, 0x5402, termios.as_mut_ptr() as usize);
+        if is_errno(sr) {
+            return ERR_OS_FAILED;
+        }
+        0
+    } else {
+        if !LNX_HAS_ORIG_TERMIOS {
+            return 0;
+        }
+        let sr = sc3(
+            SYS_IOCTL,
+            0,
+            0x5402,
+            core::ptr::addr_of!(LNX_ORIG_TERMIOS) as usize,
+        );
+        LNX_HAS_ORIG_TERMIOS = false;
+        if is_errno(sr) {
+            return ERR_OS_FAILED;
+        }
+        0
+    }
 }
 #[no_mangle]
 pub unsafe extern "system" fn mn_pio_proc_cmdline_w16(_r: i32, _c: i32) -> i32 {

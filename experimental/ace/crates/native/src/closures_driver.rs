@@ -250,12 +250,16 @@ pub(crate) fn prune_units(units: &[MirModule], entry: &str) -> Vec<MirModule> {
     let names: Vec<String> = units.iter().map(|u| u.funcs[0].name.clone()).collect();
     let unit_for = |target: &str| -> Option<usize> {
         let target = bare(target);
-        names.iter().position(|name| {
-            !name.is_empty()
-                && (target == *name
-                    || target.ends_with(&format!("_{name}"))
-                    || target.ends_with(&format!(".{name}")))
-        })
+        names
+            .iter()
+            .position(|name| !name.is_empty() && target == *name)
+            .or_else(|| {
+                names.iter().position(|name| {
+                    !name.is_empty()
+                        && (target.ends_with(&format!("_{name}"))
+                            || target.ends_with(&format!(".{name}")))
+                })
+            })
     };
     let mut seen = vec![false; units.len()];
     let mut stack: Vec<usize> = Vec::new();

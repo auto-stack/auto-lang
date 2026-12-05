@@ -304,6 +304,11 @@ pub const MAX_VERIFY_ANALYSIS_BYTES_AGE_COMPONENT: usize = 256 * 1024 * 1024;
 /// at admission before deep verification (wire length is not a working-set
 /// proxy; a tiny wire can declare large tables).
 pub const MAX_DECODED_MODULE_BYTES: usize = 16 * 1024 * 1024;
+/// PLAN-1216 Wave 5q: AGE component/package face tier for whole-module
+/// `verify_mir` structural heap estimate (mirrors `MAX_VERIFY_ANALYSIS_BYTES_AGE_COMPONENT`
+/// for large multi-file apps such as `jade-edit` ~22.5 MiB and `auto-musk`).
+/// Non-AGE profiles and per-unit ABC wire decoding stay frozen at `MAX_DECODED_MODULE_BYTES`.
+pub const MAX_DECODED_MODULE_BYTES_AGE_COMPONENT: usize = 128 * 1024 * 1024;
 
 // ---------------------------------------------------------------------------
 // Values and traps

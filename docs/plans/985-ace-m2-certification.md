@@ -4,8 +4,8 @@ status: executing
 feature_name: M2两阶段验收与完整义务联合认证
 author: [Codex]
 created_at: 2026-11-06
-updated_at: 2026-12-03
-plan_revision: 46
+updated_at: 2026-12-05
+plan_revision: 48
 current_step: 6
 total_steps: 14
 depends_on: [PLAN-971, PLAN-972, PLAN-973, PLAN-974, PLAN-975, PLAN-976, PLAN-977, PLAN-978, PLAN-984, PLAN-941, PLAN-1064, PLAN-1065, PLAN-1068, PLAN-1071, PLAN-1072, PLAN-1073, PLAN-1074, PLAN-1075, PLAN-1076, PLAN-1077, PLAN-1097, PLAN-1099, PLAN-1100, PLAN-1101, PLAN-1102, PLAN-1103, PLAN-1104, PLAN-1105]
@@ -17,6 +17,23 @@ touched_goals: [GOAL-002]
 # [PLAN-985] M2两阶段验收与完整义务联合认证
 
 ## 0. 变更摘要
+
+### 2026-12-05 r48 · M2-B 阶段收据接收（`984` 非 OS 批次与 `OS-064/A08` 入账，`137/162 landed`）
+
+- **规范与账本更新（`D:/autostack/.wt/lang-985/auto-lang` `plan-985-dev` → `--ff-only` 落主 `master`）**：
+  - 更新 [m2-os-apps.md](../specs/ace-migration/m2-os-apps.md)（SHA-16 `c5ec2d5ffe431739`），沉淀 `PLAN-984` 全部 6 个非 OS 产品批次（`EMBED` / `SHELL` / `AI` / `EDIT` / `CODERS` / `CODER`）、`B-CLOSURE-BOOK`、`B-CLOSURE-ASHGUI` 与 `OS-064` 阶段指针（`auto-os@8767507` `76/103`，含 `B-A08 028-launcher@92ff75c`）。
+  - 更新 `crates/auto-lang/test/cases/ace-m2/m2-cert-985/ab-obligations.tsv`（SHA-256 `a696f7dfaf57bca732691421214b846dba0bff8970ba9a0ab010f61a7080dfbb`）：重钉 `F-13` 至 `m2-os-apps.md:c5ec2d5ffe431739`，并将 **`F-05`（`auto-edit`）、`F-08`（`launcher`）、`F-09`（`coder/ai`）** 由 `pending` 转为 `landed`（总计 **162 行：`137 landed`、`25 pending`、`0 inflight`**），同步更新 [m2-certification.md](../specs/ace-migration/m2-certification.md)。
+- **余留 `pending`（25 行，暂不勾选 T-02..T-07，待 `PLAN-984` / `auto-os/PLAN-064` 与 `986`/`987` 收口后最终归档）**：
+  - 用户裁定延期（2 行）：`B-04`、`B-06`；M3/v0.7（1 行）：`C-05`；`982`（1 行）：`A-11`；`OS064` / `984`（9 行）：`S-20`、`S-21`、`F-01`..`F-04`、`F-14`、`K-03`、`K-05`；`986` / `987` / `959`（12 行）：`S-25`、`B-10`、`C-08`、`C-11`、`F-12`、`F-15`、`K-01`、`K-02`、`K-04`、`K-06`、`K-07`、`K-08`。
+
+### 2026-12-05 r47 · M2-B 阶段收据接收（PLAN-1068 等归档入账，134/162 landed）
+
+- **工作树与账本维护（`D:/autostack/.wt/lang-985/auto-lang` `plan-985-dev` @ `607a839300` → `--ff-only` 落主 `master`）**：
+  - 正式接收已归档的 **[PLAN-1068](archive/1068-ace-m2b-three-backend-parity-and-aac-proof.md)**（`4eddc8def1` + `0fb9fc3c81` 收尾修复）及其前置（`1169`、`1171`、`1188`、`1190`、`1217`、`1222`–`1226`、`1234`、`1235`），以及已归档的 `980` / `977` / `971` / `984/SHELL` 正式收据。
+  - 更新 `crates/auto-lang/test/cases/ace-m2/m2-cert-985/ab-obligations.tsv`（SHA-256 `29ef2a50b2b44a1cee7076718cdb7d1821234ecdbe25ba2da3ba18eab8f9f681`）：重钉全部 55 条过期 SHA-16 摘要（含 `L-29` `D-1108-03`），并将 **8 条 B 期义务**（`L-45`、`C-01`、`C-04`、`C-09`、`C-10`、`B-07`、`D-09`、`F-13`）由 `pending` 转为 `landed`（总计 **162 行：`134 landed`、`28 pending`、`0 inflight`**），同步更新 [m2-certification.md](../specs/ace-migration/m2-certification.md)。
+  - **验证与复审**：`obligation_ledger` **8/8 PASS**（`0.11s`，`value_json` **3/3 PASS**）；独立只读复审（`e9daffd7-5af7-4b42-bb0f-afb1bf238971`）返回 **`outcome: pass`**（0 阻塞）。
+- **余留 `pending`（28 行，暂不勾选 T-02..T-07，待 `PLAN-984` / `auto-os/PLAN-064` 与 `986`/`987` 收口后最终归档）**：
+  - 用户裁定延期（2 行）：`B-04`、`B-06`；M3/v0.7（1 行）：`C-05`；`982`（1 行）：`A-11`；`OS064` / `984`（12 行）：`S-20`、`S-21`、`F-01`..`F-05`、`F-08`、`F-09`、`F-14`、`K-03`、`K-05`；`986` / `987` / `959`（12 行）：`S-25`、`B-10`、`C-08`、`C-11`、`F-12`、`F-15`、`K-01`、`K-02`、`K-04`、`K-06`、`K-07`、`K-08`。
 
 2026-11-19。B 最终按 [AGE 交付表](../design/strategy/age-m2-three-route-strategy.md#后继交付与消费) 逐域接收 AV、AC、A2R 和两游戏发行。源、行为、oracle 和两个 ZIP 原分母保持；已签 A 冻结收据及任务进度保持。
 
@@ -350,7 +367,7 @@ Godot排除粒度是目标/consumer腿；同一旧源的普通Auto语义、AV/A2
 |---|---|---|
 | 固定组 | 配置注册 180 组，`all` 选 36 组。ACE 域登记 78 个 Case、36 个 nextest、2 个 Python 组，包含显式专项和外部职责。`ace` 集合为 `ace-workspace`、`ace-adapters`、`ace-batch`、`ace-facade` | T-02 按实际 workspace/平台/目标分类，覆盖新增及仅显式可达义务。`all` 与 `ace` 都不能独自代替完整分母，配置组数不算实际测试数 |
 | 公共语料 | `crates/auto-lang/test/cases/language.suite.ad` 直接引用 37 份不同文档、23 个家族目录，均存在。围栏外标题扫描为 625 Case、2,009 个检查段（1,850 Probe + 159 VM）。同源入口为 `case-av-language-parity`、`case-ac-language-parity`、`case-a2r-language-parity`、`case-a2py-language-parity`，另有 AAC Gen1 视图 `case-aac-gen1-language-parity` | T-02/03 用真实加载清单核 Case/check/target、`#ignore`、条件、旧作者映射及正反例。按语言语法、语义和标准库 API 从规范反查；不能用共享文档数推断覆盖比例或通过率 |
-| 后端覆盖 | [1096](archive/1096-av-parity-full-language-certification.md)已交 AV 侧。AC 的 [1144](archive/1144-ace-ac-language-corpus-parity.md)历史基线为 625 行中 21 PASS、604 具名缺口，后续已有 [1163](archive/1163-ace-cst-language-native-bridge.md)、[1170](archive/1170-ac-native-semantic-families.md)等交付。[1168](archive/1168-ace-a2r-av-autodown-parity.md)冻结 A2R 533 PASS / 520 SKIP / 956 NOT_RUN | [1068](1068-ace-m2b-three-backend-parity-and-aac-proof.md) T-02 核当前有效差集，T-06/08 收原 required。AC 入口、文本结果、provider 差额见[1164](1164-ace-language-corpus-expansion.md)，A2PY 适用同源见[1169](1169-ace-a2py-av-autodown-parity.md)。不同目标、修订与选择的计数分别保留，不能相加或互相代签 |
+| 后端覆盖 | [1096](archive/1096-av-parity-full-language-certification.md)已交 AV 侧。AC 的 [1144](archive/1144-ace-ac-language-corpus-parity.md)历史基线为 625 行中 21 PASS、604 具名缺口，后续已有 [1163](archive/1163-ace-cst-language-native-bridge.md)、[1170](archive/1170-ac-native-semantic-families.md)等交付。[1168](archive/1168-ace-a2r-av-autodown-parity.md)冻结 A2R 533 PASS / 520 SKIP / 956 NOT_RUN | [1068](1068-ace-m2b-three-backend-parity-and-aac-proof.md) T-02 核当前有效差集，T-06/08 收原 required。AC 入口、文本结果、provider 差额见[1164](1164-ace-language-corpus-expansion.md)，A2PY 适用同源见[1169](archive/1169-ace-a2py-av-autodown-parity.md)。不同目标、修订与选择的计数分别保留，不能相加或互相代签 |
 | 系统与测试结果 | [1180 周期收据](.last-batch-regression.json)基面 `b267cf959b`，36 组 = 29 PASS / 4 FAIL / 3 N/A，执行 3,026 项。准备 294s，运行 286s，运行峰值 Job 2,659,266,560 B | 失败组分别为 `auto-lang`（`vm-cache-inputs`）、`auto-lang-core`（11 条内容 pin 加 1 条 `auto-ace-session` 依赖身份）、`auto-generation-core`（5 条 rlib 读取）、`auto-tool-execution`（进程心跳）。T-02/03 按当前收据与 owner 复核，原周期结果保留 |
 | ACE 时长与资源 | [1098 §5.28](archive/1098-ace-daily-regression-purpose-and-cost.md)最终表为历史比较，`ace-av` 47.2s、`ace-native` 41.3s、`ace-host` 42.8s。正式组、认证组和聚合另有入口 | T-04 核当前完整普通组及阶段开销，复用现有 meter。`D-1180-01` 的被测 `Partition::Io` 越 8 MiB 与测试进程峰值内存分列，原资源上限照验 |
 | 平台与产品 | [1061](archive/1061-ace-linux-suite-isolation.md)已交原生 Linux 专组与首批证据；[1063](1063-ace-stdlib-linux-deferred-validation.md)仍承接完整库 Linux 实跑。原 UI、AGE、Web、OS、Man 产品已经按波分工 | Windows 发现/执行排除 Linux/WSL，Linux 实跑证据按平台签收。外仓逐产品接本身真实入口，AG 全量在里程碑独立运行，保 985/B 与发行分工 |

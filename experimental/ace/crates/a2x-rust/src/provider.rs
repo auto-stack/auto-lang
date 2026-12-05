@@ -19,7 +19,9 @@ use crate::lower::{
 use crate::print;
 use crate::rt;
 use crate::target::TargetProfile;
-use ace_a2x_core::target::{Family, FileSet, FilesetRequest, TargetDescriptor, TargetProvider};
+use ace_a2x_core::target::{
+    Family, FileSet, FilesetRequest, FragmentText, TargetDescriptor, TargetProvider,
+};
 use ace_a2x_core::{A2xReject, FnFacts, FnKind, SemanticView, Ty};
 
 /// The Rust target provider (stateless value type). Serves ALL three
@@ -255,9 +257,20 @@ impl TargetProvider for RustTargetProvider {
                 &list_elems,
             ));
         }
-        for r in fragments {
-            generated.push_str(r.text);
-            generated.push('\n');
+        if family == Family::Collections && fragments.len() > 20 {
+            let mut roots = vec![entry];
+            if let Some(v) = view {
+                roots.extend(v.global_init_fns().iter().copied());
+            }
+            for r in prune_unreachable_fragments(fragments, &roots) {
+                generated.push_str(r.text);
+                generated.push('\n');
+            }
+        } else {
+            for r in fragments {
+                generated.push_str(r.text);
+                generated.push('\n');
+            }
         }
         if !fragments.iter().any(|r| r.source_name == entry) {
             return Err(A2xReject::entry("entry missing"));
@@ -521,4 +534,62 @@ fn decode_seed(seed: Option<&str>) -> Option<(Vec<RustRecord>, Vec<RustVariant>)
         }
     }
     Some((records, variants))
+}
+
+fn contains_ident(haystack: &str, ident: &str) -> bool {
+    if ident.is_empty() {
+        return false;
+    }
+    let bytes = haystack.as_bytes();
+    let is_id = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    let mut start = 0;
+    while let Some(pos) = haystack[start..].find(ident) {
+        let idx = start + pos;
+        let end = idx + ident.len();
+        let left_ok = idx == 0 || !is_id(bytes[idx - 1]);
+        let right_ok = end == bytes.len() || !is_id(bytes[end]);
+        if left_ok && right_ok {
+            return true;
+        }
+        start = idx + 1;
+    }
+    false
+}
+
+/// Prune fragments unreachable from `roots` (entry + module global inits)
+/// when emitting `generated.rs` so `rustc` compiles only live functions.
+fn prune_unreachable_fragments<'a>(
+    fragments: &'a [FragmentText<'a>],
+    roots: &[&str],
+) -> Vec<&'a FragmentText<'a>> {
+    if fragments.is_empty() {
+        return Vec::new();
+    }
+    let rust_names: Vec<String> = fragments
+        .iter()
+        .map(|f| rust_fn_name(f.source_name))
+        .collect();
+    let mut visited = vec![false; fragments.len()];
+    let mut queue = std::collections::VecDeque::new();
+    for (i, f) in fragments.iter().enumerate() {
+        if roots.contains(&f.source_name) {
+            visited[i] = true;
+            queue.push_back(i);
+        }
+    }
+    while let Some(idx) = queue.pop_front() {
+        let body = fragments[idx].text;
+        for (j, name) in rust_names.iter().enumerate() {
+            if !visited[j] && contains_ident(body, name) {
+                visited[j] = true;
+                queue.push_back(j);
+            }
+        }
+    }
+    fragments
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| visited[*i])
+        .map(|(_, f)| f)
+        .collect()
 }

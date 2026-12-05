@@ -13,6 +13,7 @@
     Windows -> {
         use std.sysplat_win.pf_spawn_cps
         use std.sysplat_win.pf_spawn_in_dir_cps
+        use std.sysplat_win_proc.pf_spawn_piped_cps
         use std.sysplat_win.pf_pipe_read
         use std.sysplat_win.pf_wait
         use std.sysplat_win.pf_release
@@ -29,6 +30,7 @@
     Linux -> {
         use std.sysplat_lnx.pf_spawn_cps
         use std.sysplat_lnx.pf_spawn_in_dir_cps
+        use std.sysplat_lnx_proc.pf_spawn_piped_cps
         use std.sysplat_lnx.pf_pipe_read
         use std.sysplat_lnx.pf_wait
         use std.sysplat_lnx.pf_release
@@ -52,6 +54,9 @@ use std.syscommon.json_escape
 use std.syscommon.read_region_bytes
 use std.syscommon.ticks16
 use std.syscommon.ticks64
+use std.cancel.scope_is_cancelled
+use std.cancel.CANCEL_ERR_CANCELLED
+use std.time.sleep_ms
 
 // ---- argv / cwd (D-05) ----------------------------------------------------------
 
@@ -348,7 +353,7 @@ fn parse_json_str_at(s Str, qpos int) JsonStrStep {
             if (cp < 32) { return JsonStrStep(-1, "") }
             if (cp == 34) {
                 if (i > run_start) { acc = acc + s.slice(run_start, i).clone() }
-                return JsonStrStep(i + 1, acc.move)
+                return JsonStrStep(i + 1, acc.clone())
             }
             if (cp == 92) {
                 if (i > run_start) { acc = acc + s.slice(run_start, i).clone() }
@@ -382,29 +387,36 @@ fn parse_json_args_list(s Str) ?List<Str> {
     var i = skip_json_ws(s.clone(), 0)
     if (i >= n || s.char_at(i).to_codepoint() != 91) { return None }
     i = skip_json_ws(s.clone(), i + 1)
+    var done = false
     if (i < n && s.char_at(i).to_codepoint() == 93) {
-        if (skip_json_ws(s.clone(), i + 1) == n) { return Some(out.move) }
-        return None
+        if (skip_json_ws(s.clone(), i + 1) == n) { done = true } else { return None }
     }
-    let t16 = ticks16()
-    let t64 = ticks64()
-    for a in t16 {
-        for b in t64 {
-            let st = parse_json_str_at(s.clone(), i)
-            if (st.next < 0) { return None }
-            var piece = st.value.clone()
-            out.push(piece.move)
-            i = skip_json_ws(s.clone(), st.next)
-            if (i >= n) { return None }
-            let sep = s.char_at(i).to_codepoint()
-            if (sep == 93) {
-                if (skip_json_ws(s.clone(), i + 1) == n) { return Some(out.move) }
-                return None
+    if (!done) {
+        let t16 = ticks16()
+        let t64 = ticks64()
+        for a in t16 {
+            if (done) { break }
+            for b in t64 {
+                let st = parse_json_str_at(s.clone(), i)
+                if (st.next < 0) { return None }
+                var piece = st.value.clone()
+                out.push(piece.move)
+                i = skip_json_ws(s.clone(), st.next)
+                if (i >= n) { return None }
+                let sep = s.char_at(i).to_codepoint()
+                if (sep == 93) {
+                    if (skip_json_ws(s.clone(), i + 1) == n) {
+                        done = true
+                        break
+                    }
+                    return None
+                }
+                if (sep != 44) { return None }
+                i = skip_json_ws(s.clone(), i + 1)
             }
-            if (sep != 44) { return None }
-            i = skip_json_ws(s.clone(), i + 1)
         }
     }
+    if (done) { return Some(out.move) }
     return None
 }
 
@@ -580,7 +592,7 @@ fn drain_pipe_timed(ph int, which int, reg int, cap int, timeout_ms int) ?List<i
     for (true) {
         let n = pf_pipe_read(ph, which, reg, 0, 4096, tmo)
         if (n == 0) {
-            return Some(out.move)
+            break
         }
         if (n < 0) {
             return None
@@ -592,7 +604,7 @@ fn drain_pipe_timed(ph int, which int, reg int, cap int, timeout_ms int) ?List<i
             return None
         }
     }
-    return None
+    return Some(out.move)
 }
 
 pub fn shell_exec(cmd Str, timeout_ms int) Str {
@@ -729,4 +741,145 @@ pub fn shell_capture(cmd Str) Str {
 
 pub fn read_line() Str {
     return std.io.read_line()
+}
+
+// ---- PLAN-1233: Streaming child pipes & cancellation ------------------------
+
+pub fn child_spawn_piped_cps(cps List<int>) int {
+    if (cps.len() == 0) {
+        return -1
+    }
+    return pf_spawn_piped_cps(cps)
+}
+
+pub fn child_spawn_piped(prog Str, a1 Str, a2 Str, a3 Str, a4 Str) int {
+    let cps = List<int>.new()
+    let d0 = append_quoted(prog, cps)
+    let d1 = sep_arg(a1, cps)
+    let d2 = sep_arg(a2, cps)
+    let d3 = sep_arg(a3, cps)
+    let d4 = sep_arg(a4, cps)
+    return child_spawn_piped_cps(cps)
+}
+
+fn write_region_bytes(reg int, data List<int>, off int, len int) int {
+    let stop = off + len
+    var i = off
+    let t64 = ticks64()
+    for a in t64 {
+        if (i >= stop) { break }
+        for b in t64 {
+            if (i >= stop) { break }
+            let r = mem_write_u8(reg, i - off, data.get(i))
+            if (r != 0) { return r }
+            i = i + 1
+        }
+    }
+    if (i < stop) {
+        return -1
+    }
+    return 0
+}
+
+pub fn child_write_stdin(ph int, data List<int>) int {
+    if (ph <= 0) { return -2 }
+    let n = data.len()
+    if (n == 0) { return 0 }
+    let chunk_cap = 4096
+    let reg = buf_alloc(chunk_cap)
+    if (reg < 0) { return reg }
+    var sent = 0
+    let t64 = ticks64()
+    for a in t64 {
+        if (sent >= n) { break }
+        let rem = n - sent
+        let take_n = min_i(rem, chunk_cap)
+        let st = write_region_bytes(reg, data, sent, take_n)
+        if (st != 0) {
+            let _df = buf_free(reg)
+            return st
+        }
+        let w = proc_pipe_write(ph, reg, 0, take_n, 5000)
+        if (w < 0) {
+            let _df = buf_free(reg)
+            return w
+        }
+        if (w == 0) {
+            let _df = buf_free(reg)
+            return -11
+        }
+        sent = sent + w
+    }
+    let _df = buf_free(reg)
+    return sent
+}
+
+pub fn child_close_stdin(ph int) int {
+    return proc_pipe_close(ph, 0)
+}
+
+fn child_read_pipe(ph int, which int, out List<int>, max_n int, timeout_ms int) int {
+    if (ph <= 0) { return -2 }
+    if (max_n <= 0) { return 0 }
+    let cap = min_i(max_n, 16384)
+    let reg = buf_alloc(cap)
+    if (reg < 0) { return reg }
+    let n = pf_pipe_read(ph, which, reg, 0, cap, timeout_ms)
+    if (n > 0) {
+        let _r = read_region_bytes(reg, 0, n, out)
+    }
+    let _df = buf_free(reg)
+    return n
+}
+
+pub fn child_read_stdout(ph int, out List<int>, max_n int, timeout_ms int) int {
+    return child_read_pipe(ph, 1, out, max_n, timeout_ms)
+}
+
+pub fn child_read_stderr(ph int, out List<int>, max_n int, timeout_ms int) int {
+    return child_read_pipe(ph, 2, out, max_n, timeout_ms)
+}
+
+pub fn child_try_wait(ph int) int {
+    return proc_try_wait(ph)
+}
+
+pub fn child_wait(ph int, timeout_ms int) int {
+    return pf_wait(ph, timeout_ms)
+}
+
+pub fn child_kill(ph int) int {
+    return proc_kill(ph)
+}
+
+pub fn child_release(ph int) int {
+    return pf_release(ph)
+}
+
+pub fn child_wait_cancel(ph int, tree List<int>, scope_id int, poll_ms int, total_timeout_ms int) int {
+    if (ph <= 0) { return -2 }
+    var step = poll_ms
+    if (step <= 0) { step = 10 }
+    var elapsed = 0
+    let t64 = ticks64()
+    for a in t64 {
+        for b in t64 {
+            if (scope_is_cancelled(tree, scope_id)) {
+                let _k = child_kill(ph)
+                return CANCEL_ERR_CANCELLED()
+            }
+            let st = child_try_wait(ph)
+            if (st != -12) {
+                return st
+            }
+            if (total_timeout_ms >= 0 && elapsed >= total_timeout_ms) {
+                let _k = child_kill(ph)
+                return -11
+            }
+            let _s = sleep_ms(step)
+            elapsed = elapsed + step
+        }
+    }
+    let _k = child_kill(ph)
+    return -11
 }

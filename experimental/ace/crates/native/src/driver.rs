@@ -2133,8 +2133,14 @@ impl MnDriver {
                 .map_err(|e| MnError::Backend(format!("unit split: {e}")))
         })?;
         obs.counter("mir_units_split", units.len() as u64);
+        let pruned = closures::prune_units(&units, entry);
+        let active = if pruned.is_empty() {
+            &units[..]
+        } else {
+            &pruned[..]
+        };
         self.collections_units(
-            &units,
+            active,
             source_identity,
             entry,
             workdir,

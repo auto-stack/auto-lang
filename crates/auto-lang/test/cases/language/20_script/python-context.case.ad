@@ -37,6 +37,25 @@ exit: 42
 ```text
 ```
 
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 0
+
+#### stdout
+compare: "lf"
+
+```text
+value:42
+```
+
+#### stderr
+
+```text
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "AC-SCOPE-PYTHON"
@@ -343,6 +362,25 @@ exit: 42
 ```text
 ```
 
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 0
+
+#### stdout
+compare: "lf"
+
+```text
+value:42
+```
+
+#### stderr
+
+```text
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "AC-SCOPE-PYTHON"
@@ -386,6 +424,25 @@ exit: 42
 #### stdout
 
 ```text
+```
+
+#### stderr
+
+```text
+```
+
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 0
+
+#### stdout
+compare: "lf"
+
+```text
+value:42
 ```
 
 #### stderr
@@ -447,6 +504,27 @@ exit: 0
 ```text
 ```
 
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 0
+
+#### stdout
+compare: "lf"
+
+```text
+6
+3
+value:0
+```
+
+#### stderr
+
+```text
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "AC-SCOPE-PYTHON"
@@ -497,6 +575,21 @@ exit: 42
 
 ```text
 ```
+
+### Probe a2py
+recipe: "ac-a2py/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+
+```text
+value:42
+```
+
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
@@ -552,6 +645,30 @@ exit: 0
 ```text
 caught: PyException ValueError: invalid literal for int() with base 10: 'abc'
 end
+```
+
+#### stderr
+
+```text
+```
+
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 0
+error-type: "ValueError"
+error-kind: "python.5"
+error-span: "52..62"
+
+#### stdout
+compare: "lf"
+
+```text
+caught: PyException ValueError: invalid literal for int() with base 10: 'abc'
+end
+value:0
 ```
 
 #### stderr
@@ -619,6 +736,30 @@ end
 ```text
 ```
 
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 0
+error-type: "ValueError"
+error-kind: "python.5"
+error-span: "171..181"
+
+#### stdout
+compare: "lf"
+
+```text
+caught: PyException ValueError: invalid literal for int() with base 10: 'xyz'
+end
+value:0
+```
+
+#### stderr
+
+```text
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "AC-SCOPE-PYTHON"
@@ -663,6 +804,29 @@ exit: 0
 
 ```text
 caught: PyException TypeError: 'int' object is not callable
+```
+
+#### stderr
+
+```text
+```
+
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 0
+error-type: "TypeError"
+error-kind: "python.3"
+error-span: "69..73"
+
+#### stdout
+compare: "lf"
+
+```text
+caught: PyException TypeError: 'int' object is not callable
+value:0
 ```
 
 #### stderr
@@ -726,6 +890,25 @@ exit: 42
 ```text
 ```
 
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 0
+
+#### stdout
+compare: "lf"
+
+```text
+value:42
+```
+
+#### stderr
+
+```text
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "AC-SCOPE-PYTHON"
@@ -772,6 +955,25 @@ exit: 42
 #### stdout
 
 ```text
+```
+
+#### stderr
+
+```text
+```
+
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 0
+
+#### stdout
+compare: "lf"
+
+```text
+value:42
 ```
 
 #### stderr

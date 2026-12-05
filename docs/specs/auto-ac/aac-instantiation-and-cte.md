@@ -42,3 +42,32 @@ Spec 归 PLAN-1048 (SD-01) 交付。描述已落地的 Auto 侧实例化/身份�
 - 读取集(`aac/semantics/cte/cte.at`)在 Auto 内投影(闭包引用的模块常量名),
   纯静态;常量变化使闭包体版本变化,新查询重算,旧冻结值不复用。
 - 高阶 CT 生成(资源/库/领域节点、`#` 表达式族)为具名后继(1050/1053)。
+
+## 4. 泛型记录、跨模块实例与 CT 展开（SD-02，PLAN-1142）
+
+- **泛型 record 类型**：`type Box<T> { value T }` 的在用点已具体的使用位被改写
+  为物化记录名（`Box_i32`），模板声明删除，具体声明经与函数实例相同的驱动追加表
+  写回；嵌套应用（`Box<Box<int>>` → `Box_Box_i32`）与「函数实例需求记录实例」
+  协同物化（`fn wrap<T>(v T) Box<T>`）。别名指向泛型 record 实例（`type A =
+  Box<int>`）暂以 `instance.unsupported` 具名拒绝（变通，见 KNOWN-DEBT）。
+- **实参推断与展开**：类型实参支持 `Str` 与 `List<T>` 类型码；`typed-ctor`、
+  `.clone()`、`List<T>.new`、嵌套模板调用的实参可推断；多轮展开至多 3 轮
+  （`wrap<U>` 转发 `identity<U>`）；跨模块实例把实例文本回写模板所在模块并带
+  `pub`、调用点加模块前缀；类型实参按形参注解位置匹配；未调用且无注解形参的
+  函数报 `source.inference`；同一类型形参的多源约束不一致报 `type-mismatch`。
+- **诊断**：`source.instances-argument-kind`、`type-arity-mismatch`、
+  `source.literal-range`；对非模板成员的显式应用报 `source.instances-unsupported`。
+- **具名后继（r8 移交）**：泛型 enum、类型上的模板方法、约束反控。
+- **编译期边界与展开**（`ct_bounds.at` / `ct_expand.at`）：能力集作为输入管线
+  传入 worker（`AAC1147_CAPS`，未声明保持遗留行为）；声明了能力却缺
+  `ac.source.cte.scalar/v1` 而使用 `#` 构造报 `source.cte.capability`，缺
+  `cte.meta.fields/v1` 而查元信息报 `source.cte.meta-capability`；静态拒绝层
+  覆盖未知宏名、未登记的 `sys.<fact>`、超 1024 次的 `#for`、非标量值域、CT 闭包
+  内调用控制台。展开仅在授予 cte 能力时运行一轮并重解析：`#{ expr }` 折叠为标量
+  （字面量、算术/比较/布尔、单 return 函数调用，深度 64、帧预算 512 →
+  `cte.resource/Frames`）、`#if` 选支、`#for` 展开（≤1024 次且不读循环变量）、
+  `#name(args)` 宏糖、`#is` 臂选择、`ct_field_count` / `ct_has_field` 元查询、
+  跨模块常量（`use auto.math.BASE`）与类型元查询、`#debug/#info/#warn/#error`
+  日志宏（经 `eprint` 内建写 stderr）、`#in sys` 块的目标投影、宿主目标属性
+  裁剪。`16_comptime`（1091）21/21 通过。
+

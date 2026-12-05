@@ -2964,7 +2964,7 @@ impl<'c, 'a> Walker<'c, 'a> {
                 }
             } else if text == "true" || text == "false" {
                 self.i += 1;
-            } else if text == "tag" && self.cx.age_face {
+            } else if matches!(text, "tag" | "ext" | "has" | "spec" | "spawn") && self.cx.age_face {
                 // PLAN-111（023 真语料）：`tag` 是软关键字，AGE 视图里作者把它
                 // 当表达式名（`button tag`——标签按钮的标签就是循环值）。文法
                 // 只在两个 AGE 面开了这个原子，投影同开口；其它面仍按关键字拒。
@@ -4473,6 +4473,7 @@ struct Engine<'a> {
     /// PLAN-1136: nonzero while an `ext` block's members are projected —
     /// the only place an operator method may be declared.
     ext_depth: u32,
+    allow_handler_return_value: bool,
 }
 
 fn first_leaf_span(cx: &Cx, node: u32) -> Span {
@@ -5395,6 +5396,7 @@ impl<'a> Engine<'a> {
             vals: Vec::new(),
             global_item: None,
             ext_depth: 0,
+            allow_handler_return_value: false,
         }
     }
 
@@ -5745,7 +5747,10 @@ impl<'a> Engine<'a> {
                 }
                 "age-msg-member" => self.collect_msg_variants(member, &mut messages),
                 "age-on-widget-member" => {
+                    let prev = self.allow_handler_return_value;
+                    self.allow_handler_return_value = true;
                     self.collect_widget_handlers(member, &mut handlers, &[]);
+                    self.allow_handler_return_value = prev;
                 }
                 _ => {}
             }
@@ -7307,6 +7312,7 @@ impl<'a> Engine<'a> {
         let text_literal_body = self.rule_kind_of("age-text-literal-body");
         // PLAN-1162：`text (属性) { "<label>" }`——属性括号＋花括号字面量体。
         let text_attrs_literal = self.rule_kind_of("age-text-attrs-literal-body");
+        let text_attrs_expr = self.rule_kind_of("age-text-attrs-expr-body");
         let entry_kind = self.rule_kind_of("age-view-entry");
         let element_kind = self.rule_kind_of("age-view-element");
         let compound_element_kind = self.rule_kind_of("age-view-compound-element");
@@ -7327,6 +7333,7 @@ impl<'a> Engine<'a> {
                 || Some(raw_kind) == text_literal_props
                 || Some(raw_kind) == text_literal_body
                 || Some(raw_kind) == text_attrs_literal
+                || Some(raw_kind) == text_attrs_expr
                 || Some(raw_kind) == entry_kind
                 || Some(raw_kind) == element_kind
                 || Some(raw_kind) == compound_element_kind
@@ -7415,6 +7422,7 @@ impl<'a> Engine<'a> {
             } else if Some(kind) == text_props
                 || Some(kind) == text_literal_props
                 || Some(kind) == text_attrs_literal
+                || Some(kind) == text_attrs_expr
             {
                 // 带属性体的文本（001 形）：tag=text 的元素 + label 表达式同时
                 // 入 texts（绑定验证通道与其它文本叶一致）。
@@ -7492,20 +7500,36 @@ impl<'a> Engine<'a> {
                             .is_some_and(|byte| byte.is_ascii_alphabetic() || byte == b'_')
                             && bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
                     });
-                    let event = name.get(..2).is_some_and(|head| head.eq_ignore_ascii_case("on"));
-                    if !valid || event {
-                        let span = self.cx.span_of(quoted);
-                        self.cx.reject(span, || {
-                            Diagnostic::new(
-                                Stage::Text,
-                                "source.age.view-key",
-                                "expected a quoted non-event property name made of hyphen-separated identifiers",
-                                span,
-                            )
-                        });
-                        continue;
+                    if self.cx.field_child(key_node, "on_kw").is_some() {
+                        if !valid {
+                            let span = self.cx.span_of(quoted);
+                            self.cx.reject(span, || {
+                                Diagnostic::new(
+                                    Stage::Text,
+                                    "source.age.view-key",
+                                    "expected a quoted event name made of hyphen-separated identifiers",
+                                    span,
+                                )
+                            });
+                            continue;
+                        }
+                        format!("on:{name}")
+                    } else {
+                        let event = name.get(..2).is_some_and(|head| head.eq_ignore_ascii_case("on"));
+                        if !valid || event {
+                            let span = self.cx.span_of(quoted);
+                            self.cx.reject(span, || {
+                                Diagnostic::new(
+                                    Stage::Text,
+                                    "source.age.view-key",
+                                    "expected a quoted non-event property name made of hyphen-separated identifiers",
+                                    span,
+                                )
+                            });
+                            continue;
+                        }
+                        name.to_owned()
                     }
-                    name.to_owned()
                 } else {
                     self.cx.spelling(key_node)
                 };
@@ -10650,18 +10674,25 @@ impl<'a> Engine<'a> {
                 Some(self.project_handler_call(inner, call_node))
             }
             "age-on-return" => {
-                if let Some(value) = self.cx.field_child(inner, "value") {
-                    let span = self.cx.span_of(value);
-                    self.cx.reject(span, || Diagnostic::new(
-                        Stage::Text,
-                        "source.age.handler-return-value",
-                        "a widget handler cannot return a value",
-                        span,
-                    ));
-                }
-                Some(ComponentStmt::Return { span: self.cx.span_of(inner) })
+                let value = if let Some(value_node) = self.cx.field_child(inner, "value") {
+                    if !self.allow_handler_return_value {
+                        let span = self.cx.span_of(value_node);
+                        self.cx.reject(span, || Diagnostic::new(
+                            Stage::Text,
+                            "source.age.handler-return-value",
+                            "a widget handler cannot return a value",
+                            span,
+                        ));
+                        None
+                    } else {
+                        Some(self.project_expr_sync(value_node))
+                    }
+                } else {
+                    None
+                };
+                Some(ComponentStmt::Return { value, span: self.cx.span_of(inner) })
             }
-            "age-on-assign" => {
+            "age-on-assign" | "age-on-assign-soft" => {
                 let field_leaf = self
                     .cx
                     .field_child(inner, "field")
@@ -10712,9 +10743,11 @@ impl<'a> Engine<'a> {
                     }))
                 }
             }
-            "age-on-let" | "age-on-var" => {
+            "age-on-let" | "age-on-var" | "age-on-let-soft" => {
                 let (let_node, mutable) = if self.rule_name_of(inner) == "age-on-var" {
                     (inner, true)
+                } else if self.rule_name_of(inner) == "age-on-let-soft" {
+                    (inner, false)
                 } else {
                     let variant = self.unwrap_child(inner);
                     let tail = self.cx.children(variant).into_iter()
@@ -10813,13 +10846,23 @@ impl<'a> Engine<'a> {
                 let mut try_nodes: Vec<u32> = Vec::new();
                 let mut catch_nodes: Vec<u32> = Vec::new();
                 for ch in self.cx.children(inner) {
-                    if self.rule_name_of(ch) != "age-on-branch-stmt" {
-                        continue;
-                    }
-                    if self.cx.span_of(ch).start >= catch_at {
-                        catch_nodes.push(ch);
-                    } else {
-                        try_nodes.push(ch);
+                    let rule = self.rule_name_of(ch);
+                    if rule == "age-on-try-body" {
+                        for stmt_ch in self.cx.children(ch) {
+                            if self.rule_name_of(stmt_ch) == "age-on-branch-stmt" {
+                                if self.cx.span_of(stmt_ch).start >= catch_at {
+                                    catch_nodes.push(stmt_ch);
+                                } else {
+                                    try_nodes.push(stmt_ch);
+                                }
+                            }
+                        }
+                    } else if rule == "age-on-branch-stmt" {
+                        if self.cx.span_of(ch).start >= catch_at {
+                            catch_nodes.push(ch);
+                        } else {
+                            try_nodes.push(ch);
+                        }
                     }
                 }
                 Some(ComponentStmt::Try {
@@ -11119,6 +11162,15 @@ impl<'a> Engine<'a> {
                     span: self.cx.span_of(inner),
                 })
             }
+            "" => match self.cx.spelling(inner).trim() {
+                "break" => Some(ComponentStmt::Break {
+                    span: self.cx.span_of(inner),
+                }),
+                "continue" => Some(ComponentStmt::Continue {
+                    span: self.cx.span_of(inner),
+                }),
+                _ => None,
+            },
             _ => None,
         }
     }
@@ -11207,7 +11259,10 @@ impl<'a> Engine<'a> {
             .cx
             .children(a)
             .into_iter()
-            .filter(|&c| self.cx.tree.kind(c) == field_kind)
+            .filter(|&c| {
+                let kind = self.cx.tree.kind(c);
+                kind == field_kind || self.rule_name_of_kind(kind) == "age-keyword-field-member"
+            })
             .collect();
         fnodes.sort_by_key(|&n| self.cx.tree.abs_range(n).0);
         for f in fnodes {
@@ -11542,7 +11597,9 @@ impl<'a> Engine<'a> {
                 .find(|&x| self.cx.tree.node(x).flags & FLAG_TRIVIA == 0)
                 .unwrap_or(c_raw);
             let kind = self.cx.tree.kind(c);
-            if kind == self.cx.k.field_member {
+            if kind == self.cx.k.field_member
+                || self.rule_name_of_kind(kind) == "age-keyword-field-member"
+            {
                 if self.cx.field_child(c, "attribute").is_some() {
                     self.project_decl_attributes(c, c, true);
                 }
@@ -11644,7 +11701,9 @@ impl<'a> Engine<'a> {
                 .find(|&x| self.cx.tree.node(x).flags & FLAG_TRIVIA == 0)
                 .unwrap_or(c_raw);
             let kind = self.cx.tree.kind(c);
-            if kind == self.cx.k.field_member {
+            if kind == self.cx.k.field_member
+                || self.rule_name_of_kind(kind) == "age-keyword-field-member"
+            {
                 let span = self.cx.span_of(c);
                 self.cx.reject(span, || {
                     Diagnostic::new(
@@ -13869,7 +13928,13 @@ impl<'a> Engine<'a> {
             // PLAN-111（023 真语料）：`tag` 是软关键字，AGE 视图里作者把它当
             // 表达式名（`button tag`——标签按钮的标签就是循环值）。文法只在
             // 两个 AGE 面开这个原子；投影同开口，其它面仍按关键字拒。
-            if ck == self.cx.k.tok_r_tag && self.cx.age_face {
+            if (ck == self.cx.k.tok_r_tag && self.cx.age_face)
+                || ((ck == self.cx.k.tok_r_spec
+                    || ck == self.cx.k.tok_r_spawn
+                    || ck == self.cx.k.tok_r_ext
+                    || ck == self.cx.k.tok_r_has)
+                    && self.cx.profile == SourceProfile::AgePackage)
+            {
                 let span = self.cx.span_of(c);
                 self.vals.push(Val::E(Expr {
                     kind: ExprKind::Var(Ident {
@@ -14172,6 +14237,12 @@ impl<'a> Engine<'a> {
                 || self.cx.k.tok_r_nil.is_some_and(|n| mk == n)
                 // PLAN-968: `Task.spawn` member leaf (`spawn` is reserved).
                 || mk == self.cx.k.tok_r_spawn
+                || (self.cx.profile == SourceProfile::AgePackage
+                    && (mk == self.cx.k.tok_r_link
+                        || mk == self.cx.k.tok_r_task
+                        || mk == self.cx.k.tok_r_ext
+                        || mk == self.cx.k.tok_r_tag
+                        || mk == self.cx.k.tok_r_has))
                 || (self.cx.profile.is_auto_language()
                     && (mk == self.cx.k.tok_r_await || mk == self.cx.k.tok_r_go))
                 // PLAN-1134（T-02）：AGE 两面接受 `.await` 后缀（`~T` 的显式

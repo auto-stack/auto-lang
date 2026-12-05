@@ -1174,7 +1174,7 @@ B仍按原EVENT-SPLIT/三波/UI→OS→候选/安装/退役；不等完整982/98
 | Wave 2-C | [1230 结构化取消与可组合同步原语](../../plans/archive/1230-m2-structured-concurrency-sync-and-cancelscope.md) | `archived（7/7 已落主）`。`std.cancel`（`CancelScope`/`Deadline`）与 `std.sync`（`Mutex`/`RwLock`/`Condvar`/有界 `Channel`）。 |
 | Wave 3-A | [1231 `std.cli`、结构化日志与 `.env`/TOML-lite 解析](../../plans/archive/1231-m2-cli-structured-log-and-config-parsers.md) | `archived（7/7 已落主）`。纯 Auto `std.cli`、`std.log`（logfmt/JSON + `BufWriter`）与 `std.config`（`.env`/TOML-lite）。 |
 | Wave 3-B | [1232 Gzip/Deflate 流式解压与纯 Auto Zip 读取](../../plans/archive/1232-m2-streaming-decompress-and-zip-reader.md) | `archived（7/7 已落主）`。`std.gzip`（裸 DEFLATE + 分片 `GzipReader`）与 `std.archive`（`streamio` 解压链与纯 Auto ZIP 读取）。 |
-| Wave 3-C | [1233 进程流式管道、信号处理与 TTY 控制](../../plans/1233-m2-process-pipes-signals-and-tty.md) | `drafting（0/7 已建档）`。`std.process` 流式管道 + `CancelScope`、`std.signal`、`std.tty` 与纯 Auto `std.ansi`。 |
+| Wave 3-C | [1233 进程流式管道、信号处理与 TTY 控制](../../plans/archive/1233-m2-process-pipes-signals-and-tty.md) | `archived（7/7 已落主）`。`std.process` 流式管道 + `CancelScope`、`std.signal`、`std.tty` 与纯 Auto `std.ansi`。 |
 
 ### 已交付纯 Auto 积木与 Wave 2–4 待建方向（2026-12-04）
 
@@ -1186,7 +1186,21 @@ B仍按原EVENT-SPLIT/三波/UI→OS→候选/安装/退役；不等完整982/98
 | **流式压缩与归档写入** | [PLAN-1196](../../plans/archive/1196-m2-streaming-compression-and-archive-write.md) `archived`（7/7 已落主）：已交 `std.gzip`、`std.gzipfile` 与 `std.zip` Stored 写入（复用 `std.digest` 公共 CRC-32）。 |
 | **脚本常用库（首片）** | [PLAN-1202](../../plans/archive/1202-m2-datetime-duration-and-rfc3339.md) `archived`（7/7 已落主）：纯 Auto `std.datetime`（Duration、UTC 日期时间、RFC 3339）与 `std.time.now_rfc3339_utc()`。 |
 | **Wave 2 已落主** | [PLAN-1228](../../plans/archive/1228-m2-storage-bound-collections-and-algorithms.md)（`archived`，7/7）、[PLAN-1229](../../plans/archive/1229-m2-csprng-hmac-hkdf-and-aead.md)（`archived`，7/7）、[PLAN-1230](../../plans/archive/1230-m2-structured-concurrency-sync-and-cancelscope.md)（`archived`，7/7）。 |
-| **Wave 3 进行中** | [PLAN-1231](../../plans/archive/1231-m2-cli-structured-log-and-config-parsers.md)（`archived`，7/7）、[PLAN-1232](../../plans/archive/1232-m2-streaming-decompress-and-zip-reader.md)（`archived`，7/7）、[PLAN-1233](../../plans/1233-m2-process-pipes-signals-and-tty.md)（`drafting`，0/7）。 |
-| **Wave 4 待建** | 异步 I/O 反应器与结构化任务组（Reactor/TaskGroup）；六端矩阵对齐、零开销裁剪审计与文档生成。 |
+| **Wave 3 已收官** | [PLAN-1231](../../plans/archive/1231-m2-cli-structured-log-and-config-parsers.md)（`archived`，7/7）、[PLAN-1232](../../plans/archive/1232-m2-streaming-decompress-and-zip-reader.md)（`archived`，7/7）、[PLAN-1233](../../plans/archive/1233-m2-process-pipes-signals-and-tty.md)（`archived`，7/7）。 |
+| **Wave 4 已收官** | [PLAN-1234 异步 I/O 反应器与结构化任务组](../../plans/archive/1234-m2-async-reactor-and-taskgroup.md)（`archived`，7/7）、[PLAN-1235 六端矩阵、体积审计与 API 文档生成](../../plans/archive/1235-m2-six-backend-matrix-size-audit-and-api-docs.md)（`archived`，7/7）；Design 72 全 **11/11** 计划已全部归档收官。 |
 
 Wave 2–4 方向尚未取号，按 [Design 72](../72-ace-modular-stdlib-evolution.md#4-四波演进路线wave-1--wave-4共-11-项计划) 依赖关系分批立项。Windows 三端组合证据由 [1068](../../plans/1068-ace-m2b-three-backend-parity-and-aac-proof.md) 接收，A2PY 与 AV 适用来源、原 A2C 义务照现行合同，Linux 实跑沿用 [1063](../../plans/archive/1063-ace-stdlib-linux-deferred-validation.md) 验证闭环。D-1147-02 请求量与实际交付量差继续按现行合同跟踪，扩充包不得以放宽通用预算代替单包验收。
+
+---
+
+## 44. 二期标准库演进（Wave 5 – Wave 7，Design 74，2026-12-05）
+
+在 [Design 72](../72-ace-modular-stdlib-evolution.md) 全 11 项计划收官并冻结 61 模块基线后，二期演进设计归 [Design 74: ACE 标准库二期演进（Wave 5 – Wave 7）](../74-ace-stdlib-phase2-wave5-to-wave7.md)，分三波补齐对标 C / Go / Zig / Rust 的剩余能力与六端覆盖缺口：
+
+| 波次 / 计划 | 范围与核心交付物 | 状态 |
+|---|---|---|
+| **Wave 5-A** · [PLAN-1236](../../plans/1236-m2-bits-mathx-fmt-prng-and-uuid.md) | `std.bits`（16/32 位运算/字节序/ULEB128/饱和算术）、`std.mathx`（初等超越函数/舍入/gcd/isqrt）、`std.fmt`（`format_f64`/`parse_f64`/进制/模板）、`std.prng`（零 OS PRNG + RFC 9562 UUID v4/v7） | `drafting（0/7 已建档）` |
+| **Wave 5-B** · [PLAN-1237](../../plans/1237-m2-structured-error-and-test-bench-framework.md) | `std.error`（统一错误域与因果链）、`std.testing`（断言 diff、JSON 报告、基准统计、`std.prng` 模糊输入生成） | `drafting（0/7 已建档）` |
+| **Wave 5-C** · [PLAN-1238](../../plans/1238-m2-ordered-collections-heap-bitset-and-iter.md) | `std.collections_ext`（`BinaryHeap`/`BitSet`/`BTreeMap`/`LruCache`/`StrMap`）与 `std.iter`（序列管道/Top-K/集合运算/KMP/字符串排序） | `drafting（0/7 已建档）` |
+| **Wave 6-A..C** | OS 线程 + 硬件原子/Futex（`sys.thread`/`std.atomic`）；网络全家桶（UDP/UDS/IPv6/DNS/TLS 服务端/WebSocket/HTTP 路由）；`sys.fs` 高级原语/`sys.info`/`sys.dl`/`std.tz` | `planned（待 Wave 5 收官后取号）` |
+| **Wave 7-A..C** | SHA-512/BLAKE3/AES-GCM/Ed25519/X25519/PEM-DER；`std.tar`/ZIP Deflate 写入/CBOR/MsgPack/`std.db`；`AV/C`/`AV/Rust`/`A2R`/`A2PY` 六端全绿与项目级 `use.c`/`use.rs` | `planned（待取号）` |

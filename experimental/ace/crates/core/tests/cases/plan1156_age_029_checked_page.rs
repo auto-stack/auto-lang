@@ -87,11 +87,10 @@ fn p1156_record_literal_keeps_its_unicode_text() {
     let broken = page("全部").replace("children: []})", "children: [)");
     let line_start = broken.rfind("children").expect("the broken list");
     let err = first(one_page(&broken).expect_err("unterminated list literal"));
-    // It is refused, but not at its own place: a broken value inside a widget
-    // block still surfaces as the package face's generic error (span 1..7),
-    // the same mask D-1135-12 sat behind. Known limit (PLAN-1156 review).
+    // PLAN-1216 Wave 5b unmasked D-1135-12 so a broken value inside a widget
+    // surfaces at its inner failing location instead of the outer `widget` head.
     assert_eq!(err.code, "source.syntax", "{err:?}");
-    assert_eq!((err.span.start, err.span.end), (1, 7), "{err:?}");
+    assert!(err.span.start > 7, "{err:?}");
     assert!(line_start > 7);
 }
 

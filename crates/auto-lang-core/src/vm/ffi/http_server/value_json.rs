@@ -414,6 +414,17 @@ fn heap_object_to_json(vm: &crate::vm::engine::AutoVM, id: u64, depth: u32) -> O
             }
             return Some(format!("{{{}}}", parts.join(", ")));
         }
+        // auto_val::Node (struct/type literals lowered via CREATE_NODE)
+        if let Some(node) = guard.as_any().downcast_ref::<auto_val::Node>() {
+            let mut parts: Vec<String> = Vec::new();
+            for (key, val) in node.props_iter() {
+                let key_json = json_escape_string(&key.to_string());
+                let val_json =
+                    value_to_json(vm, val, depth + 1).unwrap_or_else(|| "null".to_string());
+                parts.push(format!("{}: {}", key_json, val_json));
+            }
+            return Some(format!("{{{}}}", parts.join(", ")));
+        }
         // Other heap objects (opaque types) — can't serialize generically.
         return None;
     }
@@ -495,4 +506,37 @@ pub fn format_f64_json(f: f64) -> String {
 /// 统一走 intern_runtime_str(add_string + rc 入栈 +1)。
 pub fn push_str_arg(vm: &crate::vm::engine::AutoVM, task: &mut crate::vm::task::AutoTask, s: &str) {
     vm.intern_runtime_str(task, s.as_bytes().to_vec());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use auto_val::{Node, Value};
+
+    #[test]
+    fn heap_object_to_json_serializes_auto_val_node() {
+        let vm = crate::vm::engine::AutoVM::new_without_host_snapshot(
+            crate::vm::virt_memory::VirtualFlash::new(1024),
+            1024,
+        );
+        let tags_list = crate::vm::types::ListData::<Value> {
+            elems: vec![Value::str("intro"), Value::str("w2")],
+            storage: None,
+        };
+        let tags_id = vm.insert_heap_object(tags_list);
+
+        let mut node = Node::new("Note");
+        node.set_prop("id", Value::Int(1));
+        node.set_prop("title", Value::str("Welcome"));
+        node.set_prop("pinned", Value::Bool(true));
+        node.set_prop("tags", Value::Int(tags_id as i32));
+        let node_id = vm.insert_heap_object(node);
+
+        let json = heap_object_to_json(&vm, node_id, 0).expect("Node must serialize to JSON");
+        let parsed: serde_json::Value = serde_json::from_str(&json).expect("valid JSON");
+        assert_eq!(parsed["id"], 1);
+        assert_eq!(parsed["title"], "Welcome");
+        assert_eq!(parsed["pinned"], true);
+        assert_eq!(parsed["tags"], serde_json::json!(["intro", "w2"]));
+    }
 }

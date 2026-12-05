@@ -1,0 +1,213 @@
+// ACE assembled library — pure-Auto zero-OS event reactor & timer wheel (PLAN-1234).
+// Layout: flat List<int>:
+//   [0] = n_sources, [1] = n_timers, [2] = n_ready, [3] = cap_sources (32),
+//   [4] = cap_timers (32), [5] = cap_ready (64)
+//   Sources [6 .. 6 + 32*4]: stride 4 = (active, fd, interest, token)
+//   Timers  [134 .. 134 + 32*4]: stride 4 = (active, dl_lo, dl_hi, token)
+//   Ready   [262 .. 262 + 64*2]: stride 2 = (token, revents)
+
+use std.cancel.deadline_cmp
+use std.cancel.deadline_remaining_ms
+
+pub fn REACTOR_READ() int { return 1 }
+pub fn REACTOR_WRITE() int { return 2 }
+pub fn REACTOR_ERR() int { return 4 }
+pub fn REACTOR_HUP() int { return 8 }
+pub fn REACTOR_TIMER() int { return 16 }
+pub fn REACTOR_CANCEL() int { return 32 }
+
+fn SRC_BASE() int { return 6 }
+fn SRC_CAP() int { return 32 }
+fn TMR_BASE() int { return 134 }
+fn TMR_CAP() int { return 32 }
+fn RDY_BASE() int { return 262 }
+fn RDY_CAP() int { return 64 }
+
+fn ticks16() List<int> {
+    let t = List<int>.new()
+    t.push(0); t.push(0); t.push(0); t.push(0)
+    t.push(0); t.push(0); t.push(0); t.push(0)
+    t.push(0); t.push(0); t.push(0); t.push(0)
+    t.push(0); t.push(0); t.push(0); t.push(0)
+    return t
+}
+
+fn ticks64() List<int> {
+    let t = List<int>.new()
+    let t16 = ticks16()
+    for _a in t16 {
+        t.push(0); t.push(0); t.push(0); t.push(0)
+    }
+    return t
+}
+
+pub fn reactor_new() List<int> {
+    let r = List<int>.new()
+    r.push(0)
+    r.push(0)
+    r.push(0)
+    r.push(SRC_CAP())
+    r.push(TMR_CAP())
+    r.push(RDY_CAP())
+    let total = RDY_BASE() + RDY_CAP() * 2
+    var i = 6
+    let t64 = ticks64()
+    for _a in t64 {
+        let inner = ticks64()
+        for _b in inner {
+            if (i >= total) { break }
+            r.push(0)
+            i = i + 1
+        }
+        if (i >= total) { break }
+    }
+    return r
+}
+
+pub fn reactor_register(r List<int>, fd int, interest int, token int) int {
+    var i = 0
+    let t64 = ticks64()
+    for _t in t64 {
+        if (i >= SRC_CAP()) { break }
+        let base = SRC_BASE() + i * 4
+        if (r.get(base) == 0) {
+            r.set(base, 1)
+            r.set(base + 1, fd)
+            r.set(base + 2, interest)
+            r.set(base + 3, token)
+            r.set(0, r.get(0) + 1)
+            return i
+        }
+        i = i + 1
+    }
+    return -9
+}
+
+pub fn reactor_modify(r List<int>, slot_id int, interest int) int {
+    if (slot_id < 0 || slot_id >= SRC_CAP()) { return -4 }
+    let base = SRC_BASE() + slot_id * 4
+    if (r.get(base) == 0) { return -2 }
+    r.set(base + 2, interest)
+    return 0
+}
+
+pub fn reactor_deregister(r List<int>, slot_id int) int {
+    if (slot_id < 0 || slot_id >= SRC_CAP()) { return -4 }
+    let base = SRC_BASE() + slot_id * 4
+    if (r.get(base) == 0) { return -2 }
+    r.set(base, 0)
+    r.set(0, r.get(0) - 1)
+    return 0
+}
+
+pub fn reactor_add_timer(r List<int>, dl_lo int, dl_hi int, token int) int {
+    var i = 0
+    let t64 = ticks64()
+    for _t in t64 {
+        if (i >= TMR_CAP()) { break }
+        let base = TMR_BASE() + i * 4
+        if (r.get(base) == 0) {
+            r.set(base, 1)
+            r.set(base + 1, dl_lo)
+            r.set(base + 2, dl_hi)
+            r.set(base + 3, token)
+            r.set(1, r.get(1) + 1)
+            return i
+        }
+        i = i + 1
+    }
+    return -9
+}
+
+pub fn reactor_cancel_timer(r List<int>, timer_id int) int {
+    if (timer_id < 0 || timer_id >= TMR_CAP()) { return -4 }
+    let base = TMR_BASE() + timer_id * 4
+    if (r.get(base) == 0) { return -2 }
+    r.set(base, 0)
+    r.set(1, r.get(1) - 1)
+    return 0
+}
+
+pub fn reactor_next_deadline_ms(r List<int>, now_lo int, now_hi int) int {
+    var has_any = false
+    var best = 0
+    var i = 0
+    let t64 = ticks64()
+    for _t in t64 {
+        if (i >= TMR_CAP()) { break }
+        let base = TMR_BASE() + i * 4
+        if (r.get(base) == 1) {
+            let rem = deadline_remaining_ms(r.get(base + 1), r.get(base + 2), now_lo, now_hi)
+            if (!has_any) {
+                has_any = true
+                best = rem
+            } else {
+                if (rem < best) {
+                    best = rem
+                }
+            }
+        }
+        i = i + 1
+    }
+    if (!has_any) { return -1 }
+    return best
+}
+
+pub fn reactor_inject_ready(r List<int>, token int, revents int) int {
+    let n = r.get(2)
+    if (n >= RDY_CAP()) { return -9 }
+    let base = RDY_BASE() + n * 2
+    r.set(base, token)
+    r.set(base + 1, revents)
+    r.set(2, n + 1)
+    return 0
+}
+
+pub fn reactor_tick(r List<int>, now_lo int, now_hi int, out_tokens List<int>, out_revents List<int>) int {
+    out_tokens.clear()
+    out_revents.clear()
+    var count = 0
+
+    // 1. Drain injected ready events
+    let n_rdy = r.get(2)
+    var j = 0
+    let t64r = ticks64()
+    for _t in t64r {
+        if (j >= n_rdy) { break }
+        let base = RDY_BASE() + j * 2
+        out_tokens.push(r.get(base))
+        out_revents.push(r.get(base + 1))
+        count = count + 1
+        j = j + 1
+    }
+    r.set(2, 0)
+
+    // 2. Fire expired timers (dl <= now)
+    var i = 0
+    let t64 = ticks64()
+    for _t in t64 {
+        if (i >= TMR_CAP()) { break }
+        let base = TMR_BASE() + i * 4
+        if (r.get(base) == 1) {
+            let dl_lo = r.get(base + 1)
+            let dl_hi = r.get(base + 2)
+            if (deadline_cmp(dl_lo, dl_hi, now_lo, now_hi) <= 0) {
+                out_tokens.push(r.get(base + 3))
+                out_revents.push(REACTOR_TIMER())
+                r.set(base, 0)
+                r.set(1, r.get(1) - 1)
+                count = count + 1
+            }
+        }
+        i = i + 1
+    }
+    return count
+}
+
+pub fn reactor_active_sources(r List<int>) int {
+    return r.get(0)
+}
+
+pub fn reactor_active_timers(r List<int>) int {
+    return r.get(1)
+}

@@ -1,0 +1,94 @@
+# ACE 标准库六端支持矩阵与裸机体积基线（PLAN-1235）
+
+> **状态**：已验证基线（PLAN-1235，`master` 同步校验）；由 `stdlib_matrix_audit_1235` 程序化核对 `stdlib.rs` 全量注册模块 100% 覆盖与裸机 PE `<= 512 KiB` 零 OS 门禁。
+
+## 1. L0 / L2 / L3 纯 Auto 装配模块（`stdlib_assembled_files`，零 OS 依赖）
+
+| 模块 | 层级 | AV/native | AV/C | AV/Rust | AC/Win32 | AC/Linux | A2R | 说明 |
+|---|---|---|---|---|---|---|---|---|
+| `std.list` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | 冻结 `List<int>`/`List<Str>` 算法辅助 |
+| `std.math` | L0 | supported | pure-auto | pure-auto | supported | supported | supported | 基础整数数学 |
+| `std.text` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | 字符串切片/查找/匹配 |
+| `std.char` | L0 | supported | pure-auto | pure-auto | supported | supported | supported | 字符分类与转换 |
+| `std.conv` | L0 | supported | pure-auto | pure-auto | supported | supported | supported | 十进制/进制文本转换 |
+| `std.hash` | L0 | supported | pure-auto | pure-auto | supported | supported | supported | 基础非加密哈希 |
+| `std.bytes` | L0 | supported | pure-auto | pure-auto | supported | supported | supported | UTF-8 编解码与字节表 |
+| `std.map` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | 字符串/整数映射 |
+| `std.url` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | RFC 3986 URL 解析与编码 |
+| `std.digest` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | SHA-256 / IEEE CRC-32 |
+| `std.gzip` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | RFC 1951/1952 流式压缩与解压 |
+| `std.datetime` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | `Duration` / UTC `DateTime` / RFC 3339 |
+| `std.unicode` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | Unicode 16.0.0 分类/折叠/NFC/NFD |
+| `std.jsonstream` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | 流式 JSON 分词与精确整数解析 |
+| `std.csvstream` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | 流式 RFC 4180 CSV 解析 |
+| `std.regex` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | 有界 Thompson NFA 正则引擎 |
+| `std.ffi_frame` | L0 | supported | supported | supported | supported | supported | supported | FFI 帧描述符、C-string 检查与错误归一 |
+| `std.memstorage` | L0 | supported | pure-auto | pure-auto | supported | supported | supported | `Fixed`/`Arena`/`Pool`/`Heap` 策略存储 |
+| `std.streamio` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | `Reader`/`Writer`/`Seek`/`Buf`/`Tee`/`Limit` |
+| `std.digest_io` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | `TeeReader` + CRC-32/SHA-256 组合流 |
+| `std.collections` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | `RingBuf`/`ByteVec`/`IntVec`/`HashMap`/`HashSet` |
+| `std.algo` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | 稳定归并排序与二分查找 |
+| `std.crypto` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | `ct_eq` / HMAC / HKDF / ChaCha20-Poly1305 |
+| `std.cancel` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | `CancelScope` 树与分裂单调 `Deadline` |
+| `std.sync` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | `Mutex`/`RwLock`/`Condvar`/有界 `Channel` |
+| `std.cli` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | POSIX/GNU CLI 解析与子命令分发 |
+| `std.log` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | 分级结构化日志（logfmt/JSON + `BufWriter`） |
+| `std.config` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | `.env` 与 TOML-lite 内存解析 |
+| `std.archive` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | 流式解压链与纯 Auto ZIP 读取 |
+| `std.ansi` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | 零 OS ANSI 转义序列与剥离 |
+| `std.reactor` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | 事件反应器状态机与 TimerWheel |
+| `std.taskgroup` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | 结构化 `TaskGroup`（联动 `CancelScope`） |
+
+## 2. L1 系统与宿主服务模块（`stdlib_sys_files` + 按需 opt-in 集合）
+
+| 模块 | 装配集合 | AV/native | AV/C | AV/Rust | AC/Win32 | AC/Linux | A2R | 能力门 |
+|---|---|---|---|---|---|---|---|---|
+| `std.syscommon` | `sys` | supported | — | — | supported | supported | — | 内存/UTF-8 工具 |
+| `std.sysplat_win` | `sys` | supported | — | — | supported | — | — | Win32 宿主胶水 |
+| `std.sysplat_lnx` | `sys` | supported | — | — | — | supported | — | Linux 宿主胶水 |
+| `std.sysplat_win_proc` | `sys` | supported | — | — | supported | — | — | Win32 流式管道胶水 |
+| `std.sysplat_lnx_proc` | `sys` | supported | — | — | — | supported | — | Linux 流式管道胶水 |
+| `std.path` | `sys` | supported | — | — | supported | supported | supported | `platform.file.path` |
+| `std.file` | `sys` | supported | `avc/fs` | `avrs` | supported | supported | supported | `platform.file` |
+| `std.io` | `sys` | supported | — | — | supported | supported | supported | `platform.io.*` |
+| `std.env` | `sys` | supported | — | — | supported | supported | supported | `platform.env` |
+| `std.process` | `sys` | supported | `avc/process` | `avrs` | supported | supported | supported | `platform.process` |
+| `std.time` | `sys` | supported | `avc/time` | `avrs` | supported | supported | supported | `platform.clock` |
+| `std.rand` | `sys` | supported | — | — | supported | supported | supported | `platform.entropy` |
+| `std.storage` | `sys` | supported | — | — | supported | supported | — | `platform.file` |
+| `std.zip` | `sys` | supported | — | — | supported | supported | — | `platform.file` |
+| `std.fs` | `sys` | supported | `avc/fs` | `avrs` | supported | supported | — | `platform.file` |
+| `std.filedigest` | `sys` | supported | — | — | supported | supported | — | `platform.file` |
+| `std.gzipfile` | `sys` | supported | — | — | supported | supported | — | `platform.file` |
+| `std.buffer` | `sys` | supported | — | — | supported | supported | — | `platform.mem` |
+| `std.bytestream` | `sys` | supported | — | — | supported | supported | — | `platform.io.*` |
+| `std.tty` | `sys` | supported | — | — | supported | supported | — | `platform.io.*` |
+| `std.httpwire` | `http` (opt-in) | supported | — | — | supported | supported | supported | `platform.net.*` |
+| `std.httpfile` | `http` (opt-in) | supported | — | — | supported | supported | — | `platform.net.*` |
+| `std.httpclient` | `http` (opt-in) | supported | — | — | supported | supported | supported | `platform.net.*` |
+| `std.httpserver` | `http` (opt-in) | supported | — | — | supported | supported | — | `platform.net.*` |
+| `std.http` | `http` (opt-in) | supported | — | — | supported | supported | supported | `platform.net.*` |
+| `std.sysplat_sig` | `signal` (opt-in) | supported | — | — | supported | supported | — | `platform.signal` |
+| `std.signal` | `signal` (opt-in) | supported | — | — | supported | supported | — | `platform.signal` |
+| `std.sysplat_netpoll` | `netpoll` (opt-in) | supported | — | — | supported | supported | — | `platform.net.read` |
+| `std.netpoll` | `netpoll` (opt-in) | supported | — | — | supported | supported | — | `platform.net.read` |
+
+## 3. L1 AV/C 原生 Provider 骨架（`stdlib/ace/avc/`）
+
+| 文件 | 覆盖面 | 验证路径 |
+|---|---|---|
+| `stdlib/ace/avc/fs.c.at` | 字节文件读写/存在性/长度/删除/错误码 | `ffi_frame_1219` + Linux VM (`192.168.29.131`) |
+| `stdlib/ace/avc/process.c.at` | `pid`/`cwd_len`/`env_has`/`env_len`/退出码归一 | `ffi_frame_1219` + Linux VM (`192.168.29.131`) |
+| `stdlib/ace/avc/time.c.at` | 单调毫秒时钟（低/高 32 位与睡眠） | `ffi_frame_1219` + Linux VM (`192.168.29.131`) |
+
+## 4. L4 场景装配 Profile 与裸机体积基线（`stdlib_matrix_audit_1235` 实测）
+
+- **L4 四类 Profile 隔离**（`V-02` 锁定）：
+  1. `bare-metal`：仅装配 `stdlib_assembled_files` 子集，零 `sys.*`，零 `ws2_32`/`advapi32`/`bcrypt`。
+  2. `cli-tool`：按需装配 `sys.fs`/`sys.process` + `std.cli`/`std.log`，不拉取 `http*`/`signal`/`netpoll`。
+  3. `net-service`：按需装配 `std.httpclient`/`std.netpoll`，不拉取 `signal`。
+  4. `ffi-host`：仅装配 `std.ffi_frame` 与所需算法积木，零 `http*`/`netpoll`。
+- **裸机 AC PE 实测体积**（门禁 `<= 524,288 B` / `512 KiB`，`MnDriver::build_collections_checked` 经 `closures::prune_units` 裁剪不可达 MIR 单元，`V-01` 实测回填）：
+  - `bm_collections_algo`（`memstorage + collections + algo`）：`77,824` B（`76.0 KiB`，零 `sys.*`，零 `ws2_32/advapi32/bcrypt`）
+  - `bm_digest_crypto`（`bytes + digest + crypto`）：`121,856` B（`119.0 KiB`，零 `sys.*`，零 `ws2_32/advapi32/bcrypt`）
+  - `bm_reactor_taskgroup`（`cancel + reactor + taskgroup`）：`86,016` B（`84.0 KiB`，零 `sys.*`，零 `ws2_32/advapi32/bcrypt`）

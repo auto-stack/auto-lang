@@ -784,7 +784,10 @@ pub(crate) fn parse_age_store_declarations(
         project::project_program_deferring_templates(
             &cached.program, &cached.kinds, &parsed.tree, &snap, SourceProfile::TextRecord, true,
         )
-        .map_err(&restore_diags)?;
+        .map_err(|diags| {
+            let diags = refine_age_package_syntax_diag(cached, &parsed.tree, &snap, diags);
+            restore_diags(diags)
+        })?;
     }
     let mut stores = project::project_component_stores(
         &cached.program, &cached.kinds, &parsed.tree, &snap, SourceProfile::AgePackage,
@@ -971,12 +974,13 @@ fn anchor_imported_store(
                     span
                 }
                 ComponentStmt::Navigate { destination: None, span }
-                | ComponentStmt::Return { span }
+                | ComponentStmt::Return { value: None, span }
                 | ComponentStmt::Break { span }
                 | ComponentStmt::Continue { span } => span,
                 ComponentStmt::Effect { value, span }
                 | ComponentStmt::Call { call: value, span }
                 | ComponentStmt::Focus { target: value, span }
+                | ComponentStmt::Return { value: Some(value), span }
                 | ComponentStmt::Navigate { destination: Some(value), span } => {
                     anchor_expr(value, anchor);
                     span
@@ -1441,7 +1445,14 @@ pub(crate) fn project_packages_front_with_widget_lists(
                 proj_profile,
                 // PLAN-981：AGE 作者面（age-package 裁剪）——浮点字面量等合法。
                 matches!(face, PackagesFace::Age { .. }),
-            )?
+            )
+            .map_err(|diags| {
+                if matches!(face, PackagesFace::Age { .. }) {
+                    refine_age_package_syntax_diag(cached, tree, &snap, diags)
+                } else {
+                    diags
+                }
+            })?
         };
         source_metadata
             .pragmas
@@ -1630,7 +1641,13 @@ pub(crate) fn project_packages_front_with_widget_lists(
                             widget.stores.push(store.clone());
                         }
                     }
-                    crate::source::age_component::inline_store_decl(widget)?;
+                    let prev_items = items.len();
+                    crate::source::age_component::inline_store_decl_with_helpers(widget, &mut items)?;
+                    for item in &items[prev_items..] {
+                        if let crate::source::ast::Item::Fn(f) = item {
+                            declarations.insert(f.name.name.clone(), f.name.span);
+                        }
+                    }
                 }
             } else if let Some(first) = nodes.first_mut() {
                 // PLAN-119：**同源前置 store** 已由投影归到首个 node，这里追加
@@ -1642,7 +1659,13 @@ pub(crate) fn project_packages_front_with_widget_lists(
                         first.stores.push(store);
                     }
                 }
-                crate::source::age_component::inline_store_decl(first)?;
+                let prev_items = items.len();
+                crate::source::age_component::inline_store_decl_with_helpers(first, &mut items)?;
+                for item in &items[prev_items..] {
+                    if let crate::source::ast::Item::Fn(f) = item {
+                        declarations.insert(f.name.name.clone(), f.name.span);
+                    }
+                }
             }
             // PLAN-981（W1 跨模块实例身份，2026-11-18 第六批）：场景的
             // `Send`/`SendArgs` **声明级**核对（arity/载荷域）移到包级一次核
@@ -1851,6 +1874,9 @@ pub(crate) fn project_packages_front_with_widget_lists(
                                 crate::source::age_component::text_leaf_is_int_field(
                                     &leaf.expr,
                                     &node.fields,
+                                ) || crate::source::age_component::text_leaf_is_int_param(
+                                    &leaf.expr,
+                                    &node.params,
                                 ),
                             );
                         let body = std::mem::take(&mut text.body.stmts);
@@ -4470,6 +4496,176 @@ fn apply_component_face_styles(
     Ok(())
 }
 
+fn refine_age_package_syntax_diag(
+    cached: &CachedGrammar,
+    tree: &CstTree,
+    snap: &Snapshot,
+    diags: Vec<Diagnostic>,
+) -> Vec<Diagnostic> {
+    if diags
+        .iter()
+        .any(|d| d.code == super::lex::UNTERMINATED_BLOCK_COMMENT)
+    {
+        return diags;
+    }
+    let has_fallback = diags.iter().any(|d| {
+        d.code == "source.syntax"
+            && (d.message.contains("expected `fn`, found `widget`")
+                || d.message.contains("expected `fn`, found `store`")
+                || d.message.contains("expected `fn`, found `node`"))
+    });
+    if !has_fallback {
+        return diags;
+    }
+    let pick_furthest = |pred: &dyn Fn(&ace_syntax_runtime::cst::SynDiag) -> bool| {
+        let mut best: Option<&ace_syntax_runtime::cst::SynDiag> = None;
+        for h in tree.diags.iter().filter(|d| pred(d)) {
+            if best.is_none_or(|b| h.start > b.start) {
+                best = Some(h);
+            }
+        }
+        best
+    };
+    let best = pick_furthest(&|d| {
+        d.message.starts_with("unexpected token in ")
+            && !d.message.contains("bare element tag")
+            && !d.message.contains("a node instance ")
+            && !d.message.contains("view-data list assignment")
+    })
+    .or_else(|| {
+        pick_furthest(&|d| {
+            d.message.starts_with("unexpected token in ") && !d.message.contains("bare element tag")
+        })
+    })
+    .or_else(|| {
+        pick_furthest(&|d| {
+            d.message.starts_with("expected `")
+                && d.message.contains("slot")
+                && !d.message.contains("the declared `format-prefix` slot")
+                && !d.message.contains("the declared `bare-tag` slot")
+                && !d.message.contains("the declared `list-pop` slot")
+        })
+    })
+    .or_else(|| pick_furthest(&|d| d.message.starts_with("unexpected token in ")));
+    let hint = best.map(|h| {
+        Diagnostic::new(
+            crate::atom_text::Stage::Text,
+            "source.syntax",
+            h.message.clone(),
+            crate::atom_text::Span {
+                start: h.start as usize,
+                end: h.end as usize,
+            },
+        )
+    });
+    if let Some(hint) = hint {
+        let head_starts: Vec<&str> = cached
+            .program
+            .ctx_names
+            .iter()
+            .filter(|n| n.role == "node")
+            .map(|n| n.spelling.as_str())
+            .collect();
+        let mut node_head_start: Option<usize> = None;
+        tree.for_each_leaf(|s, e, _k, is_error| {
+            if node_head_start.is_none() && is_error {
+                if let Ok(text) = snap.read_str(s, e) {
+                    if head_starts.contains(&text.as_str()) || text == "store" {
+                        node_head_start = Some(s as usize);
+                    }
+                }
+            }
+        });
+        let competing = match node_head_start {
+            Some(head) => diags.iter().any(|d| d.span.start < head),
+            None => false,
+        };
+        if !competing {
+            return vec![hint];
+        }
+    }
+    diags
+}
+
+fn prefer_age_syntax_hint(
+    cached: &CachedGrammar,
+    tree: &CstTree,
+    snap: &Snapshot,
+    diags: Vec<Diagnostic>,
+) -> Vec<Diagnostic> {
+    if diags
+        .iter()
+        .any(|d| d.code == super::lex::UNTERMINATED_BLOCK_COMMENT)
+    {
+        return diags;
+    }
+    let hint = tree
+        .diags
+        .iter()
+        .filter(|d| {
+            (d.message.starts_with("expected `") && d.message.contains("slot"))
+                || d.message.starts_with("unexpected token in ")
+        })
+        // tree.diags 里的 hint 已按 (深度, 构造级优先, 位置) 排好
+        // ——取第一条即最精确的领域诊断。
+        .next()
+        .map(|h| {
+            // 裸标签闭集（PLAN-1068 T-12 起为 contextual name）在每个
+            // 元素位都被试探；它的槽位拒就是"裸标签"构造本身的结构
+            // 拒（T-12 前该规则 expect 产出的是 structure hint），
+            // 按原合同归 structure，不冒充声明头槽位错。
+            let bare_tag_slot = h.message.contains("the declared `bare-tag` slot");
+            let code = if h.message.contains("slot") && !bare_tag_slot {
+                "source.age.slot"
+            } else {
+                "source.age.structure"
+            };
+            Diagnostic::new(
+                crate::atom_text::Stage::Text,
+                code,
+                h.message.clone(),
+                crate::atom_text::Span {
+                    start: h.start as usize,
+                    end: h.end as usize,
+                },
+            )
+        });
+    if let Some(hint) = hint {
+        // AGE 只信"声明的头之前"的共享诊断作为更早错误（F6：
+        // 不吞更早的真实错误）。头之后/之内的通用 token 游走
+        // 诊断（"expected fn"/"skipped unexpected token"）是
+        // 同一失败区的回滚产物，由领域 hint 取代。
+        let head_starts: Vec<&str> = cached
+            .program
+            .ctx_names
+            .iter()
+            .filter(|n| n.role == "node")
+            .map(|n| n.spelling.as_str())
+            .collect();
+        let mut node_head_start: Option<usize> = None;
+        // 叶序扫描：回滚后的声明头是**错误叶**——只认错误叶，
+        // 这样前面合法函数里叫 `node`/`widget` 的标识符不会被
+        // 误当成领域声明头（F9）。
+        tree.for_each_leaf(|s, e, _k, is_error| {
+            if node_head_start.is_none() && is_error {
+                if let Ok(text) = snap.read_str(s, e) {
+                    if head_starts.contains(&text.as_str()) || text == "store" {
+                        node_head_start = Some(s as usize);
+                    }
+                }
+            }
+        });
+        let competing = match node_head_start {
+            Some(head) => diags.iter().any(|d| d.span.start < head),
+            None => false,
+        };
+        if !competing {
+            return vec![hint];
+        }
+    }
+    diags
+}
+
 /// PLAN-979：crate 内部领域入口（仅 AGE 领域前门使用）。公共 [`parse_front`]
 /// 拒绝领域 profile——这样任何通用消费者都不可能把领域声明静默丢掉。
 pub(crate) fn parse_domain_whole_module(
@@ -4578,73 +4774,11 @@ fn parse_whole_module(src: &str, profile: SourceProfile, budget: FrontBudget) ->
                 // profile 上优先报它，保原 span；但**不吞更早的错误**（F6：
                 // 只有 hint 不晚于共享投影的最早诊断时才取代它）。普通 profile
                 // 的既有首诊断序不变。
-                if matches!(profile, SourceProfile::AgeH0 | SourceProfile::AgeComponent)
-                    && !diags.iter().any(|d| d.code == super::lex::UNTERMINATED_BLOCK_COMMENT)
-                {
-                    let hint = tree
-                        .diags
-                        .iter()
-                        .filter(|d| {
-                            (d.message.starts_with("expected `") && d.message.contains("slot"))
-                                || d.message.starts_with("unexpected token in ")
-                        })
-                        // tree.diags 里的 hint 已按 (深度, 构造级优先, 位置) 排好
-                        // ——取第一条即最精确的领域诊断。
-                        .next()
-                        .map(|h| {
-                            // 裸标签闭集（PLAN-1068 T-12 起为 contextual name）在每个
-                            // 元素位都被试探；它的槽位拒就是"裸标签"构造本身的结构
-                            // 拒（T-12 前该规则 expect 产出的是 structure hint），
-                            // 按原合同归 structure，不冒充声明头槽位错。
-                            let bare_tag_slot = h.message.contains("the declared `bare-tag` slot");
-                            let code = if h.message.contains("slot") && !bare_tag_slot {
-                                "source.age.slot"
-                            } else {
-                                "source.age.structure"
-                            };
-                            Diagnostic::new(
-                                crate::atom_text::Stage::Text,
-                                code,
-                                h.message.clone(),
-                                crate::atom_text::Span {
-                                    start: h.start as usize,
-                                    end: h.end as usize,
-                                },
-                            )
-                        });
-                    if let Some(hint) = hint {
-                        // AGE 只信"声明的头之前"的共享诊断作为更早错误（F6：
-                        // 不吞更早的真实错误）。头之后/之内的通用 token 游走
-                        // 诊断（"expected fn"/"skipped unexpected token"）是
-                        // 同一失败区的回滚产物，由领域 hint 取代。
-                        let head_starts: Vec<&str> = cached
-                            .program
-                            .ctx_names
-                            .iter()
-                            .filter(|n| n.role == "node")
-                            .map(|n| n.spelling.as_str())
-                            .collect();
-                        let mut node_head_start: Option<usize> = None;
-                        // 叶序扫描：回滚后的声明头是**错误叶**——只认错误叶，
-                        // 这样前面合法函数里叫 `node`/`widget` 的标识符不会被
-                        // 误当成领域声明头（F9）。
-                        tree.for_each_leaf(|s, e, _k, is_error| {
-                            if node_head_start.is_none() && is_error {
-                                if let Ok(text) = snap.read_str(s, e) {
-                                    if head_starts.contains(&text.as_str()) {
-                                        node_head_start = Some(s as usize);
-                                    }
-                                }
-                            }
-                        });
-                        let competing = match node_head_start {
-                            Some(head) => diags.iter().any(|d| d.span.start < head),
-                            None => false,
-                        };
-                        if !competing {
-                            return FrontOutcome::Diag(vec![hint]);
-                        }
-                    }
+                if matches!(
+                    profile,
+                    SourceProfile::AgeH0 | SourceProfile::AgeComponent
+                ) {
+                    return FrontOutcome::Diag(prefer_age_syntax_hint(cached, &tree, &snap, diags));
                 }
                 return FrontOutcome::Diag(diags);
             }

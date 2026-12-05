@@ -1033,12 +1033,30 @@ pub fn default_stdlib_port_catalog(runtime_source: &str) -> StdlibPortCatalog {
                 "std.platform",
                 "process_spawn_in_dir_w16",
                 vec![
-                    PortParamSpec { ty: "int", direction: ParamDirection::View },
-                    PortParamSpec { ty: "int", direction: ParamDirection::View },
-                    PortParamSpec { ty: "int", direction: ParamDirection::View },
-                    PortParamSpec { ty: "int", direction: ParamDirection::View },
-                    PortParamSpec { ty: "int", direction: ParamDirection::View },
-                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
                 ],
                 "int",
                 "None",
@@ -1048,9 +1066,18 @@ pub fn default_stdlib_port_catalog(runtime_source: &str) -> StdlibPortCatalog {
                 "std.platform",
                 "process_spawn_in_dir_bytes",
                 vec![
-                    PortParamSpec { ty: "str", direction: ParamDirection::View },
-                    PortParamSpec { ty: "str", direction: ParamDirection::View },
-                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                    PortParamSpec {
+                        ty: "str",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "str",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
                 ],
                 "int",
                 "None",
@@ -1085,6 +1112,115 @@ pub fn default_stdlib_port_catalog(runtime_source: &str) -> StdlibPortCatalog {
                         direction: ParamDirection::View,
                     },
                 ],
+                "int",
+                "None",
+            ),
+            mk(
+                "process.spawn_piped_w16",
+                "std.platform",
+                "process_spawn_piped_w16",
+                vec![
+                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                ],
+                "int",
+                "None",
+            ),
+            mk(
+                "process.spawn_piped_bytes",
+                "std.platform",
+                "process_spawn_piped_bytes",
+                vec![PortParamSpec { ty: "str", direction: ParamDirection::View }],
+                "int",
+                "None",
+            ),
+            mk(
+                "process.pipe_write",
+                "std.platform",
+                "process_pipe_write",
+                vec![
+                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                ],
+                "int",
+                "None",
+            ),
+            mk(
+                "process.pipe_close",
+                "std.platform",
+                "process_pipe_close",
+                vec![
+                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                ],
+                "int",
+                "None",
+            ),
+            mk(
+                "process.try_wait",
+                "std.platform",
+                "process_try_wait",
+                vec![PortParamSpec { ty: "int", direction: ParamDirection::View }],
+                "int",
+                "None",
+            ),
+            mk(
+                "process.kill",
+                "std.platform",
+                "process_kill",
+                vec![PortParamSpec { ty: "int", direction: ParamDirection::View }],
+                "int",
+                "None",
+            ),
+            mk(
+                "signal.install",
+                "std.platform",
+                "signal_install",
+                vec![PortParamSpec { ty: "int", direction: ParamDirection::View }],
+                "int",
+                "None",
+            ),
+            mk(
+                "signal.poll",
+                "std.platform",
+                "signal_poll",
+                vec![],
+                "int",
+                "None",
+            ),
+            mk(
+                "signal.raise_self",
+                "std.platform",
+                "signal_raise_self",
+                vec![PortParamSpec { ty: "int", direction: ParamDirection::View }],
+                "int",
+                "None",
+            ),
+            mk(
+                "tty.is_tty",
+                "std.platform",
+                "tty_is_tty",
+                vec![PortParamSpec { ty: "int", direction: ParamDirection::View }],
+                "int",
+                "None",
+            ),
+            mk(
+                "tty.size",
+                "std.platform",
+                "tty_size",
+                vec![PortParamSpec { ty: "int", direction: ParamDirection::View }],
+                "int",
+                "None",
+            ),
+            mk(
+                "tty.set_raw",
+                "std.platform",
+                "tty_set_raw",
+                vec![PortParamSpec { ty: "int", direction: ParamDirection::View }],
                 "int",
                 "None",
             ),
@@ -1259,7 +1395,6 @@ pub fn default_stdlib_port_catalog(runtime_source: &str) -> StdlibPortCatalog {
                 "int",
                 "None",
             ),
-
             // PLAN-1147 T-04: the region length of a mem handle.
             mk(
                 "mem.logical_len",
@@ -1278,13 +1413,34 @@ pub fn default_stdlib_port_catalog(runtime_source: &str) -> StdlibPortCatalog {
                 "std.platform",
                 "file_publish_w16",
                 vec![
-                    PortParamSpec { ty: "int", direction: ParamDirection::View },
-                    PortParamSpec { ty: "int", direction: ParamDirection::View },
-                    PortParamSpec { ty: "int", direction: ParamDirection::View },
-                    PortParamSpec { ty: "int", direction: ParamDirection::View },
-                    PortParamSpec { ty: "int", direction: ParamDirection::View },
-                    PortParamSpec { ty: "int", direction: ParamDirection::View },
-                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
                 ],
                 "int",
                 "None",
@@ -1294,7 +1450,13 @@ pub fn default_stdlib_port_catalog(runtime_source: &str) -> StdlibPortCatalog {
                 "file.read_some_deadline",
                 "std.platform",
                 "file_read_some_deadline",
-                vec![PortParamSpec { ty: "int", direction: ParamDirection::View }; 6],
+                vec![
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View
+                    };
+                    6
+                ],
                 "int",
                 "None",
             ),
@@ -1302,7 +1464,13 @@ pub fn default_stdlib_port_catalog(runtime_source: &str) -> StdlibPortCatalog {
                 "file.write_some_deadline",
                 "std.platform",
                 "file_write_some_deadline",
-                vec![PortParamSpec { ty: "int", direction: ParamDirection::View }; 6],
+                vec![
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View
+                    };
+                    6
+                ],
                 "int",
                 "None",
             ),
@@ -1310,7 +1478,13 @@ pub fn default_stdlib_port_catalog(runtime_source: &str) -> StdlibPortCatalog {
                 "net.tcp_read_into_deadline",
                 "std.platform",
                 "net_tcp_read_into_deadline",
-                vec![PortParamSpec { ty: "int", direction: ParamDirection::View }; 6],
+                vec![
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View
+                    };
+                    6
+                ],
                 "int",
                 "None",
             ),
@@ -1318,7 +1492,13 @@ pub fn default_stdlib_port_catalog(runtime_source: &str) -> StdlibPortCatalog {
                 "net.tcp_write_region_deadline",
                 "std.platform",
                 "net_tcp_write_region_deadline",
-                vec![PortParamSpec { ty: "int", direction: ParamDirection::View }; 6],
+                vec![
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View
+                    };
+                    6
+                ],
                 "int",
                 "None",
             ),
@@ -1326,7 +1506,13 @@ pub fn default_stdlib_port_catalog(runtime_source: &str) -> StdlibPortCatalog {
                 "file.stage_register_w16",
                 "std.platform",
                 "file_stage_register_w16",
-                vec![PortParamSpec { ty: "int", direction: ParamDirection::View }; 3],
+                vec![
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View
+                    };
+                    3
+                ],
                 "int",
                 "None",
             ),
@@ -1387,8 +1573,14 @@ pub fn default_stdlib_port_catalog(runtime_source: &str) -> StdlibPortCatalog {
                 "std.platform",
                 "net_tcp_write_some",
                 vec![
-                    PortParamSpec { ty: "int", direction: ParamDirection::View },
-                    PortParamSpec { ty: "str", direction: ParamDirection::View },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "str",
+                        direction: ParamDirection::View,
+                    },
                 ],
                 "int",
                 "None",
@@ -1398,10 +1590,22 @@ pub fn default_stdlib_port_catalog(runtime_source: &str) -> StdlibPortCatalog {
                 "std.platform",
                 "net_tcp_write_region",
                 vec![
-                    PortParamSpec { ty: "int", direction: ParamDirection::View },
-                    PortParamSpec { ty: "int", direction: ParamDirection::View },
-                    PortParamSpec { ty: "int", direction: ParamDirection::View },
-                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
                 ],
                 "int",
                 "None",
@@ -1411,10 +1615,22 @@ pub fn default_stdlib_port_catalog(runtime_source: &str) -> StdlibPortCatalog {
                 "std.platform",
                 "net_tcp_read_into",
                 vec![
-                    PortParamSpec { ty: "int", direction: ParamDirection::View },
-                    PortParamSpec { ty: "int", direction: ParamDirection::View },
-                    PortParamSpec { ty: "int", direction: ParamDirection::View },
-                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
                 ],
                 "int",
                 "None",
@@ -1475,15 +1691,51 @@ pub fn default_stdlib_port_catalog(runtime_source: &str) -> StdlibPortCatalog {
                 "None",
             ),
             mk(
+                "net.poll_ready",
+                "std.platform",
+                "net_poll_ready",
+                vec![
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                ],
+                "int",
+                "None",
+            ),
+            mk(
                 "net.tls_connect",
                 "std.platform",
                 "net_tls_connect",
                 vec![
-                    PortParamSpec { ty: "str", direction: ParamDirection::View },
-                    PortParamSpec { ty: "int", direction: ParamDirection::View },
-                    PortParamSpec { ty: "str", direction: ParamDirection::View },
-                    PortParamSpec { ty: "int", direction: ParamDirection::View },
-                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                    PortParamSpec {
+                        ty: "str",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "str",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
                 ],
                 "int",
                 "None",
@@ -1493,12 +1745,30 @@ pub fn default_stdlib_port_catalog(runtime_source: &str) -> StdlibPortCatalog {
                 "std.platform",
                 "net_tls_write_region_deadline",
                 vec![
-                    PortParamSpec { ty: "int", direction: ParamDirection::View },
-                    PortParamSpec { ty: "int", direction: ParamDirection::View },
-                    PortParamSpec { ty: "int", direction: ParamDirection::View },
-                    PortParamSpec { ty: "int", direction: ParamDirection::View },
-                    PortParamSpec { ty: "int", direction: ParamDirection::View },
-                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
                 ],
                 "int",
                 "None",
@@ -1508,12 +1778,30 @@ pub fn default_stdlib_port_catalog(runtime_source: &str) -> StdlibPortCatalog {
                 "std.platform",
                 "net_tls_read_into_deadline",
                 vec![
-                    PortParamSpec { ty: "int", direction: ParamDirection::View },
-                    PortParamSpec { ty: "int", direction: ParamDirection::View },
-                    PortParamSpec { ty: "int", direction: ParamDirection::View },
-                    PortParamSpec { ty: "int", direction: ParamDirection::View },
-                    PortParamSpec { ty: "int", direction: ParamDirection::View },
-                    PortParamSpec { ty: "int", direction: ParamDirection::View },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
+                    PortParamSpec {
+                        ty: "int",
+                        direction: ParamDirection::View,
+                    },
                 ],
                 "int",
                 "None",
@@ -1522,7 +1810,10 @@ pub fn default_stdlib_port_catalog(runtime_source: &str) -> StdlibPortCatalog {
                 "net.tls_cancel",
                 "std.platform",
                 "net_tls_cancel",
-                vec![PortParamSpec { ty: "int", direction: ParamDirection::View }],
+                vec![PortParamSpec {
+                    ty: "int",
+                    direction: ParamDirection::View,
+                }],
                 "int",
                 "None",
             ),
@@ -1530,7 +1821,10 @@ pub fn default_stdlib_port_catalog(runtime_source: &str) -> StdlibPortCatalog {
                 "net.tls_close",
                 "std.platform",
                 "net_tls_close",
-                vec![PortParamSpec { ty: "int", direction: ParamDirection::View }],
+                vec![PortParamSpec {
+                    ty: "int",
+                    direction: ParamDirection::View,
+                }],
                 "int",
                 "None",
             ),

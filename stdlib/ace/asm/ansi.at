@@ -1,0 +1,70 @@
+// ACE assembled library — pure Auto ANSI escape sequences (PLAN-1233).
+// Zero OS / sys.* dependencies; safe on bare-metal, AV, AC, and A2R.
+
+pub fn ANSI_RED() int { return 31 }
+pub fn ANSI_GREEN() int { return 32 }
+pub fn ANSI_YELLOW() int { return 33 }
+pub fn ANSI_BLUE() int { return 34 }
+pub fn ANSI_MAGENTA() int { return 35 }
+pub fn ANSI_CYAN() int { return 36 }
+
+fn esc_prefix() Str {
+    let bs = List<int>.new()
+    bs.push(27)
+    bs.push(91)
+    let dec = std.bytes.decode_utf8(bs)
+    is dec {
+        Some(s) -> { return s }
+        None -> { return "" }
+    }
+}
+
+pub fn ansi_reset() Str {
+    return esc_prefix() + "0m"
+}
+
+pub fn ansi_fg(code int, text Str) Str {
+    return esc_prefix() + std.conv.from_int(code) + "m" + text + ansi_reset()
+}
+
+pub fn ansi_bold(text Str) Str {
+    return esc_prefix() + "1m" + text + ansi_reset()
+}
+
+pub fn ansi_dim(text Str) Str {
+    return esc_prefix() + "2m" + text + ansi_reset()
+}
+
+fn ansi_strip_walk(s Str, i int, n int, in_esc int, acc Str) Str {
+    if (i >= n) {
+        return acc.clone()
+    }
+    let ch = s.char_at(i)
+    let cp = ch.to_codepoint()
+    if (in_esc == 0) {
+        if (cp == 27) {
+            return ansi_strip_walk(s, i + 1, n, 1, acc)
+        }
+        let piece = s.slice(i, i + 1).clone()
+        return ansi_strip_walk(s, i + 1, n, 0, acc + piece)
+    }
+    if (in_esc == 1) {
+        if (cp == 91) {
+            return ansi_strip_walk(s, i + 1, n, 2, acc)
+        }
+        return ansi_strip_walk(s, i + 1, n, 0, acc)
+    }
+    if (cp >= 64 && cp <= 126) {
+        return ansi_strip_walk(s, i + 1, n, 0, acc)
+    }
+    return ansi_strip_walk(s, i + 1, n, 2, acc)
+}
+
+pub fn ansi_strip(text Str) Str {
+    let n = text.len()
+    return ansi_strip_walk(text, 0, n, 0, "")
+}
+
+pub fn ansi_visible_len(text Str) int {
+    return ansi_strip(text).len()
+}

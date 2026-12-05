@@ -285,3 +285,30 @@ fn main() int {
         "early fault: {out1:?}"
     );
 }
+
+#[test]
+fn char_eq_and_ne_compile_and_evaluate() {
+    let src = "\
+fn main() int {
+    let digits = \"0123456789\"
+    let s = \"24\"
+    var acc = 0
+    if s.char_at(0) == digits.char_at(2) {
+        acc = acc + 20
+    }
+    if s.char_at(1) != digits.char_at(2) {
+        acc = acc + 4
+    }
+    if s.char_at(0) == digits.char_at(9) {
+        acc = acc + 100
+    }
+    let uni = \"中A\"
+    if uni.char_at(0) == \"中\".char_at(0) && uni.char_at(0) != uni.char_at(1) {
+        acc = acc + 1
+    }
+    return acc
+}
+";
+    let loaded = admit(src);
+    expect_i32(&loaded, &ExecLimits::default(), 25, "char eq and ne evaluation");
+}

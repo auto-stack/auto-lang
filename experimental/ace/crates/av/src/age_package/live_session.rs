@@ -28,8 +28,8 @@ use ace_av_core::{
     EntryArg, HttpEntryOutcome, SuspendedHttp,
 };
 use ace_core::source::age_package::{
-    AgePackageCompilation, AgePackageDescription, AgeWidgetRefs, AGE_PACKAGE_HIDDEN_PREFIX,
-    FILE_LIST_BINDING, TODO_SERVICE_BINDING, WIDGET_NAVIGATION_FIELD,
+    AgePackageCompilation, AgePackageDescription, AgeWidgetProperty, AgeWidgetRefs,
+    AGE_PACKAGE_HIDDEN_PREFIX, FILE_LIST_BINDING, TODO_SERVICE_BINDING, WIDGET_NAVIGATION_FIELD,
 };
 use ace_core::source::age_component::ImportedStore;
 
@@ -300,10 +300,31 @@ impl WidgetProgram {
         if host_replies.len() != host_messages.len() {
             return Err("a host reply binding has no checked handler".into());
         }
-        let children = (!root.imported_stores.is_empty() || compiled.widget_runtime.iter().any(|runtime| {
-            runtime.outbound || runtime.focus || runtime.navigation || runtime.context_handler.is_some()
-                || runtime.viewport_handler.is_some() || !runtime.watches.is_empty() || (runtime.node != index && !runtime.timers.is_empty())
-        }))
+        let requires_child_state = compiled.widget_refs.values().flatten().any(|site| {
+            site.properties
+                .iter()
+                .any(|property| !matches!(property, AgeWidgetProperty::Message { .. }))
+                || compiled
+                    .description
+                    .components
+                    .iter()
+                    .find(|node| node.module == site.module && node.name == site.node)
+                    .is_some_and(|child| {
+                        !child.fields.is_empty()
+                            || child.handler_msgs.len() != child.handler_forwards.len()
+                    })
+        });
+        let children = (requires_child_state
+            || !root.imported_stores.is_empty()
+            || compiled.widget_runtime.iter().any(|runtime| {
+                runtime.outbound
+                    || runtime.focus
+                    || runtime.navigation
+                    || runtime.context_handler.is_some()
+                    || runtime.viewport_handler.is_some()
+                    || !runtime.watches.is_empty()
+                    || (runtime.node != index && !runtime.timers.is_empty())
+            }))
             .then(|| ChildrenProgram::prepare(compiled, &mut mir, index, model_cell as u32))
             .transpose()?;
         // PLAN-110：宿主键入经 `value: .field` 回写模型（与旧车道「先写绑定字段、
@@ -2845,6 +2866,340 @@ widget App {
             rendered.contains("hits=1 removed=1024") && rendered.contains("closed=yes"),
             "unexpected rendered view: {rendered}"
         );
+    }
+
+    #[test]
+    fn p1216_w5m_age_on_try_body_executes_try_catch_and_empty_catch() {
+        use ace_av_core::http_client::{HttpFailure, HttpProvider};
+        struct FailHttp;
+        impl HttpProvider for FailHttp {
+            fn http_start(&mut self, _: &str, _: &str, _: Option<&str>) -> u64 {
+                1
+            }
+            fn http_poll(&mut self, _: u64) -> Option<Result<String, HttpFailure>> {
+                Some(Err(HttpFailure::Request("boom".into())))
+            }
+        }
+        let src = r#"
+widget App {
+    msg { RunOk, RunFailHttp, RunEmptyCatch }
+    model {
+        var x int = 0
+    }
+    on {
+        .RunOk -> {
+            try {
+                .x = 42
+            } catch {
+                .x = -1
+            }
+        }
+        .RunFailHttp -> {
+            try {
+                let _d = Http.get_json("http://127.0.0.1:1/fail")
+                .x = 99
+            } catch {
+                .x = -1
+            }
+        }
+        .RunEmptyCatch -> {
+            try {
+                .x = 7
+            } catch { }
+        }
+    }
+    view { text .x {} }
+}
+"#;
+        let input = PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: "main".into(),
+            source: src.into(),
+            provider: None,
+        };
+        let compiled = compile_age_package_widget_runtime(
+            std::slice::from_ref(&input),
+            "app::main",
+            LegacyWidgetAlias::Accept,
+            &[PACKAGES_CAPABILITY.into()],
+        )
+        .expect("try/catch widget must compile");
+        let program = WidgetProgram::prepare(&compiled, "app::main").expect("prepare");
+        let limits = ExecLimits::default();
+        let provider = Arc::new(Mutex::new(FailHttp));
+        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let session = program
+            .open_with_http_worker(1, 0, &limits, provider.clone(), Duration::from_secs(1))
+            .expect("open");
+
+        session.dispatch("RunOk", &[], &limits).expect("RunOk");
+        let v1 = format!(
+            "{:?}",
+            session
+                .package_view(&compiled.description, &compiled.widget_refs, &limits)
+                .unwrap()
+        );
+        assert!(v1.contains("42"), "try body must run: {v1}");
+
+        session
+            .with_http_worker(provider, cancel, Duration::from_secs(1), || {
+                session.dispatch("RunFailHttp", &[], &limits)
+            })
+            .expect("RunFailHttp");
+        let v2 = format!(
+            "{:?}",
+            session
+                .package_view(&compiled.description, &compiled.widget_refs, &limits)
+                .unwrap()
+        );
+        assert!(v2.contains("-1"), "catch body must run on http failure: {v2}");
+
+        session
+            .dispatch("RunEmptyCatch", &[], &limits)
+            .expect("RunEmptyCatch");
+        let v3 = format!(
+            "{:?}",
+            session
+                .package_view(&compiled.description, &compiled.widget_refs, &limits)
+                .unwrap()
+        );
+        assert!(v3.contains("7"), "try with empty catch must run: {v3}");
+    }
+
+    #[test]
+    fn p1216_w5n_age_on_loop_break_and_continue_execute() {
+        let src = r#"
+widget App {
+    msg { RunBreak, RunContinue }
+    model {
+        var out int = 0
+    }
+    on {
+        .RunBreak -> {
+            var i int = 0
+            var sum int = 0
+            loop {
+                if i >= 3 {
+                    break
+                }
+                sum = sum + 10
+                i = i + 1
+            }
+            .out = sum
+        }
+        .RunContinue -> {
+            var i int = 0
+            var sum int = 0
+            loop {
+                if i >= 4 {
+                    break
+                }
+                i = i + 1
+                if i == 2 {
+                    continue
+                }
+                sum = sum + i
+            }
+            .out = sum
+        }
+    }
+    view { text .out {} }
+}
+"#;
+        let input = PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: "main".into(),
+            source: src.into(),
+            provider: None,
+        };
+        let compiled = compile_age_package_widget_runtime(
+            std::slice::from_ref(&input),
+            "app::main",
+            LegacyWidgetAlias::Accept,
+            &[PACKAGES_CAPABILITY.into()],
+        )
+        .expect("loop break/continue widget must compile");
+        let program = WidgetProgram::prepare(&compiled, "app::main").expect("prepare");
+        let limits = ExecLimits::default();
+        let session = program.open(1, &limits).expect("open");
+
+        session
+            .dispatch("RunBreak", &[], &limits)
+            .expect("RunBreak");
+        let v1 = format!(
+            "{:?}",
+            session
+                .package_view(&compiled.description, &compiled.widget_refs, &limits)
+                .unwrap()
+        );
+        assert!(v1.contains("30"), "break must exit loop at i==3: {v1}");
+
+        session
+            .dispatch("RunContinue", &[], &limits)
+            .expect("RunContinue");
+        let v2 = format!(
+            "{:?}",
+            session
+                .package_view(&compiled.description, &compiled.widget_refs, &limits)
+                .unwrap()
+        );
+        assert!(v2.contains("8"), "continue must skip i==2 (1+3+4=8): {v2}");
+    }
+
+    #[test]
+    fn p1216_w5o_age_package_soft_keywords_catch_parens_and_trailing_comma() {
+        let src = r#"
+widget App {
+    msg Msg {
+        Run,
+        TagToggle(str),
+    }
+    model {
+        var out str = ""
+    }
+    on {
+        .TagToggle(tag) -> {
+            let ext str = "md"
+            var has bool = false
+            has = true
+            var row = {
+                tag: tag,
+                ext: ext,
+                has: has,
+            }
+            var r_list = []
+            r_list.push({
+                tag: row.tag,
+                ext: row.ext,
+                has: row.has,
+            })
+            var ok_val str = ""
+            try {
+                let parsed = json.parse("{\"k\":\"ok\"}")
+                ok_val = parsed.k
+            } catch (e) {
+                ok_val = "err"
+            }
+            .out = r_list[0].tag + ":" + r_list[0].ext + ":" + ok_val
+        }
+        .Run -> {
+            .TagToggle("notes")
+        }
+    }
+    view { text .out {} }
+}
+"#;
+        let input = PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: "main".into(),
+            source: src.into(),
+            provider: None,
+        };
+        let compiled = compile_age_package_widget_runtime(
+            std::slice::from_ref(&input),
+            "app::main",
+            LegacyWidgetAlias::Accept,
+            &[PACKAGES_CAPABILITY.into()],
+        )
+        .expect("wave 5o soft keywords / catch (e) / trailing comma must compile");
+        let program = WidgetProgram::prepare(&compiled, "app::main").expect("prepare");
+        let limits = ExecLimits::default();
+        let session = program.open(1, &limits).expect("open");
+
+        session
+            .dispatch("Run", &[], &limits)
+            .expect("Run");
+        let v = format!(
+            "{:?}",
+            session
+                .package_view(&compiled.description, &compiled.widget_refs, &limits)
+                .unwrap()
+        );
+        assert!(
+            v.contains("notes:md:ok"),
+            "expected notes:md:ok in view, got: {v}"
+        );
+    }
+
+    #[test]
+    fn p1216_w5p_live_children_enabled_for_parameterized_child_widget() {
+        let child_src = r#"
+widget Badge (label: str = "init", count: int = 0) {
+    view {
+        text .label + ":" + .count.str() {}
+    }
+}
+"#;
+        let app_src = r#"
+use comp.badge: Badge
+widget App {
+    use { package: comp from "./comp" }
+    model {
+        var title str = "alpha"
+        var n int = 1
+    }
+    on {
+        .Bump -> {
+            .title = "beta"
+            .n = 7
+        }
+    }
+    view {
+        col {
+            Badge (label: .title, count: .n) {}
+        }
+    }
+}
+"#;
+        let inputs = vec![
+            PackageModuleInput {
+                package: "comp".into(),
+                version: "1.0.0".into(),
+                id: "badge".into(),
+                source: child_src.into(),
+                provider: None,
+            },
+            PackageModuleInput {
+                package: "app".into(),
+                version: "1.0.0".into(),
+                id: "main".into(),
+                source: app_src.into(),
+                provider: None,
+            },
+        ];
+        let compiled = compile_age_package_widget_runtime(
+            &inputs,
+            "app::main",
+            LegacyWidgetAlias::Accept,
+            &[PACKAGES_CAPABILITY.into()],
+        )
+        .expect("parameterized child widget must compile");
+        let program = WidgetProgram::prepare(&compiled, "app::main").expect("prepare");
+        assert!(
+            program.has_live_children(),
+            "parameterized child widget must enable live_children"
+        );
+        let limits = ExecLimits::default();
+        let session = program.open(1, &limits).expect("open");
+        let v1 = format!(
+            "{:?}",
+            session
+                .package_view(&compiled.description, &compiled.widget_refs, &limits)
+                .unwrap()
+        );
+        assert!(v1.contains("alpha:1"), "expected alpha:1 in view, got: {v1}");
+
+        session.dispatch("Bump", &[], &limits).expect("Bump");
+        let v2 = format!(
+            "{:?}",
+            session
+                .package_view(&compiled.description, &compiled.widget_refs, &limits)
+                .unwrap()
+        );
+        assert!(v2.contains("beta:7"), "expected beta:7 in view, got: {v2}");
     }
 }
 

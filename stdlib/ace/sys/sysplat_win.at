@@ -532,7 +532,7 @@ pub fn pf_spawn_in_dir_cps(cps List<int>, dir Str, capture int) int {
     return ph
 }
 
-fn stage_cps(cps List<int>, i int, region int, units int) int {
+pub fn stage_cps(cps List<int>, i int, region int, units int) int {
     if (i >= cps.len()) {
         return units
     }

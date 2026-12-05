@@ -56,6 +56,7 @@ struct WsaData {
 }
 
 #[repr(C)]
+#[derive(Clone, Copy)]
 struct WsaPollFd {
     fd: Socket,
     events: i16,
@@ -855,4 +856,78 @@ pub unsafe extern "system" fn mn_pio_net_tls_close(handle: i32) -> i32 {
 #[no_mangle]
 pub unsafe extern "system" fn mn_pio_net_tcp_listener_close(_lid: i32) -> i32 {
     -10
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_net_poll_ready(
+    region: i32,
+    count: i32,
+    timeout_ms: i32,
+) -> i32 {
+    if !(0..=64).contains(&count) {
+        return INVALID_BOUNDS;
+    }
+    let mslot = match record(region, KIND_MEM) {
+        Ok(s) => s,
+        Err(e) => return e,
+    };
+    let need = (count as u64) * 12;
+    if need > (*mslot).logical_len {
+        return INVALID_BOUNDS;
+    }
+    if count == 0 {
+        return 0;
+    }
+    if let Err(e) = start_winsock() {
+        return e;
+    }
+    let base = (*mslot).address as *mut u8;
+    let mut fds = [WsaPollFd { fd: 0, events: 0, revents: 0 }; 64];
+    for i in 0..(count as usize) {
+        let off = i * 12;
+        let h = core::ptr::read_unaligned(base.add(off) as *const i32);
+        let ev = core::ptr::read_unaligned(base.add(off + 4) as *const i32);
+        let sslot = match record(h, KIND_SOCKET) {
+            Ok(s) => s,
+            Err(e) => return e,
+        };
+        let mut wev: i16 = 0;
+        if (ev & 1) != 0 {
+            wev |= 0x0100;
+        }
+        if (ev & 2) != 0 {
+            wev |= 0x0010;
+        }
+        fds[i] = WsaPollFd {
+            fd: (*sslot).address,
+            events: wev,
+            revents: 0,
+        };
+    }
+    let rc = WSAPoll(fds.as_mut_ptr(), count as u32, timeout_ms);
+    if rc < 0 {
+        return last_error();
+    }
+    let mut ready = 0i32;
+    for i in 0..(count as usize) {
+        let r = fds[i].revents;
+        let mut out = 0i32;
+        if (r & 0x0100) != 0 {
+            out |= 1;
+        }
+        if (r & 0x0010) != 0 {
+            out |= 2;
+        }
+        if (r & 0x0001) != 0 {
+            out |= 4;
+        }
+        if (r & (0x0002 | 0x0004)) != 0 {
+            out |= 8;
+        }
+        core::ptr::write_unaligned(base.add(i * 12 + 8) as *mut i32, out);
+        if out != 0 {
+            ready += 1;
+        }
+    }
+    ready
 }

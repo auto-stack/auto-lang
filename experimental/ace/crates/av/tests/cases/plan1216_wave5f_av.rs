@@ -1,0 +1,180 @@
+//! PLAN-1216 Wave 5f (`ace-av`):
+//! (a) `ObjectGet` (`d[k]`) on a boxed `Value::Dyn(Value::Record)` (such as
+//!     object-literal rows copied into `var out = []` and read dynamically in
+//!     chart components) returns the matching field packed as `Value::Dyn`,
+//! (b) indexing a boxed record with a missing key traps `ObjectMissing`,
+//! (c) indexing a non-record/non-object/non-list `Dyn(I32)` still traps
+//!     `DynTypeMismatch`.
+
+use ace_av::age_package::observe_age_package;
+use ace_core::source::age_component::{ComponentScenario, ScenarioOp};
+use ace_core::source::age_h0::LegacyWidgetAlias;
+use ace_core::source::age_package::compile_age_package_with_scenario;
+use ace_core::source::packages::{PackageModuleInput, PACKAGES_CAPABILITY};
+
+#[test]
+fn plan1216_w5f_object_get_on_boxed_record_reads_fields() {
+    let app_src = r#"widget App {
+    msg { Load }
+    model {
+        seed = [{ m: "Jan", desktop: 186 }]
+        recs = []
+        var out str = ""
+    }
+    view {
+        text .out {}
+    }
+    on {
+        .Load -> {
+            var tmp = []
+            for d in .seed {
+                tmp.push(d)
+            }
+            .recs = tmp
+            let ks str = "m"
+            let ki str = "desktop"
+            var acc str = ""
+            for r in .recs {
+                let mv = r[ks]
+                let dv int = r[ki]
+                acc = acc + mv + ":" + dv.to_string()
+            }
+            .out = acc
+        }
+    }
+}
+"#;
+    let units = [PackageModuleInput {
+        package: "app".into(),
+        version: "1.0.0".into(),
+        id: "app".into(),
+        source: app_src.into(),
+        provider: None,
+    }];
+    let scenario = ComponentScenario {
+        instances: 1,
+        ops: vec![ScenarioOp::Send {
+            instance: 0,
+            msg: "Load".into(),
+        }],
+    };
+    let pkg = compile_age_package_with_scenario(
+        &units,
+        "app::app",
+        LegacyWidgetAlias::Accept,
+        &[PACKAGES_CAPABILITY.to_string()],
+        &scenario,
+    )
+    .expect("compile Wave 5f positive test");
+    let obs = observe_age_package(&pkg, 1).expect("run Wave 5f positive test");
+    assert_eq!(obs.components[0].instance_texts[0][0], "Jan:186");
+}
+
+#[test]
+fn plan1216_w5f_object_get_on_boxed_record_missing_key_traps_object_missing() {
+    let app_src = r#"widget App {
+    msg { Load }
+    model {
+        seed = [{ m: "Jan", desktop: 186 }]
+        recs = []
+        var out str = ""
+    }
+    view {
+        text .out {}
+    }
+    on {
+        .Load -> {
+            var tmp = []
+            for d in .seed {
+                tmp.push(d)
+            }
+            .recs = tmp
+            let k str = "nope"
+            for r in .recs {
+                .out = r[k]
+            }
+        }
+    }
+}
+"#;
+    let units = [PackageModuleInput {
+        package: "app".into(),
+        version: "1.0.0".into(),
+        id: "app".into(),
+        source: app_src.into(),
+        provider: None,
+    }];
+    let scenario = ComponentScenario {
+        instances: 1,
+        ops: vec![ScenarioOp::Send {
+            instance: 0,
+            msg: "Load".into(),
+        }],
+    };
+    let pkg = compile_age_package_with_scenario(
+        &units,
+        "app::app",
+        LegacyWidgetAlias::Accept,
+        &[PACKAGES_CAPABILITY.to_string()],
+        &scenario,
+    )
+    .expect("compile Wave 5f missing key test");
+    let err = observe_age_package(&pkg, 1).expect_err("expected ObjectMissing trap");
+    assert!(
+        err.contains("ObjectMissing"),
+        "expected ObjectMissing, got: {err}"
+    );
+}
+
+#[test]
+fn plan1216_w5f_object_get_on_boxed_scalar_still_traps_dyn_type_mismatch() {
+    let app_src = r#"widget App {
+    msg { Load }
+    model {
+        var items = []
+        var out str = ""
+    }
+    view {
+        text .out {}
+    }
+    on {
+        .Load -> {
+            var tmp = []
+            tmp.push(42)
+            .items = tmp
+            let k str = "m"
+            for r in .items {
+                .out = r[k]
+            }
+        }
+    }
+}
+"#;
+    let units = [PackageModuleInput {
+        package: "app".into(),
+        version: "1.0.0".into(),
+        id: "app".into(),
+        source: app_src.into(),
+        provider: None,
+    }];
+    let scenario = ComponentScenario {
+        instances: 1,
+        ops: vec![ScenarioOp::Send {
+            instance: 0,
+            msg: "Load".into(),
+        }],
+    };
+    let pkg = compile_age_package_with_scenario(
+        &units,
+        "app::app",
+        LegacyWidgetAlias::Accept,
+        &[PACKAGES_CAPABILITY.to_string()],
+        &scenario,
+    )
+    .expect("compile Wave 5f scalar trap test");
+    let err = observe_age_package(&pkg, 1).expect_err("expected DynTypeMismatch trap");
+    assert!(
+        err.contains("DynTypeMismatch"),
+        "expected DynTypeMismatch, got: {err}"
+    );
+}

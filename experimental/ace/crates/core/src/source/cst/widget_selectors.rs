@@ -147,8 +147,12 @@ impl ListEscapes {
                         pending.push(body);
                         pending.push(catch);
                     }
-                    ComponentStmt::Navigate { destination: None, .. } | ComponentStmt::Return { .. }
+                    ComponentStmt::Navigate { destination: None, .. }
+                    | ComponentStmt::Return { value: None, .. }
                     | ComponentStmt::Break { .. } | ComponentStmt::Continue { .. } => {}
+                    ComponentStmt::Return { value: Some(expr), .. } => {
+                        self.expression(expr, false);
+                    }
                 }
             }
         }
@@ -361,8 +365,10 @@ fn specialize_body(
                 specialize_body(body, inputs, writes, locals.clone());
                 specialize_body(catch, inputs, writes, locals.clone());
             }
-            ComponentStmt::Navigate { destination: None, .. } | ComponentStmt::Return { .. }
+            ComponentStmt::Navigate { destination: None, .. }
+            | ComponentStmt::Return { value: None, .. }
             | ComponentStmt::Break { .. } | ComponentStmt::Continue { .. } => {}
+            ComponentStmt::Return { value: Some(expr), .. } => specialize_expr(expr, inputs, &locals),
         }
     }
 }

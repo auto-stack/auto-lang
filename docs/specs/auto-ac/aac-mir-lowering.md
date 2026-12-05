@@ -55,3 +55,8 @@ unchecked 对象。机器 ABI/layout 映射（Cranelift/COFF/PE）属 Rust 后�
   失败集为既有基线红（与开工基线逐一比对一致）。
 - 新增用例逐例 ≤10s（0.325–1.94s）；driver 经 prepare-native 源绑定预建
   （fingerprint 含 Auto 源+Cargo.lock）。
+
+## 4. HIR Builtin Callee 与 MIR/ABC 文本原语扩展（SD-AACCL-03，PLAN-1068）
+
+- **HIR Builtin Callee 闭集**：`core_hir.at` 新增 `callee: "b:<name>"` 形态及 verify 白名单，覆盖迭代与原语内建调用；未知 builtin 在 verify 阶段具名拒绝，既有 HIR 文本逐字节不变。
+- **文本原语与借用配平**：`base_ir` / `lower_base` / `verify_base` / `base_abc.at` 落地 `Str ==`/`!=`（`STR_CMP` `0x19`）、`Str + Str`（`STR_CONCAT` `0x17`）、`.slice`（`STR_SLICE` `0x16`）与迭代/原语 MIR/ABC lowering；owned 操作数经 `VIEW` 借用并在每条指令读后配平 `BORROW_END`，owned 位置新鲜字面量显式 clone，多实参内建调用登记全部实参。

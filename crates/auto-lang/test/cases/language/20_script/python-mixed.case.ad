@@ -382,6 +382,15 @@ stage: "resolve"
 code: "source.py-domain"
 message-contains: "extract an Auto number"
 
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+stage: "resolve"
+code: "source.py-domain"
+message-contains: "extract an Auto number"
+
 ### Probe ac-direct
 #ignore
 skip-issue: "AC-SCOPE-PYTHON"
@@ -419,6 +428,15 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "foreign.scalar", "foreign.resource"]
 foreign: { kind: "rust", provider: "py" }
+stage: "resolve"
+code: "source.py-domain"
+message-contains: "extract an Auto number"
+
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
 stage: "resolve"
 code: "source.py-domain"
 message-contains: "extract an Auto number"
@@ -464,6 +482,15 @@ stage: "resolve"
 code: "source.py-domain"
 message-contains: "extract an Auto number"
 
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+stage: "resolve"
+code: "source.py-domain"
+message-contains: "extract an Auto number"
+
 ### Probe ac-direct
 #ignore
 skip-issue: "AC-SCOPE-PYTHON"
@@ -501,6 +528,15 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "foreign.scalar", "foreign.resource"]
 foreign: { kind: "rust", provider: "py" }
+stage: "resolve"
+code: "source.py-domain"
+message-contains: "extract an Auto number"
+
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
 stage: "resolve"
 code: "source.py-domain"
 message-contains: "extract an Auto number"
@@ -546,6 +582,15 @@ stage: "resolve"
 code: "source.py-domain"
 message-contains: "extract an Auto number"
 
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+stage: "resolve"
+code: "source.py-domain"
+message-contains: "extract an Auto number"
+
 ### Probe ac-direct
 #ignore
 skip-issue: "AC-SCOPE-PYTHON"
@@ -579,6 +624,15 @@ fn main() int {
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.type-mismatch"
+message-contains: "predicate taking one Str element and returning bool"
+
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
 stage: "resolve"
 code: "source.type-mismatch"
 message-contains: "predicate taking one Str element and returning bool"
@@ -623,6 +677,15 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "foreign.scalar", "foreign.resource"]
 foreign: { kind: "rust", provider: "py" }
+stage: "resolve"
+code: "source.type-mismatch"
+message-contains: "predicate taking one Str element and returning bool"
+
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
 stage: "resolve"
 code: "source.type-mismatch"
 message-contains: "predicate taking one Str element and returning bool"

@@ -1673,3 +1673,213 @@ node DynNeg {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn plan1225_try_store_call_preserves_widget_list_state_and_releases_cleanly() {
+    if std::env::var("ACE_TEXT_RUNTIME_LIB").is_err()
+        || std::env::var("ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB").is_err()
+    {
+        eprintln!("SKIP: ACE_TEXT_RUNTIME_LIB or ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB is not set");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("acmod-p1225-try-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let libs = vec![
+        std::path::PathBuf::from(runtime()),
+        std::path::PathBuf::from(
+            std::env::var("ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB").expect("collections lib"),
+        ),
+    ];
+    let mut msgs = Vec::new();
+    let mut handlers = Vec::new();
+    for i in 0..14 {
+        msgs.push(format!("M{i}"));
+        handlers.push(format!("        .M{i} -> {{ .err = \"m{i}\" }}"));
+    }
+    let src = format!(
+        r#"widget App {{
+    msg {{
+        Run,
+        Helper,
+        {msgs}
+    }}
+    model {{
+        var count_text str = "0"
+        var photos []str = []
+        var err str = ""
+    }}
+    view {{
+        col {{
+            text .count_text {{}}
+            text .err {{}}
+            button "Run" (onclick: .Run) {{}}
+        }}
+    }}
+    on {{
+        .Run -> {{
+            .photos.push("a.png")
+            try {{
+                .Helper()
+            }} catch {{
+                .err = "failed"
+            }}
+        }}
+        .Helper -> {{
+            .count_text = "1"
+        }}
+{handlers}
+    }}
+}}
+"#,
+        msgs = msgs.join(", "),
+        handlers = handlers.join("\n"),
+    );
+    let units = vec![PackageModuleInput {
+        package: "app".to_string(),
+        version: "1.0.0".to_string(),
+        id: "app".to_string(),
+        source: src,
+        provider: None,
+    }];
+    let product = acmod::build_root_package(
+        &units,
+        "app::app",
+        LegacyWidgetAlias::Accept,
+        &caps(),
+        &dir,
+        &libs,
+    )
+    .expect("try/catch store_call widget must pass mir_verify and build acmod");
+    let receipt = acmod_load::parse_receipt(&product.receipt_json).expect("receipt");
+    let loaded = acmod_load::LoadedModule::load(&product.module_path, &receipt).expect("load");
+    let state = receipt.state.as_ref().expect("root mode");
+    let mut root = vec![0u64; (state.size as usize).div_ceil(8)];
+    let open_rc = unsafe {
+        let f: extern "C" fn(i64, i64) -> i32 =
+            std::mem::transmute(loaded.symbol(&state.open_entry).unwrap().address());
+        f(root.as_mut_ptr() as i64, state.size as i64)
+    };
+    assert_eq!(open_rc, 0);
+
+    let init_entry = product
+        .entries
+        .iter()
+        .find(|e| e.kind.as_str() == "init")
+        .expect("init entry");
+    let init_rc = unsafe {
+        let f: extern "C" fn(i64) -> i32 =
+            std::mem::transmute(loaded.symbol(&init_entry.symbol).unwrap().address());
+        f(root.as_mut_ptr() as i64)
+    };
+    assert_eq!(init_rc, 0, "init must succeed");
+
+    let run_entry = product
+        .entries
+        .iter()
+        .find(|e| e.msg.as_deref() == Some("Run"))
+        .expect("Run entry");
+    let run_rc = unsafe {
+        let f: extern "C" fn(i64) -> i32 =
+            std::mem::transmute(loaded.symbol(&run_entry.symbol).unwrap().address());
+        f(root.as_mut_ptr() as i64)
+    };
+    assert_eq!(run_rc, 0, "Run handler must succeed");
+
+    let cell_sym = loaded.symbol(&receipt.cell_symbols[0]).expect("cell 0");
+    let mut buf = vec![0u8; 64];
+    let mut status: i32 = 0;
+    let written = unsafe {
+        let f: extern "C" fn(i64, i64, i32, i64) -> i32 = std::mem::transmute(cell_sym.address());
+        f(
+            root.as_mut_ptr() as i64,
+            buf.as_mut_ptr() as i64,
+            buf.len() as i32,
+            &mut status as *mut i32 as i64,
+        )
+    };
+    assert_eq!(status, 0);
+    assert_eq!(
+        std::str::from_utf8(&buf[..written as usize]).unwrap(),
+        "1",
+        ".Helper() inside try must update count to 1"
+    );
+
+    let release = loaded.symbol(&state.release_entry).expect("release");
+    let rel_rc = unsafe {
+        let f: extern "C" fn(i64) -> i32 = std::mem::transmute(release.address());
+        f(root.as_mut_ptr() as i64)
+    };
+    assert_eq!(rel_rc, 0, "release() must succeed cleanly with zero leak");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn plan1225_user_local_moved_before_read_still_rejected_by_mir_verify() {
+    if std::env::var("ACE_TEXT_RUNTIME_LIB").is_err()
+        || std::env::var("ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB").is_err()
+    {
+        eprintln!("SKIP: ACE_TEXT_RUNTIME_LIB or ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB is not set");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("acmod-p1225-neg-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let libs = vec![
+        std::path::PathBuf::from(runtime()),
+        std::path::PathBuf::from(
+            std::env::var("ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB").expect("collections lib"),
+        ),
+    ];
+    let src = r#"type Item {
+    name Str
+    code int
+}
+
+widget App {
+    msg { Run }
+    model {
+        var count int = 0
+        var err str = ""
+    }
+    view {
+        col {
+            text .err {}
+            button "Run" (onclick: .Run) {}
+        }
+    }
+    on {
+        .Run -> {
+            try {
+                let x Item = Item { name: "a", code: 1 }
+                let y Item = x.move
+                .count = y.code + x.code
+            } catch {
+                .err = "failed"
+            }
+        }
+    }
+}
+"#;
+    let units = vec![PackageModuleInput {
+        package: "app".to_string(),
+        version: "1.0.0".to_string(),
+        id: "app".to_string(),
+        source: src.to_string(),
+        provider: None,
+    }];
+    let err = match acmod::build_root_package(
+        &units,
+        "app::app",
+        LegacyWidgetAlias::Accept,
+        &caps(),
+        &dir,
+        &libs,
+    ) {
+        Ok(_) => panic!("user local read after .move inside try must still be rejected"),
+        Err(e) => e.to_string(),
+    };
+    assert!(
+        err.contains("mir.use-after-move") || err.contains("use-after-move"),
+        "expected mir.use-after-move, got: {err}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
