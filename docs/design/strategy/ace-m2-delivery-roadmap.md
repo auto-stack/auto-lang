@@ -1200,7 +1200,7 @@ Wave 2–4 方向尚未取号，按 [Design 72](../72-ace-modular-stdlib-evoluti
 | 波次 / 计划 | 范围与核心交付物 | 状态 |
 |---|---|---|
 | **Wave 5-A** · [PLAN-1236](../../plans/archive/1236-m2-bits-mathx-fmt-prng-and-uuid.md) | `std.bits`（16/32 位运算/字节序/ULEB128/饱和算术）、`std.mathx`（初等超越函数/舍入/gcd/isqrt）、`std.fmt`（`format_f64`/`parse_f64`/进制/模板）、`std.prng`（零 OS PRNG + RFC 9562 UUID v4/v7） | `archived（7/7 已落主）` |
-| **Wave 5-B** · [PLAN-1237](../../plans/1237-m2-structured-error-and-test-bench-framework.md) | `std.error`（统一错误域与因果链）、`std.testing`（断言 diff、JSON 报告、基准统计、`std.prng` 模糊输入生成） | `drafting（0/7 已建档）` |
+| **Wave 5-B** · [PLAN-1237](../../plans/archive/1237-m2-structured-error-and-test-bench-framework.md) | `std.error`（统一错误域与因果链）、`std.testing`（断言 diff、JSON 报告、基准统计、`std.prng` 模糊输入生成） | `archived（7/7 已落主）` |
 | **Wave 5-C** · [PLAN-1238](../../plans/archive/1238-m2-ordered-collections-heap-bitset-and-iter.md) | `std.collections_ext`（`BinaryHeap`/`BitSet`/`BTreeMap`/`LruCache`/`StrMap`）与 `std.iter`（序列管道/Top-K/集合运算/KMP/字符串排序） | `archived（7/7 已交付）` |
 | **Wave 6-A..C** | OS 线程 + 硬件原子/Futex（`sys.thread`/`std.atomic`）；网络全家桶（UDP/UDS/IPv6/DNS/TLS 服务端/WebSocket/HTTP 路由）；`sys.fs` 高级原语/`sys.info`/`sys.dl`/`std.tz` | `planned（待 Wave 5 收官后取号）` |
 | **Wave 7-A..C** | SHA-512/BLAKE3/AES-GCM/Ed25519/X25519/PEM-DER；`std.tar`/ZIP Deflate 写入/CBOR/MsgPack/`std.db`；`AV/C`/`AV/Rust`/`A2R`/`A2PY` 六端全绿与项目级 `use.c`/`use.rs` | `planned（待取号）` |

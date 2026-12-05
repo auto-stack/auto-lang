@@ -1,6 +1,6 @@
 # Design 74: ACE 标准库二期演进——基础补强、并发网络硬实力与六端全绿闭环（Wave 5 – Wave 7）
 
-- **状态**: `active`（Wave 5 已取号建档 `PLAN-1236..1238`；Wave 6–7 待前波收官后取号）
+- **状态**: `active`（Wave 5 `PLAN-1236..1238` 已全部 `archived` 落主；Wave 6–7 待取号）
 - **日期**: 2026-12-05
 - **前置基线**: [Design 72: ACE 模块化标准库演进（Wave 1 – Wave 4，11/11 `archived`）](72-ace-modular-stdlib-evolution.md)
 - **关联文档**:
@@ -36,12 +36,12 @@
 
 ## 2. 三波演进路线（Wave 5 – Wave 7，共 9 项）
 
-**Wave 5（`PLAN-1236`–`PLAN-1238`）已取号建档**；Wave 6 与 Wave 7 随前波验收收官后依次取号：
+**Wave 5（`PLAN-1236`–`PLAN-1238`）已全部 `archived` 收官**（模块总数由 61 增至 69）；Wave 6 与 Wave 7 依次取号推进：
 
 | 波次 | 计划 / 方向 | 核心交付物 | 主要解锁目标 | 状态 |
 |---|---|---|---|---|
 | **Wave 5** | **[PLAN-1236 `std.bits`、`std.mathx`、`std.fmt` 与 `std.prng`/UUID](../plans/archive/1236-m2-bits-mathx-fmt-prng-and-uuid.md)** | 16/32 位运算/字节序/LEB128/饱和算术、完整初等数学、浮点格式化/解析、零 OS PRNG 与 RFC 9562 UUID v4/v7 | 关闭 D1（L0 数值与格式化基石） | `archived（7/7 已落主）` |
-| **Wave 5** | **[PLAN-1237 `std.error` 结构化错误链与 `std.testing` 测试/基准框架](../plans/1237-m2-structured-error-and-test-bench-framework.md)** | `std.error` 错误链与域归类、`std.testing` 断言 diff / JSON 报告 / 基准统计 / 确定性模糊生成器 | 关闭 D2（工程测试与错误治理） | `drafting（0/7 已建档）` |
+| **Wave 5** | **[PLAN-1237 `std.error` 结构化错误链与 `std.testing` 测试/基准框架](../plans/archive/1237-m2-structured-error-and-test-bench-framework.md)** | `std.error` 错误链与域归类、`std.testing` 断言 diff / JSON 报告 / 基准统计 / 确定性模糊生成器 | 关闭 D2（工程测试与错误治理） | `archived（7/7 已落主）` |
 | **Wave 5** | **[PLAN-1238 有序容器、优先队列、位图、LRU、哈希串表与 `std.iter`](../plans/archive/1238-m2-ordered-collections-heap-bitset-and-iter.md)** | `std.collections_ext`（`BinaryHeap`/`BitSet`/`BTreeMap`/`LruCache`/`StrMap`）与 `std.iter`（序列管道/Top-K/KMP/字符串排序） | 关闭 D3（容器与算法完整体） | `archived（7/7 已交付）` |
 | **Wave 6** | **Wave 6-A：`sys.thread` 与 `std.atomic`（OS 多线程、硬件原子与 Futex）** | `platform.thread.*` / `WaitOnAddress` / `futex` 宿主原语、硬件 CAS/fetch_add、`std.sync` 多核真阻塞升级 | 关闭 D4（多核并行底座） | `planned（待 Wave 5 收官取号）` |
 | **Wave 6** | **Wave 6-B：`sys.net` 全家桶（UDP、UDS/Named Pipe、IPv6/DNS、TLS 服务端、WebSocket/HTTP 路由）** | UDP Socket、本机 IPC、IPv6/DNS、TLS 服务端/mTLS/ALPN、RFC 6455 WebSocket 与 HTTP 路由/SSE 服务端 | 关闭 D4（全功能网络栈） | `planned（待取号）` |
