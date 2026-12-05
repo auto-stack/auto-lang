@@ -1051,9 +1051,13 @@ impl M2Build {
                 })
             }
             TargetKind::Native | TargetKind::A2r | TargetKind::A2c => {
+                // The requested backend's OWN product only: a native exe must
+                // never answer for a2r/a2c (one exe elsewhere in the pack is
+                // not this target's artifact).
+                let lane_dir = format!("targets/{}/", target.name());
                 let exe = files
                     .iter()
-                    .find(|(p, _)| p.starts_with("targets/") && p.ends_with(".exe"))
+                    .find(|(p, _)| p.starts_with(&lane_dir) && p.ends_with(".exe"))
                     .ok_or_else(|| {
                         M2Reject::new(
                             "m2build.run.requires-build-lane",
