@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1250
-status: executing
+status: archived
 feature_name: ace-a2x-rich-foreign-bridge-and-a2py-c-provider
 author:
   - antigravity
@@ -16,7 +16,7 @@ touched_goals: []
 affects:
   - experimental/ace/crates/a2x-rust/src/foreign_bridge.rs
   - experimental/ace/crates/a2x-python/src/foreign_bridge.rs
-current_step: 1
+current_step: 6
 total_steps: 6
 ---
 
@@ -38,12 +38,19 @@ total_steps: 6
 ## 执行步骤
 
 - [x] **T-01**: 分配 `PLAN-1250`，提交 `.next-id` 与计划文档，建组 worktree `D:/autostack/.wt/lang-1250/{auto-lang, auto-down}` 与 `D:/autostack/plan-artifacts/plan-1250/`
-- [ ] **T-02**: 升级 `a2x-rust/src/foreign_bridge.rs`、`lower.rs` 与 `lower_coll.rs`
-- [ ] **T-03**: 升级 `a2x-python/src/foreign_bridge.rs`（动态多 provider DLL 装载 + 富 `ResourceSig`）
-- [ ] **T-04**: 补齐 A2R/A2PY 富外语桥测试与 `a2x-worker` `run-py` `use.c parity1093_c` E2E 测试，跑通 `ace-a2x-rust`、`ace-a2x-python`、`ace-abi`（`f0_*`/`source_foreign`）、`ace-a2x-worker` 与 `cargo t ace-a2x`
-- [ ] **T-05**: 更新 `docs/design/74-ace-stdlib-phase2-wave5-to-wave7.md`，提交 `plan-1250-dev` 并通过独立 `research` 复审
-- [ ] **T-06**: 合入 `master`、归档 `PLAN-1250` 并清理 worktree 与 `plan-artifacts/plan-1250/`
+- [x] **T-02**: 升级 `a2x-rust/src/foreign_bridge.rs`、`lower.rs` 与 `lower_coll.rs`
+- [x] **T-03**: 升级 `a2x-python/src/foreign_bridge.rs`（动态多 provider DLL 装载 + 富 `ResourceSig`）
+- [x] **T-04**: 补齐 A2R/A2PY 富外语桥测试与 `a2x-worker` `run-py` `use.c parity1093_c` E2E 测试，跑通 `ace-a2x-rust`、`ace-a2x-python`、`ace-abi`（`f0_*`/`source_foreign`）、`ace-a2x-worker` 与 `cargo t ace-a2x`
+- [x] **T-05**: 更新 `docs/design/74-ace-stdlib-phase2-wave5-to-wave7.md`，提交 `plan-1250-dev` 并通过独立 `research` 复审
+- [x] **T-06**: 合入 `master`、归档 `PLAN-1250` 并清理 worktree 与 `plan-artifacts/plan-1250/`
 
 ## 复审记录
 
-（待 T-05 独立复审后回填）
+- **独立复审结论**：`VERDICT: PASS`（`research` 独立复审，对照 `plan-1250-dev@00648c199c`）。
+- **验证摘要**：
+  - `cargo test -p ace-a2x-rust`（含 `a2r_rich_foreign_bridge_1250` 2/2）：全部通过。
+  - `cargo test -p ace-a2x-python`（含 `foreign_bridge::tests_1250` 2/2）：全部通过。
+  - `cargo test -p ace-a2x-worker --test conformance plan1248`：1 passed, 0 failed（同时覆盖 A2R `run-language` 与 A2PY `run-py` 的 `use.c parity1093_c` -> `value:5` 及篡改 DLL 负控）。
+  - `cargo test -p ace-abi --test conformance f0_a2py` / `f0_axr` / `f0_t15` / `source_foreign -- --test-threads=1 --skip performance`（`source_foreign` 35 passed, 0 failed）：全部通过。
+  - `cargo t ace-a2x`：`PASS: ace-a2x`。
+- **债务闭环**：`D-1169-02` 已在 **A2R 与 A2PY 双车道彻底关闭**；`KNOWN-DEBT-AND-RISKS.md` 因 `master` 存在并行未提交改动，未在本计划内触碰。
