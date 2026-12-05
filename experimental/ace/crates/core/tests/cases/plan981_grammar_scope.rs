@@ -235,7 +235,14 @@ fn p981_grammar_ids_match_the_recorded_frozen_values() {
             // PLAN-1215 (`A08`/`A09` single-file AGE syntax): enable `age-view-key-head`
             // and `age-view-for-key` on `age-component`, and add `age-view-entry-sep`
             // (`;` / `,` separator on `age-view-entry`) at the end of the rules section.
-            "c94f79d242fca6fa0ea64d2ff8559e52e701fce8269419d8b7deb9bf19adb937",
+            // PLAN-1216（2026-12-06 具名重基线，各波改共用规则时漏记）：5a `lbrace`
+            // `cut: true`（`age-node-c-item`/`age-store-item`/`age-model-member`/
+            // `age-msg-member`/`age-on-widget-member`，两面共用）、5c `age-handler-param-name`
+            // 取代 handler 参数位 `ident`、5d `age-var-name` 取代 `age-on-let` 名位 `ident`、
+            // 5l `age-on-try-body` / `age-keyword-field-name` / 成员位 `r-task`——
+            // c94f79d2… → 本值；10 个非 AGE 邻居中仅 D-1190-05 已登记的
+            // Closures/Aggregates/Scheduler 三面不等（其余逐行相等）。
+            "256d235f70afbcf07d192b42f215b47164b72ad70315465291475029cd97d4b2",
         ),
         (
             SourceProfile::AgeH0,
@@ -421,6 +428,14 @@ fn p981_age_package_grammar_id_is_frozen() {
         // optional `catch <ident>` binder on `age-package`; all other frozen profiles
         // remain byte-identical.
         // PLAN-1216 Wave 5l: age-on-try-body (age-package many), age-event-key on "str", postfix/field r-task.
-        "3077950b6d5895a2eb8dfa3a592d110750fcf591f10037c203bad0b886bb7a41"
+        // PLAN-1216 Wave 5o (2026-12-06 具名重基线，85796eec81 改文法时漏记): age-package-only
+        // `age-on-let-soft` / `age-on-assign-soft`, `r-tag`/`r-ext`/`r-has` as handler
+        // parameter names / `age-var-name` members / object keys, `age-on-try-catch-err`
+        // (`catch (e)`), object-literal trailing comma — every added arm is gated
+        // `profiles: [age-package]`; 3077950b… → 本值。本波未动 age-component；其与冻结
+        // 表的差来自上文 5a/5c/5d/5l 改共用规则时漏记，见 AgeComponent 条目的重基线注记
+        //（上文 5c 注记"其余 profile 逐字节不变"据此更正）。
+        "2277fcd2d103963ffafcb9392afd1469dd90fb17a32758eb1dc3dadb39c476d7"
     );
 }
+
