@@ -2343,6 +2343,7 @@ fn dev_toolchain_init_test_pack_publish_and_dev_sandbox_reload() {
         DevTemplate::DiffFilter,
         DevTemplate::DiffProvider,
         DevTemplate::EditorTab,
+        DevTemplate::ProcessTask,
     ]
     .into_iter()
     .enumerate()
@@ -3680,4 +3681,377 @@ fn structured_table_viewport_projection_and_bounds() {
         }
         other => panic!("expected Table, got {other:?}"),
     }
+}
+
+#[test]
+fn process_task_security_admission_and_negative_controls() {
+    use crate::{
+        parse_task_specs_resource, resolve_task_cwd, validate_extra_task_args,
+        validate_process_task_permissions, validate_task_spec, ExtensionRegistry, Payload,
+        TaskSpec, PROCESS_TASK_POINT,
+    };
+    use std::collections::{BTreeMap, BTreeSet};
+
+    let edit_reg = ExtensionRegistry::autoedit_default();
+    let man_reg = ExtensionRegistry::automan_default();
+    assert!(edit_reg.get(PROCESS_TASK_POINT).is_some());
+    assert!(man_reg.get(PROCESS_TASK_POINT).is_some());
+
+    // Missing process.task permission rejected
+    assert!(matches!(
+        validate_process_task_permissions(PROCESS_TASK_POINT, Payload::Resource, &[]),
+        Err(crate::Error::Permission(_))
+    ));
+    // Non-resource payload rejected
+    assert!(matches!(
+        validate_process_task_permissions(
+            PROCESS_TASK_POINT,
+            Payload::Abc,
+            &["process.task".to_string()]
+        ),
+        Err(crate::Error::Compatibility(_))
+    ));
+
+    let mut granted = BTreeSet::new();
+    granted.insert("process.task".to_string());
+    let allowlist = ["auto", "cargo"];
+
+    let ok_spec = TaskSpec {
+        id: "auto.check".into(),
+        title: "Auto Check".into(),
+        command: "auto".into(),
+        args: vec!["check".into()],
+        cwd_rel: Some("sub".into()),
+        env: BTreeMap::from([("AUTO_LOG".into(), "info".into())]),
+        binary_sha256: None,
+        timeout_ms: Some(5000),
+        max_output_bytes: Some(4096),
+        problem_matcher: Some("auto".into()),
+    };
+    assert!(validate_task_spec(&ok_spec, Some(&granted), Some(&allowlist)).is_ok());
+
+    // Command not in allowlist
+    let mut bad_cmd = ok_spec.clone();
+    bad_cmd.command = "powershell".into();
+    assert!(matches!(
+        validate_task_spec(&bad_cmd, Some(&granted), Some(&allowlist)),
+        Err(crate::Error::Permission(_))
+    ));
+
+    // Shell metacharacters in command or args or extra_args
+    let mut meta_cmd = ok_spec.clone();
+    meta_cmd.command = "auto|whoami".into();
+    assert!(matches!(
+        validate_task_spec(&meta_cmd, Some(&granted), None),
+        Err(crate::Error::Permission(_))
+    ));
+    let mut meta_arg = ok_spec.clone();
+    meta_arg.args = vec!["check;rm -rf /".into()];
+    assert!(matches!(
+        validate_task_spec(&meta_arg, Some(&granted), Some(&allowlist)),
+        Err(crate::Error::Permission(_))
+    ));
+    assert!(matches!(
+        validate_extra_task_args(&ok_spec, &["--flag&&evil".into()]),
+        Err(crate::Error::Permission(_))
+    ));
+
+    // Forbidden env keys
+    for bad_key in ["PATH", "LD_PRELOAD", "RUSTC_WRAPPER"] {
+        let mut bad_env = ok_spec.clone();
+        bad_env.env.insert(bad_key.into(), "evil".into());
+        assert!(matches!(
+            validate_task_spec(&bad_env, Some(&granted), Some(&allowlist)),
+            Err(crate::Error::Permission(_))
+        ));
+    }
+
+    // cwd_rel traversal rejected
+    let dir = tempfile::TempDir::new().unwrap();
+    std::fs::create_dir_all(dir.path().join("sub")).unwrap();
+    assert!(resolve_task_cwd(dir.path(), Some("sub")).is_ok());
+    assert!(matches!(
+        resolve_task_cwd(dir.path(), Some("../outside")),
+        Err(crate::Error::Permission(_))
+    ));
+    assert!(matches!(
+        resolve_task_cwd(dir.path(), Some("C:\\Windows")),
+        Err(crate::Error::Permission(_))
+    ));
+
+    // SHA-256 mismatch -> Error::Integrity
+    let fake_exe = dir.path().join("fake.exe");
+    std::fs::write(&fake_exe, b"hello").unwrap();
+    let mut sha_spec = ok_spec.clone();
+    sha_spec.command = "fake.exe".into();
+    sha_spec.cwd_rel = None;
+    sha_spec.binary_sha256 = Some("0".repeat(64));
+    let mut mgr = crate::TaskManager::new();
+    assert!(matches!(
+        mgr.spawn_task(
+            "acme.dev",
+            1,
+            &sha_spec,
+            &[],
+            &granted,
+            Some(&["fake.exe"]),
+            Some(&fake_exe),
+            dir.path()
+        ),
+        Err(crate::Error::Integrity)
+    ));
+
+    // Resource parser rejects invalid JSON and empty list
+    assert!(parse_task_specs_resource(b"[]").is_err());
+    let json = serde_json::to_vec(&vec![ok_spec]).unwrap();
+    assert_eq!(parse_task_specs_resource(&json).unwrap().len(), 1);
+}
+
+#[test]
+fn process_task_streaming_truncation_timeout_cancel_and_revoke_reap() {
+    use crate::{
+        Command, ExtensionRegistry, PackageStore, TaskManager, TaskSpec, TaskStatus, TaskStream,
+    };
+    use std::collections::{BTreeMap, BTreeSet};
+
+    let dir = tempfile::TempDir::new().unwrap();
+    let helper = dir.path().join("helper.py");
+    std::fs::write(
+        &helper,
+        r#"import sys, time
+mode = sys.argv[1]
+if mode == "stream":
+    sys.stdout.write("line-1\n")
+    sys.stdout.flush()
+    sys.stderr.write("src/main.at:12:4: error: bad symbol\n")
+    sys.stderr.flush()
+    sys.exit(7)
+elif mode == "flood":
+    for i in range(400):
+        sys.stdout.write("x" * 64 + "\n")
+    sys.stdout.flush()
+elif mode == "sleep":
+    time.sleep(10)
+"#,
+    )
+    .unwrap();
+
+    let mut granted = BTreeSet::new();
+    granted.insert("process.task".to_string());
+    let allow = ["python"];
+    let mut mgr = TaskManager::new();
+
+    // 1. Streaming stdout + stderr + exit code + problem matcher
+    let stream_spec = TaskSpec {
+        id: "stream".into(),
+        title: "Stream".into(),
+        command: "python".into(),
+        args: vec!["-u".into(), "helper.py".into(), "stream".into()],
+        cwd_rel: None,
+        env: BTreeMap::new(),
+        binary_sha256: None,
+        timeout_ms: Some(10_000),
+        max_output_bytes: Some(64 * 1024),
+        problem_matcher: Some("auto".into()),
+    };
+    let s0 = mgr
+        .spawn_task(
+            "acme.dev",
+            1,
+            &stream_spec,
+            &[],
+            &granted,
+            Some(&allow),
+            None,
+            dir.path(),
+        )
+        .unwrap();
+    let mut next_seq = s0.next_seq;
+    let mut collected = s0.chunks.clone();
+    let mut final_snap = s0;
+    for _ in 0..80 {
+        if final_snap.status != TaskStatus::Running {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+        let snap = mgr.poll_task(&final_snap.run_id, next_seq).unwrap();
+        next_seq = snap.next_seq;
+        collected.extend(snap.chunks.clone());
+        final_snap = snap;
+    }
+    assert_eq!(final_snap.status, TaskStatus::Exited);
+    assert_eq!(final_snap.exit_code, Some(7));
+    assert!(collected.iter().any(|c| c.stream == TaskStream::Stdout && c.text.contains("line-1")));
+    assert!(collected.iter().any(|c| c.stream == TaskStream::Stderr && c.text.contains("bad symbol")));
+    assert_eq!(final_snap.problems.len(), 1);
+    assert_eq!(final_snap.problems[0].line, 12);
+    assert_eq!(final_snap.problems[0].col, Some(4));
+
+    // 2. Output truncation without pipe deadlock
+    let flood_spec = TaskSpec {
+        id: "flood".into(),
+        title: "Flood".into(),
+        command: "python".into(),
+        args: vec!["-u".into(), "helper.py".into(), "flood".into()],
+        cwd_rel: None,
+        env: BTreeMap::new(),
+        binary_sha256: None,
+        timeout_ms: Some(10_000),
+        max_output_bytes: Some(512),
+        problem_matcher: None,
+    };
+    let f0 = mgr
+        .spawn_task(
+            "acme.dev",
+            1,
+            &flood_spec,
+            &[],
+            &granted,
+            Some(&allow),
+            None,
+            dir.path(),
+        )
+        .unwrap();
+    let mut f_snap = f0;
+    for _ in 0..80 {
+        if f_snap.status != TaskStatus::Running {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+        f_snap = mgr.poll_task(&f_snap.run_id, 0).unwrap();
+    }
+    assert_eq!(f_snap.status, TaskStatus::Exited);
+    assert!(f_snap.output_truncated);
+
+    // 3. Timeout kills & reaps child
+    let timeout_spec = TaskSpec {
+        id: "sleep-timeout".into(),
+        title: "Sleep Timeout".into(),
+        command: "python".into(),
+        args: vec!["-u".into(), "helper.py".into(), "sleep".into()],
+        cwd_rel: None,
+        env: BTreeMap::new(),
+        binary_sha256: None,
+        timeout_ms: Some(80),
+        max_output_bytes: Some(4096),
+        problem_matcher: None,
+    };
+    let t0 = mgr
+        .spawn_task(
+            "acme.dev",
+            1,
+            &timeout_spec,
+            &[],
+            &granted,
+            Some(&allow),
+            None,
+            dir.path(),
+        )
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(180));
+    let t_snap = mgr.poll_task(&t0.run_id, 0).unwrap();
+    assert_eq!(t_snap.status, TaskStatus::TimedOut);
+
+    // 4. Cancel kills & reaps child
+    let cancel_spec = TaskSpec {
+        timeout_ms: Some(10_000),
+        ..timeout_spec.clone()
+    };
+    let c0 = mgr
+        .spawn_task(
+            "acme.dev",
+            1,
+            &cancel_spec,
+            &[],
+            &granted,
+            Some(&allow),
+            None,
+            dir.path(),
+        )
+        .unwrap();
+    assert!(mgr.cancel_task(&c0.run_id));
+    let c_snap = mgr.poll_task(&c0.run_id, 0).unwrap();
+    assert_eq!(c_snap.status, TaskStatus::Cancelled);
+
+    // 5. Catalog revoke kills running task via reconcile_catalog
+    let store = PackageStore::for_host(dir.path(), "autoedit").unwrap();
+    let reg = ExtensionRegistry::autoedit_default();
+    let pkg_dir = dir.path().join("pkg");
+    std::fs::create_dir_all(&pkg_dir).unwrap();
+    let pac = dir.path().join("pac.at");
+    std::fs::write(
+        &pac,
+        r#"{
+  schema: "ape.plugin/v2"
+  id: "acme.tasks"
+  version: "1.0.0"
+  host: "autoedit"
+  permissions: ["process.task"]
+  contributes: [{ id: "tasks", point: "process.task/v1", payload: "resource", file: "tasks.json" }]
+}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        pkg_dir.join("tasks.json"),
+        serde_json::to_vec(&vec![cancel_spec.clone()]).unwrap(),
+    )
+    .unwrap();
+    let apkg = dir.path().join("acme.tasks.apepkg");
+    crate::store::pack_apepkg(&pac, &pkg_dir, &apkg).unwrap();
+    let cat = store
+        .apply_with(0, Command::Install(&apkg), |p, _| {
+            reg.verify_package("autoedit", p)
+        })
+        .unwrap();
+    let gen = cat
+        .select_all_for_point(crate::PROCESS_TASK_POINT)
+        .unwrap()[0]
+        .2;
+    let r0 = mgr
+        .spawn_task(
+            "acme.tasks",
+            gen,
+            &cancel_spec,
+            &[],
+            &granted,
+            Some(&allow),
+            None,
+            dir.path(),
+        )
+        .unwrap();
+    assert_eq!(mgr.active_count(), 1);
+    let revoked = store
+        .apply_with(cat.revision(), Command::Revoke("acme.tasks"), |p, _| {
+            reg.verify_package("autoedit", p)
+        })
+        .unwrap();
+    let killed = mgr.reconcile_catalog(&revoked);
+    assert_eq!(killed, vec![r0.run_id.clone()]);
+    assert_eq!(mgr.active_count(), 0);
+    assert_eq!(mgr.poll_task(&r0.run_id, 0).unwrap().status, TaskStatus::Cancelled);
+}
+
+#[test]
+fn process_task_problem_matcher_parsing_and_bounds() {
+    use crate::abi::{DiagnosticSeverity, MAX_DIAGNOSTICS};
+    use crate::parse_task_problems;
+
+    let sample = "D:\\proj\\src\\main.at:14:9: error: undefined identifier `foo`\n\
+                  src/lib.rs:3:1: warning: unused import\n\
+                  main.c:42: note: declared here\n\
+                  unrelated stdout line\n";
+    let items = parse_task_problems("auto", sample);
+    assert_eq!(items.len(), 3);
+    assert_eq!(items[0].path, "D:\\proj\\src\\main.at");
+    assert_eq!(items[0].line, 14);
+    assert_eq!(items[0].col, Some(9));
+    assert_eq!(items[0].severity, DiagnosticSeverity::Error);
+    assert_eq!(items[1].severity, DiagnosticSeverity::Warning);
+    assert_eq!(items[2].col, None);
+    assert_eq!(items[2].severity, DiagnosticSeverity::Hint);
+
+    let flood: String = (1..=300)
+        .map(|i| format!("a.rs:{i}:1: error: err {i}\n"))
+        .collect();
+    assert_eq!(parse_task_problems("rustc", &flood).len(), MAX_DIAGNOSTICS);
 }

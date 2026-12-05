@@ -43,6 +43,7 @@ impl Payload {
             (Self::Resource, crate::ui::UI_EDITOR_TAB_POINT) => "editor_tab.json",
             (Self::Resource, crate::lsp::LANG_INTELLIGENCE_POINT) => "intelligence.json",
             (Self::Resource, crate::lsp::LANG_LSP_POINT) => "lsp.json",
+            (Self::Resource, crate::task::PROCESS_TASK_POINT) => "tasks.json",
             (Self::Resource, crate::diff::DIFF_FILTER_POINT) => "diff_filter.json",
             (Self::Resource, _) => "syntax.json",
             (Self::Source, _) => "highlight.at",
@@ -57,6 +58,9 @@ impl Payload {
                 crate::diff::MAX_DIFF_FILTER_RESOURCE_BYTES
             }
             (Self::Resource, crate::ui::UI_EDITOR_TAB_POINT) => crate::ui::MAX_UI_BYTES,
+            (Self::Resource, crate::task::PROCESS_TASK_POINT) => {
+                crate::task::MAX_TASK_RESOURCE_BYTES
+            }
             (Self::Resource, _) => Rules::MAX_BYTES.max(OutlineRules::MAX_BYTES),
             (Self::Source | Self::Abc, _) => MAX_PAYLOAD,
             (Self::TreesitterQuery, _) => MAX_QUERY_BYTES,
@@ -217,6 +221,11 @@ impl Declaration {
                         &self.permissions,
                     )?;
                     crate::editor_tab::validate_editor_tab_permissions(
+                        &contrib.point,
+                        contrib.payload,
+                        &self.permissions,
+                    )?;
+                    crate::task::validate_process_task_permissions(
                         &contrib.point,
                         contrib.payload,
                         &self.permissions,
@@ -1283,6 +1292,17 @@ fn admit_candidate_for_point(point: &str, payload: Payload, bytes: &[u8]) -> Res
                 let spec: crate::lsp::LspServerSpec =
                     serde_json::from_slice(bytes).map_err(|err| Error::Resource(err.to_string()))?;
                 crate::lsp::validate_lsp_server_spec(&spec, None, None)
+            }
+            Payload::Source | Payload::Abc | Payload::TreesitterQuery => {
+                Err(Error::Compatibility(point.to_string()))
+            }
+        };
+    }
+    if point == crate::task::PROCESS_TASK_POINT {
+        return match payload {
+            Payload::Resource => {
+                crate::task::parse_task_specs_resource(bytes)?;
+                Ok(())
             }
             Payload::Source | Payload::Abc | Payload::TreesitterQuery => {
                 Err(Error::Compatibility(point.to_string()))

@@ -30,6 +30,7 @@ pub enum DevTemplate {
     DiffFilter,
     DiffProvider,
     EditorTab,
+    ProcessTask,
 }
 
 impl DevTemplate {
@@ -43,6 +44,7 @@ impl DevTemplate {
             "diff-filter" | "diff_filter" => Ok(Self::DiffFilter),
             "diff-provider" | "diff_provider" => Ok(Self::DiffProvider),
             "editor-tab" | "editor_tab" => Ok(Self::EditorTab),
+            "process-task" | "process_task" => Ok(Self::ProcessTask),
             other => Err(Error::Manifest(format!("unknown dev template: {other}"))),
         }
     }
@@ -57,6 +59,7 @@ impl DevTemplate {
             Self::DiffFilter => "diff-filter",
             Self::DiffProvider => "diff-provider",
             Self::EditorTab => "editor-tab",
+            Self::ProcessTask => "process-task",
         }
     }
 }
@@ -179,6 +182,14 @@ pub fn init_plugin_project(
                 "autoedit",
                 "  permissions: [\"ui.render\"]\n",
                 "fn main(input str) str {\n    return \"{\\\"view\\\":{\\\"kind\\\":\\\"text\\\",\\\"value\\\":\\\"Hello Editor Tab\\\"}}\"\n}\n",
+            ),
+            DevTemplate::ProcessTask => (
+                r#"    { id: "tasks", point: "process.task/v1", language: "all", suffixes: [".at"], payload: "resource", file: "tasks.json" }"#,
+                "payload/tasks.json",
+                r#"[{"id":"auto.check","title":"Auto Check","command":"auto","args":["check"],"problem_matcher":"auto"}]"#,
+                "autoedit",
+                "  permissions: [\"process.task\"]\n",
+                "fn task_name() str {\n    return \"auto.check\"\n}\n",
             ),
         };
 

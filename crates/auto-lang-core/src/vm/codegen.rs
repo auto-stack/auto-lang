@@ -13,6 +13,8 @@ use crate::vm::native::{
     NATIVE_CODE_EDITOR_APE_ACTION, NATIVE_CODE_EDITOR_APE_DIFF, NATIVE_CODE_EDITOR_APE_DIFF_CATALOG,
     NATIVE_CODE_EDITOR_APE_TAB_CLOSE, NATIVE_CODE_EDITOR_APE_TAB_EVENT,
     NATIVE_CODE_EDITOR_APE_TAB_OPEN, NATIVE_CODE_EDITOR_APE_TAB_VIEW,
+    NATIVE_CODE_EDITOR_APE_TASK_CANCEL, NATIVE_CODE_EDITOR_APE_TASK_CATALOG,
+    NATIVE_CODE_EDITOR_APE_TASK_POLL, NATIVE_CODE_EDITOR_APE_TASK_RUN,
     NATIVE_CODE_EDITOR_APE_OUTLINE, NATIVE_CODE_EDITOR_APE_STATE, NATIVE_CODE_EDITOR_COPY,
     NATIVE_CODE_EDITOR_CURSOR_COL, NATIVE_CODE_EDITOR_CURSOR_LINE,
     NATIVE_CODE_EDITOR_CUT, NATIVE_CODE_EDITOR_DELTA, NATIVE_CODE_EDITOR_EDIT,
@@ -711,6 +713,22 @@ fn build_bare_native_intrinsics() -> HashMap<String, u16> {
     intrinsics.insert(
         "code_editor_ape_tab_view".to_string(),
         NATIVE_CODE_EDITOR_APE_TAB_VIEW,
+    );
+    intrinsics.insert(
+        "code_editor_ape_task_catalog".to_string(),
+        NATIVE_CODE_EDITOR_APE_TASK_CATALOG,
+    );
+    intrinsics.insert(
+        "code_editor_ape_task_run".to_string(),
+        NATIVE_CODE_EDITOR_APE_TASK_RUN,
+    );
+    intrinsics.insert(
+        "code_editor_ape_task_poll".to_string(),
+        NATIVE_CODE_EDITOR_APE_TASK_POLL,
+    );
+    intrinsics.insert(
+        "code_editor_ape_task_cancel".to_string(),
+        NATIVE_CODE_EDITOR_APE_TASK_CANCEL,
     );
     // Plan 428 P1: code folding natives (view state).
     intrinsics.insert(

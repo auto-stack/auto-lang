@@ -537,6 +537,62 @@ pub trait CodeEditorHostProvider: Send + Sync {
         })
         .to_string()
     }
+    /// 9947：PLAN-1244 查询已授权的 `process.task/v1` 任务目录 JSON。
+    fn ape_task_catalog(&self) -> String {
+        "{\"tasks\":[],\"err\":\"\"}".to_string()
+    }
+    /// 9948：PLAN-1244 启动受控 `process.task/v1` 任务，返回初始状态快照 JSON。
+    fn ape_task_run(
+        &self,
+        plugin_id: &str,
+        task_id: &str,
+        _args_json: &str,
+        _workspace_root: &str,
+    ) -> String {
+        serde_json::json!({
+            "ok": false,
+            "run_id": "",
+            "plugin_id": plugin_id,
+            "task_id": task_id,
+            "status": "failed",
+            "exit_code": serde_json::Value::Null,
+            "chunks": [],
+            "next_seq": 0,
+            "output_truncated": false,
+            "elapsed_ms": 0,
+            "problems": [],
+            "err": "ape host disabled",
+        })
+        .to_string()
+    }
+    /// 9949：PLAN-1244 增量轮询指定 `run_id` 任务输出与状态快照 JSON。
+    fn ape_task_poll(&self, run_id: &str, _since_seq: u64) -> String {
+        serde_json::json!({
+            "ok": false,
+            "run_id": run_id,
+            "plugin_id": "",
+            "task_id": "",
+            "status": "failed",
+            "exit_code": serde_json::Value::Null,
+            "chunks": [],
+            "next_seq": 0,
+            "output_truncated": false,
+            "elapsed_ms": 0,
+            "problems": [],
+            "err": "ape host disabled",
+        })
+        .to_string()
+    }
+    /// 9950：PLAN-1244 强杀并回收指定 `run_id` 任务。
+    fn ape_task_cancel(&self, run_id: &str) -> String {
+        serde_json::json!({
+            "ok": false,
+            "run_id": run_id,
+            "cancelled": false,
+            "err": "ape host disabled",
+        })
+        .to_string()
+    }
 }
 
 /// 进程级默认 code editor host provider（显式注册；None = 未注册 → shim

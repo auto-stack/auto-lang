@@ -63,6 +63,7 @@ impl Contribution {
                 | crate::ui::UI_EDITOR_TAB_POINT
                 | crate::lsp::LANG_INTELLIGENCE_POINT
                 | crate::lsp::LANG_LSP_POINT
+                | crate::task::PROCESS_TASK_POINT
                 | crate::diff::DIFF_FILTER_POINT
                 | crate::diff::DIFF_PROVIDER_POINT
                 | crate::host_sdk::TOOL_COMMAND_POINT
@@ -106,10 +107,11 @@ impl Contribution {
                 }
             }
             Payload::Source | Payload::Abc => {
-                if self.point == OUTLINE_POINT {
-                    return Err(Error::Compatibility(
-                        "editor.outline/v1 supports resource payload".into(),
-                    ));
+                if self.point == OUTLINE_POINT || self.point == crate::task::PROCESS_TASK_POINT {
+                    return Err(Error::Compatibility(format!(
+                        "{} supports resource payload",
+                        self.point
+                    )));
                 }
                 if self.parser.is_some() || self.parser_abi.is_some() {
                     return Err(Error::Manifest(

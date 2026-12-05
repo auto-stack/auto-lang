@@ -644,6 +644,93 @@ pub fn shim_code_editor_ape_tab_view(task: &mut AutoTask, vm: &AutoVM) -> Result
     Ok(())
 }
 
+/// `code_editor_ape_task_catalog() -> String` — PLAN-1244.
+pub fn shim_code_editor_ape_task_catalog(task: &mut AutoTask, vm: &AutoVM) -> Result<(), VMError> {
+    let json = match vm.native_interface.code_editor_provider() {
+        Some(provider) => provider.ape_task_catalog(),
+        None => "{\"tasks\":[],\"err\":\"\"}".to_string(),
+    };
+    let idx = vm.add_string(json.into_bytes());
+    vm.rc_push_str_idx(task, idx as usize);
+    Ok(())
+}
+
+/// `code_editor_ape_task_run(plugin_id, task_id, args_json, workspace_root) -> String` — PLAN-1244.
+pub fn shim_code_editor_ape_task_run(task: &mut AutoTask, vm: &AutoVM) -> Result<(), VMError> {
+    let workspace_root = pop_string_arg(task, vm);
+    let args_json = pop_string_arg(task, vm);
+    let task_id = pop_string_arg(task, vm);
+    let plugin_id = pop_string_arg(task, vm);
+    let json = match vm.native_interface.code_editor_provider() {
+        Some(provider) => {
+            provider.ape_task_run(&plugin_id, &task_id, &args_json, &workspace_root)
+        }
+        None => serde_json::json!({
+            "ok": false,
+            "run_id": "",
+            "plugin_id": plugin_id,
+            "task_id": task_id,
+            "status": "failed",
+            "exit_code": serde_json::Value::Null,
+            "chunks": [],
+            "next_seq": 0,
+            "output_truncated": false,
+            "elapsed_ms": 0,
+            "problems": [],
+            "err": "ape host disabled",
+        })
+        .to_string(),
+    };
+    let idx = vm.add_string(json.into_bytes());
+    vm.rc_push_str_idx(task, idx as usize);
+    Ok(())
+}
+
+/// `code_editor_ape_task_poll(run_id, since_seq) -> String` — PLAN-1244.
+pub fn shim_code_editor_ape_task_poll(task: &mut AutoTask, vm: &AutoVM) -> Result<(), VMError> {
+    let since_seq = pop_arg_i32(task).max(0) as u64;
+    let run_id = pop_string_arg(task, vm);
+    let json = match vm.native_interface.code_editor_provider() {
+        Some(provider) => provider.ape_task_poll(&run_id, since_seq),
+        None => serde_json::json!({
+            "ok": false,
+            "run_id": run_id,
+            "plugin_id": "",
+            "task_id": "",
+            "status": "failed",
+            "exit_code": serde_json::Value::Null,
+            "chunks": [],
+            "next_seq": 0,
+            "output_truncated": false,
+            "elapsed_ms": 0,
+            "problems": [],
+            "err": "ape host disabled",
+        })
+        .to_string(),
+    };
+    let idx = vm.add_string(json.into_bytes());
+    vm.rc_push_str_idx(task, idx as usize);
+    Ok(())
+}
+
+/// `code_editor_ape_task_cancel(run_id) -> String` — PLAN-1244.
+pub fn shim_code_editor_ape_task_cancel(task: &mut AutoTask, vm: &AutoVM) -> Result<(), VMError> {
+    let run_id = pop_string_arg(task, vm);
+    let json = match vm.native_interface.code_editor_provider() {
+        Some(provider) => provider.ape_task_cancel(&run_id),
+        None => serde_json::json!({
+            "ok": false,
+            "run_id": run_id,
+            "cancelled": false,
+            "err": "ape host disabled",
+        })
+        .to_string(),
+    };
+    let idx = vm.add_string(json.into_bytes());
+    vm.rc_push_str_idx(task, idx as usize);
+    Ok(())
+}
+
 /// `clipboard_text() -> String` (empty when the clipboard is unavailable).
 pub fn shim_clipboard_text(task: &mut AutoTask, vm: &AutoVM) -> Result<(), VMError> {
     match vm.native_interface.clipboard_text_provider() {
@@ -1418,5 +1505,139 @@ mod plan1241_ape_tab_tests {
         assert!(rs.contains("a2r_std::ape::code_editor_ape_tab_event("));
         assert!(rs.contains("a2r_std::ape::code_editor_ape_tab_view("));
         assert!(rs.contains("a2r_std::ape::code_editor_ape_tab_close("));
+    }
+}
+
+#[cfg(test)]
+mod plan1244_ape_task_tests {
+    use super::*;
+    use crate::vm::{
+        ffi::VMConvertible,
+        host_capabilities::{
+            CodeEditorCursorDto, CodeEditorHostProvider, CodeEditorScrollOffsetDto,
+        },
+        virt_memory::VirtualFlash,
+    };
+    use std::sync::Arc;
+
+    struct MockTaskProvider;
+    impl CodeEditorHostProvider for MockTaskProvider {
+        fn text(&self, _: &str) -> Option<String> { None }
+        fn delta(&self, _: &str) -> Option<String> { None }
+        fn edit(&self, _: &str, _: usize, _: usize, _: &str) -> bool { false }
+        fn cursor(&self, _: &str) -> Option<CodeEditorCursorDto> { None }
+        fn find(&self, _: &str) -> bool { false }
+        fn set_text(&self, _: &str, _: &str) -> bool { false }
+        fn load_file(&self, _: &str, _: &str) -> Option<i64> { None }
+        fn save(&self, _: &str, _: &str) -> bool { false }
+        fn set_cursor(&self, _: &str, _: usize, _: usize) -> bool { false }
+        fn scroll_offset(&self, _: &str) -> CodeEditorScrollOffsetDto { Default::default() }
+        fn scroll_to(&self, _: &str, _: f64, _: f64) -> bool { false }
+        fn fold_toggle(&self, _: &str, _: usize) -> bool { false }
+        fn fold_hidden_count(&self, _: &str) -> usize { 0 }
+        fn undo(&self, _: &str) -> bool { false }
+        fn redo(&self, _: &str) -> bool { false }
+        fn select_all(&self, _: &str) -> bool { false }
+        fn cut(&self, _: &str) -> Option<bool> { None }
+        fn copy(&self, _: &str) -> Option<bool> { None }
+        fn paste(&self, _: &str) -> Option<bool> { None }
+        fn ape_task_catalog(&self) -> String {
+            "{\"tasks\":[{\"id\":\"auto.check\"}],\"err\":\"\"}".into()
+        }
+        fn ape_task_run(
+            &self,
+            plugin_id: &str,
+            task_id: &str,
+            args_json: &str,
+            workspace_root: &str,
+        ) -> String {
+            serde_json::json!({
+                "ok": true,
+                "run_id": "ape-task-1",
+                "plugin_id": plugin_id,
+                "task_id": task_id,
+                "args_json": args_json,
+                "workspace_root": workspace_root,
+                "status": "running",
+                "err": ""
+            })
+            .to_string()
+        }
+        fn ape_task_poll(&self, run_id: &str, since_seq: u64) -> String {
+            serde_json::json!({
+                "ok": true,
+                "run_id": run_id,
+                "since_seq": since_seq,
+                "status": "exited",
+                "exit_code": 0,
+                "err": ""
+            })
+            .to_string()
+        }
+        fn ape_task_cancel(&self, run_id: &str) -> String {
+            serde_json::json!({"ok": true, "run_id": run_id, "cancelled": true, "err": ""}).to_string()
+        }
+    }
+
+    #[test]
+    fn ape_task_shims_and_vm_end_to_end() {
+        let vm = AutoVM::new(VirtualFlash::new_with_code(vec![]), 1024);
+        vm.set_code_editor_provider(Arc::new(MockTaskProvider));
+        let mut task = AutoTask::new(1, 1024, 0);
+
+        shim_code_editor_ape_task_catalog(&mut task, &vm).unwrap();
+        let cat_v: serde_json::Value =
+            serde_json::from_str(&String::pop_from_stack(&mut task, &vm).unwrap()).unwrap();
+        assert_eq!(cat_v["tasks"][0]["id"], "auto.check");
+
+        "acme.dev".to_owned().push_to_stack(&mut task, &vm).unwrap();
+        "auto.check".to_owned().push_to_stack(&mut task, &vm).unwrap();
+        "[]".to_owned().push_to_stack(&mut task, &vm).unwrap();
+        "/ws".to_owned().push_to_stack(&mut task, &vm).unwrap();
+        shim_code_editor_ape_task_run(&mut task, &vm).unwrap();
+        let run_v: serde_json::Value =
+            serde_json::from_str(&String::pop_from_stack(&mut task, &vm).unwrap()).unwrap();
+        assert_eq!(run_v["run_id"], "ape-task-1");
+        assert_eq!(run_v["plugin_id"], "acme.dev");
+        assert_eq!(run_v["task_id"], "auto.check");
+
+        "ape-task-1".to_owned().push_to_stack(&mut task, &vm).unwrap();
+        task.ram.push_i32(3);
+        shim_code_editor_ape_task_poll(&mut task, &vm).unwrap();
+        let poll_v: serde_json::Value =
+            serde_json::from_str(&String::pop_from_stack(&mut task, &vm).unwrap()).unwrap();
+        assert_eq!(poll_v["since_seq"], 3);
+        assert_eq!(poll_v["status"], "exited");
+
+        "ape-task-1".to_owned().push_to_stack(&mut task, &vm).unwrap();
+        shim_code_editor_ape_task_cancel(&mut task, &vm).unwrap();
+        let cancel_v: serde_json::Value =
+            serde_json::from_str(&String::pop_from_stack(&mut task, &vm).unwrap()).unwrap();
+        assert_eq!(cancel_v["cancelled"], true);
+
+        let code = r#"fn main() {
+  let c = code_editor_ape_task_catalog()
+  let r = code_editor_ape_task_run("acme.dev", "auto.check", "[]", ".")
+  let p = code_editor_ape_task_poll("ape-task-1", 0)
+  let k = code_editor_ape_task_cancel("ape-task-1")
+  print(c)
+  print(r)
+  print(p)
+  print(k)
+}"#;
+        let (_res, out) = crate::run_with_capture(code).unwrap();
+        assert!(out.contains("\"tasks\":[]"));
+        assert!(out.contains("\"err\":\"ape host disabled\""));
+    }
+
+    #[test]
+    fn a2r_transpiler_emits_ape_task_builtins() {
+        let code = "#[vm]\nfn code_editor_ape_task_catalog() str\n#[vm]\nfn code_editor_ape_task_run(p str, t str, a str, w str) str\n#[vm]\nfn code_editor_ape_task_poll(r str, s int) str\n#[vm]\nfn code_editor_ape_task_cancel(r str) str\nfn probe() str {\n  let c = code_editor_ape_task_catalog()\n  let r = code_editor_ape_task_run(\"p\", \"t\", \"[]\", \".\")\n  let p = code_editor_ape_task_poll(\"id\", 0)\n  return code_editor_ape_task_cancel(\"id\")\n}\n";
+        let sink = crate::trans::rust::transpile_rust("probe", code).unwrap();
+        let rs = String::from_utf8_lossy(&sink.body);
+        assert!(rs.contains("a2r_std::ape::code_editor_ape_task_catalog()"));
+        assert!(rs.contains("a2r_std::ape::code_editor_ape_task_run("));
+        assert!(rs.contains("a2r_std::ape::code_editor_ape_task_poll("));
+        assert!(rs.contains("a2r_std::ape::code_editor_ape_task_cancel("));
     }
 }

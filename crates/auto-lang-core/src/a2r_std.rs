@@ -1438,6 +1438,83 @@ pub mod ape {
             ),
         }
     }
+
+    /// PLAN-1244: query authorized `process.task/v1` task catalog JSON.
+    pub fn code_editor_ape_task_catalog() -> String {
+        match crate::vm::host_capabilities::process_default_code_editor_host_provider() {
+            Some(provider) => provider.ape_task_catalog(),
+            None => "{\"tasks\":[],\"err\":\"\"}".to_string(),
+        }
+    }
+
+    /// PLAN-1244: run a controlled `process.task/v1` task.
+    pub fn code_editor_ape_task_run(
+        plugin_id: impl AsRef<str>,
+        task_id: impl AsRef<str>,
+        args_json: impl AsRef<str>,
+        workspace_root: impl AsRef<str>,
+    ) -> String {
+        match crate::vm::host_capabilities::process_default_code_editor_host_provider() {
+            Some(provider) => provider.ape_task_run(
+                plugin_id.as_ref(),
+                task_id.as_ref(),
+                args_json.as_ref(),
+                workspace_root.as_ref(),
+            ),
+            None => serde_json::json!({
+                "ok": false,
+                "run_id": "",
+                "plugin_id": plugin_id.as_ref(),
+                "task_id": task_id.as_ref(),
+                "status": "failed",
+                "exit_code": serde_json::Value::Null,
+                "chunks": [],
+                "next_seq": 0,
+                "output_truncated": false,
+                "elapsed_ms": 0,
+                "problems": [],
+                "err": "ape host disabled",
+            })
+            .to_string(),
+        }
+    }
+
+    /// PLAN-1244: incrementally poll a `process.task/v1` run.
+    pub fn code_editor_ape_task_poll(run_id: impl AsRef<str>, since_seq: i64) -> String {
+        let seq = since_seq.max(0) as u64;
+        match crate::vm::host_capabilities::process_default_code_editor_host_provider() {
+            Some(provider) => provider.ape_task_poll(run_id.as_ref(), seq),
+            None => serde_json::json!({
+                "ok": false,
+                "run_id": run_id.as_ref(),
+                "plugin_id": "",
+                "task_id": "",
+                "status": "failed",
+                "exit_code": serde_json::Value::Null,
+                "chunks": [],
+                "next_seq": 0,
+                "output_truncated": false,
+                "elapsed_ms": 0,
+                "problems": [],
+                "err": "ape host disabled",
+            })
+            .to_string(),
+        }
+    }
+
+    /// PLAN-1244: cancel and reap a running `process.task/v1` task.
+    pub fn code_editor_ape_task_cancel(run_id: impl AsRef<str>) -> String {
+        match crate::vm::host_capabilities::process_default_code_editor_host_provider() {
+            Some(provider) => provider.ape_task_cancel(run_id.as_ref()),
+            None => serde_json::json!({
+                "ok": false,
+                "run_id": run_id.as_ref(),
+                "cancelled": false,
+                "err": "ape host disabled",
+            })
+            .to_string(),
+        }
+    }
 }
 
 #[cfg(test)]
