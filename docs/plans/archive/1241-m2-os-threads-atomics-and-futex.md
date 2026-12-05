@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1241
-status: drafting                # drafting → executing → execution_done → reviewed → archived
+status: archived                # drafting → executing → execution_done → reviewed → archived
 plan_revision: 1
 feature_name: m2-os-threads-atomics-and-futex
 author: []
@@ -32,7 +32,7 @@ affects:
   - docs/specs/stdlib/design/ace-thread-and-atomic.md
   - docs/specs/stdlib/design/ace-six-backend-matrix.md
   - docs/specs/stdlib/reference/ace-stdlib-api-reference.md
-current_step: 0
+current_step: 7
 total_steps: 7
 ---
 
@@ -90,14 +90,32 @@ total_steps: 7
 
 ## 5. 执行步骤
 
-- [ ] `T-01`: (`work`) 创建 `D:/autostack/.wt/lang-1241/auto-lang`（分支 `plan-1241-dev`）及 `D:/autostack/plan-artifacts/plan-1241/`。
-- [ ] `T-02`: (`work`) 在 `av-core` / `native` / `collections-runtime`（Win32 `kernel32` SRWLOCK+CV+CreateThread 与 Linux `SYS_FUTEX`+线程）实现 `platform.thread` 与 `platform.atomic` 原语。
-- [ ] `T-03`: (`work`) 新增 `stdlib/ace/sys/{sysplat_thread,atomic,thread}.at` 并以 `stdlib_thread_files()` 注册到 `stdlib.rs`。
-- [ ] `T-04`: (`work`) 编写 `docs/specs/stdlib/design/ace-thread-and-atomic.md`，更新 `ace-six-backend-matrix.md`、`stdlib_matrix_audit_1235.rs` 并运行 `gen_ace_stdlib_api_docs.py`。
-- [ ] `T-05`: (`work`) 编写并跑通 `experimental/ace/crates/av/tests/cases/thread_atomic_1241.rs`（AV + AC PE + 权限负控）与 `stdlib_matrix_audit_1235`。
-- [ ] `T-06`: (`work`) 验证 `x86_64-unknown-linux-musl` 零告警编译并在 `visus@192.168.29.131` 实跑 Linux 探针，跑通 `ace-core stdlib::tests`、`gen_ace_stdlib_api_docs.py --check` 与 `cargo t ace-stdlib ace-a2x`。
-- [ ] `T-07`: (`review` / `merge`) 完成独立复审、`--ff-only` 落主、归档 `PLAN-1241` 并同步 Design 74 & Roadmap §44，清理 worktree 与暂存产物。
+- [x] `T-01`: (`work`) 创建 `D:/autostack/.wt/lang-1241/auto-lang`（分支 `plan-1241-dev`）及 `D:/autostack/plan-artifacts/plan-1241/`。
+- [x] `T-02`: (`work`) 在 `av-core` / `native` / `collections-runtime`（Win32 `kernel32` SRWLOCK+CV+CreateThread 与 Linux `SYS_FUTEX`+线程）实现 `platform.thread` 与 `platform.atomic` 原语。
+- [x] `T-03`: (`work`) 新增 `stdlib/ace/sys/{sysplat_thread,atomic,thread}.at` 并以 `stdlib_thread_files()` 注册到 `stdlib.rs`。
+- [x] `T-04`: (`work`) 编写 `docs/specs/stdlib/design/ace-thread-and-atomic.md`，更新 `ace-six-backend-matrix.md`、`stdlib_matrix_audit_1235.rs` 并运行 `gen_ace_stdlib_api_docs.py`。
+- [x] `T-05`: (`work`) 编写并跑通 `experimental/ace/crates/av/tests/cases/thread_atomic_1241.rs`（AV + AC PE + 权限负控）与 `stdlib_matrix_audit_1235`。
+- [x] `T-06`: (`work`) 验证 `x86_64-unknown-linux-musl` 零告警编译并在 `visus@192.168.29.131` 实跑 Linux 探针，跑通 `ace-core stdlib::tests`、`gen_ace_stdlib_api_docs.py --check` 与 `cargo t ace-stdlib ace-a2x`。
+- [x] `T-07`: (`review` / `merge`) 完成独立复审、`--ff-only` 落主、归档 `PLAN-1241` 并同步 Design 74 & Roadmap §44，清理 worktree 与暂存产物。
 
 ## 6. 复审记录
 
 - `stage: new` | `plan_id: PLAN-1241` | `plan_revision: 1` | `outcome: pass`
+- `stage: work` | `commit: bcb9e54587` | `outcome: pass`
+  - 设计收口：为满足 `MAX_PLATFORM_IMPORTS = 16`，将原 20 个原语精简合并为 16 个（`thread_query(kind)` 与 `atomic_wake(ah, all)`；`atomic_fetch_sub` 在 `atomic.at` 中直接复用 `pf_atomic_fetch_add(ah, 0 - delta)`），并拆分为 `sysplat_thread.at`（7）与 `sysplat_atomic.at`（9）两张独立 opt-in 垫片。
+  - Linux VM 实测修复：`pio_linux.rs` 对 `CLONE_CHILD_CLEARTID` 退出等待改用共享 `FUTEX_WAIT`（与内核 `mm_release` `FUTEX_WAKE` 一致），消除了私有桶漏唤醒超时。
+  - Windows 验证（rebase 后 `bcb9e54587` 复跑）：
+    - `thread_atomic_1241`：`2 passed; 0 failed`（`V-01 PASS pe_bytes=66560 elapsed=4.600s`，`V-02 PASS pe_bytes=84992 elapsed=5.153s`；`audit_ordinary_pe_imports` 零额外 DLL）。
+    - `stdlib_matrix_audit_1235`：`3 passed; 0 failed`（`modules=73`，`V-01 sizes=[77824, 121856, 86016] elapsed=2.294s`，`V-02 0.003s`，`V-03 0.088s`）。
+    - `ace-core stdlib::tests`：`4 passed; 0 failed`（`0.35s`）。
+    - `python scripts/gen_ace_stdlib_api_docs.py --check`：exit 0（`79078` bytes）。
+    - `cargo t ace-stdlib ace-a2x`：`PASS: ace-stdlib`；`ace-a2x` `443 passed, 15 skipped, exit: 0`（MSVC `vctip.exe` 遥测后台进程环境残留）。
+  - Linux 验证：
+    - `cargo check --config 'profile.dev.panic="abort"' --target x86_64-unknown-linux-musl -p ace-collections-runtime`：exit 0，0 warnings。
+    - Linux VM（`visus@192.168.29.131`）`probe_1241`（SHA256 `F5B0A9F694536A7B50554E8738BD05BC79A919B3997E5B10BDBF856C2C5F1567`）：`THREAD_ATOMIC_LINUX_OK inc=8000 mtx=1500`（exit 0），远端已清理。
+  - 交付物 SHA256：
+    - `docs/specs/stdlib/design/ace-thread-and-atomic.md`: `1873889D089387A64B52B70B93A1D00B65D979401EBE4C35F2CEF6C04A98BB93`
+    - `docs/specs/stdlib/design/ace-six-backend-matrix.md`: `FD2699FB1FD4F5E168752ECBDFEF5704D9ECA5ED6169AB2550DA936D638863D8`
+    - `docs/specs/stdlib/reference/ace-stdlib-api-reference.md`: `099BFDC92C2E207C8881BEE3C2278717B148B24DB981C1D2343387D4D8F063DF`
+- `stage: review` | `plan_id: PLAN-1241` | `outcome: pass` — AC-1..AC-4 全项复核通过，无 workaround。
+- `stage: merge` | `plan_id: PLAN-1241` | `outcome: pass` — `--ff-only` 落主并归档至 `docs/plans/archive/`。
