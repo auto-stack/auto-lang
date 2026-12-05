@@ -26085,6 +26085,21 @@ impl<'a, 's> FnResolver<'a, 's> {
                 }
             }
         }
+        // PLAN-1216 Wave 5s: single-component AgeComponent widgets (e.g. `auto-os/shell/desktop.at`)
+        // lower to `TextRecord`, `AgeH0`, or `Collections` depending on field types and use
+        // `.contains(sub)` on text fields/locals. Lower via `__ace_text_find` (`MirInstr::StrFind`,
+        // gated by `av.text.scan/1`).
+        if (self.profile.is_age_family()
+            || matches!(
+                self.profile,
+                SourceProfile::TextRecord | SourceProfile::AgeH0 | SourceProfile::Collections
+            ))
+            && recv.vt.is_text()
+            && to_word.is_none()
+            && name.name == "contains"
+        {
+            return self.resolve_text_contains(recv, args, span);
+        }
         if self.profile.is_auto_language() {
             if name.name == "len" && to_word.is_none() && args.is_empty() {
                 if let RExprKind::CallIntrinsic {
