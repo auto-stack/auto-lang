@@ -5,8 +5,8 @@ feature_name: AutoOS全部应用与系统宿主迁移
 author: [Codex]
 created_at: 2026-11-06
 updated_at: 2026-12-06
-plan_revision: 19
-current_step: 22
+plan_revision: 20
+current_step: 23
 total_steps: 25
 depends_on: [PLAN-959, PLAN-969, PLAN-970, PLAN-971, PLAN-972, PLAN-973, PLAN-974, PLAN-975, PLAN-977, PLAN-978, PLAN-980, PLAN-981, PLAN-982, PLAN-983, PLAN-1188, PLAN-1194, PLAN-1195, PLAN-1249, auto-os/PLAN-064]
 supersedes_spec_components: [docs/specs/ace-migration/replacement-scope-and-evidence.md]
@@ -17,6 +17,8 @@ touched_goals: [GOAL-002]
 # [PLAN-984] AutoOS全部应用与系统宿主迁移
 
 ## 0. 变更摘要
+
+2026-12-06 r20。T-05 最终复审通过（23/25）：0 Blocker；959 分母下归 984 的每一行都有已核实落主的证据，无空承诺、无变通补丁、无 unknown。`AC-CFG-HANDOFF` 据此勾选。归档前（T-06）须处理：Spec `m2-os-apps.md` 过期与缺节、`D-984-10`/UK-06 在 987 的接收记录、配置消费者登记交 985/B、4 个文件的排版漂移。余 T-06、T-07。
 
 2026-12-06 r19。B-CLOSURE-R 独立复审通过（22/25）：0 Blocker；复审者独立复现对账门、桌面探针与配置消费者登记，另指出 `D-984-09` 台账表述与 OS-064 已提交证据不符、部分交接行在 owner 计划缺接收记录，均已处置或登记。补充事实：带 AC 运行时库再探一次，1249 之后的候选 AC 车道仍 0/5——模块要先经 OS-064 流程的构建步骤，由 986 用完整流程执行。未决：`D-984-10`/UK-06 在 987 的接收记录尚未补。下一步 T-05 最终复审。
 
@@ -635,7 +637,8 @@ struct ConsumerCoverage { entry: EntryIdentity, source: SourceId, engine_path: P
 
 ## 7. 验收标准
 
-- [ ] **AC-CFG-HANDOFF / work**：§5本包实际配置consumer/阶段的正式来源和V-CFG-HANDOFF闭合，区分宿主AV与目标业务、原A与完整B；不以未交接口/上游状态或peer-equal代真实consumer与独立oracle。原工作任务负责，原final独立复审核验。
+- [x] **AC-CFG-HANDOFF / work**：§5本包实际配置consumer/阶段的正式来源和V-CFG-HANDOFF闭合，区分宿主AV与目标业务、原A与完整B；不以未交接口/上游状态或peer-equal代真实consumer与独立oracle。原工作任务负责，原final独立复审核验。
+  [✅ 2026-12-06，T-05 复核建议勾选] 本包各产品均不消费 ACE 配置文档：五个产品仓与 auto-os（含子模块）已跟踪文件对 982 真实 API 名（`eval_request`/`AceConfigRequest`/`ConfigDocument`/`ConfigEngineChoice`/`AutoConfigReader` 等）及旧 `eval_config_with_vm` 均 0 命中，正控在 auto-lang 自身命中 56 文件（两名复审者分别独立复现）；唯一真实配置入口是 auto-ai 的 `ai-daemon.at`，由其自带文本解析器读取；配置引擎的产品消费者是 auto-man（982 的 B-CONFIG），不在本包批次内。按 V-CFG-HANDOFF"实际未用配置的域不增加虚假依赖"，登记事实即闭合；**登记内容写入 Spec 并交 985/B 这一步尚未做，随 T-06 完成**。
 
 | ID | owner_stage | 可观察标准 | 验证 |
 |---|---|---|---|
@@ -656,7 +659,7 @@ struct ConsumerCoverage { entry: EntryIdentity, source: SourceId, engine_path: P
 
 ## 8. 执行步骤
 
-当前共25任务，22完成（2026-12-06；余 T-05、T-06、T-07）。下面是唯一当前执行清单；原ID/AC保留。任务按A/B分组，组内按§5实际前置选择就绪任务，不把行号当依赖。完整Plan只有原终态归档，A部分完成不清唯一树。
+当前共25任务，23完成（2026-12-06；余 T-06、T-07）。下面是唯一当前执行清单；原ID/AC保留。任务按A/B分组，组内按§5实际前置选择就绪任务，不把行号当依赖。完整Plan只有原终态归档，A部分完成不清唯一树。
 
 ### M2-A：能力与必要真实验证
 
@@ -742,7 +745,8 @@ A交接：本组work/原正反例齐→独立复核相应A切片→按owner流�
 - [x] **B-CLOSURE-R｜M2-B｜owner_stage: review｜AC-04**：停写后独立核本批AC/反例/差额/来源，无scope遗漏；缺陷回本I，不冒全包交付。
   [✅ 2026-12-06] 独立只读子代理复审（不采信实施记录，禁改/禁构建）：**PASS，0 Blocker**。复现项——1249 两仓提交均为 master 祖先且修复代码在位；候选工具 sha256 与清单一致；复审者自跑 `audit_closure.py --check --controls` 得 `CLOSURE_GATE: PASS`、负控 7/7、rc=0，并读码确认 AC 车道记为交接 986 而非通过；自跑桌面探针得 `ace` 5/5、`a2r` 5/5、`ac` 0/5；用更宽的符号集（982 真实 API 名 `eval_request`/`ConfigDocument`/`ConfigEngineChoice`/`AutoConfigReader` 等）复核"无 ACE 配置文档消费者"成立（仅 auto-musk 一处注释提及）；28 个 `launch:"ace"` App 靠 OS-064 的逐 App `ace_acceptance.py` 执行收据；§8 勾选计数正确；auto-os 的 31 个未提交改动不含 `shell/*.at`。**Should-fix 处置**：① `D-984-09` 的"OS-064 无 AC 车道收据/本机仅有旧版库"两处表述与 auto-os 已提交证据不符——OS-064 在 1249 之前的候选上已有三车道 `V-SHELL-AGE` 21/21（`66661fd`/`313d336`），且 AC 运行时库就在该测试的默认路径；已在台账更正，交接决定不变（1249 之后的候选无同源库）。② 交接落账：`D-984-09` 已在 986 r17 接收；其余交接行（`D-984-03`/UK-11/UK-12 → 986，`D-984-10`/UK-06 → 987）此前在 owner 计划里没有接收记录——986 侧本轮补记，**987 侧未补**（不在本次裁定范围，987 工作区另有他人未提交改动，留作待办）。③ Node 根 AV+A2R 在 1249 之后没有端到端重跑（闭合靠归档收据的祖先核验），已写入 986 的 T-01/T-03 接收行。④ §8 头部计数过期，已改。台账 `D-984-08` 关闭行把两处修复的提交写混（`170171fa` 是缓存名去 `::`，包图摘要入缓存名是 auto-ui `deb0d921`），已更正。
 
-- [ ] **T-05｜M2-B｜owner_stage: review｜AC-04**：核全部批次及OS正式交付与959分母，审遗漏/延期/workaround、warning/fmt/debug/Spec，unknown阻通过。
+- [x] **T-05｜M2-B｜owner_stage: review｜AC-04**：核全部批次及OS正式交付与959分母，审遗漏/延期/workaround、warning/fmt/debug/Spec，unknown阻通过。
+  [✅ 2026-12-06] 独立只读子代理最终复审（审 `master@43d20ba828`，禁改/禁构建）：**PASS，0 Blocker**。① **959 分母**：分母表 `m2-denominator.md` §6–§9 里归 984 的每一行都有已落主证据——6 个批次提交与 OS-064 的 35 条交付提交逐条重验为各仓默认分支的祖先；账外 4 行（F-05/09/10/13）与 F-15 零引用账齐；反向核对无静默出 scope（Godot 排除、按声明模式验收均为 §10 的显式裁定）。② **延期分类**：有裁定覆盖的 6 项；有 owner 且已接收的 `D-984-09`/`D-984-03`/UK-11/UK-12（986 r17）；**有 owner 未接收**——`D-984-10` 与 UK-06 交 987，987 文件无接收记录；无静默丢弃。③ **workaround/调试输出**：各批次新增行里 TODO/FIXME/HACK/`allow(dead_code)`/产品代码绝对路径/关掉新路径的特性开关均为 0；唯一新增的 `#[ignore]` 是 auto-ui 重型桌面测试的既定分层写法且实跑过。④ **卫生**：复审者不能编译，"零新增警告"只能依据各批复审记录，未独立核实；按提交时状态看，984 新增行在 4 个文件有纯排版性的 rustfmt 漂移（`av-core/src/widget_host.rs`、`av.rs`、`core/src/source/age_package/widget_runtime.rs`、`auto-lang-core/.../value_json.rs`），所在文件本就有大量既有漂移。⑤ **验收项**：AC-01..04、AC-06、AC-PHASE 与各批次 AC 按记录成立；AC-05 待 T-06/T-07。⑥ unknown：无（UK 13 行无 open）。**归档前须处理（T-06）**：Spec `m2-os-apps.md` 相对 r18/r19 过期——第 38/87/88 行仍写 B-CLOSURE-V/R 未闭、`D-984-08` 为在途边界，缺 B-CLOSURE 结果、配置消费者登记与 987 交接整节，OS-064 指针与 SD-01 哈希停在 `66661fd` 时期（`main` 已到 `313d336`），同一测试的 18/18、8/8、21/21 三个数字未标时期；`D-984-10`/UK-06 在 987 的接收记录；配置消费者登记交 985/B；4 个文件的排版漂移修掉或具名接受。**备注**：auto-coder 主检出有 1245 个未提交的生成文件，§10 裁定 3 要求属主处置，至今无处置记录；B-CODERS-V/R、B-EDIT-I/V/R 的勾选行下没有内联证据（收据在 §9 r15 折叠记录里）；r10 的"B 期固定组并集门待跑"未显式关闭，归并阶段的受影响并集是它唯一还欠的地方；985 的面板仍显示 984 为 r17、20/25。
 
 - [ ] **T-06｜M2-B｜owner_stage: merge｜AC-05**：先核各owner已合入来源，落通用Spec与产品指针、归档，交985候选预认证。
 
@@ -761,6 +765,8 @@ B收口：所有B work、原全产品/组合及A证据适用性齐→原全包�
 
 
 ## 9. 复审记录
+
+stage: review | PLAN-984 | r20 | 2026-12-06 | reviewed: 全部批次与 OS 正式交付对 959 分母（`master@43d20ba828`）| reviewer: 独立只读子代理（禁改/禁构建）| outcome: **T-05 PASS，0 Blocker / 4 Should-fix（均归 T-06，不阻 T-05）**。处置见 §8 T-05 行。**未独立核实的部分**：复审者不能编译，各批次"零新增警告"只有记录、没有复验；各批次测试收据只核了提交存在且内容与声称相符，未重跑。Should-fix：① 987 接收 `D-984-10`/UK-06；② Spec 按现状重写；③ 配置消费者登记写入 Spec 并交 985/B；④ 4 个文件的 984 新增行排版漂移。备注三条待属主处置：auto-coder 主检出 1245 个未提交生成文件；B 期固定组并集门在归并阶段补跑；985 面板的 984 行过期。
 
 stage: review | PLAN-984 | r19 | 2026-12-06 | reviewed: B-CLOSURE 批次（I/V 全部勾选项与 r16–r18 记录）| reviewer: 独立只读子代理（禁改/禁构建；只允许重跑对账脚本与桌面探针）| outcome: **PASS，0 Blocker / 4 Should-fix（3 项已处理，987 接收记录待办）**。复现数字与 r18 一致；复审者补充核实：auto-ui 主检出当前在 `fix/av-desktop-run` 分支（早于 `deb0d921`），从它构建的工具不含 1249 修复；对账门的桌面行只读 00:56 那份探针文件，候选身份靠清单与哈希绑定。带 AC 运行时库（`experimental/ace/target{,-runtime-ip}/runtime-release/`，2026-12-05 21:20 构建，与 1249 之后候选不同源）并设 `AUTO_UI_ACMOD_DIR` 再探：`ac` 仍 0/5——`shell`/`desktop` 报读不到预构建的 `*.acmod.json`，其余三模块 `LIT len=1` 后退出；即单靠环境变量补不上，须走 OS-064 `test_v_shell_age.py` 的模块构建流程。该结果只作信息，不是闭合证据，也不改变"AC 交 986"的裁定。产物 `plan-artifacts/plan-984/b-closure/desktop-lane-probe-acenv.json`。
 
