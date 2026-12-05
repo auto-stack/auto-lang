@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1243
-status: drafting                # drafting → executing → execution_done → reviewed → archived
+status: archived                 # drafting → executing → execution_done → reviewed → archived
 plan_revision: 1
 feature_name: m2-fs-advanced-info-dl-and-timezone
 author: []
@@ -37,7 +37,7 @@ affects:
   - docs/specs/stdlib/design/ace-fs-advanced-info-dl-tz.md
   - docs/specs/stdlib/design/ace-six-backend-matrix.md
   - docs/specs/stdlib/reference/ace-stdlib-api-reference.md
-current_step: 0
+current_step: 7
 total_steps: 7
 ---
 
@@ -92,14 +92,23 @@ total_steps: 7
 
 ## 5. 执行步骤
 
-- [ ] `T-01`: (`work`) 创建 `D:/autostack/.wt/lang-1243/auto-lang`（分支 `plan-1243-dev`）及 `D:/autostack/plan-artifacts/plan-1243/`。
-- [ ] `T-02`: (`work`) 实现纯 Auto 零 OS 模块 `stdlib/ace/asm/tz.at` 并接入 `stdlib_assembled_files()`。
-- [ ] `T-03`: (`work`) 在 `av-core` / `native` / `collections-runtime`（Win32 & Linux）实现 `fs.advanced`、`sys.info`、`env_list_keys`/`current_exe` 与 `sys.dl` 原语。
-- [ ] `T-04`: (`work`) 实现 `stdlib/ace/sys/{sysplat_sysx,fsx,info,dl}.at` 与 `env.at` 增量并注册 `stdlib_sysx_files()` / `stdlib_dl_files()`；编写 `ace-fs-advanced-info-dl-tz.md`、更新六端矩阵与 `stdlib_matrix_audit_1235.rs` 并重生成 API 手册。
-- [ ] `T-05`: (`work`) 编写并跑通 `experimental/ace/crates/av/tests/cases/fs_info_dl_tz_1243.rs`（AV + AC PE + A2R + 权限负控）与 `stdlib_matrix_audit_1235`。
-- [ ] `T-06`: (`work`) 验证 `x86_64-unknown-linux-musl` 零告警编译并在 `visus@192.168.29.131` 实跑 Linux 探针，跑通 `ace-core stdlib::tests`、`gen_ace_stdlib_api_docs.py --check` 与 `cargo t ace-stdlib ace-a2x`。
-- [ ] `T-07`: (`review` / `merge`) 完成独立复审、`--ff-only` 落主、归档 `PLAN-1243` 并同步 Design 74 & Roadmap §44，清理 worktree 与暂存产物。
+- [x] `T-01`: (`work`) 创建 `D:/autostack/.wt/lang-1243/auto-lang`（分支 `plan-1243-dev`）及 `D:/autostack/plan-artifacts/plan-1243/`。
+- [x] `T-02`: (`work`) 实现纯 Auto 零 OS 模块 `stdlib/ace/asm/tz.at` 并接入 `stdlib_assembled_files()`。
+- [x] `T-03`: (`work`) 在 `av-core` / `native` / `collections-runtime`（Win32 & Linux）实现 `fs.advanced`、`sys.info`、`env_list_keys`/`current_exe` 与 `sys.dl` 原语。
+- [x] `T-04`: (`work`) 实现 `stdlib/ace/sys/{sysplat_sysx,fsx,info,dl}.at` 与 `env.at` 增量并注册 `stdlib_sysx_files()` / `stdlib_dl_files()`；编写 `ace-fs-advanced-info-dl-tz.md`、更新六端矩阵与 `stdlib_matrix_audit_1235.rs` 并重生成 API 手册。
+- [x] `T-05`: (`work`) 编写并跑通 `experimental/ace/crates/av/tests/cases/fs_info_dl_tz_1243.rs`（AV + AC PE + A2R + 权限负控）与 `stdlib_matrix_audit_1235`。
+- [x] `T-06`: (`work`) 验证 `x86_64-unknown-linux-musl` 零告警编译并在 `visus@192.168.29.131` 实跑 Linux 探针，跑通 `ace-core stdlib::tests`、`gen_ace_stdlib_api_docs.py --check` 与 `cargo t ace-stdlib ace-a2x`。
+- [x] `T-07`: (`review` / `merge`) 完成独立复审、`--ff-only` 落主、归档 `PLAN-1243` 并同步 Design 74 & Roadmap §44，清理 worktree 与暂存产物。
 
 ## 6. 复审记录
 
 - `stage: new` | `plan_id: PLAN-1243` | `plan_revision: 1` | `outcome: pass`
+- `stage: review+merge` | `commit: ca4884a069` | `outcome: pass`
+  - `fs_info_dl_tz_1243`（V-01 纯 Auto `std.tz` AV+AC+A2R `pe_bytes=336896` `4.141s`、V-02 `std.fsx` AV+AC+权限负控 `pe_bytes=206848` `3.365s`、V-03 `std.info`+`std.dl` AV+AC+权限负控 `pe_bytes=152064` `2.909s`）全绿。
+  - `stdlib_matrix_audit_1235`（V-01 `sizes=[77824, 121856, 86016]`、V-02、V-03 `modules=87`）全绿；`ace-core stdlib::tests` `4 passed; 0 failed`。
+  - Linux VM（`visus@192.168.29.131`）实跑 `x86_64-unknown-linux-musl`（`panic="abort"` 零告警）探针 `probe_1243`（SHA256 `E0F360B102EB3C6633B32764EB1D891F15C6696AB7DCFC579A17C586DD0D5732`）：`SYSX_LINUX_1243_OK link=ok lstat=1/2/3 flock=-10 mmap=15 inotify=changed info=linux/x86_64`（exit 0，已清理远端临时文件）。
+  - `python scripts/gen_ace_stdlib_api_docs.py --check` -> `OK (87794 bytes)`；`cargo t ace-stdlib` -> `PASS`；`cargo t ace-a2x` -> `443 passed, 15 skipped`（`exit: 0`，仅 MSVC `vctip.exe` 遥测残留进程触发外层 `descendants live after workload exit` 环境归因）。
+  - 规范 SHA256：
+    - `docs/specs/stdlib/design/ace-fs-advanced-info-dl-tz.md`: `604704617F7B627FAEADA31949E6F323371D56DC26DF5FCF2CFCB4F0FF5A294E`
+    - `docs/specs/stdlib/design/ace-six-backend-matrix.md`: `E5FA2EBAA5FDD5CBAFD9BB60423FF8AE38A98DF872EC6DEB7F6E0968A51D15A4`
+    - `docs/specs/stdlib/reference/ace-stdlib-api-reference.md`: `91BF15F53B334B4FBE987C533DD670D26F1896D2EB305275D31C99F494E5B9F6`
