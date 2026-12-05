@@ -131,6 +131,12 @@ threads-required = "num-cpus"
 filter = "test(/http/)"
 test-group = "fixed-http"
 
+# PLAN-1195: A2R compile+rustc+run tests assert a strict <=10s wall gate.
+# Reserve the pool so concurrent rustc spawns do not inflate wall time.
+[[profile.default.overrides]]
+filter = "test(http_listen_1195) or test(runtime_services_1195) or test(tls_sse_1195)"
+threads-required = "num-test-threads"
+
 # These four functional counter-controls assert the original short wall/IPC
 # deadlines. Reserve this invocation's pool; keep every assertion and budget.
 [[profile.default.overrides]]

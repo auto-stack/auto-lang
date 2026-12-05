@@ -123,6 +123,12 @@ threads-required = "num-test-threads"
 filter = "test(/http/)"
 test-group = "fixed-http"
 
+# PLAN-1195: A2R compile+rustc+run tests assert a strict <=10s wall gate.
+# Reserve the pool so concurrent rustc spawns do not inflate wall time.
+[[profile.default.overrides]]
+filter = "test(http_listen_1195) or test(runtime_services_1195) or test(tls_sse_1195)"
+threads-required = "num-test-threads"
+
 # PLAN-938: source foreign publication/restart controls exercise real cl/link
 # and retain the original short discovery/IPC deadlines. Reserve this invocation
 # while each control runs; do not overlap its nested processes with this pool.
