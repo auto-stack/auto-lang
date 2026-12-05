@@ -5,7 +5,7 @@ feature_name: 独立发行安装升级与默认切换
 author: [Codex]
 created_at: 2026-11-06
 updated_at: 2026-12-06
-plan_revision: 16
+plan_revision: 17
 current_step: 0
 total_steps: 9
 depends_on: [PLAN-985, PLAN-982]
@@ -17,6 +17,10 @@ touched_goals: [GOAL-002]
 # [PLAN-986] 独立发行安装升级与默认切换
 
 ## 0. 变更摘要
+
+### 2026-12-06 r17 · 接收 D-984-09（桌面 `shell/*.at` 的 AC 波次）
+
+用户裁定（2026-12-05，PLAN-984 §10）：OS-064 正式桌面五个模块的 AC 车道随候选装配验证，移出 984 闭合范围，由本包在 `V-RELEASE-WAVES` 收口。现状是**未执行**而非失败：`AUTO_UI_ENGINE=ac` 下五模块启动即退出（`ACE_TEXT_RUNTIME_LIB is not set`），缺与候选同源的 `ac_text_runtime.lib`。本条把该债务落到 T-01（冻结同源运行时库）、T-03（正式桌面入口实跑五模块 AC 车道）、T-04（汇总收据）；AC 缺证继续 OPEN，由本包关闭。不新增任务、不改变原 9 任务与 `executing 0/9`，不是 FINAL 前置。
 
 ### 2026-12-04 r15 · PREP准备与FINAL最终接管
 
@@ -389,6 +393,7 @@ AAC在M2-B期间逐模块实证、修复回原能力/库owner；本包不等待1
 | V / 原owner | 判别输入与独立关闭 |
 |---|---|
 | V-RELEASE-WAVES / T-01/03/04、T-09 | 完整同版三波/OS/985候选及AV/AC/A2R包，核真实安装/运行/身份与独立业务/数据；删一波/一App、旧来源、A2R冒AC或最小Hello冒全UI须拒。前两波不被迫测试本包。 |
+| V-RELEASE-WAVES / T-01/03/04 · D-984-09 接收 | OS-064 正式桌面 `shell/*.at` 五模块（`shell`/`desktop`/`switcher`/`notification_center`/`dashboard`）的 **AC 车道**：T-01 冻结与候选同源的 `ac_text_runtime.lib`（来源、身份与候选清单一并记）；T-03 用正式桌面入口（同 `auto-os` `test_v_shell_age.py` 的隔离方式，`AUTO_UI_ENGINE=ac`）实跑五模块并留收据；T-04 汇总。独立关闭＝五模块各留通过收据，或具名失败转新债务并登记 owner。复用 984 探针脚本 `probe_desktop_lanes.py` 的 `ac` 腿与 4s 存活判据，不新造 runner。 |
 | V-RELEASE-RESTORE / T-08/09、T-04 | 原升级失败/回滚/旧数据与无旧链重建规则不变；所选包缺依赖/错ABI拒并保持可恢复状态，修复后再真实消费。只用dev树/旧binary/父exit0不通过。 |
 
 上述由原T-01/03/08/09/04在既有安装/产品/固定组入口补负控，精确命令/版本在T-01核真实工具冻结，不新增虚构runner；独立final仍先于归档。Linux、正式性能与原平台适用性保持，不以Windows证据充Linux认证。
@@ -443,17 +448,17 @@ T-01/PREP现在就绪，不等待1068或OS064整包。某产品行冻结后，T-
 
 所有实现先核M2A-08及§5 r15相应PREP/FINAL前置；PREP不要求985/B整包已交。只读盘点不充工具/产品执行结果，阶段交付不充最终任务PASS；A接口变化回真实owner并更新受影响证据。
 
-- [ ] **T-01｜M2-B｜work｜AC-01**：核依赖与§4路径，完成§5有界全链前探、语义/支持/owner/命令冻结；输出决定摘要入本Plan，不扩大或缩减范围。 按本轮三波/OS来源合同冻结实际候选输入与后端包身份；不将本包反置为A/UI波/OS或985候选前提。
+- [ ] **T-01｜M2-B｜work｜AC-01**：核依赖与§4路径，完成§5有界全链前探、语义/支持/owner/命令冻结；输出决定摘要入本Plan，不扩大或缩减范围。 按本轮三波/OS来源合同冻结实际候选输入与后端包身份；不将本包反置为A/UI波/OS或985候选前提。 D-984-09 接收（r17）：同批冻结与候选同源的 `ac_text_runtime.lib`，记来源与身份。
 
 - [ ] **T-02｜M2-B｜work｜AC-02**：在§4对应producer实现§5主能力与永久正反例；先共享事实/类型/资源合同，再接实际后端，不创建平行语义分析。 CFG-HANDOFF：落实§5配置接收与V-CFG-HANDOFF/AC-CFG-HANDOFF，按真实所用接口分阶段接，不等待不相干整包。
 
-- [ ] **T-03｜M2-B｜work｜AC-02/03**：完成真实consumer、目标/装配/权限/增量/失败恢复接线，保原API行为；每个适用端对独立oracle，不以模型替运行。 核V-RELEASE-WAVES与真实OS/App入口，AV/AC/A2R实际后端不可互冒。 CFG-HANDOFF：落实§5配置接收与V-CFG-HANDOFF/AC-CFG-HANDOFF，按真实所用接口分阶段接，不等待不相干整包。
+- [ ] **T-03｜M2-B｜work｜AC-02/03**：完成真实consumer、目标/装配/权限/增量/失败恢复接线，保原API行为；每个适用端对独立oracle，不以模型替运行。 核V-RELEASE-WAVES与真实OS/App入口，AV/AC/A2R实际后端不可互冒。 D-984-09 接收（r17）：用正式桌面入口实跑 OS-064 桌面五模块的 AC 车道，留逐模块收据。 CFG-HANDOFF：落实§5配置接收与V-CFG-HANDOFF/AC-CFG-HANDOFF，按真实所用接口分阶段接，不等待不相干整包。
 
 - [ ] **T-08｜M2-B｜owner_stage: work｜AC-06**：本包只交隔离候选发行、真实安装/升级/回滚和默认切换验证；旧实现未退役时不得对外宣称v0.6/M2正式发布。消费975/970用户数据兼容合同；正式无legacy发行由987重建签章。 验证V-08；已有T-04（945–948为T-05）汇总此证据后才交独立review。
 
 - [ ] **T-09｜M2-B｜owner_stage: work｜AC-07/AC-NATIVE**：在干净仓外安装入口验证新库与C/Rust自动导入SDK、预生成native运行、重定位、升级/失败回滚和默认入口；核全ABI/provider/runtime闭包及构建/运行工具清单。 验证V-09，证据汇入原最终work验证。 新增V-NATIVE：B期干净安装/升级按默认自有库与显式C/Rust外库配置分别运行，核目标provider和实际运行依赖，不从系统旧libc兼容层/开发仓暗补缺失实现；原用户数据与回滚语义保留。
 
-- [ ] **T-04｜M2-B｜work｜AC-01..03**：运行§6全部V行与完整职责组，记录真实命令、子终态、覆盖及身份；阻塞项具名，不把环境红或未执行改NA。 汇总V-RELEASE-WAVES/RESTORE及全部原门，不用最小A/Hello代最终产品/数据/三端。 CFG-HANDOFF：落实§5配置接收与V-CFG-HANDOFF/AC-CFG-HANDOFF，按真实所用接口分阶段接，不等待不相干整包。
+- [ ] **T-04｜M2-B｜work｜AC-01..03**：运行§6全部V行与完整职责组，记录真实命令、子终态、覆盖及身份；阻塞项具名，不把环境红或未执行改NA。 汇总V-RELEASE-WAVES/RESTORE及全部原门，不用最小A/Hello代最终产品/数据/三端。 D-984-09 接收（r17）：汇总桌面五模块 AC 车道收据，通过则关闭 `D-984-09`，失败则具名转新债务。 CFG-HANDOFF：落实§5配置接收与V-CFG-HANDOFF/AC-CFG-HANDOFF，按真实所用接口分阶段接，不等待不相干整包。
 
 - [ ] **T-05｜M2-B｜review｜AC-04**：独立复审，逐项核验和遗漏扫描；债务候选写KNOWN-DEBT，in-scope缺陷回同树修复，停止实现并发写入。
 
@@ -475,6 +480,10 @@ PREP按T-01对应行→T-02工具→T-03产品→T-05/06切片独立审交。FIN
 
 
 ## 9. 复审记录
+
+### 2026-12-06 · 接收 D-984-09（r17，簿记；未执行）
+
+`stage: work | PLAN-986 r17 | from: user（2026-12-06 裁定：986 接收 D-984-09） | outcome: 接收已登记，任务未开工`。依据 984 §10 的闭合范围裁定，把 OS-064 桌面 `shell/*.at` 的 AC 波次落到 `V-RELEASE-WAVES` 的 T-01/T-03/T-04（见 §6 表行）。现状收据：984 在 PLAN-1249 合入后的候选（auto-lang `a01d7ae5fe` + auto-ui `deb0d921`）上两轮重探，AV 5/5、A2R 5/5 存活，AC 0/5——五模块启动即退出，首错均为 `ACE_TEXT_RUNTIME_LIB is not set`。本条只登记，不构成任何 AC 证据；`D-984-09` 保持 OPEN，owner 由"986"具体为上述三条任务。
 
 ### 2026-12-06 · PREP T-01 闭包盘点与有界前探（work；T-01 整项未勾）
 

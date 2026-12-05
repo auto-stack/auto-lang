@@ -7765,6 +7765,48 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **现象**：PLAN-1223 提交 `3300c6cb6a` 新增 `MnError::MirVerify { .. }` 后，`experimental/ace/crates/aac-bridge/src/execution.rs` 的 `native_failure` 对 `&MnError` 的匹配不再穷尽（E0004），master 上 `ace-aac-bridge` 及依赖它的 `prepare-gen1` 无法构建。
 - **处置**：`24a0dc8c8d`（PLAN-1142 分支）补 `MirVerify { .. } => FailureKind::Admission`，与 `abc_admission_failure` 对同类校验失败的映射一致；七个变体已全覆盖。随 PLAN-1142 合入 master。
 - **待核对**：PLAN-1223 自身的收尾记录是否已知该破损；若 1223 在别处另有修法，合并时以一处为准。
+## D-984-08 — 桌面 `shell/*.at` 在 A2R 车道（Windows）4/5 模块不可用（CLOSED，2026-12-05 PLAN-984 B-CLOSURE-V 探针实测）
+
+- **现象**（`auto-os main@110e834` + PLAN-064 保留候选 `auto-ui-tool.exe`，隔离复制后 `AUTO_UI_ENGINE=a2r`，与 `test_v_shell_age.py` 同一隔离方式；脚本 `plan-artifacts/plan-984/b-closure/probe_desktop_lanes.py`，输出 `desktop-lane-probe.json`）：
+  1. `desktop.at`：`a2r.module: A2xReject { code: "a2x.unsupported-stmt", detail: "in `sf___age_ev_on_MenuRemove`: statement kind `Eval` is outside the compute surface" }`——AGE 事件处理器里的 `Eval` 语句不在 A2X 计算面内。
+  2. `switcher.at`：`a2r.module: write D:\ace-node-desktop\a2rmod\.staging-…\app::app.a2rmod.rs: 文件名、目录名或卷标语法不正确 (os error 123)`——暂存文件名含 `::`，Windows 非法。
+  3. `notification_center.at` / `dashboard.at`：`a2r.module.mismatch: unit `app::app` was built from another source; rebuild the module`——模块缓存按单元名 `app::app` 识别，不同 App 同名时命中他源产物并被拒（fail-closed，但不可复用）。
+- **对照**：同 5 模块 AV 车道（`AUTO_UI_ENGINE=ace`）5/5 存活；普通 AGE Node 根 AV+A2R 均通过（OS-064 `V-SHELL-AGE` 8/8，984 复放同绿）。
+- **来源边界**：OS-064 正式收据只承诺 5 个 `shell/*.at` 的 AV 执行与 Node 根的 AV+A2R；A2R 桌面模块车道不在其验收面内，故 OS-064 归档不构成此缺陷的遗漏。984 的 AC-B-CLOSURE 写的是"桌面 `.at` 及 Node 根 AV/A2R"，该项因此未闭。
+- **owner**：auto-ui `auto-ui-runtime` 的 `ace_a2r_guest` / `ace_node_desktop`（第 1 项另涉 auto-lang A2X 对 AGE 事件处理器 `Eval` 语句的支持）。
+- **2026-12-05 晚更正（PLAN-1249 worktree 内实测，未合入）**：A2R 车道已到 **4/5**（`shell`/`switcher`/`notification_center`/`dashboard`），
+  `switcher` 的写入错误由 auto-ui 主干 `170171fa` 修复，`notification_center`/`dashboard` 由缓存名并入包图摘要修复（2/2 单测 + 负控成立）。
+  `desktop.at` 仍不可用，且原因不是上面写的白名单缺项：该 `Eval` 语句是预处理把 `hay.contains(needle)` 改写出的 `__ace_text_find(...)` 调用，
+  记录/文本 A2R 车道（`a2x-rust/src/lower.rs` 与 `rt.rs`）没有 PLAN-1115 只给集合车道做的文本查找一族（降级分支 + 运行时助手），现报 `a2x.internal: trace intrinsic call carries arguments`。
+  准入放行与 `Eval` 降级臂已改但**没有有判别力的永久用例**（两版用例撤掉修复后照样通过，已撤回）。
+- **2026-12-05 深夜再更正（以真实对象逐块对照为准）**：上条「记录/文本车道缺文本查找一族」成立；「被拒的 `Eval` 是 `__ace_text_find` 调用」不成立——删除法定位到它是处理器里的 `storage.set(...)` 语句，文本查找是紧随其后的第二处缺口。PLAN-1249 在 `.wt/lang-1249` 内两处均已修，重建工具后桌面 5 模块 A2R 车道 **5/5**（3 轮），AV 5/5 无回退；永久用例 4 条（auto-ui）且负控成立；A2X 回归 51/51 + 50/50。**尚未提交、未合入 master**，本条待 PLAN-1249 落主后关闭。
+- **承接计划**：PLAN-1249（2026-12-05 用户裁定 A2R 车道留在 984 闭合范围内）；工作已完成，待用户就合入/提交作出决定。
+- **关闭条件**：三项各自有具名修复与回归；`probe_desktop_lanes.py` 的 a2r 车道 5/5 存活；或由用户裁定桌面模块 A2R 车道移出 984 闭合范围并落到具名计划。
+- **2026-12-06 关闭（PLAN-984 r18，用户裁定 A2R 车道留在 984 闭合）**：PLAN-1249 已落主归档（auto-lang `a01d7ae5fe` + 归档 `b12cf3770e`，auto-ui `deb0d921`）。用其候选重探桌面五模块，`ace` 5/5、`a2r` 5/5 存活（三轮：并行会话一轮 + 984 会话独立两轮）；`audit_closure.py --check --controls` rc=0，`CLOSURE_GATE: PASS (0 open blockers)`、负控 7/7。三项各有具名修复：`Eval` 单位效果语句的准入与降级、文本查找一族的降级分支与按需运行时助手（auto-lang PLAN-1249）、缓存名并入包图摘要（auto-ui 主干 `170171fa`）。`shell.at` 约 1/10 的既有启动期静默退出另记 `D-984-11`。
+
+## D-984-09 — 桌面 `shell/*.at` 的 AC 波次未执行（OPEN，2026-12-05 PLAN-984 B-CLOSURE-V）
+
+- **现象**：`AUTO_UI_ENGINE=ac` 下 5 模块全部 exit 1：`ace.desktop.ac-module: ACE_TEXT_RUNTIME_LIB is not set`（`AUTO_UI_ACMOD_DIR` 未设时同样落到该错误）。
+- **性质**：未执行，不是失败。AC 车道要求与候选同源的 `ac_text_runtime.lib`（`ace-native --profile runtime-dev` 构建）；本机仅有 `plan-artifacts/plan-031/ag-examples/rt-target/runtime-dev/` 的旧版，与 PLAN-064 候选身份不符，未拿来充数。PLAN-064 的 4 文件保留候选包不含该库，OS-064 也没有桌面模块的 AC 车道收据。
+- **984 侧影响**：AC-B-CLOSURE 要求"不以旧 AV/A2R 用语豁免 AC"，所以 AC 波次缺证即阻闭合。
+- **owner**：PLAN-986（2026-12-05 用户裁定：AC 波次移出 984 闭合范围，随候选装配验证；`auto-ui` AC guest 宿主配合）。2026-12-06 用户裁定 986 接收，已落 986 r17 `V-RELEASE-WAVES`：T-01 冻结与候选同源的 `ac_text_runtime.lib`、T-03 用正式桌面入口实跑五模块 AC 车道、T-04 汇总收据。
+- **关闭条件**：以同源运行时库执行 5 模块 AC 车道并留收据（通过，或具名失败转 D-98x 缺陷）；或由用户裁定归入 986/后续计划。
+
+## D-984-10 — 已交付产品内的可选旧引擎入口与旧 crate 路径钉（信息，2026-12-05 PLAN-984 B-CLOSURE-I 登记，交 PLAN-987）
+
+- **A02 `auto-musk`**：`backend/crates/musk/src/main.rs` 在 `MUSK_BACKEND=vm` 时走 `vm_backend::serve` → `auto_lang::run_file` 跑 `auto-src/vm_entry.at`（PLAN-044 的 AutoVM HTTP 后端桥），该代码随 `musk.exe` 一起编译。默认路径是 Rust server（a2r 产物），OS-064 的 `tests/ace_acceptance.py` 不设该变量。即：默认零旧 dispatch，但旧引擎经环境变量 opt-in 仍可达。
+- **A04 `auto-term`**：`app/rust-workspace/Cargo.toml` 仍以 path 钉 `auto-lang/crates/a2r-std`、`auto-lang`、`auto-lang-core`（指向活的 auto-lang 检出），在当前 main 上可构建（OS-064 B-A04）。
+- **984 侧处置**：两行均为"有具名 owner 的交接"，不计 984 阻塞项；对应 UK-07 判闭的依据是"生成物 producer 身份 = a2r 产物"已查明，而不是旧车道已退役。
+- **owner**：PLAN-987（AutoVM 退役）；关闭条件分别是 `MUSK_BACKEND=vm` 车道删除、`auto-term` 去掉对退役 crate 的路径钉。
+
+## D-984-11 — `shell.at` 在重复拉起下约 1/10 启动期静默退出（OPEN，2026-12-05 PLAN-1249 实测，信息）
+
+- **现象**：隔离复制 `auto-os/shell/shell.at` 后以 `auto-ui-tool.exe --internal-vm-exec-ace` 拉起，约 1/10 的进程在 2–4s 内以退出码 0xFFFFFFFF 退出，stdout/stderr 全空（开 `RUST_BACKTRACE=1` 亦无输出），未到 4s 存活判据。与启动间隔（0s/2s）无关。
+- **归属**：既有。AV 车道（`AUTO_UI_ENGINE=ace`，新工具 10 次里 1 次）与 A2R 车道（新旧工具各 10 次里 1 次）均出现；OS-064 保留的旧候选同样会抖。不是 PLAN-1249 引入。
+- **影响**：以“4s 存活”为判据的单次探针/门（含 OS-064 的 `V-SHELL-AGE`）对 `shell.at` 有偶发失败的可能；多次取多数可区分。
+- **owner**：auto-ui（`ace_node_desktop` 启动路径）/ auto-os shell。**关闭条件**：定位该退出码的来源（非 Rust panic 形态），修复或在探针里具名排除并留证。
+
+
 
 ## D-1216-01 — age-package 子组件的未知参数名与错类型参数被静默接受（OPEN，2026-12-06 PLAN-1216 收尾探针实测）
 

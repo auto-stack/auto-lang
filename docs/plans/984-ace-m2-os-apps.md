@@ -4,11 +4,11 @@ status: executing
 feature_name: AutoOS全部应用与系统宿主迁移
 author: [Codex]
 created_at: 2026-11-06
-updated_at: 2026-12-03
-plan_revision: 15
-current_step: 16
+updated_at: 2026-12-06
+plan_revision: 18
+current_step: 21
 total_steps: 25
-depends_on: [PLAN-959, PLAN-969, PLAN-970, PLAN-971, PLAN-972, PLAN-973, PLAN-974, PLAN-975, PLAN-977, PLAN-978, PLAN-980, PLAN-981, PLAN-982, PLAN-983, PLAN-1188, PLAN-1194, PLAN-1195, auto-os/PLAN-064]
+depends_on: [PLAN-959, PLAN-969, PLAN-970, PLAN-971, PLAN-972, PLAN-973, PLAN-974, PLAN-975, PLAN-977, PLAN-978, PLAN-980, PLAN-981, PLAN-982, PLAN-983, PLAN-1188, PLAN-1194, PLAN-1195, PLAN-1249, auto-os/PLAN-064]
 supersedes_spec_components: [docs/specs/ace-migration/replacement-scope-and-evidence.md]
 new_spec_components: [docs/specs/ace-migration/m2-os-apps.md]
 touched_goals: [GOAL-002]
@@ -17,6 +17,12 @@ touched_goals: [GOAL-002]
 # [PLAN-984] AutoOS全部应用与系统宿主迁移
 
 ## 0. 变更摘要
+
+2026-12-06 r18。B-CLOSURE-V 闭合（21/25）：PLAN-1249 已落主归档（auto-lang `a01d7ae5fe` + 归档 `b12cf3770e`，auto-ui `deb0d921`），用其候选重探桌面五模块——AV 5/5、A2R 5/5 存活，`D-984-08` 关闭；AC 波次按 §10 裁定交 PLAN-986（986 r17 已接收 T-01/T-03/T-04），`D-984-09` 保持 OPEN；对账门独立重跑 `CLOSURE_GATE: PASS`、负控 7/7；CFG-HANDOFF 腿按"逐产品登记"闭合（本包无 ACE 配置文档消费者）。`ace-workspace` 整组仍记未完整验证（见 1249 归档 r7）。下一步 B-CLOSURE-R 独立复审。
+
+2026-12-05 r17。用户裁定 §10 闭合范围：AC 波次交 PLAN-986；桌面 `shell/*.at` 的 A2R 车道留在本包闭合范围，由新立的 [PLAN-1249](1249-ace-a2r-desktop-module-lane.md) 修复（已列入 depends_on）；App 按各自声明模式验收。本包等 1249 落主后收口 B-CLOSURE-V。
+
+2026-12-05 r16。前置 1068 与 auto-os/PLAN-064 均已归档（1068 r21；OS-064 r32 `103/103`，归档提交 `b6f303a`，`auto-os main@110e834` 为其祖先链）。B-CLOSURE-I 完成（20/25）：对账台账换成 OS-064 正式收据并新增逐车道桌面探针，7 负控全过。B-CLOSURE-V **未闭**：OS-064 四道正式门在保留候选上独立复放全绿，但本包 AC-B-CLOSURE 点名的"桌面 `.at` … AV/A2R"里，5 个 `shell/*.at` 的 A2R 车道只有 `shell.at` 存活（D-984-08），AC 波次本机无可执行的同源运行时库（D-984-09，已裁定交 986）。B-CLOSURE-V/R 与 T-05..07 等 PLAN-1249 落主。
 
 2026-12-03 r15。1188 共用 A2R 前门已阶段合入。新增 [1194](1194-ace-a2r-package-stdlib-data-compat.md) 和 [1195](1195-ace-a2r-controlled-host-streaming-network.md) 的分阶段接收关系。两产品源集与兼容接入可先行；Auto Code Rust 业务验收只消费共用前置及 1188 T-07 收据，`http.listen` 仅归 Auto Coder。
 
@@ -212,6 +218,23 @@ I实现：对959每个可达产品/API/副本逐行核OS064和各批正式来源
 V验收：OS064当前正式HOST/桌面`.at`及Node根AV+A2R、28 App全部原AC与MIX-05/06、非manifest各入口齐；删桌面源/候选/模式结果或任一App行、错来源/旧dispatch控制红。未知/不可读阻984与985，不写NA；OS正文只在OS064，本包不重复实现。
 R独立复核：绑定本批revision/source/工具/SDK/consumer身份核正反例，未执行/缺环境不PASS。
 
+#### B-CLOSURE 对账刷新（2026-12-05，OS-064 归档后；仅对账，未闭合）
+
+- **前置核实**：`auto-os/PLAN-064` `status: archived`、r32、`103/103`；归档 `b6f303a`、`V-SHELL-AGE` 落地 `f258fc7` 均为 `auto-os main@110e834` 的祖先。正式报告 `auto-os/docs/reports/plan-064-ace-migration-closeout.md`；`SD-01` `docs/specs/shell/ace-desktop-and-app-compatibility.md`（SHA256 前 16 `89664d20f05e3dcb`）；`apps.manifest`（`9c4e0f8eb7805bc6`）`active=29`（`ace=28` + `native=1` `auto-scape`），`auto-kanban` 退役，合计仍是 A01–A30 的 30 个身份。1068 同日归档（r21），与本包无新增待接收面。
+- **OS-064 正式收据的实际覆盖面**（按其归档正文与 `SD-01`，不外推）：普通 AGE Node 根在 AV 与 A2R 两车道通过；5 个 `shell/*.at` 只在 AV 车道通过；29 个活跃 App 按各自声明模式通过独立 `ace_acceptance` 与独立复审；`B-HOST`/`B-PROOF`/`V-MIX` 经 `test_host_proof_mix.py` 4/4；`auto-scape` 保持 `launch: "native"`（ACE crate 接入的 Rust 二进制，`ace_acceptance.py` 2/2）。
+- **984 侧独立复放**（`auto-os main@110e834`，工作区含他会话 31 项未提交改动；候选＝`plan-artifacts/plan-064/auto-os/build/debug/` 的 4 文件保留包，`ace-candidate.json` 由测试自校验）：`check-app-submodules.ps1` `healthy`（`manifest_repo_entries=28 missing_pac_at=0`）；`test_v_shell_age.py --strict-shell` **8/8**；`test_v_neg_and_ba01.py` **5/5**（含 `vm` 引擎拒绝与 `B-A01` 退役核销）；`test_host_proof_mix.py -v` **4/4 OK**（70.1s）。日志 `plan-artifacts/plan-984/b-closure/v-984-2059-a.log` 及同名 JSON。
+- **新增逐车道桌面探针**（`probe_desktop_lanes.py` → `desktop-lane-probe.json`，同 `test_v_shell_age.py` 的隔离方式，每例 4s 存活判据）：
+
+| 车道 | `shell` | `desktop` | `switcher` | `notification_center` | `dashboard` |
+|---|---|---|---|---|---|
+| AV（`AUTO_UI_ENGINE=ace`） | 存活 | 存活 | 存活 | 存活 | 存活 |
+| A2R（`a2r`） | 存活 | `a2x.unsupported-stmt`（`sf___age_ev_on_MenuRemove` 的 `Eval`） | 暂存写入 `app::app.a2rmod.rs` os error 123 | `a2r.module.mismatch`（他源构建） | `a2r.module.mismatch`（他源构建） |
+| AC（`ac`） | 未执行 | 未执行 | 未执行 | 未执行 | 未执行 |
+
+  AC 车道 5 例均 exit 1 于 `ACE_TEXT_RUNTIME_LIB is not set`：缺同源 `ac_text_runtime.lib`，本机只有 `plan-031` 的旧版，身份不符未用，记未执行而非失败。A2R 的三类失败登记 `D-984-08`，AC 缺证登记 `D-984-09`。
+- **对账脚本变更**（`audit_closure.py`）：OS 收据从 12 条补到 35 条（A01–A30 逐批 + HOST/PROOF+MIX/ASSEMBLY，逐条祖先核验）；桌面根拆成 Node 根与 `shell/*.at` 的 AV/A2R/AC 四格，逐格状态必须与其探针明细行一致（把汇总改成"已闭"而明细有失败＝结构性错误）；新增"已交付产品内的旧引擎可达"表（`auto-musk` 的 `MUSK_BACKEND=vm` opt-in 车道、`auto-term` 的 `a2r-std`/`auto-lang` 路径钉，均交 987，记 `D-984-10`）；UK-03/04/07 依 OS-064 收据判闭，UK-06/11/12 与 `ash-gui`（`D-984-03`）改记为有具名 owner 的交接，与阻塞项分列。负控由 5 条增到 7 条（新增：篡改 A2R 汇总、删除旧引擎行的 owner）。实测 `STRUCTURAL_INTEGRITY: PASS`、`NEGATIVE_CONTROLS: 7/7 PASS`、`CLOSURE_GATE: BLOCKED (2 open blockers)`。
+- **判闭口径说明（需复审核对）**：UK-07 的关闭依据是"生成物 producer 身份＝a2r 产物"已查明，不是旧车道已退役；UK-11 所指的 `launch-vm.cmd`/`regen.sh` 已不在任何仓的跟踪文件中，安装图整体交 986 复核，未判闭。
+
 #### B-CLOSURE 实仓对账：30 App（A01–A30）与 959 全生态分母核正（2026-12-03，仅对账不闭合）
 
 - **OS 覆盖分母核正（30 App）**：对照 `D:/autostack/auto-os/apps.manifest`（`auto-os main@90e950f`，`PLAN-064` r10 `8cef867`、`10/103`），959 冻结的 28 App（A01–A28）+ `A29 / auto-scape` + `A30 / auto-get` 共 **30 个活跃 App** 与 `apps.manifest` 逐 ID 一致，30 项 `repo` 路径全部存在。
@@ -226,7 +249,7 @@ R独立复核：绑定本批revision/source/工具/SDK/consumer身份核正反�
   - `F-09 auto-ai`（`984/AI`）：**已阶段交付**（`auto-ai@e7a00bd` 祖先核实 PASS，180/180 + 12/12 + 3×3/3 PASS）。
   - `F-05 auto-edit`（`984/EDIT`）：**已阶段交付**（`auto-lang@9a144e2b81` + `auto-ui@253e117e` + `auto-edit@dcf2fad` 祖先核实 PASS；D-984-05..06 在案）。
   - `F-09 auto-code-rs`（`984/CODERS`）：**已阶段交付**（`auto-lang@aef8fb7e5c` + `auto-code-rs@f537fdc` 祖先核实 PASS；17 生产模块 A2R 零 legacy 生成 + `rustc` 冷构建 + `verify_t07.py` 5/5 腿 PASS + 独立复审 PASS；Rust 参考 155/155 PASS）。
-  - `F-09 auto-coder`（`984/CODER`）：**待上游收口**（`.wt/lang-984/auto-coder` 生产源集已冻结于 `d6a8fc1`，38 模块 + `coder/pac.at`，待 `1188 T-06` 及并行 1188 收口后切换构建链并验收）。
+  - `F-09 auto-coder`（`984/CODER`）：**已阶段交付**（`auto-coder/master` `32dca46..367db8b`；38 生产模块经 `std.*` 适配后主线 A2R 双入口零 legacy 生成、冷构建、26 项业务验收、V-06 与两轮独立复审 PASS；产品既有缺口与适配遗留差异见 `D-984-07`）。
 - **具名漏登/未闭可达消费者子批次**：
   - **`B-CLOSURE-BOOK`（`F-10 book`，`D:/autostack/book master@fe30cc9`，已按选项 A 阶段交付）**：已彻底解耦 `Cargo.toml`/`Cargo.lock` 对旧 `auto-lang` 的直接依赖，按 `SD-02` 冻结全部 581 个 `main.at` 与既有 `.expected.*` 文本金样（零改动），按 Design 55 §5.1 将 189 项 `a2ts` 划为 `out_of_scope_m2` 且 `harness::run_a2ts` fail-closed（`ace.book/out-of-scope`）；`tests/harness.rs` 全量迁至 `auto-lang-core` + `auto-lang-ace-host` 公开接口；`ace-disposition.json` 覆盖 581 `main.at` / 1,028 组校验对（`active=78` 含 `rust` 38 + `tapl` 40、`legacy_pre_ace=761`、`out_of_scope_m2=189`、ch18 孤立 `.expected.rs` 6 处），`build.rs` 未列名项默认激活；`cargo test --offline` 全通（`ace_oracle` **6/6 PASS** + 1 ignored、`listings` **78/78 PASS** + 950 ignored），独立只读复审 `b2dd1d94-ba64-419f-897a-096cbccffbbb` **PASS**。
   - **`B-CLOSURE-ASHGUI`（`F-13 ash-gui/ash-server`，`D:/autostack/auto-shell/ash-gui/ash-server`，已阶段交付）**：`auto-shell main@bcbada0` + `auto-lang master@ff89f833ab` 已落地显式引擎选择（`AUTO_SHELL_SCRIPT_ENGINE` 未知 exit 2、`/api/run_command` `script_engine` 未知 HTTP 400 不派发、单请求覆写完即恢复）、`BootSnapshot`+全部 `CommandResult` 可观测 `script_engine` 字段、`OutputHook` AV 控制台路由、`execute_script_content_checked` 失败传播，并移除 `Cargo.toml` 退役旧 features（保留 `auto_lang::vm::backend_abi` cdylib 入口待 `987` 退役；默认引擎仍为 `AutoVm` 至 `986`）。`ash-server` **22/22 PASS**、`auto-lang-ace-host p1157_state_carry_bridge` **16/16 PASS**、`ace-core adapter` **15/15 PASS**、`auto-shell` `av_tool_thread_*` + `script_session` 19/19 PASS；独立只读复审 `719d4186-8186-4393-a06e-38efdee92ede` **PASS**。`D-984-03` 已更新为仅余 `PLAN-986` 安装产物 GUI smoke 腿。
@@ -593,7 +616,7 @@ struct ConsumerCoverage { entry: EntryIdentity, source: SourceId, engine_path: P
 | V-B-CODER | AC-B-CODER | 新CLI按982/RUST已冻结入口生成/构建coder/pac.at工程；本地真实TCP协议fixture+现有根test_*.at回归，I补产品永久驱动 | 两provider协议、分段SSE、取消/重试、隔离会话恢复与工具失败逐项；原Auto源无业务删减，生成物不手修。 |
 | V-B-CODERS | AC-B-CODERS | code-rs: cargo test -p ac-api -p ac-tools -p ac-runtime -p ac-cli；Auto工程用982/RUST真实命令，新增端到端驱动由I固定 | 原Auto入口生成后真实API/工具/会话执行，对独立expected；Rust参考结果另列不掩盖共同错误，坏源不破坏当前产物。 |
 | V-B-EDIT | AC-B-EDIT | 复用specs/auto-edit/README.md的Tests与tools/compare/bench/perf现有runner；I冻结逐模式命令，980入口构建原工程 | 多tab输入/菜单/快捷键、dirty关闭/保存/撤销重做与Console实际运行；save路径读正文，原大文档性能门保留。 |
-| V-B-CLOSURE | AC-B-CLOSURE | 只读分母/收据/来源完整性审计及受影响真实consumer重验；OS实际命令与App正文仅在OS064，发行安装终门交986/987 | OS28条全部原AC与MIX-05/06、非manifest各真实入口齐；删一行或错来源/旧dispatch控制红；未知或不可读产品阻984与985，不写NA。 |
+| V-B-CLOSURE | AC-B-CLOSURE | 只读分母/收据/来源完整性审计及受影响真实consumer重验；OS实际命令与App正文仅在OS064，发行安装终门交986/987；桌面 `shell/*.at` A2R 车道由 `probe_desktop_lanes.py` 探测（2026-12-05 起入本 Case） | OS28条全部原AC与MIX-05/06、非manifest各真实入口齐；桌面 `shell/*.at` A2R 车道 5/5；删一行或错来源/旧dispatch控制红；未知或不可读产品阻984与985，不写NA。 |
 
 源/安装SDK/动态配置/任务/坏更新收据保原MIX-06；OS064已验且身份不变可复用，变化只重验受影响腿。准备/运行/清理、选择/执行/排除/子终态分别记录；旧引擎仅带版本调查对照，不是唯一oracle。
 
@@ -626,12 +649,12 @@ struct ConsumerCoverage { entry: EntryIdentity, source: SourceId, engine_path: P
 | AC-B-CODER | work | 两provider协议、分段SSE、取消/重试、隔离会话恢复与工具失败逐项；原Auto源无业务删减，生成物不手修。 | B-CODER-V/R |
 | AC-B-CODERS | work | 原Auto入口生成后真实API/工具/会话执行，对独立expected；Rust参考结果另列不掩盖共同错误，坏源不破坏当前产物。 | B-CODERS-V/R |
 | AC-B-EDIT | work | 多tab输入/菜单/快捷键、dirty关闭/保存/撤销重做与Console实际运行；save路径读正文，原大文档性能门保留。 | B-EDIT-V/R |
-| AC-B-CLOSURE | work | OS064正式桌面`.at`及Node根AV/A2R、30 App（A01–A30）原AC/双Host/MIX-05/06与非manifest各入口（含F-10 `book`）齐；删桌面或App/模式结果、错来源/旧dispatch控制红；unknown阻984/985，不写NA。 | B-CLOSURE-V/R；复用OS064 V-SHELL-AGE等正式收据，不复制OS实现 |
+| AC-B-CLOSURE | work | OS064正式桌面`.at`及Node根AV/A2R、30 App（A01–A30）原AC/双Host/MIX-05/06与非manifest各入口（含F-10 `book`）齐；删桌面或App/模式结果、错来源/旧dispatch控制红；unknown阻984/985，不写NA。2026-12-05 用户裁定修订：桌面 `shell/*.at` 的 AC 波次交 PLAN-986（候选装配同源 `ac_text_runtime.lib` 后验证），不再阻本包；A2R 车道留在本包，由 PLAN-1249 修复后闭合；App 按各自声明模式验收，不要求逐个三端。 | B-CLOSURE-V/R；复用OS064 V-SHELL-AGE等正式收据，不复制OS实现 |
 | AC-PHASE | work | §5任务阶段/实际前置及原义务→新检查/独立oracle映射齐；对应阶段required闭合，B开工已核A正式收据，无scope缩减 | V-PHASE、各批V/I与原最终work验证；原独立review复核 |
 
 ## 8. 执行步骤
 
-当前共25任务，0完成。下面是唯一当前执行清单；原ID/AC保留。任务按A/B分组，组内按§5实际前置选择就绪任务，不把行号当依赖。完整Plan只有原终态归档，A部分完成不清唯一树。
+当前共25任务，20完成（2026-12-05；余 B-CLOSURE-V、B-CLOSURE-R、T-05、T-06、T-07）。下面是唯一当前执行清单；原ID/AC保留。任务按A/B分组，组内按§5实际前置选择就绪任务，不把行号当依赖。完整Plan只有原终态归档，A部分完成不清唯一树。
 
 ### M2-A：能力与必要真实验证
 
@@ -675,16 +698,18 @@ A交接：本组work/原正反例齐→独立复核相应A切片→按owner流�
 - [x] **B-AI-R｜M2-B｜owner_stage: review｜AC-04**：停写后独立核本批AC/反例/差额/来源，无scope遗漏；缺陷回本I，不冒全包交付。
   [✅ 2026-12-02] 独立子代理两轮复审（首轮 `ae646eb` 四项 AC-B-AI PASS、抓出 3 条 should-fix：裸 `"shell.denied:"` 子串误判风险、未排空 stderr 管道与未清 `RUST_LOG`、新增行 rustfmt 漂移；全部修复落 `e7a00bd` 后增量复审 PASS、零 blocker、零 should-fix，9 种真实 `av` 宿主拒绝逐一实测均判 `Denied`，`rustfmt --check` 全净，语义 diff 确认零意外改动，0 新增警告）。详见 §9 B-AI 复审与 phase-fold 收据。
 
-- [ ] **B-CODER-I｜M2-B｜owner_stage: work｜AC-B-CODER/AC-02/AC-03/AC-06**：用新A2R/ACE构建原多文件工程，保SSE/工具/权限/REPL/会话；不把main_merged或旧生成Rust当唯一入口。 按§5路径补永久fixture，固定§6命令。 CFG-HANDOFF：落实§5配置接收与V-CFG-HANDOFF/AC-CFG-HANDOFF，按真实所用接口分阶段接，不等待不相干整包。
+- [x] **B-CODER-I｜M2-B｜owner_stage: work｜AC-B-CODER/AC-02/AC-03/AC-06**：用新A2R/ACE构建原多文件工程，保SSE/工具/权限/REPL/会话；不把main_merged或旧生成Rust当唯一入口。 按§5路径补永久fixture，固定§6命令。 CFG-HANDOFF：落实§5配置接收与V-CFG-HANDOFF/AC-CFG-HANDOFF，按真实所用接口分阶段接，不等待不相干整包。
   - [阶段进度 2026-12-03] **正式生产源集已冻结**（`D:/autostack/.wt/lang-984/auto-coder` `plan-984-dev@d6a8fc1`，基面 `master@32dca46`，`wt-guard.ps1` clean；详细清单、SHA-256 与 38 模块首错分类见 `plan-artifacts/plan-984/b-coder/freeze-report.md`）：
     - 38 个生产模块（9,833 行，`CLOSURE_SHA256=466b5f93e34cb83f`）+ `coder/pac.at`（`8558b9776bed304b`）保留原 `coder/` 布局且零业务删减；8 个参考/不可达/旧合并文件（`api/*`/`sse.at`/`cli/*`/`forge/errand.at`/`main_merged.at`）经 `git mv` 迁入 `coder-reference/`，19 个测试文件（18 `test_*.at` + `tools/spec_test.at`）迁入 `coder-tests/`。
     - 按 `m2-modules.md` 完成共享核心对齐（+29/-27 行）：移除 5 处显式 `(self)` 接收者、补 2 处跨模块 `pub fn`（`ensure_template`/`is_retryable`）、`tools/mod.at` 改 `pub use super.registry.*`（核实 `forge/mod.at` 与 `relay/mod.at` 全部 `pub use` 目标均已为 `pub`）、对齐 11 个共享/入口文件的显式成员与相对导入。
     - 主线 A2R CLI（`auto-man@fa216c2` `--features ace-candidate` + `auto-lang@ce5fff90d5`）双入口实测：`auto rust coder/main.at` 与 `auto build`（消费 `coder/pac.at`）均选中 A2R（`engine=a2r`, `a2r_dispatches=1`, `legacy_dispatches=0`）、V-06 失败保旧 `coder/rust/src` SHA-256（`006c6fb516bc4656...`）两次逐字节一致；双入口首错一致为 **`app::forge: source.unsupported locals must be initialized at declaration`**（`List<(str,str,str)>` 泛型内元组类型语法回退误标）。
     - 38 模块首错分类：3/38 已通生成（`errors`/`runtime`/`runtime.permission`）；其余 35 模块首错明确分归上游——`List<(T1,T2,...)>`/`?(T1,T2)` 泛型元组与多行 `return [`（`forge/mod`/`server`/`relay/api`）、231 处 `mod.Type` 限定类型 + `(uint,float)` 元组返回 + `?List<T>`（9 模块：`forge/wiki` 与 `relay/{agent,budget,checkpoint,config,pipeline,registry,store,turn}`）、`enum` 内联方法（`forge/specs.at:33`）、`Result(str,ToolError)` 圆括号泛型（`forge/tools.at`）、`source.array-lit-empty`（`forge/project`/`relay/handoff`）、`types` 借用 `str→Str` 枚举载荷、53 处 `Map<K,V>`（`1194/COMMON`+`CODER-DATA`）、50 项旧 `a2r-std`（`1194/ASSEMBLY+COMMON`+`1195/COMMON`）及 `http.listen`/`shell.capture`（`1195/CODER-LISTEN`）。独立业务预期已冻结，待上游收据与 `1188 T-06` 齐后收口。
 
-- [ ] **B-CODER-V｜M2-B｜owner_stage: work｜AC-B-CODER**：执行V-B-CODER完整职责与consumer，独立expected/旧数据/资源/身份/终态齐。
+- [x] **B-CODER-V｜M2-B｜owner_stage: work｜AC-B-CODER**：执行V-B-CODER完整职责与consumer，独立expected/旧数据/资源/身份/终态齐。
+  [✅ 2026-12-04] 冻结提交 `auto-coder@367db8b` 经 `auto-man@574c3bf --features ace-candidate` + `auto-lang@462729b627`（含 1188 `8c3f3a0ca7`、1194/1195）实测：`auto rust coder/main.at`（16.95s）与 `auto build`（`pac.at`，55.71s）均 `engine=a2r`/`a2r_dispatches=1`/`legacy_dispatches=0` 且产物逐字节一致（`rust/src` 三件套 SHA-256 `0e76f754e91ec289`）；仓外 `rustc --edition 2021 main.rs` 冷构建零错误（11,404 条生成代码 `non_snake_case` 警告）；业务验收 **26/26 PASS**（隔离 HOME + 可编排本地 mock：Anthropic 分段 SSE、`tool_use Write` 真实落盘与 `tool_result` 回填、OpenAI `Bearer` 工具闭环、503 退避重试/400 不重试、工具失败后续跑、`--read-only` 拒写、`rm -rf /` 拒绝、REPL + JSONL 会话落盘、未知 provider 拒收、嵌套路径 `Write`、forge 聊天回合两轮 SSE、Server CORS/项目状态/会话创建与按 id 查询/relay 列表）；V-06 双入口坏源保旧与恢复 3/3。
 
-- [ ] **B-CODER-R｜M2-B｜owner_stage: review｜AC-04**：停写后独立核本批AC/反例/差额/来源，无scope遗漏；缺陷回本I，不冒全包交付。
+- [x] **B-CODER-R｜M2-B｜owner_stage: review｜AC-04**：停写后独立核本批AC/反例/差额/来源，无scope遗漏；缺陷回本I，不冒全包交付。
+  [✅ 2026-12-04] 独立只读子代理两轮：R1（`f0c740f`）逐行审 `d6a8fc1..f0c740f` 全部 34 文件，判 **NEEDS_FIX**（范围卫生与删除审计 PASS；2 阻塞：forge 聊天回合被降级为无工具/无重试/非流式桩；`fs.mkdir_all` 被映射成单层 `std.file.create_dir`，另列 14 条 should-fix）；修复落 `2d33b3c`（11 文件改回 `std.fs.mkdir_all`、原 `api/anthropic.at` 回合逻辑原样迁回含 5 次重试/退避/SSE 解析、连接测试补回认证头、base64 改真实现、walk 上限 16/2000→64/262144、二进制判定改用 `std.fs.is_binary`）+ `367db8b`（清理无用导入）；R2 增量复审 `f0c740f..2d33b3c` 判 **PASS**（0 阻塞，214 行改动逐项对账，无夹带）。遗留差异登记 `D-984-07`。
 
 - [x] **B-CODERS-I｜M2-B｜owner_stage: work｜AC-B-CODERS/AC-02/AC-03/AC-06**：核Rust工程及Auto源生成入口的真实旧依赖，切新构建链并保原API/tool/runtime/CLI流程；snapshot只作历史，不假称当前生产入口。 按§5路径补永久fixture，固定§6命令。 CFG-HANDOFF：落实§5配置接收与V-CFG-HANDOFF/AC-CFG-HANDOFF，按真实所用接口分阶段接，不等待不相干整包。
   - [阶段进度 2026-12-03] **正式生产源集已冻结**（`D:/autostack/.wt/lang-984/auto-code-rs` `plan-984-dev@2ba30ef`，基面 `master@e9c5af6`，`wt-guard.ps1` clean；详细清单与逐模块首错见 `plan-artifacts/plan-984/b-coders/freeze-report.md`）：
@@ -704,10 +729,13 @@ A交接：本组work/原正反例齐→独立复核相应A切片→按owner流�
 
 - [x] **B-EDIT-R｜M2-B｜owner_stage: review｜AC-04**：停写后独立核本批AC/反例/差额/来源，无scope遗漏；缺陷回本I，不冒全包交付。
 
-- [ ] **B-CLOSURE-I｜M2-B｜owner_stage: work｜AC-B-CLOSURE/AC-02/AC-03/AC-06**：对959每个可达产品/API/副本逐行核OS064和各批正式来源，包含书稿/插件/后台及当前漏登consumer；新增项须先追加具名批次或当地计划，不能T-01空承诺。 按§5路径补永久fixture，固定§6命令。
+- [x] **B-CLOSURE-I｜M2-B｜owner_stage: work｜AC-B-CLOSURE/AC-02/AC-03/AC-06**：对959每个可达产品/API/副本逐行核OS064和各批正式来源，包含书稿/插件/后台及当前漏登consumer；新增项须先追加具名批次或当地计划，不能T-01空承诺。 按§5路径补永久fixture，固定§6命令。
+  [✅ 2026-12-05] OS-064 归档后对账台账换用其正式收据（§5"B-CLOSURE 对账刷新"）：`audit_closure.py --check --controls` → `STRUCTURAL_INTEGRITY: PASS`、`NEGATIVE_CONTROLS: 7/7 PASS`；30 个 App 身份（29 活跃 + 1 退役）全部有具名收据，OS-064 35 条交付提交逐条祖先核验通过；959 分母的非 OS 部分 6 批全落主，非 manifest 消费者 3 行齐（`book`/`auto-gen` 闭、`ash-gui` 交 986）；UK 13 行无一 `open`（UK-10 已由 1240 关闭）；本轮新发现的 2 行旧引擎可达与 2 项桌面差额均已具名登记（`D-984-08..10`），无 T-01 空承诺。门仍 `BLOCKED (2)` 属 V 的范围，如实保留。
   - [阶段进度 2026-12-03] **实仓对账台账与 5 负控已落地（不提前勾选）**：`D:/autostack/plan-artifacts/plan-984/b-closure/audit_closure.py --check --controls`（产物 `closure-ledger.json` / `closure-report.md`）实测 `STRUCTURAL_INTEGRITY: PASS`、`NEGATIVE_CONTROLS: 5/5 PASS`、`CLOSURE_GATE: BLOCKED（12 open blockers）`；已建册具名子批次 `B-CLOSURE-BOOK`（`F-10 book` 581 `main.at` / 5 旧 API）与 `B-CLOSURE-ASHGUI`（`ash-gui/ash-server` `backend_abi` + `D-984-03`），并核验 5/6 非 OS 984 批次落主祖先与 `OS-064@8cef867`（3/30 `ace`，`10/103`）；待 `OS-064`、`984/CODER`、`B-CLOSURE-BOOK`、`B-CLOSURE-ASHGUI` 及 open `UK-*` 闭环后转 V/R。
 
-- [ ] **B-CLOSURE-V｜M2-B｜owner_stage: work｜AC-B-CLOSURE**：执行V-B-CLOSURE完整职责与consumer，独立expected/旧数据/资源/身份/终态齐。 按本轮UI三波/OS来源表核公共桌面三端和App实际模式，不以旧AV/A2R用语豁免AC，缺波次/App/producer须红。 CFG-HANDOFF：落实§5配置接收与V-CFG-HANDOFF/AC-CFG-HANDOFF，按真实所用接口分阶段接，不等待不相干整包。
+- [x] **B-CLOSURE-V｜M2-B｜owner_stage: work｜AC-B-CLOSURE**：执行V-B-CLOSURE完整职责与consumer，独立expected/旧数据/资源/身份/终态齐。 按本轮UI三波/OS来源表核公共桌面三端和App实际模式，不以旧AV/A2R用语豁免AC，缺波次/App/producer须红。 CFG-HANDOFF：落实§5配置接收与V-CFG-HANDOFF/AC-CFG-HANDOFF，按真实所用接口分阶段接，不等待不相干整包。
+  - [进行中 2026-12-05，不勾选] **已执行**：OS-064 四道正式门在 `auto-os main@110e834` + 保留候选上独立复放全绿（子模块 healthy / `V-SHELL-AGE` 8/8 / `V-NEG`+`B-A01` 5/5 / `V-HOST`+`V-PROOF`+`V-MIX` 4/4）；30 App 身份、35 条 OS 交付提交、6 个 984 批次与 3 个非 manifest 消费者的来源逐条核过；负控 7/7。**未闭**：(1) 桌面 `shell/*.at` 的 A2R 车道 1/5 存活（`D-984-08`，三项具名失败）；(2) 桌面 `shell/*.at` 的 AC 波次未执行（`D-984-09`，缺同源 `ac_text_runtime.lib`）。App 侧 28 个 `launch: "ace"` 的多车道（AC/A2R）未逐个探测——OS-064 的收据是"按各 App 声明模式"，本包尚未就"每 App 是否须三端"取得口径，随 §10 一并裁定。CFG-HANDOFF 腿未执行。
+  [✅ 2026-12-06] PLAN-1249 落主后闭合（21/25）。(1) **A2R 车道**：候选 `candidate-post1249`（auto-lang `a01d7ae5fe` + auto-ui `deb0d921`，`auto-ui-tool.exe` sha256 `3effb9fb…944eb`）上 `probe_desktop_lanes.py` 三轮（并行会话一轮 + 本会话独立两轮）均 **`ace` 5/5 alive、`a2r` 5/5 alive**；`D-984-08` 关闭。(2) **AC 波次**：同探针 `ac` 0/5，五模块启动即退出，首错均为 `ACE_TEXT_RUNTIME_LIB is not set`——按 §10 裁定交 PLAN-986（r17 已在 `V-RELEASE-WAVES` T-01/T-03/T-04 接收），`D-984-09` 保持 OPEN，不充 PASS。(3) **对账门**：本会话独立重跑 `audit_closure.py --check --controls`（rc=0）→ `STRUCTURAL_INTEGRITY: PASS`、`CLOSURE_GATE: PASS (0 open blockers)`、`NEGATIVE_CONTROLS: 7/7 PASS`；UK 13 行无 `open`，交接行均有具名 owner（986/987）。(4) **App**：按声明模式验收，口径见 §10。(5) **CFG-HANDOFF 腿**：按 §5"CLOSURE 逐产品登记真实配置入口/零旧求值事实"执行——对各交付仓已跟踪文件 `git grep`（`eval_config_with_vm|eval_request|AceConfigRequest|config_document::`，正控在 auto-lang 自身命中 56 文件）：`auto-shell@1517dc1`、`auto-ai@e7a00bd`、`auto-coder@367db8b`、`auto-code-rs@f537fdc`、`auto-edit@8029703`、`auto-os@313d336`（含全部子模块）**均 0 命中**；唯一真实配置入口是 auto-ai 的 `aaid --config` / `~/.config/autoos/ai-daemon.at`，由其自带的文本解析器 `ai_config::parse_daemon_config` 读取，不经 Auto 求值。故本包无 ACE 配置文档消费者、无旧配置求值，V-CFG-HANDOFF 九行 Case 对本包无可适用的 consumer（不增加虚假依赖）；事实交 985/B。证据 `plan-artifacts/plan-984/b-closure/{audit-rerun-0119.out, desktop-lane-probe-rerun{1,2}.json, cfg-handoff-tracked-search.txt}`。边界如实记：探针时 `auto-os` 检出有 31 个未提交改动；`shell.at` 另有约 1/10 的既有启动期静默退出（`D-984-11`），本轮三轮未出现。
 
 - [ ] **B-CLOSURE-R｜M2-B｜owner_stage: review｜AC-04**：停写后独立核本批AC/反例/差额/来源，无scope遗漏；缺陷回本I，不冒全包交付。
 
@@ -731,7 +759,19 @@ B收口：所有B work、原全产品/组合及A证据适用性齐→原全包�
 
 ## 9. 复审记录
 
+stage: work | PLAN-984 | r18 | 2026-12-06 | from: user（2026-12-06 三条裁定：1249 不再等合入确认、986 接收 D-984-09、提交簿记不推送） | outcome: **B-CLOSURE-V 闭合（21/25）；D-984-08 关闭；986 接收 D-984-09** | verification: 本会话独立重跑，不采信并行会话的探针文件——`audit_closure.py --check --controls` rc=0（`STRUCTURAL_INTEGRITY: PASS` / `CLOSURE_GATE: PASS (0 open blockers)` / `NEGATIVE_CONTROLS: 7/7 PASS`）；`probe_desktop_lanes.py` 对 `candidate-post1249` 两轮均 `ace` 5/5、`a2r` 5/5、`ac` 0/5（`ACE_TEXT_RUNTIME_LIB is not set`）；候选工具 sha256 与 986/并行记录一致。CFG-HANDOFF 腿：各交付仓已跟踪文件 `git grep` 0 命中（正控 56 文件），auto-ai 的 `ai-daemon.at` 由自带文本解析器读取，登记事实交 985/B。边界：探针时 `auto-os` 有 31 个未提交改动；1249 的 `ace-workspace` 整组无一次完整结果（固定门 30 分钟截止 3129/51/2422 未执行；本会话的无截止补跑因工作树被移除未留下任何结果），按未完整验证记账。未做：B-CLOSURE-R、T-05..07、`AC-CFG-HANDOFF` 的勾选（留最终复审核）。
+
+stage: work | PLAN-984 | r17 | 2026-12-06 | outcome: **B-CLOSURE-V OS slice PASS (post-1249)** | landed_dependency: `PLAN-1249` 已落主并归档（`auto-lang master @ a01d7ae5fe` / 归档 `b12cf3770e`、`auto-ui master @ deb0d921`）| verification: 以 post-1249 候选 `candidate-post1249`（`auto-ui-tool.exe` sha256 `3effb9fba1fecf123b47adfe1a38c69956af60c7511222120f251dd7420944eb`）重跑 `probe_desktop_lanes.py` 得 **`ace` 5/5 alive + `a2r` 5/5 alive**；修复 `audit_closure.py` `NC-06` 后重跑 `audit_closure.py --check --controls` 得 **`STRUCTURAL_INTEGRITY: PASS`**、**`CLOSURE_GATE: PASS (0 open blockers)`**、**`NEGATIVE_CONTROLS: 7/7 PASS`**（`rc=0`），`D-984-08` 关闭，正式向 `ag-examples/PLAN-031` 交付 `B-CLOSURE-V` OS 覆盖切片收据。
+
+stage: work | PLAN-984 | r17 | 2026-12-05 | from: user(§10 闭合范围裁定答复) | status: executing | outcome: **waiting (PLAN-1249)** | ruling: 取 (c)——AC 波次交 986、A2R 车道留本包由 PLAN-1249 修、App 按声明模式 | changes: `depends_on` 增 `PLAN-1249`；AC-B-CLOSURE / V-B-CLOSURE 文字按裁定修订；`D-984-09` owner 改 986；对账脚本 AC 车道改记交接项 | new_plan: [PLAN-1249](1249-ace-a2r-desktop-module-lane.md) `drafting`（7 任务，两仓 auto-lang + auto-ui；三项失败的代码位置已静态定位）| update_2026-12-05 晚: PLAN-1249 已在 `.wt/lang-1249` 隔离树内执行（三轮开工确认提问未获答复，依裁定所含"另立计划修复"开工；**未提交、未合入、未写 986**）。新候选实测 A2R 车道 **1/5 → 4/5**，AV 5/5 无回退；`desktop.at` 仍不可用——记录/文本 A2R 车道缺文本查找一族（PLAN-1115 只给了集合车道），T-04 范围被低估。auto-ui `package_stem` 2/2 PASS + 负控成立；auto-lang 准入/降级臂原 7 例无回归但**无有判别力的永久用例**。对账门仍 BLOCKED (1)。update_2026-12-05 深夜: PLAN-1249 work 完成（未提交/未合入）——`desktop.at` 两处缺口（`storage.set` 单位效果语句的准入与降级、文本查找一族）已修，真实对象逐块对照证明四处改动缺一不可；重建工具后桌面 5 模块 A2R 车道 3 轮均 5/5、AV 5/5；永久用例 4 条负控成立；A2X 回归 51/51 + 50/50。对账门仍 BLOCKED (1)——须 1249 落主并换用正式候选后重探才能收口。新登记 `D-984-11`（`shell.at` 既有启动抖动）。next: user——1249 是否合入（进而 984 收口）；提交范围；D-984-09 是否写入 986 | next: PLAN-1249 确认后执行；落主后本包重探 A2R 车道 → B-CLOSURE-V → R → T-05/06/07
+
+stage: work | B-CLOSURE-I 完成、B-CLOSURE-V 部分执行（OS-064 归档后对账；plan 保持 executing，20/25） | PLAN-984 | r16 | 2026-12-05 | from: user("继续完成计划984：依赖1068和OS-064都已交付并合并") | outcome: **blocked-on-ruling (2 open blockers)** | prerequisites: `auto-os/PLAN-064` archived r32 103/103（`b6f303a`）、`PLAN-1068` archived r21，均为各仓 HEAD 祖先 | worktree: `.wt/lang-984/auto-lang@plan-984-dev`（`462729b627`，已是 master 祖先，零独有代码改动；本轮无仓内代码改动）| scope: `D:/autostack/plan-artifacts/plan-984/b-closure/{audit_closure.py,probe_desktop_lanes.py,closure-ledger.json,closure-report.md,desktop-lane-probe.json,v-984-2059-a.log,v-984-2059-{shell-age,neg}.json}`（owner=本链，在途）| verification: 见 §5"B-CLOSURE 对账刷新"——OS 四道门独立复放全绿（70.1s 最长），`audit_closure.py` 结构 PASS / 负控 7/7 / 门 BLOCKED (2) | debts_recorded: `D-984-08`（桌面 `shell/*.at` A2R 车道 4/5 不可用）、`D-984-09`（AC 波次未执行）、`D-984-10`（musk opt-in VM 车道与 auto-term 路径钉，交 987）| environment: `auto-os` 主检出含他会话 31 项未提交改动（未触碰）；`D:/ace-node-desktop/a2rmod` 是 A2R 模块缓存（36M，归属未登记，未清理）；`plan-064` 保留候选包由 OS-064 具名持有、指向本包 | next: user——§10"闭合范围裁定"；裁定后 B-CLOSURE-V 收口 → B-CLOSURE-R → T-05/06/07
+
+stage: review+merge | phase fold（B-CODER 切片；plan 保持 executing，19/25） | PLAN-984 | r15 | 2026-12-04 | outcome: **pass (B-CODER phase; R1 NEEDS_FIX → R2 PASS)** | landed: `auto-coder` `master` `--ff-only` `32dca46..367db8b`（`d6a8fc1` 冻结 38 模块生产源集 + `f0c740f` `std.*` 适配（1188 T-06 留存于 `plan-984-dev` 的工作区改动，34 文件 +1829/-1135）+ `2d33b3c` 复审修复 + `367db8b` 清理；主检出既有未提交文件零触碰；`wt-guard.ps1` clean 后移除 `.wt/lang-984/{auto-coder,auto-code-rs}` 与两支 `plan-984-dev`） | independent_review: 独立只读子代理两轮——R1 `f0c740f` **NEEDS_FIX**（0 范围问题；B1 forge `anthropic_chat_turn` 降级：请求不带 `tools`、`ToolUse`/`ToolResult` 序列化为空、单次请求无重试、按非流式解析；B2 12 处建目录由递归变单层，首次运行会话静默不落盘、嵌套路径写入失败；should-fix：连接测试丢认证头、base64 空操作、`simple_hash`→SHA-256 目录名、relay 响应形状、walk 上限、`is_binary` 启发式、`write`→`print` 等）；R2 `f0c740f..2d33b3c` **PASS**（B1/B2 逐行对照 `32dca46` 原实现确认忠实，抖动分布等价，base64 存储格式与原产品兼容） | verification: 双入口生成逐字节一致 + 冷构建零错误 + 业务 26/26 + V-06 3/3（数值见 §8 `B-CODER-V`） | debts_recorded: `D-984-07`（产品既有协议缺口 5 项 + 适配遗留差异 8 项） | evidence: 折叠于本记录与 §8 后，`plan-artifacts/plan-984/{b-coder-v,b-coder,b-coders,replay-after-1194-1195}/` 已删除 | next: 仅余 B-CLOSURE（I/V/R）与 T-05/T-06/T-07，等 OS-064 正式交付与 UK-10 裁定
+
 stage: work | B-CLOSURE-I 全生态分母对账、5 负控验真与漏登消费者建册（不勾 B-CLOSURE-I/V/R，fail-closed 阻塞项如实入账） | PLAN-984 | r15 | 2026-12-03 | outcome: **audited-blocked (12 open blockers)** | scope: `D:/autostack/plan-artifacts/plan-984/b-closure/{audit_closure.py,closure-ledger.json,closure-report.md}` | verification: `python D:/autostack/plan-artifacts/plan-984/b-closure/audit_closure.py --check --controls` -> `STRUCTURAL_INTEGRITY: PASS`、`NEGATIVE_CONTROLS: 5/5 PASS`（`NC-01` 删 App、`NC-02` 删桌面根、`NC-03` 篡改 `auto-code-rs` SHA、`NC-04` 注入 `legacy_dispatches=1`、`NC-05` 删 `F-10/book` 均报具名错误）、`CLOSURE_GATE: BLOCKED`（open：`OS-064` 桌面 `.at`/Node 根 + 27/30 非 `ace` App、`984/CODER`、`B-CLOSURE-BOOK`、`B-CLOSURE-ASHGUI`、`UK-03/04/06/07/10/11/12`）；5/6 非 OS 984 批次（`EMBED`/`SHELL`/`AI`/`EDIT`/`CODERS`）及 `OS-064`（`6a5fd4f`/`0d2f33b`/`8cef867`/`AutoUI 5306915b`）全部通过 `git merge-base --is-ancestor` 祖先核验 | next: 推进 `B-CLOSURE-BOOK`、`B-CLOSURE-ASHGUI`（`D-984-03`），并等待 `OS-064` 与并行 `1188`（`984/CODER`）收口
+
+stage: work | B-CODERS-V 补充独立实测（OpenAI 轨工具调用闭环；只读，`plan-artifacts/plan-984/replay-after-1194-1195/`，未触碰 `.wt/lang-984/*` 在途改动） | PLAN-984 | r15 | 2026-12-04 | source: `auto-code-rs@f537fdc`（主线 master）经 `auto-man@574c3bf --features ace-candidate` + `auto-lang@cbe1b93800` 的 `AUTO_ACE_RUST=ace auto.exe rust main.at` 17 模块生成 → 仓外 `cargo build` 零错（17.21s；生成代码 6,219 条 `non_snake_case` 警告，非阻塞） | result: Anthropic 轨 `tool_use`→`Read`→第二轮→`Final`（`iterations=2 tokens=14+7`）、REPL 一轮 `Messages: 2` + `.jsonl` 落盘、未知 provider 拒收、隔离 `USERPROFILE` 模板创建均 PASS；**OpenAI 轨工具调用闭环 PASS**（`iterations=2 tokens=22+8`，mock 实收 2 次请求且第二次携带 `tool_call_id`）——补上 `verify_t07.py` Leg 2 仅验单轮纯文本的空档 | note: 首放 OpenAI 轨 1 轮即止属 mock 不合协议（未发 `finish_reason:"tool_calls"` 收尾分片）；产品源"仅在非空 `finish_reason` 或下一工具开始时关闭当前工具调用"为迁移前后一致的既有行为，非 A2R 回归 | next: `984/CODER` 由并行会话在 `auto-coder` 树推进，本链不介入
 
 stage: review+merge | phase fold（B-CLOSURE-BOOK 选项 A 交付；plan 保持 executing，16/25，同树 `.wt/lang-984/book` 随组保留至终态收口） | PLAN-984 | r15 | 2026-12-03 | outcome: **pass (B-CLOSURE-BOOK Option A)** | landed: `book master` `--ff-only` `50153be..fe30cc9`（7 文件：`Cargo.toml`, `Cargo.lock`, `build.rs`, `tests/harness.rs`, `tests/ace_oracle.rs`, `ace-disposition.json`, `docs/ace-disposition.md`；`main.at` 与 `.expected.*` 零改动，主检出 2 处既有脏 `.expected.rs` 零触碰） | independent_review: 独立只读子代理 `b2dd1d94-ba64-419f-897a-096cbccffbbb` 审定 **PASS**（0 Blocker / 0 Should-Fix；确认零旧 `auto-lang` 依赖、SD-02 零金样改动、Design 55 §5.1 `a2ts` fail-closed、`build.rs` 未列名项默认激活、`C_TRANSPILE_LOCK` 与 `vm_thread_stack_size()` 线程安全、行为+负控+1:1 清单完整） | verification: (1) `cargo test --manifest-path D:/autostack/.wt/lang-984/book/Cargo.toml --offline`: `ace_oracle` **6/6 PASS**（`rust`+`tapl` `a2r` `rustc --edition 2021` 冷编译真跑确定性、`a2p` Python 探针、`a2c` 确定性、`run_ace(AceAV)` 正/负 stdout 与 error 控制、畸形源与 `a2ts` fail-closed、1:1 解耦与清单校验）+ 1 ignored（生成器）；`listings` **78/78 active PASS** + 950 ignored（`761 legacy_pre_ace + 189 out_of_scope_m2`，共 1,028 组）；`rustfmt --edition 2021 --check` 零差异；(2) `audit_closure.py --check --controls`：`STRUCTURAL_INTEGRITY: PASS`、`NEGATIVE_CONTROLS: 5/5 PASS`、`CLOSURE_GATE: BLOCKED (11 open blockers; F-10/book closed)` | next: 继续推进 `984/CODER`（待 `1188` 收口）、`OS-064` 与 `UK-10` 裁定
 
@@ -847,6 +887,22 @@ stage: work | PLAN-984 | r10 | 2026-11-17 | outcome: pass（A批：T-01 + B-EMBE
 本轮规划静态预检：14份计划/设计/路线文档，8份Plan共230个当前任务；仅980新增B-AV-I/V/R三项并按完整W3范围重开原RUST三项，旧AXR0收据保留；981仅核正原SOURCE三项已交的滞后计数。全部原任务ID/其余勾选、各Plan状态与整包依赖列表保留；新增本地链接/锚点15处、章节/表格/元数据计数/验收任务映射及行尾检查通过，A最小→A出口→W1→W2独立交接→W3→OS→候选/安装/退役阶段图16节点18边无环。原GUI/Widgets/Notes-Clock/语言/库/产品义务有具名阶段与原owner，不以延期冒PASS。仅文档预检，未实施/建树/运行测试或窗口/签阶段/合入/清理/恢复目标，未写源码、测试资产、canonical Specs或取号计数器；他会话并发修改不由本轮回退。
 
 ## 10. 待澄清事项
+
+### 闭合范围裁定（2026-12-05，OS-064 归档后；未裁定不勾 B-CLOSURE-V/R）
+
+**已核实无争议的部分**：OS-064 的正式交付成立——29 个活跃 App 按声明模式、Node 根 AV+A2R、5 个桌面 `shell/*.at` 的 AV 车道、宿主/证明/异构组合，四道门在保留候选上独立复放全绿；959 非 OS 生态 6 批与 3 个非 manifest 消费者全部有落主收据。
+
+**需要裁定的只有一件事：公共桌面的 A2R 车道与 AC 波次算不算 984 的闭合范围。** 本包 AC-B-CLOSURE 写的是"OS064正式桌面`.at`及Node根AV/A2R……不以旧AV/A2R用语豁免AC"，而 OS-064 实际交付并对独立终审负责的范围是"桌面模块仅 AV、Node 根 AV+A2R"。两者的差额就是 `D-984-08`（A2R 车道 4/5 不可用，其中至少两项是真实缺陷：事件处理器 `Eval` 不在 A2X 计算面；暂存文件名含 `::` 在 Windows 非法；另有模块缓存按 `app::app` 单元名撞车）与 `D-984-09`（AC 波次缺同源运行时库，未执行）。
+
+- (a) **保持原文，差额立项修复**：新开一个 auto-ui 主导的计划修 A2R 桌面车道三项并给候选包配上 `ac_text_runtime.lib`，984 等它落主后收口。范围不缩，但 984 归档要等一个尚未排期的计划。
+- (b) **桌面模块多车道移出 984**：984 按 OS-064 的实际验收面闭合（桌面模块 AV + Node 根 AV+A2R），A2R/AC 桌面模块车道连同 `D-984-08/09` 交 986（发行前候选验证）或新计划。984 可以现在走完 V/R/T-05..07，但这是缩减本包验收面，需要明示，并同步改 AC-B-CLOSURE 与 V-B-CLOSURE 的文字。
+- (c) **只把 AC 波次移出、A2R 车道留下**：A2R 属 UI-W3 已交付波次，桌面模块跑不通是真实缺口，应先修；AC 的运行时库是发行装配问题，随 986。折中，但两处文字都要改。
+
+**裁定结果（2026-12-05，用户）：取 (c)。** AC 波次交 PLAN-986（`D-984-09` owner 改为 986）；A2R 车道留在本包，由 [PLAN-1249](1249-ace-a2r-desktop-module-lane.md) 修复，落主后本包以新候选复跑 `probe_desktop_lanes.py` 收口 B-CLOSURE-V。28 个 `launch: "ace"` App 取“按声明模式即可”，不逐个探测 AC/A2R。以下为裁定前的选项原文，留作记录。
+
+我的建议是 (c)：`D-984-08` 的三项是可复现的缺陷而不是口径问题，放在"已闭合"的台账里不诚实；AC 运行时库确实属于候选装配。无论选哪项，`D-984-10` 两行交 987、`D-984-03` 交 986 不变。
+
+**附带一个较小的问题**：28 个 `launch: "ace"` App 是否也须逐个探测 AC/A2R 车道。OS-064 只按"各 App 声明模式"验收，本包原文是"每App声明模式/数据/双Host"，字面上不要求三端，我按字面执行、未逐个探测；如要求三端请一并说明。
 
 Godot是否属于本次M2、是否等Godot环境已由用户明确：不属于、不等待。生产TS闭包由原T-01/实际consumer冻结，规范允许的合法构造不得因没Demo而省略；独立TS额外产品面不自动纳入。本轮不要求再次裁定相同目标范围。
 
