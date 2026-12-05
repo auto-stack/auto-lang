@@ -239,6 +239,20 @@ fn p986_unmanaged_root_is_never_claimed() {
     }
 }
 
+/// A FILE at the install path is not an installation: it is never moved
+/// aside or replaced.
+#[test]
+fn p986_file_at_the_install_path_is_never_claimed() {
+    let (build, root) = layout("file-root");
+    let mut driver = M2Build::new(&build);
+    std::fs::write(&root, b"user file").unwrap();
+    let err = install(&mut driver, &root, &b01_inputs(), None).expect_err("a file is not a root");
+    assert_eq!(err.code, "m2build.install.unmanaged-root", "{err}");
+    assert_eq!(std::fs::read(&root).unwrap(), b"user file");
+    assert_eq!(siblings(&root), ["install".to_string()]);
+    tear(&root);
+}
+
 /// Leg 6: an install interrupted between the two renames (root gone, the
 /// previous generation in its slot) is recovered from that generation
 /// before the next install proceeds.
@@ -251,14 +265,30 @@ fn p986_interrupted_swap_is_recovered_before_the_next_install() {
     std::fs::rename(&root, previous(&root)).unwrap();
     assert!(!root.exists());
 
+    // A FAILING install in the crash window is what needs the recovery:
+    // the old version is put back first, so the refused pack cannot leave
+    // the installation missing.
+    let err = install(
+        &mut driver,
+        &root,
+        &b01_edited_inputs(),
+        Some(InstallFailPoint::AfterStage),
+    )
+    .expect_err("an interrupted update in the crash window");
+    assert_eq!(err.code, "m2build.install.interrupted", "{err}");
+    assert!(
+        root.is_dir(),
+        "the old install was recovered before the attempt"
+    );
+    assert_eq!(installed_exit(&root, "rec-old"), 14);
+
     install(&mut driver, &root, &b01_edited_inputs(), None).expect("install after recovery");
     assert_eq!(installed_exit(&root, "rec-new"), 17);
     assert_eq!(
-        installed_exit(&previous(&root), "rec-old"),
+        installed_exit(&previous(&root), "rec-old2"),
         14,
         "the recovered old version"
     );
-    tear(&root);
 }
 
 /// Leg 7: rollback without a previous generation, or with one that no

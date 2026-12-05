@@ -7,7 +7,7 @@
 //! ac-build run     --sdk <dir> --target <t> [--grant <g>]
 //! ac-build verify  --sdk <dir>
 //! ac-build restore --root <dir> --project <name>
-//! ac-build install  --project <dir> --target <t> --root <dir> [--grant <g>] [--provider <file>]
+//! ac-build install  --project <dir> --target <t> --root <dir> [--build-root <dir>] [--grant <g>] [--provider <file>]
 //! ac-build rollback --sdk <dir>
 //! ```
 //! `install` (PLAN-986) goes through the managed transaction: the pack is
@@ -83,7 +83,7 @@ fn usage() {
     eprintln!("  verify  --sdk <dir>");
     eprintln!("  restore --root <dir> --project <name>");
     eprintln!(
-        "  install  --project <dir> --target <t> --root <dir> [--build-root <dir>] [--grant <g>]"
+        "  install  --project <dir> --target <t> --root <dir> [--build-root <dir>]          [--grant <g>] [--provider <id>:<kind>:<file>]"
     );
     eprintln!("  rollback --sdk <dir>");
 }

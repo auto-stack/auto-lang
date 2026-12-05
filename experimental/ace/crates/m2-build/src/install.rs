@@ -170,13 +170,27 @@ pub fn install(
     fail_point: Option<InstallFailPoint>,
 ) -> Result<InstallReceipt, M2Reject> {
     let root = absolute(root)?;
-    if root.exists() && std::fs::read_dir(&root).is_ok() {
-        let empty = std::fs::read_dir(&root)
-            .map_err(|e| io("m2build.install.io", "read install root", &root, e))?
-            .flatten()
+    if root.exists() {
+        let mut entries = std::fs::read_dir(&root).map_err(|e| {
+            M2Reject::new(
+                "m2build.install.unmanaged-root",
+                format!(
+                    "refusing non-empty unmanaged install root: {} ({e})",
+                    root.display()
+                ),
+            )
+        })?;
+        if entries
             .next()
-            .is_none();
-        if !empty {
+            .transpose()
+            .map_err(|e| {
+                M2Reject::new(
+                    "m2build.install.unmanaged-root",
+                    format!("read install root {}: {e}", root.display()),
+                )
+            })?
+            .is_some()
+        {
             managed(&root)?;
         }
     }
@@ -254,24 +268,37 @@ fn stage_and_swap(
         Err(reject) => {
             // A pack that fails its installed verification is set aside for
             // diagnosis; it never stays installed.
-            set_aside(root, "failed")?;
+            discard(root)?;
             return Err(reject);
         }
     };
     if fail_point == Some(InstallFailPoint::AfterSwap) {
-        set_aside(root, "failed")?;
+        discard(root)?;
         return Err(injected(InstallFailPoint::AfterSwap));
     }
     Ok(installed)
 }
 
-fn set_aside(root: &Path, kind: &str) -> Result<(), M2Reject> {
-    if root.exists() {
-        let aside = named(root, &format!("{kind}-{}", unique_tag()));
-        std::fs::rename(root, &aside)
-            .map_err(|e| io("m2build.install.io", "set failed install aside", root, e))?;
+/// Remove a pack that failed after the swap from the installed position:
+/// set aside for diagnosis when it can be moved, deleted when it cannot.
+fn discard(root: &Path) -> Result<(), M2Reject> {
+    if !root.exists() {
+        return Ok(());
     }
-    Ok(())
+    let aside = named(root, &format!("failed-{}", unique_tag()));
+    match std::fs::rename(root, &aside) {
+        Ok(()) => Ok(()),
+        Err(move_error) => remove_dir(root).map_err(|remove_error| {
+            M2Reject::new(
+                "m2build.install.io",
+                format!(
+                    "the failed install could be neither set aside ({}: {move_error}) nor                      removed ({}: {remove_error})",
+                    aside.display(),
+                    root.display()
+                ),
+            )
+        }),
+    }
 }
 
 fn injected(point: InstallFailPoint) -> M2Reject {
