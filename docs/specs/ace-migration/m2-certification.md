@@ -120,3 +120,17 @@ AV 视图逐 required 行真实执行，新增 control-effects / source-change /
 - **账本状态（`ab-obligations.tsv`）**：由 `137/162 landed` 推进至 **`142/162 landed`（`20 pending`、`0 inflight`）**，新增落位 5 行（`S-20`、`S-21`、`F-02`、`F-03`、`F-04`），并重钉既有锚点 `F-05` / `F-08` / `F-09` / `F-13` 至 `m2-os-apps.md:dd1f963e777d6679`。
 - **随收据保留的具名边界**：`D-984-08`（桌面 `shell/*.at` A2R 车道 → `PLAN-1249`）、`D-984-09`（AC 车道缺同源 `ac_text_runtime.lib` → `PLAN-986`）、`D-984-10`（已交付产品内的旧引擎可达 → `987`）。
 - **余留 `pending`（20 行，具名归属）**：`2` 行用户裁定延期（`B-04`、`B-06`）；`1` 行 M3/v0.7（`C-05`）；`1` 行 `PLAN-982`（`A-11`）；`4` 行 `PLAN-984` / `auto-os/PLAN-064` 余项（`F-01`、`F-14`、`K-03`、`K-05`）；`12` 行 `PLAN-986` / `987` / `959` 安装切换与退役（`S-25`、`B-10`、`C-08`、`C-11`、`F-12`、`F-15`、`K-01`、`K-02`、`K-04`、`K-06`、`K-07`、`K-08`）。
+
+## PLAN-985 r53 B 候选验收：未通过（不签发候选收据）
+
+**结论**：2026-12-06 按 [PLAN-985](../../plans/985-ace-m2-certification.md) r52 候选交接门执行 T-04，同版候选 **未通过**，`AC-B-TEST-AUDIT` 的阻签条件触发；本轮不签发候选收据、不向 PLAN-986 交付候选。本节只登记已审事实与下游待证，**不是**候选能力或产品验收的签收。逐项数字、命令与归因见 PLAN-985 §0 r53 与 §9 的 T-05 复审记录。
+
+- **候选身份**：auto-lang `3a597e300d`（账本/规范簿记 `a51b66879e` 叠加，代码同源）、auto-ui `deb0d921`、auto-man `2078b810`、auto-web `5d974063`、auto-down `5b2dd60`、auto-os `f6fd61c8`；工具包 sha256 前 16 `auto-ui-tool.exe 4b71d556a8230bed`、`auto.exe 9e31aba98ded400d`、`ui-desktop.exe 1018fb9ea8d4142c`。
+- **义务账本**（`crates/auto-lang/test/cases/ace-m2/m2-cert-985/ab-obligations.tsv`）：接收 PLAN-984 归档，`F-14` 落位；**162 行 = `143 landed` / `19 pending` / `0 inflight`**。19 行 pending 的归属：用户裁定延期 3（`B-04`、`B-06`、`C-05`，终验按已裁定的具名延期记终态）；交 986 FINAL 8（`C-11`、`F-12`、`K-01`、`K-04`、`K-06`、`K-07`、`K-08`、`K-05`）；交 987 7（`S-25`、`A-11`、`B-10`、`C-08`、`K-02`、`K-03`、`F-15`）；`F-01` 只剩 AC 分项（`D-984-09` → 986 FINAL）。
+- **候选实查**：`K-03`、`K-05` 在候选上仍开；`F-15` 的 959 冻结账与现状不符（`auto-forge-legacy` 后端路径依赖 auto-lang 仓的 `auto-atom`/`auto-val`），账目更正归 987。
+- **未通过的必验项**：主检出 `cargo t all` 31 PASS / 4 FAIL / 3 N/A，`auto-lang` 组整组未执行（`D-1148-02`），`infra-fixed` 新红（`ace-ape` 入 `all`，PLAN-1183 `4adcb804a7`）；ACE 官方组 4604 个不同用例有终态、75 个在任何组未通过（含文法 ID 冻结、`List.new()` 推断、控制台负控失效、`governance`/`ace_m1` 套件、text 运行时 `_fltused` 19 条等）；`ace-workspace` 在 1800s 截止下留 2083 条未执行。
+- **候选上通过的面**：OS-064 四道门在候选工具包上 `V-SHELL-AGE` 21/21、`V-NEG`+`B-A01` 5/5、宿主/证明/组合 4/4、子模块 healthy；桌面五模块 AV 5/5、A2R 5/5，AC 0/5（`D-984-09`）；`ace-native` 530/530、`ace-adapters` 122/122。
+- **未执行**：`ace-perf`；AutoUI 三波逐页、逐 App 与 Web/Man/Gen 产品收据在本候选上的复验；`V-B-TEST-DEFECT`。
+- **构建前提**：auto-man 与 auto-os 主干 `Cargo.lock` 未随 auto-lang 新增依赖更新，`desktop.ps1` 的 `--locked` 在本候选上构建不出 `auto.exe`/`ui-desktop.exe`（锁差异为纯新增：`regex`、`rustls`、`rustls-pki-types`、`ureq`、`webpki-roots`、`ring`、`ace-source-cte`）。PLAN-986 打包前须先落锁。
+
+**下游待证（随记录交接，不随候选签发）**：986 FINAL——`D-984-09`（入口：OS-064 模块构建流程并冻结同源 `ac_text_runtime.lib`；关闭条件：桌面五模块 AC 车道 5/5 存活）、`D-984-03`、UK-11/UK-12、`K-05` 及安装/发行行；987——`D-984-10`、UK-06（987 侧尚无接收记录）、`K-03`、`F-15` 账目更正及退役行。候选重新送审的前置：上述阻断项由各 owner 关闭并在同版候选上复跑。
