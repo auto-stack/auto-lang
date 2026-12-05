@@ -381,6 +381,7 @@ fn cmd_run(flags: &[(String, String)]) -> Result<String, ace_m2_build::M2Reject>
         "command": "run",
         "target": target.name(),
         "run": run,
+        "host": ace_m2_build::host_identity(),
         "tool_spawns": driver.spawn_counts(),
     }))
     .unwrap())

@@ -159,9 +159,13 @@ fn hex_decode(s: &str) -> Result<Vec<u8>, M2Reject> {
     Ok(out)
 }
 
+pub(crate) fn av_grammar_identity() -> String {
+    format!("av.core-i32/1 abc/{}", ace_av_core::abc::ABC_VERSION)
+}
+
 fn grammar_identity(target: TargetKind) -> String {
     match target {
-        TargetKind::Av => format!("av.core-i32/1 abc/{}", ace_av_core::abc::ABC_VERSION),
+        TargetKind::Av => av_grammar_identity(),
         TargetKind::Native => format!("mn/{}", ace_native::backend::Backend::Mn.tag()),
         TargetKind::A2r => {
             let d = ace_a2x_rust::RustTargetProvider::v1().descriptor();
@@ -210,7 +214,11 @@ pub(crate) fn lane_entry(entry: &str) -> String {
 
 fn ace_core_linker_identity() -> String {
     match ace_core::link::find_rust_lld() {
-        Ok(p) => format!("rust-lld@{}", p.display()),
+        // Content identity, never the machine path (a pack must not carry
+        // where the linker was installed).
+        Ok(p) => std::fs::read(&p).map(|bytes| {
+            format!("rust-lld@sha256:{}", ace_a2x_core::sha256::sha256_hex(&bytes))
+        }).unwrap_or_else(|_| "rust-lld:unreadable".into()),
         Err(_) => "rust-lld:unresolved".into(),
     }
 }
@@ -470,7 +478,6 @@ impl M2Build {
             "target": "av",
             "observed": value,
             "channel": outcome.channel(),
-            "wall_ms": outcome.wall_ms,
         });
         Ok((
             vec![(
@@ -1011,6 +1018,10 @@ impl M2Build {
             run_dependencies: run_deps,
             consumer_requirements: consumer,
             provider_selection: selection,
+            // An AV pack runs on the host executor that is packing it.
+            host: targets
+                .contains(&TargetKind::Av)
+                .then(crate::recipe::host_identity),
             provenance,
         };
         let payload = SdkPayload {
@@ -1030,6 +1041,7 @@ impl M2Build {
         grant: &str,
     ) -> Result<RunObservation, M2Reject> {
         let (recipe, files) = SdkRecipe::load_verify(sdk_root)?;
+        check_host(&recipe)?;
         if target == TargetKind::Av
             && (recipe
                 .provenance
@@ -1206,6 +1218,7 @@ impl M2Build {
     /// controls' entry point: integrity, schema, extras, escapes).
     pub fn verify_sdk(sdk_root: &Path) -> Result<Vec<String>, M2Reject> {
         let (recipe, files) = SdkRecipe::load_verify(sdk_root)?;
+        let host = check_host(&recipe)?;
         let mut checks = vec![
             format!("schema={}", recipe.schema),
             format!("project={}", recipe.project),
@@ -1213,6 +1226,12 @@ impl M2Build {
             format!("artifacts={}", recipe.artifacts.len()),
             format!("verified-files={}", files.len()),
         ];
+        if let Some(required) = &recipe.host {
+            checks.push(format!(
+                "host:{} {} (this host: {})",
+                required.executor, required.executor_abi, host.executor_abi
+            ));
+        }
         for dep in &recipe.run_dependencies {
             checks.push(format!("run-dep:{}:{}", dep.kind, dep.name));
         }
@@ -1222,6 +1241,32 @@ impl M2Build {
         Ok(checks)
     }
 
+}
+
+/// PLAN-986 (G-986-05): an AV pack names the host executor identity it was
+/// packed for. A host whose linked executor differs refuses BEFORE any
+/// dispatch — the loaded runtime is checked against the manifest, not
+/// assumed. Returns this host's identity.
+pub fn check_host(recipe: &SdkRecipe) -> Result<crate::recipe::HostRequirement, M2Reject> {
+    let actual = crate::recipe::host_identity();
+    if let Some(required) = &recipe.host {
+        if required.executor != actual.executor || required.executor_abi != actual.executor_abi {
+            return Err(M2Reject::new(
+                "m2build.run.host-mismatch",
+                format!(
+                    "the pack requires host executor `{}/{}`; this host provides `{}/{}`",
+                    required.executor,
+                    required.executor_abi,
+                    actual.executor,
+                    actual.executor_abi
+                ),
+            ));
+        }
+    }
+    Ok(actual)
+}
+
+impl M2Build {
     /// Cold recovery: run the 783 recovery pass over the m2b namespace
     /// and re-verify every CURRENT root is readable (plan §5 ID-04: a
     /// restore re-checks selection/declaration/content/authorization —

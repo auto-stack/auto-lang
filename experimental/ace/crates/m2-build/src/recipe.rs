@@ -64,6 +64,25 @@ pub struct SdkArtifact {
     pub size: u64,
 }
 
+/// The in-process executor an AV pack actually runs on (PLAN-986,
+/// G-986-05): the pack carries no runtime, so the manifest names the host
+/// identity a consumer must provide. `executor_abi` is the AV front-end
+/// grammar identity (`av.core-i32/1 abc/<n>`), read from the executor that
+/// packed the SDK and compared against the one that runs it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HostRequirement {
+    pub executor: String,
+    pub executor_abi: String,
+}
+
+/// The identity of the AV executor linked into THIS process.
+pub fn host_identity() -> HostRequirement {
+    HostRequirement {
+        executor: "ace-av-core".into(),
+        executor_abi: crate::driver::av_grammar_identity(),
+    }
+}
+
 /// The candidate SDK recipe — the single document a consumer verifies
 /// and runs from, after relocation, with no development tree present.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -79,6 +98,9 @@ pub struct SdkRecipe {
     pub run_dependencies: Vec<RunDependency>,
     pub consumer_requirements: ConsumerRequirements,
     pub provider_selection: Option<ProviderSelection>,
+    #[serde(default)]
+    /// Present when the pack has an AV target; `None` for older packs.
+    pub host: Option<HostRequirement>,
     pub provenance: Vec<ProjectBuildIdentity>,
 }
 
