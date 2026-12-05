@@ -19,6 +19,11 @@ impl ExtensionRegistry {
             host_id: "automan".into(),
             allowed_payloads: vec![Payload::Resource, Payload::Source, Payload::Abc],
         });
+        let _ = reg.register(ExtensionPointDescriptor {
+            id: crate::task::PROCESS_TASK_POINT.into(),
+            host_id: "automan".into(),
+            allowed_payloads: vec![Payload::Resource],
+        });
         reg
     }
 }

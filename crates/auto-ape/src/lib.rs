@@ -13,6 +13,7 @@ pub mod marketplace;
 pub mod pkg;
 pub mod remote;
 pub mod store;
+pub mod task;
 pub mod trust;
 pub mod ui;
 pub use diff::{
@@ -46,6 +47,15 @@ pub use lsp::{
     validate_lsp_server_spec, verify_binary_sha256, CompletionItem, HoverInfo,
     IntelligenceResponse, LspServerSpec, ManagedLspProcess, CAP_PROCESS_LSP,
     LANG_INTELLIGENCE_POINT, LANG_LSP_POINT, MAX_COMPLETIONS, MAX_LSP_FRAME_BYTES,
+};
+pub use task::{
+    parse_task_problems, parse_task_specs_resource, resolve_task_cwd, validate_extra_task_args,
+    validate_process_task_permissions, validate_task_spec, validate_task_specs,
+    ManagedTaskProcess, TaskManager, TaskOutputChunk, TaskPollSnapshot, TaskProblem, TaskSpec,
+    TaskStatus, TaskStream, CAP_PROCESS_TASK, DEFAULT_TASK_MAX_OUTPUT_BYTES,
+    DEFAULT_TASK_TIMEOUT_MS, MAX_CONCURRENT_TASKS, MAX_TASK_ARGS, MAX_TASK_ARG_BYTES,
+    MAX_TASK_ENV_ENTRIES, MAX_TASK_OUTPUT_BYTES, MAX_TASK_RESOURCE_BYTES, MAX_TASK_SPECS,
+    MAX_TASK_TIMEOUT_MS, PROCESS_TASK_POINT,
 };
 pub use marketplace::{
     fetch_and_verify_tuf_catalog, fetch_and_verify_tuf_catalog_with_roots,
@@ -534,6 +544,11 @@ impl ExtensionRegistry {
             allowed_payloads: vec![Payload::Resource],
         });
         let _ = reg.register(ExtensionPointDescriptor {
+            id: PROCESS_TASK_POINT.into(),
+            host_id: "autoedit".into(),
+            allowed_payloads: vec![Payload::Resource],
+        });
+        let _ = reg.register(ExtensionPointDescriptor {
             id: DIFF_FILTER_POINT.into(),
             host_id: "autoedit".into(),
             allowed_payloads: vec![Payload::Resource, Payload::Source, Payload::Abc],
@@ -629,6 +644,11 @@ impl ExtensionRegistry {
                 package.permissions(),
             )?;
             crate::editor_tab::validate_editor_tab_permissions(
+                &contrib.point,
+                contrib.payload,
+                package.permissions(),
+            )?;
+            crate::task::validate_process_task_permissions(
                 &contrib.point,
                 contrib.payload,
                 package.permissions(),

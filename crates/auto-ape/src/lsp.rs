@@ -105,7 +105,7 @@ pub struct LspServerSpec {
     pub initialization_options: Option<serde_json::Value>,
 }
 
-fn contains_shell_metachar(s: &str) -> bool {
+pub(crate) fn contains_shell_metachar(s: &str) -> bool {
     s.bytes()
         .any(|b| matches!(b, b'|' | b'&' | b';' | b'>' | b'<' | b'$' | b'`' | b'\n' | b'\r' | b'\0'))
 }

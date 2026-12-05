@@ -97,6 +97,10 @@ impl RustTrans {
                 "code_editor_ape_tab_event" => Some("a2r_std::ape::code_editor_ape_tab_event"),
                 "code_editor_ape_tab_close" => Some("a2r_std::ape::code_editor_ape_tab_close"),
                 "code_editor_ape_tab_view" => Some("a2r_std::ape::code_editor_ape_tab_view"),
+                "code_editor_ape_task_catalog" => Some("a2r_std::ape::code_editor_ape_task_catalog"),
+                "code_editor_ape_task_run" => Some("a2r_std::ape::code_editor_ape_task_run"),
+                "code_editor_ape_task_poll" => Some("a2r_std::ape::code_editor_ape_task_poll"),
+                "code_editor_ape_task_cancel" => Some("a2r_std::ape::code_editor_ape_task_cancel"),
                 // PLAN-716 组B: 帧时间戳（供②——VM 9918/9919 同源 a2r 臂）。
                 "frame_begin_ms" => Some("a2r_std::frame::begin_ms"),
                 "frame_present_ms" => Some("a2r_std::frame::present_ms"),
