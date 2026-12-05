@@ -3478,9 +3478,14 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     }
                     let bool_ret = matches!(
                         decl.resource().map(|r| &r.form),
-                        Some(ace_foreign_contract::ResourceForm::Pure {
-                            ret: ace_foreign_contract::ResOut::Bool
-                        })
+                        Some(
+                            ace_foreign_contract::ResourceForm::Pure {
+                                ret: ace_foreign_contract::ResOut::Bool
+                            } | ace_foreign_contract::ResourceForm::Fallible {
+                                out: Some(ace_foreign_contract::ResOut::Bool),
+                                ..
+                            }
+                        )
                     );
                     let ty = self.view.resolve_use_ty(e.ty)?;
                     let _ = ty;
