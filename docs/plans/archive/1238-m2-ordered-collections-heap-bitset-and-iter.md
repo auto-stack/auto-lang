@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1238
-status: execution_done        # drafting → executing → execution_done → reviewed → archived
+status: archived                # drafting → executing → execution_done → reviewed → archived
 plan_revision: 1
 feature_name: m2-ordered-collections-heap-bitset-and-iter
 author: []
@@ -25,7 +25,7 @@ affects:
   - experimental/ace/crates/core/src/source/packages/stdlib.rs
   - docs/specs/stdlib/design/ace-six-backend-matrix.md
   - docs/specs/stdlib/reference/ace-stdlib-api-reference.md
-current_step: 6
+current_step: 7
 total_steps: 7
 ---
 
@@ -57,18 +57,20 @@ total_steps: 7
 - [x] `T-04`: (`work`) 编写 `experimental/ace/crates/av/tests/cases/collections_iter_1238.rs` 并接入 `conformance.rs`。
 - [x] `T-05`: (`work`) 跑通 `collections_iter_1238`（AV/AC PE/A2R 三端）与 `stdlib_matrix_audit_1235`。
 - [x] `T-06`: (`work`) 跑通 `ace-core stdlib::tests`、`gen_ace_stdlib_api_docs.py --check` 与 `cargo t ace-stdlib ace-a2x`。
-- [ ] `T-07`: (`review` / `merge`) 完成独立复审、`--ff-only` 落主、归档 PLAN-1238 并更新 Design 74 & Roadmap §44（Wave 5 全收官），清理 worktree。
+- [x] `T-07`: (`review` / `merge`) 完成独立复审、`--ff-only` 落主、归档 PLAN-1238 并更新 Design 74 & Roadmap §44（Wave 5 全收官），清理 worktree。
 
 ## 4. 复审记录
 
 - `stage: new` | `plan_id: PLAN-1238` | `plan_revision: 1` | `outcome: pass`
 - `stage: work` | `plan_id: PLAN-1238` | `plan_revision: 1` | `outcome: pass`
-  - `collections_iter_1238`（`--features test-toolchain`）：**3/3 PASS**（`8.01s`）：
-    - `v01_collections_ext_av_ac`：`3.197s`，AC PE = `420,864` B（`411.0 KiB <= 512 KiB`，零 `sys.*`，零额外 DLL）
-    - `v02_iter_av_ac`：`2.818s`，AC PE = `224,256` B（`219.0 KiB <= 512 KiB`，零 `sys.*`，零额外 DLL）
-    - `v03_a2r_parity`：`8.011s`（`rustc --edition 2021` 冷编译执行，AV/AC/A2R 一致返回 `1238`）
-  - `stdlib_matrix_audit_1235`：**3/3 PASS**（`2.39s`，`modules=63`，`V-01 2.390s` / `V-02 0.004s` / `V-03 0.075s`）
-  - `ace-core --lib stdlib::tests`：**4/4 PASS**（`0.70s`）
+  - `collections_iter_1238`（`--features test-toolchain`）：**3/3 PASS**（`7.40s`）：
+    - `v01_collections_ext_av_ac`：`3.270s`，AC PE = `422,400` B（`412.5 KiB <= 512 KiB`，零 `sys.*`，零额外 DLL）
+    - `v02_iter_av_ac`：`2.964s`，AC PE = `224,256` B（`219.0 KiB <= 512 KiB`，零 `sys.*`，零额外 DLL）
+    - `v03_a2r_parity`：`7.395s`（`rustc --edition 2021` 冷编译执行，AV/AC/A2R 一致返回 `1238`）
+  - `stdlib_matrix_audit_1235`：**3/3 PASS**（`2.33s`，`modules=63`，`V-01 2.329s` / `V-02 0.003s` / `V-03 0.086s`）
+  - `ace-core --lib stdlib::tests`：**4/4 PASS**（`0.54s`）
   - `gen_ace_stdlib_api_docs.py --check`：**PASS**（`68,056` bytes）
   - `cargo t ace-stdlib ace-a2x`：**PASS**（exit `0`）
   - `collections.at` / `algo.at` 字节冻结零改动。
+- `stage: review+merge` | `plan_id: PLAN-1238` | `plan_revision: 1` | `outcome: pass (R1 NEEDS_FIX -> fixed & re-verified)`
+  - 独立只读复审（`15723a7c-1854-49cb-91f8-f18552938d42`）指出 `lru_hash_i32` 在 `|k| >= 810` 时 `i32` 乘法溢出；已改为 `i64` 安全取模并在 `V01` 补充 `100000` / `-99999` 键实测，重跑 `collections_iter_1238`（3/3）、`stdlib_matrix_audit_1235`（3/3）、`ace-core stdlib::tests`（4/4）与 `gen_ace_stdlib_api_docs.py --check` 全绿。

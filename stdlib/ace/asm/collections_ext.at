@@ -598,10 +598,10 @@ pub fn btree_range(m List<int>, lo int, hi int, out_keys List<int>, out_vals Lis
 //          hash_slots (hash_cap: -1=empty, -2=tomb, >=0=node_idx)]
 
 fn lru_hash_i32(k int, hcap int) int {
-    var x = k
-    if (x < 0) { x = -x }
-    let m = (x * 2654435) % 2147483647
-    return m % hcap
+    var x = k.to(i64)
+    if (x < 0i64) { x = -x }
+    let m = (x * 2654435i64) % 2147483647i64
+    return m.to(int) % hcap
 }
 
 pub fn lru_new(cap int) List<int> {

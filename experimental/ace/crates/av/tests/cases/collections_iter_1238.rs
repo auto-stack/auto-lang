@@ -297,6 +297,8 @@ fn main() int {
     if (lru_has(lru, 2) || !lru_has(lru, 1) || !lru_has(lru, 3) || !lru_has(lru, 4)) { return 408 }
     if (lru_put(lru, 3, 33) != 0 || lru_len(lru) != 3) { return 409 }
     if (!lru_remove(lru, 1) || lru_len(lru) != 2) { return 410 }
+    if (lru_put(lru, 100000, 100) != 1 || lru_put(lru, -99999, 99) != 2) { return 412 }
+    if (lru_get(lru, 100000, lv) != CEXT_OK() || lru_get(lru, -99999, lv) != CEXT_OK()) { return 413 }
     if (lru_clear(lru) != CEXT_OK() || lru_len(lru) != 0) { return 411 }
 
     // 5. StrMap (FNV-1a + rehash + Str->int + Str->Str + Unicode + tombstone)

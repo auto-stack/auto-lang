@@ -34,6 +34,6 @@
 ## 3. 跨端实测基线（`collections_iter_1238`）
 
 - 验证用例：`experimental/ace/crates/av/tests/cases/collections_iter_1238.rs`（AV / AC PE / A2R 三端一致返回 `1238`，零 `sys.*`，零额外系统 DLL，单测均 `<= 10.0s`）：
-  - `collections_iter_1238_v01_collections_ext_av_ac`：`3.197s`，AC PE = `420,864` B（`411.0 KiB <= 512 KiB`）
-  - `collections_iter_1238_v02_iter_av_ac`：`2.818s`，AC PE = `224,256` B（`219.0 KiB <= 512 KiB`）
-  - `collections_iter_1238_v03_a2r_parity`：`8.011s`（AV/AC/A2R 三端一致 `value:1238`）
+  - `collections_iter_1238_v01_collections_ext_av_ac`：`3.270s`，AC PE = `422,400` B（`412.5 KiB <= 512 KiB`）
+  - `collections_iter_1238_v02_iter_av_ac`：`2.964s`，AC PE = `224,256` B（`219.0 KiB <= 512 KiB`）
+  - `collections_iter_1238_v03_a2r_parity`：`7.395s`（AV/AC/A2R 三端一致 `value:1238`）

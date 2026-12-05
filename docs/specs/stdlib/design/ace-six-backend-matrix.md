@@ -94,5 +94,5 @@
   - `bm_collections_algo`（`memstorage + collections + algo`）：`77,824` B（`76.0 KiB`，零 `sys.*`，零 `ws2_32/advapi32/bcrypt`）
   - `bm_digest_crypto`（`bytes + digest + crypto`）：`121,856` B（`119.0 KiB`，零 `sys.*`，零 `ws2_32/advapi32/bcrypt`）
   - `bm_reactor_taskgroup`（`cancel + reactor + taskgroup`）：`86,016` B（`84.0 KiB`，零 `sys.*`，零 `ws2_32/advapi32/bcrypt`）
-  - `v01_collections_ext`（`bytes + conv + text + collections_ext`）：`420,864` B（`411.0 KiB`，零 `sys.*`，零 `ws2_32/advapi32/bcrypt`）
+  - `v01_collections_ext`（`bytes + conv + text + collections_ext`）：`422,400` B（`412.5 KiB`，零 `sys.*`，零 `ws2_32/advapi32/bcrypt`）
   - `v02_iter`（`bytes + text + collections_ext + iter`）：`224,256` B（`219.0 KiB`，零 `sys.*`，零 `ws2_32/advapi32/bcrypt`）
