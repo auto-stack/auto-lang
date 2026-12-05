@@ -7727,3 +7727,40 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **先于 PLAN-1164（A/B 实证）**：直接向主检出未改动的 `D:/autostack/auto-lang/experimental/ace/target/debug/mn-worker.exe`（2026-12-03 构建，位于 `master@0b27422453`）逐条提交这 5 条源码的 `ac/mir-native-language-v1` 请求，全部返回完全相同的 `{"code":"mn.unsupported.place","message":"place element must be Copy (i32/bool)"}`。回归窗口在 PLAN-1170（`0072d136d3`）之后与 PLAN-1164 之前的他方合入（`D-1190-04` 合并后首见同源）。
 - **owner**：`PLAN-1068` / `ace-native`（与 `D-1190-04` 合并排查 `closures_lower.rs` / `hir_adapter.rs` 面向 `Option`/非 Copy place 的 lowering 变更）。
 - **关闭记录（2026-12-04，PLAN-1068 `a40d5c8002`）**：`driver.rs:1008-1011,1201-1206` 改传 `entry` 并调用 `units_from_checked_with_platform`；`closures_driver.rs:108-124` 在 `platform || (language && !entry.is_empty())` 时先 `prune_units` 剪掉未被调用的接枝辅助函数（如 `__std_text_replace`）再做布局准入（`closures_lower::admit_layouts_impl` 对可达 `Place` 仍严格要求 `I32 | Bool`）。实测 `closures_t04_1170` **3/3 PASS**，`case-ac-language-parity` **408/408 PASS**（0 fail，0 error，396 skip，1225 not_run）。
+
+## D-1142-21 — PLAN-1142 有界收口后的 CL 余量：T-08/T-09 与 T-06/T-07 余量移交后续计划（OPEN，2026-12-05 PLAN-1142 r7/r8 用户裁定）
+
+- **现状**：AAC Gen1 CL 矩阵（`language.suite.ad`，645 行）在 `cf388cea78` 上 **208 PASS / 17 FAIL / 399 named_gap / 0 adapter_error**。未过行不是 PLAN-1142 的通过项。
+- **移交项**（计划内已核实边界，见 PLAN-1142 r8 裁定节与 T-06/T-07/T-08/T-09 条目的「移交边界」）：
+  1. 跨调用效果/异常/异步（约 96 行）：`aac/mir/base_ir.at` 与 `base_abc.at` 无 `try`/`catch`/`yield`/调度指令，需线格式与运行时接线。
+  2. FFI 入口（约 72 行，其中 67 行 `python-*`）：`gen1-worker.rs` 恒 `external_provider: None`、不路由 `NativeScheduler`。
+  3. 泛型 enum 类型；类型上的模板方法（`Math.scale<int,2>(21)` 一族，`pending-work/templates` 约 20 行）；`instance.*` 余量与 `type.unresolved` 约 52 行。
+  4. 运算符重载正向调用路径（`tensor-forward` 等三行停 `hir.unsupported`）；列表 HOF 与 `List<T>.new` 的 lowering；`self.xs[i] = v`；lambda 捕获 `self`；`ops.methods.1136.declared-on-a-builtin` 的码对齐；`legacy.14_borrow.017_str_slice_mixed`（脚本顶层 `is` 不命中）。
+  5. 捕获闭包在 native 车道的 `EnvGet`（`gen1.native-closure-env`，owner PLAN-972）。
+- **关闭条件**：以上各项由后续计划（编号待分配）落地并在矩阵上转为 PASS；PLAN-1143 的完整验收须覆盖 17 条 FAIL 与 399 行 named_gap。
+
+## D-1142-22 — `gen1_corpus_sweep_ac_native_probes` 的 10 s 门在 master 上已超门（OPEN，2026-12-05 PLAN-1142 实测）
+
+- **现象**：`ace-aac-gen1` 固定组的语料扫描门（`experimental/ace/tests/aac-gen1/tests/gen1.rs`，`elapsed <= 10.0`）在空载机器上隔离单跑仍红。PLAN-1142 分支 16.10 / 12.12 s；**master `dd5e064491` + 桥接修复** 以同一方式准备 gen1 树单跑 14.34 / 13.18 / 17.38 s。PLAN-1142 合并 master 之前（12-04 上午）隔离重放为 8.18 s 通过。
+- **归因**：master 上已红，非 PLAN-1142 引入。成因未单独证实（推断为语料中 `ac-native` 探针数量随其它计划增长；每条探针都经完整 Gen1 链编译执行）。样本各仅 2–3 次。
+- **同族**：`aac1046_corpus_text`（`conformance.rs`，8 s 门）隔离 6.0–6.2 s，固定组并集内 8.2 s 超门——余量薄，并集并行调度下抖动。
+- **处置**：门槛未改。需 owner 决定是按探针数重定该门的预算形态，还是把扫描拆成按文件的独立计时；在决定前 `ace-aac-gen1` 固定组在该机器上不能作为绿门。历史记录中把它记为「负载归因」的条目（PLAN-1142 §8 多处）以本条为准。
+
+## D-1142-23 — AAC 实例化实现（片七 `52fd61f6cd`）的复审遗留（OPEN，2026-12-05 PLAN-1142 r8 复审）
+
+- **别名指向泛型 record 实例的变通**：`semantic_driver.at` `expand_instances` 对 `type A = Box<int>` 报 `instance.unsupported`（`alias_of_type_application`）。根因是实例 pass 删除模板声明并物化 `Box_i32`，但不改写别名声明；求解器登记表（`resolve_type_code` 沿别名解析）与重解析后的 nominal 身份不一致（`mir.aggregate-field-type` / `mir.return-type`）。正确修法：类型 pass 一并改写别名声明。
+- **F-10**：`instances_expand.at` `concrete_fn_text` 的 `empty_values` 未使用，且以 `paged_new()` 作 `rec_args` 传给 `resolve_type_code`；若此处新驻留应用名，`rec_dir` 会记下已丢弃列表的偏移。现无消费者受影响；修法需改函数签名与调用方。
+- **F-11**：`instances_solve.at` `explicit_iargs` 对无法解析的类型实参返回内部码 -100（经 `discover_demands` 原样上抛为 `internal.semantic`），缺具名诊断。
+- **F-12**：`instances_core.at` `resolve_type_code` 在 `sub_tpl >= 0` 且 `sub_values` 为空时 `paged_get` 越界读（`arg_parts` 有同形守卫）；现有调用方均填满。
+- **F-13**：`instances_solve.at` `local_let_code` 按行序首配、不识别作用域遮蔽与先声明后使用；每个标识符实参扫全表行数，最坏平方级（有 fuel，退化为预算拒绝）。
+- **F-14**：`instances_types.at` `run_type_pass` 的跨模块使用点改写只按短模块名后缀匹配，且替换只用短名；模块短名相撞会改错。函数体内的使用点不登记 `use_pairs`，仅在函数体内使用模板的模块其 `use` 行会被空白化而实例文本仍引用具体名。
+- **F-15**：实例文本不再做拼写归一（保留 `i32`/`Str` 原样，注释称为有意），金样输出随之变化。
+- **F-16**：风格项——`instances_core.at` 七个新函数 `) int  {` 双空格、`call_shape_code` 重复读同一行、`concrete_arg_suffix` 冗余判断、`use_pairs` 收集循环缺 `take_step`。
+- **F-17**：F-3（`self = …`）与别名守卫均无仓内回归用例。
+- **其它**：T-03 的全树 `gen-next` Boot 仅在显式 4200 s 预算下通过，默认 900 s 下无通过记录（默认预算保持不改，沿 PLAN-1068 r18 待裁项）。r7 复审的债务候选全文见 `docs/plans/reports/1142-review-r7.md` §8。
+
+## D-1223-01 — `MnError::MirVerify` 未在 `aac-bridge::native_failure` 覆盖，master 构建破损（修复随 PLAN-1142 合入，待 PLAN-1223 核对，2026-12-05）
+
+- **现象**：PLAN-1223 提交 `3300c6cb6a` 新增 `MnError::MirVerify { .. }` 后，`experimental/ace/crates/aac-bridge/src/execution.rs` 的 `native_failure` 对 `&MnError` 的匹配不再穷尽（E0004），master 上 `ace-aac-bridge` 及依赖它的 `prepare-gen1` 无法构建。
+- **处置**：`24a0dc8c8d`（PLAN-1142 分支）补 `MirVerify { .. } => FailureKind::Admission`，与 `abc_admission_failure` 对同类校验失败的映射一致；七个变体已全覆盖。随 PLAN-1142 合入 master。
+- **待核对**：PLAN-1223 自身的收尾记录是否已知该破损；若 1223 在别处另有修法，合并时以一处为准。
