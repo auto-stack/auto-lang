@@ -10844,13 +10844,23 @@ impl<'a> Engine<'a> {
                 let mut try_nodes: Vec<u32> = Vec::new();
                 let mut catch_nodes: Vec<u32> = Vec::new();
                 for ch in self.cx.children(inner) {
-                    if self.rule_name_of(ch) != "age-on-branch-stmt" {
-                        continue;
-                    }
-                    if self.cx.span_of(ch).start >= catch_at {
-                        catch_nodes.push(ch);
-                    } else {
-                        try_nodes.push(ch);
+                    let rule = self.rule_name_of(ch);
+                    if rule == "age-on-try-body" {
+                        for stmt_ch in self.cx.children(ch) {
+                            if self.rule_name_of(stmt_ch) == "age-on-branch-stmt" {
+                                if self.cx.span_of(stmt_ch).start >= catch_at {
+                                    catch_nodes.push(stmt_ch);
+                                } else {
+                                    try_nodes.push(stmt_ch);
+                                }
+                            }
+                        }
+                    } else if rule == "age-on-branch-stmt" {
+                        if self.cx.span_of(ch).start >= catch_at {
+                            catch_nodes.push(ch);
+                        } else {
+                            try_nodes.push(ch);
+                        }
                     }
                 }
                 Some(ComponentStmt::Try {

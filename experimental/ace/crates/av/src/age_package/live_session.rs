@@ -2846,5 +2846,104 @@ widget App {
             "unexpected rendered view: {rendered}"
         );
     }
+
+    #[test]
+    fn p1216_w5m_age_on_try_body_executes_try_catch_and_empty_catch() {
+        use ace_av_core::http_client::{HttpFailure, HttpProvider};
+        struct FailHttp;
+        impl HttpProvider for FailHttp {
+            fn http_start(&mut self, _: &str, _: &str, _: Option<&str>) -> u64 {
+                1
+            }
+            fn http_poll(&mut self, _: u64) -> Option<Result<String, HttpFailure>> {
+                Some(Err(HttpFailure::Request("boom".into())))
+            }
+        }
+        let src = r#"
+widget App {
+    msg { RunOk, RunFailHttp, RunEmptyCatch }
+    model {
+        var x int = 0
+    }
+    on {
+        .RunOk -> {
+            try {
+                .x = 42
+            } catch {
+                .x = -1
+            }
+        }
+        .RunFailHttp -> {
+            try {
+                let _d = Http.get_json("http://127.0.0.1:1/fail")
+                .x = 99
+            } catch {
+                .x = -1
+            }
+        }
+        .RunEmptyCatch -> {
+            try {
+                .x = 7
+            } catch { }
+        }
+    }
+    view { text .x {} }
+}
+"#;
+        let input = PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: "main".into(),
+            source: src.into(),
+            provider: None,
+        };
+        let compiled = compile_age_package_widget_runtime(
+            std::slice::from_ref(&input),
+            "app::main",
+            LegacyWidgetAlias::Accept,
+            &[PACKAGES_CAPABILITY.into()],
+        )
+        .expect("try/catch widget must compile");
+        let program = WidgetProgram::prepare(&compiled, "app::main").expect("prepare");
+        let limits = ExecLimits::default();
+        let provider = Arc::new(Mutex::new(FailHttp));
+        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let session = program
+            .open_with_http_worker(1, 0, &limits, provider.clone(), Duration::from_secs(1))
+            .expect("open");
+
+        session.dispatch("RunOk", &[], &limits).expect("RunOk");
+        let v1 = format!(
+            "{:?}",
+            session
+                .package_view(&compiled.description, &compiled.widget_refs, &limits)
+                .unwrap()
+        );
+        assert!(v1.contains("42"), "try body must run: {v1}");
+
+        session
+            .with_http_worker(provider, cancel, Duration::from_secs(1), || {
+                session.dispatch("RunFailHttp", &[], &limits)
+            })
+            .expect("RunFailHttp");
+        let v2 = format!(
+            "{:?}",
+            session
+                .package_view(&compiled.description, &compiled.widget_refs, &limits)
+                .unwrap()
+        );
+        assert!(v2.contains("-1"), "catch body must run on http failure: {v2}");
+
+        session
+            .dispatch("RunEmptyCatch", &[], &limits)
+            .expect("RunEmptyCatch");
+        let v3 = format!(
+            "{:?}",
+            session
+                .package_view(&compiled.description, &compiled.widget_refs, &limits)
+                .unwrap()
+        );
+        assert!(v3.contains("7"), "try with empty catch must run: {v3}");
+    }
 }
 
