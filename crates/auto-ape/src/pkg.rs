@@ -60,6 +60,7 @@ impl Contribution {
                 | crate::ui::UI_PANEL_POINT
                 | crate::ui::UI_STATUS_POINT
                 | crate::ui::UI_SETTINGS_POINT
+                | crate::ui::UI_EDITOR_TAB_POINT
                 | crate::lsp::LANG_INTELLIGENCE_POINT
                 | crate::lsp::LANG_LSP_POINT
                 | crate::diff::DIFF_FILTER_POINT

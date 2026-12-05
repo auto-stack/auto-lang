@@ -2554,6 +2554,10 @@ impl Codegen {
                             || name == "code_editor_ape_action"
                             || name == "code_editor_ape_diff_catalog"
                             || name == "code_editor_ape_diff"
+                            || name == "code_editor_ape_tab_open"
+                            || name == "code_editor_ape_tab_event"
+                            || name == "code_editor_ape_tab_close"
+                            || name == "code_editor_ape_tab_view"
                         {
                             // Plan 673 T-01 / PLAN-1198 / PLAN-1227 / PLAN-1239: JSON String returns
                             self.last_expr_type = ObjectType::String;

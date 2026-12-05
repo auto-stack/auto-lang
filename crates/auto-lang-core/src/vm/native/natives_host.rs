@@ -582,6 +582,68 @@ pub fn shim_code_editor_ape_diff(task: &mut AutoTask, vm: &AutoVM) -> Result<(),
     Ok(())
 }
 
+/// `code_editor_ape_tab_open(plugin_id, tab_type, init_json) -> String` — PLAN-1241.
+pub fn shim_code_editor_ape_tab_open(task: &mut AutoTask, vm: &AutoVM) -> Result<(), VMError> {
+    // Args push left-to-right: pop right-to-left.
+    let init_json = pop_string_arg(task, vm);
+    let tab_type = pop_string_arg(task, vm);
+    let plugin_id = pop_string_arg(task, vm);
+    let json = match vm.native_interface.code_editor_provider() {
+        Some(provider) => provider.ape_tab_open(&plugin_id, &tab_type, &init_json),
+        None => "{\"ok\":false,\"tab_id\":\"\",\"plugin_id\":\"\",\"tab_type\":\"\",\"title\":\"\",\"status\":\"closed\",\"request_gen\":0,\"view\":null,\"host_action\":null,\"err\":\"ape host disabled\"}".to_string(),
+    };
+    let idx = vm.add_string(json.into_bytes());
+    vm.rc_push_str_idx(task, idx as usize);
+    Ok(())
+}
+
+/// `code_editor_ape_tab_event(tab_id, action, payload_json) -> String` — PLAN-1241.
+pub fn shim_code_editor_ape_tab_event(task: &mut AutoTask, vm: &AutoVM) -> Result<(), VMError> {
+    let payload_json = pop_string_arg(task, vm);
+    let action = pop_string_arg(task, vm);
+    let tab_id = pop_string_arg(task, vm);
+    let json = match vm.native_interface.code_editor_provider() {
+        Some(provider) => provider.ape_tab_event(&tab_id, &action, &payload_json),
+        None => format!(
+            "{{\"ok\":false,\"tab_id\":{},\"plugin_id\":\"\",\"tab_type\":\"\",\"title\":\"\",\"status\":\"closed\",\"request_gen\":0,\"view\":null,\"host_action\":null,\"err\":\"ape host disabled\"}}",
+            serde_json::to_string(&tab_id).unwrap_or_else(|_| "\"\"".into())
+        ),
+    };
+    let idx = vm.add_string(json.into_bytes());
+    vm.rc_push_str_idx(task, idx as usize);
+    Ok(())
+}
+
+/// `code_editor_ape_tab_close(tab_id) -> String` — PLAN-1241.
+pub fn shim_code_editor_ape_tab_close(task: &mut AutoTask, vm: &AutoVM) -> Result<(), VMError> {
+    let tab_id = pop_string_arg(task, vm);
+    let json = match vm.native_interface.code_editor_provider() {
+        Some(provider) => provider.ape_tab_close(&tab_id),
+        None => format!(
+            "{{\"ok\":false,\"tab_id\":{},\"closed\":false,\"err\":\"ape host disabled\"}}",
+            serde_json::to_string(&tab_id).unwrap_or_else(|_| "\"\"".into())
+        ),
+    };
+    let idx = vm.add_string(json.into_bytes());
+    vm.rc_push_str_idx(task, idx as usize);
+    Ok(())
+}
+
+/// `code_editor_ape_tab_view(tab_id) -> String` — PLAN-1241.
+pub fn shim_code_editor_ape_tab_view(task: &mut AutoTask, vm: &AutoVM) -> Result<(), VMError> {
+    let tab_id = pop_string_arg(task, vm);
+    let json = match vm.native_interface.code_editor_provider() {
+        Some(provider) => provider.ape_tab_view(&tab_id),
+        None => format!(
+            "{{\"ok\":false,\"tab_id\":{},\"plugin_id\":\"\",\"tab_type\":\"\",\"title\":\"\",\"status\":\"closed\",\"request_gen\":0,\"view\":null,\"host_action\":null,\"err\":\"ape host disabled\"}}",
+            serde_json::to_string(&tab_id).unwrap_or_else(|_| "\"\"".into())
+        ),
+    };
+    let idx = vm.add_string(json.into_bytes());
+    vm.rc_push_str_idx(task, idx as usize);
+    Ok(())
+}
+
 /// `clipboard_text() -> String` (empty when the clipboard is unavailable).
 pub fn shim_clipboard_text(task: &mut AutoTask, vm: &AutoVM) -> Result<(), VMError> {
     match vm.native_interface.clipboard_text_provider() {
@@ -1230,5 +1292,131 @@ mod plan1239_ape_diff_tests {
         let rs = String::from_utf8_lossy(&sink.body);
         assert!(rs.contains("a2r_std::diff::code_editor_ape_diff_catalog()"));
         assert!(rs.contains("a2r_std::diff::code_editor_ape_diff("));
+    }
+}
+
+#[cfg(test)]
+mod plan1241_ape_tab_tests {
+    use super::*;
+    use crate::vm::{
+        ffi::VMConvertible,
+        host_capabilities::{
+            CodeEditorCursorDto, CodeEditorHostProvider, CodeEditorScrollOffsetDto,
+        },
+        virt_memory::VirtualFlash,
+    };
+    use std::sync::Arc;
+
+    struct MockTabProvider;
+    impl CodeEditorHostProvider for MockTabProvider {
+        fn text(&self, _: &str) -> Option<String> { None }
+        fn delta(&self, _: &str) -> Option<String> { None }
+        fn edit(&self, _: &str, _: usize, _: usize, _: &str) -> bool { false }
+        fn cursor(&self, _: &str) -> Option<CodeEditorCursorDto> { None }
+        fn find(&self, _: &str) -> bool { false }
+        fn set_text(&self, _: &str, _: &str) -> bool { false }
+        fn load_file(&self, _: &str, _: &str) -> Option<i64> { None }
+        fn save(&self, _: &str, _: &str) -> bool { false }
+        fn set_cursor(&self, _: &str, _: usize, _: usize) -> bool { false }
+        fn scroll_offset(&self, _: &str) -> CodeEditorScrollOffsetDto { Default::default() }
+        fn scroll_to(&self, _: &str, _: f64, _: f64) -> bool { false }
+        fn fold_toggle(&self, _: &str, _: usize) -> bool { false }
+        fn fold_hidden_count(&self, _: &str) -> usize { 0 }
+        fn undo(&self, _: &str) -> bool { false }
+        fn redo(&self, _: &str) -> bool { false }
+        fn select_all(&self, _: &str) -> bool { false }
+        fn cut(&self, _: &str) -> Option<bool> { None }
+        fn copy(&self, _: &str) -> Option<bool> { None }
+        fn paste(&self, _: &str) -> Option<bool> { None }
+        fn ape_tab_open(&self, plugin_id: &str, tab_type: &str, init_json: &str) -> String {
+            serde_json::json!({
+                "ok": true,
+                "tab_id": "ape-tab-1",
+                "plugin_id": plugin_id,
+                "tab_type": tab_type,
+                "init_json": init_json,
+                "status": "active",
+                "err": ""
+            })
+            .to_string()
+        }
+        fn ape_tab_event(&self, tab_id: &str, action: &str, payload_json: &str) -> String {
+            serde_json::json!({
+                "ok": true,
+                "tab_id": tab_id,
+                "action": action,
+                "payload_json": payload_json,
+                "status": "active",
+                "err": ""
+            })
+            .to_string()
+        }
+        fn ape_tab_close(&self, tab_id: &str) -> String {
+            serde_json::json!({"ok": true, "tab_id": tab_id, "closed": true, "err": ""}).to_string()
+        }
+        fn ape_tab_view(&self, tab_id: &str) -> String {
+            serde_json::json!({"ok": true, "tab_id": tab_id, "status": "active", "err": ""}).to_string()
+        }
+    }
+
+    #[test]
+    fn ape_tab_shims_and_vm_end_to_end() {
+        let vm = AutoVM::new(VirtualFlash::new_with_code(vec![]), 1024);
+        vm.set_code_editor_provider(Arc::new(MockTabProvider));
+        let mut task = AutoTask::new(1, 1024, 0);
+
+        "acme.csv".to_owned().push_to_stack(&mut task, &vm).unwrap();
+        "csv-diff".to_owned().push_to_stack(&mut task, &vm).unwrap();
+        "{}".to_owned().push_to_stack(&mut task, &vm).unwrap();
+        shim_code_editor_ape_tab_open(&mut task, &vm).unwrap();
+        let open_v: serde_json::Value =
+            serde_json::from_str(&String::pop_from_stack(&mut task, &vm).unwrap()).unwrap();
+        assert_eq!(open_v["tab_id"], "ape-tab-1");
+        assert_eq!(open_v["plugin_id"], "acme.csv");
+        assert_eq!(open_v["tab_type"], "csv-diff");
+
+        "ape-tab-1".to_owned().push_to_stack(&mut task, &vm).unwrap();
+        "page".to_owned().push_to_stack(&mut task, &vm).unwrap();
+        "{\"offset\":10}".to_owned().push_to_stack(&mut task, &vm).unwrap();
+        shim_code_editor_ape_tab_event(&mut task, &vm).unwrap();
+        let ev_v: serde_json::Value =
+            serde_json::from_str(&String::pop_from_stack(&mut task, &vm).unwrap()).unwrap();
+        assert_eq!(ev_v["action"], "page");
+
+        "ape-tab-1".to_owned().push_to_stack(&mut task, &vm).unwrap();
+        shim_code_editor_ape_tab_view(&mut task, &vm).unwrap();
+        let view_v: serde_json::Value =
+            serde_json::from_str(&String::pop_from_stack(&mut task, &vm).unwrap()).unwrap();
+        assert_eq!(view_v["status"], "active");
+
+        "ape-tab-1".to_owned().push_to_stack(&mut task, &vm).unwrap();
+        shim_code_editor_ape_tab_close(&mut task, &vm).unwrap();
+        let close_v: serde_json::Value =
+            serde_json::from_str(&String::pop_from_stack(&mut task, &vm).unwrap()).unwrap();
+        assert_eq!(close_v["closed"], true);
+
+        let code = r#"fn main() {
+  let o = code_editor_ape_tab_open("acme.csv", "csv-diff", "{}")
+  let e = code_editor_ape_tab_event("ape-tab-1", "sort", "{}")
+  let v = code_editor_ape_tab_view("ape-tab-1")
+  let c = code_editor_ape_tab_close("ape-tab-1")
+  print(o)
+  print(e)
+  print(v)
+  print(c)
+}"#;
+        let (_res, out) = crate::run_with_capture(code).unwrap();
+        assert!(out.contains("\"err\":\"ape host disabled\""));
+    }
+
+    #[test]
+    fn a2r_transpiler_emits_ape_tab_builtins() {
+        let code = "#[vm]\nfn code_editor_ape_tab_open(p str, t str, i str) str\n#[vm]\nfn code_editor_ape_tab_event(id str, a str, p str) str\n#[vm]\nfn code_editor_ape_tab_close(id str) str\n#[vm]\nfn code_editor_ape_tab_view(id str) str\nfn probe() str {\n  let o = code_editor_ape_tab_open(\"p\", \"t\", \"{}\")\n  let e = code_editor_ape_tab_event(\"id\", \"a\", \"{}\")\n  let v = code_editor_ape_tab_view(\"id\")\n  return code_editor_ape_tab_close(\"id\")\n}\n";
+        let sink = crate::trans::rust::transpile_rust("probe", code).unwrap();
+        let rs = String::from_utf8_lossy(&sink.body);
+        assert!(rs.contains("a2r_std::ape::code_editor_ape_tab_open("));
+        assert!(rs.contains("a2r_std::ape::code_editor_ape_tab_event("));
+        assert!(rs.contains("a2r_std::ape::code_editor_ape_tab_view("));
+        assert!(rs.contains("a2r_std::ape::code_editor_ape_tab_close("));
     }
 }

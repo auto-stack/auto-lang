@@ -491,6 +491,52 @@ pub trait CodeEditorHostProvider: Send + Sync {
             hide_unimportant,
         )
     }
+    /// 9943：PLAN-1241 打开 `ui.editor_tab/v1` 主区插件页签实例，返回快照 JSON。
+    fn ape_tab_open(&self, _plugin_id: &str, _tab_type: &str, _init_json: &str) -> String {
+        "{\"ok\":false,\"tab_id\":\"\",\"plugin_id\":\"\",\"tab_type\":\"\",\"title\":\"\",\"status\":\"closed\",\"request_gen\":0,\"view\":null,\"host_action\":null,\"err\":\"ape host disabled\"}".to_string()
+    }
+    /// 9944：PLAN-1241 向指定 `tab_id` 派发交互事件，返回更新后快照 JSON。
+    fn ape_tab_event(&self, tab_id: &str, _action: &str, _payload_json: &str) -> String {
+        serde_json::json!({
+            "ok": false,
+            "tab_id": tab_id,
+            "plugin_id": "",
+            "tab_type": "",
+            "title": "",
+            "status": "closed",
+            "request_gen": 0,
+            "view": serde_json::Value::Null,
+            "host_action": serde_json::Value::Null,
+            "err": "ape host disabled",
+        })
+        .to_string()
+    }
+    /// 9945：PLAN-1241 关闭并回收指定 `tab_id` 页签实例。
+    fn ape_tab_close(&self, tab_id: &str) -> String {
+        serde_json::json!({
+            "ok": false,
+            "tab_id": tab_id,
+            "closed": false,
+            "err": "ape host disabled",
+        })
+        .to_string()
+    }
+    /// 9946：PLAN-1241 查询指定 `tab_id` 当前视图快照 JSON。
+    fn ape_tab_view(&self, tab_id: &str) -> String {
+        serde_json::json!({
+            "ok": false,
+            "tab_id": tab_id,
+            "plugin_id": "",
+            "tab_type": "",
+            "title": "",
+            "status": "closed",
+            "request_gen": 0,
+            "view": serde_json::Value::Null,
+            "host_action": serde_json::Value::Null,
+            "err": "ape host disabled",
+        })
+        .to_string()
+    }
 }
 
 /// 进程级默认 code editor host provider（显式注册；None = 未注册 → shim

@@ -18,7 +18,7 @@ fn to_hex(bytes: &[u8]) -> String {
     out
 }
 
-/// Five supported scaffold templates for `auto ape init`.
+/// Supported scaffold templates for `auto ape init`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum DevTemplate {
@@ -27,6 +27,9 @@ pub enum DevTemplate {
     Command,
     UiPanel,
     Lsp,
+    DiffFilter,
+    DiffProvider,
+    EditorTab,
 }
 
 impl DevTemplate {
@@ -37,6 +40,9 @@ impl DevTemplate {
             "command" => Ok(Self::Command),
             "ui-panel" | "ui_panel" => Ok(Self::UiPanel),
             "lsp" => Ok(Self::Lsp),
+            "diff-filter" | "diff_filter" => Ok(Self::DiffFilter),
+            "diff-provider" | "diff_provider" => Ok(Self::DiffProvider),
+            "editor-tab" | "editor_tab" => Ok(Self::EditorTab),
             other => Err(Error::Manifest(format!("unknown dev template: {other}"))),
         }
     }
@@ -48,6 +54,9 @@ impl DevTemplate {
             Self::Command => "command",
             Self::UiPanel => "ui-panel",
             Self::Lsp => "lsp",
+            Self::DiffFilter => "diff-filter",
+            Self::DiffProvider => "diff-provider",
+            Self::EditorTab => "editor-tab",
         }
     }
 }
@@ -146,6 +155,30 @@ pub fn init_plugin_project(
                 "autoedit",
                 "  permissions: [\"process.lsp\"]\n",
                 "fn lsp_id() str {\n    return \"demo-lsp\"\n}\n",
+            ),
+            DevTemplate::DiffFilter => (
+                r#"    { id: "diff-filter", point: "diff.filter/v1", language: "all", suffixes: [".at"], payload: "resource", file: "diff_filter.json" }"#,
+                "payload/diff_filter.json",
+                r#"{"schema":"ape.diff-filter/v1","rules":[{"id":"ws-trim","kind":"ignore_leading_trailing_ws"}]}"#,
+                "autoedit",
+                "",
+                "fn filter_id() str {\n    return \"ws-trim\"\n}\n",
+            ),
+            DevTemplate::DiffProvider => (
+                r#"    { id: "diff-provider", point: "diff.provider/v1", language: "json", suffixes: [".json"], payload: "source", file: "provider.at" }"#,
+                "payload/provider.at",
+                "fn main(input str) str {\n    return \"{\\\"mode\\\":\\\"canonical_lines\\\",\\\"lines_a\\\":[],\\\"lines_b\\\":[],\\\"orig_line_a\\\":[],\\\"orig_line_b\\\":[]}\"\n}\n",
+                "autoedit",
+                "  permissions: [\"code.abc\"]\n",
+                "fn main(input str) str {\n    return \"{\\\"mode\\\":\\\"canonical_lines\\\",\\\"lines_a\\\":[],\\\"lines_b\\\":[],\\\"orig_line_a\\\":[],\\\"orig_line_b\\\":[]}\"\n}\n",
+            ),
+            DevTemplate::EditorTab => (
+                r#"    { id: "editor-tab", point: "ui.editor_tab/v1", language: "all", suffixes: [".csv"], payload: "resource", file: "editor_tab.json" }"#,
+                "payload/editor_tab.json",
+                r#"{"tab_type":"demo-tab","title":"Demo Tab","supports_multiple_instances":true,"view":{"kind":"text","value":"Hello Editor Tab"}}"#,
+                "autoedit",
+                "  permissions: [\"ui.render\"]\n",
+                "fn main(input str) str {\n    return \"{\\\"view\\\":{\\\"kind\\\":\\\"text\\\",\\\"value\\\":\\\"Hello Editor Tab\\\"}}\"\n}\n",
             ),
         };
 
