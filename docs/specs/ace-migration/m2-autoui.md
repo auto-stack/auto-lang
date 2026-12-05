@@ -1505,3 +1505,13 @@ Tauri 桌面工程（`render: "tauri"`）的生成、构建、启动、权限与
 - **package 视图由宿主承载（`D-1074-02` 已按对称口径裁定关闭，2026-12-03 PLAN-1068）**：`a2r_overlay` 保留 package 引擎的整页 view/text/list 投影，A2R 负责 state/handlers（PLAN-1192 已交 `038-minesweeper` A2R 真窗 `engine=a2r`/`frames_rendered=42`/`elements=175`/`states=17`/`dispatch_log=2` 实证）。2026-12-03 用户裁定：接受 `a2r_overlay` 对称口径（与 AC `D-1097-05` 一致）满足 W3 静态/标量页 required；仅在 A2R handler 改写列表/记录且视图依赖读回时另立状态读回项，不再据此阻塞 W3/1068。
 - **交互覆盖为代表性**：80 页均有真窗帧/零错误；A2R 派发只在上述 5–7 页实证，其余页未逐页注入交互。W2 的逐页交互分母不自动继承到 W3。
 - **982 CLI 联验**：W3 交生成/宿主/证据；`auto gen/build/run` 的公开 CLI 联合结果仍归 982（其 Iced 工程验收以本收据来源为准）。
+
+### 2026-12-06 PLAN-1249 桌面 A2R 模块车道修复
+
+- **落地提交**：`auto-lang master @ a01d7ae5fe8287354130489569bb41d40679ec51`、`auto-ui master @ deb0d921649657288cf9021c682e7d3d3b47ebf4`（承接 [PLAN-1249](../../plans/archive/1249-ace-a2r-desktop-module-lane.md)，解除 `D-984-08`）。
+- **记录/文本 A2R 车道（`ace-a2x-core` / `ace-a2x-rust`）**：
+  - `semantic_view.rs` 在 `TextRecord` 域准入单位效果 `Stmt::Eval`，新增 `has_text_scan()` 标识；
+  - `lower.rs` 新增 `#[inline(never)]` 冷函数 `lower_eval_stmt`（显式拒绝丢弃 `StrOwned`/`Record`/`List`/`Variant` 拥有值）与 `lower_text_scan_call`（`__ace_text_find` 等文本查找族）；
+  - `rt.rs` / `module.rs` / `provider.rs` 按需追加 `RT_TEXT_SCAN` 运行时助手（仅在 `has_text_scan()` 为真时追加，其余产物字节不变）。
+- **模块缓存身份（`auto-ui-runtime/src/ui/ace_a2r_guest.rs`）**：`AceA2rGuestEngine::package_stem()` 将包图 SHA-256 前 16 位十六进制摘要并入模块 stem（`load_package` 与 `build_package_module` 共用），避免同名 `app::app` 入口互相覆盖或误拒。
+- **验证门**：`cargo t ace-a2x` PASS（`run-9_m8h_bc`）；`ace-a2x-core` + `ace-a2x-rust` 55/56 PASS（唯一红 `p11_depth_budget_named_rejection` 经主干基线对照同为默认 `nextest` 栈深基线红）；`auto-ui-runtime` 4/4 PASS（3.12s）。
