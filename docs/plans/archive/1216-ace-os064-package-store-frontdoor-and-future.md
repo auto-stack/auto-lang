@@ -170,7 +170,7 @@ archived_at: 2026-12-06
 - **既有红（均在 1216 首波之前的提交 `a4756b8632` 上以同一断言复现，不归本计划）**：
   - `plan1072_component_style::p1072_untyped_scalar_field_stays_rejected`（core）
   - `plan981_grammar_scope::p981_grammar_ids_match_the_recorded_frozen_values`（Closures/Aggregates/Scheduler，D-1190-05）
-  - `plan981_age_package_av::p107_chart_empty_model_list_uses_the_handler_record_shape`、`p107_legacy_chart_label_reads_snapshot_the_list_text`（av；二分首坏提交 `4c94c839b3`，PLAN-1063）
+  - `plan981_age_package_av::p107_chart_empty_model_list_uses_the_handler_record_shape`、`p107_legacy_chart_label_reads_snapshot_the_list_text`（av；前一条已登记为 D-1097-19，2026-12-01 即在干净 master 上红）
 
 **产品原入口（AC-02 后半）**：`auto-ui-tool --internal-vm-exec-ace` 的逐 App 实测由下游
 auto-os PLAN-064 执行并留有收据（该计划已归档 103/103，见其 `docs/reports/plan-064-ace-migration-closeout.md`）。
@@ -206,12 +206,16 @@ auto-os PLAN-064 执行并留有收据（该计划已归档 103/103，见其 `do
 
 ## 遗留与债务候选（本计划不修）
 
-1. `docs/plans/KNOWN-DEBT-AND-RISKS.md` 在主检出有他人未提交的整文件改动且编码损坏，本计划未写该台账；
-   下列候选待台账恢复后登记。
-2. **strict 包面负控红**（PLAN-1063 `4c94c839b3` 起）：普通 `node` 包中裸 `List = []` 的视图逃逸被放行、
-   混合形状 `push` 不再失败（`p107_chart_*` 两条）。owner：PLAN-1063 / age-package strict 面。
-3. **文法冻结漂移** D-1190-05 仍 OPEN（Closures/Aggregates/Scheduler），使逐行冻结循环短路；
+已登记进 `docs/plans/KNOWN-DEBT-AND-RISKS.md`（仅暂存本计划条目的独立提交，未动他人在该文件的未提交改动）：
+
+1. **D-1097-19 后继**：strict 包面两条负控红——普通 `node` 包中裸 `List = []` 的视图逃逸被放行、
+   混合形状 `push` 不再失败（`p107_chart_*` 两条）。首条 2026-12-01 已登记，本次补记姊妹用例；
+   归口不变（PLAN-981/PLAN-1168 一线）。
+   更正：收尾过程中曾按二分把首坏提交记为 PLAN-1063 的 `4c94c839b3`，该结论不成立
+   （`git bisect start` 把起点直接判好而未实测，且 D-1097-19 证明 12-01 已红）；可靠事实仅为
+   "在 1216 首波之前的 `a4756b8632` 上以同一断言复现"。
+2. **D-1216-01**：子组件未知参数名与错类型参数被静默接受（1216 之前即如此）。
+3. **D-1216-02**：`p1072_untyped_scalar_field_stays_rejected` 既有红，此前未具名登记。
+4. **D-1216-03**（CLOSED）：本计划的文法冻结值漏重冻，已在 `1764c00db9` / `1246c3e3b7` 关闭。
+5. **文法冻结漂移** D-1190-05 仍 OPEN（Closures/Aggregates/Scheduler），使逐行冻结循环短路；
    owner 不变（PLAN-1182/1206）。
-4. **子组件未知参数被静默接受**：`Badge (label: .title, countx: .title)` 与错类型 `count: .title`
-   均编译通过（1216 之前即如此）。owner：age-package 子组件参数绑定。
-5. `p1072_untyped_scalar_field_stays_rejected` 既有红，未具名登记。

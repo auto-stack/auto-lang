@@ -6448,6 +6448,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   master 既有，PLAN-1097 的改动（只在 native lowering 与集合运行时）不触及该路径。
 - **归口**：PLAN-981/PLAN-1168 一线核是否为近次落主引入的回归，或断言已过时。未登记过。
 - **关闭条件**：该用例转绿，或按合同具名排除并记录理由。
+- **2026-12-06 后继（PLAN-1216 收尾门禁）**：同文件姊妹用例 `p107_chart_legacy_chart_label_reads_snapshot_the_list_text`（`plan981_age_package_av.rs:2117`，strict `node` 包中 `var selected List = []` 应以 `source.view-escape` 拒绝却编译通过）同为确定性红，属同一 strict 面放宽；两条在 PLAN-1216 首波之前的 `a4756b8632` 上以同一断言复现，不归 PLAN-1216，归口不变。
 
 ## D-1097-20 — 失败路径的回滚把状态根里的隐藏 cell 当文本克隆（**已关闭 2026-12-02：PLAN-1178 复测不可复现并钉为永久回归**）
 
@@ -7764,3 +7765,27 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **现象**：PLAN-1223 提交 `3300c6cb6a` 新增 `MnError::MirVerify { .. }` 后，`experimental/ace/crates/aac-bridge/src/execution.rs` 的 `native_failure` 对 `&MnError` 的匹配不再穷尽（E0004），master 上 `ace-aac-bridge` 及依赖它的 `prepare-gen1` 无法构建。
 - **处置**：`24a0dc8c8d`（PLAN-1142 分支）补 `MirVerify { .. } => FailureKind::Admission`，与 `abc_admission_failure` 对同类校验失败的映射一致；七个变体已全覆盖。随 PLAN-1142 合入 master。
 - **待核对**：PLAN-1223 自身的收尾记录是否已知该破损；若 1223 在别处另有修法，合并时以一处为准。
+
+## D-1216-01 — age-package 子组件的未知参数名与错类型参数被静默接受（OPEN，2026-12-06 PLAN-1216 收尾探针实测）
+
+- **现象**：`compile_age_package_widget_runtime` 对 `widget Badge (label: str = "init", count: int = 0)` 的使用点 `Badge (label: .title, countx: .title)`（未知参数名）与 `Badge (label: .title, count: .title)`（str 传给 int 参数）均返回 `Ok`。
+
+- **归因**：在 PLAN-1216 首波之前的 `a4756b8632` 上同样 `Ok`，早于 PLAN-1216。
+
+- **影响**：拼写错误的子组件参数不产生诊断，参数取默认值，运行期才暴露。
+
+- **owner**：age-package 子组件参数绑定。**关闭条件**：未知参数名与参数类型不符均产生具名诊断，并补正反例。
+
+## D-1216-02 — `p1072_untyped_scalar_field_stays_rejected` 在 master 既有红（OPEN，2026-12-06 PLAN-1216 收尾门禁实测）
+
+- **现象**：`ace-core` `plan1072_component_style::p1072_untyped_scalar_field_stays_rejected`（`plan1072_component_style.rs:1041`）以 "the age view-data expect names the boundary" 断言失败；`ace-core` 全量 conformance 长期按"2 条基线红"口头记录而未具名登记。
+
+- **归因**：在 PLAN-1216 首波之前的 `a4756b8632` 上以同一断言复现，早于 PLAN-1216。
+
+- **owner**：PLAN-1072 / age-component view-data。**关闭条件**：用例恢复绿（修正实现或按实际合同更新期望并留证）。
+
+## D-1216-03 — `p981_age_package_grammar_id_is_frozen` 曾因 PLAN-1216 Wave 5o 漏重冻而红（CLOSED，2026-12-06 PLAN-1216 收尾修复）
+
+- **现象**：Wave 5o（`85796eec81`）改 `auto-source.at` 后未重冻 age-package 哈希；另 Wave 5a/5c/5d/5l 改两面共用规则（`lbrace` `cut: true`、`age-handler-param-name`、`age-var-name`、`age-on-try-body` 等）使 age-component 哈希漂移而未重冻，且被 D-1190-05 的 Closures 首失短路掩盖。
+
+- **关闭记录**：`1764c00db9` 具名重冻 age-package `3077950b…→2277fcd2…` 与 age-component `c94f79d2…→256d235f…`；`1246c3e3b7` 新增独立用例 `p981_age_component_grammar_id_is_frozen`，不再依赖被短路的逐行循环。D-1190-05（Closures/Aggregates/Scheduler）本身仍 OPEN，owner 不变。
