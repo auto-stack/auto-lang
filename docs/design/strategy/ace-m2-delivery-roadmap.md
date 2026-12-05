@@ -120,7 +120,7 @@ ACE/Hello/AGE统一排程见§17：一个依赖总览、两个里程碑视图、
 | [981](../../plans/archive/981-ace-m2-age.md) | AGE Node直接接入ACE与AV开发及A2R游戏发行 | 960, 961, 962, 966, 967, 968, 969, 970, 972, 978, 979, 980, ag-examples/024, ag-examples/025, ag-examples/028, auto-ui/061, auto-ui/062, auto-ui/063, auto-ui/067, auto-ui/072 | 跨M2-A/B | drafting r12 / 0 of 34 |
 | [982](../../plans/982-ace-m2-man-gen.md) | AutoMan配置任务模板与生成器迁移 | 960, 964, 966, 969, 970, 971, 973, 976, 977, 978 | 跨M2-A/B | drafting r6 / 0 of 40 |
 | [983](../../plans/983-ace-m2-web.md) | Web服务嵌入与实际后端迁移 | 967, 968, 969, 974, 975, 978, 980, 982 | 跨M2-A/B | drafting r6 / 0 of 19 |
-| [984](../../plans/984-ace-m2-os-apps.md) | AutoOS全部应用与系统宿主迁移 | 959, 969, 970, 971, 972, 973, 974, 975, 977, 978, 980, 981, 982, 983, auto-os/064 | 跨M2-A/B | drafting r8 / 0 of 25 |
+| [984](../../plans/archive/984-ace-m2-os-apps.md) | AutoOS全部应用与系统宿主迁移 | 959, 969, 970, 971, 972, 973, 974, 975, 977, 978, 980, 981, 982, 983, auto-os/064 | 跨M2-A/B | drafting r8 / 0 of 25 |
 | [985](../../plans/985-ace-m2-certification.md) | M2两阶段验收与完整义务联合认证 | 971, 972, 973, 974, 975, 976, 977, 978, 984, 941 | 跨M2-A/B | drafting r10 / 0 of 14 |
 | [986](../../plans/986-ace-m2-release.md) | 独立发行安装升级与默认切换 | 985, 982 | M2-B | drafting r7 / 0 of 9 |
 | [987](../../plans/987-ace-m2-retirement.md) | 旧AutoVM A2X退役及M2终验 | 986, 985 | M2-B | drafting r7 / 0 of 9 |
@@ -219,7 +219,7 @@ S：grammar/core/source/query/Checked/HIR/MIR/公共资源事实；H：Cargo/固
 | [981](../../plans/archive/981-ace-m2-age.md) | r12，0/31 | SOURCE、SESSION、CONTENT、RUST、RUST2D与981/RUST3D、FUSION、LANGUAGE、AUDIT | Node完整语言/普通UI、双后端、两游戏发行及融合 |
 | [982](../../plans/982-ace-m2-man-gen.md) | r3，0/37 | CONFIG、EXEC、TEMPLATE、RUST、C、WEBTARGET、PY、GODOT、REVERSE、EXPORT、DEVSDK | 按真实命令/目标分批，保SDK与模板消费者 |
 | [983](../../plans/983-ace-m2-web.md) | r3，0/16 | PORT、AVSERVICE、GENERATED、CONSUMERS | 真实服务/生成工程及消费者，UI接口不反等整包 |
-| [984](../../plans/984-ace-m2-os-apps.md) | r4，0/25 | EMBED、SHELL、AI、CODER、CODERS、EDIT、CLOSURE | 通用嵌入/非manifest与OS064收据闭合 |
+| [984](../../plans/archive/984-ace-m2-os-apps.md) | r4，0/25 | EMBED、SHELL、AI、CODER、CODERS、EDIT、CLOSURE | 通用嵌入/非manifest与OS064收据闭合 |
 | [OS064](../../../../auto-os/docs/plans/064-ace-desktop-and-app-migration-batches.md) | r2，0/94 | HOST、A01–A28、ASSEMBLY（30批） | 桌面.at/Node根AV+A2R、28 App原业务/数据/模式及真实组合验收 |
 
 上表保留此前批次细化的修订与范围快照；以下数量/状态也属历史。当前范围/阶段见§2/§12，各Plan当前修订/进度见§23，不用历史计数调度。
@@ -356,7 +356,7 @@ UI080只做公共能力，AG029纯2D两田种植/生长/收获/最小存档和�
 | [981](../../plans/archive/981-ace-m2-age.md) r12 / 0 of 34 | 批次 LANGUAGE,PROOF,RUST,SESSION,SOURCE；T-01 | 批次 AUDIT,CONTENT,FUSION,RUST2D,RUST3D；T-05,T-06,T-07 | A=SOURCE/SESSION/RUST/LANGUAGE/PROOF；LANGUAGE-A验证不等CONTENT/RUST2D/RUST3D/FUSION/AUDIT。LANGUAGE原全产品组合义务由B/FUSION及AUDIT接收；A仍核完整语法/组件互操作，不能用最小例减范围。B=CONTENT/RUST2D/RUST3D/FUSION/AUDIT，消费A正式收据及原AG/UI所需接口。 |
 | [982](../../plans/982-ace-m2-man-gen.md) r6 / 0 of 40 | 批次 CONFIG,PROOF；T-01 | 批次 C,DEVSDK,EXEC,EXPORT,GODOT,PY,REVERSE,RUST,TEMPLATE,WEBTARGET；T-05,T-06,T-07 | A=CONFIG/PROOF；CONFIG只等960/964/969/973，PROOF补970/978；不等971整包、977/REVERSE或所有目标CLI。其他原批次全部B，消费M2A-08及原最小前置。 |
 | [983](../../plans/983-ace-m2-web.md) r6 / 0 of 19 | 批次 PORT,PROOF；T-01 | 批次 AVSERVICE,CONSUMERS,GENERATED；T-05,T-06,T-07 | A=PORT/PROOF，PORT只等967/968/969/974，PROOF补975/978；不等982/EXEC、980整包或四仓CONSUMERS。B=AVSERVICE/GENERATED/CONSUMERS，保完整原功能及四仓收据。 |
-| [984](../../plans/984-ace-m2-os-apps.md) r8 / 0 of 25 | 批次 EMBED；T-01 | 批次 AI,CLOSURE,CODER,CODERS,EDIT,SHELL；T-05,T-06,T-07 | A仅EMBED，按959/969/970/971-A/973/978消费通用接口；不等OS064整包、SHELL/AI/EDIT或产品全验。其余批次全部B，CLOSURE保OS/全生态终验。 |
+| [984](../../plans/archive/984-ace-m2-os-apps.md) r8 / 0 of 25 | 批次 EMBED；T-01 | 批次 AI,CLOSURE,CODER,CODERS,EDIT,SHELL；T-05,T-06,T-07 | A仅EMBED，按959/969/970/971-A/973/978消费通用接口；不等OS064整包、SHELL/AI/EDIT或产品全验。其余批次全部B，CLOSURE保OS/全生态终验。 |
 | [985](../../plans/985-ace-m2-certification.md) r10 / 0 of 14 | 原T任务（逐项见Plan） | 原T任务（逐项见Plan） | A由T-01、T-A01..A05、T-09以及T-08的能力/RG腿组成；A不等待984/CLOSURE、OS064/ASSEMBLY或本包B全产品任务。B原T-02/03/04/05/06/07及T-08全产品并集在M2A-08后完成，仍接986/987原安装退役门。 |
 | [986](../../plans/986-ace-m2-release.md) r7 / 0 of 9 | — | 原T任务（逐项见Plan） | 本包全部实现/验证/正式交付均在B，开工先消费M2A-08的已合入收据与原Plan依赖；A只允许只读准备。 |
 | [987](../../plans/987-ace-m2-retirement.md) r7 / 0 of 9 | — | 原T任务（逐项见Plan） | 本包全部实现/验证/正式交付均在B，开工先消费M2A-08的已合入收据与原Plan依赖；A只允许只读准备。 |
@@ -651,7 +651,7 @@ ASE是实际消费者而非ACE/AGE上游整体前置；它不复制FFI、Schema�
 | [981](../../plans/archive/981-ace-m2-age.md) | r12，drafting 0/34 | AGE Node直接前门/AV会话/A2R发行与完整语言 |
 | [982](../../plans/982-ace-m2-man-gen.md) | r6，drafting 0/40 | AutoMan配置/命令/模板/生成工程迁移 |
 | [983](../../plans/983-ace-m2-web.md) | r6，drafting 0/19 | Web宿主端口/动态与生成服务/真实消费者 |
-| [984](../../plans/984-ace-m2-os-apps.md) | r8，drafting 0/25 | 桌面与完整应用生态迁移覆盖/收据汇合 |
+| [984](../../plans/archive/984-ace-m2-os-apps.md) | r8，drafting 0/25 | 桌面与完整应用生态迁移覆盖/收据汇合 |
 | [985](../../plans/985-ace-m2-certification.md) | r10，drafting 0/14 | M2-A/B完整覆盖/守恒/联合认证 |
 | [986](../../plans/986-ace-m2-release.md) | r7，drafting 0/9 | 安装/升级/重定位/正式发行 |
 | [987](../../plans/987-ace-m2-retirement.md) | r7，drafting 0/9 | 默认接管/旧引擎禁用与移除后重建 |
@@ -952,7 +952,7 @@ B：980新增B-AV-I/V/R与981原域任务完成U01..06全部AV，交UI-W1-AV；1
 | 981／[MIN-A-AGE](../../plans/archive/981-ace-m2-age.md) | executing，3/34（整包） | 复用已交SOURCE；SESSION/LANGUAGE/PROOF的A子面：真实AV多模块Node、最小UI＋2D＋3D、事件/更新/关闭、资源与错误编辑恢复，独立R/fold。重核980已交NATIVE正式源，V_PENDING_INPUTS缺项逐接口认领；不等完整RUST/五view/全UI。 | A切片，保树 |
 | 982／[Man CONFIG＋PROOF](../../plans/982-ace-m2-man-gen.md) | drafting，0/37（整包） | T-01→CONFIG I/V/R→PROOF I/V/R；真实配置/包锁及最小CLI，分别独立审查并正式交接。 | A切片，保树 |
 | 983／[Web PORT＋PROOF](../../plans/983-ace-m2-web.md) | drafting，0/19（整包） | T-01→PORT I/V/R→PROOF I/V/R；真实AV与新A2R服务、独立HTTP/DB结果及资源关闭。不等982/EXEC、980/WEB或四仓CONSUMERS整包。 | A切片，保树 |
-| 984／[EMBED](../../plans/984-ace-m2-os-apps.md) | drafting，0/25（整包） | T-01→EMBED I/V/R：仓外独立consumer用公开ACE/SDK，多模块执行、跨session隔离、坏SDK/权限/更新恢复/关闭；不重造OS host。 | A切片，保树 |
+| 984／[EMBED](../../plans/archive/984-ace-m2-os-apps.md) | drafting，0/25（整包） | T-01→EMBED I/V/R：仓外独立consumer用公开ACE/SDK，多模块执行、跨session隔离、坏SDK/权限/更新恢复/关闭；不重造OS host。 | A切片，保树 |
 | [OS064](../../../../auto-os/docs/plans/064-ace-desktop-and-app-migration-batches.md) | drafting，0/97（整包） | T-01及HOST/PROOF各自A子面：真实OS启动/注册/激活/窗口链中的Node Hello/Counter、双实例/关闭/错协议，独立R/fold交IF-OS064-A-MIN；不等完整Notes/Clock/28App或完整AGE。 | A切片，保树 |
 | 985／[A汇总、复审和出口](../../plans/985-ace-m2-certification.md) | executing，4/14（整包） | T-08[A]及T-A03更新/运行真实r23分类矩阵与adapter，核所有正式输入→T-A04独立A复审→T-A05正式M2A-08；T-A01/A02/T-09已勾需核当前合同适用性，不能复用旧全绿冒新范围通过。 | A阶段，保树 |
 
@@ -1032,7 +1032,7 @@ B：980新增B-AV-I/V/R与981原域任务完成U01..06全部AV，交UI-W1-AV；1
 | [981](../../plans/archive/981-ace-m2-age.md) | executing，3/34 | EVENT-A已获批级review/pass并有正式来源；继续MIN-A-AGE完整UI＋2D＋3D的实际呈现/事件/资源/恢复、SESSION/LANGUAGE/PROOF对应A面独立复审/fold。新Counter/AV/A2R证据只复用已验范围，不能据3/34或单Counter判断A已全过。 | 仅A切片，保树 |
 | [982](../../plans/982-ace-m2-man-gen.md) | drafting，0/37 | T-01→CONFIG I/V/R→PROOF I/V/R：配置包锁/最小CLI真实见证。 | 仅A切片，保树 |
 | [983](../../plans/983-ace-m2-web.md) | drafting，0/19 | T-01→PORT I/V/R→PROOF I/V/R：真实AV/生成服务/HTTP与DB结果/资源。 | 仅A切片，保树 |
-| [984](../../plans/984-ace-m2-os-apps.md) | drafting，0/25 | T-01→EMBED I/V/R：仓外独立consumer使用公开session/候选SDK与错误恢复。 | 仅A切片，保树 |
+| [984](../../plans/archive/984-ace-m2-os-apps.md) | drafting，0/25 | T-01→EMBED I/V/R：仓外独立consumer使用公开session/候选SDK与错误恢复。 | 仅A切片，保树 |
 | [OS064](../../../../auto-os/docs/plans/064-ace-desktop-and-app-migration-batches.md) | drafting，0/97 | HOST[A]→PROOF[A]：真实OS启动/注册/激活/窗口链中的Node Hello/Counter双实例/关闭/错协议。 | 仅A切片，保树 |
 | [985](../../plans/985-ace-m2-certification.md) | executing，4/14 | 同步接收新来源、准备r24/r23矩阵与adapter；A-required全齐后T-08[A]/T-A03真实联合验证→T-A04独立review→T-A05正式M2A-08。 | A认证阶段，保树 |
 
@@ -1083,7 +1083,7 @@ review-69列R59-5/EXIT-CONTRACT/异步资源等为B余量的记录，必须按�
 | [981](../../plans/archive/981-ace-m2-age.md) | executing，3/34 | tier-1 A已终验/独立review并落主；985接其来源，再逐原r17 MIN-A-AGE UI＋2D＋3D/PROOF/资源/ROI义务核完整性。未见对应全组合正式收据的行保持待核，不按tier-1标签自动PASS/挪B，不先重复实施已交部分。 | 先接收/核差额，非重做tier-1 |
 | [982](../../plans/982-ace-m2-man-gen.md) | executing，1/37 | 已完成T-01；GAP-982-CONFIG-ACE硬前置：缺ACE config/document profile、文档值/canonical对象求值面；§10 Q-982-1待实现路由/owner裁定，CONFIG/PROOF I/V/R未交。 | 真实等待，不能按ready排 |
 | [983](../../plans/983-ace-m2-web.md) | drafting，0/19 | T-01→PORT I/V/R→PROOF I/V/R；最小967/968/969/974/975/978已交，不等982完整EXEC或980 WEB。 | 可先核接口并开A |
-| [984](../../plans/984-ace-m2-os-apps.md) | drafting，0/25 | T-01→EMBED I/V/R；最小959/969/970/971-A/973/978已交，实际仓外consumer/SDK与错误恢复不由底座归档代验。 | 可先核接口并开A |
+| [984](../../plans/archive/984-ace-m2-os-apps.md) | drafting，0/25 | T-01→EMBED I/V/R；最小959/969/970/971-A/973/978已交，实际仓外consumer/SDK与错误恢复不由底座归档代验。 | 可先核接口并开A |
 | [OS064](../../../../auto-os/docs/plans/064-ace-desktop-and-app-migration-batches.md) | drafting，0/97 | HOST[A]→PROOF[A]；取已交980 MIN-A-UI与实际969/970/978/库/平台接口，真实OS启动/注册/激活/双实例/关闭/错协议，不等完整981或OS产品。 | 可先核接口并开A |
 | [985](../../plans/985-ace-m2-certification.md) | executing，4/14 | 接新正式来源、清旧阻塞/矩阵/adapter/原子映射；余A-required与RG/1066/982缺口等真关闭后，T-08[A]/T-A03→T-A04独立review→T-A05正式M2A-08。 | 现在可整理，最终签发未就绪 |
 
@@ -1113,7 +1113,7 @@ B顺序继续：M2A-08后事件B producer短phase→所需AV/独立WEB消费；�
 |---|---|---|---|
 | [982](../../plans/982-ace-m2-man-gen.md) | executing，1/37 | 用户已选route C；auto-lang e4b2c06b4＋auto-man11fe79c双仓已落主；canonical m2-man-gen.md明确A delivered。同SDK配置读取＋显式ACE CLI执行/失败隔离已验，完整配置引擎迁ACE具名后移B。 | 移除旧CONFIG-ACE未实现的A阻塞，按用户新口径接RG-A01；1/37元数据滞后于A收据，不重做已交部分。 |
 | [983](../../plans/983-ace-m2-web.md) | executing，7/19 | PORT＋PROOF A七任务已正式交：auto-web bdc48e8＋auto-lang d43e7970f；m2-web.md在库。AV服务腿、显式ACE A2R零参返回handler子集与边界有独立结果。 | 不等整包19任务；取正式A来源，完整B服务/生成消费者不反卡A。 |
-| [984](../../plans/984-ace-m2-os-apps.md) | executing，4/25 | EMBED A已正式phase fold：f77d87722；m2-os-apps.md在库，仓外consumer/SDK/错误恢复证据已验。 | 不等完整OS生态/整包25任务；取正式EMBED A交接。 |
+| [984](../../plans/archive/984-ace-m2-os-apps.md) | executing，4/25 | EMBED A已正式phase fold：f77d87722；m2-os-apps.md在库，仓外consumer/SDK/错误恢复证据已验。 | 不等完整OS生态/整包25任务；取正式EMBED A交接。 |
 | [981](../../plans/archive/981-ace-m2-age.md) | executing，3/34 | tier-1 A review-69＋干净终验/逐批落主可接；完整r17 MIN-A-AGE组合/PROOF与延期/诊断适用性沿§41仍须逐行核。 | 来源接收不是再次等待980；有缺证才沿原A任务补最小验证，不自动免除/扩大范围。 |
 | [971](../../plans/971-ace-m2-tools.md) | executing，4/11 | A/PROOF已阶段交，B余量在途。 | 复用正式A来源，不等整包。 |
 | [977](../../plans/977-ace-m2-other-targets.md) | executing，4/10 | PY A已阶段交，REVERSE等B余量在途。 | 复用正式A来源，不等整包。 |

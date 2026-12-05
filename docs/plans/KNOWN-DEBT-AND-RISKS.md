@@ -15,11 +15,11 @@
 ## D-1188-01 — `auto-code-rs/auto` 与 `auto-coder/coder` 原工程依赖 28–50 项旧 `a2r-std` 运行时 API 与 `Map<K,V>`（CLOSED-BY-PLAN-1188，2026-12-04 复验闭合）
 
 - **现象**：PLAN-1188 P1+P2 共用前门合入时，两原工程可达闭包仍直接调用未接入的旧 `a2r-std` 原语与 `Map<K,V>`。
-- **解决**：[PLAN-1194](archive/1194-ace-a2r-package-stdlib-data-compat.md)（`6733a45153`）、[PLAN-1195](archive/1195-ace-a2r-controlled-host-streaming-network.md)（`7b17ff2ea2`）与 [PLAN-1188](archive/1188-ace-a2r-coder-project-frontdoor.md) P3 已交付类型化 `std.*` 按需装配与 `Map<K,V>` 合成，并在隔离源集上完成 `auto-code-rs/auto`（T-07，`CLOSURE_SHA256=40ca0a346a1016dc`，17 模块）与 `auto-coder/coder`（T-06，`CLOSURE_SHA256=96162e067b2b942f`，38 模块 + `pac.at`）的公开 CLI 生成（`engine=a2r`, `legacy_dispatches=0`）、独立 `rustc` 冷构建与全量运行验证。`.wt/lang-984` 下两产品的完整业务合同验收继续归 [PLAN-984](984-ace-m2-os-apps.md)（`B-CODER` / `B-CODERS`）。
+- **解决**：[PLAN-1194](archive/1194-ace-a2r-package-stdlib-data-compat.md)（`6733a45153`）、[PLAN-1195](archive/1195-ace-a2r-controlled-host-streaming-network.md)（`7b17ff2ea2`）与 [PLAN-1188](archive/1188-ace-a2r-coder-project-frontdoor.md) P3 已交付类型化 `std.*` 按需装配与 `Map<K,V>` 合成，并在隔离源集上完成 `auto-code-rs/auto`（T-07，`CLOSURE_SHA256=40ca0a346a1016dc`，17 模块）与 `auto-coder/coder`（T-06，`CLOSURE_SHA256=96162e067b2b942f`，38 模块 + `pac.at`）的公开 CLI 生成（`engine=a2r`, `legacy_dispatches=0`）、独立 `rustc` 冷构建与全量运行验证。`.wt/lang-984` 下两产品的完整业务合同验收继续归 [PLAN-984](archive/984-ace-m2-os-apps.md)（`B-CODER` / `B-CODERS`）。
 
 ## D-1188-02 — 两原工程源码接入对齐与剩余 AutoLang 语法/类型缺口（CLOSED-BY-PLAN-1188，2026-12-04 复验闭合）
 
-- **解决**：PLAN-1188 P3 在 `auto-lang` 主线补齐了 `types.at` 借用 `str→Str` 枚举载荷提升、`qual-ty`/`paren-generic-ty`/`var <name> <ty>`/`enum static fn`/空数组推导/`Map` 模板序与 `a2x-rust` 克隆/链接等全量前门与代码生成缺口，两工程 `std.*` 隔离适配集已通过 T-07 与 T-06 冷构建和真跑实测。`.wt/lang-984` 正式产品源切换与业务合同终验继续归 [PLAN-984](984-ace-m2-os-apps.md)。
+- **解决**：PLAN-1188 P3 在 `auto-lang` 主线补齐了 `types.at` 借用 `str→Str` 枚举载荷提升、`qual-ty`/`paren-generic-ty`/`var <name> <ty>`/`enum static fn`/空数组推导/`Map` 模板序与 `a2x-rust` 克隆/链接等全量前门与代码生成缺口，两工程 `std.*` 隔离适配集已通过 T-07 与 T-06 冷构建和真跑实测。`.wt/lang-984` 正式产品源切换与业务合同终验继续归 [PLAN-984](archive/984-ace-m2-os-apps.md)。
 
 ## D-1153-01 — 011 `--source`：组件入口差四项组件面能力（OPEN，2026-11-28 PLAN-1153 首轮登记，2026-11-29 用户裁定：011 按包面收据结案）
 

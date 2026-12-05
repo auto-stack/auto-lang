@@ -49,7 +49,7 @@
     - 10 模块嵌套参考工程经公开 CLI 发现、重定位一致、干净目录 `rustc` 冷构建与运行及 V-06 失败恢复已通（`plan1188_nested_project_cli` 1/1）；
     - **T-07（`auto-code-rs/auto`，17 模块，`CLOSURE_SHA256=40ca0a346a1016dc`）**：公开入口 `auto rust main.at` 一次完成（`11.03s`，`engine=a2r`, `a2r_dispatches=1`, `legacy_dispatches=0`，`rust/src SHA256=47fb9be87658a53f`），独立 `rustc --edition 2021` 冷构建 PASS（`7.64s`，`2,514,944` B），S1–S6 全行为验证与 V-06 失败保旧/恢复 PASS；Rust 参考 `ac-api/tools/runtime/cli` 155/155 PASS；
     - **T-06（`auto-coder/coder`，38 模块 + `pac.at`，`CLOSURE_SHA256=96162e067b2b942f`）**：双入口 `auto rust main.at`（`15.89s`，`rust/src SHA256=4d4b8c90ca8b102e`）与 `auto build`（`40.71s`）均一次完成（`engine=a2r`, `a2r_dispatches=1`, `legacy_dispatches=0`），独立 `rustc --edition 2021`（零额外 `-l`）冷构建 PASS（`48.96s`，`3,587,584` B），S1 CLI `--cli --prompt`（mock Anthropic SSE）、S2 Server `--serve`（`OPTIONS=204`, `GET /api/project/status=200`, `POST/GET /api/forge/sessions=200`）与 S3 V-06 双入口保旧/恢复 PASS；
-    - 两原工程完整产品业务合同验收继续交 [PLAN-984](../../plans/984-ace-m2-os-apps.md)（`B-CODER` / `B-CODERS`）。
+    - 两原工程完整产品业务合同验收继续交 [PLAN-984](../../plans/archive/984-ace-m2-os-apps.md)（`B-CODER` / `B-CODERS`）。
 - **桌面 Iced A2R CLI（与 PLAN-1074 联验）**：
   - `auto gen [--dir <d>] --render iced`（或 `pac.at` 声明 `render: "iced"`）经 `auto-ui-tool --features ace-vue`（`iced_a2r.rs` → `ace_a2r_guest::emit_module_source`）生成 `gen/front/iced/<stem>.a2rmod.rs` + `<stem>.a2rgen.json`（`schema: "a2r.gen/1"`, `engine: "a2r"`, `legacy_dispatches: 0`），不调用 `rustc`；编译前完成错误检查，坏源保旧。
   - `auto build --render iced` 经 `ace_a2r_guest::build_module_atomic` 在同级 staging 目录调用真实 `rustc --edition 2021 --crate-type cdylib` 编译并生成 `a2r.mod/1` 收据（绑定 `source_sha256` 与 `module.sha256`），促进阶段带旧产物快照回滚，失败逐字节保旧。

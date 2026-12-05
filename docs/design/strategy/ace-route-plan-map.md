@@ -267,7 +267,7 @@ Auto 定义张量 API、模型、优化器和训练流程。首版经 967 的 C 
 | [985 M2两阶段验收与完整义务联合认证](../../plans/985-ace-m2-certification.md) | 实施中 4/14 | 4/14 r16；T-01/T-A01/T-A02及T-09已交来源部分在推进，T-A03..A05仍等其余required能力/RG与973 File组合；M2A-08未签，不放行B |
 | [982 AutoMan配置任务模板与生成器迁移](../../plans/982-ace-m2-man-gen.md) | 草案 0/37 | r7：Godot三任务用户后置，0完成保持；A/CONFIG取960/964/969/973，A/PROOF再取970/978；当前重点缺973，不要求971/977的B整包先完 |
 | [983 Web服务嵌入与实际后端迁移](../../plans/983-ace-m2-web.md) | 草案 0/19 | 0/19；A真实Web证明仍需974/975、982与适用980/SDK来源，B全迁移保M2A-08；不因978已交直接判整包就绪 |
-| [984 AutoOS全部应用与系统宿主迁移](../../plans/984-ace-m2-os-apps.md) | 草案 0/25 | 0/25；A/EMBED与OS064 HOST/PROOF按实际A接口交接，B全App/CLOSURE后置；不把OS全部App归档作为985/A前置 |
+| [984 AutoOS全部应用与系统宿主迁移](../../plans/archive/984-ace-m2-os-apps.md) | 草案 0/25 | 0/25；A/EMBED与OS064 HOST/PROOF按实际A接口交接，B全App/CLOSURE后置；不把OS全部App归档作为985/A前置 |
 | [986 独立发行安装升级与默认切换](../../plans/986-ace-m2-release.md) | 草案 0/9 | 消费985候选及构建/Man接口，核仓外安装、升级/回滚、默认切换；不能把候选预认证当最终安装已验 |
 | [987 旧AutoVM A2X退役及M2终验](../../plans/987-ace-m2-retirement.md) | 草案 0/9 | 986相应正式结果→旧实现不可达→冻结重建/实际产品安装再核→M2终验；退役使受影响旧收据失效 |
 
@@ -443,7 +443,7 @@ AGE现状仍为UI058/AG023/AG030/AG031各0/10、UI080 3/10、AG029 2/10且用户
 | [981 AGE](../../plans/archive/981-ace-m2-age.md) | executing0/34；SOURCE接口已正式落主e352e462b | SOURCE剩余原A义务、SESSION、RUST、LANGUAGE、PROOF；最终原PROOF取980 PARITY及适用正式接口 | CONTENT、RUST2D/RUST3D、FUSION、AUDIT＋最终review/merge；M2A-08后，完整两游戏/生产融合不提前 |
 | [982 AutoMan](../../plans/982-ace-m2-man-gen.md) | drafting0/37 | CONFIG＋PROOF，不等全部CLI目标 | EXEC/TEMPLATE/RUST/C/生产WEBTARGET/PY/REVERSE/EXPORT/DEVSDK；按971/977相应来源等真实前置，最后全包收口 |
 | [983 Web](../../plans/983-ace-m2-web.md) | drafting0/19 | PORT＋PROOF，真实AV/生成服务接缝，消费974/975/978 | AVSERVICE、GENERATED、CONSUMERS完整生产链；CONSUMERS取982 EXEC与980 WEB，不等别的B整包无关项 |
-| [984 嵌入/生态](../../plans/984-ace-m2-os-apps.md) | drafting0/25 | EMBED，仓外真实候选SDK消费 | SHELL/AI/CODER/CODERS/EDIT＋CLOSURE；CLOSURE最终汇合OS064/981/982/983及其他原生态来源 |
+| [984 嵌入/生态](../../plans/archive/984-ace-m2-os-apps.md) | drafting0/25 | EMBED，仓外真实候选SDK消费 | SHELL/AI/CODER/CODERS/EDIT＋CLOSURE；CLOSURE最终汇合OS064/981/982/983及其他原生态来源 |
 | [OS064 桌面/App](../../../../auto-os/docs/plans/064-ace-desktop-and-app-migration-batches.md) | drafting0/97 | HOST＋PROOF，真实桌面宿主与Notes/Clock等规定见证 | A01–A28/ASSEMBLY及原桌面Node根/双Host/全业务；消费各App实际输入，不在A先开全28App |
 | [985 联合验收](../../plans/985-ace-m2-certification.md) | executing4/14 | T-01/T-A01/T-A02/T-09已交既有来源部分；T-08[A]＋全部required A/RG→T-A03→A04→A05正式交M2A-08 | T-02/03/04、T-08[B]及全包T-05/06/07；原完整产品/组合候选齐，不能拿A/RG代B |
 

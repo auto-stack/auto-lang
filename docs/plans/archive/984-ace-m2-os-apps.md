@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-984
-status: executing
+status: archived              # drafting → executing → execution_done → reviewed → archived
 feature_name: AutoOS全部应用与系统宿主迁移
 author: [Codex]
 created_at: 2026-11-06
 updated_at: 2026-12-06
-plan_revision: 20
-current_step: 23
+plan_revision: 21
+current_step: 25
 total_steps: 25
 depends_on: [PLAN-959, PLAN-969, PLAN-970, PLAN-971, PLAN-972, PLAN-973, PLAN-974, PLAN-975, PLAN-977, PLAN-978, PLAN-980, PLAN-981, PLAN-982, PLAN-983, PLAN-1188, PLAN-1194, PLAN-1195, PLAN-1249, auto-os/PLAN-064]
 supersedes_spec_components: [docs/specs/ace-migration/replacement-scope-and-evidence.md]
@@ -17,6 +17,8 @@ touched_goals: [GOAL-002]
 # [PLAN-984] AutoOS全部应用与系统宿主迁移
 
 ## 0. 变更摘要
+
+2026-12-06 r21。**归档（25/25，终态）**：用户裁定"984 归档"。T-06：Spec `m2-os-apps.md` 按现状沉淀；T-07：路径对账后删除 scope（56,435 文件 / 21.8 GiB）与 `lang-984` 工作树组（9 个仓、75G），具名保留 3 个交接件给 986。**带着归档的未决**（不阻本包，各有去处）：桌面五模块的 AC 车道在 1249 之后候选上未验证（`D-984-09` → 986）；`D-984-10`/UK-06 在 987 的接收记录未补；984 新增行在 4 个文件里的排版漂移未修；985 的面板与配置消费者登记接收未同步；`shell.at` 约 1/10 的启动期静默退出（`D-984-11`）；PLAN-1249 的 `ace-workspace` 整组未完整验证。
 
 2026-12-06 r20。T-05 最终复审通过（23/25）：0 Blocker；959 分母下归 984 的每一行都有已核实落主的证据，无空承诺、无变通补丁、无 unknown。`AC-CFG-HANDOFF` 据此勾选。归档前（T-06）须处理：Spec `m2-os-apps.md` 过期与缺节、`D-984-10`/UK-06 在 987 的接收记录、配置消费者登记交 985/B、4 个文件的排版漂移。余 T-06、T-07。
 
@@ -32,7 +34,7 @@ touched_goals: [GOAL-002]
 
 2026-12-02 r14。B-SHELL、B-AI 已正式阶段交付，按 §8 同步进度为 10/25。B-CODER/B-CODERS 共用的分层工程发现、包绑定与 A2R 语言前置归 [PLAN-1188](1188-ace-a2r-coder-project-frontdoor.md)。产品业务验收继续由本计划承担。B-EDIT 使用独立仓正式 AGE 入口，与 1188 并行；B-CLOSURE 可先对账，最终核各批和 OS064 正式结果。
 
-2026-11-19。图形 W2 由 [1097](archive/1097-ace-ac-autoui-w2-and-age-host.md) 交付。W1 完整范围取 1071 已交子面及其后继完整 AV 收据，W3 取 1074，1068 交三端最终验收。
+2026-11-19。图形 W2 由 [1097](1097-ace-ac-autoui-w2-and-age-host.md) 交付。W1 完整范围取 1071 已交子面及其后继完整 AV 收据，W3 取 1074，1068 交三端最终验收。
 
 ### 2026-11-19 · AutoMan UI 与导出接收范围
 
@@ -40,9 +42,9 @@ AutoMan UI 交接查 [982 的 Vue/Iced 双端](982-ace-m2-man-gen.md)：Web 取 
 
 ### 2026-11-19 · 980/981 后继接口
 
-980/981 作为已验基础来源。B 的 UI 接收 [1071](archive/1071-autoui-w1-av.md) 的 UI-W1-AV、[1097](archive/1097-ace-ac-autoui-w2-and-age-host.md) 的 UI-W2-AC 和 [1074](1074-autoui-w3-a2r.md) 的 UI-W3-A2R。实际 Vue/Tauri 模式取 [1072](1072-autoui-vue-web.md)/[1073](1073-autoui-tauri.md)，所用 AGE 产品域按[AGE 交付表](../design/strategy/age-m2-three-route-strategy.md#后继交付与消费)取实际来源/[1076](1076-age-a2r-game-2d.md)/[1077](1077-age-a2r-game-3d.md)。全量 OS 桌面仍由 OS064 独立交付。跨仓接收点是 auto-os/PLAN-064 的 §5 HOST/B-OS 和 A05..07 原 980/RUST 引用，分别按上述三波和 1074 工程接口核对；本计划保留正式收据消费与交接责任。
+980/981 作为已验基础来源。B 的 UI 接收 [1071](1071-autoui-w1-av.md) 的 UI-W1-AV、[1097](1097-ace-ac-autoui-w2-and-age-host.md) 的 UI-W2-AC 和 [1074](1074-autoui-w3-a2r.md) 的 UI-W3-A2R。实际 Vue/Tauri 模式取 [1072](1072-autoui-vue-web.md)/[1073](1073-autoui-tauri.md)，所用 AGE 产品域按[AGE 交付表](../../design/strategy/age-m2-three-route-strategy.md#后继交付与消费)取实际来源/[1076](1076-age-a2r-game-2d.md)/[1077](1077-age-a2r-game-3d.md)。全量 OS 桌面仍由 OS064 独立交付。跨仓接收点是 auto-os/PLAN-064 的 §5 HOST/B-OS 和 A05..07 原 980/RUST 引用，分别按上述三波和 1074 工程接口核对；本计划保留正式收据消费与交接责任。
 
-2026-11-16 r9（Godot/TS 范围历史）：依用户本轮裁定及[Design55 §5.1](../design/55-ace-m2-complete-language-and-product-replacement.md#51-m2目标范围裁定godot后置ts按生产消费闭包2026-11-16当前优先)，本包与OS064仍覆盖本版实际桌面/App/服务及required A/B职责；目标维度按本轮范围，不把Godot/TSCN或独立无消费的a2ts目标作为全App迁移的额外阻塞。现用 Vue Web、Iced、独立现役产品模式及 AGE 自有 2D/3D 仍完整保留，25任务不变。 本次只修订规划，未实施/测试/合入或恢复目标；新增验收尚未执行。
+2026-11-16 r9（Godot/TS 范围历史）：依用户本轮裁定及[Design55 §5.1](../../design/55-ace-m2-complete-language-and-product-replacement.md#51-m2目标范围裁定godot后置ts按生产消费闭包2026-11-16当前优先)，本包与OS064仍覆盖本版实际桌面/App/服务及required A/B职责；目标维度按本轮范围，不把Godot/TSCN或独立无消费的a2ts目标作为全App迁移的额外阻塞。现用 Vue Web、Iced、独立现役产品模式及 AGE 自有 2D/3D 仍完整保留，25任务不变。 本次只修订规划，未实施/测试/合入或恢复目标；新增验收尚未执行。
 
 2026-11-12 r8：按用户要求以963同等标准补本包具体输入/独立预期、类型与代码职责、旧AutoVM/A2R及真实消费者到ACE验证映射；原任务/AC/V/依赖/预算/阶段与进度保留。本轮只修订规划，不实施/建树/生成fixture/运行产品；旧历史记录不作当前完成证明。
 
@@ -52,12 +54,12 @@ AutoMan UI 交接查 [982 的 Vue/Iced 双端](982-ace-m2-man-gen.md)：Web 取 
 
 历史修订：2026-11-09 r5当前：用户正式拆M2为A语言/新库完善、B全产品替换；本包归属**跨M2-A/B**，以§5阶段合同为当前启动/验收边界。旧日期范围/义务不删，所有任务仍未执行；仅规划，不授权施工。
 
-历史修订：2026-11-07 r3：桌面/28应用实施正文拆至[auto-os/PLAN-064](../../../auto-os/docs/plans/064-ace-desktop-and-app-migration-batches.md)，本包保7个语言接口/非桌面消费者/总闭合批次。全部仅规划，原范围未删除。
+历史修订：2026-11-07 r3：桌面/28应用实施正文拆至[auto-os/PLAN-064](../../../../auto-os/docs/plans/archive/064-ace-desktop-and-app-migration-batches.md)，本包保7个语言接口/非桌面消费者/总闭合批次。全部仅规划，原范围未删除。
 历史修订：2026-11-09 r4：用户确认M2需实际承接AGE游戏、传统AutoUI App和AutoOS桌面本身。OS064 r2强化原桌面/Node根AV+A2R验收，本包CLOSURE接其真实收据，不能只核框架/28 App数量。25任务保留、drafting、0/25，仅规划，不另立OS迁移计划。
 
 逐产品迁移桌面shell/launcher/窗口/终端、Editor/Reader/Charts及全部实际App，含musk/down/服务/书稿工具、子模块固定版本、sdk副本和安装消费者；按能力分批收据，不修改业务删功能凑覆盖。
 
-设计与路线：[Design55](../design/55-ace-m2-complete-language-and-product-replacement.md)、[M2执行路线](../design/strategy/ace-m2-delivery-roadmap.md)。本包是拟议执行合同，非已实现声明。
+设计与路线：[Design55](../../design/55-ace-m2-complete-language-and-product-replacement.md)、[M2执行路线](../../design/strategy/ace-m2-delivery-roadmap.md)。本包是拟议执行合同，非已实现声明。
 
 ## 1. 目标
 
@@ -97,13 +99,13 @@ AutoMan UI 交接查 [982 的 Vue/Iced 双端](982-ace-m2-man-gen.md)：Web 取 
 
 用户要求细化其余ACE M2计划，复用已有研究/合同，仍只规划；本轮不创建实施树/集成分支、不执行T-01探针或产品/正式性能测试、不提交/合入/tag/发布、不改canonical Specs或legacy索引。945–948原M1-TAG及各A/B正式来源门均不因本次文档静态取材放行；既有实施证据/暂停/等待由原owner维护。
 
-取材语言主线读取基面 `f9fb3854beb3886338156cfa61d16f7f84893cc9`（不是所有外仓同SHA；各源hash如下，开工重核正式来源）；本包焦点：桌面与完整应用生态迁移覆盖/收据汇合。已读当前规范入口：[docs/specs/ace-migration/replacement-scope-and-evidence.md](../specs/ace-migration/replacement-scope-and-evidence.md)。下列是已核路径/结构的规划取材，不宣称逐符号全审或运行通过；旧函数同名/目录存在/历史组绿都不等于新ACE支持。
+取材语言主线读取基面 `f9fb3854beb3886338156cfa61d16f7f84893cc9`（不是所有外仓同SHA；各源hash如下，开工重核正式来源）；本包焦点：桌面与完整应用生态迁移覆盖/收据汇合。已读当前规范入口：[docs/specs/ace-migration/replacement-scope-and-evidence.md](../../specs/ace-migration/replacement-scope-and-evidence.md)。下列是已核路径/结构的规划取材，不宣称逐符号全审或运行通过；旧函数同名/目录存在/历史组绿都不等于新ACE支持。
 
-- [auto-os/host/desktop/src](../../../auto-os/host/desktop/src)：OS064独占真实桌面实施，本包不复制；目录职责已核，确切符号/闭包开工再核
+- [auto-os/host/desktop/src](../../../../auto-os/host/desktop/src)：OS064独占真实桌面实施，本包不复制；目录职责已核，确切符号/闭包开工再核
 
-- [auto-ui/crates/auto-ui-runtime/src](../../../auto-ui/crates/auto-ui-runtime/src)：公共宿主/嵌入接口；目录职责已核，确切符号/闭包开工再核
+- [auto-ui/crates/auto-ui-runtime/src](../../../../auto-ui/crates/auto-ui-runtime/src)：公共宿主/嵌入接口；目录职责已核，确切符号/闭包开工再核
 
-- [docs/specs/ace-migration/m2-denominator.md](../specs/ace-migration/m2-denominator.md)：959冻结分母/新增delta，不以manifest快照封顶；读取SHA256前16 `c3dd5491ec1395aa`
+- [docs/specs/ace-migration/m2-denominator.md](../../specs/ace-migration/m2-denominator.md)：959冻结分母/新增delta，不以manifest快照封顶；读取SHA256前16 `c3dd5491ec1395aa`
 
 ### 2026-11-16 用户目标范围修订与取材
 
@@ -119,7 +121,7 @@ Godot排除粒度是目标/consumer腿；同一旧源的普通Auto语义、AV/A2
 
 [982/B-CONFIG](982-ace-m2-man-gen.md)端到端承接GAP-982-CONFIG-ACE；本包不新建配置引擎。原25任务/已交EMBED A面保持，B-SHELL/AI/CODER/CODERS/EDIT按原CLI/构建最小表消费，其中实际配置读取使用IF-982-CONFIG-ACE的受检owned结果，重开/args/env/坏配置不改state与数据、修复后实际再读和业务结果均按原独立oracle核。
 
-CLOSURE逐产品登记真实配置入口/新SDK来源/平台与零旧求值事实，交985/B；OS064仍在三UI波后接产品，不反置为CONFIG或非UI CLI生产前置。不能用新CLI执行腿＋旧eval_config_with_vm的route C状态冒完整B迁移；旧A收据仍有效。见[设计](../design/ace-config-document-evaluation.md)。
+CLOSURE逐产品登记真实配置入口/新SDK来源/平台与零旧求值事实，交985/B；OS064仍在三UI波后接产品，不反置为CONFIG或非UI CLI生产前置。不能用新CLI执行腿＋旧eval_config_with_vm的route C状态冒完整B迁移；旧A收据仍有效。见[设计](../../design/ace-config-document-evaluation.md)。
 
 ### 三波/OS接收边界（本轮当前）
 
@@ -133,7 +135,7 @@ OS不依本包CLOSURE/985 B最终；本包CLOSURE单向收OS和原其他生态�
 
 ### M2阶段执行合同（当前优先）
 
-依据[Design55两阶段合同](../design/55-ace-m2-complete-language-and-product-replacement.md#16-m2两阶段正式合同与验证方法2026-11-09当前)；本包=跨M2-A/B。A仅EMBED，按959/969/970/971-A/973/978消费通用接口；不等OS064整包、SHELL/AI/EDIT或产品全验。其余批次全部B，CLOSURE保OS/全生态终验。
+依据[Design55两阶段合同](../../design/55-ace-m2-complete-language-and-product-replacement.md#16-m2两阶段正式合同与验证方法2026-11-09当前)；本包=跨M2-A/B。A仅EMBED，按959/969/970/971-A/973/978消费通用接口；不等OS064整包、SHELL/AI/EDIT或产品全验。其余批次全部B，CLOSURE保OS/全生态终验。
 
 | 阶段 | 当前任务归属（保原ID/义务） |
 |---|---|
@@ -184,9 +186,9 @@ marker
 
 085/SHELL 交付收据（2026-12-02，Windows 显式 AV）：
 
-- AutoShell `main` 已合入 `cf0c6b6b3c8e`，归档提交 `fcce9d3ffd02`。归档位于 [AutoShell PLAN-085](../../../auto-shell/docs/plans/archive/085-ace-av-windows-entrypoints.md)，当前规范位于 [AutoShell 脚本运行时](../../../auto-shell/docs/specs/script-runtime.md)。复验锁定 auto-lang `718fd3ec58fc` 与 auto-ai `2f60fb88bb6e`。
+- AutoShell `main` 已合入 `cf0c6b6b3c8e`，归档提交 `fcce9d3ffd02`。归档位于 [AutoShell PLAN-085](../../../../auto-shell/docs/plans/archive/085-ace-av-windows-entrypoints.md)，当前规范位于 [AutoShell 脚本运行时](../../../../auto-shell/docs/specs/script-runtime.md)。复验锁定 auto-lang `718fd3ec58fc` 与 auto-ai `2f60fb88bb6e`。
 - Windows CLI 27/27、真实控制台 6/6、AI 工具线程专项 1/1。同一二进制实跑 AutoVM 的初始化、注册、派发各 1 次，显式 AV 的 startup、插件、`source`、自动加载、提示符、编辑器、脚本、命令、嵌入和工具验证均无旧生命周期事件。
-- 隔离的 36 个示例含两份插件脚本，35 项存在差额，1 项在两个引擎上均因前置条件退出。逐项结果见归档 §8。语言首次诊断 34 项，覆盖返回标注、推断、入口重名、`while`、`Dyn` 迭代。余下一项为 `--no-exec` 的宿主策略呈现差异。依照 PLAN-1182 的脚本 profile 和入口并存合同复跑适用样例，再由 B-SHELL 验收剩余兼容要求。跨平台默认切换、GUI/外部嵌入消费者和彻底删除 AutoVM 见 [AutoShell 设计 041](../../../auto-shell/designs/041-ace-script-runtime.md)。
+- 隔离的 36 个示例含两份插件脚本，35 项存在差额，1 项在两个引擎上均因前置条件退出。逐项结果见归档 §8。语言首次诊断 34 项，覆盖返回标注、推断、入口重名、`while`、`Dyn` 迭代。余下一项为 `--no-exec` 的宿主策略呈现差异。依照 PLAN-1182 的脚本 profile 和入口并存合同复跑适用样例，再由 B-SHELL 验收剩余兼容要求。跨平台默认切换、GUI/外部嵌入消费者和彻底删除 AutoVM 见 [AutoShell 设计 041](../../../../auto-shell/designs/041-ace-script-runtime.md)。
 
 ### 984/AI：AI服务与工具执行桥
 改面（核存在）：`D:/autostack/auto-ai/Cargo.toml`；`D:/autostack/auto-ai/docs/specs/auto-ai-cli/shell-execution.md`。
@@ -496,7 +498,7 @@ deploy、disk-clean、du-top、jq-like、user-activity、validate。
 
 ### 具体输入、类型/代码设计与旧用例映射（2026-11-12，r8当前）
 
-**具体输入与期望。** 原件[auto-os/shell/desktop.at](../../../auto-os/shell/desktop.at)（下列节选L28–L75；完整源/模块/资源闭包仍是验收输入，不把截断程序当可运行fixture）：
+**具体输入与期望。** 原件[auto-os/shell/desktop.at](../../../../auto-os/shell/desktop.at)（下列节选L28–L75；完整源/模块/资源闭包仍是验收输入，不把截断程序当可运行fixture）：
 
 ```auto
 widget DesktopSurface {
@@ -560,9 +562,9 @@ struct ConsumerCoverage { entry: EntryIdentity, source: SourceId, engine_path: P
 
 | 实际代码owner | 本包具体职责与改面 |
 |---|---|
-| [auto-os/host/desktop/src](../../../auto-os/host/desktop/src) | OS064独占真实桌面实施，本包不复制 |
-| [auto-ui/crates/auto-ui-runtime/src](../../../auto-ui/crates/auto-ui-runtime/src) | 公共宿主/嵌入接口 |
-| [docs/specs/ace-migration/m2-denominator.md](../specs/ace-migration/m2-denominator.md) | 959冻结分母/新增delta，不以manifest快照封顶 |
+| [auto-os/host/desktop/src](../../../../auto-os/host/desktop/src) | OS064独占真实桌面实施，本包不复制 |
+| [auto-ui/crates/auto-ui-runtime/src](../../../../auto-ui/crates/auto-ui-runtime/src) | 公共宿主/嵌入接口 |
+| [docs/specs/ace-migration/m2-denominator.md](../../specs/ace-migration/m2-denominator.md) | 959冻结分母/新增delta，不以manifest快照封顶 |
 
 **状态、错误与资源。** 缺未登记consumer、旧engine可达、错pin/host/source或数据损坏须阻相应行；未知项不能因不在28快照而NA。 EMBED-A真实host proof，SHELL/AI/CODER/CODERS/EDIT/CLOSURE各原义务保；OS切片不等非桌面生态全包，源变只失效相关收据。 沿原数值宽度/长度字符串/平台适用性/受管预算，不从Rust/C默认行为猜Auto语义，不以timeout/缺工具冒语言反例。
 
@@ -570,10 +572,10 @@ struct ConsumerCoverage { entry: EntryIdentity, source: SourceId, engine_path: P
 
 | 原源码/测试/研究来源 | 保留的公开义务与新ACE验证 | 原期望/证据形态与读取身份 | 新ACE检查映射与原owner任务 |
 |---|---|---|---|
-| [auto-os/shell/desktop.at](../../../auto-os/shell/desktop.at) | 桌面真实协议源 | 无邻接expected；沿原loader/合同核，不补假绿；SHA256前16 `376b156d4f458699` | 拟ace.m2.p984.source01：consume-product-receipt（不重复实施）；负控/资源见V-DETAIL-02/03；原任务 B-EMBED-I/B-EMBED-V/B-CLOSURE-I/B-CLOSURE-V |
-| [auto-notes/src/front/app.at](../../../auto-notes/src/front/app.at) | Notes原业务/持久数据 | 无邻接expected；沿原loader/合同核，不补假绿；SHA256前16 `19f2c7af0e39a66a` | 拟ace.m2.p984.source02：consume-product-receipt（不重复实施）；负控/资源见V-DETAIL-02/03；原任务 B-EMBED-I/B-EMBED-V/B-CLOSURE-I/B-CLOSURE-V |
-| [auto-clock/src/front/app.at](../../../auto-clock/src/front/app.at) | Clock所有时钟模式 | 无邻接expected；沿原loader/合同核，不补假绿；SHA256前16 `84388e5a481552ca` | 拟ace.m2.p984.source03：consume-product-receipt（不重复实施）；负控/资源见V-DETAIL-02/03；原任务 B-EMBED-I/B-EMBED-V/B-CLOSURE-I/B-CLOSURE-V |
-| [auto-os/docs/plans/064-ace-desktop-and-app-migration-batches.md](../../../auto-os/docs/plans/064-ace-desktop-and-app-migration-batches.md) | 复用OS独占合同与各App独立clone，不重复实施 | 旧合同/研究/协议来源；不当实际运行PASS；SHA256前16 `a26910dd641815aa` | 原具名test/check或合同规则→V-DETAIL-01..04对应断言；T-01冻结完整ID，不当独立可运行源；原任务 B-EMBED-I/B-EMBED-V/B-CLOSURE-I/B-CLOSURE-V |
+| [auto-os/shell/desktop.at](../../../../auto-os/shell/desktop.at) | 桌面真实协议源 | 无邻接expected；沿原loader/合同核，不补假绿；SHA256前16 `376b156d4f458699` | 拟ace.m2.p984.source01：consume-product-receipt（不重复实施）；负控/资源见V-DETAIL-02/03；原任务 B-EMBED-I/B-EMBED-V/B-CLOSURE-I/B-CLOSURE-V |
+| [auto-notes/src/front/app.at](../../../../auto-notes/src/front/app.at) | Notes原业务/持久数据 | 无邻接expected；沿原loader/合同核，不补假绿；SHA256前16 `19f2c7af0e39a66a` | 拟ace.m2.p984.source02：consume-product-receipt（不重复实施）；负控/资源见V-DETAIL-02/03；原任务 B-EMBED-I/B-EMBED-V/B-CLOSURE-I/B-CLOSURE-V |
+| [auto-clock/src/front/app.at](../../../../auto-clock/src/front/app.at) | Clock所有时钟模式 | 无邻接expected；沿原loader/合同核，不补假绿；SHA256前16 `84388e5a481552ca` | 拟ace.m2.p984.source03：consume-product-receipt（不重复实施）；负控/资源见V-DETAIL-02/03；原任务 B-EMBED-I/B-EMBED-V/B-CLOSURE-I/B-CLOSURE-V |
+| [auto-os/docs/plans/064-ace-desktop-and-app-migration-batches.md](../../../../auto-os/docs/plans/archive/064-ace-desktop-and-app-migration-batches.md) | 复用OS独占合同与各App独立clone，不重复实施 | 旧合同/研究/协议来源；不当实际运行PASS；SHA256前16 `a26910dd641815aa` | 原具名test/check或合同规则→V-DETAIL-01..04对应断言；T-01冻结完整ID，不当独立可运行源；原任务 B-EMBED-I/B-EMBED-V/B-CLOSURE-I/B-CLOSURE-V |
 
 上表拟ID为可追踪规划键，尚未注册/执行；已有同义case/check优先复用并绑定，不重复累计；原支持域外的新语义先具名裁定。直接复用旧源码/公开行为断言与有效独立expected；旧VM opcode/对象布局、旧A2R生成全文金样保留给旧实现，不照搬为新后端唯一语义oracle。错误期望、空expected、仅parse/emit、句柄/内部显示编码分别登记；已知旧bug与规范冲突具名裁定，不能静默改expected或将全旧行为当新规范。表中hash为本轮读取快照（同轮修订的Plan按最终revision再核），不是永久固定接口；表为已核代表/已有研究入口，不是覆盖上限；沿原完整分母逐条映射，不以几份例子关闭本包全部原义务。
 
@@ -601,7 +603,7 @@ struct ConsumerCoverage { entry: EntryIdentity, source: SourceId, engine_path: P
 
 ### V-CFG-HANDOFF（本轮新增接收控制，未执行）
 
-沿[配置设计九行Case](../design/ace-config-document-evaluation.md#6-验证合同与旧用例映射)，在本包所用真实consumer/原测试入口验合法动态值及坏源/错SDK-context/零旧求值/失败保旧/修复下一次read；把route C legacy config冒ACE、只核same_sdk、缺source或仅用静态投影则拒绝。原V全部保留，不新造runner。实际未用配置的域不增加虚假依赖；原平台/ignore/输入规模保持。
+沿[配置设计九行Case](../../design/ace-config-document-evaluation.md#6-验证合同与旧用例映射)，在本包所用真实consumer/原测试入口验合法动态值及坏源/错SDK-context/零旧求值/失败保旧/修复下一次read；把route C legacy config冒ACE、只核same_sdk、缺source或仅用静态投影则拒绝。原V全部保留，不新造runner。实际未用配置的域不增加虚假依赖；原平台/ignore/输入规模保持。
 
 ### 阶段适用验证（新增合同、未执行）
 
@@ -659,7 +661,7 @@ struct ConsumerCoverage { entry: EntryIdentity, source: SourceId, engine_path: P
 
 ## 8. 执行步骤
 
-当前共25任务，23完成（2026-12-06；余 T-06、T-07）。下面是唯一当前执行清单；原ID/AC保留。任务按A/B分组，组内按§5实际前置选择就绪任务，不把行号当依赖。完整Plan只有原终态归档，A部分完成不清唯一树。
+当前共25任务，25完成（2026-12-06 归档）。下面是唯一当前执行清单；原ID/AC保留。任务按A/B分组，组内按§5实际前置选择就绪任务，不把行号当依赖。完整Plan只有原终态归档，A部分完成不清唯一树。
 
 ### M2-A：能力与必要真实验证
 
@@ -748,10 +750,11 @@ A交接：本组work/原正反例齐→独立复核相应A切片→按owner流�
 - [x] **T-05｜M2-B｜owner_stage: review｜AC-04**：核全部批次及OS正式交付与959分母，审遗漏/延期/workaround、warning/fmt/debug/Spec，unknown阻通过。
   [✅ 2026-12-06] 独立只读子代理最终复审（审 `master@43d20ba828`，禁改/禁构建）：**PASS，0 Blocker**。① **959 分母**：分母表 `m2-denominator.md` §6–§9 里归 984 的每一行都有已落主证据——6 个批次提交与 OS-064 的 35 条交付提交逐条重验为各仓默认分支的祖先；账外 4 行（F-05/09/10/13）与 F-15 零引用账齐；反向核对无静默出 scope（Godot 排除、按声明模式验收均为 §10 的显式裁定）。② **延期分类**：有裁定覆盖的 6 项；有 owner 且已接收的 `D-984-09`/`D-984-03`/UK-11/UK-12（986 r17）；**有 owner 未接收**——`D-984-10` 与 UK-06 交 987，987 文件无接收记录；无静默丢弃。③ **workaround/调试输出**：各批次新增行里 TODO/FIXME/HACK/`allow(dead_code)`/产品代码绝对路径/关掉新路径的特性开关均为 0；唯一新增的 `#[ignore]` 是 auto-ui 重型桌面测试的既定分层写法且实跑过。④ **卫生**：复审者不能编译，"零新增警告"只能依据各批复审记录，未独立核实；按提交时状态看，984 新增行在 4 个文件有纯排版性的 rustfmt 漂移（`av-core/src/widget_host.rs`、`av.rs`、`core/src/source/age_package/widget_runtime.rs`、`auto-lang-core/.../value_json.rs`），所在文件本就有大量既有漂移。⑤ **验收项**：AC-01..04、AC-06、AC-PHASE 与各批次 AC 按记录成立；AC-05 待 T-06/T-07。⑥ unknown：无（UK 13 行无 open）。**归档前须处理（T-06）**：Spec `m2-os-apps.md` 相对 r18/r19 过期——第 38/87/88 行仍写 B-CLOSURE-V/R 未闭、`D-984-08` 为在途边界，缺 B-CLOSURE 结果、配置消费者登记与 987 交接整节，OS-064 指针与 SD-01 哈希停在 `66661fd` 时期（`main` 已到 `313d336`），同一测试的 18/18、8/8、21/21 三个数字未标时期；`D-984-10`/UK-06 在 987 的接收记录；配置消费者登记交 985/B；4 个文件的排版漂移修掉或具名接受。**备注**：auto-coder 主检出有 1245 个未提交的生成文件，§10 裁定 3 要求属主处置，至今无处置记录；B-CODERS-V/R、B-EDIT-I/V/R 的勾选行下没有内联证据（收据在 §9 r15 折叠记录里）；r10 的"B 期固定组并集门待跑"未显式关闭，归并阶段的受影响并集是它唯一还欠的地方；985 的面板仍显示 984 为 r17、20/25。
 
-- [ ] **T-06｜M2-B｜owner_stage: merge｜AC-05**：先核各owner已合入来源，落通用Spec与产品指针、归档，交985候选预认证。
-  [进行中 2026-12-06，不勾选] **已做**：Spec [m2-os-apps.md](../specs/ace-migration/m2-os-apps.md) 按现状重写——状态行、B 批次引言、新增「B-CLOSURE 收口」一节（对账范围与结论、桌面三车道表、App 口径、配置消费者登记、交接表、保留的验证边界）；OS-064 小节补标题时期的说明（`110e834` 归档时 / `313d336` 当前）、`SD-01` 哈希三个时期的值、`V-SHELL-AGE` 18/18 → 8/8 → 21/21 各自的出处、OS-064 自身三车道覆盖范围（`desktop.at` 当时只在 `ace` 验过），边界行与 pending 行改为现状。各 owner 来源已由 T-05 复审逐条核为默认分支祖先。**未做**：`D-984-10`/UK-06 在 987 的接收记录（987 工作区有他人未提交改动，且不在本次裁定范围）；4 个文件的排版漂移处置；归档。985 侧对接收的记录待 985 自己同步。
+- [x] **T-06｜M2-B｜owner_stage: merge｜AC-05**：先核各owner已合入来源，落通用Spec与产品指针、归档，交985候选预认证。
+  [✅ 2026-12-06，用户裁定"984 归档"] **来源**：各 owner 的合入提交由 T-05 复审逐条核为默认分支祖先（6 个非 OS 批次 + OS-064 35 条交付提交 + `auto-gen`/`book`）。**Spec**：[m2-os-apps.md](../../specs/ace-migration/m2-os-apps.md) 已按现状重写——状态行、B 批次引言、新增「B-CLOSURE 收口」一节（对账范围与结论、桌面三车道表、App 口径、配置消费者登记、交接表、保留的验证边界）；OS-064 小节补标题时期的说明（`110e834` 归档时 / `313d336` 当前）、`SD-01` 哈希三个时期的值、`V-SHELL-AGE` 18/8/21 各自的出处、OS-064 自身三车道覆盖范围（`desktop.at` 当时只在 `ace` 验过）。产品指针沿 Spec 既有链接不变。**归档时带着的三项未决**（用户只裁定归档，未就下列各项表态，故不扩大范围）：① 984 当年新增的行在 4 个文件里有纯排版性 rustfmt 漂移（`av-core/src/widget_host.rs`、`av.rs`、`core/src/source/age_package/widget_runtime.rs`、`auto-lang-core/.../value_json.rs`；所在文件本就有大量既有漂移）——**未修**，不宣称这些文件 fmt 干净；② `D-984-10`/UK-06 在 987 的接收记录未补（987 工作区有他人未提交改动）；③ 985 的面板与配置消费者登记的接收未同步（985 文件有他人未提交改动，只改了它指向本计划的链接）。
 
-- [ ] **T-07｜M2-B｜owner_stage: merge｜AC-05**：摘要折Plan、全输出路径对账，清scope/刷新retention，wt-guard clean后清本树，不删除外仓独立clone。
+- [x] **T-07｜M2-B｜owner_stage: merge｜AC-05**：摘要折Plan、全输出路径对账，清scope/刷新retention，wt-guard clean后清本树，不删除外仓独立clone。
+  [✅ 2026-12-06] **路径对账**：逐一列出本计划记载过的全部绝对路径，984 实际用过的输出位置只有两处——`D:/autostack/plan-artifacts/plan-984/` 与工作树组 `D:/autostack/.wt/lang-984/`；无其他盘符或散落目录。计划里提到的 `.wt/lang-984/{auto-coder,auto-code-rs}` 早已移除；`D:/ace-node-desktop/a2rmod` 是既有的 A2R 模块缓存，不是 984 建的，未动；`plan-artifacts/plan-064` 属 auto-os/PLAN-064 的具名持有，未动。系统临时目录里 984 的草稿（`p984-*`、`p984_*`，12 月 2–3 日与本次复审所留）已删。**工作树组**（移除前 `du` 75G）：9 个工作树的提交逐一核为其主分支祖先；`wt-guard` 9/9 clean；`git worktree remove` ×9（auto-man 有构建带出的 `Cargo.lock` 一行，用 `--force`，其余干净）；删 6 个 `plan-984-dev` 分支（auto-lang `462729b627`、auto-ai `e7a00bd`、auto-edit `dcf2fad`、auto-shell `bcbada0`、book `fe30cc9`、auto-ui `253e117e`）；组目录已删。**scope**：删除 56,435 个文件、23,422,529,553 字节（21.8 GiB）。**具名保留**（`plan-artifacts/plan-984/b-closure/`，共 3 文件 13,917 字节；owner `PLAN-986` T-03；理由：986 r17 的接收行写明复用该探针脚本的 AC 腿；关闭条件：`D-984-09` 关闭）：`probe_desktop_lanes.py`（sha256 前 16 `66a5bbc99a026b6e`）、`desktop-lane-probe-rerun2.json`（`30ba87790c77f8c4`）、`closure-report.md`（`08b130bf8fda1674`），删除前后哈希一致。**retention** 已刷新（见 `.retention/policy.json`）。**证据折叠**：关键数字（命令、退出码、提交、哈希）均在 §8/§9；原始日志、候选工具与构建中间产物随 scope 删除，不回收。
 
 B收口：所有B work、原全产品/组合及A证据适用性齐→原全包独立review→正式合入/Spec/归档→输出对账/清理；各批R与全包final分别执行，不能只数批次替原AC。
 
@@ -766,6 +769,8 @@ B收口：所有B work、原全产品/组合及A证据适用性齐→原全包�
 
 
 ## 9. 复审记录
+
+stage: merge→archived | PLAN-984 | r21 | 2026-12-06 | from: user（"984 归档"）| outcome: **归档，25/25** | 验证依据：B-CLOSURE-R 与 T-05 两次独立只读复审均 PASS、0 Blocker；对账门与桌面探针由三名执行者各自重跑一致。**未独立核实的部分如实保留**：各批次"零新增编译警告"只有当时的复审记录；各批次测试只核了提交存在与内容相符，未重跑；`ace-workspace` 整组无一次完整结果。**带着归档的未决**：见 §0 r21 与 §8 T-06 行——其中排版漂移、987 接收、985 同步三项在归档前向用户列出但未获裁定，按"不扩大范围"处理，未擅自改代码或其他计划。**清理**：scope 与工作树组的逐项数字见 §8 T-07 行；具名保留 3 件给 986。**链接**：本文件移入 `archive/` 后出站链接已按新位置重算并逐条验证可解析；auto-lang 内 8 个文档与 auto-os / auto-ui / auto-shell 各 1 个文档指向本计划的链接已改为归档路径。
 
 stage: review | PLAN-984 | r20 | 2026-12-06 | reviewed: 全部批次与 OS 正式交付对 959 分母（`master@43d20ba828`）| reviewer: 独立只读子代理（禁改/禁构建）| outcome: **T-05 PASS，0 Blocker / 4 Should-fix（均归 T-06，不阻 T-05）**。处置见 §8 T-05 行。**未独立核实的部分**：复审者不能编译，各批次"零新增警告"只有记录、没有复验；各批次测试收据只核了提交存在且内容与声称相符，未重跑。Should-fix：① 987 接收 `D-984-10`/UK-06；② Spec 按现状重写；③ 配置消费者登记写入 Spec 并交 985/B；④ 4 个文件的 984 新增行排版漂移。备注三条待属主处置：auto-coder 主检出 1245 个未提交生成文件；B 期固定组并集门在归并阶段补跑；985 面板的 984 行过期。
 
@@ -927,7 +932,7 @@ Godot是否属于本次M2、是否等Godot环境已由用户明确：不属于�
 提交（未合入），auto-shell 侧同步了规范与用例。
 
 **裁定 1（G3，影响 12 例）——`fn main(){…}` + 顶层 `main()` 惯用法与入口矩阵**。
-ACE 的入口矩阵（[source-entry-unit.md](../specs/auto-ac/source-entry-unit.md)，PLAN-862
+ACE 的入口矩阵（[source-entry-unit.md](../../specs/auto-ac/source-entry-unit.md)，PLAN-862
 冻结合同）规定"声明 main + 顶层语句并存"是具名拒绝 `source.entry-ambiguous`（Auto 面上
 实际先报通用 `source.duplicate`）。原示例脚本普遍写 `fn main() { … }
 

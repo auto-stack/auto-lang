@@ -2,7 +2,7 @@
 
 > Status: **M2-A 切片（984/EMBED）与全部 B 批次（含 B-CLOSURE）已交付并通过独立复审**
 > （PLAN-984，r20，23/25；T-06 归档与 T-07 清理为余项，见
-> [PLAN-984](../../plans/984-ace-m2-os-apps.md) §8/§9）。本文件是该包的规范落点
+> [PLAN-984](../../plans/archive/984-ace-m2-os-apps.md) §8/§9）。本文件是该包的规范落点
 > （SD-01/SD-PHASE/SD-DETAIL/SD-OS-WAVES）。
 > OS 桌面/28 App/双 Host 验收正文只在
 > [auto-os/PLAN-064](../../../../auto-os/docs/plans/archive/064-ace-desktop-and-app-migration-batches.md)——
