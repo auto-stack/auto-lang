@@ -5,7 +5,7 @@ feature_name: M2两阶段验收与完整义务联合认证
 author: [Codex]
 created_at: 2026-11-06
 updated_at: 2026-12-05
-plan_revision: 48
+plan_revision: 49
 current_step: 6
 total_steps: 14
 depends_on: [PLAN-971, PLAN-972, PLAN-973, PLAN-974, PLAN-975, PLAN-976, PLAN-977, PLAN-978, PLAN-984, PLAN-941, PLAN-1064, PLAN-1065, PLAN-1068, PLAN-1071, PLAN-1072, PLAN-1073, PLAN-1074, PLAN-1075, PLAN-1076, PLAN-1077, PLAN-1097, PLAN-1099, PLAN-1100, PLAN-1101, PLAN-1102, PLAN-1103, PLAN-1104, PLAN-1105]
@@ -17,6 +17,16 @@ touched_goals: [GOAL-002]
 # [PLAN-985] M2两阶段验收与完整义务联合认证
 
 ## 0. 变更摘要
+
+### 2026-12-05 r49 · M2-B 阶段收据接收（`auto-os/PLAN-064` 归档入账，`142/162 landed`）
+
+- **正式接收**：`auto-os/PLAN-064` 已归档（r32、`103/103`；归档 `b6f303a`、`6f5782d` `B-HOST` + `B-PROOF` + `V-MIX` + `SD-01`，均 `main` 祖先；closeout `110e834`，`main@66661fd`）。交付面：`B-HOST` / `B-PROOF` / `V-MIX`、`A01`–`A30` 逐批 I/V/R、`V-SHELL-AGE`、画廊容器与桌面 Vue 车道；独立复审 `d9a104a9`、`7c2e13e7` 均 PASS。`984` 侧 `B-CLOSURE-I` 同日按此收据完成对账（`984` r17，20/25，`waiting (PLAN-1249)`）。
+- **规范与账本更新（`D:/autostack/.wt/lang-985/auto-lang` `plan-985-dev` → `--ff-only` 落主 `master`）**：
+  - [m2-os-apps.md](../specs/ace-migration/m2-os-apps.md)（SHA-16 `55b5440898d7e5b9`）的「OS-064 阶段指针（76/103 在途）」节改写为「OS-064 归档收据」：来源、交付面、独立复审、归档后在 `main` 上的门、随收据保留的具名边界、保留件（`plan-artifacts/plan-064/` 4 文件具名持有，owner `PLAN-064 → PLAN-984 & PLAN-985`）。
+  - `crates/auto-lang/test/cases/ace-m2/m2-cert-985/ab-obligations.tsv`（SHA-256 `205ccd1c4f4f0503d7fee594ffe0ec62ab41f6432e9a14f812eb01d749bf3d0a`）：按归档收据的直接覆盖面，将 **`S-20`**（`B-A20` / `B-A21` / `B-A22`）、**`S-21`**（`B-A04 auto-term`）、**`F-02`**（`A01`–`A30` 产品矩阵）、**`F-03`**（`B-A03 jade-garden`）、**`F-04`**（`B-A02 auto-musk`）由 `pending` 转为 `landed`（总计 **162 行：`142 landed`、`20 pending`、`0 inflight`**），并把既有锚点 `F-05` / `F-08` / `F-09` / `F-13` 重钉至 `m2-os-apps.md:55b5440898d7e5b9`；同步更新 [m2-certification.md](../specs/ace-migration/m2-certification.md)。
+- **有意保留 `pending` 的 OS 行（4 行）**：`F-01`（桌面 `shell/*.at` 的 A2R 车道 `D-984-08` → `1249`、AC 车道 `D-984-09` → `986`）、`F-14`（`config` 腿待 `984 B-CLOSURE-V`）、`K-03`、`K-05`（归档收据无直接覆盖）。
+- **余留 `pending`（20 行，暂不勾选 T-02..T-07，待 `PLAN-984` / `1249` 与 `986`/`987` 收口后最终归档）**：
+  - 用户裁定延期（2 行）：`B-04`、`B-06`；M3/v0.7（1 行）：`C-05`；`982`（1 行）：`A-11`；`984` / `1249`（4 行）：`F-01`、`F-14`、`K-03`、`K-05`；`986` / `987` / `959`（12 行）：`S-25`、`B-10`、`C-08`、`C-11`、`F-12`、`F-15`、`K-01`、`K-02`、`K-04`、`K-06`、`K-07`、`K-08`。
 
 ### 2026-12-05 r48 · M2-B 阶段收据接收（`984` 非 OS 批次与 `OS-064/A08` 入账，`137/162 landed`）
 
@@ -1595,6 +1605,8 @@ T-02依赖T-01；T-03依赖T-02；T-04在所有work能力完成后；T-05→06�
 
 
 ## 9. 复审记录
+
+- 2026-12-05 r49：`stage: work`（M2-B 阶段收据接收；非整包 review/归档），`outcome: pass`，`next: work`（T-02/03 续接收 `984 B-CLOSURE-V`、`1249`、`986`/`987` 收据；T-08 整项不勾）。工作树提交 `46d8690a7f`（接收）+ `88d617bb0d`（复审修复）。独立只读复审（独立上下文，逐项重算）结论 `pass`、0 blocker：diff 恰 3 文件、162 行唯一、行序不变、仅 14 格变更（5 行翻 `landed` + 4 行重钉）；142 条 `landed` 收据 sha256 前 16 全部重算一致、20 条 `pending` 收据为空；`auto-os` 归档正文（r32 `103/103`、零未勾项）、`b6f303a` / `6f5782d` / `110e834` 为 `main@66661fd` 祖先、`SD-01`..`SD-03` 三个哈希、15 个具名任务 `[x]`、closeout 各门数字逐项核对一致；`D-984-08/09/10` 与 `PLAN-1249` 实存。两条 should-fix 已修：`m2-os-apps.md` 头部 `PLAN-064` 链接改指 `archive/`；§「B 批次阶段收据」首段过时的「仅余 OS-064 最终交付与 UK-10 裁定」改为实际余项（`984 B-CLOSURE-V/R`、`D-984-08` → `1249`、`D-984-09` → `986`、`D-984-10` → `987`；`UK-10` 已由 `1240` 关闭）。修复后重钉 9 行并实跑 `cargo test -p auto-lang-core --lib obligation_ledger --offline`：**8/8 PASS**（0.14s）。两条 info 记档：`SD-01` 钉值 `84d9a5fbbbe218d7` 是 `main@66661fd` 现值而非 closeout 提交时的 `89664d20f05e3dcb`；`A01`–`A30` 是按声明模式验收（`984` §10 裁定 (c)），已在规范节写明。未跑：`value_json` 腿（r48 所记，本轮未定位到对应测试名）与固定组（纯账本/文档改动）。
 
 2026-12-02 `stage: new/revision`，`PLAN-985 r45`，`outcome: pass`（规划静态核对），`next: T-02/03 盘点续作，T-04 候选实跑`。用户授权盘点和计划更新，测试实施留既有步骤。新增 AC-B-TEST-AUDIT、V-B-TEST-*、SD-B-TEST-AUDIT；对照当前固定组、共享语料、1180 批量收据与已知债务。保 6/14、既有任务 ID 与 A 收据。本轮没有编译或运行测试。
 
