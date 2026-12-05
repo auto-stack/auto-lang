@@ -172,3 +172,63 @@ fn p986_pack_without_host_field_still_loads() {
     assert_eq!(run.exit_code, Some(14));
     std::fs::remove_dir_all(root).unwrap();
 }
+
+/// G-986-07 (ruled by design, 2026-12-06): the recipe document keeps the
+/// name `install-manifest.json` ON PURPOSE. The language-side stdlib loader
+/// (`crates/auto-lang-core/src/stdlib_assembly/loader.rs`,
+/// `repo_stdlib_root`) selects an adjacent install when, with no explicit
+/// SDK environment variable set, the executable's directory holds `sdk/`
+/// or `install-manifest.json`; it then reads `<exe dir>/sdk/stdlib/auto`
+/// (`PORTABLE_ROOT = "stdlib/auto"`) and names `selected SDK stdlib
+/// missing` rather than falling back to a checkout. This is a layout
+/// control only (the two workspaces cannot depend on each other): a pack
+/// that declares its stdlib under `stdlib/auto/` is what such a selected
+/// SDK must contain, and a pack without a stdlib has no `stdlib/` at all.
+#[test]
+fn p986_packed_stdlib_matches_the_loader_probe_layout() {
+    let with = scratch("identity-stdlib-layout");
+    let mut inputs = b01_inputs();
+    inputs.stdlib.push((
+        "stdlib/auto/sample.at".into(),
+        "pub fn sample() int { return 7 }\n".into(),
+    ));
+    let mut driver = M2Build::new(&with);
+    let sdk = with.join("sdk");
+    let recipe = driver
+        .build_sdk(&inputs, &[TargetKind::Av], &sdk, vec![], "run:t1")
+        .expect("pack with stdlib");
+    assert!(sdk.join("install-manifest.json").is_file());
+    assert!(sdk.join("stdlib/auto/sample.at").is_file());
+    assert_eq!(
+        recipe
+            .provenance
+            .iter()
+            .flat_map(|p| p.stdlib.iter())
+            .map(|s| s.path.as_str())
+            .collect::<Vec<_>>(),
+        ["stdlib/auto/sample.at"],
+        "the stdlib file is declared at the loader's portable path"
+    );
+    // Relocated: the whole layout moves, the loader contract with it.
+    let moved = with.join("elsewhere").join("sdk");
+    std::fs::create_dir_all(&moved).unwrap();
+    let entries: Vec<_> = std::fs::read_dir(&sdk).unwrap().flatten().collect();
+    for entry in entries {
+        std::fs::rename(entry.path(), moved.join(entry.file_name())).unwrap();
+    }
+    let (loaded, files) = SdkRecipe::load_verify(&moved).expect("the relocated pack verifies");
+    assert_eq!(loaded, recipe);
+    assert!(files.iter().any(|(p, _)| p == "stdlib/auto/sample.at"));
+    let run = M2Build::new(&with.join("run"))
+        .run_sdk(&moved, TargetKind::Av, "run:t1")
+        .expect("runs from the relocated layout");
+    assert_eq!(run.exit_code, Some(14));
+    std::fs::remove_dir_all(with).unwrap();
+
+    // A pack WITHOUT a stdlib has no `stdlib/` directory at all: it is not
+    // a selected SDK and nothing pretends otherwise.
+    let without = scratch("identity-no-stdlib");
+    let (_, bare) = pack(&without, &[TargetKind::Av]);
+    assert!(!bare.join("stdlib").exists());
+    std::fs::remove_dir_all(without).unwrap();
+}
