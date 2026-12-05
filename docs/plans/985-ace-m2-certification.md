@@ -1686,6 +1686,33 @@ T-02依赖T-01；T-03依赖T-02；T-04在所有work能力完成后；T-05→06�
 
 ## 9. 复审记录
 
+### 2026-12-06 r53 后续修复分工
+
+用户已授权 985 修正 `ace-ape` 的 `all` 成员资格和 `ace-workspace` 的工具声明，固定驱动优先处理 `D-1148-02`（`vm-cache-inputs`）。原始失败、执行范围和用例名称保留在 `D:/autostack/plan-artifacts/plan-985/t04/ace-failure-census.tsv` 与 `batch-run/11/inputs/vm-cache-inputs.log`，本轮材料在同一计划目录下的 `r53-followup/`。
+
+| 责任面 | 回传给 T-04 的收据 |
+|---|---|
+| 985 与固定驱动 | `infra-fixed` 分组守卫实跑、`ace-workspace` 通过本组预备入口装配集合运行时与 TLS 工具、`vm-cache-inputs` 以原发现入口复跑，附 `corpus` / `auto-lang` 实际终态。 |
+| 语法冻结维护方（`D-1190-05`，PLAN-1182/1206）和语言用例原 owner | 逐 profile 解释或修复文法身份变化；验证 `p1194_v04`、`age_package_legacy_list_default_types_match_their_elements`、`p1072_untyped_scalar_field_stays_rejected`、`D-1216-04/05`。空列表单测与 1216 的因果待原 owner 验证。 |
+| 宿主、编译器后端与认证维护方 | `D-1098-01` 控制台负控重新证明具名错误入口被拒；按 r53 清单复验 trace、A2X、`governance::*`、`ace_m1_*`、A2R HIR、ABI 配方互斥及 AV 分母。 |
+| 固定驱动、Case 与运行时原 owner | 回传 `ace-workspace` 截止与未执行项处置、`D-1098-02` 的 9 项、`D-1108-02/03`、`plan814`、`plan988` 和 `_fltused` 19 例等具名重放。 |
+| 986 PREP | 回传 AutoMan / AutoOS 正式分支锁文件提交及 `desktop.ps1 --locked` 的同版构建；PREP 与修复并行，`D-984-09` 和安装验收等候 T-06 签发后进入 FINAL。 |
+
+原 owner 的待修清单以 r53 明细为准。修复落主后，T-04 重冻各仓提交、锁文件、运行输入与盖章产物，补齐 §5–7 必验项及候选失效复验。T-05 由独立复审绑定新候选，结论通过后再由 T-06 落主并交 986。985 当前为 `executing`（6/14）。
+
+- `stage: work`。`plan-985-dev` 实现提交 `2b75d5d9e7`。`ace-ape` 保留显式入口并退出 `all`。`ace-workspace` 补 `collections-runtime-inprocess`、`avrs-tls-provider`、`tls-stream-provider` 三项声明，固定组选组核对已通过，实际工具预备和用例结果待验。
+- `D-1148-02` 首红为 `17_cffi/001_strlen` 缺 canonical 来源。补齐 70 条已登记的 VM 作者，189 条映射检查具唯一活动来源，保留原输入、VM 检查 ID、oracle 和原适用条件。`auto-case lint` 验证 44 文件、715 例（退出 0，7.85s），`legacy-inventory` 发现 1060 项（退出 0，13.04s）。`cargo test -p auto-lang --lib --locked --offline tests::vm_file_tests::inventory_vm_cache_read_only -- --exact --ignored` 退出 0（测试 3.65s，含编译 114.67s），清单含 506 个输入与 391 条包装器绑定。该清单记录的是发现结果，正式 `corpus` / `auto-lang` 仍须记录实际终态。
+- `cargo t infra-fixed` 首跑 9 项因进程传递丢失空 `GIT_CONFIG_VALUE_0` 而报 Git 配置错误。仅在该本地测试子进程中清除注入的站点 Git 配置，复跑退出 0，108/108（整命令 18.68s）。首次运行和复跑分别留档。
+- `stage: review`、`review_scope: phase`、`outcome: pass`（0 blocker）。独立复审绑定 `2b75d5d9e74e22768f4624183dab10300c019d0a`，逐项确认 70 个恢复作者及库存的源/文档哈希、oracle、虚拟路径和原运行条件，三项新增工具均已注册并有实际消费者。收据 `r53-followup/phase-review.md`。后续按原门补固定组实际运行。重冻候选后，T-05 另行复审。
+- `corpus` 与 `auto-lang` 的首轮预备归档均生成。执行时两组的 Rust `vm-cache-inputs` 通过，随后 Python 的 `verify_inputs` 按整文件校验 oracle，将多用例文档中不同用例的检查混读，两组均止于 `VM input oracle hash differs`，包装器测试体未执行。319 个原单页缓存行吻合，187 个 canonical 缓存行中有 174 个被整文件校验误读。修复提交 `43eace8995` 复用作者解析器的用例和 check 位置，保留文档、oracle 与消费者绑定的校验。邻接用例、越界绑定、无结果围栏和 stdout 子节回归均通过。Rust 原库存入口复跑退出 0，测试体 3.52s，506 条实测记录按各自检查位置重新校验全吻合，输入、原 oracle 与包装器绑定一致。正式组在新提交上重新预备并运行后，再据实际结果登记 `D-1148-02`。
+- `stage: review`、`review_scope: phase`、`outcome: pass`（0 blocker）。独立补查绑定 `43eace89959afd93b1beee35a3c10d90ab4a30a0`，独立重算 506 条 oracle 及其哈希，确认 391 条包装器声明未变，聚焦回归 1/1。收据续记于 `r53-followup/phase-review.md`。
+- 冻结提交 `43eace8995` 的 `corpus` 已进入正式执行，240 项得终态，238 PASS / 2 FAIL，测试阶段 57.13s。两红为 `plan1066_a_denominator_integrity` 与 `plan1066_nc_a1_denominator_tamper_rejected`。前者的 8 份旧 VM 作者文件 SHA256 与修复前 `8220657f1a` 的 Git 文件逐项一致，后者失败于「诚实分母应通过」前提。交 PLAN-1066 A 分母维护方核对原作者变化和钉值，保留原两条红项。命令与运行收据在 `r53-followup/scoped-groups-{prep,run}/`。
+- 同一冻结提交的 `auto-lang` 组完整执行 1777 项，1772 PASS / 5 FAIL（nextest 378.87s）；`infra-fixed` 109/109 PASS。`auto-lang` 含上述两条 PLAN-1066 守卫，另三红交原 owner 核实：A2R SQLite `clear_error` 签名漂移、PLAN-872 builtin 绑定表再生差异、PLAN-724 同步 HTTP 用例生成 Rust 的构建中 `rustc_hir` panic。两组均取得逐用例终态，输入发现修复已实证，合入门仍未通过。
+- `cargo t ace-workspace --test-name tls_sse_1195 --prepare-only --debug-tools` 在 `43eace8995` 退出 0，71.46s，三项新增工具都写入预备清单。`prepare-avrs-tls` 日志回显 `avrs-stdlib` 和 `avrs-tls` 两套闭包及各自内容摘要。r53 记录的闭包缺失发生于当时的 `ace-workspace`，已有的 `ace-av` 工具声明使用同一个 preparer。
+- 同一清单的正式定向回放执行 `tls_sse_1195` 两例，功能断言完成，10s 时间断言分别在 11.494s、11.993s 触发，官方终态 0 PASS / 2 FAIL。首红和运行入口见 `r53-followup/ace-tls-run/`，时间门留给原用例 owner 核实。完整 `ace-workspace` 仍待同版候选执行。
+- 同一已校验归档、工具环境与配置下，直接 nextest 补跑 r53 的全部 41 条工具缺口（原补跑 26 条 + 原正式组 15 条），40 PASS / 1 FAIL，nextest 52.27s，命令 113.29s，退出 100。`acmod_*` 26/26、`avrs_tls_1123` 8/8、其他 TLS 6/7；余红 `tls_sse_1195::v01_https_auth_and_sse_a2r` 在 10.215s 触发原时间门。原工具缺失错误均未重现，正式首红仍保留。补跑选择、终态及归档摘要见 `r53-followup/ace-prep-failure-replay-receipt.json`、`.jsonl` 与 `.log`。
+- 986 PREP 的 AutoMan `59f8edd357`、AutoOS `e201e5a4a` 两份根锁已提交，正式桌面脚本干跑及同组、按特性的 `--locked` 依赖解析均过。两仓快进均因主检出本地锁文件改动被拒，锁内容与 HEAD 保持原状，待各仓整合后回传正式分支提交。收据见 `D:/autostack/plan-artifacts/plan-986/prep/lock-handoff/receipt.md`。实际同版桌面重建及 FINAL 待相应前置。
+
 - 2026-12-06 r53 T-05：**独立只读复审**（独立上下文；对 `plan-artifacts/plan-985/t04/` 原始产物逐项重算，不采信执行摘要）`outcome: pass`，**0 blocker、2 should-fix、7 info**；**"候选不通过、不可签发"的判定成立**。复审重算并全部一致：六仓候选提交与三个产物的 sha256；`cargo t all` 38 组 31/4/3、执行 3116、`auto-lang-core` 12 红的构成、`infra-fixed` 红及其引入提交 `4adcb804a7`；`cargo t ace` 各计数与资源；补跑三段 1698/530/795；ACE 官方组 4604 个不同用例、75 个恒红；隔离重放 10 绿 1 红；OS 四道门与探针的候选清单一致性；`--locked` 失败与锁差异；`F-15`/`K-03`/`K-05` 实查；账本 143 条落位收据哈希 143/143 一致。should-fix 已修：① 原"41 条在该组恒红、在专门组通过"把三拨来源并作一句——改为 15 条在 `ace-workspace` 官方运行红并在 `ace-av`/`ace-abi` 转绿、26 条 `acmod_*` 只在补跑 B 段红并在官方 `ace-native`（同一批 530 个用例名）530/530 通过（复审认为后者无据，经本会话按用例名逐一对应核实为有据，措辞按来源拆开写明）；② "另有 2 个仅在补跑中失败"改为 28 个（26 条预备缺口 + 2 条产品红）。info 已采纳：`ace-batch` 9 红中 7 条为 fence 缺失；补全 `plan1072` 用例全名；`age_package_legacy_list_default_types` 的 1216 归因标注为时间线推断、未做 bisect；补留 `obligation_ledger`/`value_json` 的命令与退出码收据（`t04/ledger-value-json-receipt.txt`）；宿主/证明/组合日志回显候选目录与清单并重跑仍 4/4。
 
 - 2026-12-06 r53：`stage: work`（T-02/03 接收 + T-04 候选实跑），`outcome: **fail——候选不可签发**`（`AC-B-TEST-AUDIT` 阻签条件触发：必验项真实红、`auto-lang` 组整组未执行、外仓逐页/逐 App 收据未复验），`next: T-05 独立复审本验收记录`。`obligation_ledger` 8/8、`value_json` 3/3（最终 TSV）。
