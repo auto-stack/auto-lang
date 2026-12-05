@@ -23,6 +23,14 @@
 - 候选 SDK：单根可重定位目录（`install-manifest.json` + `sources/` +
   `targets/` + `providers/` + 可选 `stdlib/auto/`），全部相对路径、逐工件
   sha256 校验、未声明文件/绝对路径/`..` 逃逸均具名拒绝。
+- 受管安装事务（PLAN-986，`install.rs`；`M2Build::install_sdk`、`ac-build install` / `ac-build
+  rollback`）：新包先写到根旁的 staging 兄弟目录并 `load_verify` 自检，再把旧根移到
+  `.<name>.ace-prev`、staging 换入、对已安装根复验。任一步失败都让旧安装回到根位，新包
+  不留驻；换下的旧版本保留为上一代，只由**显式** `rollback` 换回（运行错误不触发回退）。
+  非空且不带 `ace-m2-build/sdk-recipe/1` 的根不认领（`m2build.install.unmanaged-root`）；
+  根缺失而上一代在位（两次 rename 之间中断）时，下一次安装先把上一代放回。
+  AV Rust-provider 包走其自身的闭包发布，不适用本事务（`m2build.install.rust-lane`）。
+  永久验证：`crates/m2-build/tests/sdk_install.rs`（`ace.m2.p986.sdk-install`）。
 
 ## 2. 身份分层（ID-01..03）
 

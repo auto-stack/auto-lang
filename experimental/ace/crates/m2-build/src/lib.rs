@@ -27,6 +27,7 @@
 pub mod compat;
 pub mod driver;
 pub mod identity;
+pub mod install;
 pub mod load;
 pub mod probe;
 pub mod receipt;

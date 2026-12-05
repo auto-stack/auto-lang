@@ -780,7 +780,9 @@ impl M2Build {
         ))
     }
 
-    /// Build every target and pack one relocatable candidate SDK.
+    /// Build every target and write one relocatable candidate SDK to
+    /// `out_dir` (a plain in-place write; the managed transaction is
+    /// [`M2Build::install_sdk`]).
     pub fn build_sdk(
         &mut self,
         inputs: &ProjectInputs,
@@ -789,6 +791,53 @@ impl M2Build {
         providers: Vec<ProviderArtifactInput>,
         grant: &str,
     ) -> Result<SdkRecipe, M2Reject> {
+        let (recipe, payload) = self.pack_sdk(inputs, targets, providers, grant)?;
+        if Self::packs_rust(inputs, targets) {
+            #[cfg(windows)]
+            crate::rust_project::publish_sdk(out_dir, &recipe, &payload)?;
+            return Ok(recipe);
+        }
+        recipe.write_to_dir(out_dir, &payload)?;
+        Ok(recipe)
+    }
+
+    fn packs_rust(inputs: &ProjectInputs, targets: &[TargetKind]) -> bool {
+        targets.contains(&TargetKind::Av) && inputs.rust_provider.is_some()
+    }
+
+    /// PLAN-986: install the candidate SDK through the managed transaction
+    /// (`crate::install`): the new closure is staged beside the root and
+    /// verified BEFORE it replaces anything; a failure at any point keeps
+    /// (or restores) the previous usable root, which is kept as the previous
+    /// generation for [`crate::install::rollback`].
+    pub fn install_sdk(
+        &mut self,
+        inputs: &ProjectInputs,
+        targets: &[TargetKind],
+        root: &Path,
+        providers: Vec<ProviderArtifactInput>,
+        grant: &str,
+        fail_point: Option<crate::install::InstallFailPoint>,
+    ) -> Result<crate::install::InstallReceipt, M2Reject> {
+        if Self::packs_rust(inputs, targets) {
+            return Err(M2Reject::new(
+                "m2build.install.rust-lane",
+                "an AV Rust-provider SDK publishes through its own closure swap; the                  generic install transaction does not apply",
+            ));
+        }
+        let (recipe, payload) = self.pack_sdk(inputs, targets, providers, grant)?;
+        crate::install::install(root, &recipe, &payload, fail_point)
+    }
+
+    /// Build every target and assemble the relocatable candidate SDK in
+    /// memory (the recipe document plus every payload file).
+    fn pack_sdk(
+        &mut self,
+        inputs: &ProjectInputs,
+        targets: &[TargetKind],
+        providers: Vec<ProviderArtifactInput>,
+        grant: &str,
+    ) -> Result<(SdkRecipe, SdkPayload), M2Reject> {
         let pack_rust = targets.contains(&TargetKind::Av) && inputs.rust_provider.is_some();
         if pack_rust && !providers.is_empty() {
             return Err(M2Reject::new(
@@ -967,13 +1016,7 @@ impl M2Build {
         let payload = SdkPayload {
             files: payload_files,
         };
-        #[cfg(windows)]
-        if pack_rust {
-            crate::rust_project::publish_sdk(out_dir, &recipe, &payload)?;
-            return Ok(recipe);
-        }
-        recipe.write_to_dir(out_dir, &payload)?;
-        Ok(recipe)
+        Ok((recipe, payload))
     }
 
     /// Run from a RELOCATED candidate SDK: verify the closure, admit the
