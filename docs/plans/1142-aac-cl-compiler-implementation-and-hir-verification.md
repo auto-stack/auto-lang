@@ -575,6 +575,12 @@ end
     - `aac1046_corpus_text` 单跑 3/3 通过（6.01 / 6.03 / 6.20 s，门 8 s）——并集自身并行调度下 8.19 s 超门，余量薄；**不充 PASS**。
     - **`gen1_corpus_sweep_ac_native_probes` 单跑 2/2 仍红（16.10 s / 12.12 s，门 10 s）——真实红，此前各轮把它记为负载归因不成立，此处更正。** 根因对照：在临时 worktree `fix-1142-baseline`（master `dd5e064491` + 桥接修复 `24a0dc8c8d`；master 原样因 PLAN-1223 缺 `MirVerify` 臂无法构建）上以同一方式准备 gen1 树并单跑 3 次：**14.34 / 13.18 / 17.38 s，同样超门**。结论：**该门在 master 上已红，非本计划引入**（合并带进的语料探针增长这一成因未单独证实）；两分支区间重叠，未见本计划额外拖慢的证据，但样本各仅 2–3 次，且期间外部 rustc 计数曾到 2。门槛不动，记上游债务（KNOWN-DEBT 登记待合并收尾，该文件当前有他人未提交改动）。合并前历史值：合并 master 之前隔离重放 8.18 s 通过（§7）。
 
+- **2026-12-05 合并态复验（`aa39c413b6` = 计划分支合入 master `36277e77b6`，无冲突；master 自上次合并领先 79 个提交，含 PLAN-1216 六个语法提交、语料用例、av-core 与 collections-runtime 改动；`s27` = `gen1-s27` / `native-s27` / `native-plain-s27`，全部重新构建与准备）**：
+  - 矩阵 `cl-s27`：**208 PASS / 17 FAIL / 399 named_gap / 0 adapter_error**（645 行，wall 232.9 s），对 `cl-s26` **逐行零差异**（含 code）。
+  - 套件：`semantic_conformance` 78/78（47.3 s）、`aac1050_mir` 69/69（36.6 s）、`ac_gen1` 15/15、`ace-aac-gen1` 13/14（语料扫描 13.25 s）。**`conformance` 45/53，新红 8 条**——`aac1046_grammar_data_identity_binding`、`aac1046_decode_all_profiles`、`aac1046_adjacent_numeric_slice_bounds_match_shared_lexer`、`aac1046_typed_age_and_scheduler_profile_parity`、`aac1055_conditional_for_consumes_one_condition`、`explicit_type_arguments_require_an_adjacent_angle_token`、`aac_pipe_role_edits_match_cold_parse`、`aac_mixed_pipe_roles_match_the_rust_cst`。**归因 master 既有**：master 的 PLAN-1216 提交（`47816ba11e`..`85796eec81`）改动 `experimental/ace/grammars/auto-source.at`（+121/−13）而未重新生成 `aac/syntax/syntax_grammar_data.at`；合并树上这两个文件与 master 逐字节相同（`git diff master HEAD -- <两路径>` 为空）。与 2026-12-01 阶段合并记录的同类漂移（当时归 PLAN-1153/1162、`c436a27b37`）同因，归属 PLAN-1216 收尾，本计划不代为重生成。
+  - **固定组并集 `fixed-s27-run`：`gate_passed=false`（跑前/跑后外部 rustc 为 0–3）。** PASS 四组：`ace-aac-bridge`、`ace-aac`、`ace-aac-incremental`、`case-aac-gen1-language-parity`。红三组：`ace-aac-syntax` 44/53（上述 master 既有的 8 条 + `aac1046_corpus_text` 8.1 s 墙钟门）；`ace-aac-gen1` 23/24（语料扫描 15.4 s，另 1 skipped 为原有条件）；`ace-aac-host` **22/22 用例全过**、组门红——进程树 meter 报 `descendants live after workload exit`，残留为 MSVC 遥测进程 `vctip.exe`（`cleanup_complete: true`），与 2026-12-01 记录的环境产物相同。
+  - **落地判断**：本计划代码在合并态无回归（矩阵零差异、本计划相关的三组与四套件结果不变）；并集的每一条红都能指到 master 既有问题或环境产物，无一条落在本计划改动的面上。门不绿照实携带，不充 PASS；门槛未改。
+
 ## 10. 待澄清事项
 
 - 原 dense 输入可追溯身份已由 T-02 核定：**不可恢复**（1054 材料全删），本轮以独立同形样本替代并记录形状与成本差异；「同原预算」不再可声称，规模条款按 AC-01 partial 处理。
