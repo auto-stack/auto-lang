@@ -638,7 +638,7 @@ struct ConsumerCoverage { entry: EntryIdentity, source: SourceId, engine_path: P
 ## 7. 验收标准
 
 - [x] **AC-CFG-HANDOFF / work**：§5本包实际配置consumer/阶段的正式来源和V-CFG-HANDOFF闭合，区分宿主AV与目标业务、原A与完整B；不以未交接口/上游状态或peer-equal代真实consumer与独立oracle。原工作任务负责，原final独立复审核验。
-  [✅ 2026-12-06，T-05 复核建议勾选] 本包各产品均不消费 ACE 配置文档：五个产品仓与 auto-os（含子模块）已跟踪文件对 982 真实 API 名（`eval_request`/`AceConfigRequest`/`ConfigDocument`/`ConfigEngineChoice`/`AutoConfigReader` 等）及旧 `eval_config_with_vm` 均 0 命中，正控在 auto-lang 自身命中 56 文件（两名复审者分别独立复现）；唯一真实配置入口是 auto-ai 的 `ai-daemon.at`，由其自带文本解析器读取；配置引擎的产品消费者是 auto-man（982 的 B-CONFIG），不在本包批次内。按 V-CFG-HANDOFF"实际未用配置的域不增加虚假依赖"，登记事实即闭合；**登记内容写入 Spec 并交 985/B 这一步尚未做，随 T-06 完成**。
+  [✅ 2026-12-06，T-05 复核建议勾选] 本包各产品均不消费 ACE 配置文档：五个产品仓与 auto-os（含子模块）已跟踪文件对 982 真实 API 名（`eval_request`/`AceConfigRequest`/`ConfigDocument`/`ConfigEngineChoice`/`AutoConfigReader` 等）及旧 `eval_config_with_vm` 均 0 命中，正控在 auto-lang 自身命中 56 文件（两名复审者分别独立复现）；唯一真实配置入口是 auto-ai 的 `ai-daemon.at`，由其自带文本解析器读取；配置引擎的产品消费者是 auto-man（982 的 B-CONFIG），不在本包批次内。按 V-CFG-HANDOFF"实际未用配置的域不增加虚假依赖"，登记事实即闭合；登记内容已写入 Spec `m2-os-apps.md`「B-CLOSURE 收口」一节（2026-12-06），985 的计划文件尚未记录接收。
 
 | ID | owner_stage | 可观察标准 | 验证 |
 |---|---|---|---|
