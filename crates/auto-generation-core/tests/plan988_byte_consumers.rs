@@ -34,12 +34,140 @@ fn newest_rlib(deps: &Path, prefix: &str) -> PathBuf {
         .expect("Cargo must build the current core dependency before this consumer test")
 }
 
+fn has_rlib(deps: &Path, prefix: &str) -> bool {
+    fs::read_dir(deps)
+        .ok()
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .any(|entry| {
+            let path = entry.path();
+            path.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with(prefix))
+                && path.extension().is_some_and(|ext| ext == "rlib")
+        })
+}
+
+fn resolve_deps_dir() -> PathBuf {
+    let exe = std::env::current_exe().unwrap();
+    let exe_deps = exe.parent().unwrap().to_path_buf();
+    if has_rlib(&exe_deps, "libauto_lang_core-") {
+        return exe_deps;
+    }
+    let target_dir = std::env::var_os("CARGO_TARGET_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"));
+    let profile = if exe
+        .components()
+        .any(|c| c.as_os_str() == std::ffi::OsStr::new("release"))
+    {
+        "release"
+    } else {
+        "debug"
+    };
+    target_dir.join(profile).join("deps")
+}
+
+#[cfg(windows)]
+fn run_contained_output(cmd: &mut Command) -> std::io::Result<std::process::Output> {
+    use std::ffi::c_void;
+    use std::os::windows::io::AsRawHandle;
+    use std::process::Stdio;
+
+    type Handle = *mut c_void;
+    const JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS: u32 = 9;
+    const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x2000;
+
+    #[repr(C)]
+    struct IoCounters {
+        read_op: u64,
+        write_op: u64,
+        other_op: u64,
+        read_bytes: u64,
+        write_bytes: u64,
+        other_bytes: u64,
+    }
+
+    #[repr(C)]
+    struct BasicLimitInfo {
+        per_process_user_time: i64,
+        per_job_user_time: i64,
+        limit_flags: u32,
+        min_ws: usize,
+        max_ws: usize,
+        active_process_limit: u32,
+        affinity: usize,
+        priority_class: u32,
+        scheduling_class: u32,
+    }
+
+    #[repr(C)]
+    struct ExtendedLimitInfo {
+        basic: BasicLimitInfo,
+        io: IoCounters,
+        process_mem_limit: usize,
+        job_mem_limit: usize,
+        peak_process_mem: usize,
+        peak_job_mem: usize,
+    }
+
+    extern "system" {
+        fn CreateJobObjectW(attrs: *mut c_void, name: *const u16) -> Handle;
+        fn SetInformationJobObject(
+            job: Handle,
+            class: u32,
+            info: *mut c_void,
+            len: u32,
+        ) -> i32;
+        fn AssignProcessToJobObject(job: Handle, process: Handle) -> i32;
+        fn TerminateJobObject(job: Handle, exit_code: u32) -> i32;
+        fn CloseHandle(handle: Handle) -> i32;
+    }
+
+    struct Job(Handle);
+    impl Drop for Job {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                unsafe {
+                    TerminateJobObject(self.0, 1);
+                    CloseHandle(self.0);
+                }
+            }
+        }
+    }
+
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let child = cmd.spawn()?;
+    let job = unsafe {
+        let h = CreateJobObjectW(std::ptr::null_mut(), std::ptr::null());
+        if !h.is_null() {
+            let mut info: ExtendedLimitInfo = std::mem::zeroed();
+            info.basic.limit_flags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            let _ = SetInformationJobObject(
+                h,
+                JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS,
+                &mut info as *mut _ as *mut c_void,
+                std::mem::size_of::<ExtendedLimitInfo>() as u32,
+            );
+            let _ = AssignProcessToJobObject(h, child.as_raw_handle());
+        }
+        Job(h)
+    };
+    let out = child.wait_with_output();
+    drop(job);
+    out
+}
+
+#[cfg(not(windows))]
+fn run_contained_output(cmd: &mut Command) -> std::io::Result<std::process::Output> {
+    cmd.output()
+}
+
 fn rustc_flags() -> Vec<String> {
-    let deps = std::env::current_exe()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .to_path_buf();
+    let deps = resolve_deps_dir();
     let core = newest_rlib(&deps, "libauto_lang_core-");
     // Match serde_json's Cargo fingerprint to the core being linked. Workspace
     // feature combinations may leave several incompatible crate identities.
@@ -291,13 +419,13 @@ fn run_byte_case(
     } else {
         "consumer"
     });
-    let compilation = Command::new("rustc")
+    let mut rustc = Command::new("rustc");
+    rustc
         .arg(&rust)
         .args(flags)
         .arg("-o")
-        .arg(&executable)
-        .output()
-        .unwrap();
+        .arg(&executable);
+    let compilation = run_contained_output(&mut rustc).unwrap();
     fs::write(dir.join("compile.log"), &compilation.stderr).unwrap();
     assert!(
         compilation.status.success(),
