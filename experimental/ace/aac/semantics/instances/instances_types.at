@@ -592,8 +592,9 @@ pub fn run_type_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                                 if (inferred == -100) { return bind_budget() }
                                 if (inferred >= 0) {
                                     let concrete = concrete_type_spelling(rec_dir, rec_arena, inferred)
+                                    let concrete_len = concrete.len()
                                     paged_push(parts, push_bytes(tarena, concrete))
-                                    paged_push(parts, concrete.len())
+                                    paged_push(parts, concrete_len)
                                 } else {
                                     status = fn_param_site()
                                 }
@@ -693,8 +694,9 @@ pub fn run_type_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                                 if (nested == 0) {
                                     let concrete = concrete_type_spelling(rec_dir, rec_arena, paged_get(values, 0))
                                     var parts = paged_new()
+                                    let concrete_len = concrete.len()
                                     paged_push(parts, push_bytes(tarena, concrete))
-                                    paged_push(parts, concrete.len())
+                                    paged_push(parts, concrete_len)
                                     let inst = register_instance(tts, tis, tarena, src, ast, tpl, parts, fuel, deadline)
                                     if (inst < 0) { return instance_unsupported() }
                                 }
