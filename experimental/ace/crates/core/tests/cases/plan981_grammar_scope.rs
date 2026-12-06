@@ -74,9 +74,15 @@ fn p981_grammar_ids_match_the_recorded_frozen_values() {
             SourceProfile::Collections,
             "e320297e9fd301fc828f17c67658cc6f06475f827d1347490f70d15055c5e017",
         ),
+        // D-1190-05：Closures、Aggregates、Scheduler 的身份随共享
+        // `object-key` 规则两次迁移。PLAN-1097 `083f8d661d` 为对象键位
+        // 增加 11 个硬关键字备选；PLAN-1074 `c436a27b37` 为 flow-diagram
+        // 的 `{ from: ..., to: ... }` 增加 `r-to`。逐 profile 对比两个
+        // 提交的父子程序，三面均只有 `object-key` 规则变化。
+        // PLAN-1182 和 PLAN-1206 合入前后，这三面的身份均相同。
         (
             SourceProfile::Closures,
-            "3ca6a9288a5d6f516eb25a2c452c83e9d970ad8659efa3473dc32bf9dde83139",
+            "8907cd3a1d72e298c5d1c235813a12307da828104af025aac162d091a0fe2f4a",
         ),
         (
             SourceProfile::Numeric,
@@ -99,11 +105,11 @@ fn p981_grammar_ids_match_the_recorded_frozen_values() {
             //     （`with expr as name { … }`，Python 上下文管理器）；
             //   - 只有 aggregates 移动（前值 ea0f50bc…→96383c1a…），其余
             //     13 面逐字节不变（本表逐行冻结，任何邻居漂移都会红）。
-            "96383c1afbde1f7d52cc21494d6843c5c2971b18b17d5744e7e34f869aabcf05",
+            "21772e885fa316bcb974a44f9175c0efb3778bb1945d0afd9062aab9ba5423e7",
         ),
         (
             SourceProfile::Scheduler,
-            "8788b6799a322719e4bd47072f44f7695ef3c405591a227da3c0c352fdf550c2",
+            "a754245126086d250f19856e7779d4bc8dbe56a5a78ff8662f0b959df82902d9",
         ),
         // R65-5（2026-11-16）：**980 WEB #6i（`b043117b8`）的语法域扩**是本次身份
         // 变化的唯一原因，语义差如实记录（不是"把哈希替成当前值"）：
@@ -240,9 +246,9 @@ fn p981_grammar_ids_match_the_recorded_frozen_values() {
             // `age-msg-member`/`age-on-widget-member`，两面共用）、5c `age-handler-param-name`
             // 取代 handler 参数位 `ident`、5d `age-var-name` 取代 `age-on-let` 名位 `ident`、
             // 5l `age-on-try-body` / `age-keyword-field-name` / 成员位 `r-task`、5d 把未门控的
-        // `ctor-field` 包进 `alt { … }` 以加入包面专属 `r-link` 臂（单臂包裹对非
-        // age-package profile 规范化后字节不变）——
-            // c94f79d2… → 本值；10 个非 AGE 邻居中仅 D-1190-05 已登记的
+            // `ctor-field` 包进 `alt { … }` 以加入包面专属 `r-link` 臂（单臂包裹对非
+            // age-package profile 规范化后字节不变）——
+            // c94f79d2… → 本值；收尾当时 10 个非 AGE 邻居中仅 D-1190-05 已登记的
             // Closures/Aggregates/Scheduler 三面不等（其余逐行相等）。
             "256d235f70afbcf07d192b42f215b47164b72ad70315465291475029cd97d4b2",
         ),
