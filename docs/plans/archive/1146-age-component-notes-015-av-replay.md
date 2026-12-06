@@ -167,6 +167,12 @@ AutoLang 维护共享语义与 AV 运行时；auto-ui 维护 `back.api` 受检�
 
 `ace-av` 两次都是截止而非判红，不充 PASS。本轮没有代码改动，这个截止与 1146 无关；一个可见的原因是 `httpfile_1147` 一族每例约 38 s 且串行（约 25 例），加 `stdlib_asm_972_hash_domains_av` 316 s，单这三项就占约 17 分钟。当时机器另有其他会话在构建（空闲内存约 8 GB）。1146 自己的用例（`plan1146_*` 6 例与 `plan131_event_lists` 5 例）在定向运行里全过。截止时未执行的 22 例（重跑的 `results.json` 的 `not_run`：`httpwire_1147` 2、`net_974` 3、`net_extended_1242` 2、`plan108_http_component` 13、`plan981_age_package_av` 2）另行用同一份准备产物与同一配置单独运行（`cargo nextest run --archive-file … --config-file .config/nextest-full.toml`，过滤这五个模块）：**98 例 98 过、0 败**，82 s；22 例逐个在通过名单里，其中 `httpwire_1147` 两例各约 36 s。因此 `ace-av` 的 2260 例在本提交上都有通过记录（2238 例来自截止前的整组运行，22 例来自补跑），但**固定组入口本身两次都没有给出 PASS**，这个截止是 `ace-av` 组在当前 master 上的既有问题，不归 1146。日志目录 `plan-artifacts/fix-1146-v05/` 在摘要写入后已删除。
 
+**015 在当前 master 上的重放（V-04 复核，2026-12-07）**。二进制：auto-ui 主检出 master `90370d19` 的 `cargo build --locked --offline -p auto-ui-runtime --features ace-bridge --example ace_node_desktop_window`（1 m 08 s），SHA256 `210275e9e57ae0c9a405c1f1efd72c0b8f982201cb45ba99a118c47c7a06a00f`，链接 auto-lang 主检出；015 源是 Plan 1173 改过的当前版本。
+
+- **登记入口已不能原样复现**：当前 example 不再接受 `--back-origin`（退出 2，`unknown arg`），默认拓扑是「合并」——进程内受检后端、零 TCP。
+- **当前默认入口**：`ace_node_desktop_window.exe --project examples/ui/015-notes/src/front/app.at --evidence <json> --instances 1 --hold-ms 12000 --min-frames 1`，**退出 0、`frames_rendered=6`、`errors=[]`、115 个元素**，标签含 `Welcome`/`Quick Ideas`/`Shopping List` 与 `intro`/`ideas`，日志有 `REQ GET /api/notes`。这是装载级的复核：六类 handler 链的交互回放没有在当前 master 上重做（动作序号已随界面变化），round 7 的六链收据仍只对应阶段二冻结提交时的 015 源。
+- 为对照真实后端另起过一次应用自己的生成 Rust 服务（`auto service --server rust -d examples/ui/015-notes`，编译 4 m 18 s，绑定 `127.0.0.1:8080`），因入口已变未用上；两个进程已按命令行停掉，8080 已释放，`data/notes.json` 前后 SHA256 相同，auto-ui 主检出的 `git status` 前后相同。该服务在 auto-lang 主检出 `target/generated-consumers/f3f98a9e/` 留下 1.9 GB 构建中间产物（本次新建），已删除。证据目录 `plan-artifacts/fix-1146-v04/` 在摘要写入后已删除。
+
 **收尾路径对账**：本计划用过的输出目录只有 `D:/autostack/plan-artifacts/plan-1146/`（843 MB，含 `t02-master/`、`repro/`、`bisect/`、`r38/`、`review/`、`review2/`、`census-*/` 与逐轮日志）和 worktree 组 `D:/autostack/.wt/lang-1146/{auto-lang,auto-ui,auto-down,auto-web}`（3.2 GB / 572 MB / 29 MB / 1.7 MB，主要是 cargo target）。round 7 的后端服务与回放进程当时已停、8080 已释放；`notes.json` 前后 SHA256 相同。
 
 

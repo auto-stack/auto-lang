@@ -1306,6 +1306,7 @@ AV MIR 准入/执行与 A2X TS 发射都读这张表。
 > 后端是应用自己的生成 Rust 服务（`auto service --server rust`，自 `examples/ui/015-notes`
 > 启动）。进程内的旧 VM 后端替身对记录列表回 `[null, …]`，不可用于本例；
 > `auto service --server av` 不接受 `api.at` 的 `pub` 项，本例未用。
+> **入口已变（2026-12-07 复核）**：`ace_node_desktop_window` 此后移除了 `--back-origin`，默认拓扑是「合并」（进程内受检后端、零 TCP）。当前入口为 `--project …/015-notes/src/front/app.at`，复核结果：退出 0、`frames_rendered=6`、`errors=[]`（装载级；六类 handler 链的交互收据仍取自上面的 `--back-origin` 入口）。
 
 ### 宿主 prep（auto-ui `ace_source_prep` / `ace_widget_packages`）
 
