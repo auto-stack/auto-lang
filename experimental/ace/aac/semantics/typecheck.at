@@ -1057,7 +1057,7 @@ fn wrapped_value(pg List<int>, ast List<List<int>>, links List<List<int>>, facts
     return paged_get(facts, first)
 }
 
-fn member_definition(pg List<int>, ast List<List<int>>, src List<List<int>>, declarations List<List<int>>, owner int, token int, static_receiver bool, fuel List<int>, deadline i64) int {
+fn member_definition(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, owner int, token int, static_receiver bool, fuel List<int>, deadline i64) int {
     let name = spelling(src, ast, token)
     let end = end_of(ast, owner)
     var row = owner + 1
@@ -1077,6 +1077,22 @@ fn member_definition(pg List<int>, ast List<List<int>>, src List<List<int>>, dec
             }
         }
         row = row + 1
+    }
+    var erow = 0
+    for (erow < row_count(ast)) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        if (decl_category(declarations, erow) == method_decl() && kind(pg, ast, decl_name(declarations, erow)) != "op-name") {
+            let form = parent(ast, erow)
+            let wrapper = parent(ast, form)
+            let ext_row = parent(ast, wrapper)
+            if (ext_row >= 0 && kind(pg, ast, ext_row) == "ext-item" && ext_owner_type(pg, ast, links, uses, ext_row) == owner) {
+                if (spelling(src, ast, decl_name(declarations, erow)) == name) {
+                    let is_static = kind(pg, ast, form) == "static-method"
+                    if (is_static == static_receiver) { return erow }
+                }
+            }
+        }
+        erow = erow + 1
     }
     return type_member()
 }
@@ -1158,7 +1174,7 @@ fn member_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src Lis
     if (owner >= 0 && owner < row_count(ast) && kind(pg, ast, owner) == "spec-item") {
         return spec_member_type(pg, ast, links, src, facts, types, owner, token, fuel, deadline)
     }
-    let member = member_definition(pg, ast, src, declarations, owner, token, static_receiver, fuel, deadline)
+    let member = member_definition(pg, ast, links, src, declarations, uses, owner, token, static_receiver, fuel, deadline)
     if (member < 0) {
         // No own member: the type may inherit one from the specs it claims.
         if (owner >= 0 && owner < row_count(ast) && kind(pg, ast, owner) == "type-item") {
@@ -1339,7 +1355,7 @@ fn postfix_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
         // instance pass (this shape is not rewritten yet, so it defers).
         let explicit = child_with_role(pg, ast, links, part, "iargs")
         if (explicit >= 0) {
-            let target = member_definition(pg, ast, src, declarations, owner, token, static_receiver, fuel, deadline)
+            let target = member_definition(pg, ast, links, src, declarations, uses, owner, token, static_receiver, fuel, deadline)
             if (target >= 0) {
                 var tail = target
                 if (kind(pg, ast, target) != "fn-tail") { tail = child_with_kind(pg, ast, links, target, "fn-tail") }

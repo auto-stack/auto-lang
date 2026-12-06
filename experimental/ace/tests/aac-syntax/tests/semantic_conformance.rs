@@ -2401,3 +2401,11 @@ fn main() int { return get(Other()) }"#;
     assert!(bad.starts_with("ERROR source.instances-bound "), "{bad}");
     assert!(bad.contains(" resolve"), "{bad}");
 }
+
+#[test]
+fn plan1252_t02b1_ext_on_builtin_rejected_at_parse() {
+    let source = "ext float {\n    fn `+`(rhs float) float { return .v + rhs }\n}\nfn main() int { return 0 }\n";
+    let report = observe(source);
+    assert!(report.starts_with("ERROR source.unsupported "), "{report}");
+    assert!(report.contains("parse `ext` is not part of this source profile"), "{report}");
+}

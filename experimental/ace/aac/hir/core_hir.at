@@ -1315,13 +1315,47 @@ fn lower_record_arguments(rows int, facts List<List<int>>, records List<List<int
     return 0
 }
 
-fn enclosing_type_item(pg List<int>, ast List<List<int>>, row int) int {
+fn enclosing_type_item(pg List<int>, ast List<List<int>>, links List<List<int>>, uses List<List<int>>, row int) int {
     var at = parent(ast, row)
     for (at >= 0) {
-        if (kind(pg, ast, at) == "type-item") { return at }
+        let k = kind(pg, ast, at)
+        if (k == "type-item") { return at }
+        if (k == "ext-item") {
+            let ty = child_with_role(pg, ast, links, at, "ty")
+            if (ty >= 0) { return paged_get(uses, ty) }
+            return -1
+        }
         at = parent(ast, at)
     }
     return -1
+}
+
+fn find_operator_method(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, facts List<List<int>>, owner_type int, symbol Str, rhs_lane int, fuel List<int>, deadline i64) int {
+    var r = 0
+    let count = row_count(ast)
+    for (r < count) {
+        if (!take_step(fuel, deadline)) { return -1 }
+        if (decl_category(declarations, r) == method_decl() && kind(pg, ast, decl_name(declarations, r)) == "op-name") {
+            if (enclosing_type_item(pg, ast, links, uses, r) == owner_type) {
+                let nm = spelling(src, ast, decl_name(declarations, r))
+                if (nm == symbol || nm == "`" + symbol + "`") {
+                    let params = call_parameter_slots(pg, ast, links, r)
+                    if (paged_len(params) == 1 && paged_get(facts, paged_get(params, 0)) == rhs_lane) { return r }
+                }
+            }
+        }
+        r = r + 1
+    }
+    return -1
+}
+
+fn param_is_move(pg List<int>, ast List<List<int>>, links List<List<int>>, param int) bool {
+    var mode_row = child_with_role(pg, ast, links, param, "mode")
+    for (mode_row >= 0) {
+        if (role(pg, ast, mode_row) == "mode" && kind(pg, ast, mode_row) == "r-move") { return true }
+        mode_row = next_sibling(links, mode_row)
+    }
+    return false
 }
 
 // The single child of a wrapper row (`expr`, `unary-expr`, `postfix-expr`,
@@ -1390,7 +1424,7 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
             // PLAN-1142 T-05: `Enum.Member` is the member's discriminant (scalar
             // enums) or a unit variant pack (single-payload enums).
             if (node_kind == "postfix-expr" || node_kind == "condition-postfix" || node_kind == "postfix") {
-                if (is_enum(records, t)) {
+                if (is_enum(records, t) && resolved_function(pg, ast, links, declarations, uses, row) < 0) {
                     let atom = first_child(links, row)
                     let prefix = first_child(links, atom)
                     let step = next_sibling(links, atom)
@@ -1420,7 +1454,7 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                 if (owner < 0 || decl_category(declarations, owner) != method_decl() || kind(pg, ast, parent(ast, owner)) == "static-method") {
                     return failed(errors, row, hir_unsupported())
                 }
-                let type_row = enclosing_type_item(pg, ast, owner)
+                let type_row = enclosing_type_item(pg, ast, links, uses, owner)
                 if (type_row < 0) { return failed(errors, row, hir_unsupported()) }
                 let self_lane = paged_get(facts, type_row)
                 let member = child_with_role(pg, ast, links, row, "member")
@@ -1470,12 +1504,49 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                     return failed(errors, row, hir_unsupported())
                 }
                 var lane = paged_get(facts, left)
-                // Text equality/concatenation states the view lane, like
-                // the scalar form states its scalar lane; an owned operand
-                // is borrowed on the way down.
-                if (lane == owned_text_type() && (equality_op(binary) || binary == 5)) { lane = text_view_type() }
-                add_expression(exprs, expr_pos, expressions, row, owner, binary, t, lane)
-                binary_inputs(args, row, paged_get(expressions, left), paged_get(expressions, right))
+                let rec_pos = record_shape_at(records, lane)
+                var lowered_op_method = false
+                if (rec_pos >= 0) {
+                    let owner_type = paged_get(records, rec_pos + 2)
+                    let rhs_lane = paged_get(facts, right)
+                    let op_method = find_operator_method(pg, ast, links, src, declarations, uses, facts, owner_type, spelling(src, ast, operator_token), rhs_lane, fuel, deadline)
+                    if (op_method >= 0) {
+                        let recv_view = count * 17 + row
+                        let left_expr = paged_get(expressions, left)
+                        append_expression(exprs, expr_pos, recv_view, owner, record_view_op(), lane, left_expr)
+                        paged_push(args, recv_view)
+                        paged_push(args, left_expr)
+                        paged_push(args, 0)
+                        var rhs_expr = paged_get(expressions, right)
+                        if (record_shape_at(records, rhs_lane) >= 0) {
+                            let op_params = call_parameter_slots(pg, ast, links, op_method)
+                            if (paged_len(op_params) != 1 || !param_is_move(pg, ast, links, paged_get(op_params, 0))) {
+                                let rhs_view = count * 18 + row
+                                append_expression(exprs, expr_pos, rhs_view, owner, record_view_op(), rhs_lane, rhs_expr)
+                                paged_push(args, rhs_view)
+                                paged_push(args, rhs_expr)
+                                paged_push(args, 0)
+                                rhs_expr = rhs_view
+                            }
+                        }
+                        add_expression(exprs, expr_pos, expressions, row, owner, call_op(), t, op_method)
+                        paged_push(args, row)
+                        paged_push(args, recv_view)
+                        paged_push(args, 0)
+                        paged_push(args, row)
+                        paged_push(args, rhs_expr)
+                        paged_push(args, 1)
+                        lowered_op_method = true
+                    }
+                }
+                if (!lowered_op_method) {
+                    // Text equality/concatenation states the view lane, like
+                    // the scalar form states its scalar lane; an owned operand
+                    // is borrowed on the way down.
+                    if (lane == owned_text_type() && (equality_op(binary) || binary == 5)) { lane = text_view_type() }
+                    add_expression(exprs, expr_pos, expressions, row, owner, binary, t, lane)
+                    binary_inputs(args, row, paged_get(expressions, left), paged_get(expressions, right))
+                }
             }
             if (node_kind == "true-kw" || node_kind == "false-kw") {
                 var value = 0
@@ -1689,7 +1760,11 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                 }
                 let fresh = list_new_receiver(pg, ast, links, src, row)
                 if (fresh >= 0) {
-                    register_call(exprs, expr_pos, expressions, result, row, owner, list_new_op(), t, -1)
+                    if (list_new_array_arg(pg, ast, links, row) >= 0) {
+                        register_call(exprs, expr_pos, expressions, result, row, owner, read_op(), t, count * 21 + row)
+                    } else {
+                        register_call(exprs, expr_pos, expressions, result, row, owner, list_new_op(), t, -1)
+                    }
                     row = row - 1
                     continue
                 }
@@ -1867,7 +1942,7 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                     row = row - 1
                     continue
                 }
-                if (is_enum(records, t)) {
+                if (is_enum(records, t) && resolved_function(pg, ast, links, declarations, uses, row) < 0) {
                     let postfix = call_postfix(pg, ast, links, row)
                     if (postfix < 0) { return failed(errors, row, hir_unsupported()) }
                     let atom = first_child(links, postfix)
@@ -1949,7 +2024,7 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                         if (first_atom >= 0) { recv = paged_get(expressions, first_atom) }
                     }
                     if (recv < 0) { return failed(errors, row, hir_unsupported()) }
-                    let type_row = enclosing_type_item(pg, ast, target)
+                    let type_row = enclosing_type_item(pg, ast, links, uses, target)
                     if (type_row < 0) { return failed(errors, row, hir_unsupported()) }
                     let self_lane = paged_get(facts, type_row)
                     if (record_shape_at(records, self_lane) >= 0) {
@@ -2061,6 +2136,105 @@ fn append_global_write(count int, source int, global int, owner int, value int, 
     paged_push(args, value)
     paged_push(args, 0)
     return node
+}
+
+fn list_new_array_arg(pg List<int>, ast List<List<int>>, links List<List<int>>, call_row int) int {
+    let arguments = call_args(pg, ast, links, call_row)
+    if (arguments < 0) { return -1 }
+    let first = first_child(links, arguments)
+    if (first < 0 || next_sibling(links, first) >= 0) { return -1 }
+    var node = first
+    var guard = 0
+    for (node >= 0 && guard < 12) {
+        let k = kind(pg, ast, node)
+        if (k == "array-lit") { return node }
+        if (k != "arg" && k != "expr" && k != "unary-expr" && k != "postfix-expr" && k != "atom-expr") { return -1 }
+        node = first_child(links, node)
+        guard = guard + 1
+    }
+    return -1
+}
+
+fn within_inner_scope(pg List<int>, ast List<List<int>>, row int, lo int, hi int) bool {
+    var at = parent(ast, row)
+    for (at >= 0) {
+        let s = start_of(ast, at)
+        let e = end_of(ast, at)
+        if (s < lo || e > hi) { return false }
+        let k = kind(pg, ast, at)
+        if (k == "block" || k == "fn-item" || k == "lambda-expr") {
+            if (s > lo || e < hi) { return true }
+        }
+        at = parent(ast, at)
+    }
+    return false
+}
+
+fn hoist_list_new_in_span(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, facts List<List<int>>, records List<List<int>>, expression_ids List<List<int>>, locals List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, statements List<List<int>>, body int, owner int, lo int, hi int, fuel List<int>, deadline i64, errors List<int>) int {
+    let count = row_count(ast)
+    var c = 0
+    for (c < count) {
+        if (!take_step(fuel, deadline)) { return failed(errors, c, bind_budget()) }
+        if (start_of(ast, c) >= lo && end_of(ast, c) <= hi && kind(pg, ast, c) == "call" && !within_inner_scope(pg, ast, c, lo, hi)) {
+            if (list_new_receiver(pg, ast, links, src, c) >= 0) {
+                let arr = list_new_array_arg(pg, ast, links, c)
+                if (arr >= 0) {
+                    let holder = count * 21 + c
+                    let init_expr = count * 23 + c
+                    if (init_expr >= paged_len(expr_pos) || paged_get(expr_pos, init_expr) < 0) {
+                        let lane = paged_get(facts, c)
+                        if (!is_list(records, lane)) { return failed(errors, c, hir_unsupported()) }
+                        let elem_lane = list_element(records, lane)
+                        let elements = child_with_kind(pg, ast, links, arr, "array-elems")
+                        var elem_count = 0
+                        var item = -1
+                        if (elements >= 0) {
+                            item = first_child(links, elements)
+                            for (item >= 0) {
+                                elem_count = elem_count + 1
+                                item = next_sibling(links, item)
+                            }
+                        }
+                        if (elem_count > 32) { return failed(errors, arr, hir_unsupported()) }
+                        paged_push(locals, owner)
+                        paged_push(locals, holder)
+                        paged_push(locals, lane)
+                        paged_push(locals, immutable_slot())
+                        append_expression(exprs, expr_pos, init_expr, owner, list_new_op(), lane, -1)
+                        append_statement(statements, body, initialize_op(), holder, init_expr, -1)
+                        if (elements >= 0) {
+                            var at = 0
+                            item = first_child(links, elements)
+                            for (item >= 0) {
+                                if (!take_step(fuel, deadline)) { return failed(errors, item, bind_budget()) }
+                                var element = item
+                                if (kind(pg, ast, item) != "expr") { element = child_with_kind(pg, ast, links, item, "expr") }
+                                if (element < 0) { return failed(errors, item, hir_unsupported()) }
+                                var pushed = paged_get(expression_ids, element)
+                                if (pushed < 0) { pushed = descendant_expression(links, expression_ids, element) }
+                                if (pushed < 0) { return failed(errors, element, hir_unsupported()) }
+                                pushed = owned_text_position(count, facts, exprs, expr_pos, args, elem_lane, pushed, owner, c, fuel, deadline)
+                                let base = count * 260 + c * 64 + at * 2
+                                append_expression(exprs, expr_pos, base, owner, read_op(), lane, holder)
+                                append_expression(exprs, expr_pos, base + 1, owner, list_push_op(), unit_type(), base)
+                                paged_push(args, base + 1)
+                                paged_push(args, base)
+                                paged_push(args, 0)
+                                paged_push(args, base + 1)
+                                paged_push(args, pushed)
+                                paged_push(args, 1)
+                                append_statement(statements, body, eval_statement(), -1, base + 1, -1)
+                                at = at + 1
+                                item = next_sibling(links, item)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        c = c + 1
+    }
+    return 0
 }
 
 // PLAN-1142 T-05: `let xs = [a, b, ..]` expands at statement level into the
@@ -2383,6 +2557,8 @@ fn lower_block_prefix(pg List<int>, ast List<List<int>>, links List<List<int>>, 
                 child = next_sibling(links, child)
                 continue
             }
+            let hoisted = hoist_list_new_in_span(pg, ast, links, src, facts, records, expression_ids, locals, exprs, expr_pos, args, statements, body, owner, start_of(ast, stmt), end_of(ast, stmt), fuel, deadline, errors)
+            if (hoisted != 0) { return hoisted }
             let place_form = kind(pg, ast, stmt)
             if (place_form == "index-assign-stmt" || place_form == "place-assign-stmt" || place_form == "path-assign-stmt") {
                 let written = lower_place_write(pg, ast, links, src, declarations, uses, expression_ids, facts, records, stmt, body, owner, exprs, expr_pos, args, statements, fuel, deadline)
@@ -4197,7 +4373,7 @@ fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
             paged_push(defs, body)
             var param_offset = 0
             if (category == method_decl() && kind(pg, ast, parent(ast, row)) != "static-method") {
-                let type_row = enclosing_type_item(pg, ast, row)
+                let type_row = enclosing_type_item(pg, ast, links, uses, row)
                 if (type_row < 0) { return failed(errors, row, hir_unsupported()) }
                 let self_lane = paged_get(facts, type_row)
                 if (!core_value_type(records, self_lane)) { return failed(errors, row, hir_unsupported()) }
@@ -6638,14 +6814,14 @@ fn supported_source_item(pg List<int>, ast List<List<int>>, links List<List<int>
     if (global_category(decl_category(declarations, item))) { return true }
     // PLAN-1142 T-05: an enum declaration is admitted; its members are
     // discriminant constants and its patterns compare against them.
-    if (node_kind == "enum-item" || node_kind == "spec-item") { return true }
+    if (node_kind == "enum-item" || node_kind == "spec-item" || node_kind == "ext-item") { return true }
     if (node_kind == "public-item") {
         let body = child_with_role(pg, ast, links, item, "body")
         if (body < 0) { return false }
         let actual = first_child(links, body)
         if (actual < 0) { return false }
         let form = kind(pg, ast, actual)
-        return form == "fn-item" || form == "use-tail-p" || form == "type-item" || form == "spec-item" || global_category(decl_category(declarations, actual))
+        return form == "fn-item" || form == "use-tail-p" || form == "type-item" || form == "spec-item" || form == "ext-item" || global_category(decl_category(declarations, actual))
     }
     if (node_kind == "script-item") {
         // PLAN-1142 T-04: a program written at the top level parses as one
@@ -6660,7 +6836,7 @@ fn supported_source_item(pg List<int>, ast List<List<int>>, links List<List<int>
                 if (entry < 0) { return false }
                 let entry_form = kind(pg, ast, entry)
                 let declared = global_entry(pg, ast, links, declarations, entry)
-                let item_form = entry_form == "fn-item" || entry_form == "nested-fn-stmt" || entry_form == "type-item" || entry_form == "use-item-p" || entry_form == "enum-item" || entry_form == "spec-item" || entry_form == "public-item"
+                let item_form = entry_form == "fn-item" || entry_form == "nested-fn-stmt" || entry_form == "type-item" || entry_form == "use-item-p" || entry_form == "enum-item" || entry_form == "spec-item" || entry_form == "ext-item" || entry_form == "public-item"
                 if (!declared && !item_form) { return false }
                 if (declared) { globals = globals + 1 }
             }

@@ -2136,3 +2136,77 @@ fn main() int { return get(Box<Box<int>> { content: Box<int> { content: 19 } }) 
     ));
 }
 
+#[test]
+fn plan1252_t02b1_ext_and_operator_methods_execute_in_av() {
+    let ext_source = br#"type N { v int }
+ext N { fn twice() int { return .v * 2 } }
+fn main() int { return N { v: 21 }.twice() }"#;
+    let abc_ext = run(ext_source).expect("ext method MIR");
+    assert!(matches!(
+        execute_owned_auto_mir(&abc_ext),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let op_source = br#"type Tensor { v int }
+ext Tensor {
+    fn `+`(rhs Tensor) Tensor { return Tensor { v: .v + rhs.v } }
+    fn `-`(rhs Tensor) Tensor { return Tensor { v: .v - rhs.v } }
+    fn `*`(rhs Tensor) Tensor { return Tensor { v: .v * rhs.v } }
+    fn `/`(rhs Tensor) Tensor { return Tensor { v: .v / rhs.v } }
+    fn `+`(rhs int) Tensor { return Tensor { v: .v + rhs } }
+}
+fn main() int {
+    var x1 = Tensor { v: 2 }
+    var x2 = Tensor { v: 3 }
+    var a = x1 * x2
+    var b = a + 1
+    var c = (x1 + x2) * (x2 - x1) / x1
+    return a.v * 100 + b.v * 10 + c.v
+}"#;
+    let abc_op = run(op_source).expect("operator method MIR");
+    assert!(matches!(
+        execute_owned_auto_mir(&abc_op),
+        ExecOutcome::Success { value: Value::I32(672), .. }
+    ));
+}
+
+#[test]
+fn plan1252_t02b1_recursive_generic_list_and_enum_execute_in_av() {
+    let rec_source = br#"fn same<T>(n int, x T) T {
+    if (n == 0) { return x }
+    return same(n - 1, x)
+}
+fn main() int { return same(4, 42) }"#;
+    let abc_rec = run(rec_source).expect("recursive generic MIR");
+    assert!(matches!(
+        execute_auto_mir(&abc_rec),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let enum_source = br#"enum Entry { Found(int); Absent }
+fn identity<T>(x T) T { return x }
+fn main() int {
+    let v = identity(Entry.Found(42))
+    is v {
+        Entry.Found(n) -> return n
+        Entry.Absent -> return 0
+    }
+}"#;
+    let abc_enum = run(enum_source).expect("enum-returning generic MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_enum),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let list_source = br#"fn identity<T>(move x T) T { return x.move }
+fn main() int {
+    let xs = identity(List<int>.new([19, 23]))
+    return xs[0] + xs[1]
+}"#;
+    let abc_list = run(list_source).expect("List<T>.new([...]) generic MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_list),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+}
+

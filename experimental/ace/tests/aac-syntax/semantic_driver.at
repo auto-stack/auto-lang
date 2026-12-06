@@ -777,13 +777,45 @@ fn load_source(pg List<int>, path Str, id int, src List<List<int>>, ast List<Lis
     return ""
 }
 
+fn is_primitive_kw(word Str) bool {
+    if (word == "int" || word == "float" || word == "double" || word == "bool" || word == "str" || word == "char") { return true }
+    if (word == "i8" || word == "i16" || word == "i32" || word == "i64" || word == "u8" || word == "u16" || word == "u32" || word == "u64") { return true }
+    if (word == "f32" || word == "f64" || word == "byte" || word == "uint" || word == "usize" || word == "isize") { return true }
+    return false
+}
+
 fn source_rows(pg List<int>, bytes List<List<int>>, id int, rows List<List<int>>, firsts List<List<int>>, nullable List<List<int>>) Str {
     var diagnostic = paged_new()
     let parsed = parse_semantic_source(pg, format_mode("aac"), bytes, id, 0, rows, diagnostic, firsts, nullable)
     if (parsed == -2 || parsed == -3) { return "ERROR resource.source\n" }
     if (parsed == -4) { return "ERROR source.utf8\n" }
     if (parsed == -7 && paged_len(diagnostic) >= 3) {
-        return "ERROR source.syntax " + from_int(id) + " " + from_int(paged_get(diagnostic, 1)) + ".." + from_int(paged_get(diagnostic, 2)) + "\n"
+        let ds = paged_get(diagnostic, 1)
+        let de = paged_get(diagnostic, 2)
+        if (ds >= 0 && de > ds + 4 && de <= paged_len(bytes)) {
+            if (span_text(bytes, ds, ds + 3) == "ext") {
+                let after = paged_get(bytes, ds + 3)
+                if (after == 32 || after == 9 || after == 10 || after == 13) {
+                    var kw_start = ds + 3
+                    for (kw_start < de) {
+                        let b = paged_get(bytes, kw_start)
+                        if (b != 32 && b != 9 && b != 10 && b != 13) { break }
+                        kw_start = kw_start + 1
+                    }
+                    var kw_end = kw_start
+                    for (kw_end < de) {
+                        let b = paged_get(bytes, kw_end)
+                        let is_alnum = (b >= 97 && b <= 122) || (b >= 65 && b <= 90) || (b >= 48 && b <= 57) || b == 95
+                        if (!is_alnum) { break }
+                        kw_end = kw_end + 1
+                    }
+                    if (kw_end > kw_start && is_primitive_kw(span_text(bytes, kw_start, kw_end))) {
+                        return "ERROR source.unsupported " + from_int(id) + " " + from_int(ds) + ".." + from_int(ds + 3) + " parse `ext` is not part of this source profile\n"
+                    }
+                }
+            }
+        }
+        return "ERROR source.syntax " + from_int(id) + " " + from_int(ds) + ".." + from_int(de) + "\n"
     }
     if (parsed < 0) { return "ERROR source.projection\n" }
     return ""

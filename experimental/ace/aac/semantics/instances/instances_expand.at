@@ -10,6 +10,7 @@ use app.paged.paged_len
 use app.paged.paged_push
 use app.paged.paged_set
 use app.binding.call_parameter_slots
+use app.binding.direct_callee
 use app.binding.take_step
 use app.digest.utf8_bytes
 use app.instances_core.args_text
@@ -335,24 +336,27 @@ fn concrete_fn_text(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
                         }
                     }
                 } else {
-                    // Direct recursive self-call inside the template body (`same(n-1, x)`).
-                    if (in_body && bkind == "ident" && spelling(src, ast, brow) == template_spelling(src, ast, tpls, tpl)) {
-                        let p1 = parent(ast, brow)
-                        if (p1 >= 0 && kind(pg, ast, p1) == "atom-expr") {
-                            let p2 = parent(ast, p1)
-                            if (p2 >= 0 && kind(pg, ast, p2) == "postfix-expr") {
-                                let p3 = parent(ast, p2)
-                                if (p3 >= 0 && kind(pg, ast, p3) == "call") {
-                                    let concrete = concrete_name(src, ast, tpls, decl_order, decl_names, tpl, values, rec_dir, rec_arena)
-                                    let ofs = paged_len(arena)
-                                    let bytes = utf8_bytes(concrete)
-                                    var b = 0
-                                    for (b < bytes.len()) {
-                                        paged_push(arena, bytes.get(b))
-                                        b = b + 1
-                                    }
-                                    let inserted = insert_edit(edits, start_of(ast, brow), end_of(ast, brow), ofs, bytes.len(), fuel, deadline)
-                                    if (inserted != 0) { return "" }
+                    // Direct or explicit recursive self-call inside the template body (`same(n-1, x)` or `same<T>(n-1, x)`).
+                    if (in_body && (bkind == "call" || bkind == "generic-call")) {
+                        var self_tok = -1
+                        if (bkind == "call") { self_tok = direct_callee(pg, ast, links, brow) }
+                        if (bkind == "generic-call") { self_tok = child_with_role(pg, ast, links, brow, "name") }
+                        if (self_tok >= 0 && spelling(src, ast, self_tok) == template_spelling(src, ast, tpls, tpl)) {
+                            let concrete = concrete_name(src, ast, tpls, decl_order, decl_names, tpl, values, rec_dir, rec_arena)
+                            let ofs = paged_len(arena)
+                            let bytes = utf8_bytes(concrete)
+                            var b = 0
+                            for (b < bytes.len()) {
+                                paged_push(arena, bytes.get(b))
+                                b = b + 1
+                            }
+                            let inserted = insert_edit(edits, start_of(ast, self_tok), end_of(ast, self_tok), ofs, bytes.len(), fuel, deadline)
+                            if (inserted != 0) { return "" }
+                            if (bkind == "generic-call") {
+                                let lparen = child_with_kind(pg, ast, links, brow, "lparen")
+                                if (lparen >= 0 && start_of(ast, lparen) > end_of(ast, self_tok)) {
+                                    let dropped = insert_edit(edits, end_of(ast, self_tok), start_of(ast, lparen), 0, 0, fuel, deadline)
+                                    if (dropped != 0) { return "" }
                                 }
                             }
                         }
