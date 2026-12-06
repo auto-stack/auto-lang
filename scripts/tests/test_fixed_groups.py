@@ -671,12 +671,21 @@ class FixedGroups(unittest.TestCase):
             ac_row['backend'] = ac_row['check'] = 'ac-direct'
             ac_row['expect'] = {'completion': {'kind': 'error', 'stage': 'typecheck', 'code': 'source.type'}}
             ac_row['prepared'] = {'status': 'diagnosed', 'source_error': {
-                'schema': 'mn.source-diagnostic/1', 'source_sha256': sha(model), 'primary': 0,
+                'schema': 'mn.source-diagnostic/1', 'path': 'model.at',
+                'source_sha256': sha(model), 'primary': 0,
                 'causes': [{'stage': 'typecheck', 'code': 'source.type', 'message': 'bad'}]}}
             self.assertEqual(suite.judge_language_ac(ac_row, out, out, out, {}, 'p2')['result'], 'PASS')
             ac_row['prepared']['source_error']['source_sha256'] = sha('unrelated')
             self.assertTrue(any('source_sha256 mismatch' in m for m in
                                 suite.judge_language_ac(ac_row, out, out, out, {}, 'p3')['mismatches']))
+            # the envelope is bound to the file its path NAMES (as the Windows
+            # parent binds it): the sibling's hash under another path, or under
+            # the entry path, is a mismatch
+            ac_row['prepared']['source_error']['source_sha256'] = sha(model)
+            for named in ('util.at', 'main.at'):
+                ac_row['prepared']['source_error']['path'] = named
+                self.assertTrue(any('source_sha256 mismatch' in m for m in
+                                    suite.judge_language_ac(ac_row, out, out, out, {}, f'p-{named}')['mismatches']))
 
             # Admission: the intact project passes; a drifting sibling hash and
             # a duplicate sibling path are refused before any execution.
@@ -726,6 +735,20 @@ class FixedGroups(unittest.TestCase):
         self.assertEqual(suite._language_transport(70, twice, nonce)[0], None)
         bad_frame = f'MN-LANG-RESULT {nonce} text zz\n'.encode()
         self.assertEqual(suite._language_transport(0, bad_frame, nonce)[1], None)
+        # as the native readers: one bad line voids the whole observation,
+        # whatever valid line precedes or follows it
+        bad_then_good = bad_frame + result_line.encode()
+        self.assertEqual(suite._language_transport(0, bad_then_good, nonce)[1], None)
+        good_then_bad = result_line.encode() + bad_frame
+        self.assertEqual(suite._language_transport(0, good_then_bad, nonce)[1], None)
+        bogus_then_good = forged + trap_line.encode()
+        self.assertEqual(suite._language_transport(70, bogus_then_good, nonce)[0], None)
+        not_hex = (f'MN-LANG-RESULT {nonce} text 4x\n').encode()
+        self.assertEqual(suite._language_transport(0, not_hex, nonce)[1], None)
+        # trailing ASCII whitespace is trimmed before a line is matched
+        padded = (trap_line.rstrip('\n') + ' \t ').encode()
+        self.assertEqual(suite._language_transport(70, padded, nonce),
+                         ('mn.trap.int-overflow', None, b''))
         # a lone CR inside guest bytes is not a line break for the native reader
         cr_guest = b'a\rb\n' + trap_line.encode()
         self.assertEqual(suite._language_transport(70, cr_guest, nonce)[2], b'a\rb\n')
@@ -764,10 +787,25 @@ class FixedGroups(unittest.TestCase):
                       'expect': {'completion': {'kind': 'success'}, 'exit': 42, 'stdout': None, 'stderr': None}}
             self.assertTrue(any('no text/object result frame' in m
                                 for m in run(scalar, 0, result_line.encode())['mismatches']))
+            # an uncaught language error (exit 73 + authenticated trailer) is the
+            # run-stage `lang.error` diagnosis for an error oracle, and a FAILURE
+            # for a success oracle — never a vacuous pass
+            lang_err_row = {**copy.deepcopy(base), 'prepared': {**base['prepared'], 'lang_error': True}}
+            uncaught = f'MN-LANG-ERROR: uncaught lang failure\nMN-LANG-EXIT {nonce}\n'.encode()
+            lang_err_row['expect'] = {'completion': {'kind': 'error', 'stage': 'run', 'code': 'lang.error',
+                                                     'message': {'contains': 'uncaught'}}}
+            self.assertEqual(run(lang_err_row, 73, uncaught)['result'], 'PASS')
+            lang_err_row['expect'] = {'completion': {'kind': 'success'}, 'exit': 42, 'stdout': None, 'stderr': None}
+            died = run(lang_err_row, 73, uncaught)
+            self.assertEqual(died['result'], 'FAIL')
+            self.assertTrue(any('unexpected lang.error' in m for m in died['mismatches']))
 
         # the native `verify` producer stage is the direct AC probe `typecheck`
-        # stage; the AV/A2R oracles keep the producer's own name
-        self.assertEqual(suite._mn_corpus_stage('verify'), 'typecheck')
+        # stage (a `mir.*` cause keeps Verify); the AV/A2R oracles keep the
+        # producer's own name
+        self.assertEqual(suite._mn_corpus_stage('verify', 'source.type-mismatch'), 'typecheck')
+        self.assertEqual(suite._mn_corpus_stage('verify', 'mir.profile-type'), 'verify')
+        self.assertEqual(suite._mn_corpus_stage('text', 'source.syntax'), 'parse')
         self.assertEqual(suite._corpus_stage('verify'), 'verify')
         with tempfile.TemporaryDirectory() as tmp2:
             mn_diag = {'case': 'c', 'check': 'ac-direct', 'backend': 'ac-direct',

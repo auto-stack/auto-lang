@@ -433,7 +433,7 @@ Windows x64，CPython 3.14.2，torch 2.14.0+cpu，rustc 1.98.0。
   - `av.parity.1124.csv-rfc4180`（`D-1144-01`）：Windows 登记为 `mn.admit.runtime-value`；Linux 在
     `Text/source.syntax`（`try`）拒绝。两端拒绝点不同，均不满足声明的 exit 42。
 - **平台边界**：Windows 默认组维持原平台约束（不执行 Linux/WSL）。来源见
-  [PLAN-1251](../../plans/1251-ace-linux-language-numbers-text-data.md)；执行入口与判定见
+  [PLAN-1251](../../plans/archive/1251-ace-linux-language-numbers-text-data.md)；执行入口与判定见
   [ACE Linux 原生专组](ace-linux-suite.md)。
 
 ## PLAN-1169 A2PY 视图（AV 语料逐例对账，2026-12-04）

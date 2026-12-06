@@ -390,8 +390,12 @@ def _prepare_language_corpus(output, prep, *, modules, cases, win_lld, worker, c
             }
             if project is not None:
                 uses = _source_uses([case['source']['text'], *(f['text'] for f in project['files'])])
+                # as `package_closure`: `files` rides the request only when
+                # sibling modules exist; the entry stays in `app`
+                package_modules = _a2r_package_modules(project['files'], uses)
+                if package_modules:
+                    req['files'] = package_modules
                 req['package'] = 'app'
-                req['files'] = _a2r_package_modules(project['files'], uses)
             proc = prep.run([worker], payload=json.dumps(req))
             t_emit = time.monotonic() - t0
             phase_timings['a2r_emit_seconds'] += t_emit

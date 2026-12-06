@@ -78,7 +78,7 @@
   通用臂 12 行与前端诊断 3 行；`sched-runtime` 的 Linux 臂仍未适配。
   已知未交：lowering 的适配器拒绝（如 `lower.entry`）在 Linux 构建器记为构建错误，而 Windows 父侧将其判为
   `typecheck/mn.unsupported.adapter` 诊断——`lang.02_basics_200_entry_missing` 因此在 Linux 为 `FAIL`，见
-  [PLAN-1251](../../plans/1251-ace-linux-language-numbers-text-data.md)。
+  [PLAN-1251](../../plans/archive/1251-ace-linux-language-numbers-text-data.md)。
 - console 车道 ELF 源含浮点 `%`（fmod CRT 引用）时链接失败关闭——不支持而非静默；
   完整跨平台 runtime/线程/信号/动态加载非本包目标。
 - AV 宿主进程本身可为 musl/glibc 程序（依赖分账第③级）；guest 平台原语链零 libc。

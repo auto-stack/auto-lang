@@ -275,8 +275,14 @@ def _corpus_stage(stage):
     return STAGE_MAP.get(stage or '', stage or '')
 
 
-def _mn_corpus_stage(stage):
-    return MN_STAGE_MAP.get(stage or '', stage or '')
+def _mn_corpus_stage(stage, code):
+    # `ac_mn.rs` `mapped_stage`: a raw `verify` cause stays Verify when its
+    # code is a MIR rejection (`mir.*`); every other verify cause is the
+    # probe's typecheck.
+    stage = stage or ''
+    if stage == 'verify' and (code or '').startswith('mir.'):
+        return 'verify'
+    return MN_STAGE_MAP.get(stage, stage)
 
 
 def _check_diagnostic_oracle(expect_completion, obs_stage, obs_code, obs_message):
@@ -309,16 +315,23 @@ def _language_run_error(exit_code, stderr_bytes, lang_nonce_hex):
     return msg_line
 
 
-def _project_hashes(row):
-    """The entry source plus every sibling module: a project diagnostic is
-    bound to the FAILING file's source hash, which need not be the entry."""
-    hashes = {row['source_sha256']}
-    for extra in (row.get('project') or {}).get('files', []):
-        hashes.add(extra['sha256'])
-    return hashes
+def _diagnostic_source_bound(row, envelope):
+    """The source hash a frontend diagnostic envelope must carry.
+
+    The Windows parent (`ac_mn.rs`) binds the envelope to the file its `path`
+    names, falling back to the entry file when the path names no project file;
+    a single-file case is always its one source.
+    """
+    project = row.get('project')
+    if project is None:
+        return row['source_sha256']
+    path = (envelope or {}).get('path') or project['entry_path']
+    for extra in project['files']:
+        if extra['path'] == path:
+            return extra['sha256']
+    return row['source_sha256']
 
 
-CR_LF = chr(13) + chr(10)
 LANG_TRAP_PREFIX = 'MN-LANG-TRAP '
 LANG_RESULT_PREFIX = 'MN-LANG-RESULT '
 LANG_TRAP_KINDS = (
@@ -343,6 +356,10 @@ def _language_transport(exit_code, stderr_bytes, lang_nonce_hex):
     result_prefix = f'{LANG_RESULT_PREFIX}{lang_nonce_hex} '
     trap = None
     result = None
+    # The native readers return "no observation" for the WHOLE stream once a
+    # bad line is seen (`return None` / `?`); they never rescan past it.
+    trap_broken = False
+    result_broken = False
     guest = bytearray()
     # Line framing follows the native reader (split on LF only, keep ends).
     chunks = []
@@ -358,30 +375,33 @@ def _language_transport(exit_code, stderr_bytes, lang_nonce_hex):
         except UnicodeDecodeError:
             guest.extend(chunk)
             continue
-        body = line.rstrip(CR_LF)
+        # `str::trim_ascii_end` in the native readers: every trailing ASCII
+        # whitespace byte (space, tab, CR, LF, VT, FF).
+        body = line.rstrip(''.join(chr(code) for code in (9, 10, 11, 12, 13, 32)))
         if body.startswith(trap_prefix):
             kind = body[len(trap_prefix):]
             if kind not in LANG_TRAP_KINDS or trap is not None:
-                trap = None
+                trap_broken = True
             else:
                 trap = kind
             continue
         if body.startswith(result_prefix):
             rest = body[len(result_prefix):]
             channel, sep, hex_text = rest.partition(' ')
-            try:
-                if not sep or channel not in ('text', 'object') or len(hex_text) % 2:
-                    raise ValueError
-                frame = (channel, bytes.fromhex(hex_text).decode('utf-8'))
-            except ValueError:
-                frame = None
-            # A malformed or repeated frame is not an observation at all.
-            result = frame if frame is not None and result is None else None
+            # as the native reader: `split_once(' ')`, a `text|object` channel,
+            # whole bytes and `to_digit(16)` digits (either case)
+            if (not sep or channel not in ('text', 'object') or len(hex_text) % 2
+                    or set(hex_text) - set('0123456789abcdefABCDEF')):
+                result_broken = True
+            elif result is not None or result_broken:
+                result_broken = True
+            else:
+                result = (channel, bytes.fromhex(hex_text).decode('utf-8', 'strict'))
             continue
         guest.extend(chunk)
-    if exit_code == 70 and trap is not None:
+    if exit_code == 70 and trap is not None and not trap_broken:
         return trap, None, bytes(guest)
-    if exit_code == 0 and result is not None:
+    if exit_code == 0 and result is not None and not result_broken:
         return None, result, bytes(guest)
     return None, None, bytes(guest)
 
@@ -533,8 +553,12 @@ def judge_language_ac(row, bundle, output, work, env, tag):
                        'result_channel': result_frame[0] if result_frame else None,
                        'stdout_bytes': len(stdout), 'stderr_bytes': len(stderr),
                        'nodes': observed_nodes or None}
-        if lang_err_msg is not None:
+        if lang_err_msg is not None and comp['kind'] == 'error':
             mismatches.extend(_check_diagnostic_oracle(comp, 'run', 'lang.error', lang_err_msg))
+        elif lang_err_msg is not None:
+            # a success-expecting row that died of an uncaught language error
+            # is a failure, never a vacuous PASS
+            mismatches.append(f'unexpected lang.error: {lang_err_msg}')
         elif trap is not None and comp['kind'] == 'error':
             # PLAN-1164 (D-1144-04): an authenticated native runtime trap is a
             # run-stage `mn.trap.*` diagnosis, the same verdict as the Windows parent.
@@ -578,7 +602,7 @@ def judge_language_ac(row, bundle, output, work, env, tag):
         se = prepared.get('source_error')
         if not se or se.get('schema') != 'mn.source-diagnostic/1':
             mismatches.append(f'missing mn.source-diagnostic/1 envelope: {prepared.get("code")}')
-        elif se.get('source_sha256') not in _project_hashes(row):
+        elif se.get('source_sha256') != _diagnostic_source_bound(row, se):
             mismatches.append('mn.source-diagnostic/1 source_sha256 mismatch')
         elif comp['kind'] != 'error':
             mismatches.append(f'unexpected frontend diagnosis: {prepared.get("message")}')
@@ -586,7 +610,8 @@ def judge_language_ac(row, bundle, output, work, env, tag):
             causes = se.get('causes') or []
             primary = causes[se.get('primary', 0)] if causes else {}
             mismatches.extend(_check_diagnostic_oracle(
-                comp, _mn_corpus_stage(primary.get('stage')), primary.get('code'), primary.get('message')))
+                comp, _mn_corpus_stage(primary.get('stage'), primary.get('code')),
+                primary.get('code'), primary.get('message')))
         return {
             'result': 'PASS' if not mismatches else 'FAIL',
             'wall_seconds': 0.0,
@@ -644,7 +669,7 @@ def judge_language_a2r(row, bundle, output, work, env, tag):
         diag = prepared.get('diagnostics')
         if not diag or diag.get('schema') != 'a2x.source-diagnostic/1':
             mismatches.append(f'missing a2x.source-diagnostic/1 envelope: {prepared.get("detail")}')
-        elif diag.get('source_sha256') not in _project_hashes(row):
+        elif diag.get('source_sha256') != _diagnostic_source_bound(row, diag):
             mismatches.append('a2x.source-diagnostic/1 source_sha256 mismatch')
         elif comp['kind'] != 'error':
             mismatches.append(f'unexpected frontend diagnosis: {prepared.get("detail")}')

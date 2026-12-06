@@ -239,17 +239,10 @@ fn build_closures_elf(
 ) -> Result<bool, MnError> {
     let caps = ace_lowering::hir_adapter::base_capabilities(checked);
     let units = driver::closures::units_from_checked_with_platform(
-        checked,
-        snapshot,
-        &caps,
-        true,
-        false,
-        entry,
+        checked, snapshot, &caps, true, false, entry,
     )?;
     let entry_meta = driver::closures::check_closures_interfaces(&units, entry, true, true, false)?;
-    let lang_err = units
-        .iter()
-        .any(collections_lower::module_has_error_edges);
+    let lang_err = units.iter().any(collections_lower::module_has_error_edges);
     if lang_err {
         console::admit_lang_error_channel(
             units
