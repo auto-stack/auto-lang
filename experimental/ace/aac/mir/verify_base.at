@@ -49,6 +49,7 @@ use app.base_ir.not_detail
 use app.base_ir.unary_instruction
 use app.base_ir.list_remove_instruction
 use app.base_ir.list_push_instruction
+use app.base_ir.list_insert_instruction
 use app.base_ir.list_set_instruction
 use app.base_ir.parameter_slot
 use app.base_ir.owned_parameter_slot
@@ -497,7 +498,7 @@ fn check_instruction(functions List<List<int>>, slots List<List<int>>, blocks Li
         if (lane_at(slots, owner, second) != integer_type()) { return invalid_mir_type() }
         return 0
     }
-    if (op == list_set_instruction()) {
+    if (op == list_set_instruction() || op == list_insert_instruction()) {
         if (!is_list(recs, lhs) || dst != lhs || lane_at(slots, owner, second) != integer_type()) { return invalid_mir_type() }
         if (lane_at(slots, owner, detail) != list_element(recs, lhs)) { return invalid_mir_type() }
         return 0
@@ -853,14 +854,14 @@ fn verify_initialization(owner int, locals int, functions List<List<int>>, block
                         if (err2 != 0) { return err2 }
                     }
                 }
-                if (op == copy_instruction() || op == binary_instruction() || op == field_get_instruction() || op == field_set_instruction() || op == view_instruction() || op == str_len_instruction() || op == str_len_bytes_instruction() || op == char_to_codepoint_instruction() || op == char_from_codepoint_instruction() || op == str_from_char_instruction() || op == str_to_owned_instruction() || op == str_char_at_instruction() || op == str_cmp_instruction() || op == str_concat_instruction() || op == str_slice_instruction() || op == str_upper_instruction() || op == str_lower_instruction() || op == list_len_instruction() || op == list_get_instruction() || op == list_push_instruction() || op == list_set_instruction() || op == list_remove_instruction() || op == unary_instruction()) {
+                if (op == copy_instruction() || op == binary_instruction() || op == field_get_instruction() || op == field_set_instruction() || op == view_instruction() || op == str_len_instruction() || op == str_len_bytes_instruction() || op == char_to_codepoint_instruction() || op == char_from_codepoint_instruction() || op == str_from_char_instruction() || op == str_to_owned_instruction() || op == str_char_at_instruction() || op == str_cmp_instruction() || op == str_concat_instruction() || op == str_slice_instruction() || op == str_upper_instruction() || op == str_lower_instruction() || op == list_len_instruction() || op == list_get_instruction() || op == list_push_instruction() || op == list_set_instruction() || op == list_insert_instruction() || op == list_remove_instruction() || op == unary_instruction()) {
                     let err1 = read_slot_error(paged_get(instrs, at + 3), slot_ids, values, moved)
                     if (err1 != 0) { return err1 }
-                    if (op == str_slice_instruction() || op == list_set_instruction()) {
+                    if (op == str_slice_instruction() || op == list_set_instruction() || op == list_insert_instruction()) {
                         let err3 = read_slot_error(paged_get(instrs, at + 5), slot_ids, values, moved)
                         if (err3 != 0) { return err3 }
                     }
-                    if (op == binary_instruction() || op == str_cmp_instruction() || op == str_concat_instruction() || op == str_slice_instruction() || op == list_get_instruction() || op == list_push_instruction() || op == list_set_instruction() || op == list_remove_instruction() || op == field_set_instruction()) {
+                    if (op == binary_instruction() || op == str_cmp_instruction() || op == str_concat_instruction() || op == str_slice_instruction() || op == list_get_instruction() || op == list_push_instruction() || op == list_set_instruction() || op == list_insert_instruction() || op == list_remove_instruction() || op == field_set_instruction()) {
                         let err2 = read_slot_error(paged_get(instrs, at + 4), slot_ids, values, moved)
                         if (err2 != 0) { return err2 }
                     }

@@ -29,6 +29,7 @@ use app.base_ir.unary_instruction
 use app.base_ir.typed_neg_detail
 use app.base_ir.list_remove_instruction
 use app.base_ir.list_push_instruction
+use app.base_ir.list_insert_instruction
 use app.base_ir.list_set_instruction
 use app.base_ir.borrow_end_instruction
 use app.base_ir.block_stride
@@ -680,7 +681,7 @@ fn write_instr(out List<List<int>>, instrs List<List<int>>, at int, slots List<L
         word(out, paged_get(slot_map, second), 4)
         return 0
     }
-    if (op == list_set_instruction()) {
+    if (op == list_set_instruction() || op == list_insert_instruction()) {
         word(out, dst, 4)
         word(out, paged_get(slot_map, second), 4)
         word(out, paged_get(slot_map, detail), 4)

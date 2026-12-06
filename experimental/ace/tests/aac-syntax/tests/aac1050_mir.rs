@@ -2846,3 +2846,105 @@ y"#;
         "unexpected err outcome: {dbg}"
     );
 }
+
+#[test]
+fn plan1252_t02b5b_list_insert_pop_legacy_new_and_nested_places() {
+    let source = r#"type Row { xs List<int> }
+fn main() int {
+    var items = List.new(10, 20, 30)
+    items.insert(1, 55)
+    if items.len() != 4 || items[1] != 55 { return 1 }
+    let p = items.pop()
+    var popped = 0
+    is p { Some(v) -> { popped = v } None -> { return 2 } }
+    if popped != 30 || items.len() != 3 { return 3 }
+    let m = [[1, 2], [3, 4]]
+    m[0][1] = 20
+    if m[0][0] + m[0][1] + m[1][0] + m[1][1] != 28 { return 4 }
+    var r = Row([19, 20])
+    r.xs[1] += 3
+    if r.xs[0] + r.xs[1] != 42 { return 5 }
+    let xs = [19, 20]
+    xs[0] += 5
+    if xs[0] + xs[1] != 44 { return 6 }
+    let t = (10, 20, 12)
+    let (a, b, c) = t
+    return a + b + c
+}"#;
+    let abc = run(source.as_bytes()).expect("list insert/pop + nested places + 3-tuple MIR");
+    let out = execute_in_wire_family(&abc);
+    assert!(
+        matches!(out, ExecOutcome::Success { value: Value::I32(42), .. }),
+        "unexpected outcome: {out:?}"
+    );
+}
+
+#[test]
+fn plan1252_t02b5b_conversions_find_hold_and_node_coexist() {
+    let source = r#"type P { v int }
+fn label() str { return "ok" }
+node Hello { view { text label() {} } }
+fn main() int {
+    let f = 42.as(float)
+    if f < 41.5 || f > 42.5 { return 1 }
+    let n = 42
+    if n.to(str) != "42" { return 2 }
+    if "42".to(int) != 42 { return 3 }
+    if "-2147483648".to(int) != -2147483647 - 1 { return 4 }
+    if "abc".find("b").?(-1) != 1 { return 5 }
+    let u = "x河道😀z".slice(1, 5)
+    if __ace_text_find(u, "😀", 1) < 0 { return 6 }
+    let text = "hello"
+    if text.len != 5 { return 7 }
+    var p = P(40)
+    let hold p as q { p = P(q.v + 2) }
+    return p.v
+}"#;
+    let abc = run(source.as_bytes()).expect("conversions + find + hold + node coexist MIR");
+    let out = execute_in_wire_family(&abc);
+    assert!(
+        matches!(out, ExecOutcome::Success { value: Value::I32(42), .. }),
+        "unexpected outcome: {out:?}"
+    );
+}
+
+#[test]
+fn plan1252_t02b5b_or_arm_discard_and_scripts() {
+    let or_src = r#"enum Light { Red; Green }
+fn main() int {
+    let l = Light.Green
+    let b = None
+    let _ = b
+    let c = b ?? 41
+    is l {
+        Light.Red | Light.Green -> { return c + 1 }
+    }
+    return 0
+}"#;
+    let or_abc = run(or_src.as_bytes()).expect("or-arm + discard + coalesce MIR");
+    assert!(matches!(
+        execute_in_wire_family(&or_abc),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let s1 = "let x = Some(42)\nlet y = x ?? 0\ny";
+    let abc1 = run(s1.as_bytes()).expect("script coalesce MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc1),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let s2 = "var x = if true { 41 } else { 2 }\nx + 1";
+    let abc2 = run(s2.as_bytes()).expect("script var-if MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc2),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let s3 = "let x = 41\nvar x = 42\nx";
+    let abc3 = run(s3.as_bytes()).expect("script var shadowing MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc3),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+}

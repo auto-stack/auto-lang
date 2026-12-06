@@ -211,6 +211,7 @@ use app.types.numeric_type
 use app.types.negatable_type
 use app.core_ops.numeric_conversion_op
 use app.core_ops.list_set_op
+use app.core_ops.list_insert_op
 use app.core_ops.field_set_op
 use app.base_ir.field_set_path_1
 use app.base_ir.field_set_path_2
@@ -607,14 +608,19 @@ fn lower_postfix_chain(pg List<int>, ast List<List<int>>, links List<List<int>>,
                 shape = text_view_type()
             } else {
             if (cast_target > 0) {
-                if (cast_target == owned_text_type()) {
-                    op = text_to_owned_op()
-                    if (shape == char_type()) { op = text_from_char_op() }
+                if (cast_target == owned_text_type() || cast_target == text_view_type()) {
+                    if (numeric_type(shape)) {
+                        op = text_display_op()
+                    } else {
+                        if (shape == char_type()) { op = text_from_char_op() }
+                        else { op = text_to_owned_op() }
+                    }
+                    shape = owned_text_type()
                 } else {
                     if (!numeric_type(shape) || !numeric_type(cast_target)) { return failed(errors, step, hir_type_error()) }
                     op = numeric_conversion_op()
+                    shape = cast_target
                 }
-                shape = cast_target
             } else {
                 let member = child_with_role(pg, ast, links, part, "member")
                 if (member >= 0 && next_sibling(links, step) < 0) {
@@ -1171,6 +1177,107 @@ fn lower_for_in(pg List<int>, ast List<List<int>>, links List<List<int>>, declar
 //   loop { __n = xs.len(); if (0 < __n) { __d = xs.remove(__n - 1) } else break }
 //
 // Reuses only existing HIR/MIR operations (no new ABC opcode).
+fn list_pop_call(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, facts List<List<int>>, records List<List<int>>, stmt int) int {
+    let sk = kind(pg, ast, stmt)
+    if (sk != "let-stmt" && sk != "var-stmt" && sk != "expr-stmt") { return -1 }
+    var cur = child_with_role(pg, ast, links, stmt, "value")
+    var uw = 0
+    for (cur >= 0 && uw < 6) {
+        let ck = kind(pg, ast, cur)
+        if (ck == "expr" || ck == "unary-expr" || ck == "postfix-expr" || ck == "atom-expr") {
+            let fc = first_child(links, cur)
+            if (fc < 0) { break }
+            cur = fc
+            uw = uw + 1
+            continue
+        }
+        break
+    }
+    if (cur < 0 || kind(pg, ast, cur) != "call") { return -1 }
+    if (list_member_receiver(pg, ast, links, src, facts, records, cur, "pop") < 0) { return -1 }
+    return cur
+}
+
+fn lower_list_pop(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, expressions List<List<int>>, facts List<List<int>>, records List<List<int>>, block int, statement int, owner int, locals List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, fuel List<int>, deadline i64, errors List<int>) int {
+    let call = list_pop_call(pg, ast, links, src, facts, records, statement)
+    if (call < 0) { return hir_unsupported() }
+    let atom = list_member_receiver(pg, ast, links, src, facts, records, call, "pop")
+    if (atom < 0) { return hir_unsupported() }
+    var ident = child_with_kind(pg, ast, links, atom, "ident")
+    if (ident < 0) { ident = atom }
+    let source_row = paged_get(uses, ident)
+    if (source_row < 0 || !local_definition(decl_category(declarations, source_row))) { return failed(errors, statement, hir_unsupported()) }
+    var listed = paged_get(expressions, atom)
+    if (listed < 0) { listed = descendant_expression(links, expressions, atom) }
+    if (listed < 0) { return failed(errors, statement, hir_unsupported()) }
+    let lane = paged_get(facts, atom)
+    if (!is_list(records, lane)) { return failed(errors, statement, hir_type_error()) }
+    let element = list_element(records, lane)
+    if (!core_value_type(records, element)) { return failed(errors, statement, hir_unsupported()) }
+    let opt_lane = paged_get(facts, call)
+    if (!is_option(records, opt_lane)) { return failed(errors, statement, hir_type_error()) }
+    if (!take_step(fuel, deadline)) { return failed(errors, statement, bind_budget()) }
+    let count = row_count(ast)
+    let base = count * 520 + statement * 24
+    let result_local = base
+    let len_local = base + 1
+    let removed_local = base + 2
+    let then_block = base + 10
+    let else_block = base + 11
+    // Declare result_local, len_local, removed_local
+    paged_push(locals, owner)
+    paged_push(locals, result_local)
+    paged_push(locals, opt_lane)
+    paged_push(locals, mutable_slot())
+    paged_push(locals, owner)
+    paged_push(locals, len_local)
+    paged_push(locals, integer_type())
+    paged_push(locals, mutable_slot())
+    paged_push(locals, owner)
+    paged_push(locals, removed_local)
+    paged_push(locals, element)
+    paged_push(locals, immutable_slot())
+    // Initialize result_local = None, len_local = xs.len()
+    append_expression(exprs, expr_pos, base + 3, owner, option_none_op(), opt_lane, -1)
+    append_statement(statements, block, initialize_op(), result_local, base + 3, -1)
+    append_expression(exprs, expr_pos, base + 4, owner, list_len_op(), integer_type(), listed)
+    paged_push(args, base + 4)
+    paged_push(args, listed)
+    paged_push(args, 0)
+    append_statement(statements, block, initialize_op(), len_local, base + 4, -1)
+    // Condition: 0 < len_local
+    append_expression(exprs, expr_pos, base + 5, owner, constant_op(), integer_type(), 0)
+    append_expression(exprs, expr_pos, base + 6, owner, read_op(), integer_type(), len_local)
+    append_expression(exprs, expr_pos, base + 7, owner, less_than_op(), boolean_type(), integer_type())
+    binary_inputs(args, base + 7, base + 5, base + 6)
+    // then_block: idx = len_local - 1; removed = xs.remove(idx); result_local = Some(removed)
+    append_expression(exprs, expr_pos, base + 8, owner, read_op(), integer_type(), len_local)
+    append_expression(exprs, expr_pos, base + 9, owner, constant_op(), integer_type(), 1)
+    append_expression(exprs, expr_pos, base + 12, owner, source_binary("minus"), integer_type(), integer_type())
+    binary_inputs(args, base + 12, base + 8, base + 9)
+    append_expression(exprs, expr_pos, base + 13, owner, read_op(), lane, source_row)
+    append_expression(exprs, expr_pos, base + 14, owner, list_remove_op(), element, base + 13)
+    binary_inputs(args, base + 14, base + 13, base + 12)
+    append_statement(statements, then_block, initialize_op(), removed_local, base + 14, -1)
+    append_expression(exprs, expr_pos, base + 15, owner, read_op(), element, removed_local)
+    append_expression(exprs, expr_pos, base + 16, owner, option_some_op(), opt_lane, base + 15)
+    paged_push(args, base + 16)
+    paged_push(args, base + 15)
+    paged_push(args, 0)
+    append_statement(statements, then_block, assign_op(), result_local, base + 16, -1)
+    append_block(blocks, then_block, owner, fallthrough_exit(), -1, -1)
+    // else_block: result_local = None
+    append_expression(exprs, expr_pos, base + 17, owner, option_none_op(), opt_lane, -1)
+    append_statement(statements, else_block, assign_op(), result_local, base + 17, -1)
+    append_block(blocks, else_block, owner, fallthrough_exit(), -1, -1)
+    append_statement(statements, block, if_statement(), then_block, base + 7, else_block)
+    if (kind(pg, ast, statement) != "expr-stmt") {
+        append_expression(exprs, expr_pos, base + 18, owner, read_op(), opt_lane, result_local)
+        append_statement(statements, block, initialize_op(), statement, base + 18, -1)
+    }
+    return 0
+}
+
 fn lower_list_clear(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, expressions List<List<int>>, facts List<List<int>>, records List<List<int>>, block int, statement int, owner int, locals List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, fuel List<int>, deadline i64, errors List<int>) int {
     if (kind(pg, ast, statement) != "expr-stmt") { return hir_unsupported() }
     let value = child_with_role(pg, ast, links, statement, "value")
@@ -1813,9 +1920,9 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                     row = row - 1
                     continue
                 }
-                if (list_member_receiver(pg, ast, links, src, facts, records, row, "clear") >= 0) {
-                    // Lowered as a loop statement in `lower_list_clear`; keep
-                    // the receiver read expression for that loop to claim.
+                if (list_member_receiver(pg, ast, links, src, facts, records, row, "clear") >= 0 || list_member_receiver(pg, ast, links, src, facts, records, row, "pop") >= 0) {
+                    // Lowered as a loop/branch statement in `lower_list_clear` / `lower_list_pop`; keep
+                    // the receiver read expression for that lowering to claim.
                     row = row - 1
                     continue
                 }
@@ -1830,6 +1937,7 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                 if (text_op == 0 && list_member_receiver(pg, ast, links, src, facts, records, row, "get") >= 0) { text_op = list_get_op() }
                 if (text_op == 0 && list_member_receiver(pg, ast, links, src, facts, records, row, "remove") >= 0) { text_op = list_remove_op() }
                 if (text_op == 0 && list_member_receiver(pg, ast, links, src, facts, records, row, "set") >= 0) { text_op = list_set_op() }
+                if (text_op == 0 && list_member_receiver(pg, ast, links, src, facts, records, row, "insert") >= 0) { text_op = list_insert_op() }
                 if (text_op == char_from_codepoint_op() && builtin_member_call(pg, ast, links, src, facts, types, row, fuel, deadline) == char_type()) {
                     let call_arguments = call_args(pg, ast, links, row)
                     let argument = child_with_kind(pg, ast, links, call_arguments, "arg")
@@ -2936,6 +3044,7 @@ fn lower_block_prefix(pg List<int>, ast List<List<int>>, links List<List<int>>, 
             }
             if (op == 0) {
                 if (fail_stmt_arg_expr(pg, ast, links, uses, expression_ids, stmt) >= 0) { return stmt }
+                if (list_pop_call(pg, ast, links, src, facts, records, stmt) >= 0) { return stmt }
                 if (tail >= 0 && child_with_role(pg, ast, links, stmt, "value") == tail) { return stmt }
                 let call = discarded_call(pg, ast, links, expression_ids, stmt)
                 if (call < 0) { return stmt }
@@ -2971,6 +3080,10 @@ fn lower_block_prefix(pg List<int>, ast List<List<int>>, links List<List<int>>, 
             }
             if (op == initialize_op() && propagate_receiver(pg, ast, links, stmt) >= 0) {
                 // Lowered by the caller: it needs a branch around the initializer.
+                return stmt
+            }
+            if (op == initialize_op() && list_pop_call(pg, ast, links, src, facts, records, stmt) >= 0) {
+                // Lowered by the caller: pop needs a length branch.
                 return stmt
             }
             let value = child_with_role(pg, ast, links, stmt, "value")
@@ -3287,8 +3400,9 @@ fn lower_result_match(pg List<int>, ast List<List<int>>, links List<List<int>>, 
 // next test's chain block; a trailing `else` arm is the innermost else
 // target. Up to ten tests per statement are allocated; more is a refusal.
 fn arm_tests(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, uses List<List<int>>, expressions List<List<int>>, arm int, lane int, arm_index int, pairs List<List<int>>, fuel List<int>, deadline i64) int {
-    var head = child_with_role(pg, ast, links, arm, "pattern")
-    if (head < 0) { head = child_with_role(pg, ast, links, arm, "pat") }
+    var head = child_with_role(pg, ast, links, arm, "pat")
+    if (head < 0 && kind(pg, ast, arm) == "match-arm") { head = arm }
+    if (head < 0) { head = child_with_role(pg, ast, links, arm, "pattern") }
     if (head < 0) { return -2 }
     // -1 is the wildcard, -2 a refusal; anything else is a test (a source
     // row, or a discriminant code at or below -1000).
@@ -4137,7 +4251,7 @@ fn discriminant_code(disc int) int { return -1000 - disc }
 // A literal arm's token row over an int or bool scrutinee: -1 for the `else`
 // wildcard, -2 for anything this lowering does not take.
 fn literal_arm(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, uses List<List<int>>, expressions List<List<int>>, head int, lane int, fuel List<int>, deadline i64) int {
-    if (kind(pg, ast, head) != "agg-arm-pat") { return -2 }
+    if (kind(pg, ast, head) != "agg-arm-pat" && kind(pg, ast, head) != "match-arm") { return -2 }
     // `Enum.Member` compares against the member's discriminant.
     if (child_with_kind(pg, ast, links, head, "arm-qual") >= 0) {
         if (child_with_role(pg, ast, links, head, "payload") >= 0) { return -2 }
@@ -4189,7 +4303,7 @@ fn value_if_node(pg List<int>, ast List<List<int>>, links List<List<int>>, node 
     var at = node
     for (at >= 0) {
         let at_kind = kind(pg, ast, at)
-        if (at_kind == "age-if-expr") { return at }
+        if (at_kind == "age-if-expr" || at_kind == "if-value") { return at }
         if (at_kind != "expr" && at_kind != "unary-expr" && at_kind != "postfix-expr" && at_kind != "atom-expr") { return -1 }
         at = first_child(links, at)
     }
@@ -4228,22 +4342,63 @@ fn value_arm_block(owner int, result int, value int, at int, blocks List<List<in
     return at
 }
 
+fn value_if_arm_expr(pg List<int>, ast List<List<int>>, links List<List<int>>, expression_ids List<List<int>>, arm int) int {
+    if (arm < 0) { return -1 }
+    var v = child_with_role(pg, ast, links, arm, "value")
+    if (v < 0) { v = child_with_role(pg, ast, links, arm, "age-if-value") }
+    if (v < 0) {
+        var blk = arm
+        var last_stmt = -1
+        var sc = first_child(links, blk)
+        for (sc >= 0) {
+            if (kind(pg, ast, sc) == "stmt") { last_stmt = sc }
+            sc = next_sibling(links, sc)
+        }
+        if (last_stmt < 0) {
+            let inner_blk = child_with_kind(pg, ast, links, arm, "block")
+            if (inner_blk >= 0) {
+                sc = first_child(links, inner_blk)
+                for (sc >= 0) {
+                    if (kind(pg, ast, sc) == "stmt") { last_stmt = sc }
+                    sc = next_sibling(links, sc)
+                }
+            }
+        }
+        if (last_stmt >= 0) {
+            let inner = first_child(links, last_stmt)
+            if (inner >= 0) {
+                v = child_with_role(pg, ast, links, inner, "value")
+                if (v < 0) { v = inner }
+            }
+        }
+    }
+    if (v < 0) { return -1 }
+    var e = paged_get(expression_ids, v)
+    if (e < 0) { e = descendant_expression(links, expression_ids, v) }
+    return e
+}
+
 fn lower_value_if(pg List<int>, ast List<List<int>>, links List<List<int>>, expression_ids List<List<int>>, statement int, block int, owner int, result int, count int, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, fuel List<int>, deadline i64) int {
     var current_block = block
     var current_if = statement
     for (current_if >= 0) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
+        let is_age = kind(pg, ast, current_if) == "age-if-expr"
         let condition = child_with_role(pg, ast, links, current_if, "cond")
         let yes = child_with_role(pg, ast, links, current_if, "then")
-        let alternative = child_with_kind(pg, ast, links, current_if, "age-if-else")
+        var alternative = -1
+        if (is_age) { alternative = child_with_kind(pg, ast, links, current_if, "age-if-else") }
+        else { alternative = child_with_role(pg, ast, links, current_if, "else") }
         if (condition < 0 || yes < 0 || alternative < 0) { return hir_unsupported() }
         let tested = condition_value(pg, ast, links, expression_ids, condition)
         if (tested < 0) { return hir_unsupported() }
-        let taken_value = child_with_role(pg, ast, links, yes, "value")
-        if (taken_value < 0 || paged_get(expression_ids, taken_value) < 0) { return hir_unsupported() }
+        let taken_expr = value_if_arm_expr(pg, ast, links, expression_ids, yes)
+        if (taken_expr < 0) { return hir_unsupported() }
         let base = count * 25 + current_if * 8
-        let taken = value_arm_block(owner, result, paged_get(expression_ids, taken_value), base + 5, blocks, statements)
-        let nested = child_with_role(pg, ast, links, alternative, "chain")
+        let taken = value_arm_block(owner, result, taken_expr, base + 5, blocks, statements)
+        var nested = -1
+        if (is_age) { nested = child_with_role(pg, ast, links, alternative, "chain") }
+        else { if (kind(pg, ast, alternative) == "if-value") { nested = alternative } }
         if (nested >= 0) {
             // `else if`: the else arm holds the rest of the chain.
             append_block(blocks, base + 6, owner, fallthrough_exit(), -1, -1)
@@ -4251,9 +4406,9 @@ fn lower_value_if(pg List<int>, ast List<List<int>>, links List<List<int>>, expr
             current_block = base + 6
             current_if = nested
         } else {
-            let other_value = child_with_role(pg, ast, links, alternative, "value")
-            if (other_value < 0 || paged_get(expression_ids, other_value) < 0) { return hir_unsupported() }
-            let other = value_arm_block(owner, result, paged_get(expression_ids, other_value), base + 6, blocks, statements)
+            let other_expr = value_if_arm_expr(pg, ast, links, expression_ids, alternative)
+            if (other_expr < 0) { return hir_unsupported() }
+            let other = value_arm_block(owner, result, other_expr, base + 6, blocks, statements)
             append_statement(statements, current_block, if_statement(), taken, tested, other)
             return 0
         }
@@ -4371,6 +4526,9 @@ fn lower_blocks(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
                 continue
             }
             if (form == "expr-stmt") {
+                let pop_status = lower_list_pop(pg, ast, links, src, declarations, uses, expression_ids, facts, records, block, statement, owner, locals, exprs, expr_pos, args, blocks, statements, fuel, deadline, errors)
+                if (pop_status == 0) { continue }
+                if (pop_status != hir_unsupported()) { return pop_status }
                 let status = lower_list_clear(pg, ast, links, src, declarations, uses, expression_ids, facts, records, block, statement, owner, locals, exprs, expr_pos, args, blocks, statements, fuel, deadline, errors)
                 if (status == 0) { continue }
                 if (status != hir_unsupported()) { return status }
@@ -4433,6 +4591,11 @@ fn lower_blocks(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
                 if (receiver >= 0) {
                     let propagated = lower_propagate(pg, ast, links, declarations, uses, expression_ids, records, facts, statement, receiver, block, owner, locals, exprs, expr_pos, args, blocks, statements, fuel, deadline, errors)
                     if (propagated != 0) { return propagated }
+                    continue
+                }
+                if (list_pop_call(pg, ast, links, src, facts, records, statement) >= 0) {
+                    let popped = lower_list_pop(pg, ast, links, src, declarations, uses, expression_ids, facts, records, block, statement, owner, locals, exprs, expr_pos, args, blocks, statements, fuel, deadline, errors)
+                    if (popped != 0) { return popped }
                     continue
                 }
             }
@@ -6486,7 +6649,7 @@ fn verify(defs List<List<int>>, parameters List<List<int>>, exprs List<List<int>
         if (op == list_len_op()) { status = verify_list_length(views, records, exprs, args, position, fuel, deadline) }
         if (op == list_new_op()) { status = verify_valueless(views, args, row, is_list(records, type_id) && data == -1) }
         if (op == list_get_op() || op == list_remove_op()) { status = verify_list_indexed(views, records, exprs, args, position, fuel, deadline) }
-        if (list_mutation_op(op)) { status = verify_list_update(views, records, exprs, args, position, op == list_set_op(), fuel, deadline) }
+        if (list_mutation_op(op)) { status = verify_list_update(views, records, exprs, args, position, op == list_set_op() || op == list_insert_op(), fuel, deadline) }
         if (op == option_none_op()) { status = verify_valueless(views, args, row, is_option(records, type_id) && data == -1) }
         if (op == option_some_op()) { status = verify_option_some(views, records, exprs, args, position, fuel, deadline) }
         if (op == result_ok_pack_op() || op == result_err_pack_op()) {
@@ -6991,17 +7154,18 @@ fn emit_expr_line(expr int, op int, type_id int, data int, args List<List<int>>,
     if (op == list_len_op() || op == list_get_op() || op == list_remove_op() || list_mutation_op(op)) {
         form = "list_len"
         fields = "list: " + ref_text("e", data)
-        if (op == list_get_op() || op == list_remove_op() || op == list_set_op()) {
+        if (op == list_get_op() || op == list_remove_op() || op == list_set_op() || op == list_insert_op()) {
             form = "list_get"
             if (op == list_remove_op()) { form = "list_remove" }
             if (op == list_set_op()) { form = "list_set" }
+            if (op == list_insert_op()) { form = "list_insert" }
             fields = fields + "; index: " + list_arg_text(args, expr, 1)
         }
         if (op == list_push_op()) {
             form = "list_push"
             fields = fields + "; value: " + list_arg_text(args, expr, 1)
         }
-        if (op == list_set_op()) { fields = fields + "; value: " + list_arg_text(args, expr, 2) }
+        if (op == list_set_op() || op == list_insert_op()) { fields = fields + "; value: " + list_arg_text(args, expr, 2) }
     }
     if (op == record_constructor_op()) {
         form = "record_ctor"
@@ -7225,14 +7389,14 @@ fn supported_source_item(pg List<int>, ast List<List<int>>, links List<List<int>
     if (global_category(decl_category(declarations, item))) { return true }
     // PLAN-1142 T-05: an enum declaration is admitted; its members are
     // discriminant constants and its patterns compare against them.
-    if (node_kind == "enum-item" || node_kind == "spec-item" || node_kind == "ext-item") { return true }
+    if (node_kind == "enum-item" || node_kind == "spec-item" || node_kind == "ext-item" || node_kind == "age-node-item" || node_kind == "age-node-c-item" || node_kind == "age-pub-node-item") { return true }
     if (node_kind == "public-item") {
         let body = child_with_role(pg, ast, links, item, "body")
         if (body < 0) { return false }
         let actual = first_child(links, body)
         if (actual < 0) { return false }
         let form = kind(pg, ast, actual)
-        return form == "fn-item" || form == "use-tail-p" || form == "type-item" || form == "enum-item" || form == "spec-item" || form == "ext-item" || global_category(decl_category(declarations, actual))
+        return form == "fn-item" || form == "use-tail-p" || form == "type-item" || form == "enum-item" || form == "spec-item" || form == "ext-item" || form == "age-node-item" || form == "age-node-c-item" || form == "age-pub-node-item" || global_category(decl_category(declarations, actual))
     }
     if (node_kind == "script-item") {
         // PLAN-1142 T-04: a program written at the top level parses as one
@@ -7247,7 +7411,7 @@ fn supported_source_item(pg List<int>, ast List<List<int>>, links List<List<int>
                 if (entry < 0) { return false }
                 let entry_form = kind(pg, ast, entry)
                 let declared = global_entry(pg, ast, links, declarations, entry)
-                let item_form = entry_form == "fn-item" || entry_form == "nested-fn-stmt" || entry_form == "type-item" || entry_form == "use-item-p" || entry_form == "enum-item" || entry_form == "spec-item" || entry_form == "ext-item" || entry_form == "public-item"
+                let item_form = entry_form == "fn-item" || entry_form == "nested-fn-stmt" || entry_form == "type-item" || entry_form == "use-item-p" || entry_form == "enum-item" || entry_form == "spec-item" || entry_form == "ext-item" || entry_form == "public-item" || entry_form == "age-node-item" || entry_form == "age-node-c-item" || entry_form == "age-pub-node-item"
                 if (!declared && !item_form) { return false }
                 if (declared) { globals = globals + 1 }
             }

@@ -849,6 +849,16 @@ fn foreign_reference(src List<List<int>>, ast List<List<int>>, external List<Lis
     return reference
 }
 
+fn place_has_index_step(pg List<int>, ast List<List<int>>, links List<List<int>>, stmt int) bool {
+    if (stmt < 0) { return false }
+    var sc = first_child(links, stmt)
+    for (sc >= 0) {
+        if (kind(pg, ast, sc) == "place-step" && child_with_role(pg, ast, links, sc, "index") >= 0) { return true }
+        sc = next_sibling(links, sc)
+    }
+    return false
+}
+
 fn bind_occurrences(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, roots List<List<int>>, scopes List<List<int>>, heads List<List<int>>, declarations List<List<int>>, imports List<List<int>>, external List<List<int>>, uses List<List<int>>, errors List<int>, fuel List<int>, deadline i64) int {
     var u64_parser = -1
     if (paged_len(roots) > 0) {
@@ -930,7 +940,7 @@ fn bind_occurrences(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
                         // PLAN-1142 T-05: writing an element through a `let`
                         // binding is interior mutation of the list, and writing
                         // through a `mut` parameter mutates the borrowed value.
-                        let element_write = node_kind == "index-assign-stmt"
+                        let element_write = node_kind == "index-assign-stmt" || (node_kind == "place-assign-stmt" && place_has_index_step(pg, ast, links, parent(ast, row)))
                         let mut_param = cat == parameter_decl() && param_is_mut(pg, ast, links, target)
                         if (write && !element_write && !mut_param && cat != local_var_decl() && cat != global_var_decl()) {
                             return fail(errors, row, bind_immutable())

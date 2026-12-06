@@ -1280,8 +1280,8 @@ fn postfix_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
             continue
         }
         let cast_target = projection_target(pg, ast, links, src, part)
-        if (cast_target == owned_text_type()) {
-            if (current != char_type() && current != text_view_type() && current != owned_text_type()) { return type_operator() }
+        if (cast_target == owned_text_type() || cast_target == text_view_type()) {
+            if (current != char_type() && current != text_view_type() && current != owned_text_type() && !numeric_type(current)) { return type_operator() }
             current = owned_text_type()
             static_receiver = false
             step = next_sibling(links, step)
@@ -1570,7 +1570,14 @@ pub fn builtin_member_call(pg List<int>, ast List<List<int>>, links List<List<in
         }
         return -1
     }
-    if (name == "set" || name == "push" || name == "clear") {
+    if (name == "pop") {
+        let receiver = paged_get(facts, atom)
+        if (receiver > 0 && type_kind(types, receiver) == list_kind() && no_call_args(pg, ast, links, args)) {
+            return intern_type(types, option_kind(), type_first(types, receiver), 0, fuel, deadline)
+        }
+        return -1
+    }
+    if (name == "set" || name == "push" || name == "clear" || name == "insert") {
         let receiver = paged_get(facts, atom)
         if (receiver <= 0 || type_kind(types, receiver) != list_kind()) { return -1 }
         let wrapper = parent(ast, call)
@@ -1582,7 +1589,7 @@ pub fn builtin_member_call(pg List<int>, ast List<List<int>>, links List<List<in
             return -1
         }
         let element = type_first(types, receiver)
-        if (name == "set") {
+        if (name == "set" || name == "insert") {
             if (two_argument_lanes(pg, ast, links, args, facts, integer_type(), element)) { return unit_type() }
             return -1
         }
