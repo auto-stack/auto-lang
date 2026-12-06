@@ -7,17 +7,17 @@ import subprocess
 from governance_io import ROOT,load
 
 
-def discover_inputs(output,language,inventory_runner=None):
+def discover_inputs(output, language, inventory_runner=None, *, case_parent=None):
     """Read-only input inventories of the Auto VM wrapper families.
 
     `inventory_runner` is `(argv, cwd)` for the VM cache inventory of a prepared
     run: its listing names the lib test binary inside nextest's short-lived
     archive extraction, so the same source-bound binary is run out of the
     verified archive instead (nextest extracts, runs and removes it)."""
-    from prepare_tools import prepare
-    prepare(ROOT.resolve(),["case-parent"],output/"tools",set())
+    if case_parent is None or not case_parent.is_file():
+        raise ValueError('PREPARATION_REQUIRED: legacy input inventory needs the prepared case-parent executable')
     output=output.resolve()
-    legacy=[str(ROOT/"target/debug"/("auto-case.exe" if os.name=="nt" else "auto-case")),
+    legacy=[str(case_parent),
             "legacy-inventory","--test-root",str(ROOT/"crates/auto-lang/test")]
     binary=language["rust-suites"]["auto-lang"]["binary-path"]
     vm=[binary,"--exact","tests::vm_file_tests::inventory_vm_cache_read_only","--ignored"]
