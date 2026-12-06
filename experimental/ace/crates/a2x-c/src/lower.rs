@@ -69,7 +69,7 @@ fn c_name_of(f: &FnFacts<'_>) -> String {
 }
 
 /// The C type of a scalar view type (the compute surface only).
-fn c_ty(ty: Ty) -> Result<&'static str, A2xReject> {
+pub(crate) fn c_ty(ty: Ty) -> Result<&'static str, A2xReject> {
     match ty {
         Ty::I32 => Ok("int32_t"),
         Ty::Bool => Ok("bool"),
@@ -100,6 +100,21 @@ pub(crate) fn c_result_ty(ty: Ty) -> Result<&'static str, A2xReject> {
         other => {
             return Err(A2xReject::unsupported_type(format!(
                 "no numeric result channel for {other:?}"
+            )))
+        }
+    })
+}
+
+/// PLAN-961: helper return channel for `a2x_{op}_{name}` integer helpers
+/// (`runtime.rs` emits `a2x_result_i64` for signed `i8/i32/i64` and
+/// `a2x_result_u64` for unsigned `u8/u32/u64`).
+pub(crate) fn c_typed_int_op_result_ty(ty: Ty) -> Result<&'static str, A2xReject> {
+    Ok(match ty {
+        Ty::I8 | Ty::I32 | Ty::I64 => "a2x_result_i64",
+        Ty::U8 | Ty::U32 | Ty::U64 => "a2x_result_u64",
+        other => {
+            return Err(A2xReject::unsupported_type(format!(
+                "no typed int op result channel for {other:?}"
             )))
         }
     })
@@ -303,7 +318,7 @@ impl<'v, 'a> FnLowering<'v, 'a> {
         }
         let ty = builtin_ty_of(bty)?;
         let dom = c_dom_ty(ty)?;
-        let chan = c_result_ty(ty)?;
+        let chan = c_typed_int_op_result_ty(ty)?;
         let f = match op {
             K::Add => format!("a2x_add_{name}"),
             K::Sub => format!("a2x_sub_{name}"),

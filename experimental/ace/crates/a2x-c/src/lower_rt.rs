@@ -1159,8 +1159,9 @@ impl<'v, 'a> FnLoweringRt<'v, 'a> {
                             self.check_trap(&t);
                             return Ok((format!("{t}.value"), out_ty));
                         }
-                        let chan = crate::lower::c_result_ty(out_ty)?;
+                        let chan = crate::lower::c_typed_int_op_result_ty(out_ty)?;
                         let dom = crate::lower::c_dom_ty(out_ty)?;
+                        let cast = crate::lower::c_ty(out_ty)?;
                         let f = match op {
                             K::Add => format!("a2x_add_{name}"),
                             K::Sub => format!("a2x_sub_{name}"),
@@ -1178,7 +1179,7 @@ impl<'v, 'a> FnLoweringRt<'v, 'a> {
                         self.out
                             .push(format!("{chan} {t} = {f}(({dom})({l}), ({dom})({r}));"));
                         self.check_trap(&t);
-                        Ok((format!("{t}.value"), out_ty))
+                        Ok((format!("(({cast})({t}.value))"), out_ty))
                     }
                 }
             }
