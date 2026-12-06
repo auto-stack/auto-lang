@@ -274,9 +274,15 @@ Windows x64 MSVC，AAC Auto 主体和仓内 Rust 测试/机器后端。实施使
 | `ace-aac-bridge` | PASS |
 | `case-aac-gen1-language-parity` | PASS |
 | `ace-aac-gen1` | 27 PASS / 1 FAIL：`gen1_corpus_sweep_ac_native_probes`（17.07 s，同「固定组」一节的既有红） |
-| `ace-aac-syntax` | **44 PASS / 9 FAIL**。首次并入时该组整组红，原因是缺前置（未 `prepare-native`、未设 `AAC1046_NATIVE_DIR`），补做后得到此结果。**对照**：用未改生成器（`HEAD~1` 的 `tests/aac-syntax/src/lib.rs`）另行制备 `prep/native-base` 跑同一组，**同样这 9 条红**：`aac1046_adjacent_numeric_slice_bounds_match_shared_lexer`、`aac1046_corpus_text`（`Timeout { after: 8.02s }`）、`aac1046_decode_all_profiles`、`aac1046_grammar_data_identity_binding`、`aac1046_typed_age_and_scheduler_profile_parity`、`aac1055_conditional_for_consumes_one_condition`、`aac_mixed_pipe_roles_match_the_rust_cst`、`aac_pipe_role_edits_match_cold_parse`、`explicit_type_arguments_require_an_adjacent_angle_token`。这是在本计划分支上（含本计划前三个提交）的对照，**未在未改动的 master 上对照**；9 条按「基线红（同集）」记录，不充 PASS，列债务候选交 review 核。 |
+| `ace-aac-syntax` | **44 PASS / 9 FAIL**。首次并入时该组整组红，原因是缺前置（未 `prepare-native`、未设 `AAC1046_NATIVE_DIR`），补做后得到此结果。**对照**：用未改生成器（`HEAD~1` 的 `tests/aac-syntax/src/lib.rs`）另行制备 `prep/native-base` 跑同一组，**同样这 9 条红**：`aac1046_adjacent_numeric_slice_bounds_match_shared_lexer`、`aac1046_corpus_text`（`Timeout { after: 8.02s }`）、`aac1046_decode_all_profiles`、`aac1046_grammar_data_identity_binding`、`aac1046_typed_age_and_scheduler_profile_parity`、`aac1055_conditional_for_consumes_one_condition`、`aac_mixed_pipe_roles_match_the_rust_cst`、`aac_pipe_role_edits_match_cold_parse`、`explicit_type_arguments_require_an_adjacent_angle_token`。这是在本计划分支上（含本计划前三个提交）的对照，且已在未改动的 master 上对照（见下），**同样这 9 条红**： |
 
-本节新提交（`ebccf53e84`、`53fb33fe59`、`5edfccf0a1`、`7ca6be4617`）之后的 `gen-next` 正式重跑未做：已知会被 T-02C 的 ABC 上限挡住。
+本节新提交（`ebccf53e84`、`53fb33fe59`、`5edfccf0a1`、`7ca6be4617`、`06f41bc521`）之后的 `gen-next` 正式重跑未做：已知会被 T-02C 的 ABC 上限挡住。
+
+**未改动 master 上的对照**（主检出 `master@ebc4d50fdf`，代码无本地改动；产物全部在 `prep/native-master`、`prep/gen1-master`，日志 `logs/prepare-native-master.log`、`syntax-master.log`、`prepare-gen1-master.log`、`sweep-master3.log`）：
+
+- `ace-aac-syntax-conformance --test conformance`：**44 通过 / 9 失败，失败的正是同一组 9 条**（`decode_all_profiles`、`grammar_data_identity_binding`、`adjacent_numeric_slice_bounds_match_shared_lexer`、`corpus_text`、`conditional_for_consumes_one_condition`、`mixed_pipe_roles_match_the_rust_cst`、`pipe_role_edits_match_cold_parse`、`typed_age_and_scheduler_profile_parity`、`explicit_type_arguments_require_an_adjacent_angle_token`）。结论：**基线既有，与本计划的改动无关**。
+- `gen1_corpus_sweep_ac_native_probes`（`--test gen1 --exact`，用 master 制备的 `prep/gen1-master`）：**同样红**，`probes ran=28 failures=0 in 16.06s`，`corpus sweep exceeded the 10-second gate: 16.0642965s`。即 master 上只超墙钟门、探针功能零失败（与 `D-1142-22` 的记录一致）；本计划分支上在固定组并跑时额外出现的 PE 运行截止（「固定组」一节）仍是**未定性的新症状**，归 (a)。
+- 过程记录：第一次对照只把 `experimental/ace` 换成 master 内容，因 master 新代码依赖根目录 `stdlib/ace/asm/specs.at` 而编译失败（已还原，无残留）；主检出原先没有 `runtime-dev` 运行库与相关 bin，本次在主检出补建（`target/runtime-dev/*.lib`、`prepare-native` / `prepare-gen1` 等），属可重建的构建中间产物。
 
 新增用例（均 ≤10 s）：`cert_v04_ledger_rejects_under_reported_denominator_duplicates_and_forged_green`、`cert_v04_ledger_rejects_wrong_generation_wrong_compiler_and_drifted_tool_identity`、`cert_manifest_and_ledger_parse_the_file_schemas_fail_closed`、`windows_lane_drops_the_whole_linux_platform_family`、`manifest_freezes_the_required_denominator`、`manifest_refuses_an_under_reported_denominator_and_duplicates`、`manifest_refuses_an_empty_denominator_and_an_unexplained_exclusion`——各例未单独计时，所在测试二进制整体分别为 0.01 s / 0.12 s / 0.01 s。手工档 `gen1_cl_corpus_freeze` 3.02 s。
 
