@@ -315,7 +315,7 @@ fn suite_inventory_impl(
     }))
 }
 
-fn file_case_spans(file: &CaseFile) -> Result<Vec<(usize, Option<usize>)>, String> {
+pub(super) fn file_case_spans(file: &CaseFile) -> Result<Vec<(usize, Option<usize>)>, String> {
     let spans: Vec<(usize, Option<usize>)> = match file.format {
         CaseFileFormat::LegacyFences => {
             let fences: Vec<_> = file
