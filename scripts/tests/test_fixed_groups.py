@@ -232,6 +232,7 @@ class FixedGroups(unittest.TestCase):
         calls = fixed.invocations(groups)
         self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0]['groups'], ['parser', 'vm'])
+        self.assertEqual(calls[0]['tools'], ['case-parent'])
         self.assertIn('parser::', calls[0]['expression'])
         self.assertIn('vm::', calls[0]['expression'])
 
@@ -1043,10 +1044,11 @@ class FixedGroups(unittest.TestCase):
         self.assertIn('--ignore-default-filter', fixed.nextest_args(parser))
 
     def test_non_ace_scope_has_no_experimental_target_or_tools(self):
-        for name in ('daily', 'parser', 'vm', 'a2r', 'lexer'):
+        for name, tools in {'daily': ['case-parent'], 'parser': [], 'vm': ['case-parent'],
+                            'a2r': ['case-parent'], 'lexer': []}.items():
             group = self.groups[name]
             self.assertEqual(group['domain'], 'legacy')
-            self.assertEqual(group['tools'], [])
+            self.assertEqual(group['tools'], tools)
             self.assertNotIn('test-ace', ','.join(group['args']))
 
     @staticmethod
@@ -1716,7 +1718,7 @@ class ExplicitCompileGate(unittest.TestCase):
         self.assertIsNotNone(group, 'a2r-compile group must be registered')
         self.assertFalse(group['all'])
         self.assertEqual(group['domain'], 'legacy')
-        self.assertEqual(group['tools'], [])
+        self.assertEqual(group['tools'], ['case-parent'])
         self.assertEqual(group['expression'],
                          'test(/^tests::a2r_tests::a2r_rustc_real_compile_gate$/)')
         sets = self.document.get('sets', {})
@@ -1909,12 +1911,17 @@ class PreparedRunGate(unittest.TestCase):
                    '--run-ignored', 'only', '-E', 'test(=tests::vm_file_tests::inventory_vm_cache_read_only)'],
                   ROOT)
         with tempfile.TemporaryDirectory() as temp, \
-                mock.patch.object(prepare_tools, 'prepare', return_value=({}, [])), \
+                mock.patch.object(prepare_tools, 'prepare', side_effect=AssertionError('inventory must not build')), \
                 mock.patch.object(process_capture, 'capture', side_effect=capture):
+            parent = Path(temp) / 'prepared-auto-case.exe'
+            with self.assertRaisesRegex(ValueError, 'PREPARATION_REQUIRED.*case-parent'):
+                input_inventory.discover_inputs(Path(temp), language, runner, case_parent=parent)
+            self.assertFalse(seen, 'missing prepared input must launch no discovery process')
+            parent.write_bytes(b'fixture executable')
             for case, directory in ((runner, 'prepared'), (None, 'ordinary')):
                 output = Path(temp) / directory
                 output.mkdir()
-                records = input_inventory.discover_inputs(output, language, case)
+                records = input_inventory.discover_inputs(output, language, case, case_parent=parent)
                 self.assertEqual([r['name'] for r in records], ['legacy-inputs', 'vm-cache-inputs'])
                 self.assertEqual({r['path'] for r in records}, {p.name for p in output.glob('*.json')})
                 command, cwd = seen['vm']
@@ -1923,6 +1930,27 @@ class PreparedRunGate(unittest.TestCase):
                 if case is not None:
                     self.assertEqual(command, runner[0])
                 self.assertEqual(seen['legacy'][1], ROOT)
+                self.assertEqual(seen['legacy'][0][0], str(parent))
+
+    def test_wrapper_inventory_rejects_unbound_case_parent_before_discovery(self):
+        import input_inventory
+        selected = {'wrapper': {'binary': 'auto-lang', 'test': 'tests::vm_file_tests::example'}}
+        with tempfile.TemporaryDirectory() as temp, \
+                mock.patch.object(fixed, 'ROOT', Path(temp)), \
+                mock.patch.object(input_inventory, 'discover_inputs') as discover:
+            root = Path(temp)
+            name = 'auto-case.exe' if os.name == 'nt' else 'auto-case'
+            parent = root / 'target/test-groups/prepared/key/tools/case-parent' / name
+            parent.parent.mkdir(parents=True)
+            parent.write_bytes(b'tampered')
+            output = root / 'out'
+            with self.assertRaisesRegex(ValueError, 'PREPARATION_REQUIRED.*one case-parent receipt'):
+                fixed.source_bindings({}, selected, output)
+            stale = {'tool': 'case-parent', 'path': str(parent), 'sha256': hashlib.sha256(b'original').hexdigest()}
+            with self.assertRaisesRegex(ValueError, 'PREPARATION_REQUIRED.*missing or changed'):
+                fixed.source_bindings({}, selected, output, tool_receipts=[stale])
+            discover.assert_not_called()
+            self.assertFalse(output.exists())
 
     def test_vm_cache_oracle_is_scoped_to_its_mapped_check(self):
         from input_inventory import _document_oracle

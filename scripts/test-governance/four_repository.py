@@ -312,7 +312,8 @@ def fixed_proof(path, required_groups, env, output):
             raise ValueError('fixed language actual terminals differ')
         from execution_trace import collect, validate_bindings
         bound = row.get('bound_inputs')
-        expected_bound = fixed.source_bindings(document, active, output / ('bindings-' + str(index)))
+        expected_bound = fixed.source_bindings(document, active, output / ('bindings-' + str(index)),
+                                               tool_receipts=row.get('tools', ()))
         if bound != expected_bound:
             raise ValueError('fixed language wrapper source bindings missing')
         if not validate_bindings(bound, collect(directory / 'trace', 'fixed-invocation'))['valid']:
