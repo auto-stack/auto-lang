@@ -649,7 +649,7 @@ pub fn discover_demands(pg List<int>, ast List<List<int>>, links List<List<int>>
                     var solved = -1
                     if (ann >= 0) {
                         var path = paged_new()
-                        let found = find_param_path(pg, ast, links, src, ann, tp_name, path, fuel, deadline)
+                        let found = find_param_path(pg, ast, links, src, ann, tp_name.clone(), path, fuel, deadline)
                         if (found == -100) { return -100 }
                         if (found == 1) {
                             solved = solve_param_arg(pg, ast, links, src, tpls, targets, dir, decl_order, decl_names, paged_get(arg_values, arg_idx), path, rec_dir, rec_args, rec_arena, 0, fuel, deadline)
@@ -667,7 +667,7 @@ pub fn discover_demands(pg List<int>, ast List<List<int>>, links List<List<int>>
                         let pann = child_with_role(pg, ast, links, paged_get(fn_params, pslot), "ty")
                         if (pann >= 0) {
                             var ppath = paged_new()
-                            let pfound = find_param_path(pg, ast, links, src, pann, tp_name, ppath, fuel, deadline)
+                            let pfound = find_param_path(pg, ast, links, src, pann, tp_name.clone(), ppath, fuel, deadline)
                             if (pfound == -100) { return -100 }
                             if (pfound == 1) {
                                 let other = solve_param_arg(pg, ast, links, src, tpls, targets, dir, decl_order, decl_names, paged_get(arg_values, pslot), ppath, rec_dir, rec_args, rec_arena, 0, fuel, deadline)

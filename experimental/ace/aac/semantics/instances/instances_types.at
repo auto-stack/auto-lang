@@ -318,7 +318,7 @@ fn register_instance(tts List<List<int>>, tis List<List<int>>, tarena List<List<
         if (span_text(tarena, paged_get(tis, at + 2), paged_get(tis, at + 2) + paged_get(tis, at + 3)) == name) { return at }
         at = at + instance_stride(tis, at)
     }
-    let name_ofs = push_bytes(tarena, name)
+    let name_ofs = push_bytes(tarena, name.clone())
     paged_push(tis, tpl)
     paged_push(tis, paged_len(parts) / span_stride())
     paged_push(tis, name_ofs)
@@ -363,7 +363,7 @@ fn arg_parts(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<
     let text = spelling(src, ast, inner)
     if (text.len() == 0) { return instance_arity() }
     if (sub_tpl >= 0) {
-        let position = sub_type_param(tpls, tpl_stride, sub_tpl, sub_order, sub_names, src, ast, text, fuel, deadline)
+        let position = sub_type_param(tpls, tpl_stride, sub_tpl, sub_order, sub_names, src, ast, text.clone(), fuel, deadline)
         if (position < 0) { return position }
         if (position >= 0 && paged_len(sub_values) == 0) { return fn_param_site() }
         if (position >= 0) {
@@ -374,7 +374,7 @@ fn arg_parts(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<
             return 0
         }
     }
-    let declared = declared_param(params, src, ast, text, fuel, deadline)
+    let declared = declared_param(params, src, ast, text.clone(), fuel, deadline)
     if (declared < 0) { return bind_budget() }
     // Record fields keep the argument's own spelling: a `Str` argument
     // spells an owned field (the instance name suffix is unchanged).
@@ -485,7 +485,7 @@ fn decl_text(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<
     var edits = paged_new()
     var arena = paged_new()
     let name = span_text(tarena, paged_get(tis, inst + 2), paged_get(tis, inst + 2) + paged_get(tis, inst + 3))
-    let name_ofs = push_bytes(arena, name)
+    let name_ofs = push_bytes(arena, name.clone())
     var status = push_edit(edits, start_of(ast, template_field(tts, tpl, 1)), end_of(ast, template_field(tts, tpl, 1)), name_ofs, name.len(), fuel, deadline)
     if (status != 0) { return "" }
     let tp_node = template_field(tts, tpl, 2)
@@ -764,7 +764,7 @@ pub fn run_type_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, s
         if (!take_step(fuel, deadline)) { return bind_budget() }
         let text = decl_text(pg, ast, links, src, tts, params, tis, tarena, at, fuel, deadline)
         if (text.len() == 0) { return instance_unsupported() }
-        let ofs = push_bytes(inst_texts, text)
+        let ofs = push_bytes(inst_texts, text.clone())
         paged_push(inst_meta, ofs)
         paged_push(inst_meta, text.len())
         paged_push(instance_module, template_field(tts, paged_get(tis, at), 7))

@@ -113,7 +113,7 @@ pub fn intern_record(rec_dir List<List<int>>, rec_args List<List<int>>, rec_aren
         }
         at = at + rec_stride()
     }
-    let name_ofs = arena_push_text(rec_arena, name)
+    let name_ofs = arena_push_text(rec_arena, name.clone())
     paged_push(rec_dir, name_ofs)
     paged_push(rec_dir, name.len())
     paged_push(rec_dir, paged_len(rec_args))
@@ -158,7 +158,7 @@ fn lane_spelling(text Str) Str {
 }
 
 pub fn suffix_of(text Str) Str {
-    let lane = lane_suffix(text)
+    let lane = lane_suffix(text.clone())
     if (lane.len() > 0) { return lane }
     // The parameter is a borrowed view; concatenation yields the owned text
     // the owned return lane requires.
@@ -166,7 +166,7 @@ pub fn suffix_of(text Str) Str {
 }
 
 pub fn spelling_of(text Str) Str {
-    let lane = lane_spelling(text)
+    let lane = lane_spelling(text.clone())
     if (lane.len() > 0) { return lane }
     return text + ""
 }
@@ -713,7 +713,7 @@ pub fn typed_ctor_code(pg List<int>, ast List<List<int>>, links List<List<int>>,
 // The lane code of a declared non-template nominal type (record or enum
 // name), -1 when the name is not one.
 pub fn nominal_decl_code(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, dir List<List<int>>, nom_text Str, rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, fuel List<int>, deadline i64) int {
-    let decl = type_decl_row(dir, src, ast, nom_text, fuel, deadline)
+    let decl = type_decl_row(dir, src, ast, nom_text.clone(), fuel, deadline)
     if (decl == -100) { return -100 }
     if (decl < 0) { return -1 }
     if (type_decl_is_template(pg, ast, links, decl)) { return -1 }
@@ -770,11 +770,11 @@ pub fn resolve_type_code(pg List<int>, ast List<List<int>>, links List<List<int>
     if (scalar == -100) { return -100 }
     if (scalar >= 0) { return scalar }
     if (sub_tpl >= 0) {
-        let position = sub_type_param(tpls, tpl_stride, sub_tpl, sub_order, sub_names, src, ast, text, fuel, deadline)
+        let position = sub_type_param(tpls, tpl_stride, sub_tpl, sub_order, sub_names, src, ast, text.clone(), fuel, deadline)
         if (position == -100) { return -100 }
         if (position >= 0) { return paged_get(sub_values, position) }
     }
-    let decl = type_decl_row(dir, src, ast, text, fuel, deadline)
+    let decl = type_decl_row(dir, src, ast, text.clone(), fuel, deadline)
     if (decl == -100) { return -100 }
     if (decl >= 0) {
         if (!type_decl_is_template(pg, ast, links, decl)) {
@@ -830,7 +830,7 @@ fn find_in_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
         if (!take_step(fuel, deadline)) { return -100 }
         let ck = kind(pg, ast, child)
         if (ck == "type-arg" || ck == "type-arg-tail") {
-            let found = find_in_type(pg, ast, links, src, child, tp_name, path, fuel, deadline)
+            let found = find_in_type(pg, ast, links, src, child, tp_name.clone(), path, fuel, deadline)
             if (found == -100) { return -100 }
             if (found == 1) {
                 // The child pushed its own deeper indexes first; this

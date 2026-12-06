@@ -90,18 +90,51 @@ pub const SMOKE_SOURCE: &str = include_str!("../../../aac/syntax/syntax_smoke.at
 
 /// Compile the frozen platform source signatures into ordinary AAC source.
 /// The shape word stores arity above the eight borrowed-text parameter bits.
+/// Emit a name-keyed lookup as `table` (a dispatcher over two halves) plus
+/// `table_first` / `table_rest`. Each half returns -1 when its rows do not
+/// match, as the single function did; the dispatcher keeps the table's
+/// result. The halves have their own control-flow graphs, so the bridge
+/// verifier's ownership analysis bounds each one on its own.
+fn split_name_table(table: &str, key: &str, rows: &str) -> String {
+    use std::fmt::Write as _;
+    let lines: Vec<&str> = rows.lines().collect();
+    let mut out = format!("pub fn {table}({key} Str) int {{\n");
+    if lines.len() < 8 {
+        out.push_str(rows);
+        out.push_str("    return -1\n}\n");
+        return out;
+    }
+    let (first, rest) = lines.split_at(lines.len() / 2);
+    writeln!(out, "    let early = {table}_first({key}.clone())").expect("write to string");
+    writeln!(out, "    if (early >= 0) {{ return early }}").expect("write to string");
+    writeln!(out, "    return {table}_rest({key})").expect("write to string");
+    out.push_str("}\n");
+    for (suffix, half) in [("_first", first), ("_rest", rest)] {
+        writeln!(out, "pub fn {table}{suffix}({key} Str) int {{").expect("write to string");
+        for line in half {
+            out.push_str(line);
+            out.push('\n');
+        }
+        out.push_str("    return -1\n}\n");
+    }
+    out
+}
+
 pub fn platform_signatures_source() -> String {
     use ace_core::source::{platform_io::PLATFORM_SOURCE_OPS, resolve::VT};
     use std::fmt::Write as _;
 
-    let mut identity = String::from("pub fn platform_name_index(name Str) int {\n");
+    // PLAN-1143 T-02B: the two name-keyed tables are emitted as a dispatcher
+    // over halves (see `split_name_table`): one function holding every row
+    // exceeded the bridge verifier's per-function ownership budget.
+    let mut identity = String::new();
     let mut shapes = String::from("pub fn platform_args_word(index int) int {\n");
     let mut symbols = String::from("pub fn platform_symbol(index int) Str {\n");
     let mut categories = String::from("pub fn platform_category(index int) Str {\n");
     let mut capabilities = String::from("pub fn platform_capability(index int) Str {\n");
     let mut limits = String::from("pub fn platform_call_limit(index int) int {\n");
     let mut cap_ids = String::from("pub fn platform_capability_id(index int) int {\n");
-    let mut symbol_ids = String::from("pub fn platform_symbol_index(symbol Str) int {\n");
+    let mut symbol_ids = String::new();
     let mut known_capabilities = std::collections::BTreeMap::new();
     assert!(PLATFORM_SOURCE_OPS.len() < 700, "platform reference namespace");
     for (index, operation) in PLATFORM_SOURCE_OPS.iter().enumerate() {
@@ -156,10 +189,10 @@ pub fn platform_signatures_source() -> String {
         )
         .expect("write to string");
     }
-    identity.push_str("    return -1\n}\n");
+    let identity = split_name_table("platform_name_index", "name", &identity);
     shapes.push_str("    return -1\n}\n");
     cap_ids.push_str("    return -1\n}\n");
-    symbol_ids.push_str("    return -1\n}\n");
+    let symbol_ids = split_name_table("platform_symbol_index", "symbol", &symbol_ids);
     for strings in [&mut symbols, &mut categories, &mut capabilities] {
         strings.push_str("    return \"\"\n}\n");
     }

@@ -188,7 +188,7 @@ fn range_iterations(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
         let literal = child_with_role(pg, ast, links, both, "lit")
         if (literal < 0) { return -1 }
         let text = spelling(src, ast, literal)
-        let bytes = utf8_bytes(text)
+        let bytes = utf8_bytes(text.clone())
         var first = -1
         var index = 0
         for (index < bytes.len()) {

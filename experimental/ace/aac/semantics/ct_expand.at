@@ -97,7 +97,7 @@ fn arena_text(arena List<List<int>>, text Str) int {
 
 // Replace [start, end) of the source with a text.
 fn replace_with(edits List<List<int>>, arena List<List<int>>, start int, end int, text Str, fuel List<int>, deadline i64) int {
-    let ofs = arena_text(arena, text)
+    let ofs = arena_text(arena, text.clone())
     let bytes = utf8_bytes(text)
     return add_edit(edits, start, end, ofs, bytes.len(), fuel, deadline)
 }

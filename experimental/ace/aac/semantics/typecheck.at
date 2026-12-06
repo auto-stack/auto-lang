@@ -285,7 +285,7 @@ pub fn operator_note(pg List<int>, ast List<List<int>>, links List<List<int>>, s
     if (owner < 0) { return "operator `" + symbol + "` is not defined" }
     let tyname = type_item_name(pg, ast, links, src, owner)
     var lanes = paged_new()
-    let scanned = operator_declared_lanes(pg, ast, links, src, declarations, uses, facts, owner, symbol, lanes, fuel, deadline)
+    let scanned = operator_declared_lanes(pg, ast, links, src, declarations, uses, facts, owner, symbol.clone(), lanes, fuel, deadline)
     if (scanned != 0 || paged_len(lanes) == 0) {
         return "operator `" + symbol + "` is not defined for `" + tyname + "`"
     }
