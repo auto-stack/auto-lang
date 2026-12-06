@@ -369,8 +369,9 @@ fn arg_parts(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<
         if (position >= 0) {
             let concrete = concrete_type_spelling(rec_dir, rec_arena, paged_get(sub_values, position))
             if (concrete.len() == 0) { return instance_arity() }
+            let concrete_len = concrete.len()
             paged_push(parts, push_bytes(tarena, concrete))
-            paged_push(parts, concrete.len())
+            paged_push(parts, concrete_len)
             return 0
         }
     }
@@ -379,8 +380,9 @@ fn arg_parts(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<
     // Record fields keep the argument's own spelling: a `Str` argument
     // spells an owned field (the instance name suffix is unchanged).
     let concrete = text + ""
+    let concrete_len = concrete.len()
     paged_push(parts, push_bytes(tarena, concrete))
-    paged_push(parts, concrete.len())
+    paged_push(parts, concrete_len)
     return 0
 }
 
@@ -505,8 +507,9 @@ fn decl_text(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<
                     let arg_ofs = paged_get(tis, args_of(tis, inst) + position * span_stride())
                     let arg_len = paged_get(tis, args_of(tis, inst) + position * span_stride() + 1)
                     let concrete = span_text(tarena, arg_ofs, arg_ofs + arg_len) + ""
+                    let concrete_len = concrete.len()
                     let ofs = push_bytes(arena, concrete)
-                    let inserted = push_edit(edits, start, end_of(ast, row), ofs, concrete.len(), fuel, deadline)
+                    let inserted = push_edit(edits, start, end_of(ast, row), ofs, concrete_len, fuel, deadline)
                     if (inserted != 0) { return "" }
                 }
                 position = position + 1
@@ -747,8 +750,9 @@ pub fn run_type_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                             replacement = replacement + "use " + mod_short + "." + span_text(tarena, name_ofs, name_ofs + name_len)
                             u = u + 1
                         }
+                        let replacement_len = replacement.len()
                         let ofs = push_bytes(arena, replacement)
-                        let inserted = push_edit(edits, start_of(ast, row2), end_of(ast, row2), ofs, replacement.len(), fuel, deadline)
+                        let inserted = push_edit(edits, start_of(ast, row2), end_of(ast, row2), ofs, replacement_len, fuel, deadline)
                         if (inserted != 0) { return inserted }
                     }
                 }
