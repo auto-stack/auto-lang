@@ -4,7 +4,7 @@
 
 ## 1. 交付与候选身份
 
-- **AutoLang 交付基线**：变基等价实现提交 `b2805875ebe1e298fe68727d9626145dc6913208`（原独立复审基线 `264674389fc0ae0aa822826b7ec5d02395c17866`，`git range-diff` 28/28 全 `=`），后接文档/规范交付提交与归档提交。
+- **AutoLang 交付基线**：`master` `--ff-only` 交付提交 `3319bf5b57d97153c07e5d3534fb45d6441b6897`（变基等价实现提交 `b2805875ebe1e298fe68727d9626145dc6913208`，原独立复审基线 `264674389fc0ae0aa822826b7ec5d02395c17866`，`git range-diff` 28/28 全 `=`）。
 - **六仓候选提交**：`auto-lang@b2805875eb`、`auto-ui@deb0d92164`、`auto-man@3d9d879db2`、`auto-web@5d974063ba`、`auto-down@5b2dd60ef5`、`auto-os@e201e5a4a0`（全部 `--locked --offline`）。
 - **盖章产物清单**（`D:/autostack/plan-artifacts/plan-985/formal-candidate-264674389f/candidate/`，`ace-candidate.json` `format: 1`，具名保留至 `PLAN-986 FINAL` 完成）：
   - `auto-ui-tool.exe`：blake3 `7fc7954b7bc070b6340818f787f54f9c72ce486aad1611214a76a561805c5882`，SHA-256 `5BD26F71E190A2818720C9A81D160B934E02C0149D9995937C4431064289184F`
