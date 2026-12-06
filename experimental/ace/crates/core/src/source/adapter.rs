@@ -3706,6 +3706,9 @@ fn compile_program_observed_inner(
     let mut em = Emitter::new(&resolved, eff_len, profile);
     em.plan_module();
     let atom_text = em.render(module_path);
+    if let Some(o) = observer.as_deref_mut() {
+        o.stage(SourceStage::Emit, &[]);
+    }
     let descriptor = profile_descriptor(profile);
     let mut bundle = match crate::descriptor::bind(descriptor, &atom_text) {
         Ok(b) => b,
