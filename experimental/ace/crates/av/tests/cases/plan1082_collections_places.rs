@@ -467,9 +467,14 @@ fn legacy_list_new_uses_the_annotated_element_type() {
             r#"fn main() int {
     let empty List<int> = List.new()
     var filled List<int> = List.new()
+    var flags List<bool> = List.new()
     filled.push(19)
     filled.push(23)
-    return empty.len() + filled.get(0) + filled.get(1)
+    flags.push(true)
+    if flags.get(0) {
+        return empty.len() + filled.get(0) + filled.get(1)
+    }
+    return 0
 }
 "#,
         ),
@@ -490,6 +495,22 @@ fn legacy_list_new_rejects_a_push_against_the_annotation() {
     assert_eq!(
         (stage.as_str(), code.as_str()),
         ("verify", "source.type-mismatch")
+    );
+}
+
+#[test]
+fn legacy_list_new_does_not_take_a_type_from_assignment() {
+    let (stage, code) = diag(
+        r#"fn main() int {
+    var xs List<int> = List<int>.new()
+    xs = List.new()
+    return xs.len()
+}
+"#,
+    );
+    assert_eq!(
+        (stage.as_str(), code.as_str()),
+        ("bind", "source.list-new-empty")
     );
 }
 

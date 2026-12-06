@@ -10774,14 +10774,14 @@ impl<'a, 's> FnResolver<'a, 's> {
     }
 
     /// the same push admission; desugars to ListNew + push (hoisted via
-    /// the statement sink). Zero args uses a checked list context, such as
-    /// `var xs List<T> = List.new()`, or reports `source.list-new-empty`.
+    /// the statement sink). Zero args uses a local binding's list annotation,
+    /// such as `var xs List<T> = List.new()`, or reports `source.list-new-empty`.
     /// Only the bare `List` receiver is eligible. A shadowing local,
     /// record, or variant wins.
     fn try_resolve_legacy_list_new(
         &mut self,
         e: &ast::Expr,
-        expect: Option<VT>,
+        binding_annotation: Option<VT>,
     ) -> Option<ResolvedExpr> {
         if !self.profile.is_auto_language() {
             return None;
@@ -10811,7 +10811,7 @@ impl<'a, 's> FnResolver<'a, 's> {
             return None;
         }
         if args.is_empty() {
-            if let Some(VT::List(list)) = expect {
+            if let Some(VT::List(list)) = binding_annotation {
                 return Some(ResolvedExpr {
                     span: e.span,
                     vt: VT::List(list),
@@ -15148,7 +15148,7 @@ impl<'a, 's> FnResolver<'a, 's> {
         }
         // PLAN-1082 (T-03): the legacy List.new varargs sugar rides the
         // same bare-ctor interception shape as May.
-        if let Some(list) = self.try_resolve_legacy_list_new(v, expect) {
+        if let Some(list) = self.try_resolve_legacy_list_new(v, None) {
             return list;
         }
         // PLAN-108（T-03b M1）：组件面 Http 效应族拦截（`Http.<verb>(…)`）。
@@ -18974,7 +18974,17 @@ impl<'a, 's> FnResolver<'a, 's> {
                         ann_vt = Some(VT::StrOwned);
                     }
 
-                    let mut value = self.expr_with_expect(value, ann_vt);
+                    let list_annotation = match (&value.kind, ann_vt) {
+                        (ExprKind::MethodCall { args, .. }, Some(ty @ VT::List(_)))
+                            if args.is_empty() => Some(ty),
+                        _ => None,
+                    };
+                    let mut value = list_annotation
+                        .and_then(|ty| {
+                            self.expr_diverged = false;
+                            self.try_resolve_legacy_list_new(value, Some(ty))
+                        })
+                        .unwrap_or_else(|| self.expr_with_expect(value, ann_vt));
                     if self.coll.age_package && name.name == super::age_package::WIDGET_PROPERTY_VALUE {
                         if let Some(target) = ann_vt {
                             value = self.coerce_widget_record_list(value, target);
