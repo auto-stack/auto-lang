@@ -625,7 +625,6 @@ pub fn main() int {
     }
 }
 "#;
-    let t0 = std::time::Instant::now();
     let mut ctx = PackageAssemblyContext::new(
         AssemblyBackend::A2R,
         ProviderChoice::Auto,
@@ -675,6 +674,7 @@ pub fn main() int {
         "{}",
         String::from_utf8_lossy(compile.stderr.as_deref().unwrap_or(&[]))
     );
+    let t0 = std::time::Instant::now();
     let run = std::process::Command::new(&exe)
         .current_dir(&build_dir)
         .output()
