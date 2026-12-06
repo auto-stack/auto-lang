@@ -64,6 +64,8 @@ use app.base_ir.record_view_wire_tag
 use app.base_ir.record_wire_tag
 use app.base_ir.return_terminator
 use app.base_ir.lang_fail_terminator
+use app.base_ir.invoke_terminator
+use app.base_ir.raise_terminator
 use app.base_ir.slot_stride
 use app.base_ir.str_char_at_instruction
 use app.base_ir.str_cmp_instruction
@@ -528,11 +530,15 @@ fn build_indices(functions List<List<int>>, slots List<List<int>>, blocks List<L
             paged_set(block_map, block, 0)
             let row = block * block_stride()
             let term = paged_get(blocks, row + 1)
-            if (term == jump_terminator() || term == branch_terminator()) {
-                paged_push(pending,  paged_get(blocks, row + 3))
-                if (term == branch_terminator()) { paged_push(pending,  paged_get(blocks, row + 4)) }
+            if (term == jump_terminator() || term == branch_terminator() || term == invoke_terminator()) {
+                paged_push(pending, paged_get(blocks, row + 3))
+                if (term == branch_terminator() || term == invoke_terminator()) { paged_push(pending, paged_get(blocks, row + 4)) }
             } else {
-                if (term != return_terminator() && term != lang_fail_terminator()) { return invalid_mir_reference() }
+                if (term == raise_terminator()) {
+                    paged_push(pending, paged_get(blocks, row + 3))
+                } else {
+                    if (term != return_terminator() && term != lang_fail_terminator()) { return invalid_mir_reference() }
+                }
             }
         }
         var row = 0
@@ -958,9 +964,23 @@ fn write_function(out List<List<int>>, sidecar List<List<int>>, ast List<List<in
             }
             let term = paged_get(blocks, at + 1)
             paged_push(out, term)
-            if (term != jump_terminator()) { word(out, paged_get(slot_map, paged_get(blocks, at + 2)), 4) }
-            if (term != return_terminator() && term != lang_fail_terminator()) { word(out, paged_get(block_map, paged_get(blocks, at + 3)), 4) }
-            if (term == branch_terminator()) { word(out, paged_get(block_map, paged_get(blocks, at + 4)), 4) }
+            if (term == invoke_terminator()) {
+                word(out, paged_get(block_map, paged_get(blocks, at + 3)), 4)
+                word(out, paged_get(block_map, paged_get(blocks, at + 4)), 4)
+                word(out, paged_get(slot_map, paged_get(blocks, at + 2)), 4)
+            } else {
+                if (term == raise_terminator()) {
+                    word(out, paged_get(slot_map, paged_get(blocks, at + 2)), 4)
+                    word(out, paged_get(block_map, paged_get(blocks, at + 3)), 4)
+                    word(out, paged_get(slot_map, paged_get(blocks, at + 4)), 4)
+                    word(out, 0, 4)
+                    word(out, 0, 4)
+                } else {
+                    if (term != jump_terminator()) { word(out, paged_get(slot_map, paged_get(blocks, at + 2)), 4) }
+                    if (term != return_terminator() && term != lang_fail_terminator()) { word(out, paged_get(block_map, paged_get(blocks, at + 3)), 4) }
+                    if (term == branch_terminator()) { word(out, paged_get(block_map, paged_get(blocks, at + 4)), 4) }
+                }
+            }
         }
         row_index = row_index + 1
     }
@@ -1115,7 +1135,8 @@ pub fn encode_base_abc(out List<List<int>>, ast List<List<int>>, src List<List<i
     var has_lang_fail = false
     var bi_fail = 0
     for (bi_fail < paged_len(blocks)) {
-        if (paged_get(blocks, bi_fail + 1) == lang_fail_terminator()) { has_lang_fail = true; break }
+        let bt = paged_get(blocks, bi_fail + 1)
+        if (bt == lang_fail_terminator() || bt == invoke_terminator() || bt == raise_terminator()) { has_lang_fail = true; break }
         bi_fail = bi_fail + block_stride()
     }
     let entry_ret_lane = paged_get(functions, entry * function_stride() + 1)

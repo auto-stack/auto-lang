@@ -3369,3 +3369,110 @@ if g["title"] == "ok" && g["enabled"] {
         ExecOutcome::Success { value: Value::I32(275), .. }
     ));
 }
+
+#[test]
+fn plan1252_t04a_try_catch_finally_rethrow_in_av() {
+    let cases = [
+        (
+            "catch-callee-fail",
+            r#"fn inner() int { fail("boom") }
+fn main() int {
+    try { return inner() } catch e { if e == "boom" { return 42 }; return 1 }
+}"#,
+        ),
+        (
+            "finally-return-order",
+            r#"type Trace { n int }
+fn inner(mut t Trace) int {
+    try { return 19 } finally { t.n = t.n * 10 + 1 }
+}
+fn main() int {
+    var t = Trace(0)
+    let a = inner(t.mut)
+    try { if a != 19 { return 0 } } finally { t.n = t.n * 10 + 2 }
+    if t.n == 12 { return 42 }; return 0
+}"#,
+        ),
+        (
+            "override",
+            r#"fn leaf() int { fail("original") }
+fn replacement() void { fail("replacement") }
+fn middle() int { try { return leaf() } finally { replacement() } }
+fn main() int {
+    try { return middle() } catch e { if e == "replacement" { return 42 }; return 0 }
+}"#,
+        ),
+        (
+            "catch-index-error",
+            r#"fn main() int {
+    let xs = [1]
+    try { return xs[9] } catch e { return 42 }
+}"#,
+        ),
+        (
+            "local-borrow-unwind",
+            r#"fn leaf() int { fail("leaf") }
+fn main() int {
+    var text = "before".clone()
+    try {
+        let held = text.view
+        let n = leaf()
+        return n + held.len()
+    } catch e { text = "after".clone() }
+    return 37 + text.len()
+}"#,
+        ),
+        (
+            "loop-exits",
+            r#"fn main() int {
+    var n = 0
+    for i in [1, 2, 3, 4] {
+        try {
+            if i == 2 { continue }
+            if i == 4 { break }
+            n = n + 10
+        } finally {
+            n = n + 1
+        }
+    }
+    if n == 24 { return 42 }
+    return n
+}"#,
+        ),
+        (
+            "iterator-finally-and-catch",
+            r#"fn boom() int { fail("iteration error") }
+fn main() int {
+    var n = 0
+    try {
+        let xs = [1, 2]
+        for i in xs {
+            try { n = n + boom() } finally { n = n + i }
+        }
+    } catch e {
+        if e == "iteration error" { return 41 + n }
+    }
+    return 0
+}"#,
+        ),
+    ];
+    for (label, src) in cases {
+        let abc = run(src.as_bytes()).unwrap_or_else(|e| panic!("{label} MIR: {e}"));
+        assert!(
+            matches!(execute_in_wire_family(&abc), ExecOutcome::Success { value: Value::I32(42), .. }),
+            "{label} expected 42"
+        );
+    }
+
+    let rethrow_src = r#"fn leaf() int { fail("origin") }
+fn main() int {
+    try { return leaf() } catch e { rethrow() }
+}"#;
+    let rethrow_abc = run(rethrow_src.as_bytes()).expect("rethrow MIR");
+    let rethrow_out = execute_in_wire_family(&rethrow_abc);
+    let rethrow_dbg = format!("{rethrow_out:?}");
+    assert!(
+        rethrow_dbg.contains("origin"),
+        "rethrow expected LangError containing 'origin', got: {rethrow_dbg}"
+    );
+}

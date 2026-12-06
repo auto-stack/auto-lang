@@ -270,6 +270,23 @@ fn build_declarations(pg List<int>, ast List<List<int>>, links List<List<int>>, 
             row = row + 1
             continue
         }
+        if (tag_name == "catch-clause") {
+            let bind_node = child_with_role(pg, ast, links, row, "bind")
+            let body = child_with_role(pg, ast, links, row, "body")
+            if (bind_node >= 0 && body >= 0) {
+                let binding = child_with_role(pg, ast, links, bind_node, "name")
+                if (binding >= 0) {
+                    let index = paged_get(heads, body)
+                    let base = row * decl_stride()
+                    paged_set(declarations, base, local_let_decl())
+                    paged_set(declarations, base + 1, binding)
+                    paged_set(declarations, base + 2, index)
+                    paged_set(heads, body, row)
+                }
+            }
+            row = row + 1
+            continue
+        }
         var node_kind = category(tag_name.clone())
         if (package_source && node_kind == local_var_decl() && kind(pg, ast, paged_get(scopes, row)) == "program") {
             // The shared AAC grammar can project an unannotated module
@@ -458,7 +475,7 @@ fn visible(pg List<int>, ast List<List<int>>, declarations List<List<int>>, decl
     if (category == local_let_decl() || category == local_var_decl()) {
         // PLAN-1068 T-14: a for-in binding is declared at the loop row whose
         // own end is after the body; gate on the binding name's end instead.
-        if (kind(pg, ast, decl) == "for-in-stmt" || kind(pg, ast, decl) == "for-range-stmt") {
+        if (kind(pg, ast, decl) == "for-in-stmt" || kind(pg, ast, decl) == "for-range-stmt" || kind(pg, ast, decl) == "catch-clause") {
             return end_of(ast, decl_name(declarations, decl)) <= start_of(ast, occurrence)
         }
         return end_of(ast, decl) <= start_of(ast, occurrence)
@@ -802,11 +819,13 @@ fn builtin_choice_ref(name Str) int {
 pub fn console_print_ref() int { return -110 }
 pub fn console_eprint_ref() int { return -111 }
 pub fn fail_ref() int { return -199 }
+pub fn rethrow_ref() int { return -198 }
 
 pub fn console_print_name_ref(name Str) int {
     if (name == "print") { return console_print_ref() }
     if (name == "eprint") { return console_eprint_ref() }
     if (name == "fail") { return fail_ref() }
+    if (name == "rethrow") { return rethrow_ref() }
     return bind_unresolved()
 }
 
@@ -941,7 +960,7 @@ fn bind_occurrences(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
                 if (type_name && target == bind_unresolved()) {
                     target = -1
                 } else {
-                    if (target != self_ref() && target != fail_ref() && external_signature(target) < 0 && platform_signature(target) < 0 && builtin_choice_kind(target) == 0 && type_prefix_kind(target) == 0 && console_print_kind(target) == 0) {
+                    if (target != self_ref() && target != fail_ref() && target != rethrow_ref() && external_signature(target) < 0 && platform_signature(target) < 0 && builtin_choice_kind(target) == 0 && type_prefix_kind(target) == 0 && console_print_kind(target) == 0) {
                         if (target < 0) { return fail(errors, row, target) }
                         let cat = decl_category(declarations, target)
                         // PLAN-1142 T-05: writing an element through a `let`

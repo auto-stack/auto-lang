@@ -128,6 +128,8 @@ pub fn jump_terminator() int { return 16 }
 pub fn branch_terminator() int { return 17 }
 pub fn return_terminator() int { return 18 }
 pub fn lang_fail_terminator() int { return 64 }
+pub fn invoke_terminator() int { return 80 }
+pub fn raise_terminator() int { return 82 }
 
 // Wire type tags (ABC): 0=I32 1=Bool 2=Fn 3=I64 4=U64 5=F32 6=F64 7=Record
 // 8=Char 9=Str 10=StrView 11=MutRef 12=RecordView 19=I8 20=U8 21=U32.

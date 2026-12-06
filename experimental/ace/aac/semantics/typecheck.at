@@ -19,6 +19,7 @@ use app.binding.call_parameter_slots
 use app.binding.call_postfix
 use app.binding.console_print_kind
 use app.binding.fail_ref
+use app.binding.rethrow_ref
 use app.binding.constant_decl
 use app.binding.decl_category
 use app.binding.decl_name
@@ -1835,13 +1836,22 @@ fn is_fail_expr(pg List<int>, ast List<List<int>>, links List<List<int>>, uses L
     if (kind(pg, ast, cur) != "call") { return 0 }
     let callee = direct_callee(pg, ast, links, cur)
     if (callee < 0) { return 0 }
-    if (paged_get(uses, callee) != fail_ref()) { return 0 }
+    if (paged_get(uses, callee) != fail_ref() && paged_get(uses, callee) != rethrow_ref()) { return 0 }
     return 1
 }
 
 fn fail_call(pg List<int>, ast List<List<int>>, links List<List<int>>, uses List<List<int>>, facts List<List<int>>, row int) int {
     let callee = direct_callee(pg, ast, links, row)
-    if (callee < 0 || paged_get(uses, callee) != fail_ref()) { return -1 }
+    if (callee < 0) { return -1 }
+    let ref_id = paged_get(uses, callee)
+    if (ref_id == rethrow_ref()) {
+        let arguments = call_args(pg, ast, links, row)
+        if (arguments >= 0 && (child_with_kind(pg, ast, links, arguments, "arg") >= 0 || child_with_kind(pg, ast, links, arguments, "arg-tail") >= 0)) {
+            return type_argument()
+        }
+        return unit_type()
+    }
+    if (ref_id != fail_ref()) { return -1 }
     let arguments = call_args(pg, ast, links, row)
     if (arguments < 0) { return type_argument() }
     let arg = child_with_kind(pg, ast, links, arguments, "arg")
@@ -1895,7 +1905,7 @@ fn platform_callable(platform int, types List<List<int>>, fuel List<int>, deadli
 fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, external List<List<int>>, foreign_layouts List<List<int>>, facts List<List<int>>, types List<List<int>>, row int, fuel List<int>, deadline i64) int {
     let node_kind = kind(pg, ast, row)
     let category = decl_category(declarations, row)
-    if (initializer_category(category) && node_kind != "for-in-stmt" && node_kind != "for-range-stmt") {
+    if (initializer_category(category) && node_kind != "for-in-stmt" && node_kind != "for-range-stmt" && node_kind != "catch-clause") {
         let value = child_with_role(pg, ast, links, row, "value")
         if (value >= 0) {
             let lane = paged_get(facts, value)
@@ -1907,6 +1917,7 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
         }
         return 0
     }
+    if (node_kind == "catch-clause") { return owned_text_type() }
     if (node_kind == "for-in-stmt") {
         // PLAN-1068 T-14: the loop binding's type is the iterable's element.
         let iterable = child_with_role(pg, ast, links, row, "iter")
@@ -2634,7 +2645,7 @@ fn validate(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<L
             let tail_fail = is_fail_expr(pg, ast, links, uses, tail)
             if (!tail_promote && tail_fail == 0) { return failure(errors, tail, type_return()) }
         }
-        if ((initializer_category(category) && node_kind != "for-in-stmt" && node_kind != "for-range-stmt") || node_kind == "return-stmt" || node_kind == "assign-stmt") {
+        if ((initializer_category(category) && node_kind != "for-in-stmt" && node_kind != "for-range-stmt" && node_kind != "catch-clause") || node_kind == "return-stmt" || node_kind == "assign-stmt") {
             let value = child_with_role(pg, ast, links, row, "value")
             let actual = paged_get(facts, value)
             if (actual == 0) { return failure(errors, value, type_unknown()) }
@@ -2690,7 +2701,7 @@ fn validate(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<L
                     // The console builtin has no function type: its call is
                     // validated by `console_print_call` in `derive`.
                     let print_callee = direct_callee(pg, ast, links, row)
-                    let printed = print_callee >= 0 && (console_print_kind(paged_get(uses, print_callee)) > 0 || paged_get(uses, print_callee) == fail_ref())
+                    let printed = print_callee >= 0 && (console_print_kind(paged_get(uses, print_callee)) > 0 || paged_get(uses, print_callee) == fail_ref() || paged_get(uses, print_callee) == rethrow_ref())
                     if (!printed && builtin_member_call(pg, ast, links, src, facts, types, row, fuel, deadline) == -1) {
                         let status = validate_indirect(pg, ast, links, facts, types, row, errors, fuel, deadline)
                         if (status != 0) { return status }

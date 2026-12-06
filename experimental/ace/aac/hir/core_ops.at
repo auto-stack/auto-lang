@@ -171,6 +171,7 @@ pub fn lang_fail_exit() int { return -5 }
 pub fn loop_statement() int { return 3 }
 pub fn if_statement() int { return 4 }
 pub fn eval_statement() int { return 5 }
+pub fn try_statement() int { return 6 }
 pub fn statement_stride() int { return 5 }
 
 pub fn append_statement(statements List<List<int>>, block int, kind int, first int, second int, alternative int) int {

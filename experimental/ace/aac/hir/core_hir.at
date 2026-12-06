@@ -117,6 +117,7 @@ use app.core_ops.str_upper_op
 use app.core_ops.str_lower_op
 use app.binding.console_print_kind
 use app.binding.fail_ref
+use app.binding.rethrow_ref
 use app.types.printable_lane
 use app.types.type_first
 use app.types.nominal_kind
@@ -132,6 +133,7 @@ use app.core_ops.equality_op
 use app.core_ops.extended_binary
 use app.core_ops.fallthrough_exit
 use app.core_ops.if_statement
+use app.core_ops.try_statement
 use app.core_ops.less_than_op
 use app.core_ops.logical_op
 use app.core_ops.conjunction_op
@@ -266,6 +268,7 @@ fn initialize_op() int { return 1 }
 fn assign_op() int { return 2 }
 fn immutable_slot() int { return -1 }
 fn mutable_slot() int { return -2 }
+fn catch_slot() int { return -3 }
 fn owned_param_bias() int { return 1000000 }
 fn is_owned_param_slot(slot int) bool { return slot >= owned_param_bias() }
 fn param_slot_index(slot int) int {
@@ -1795,7 +1798,7 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                 let parent_row = parent(ast, row)
                 var parent_kind = ""
                 if (parent_row >= 0) { parent_kind = kind(pg, ast, parent_row) }
-                let binding_name = role(pg, ast, row) == "var" && (parent_kind == "for-in-stmt" || parent_kind == "for-range-stmt")
+                let binding_name = role(pg, ast, row) == "var" && (parent_kind == "for-in-stmt" || parent_kind == "for-range-stmt") || (role(pg, ast, row) == "name" && parent_kind == "catch-bind")
                 // A pattern's member or binding name is not a value read.
                 let pattern_name = role(pg, ast, row) == "pattern" || role(pg, ast, row) == "payload" || role(pg, ast, row) == "binding"
                 // PLAN-1142 T-06: an explicit `self` receiver reads the
@@ -1938,7 +1941,7 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                         row = row - 1
                         continue
                     }
-                    if (paged_get(uses, console) == fail_ref()) {
+                    if (paged_get(uses, console) == fail_ref() || paged_get(uses, console) == rethrow_ref()) {
                         row = row - 1
                         continue
                     }
@@ -3132,7 +3135,9 @@ fn fail_stmt_arg_expr(pg List<int>, ast List<List<int>>, links List<List<int>>, 
     }
     if (node < 0 || kind(pg, ast, node) != "call") { return -1 }
     let callee = direct_callee(pg, ast, links, node)
-    if (callee < 0 || paged_get(uses, callee) != fail_ref()) { return -1 }
+    if (callee < 0) { return -1 }
+    if (paged_get(uses, callee) == rethrow_ref()) { return -2 }
+    if (paged_get(uses, callee) != fail_ref()) { return -1 }
     let cargs = call_args(pg, ast, links, node)
     if (cargs < 0) { return -1 }
     let a0 = child_with_kind(pg, ast, links, cargs, "arg")
@@ -3157,7 +3162,7 @@ fn lower_block_prefix(pg List<int>, ast List<List<int>>, links List<List<int>>, 
             var local = stmt
             // A for-in or for-range row declares its binding but has no initializer.
             let loop_form = kind(pg, ast, stmt)
-            if ((category == local_let_decl() || category == local_var_decl()) && loop_form != "for-in-stmt" && loop_form != "for-range-stmt") { op = initialize_op() }
+            if ((category == local_let_decl() || category == local_var_decl()) && loop_form != "for-in-stmt" && loop_form != "for-range-stmt" && loop_form != "catch-clause") { op = initialize_op() }
             if (kind(pg, ast, stmt) == "assign-stmt") {
                 let target = child_with_role(pg, ast, links, stmt, "name")
                 if (target < 0) { return failed(errors, stmt, hir_reference_error()) }
@@ -4594,6 +4599,10 @@ fn lower_blocks(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
             }
             let form = kind(pg, ast, statement)
             let fail_arg = fail_stmt_arg_expr(pg, ast, links, uses, expression_ids, statement)
+            if (fail_arg == -2) {
+                append_block(blocks, block, owner, lang_fail_exit(), -1, -2)
+                break
+            }
             if (fail_arg >= 0) {
                 let value = owned_text_position(row_count(ast), facts, exprs, expr_pos, args, owned_text_type(), fail_arg, owner, statement, fuel, deadline)
                 append_block(blocks, block, owner, lang_fail_exit(), -1, value)
@@ -4667,6 +4676,21 @@ fn lower_blocks(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
                 if (status != 0) { return status }
                 let step = child_with_role(pg, ast, links, statement, "body")
                 queue_block(pending, step, first_child(links, step), statement)
+                continue
+            }
+            if (form == "try-stmt") {
+                let try_blk = child_with_role(pg, ast, links, statement, "body")
+                if (try_blk < 0) { return failed(errors, statement, hir_unsupported()) }
+                var catch_blk = -1
+                let catch_cl = child_with_role(pg, ast, links, statement, "catch")
+                if (catch_cl >= 0) { catch_blk = child_with_role(pg, ast, links, catch_cl, "body") }
+                var fin_blk = -1
+                let fin_cl = child_with_role(pg, ast, links, statement, "finally")
+                if (fin_cl >= 0) { fin_blk = child_with_role(pg, ast, links, fin_cl, "body") }
+                append_statement(statements, block, try_statement(), try_blk, catch_blk, fin_blk)
+                queue_block(pending, try_blk, first_child(links, try_blk), loop_id)
+                if (catch_blk >= 0) { queue_block(pending, catch_blk, first_child(links, catch_blk), loop_id) }
+                if (fin_blk >= 0) { queue_block(pending, fin_blk, first_child(links, fin_blk), loop_id) }
                 continue
             }
             if (form == "expr-stmt") {
@@ -5128,6 +5152,7 @@ fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
                 if (owner < 0 || !core_value_type(records, paged_get(facts, row))) { return failed(errors, row, hir_unsupported()) }
                 var slot = immutable_slot()
                 if (category == local_var_decl()) { slot = mutable_slot() }
+                if (kind(pg, ast, row) == "catch-clause") { slot = catch_slot() }
                 paged_push(locals, owner)
                 paged_push(locals, row)
                 paged_push(locals, paged_get(facts, row))
@@ -5616,7 +5641,7 @@ fn expand_option_fallbacks(records List<List<int>>, locals List<List<int>>, expr
         let op = paged_get(statements, at + 1)
         let root = paged_get(statements, at + 3)
         if (!has_budget(fuel, deadline, 1)) { return failed(errors, block, bind_budget()) }
-        if (op != loop_statement()) {
+        if (op != loop_statement() && op != try_statement()) {
             let result = normalize_lazy_expression(root, block, records, locals, exprs, expr_pos, args, blocks, output, exact, views, marked, ids, fuel, deadline, errors)
             if (result != 0) { return result }
         }
@@ -5981,7 +6006,8 @@ fn verify_blocks(views List<List<int>>, defs List<List<int>>, exprs List<List<in
             if (def < 0) { return failed(errors, row, hir_reference_error()) }
             let ret_val = paged_get(blocks, block + 5)
             if (ret_val < 0) {
-                if (exit == lang_fail_exit() || paged_get(defs, def + 1) != unit_type()) { return failed(errors, row, hir_type_error()) }
+                let is_rethrow = exit == lang_fail_exit() && ret_val == -2
+                if (!is_rethrow && (exit == lang_fail_exit() || paged_get(defs, def + 1) != unit_type())) { return failed(errors, row, hir_type_error()) }
             } else {
                 let result = index_first(views, view_expr(), ret_val)
                 if (result < 0) { return failed(errors, row, hir_reference_error()) }
@@ -6001,7 +6027,7 @@ fn verify_blocks(views List<List<int>>, defs List<List<int>>, exprs List<List<in
         for (walk < range.get(1)) {
             let at = paged_get(views, range.get(0) + walk)
             let op = paged_get(statements, at + 1)
-            if (op == loop_statement() || op == if_statement()) {
+            if (op == loop_statement() || op == if_statement() || op == try_statement()) {
                 if (!has_budget(fuel, deadline, 3)) {
                     return failed(errors, row, bind_budget())
                 }
@@ -6009,16 +6035,29 @@ fn verify_blocks(views List<List<int>>, defs List<List<int>>, exprs List<List<in
                     let issue = queue_child(views, blocks, owner, paged_get(statements, at + 3), paged_get(statements, at + 2), pending)
                     if (issue != 0) { return failed(errors, row, issue) }
                 } else {
-                    let condition = index_first(views, view_expr(), paged_get(statements, at + 3))
-                    if (condition < 0) { return failed(errors, row, hir_reference_error()) }
-                    if (paged_get(exprs, condition + 1) != owner) { return failed(errors, row, hir_owner_error()) }
-                    if (paged_get(exprs, condition + 3) != boolean_type()) { return failed(errors, row, hir_type_error()) }
-                    let yes = queue_child(views, blocks, owner, paged_get(statements, at + 2), active_loop, pending)
-                    if (yes != 0) { return failed(errors, row, yes) }
-                    let alternative = paged_get(statements, at + 4)
-                    if (alternative >= 0) {
-                        let no = queue_child(views, blocks, owner, alternative, active_loop, pending)
-                        if (no != 0) { return failed(errors, row, no) }
+                    if (op == try_statement()) {
+                        let t_issue = queue_child(views, blocks, owner, paged_get(statements, at + 2), active_loop, pending)
+                        if (t_issue != 0) { return failed(errors, row, t_issue) }
+                        if (paged_get(statements, at + 3) >= 0) {
+                            let c_issue = queue_child(views, blocks, owner, paged_get(statements, at + 3), active_loop, pending)
+                            if (c_issue != 0) { return failed(errors, row, c_issue) }
+                        }
+                        if (paged_get(statements, at + 4) >= 0) {
+                            let f_issue = queue_child(views, blocks, owner, paged_get(statements, at + 4), active_loop, pending)
+                            if (f_issue != 0) { return failed(errors, row, f_issue) }
+                        }
+                    } else {
+                        let condition = index_first(views, view_expr(), paged_get(statements, at + 3))
+                        if (condition < 0) { return failed(errors, row, hir_reference_error()) }
+                        if (paged_get(exprs, condition + 1) != owner) { return failed(errors, row, hir_owner_error()) }
+                        if (paged_get(exprs, condition + 3) != boolean_type()) { return failed(errors, row, hir_type_error()) }
+                        let yes = queue_child(views, blocks, owner, paged_get(statements, at + 2), active_loop, pending)
+                        if (yes != 0) { return failed(errors, row, yes) }
+                        let alternative = paged_get(statements, at + 4)
+                        if (alternative >= 0) {
+                            let no = queue_child(views, blocks, owner, alternative, active_loop, pending)
+                            if (no != 0) { return failed(errors, row, no) }
+                        }
                     }
                 }
             }
@@ -6043,7 +6082,7 @@ fn verify_blocks(views List<List<int>>, defs List<List<int>>, exprs List<List<in
             let at = paged_get(views, range.get(0) + walk)
             if ((flow & 1) == 0) { break }
             let kind = paged_get(statements, at + 1)
-            if (kind == loop_statement() || kind == if_statement()) {
+            if (kind == loop_statement() || kind == if_statement() || kind == try_statement()) {
                 if (!has_budget(fuel, deadline, 2)) { return failed(errors, row, bind_budget()) }
                 if (kind == loop_statement()) {
                     let loop_body = index_first(views, view_block(), paged_get(statements, at + 3))
@@ -6051,13 +6090,29 @@ fn verify_blocks(views List<List<int>>, defs List<List<int>>, exprs List<List<in
                     flow = (flow & 14) | (nested & 2)
                     if ((nested & 4) != 0) { flow = flow | 1 }
                 } else {
-                    let then_block = index_first(views, view_block(), paged_get(statements, at + 2))
-                    var alternate = 1
-                    if (paged_get(statements, at + 4) >= 0) {
-                        let else_block = index_first(views, view_block(), paged_get(statements, at + 4))
-                        alternate = paged_get(outcomes, else_block / 6)
+                    if (kind == try_statement()) {
+                        let try_block = index_first(views, view_block(), paged_get(statements, at + 2))
+                        var comb = paged_get(outcomes, try_block / 6)
+                        if (paged_get(statements, at + 3) >= 0) {
+                            let catch_block = index_first(views, view_block(), paged_get(statements, at + 3))
+                            comb = comb | paged_get(outcomes, catch_block / 6)
+                        }
+                        if (paged_get(statements, at + 4) >= 0) {
+                            let fin_block = index_first(views, view_block(), paged_get(statements, at + 4))
+                            let fin_flow = paged_get(outcomes, fin_block / 6)
+                            if ((fin_flow & 1) == 0) { comb = fin_flow }
+                            else { comb = (comb & 14) | (fin_flow & 14) | (comb & 1) }
+                        }
+                        flow = (flow & 14) | comb
+                    } else {
+                        let then_block = index_first(views, view_block(), paged_get(statements, at + 2))
+                        var alternate = 1
+                        if (paged_get(statements, at + 4) >= 0) {
+                            let else_block = index_first(views, view_block(), paged_get(statements, at + 4))
+                            alternate = paged_get(outcomes, else_block / 6)
+                        }
+                        flow = (flow & 14) | paged_get(outcomes, then_block / 6) | alternate
                     }
-                    flow = (flow & 14) | paged_get(outcomes, then_block / 6) | alternate
                 }
             }
             walk = walk + 1
@@ -6410,7 +6465,7 @@ fn verify_usage(views List<List<int>>, exprs List<List<int>>, args List<List<int
     }
     at = 0
     for (at < paged_len(statements)) {
-        if (paged_get(statements, at + 1) != loop_statement()) { paged_push(pending,  paged_get(statements, at + 3)) }
+        if (paged_get(statements, at + 1) != loop_statement() && paged_get(statements, at + 1) != try_statement()) { paged_push(pending,  paged_get(statements, at + 3)) }
         at = at + statement_stride()
     }
     at = 0
@@ -6455,9 +6510,15 @@ fn incoming_statement(views List<List<int>>, statements List<List<int>>, child i
     let statement = first_transfer(views, view_loop_to(), statements, child, loop_statement())
     let branch = first_transfer(views, view_then_to(), statements, child, if_statement())
     let alternative = first_transfer(views, view_else_to(), statements, child, if_statement())
+    let try_b = first_transfer(views, view_then_to(), statements, child, try_statement())
+    let catch_b = first_transfer(views, view_loop_to(), statements, child, try_statement())
+    let fin_b = first_transfer(views, view_else_to(), statements, child, try_statement())
     var first = statement
     if (first < 0 || (branch >= 0 && branch < first)) { first = branch }
     if (first < 0 || (alternative >= 0 && alternative < first)) { first = alternative }
+    if (first < 0 || (try_b >= 0 && try_b < first)) { first = try_b }
+    if (first < 0 || (catch_b >= 0 && catch_b < first)) { first = catch_b }
+    if (first < 0 || (fin_b >= 0 && fin_b < first)) { first = fin_b }
     return first
 }
 
@@ -6492,7 +6553,7 @@ fn verify_local_reads(views List<List<int>>, locals List<List<int>>, exprs List<
             if (!has_budget(fuel, deadline, 1)) { return failed(errors, id, bind_budget()) }
             let local = index_first(views, view_local(), paged_get(exprs, expression + 4))
             if (local < 0) { return failed(errors, id, hir_reference_error()) }
-            if (paged_get(locals, local + 3) < 0) {
+            if (paged_get(locals, local + 3) < 0 && paged_get(locals, local + 3) != catch_slot()) {
                 let result = initialized_before(views, paged_get(initialized, local / 4), statements, block, before, fuel, deadline)
                 if (result != 0) { return failed(errors, id, result) }
             }
@@ -6523,7 +6584,7 @@ fn verify_statements(views List<List<int>>, locals List<List<int>>, exprs List<L
     for (at < paged_len(statements)) {
         let block = paged_get(statements, at)
         let op = paged_get(statements, at + 1)
-        if (op == if_statement() || op == loop_statement()) {
+        if (op == if_statement() || op == loop_statement() || op == try_statement()) {
             at = at + statement_stride()
             continue
         }
@@ -6558,7 +6619,7 @@ fn verify_statements(views List<List<int>>, locals List<List<int>>, exprs List<L
     for (at < paged_len(statements)) {
         let block = paged_get(statements, at)
         let root = paged_get(statements, at + 3)
-        if (paged_get(statements, at + 1) == loop_statement()) {
+        if (paged_get(statements, at + 1) == loop_statement() || paged_get(statements, at + 1) == try_statement()) {
             at = at + statement_stride()
             continue
         }
@@ -7149,6 +7210,12 @@ fn block_statements(statements List<List<int>>, block int) Str {
                 let other = paged_get(statements, at + 4)
                 if (other >= 0) { call = call + ", else: " + ref_text("k", other) }
             }
+            if (op == try_statement()) {
+                call = "try(body: " + ref_text("k", first)
+                if (second >= 0) { call = call + ", catch: " + ref_text("k", second) }
+                let fin_other = paged_get(statements, at + 4)
+                if (fin_other >= 0) { call = call + ", finally: " + ref_text("k", fin_other) }
+            }
             let emitted = call + ") {} "
             output.push(emitted.move)
         }
@@ -7380,7 +7447,11 @@ fn emit_body(def int, entry_block int, parameters List<List<int>>, exprs List<Li
                 }
             }
             if (exit == lang_fail_exit()) {
-                statement = "fail(value: " + ref_text("e", paged_get(blocks, block_at + 5)) + ") {}"
+                if (paged_get(blocks, block_at + 5) == -2) {
+                    statement = "rethrow() {}"
+                } else {
+                    statement = "fail(value: " + ref_text("e", paged_get(blocks, block_at + 5)) + ") {}"
+                }
             }
             if (exit == break_exit()) { statement = "break(target: " + ref_text("q", paged_get(blocks, block_at + 3)) + ") {}" }
             if (exit == continue_exit()) { statement = "continue(target: " + ref_text("q", paged_get(blocks, block_at + 3)) + ") {}" }

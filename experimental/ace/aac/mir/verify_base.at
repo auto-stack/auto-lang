@@ -56,6 +56,8 @@ use app.base_ir.parameter_slot
 use app.base_ir.owned_parameter_slot
 use app.base_ir.return_terminator
 use app.base_ir.lang_fail_terminator
+use app.base_ir.invoke_terminator
+use app.base_ir.raise_terminator
 use app.base_ir.slot_stride
 use app.base_ir.str_char_at_instruction
 use app.base_ir.str_cmp_instruction
@@ -647,15 +649,34 @@ fn check_indexed_shape(entry int, functions List<List<int>>, slots List<List<int
                 if (value < 0) { return value }
                 if (value != owned_text_type()) { return invalid_mir_type() }
             } else {
-                if (term != 0) {
+                if (term == invoke_terminator()) {
+                    let value = lane_at(slots, owner, paged_get(blocks, at + 2))
+                    if (value < 0) { return value }
+                    if (value != owned_text_type()) { return invalid_mir_type() }
                     if (!owned_block(blocks, owner, paged_get(blocks, at + 3))) { return invalid_mir_reference() }
-                    if (term == branch_terminator()) {
-                        if (!owned_block(blocks, owner, paged_get(blocks, at + 4))) { return invalid_mir_reference() }
-                        let value = lane_at(slots, owner, paged_get(blocks, at + 2))
-                        if (value < 0) { return value }
-                        if (value != boolean_type()) { return invalid_mir_type() }
+                    if (!owned_block(blocks, owner, paged_get(blocks, at + 4))) { return invalid_mir_reference() }
+                    if (paged_get(blocks, at + 3) == paged_get(blocks, at + 4)) { return invalid_mir_reference() }
+                } else {
+                    if (term == raise_terminator()) {
+                        let msg_lane = lane_at(slots, owner, paged_get(blocks, at + 2))
+                        if (msg_lane < 0) { return msg_lane }
+                        if (msg_lane != owned_text_type()) { return invalid_mir_type() }
+                        if (!owned_block(blocks, owner, paged_get(blocks, at + 3))) { return invalid_mir_reference() }
+                        let dst_lane = lane_at(slots, owner, paged_get(blocks, at + 4))
+                        if (dst_lane < 0) { return dst_lane }
+                        if (dst_lane != owned_text_type()) { return invalid_mir_type() }
                     } else {
-                        if (term != jump_terminator()) { return invalid_mir_reference() }
+                        if (term != 0) {
+                            if (!owned_block(blocks, owner, paged_get(blocks, at + 3))) { return invalid_mir_reference() }
+                            if (term == branch_terminator()) {
+                                if (!owned_block(blocks, owner, paged_get(blocks, at + 4))) { return invalid_mir_reference() }
+                                let value = lane_at(slots, owner, paged_get(blocks, at + 2))
+                                if (value < 0) { return value }
+                                if (value != boolean_type()) { return invalid_mir_type() }
+                            } else {
+                                if (term != jump_terminator()) { return invalid_mir_reference() }
+                            }
+                        }
                     }
                 }
             }
@@ -799,10 +820,30 @@ fn verify_initialization(owner int, locals int, functions List<List<int>>, block
             write_initialized(moved, 0, dst_local, false)
             k = k + 1
         }
-        if (term != return_terminator() && term != lang_fail_terminator()) {
+        if (term == invoke_terminator()) {
             propagate(paged_get(blocks, row + 3), pending, block_ids, seen, matrix, values, moved_matrix, moved)
-            if (term == branch_terminator()) {
-                propagate(paged_get(blocks, row + 4), pending, block_ids, seen, matrix, values, moved_matrix, moved)
+            let msg_local = paged_get(slot_ids, paged_get(blocks, row + 2))
+            write_initialized(values, 0, msg_local, true)
+            write_initialized(moved, 0, msg_local, false)
+            if (instructions > 0) {
+                let last_at = paged_get(views, block_instructions.get(0) + instructions - 1)
+                let last_dst = paged_get(slot_ids, paged_get(instrs, last_at + 2))
+                write_initialized(values, 0, last_dst, false)
+            }
+            propagate(paged_get(blocks, row + 4), pending, block_ids, seen, matrix, values, moved_matrix, moved)
+        } else {
+            if (term == raise_terminator()) {
+                let dst_local = paged_get(slot_ids, paged_get(blocks, row + 4))
+                write_initialized(values, 0, dst_local, true)
+                write_initialized(moved, 0, dst_local, false)
+                propagate(paged_get(blocks, row + 3), pending, block_ids, seen, matrix, values, moved_matrix, moved)
+            } else {
+                if (term != return_terminator() && term != lang_fail_terminator()) {
+                    propagate(paged_get(blocks, row + 3), pending, block_ids, seen, matrix, values, moved_matrix, moved)
+                    if (term == branch_terminator()) {
+                        propagate(paged_get(blocks, row + 4), pending, block_ids, seen, matrix, values, moved_matrix, moved)
+                    }
+                }
             }
         }
     }
@@ -890,7 +931,7 @@ fn verify_initialization(owner int, locals int, functions List<List<int>>, block
             let term = paged_get(blocks, block * block_stride() + 1)
             let ret_slot = paged_get(blocks, block * block_stride() + 2)
             let skip_unit_ret = term == return_terminator() && paged_get(functions, info + 1) == unit_type()
-            if (term != jump_terminator() && !skip_unit_ret) {
+            if (term != jump_terminator() && term != invoke_terminator() && !skip_unit_ret) {
                 let err = read_slot_error(ret_slot, slot_ids, values, moved)
                 if (err != 0) { return err }
             }
