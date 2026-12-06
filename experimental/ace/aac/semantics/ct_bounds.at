@@ -205,7 +205,7 @@ fn range_iterations(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
             inclusive = 1
             end_from = end_from + 1
         }
-        let low = parse_digits(text, 0, first)
+        let low = parse_digits(text.clone(), 0, first)
         let high = parse_digits(text, end_from, bytes.len())
         if (low < 0 || high < 0 || high <= low) { return -1 }
         return high - low + inclusive
