@@ -831,6 +831,7 @@ fn execute_in_wire_family(bytes: &[u8]) -> ExecOutcome {
     let schema = match version {
         1 => ace_av_core::contract::MIR_DATA_SCHEMA,
         2 => ace_av_core::contract::MIR_OWNED_SCHEMA,
+        5 => ace_av_core::contract::MIR_CLOSURES_SCHEMA,
         _ => ace_av_core::contract::MIR_COLLECTIONS_SCHEMA,
     };
     execute_auto_mir_in_family(bytes, schema)
@@ -2209,4 +2210,128 @@ fn main() int {
         ExecOutcome::Success { value: Value::I32(42), .. }
     ));
 }
+
+#[test]
+fn plan1252_t02b2_stored_str_and_to_array_independence_in_av() {
+    let note_source = br#"type Note { id int; title str }
+fn main() int {
+    var original = List<Note>.new([Note { id: 1, title: "alpha" }, Note { id: 2, title: "beta" }])
+    var copied = original.to_array()
+    copied.set(0, Note { id: 42, title: "changed" })
+    original.set(1, Note { id: 3, title: "other" })
+    if !(original[0].id == 1) { return 0 }
+    let original_first = original[0]
+    if !(original_first.title == "alpha") { return 0 }
+    if !(copied[1].id == 2) { return 0 }
+    let copy_second = copied[1]
+    if !(copy_second.title == "beta") { return 0 }
+    return copied[0].id
+}"#;
+    let abc_note = run(note_source).expect("stored str Note.to_array MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_note),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let nested_source = br#"fn main() int {
+    let xs = List<List<int>>.new()
+    let source = List<int>.new([42])
+    xs.push(source.move)
+    var ys = xs.to_array()
+    var item = ys.remove(0)
+    item.set(0, 0)
+    return xs[0][0]
+}"#;
+    let abc_nested = run(nested_source).expect("nested List<List<int>>.to_array MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_nested),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+}
+
+#[test]
+fn plan1252_t02b2_list_filter_bool_int_text_note_in_av() {
+    let bool_source = br#"fn main() int {
+    let xs = List<bool>.new([true, false, true])
+    let ys = xs.filter(fn(x bool) bool { return x })
+    if !(xs.len() == 3 && ys.len() == 2) { return 0 }
+    if !(ys[0] && ys[1]) { return 0 }
+    return 42
+}"#;
+    let abc_bool = run(bool_source).expect("filter bool MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_bool),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let text_view_source = br#"fn main() int {
+    let xs = List<Str>.new(["long".clone(), "s".clone(), "end".clone()])
+    let ys = xs.filter(fn(s str) bool { return s.len() > 1 })
+    if !(ys.len() == 2 && xs.len() == 3) { return 0 }
+    if !(ys.get(0).len() == 4 && ys.get(1).len() == 3) { return 0 }
+    return 42
+}"#;
+    let abc_tv = run(text_view_source).expect("filter List<Str> view pred MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_tv),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let text_owned_source = br#"fn main() int {
+    let xs = List<Str>.new(["long".clone(), "s".clone(), "end".clone()])
+    let ys = xs.filter(fn(s Str) bool { return s.len() > 1 })
+    if !(ys.len() == 2 && xs.len() == 3) { return 0 }
+    if !(ys.get(0).len() == 4 && ys.get(1).len() == 3) { return 0 }
+    return 42
+}"#;
+    let abc_to = run(text_owned_source).expect("filter List<Str> owned pred MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_to),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let note_source = br#"type Note { id int; title str }
+fn main() int {
+    let notes = List<Note>.new([Note { id: 0, title: "x" }, Note { id: 42, title: "y" }])
+    let ys = notes.filter(fn(n Note) bool { return n.title.len() == 1 })
+    return ys[1].id
+}"#;
+    let abc_note = run(note_source).expect("filter List<Note> MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_note),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+}
+
+#[test]
+fn plan1252_t02b2_list_hof_chain_map_reduce_any_all_find_in_av() {
+    let chain_source = br#"fn main() int {
+    let xs = [1, 2, 3, 4]
+    let ys = xs.filter(fn(x int) bool { return x % 2 == 0 }).map(fn(x int) int { return x * 3 })
+    return ys.reduce(24, fn(acc int, x int) int { return acc + x })
+}"#;
+    let abc_chain = run(chain_source).expect("filter.map.reduce chain MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_chain),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let pred_source = br#"fn main() int {
+    let xs = [2, 4, 6, 8]
+    if !xs.any(fn(x int) bool { return x > 5 }) { return 0 }
+    if !xs.all(fn(x int) bool { return x % 2 == 0 }) { return 0 }
+    if xs.all(fn(x int) bool { return x < 7 }) { return 0 }
+    let found = xs.find(fn(x int) bool { return x > 5 })
+    is found {
+        Some(v) -> return v + 36
+        None -> return 0
+    }
+}"#;
+    let abc_pred = run(pred_source).expect("any/all/find MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_pred),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+}
+
 

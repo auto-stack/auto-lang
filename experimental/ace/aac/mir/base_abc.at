@@ -35,6 +35,7 @@ use app.base_ir.block_stride
 use app.base_ir.branch_terminator
 use app.base_ir.call_instruction
 use app.base_ir.constant_instruction
+use app.base_ir.clone_instruction
 use app.base_ir.move_instruction
 use app.base_ir.view_instruction
 use app.base_ir.char_to_codepoint_instruction
@@ -728,7 +729,7 @@ fn write_instr(out List<List<int>>, instrs List<List<int>>, at int, slots List<L
         word(out, first, 4)
         return 0
     }
-    if (op == copy_instruction() || op == numeric_conversion_instruction()) {
+    if (op == copy_instruction() || op == clone_instruction() || op == numeric_conversion_instruction()) {
         word(out, dst, 4)
         word(out, paged_get(slot_map, first), 4)
         return 0

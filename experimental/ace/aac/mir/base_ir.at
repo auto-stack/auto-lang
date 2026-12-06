@@ -23,6 +23,8 @@ pub fn list_place_slot() int { return 3 }
 pub fn owned_parameter_slot() int { return 4 }
 pub fn constant_instruction() int { return 1 }
 pub fn copy_instruction() int { return 2 }
+// AV opcode 0x0A (CLONE) — deep-clone of an owned value (or RecordView -> Record).
+pub fn clone_instruction() int { return 10 }
 // AV opcode 0x0B (MOVE) — transfer of an owned value; kills the source.
 pub fn move_instruction() int { return 11 }
 pub fn binary_instruction() int { return 3 }

@@ -14,6 +14,7 @@ use app.base_ir.add_function
 use app.base_ir.add_instruction
 use app.base_ir.add_slot
 use app.base_ir.aggregate_instruction
+use app.base_ir.clone_instruction
 use app.base_ir.binary_instruction
 use app.base_ir.list_len_instruction
 use app.base_ir.list_get_instruction
@@ -132,6 +133,7 @@ use app.core_records.record_at
 use app.core_records.record_next
 use app.core_records.record_owns_resources
 use app.core_records.closure_shape_at
+use app.core_records.is_list
 use app.core_records.list_element_uses_place
 use app.numeric_literal.exact_literal_stride
 use app.numeric_literal.exact_scalar_word
@@ -253,6 +255,8 @@ fn borrow_text(slots List<List<int>>, instrs List<List<int>>, block int, owner i
 
 // A slice result is an expression-local view until stored in a binding.
 fn borrow_temporary_origin() int { return -2 }
+// A PLACE_GET result is a borrowed temp; storing/returning it materializes an owned copy.
+fn place_borrow_origin() int { return -3 }
 
 fn temporary_borrow(slots List<List<int>>, index int) bool {
     if (index < 0 || index >= paged_len(slots) / slot_stride()) { return false }
@@ -626,17 +630,19 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
             continue
         }
         if (op == list_get_op()) {
-            let dst = temp_slot(slots, owner, lane, spare, bound)
             if (paged_len(results) - first != 2) { return invalid_mir_reference() }
             let base = paged_get(results, first)
             let index = paged_get(results, first + 1)
+            var dst = -1
             if (list_element_uses_place(recs, lane)) {
                 // The aggregates wire reads owned elements through a
                 // validated place into a temporary.
+                dst = add_slot(slots, owner, lane, temporary_slot(), place_borrow_origin())
                 let place = add_slot(slots, owner, slot_lane(slots, base), list_place_slot(), -1)
                 add_instruction(instrs, block, list_place_instruction(), place, base, index, -1, expr)
                 add_instruction(instrs, block, place_get_instruction(), dst, place, -1, -1, expr)
             } else {
+                dst = temp_slot(slots, owner, lane, spare, bound)
                 let owned = record_owns_resources(recs, lane, fuel, deadline)
                 if (owned < 0) { return owned }
                 if (owned > 0) { return outside_base_profile() }
@@ -678,9 +684,18 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
         if (op == clone_op() || op == text_to_owned_op()) {
             let dst = temp_slot(slots, owner, lane, spare, bound)
             if (paged_len(results) - first != 1) { return invalid_mir_reference() }
-            let source_view = borrow_text(slots, instrs, block, owner, paged_get(results, first), expr)
-            add_instruction(instrs, block, str_to_owned_instruction(), dst, source_view, -1, -1, expr)
-            release_borrow(slots, instrs, block, source_view, paged_get(results, first), expr)
+            let source_slot = paged_get(results, first)
+            if (op == text_to_owned_op() || lane == owned_text_type() || lane == text_view_type()) {
+                let source_view = borrow_text(slots, instrs, block, owner, source_slot, expr)
+                add_instruction(instrs, block, str_to_owned_instruction(), dst, source_view, -1, -1, expr)
+                release_borrow(slots, instrs, block, source_view, source_slot, expr)
+            } else {
+                if (list_element_uses_place(recs, lane)) {
+                    add_instruction(instrs, block, clone_instruction(), dst, source_slot, -1, -1, expr)
+                } else {
+                    add_instruction(instrs, block, copy_instruction(), dst, source_slot, -1, -1, expr)
+                }
+            }
             for (paged_len(results) > first) { paged_pop(results) }
             paged_push(results, dst)
             continue
@@ -817,9 +832,19 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
                 first_arg = first + 1
             }
             let count = paged_len(results) - first_arg
+            var shape = -1
+            if (op == call_closure_op()) { shape = closure_shape_at(recs, slot_lane(slots, base)) }
             var at = 0
             for (at < count) {
-                paged_push(operands, paged_get(results, first_arg + at))
+                var arg_slot = paged_get(results, first_arg + at)
+                if (shape >= 0) {
+                    let wanted = paged_get(recs, shape + 6 + at * 2)
+                    let actual = lane_of(slots, arg_slot)
+                    if (wanted == text_view_type() && (actual == owned_text_type() || temporary_borrow(slots, arg_slot))) {
+                        arg_slot = borrow_text(slots, instrs, block, owner, arg_slot, expr)
+                    }
+                }
+                paged_push(operands, arg_slot)
                 at = at + 1
             }
             add_instruction(instrs, block, operation, dst, base, begin, count, expr)
@@ -1057,10 +1082,21 @@ fn lower_body(hir_entry int, owner int, entry int, views List<List<int>>, exprs 
                     if (op != eval_statement()) {
                         let dst = declared_slot(views, slots, owner, first, local_rows, fuel, deadline)
                         if (dst < 0) { return dst }
-                        let transfer = transfer_op(recs, slots, value, fuel, deadline)
-                        if (transfer < 0) { return transfer }
-                        add_instruction(instrs, paged_get(current, 0), transfer, dst, value, -1, 0, second)
-                        release_borrow(slots, instrs, paged_get(current, 0), value, value, second)
+                        let val_lane = slot_lane(slots, value)
+                        if (!is_list(recs, val_lane) && paged_get(slots, value * slot_stride() + 3) == place_borrow_origin()) {
+                            if (val_lane == owned_text_type()) {
+                                let held = borrow_text(slots, instrs, paged_get(current, 0), owner, value, second)
+                                add_instruction(instrs, paged_get(current, 0), str_to_owned_instruction(), dst, held, -1, -1, second)
+                                release_borrow(slots, instrs, paged_get(current, 0), held, value, second)
+                            } else {
+                                add_instruction(instrs, paged_get(current, 0), clone_instruction(), dst, value, -1, -1, second)
+                            }
+                        } else {
+                            let transfer = transfer_op(recs, slots, value, fuel, deadline)
+                            if (transfer < 0) { return transfer }
+                            add_instruction(instrs, paged_get(current, 0), transfer, dst, value, -1, 0, second)
+                            release_borrow(slots, instrs, paged_get(current, 0), value, value, second)
+                        }
                     }
                 }
             }
@@ -1075,6 +1111,18 @@ fn lower_body(hir_entry int, owner int, entry int, views List<List<int>>, exprs 
             } else {
                 value = lower_expression(result, owner, current, views, exprs, expr_pos, arg_index, args, recs, functions, slots, blocks, instrs, operands, constants, globals, spare, bound, fuel, deadline)
                 if (value < 0) { return value }
+                if (paged_get(slots, value * slot_stride() + 3) == place_borrow_origin() && !is_list(recs, slot_lane(slots, value))) {
+                    let val_lane = slot_lane(slots, value)
+                    let owned = temp_slot(slots, owner, val_lane, spare, bound)
+                    if (val_lane == owned_text_type()) {
+                        let held = borrow_text(slots, instrs, paged_get(current, 0), owner, value, result)
+                        add_instruction(instrs, paged_get(current, 0), str_to_owned_instruction(), owned, held, -1, -1, result)
+                        release_borrow(slots, instrs, paged_get(current, 0), held, value, result)
+                    } else {
+                        add_instruction(instrs, paged_get(current, 0), clone_instruction(), owned, value, -1, -1, result)
+                    }
+                    value = owned
+                }
             }
             let status = finish_block(blocks, paged_get(current, 0), return_terminator(), value, -1, -1)
             if (status != 0) { return status }

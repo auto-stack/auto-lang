@@ -687,25 +687,29 @@ fn unwrap_ident_use(pg List<int>, ast List<List<int>>, links List<List<int>>, us
     return -1
 }
 
-fn record_has_owned_field(ast List<List<int>>, declarations List<List<int>>, facts List<List<int>>, types List<List<int>>, owner int) bool {
+fn record_has_owned_field(pg List<int>, ast List<List<int>>, links List<List<int>>, declarations List<List<int>>, facts List<List<int>>, types List<List<int>>, owner int) bool {
     let end = end_of(ast, owner)
     var r = owner + 1
     for (r < row_count(ast) && start_of(ast, r) < end) {
         if (decl_category(declarations, r) == field_decl() && field_owner(ast, r) == owner) {
-            let lane = paged_get(facts, r)
-            if (lane == owned_text_type() || (lane > 0 && type_kind(types, lane) == list_kind())) { return true }
+            let ann = annotation_of(pg, ast, links, r)
+            if (ann < 0 || paged_get(facts, ann) != text_view_type()) {
+                let lane = paged_get(facts, r)
+                if (lane == owned_text_type() || (lane > 0 && type_kind(types, lane) == list_kind())) { return true }
+            }
         }
         r = r + 1
     }
     return false
 }
 
-fn record_has_view_field(ast List<List<int>>, declarations List<List<int>>, facts List<List<int>>, owner int) bool {
+fn record_has_view_field(pg List<int>, ast List<List<int>>, links List<List<int>>, declarations List<List<int>>, facts List<List<int>>, owner int) bool {
     let end = end_of(ast, owner)
     var r = owner + 1
     for (r < row_count(ast) && start_of(ast, r) < end) {
         if (decl_category(declarations, r) == field_decl() && field_owner(ast, r) == owner) {
-            if (paged_get(facts, r) == text_view_type()) { return true }
+            let ann = annotation_of(pg, ast, links, r)
+            if (paged_get(facts, r) == text_view_type() || (ann >= 0 && paged_get(facts, ann) == text_view_type())) { return true }
         }
         r = r + 1
     }
@@ -1605,6 +1609,25 @@ pub fn builtin_member_call(pg List<int>, ast List<List<int>>, links List<List<in
     // its result must be `bool` (filter/find/any/all) or the element lane
     // (reduce's step). A wrong result lane is the resolve-stage predicate
     // rejection; an argument whose own typing is still in flight defers.
+    if (name == "to_array") {
+        let receiver = paged_get(facts, atom)
+        if (receiver > 0 && type_kind(types, receiver) == list_kind() && no_call_args(pg, ast, links, args)) { return receiver }
+        return -1
+    }
+    if (name == "map") {
+        let receiver = paged_get(facts, atom)
+        if (receiver <= 0 || type_kind(types, receiver) != list_kind()) { return -1 }
+        let arg = child_with_kind(pg, ast, links, args, "arg")
+        if (arg < 0 || child_with_kind(pg, ast, links, args, "arg-tail") >= 0) { return -1 }
+        let value = first_child(links, arg)
+        if (value < 0) { return -1 }
+        let lane = paged_get(facts, value)
+        if (lane == 0) { return 0 }
+        if (type_kind(types, lane) != function_kind()) { return mismatch_predicate() }
+        var out = type_first(types, lane)
+        if (out == text_view_type()) { out = owned_text_type() }
+        return intern_type(types, list_kind(), out, 0, fuel, deadline)
+    }
     if (name == "filter" || name == "find" || name == "any" || name == "all") {
         let receiver = paged_get(facts, atom)
         if (receiver <= 0 || type_kind(types, receiver) != list_kind()) { return -1 }
@@ -1899,7 +1922,7 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
                 // fixpoint revisits it once the lane lands).
                 if (lane == 0) { lane = conditional_element_lane(pg, ast, links, facts, expr) }
                 if (lane == 0) { return 0 }
-                if (lane != element) { return mismatch_list_element() }
+                if (!fits_argument_lane(pg, ast, links, facts, expr, element)) { return mismatch_list_element() }
                 item = next_sibling(links, item)
             }
             return result
@@ -2357,10 +2380,10 @@ fn validate(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<L
             if (val >= 0) {
                 let rec_owner = list_record_index_owner(pg, ast, links, facts, types, val)
                 if (rec_owner >= 0) {
-                    if (record_has_owned_field(ast, declarations, facts, types, rec_owner)) {
+                    if (record_has_owned_field(pg, ast, links, declarations, facts, types, rec_owner)) {
                         return failure(errors, val, view_escape_error())
                     }
-                    if (qkind == "var-stmt" && record_has_view_field(ast, declarations, facts, rec_owner)) {
+                    if (qkind == "var-stmt" && record_has_view_field(pg, ast, links, declarations, facts, rec_owner)) {
                         return failure(errors, val, view_escape_error())
                     }
                 }
@@ -2701,7 +2724,12 @@ pub fn infer_source(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
                     }
                     return failure(errors, annotation, type_unknown())
                 }
-                paged_set(facts, row, type_id)
+                var stored_lane = type_id
+                if (type_id == text_view_type()) {
+                    let decl_kind = decl_category(declarations, row)
+                    if (decl_kind == field_decl() || decl_kind == variant_decl()) { stored_lane = owned_text_type() }
+                }
+                paged_set(facts, row, stored_lane)
             } else {
                 if (category == type_decl()) {
                     let alias_site = alias_target(pg, ast, links, row)
@@ -2729,7 +2757,12 @@ pub fn infer_source(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
                 let type_id = derive(pg, ast, links, src, declarations, uses, external, foreign_layouts, facts, types, row, fuel, deadline)
                 if (type_id < 0) { return failure(errors, row, type_id) }
                 if (type_id > 0) {
-                    paged_set(facts, row, type_id)
+                    var stored_lane = type_id
+                if (type_id == text_view_type()) {
+                    let decl_kind = decl_category(declarations, row)
+                    if (decl_kind == field_decl() || decl_kind == variant_decl()) { stored_lane = owned_text_type() }
+                }
+                paged_set(facts, row, stored_lane)
                     changed = true
                 }
             }

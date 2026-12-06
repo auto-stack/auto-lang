@@ -147,6 +147,7 @@ use app.core_ops.text_binary_word
 use app.core_ops.exact_constant_op
 use app.core_records.core_value_type
 use app.core_records.is_list
+use app.core_records.list_element_uses_place
 use app.core_records.is_option
 use app.core_records.list_element
 use app.core_records.list_marker
@@ -722,6 +723,29 @@ fn list_member_receiver(pg List<int>, ast List<List<int>>, links List<List<int>>
 // `xs.push(v)`: the receiver is a list value.
 fn list_push_receiver(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, facts List<List<int>>, records List<List<int>>, call int) int {
     return list_member_receiver(pg, ast, links, src, facts, records, call, "push")
+}
+
+fn list_hof_kind(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, facts List<List<int>>, records List<List<int>>, call int) int {
+    let postfix = call_postfix(pg, ast, links, call)
+    if (postfix < 0) { return 0 }
+    let atom = first_child(links, postfix)
+    if (atom < 0 || !is_list(records, paged_get(facts, atom))) { return 0 }
+    let step = next_sibling(links, atom)
+    if (step < 0 || next_sibling(links, step) >= 0) { return 0 }
+    let part = postfix_step(pg, ast, links, step)
+    var member = -1
+    if (part >= 0) { member = child_with_role(pg, ast, links, part, "member") }
+    if (member < 0) { member = child_with_role(pg, ast, links, step, "member") }
+    if (member < 0) { return 0 }
+    let name = spelling(src, ast, member)
+    if (name == "to_array") { return 1 }
+    if (name == "filter") { return 2 }
+    if (name == "map") { return 3 }
+    if (name == "any") { return 4 }
+    if (name == "all") { return 5 }
+    if (name == "find") { return 6 }
+    if (name == "reduce") { return 7 }
+    return 0
 }
 
 // A fresh text literal that fills an owned-text position (an owned local's
@@ -1785,6 +1809,11 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                     row = row - 1
                     continue
                 }
+                if (list_hof_kind(pg, ast, links, src, facts, records, row) > 0) {
+                    register_call(exprs, expr_pos, expressions, result, row, owner, read_op(), t, count * 400 + row * 48)
+                    row = row - 1
+                    continue
+                }
                 var text_op = builtin_text_op(pg, ast, links, src, row)
                 if (text_op == text_display_op() && builtin_member_call(pg, ast, links, src, facts, types, row, fuel, deadline) != owned_text_type()) { text_op = 0 }
                 if (text_op == 0 && list_push_receiver(pg, ast, links, src, facts, records, row) >= 0) { text_op = list_push_op() }
@@ -2170,6 +2199,300 @@ fn within_inner_scope(pg List<int>, ast List<List<int>>, row int, lo int, hi int
     return false
 }
 
+fn hof_adapt_elem(owner int, elem_expr int, elem_lane int, param_lane int, target_row int, records List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>) int {
+    if (elem_lane == owned_text_type() && param_lane == text_view_type()) {
+        append_expression(exprs, expr_pos, target_row, owner, text_to_borrowed_op(), text_view_type(), elem_expr)
+        paged_push(args, target_row)
+        paged_push(args, elem_expr)
+        paged_push(args, 0)
+        return target_row
+    }
+    if (list_element_uses_place(records, elem_lane) && record_shape_at(records, elem_lane) < 0) {
+        append_expression(exprs, expr_pos, target_row, owner, clone_op(), elem_lane, elem_expr)
+        paged_push(args, target_row)
+        paged_push(args, elem_expr)
+        paged_push(args, 0)
+        return target_row
+    }
+    return elem_expr
+}
+
+fn hoist_list_hof_in_span(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, facts List<List<int>>, records List<List<int>>, expression_ids List<List<int>>, locals List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, body int, owner int, lo int, hi int, fuel List<int>, deadline i64, errors List<int>) int {
+    let count = row_count(ast)
+    var c = count - 1
+    for (c >= 0) {
+        if (!take_step(fuel, deadline)) { return failed(errors, c, bind_budget()) }
+        if (start_of(ast, c) >= lo && end_of(ast, c) <= hi && kind(pg, ast, c) == "call" && !within_inner_scope(pg, ast, c, lo, hi)) {
+            let hk = list_hof_kind(pg, ast, links, src, facts, records, c)
+            if (hk > 0) {
+                let base = count * 400 + c * 48
+                let done_expr = base + 10
+                if (done_expr >= paged_len(expr_pos) || paged_get(expr_pos, done_expr) < 0) {
+                    let postfix = call_postfix(pg, ast, links, c)
+                    let atom = first_child(links, postfix)
+                    let list_lane = paged_get(facts, atom)
+                    if (!is_list(records, list_lane)) { return failed(errors, c, hir_unsupported()) }
+                    let elem_lane = list_element(records, list_lane)
+                    let res_lane = paged_get(facts, c)
+                    var recv_expr = paged_get(expression_ids, atom)
+                    if (recv_expr < 0) { recv_expr = descendant_expression(links, expression_ids, atom) }
+                    if (recv_expr < 0) { return failed(errors, c, hir_unsupported()) }
+                    var recv_local = base + 1
+                    var len_input = recv_expr
+                    let recv_pos = paged_get(expr_pos, recv_expr)
+                    if (recv_pos >= 0 && paged_get(exprs, recv_pos + 2) == read_op()) {
+                        recv_local = paged_get(exprs, recv_pos + 4)
+                    } else {
+                        paged_push(locals, owner)
+                        paged_push(locals, recv_local)
+                        paged_push(locals, list_lane)
+                        paged_push(locals, immutable_slot())
+                        append_statement(statements, body, initialize_op(), recv_local, recv_expr, -1)
+                        append_expression(exprs, expr_pos, base + 29, owner, read_op(), list_lane, recv_local)
+                        len_input = base + 29
+                    }
+                    var pred_local = base + 2
+                    var pred_lane = 0
+                    var shape = -1
+                    var init_expr = -1
+                    if (hk >= 2) {
+                        let call_arguments = call_args(pg, ast, links, c)
+                        if (call_arguments < 0) { return failed(errors, c, hir_unsupported()) }
+                        let arg0 = child_with_kind(pg, ast, links, call_arguments, "arg")
+                        if (arg0 < 0) { return failed(errors, c, hir_unsupported()) }
+                        var pred_node = first_child(links, arg0)
+                        if (hk == 7) {
+                            let init_node = pred_node
+                            init_expr = paged_get(expression_ids, init_node)
+                            if (init_expr < 0) { init_expr = descendant_expression(links, expression_ids, init_node) }
+                            if (init_expr < 0) { return failed(errors, c, hir_unsupported()) }
+                            init_expr = owned_text_position(count, facts, exprs, expr_pos, args, res_lane, init_expr, owner, c, fuel, deadline)
+                            let arg_tail = child_with_kind(pg, ast, links, call_arguments, "arg-tail")
+                            if (arg_tail < 0) { return failed(errors, c, hir_unsupported()) }
+                            let arg1 = child_with_kind(pg, ast, links, arg_tail, "arg")
+                            if (arg1 < 0) { return failed(errors, c, hir_unsupported()) }
+                            pred_node = first_child(links, arg1)
+                        }
+                        if (pred_node < 0) { return failed(errors, c, hir_unsupported()) }
+                        var pred_expr = paged_get(expression_ids, pred_node)
+                        if (pred_expr < 0) { pred_expr = descendant_expression(links, expression_ids, pred_node) }
+                        if (pred_expr < 0) { return failed(errors, c, hir_unsupported()) }
+                        pred_lane = paged_get(facts, pred_node)
+                        shape = closure_shape_at(records, pred_lane)
+                        if (shape < 0) { return failed(errors, c, hir_unsupported()) }
+                        let pred_pos = paged_get(expr_pos, pred_expr)
+                        var pred_init = pred_expr
+                        if (pred_pos >= 0 && paged_get(exprs, pred_pos + 2) == read_op()) {
+                            append_expression(exprs, expr_pos, base + 34, owner, clone_op(), pred_lane, pred_expr)
+                            paged_push(args, base + 34)
+                            paged_push(args, pred_expr)
+                            paged_push(args, 0)
+                            pred_init = base + 34
+                        }
+                        paged_push(locals, owner)
+                        paged_push(locals, pred_local)
+                        paged_push(locals, pred_lane)
+                        paged_push(locals, immutable_slot())
+                        append_statement(statements, body, initialize_op(), pred_local, pred_init, -1)
+                    }
+                    let res_local = base
+                    var res_mut = immutable_slot()
+                    if (hk >= 4) { res_mut = mutable_slot() }
+                    paged_push(locals, owner)
+                    paged_push(locals, res_local)
+                    paged_push(locals, res_lane)
+                    paged_push(locals, res_mut)
+                    var init_val = base + 11
+                    if (hk <= 3) {
+                        append_expression(exprs, expr_pos, init_val, owner, list_new_op(), res_lane, -1)
+                    } else {
+                        if (hk == 4 || hk == 5) {
+                            var rhs_init = 1
+                            if (hk == 5) { rhs_init = 0 }
+                            append_expression(exprs, expr_pos, base + 30, owner, constant_op(), integer_type(), 0)
+                            append_expression(exprs, expr_pos, base + 31, owner, constant_op(), integer_type(), rhs_init)
+                            append_expression(exprs, expr_pos, init_val, owner, source_binary("eq"), boolean_type(), integer_type())
+                            binary_inputs(args, init_val, base + 30, base + 31)
+                        } else {
+                            if (hk == 6) {
+                                append_expression(exprs, expr_pos, init_val, owner, option_none_op(), res_lane, -1)
+                            } else {
+                                init_val = init_expr
+                            }
+                        }
+                    }
+                    append_statement(statements, body, initialize_op(), res_local, init_val, -1)
+                    let idx_local = base + 3
+                    let len_local = base + 4
+                    paged_push(locals, owner)
+                    paged_push(locals, idx_local)
+                    paged_push(locals, integer_type())
+                    paged_push(locals, mutable_slot())
+                    paged_push(locals, owner)
+                    paged_push(locals, len_local)
+                    paged_push(locals, integer_type())
+                    paged_push(locals, immutable_slot())
+                    append_expression(exprs, expr_pos, base + 5, owner, constant_op(), integer_type(), 0)
+                    append_expression(exprs, expr_pos, base + 6, owner, constant_op(), integer_type(), 1)
+                    append_expression(exprs, expr_pos, base + 7, owner, list_len_op(), integer_type(), len_input)
+                    paged_push(args, base + 7)
+                    paged_push(args, len_input)
+                    paged_push(args, 0)
+                    append_statement(statements, body, initialize_op(), idx_local, base + 5, -1)
+                    append_statement(statements, body, initialize_op(), len_local, base + 7, -1)
+                    append_expression(exprs, expr_pos, base + 8, owner, read_op(), integer_type(), idx_local)
+                    append_expression(exprs, expr_pos, base + 9, owner, read_op(), integer_type(), len_local)
+                    append_expression(exprs, expr_pos, done_expr, owner, less_than_op(), boolean_type(), integer_type())
+                    binary_inputs(args, done_expr, base + 8, base + 9)
+                    let loop_head = base + 40
+                    let loop_body = base + 41
+                    let loop_stop = base + 42
+                    let cond_then = base + 43
+                    append_statement(statements, body, loop_statement(), loop_head, loop_head, -1)
+                    append_statement(statements, loop_head, if_statement(), loop_body, done_expr, loop_stop)
+                    append_block(blocks, loop_head, owner, fallthrough_exit(), -1, -1)
+                    append_block(blocks, loop_stop, owner, break_exit(), loop_head, -1)
+                    append_block(blocks, loop_body, owner, fallthrough_exit(), -1, -1)
+                    append_expression(exprs, expr_pos, base + 12, owner, read_op(), list_lane, recv_local)
+                    append_expression(exprs, expr_pos, base + 13, owner, read_op(), integer_type(), idx_local)
+                    append_expression(exprs, expr_pos, base + 14, owner, list_get_op(), elem_lane, base + 12)
+                    paged_push(args, base + 14)
+                    paged_push(args, base + 12)
+                    paged_push(args, 0)
+                    paged_push(args, base + 14)
+                    paged_push(args, base + 13)
+                    paged_push(args, 1)
+                    if (hk == 1) {
+                        var pushed = base + 14
+                        if (list_element_uses_place(records, elem_lane)) {
+                            append_expression(exprs, expr_pos, base + 24, owner, clone_op(), elem_lane, base + 14)
+                            paged_push(args, base + 24)
+                            paged_push(args, base + 14)
+                            paged_push(args, 0)
+                            pushed = base + 24
+                        }
+                        append_expression(exprs, expr_pos, base + 20, owner, read_op(), res_lane, res_local)
+                        append_expression(exprs, expr_pos, base + 26, owner, list_push_op(), unit_type(), base + 20)
+                        paged_push(args, base + 26)
+                        paged_push(args, base + 20)
+                        paged_push(args, 0)
+                        paged_push(args, base + 26)
+                        paged_push(args, pushed)
+                        paged_push(args, 1)
+                        append_statement(statements, loop_body, eval_statement(), -1, base + 26, -1)
+                    } else {
+                        var param_lane = paged_get(records, shape + 6)
+                        if (hk == 7) { param_lane = paged_get(records, shape + 8) }
+                        let adapted = hof_adapt_elem(owner, base + 14, elem_lane, param_lane, base + 15, records, exprs, expr_pos, args)
+                        if (hk == 7) {
+                            append_expression(exprs, expr_pos, base + 16, owner, read_op(), res_lane, res_local)
+                        }
+                        append_expression(exprs, expr_pos, base + 17, owner, read_op(), pred_lane, pred_local)
+                        let closure_ret = paged_get(records, shape + 4)
+                        append_expression(exprs, expr_pos, base + 18, owner, call_closure_op(), closure_ret, base + 17)
+                        if (hk == 7) {
+                            paged_push(args, base + 18)
+                            paged_push(args, base + 16)
+                            paged_push(args, 0)
+                            paged_push(args, base + 18)
+                            paged_push(args, adapted)
+                            paged_push(args, 1)
+                            append_statement(statements, loop_body, assign_op(), res_local, base + 18, -1)
+                        } else {
+                            paged_push(args, base + 18)
+                            paged_push(args, adapted)
+                            paged_push(args, 0)
+                            if (hk == 3) {
+                                var mapped = base + 18
+                                let out_elem = list_element(records, res_lane)
+                                if (out_elem == owned_text_type() && closure_ret == text_view_type()) {
+                                    append_expression(exprs, expr_pos, base + 19, owner, text_to_owned_op(), owned_text_type(), base + 18)
+                                    paged_push(args, base + 19)
+                                    paged_push(args, base + 18)
+                                    paged_push(args, 0)
+                                    mapped = base + 19
+                                }
+                                append_expression(exprs, expr_pos, base + 20, owner, read_op(), res_lane, res_local)
+                                append_expression(exprs, expr_pos, base + 26, owner, list_push_op(), unit_type(), base + 20)
+                                paged_push(args, base + 26)
+                                paged_push(args, base + 20)
+                                paged_push(args, 0)
+                                paged_push(args, base + 26)
+                                paged_push(args, mapped)
+                                paged_push(args, 1)
+                                append_statement(statements, loop_body, eval_statement(), -1, base + 26, -1)
+                            } else {
+                                var branch_cond = base + 18
+                                if (hk == 5) {
+                                    append_expression(exprs, expr_pos, base + 19, owner, not_op(), boolean_type(), base + 18)
+                                    paged_push(args, base + 19)
+                                    paged_push(args, base + 18)
+                                    paged_push(args, 0)
+                                    branch_cond = base + 19
+                                }
+                                append_statement(statements, loop_body, if_statement(), cond_then, branch_cond, -1)
+                                if (hk == 4 || hk == 5) {
+                                    var rhs_cmp = 0
+                                    if (hk == 5) { rhs_cmp = 1 }
+                                    append_expression(exprs, expr_pos, base + 32, owner, constant_op(), integer_type(), 0)
+                                    append_expression(exprs, expr_pos, base + 33, owner, constant_op(), integer_type(), rhs_cmp)
+                                    append_expression(exprs, expr_pos, base + 26, owner, source_binary("eq"), boolean_type(), integer_type())
+                                    binary_inputs(args, base + 26, base + 32, base + 33)
+                                    append_statement(statements, cond_then, assign_op(), res_local, base + 26, -1)
+                                    append_block(blocks, cond_then, owner, break_exit(), loop_head, -1)
+                                } else {
+                                    append_expression(exprs, expr_pos, base + 21, owner, read_op(), list_lane, recv_local)
+                                    append_expression(exprs, expr_pos, base + 22, owner, read_op(), integer_type(), idx_local)
+                                    append_expression(exprs, expr_pos, base + 23, owner, list_get_op(), elem_lane, base + 21)
+                                    paged_push(args, base + 23)
+                                    paged_push(args, base + 21)
+                                    paged_push(args, 0)
+                                    paged_push(args, base + 23)
+                                    paged_push(args, base + 22)
+                                    paged_push(args, 1)
+                                    var val2 = base + 23
+                                    if (list_element_uses_place(records, elem_lane)) {
+                                        append_expression(exprs, expr_pos, base + 24, owner, clone_op(), elem_lane, base + 23)
+                                        paged_push(args, base + 24)
+                                        paged_push(args, base + 23)
+                                        paged_push(args, 0)
+                                        val2 = base + 24
+                                    }
+                                    if (hk == 2) {
+                                        append_expression(exprs, expr_pos, base + 20, owner, read_op(), res_lane, res_local)
+                                        append_expression(exprs, expr_pos, base + 26, owner, list_push_op(), unit_type(), base + 20)
+                                        paged_push(args, base + 26)
+                                        paged_push(args, base + 20)
+                                        paged_push(args, 0)
+                                        paged_push(args, base + 26)
+                                        paged_push(args, val2)
+                                        paged_push(args, 1)
+                                        append_statement(statements, cond_then, eval_statement(), -1, base + 26, -1)
+                                        append_block(blocks, cond_then, owner, fallthrough_exit(), -1, -1)
+                                    } else {
+                                        append_expression(exprs, expr_pos, base + 25, owner, option_some_op(), res_lane, val2)
+                                        paged_push(args, base + 25)
+                                        paged_push(args, val2)
+                                        paged_push(args, 0)
+                                        append_statement(statements, cond_then, assign_op(), res_local, base + 25, -1)
+                                        append_block(blocks, cond_then, owner, break_exit(), loop_head, -1)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    append_expression(exprs, expr_pos, base + 27, owner, read_op(), integer_type(), idx_local)
+                    append_expression(exprs, expr_pos, base + 28, owner, 5, integer_type(), integer_type())
+                    binary_inputs(args, base + 28, base + 27, base + 6)
+                    append_statement(statements, loop_body, assign_op(), idx_local, base + 28, -1)
+                }
+            }
+        }
+        c = c - 1
+    }
+    return 0
+}
+
 fn hoist_list_new_in_span(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, facts List<List<int>>, records List<List<int>>, expression_ids List<List<int>>, locals List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, statements List<List<int>>, body int, owner int, lo int, hi int, fuel List<int>, deadline i64, errors List<int>) int {
     let count = row_count(ast)
     var c = 0
@@ -2528,7 +2851,7 @@ fn lower_place_write(pg List<int>, ast List<List<int>>, links List<List<int>>, s
     return 0
 }
 
-fn lower_block_prefix(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, expression_ids List<List<int>>, facts List<List<int>>, records List<List<int>>, body int, start int, owner int, tail int, locals List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, statements List<List<int>>, fuel List<int>, deadline i64, errors List<int>) int {
+fn lower_block_prefix(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, expression_ids List<List<int>>, facts List<List<int>>, records List<List<int>>, body int, start int, owner int, tail int, locals List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, fuel List<int>, deadline i64, errors List<int>) int {
     var child = start
     for (child >= 0) {
         let node_kind = kind(pg, ast, child)
@@ -2559,6 +2882,10 @@ fn lower_block_prefix(pg List<int>, ast List<List<int>>, links List<List<int>>, 
             }
             let hoisted = hoist_list_new_in_span(pg, ast, links, src, facts, records, expression_ids, locals, exprs, expr_pos, args, statements, body, owner, start_of(ast, stmt), end_of(ast, stmt), fuel, deadline, errors)
             if (hoisted != 0) { return hoisted }
+            if (kind(pg, ast, stmt) != "aac-for-cond-stmt") {
+                let hoisted_hof = hoist_list_hof_in_span(pg, ast, links, src, facts, records, expression_ids, locals, exprs, expr_pos, args, blocks, statements, body, owner, start_of(ast, stmt), end_of(ast, stmt), fuel, deadline, errors)
+                if (hoisted_hof != 0) { return hoisted_hof }
+            }
             let place_form = kind(pg, ast, stmt)
             if (place_form == "index-assign-stmt" || place_form == "place-assign-stmt" || place_form == "path-assign-stmt") {
                 let written = lower_place_write(pg, ast, links, src, declarations, uses, expression_ids, facts, records, stmt, body, owner, exprs, expr_pos, args, statements, fuel, deadline)
@@ -3884,7 +4211,7 @@ fn lower_blocks(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
         let block = paged_pop(pending)
         for (true) {
             if (!take_step(fuel, deadline)) { return failed(errors, block, bind_budget()) }
-            let statement = lower_block_prefix(pg, ast, links, src, declarations, uses, expression_ids, facts, records, block, cursor, owner, tail, locals, exprs, expr_pos, args, statements, fuel, deadline, errors)
+            let statement = lower_block_prefix(pg, ast, links, src, declarations, uses, expression_ids, facts, records, block, cursor, owner, tail, locals, exprs, expr_pos, args, blocks, statements, fuel, deadline, errors)
             if (statement < -1) { return statement }
             if (statement == -1) {
                 if (block == body && paged_get(facts, owner) == unit_type()) {
@@ -6030,7 +6357,14 @@ fn verify(defs List<List<int>>, parameters List<List<int>>, exprs List<List<int>
         if (op == len_bytes_op()) { status = verify_unary_builtin(views, exprs, args, position, text_view_type(), integer_type(), true, true, fuel, deadline) }
         if (op == char_from_codepoint_op()) { status = verify_unary_builtin(views, exprs, args, position, integer_type(), char_type(), false, true, fuel, deadline) }
         if (op == text_from_char_op()) { status = verify_unary_builtin(views, exprs, args, position, char_type(), owned_text_type(), false, true, fuel, deadline) }
-        if (op == clone_op() || op == text_to_owned_op()) { status = verify_unary_builtin(views, exprs, args, position, text_view_type(), owned_text_type(), true, true, fuel, deadline) }
+        if (op == text_to_owned_op()) { status = verify_unary_builtin(views, exprs, args, position, text_view_type(), owned_text_type(), true, true, fuel, deadline) }
+        if (op == clone_op()) {
+            if (type_id == owned_text_type()) {
+                status = verify_unary_builtin(views, exprs, args, position, text_view_type(), owned_text_type(), true, true, fuel, deadline)
+            } else {
+                status = verify_unary_builtin(views, exprs, args, position, type_id, type_id, false, true, fuel, deadline)
+            }
+        }
         if (op == text_to_borrowed_op()) { status = verify_unary_builtin(views, exprs, args, position, owned_text_type(), text_view_type(), false, true, fuel, deadline) }
         if (op == text_display_op()) {
             let input = owned_input(views, exprs, position)

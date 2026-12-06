@@ -20,6 +20,7 @@ use app.base_ir.char_from_codepoint_instruction
 use app.base_ir.str_from_char_instruction
 use app.base_ir.text_display_instruction
 use app.base_ir.copy_instruction
+use app.base_ir.clone_instruction
 use app.base_ir.field_get_instruction
 use app.base_ir.field_set_instruction
 use app.base_ir.field_set_is_two_step
@@ -438,7 +439,7 @@ fn check_instruction(functions List<List<int>>, slots List<List<int>>, blocks Li
         }
         return 0
     }
-    if (op == copy_instruction()) {
+    if (op == copy_instruction() || op == clone_instruction()) {
         if (dst != lhs) { return invalid_mir_type() }
         return 0
     }
