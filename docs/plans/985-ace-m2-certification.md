@@ -1714,6 +1714,12 @@ AAC A 收据修复以真实 `aac_baseline.rs` 编译独立测试体。当前专�
 
 2026-12-06 T-04 组合接收。PLAN-1253 的四笔交付提交 `2d30618c2d` → `156f3e6947` → `b13fc763ea` → `3274284b99` 已合入 `plan-985-dev` 候选 `aca2933617322aeeefae6b0f3e19f1cc7d972d4e`。独立复核确认 1253 原快照的分母 2/2、`ace-batch` 两次 12/12、实际 prepared VM 包装器 1/1、`infra-fixed` 110/110 和三条预备缺件负控；原 `ace-workspace` 2,083 个未执行身份均与补测终态对应，其中 47 项失败继续走原 owner。新组合候选的 `corpus` 已达 240/240。`auto-lang`、`ace-batch` 组合复验及清理子进程 Git 注入后的 `infra-fixed` 重跑继续执行。收据与命令见 `current-fix-forward/1253-intake/`，1253 的正式默认分支交付和 985 候选全量签发各有自己的验收门。
 
+组合预检续记：`aca2933617` 的 `ace-batch` 12/12、`corpus` 240/240；`infra-fixed` 首轮 9 条因宿主到测试子进程的 Git 配置空值丢失而失败，仅在该命令子进程设 `GIT_CONFIG_COUNT=0` 后 113/113（整命令 13.216s）。`auto-lang` 1775 PASS / 2 FAIL，未执行 0；SQLite 与 PLAN-724 原 HTTP 同步矩阵通过，PLAN-702 补同组正式 AutoUI `deb0d92164` 后原测试定向通过（整命令 0.577s），PLAN-872 经原生成器重算和两次原测试得到通过。完整组原有终态保留，定向重放分别登记。收据 `current-fix-forward/1253-intake/receipt.md`。
+
+在 `fe7cb47684` 执行完整 `auto-lang-core`，预备 47.197s，运行总墙 26.654s，nextest 23.948s；1695 项获终态，1688 PASS / 7 FAIL，另有 131 条由配置跳过。AAC A 收据新控均通过，原六例均停在 `profile.identity.design59`；另一个失败为 PLAN-814 构建身份清单漏收 PLAN-1179 添加的 `auto-ace-session`。保留原 `auto-lang-core-run/results.json` 与命令、日志。七个 AAC 输入逐条原件与当前来源见 `current-fix-forward/aac-baseline-identity.md`，现行版本需逐行复核及重签，历史覆盖目录只证明原合同与校验器。
+
+接收 Rust 路线同树外四笔定向修复至 `plan-985-dev@ce8b9e6df2`：PLAN-872 由 `f6cf3d290e` 移植为 `54376844cf`；控制台具名入口和两个拒绝对照由 `0edec34068` 移植为 `10beba34d8`，原 `p969_t02_console_lane_grants_and_capture` 1/1（整命令 47.933s）；AGE 空／缺省旧列表类型由 `abd8d42493` 移植为 `b111dc6eea`，原包测试 1/1（整命令 38.879s）；PLAN-814 正常依赖身份由 `44c0cee7b6` 移植为 `ce8b9e6df2`，原边界控制 3/3（整命令 48.752s）。四个移植提交的涉及文件与原维护分支末端逐字节一致。SDK 产物身份需随新闭包更新。具名收据见 `current-fix-forward/console-entry-replay/`。
+
 ### 2026-12-06 r53 阻断修复接手记录
 
 | 维护方 | 已确认的接手范围与当前结果 |
