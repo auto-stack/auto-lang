@@ -172,3 +172,18 @@ FC-01..07按当前门的目标范围执行：AV计划只做AV和共同结构/义
 后续语言/后端计划消费已交特性即可追加检查，不反等全部19个AV计划、AAC完整自举或UI/GPU产品。AAC的CL输入复用公共语言Case，Gen0/1/2/3只是不同编译器检查身份；AAC自身CS源码/中间IR专项保原范围。UI/AGE产品原源仍在其canonical外仓，由实际语言切片/引用与原GUI/GPU检查关联，不能复制成另一套可编辑demo。
 
 拟在真实1078交付后新增 `docs/specs/auto-test-case/feature-organized-corpus.md`，同步现有document-cases/语言parity规范；本轮不把该设计写成current Spec已支持事实。旧已归档计划不重开；活动计划保任务ID、进度与独立阶段出口，只补作者位置/迁移规则/验收关系。
+
+
+## 7 Linux 普通语言后续批次
+
+2026-12-06。第一批 `01_controls`、`02_basics` 已由 [PLAN-1181](../../plans/archive/1181-ace-linux-language-basics-controls.md#8-执行步骤) 交付。后续继续以相同的 canonical AutoDown 源验证 AV、直接 AC、A2R，保留独立预期、实际执行和 Windows/Aunix 矩阵。Linux 标准库与 SDK 专项沿用 [PLAN-1063](../../plans/archive/1063-ace-stdlib-linux-deferred-validation.md) 的合同，普通语言语料保留每行验收。
+
+| 顺序 | 候选模块 | 划分条件 |
+| --- | --- | --- |
+| 已交付（第二批） | `03_numbers`、`04_text`、`22_domain`、`23_stdlib` | [PLAN-1251](../../plans/archive/1251-ace-linux-language-numbers-text-data.md) 33 Case / 91 检查，Aunix 三端 88 PASS / 0 FAIL / 3 具名跳过；Windows 暖机准备约 1m45s–2m13s、包 596.4 MiB、SCP 15–31s、Aunix 语言矩阵 9–12s |
+| 当前立项 | `05_calls`、`06_functions`、`09_patterns` | 静态复点 51 Case / 152 检查，估算包约 770 MiB，单包可行；开工先以 `06_functions/references-closures` 代表行探明闭包与调度路径（闭包路径已通，`sched-runtime` 的 Linux 臂仍未适配，见 D-1181-01） |
+| 随后 | `07_collections`、`08_types`、`10_dynamic` | 从集合和类型原语进入动态行为，按共享运行时与实际产物体积划分 |
+| 随后 | `12_ownership`、`13_errors`、`14_generators` | 先区分所有权和错误传播的共同缺口，再根据生成器路径单独探测 |
+| 进阶 | `11_modules`、`15_generics`、`16_comptime`、`17_async`、`18_metadata`、`20_script`、`21_composition` | 先探模块/包与调度器实际入口，按语言机制和产物大小继续分批 |
+
+候选批次在前一批交付后复点语料再取号。普通语言适用必验项齐备后，再安排 `19_ffi` 的 Rust FFI 验收，随后验证 Iced/wgpu Hello World 和 AGE。已交付的 Linux provider 能力按各自合同复用。
