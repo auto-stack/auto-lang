@@ -396,7 +396,11 @@ def _language_transport(exit_code, stderr_bytes, lang_nonce_hex):
             elif result is not None or result_broken:
                 result_broken = True
             else:
-                result = (channel, bytes.fromhex(hex_text).decode('utf-8', 'strict'))
+                # the native reader voids the frame when its bytes are not UTF-8
+                try:
+                    result = (channel, bytes.fromhex(hex_text).decode('utf-8', 'strict'))
+                except UnicodeDecodeError:
+                    result_broken = True
             continue
         guest.extend(chunk)
     if exit_code == 70 and trap is not None and not trap_broken:

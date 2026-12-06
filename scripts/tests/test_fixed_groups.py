@@ -745,6 +745,10 @@ class FixedGroups(unittest.TestCase):
         self.assertEqual(suite._language_transport(70, bogus_then_good, nonce)[0], None)
         not_hex = (f'MN-LANG-RESULT {nonce} text 4x\n').encode()
         self.assertEqual(suite._language_transport(0, not_hex, nonce)[1], None)
+        # well-formed hex whose bytes are not UTF-8 voids the frame instead of
+        # raising (the native reader's `String::from_utf8(...).ok()?`)
+        not_utf8 = (f'MN-LANG-RESULT {nonce} text ff\n').encode()
+        self.assertEqual(suite._language_transport(0, not_utf8, nonce)[1], None)
         # trailing ASCII whitespace is trimmed before a line is matched
         padded = (trap_line.rstrip('\n') + ' \t ').encode()
         self.assertEqual(suite._language_transport(70, padded, nonce),
