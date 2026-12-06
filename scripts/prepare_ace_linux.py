@@ -2,6 +2,7 @@
 """Cross-build the ACE Linux debug/test bundle from a clean Windows checkout."""
 
 import argparse
+import collections
 import hashlib
 import json
 import os
@@ -207,19 +208,30 @@ def _prepare_language_corpus(output, prep, *, modules, cases, win_lld, worker, c
     )
     inv = json.loads(inv_text)
     selected_raw = []
+    # per-step counters for a named, diagnosable empty selection
+    seen = {'checks': len(inv['checks']), 'backend': collections.Counter(),
+            'in_modules': collections.Counter(), 'first_case_file': None}
     for row in inv['checks']:
         check_id = row['semantic']['check']['id']
         if check_id not in LANGUAGE_BACKENDS:
             continue
+        seen['backend'][check_id] += 1
         mod = _module_of(row['origin']['case_file'])
+        if seen['first_case_file'] is None:
+            seen['first_case_file'] = row['origin']['case_file']
         cid = row['semantic']['case']['id']
         if modules and mod not in modules:
             continue
+        seen['in_modules'][mod] += 1
         if cases and cid not in cases:
             continue
         selected_raw.append((mod, row))
     if not selected_raw:
-        raise ValueError('language corpus selection matched zero checks')
+        raise ValueError('language corpus selection matched zero checks: '
+                         f'{seen["checks"]} checks, by backend {dict(seen["backend"])}, '
+                         f'in selected modules {dict(seen["in_modules"])}, '
+                         f'filter modules={modules!r} cases={cases!r}, '
+                         f'first backend row file={seen["first_case_file"]!r}')
 
     av_worker = prep.cargo(
         ['build', '--target', TARGET, '-p', 'ace-av', '--bin', AV_WORKER_BINARY],
