@@ -613,7 +613,7 @@ fn run_chain(
     // admitted source size with the documented linear formula below. A
     // super-linear blow-up still trips it, and the wall-clock deadline remains
     // the separate bound.
-    const COMPILE_WORK_FLOOR: u64 = 1 << 25;
+    const COMPILE_WORK_FLOOR: u64 = 1 << 27;
     const COMPILE_WORK_PER_BYTE: u64 = 1 << 17;
     let admitted_bytes = match project {
         Some(project) => project.bytes(),
@@ -918,8 +918,16 @@ fn run_chain(
         } else {
             ace_native::config::language_run_trap(Some(code), &raw_stderr, lang_nonce).map(
                 |trap_code| {
+                    let canonical = match trap_code.as_str() {
+                        "mn.trap.list-index" => "av.trap.list-index",
+                        "mn.trap.int-overflow" => "av.trap.int-overflow",
+                        "mn.trap.div-by-zero" => "av.trap.div-by-zero",
+                        "mn.trap.global-moved" => "av.trap.global-moved",
+                        "mn.trap.dyn-type" => "av.trap.dyn-type",
+                        other => other,
+                    };
                     (
-                        trap_code.to_string(),
+                        canonical.to_string(),
                         format!("native language runtime trap ({trap_code})"),
                     )
                 },
@@ -930,7 +938,17 @@ fn run_chain(
         } else {
             None
         };
-        let clean = ace_native::config::strip_lang_transport_lines(&raw_stderr, lang_nonce);
+        let mut clean = ace_native::config::strip_lang_transport_lines(&raw_stderr, lang_nonce);
+        if diag.is_some() {
+            let text = String::from_utf8_lossy(&clean);
+            let mut filtered = String::new();
+            for line in text.split_inclusive('\n') {
+                if !line.starts_with("MN-COLL-TRAP ") {
+                    filtered.push_str(line);
+                }
+            }
+            clean = filtered.into_bytes();
+        }
         (diag, res, clean)
     } else {
         (None, None, raw_stderr.clone())

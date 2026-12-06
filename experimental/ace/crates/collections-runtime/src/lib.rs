@@ -2144,14 +2144,75 @@ pub unsafe extern "system" fn mn_coll_str_from_char(dst: *mut Cell, ch: i32) -> 
     })())
 }
 
+struct DisplayBuf {
+    bytes: [u8; 64],
+    len: usize,
+}
+
+impl core::fmt::Write for DisplayBuf {
+    fn write_str(&mut self, s: &str) -> core::fmt::Result {
+        let src = s.as_bytes();
+        let avail = self.bytes.len().saturating_sub(self.len);
+        let take = src.len().min(avail);
+        self.bytes[self.len..self.len + take].copy_from_slice(&src[..take]);
+        self.len += take;
+        if take < src.len() {
+            Err(core::fmt::Error)
+        } else {
+            Ok(())
+        }
+    }
+}
+
 #[no_mangle]
 pub unsafe extern "system" fn mn_coll_str_display(dst: *mut Cell, bits: u64, signed: i32) -> i32 {
     status((|| {
         let mut out = 0i32;
-        let data = if signed != 0 {
-            ac_text_runtime::ac_rt_own_display_i64(bits as i64, &mut out)
-        } else {
-            ac_text_runtime::ac_rt_own_display_u64(bits, &mut out)
+        let data = match signed {
+            0 => ac_text_runtime::ac_rt_own_display_u64(bits, &mut out),
+            1 => ac_text_runtime::ac_rt_own_display_i64(bits as i64, &mut out),
+            2 => ac_text_runtime::ac_rt_own_display_bool(i32::from(bits != 0), &mut out),
+            3 => ac_text_runtime::ac_rt_own_display_f32(bits as u32 as i32, &mut out),
+            4 => {
+                let f = f64::from_bits(bits);
+                if f.is_nan() {
+                    ac_text_runtime::ac_rt_own_clone(b"NaN".as_ptr(), 3, &mut out)
+                } else if f.is_infinite() {
+                    if f > 0.0 {
+                        ac_text_runtime::ac_rt_own_clone(b"Infinity".as_ptr(), 8, &mut out)
+                    } else {
+                        ac_text_runtime::ac_rt_own_clone(b"-Infinity".as_ptr(), 9, &mut out)
+                    }
+                } else {
+                    let abs_f = if f < 0.0 { -f } else { f };
+                    let rounded = if abs_f < 1e15 {
+                        if f >= 0.0 {
+                            ((f + 0.5) as i64) as f64
+                        } else {
+                            ((f - 0.5) as i64) as f64
+                        }
+                    } else {
+                        f
+                    };
+                    let diff = if f >= rounded { f - rounded } else { rounded - f };
+                    if abs_f < 1e15 && diff < 1e-9 {
+                        ac_text_runtime::ac_rt_own_display_i64(rounded as i64, &mut out)
+                    } else {
+                        use core::fmt::Write;
+                        let mut buf = DisplayBuf {
+                            bytes: [0u8; 64],
+                            len: 0,
+                        };
+                        let _ = write!(&mut buf, "{f}");
+                        ac_text_runtime::ac_rt_own_clone(
+                            buf.bytes.as_ptr(),
+                            buf.len as i32,
+                            &mut out,
+                        )
+                    }
+                }
+            }
+            _ => ac_text_runtime::ac_rt_own_display_i64(bits as i64, &mut out),
         };
         if data.is_null() {
             return Err(if out == ac_text_runtime::ERR_CANCELLED {

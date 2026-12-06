@@ -114,7 +114,12 @@ pub(crate) fn admit_layouts_lane(
         // entry (profile av.closures/1) — the av.aggregates/1 capability
         // is the admission key (mir_verify's precedent).
         && !(m.profile == ace_av_core::contract::AV_CLOSURES_PROFILE
-            && m.capabilities.iter().any(|c| c == "av.aggregates/1"))
+            && m.capabilities.iter().any(|c| {
+                c == "av.aggregates/1"
+                    || c == ace_av_core::contract::TEXT_CASE_CAPABILITY
+                    || c == ace_av_core::contract::GLOBAL_TAKE_CAPABILITY
+                    || c == ace_av_core::contract::LANGUAGE_VALUES_CAPABILITY
+            }))
         // PLAN-1142 T-04: the hosted collections mode links the platform
         // shim for the declared host imports, and the closures family is the
         // wire family that carries both the collections tags and the host
@@ -123,6 +128,24 @@ pub(crate) fn admit_layouts_lane(
         // here even without an aggregate capability.
         && !(m.profile == ace_av_core::contract::AV_CLOSURES_PROFILE
             && (hosted || !m.host_imports.is_empty()))
+        // PLAN-1252: closures units with Unit/Str/List/Variant types or LangFail/
+        // Raise/Invoke terminators belong to the collections lane.
+        && !(m.profile == ace_av_core::contract::AV_CLOSURES_PROFILE
+            && (m.types.iter().any(|ty| {
+                matches!(
+                    ty,
+                    MirType::Unit | MirType::Str | MirType::List(_) | MirType::Variant(_)
+                )
+            }) || m.funcs.iter().any(|f| {
+                f.blocks.iter().any(|b| {
+                    matches!(
+                        b.term,
+                        Terminator::LangFail { .. }
+                            | Terminator::Raise { .. }
+                            | Terminator::Invoke { .. }
+                    )
+                })
+            })))
         // PLAN-1142 T-04: a module cell without a scalar carrier (text, a
         // list) lives in the collections runtime's cell and is shared, moved
         // and released like any other collection node, so a closures unit
@@ -162,7 +185,6 @@ pub(crate) fn admit_layouts_lane(
         match ty {
             MirType::I32
             | MirType::Bool
-            | MirType::Unit
             | MirType::Str
             | MirType::StrView
             | MirType::Record(_)
@@ -261,10 +283,13 @@ pub(crate) fn admit_layouts_lane(
                         | MirType::U32
                         | MirType::I64
                         | MirType::U64
+                        | MirType::Bool
+                        | MirType::F32
+                        | MirType::F64
                 ) {
                     return Err(unsupported(
                         "text-display",
-                        "native text display requires an integer input",
+                        "native text display requires a scalar input",
                     ));
                 }
                 continue;
@@ -1826,25 +1851,31 @@ impl Lower<'_, '_> {
             TextDisplay { dst, src } => {
                 let target = self.addr(*dst);
                 let ty = self.m.funcs[0].slots[*src as usize].ty;
-                let (word, signed) = match self.m.types[ty as usize] {
+                let (word, kind_tag) = match self.m.types[ty as usize] {
                     MirType::I8 | MirType::I32 => {
                         let value = self.scalar(*src);
-                        (self.fb.ins().sextend(types::I64, value), true)
+                        (self.fb.ins().sextend(types::I64, value), 1i64)
                     }
                     MirType::U8 | MirType::U32 => {
                         let value = self.scalar(*src);
-                        (self.fb.ins().uextend(types::I64, value), false)
+                        (self.fb.ins().uextend(types::I64, value), 0i64)
                     }
-                    MirType::I64 => (self.bits(*src), true),
-                    MirType::U64 => (self.bits(*src), false),
+                    MirType::I64 => (self.bits(*src), 1i64),
+                    MirType::U64 => (self.bits(*src), 0i64),
+                    MirType::Bool => {
+                        let value = self.scalar(*src);
+                        (self.fb.ins().uextend(types::I64, value), 2i64)
+                    }
+                    MirType::F32 => (self.bits(*src), 3i64),
+                    MirType::F64 => (self.bits(*src), 4i64),
                     _ => {
                         return Err(unsupported(
                             "text-display",
-                            "native text display requires an integer input",
+                            "native text display requires a scalar input",
                         ))
                     }
                 };
-                let signed = self.fb.ins().iconst(types::I32, i64::from(signed));
+                let signed = self.fb.ins().iconst(types::I32, kind_tag);
                 self.checked(
                     "mn_coll_str_display",
                     &[

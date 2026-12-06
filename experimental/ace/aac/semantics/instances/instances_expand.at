@@ -548,7 +548,7 @@ fn use_matches_template_module(text Str, full_mod Str, tpl_name Str) bool {
     if (mod_path.len() > 4 && mod_path.slice(0, 4).clone() == "app.") {
         mod_path = mod_path.slice(4, mod_path.len()).clone()
     }
-    let full_suffix = mod_path + "." + tpl_name
+    let full_suffix = mod_path.clone() + "." + tpl_name
     if (text.len() >= full_suffix.len()) {
         let tail = text.slice(text.len() - full_suffix.len(), text.len()).clone()
         if (tail == full_suffix) {
@@ -557,6 +557,19 @@ fn use_matches_template_module(text Str, full_mod Str, tpl_name Str) bool {
             let ch = text.char_at(prefix_len - 1).to_codepoint()
             if (ch == 32 || ch == 9) { return true }
             if (prefix_len >= 4 && text.slice(prefix_len - 4, prefix_len).clone() == "app.") { return true }
+        }
+    }
+    let short_mod = short_module_name(full_mod.clone())
+    if (short_mod.len() > 0 && short_mod != mod_path) {
+        let short_suffix = short_mod + "." + tpl_name
+        if (text.len() >= short_suffix.len()) {
+            let tail2 = text.slice(text.len() - short_suffix.len(), text.len()).clone()
+            if (tail2 == short_suffix) {
+                let p2 = text.len() - short_suffix.len()
+                if (p2 == 0) { return true }
+                let ch2 = text.char_at(p2 - 1).to_codepoint()
+                if (ch2 == 32 || ch2 == 9 || ch2 == 46) { return true }
+            }
         }
     }
     return false

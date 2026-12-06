@@ -505,6 +505,18 @@ fn native_objects(
             &mut payload,
         )?);
     }
+    if collections && has_lang_err {
+        let shim = ace_native::console::emit_lang_error_shim_coff(false, lang_nonce)
+            .map_err(native_failure)?;
+        objects.push(append_object(
+            emit::UnitObject {
+                symbol: "mn-lang-error-shim".into(),
+                imports: Vec::new(),
+                bytes: shim,
+            },
+            &mut payload,
+        )?);
+    }
     let knobs = ace_native::collections_lower::WrapperKnobs {
         observe: observe_lifecycle,
         // The resource summary the PLAN-919 decoder reads is text tracing.
