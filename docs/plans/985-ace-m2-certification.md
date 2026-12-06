@@ -1663,6 +1663,8 @@ A交接：本组work/原正反例齐→独立复核相应A切片→按owner流�
 
 - [ ] **T-04｜M2-B｜work｜AC-01..03**：运行§6全部V行与完整职责组，记录真实命令、子终态、覆盖及身份；阻塞项具名，不把环境红或未执行改NA。 COVERAGE：承担§5本包覆盖责任，补V-COVERAGE/AC-COVERAGE，不减少本任务原范围/早期切片合同。 LOAD：按§5消费1043正式加载层，闭V-LOAD/AC-LOAD，原早期范围与全部任务义务不变。 r21同时闭V-NODE-DESKTOP-B，收1097机器guest和真实领域窗口/包，不以A2R或AV代AC。 最终收三波＋OS/其余产品的同版候选；986/987负责安装/退役，不反置成候选B交付前置。 r23收全部B-required产品/修复/格式迁移及旧消费者义务；1030按既有关闭条件、1066完整范围与正式来源核，1038研究不得冒新重构已交。 EVENT-SPLIT：最终AC-EVENT-PHASE完整闭合，原UI/语言/资源/模式/游戏义务保全。 CFG-HANDOFF：落实§5配置接收与V-CFG-HANDOFF/AC-CFG-HANDOFF，按真实所用接口分阶段接，不等待不相干整包。
 
+  - 2026-12-06 r53 定向复验已接收。`plan-985-dev` 候选 `3acc63f984ffd61e3b4cae053179a73fd031e014` 在干净检出上重编并执行。1194 原样 V-04 通过（0.76s，含生成 Rust、冷编译和运行），与归档 `6733a45153` 的同名用例函数体逐字节一致。原 AV `conformance` 两条负控均通过（各 0.05s）：无可推断类型为 `bind/source.list-new-empty`，错型 `push` 为 `verify/source.type-mismatch`。三项均退出 0；测试程序准备分别为 14.425s 和 59.339s，整轮 74.911s。收据 `D:/autostack/plan-artifacts/plan-985/r53-followup/contextual-list-new/candidate-3acc63f984/receipt.md`，`result.json` SHA-256 `3ff6430f6d1657fb2e82e4c939552fc6e80e4180c8151179b4c74fb0674ba402`。此记录覆盖三个具名用例；合成候选的其余必验项继续按本任务执行。
+
 - [ ] **T-05｜M2-B｜review｜AC-04**：独立复审，逐项核验和遗漏扫描；债务候选写KNOWN-DEBT，in-scope缺陷回同树修复，停止实现并发写入。
 
 - [ ] **T-06｜M2-B｜merge｜AC-05**：T-05 通过后核冻结并集与来源，落规范增量，将已审 B 候选合回默认分支并把落主收据交 986。下游待证行随候选具名交接，985 本身按原归档流程收尾，保 M1/M2 证据分账。
@@ -1685,6 +1687,32 @@ T-02依赖T-01；T-03依赖T-02；T-04在所有work能力完成后；T-05→06�
 
 
 ## 9. 复审记录
+
+### 2026-12-06 r53 三项定向修复授权与验收
+
+用户授权由 985 组织对应模块修复、复验和落主，原 1182／1206／1216／1044 保持归档。三个切片在 985 实施树 `D:/autostack/.wt/lang-985/auto-lang` 分开提交及复审，构建与固定组在 Windows 串行。旧 `2b75d5d9e7`、`43eace8995` 已等价重放到 `185d8cc65f`，新身份 `e30f964c7e`、`a0c1dc73f2`，`git range-diff` 均为 `=`。证据放同一计划材料目录下的 `current-fix-forward/`。
+
+| 修复切片 | 回交 985 的关闭条件 |
+|---|---|
+| `D-1190-05`，1182／1206 文法冻结 | 确认 Closures／Aggregates／Scheduler 的规则变化和批准来源，按实际合同重冻或恢复。复跑冻结守卫全部受影响 profile 及相邻正反例，记录精确编译输入和终态。 |
+| 1216／1194 的有注解 `List.new()` | 新鲜编译运行原 `p1194_v04`，目标 `List<T>` 提供元素类型；保留无可推断元素时的拒绝、未注解 push 推断和裸 `[]` 的兼容。AGE 包旧默认类型另按其首红追踪。 |
+| PLAN-1044 的 AAC A 收据身份 | 校验原 `95c7fbad85` 的 A 收据完整内容，追加 B 区段不改变 A 身份，原收据篡改／截断仍拒。复跑 `aac_baseline` 全部原检查，逐项记录其余身份差额和正式来源。 |
+
+AAC A 收据修复以真实 `aac_baseline.rs` 编译独立测试体。当前专树原样输入为 2 PASS / 6 FAIL，新正反控全绿，原六例均进入 `profile.identity.design59` 差额；对已冻结的七个原字节工件做首源核验，在诊断覆盖目录保留当前追加 B 记录的 A 收据，其余七个身份使用对应 Git 原件，8/8 PASS。覆盖目录取证限验证守卫语义，正式候选七个身份仍待核准修订及实跑。11 条来源、持有的原版本和主干身份见 `current-fix-forward/aac-baseline-identity.md`。
+
+三个修复切片已获独立定向复审，覆盖 AAC `90ea388718`、文法 `cba9fe381d` 和局部空列表 `3acc63f984`＋`fe7cb47684`。该结论绑定修复切片。候选 T-05 独立复审仍待 T-04 通过。
+
+- 文法由源码探针确认 1097 `083f8d661d` 与 1074 `c436a27b37` 的两次 `object-key` 规则增量。1182／1206 合入前后这三个 profile 的 ID 相同。用内嵌相同文法字节的 `ace-core` 依赖重放原守卫 4 PASS / 1 FAIL、新守卫 5/5 PASS，1097／1074 两个原解析对照 2/2 PASS。见 `current-fix-forward/grammar/provenance.md` 和同目录日志。
+- `List.new()` 修复仅从已解析的 `let`／`var` 注解取得列表元素类型。原 1194 V-04 与 1182 的 push 推断／无约束拒绝 3/3 PASS（用例 0.725s、0.177s、0.224s），AV 定向 5/5 PASS（0.058–0.071s）。新增用例覆盖 `List<bool>`、错误元素和赋值时仍拒绝，保留原 1216 裸 `[]` 判据。
+- `fe7cb47684` 完整 `ace-source` 固定组预备 99.85s，运行总墙 13.97s，nextest 11.84s，1325 项全部得终态（1324 PASS / 1 FAIL）。文法冻结原用例及 1216 裸 `[]` 通过。唯一红为基线已有的 `age_package_legacy_list_default_types_match_their_elements`，现由 Rust 路线核 PLAN-1151 合同、错期望与保留控制。正式合入门仍待通过。证据 `current-fix-forward/ace-source-{prep,run}/`。
+
+1253 `3274284b99` 交回独立交付分支；在组合验证快照已见 1066 分母 2/2、`ace-batch` 两轮各 12/12、prepared VM 包装真实执行 1/1，另核验 `infra-fixed-clean-env/results.json` 门为真，三个 CLI 错件负控给出明确非零退出。1253 正式分支合入及 985 当前基面的组合复验待接收。
+
+新组合预检 `aca2933617` 已按 985 当前补丁加 1253 跑通 `corpus` 240/240。保留 `infra-fixed` 首次 Git 变量错误及 `auto-lang` 在途运行，根会话与并发维护方共用该证据并错峰，避免重复启动。证据 `current-fix-forward/1253-intake/`。
+
+合并前按 `T-04` 合同重新汇总 1253 与其他原必验阻断的有效终态。三项修复完成后，仍以完整必验结果与冻结身份为进入 T-04 的条件，继而独立 T-05、T-06 落主签发给 986、T-07 输出对账／归档／清理。
+
+2026-12-06 T-04 组合接收。PLAN-1253 的四笔交付提交 `2d30618c2d` → `156f3e6947` → `b13fc763ea` → `3274284b99` 已合入 `plan-985-dev` 候选 `aca2933617322aeeefae6b0f3e19f1cc7d972d4e`。独立复核确认 1253 原快照的分母 2/2、`ace-batch` 两次 12/12、实际 prepared VM 包装器 1/1、`infra-fixed` 110/110 和三条预备缺件负控；原 `ace-workspace` 2,083 个未执行身份均与补测终态对应，其中 47 项失败继续走原 owner。新组合候选的 `corpus` 已达 240/240。`auto-lang`、`ace-batch` 组合复验及清理子进程 Git 注入后的 `infra-fixed` 重跑继续执行。收据与命令见 `current-fix-forward/1253-intake/`，1253 的正式默认分支交付和 985 候选全量签发各有自己的验收门。
 
 ### 2026-12-06 r53 阻断修复接手记录
 
