@@ -65,6 +65,7 @@ pub struct SeedColl {
 pub enum SeedCollTy {
     I32,
     Bool,
+    F64,
     StrOwned,
     Record(String),
     Variant(String),
@@ -77,6 +78,7 @@ impl SeedCollTy {
         match self {
             SeedCollTy::I32 => "i32".into(),
             SeedCollTy::Bool => "bool".into(),
+            SeedCollTy::F64 => "f64".into(),
             SeedCollTy::StrOwned => "Str".into(),
             SeedCollTy::Record(n) => format!("R:{}", n),
             SeedCollTy::Variant(n) => format!("V:{}", n),
@@ -89,6 +91,7 @@ impl SeedCollTy {
         match self {
             SeedCollTy::I32 => "i32".into(),
             SeedCollTy::Bool => "bool".into(),
+            SeedCollTy::F64 => "f64".into(),
             SeedCollTy::StrOwned => "str".into(),
             SeedCollTy::Record(n) => format!("rec_{}", crate::lower::sanitize(n)),
             SeedCollTy::Variant(n) => format!("var_{}", crate::lower::sanitize(n)),
@@ -101,6 +104,7 @@ impl SeedCollTy {
         match self {
             SeedCollTy::I32 => "int32_t".into(),
             SeedCollTy::Bool => "bool".into(),
+            SeedCollTy::F64 => "double".into(),
             SeedCollTy::StrOwned => "a2x_str".into(),
             SeedCollTy::Record(n) => crate::lower_rt::c_record_name(n),
             SeedCollTy::Variant(n) => c_variant_name(n),
@@ -118,6 +122,7 @@ fn seed_coll_ty(view: &SemanticView<'_>, ty: Ty) -> Result<SeedCollTy, A2xReject
     match ty {
         Ty::I32 => Ok(SeedCollTy::I32),
         Ty::Bool => Ok(SeedCollTy::Bool),
+        Ty::F64 => Ok(SeedCollTy::F64),
         Ty::StrOwned => Ok(SeedCollTy::StrOwned),
         Ty::Record(i) => view
             .record(i)
@@ -201,6 +206,7 @@ fn parse_ty_depth(tok: &str, depth: usize) -> Result<SeedCollTy, A2xReject> {
     match tok {
         "i32" => Ok(SeedCollTy::I32),
         "bool" => Ok(SeedCollTy::Bool),
+        "f64" => Ok(SeedCollTy::F64),
         "Str" => Ok(SeedCollTy::StrOwned),
         other => {
             if let Some(name) = other.strip_prefix("R:") {
