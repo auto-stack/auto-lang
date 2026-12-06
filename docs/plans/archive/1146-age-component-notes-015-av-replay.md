@@ -165,7 +165,7 @@ AutoLang 维护共享语义与 AV 运行时；auto-ui 维护 `back.api` 受检�
 | `cargo t ace-source ace-av`（整 30 m 18 s） | `ace-source` **PASS**；`ace-av` **FAIL（套件 1800 s 截止，exit 124 / `deadline`）**：进度到 2238/2260，已跑部分无失败记录，剩余 22 例未执行 |
 | `cargo t ace-av`（单独重跑，30 m 04 s） | 同样到 1800 s 截止停止，可见尾部无失败 |
 
-`ace-av` 两次都是截止而非判红，不充 PASS。本轮没有代码改动，这个截止与 1146 无关；一个可见的原因是 `httpfile_1147` 一族每例约 38 s 且串行（约 25 例），加 `stdlib_asm_972_hash_domains_av` 316 s，单这三项就占约 17 分钟。当时机器另有其他会话在构建（空闲内存约 8 GB）。1146 自己的用例（`plan1146_*` 6 例与 `plan131_event_lists` 5 例）在定向运行里全过。日志目录 `plan-artifacts/fix-1146-v05/`（17 KB）在摘要写入后已删除。
+`ace-av` 两次都是截止而非判红，不充 PASS。本轮没有代码改动，这个截止与 1146 无关；一个可见的原因是 `httpfile_1147` 一族每例约 38 s 且串行（约 25 例），加 `stdlib_asm_972_hash_domains_av` 316 s，单这三项就占约 17 分钟。当时机器另有其他会话在构建（空闲内存约 8 GB）。1146 自己的用例（`plan1146_*` 6 例与 `plan131_event_lists` 5 例）在定向运行里全过。截止时未执行的 22 例（重跑的 `results.json` 的 `not_run`：`httpwire_1147` 2、`net_974` 3、`net_extended_1242` 2、`plan108_http_component` 13、`plan981_age_package_av` 2）另行用同一份准备产物与同一配置单独运行（`cargo nextest run --archive-file … --config-file .config/nextest-full.toml`，过滤这五个模块）：**98 例 98 过、0 败**，82 s；22 例逐个在通过名单里，其中 `httpwire_1147` 两例各约 36 s。因此 `ace-av` 的 2260 例在本提交上都有通过记录（2238 例来自截止前的整组运行，22 例来自补跑），但**固定组入口本身两次都没有给出 PASS**，这个截止是 `ace-av` 组在当前 master 上的既有问题，不归 1146。日志目录 `plan-artifacts/fix-1146-v05/` 在摘要写入后已删除。
 
 **收尾路径对账**：本计划用过的输出目录只有 `D:/autostack/plan-artifacts/plan-1146/`（843 MB，含 `t02-master/`、`repro/`、`bisect/`、`r38/`、`review/`、`review2/`、`census-*/` 与逐轮日志）和 worktree 组 `D:/autostack/.wt/lang-1146/{auto-lang,auto-ui,auto-down,auto-web}`（3.2 GB / 572 MB / 29 MB / 1.7 MB，主要是 cargo target）。round 7 的后端服务与回放进程当时已停、8080 已释放；`notes.json` 前后 SHA256 相同。
 
