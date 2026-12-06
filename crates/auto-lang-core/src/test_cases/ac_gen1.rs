@@ -963,8 +963,15 @@ fn judge_ran(
     let observations = Observations::parse(outcome, faces)?;
     let mut mismatches = Vec::new();
     let mut gap: Option<GapNote> = None;
-    let trap = numeric_trap(outcome, observed);
-    if let Some((code, message)) = trap {
+    let lang_diag = outcome["evidence"]
+        .get("lang_diagnostic")
+        .and_then(|d| Some((d.get("code")?.as_str()?, d.get("message")?.as_str()?)));
+    let trap = if lang_diag.is_none() {
+        numeric_trap(outcome, observed)
+    } else {
+        None
+    };
+    if let Some((code, message)) = lang_diag.or(trap) {
         mismatches.extend(diagnostic_mismatches(
             Stage::Run,
             code,

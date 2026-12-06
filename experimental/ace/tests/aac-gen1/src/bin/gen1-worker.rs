@@ -717,6 +717,12 @@ fn run_chain(
     let decoded = ace_av_core::abc::decode_abc(&abc).map_err(|e| ("gen1.abc", format!("{e:?}")))?;
     let channel_kind = entry_channel(&decoded.module);
     let module = &decoded.module;
+    let entry_is_bool = module
+        .funcs
+        .get(module.entry as usize)
+        .and_then(|f| module.sig_of(f.sig))
+        .and_then(|sig| module.types.get(sig.result as usize))
+        .is_some_and(|ty| matches!(ty, ace_av_core::mir::MirType::Bool));
     let (wire_globals, initializers) = admit_cells(module, &globals_path)?;
     // PLAN-1142 T-04: the cells are known here (the bridge binds them after
     // routing); a non-scalar cell takes the collections lane.
@@ -733,6 +739,18 @@ fn run_chain(
             format!("unsupported ABC family: {}", module.profile),
         )
     })?;
+    let lang_nonce = if matches!(
+        mode,
+        ace_aac_bridge::Mode::NativeCollections | ace_aac_bridge::Mode::NativeHostedCollections
+    ) {
+        u64::from_le_bytes(
+            source_digest.as_bytes()[..8]
+                .try_into()
+                .expect("8-byte nonce prefix"),
+        ) | 1
+    } else {
+        0
+    };
     let request = ace_aac_bridge::Request {
         id: source_digest.as_bytes()[..16]
             .try_into()
@@ -757,6 +775,7 @@ fn run_chain(
             // An explicit request only: the entry wrapper then turns the
             // runtime's observation channel on before the entry runs.
             observe_lifecycle: observe.includes(Face::Lifecycle),
+            lang_nonce,
         },
         capabilities: module.capabilities.clone(),
         external_provider: None,
@@ -888,9 +907,34 @@ fn run_chain(
     let stdout = result
         .stdout
         .ok_or(("gen1.run", "PE stdout was not captured".into()))?;
-    let stderr = result
+    let raw_stderr = result
         .stderr
         .ok_or(("gen1.run", "PE stderr was not captured".into()))?;
+    let (lang_diag, lang_result, stderr) = if lang_nonce != 0 {
+        let diag = if let Some(msg) =
+            ace_native::config::language_run_error(Some(code), &raw_stderr, lang_nonce)
+        {
+            Some(("lang.error".to_string(), msg))
+        } else {
+            ace_native::config::language_run_trap(Some(code), &raw_stderr, lang_nonce).map(
+                |trap_code| {
+                    (
+                        trap_code.to_string(),
+                        format!("native language runtime trap ({trap_code})"),
+                    )
+                },
+            )
+        };
+        let res = if diag.is_none() {
+            ace_native::config::language_run_result(Some(code), &raw_stderr, lang_nonce)
+        } else {
+            None
+        };
+        let clean = ace_native::config::strip_lang_transport_lines(&raw_stderr, lang_nonce);
+        (diag, res, clean)
+    } else {
+        (None, None, raw_stderr.clone())
+    };
     let libraries = library_digests
         .iter()
         .map(|digest| digest.to_hex().to_string())
@@ -908,13 +952,16 @@ fn run_chain(
         "runtime": runtime,
         "runtime_libraries_blake3": libraries,
     });
+    if let Some((ref d_code, ref d_msg)) = lang_diag {
+        evidence["lang_diagnostic"] = json!({ "code": d_code, "message": d_msg });
+    }
     if let Some(observation) = scalar_trap {
         evidence["scalar_trap"] = observation;
     }
     if lifecycle {
         // The whole event stream or nothing: the decoder refuses a truncated
         // or over-cap stderr and a missing end marker.
-        let observation = ace_native::collections_observe::decode(Some(code), &stderr)
+        let observation = ace_native::collections_observe::decode(Some(code), &raw_stderr)
             .map_err(|error| ("gen1.lifecycle", format!("{error:?}")))?;
         evidence["lifecycle"] = lifecycle_json(&observation);
     } else if lifecycle_requested {
@@ -924,7 +971,14 @@ fn run_chain(
             "reason": "this program runs on the scalar lane, whose entry wrapper has no PLAN-919 observation switch; module cells carried by the collections runtime are observable",
         });
     }
-    let observations = collect_observations(observe, channel_kind, code);
+    let observations = collect_observations(
+        observe,
+        channel_kind,
+        code,
+        entry_is_bool,
+        lang_diag.is_some(),
+        lang_result.as_ref().map(|(ch, txt)| (ch.as_str(), txt.as_str())),
+    );
     Ok(Chain::Ran {
         code,
         stdout,
@@ -969,31 +1023,79 @@ fn lifecycle_json(observation: &ace_native::collections_observe::Observation) ->
 /// either observed (channel: the decoded entry signature plus the real PE
 /// exit code) or explicitly unobservable with the producer boundary named —
 /// never a fabricated value.
-fn collect_observations(observe: &Observe, kind: ChannelKind, code: i32) -> Observations {
+fn collect_observations(
+    observe: &Observe,
+    kind: ChannelKind,
+    code: i32,
+    entry_is_bool: bool,
+    has_lang_diag: bool,
+    lang_result: Option<(&str, &str)>,
+) -> Observations {
     let channel = observe.includes(Face::Channel).then(|| {
-        (
-            "channel",
-            json!({
-                "kind": kind.as_str(),
-                "observable": kind.observable(),
-                "payload": if kind == ChannelKind::Value {
-                    json!(code)
-                } else {
-                    serde_json::Value::Null
-                },
-                "detail": kind.detail(),
-            }),
-        )
+        if let Some((ch, _)) = lang_result {
+            (
+                "channel",
+                json!({
+                    "kind": ch,
+                    "observable": true,
+                    "payload": serde_json::Value::Null,
+                    "detail": "the entry result was carried on the authenticated native language result channel",
+                }),
+            )
+        } else {
+            (
+                "channel",
+                json!({
+                    "kind": kind.as_str(),
+                    "observable": kind.observable(),
+                    "payload": if kind == ChannelKind::Value {
+                        json!(code)
+                    } else {
+                        serde_json::Value::Null
+                    },
+                    "detail": kind.detail(),
+                }),
+            )
+        }
     });
     let result = observe.includes(Face::Result).then(|| {
-        (
-            "result",
-            json!({
-                "observable": false,
-                "text": serde_json::Value::Null,
-                "reason": "the native program lane carries only the int exit code; the entry's value form is reported on `channel`, never as invented text",
-            }),
-        )
+        if let Some((_, text)) = lang_result {
+            (
+                "result",
+                json!({
+                    "observable": true,
+                    "text": text,
+                    "reason": "",
+                }),
+            )
+        } else if kind == ChannelKind::Value && !has_lang_diag {
+            let text = if entry_is_bool {
+                if code != 0 {
+                    "true".to_string()
+                } else {
+                    "false".to_string()
+                }
+            } else {
+                code.to_string()
+            };
+            (
+                "result",
+                json!({
+                    "observable": true,
+                    "text": text,
+                    "reason": "",
+                }),
+            )
+        } else {
+            (
+                "result",
+                json!({
+                    "observable": false,
+                    "text": serde_json::Value::Null,
+                    "reason": "the native program lane carries only the int exit code; the entry's value form is reported on `channel`, never as invented text",
+                }),
+            )
+        }
     });
     let artifacts = observe.includes(Face::Artifacts).then(|| {
         (

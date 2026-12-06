@@ -1662,6 +1662,51 @@ fn desugar_b5b_sugar(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                 }
             }
         }
+        if (rk == "path-assign-stmt") {
+            var fnames = List<int>.new()
+            var fblob = paged_new()
+            var sc = first_child(links, row)
+            for (sc >= 0) {
+                if (kind(pg, ast, sc) == "path-seg") {
+                    let p_n = child_with_role(pg, ast, links, sc, "path")
+                    if (p_n >= 0) { push_str_span(fblob, fnames, spelling(src, ast, p_n)) }
+                }
+                sc = next_sibling(links, sc)
+            }
+            let sn = fnames.len() / 2
+            let nm = child_with_role(pg, ast, links, row, "name")
+            let val = child_with_role(pg, ast, links, row, "value")
+            if (sn >= 2 && nm >= 0 && val >= 0) {
+                let fseq = seq
+                seq = seq + 1
+                let fpv = "__pv_" + from_int(fseq)
+                var fval_txt = span_text(src, start_of(ast, val), end_of(ast, val))
+                let fu_val = unwrap_atom_node(pg, ast, links, val)
+                if (fu_val >= 0 && kind(pg, ast, fu_val) == "str-lit") { fval_txt = fval_txt + ".clone()" }
+                var f_out = "let " + fpv + " = " + fval_txt + "\n    "
+                var prev_var = spelling(src, ast, nm)
+                var fi = 0
+                for (fi + 1 < sn) {
+                    let fv = "__pf_" + from_int(fseq) + "_" + from_int(fi)
+                    let fnm_s = get_str_span(fblob, fnames, fi)
+                    f_out = f_out + "var " + fv + " = " + prev_var + "." + fnm_s + "\n    "
+                    prev_var = fv
+                    fi = fi + 1
+                }
+                let last_fnm = get_str_span(fblob, fnames, sn - 1)
+                f_out = f_out + prev_var + "." + last_fnm + " = " + fpv
+                var wi = sn - 2
+                for (wi >= 0) {
+                    var lhs_v = "__pf_" + from_int(fseq) + "_" + from_int(wi - 1)
+                    if (wi == 0) { lhs_v = spelling(src, ast, nm) }
+                    let rhs_v = "__pf_" + from_int(fseq) + "_" + from_int(wi)
+                    let wfnm = get_str_span(fblob, fnames, wi)
+                    f_out = f_out + "\n    " + lhs_v + "." + wfnm + " = " + rhs_v
+                    wi = wi - 1
+                }
+                insert_edit_str(edits, arena, start_of(ast, row), end_of(ast, row), f_out, fuel, deadline)
+            }
+        }
         if (rk == "place-assign-stmt") {
             var steps = paged_new()
             var sc = first_child(links, row)
@@ -1702,11 +1747,14 @@ fn desugar_b5b_sugar(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                         si = si + 1
                     }
                     let pv = "__pv_" + from_int(pseq)
-                    hoists = hoists + "let " + pv + " = " + span_text(src, start_of(ast, val), end_of(ast, val)) + "\n    "
+                    var val_txt = span_text(src, start_of(ast, val), end_of(ast, val))
+                    let u_val = unwrap_atom_node(pg, ast, links, val)
+                    if (u_val >= 0 && kind(pg, ast, u_val) == "str-lit") { val_txt = val_txt + ".clone()" }
+                    hoists = hoists + "let " + pv + " = " + val_txt + "\n    "
                     var target_expr = pr_expr.clone()
                     if (sn >= 2) {
                         let pr = "__pr_" + from_int(pseq)
-                        hoists = hoists + "let " + pr + " = " + pr_expr + "\n    "
+                        hoists = hoists + "var " + pr + " = " + pr_expr + "\n    "
                         target_expr = pr
                     }
                     var assign_s = target_expr + "[" + last_iv + "] = " + pv
@@ -1714,8 +1762,136 @@ fn desugar_b5b_sugar(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                         let bop = op_txt.slice(0, op_txt.len() - 1).clone()
                         assign_s = target_expr + "[" + last_iv + "] = " + target_expr + "[" + last_iv + "] " + bop + " " + pv
                     }
-                    let rep = hoists + assign_s
+                    var write_back = ""
+                    if (sn == 2) {
+                        let s0 = paged_get(steps, 0)
+                        let s0_fld = child_with_role(pg, ast, links, s0, "field")
+                        if (s0_fld >= 0) {
+                            write_back = "\n    " + spelling(src, ast, nm) + "." + spelling(src, ast, s0_fld) + " = " + target_expr
+                        }
+                    }
+                    let rep = hoists + assign_s + write_back
                     insert_edit(edits, start_of(ast, row), end_of(ast, row), push_bytes(arena, rep.clone()), rep.len(), fuel, deadline)
+                } else {
+                    if (last_idx < 0 && nm >= 0 && val >= 0 && op_node >= 0 && sn >= 2) {
+                        var last_idx_pos = -1
+                        var si2 = 0
+                        for (si2 < sn) {
+                            let st_r = paged_get(steps, si2)
+                            if (child_with_role(pg, ast, links, st_r, "index") >= 0) { last_idx_pos = si2 }
+                            si2 = si2 + 1
+                        }
+                        if (last_idx_pos >= 0 && last_idx_pos < sn - 1) {
+                            let pseq2 = seq
+                            seq = seq + 1
+                            var hoists2 = ""
+                            var pre_expr2 = spelling(src, ast, nm)
+                            var mid_iv = ""
+                            var first_step_txt = ""
+                            var si3 = 0
+                            for (si3 <= last_idx_pos) {
+                                let st_r3 = paged_get(steps, si3)
+                                let s_idx3 = child_with_role(pg, ast, links, st_r3, "index")
+                                let s_fld3 = child_with_role(pg, ast, links, st_r3, "field")
+                                if (s_idx3 >= 0) {
+                                    let iv3 = "__pi_" + from_int(pseq2) + "_" + from_int(si3)
+                                    hoists2 = hoists2 + "let " + iv3 + " = " + span_text(src, start_of(ast, s_idx3), end_of(ast, s_idx3)) + "\n    "
+                                    if (si3 == 0) { first_step_txt = "[" + iv3 + "]" }
+                                    if (si3 < last_idx_pos) { pre_expr2 = pre_expr2 + "[" + iv3 + "]" }
+                                    else { mid_iv = iv3 }
+                                } else {
+                                    if (s_fld3 >= 0) {
+                                        let ftxt3 = "." + spelling(src, ast, s_fld3)
+                                        if (si3 == 0) { first_step_txt = ftxt3.clone() }
+                                        if (si3 < last_idx_pos) { pre_expr2 = pre_expr2 + ftxt3 }
+                                    }
+                                }
+                                si3 = si3 + 1
+                            }
+                            var trail_f = ""
+                            var si4 = last_idx_pos + 1
+                            for (si4 < sn) {
+                                let st_r4 = paged_get(steps, si4)
+                                let s_fld4 = child_with_role(pg, ast, links, st_r4, "field")
+                                if (s_fld4 >= 0) { trail_f = trail_f + "." + spelling(src, ast, s_fld4) }
+                                si4 = si4 + 1
+                            }
+                            if (trail_f.len() > 0 && mid_iv.len() > 0) {
+                                let pv2 = "__pv_" + from_int(pseq2)
+                                var val_txt2 = span_text(src, start_of(ast, val), end_of(ast, val))
+                                let u_val2 = unwrap_atom_node(pg, ast, links, val)
+                                if (u_val2 >= 0 && kind(pg, ast, u_val2) == "str-lit") { val_txt2 = val_txt2 + ".clone()" }
+                                hoists2 = hoists2 + "let " + pv2 + " = " + val_txt2 + "\n    "
+                                var arr_ref = pre_expr2.clone()
+                                var wb2 = ""
+                                if (last_idx_pos >= 1) {
+                                    let pr2 = "__pr_" + from_int(pseq2)
+                                    hoists2 = hoists2 + "var " + pr2 + " = " + pre_expr2 + "\n    "
+                                    arr_ref = pr2.clone()
+                                    if (last_idx_pos == 1) {
+                                        wb2 = "\n    " + spelling(src, ast, nm) + first_step_txt + " = " + pr2
+                                    }
+                                }
+                                let pe2 = "__pe_" + from_int(pseq2)
+                                hoists2 = hoists2 + "var " + pe2 + " = " + arr_ref + "[" + mid_iv + "]\n    "
+                                var f_assign = pe2 + trail_f + " = " + pv2
+                                if (op_txt != "=" && op_txt.len() >= 2) {
+                                    let bop2 = op_txt.slice(0, op_txt.len() - 1).clone()
+                                    f_assign = pe2 + trail_f + " = " + pe2 + trail_f + " " + bop2 + " " + pv2
+                                }
+                                let rep2 = hoists2 + f_assign + "\n    " + arr_ref + "[" + mid_iv + "] = " + pe2 + wb2
+                                insert_edit(edits, start_of(ast, row), end_of(ast, row), push_bytes(arena, rep2.clone()), rep2.len(), fuel, deadline)
+                            }
+                        } else {
+                            if (last_idx_pos < 0) {
+                                // Chained field assignment: obj.a.b = v or obj.a.b.c = v
+                                let fseq = seq
+                                seq = seq + 1
+                                let fpv = "__pv_" + from_int(fseq)
+                                var fval_txt = span_text(src, start_of(ast, val), end_of(ast, val))
+                                let fu_val = unwrap_atom_node(pg, ast, links, val)
+                                if (fu_val >= 0 && kind(pg, ast, fu_val) == "str-lit") { fval_txt = fval_txt + ".clone()" }
+                                var f_out = "let " + fpv + " = " + fval_txt + "\n    "
+                                var fnames = List<int>.new()
+                                var fblob = paged_new()
+                                var fsi = 0
+                                for (fsi < sn) {
+                                    let fst = paged_get(steps, fsi)
+                                    let ffld = child_with_role(pg, ast, links, fst, "field")
+                                    if (ffld >= 0) { push_str_span(fblob, fnames, spelling(src, ast, ffld)) }
+                                    fsi = fsi + 1
+                                }
+                                if (fnames.len() / 2 == sn) {
+                                    var prev_var = spelling(src, ast, nm)
+                                    var fi = 0
+                                    for (fi + 1 < sn) {
+                                        let fv = "__pf_" + from_int(fseq) + "_" + from_int(fi)
+                                        let fnm_s = get_str_span(fblob, fnames, fi)
+                                        f_out = f_out + "var " + fv + " = " + prev_var + "." + fnm_s + "\n    "
+                                        prev_var = fv
+                                        fi = fi + 1
+                                    }
+                                    let last_fnm = get_str_span(fblob, fnames, sn - 1)
+                                    var f_assign_s = prev_var + "." + last_fnm + " = " + fpv
+                                    if (op_txt != "=" && op_txt.len() >= 2) {
+                                        let fbop = op_txt.slice(0, op_txt.len() - 1).clone()
+                                        f_assign_s = prev_var + "." + last_fnm + " = " + prev_var + "." + last_fnm + " " + fbop + " " + fpv
+                                    }
+                                    f_out = f_out + f_assign_s
+                                    var wi = sn - 2
+                                    for (wi >= 0) {
+                                        var lhs_v = "__pf_" + from_int(fseq) + "_" + from_int(wi - 1)
+                                        if (wi == 0) { lhs_v = spelling(src, ast, nm) }
+                                        let rhs_v = "__pf_" + from_int(fseq) + "_" + from_int(wi)
+                                        let wfnm = get_str_span(fblob, fnames, wi)
+                                        f_out = f_out + "\n    " + lhs_v + "." + wfnm + " = " + rhs_v
+                                        wi = wi - 1
+                                    }
+                                    insert_edit_str(edits, arena, start_of(ast, row), end_of(ast, row), f_out, fuel, deadline)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1909,6 +2085,267 @@ fn desugar_b5b_sugar(pg List<int>, ast List<List<int>>, links List<List<int>>, s
     return 0
 }
 
+fn is_ascii_ident_str(s Str) bool {
+    let bytes = utf8_bytes(s)
+    if (bytes.len() == 0) { return false }
+    let b0 = bytes.get(0)
+    let ok0 = (b0 >= 97 && b0 <= 122) || (b0 >= 65 && b0 <= 90) || b0 == 95
+    if (!ok0) { return false }
+    var i = 1
+    for (i < bytes.len()) {
+        let b = bytes.get(i)
+        let ok = (b >= 97 && b <= 122) || (b >= 65 && b <= 90) || (b >= 48 && b <= 57) || b == 95
+        if (!ok) { return false }
+        i = i + 1
+    }
+    return true
+}
+
+fn has_nested_object_lit(pg List<int>, ast List<List<int>>, row int) bool {
+    let hi = end_of(ast, row)
+    var r = row + 1
+    for (r < row_count(ast) && start_of(ast, r) < hi) {
+        if (kind(pg, ast, r) == "object-lit") { return true }
+        r = r + 1
+    }
+    return false
+}
+
+fn is_bare_top_object_lit(pg List<int>, ast List<List<int>>, links List<List<int>>, row int) bool {
+    var cur = parent(ast, row)
+    var uw = 0
+    for (cur >= 0 && uw < 8) {
+        let ck = kind(pg, ast, cur)
+        if (ck == "atom-expr" || ck == "postfix-expr" || ck == "unary-expr" || ck == "expr" || ck == "stmt") {
+            let p = parent(ast, cur)
+            if (p < 0) { return false }
+            cur = p
+            uw = uw + 1
+            continue
+        }
+        break
+    }
+    if (cur < 0) { return false }
+    let pk = kind(pg, ast, cur)
+    if (pk == "auto-script" || pk == "script-item" || pk == "module-item") {
+        var st_cnt = 0
+        var c = first_child(links, cur)
+        for (c >= 0) {
+            let ck2 = kind(pg, ast, c)
+            if (ck2 != "newline" && ck2 != "semi") { st_cnt = st_cnt + 1 }
+            c = next_sibling(links, c)
+        }
+        return st_cnt <= 1
+    }
+    return false
+}
+
+fn module_has_map_bracket_write(pg List<int>, ast List<List<int>>, links List<List<int>>, sid int) bool {
+    var r = 0
+    for (r < row_count(ast)) {
+        if (source_id(ast, r) == sid && kind(pg, ast, r) == "place-assign-stmt") {
+            var sc = first_child(links, r)
+            for (sc >= 0) {
+                if (kind(pg, ast, sc) == "place-step") {
+                    let idx = child_with_role(pg, ast, links, sc, "index")
+                    if (idx >= 0) {
+                        let u = unwrap_atom_node(pg, ast, links, idx)
+                        if (u >= 0 && kind(pg, ast, u) == "str-lit") { return true }
+                    }
+                }
+                sc = next_sibling(links, sc)
+            }
+        }
+        r = r + 1
+    }
+    return false
+}
+
+fn push_str_span(blob List<List<int>>, spans List<int>, s Str) int {
+    let ofs = push_bytes(blob, s)
+    spans.push(ofs)
+    spans.push(paged_len(blob) - ofs)
+    return 0
+}
+
+fn get_str_span(blob List<List<int>>, spans List<int>, idx int) Str {
+    let ofs = spans.get(idx * 2)
+    let len = spans.get(idx * 2 + 1)
+    return span_text(blob, ofs, ofs + len)
+}
+
+fn desugar_static_objects(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, mod_extras List<List<int>>, extras_arena List<List<int>>, fuel List<int>, deadline i64) int {
+    var str_blob = paged_new()
+    var sigs = List<int>.new()
+    var names = List<int>.new()
+    var obj_field_names = "|"
+    var obj_seq = 0
+    // Seed from existing synthetic __Obj_* types in AST (from earlier rounds).
+    var er = 0
+    for (er < row_count(ast)) {
+        if (kind(pg, ast, er) == "type-item") {
+            let tnm_row = child_with_role(pg, ast, links, er, "name")
+            if (tnm_row >= 0) {
+                let tnm = spelling(src, ast, tnm_row)
+                if (tnm.len() >= 6 && tnm.slice(0, 6) == "__Obj_") {
+                    obj_seq = obj_seq + 1
+                    var esig = ""
+                    var fr = er + 1
+                    let ehi = end_of(ast, er)
+                    for (fr < row_count(ast) && start_of(ast, fr) < ehi) {
+                        if (kind(pg, ast, fr) == "field-member") {
+                            let fnm_r = child_with_role(pg, ast, links, fr, "name")
+                            let fty_r = child_with_role(pg, ast, links, fr, "ty")
+                            if (fnm_r >= 0 && fty_r >= 0) {
+                                let fnm = spelling(src, ast, fnm_r)
+                                let fty = span_text(src, start_of(ast, fty_r), end_of(ast, fty_r))
+                                esig = esig + fnm + ":" + fty + ";"
+                                if (!str_contains(obj_field_names.clone(), "|" + fnm + "|")) {
+                                    obj_field_names = obj_field_names + fnm + "|"
+                                }
+                            }
+                        }
+                        fr = fr + 1
+                    }
+                    if (esig.len() > 0) {
+                        push_str_span(str_blob, sigs, esig)
+                        push_str_span(str_blob, names, tnm)
+                    }
+                }
+            }
+        }
+        er = er + 1
+    }
+    var row = 0
+    for (row < row_count(ast)) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        if (kind(pg, ast, row) == "object-lit") {
+            let sid = source_id(ast, row)
+            if (!has_nested_object_lit(pg, ast, row) && !is_bare_top_object_lit(pg, ast, links, row) && !module_has_map_bracket_write(pg, ast, links, sid)) {
+                let fields_node = child_with_kind(pg, ast, links, row, "object-fields")
+                if (fields_node >= 0) {
+                    var f_keys = List<int>.new()
+                    var f_types = List<int>.new()
+                    var f_vals = List<int>.new()
+                    var valid = true
+                    var seen_keys = "|"
+                    var fc = first_child(links, fields_node)
+                    for (fc >= 0) {
+                        var frow = -1
+                        let fck = kind(pg, ast, fc)
+                        if (fck == "object-field") { frow = fc }
+                        else {
+                            if (fck == "object-field-tail") { frow = child_with_kind(pg, ast, links, fc, "object-field") }
+                        }
+                        if (frow >= 0) {
+                            let knode = child_with_role(pg, ast, links, frow, "key")
+                            let vnode = child_with_role(pg, ast, links, frow, "value")
+                            if (knode < 0 || vnode < 0) { valid = false; break }
+                            let katom = unwrap_atom_node(pg, ast, links, knode)
+                            var ksub = katom
+                            if (ksub >= 0 && kind(pg, ast, ksub) == "object-key") { ksub = first_child(links, ksub) }
+                            var kname = ""
+                            if (ksub >= 0) {
+                                let kk = kind(pg, ast, ksub)
+                                if (kk == "str-lit") {
+                                    let raw_k = span_text(src, start_of(ast, ksub), end_of(ast, ksub))
+                                    if (raw_k.len() >= 3) { kname = raw_k.slice(1, raw_k.len() - 1).clone() }
+                                } else {
+                                    if (kk != "int-lit" && kk != "true-kw" && kk != "false-kw") {
+                                        kname = spelling(src, ast, ksub)
+                                    }
+                                }
+                            }
+                            if (!is_ascii_ident_str(kname.clone()) || str_contains(seen_keys.clone(), "|" + kname.clone() + "|")) {
+                                valid = false
+                                break
+                            }
+                            seen_keys = seen_keys + kname + "|"
+                            let vty = guess_expr_type_text(pg, ast, links, src, vnode)
+                            if (vty.len() == 0) { valid = false; break }
+                            var vtxt = span_text(src, start_of(ast, vnode), end_of(ast, vnode))
+                            let uv = unwrap_atom_node(pg, ast, links, vnode)
+                            if (uv >= 0 && kind(pg, ast, uv) == "str-lit") { vtxt = vtxt + ".clone()" }
+                            push_str_span(str_blob, f_keys, kname)
+                            push_str_span(str_blob, f_types, vty)
+                            push_str_span(str_blob, f_vals, vtxt)
+                        }
+                        fc = next_sibling(links, fc)
+                    }
+                    let fk_count = f_keys.len() / 2
+                    if (valid && fk_count > 0) {
+                        var sig = ""
+                        var fi = 0
+                        for (fi < fk_count) {
+                            let fk = get_str_span(str_blob, f_keys, fi)
+                            let ft = get_str_span(str_blob, f_types, fi)
+                            sig = sig + fk + ":" + ft + ";"
+                            if (!str_contains(obj_field_names.clone(), "|" + fk + "|")) {
+                                obj_field_names = obj_field_names + fk + "|"
+                            }
+                            fi = fi + 1
+                        }
+                        var tname = ""
+                        var si = 0
+                        let sig_count = sigs.len() / 2
+                        for (si < sig_count) {
+                            if (get_str_span(str_blob, sigs, si) == sig) { tname = get_str_span(str_blob, names, si); break }
+                            si = si + 1
+                        }
+                        if (tname.len() == 0) {
+                            tname = "__Obj_" + from_int(obj_seq)
+                            obj_seq = obj_seq + 1
+                            push_str_span(str_blob, sigs, sig)
+                            push_str_span(str_blob, names, tname.clone())
+                            var tdecl = "type " + tname + " {\n"
+                            var di = 0
+                            for (di < fk_count) {
+                                tdecl = tdecl + "    " + get_str_span(str_blob, f_keys, di) + " " + get_str_span(str_blob, f_types, di) + "\n"
+                                di = di + 1
+                            }
+                            tdecl = tdecl + "}\n"
+                            append_to_module(mod_extras, extras_arena, sid, tdecl)
+                        }
+                        var args_s = ""
+                        var ai = 0
+                        for (ai < fk_count) {
+                            if (ai > 0) { args_s = args_s + ", " }
+                            args_s = args_s + get_str_span(str_blob, f_vals, ai)
+                            ai = ai + 1
+                        }
+                        let rep = tname + "(" + args_s + ")"
+                        insert_edit_str(edits, arena, start_of(ast, row), end_of(ast, row), rep, fuel, deadline)
+                    }
+                }
+            }
+        }
+        row = row + 1
+    }
+    if (obj_field_names.len() > 1) {
+        row = 0
+        for (row < row_count(ast)) {
+            if (kind(pg, ast, row) == "postfix-step") {
+                let idx_n = child_with_role(pg, ast, links, row, "index")
+                if (idx_n >= 0) {
+                    let uidx = unwrap_atom_node(pg, ast, links, idx_n)
+                    if (uidx >= 0 && kind(pg, ast, uidx) == "str-lit") {
+                        let raw_k = span_text(src, start_of(ast, uidx), end_of(ast, uidx))
+                        if (raw_k.len() >= 3) {
+                            let knm = raw_k.slice(1, raw_k.len() - 1).clone()
+                            if (is_ascii_ident_str(knm.clone()) && str_contains(obj_field_names.clone(), "|" + knm.clone() + "|")) {
+                                let rep = "." + knm
+                                insert_edit_str(edits, arena, start_of(ast, row), end_of(ast, row), rep, fuel, deadline)
+                            }
+                        }
+                    }
+                }
+            }
+            row = row + 1
+        }
+    }
+    return 0
+}
+
 pub fn run_pre_desugar_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, mod_extras List<List<int>>, extras_arena List<List<int>>, fuel List<int>, deadline i64) int {
     let a = desugar_attributes(pg, ast, links, src, edits, arena, fuel, deadline)
     if (a != 0) { return a }
@@ -1930,6 +2367,8 @@ pub fn run_pre_desugar_pass(pg List<int>, ast List<List<int>>, links List<List<i
     if (or_s != 0) { return or_s }
     let mt = desugar_match_and_tuples(pg, ast, links, src, edits, arena, mod_extras, extras_arena, fuel, deadline)
     if (mt != 0) { return mt }
+    let so = desugar_static_objects(pg, ast, links, src, edits, arena, mod_extras, extras_arena, fuel, deadline)
+    if (so != 0) { return so }
     let b5b = desugar_b5b_sugar(pg, ast, links, src, edits, arena, mod_extras, extras_arena, fuel, deadline)
     if (b5b != 0) { return b5b }
     return desugar_asserts(pg, ast, links, src, edits, arena, fuel, deadline)
@@ -2950,6 +3389,15 @@ fn guess_expr_type_text(pg List<int>, ast List<List<int>>, links List<List<int>>
     let nk = kind(pg, ast, cur)
     if (nk == "str-lit") { return "Str" }
     if (nk == "true-kw" || nk == "false-kw") { return "bool" }
+    if (nk == "array-lit" || nk == "auto-array-lit") {
+        let elems = child_with_role(pg, ast, links, cur, "elems")
+        var e0 = -1
+        if (elems >= 0) { e0 = child_with_role(pg, ast, links, elems, "head") }
+        if (e0 < 0) { e0 = child_with_kind(pg, ast, links, cur, "array-elem") }
+        if (e0 >= 0) {
+            return "List<" + guess_expr_type_text(pg, ast, links, src, e0) + ">"
+        }
+    }
     if (nk == "call") {
         let pf = call_postfix(pg, ast, links, cur)
         if (pf >= 0) {
@@ -2957,6 +3405,7 @@ fn guess_expr_type_text(pg List<int>, ast List<List<int>>, links List<List<int>>
             if (hd >= 0 && kind(pg, ast, hd) == "atom-expr") { hd = first_child(links, hd) }
             if (hd >= 0 && kind(pg, ast, hd) == "ident") {
                 let fnm = spelling(src, ast, hd)
+                if (fnm.len() >= 6 && fnm.slice(0, 6) == "__Obj_") { return fnm }
                 var r = 0
                 for (r < row_count(ast)) {
                     if (kind(pg, ast, r) == "fn-item") {
@@ -3514,6 +3963,7 @@ fn desugar_script_entry_wrap(pg List<int>, ast List<List<int>>, links List<List<
         if (!take_step(fuel, deadline)) { return bind_budget() }
         let rk = kind(pg, ast, r)
         if ((rk == "agg-is-stmt" || rk == "is-stmt" || rk == "questionquestion" || rk == "if-value" || rk == "age-if-expr" || rk == "if-stmt" || rk == "for-in-stmt" || rk == "for-range-stmt") && enclosing_fn_row(pg, ast, r) < 0) { needs_wrap = true; break }
+        if ((rk == "object-lit" || rk == "place-assign-stmt") && enclosing_fn_row(pg, ast, r) < 0 && !is_bare_top_object_lit(pg, ast, links, r) && !module_has_map_bracket_write(pg, ast, links, source_id(ast, r))) { needs_wrap = true; break }
         if ((rk == "array-conditional-elem" || (rk == "age-if-expr" && child_with_kind(pg, ast, links, r, "age-if-else") < 0)) && enclosing_fn_row(pg, ast, r) < 0) { needs_wrap = true; break }
         if (rk == "postfix-step" && child_with_kind(pg, ast, links, r, "dotquestion") >= 0 && child_with_role(pg, ast, links, r, "fallback") < 0 && enclosing_fn_row(pg, ast, r) < 0) { needs_wrap = true; break }
         if (rk == "postfix-step" && enclosing_fn_row(pg, ast, r) < 0) {
@@ -3619,9 +4069,13 @@ fn desugar_script_entry_wrap(pg List<int>, ast List<List<int>>, links List<List<
         }
     }
     var if_str_ret = false
+    var if_int_ret = false
     if (lk == "if-stmt") {
         let th = child_with_role(pg, ast, links, last_inner, "then")
         if (th >= 0 && block_tail_is_str_lit(pg, ast, links, th)) { if_str_ret = true }
+        else {
+            if (child_with_kind(pg, ast, links, last_inner, "else-block") >= 0) { if_int_ret = true }
+        }
     }
     var expr_str_ret = false
     var expr_arr_str = false
@@ -3672,6 +4126,27 @@ fn desugar_script_entry_wrap(pg List<int>, ast List<List<int>>, links List<List<
                         pr = pr + 1
                     }
                 } else { expr_arr_int = true }
+            }
+            if (uk == "postfix" || uk == "postfix-expr") {
+                let lstep = last_postfix_step(pg, ast, links, ulast)
+                if (lstep >= 0) {
+                    let lmem = child_with_role(pg, ast, links, lstep, "member")
+                    if (lmem >= 0) {
+                        let lmnm = spelling(src, ast, lmem)
+                        var fmr = 0
+                        for (fmr < row_count(ast)) {
+                            if (kind(pg, ast, fmr) == "field-member") {
+                                let fnm_r = child_with_role(pg, ast, links, fmr, "name")
+                                let fty_r = child_with_role(pg, ast, links, fmr, "ty")
+                                if (fnm_r >= 0 && fty_r >= 0 && spelling(src, ast, fnm_r) == lmnm) {
+                                    let ftys = spelling(src, ast, fty_r)
+                                    if (ftys == "Str" || ftys == "str") { expr_str_ret = true; break }
+                                }
+                            }
+                            fmr = fmr + 1
+                        }
+                    }
+                }
             }
             if (uk == "ident") {
                 let target_nm = spelling(src, ast, ulast)
@@ -3727,7 +4202,7 @@ fn desugar_script_entry_wrap(pg List<int>, ast List<List<int>>, links List<List<
             let ret_pre = "return "
             insert_edit(edits, start_of(ast, last_inner), start_of(ast, last_inner), push_bytes(arena, ret_pre.clone()), ret_pre.len(), fuel, deadline)
         }
-        if (if_str_ret) {
+        if (if_str_ret || if_int_ret) {
             let th = child_with_role(pg, ast, links, last_inner, "then")
             if (th >= 0) {
                 let ts = last_block_stmt(pg, ast, links, th)

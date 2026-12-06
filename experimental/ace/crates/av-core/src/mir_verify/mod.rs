@@ -1275,7 +1275,7 @@ impl<'a, 'r> Verifier<'a, 'r> {
                         || (entry_sig.params.is_empty()
                             && matches!(
                                 self.module.types.get(entry_sig.result as usize),
-                                Some(MirType::Unit)
+                                Some(MirType::Unit | MirType::List(_))
                             )));
                 let checked_text_entry = self.module.is_closures_profile()
                     && self.module.has_text_entry_capability()

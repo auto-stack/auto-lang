@@ -2904,13 +2904,22 @@ pub fn emit_wrapper_coff_hosted(
     knobs: &WrapperKnobs,
     hosted_caps: Option<(u64, u64)>,
 ) -> Result<Vec<u8>, MnError> {
+    emit_wrapper_coff_hosted_mode(entry_symbol, knobs, hosted_caps, ExitMode::Cell)
+}
+
+pub fn emit_wrapper_coff_hosted_mode(
+    entry_symbol: &str,
+    knobs: &WrapperKnobs,
+    hosted_caps: Option<(u64, u64)>,
+    exit_mode: ExitMode,
+) -> Result<Vec<u8>, MnError> {
     emit_wrapper(
         entry_symbol,
         knobs,
         hosted_caps,
         &[],
         0,
-        ExitMode::Cell,
+        exit_mode,
         crate::mn_target::MnOsTarget::WinMsvc,
     )
 }
@@ -2930,6 +2939,15 @@ pub fn emit_program_wrapper_coff_hosted(
     module: &MirModule,
     knobs: &WrapperKnobs,
     hosted_caps: Option<(u64, u64)>,
+) -> Result<Vec<u8>, MnError> {
+    emit_program_wrapper_coff_hosted_mode(module, knobs, hosted_caps, ExitMode::Cell)
+}
+
+pub fn emit_program_wrapper_coff_hosted_mode(
+    module: &MirModule,
+    knobs: &WrapperKnobs,
+    hosted_caps: Option<(u64, u64)>,
+    exit_mode: ExitMode,
 ) -> Result<Vec<u8>, MnError> {
     let entry = module
         .funcs
@@ -2958,7 +2976,7 @@ pub fn emit_program_wrapper_coff_hosted(
         hosted_caps,
         &initializers,
         module.globals.len(),
-        ExitMode::Cell,
+        exit_mode,
         crate::mn_target::MnOsTarget::WinMsvc,
     )
 }

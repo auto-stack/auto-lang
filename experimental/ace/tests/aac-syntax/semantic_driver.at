@@ -1333,7 +1333,7 @@ fn run_desugar_rounds(pg List<int>, src List<List<int>>, ast List<List<int>>, ba
 }
 
 fn pre_desugar_sources(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, new_src List<List<int>>, new_ast List<List<int>>, new_bases List<List<int>>, new_roots List<List<int>>, steps int, firsts List<List<int>>, nullable List<List<int>>) Str {
-    return run_desugar_rounds(pg, src, ast, bases, roots, new_src, new_ast, new_bases, new_roots, steps, firsts, nullable, true, 2)
+    return run_desugar_rounds(pg, src, ast, bases, roots, new_src, new_ast, new_bases, new_roots, steps, firsts, nullable, true, 4)
 }
 
 fn desugar_mir_sources(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, new_src List<List<int>>, new_ast List<List<int>>, new_bases List<List<int>>, new_roots List<List<int>>, steps int, firsts List<List<int>>, nullable List<List<int>>) Str {

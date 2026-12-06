@@ -106,7 +106,19 @@ pub fn native_bridge_route_module_with_cells(
     let (schema, mut mode) =
         native_bridge_route(&module.profile, &module.capabilities, &module.types)?;
     if mode == NativeObjects && module.profile == AV_CLOSURES_PROFILE {
-        let needs_collections = module.funcs.iter().any(|f| {
+        let entry_is_nonscalar = module
+            .funcs
+            .get(module.entry as usize)
+            .and_then(|f| module.sig_of(f.sig))
+            .and_then(|sig| module.types.get(sig.result as usize))
+            .is_some_and(|ty| matches!(ty, MirType::Str | MirType::List(_)));
+        let cap_needs_collections = module.capabilities.iter().any(|cap| {
+            cap == ace_av_core::contract::TEXT_CASE_CAPABILITY
+                || cap == ace_av_core::contract::GLOBAL_TAKE_CAPABILITY
+        });
+        let needs_collections = entry_is_nonscalar
+            || cap_needs_collections
+            || module.funcs.iter().any(|f| {
             f.slots.iter().any(|s| {
                 matches!(
                     module.types.get(s.ty as usize),

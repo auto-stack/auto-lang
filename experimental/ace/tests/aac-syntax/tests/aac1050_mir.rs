@@ -3328,3 +3328,44 @@ fn take(move p Packet) int { if p.text == "answer" { return 42 }; return 0 }
 fn main() int { let value = take(packet.move); packet = Packet("again".clone()); return packet.text.len() + value }"#;
     assert!(!run(glob_reassign.as_bytes()).expect("reassign-moved-global MIR").is_empty());
 }
+
+#[test]
+fn plan1252_t02b6c_global_take_verify_abc_and_static_objects() {
+    let glob_move = r#"type Packet { text Str }
+var packet = Packet("answer".clone())
+fn take(move p Packet) int { if p.text == "answer" { return 42 }; return 0 }
+fn main() int { return take(packet.move) }"#;
+    let abc_gm = run(glob_move.as_bytes()).expect("owned-global-move MIR");
+    let decoded_gm = ace_av_core::abc::decode_abc(&abc_gm).expect("decode global-take ABC");
+    assert!(decoded_gm
+        .module
+        .capabilities
+        .iter()
+        .any(|c| c == ace_av_core::contract::GLOBAL_TAKE_CAPABILITY));
+    ace_av_core::abc_verify::verify_abc(
+        decoded_gm,
+        &ace_av_core::mir::OwnerScope {
+            schema: ace_av_core::contract::MIR_CLOSURES_SCHEMA.into(),
+            module: "aac.test".into(),
+        },
+    )
+    .expect("verify_abc must accept GlobalTake with av.globals.take/1");
+
+    let static_obj = r#"var arr = [{ x: 1 }, { x: 2 }]
+arr[0].x = 10
+var deep = [[{ x: 5 }, { x: 10 }], [{ x: 15 }, { x: 20 }]]
+deep[0][1].x = 25
+var nested = { a: { b: { c: 100 } } }
+nested.a.b.c = 200
+var g = { n: 40, title: "ok", enabled: true }
+if g["title"] == "ok" && g["enabled"] {
+    arr[0].x + deep[0][1].x + nested.a.b.c + g["n"]
+} else {
+    0
+}"#;
+    let abc_obj = run(static_obj.as_bytes()).expect("static objects + RMW MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_obj),
+        ExecOutcome::Success { value: Value::I32(275), .. }
+    ));
+}

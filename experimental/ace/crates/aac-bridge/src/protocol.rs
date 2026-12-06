@@ -144,6 +144,14 @@ pub struct Options {
     /// default and left out of the wire when off.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub observe_lifecycle: bool,
+    /// Per-request language-lane nonce installed via `mn_coll_set_lang_nonce`
+    /// before the entry runs (`0` disables the authenticated result/trap channel).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub lang_nonce: u64,
+}
+
+fn is_zero(v: &u64) -> bool {
+    *v == 0
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
