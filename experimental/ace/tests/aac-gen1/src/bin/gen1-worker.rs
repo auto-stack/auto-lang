@@ -943,7 +943,10 @@ fn run_chain(
             let text = String::from_utf8_lossy(&clean);
             let mut filtered = String::new();
             for line in text.split_inclusive('\n') {
-                if !line.starts_with("MN-COLL-TRAP ") {
+                if !line.starts_with("MN-COLL-TRAP ")
+                    && !line.starts_with("MN-LANG-ERROR:")
+                    && !line.starts_with("MN-LANG-EXIT ")
+                {
                     filtered.push_str(line);
                 }
             }

@@ -1053,7 +1053,7 @@ fn find_decl_for_concrete(dir List<List<int>>, src List<List<int>>, ast List<Lis
     return -1
 }
 
-pub fn check_type_param_bounds(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, dir List<List<int>>, tp_node int, values List<List<int>>, rec_dir List<List<int>>, rec_arena List<List<int>>, fuel List<int>, deadline i64) int {
+pub fn check_type_param_bounds(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, dir List<List<int>>, tp_node int, values List<List<int>>, rec_dir List<List<int>>, rec_arena List<List<int>>, lines List<Str>, fuel List<int>, deadline i64) int {
     if (tp_node < 0) { return 0 }
     var pos = 0
     var child = first_child(links, tp_node)
@@ -1077,6 +1077,7 @@ pub fn check_type_param_bounds(pg List<int>, ast List<List<int>>, links List<Lis
                 let decl_row = find_decl_for_concrete(dir, src, ast, concrete, fuel, deadline)
                 if (decl_row == -100) { return bind_budget() }
                 if (decl_row < 0 || !decl_satisfies_spec(pg, ast, links, src, decl_row, spec_row, wanted, fuel, deadline)) {
+                    lines.push("ERR type argument `" + concrete + "` does not satisfy `" + wanted + "`")
                     return instances_bound()
                 }
             }

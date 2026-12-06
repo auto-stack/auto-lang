@@ -1396,14 +1396,26 @@ pub fn run_type_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, s
             full_mod = full_mod.slice(4, full_mod.len()).clone()
         }
         let tpl_name = spelling(src, ast, template_field(tts, t2, 1))
-        let full_suffix = full_mod + "." + tpl_name
+        let full_suffix = full_mod.clone() + "." + tpl_name
+        var short_mod = ""
+        var sm_i = full_mod.len() - 1
+        for (sm_i >= 0) {
+            if (full_mod.slice(sm_i, sm_i + 1) == ".") {
+                short_mod = full_mod.slice(sm_i + 1, full_mod.len()).clone()
+                break
+            }
+            sm_i = sm_i - 1
+        }
         var row2 = 0
         for (row2 < row_count(ast)) {
             if (!take_step(fuel, deadline)) { return bind_budget() }
             let rk = kind(pg, ast, row2)
             if ((rk == "use-item" || rk == "use-item-p") && source_id(ast, row2) != tpl_mod) {
                 let text = span_text(src, start_of(ast, row2), end_of(ast, row2))
-                let matched = use_matches_suffix(text.clone(), full_suffix.clone())
+                var matched = use_matches_suffix(text.clone(), full_suffix.clone())
+                if (!matched && short_mod.len() > 0 && short_mod != full_mod) {
+                    matched = use_matches_suffix(text.clone(), short_mod.clone() + "." + tpl_name)
+                }
                 if (matched) {
                     let import_prefix = text.slice(0, text.len() - tpl_name.len()).clone()
                     // The instances of this template that this module uses.

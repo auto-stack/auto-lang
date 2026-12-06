@@ -664,7 +664,7 @@ pub fn run_instance_pass(pg List<int>, ast List<List<int>>, links List<List<int>
         let dtp = child_with_role(pg, ast, links, dsig, "type_params")
         var dvals = paged_new()
         demand_values_into(demands, d_chk, dvals)
-        let bstatus = check_type_param_bounds(pg, ast, links, src, tdecls, dtp, dvals, rec_dir, rec_arena, fuel, deadline)
+        let bstatus = check_type_param_bounds(pg, ast, links, src, tdecls, dtp, dvals, rec_dir, rec_arena, lines, fuel, deadline)
         if (bstatus != 0) { return bstatus }
         d_chk = d_chk + demand_stride_of(demands, d_chk)
     }

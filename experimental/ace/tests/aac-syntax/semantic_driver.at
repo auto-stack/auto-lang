@@ -921,6 +921,12 @@ fn expand_instances(pg List<int>, src List<List<int>>, ast List<List<int>>, base
     var lines = List<Str>.new()
     let status = run_instance_pass(pg, ast, links, src, names, package, targets, constant_uses, edits, arena, inst_texts, inst_meta, mod_insts, lines, paged_len(roots), fuel, deadline)
     if (status != 0) {
+        if (status == instances_bound() && lines.len() > 0) {
+            let msg = lines.remove(lines.len() - 1)
+            if (msg.len() > 4 && msg.slice(0, 4).clone() == "ERR ") {
+                return "ERROR " + diagnostic_name(status) + " 0 0..0 resolve " + msg.slice(4, msg.len()).clone() + "\n"
+            }
+        }
         let stage = diagnostic_stage(status)
         if (stage.len() > 0) { return "ERROR " + diagnostic_name(status) + " 0 0..0" + stage + "\n" }
         return "ERROR " + diagnostic_name(status) + "\n"

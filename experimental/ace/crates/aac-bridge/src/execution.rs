@@ -457,7 +457,7 @@ fn native_objects(
             (if mode == Mode::NativeHostedCollections {
                 ace_native::collections_lower::admit_hosted_unit(unit)
             } else if collections {
-                ace_native::collections_lower::admit_unit(unit)
+                ace_native::collections_lower::admit_unit_language(unit)
             } else {
                 emit::admit_unit(unit)
             })
@@ -482,7 +482,7 @@ fn native_objects(
         let object = if let Some(foreign) = foreign {
             emit::emit_foreign_unit_coff(unit, foreign)
         } else if mode == Mode::NativeHostedCollections {
-            ace_native::collections_lower::emit_hosted_unit_coff(unit)
+            ace_native::collections_lower::emit_hosted_unit_coff_language(unit, has_lang_err)
         } else if collections {
             ace_native::collections_lower::emit_unit_coff_language(unit, has_lang_err)
         } else if stateful {

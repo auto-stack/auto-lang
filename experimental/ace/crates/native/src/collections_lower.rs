@@ -85,16 +85,20 @@ pub fn admit_unit(m: &MirModule) -> Result<(), MnError> {
     admit_layouts(m).map(|_| ())
 }
 
+pub fn admit_unit_language(m: &MirModule) -> Result<(), MnError> {
+    admit_layouts_lane(m, false, true).map(|_| ())
+}
+
 /// PLAN-1142 T-04: the hosted lane's pre-emission admission (the platform
 /// shim and text runtime are linked for the whole program, so closures-family
 /// units without their own host import are admitted).
 pub fn admit_hosted_unit(m: &MirModule) -> Result<(), MnError> {
-    admit_layouts_lane(m, true).map(|_| ())
+    admit_layouts_lane(m, true, false).map(|_| ())
 }
 pub(crate) fn admit_layouts(
     m: &MirModule,
 ) -> Result<Vec<crate::collections_layout::Descriptor>, MnError> {
-    admit_layouts_lane(m, false)
+    admit_layouts_lane(m, false, false)
 }
 
 /// PLAN-1142 T-04: the hosted lane links the platform shim and the text
@@ -104,12 +108,14 @@ pub(crate) fn admit_layouts(
 pub(crate) fn admit_layouts_lane(
     m: &MirModule,
     hosted: bool,
+    language_program: bool,
 ) -> Result<Vec<crate::collections_layout::Descriptor>, MnError> {
     let dynamic = m.profile == ace_av_core::contract::AV_DYNAMIC_PROFILE
         || m.capabilities
             .iter()
             .any(|cap| cap == ace_av_core::contract::LANGUAGE_VALUES_CAPABILITY);
     if !dynamic && m.profile != ace_av_core::contract::AV_COLLECTIONS_PROFILE
+        && !(m.profile == ace_av_core::contract::AV_CLOSURES_PROFILE && language_program)
         // PLAN-962: aggregates documents lower through the closures-family
         // entry (profile av.closures/1) — the av.aggregates/1 capability
         // is the admission key (mir_verify's precedent).
@@ -477,7 +483,7 @@ pub fn emit_unit_coff(m: &MirModule) -> Result<emit::UnitObject, MnError> {
 /// link's language-error record. `false` is the frozen emission, byte for
 /// byte.
 pub fn emit_unit_coff_language(m: &MirModule, lang_err: bool) -> Result<emit::UnitObject, MnError> {
-    let layouts = admit_layouts(m)?;
+    let layouts = admit_layouts_lane(m, false, true)?;
     emit_admitted(m, &layouts, emit::make_isa()?, crate::mn_target::MnOsTarget::WinMsvc, lang_err)
 }
 
@@ -489,8 +495,13 @@ pub fn emit_unit_elf_language(m: &MirModule, lang_err: bool) -> Result<emit::Uni
 }
 
 pub fn emit_hosted_unit_coff(m: &MirModule) -> Result<emit::UnitObject, MnError> {
-    let layouts = admit_layouts_lane(m, true)?;
+    let layouts = admit_layouts_lane(m, true, false)?;
     emit_admitted(m, &layouts, emit::make_isa_speed()?, crate::mn_target::MnOsTarget::WinMsvc, false)
+}
+
+pub fn emit_hosted_unit_coff_language(m: &MirModule, lang_err: bool) -> Result<emit::UnitObject, MnError> {
+    let layouts = admit_layouts_lane(m, true, true)?;
+    emit_admitted(m, &layouts, emit::make_isa_speed()?, crate::mn_target::MnOsTarget::WinMsvc, lang_err)
 }
 pub(crate) fn emit_checked(checked: &CheckedCollectionUnit) -> Result<emit::UnitObject, MnError> {
     emit_admitted(
