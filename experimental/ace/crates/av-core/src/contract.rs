@@ -257,6 +257,10 @@ pub const AGE_ELEM_VIEW_CAPABILITY: &str = "ac.age.elem-view.v1";
 
 /// Maximum size of one source / HIR / ABC *input* presented to the probe.
 pub const MAX_INPUT_BYTES: usize = 4 * 1024 * 1024;
+/// Maximum bytes of one encoded ABC presented to the decoder (PLAN-1143:
+/// the self-hosted compiler's own ABC crossed the 4 MiB input budget; source
+/// and HIR inputs keep `MAX_INPUT_BYTES`).
+pub const MAX_ABC_INPUT_BYTES: usize = 8 * 1024 * 1024;
 /// Maximum bytes in one codec page (encode flush / decode feed granularity).
 pub const MAX_CODEC_PAGE_BYTES: usize = 256 * 1024;
 /// Total table entries (types + consts + imports + functions + blocks +

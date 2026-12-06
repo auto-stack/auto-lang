@@ -199,7 +199,7 @@ fn response_outcome_offset(frame List<List<int>>, request List<List<int>>) int {
 // distinguish local staging, deadline, response admission and cleanup.
 // Positive statuses are the supervisor's named transport exit classes.
 pub fn exchange(tool Str, input_path Str, output_path Str, metadata Str, abc List<List<int>>, timeout_ms int, response_cap int) BridgeReply {
-    if (metadata.len_bytes() > 65536 || paged_len(abc) > 4194304 - 44 - metadata.len_bytes()) { return failure(-3) }
+    if (metadata.len_bytes() > 65536 || paged_len(abc) > 8388608 - 44 - metadata.len_bytes()) { return failure(-3) }
     if (timeout_ms <= 0 || timeout_ms > 10000 || response_cap < 44 || response_cap > 67108864) { return failure(-3) }
     if (exists(input_path.clone()) || exists(output_path.clone())) { return failure(-2) }
 

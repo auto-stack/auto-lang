@@ -589,7 +589,7 @@ impl PageWriter {
 
     fn count(&mut self, bytes: usize) {
         self.total = self.total.saturating_add(bytes);
-        if self.total.saturating_add(8) > crate::contract::MAX_INPUT_BYTES {
+        if self.total.saturating_add(8) > crate::contract::MAX_ABC_INPUT_BYTES {
             self.failure = Some(AbcDecodeError::Resource {
                 kind: ResourceKind::InputTooLarge,
                 message: "encoded ABC exceeds its original decode input limit".into(),
@@ -2794,7 +2794,7 @@ pub fn decode_abc(bytes: &[u8]) -> Result<DecodedAbc, AbcDecodeError> {
 /// live allowance. Wire input and table limits remain unchanged.
 pub fn decode_abc_limited(bytes: &[u8], maximum: usize) -> Result<DecodedAbc, AbcDecodeError> {
     let maximum = maximum.min(crate::contract::MAX_DECODED_MODULE_BYTES);
-    if bytes.len() > crate::contract::MAX_INPUT_BYTES {
+    if bytes.len() > crate::contract::MAX_ABC_INPUT_BYTES {
         return Err(AbcDecodeError::Resource {
             kind: ResourceKind::InputTooLarge,
             message: format!(

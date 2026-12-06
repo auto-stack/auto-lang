@@ -1,6 +1,7 @@
 use crate::abc::AbcDecodeError;
 use crate::contract::{
-    ResourceKind, SpanInfo, AV_PROFILE, MAX_DECODED_MODULE_BYTES, MAX_INPUT_BYTES,
+    ResourceKind, SpanInfo, AV_PROFILE, MAX_ABC_INPUT_BYTES, MAX_DECODED_MODULE_BYTES,
+    MAX_INPUT_BYTES,
     MAX_TABLE_ENTRIES, MAX_VERIFY_WALL, MAX_VERIFY_WORK_STEPS,
 };
 use crate::mir::*;
@@ -306,7 +307,7 @@ fn assemble_sections(sections: &[(u8, Vec<u8>)]) -> Result<Vec<u8>, AbcDecodeErr
         acc.checked_add(bytes.len())
             .ok_or_else(|| format_err("compact.encode.length", "section length overflow"))
     })?;
-    if total > MAX_INPUT_BYTES {
+    if total > MAX_ABC_INPUT_BYTES {
         return Err(resource_err(
             ResourceKind::InputTooLarge,
             format!("compact ABC length {total} exceeds {MAX_INPUT_BYTES}"),
@@ -990,7 +991,7 @@ fn decode_function(
 }
 
 pub fn decode_compact_abc(bytes: &[u8]) -> Result<DecodedCompactAbc, AbcDecodeError> {
-    if bytes.len() > MAX_INPUT_BYTES {
+    if bytes.len() > MAX_ABC_INPUT_BYTES {
         return Err(resource_err(
             ResourceKind::InputTooLarge,
             format!("input {} exceeds {MAX_INPUT_BYTES}", bytes.len()),
@@ -1749,7 +1750,7 @@ mod tests {
     #[test]
     fn av_wire_preallocation_budgets() {
         assert_eq!(
-            decode_compact_abc(&vec![0; MAX_INPUT_BYTES + 1])
+            decode_compact_abc(&vec![0; MAX_ABC_INPUT_BYTES + 1])
                 .unwrap_err()
                 .code(),
             "av.resource.input-size"

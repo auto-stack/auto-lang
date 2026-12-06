@@ -2,7 +2,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::io::{self, Read, Write};
 use std::time::Duration;
 
-pub const REQUEST_CAP: usize = ace_av_core::contract::MAX_INPUT_BYTES;
+pub const REQUEST_CAP: usize = ace_av_core::contract::MAX_ABC_INPUT_BYTES;
 pub const RESPONSE_CAP: usize = ace_native::config::MAX_REQUEST_OBJECTS_BYTES;
 pub const BUILD_BUDGET: Duration = Duration::from_secs(5);
 pub const HOSTED_BUILD_BUDGET: Duration = Duration::from_secs(180);
