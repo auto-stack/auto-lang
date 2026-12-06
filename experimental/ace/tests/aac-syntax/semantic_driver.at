@@ -98,6 +98,7 @@ use app.typecheck.operator_note
 use app.typecheck.undefined_type
 use app.typecheck.ambiguous_candidates
 use app.typecheck.instances_unsupported_source
+use app.typecheck.mut_receiver_place_error
 use app.foreign_contract.admit_foreign_provider
 use app.foreign_contract.foreign_authority_error
 use app.foreign_contract.foreign_callback_error
@@ -113,6 +114,9 @@ use app.instances_core.instance_inference_conflict
 use app.instances_core.instance_constraint
 use app.instances_core.instance_recursive
 use app.instances_core.instance_unsupported
+use app.instances_core.instance_unsolved_variable
+use app.instances_core.instance_pattern_unknown_arm
+use app.instances_core.instance_not_callable
 use app.instances_expand.rewrite_range
 use app.instances_expand.run_instance_pass
 use app.meta.fn_signature_line
@@ -125,6 +129,8 @@ use app.domains.domain_node_report
 use app.domains.project_sys_imports
 use app.domains.project_target_attributes
 use app.domains.system_target
+use app.desugar_source.run_desugar_pass
+use app.desugar_source.desugar_assemble
 use app.nominal_layout.type_recursive_layout_error
 use app.patterns.type_duplicate_pattern_error
 use app.patterns.type_exhaustive_error
@@ -259,6 +265,10 @@ fn diagnostic_stage(code int) Str {
     if (code == instance_inference_conflict()) { return " resolve arguments disagree on the inferred type parameter" }
     if (code == ambiguous_candidates()) { return " resolve several claimed specs provide this member" }
     if (code == instances_unsupported_source()) { return " resolve explicit instance arguments on a member that declares no parameters" }
+    if (code == mut_receiver_place_error()) { return " resolve a mutable method requires a named receiver local" }
+    if (code == instance_unsolved_variable()) { return " resolve cannot infer type parameter" }
+    if (code == instance_pattern_unknown_arm()) { return " resolve unknown variant arm in pattern" }
+    if (code == instance_not_callable()) { return " resolve the callee is not a function" }
     if (code == cte_undefined_macro()) { return " resolve the macro is not one of the known compile-time macros" }
     if (code == cte_in_name()) { return " resolve the target fact it names is not registered" }
     if (code == cte_in_budget()) { return " resolve the assembly loop exceeds its iteration budget" }
@@ -405,6 +415,10 @@ fn diagnostic_name(code int) Str {
     if (code == numeric_record_mismatch()) { return "source.type-mismatch" }
     if (code == operator_method_call()) { return "source.operator-method" }
     if (code == instance_inference_conflict()) { return "type-mismatch" }
+    if (code == mut_receiver_place_error()) { return "source.mut-receiver-place" }
+    if (code == instance_unsolved_variable()) { return "unsolved-variable" }
+    if (code == instance_pattern_unknown_arm()) { return "source.pattern-unknown-arm" }
+    if (code == instance_not_callable()) { return "source.not-callable" }
     return "internal.semantic"
 }
 
@@ -861,7 +875,7 @@ fn contains_instance_template(pg List<int>, ast List<List<int>>) bool {
 fn type_template_named(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, name Str) bool {
     var row = 0
     for (row < row_count(ast)) {
-        if (kind(pg, ast, row) == "type-item" && child_with_role(pg, ast, links, row, "type_params") >= 0) {
+        if ((kind(pg, ast, row) == "type-item" || kind(pg, ast, row) == "enum-item") && child_with_role(pg, ast, links, row, "type_params") >= 0) {
             let declared = child_with_role(pg, ast, links, row, "name")
             if (declared >= 0 && spelling(src, ast, declared) == name) { return true }
         }
@@ -929,20 +943,22 @@ fn expand_instances(pg List<int>, src List<List<int>>, ast List<List<int>>, base
         var hi = paged_len(src)
         if (module + 1 < paged_len(bases)) { hi = paged_get(bases, module + 1) }
         var text = rewrite_range(src, lo, hi, edits, arena)
-        var cursor = 0
-        var mi = 0
-        for (mi < module) {
-            cursor = cursor + 1 + paged_get(mod_insts, cursor)
-            mi = mi + 1
-        }
-        var count = paged_get(mod_insts, cursor)
-        var ii = 0
-        for (ii < count) {
-            let inst = paged_get(mod_insts, cursor + 1 + ii)
-            let ofs = paged_get(inst_meta, inst * 2)
-            let len = paged_get(inst_meta, inst * 2 + 1)
-            text = text + "\n" + span_text(inst_texts, ofs, ofs + len)
-            ii = ii + 1
+        if (paged_len(mod_insts) > 0) {
+            var cursor = 0
+            var mi = 0
+            for (mi < module) {
+                cursor = cursor + 1 + paged_get(mod_insts, cursor)
+                mi = mi + 1
+            }
+            var count = paged_get(mod_insts, cursor)
+            var ii = 0
+            for (ii < count) {
+                let inst = paged_get(mod_insts, cursor + 1 + ii)
+                let ofs = paged_get(inst_meta, inst * 2)
+                let len = paged_get(inst_meta, inst * 2 + 1)
+                text = text + "\n" + span_text(inst_texts, ofs, ofs + len)
+                ii = ii + 1
+            }
         }
         // Keep a root for every original module, even when its only item
         // was a template with no local demand.
@@ -1190,6 +1206,38 @@ fn project(steps int) Str {
     return project_tail(pg, src, ast, bases, roots, names, package.clone(), directory.clone(), mode.clone(), steps, ct_deadline, firsts, nullable, 0)
 }
 
+fn desugar_mir_sources(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, new_src List<List<int>>, new_ast List<List<int>>, new_bases List<List<int>>, new_roots List<List<int>>, steps int, firsts List<List<int>>, nullable List<List<int>>) Str {
+    var links = paged_new()
+    if (!build_child_index(ast, links)) { return "ERROR resource.ast\n" }
+    var fuel = List<int>.new()
+    fuel.push(steps)
+    let started = mono_ms()
+    if (started < 0i64) { return "ERROR os.clock\n" }
+    var deadline = started + 5000i64 + paged_len(src).to(i64) * 64i64
+    var edits = paged_new()
+    var arena = paged_new()
+    var mod_extras = paged_new()
+    var extras_arena = paged_new()
+    let status = run_desugar_pass(pg, ast, links, src, edits, arena, mod_extras, extras_arena, fuel, deadline)
+    if (status != 0) { return "ERROR " + diagnostic_name(status) + "\n" }
+    if (paged_len(edits) == 0 && paged_len(mod_extras) == 0) { return "none" }
+    var module = 0
+    for (module < paged_len(roots)) {
+        let lo = paged_get(bases, module)
+        var hi = paged_len(src)
+        if (module + 1 < paged_len(bases)) { hi = paged_get(bases, module + 1) }
+        let text = desugar_assemble(src, lo, hi, edits, arena, mod_extras, extras_arena, module)
+        if (text.len() == 0) { return "ERROR resource.semantic\n" }
+        let bytes = paged_from_flat(utf8_bytes(text))
+        var rows = paged_new()
+        let parse_error = source_rows(pg, bytes, module, rows, firsts, nullable)
+        if (parse_error.len() > 0) { return parse_error }
+        if (!append_source(bytes, rows, new_src, new_ast, new_bases, new_roots)) { return "ERROR resource.source\n" }
+        module = module + 1
+    }
+    return ""
+}
+
 // Everything after compile-time expansion: the instance pass over the
 // (possibly rewritten) modules, then the semantic passes. The stores are
 // passed by reference, so the caller keeps owning them.
@@ -1202,13 +1250,46 @@ fn project_tail(pg List<int>, src List<List<int>>, ast List<List<int>>, bases Li
         var new_roots = paged_new()
         let expanded = expand_instances(pg, src, ast, bases, roots, names, package.clone(), directory.len() > 0, new_src, new_ast, new_bases, new_roots, steps, firsts, nullable)
         if (expanded == "none") {
+            if (mode == "mir" && instances_on.len() == 0) {
+                var d_src = paged_new()
+                var d_ast = paged_new()
+                var d_bases = paged_new()
+                var d_roots = paged_new()
+                let des = desugar_mir_sources(pg, src, ast, bases, roots, d_src, d_ast, d_bases, d_roots, steps, firsts, nullable)
+                if (des.len() > 0 && des != "none") { return des }
+                if (des.len() == 0) {
+                    return observe(pg, d_src, d_ast, d_bases, d_roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable)
+                }
+            }
             return observe(pg, src, ast, bases, roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable)
         }
         if (expanded.len() > 0) { return expanded }
-        if (mode == "mir" && instances_on.len() == 0 && round < 3 && contains_instance_template(pg, new_ast)) {
+        if (mode == "mir" && instances_on.len() == 0 && round < 5 && contains_instance_template(pg, new_ast)) {
             return project_tail(pg, new_src, new_ast, new_bases, new_roots, names, package.clone(), directory.clone(), mode.clone(), steps, ct_deadline, firsts, nullable, round + 1)
         }
+        if (mode == "mir" && instances_on.len() == 0) {
+            var d_src = paged_new()
+            var d_ast = paged_new()
+            var d_bases = paged_new()
+            var d_roots = paged_new()
+            let des = desugar_mir_sources(pg, new_src, new_ast, new_bases, new_roots, d_src, d_ast, d_bases, d_roots, steps, firsts, nullable)
+            if (des.len() > 0 && des != "none") { return des }
+            if (des.len() == 0) {
+                return observe(pg, d_src, d_ast, d_bases, d_roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable)
+            }
+        }
         return observe(pg, new_src, new_ast, new_bases, new_roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable)
+    }
+    if (paged_len(roots) > 0 && mode == "mir" && instances_on.len() == 0) {
+        var d_src = paged_new()
+        var d_ast = paged_new()
+        var d_bases = paged_new()
+        var d_roots = paged_new()
+        let des = desugar_mir_sources(pg, src, ast, bases, roots, d_src, d_ast, d_bases, d_roots, steps, firsts, nullable)
+        if (des.len() > 0 && des != "none") { return des }
+        if (des.len() == 0) {
+            return observe(pg, d_src, d_ast, d_bases, d_roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable)
+        }
     }
     return observe(pg, src, ast, bases, roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable)
 }

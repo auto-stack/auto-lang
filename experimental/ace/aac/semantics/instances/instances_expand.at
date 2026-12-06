@@ -49,12 +49,14 @@ use app.instances_types.collect_type_templates
 use app.instances_types.nested_application
 use app.instances_types.run_type_pass
 use app.instances_types.single_param_template
+use app.instances_methods.run_method_pass
 use app.semantic_tree.child_with_kind
 use app.semantic_tree.child_with_role
 use app.semantic_tree.first_child
 use app.semantic_tree.end_of
 use app.semantic_tree.kind
 use app.semantic_tree.module_name_at
+use app.semantic_tree.next_sibling
 use app.semantic_tree.parent
 use app.semantic_tree.row_count
 use app.semantic_tree.source_id
@@ -164,7 +166,8 @@ fn concretize_annotation(pg List<int>, ast List<List<int>>, links List<List<int>
     if (inner < 0) {
         inner = token
         for (kind(pg, ast, inner) == "type-arg" || kind(pg, ast, inner) == "type-arg-tail") {
-            let sub = first_child(links, inner)
+            var sub = first_child(links, inner)
+            if (sub >= 0 && kind(pg, ast, sub) == "comma") { sub = next_sibling(links, sub) }
             if (sub < 0) { return instance_arity() }
             inner = sub
         }
@@ -280,10 +283,18 @@ fn concrete_fn_text(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
         let bstart = start_of(ast, brow)
         let in_body = bstart >= sig_end && bstart < body_end
         let bkind = kind(pg, ast, brow)
-        if (in_body && (bkind == "generic-ty" || bkind == "typed-ctor-expr")) {
+        if (in_body && (bkind == "generic-ty" || bkind == "typed-ctor-expr" || bkind == "generic-atom")) {
             let nested = nested_application(pg, ast, links, brow, fuel, deadline)
             if (nested < 0) { return "" }
-            if (nested == 0) {
+            var is_builtin_atom = false
+            if (bkind == "generic-atom") {
+                let ghead = child_with_role(pg, ast, links, brow, "name")
+                if (ghead >= 0) {
+                    let gname = spelling(src, ast, ghead)
+                    if (gname == "List" || gname == "Option" || gname == "Result" || gname == "Future" || gname == "Iter") { is_builtin_atom = true }
+                }
+            }
+            if (nested == 0 && !is_builtin_atom) {
                 let concrete = concrete_application_name(pg, ast, links, src, tpls, tpl_stride(), decl_order, decl_names, tpl, values, rec_dir, rec_arena, brow, fuel, deadline)
                 if (concrete.len() == 0) { return "" }
                 let ofs = paged_len(arena)
@@ -295,8 +306,10 @@ fn concrete_fn_text(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
                 }
                 var open = start_of(ast, brow)
                 var close = end_of(ast, brow)
-                if (bkind == "typed-ctor-expr") {
-                    let head = child_with_role(pg, ast, links, brow, "ty")
+                if (bkind == "typed-ctor-expr" || bkind == "generic-atom") {
+                    var head_role = "ty"
+                    if (bkind == "generic-atom") { head_role = "name" }
+                    let head = child_with_role(pg, ast, links, brow, head_role)
                     let bargs = child_with_role(pg, ast, links, brow, "args")
                     if (head < 0 || bargs < 0) { return "" }
                     open = start_of(ast, head)
@@ -336,6 +349,63 @@ fn concrete_fn_text(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
                         }
                     }
                 } else {
+                    if (in_body && bkind == "arm-qual") {
+                        let q_tok = first_child(links, brow)
+                        if (q_tok >= 0) {
+                            var is_at = parent(ast, brow)
+                            for (is_at >= 0) {
+                                let ik = kind(pg, ast, is_at)
+                                if (ik == "is-stmt" || ik == "agg-is-stmt" || ik == "is-expr") { break }
+                                is_at = parent(ast, is_at)
+                            }
+                            if (is_at >= 0) {
+                                var scr = child_with_role(pg, ast, links, is_at, "scrutinee")
+                                var uw = 0
+                                for (scr >= 0 && uw < 8) {
+                                    let sk = kind(pg, ast, scr)
+                                    if (sk == "expr" || sk == "unary-expr" || sk == "postfix-expr" || sk == "atom-expr" || sk == "condition-expr" || sk == "condition-unary" || sk == "condition-postfix" || sk == "condition-atom") {
+                                        scr = first_child(links, scr)
+                                        uw = uw + 1
+                                        continue
+                                    }
+                                    break
+                                }
+                                if (scr >= 0 && kind(pg, ast, scr) == "ident") {
+                                    let scr_nm = spelling(src, ast, scr)
+                                    var ps = 0
+                                    for (ps < paged_len(slots)) {
+                                        let pnm = child_with_role(pg, ast, links, paged_get(slots, ps), "name")
+                                        if (pnm >= 0 && spelling(src, ast, pnm) == scr_nm) {
+                                            let pann = child_with_role(pg, ast, links, paged_get(slots, ps), "ty")
+                                            if (pann >= 0) {
+                                                var gty = child_with_role(pg, ast, links, pann, "generic")
+                                                if (gty < 0 && kind(pg, ast, pann) == "generic-ty") { gty = pann }
+                                                if (gty >= 0 && kind(pg, ast, gty) == "generic-ty") {
+                                                    let gn = child_with_role(pg, ast, links, gty, "name")
+                                                    if (gn >= 0 && spelling(src, ast, gn) == spelling(src, ast, q_tok)) {
+                                                        let concrete = concrete_application_name(pg, ast, links, src, tpls, tpl_stride(), decl_order, decl_names, tpl, values, rec_dir, rec_arena, gty, fuel, deadline)
+                                                        if (concrete.len() > 0) {
+                                                            let ofs = paged_len(arena)
+                                                            let bytes = utf8_bytes(concrete)
+                                                            var b = 0
+                                                            for (b < bytes.len()) {
+                                                                paged_push(arena, bytes.get(b))
+                                                                b = b + 1
+                                                            }
+                                                            let inserted = insert_edit(edits, start_of(ast, q_tok), end_of(ast, q_tok), ofs, bytes.len(), fuel, deadline)
+                                                            if (inserted != 0) { return "" }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            break
+                                        }
+                                        ps = ps + 1
+                                    }
+                                }
+                            }
+                        }
+                    }
                     // Direct or explicit recursive self-call inside the template body (`same(n-1, x)` or `same<T>(n-1, x)`).
                     if (in_body && (bkind == "call" || bkind == "generic-call")) {
                         var self_tok = -1
@@ -517,9 +587,11 @@ pub fn run_instance_pass(pg List<int>, ast List<List<int>>, links List<List<int>
     let cataloged = collect_type_decls(pg, ast, links, src, tdecls, fuel, deadline)
     if (cataloged != 0) { return cataloged }
     if (count == 0) {
-        // Type templates (`type Box<T> { .. }`) are monomorphized by the same
-        // rewrite, with no function instance to materialize.
-        return run_type_pass(pg, ast, links, src, tpls, tpl_stride(), module_total, decl_order, decl_names, paged_new(), paged_new(), paged_new(), edits, arena, inst_texts, inst_meta, mod_insts, lines, modules, rec_dir, rec_args, rec_arena, fuel, deadline)
+        // Type templates (`type Box<T> { .. }`) and method templates are
+        // monomorphized by the same rewrite, with no free function instance.
+        let tr = run_type_pass(pg, ast, links, src, tpls, tpl_stride(), module_total, decl_order, decl_names, paged_new(), paged_new(), paged_new(), edits, arena, inst_texts, inst_meta, mod_insts, lines, modules, rec_dir, rec_args, rec_arena, fuel, deadline)
+        if (tr != 0) { return tr }
+        return run_method_pass(pg, ast, links, src, tpls, tpl_stride(), module_total, decl_order, decl_names, edits, arena, inst_texts, inst_meta, mod_insts, lines, rec_dir, rec_args, rec_arena, fuel, deadline)
     }
     var hex_bytes = paged_new()
     var z = 0
@@ -694,5 +766,7 @@ pub fn run_instance_pass(pg List<int>, ast List<List<int>>, links List<List<int>
         d = d + demand_stride_of(demands, d)
         di = di + 1
     }
-    return run_type_pass(pg, ast, links, src, tpls, tpl_stride(), module_total, decl_order, decl_names, demands, inst_tpl, demand_instance, edits, arena, inst_texts, inst_meta, mod_insts, lines, modules, rec_dir, rec_args, rec_arena, fuel, deadline)
+    let tr2 = run_type_pass(pg, ast, links, src, tpls, tpl_stride(), module_total, decl_order, decl_names, demands, inst_tpl, demand_instance, edits, arena, inst_texts, inst_meta, mod_insts, lines, modules, rec_dir, rec_args, rec_arena, fuel, deadline)
+    if (tr2 != 0) { return tr2 }
+    return run_method_pass(pg, ast, links, src, tpls, tpl_stride(), module_total, decl_order, decl_names, edits, arena, inst_texts, inst_meta, mod_insts, lines, rec_dir, rec_args, rec_arena, fuel, deadline)
 }

@@ -296,7 +296,7 @@ fn build_declarations(pg List<int>, ast List<List<int>>, links List<List<int>>, 
                 let scope = decl_scope(pg, ast, links, scopes, row, node_kind)
                 var index = -1
                 if (scope >= 0) {
-                    if (node_kind == function_decl() && (kind(pg, ast, scope) == "type-item" || kind(pg, ast, scope) == "ext-item")) { node_kind = method_decl() }
+                    if (node_kind == function_decl() && (kind(pg, ast, scope) == "type-item" || kind(pg, ast, scope) == "ext-item" || kind(pg, ast, scope) == "enum-item")) { node_kind = method_decl() }
                     index = paged_get(heads, scope)
                 }
                 if (node_kind == method_decl() && kind(pg, ast, name) == "op-name" && scope >= 0 && kind(pg, ast, scope) == "type-item") {

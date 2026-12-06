@@ -163,13 +163,14 @@ pub fn object_duplicate_error() int { return -122 }
 pub fn operator_unbound() int { return -123 }
 pub fn numeric_record_mismatch() int { return -124 }
 pub fn operator_method_call() int { return -125 }
+pub fn mut_receiver_place_error() int { return -128 }
 
 // The type an `ext` block extends, through its `ty` name.
 fn ext_owner_type(pg List<int>, ast List<List<int>>, links List<List<int>>, uses List<List<int>>, ext_row int) int {
     let ty = child_with_role(pg, ast, links, ext_row, "ty")
     if (ty < 0) { return -1 }
     let target = paged_get(uses, ty)
-    if (target < 0 || target >= row_count(ast) || kind(pg, ast, target) != "type-item") { return -1 }
+    if (target < 0 || target >= row_count(ast) || (kind(pg, ast, target) != "type-item" && kind(pg, ast, target) != "enum-item")) { return -1 }
     return target
 }
 
@@ -620,12 +621,12 @@ fn method_owner_type(pg List<int>, ast List<List<int>>, links List<List<int>>, u
     var at = parent(ast, method_row)
     for (at >= 0) {
         let k = kind(pg, ast, at)
-        if (k == "type-item") { return at }
+        if (k == "type-item" || k == "enum-item") { return at }
         if (k == "ext-item") {
             let ty = child_with_role(pg, ast, links, at, "ty")
             if (ty >= 0) {
                 let target = paged_get(uses, ty)
-                if (target >= 0 && kind(pg, ast, target) == "type-item") { return target }
+                if (target >= 0 && (kind(pg, ast, target) == "type-item" || kind(pg, ast, target) == "enum-item")) { return target }
             }
             return -1
         }
@@ -1070,8 +1071,9 @@ fn member_definition(pg List<int>, ast List<List<int>>, links List<List<int>>, s
         let category = decl_category(declarations, row)
         if (category == field_decl() || category == method_decl()) {
             let form = parent(ast, row)
-            var enclosing_type = field_owner(ast, row)
-            if (category == method_decl() && enclosing_type >= 0) { enclosing_type = parent(ast, enclosing_type) }
+            var enclosing_type = -1
+            if (category == field_decl()) { enclosing_type = field_owner(ast, row) }
+            if (category == method_decl()) { enclosing_type = method_owner_type(pg, ast, links, uses, row) }
             if (enclosing_type == owner && spelling(src, ast, decl_name(declarations, row)) == name) {
                 if (category == field_decl() && !static_receiver) { return row }
                 if (category == method_decl()) {
@@ -2338,7 +2340,7 @@ fn validate_indirect(pg List<int>, ast List<List<int>>, links List<List<int>>, f
         if (arg >= 0) {
             let value = first_child(links, arg)
             if (value < 0 || chain == 0 || kind(pg, ast, value) == "named-arg") { return failure(errors, arg, type_argument()) }
-            if (paged_get(facts, value) != type_first(types, chain)) { return failure(errors, value, type_argument()) }
+            if (!fits_argument_lane(pg, ast, links, facts, value, type_first(types, chain))) { return failure(errors, value, type_argument()) }
             chain = type_second(types, chain)
         }
         child = next_sibling(links, child)
@@ -2441,15 +2443,19 @@ fn validate(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<L
                 let pf = call_postfix(pg, ast, links, qrow)
                 if (pf >= 0) {
                     let atom = first_child(links, pf)
+                    let first_step = next_sibling(links, atom)
+                    let chained_recv = first_step >= 0 && next_sibling(links, first_step) >= 0
                     var recv_ident = atom
                     if (recv_ident >= 0 && kind(pg, ast, recv_ident) != "ident") { recv_ident = first_child(links, recv_ident) }
-                    if (recv_ident >= 0 && kind(pg, ast, recv_ident) == "ident") {
+                    if (!chained_recv && recv_ident >= 0 && kind(pg, ast, recv_ident) == "ident") {
                         let rdecl = paged_get(uses, recv_ident)
                         if (rdecl >= 0) {
                             let rcat = decl_category(declarations, rdecl)
                             let mut_ok = rcat == local_var_decl() || rcat == global_var_decl() || (rcat == parameter_decl() && param_is_mut(pg, ast, links, rdecl))
                             if (!mut_ok) { return failure(errors, recv_ident, bind_immutable()) }
                         }
+                    } else {
+                        return failure(errors, pf, mut_receiver_place_error())
                     }
                 }
             }

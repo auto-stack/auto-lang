@@ -18,6 +18,7 @@ use app.binding.take_step
 use app.digest.hex_bytes
 use app.digest.utf8_bytes
 use app.instances_core.annotation_code
+use app.instances_core.application_code
 use app.instances_core.collect_type_decls
 use app.instances_core.decl_kind
 use app.instances_core.decl_name_token
@@ -539,16 +540,23 @@ fn solve_param_arg(pg List<int>, ast List<List<int>>, links List<List<int>>, src
                     let member = child_with_role(pg, ast, links, step, "member")
                     if (member >= 0 && spelling(src, ast, member) == "clone" && paged_len(path) == 0) { return ty_owned_text() }
                 }
-                // `List<T>.new(...)` -> `List<T>`.
+                // `List<T>.new(...)` -> `List<T>`, or `Pair<int, int>.Both(...)` -> `Pair_i32_i32`.
                 if (inner >= 0 && kind(pg, ast, inner) == "generic-atom") {
                     let gname = child_with_role(pg, ast, links, inner, "name")
                     let gargs = child_with_role(pg, ast, links, inner, "args")
-                    if (gname >= 0 && gargs >= 0 && spelling(src, ast, gname) == "List") {
+                    if (gname >= 0 && gargs >= 0) {
                         var elem_codes = paged_new()
                         let elem = type_args_codes(pg, ast, links, src, dir, gargs, elem_codes, tpls, tpl_stride(), -1, paged_new(), paged_new(), paged_new(), rec_dir, rec_args, rec_arena, fuel, deadline)
                         if (elem == -100) { return -100 }
                         if (elem < 0) { return -1 }
-                        if (paged_len(path) == 0 && paged_len(elem_codes) == 1) { return list_code_of(paged_get(elem_codes, 0)) }
+                        let head_text = spelling(src, ast, gname)
+                        if (head_text == "List") {
+                            if (paged_len(path) == 0 && paged_len(elem_codes) == 1) { return list_code_of(paged_get(elem_codes, 0)) }
+                            return -1
+                        }
+                        let code = application_code(head_text, elem_codes, rec_dir, rec_args, rec_arena, fuel, deadline)
+                        if (code == -100) { return -100 }
+                        if (code >= 0) { return descend_code(rec_dir, rec_args, code, path, 0) }
                         return -1
                     }
                 }
@@ -573,6 +581,48 @@ fn solve_param_arg(pg List<int>, ast List<List<int>>, links List<List<int>>, src
     }
     if (nk == "ident") {
         return local_let_code(pg, ast, links, src, tpls, targets, dir, decl_order, decl_names, node, path, rec_dir, rec_args, rec_arena, depth, fuel, deadline)
+    }
+    return -1
+}
+
+fn result_context_code(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, dir List<List<int>>, row int, tpls List<List<int>>, decl_order List<List<int>>, decl_names List<List<int>>, rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, fuel List<int>, deadline i64) int {
+    var at = parent(ast, row)
+    var depth = 0
+    for (at >= 0 && depth < 10) {
+        if (!take_step(fuel, deadline)) { return -100 }
+        let ak = kind(pg, ast, at)
+        if (ak == "let-stmt" || ak == "var-stmt") {
+            let ann = child_with_role(pg, ast, links, at, "ann")
+            if (ann < 0) { return -1 }
+            var empty_values = paged_new()
+            return resolve_type_code(pg, ast, links, src, dir, ann, tpls, tpl_stride(), -1, decl_order, decl_names, empty_values, rec_dir, rec_args, rec_arena, 0, fuel, deadline)
+        }
+        if (ak == "return-stmt") {
+            var fn_at = parent(ast, at)
+            for (fn_at >= 0) {
+                if (!take_step(fuel, deadline)) { return -100 }
+                let fk = kind(pg, ast, fn_at)
+                if (fk == "fn-item" || fk == "fn-tail" || fk == "view-method" || fk == "static-method") {
+                    var sig = fn_at
+                    if (fk != "fn-tail") {
+                        let tail = child_with_kind(pg, ast, links, fn_at, "fn-tail")
+                        if (tail >= 0) { sig = tail }
+                    }
+                    let ret = child_with_role(pg, ast, links, sig, "ty")
+                    if (ret < 0) { return -1 }
+                    var empty_values = paged_new()
+                    return resolve_type_code(pg, ast, links, src, dir, ret, tpls, tpl_stride(), -1, decl_order, decl_names, empty_values, rec_dir, rec_args, rec_arena, 0, fuel, deadline)
+                }
+                fn_at = parent(ast, fn_at)
+            }
+            return -1
+        }
+        if (ak == "expr" || ak == "unary-expr" || ak == "atom-expr" || ak == "postfix-expr" || ak == "condition-expr" || ak == "condition-unary" || ak == "condition-postfix" || ak == "condition-atom") {
+            at = parent(ast, at)
+            depth = depth + 1
+            continue
+        }
+        break
     }
     return -1
 }
@@ -669,22 +719,33 @@ pub fn discover_demands(pg List<int>, ast List<List<int>>, links List<List<int>>
                     if (decl_kind(decl_order, tpl, position) != tp_type()) { return instance_arity() }
                     let tp_name = spelling(src, ast, decl_name_token(decl_names, tpl, position))
                     let arg_idx = param_slot_for_type(pg, ast, links, src, fn_row, tp_name.clone(), position)
-                    if (arg_idx < 0 || arg_idx >= paged_len(arg_values)) { return instance_arity() }
-                    // Shape-aware solving: the annotation path from the
-                    // parameter root to the type parameter (`Box<Box<T>>`
-                    // names [0, 0]) picks the argument's matching lane.
-                    let ann = param_ann_at(pg, ast, links, fn_row, arg_idx)
                     var solved = -1
-                    if (ann >= 0) {
-                        var path = paged_new()
-                        let found = find_param_path(pg, ast, links, src, ann, tp_name, path, fuel, deadline)
-                        if (found == -100) { return -100 }
-                        if (found == 1) {
-                            solved = solve_param_arg(pg, ast, links, src, tpls, targets, dir, decl_order, decl_names, paged_get(arg_values, arg_idx), path, rec_dir, rec_args, rec_arena, 0, fuel, deadline)
+                    if (arg_idx >= 0 && arg_idx < paged_len(arg_values)) {
+                        // Shape-aware solving: the annotation path from the
+                        // parameter root to the type parameter (`Box<Box<T>>`
+                        // names [0, 0]) picks the argument's matching lane.
+                        let ann = param_ann_at(pg, ast, links, fn_row, arg_idx)
+                        if (ann >= 0) {
+                            var path = paged_new()
+                            let found = find_param_path(pg, ast, links, src, ann, tp_name, path, fuel, deadline)
+                            if (found == -100) { return -100 }
+                            if (found == 1) {
+                                solved = solve_param_arg(pg, ast, links, src, tpls, targets, dir, decl_order, decl_names, paged_get(arg_values, arg_idx), path, rec_dir, rec_args, rec_arena, 0, fuel, deadline)
+                            }
                         }
-                    }
-                    if (solved == -1) {
-                        solved = solve_call_arg(pg, ast, links, src, tpls, targets, paged_get(arg_values, arg_idx), 0, fuel, deadline)
+                        if (solved == -1) {
+                            solved = solve_call_arg(pg, ast, links, src, tpls, targets, paged_get(arg_values, arg_idx), 0, fuel, deadline)
+                        }
+                    } else {
+                        let ret_ann = child_with_role(pg, ast, links, fn_sig, "ty")
+                        if (ret_ann >= 0) {
+                            var rpath = paged_new()
+                            let rfound = find_param_path(pg, ast, links, src, ret_ann, tp_name.clone(), rpath, fuel, deadline)
+                            if (rfound == -100) { return -100 }
+                            if (rfound == 1 && paged_len(rpath) == 0) {
+                                solved = result_context_code(pg, ast, links, src, dir, row, tpls, decl_order, decl_names, rec_dir, rec_args, rec_arena, fuel, deadline)
+                            }
+                        }
                     }
                     if (solved == -100) { return -100 }
                     if (solved < 0) { return instance_arity() }

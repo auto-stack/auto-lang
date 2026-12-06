@@ -1343,7 +1343,7 @@ fn enclosing_type_item(pg List<int>, ast List<List<int>>, links List<List<int>>,
     var at = parent(ast, row)
     for (at >= 0) {
         let k = kind(pg, ast, at)
-        if (k == "type-item") { return at }
+        if (k == "type-item" || k == "enum-item") { return at }
         if (k == "ext-item") {
             let ty = child_with_role(pg, ast, links, at, "ty")
             if (ty >= 0) { return paged_get(uses, ty) }
@@ -3095,7 +3095,7 @@ fn scrutinee_row(links List<List<int>>, uses List<List<int>>, node int, fuel Lis
     for (paged_len(pending) > 0) {
         let row = paged_pop(pending)
         if (!take_step(fuel, deadline)) { return -1 }
-        if (row >= 0 && paged_get(uses, row) >= 0) { return row }
+        if (row >= 0 && (paged_get(uses, row) >= 0 || paged_get(uses, row) == self_ref())) { return row }
         var child = first_child(links, row)
         for (child >= 0) {
             paged_push(pending, child)
@@ -3734,11 +3734,17 @@ fn lower_enum_match(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
     if (scrutinee < 0) { return hir_unsupported() }
     let binding = scrutinee_row(links, uses, scrutinee, fuel, deadline)
     if (binding < 0) { return hir_unsupported() }
-    let root = paged_get(uses, binding)
+    var root = paged_get(uses, binding)
     let lane = paged_get(facts, binding)
     var value = paged_get(expression_ids, scrutinee)
     if (value < 0) { value = descendant_expression(links, expression_ids, scrutinee) }
-    if (root < 0 || value < 0 || !local_definition(decl_category(declarations, root))) { return hir_unsupported() }
+    if (root == self_ref()) {
+        if (owner < 0 || decl_category(declarations, owner) != method_decl() || kind(pg, ast, parent(ast, owner)) == "static-method") { return hir_unsupported() }
+        root = row_count(ast) * 15 + owner
+    } else {
+        if (root < 0 || !local_definition(decl_category(declarations, root))) { return hir_unsupported() }
+    }
+    if (value < 0) { return hir_unsupported() }
     if (!is_enum(records, lane)) { return hir_unsupported() }
     var arm_rows = paged_new()
     var arm_indices = paged_new()
@@ -3804,12 +3810,14 @@ fn lower_enum_match(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
                     inner = next_sibling(links, inner)
                 }
                 if (counted == 1 && only >= 0) {
-                    body = only
+                    var candidate = only
                     // A statement in a block sits in a `stmt` wrapper.
                     if (kind(pg, ast, only) == "stmt") {
                         let held = first_child(links, only)
-                        if (held >= 0 && next_sibling(links, held) < 0) { body = held }
+                        if (held >= 0 && next_sibling(links, held) < 0) { candidate = held }
                     }
+                    let ck = kind(pg, ast, candidate)
+                    if (ck == "return-stmt" || ck == "expr-stmt") { body = candidate }
                 }
             }
             paged_push(arm_rows, arm)
@@ -3915,8 +3923,9 @@ fn lower_enum_match(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
         if (kind(pg, ast, abody) == "block") { queue_block(pending, abody, first_child(links, abody), loop_id) }
         // Where a failed test continues: the chain's next block, or the last
         // arm's own block.
+        let non_exhaustive_fallthrough = !has_wild && total < enum_arm_count(records, lane)
         var otherwise = -1
-        if (i + 1 == total - 1) {
+        if (!non_exhaustive_fallthrough && i + 1 == total - 1) {
             if (kind(pg, ast, last_body) == "block") {
                 otherwise = last_body
             } else {
@@ -3929,7 +3938,7 @@ fn lower_enum_match(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
                 paged_set(last_built, dup, 1)
             }
         }
-        if (i + 1 == total) {
+        if (!non_exhaustive_fallthrough && i + 1 == total) {
             // A single arm covers the whole enum: its test always holds, and
             // the else edge is an unreachable return, so the owner keeps one
             // exit. Only a unit or i32 result has a value to return there.
@@ -3943,7 +3952,7 @@ fn lower_enum_match(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
             otherwise = clone + 6
             append_block(blocks, otherwise, owner, return_exit(), -1, unreachable_value)
         }
-        if (i + 1 < total - 1) {
+        if ((!non_exhaustive_fallthrough && i + 1 < total - 1) || (non_exhaustive_fallthrough && i + 1 < total)) {
             otherwise = count * 96 + paged_get(arm_rows, i + 1) * 64 + dup * 8 + 4
             paged_push(work_arm, i + 1)
             paged_push(work_block, otherwise)
@@ -7155,7 +7164,7 @@ fn supported_source_item(pg List<int>, ast List<List<int>>, links List<List<int>
         let actual = first_child(links, body)
         if (actual < 0) { return false }
         let form = kind(pg, ast, actual)
-        return form == "fn-item" || form == "use-tail-p" || form == "type-item" || form == "spec-item" || form == "ext-item" || global_category(decl_category(declarations, actual))
+        return form == "fn-item" || form == "use-tail-p" || form == "type-item" || form == "enum-item" || form == "spec-item" || form == "ext-item" || global_category(decl_category(declarations, actual))
     }
     if (node_kind == "script-item") {
         // PLAN-1142 T-04: a program written at the top level parses as one

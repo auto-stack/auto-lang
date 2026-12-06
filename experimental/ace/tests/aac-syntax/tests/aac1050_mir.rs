@@ -2334,4 +2334,198 @@ fn plan1252_t02b2_list_hof_chain_map_reduce_any_all_find_in_av() {
     ));
 }
 
+#[test]
+fn plan1252_t02b3_template_methods_and_mut_writeback_in_av() {
+    let source = r#"type Math {
+    base int
+    mut fn add<T>(x T) int { .base = .base + x; return .base }
+    static fn scale<T, const N u32>(x T) T { return x * N }
+    fn inner<T>(x T) int { return .base + x }
+    fn unused<T>(x T) int { return unknown(x) }
+}
+ext Math { fn fwd<U>(x U) int { return self.inner<U>(x) } }
+type Rec { base int; fn rec_add<T>(x T) int { if x == 0 { return .base }; return self.rec_add(x - 1) + 1 } }
+type A { base int; fn adapt<T>(x T) int { return .base + x } }
+type B { base int; fn adapt<T>(x T) int { if x { return .base }; return 0 } }
+type Box<T> { v T; fn add<U>(x U) int { return .v + x } }
+enum Data { Val(int); Empty; fn pick<T>(x T) T { return x } }
+type Factory { seed int; fn answer<T>() T { return .seed } }
+fn free_ans<T>() T { return 42 }
+type Num { v int; fn get() int { return .v } }
+ext Num { fn bump() { .v = .v + 1 } }
+type P { n int }
+fn bump_p(mut p P) { p.n = p.n + 2 }
+fn main() int {
+    var m = Math(10)
+    let r1 = m.add(5)
+    if r1 != 15 || m.base != 15 { return 1 }
+    if Math.scale<int, 2>(21) != 42 { return 2 }
+    if Math(20).fwd(22) != 42 { return 3 }
+    if Rec(20).rec_add(5) != 25 { return 4 }
+    if A(20).adapt(2) + B(20).adapt(true) != 42 { return 5 }
+    if (Box<int> { v: 20 }).add(22) != 42 { return 6 }
+    let d = Data.Val(5)
+    if d.pick(42) != 42 { return 7 }
+    let fa int = free_ans()
+    let fb int = Factory(42).answer()
+    if fa != 42 || fb != 42 { return 8 }
+    var num = Num(5)
+    num.bump()
+    if num.get() != 6 { return 9 }
+    var p = P(40)
+    bump_p(p.mut)
+    return p.n
+}"#;
+    let abc = run(source.as_bytes()).expect("template methods and mut write-back MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+}
+
+#[test]
+fn plan1252_t02b3_generic_and_multipayload_enums_in_av() {
+    let source = r#"pub enum Bag<T, E> {
+    Hit T
+    Miss E
+    fn is_hit() bool {
+        is self {
+            Bag.Hit -> return true
+        }
+        return false
+    }
+}
+enum Pair<T, E> {
+    Both(T, E)
+    Empty
+    fn both() bool { is self { Pair.Both -> return true }; return false }
+}
+enum Box<T> { Full T; Empty; fn take<U>(x U) U { return x } }
+enum NamedBox<T> { Full { a T; b int }; Empty }
+enum Answer { Yes { code int, text Str }; No }
+fn make_pair() Pair<int, int> { return Pair.Both(19, 23) }
+fn first_pair<T>(p Pair<T, T>) T { is p { Pair.Both(a, b) -> return a; Pair.Empty -> return 0 } }
+fn main() int {
+    let bh = Bag.Hit(42)
+    let bm = Bag.Miss("nope")
+    if !bh.is_hit() || bm.is_hit() { return 1 }
+    let p1 = Pair.Both(19, 23)
+    is p1 { Pair.Both(a, b) -> { if a + b != 42 { return 2 } }; Pair.Empty -> return 2 }
+    let p2 = Pair<int, str>.Empty
+    if p2.both() { return 3 }
+    let p3 = Pair<int, int>.Both(19, 23)
+    is p3 { Pair.Both(a, b) -> { if a + b != 42 { return 4 } }; Pair.Empty -> return 4 }
+    let p4 Pair<int, int> = Pair.Both(19, 23)
+    is p4 { Pair.Both(a, b) -> { if a + b != 42 { return 5 } }; Pair.Empty -> return 5 }
+    let q = Box.Full("test".clone())
+    is q { Box.Full(s) -> { if s.len() != 4 { return 6 } }; Box.Empty -> return 6 }
+    if Box.Full(1).take(42) != 42 { return 7 }
+    let nb = NamedBox.Full(b: 2, a: 40)
+    is nb { NamedBox.Full(a, b) -> { if a + b != 42 { return 8 } }; NamedBox.Empty -> return 8 }
+    let mk = make_pair()
+    is mk { Pair.Both(a, b) -> { if a + b != 42 { return 9 } }; Pair.Empty -> return 9 }
+    if first_pair(Pair<int, int>.Both(42, 0)) != 42 { return 10 }
+    let ps = Pair<int, str>.Both(41, "s")
+    is ps { Pair.Both(a, s) -> { if a + s.len() != 42 { return 11 } }; Pair.Empty -> return 11 }
+    let ans = Answer.Yes(code: 42, text: "ok")
+    is ans { Answer.Yes(code, text) -> { if text == "ok" { return code } }; Answer.No -> return 0 }
+    return 0
+}"#;
+    let abc = run(source.as_bytes()).expect("generic and multi-payload enums MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+}
+
+#[test]
+fn plan1252_t02b3_template_and_enum_negative_controls() {
+    let c200 = r#"type Math { base int; mut fn add<T>(x T) int { .base = .base + x; return .base } }
+fn main() int { return Math(20).add(22) }"#;
+    let e200 = run(c200.as_bytes()).expect_err("200 mut-receiver-place");
+    assert!(e200.contains("source.mut-receiver-place"), "got: {e200}");
+
+    let c205 = r#"type Math { base int; static fn twice<T>(x T) T { return x * 2 } }
+fn main() int { return Math(0).twice(21) }"#;
+    let e205 = run(c205.as_bytes()).expect_err("205 not-callable");
+    assert!(e205.contains("source.not-callable"), "got: {e205}");
+
+    let c210 = r#"type Math { base int; fn add(x int) int { return .base + x } }
+fn main() int { return Math(20).add<int>(22) }"#;
+    let e210 = run(c210.as_bytes()).expect_err("210 instances-unsupported");
+    assert!(e210.contains("source.instances-unsupported"), "got: {e210}");
+
+    let c215 = r#"type Math { base int; static fn scale<T, const N u32>(x T) T { return x * N } }
+fn main() int { return Math.scale<2, int>(21) }"#;
+    let e215 = run(c215.as_bytes()).expect_err("215 instances-argument-kind");
+    assert!(e215.contains("source.instances-argument-kind"), "got: {e215}");
+
+    let c265 = r#"enum Pair<T> { Both(T, T) }
+fn main() int { let p = Pair.Both(42, true); return 0 }"#;
+    let e265 = run(c265.as_bytes()).expect_err("265 type-mismatch");
+    assert!(e265.contains("type-mismatch"), "got: {e265}");
+
+    let c270 = r#"enum Pair<T, E> { Both(T, E); Empty }
+fn main() int { let p = Pair<int>.Both(19, 23); return 42 }"#;
+    let e270 = run(c270.as_bytes()).expect_err("270 type-arity-mismatch");
+    assert!(e270.contains("type-arity-mismatch"), "got: {e270}");
+
+    let c275 = r#"enum Box<T> { Full T; Empty; fn take(x T) T { return x } }
+fn main() int { let b = Box.Empty; return b.take(42) }"#;
+    let e275 = run(c275.as_bytes()).expect_err("275 unsolved-variable");
+    assert!(e275.contains("unsolved-variable"), "got: {e275}");
+
+    let c280 = r#"enum Bag<T> { Hit T }
+enum Other<T> { Hit T }
+fn main() int { let x = Bag.Hit(42); is x { Other.Hit(v) -> return v }; return 0 }"#;
+    let e280 = run(c280.as_bytes()).expect_err("280 source.pattern-unknown-arm");
+    assert!(e280.contains("source.pattern-unknown-arm"), "got: {e280}");
+
+    let c120 = r#"type P { n int; mut fn bump() { self.n = self.n + 2 } }
+fn main() int { let p = P(40); p.bump(); return p.n }"#;
+    let e120 = run(c120.as_bytes()).expect_err("120 verify.immutable-write");
+    assert!(e120.contains("verify.immutable-write"), "got: {e120}");
+}
+
+#[test]
+fn plan1252_t02b3_cross_module_template_method_in_av() {
+    let dir = std::env::temp_dir().join("plan1252_t02b3_mod_method");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("create temp dir");
+    std::fs::write(
+        dir.join("main.at"),
+        "use lib.Counter\nuse lib.initial\nfn main() int { let n = initial(); return (Counter { base: n }).add<int>(23) }\n",
+    )
+    .expect("write main.at");
+    std::fs::write(
+        dir.join("lib.at"),
+        "pub type Counter { base int; fn add<T>(x T) int { return .base + x } }\npub fn initial() int { return (Counter { base: 16 }).add(3) }\n",
+    )
+    .expect("write lib.at");
+    let native_dir = std::env::var_os("AAC1047_NATIVE_DIR").expect("set AAC1047_NATIVE_DIR");
+    let exe_path = std::path::PathBuf::from(&native_dir).join("aac1047-driver.exe");
+    let out_path = dir.join("out.txt");
+    let abc_path = dir.join("out.abc");
+    let status = std::process::Command::new(&exe_path)
+        .env("AAC1047_HIR", "mir")
+        .env("AAC1047_PROJECT", &dir)
+        .env("AAC1047_PACKAGE", "app")
+        .env("AAC1047_INVENTORY", "main\nlib")
+        .env("AAC1047_OUTPUT", &out_path)
+        .env("AAC1047_STEPS", "1000000")
+        .env("AAC1055_ABC", &abc_path)
+        .status()
+        .expect("run aac1047-driver");
+    assert!(status.success());
+    let report = std::fs::read_to_string(&out_path).unwrap_or_default();
+    assert!(!report.starts_with("ERROR"), "driver error: {report}");
+    let abc = std::fs::read(&abc_path).expect("read out.abc");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(matches!(
+        execute_in_wire_family(&abc),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+}
+
+
 

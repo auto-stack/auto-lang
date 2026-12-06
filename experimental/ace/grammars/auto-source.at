@@ -2737,6 +2737,16 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
                 opt { ret-ty(field: "ty") }
                 block(field: "body")
             }
+            // PLAN-1252: let `take` name a function or method in `aac` (where `scheduler` brings `r-take`).
+            alt(profiles: [aac]) {
+                r-take(field: "name")
+                opt { type-params(field: "type_params") }
+                lparen() {}
+                params(repeat: "opt", field: "params")
+                rparen() {}
+                opt { ret-ty(field: "ty") }
+                block(field: "body")
+            }
             // Ordinary Auto and AAC include failable returns and the legacy
             // scheduler marker. Prefer a complete return annotation.
             alt(profiles: [aac, auto]) {
@@ -4132,6 +4142,18 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             // PLAN-968: `Task.spawn` — the reserved `spawn` as a method
             // member (scheduler face only).
             alt(profiles: [scheduler, auto, auto-packages]) { dot(same-line: true) r-spawn(same-line: true, field: "member") }
+            // PLAN-1252: let `.take` name a method/member in `aac` (with optional explicit instance args).
+            alt(profiles: [aac]) {
+                dot(same-line: true)
+                r-take(same-line: true, field: "member")
+                lt(adjacent: true) {}
+                instance-args(field: "iargs")
+                gt() {}
+                lparen() {}
+                args(field: "args")
+                rparen() {}
+            }
+            alt(profiles: [aac]) { dot(same-line: true) r-take(same-line: true, field: "member") }
             // PLAN-981（D-981-GFX-SPAWN-SPELLING）：021 冻结拼写 `render2d.spawn`
             // ——`spawn` 是全域保留 token，普通 `ident` 成员位匹配不到，AGE 作者
             // 面因此写不出该服务调用。只开**成员位**（不新增 token、不改拼写）；

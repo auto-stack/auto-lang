@@ -64,6 +64,9 @@ pub fn instance_arity_mismatch() int { return -113 }
 // Two call arguments bound to one type parameter disagree.
 pub fn instance_inference_conflict() int { return -110 }
 pub fn instance_unresolved_type() int { return -20 }
+pub fn instance_unsolved_variable() int { return -129 }
+pub fn instance_pattern_unknown_arm() int { return -130 }
+pub fn instance_not_callable() int { return -131 }
 
 pub fn ty_i32() int { return 1 }
 pub fn ty_bool() int { return 2 }
@@ -149,7 +152,8 @@ fn arena_push_text(arena List<List<int>>, text Str) int {
 fn lane_suffix(text Str) Str {
     if (text == "int" || text == "i32") { return "i32" }
     if (text == "bool") { return "bool" }
-    if (text == "str" || text == "Str") { return "text" }
+    if (text == "str") { return "text" }
+    if (text == "Str") { return "Str" }
     return ""
 }
 
@@ -610,7 +614,8 @@ pub fn concrete_application_name(pg List<int>, ast List<List<int>>, links List<L
         if (node_kind == "type-arg" || node_kind == "type-arg-tail") {
             var inner = child
             for (kind(pg, ast, inner) == "type-arg" || kind(pg, ast, inner) == "type-arg-tail") {
-                let sub = first_child(links, inner)
+                var sub = first_child(links, inner)
+                if (sub >= 0 && kind(pg, ast, sub) == "comma") { sub = next_sibling(links, sub) }
                 if (sub < 0) { return "" }
                 inner = sub
             }
@@ -741,7 +746,8 @@ pub fn resolve_type_code(pg List<int>, ast List<List<int>>, links List<List<int>
         }
     }
     for (kind(pg, ast, inner) == "type-arg" || kind(pg, ast, inner) == "type-arg-tail") {
-        let sub = first_child(links, inner)
+        var sub = first_child(links, inner)
+        if (sub >= 0 && kind(pg, ast, sub) == "comma") { sub = next_sibling(links, sub) }
         if (sub < 0) { return -1 }
         inner = sub
     }
@@ -811,7 +817,8 @@ fn find_in_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
         }
     }
     for (kind(pg, ast, inner) == "type-arg" || kind(pg, ast, inner) == "type-arg-tail") {
-        let sub = first_child(links, inner)
+        var sub = first_child(links, inner)
+        if (sub >= 0 && kind(pg, ast, sub) == "comma") { sub = next_sibling(links, sub) }
         if (sub < 0) { return 0 }
         inner = sub
     }
