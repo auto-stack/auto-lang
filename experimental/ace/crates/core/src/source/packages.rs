@@ -884,8 +884,8 @@ widget Probe {
         use crate::source::age_package::widget_prop_type;
         use crate::source::ast::{TypeRef, TypeWord};
 
-        let parse_default = |default: &str| {
-            let source = format!("widget Pager (sizes: List = {default}) {{ view {{ text \"pages\" {{}} }} }}");
+        let parse_param = |initializer: &str| {
+            let source = format!("widget Pager (sizes: List{initializer}) {{ view {{ text \"pages\" {{}} }} }}");
             parse_package_source_age(
                 &source,
                 &[PACKAGES_CAPABILITY.into()],
@@ -894,12 +894,11 @@ widget Probe {
                 0,
             )
         };
-        for (default, element) in [
-            ("[10, 25, 50]", TypeWord::I32),
-            (r#"["small", "large"]"#, TypeWord::StrOwned),
-            ("[]", TypeWord::StrOwned),
+        for (initializer, element) in [
+            (" = [10, 25, 50]", TypeWord::I32),
+            (r#" = ["small", "large"]"#, TypeWord::StrOwned),
         ] {
-            let syntax = parse_default(default).expect("homogeneous list default");
+            let syntax = parse_param(initializer).expect("homogeneous list default");
             let (node, _, _) = &syntax.age_components[0];
             assert!(matches!(
                 widget_prop_type(&node.params[0]).map(|ty| ty.kind),
@@ -907,7 +906,16 @@ widget Probe {
                     if args.len() == 1 && args[0].kind == TypeRef::Builtin(element)
             ));
         }
-        let diagnostics = parse_default(r#"[10, "large"]"#).expect_err("mixed list default");
+        // PLAN-1151 made the empty and absent defaults share the bare List type.
+        for initializer in [" = []", ""] {
+            let syntax = parse_param(initializer).expect("legacy bare list parameter");
+            let (node, _, _) = &syntax.age_components[0];
+            assert!(matches!(
+                widget_prop_type(&node.params[0]).map(|ty| ty.kind),
+                Some(TypeRef::Record(name)) if name.name == "List"
+            ));
+        }
+        let diagnostics = parse_param(r#" = [10, "large"]"#).expect_err("mixed list default");
         assert_eq!(diagnostics[0].code, "source.age.widget-param-default");
     }
 
