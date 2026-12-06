@@ -737,7 +737,7 @@ AutoUI `fdde1591`、AutoLang `249e836b2` 提供下列入口。实窗回放使用
 
 ### PLAN-1146 的 W1 U03 接收（Windows AV/Iced，015-notes）
 
-原入口为 `examples/ui/015-notes/src/front/app.at`，经 `ace_node_desktop_window --project … --back-origin http://127.0.0.1:8080` 进入受检 AGE 包面；后端是应用自己的生成 Rust 服务（`auto service --server rust`，自示例目录启动）。原入口、回放命令与两仓交付身份见 [PLAN-1146](../../plans/1146-age-component-notes-015-av-replay.md) §9 round 7；适配清单见下文「015 Notes 原样装载的包面适配」。
+原入口为 `examples/ui/015-notes/src/front/app.at`，经 `ace_node_desktop_window --project … --back-origin http://127.0.0.1:8080` 进入受检 AGE 包面；后端是应用自己的生成 Rust 服务（`auto service --server rust`，自示例目录启动）。原入口、回放命令与两仓交付身份见 [PLAN-1146](../../plans/archive/1146-age-component-notes-015-av-replay.md) §9 round 7；适配清单见下文「015 Notes 原样装载的包面适配」。
 
 | W1 原入口 | 验证结果 |
 |---|---|
@@ -1295,7 +1295,7 @@ AV MIR 准入/执行与 A2X TS 发射都读这张表。
 
 ## 015 Notes 原样装载的包面适配（PLAN-1146，2026-11-27）
 
-> 来源：[PLAN-1146](../../plans/1146-age-component-notes-015-av-replay.md)。
+> 来源：[PLAN-1146](../../plans/archive/1146-age-component-notes-015-av-replay.md)。
 > 本节只写**已验行为与边界**。原源零改动，下列适配全部发生在宿主 prep、宿主入口与
 > 三处编译器规则上。
 >
@@ -1349,8 +1349,10 @@ AV MIR 准入/执行与 A2X TS 发射都读这张表。
 - `view fn` 内联：实参表达式按出现次数重复内联（无一次性求值）；无逗号换行的对象条目不加引号。
 - 字符串字面量拼整数按字段名并集匹配，另一记录的同名字符串字段会被误加 `.to_string()`；`var f str = .field` 的声明即初始化写法不在克隆规则内。
 - GET/DELETE 查询值没有 URL 编码；记录同一性共享与 `Dyn` 列表在 `set`/`insert` 处的拷贝没有端到端用例。
+- 以上几条 prep 适配的限制连同 `view fn` 实参无一次性求值、`var f str = .field` 不在克隆规则内，在册为 [D-1146-02](../../plans/KNOWN-DEBT-AND-RISKS.md)（遇到实际语料触发时连同用例一并修）。
 - 存入后仍要读的局部列表的边界：只看 handler 顶层语句，嵌套块里的存入不改写；「之后再出现」按名字匹配——存入之后对该局部的 `push` 也会触发拷贝，此时模型字段里是存入当时的快照，看不到后续 `push`（与 VM 的引用别名语义不同）；改写发生时会丢失 handler 臂之间的注释与空行。
 - 赋值位置的只读槽拷贝只接顶层赋值（对象键赋值 `obj["k"] = .tags` 另经容器写入规则拷贝）；可选记录成员赋值（`x.f = .tags`）走另一条路径，不做拷贝。
+- **只对包面 `--project` 有效**。组件面 `--source` 装载 015 没有收据：场景重放车道对没有受检承载的 handler 调用报 `handler calls require a declared widget message, same-unit store method, or checked list operation`，回放车道不展开同组件的 handler 调用（PLAN-1146 T-04，按 2026-11-27 裁定不做，触发条件「有页的 handler 无法靠点击触达」未出现）。列表 model 字段本身已由 AutoUI PLAN-131 承载（`plan131_event_lists`）。
 - 脚本回放的动作序号随状态变化（键入、筛选后动作表会变），六类 handler 链是分多次回放逐项验证的，没有一条脚本跑完六类。
 
 ## 14. W1 类型与所有权补证（PLAN-1154，2026-11-29）
