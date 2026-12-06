@@ -10774,11 +10774,15 @@ impl<'a, 's> FnResolver<'a, 's> {
     }
 
     /// the same push admission; desugars to ListNew + push (hoisted via
-    /// the statement sink). Zero args is a NAMED rejection (no element
-    /// type is inferable; the explicit `List<T>.new()` carries the empty
-    /// list). NOT a general varargs surface: only the bare `List` receiver
-    /// with the `new` member; a shadowing local/record/variant wins.
-    fn try_resolve_legacy_list_new(&mut self, e: &ast::Expr, _expect: Option<VT>) -> Option<ResolvedExpr> {
+    /// the statement sink). Zero args uses a checked list context, such as
+    /// `var xs List<T> = List.new()`, or reports `source.list-new-empty`.
+    /// Only the bare `List` receiver is eligible. A shadowing local,
+    /// record, or variant wins.
+    fn try_resolve_legacy_list_new(
+        &mut self,
+        e: &ast::Expr,
+        expect: Option<VT>,
+    ) -> Option<ResolvedExpr> {
         if !self.profile.is_auto_language() {
             return None;
         }
@@ -10807,6 +10811,13 @@ impl<'a, 's> FnResolver<'a, 's> {
             return None;
         }
         if args.is_empty() {
+            if let Some(VT::List(list)) = expect {
+                return Some(ResolvedExpr {
+                    span: e.span,
+                    vt: VT::List(list),
+                    kind: RExprKind::ListNew { list },
+                });
+            }
             self.bind_err(
                 "source.list-new-empty",
                 "`List.new()` cannot infer an element type; write `List<T>.new()` for an empty list"
