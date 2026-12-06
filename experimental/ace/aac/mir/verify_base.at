@@ -75,6 +75,8 @@ use app.base_ir.variant_guard_instruction
 use app.base_ir.variant_project_instruction
 use app.base_ir.numeric_conversion_instruction
 use app.types.numeric_type
+use app.types.f32_type
+use app.types.f64_type
 use app.types.negatable_type
 use app.core_ops.comparison_op
 use app.core_ops.equality_op
@@ -467,7 +469,8 @@ fn check_instruction(functions List<List<int>>, slots List<List<int>>, blocks Li
         return 0
     }
     if (op == text_display_instruction()) {
-        if (!bitwise_lane(lhs) || dst != owned_text_type()) { return invalid_mir_type() }
+        if (!bitwise_lane(lhs) && lhs != f32_type() && lhs != f64_type()) { return invalid_mir_type() }
+        if (dst != owned_text_type()) { return invalid_mir_type() }
         return 0
     }
     if (op == char_to_codepoint_instruction()) {

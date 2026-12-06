@@ -2681,3 +2681,168 @@ fn main() int { return inner() }"#;
         "unexpected outcome: {dbg}"
     );
 }
+
+#[test]
+fn plan1252_t02b5a_spec_dispatch_str_return() {
+    let source = r#"spec Tool { fn execute(input str) str; fn is_read_only() bool }
+type EchoTool as Tool {
+    fn execute(input str) str { f"echo: ${input}" }
+    fn is_read_only() bool { false }
+}
+type UpperTool as Tool {
+    fn execute(input str) str { input.to_upper() }
+    fn is_read_only() bool { true }
+}
+fn run_tool(t Tool, input str) str { t.execute(input) }
+fn main() int {
+    let e = EchoTool()
+    let u = UpperTool()
+    if run_tool(e, "hi") != "echo: hi" { return 1 }
+    if run_tool(u, "hi") != "HI" { return 2 }
+    return 42
+}"#;
+    let abc = run(source.as_bytes()).expect("spec dispatch str return MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+}
+
+#[test]
+fn plan1252_t02b5a_conditional_list_trailing_comma_and_stateful_filter() {
+    let source = r#"type Note { id int; title str }
+fn never() int { fail("lazy-cond-list") }
+fn main() int {
+    let cond_items = List<int>.new([19, if false { never() }, if true { 23 }])
+    if cond_items[0] + cond_items[1] != 42 { return 1 }
+    let xs = List<Note>.new([
+        Note { id: 3, title: "c" },
+        Note { id: 0, title: "z" },
+        Note { id: 2, title: "b" },
+    ])
+    var calls = 0
+    var order = 0
+    let filtered = xs.filter(fn(n Note) bool {
+        calls = calls + 1
+        order = order * 10 + n.id
+        return n.id > 0
+    })
+    if filtered.len() != 2 || calls != 3 || order != 302 { return 2 }
+    return 42
+}"#;
+    let abc = run(source.as_bytes()).expect("conditional list + stateful filter MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+}
+
+#[test]
+fn plan1252_t02b5a_enum_methods_float_and_indexed_field() {
+    let source = r#"enum Shape { Circle(float) }
+enum Color {
+    Red
+    Green
+    fn name() Str { return "called-ok" }
+}
+enum Reg {
+    Yes(int)
+    No
+    fn is_yes() bool {
+        is self {
+            Reg.Yes -> return true
+        }
+        return false
+    }
+}
+type Item {
+    v int
+    fn get() int { return .v }
+}
+fn main() int {
+    let s = Shape.Circle(3.5)
+    var ok_f = false
+    is s { Shape.Circle(r) -> { ok_f = r > 3.4 && r < 3.6 } }
+    if !ok_f { return 4 }
+    if Color.Red.name() != "called-ok" { return 1 }
+    if !Reg.Yes(7).is_yes() || Reg.No.is_yes() { return 2 }
+    let items = [Item(20), Item(22)]
+    if items[0].v + items[1].get() != 42 { return 3 }
+    return 42
+}"#;
+    let abc = run(source.as_bytes()).expect("enum methods + float + indexed field MIR");
+    let out = execute_in_wire_family(&abc);
+    assert!(
+        matches!(out, ExecOutcome::Success { value: Value::I32(42), .. }),
+        "unexpected outcome: {out:?}"
+    );
+    let print_src = "enum Shape { Circle(float) }\nfn main() {\n    let s = Shape.Circle(3.5)\n    is s { Shape.Circle(r) -> print(r) }\n}";
+    let print_abc = run(print_src.as_bytes()).expect("print float payload MIR");
+    assert!(!print_abc.is_empty());
+}
+
+#[test]
+fn plan1252_t02b5a_option_result_or_arm_and_tuples() {
+    let source = r#"enum ParseError { UnexpectedEnd }
+fn parse(s Str) !int {
+    if s == "" { return Err(ParseError.UnexpectedEnd) }
+    return Ok(42)
+}
+fn obtain(ok bool) !?int {
+    if ok { return Ok(Some(10)) }
+    return Err("bad")
+}
+fn pair() (int, int) { return (19, 23) }
+fn never() int { fail("unused-default") }
+fn main() int {
+    let a = Some(40)
+    let b = None
+    if a.?(never()) + b.?(2) != 42 { return 1 }
+    if (a.or(0)) + (a ?? never()) != 80 { return 2 }
+    is parse("") {
+        Ok(v) -> { return 3 }
+        Err(e) -> {
+            is e {
+                ParseError.UnexpectedEnd -> {}
+                else -> { return 4 }
+            }
+        }
+    }
+    var n = 0
+    is obtain(true) {
+        Ok(v) -> { is v { Some(x) -> { n = x }; None -> { return 5 } } }
+        Err(e) -> { return 6 }
+    }
+    let (p, q) = pair()
+    if n != 10 || p + q != 42 { return 7 }
+    return 42
+}"#;
+    let abc = run(source.as_bytes()).expect("option/result/tuples MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+}
+
+#[test]
+fn plan1252_t02b5a_script_propagate_and_chain() {
+    let ok_src = r#"let x = Ok(42)
+let y = x.?
+y"#;
+    let abc_ok = run(ok_src.as_bytes()).expect("script propagate ok MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_ok),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let err_src = r#"let x = Err("boom")
+let y = x.?
+y"#;
+    let abc_err = run(err_src.as_bytes()).expect("script propagate err MIR");
+    let outcome = execute_in_wire_family(&abc_err);
+    let dbg = format!("{outcome:?}");
+    assert!(
+        dbg.contains("boom") || matches!(outcome, ExecOutcome::Trap { .. }),
+        "unexpected err outcome: {dbg}"
+    );
+}

@@ -40,6 +40,18 @@ pub fn record_next(records List<List<int>>, position int) int {
     return position + 3 + paged_get(records, position + 1) * 2
 }
 
+fn hir_scalar_enum_lane(pg List<int>, ast List<List<int>>, links List<List<int>>, types List<List<int>>, id int) int {
+    if (id != 0 && type_kind(types, id) == nominal_kind()) {
+        let owner = type_first(types, id)
+        if (owner >= 0 && owner < row_count(ast)) {
+            if (kind(pg, ast, owner) == "enum-item" && !enum_is_single_payload(pg, ast, links, owner)) {
+                return integer_type()
+            }
+        }
+    }
+    return id
+}
+
 pub fn marker_row_count(recs List<List<int>>) int {
     var at = 0
     var count = 0
@@ -415,10 +427,10 @@ pub fn source_record_shapes(pg List<int>, ast List<List<int>>, links List<List<i
             if (marker == result_marker()) { paged_push(records, 2) } else { paged_push(records, 1) }
             paged_push(records, marker)
             paged_push(records, lane)
-            paged_push(records, type_first(types, lane))
+            paged_push(records, hir_scalar_enum_lane(pg, ast, links, types, type_first(types, lane)))
             if (marker == result_marker()) {
                 paged_push(records, lane)
-                paged_push(records, type_second(types, lane))
+                paged_push(records, hir_scalar_enum_lane(pg, ast, links, types, type_second(types, lane)))
             }
         }
         at = at + type_stride()

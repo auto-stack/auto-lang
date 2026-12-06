@@ -1025,7 +1025,8 @@ fn array_type(pg List<int>, ast List<List<int>>, links List<List<int>>, facts Li
     for (at >= 0) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
         if (kind(pg, ast, at) == tail_name) {
-            let element = child_with_kind(pg, ast, links, at, element_name.clone())
+            var element = child_with_kind(pg, ast, links, at, element_name.clone())
+            if (element < 0 && !auto_elements) { element = child_with_kind(pg, ast, links, at, "array-conditional-elem") }
             if (element < 0) { return type_value() }
             var actual = paged_get(facts, element)
             if (actual == 0) { actual = conditional_element_lane(pg, ast, links, facts, element) }
@@ -1354,8 +1355,11 @@ fn postfix_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
         if (type_kind(types, current) != nominal_kind()) { return 0 }
         let owner = type_first(types, current)
         if (static_receiver && kind(pg, ast, owner) == "enum-item") {
-            if (next_sibling(links, step) >= 0) { return type_member() }
-            return enum_member_type(pg, ast, links, src, declarations, uses, facts, types, current, token, fuel, deadline)
+            current = enum_member_type(pg, ast, links, src, declarations, uses, facts, types, current, token, fuel, deadline)
+            if (current <= 0) { return current }
+            static_receiver = false
+            step = next_sibling(links, step)
+            continue
         }
         // PLAN-1142 T-06: a step that carries its own call with explicit
         // instance arguments (`recv.member<T>(args)`). A member that
@@ -1946,6 +1950,7 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
             for (item >= 0) {
                 if (!take_step(fuel, deadline)) { return bind_budget() }
                 let item_kind = kind(pg, ast, item)
+                if (item_kind == "comma") { item = next_sibling(links, item); continue }
                 if (item_kind != "expr" && item_kind != "array-elem-tail" && item_kind != "array-conditional-elem") { return type_argument() }
                 var expr = item
                 // The tail production is `comma expr`; the element is the

@@ -2540,6 +2540,7 @@ fn hoist_list_new_in_span(pg List<int>, ast List<List<int>>, links List<List<int
                             item = first_child(links, elements)
                             for (item >= 0) {
                                 if (!take_step(fuel, deadline)) { return failed(errors, item, bind_budget()) }
+                                if (kind(pg, ast, item) == "comma") { item = next_sibling(links, item); continue }
                                 var element = item
                                 if (kind(pg, ast, item) != "expr") { element = child_with_kind(pg, ast, links, item, "expr") }
                                 if (element < 0) { return failed(errors, item, hir_unsupported()) }
@@ -2607,6 +2608,7 @@ fn lower_array_initializer(pg List<int>, ast List<List<int>>, links List<List<in
     item = first_child(links, elements)
     for (item >= 0) {
         if (!take_step(fuel, deadline)) { return failed(errors, item, bind_budget()) }
+        if (kind(pg, ast, item) == "comma") { item = next_sibling(links, item); continue }
         // The first element is the `expr` itself; each later one sits in
         // an `array-elem-tail` behind its comma.
         var element = item
