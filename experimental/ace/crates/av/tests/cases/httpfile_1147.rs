@@ -356,7 +356,7 @@ fn run_a2r(src: &str, tag: &str) -> String {
     let prod = compile_end(src, AssemblyBackend::A2R);
     let store = scratch(&format!("{tag}_store"));
     let target = PackageA2xTarget::cold_aggregates(
-        &store, "hf1147", "app", 16 << 20, RustTargetProvider::v1(), &prod,
+        &store, "hf1147", "app", 32 << 20, RustTargetProvider::v1(), &prod,
     )
     .unwrap();
     let bdir = scratch(&format!("{tag}_build"));
