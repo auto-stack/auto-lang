@@ -157,7 +157,15 @@ AutoLang 维护共享语义与 AV 运行时；auto-ui 维护 `back.api` 受检�
 | `cargo test -p ace-av --test conformance -- plan131_event_lists plan1146` | 9/9（131 的 5 例 + 1146 的 4 例），0.24 s |
 | `cargo test -p ace-core --test conformance -- plan1146` | 2/2，0.06 s |
 
-**未做**：没有当前 master 的 auto-ui 桌面二进制，015 的 `--source` 入口与六 handler 链本轮未重放；V-04 的收据仍是 round 7 在阶段二冻结提交上取得的。固定组 `cargo t ace-source ace-av`（V-05）本轮未跑（无代码改动，无新的冻结提交）。
+**未做**：没有当前 master 的 auto-ui 桌面二进制，015 的 `--source` 入口与六 handler 链本轮未重放；V-04 的收据仍是 round 7 在阶段二冻结提交上取得的。固定组（V-05）在归档后补跑，主检出 master `f2d54d285d`：
+
+| 命令 | 结果 |
+|---|---|
+| `python scripts/fixed-tests.py ace-source ace-av --prepare-only` | 通过，7 m 24 s |
+| `cargo t ace-source ace-av`（整 30 m 18 s） | `ace-source` **PASS**；`ace-av` **FAIL（套件 1800 s 截止，exit 124 / `deadline`）**：进度到 2238/2260，已跑部分无失败记录，剩余 22 例未执行 |
+| `cargo t ace-av`（单独重跑，30 m 04 s） | 同样到 1800 s 截止停止，可见尾部无失败 |
+
+`ace-av` 两次都是截止而非判红，不充 PASS。本轮没有代码改动，这个截止与 1146 无关；一个可见的原因是 `httpfile_1147` 一族每例约 38 s 且串行（约 25 例），加 `stdlib_asm_972_hash_domains_av` 316 s，单这三项就占约 17 分钟。当时机器另有其他会话在构建（空闲内存约 8 GB）。1146 自己的用例（`plan1146_*` 6 例与 `plan131_event_lists` 5 例）在定向运行里全过。日志在 `plan-artifacts/fix-1146-v05/`。
 
 **收尾路径对账**：本计划用过的输出目录只有 `D:/autostack/plan-artifacts/plan-1146/`（843 MB，含 `t02-master/`、`repro/`、`bisect/`、`r38/`、`review/`、`review2/`、`census-*/` 与逐轮日志）和 worktree 组 `D:/autostack/.wt/lang-1146/{auto-lang,auto-ui,auto-down,auto-web}`（3.2 GB / 572 MB / 29 MB / 1.7 MB，主要是 cargo target）。round 7 的后端服务与回放进程当时已停、8080 已释放；`notes.json` 前后 SHA256 相同。
 
