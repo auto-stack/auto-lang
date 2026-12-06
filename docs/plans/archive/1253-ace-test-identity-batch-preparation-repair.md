@@ -120,7 +120,7 @@ V-01 原 plan1066_a_denominator_integrity 与 plan1066_nc_a1_denominator_tamper_
 
 2026-12-06 stage: review，review_scope: final，outcome: pass。独立复审绑定 `3274284b99` 与含 985 两项前置修复的执行快照 `cf81b201cd`，核完 V-01～V-04 实跑、八条身份、三条预备负控与 2,083 条漏跑对账。完整记录见 [1253 独立复审](../reports/1253-independent-review.md)。T-05 待对接 985 前置与交付版合成候选收据。
 
-2026-12-06 stage: merge，outcome: pass（代码与规范已落主）。正式验证快照 c1531c306628e1fec2fb9d9a13a819e4234dbf4e，默认分支源头 c23343d702c4e4e848c690691fe3a2fb97906765，实际落主 733e0d61c2ff190162a5a707bbffacb989bdbc8a。准备 50.447 秒，corpus 240/240、ace-batch 12/12，正式 prepared 阶段 64.638 秒；infra-fixed 113/113，独立 Python 组 16.400 秒。Windows 原适用条件保留。原生结果 SHA-256 700f0f821bd569e9b6d0a1f90c7411a7f9fc2d08aebd146387e4bab0261dd122，Python 结果 SHA-256 b8b1c8a52e27e55a0190a552baf9cff81a54759b10551fbfc13afe983bad30e5。[交付报告](../reports/1253-delivery.md)。985 保留其自身必验缺口；归档清理进行中。
+2026-12-06 stage: merge，outcome: pass（代码与规范已落主）。正式验证快照 c1531c306628e1fec2fb9d9a13a819e4234dbf4e，默认分支源头 c23343d702c4e4e848c690691fe3a2fb97906765，实际落主 733e0d61c2ff190162a5a707bbffacb989bdbc8a。准备 50.447 秒，corpus 240/240、ace-batch 12/12，正式 prepared 阶段 64.638 秒；infra-fixed 113/113，独立 Python 组 16.400 秒。Windows 原适用条件保留。原生结果 SHA-256 700f0f821bd569e9b6d0a1f90c7411a7f9fc2d08aebd146387e4bab0261dd122，Python 结果 SHA-256 b8b1c8a52e27e55a0190a552baf9cff81a54759b10551fbfc13afe983bad30e5。[交付报告](../reports/1253-delivery.md)。985 保留其自身必验缺口。专树已通过 wt-guard 并删除，两个已合并分支已退役；自动审批拦截了计划材料目录删除（blocked by policy），记录暂存 1,068 个文件、190,283,767 字节，后续清理须在允许删除该目录时执行。
 
 ## 10. 待澄清事项
 
