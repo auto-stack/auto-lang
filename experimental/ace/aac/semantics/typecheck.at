@@ -893,6 +893,40 @@ fn matching_operator(node_kind Str) bool {
     return arithmetic || comparison || boolean || bits
 }
 
+fn unwrap_none_ident(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, node int) int {
+    var cur = node
+    var uw = 0
+    for (cur >= 0 && uw < 8) {
+        let ck = kind(pg, ast, cur)
+        if (ck == "ident") {
+            if (spelling(src, ast, cur) == "None") { return cur }
+            break
+        }
+        if (ck == "expr" || ck == "unary-expr" || ck == "postfix-expr" || ck == "atom-expr" || ck == "condition-expr" || ck == "condition-unary" || ck == "condition-postfix" || ck == "condition-atom") {
+            let fc = first_child(links, cur)
+            if (fc < 0 || next_sibling(links, fc) >= 0) { break }
+            cur = fc
+            uw = uw + 1
+        } else {
+            break
+        }
+    }
+    return -1
+}
+
+fn fill_none_chain(pg List<int>, ast List<List<int>>, links List<List<int>>, facts List<List<int>>, node int, lane int) int {
+    var cur = node
+    var uw = 0
+    for (cur >= 0 && uw < 8) {
+        paged_set(facts, cur, lane)
+        let ck = kind(pg, ast, cur)
+        if (ck == "ident") { return 0 }
+        cur = first_child(links, cur)
+        uw = uw + 1
+    }
+    return 0
+}
+
 fn binary_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, facts List<List<int>>, types List<List<int>>, row int, op Str, fuel List<int>, deadline i64) int {
     let lhs = first_child(links, row)
     if (lhs < 0) { return 0 }
@@ -902,6 +936,16 @@ fn binary_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src Lis
     if (rhs < 0) { return 0 }
     let left = paged_get(facts, lhs)
     let right = paged_get(facts, rhs)
+    if (op == "eq" || op == "ne") {
+        if (left > 0 && type_kind(types, left) == option_kind() && unwrap_none_ident(pg, ast, links, src, rhs) >= 0) {
+            fill_none_chain(pg, ast, links, facts, rhs, left)
+            return boolean_type()
+        }
+        if (right > 0 && type_kind(types, right) == option_kind() && unwrap_none_ident(pg, ast, links, src, lhs) >= 0) {
+            fill_none_chain(pg, ast, links, facts, lhs, right)
+            return boolean_type()
+        }
+    }
     if (left == 0 || right == 0) { return 0 }
     let left_text = left == owned_text_type() || left == text_view_type()
     let right_text = right == owned_text_type() || right == text_view_type()
@@ -1573,7 +1617,9 @@ pub fn builtin_member_call(pg List<int>, ast List<List<int>>, links List<List<in
     if (name == "pop") {
         let receiver = paged_get(facts, atom)
         if (receiver > 0 && type_kind(types, receiver) == list_kind() && no_call_args(pg, ast, links, args)) {
-            return intern_type(types, option_kind(), type_first(types, receiver), 0, fuel, deadline)
+            let elem = type_first(types, receiver)
+            if (type_kind(types, elem) == nominal_kind()) { return elem }
+            return intern_type(types, option_kind(), elem, 0, fuel, deadline)
         }
         return -1
     }

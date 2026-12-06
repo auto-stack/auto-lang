@@ -362,7 +362,7 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
                     // A scalar is copied by value, so a temporary copy of it
                     // before every use added a slot and an instruction per
                     // read without changing what the instruction sees.
-                    if (record_at(recs, lane) >= 0 || lane == owned_text_type() || scalar(lane)) {
+                    if (record_at(recs, lane) >= 0 || lane == owned_text_type() || scalar(lane) || lane == text_view_type()) {
                         // Record and owned-text reads fold to the local slot:
                         // copies of owned values are moves (AV rejects COPY of
                         // owned types), and a read must not consume the local.
@@ -1036,6 +1036,39 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
     return paged_get(results, 0)
 }
 
+fn emit_block_view_ends(view_locals List<List<int>>, hir_block int, mir_block int, instrs List<List<int>>, exclude_slot int) int {
+    var i = paged_len(view_locals) - 3
+    for (i >= 0) {
+        if (paged_get(view_locals, i) == hir_block) {
+            let vslot = paged_get(view_locals, i + 1)
+            let expr_id = paged_get(view_locals, i + 2)
+            if (vslot != exclude_slot) {
+                add_instruction(instrs, mir_block, borrow_end_instruction(), vslot, -1, -1, -1, expr_id)
+            }
+        }
+        i = i - 3
+    }
+    return 0
+}
+
+fn parent_of_block(block_parents List<List<int>>, hir_block int) int {
+    var i = paged_len(block_parents) - 3
+    for (i >= 0) {
+        if (paged_get(block_parents, i) == hir_block) { return paged_get(block_parents, i + 1) }
+        i = i - 3
+    }
+    return -1
+}
+
+fn is_loop_block(block_parents List<List<int>>, hir_block int) bool {
+    var i = paged_len(block_parents) - 3
+    for (i >= 0) {
+        if (paged_get(block_parents, i) == hir_block) { return paged_get(block_parents, i + 2) != 0 }
+        i = i - 3
+    }
+    return false
+}
+
 fn push_body(work List<List<int>>, source int, entry int, next int, stop int, repeat int) int {
     paged_push(work, source)
     paged_push(work, entry)
@@ -1047,6 +1080,8 @@ fn push_body(work List<List<int>>, source int, entry int, next int, stop int, re
 
 fn lower_body(hir_entry int, owner int, entry int, views List<List<int>>, exprs List<List<int>>, arg_index List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, recs List<List<int>>, hir_blocks List<List<int>>, statements List<List<int>>, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, constants List<List<int>>, globals List<List<int>>, fuel List<int>, deadline i64) int {
     var work = paged_new()
+    var block_parents = paged_new()
+    var view_locals = paged_new()
     var current = paged_new()
     var range = List<int>.new()
     range.push(0)
@@ -1084,6 +1119,9 @@ fn lower_body(hir_entry int, owner int, entry int, views List<List<int>>, exprs 
                 let after = add_block(blocks, owner, source)
                 let status = finish_block(blocks, paged_get(current, 0), jump_terminator(), -1, body, -1)
                 if (status != 0) { return status }
+                paged_push(block_parents, second)
+                paged_push(block_parents, source)
+                paged_push(block_parents, 1)
                 push_body(work, second, body, body, after, body)
                 paged_set(current, 0, after)
             } else {
@@ -1095,8 +1133,14 @@ fn lower_body(hir_entry int, owner int, entry int, views List<List<int>>, exprs 
                     var no = join
                     if (other >= 0) {
                         no = add_block(blocks, owner, other)
+                        paged_push(block_parents, other)
+                        paged_push(block_parents, source)
+                        paged_push(block_parents, 0)
                         push_body(work, other, no, join, stop, repeat)
                     }
+                    paged_push(block_parents, first)
+                    paged_push(block_parents, source)
+                    paged_push(block_parents, 0)
                     push_body(work, first, yes, join, stop, repeat)
                     let status = finish_block(blocks, paged_get(current, 0), branch_terminator(), value, yes, no)
                     if (status != 0) { return status }
@@ -1106,19 +1150,27 @@ fn lower_body(hir_entry int, owner int, entry int, views List<List<int>>, exprs 
                         let dst = declared_slot(views, slots, owner, first, local_rows, fuel, deadline)
                         if (dst < 0) { return dst }
                         let val_lane = slot_lane(slots, value)
-                        if (!is_list(recs, val_lane) && paged_get(slots, value * slot_stride() + 3) == place_borrow_origin()) {
-                            if (val_lane == owned_text_type()) {
-                                let held = borrow_text(slots, instrs, paged_get(current, 0), owner, value, second)
-                                add_instruction(instrs, paged_get(current, 0), str_to_owned_instruction(), dst, held, -1, -1, second)
-                                release_borrow(slots, instrs, paged_get(current, 0), held, value, second)
-                            } else {
-                                add_instruction(instrs, paged_get(current, 0), clone_instruction(), dst, value, -1, -1, second)
-                            }
+                        let dst_lane = slot_lane(slots, dst)
+                        if (dst_lane == text_view_type() && val_lane == owned_text_type()) {
+                            add_instruction(instrs, paged_get(current, 0), view_instruction(), dst, value, -1, -1, second)
+                            paged_push(view_locals, source)
+                            paged_push(view_locals, dst)
+                            paged_push(view_locals, second)
                         } else {
-                            let transfer = transfer_op(recs, slots, value, fuel, deadline)
-                            if (transfer < 0) { return transfer }
-                            add_instruction(instrs, paged_get(current, 0), transfer, dst, value, -1, 0, second)
-                            release_borrow(slots, instrs, paged_get(current, 0), value, value, second)
+                            if (!is_list(recs, val_lane) && paged_get(slots, value * slot_stride() + 3) == place_borrow_origin()) {
+                                if (val_lane == owned_text_type()) {
+                                    let held = borrow_text(slots, instrs, paged_get(current, 0), owner, value, second)
+                                    add_instruction(instrs, paged_get(current, 0), str_to_owned_instruction(), dst, held, -1, -1, second)
+                                    release_borrow(slots, instrs, paged_get(current, 0), held, value, second)
+                                } else {
+                                    add_instruction(instrs, paged_get(current, 0), clone_instruction(), dst, value, -1, -1, second)
+                                }
+                            } else {
+                                let transfer = transfer_op(recs, slots, value, fuel, deadline)
+                                if (transfer < 0) { return transfer }
+                                add_instruction(instrs, paged_get(current, 0), transfer, dst, value, -1, 0, second)
+                                release_borrow(slots, instrs, paged_get(current, 0), value, value, second)
+                            }
                         }
                     }
                 }
@@ -1147,6 +1199,13 @@ fn lower_body(hir_entry int, owner int, entry int, views List<List<int>>, exprs 
                     value = owned
                 }
             }
+            var excl = -1
+            if (result >= 0 && slot_lane(slots, value) == text_view_type()) { excl = value }
+            var cur_b = source
+            for (cur_b >= 0) {
+                emit_block_view_ends(view_locals, cur_b, paged_get(current, 0), instrs, excl)
+                cur_b = parent_of_block(block_parents, cur_b)
+            }
             var term_code = return_terminator()
             if (exit == lang_fail_exit()) { term_code = lang_fail_terminator() }
             let status = finish_block(blocks, paged_get(current, 0), term_code, value, -1, -1)
@@ -1156,6 +1215,16 @@ fn lower_body(hir_entry int, owner int, entry int, views List<List<int>>, exprs 
             if (exit == break_exit()) { target = stop }
             if (exit == continue_exit()) { target = repeat }
             if (exit != fallthrough_exit() && target < 0) { return invalid_mir_reference() }
+            if (exit == break_exit() || exit == continue_exit()) {
+                var cur_b = source
+                for (cur_b >= 0) {
+                    emit_block_view_ends(view_locals, cur_b, paged_get(current, 0), instrs, -1)
+                    if (is_loop_block(block_parents, cur_b)) { break }
+                    cur_b = parent_of_block(block_parents, cur_b)
+                }
+            } else {
+                emit_block_view_ends(view_locals, source, paged_get(current, 0), instrs, -1)
+            }
             if (target >= 0) {
                 let status = finish_block(blocks, paged_get(current, 0), jump_terminator(), -1, target, -1)
                 if (status != 0) { return status }

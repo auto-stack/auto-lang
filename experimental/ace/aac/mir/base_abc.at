@@ -1035,6 +1035,14 @@ fn needs_aggregate_elements(recs List<List<int>>) bool {
         }
         if (count >= 0) {
             if (paged_get(recs, at + 1) == 0) { needed = true }
+            var field = at + 3
+            let stop = record_next(recs, at)
+            for (field < stop) {
+                let flane = paged_get(recs, field + 1)
+                let fat = record_at(recs, flane)
+                if (fat >= 0 && paged_get(recs, fat + 2) < 0) { needed = true }
+                field = field + 2
+            }
         }
         at = record_next(recs, at)
     }

@@ -2948,3 +2948,178 @@ fn main() int {
         ExecOutcome::Success { value: Value::I32(42), .. }
     ));
 }
+
+#[test]
+fn plan1252_t02b6a_borrows_views_and_semicolon_items() {
+    let bb = r#"fn main() int { var s = "abc".clone(); if true { let v = s.view; if v.len() != 3 { return 0 } }; s = "ok".clone(); return 40 + s.len() }"#;
+    let abc_bb = run(bb.as_bytes()).expect("borrow-block MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_bb),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let bl = r#"fn main() int { var s = "ab".clone(); var n = 0; loop { let v = s.view; n = n + v.len(); if n == 2 { continue }; if n == 4 { break } }; s = "ok".clone(); return 36 + n + s.len() }"#;
+    let abc_bl = run(bl.as_bytes()).expect("borrow-loop MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_bl),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let mw = r#"type P { n int; mut fn bump() { self.n = self.n + 2 } }; fn main() int { var p = P(40); p.bump(); return p.n }"#;
+    let abc_mw = run(mw.as_bytes()).expect("method-write MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_mw),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let mr = r#"type P { n int; mut fn bump() int { self.n = self.n + 2; return self.n } }; fn main() int { var p = P(19); return p.bump() + p.n }"#;
+    let abc_mr = run(mr.as_bytes()).expect("mut-return MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_mr),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let mres = r#"type P { s Str }; fn bump(mut p P) { p.s = p.s + "!" }; fn main() int { var p = P("你"); bump(p.mut); return p.s.len() + 40 }"#;
+    let abc_mres = run(mres.as_bytes()).expect("mut-resource MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_mres),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let rv = r#"fn head(s str) str { return s.slice(0,2) }; fn main() int { let s = "abcd".clone(); let v = head(s); return 40 + v.len() }"#;
+    let abc_rv = run(rv.as_bytes()).expect("return-external-view MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_rv),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+}
+
+#[test]
+fn plan1252_t02b6a_record_pop_string_methods_and_slices() {
+    let source = r#"type Item { name str }
+fn main() int {
+    var items List<Item> = List<Item>.new([])
+    items.push(Item.new("alpha"))
+    items.push(Item.new("beta"))
+    let popped = items.pop()
+    if items.len() != 1 || popped.name != "beta" { return 1 }
+    let t = " \t河道😀\r\n ".trim()
+    if t != "河道😀" { return 2 }
+    let xs = "a|||b|".split("|")
+    if xs.len() != 5 || xs.get(4).len() != 0 { return 3 }
+    let s = "hello world"
+    if s[0..5] != "hello" || s[..5] != "hello" || s[6..] != "world" { return 4 }
+    if s.sub(1, 3) != "el" || s.substr(4, 99) != "o world" || s.slice(6) != "world" { return 5 }
+    let ci = "k:v".find(":")
+    if ci > 0 { return 42 }
+    return 6
+}"#;
+    let abc = run(source.as_bytes()).expect("record pop + string methods + slices MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+}
+
+#[test]
+fn plan1252_t02b6a_mutfn_chains_option_eq_and_self_list_push() {
+    let sse = r#"type SseParser {
+    buffer str
+
+    static fn new() SseParser {
+        return SseParser("")
+    }
+
+    mut fn push(chunk str) List<str> {
+        self.buffer = self.buffer + chunk
+        return self.drain_frames()
+    }
+
+    mut fn drain_frames() List<str> {
+        var events = []
+        var frame = self.next_frame()
+        for frame != None {
+            is frame {
+                Some(f) -> events.push(f),
+                None -> {}
+            }
+            frame = self.next_frame()
+        }
+        return events
+    }
+
+    mut fn next_frame() ?str {
+        let pos = self.buffer.find("\n\n")
+        is pos {
+            Some(p) -> {
+                let frame = self.buffer.sub(0, p)
+                self.buffer = self.buffer.slice(p + 2)
+                return Some(frame)
+            },
+            None -> {}
+        }
+        return None
+    }
+}
+fn main() int {
+    var parser = SseParser.new()
+    let events = parser.push("event: ping\n\n")
+    if events.len() != 1 { return 1 }
+    return 42
+}"#;
+    let abc_sse = run(sse.as_bytes()).expect("mutfn chains + option eq MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_sse),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let counter = r#"type Counter {
+    value int
+    fn get() int { return .value }
+    fn inc() int { .value = .value + 1; return .value }
+    mut fn next() ?int {
+        if self.value > 0 {
+            self.value = self.value - 1
+            return Some(self.value + 1)
+        }
+        return None
+    }
+}
+fn main() int {
+    var c = Counter(2)
+    let v1 = c.next()
+    let s1 = f"v1: $v1"
+    if s1 != "v1: 2" { return 2 }
+    if c.inc() != 2 { return 3 }
+    return 42
+}"#;
+    let abc_counter = run(counter.as_bytes()).expect("counter mutfn + fstr opt int MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_counter),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let holder = r#"type Holder {
+    items List<int>
+    mut fn add(x int) void { self.items.push(x) }
+}
+fn main() int {
+    var h = Holder(List<int>.new([]))
+    h.add(10)
+    h.add(32)
+    return h.items[0] + h.items[1]
+}"#;
+    let abc_holder = run(holder.as_bytes()).expect("self list push MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_holder),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let scr = "let s = \"hello\"\nlet v = s.view\nv";
+    let abc_scr = run(scr.as_bytes()).expect("script view MIR");
+    assert!(!abc_scr.is_empty());
+
+    let mutb = "var s = \"hello\"\nvar m = s.mut\nm.append(\" world\")\ns";
+    let abc_mutb = run(mutb.as_bytes()).expect("script mut append MIR");
+    assert!(!abc_mutb.is_empty());
+}

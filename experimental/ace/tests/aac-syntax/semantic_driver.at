@@ -1239,7 +1239,7 @@ fn contains_hash_expr(pg List<int>, ast List<List<int>>) bool {
     return false
 }
 
-fn pre_desugar_sources(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, new_src List<List<int>>, new_ast List<List<int>>, new_bases List<List<int>>, new_roots List<List<int>>, steps int, firsts List<List<int>>, nullable List<List<int>>) Str {
+fn run_desugar_once(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, new_src List<List<int>>, new_ast List<List<int>>, new_bases List<List<int>>, new_roots List<List<int>>, steps int, firsts List<List<int>>, nullable List<List<int>>, is_pre bool) Str {
     var links = paged_new()
     if (!build_child_index(ast, links)) { return "ERROR resource.ast\n" }
     var fuel = List<int>.new()
@@ -1251,7 +1251,12 @@ fn pre_desugar_sources(pg List<int>, src List<List<int>>, ast List<List<int>>, b
     var arena = paged_new()
     var mod_extras = paged_new()
     var extras_arena = paged_new()
-    let status = run_pre_desugar_pass(pg, ast, links, src, edits, arena, mod_extras, extras_arena, fuel, deadline)
+    var status = 0
+    if (is_pre) {
+        status = run_pre_desugar_pass(pg, ast, links, src, edits, arena, mod_extras, extras_arena, fuel, deadline)
+    } else {
+        status = run_desugar_pass(pg, ast, links, src, edits, arena, mod_extras, extras_arena, fuel, deadline)
+    }
     if (status != 0) { return "ERROR " + diagnostic_name(status) + "\n" }
     if (paged_len(edits) == 0 && paged_len(mod_extras) == 0) { return "none" }
     var module = 0
@@ -1271,36 +1276,68 @@ fn pre_desugar_sources(pg List<int>, src List<List<int>>, ast List<List<int>>, b
     return ""
 }
 
-fn desugar_mir_sources(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, new_src List<List<int>>, new_ast List<List<int>>, new_bases List<List<int>>, new_roots List<List<int>>, steps int, firsts List<List<int>>, nullable List<List<int>>) Str {
+fn copy_paged_rows(dst List<List<int>>, src List<List<int>>) int {
+    var i = 0
+    for (i < paged_len(src)) {
+        paged_push(dst, paged_get(src, i))
+        i = i + 1
+    }
+    return 0
+}
+
+fn has_unrewritten_mut_method(pg List<int>, ast List<List<int>>) bool {
     var links = paged_new()
-    if (!build_child_index(ast, links)) { return "ERROR resource.ast\n" }
-    var fuel = List<int>.new()
-    fuel.push(steps)
-    let started = mono_ms()
-    if (started < 0i64) { return "ERROR os.clock\n" }
-    var deadline = started + 5000i64 + paged_len(src).to(i64) * 64i64
-    var edits = paged_new()
-    var arena = paged_new()
-    var mod_extras = paged_new()
-    var extras_arena = paged_new()
-    let status = run_desugar_pass(pg, ast, links, src, edits, arena, mod_extras, extras_arena, fuel, deadline)
-    if (status != 0) { return "ERROR " + diagnostic_name(status) + "\n" }
-    if (paged_len(edits) == 0 && paged_len(mod_extras) == 0) { return "none" }
-    var module = 0
-    for (module < paged_len(roots)) {
-        let lo = paged_get(bases, module)
-        var hi = paged_len(src)
-        if (module + 1 < paged_len(bases)) { hi = paged_get(bases, module + 1) }
-        let text = desugar_assemble(src, lo, hi, edits, arena, mod_extras, extras_arena, module)
-        if (text.len() == 0) { return "ERROR resource.semantic\n" }
-        let bytes = paged_from_flat(utf8_bytes(text))
-        var rows = paged_new()
-        let parse_error = source_rows(pg, bytes, module, rows, firsts, nullable)
-        if (parse_error.len() > 0) { return parse_error }
-        if (!append_source(bytes, rows, new_src, new_ast, new_bases, new_roots)) { return "ERROR resource.source\n" }
-        module = module + 1
+    if (!build_child_index(ast, links)) { return false }
+    var row = 0
+    for (row < row_count(ast)) {
+        let rk = kind(pg, ast, row)
+        if (rk == "view-method" && child_with_role(pg, ast, links, row, "mut_receiver") >= 0) { return true }
+        if (rk == "self-place-assign-stmt") { return true }
+        row = row + 1
+    }
+    return false
+}
+
+fn run_desugar_rounds(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, new_src List<List<int>>, new_ast List<List<int>>, new_bases List<List<int>>, new_roots List<List<int>>, steps int, firsts List<List<int>>, nullable List<List<int>>, is_pre bool, max_rounds int) Str {
+    let first_res = run_desugar_once(pg, src, ast, bases, roots, new_src, new_ast, new_bases, new_roots, steps, firsts, nullable, is_pre)
+    if (first_res.len() > 0) { return first_res }
+    var round = 1
+    for (round < max_rounds) {
+        if (!is_pre && !has_unrewritten_mut_method(pg, new_ast)) { break }
+        var cur_src = paged_new()
+        var cur_ast = paged_new()
+        var cur_bases = paged_new()
+        var cur_roots = paged_new()
+        copy_paged_rows(cur_src, new_src)
+        copy_paged_rows(cur_ast, new_ast)
+        copy_paged_rows(cur_bases, new_bases)
+        copy_paged_rows(cur_roots, new_roots)
+        var next_src = paged_new()
+        var next_ast = paged_new()
+        var next_bases = paged_new()
+        var next_roots = paged_new()
+        let res = run_desugar_once(pg, cur_src, cur_ast, cur_bases, cur_roots, next_src, next_ast, next_bases, next_roots, steps, firsts, nullable, is_pre)
+        if (res == "none") { break }
+        if (res.len() > 0) { return res }
+        new_src.clear()
+        new_ast.clear()
+        new_bases.clear()
+        new_roots.clear()
+        copy_paged_rows(new_src, next_src)
+        copy_paged_rows(new_ast, next_ast)
+        copy_paged_rows(new_bases, next_bases)
+        copy_paged_rows(new_roots, next_roots)
+        round = round + 1
     }
     return ""
+}
+
+fn pre_desugar_sources(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, new_src List<List<int>>, new_ast List<List<int>>, new_bases List<List<int>>, new_roots List<List<int>>, steps int, firsts List<List<int>>, nullable List<List<int>>) Str {
+    return run_desugar_rounds(pg, src, ast, bases, roots, new_src, new_ast, new_bases, new_roots, steps, firsts, nullable, true, 2)
+}
+
+fn desugar_mir_sources(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, new_src List<List<int>>, new_ast List<List<int>>, new_bases List<List<int>>, new_roots List<List<int>>, steps int, firsts List<List<int>>, nullable List<List<int>>) Str {
+    return run_desugar_rounds(pg, src, ast, bases, roots, new_src, new_ast, new_bases, new_roots, steps, firsts, nullable, false, 4)
 }
 
 // Everything after compile-time expansion: the instance pass over the

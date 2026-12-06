@@ -1215,6 +1215,31 @@ fn lower_list_pop(pg List<int>, ast List<List<int>>, links List<List<int>>, src 
     let element = list_element(records, lane)
     if (!core_value_type(records, element)) { return failed(errors, statement, hir_unsupported()) }
     let opt_lane = paged_get(facts, call)
+    if (opt_lane == element && record_shape_at(records, element) >= 0) {
+        if (!take_step(fuel, deadline)) { return failed(errors, statement, bind_budget()) }
+        let count = row_count(ast)
+        let base = count * 520 + statement * 24
+        append_expression(exprs, expr_pos, base + 4, owner, list_len_op(), integer_type(), listed)
+        paged_push(args, base + 4)
+        paged_push(args, listed)
+        paged_push(args, 0)
+        append_expression(exprs, expr_pos, base + 9, owner, constant_op(), integer_type(), 1)
+        append_expression(exprs, expr_pos, base + 12, owner, source_binary("minus"), integer_type(), integer_type())
+        binary_inputs(args, base + 12, base + 4, base + 9)
+        append_expression(exprs, expr_pos, base + 13, owner, read_op(), lane, source_row)
+        append_expression(exprs, expr_pos, base + 14, owner, list_remove_op(), element, base + 13)
+        binary_inputs(args, base + 14, base + 13, base + 12)
+        if (kind(pg, ast, statement) != "expr-stmt") {
+            append_statement(statements, block, initialize_op(), statement, base + 14, -1)
+        } else {
+            paged_push(locals, owner)
+            paged_push(locals, base + 2)
+            paged_push(locals, element)
+            paged_push(locals, immutable_slot())
+            append_statement(statements, block, initialize_op(), base + 2, base + 14, -1)
+        }
+        return 0
+    }
     if (!is_option(records, opt_lane)) { return failed(errors, statement, hir_type_error()) }
     if (!take_step(fuel, deadline)) { return failed(errors, statement, bind_budget()) }
     let count = row_count(ast)
@@ -1637,7 +1662,39 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                 let operator_token = next_sibling(links, left)
                 if (operator_token < 0) { return failed(errors, row, hir_unsupported()) }
                 let right = next_sibling(links, operator_token)
-                if (right < 0 || paged_get(expressions, left) < 0 || paged_get(expressions, right) < 0) {
+                if (right < 0) { return failed(errors, row, hir_unsupported()) }
+                var is_opt_none_cmp = false
+                if (binary == source_binary("eq") || binary == source_binary("ne")) {
+                    let l_lane = paged_get(facts, left)
+                    let r_lane = paged_get(facts, right)
+                    var opt_side = -1
+                    if (is_option(records, l_lane) && paged_get(expressions, right) < 0) { opt_side = left }
+                    else {
+                        if (is_option(records, r_lane) && paged_get(expressions, left) < 0) { opt_side = right }
+                    }
+                    if (opt_side >= 0 && paged_get(expressions, opt_side) >= 0) {
+                        let opt_expr = paged_get(expressions, opt_side)
+                        if (binary == source_binary("ne")) {
+                            add_expression(exprs, expr_pos, expressions, row, owner, option_guard_op(), boolean_type(), opt_expr)
+                            paged_push(args, row)
+                            paged_push(args, opt_expr)
+                            paged_push(args, 0)
+                        } else {
+                            let g_row = count * 560 + row
+                            append_expression(exprs, expr_pos, g_row, owner, option_guard_op(), boolean_type(), opt_expr)
+                            paged_push(args, g_row)
+                            paged_push(args, opt_expr)
+                            paged_push(args, 0)
+                            add_expression(exprs, expr_pos, expressions, row, owner, not_op(), boolean_type(), g_row)
+                            paged_push(args, row)
+                            paged_push(args, g_row)
+                            paged_push(args, 0)
+                        }
+                        is_opt_none_cmp = true
+                    }
+                }
+                if (!is_opt_none_cmp) {
+                if (paged_get(expressions, left) < 0 || paged_get(expressions, right) < 0) {
                     return failed(errors, row, hir_unsupported())
                 }
                 var lane = paged_get(facts, left)
@@ -1683,6 +1740,7 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                     if (lane == owned_text_type() && (equality_op(binary) || binary == 5)) { lane = text_view_type() }
                     add_expression(exprs, expr_pos, expressions, row, owner, binary, t, lane)
                     binary_inputs(args, row, paged_get(expressions, left), paged_get(expressions, right))
+                }
                 }
             }
             if (node_kind == "true-kw" || node_kind == "false-kw") {
@@ -1743,7 +1801,22 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                     add_expression(exprs, expr_pos, expressions, row, owner, read_op(), t, count * 15 + owner)
                 }
                 if (target == -100 && !pattern_name && is_option(records, t)) {
-                    add_expression(exprs, expr_pos, expressions, row, owner, option_none_op(), t, -1)
+                    var skip_none_cmp = false
+                    var up = parent_row
+                    var uh = 0
+                    for (up >= 0 && uh < 6) {
+                        let uk = kind(pg, ast, up)
+                        if (uk == "eq" || uk == "ne") { skip_none_cmp = true; break }
+                        if (uk == "atom-expr" || uk == "postfix-expr" || uk == "unary-expr" || uk == "expr" || uk == "condition-atom" || uk == "condition-postfix" || uk == "condition-unary" || uk == "condition-expr") {
+                            up = parent(ast, up)
+                            uh = uh + 1
+                            continue
+                        }
+                        break
+                    }
+                    if (!skip_none_cmp) {
+                        add_expression(exprs, expr_pos, expressions, row, owner, option_none_op(), t, -1)
+                    }
                 }
                 if (!write && !binding_name && !pattern_name && target >= 0 && local_definition(decl_category(declarations, target))) {
                     add_expression(exprs, expr_pos, expressions, row, owner, read_op(), t, target)
@@ -7389,7 +7462,7 @@ fn supported_source_item(pg List<int>, ast List<List<int>>, links List<List<int>
     if (global_category(decl_category(declarations, item))) { return true }
     // PLAN-1142 T-05: an enum declaration is admitted; its members are
     // discriminant constants and its patterns compare against them.
-    if (node_kind == "enum-item" || node_kind == "spec-item" || node_kind == "ext-item" || node_kind == "age-node-item" || node_kind == "age-node-c-item" || node_kind == "age-pub-node-item") { return true }
+    if (node_kind == "semi" || node_kind == "enum-item" || node_kind == "spec-item" || node_kind == "ext-item" || node_kind == "age-node-item" || node_kind == "age-node-c-item" || node_kind == "age-pub-node-item") { return true }
     if (node_kind == "public-item") {
         let body = child_with_role(pg, ast, links, item, "body")
         if (body < 0) { return false }
@@ -7411,7 +7484,7 @@ fn supported_source_item(pg List<int>, ast List<List<int>>, links List<List<int>
                 if (entry < 0) { return false }
                 let entry_form = kind(pg, ast, entry)
                 let declared = global_entry(pg, ast, links, declarations, entry)
-                let item_form = entry_form == "fn-item" || entry_form == "nested-fn-stmt" || entry_form == "type-item" || entry_form == "use-item-p" || entry_form == "enum-item" || entry_form == "spec-item" || entry_form == "ext-item" || entry_form == "public-item" || entry_form == "age-node-item" || entry_form == "age-node-c-item" || entry_form == "age-pub-node-item"
+                let item_form = entry_form == "semi" || entry_form == "fn-item" || entry_form == "nested-fn-stmt" || entry_form == "type-item" || entry_form == "use-item-p" || entry_form == "enum-item" || entry_form == "spec-item" || entry_form == "ext-item" || entry_form == "public-item" || entry_form == "age-node-item" || entry_form == "age-node-c-item" || entry_form == "age-pub-node-item"
                 if (!declared && !item_form) { return false }
                 if (declared) { globals = globals + 1 }
             }
@@ -7815,6 +7888,10 @@ pub fn checked_core_atom(pg List<int>, ast List<List<int>>, links List<List<int>
             if (!take_step(fuel, deadline)) {
                 failed(errors, member, bind_budget())
                 return ""
+            }
+            if (kind(pg, ast, member) == "semi") {
+                member = next_sibling(links, member)
+                continue
             }
             let item = first_child(links, member)
             if (item < 0) {
