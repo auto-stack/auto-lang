@@ -165,7 +165,7 @@ AutoLang 维护共享语义与 AV 运行时；auto-ui 维护 `back.api` 受检�
 | `cargo t ace-source ace-av`（整 30 m 18 s） | `ace-source` **PASS**；`ace-av` **FAIL（套件 1800 s 截止，exit 124 / `deadline`）**：进度到 2238/2260，已跑部分无失败记录，剩余 22 例未执行 |
 | `cargo t ace-av`（单独重跑，30 m 04 s） | 同样到 1800 s 截止停止，可见尾部无失败 |
 
-`ace-av` 两次都是截止而非判红，不充 PASS。本轮没有代码改动，这个截止与 1146 无关；一个可见的原因是 `httpfile_1147` 一族每例约 38 s 且串行（约 25 例），加 `stdlib_asm_972_hash_domains_av` 316 s，单这三项就占约 17 分钟。当时机器另有其他会话在构建（空闲内存约 8 GB）。1146 自己的用例（`plan1146_*` 6 例与 `plan131_event_lists` 5 例）在定向运行里全过。日志在 `plan-artifacts/fix-1146-v05/`。
+`ace-av` 两次都是截止而非判红，不充 PASS。本轮没有代码改动，这个截止与 1146 无关；一个可见的原因是 `httpfile_1147` 一族每例约 38 s 且串行（约 25 例），加 `stdlib_asm_972_hash_domains_av` 316 s，单这三项就占约 17 分钟。当时机器另有其他会话在构建（空闲内存约 8 GB）。1146 自己的用例（`plan1146_*` 6 例与 `plan131_event_lists` 5 例）在定向运行里全过。日志目录 `plan-artifacts/fix-1146-v05/`（17 KB）在摘要写入后已删除。
 
 **收尾路径对账**：本计划用过的输出目录只有 `D:/autostack/plan-artifacts/plan-1146/`（843 MB，含 `t02-master/`、`repro/`、`bisect/`、`r38/`、`review/`、`review2/`、`census-*/` 与逐轮日志）和 worktree 组 `D:/autostack/.wt/lang-1146/{auto-lang,auto-ui,auto-down,auto-web}`（3.2 GB / 572 MB / 29 MB / 1.7 MB，主要是 cargo target）。round 7 的后端服务与回放进程当时已停、8080 已释放；`notes.json` 前后 SHA256 相同。
 
