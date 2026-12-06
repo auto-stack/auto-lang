@@ -232,6 +232,7 @@ class FixedGroups(unittest.TestCase):
         calls = fixed.invocations(groups)
         self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0]['groups'], ['parser', 'vm'])
+        self.assertEqual(calls[0]['tools'], ['case-parent'])
         self.assertIn('parser::', calls[0]['expression'])
         self.assertIn('vm::', calls[0]['expression'])
 
@@ -736,10 +737,11 @@ class FixedGroups(unittest.TestCase):
         self.assertIn('--ignore-default-filter', fixed.nextest_args(parser))
 
     def test_non_ace_scope_has_no_experimental_target_or_tools(self):
-        for name in ('daily', 'parser', 'vm', 'a2r', 'lexer'):
+        for name, tools in {'daily': ['case-parent'], 'parser': [], 'vm': ['case-parent'],
+                            'a2r': ['case-parent'], 'lexer': []}.items():
             group = self.groups[name]
             self.assertEqual(group['domain'], 'legacy')
-            self.assertEqual(group['tools'], [])
+            self.assertEqual(group['tools'], tools)
             self.assertNotIn('test-ace', ','.join(group['args']))
 
     @staticmethod
@@ -1409,7 +1411,7 @@ class ExplicitCompileGate(unittest.TestCase):
         self.assertIsNotNone(group, 'a2r-compile group must be registered')
         self.assertFalse(group['all'])
         self.assertEqual(group['domain'], 'legacy')
-        self.assertEqual(group['tools'], [])
+        self.assertEqual(group['tools'], ['case-parent'])
         self.assertEqual(group['expression'],
                          'test(/^tests::a2r_tests::a2r_rustc_real_compile_gate$/)')
         sets = self.document.get('sets', {})

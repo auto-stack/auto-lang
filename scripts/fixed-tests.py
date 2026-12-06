@@ -55,8 +55,10 @@ def configuration(path=None):
         workspace = (ROOT / g['workspace']).resolve()
         if not workspace.is_relative_to(ROOT):
             raise ValueError('workspace escapes repository')
-        if g['domain'] != 'ace' and (g['workspace'].startswith('experimental/') or g['tools']):
-            raise ValueError('ACE tools/workspace in a legacy group')
+        if g['domain'] == 'legacy':
+            allowed = {'case-parent'} if g['runner'] == 'nextest' else set()
+            if g['workspace'].startswith('experimental/') or set(g['tools']) - allowed:
+                raise ValueError('ACE tools/workspace in a legacy group')
     linux = next((g for g in groups if g['name'] == 'ace-linux'), None)
     if linux is not None and (
             linux['domain'] != 'ace' or linux['runner'] != 'nextest'
@@ -85,11 +87,13 @@ def select(names, value, groups):
 def invocations(groups, test_name=None):
     merged = {}
     for g in groups:
-        key = (g['runner'], g['workspace'], tuple(g['args']), g['domain'], tuple(g['tools']),
+        distinct_tools = tuple(g['tools']) if g['domain'] == 'ace' else ()
+        key = (g['runner'], g['workspace'], tuple(g['args']), g['domain'], distinct_tools,
                g.get('file'), g.get('suite'), g.get('check'), g.get('target'),
                bool(g.get('respect_default_filter')), g.get('timeout_seconds'), g['name'] == 'ace-linux')
         if key not in merged:
-            merged[key] = {**g, 'groups': [], 'expressions': [], 'config_file': config_file(g)}
+            merged[key] = {**g, 'tools': [], 'groups': [], 'expressions': [], 'config_file': config_file(g)}
+        merged[key]['tools'] = list(dict.fromkeys(merged[key]['tools'] + g['tools']))
         merged[key]['groups'].append(g['name'])
         merged[key]['expressions'].append(g['expression'])
     for g in merged.values():
