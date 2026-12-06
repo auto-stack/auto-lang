@@ -106,12 +106,15 @@ use app.base_ir.move_instruction
 use app.base_ir.parameter_slot
 use app.base_ir.owned_parameter_slot
 use app.base_ir.return_terminator
+use app.base_ir.lang_fail_terminator
 use app.base_ir.slot_stride
 use app.base_ir.view_instruction
 use app.base_ir.str_char_at_instruction
 use app.base_ir.str_len_bytes_instruction
 use app.base_ir.str_to_owned_instruction
 use app.base_ir.str_len_instruction
+use app.base_ir.str_upper_instruction
+use app.base_ir.str_lower_instruction
 use app.base_ir.temporary_slot
 use app.binding.bind_budget
 use app.core_ops.binary_op
@@ -128,6 +131,9 @@ use app.core_ops.loop_statement
 use app.core_ops.read_op
 use app.core_ops.text_binary
 use app.core_ops.return_exit
+use app.core_ops.lang_fail_exit
+use app.core_ops.str_upper_op
+use app.core_ops.str_lower_op
 use app.core_ops.statement_stride
 use app.core_records.record_at
 use app.core_records.record_next
@@ -403,7 +409,7 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
                 push_expr(work, lhs, 0, 0, 0)
                 continue
             }
-            if (op != create_closure_op() && op != call_op() && op != call_closure_op() && op != platform_call_op() && !binary_op(op) && op != record_constructor_op() && op != record_field_op() && op != record_view_op() && op != text_literal_op() && op != text_length_op() && op != char_at_op() && op != char_to_codepoint_op() && op != len_bytes_op() && op != clone_op() && op != slice_op() && op != list_len_op() && op != list_new_op() && op != list_get_op() && op != list_push_op() && op != list_set_op() && op != field_set_op() && op != option_none_op() && op != option_some_op() && op != list_remove_op() && op != env_get_op() && op != not_op() && op != neg_op() && op != char_from_codepoint_op() && op != text_from_char_op() && op != text_to_owned_op() && op != text_display_op() && op != console_print_op() && op != console_eprint_op() && op != result_ok_pack_op() && op != result_err_pack_op() && op != result_ok_guard_op() && op != result_err_guard_op() && op != result_ok_project_op() && op != result_err_project_op() && !enum_pack_form(op) && !enum_guard_form(op) && !enum_project_form(op)) { return outside_base_profile() }
+            if (op != create_closure_op() && op != call_op() && op != call_closure_op() && op != platform_call_op() && !binary_op(op) && op != record_constructor_op() && op != record_field_op() && op != record_view_op() && op != text_literal_op() && op != text_length_op() && op != char_at_op() && op != char_to_codepoint_op() && op != len_bytes_op() && op != clone_op() && op != str_upper_op() && op != str_lower_op() && op != slice_op() && op != list_len_op() && op != list_new_op() && op != list_get_op() && op != list_push_op() && op != list_set_op() && op != field_set_op() && op != option_none_op() && op != option_some_op() && op != list_remove_op() && op != env_get_op() && op != not_op() && op != neg_op() && op != char_from_codepoint_op() && op != text_from_char_op() && op != text_to_owned_op() && op != text_display_op() && op != console_print_op() && op != console_eprint_op() && op != result_ok_pack_op() && op != result_err_pack_op() && op != result_ok_guard_op() && op != result_err_guard_op() && op != result_ok_project_op() && op != result_err_project_op() && !enum_pack_form(op) && !enum_guard_form(op) && !enum_project_form(op)) { return outside_base_profile() }
             push_expr(work, expr, 1, paged_len(results), 0)
             if (op == list_new_op() || op == option_none_op()) { continue }
             if (op == record_view_op()) {
@@ -412,7 +418,7 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
                 push_expr(work, data, 0, 0, 0)
                 continue
             }
-            if (op == text_length_op() || op == char_to_codepoint_op() || op == len_bytes_op() || op == clone_op() || op == list_len_op() || op == option_some_op() || op == result_ok_pack_op() || op == result_err_pack_op() || op == not_op() || op == neg_op() || op == char_from_codepoint_op() || op == text_from_char_op() || op == text_to_owned_op() || op == text_display_op() || op == console_print_op() || op == console_eprint_op()) {
+            if (op == text_length_op() || op == char_to_codepoint_op() || op == len_bytes_op() || op == clone_op() || op == str_upper_op() || op == str_lower_op() || op == list_len_op() || op == option_some_op() || op == result_ok_pack_op() || op == result_err_pack_op() || op == not_op() || op == neg_op() || op == char_from_codepoint_op() || op == text_from_char_op() || op == text_to_owned_op() || op == text_display_op() || op == console_print_op() || op == console_eprint_op()) {
                 push_expr(work, data, 0, 0, 0)
                 continue
             }
@@ -677,6 +683,19 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
             let held = borrow_text(slots, instrs, block, owner, paged_get(results, first), expr)
             add_instruction(instrs, block, str_slice_instruction(), dst, held, paged_get(results, first + 1), paged_get(results, first + 2), expr)
             release_borrow(slots, instrs, block, held, paged_get(results, first), expr)
+            for (paged_len(results) > first) { paged_pop(results) }
+            paged_push(results, dst)
+            continue
+        }
+        if (op == str_upper_op() || op == str_lower_op()) {
+            let dst = temp_slot(slots, owner, owned_text_type(), spare, bound)
+            if (paged_len(results) - first != 1) { return invalid_mir_reference() }
+            let source_slot = paged_get(results, first)
+            let source_view = borrow_text(slots, instrs, block, owner, source_slot, expr)
+            var instr_code = str_upper_instruction()
+            if (op == str_lower_op()) { instr_code = str_lower_instruction() }
+            add_instruction(instrs, block, instr_code, dst, source_view, -1, -1, expr)
+            release_borrow(slots, instrs, block, source_view, source_slot, expr)
             for (paged_len(results) > first) { paged_pop(results) }
             paged_push(results, dst)
             continue
@@ -1103,7 +1122,7 @@ fn lower_body(hir_entry int, owner int, entry int, views List<List<int>>, exprs 
             k = k + 1
         }
         let exit = paged_get(hir_blocks, block * 6 + 2)
-        if (exit == return_exit()) {
+        if (exit == return_exit() || exit == lang_fail_exit()) {
             let result = paged_get(hir_blocks, block * 6 + 5)
             var value = -1
             if (result < 0) {
@@ -1124,7 +1143,9 @@ fn lower_body(hir_entry int, owner int, entry int, views List<List<int>>, exprs 
                     value = owned
                 }
             }
-            let status = finish_block(blocks, paged_get(current, 0), return_terminator(), value, -1, -1)
+            var term_code = return_terminator()
+            if (exit == lang_fail_exit()) { term_code = lang_fail_terminator() }
+            let status = finish_block(blocks, paged_get(current, 0), term_code, value, -1, -1)
             if (status != 0) { return status }
         } else {
             var target = next

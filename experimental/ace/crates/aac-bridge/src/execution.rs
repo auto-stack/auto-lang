@@ -453,6 +453,18 @@ fn native_objects(
             .map_err(native_failure)?;
         }
     }
+    let has_lang_err = units.iter().any(|u| {
+        u.funcs.iter().any(|f| {
+            f.blocks.iter().any(|b| {
+                matches!(
+                    b.term,
+                    ace_av_core::mir::Terminator::LangFail { .. }
+                        | ace_av_core::mir::Terminator::Raise { .. }
+                        | ace_av_core::mir::Terminator::Invoke { .. }
+                )
+            })
+        })
+    });
     let mut payload = Vec::new();
     let mut objects = Vec::with_capacity(units.len());
     for unit in &units {
@@ -461,7 +473,7 @@ fn native_objects(
         } else if mode == Mode::NativeHostedCollections {
             ace_native::collections_lower::emit_hosted_unit_coff(unit)
         } else if collections {
-            ace_native::collections_lower::emit_unit_coff(unit)
+            ace_native::collections_lower::emit_unit_coff_language(unit, has_lang_err)
         } else if stateful {
             emit::emit_program_unit_coff(unit)
         } else {
@@ -487,6 +499,7 @@ fn native_objects(
         // The resource summary the PLAN-919 decoder reads is text tracing.
         quiet_text: !observe_lifecycle,
         bind_platform_ledger: mode == Mode::NativeHostedCollections && !module.host_imports.is_empty(),
+        lang_error: collections && has_lang_err,
         ..Default::default()
     };
     let hosted_caps = (mode == Mode::NativeHostedCollections).then_some((1536 << 20, 2048 << 20));

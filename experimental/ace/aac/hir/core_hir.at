@@ -113,7 +113,10 @@ use app.core_ops.text_from_char_op
 use app.core_ops.text_display_op
 use app.core_ops.console_print_op
 use app.core_ops.console_eprint_op
+use app.core_ops.str_upper_op
+use app.core_ops.str_lower_op
 use app.binding.console_print_kind
+use app.binding.fail_ref
 use app.types.printable_lane
 use app.types.type_first
 use app.types.nominal_kind
@@ -136,6 +139,7 @@ use app.core_ops.loop_statement
 use app.core_ops.overflow_op
 use app.core_ops.read_op
 use app.core_ops.return_exit
+use app.core_ops.lang_fail_exit
 use app.core_ops.source_binary
 use app.core_ops.statement_stride
 use app.core_ops.typed_binary_word
@@ -624,7 +628,7 @@ fn lower_postfix_chain(pg List<int>, ast List<List<int>>, links List<List<int>>,
                     // The enclosing call lowers clone, len, or char_at. Keep
                     // the evaluated field projection as the method receiver.
                     let member_name = spelling(src, ast, member)
-                    if (member_name == "clone" || member_name == "len" || member_name == "char_at") { break }
+                    if (member_name == "clone" || member_name == "len" || member_name == "char_at" || member_name == "to_upper" || member_name == "to_lower") { break }
                 }
                 if (record_shape_at(records, shape) < 0 && value == paged_get(expressions, receiver)) { return 0 }
                 if (member < 0) { return failed(errors, step, hir_unsupported()) }
@@ -696,6 +700,8 @@ fn builtin_text_op(pg List<int>, ast List<List<int>>, links List<List<int>>, src
     if (name == "char_at") { return char_at_op() }
     if (name == "len_bytes") { return len_bytes_op() }
     if (name == "clone") { return clone_op() }
+    if (name == "to_upper") { return str_upper_op() }
+    if (name == "to_lower") { return str_lower_op() }
     if (name == "to_codepoint") { return char_to_codepoint_op() }
     if (name == "from_codepoint") { return char_from_codepoint_op() }
     if (name == "slice") { return slice_op() }
@@ -1682,6 +1688,10 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                         row = row - 1
                         continue
                     }
+                    if (paged_get(uses, console) == fail_ref()) {
+                        row = row - 1
+                        continue
+                    }
                 }
                 let std_parser = builtin_u64_parse(pg, ast, links, uses, facts, row)
                 if (std_parser >= 0) {
@@ -1834,7 +1844,7 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                 }
                 if (text_op > 0 && text_op != char_from_codepoint_op()) {
                     let postfix = call_postfix(pg, ast, links, row)
-                    let projected_text = text_op == clone_op() || text_op == char_at_op()
+                    let projected_text = text_op == clone_op() || text_op == char_at_op() || text_op == str_upper_op() || text_op == str_lower_op()
                     if (projected_text && paged_get(expressions, postfix) < 0) {
                         let status = lower_postfix_chain(pg, ast, links, src, declarations, uses, facts, records, expressions, exprs, expr_pos, args, postfix, owner, fuel, deadline, errors)
                         if (status != 0) { return status }
@@ -1853,7 +1863,7 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                     paged_push(args, row)
                     paged_push(args, operand)
                     paged_push(args, 0)
-                    if (projected_receiver && text_op == clone_op()) {
+                    if (projected_receiver && (text_op == clone_op() || text_op == str_upper_op() || text_op == str_lower_op())) {
                         row = row - 1
                         continue
                     }
@@ -2851,6 +2861,35 @@ fn lower_place_write(pg List<int>, ast List<List<int>>, links List<List<int>>, s
     return 0
 }
 
+fn fail_stmt_arg_expr(pg List<int>, ast List<List<int>>, links List<List<int>>, uses List<List<int>>, expression_ids List<List<int>>, stmt int) int {
+    if (kind(pg, ast, stmt) != "expr-stmt") { return -1 }
+    var node = child_with_role(pg, ast, links, stmt, "value")
+    var uw = 0
+    for (node >= 0 && uw < 8) {
+        let nk = kind(pg, ast, node)
+        if (nk == "call") { break }
+        if (nk == "expr" || nk == "unary-expr" || nk == "postfix-expr" || nk == "atom-expr") {
+            node = first_child(links, node)
+            uw = uw + 1
+            continue
+        }
+        node = -1
+        break
+    }
+    if (node < 0 || kind(pg, ast, node) != "call") { return -1 }
+    let callee = direct_callee(pg, ast, links, node)
+    if (callee < 0 || paged_get(uses, callee) != fail_ref()) { return -1 }
+    let cargs = call_args(pg, ast, links, node)
+    if (cargs < 0) { return -1 }
+    let a0 = child_with_kind(pg, ast, links, cargs, "arg")
+    if (a0 < 0) { return -1 }
+    let val = first_child(links, a0)
+    if (val < 0) { return -1 }
+    let eid = paged_get(expression_ids, val)
+    if (eid >= 0) { return eid }
+    return descendant_expression(links, expression_ids, val)
+}
+
 fn lower_block_prefix(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, expression_ids List<List<int>>, facts List<List<int>>, records List<List<int>>, body int, start int, owner int, tail int, locals List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, fuel List<int>, deadline i64, errors List<int>) int {
     var child = start
     for (child >= 0) {
@@ -2894,6 +2933,7 @@ fn lower_block_prefix(pg List<int>, ast List<List<int>>, links List<List<int>>, 
                 continue
             }
             if (op == 0) {
+                if (fail_stmt_arg_expr(pg, ast, links, uses, expression_ids, stmt) >= 0) { return stmt }
                 if (tail >= 0 && child_with_role(pg, ast, links, stmt, "value") == tail) { return stmt }
                 let call = discarded_call(pg, ast, links, expression_ids, stmt)
                 if (call < 0) { return stmt }
@@ -3933,8 +3973,16 @@ fn lower_enum_match(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
             }
             if (paged_get(last_built, dup) == 0) {
                 let lbase = count * 96 + last_row * 64 + dup * 8
+                if (last_binding >= 0 && dup == 0) {
+                    append_expression(exprs, expr_pos, lbase + 6, owner, read_op(), lane, root)
+                    append_expression(exprs, expr_pos, lbase + 2, owner, enum_project_op() + paged_get(arm_indices, total - 1), last_lane, lbase + 6)
+                    paged_push(args, lbase + 2)
+                    paged_push(args, lbase + 6)
+                    paged_push(args, 0)
+                }
                 let built = enum_arm_block(pg, ast, links, expression_ids, facts, exprs, expr_pos, args, blocks, statements, last_body, last_binding, lbase + 2, otherwise, count * 160 + last_row * 64 + dup * 8, dup, owner, root, lane, paged_get(arm_indices, total - 1), last_lane, fuel, deadline)
                 if (built < 0) { return built }
+                if (kind(pg, ast, last_body) == "block") { queue_block(pending, last_body, first_child(links, last_body), loop_id) }
                 paged_set(last_built, dup, 1)
             }
         }
@@ -4244,6 +4292,12 @@ fn lower_blocks(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
                 cursor = next_sibling(links, cursor)
             }
             let form = kind(pg, ast, statement)
+            let fail_arg = fail_stmt_arg_expr(pg, ast, links, uses, expression_ids, statement)
+            if (fail_arg >= 0) {
+                let value = owned_text_position(row_count(ast), facts, exprs, expr_pos, args, owned_text_type(), fail_arg, owner, statement, fuel, deadline)
+                append_block(blocks, block, owner, lang_fail_exit(), -1, value)
+                break
+            }
             if (form == "return-stmt" || (form == "expr-stmt" && tail >= 0 && parent(ast, lexical_list) == body)) {
                 if (cursor >= 0) { return failed(errors, cursor, hir_unsupported()) }
                 let result = child_with_role(pg, ast, links, statement, "value")
@@ -5264,7 +5318,7 @@ fn expand_option_fallbacks(records List<List<int>>, locals List<List<int>>, expr
     for (at < original_blocks) {
         let block = paged_get(blocks, at)
         if (!has_budget(fuel, deadline, 1)) { return failed(errors, block, bind_budget()) }
-        if (paged_get(blocks, at + 2) == return_exit() && paged_get(blocks, at + 5) >= 0) {
+        if ((paged_get(blocks, at + 2) == return_exit() || paged_get(blocks, at + 2) == lang_fail_exit()) && paged_get(blocks, at + 5) >= 0) {
             let result = normalize_lazy_expression(paged_get(blocks, at + 5), block, records, locals, exprs, expr_pos, args, blocks, output, exact, views, marked, ids, fuel, deadline, errors)
             if (result != 0) { return result }
         }
@@ -5613,17 +5667,21 @@ fn verify_blocks(views List<List<int>>, defs List<List<int>>, exprs List<List<in
         if (!has_budget(fuel, deadline, 1 + range.get(1))) {
             return failed(errors, row, bind_budget())
         }
-        if (exit == return_exit()) {
+        if (exit == return_exit() || exit == lang_fail_exit()) {
             let def = index_first(views, view_defs(), owner)
             if (def < 0) { return failed(errors, row, hir_reference_error()) }
             let ret_val = paged_get(blocks, block + 5)
             if (ret_val < 0) {
-                if (paged_get(defs, def + 1) != unit_type()) { return failed(errors, row, hir_type_error()) }
+                if (exit == lang_fail_exit() || paged_get(defs, def + 1) != unit_type()) { return failed(errors, row, hir_type_error()) }
             } else {
                 let result = index_first(views, view_expr(), ret_val)
                 if (result < 0) { return failed(errors, row, hir_reference_error()) }
                 if (paged_get(exprs, result + 1) != owner) { return failed(errors, row, hir_owner_error()) }
-                if (paged_get(defs, def + 1) != paged_get(exprs, result + 3)) { return failed(errors, row, hir_type_error()) }
+                if (exit == lang_fail_exit()) {
+                    if (paged_get(exprs, result + 3) != owned_text_type()) { return failed(errors, row, hir_type_error()) }
+                } else {
+                    if (paged_get(defs, def + 1) != paged_get(exprs, result + 3)) { return failed(errors, row, hir_type_error()) }
+                }
             }
         } else {
             if (exit != fallthrough_exit() && (active_loop < 0 || paged_get(blocks, block + 3) != active_loop)) {
@@ -6049,7 +6107,7 @@ fn verify_usage(views List<List<int>>, exprs List<List<int>>, args List<List<int
     }
     at = 0
     for (at < paged_len(blocks)) {
-        if (paged_get(blocks, at + 2) == return_exit() && paged_get(blocks, at + 5) >= 0) { paged_push(pending,  paged_get(blocks, at + 5)) }
+        if ((paged_get(blocks, at + 2) == return_exit() || paged_get(blocks, at + 2) == lang_fail_exit()) && paged_get(blocks, at + 5) >= 0) { paged_push(pending,  paged_get(blocks, at + 5)) }
         at = at + 6
     }
     for (paged_len(pending) > 0) {
@@ -6208,7 +6266,7 @@ fn verify_statements(views List<List<int>>, locals List<List<int>>, exprs List<L
     }
     at = 0
     for (at < paged_len(blocks)) {
-        if (paged_get(blocks, at + 2) == return_exit() && paged_get(blocks, at + 5) >= 0) {
+        if ((paged_get(blocks, at + 2) == return_exit() || paged_get(blocks, at + 2) == lang_fail_exit()) && paged_get(blocks, at + 5) >= 0) {
             let verified = verify_local_reads(views, locals, exprs, args, statements, initialized, paged_get(blocks, at + 5), paged_get(blocks, at), paged_len(statements), fuel, deadline, errors)
             if (verified != 0) { return verified }
         }
@@ -6367,6 +6425,9 @@ fn verify(defs List<List<int>>, parameters List<List<int>>, exprs List<List<int>
         if (op == char_from_codepoint_op()) { status = verify_unary_builtin(views, exprs, args, position, integer_type(), char_type(), false, true, fuel, deadline) }
         if (op == text_from_char_op()) { status = verify_unary_builtin(views, exprs, args, position, char_type(), owned_text_type(), false, true, fuel, deadline) }
         if (op == text_to_owned_op()) { status = verify_unary_builtin(views, exprs, args, position, text_view_type(), owned_text_type(), true, true, fuel, deadline) }
+        if (op == str_upper_op() || op == str_lower_op()) {
+            status = verify_unary_builtin(views, exprs, args, position, text_view_type(), owned_text_type(), true, true, fuel, deadline)
+        }
         if (op == clone_op()) {
             if (type_id == owned_text_type()) {
                 status = verify_unary_builtin(views, exprs, args, position, text_view_type(), owned_text_type(), true, true, fuel, deadline)
@@ -6907,9 +6968,11 @@ fn emit_expr_line(expr int, op int, type_id int, data int, args List<List<int>>,
         form = "text_slice"
         fields = "operand: " + ref_text("e", data)
     }
-    if (op == clone_op() || op == text_to_borrowed_op()) {
+    if (op == clone_op() || op == text_to_borrowed_op() || op == str_upper_op() || op == str_lower_op()) {
         form = "text_clone"
         if (op == text_to_borrowed_op()) { form = "text_to_borrowed" }
+        if (op == str_upper_op()) { form = "text_upper" }
+        if (op == str_lower_op()) { form = "text_lower" }
         fields = "operand: " + ref_text("e", data)
     }
     if (op == list_new_op()) {
@@ -7001,6 +7064,9 @@ fn emit_body(def int, entry_block int, parameters List<List<int>>, exprs List<Li
                 } else {
                     statement = "return() {}"
                 }
+            }
+            if (exit == lang_fail_exit()) {
+                statement = "fail(value: " + ref_text("e", paged_get(blocks, block_at + 5)) + ") {}"
             }
             if (exit == break_exit()) { statement = "break(target: " + ref_text("q", paged_get(blocks, block_at + 3)) + ") {}" }
             if (exit == continue_exit()) { statement = "continue(target: " + ref_text("q", paged_get(blocks, block_at + 3)) + ") {}" }

@@ -8,6 +8,7 @@ use app.syntax_cst.flag_generated
 
 pub fn fstr_default() int { return 1 }
 pub fn fstr_scheduler() int { return 2 }
+pub fn fstr_aac() int { return 3 }
 pub fn format_text_flag() int { return 16 }
 
 fn ident_start(c int) bool {
@@ -136,11 +137,23 @@ fn separate_part(out List<List<int>>, map List<List<int>>, slots int, parts int)
     return true
 }
 
-fn brace_end(src List<List<int>>, at int, limit int) int {
+fn brace_end(src List<List<int>>, at int, limit int, mode int) int {
     var i = at
     var depth = 1
     for (i < limit) {
         let c = paged_get(src, i)
+        if (mode == fstr_aac() && (c == 34 || c == 39)) {
+            var q = i + 1
+            for (q < limit) {
+                let qc = paged_get(src, q)
+                if (qc == 92) { q = q + 2; continue }
+                if (qc == c) { break }
+                q = q + 1
+            }
+            if (q >= limit) { return -limit - 1 }
+            i = q + 1
+            continue
+        }
         if (c == 34) { return -i - 1 }
         if (c == 123) { depth = depth + 1 }
         if (c == 125) {
@@ -205,11 +218,16 @@ fn emit_format(src List<List<int>>, start int, limit int, mode int, out List<Lis
                 if (c == 36 && ident_start(next)) {
                     expr = at + 1
                     end = ident_end(src, expr, limit)
+                    if (mode == fstr_aac()) {
+                        for (end + 1 < limit && paged_get(src, end) == 46 && ident_start(paged_get(src, end + 1))) {
+                            end = ident_end(src, end + 1, limit)
+                        }
+                    }
                     after = end
                 }
                 if (c == 36 && next == 123) {
                     expr = at + 2
-                    end = brace_end(src, expr, limit)
+                    end = brace_end(src, expr, limit, mode)
                     if (end < 0) { return end }
                     after = end + 1
                 }

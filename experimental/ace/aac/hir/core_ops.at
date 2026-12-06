@@ -157,12 +157,15 @@ pub fn enum_arm_of(op int) int { return op % enum_arm_span() }
 // so no new wire instruction is introduced.
 pub fn console_print_op() int { return 57 }
 pub fn console_eprint_op() int { return 66 }
+pub fn str_upper_op() int { return 67 }
+pub fn str_lower_op() int { return 68 }
 
 // Block exits and sequential HIR statements use separate tables.
 pub fn return_exit() int { return -1 }
 pub fn break_exit() int { return -2 }
 pub fn continue_exit() int { return -3 }
 pub fn fallthrough_exit() int { return -4 }
+pub fn lang_fail_exit() int { return -5 }
 pub fn loop_statement() int { return 3 }
 pub fn if_statement() int { return 4 }
 pub fn eval_statement() int { return 5 }

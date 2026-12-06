@@ -20,6 +20,7 @@ use app.digest.utf8_bytes
 use app.instances_core.annotation_code
 use app.instances_core.application_code
 use app.instances_core.collect_type_decls
+use app.instances_core.concrete_type_spelling
 use app.instances_core.decl_kind
 use app.instances_core.decl_name_token
 use app.instances_core.descend_code
@@ -30,12 +31,14 @@ use app.instances_core.instance_arg_kind
 use app.instances_core.instance_const_range
 use app.instances_core.instance_inference_conflict
 use app.instances_core.instance_unsupported
+use app.instances_core.intern_record
 use app.instances_core.nominal_decl_code
 use app.instances_core.resolve_type_code
 use app.instances_core.solve_arg_type
 use app.instances_core.template_module
 use app.instances_core.typed_ctor_code
 use app.instances_core.type_args_codes
+use app.instances_core.ty_suffix
 use app.instances_core.tp_const
 use app.instances_core.tp_type
 use app.instances_core.tpl_count
@@ -580,7 +583,57 @@ fn solve_param_arg(pg List<int>, ast List<List<int>>, links List<List<int>>, src
         return call_shape_code(pg, ast, links, src, tpls, targets, dir, decl_order, decl_names, node, path, rec_dir, rec_args, rec_arena, depth, fuel, deadline)
     }
     if (nk == "ident") {
-        return local_let_code(pg, ast, links, src, tpls, targets, dir, decl_order, decl_names, node, path, rec_dir, rec_args, rec_arena, depth, fuel, deadline)
+        let lc = local_let_code(pg, ast, links, src, tpls, targets, dir, decl_order, decl_names, node, path, rec_dir, rec_args, rec_arena, depth, fuel, deadline)
+        if (lc != -1) { return lc }
+        if (paged_len(path) == 0) {
+            return fn_value_code(pg, ast, links, src, tpls, dir, decl_order, decl_names, spelling(src, ast, node), rec_dir, rec_args, rec_arena, fuel, deadline)
+        }
+        return -1
+    }
+    return -1
+}
+
+fn fn_value_code(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, tpls List<List<int>>, dir List<List<int>>, decl_order List<List<int>>, decl_names List<List<int>>, fn_name Str, rec_dir List<List<int>>, rec_args List<List<int>>, rec_arena List<List<int>>, fuel List<int>, deadline i64) int {
+    var row = 0
+    for (row < row_count(ast)) {
+        if (!take_step(fuel, deadline)) { return -100 }
+        if (kind(pg, ast, row) == "fn-item") {
+            var sig = row
+            let tail = child_with_kind(pg, ast, links, row, "fn-tail")
+            if (tail >= 0) { sig = tail }
+            let nm = child_with_role(pg, ast, links, sig, "name")
+            if (nm >= 0 && spelling(src, ast, nm) == fn_name && child_with_role(pg, ast, links, sig, "type_params") < 0) {
+                var p_sfx = ""
+                var p_sp = ""
+                var slots = call_parameter_slots(pg, ast, links, sig)
+                var si = 0
+                for (si < paged_len(slots)) {
+                    let ann = child_with_role(pg, ast, links, paged_get(slots, si), "ty")
+                    if (ann < 0) { return -1 }
+                    var empty_v = paged_new()
+                    let pc = resolve_type_code(pg, ast, links, src, dir, ann, tpls, tpl_stride(), -1, decl_order, decl_names, empty_v, rec_dir, rec_args, rec_arena, 0, fuel, deadline)
+                    if (pc < 0) { return pc }
+                    if (si > 0) { p_sfx = p_sfx + "_"; p_sp = p_sp + ", " }
+                    p_sfx = p_sfx + ty_suffix(rec_dir, rec_arena, pc)
+                    p_sp = p_sp + concrete_type_spelling(rec_dir, rec_arena, pc)
+                    si = si + 1
+                }
+                var r_sfx = "void"
+                var r_sp = "void"
+                let ret = child_with_role(pg, ast, links, sig, "ty")
+                if (ret >= 0) {
+                    var empty_v2 = paged_new()
+                    let rc = resolve_type_code(pg, ast, links, src, dir, ret, tpls, tpl_stride(), -1, decl_order, decl_names, empty_v2, rec_dir, rec_args, rec_arena, 0, fuel, deadline)
+                    if (rc < 0) { return rc }
+                    r_sfx = ty_suffix(rec_dir, rec_arena, rc)
+                    r_sp = concrete_type_spelling(rec_dir, rec_arena, rc)
+                }
+                let encoded = "__fnty:fn_" + p_sfx + "_to_" + r_sfx + ":fn(" + p_sp + ") -> " + r_sp
+                var empty = paged_new()
+                return intern_record(rec_dir, rec_args, rec_arena, encoded, empty, fuel, deadline)
+            }
+        }
+        row = row + 1
     }
     return -1
 }

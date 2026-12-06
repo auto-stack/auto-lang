@@ -2529,3 +2529,155 @@ fn plan1252_t02b3_cross_module_template_method_in_av() {
 
 
 
+
+#[test]
+fn plan1252_t02b4_attributes_with_and_post_instance_cte() {
+    let source = r#"spec S { fn value() int }
+type N as S { n int; fn value() int { return .n } }
+type Pair { x int; y int }
+type One { x int }
+#[with(T as S)]
+fn get(x T) int { return x.value() }
+#[with(T)]
+fn count_fields(value T) int { return #{ ct_field_count(T) } }
+#[with(T)]
+fn id_w(x T) T { return x }
+fn main() int {
+    return get(N(39)) + count_fields(Pair(1, 2)) + count_fields(One(3)) + id_w(0)
+}"#;
+    let dir = std::env::temp_dir().join("plan1252_t02b4_attr_cte");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("create temp dir");
+    std::fs::write(dir.join("main.at"), source).expect("write main.at");
+    let native_dir = std::env::var_os("AAC1047_NATIVE_DIR").expect("set AAC1047_NATIVE_DIR");
+    let exe_path = std::path::PathBuf::from(&native_dir).join("aac1047-driver.exe");
+    let out_path = dir.join("out.txt");
+    let abc_path = dir.join("out.abc");
+    let status = std::process::Command::new(&exe_path)
+        .env("A2X_RT_BUDGET", "536870912")
+        .env("AAC1047_HIR", "mir")
+        .env("AAC1047_PROJECT", &dir)
+        .env("AAC1047_PACKAGE", "app")
+        .env("AAC1047_INVENTORY", "main")
+        .env("AAC1047_OUTPUT", &out_path)
+        .env("AAC1047_STEPS", "10000000")
+        .env("AAC1055_ABC", &abc_path)
+        .env("AAC1147_CAPS_STATED", "1")
+        .env(
+            "AAC1147_CAPS",
+            "ac.source.language.av/v1\nconsole.stdout\nconsole.stderr\nac.source.cte.scalar/v1\ncte.meta.fields/v1",
+        )
+        .status()
+        .expect("run aac1047-driver");
+    assert!(status.success());
+    let report = std::fs::read_to_string(&out_path).unwrap_or_default();
+    assert!(!report.starts_with("ERROR"), "driver error: {report}");
+    let abc = std::fs::read(&abc_path).expect("read out.abc");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(matches!(
+        execute_in_wire_family(&abc),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+}
+
+#[test]
+fn plan1252_t02b4_spec_defaults_and_fn_value_instance() {
+    let source = r#"spec Picker<T> { fn pick(a T, b T) T { return a } }
+type AsInt as Picker<int> { v int }
+spec Base { fn value() int { return 42 } }
+spec Derived: Base {}
+type Num as Derived {}
+fn get<T has Base>(x T) int { return x.value() }
+spec Assoc {
+    type Item
+    fn apick(x Item) Item { return x }
+}
+spec Main: Assoc { fn extra() int { return 1 } }
+type Counter as Main<Item=int> { n int }
+ext Counter { fn apick(x int) int { return .n + x } }
+fn identity<T>(x T) T { return x }
+fn twice(x int) int { return x * 2 }
+fn main() int {
+    let x AsInt = AsInt { v: 1 }
+    if x.pick(41, 7) + x.v != 42 { return 1 }
+    if get(Num()) != 42 { return 2 }
+    let c = Counter(20)
+    if c.apick(21) + c.extra() != 42 { return 3 }
+    let f = identity(twice)
+    return f(21)
+}"#;
+    let abc = run(source.as_bytes()).expect("spec defaults + fn value instance MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+}
+
+#[test]
+fn plan1252_t02b4_spec_dispatch_closed_world() {
+    let source = r#"spec Op { fn value(x int) int }
+type Add as Op { n int; fn value(x int) int { return .n + x } }
+type Mul as Op { n int; fn value(x int) int { return .n * x } }
+fn invoke(op Op, x int) int { return op.value(x) }
+fn new_op() Op { return Add(19) }
+spec S { fn val() int { return 14 } }
+type X as S {}
+type Y as S {}
+ext Y { fn val() int { return 28 } }
+fn invoke_s(s S) int { return s.val() }
+spec Reuse { fn rval() int }
+type Named as Reuse { n int; title str; fn rval() int { return .n } }
+fn invoke_r(r Reuse) int { return r.rval() }
+spec ReadS { fn read(s str) str }
+type ReadX as ReadS { fn read(s str) str { return s.slice(1, 3) } }
+fn read_s(x ReadS, s str) str { x.read(s) }
+fn main() int {
+    let op Op = Mul(7)
+    if invoke(op, 3) + invoke(new_op(), 2) != 42 { return 1 }
+    if invoke_s(X()) + invoke_s(Y()) != 42 { return 2 }
+    let named = Named(21, "owned")
+    if invoke_r(named) + invoke_r(named) != 42 { return 3 }
+    let s = "abcd".clone()
+    if read_s(ReadX(), s).len() + s.len() != 6 { return 4 }
+    return 42
+}"#;
+    let abc = run(source.as_bytes()).expect("closed-world spec dispatch MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+}
+
+#[test]
+fn plan1252_t02b4_fstr_nested_quote_implicit_field_and_upper() {
+    let source = r#"fn label(t str) str { f"quote ${t}" }
+type Named { title str; fn value() str { f"value: ${title}" } }
+fn main() int {
+    let a = f"outer ${label("test")}"
+    let b = Named("ok").value()
+    let name = "xStraße café ωﬃy".clone()
+    let up = name.slice(1, 15).to_upper()
+    if a != "outer quote test" { return 1 }
+    if b != "value: ok" { return 2 }
+    if up.len() <= 0 || name.len() <= 0 { return 3 }
+    return 42
+}"#;
+    let abc = run(source.as_bytes()).expect("fstr nested quote + implicit field + to_upper MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+}
+
+#[test]
+fn plan1252_t02b4_fail_lang_error() {
+    let source = r#"fn inner() int { fail("parity-error-xyz") }
+fn main() int { return inner() }"#;
+    let abc = run(source.as_bytes()).expect("fail LangFail MIR");
+    let outcome = execute_in_wire_family(&abc);
+    let dbg = format!("{outcome:?}");
+    assert!(
+        dbg.contains("parity-error-xyz") || matches!(outcome, ExecOutcome::Trap { .. }),
+        "unexpected outcome: {dbg}"
+    );
+}

@@ -431,6 +431,42 @@ fn concrete_fn_text(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
                             }
                         }
                     }
+                    // Substitute type-parameter idents inside `#{ ... }` compile-time expressions
+                    if (in_body && bkind == "ident") {
+                        var hp = parent(ast, brow)
+                        var hguard = 0
+                        var in_hash = false
+                        for (hp >= 0 && hguard < 12) {
+                            let hpk = kind(pg, ast, hp)
+                            if (hpk == "hash-expr" || hpk == "ct-if-item" || hpk == "hash-if-stmt") { in_hash = true; break }
+                            if (hpk == "fn-item" || hpk == "block") { break }
+                            hp = parent(ast, hp)
+                            hguard = hguard + 1
+                        }
+                        if (in_hash) {
+                            let id_sp = spelling(src, ast, brow)
+                            var tpos = 0
+                            let tdc = paged_get(tpls, tpl * tpl_stride() + 2)
+                            for (tpos < tdc) {
+                                if (decl_kind(decl_order, tpl, tpos) == tp_type() && spelling(src, ast, decl_name_token(decl_names, tpl, tpos)) == id_sp) {
+                                    let t_sp = concrete_type_spelling(rec_dir, rec_arena, paged_get(values, tpos))
+                                    if (t_sp.len() > 0) {
+                                        let ofs = paged_len(arena)
+                                        let bytes = utf8_bytes(t_sp)
+                                        var b = 0
+                                        for (b < bytes.len()) {
+                                            paged_push(arena, bytes.get(b))
+                                            b = b + 1
+                                        }
+                                        let inserted = insert_edit(edits, start_of(ast, brow), end_of(ast, brow), ofs, bytes.len(), fuel, deadline)
+                                        if (inserted != 0) { return "" }
+                                    }
+                                    break
+                                }
+                                tpos = tpos + 1
+                            }
+                        }
+                    }
                 }
             }
         }

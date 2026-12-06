@@ -523,8 +523,26 @@ pub fn solve_arg_type(pg List<int>, ast List<List<int>>, links List<List<int>>, 
 // Key parts, concrete names, fixed hex.
 // ---------------------------------------------------------------------------
 
+fn fnty_split(nm Str, want_spelling bool) Str {
+    if (nm.len() <= 7 || nm.slice(0, 7) != "__fnty:") { return "" }
+    var at = 7
+    for (at < nm.len()) {
+        if (nm.slice(at, at + 1) == ":") {
+            if (want_spelling) { return nm.slice(at + 1, nm.len()).clone() }
+            return nm.slice(7, at).clone()
+        }
+        at = at + 1
+    }
+    return ""
+}
+
 pub fn ty_suffix(rec_dir List<List<int>>, rec_arena List<List<int>>, code int) Str {
-    if (code >= ty_record_base()) { return record_name(rec_dir, rec_arena, code) }
+    if (code >= ty_record_base()) {
+        let nm = record_name(rec_dir, rec_arena, code)
+        let fn_sfx = fnty_split(nm.clone(), false)
+        if (fn_sfx.len() > 0) { return fn_sfx }
+        return nm
+    }
     if (code == ty_i32()) { return "i32" }
     if (code == ty_bool()) { return "bool" }
     if (code == ty_text()) { return "text" }
@@ -537,7 +555,12 @@ pub fn ty_suffix(rec_dir List<List<int>>, rec_arena List<List<int>>, code int) S
 }
 
 pub fn concrete_type_spelling(rec_dir List<List<int>>, rec_arena List<List<int>>, code int) Str {
-    if (code >= ty_record_base()) { return record_name(rec_dir, rec_arena, code) }
+    if (code >= ty_record_base()) {
+        let nm = record_name(rec_dir, rec_arena, code)
+        let fn_sp = fnty_split(nm.clone(), true)
+        if (fn_sp.len() > 0) { return fn_sp }
+        return nm
+    }
     if (code == ty_i32()) { return "int" }
     if (code == ty_bool()) { return "bool" }
     if (code == ty_text()) { return "str" }

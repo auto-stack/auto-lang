@@ -61,11 +61,14 @@ use app.base_ir.owned_parameter_slot
 use app.base_ir.record_view_wire_tag
 use app.base_ir.record_wire_tag
 use app.base_ir.return_terminator
+use app.base_ir.lang_fail_terminator
 use app.base_ir.slot_stride
 use app.base_ir.str_char_at_instruction
 use app.base_ir.str_cmp_instruction
 use app.base_ir.str_concat_instruction
 use app.base_ir.str_slice_instruction
+use app.base_ir.str_upper_instruction
+use app.base_ir.str_lower_instruction
 use app.base_ir.str_len_instruction
 use app.binding.bind_budget
 use app.binding.decl_name
@@ -527,7 +530,7 @@ fn build_indices(functions List<List<int>>, slots List<List<int>>, blocks List<L
                 paged_push(pending,  paged_get(blocks, row + 3))
                 if (term == branch_terminator()) { paged_push(pending,  paged_get(blocks, row + 4)) }
             } else {
-                if (term != return_terminator()) { return invalid_mir_reference() }
+                if (term != return_terminator() && term != lang_fail_terminator()) { return invalid_mir_reference() }
             }
         }
         var row = 0
@@ -781,6 +784,11 @@ fn write_instr(out List<List<int>>, instrs List<List<int>>, at int, slots List<L
         word(out, paged_get(slot_map, detail), 4)
         return 0
     }
+    if (op == str_upper_instruction() || op == str_lower_instruction()) {
+        word(out, dst, 4)
+        word(out, paged_get(slot_map, first), 4)
+        return 0
+    }
     if (op == field_get_instruction()) {
         word(out, dst, 4)
         word(out, paged_get(slot_map, first), 4)
@@ -949,7 +957,7 @@ fn write_function(out List<List<int>>, sidecar List<List<int>>, ast List<List<in
             let term = paged_get(blocks, at + 1)
             paged_push(out, term)
             if (term != jump_terminator()) { word(out, paged_get(slot_map, paged_get(blocks, at + 2)), 4) }
-            if (term != return_terminator()) { word(out, paged_get(block_map, paged_get(blocks, at + 3)), 4) }
+            if (term != return_terminator() && term != lang_fail_terminator()) { word(out, paged_get(block_map, paged_get(blocks, at + 3)), 4) }
             if (term == branch_terminator()) { word(out, paged_get(block_map, paged_get(blocks, at + 4)), 4) }
         }
         row_index = row_index + 1
@@ -1017,14 +1025,19 @@ fn checksum(out List<List<int>>, fuel List<int>, deadline i64, extra int) int {
 // aggregates capability on the existing collections wire family.
 fn needs_aggregate_elements(recs List<List<int>>) bool {
     var at = 0
+    var needed = false
     for (at < paged_len(recs)) {
-        if (paged_get(recs, at + 2) < 0) {
+        let count = paged_get(recs, at + 2)
+        if (count < 0) {
             let elem = paged_get(recs, at + 4)
-            if (list_element_uses_place(recs, elem) || elem == i8_type() || elem == u8_type() || elem == u32_type()) { return true }
+            if (list_element_uses_place(recs, elem) || elem == i8_type() || elem == u8_type() || elem == u32_type()) { needed = true }
+        }
+        if (count >= 0) {
+            if (paged_get(recs, at + 1) == 0) { needed = true }
         }
         at = record_next(recs, at)
     }
-    return false
+    return needed
 }
 
 fn has_closure_types(recs List<List<int>>) bool {
@@ -1036,14 +1049,16 @@ fn has_closure_types(recs List<List<int>>) bool {
     return false
 }
 
-fn write_capabilities(out List<List<int>>, platform List<int>, text bool, aggregates bool) int {
+fn write_capabilities(out List<List<int>>, platform List<int>, text bool, aggregates bool, text_case bool) int {
     let operations = platform_capability_operations(platform)
     var count = operations.len()
     if (text) { count = count + 1 }
     if (aggregates) { count = count + 1 }
+    if (text_case) { count = count + 1 }
     word(out, count, 2)
     if (text) { append_string(out, "ac.runtime.text.v1") }
     if (aggregates) { append_string(out, "av.aggregates/1") }
+    if (text_case) { append_string(out, "av.text.case/1") }
     for operation in operations { append_string(out, platform_capability(operation)) }
     return 0
 }
@@ -1075,7 +1090,20 @@ pub fn encode_base_abc(out List<List<int>>, ast List<List<int>>, src List<List<i
     let unit_types = closure_types || has_wire_lane(functions, slots, recs, unit_type(), unit_type())
     // PLAN-1142 T-04: a module with a non-scalar cell is carried by the
     // closures wire family, like a program with a console effect.
-    var closures = platform.len() > 0 || unit_types || cell_family == 1
+    var has_text_case = false
+    var ii_case = 0
+    for (ii_case < paged_len(instrs)) {
+        let iop = paged_get(instrs, ii_case + 1)
+        if (iop == str_upper_instruction() || iop == str_lower_instruction()) { has_text_case = true; break }
+        ii_case = ii_case + instruction_stride()
+    }
+    var has_lang_fail = false
+    var bi_fail = 0
+    for (bi_fail < paged_len(blocks)) {
+        if (paged_get(blocks, bi_fail + 1) == lang_fail_terminator()) { has_lang_fail = true; break }
+        bi_fail = bi_fail + block_stride()
+    }
+    var closures = platform.len() > 0 || unit_types || cell_family == 1 || has_text_case || has_lang_fail
     if (!closures) {
         if (!account(fuel, deadline, paged_len(instrs) / instruction_stride())) { return bind_budget() }
         closures = has_wide_display(instrs, slots, block_indices)
@@ -1169,7 +1197,7 @@ pub fn encode_base_abc(out List<List<int>>, ast List<List<int>>, src List<List<i
     word(out, count, 4)
     word(out, entry, 4)
     let markers = marker_row_count(recs)
-    write_capabilities(out, platform, text_types > 0 && markers == 0, needs_aggregate_elements(recs) || (closures && markers > 0))
+    write_capabilities(out, platform, text_types > 0 && markers == 0, needs_aggregate_elements(recs) || (closures && markers > 0), has_text_case)
     // PLAN-1068 T-15: the owned wire family (records/text) always carries a
     // HOST section after the capabilities, even with zero host imports
     // (av-core WireFamily::carries_host_section). The collections

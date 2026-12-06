@@ -801,10 +801,12 @@ fn builtin_choice_ref(name Str) int {
 /// declared platform writes.
 pub fn console_print_ref() int { return -110 }
 pub fn console_eprint_ref() int { return -111 }
+pub fn fail_ref() int { return -199 }
 
 pub fn console_print_name_ref(name Str) int {
     if (name == "print") { return console_print_ref() }
     if (name == "eprint") { return console_eprint_ref() }
+    if (name == "fail") { return fail_ref() }
     return bind_unresolved()
 }
 
@@ -922,7 +924,7 @@ fn bind_occurrences(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
                 if (type_name && target == bind_unresolved()) {
                     target = -1
                 } else {
-                    if (target != self_ref() && external_signature(target) < 0 && platform_signature(target) < 0 && builtin_choice_kind(target) == 0 && type_prefix_kind(target) == 0 && console_print_kind(target) == 0) {
+                    if (target != self_ref() && target != fail_ref() && external_signature(target) < 0 && platform_signature(target) < 0 && builtin_choice_kind(target) == 0 && type_prefix_kind(target) == 0 && console_print_kind(target) == 0) {
                         if (target < 0) { return fail(errors, row, target) }
                         let cat = decl_category(declarations, target)
                         // PLAN-1142 T-05: writing an element through a `let`

@@ -57,6 +57,8 @@ pub fn str_to_owned_instruction() int { return 24 }
 pub fn str_slice_instruction() int { return 22 }
 pub fn str_concat_instruction() int { return 23 }
 pub fn str_cmp_instruction() int { return 25 }
+pub fn str_upper_instruction() int { return 0x53 }
+pub fn str_lower_instruction() int { return 0x59 }
 // PLAN-1068 T-16: AV opcode 0x1E (LIST_LEN), collections profile only.
 pub fn list_len_instruction() int { return 30 }
 // AV opcode 0x20 (LIST_GET): dst, base, index.
@@ -123,6 +125,7 @@ pub fn text_display_instruction() int { return 0x3F }
 pub fn jump_terminator() int { return 16 }
 pub fn branch_terminator() int { return 17 }
 pub fn return_terminator() int { return 18 }
+pub fn lang_fail_terminator() int { return 64 }
 
 // Wire type tags (ABC): 0=I32 1=Bool 2=Fn 3=I64 4=U64 5=F32 6=F64 7=Record
 // 8=Char 9=Str 10=StrView 11=MutRef 12=RecordView 19=I8 20=U8 21=U32.
