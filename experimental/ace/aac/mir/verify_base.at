@@ -38,6 +38,7 @@ use app.base_ir.list_place_slot
 use app.base_ir.platform_call_instruction
 use app.base_ir.global_get_instruction
 use app.base_ir.global_set_instruction
+use app.base_ir.global_take_instruction
 use app.base_ir.create_closure_instruction
 use app.base_ir.env_get_instruction
 use app.base_ir.call_closure_instruction
@@ -304,14 +305,14 @@ fn check_instruction(functions List<List<int>>, slots List<List<int>>, blocks Li
         }
         return 0
     }
-    if (op == global_get_instruction() || op == global_set_instruction()) {
+    if (op == global_get_instruction() || op == global_set_instruction() || op == global_take_instruction()) {
         // PLAN-1142 T-05: a module cell access — the cell index must exist,
         // the destination (or stored value) lane must match the cell's lane.
         if (first < 0 || first >= paged_len(cells) / 2) { return invalid_mir_reference() }
         let cell_lane = paged_get(cells, first * 2)
         let destination = slot_row(slots, owner, target)
         if (destination < 0) { return invalid_mir_reference() }
-        if (op == global_get_instruction()) {
+        if (op == global_get_instruction() || op == global_take_instruction()) {
             if (paged_get(slots, destination + 1) != cell_lane) { return invalid_mir_type() }
             return 0
         }

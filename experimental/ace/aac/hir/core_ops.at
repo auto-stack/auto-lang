@@ -160,6 +160,7 @@ pub fn console_eprint_op() int { return 66 }
 pub fn str_upper_op() int { return 67 }
 pub fn str_lower_op() int { return 68 }
 pub fn list_insert_op() int { return 69 }
+pub fn global_take_op() int { return 70 }
 
 // Block exits and sequential HIR statements use separate tables.
 pub fn return_exit() int { return -1 }

@@ -812,20 +812,24 @@ fn rewrite_one_mut_method(pg List<int>, ast List<List<int>>, links List<List<int
         var call_s = fn_nm + "(" + rnm + move_sfx
         if (arg_txt.len() > 0) { call_s = call_s + ", " + arg_txt }
         call_s = call_s + ")"
-        if (kind(pg, ast, estmt) == "expr-stmt") {
+        var is_standalone_expr = false
+        if (kind(pg, ast, estmt) == "expr-stmt" && start_of(ast, crow) == start_of(ast, estmt)) {
+            is_standalone_expr = true
+        }
+        if (is_standalone_expr) {
             var rep = rnm + " = " + call_s
             if (has_ret) {
                 let wv = "__wb_" + from_int(crow)
                 rep = "let " + wv + " = " + call_s + "; " + rnm + " = " + wv + ".wb"
             }
-            insert_edit(edits, start_of(ast, crow), end_of(ast, crow), push_bytes(arena, rep), rep.len(), fuel, deadline)
+            insert_edit_str(edits, arena, start_of(ast, crow), end_of(ast, crow), rep, fuel, deadline)
         } else {
             if (has_ret) {
                 let wv = "__wb_" + from_int(crow)
                 let pre = "let " + wv + " = " + call_s + "; " + rnm + " = " + wv + ".wb; "
-                insert_edit(edits, start_of(ast, estmt), start_of(ast, estmt), push_bytes(arena, pre), pre.len(), fuel, deadline)
+                insert_edit_str(edits, arena, start_of(ast, estmt), start_of(ast, estmt), pre, fuel, deadline)
                 let use_s = wv + ".f0"
-                insert_edit(edits, start_of(ast, crow), end_of(ast, crow), push_bytes(arena, use_s), use_s.len(), fuel, deadline)
+                insert_edit_str(edits, arena, start_of(ast, crow), end_of(ast, crow), use_s, fuel, deadline)
             }
         }
         ci = ci + 3
@@ -1363,6 +1367,53 @@ fn desugar_b5b_sugar(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                         ar = ar + 1
                     }
                 }
+                if (nm >= 0 && (rk == "var-stmt" || rk == "var-item" || rk == "auto-var-item") && child_with_role(pg, ast, links, row, "ann") < 0 && child_with_role(pg, ast, links, row, "ty") < 0) {
+                    let uval = unwrap_atom_node(pg, ast, links, val)
+                    if (uval >= 0 && kind(pg, ast, uval) == "str-lit") {
+                        let v_nm = spelling(src, ast, nm)
+                        let mod_r = source_id(ast, row)
+                        var promoted = false
+                        var ar2 = row + 1
+                        for (ar2 < row_count(ast)) {
+                            if (source_id(ast, ar2) == mod_r && kind(pg, ast, ar2) == "assign-stmt") {
+                                let anm2 = child_with_role(pg, ast, links, ar2, "name")
+                                let aval2 = child_with_role(pg, ast, links, ar2, "value")
+                                if (anm2 >= 0 && aval2 >= 0 && spelling(src, ast, anm2) == v_nm) {
+                                    let avt = span_text(src, start_of(ast, aval2), end_of(ast, aval2))
+                                    if (str_contains(avt.clone(), "+") || str_contains(avt.clone(), ".trim") || str_contains(avt.clone(), ".sub") || str_contains(avt.clone(), ".to(Str)") || str_contains(avt.clone(), ".clone")) {
+                                        promoted = true
+                                        break
+                                    }
+                                }
+                            }
+                            ar2 = ar2 + 1
+                        }
+                        if (promoted) {
+                            let prep = v_nm + " Str = " + span_text(src, start_of(ast, uval), end_of(ast, uval)) + ".clone()"
+                            insert_edit_str(edits, arena, start_of(ast, nm), end_of(ast, val), prep, fuel, deadline)
+                        }
+                    }
+                }
+            }
+        }
+        if (rk == "array-lit" && !has_edit_covering(edits, start_of(ast, row), end_of(ast, row))) {
+            let aelems = child_with_kind(pg, ast, links, row, "array-elems")
+            if (aelems >= 0) {
+                var ac = first_child(links, aelems)
+                for (ac >= 0) {
+                    let ack = kind(pg, ast, ac)
+                    if (ack != "comma") {
+                        var el = ac
+                        if (ack == "array-elem-tail") { el = child_with_kind(pg, ast, links, ac, "expr") }
+                        if (el >= 0) {
+                            let uel = unwrap_atom_node(pg, ast, links, el)
+                            if (uel >= 0 && kind(pg, ast, uel) == "str-lit") {
+                                insert_edit_str(edits, arena, end_of(ast, uel), end_of(ast, uel), ".clone()", fuel, deadline)
+                            }
+                        }
+                    }
+                    ac = next_sibling(links, ac)
+                }
             }
         }
         if (rk == "agg-match-arm") {
@@ -1814,9 +1865,23 @@ fn desugar_b5b_sugar(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                                     let lp = "__lp_" + from_int(seq)
                                     seq = seq + 1
                                     let hoist = "let " + lp + " = " + recv_txt + "\n    "
-                                    insert_edit(edits, start_of(ast, st), start_of(ast, st), push_bytes(arena, hoist.clone()), hoist.len(), fuel, deadline)
+                                    insert_edit_str(edits, arena, start_of(ast, st), start_of(ast, st), hoist, fuel, deadline)
                                     let rep = lp + ".push(" + span_text(src, start_of(ast, cargs), end_of(ast, cargs)) + ")"
-                                    insert_edit(edits, start_of(ast, row), end_of(ast, row), push_bytes(arena, rep.clone()), rep.len(), fuel, deadline)
+                                    insert_edit_str(edits, arena, start_of(ast, row), end_of(ast, row), rep, fuel, deadline)
+                                }
+                            }
+                        }
+                        if (mnm == "len" && recv_txt.len() >= 5 && recv_txt.slice(0, 5) == "self." && (cargs < 0 || child_with_kind(pg, ast, links, cargs, "arg") < 0)) {
+                            let step0 = child_with_kind(pg, ast, links, pf, "postfix-step")
+                            if (step0 >= 0 && step0 != step) {
+                                let st = find_enclosing_stmt_for_hoist(pg, ast, links, row)
+                                if (st >= 0 && !has_enclosing_edit(edits, start_of(ast, st), end_of(ast, st))) {
+                                    let lp = "__lp_" + from_int(seq)
+                                    seq = seq + 1
+                                    let hoist = "let " + lp + " = " + recv_txt + "\n    "
+                                    insert_edit_str(edits, arena, start_of(ast, st), start_of(ast, st), hoist, fuel, deadline)
+                                    let rep = lp + ".len()"
+                                    insert_edit_str(edits, arena, start_of(ast, row), end_of(ast, row), rep, fuel, deadline)
                                 }
                             }
                         }
@@ -2842,7 +2907,7 @@ fn desugar_asserts(pg List<int>, ast List<List<int>>, links List<List<int>>, src
                 if (a0 >= 0) {
                     let cond = span_text(src, start_of(ast, a0), end_of(ast, a0))
                     let rep = "if !(" + cond + ") { fail(\"assert failed\") }"
-                    insert_edit(edits, start_of(ast, row), end_of(ast, row), push_bytes(arena, rep), rep.len(), fuel, deadline)
+                    insert_edit_str(edits, arena, start_of(ast, row), end_of(ast, row), rep, fuel, deadline)
                 }
             }
         }
@@ -2856,8 +2921,8 @@ fn desugar_asserts(pg List<int>, ast List<List<int>>, links List<List<int>>, src
                     if (a1 >= 0) {
                         let lhs = span_text(src, start_of(ast, a0), end_of(ast, a0))
                         let rhs = span_text(src, start_of(ast, a1), end_of(ast, a1))
-                        let rep = "if (" + lhs + ") != (" + rhs + ") { fail(\"assert_eq failed\") }"
-                        insert_edit(edits, start_of(ast, row), end_of(ast, row), push_bytes(arena, rep), rep.len(), fuel, deadline)
+                        let rep = "if " + lhs + " != " + rhs + " { fail(\"assert_eq failed\") }"
+                        insert_edit_str(edits, arena, start_of(ast, row), end_of(ast, row), rep, fuel, deadline)
                     }
                 }
             }
@@ -3567,8 +3632,46 @@ fn desugar_script_entry_wrap(pg List<int>, ast List<List<int>>, links List<List<
             let uk = kind(pg, ast, ulast)
             if (uk == "str-lit" || (uk == "call" && last_txt.len() >= 2 && last_txt.slice(0, 2) == "f\"")) { expr_str_ret = true }
             if (uk == "array-lit" || uk == "auto-array-lit") {
-                if (str_contains(last_txt.clone(), "\"") || str_contains(last_txt.clone(), ".view")) { expr_arr_str = true }
-                else { expr_arr_int = true }
+                var arr_is_str = str_contains(last_txt.clone(), "\"")
+                if (!arr_is_str && str_contains(last_txt.clone(), ".view")) {
+                    var vr = last_inner + 1
+                    for (vr < row_count(ast) && start_of(ast, vr) < end_of(ast, last_inner)) {
+                        if (kind(pg, ast, vr) == "ident") {
+                            let vnm = spelling(src, ast, vr)
+                            var sr3 = 0
+                            for (sr3 < last_inner) {
+                                let sr3k = kind(pg, ast, sr3)
+                                if (sr3k == "age-let-item" || sr3k == "var-item" || sr3k == "auto-var-item" || sr3k == "let-stmt" || sr3k == "var-stmt") {
+                                    let dnm3 = child_with_role(pg, ast, links, sr3, "name")
+                                    let dval3 = child_with_role(pg, ast, links, sr3, "value")
+                                    if (dnm3 >= 0 && dval3 >= 0 && spelling(src, ast, dnm3) == vnm) {
+                                        if (str_contains(span_text(src, start_of(ast, dval3), end_of(ast, dval3)), "\"")) {
+                                            arr_is_str = true
+                                        }
+                                    }
+                                }
+                                sr3 = sr3 + 1
+                            }
+                        }
+                        if (arr_is_str) { break }
+                        vr = vr + 1
+                    }
+                }
+                if (arr_is_str) {
+                    expr_arr_str = true
+                    var pr = last_inner + 1
+                    for (pr < row_count(ast) && start_of(ast, pr) < end_of(ast, last_inner)) {
+                        if (kind(pg, ast, pr) == "postfix-step" && child_with_kind(pg, ast, links, pr, "r-view") >= 0) {
+                            let pfp = parent(ast, pr)
+                            if (pfp >= 0 && (kind(pg, ast, pfp) == "postfix-expr" || kind(pg, ast, pfp) == "postfix")) {
+                                let ptxt = span_text(src, start_of(ast, pfp), end_of(ast, pfp))
+                                let rep_v = "(" + ptxt + ").to(Str)"
+                                insert_edit_str(edits, arena, start_of(ast, pfp), end_of(ast, pfp), rep_v, fuel, deadline)
+                            }
+                        }
+                        pr = pr + 1
+                    }
+                } else { expr_arr_int = true }
             }
             if (uk == "ident") {
                 let target_nm = spelling(src, ast, ulast)
@@ -3784,7 +3887,71 @@ fn desugar_match_and_tuples(pg List<int>, ast List<List<int>>, links List<List<i
                 }
             }
         }
-        if (rk == "agg-is-stmt" || rk == "is-stmt") {
+        if (rk == "return-stmt" && !has_enclosing_edit(edits, start_of(ast, row), end_of(ast, row))) {
+            let rval = child_with_role(pg, ast, links, row, "value")
+            if (rval >= 0) {
+                let is_node = unwrap_atom_node(pg, ast, links, rval)
+                if (is_node >= 0) {
+                    let ik = kind(pg, ast, is_node)
+                    if (ik == "is-expr" || ik == "agg-is-stmt" || ik == "is-stmt") {
+                        let scrut = child_with_role(pg, ast, links, is_node, "scrutinee")
+                        if (scrut >= 0) {
+                            var is_var_arm = false
+                            var ac2 = first_child(links, is_node)
+                            var arms_out = ""
+                            var arm_idx = 0
+                            for (ac2 >= 0) {
+                                let ack2 = kind(pg, ast, ac2)
+                                if (ack2 == "match-arm" || ack2 == "agg-match-arm") {
+                                    var pat_c = child_with_role(pg, ast, links, ac2, "pat")
+                                    if (pat_c < 0) { pat_c = child_with_role(pg, ast, links, ac2, "pattern") }
+                                    var pat_txt = ""
+                                    if (pat_c >= 0) {
+                                        if (kind(pg, ast, pat_c) == "ident") {
+                                            let pnm = spelling(src, ast, pat_c)
+                                            if (pnm == "Some" || pnm == "None" || pnm == "Ok" || pnm == "Err") { is_var_arm = true }
+                                            let pay = child_with_role(pg, ast, links, ac2, "payload")
+                                            if (pay >= 0) {
+                                                pat_txt = pnm + "(" + spelling(src, ast, pay) + ")"
+                                            } else {
+                                                pat_txt = pnm
+                                            }
+                                        } else {
+                                            let p_str = span_text(src, start_of(ast, pat_c), end_of(ast, pat_c))
+                                            if (str_contains(p_str.clone(), "Some(") || p_str == "None" || str_contains(p_str.clone(), "Ok(") || str_contains(p_str.clone(), "Err(") || child_with_kind(pg, ast, links, pat_c, "arm-qual") >= 0 || child_with_role(pg, ast, links, pat_c, "qual") >= 0) {
+                                                is_var_arm = true
+                                            }
+                                            pat_txt = p_str
+                                        }
+                                    }
+                                    var rhs_c = child_with_role(pg, ast, links, ac2, "rhs")
+                                    if (rhs_c < 0) { rhs_c = child_with_role(pg, ast, links, ac2, "body") }
+                                    if (pat_txt.len() > 0 && rhs_c >= 0) {
+                                        var rhs_txt = span_text(src, start_of(ast, rhs_c), end_of(ast, rhs_c))
+                                        var is_blk = kind(pg, ast, rhs_c) == "block"
+                                        if (!is_blk) {
+                                            let fc_r = first_child(links, rhs_c)
+                                            if (fc_r >= 0 && kind(pg, ast, fc_r) == "block") { is_blk = true }
+                                        }
+                                        if (!is_blk) { rhs_txt = "{ return " + rhs_txt + " }" }
+                                        if (arm_idx > 0) { arms_out = arms_out + "; " }
+                                        arms_out = arms_out + pat_txt + " -> " + rhs_txt
+                                        arm_idx = arm_idx + 1
+                                    }
+                                }
+                                ac2 = next_sibling(links, ac2)
+                            }
+                            if (is_var_arm && arm_idx > 0) {
+                                let sv2 = "__is_" + from_int(row)
+                                let rep_is = "let " + sv2 + " = " + span_text(src, start_of(ast, scrut), end_of(ast, scrut)) + "; is " + sv2 + " { " + arms_out + " }"
+                                insert_edit_str(edits, arena, start_of(ast, row), end_of(ast, row), rep_is, fuel, deadline)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if ((rk == "agg-is-stmt" || rk == "is-stmt") && !has_enclosing_edit(edits, start_of(ast, row), end_of(ast, row))) {
             let scrut = child_with_role(pg, ast, links, row, "scrutinee")
             let is_script = enclosing_fn_row(pg, ast, row) < 0
             if (scrut >= 0) {

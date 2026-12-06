@@ -213,6 +213,7 @@ use app.core_ops.numeric_conversion_op
 use app.core_ops.list_set_op
 use app.core_ops.list_insert_op
 use app.core_ops.field_set_op
+use app.core_ops.global_take_op
 use app.base_ir.field_set_path_1
 use app.base_ir.field_set_path_2
 use app.base_ir.field_set_is_two_step
@@ -571,6 +572,11 @@ fn lower_postfix_chain(pg List<int>, ast List<List<int>>, links List<List<int>>,
         var op = record_field_op()
         var data = value
         if (child_with_kind(pg, ast, links, part, "r-move") >= 0) {
+            if (value >= 0 && paged_get(expr_pos, value) >= 0 && paged_get(exprs, paged_get(expr_pos, value) + 2) == global_take_op()) {
+                paged_set(expressions, row, value)
+                step = next_sibling(links, step)
+                continue
+            }
             if (shape == text_view_type()) {
                 // PLAN-1142 T-04: `.move` on a text view is typed as the view
                 // itself (a borrow with no runtime step), like `.view`.
@@ -1823,7 +1829,24 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                 }
                 if (!write && target >= 0 && global_category(decl_category(declarations, target))) {
                     let getter = global_definition(count, target, getter_mode())
-                    add_expression(exprs, expr_pos, expressions, row, owner, call_op(), t, getter)
+                    var is_global_move = false
+                    let g_atom = parent(ast, row)
+                    if (g_atom >= 0 && (kind(pg, ast, g_atom) == "atom-expr" || kind(pg, ast, g_atom) == "condition-atom")) {
+                        let g_pf = parent(ast, g_atom)
+                        if (g_pf >= 0 && (kind(pg, ast, g_pf) == "postfix-expr" || kind(pg, ast, g_pf) == "condition-postfix" || kind(pg, ast, g_pf) == "postfix")) {
+                            let g_step = next_sibling(links, g_atom)
+                            if (g_step >= 0 && next_sibling(links, g_step) < 0) {
+                                var g_part = g_step
+                                if (kind(pg, ast, g_part) == "postfix-tail") { g_part = child_with_kind(pg, ast, links, g_part, "postfix-step") }
+                                if (g_part >= 0 && child_with_kind(pg, ast, links, g_part, "r-move") >= 0) { is_global_move = true }
+                            }
+                        }
+                    }
+                    if (is_global_move) {
+                        add_expression(exprs, expr_pos, expressions, row, owner, global_take_op(), t, getter)
+                    } else {
+                        add_expression(exprs, expr_pos, expressions, row, owner, call_op(), t, getter)
+                    }
                 }
                 if (target >= 0 && decl_category(declarations, target) == function_decl() && closure_shape_at(records, t) >= 0 && function_value_use(pg, ast, links, declarations, uses, row) >= 0) {
                     add_expression(exprs, expr_pos, expressions, row, owner, create_closure_op(), t, target)
@@ -1841,6 +1864,53 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                 let status = lower_record_arguments(count, facts, records, mappings, expressions, exprs, expr_pos, args, row, owner, t, fuel, deadline, errors)
                 if (status != 0) { return status }
                 register_call(exprs, expr_pos, expressions, row, row, owner, record_constructor_op(), t, t)
+                row = row - 1
+                continue
+            }
+            if (node_kind == "take-atom") {
+                let rt = child_with_kind(pg, ast, links, row, "r-take")
+                let val = child_with_role(pg, ast, links, row, "value")
+                if (rt < 0 || val < 0) { return failed(errors, row, hir_unsupported()) }
+                let target = paged_get(uses, rt)
+                if (target < 0 || decl_category(declarations, target) != function_decl()) { return failed(errors, row, hir_unsupported()) }
+                var evaluation = paged_get(expressions, val)
+                if (evaluation < 0) { evaluation = descendant_expression(links, expressions, val) }
+                if (evaluation < 0) { return failed(errors, row, hir_unsupported()) }
+                let params = call_parameter_slots(pg, ast, links, target)
+                if (paged_len(params) != 1) { return failed(errors, row, hir_unsupported()) }
+                let param_row = paged_get(params, 0)
+                let expected = paged_get(facts, param_row)
+                let lane = paged_get(facts, val)
+                if (lane == owned_text_type() && expected == text_view_type()) {
+                    let borrowed = count * 8 + 2 + val
+                    append_expression(exprs, expr_pos, borrowed, owner, text_to_borrowed_op(), text_view_type(), evaluation)
+                    paged_push(args, borrowed)
+                    paged_push(args, evaluation)
+                    paged_push(args, 0)
+                    evaluation = borrowed
+                }
+                if (record_shape_at(records, lane) >= 0) {
+                    var is_move_param = false
+                    var mode_row = child_with_role(pg, ast, links, param_row, "mode")
+                    for (mode_row >= 0) {
+                        if (role(pg, ast, mode_row) == "mode" && kind(pg, ast, mode_row) == "r-move") { is_move_param = true }
+                        mode_row = next_sibling(links, mode_row)
+                    }
+                    if (!is_move_param) {
+                        let borrowed = count * 7 + val
+                        append_expression(exprs, expr_pos, borrowed, owner, record_view_op(), lane, evaluation)
+                        paged_push(args, borrowed)
+                        paged_push(args, evaluation)
+                        paged_push(args, 0)
+                        evaluation = borrowed
+                    }
+                }
+                paged_push(args, row)
+                paged_push(args, evaluation)
+                paged_push(args, 0)
+                var call_lane = t
+                if (call_lane == unit_type()) { call_lane = integer_type() }
+                register_call(exprs, expr_pos, expressions, row, row, owner, call_op(), call_lane, target)
                 row = row - 1
                 continue
             }
@@ -2798,6 +2868,7 @@ fn lower_array_initializer(pg List<int>, ast List<List<int>>, links List<List<in
         var pushed = paged_get(expression_ids, element)
         if (pushed < 0) { pushed = descendant_expression(links, expression_ids, element) }
         if (pushed < 0) { return failed(errors, element, hir_unsupported()) }
+        pushed = owned_text_position(rows, facts, exprs, expr_pos, args, list_element(records, lane), pushed, owner, item, fuel, deadline)
         let base = rows * 40 + stmt * 48 + at * 2
         append_expression(exprs, expr_pos, base, owner, read_op(), lane, local)
         append_expression(exprs, expr_pos, base + 1, owner, list_push_op(), unit_type(), base)
@@ -4747,8 +4818,8 @@ fn lower_global_initializers(pg List<int>, ast List<List<int>>, links List<List<
             // built on the closures wire family that carries them (a plain
             // text program stays on the owned lane, whose cell carrier is
             // scalar only). Anything else keeps a compile-side refusal.
-            let text_cell_ok = lane == text_view_type()
-            if ((lane != integer_type() && lane != boolean_type() && !text_cell_ok) || value < 0) { return failed(errors, source, hir_unsupported()) }
+            let non_scalar_ok = lane == text_view_type() || lane == owned_text_type() || is_option(records, lane) || is_result(records, lane) || is_enum(records, lane) || record_at(records, lane) >= 0 || closure_shape_at(records, lane) >= 0
+            if ((lane != integer_type() && lane != boolean_type() && !non_scalar_ok) || value < 0) { return failed(errors, source, hir_unsupported()) }
             // A text cell holds a view (the literal as written); an owned cell
             // takes an owned copy of it.
             held = owned_text_position(count, layouts, exprs, expr_pos, args, lane, value, owner, source, fuel, deadline)
@@ -5740,7 +5811,7 @@ fn verify_call(views List<List<int>>, defs List<List<int>>, parameters List<List
             if (!fresh) { return hir_type_error() }
         }
         let lane = paged_get(exprs, arg + 3)
-        if (record_shape_at(records, lane) >= 0 && !is_owned_param_slot(paged_get(parameters, param + 3)) && paged_get(exprs, arg + 2) != record_view_op()) { return hir_borrow_error() }
+        if (record_shape_at(records, lane) >= 0 && !is_owned_param_slot(paged_get(parameters, param + 3)) && paged_get(exprs, arg + 2) != record_view_op() && global_mode(rows, target_id) != setter_mode()) { return hir_borrow_error() }
         paged_set(slots, slot, 1)
         found = found + 1
         i = i + 1
@@ -5970,7 +6041,7 @@ fn verify_blocks(views List<List<int>>, defs List<List<int>>, exprs List<List<in
         walk = 0
         for (walk < range.get(1)) {
             let at = paged_get(views, range.get(0) + walk)
-            if ((flow & 1) == 0) { return failed(errors, row, hir_unsupported()) }
+            if ((flow & 1) == 0) { break }
             let kind = paged_get(statements, at + 1)
             if (kind == loop_statement() || kind == if_statement()) {
                 if (!has_budget(fuel, deadline, 2)) { return failed(errors, row, bind_budget()) }
@@ -5992,8 +6063,7 @@ fn verify_blocks(views List<List<int>>, defs List<List<int>>, exprs List<List<in
             walk = walk + 1
         }
         let exit = paged_get(blocks, block + 2)
-        if (exit != fallthrough_exit()) {
-            if ((flow & 1) == 0) { return failed(errors, row, hir_unsupported()) }
+        if (exit != fallthrough_exit() && (flow & 1) != 0) {
             var terminator = 2
             if (exit == break_exit()) { terminator = 4 }
             if (exit == continue_exit()) { terminator = 8 }
@@ -6614,7 +6684,7 @@ fn verify(defs List<List<int>>, parameters List<List<int>>, exprs List<List<int>
         let type_id = paged_get(exprs, position + 3)
         let data = paged_get(exprs, position + 4)
         var status = hir_reference_error()
-        if (op == constant_op() || op == read_op() || op == call_op() || op == env_get_op()) { status = 0 }
+        if (op == constant_op() || op == read_op() || op == call_op() || op == env_get_op() || op == global_take_op()) { status = 0 }
         if (!core_value_type(records, type_id)) { status = hir_type_error() }
         // The console builtins state a unit result; every other op states a
         // core value lane.
@@ -6824,6 +6894,11 @@ fn verify(defs List<List<int>>, parameters List<List<int>>, exprs List<List<int>
         }
         if (op == record_view_op()) { status = verify_record_view(views, records, exprs, args, position, fuel, deadline) }
         if (op == call_op()) { status = verify_call(views, defs, parameters, exprs, args, position, records, layouts, rows, fuel, deadline) }
+        if (op == global_take_op()) {
+            let g_src = global_source(rows, data)
+            let g_off = layout_offset(layouts, g_src)
+            status = verify_valueless(views, args, row, g_off >= 0 && paged_get(layouts, g_off + 1) == type_id && paged_get(layouts, g_off + 2) == 1)
+        }
         if (op == platform_call_op()) { status = verify_platform_call(views, exprs, args, position, fuel, deadline) }
         if (op == create_closure_op()) { status = verify_closure_creation(views, defs, parameters, records, type_id, data, fuel, deadline) }
         if (op == call_closure_op()) { status = verify_closure_call(views, records, exprs, args, position, fuel, deadline) }
@@ -7751,13 +7826,13 @@ fn reachable_definitions(defs List<List<int>>, exprs List<List<int>>, selected L
     return index
 }
 
-fn emit_base_mir(out List<List<int>>, ast List<List<int>>, src List<List<int>>, declarations List<List<int>>, records List<List<int>>, texts List<List<int>>, defs List<List<int>>, parameters List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, hir_blocks List<List<int>>, statements List<List<int>>, exact List<List<int>>, layouts List<List<int>>, globals_out List<Str>, fuel List<int>, deadline i64, control int, entry_name Str) int {
+fn emit_base_mir(pg List<int>, out List<List<int>>, ast List<List<int>>, src List<List<int>>, declarations List<List<int>>, records List<List<int>>, texts List<List<int>>, defs List<List<int>>, parameters List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, hir_blocks List<List<int>>, statements List<List<int>>, exact List<List<int>>, layouts List<List<int>>, globals_out List<Str>, fuel List<int>, deadline i64, control int, entry_name Str) int {
     var entry = -1
     var at = 0
     for (at < paged_len(defs)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
         let def = paged_get(defs, at)
-        if (def < row_count(ast) && source_id(ast, def) == 0 && source_function_name(src, ast, declarations, def) == entry_name) {
+        if (def < row_count(ast) && kind(pg, ast, def) != "lambda-expr" && source_id(ast, def) == 0 && source_function_name(src, ast, declarations, def) == entry_name) {
             entry = at / 4
             break
         }
@@ -7833,7 +7908,7 @@ fn emit_base_mir(out List<List<int>>, ast List<List<int>>, src List<List<int>>, 
     var family_at = 0
     for (family_at < paged_len(layouts)) {
         let family_lane = paged_get(layouts, family_at + 1)
-        if (family_lane == text_view_type() || is_list(records, family_lane)) { cell_family = 1 }
+        if (family_lane != integer_type() && family_lane != boolean_type()) { cell_family = 1 }
         family_at = family_at + global_layout_stride()
     }
     if (control == 12) { return encode_base_abc(out, ast, src, declarations, records, texts, entry, functions, slots, blocks, instrs, operands, exact, fuel, deadline, cell_family) }
@@ -7857,7 +7932,10 @@ fn emit_base_mir(out List<List<int>>, ast List<List<int>>, src List<List<int>>, 
         if (cell_lane == boolean_type()) { lane_word = "bool" }
         if (cell_lane == owned_text_type()) { lane_word = "str" }
         if (cell_lane == text_view_type()) { lane_word = "str_view" }
+        if (record_at(records, cell_lane) >= 0) { lane_word = "record" }
         if (is_list(records, cell_lane)) { lane_word = "list" }
+        if (is_option(records, cell_lane) || is_result(records, cell_lane) || is_enum(records, cell_lane)) { lane_word = "variant" }
+        if (closure_shape_at(records, cell_lane) >= 0) { lane_word = "closure" }
         var mutable_word = "const"
         if (paged_get(layouts, cell_at + 2) == 1) { mutable_word = "mut" }
         // The cell index disambiguates equal names from different packages
@@ -7970,7 +8048,7 @@ pub fn checked_core_atom(pg List<int>, ast List<List<int>>, links List<List<int>
             if (control >= 4) {
                 // PLAN-1142 T-05: module globals ride the wire's cell
                 // opcodes, so the base MIR profile no longer refuses them.
-                let status = emit_base_mir(abc, ast, src, declarations, records, texts, defs, parameters, exprs, expr_pos, args, blocks, statements, exact, layouts, globals_out, fuel, deadline, control, entry_name)
+                let status = emit_base_mir(pg, abc, ast, src, declarations, records, texts, defs, parameters, exprs, expr_pos, args, blocks, statements, exact, layouts, globals_out, fuel, deadline, control, entry_name)
                 if (status != 0) {
                     failed(errors, 0, status)
                     return ""

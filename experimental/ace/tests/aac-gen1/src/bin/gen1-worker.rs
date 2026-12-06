@@ -264,6 +264,9 @@ enum CellFamily {
     Str,
     StrView,
     List,
+    Record,
+    Variant,
+    Closure,
 }
 
 /// The type of the slot an access to cell `index` reads or writes: the type
@@ -324,6 +327,9 @@ fn admit_cells(
                     "str" => CellFamily::Str,
                     "str_view" => CellFamily::StrView,
                     "list" => CellFamily::List,
+                    "record" => CellFamily::Record,
+                    "variant" => CellFamily::Variant,
+                    "closure" => CellFamily::Closure,
                     other => {
                         return Err((
                             "gen1.abc",
@@ -342,7 +348,10 @@ fn admit_cells(
                     | (CellFamily::Int, MirType::I32)
                     | (CellFamily::Str, MirType::Str)
                     | (CellFamily::StrView, MirType::StrView)
-                    | (CellFamily::List, MirType::List(_)) => true,
+                    | (CellFamily::List, MirType::List(_))
+                    | (CellFamily::Record, MirType::Record(_))
+                    | (CellFamily::Variant, MirType::Variant(_))
+                    | (CellFamily::Closure, MirType::Closure(_)) => true,
                     _ => false,
                 };
                 if !agrees {

@@ -3123,3 +3123,208 @@ fn main() int {
     let abc_mutb = run(mutb.as_bytes()).expect("script mut append MIR");
     assert!(!abc_mutb.is_empty());
 }
+
+#[test]
+fn plan1252_t02b6b_borrows_and_slices_in_av() {
+    let field_rw = r#"type Counter {
+    value int
+    fn get() int { return .value }
+    fn inc() int {
+        .value = .value + 1
+        return .value
+    }
+    fn set_to(n int) {
+        .value = n
+    }
+    static fn new(v int) Counter { return Counter(v) }
+}
+fn main() {
+    var c = Counter.new(10)
+    print(f"get=${c.get()}")
+    print(f"inc=${c.inc()}")
+    print(f"inc=${c.inc()}")
+    c.set_to(99)
+    print(f"after set_to=${c.get()}")
+}"#;
+    let abc_rw = run(field_rw.as_bytes()).expect("field_rw MIR");
+    assert!(!abc_rw.is_empty());
+    assert!(ace_av_core::decode_abc(&abc_rw).is_ok());
+
+    let field_rw_val = r#"type Counter {
+    value int
+    fn get() int { return .value }
+    fn inc() int { .value = .value + 1; return .value }
+    fn set_to(n int) { .value = n }
+    static fn new(v int) Counter { return Counter(v) }
+}
+fn main() int {
+    var c = Counter.new(10)
+    if c.get() != 10 { return 1 }
+    let s1 = f"inc=${c.inc()}"
+    if s1 != "inc=11" { return 2 }
+    if c.inc() != 12 { return 3 }
+    c.set_to(99)
+    if c.get() != 99 { return 4 }
+    return 42
+}"#;
+    let abc_rw_val = run(field_rw_val.as_bytes()).expect("field_rw_val MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_rw_val),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let self_push = r#"type Holder {
+    items List<int>
+    mut fn add(x int) void { self.items.push(x) }
+    fn count() int { return self.items.len() }
+}
+fn main() {
+    var h = Holder { items: List<int>.new([]) }
+    h.add(10)
+    h.add(20)
+    h.add(30)
+    print(h.count())
+}"#;
+    let abc_sp = run(self_push.as_bytes()).expect("self_list_push MIR");
+    assert!(!abc_sp.is_empty());
+    assert!(ace_av_core::decode_abc(&abc_sp).is_ok());
+
+    let self_push_val = r#"type Holder {
+    items List<int>
+    mut fn add(x int) void { self.items.push(x) }
+    fn count() int { return self.items.len() }
+}
+fn main() int {
+    var h = Holder { items: List<int>.new([]) }
+    h.add(10)
+    h.add(20)
+    h.add(30)
+    if h.count() != 3 { return 1 }
+    return 42
+}"#;
+    let abc_sp_val = run(self_push_val.as_bytes()).expect("self_list_push_val MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_sp_val),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let churn = r#"var patterns = ["*.tmp", "*.bak", "*.log"]
+var found = ""
+for p in patterns {
+    var r = "res " + p + " \n "
+    if r.trim().len() > 0 { found = found + r.trim() + "|" }
+}
+print(found)"#;
+    let abc_ch = run(churn.as_bytes()).expect("loop_concat_churn MIR");
+    assert!(!abc_ch.is_empty());
+    assert!(ace_av_core::decode_abc(&abc_ch).is_ok());
+
+    let churn_val = r#"fn main() int {
+    var patterns = ["*.tmp", "*.bak", "*.log"]
+    var found = ""
+    for p in patterns {
+        var r = "res " + p + " \n "
+        if r.trim().len() > 0 { found = found + r.trim() + "|" }
+    }
+    if found != "res *.tmp|res *.bak|res *.log|" { return 1 }
+    return 42
+}"#;
+    let abc_ch_val = run(churn_val.as_bytes()).expect("loop_concat_churn_val MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_ch_val),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let slice = r#"fn main() {
+    let s = "hello world"
+    let s1 = s[0..5]
+    assert_eq(s1, "hello")
+    let s2 = s[6..11]
+    assert_eq(s2, "world")
+    let s3 = s[..5]
+    assert_eq(s3, "hello")
+    let s4 = s[6..]
+    assert_eq(s4, "world")
+    print("99_slice: all assertions passed")
+}"#;
+    let abc_sl = run(slice.as_bytes()).expect("001_slice MIR");
+    assert!(!abc_sl.is_empty());
+    assert!(ace_av_core::decode_abc(&abc_sl).is_ok());
+
+    let slice_val = r#"fn main() int {
+    let s = "hello world"
+    let s1 = s[0..5]
+    assert_eq(s1, "hello")
+    let s2 = s[6..11]
+    assert_eq(s2, "world")
+    let s3 = s[..5]
+    assert_eq(s3, "hello")
+    let s4 = s[6..]
+    assert_eq(s4, "world")
+    return 42
+}"#;
+    let abc_sl_val = run(slice_val.as_bytes()).expect("001_slice_val MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_sl_val),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let view_arr = "let x = 10\nlet y = 20\n[x.view, y.view]";
+    let abc_va = run(view_arr.as_bytes()).expect("008_view_in_array MIR");
+    assert!(!abc_va.is_empty());
+
+    let str_arr = "let s1 = \"hello\"\nlet s2 = \"world\"\n[s1.view, s2.view]";
+    let abc_sa = run(str_arr.as_bytes()).expect("015_str_slice_in_array MIR");
+    assert!(!abc_sa.is_empty());
+}
+
+#[test]
+fn plan1252_t02b6b_option_family_and_nonscalar_globals_in_av() {
+    let opt_fam = r#"fn main() int {
+    let a = Some(42)
+    let b = None
+    is a { Some(v) -> { return v }; None -> { return -1 } }
+    let _ = b
+    return 0
+}"#;
+    let abc_opt = run(opt_fam.as_bytes()).expect("option-family MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_opt),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let glob_str = r#"var title Str = "old".clone()
+fn main() int { title = "hello".clone(); return title.len() }"#;
+    assert!(!run(glob_str.as_bytes()).expect("string-global MIR").is_empty());
+
+    let glob_var = r#"var state ?int = Some(42)
+fn main() int { return is state { Some(n) -> n; None -> 0 } }"#;
+    assert!(!run(glob_var.as_bytes()).expect("variant-global MIR").is_empty());
+
+    let glob_clo = r#"fn make() fn(int) -> int {
+    let owned = "ok".clone()
+    return move (x int) => x + owned.len()
+}
+var f fn(int) -> int = make()
+var hit = 0
+fn main() int { hit = hit + 1; return f(39) + hit }"#;
+    assert!(!run(glob_clo.as_bytes()).expect("closure-global MIR").is_empty());
+
+    let glob_move = r#"type Packet { text Str }
+var packet = Packet("answer".clone())
+fn take(move p Packet) int { if p.text == "answer" { return 42 }; return 0 }
+fn main() int { return take(packet.move) }"#;
+    assert!(!run(glob_move.as_bytes()).expect("owned-global-move MIR").is_empty());
+
+    let glob_read_moved = r#"type Packet { text Str }
+var packet = Packet("answer".clone())
+fn take(move p Packet) int { if p.text == "answer" { return 42 }; return 0 }
+fn main() int { let value = take(packet.move); return packet.text.len() + value }"#;
+    assert!(!run(glob_read_moved.as_bytes()).expect("read-moved-global MIR").is_empty());
+
+    let glob_reassign = r#"type Packet { text Str }
+var packet = Packet("answer".clone())
+fn take(move p Packet) int { if p.text == "answer" { return 42 }; return 0 }
+fn main() int { let value = take(packet.move); packet = Packet("again".clone()); return packet.text.len() + value }"#;
+    assert!(!run(glob_reassign.as_bytes()).expect("reassign-moved-global MIR").is_empty());
+}

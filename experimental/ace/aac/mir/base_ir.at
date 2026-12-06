@@ -86,6 +86,7 @@ pub fn platform_call_instruction() int { return 0x3C }
 // same shape the av-core verifier accepts).
 pub fn global_get_instruction() int { return 0x38 }
 pub fn global_set_instruction() int { return 0x39 }
+pub fn global_take_instruction() int { return 0x4D }
 pub fn global_layout_stride() int { return 4 }
 pub fn global_initializer_mode() int { return 2 }
 

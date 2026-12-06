@@ -879,6 +879,13 @@ fn bind_occurrences(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
     for (row < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return fail(errors, row, bind_budget()) }
         var target = -1
+        if (kind(pg, ast, row) == "r-take" && (flags_of(ast, row) & flag_generated()) == 0) {
+            let outer_take = parent(ast, row)
+            if (outer_take >= 0 && kind(pg, ast, outer_take) == "take-atom") {
+                target = lookup_unqualified(pg, src, ast, scopes, heads, declarations, imports, row, fuel, deadline)
+                if (target < 0) { return fail(errors, row, target) }
+            }
+        }
         if (kind(pg, ast, row) == "ident" && (flags_of(ast, row) & flag_generated()) == 0) {
             let outer = parent(ast, row)
             let node_kind = kind(pg, ast, outer)

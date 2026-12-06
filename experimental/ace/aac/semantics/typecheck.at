@@ -1959,6 +1959,28 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
         if (owner < 0) { return 0 }
         return paged_get(facts, owner)
     }
+    if (node_kind == "take-atom") {
+        let rt = child_with_kind(pg, ast, links, row, "r-take")
+        let val = child_with_role(pg, ast, links, row, "value")
+        if (rt < 0 || val < 0) { return type_argument() }
+        let decl = paged_get(uses, rt)
+        if (decl < 0) { return type_unknown() }
+        let callee_ty = paged_get(facts, decl)
+        if (callee_ty == 0) { return 0 }
+        if (decl_category(declarations, decl) != function_decl()) { return type_argument() }
+        let params = call_parameter_slots(pg, ast, links, decl)
+        if (paged_len(params) != 1) { return type_argument() }
+        let expected = paged_get(facts, paged_get(params, 0))
+        if (expected == 0) { return 0 }
+        let actual = paged_get(facts, val)
+        if (actual == 0) { return 0 }
+        if (actual != expected) {
+            let promote = actual == text_view_type() && expected == owned_text_type() && is_text_literal(pg, ast, links, val)
+            let borrow = actual == owned_text_type() && expected == text_view_type()
+            if (!promote && !borrow) { return type_argument() }
+        }
+        return callee_ty
+    }
     if (node_kind == "call") {
         if (format_call(pg, ast, links, row)) { return format_type(pg, ast, links, facts, row, fuel, deadline) }
         let printed = console_print_call(pg, ast, links, uses, facts, row)
