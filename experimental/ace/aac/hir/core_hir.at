@@ -1326,6 +1326,444 @@ fn node_is_wrapper(pg List<int>, ast List<List<int>>, links List<List<int>>, row
     return row
 }
 
+// PLAN-1143 T-02B: the `call` lowering of `lower_expressions`, as its
+// own function. The ownership analysis budget (16 MiB) is bound by a
+// function's CFG size times its slot count; one function holding every
+// expression kind exceeded it. Returns 0 when the row is lowered, 1 when the
+// caller must step to the next row (`row = row - 1`, then continue), and
+// the negative error of a failed lowering.
+fn lower_call_expression(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, facts List<List<int>>, types List<List<int>>, records List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, expressions List<List<int>>, texts List<List<int>>, fuel List<int>, deadline i64, errors List<int>, count int, owner int, t int, at int) int {
+    var row = at
+                let head = first_child(links, row)
+                var result = row
+                if (head >= 0 && child_with_role(pg, ast, links, head, "operand") >= 0) {
+                    result = paged_get(expressions, head)
+                    if (result < 0) { return failed(errors, row, hir_unsupported()) }
+                }
+                if (format_call(pg, ast, links, row)) {
+                    let status = lower_format(pg, ast, links, expressions, exprs, expr_pos, args, row, result, owner, fuel, deadline)
+                    if (status != 0) { return failed(errors, row, status) }
+                return 1
+                }
+                let console = direct_callee(pg, ast, links, row)
+                if (console >= 0) {
+                    let console_kind = console_print_kind(paged_get(uses, console))
+                    if (console_kind > 0) {
+                        var console_op = console_print_op()
+                        if (console_kind == 2) { console_op = console_eprint_op() }
+                        let status = lower_console_print(pg, ast, links, expressions, exprs, expr_pos, args, texts, row, owner, console_op, fuel, deadline)
+                        if (status != 0) { return failed(errors, row, status) }
+                return 1
+                    }
+                }
+                let std_parser = builtin_u64_parse(pg, ast, links, uses, facts, row)
+                if (std_parser >= 0) {
+                    let postfix = call_postfix(pg, ast, links, row)
+                    let receiver = first_child(links, postfix)
+                    var operand = descendant_expression(links, expressions, receiver)
+                    if (operand < 0) { return failed(errors, row, hir_reference_error()) }
+                    if (paged_get(facts, receiver) == owned_text_type()) {
+                        let borrowed = count * 8 + 2 + receiver
+                        append_expression(exprs, expr_pos, borrowed, owner, text_to_borrowed_op(), text_view_type(), operand)
+                        paged_push(args, borrowed)
+                        paged_push(args, operand)
+                        paged_push(args, 0)
+                        operand = borrowed
+                    }
+                    register_call(exprs, expr_pos, expressions, result, row, owner, call_op(), t, std_parser)
+                    paged_push(args, row)
+                    paged_push(args, operand)
+                    paged_push(args, 0)
+                return 1
+                }
+                let shift_postfix = call_postfix(pg, ast, links, row)
+                if (bitwise_lane(t) && shift_postfix >= 0) {
+                    let base = first_child(links, shift_postfix)
+                    let step = next_sibling(links, base)
+                    if (step >= 0 && next_sibling(links, step) < 0 && paged_get(facts, base) == t) {
+                        let member = child_with_role(pg, ast, links, postfix_step(pg, ast, links, step), "member")
+                        if (member >= 0) {
+                            let name = spelling(src, ast, member)
+                            if (name == "shl" || name == "shr") {
+                                let supplied = call_args(pg, ast, links, row)
+                                let argument = child_with_kind(pg, ast, links, supplied, "arg")
+                                let left = descendant_expression(links, expressions, base)
+                                let right = descendant_expression(links, expressions, argument)
+                                if (left < 0 || right < 0) { return failed(errors, row, hir_unsupported()) }
+                                let operation = source_binary(name.move)
+                                register_call(exprs, expr_pos, expressions, result, row, owner, operation, t, t)
+                                paged_push(args, row)
+                                paged_push(args, left)
+                                paged_push(args, 0)
+                                paged_push(args, row)
+                                paged_push(args, right)
+                                paged_push(args, 1)
+                return 1
+                            }
+                        }
+                    }
+                }
+                let receiver = text_length_receiver(pg, ast, links, src, facts, row)
+                if (receiver >= 0) {
+                    let operand = paged_get(expressions, receiver)
+                    if (operand < 0) { return failed(errors, row, hir_unsupported()) }
+                    register_call(exprs, expr_pos, expressions, result, row, owner, text_length_op(), t, operand)
+                    paged_push(args, row)
+                    paged_push(args, operand)
+                    paged_push(args, 0)
+                return 1
+                }
+                if (t == integer_type()) {
+                    let len_postfix = call_postfix(pg, ast, links, row)
+                    if (len_postfix >= 0) {
+                        let len_atom = first_child(links, len_postfix)
+                        var len_step = -1
+                        if (len_atom >= 0) { len_step = next_sibling(links, len_atom) }
+                        var last_step = -1
+                        var step_count = 0
+                        for (len_step >= 0) {
+                            last_step = len_step
+                            step_count = step_count + 1
+                            len_step = next_sibling(links, len_step)
+                        }
+                        if (step_count >= 2 && last_step >= 0) {
+                            let part = postfix_step(pg, ast, links, last_step)
+                            var member = -1
+                            if (part >= 0) { member = child_with_role(pg, ast, links, part, "member") }
+                            if (member >= 0 && paged_get(uses, member) < 0 && spelling(src, ast, member) == "len") {
+                                if (paged_get(expressions, len_postfix) < 0) {
+                                    let status = lower_postfix_chain(pg, ast, links, src, declarations, uses, facts, records, expressions, exprs, expr_pos, args, len_postfix, owner, fuel, deadline, errors)
+                                    if (status != 0) { return status }
+                                }
+                                let operand = paged_get(expressions, len_postfix)
+                                if (operand >= 0) {
+                                    let op_pos = paged_get(expr_pos, operand)
+                                    let op_lane = paged_get(exprs, op_pos + 3)
+                                    if (op_lane == owned_text_type() || op_lane == text_view_type()) {
+                                        register_call(exprs, expr_pos, expressions, result, row, owner, text_length_op(), t, operand)
+                                        paged_push(args, row)
+                                        paged_push(args, operand)
+                                        paged_push(args, 0)
+                return 1
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                let fresh = list_new_receiver(pg, ast, links, src, row)
+                if (fresh >= 0) {
+                    register_call(exprs, expr_pos, expressions, result, row, owner, list_new_op(), t, -1)
+                return 1
+                }
+                let listed = list_member_receiver(pg, ast, links, src, facts, records, row, "len")
+                if (listed >= 0) {
+                    let operand = paged_get(expressions, listed)
+                    if (operand < 0) { return failed(errors, row, hir_unsupported()) }
+                    register_call(exprs, expr_pos, expressions, result, row, owner, list_len_op(), t, operand)
+                    paged_push(args, row)
+                    paged_push(args, operand)
+                    paged_push(args, 0)
+                return 1
+                }
+                if (list_member_receiver(pg, ast, links, src, facts, records, row, "clear") >= 0) {
+                    // Lowered as a loop statement in `lower_list_clear`; keep
+                    // the receiver read expression for that loop to claim.
+                return 1
+                }
+                var text_op = builtin_text_op(pg, ast, links, src, row)
+                if (text_op == text_display_op() && builtin_member_call(pg, ast, links, src, facts, types, row, fuel, deadline) != owned_text_type()) { text_op = 0 }
+                if (text_op == 0 && list_push_receiver(pg, ast, links, src, facts, records, row) >= 0) { text_op = list_push_op() }
+                if (text_op == 0 && list_member_receiver(pg, ast, links, src, facts, records, row, "get") >= 0) { text_op = list_get_op() }
+                if (text_op == 0 && list_member_receiver(pg, ast, links, src, facts, records, row, "remove") >= 0) { text_op = list_remove_op() }
+                if (text_op == 0 && list_member_receiver(pg, ast, links, src, facts, records, row, "set") >= 0) { text_op = list_set_op() }
+                if (text_op == char_from_codepoint_op() && builtin_member_call(pg, ast, links, src, facts, types, row, fuel, deadline) == char_type()) {
+                    let call_arguments = call_args(pg, ast, links, row)
+                    let argument = child_with_kind(pg, ast, links, call_arguments, "arg")
+                    let operand = paged_get(expressions, first_child(links, argument))
+                    if (operand < 0) { return failed(errors, row, hir_unsupported()) }
+                    register_call(exprs, expr_pos, expressions, result, row, owner, text_op, t, operand)
+                    paged_push(args, row)
+                    paged_push(args, operand)
+                    paged_push(args, 0)
+                return 1
+                }
+                if (text_op > 0 && text_op != char_from_codepoint_op()) {
+                    let postfix = call_postfix(pg, ast, links, row)
+                    let projected_text = text_op == clone_op() || text_op == char_at_op()
+                    if (projected_text && paged_get(expressions, postfix) < 0) {
+                        let status = lower_postfix_chain(pg, ast, links, src, declarations, uses, facts, records, expressions, exprs, expr_pos, args, postfix, owner, fuel, deadline, errors)
+                        if (status != 0) { return status }
+                    }
+                    var receiver = first_child(links, postfix)
+                    let inner = child_with_kind(pg, ast, links, receiver, "ident")
+                    if (inner >= 0) { receiver = inner }
+                    var operand = paged_get(expressions, receiver)
+                    if (operand < 0) { operand = descendant_expression(links, expressions, receiver) }
+                    let projected_receiver = projected_text && paged_get(expressions, postfix) >= 0
+                    if (projected_receiver) {
+                        operand = paged_get(expressions, postfix)
+                    }
+                    if (operand < 0) { return failed(errors, row, hir_unsupported()) }
+                    register_call(exprs, expr_pos, expressions, result, row, owner, text_op, t, operand)
+                    paged_push(args, row)
+                    paged_push(args, operand)
+                    paged_push(args, 0)
+                    if (projected_receiver && text_op == clone_op()) {
+                return 1
+                    }
+                    if (projected_receiver && text_op == char_at_op()) {
+                        let call_arguments = call_args(pg, ast, links, row)
+                        let argument = child_with_kind(pg, ast, links, call_arguments, "arg")
+                        if (argument < 0) { return failed(errors, row, hir_unsupported()) }
+                        let index_expr = descendant_expression(links, expressions, argument)
+                        if (index_expr < 0) { return failed(errors, row, hir_unsupported()) }
+                        paged_push(args, row)
+                        paged_push(args, index_expr)
+                        paged_push(args, 1)
+                return 1
+                    }
+                    var wanted = 0
+                    if (list_mutation_op(text_op)) { wanted = list_element(records, paged_get(facts, first_child(links, postfix))) }
+                    var arg = head
+                    if (result != row) { arg = next_sibling(links, head) }
+                    for (arg >= 0) {
+                        var arg_expr = paged_get(expressions, arg)
+                        if (arg_expr < 0) { arg_expr = descendant_expression(links, expressions, arg) }
+                        if (arg_expr >= 0 && arg_expr != operand && arg_expr != row) {
+                            let input = owned_text_position(count, facts, exprs, expr_pos, args, wanted, arg_expr, owner, row, fuel, deadline)
+                            paged_push(args, row)
+                            paged_push(args, input)
+                            paged_push(args, 1)
+                        }
+                        // A multi-argument call groups its arguments under
+                        // one list node; the first descendant is only the
+                        // first of them.
+                        var item = first_child(links, arg)
+                        for (item >= 0) {
+                            if (!take_step(fuel, deadline)) { return failed(errors, row, bind_budget()) }
+                            var found = paged_get(expressions, item)
+                            if (found < 0) { found = descendant_expression(links, expressions, item) }
+                            if (found >= 0 && found != operand && found != arg_expr) {
+                                let input = owned_text_position(count, facts, exprs, expr_pos, args, wanted, found, owner, row, fuel, deadline)
+                                paged_push(args, row)
+                                paged_push(args, input)
+                                paged_push(args, 1)
+                            }
+                            item = next_sibling(links, item)
+                        }
+                        arg = next_sibling(links, arg)
+                    }
+                return 1
+                }
+                let callee = direct_callee(pg, ast, links, row)
+                if (callee >= 0) {
+                    let operation = platform_signature(paged_get(uses, callee))
+                    if (operation >= 0) {
+                        let status = lower_positional_arguments(pg, ast, links, expressions, args, row, platform_args_word(operation) / 256, fuel, deadline)
+                        if (status != 0) { return failed(errors, row, status) }
+                        register_call(exprs, expr_pos, expressions, result, row, owner, platform_call_op(), t, operation)
+                return 1
+                    }
+                }
+                if (callee >= 0 && (paged_get(uses, callee) == -102 || paged_get(uses, callee) == -103)) {
+                    // PLAN-1142 T-05: `Ok(v)` packs arm 0 with the payload,
+                    // `Err(e)` packs arm 1 with the error lane.
+                    let as_ok = paged_get(uses, callee) == -102
+                    if (!is_result(records, t)) { return failed(errors, row, hir_unsupported()) }
+                    var wanted = result_payload(records, t)
+                    var pack = result_ok_pack_op()
+                    if (!as_ok) {
+                        wanted = result_error(records, t)
+                        pack = result_err_pack_op()
+                    }
+                    var payload = -1
+                    var counted = 0
+                    var item = first_child(links, row)
+                    for (item >= 0) {
+                        if (!take_step(fuel, deadline)) { return failed(errors, row, bind_budget()) }
+                        var found = paged_get(expressions, item)
+                        if (found < 0) { found = descendant_expression(links, expressions, item) }
+                        if (found >= 0 && found != callee) {
+                            payload = found
+                            counted = counted + 1
+                        }
+                        item = next_sibling(links, item)
+                    }
+                    if (counted != 1 || payload < 0) { return failed(errors, row, hir_unsupported()) }
+                    payload = owned_text_position(count, facts, exprs, expr_pos, args, wanted, payload, owner, row, fuel, deadline)
+                    register_call(exprs, expr_pos, expressions, result, row, owner, pack, t, payload)
+                    paged_push(args, row)
+                    paged_push(args, payload)
+                    paged_push(args, 0)
+                return 1
+                }
+                if (callee >= 0 && paged_get(uses, callee) == -101) {
+                    if (!is_option(records, t)) { return failed(errors, row, hir_unsupported()) }
+                    var payload = -1
+                    var counted = 0
+                    var item = first_child(links, row)
+                    for (item >= 0) {
+                        if (!take_step(fuel, deadline)) { return failed(errors, row, bind_budget()) }
+                        var found = paged_get(expressions, item)
+                        if (found < 0) { found = descendant_expression(links, expressions, item) }
+                        if (found >= 0 && found != callee) {
+                            payload = found
+                            counted = counted + 1
+                        }
+                        item = next_sibling(links, item)
+                    }
+                    if (counted != 1) { return failed(errors, row, hir_unsupported()) }
+                    payload = owned_text_position(count, facts, exprs, expr_pos, args, option_payload(records, t), payload, owner, row, fuel, deadline)
+                    register_call(exprs, expr_pos, expressions, result, row, owner, option_some_op(), t, payload)
+                    paged_push(args, row)
+                    paged_push(args, payload)
+                    paged_push(args, 0)
+                return 1
+                }
+                if (is_enum(records, t)) {
+                    let postfix = call_postfix(pg, ast, links, row)
+                    if (postfix < 0) { return failed(errors, row, hir_unsupported()) }
+                    let atom = first_child(links, postfix)
+                    if (atom < 0) { return failed(errors, row, hir_unsupported()) }
+                    let prefix = first_child(links, atom)
+                    let step = next_sibling(links, atom)
+                    if (prefix < 0 || kind(pg, ast, prefix) != "ident" || step < 0 || next_sibling(links, step) >= 0) { return failed(errors, row, hir_unsupported()) }
+                    var item = paged_get(uses, prefix)
+                    if (item < 0 || kind(pg, ast, item) != "enum-item") { item = enum_item_named(pg, ast, links, src, spelling(src, ast, prefix)) }
+                    let part = postfix_step(pg, ast, links, step)
+                    let member = last_child(links, part)
+                    if (item < 0 || part < 0 || child_with_kind(pg, ast, links, part, "dot") < 0 || member < 0 || kind(pg, ast, member) != "ident") { return failed(errors, row, hir_unsupported()) }
+                    let arm_idx = enum_arm_index_by_name(pg, ast, links, src, item, spelling(src, ast, member))
+                    if (arm_idx < 0) { return failed(errors, row, hir_reference_error()) }
+                    let wanted = enum_arm_payload(records, t, arm_idx)
+                    if (wanted <= 0) { return failed(errors, row, hir_type_error()) }
+                    var payload = -1
+                    var counted = 0
+                    let arguments = call_args(pg, ast, links, row)
+                    if (arguments >= 0) {
+                        var arg_child = first_child(links, arguments)
+                        for (arg_child >= 0) {
+                            if (!take_step(fuel, deadline)) { return failed(errors, row, bind_budget()) }
+                            let cf = kind(pg, ast, arg_child)
+                            var arg_node = -1
+                            if (cf == "arg") { arg_node = arg_child }
+                            if (cf == "arg-tail") { arg_node = child_with_kind(pg, ast, links, arg_child, "arg") }
+                            if (arg_node >= 0) {
+                                var val_node = first_child(links, arg_node)
+                                if (val_node >= 0 && kind(pg, ast, val_node) == "named-arg") {
+                                    val_node = child_with_role(pg, ast, links, val_node, "value")
+                                }
+                                var found = -1
+                                if (val_node >= 0) {
+                                    found = paged_get(expressions, val_node)
+                                    if (found < 0) { found = descendant_expression(links, expressions, val_node) }
+                                }
+                                if (found >= 0) {
+                                    payload = found
+                                    counted = counted + 1
+                                }
+                            }
+                            arg_child = next_sibling(links, arg_child)
+                        }
+                    }
+                    if (counted != 1 || payload < 0) { return failed(errors, row, hir_unsupported()) }
+                    payload = owned_text_position(count, facts, exprs, expr_pos, args, wanted, payload, owner, row, fuel, deadline)
+                    register_call(exprs, expr_pos, expressions, result, row, owner, enum_pack_op() + arm_idx, t, payload)
+                    paged_push(args, row)
+                    paged_push(args, payload)
+                    paged_push(args, 0)
+                return 1
+                }
+                let target = resolved_function(pg, ast, links, declarations, uses, row)
+                if (target < 0) {
+                    let postfix = call_postfix(pg, ast, links, row)
+                    if (postfix < 0) { return failed(errors, row, hir_unsupported()) }
+                    let callable = closure_shape_at(records, paged_get(facts, postfix))
+                    if (callable < 0) { return failed(errors, row, hir_unsupported()) }
+                    let input = descendant_expression(links, expressions, postfix)
+                    if (input < 0) { return failed(errors, row, hir_reference_error()) }
+                    let arity = paged_get(records, callable + 1) - 1
+                    let status = lower_positional_arguments(pg, ast, links, expressions, args, row, arity, fuel, deadline)
+                    if (status != 0) { return failed(errors, row, status) }
+                    register_call(exprs, expr_pos, expressions, result, row, owner, call_closure_op(), t, input)
+                return 1
+                }
+                let is_instance_method = decl_category(declarations, target) == method_decl() && kind(pg, ast, parent(ast, target)) != "static-method"
+                var arg_offset = 0
+                if (is_instance_method) {
+                    arg_offset = 1
+                    let postfix = call_postfix(pg, ast, links, row)
+                    if (postfix < 0) { return failed(errors, row, hir_unsupported()) }
+                    var recv = paged_get(expressions, postfix)
+                    if (recv < 0) {
+                        let first_atom = first_child(links, postfix)
+                        if (first_atom >= 0) { recv = paged_get(expressions, first_atom) }
+                    }
+                    if (recv < 0) { return failed(errors, row, hir_unsupported()) }
+                    let type_row = enclosing_type_item(pg, ast, target)
+                    if (type_row < 0) { return failed(errors, row, hir_unsupported()) }
+                    let self_lane = paged_get(facts, type_row)
+                    if (record_shape_at(records, self_lane) >= 0) {
+                        let borrowed = count * 7 + postfix
+                        append_expression(exprs, expr_pos, borrowed, owner, record_view_op(), self_lane, recv)
+                        paged_push(args, borrowed)
+                        paged_push(args, recv)
+                        paged_push(args, 0)
+                        recv = borrowed
+                    }
+                    paged_push(args, row)
+                    paged_push(args, recv)
+                    paged_push(args, 0)
+                }
+                var params = paged_new()
+                var loaded_params = false
+                var pos = 0
+                for (pos < paged_len(mappings)) {
+                    if (!take_step(fuel, deadline)) { return failed(errors, row, bind_budget()) }
+                    if (paged_get(mappings, pos) == row) {
+                        let source_arg = paged_get(mappings, pos + 1)
+                        var evaluation = paged_get(expressions, source_arg)
+                        if (evaluation < 0) { return failed(errors, row, hir_unsupported()) }
+                        let lane = paged_get(facts, source_arg)
+                        let slot = paged_get(mappings, pos + 2)
+                        if (lane == owned_text_type()) {
+                            if (!loaded_params) {
+                                params = call_parameter_slots(pg, ast, links, target)
+                                loaded_params = true
+                            }
+                            if (slot >= 0 && slot < paged_len(params) && paged_get(facts, paged_get(params, slot)) == text_view_type()) {
+                                // This conversion borrows for the consuming call.
+                                let borrowed = count * 8 + 2 + source_arg
+                                append_expression(exprs, expr_pos, borrowed, owner, text_to_borrowed_op(), text_view_type(), evaluation)
+                                paged_push(args, borrowed)
+                                paged_push(args, evaluation)
+                                paged_push(args, 0)
+                                evaluation = borrowed
+                            }
+                        }
+                        if (record_shape_at(records, lane) >= 0) {
+                            let borrowed = count * 7 + source_arg
+                            append_expression(exprs, expr_pos, borrowed, owner, record_view_op(), lane, evaluation)
+                            paged_push(args, borrowed)
+                            paged_push(args, evaluation)
+                            paged_push(args, 0)
+                            evaluation = borrowed
+                        }
+                        paged_push(args, row)
+                        paged_push(args, evaluation)
+                        paged_push(args, slot + arg_offset)
+                    }
+                    pos = pos + call_mapping_stride()
+                }
+                var call_lane = t
+                if (t == unit_type() && target >= 0 && (decl_category(declarations, target) == function_decl() || decl_category(declarations, target) == method_decl())) {
+                    call_lane = integer_type()
+                }
+                register_call(exprs, expr_pos, expressions, result, row, owner, call_op(), call_lane, target)
+    return 0
+}
+
 fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, facts List<List<int>>, types List<List<int>>, records List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, expressions List<List<int>>, exact List<List<int>>, texts List<List<int>>, fuel List<int>, deadline i64, errors List<int>, script int, script_value int) int {
     var owners = paged_new()
     // Expression ids are source rows plus the synthetic ranges the lowering
@@ -1558,451 +1996,12 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                 continue
             }
             if (node_kind == "call") {
-                let head = first_child(links, row)
-                var result = row
-                if (head >= 0 && child_with_role(pg, ast, links, head, "operand") >= 0) {
-                    result = paged_get(expressions, head)
-                    if (result < 0) { return failed(errors, row, hir_unsupported()) }
-                }
-                if (format_call(pg, ast, links, row)) {
-                    let status = lower_format(pg, ast, links, expressions, exprs, expr_pos, args, row, result, owner, fuel, deadline)
-                    if (status != 0) { return failed(errors, row, status) }
+                let lowered_call = lower_call_expression(pg, ast, links, src, declarations, uses, mappings, facts, types, records, exprs, expr_pos, args, expressions, texts, fuel, deadline, errors, count, owner, t, row)
+                if (lowered_call == 1) {
                     row = row - 1
                     continue
                 }
-                let console = direct_callee(pg, ast, links, row)
-                if (console >= 0) {
-                    let console_kind = console_print_kind(paged_get(uses, console))
-                    if (console_kind > 0) {
-                        var console_op = console_print_op()
-                        if (console_kind == 2) { console_op = console_eprint_op() }
-                        let status = lower_console_print(pg, ast, links, expressions, exprs, expr_pos, args, texts, row, owner, console_op, fuel, deadline)
-                        if (status != 0) { return failed(errors, row, status) }
-                        row = row - 1
-                        continue
-                    }
-                }
-                let std_parser = builtin_u64_parse(pg, ast, links, uses, facts, row)
-                if (std_parser >= 0) {
-                    let postfix = call_postfix(pg, ast, links, row)
-                    let receiver = first_child(links, postfix)
-                    var operand = descendant_expression(links, expressions, receiver)
-                    if (operand < 0) { return failed(errors, row, hir_reference_error()) }
-                    if (paged_get(facts, receiver) == owned_text_type()) {
-                        let borrowed = count * 8 + 2 + receiver
-                        append_expression(exprs, expr_pos, borrowed, owner, text_to_borrowed_op(), text_view_type(), operand)
-                        paged_push(args, borrowed)
-                        paged_push(args, operand)
-                        paged_push(args, 0)
-                        operand = borrowed
-                    }
-                    register_call(exprs, expr_pos, expressions, result, row, owner, call_op(), t, std_parser)
-                    paged_push(args, row)
-                    paged_push(args, operand)
-                    paged_push(args, 0)
-                    row = row - 1
-                    continue
-                }
-                let shift_postfix = call_postfix(pg, ast, links, row)
-                if (bitwise_lane(t) && shift_postfix >= 0) {
-                    let base = first_child(links, shift_postfix)
-                    let step = next_sibling(links, base)
-                    if (step >= 0 && next_sibling(links, step) < 0 && paged_get(facts, base) == t) {
-                        let member = child_with_role(pg, ast, links, postfix_step(pg, ast, links, step), "member")
-                        if (member >= 0) {
-                            let name = spelling(src, ast, member)
-                            if (name == "shl" || name == "shr") {
-                                let supplied = call_args(pg, ast, links, row)
-                                let argument = child_with_kind(pg, ast, links, supplied, "arg")
-                                let left = descendant_expression(links, expressions, base)
-                                let right = descendant_expression(links, expressions, argument)
-                                if (left < 0 || right < 0) { return failed(errors, row, hir_unsupported()) }
-                                let operation = source_binary(name.move)
-                                register_call(exprs, expr_pos, expressions, result, row, owner, operation, t, t)
-                                paged_push(args, row)
-                                paged_push(args, left)
-                                paged_push(args, 0)
-                                paged_push(args, row)
-                                paged_push(args, right)
-                                paged_push(args, 1)
-                                row = row - 1
-                                continue
-                            }
-                        }
-                    }
-                }
-                let receiver = text_length_receiver(pg, ast, links, src, facts, row)
-                if (receiver >= 0) {
-                    let operand = paged_get(expressions, receiver)
-                    if (operand < 0) { return failed(errors, row, hir_unsupported()) }
-                    register_call(exprs, expr_pos, expressions, result, row, owner, text_length_op(), t, operand)
-                    paged_push(args, row)
-                    paged_push(args, operand)
-                    paged_push(args, 0)
-                    row = row - 1
-                    continue
-                }
-                if (t == integer_type()) {
-                    let len_postfix = call_postfix(pg, ast, links, row)
-                    if (len_postfix >= 0) {
-                        let len_atom = first_child(links, len_postfix)
-                        var len_step = -1
-                        if (len_atom >= 0) { len_step = next_sibling(links, len_atom) }
-                        var last_step = -1
-                        var step_count = 0
-                        for (len_step >= 0) {
-                            last_step = len_step
-                            step_count = step_count + 1
-                            len_step = next_sibling(links, len_step)
-                        }
-                        if (step_count >= 2 && last_step >= 0) {
-                            let part = postfix_step(pg, ast, links, last_step)
-                            var member = -1
-                            if (part >= 0) { member = child_with_role(pg, ast, links, part, "member") }
-                            if (member >= 0 && paged_get(uses, member) < 0 && spelling(src, ast, member) == "len") {
-                                if (paged_get(expressions, len_postfix) < 0) {
-                                    let status = lower_postfix_chain(pg, ast, links, src, declarations, uses, facts, records, expressions, exprs, expr_pos, args, len_postfix, owner, fuel, deadline, errors)
-                                    if (status != 0) { return status }
-                                }
-                                let operand = paged_get(expressions, len_postfix)
-                                if (operand >= 0) {
-                                    let op_pos = paged_get(expr_pos, operand)
-                                    let op_lane = paged_get(exprs, op_pos + 3)
-                                    if (op_lane == owned_text_type() || op_lane == text_view_type()) {
-                                        register_call(exprs, expr_pos, expressions, result, row, owner, text_length_op(), t, operand)
-                                        paged_push(args, row)
-                                        paged_push(args, operand)
-                                        paged_push(args, 0)
-                                        row = row - 1
-                                        continue
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                let fresh = list_new_receiver(pg, ast, links, src, row)
-                if (fresh >= 0) {
-                    register_call(exprs, expr_pos, expressions, result, row, owner, list_new_op(), t, -1)
-                    row = row - 1
-                    continue
-                }
-                let listed = list_member_receiver(pg, ast, links, src, facts, records, row, "len")
-                if (listed >= 0) {
-                    let operand = paged_get(expressions, listed)
-                    if (operand < 0) { return failed(errors, row, hir_unsupported()) }
-                    register_call(exprs, expr_pos, expressions, result, row, owner, list_len_op(), t, operand)
-                    paged_push(args, row)
-                    paged_push(args, operand)
-                    paged_push(args, 0)
-                    row = row - 1
-                    continue
-                }
-                if (list_member_receiver(pg, ast, links, src, facts, records, row, "clear") >= 0) {
-                    // Lowered as a loop statement in `lower_list_clear`; keep
-                    // the receiver read expression for that loop to claim.
-                    row = row - 1
-                    continue
-                }
-                var text_op = builtin_text_op(pg, ast, links, src, row)
-                if (text_op == text_display_op() && builtin_member_call(pg, ast, links, src, facts, types, row, fuel, deadline) != owned_text_type()) { text_op = 0 }
-                if (text_op == 0 && list_push_receiver(pg, ast, links, src, facts, records, row) >= 0) { text_op = list_push_op() }
-                if (text_op == 0 && list_member_receiver(pg, ast, links, src, facts, records, row, "get") >= 0) { text_op = list_get_op() }
-                if (text_op == 0 && list_member_receiver(pg, ast, links, src, facts, records, row, "remove") >= 0) { text_op = list_remove_op() }
-                if (text_op == 0 && list_member_receiver(pg, ast, links, src, facts, records, row, "set") >= 0) { text_op = list_set_op() }
-                if (text_op == char_from_codepoint_op() && builtin_member_call(pg, ast, links, src, facts, types, row, fuel, deadline) == char_type()) {
-                    let call_arguments = call_args(pg, ast, links, row)
-                    let argument = child_with_kind(pg, ast, links, call_arguments, "arg")
-                    let operand = paged_get(expressions, first_child(links, argument))
-                    if (operand < 0) { return failed(errors, row, hir_unsupported()) }
-                    register_call(exprs, expr_pos, expressions, result, row, owner, text_op, t, operand)
-                    paged_push(args, row)
-                    paged_push(args, operand)
-                    paged_push(args, 0)
-                    row = row - 1
-                    continue
-                }
-                if (text_op > 0 && text_op != char_from_codepoint_op()) {
-                    let postfix = call_postfix(pg, ast, links, row)
-                    let projected_text = text_op == clone_op() || text_op == char_at_op()
-                    if (projected_text && paged_get(expressions, postfix) < 0) {
-                        let status = lower_postfix_chain(pg, ast, links, src, declarations, uses, facts, records, expressions, exprs, expr_pos, args, postfix, owner, fuel, deadline, errors)
-                        if (status != 0) { return status }
-                    }
-                    var receiver = first_child(links, postfix)
-                    let inner = child_with_kind(pg, ast, links, receiver, "ident")
-                    if (inner >= 0) { receiver = inner }
-                    var operand = paged_get(expressions, receiver)
-                    if (operand < 0) { operand = descendant_expression(links, expressions, receiver) }
-                    let projected_receiver = projected_text && paged_get(expressions, postfix) >= 0
-                    if (projected_receiver) {
-                        operand = paged_get(expressions, postfix)
-                    }
-                    if (operand < 0) { return failed(errors, row, hir_unsupported()) }
-                    register_call(exprs, expr_pos, expressions, result, row, owner, text_op, t, operand)
-                    paged_push(args, row)
-                    paged_push(args, operand)
-                    paged_push(args, 0)
-                    if (projected_receiver && text_op == clone_op()) {
-                        row = row - 1
-                        continue
-                    }
-                    if (projected_receiver && text_op == char_at_op()) {
-                        let call_arguments = call_args(pg, ast, links, row)
-                        let argument = child_with_kind(pg, ast, links, call_arguments, "arg")
-                        if (argument < 0) { return failed(errors, row, hir_unsupported()) }
-                        let index_expr = descendant_expression(links, expressions, argument)
-                        if (index_expr < 0) { return failed(errors, row, hir_unsupported()) }
-                        paged_push(args, row)
-                        paged_push(args, index_expr)
-                        paged_push(args, 1)
-                        row = row - 1
-                        continue
-                    }
-                    var wanted = 0
-                    if (list_mutation_op(text_op)) { wanted = list_element(records, paged_get(facts, first_child(links, postfix))) }
-                    var arg = head
-                    if (result != row) { arg = next_sibling(links, head) }
-                    for (arg >= 0) {
-                        var arg_expr = paged_get(expressions, arg)
-                        if (arg_expr < 0) { arg_expr = descendant_expression(links, expressions, arg) }
-                        if (arg_expr >= 0 && arg_expr != operand && arg_expr != row) {
-                            let input = owned_text_position(count, facts, exprs, expr_pos, args, wanted, arg_expr, owner, row, fuel, deadline)
-                            paged_push(args, row)
-                            paged_push(args, input)
-                            paged_push(args, 1)
-                        }
-                        // A multi-argument call groups its arguments under
-                        // one list node; the first descendant is only the
-                        // first of them.
-                        var item = first_child(links, arg)
-                        for (item >= 0) {
-                            if (!take_step(fuel, deadline)) { return failed(errors, row, bind_budget()) }
-                            var found = paged_get(expressions, item)
-                            if (found < 0) { found = descendant_expression(links, expressions, item) }
-                            if (found >= 0 && found != operand && found != arg_expr) {
-                                let input = owned_text_position(count, facts, exprs, expr_pos, args, wanted, found, owner, row, fuel, deadline)
-                                paged_push(args, row)
-                                paged_push(args, input)
-                                paged_push(args, 1)
-                            }
-                            item = next_sibling(links, item)
-                        }
-                        arg = next_sibling(links, arg)
-                    }
-                    row = row - 1
-                    continue
-                }
-                let callee = direct_callee(pg, ast, links, row)
-                if (callee >= 0) {
-                    let operation = platform_signature(paged_get(uses, callee))
-                    if (operation >= 0) {
-                        let status = lower_positional_arguments(pg, ast, links, expressions, args, row, platform_args_word(operation) / 256, fuel, deadline)
-                        if (status != 0) { return failed(errors, row, status) }
-                        register_call(exprs, expr_pos, expressions, result, row, owner, platform_call_op(), t, operation)
-                        row = row - 1
-                        continue
-                    }
-                }
-                if (callee >= 0 && (paged_get(uses, callee) == -102 || paged_get(uses, callee) == -103)) {
-                    // PLAN-1142 T-05: `Ok(v)` packs arm 0 with the payload,
-                    // `Err(e)` packs arm 1 with the error lane.
-                    let as_ok = paged_get(uses, callee) == -102
-                    if (!is_result(records, t)) { return failed(errors, row, hir_unsupported()) }
-                    var wanted = result_payload(records, t)
-                    var pack = result_ok_pack_op()
-                    if (!as_ok) {
-                        wanted = result_error(records, t)
-                        pack = result_err_pack_op()
-                    }
-                    var payload = -1
-                    var counted = 0
-                    var item = first_child(links, row)
-                    for (item >= 0) {
-                        if (!take_step(fuel, deadline)) { return failed(errors, row, bind_budget()) }
-                        var found = paged_get(expressions, item)
-                        if (found < 0) { found = descendant_expression(links, expressions, item) }
-                        if (found >= 0 && found != callee) {
-                            payload = found
-                            counted = counted + 1
-                        }
-                        item = next_sibling(links, item)
-                    }
-                    if (counted != 1 || payload < 0) { return failed(errors, row, hir_unsupported()) }
-                    payload = owned_text_position(count, facts, exprs, expr_pos, args, wanted, payload, owner, row, fuel, deadline)
-                    register_call(exprs, expr_pos, expressions, result, row, owner, pack, t, payload)
-                    paged_push(args, row)
-                    paged_push(args, payload)
-                    paged_push(args, 0)
-                    row = row - 1
-                    continue
-                }
-                if (callee >= 0 && paged_get(uses, callee) == -101) {
-                    if (!is_option(records, t)) { return failed(errors, row, hir_unsupported()) }
-                    var payload = -1
-                    var counted = 0
-                    var item = first_child(links, row)
-                    for (item >= 0) {
-                        if (!take_step(fuel, deadline)) { return failed(errors, row, bind_budget()) }
-                        var found = paged_get(expressions, item)
-                        if (found < 0) { found = descendant_expression(links, expressions, item) }
-                        if (found >= 0 && found != callee) {
-                            payload = found
-                            counted = counted + 1
-                        }
-                        item = next_sibling(links, item)
-                    }
-                    if (counted != 1) { return failed(errors, row, hir_unsupported()) }
-                    payload = owned_text_position(count, facts, exprs, expr_pos, args, option_payload(records, t), payload, owner, row, fuel, deadline)
-                    register_call(exprs, expr_pos, expressions, result, row, owner, option_some_op(), t, payload)
-                    paged_push(args, row)
-                    paged_push(args, payload)
-                    paged_push(args, 0)
-                    row = row - 1
-                    continue
-                }
-                if (is_enum(records, t)) {
-                    let postfix = call_postfix(pg, ast, links, row)
-                    if (postfix < 0) { return failed(errors, row, hir_unsupported()) }
-                    let atom = first_child(links, postfix)
-                    if (atom < 0) { return failed(errors, row, hir_unsupported()) }
-                    let prefix = first_child(links, atom)
-                    let step = next_sibling(links, atom)
-                    if (prefix < 0 || kind(pg, ast, prefix) != "ident" || step < 0 || next_sibling(links, step) >= 0) { return failed(errors, row, hir_unsupported()) }
-                    var item = paged_get(uses, prefix)
-                    if (item < 0 || kind(pg, ast, item) != "enum-item") { item = enum_item_named(pg, ast, links, src, spelling(src, ast, prefix)) }
-                    let part = postfix_step(pg, ast, links, step)
-                    let member = last_child(links, part)
-                    if (item < 0 || part < 0 || child_with_kind(pg, ast, links, part, "dot") < 0 || member < 0 || kind(pg, ast, member) != "ident") { return failed(errors, row, hir_unsupported()) }
-                    let arm_idx = enum_arm_index_by_name(pg, ast, links, src, item, spelling(src, ast, member))
-                    if (arm_idx < 0) { return failed(errors, row, hir_reference_error()) }
-                    let wanted = enum_arm_payload(records, t, arm_idx)
-                    if (wanted <= 0) { return failed(errors, row, hir_type_error()) }
-                    var payload = -1
-                    var counted = 0
-                    let arguments = call_args(pg, ast, links, row)
-                    if (arguments >= 0) {
-                        var arg_child = first_child(links, arguments)
-                        for (arg_child >= 0) {
-                            if (!take_step(fuel, deadline)) { return failed(errors, row, bind_budget()) }
-                            let cf = kind(pg, ast, arg_child)
-                            var arg_node = -1
-                            if (cf == "arg") { arg_node = arg_child }
-                            if (cf == "arg-tail") { arg_node = child_with_kind(pg, ast, links, arg_child, "arg") }
-                            if (arg_node >= 0) {
-                                var val_node = first_child(links, arg_node)
-                                if (val_node >= 0 && kind(pg, ast, val_node) == "named-arg") {
-                                    val_node = child_with_role(pg, ast, links, val_node, "value")
-                                }
-                                var found = -1
-                                if (val_node >= 0) {
-                                    found = paged_get(expressions, val_node)
-                                    if (found < 0) { found = descendant_expression(links, expressions, val_node) }
-                                }
-                                if (found >= 0) {
-                                    payload = found
-                                    counted = counted + 1
-                                }
-                            }
-                            arg_child = next_sibling(links, arg_child)
-                        }
-                    }
-                    if (counted != 1 || payload < 0) { return failed(errors, row, hir_unsupported()) }
-                    payload = owned_text_position(count, facts, exprs, expr_pos, args, wanted, payload, owner, row, fuel, deadline)
-                    register_call(exprs, expr_pos, expressions, result, row, owner, enum_pack_op() + arm_idx, t, payload)
-                    paged_push(args, row)
-                    paged_push(args, payload)
-                    paged_push(args, 0)
-                    row = row - 1
-                    continue
-                }
-                let target = resolved_function(pg, ast, links, declarations, uses, row)
-                if (target < 0) {
-                    let postfix = call_postfix(pg, ast, links, row)
-                    if (postfix < 0) { return failed(errors, row, hir_unsupported()) }
-                    let callable = closure_shape_at(records, paged_get(facts, postfix))
-                    if (callable < 0) { return failed(errors, row, hir_unsupported()) }
-                    let input = descendant_expression(links, expressions, postfix)
-                    if (input < 0) { return failed(errors, row, hir_reference_error()) }
-                    let arity = paged_get(records, callable + 1) - 1
-                    let status = lower_positional_arguments(pg, ast, links, expressions, args, row, arity, fuel, deadline)
-                    if (status != 0) { return failed(errors, row, status) }
-                    register_call(exprs, expr_pos, expressions, result, row, owner, call_closure_op(), t, input)
-                    row = row - 1
-                    continue
-                }
-                let is_instance_method = decl_category(declarations, target) == method_decl() && kind(pg, ast, parent(ast, target)) != "static-method"
-                var arg_offset = 0
-                if (is_instance_method) {
-                    arg_offset = 1
-                    let postfix = call_postfix(pg, ast, links, row)
-                    if (postfix < 0) { return failed(errors, row, hir_unsupported()) }
-                    var recv = paged_get(expressions, postfix)
-                    if (recv < 0) {
-                        let first_atom = first_child(links, postfix)
-                        if (first_atom >= 0) { recv = paged_get(expressions, first_atom) }
-                    }
-                    if (recv < 0) { return failed(errors, row, hir_unsupported()) }
-                    let type_row = enclosing_type_item(pg, ast, target)
-                    if (type_row < 0) { return failed(errors, row, hir_unsupported()) }
-                    let self_lane = paged_get(facts, type_row)
-                    if (record_shape_at(records, self_lane) >= 0) {
-                        let borrowed = count * 7 + postfix
-                        append_expression(exprs, expr_pos, borrowed, owner, record_view_op(), self_lane, recv)
-                        paged_push(args, borrowed)
-                        paged_push(args, recv)
-                        paged_push(args, 0)
-                        recv = borrowed
-                    }
-                    paged_push(args, row)
-                    paged_push(args, recv)
-                    paged_push(args, 0)
-                }
-                var params = paged_new()
-                var loaded_params = false
-                var pos = 0
-                for (pos < paged_len(mappings)) {
-                    if (!take_step(fuel, deadline)) { return failed(errors, row, bind_budget()) }
-                    if (paged_get(mappings, pos) == row) {
-                        let source_arg = paged_get(mappings, pos + 1)
-                        var evaluation = paged_get(expressions, source_arg)
-                        if (evaluation < 0) { return failed(errors, row, hir_unsupported()) }
-                        let lane = paged_get(facts, source_arg)
-                        let slot = paged_get(mappings, pos + 2)
-                        if (lane == owned_text_type()) {
-                            if (!loaded_params) {
-                                params = call_parameter_slots(pg, ast, links, target)
-                                loaded_params = true
-                            }
-                            if (slot >= 0 && slot < paged_len(params) && paged_get(facts, paged_get(params, slot)) == text_view_type()) {
-                                // This conversion borrows for the consuming call.
-                                let borrowed = count * 8 + 2 + source_arg
-                                append_expression(exprs, expr_pos, borrowed, owner, text_to_borrowed_op(), text_view_type(), evaluation)
-                                paged_push(args, borrowed)
-                                paged_push(args, evaluation)
-                                paged_push(args, 0)
-                                evaluation = borrowed
-                            }
-                        }
-                        if (record_shape_at(records, lane) >= 0) {
-                            let borrowed = count * 7 + source_arg
-                            append_expression(exprs, expr_pos, borrowed, owner, record_view_op(), lane, evaluation)
-                            paged_push(args, borrowed)
-                            paged_push(args, evaluation)
-                            paged_push(args, 0)
-                            evaluation = borrowed
-                        }
-                        paged_push(args, row)
-                        paged_push(args, evaluation)
-                        paged_push(args, slot + arg_offset)
-                    }
-                    pos = pos + call_mapping_stride()
-                }
-                var call_lane = t
-                if (t == unit_type() && target >= 0 && (decl_category(declarations, target) == function_decl() || decl_category(declarations, target) == method_decl())) {
-                    call_lane = integer_type()
-                }
-                register_call(exprs, expr_pos, expressions, result, row, owner, call_op(), call_lane, target)
+                if (lowered_call != 0) { return lowered_call }
             }
             let expr_wrapper = node_kind == "expr" || node_kind == "unary-expr" || node_kind == "atom-expr" || node_kind == "postfix-expr"
             let cond_wrapper = node_kind == "if-cond" || node_kind == "condition-expr" || node_kind == "condition-unary" || node_kind == "condition-postfix" || node_kind == "condition-atom"

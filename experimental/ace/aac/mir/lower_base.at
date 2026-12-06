@@ -316,6 +316,191 @@ fn push_expr(work List<List<int>>, id int, stage int, first int, second int) int
 // Each expression produces one typed temporary. The stack records postfix
 // work explicitly, including the two continuations of a lazy expression.
 // The current block can change even while evaluating a call argument.
+// PLAN-1143 T-02B: the call-shaped tail of `lower_expression` (platform and
+// closure calls, closure creation, direct calls, and the slot every result
+// lands in), as its own function: the ownership analysis budget (16 MiB) is
+// bound by a function's CFG size times its slot count. Returns 0 when the
+// caller goes on, 1 to continue its work loop, like the `continue` it replaces.
+fn lower_call_instruction(owner int, views List<List<int>>, args List<List<int>>, recs List<List<int>>, functions List<List<int>>, slots List<List<int>>, instrs List<List<int>>, operands List<List<int>>, globals List<List<int>>, spare List<List<int>>, bound List<int>, fuel List<int>, deadline i64, results List<List<int>>, range List<int>, first int, expr int, op int, lane int, data int, block int, dst int) int {
+        if (op == platform_call_op() || op == call_closure_op()) {
+            let begin = paged_len(operands)
+            var operation = platform_call_instruction()
+            var base = data
+            var first_arg = first
+            if (op == call_closure_op()) {
+                if (paged_len(results) <= first) { return invalid_mir_reference() }
+                operation = call_closure_instruction()
+                base = paged_get(results, first)
+                first_arg = first + 1
+            }
+            let count = paged_len(results) - first_arg
+            var at = 0
+            for (at < count) {
+                paged_push(operands, paged_get(results, first_arg + at))
+                at = at + 1
+            }
+            add_instruction(instrs, block, operation, dst, base, begin, count, expr)
+            at = 0
+            for (at < count) {
+                let value = paged_get(operands, begin + at)
+                release_borrow(slots, instrs, block, value, value, expr)
+                at = at + 1
+            }
+            for (paged_len(results) > first) { paged_pop(results) }
+            paged_push(results, dst)
+        return 1
+        }
+        if (op == create_closure_op()) {
+            // PLAN-1142 T-06: the capture arguments were evaluated through
+            // the ordinary argument expansion; the instruction carries them
+            // as (source slot, capture kind) pairs.
+            let target = indexed_id(views, function_index(), data, function_stride(), fuel, deadline)
+            if (target < 0) { return target }
+            let dst = temp_slot(slots, owner, lane, spare, bound)
+            let count = paged_len(results) - first
+            var begin = -1
+            var captured = 0
+            for (captured < count) {
+                if (begin < 0) { begin = paged_len(operands) }
+                paged_push(operands, paged_get(results, first + captured))
+                paged_push(operands, 0)
+                captured = captured + 1
+            }
+            add_instruction(instrs, block, create_closure_instruction(), dst, target, begin, count, expr)
+            for (paged_len(results) > first) { paged_pop(results) }
+            paged_push(results, dst)
+        return 1
+        }
+        if (op == call_op()) {
+            // PLAN-1142 T-05: a getter/setter intrinsic is a module cell
+            // access on the wire, not a linked call.
+            let access = global_access_of(globals, data)
+            if (access >= 0) {
+                if (access + 1 >= paged_len(globals)) { return invalid_mir_reference() }
+                let cell = paged_get(globals, access + 1)
+                let access_mode = paged_get(globals, access + 2)
+                let cell_dst = temp_slot(slots, owner, lane, spare, bound)
+                if (access_mode == 1) {
+                    add_instruction(instrs, block, global_get_instruction(), cell_dst, cell, -1, -1, expr)
+                } else {
+                    if (paged_len(results) - first != 1) { return invalid_mir_reference() }
+                    add_instruction(instrs, block, global_set_instruction(), cell_dst, cell, paged_get(results, first), -1, expr)
+                }
+                for (paged_len(results) > first) { paged_pop(results) }
+                paged_push(results, cell_dst)
+        return 1
+            }
+            let target = indexed_id(views, function_index(), data, function_stride(), fuel, deadline)
+            if (target < 0) { return target }
+            let count = paged_len(results) - first
+            if (count != paged_get(functions, target * function_stride() + 2)) { return invalid_mir_reference() }
+            index_range(views, argument_index(), expr, range)
+            if (!account(fuel, deadline, range.get(1) + count)) { return bind_budget() }
+            let begin = paged_len(operands)
+            var slot = 0
+            for (slot < count) {
+                paged_push(operands, -1)
+                slot = slot + 1
+            }
+            var evaluated = 0
+            for (evaluated < range.get(1)) {
+                let at = paged_get(views, range.get(0) + evaluated)
+                paged_set(operands, begin + paged_get(args, at + 2), paged_get(results, first + evaluated))
+                evaluated = evaluated + 1
+            }
+            // Materialise text arguments in the formal lane. Scoped views
+            // stay live through the call and end before the next expression.
+            var borrowed = paged_new()
+            var k = 0
+            for (k < count) {
+                let source = paged_get(operands, begin + k)
+                let actual = lane_of(slots, source)
+                let wanted = parameter_lane(views, slots, target, k)
+                if (actual == text_view_type() && wanted == owned_text_type()) {
+                    let owned = temp_slot(slots, owner, owned_text_type(), spare, bound)
+                    add_instruction(instrs, block, str_to_owned_instruction(), owned, source, -1, -1, expr)
+                    release_borrow(slots, instrs, block, source, source, expr)
+                    paged_set(operands, begin + k, owned)
+                }
+                if (wanted == text_view_type() && (actual == owned_text_type() || temporary_borrow(slots, source))) {
+                    let held = borrow_text(slots, instrs, block, owner, source, expr)
+                    paged_push(borrowed, source)
+                    paged_push(borrowed, held)
+                    paged_set(operands, begin + k, held)
+                }
+                k = k + 1
+            }
+            add_instruction(instrs, block, call_instruction(), dst, target, begin, count, expr)
+            for (paged_len(borrowed) > 0) {
+                let held = paged_pop(borrowed)
+                let source = paged_pop(borrowed)
+                release_borrow(slots, instrs, block, held, source, expr)
+            }
+        } else {
+            if (op == record_constructor_op()) {
+                let origin = record_at(recs, data)
+                if (origin < 0) { return outside_base_profile() }
+                let fields = paged_get(recs, origin + 1)
+                let count = paged_len(results) - first
+                if (count != fields) { return invalid_mir_reference() }
+                index_range(views, argument_index(), expr, range)
+                if (!account(fuel, deadline, range.get(1) + count)) { return bind_budget() }
+                let begin = paged_len(operands)
+                var slot = 0
+                for (slot < fields) {
+                    paged_push(operands, -1)
+                    slot = slot + 1
+                }
+                var evaluated = 0
+                for (evaluated < range.get(1)) {
+                    let at = paged_get(views, range.get(0) + evaluated)
+                    let field = paged_get(args, at + 2)
+                    if (field < 0 || field >= fields) { return invalid_mir_reference() }
+                    paged_set(operands, begin + field, paged_get(results, first + evaluated))
+                    evaluated = evaluated + 1
+                }
+                add_instruction(instrs, block, aggregate_instruction(), dst, data, begin, fields, expr)
+            } else {
+                if (op == record_field_op()) {
+                    if (paged_len(results) - first != 1) { return invalid_mir_reference() }
+                    add_instruction(instrs, block, field_get_instruction(), dst, paged_get(results, first), -1, data, expr)
+                } else {
+                    if (paged_len(results) - first != 2) { return invalid_mir_reference() }
+                    // Text operands select the AV text opcodes; the scalar
+                    // form keeps the generic binary instruction.
+                    var text = 0
+                    let operand_lane = lane_of(slots, paged_get(results, first))
+                    if (operand_lane == text_view_type() || operand_lane == owned_text_type()) { text = text_binary(op, text_view_type()) }
+                    if (text == 1) {
+                        let left = borrow_text(slots, instrs, block, owner, paged_get(results, first), expr)
+                        let right = borrow_text(slots, instrs, block, owner, paged_get(results, first + 1), expr)
+                        let left_operand = paged_get(results, first)
+                        let right_operand = paged_get(results, first + 1)
+                        var equal = 0
+                        // Only op 18 compares for equality; 19 is `!=`.
+                        if (op == 18) { equal = 1 }
+                        add_instruction(instrs, block, str_cmp_instruction(), dst, left, right, equal, expr)
+                        release_borrow(slots, instrs, block, right, right_operand, expr)
+                        release_borrow(slots, instrs, block, left, left_operand, expr)
+                    } else {
+                        if (text == 2) {
+                            let left = borrow_text(slots, instrs, block, owner, paged_get(results, first), expr)
+                            let right = borrow_text(slots, instrs, block, owner, paged_get(results, first + 1), expr)
+                            let left_operand = paged_get(results, first)
+                            let right_operand = paged_get(results, first + 1)
+                            add_instruction(instrs, block, str_concat_instruction(), dst, left, right, -1, expr)
+                            release_borrow(slots, instrs, block, right, right_operand, expr)
+                            release_borrow(slots, instrs, block, left, left_operand, expr)
+                        } else {
+                            add_instruction(instrs, block, binary_instruction(), dst, paged_get(results, first), paged_get(results, first + 1), op, expr)
+                        }
+                    }
+                }
+            }
+        }
+    return 0
+}
+
 fn lower_expression(id int, owner int, current List<List<int>>, views List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, arg_index List<List<int>>, args List<List<int>>, recs List<List<int>>, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, constants List<List<int>>, globals List<List<int>>, spare List<List<int>>, bound List<int>, fuel List<int>, deadline i64) int {
     var work = paged_new()
     var results = paged_new()
@@ -802,182 +987,8 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
             slot_origin = borrow_temporary_origin()
         }
         let dst = add_slot(slots, owner, destination_lane, temporary_slot(), slot_origin)
-        if (op == platform_call_op() || op == call_closure_op()) {
-            let begin = paged_len(operands)
-            var operation = platform_call_instruction()
-            var base = data
-            var first_arg = first
-            if (op == call_closure_op()) {
-                if (paged_len(results) <= first) { return invalid_mir_reference() }
-                operation = call_closure_instruction()
-                base = paged_get(results, first)
-                first_arg = first + 1
-            }
-            let count = paged_len(results) - first_arg
-            var at = 0
-            for (at < count) {
-                paged_push(operands, paged_get(results, first_arg + at))
-                at = at + 1
-            }
-            add_instruction(instrs, block, operation, dst, base, begin, count, expr)
-            at = 0
-            for (at < count) {
-                let value = paged_get(operands, begin + at)
-                release_borrow(slots, instrs, block, value, value, expr)
-                at = at + 1
-            }
-            for (paged_len(results) > first) { paged_pop(results) }
-            paged_push(results, dst)
-            continue
-        }
-        if (op == create_closure_op()) {
-            // PLAN-1142 T-06: the capture arguments were evaluated through
-            // the ordinary argument expansion; the instruction carries them
-            // as (source slot, capture kind) pairs.
-            let target = indexed_id(views, function_index(), data, function_stride(), fuel, deadline)
-            if (target < 0) { return target }
-            let dst = temp_slot(slots, owner, lane, spare, bound)
-            let count = paged_len(results) - first
-            var begin = -1
-            var captured = 0
-            for (captured < count) {
-                if (begin < 0) { begin = paged_len(operands) }
-                paged_push(operands, paged_get(results, first + captured))
-                paged_push(operands, 0)
-                captured = captured + 1
-            }
-            add_instruction(instrs, block, create_closure_instruction(), dst, target, begin, count, expr)
-            for (paged_len(results) > first) { paged_pop(results) }
-            paged_push(results, dst)
-            continue
-        }
-        if (op == call_op()) {
-            // PLAN-1142 T-05: a getter/setter intrinsic is a module cell
-            // access on the wire, not a linked call.
-            let access = global_access_of(globals, data)
-            if (access >= 0) {
-                if (access + 1 >= paged_len(globals)) { return invalid_mir_reference() }
-                let cell = paged_get(globals, access + 1)
-                let access_mode = paged_get(globals, access + 2)
-                let cell_dst = temp_slot(slots, owner, lane, spare, bound)
-                if (access_mode == 1) {
-                    add_instruction(instrs, block, global_get_instruction(), cell_dst, cell, -1, -1, expr)
-                } else {
-                    if (paged_len(results) - first != 1) { return invalid_mir_reference() }
-                    add_instruction(instrs, block, global_set_instruction(), cell_dst, cell, paged_get(results, first), -1, expr)
-                }
-                for (paged_len(results) > first) { paged_pop(results) }
-                paged_push(results, cell_dst)
-                continue
-            }
-            let target = indexed_id(views, function_index(), data, function_stride(), fuel, deadline)
-            if (target < 0) { return target }
-            let count = paged_len(results) - first
-            if (count != paged_get(functions, target * function_stride() + 2)) { return invalid_mir_reference() }
-            index_range(views, argument_index(), expr, range)
-            if (!account(fuel, deadline, range.get(1) + count)) { return bind_budget() }
-            let begin = paged_len(operands)
-            var slot = 0
-            for (slot < count) {
-                paged_push(operands, -1)
-                slot = slot + 1
-            }
-            var evaluated = 0
-            for (evaluated < range.get(1)) {
-                let at = paged_get(views, range.get(0) + evaluated)
-                paged_set(operands, begin + paged_get(args, at + 2), paged_get(results, first + evaluated))
-                evaluated = evaluated + 1
-            }
-            // Materialise text arguments in the formal lane. Scoped views
-            // stay live through the call and end before the next expression.
-            var borrowed = paged_new()
-            var k = 0
-            for (k < count) {
-                let source = paged_get(operands, begin + k)
-                let actual = lane_of(slots, source)
-                let wanted = parameter_lane(views, slots, target, k)
-                if (actual == text_view_type() && wanted == owned_text_type()) {
-                    let owned = temp_slot(slots, owner, owned_text_type(), spare, bound)
-                    add_instruction(instrs, block, str_to_owned_instruction(), owned, source, -1, -1, expr)
-                    release_borrow(slots, instrs, block, source, source, expr)
-                    paged_set(operands, begin + k, owned)
-                }
-                if (wanted == text_view_type() && (actual == owned_text_type() || temporary_borrow(slots, source))) {
-                    let held = borrow_text(slots, instrs, block, owner, source, expr)
-                    paged_push(borrowed, source)
-                    paged_push(borrowed, held)
-                    paged_set(operands, begin + k, held)
-                }
-                k = k + 1
-            }
-            add_instruction(instrs, block, call_instruction(), dst, target, begin, count, expr)
-            for (paged_len(borrowed) > 0) {
-                let held = paged_pop(borrowed)
-                let source = paged_pop(borrowed)
-                release_borrow(slots, instrs, block, held, source, expr)
-            }
-        } else {
-            if (op == record_constructor_op()) {
-                let origin = record_at(recs, data)
-                if (origin < 0) { return outside_base_profile() }
-                let fields = paged_get(recs, origin + 1)
-                let count = paged_len(results) - first
-                if (count != fields) { return invalid_mir_reference() }
-                index_range(views, argument_index(), expr, range)
-                if (!account(fuel, deadline, range.get(1) + count)) { return bind_budget() }
-                let begin = paged_len(operands)
-                var slot = 0
-                for (slot < fields) {
-                    paged_push(operands, -1)
-                    slot = slot + 1
-                }
-                var evaluated = 0
-                for (evaluated < range.get(1)) {
-                    let at = paged_get(views, range.get(0) + evaluated)
-                    let field = paged_get(args, at + 2)
-                    if (field < 0 || field >= fields) { return invalid_mir_reference() }
-                    paged_set(operands, begin + field, paged_get(results, first + evaluated))
-                    evaluated = evaluated + 1
-                }
-                add_instruction(instrs, block, aggregate_instruction(), dst, data, begin, fields, expr)
-            } else {
-                if (op == record_field_op()) {
-                    if (paged_len(results) - first != 1) { return invalid_mir_reference() }
-                    add_instruction(instrs, block, field_get_instruction(), dst, paged_get(results, first), -1, data, expr)
-                } else {
-                    if (paged_len(results) - first != 2) { return invalid_mir_reference() }
-                    // Text operands select the AV text opcodes; the scalar
-                    // form keeps the generic binary instruction.
-                    var text = 0
-                    let operand_lane = lane_of(slots, paged_get(results, first))
-                    if (operand_lane == text_view_type() || operand_lane == owned_text_type()) { text = text_binary(op, text_view_type()) }
-                    if (text == 1) {
-                        let left = borrow_text(slots, instrs, block, owner, paged_get(results, first), expr)
-                        let right = borrow_text(slots, instrs, block, owner, paged_get(results, first + 1), expr)
-                        let left_operand = paged_get(results, first)
-                        let right_operand = paged_get(results, first + 1)
-                        var equal = 0
-                        // Only op 18 compares for equality; 19 is `!=`.
-                        if (op == 18) { equal = 1 }
-                        add_instruction(instrs, block, str_cmp_instruction(), dst, left, right, equal, expr)
-                        release_borrow(slots, instrs, block, right, right_operand, expr)
-                        release_borrow(slots, instrs, block, left, left_operand, expr)
-                    } else {
-                        if (text == 2) {
-                            let left = borrow_text(slots, instrs, block, owner, paged_get(results, first), expr)
-                            let right = borrow_text(slots, instrs, block, owner, paged_get(results, first + 1), expr)
-                            let left_operand = paged_get(results, first)
-                            let right_operand = paged_get(results, first + 1)
-                            add_instruction(instrs, block, str_concat_instruction(), dst, left, right, -1, expr)
-                            release_borrow(slots, instrs, block, right, right_operand, expr)
-                            release_borrow(slots, instrs, block, left, left_operand, expr)
-                        } else {
-                            add_instruction(instrs, block, binary_instruction(), dst, paged_get(results, first), paged_get(results, first + 1), op, expr)
-                        }
-                    }
-                }
-            }
-        }
+        let lower_call_instruction_status = lower_call_instruction(owner, views, args, recs, functions, slots, instrs, operands, globals, spare, bound, fuel, deadline, results, range, first, expr, op, lane, data, block, dst)
+        if (lower_call_instruction_status == 1) { continue }
         for (paged_len(results) > first) { paged_pop(results) }
         paged_push(results, dst)
     }
