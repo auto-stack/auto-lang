@@ -455,3 +455,13 @@ Windows x64，CPython 3.14.2，torch 2.14.0+cpu，rustc 1.98.0。
   ——A2X 各车道只收 Rust provider（worker 具名拒绝 `a2x.foreign-kind`，D-1169-02）。跳过行不充 PASS，
   保 AV 原判据供重开复验。Linux/WSL 用例依 2026-11-14 裁定不在 Windows 环境执行。
 - **耗时读数**：Torch 导入相关的既有行在主机负载下 10–18 s，其余行均在 10 s 内。
+
+## 迁移后的 VM 判决与批处理来源（PLAN-1253 SD-01）
+
+旧 VM 单页迁至共享 Case 后，原分母行同时绑定别名和实际 canonical 判决。
+绑定项包含文档、Case、虚拟路径、入口、源码 SHA-256、stdout/result 判决摘要及错误标志。
+保留原 VM 包装器的适用条件与忽略状态。仅改 canonical oracle 也应触发分母拒绝。
+
+批处理 pilot 从已解析 suite 的 Case/check 取得源位置，兼容原围栏与 document 作者。
+判决仍从该 check 的独立 oracle 解析。变更源或判决各自改变对应的身份，
+删除作者使入口拒绝，原 15 条独立/批处理对照及错误路径保持适用。
