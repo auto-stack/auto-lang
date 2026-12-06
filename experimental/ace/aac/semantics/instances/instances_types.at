@@ -609,11 +609,12 @@ pub fn run_type_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                             let name_ofs = paged_get(tis, inst + 2)
                             let name_len = paged_get(tis, inst + 3)
                             let name = span_text(tarena, name_ofs, name_ofs + name_len)
+                            let name_bytes = name.len()
                             let ofs = push_bytes(arena, name)
                             var close = end_of(ast, row)
                             if (node_kind == "typed-ctor-expr") { close = end_of(ast, closing_token(pg, ast, links, row, args)) }
                             if (node_kind == "ctor-expr") { close = end_of(ast, head) }
-                            let inserted = push_edit(edits, open, close, ofs, name.len(), fuel, deadline)
+                            let inserted = push_edit(edits, open, close, ofs, name_bytes, fuel, deadline)
                             if (inserted != 0) { return inserted }
                             paged_push(use_pairs, source_id(ast, row))
                             paged_push(use_pairs, inst)
