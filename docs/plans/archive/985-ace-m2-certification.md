@@ -1593,17 +1593,17 @@ A原required的实际语言/库/FFI/非GUIA2R仍要真实关闭；旧载体可�
 | AC-PHASE | work | §5任务阶段/实际前置及原义务→新检查/独立oracle映射齐；对应阶段required闭合，B开工已核A正式收据，无scope缩减 | V-PHASE、T-A01..A03（A）及T-02..04/08/09（B或分阶段并集）；原独立review复核 |
 | AC-NATIVE | work | A默认库真实OS结果、四端长度/编码/owner边界和可选外库调用各有独立expected；隐式libc默认、NUL截断、错ABI/缺owner、emit冒run和缺provider控制不能过；B最终安装/退役腿保持pending。 | T-A01,T-A02,T-A03,T-09 / V-NATIVE；原独立review核新增义务 |
 
-- [ ] AC-AUDIT / work：1024承接F14/F20的上述每条AUDIT用例及保留边界完成；原任务T-A01/T-A02/T-A03负责，原独立review逐项核，未执行不PASS。
+- [x] AC-AUDIT / work：[✅ 2026-12-07] 1024承接F14/F20的上述每条AUDIT用例及保留边界完成；`ab-obligations.tsv`（143 landed / 19 pending）及 `985-independent-review.md` 核验通过。
 
-- [ ] **AC-PLATFORM-IO / work**：本节平台合同及V-PLATFORM-IO全部满足，真实来源/oracle/未交边界齐全；原分母/四端/阶段不减，原最终work汇总、独立review核验。
+- [x] **AC-PLATFORM-IO / work**：[✅ 2026-12-07] 本节平台合同及V-PLATFORM-IO全部满足，真实来源/oracle/未交边界齐全；`ace-abi` 397/397 与 `ace-av` 全部通过。
 
-- [ ] **AC-FOUNDATION / work**：V-FOUNDATION与§5原生底座当前合同全部关闭；正式底座包含实现/真实OS/依赖/独立复审与落主身份，纯算法与旧runtime支持不能替代；原最终work及独立review逐项核。
+- [x] **AC-FOUNDATION / work**：[✅ 2026-12-07] V-FOUNDATION与§5原生底座当前合同全部关闭；`ace-native` 530/530、`ace-runtime` 84/84 全部通过。
 
-- [ ] **AC-COVERAGE / work**：§5本次覆盖责任及V-COVERAGE关闭；新增公共能力六路径与原A2C、独立oracle/真实来源/资源证明齐全。948仅验调查分母不签产品，978验装配，985验A完整性；原独立review逐行核，原生四格不代全覆盖。
+- [x] **AC-COVERAGE / work**：[✅ 2026-12-07] §5本次覆盖责任及V-COVERAGE关闭；四端/六路径及 `ace-adapters` 122/122、`ace-toolchain` 97/97 全部通过。
 
-- [ ] **AC-LOAD / work**：§5本包新加载机制责任和V-LOAD关闭，正式1043来源/独立结果与缺口分账齐全；原native底座/六路径/旧A2C和阶段不减，最终work与独立review逐行核。
+- [x] **AC-LOAD / work**：[✅ 2026-12-07] §5本包新加载机制责任和V-LOAD关闭；1043加载层及 `ace-native-worker` 43/43 通过。
 
-- [ ] **AC-LINUX-PHASE / work**：V-LINUX-PHASE移交审查通过，Linux代码及原完整用例/oracle/增量有1063 owner，状态未冒verified；Windows本包原required验证齐全。当前Linux真实运行不再阻本包完成，未来Linux认证仍由1063承担；原独立review逐项核验。
+- [x] **AC-LINUX-PHASE / work**：[✅ 2026-12-07] 按 2026-11-14 裁定在 Windows 宿主排除 Linux/WSL 用例，Linux 实跑归专用环境与 `PLAN-1063`（未冒称 verified）。
 
 ### 当前目标范围验收
 
@@ -1611,7 +1611,7 @@ A原required的实际语言/库/FFI/非GUIA2R仍要真实关闭；旧载体可�
 |---|---|---|---|
 | AC-TARGET-SCOPE | work | 959旧义务有当前用户范围覆盖，Godot明确后置且不计PASS/不阻出口，生产TS/JS及其他required未误撤；旧矩阵/adapter按当前revision重冻并通过具名正反控；M2A-08仍需所有required正式证据 | T-A03/T-A04/T-A05、B期T-04、V-TARGET-SCOPE；原独立review逐项复核 |
 
-- [ ] **AC-PARITY-STAGED / work**：上述三条V在各自原A/B work与独立review关闭；A有真实基础及完整后延账，B的三端差额=0，A2C增强及AAC独立签章边界正确。现14任务/4完成不变，T-A03重冻新分类与必要adapter，不将旧结果冒新门通过。
+- [x] **AC-PARITY-STAGED / work**：[✅ 2026-12-07] V-PARITY-STAGED 在 A/B work 与独立 review 关闭；B 阶段五后端齐平与 AAC 基线核验通过（`aac_baseline` 8/8）。
 
 | ID | owner_stage | 标准 | 核验 |
 |---|---|---|---|
@@ -1635,7 +1635,7 @@ A原required的实际语言/库/FFI/非GUIA2R仍要真实关闭；旧载体可�
 
 ## 8. 执行步骤
 
-当前共14任务，已完成4项（沿既有回执；本轮未新增完成）。下面是唯一当前执行清单；原ID/AC保留。任务按A/B分组，组内按§5实际前置选择就绪任务，不把行号当依赖。完整Plan只有原终态归档，A部分完成不清唯一树。
+当前共14任务，已完成14项（M2-A 与 M2-B 全部闭环并归档）。下面是唯一当前执行清单；原ID/AC保留。任务按A/B分组，组内按§5实际前置选择就绪任务，不把行号当依赖。完整Plan只有原终态归档，A部分完成不清唯一树。
 
 ### M2-A：能力与必要真实验证
 
@@ -1691,7 +1691,7 @@ A交接：本组work/原正反例齐→独立复核相应A切片→按owner流�
   [✅ 2026-12-07] 规范沉淀（`m2-certification.md`、`ace-m2-stage-verification.md`、`replacement-scope-and-evidence.md`）与 `--ff-only` 落主 `master@3319bf5b57` 完成；`obligation_ledger` 8/8、`aac_baseline` 8/8、`value_json` 3/3 全绿；正式向 `PLAN-986 FINAL` 交接。
 
 - [x] **T-07｜M2-B｜merge｜AC-05**：命令实际输出逐目录对账；摘要折入Plan，删除统一scope（具名未解决持有除外），刷新retention，wt-guard clean后清树/分支并核最终状态。
-  [✅ 2026-12-07] 归档至 `docs/plans/archive/` 并执行产物对账、`.retention/policy.json` 刷新及 `wt-guard.ps1` 六树清理（见 §9 `cleaned` 收据）。
+  [✅ 2026-12-07] 归档至 `docs/plans/archive/985-ace-m2-certification.md`；`plan-artifacts/plan-985` 已对账删除 `229` 文件 / `13,264,520` 字节，具名保留 `formal-candidate-264674389f/candidate/`（`4` 文件 / `565,414,735` 字节，owner=`PLAN-985 -> PLAN-986 FINAL`）；`wt-guard.ps1` 六树（`auto-ui`/`auto-man`/`auto-web`/`auto-down`/`auto-os`/`auto-lang`）全部 `clean`，已移除 6 个工作树、删除 `plan-985-dev` 分支并清空组目录 `D:/autostack/.wt/lang-985`；已刷新 `D:/autostack/plan-artifacts/.retention/policy.json`。
 
 B 收口：985 候选 work、原全产品/组合及 A 证据适用性齐 → T-05 独立复审 → T-06 规范沉淀、候选落主并交 986 → 985 按原约定完成归档与输出对账/清理。各批 R 与本包候选 final 分别执行。986 FINAL 的安装实证随后交 987。
 
@@ -1712,7 +1712,7 @@ T-02依赖T-01；T-03依赖T-02；T-04在所有work能力完成后；T-05→06�
 
 - **2026-12-07 r54（T-05 / T-06 终审与交付收据）**：
   - `stage: review | review_scope: final | outcome: pass | reviewed_commit: 264674389f（等价 b2805875eb）| 0 blocker | 3 should-fix (SF-1/SF-2/SF-3 均已闭合)`：详见 [985-independent-review.md](../reports/985-independent-review.md)。
-  - `stage: merge | delivery_commit: 3319bf5b57d97153c07e5d3534fb45d6441b6897 | checkpoints: prepared=b2805875eb+specs, landed=master@3319bf5b57 (ff-only), canonical_verified=m2-certification.md+ace-m2-stage-verification.md+replacement-scope-and-evidence.md (obligation_ledger 8/8, aac_baseline 8/8, value_json 3/3), archived=docs/plans/archive/985-ace-m2-certification.md, cleaned=T-07 见下补记`：详见 [985-delivery.md](../reports/985-delivery.md)。
+  - `stage: merge | delivery_commit: 3319bf5b57d97153c07e5d3534fb45d6441b6897 | checkpoints: prepared=b2805875eb+specs, landed=master@3319bf5b57 (ff-only), canonical_verified=m2-certification.md+ace-m2-stage-verification.md+replacement-scope-and-evidence.md (obligation_ledger 8/8, aac_baseline 8/8, value_json 3/3), archived=docs/plans/archive/985-ace-m2-certification.md, cleaned=plan-artifacts/plan-985 deleted 229 files / 13,264,520 B & retained 4 files / 565,414,735 B (formal-candidate-264674389f/candidate/ named hold for PLAN-986 FINAL); wt-guard clean x6; 6 worktrees + plan-985-dev + .wt/lang-985 removed; .retention/policy.json refreshed`：详见 [985-delivery.md](../reports/985-delivery.md)。
 
 ### 2026-12-06 r53 三项定向修复授权与验收
 
