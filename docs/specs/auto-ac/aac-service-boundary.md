@@ -12,7 +12,7 @@ PLAN-1051 在 Windows x64 MSVC 上交付 AAC 的机器后端和 AV 编译时执�
 
 | 维度 | 上限 |
 |---|---|
-| 整请求 / JSON 元数据 | 4 MiB / 64 KiB |
+| 整请求 / JSON 元数据 | 8 MiB / 64 KiB（PLAN-1143，2026-12-06 用户裁定：自举编译器自身的 ABC 超过 4 MiB，上限由 4 MiB 上调） |
 | 整响应 / 单 COFF / stderr | 64 MiB / 16 MiB / 64 KiB |
 | 机器请求墙钟 | 调用方剩余预算，至多 5 s |
 | CT 请求墙钟 | 调用方现有 CT root 剩余预算，至多 10 s |

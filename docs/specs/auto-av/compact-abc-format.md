@@ -80,7 +80,9 @@
   LoadedModule admission for AVAC/1: owner re-stamp +
   `verify_mir_with_deadline` + executable-closure credential (shared
   `executable_closure` helper; profile 1 = the same `av.core-i32/1` semantics).
-- Budgets reuse the delivered constants: input ≤ 4 MiB; module
+- Budgets reuse the delivered constants: ABC input ≤ 8 MiB (`MAX_ABC_INPUT_BYTES`,
+  raised from the 4 MiB `MAX_INPUT_BYTES` that still bounds source and HIR
+  inputs — PLAN-1143, user ruling 2026-12-06); module
   types+consts+imports+funcs ≤ 65536 (one shared family budget); per function
   slots+blocks+instrs ≤ 65536; decode work ≤ 2,000,000 steps / 5 s; decoded
   structural estimate ≤ 16 MiB. Counts are checked BEFORE allocation
