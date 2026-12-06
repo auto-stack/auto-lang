@@ -418,12 +418,18 @@ fn scan_ap_seed(
     owner: &str,
     status: &str,
 ) -> InvItem {
-    let mut item = scan_file(repo, rel, id, "ap-seed");
+    let ui_root = repo.join("../auto-ui");
+    let scan_root = if nature == "example-ui" && !repo.join(rel).is_file() && ui_root.join(rel).is_file() {
+        ui_root.as_path()
+    } else {
+        repo
+    };
+    let mut item = scan_file(scan_root, rel, id, "ap-seed");
     item.note = format!("nature={nature}");
     if item.status == "present" {
         // Oracle sidecar probe (uniform rule): .expected.out / .expected.result.
-        let out = repo.join(format!("{rel}.expected.out")).is_file();
-        let result = repo.join(format!("{rel}.expected.result")).is_file();
+        let out = scan_root.join(format!("{rel}.expected.out")).is_file();
+        let result = scan_root.join(format!("{rel}.expected.result")).is_file();
         let oracle = if out {
             "expected.out"
         } else if result {
