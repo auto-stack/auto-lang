@@ -1019,13 +1019,15 @@ fn p1072_view_data_write_is_inert_receipt() {
     );
 }
 
-/// ⑮负控：无类型非列表初值——文法层拒（age-model-field expect；不开推断）。
+/// ⑮负控：1097 放行无类型标量的语法，组件场景仍不把它推断成可观察的 int 状态。
 #[test]
 fn p1072_untyped_scalar_field_stays_rejected() {
-    let err = compile(
-        "widget App {
+    use ace_core::source::age_component::compile_component_scenario_observing;
+
+    let src = "widget App {
     msg { Submit }
     model {
+        var anchor int = 0
         var n = 5
     }
     view {
@@ -1035,14 +1037,31 @@ fn p1072_untyped_scalar_field_stays_rejected() {
         .Submit -> { .n = 1 }
     }
 }
-",
-    )
-    .expect_err("untyped scalar initializers stay syntax-rejected (no inference)");
-    assert!(
-        err[0].message.contains("view-data list literal"),
-        "the age view-data expect names the boundary: {:?}",
-        err[0].message
-    );
+";
+    let observe_n = |source: &str| {
+        compile_component_scenario_observing(
+            source,
+            "p1072-style.at",
+            LegacyWidgetAlias::Accept,
+            &["ac.runtime.text.v1".to_string()],
+            &ComponentScenario {
+                instances: 1,
+                ops: vec![ace_core::source::age_component::ScenarioOp::Send {
+                    instance: 0,
+                    msg: "Submit".to_string(),
+                }],
+            },
+            Some("n"),
+        )
+    };
+    let err = observe_n(src)
+        .err()
+        .expect("an untyped scalar cannot be observed as int state");
+    assert_eq!(err[0].code, "source.age.component-unknown-field");
+    assert_eq!(err[0].message, "no model field named `n` to observe");
+
+    observe_n(&src.replace("var n = 5", "var n int = 5"))
+        .expect("an explicit int field can be observed");
 }
 
 /// ⑯T-03 对齐（expose 点前缀）：`expose { .Inc, .count }` 与多行无逗号形
