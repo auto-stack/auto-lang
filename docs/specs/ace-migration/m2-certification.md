@@ -134,3 +134,40 @@ AV 视图逐 required 行真实执行，新增 control-effects / source-change /
 - **构建前提**：auto-man 与 auto-os 主干 `Cargo.lock` 未随 auto-lang 新增依赖更新，`desktop.ps1` 的 `--locked` 在本候选上构建不出 `auto.exe`/`ui-desktop.exe`（锁差异为纯新增：`regex`、`rustls`、`rustls-pki-types`、`ureq`、`webpki-roots`、`ring`、`ace-source-cte`）。PLAN-986 打包前须先落锁。
 
 **下游待证（随记录交接，不随候选签发）**：986 FINAL——`D-984-09`（入口：OS-064 模块构建流程并冻结同源 `ac_text_runtime.lib`；关闭条件：桌面五模块 AC 车道 5/5 存活）、`D-984-03`、UK-11/UK-12、`K-05` 及安装/发行行；987——`D-984-10`、UK-06（987 侧尚无接收记录）、`K-03`、`F-15` 账目更正及退役行。候选重新送审的前置：上述阻断项由各 owner 关闭并在同版候选上复跑。
+
+## PLAN-985 r54 B 候选认证通过与 PLAN-986 交接收据
+
+**结论**：2026-12-07 按 [PLAN-985](../../plans/archive/985-ace-m2-certification.md) r54 合同完成 M2-B 同版候选最终验收与 T-05 独立只读复审（`pass`，0 blocker）；六仓清洁基线 `--locked --offline` 候选工具包与完整义务账本已正式认证并落主，向 **PLAN-986 FINAL** 签发下游安装与发行交接收据。
+
+- **六仓候选身份**（全部工作树 clean、`--locked --offline`）：
+  - `auto-lang`：`plan-985-dev` 独立复审代码基线 `264674389fc0ae0aa822826b7ec5d02395c17866` → 变基等价（`git range-diff` 28/28 全 `=`）落主 `b2805875ebe1e298fe68727d9626145dc6913208`（后接纯文档/规范交付提交）；
+  - `auto-ui`：`deb0d921649657288cf9021c682e7d3d3b47ebf4`；
+  - `auto-man`：`3d9d879db2fcfa4cf82767ae6a7a1bfc011974f2`；
+  - `auto-web`：`5d974063ba0d44c6052de0432c211595867f9d45`；
+  - `auto-down`：`5b2dd60ef50070c769221fb9d3506fd094a0a042`；
+  - `auto-os`：`e201e5a4a03df1b2339d78a23c8e8c93e10e9a65`。
+- **盖章候选产物清单**（`ace-candidate.json`，`format: 1`，`plan: "PLAN-064/B-HOST-I"`；具名保留目录 `D:/autostack/plan-artifacts/plan-985/formal-candidate-264674389f/candidate/`，owner：`PLAN-985 -> PLAN-986 FINAL`）：
+  - `auto-ui-tool.exe`：blake3 `7fc7954b7bc070b6340818f787f54f9c72ce486aad1611214a76a561805c5882`，SHA-256 `5BD26F71E190A2818720C9A81D160B934E02C0149D9995937C4431064289184F`；
+  - `ui-desktop.exe`：blake3 `a5dbb44a8fbd52dee82e96eb8ba66710fd779886919d410d9e3dbd79c5b4495f`，SHA-256 `48F9A701A04C1E0E993DDACBCC019A889F823F649C1556BDFE93049F34826EC2`；
+  - `auto.exe`：blake3 `37ea60a3c95625f9085b34136e4d8faa2a6e98eca7db2b625d846cd55f7d519a`，SHA-256 `964A678497677F26D542F6D6B559AB80650CFFC070F1ED9A6E72C33E184743E7`。
+- **完整固定组与单测实跑结果**：
+  - `auto-lang-core`：`1695 executed / 11 excluded`，PASS（`38.32s`；`obligation_ledger` **8/8**、`aac_baseline` **8/8**、`value_json` **3/3**、`plan814` **3/3**）；
+  - `auto-lang`：`1777 executed / 871 excluded`，PASS（`191.61s`）；
+  - `auto-generation-core`：**51/51 PASS**（`41.97s`）；
+  - `infra-fixed`：**113/113 PASS**、`corpus`：**240/240 PASS**、`ace-batch`：**12/12 PASS**、`ace-source`：**1325/1325 PASS**（`125.25s`）；
+  - `ace-facade`：**226/226 PASS**（`54.68s`）、`ace-runtime`：**84/84 PASS**、`ace-native`：**530/530 PASS**（`94.33s`）；
+  - `ace-host-suites`：**25/25 PASS**（`1 excluded`，`50.58s`）、`ace-rust-lowering`：**4/4 PASS**（`3.90s`）、`ace-toolchain`：**97/97 PASS**；
+  - `ace-abi`：**397/397 PASS**（`0 excluded / 8 skipped`，0 live descendants after `264674389f`）；
+  - `ace-adapters`：**122/122 PASS**（`5 excluded`）；
+  - `ace-av`：并发全跑 `2256 PASS / 4 FAIL`（4 条均为并发墙钟预算触发），`-j 1` 串行重放 **4/4 PASS**（`74.36s`：`crypto_1229_v01a` `6.345s`、`crypto_x509_1245_v04b` `39.371s`、`error_testing_1237_v03` `2.481s`、`sys973_v03` `26.159s`）；
+  - `ace-native-worker`：**43/43 PASS**（`10.75s`，关闭 `SF-1` 含 `cache::native_cache_trace_records_stage_spans` 与 `protocol::ac_stage_valid_check_carries_canonical_hir_and_trace`）与 `auto-test-case`：**169/169 PASS**（`2.15s`），联合墙钟 `14.92s`。
+- **OS-064 四道门实跑**（绑定 `AUTO_OS_CANDIDATE_DIR=.../formal-candidate-264674389f/candidate`）：
+  - `test_v_shell_age.py --strict-shell`：**21/21 PASS**（`exit=0`）；
+  - `test_v_neg_and_ba01.py`：**5/5 PASS**（`exit=0`）；
+  - `test_host_proof_mix.py`（显式回显 `AUTO_OS_CANDIDATE_DIR` 与 `ace-candidate.json`）：**4/4 OK**（`68.934s`，`exit=0`）；
+  - `check-app-submodules.ps1`：**healthy**（`manifest_repo_entries=28 / missing_pac_at=0`，`exit=0`）。
+- **义务账本终态**（`ab-obligations.tsv` SHA-256 `72B2B96047A3769E87D00CC6A339A4E8016EB9BFDCDB9E33A9CE127C8048DF9B`，**162 行 = `143 landed` / `19 pending` / `0 inflight`**）：
+  - 用户裁定延期至 v0.7（3 行，`r51` 裁定）：`B-04`、`B-06`、`C-05`；
+  - 正式交接 **PLAN-986 FINAL**（9 行）：`F-01`（桌面 AC 车道 `D-984-09`）、`C-11`、`F-12`、`K-01`、`K-04`、`K-05`、`K-06`、`K-07`、`K-08`；
+  - 正式交接 **PLAN-987**（7 行）：`S-25`、`A-11`、`B-10`、`C-08`、`F-15`（含 `auto-forge-legacy` `auto-atom`/`auto-val` 账目修正）、`K-02`、`K-03`。
+- **诚实边界与排除项**：`ace-perf` 按 2026-11-12 裁定（PLAN-1016）独立于日常与每计划收尾门；Linux/WSL 用例按 2026-11-14 裁定在 Windows 宿主排除，归专用 Linux 环境与 `PLAN-1063`；AutoUI 3 波 104 页、30 OS App 及 Web/Man/Gen 逐页矩阵沿各已归档 M2-B 计划收据（`1068`/`1072`/`1073`/`1074`/`1097`/`982`/`983`/`984`/`OS-064`）并与 OS-064 同版四门联合核验；`V-SHELL-AGE` 桌面 AC 车道所用回退 `ac_text_runtime.lib` 保持具名债务 `D-984-09`，随候选交 **PLAN-986 FINAL** 冻结与闭合。

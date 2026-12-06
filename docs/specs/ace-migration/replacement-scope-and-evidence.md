@@ -463,3 +463,7 @@ PLAN-982（M2-A + M2-B 全案交付）完成 AutoMan 侧 ACE 候选生产路径�
 
 - 2026-12-05，[PLAN-1068](../../plans/archive/1068-ace-m2b-three-backend-parity-and-aac-proof.md) 完成 M2-B 五后端（AV / AC / A2R / A2C / A2PY）齐平与 AAC CL 实证总收口；详细支持矩阵、桌面 W2/W3/AGE 实证与具名遗留边界见 [m2-three-backend-parity.md](m2-three-backend-parity.md) 与 [m2-certification.md](m2-certification.md)。
 - Linux/WSL 用例按 2026-11-14 裁定排除于 Windows 门禁之外，归 `PLAN-1061` / `PLAN-1063` 独立认证；`A2C` 完整语言齐平作为增强项独立跟踪，原 required ABI 与 `V-HELLO` 已全绿交割。
+
+## PLAN-985 M2-B 同版候选联合认证与 PLAN-986 交接（2026-12-07）
+
+- 2026-12-07，[PLAN-985](../../plans/archive/985-ace-m2-certification.md) 完成 M2-B 六仓同版候选联合认证、独立 T-05 复审（`pass`）与规范沉淀。162 行义务账本（`ab-obligations.tsv`）达 **`143 landed / 19 pending / 0 inflight`**（3 行用户裁定延期至 v0.7：`B-04`/`B-06`/`C-05`；9 行交 `PLAN-986 FINAL`；7 行交 `PLAN-987`）。完整固定组、OS-064 四道门及盖章候选 blake3/SHA-256 清单见 [m2-certification.md](m2-certification.md) 与 [ace-m2-stage-verification.md](../auto-test-case/ace-m2-stage-verification.md)。
