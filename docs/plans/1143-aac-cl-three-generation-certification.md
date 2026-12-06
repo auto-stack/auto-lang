@@ -114,7 +114,7 @@ Windows x64 MSVC，AAC Auto 主体和仓内 Rust 测试/机器后端。实施使
 
 - 2026-12-06 stage: new/revision | PLAN-1143 r2→r3 | outcome: pass（用户裁定：在 1143 内加阶段；T-02 拆为 T-02A/T-02B，新增 T-07，`total_steps: 6→8`；完整签发目标保留，416 条语言差额归 1252；16 MiB 保持；已实测的认证工具可单独交复审并阶段合入）| 依赖增补 PLAN-1252（executing）| next: work（T-02A 诊断）
 
-- 2026-12-06 stage: work | plan_id: PLAN-1143 | plan_revision: r3 | outcome: **blocked**（T-02A 完成；T-02B 完成定位与拆分，卡在新阻塞 T-02C：Gen2 编译器 ABC 超 4 MiB 线上上限，需裁定；0/8 关闭）| worktree_path: `D:/autostack/.wt/lang-1143/auto-lang` | branch: `plan-1143-dev` | code_commits（本轮新增）：`ebccf53e84`（`paged_set` 只从尾部重建 + `v05` 回归用例）、`53fb33fe59`（撤回驱动的阶段标记）、`5edfccf0a1`（拆出两处调用 lowering）、`7ca6be4617`（14 处 use-after-move 显式 clone + 平台表拆分生成器）、`06f41bc521`（补 `ct_bounds` 第二处 clone）| task_ids: T-01 ◐、T-02A ●（完成，待 review）、T-02B ◐、T-02C ● 阻塞、T-03 ◐（仅 Gen1）、T-04 ◐ | evidence: `D:/autostack/plan-artifacts/plan-1143/`（见各节）| next: user（T-02C 方向裁定）
+- 2026-12-06 stage: work | plan_id: PLAN-1143 | plan_revision: r3 | outcome: **blocked**（T-02A 完成；T-02B 完成定位与拆分，卡在新阻塞 T-02C：Gen2 编译器 ABC 超 4 MiB 线上上限，需裁定；0/8 关闭）| worktree_path: `D:/autostack/.wt/lang-1143/auto-lang` | branch: `plan-1143-dev` | code_commits（本轮新增）：`ebccf53e84`（`paged_set` 只从尾部重建 + `v05` 回归用例）、`53fb33fe59`（撤回驱动的阶段标记）、`5edfccf0a1`（拆出两处调用 lowering）、`7ca6be4617`（14 处 use-after-move 显式 clone + 平台表拆分生成器）、`06f41bc521`（补 `ct_bounds` 第二处 clone）、`21375e8077`（`instances_types` 四处先取长度再移动）| task_ids: T-01 ◐、T-02A ●（完成，待 review）、T-02B ◐、T-02C ● 阻塞、T-03 ◐（仅 Gen1）、T-04 ◐ | evidence: `D:/autostack/plan-artifacts/plan-1143/`（见各节）| next: user（T-02C 方向裁定）
 
 2026-11-26 r2 同步三计划依赖，当前 0/6。三代、真 CL/CS、独立负控和正式验收仍逐项取证。
 
@@ -232,6 +232,10 @@ Windows x64 MSVC，AAC Auto 主体和仓内 Rust 测试/机器后端。实施使
 - **对方向 2 的先期核查（裁定前可做的部分）**：在可解码的 `split1-self2` 产物上从入口沿 `Call` / 闭包引用做可达性统计——**1853 个函数全部可达**（97,792 条指令），没有被白白发射的死代码可裁。增量来源：拆分一 +331 B，平台表拆分 + 18 处 clone 合计 +2,265 B。所以方向 2 需要的是对 S / stdlib 的真实精简（≥ 约 1.3–2.3 KB），没有现成的廉价余量；每试一轮约 35 分钟，且没有把握。**我的建议**：如果可以动合同，方向 1（上调上限）最直接——这个上限是编码器与解码器两侧的同一常量；否则由 1252 / 原维护方评估方向 2。
 - **补一处漏改（`06f41bc521`）**：复核 14 个函数的全部使用点时发现 `ct_bounds` 的 `text` 用了三次（191、208、209 行），只在 191 行 clone 仍会在 209 行前留下一次移动后读取；208 行也已 clone。其余 13 个函数逐个核过：每个被移动的槽在 clone 之后只剩尾部的最后一次使用或纯读取。**仍未证**：逐单元校验归零（被上限挡住）。
 
+- **逐单元校验（诊断档，编码器 `base_abc.at` 931/1275 两处上限与解码器 `contract.rs:259` 临时调高取数，取数后全部 `git checkout` 还原）**：对 `cap2-self` 的 ABC（`7ca6be4617` 时产物）逐函数跑桥所有权验证，1857 个单元**4 拒**（拆分前 16）：`ct_bounds:209`、`instances_types:383/509/751`。四处都是同一形态——`push_bytes(…)` 取走文本后，下一行又读 `x.len()`（`mir.use-after-move`）。
+- **余下四处已改（`21375e8077`）**：`instances_types.at` 372/373、382/383、508/509、750/751 改为先 `let x_len = x.len()` 再调用取走文本的 `push_bytes`（不增指令，结果不变；`ct_bounds:209` 由 `06f41bc521` 覆盖）。**仍未证**：逐单元拒绝归零——需要重新做一次调高上限的诊断自编译才能取数，且这四处改动会让 T-02C 的超额继续变大，故未做。
+- **受影响固定组**：`ace-aac-syntax`（S 源码与平台表生成器所在车道）**44 PASS / 9 FAIL**，失败的是「固定组」一节列出的同一组 9 条基线既有红（未改动 master 上同样复现），无新增红（`logs/groups-len-run.log`、`groups/len/results.json`）。其余组未重跑：本次改动只在 `instances_types.at` 这一个文件内，不改控制流。
+
 ### T-03 CL 与 CS 原样复跑（◐ 仅 Gen1）
 
 - **Gen1 真实 CL**（`gen1_cl_matrix_replay`，ignored 手工档）：645 行，**208 PASS / 17 FAIL / 399 named_gap / 21 no_paired_av_check / 0 adapter_error**，required 624，wall 214.2 s，exit 0。收据 `cl/gen1-r1/gen1-cl-receipt.json` SHA-256 `d0f4368d…`，行账本 `gen1-cl-rows.jsonl` `acd066c0…`；工具身份：`compile.manifest` blake3 `1ee519ce…`、`driver.manifest` `574d577e…`、`tools.manifest` `c2982b9b…`。新增断言通过：重放判定的行集合等于冻结清单，每个 PASS 行的源码与 oracle 摘要等于语料自身。
@@ -265,6 +269,7 @@ Windows x64 MSVC，AAC Auto 主体和仓内 Rust 测试/机器后端。实施使
 | `ace-aac-support-conformance --test conformance v05_paged_set_mid_directory`（新） | 1/1，连跑两次通过 | 增量 2.1 s | 未单计 | 50.00 s / 51.88 s（空载；同文件既有 `v04` 49.06 s） | 未单计 | ≈53 s |
 | `gen1_cl_matrix_replay`（手工档；`gen1-r3` / `gen1-split1` / `gen1-split2`） | 各 1/1；三次矩阵均 208/17/399/21 | 诊断 `prepare-gen1` 各 15–17 min | 未单计 | 211.09 s / 212.79 s / 214.40 s | 未单计 | — |
 | 固定组 r3 并集 `ace-aac ace-aac-syntax ace-aac-gen1 ace-aac-bridge case-aac-gen1-language-parity`（`--run-prepared`，`AAC1053_GEN1_DIR=prep/gen1-split2`，起跑前负载 2%） | 见下 | `--prepare-only` 1m20s；`prepare-native` → `prep/native-split2` | 未单计 | 6m07s（整命令） | 未单计 | — |
+| `cargo t ace-aac-syntax`（`--run-prepared`，`21375e8077` 之后，`prepare-native` → `prep/native-len`） | 44 PASS / 9 FAIL（同一组 9 条基线既有红） | `--prepare-only` + `prepare-native`，未单计 | 未单计 | 10.0 s | 未单计 | 未单计 |
 
 固定组 r3 并集的逐组结果（`logs/groups-r3-run.log`、`groups-r3c-run.log`、`groups-r3-base.log`）：
 
