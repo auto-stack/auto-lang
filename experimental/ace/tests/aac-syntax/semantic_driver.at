@@ -518,6 +518,17 @@ fn append_builtin_std(pg List<int>, src List<List<int>>, ast List<List<int>>, ba
 // `ac.source.cte.scalar/v1`, the metadata queries by `cte.meta.fields/v1`.
 fn caps_stated() bool { return get("AAC1147_CAPS_STATED") == "1" }
 
+// PLAN-1143 T-02A: opt-in stage timing for the self-compile hotspot. When
+// `AAC1143_TRACE` names a path prefix, each `trace_mark` writes one empty
+// file `<prefix>.<label>.mark`: the stage name is the file name and the OS
+// modification time is the timestamp, so a run that is killed still leaves
+// the marks it reached. Unset: nothing is written.
+fn trace_mark(label Str) int {
+    let prefix = get("AAC1143_TRACE")
+    if (prefix.len() == 0) { return 0 }
+    return write_text(prefix.clone() + "." + label.clone() + ".mark", "")
+}
+
 fn cap_granted(cap Str) bool {
     let stated = get("AAC1147_CAPS")
     // An empty text (no capability stated, or none at all) names nothing;
@@ -532,9 +543,11 @@ fn cap_granted(cap Str) bool {
 
 fn observe(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, modules List<List<int>>, package_source bool, steps int, ct_deadline i64, firsts List<List<int>>, nullable List<List<int>>) Str {
     let std_source = append_builtin_std(pg, src, ast, bases, roots, modules, firsts, nullable)
+    trace_mark("builtin-std")
     if (std_source.len() > 0) { return std_source }
     var links = paged_new()
     if (!build_child_index(ast, links)) { return "ERROR resource.ast\n" }
+    trace_mark("child-index")
     var declarations = paged_new()
     var uses = paged_new()
     var mappings = paged_new()
@@ -551,17 +564,20 @@ fn observe(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<Li
     var metadata = paged_new()
     var pending = paged_new()
     let cataloged = collect_declaration_inputs(pg, ast, links, src, metadata, pending, errors, fuel, deadline)
+    trace_mark("declarations")
     if (cataloged != 0) {
         return "ERROR " + diagnostic_name(cataloged) + " " + location(ast, errors.get( 0), bases) + diagnostic_stage(cataloged) + "\n"
     }
     // PLAN-1142 T-06: a with-clause's spec demand is a resolve verdict.
     let witnessed = verify_with_witnesses(pg, ast, links, src, errors, fuel, deadline)
+    trace_mark("with-witnesses")
     if (witnessed != 0) {
         return "ERROR " + diagnostic_name(witnessed) + " " + location(ast, errors.get( 0), bases) + diagnostic_stage(witnessed) + "\n"
     }
     // PLAN-1142 T-07: the compile-time refusal layer runs before the
     // deferred compile-time work is reported.
     let bounded = verify_compile_time_bounds(pg, ast, links, src, errors, fuel, deadline, caps_stated(), cap_granted("ac.source.cte.scalar/v1"), cap_granted("cte.meta.fields/v1"))
+    trace_mark("ct-bounds")
     if (bounded != 0) {
         return "ERROR " + diagnostic_name(bounded) + " " + location(ast, errors.get( 0), bases) + diagnostic_stage(bounded) + "\n"
     }
@@ -571,6 +587,7 @@ fn observe(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<Li
     let hir_mode = get("AAC1047_HIR")
     if (paged_len(pending) > 0) {
         let imports = admit_imports(pg, ast, links, src, bases, pending, foreign_names, foreign_signatures, foreign_layouts, fuel, deadline)
+        trace_mark("imports")
         if (imports == "pending") {
             let report = declaration_report(ast, src, bases, metadata, pending)
             if (hir_mode == "facts") { return freeze_report(src, bases, modules, "", report, fuel, deadline) }
@@ -580,6 +597,7 @@ fn observe(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<Li
     }
     var argument_note = List<Str>.new()
     let status = bind_source(pg, ast, links, src, modules, roots, package_source, foreign_names, declarations, uses, mappings, argument_note, errors, fuel, deadline)
+    trace_mark("bind")
     if (status != 0) {
         // The three argument rejections state their stage and message in the
         // report: the same code is also raised by the verify stage elsewhere.
@@ -608,11 +626,13 @@ fn observe(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<Li
     if (promoted != 0) {
         return "ERROR " + diagnostic_name(promoted) + " " + location(ast, errors.get(0), bases) + diagnostic_stage(promoted) + "\n"
     }
+    trace_mark("promote")
     var initializers = paged_new()
     let ordered = initialize_order(pg, ast, links, src, modules, paged_len(roots), declarations, uses, initializers, errors, fuel, deadline)
     if (ordered != 0) {
         return "ERROR " + diagnostic_name(ordered) + " " + location(ast, errors.get( 0), bases) + diagnostic_stage(ordered) + "\n"
     }
+    trace_mark("init-order")
     var typed_report = ""
     if (get("AAC1047_TYPED") == "1" || hir_mode.len() > 0) {
         var facts = paged_new()
@@ -630,6 +650,7 @@ fn observe(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<Li
             }
             return "ERROR " + diagnostic_name(typed) + " " + location(ast, errors.get( 0), bases) + stage + "\n"
         }
+        trace_mark("infer")
         var layouts = paged_new()
         var accesses = paged_new()
         if (paged_len(initializers) > 0) {
@@ -638,6 +659,7 @@ fn observe(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<Li
                 return "ERROR " + diagnostic_name(globals) + " " + location(ast, errors.get( 0), bases) + "\n"
             }
         }
+        trace_mark("globals")
         if (hir_mode.len() > 0 && hir_mode != "facts") {
             if (paged_len(pending) > 0) {
                 return type_report(ast, bases, facts, types) + declaration_report(ast, src, bases, metadata, pending)
@@ -662,9 +684,11 @@ fn observe(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<Li
             if (hir_mode == "hir-raw") { control = 13 }
             var abc = paged_new()
             var entry_name = "main"
+            trace_mark("pre-core")
             if (ct_deadline > 0i64 && get("AAC1055_CT_TARGET").len() > 0) { entry_name = ct_entry_name() }
             var globals_out = List<Str>.new()
             let document = checked_core_atom(pg, ast, links, src, roots, modules, declarations, uses, mappings, facts, types, layouts, fuel, deadline, errors, control, abc, entry_name, globals_out)
+            trace_mark("core-atom")
             if (document.len() == 0) {
                 return "ERROR " + diagnostic_name(errors.get( 1)) + " " + location(ast, errors.get( 0), bases) + "\n"
             }
@@ -699,6 +723,7 @@ fn observe(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<Li
                     if (write_bytes(get("AAC1055_ABC"), abc_flat) != 0) { return "ERROR os.write\n" }
                 }
             }
+            trace_mark("abc-write")
             return document
         }
         var literals = List<Str>.new()
@@ -1050,6 +1075,7 @@ fn project(steps int) Str {
             if (find_module_name(names, key.clone()) >= 0) { return "ERROR source.module-duplicate\n" }
             let path = join(directory.clone(), name.clone() + ".at")
             let result = load_source(pg, path, paged_len(roots), src, ast, bases, roots, ct_deadline, steps, sys_target, firsts, nullable)
+            trace_mark("load " + key.clone())
             if (result.len() > 0) { return result }
             add_module_name(names, key)
         }
@@ -1173,6 +1199,7 @@ fn project(steps int) Str {
     // PLAN-1142 T-07: under the compile-time capability the `#` constructs
     // the static expander understands become ordinary source first (one
     // round: the constructs it expands are not nested in each other).
+    trace_mark("load-all")
     var ct_src = paged_new()
     var ct_ast = paged_new()
     var ct_bases = paged_new()
@@ -1192,12 +1219,13 @@ fn project(steps int) Str {
 // passed by reference, so the caller keeps owning them.
 fn project_tail(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, names List<List<int>>, package Str, directory Str, mode Str, steps int, ct_deadline i64, firsts List<List<int>>, nullable List<List<int>>, round int) Str {
     let instances_on = get("AAC1048_INSTANCES")
-    if (paged_len(roots) > 0 && (instances_on.len() > 0 || (mode == "mir" && contains_instance_template(pg, ast)))) {
+        if (paged_len(roots) > 0 && (instances_on.len() > 0 || (mode == "mir" && contains_instance_template(pg, ast)))) {
         var new_src = paged_new()
         var new_ast = paged_new()
         var new_bases = paged_new()
         var new_roots = paged_new()
         let expanded = expand_instances(pg, src, ast, bases, roots, names, package.clone(), directory.len() > 0, new_src, new_ast, new_bases, new_roots, steps, firsts, nullable)
+        trace_mark("expand-instances")
         if (expanded == "none") {
             return observe(pg, src, ast, bases, roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable)
         }

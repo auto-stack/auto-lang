@@ -15,6 +15,7 @@
 //! No expected value is copied from Auto output.
 
 use ace_aac_support_conformance::{run_program, str_bytes};
+use ace_av_core::contract::Value;
 use sha2::{Digest, Sha256};
 
 fn sha256_hex_reference(bytes: &[u8]) -> String {
@@ -317,9 +318,98 @@ fn v04_admission_before_allocation() {
     expect_codes("admission", &got, want);
 }
 
+// ---------------------------------------------------------------------------
+// PLAN-1143 T-02A: paged_set on a mid-directory chunk
+// ---------------------------------------------------------------------------
 
-
-
-
-
-
+/// A set away from the tail chunk brings the target to the tail of the
+/// directory, changes it in place, and puts the chunks above it back in
+/// order. The case drives `paged_set` on nine-chunk directories of two
+/// elements: the tail, the chunk just below it, three below it, the exact
+/// middle, the chunk just above the front, the front, rewrites through
+/// different depths, and every untouched cell. ONE program builds a
+/// directory per row and returns all the cells in one list, compared
+/// against a model computed here (a support-package compile is the cost of
+/// a case).
+#[test]
+fn v05_paged_set_mid_directory() {
+    let program_head = "use app.paged.paged_new
+use app.paged.paged_push
+use app.paged.paged_set
+fn dir() List<List<int>> {
+    var p = paged_new()
+    var i = 0
+    for (i < 18) {
+        paged_push(p, 10 + i)
+        i = i + 1
+    }
+    return p.move
+}
+fn main() List<int> {
+    var cells = List<int>.new()
+    var sum = 0
+    var k = 1
+";
+    // cells: index, weight; the read packs value * weight into one sum per
+    // directory (a list cannot hold both the cells and their row).
+    let drain = "    sum = 0
+    k = 1
+    for ({p}.len() > 0) {
+        var chunk = {p}.remove(0)
+        for (chunk.len() > 0) {
+            sum = sum + chunk.remove(0) * k
+            k = k + 1
+        }
+    }
+    cells.push(sum)
+";
+    // Built 10..27; a write lands in its own cell and every other cell is
+    // untouched. Each row: writes as (cell, value).
+    let built: Vec<i32> = (0..18).map(|i| 10 + i).collect();
+    let mut program = String::from(program_head);
+    let mut want: Vec<i32> = Vec::new();
+    for (row_id, writes) in [
+        vec![],
+        vec![(17, 7)],
+        vec![(16, 7)],
+        vec![(15, 7)],
+        vec![(9, 7)],
+        vec![(1, 7)],
+        vec![(0, 7)],
+        vec![(17, 7), (16, 8), (15, 9), (9, 5), (1, 4), (0, 3)],
+        vec![(0, 3), (9, 5), (16, 8), (16, 9), (17, 7), (0, 6)],
+        vec![(8, 1), (12, 2), (12, 3), (13, 4), (4, 5), (4, 6), (7, 7)],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let p = format!("p{row_id}");
+        program.push_str(&format!("    var {p} = dir()\n"));
+        let mut row = built.clone();
+        for &(cell, value) in &writes {
+            program.push_str(&format!("    paged_set({p}, {cell}, {value})\n"));
+            row[cell as usize] = value;
+        }
+        program.push_str(&drain.replace("{p}", &p));
+        want.push(row.iter().enumerate().map(|(k, v)| v * (k as i32 + 1)).sum());
+    }
+    program.push_str("    return cells.move\n}\n");
+    let got = run_program("v05-paged-set", &program).unwrap_or_else(|e| panic!("paged_set: {e}"));
+    let Value::List(cells) = got else {
+        panic!("expected the directory sums, got {got:?}")
+    };
+    let cells: Vec<i32> = cells
+        .rc
+        .borrow()
+        .elems
+        .iter()
+        .map(|e| match e {
+            Value::I32(n) => *n,
+            other => panic!("non-i32 cell {other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        cells, want,
+        "a mid-directory set must write its own cell and keep the directory order"
+    );
+}

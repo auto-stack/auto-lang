@@ -16,7 +16,7 @@
 // derives O(1) from the directory and tail lengths. Ownership discipline on
 // this lane: nested-list elements are owned values — the tail chunk is
 // taken out with `remove`, mutated, and moved back (the lane has no
-// insert; a mid-directory set rebuilds the directory, a rare operation).
+// insert; a mid-directory set moves the chunks above the target out and back).
 //
 // Contract red lines: the language List cap is NOT touched (no runtime,
 // emitter, or contract change); report formats and stage oracles are
@@ -55,35 +55,29 @@ pub fn paged_get(p List<List<int>>, i int) int {
     return p.get(i / 32768).get(i % 32768)
 }
 
-/// Set element i. Fast path: the element lives in the tail chunk. Slow
-/// path (rare — mid-directory chunk): rebuild the directory around it.
+/// Set element i. The target chunk is brought to the tail of the
+/// directory, changed in place, and the chunks above it are put back in
+/// order: every step is a constant-time tail remove or push.
+/// (PLAN-1143 T-02A: a set away from the tail used to rebuild the directory
+/// from the front, one front removal per chunk below the target. The
+/// self-hosted front end does such sets on nearly every row it appends —
+/// `core_hir.append_expression` writes `expr_pos` at source-order row ids,
+/// which are not monotone — so that rebuild was the largest single cost of
+/// the whole-tree self-compile.)
 pub fn paged_set(p List<List<int>>, i int, v int) int {
     let idx = i / 32768
     let off = i % 32768
-    let last = p.len() - 1
-    if (idx == last) {
-        var tail = p.remove(last)
-        tail.set(off, v)
-        p.push(tail.move)
-        return 0
+    var above = List<List<int>>.new()
+    for (p.len() - 1 > idx) {
+        var top = p.remove(p.len() - 1)
+        above.push(top.move)
     }
-    var head = List<List<int>>.new()
-    var j = 0
-    for (j < idx) {
-        var chunk = p.remove(0)
-        head.push(chunk.move)
-        j = j + 1
-    }
-    var fixed = p.remove(0)
+    var fixed = p.remove(p.len() - 1)
     fixed.set(off, v)
-    head.push(fixed.move)
-    for (p.len() > 0) {
-        var rest = p.remove(0)
-        head.push(rest.move)
-    }
-    for (head.len() > 0) {
-        var back = head.remove(0)
-        p.push(back.move)
+    p.push(fixed.move)
+    for (above.len() > 0) {
+        var top = above.remove(above.len() - 1)
+        p.push(top.move)
     }
     return 0
 }
