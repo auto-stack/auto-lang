@@ -252,8 +252,8 @@ fn ace_m1_tr_native_suite_green() {
     );
     assert_eq!(
         report.results.len(),
-        33,
-        "tr-native suite check count (16 two-leg + 1 mn-only row; R07+R08 flipped to value by 881); got: {:?}",
+        34,
+        "tr-native suite check count (16 two-leg + 1 mn-only + t08:autovm); got: {:?}",
         report
             .results
             .iter()
@@ -322,7 +322,7 @@ fn ace_m1_closures_source_suite_green() {
             .unwrap_or_default()
             .as_nanos()
     );
-    let case_path = corpus.join("closures-source-865.case.ad");
+    let case_path = corpus.join("closures-source-865.document.case.ad");
     let case_text = std::fs::read_to_string(&case_path).unwrap();
     let case_text = case_text.replace("av_closures_865_k01", &session_id);
     assert!(
@@ -427,41 +427,88 @@ fn ace_m1_closures_source_suite_green() {
     // Re-run the real TestCase source through fresh worker processes sharing
     // the same file-backed session. This supplies a bounded P90 sample of the
     // source+cache path, not an in-process microbenchmark.
-    let sample_case = corpus.join("closures-source-cache-sample.case.ad");
+    let sample_case_a = corpus.join("closures-source-cache-sample.case.ad");
+    let sample_case_b = corpus.join("closures-source-cache-sample-2.case.ad");
     let sample_suite = corpus.join("closures-source-cache-sample.suite.ad");
+    let session_id_b = format!("{session_id}_b");
+    let mut checks_a = vec![format!(
+        r#"{{ id: "av-k01-cache-fresh", adapter: "probe", action: "run",
+    options: {{ recipe: "ac-av/closures-source-run-v1", av: {{ entry: "source:K01:fresh", session: "{session_id}" }}, steps: [{{ op: "run" }}] }},
+    expect: {{ completion: "success", exit: 42 }} }}"#
+    )];
+    let mut checks_b = vec![format!(
+        r#"{{ id: "av-k01-cache-fresh-2", adapter: "probe", action: "run",
+    options: {{ recipe: "ac-av/closures-source-run-v1", av: {{ entry: "source:K01:fresh", session: "{session_id_b}" }}, steps: [{{ op: "run" }}] }},
+    expect: {{ completion: "success", exit: 42 }} }}"#
+    )];
+    for sample in 0..20 {
+        let sess = if sample < 10 { &session_id } else { &session_id_b };
+        let check = format!(
+            r#"{{ id: "av-k01-cache-restart-{sample}", adapter: "probe", action: "run",
+    options: {{ recipe: "ac-av/closures-source-run-v1", av: {{ entry: "source:K01:restart", session: "{sess}" }}, steps: [{{ op: "run" }}] }},
+    expect: {{ completion: "success", exit: 42 }} }}"#
+        );
+        if sample < 10 {
+            checks_a.push(check);
+        } else {
+            checks_b.push(check);
+        }
+    }
     std::fs::write(
-        &sample_case,
+        &sample_case_a,
         format!(
             r#"```test-case
 case {{ schema: "autolang.case/2", id: "ace.m1.k01-cache-sample",
   tags: ["ace-m1", "closures", "plan-865"], links: ["PLAN-865"],
   source: {{ file: "src/K01.at", syntax: "auto", path: "K01.at" }}, entry: {{ mode: "program" }},
-  checks: [{{ id: "av-k01-cache-restart", adapter: "probe", action: "run",
-    options: {{ recipe: "ac-av/closures-source-run-v1", av: {{ entry: "source:K01:restart", session: "{session_id}" }}, steps: [{{ op: "run" }}] }},
-    expect: {{ completion: "success", exit: 42 }} }}]
+  checks: [{}]
 }}
-```"#
+```"#,
+            checks_a.join(",\n  ")
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        &sample_case_b,
+        format!(
+            r#"```test-case
+case {{ schema: "autolang.case/2", id: "ace.m1.k01-cache-sample-2",
+  tags: ["ace-m1", "closures", "plan-865"], links: ["PLAN-865"],
+  source: {{ file: "src/K01.at", syntax: "auto", path: "K01.at" }}, entry: {{ mode: "program" }},
+  checks: [{}]
+}}
+```"#,
+            checks_b.join(",\n  ")
         ),
     )
     .unwrap();
     std::fs::write(
         &sample_suite,
-        "```test-suite\nsuite { schema: \"autolang.suite/2\", id: \"ace-m1-closures-865-cache-sample\", include: [\"closures-source-cache-sample.case.ad\"] }\n```\n",
+        "```test-suite\nsuite { schema: \"autolang.suite/2\", id: \"ace-m1-closures-865-cache-sample\", include: [\"closures-source-cache-sample.case.ad\", \"closures-source-cache-sample-2.case.ad\"] }\n```\n",
     )
     .unwrap();
+    let sample_out = root.join("cache-samples");
+    let sample_report = run_suite(&sample_suite, &sample_out, &Limits::defaults())
+        .expect("cache restart sample runs");
+    assert_eq!(sample_report.results.len(), 22);
     let mut latencies_ms = Vec::new();
     let mut peak_bytes = 0u64;
     let mut hot_bytes = 0u64;
-    for sample in 0..20 {
-        let out = root.join(format!("cache-sample-{sample}"));
-        let sample_report =
-            run_suite(&sample_suite, &out, &Limits::defaults()).expect("cache restart sample runs");
-        assert_eq!(sample_report.results.len(), 1);
-        assert_eq!(sample_report.results[0].status, Status::Pass);
-        let receipt = receipt_for(&sample_report.results[0], &out);
+    for (sample, result) in sample_report.results.iter().enumerate() {
+        assert_eq!(
+            result.status,
+            Status::Pass,
+            "sample {sample} ({}) failed: {:?}",
+            result.check_id,
+            result.detail
+        );
+        if result.check_id.starts_with("av-k01-cache-fresh") {
+            continue;
+        }
+        let receipt = receipt_for(result, &sample_out);
         let face = &receipt["step"]["closures_source"];
-        assert_eq!(face["cache_hits"], 2, "restart sample {sample}");
-        assert_eq!(face["cache_misses"], 0, "restart sample {sample}");
+        assert_eq!(face["cache_hits"], 2, "restart sample {}", sample - 1);
+        assert_eq!(face["cache_misses"], 0, "restart sample {}", sample - 1);
         latencies_ms.push(
             receipt["request_wall_ms"]
                 .as_f64()
@@ -514,7 +561,7 @@ fn ace_m1_method_negative_oracle_fails() {
     let root = temp_root("method-881-neg");
     let corpus = root.join("corpus");
     copy_tree(&suite_dir, &corpus);
-    let cases = corpus.join("method-881.case.ad");
+    let cases = corpus.join("method-881.document.case.ad");
     let text = std::fs::read_to_string(&cases).unwrap();
     // Flip BOTH legs' expected exits for the m03 case (75 -> 76), keeping
     // the fence delimiters intact.
@@ -557,12 +604,9 @@ fn ace_m1_tr_native_negative_oracle_fails() {
     let root = temp_root("tr-native-neg");
     let corpus = root.join("corpus");
     copy_tree(&suite_dir, &corpus);
-    let case = corpus.join("t-r-native.case.ad");
+    let case = corpus.join("t-r-native.document.case.ad");
     let text = std::fs::read_to_string(&case).unwrap();
-    let mutated = text.replace(
-        "expect: { completion: \"success\", exit: 38 }",
-        "expect: { completion: \"success\", exit: 39 }",
-    );
+    let mutated = text.replace("exit: 38", "exit: 39");
     assert_ne!(&mutated, &text, "mutation must change the expectation");
     std::fs::write(&case, mutated).unwrap();
     let report = run_suite(
@@ -756,12 +800,12 @@ fn ace_m1_native_typed_891_wrong_oracle_and_wrong_kind_turn_red() {
     let root = temp_root("typed-native-891-negative");
     let corpus = root.join("corpus");
     copy_tree(&suite, &corpus);
-    let file = corpus.join("typed-native-891.case.ad");
+    let file = corpus.join("typed-native-891.document.case.ad");
     let original = std::fs::read_to_string(&file).unwrap();
     // Wrong bits on W01 (i64-min bit flipped in the low nibble).
     let wrong_bits = original.replacen(
-        "typed: { kind: \"i64\", bits: \"8000000000000000\" }",
-        "typed: { kind: \"i64\", bits: \"8000000000000001\" }",
+        "typed: {kind: \"i64\", bits: \"8000000000000000\"}",
+        "typed: {kind: \"i64\", bits: \"8000000000000001\"}",
         1,
     );
     assert_ne!(wrong_bits, original);
@@ -794,8 +838,8 @@ fn ace_m1_native_typed_891_wrong_oracle_and_wrong_kind_turn_red() {
     // Wrong declared KIND (i64 expected where the machine returns u64).
     std::fs::write(&file, original.clone()).unwrap();
     let wrong_kind = original.replacen(
-        "typed: { kind: \"u64\", bits: \"ffffffffffffffff\" }",
-        "typed: { kind: \"i64\", bits: \"ffffffffffffffff\" }",
+        "typed: {kind: \"u64\", bits: \"ffffffffffffffff\"}",
+        "typed: {kind: \"i64\", bits: \"ffffffffffffffff\"}",
         1,
     );
     assert_ne!(wrong_kind, original);
@@ -860,13 +904,9 @@ fn ace_m1_native_collections_wrong_oracle_and_wrong_type_turn_red() {
     let root = temp_root("native-collections-889-negative");
     let corpus = root.join("corpus");
     copy_tree(&suite, &corpus);
-    let file = corpus.join("native-collections-889.case.ad");
+    let file = corpus.join("native-collections-889.document.case.ad");
     let original = std::fs::read_to_string(&file).unwrap();
-    let wrong = original.replacen(
-        "expect: { completion: \"success\", exit: 42 }",
-        "expect: { completion: \"success\", exit: 43 }",
-        1,
-    );
+    let wrong = original.replacen("exit: 42", "exit: 43", 1);
     assert_ne!(wrong, original);
     std::fs::write(&file, wrong).unwrap();
     let report = crate::test_cases::run_suite_selected(
@@ -895,14 +935,17 @@ fn ace_m1_native_collections_wrong_oracle_and_wrong_type_turn_red() {
     assert_eq!(wrongs.len(), 1, "{:?}", wrongs);
     assert_eq!(wrongs[0].case_id, "ace.m1.l01-mn889");
     assert_eq!(wrongs[0].status, Status::Fail);
-    // Reuse the entire accepted suite but mutate a real original source in this
+    // Reuse the entire accepted suite but mutate the real original sources in this
     // private fixture; both the native and AV judges must reject the wrong type.
     std::fs::write(&file, original.clone()).unwrap();
-    let source = corpus.join("src/L01.at");
-    let old = std::fs::read_to_string(&source).unwrap();
-    let wrong = old.replacen("List<int>", "List<Str>", 1);
-    assert_ne!(wrong, old);
-    std::fs::write(source, wrong).unwrap();
+    let wrong_type = original.replacen("List<int>", "List<Str>", 1);
+    assert_ne!(wrong_type, original);
+    std::fs::write(&file, wrong_type).unwrap();
+    let av_file = corpus.join("collections-source-864.document.case.ad");
+    let av_original = std::fs::read_to_string(&av_file).unwrap();
+    let av_wrong_type = av_original.replacen("List<int>", "List<Str>", 1);
+    assert_ne!(av_wrong_type, av_original);
+    std::fs::write(&av_file, av_wrong_type).unwrap();
     for id in ["ace.m1.l01-mn889", "ace.m1.l01-av864"] {
         let report = crate::test_cases::run_suite_selected(
             &corpus.join("native-collections-889.suite.ad"),
@@ -932,8 +975,15 @@ fn ace_m1_native_collections_wrong_oracle_and_wrong_type_turn_red() {
             Status::Pass
         );
     }
+    std::fs::write(&av_file, av_original).unwrap();
     // A normal return70 has no trap marker and cannot satisfy original L06.
-    std::fs::write(corpus.join("src/L06.at"), "fn main() int { return 70 }").unwrap();
+    let normal70 = original.replacen(
+        "fn main() int {\n    var xs = List<int>.new()\n    xs.push(42)\n    return xs.get(1)\n}",
+        "fn main() int { return 70 }",
+        1,
+    );
+    assert_ne!(normal70, original);
+    std::fs::write(&file, normal70).unwrap();
     let report = crate::test_cases::run_suite_selected(
         &corpus.join("native-collections-889.suite.ad"),
         &root.join("normal70"),
