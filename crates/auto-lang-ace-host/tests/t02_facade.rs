@@ -181,8 +181,8 @@ fn p969_t02_unknown_engine_refuses() {
 /// T-02 console lane: `print` executes under per-run console grants —
 /// the captured stream comes back on the report; WITHOUT the grant the
 /// run refuses before any dispatch (captured empty, dispatches 0); the
-/// stderr grant is its own authority axis; the main-only entry policy
-/// surfaces the adapter's own named code.
+/// stderr grant is its own authority axis. Named console entries run
+/// when present and must still satisfy the console entry signature.
 #[test]
 fn p969_t02_console_lane_grants_and_capture() {
     auto_lang_ace_host::install().expect("executor installs");
@@ -246,23 +246,62 @@ fn p969_t02_console_lane_grants_and_capture() {
     assert_eq!(console.stderr, b"9\n");
     assert_eq!(console.stdout, b"");
 
-    // The console front door's main-only entry policy keeps its own
-    // named diagnostic (the adapter code, not a generic lower failure).
-    let req = AceRequest {
+    let named_source = concat!(
+        "fn helper() int { print(99); return 1 }\n",
+        "fn wrong(x int) int { print(88); return x }\n",
+        "fn main() int { print(7); return 42 }",
+    );
+    let named = AceRequest {
         console: true,
         grants: &grants,
         entry_def_id: "d_helper",
-        ..AceRequest::simple("fn helper() int { return 1 }\nfn main() int { print(7); return 42 }")
+        ..AceRequest::simple(named_source)
     };
-    let report = run_ace(AceEngineChoice::AceAV, &req);
-    match report.outcome {
-        AceOutcome::Diagnostic { stage, code, .. } => {
-            assert_eq!(stage, "lower");
-            assert_eq!(
-                code, "lower.entry",
-                "the console entry policy keeps its named code"
-            );
+    let report = run_ace(AceEngineChoice::AceAV, &named);
+    assert!(
+        matches!(
+            report.outcome,
+            AceOutcome::Success {
+                value: AceValue::I32(1),
+                ..
+            }
+        ),
+        "named console entry must execute, got {:?}",
+        report.outcome,
+    );
+    let console = report.console.expect("named entry captures output");
+    assert_eq!(console.stdout, b"99\n");
+    assert!(console.stderr.is_empty());
+
+    for (entry_def_id, expected_stage, expected_code, diagnostic_detail) in [
+        ("d_missing", "lower", "lower.entry", "d_missing"),
+        (
+            "d_wrong",
+            "verify",
+            "ace.mir/verify-failed",
+            "mir.entry-sig",
+        ),
+    ] {
+        let request = AceRequest {
+            entry_def_id,
+            ..named
+        };
+        let report = run_ace(AceEngineChoice::AceAV, &request);
+        match report.outcome {
+            AceOutcome::Diagnostic {
+                stage,
+                code,
+                message,
+                ..
+            } => {
+                assert_eq!(
+                    (stage.as_str(), code.as_str()),
+                    (expected_stage, expected_code)
+                );
+                assert!(message.contains(diagnostic_detail), "{message}");
+            }
+            other => panic!("invalid console entry {entry_def_id}: {other:?}"),
         }
-        other => panic!("wrong console entry is a typed rejection, got {other:?}"),
+        assert!(report.console.is_none(), "invalid entry reached execution");
     }
 }
