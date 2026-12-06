@@ -1686,6 +1686,19 @@ T-02依赖T-01；T-03依赖T-02；T-04在所有work能力完成后；T-05→06�
 
 ## 9. 复审记录
 
+### 2026-12-06 r53 阻断修复接手记录
+
+| 维护方 | 已确认的接手范围与当前结果 |
+|---|---|
+| 「ACE 测试路线」 | 已接手 PLAN-1066 分母两红、`D-1098-02`、`D-1108-02` 及 `ace-workspace` 截止归因。八份旧单页文档在 PLAN-1140 迁移为共享语料别名，逐项核源码、虚拟路径、入口、check 与 stdout 后，分母修复提交 `2d30618c2d`（PLAN-1253）。原完整性与篡改负控和同组门待收据。 |
+| 「ACE Rust 路线」 | 已接手 A2R SQLite `clear_error` 签名、1195 TLS 时间门与 724 同步 HTTP 编译器故障的验证，并对账 1194 空列表消费。SQLite 的 Rust 宿主差额修复已落主 `669ff1f688`，原签名检查首红和修复后通过均已复跑。 |
+| 「ACE/AGE UI路线及983依赖」 | 已接手 1072 无类型标量负控和 T-04 UI／App／产品复验输入对账，同时核查 1182/1206、1216 的原维护入口。按原组件可观察状态合同修复 `632281eeb4`，1072 定向 30 项和 1097 语法正例 3 项通过。AGE 包默认类型另有早于 1216 Wave 5c 的首红记录，沿独立问题追踪。复验入口、旧收据与已知归属已写入 `r53-followup/ui-product-intake-and-1072.md`。 |
+| PLAN-986 PREP | AutoMan `master@59f8edd357`、AutoOS `main@e201e5a4a0` 两份根锁已落主，原锁改动已核对保全。用 AutoLang `df226395df` 和 AutoUI 正式 `master@deb0d92164` 复验，AutoMan `mpv-widget`、`ace-candidate` 和 AutoOS `ace-min` 的 `--locked --offline` 解析均过。AutoUI 在途 `fix/av-desktop-run` 启用默认 `ace-vue` 所需的 AutoMan 锁增量独立留在 `a3c901d9d2`，与该 UI 变更配套；实际桌面产物留待候选同版构建。 |
+
+`D-1108-03` 的 985 规范来源已复核。`aac-baseline-1044/contract-profile.tsv` 的 A 收据钉 `045340642830E6B0` 对应 `95c7fbad85` 的 `m2-certification.md`。当前主干该规范以原 A 收据的完整字节开头，后续追加 B 记录，整文件 SHA256 为 `b0f38c1bc5a52f3b8312f9c17c93a0b13ec1b84fbbf8d1323401e8dfc54d9922`。此结论供 PLAN-1044 的 checker 维护方核实绑定方式，原 6 红仍待实修和复跑。
+
+985 统一接收修复提交和正式分支 SHA，重验实际失败项及相关完整职责组。文法冻结、共享空列表前端、宿主控制台与后端／认证义务仍按各原计划确认实施 owner，待接手与修复结果。候选及 T-04～T-07 仍按 r52 合同推进。
+
 ### 2026-12-06 r53 后续修复分工
 
 用户已授权 985 修正 `ace-ape` 的 `all` 成员资格和 `ace-workspace` 的工具声明，固定驱动优先处理 `D-1148-02`（`vm-cache-inputs`）。原始失败、执行范围和用例名称保留在 `D:/autostack/plan-artifacts/plan-985/t04/ace-failure-census.tsv` 与 `batch-run/11/inputs/vm-cache-inputs.log`，本轮材料在同一计划目录下的 `r53-followup/`。
