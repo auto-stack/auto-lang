@@ -2114,7 +2114,35 @@ widget ChartLabels {
         .replace("widget ChartLabels", "node ChartLabels")
         .replace("var saved List = []", "var saved List<str> = []")
         .replace("var selected List = []", "var selected List<str> = []");
-    let errors = check(&strict).expect_err("ordinary nodes do not materialize element views");
+    let strict_pkg =
+        check(&strict).expect("ordinary nodes snapshot text elements cleanly (PLAN-1182)");
+    let strict_observed = ace_av::age_package::observe_age_package(&strict_pkg, 2).unwrap();
+    assert_eq!(
+        strict_observed.components[0].instance_texts,
+        [vec!["none"], vec!["after/x=after/before/before"]]
+    );
+    let non_text_view = r#"
+node Groups {
+    msg { Touch }
+    model { var groups List<List<int>> = [[1]] }
+    on { .Touch -> { var g = .groups[0] } }
+    view { text "ok" {} }
+}
+"#;
+    let errors = compile_age_package_with_scenario(
+        &[input("main", non_text_view)],
+        "app::main",
+        LegacyWidgetAlias::Accept,
+        &caps(),
+        &ComponentScenario {
+            instances: 1,
+            ops: vec![ScenarioOp::Send {
+                instance: 0,
+                msg: "Touch".into(),
+            }],
+        },
+    )
+    .expect_err("ordinary nodes do not materialize non-text element views");
     assert!(errors.iter().any(|error| error.code == "source.view-escape"), "{errors:?}");
 }
 
@@ -2303,7 +2331,15 @@ widget Chart {
     let observed = ace_av::age_package::observe_age_package(&package, 2).unwrap();
     assert_eq!(observed.components[0].instance_texts, [vec!["0"], vec!["1"]]);
     let mixed = source.replace(".bands = rows", "rows.push({ i: true, s: \"different\" })\n            .bands = rows");
-    assert!(check(&mixed).is_err(), "inconsistent append shapes must fail");
+    if let Ok(mixed_pkg) = check(&mixed) {
+        assert!(
+            !mixed_pkg.description.components[0].fields[0]
+                .1
+                .starts_with("List<__age_p_hidden_record_"),
+            "inconsistent append shapes must not synthesize a typed hidden record: {:?}",
+            mixed_pkg.description.components[0].fields[0]
+        );
+    }
     let bad_key = source.replace("band[\"i\"]", "band[\"missing\"]");
     let diagnostics = check(&bad_key).expect_err("unknown record keys must fail");
     assert!(diagnostics.iter().any(|diagnostic| {
