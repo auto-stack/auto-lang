@@ -218,7 +218,9 @@ Windows x64 MSVC，AAC Auto 主体和仓内 Rust 测试/机器后端。实施使
   - **14 处 use-after-move**：逐处导出被拒函数的 MIR（`tools/move_sites.py`，`prof/move/`）后模式一致——一个 `Str` 参数按值传给形参为拥有 `Str` 的被调用函数（实参被移动），调用方随后又读它（`name.len()`、再传一次、作拼接的 view 源）。这是 S 源码里真实的 use-after-move，自举前端自己的校验没有诊断；桥的 Rust 侧校验器拒绝。修法 = 在取走所有权的那次调用处显式 `.clone()`（同文件已有此写法，如 `instances_solve:643`）：`ct_bounds:191`、`ct_expand:100`、`instances_core:116/161/169/716/773/777/833`、`instances_solve:652/670`、`instances_types:321/366/377/488/767`、`typecheck:288`，共 17 个调用点 / 14 个函数，脚本 `tools/clone_moves.py`。**未改实例化逻辑本身**；但其中 14 个调用点位于通用实例化模块。**债务候选**：自举前端的校验放行 use-after-move（与桥校验器不一致），归 1252 / review 核。
   - **已证（`7ca6be4617`）**：等价性——`cl/gen1-split2` 对 `cl/gen1-split1`，CL 矩阵 645 行状态 / phase / code 逐行相同，132 个 ABC 摘要全部相同（214.4 s）；注意 CL 语料对这 14 个函数的覆盖有限（399 行 named_gap），clone 与拆分「语义不变」主要靠构造保证。**未证**：16 个单元拒绝是否归零——被下一条的 ABC 上限挡住，没能产出可校验的 ABC。
 
-### T-02C 新阻塞：Gen2 编译器的 ABC 超出 4 MiB 线上上限（● 阻塞，待裁定）
+### T-02C 新阻塞：Gen2 编译器的 ABC 超出 4 MiB 线上上限（● 阻塞；方向已裁定 2026-12-06，未实施）
+
+**用户裁定（2026-12-06）**：「上调 ABC 上限——编码器两处和解码器一起改，1143 可以继续走完三代签发。」即冻结合同的 ABC 输出/输入上限由 4 MiB 上调（新值未指定；建议 8 MiB，留一倍余量）。**尚未实施**：会话目标处于暂停状态。实施前的范围核对（只读）——上限不止三处：S 侧除编码器 `aac/mir/base_abc.at:931/1275` 外，桥客户端 `aac/host/bridge/client.at:202` 的请求帧准入、`aac/support/codec.at:224` 的 `default_max_payload` 与 `support/driver.at` 的帧编解码上限也写死 4194304；Rust 侧 `av-core/src/contract.rs:259` 的 `MAX_INPUT_BYTES` 经 `aac-bridge/src/protocol.rs:5` 的 `REQUEST_CAP` 进入 `worker.rs` 的帧读写，`compact_abc.rs`/`abc.rs` 及 `contract.rs`、`foreign_resources.rs`、`av` 用例带拒绝断言。`verify_base.at:718` 与 `digest.at:107` 的 4194304 不是大小上限，不在范围内。上调须两侧与断言同步，并记入债务表。
 
 - **现象**：`gen1-split2` 编译 `split2-project`（拆分一 + 平台表拆分 + clone），1059.0 s 后 `ERROR resource.semantic 0 0..11172`（`logs/split2-self.log`），与 r4 那次上限拒绝同签名。此前余量只有几百字节：`gen1-r3` 产物 4,192,980 B、拆分一之后 4,193,311 B，都贴线通过。
 - **实际大小（仅取数的诊断构建，不是候选）**：`aac/mir/base_abc.at` 第 931 行与第 1275 行两处 `4194304` **临时**改为 `16777216`（只改第一处仍被第二处拒），出具 `prep/gen1-diag-cap2`，自编译同一输入：1050.0 s，**`MIR aac.base-mir/1 4195576`**（`prep/cap2-self/out/s.abc`）。**`base_abc.at` 已还原，未进入任何提交。**
