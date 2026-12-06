@@ -1724,6 +1724,8 @@ PLAN-1253 已正式落到默认分支并归档（交付 `1b2f3b8946`，最终合
 
 AAC 模块复核确认 1044 现行合同要求正式输入变化后重验，历史原件用于原合同诊断。Design 59 的 1068 owner 增量和 HIR stage 的 1050 来源已有正式提交；其余前门/AGE HIR、MIR 预算与后端桥、AAC grammar 真产物、AutoAC project 合同变动按维护面补相应行为收据，再绑定当前身份。1044 冻结 TSV 的 CL 实数仍是 42 条（规范描述的 46 待原维护方对账），1143 的 624 条 required 独立。当前未修改七项历史钉值。
 
+组合提交 `0b59f48165` 的 `ace-source` 完整复验未启动：PLAN-1252 `prepare-native … native-slice-b5b semantic`（PID 18772，21:12:18 启动）仍在生成产物。985 有界等候 122.4s 后退出 75，预备及测试耗时均未产生，见 `current-fix-forward/ace-source-owner-intake-slot.log`。新候选尚未重冻，T-04 至 T-07 维持待办。
+
 ### 2026-12-06 r53 阻断修复接手记录
 
 | 维护方 | 已确认的接手范围与当前结果 |
