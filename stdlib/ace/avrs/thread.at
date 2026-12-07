@@ -1,0 +1,4 @@
+// PLAN-1290 T-02: AV/Rust stdlib `thread` contract face.
+pub spec fn avrs_thread_spawn_inc(tag str, delta int) int
+pub spec fn avrs_thread_yield_now(tag str) int
+pub spec fn avrs_thread_parallelism(tag str) int

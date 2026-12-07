@@ -1,0 +1,17 @@
+// PLAN-1290 T-02: `dns` Rust provider fragment (std::net).
+// auto-ffi fn avrs_dns_resolve_count symbol=avrs.dns.resolve_count.v1 form=pure ret=i32
+pub fn avrs_dns_resolve_count(host: &str) -> i32 {
+    use std::net::ToSocketAddrs;
+    if host.is_empty() || host.as_bytes().contains(&0) {
+        return -7;
+    }
+    match (host, 0u16).to_socket_addrs() {
+        Ok(iter) => iter.count() as i32,
+        Err(_) => -8,
+    }
+}
+
+// auto-ffi fn avrs_dns_is_ipv4 symbol=avrs.dns.is_ipv4.v1 form=pure ret=bool
+pub fn avrs_dns_is_ipv4(host: &str) -> bool {
+    host.parse::<std::net::Ipv4Addr>().is_ok()
+}

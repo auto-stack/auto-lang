@@ -1,0 +1,2 @@
+// PLAN-1290 T-02: AV/Rust stdlib `dl` contract face.
+pub spec fn avrs_dl_probe_system(lib_name str) int

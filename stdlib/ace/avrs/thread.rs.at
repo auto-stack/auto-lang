@@ -1,0 +1,27 @@
+// PLAN-1290 T-02: `thread` Rust provider fragment (std::thread).
+// auto-ffi fn avrs_thread_spawn_inc symbol=avrs.thread.spawn_inc.v1 form=pure ret=i32
+pub fn avrs_thread_spawn_inc(_tag: &str, delta: i32) -> i32 {
+    let acc = std::sync::Arc::new(std::sync::atomic::AtomicI32::new(10));
+    let acc_clone = std::sync::Arc::clone(&acc);
+    let handle = std::thread::spawn(move || {
+        acc_clone.fetch_add(delta, std::sync::atomic::Ordering::SeqCst);
+    });
+    if handle.join().is_err() {
+        return -8;
+    }
+    acc.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+// auto-ffi fn avrs_thread_yield_now symbol=avrs.thread.yield_now.v1 form=pure ret=i32
+pub fn avrs_thread_yield_now(_tag: &str) -> i32 {
+    std::thread::yield_now();
+    0
+}
+
+// auto-ffi fn avrs_thread_parallelism symbol=avrs.thread.parallelism.v1 form=pure ret=i32
+pub fn avrs_thread_parallelism(_tag: &str) -> i32 {
+    match std::thread::available_parallelism() {
+        Ok(n) => n.get() as i32,
+        Err(_) => 1,
+    }
+}

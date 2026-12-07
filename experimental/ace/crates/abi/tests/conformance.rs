@@ -28,6 +28,8 @@ mod f0_load1043;
 mod avrs_stdlib_1114;
 #[path = "cases/avrs_tls_1123.rs"]
 mod avrs_tls_1123;
+#[path = "cases/avrs_l1_1290.rs"]
+mod avrs_l1_1290;
 #[path = "cases/f0_rich.rs"]
 mod f0_rich;
 #[path = "cases/f0_t13.rs"]
