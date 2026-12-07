@@ -1,0 +1,480 @@
+// ACE assembled stdlib L0 module: std.noalloc (PLAN-1280, Wave 10-A).
+// Zero-growth fixed-capacity slab collections for MCU/RTOS:
+// FixedVec, FixedRing, FixedStr, and StaticPool.
+// Backing List<int> capacity is allocated once at construction and never grows.
+// Zero OS/platform imports; compatible with AV, AC PE, A2R, A2PY, A2C, and A2TS.
+
+use std.bytes.utf8_len
+use std.bytes.byte_of
+use std.bytes.decode_utf8
+
+pub fn NOALLOC_OK() int { return 0 }
+pub fn NOALLOC_ERR_FULL() int { return -1 }
+pub fn NOALLOC_ERR_EMPTY() int { return -2 }
+pub fn NOALLOC_ERR_BOUNDS() int { return -3 }
+pub fn NOALLOC_ERR_DOUBLE_FREE() int { return -4 }
+pub fn NOALLOC_ERR_INVALID() int { return -5 }
+
+fn KIND_FVEC() int { return 1 }
+fn KIND_FRING() int { return 2 }
+fn KIND_FSTR() int { return 3 }
+fn KIND_SPOOL() int { return 4 }
+
+// ---- 1. FixedVec: [kind=1, cap, len, data[0..cap]] -------------------------
+
+pub fn fvec_new(cap int) List<int> {
+    var v = List<int>.new()
+    if (cap < 0) { return v }
+    v.push(KIND_FVEC())
+    v.push(cap)
+    v.push(0)
+    var i = 0
+    for (i < cap) {
+        v.push(0)
+        i = i + 1
+    }
+    return v
+}
+
+fn fvec_valid(v List<int>) int {
+    if (v.len() < 3) { return NOALLOC_ERR_INVALID() }
+    if (v.get(0) != KIND_FVEC()) { return NOALLOC_ERR_INVALID() }
+    let cap = v.get(1)
+    let flen = v.get(2)
+    if (cap < 0 || flen < 0 || flen > cap || v.len() < 3 + cap) { return NOALLOC_ERR_INVALID() }
+    return NOALLOC_OK()
+}
+
+pub fn fvec_cap(v List<int>) int {
+    let rc = fvec_valid(v)
+    if (rc != 0) { return rc }
+    return v.get(1)
+}
+
+pub fn fvec_len(v List<int>) int {
+    let rc = fvec_valid(v)
+    if (rc != 0) { return rc }
+    return v.get(2)
+}
+
+pub fn fvec_remaining(v List<int>) int {
+    let rc = fvec_valid(v)
+    if (rc != 0) { return rc }
+    return v.get(1) - v.get(2)
+}
+
+pub fn fvec_is_full(v List<int>) bool {
+    if (fvec_valid(v) != 0) { return true }
+    return v.get(2) >= v.get(1)
+}
+
+pub fn fvec_clear(v List<int>) int {
+    let rc = fvec_valid(v)
+    if (rc != 0) { return rc }
+    v.set(2, 0)
+    return NOALLOC_OK()
+}
+
+pub fn fvec_push(v List<int>, val int) int {
+    let rc = fvec_valid(v)
+    if (rc != 0) { return rc }
+    let cap = v.get(1)
+    let flen = v.get(2)
+    if (flen >= cap) { return NOALLOC_ERR_FULL() }
+    v.set(3 + flen, val)
+    v.set(2, flen + 1)
+    return NOALLOC_OK()
+}
+
+pub fn fvec_pop(v List<int>, out_val List<int>) int {
+    out_val.clear()
+    let rc = fvec_valid(v)
+    if (rc != 0) { return rc }
+    let flen = v.get(2)
+    if (flen == 0) { return NOALLOC_ERR_EMPTY() }
+    let idx = flen - 1
+    out_val.push(v.get(3 + idx))
+    v.set(2, idx)
+    return NOALLOC_OK()
+}
+
+pub fn fvec_get(v List<int>, idx int, out_val List<int>) int {
+    out_val.clear()
+    let rc = fvec_valid(v)
+    if (rc != 0) { return rc }
+    if (idx < 0 || idx >= v.get(2)) { return NOALLOC_ERR_BOUNDS() }
+    out_val.push(v.get(3 + idx))
+    return NOALLOC_OK()
+}
+
+pub fn fvec_set(v List<int>, idx int, val int) int {
+    let rc = fvec_valid(v)
+    if (rc != 0) { return rc }
+    if (idx < 0 || idx >= v.get(2)) { return NOALLOC_ERR_BOUNDS() }
+    v.set(3 + idx, val)
+    return NOALLOC_OK()
+}
+
+pub fn fvec_swap_remove(v List<int>, idx int, out_val List<int>) int {
+    out_val.clear()
+    let rc = fvec_valid(v)
+    if (rc != 0) { return rc }
+    let flen = v.get(2)
+    if (idx < 0 || idx >= flen) { return NOALLOC_ERR_BOUNDS() }
+    out_val.push(v.get(3 + idx))
+    let last_idx = flen - 1
+    if (idx != last_idx) {
+        v.set(3 + idx, v.get(3 + last_idx))
+    }
+    v.set(2, last_idx)
+    return NOALLOC_OK()
+}
+
+// ---- 2. FixedRing: [kind=2, cap, head, len, data[0..cap]] ----------------
+
+pub fn fring_new(cap int) List<int> {
+    var r = List<int>.new()
+    if (cap <= 0) { return r }
+    r.push(KIND_FRING())
+    r.push(cap)
+    r.push(0)
+    r.push(0)
+    var i = 0
+    for (i < cap) {
+        r.push(0)
+        i = i + 1
+    }
+    return r
+}
+
+fn fring_valid(r List<int>) int {
+    if (r.len() < 4) { return NOALLOC_ERR_INVALID() }
+    if (r.get(0) != KIND_FRING()) { return NOALLOC_ERR_INVALID() }
+    let cap = r.get(1)
+    let head = r.get(2)
+    let rlen = r.get(3)
+    if (cap <= 0 || head < 0 || head >= cap || rlen < 0 || rlen > cap || r.len() < 4 + cap) {
+        return NOALLOC_ERR_INVALID()
+    }
+    return NOALLOC_OK()
+}
+
+pub fn fring_cap(r List<int>) int {
+    let rc = fring_valid(r)
+    if (rc != 0) { return rc }
+    return r.get(1)
+}
+
+pub fn fring_len(r List<int>) int {
+    let rc = fring_valid(r)
+    if (rc != 0) { return rc }
+    return r.get(3)
+}
+
+pub fn fring_is_empty(r List<int>) bool {
+    if (fring_valid(r) != 0) { return true }
+    return r.get(3) == 0
+}
+
+pub fn fring_is_full(r List<int>) bool {
+    if (fring_valid(r) != 0) { return true }
+    return r.get(3) >= r.get(1)
+}
+
+pub fn fring_clear(r List<int>) int {
+    let rc = fring_valid(r)
+    if (rc != 0) { return rc }
+    r.set(2, 0)
+    r.set(3, 0)
+    return NOALLOC_OK()
+}
+
+pub fn fring_push(r List<int>, val int) int {
+    let rc = fring_valid(r)
+    if (rc != 0) { return rc }
+    let cap = r.get(1)
+    let head = r.get(2)
+    let rlen = r.get(3)
+    if (rlen >= cap) { return NOALLOC_ERR_FULL() }
+    let tail = (head + rlen) % cap
+    r.set(4 + tail, val)
+    r.set(3, rlen + 1)
+    return NOALLOC_OK()
+}
+
+pub fn fring_push_overwrite(r List<int>, val int) int {
+    let rc = fring_valid(r)
+    if (rc != 0) { return rc }
+    let cap = r.get(1)
+    let head = r.get(2)
+    let rlen = r.get(3)
+    if (rlen < cap) {
+        let tail = (head + rlen) % cap
+        r.set(4 + tail, val)
+        r.set(3, rlen + 1)
+        return NOALLOC_OK()
+    }
+    r.set(4 + head, val)
+    r.set(2, (head + 1) % cap)
+    return NOALLOC_OK()
+}
+
+pub fn fring_pop(r List<int>, out_val List<int>) int {
+    out_val.clear()
+    let rc = fring_valid(r)
+    if (rc != 0) { return rc }
+    let cap = r.get(1)
+    let head = r.get(2)
+    let rlen = r.get(3)
+    if (rlen == 0) { return NOALLOC_ERR_EMPTY() }
+    out_val.push(r.get(4 + head))
+    r.set(2, (head + 1) % cap)
+    r.set(3, rlen - 1)
+    return NOALLOC_OK()
+}
+
+pub fn fring_peek(r List<int>, out_val List<int>) int {
+    out_val.clear()
+    let rc = fring_valid(r)
+    if (rc != 0) { return rc }
+    let head = r.get(2)
+    let rlen = r.get(3)
+    if (rlen == 0) { return NOALLOC_ERR_EMPTY() }
+    out_val.push(r.get(4 + head))
+    return NOALLOC_OK()
+}
+
+// ---- 3. FixedStr: [kind=3, cap, len, bytes[0..cap]] ------------------------
+
+pub fn fstr_new(cap int) List<int> {
+    var fs = List<int>.new()
+    if (cap < 0) { return fs }
+    fs.push(KIND_FSTR())
+    fs.push(cap)
+    fs.push(0)
+    var i = 0
+    for (i < cap) {
+        fs.push(0)
+        i = i + 1
+    }
+    return fs
+}
+
+fn fstr_valid(fs List<int>) int {
+    if (fs.len() < 3) { return NOALLOC_ERR_INVALID() }
+    if (fs.get(0) != KIND_FSTR()) { return NOALLOC_ERR_INVALID() }
+    let cap = fs.get(1)
+    let slen = fs.get(2)
+    if (cap < 0 || slen < 0 || slen > cap || fs.len() < 3 + cap) { return NOALLOC_ERR_INVALID() }
+    return NOALLOC_OK()
+}
+
+pub fn fstr_cap(fs List<int>) int {
+    let rc = fstr_valid(fs)
+    if (rc != 0) { return rc }
+    return fs.get(1)
+}
+
+pub fn fstr_len(fs List<int>) int {
+    let rc = fstr_valid(fs)
+    if (rc != 0) { return rc }
+    return fs.get(2)
+}
+
+pub fn fstr_remaining(fs List<int>) int {
+    let rc = fstr_valid(fs)
+    if (rc != 0) { return rc }
+    return fs.get(1) - fs.get(2)
+}
+
+pub fn fstr_clear(fs List<int>) int {
+    let rc = fstr_valid(fs)
+    if (rc != 0) { return rc }
+    fs.set(2, 0)
+    return NOALLOC_OK()
+}
+
+pub fn fstr_push_byte(fs List<int>, b int) int {
+    let rc = fstr_valid(fs)
+    if (rc != 0) { return rc }
+    if (b < 0 || b > 255) { return NOALLOC_ERR_INVALID() }
+    let cap = fs.get(1)
+    let slen = fs.get(2)
+    if (slen >= cap) { return NOALLOC_ERR_FULL() }
+    fs.set(3 + slen, b)
+    fs.set(2, slen + 1)
+    return NOALLOC_OK()
+}
+
+pub fn fstr_append_str(fs List<int>, s Str) int {
+    let rc = fstr_valid(fs)
+    if (rc != 0) { return rc }
+    let cap = fs.get(1)
+    let slen = fs.get(2)
+    let n = s.len()
+    var needed = 0
+    var ci = 0
+    for (ci < n) {
+        let cp = s.char_at(ci).to_codepoint()
+        needed = needed + utf8_len(cp)
+        ci = ci + 1
+    }
+    if (slen + needed > cap) { return NOALLOC_ERR_FULL() }
+    var pos = slen
+    ci = 0
+    for (ci < n) {
+        let cp = s.char_at(ci).to_codepoint()
+        let nb = utf8_len(cp)
+        var k = 0
+        for (k < nb) {
+            fs.set(3 + pos, byte_of(cp, k))
+            pos = pos + 1
+            k = k + 1
+        }
+        ci = ci + 1
+    }
+    fs.set(2, pos)
+    return NOALLOC_OK()
+}
+
+pub fn fstr_eq_str(fs List<int>, s Str) bool {
+    if (fstr_valid(fs) != 0) { return false }
+    let slen = fs.get(2)
+    let n = s.len()
+    var pos = 0
+    var ci = 0
+    for (ci < n) {
+        let cp = s.char_at(ci).to_codepoint()
+        let nb = utf8_len(cp)
+        if (pos + nb > slen) { return false }
+        var k = 0
+        for (k < nb) {
+            if (fs.get(3 + pos) != byte_of(cp, k)) { return false }
+            pos = pos + 1
+            k = k + 1
+        }
+        ci = ci + 1
+    }
+    return pos == slen
+}
+
+pub fn fstr_to_str(fs List<int>) Str {
+    if (fstr_valid(fs) != 0) { return "" }
+    let slen = fs.get(2)
+    if (slen == 0) { return "" }
+    var bs = List<int>.new()
+    var i = 0
+    for (i < slen) {
+        bs.push(fs.get(3 + i))
+        i = i + 1
+    }
+    let dec = decode_utf8(bs)
+    var out = ""
+    is dec {
+        Some(s) -> { out = s + "" }
+        None -> {}
+    }
+    return out
+}
+
+// ---- 4. StaticPool: [kind=4, num_blocks, block_ints, used, bitmap[0..nb], data[0..nb*bi]] ----
+
+pub fn spool_new(num_blocks int, block_ints int) List<int> {
+    var p = List<int>.new()
+    if (num_blocks <= 0 || block_ints <= 0) { return p }
+    p.push(KIND_SPOOL())
+    p.push(num_blocks)
+    p.push(block_ints)
+    p.push(0)
+    let total = num_blocks + num_blocks * block_ints
+    var i = 0
+    for (i < total) {
+        p.push(0)
+        i = i + 1
+    }
+    return p
+}
+
+fn spool_valid(p List<int>) int {
+    if (p.len() < 4) { return NOALLOC_ERR_INVALID() }
+    if (p.get(0) != KIND_SPOOL()) { return NOALLOC_ERR_INVALID() }
+    let nb = p.get(1)
+    let bi = p.get(2)
+    let used = p.get(3)
+    if (nb <= 0 || bi <= 0 || used < 0 || used > nb || p.len() < 4 + nb + nb * bi) {
+        return NOALLOC_ERR_INVALID()
+    }
+    return NOALLOC_OK()
+}
+
+pub fn spool_cap(p List<int>) int {
+    let rc = spool_valid(p)
+    if (rc != 0) { return rc }
+    return p.get(1)
+}
+
+pub fn spool_used(p List<int>) int {
+    let rc = spool_valid(p)
+    if (rc != 0) { return rc }
+    return p.get(3)
+}
+
+pub fn spool_free_count(p List<int>) int {
+    let rc = spool_valid(p)
+    if (rc != 0) { return rc }
+    return p.get(1) - p.get(3)
+}
+
+pub fn spool_alloc(p List<int>) int {
+    let rc = spool_valid(p)
+    if (rc != 0) { return rc }
+    let nb = p.get(1)
+    let used = p.get(3)
+    if (used >= nb) { return NOALLOC_ERR_FULL() }
+    var i = 0
+    for (i < nb) {
+        if (p.get(4 + i) == 0) {
+            p.set(4 + i, 1)
+            p.set(3, used + 1)
+            return i
+        }
+        i = i + 1
+    }
+    return NOALLOC_ERR_FULL()
+}
+
+pub fn spool_free(p List<int>, slot int) int {
+    let rc = spool_valid(p)
+    if (rc != 0) { return rc }
+    let nb = p.get(1)
+    if (slot < 0 || slot >= nb) { return NOALLOC_ERR_BOUNDS() }
+    if (p.get(4 + slot) == 0) { return NOALLOC_ERR_DOUBLE_FREE() }
+    p.set(4 + slot, 0)
+    p.set(3, p.get(3) - 1)
+    return NOALLOC_OK()
+}
+
+pub fn spool_write(p List<int>, slot int, off int, val int) int {
+    let rc = spool_valid(p)
+    if (rc != 0) { return rc }
+    let nb = p.get(1)
+    let bi = p.get(2)
+    if (slot < 0 || slot >= nb || off < 0 || off >= bi) { return NOALLOC_ERR_BOUNDS() }
+    if (p.get(4 + slot) == 0) { return NOALLOC_ERR_DOUBLE_FREE() }
+    let base = 4 + nb + slot * bi
+    p.set(base + off, val)
+    return NOALLOC_OK()
+}
+
+pub fn spool_read(p List<int>, slot int, off int, out_val List<int>) int {
+    out_val.clear()
+    let rc = spool_valid(p)
+    if (rc != 0) { return rc }
+    let nb = p.get(1)
+    let bi = p.get(2)
+    if (slot < 0 || slot >= nb || off < 0 || off >= bi) { return NOALLOC_ERR_BOUNDS() }
+    if (p.get(4 + slot) == 0) { return NOALLOC_ERR_DOUBLE_FREE() }
+    let base = 4 + nb + slot * bi
+    out_val.push(p.get(base + off))
+    return NOALLOC_OK()
+}

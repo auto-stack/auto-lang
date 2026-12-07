@@ -2,7 +2,7 @@
 
 > 由 `scripts/gen_ace_stdlib_api_docs.py` 从 `stdlib/ace/{asm,sys,avc}/*.at` 确定性生成；
 > `python scripts/gen_ace_stdlib_api_docs.py --check` 强制校验零漂移（PLAN-1235）。
-> 统计：共 **140** 个模块文件、**2066** 个公开导出函数/原型。
+> 统计：共 **142** 个模块文件、**2135** 个公开导出函数/原型。
 
 
 ## 1. L0/L2/L3 纯 Auto 装配模块（`stdlib/ace/asm/`，零 OS 依赖）
@@ -1123,6 +1123,38 @@ pub fn isqrt_i32(n int) int
 pub fn ipow_i32(base int, exp int) ?int
 ```
 
+### `std.mcu` (`stdlib/ace/asm/mcu.at`)
+
+> ACE assembled stdlib L0 module: std.mcu (PLAN-1280, Wave 10-A). Pure-scalar zero-heap MCU primitives: bitmask slot allocator, bounded RingIdx
+
+```auto
+pub fn MCU_OK() int
+pub fn MCU_ERR_FULL() int
+pub fn MCU_ERR_EMPTY() int
+pub fn MCU_ERR_INVALID() int
+pub fn MCU_ERR_DOUBLE_FREE() int
+pub fn mcu_mask_is_set(mask int, slot int) bool
+pub fn mcu_mask_alloc(mask int, cap int) int
+pub fn mcu_mask_set(mask int, slot int) int
+pub fn mcu_mask_free(mask int, slot int) int
+pub fn mcu_mask_used(mask int, cap int) int
+pub fn mcu_mask_free_count(mask int, cap int) int
+pub fn mcu_ring_init() int
+pub fn mcu_ring_head(st int) int
+pub fn mcu_ring_len(st int) int
+pub fn mcu_ring_is_empty(st int) bool
+pub fn mcu_ring_is_full(st int, cap int) bool
+pub fn mcu_ring_tail_slot(st int, cap int) int
+pub fn mcu_ring_push(st int, cap int) int
+pub fn mcu_ring_pop(st int, cap int) int
+pub fn mcu_pack_u8x2(lo int, hi int) int
+pub fn mcu_unpack_u8(word int, idx int) int
+pub fn mcu_sat_add(a int, b int, max_v int) int
+pub fn mcu_sat_sub(a int, b int, min_v int) int
+pub fn mcu_clamp(v int, lo int, hi int) int
+pub fn mcu_crc8_step(crc int, byte_val int) int
+```
+
 ### `std.memstorage` (`stdlib/ace/asm/memstorage.at`)
 
 > ACE assembled stdlib L0 memory storage module (PLAN-1220 T-01/T-02): Pure-Auto L0 storage strategies: FixedStorage (zero-growth bounded slab),
@@ -1234,6 +1266,57 @@ pub fn sockaddr_parse(s Str, out_ip List<int>) int
 pub fn sockaddr_format(ip List<int>, port int) Str
 pub fn cidr_contains_v4(cidr Str, ip Str) bool
 pub fn cidr_contains_v6(cidr Str, ip Str) bool
+```
+
+### `std.noalloc` (`stdlib/ace/asm/noalloc.at`)
+
+> ACE assembled stdlib L0 module: std.noalloc (PLAN-1280, Wave 10-A). Zero-growth fixed-capacity slab collections for MCU/RTOS:
+
+```auto
+pub fn NOALLOC_OK() int
+pub fn NOALLOC_ERR_FULL() int
+pub fn NOALLOC_ERR_EMPTY() int
+pub fn NOALLOC_ERR_BOUNDS() int
+pub fn NOALLOC_ERR_DOUBLE_FREE() int
+pub fn NOALLOC_ERR_INVALID() int
+pub fn fvec_new(cap int) List<int>
+pub fn fvec_cap(v List<int>) int
+pub fn fvec_len(v List<int>) int
+pub fn fvec_remaining(v List<int>) int
+pub fn fvec_is_full(v List<int>) bool
+pub fn fvec_clear(v List<int>) int
+pub fn fvec_push(v List<int>, val int) int
+pub fn fvec_pop(v List<int>, out_val List<int>) int
+pub fn fvec_get(v List<int>, idx int, out_val List<int>) int
+pub fn fvec_set(v List<int>, idx int, val int) int
+pub fn fvec_swap_remove(v List<int>, idx int, out_val List<int>) int
+pub fn fring_new(cap int) List<int>
+pub fn fring_cap(r List<int>) int
+pub fn fring_len(r List<int>) int
+pub fn fring_is_empty(r List<int>) bool
+pub fn fring_is_full(r List<int>) bool
+pub fn fring_clear(r List<int>) int
+pub fn fring_push(r List<int>, val int) int
+pub fn fring_push_overwrite(r List<int>, val int) int
+pub fn fring_pop(r List<int>, out_val List<int>) int
+pub fn fring_peek(r List<int>, out_val List<int>) int
+pub fn fstr_new(cap int) List<int>
+pub fn fstr_cap(fs List<int>) int
+pub fn fstr_len(fs List<int>) int
+pub fn fstr_remaining(fs List<int>) int
+pub fn fstr_clear(fs List<int>) int
+pub fn fstr_push_byte(fs List<int>, b int) int
+pub fn fstr_append_str(fs List<int>, s Str) int
+pub fn fstr_eq_str(fs List<int>, s Str) bool
+pub fn fstr_to_str(fs List<int>) Str
+pub fn spool_new(num_blocks int, block_ints int) List<int>
+pub fn spool_cap(p List<int>) int
+pub fn spool_used(p List<int>) int
+pub fn spool_free_count(p List<int>) int
+pub fn spool_alloc(p List<int>) int
+pub fn spool_free(p List<int>, slot int) int
+pub fn spool_write(p List<int>, slot int, off int, val int) int
+pub fn spool_read(p List<int>, slot int, off int, out_val List<int>) int
 ```
 
 ### `std.prng` (`stdlib/ace/asm/prng.at`)

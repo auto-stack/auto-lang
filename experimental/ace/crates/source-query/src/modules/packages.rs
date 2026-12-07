@@ -186,6 +186,8 @@ pub fn assemble_auto_package_stdlib_inputs(
             "std.zstd",
             "std.jwt",
             "std.totp",
+            "std.mcu",
+            "std.noalloc",
         ]
         .iter()
         .any(|m| mentions(m));

@@ -407,6 +407,8 @@ const ASM_LZ4_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/l
 const ASM_ZSTD_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/zstd.at");
 const ASM_JWT_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/jwt.at");
 const ASM_TOTP_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/totp.at");
+const ASM_MCU_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/mcu.at");
+const ASM_NOALLOC_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/noalloc.at");
 
 /// 装配标准库集的平铺文件闭包（discover/assemble 消费；按名排序由调用方
 /// 的 assemble 逻辑负责）。纯 Auto 模块无来源候选（provider 选择面允许
@@ -482,6 +484,8 @@ pub fn stdlib_assembled_files() -> Vec<(String, String)> {
         ("zstd.at".to_string(), ASM_ZSTD_PUBLIC.to_string()),
         ("jwt.at".to_string(), ASM_JWT_PUBLIC.to_string()),
         ("totp.at".to_string(), ASM_TOTP_PUBLIC.to_string()),
+        ("mcu.at".to_string(), ASM_MCU_PUBLIC.to_string()),
+        ("noalloc.at".to_string(), ASM_NOALLOC_PUBLIC.to_string()),
     ]
 }
 
@@ -738,6 +742,8 @@ pub fn is_frozen_std_assembled_module(
         || matches!(id, "zstd" if source == ASM_ZSTD_PUBLIC)
         || matches!(id, "jwt" if source == ASM_JWT_PUBLIC)
         || matches!(id, "totp" if source == ASM_TOTP_PUBLIC)
+        || matches!(id, "mcu" if source == ASM_MCU_PUBLIC)
+        || matches!(id, "noalloc" if source == ASM_NOALLOC_PUBLIC)
 }
 
 #[cfg(test)]

@@ -1,6 +1,6 @@
 # ACE 标准库六端支持矩阵与裸机体积基线（PLAN-1235）
 
-> **状态**：已验证基线（PLAN-1235，`master` 同步校验；PLAN-1248 补齐 A2R 157/157 `PLATFORM_SOURCE_OPS` 与 `use.c` C provider 接线；PLAN-1255 补齐 A2PY 157/157 `PLATFORM_SOURCE_OPS` 并纳入 §2 L1 全量支持；PLAN-1256 完成 54/54 纯 Auto 模块 A2C (`cl`) 与 A2TS (`node`) 实跑闭环并纳入 §1；PLAN-1257 新增 `std.sysplat_mac` / `std.sysplat_mac_proc` Darwin 平台腿并将 `AV/C` 扩展至 12 模块；**PLAN-1276 新增 Wave 9-A `std.yaml`/`std.xml`/`std.toml`/`std.mime`，PLAN-1278 新增 Wave 9-B `std.bigint`/`std.decimal`/`std.stats`/`std.linalg`，PLAN-1279 新增 Wave 9-C `std.protobuf`/`std.hpack`/`std.http2`/`std.lz4`/`std.zstd`/`std.jwt`/`std.totp`，共 114 模块**）；由 `stdlib_matrix_audit_1235` 程序化核对 `stdlib.rs` 全量注册模块 100% 覆盖与裸机 PE `<= 512 KiB` 零 OS 门禁。
+> **状态**：已验证基线（PLAN-1235，`master` 同步校验；PLAN-1248 补齐 A2R 157/157 `PLATFORM_SOURCE_OPS` 与 `use.c` C provider 接线；PLAN-1255 补齐 A2PY 157/157 `PLATFORM_SOURCE_OPS` 并纳入 §2 L1 全量支持；PLAN-1256 完成 54/54 纯 Auto 模块 A2C (`cl`) 与 A2TS (`node`) 实跑闭环并纳入 §1；PLAN-1257 新增 `std.sysplat_mac` / `std.sysplat_mac_proc` Darwin 平台腿并将 `AV/C` 扩展至 12 模块；PLAN-1276 新增 Wave 9-A `std.yaml`/`std.xml`/`std.toml`/`std.mime`；PLAN-1278 新增 Wave 9-B `std.bigint`/`std.decimal`/`std.stats`/`std.linalg`；PLAN-1279 新增 Wave 9-C `std.protobuf`/`std.hpack`/`std.http2`/`std.lz4`/`std.zstd`/`std.jwt`/`std.totp`；**PLAN-1280 新增 Wave 10-A `std.mcu`/`std.noalloc` 与 `< 64 KiB` MCU 微体积门禁，共 116 模块**）；由 `stdlib_matrix_audit_1235` 程序化核对 `stdlib.rs` 全量注册模块 100% 覆盖与裸机 PE `<= 512 KiB` 零 OS 门禁。
 
 ## 1. L0 / L2 / L3 纯 Auto 装配模块（`stdlib_assembled_files`，零 OS 依赖）
 
@@ -75,6 +75,8 @@
 | `std.zstd` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | Zstd 帧头/RAW/RLE/LZ-Huff 块纯 Auto 编解码器（PLAN-1279） |
 | `std.jwt` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | JWT（HS256 / Ed25519 EdDSA）签发、验证与声明检查（PLAN-1279） |
 | `std.totp` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | RFC 4226 HOTP / RFC 6238 TOTP（HMAC-SHA1/SHA256）与 otpauth URI（PLAN-1279） |
+| `std.mcu` | L0 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | 纯标量零堆 MCU 原语（位图槽/RingIdx/打包/饱和/CRC-8，`< 64 KiB` PE）（PLAN-1280） |
+| `std.noalloc` | L0 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | 零扩容固定容量集合（`FixedVec`/`FixedRing`/`FixedStr`/`StaticPool`）（PLAN-1280） |
 
 ## 2. L1 系统与宿主服务模块（`stdlib_sys_files` + 按需 opt-in 集合）
 

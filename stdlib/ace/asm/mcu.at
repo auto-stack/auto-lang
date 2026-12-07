@@ -1,0 +1,193 @@
+// ACE assembled stdlib L0 module: std.mcu (PLAN-1280, Wave 10-A).
+// Pure-scalar zero-heap MCU primitives: bitmask slot allocator, bounded RingIdx
+// state machine, byte packing/unpacking, saturating math, and CRC-8/SMBUS.
+// Zero List, zero Str, zero imports; compiles under <64 KiB bare-metal PE gate
+// as well as AV, AC PE, A2R, A2PY, A2C, and A2TS.
+
+pub fn MCU_OK() int { return 0 }
+pub fn MCU_ERR_FULL() int { return -1 }
+pub fn MCU_ERR_EMPTY() int { return -2 }
+pub fn MCU_ERR_INVALID() int { return -3 }
+pub fn MCU_ERR_DOUBLE_FREE() int { return -4 }
+
+fn mcu_pow2(n int) int {
+    if (n < 0 || n > 30) { return 0 }
+    var p = 1
+    var i = 0
+    for (i < n) {
+        p = p * 2
+        i = i + 1
+    }
+    return p
+}
+
+pub fn mcu_mask_is_set(mask int, slot int) bool {
+    if (mask < 0 || slot < 0 || slot >= 30) { return false }
+    let p = mcu_pow2(slot)
+    return ((mask / p) % 2) == 1
+}
+
+pub fn mcu_mask_alloc(mask int, cap int) int {
+    if (mask < 0 || cap <= 0 || cap > 30) { return MCU_ERR_INVALID() }
+    var i = 0
+    var p = 1
+    for (i < cap) {
+        if (((mask / p) % 2) == 0) { return i }
+        p = p * 2
+        i = i + 1
+    }
+    return MCU_ERR_FULL()
+}
+
+pub fn mcu_mask_set(mask int, slot int) int {
+    if (mask < 0 || slot < 0 || slot >= 30) { return MCU_ERR_INVALID() }
+    let p = mcu_pow2(slot)
+    if (((mask / p) % 2) == 1) { return mask }
+    return mask + p
+}
+
+pub fn mcu_mask_free(mask int, slot int) int {
+    if (mask < 0 || slot < 0 || slot >= 30) { return MCU_ERR_INVALID() }
+    let p = mcu_pow2(slot)
+    if (((mask / p) % 2) == 0) { return MCU_ERR_DOUBLE_FREE() }
+    return mask - p
+}
+
+pub fn mcu_mask_used(mask int, cap int) int {
+    if (mask < 0 || cap <= 0 || cap > 30) { return MCU_ERR_INVALID() }
+    var cnt = 0
+    var i = 0
+    var p = 1
+    for (i < cap) {
+        if (((mask / p) % 2) == 1) { cnt = cnt + 1 }
+        p = p * 2
+        i = i + 1
+    }
+    return cnt
+}
+
+pub fn mcu_mask_free_count(mask int, cap int) int {
+    let used = mcu_mask_used(mask, cap)
+    if (used < 0) { return used }
+    return cap - used
+}
+
+pub fn mcu_ring_init() int {
+    return 0
+}
+
+pub fn mcu_ring_head(st int) int {
+    if (st < 0) { return MCU_ERR_INVALID() }
+    return st / 4096
+}
+
+pub fn mcu_ring_len(st int) int {
+    if (st < 0) { return MCU_ERR_INVALID() }
+    return st % 4096
+}
+
+pub fn mcu_ring_is_empty(st int) bool {
+    if (st < 0) { return true }
+    return (st % 4096) == 0
+}
+
+pub fn mcu_ring_is_full(st int, cap int) bool {
+    if (st < 0 || cap <= 0 || cap >= 4096) { return true }
+    return (st % 4096) >= cap
+}
+
+pub fn mcu_ring_tail_slot(st int, cap int) int {
+    if (st < 0 || cap <= 0 || cap >= 4096) { return MCU_ERR_INVALID() }
+    let head = st / 4096
+    let cnt = st % 4096
+    if (head >= cap || cnt > cap) { return MCU_ERR_INVALID() }
+    if (cnt >= cap) { return MCU_ERR_FULL() }
+    return (head + cnt) % cap
+}
+
+pub fn mcu_ring_push(st int, cap int) int {
+    if (st < 0 || cap <= 0 || cap >= 4096) { return MCU_ERR_INVALID() }
+    let head = st / 4096
+    let cnt = st % 4096
+    if (head >= cap || cnt > cap) { return MCU_ERR_INVALID() }
+    if (cnt >= cap) { return MCU_ERR_FULL() }
+    return head * 4096 + (cnt + 1)
+}
+
+pub fn mcu_ring_pop(st int, cap int) int {
+    if (st < 0 || cap <= 0 || cap >= 4096) { return MCU_ERR_INVALID() }
+    let head = st / 4096
+    let cnt = st % 4096
+    if (head >= cap || cnt > cap) { return MCU_ERR_INVALID() }
+    if (cnt == 0) { return MCU_ERR_EMPTY() }
+    let next_head = (head + 1) % cap
+    return next_head * 4096 + (cnt - 1)
+}
+
+pub fn mcu_pack_u8x2(lo int, hi int) int {
+    let b0 = ((lo % 256) + 256) % 256
+    let b1 = ((hi % 256) + 256) % 256
+    return b0 + b1 * 256
+}
+
+pub fn mcu_unpack_u8(word int, idx int) int {
+    if (idx < 0 || idx > 2 || word < 0) { return MCU_ERR_INVALID() }
+    var d = 1
+    var i = 0
+    for (i < idx) {
+        d = d * 256
+        i = i + 1
+    }
+    return (word / d) % 256
+}
+
+pub fn mcu_sat_add(a int, b int, max_v int) int {
+    if (a >= max_v) { return max_v }
+    if (b >= max_v - a) { return max_v }
+    return a + b
+}
+
+pub fn mcu_sat_sub(a int, b int, min_v int) int {
+    if (a <= min_v) { return min_v }
+    if (b >= a - min_v) { return min_v }
+    return a - b
+}
+
+pub fn mcu_clamp(v int, lo int, hi int) int {
+    if (lo > hi) { return lo }
+    if (v < lo) { return lo }
+    if (v > hi) { return hi }
+    return v
+}
+
+fn xor8(a int, b int) int {
+    var out = 0
+    var p = 1
+    var i = 0
+    for (i < 8) {
+        let ba = (a / p) % 2
+        let bb = (b / p) % 2
+        if (ba != bb) { out = out + p }
+        p = p * 2
+        i = i + 1
+    }
+    return out
+}
+
+pub fn mcu_crc8_step(crc int, byte_val int) int {
+    let c0 = ((crc % 256) + 256) % 256
+    let b0 = ((byte_val % 256) + 256) % 256
+    var c = xor8(c0, b0)
+    var i = 0
+    for (i < 8) {
+        let msb = c / 128
+        let sh = (c % 128) * 2
+        if (msb == 1) {
+            c = xor8(sh, 7)
+        } else {
+            c = sh
+        }
+        i = i + 1
+    }
+    return c
+}
