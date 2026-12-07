@@ -291,12 +291,23 @@ fn build_closures_elf(
             bytes: console::emit_lang_error_shim_elf(false, lang_nonce)?,
         });
     }
+    let report_wide_exit = lang_nonce != 0;
+    if report_wide_exit {
+        objects.push(ObjectInput {
+            name: "mn-lang-exit-shim-elf".into(),
+            bytes: console::emit_lang_exit_shim_elf(lang_nonce)?,
+        });
+    }
     let knobs = WrapperKnobs {
         lang_error: lang_err,
         lang_nonce,
         ..WrapperKnobs::default()
     };
-    let wrapper = collections_lower::emit_wrapper_elf(&entry_meta.symbol, &knobs)?;
+    let wrapper = collections_lower::emit_wrapper_elf_with_wide_exit(
+        &entry_meta.symbol,
+        &knobs,
+        report_wide_exit,
+    )?;
     let linked = link_driver::link_elf_with_libs(
         &objects,
         &wrapper,
@@ -403,8 +414,20 @@ fn build_generic_elf(
             "entry must be zero-param with an i32-family or unit result".into(),
         ));
     }
+    let report_wide_exit = lang_nonce != 0 && !unit_entry;
+    if report_wide_exit {
+        objects.push(ObjectInput {
+            name: "mn-lang-exit-shim-elf".into(),
+            bytes: console::emit_lang_exit_shim_elf(lang_nonce)?,
+        });
+    }
     let entry_symbol = symbols::function_symbol(&checked_mir.module().owner, entry);
-    let wrapper = emit::emit_language_wrapper_elf(&entry_symbol, unit_entry, lang_err)?;
+    let wrapper = emit::emit_language_wrapper_elf_with(
+        &entry_symbol,
+        unit_entry,
+        lang_err,
+        report_wide_exit,
+    )?;
     let support_libs: Vec<PathBuf> = vec![text_lib_linux.to_path_buf()];
     let linked = link_driver::link_elf_with_libs(
         &objects,
@@ -495,6 +518,13 @@ fn build_collections_elf(
             bytes: console::emit_lang_error_shim_elf(false, lang_nonce)?,
         });
     }
+    let report_wide_exit = lang_nonce != 0 && matches!(exit_mode, ExitMode::Cell | ExitMode::DynI32(_));
+    if report_wide_exit {
+        objects.push(ObjectInput {
+            name: "mn-lang-exit-shim-elf".into(),
+            bytes: console::emit_lang_exit_shim_elf(lang_nonce)?,
+        });
+    }
     let entry_symbol = symbols::function_symbol(&entry_unit.owner, entry);
     let knobs = WrapperKnobs {
         lang_error: lang_err,
@@ -502,10 +532,15 @@ fn build_collections_elf(
         ..WrapperKnobs::default()
     };
     let wrapper = match exit_mode {
-        ExitMode::Cell => collections_lower::emit_wrapper_elf(&entry_symbol, &knobs)?,
-        ExitMode::DynI32(words) => {
-            collections_lower::emit_wrapper_elf_dyn_entry(&entry_symbol, &knobs, words)?
+        ExitMode::Cell => {
+            collections_lower::emit_wrapper_elf_with_wide_exit(&entry_symbol, &knobs, report_wide_exit)?
         }
+        ExitMode::DynI32(words) => collections_lower::emit_wrapper_elf_dyn_entry_with_wide_exit(
+            &entry_symbol,
+            &knobs,
+            words,
+            report_wide_exit,
+        )?,
         ExitMode::DynAuto => collections_lower::emit_wrapper_elf_dyn_auto(&entry_symbol, &knobs)?,
     };
     let linked = link_driver::link_elf_with_libs(
@@ -788,5 +823,17 @@ mod tests {
             }
             other => panic!("expected Error, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn wide_exit_shim_emits_valid_elf64_symbol() {
+        let bytes = console::emit_lang_exit_shim_elf(0x0123456789abcdef).unwrap();
+        assert!(bytes.starts_with(b"\x7fELF"), "expected ELF object");
+        let parsed = cranelift_object::object::File::parse(&*bytes).unwrap();
+        use cranelift_object::object::Object as _;
+        use cranelift_object::object::ObjectSymbol as _;
+        assert!(parsed
+            .symbols()
+            .any(|s| s.name() == Ok(console::LANG_EXIT_REPORT_SYMBOL)));
     }
 }

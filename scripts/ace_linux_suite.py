@@ -334,6 +334,7 @@ def _diagnostic_source_bound(row, envelope):
 
 LANG_TRAP_PREFIX = 'MN-LANG-TRAP '
 LANG_RESULT_PREFIX = 'MN-LANG-RESULT '
+LANG_EXIT_PREFIX = 'MN-LANG-EXIT '
 LANG_TRAP_KINDS = (
     'mn.trap.list-index', 'mn.trap.int-overflow', 'mn.trap.div-by-zero', 'mn.trap.dyn-type',
     'mn.trap.object-missing', 'mn.trap.object-cycle', 'mn.trap.object-duplicate',
@@ -408,6 +409,48 @@ def _language_transport(exit_code, stderr_bytes, lang_nonce_hex):
     if exit_code == 0 and result is not None and not result_broken:
         return None, result, bytes(guest)
     return None, None, bytes(guest)
+
+
+def _language_wide_exit(exit_code, stderr_bytes, lang_nonce_hex):
+    """Extract an authenticated `MN-LANG-EXIT <16-hex-nonce> <8-hex-u32>` line
+    from stderr (if present), verify it matches the 8-bit POSIX exit code, and
+    strip the transport line from guest stderr.
+    Returns `(wide_exit | None, kernel_mismatch | None, guest_stderr_bytes)`.
+    """
+    if not lang_nonce_hex:
+        return None, None, stderr_bytes
+    exit_prefix = f'{LANG_EXIT_PREFIX}{lang_nonce_hex} '
+    wide_exit = None
+    broken = False
+    guest = bytearray()
+    chunks = []
+    start = 0
+    for index, byte in enumerate(stderr_bytes):
+        if byte == 10:
+            chunks.append(stderr_bytes[start:index + 1])
+            start = index + 1
+    chunks.append(stderr_bytes[start:])
+    for chunk in chunks:
+        try:
+            line = chunk.decode('utf-8')
+        except UnicodeDecodeError:
+            guest.extend(chunk)
+            continue
+        body = line.rstrip(''.join(chr(code) for code in (9, 10, 11, 12, 13, 32)))
+        if body.startswith(exit_prefix):
+            hex_code = body[len(exit_prefix):]
+            if (len(hex_code) != 8 or set(hex_code) - set('0123456789abcdef')
+                    or wide_exit is not None or broken):
+                broken = True
+            else:
+                wide_exit = int.from_bytes(bytes.fromhex(hex_code), 'big', signed=True)
+            continue
+        guest.extend(chunk)
+    if wide_exit is None or broken:
+        return None, None, bytes(guest)
+    if (wide_exit & 0xff) != exit_code:
+        return None, f'wide-exit mismatch: frame {wide_exit} (low byte {wide_exit & 0xff}) vs posix exit {exit_code}', bytes(guest)
+    return wide_exit, None, bytes(guest)
 
 
 def _check_nodes_oracle(want_nodes, observed):
@@ -532,6 +575,9 @@ def judge_language_ac(row, bundle, output, work, env, tag):
         lang_err_msg = _language_run_error(
             code, stderr, nonce_hex if prepared.get('lang_error') else None)
         trap, result_frame, stderr = _language_transport(code, stderr, nonce_hex)
+        wide_exit, wide_exit_err, stderr = _language_wide_exit(code, stderr, nonce_hex)
+        if wide_exit_err is not None:
+            mismatches.append(wide_exit_err)
         observed_nodes = []
         if expect.get('nodes'):
             # the same 979 producer the Windows parent runs on the exact source,
@@ -552,7 +598,9 @@ def judge_language_ac(row, bundle, output, work, env, tag):
                                   f'{nstderr.decode("utf-8", "replace")[:300]}')
         (output / f'{tag}.stdout').write_bytes(stdout)
         (output / f'{tag}.stderr').write_bytes(stderr)
-        observation = {'exit': code, 'wall_seconds': elapsed, 'arm': prepared.get('arm'),
+        observation = {'exit': wide_exit if wide_exit is not None else code,
+                       'posix_exit': code,
+                       'wall_seconds': elapsed, 'arm': prepared.get('arm'),
                        'artifact': prepared['artifact'], 'trap': trap,
                        'result_channel': result_frame[0] if result_frame else None,
                        'stdout_bytes': len(stdout), 'stderr_bytes': len(stderr),
@@ -582,12 +630,13 @@ def judge_language_ac(row, bundle, output, work, env, tag):
                         mismatches.append(f'result mismatch: expected {want_text!r}, '
                                           f'actual {(result_frame or (None, None))[1]!r}')
             elif expect['exit'] is not None:
+                actual_exit = wide_exit if wide_exit is not None else code
                 if result_frame is not None:
                     mismatches.append('channel mismatch: expected scalar exit '
                                       '(no text/object result frame), '
                                       f'actual {result_frame[0]}')
-                elif code != expect['exit']:
-                    mismatches.append(f'exit mismatch: expected {expect["exit"]!r}, actual {code!r}')
+                elif actual_exit != expect['exit']:
+                    mismatches.append(f'exit mismatch: expected {expect["exit"]!r}, actual {actual_exit!r}')
             if expect.get('stdout') is not None:
                 want_out = expect['stdout']['text'].encode('utf-8')
                 if stdout != want_out:

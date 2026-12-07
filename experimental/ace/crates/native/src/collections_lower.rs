@@ -3270,6 +3270,24 @@ pub fn emit_wrapper_elf(entry_symbol: &str, knobs: &WrapperKnobs) -> Result<Vec<
     )
 }
 
+/// PLAN-1258: Linux ELF wrapper with optional wide-exit (`MN-LANG-EXIT`) reporting.
+pub fn emit_wrapper_elf_with_wide_exit(
+    entry_symbol: &str,
+    knobs: &WrapperKnobs,
+    report_wide_exit: bool,
+) -> Result<Vec<u8>, MnError> {
+    emit_wrapper_impl(
+        entry_symbol,
+        knobs,
+        None,
+        &[],
+        0,
+        ExitMode::Cell,
+        crate::mn_target::MnOsTarget::LinuxGnu,
+        report_wide_exit,
+    )
+}
+
 /// PLAN-1163 (T-03): the language lane's script entry with a `Dyn` result
 /// — the wrapper unboxes the dynamic cell through `mn_coll_dyn_take` with
 /// the i32 descriptor and exits with the payload (the AV script-exit
@@ -3304,6 +3322,25 @@ pub fn emit_wrapper_elf_dyn_entry(
         0,
         ExitMode::DynI32(i32_words),
         crate::mn_target::MnOsTarget::LinuxGnu,
+    )
+}
+
+/// PLAN-1258: Linux `DynI32` ELF wrapper with optional wide-exit (`MN-LANG-EXIT`) reporting.
+pub fn emit_wrapper_elf_dyn_entry_with_wide_exit(
+    entry_symbol: &str,
+    knobs: &WrapperKnobs,
+    i32_words: [u64; 4],
+    report_wide_exit: bool,
+) -> Result<Vec<u8>, MnError> {
+    emit_wrapper_impl(
+        entry_symbol,
+        knobs,
+        None,
+        &[],
+        0,
+        ExitMode::DynI32(i32_words),
+        crate::mn_target::MnOsTarget::LinuxGnu,
+        report_wide_exit,
     )
 }
 
@@ -3446,6 +3483,29 @@ fn emit_wrapper(
     globals: usize,
     exit_mode: ExitMode,
     target: crate::mn_target::MnOsTarget,
+) -> Result<Vec<u8>, MnError> {
+    emit_wrapper_impl(
+        entry_symbol,
+        knobs,
+        hosted_caps,
+        initializers,
+        globals,
+        exit_mode,
+        target,
+        false,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn emit_wrapper_impl(
+    entry_symbol: &str,
+    knobs: &WrapperKnobs,
+    hosted_caps: Option<(u64, u64)>,
+    initializers: &[String],
+    globals: usize,
+    exit_mode: ExitMode,
+    target: crate::mn_target::MnOsTarget,
+    report_wide_exit: bool,
 ) -> Result<Vec<u8>, MnError> {
     let call_conv = target.call_conv();
     let exit_symbol = target.exit_import();
@@ -4025,6 +4085,25 @@ fn emit_wrapper(
             }
             None => result,
         };
+        if report_wide_exit
+            && matches!(target, crate::mn_target::MnOsTarget::LinuxGnu)
+            && matches!(exit_mode, ExitMode::Cell | ExitMode::DynI32(_))
+        {
+            let wide_sig = Signature {
+                call_conv,
+                params: vec![AbiParam::new(types::I32)],
+                returns: vec![],
+            };
+            let wide_id = om
+                .declare_function(
+                    crate::console::LANG_EXIT_REPORT_SYMBOL,
+                    Linkage::Import,
+                    &wide_sig,
+                )
+                .map_err(backend)?;
+            let wide_ref = om.declare_func_in_func(wide_id, fb.func);
+            fb.ins().call(wide_ref, &[result]);
+        }
         fb.ins().call(r, &[result]);
         fb.ins().return_(&[]);
         fb.seal_all_blocks();

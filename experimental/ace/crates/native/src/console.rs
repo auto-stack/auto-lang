@@ -908,6 +908,7 @@ pub const LANG_ERROR_PRINT_SYMBOL: &str = "mn_lang_error_print";
 /// embedded per-request nonce) to stderr — the cell lanes' wrapper calls it
 /// right before its own `ExitProcess(73)`.
 pub const LANG_ERROR_TRAILER_SYMBOL: &str = "mn_lang_error_trailer";
+pub const LANG_EXIT_REPORT_SYMBOL: &str = "mn_lang_exit_report";
 /// The scheduler runtime's thread-local record accessor (`i64
 /// mn_sched_lang_error()`; the shim's `mn_lang_error` forwards to it on the
 /// scheduler language route).
@@ -1561,6 +1562,126 @@ pub fn emit_lang_error_shim_elf(tls_cell: bool, nonce: u64) -> Result<Vec<u8>, M
         return Err(MnError::Resource(
             "coff-size",
             "language-error elf shim object above the frozen cap".into(),
+        ));
+    }
+    Ok(bytes)
+}
+
+/// PLAN-1258: Linux System V ELF shim exporting `mn_lang_exit_report(code: i32)`.
+/// For normal POSIX exits `0..=255`, returns immediately with zero stderr output.
+/// For wide or negative 32-bit `i32` exits (`code < 0 || code > 255`), writes
+/// `MN-LANG-EXIT <16-hex-nonce> <8-lowercase-hex-u32>\n` to stderr via
+/// `mn_syscall3(SYS_WRITE, 2, ptr, 39)` so the Linux runner can verify the
+/// full 32-bit signed exit code without OS 8-bit truncation loss.
+pub fn emit_lang_exit_shim_elf(nonce: u64) -> Result<Vec<u8>, MnError> {
+    let isa = emit::make_isa_for(crate::mn_target::MnOsTarget::LinuxGnu)?;
+    let builder = ObjectBuilder::new(isa, "mn-lang-exit-shim-elf", default_libcall_names())
+        .map_err(|e| MnError::Backend(format!("object builder: {e}")))?;
+    let mut om = ObjectModule::new(builder);
+    let sysv = CallConv::SystemV;
+    let sig = Signature {
+        call_conv: sysv,
+        params: vec![AbiParam::new(T_I32)],
+        returns: vec![],
+    };
+    let sc3 = lang_import(
+        &mut om,
+        "mn_syscall3",
+        &Signature {
+            call_conv: sysv,
+            params: vec![
+                AbiParam::new(T_I64),
+                AbiParam::new(T_I64),
+                AbiParam::new(T_I64),
+                AbiParam::new(T_I64),
+            ],
+            returns: vec![AbiParam::new(T_I64)],
+        },
+    )?;
+    let report = lang_export(&mut om, LANG_EXIT_REPORT_SYMBOL, &sig)?;
+    let prefix_str = format!("MN-LANG-EXIT {nonce:016x} ");
+    debug_assert_eq!(prefix_str.len(), 30);
+    let prefix = static_bytes(&mut om, "mn_lang_exit_prefix", prefix_str.as_bytes())?;
+    let hex_digits = static_bytes(&mut om, "mn_lang_exit_hex", b"0123456789abcdef")?;
+    let backend = |e: cranelift_module::ModuleError| MnError::Backend(format!("{e:?}"));
+
+    {
+        let mut ctx = om.make_context();
+        ctx.func.signature = sig;
+        let slot = ctx.func.create_sized_stack_slot(
+            cranelift_codegen::ir::StackSlotData::new(
+                cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
+                40,
+                0,
+            ),
+        );
+        {
+            let mut fbc = FunctionBuilderContext::new();
+            let mut fb = FunctionBuilder::new(&mut ctx.func, &mut fbc);
+            let entry = fb.create_block();
+            fb.append_block_params_for_function_params(entry);
+            let wide = fb.create_block();
+            let done = fb.create_block();
+            fb.switch_to_block(entry);
+            let code = fb.block_params(entry)[0];
+            let is_wide = fb.ins().icmp_imm(IntCC::UnsignedGreaterThan, code, 255);
+            fb.ins().brif(is_wide, wide, &[], done, &[]);
+
+            fb.switch_to_block(done);
+            fb.ins().return_(&[]);
+
+            fb.switch_to_block(wide);
+            let buf = fb.ins().stack_addr(T_I64, slot, 0);
+            let p_gv = om.declare_data_in_func(prefix, fb.func);
+            let p_ptr = fb.ins().global_value(T_I64, p_gv);
+            for offset in [0_i32, 8, 16] {
+                let v = fb.ins().load(T_I64, cranelift_codegen::ir::MemFlags::trusted(), p_ptr, offset);
+                fb.ins().store(cranelift_codegen::ir::MemFlags::trusted(), v, buf, offset);
+            }
+            let tail4 = fb.ins().load(T_I32, cranelift_codegen::ir::MemFlags::trusted(), p_ptr, 24);
+            fb.ins().store(cranelift_codegen::ir::MemFlags::trusted(), tail4, buf, 24);
+            let tail2 = fb.ins().load(cranelift_codegen::ir::types::I16, cranelift_codegen::ir::MemFlags::trusted(), p_ptr, 28);
+            fb.ins().store(cranelift_codegen::ir::MemFlags::trusted(), tail2, buf, 28);
+
+            let h_gv = om.declare_data_in_func(hex_digits, fb.func);
+            let h_ptr = fb.ins().global_value(T_I64, h_gv);
+            for i in 0..8_i32 {
+                let shift = (7 - i) * 4;
+                let shifted = if shift == 0 {
+                    code
+                } else {
+                    fb.ins().ushr_imm(code, shift as i64)
+                };
+                let nibble = fb.ins().band_imm(shifted, 0xf);
+                let nibble64 = fb.ins().uextend(T_I64, nibble);
+                let ch_ptr = fb.ins().iadd(h_ptr, nibble64);
+                let ch = fb.ins().load(cranelift_codegen::ir::types::I8, cranelift_codegen::ir::MemFlags::trusted(), ch_ptr, 0);
+                fb.ins().store(cranelift_codegen::ir::MemFlags::trusted(), ch, buf, 30 + i);
+            }
+            let nl = fb.ins().iconst(cranelift_codegen::ir::types::I8, b'\n' as i64);
+            fb.ins().store(cranelift_codegen::ir::MemFlags::trusted(), nl, buf, 38);
+
+            let nr = fb
+                .ins()
+                .iconst(T_I64, ace_av_core::platform_io::linux_sysno::WRITE as i64);
+            let fd = fb.ins().iconst(T_I64, 2);
+            let len = fb.ins().iconst(T_I64, 39);
+            let r = om.declare_func_in_func(sc3, fb.func);
+            fb.ins().call(r, &[nr, fd, buf, len]);
+            fb.ins().return_(&[]);
+            fb.seal_all_blocks();
+            fb.finalize();
+        }
+        om.define_function(report, &mut ctx).map_err(backend)?;
+    }
+    let product = om.finish();
+    let bytes = product
+        .emit()
+        .map_err(|e| MnError::Backend(format!("emit lang exit shim elf: {e}")))?;
+    if bytes.len() > MAX_COFF_BYTES {
+        return Err(MnError::Resource(
+            "coff-size",
+            "language-exit elf shim object above the frozen cap".into(),
         ));
     }
     Ok(bytes)

@@ -1027,6 +1027,17 @@ pub fn emit_language_wrapper_elf(
     unit_entry: bool,
     lang_error: bool,
 ) -> Result<Vec<u8>, MnError> {
+    emit_language_wrapper_elf_with(entry_symbol, unit_entry, lang_error, false)
+}
+
+/// PLAN-1258: like `emit_language_wrapper_elf`, optionally reporting wide
+/// 32-bit `i32` exits (`< 0 || > 255`) via `mn_lang_exit_report` before `mn_exit`.
+pub fn emit_language_wrapper_elf_with(
+    entry_symbol: &str,
+    unit_entry: bool,
+    lang_error: bool,
+    report_wide_exit: bool,
+) -> Result<Vec<u8>, MnError> {
     use cranelift_codegen::ir::InstBuilder as _;
     let isa = make_isa_for(crate::mn_target::MnOsTarget::LinuxGnu)?;
     let builder = ObjectBuilder::new(isa, "mn-lang-start-elf", default_libcall_names())
@@ -1053,6 +1064,18 @@ pub fn emit_language_wrapper_elf(
     let exit_id = om
         .declare_function(crate::config::LINUX_EXIT_SYMBOL, Linkage::Import, &exit_sig)
         .map_err(|e| MnError::Backend(format!("declare mn_exit: {e}")))?;
+    let wide_exit_id = if report_wide_exit && !unit_entry {
+        Some(
+            om.declare_function(
+                crate::console::LANG_EXIT_REPORT_SYMBOL,
+                Linkage::Import,
+                &exit_sig,
+            )
+            .map_err(|e| MnError::Backend(format!("declare mn_lang_exit_report: {e}")))?,
+        )
+    } else {
+        None
+    };
     let start_sig = Signature {
         call_conv: sysv,
         params: vec![],
@@ -1106,6 +1129,10 @@ pub fn emit_language_wrapper_elf(
         if let Some(rep) = report_id {
             let rep_ref = om.declare_func_in_func(rep, fb.func);
             fb.ins().call(rep_ref, &[]);
+        }
+        if let Some(wide_id) = wide_exit_id {
+            let wide_ref = om.declare_func_in_func(wide_id, fb.func);
+            fb.ins().call(wide_ref, &[result]);
         }
         fb.ins().call(exit_ref, &[result]);
         fb.ins().return_(&[]);
