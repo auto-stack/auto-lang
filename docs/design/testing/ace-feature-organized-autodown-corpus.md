@@ -194,6 +194,7 @@ FC-01..07按当前门的目标范围执行：AV计划只做AV和共同结构/义
 | [PLAN-1265](../../plans/archive/1265-ace-linux-language-generic-instances-methods.md#8-执行步骤) | 泛型实例化与模板方法，61 个 Case，183 启用 / 0 跳过 | 183 PASS / 0 FAIL / 0 SKIP；零代码修改；分两包 542.02+556.36 MiB、`tar\|ssh` 45.71+42.75s、Aunix 2.39+2.37s |
 | [PLAN-1266](../../plans/archive/1266-ace-linux-language-generic-collections-dispatch.md#8-执行步骤) | 泛型集合、Spec 分派与记录模板，50 个 Case，147 启用 / 2 跳过 | 147 PASS / 0 FAIL / 2 SKIP（`D-1144-01` owner `PLAN-1068`）；1 未声明 `ac-direct`（`closure-shared-capture-counts`）；零代码修改；分两包 616.69+492.75 MiB、`tar\|ssh` 52.01+35.69s、Aunix 2.89+1.64s |
 | [PLAN-1267](../../plans/archive/1267-ace-linux-language-async-scheduler.md#8-执行步骤) | 异步、任务与 Actor 调度（`17_async/tasks-actors.case.ad`），42 个 Case，105 启用 / 19 跳过 | 105 PASS / 0 FAIL / 19 SKIP（`D-1181-01` 已关闭）；交付 Linux `no_std` `ace-sched-runtime` + `sched` ELF 臂 + A2R `a2x.program-exit` 诊断；单包 668.16 MiB、`tar\|ssh` 50.85s、Aunix 4.012s |
+| [PLAN-1268](../../plans/archive/1268-ace-linux-language-comptime-metadata-composition.md#8-执行步骤) | 编译期、属性与普通语言组合，45 个 Case，124 启用 / 5 跳过 / 2 仅旧 VM | 124 PASS / 0 FAIL / 5 SKIP（`D-1144-C1`/`D-1144-01` owner `PLAN-1068`）；2 仅旧 VM `20_permission` Windows `2/2 PASS`；零代码修改；分两包 553.54+434.09 MiB、`tar\|ssh` 36.03+29.14s、Aunix 3.086+0.614s；普通语言核心全族收口 |
 
 本轮用现行 `auto-case migration-inventory --schema-version 2` 对 `language.suite.ad` 做只读投影。全量 715 个 Case、1812 项已声明三端检查，包含 115 项具名跳过。过去两批触达的当前作者范围含 72 个 Case，现行检查数 178。其余 **643 个 Case、1522 项已启用三端检查、112 项具名跳过**。其中 70 个 Case 只有旧 VM 检查，纳入权限、旧标准库及 FFI 专项。各 Plan 在开工时按冻结修订重算，不能以历史分母覆盖新增义务。
 
@@ -215,7 +216,7 @@ FC-01..07按当前门的目标范围执行：AV计划只做AV和共同结构/义
 | [PLAN-1265](../../plans/archive/1265-ace-linux-language-generic-instances-methods.md) | 泛型实例化与模板方法（已归档，`2a8b6ae456`） | 61 | 61 / 61 / 61 | 0 | 0 |
 | [PLAN-1266](../../plans/archive/1266-ace-linux-language-generic-collections-dispatch.md) | 泛型集合、Spec 分派与记录模板（已归档，`22d6df1613`） | 50 | 50 / 47 / 50 | 2 | 0 |
 | [PLAN-1267](../../plans/archive/1267-ace-linux-language-async-scheduler.md) | 异步、任务与 Actor 调度（已归档，`644d0344c3`） | 42 | 42 / 23 / 40 | 19 | 0 |
-| [PLAN-1268](../../plans/1268-ace-linux-language-comptime-metadata-composition.md) | 编译期、属性与普通语言组合 | 45 | 43 / 38 / 43 | 5 | 2 |
+| [PLAN-1268](../../plans/archive/1268-ace-linux-language-comptime-metadata-composition.md) | 编译期、属性与普通语言组合（已归档，`209a6625bb`） | 45 | 43 / 38 / 43 | 5 | 2 |
 | [PLAN-1269](../../plans/1269-ace-linux-language-legacy-stdlib.md) | 旧标准库语言兼容 | 54 | 0 / 0 / 0 | 0 | 54 |
 | [PLAN-1270](../../plans/1270-ace-linux-language-python-context.md) | Python 调用、上下文与值桥接 | 25 | 25 / 3 / 3 | 22 | 0 |
 | [PLAN-1271](../../plans/1271-ace-linux-language-python-numerics.md) | Python 数值、切片与第三方库 | 45 | 45 / 0 / 0 | 45 | 0 |
@@ -225,5 +226,5 @@ FC-01..07按当前门的目标范围执行：AV计划只做AV和共同结构/义
 ### 跨批义务与退出
 
 - PLAN-1258 已归档（`ac0afcb9ed`），完成 `D-1251-01` 关闭、基础模块 87 项兼容回跑（87/87 PASS）与 `av.parity.1079.overflow-is-not-wrap` 复核（`av`/`a2r` PASS、`ac-direct` 维持 `D-1144-C4` 具名跳过，owner `PLAN-1068`）。PLAN-1262 已归档（`150db7abab`），已复核旧全局绑定跳过 `av.parity.1122.legacy-global`（`av`/`a2r` PASS、`ac-direct` 维持 `D-1144-C1`，owner `PLAN-1068`）。PLAN-1269 承接 CSV RFC4180 跳过。PLAN-1267 已归档（`644d0344c3`），交付 Linux `no_std` 调度运行时与 `sched` ELF 臂并关闭 `D-1181-01`（`17_async` 105 PASS / 0 FAIL / 19 SKIP）。
-- PLAN-1268 收口普通语言组合及核心矩阵。Python 两批先校验目标运行时桥接，再校验数值和库依赖。旧标准库批复用 [PLAN-1063](../../plans/archive/1063-ace-stdlib-linux-deferred-validation.md) 的已交证据并补 canonical 旧 VM 差额。
+- PLAN-1268 已归档（`209a6625bb`），收口普通语言核心及组合矩阵（124 PASS / 0 FAIL / 5 SKIP；`20_permission` 2/2 PASS）。Python 两批先校验目标运行时桥接，再校验数值和库依赖。旧标准库批复用 [PLAN-1063](../../plans/archive/1063-ace-stdlib-linux-deferred-validation.md) 的已交证据并补 canonical 旧 VM 差额。
 - PLAN-1272 在普通语言、旧标准库和 Python 专项交付后接入 Rust/C FFI。最终在同一冻结语料上逐项对账已交回执、补查新增义务，并关闭所有适用必验项。旧 VM 用例以原声明的兼容义务验收，缺少 AV/AC/A2R 声明的后端须按合同核定适用性。具名跳过、平台支持边界及未执行状态须各有证据。完成后交给独立的 Iced/wgpu Hello World、AGE 验证。
