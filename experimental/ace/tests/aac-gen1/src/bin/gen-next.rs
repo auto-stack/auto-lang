@@ -39,7 +39,21 @@ enum Entry {
 
 fn main() {
     let mut args = std::env::args_os().skip(1);
-    let parent = PathBuf::from(args.next().unwrap_or_default());
+    let first = args.next().unwrap_or_default();
+    if first == "--blake3" {
+        let target = PathBuf::from(args.next().unwrap_or_default());
+        match digest_file(&target) {
+            Ok(h) => {
+                println!("{h}");
+                return;
+            }
+            Err(e) => {
+                eprintln!("gen-next --blake3: {e}");
+                std::process::exit(1);
+            }
+        }
+    }
+    let parent = PathBuf::from(first);
     let child = PathBuf::from(args.next().unwrap_or_default());
     let budget_secs: u64 = match args.next() {
         Some(value) => value
@@ -157,8 +171,69 @@ fn run(
     let project_inputs = read_project_inputs(&project, &inventory)
         .map_err(|e| ("gen-next.io", format!("hash project inputs: {e}")))?;
 
+    let entry_tag = match entry {
+        Entry::Boot => "boot",
+        Entry::Compiler => "compiler",
+    };
+    let cache_dir = std::env::var_os("ACE_GEN_NEXT_CACHE_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
+    let seed_dir = std::env::var_os("ACE_GEN_NEXT_SEED_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
+
     // 1. Parent-generation Auto compiler over the whole S, project mode.
-    let (abc, compile_ms) = compile_project(&compile, &project, &inventory_text, child, budget)?;
+    let stage1_key = digest_parts(
+        "gen-next.stage1.abc.v1",
+        [
+            compile_digest.as_bytes().as_slice(),
+            project_inputs.source.as_bytes().as_slice(),
+            project_inputs.grammar.as_bytes().as_slice(),
+            project_inputs.stdlib.as_bytes().as_slice(),
+            entry_tag.as_bytes(),
+        ],
+    )
+    .to_hex()
+    .to_string();
+    let (abc, compile_ms) = if let Some(ref cache_root) = cache_dir {
+        if let Some(cached_abc) = load_stage1_cache(cache_root, &stage1_key) {
+            write_stage1_outputs(child, &cached_abc)
+                .map_err(|e| ("gen-next.io", format!("write cached stage1 outputs: {e}")))?;
+            eprintln!(
+                "[gen-next] stage1 cache-hit key={stage1_key} abc={}B",
+                cached_abc.len()
+            );
+            (cached_abc, 0)
+        } else if let Some(seed_abc) = seed_dir
+            .as_deref()
+            .and_then(|seed| load_verified_seed(seed, &compile_digest, &project_inputs))
+        {
+            if let Err(e) = store_stage1_cache(cache_root, &stage1_key, &seed_abc) {
+                eprintln!("[gen-next] stage1 seed cache-store skipped: {e}");
+            }
+            write_stage1_outputs(child, &seed_abc)
+                .map_err(|e| ("gen-next.io", format!("write seed stage1 outputs: {e}")))?;
+            eprintln!(
+                "[gen-next] stage1 seed-hit key={stage1_key} from={}",
+                seed_dir.as_ref().unwrap().display()
+            );
+            (seed_abc, 0)
+        } else {
+            let (abc, compile_ms) =
+                compile_project(&compile, &project, &inventory_text, child, budget)?;
+            if let Err(e) = store_stage1_cache(cache_root, &stage1_key, &abc) {
+                eprintln!("[gen-next] stage1 cache-store skipped: {e}");
+            } else {
+                eprintln!(
+                    "[gen-next] stage1 cache-store key={stage1_key} abc={}B",
+                    abc.len()
+                );
+            }
+            (abc, compile_ms)
+        }
+    } else {
+        compile_project(&compile, &project, &inventory_text, child, budget)?
+    };
     if project_inputs
         != read_project_inputs(&project, &inventory)
             .map_err(|e| ("gen-next.io", format!("recheck project inputs: {e}")))?
@@ -246,31 +321,91 @@ fn run(
             .collect(),
         initializers: module.init.clone(),
     };
-    let bridge =
-        ace_aac_bridge::Client::new(&bridge_exe).map_err(|e| ("gen-next.bridge", e.to_string()))?;
-    let (response, bytes) = bridge
-        .run(&request, &abc)
-        .map_err(|e| ("gen-next.bridge", e.to_string()))?;
-    let ace_aac_bridge::Outcome::Objects {
-        units,
-        wrapper,
-        runtime,
-        ..
-    } = response.outcome
-    else {
-        return Err((
-            "gen-next.bridge",
-            format!("not an object bundle: {:?}", response.outcome),
-        ));
+    let stage2_key = digest_parts(
+        "gen-next.stage2.bridge.v1",
+        [
+            request_digest.as_bytes().as_slice(),
+            bridge_digest.as_bytes().as_slice(),
+        ],
+    )
+    .to_hex()
+    .to_string();
+    let (unit_specs, wrapper_symbol, runtime, bytes) = if let Some(ref cache_root) = cache_dir {
+        if let Some(cached) = load_stage2_cache(cache_root, &stage2_key) {
+            eprintln!(
+                "[gen-next] stage2 cache-hit key={stage2_key} units={} bytes={}",
+                cached.units.len(),
+                cached.bytes.len()
+            );
+            (cached.units, cached.wrapper_symbol, cached.runtime, cached.bytes)
+        } else {
+            let bridge = ace_aac_bridge::Client::new(&bridge_exe)
+                .map_err(|e| ("gen-next.bridge", e.to_string()))?;
+            let (response, bytes) = bridge
+                .run(&request, &abc)
+                .map_err(|e| ("gen-next.bridge", e.to_string()))?;
+            let ace_aac_bridge::Outcome::Objects {
+                units,
+                wrapper,
+                runtime,
+                ..
+            } = response.outcome
+            else {
+                return Err((
+                    "gen-next.bridge",
+                    format!("not an object bundle: {:?}", response.outcome),
+                ));
+            };
+            let unit_specs: Vec<(String, u32)> =
+                units.into_iter().map(|u| (u.symbol, u.len)).collect();
+            if let Err(e) = store_stage2_cache(
+                cache_root,
+                &stage2_key,
+                &unit_specs,
+                &wrapper.symbol,
+                runtime,
+                &bytes,
+            ) {
+                eprintln!("[gen-next] stage2 cache-store skipped: {e}");
+            } else {
+                eprintln!(
+                    "[gen-next] stage2 cache-store key={stage2_key} units={} bytes={}",
+                    unit_specs.len(),
+                    bytes.len()
+                );
+            }
+            (unit_specs, wrapper.symbol, runtime, bytes)
+        }
+    } else {
+        let bridge = ace_aac_bridge::Client::new(&bridge_exe)
+            .map_err(|e| ("gen-next.bridge", e.to_string()))?;
+        let (response, bytes) = bridge
+            .run(&request, &abc)
+            .map_err(|e| ("gen-next.bridge", e.to_string()))?;
+        let ace_aac_bridge::Outcome::Objects {
+            units,
+            wrapper,
+            runtime,
+            ..
+        } = response.outcome
+        else {
+            return Err((
+                "gen-next.bridge",
+                format!("not an object bundle: {:?}", response.outcome),
+            ));
+        };
+        let unit_specs: Vec<(String, u32)> =
+            units.into_iter().map(|u| (u.symbol, u.len)).collect();
+        (unit_specs, wrapper.symbol, runtime, bytes)
     };
     let mut remaining = bytes.as_slice();
     let mut objects = Vec::new();
-    for object in units {
-        let Some((unit, rest)) = remaining.split_at_checked(object.len as usize) else {
+    for (symbol, len) in unit_specs {
+        let Some((unit, rest)) = remaining.split_at_checked(len as usize) else {
             return Err(("gen-next.bridge", "truncated object bundle".into()));
         };
         objects.push(ace_native::link_driver::ObjectInput {
-            name: object.symbol,
+            name: symbol,
             bytes: unit.to_vec(),
         });
         remaining = rest;
@@ -289,7 +424,7 @@ fn run(
     let image = ace_native::link_driver::link_only_with_stack(
         &objects,
         remaining,
-        &wrapper.symbol,
+        &wrapper_symbol,
         &child.join("link"),
         &libraries,
         "aac1054-gen-next",
@@ -608,6 +743,158 @@ fn check_boot_exit(observed: i32) -> Result<(), (&'static str, String)> {
     Ok(())
 }
 
+fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let tmp = path.with_extension(format!("tmp.{}", std::process::id()));
+    std::fs::write(&tmp, bytes)?;
+    if path.exists() {
+        let _ = std::fs::remove_file(path);
+    }
+    std::fs::rename(&tmp, path)
+}
+
+fn write_stage1_outputs(child: &Path, abc: &[u8]) -> std::io::Result<()> {
+    std::fs::write(child.join("s.abc"), abc)?;
+    std::fs::write(
+        child.join("compile-report.txt"),
+        format!("MIR aac.base-mir/1 {}\n", abc.len()),
+    )
+}
+
+fn load_stage1_cache(cache_root: &Path, key: &str) -> Option<Vec<u8>> {
+    let dir = cache_root.join("stage1");
+    let meta_bytes = std::fs::read(dir.join(format!("{key}.json"))).ok()?;
+    let meta: serde_json::Value = serde_json::from_slice(&meta_bytes).ok()?;
+    let expected = meta.get("abc_blake3")?.as_str()?;
+    let abc = std::fs::read(dir.join(format!("{key}.abc"))).ok()?;
+    if blake3::hash(&abc).to_hex().as_str() != expected {
+        return None;
+    }
+    Some(abc)
+}
+
+fn store_stage1_cache(cache_root: &Path, key: &str, abc: &[u8]) -> std::io::Result<()> {
+    let dir = cache_root.join("stage1");
+    let meta = serde_json::json!({
+        "abc_blake3": blake3::hash(abc).to_hex().to_string(),
+        "abc_len": abc.len(),
+    });
+    write_atomic(&dir.join(format!("{key}.abc")), abc)?;
+    write_atomic(
+        &dir.join(format!("{key}.json")),
+        serde_json::to_vec_pretty(&meta)
+            .map_err(std::io::Error::other)?
+            .as_slice(),
+    )
+}
+
+fn load_verified_seed(
+    seed_dir: &Path,
+    compile_digest: &blake3::Hash,
+    project_inputs: &ProjectInputs,
+) -> Option<Vec<u8>> {
+    let manifest = std::fs::read_to_string(seed_dir.join("compile.manifest")).ok()?;
+    let mut lines = manifest.lines();
+    let _fp = lines.next()?;
+    let _child_digest = lines.next()?;
+    let seed_compile_digest = lines.next()?.trim();
+    if seed_compile_digest != compile_digest.to_hex().as_str() {
+        return None;
+    }
+    let mut src_ok = false;
+    let mut gram_ok = false;
+    let mut std_ok = false;
+    let mut abc_expected: Option<&str> = None;
+    for line in lines {
+        if let Some(v) = line.strip_prefix("bridge-source=") {
+            src_ok = v.trim() == project_inputs.source.to_hex().as_str();
+        } else if let Some(v) = line.strip_prefix("bridge-grammar=") {
+            gram_ok = v.trim() == project_inputs.grammar.to_hex().as_str();
+        } else if let Some(v) = line.strip_prefix("bridge-stdlib=") {
+            std_ok = v.trim() == project_inputs.stdlib.to_hex().as_str();
+        } else if let Some(v) = line.strip_prefix("abc=") {
+            abc_expected = Some(v.trim());
+        }
+    }
+    if !(src_ok && gram_ok && std_ok) {
+        return None;
+    }
+    let abc_expected = abc_expected?;
+    let seed_abc = std::fs::read(seed_dir.join("s.abc")).ok()?;
+    if blake3::hash(&seed_abc).to_hex().as_str() != abc_expected {
+        return None;
+    }
+    Some(seed_abc)
+}
+
+struct CachedStage2 {
+    units: Vec<(String, u32)>,
+    wrapper_symbol: String,
+    runtime: ace_aac_bridge::NativeRuntime,
+    bytes: Vec<u8>,
+}
+
+fn load_stage2_cache(cache_root: &Path, key: &str) -> Option<CachedStage2> {
+    let dir = cache_root.join("stage2");
+    let meta_bytes = std::fs::read(dir.join(format!("{key}.meta.json"))).ok()?;
+    let meta: serde_json::Value = serde_json::from_slice(&meta_bytes).ok()?;
+    let expected = meta.get("bytes_blake3")?.as_str()?;
+    let wrapper_symbol = meta.get("wrapper_symbol")?.as_str()?.to_string();
+    let runtime: ace_aac_bridge::NativeRuntime =
+        serde_json::from_value(meta.get("runtime")?.clone()).ok()?;
+    let units_arr = meta.get("units")?.as_array()?;
+    let mut units = Vec::with_capacity(units_arr.len());
+    for item in units_arr {
+        let pair = item.as_array()?;
+        if pair.len() != 2 {
+            return None;
+        }
+        let sym = pair[0].as_str()?.to_string();
+        let len = pair[1].as_u64()? as u32;
+        units.push((sym, len));
+    }
+    let bytes = std::fs::read(dir.join(format!("{key}.bin"))).ok()?;
+    if blake3::hash(&bytes).to_hex().as_str() != expected {
+        return None;
+    }
+    Some(CachedStage2 {
+        units,
+        wrapper_symbol,
+        runtime,
+        bytes,
+    })
+}
+
+fn store_stage2_cache(
+    cache_root: &Path,
+    key: &str,
+    units: &[(String, u32)],
+    wrapper_symbol: &str,
+    runtime: ace_aac_bridge::NativeRuntime,
+    bytes: &[u8],
+) -> std::io::Result<()> {
+    let dir = cache_root.join("stage2");
+    let units_json: Vec<serde_json::Value> = units
+        .iter()
+        .map(|(sym, len)| serde_json::json!([sym, len]))
+        .collect();
+    let meta = serde_json::json!({
+        "units": units_json,
+        "wrapper_symbol": wrapper_symbol,
+        "runtime": runtime,
+        "bytes_blake3": blake3::hash(bytes).to_hex().to_string(),
+    });
+    write_atomic(&dir.join(format!("{key}.bin")), bytes)?;
+    write_atomic(
+        &dir.join(format!("{key}.meta.json")),
+        serde_json::to_vec_pretty(&meta)
+            .map_err(std::io::Error::other)?
+            .as_slice(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -671,5 +958,53 @@ mod tests {
         assert!(super::check_boot_exit(expected).is_ok());
         let failure = super::check_boot_exit(expected ^ 1).unwrap_err();
         assert_eq!(failure.0, "gen-next.boot");
+    }
+
+    #[test]
+    fn stage1_cache_roundtrip_and_tamper_rejection() {
+        let root = ace_aac_gen1_conformance::scratch("gen-next-stage1-cache");
+        let key = "test-stage1-key";
+        let payload = b"MIR-ABC-PAYLOAD-12345";
+        super::store_stage1_cache(&root, key, payload).expect("store stage1 cache");
+        assert_eq!(
+            super::load_stage1_cache(&root, key).as_deref(),
+            Some(payload.as_slice())
+        );
+        std::fs::write(root.join("stage1").join(format!("{key}.abc")), b"TAMPERED")
+            .expect("tamper abc");
+        assert!(
+            super::load_stage1_cache(&root, key).is_none(),
+            "tampered stage1 cache must be rejected"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn stage2_cache_roundtrip_and_tamper_rejection() {
+        let root = ace_aac_gen1_conformance::scratch("gen-next-stage2-cache");
+        let key = "test-stage2-key";
+        let units = vec![("u1".to_string(), 4u32), ("u2".to_string(), 3u32)];
+        let bytes = b"OBJ1OBJ".to_vec();
+        super::store_stage2_cache(
+            &root,
+            key,
+            &units,
+            "main_wrapper",
+            ace_aac_bridge::NativeRuntime::Collections,
+            &bytes,
+        )
+        .expect("store stage2 cache");
+        let loaded = super::load_stage2_cache(&root, key).expect("load stage2 cache");
+        assert_eq!(loaded.units, units);
+        assert_eq!(loaded.wrapper_symbol, "main_wrapper");
+        assert_eq!(loaded.runtime, ace_aac_bridge::NativeRuntime::Collections);
+        assert_eq!(loaded.bytes, bytes);
+        std::fs::write(root.join("stage2").join(format!("{key}.bin")), b"TAMPER2")
+            .expect("tamper bin");
+        assert!(
+            super::load_stage2_cache(&root, key).is_none(),
+            "tampered stage2 cache must be rejected"
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

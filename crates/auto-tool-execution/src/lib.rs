@@ -684,11 +684,20 @@ pub trait PipePoll {
 
 #[cfg(windows)]
 impl<T: std::os::windows::io::AsRawHandle> PipePoll for T {
-    fn poll_ready(&self, _slice: Duration) -> bool {
+    fn poll_ready(&self, slice: Duration) -> bool {
         // 读端:peek 有数据才就绪(EOF 由 owned_closed 判定);写端:
         // 同步句柄无就绪查询,恒"可尝试"(阻塞写由 owned 终止解除;
         // 非拥有方持读端的极端情形由 stop_and_join 具名 PipesHeld)。
-        pipe_wait::read_ready(pipe_wait::as_handle(self)).unwrap_or(true)
+        match pipe_wait::read_ready(pipe_wait::as_handle(self)) {
+            Ok(true) => true,
+            Ok(false) => {
+                if !slice.is_zero() {
+                    std::thread::sleep(slice.min(Duration::from_millis(10)));
+                }
+                false
+            }
+            Err(_) => true,
+        }
     }
 }
 
