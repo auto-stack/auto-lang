@@ -121,11 +121,11 @@
 | `std.httpfile` | `http` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.net.*` |
 | `std.httpclient` | `http` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.net.*` |
 | `std.httpserver` | `http` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.net.*` |
-| `std.http` | `http` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.net.*` |
+| `std.http` | `http` (opt-in) | supported | `avc/http` | `avrs/http` | supported | supported | supported | supported | `platform.net.*` |
 | `std.sysplat_sig` | `signal` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.signal` |
 | `std.signal` | `signal` (opt-in) | supported | `avc/signal` | `avrs/signal` | supported | supported | supported | supported | `platform.signal` |
 | `std.sysplat_netpoll` | `netpoll` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.net.read` |
-| `std.netpoll` | `netpoll` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.net.read` |
+| `std.netpoll` | `netpoll` (opt-in) | supported | `avc/netpoll` | `avrs/netpoll` | supported | supported | supported | supported | `platform.net.read` |
 | `std.sysplat_thread` | `thread` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.thread` |
 | `std.sysplat_atomic` | `thread` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.atomic` |
 | `std.atomic` | `thread` (opt-in) | supported | `avc/atomic` | `avrs/atomic` | supported | supported | supported | supported | `platform.atomic` |
@@ -160,6 +160,7 @@
 | `stdlib/ace/avc/{fsx,info,tty,signal,atomic}.c.at` | `lstat_kind`/`set_readonly`/`hard_link`/`cpu_count`/`page_size`/`isatty`/`cols`/`SIGINT`/`Interlocked*` + `process` `popen` 管道 | `wave13a_avc_l1_1289` |
 | `stdlib/ace/avrs/{str,math,file,env,time,process,entropy}.rs.at` | AV/Rust 核心/系统/进程/熵原语（Windows + Linux musl） | `avrs_stdlib_1114` + `project_ffi_1247` + Linux VM |
 | `stdlib/ace/avrs/{thread,atomic,udp,ipc,dns,dl,fsx,info,signal,tty}.rs.at` | AV/Rust 并发/原子/UDP/IPC/DNS/DL/FSX/Info/Signal/TTY 原语（保留 `tls`） | `wave13b_avrs_l1_1290` |
+| `stdlib/ace/avc/{netpoll,http}.c.at` & `stdlib/ace/avrs/{netpoll,http}.rs.at` | `netpoll` loopback readiness (`WSAPoll`/TCP) + `http` loopback HTTP/1.1 200（`AV/C` 20 + `AV/Rust` 24 L1 齐平） | `wave13c_avc_avrs_net_http_1291` |
 
 ## 4. L4 场景装配 Profile 与裸机体积基线（`stdlib_matrix_audit_1235` 实测）
 

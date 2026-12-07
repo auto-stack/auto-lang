@@ -118,8 +118,8 @@ fn avc_1219_v01_avc_contract_faces_and_fs_process_time_dll() {
     assert_eq!(
         mods,
         vec![
-            "atomic", "dl", "dns", "env", "fs", "fsx", "info", "io", "ipc", "net", "process",
-            "rand", "signal", "sqlite_c", "thread", "time", "tty", "udp"
+            "atomic", "dl", "dns", "env", "fs", "fsx", "http", "info", "io", "ipc", "net",
+            "netpoll", "process", "rand", "signal", "sqlite_c", "thread", "time", "tty", "udp"
         ]
     );
 
@@ -127,8 +127,8 @@ fn avc_1219_v01_avc_contract_faces_and_fs_process_time_dll() {
     let mut session = open_delivered_avc_session(
         &root,
         &[
-            "atomic", "dl", "dns", "env", "fs", "fsx", "info", "io", "ipc", "net", "process",
-            "rand", "signal", "sqlite_c", "thread", "time", "tty", "udp",
+            "atomic", "dl", "dns", "env", "fs", "fsx", "http", "info", "io", "ipc", "net",
+            "netpoll", "process", "rand", "signal", "sqlite_c", "thread", "time", "tty", "udp",
         ],
         1,
     )

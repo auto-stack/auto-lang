@@ -2,7 +2,7 @@
 
 > 由 `scripts/gen_ace_stdlib_api_docs.py` 从 `stdlib/ace/{asm,sys,avc}/*.at` 确定性生成；
 > `python scripts/gen_ace_stdlib_api_docs.py --check` 强制校验零漂移（PLAN-1235）。
-> 统计：共 **167** 个模块文件、**2320** 个公开导出函数/原型。
+> 统计：共 **171** 个模块文件、**2324** 个公开导出函数/原型。
 
 
 ## 1. L0/L2/L3 纯 Auto 装配模块（`stdlib/ace/asm/`，零 OS 依赖）
@@ -3281,6 +3281,20 @@ int avc_fsx_set_readonly(const uint8_t* data, uint64_t len, int32_t ro)
 int avc_fsx_hard_link(const uint8_t* data, uint64_t len)
 ```
 
+### `avc/http` (`stdlib/ace/avc/http.at`)
+
+> PLAN-1291 T-02: AV/C stdlib `http` contract face.
+
+_（无公开导出函数）_
+
+### `avc/http` (`stdlib/ace/avc/http.c.at`)
+
+> PLAN-1291 T-02: AV/C `http` C provider fragment (loopback HTTP/1.1 Server + Client). --- HEADER ---
+
+```auto
+int avc_http_loopback_get_status(const uint8_t* data, uint64_t len)
+```
+
 ### `avc/info` (`stdlib/ace/avc/info.at`)
 
 > PLAN-1289 T-02: AV/C stdlib `info` contract face (public API record).
@@ -3341,6 +3355,22 @@ _（无公开导出函数）_
 bool avc_net_parse_ipv4_ok(const uint8_t* data, uint64_t len)
 int avc_net_ipv4_octet(const uint8_t* data, uint64_t len, int32_t idx)
 int avc_net_tcp_probe_closed(const uint8_t* data, uint64_t len, int32_t port)
+```
+
+### `avc/netpoll` (`stdlib/ace/avc/netpoll.at`)
+
+> PLAN-1291 T-02: AV/C stdlib `netpoll` contract face.
+
+_（无公开导出函数）_
+
+### `avc/netpoll` (`stdlib/ace/avc/netpoll.c.at`)
+
+> PLAN-1291 T-02: AV/C `netpoll` C provider fragment (Windows WSAPoll + POSIX poll). --- HEADER ---
+
+```auto
+int avc_netpoll_flag_read(const uint8_t* data, uint64_t len)
+int avc_netpoll_flag_write(const uint8_t* data, uint64_t len)
+int avc_netpoll_loopback_ready(const uint8_t* data, uint64_t len, int32_t timeout_ms)
 ```
 
 ### `avc/process` (`stdlib/ace/avc/process.at`)

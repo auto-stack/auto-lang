@@ -599,3 +599,40 @@ fn stdlib_autodown_1288_sys_coverage_exact() {
         expected.len()
     );
 }
+
+#[test]
+fn stdlib_autodown_1291_ffi_parity_coverage() {
+    let stdlib_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../../stdlib/ace");
+    let collect_mods = |dir: &str, suffix: &str| -> BTreeSet<String> {
+        std::fs::read_dir(stdlib_root.join(dir))
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter_map(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .strip_suffix(suffix)
+                    .map(str::to_string)
+            })
+            .collect()
+    };
+    let avc = collect_mods("avc", ".c.at");
+    let avrs = collect_mods("avrs", ".rs.at");
+    assert_eq!(avc.len(), 20, "avc modules: {avc:?}");
+    assert_eq!(avrs.len(), 24, "avrs modules: {avrs:?}");
+    for m in [
+        "atomic", "dl", "dns", "env", "fsx", "http", "info", "ipc", "net", "netpoll", "process",
+        "rand", "signal", "thread", "time", "tty", "udp",
+    ] {
+        assert!(avc.contains(m), "avc missing `{m}`");
+        assert!(avrs.contains(m), "avrs missing `{m}`");
+    }
+    assert!(avc.contains("fs") && avc.contains("sqlite_c"));
+    assert!(avrs.contains("file") && avrs.contains("tls"));
+    let parity_case = corpus_root().join("ffi/avc_avrs_l1_parity.case.ad");
+    assert!(parity_case.is_file(), "missing {}", parity_case.display());
+    eprintln!(
+        "[stdlib_autodown_1291] FFI L1 parity PASS: avc={} modules, avrs={} modules",
+        avc.len(),
+        avrs.len()
+    );
+}
