@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1283
-status: executing                # drafting → executing → execution_done → reviewed → archived
+status: archived                 # drafting → executing → execution_done → reviewed → archived
 plan_revision: 1
 feature_name: m2-wave11a-glob-diff-template-wcwidth
 author: []
@@ -58,12 +58,19 @@ total_steps: 7
 ## 3. 执行步骤
 
 - [x] `T-01`: (`work`) 创建 `D:/autostack/.wt/lang-1283/auto-lang`（分支 `plan-1283-dev`）及 `D:/autostack/plan-artifacts/plan-1283/`。
-- [ ] `T-02`: (`work`) 编写 `stdlib/ace/asm/{glob,diff,template,wcwidth}.at`。
-- [ ] `T-03`: (`work`) 接线 `stdlib.rs`、`source-query`、`cap_profile.rs`、`ace-six-backend-matrix.md`、`stdlib_a2c_a2ts_1256.rs`，并运行 `gen_ace_stdlib_api_docs.py`。
-- [ ] `T-04`: (`work`) 编写 `wave11a_devtools_1283.rs` 并跑通全量验证门禁。
-- [ ] `T-05`: (`review`) 独立复审。
-- [ ] `T-06`: (`merge`) `--ff-only` 合入 `master`、归档 `PLAN-1283`、同步 Design 75 与 Roadmap §45、执行 `wt-guard.ps1` 并清理 worktree 与 `plan-artifacts/plan-1283`。
+- [x] `T-02`: (`work`) 编写 `stdlib/ace/asm/{glob,diff,template,wcwidth}.at`。
+- [x] `T-03`: (`work`) 接线 `stdlib.rs`、`source-query`、`cap_profile.rs`、`ace-six-backend-matrix.md`、`stdlib_a2c_a2ts_1256.rs`，并运行 `gen_ace_stdlib_api_docs.py`。
+- [x] `T-04`: (`work`) 编写 `wave11a_devtools_1283.rs` 并跑通全量验证门禁。
+- [x] `T-05`: (`review`) 独立复审。
+- [x] `T-06`: (`merge`) `--ff-only` 合入 `master`、归档 `PLAN-1283`、同步 Design 75 与 Roadmap §45、执行 `wt-guard.ps1` 并清理 worktree 与 `plan-artifacts/plan-1283`。
 
 ## 4. 复审与验证记录
 
 - `stage: new` | `plan_id: PLAN-1283` | `plan_revision: 1` | `outcome: pass`
+- `stage: work/review/merge` | 代码提交 `f0bcb912a8`（`--ff-only` 合入 `master`）：
+  - `gen_ace_stdlib_api_docs.py --check`：OK（`130784 bytes`）。
+  - `cargo test -p ace-core stdlib::tests`：4/4 PASS。
+  - `wave11a_devtools_1283`：PASS（`wave11a_glob_diff` `AC PE_BYTES=219648 <= 524288`、`wave11a_tpl_wc` 均通过 `AV`/`AC`/`A2R`/`A2PY`/`A2C`/`A2TS` 六端实跑，零 OS DLL）。
+  - `stdlib_matrix_audit_1235`：3/3 PASS（`modules=126`）。
+  - `stdlib_1256_all_`：PASS（`81/81` `stdlib_assembled_files`）。
+  - `cargo t ace-stdlib`：PASS。
