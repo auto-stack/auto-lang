@@ -260,6 +260,15 @@ pub fn run_check_observed(
     // constructs; without the list a capability verdict cannot be made).
     if let Some(av) = check.options.probe_av.as_ref() {
         request["caps"] = serde_json::json!(av.caps);
+        if let Some(foreign) = &av.foreign {
+            if let Ok(root) = std::env::var("ACE_AV_PROVIDER_ROOT") {
+                request["foreign"] = serde_json::json!({
+                    "kind": foreign.kind,
+                    "provider": foreign.provider,
+                    "artifact_root": root,
+                });
+            }
+        }
     }
     if case.files.len() > 1 {
         request["project"] = serde_json::json!({
@@ -376,6 +385,7 @@ pub fn run_check_observed(
             // never an unowned adapter error.
             let closure_env = code == "gen1.bridge"
                 && (detail.contains("closure-env unit") || detail.contains("EnvGet"));
+            let foreign_python = code == "gen1.scope.foreign-python";
             let (phase, gap) = if resource {
                 (
                     Some("compile"),
@@ -413,6 +423,16 @@ pub fn run_check_observed(
                         family: "native",
                         code: "gen1.native-closure-env".into(),
                         owner: "PLAN-972",
+                        detail: format!("{code}: {detail}"),
+                    }),
+                )
+            } else if foreign_python {
+                (
+                    Some("foreign"),
+                    Some(GapNote {
+                        family: "ffi",
+                        code: "AC-SCOPE-PYTHON".into(),
+                        owner: "PLAN-1164",
                         detail: format!("{code}: {detail}"),
                     }),
                 )
@@ -505,6 +525,21 @@ fn option_gap_from(
         });
     }
     if let Some(foreign) = &av.foreign {
+        if foreign.kind == "python" || foreign.provider == "py" {
+            return Some(GapNote {
+                family: "ffi",
+                code: "AC-SCOPE-PYTHON".into(),
+                owner: "PLAN-1164",
+                detail: "ruling (PLAN-1164): Python foreign provider (use.py) is outside direct native AC PE scope; owned by AV and A2PY lanes (docs/specs/auto-ac/project.md)".into(),
+            });
+        }
+        if matches!(
+            (foreign.kind.as_str(), foreign.provider.as_str()),
+            ("rust", "f0_text") | ("c", "parity1093_c")
+        ) && std::env::var_os("ACE_AV_PROVIDER_ROOT").is_some()
+        {
+            return None;
+        }
         return Some(GapNote {
             family: "ffi",
             code: "gen1.option.foreign".into(),
@@ -963,8 +998,15 @@ fn judge_ran(
     let observations = Observations::parse(outcome, faces)?;
     let mut mismatches = Vec::new();
     let mut gap: Option<GapNote> = None;
-    let trap = numeric_trap(outcome, observed);
-    if let Some((code, message)) = trap {
+    let lang_diag = outcome["evidence"]
+        .get("lang_diagnostic")
+        .and_then(|d| Some((d.get("code")?.as_str()?, d.get("message")?.as_str()?)));
+    let trap = if lang_diag.is_none() {
+        numeric_trap(outcome, observed)
+    } else {
+        None
+    };
+    if let Some((code, message)) = lang_diag.or(trap) {
         mismatches.extend(diagnostic_mismatches(
             Stage::Run,
             code,
@@ -1456,6 +1498,8 @@ fn stated_diagnostic(code: &str, head: &str) -> Option<(Stage, String)> {
         && code != "type-mismatch"
         && code != "type-arity-mismatch"
         && code != "ambiguous-candidates"
+        && code != "unsolved-variable"
+        && code != "host.unauthorized"
     {
         return None;
     }

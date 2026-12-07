@@ -20,8 +20,11 @@ pub fn local_slot() int { return 1 }
 pub fn temporary_slot() int { return 2 }
 // A MIR-only temporary whose lane names the enclosing list.
 pub fn list_place_slot() int { return 3 }
+pub fn owned_parameter_slot() int { return 4 }
 pub fn constant_instruction() int { return 1 }
 pub fn copy_instruction() int { return 2 }
+// AV opcode 0x0A (CLONE) — deep-clone of an owned value (or RecordView -> Record).
+pub fn clone_instruction() int { return 10 }
 // AV opcode 0x0B (MOVE) — transfer of an owned value; kills the source.
 pub fn move_instruction() int { return 11 }
 pub fn binary_instruction() int { return 3 }
@@ -54,6 +57,8 @@ pub fn str_to_owned_instruction() int { return 24 }
 pub fn str_slice_instruction() int { return 22 }
 pub fn str_concat_instruction() int { return 23 }
 pub fn str_cmp_instruction() int { return 25 }
+pub fn str_upper_instruction() int { return 0x53 }
+pub fn str_lower_instruction() int { return 0x59 }
 // PLAN-1068 T-16: AV opcode 0x1E (LIST_LEN), collections profile only.
 pub fn list_len_instruction() int { return 30 }
 // AV opcode 0x20 (LIST_GET): dst, base, index.
@@ -75,12 +80,14 @@ pub fn variant_guard_instruction() int { return 41 }
 pub fn variant_project_instruction() int { return 42 }
 pub fn numeric_conversion_instruction() int { return 0x3A }
 pub fn platform_call_instruction() int { return 0x3C }
+pub fn foreign_call_instruction() int { return 0x36 }
 // PLAN-1142 T-05: module global cells (PLAN-960 wire opcodes 0x38/0x39).
 // GLOBAL_GET writes the cell into `dst`; GLOBAL_SET stores the `second`
 // operand slot into the `first` cell index (its `dst` word is unused, the
 // same shape the av-core verifier accepts).
 pub fn global_get_instruction() int { return 0x38 }
 pub fn global_set_instruction() int { return 0x39 }
+pub fn global_take_instruction() int { return 0x4D }
 pub fn global_layout_stride() int { return 4 }
 pub fn global_initializer_mode() int { return 2 }
 
@@ -109,6 +116,7 @@ pub fn call_closure_instruction() int { return 0x33 }
 // (the av-core env_get layout: u32 dst, u16 field).
 pub fn env_get_instruction() int { return 0x34 }
 // AV opcode 0x24 (LIST_REMOVE): dst, base, index.
+pub fn list_insert_instruction() int { return 34 }
 pub fn list_set_instruction() int { return 35 }
 pub fn list_remove_instruction() int { return 36 }
 // AV opcode 0x1D (LIST_NEW); the list lane rides the first operand word.
@@ -117,9 +125,30 @@ pub fn char_to_codepoint_instruction() int { return 26 }
 pub fn char_from_codepoint_instruction() int { return 27 }
 pub fn str_from_char_instruction() int { return 76 }
 pub fn text_display_instruction() int { return 0x3F }
+pub fn sched_spawn_instruction() int { return 0x41 }
+pub fn sched_send_instruction() int { return 0x42 }
+pub fn sched_ask_instruction() int { return 0x43 }
+pub fn sched_reply_instruction() int { return 0x44 }
+pub fn sched_stop_instruction() int { return 0x45 }
+pub fn sched_sleep_instruction() int { return 0x46 }
+pub fn sched_await_instruction() int { return 0x47 }
+pub fn sched_go_instruction() int { return 0x48 }
+pub fn sched_recv_instruction() int { return 0x49 }
+pub fn sched_port_instruction() int { return 0x4A }
+pub fn sched_stopping_instruction() int { return 0x4B }
+pub fn sched_future_instruction() int { return 0x54 }
+pub fn sched_detach_instruction() int { return 0x55 }
+pub fn sched_singleton_instruction() int { return 0x56 }
+
+pub fn is_sched_instruction(op int) bool {
+    return (op >= 0x41 && op <= 0x4B) || (op >= 0x54 && op <= 0x56)
+}
 pub fn jump_terminator() int { return 16 }
 pub fn branch_terminator() int { return 17 }
 pub fn return_terminator() int { return 18 }
+pub fn lang_fail_terminator() int { return 64 }
+pub fn invoke_terminator() int { return 80 }
+pub fn raise_terminator() int { return 82 }
 
 // Wire type tags (ABC): 0=I32 1=Bool 2=Fn 3=I64 4=U64 5=F32 6=F64 7=Record
 // 8=Char 9=Str 10=StrView 11=MutRef 12=RecordView 19=I8 20=U8 21=U32.

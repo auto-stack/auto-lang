@@ -3,8 +3,8 @@
 use ace_aac_syntax_conformance::run_global_hir_admission;
 use ace_aac_syntax_conformance::{
     observe_hir_publication, observe_project_inventory, run_base_mir_case, run_base_mir_control,
-    run_core_hir_case, run_core_hir_project, run_core_hir_sys_project, run_semantic_case,
-    run_semantic_project, run_type_case, run_type_project,
+    run_core_hir_case, run_core_hir_project, run_core_hir_sys_project, run_instance_project,
+    run_semantic_case, run_semantic_project, run_type_case, run_type_project,
 };
 
 fn observe(source: &str) -> String {
@@ -2299,4 +2299,113 @@ fn main() int {
         let report = run_base_mir_case(invalid.as_bytes()).expect_err("invalid record field mapping");
         assert!(report.contains("ERROR bind.arguments "), "{report}");
     }
+}
+
+#[test]
+fn plan1252_t02a_f3_self_reassignment_and_f11_unknown_explicit_type_arg() {
+    let self_assign = r#"type Counter {
+    value int
+    fn reset() int {
+        self = Counter { value: 0 }
+        return self.value
+    }
+}
+fn main() int { return 0 }"#;
+    let err = run_base_mir_case(self_assign.as_bytes()).expect_err("whole-receiver self assignment");
+    assert!(err.contains("ERROR "), "{err}");
+
+    let unknown_iarg = "fn id<T>(x T) T { return x }\nfn main() int {\n    let x = 1\n    return id<NoSuchType>(x)\n}\n";
+    let (report, _) = run_instance_project(&[("main", unknown_iarg)]).expect("instance project");
+    assert!(
+        report.starts_with("ERROR type.unresolved"),
+        "F-11 must emit named diagnostic instead of internal.semantic: {report}"
+    );
+}
+
+#[test]
+fn plan1252_t02a_f13_shadowing_and_declaration_before_use() {
+    let source = r#"fn id<T>(x T) T { return x }
+fn main() int {
+    let x = 42
+    let first = id(x)
+    if (true) {
+        let x = true
+        if (!id(x)) { return 1 }
+    }
+    let y = id(x)
+    return y
+}"#;
+    assert!(run_base_mir_case(source.as_bytes()).is_ok(), "{source}");
+
+    let sibling_blocks = r#"fn id<T>(x T) T { return x }
+fn main() int {
+    if (false) {
+        let x = true
+        if (!id(x)) { return 1 }
+    }
+    let x = 42
+    let res = id(x)
+    if (true) {
+        let x = true
+        if (!id(x)) { return 2 }
+    }
+    return res
+}"#;
+    assert!(run_base_mir_case(sibling_blocks.as_bytes()).is_ok(), "{sibling_blocks}");
+}
+
+#[test]
+fn plan1252_t02a_f14_cross_module_same_short_name_and_body_import() {
+    let a_util = "pub type Box<T> { a T }\n";
+    let b_util = "pub type Box<T> { b T }\n";
+    let helper = r#"use a.util.Box
+pub fn wrap<T>(v T) int {
+    let box Box<T> = Box { a: v }
+    return 42
+}"#;
+    let main = r#"use b.util.Box
+use app.helper.wrap
+fn main() int {
+    let other = Box<bool> { b: true }
+    if (!other.b) { return 1 }
+    return wrap(1)
+}"#;
+    let modules = [
+        ("main", main),
+        ("a/util", a_util),
+        ("b/util", b_util),
+        ("helper", helper),
+    ];
+    let (report, sheet) = run_instance_project(&modules).expect("cross-module same-short-name");
+    assert!(report.starts_with("aac.type-report/1\n"), "{report}\n{sheet}");
+    assert!(sheet.contains("Box_bool"), "{sheet}");
+    assert!(sheet.contains("Box_i32"), "{sheet}");
+}
+
+#[test]
+fn plan1252_t02a_spec_bounds_and_inherited_specs() {
+    let inherited = r#"spec Base { fn value() int }
+spec Derived: Base {}
+type Num as Derived { fn value() int { return 42 } }
+fn get<T has Base>(x T) int { return x.value() }
+fn main() int { return get(Num()) }"#;
+    assert!(run_base_mir_case(inherited.as_bytes()).is_ok(), "{inherited}");
+
+    let unclaimed = r#"spec Base { fn value() int { return 42 } }
+spec Derived: Base {}
+type Num as Derived {}
+type Other { fn value() int { return 42 } }
+fn get<T has Base>(x T) int { return x.value() }
+fn main() int { return get(Other()) }"#;
+    let (bad, _) = run_instance_project(&[("main", unclaimed)]).expect("unclaimed bound check");
+    assert!(bad.starts_with("ERROR source.instances-bound "), "{bad}");
+    assert!(bad.contains(" resolve"), "{bad}");
+}
+
+#[test]
+fn plan1252_t02b1_ext_on_builtin_rejected_at_parse() {
+    let source = "ext float {\n    fn `+`(rhs float) float { return .v + rhs }\n}\nfn main() int { return 0 }\n";
+    let report = observe(source);
+    assert!(report.starts_with("ERROR source.unsupported "), "{report}");
+    assert!(report.contains("parse `ext` is not part of this source profile"), "{report}");
 }

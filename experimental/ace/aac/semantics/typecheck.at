@@ -5,6 +5,7 @@ use app.paged.paged_new
 use app.paged.paged_push
 use app.paged.paged_set
 use std.bytes.decode_utf8
+use app.types.iterator_kind
 use app.binding.bind_budget
 use app.binding.bind_immutable
 use app.binding.builtin_std_origin
@@ -18,6 +19,9 @@ use app.binding.call_mapping_stride
 use app.binding.call_parameter_slots
 use app.binding.call_postfix
 use app.binding.console_print_kind
+use app.binding.sched_intrinsic_kind
+use app.binding.fail_ref
+use app.binding.rethrow_ref
 use app.binding.constant_decl
 use app.binding.decl_category
 use app.binding.decl_name
@@ -111,6 +115,9 @@ use app.types.result_kind
 use app.types.type_kind
 use app.types.type_second
 use app.types.unit_type
+use app.types.u32_type
+use app.types.i64_type
+use app.types.u64_type
 
 pub fn type_unknown() int { return -20 }
 pub fn type_operator() int { return -21 }
@@ -163,13 +170,14 @@ pub fn object_duplicate_error() int { return -122 }
 pub fn operator_unbound() int { return -123 }
 pub fn numeric_record_mismatch() int { return -124 }
 pub fn operator_method_call() int { return -125 }
+pub fn mut_receiver_place_error() int { return -128 }
 
 // The type an `ext` block extends, through its `ty` name.
 fn ext_owner_type(pg List<int>, ast List<List<int>>, links List<List<int>>, uses List<List<int>>, ext_row int) int {
     let ty = child_with_role(pg, ast, links, ext_row, "ty")
     if (ty < 0) { return -1 }
     let target = paged_get(uses, ty)
-    if (target < 0 || target >= row_count(ast) || kind(pg, ast, target) != "type-item") { return -1 }
+    if (target < 0 || target >= row_count(ast) || (kind(pg, ast, target) != "type-item" && kind(pg, ast, target) != "enum-item")) { return -1 }
     return target
 }
 
@@ -354,7 +362,8 @@ fn concrete_annotation(pg List<int>, ast List<List<int>>, links List<List<int>>,
         if (inner < 0) { return "" }
     }
     for (kind(pg, ast, inner) == "type-arg" || kind(pg, ast, inner) == "type-arg-tail") {
-        let sub = first_child(links, inner)
+        var sub = first_child(links, inner)
+        if (sub >= 0 && kind(pg, ast, sub) == "comma") { sub = next_sibling(links, sub) }
         if (sub < 0) { return "" }
         inner = sub
     }
@@ -435,6 +444,69 @@ fn actual_arg_spelling(pg List<int>, ast List<List<int>>, links List<List<int>>,
     }
     return ""
 }
+fn resolve_alias_spelling(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, name Str, depth int, fuel List<int>, deadline i64) Str {
+    if (depth > 6) { return lane_spelling_of(name) }
+    var row = 0
+    let count = row_count(ast)
+    for (row < count) {
+        if (!take_step(fuel, deadline)) { return "" }
+        if (kind(pg, ast, row) == "type-item") {
+            let decl_name = child_with_role(pg, ast, links, row, "name")
+            if (decl_name >= 0 && spelling(src, ast, decl_name) == name) {
+                let target = alias_target(pg, ast, links, row)
+                if (target >= 0) {
+                    return explicit_node_spelling(pg, ast, links, src, target, depth + 1, fuel, deadline)
+                }
+            }
+        }
+        row = row + 1
+    }
+    return lane_spelling_of(name)
+}
+
+fn explicit_node_spelling(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, node int, depth int, fuel List<int>, deadline i64) Str {
+    var inner = node
+    if (kind(pg, ast, inner) == "instance-arg") {
+        let ann = child_with_kind(pg, ast, links, inner, "ann-ty")
+        if (ann >= 0) { inner = ann }
+    }
+    if (kind(pg, ast, inner) == "ann-ty") {
+        let generic = child_with_role(pg, ast, links, inner, "generic")
+        if (generic >= 0) { inner = generic } else {
+            let ty = child_with_role(pg, ast, links, inner, "ty")
+            if (ty >= 0) { inner = ty } else { inner = first_child(links, inner) }
+        }
+        if (inner < 0) { return "" }
+    }
+    for (kind(pg, ast, inner) == "type-arg" || kind(pg, ast, inner) == "type-arg-tail") {
+        var sub = first_child(links, inner)
+        if (sub >= 0 && kind(pg, ast, sub) == "comma") { sub = next_sibling(links, sub) }
+        if (sub < 0) { return "" }
+        inner = sub
+    }
+    if (kind(pg, ast, inner) == "generic-ty") {
+        let head = child_with_role(pg, ast, links, inner, "name")
+        let args = child_with_role(pg, ast, links, inner, "args")
+        if (head < 0 || args < 0) { return "" }
+        var out = spelling(src, ast, head)
+        var child = first_child(links, args)
+        for (child >= 0) {
+            if (!take_step(fuel, deadline)) { return "" }
+            let arg_kind = kind(pg, ast, child)
+            if (arg_kind == "type-arg" || arg_kind == "type-arg-tail") {
+                let one = explicit_node_spelling(pg, ast, links, src, child, depth + 1, fuel, deadline)
+                if (one.len() == 0) { return "" }
+                out = out + "_" + lane_spelling_of(one)
+            }
+            child = next_sibling(links, child)
+        }
+        return out
+    }
+    let text = spelling(src, ast, inner)
+    if (text.len() == 0) { return "" }
+    return resolve_alias_spelling(pg, ast, links, src, text, depth, fuel, deadline)
+}
+
 // The verify-stage check over every explicit type application in the source.
 pub fn verify_explicit_applications(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, errors List<int>, fuel List<int>, deadline i64) int {
     // Names live in one flat byte arena; each lookup walks a stride-2
@@ -505,9 +577,7 @@ pub fn verify_explicit_applications(pg List<int>, ast List<List<int>>, links Lis
                                 if (arg_kind == "instance-arg-tail") { one = first_child(links, child) }
                                 if (one < 0) { ok = false }
                                 else {
-                                    let ty = child_with_role(pg, ast, links, one, "ty")
-                                    var text = ""
-                                    if (ty >= 0) { text = lane_spelling_of(spelling(src, ast, ty)) }
+                                    let text = explicit_node_spelling(pg, ast, links, src, one, 0, fuel, deadline)
                                     let bytes = utf8_bytes(text)
                                     paged_push(explicit, paged_len(explicit_arena))
                                     paged_push(explicit, bytes.len())
@@ -560,12 +630,12 @@ fn method_owner_type(pg List<int>, ast List<List<int>>, links List<List<int>>, u
     var at = parent(ast, method_row)
     for (at >= 0) {
         let k = kind(pg, ast, at)
-        if (k == "type-item") { return at }
+        if (k == "type-item" || k == "enum-item") { return at }
         if (k == "ext-item") {
             let ty = child_with_role(pg, ast, links, at, "ty")
             if (ty >= 0) {
                 let target = paged_get(uses, ty)
-                if (target >= 0 && kind(pg, ast, target) == "type-item") { return target }
+                if (target >= 0 && (kind(pg, ast, target) == "type-item" || kind(pg, ast, target) == "enum-item")) { return target }
             }
             return -1
         }
@@ -627,25 +697,29 @@ fn unwrap_ident_use(pg List<int>, ast List<List<int>>, links List<List<int>>, us
     return -1
 }
 
-fn record_has_owned_field(ast List<List<int>>, declarations List<List<int>>, facts List<List<int>>, types List<List<int>>, owner int) bool {
+fn record_has_owned_field(pg List<int>, ast List<List<int>>, links List<List<int>>, declarations List<List<int>>, facts List<List<int>>, types List<List<int>>, owner int) bool {
     let end = end_of(ast, owner)
     var r = owner + 1
     for (r < row_count(ast) && start_of(ast, r) < end) {
         if (decl_category(declarations, r) == field_decl() && field_owner(ast, r) == owner) {
-            let lane = paged_get(facts, r)
-            if (lane == owned_text_type() || (lane > 0 && type_kind(types, lane) == list_kind())) { return true }
+            let ann = annotation_of(pg, ast, links, r)
+            if (ann < 0 || paged_get(facts, ann) != text_view_type()) {
+                let lane = paged_get(facts, r)
+                if (lane == owned_text_type() || (lane > 0 && type_kind(types, lane) == list_kind())) { return true }
+            }
         }
         r = r + 1
     }
     return false
 }
 
-fn record_has_view_field(ast List<List<int>>, declarations List<List<int>>, facts List<List<int>>, owner int) bool {
+fn record_has_view_field(pg List<int>, ast List<List<int>>, links List<List<int>>, declarations List<List<int>>, facts List<List<int>>, owner int) bool {
     let end = end_of(ast, owner)
     var r = owner + 1
     for (r < row_count(ast) && start_of(ast, r) < end) {
         if (decl_category(declarations, r) == field_decl() && field_owner(ast, r) == owner) {
-            if (paged_get(facts, r) == text_view_type()) { return true }
+            let ann = annotation_of(pg, ast, links, r)
+            if (paged_get(facts, r) == text_view_type() || (ann >= 0 && paged_get(facts, ann) == text_view_type())) { return true }
         }
         r = r + 1
     }
@@ -825,6 +899,40 @@ fn matching_operator(node_kind Str) bool {
     return arithmetic || comparison || boolean || bits
 }
 
+fn unwrap_none_ident(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, node int) int {
+    var cur = node
+    var uw = 0
+    for (cur >= 0 && uw < 8) {
+        let ck = kind(pg, ast, cur)
+        if (ck == "ident") {
+            if (spelling(src, ast, cur) == "None") { return cur }
+            break
+        }
+        if (ck == "expr" || ck == "unary-expr" || ck == "postfix-expr" || ck == "atom-expr" || ck == "condition-expr" || ck == "condition-unary" || ck == "condition-postfix" || ck == "condition-atom") {
+            let fc = first_child(links, cur)
+            if (fc < 0 || next_sibling(links, fc) >= 0) { break }
+            cur = fc
+            uw = uw + 1
+        } else {
+            break
+        }
+    }
+    return -1
+}
+
+fn fill_none_chain(pg List<int>, ast List<List<int>>, links List<List<int>>, facts List<List<int>>, node int, lane int) int {
+    var cur = node
+    var uw = 0
+    for (cur >= 0 && uw < 8) {
+        paged_set(facts, cur, lane)
+        let ck = kind(pg, ast, cur)
+        if (ck == "ident") { return 0 }
+        cur = first_child(links, cur)
+        uw = uw + 1
+    }
+    return 0
+}
+
 fn binary_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, facts List<List<int>>, types List<List<int>>, row int, op Str, fuel List<int>, deadline i64) int {
     let lhs = first_child(links, row)
     if (lhs < 0) { return 0 }
@@ -834,6 +942,16 @@ fn binary_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src Lis
     if (rhs < 0) { return 0 }
     let left = paged_get(facts, lhs)
     let right = paged_get(facts, rhs)
+    if (op == "eq" || op == "ne") {
+        if (left > 0 && type_kind(types, left) == option_kind() && unwrap_none_ident(pg, ast, links, src, rhs) >= 0) {
+            fill_none_chain(pg, ast, links, facts, rhs, left)
+            return boolean_type()
+        }
+        if (right > 0 && type_kind(types, right) == option_kind() && unwrap_none_ident(pg, ast, links, src, lhs) >= 0) {
+            fill_none_chain(pg, ast, links, facts, lhs, right)
+            return boolean_type()
+        }
+    }
     if (left == 0 || right == 0) { return 0 }
     let left_text = left == owned_text_type() || left == text_view_type()
     let right_text = right == owned_text_type() || right == text_view_type()
@@ -957,7 +1075,8 @@ fn array_type(pg List<int>, ast List<List<int>>, links List<List<int>>, facts Li
     for (at >= 0) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
         if (kind(pg, ast, at) == tail_name) {
-            let element = child_with_kind(pg, ast, links, at, element_name.clone())
+            var element = child_with_kind(pg, ast, links, at, element_name.clone())
+            if (element < 0 && !auto_elements) { element = child_with_kind(pg, ast, links, at, "array-conditional-elem") }
             if (element < 0) { return type_value() }
             var actual = paged_get(facts, element)
             if (actual == 0) { actual = conditional_element_lane(pg, ast, links, facts, element) }
@@ -997,7 +1116,7 @@ fn wrapped_value(pg List<int>, ast List<List<int>>, links List<List<int>>, facts
     return paged_get(facts, first)
 }
 
-fn member_definition(pg List<int>, ast List<List<int>>, src List<List<int>>, declarations List<List<int>>, owner int, token int, static_receiver bool, fuel List<int>, deadline i64) int {
+fn member_definition(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, owner int, token int, static_receiver bool, fuel List<int>, deadline i64) int {
     let name = spelling(src, ast, token)
     let end = end_of(ast, owner)
     var row = owner + 1
@@ -1006,8 +1125,9 @@ fn member_definition(pg List<int>, ast List<List<int>>, src List<List<int>>, dec
         let category = decl_category(declarations, row)
         if (category == field_decl() || category == method_decl()) {
             let form = parent(ast, row)
-            var enclosing_type = field_owner(ast, row)
-            if (category == method_decl() && enclosing_type >= 0) { enclosing_type = parent(ast, enclosing_type) }
+            var enclosing_type = -1
+            if (category == field_decl()) { enclosing_type = field_owner(ast, row) }
+            if (category == method_decl()) { enclosing_type = method_owner_type(pg, ast, links, uses, row) }
             if (enclosing_type == owner && spelling(src, ast, decl_name(declarations, row)) == name) {
                 if (category == field_decl() && !static_receiver) { return row }
                 if (category == method_decl()) {
@@ -1017,6 +1137,22 @@ fn member_definition(pg List<int>, ast List<List<int>>, src List<List<int>>, dec
             }
         }
         row = row + 1
+    }
+    var erow = 0
+    for (erow < row_count(ast)) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        if (decl_category(declarations, erow) == method_decl() && kind(pg, ast, decl_name(declarations, erow)) != "op-name") {
+            let form = parent(ast, erow)
+            let wrapper = parent(ast, form)
+            let ext_row = parent(ast, wrapper)
+            if (ext_row >= 0 && kind(pg, ast, ext_row) == "ext-item" && ext_owner_type(pg, ast, links, uses, ext_row) == owner) {
+                if (spelling(src, ast, decl_name(declarations, erow)) == name) {
+                    let is_static = kind(pg, ast, form) == "static-method"
+                    if (is_static == static_receiver) { return erow }
+                }
+            }
+        }
+        erow = erow + 1
     }
     return type_member()
 }
@@ -1068,7 +1204,7 @@ fn spec_member_type(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
 // member two claims provide is the oracle's ambiguous-candidates.
 fn claimed_member_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, facts List<List<int>>, types List<List<int>>, owner int, token int, fuel List<int>, deadline i64) int {
     var claims = paged_new()
-    let listed = claimed_specs(pg, ast, links, owner, claims, fuel, deadline)
+    let listed = claimed_specs(pg, ast, links, src, owner, claims, fuel, deadline)
     if (listed != 0) { return listed }
     var found = 0
     var count = 0
@@ -1098,7 +1234,7 @@ fn member_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src Lis
     if (owner >= 0 && owner < row_count(ast) && kind(pg, ast, owner) == "spec-item") {
         return spec_member_type(pg, ast, links, src, facts, types, owner, token, fuel, deadline)
     }
-    let member = member_definition(pg, ast, src, declarations, owner, token, static_receiver, fuel, deadline)
+    let member = member_definition(pg, ast, links, src, declarations, uses, owner, token, static_receiver, fuel, deadline)
     if (member < 0) {
         // No own member: the type may inherit one from the specs it claims.
         if (owner >= 0 && owner < row_count(ast) && kind(pg, ast, owner) == "type-item") {
@@ -1194,8 +1330,8 @@ fn postfix_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
             continue
         }
         let cast_target = projection_target(pg, ast, links, src, part)
-        if (cast_target == owned_text_type()) {
-            if (current != char_type() && current != text_view_type() && current != owned_text_type()) { return type_operator() }
+        if (cast_target == owned_text_type() || cast_target == text_view_type()) {
+            if (current != char_type() && current != text_view_type() && current != owned_text_type() && !numeric_type(current)) { return type_operator() }
             current = owned_text_type()
             static_receiver = false
             step = next_sibling(links, step)
@@ -1269,8 +1405,11 @@ fn postfix_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
         if (type_kind(types, current) != nominal_kind()) { return 0 }
         let owner = type_first(types, current)
         if (static_receiver && kind(pg, ast, owner) == "enum-item") {
-            if (next_sibling(links, step) >= 0) { return type_member() }
-            return enum_member_type(pg, ast, links, src, declarations, uses, facts, types, current, token, fuel, deadline)
+            current = enum_member_type(pg, ast, links, src, declarations, uses, facts, types, current, token, fuel, deadline)
+            if (current <= 0) { return current }
+            static_receiver = false
+            step = next_sibling(links, step)
+            continue
         }
         // PLAN-1142 T-06: a step that carries its own call with explicit
         // instance arguments (`recv.member<T>(args)`). A member that
@@ -1279,7 +1418,7 @@ fn postfix_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
         // instance pass (this shape is not rewritten yet, so it defers).
         let explicit = child_with_role(pg, ast, links, part, "iargs")
         if (explicit >= 0) {
-            let target = member_definition(pg, ast, src, declarations, owner, token, static_receiver, fuel, deadline)
+            let target = member_definition(pg, ast, links, src, declarations, uses, owner, token, static_receiver, fuel, deadline)
             if (target >= 0) {
                 var tail = target
                 if (kind(pg, ast, target) != "fn-tail") { tail = child_with_kind(pg, ast, links, target, "fn-tail") }
@@ -1460,7 +1599,7 @@ pub fn builtin_member_call(pg List<int>, ast List<List<int>>, links List<List<in
         if (numeric_type(receiver) && receiver < f32_type() && no_call_args(pg, ast, links, args)) { return owned_text_type() }
         return -1
     }
-    if (name == "clone") {
+    if (name == "clone" || name == "to_upper" || name == "to_lower") {
         let receiver = paged_get(facts, atom)
         if (receiver == text_view_type() || receiver == owned_text_type()) {
             if (no_call_args(pg, ast, links, args)) { return owned_text_type() }
@@ -1481,7 +1620,16 @@ pub fn builtin_member_call(pg List<int>, ast List<List<int>>, links List<List<in
         }
         return -1
     }
-    if (name == "set" || name == "push" || name == "clear") {
+    if (name == "pop") {
+        let receiver = paged_get(facts, atom)
+        if (receiver > 0 && type_kind(types, receiver) == list_kind() && no_call_args(pg, ast, links, args)) {
+            let elem = type_first(types, receiver)
+            if (type_kind(types, elem) == nominal_kind()) { return elem }
+            return intern_type(types, option_kind(), elem, 0, fuel, deadline)
+        }
+        return -1
+    }
+    if (name == "set" || name == "push" || name == "clear" || name == "insert") {
         let receiver = paged_get(facts, atom)
         if (receiver <= 0 || type_kind(types, receiver) != list_kind()) { return -1 }
         let wrapper = parent(ast, call)
@@ -1493,7 +1641,7 @@ pub fn builtin_member_call(pg List<int>, ast List<List<int>>, links List<List<in
             return -1
         }
         let element = type_first(types, receiver)
-        if (name == "set") {
+        if (name == "set" || name == "insert") {
             if (two_argument_lanes(pg, ast, links, args, facts, integer_type(), element)) { return unit_type() }
             return -1
         }
@@ -1501,6 +1649,7 @@ pub fn builtin_member_call(pg List<int>, ast List<List<int>>, links List<List<in
         if (arg < 0 || child_with_kind(pg, ast, links, args, "arg-tail") >= 0) { return -1 }
         let value = first_child(links, arg)
         if (value >= 0 && fits_argument_lane(pg, ast, links, facts, value, element)) { return unit_type() }
+        if (value >= 0 && paged_get(facts, value) > 0) { return mismatch_list_element() }
         return -1
     }
     if (name == "len") {
@@ -1529,6 +1678,25 @@ pub fn builtin_member_call(pg List<int>, ast List<List<int>>, links List<List<in
     // its result must be `bool` (filter/find/any/all) or the element lane
     // (reduce's step). A wrong result lane is the resolve-stage predicate
     // rejection; an argument whose own typing is still in flight defers.
+    if (name == "to_array") {
+        let receiver = paged_get(facts, atom)
+        if (receiver > 0 && type_kind(types, receiver) == list_kind() && no_call_args(pg, ast, links, args)) { return receiver }
+        return -1
+    }
+    if (name == "map") {
+        let receiver = paged_get(facts, atom)
+        if (receiver <= 0 || type_kind(types, receiver) != list_kind()) { return -1 }
+        let arg = child_with_kind(pg, ast, links, args, "arg")
+        if (arg < 0 || child_with_kind(pg, ast, links, args, "arg-tail") >= 0) { return -1 }
+        let value = first_child(links, arg)
+        if (value < 0) { return -1 }
+        let lane = paged_get(facts, value)
+        if (lane == 0) { return 0 }
+        if (type_kind(types, lane) != function_kind()) { return mismatch_predicate() }
+        var out = type_first(types, lane)
+        if (out == text_view_type()) { out = owned_text_type() }
+        return intern_type(types, list_kind(), out, 0, fuel, deadline)
+    }
     if (name == "filter" || name == "find" || name == "any" || name == "all") {
         let receiver = paged_get(facts, atom)
         if (receiver <= 0 || type_kind(types, receiver) != list_kind()) { return -1 }
@@ -1664,6 +1832,44 @@ fn named_variant_constructor(pg List<int>, ast List<List<int>>, links List<List<
     return arm
 }
 
+fn is_fail_expr(pg List<int>, ast List<List<int>>, links List<List<int>>, uses List<List<int>>, node int) int {
+    var cur = node
+    if (cur >= 0) { if (kind(pg, ast, cur) == "expr") { cur = first_child(links, cur) } }
+    if (cur >= 0) { if (kind(pg, ast, cur) == "unary-expr") { cur = first_child(links, cur) } }
+    if (cur >= 0) { if (kind(pg, ast, cur) == "postfix-expr") { cur = first_child(links, cur) } }
+    if (cur >= 0) { if (kind(pg, ast, cur) == "atom-expr") { cur = first_child(links, cur) } }
+    if (cur < 0) { return 0 }
+    if (kind(pg, ast, cur) != "call") { return 0 }
+    let callee = direct_callee(pg, ast, links, cur)
+    if (callee < 0) { return 0 }
+    if (paged_get(uses, callee) != fail_ref() && paged_get(uses, callee) != rethrow_ref()) { return 0 }
+    return 1
+}
+
+fn fail_call(pg List<int>, ast List<List<int>>, links List<List<int>>, uses List<List<int>>, facts List<List<int>>, row int) int {
+    let callee = direct_callee(pg, ast, links, row)
+    if (callee < 0) { return -1 }
+    let ref_id = paged_get(uses, callee)
+    if (ref_id == rethrow_ref()) {
+        let arguments = call_args(pg, ast, links, row)
+        if (arguments >= 0 && (child_with_kind(pg, ast, links, arguments, "arg") >= 0 || child_with_kind(pg, ast, links, arguments, "arg-tail") >= 0)) {
+            return type_argument()
+        }
+        return unit_type()
+    }
+    if (ref_id != fail_ref()) { return -1 }
+    let arguments = call_args(pg, ast, links, row)
+    if (arguments < 0) { return type_argument() }
+    let arg = child_with_kind(pg, ast, links, arguments, "arg")
+    if (arg < 0 || child_with_kind(pg, ast, links, arguments, "arg-tail") >= 0) { return type_argument() }
+    let value = first_child(links, arg)
+    if (value < 0 || next_sibling(links, value) >= 0) { return type_argument() }
+    let lane = paged_get(facts, value)
+    if (lane == 0) { return 0 }
+    if (lane != text_view_type() && lane != owned_text_type()) { return type_argument() }
+    return unit_type()
+}
+
 // PLAN-1142 T-04: `print(value)` — exactly one positional argument of a
 // printable lane, unit result. -1 means "not the console builtin".
 fn console_print_call(pg List<int>, ast List<List<int>>, links List<List<int>>, uses List<List<int>>, facts List<List<int>>, row int) int {
@@ -1679,6 +1885,81 @@ fn console_print_call(pg List<int>, ast List<List<int>>, links List<List<int>>, 
     if (lane == 0) { return 0 }
     if (!printable_lane(lane)) { return type_argument() }
     return unit_type()
+}
+
+fn sched_expected_lane(pg List<int>, ast List<List<int>>, links List<List<int>>, declarations List<List<int>>, uses List<List<int>>, facts List<List<int>>, row int, is_await bool) int {
+    var at = parent(ast, row)
+    for (at >= 0) {
+        let k = kind(pg, ast, at)
+        if (k == "expr" || k == "unary-expr" || k == "postfix-expr" || k == "atom-expr" || k == "value" || k == "condition-expr") {
+            at = parent(ast, at)
+            continue
+        }
+        let cat = decl_category(declarations, at)
+        if (initializer_category(cat) && k != "for-in-stmt" && k != "for-range-stmt" && k != "catch-clause") {
+            let ann = child_with_role(pg, ast, links, at, "ty")
+            let known = paged_get(facts, at)
+            if (known != 0) { return known }
+            if (ann >= 0) { return 0 }
+            return integer_type()
+        }
+        if (k == "return-stmt") {
+            let fn_row = enclosing_function(pg, ast, declarations, at)
+            if (fn_row >= 0) {
+                let fn_lane = paged_get(facts, fn_row)
+                if (fn_lane != 0) { return fn_lane }
+                return 0
+            }
+            var lp = parent(ast, at)
+            for (lp >= 0 && kind(pg, ast, lp) != "lambda-expr") {
+                lp = parent(ast, lp)
+            }
+            if (lp >= 0) {
+                let lret = child_with_role(pg, ast, links, lp, "ret")
+                if (lret >= 0) {
+                    let llane = paged_get(facts, lret)
+                    if (llane != 0) { return llane }
+                    return 0
+                }
+            }
+            return integer_type()
+        }
+        if (k == "assign-stmt") {
+            let name = child_with_role(pg, ast, links, at, "name")
+            if (name >= 0) {
+                let target = paged_get(uses, name)
+                if (target >= 0) {
+                    let tlane = paged_get(facts, target)
+                    if (tlane != 0) { return tlane }
+                    return 0
+                }
+            }
+            return integer_type()
+        }
+        if (k == "expr-stmt" && is_await) { return unit_type() }
+        break
+    }
+    return integer_type()
+}
+
+fn sched_intrinsic_call(pg List<int>, ast List<List<int>>, links List<List<int>>, declarations List<List<int>>, uses List<List<int>>, facts List<List<int>>, row int) int {
+    let callee = direct_callee(pg, ast, links, row)
+    if (callee < 0) { return -1 }
+    let sk = sched_intrinsic_kind(paged_get(uses, callee))
+    if (sk == 0) { return -1 }
+    if (sk == 1 || sk == 2 || sk == 5 || sk == 9 || sk == 12 || sk == 15) { return integer_type() }
+    if (sk == 3 || sk == 4 || sk == 6 || sk == 7 || sk == 8 || sk == 10 || sk == 24) { return unit_type() }
+    if (sk == 13) { return boolean_type() }
+    if (sk == 16) { return u32_type() }
+    if (sk == 17) { return i64_type() }
+    if (sk == 18) { return u64_type() }
+    if (sk == 19) { return boolean_type() }
+    if (sk == 20) { return owned_text_type() }
+    if (sk == 21) { return f32_type() }
+    if (sk == 22) { return f64_type() }
+    if (sk == 23) { return char_type() }
+    if (sk == 11 || sk == 14) { return sched_expected_lane(pg, ast, links, declarations, uses, facts, row, sk == 14) }
+    return integer_type()
 }
 
 fn platform_callable(platform int, types List<List<int>>, fuel List<int>, deadline i64) int {
@@ -1705,7 +1986,7 @@ fn platform_callable(platform int, types List<List<int>>, fuel List<int>, deadli
 fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, external List<List<int>>, foreign_layouts List<List<int>>, facts List<List<int>>, types List<List<int>>, row int, fuel List<int>, deadline i64) int {
     let node_kind = kind(pg, ast, row)
     let category = decl_category(declarations, row)
-    if (initializer_category(category) && node_kind != "for-in-stmt" && node_kind != "for-range-stmt") {
+    if (initializer_category(category) && node_kind != "for-in-stmt" && node_kind != "for-range-stmt" && node_kind != "catch-clause") {
         let value = child_with_role(pg, ast, links, row, "value")
         if (value >= 0) {
             let lane = paged_get(facts, value)
@@ -1717,13 +1998,14 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
         }
         return 0
     }
+    if (node_kind == "catch-clause") { return owned_text_type() }
     if (node_kind == "for-in-stmt") {
         // PLAN-1068 T-14: the loop binding's type is the iterable's element.
         let iterable = child_with_role(pg, ast, links, row, "iter")
         if (iterable < 0) { return 0 }
         let lane = paged_get(facts, iterable)
         if (lane <= 0) { return 0 }
-        if (type_kind(types, lane) != list_kind()) { return type_member() }
+        if (type_kind(types, lane) != list_kind() && type_kind(types, lane) != iterator_kind()) { return type_member() }
         return type_first(types, lane)
     }
     if (node_kind == "for-range-stmt") {
@@ -1769,10 +2051,36 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
         if (owner < 0) { return 0 }
         return paged_get(facts, owner)
     }
+    if (node_kind == "take-atom") {
+        let rt = child_with_kind(pg, ast, links, row, "r-take")
+        let val = child_with_role(pg, ast, links, row, "value")
+        if (rt < 0 || val < 0) { return type_argument() }
+        let decl = paged_get(uses, rt)
+        if (decl < 0) { return type_unknown() }
+        let callee_ty = paged_get(facts, decl)
+        if (callee_ty == 0) { return 0 }
+        if (decl_category(declarations, decl) != function_decl()) { return type_argument() }
+        let params = call_parameter_slots(pg, ast, links, decl)
+        if (paged_len(params) != 1) { return type_argument() }
+        let expected = paged_get(facts, paged_get(params, 0))
+        if (expected == 0) { return 0 }
+        let actual = paged_get(facts, val)
+        if (actual == 0) { return 0 }
+        if (actual != expected) {
+            let promote = actual == text_view_type() && expected == owned_text_type() && is_text_literal(pg, ast, links, val)
+            let borrow = actual == owned_text_type() && expected == text_view_type()
+            if (!promote && !borrow) { return type_argument() }
+        }
+        return callee_ty
+    }
     if (node_kind == "call") {
         if (format_call(pg, ast, links, row)) { return format_type(pg, ast, links, facts, row, fuel, deadline) }
         let printed = console_print_call(pg, ast, links, uses, facts, row)
         if (printed != -1) { return printed }
+        let sched_ty = sched_intrinsic_call(pg, ast, links, declarations, uses, facts, row)
+        if (sched_ty != -1) { return sched_ty }
+        let failed_call = fail_call(pg, ast, links, uses, facts, row)
+        if (failed_call != -1) { return failed_call }
         let parser = builtin_u64_parse(pg, ast, links, uses, facts, row)
         if (parser >= 0) {
             let arguments = call_args(pg, ast, links, row)
@@ -1811,19 +2119,29 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
             for (item >= 0) {
                 if (!take_step(fuel, deadline)) { return bind_budget() }
                 let item_kind = kind(pg, ast, item)
+                if (item_kind == "comma") { item = next_sibling(links, item); continue }
                 if (item_kind != "expr" && item_kind != "array-elem-tail" && item_kind != "array-conditional-elem") { return type_argument() }
                 var expr = item
                 // The tail production is `comma expr`; the element is the
                 // `expr` child, never the comma.
-                if (item_kind == "array-elem-tail") { expr = child_with_kind(pg, ast, links, item, "expr") }
+                if (item_kind == "array-elem-tail") {
+                    expr = child_with_kind(pg, ast, links, item, "expr")
+                    if (expr < 0) { expr = child_with_kind(pg, ast, links, item, "array-conditional-elem") }
+                }
                 if (expr < 0) { return type_argument() }
                 var lane = paged_get(facts, expr)
                 // A conditional element names its guarded value's lane; any
                 // other element still in flight defers this check (the
                 // fixpoint revisits it once the lane lands).
-                if (lane == 0) { lane = conditional_element_lane(pg, ast, links, facts, expr) }
-                if (lane == 0) { return 0 }
-                if (lane != element) { return mismatch_list_element() }
+                if (kind(pg, ast, expr) == "array-conditional-elem") {
+                    if (lane == 0) { lane = conditional_element_lane(pg, ast, links, facts, expr) }
+                    if (lane == 0) { return 0 }
+                    if (lane != element) { return mismatch_list_element() }
+                } else {
+                    if (lane == 0) { lane = conditional_element_lane(pg, ast, links, facts, expr) }
+                    if (lane == 0) { return 0 }
+                    if (!fits_argument_lane(pg, ast, links, facts, expr, element)) { return mismatch_list_element() }
+                }
                 item = next_sibling(links, item)
             }
             return result
@@ -1953,11 +2271,14 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
                 stmt_row = next_sibling(links, stmt_row)
             }
         }
+        if (body_lane == 0 && declared_result >= 0 && paged_get(facts, declared_result) > 0) {
+            body_lane = paged_get(facts, declared_result)
+        }
         if (body_lane == 0) { return 0 }
         if (declared_result >= 0) {
             let wanted = paged_get(facts, declared_result)
             if (wanted == 0) { return 0 }
-            if (wanted != body_lane) { return mismatch_closure() }
+            if (wanted != body_lane && !(body_lane == text_view_type() && wanted == owned_text_type())) { return mismatch_closure() }
         }
         let params = child_with_role(pg, ast, links, row, "params")
         var elements = paged_new()
@@ -1993,6 +2314,29 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
     }
     if (matching_operator(node_kind.clone())) { return binary_type(pg, ast, links, src, declarations, uses, facts, types, row, node_kind, fuel, deadline) }
     if (value_wrapper(node_kind.clone())) { return wrapped_value(pg, ast, links, facts, row) }
+    if (node_kind == "int-lit") {
+        var up = parent(ast, row)
+        for (up >= 0) {
+            let uk = kind(pg, ast, up)
+            if (uk == "int-literal" || uk == "expr" || uk == "atom-expr" || uk == "unary-expr" || uk == "postfix-expr" || uk == "value") {
+                up = parent(ast, up)
+                continue
+            }
+            if (uk == "return-stmt") {
+                var lp = parent(ast, up)
+                for (lp >= 0 && kind(pg, ast, lp) != "lambda-expr") {
+                    lp = parent(ast, lp)
+                }
+                if (lp >= 0) {
+                    let lret = child_with_role(pg, ast, links, lp, "ret")
+                    if (lret >= 0 && paged_get(facts, lret) == u32_type()) {
+                        return u32_type()
+                    }
+                }
+            }
+            break
+        }
+    }
     return literal_type(src, ast, row, node_kind, fuel, deadline)
 }
 
@@ -2239,7 +2583,7 @@ fn validate_indirect(pg List<int>, ast List<List<int>>, links List<List<int>>, f
         if (arg >= 0) {
             let value = first_child(links, arg)
             if (value < 0 || chain == 0 || kind(pg, ast, value) == "named-arg") { return failure(errors, arg, type_argument()) }
-            if (paged_get(facts, value) != type_first(types, chain)) { return failure(errors, value, type_argument()) }
+            if (!fits_argument_lane(pg, ast, links, facts, value, type_first(types, chain))) { return failure(errors, value, type_argument()) }
             chain = type_second(types, chain)
         }
         child = next_sibling(links, child)
@@ -2281,10 +2625,10 @@ fn validate(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<L
             if (val >= 0) {
                 let rec_owner = list_record_index_owner(pg, ast, links, facts, types, val)
                 if (rec_owner >= 0) {
-                    if (record_has_owned_field(ast, declarations, facts, types, rec_owner)) {
+                    if (record_has_owned_field(pg, ast, links, declarations, facts, types, rec_owner)) {
                         return failure(errors, val, view_escape_error())
                     }
-                    if (qkind == "var-stmt" && record_has_view_field(ast, declarations, facts, rec_owner)) {
+                    if (qkind == "var-stmt" && record_has_view_field(pg, ast, links, declarations, facts, rec_owner)) {
                         return failure(errors, val, view_escape_error())
                     }
                 }
@@ -2342,15 +2686,19 @@ fn validate(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<L
                 let pf = call_postfix(pg, ast, links, qrow)
                 if (pf >= 0) {
                     let atom = first_child(links, pf)
+                    let first_step = next_sibling(links, atom)
+                    let chained_recv = first_step >= 0 && next_sibling(links, first_step) >= 0
                     var recv_ident = atom
                     if (recv_ident >= 0 && kind(pg, ast, recv_ident) != "ident") { recv_ident = first_child(links, recv_ident) }
-                    if (recv_ident >= 0 && kind(pg, ast, recv_ident) == "ident") {
+                    if (!chained_recv && recv_ident >= 0 && kind(pg, ast, recv_ident) == "ident") {
                         let rdecl = paged_get(uses, recv_ident)
                         if (rdecl >= 0) {
                             let rcat = decl_category(declarations, rdecl)
                             let mut_ok = rcat == local_var_decl() || rcat == global_var_decl() || (rcat == parameter_decl() && param_is_mut(pg, ast, links, rdecl))
                             if (!mut_ok) { return failure(errors, recv_ident, bind_immutable()) }
                         }
+                    } else {
+                        return failure(errors, pf, mut_receiver_place_error())
                     }
                 }
             }
@@ -2403,9 +2751,10 @@ fn validate(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<L
         let tail = paged_get(implicit_results, row)
         if (tail >= 0 && paged_get(facts, tail) != paged_get(facts, row)) {
             let tail_promote = paged_get(facts, tail) == text_view_type() && paged_get(facts, row) == owned_text_type() && is_text_literal(pg, ast, links, tail)
-            if (!tail_promote) { return failure(errors, tail, type_return()) }
+            let tail_fail = is_fail_expr(pg, ast, links, uses, tail)
+            if (!tail_promote && tail_fail == 0) { return failure(errors, tail, type_return()) }
         }
-        if ((initializer_category(category) && node_kind != "for-in-stmt" && node_kind != "for-range-stmt") || node_kind == "return-stmt" || node_kind == "assign-stmt") {
+        if ((initializer_category(category) && node_kind != "for-in-stmt" && node_kind != "for-range-stmt" && node_kind != "catch-clause") || node_kind == "return-stmt" || node_kind == "assign-stmt") {
             let value = child_with_role(pg, ast, links, row, "value")
             let actual = paged_get(facts, value)
             if (actual == 0) { return failure(errors, value, type_unknown()) }
@@ -2461,7 +2810,7 @@ fn validate(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<L
                     // The console builtin has no function type: its call is
                     // validated by `console_print_call` in `derive`.
                     let print_callee = direct_callee(pg, ast, links, row)
-                    let printed = print_callee >= 0 && console_print_kind(paged_get(uses, print_callee)) > 0
+                    let printed = print_callee >= 0 && (console_print_kind(paged_get(uses, print_callee)) > 0 || sched_intrinsic_kind(paged_get(uses, print_callee)) > 0 || paged_get(uses, print_callee) == fail_ref() || paged_get(uses, print_callee) == rethrow_ref())
                     if (!printed && builtin_member_call(pg, ast, links, src, facts, types, row, fuel, deadline) == -1) {
                         let status = validate_indirect(pg, ast, links, facts, types, row, errors, fuel, deadline)
                         if (status != 0) { return status }
@@ -2625,7 +2974,12 @@ pub fn infer_source(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
                     }
                     return failure(errors, annotation, type_unknown())
                 }
-                paged_set(facts, row, type_id)
+                var stored_lane = type_id
+                if (type_id == text_view_type()) {
+                    let decl_kind = decl_category(declarations, row)
+                    if (decl_kind == field_decl() || decl_kind == variant_decl()) { stored_lane = owned_text_type() }
+                }
+                paged_set(facts, row, stored_lane)
             } else {
                 if (category == type_decl()) {
                     let alias_site = alias_target(pg, ast, links, row)
@@ -2653,7 +3007,12 @@ pub fn infer_source(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
                 let type_id = derive(pg, ast, links, src, declarations, uses, external, foreign_layouts, facts, types, row, fuel, deadline)
                 if (type_id < 0) { return failure(errors, row, type_id) }
                 if (type_id > 0) {
-                    paged_set(facts, row, type_id)
+                    var stored_lane = type_id
+                if (type_id == text_view_type()) {
+                    let decl_kind = decl_category(declarations, row)
+                    if (decl_kind == field_decl() || decl_kind == variant_decl()) { stored_lane = owned_text_type() }
+                }
+                paged_set(facts, row, stored_lane)
                     changed = true
                 }
             }

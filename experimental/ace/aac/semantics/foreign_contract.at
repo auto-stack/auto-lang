@@ -2,11 +2,13 @@ use app.paged.paged_read_range
 use app.paged.paged_from_flat
 use app.paged.paged_get
 use app.paged.paged_len
+use app.paged.paged_new
 use app.paged.paged_push
 use app.paged.paged_set
 use app.binding.bind_budget
 use app.binding.take_step
 use app.digest.blake3_hex_bytes
+use app.foreign_json.foreign_entry_span
 use app.foreign_json.foreign_field_kind
 use app.foreign_json.foreign_field_text
 use app.foreign_json.foreign_field_true
@@ -213,7 +215,7 @@ fn provider_language(page List<List<int>>, entry Str, provider Str, language Str
     return matched
 }
 
-fn project_provider(page List<List<int>>, provider Str, language Str, module_id int, names List<List<int>>, signatures List<List<int>>, layouts List<List<int>>, fuel List<int>, deadline i64) int {
+fn project_provider(page List<List<int>>, provider Str, language Str, module_id int, names List<List<int>>, signatures List<List<int>>, layouts List<List<int>>, decl_spans List<List<int>>, fuel List<int>, deadline i64) int {
     if (paged_len(page) == 0 || paged_get(page, 0) != 91) { return foreign_authority_error() }
     var index = 0
     var owner = -1
@@ -229,8 +231,16 @@ fn project_provider(page List<List<int>>, provider Str, language Str, module_id 
             if (name.len() == 0) { return foreign_signature_error() }
             let start = paged_len(signatures)
             if (owner < 0) { owner = index }
-            let status = project_signature(page, entry, provider.clone(), owner, layouts, signatures, fuel, deadline)
+            let status = project_signature(page, entry.clone(), provider.clone(), owner, layouts, signatures, fuel, deadline)
             if (status != 0) { return status }
+            var span_pair = List<int>.new()
+            if (!foreign_entry_span(page, index, span_pair)) { return foreign_authority_error() }
+            var has_resource = 0
+            if (foreign_field_kind(page, entry + ".function.resource") == 6) { has_resource = 1 }
+            paged_push(decl_spans, start)
+            paged_push(decl_spans, span_pair.get(0))
+            paged_push(decl_spans, span_pair.get(1))
+            paged_push(decl_spans, has_resource)
             paged_push(names, module_id)
             paged_push(names, start)
             paged_push(names, name.len())
@@ -242,8 +252,13 @@ fn project_provider(page List<List<int>>, provider Str, language Str, module_id 
     return bind_budget()
 }
 
-pub fn admit_foreign_provider(bytes List<List<int>>, authority Str, provider Str, language Str, module_id int, names List<List<int>>, signatures List<List<int>>, layouts List<List<int>>, fuel List<int>, deadline i64) int {
+pub fn admit_foreign_provider_with_spans(bytes List<List<int>>, authority Str, provider Str, language Str, module_id int, names List<List<int>>, signatures List<List<int>>, layouts List<List<int>>, decl_spans List<List<int>>, fuel List<int>, deadline i64) int {
     let trusted = foreign_page_status(bytes, authority, fuel, deadline)
     if (trusted != 0) { return trusted }
-    return project_provider(bytes, provider, language, module_id, names, signatures, layouts, fuel, deadline)
+    return project_provider(bytes, provider, language, module_id, names, signatures, layouts, decl_spans, fuel, deadline)
+}
+
+pub fn admit_foreign_provider(bytes List<List<int>>, authority Str, provider Str, language Str, module_id int, names List<List<int>>, signatures List<List<int>>, layouts List<List<int>>, fuel List<int>, deadline i64) int {
+    var unused_spans = paged_new()
+    return admit_foreign_provider_with_spans(bytes, authority, provider, language, module_id, names, signatures, layouts, unused_spans, fuel, deadline)
 }

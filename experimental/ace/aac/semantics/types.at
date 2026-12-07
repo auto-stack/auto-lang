@@ -181,6 +181,11 @@ fn type_arg_at(pg List<int>, ast List<List<int>>, links List<List<int>>, node in
     return -1
 }
 
+fn stored_type(type_id int) int {
+    if (type_id == text_view_type()) { return owned_text_type() }
+    return type_id
+}
+
 pub fn apply_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, facts List<List<int>>, types List<List<int>>, row int, fuel List<int>, deadline i64) int {
     let head = child_with_role(pg, ast, links, row, "name")
     let name = spelling(src, ast, head)
@@ -201,12 +206,12 @@ pub fn apply_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src 
         }
         node = next_sibling(links, node)
     }
-    if (name == "Result" && count == 2) { return intern_type(types, result_kind(), left, right, fuel, deadline) }
+    if (name == "Result" && count == 2) { return intern_type(types, result_kind(), stored_type(left), stored_type(right), fuel, deadline) }
     if (count == 1) {
-        if (name == "Option") { return intern_type(types, option_kind(), left, 0, fuel, deadline) }
+        if (name == "Option") { return intern_type(types, option_kind(), stored_type(left), 0, fuel, deadline) }
         if (name == "Future") { return intern_type(types, future_kind(), left, 0, fuel, deadline) }
-        if (name == "Iter") { return intern_type(types, iterator_kind(), left, 0, fuel, deadline) }
-        if (name == "List") { return intern_type(types, list_kind(), left, 0, fuel, deadline) }
+        if (name == "Iter") { return intern_type(types, iterator_kind(), stored_type(left), 0, fuel, deadline) }
+        if (name == "List") { return intern_type(types, list_kind(), stored_type(left), 0, fuel, deadline) }
     }
     return 0
 }
@@ -239,8 +244,8 @@ fn annotation(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
         let inner = child_with_role(pg, ast, links, row, "inner")
         let payload = paged_get(facts, inner)
         if (payload <= 0) { return payload }
-        if (node_kind == "optional-ty") { return intern_type(types, option_kind(), payload, 0, fuel, deadline) }
-        return intern_type(types, result_kind(), payload, owned_text_type(), fuel, deadline)
+        if (node_kind == "optional-ty") { return intern_type(types, option_kind(), stored_type(payload), 0, fuel, deadline) }
+        return intern_type(types, result_kind(), stored_type(payload), owned_text_type(), fuel, deadline)
     }
     if (node_kind == "tilde-ty") {
         let inner = child_with_role(pg, ast, links, row, "generic")

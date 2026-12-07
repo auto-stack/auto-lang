@@ -10,6 +10,7 @@ use app.paged.paged_utf8_valid
 use app.atom_data.parse_transport_arena
 use app.atom_data.validate_transport_arena
 use app.base_abc.encode_base_abc
+use app.base_abc.encode_base_abc_with_foreign
 use app.base_ir.aggregate_instruction
 use app.base_ir.block_stride
 use app.base_ir.call_instruction
@@ -94,6 +95,8 @@ use app.core_records.enum_arm_payload
 use app.core_records.enum_is_single_payload
 use app.core_ops.option_project_op
 use app.core_ops.platform_call_op
+use app.core_ops.foreign_call_op
+use app.binding.external_signature
 use app.core_ops.create_closure_op
 use app.core_ops.env_get_op
 use app.core_ops.call_closure_op
@@ -113,7 +116,26 @@ use app.core_ops.text_from_char_op
 use app.core_ops.text_display_op
 use app.core_ops.console_print_op
 use app.core_ops.console_eprint_op
+use app.core_ops.sched_spawn_op
+use app.core_ops.sched_singleton_op
+use app.core_ops.sched_go_op
+use app.core_ops.sched_send_op
+use app.core_ops.sched_ask_op
+use app.core_ops.sched_reply_op
+use app.core_ops.sched_stop_op
+use app.core_ops.sched_sleep_op
+use app.core_ops.sched_future_op
+use app.core_ops.sched_detach_op
+use app.core_ops.sched_await_op
+use app.core_ops.sched_recv_op
+use app.core_ops.sched_port_op
+use app.core_ops.sched_stopping_op
+use app.binding.sched_intrinsic_kind
+use app.core_ops.str_upper_op
+use app.core_ops.str_lower_op
 use app.binding.console_print_kind
+use app.binding.fail_ref
+use app.binding.rethrow_ref
 use app.types.printable_lane
 use app.types.type_first
 use app.types.nominal_kind
@@ -129,6 +151,7 @@ use app.core_ops.equality_op
 use app.core_ops.extended_binary
 use app.core_ops.fallthrough_exit
 use app.core_ops.if_statement
+use app.core_ops.try_statement
 use app.core_ops.less_than_op
 use app.core_ops.logical_op
 use app.core_ops.conjunction_op
@@ -136,6 +159,7 @@ use app.core_ops.loop_statement
 use app.core_ops.overflow_op
 use app.core_ops.read_op
 use app.core_ops.return_exit
+use app.core_ops.lang_fail_exit
 use app.core_ops.source_binary
 use app.core_ops.statement_stride
 use app.core_ops.typed_binary_word
@@ -147,6 +171,7 @@ use app.core_ops.text_binary_word
 use app.core_ops.exact_constant_op
 use app.core_records.core_value_type
 use app.core_records.is_list
+use app.core_records.list_element_uses_place
 use app.core_records.is_option
 use app.core_records.list_element
 use app.core_records.list_marker
@@ -194,6 +219,7 @@ use app.semantic_tree.role
 use app.semantic_tree.source_id
 use app.semantic_tree.row_count
 use app.semantic_tree.spelling
+use app.semantic_tree.span_text
 use app.semantic_tree.start_of
 use app.syntax_fstr.format_text_flag
 use app.syntax_cst.join_rows
@@ -206,7 +232,9 @@ use app.types.numeric_type
 use app.types.negatable_type
 use app.core_ops.numeric_conversion_op
 use app.core_ops.list_set_op
+use app.core_ops.list_insert_op
 use app.core_ops.field_set_op
+use app.core_ops.global_take_op
 use app.base_ir.field_set_path_1
 use app.base_ir.field_set_path_2
 use app.base_ir.field_set_is_two_step
@@ -227,6 +255,7 @@ use app.types.boolean_type
 use app.types.f32_type
 use app.types.f64_type
 use app.types.integer_type
+use app.types.u32_type
 use app.types.i8_type
 use app.types.text_view_type
 use app.types.char_type
@@ -259,6 +288,13 @@ fn initialize_op() int { return 1 }
 fn assign_op() int { return 2 }
 fn immutable_slot() int { return -1 }
 fn mutable_slot() int { return -2 }
+fn catch_slot() int { return -3 }
+fn owned_param_bias() int { return 1000000 }
+fn is_owned_param_slot(slot int) bool { return slot >= owned_param_bias() }
+fn param_slot_index(slot int) int {
+    if (slot >= owned_param_bias()) { return slot - owned_param_bias() }
+    return slot
+}
 
 // Decode a source escape into the same bytes used by HIR and MIR.
 fn decode_unicode_escape(src List<List<int>>, begin int, limit int, bytes List<List<int>>) int {
@@ -559,6 +595,11 @@ fn lower_postfix_chain(pg List<int>, ast List<List<int>>, links List<List<int>>,
         var op = record_field_op()
         var data = value
         if (child_with_kind(pg, ast, links, part, "r-move") >= 0) {
+            if (value >= 0 && paged_get(expr_pos, value) >= 0 && paged_get(exprs, paged_get(expr_pos, value) + 2) == global_take_op()) {
+                paged_set(expressions, row, value)
+                step = next_sibling(links, step)
+                continue
+            }
             if (shape == text_view_type()) {
                 // PLAN-1142 T-04: `.move` on a text view is typed as the view
                 // itself (a borrow with no runtime step), like `.view`.
@@ -596,14 +637,19 @@ fn lower_postfix_chain(pg List<int>, ast List<List<int>>, links List<List<int>>,
                 shape = text_view_type()
             } else {
             if (cast_target > 0) {
-                if (cast_target == owned_text_type()) {
-                    op = text_to_owned_op()
-                    if (shape == char_type()) { op = text_from_char_op() }
+                if (cast_target == owned_text_type() || cast_target == text_view_type()) {
+                    if (numeric_type(shape)) {
+                        op = text_display_op()
+                    } else {
+                        if (shape == char_type()) { op = text_from_char_op() }
+                        else { op = text_to_owned_op() }
+                    }
+                    shape = owned_text_type()
                 } else {
                     if (!numeric_type(shape) || !numeric_type(cast_target)) { return failed(errors, step, hir_type_error()) }
                     op = numeric_conversion_op()
+                    shape = cast_target
                 }
-                shape = cast_target
             } else {
                 let member = child_with_role(pg, ast, links, part, "member")
                 if (member >= 0 && next_sibling(links, step) < 0) {
@@ -617,7 +663,7 @@ fn lower_postfix_chain(pg List<int>, ast List<List<int>>, links List<List<int>>,
                     // The enclosing call lowers clone, len, or char_at. Keep
                     // the evaluated field projection as the method receiver.
                     let member_name = spelling(src, ast, member)
-                    if (member_name == "clone" || member_name == "len" || member_name == "char_at") { break }
+                    if (member_name == "clone" || member_name == "len" || member_name == "char_at" || member_name == "to_upper" || member_name == "to_lower") { break }
                 }
                 if (record_shape_at(records, shape) < 0 && value == paged_get(expressions, receiver)) { return 0 }
                 if (member < 0) { return failed(errors, step, hir_unsupported()) }
@@ -689,6 +735,8 @@ fn builtin_text_op(pg List<int>, ast List<List<int>>, links List<List<int>>, src
     if (name == "char_at") { return char_at_op() }
     if (name == "len_bytes") { return len_bytes_op() }
     if (name == "clone") { return clone_op() }
+    if (name == "to_upper") { return str_upper_op() }
+    if (name == "to_lower") { return str_lower_op() }
     if (name == "to_codepoint") { return char_to_codepoint_op() }
     if (name == "from_codepoint") { return char_from_codepoint_op() }
     if (name == "slice") { return slice_op() }
@@ -718,6 +766,29 @@ fn list_push_receiver(pg List<int>, ast List<List<int>>, links List<List<int>>, 
     return list_member_receiver(pg, ast, links, src, facts, records, call, "push")
 }
 
+fn list_hof_kind(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, facts List<List<int>>, records List<List<int>>, call int) int {
+    let postfix = call_postfix(pg, ast, links, call)
+    if (postfix < 0) { return 0 }
+    let atom = first_child(links, postfix)
+    if (atom < 0 || !is_list(records, paged_get(facts, atom))) { return 0 }
+    let step = next_sibling(links, atom)
+    if (step < 0 || next_sibling(links, step) >= 0) { return 0 }
+    let part = postfix_step(pg, ast, links, step)
+    var member = -1
+    if (part >= 0) { member = child_with_role(pg, ast, links, part, "member") }
+    if (member < 0) { member = child_with_role(pg, ast, links, step, "member") }
+    if (member < 0) { return 0 }
+    let name = spelling(src, ast, member)
+    if (name == "to_array") { return 1 }
+    if (name == "filter") { return 2 }
+    if (name == "map") { return 3 }
+    if (name == "any") { return 4 }
+    if (name == "all") { return 5 }
+    if (name == "find") { return 6 }
+    if (name == "reduce") { return 7 }
+    return 0
+}
+
 // A fresh text literal that fills an owned-text position (an owned local's
 // initializer or assignment, an owned function result) is copied into its
 // own buffer; the position's lane is `wanted`.
@@ -737,12 +808,22 @@ fn owned_text_position(rows int, facts List<List<int>>, exprs List<List<int>>, e
     return wrapped
 }
 
+fn sched_effect_op(op int) bool {
+    return op == sched_go_op() || op == sched_send_op() || op == sched_reply_op() || op == sched_stop_op() || op == sched_sleep_op() || op == sched_detach_op() || op == sched_await_op()
+}
+
+fn sched_any_op(op int) bool {
+    return op >= sched_spawn_op() && op <= sched_stopping_op()
+}
+
 fn eval_result(op int, lane int) bool {
     if (list_mutation_op(op) || op == field_set_op()) { return lane == unit_type() }
     // PLAN-1142 T-04/T-07: the console builtins are unit-valued effects; the
     // MIR expansion writes through the declared platform calls.
     if (op == console_print_op() || op == console_eprint_op()) { return lane == unit_type() }
+    if (sched_effect_op(op)) { return lane == unit_type() }
     if (op == platform_call_op()) { return lane == integer_type() }
+    if (op == foreign_call_op()) { return true }
     // Discarding an owned element removed from a list would lose its
     // transfer. Copyable scalar elements have no owned payload.
     return op == list_remove_op() && (numeric_type(lane) || lane == boolean_type() || lane == char_type())
@@ -884,6 +965,131 @@ fn lower_console_print(pg List<int>, ast List<List<int>>, links List<List<int>>,
     paged_push(args, row)
     paged_push(args, value)
     paged_push(args, 0)
+    return 0
+}
+
+fn find_function_decl_by_name(pg List<int>, ast List<List<int>>, src List<List<int>>, declarations List<List<int>>, target_name Str) int {
+    var d = 0
+    for (d < row_count(ast)) {
+        if (decl_category(declarations, d) == function_decl()) {
+            let nm = decl_name(declarations, d)
+            if (nm >= 0 && spelling(src, ast, nm) == target_name) { return d }
+        }
+        d = d + 1
+    }
+    return -1
+}
+
+fn extract_str_lit_name(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, node int) Str {
+    if (node < 0) { return "".clone() }
+    let raw = span_text(src, start_of(ast, node), end_of(ast, node))
+    var q1 = 0
+    for (q1 < raw.len() && raw.slice(q1, q1 + 1) != "\"") { q1 = q1 + 1 }
+    var q2 = q1 + 1
+    for (q2 < raw.len() && raw.slice(q2, q2 + 1) != "\"") { q2 = q2 + 1 }
+    if (q2 > q1 + 1 && q2 < raw.len()) { return raw.slice(q1 + 1, q2).clone() }
+    return raw.clone()
+}
+
+fn nth_call_arg_expr(pg List<int>, ast List<List<int>>, links List<List<int>>, expressions List<List<int>>, row int, index int) int {
+    let arguments = call_args(pg, ast, links, row)
+    if (arguments < 0) { return -1 }
+    var child = first_child(links, arguments)
+    var at = 0
+    for (child >= 0) {
+        let arg = call_argument(pg, ast, links, child)
+        if (arg >= 0) {
+            if (at == index) {
+                var v = paged_get(expressions, arg)
+                if (v < 0) { v = descendant_expression(links, expressions, arg) }
+                return v
+            }
+            at = at + 1
+        }
+        child = next_sibling(links, child)
+    }
+    return -1
+}
+
+fn nth_call_arg_node(pg List<int>, ast List<List<int>>, links List<List<int>>, row int, index int) int {
+    let arguments = call_args(pg, ast, links, row)
+    if (arguments < 0) { return -1 }
+    var child = first_child(links, arguments)
+    var at = 0
+    for (child >= 0) {
+        let arg = call_argument(pg, ast, links, child)
+        if (arg >= 0) {
+            if (at == index) { return arg }
+            at = at + 1
+        }
+        child = next_sibling(links, child)
+    }
+    return -1
+}
+
+fn count_call_args(pg List<int>, ast List<List<int>>, links List<List<int>>, row int) int {
+    let arguments = call_args(pg, ast, links, row)
+    if (arguments < 0) { return 0 }
+    var child = first_child(links, arguments)
+    var count = 0
+    for (child >= 0) {
+        if (call_argument(pg, ast, links, child) >= 0) { count = count + 1 }
+        child = next_sibling(links, child)
+    }
+    return count
+}
+
+fn lower_sched_intrinsic(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, expressions List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, row int, owner int, sk int, t int) int {
+    let total_args = count_call_args(pg, ast, links, row)
+    var op = 0
+    var data = 0
+    var arg_start = 0
+    var arg_count = 0
+    if (sk == 1) {
+        op = sched_spawn_op()
+        arg_start = 0
+        arg_count = total_args
+    }
+    if (sk == 2) {
+        op = sched_singleton_op()
+        arg_start = 0
+        arg_count = total_args
+    }
+    if (sk == 3) {
+        op = sched_go_op()
+        arg_start = 0
+        arg_count = total_args
+    }
+    if (arg_count < 0) { arg_count = 0 }
+    if (sk == 1 || sk == 2 || sk == 3) {
+        let name_node = nth_call_arg_node(pg, ast, links, row, 0)
+        if (name_node < 0) { return hir_reference_error() }
+        let fn_name = extract_str_lit_name(pg, ast, links, src, name_node)
+        data = find_function_decl_by_name(pg, ast, src, declarations, fn_name)
+        if (data < 0) { return hir_reference_error() }
+    }
+    if (sk == 4) { op = sched_send_op(); arg_count = 2 }
+    if (sk == 5) { op = sched_ask_op(); arg_count = 2 }
+    if (sk == 6) { op = sched_reply_op(); arg_count = 1 }
+    if (sk == 7) { op = sched_stop_op(); arg_count = 1 }
+    if (sk == 8) { op = sched_sleep_op(); arg_count = 1 }
+    if (sk == 9) { op = sched_future_op(); arg_count = 1 }
+    if (sk == 10) { op = sched_detach_op(); arg_count = 1 }
+    if (sk == 11) { op = sched_recv_op(); arg_count = 0 }
+    if (sk == 12) { op = sched_port_op(); arg_count = 0 }
+    if (sk == 13) { op = sched_stopping_op(); arg_count = 0 }
+    if (sk >= 14 && sk <= 24) { op = sched_await_op(); arg_count = 1 }
+    if (op == 0) { return hir_unsupported() }
+    add_expression(exprs, expr_pos, expressions, row, owner, op, t, data)
+    var i = 0
+    for (i < arg_count) {
+        let a = nth_call_arg_expr(pg, ast, links, expressions, row, arg_start + i)
+        if (a < 0) { return hir_reference_error() }
+        paged_push(args, row)
+        paged_push(args, a)
+        paged_push(args, i)
+        i = i + 1
+    }
     return 0
 }
 
@@ -1135,6 +1341,132 @@ fn lower_for_in(pg List<int>, ast List<List<int>>, links List<List<int>>, declar
 //   loop { __n = xs.len(); if (0 < __n) { __d = xs.remove(__n - 1) } else break }
 //
 // Reuses only existing HIR/MIR operations (no new ABC opcode).
+fn list_pop_call(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, facts List<List<int>>, records List<List<int>>, stmt int) int {
+    let sk = kind(pg, ast, stmt)
+    if (sk != "let-stmt" && sk != "var-stmt" && sk != "expr-stmt") { return -1 }
+    var cur = child_with_role(pg, ast, links, stmt, "value")
+    var uw = 0
+    for (cur >= 0 && uw < 6) {
+        let ck = kind(pg, ast, cur)
+        if (ck == "expr" || ck == "unary-expr" || ck == "postfix-expr" || ck == "atom-expr") {
+            let fc = first_child(links, cur)
+            if (fc < 0) { break }
+            cur = fc
+            uw = uw + 1
+            continue
+        }
+        break
+    }
+    if (cur < 0 || kind(pg, ast, cur) != "call") { return -1 }
+    if (list_member_receiver(pg, ast, links, src, facts, records, cur, "pop") < 0) { return -1 }
+    return cur
+}
+
+fn lower_list_pop(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, expressions List<List<int>>, facts List<List<int>>, records List<List<int>>, block int, statement int, owner int, locals List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, fuel List<int>, deadline i64, errors List<int>) int {
+    let call = list_pop_call(pg, ast, links, src, facts, records, statement)
+    if (call < 0) { return hir_unsupported() }
+    let atom = list_member_receiver(pg, ast, links, src, facts, records, call, "pop")
+    if (atom < 0) { return hir_unsupported() }
+    var ident = child_with_kind(pg, ast, links, atom, "ident")
+    if (ident < 0) { ident = atom }
+    let source_row = paged_get(uses, ident)
+    if (source_row < 0 || !local_definition(decl_category(declarations, source_row))) { return failed(errors, statement, hir_unsupported()) }
+    var listed = paged_get(expressions, atom)
+    if (listed < 0) { listed = descendant_expression(links, expressions, atom) }
+    if (listed < 0) { return failed(errors, statement, hir_unsupported()) }
+    let lane = paged_get(facts, atom)
+    if (!is_list(records, lane)) { return failed(errors, statement, hir_type_error()) }
+    let element = list_element(records, lane)
+    if (!core_value_type(records, element)) { return failed(errors, statement, hir_unsupported()) }
+    let opt_lane = paged_get(facts, call)
+    if (opt_lane == element && record_shape_at(records, element) >= 0) {
+        if (!take_step(fuel, deadline)) { return failed(errors, statement, bind_budget()) }
+        let count = row_count(ast)
+        let base = count * 520 + statement * 24
+        append_expression(exprs, expr_pos, base + 4, owner, list_len_op(), integer_type(), listed)
+        paged_push(args, base + 4)
+        paged_push(args, listed)
+        paged_push(args, 0)
+        append_expression(exprs, expr_pos, base + 9, owner, constant_op(), integer_type(), 1)
+        append_expression(exprs, expr_pos, base + 12, owner, source_binary("minus"), integer_type(), integer_type())
+        binary_inputs(args, base + 12, base + 4, base + 9)
+        append_expression(exprs, expr_pos, base + 13, owner, read_op(), lane, source_row)
+        append_expression(exprs, expr_pos, base + 14, owner, list_remove_op(), element, base + 13)
+        binary_inputs(args, base + 14, base + 13, base + 12)
+        if (kind(pg, ast, statement) != "expr-stmt") {
+            append_statement(statements, block, initialize_op(), statement, base + 14, -1)
+        } else {
+            paged_push(locals, owner)
+            paged_push(locals, base + 2)
+            paged_push(locals, element)
+            paged_push(locals, immutable_slot())
+            append_statement(statements, block, initialize_op(), base + 2, base + 14, -1)
+        }
+        return 0
+    }
+    if (!is_option(records, opt_lane)) { return failed(errors, statement, hir_type_error()) }
+    if (!take_step(fuel, deadline)) { return failed(errors, statement, bind_budget()) }
+    let count = row_count(ast)
+    let base = count * 520 + statement * 24
+    let result_local = base
+    let len_local = base + 1
+    let removed_local = base + 2
+    let then_block = base + 10
+    let else_block = base + 11
+    // Declare result_local, len_local, removed_local
+    paged_push(locals, owner)
+    paged_push(locals, result_local)
+    paged_push(locals, opt_lane)
+    paged_push(locals, mutable_slot())
+    paged_push(locals, owner)
+    paged_push(locals, len_local)
+    paged_push(locals, integer_type())
+    paged_push(locals, mutable_slot())
+    paged_push(locals, owner)
+    paged_push(locals, removed_local)
+    paged_push(locals, element)
+    paged_push(locals, immutable_slot())
+    // Initialize result_local = None, len_local = xs.len()
+    append_expression(exprs, expr_pos, base + 3, owner, option_none_op(), opt_lane, -1)
+    append_statement(statements, block, initialize_op(), result_local, base + 3, -1)
+    append_expression(exprs, expr_pos, base + 4, owner, list_len_op(), integer_type(), listed)
+    paged_push(args, base + 4)
+    paged_push(args, listed)
+    paged_push(args, 0)
+    append_statement(statements, block, initialize_op(), len_local, base + 4, -1)
+    // Condition: 0 < len_local
+    append_expression(exprs, expr_pos, base + 5, owner, constant_op(), integer_type(), 0)
+    append_expression(exprs, expr_pos, base + 6, owner, read_op(), integer_type(), len_local)
+    append_expression(exprs, expr_pos, base + 7, owner, less_than_op(), boolean_type(), integer_type())
+    binary_inputs(args, base + 7, base + 5, base + 6)
+    // then_block: idx = len_local - 1; removed = xs.remove(idx); result_local = Some(removed)
+    append_expression(exprs, expr_pos, base + 8, owner, read_op(), integer_type(), len_local)
+    append_expression(exprs, expr_pos, base + 9, owner, constant_op(), integer_type(), 1)
+    append_expression(exprs, expr_pos, base + 12, owner, source_binary("minus"), integer_type(), integer_type())
+    binary_inputs(args, base + 12, base + 8, base + 9)
+    append_expression(exprs, expr_pos, base + 13, owner, read_op(), lane, source_row)
+    append_expression(exprs, expr_pos, base + 14, owner, list_remove_op(), element, base + 13)
+    binary_inputs(args, base + 14, base + 13, base + 12)
+    append_statement(statements, then_block, initialize_op(), removed_local, base + 14, -1)
+    append_expression(exprs, expr_pos, base + 15, owner, read_op(), element, removed_local)
+    append_expression(exprs, expr_pos, base + 16, owner, option_some_op(), opt_lane, base + 15)
+    paged_push(args, base + 16)
+    paged_push(args, base + 15)
+    paged_push(args, 0)
+    append_statement(statements, then_block, assign_op(), result_local, base + 16, -1)
+    append_block(blocks, then_block, owner, fallthrough_exit(), -1, -1)
+    // else_block: result_local = None
+    append_expression(exprs, expr_pos, base + 17, owner, option_none_op(), opt_lane, -1)
+    append_statement(statements, else_block, assign_op(), result_local, base + 17, -1)
+    append_block(blocks, else_block, owner, fallthrough_exit(), -1, -1)
+    append_statement(statements, block, if_statement(), then_block, base + 7, else_block)
+    if (kind(pg, ast, statement) != "expr-stmt") {
+        append_expression(exprs, expr_pos, base + 18, owner, read_op(), opt_lane, result_local)
+        append_statement(statements, block, initialize_op(), statement, base + 18, -1)
+    }
+    return 0
+}
+
 fn lower_list_clear(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, expressions List<List<int>>, facts List<List<int>>, records List<List<int>>, block int, statement int, owner int, locals List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, fuel List<int>, deadline i64, errors List<int>) int {
     if (kind(pg, ast, statement) != "expr-stmt") { return hir_unsupported() }
     let value = child_with_role(pg, ast, links, statement, "value")
@@ -1309,13 +1641,47 @@ fn lower_record_arguments(rows int, facts List<List<int>>, records List<List<int
     return 0
 }
 
-fn enclosing_type_item(pg List<int>, ast List<List<int>>, row int) int {
+fn enclosing_type_item(pg List<int>, ast List<List<int>>, links List<List<int>>, uses List<List<int>>, row int) int {
     var at = parent(ast, row)
     for (at >= 0) {
-        if (kind(pg, ast, at) == "type-item") { return at }
+        let k = kind(pg, ast, at)
+        if (k == "type-item" || k == "enum-item") { return at }
+        if (k == "ext-item") {
+            let ty = child_with_role(pg, ast, links, at, "ty")
+            if (ty >= 0) { return paged_get(uses, ty) }
+            return -1
+        }
         at = parent(ast, at)
     }
     return -1
+}
+
+fn find_operator_method(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, facts List<List<int>>, owner_type int, symbol Str, rhs_lane int, fuel List<int>, deadline i64) int {
+    var r = 0
+    let count = row_count(ast)
+    for (r < count) {
+        if (!take_step(fuel, deadline)) { return -1 }
+        if (decl_category(declarations, r) == method_decl() && kind(pg, ast, decl_name(declarations, r)) == "op-name") {
+            if (enclosing_type_item(pg, ast, links, uses, r) == owner_type) {
+                let nm = spelling(src, ast, decl_name(declarations, r))
+                if (nm == symbol || nm == "`" + symbol + "`") {
+                    let params = call_parameter_slots(pg, ast, links, r)
+                    if (paged_len(params) == 1 && paged_get(facts, paged_get(params, 0)) == rhs_lane) { return r }
+                }
+            }
+        }
+        r = r + 1
+    }
+    return -1
+}
+
+fn param_is_move(pg List<int>, ast List<List<int>>, links List<List<int>>, param int) bool {
+    var mode_row = child_with_role(pg, ast, links, param, "mode")
+    for (mode_row >= 0) {
+        if (role(pg, ast, mode_row) == "mode" && kind(pg, ast, mode_row) == "r-move") { return true }
+        mode_row = next_sibling(links, mode_row)
+    }
+    return false
 }
 
 // The single child of a wrapper row (`expr`, `unary-expr`, `postfix-expr`,
@@ -1326,7 +1692,7 @@ fn node_is_wrapper(pg List<int>, ast List<List<int>>, links List<List<int>>, row
     return row
 }
 
-fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, facts List<List<int>>, types List<List<int>>, records List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, expressions List<List<int>>, exact List<List<int>>, texts List<List<int>>, fuel List<int>, deadline i64, errors List<int>, script int, script_value int) int {
+fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, facts List<List<int>>, types List<List<int>>, records List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, expressions List<List<int>>, exact List<List<int>>, texts List<List<int>>, foreign_signatures List<List<int>>, fuel List<int>, deadline i64, errors List<int>, script int, script_value int) int {
     var owners = paged_new()
     // Expression ids are source rows plus the synthetic ranges the lowering
     // allocates above them (boolean literal operands, global accessors and
@@ -1384,7 +1750,7 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
             // PLAN-1142 T-05: `Enum.Member` is the member's discriminant (scalar
             // enums) or a unit variant pack (single-payload enums).
             if (node_kind == "postfix-expr" || node_kind == "condition-postfix" || node_kind == "postfix") {
-                if (is_enum(records, t)) {
+                if (is_enum(records, t) && resolved_function(pg, ast, links, declarations, uses, row) < 0) {
                     let atom = first_child(links, row)
                     let prefix = first_child(links, atom)
                     let step = next_sibling(links, atom)
@@ -1414,7 +1780,7 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                 if (owner < 0 || decl_category(declarations, owner) != method_decl() || kind(pg, ast, parent(ast, owner)) == "static-method") {
                     return failed(errors, row, hir_unsupported())
                 }
-                let type_row = enclosing_type_item(pg, ast, owner)
+                let type_row = enclosing_type_item(pg, ast, links, uses, owner)
                 if (type_row < 0) { return failed(errors, row, hir_unsupported()) }
                 let self_lane = paged_get(facts, type_row)
                 let member = child_with_role(pg, ast, links, row, "member")
@@ -1460,16 +1826,86 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                 let operator_token = next_sibling(links, left)
                 if (operator_token < 0) { return failed(errors, row, hir_unsupported()) }
                 let right = next_sibling(links, operator_token)
-                if (right < 0 || paged_get(expressions, left) < 0 || paged_get(expressions, right) < 0) {
+                if (right < 0) { return failed(errors, row, hir_unsupported()) }
+                var is_opt_none_cmp = false
+                if (binary == source_binary("eq") || binary == source_binary("ne")) {
+                    let l_lane = paged_get(facts, left)
+                    let r_lane = paged_get(facts, right)
+                    var opt_side = -1
+                    if (is_option(records, l_lane) && paged_get(expressions, right) < 0) { opt_side = left }
+                    else {
+                        if (is_option(records, r_lane) && paged_get(expressions, left) < 0) { opt_side = right }
+                    }
+                    if (opt_side >= 0 && paged_get(expressions, opt_side) >= 0) {
+                        let opt_expr = paged_get(expressions, opt_side)
+                        if (binary == source_binary("ne")) {
+                            add_expression(exprs, expr_pos, expressions, row, owner, option_guard_op(), boolean_type(), opt_expr)
+                            paged_push(args, row)
+                            paged_push(args, opt_expr)
+                            paged_push(args, 0)
+                        } else {
+                            let g_row = count * 560 + row
+                            append_expression(exprs, expr_pos, g_row, owner, option_guard_op(), boolean_type(), opt_expr)
+                            paged_push(args, g_row)
+                            paged_push(args, opt_expr)
+                            paged_push(args, 0)
+                            add_expression(exprs, expr_pos, expressions, row, owner, not_op(), boolean_type(), g_row)
+                            paged_push(args, row)
+                            paged_push(args, g_row)
+                            paged_push(args, 0)
+                        }
+                        is_opt_none_cmp = true
+                    }
+                }
+                if (!is_opt_none_cmp) {
+                if (paged_get(expressions, left) < 0 || paged_get(expressions, right) < 0) {
                     return failed(errors, row, hir_unsupported())
                 }
                 var lane = paged_get(facts, left)
-                // Text equality/concatenation states the view lane, like
-                // the scalar form states its scalar lane; an owned operand
-                // is borrowed on the way down.
-                if (lane == owned_text_type() && (equality_op(binary) || binary == 5)) { lane = text_view_type() }
-                add_expression(exprs, expr_pos, expressions, row, owner, binary, t, lane)
-                binary_inputs(args, row, paged_get(expressions, left), paged_get(expressions, right))
+                let rec_pos = record_shape_at(records, lane)
+                var lowered_op_method = false
+                if (rec_pos >= 0) {
+                    let owner_type = paged_get(records, rec_pos + 2)
+                    let rhs_lane = paged_get(facts, right)
+                    let op_method = find_operator_method(pg, ast, links, src, declarations, uses, facts, owner_type, spelling(src, ast, operator_token), rhs_lane, fuel, deadline)
+                    if (op_method >= 0) {
+                        let recv_view = count * 17 + row
+                        let left_expr = paged_get(expressions, left)
+                        append_expression(exprs, expr_pos, recv_view, owner, record_view_op(), lane, left_expr)
+                        paged_push(args, recv_view)
+                        paged_push(args, left_expr)
+                        paged_push(args, 0)
+                        var rhs_expr = paged_get(expressions, right)
+                        if (record_shape_at(records, rhs_lane) >= 0) {
+                            let op_params = call_parameter_slots(pg, ast, links, op_method)
+                            if (paged_len(op_params) != 1 || !param_is_move(pg, ast, links, paged_get(op_params, 0))) {
+                                let rhs_view = count * 18 + row
+                                append_expression(exprs, expr_pos, rhs_view, owner, record_view_op(), rhs_lane, rhs_expr)
+                                paged_push(args, rhs_view)
+                                paged_push(args, rhs_expr)
+                                paged_push(args, 0)
+                                rhs_expr = rhs_view
+                            }
+                        }
+                        add_expression(exprs, expr_pos, expressions, row, owner, call_op(), t, op_method)
+                        paged_push(args, row)
+                        paged_push(args, recv_view)
+                        paged_push(args, 0)
+                        paged_push(args, row)
+                        paged_push(args, rhs_expr)
+                        paged_push(args, 1)
+                        lowered_op_method = true
+                    }
+                }
+                if (!lowered_op_method) {
+                    // Text equality/concatenation states the view lane, like
+                    // the scalar form states its scalar lane; an owned operand
+                    // is borrowed on the way down.
+                    if (lane == owned_text_type() && (equality_op(binary) || binary == 5)) { lane = text_view_type() }
+                    add_expression(exprs, expr_pos, expressions, row, owner, binary, t, lane)
+                    binary_inputs(args, row, paged_get(expressions, left), paged_get(expressions, right))
+                }
+                }
             }
             if (node_kind == "true-kw" || node_kind == "false-kw") {
                 var value = 0
@@ -1489,11 +1925,26 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                     if (decoded != t) { return failed(errors, row, hir_type_error()) }
                     add_expression(exprs, expr_pos, expressions, row, owner, constant_op(), t, paged_get(scalar, 0))
                 } else {
-                    let offset = paged_len(exact)
-                    let decoded = lower_exact_literal(src, start_of(ast, row), end_of(ast, row), negative, t, exact, fuel, deadline)
-                    if (decoded == bind_budget()) { return failed(errors, row, decoded) }
-                    if (decoded != t || paged_len(exact) != offset + exact_literal_stride()) { return failed(errors, row, hir_type_error()) }
-                    add_expression(exprs, expr_pos, expressions, row, owner, exact_constant_op(), t, offset)
+                    if (t == u32_type() && node_kind == "int-lit" && !negative) {
+                        let decoded = decode_i32_literal(src, start_of(ast, row), end_of(ast, row), false, scalar, fuel, deadline)
+                        if (decoded == bind_budget()) { return failed(errors, row, decoded) }
+                        let v = paged_get(scalar, 0)
+                        if (decoded != integer_type() || v < 0) { return failed(errors, row, hir_type_error()) }
+                        let offset = paged_len(exact)
+                        paged_push(exact, u32_type())
+                        paged_push(exact, 0)
+                        paged_push(exact, v % 65536)
+                        paged_push(exact, v / 65536)
+                        paged_push(exact, 0)
+                        paged_push(exact, 0)
+                        add_expression(exprs, expr_pos, expressions, row, owner, exact_constant_op(), u32_type(), offset)
+                    } else {
+                        let offset = paged_len(exact)
+                        let decoded = lower_exact_literal(src, start_of(ast, row), end_of(ast, row), negative, t, exact, fuel, deadline)
+                        if (decoded == bind_budget()) { return failed(errors, row, decoded) }
+                        if (decoded != t || paged_len(exact) != offset + exact_literal_stride()) { return failed(errors, row, hir_type_error()) }
+                        add_expression(exprs, expr_pos, expressions, row, owner, exact_constant_op(), t, offset)
+                    }
                 }
             }
             if (node_kind == "int-literal") {
@@ -1517,7 +1968,7 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                 let parent_row = parent(ast, row)
                 var parent_kind = ""
                 if (parent_row >= 0) { parent_kind = kind(pg, ast, parent_row) }
-                let binding_name = role(pg, ast, row) == "var" && (parent_kind == "for-in-stmt" || parent_kind == "for-range-stmt")
+                let binding_name = role(pg, ast, row) == "var" && (parent_kind == "for-in-stmt" || parent_kind == "for-range-stmt") || (role(pg, ast, row) == "name" && parent_kind == "catch-bind")
                 // A pattern's member or binding name is not a value read.
                 let pattern_name = role(pg, ast, row) == "pattern" || role(pg, ast, row) == "payload" || role(pg, ast, row) == "binding"
                 // PLAN-1142 T-06: an explicit `self` receiver reads the
@@ -1529,14 +1980,46 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                     add_expression(exprs, expr_pos, expressions, row, owner, read_op(), t, count * 15 + owner)
                 }
                 if (target == -100 && !pattern_name && is_option(records, t)) {
-                    add_expression(exprs, expr_pos, expressions, row, owner, option_none_op(), t, -1)
+                    var skip_none_cmp = false
+                    var up = parent_row
+                    var uh = 0
+                    for (up >= 0 && uh < 6) {
+                        let uk = kind(pg, ast, up)
+                        if (uk == "eq" || uk == "ne") { skip_none_cmp = true; break }
+                        if (uk == "atom-expr" || uk == "postfix-expr" || uk == "unary-expr" || uk == "expr" || uk == "condition-atom" || uk == "condition-postfix" || uk == "condition-unary" || uk == "condition-expr") {
+                            up = parent(ast, up)
+                            uh = uh + 1
+                            continue
+                        }
+                        break
+                    }
+                    if (!skip_none_cmp) {
+                        add_expression(exprs, expr_pos, expressions, row, owner, option_none_op(), t, -1)
+                    }
                 }
                 if (!write && !binding_name && !pattern_name && target >= 0 && local_definition(decl_category(declarations, target))) {
                     add_expression(exprs, expr_pos, expressions, row, owner, read_op(), t, target)
                 }
                 if (!write && target >= 0 && global_category(decl_category(declarations, target))) {
                     let getter = global_definition(count, target, getter_mode())
-                    add_expression(exprs, expr_pos, expressions, row, owner, call_op(), t, getter)
+                    var is_global_move = false
+                    let g_atom = parent(ast, row)
+                    if (g_atom >= 0 && (kind(pg, ast, g_atom) == "atom-expr" || kind(pg, ast, g_atom) == "condition-atom")) {
+                        let g_pf = parent(ast, g_atom)
+                        if (g_pf >= 0 && (kind(pg, ast, g_pf) == "postfix-expr" || kind(pg, ast, g_pf) == "condition-postfix" || kind(pg, ast, g_pf) == "postfix")) {
+                            let g_step = next_sibling(links, g_atom)
+                            if (g_step >= 0 && next_sibling(links, g_step) < 0) {
+                                var g_part = g_step
+                                if (kind(pg, ast, g_part) == "postfix-tail") { g_part = child_with_kind(pg, ast, links, g_part, "postfix-step") }
+                                if (g_part >= 0 && child_with_kind(pg, ast, links, g_part, "r-move") >= 0) { is_global_move = true }
+                            }
+                        }
+                    }
+                    if (is_global_move) {
+                        add_expression(exprs, expr_pos, expressions, row, owner, global_take_op(), t, getter)
+                    } else {
+                        add_expression(exprs, expr_pos, expressions, row, owner, call_op(), t, getter)
+                    }
                 }
                 if (target >= 0 && decl_category(declarations, target) == function_decl() && closure_shape_at(records, t) >= 0 && function_value_use(pg, ast, links, declarations, uses, row) >= 0) {
                     add_expression(exprs, expr_pos, expressions, row, owner, create_closure_op(), t, target)
@@ -1554,6 +2037,53 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                 let status = lower_record_arguments(count, facts, records, mappings, expressions, exprs, expr_pos, args, row, owner, t, fuel, deadline, errors)
                 if (status != 0) { return status }
                 register_call(exprs, expr_pos, expressions, row, row, owner, record_constructor_op(), t, t)
+                row = row - 1
+                continue
+            }
+            if (node_kind == "take-atom") {
+                let rt = child_with_kind(pg, ast, links, row, "r-take")
+                let val = child_with_role(pg, ast, links, row, "value")
+                if (rt < 0 || val < 0) { return failed(errors, row, hir_unsupported()) }
+                let target = paged_get(uses, rt)
+                if (target < 0 || decl_category(declarations, target) != function_decl()) { return failed(errors, row, hir_unsupported()) }
+                var evaluation = paged_get(expressions, val)
+                if (evaluation < 0) { evaluation = descendant_expression(links, expressions, val) }
+                if (evaluation < 0) { return failed(errors, row, hir_unsupported()) }
+                let params = call_parameter_slots(pg, ast, links, target)
+                if (paged_len(params) != 1) { return failed(errors, row, hir_unsupported()) }
+                let param_row = paged_get(params, 0)
+                let expected = paged_get(facts, param_row)
+                let lane = paged_get(facts, val)
+                if (lane == owned_text_type() && expected == text_view_type()) {
+                    let borrowed = count * 8 + 2 + val
+                    append_expression(exprs, expr_pos, borrowed, owner, text_to_borrowed_op(), text_view_type(), evaluation)
+                    paged_push(args, borrowed)
+                    paged_push(args, evaluation)
+                    paged_push(args, 0)
+                    evaluation = borrowed
+                }
+                if (record_shape_at(records, lane) >= 0) {
+                    var is_move_param = false
+                    var mode_row = child_with_role(pg, ast, links, param_row, "mode")
+                    for (mode_row >= 0) {
+                        if (role(pg, ast, mode_row) == "mode" && kind(pg, ast, mode_row) == "r-move") { is_move_param = true }
+                        mode_row = next_sibling(links, mode_row)
+                    }
+                    if (!is_move_param) {
+                        let borrowed = count * 7 + val
+                        append_expression(exprs, expr_pos, borrowed, owner, record_view_op(), lane, evaluation)
+                        paged_push(args, borrowed)
+                        paged_push(args, evaluation)
+                        paged_push(args, 0)
+                        evaluation = borrowed
+                    }
+                }
+                paged_push(args, row)
+                paged_push(args, evaluation)
+                paged_push(args, 0)
+                var call_lane = t
+                if (call_lane == unit_type()) { call_lane = integer_type() }
+                register_call(exprs, expr_pos, expressions, row, row, owner, call_op(), call_lane, target)
                 row = row - 1
                 continue
             }
@@ -1578,6 +2108,17 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                         if (console_kind == 2) { console_op = console_eprint_op() }
                         let status = lower_console_print(pg, ast, links, expressions, exprs, expr_pos, args, texts, row, owner, console_op, fuel, deadline)
                         if (status != 0) { return failed(errors, row, status) }
+                        row = row - 1
+                        continue
+                    }
+                    let sched_k = sched_intrinsic_kind(paged_get(uses, console))
+                    if (sched_k > 0) {
+                        let status = lower_sched_intrinsic(pg, ast, links, src, declarations, expressions, exprs, expr_pos, args, row, owner, sched_k, t)
+                        if (status != 0) { return failed(errors, row, status) }
+                        row = row - 1
+                        continue
+                    }
+                    if (paged_get(uses, console) == fail_ref() || paged_get(uses, console) == rethrow_ref()) {
                         row = row - 1
                         continue
                     }
@@ -1683,7 +2224,11 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                 }
                 let fresh = list_new_receiver(pg, ast, links, src, row)
                 if (fresh >= 0) {
-                    register_call(exprs, expr_pos, expressions, result, row, owner, list_new_op(), t, -1)
+                    if (list_new_array_arg(pg, ast, links, row) >= 0) {
+                        register_call(exprs, expr_pos, expressions, result, row, owner, read_op(), t, count * 21 + row)
+                    } else {
+                        register_call(exprs, expr_pos, expressions, result, row, owner, list_new_op(), t, -1)
+                    }
                     row = row - 1
                     continue
                 }
@@ -1698,9 +2243,14 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                     row = row - 1
                     continue
                 }
-                if (list_member_receiver(pg, ast, links, src, facts, records, row, "clear") >= 0) {
-                    // Lowered as a loop statement in `lower_list_clear`; keep
-                    // the receiver read expression for that loop to claim.
+                if (list_member_receiver(pg, ast, links, src, facts, records, row, "clear") >= 0 || list_member_receiver(pg, ast, links, src, facts, records, row, "pop") >= 0) {
+                    // Lowered as a loop/branch statement in `lower_list_clear` / `lower_list_pop`; keep
+                    // the receiver read expression for that lowering to claim.
+                    row = row - 1
+                    continue
+                }
+                if (list_hof_kind(pg, ast, links, src, facts, records, row) > 0) {
+                    register_call(exprs, expr_pos, expressions, result, row, owner, read_op(), t, count * 400 + row * 48)
                     row = row - 1
                     continue
                 }
@@ -1710,6 +2260,7 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                 if (text_op == 0 && list_member_receiver(pg, ast, links, src, facts, records, row, "get") >= 0) { text_op = list_get_op() }
                 if (text_op == 0 && list_member_receiver(pg, ast, links, src, facts, records, row, "remove") >= 0) { text_op = list_remove_op() }
                 if (text_op == 0 && list_member_receiver(pg, ast, links, src, facts, records, row, "set") >= 0) { text_op = list_set_op() }
+                if (text_op == 0 && list_member_receiver(pg, ast, links, src, facts, records, row, "insert") >= 0) { text_op = list_insert_op() }
                 if (text_op == char_from_codepoint_op() && builtin_member_call(pg, ast, links, src, facts, types, row, fuel, deadline) == char_type()) {
                     let call_arguments = call_args(pg, ast, links, row)
                     let argument = child_with_kind(pg, ast, links, call_arguments, "arg")
@@ -1724,7 +2275,7 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                 }
                 if (text_op > 0 && text_op != char_from_codepoint_op()) {
                     let postfix = call_postfix(pg, ast, links, row)
-                    let projected_text = text_op == clone_op() || text_op == char_at_op()
+                    let projected_text = text_op == clone_op() || text_op == char_at_op() || text_op == str_upper_op() || text_op == str_lower_op()
                     if (projected_text && paged_get(expressions, postfix) < 0) {
                         let status = lower_postfix_chain(pg, ast, links, src, declarations, uses, facts, records, expressions, exprs, expr_pos, args, postfix, owner, fuel, deadline, errors)
                         if (status != 0) { return status }
@@ -1743,7 +2294,7 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                     paged_push(args, row)
                     paged_push(args, operand)
                     paged_push(args, 0)
-                    if (projected_receiver && text_op == clone_op()) {
+                    if (projected_receiver && (text_op == clone_op() || text_op == str_upper_op() || text_op == str_lower_op())) {
                         row = row - 1
                         continue
                     }
@@ -1800,6 +2351,15 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                         let status = lower_positional_arguments(pg, ast, links, expressions, args, row, platform_args_word(operation) / 256, fuel, deadline)
                         if (status != 0) { return failed(errors, row, status) }
                         register_call(exprs, expr_pos, expressions, result, row, owner, platform_call_op(), t, operation)
+                        row = row - 1
+                        continue
+                    }
+                    let fsig = external_signature(paged_get(uses, callee))
+                    if (fsig >= 0) {
+                        let param_count = paged_get(foreign_signatures, fsig + 1)
+                        let status = lower_positional_arguments(pg, ast, links, expressions, args, row, param_count, fuel, deadline)
+                        if (status != 0) { return failed(errors, row, status) }
+                        register_call(exprs, expr_pos, expressions, result, row, owner, foreign_call_op(), t, fsig)
                         row = row - 1
                         continue
                     }
@@ -1861,7 +2421,7 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                     row = row - 1
                     continue
                 }
-                if (is_enum(records, t)) {
+                if (is_enum(records, t) && resolved_function(pg, ast, links, declarations, uses, row) < 0) {
                     let postfix = call_postfix(pg, ast, links, row)
                     if (postfix < 0) { return failed(errors, row, hir_unsupported()) }
                     let atom = first_child(links, postfix)
@@ -1943,7 +2503,7 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                         if (first_atom >= 0) { recv = paged_get(expressions, first_atom) }
                     }
                     if (recv < 0) { return failed(errors, row, hir_unsupported()) }
-                    let type_row = enclosing_type_item(pg, ast, target)
+                    let type_row = enclosing_type_item(pg, ast, links, uses, target)
                     if (type_row < 0) { return failed(errors, row, hir_unsupported()) }
                     let self_lane = paged_get(facts, type_row)
                     if (record_shape_at(records, self_lane) >= 0) {
@@ -1985,12 +2545,26 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                             }
                         }
                         if (record_shape_at(records, lane) >= 0) {
-                            let borrowed = count * 7 + source_arg
-                            append_expression(exprs, expr_pos, borrowed, owner, record_view_op(), lane, evaluation)
-                            paged_push(args, borrowed)
-                            paged_push(args, evaluation)
-                            paged_push(args, 0)
-                            evaluation = borrowed
+                            if (!loaded_params) {
+                                params = call_parameter_slots(pg, ast, links, target)
+                                loaded_params = true
+                            }
+                            var is_move_param = false
+                            if (slot >= 0 && slot < paged_len(params)) {
+                                var mode_row = child_with_role(pg, ast, links, paged_get(params, slot), "mode")
+                                for (mode_row >= 0) {
+                                    if (role(pg, ast, mode_row) == "mode" && kind(pg, ast, mode_row) == "r-move") { is_move_param = true }
+                                    mode_row = next_sibling(links, mode_row)
+                                }
+                            }
+                            if (!is_move_param) {
+                                let borrowed = count * 7 + source_arg
+                                append_expression(exprs, expr_pos, borrowed, owner, record_view_op(), lane, evaluation)
+                                paged_push(args, borrowed)
+                                paged_push(args, evaluation)
+                                paged_push(args, 0)
+                                evaluation = borrowed
+                            }
                         }
                         paged_push(args, row)
                         paged_push(args, evaluation)
@@ -2043,6 +2617,400 @@ fn append_global_write(count int, source int, global int, owner int, value int, 
     return node
 }
 
+fn list_new_array_arg(pg List<int>, ast List<List<int>>, links List<List<int>>, call_row int) int {
+    let arguments = call_args(pg, ast, links, call_row)
+    if (arguments < 0) { return -1 }
+    let first = first_child(links, arguments)
+    if (first < 0 || next_sibling(links, first) >= 0) { return -1 }
+    var node = first
+    var guard = 0
+    for (node >= 0 && guard < 12) {
+        let k = kind(pg, ast, node)
+        if (k == "array-lit") { return node }
+        if (k != "arg" && k != "expr" && k != "unary-expr" && k != "postfix-expr" && k != "atom-expr") { return -1 }
+        node = first_child(links, node)
+        guard = guard + 1
+    }
+    return -1
+}
+
+fn within_inner_scope(pg List<int>, ast List<List<int>>, row int, lo int, hi int) bool {
+    var at = parent(ast, row)
+    for (at >= 0) {
+        let s = start_of(ast, at)
+        let e = end_of(ast, at)
+        if (s < lo || e > hi) { return false }
+        let k = kind(pg, ast, at)
+        if (k == "block" || k == "fn-item" || k == "lambda-expr") {
+            if (s > lo || e < hi) { return true }
+        }
+        at = parent(ast, at)
+    }
+    return false
+}
+
+fn hof_adapt_elem(owner int, elem_expr int, elem_lane int, param_lane int, target_row int, records List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>) int {
+    if (elem_lane == owned_text_type() && param_lane == text_view_type()) {
+        append_expression(exprs, expr_pos, target_row, owner, text_to_borrowed_op(), text_view_type(), elem_expr)
+        paged_push(args, target_row)
+        paged_push(args, elem_expr)
+        paged_push(args, 0)
+        return target_row
+    }
+    if (list_element_uses_place(records, elem_lane) && record_shape_at(records, elem_lane) < 0) {
+        append_expression(exprs, expr_pos, target_row, owner, clone_op(), elem_lane, elem_expr)
+        paged_push(args, target_row)
+        paged_push(args, elem_expr)
+        paged_push(args, 0)
+        return target_row
+    }
+    return elem_expr
+}
+
+fn hoist_list_hof_in_span(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, facts List<List<int>>, records List<List<int>>, expression_ids List<List<int>>, locals List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, body int, owner int, lo int, hi int, fuel List<int>, deadline i64, errors List<int>) int {
+    let count = row_count(ast)
+    var c = count - 1
+    for (c >= 0) {
+        if (!take_step(fuel, deadline)) { return failed(errors, c, bind_budget()) }
+        if (start_of(ast, c) >= lo && end_of(ast, c) <= hi && kind(pg, ast, c) == "call" && !within_inner_scope(pg, ast, c, lo, hi)) {
+            let hk = list_hof_kind(pg, ast, links, src, facts, records, c)
+            if (hk > 0) {
+                let base = count * 400 + c * 48
+                let done_expr = base + 10
+                if (done_expr >= paged_len(expr_pos) || paged_get(expr_pos, done_expr) < 0) {
+                    let postfix = call_postfix(pg, ast, links, c)
+                    let atom = first_child(links, postfix)
+                    let list_lane = paged_get(facts, atom)
+                    if (!is_list(records, list_lane)) { return failed(errors, c, hir_unsupported()) }
+                    let elem_lane = list_element(records, list_lane)
+                    let res_lane = paged_get(facts, c)
+                    var recv_expr = paged_get(expression_ids, atom)
+                    if (recv_expr < 0) { recv_expr = descendant_expression(links, expression_ids, atom) }
+                    if (recv_expr < 0) { return failed(errors, c, hir_unsupported()) }
+                    var recv_local = base + 1
+                    var len_input = recv_expr
+                    let recv_pos = paged_get(expr_pos, recv_expr)
+                    if (recv_pos >= 0 && paged_get(exprs, recv_pos + 2) == read_op()) {
+                        recv_local = paged_get(exprs, recv_pos + 4)
+                    } else {
+                        paged_push(locals, owner)
+                        paged_push(locals, recv_local)
+                        paged_push(locals, list_lane)
+                        paged_push(locals, immutable_slot())
+                        append_statement(statements, body, initialize_op(), recv_local, recv_expr, -1)
+                        append_expression(exprs, expr_pos, base + 29, owner, read_op(), list_lane, recv_local)
+                        len_input = base + 29
+                    }
+                    var pred_local = base + 2
+                    var pred_lane = 0
+                    var shape = -1
+                    var init_expr = -1
+                    if (hk >= 2) {
+                        let call_arguments = call_args(pg, ast, links, c)
+                        if (call_arguments < 0) { return failed(errors, c, hir_unsupported()) }
+                        let arg0 = child_with_kind(pg, ast, links, call_arguments, "arg")
+                        if (arg0 < 0) { return failed(errors, c, hir_unsupported()) }
+                        var pred_node = first_child(links, arg0)
+                        if (hk == 7) {
+                            let init_node = pred_node
+                            init_expr = paged_get(expression_ids, init_node)
+                            if (init_expr < 0) { init_expr = descendant_expression(links, expression_ids, init_node) }
+                            if (init_expr < 0) { return failed(errors, c, hir_unsupported()) }
+                            init_expr = owned_text_position(count, facts, exprs, expr_pos, args, res_lane, init_expr, owner, c, fuel, deadline)
+                            let arg_tail = child_with_kind(pg, ast, links, call_arguments, "arg-tail")
+                            if (arg_tail < 0) { return failed(errors, c, hir_unsupported()) }
+                            let arg1 = child_with_kind(pg, ast, links, arg_tail, "arg")
+                            if (arg1 < 0) { return failed(errors, c, hir_unsupported()) }
+                            pred_node = first_child(links, arg1)
+                        }
+                        if (pred_node < 0) { return failed(errors, c, hir_unsupported()) }
+                        var pred_expr = paged_get(expression_ids, pred_node)
+                        if (pred_expr < 0) { pred_expr = descendant_expression(links, expression_ids, pred_node) }
+                        if (pred_expr < 0) { return failed(errors, c, hir_unsupported()) }
+                        pred_lane = paged_get(facts, pred_node)
+                        shape = closure_shape_at(records, pred_lane)
+                        if (shape < 0) { return failed(errors, c, hir_unsupported()) }
+                        let pred_pos = paged_get(expr_pos, pred_expr)
+                        var pred_init = pred_expr
+                        if (pred_pos >= 0 && paged_get(exprs, pred_pos + 2) == read_op()) {
+                            append_expression(exprs, expr_pos, base + 34, owner, clone_op(), pred_lane, pred_expr)
+                            paged_push(args, base + 34)
+                            paged_push(args, pred_expr)
+                            paged_push(args, 0)
+                            pred_init = base + 34
+                        }
+                        paged_push(locals, owner)
+                        paged_push(locals, pred_local)
+                        paged_push(locals, pred_lane)
+                        paged_push(locals, immutable_slot())
+                        append_statement(statements, body, initialize_op(), pred_local, pred_init, -1)
+                    }
+                    let res_local = base
+                    var res_mut = immutable_slot()
+                    if (hk >= 4) { res_mut = mutable_slot() }
+                    paged_push(locals, owner)
+                    paged_push(locals, res_local)
+                    paged_push(locals, res_lane)
+                    paged_push(locals, res_mut)
+                    var init_val = base + 11
+                    if (hk <= 3) {
+                        append_expression(exprs, expr_pos, init_val, owner, list_new_op(), res_lane, -1)
+                    } else {
+                        if (hk == 4 || hk == 5) {
+                            var rhs_init = 1
+                            if (hk == 5) { rhs_init = 0 }
+                            append_expression(exprs, expr_pos, base + 30, owner, constant_op(), integer_type(), 0)
+                            append_expression(exprs, expr_pos, base + 31, owner, constant_op(), integer_type(), rhs_init)
+                            append_expression(exprs, expr_pos, init_val, owner, source_binary("eq"), boolean_type(), integer_type())
+                            binary_inputs(args, init_val, base + 30, base + 31)
+                        } else {
+                            if (hk == 6) {
+                                append_expression(exprs, expr_pos, init_val, owner, option_none_op(), res_lane, -1)
+                            } else {
+                                init_val = init_expr
+                            }
+                        }
+                    }
+                    append_statement(statements, body, initialize_op(), res_local, init_val, -1)
+                    let idx_local = base + 3
+                    let len_local = base + 4
+                    paged_push(locals, owner)
+                    paged_push(locals, idx_local)
+                    paged_push(locals, integer_type())
+                    paged_push(locals, mutable_slot())
+                    paged_push(locals, owner)
+                    paged_push(locals, len_local)
+                    paged_push(locals, integer_type())
+                    paged_push(locals, immutable_slot())
+                    append_expression(exprs, expr_pos, base + 5, owner, constant_op(), integer_type(), 0)
+                    append_expression(exprs, expr_pos, base + 6, owner, constant_op(), integer_type(), 1)
+                    append_expression(exprs, expr_pos, base + 7, owner, list_len_op(), integer_type(), len_input)
+                    paged_push(args, base + 7)
+                    paged_push(args, len_input)
+                    paged_push(args, 0)
+                    append_statement(statements, body, initialize_op(), idx_local, base + 5, -1)
+                    append_statement(statements, body, initialize_op(), len_local, base + 7, -1)
+                    append_expression(exprs, expr_pos, base + 8, owner, read_op(), integer_type(), idx_local)
+                    append_expression(exprs, expr_pos, base + 9, owner, read_op(), integer_type(), len_local)
+                    append_expression(exprs, expr_pos, done_expr, owner, less_than_op(), boolean_type(), integer_type())
+                    binary_inputs(args, done_expr, base + 8, base + 9)
+                    let loop_head = base + 40
+                    let loop_body = base + 41
+                    let loop_stop = base + 42
+                    let cond_then = base + 43
+                    append_statement(statements, body, loop_statement(), loop_head, loop_head, -1)
+                    append_statement(statements, loop_head, if_statement(), loop_body, done_expr, loop_stop)
+                    append_block(blocks, loop_head, owner, fallthrough_exit(), -1, -1)
+                    append_block(blocks, loop_stop, owner, break_exit(), loop_head, -1)
+                    append_block(blocks, loop_body, owner, fallthrough_exit(), -1, -1)
+                    append_expression(exprs, expr_pos, base + 12, owner, read_op(), list_lane, recv_local)
+                    append_expression(exprs, expr_pos, base + 13, owner, read_op(), integer_type(), idx_local)
+                    append_expression(exprs, expr_pos, base + 14, owner, list_get_op(), elem_lane, base + 12)
+                    paged_push(args, base + 14)
+                    paged_push(args, base + 12)
+                    paged_push(args, 0)
+                    paged_push(args, base + 14)
+                    paged_push(args, base + 13)
+                    paged_push(args, 1)
+                    if (hk == 1) {
+                        var pushed = base + 14
+                        if (list_element_uses_place(records, elem_lane)) {
+                            append_expression(exprs, expr_pos, base + 24, owner, clone_op(), elem_lane, base + 14)
+                            paged_push(args, base + 24)
+                            paged_push(args, base + 14)
+                            paged_push(args, 0)
+                            pushed = base + 24
+                        }
+                        append_expression(exprs, expr_pos, base + 20, owner, read_op(), res_lane, res_local)
+                        append_expression(exprs, expr_pos, base + 26, owner, list_push_op(), unit_type(), base + 20)
+                        paged_push(args, base + 26)
+                        paged_push(args, base + 20)
+                        paged_push(args, 0)
+                        paged_push(args, base + 26)
+                        paged_push(args, pushed)
+                        paged_push(args, 1)
+                        append_statement(statements, loop_body, eval_statement(), -1, base + 26, -1)
+                    } else {
+                        var param_lane = paged_get(records, shape + 6)
+                        if (hk == 7) { param_lane = paged_get(records, shape + 8) }
+                        let adapted = hof_adapt_elem(owner, base + 14, elem_lane, param_lane, base + 15, records, exprs, expr_pos, args)
+                        if (hk == 7) {
+                            append_expression(exprs, expr_pos, base + 16, owner, read_op(), res_lane, res_local)
+                        }
+                        append_expression(exprs, expr_pos, base + 17, owner, read_op(), pred_lane, pred_local)
+                        let closure_ret = paged_get(records, shape + 4)
+                        append_expression(exprs, expr_pos, base + 18, owner, call_closure_op(), closure_ret, base + 17)
+                        if (hk == 7) {
+                            paged_push(args, base + 18)
+                            paged_push(args, base + 16)
+                            paged_push(args, 0)
+                            paged_push(args, base + 18)
+                            paged_push(args, adapted)
+                            paged_push(args, 1)
+                            append_statement(statements, loop_body, assign_op(), res_local, base + 18, -1)
+                        } else {
+                            paged_push(args, base + 18)
+                            paged_push(args, adapted)
+                            paged_push(args, 0)
+                            if (hk == 3) {
+                                var mapped = base + 18
+                                let out_elem = list_element(records, res_lane)
+                                if (out_elem == owned_text_type() && closure_ret == text_view_type()) {
+                                    append_expression(exprs, expr_pos, base + 19, owner, text_to_owned_op(), owned_text_type(), base + 18)
+                                    paged_push(args, base + 19)
+                                    paged_push(args, base + 18)
+                                    paged_push(args, 0)
+                                    mapped = base + 19
+                                }
+                                append_expression(exprs, expr_pos, base + 20, owner, read_op(), res_lane, res_local)
+                                append_expression(exprs, expr_pos, base + 26, owner, list_push_op(), unit_type(), base + 20)
+                                paged_push(args, base + 26)
+                                paged_push(args, base + 20)
+                                paged_push(args, 0)
+                                paged_push(args, base + 26)
+                                paged_push(args, mapped)
+                                paged_push(args, 1)
+                                append_statement(statements, loop_body, eval_statement(), -1, base + 26, -1)
+                            } else {
+                                var branch_cond = base + 18
+                                if (hk == 5) {
+                                    append_expression(exprs, expr_pos, base + 19, owner, not_op(), boolean_type(), base + 18)
+                                    paged_push(args, base + 19)
+                                    paged_push(args, base + 18)
+                                    paged_push(args, 0)
+                                    branch_cond = base + 19
+                                }
+                                append_statement(statements, loop_body, if_statement(), cond_then, branch_cond, -1)
+                                if (hk == 4 || hk == 5) {
+                                    var rhs_cmp = 0
+                                    if (hk == 5) { rhs_cmp = 1 }
+                                    append_expression(exprs, expr_pos, base + 32, owner, constant_op(), integer_type(), 0)
+                                    append_expression(exprs, expr_pos, base + 33, owner, constant_op(), integer_type(), rhs_cmp)
+                                    append_expression(exprs, expr_pos, base + 26, owner, source_binary("eq"), boolean_type(), integer_type())
+                                    binary_inputs(args, base + 26, base + 32, base + 33)
+                                    append_statement(statements, cond_then, assign_op(), res_local, base + 26, -1)
+                                    append_block(blocks, cond_then, owner, break_exit(), loop_head, -1)
+                                } else {
+                                    append_expression(exprs, expr_pos, base + 21, owner, read_op(), list_lane, recv_local)
+                                    append_expression(exprs, expr_pos, base + 22, owner, read_op(), integer_type(), idx_local)
+                                    append_expression(exprs, expr_pos, base + 23, owner, list_get_op(), elem_lane, base + 21)
+                                    paged_push(args, base + 23)
+                                    paged_push(args, base + 21)
+                                    paged_push(args, 0)
+                                    paged_push(args, base + 23)
+                                    paged_push(args, base + 22)
+                                    paged_push(args, 1)
+                                    var val2 = base + 23
+                                    if (list_element_uses_place(records, elem_lane)) {
+                                        append_expression(exprs, expr_pos, base + 24, owner, clone_op(), elem_lane, base + 23)
+                                        paged_push(args, base + 24)
+                                        paged_push(args, base + 23)
+                                        paged_push(args, 0)
+                                        val2 = base + 24
+                                    }
+                                    if (hk == 2) {
+                                        append_expression(exprs, expr_pos, base + 20, owner, read_op(), res_lane, res_local)
+                                        append_expression(exprs, expr_pos, base + 26, owner, list_push_op(), unit_type(), base + 20)
+                                        paged_push(args, base + 26)
+                                        paged_push(args, base + 20)
+                                        paged_push(args, 0)
+                                        paged_push(args, base + 26)
+                                        paged_push(args, val2)
+                                        paged_push(args, 1)
+                                        append_statement(statements, cond_then, eval_statement(), -1, base + 26, -1)
+                                        append_block(blocks, cond_then, owner, fallthrough_exit(), -1, -1)
+                                    } else {
+                                        append_expression(exprs, expr_pos, base + 25, owner, option_some_op(), res_lane, val2)
+                                        paged_push(args, base + 25)
+                                        paged_push(args, val2)
+                                        paged_push(args, 0)
+                                        append_statement(statements, cond_then, assign_op(), res_local, base + 25, -1)
+                                        append_block(blocks, cond_then, owner, break_exit(), loop_head, -1)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    append_expression(exprs, expr_pos, base + 27, owner, read_op(), integer_type(), idx_local)
+                    append_expression(exprs, expr_pos, base + 28, owner, 5, integer_type(), integer_type())
+                    binary_inputs(args, base + 28, base + 27, base + 6)
+                    append_statement(statements, loop_body, assign_op(), idx_local, base + 28, -1)
+                }
+            }
+        }
+        c = c - 1
+    }
+    return 0
+}
+
+fn hoist_list_new_in_span(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, facts List<List<int>>, records List<List<int>>, expression_ids List<List<int>>, locals List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, statements List<List<int>>, body int, owner int, lo int, hi int, fuel List<int>, deadline i64, errors List<int>) int {
+    let count = row_count(ast)
+    var c = 0
+    for (c < count) {
+        if (!take_step(fuel, deadline)) { return failed(errors, c, bind_budget()) }
+        if (start_of(ast, c) >= lo && end_of(ast, c) <= hi && kind(pg, ast, c) == "call" && !within_inner_scope(pg, ast, c, lo, hi)) {
+            if (list_new_receiver(pg, ast, links, src, c) >= 0) {
+                let arr = list_new_array_arg(pg, ast, links, c)
+                if (arr >= 0) {
+                    let holder = count * 21 + c
+                    let init_expr = count * 23 + c
+                    if (init_expr >= paged_len(expr_pos) || paged_get(expr_pos, init_expr) < 0) {
+                        let lane = paged_get(facts, c)
+                        if (!is_list(records, lane)) { return failed(errors, c, hir_unsupported()) }
+                        let elem_lane = list_element(records, lane)
+                        let elements = child_with_kind(pg, ast, links, arr, "array-elems")
+                        var elem_count = 0
+                        var item = -1
+                        if (elements >= 0) {
+                            item = first_child(links, elements)
+                            for (item >= 0) {
+                                elem_count = elem_count + 1
+                                item = next_sibling(links, item)
+                            }
+                        }
+                        if (elem_count > 32) { return failed(errors, arr, hir_unsupported()) }
+                        paged_push(locals, owner)
+                        paged_push(locals, holder)
+                        paged_push(locals, lane)
+                        paged_push(locals, immutable_slot())
+                        append_expression(exprs, expr_pos, init_expr, owner, list_new_op(), lane, -1)
+                        append_statement(statements, body, initialize_op(), holder, init_expr, -1)
+                        if (elements >= 0) {
+                            var at = 0
+                            item = first_child(links, elements)
+                            for (item >= 0) {
+                                if (!take_step(fuel, deadline)) { return failed(errors, item, bind_budget()) }
+                                if (kind(pg, ast, item) == "comma") { item = next_sibling(links, item); continue }
+                                var element = item
+                                if (kind(pg, ast, item) != "expr") { element = child_with_kind(pg, ast, links, item, "expr") }
+                                if (element < 0) { return failed(errors, item, hir_unsupported()) }
+                                var pushed = paged_get(expression_ids, element)
+                                if (pushed < 0) { pushed = descendant_expression(links, expression_ids, element) }
+                                if (pushed < 0) { return failed(errors, element, hir_unsupported()) }
+                                pushed = owned_text_position(count, facts, exprs, expr_pos, args, elem_lane, pushed, owner, c, fuel, deadline)
+                                let base = count * 260 + c * 64 + at * 2
+                                append_expression(exprs, expr_pos, base, owner, read_op(), lane, holder)
+                                append_expression(exprs, expr_pos, base + 1, owner, list_push_op(), unit_type(), base)
+                                paged_push(args, base + 1)
+                                paged_push(args, base)
+                                paged_push(args, 0)
+                                paged_push(args, base + 1)
+                                paged_push(args, pushed)
+                                paged_push(args, 1)
+                                append_statement(statements, body, eval_statement(), -1, base + 1, -1)
+                                at = at + 1
+                                item = next_sibling(links, item)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        c = c + 1
+    }
+    return 0
+}
+
 // PLAN-1142 T-05: `let xs = [a, b, ..]` expands at statement level into the
 // same shape an explicit construction has: one `list_new` initializer and
 // one discarded push per element, in source order. The elements must already
@@ -2080,6 +3048,7 @@ fn lower_array_initializer(pg List<int>, ast List<List<int>>, links List<List<in
     item = first_child(links, elements)
     for (item >= 0) {
         if (!take_step(fuel, deadline)) { return failed(errors, item, bind_budget()) }
+        if (kind(pg, ast, item) == "comma") { item = next_sibling(links, item); continue }
         // The first element is the `expr` itself; each later one sits in
         // an `array-elem-tail` behind its comma.
         var element = item
@@ -2088,6 +3057,7 @@ fn lower_array_initializer(pg List<int>, ast List<List<int>>, links List<List<in
         var pushed = paged_get(expression_ids, element)
         if (pushed < 0) { pushed = descendant_expression(links, expression_ids, element) }
         if (pushed < 0) { return failed(errors, element, hir_unsupported()) }
+        pushed = owned_text_position(rows, facts, exprs, expr_pos, args, list_element(records, lane), pushed, owner, item, fuel, deadline)
         let base = rows * 40 + stmt * 48 + at * 2
         append_expression(exprs, expr_pos, base, owner, read_op(), lane, local)
         append_expression(exprs, expr_pos, base + 1, owner, list_push_op(), unit_type(), base)
@@ -2334,7 +3304,38 @@ fn lower_place_write(pg List<int>, ast List<List<int>>, links List<List<int>>, s
     return 0
 }
 
-fn lower_block_prefix(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, expression_ids List<List<int>>, facts List<List<int>>, records List<List<int>>, body int, start int, owner int, tail int, locals List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, statements List<List<int>>, fuel List<int>, deadline i64, errors List<int>) int {
+fn fail_stmt_arg_expr(pg List<int>, ast List<List<int>>, links List<List<int>>, uses List<List<int>>, expression_ids List<List<int>>, stmt int) int {
+    if (kind(pg, ast, stmt) != "expr-stmt") { return -1 }
+    var node = child_with_role(pg, ast, links, stmt, "value")
+    var uw = 0
+    for (node >= 0 && uw < 8) {
+        let nk = kind(pg, ast, node)
+        if (nk == "call") { break }
+        if (nk == "expr" || nk == "unary-expr" || nk == "postfix-expr" || nk == "atom-expr") {
+            node = first_child(links, node)
+            uw = uw + 1
+            continue
+        }
+        node = -1
+        break
+    }
+    if (node < 0 || kind(pg, ast, node) != "call") { return -1 }
+    let callee = direct_callee(pg, ast, links, node)
+    if (callee < 0) { return -1 }
+    if (paged_get(uses, callee) == rethrow_ref()) { return -2 }
+    if (paged_get(uses, callee) != fail_ref()) { return -1 }
+    let cargs = call_args(pg, ast, links, node)
+    if (cargs < 0) { return -1 }
+    let a0 = child_with_kind(pg, ast, links, cargs, "arg")
+    if (a0 < 0) { return -1 }
+    let val = first_child(links, a0)
+    if (val < 0) { return -1 }
+    let eid = paged_get(expression_ids, val)
+    if (eid >= 0) { return eid }
+    return descendant_expression(links, expression_ids, val)
+}
+
+fn lower_block_prefix(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, expression_ids List<List<int>>, facts List<List<int>>, records List<List<int>>, body int, start int, owner int, tail int, locals List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, fuel List<int>, deadline i64, errors List<int>) int {
     var child = start
     for (child >= 0) {
         let node_kind = kind(pg, ast, child)
@@ -2347,7 +3348,7 @@ fn lower_block_prefix(pg List<int>, ast List<List<int>>, links List<List<int>>, 
             var local = stmt
             // A for-in or for-range row declares its binding but has no initializer.
             let loop_form = kind(pg, ast, stmt)
-            if ((category == local_let_decl() || category == local_var_decl()) && loop_form != "for-in-stmt" && loop_form != "for-range-stmt") { op = initialize_op() }
+            if ((category == local_let_decl() || category == local_var_decl()) && loop_form != "for-in-stmt" && loop_form != "for-range-stmt" && loop_form != "catch-clause") { op = initialize_op() }
             if (kind(pg, ast, stmt) == "assign-stmt") {
                 let target = child_with_role(pg, ast, links, stmt, "name")
                 if (target < 0) { return failed(errors, stmt, hir_reference_error()) }
@@ -2363,6 +3364,12 @@ fn lower_block_prefix(pg List<int>, ast List<List<int>>, links List<List<int>>, 
                 child = next_sibling(links, child)
                 continue
             }
+            let hoisted = hoist_list_new_in_span(pg, ast, links, src, facts, records, expression_ids, locals, exprs, expr_pos, args, statements, body, owner, start_of(ast, stmt), end_of(ast, stmt), fuel, deadline, errors)
+            if (hoisted != 0) { return hoisted }
+            if (kind(pg, ast, stmt) != "aac-for-cond-stmt") {
+                let hoisted_hof = hoist_list_hof_in_span(pg, ast, links, src, facts, records, expression_ids, locals, exprs, expr_pos, args, blocks, statements, body, owner, start_of(ast, stmt), end_of(ast, stmt), fuel, deadline, errors)
+                if (hoisted_hof != 0) { return hoisted_hof }
+            }
             let place_form = kind(pg, ast, stmt)
             if (place_form == "index-assign-stmt" || place_form == "place-assign-stmt" || place_form == "path-assign-stmt") {
                 let written = lower_place_write(pg, ast, links, src, declarations, uses, expression_ids, facts, records, stmt, body, owner, exprs, expr_pos, args, statements, fuel, deadline)
@@ -2371,6 +3378,8 @@ fn lower_block_prefix(pg List<int>, ast List<List<int>>, links List<List<int>>, 
                 continue
             }
             if (op == 0) {
+                if (fail_stmt_arg_expr(pg, ast, links, uses, expression_ids, stmt) >= 0) { return stmt }
+                if (list_pop_call(pg, ast, links, src, facts, records, stmt) >= 0) { return stmt }
                 if (tail >= 0 && child_with_role(pg, ast, links, stmt, "value") == tail) { return stmt }
                 let call = discarded_call(pg, ast, links, expression_ids, stmt)
                 if (call < 0) { return stmt }
@@ -2406,6 +3415,10 @@ fn lower_block_prefix(pg List<int>, ast List<List<int>>, links List<List<int>>, 
             }
             if (op == initialize_op() && propagate_receiver(pg, ast, links, stmt) >= 0) {
                 // Lowered by the caller: it needs a branch around the initializer.
+                return stmt
+            }
+            if (op == initialize_op() && list_pop_call(pg, ast, links, src, facts, records, stmt) >= 0) {
+                // Lowered by the caller: pop needs a length branch.
                 return stmt
             }
             let value = child_with_role(pg, ast, links, stmt, "value")
@@ -2572,7 +3585,7 @@ fn scrutinee_row(links List<List<int>>, uses List<List<int>>, node int, fuel Lis
     for (paged_len(pending) > 0) {
         let row = paged_pop(pending)
         if (!take_step(fuel, deadline)) { return -1 }
-        if (row >= 0 && paged_get(uses, row) >= 0) { return row }
+        if (row >= 0 && (paged_get(uses, row) >= 0 || paged_get(uses, row) == self_ref())) { return row }
         var child = first_child(links, row)
         for (child >= 0) {
             paged_push(pending, child)
@@ -2594,6 +3607,14 @@ fn arm_block(pg List<int>, ast List<List<int>>, links List<List<int>>, expressio
     let form = kind(pg, ast, body)
     if (form == "block") { return body }
     let synthetic = row_count(ast) * range + body
+    if (form == "return-bare-stmt") {
+        if (paged_get(facts, owner) != unit_type()) { return hir_unsupported() }
+        let unit_ret = row_count(ast) * 19 + body
+        append_expression(exprs, expr_pos, unit_ret, owner, constant_op(), integer_type(), 0)
+        if (binding >= 0) { append_statement(statements, synthetic, initialize_op(), binding, binding, -1) }
+        append_block(blocks, synthetic, owner, return_exit(), -1, unit_ret)
+        return synthetic
+    }
     if (form == "return-stmt") {
         let result = child_with_role(pg, ast, links, body, "value")
         if (result < 0 || paged_get(expression_ids, result) < 0) { return hir_unsupported() }
@@ -2610,7 +3631,7 @@ fn arm_block(pg List<int>, ast List<List<int>>, links List<List<int>>, expressio
     let op = paged_get(exprs, position + 2)
     // The value of a statement-position arm is discarded: only an effect may
     // stand there, as in any other discarded statement.
-    if (op != console_print_op() && op != console_eprint_op() && op != platform_call_op() && !list_mutation_op(op) && op != list_remove_op() && op != field_set_op()) { return hir_unsupported() }
+    if (op != console_print_op() && op != console_eprint_op() && !sched_effect_op(op) && op != platform_call_op() && op != foreign_call_op() && !list_mutation_op(op) && op != list_remove_op() && op != field_set_op()) { return hir_unsupported() }
     if (binding >= 0) { append_statement(statements, synthetic, initialize_op(), binding, binding, -1) }
     append_statement(statements, synthetic, eval_statement(), -1, expression, -1)
     append_block(blocks, synthetic, owner, fallthrough_exit(), -1, -1)
@@ -2722,8 +3743,9 @@ fn lower_result_match(pg List<int>, ast List<List<int>>, links List<List<int>>, 
 // next test's chain block; a trailing `else` arm is the innermost else
 // target. Up to ten tests per statement are allocated; more is a refusal.
 fn arm_tests(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, uses List<List<int>>, expressions List<List<int>>, arm int, lane int, arm_index int, pairs List<List<int>>, fuel List<int>, deadline i64) int {
-    var head = child_with_role(pg, ast, links, arm, "pattern")
-    if (head < 0) { head = child_with_role(pg, ast, links, arm, "pat") }
+    var head = child_with_role(pg, ast, links, arm, "pat")
+    if (head < 0 && kind(pg, ast, arm) == "match-arm") { head = arm }
+    if (head < 0) { head = child_with_role(pg, ast, links, arm, "pattern") }
     if (head < 0) { return -2 }
     // -1 is the wildcard, -2 a refusal; anything else is a test (a source
     // row, or a discriminant code at or below -1000).
@@ -3158,6 +4180,14 @@ fn enum_arm_block(pg List<int>, ast List<List<int>>, links List<List<int>>, expr
         return body
     }
     let form = kind(pg, ast, body)
+    if (form == "return-bare-stmt") {
+        if (paged_get(facts, owner) != unit_type()) { return hir_unsupported() }
+        let unit_ret = row_count(ast) * 19 + body
+        append_expression(exprs, expr_pos, unit_ret, owner, constant_op(), integer_type(), 0)
+        if (binding >= 0) { append_statement(statements, synthetic, initialize_op(), binding, projection, -1) }
+        append_block(blocks, synthetic, owner, return_exit(), -1, unit_ret)
+        return synthetic
+    }
     if (form == "return-stmt") {
         let result = child_with_role(pg, ast, links, body, "value")
         if (result < 0 || paged_get(expression_ids, result) < 0) { return hir_unsupported() }
@@ -3179,7 +4209,7 @@ fn enum_arm_block(pg List<int>, ast List<List<int>>, links List<List<int>>, expr
     let op = paged_get(exprs, position + 2)
     // The value of a statement-position arm is discarded: only an effect may
     // stand there, as in any other discarded statement.
-    if (op != console_print_op() && op != console_eprint_op() && op != platform_call_op() && !list_mutation_op(op) && op != list_remove_op() && op != field_set_op()) { return hir_unsupported() }
+    if (op != console_print_op() && op != console_eprint_op() && !sched_effect_op(op) && op != platform_call_op() && op != foreign_call_op() && !list_mutation_op(op) && op != list_remove_op() && op != field_set_op()) { return hir_unsupported() }
     if (dup > 0) {
         expression = clone_effect(exprs, expr_pos, args, owner, clone, expression)
         if (expression < 0) { return hir_unsupported() }
@@ -3211,11 +4241,17 @@ fn lower_enum_match(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
     if (scrutinee < 0) { return hir_unsupported() }
     let binding = scrutinee_row(links, uses, scrutinee, fuel, deadline)
     if (binding < 0) { return hir_unsupported() }
-    let root = paged_get(uses, binding)
+    var root = paged_get(uses, binding)
     let lane = paged_get(facts, binding)
     var value = paged_get(expression_ids, scrutinee)
     if (value < 0) { value = descendant_expression(links, expression_ids, scrutinee) }
-    if (root < 0 || value < 0 || !local_definition(decl_category(declarations, root))) { return hir_unsupported() }
+    if (root == self_ref()) {
+        if (owner < 0 || decl_category(declarations, owner) != method_decl() || kind(pg, ast, parent(ast, owner)) == "static-method") { return hir_unsupported() }
+        root = row_count(ast) * 15 + owner
+    } else {
+        if (root < 0 || !local_definition(decl_category(declarations, root))) { return hir_unsupported() }
+    }
+    if (value < 0) { return hir_unsupported() }
     if (!is_enum(records, lane)) { return hir_unsupported() }
     var arm_rows = paged_new()
     var arm_indices = paged_new()
@@ -3281,12 +4317,14 @@ fn lower_enum_match(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
                     inner = next_sibling(links, inner)
                 }
                 if (counted == 1 && only >= 0) {
-                    body = only
+                    var candidate = only
                     // A statement in a block sits in a `stmt` wrapper.
                     if (kind(pg, ast, only) == "stmt") {
                         let held = first_child(links, only)
-                        if (held >= 0 && next_sibling(links, held) < 0) { body = held }
+                        if (held >= 0 && next_sibling(links, held) < 0) { candidate = held }
                     }
+                    let ck = kind(pg, ast, candidate)
+                    if (ck == "return-stmt" || ck == "expr-stmt") { body = candidate }
                 }
             }
             paged_push(arm_rows, arm)
@@ -3392,8 +4430,9 @@ fn lower_enum_match(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
         if (kind(pg, ast, abody) == "block") { queue_block(pending, abody, first_child(links, abody), loop_id) }
         // Where a failed test continues: the chain's next block, or the last
         // arm's own block.
+        let non_exhaustive_fallthrough = !has_wild && total < enum_arm_count(records, lane)
         var otherwise = -1
-        if (i + 1 == total - 1) {
+        if (!non_exhaustive_fallthrough && i + 1 == total - 1) {
             if (kind(pg, ast, last_body) == "block") {
                 otherwise = last_body
             } else {
@@ -3401,12 +4440,20 @@ fn lower_enum_match(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
             }
             if (paged_get(last_built, dup) == 0) {
                 let lbase = count * 96 + last_row * 64 + dup * 8
+                if (last_binding >= 0 && dup == 0) {
+                    append_expression(exprs, expr_pos, lbase + 6, owner, read_op(), lane, root)
+                    append_expression(exprs, expr_pos, lbase + 2, owner, enum_project_op() + paged_get(arm_indices, total - 1), last_lane, lbase + 6)
+                    paged_push(args, lbase + 2)
+                    paged_push(args, lbase + 6)
+                    paged_push(args, 0)
+                }
                 let built = enum_arm_block(pg, ast, links, expression_ids, facts, exprs, expr_pos, args, blocks, statements, last_body, last_binding, lbase + 2, otherwise, count * 160 + last_row * 64 + dup * 8, dup, owner, root, lane, paged_get(arm_indices, total - 1), last_lane, fuel, deadline)
                 if (built < 0) { return built }
+                if (kind(pg, ast, last_body) == "block") { queue_block(pending, last_body, first_child(links, last_body), loop_id) }
                 paged_set(last_built, dup, 1)
             }
         }
-        if (i + 1 == total) {
+        if (!non_exhaustive_fallthrough && i + 1 == total) {
             // A single arm covers the whole enum: its test always holds, and
             // the else edge is an unreachable return, so the owner keeps one
             // exit. Only a unit or i32 result has a value to return there.
@@ -3420,7 +4467,7 @@ fn lower_enum_match(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
             otherwise = clone + 6
             append_block(blocks, otherwise, owner, return_exit(), -1, unreachable_value)
         }
-        if (i + 1 < total - 1) {
+        if ((!non_exhaustive_fallthrough && i + 1 < total - 1) || (non_exhaustive_fallthrough && i + 1 < total)) {
             otherwise = count * 96 + paged_get(arm_rows, i + 1) * 64 + dup * 8 + 4
             paged_push(work_arm, i + 1)
             paged_push(work_block, otherwise)
@@ -3555,7 +4602,7 @@ fn discriminant_code(disc int) int { return -1000 - disc }
 // A literal arm's token row over an int or bool scrutinee: -1 for the `else`
 // wildcard, -2 for anything this lowering does not take.
 fn literal_arm(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, uses List<List<int>>, expressions List<List<int>>, head int, lane int, fuel List<int>, deadline i64) int {
-    if (kind(pg, ast, head) != "agg-arm-pat") { return -2 }
+    if (kind(pg, ast, head) != "agg-arm-pat" && kind(pg, ast, head) != "match-arm") { return -2 }
     // `Enum.Member` compares against the member's discriminant.
     if (child_with_kind(pg, ast, links, head, "arm-qual") >= 0) {
         if (child_with_role(pg, ast, links, head, "payload") >= 0) { return -2 }
@@ -3607,7 +4654,7 @@ fn value_if_node(pg List<int>, ast List<List<int>>, links List<List<int>>, node 
     var at = node
     for (at >= 0) {
         let at_kind = kind(pg, ast, at)
-        if (at_kind == "age-if-expr") { return at }
+        if (at_kind == "age-if-expr" || at_kind == "if-value") { return at }
         if (at_kind != "expr" && at_kind != "unary-expr" && at_kind != "postfix-expr" && at_kind != "atom-expr") { return -1 }
         at = first_child(links, at)
     }
@@ -3646,22 +4693,63 @@ fn value_arm_block(owner int, result int, value int, at int, blocks List<List<in
     return at
 }
 
+fn value_if_arm_expr(pg List<int>, ast List<List<int>>, links List<List<int>>, expression_ids List<List<int>>, arm int) int {
+    if (arm < 0) { return -1 }
+    var v = child_with_role(pg, ast, links, arm, "value")
+    if (v < 0) { v = child_with_role(pg, ast, links, arm, "age-if-value") }
+    if (v < 0) {
+        var blk = arm
+        var last_stmt = -1
+        var sc = first_child(links, blk)
+        for (sc >= 0) {
+            if (kind(pg, ast, sc) == "stmt") { last_stmt = sc }
+            sc = next_sibling(links, sc)
+        }
+        if (last_stmt < 0) {
+            let inner_blk = child_with_kind(pg, ast, links, arm, "block")
+            if (inner_blk >= 0) {
+                sc = first_child(links, inner_blk)
+                for (sc >= 0) {
+                    if (kind(pg, ast, sc) == "stmt") { last_stmt = sc }
+                    sc = next_sibling(links, sc)
+                }
+            }
+        }
+        if (last_stmt >= 0) {
+            let inner = first_child(links, last_stmt)
+            if (inner >= 0) {
+                v = child_with_role(pg, ast, links, inner, "value")
+                if (v < 0) { v = inner }
+            }
+        }
+    }
+    if (v < 0) { return -1 }
+    var e = paged_get(expression_ids, v)
+    if (e < 0) { e = descendant_expression(links, expression_ids, v) }
+    return e
+}
+
 fn lower_value_if(pg List<int>, ast List<List<int>>, links List<List<int>>, expression_ids List<List<int>>, statement int, block int, owner int, result int, count int, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, fuel List<int>, deadline i64) int {
     var current_block = block
     var current_if = statement
     for (current_if >= 0) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
+        let is_age = kind(pg, ast, current_if) == "age-if-expr"
         let condition = child_with_role(pg, ast, links, current_if, "cond")
         let yes = child_with_role(pg, ast, links, current_if, "then")
-        let alternative = child_with_kind(pg, ast, links, current_if, "age-if-else")
+        var alternative = -1
+        if (is_age) { alternative = child_with_kind(pg, ast, links, current_if, "age-if-else") }
+        else { alternative = child_with_role(pg, ast, links, current_if, "else") }
         if (condition < 0 || yes < 0 || alternative < 0) { return hir_unsupported() }
         let tested = condition_value(pg, ast, links, expression_ids, condition)
         if (tested < 0) { return hir_unsupported() }
-        let taken_value = child_with_role(pg, ast, links, yes, "value")
-        if (taken_value < 0 || paged_get(expression_ids, taken_value) < 0) { return hir_unsupported() }
+        let taken_expr = value_if_arm_expr(pg, ast, links, expression_ids, yes)
+        if (taken_expr < 0) { return hir_unsupported() }
         let base = count * 25 + current_if * 8
-        let taken = value_arm_block(owner, result, paged_get(expression_ids, taken_value), base + 5, blocks, statements)
-        let nested = child_with_role(pg, ast, links, alternative, "chain")
+        let taken = value_arm_block(owner, result, taken_expr, base + 5, blocks, statements)
+        var nested = -1
+        if (is_age) { nested = child_with_role(pg, ast, links, alternative, "chain") }
+        else { if (kind(pg, ast, alternative) == "if-value") { nested = alternative } }
         if (nested >= 0) {
             // `else if`: the else arm holds the rest of the chain.
             append_block(blocks, base + 6, owner, fallthrough_exit(), -1, -1)
@@ -3669,9 +4757,9 @@ fn lower_value_if(pg List<int>, ast List<List<int>>, links List<List<int>>, expr
             current_block = base + 6
             current_if = nested
         } else {
-            let other_value = child_with_role(pg, ast, links, alternative, "value")
-            if (other_value < 0 || paged_get(expression_ids, other_value) < 0) { return hir_unsupported() }
-            let other = value_arm_block(owner, result, paged_get(expression_ids, other_value), base + 6, blocks, statements)
+            let other_expr = value_if_arm_expr(pg, ast, links, expression_ids, alternative)
+            if (other_expr < 0) { return hir_unsupported() }
+            let other = value_arm_block(owner, result, other_expr, base + 6, blocks, statements)
             append_statement(statements, current_block, if_statement(), taken, tested, other)
             return 0
         }
@@ -3688,7 +4776,7 @@ fn lower_blocks(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
         let block = paged_pop(pending)
         for (true) {
             if (!take_step(fuel, deadline)) { return failed(errors, block, bind_budget()) }
-            let statement = lower_block_prefix(pg, ast, links, src, declarations, uses, expression_ids, facts, records, block, cursor, owner, tail, locals, exprs, expr_pos, args, statements, fuel, deadline, errors)
+            let statement = lower_block_prefix(pg, ast, links, src, declarations, uses, expression_ids, facts, records, block, cursor, owner, tail, locals, exprs, expr_pos, args, blocks, statements, fuel, deadline, errors)
             if (statement < -1) { return statement }
             if (statement == -1) {
                 if (block == body && paged_get(facts, owner) == unit_type()) {
@@ -3712,7 +4800,17 @@ fn lower_blocks(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
                 cursor = next_sibling(links, cursor)
             }
             let form = kind(pg, ast, statement)
-            if (form == "return-stmt" || (form == "expr-stmt" && tail >= 0 && parent(ast, lexical_list) == body)) {
+            let fail_arg = fail_stmt_arg_expr(pg, ast, links, uses, expression_ids, statement)
+            if (fail_arg == -2) {
+                append_block(blocks, block, owner, lang_fail_exit(), -1, -2)
+                break
+            }
+            if (fail_arg >= 0) {
+                let value = owned_text_position(row_count(ast), facts, exprs, expr_pos, args, owned_text_type(), fail_arg, owner, statement, fuel, deadline)
+                append_block(blocks, block, owner, lang_fail_exit(), -1, value)
+                break
+            }
+            if (form == "return-stmt" || form == "return-bare-stmt" || (form == "expr-stmt" && tail >= 0 && parent(ast, lexical_list) == body)) {
                 if (cursor >= 0) { return failed(errors, cursor, hir_unsupported()) }
                 let result = child_with_role(pg, ast, links, statement, "value")
                 // `return is c { .. }`: the returned `is` is in value position.
@@ -3782,7 +4880,25 @@ fn lower_blocks(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
                 queue_block(pending, step, first_child(links, step), statement)
                 continue
             }
+            if (form == "try-stmt") {
+                let try_blk = child_with_role(pg, ast, links, statement, "body")
+                if (try_blk < 0) { return failed(errors, statement, hir_unsupported()) }
+                var catch_blk = -1
+                let catch_cl = child_with_role(pg, ast, links, statement, "catch")
+                if (catch_cl >= 0) { catch_blk = child_with_role(pg, ast, links, catch_cl, "body") }
+                var fin_blk = -1
+                let fin_cl = child_with_role(pg, ast, links, statement, "finally")
+                if (fin_cl >= 0) { fin_blk = child_with_role(pg, ast, links, fin_cl, "body") }
+                append_statement(statements, block, try_statement(), try_blk, catch_blk, fin_blk)
+                queue_block(pending, try_blk, first_child(links, try_blk), loop_id)
+                if (catch_blk >= 0) { queue_block(pending, catch_blk, first_child(links, catch_blk), loop_id) }
+                if (fin_blk >= 0) { queue_block(pending, fin_blk, first_child(links, fin_blk), loop_id) }
+                continue
+            }
             if (form == "expr-stmt") {
+                let pop_status = lower_list_pop(pg, ast, links, src, declarations, uses, expression_ids, facts, records, block, statement, owner, locals, exprs, expr_pos, args, blocks, statements, fuel, deadline, errors)
+                if (pop_status == 0) { continue }
+                if (pop_status != hir_unsupported()) { return pop_status }
                 let status = lower_list_clear(pg, ast, links, src, declarations, uses, expression_ids, facts, records, block, statement, owner, locals, exprs, expr_pos, args, blocks, statements, fuel, deadline, errors)
                 if (status == 0) { continue }
                 if (status != hir_unsupported()) { return status }
@@ -3845,6 +4961,11 @@ fn lower_blocks(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
                 if (receiver >= 0) {
                     let propagated = lower_propagate(pg, ast, links, declarations, uses, expression_ids, records, facts, statement, receiver, block, owner, locals, exprs, expr_pos, args, blocks, statements, fuel, deadline, errors)
                     if (propagated != 0) { return propagated }
+                    continue
+                }
+                if (list_pop_call(pg, ast, links, src, facts, records, statement) >= 0) {
+                    let popped = lower_list_pop(pg, ast, links, src, declarations, uses, expression_ids, facts, records, block, statement, owner, locals, exprs, expr_pos, args, blocks, statements, fuel, deadline, errors)
+                    if (popped != 0) { return popped }
                     continue
                 }
             }
@@ -3923,8 +5044,8 @@ fn lower_global_initializers(pg List<int>, ast List<List<int>>, links List<List<
             // built on the closures wire family that carries them (a plain
             // text program stays on the owned lane, whose cell carrier is
             // scalar only). Anything else keeps a compile-side refusal.
-            let text_cell_ok = lane == text_view_type()
-            if ((lane != integer_type() && lane != boolean_type() && !text_cell_ok) || value < 0) { return failed(errors, source, hir_unsupported()) }
+            let non_scalar_ok = lane == text_view_type() || lane == owned_text_type() || is_option(records, lane) || is_result(records, lane) || is_enum(records, lane) || record_at(records, lane) >= 0 || closure_shape_at(records, lane) >= 0
+            if ((lane != integer_type() && lane != boolean_type() && !non_scalar_ok) || value < 0) { return failed(errors, source, hir_unsupported()) }
             // A text cell holds a view (the literal as written); an owned cell
             // takes an owned copy of it.
             held = owned_text_position(count, layouts, exprs, expr_pos, args, lane, value, owner, source, fuel, deadline)
@@ -4030,10 +5151,10 @@ fn def_lane_of(records List<List<int>>, fn_lane int) int {
     return paged_get(records, shape + 4)
 }
 
-fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, facts List<List<int>>, types List<List<int>>, records List<List<int>>, layouts List<List<int>>, defs List<List<int>>, locals List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, exact List<List<int>>, texts List<List<int>>, fuel List<int>, deadline i64, errors List<int>, script int, script_value int) int {
+fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, facts List<List<int>>, types List<List<int>>, records List<List<int>>, layouts List<List<int>>, defs List<List<int>>, locals List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, exact List<List<int>>, texts List<List<int>>, foreign_signatures List<List<int>>, fuel List<int>, deadline i64, errors List<int>, script int, script_value int) int {
 
     var expressions = paged_new()
-    let lowered = lower_expressions(pg, ast, links, src, declarations, uses, mappings, facts, types, records, exprs, expr_pos, args, expressions, exact, texts, fuel, deadline, errors, script, script_value)
+    let lowered = lower_expressions(pg, ast, links, src, declarations, uses, mappings, facts, types, records, exprs, expr_pos, args, expressions, exact, texts, foreign_signatures, fuel, deadline, errors, script, script_value)
     if (lowered != 0) { return lowered }
     // A valueless script that also declares `main` is only a container for
     // its module cells; the function is the entry (PLAN-1142 T-04).
@@ -4177,7 +5298,7 @@ fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
             paged_push(defs, body)
             var param_offset = 0
             if (category == method_decl() && kind(pg, ast, parent(ast, row)) != "static-method") {
-                let type_row = enclosing_type_item(pg, ast, row)
+                let type_row = enclosing_type_item(pg, ast, links, uses, row)
                 if (type_row < 0) { return failed(errors, row, hir_unsupported()) }
                 let self_lane = paged_get(facts, type_row)
                 if (!core_value_type(records, self_lane)) { return failed(errors, row, hir_unsupported()) }
@@ -4197,21 +5318,27 @@ fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
                 // local — the call site already transfers the value (the
                 // argument transfer op is a MOVE for owned lanes). A `mut`
                 // parameter still needs the mutable-borrow carrier.
+                var is_move_param = false
                 var mode_row = child_with_role(pg, ast, links, param, "mode")
                 for (mode_row >= 0) {
-                    if (role(pg, ast, mode_row) == "mode" && kind(pg, ast, mode_row) != "r-move") { return failed(errors, param, hir_unsupported()) }
+                    if (role(pg, ast, mode_row) == "mode") {
+                        if (kind(pg, ast, mode_row) != "r-move") { return failed(errors, param, hir_unsupported()) }
+                        is_move_param = true
+                    }
                     mode_row = next_sibling(links, mode_row)
                 }
+                var encoded_slot = slot + param_offset
+                if (is_move_param) { encoded_slot = owned_param_bias() + encoded_slot }
                 paged_push(locals, row)
                 paged_push(locals, param)
                 paged_push(locals, ty)
-                paged_push(locals, slot + param_offset)
+                paged_push(locals, encoded_slot)
                 slot = slot + 1
             }
         } else {
             if (category == local_let_decl() || category == local_var_decl() || category == pattern_binding_decl()) {
                 var owner = parent(ast, row)
-                for (owner >= 0 && kind(pg, ast, owner) != "lambda-body" && decl_category(declarations, owner) != function_decl() && decl_category(declarations, owner) != method_decl()) {
+                for (owner >= 0 && kind(pg, ast, owner) != "lambda-body" && kind(pg, ast, owner) != "lambda-expr" && decl_category(declarations, owner) != function_decl() && decl_category(declarations, owner) != method_decl()) {
                     if (!take_step(fuel, deadline)) { return failed(errors, row, bind_budget()) }
                     owner = parent(ast, owner)
                 }
@@ -4227,6 +5354,7 @@ fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
                 if (owner < 0 || !core_value_type(records, paged_get(facts, row))) { return failed(errors, row, hir_unsupported()) }
                 var slot = immutable_slot()
                 if (category == local_var_decl()) { slot = mutable_slot() }
+                if (kind(pg, ast, row) == "catch-clause") { slot = catch_slot() }
                 paged_push(locals, owner)
                 paged_push(locals, row)
                 paged_push(locals, paged_get(facts, row))
@@ -4715,7 +5843,7 @@ fn expand_option_fallbacks(records List<List<int>>, locals List<List<int>>, expr
         let op = paged_get(statements, at + 1)
         let root = paged_get(statements, at + 3)
         if (!has_budget(fuel, deadline, 1)) { return failed(errors, block, bind_budget()) }
-        if (op != loop_statement()) {
+        if (op != loop_statement() && op != try_statement()) {
             let result = normalize_lazy_expression(root, block, records, locals, exprs, expr_pos, args, blocks, output, exact, views, marked, ids, fuel, deadline, errors)
             if (result != 0) { return result }
         }
@@ -4726,7 +5854,7 @@ fn expand_option_fallbacks(records List<List<int>>, locals List<List<int>>, expr
     for (at < original_blocks) {
         let block = paged_get(blocks, at)
         if (!has_budget(fuel, deadline, 1)) { return failed(errors, block, bind_budget()) }
-        if (paged_get(blocks, at + 2) == return_exit() && paged_get(blocks, at + 5) >= 0) {
+        if ((paged_get(blocks, at + 2) == return_exit() || paged_get(blocks, at + 2) == lang_fail_exit()) && paged_get(blocks, at + 5) >= 0) {
             let result = normalize_lazy_expression(paged_get(blocks, at + 5), block, records, locals, exprs, expr_pos, args, blocks, output, exact, views, marked, ids, fuel, deadline, errors)
             if (result != 0) { return result }
         }
@@ -4846,7 +5974,7 @@ fn param_at(views List<List<int>>, parameters List<List<int>>, owner int, slot i
     var at = 0
     for (at < range.get(1)) {
         let row = paged_get(views, range.get(0) + at)
-        if (paged_get(parameters, row + 3) == slot) { return row }
+        if (param_slot_index(paged_get(parameters, row + 3)) == slot) { return row }
         at = at + 1
     }
     return -1
@@ -4910,7 +6038,7 @@ fn verify_call(views List<List<int>>, defs List<List<int>>, parameters List<List
             if (!fresh) { return hir_type_error() }
         }
         let lane = paged_get(exprs, arg + 3)
-        if (record_shape_at(records, lane) >= 0 && paged_get(exprs, arg + 2) != record_view_op()) { return hir_borrow_error() }
+        if (record_shape_at(records, lane) >= 0 && !is_owned_param_slot(paged_get(parameters, param + 3)) && paged_get(exprs, arg + 2) != record_view_op() && global_mode(rows, target_id) != setter_mode()) { return hir_borrow_error() }
         paged_set(slots, slot, 1)
         found = found + 1
         i = i + 1
@@ -4939,6 +6067,22 @@ fn verify_platform_call(views List<List<int>>, exprs List<List<int>>, args List<
         if (mask % 2 == 1) { lane = text_view_type() }
         if (paged_get(exprs, source + 3) != lane) { return hir_type_error() }
         mask = mask / 2
+        index = index + 1
+    }
+    return 0
+}
+
+fn verify_foreign_call(views List<List<int>>, exprs List<List<int>>, args List<List<int>>, position int, fuel List<int>, deadline i64) int {
+    let owner = paged_get(exprs, position + 1)
+    var range = scratch()
+    index_range(views, view_arg(), paged_get(exprs, position), range)
+    let count = range.get(1)
+    if (!has_budget(fuel, deadline, count + 1)) { return bind_budget() }
+    var index = 0
+    for (index < count) {
+        let arg = paged_get(views, range.get(0) + index)
+        let source = index_first(views, view_expr(), paged_get(args, arg + 1))
+        if (source < 0 || source == position || paged_get(exprs, source + 1) != owner || paged_get(args, arg + 2) != index) { return hir_reference_error() }
         index = index + 1
     }
     return 0
@@ -5075,17 +6219,22 @@ fn verify_blocks(views List<List<int>>, defs List<List<int>>, exprs List<List<in
         if (!has_budget(fuel, deadline, 1 + range.get(1))) {
             return failed(errors, row, bind_budget())
         }
-        if (exit == return_exit()) {
+        if (exit == return_exit() || exit == lang_fail_exit()) {
             let def = index_first(views, view_defs(), owner)
             if (def < 0) { return failed(errors, row, hir_reference_error()) }
             let ret_val = paged_get(blocks, block + 5)
             if (ret_val < 0) {
-                if (paged_get(defs, def + 1) != unit_type()) { return failed(errors, row, hir_type_error()) }
+                let is_rethrow = exit == lang_fail_exit() && ret_val == -2
+                if (!is_rethrow && (exit == lang_fail_exit() || paged_get(defs, def + 1) != unit_type())) { return failed(errors, row, hir_type_error()) }
             } else {
                 let result = index_first(views, view_expr(), ret_val)
                 if (result < 0) { return failed(errors, row, hir_reference_error()) }
                 if (paged_get(exprs, result + 1) != owner) { return failed(errors, row, hir_owner_error()) }
-                if (paged_get(defs, def + 1) != paged_get(exprs, result + 3)) { return failed(errors, row, hir_type_error()) }
+                if (exit == lang_fail_exit()) {
+                    if (paged_get(exprs, result + 3) != owned_text_type()) { return failed(errors, row, hir_type_error()) }
+                } else {
+                    if (paged_get(defs, def + 1) != paged_get(exprs, result + 3)) { return failed(errors, row, hir_type_error()) }
+                }
             }
         } else {
             if (exit != fallthrough_exit() && (active_loop < 0 || paged_get(blocks, block + 3) != active_loop)) {
@@ -5096,7 +6245,7 @@ fn verify_blocks(views List<List<int>>, defs List<List<int>>, exprs List<List<in
         for (walk < range.get(1)) {
             let at = paged_get(views, range.get(0) + walk)
             let op = paged_get(statements, at + 1)
-            if (op == loop_statement() || op == if_statement()) {
+            if (op == loop_statement() || op == if_statement() || op == try_statement()) {
                 if (!has_budget(fuel, deadline, 3)) {
                     return failed(errors, row, bind_budget())
                 }
@@ -5104,16 +6253,29 @@ fn verify_blocks(views List<List<int>>, defs List<List<int>>, exprs List<List<in
                     let issue = queue_child(views, blocks, owner, paged_get(statements, at + 3), paged_get(statements, at + 2), pending)
                     if (issue != 0) { return failed(errors, row, issue) }
                 } else {
-                    let condition = index_first(views, view_expr(), paged_get(statements, at + 3))
-                    if (condition < 0) { return failed(errors, row, hir_reference_error()) }
-                    if (paged_get(exprs, condition + 1) != owner) { return failed(errors, row, hir_owner_error()) }
-                    if (paged_get(exprs, condition + 3) != boolean_type()) { return failed(errors, row, hir_type_error()) }
-                    let yes = queue_child(views, blocks, owner, paged_get(statements, at + 2), active_loop, pending)
-                    if (yes != 0) { return failed(errors, row, yes) }
-                    let alternative = paged_get(statements, at + 4)
-                    if (alternative >= 0) {
-                        let no = queue_child(views, blocks, owner, alternative, active_loop, pending)
-                        if (no != 0) { return failed(errors, row, no) }
+                    if (op == try_statement()) {
+                        let t_issue = queue_child(views, blocks, owner, paged_get(statements, at + 2), active_loop, pending)
+                        if (t_issue != 0) { return failed(errors, row, t_issue) }
+                        if (paged_get(statements, at + 3) >= 0) {
+                            let c_issue = queue_child(views, blocks, owner, paged_get(statements, at + 3), active_loop, pending)
+                            if (c_issue != 0) { return failed(errors, row, c_issue) }
+                        }
+                        if (paged_get(statements, at + 4) >= 0) {
+                            let f_issue = queue_child(views, blocks, owner, paged_get(statements, at + 4), active_loop, pending)
+                            if (f_issue != 0) { return failed(errors, row, f_issue) }
+                        }
+                    } else {
+                        let condition = index_first(views, view_expr(), paged_get(statements, at + 3))
+                        if (condition < 0) { return failed(errors, row, hir_reference_error()) }
+                        if (paged_get(exprs, condition + 1) != owner) { return failed(errors, row, hir_owner_error()) }
+                        if (paged_get(exprs, condition + 3) != boolean_type()) { return failed(errors, row, hir_type_error()) }
+                        let yes = queue_child(views, blocks, owner, paged_get(statements, at + 2), active_loop, pending)
+                        if (yes != 0) { return failed(errors, row, yes) }
+                        let alternative = paged_get(statements, at + 4)
+                        if (alternative >= 0) {
+                            let no = queue_child(views, blocks, owner, alternative, active_loop, pending)
+                            if (no != 0) { return failed(errors, row, no) }
+                        }
                     }
                 }
             }
@@ -5136,9 +6298,9 @@ fn verify_blocks(views List<List<int>>, defs List<List<int>>, exprs List<List<in
         walk = 0
         for (walk < range.get(1)) {
             let at = paged_get(views, range.get(0) + walk)
-            if ((flow & 1) == 0) { return failed(errors, row, hir_unsupported()) }
+            if ((flow & 1) == 0) { break }
             let kind = paged_get(statements, at + 1)
-            if (kind == loop_statement() || kind == if_statement()) {
+            if (kind == loop_statement() || kind == if_statement() || kind == try_statement()) {
                 if (!has_budget(fuel, deadline, 2)) { return failed(errors, row, bind_budget()) }
                 if (kind == loop_statement()) {
                     let loop_body = index_first(views, view_block(), paged_get(statements, at + 3))
@@ -5146,20 +6308,35 @@ fn verify_blocks(views List<List<int>>, defs List<List<int>>, exprs List<List<in
                     flow = (flow & 14) | (nested & 2)
                     if ((nested & 4) != 0) { flow = flow | 1 }
                 } else {
-                    let then_block = index_first(views, view_block(), paged_get(statements, at + 2))
-                    var alternate = 1
-                    if (paged_get(statements, at + 4) >= 0) {
-                        let else_block = index_first(views, view_block(), paged_get(statements, at + 4))
-                        alternate = paged_get(outcomes, else_block / 6)
+                    if (kind == try_statement()) {
+                        let try_block = index_first(views, view_block(), paged_get(statements, at + 2))
+                        var comb = paged_get(outcomes, try_block / 6)
+                        if (paged_get(statements, at + 3) >= 0) {
+                            let catch_block = index_first(views, view_block(), paged_get(statements, at + 3))
+                            comb = comb | paged_get(outcomes, catch_block / 6)
+                        }
+                        if (paged_get(statements, at + 4) >= 0) {
+                            let fin_block = index_first(views, view_block(), paged_get(statements, at + 4))
+                            let fin_flow = paged_get(outcomes, fin_block / 6)
+                            if ((fin_flow & 1) == 0) { comb = fin_flow }
+                            else { comb = (comb & 14) | (fin_flow & 14) | (comb & 1) }
+                        }
+                        flow = (flow & 14) | comb
+                    } else {
+                        let then_block = index_first(views, view_block(), paged_get(statements, at + 2))
+                        var alternate = 1
+                        if (paged_get(statements, at + 4) >= 0) {
+                            let else_block = index_first(views, view_block(), paged_get(statements, at + 4))
+                            alternate = paged_get(outcomes, else_block / 6)
+                        }
+                        flow = (flow & 14) | paged_get(outcomes, then_block / 6) | alternate
                     }
-                    flow = (flow & 14) | paged_get(outcomes, then_block / 6) | alternate
                 }
             }
             walk = walk + 1
         }
         let exit = paged_get(blocks, block + 2)
-        if (exit != fallthrough_exit()) {
-            if ((flow & 1) == 0) { return failed(errors, row, hir_unsupported()) }
+        if (exit != fallthrough_exit() && (flow & 1) != 0) {
             var terminator = 2
             if (exit == break_exit()) { terminator = 4 }
             if (exit == continue_exit()) { terminator = 8 }
@@ -5506,12 +6683,12 @@ fn verify_usage(views List<List<int>>, exprs List<List<int>>, args List<List<int
     }
     at = 0
     for (at < paged_len(statements)) {
-        if (paged_get(statements, at + 1) != loop_statement()) { paged_push(pending,  paged_get(statements, at + 3)) }
+        if (paged_get(statements, at + 1) != loop_statement() && paged_get(statements, at + 1) != try_statement()) { paged_push(pending,  paged_get(statements, at + 3)) }
         at = at + statement_stride()
     }
     at = 0
     for (at < paged_len(blocks)) {
-        if (paged_get(blocks, at + 2) == return_exit() && paged_get(blocks, at + 5) >= 0) { paged_push(pending,  paged_get(blocks, at + 5)) }
+        if ((paged_get(blocks, at + 2) == return_exit() || paged_get(blocks, at + 2) == lang_fail_exit()) && paged_get(blocks, at + 5) >= 0) { paged_push(pending,  paged_get(blocks, at + 5)) }
         at = at + 6
     }
     for (paged_len(pending) > 0) {
@@ -5551,9 +6728,15 @@ fn incoming_statement(views List<List<int>>, statements List<List<int>>, child i
     let statement = first_transfer(views, view_loop_to(), statements, child, loop_statement())
     let branch = first_transfer(views, view_then_to(), statements, child, if_statement())
     let alternative = first_transfer(views, view_else_to(), statements, child, if_statement())
+    let try_b = first_transfer(views, view_then_to(), statements, child, try_statement())
+    let catch_b = first_transfer(views, view_loop_to(), statements, child, try_statement())
+    let fin_b = first_transfer(views, view_else_to(), statements, child, try_statement())
     var first = statement
     if (first < 0 || (branch >= 0 && branch < first)) { first = branch }
     if (first < 0 || (alternative >= 0 && alternative < first)) { first = alternative }
+    if (first < 0 || (try_b >= 0 && try_b < first)) { first = try_b }
+    if (first < 0 || (catch_b >= 0 && catch_b < first)) { first = catch_b }
+    if (first < 0 || (fin_b >= 0 && fin_b < first)) { first = fin_b }
     return first
 }
 
@@ -5588,7 +6771,7 @@ fn verify_local_reads(views List<List<int>>, locals List<List<int>>, exprs List<
             if (!has_budget(fuel, deadline, 1)) { return failed(errors, id, bind_budget()) }
             let local = index_first(views, view_local(), paged_get(exprs, expression + 4))
             if (local < 0) { return failed(errors, id, hir_reference_error()) }
-            if (paged_get(locals, local + 3) < 0) {
+            if (paged_get(locals, local + 3) < 0 && paged_get(locals, local + 3) != catch_slot()) {
                 let result = initialized_before(views, paged_get(initialized, local / 4), statements, block, before, fuel, deadline)
                 if (result != 0) { return failed(errors, id, result) }
             }
@@ -5619,7 +6802,7 @@ fn verify_statements(views List<List<int>>, locals List<List<int>>, exprs List<L
     for (at < paged_len(statements)) {
         let block = paged_get(statements, at)
         let op = paged_get(statements, at + 1)
-        if (op == if_statement() || op == loop_statement()) {
+        if (op == if_statement() || op == loop_statement() || op == try_statement()) {
             at = at + statement_stride()
             continue
         }
@@ -5654,7 +6837,7 @@ fn verify_statements(views List<List<int>>, locals List<List<int>>, exprs List<L
     for (at < paged_len(statements)) {
         let block = paged_get(statements, at)
         let root = paged_get(statements, at + 3)
-        if (paged_get(statements, at + 1) == loop_statement()) {
+        if (paged_get(statements, at + 1) == loop_statement() || paged_get(statements, at + 1) == try_statement()) {
             at = at + statement_stride()
             continue
         }
@@ -5670,7 +6853,7 @@ fn verify_statements(views List<List<int>>, locals List<List<int>>, exprs List<L
     }
     at = 0
     for (at < paged_len(blocks)) {
-        if (paged_get(blocks, at + 2) == return_exit() && paged_get(blocks, at + 5) >= 0) {
+        if ((paged_get(blocks, at + 2) == return_exit() || paged_get(blocks, at + 2) == lang_fail_exit()) && paged_get(blocks, at + 5) >= 0) {
             let verified = verify_local_reads(views, locals, exprs, args, statements, initialized, paged_get(blocks, at + 5), paged_get(blocks, at), paged_len(statements), fuel, deadline, errors)
             if (verified != 0) { return verified }
         }
@@ -5780,11 +6963,11 @@ fn verify(defs List<List<int>>, parameters List<List<int>>, exprs List<List<int>
         let type_id = paged_get(exprs, position + 3)
         let data = paged_get(exprs, position + 4)
         var status = hir_reference_error()
-        if (op == constant_op() || op == read_op() || op == call_op() || op == env_get_op()) { status = 0 }
+        if (op == constant_op() || op == read_op() || op == call_op() || op == env_get_op() || op == global_take_op() || sched_any_op(op)) { status = 0 }
         if (!core_value_type(records, type_id)) { status = hir_type_error() }
         // The console builtins state a unit result; every other op states a
         // core value lane.
-        if ((op == console_print_op() || op == console_eprint_op() || op == field_set_op()) && type_id == unit_type()) { status = 0 }
+        if ((op == console_print_op() || op == console_eprint_op() || op == field_set_op() || sched_effect_op(op)) && type_id == unit_type()) { status = 0 }
         if (op == console_print_op() || op == console_eprint_op()) {
             let input = owned_input(views, exprs, position)
             status = hir_reference_error()
@@ -5828,7 +7011,17 @@ fn verify(defs List<List<int>>, parameters List<List<int>>, exprs List<List<int>
         if (op == len_bytes_op()) { status = verify_unary_builtin(views, exprs, args, position, text_view_type(), integer_type(), true, true, fuel, deadline) }
         if (op == char_from_codepoint_op()) { status = verify_unary_builtin(views, exprs, args, position, integer_type(), char_type(), false, true, fuel, deadline) }
         if (op == text_from_char_op()) { status = verify_unary_builtin(views, exprs, args, position, char_type(), owned_text_type(), false, true, fuel, deadline) }
-        if (op == clone_op() || op == text_to_owned_op()) { status = verify_unary_builtin(views, exprs, args, position, text_view_type(), owned_text_type(), true, true, fuel, deadline) }
+        if (op == text_to_owned_op()) { status = verify_unary_builtin(views, exprs, args, position, text_view_type(), owned_text_type(), true, true, fuel, deadline) }
+        if (op == str_upper_op() || op == str_lower_op()) {
+            status = verify_unary_builtin(views, exprs, args, position, text_view_type(), owned_text_type(), true, true, fuel, deadline)
+        }
+        if (op == clone_op()) {
+            if (type_id == owned_text_type()) {
+                status = verify_unary_builtin(views, exprs, args, position, text_view_type(), owned_text_type(), true, true, fuel, deadline)
+            } else {
+                status = verify_unary_builtin(views, exprs, args, position, type_id, type_id, false, true, fuel, deadline)
+            }
+        }
         if (op == text_to_borrowed_op()) { status = verify_unary_builtin(views, exprs, args, position, owned_text_type(), text_view_type(), false, true, fuel, deadline) }
         if (op == text_display_op()) {
             let input = owned_input(views, exprs, position)
@@ -5878,7 +7071,7 @@ fn verify(defs List<List<int>>, parameters List<List<int>>, exprs List<List<int>
         if (op == list_len_op()) { status = verify_list_length(views, records, exprs, args, position, fuel, deadline) }
         if (op == list_new_op()) { status = verify_valueless(views, args, row, is_list(records, type_id) && data == -1) }
         if (op == list_get_op() || op == list_remove_op()) { status = verify_list_indexed(views, records, exprs, args, position, fuel, deadline) }
-        if (list_mutation_op(op)) { status = verify_list_update(views, records, exprs, args, position, op == list_set_op(), fuel, deadline) }
+        if (list_mutation_op(op)) { status = verify_list_update(views, records, exprs, args, position, op == list_set_op() || op == list_insert_op(), fuel, deadline) }
         if (op == option_none_op()) { status = verify_valueless(views, args, row, is_option(records, type_id) && data == -1) }
         if (op == option_some_op()) { status = verify_option_some(views, records, exprs, args, position, fuel, deadline) }
         if (op == result_ok_pack_op() || op == result_err_pack_op()) {
@@ -5980,7 +7173,13 @@ fn verify(defs List<List<int>>, parameters List<List<int>>, exprs List<List<int>
         }
         if (op == record_view_op()) { status = verify_record_view(views, records, exprs, args, position, fuel, deadline) }
         if (op == call_op()) { status = verify_call(views, defs, parameters, exprs, args, position, records, layouts, rows, fuel, deadline) }
+        if (op == global_take_op()) {
+            let g_src = global_source(rows, data)
+            let g_off = layout_offset(layouts, g_src)
+            status = verify_valueless(views, args, row, g_off >= 0 && paged_get(layouts, g_off + 1) == type_id && paged_get(layouts, g_off + 2) == 1)
+        }
         if (op == platform_call_op()) { status = verify_platform_call(views, exprs, args, position, fuel, deadline) }
+        if (op == foreign_call_op()) { status = verify_foreign_call(views, exprs, args, position, fuel, deadline) }
         if (op == create_closure_op()) { status = verify_closure_creation(views, defs, parameters, records, type_id, data, fuel, deadline) }
         if (op == call_closure_op()) { status = verify_closure_call(views, records, exprs, args, position, fuel, deadline) }
         if (binary_op(op)) {
@@ -6230,6 +7429,12 @@ fn block_statements(statements List<List<int>>, block int) Str {
                 let other = paged_get(statements, at + 4)
                 if (other >= 0) { call = call + ", else: " + ref_text("k", other) }
             }
+            if (op == try_statement()) {
+                call = "try(body: " + ref_text("k", first)
+                if (second >= 0) { call = call + ", catch: " + ref_text("k", second) }
+                let fin_other = paged_get(statements, at + 4)
+                if (fin_other >= 0) { call = call + ", finally: " + ref_text("k", fin_other) }
+            }
             let emitted = call + ") {} "
             output.push(emitted.move)
         }
@@ -6286,6 +7491,10 @@ fn emit_expr_line(expr int, op int, type_id int, data int, args List<List<int>>,
     if (op == platform_call_op()) {
         form = "call"
         fields = "callee: " + ref_text("hd", data) + "; " + write_mapped_arguments(args, expr, "eval_args", "bindings", "param")
+    }
+    if (op == foreign_call_op()) {
+        form = "call"
+        fields = "callee: " + ref_text("fd", data) + "; " + write_mapped_arguments(args, expr, "eval_args", "bindings", "param")
     }
     if (op == create_closure_op()) {
         form = "create_closure"
@@ -6362,9 +7571,11 @@ fn emit_expr_line(expr int, op int, type_id int, data int, args List<List<int>>,
         form = "text_slice"
         fields = "operand: " + ref_text("e", data)
     }
-    if (op == clone_op() || op == text_to_borrowed_op()) {
+    if (op == clone_op() || op == text_to_borrowed_op() || op == str_upper_op() || op == str_lower_op()) {
         form = "text_clone"
         if (op == text_to_borrowed_op()) { form = "text_to_borrowed" }
+        if (op == str_upper_op()) { form = "text_upper" }
+        if (op == str_lower_op()) { form = "text_lower" }
         fields = "operand: " + ref_text("e", data)
     }
     if (op == list_new_op()) {
@@ -6381,17 +7592,18 @@ fn emit_expr_line(expr int, op int, type_id int, data int, args List<List<int>>,
     if (op == list_len_op() || op == list_get_op() || op == list_remove_op() || list_mutation_op(op)) {
         form = "list_len"
         fields = "list: " + ref_text("e", data)
-        if (op == list_get_op() || op == list_remove_op() || op == list_set_op()) {
+        if (op == list_get_op() || op == list_remove_op() || op == list_set_op() || op == list_insert_op()) {
             form = "list_get"
             if (op == list_remove_op()) { form = "list_remove" }
             if (op == list_set_op()) { form = "list_set" }
+            if (op == list_insert_op()) { form = "list_insert" }
             fields = fields + "; index: " + list_arg_text(args, expr, 1)
         }
         if (op == list_push_op()) {
             form = "list_push"
             fields = fields + "; value: " + list_arg_text(args, expr, 1)
         }
-        if (op == list_set_op()) { fields = fields + "; value: " + list_arg_text(args, expr, 2) }
+        if (op == list_set_op() || op == list_insert_op()) { fields = fields + "; value: " + list_arg_text(args, expr, 2) }
     }
     if (op == record_constructor_op()) {
         form = "record_ctor"
@@ -6418,12 +7630,13 @@ fn emit_body(def int, entry_block int, parameters List<List<int>>, exprs List<Li
             let param = paged_get(parameters, param_at + 1)
             var name = "global_status_" + from_int(param)
             if (param < row_count(ast)) { name = spelling(src, ast, decl_name(declarations, param)) }
-            let slot = paged_get(parameters, param_at + 3)
+            let raw_slot = paged_get(parameters, param_at + 3)
+            let slot = param_slot_index(raw_slot)
             var entries = "binding; mutable: false"
-            if (slot == mutable_slot()) { entries = "binding; mutable: true" }
+            if (raw_slot == mutable_slot()) { entries = "binding; mutable: true" }
             if (slot >= 0) { entries = "param; index: " + from_int(slot) + "u32" }
             let lane = paged_get(parameters, param_at + 2)
-            if (slot >= 0 && (lane == text_view_type() || record_shape_at(records, lane) >= 0)) { entries = entries + "; mode: view" }
+            if (slot >= 0 && (lane == text_view_type() || (record_shape_at(records, lane) >= 0 && !is_owned_param_slot(raw_slot)))) { entries = entries + "; mode: view" }
             let line = " local " + id("l", param) + " " + type_id_text(lane, false) + " { name: \"" + name + "\"; role: " + entries + " }\n"
             output.push(line.move)
         }
@@ -6454,6 +7667,13 @@ fn emit_body(def int, entry_block int, parameters List<List<int>>, exprs List<Li
                     statement = "return(value: " + ref_text("e", paged_get(blocks, block_at + 5)) + ") {}"
                 } else {
                     statement = "return() {}"
+                }
+            }
+            if (exit == lang_fail_exit()) {
+                if (paged_get(blocks, block_at + 5) == -2) {
+                    statement = "rethrow() {}"
+                } else {
+                    statement = "fail(value: " + ref_text("e", paged_get(blocks, block_at + 5)) + ") {}"
                 }
             }
             if (exit == break_exit()) { statement = "break(target: " + ref_text("q", paged_get(blocks, block_at + 3)) + ") {}" }
@@ -6611,14 +7831,14 @@ fn supported_source_item(pg List<int>, ast List<List<int>>, links List<List<int>
     if (global_category(decl_category(declarations, item))) { return true }
     // PLAN-1142 T-05: an enum declaration is admitted; its members are
     // discriminant constants and its patterns compare against them.
-    if (node_kind == "enum-item") { return true }
+    if (node_kind == "semi" || node_kind == "enum-item" || node_kind == "spec-item" || node_kind == "ext-item" || node_kind == "age-node-item" || node_kind == "age-node-c-item" || node_kind == "age-pub-node-item") { return true }
     if (node_kind == "public-item") {
         let body = child_with_role(pg, ast, links, item, "body")
         if (body < 0) { return false }
         let actual = first_child(links, body)
         if (actual < 0) { return false }
         let form = kind(pg, ast, actual)
-        return form == "fn-item" || form == "use-tail-p" || form == "type-item" || global_category(decl_category(declarations, actual))
+        return form == "fn-item" || form == "use-tail-p" || form == "type-item" || form == "enum-item" || form == "spec-item" || form == "ext-item" || form == "age-node-item" || form == "age-node-c-item" || form == "age-pub-node-item" || global_category(decl_category(declarations, actual))
     }
     if (node_kind == "script-item") {
         // PLAN-1142 T-04: a program written at the top level parses as one
@@ -6633,7 +7853,7 @@ fn supported_source_item(pg List<int>, ast List<List<int>>, links List<List<int>
                 if (entry < 0) { return false }
                 let entry_form = kind(pg, ast, entry)
                 let declared = global_entry(pg, ast, links, declarations, entry)
-                let item_form = entry_form == "fn-item" || entry_form == "nested-fn-stmt" || entry_form == "type-item" || entry_form == "use-item-p" || entry_form == "enum-item" || entry_form == "public-item"
+                let item_form = entry_form == "semi" || entry_form == "fn-item" || entry_form == "nested-fn-stmt" || entry_form == "type-item" || entry_form == "use-item" || entry_form == "use-item-p" || entry_form == "use-rs-item" || entry_form == "use-c-item" || entry_form == "enum-item" || entry_form == "spec-item" || entry_form == "ext-item" || entry_form == "public-item" || entry_form == "age-node-item" || entry_form == "age-node-c-item" || entry_form == "age-pub-node-item"
                 if (!declared && !item_form) { return false }
                 if (declared) { globals = globals + 1 }
             }
@@ -6641,7 +7861,7 @@ fn supported_source_item(pg List<int>, ast List<List<int>>, links List<List<int>
         }
         return globals > 0
     }
-    return node_kind == "fn-item" || node_kind == "type-item" || node_kind == "use-item-p"
+    return node_kind == "fn-item" || node_kind == "type-item" || node_kind == "use-item" || node_kind == "use-item-p" || node_kind == "use-rs-item" || node_kind == "use-c-item"
 }
 
 // Global declarations keep their module initialization order. A single
@@ -6711,7 +7931,7 @@ fn script_tail(pg List<int>, ast List<List<int>>, links List<List<int>>, declara
                     continue
                 }
                 let item_form = kind(pg, ast, entry)
-                if (item_form == "fn-item" || item_form == "nested-fn-stmt" || item_form == "type-item" || item_form == "use-item-p" || item_form == "enum-item" || item_form == "public-item") {
+                if (item_form == "fn-item" || item_form == "nested-fn-stmt" || item_form == "type-item" || item_form == "use-item" || item_form == "use-item-p" || item_form == "use-rs-item" || item_form == "use-c-item" || item_form == "enum-item" || item_form == "public-item") {
                     statement = next_sibling(links, statement)
                     continue
                 }
@@ -6900,13 +8120,13 @@ fn reachable_definitions(defs List<List<int>>, exprs List<List<int>>, selected L
     return index
 }
 
-fn emit_base_mir(out List<List<int>>, ast List<List<int>>, src List<List<int>>, declarations List<List<int>>, records List<List<int>>, texts List<List<int>>, defs List<List<int>>, parameters List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, hir_blocks List<List<int>>, statements List<List<int>>, exact List<List<int>>, layouts List<List<int>>, globals_out List<Str>, fuel List<int>, deadline i64, control int, entry_name Str) int {
+fn emit_base_mir(pg List<int>, out List<List<int>>, ast List<List<int>>, src List<List<int>>, declarations List<List<int>>, records List<List<int>>, texts List<List<int>>, defs List<List<int>>, parameters List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, hir_blocks List<List<int>>, statements List<List<int>>, exact List<List<int>>, layouts List<List<int>>, globals_out List<Str>, foreign_page List<List<int>>, foreign_decls List<List<int>>, fuel List<int>, deadline i64, control int, entry_name Str) int {
     var entry = -1
     var at = 0
     for (at < paged_len(defs)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
         let def = paged_get(defs, at)
-        if (def < row_count(ast) && source_id(ast, def) == 0 && source_function_name(src, ast, declarations, def) == entry_name) {
+        if (def < row_count(ast) && kind(pg, ast, def) != "lambda-expr" && source_id(ast, def) == 0 && source_function_name(src, ast, declarations, def) == entry_name) {
             entry = at / 4
             break
         }
@@ -6982,13 +8202,13 @@ fn emit_base_mir(out List<List<int>>, ast List<List<int>>, src List<List<int>>, 
     var family_at = 0
     for (family_at < paged_len(layouts)) {
         let family_lane = paged_get(layouts, family_at + 1)
-        if (family_lane == text_view_type() || is_list(records, family_lane)) { cell_family = 1 }
+        if (family_lane != integer_type() && family_lane != boolean_type()) { cell_family = 1 }
         family_at = family_at + global_layout_stride()
     }
-    if (control == 12) { return encode_base_abc(out, ast, src, declarations, records, texts, entry, functions, slots, blocks, instrs, operands, exact, fuel, deadline, cell_family) }
+    if (control == 12) { return encode_base_abc_with_foreign(out, ast, src, declarations, records, texts, entry, functions, slots, blocks, instrs, operands, exact, foreign_page, foreign_decls, fuel, deadline, cell_family) }
     let verified = verify_base(entry, functions, slots, blocks, instrs, operands, exact, texts, records, cells, fuel, deadline)
     if (verified != 0) { return verified }
-    let encoded = encode_base_abc(out, ast, src, declarations, records, texts, entry, functions, slots, blocks, instrs, operands, exact, fuel, deadline, cell_family)
+    let encoded = encode_base_abc_with_foreign(out, ast, src, declarations, records, texts, entry, functions, slots, blocks, instrs, operands, exact, foreign_page, foreign_decls, fuel, deadline, cell_family)
     if (encoded != 0) { return encoded }
     // PLAN-1142 T-05: the ABC wire carries no cell table (PLAN-960 keeps
     // module cells on the linked program), so the caller learns the cells and
@@ -7006,7 +8226,10 @@ fn emit_base_mir(out List<List<int>>, ast List<List<int>>, src List<List<int>>, 
         if (cell_lane == boolean_type()) { lane_word = "bool" }
         if (cell_lane == owned_text_type()) { lane_word = "str" }
         if (cell_lane == text_view_type()) { lane_word = "str_view" }
+        if (record_at(records, cell_lane) >= 0) { lane_word = "record" }
         if (is_list(records, cell_lane)) { lane_word = "list" }
+        if (is_option(records, cell_lane) || is_result(records, cell_lane) || is_enum(records, cell_lane)) { lane_word = "variant" }
+        if (closure_shape_at(records, cell_lane) >= 0) { lane_word = "closure" }
         var mutable_word = "const"
         if (paged_get(layouts, cell_at + 2) == 1) { mutable_word = "mut" }
         // The cell index disambiguates equal names from different packages
@@ -7027,7 +8250,7 @@ fn emit_base_mir(out List<List<int>>, ast List<List<int>>, src List<List<int>>, 
     return encoded
 }
 
-pub fn checked_core_atom(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, roots List<List<int>>, modules List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, facts List<List<int>>, types List<List<int>>, layouts List<List<int>>, fuel List<int>, deadline i64, errors List<int>, control int, abc List<List<int>>, entry_name Str, globals_out List<Str>) Str {
+pub fn checked_core_atom_with_foreign(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, roots List<List<int>>, modules List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, facts List<List<int>>, types List<List<int>>, layouts List<List<int>>, foreign_signatures List<List<int>>, foreign_page List<List<int>>, foreign_decls List<List<int>>, fuel List<int>, deadline i64, errors List<int>, control int, abc List<List<int>>, entry_name Str, globals_out List<Str>) Str {
     var module_id = 0
     var script = -1
     var script_value = -1
@@ -7037,6 +8260,10 @@ pub fn checked_core_atom(pg List<int>, ast List<List<int>>, links List<List<int>
             if (!take_step(fuel, deadline)) {
                 failed(errors, member, bind_budget())
                 return ""
+            }
+            if (kind(pg, ast, member) == "semi") {
+                member = next_sibling(links, member)
+                continue
             }
             let item = first_child(links, member)
             if (item < 0) {
@@ -7076,7 +8303,7 @@ pub fn checked_core_atom(pg List<int>, ast List<List<int>>, links List<List<int>
     }
     let retagged = retag_enum_lanes(pg, ast, links, types, facts, fuel, deadline)
     if (retagged == bind_budget()) { return "" }
-    let status = lower_core(pg, ast, links, src, declarations, uses, mappings, facts, types, records, layouts, defs, parameters, exprs, expr_pos, args, blocks, statements, exact, texts, fuel, deadline, errors, script, script_value)
+    let status = lower_core(pg, ast, links, src, declarations, uses, mappings, facts, types, records, layouts, defs, parameters, exprs, expr_pos, args, blocks, statements, exact, texts, foreign_signatures, fuel, deadline, errors, script, script_value)
     if (status != 0) { return "" }
     if (find_row(exprs, 5, option_fallback_op(), 2) >= 0) {
         var normalized = paged_new()
@@ -7115,7 +8342,7 @@ pub fn checked_core_atom(pg List<int>, ast List<List<int>>, links List<List<int>
             if (control >= 4) {
                 // PLAN-1142 T-05: module globals ride the wire's cell
                 // opcodes, so the base MIR profile no longer refuses them.
-                let status = emit_base_mir(abc, ast, src, declarations, records, texts, defs, parameters, exprs, expr_pos, args, blocks, statements, exact, layouts, globals_out, fuel, deadline, control, entry_name)
+                let status = emit_base_mir(pg, abc, ast, src, declarations, records, texts, defs, parameters, exprs, expr_pos, args, blocks, statements, exact, layouts, globals_out, foreign_page, foreign_decls, fuel, deadline, control, entry_name)
                 if (status != 0) {
                     failed(errors, 0, status)
                     return ""
@@ -7127,6 +8354,13 @@ pub fn checked_core_atom(pg List<int>, ast List<List<int>>, links List<List<int>
         None -> { errors.set(0, source_origin(row_count(ast), errors.get(0))) }
     }
     return ""
+}
+
+pub fn checked_core_atom(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, roots List<List<int>>, modules List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, facts List<List<int>>, types List<List<int>>, layouts List<List<int>>, fuel List<int>, deadline i64, errors List<int>, control int, abc List<List<int>>, entry_name Str, globals_out List<Str>) Str {
+    var empty_sigs = paged_new()
+    var empty_page = paged_new()
+    var empty_decls = paged_new()
+    return checked_core_atom_with_foreign(pg, ast, links, src, roots, modules, declarations, uses, mappings, facts, types, layouts, empty_sigs, empty_page, empty_decls, fuel, deadline, errors, control, abc, entry_name, globals_out)
 }
 
 fn verify_transport(bytes List<List<int>>, layouts List<List<int>>, names List<List<int>>, rows int, module_path Str, fuel List<int>, deadline i64) int {

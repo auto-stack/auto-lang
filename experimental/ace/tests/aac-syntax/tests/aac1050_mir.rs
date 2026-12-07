@@ -831,6 +831,7 @@ fn execute_in_wire_family(bytes: &[u8]) -> ExecOutcome {
     let schema = match version {
         1 => ace_av_core::contract::MIR_DATA_SCHEMA,
         2 => ace_av_core::contract::MIR_OWNED_SCHEMA,
+        5 => ace_av_core::contract::MIR_CLOSURES_SCHEMA,
         _ => ace_av_core::contract::MIR_COLLECTIONS_SCHEMA,
     };
     execute_auto_mir_in_family(bytes, schema)
@@ -2070,3 +2071,1966 @@ fn main() int {
     assert!(abc.is_none());
 }
 
+#[test]
+fn plan1252_t02a_generic_record_aliases_execute_in_av() {
+    let local_alias = br#"type Box<T> { value T }
+type IntBox = Box<int>
+fn identity<T>(x T) T { return x }
+fn main() int { let v IntBox = Box { value: 42 }; let b = identity<IntBox>(v); return b.value }"#;
+    let abc1 = run(local_alias).expect("local generic alias MIR");
+    assert!(matches!(
+        execute_owned_auto_mir(&abc1),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let nested_alias = br#"type Box<T> { item T }
+type Inner = Box<int>
+fn make<T>(x T) Box<T> { return Box { item: x } }
+fn read<T>(x Box<Box<T>>) T { return x.item.item }
+fn main() int { return read(make<Inner>(make(42))) }"#;
+    let abc2 = run(nested_alias).expect("nested generic alias MIR");
+    assert!(matches!(
+        execute_owned_auto_mir(&abc2),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let numeric_alias = br#"type Index = int
+fn identity<T>(x T) T { return x }
+fn main() int { return identity<Index>(42) }"#;
+    let abc3 = run(numeric_alias).expect("numeric alias explicit MIR");
+    assert!(matches!(
+        execute_auto_mir(&abc3),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let explicit_nominal = br#"type Box<T> { v T }
+fn value<T>(x T) int { return x.v }
+fn main() int { return value<Box<int>>(Box<int> { v: 42 }) }"#;
+    let abc4 = run(explicit_nominal).expect("explicit nominal type MIR");
+    assert!(matches!(
+        execute_owned_auto_mir(&abc4),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+}
+
+#[test]
+fn plan1252_t02a_spec_bounds_execute_in_av() {
+    let inherited = br#"spec Base { fn value() int }
+spec Derived: Base {}
+type Num as Derived { v int; fn value() int { return self.v } }
+fn get<T has Base>(x T) int { return x.value() }
+fn main() int { return get(Num { v: 42 }) }"#;
+    let abc1 = run(inherited).expect("inherited spec bound MIR");
+    assert!(matches!(
+        execute_owned_auto_mir(&abc1),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let generic_record_bound = br#"spec Base { fn value() int }
+type Box<T> as Base { content T; fn value() int { return 42 } }
+fn get<T has Base>(value T) int { return value.value() }
+fn main() int { return get(Box<Box<int>> { content: Box<int> { content: 19 } }) }"#;
+    let abc2 = run(generic_record_bound).expect("generic record spec bound MIR");
+    assert!(matches!(
+        execute_owned_auto_mir(&abc2),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+}
+
+#[test]
+fn plan1252_t02b1_ext_and_operator_methods_execute_in_av() {
+    let ext_source = br#"type N { v int }
+ext N { fn twice() int { return .v * 2 } }
+fn main() int { return N { v: 21 }.twice() }"#;
+    let abc_ext = run(ext_source).expect("ext method MIR");
+    assert!(matches!(
+        execute_owned_auto_mir(&abc_ext),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let op_source = br#"type Tensor { v int }
+ext Tensor {
+    fn `+`(rhs Tensor) Tensor { return Tensor { v: .v + rhs.v } }
+    fn `-`(rhs Tensor) Tensor { return Tensor { v: .v - rhs.v } }
+    fn `*`(rhs Tensor) Tensor { return Tensor { v: .v * rhs.v } }
+    fn `/`(rhs Tensor) Tensor { return Tensor { v: .v / rhs.v } }
+    fn `+`(rhs int) Tensor { return Tensor { v: .v + rhs } }
+}
+fn main() int {
+    var x1 = Tensor { v: 2 }
+    var x2 = Tensor { v: 3 }
+    var a = x1 * x2
+    var b = a + 1
+    var c = (x1 + x2) * (x2 - x1) / x1
+    return a.v * 100 + b.v * 10 + c.v
+}"#;
+    let abc_op = run(op_source).expect("operator method MIR");
+    assert!(matches!(
+        execute_owned_auto_mir(&abc_op),
+        ExecOutcome::Success { value: Value::I32(672), .. }
+    ));
+}
+
+#[test]
+fn plan1252_t02b1_recursive_generic_list_and_enum_execute_in_av() {
+    let rec_source = br#"fn same<T>(n int, x T) T {
+    if (n == 0) { return x }
+    return same(n - 1, x)
+}
+fn main() int { return same(4, 42) }"#;
+    let abc_rec = run(rec_source).expect("recursive generic MIR");
+    assert!(matches!(
+        execute_auto_mir(&abc_rec),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let enum_source = br#"enum Entry { Found(int); Absent }
+fn identity<T>(x T) T { return x }
+fn main() int {
+    let v = identity(Entry.Found(42))
+    is v {
+        Entry.Found(n) -> return n
+        Entry.Absent -> return 0
+    }
+}"#;
+    let abc_enum = run(enum_source).expect("enum-returning generic MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_enum),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let list_source = br#"fn identity<T>(move x T) T { return x.move }
+fn main() int {
+    let xs = identity(List<int>.new([19, 23]))
+    return xs[0] + xs[1]
+}"#;
+    let abc_list = run(list_source).expect("List<T>.new([...]) generic MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_list),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+}
+
+#[test]
+fn plan1252_t02b2_stored_str_and_to_array_independence_in_av() {
+    let note_source = br#"type Note { id int; title str }
+fn main() int {
+    var original = List<Note>.new([Note { id: 1, title: "alpha" }, Note { id: 2, title: "beta" }])
+    var copied = original.to_array()
+    copied.set(0, Note { id: 42, title: "changed" })
+    original.set(1, Note { id: 3, title: "other" })
+    if !(original[0].id == 1) { return 0 }
+    let original_first = original[0]
+    if !(original_first.title == "alpha") { return 0 }
+    if !(copied[1].id == 2) { return 0 }
+    let copy_second = copied[1]
+    if !(copy_second.title == "beta") { return 0 }
+    return copied[0].id
+}"#;
+    let abc_note = run(note_source).expect("stored str Note.to_array MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_note),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let nested_source = br#"fn main() int {
+    let xs = List<List<int>>.new()
+    let source = List<int>.new([42])
+    xs.push(source.move)
+    var ys = xs.to_array()
+    var item = ys.remove(0)
+    item.set(0, 0)
+    return xs[0][0]
+}"#;
+    let abc_nested = run(nested_source).expect("nested List<List<int>>.to_array MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_nested),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+}
+
+#[test]
+fn plan1252_t02b2_list_filter_bool_int_text_note_in_av() {
+    let bool_source = br#"fn main() int {
+    let xs = List<bool>.new([true, false, true])
+    let ys = xs.filter(fn(x bool) bool { return x })
+    if !(xs.len() == 3 && ys.len() == 2) { return 0 }
+    if !(ys[0] && ys[1]) { return 0 }
+    return 42
+}"#;
+    let abc_bool = run(bool_source).expect("filter bool MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_bool),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let text_view_source = br#"fn main() int {
+    let xs = List<Str>.new(["long".clone(), "s".clone(), "end".clone()])
+    let ys = xs.filter(fn(s str) bool { return s.len() > 1 })
+    if !(ys.len() == 2 && xs.len() == 3) { return 0 }
+    if !(ys.get(0).len() == 4 && ys.get(1).len() == 3) { return 0 }
+    return 42
+}"#;
+    let abc_tv = run(text_view_source).expect("filter List<Str> view pred MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_tv),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let text_owned_source = br#"fn main() int {
+    let xs = List<Str>.new(["long".clone(), "s".clone(), "end".clone()])
+    let ys = xs.filter(fn(s Str) bool { return s.len() > 1 })
+    if !(ys.len() == 2 && xs.len() == 3) { return 0 }
+    if !(ys.get(0).len() == 4 && ys.get(1).len() == 3) { return 0 }
+    return 42
+}"#;
+    let abc_to = run(text_owned_source).expect("filter List<Str> owned pred MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_to),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let note_source = br#"type Note { id int; title str }
+fn main() int {
+    let notes = List<Note>.new([Note { id: 0, title: "x" }, Note { id: 42, title: "y" }])
+    let ys = notes.filter(fn(n Note) bool { return n.title.len() == 1 })
+    return ys[1].id
+}"#;
+    let abc_note = run(note_source).expect("filter List<Note> MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_note),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+}
+
+#[test]
+fn plan1252_t02b2_list_hof_chain_map_reduce_any_all_find_in_av() {
+    let chain_source = br#"fn main() int {
+    let xs = [1, 2, 3, 4]
+    let ys = xs.filter(fn(x int) bool { return x % 2 == 0 }).map(fn(x int) int { return x * 3 })
+    return ys.reduce(24, fn(acc int, x int) int { return acc + x })
+}"#;
+    let abc_chain = run(chain_source).expect("filter.map.reduce chain MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_chain),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let pred_source = br#"fn main() int {
+    let xs = [2, 4, 6, 8]
+    if !xs.any(fn(x int) bool { return x > 5 }) { return 0 }
+    if !xs.all(fn(x int) bool { return x % 2 == 0 }) { return 0 }
+    if xs.all(fn(x int) bool { return x < 7 }) { return 0 }
+    let found = xs.find(fn(x int) bool { return x > 5 })
+    is found {
+        Some(v) -> return v + 36
+        None -> return 0
+    }
+}"#;
+    let abc_pred = run(pred_source).expect("any/all/find MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_pred),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+}
+
+#[test]
+fn plan1252_t02b3_template_methods_and_mut_writeback_in_av() {
+    let source = r#"type Math {
+    base int
+    mut fn add<T>(x T) int { .base = .base + x; return .base }
+    static fn scale<T, const N u32>(x T) T { return x * N }
+    fn inner<T>(x T) int { return .base + x }
+    fn unused<T>(x T) int { return unknown(x) }
+}
+ext Math { fn fwd<U>(x U) int { return self.inner<U>(x) } }
+type Rec { base int; fn rec_add<T>(x T) int { if x == 0 { return .base }; return self.rec_add(x - 1) + 1 } }
+type A { base int; fn adapt<T>(x T) int { return .base + x } }
+type B { base int; fn adapt<T>(x T) int { if x { return .base }; return 0 } }
+type Box<T> { v T; fn add<U>(x U) int { return .v + x } }
+enum Data { Val(int); Empty; fn pick<T>(x T) T { return x } }
+type Factory { seed int; fn answer<T>() T { return .seed } }
+fn free_ans<T>() T { return 42 }
+type Num { v int; fn get() int { return .v } }
+ext Num { fn bump() { .v = .v + 1 } }
+type P { n int }
+fn bump_p(mut p P) { p.n = p.n + 2 }
+fn main() int {
+    var m = Math(10)
+    let r1 = m.add(5)
+    if r1 != 15 || m.base != 15 { return 1 }
+    if Math.scale<int, 2>(21) != 42 { return 2 }
+    if Math(20).fwd(22) != 42 { return 3 }
+    if Rec(20).rec_add(5) != 25 { return 4 }
+    if A(20).adapt(2) + B(20).adapt(true) != 42 { return 5 }
+    if (Box<int> { v: 20 }).add(22) != 42 { return 6 }
+    let d = Data.Val(5)
+    if d.pick(42) != 42 { return 7 }
+    let fa int = free_ans()
+    let fb int = Factory(42).answer()
+    if fa != 42 || fb != 42 { return 8 }
+    var num = Num(5)
+    num.bump()
+    if num.get() != 6 { return 9 }
+    var p = P(40)
+    bump_p(p.mut)
+    return p.n
+}"#;
+    let abc = run(source.as_bytes()).expect("template methods and mut write-back MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+}
+
+#[test]
+fn plan1252_t02b3_generic_and_multipayload_enums_in_av() {
+    let source = r#"pub enum Bag<T, E> {
+    Hit T
+    Miss E
+    fn is_hit() bool {
+        is self {
+            Bag.Hit -> return true
+        }
+        return false
+    }
+}
+enum Pair<T, E> {
+    Both(T, E)
+    Empty
+    fn both() bool { is self { Pair.Both -> return true }; return false }
+}
+enum Box<T> { Full T; Empty; fn take<U>(x U) U { return x } }
+enum NamedBox<T> { Full { a T; b int }; Empty }
+enum Answer { Yes { code int, text Str }; No }
+fn make_pair() Pair<int, int> { return Pair.Both(19, 23) }
+fn first_pair<T>(p Pair<T, T>) T { is p { Pair.Both(a, b) -> return a; Pair.Empty -> return 0 } }
+fn main() int {
+    let bh = Bag.Hit(42)
+    let bm = Bag.Miss("nope")
+    if !bh.is_hit() || bm.is_hit() { return 1 }
+    let p1 = Pair.Both(19, 23)
+    is p1 { Pair.Both(a, b) -> { if a + b != 42 { return 2 } }; Pair.Empty -> return 2 }
+    let p2 = Pair<int, str>.Empty
+    if p2.both() { return 3 }
+    let p3 = Pair<int, int>.Both(19, 23)
+    is p3 { Pair.Both(a, b) -> { if a + b != 42 { return 4 } }; Pair.Empty -> return 4 }
+    let p4 Pair<int, int> = Pair.Both(19, 23)
+    is p4 { Pair.Both(a, b) -> { if a + b != 42 { return 5 } }; Pair.Empty -> return 5 }
+    let q = Box.Full("test".clone())
+    is q { Box.Full(s) -> { if s.len() != 4 { return 6 } }; Box.Empty -> return 6 }
+    if Box.Full(1).take(42) != 42 { return 7 }
+    let nb = NamedBox.Full(b: 2, a: 40)
+    is nb { NamedBox.Full(a, b) -> { if a + b != 42 { return 8 } }; NamedBox.Empty -> return 8 }
+    let mk = make_pair()
+    is mk { Pair.Both(a, b) -> { if a + b != 42 { return 9 } }; Pair.Empty -> return 9 }
+    if first_pair(Pair<int, int>.Both(42, 0)) != 42 { return 10 }
+    let ps = Pair<int, str>.Both(41, "s")
+    is ps { Pair.Both(a, s) -> { if a + s.len() != 42 { return 11 } }; Pair.Empty -> return 11 }
+    let ans = Answer.Yes(code: 42, text: "ok")
+    is ans { Answer.Yes(code, text) -> { if text == "ok" { return code } }; Answer.No -> return 0 }
+    return 0
+}"#;
+    let abc = run(source.as_bytes()).expect("generic and multi-payload enums MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+}
+
+#[test]
+fn plan1252_t02b3_template_and_enum_negative_controls() {
+    let c200 = r#"type Math { base int; mut fn add<T>(x T) int { .base = .base + x; return .base } }
+fn main() int { return Math(20).add(22) }"#;
+    let e200 = run(c200.as_bytes()).expect_err("200 mut-receiver-place");
+    assert!(e200.contains("source.mut-receiver-place"), "got: {e200}");
+
+    let c205 = r#"type Math { base int; static fn twice<T>(x T) T { return x * 2 } }
+fn main() int { return Math(0).twice(21) }"#;
+    let e205 = run(c205.as_bytes()).expect_err("205 not-callable");
+    assert!(e205.contains("source.not-callable"), "got: {e205}");
+
+    let c210 = r#"type Math { base int; fn add(x int) int { return .base + x } }
+fn main() int { return Math(20).add<int>(22) }"#;
+    let e210 = run(c210.as_bytes()).expect_err("210 instances-unsupported");
+    assert!(e210.contains("source.instances-unsupported"), "got: {e210}");
+
+    let c215 = r#"type Math { base int; static fn scale<T, const N u32>(x T) T { return x * N } }
+fn main() int { return Math.scale<2, int>(21) }"#;
+    let e215 = run(c215.as_bytes()).expect_err("215 instances-argument-kind");
+    assert!(e215.contains("source.instances-argument-kind"), "got: {e215}");
+
+    let c265 = r#"enum Pair<T> { Both(T, T) }
+fn main() int { let p = Pair.Both(42, true); return 0 }"#;
+    let e265 = run(c265.as_bytes()).expect_err("265 type-mismatch");
+    assert!(e265.contains("type-mismatch"), "got: {e265}");
+
+    let c270 = r#"enum Pair<T, E> { Both(T, E); Empty }
+fn main() int { let p = Pair<int>.Both(19, 23); return 42 }"#;
+    let e270 = run(c270.as_bytes()).expect_err("270 type-arity-mismatch");
+    assert!(e270.contains("type-arity-mismatch"), "got: {e270}");
+
+    let c275 = r#"enum Box<T> { Full T; Empty; fn take(x T) T { return x } }
+fn main() int { let b = Box.Empty; return b.take(42) }"#;
+    let e275 = run(c275.as_bytes()).expect_err("275 unsolved-variable");
+    assert!(e275.contains("unsolved-variable"), "got: {e275}");
+
+    let c280 = r#"enum Bag<T> { Hit T }
+enum Other<T> { Hit T }
+fn main() int { let x = Bag.Hit(42); is x { Other.Hit(v) -> return v }; return 0 }"#;
+    let e280 = run(c280.as_bytes()).expect_err("280 source.pattern-unknown-arm");
+    assert!(e280.contains("source.pattern-unknown-arm"), "got: {e280}");
+
+    let c120 = r#"type P { n int; mut fn bump() { self.n = self.n + 2 } }
+fn main() int { let p = P(40); p.bump(); return p.n }"#;
+    let e120 = run(c120.as_bytes()).expect_err("120 verify.immutable-write");
+    assert!(e120.contains("verify.immutable-write"), "got: {e120}");
+}
+
+#[test]
+fn plan1252_t02b3_cross_module_template_method_in_av() {
+    let dir = std::env::temp_dir().join("plan1252_t02b3_mod_method");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("create temp dir");
+    std::fs::write(
+        dir.join("main.at"),
+        "use lib.Counter\nuse lib.initial\nfn main() int { let n = initial(); return (Counter { base: n }).add<int>(23) }\n",
+    )
+    .expect("write main.at");
+    std::fs::write(
+        dir.join("lib.at"),
+        "pub type Counter { base int; fn add<T>(x T) int { return .base + x } }\npub fn initial() int { return (Counter { base: 16 }).add(3) }\n",
+    )
+    .expect("write lib.at");
+    let native_dir = std::env::var_os("AAC1047_NATIVE_DIR").expect("set AAC1047_NATIVE_DIR");
+    let exe_path = std::path::PathBuf::from(&native_dir).join("aac1047-driver.exe");
+    let out_path = dir.join("out.txt");
+    let abc_path = dir.join("out.abc");
+    let status = std::process::Command::new(&exe_path)
+        .env("AAC1047_HIR", "mir")
+        .env("AAC1047_PROJECT", &dir)
+        .env("AAC1047_PACKAGE", "app")
+        .env("AAC1047_INVENTORY", "main\nlib")
+        .env("AAC1047_OUTPUT", &out_path)
+        .env("AAC1047_STEPS", "1000000")
+        .env("AAC1055_ABC", &abc_path)
+        .status()
+        .expect("run aac1047-driver");
+    assert!(status.success());
+    let report = std::fs::read_to_string(&out_path).unwrap_or_default();
+    assert!(!report.starts_with("ERROR"), "driver error: {report}");
+    let abc = std::fs::read(&abc_path).expect("read out.abc");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(matches!(
+        execute_in_wire_family(&abc),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+}
+
+
+
+
+#[test]
+fn plan1252_t02b4_attributes_with_and_post_instance_cte() {
+    let source = r#"spec S { fn value() int }
+type N as S { n int; fn value() int { return .n } }
+type Pair { x int; y int }
+type One { x int }
+#[with(T as S)]
+fn get(x T) int { return x.value() }
+#[with(T)]
+fn count_fields(value T) int { return #{ ct_field_count(T) } }
+#[with(T)]
+fn id_w(x T) T { return x }
+fn main() int {
+    return get(N(39)) + count_fields(Pair(1, 2)) + count_fields(One(3)) + id_w(0)
+}"#;
+    let dir = std::env::temp_dir().join("plan1252_t02b4_attr_cte");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("create temp dir");
+    std::fs::write(dir.join("main.at"), source).expect("write main.at");
+    let native_dir = std::env::var_os("AAC1047_NATIVE_DIR").expect("set AAC1047_NATIVE_DIR");
+    let exe_path = std::path::PathBuf::from(&native_dir).join("aac1047-driver.exe");
+    let out_path = dir.join("out.txt");
+    let abc_path = dir.join("out.abc");
+    let status = std::process::Command::new(&exe_path)
+        .env("A2X_RT_BUDGET", "536870912")
+        .env("AAC1047_HIR", "mir")
+        .env("AAC1047_PROJECT", &dir)
+        .env("AAC1047_PACKAGE", "app")
+        .env("AAC1047_INVENTORY", "main")
+        .env("AAC1047_OUTPUT", &out_path)
+        .env("AAC1047_STEPS", "10000000")
+        .env("AAC1055_ABC", &abc_path)
+        .env("AAC1147_CAPS_STATED", "1")
+        .env(
+            "AAC1147_CAPS",
+            "ac.source.language.av/v1\nconsole.stdout\nconsole.stderr\nac.source.cte.scalar/v1\ncte.meta.fields/v1",
+        )
+        .status()
+        .expect("run aac1047-driver");
+    assert!(status.success());
+    let report = std::fs::read_to_string(&out_path).unwrap_or_default();
+    assert!(!report.starts_with("ERROR"), "driver error: {report}");
+    let abc = std::fs::read(&abc_path).expect("read out.abc");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(matches!(
+        execute_in_wire_family(&abc),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+}
+
+#[test]
+fn plan1252_t02b4_spec_defaults_and_fn_value_instance() {
+    let source = r#"spec Picker<T> { fn pick(a T, b T) T { return a } }
+type AsInt as Picker<int> { v int }
+spec Base { fn value() int { return 42 } }
+spec Derived: Base {}
+type Num as Derived {}
+fn get<T has Base>(x T) int { return x.value() }
+spec Assoc {
+    type Item
+    fn apick(x Item) Item { return x }
+}
+spec Main: Assoc { fn extra() int { return 1 } }
+type Counter as Main<Item=int> { n int }
+ext Counter { fn apick(x int) int { return .n + x } }
+fn identity<T>(x T) T { return x }
+fn twice(x int) int { return x * 2 }
+fn main() int {
+    let x AsInt = AsInt { v: 1 }
+    if x.pick(41, 7) + x.v != 42 { return 1 }
+    if get(Num()) != 42 { return 2 }
+    let c = Counter(20)
+    if c.apick(21) + c.extra() != 42 { return 3 }
+    let f = identity(twice)
+    return f(21)
+}"#;
+    let abc = run(source.as_bytes()).expect("spec defaults + fn value instance MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+}
+
+#[test]
+fn plan1252_t02b4_spec_dispatch_closed_world() {
+    let source = r#"spec Op { fn value(x int) int }
+type Add as Op { n int; fn value(x int) int { return .n + x } }
+type Mul as Op { n int; fn value(x int) int { return .n * x } }
+fn invoke(op Op, x int) int { return op.value(x) }
+fn new_op() Op { return Add(19) }
+spec S { fn val() int { return 14 } }
+type X as S {}
+type Y as S {}
+ext Y { fn val() int { return 28 } }
+fn invoke_s(s S) int { return s.val() }
+spec Reuse { fn rval() int }
+type Named as Reuse { n int; title str; fn rval() int { return .n } }
+fn invoke_r(r Reuse) int { return r.rval() }
+spec ReadS { fn read(s str) str }
+type ReadX as ReadS { fn read(s str) str { return s.slice(1, 3) } }
+fn read_s(x ReadS, s str) str { x.read(s) }
+fn main() int {
+    let op Op = Mul(7)
+    if invoke(op, 3) + invoke(new_op(), 2) != 42 { return 1 }
+    if invoke_s(X()) + invoke_s(Y()) != 42 { return 2 }
+    let named = Named(21, "owned")
+    if invoke_r(named) + invoke_r(named) != 42 { return 3 }
+    let s = "abcd".clone()
+    if read_s(ReadX(), s).len() + s.len() != 6 { return 4 }
+    return 42
+}"#;
+    let abc = run(source.as_bytes()).expect("closed-world spec dispatch MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+}
+
+#[test]
+fn plan1252_t02b4_fstr_nested_quote_implicit_field_and_upper() {
+    let source = r#"fn label(t str) str { f"quote ${t}" }
+type Named { title str; fn value() str { f"value: ${title}" } }
+fn main() int {
+    let a = f"outer ${label("test")}"
+    let b = Named("ok").value()
+    let name = "xStraße café ωﬃy".clone()
+    let up = name.slice(1, 15).to_upper()
+    if a != "outer quote test" { return 1 }
+    if b != "value: ok" { return 2 }
+    if up.len() <= 0 || name.len() <= 0 { return 3 }
+    return 42
+}"#;
+    let abc = run(source.as_bytes()).expect("fstr nested quote + implicit field + to_upper MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+}
+
+#[test]
+fn plan1252_t02b4_fail_lang_error() {
+    let source = r#"fn inner() int { fail("parity-error-xyz") }
+fn main() int { return inner() }"#;
+    let abc = run(source.as_bytes()).expect("fail LangFail MIR");
+    let outcome = execute_in_wire_family(&abc);
+    let dbg = format!("{outcome:?}");
+    assert!(
+        dbg.contains("parity-error-xyz") || matches!(outcome, ExecOutcome::Trap { .. }),
+        "unexpected outcome: {dbg}"
+    );
+}
+
+#[test]
+fn plan1252_t02b5a_spec_dispatch_str_return() {
+    let source = r#"spec Tool { fn execute(input str) str; fn is_read_only() bool }
+type EchoTool as Tool {
+    fn execute(input str) str { f"echo: ${input}" }
+    fn is_read_only() bool { false }
+}
+type UpperTool as Tool {
+    fn execute(input str) str { input.to_upper() }
+    fn is_read_only() bool { true }
+}
+fn run_tool(t Tool, input str) str { t.execute(input) }
+fn main() int {
+    let e = EchoTool()
+    let u = UpperTool()
+    if run_tool(e, "hi") != "echo: hi" { return 1 }
+    if run_tool(u, "hi") != "HI" { return 2 }
+    return 42
+}"#;
+    let abc = run(source.as_bytes()).expect("spec dispatch str return MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+}
+
+#[test]
+fn plan1252_t02b5a_conditional_list_trailing_comma_and_stateful_filter() {
+    let source = r#"type Note { id int; title str }
+fn never() int { fail("lazy-cond-list") }
+fn main() int {
+    let cond_items = List<int>.new([19, if false { never() }, if true { 23 }])
+    if cond_items[0] + cond_items[1] != 42 { return 1 }
+    let xs = List<Note>.new([
+        Note { id: 3, title: "c" },
+        Note { id: 0, title: "z" },
+        Note { id: 2, title: "b" },
+    ])
+    var calls = 0
+    var order = 0
+    let filtered = xs.filter(fn(n Note) bool {
+        calls = calls + 1
+        order = order * 10 + n.id
+        return n.id > 0
+    })
+    if filtered.len() != 2 || calls != 3 || order != 302 { return 2 }
+    return 42
+}"#;
+    let abc = run(source.as_bytes()).expect("conditional list + stateful filter MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+}
+
+#[test]
+fn plan1252_t02b5a_enum_methods_float_and_indexed_field() {
+    let source = r#"enum Shape { Circle(float) }
+enum Color {
+    Red
+    Green
+    fn name() Str { return "called-ok" }
+}
+enum Reg {
+    Yes(int)
+    No
+    fn is_yes() bool {
+        is self {
+            Reg.Yes -> return true
+        }
+        return false
+    }
+}
+type Item {
+    v int
+    fn get() int { return .v }
+}
+fn main() int {
+    let s = Shape.Circle(3.5)
+    var ok_f = false
+    is s { Shape.Circle(r) -> { ok_f = r > 3.4 && r < 3.6 } }
+    if !ok_f { return 4 }
+    if Color.Red.name() != "called-ok" { return 1 }
+    if !Reg.Yes(7).is_yes() || Reg.No.is_yes() { return 2 }
+    let items = [Item(20), Item(22)]
+    if items[0].v + items[1].get() != 42 { return 3 }
+    return 42
+}"#;
+    let abc = run(source.as_bytes()).expect("enum methods + float + indexed field MIR");
+    let out = execute_in_wire_family(&abc);
+    assert!(
+        matches!(out, ExecOutcome::Success { value: Value::I32(42), .. }),
+        "unexpected outcome: {out:?}"
+    );
+    let print_src = "enum Shape { Circle(float) }\nfn main() {\n    let s = Shape.Circle(3.5)\n    is s { Shape.Circle(r) -> print(r) }\n}";
+    let print_abc = run(print_src.as_bytes()).expect("print float payload MIR");
+    assert!(!print_abc.is_empty());
+}
+
+#[test]
+fn plan1252_t02b5a_option_result_or_arm_and_tuples() {
+    let source = r#"enum ParseError { UnexpectedEnd }
+fn parse(s Str) !int {
+    if s == "" { return Err(ParseError.UnexpectedEnd) }
+    return Ok(42)
+}
+fn obtain(ok bool) !?int {
+    if ok { return Ok(Some(10)) }
+    return Err("bad")
+}
+fn pair() (int, int) { return (19, 23) }
+fn never() int { fail("unused-default") }
+fn main() int {
+    let a = Some(40)
+    let b = None
+    if a.?(never()) + b.?(2) != 42 { return 1 }
+    if (a.or(0)) + (a ?? never()) != 80 { return 2 }
+    is parse("") {
+        Ok(v) -> { return 3 }
+        Err(e) -> {
+            is e {
+                ParseError.UnexpectedEnd -> {}
+                else -> { return 4 }
+            }
+        }
+    }
+    var n = 0
+    is obtain(true) {
+        Ok(v) -> { is v { Some(x) -> { n = x }; None -> { return 5 } } }
+        Err(e) -> { return 6 }
+    }
+    let (p, q) = pair()
+    if n != 10 || p + q != 42 { return 7 }
+    return 42
+}"#;
+    let abc = run(source.as_bytes()).expect("option/result/tuples MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+}
+
+#[test]
+fn plan1252_t02b5a_script_propagate_and_chain() {
+    let ok_src = r#"let x = Ok(42)
+let y = x.?
+y"#;
+    let abc_ok = run(ok_src.as_bytes()).expect("script propagate ok MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_ok),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let err_src = r#"let x = Err("boom")
+let y = x.?
+y"#;
+    let abc_err = run(err_src.as_bytes()).expect("script propagate err MIR");
+    let outcome = execute_in_wire_family(&abc_err);
+    let dbg = format!("{outcome:?}");
+    assert!(
+        dbg.contains("boom") || matches!(outcome, ExecOutcome::Trap { .. }),
+        "unexpected err outcome: {dbg}"
+    );
+}
+
+#[test]
+fn plan1252_t02b5b_list_insert_pop_legacy_new_and_nested_places() {
+    let source = r#"type Row { xs List<int> }
+fn main() int {
+    var items = List.new(10, 20, 30)
+    items.insert(1, 55)
+    if items.len() != 4 || items[1] != 55 { return 1 }
+    let p = items.pop()
+    var popped = 0
+    is p { Some(v) -> { popped = v } None -> { return 2 } }
+    if popped != 30 || items.len() != 3 { return 3 }
+    let m = [[1, 2], [3, 4]]
+    m[0][1] = 20
+    if m[0][0] + m[0][1] + m[1][0] + m[1][1] != 28 { return 4 }
+    var r = Row([19, 20])
+    r.xs[1] += 3
+    if r.xs[0] + r.xs[1] != 42 { return 5 }
+    let xs = [19, 20]
+    xs[0] += 5
+    if xs[0] + xs[1] != 44 { return 6 }
+    let t = (10, 20, 12)
+    let (a, b, c) = t
+    return a + b + c
+}"#;
+    let abc = run(source.as_bytes()).expect("list insert/pop + nested places + 3-tuple MIR");
+    let out = execute_in_wire_family(&abc);
+    assert!(
+        matches!(out, ExecOutcome::Success { value: Value::I32(42), .. }),
+        "unexpected outcome: {out:?}"
+    );
+}
+
+#[test]
+fn plan1252_t02b5b_conversions_find_hold_and_node_coexist() {
+    let source = r#"type P { v int }
+fn label() str { return "ok" }
+node Hello { view { text label() {} } }
+fn main() int {
+    let f = 42.as(float)
+    if f < 41.5 || f > 42.5 { return 1 }
+    let n = 42
+    if n.to(str) != "42" { return 2 }
+    if "42".to(int) != 42 { return 3 }
+    if "-2147483648".to(int) != -2147483647 - 1 { return 4 }
+    if "abc".find("b").?(-1) != 1 { return 5 }
+    let u = "x河道😀z".slice(1, 5)
+    if __ace_text_find(u, "😀", 1) < 0 { return 6 }
+    let text = "hello"
+    if text.len != 5 { return 7 }
+    var p = P(40)
+    let hold p as q { p = P(q.v + 2) }
+    return p.v
+}"#;
+    let abc = run(source.as_bytes()).expect("conversions + find + hold + node coexist MIR");
+    let out = execute_in_wire_family(&abc);
+    assert!(
+        matches!(out, ExecOutcome::Success { value: Value::I32(42), .. }),
+        "unexpected outcome: {out:?}"
+    );
+}
+
+#[test]
+fn plan1252_t02b5b_or_arm_discard_and_scripts() {
+    let or_src = r#"enum Light { Red; Green }
+fn main() int {
+    let l = Light.Green
+    let b = None
+    let _ = b
+    let c = b ?? 41
+    is l {
+        Light.Red | Light.Green -> { return c + 1 }
+    }
+    return 0
+}"#;
+    let or_abc = run(or_src.as_bytes()).expect("or-arm + discard + coalesce MIR");
+    assert!(matches!(
+        execute_in_wire_family(&or_abc),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let s1 = "let x = Some(42)\nlet y = x ?? 0\ny";
+    let abc1 = run(s1.as_bytes()).expect("script coalesce MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc1),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let s2 = "var x = if true { 41 } else { 2 }\nx + 1";
+    let abc2 = run(s2.as_bytes()).expect("script var-if MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc2),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let s3 = "let x = 41\nvar x = 42\nx";
+    let abc3 = run(s3.as_bytes()).expect("script var shadowing MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc3),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+}
+
+#[test]
+fn plan1252_t02b6a_borrows_views_and_semicolon_items() {
+    let bb = r#"fn main() int { var s = "abc".clone(); if true { let v = s.view; if v.len() != 3 { return 0 } }; s = "ok".clone(); return 40 + s.len() }"#;
+    let abc_bb = run(bb.as_bytes()).expect("borrow-block MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_bb),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let bl = r#"fn main() int { var s = "ab".clone(); var n = 0; loop { let v = s.view; n = n + v.len(); if n == 2 { continue }; if n == 4 { break } }; s = "ok".clone(); return 36 + n + s.len() }"#;
+    let abc_bl = run(bl.as_bytes()).expect("borrow-loop MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_bl),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let mw = r#"type P { n int; mut fn bump() { self.n = self.n + 2 } }; fn main() int { var p = P(40); p.bump(); return p.n }"#;
+    let abc_mw = run(mw.as_bytes()).expect("method-write MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_mw),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let mr = r#"type P { n int; mut fn bump() int { self.n = self.n + 2; return self.n } }; fn main() int { var p = P(19); return p.bump() + p.n }"#;
+    let abc_mr = run(mr.as_bytes()).expect("mut-return MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_mr),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let mres = r#"type P { s Str }; fn bump(mut p P) { p.s = p.s + "!" }; fn main() int { var p = P("你"); bump(p.mut); return p.s.len() + 40 }"#;
+    let abc_mres = run(mres.as_bytes()).expect("mut-resource MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_mres),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let rv = r#"fn head(s str) str { return s.slice(0,2) }; fn main() int { let s = "abcd".clone(); let v = head(s); return 40 + v.len() }"#;
+    let abc_rv = run(rv.as_bytes()).expect("return-external-view MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_rv),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+}
+
+#[test]
+fn plan1252_t02b6a_record_pop_string_methods_and_slices() {
+    let source = r#"type Item { name str }
+fn main() int {
+    var items List<Item> = List<Item>.new([])
+    items.push(Item.new("alpha"))
+    items.push(Item.new("beta"))
+    let popped = items.pop()
+    if items.len() != 1 || popped.name != "beta" { return 1 }
+    let t = " \t河道😀\r\n ".trim()
+    if t != "河道😀" { return 2 }
+    let xs = "a|||b|".split("|")
+    if xs.len() != 5 || xs.get(4).len() != 0 { return 3 }
+    let s = "hello world"
+    if s[0..5] != "hello" || s[..5] != "hello" || s[6..] != "world" { return 4 }
+    if s.sub(1, 3) != "el" || s.substr(4, 99) != "o world" || s.slice(6) != "world" { return 5 }
+    let ci = "k:v".find(":")
+    if ci > 0 { return 42 }
+    return 6
+}"#;
+    let abc = run(source.as_bytes()).expect("record pop + string methods + slices MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+}
+
+#[test]
+fn plan1252_t02b6a_mutfn_chains_option_eq_and_self_list_push() {
+    let sse = r#"type SseParser {
+    buffer str
+
+    static fn new() SseParser {
+        return SseParser("")
+    }
+
+    mut fn push(chunk str) List<str> {
+        self.buffer = self.buffer + chunk
+        return self.drain_frames()
+    }
+
+    mut fn drain_frames() List<str> {
+        var events = []
+        var frame = self.next_frame()
+        for frame != None {
+            is frame {
+                Some(f) -> events.push(f),
+                None -> {}
+            }
+            frame = self.next_frame()
+        }
+        return events
+    }
+
+    mut fn next_frame() ?str {
+        let pos = self.buffer.find("\n\n")
+        is pos {
+            Some(p) -> {
+                let frame = self.buffer.sub(0, p)
+                self.buffer = self.buffer.slice(p + 2)
+                return Some(frame)
+            },
+            None -> {}
+        }
+        return None
+    }
+}
+fn main() int {
+    var parser = SseParser.new()
+    let events = parser.push("event: ping\n\n")
+    if events.len() != 1 { return 1 }
+    return 42
+}"#;
+    let abc_sse = run(sse.as_bytes()).expect("mutfn chains + option eq MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_sse),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let counter = r#"type Counter {
+    value int
+    fn get() int { return .value }
+    fn inc() int { .value = .value + 1; return .value }
+    mut fn next() ?int {
+        if self.value > 0 {
+            self.value = self.value - 1
+            return Some(self.value + 1)
+        }
+        return None
+    }
+}
+fn main() int {
+    var c = Counter(2)
+    let v1 = c.next()
+    let s1 = f"v1: $v1"
+    if s1 != "v1: 2" { return 2 }
+    if c.inc() != 2 { return 3 }
+    return 42
+}"#;
+    let abc_counter = run(counter.as_bytes()).expect("counter mutfn + fstr opt int MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_counter),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let holder = r#"type Holder {
+    items List<int>
+    mut fn add(x int) void { self.items.push(x) }
+}
+fn main() int {
+    var h = Holder(List<int>.new([]))
+    h.add(10)
+    h.add(32)
+    return h.items[0] + h.items[1]
+}"#;
+    let abc_holder = run(holder.as_bytes()).expect("self list push MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_holder),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let scr = "let s = \"hello\"\nlet v = s.view\nv";
+    let abc_scr = run(scr.as_bytes()).expect("script view MIR");
+    assert!(!abc_scr.is_empty());
+
+    let mutb = "var s = \"hello\"\nvar m = s.mut\nm.append(\" world\")\ns";
+    let abc_mutb = run(mutb.as_bytes()).expect("script mut append MIR");
+    assert!(!abc_mutb.is_empty());
+}
+
+#[test]
+fn plan1252_t02b6b_borrows_and_slices_in_av() {
+    let field_rw = r#"type Counter {
+    value int
+    fn get() int { return .value }
+    fn inc() int {
+        .value = .value + 1
+        return .value
+    }
+    fn set_to(n int) {
+        .value = n
+    }
+    static fn new(v int) Counter { return Counter(v) }
+}
+fn main() {
+    var c = Counter.new(10)
+    print(f"get=${c.get()}")
+    print(f"inc=${c.inc()}")
+    print(f"inc=${c.inc()}")
+    c.set_to(99)
+    print(f"after set_to=${c.get()}")
+}"#;
+    let abc_rw = run(field_rw.as_bytes()).expect("field_rw MIR");
+    assert!(!abc_rw.is_empty());
+    assert!(ace_av_core::decode_abc(&abc_rw).is_ok());
+
+    let field_rw_val = r#"type Counter {
+    value int
+    fn get() int { return .value }
+    fn inc() int { .value = .value + 1; return .value }
+    fn set_to(n int) { .value = n }
+    static fn new(v int) Counter { return Counter(v) }
+}
+fn main() int {
+    var c = Counter.new(10)
+    if c.get() != 10 { return 1 }
+    let s1 = f"inc=${c.inc()}"
+    if s1 != "inc=11" { return 2 }
+    if c.inc() != 12 { return 3 }
+    c.set_to(99)
+    if c.get() != 99 { return 4 }
+    return 42
+}"#;
+    let abc_rw_val = run(field_rw_val.as_bytes()).expect("field_rw_val MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_rw_val),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let self_push = r#"type Holder {
+    items List<int>
+    mut fn add(x int) void { self.items.push(x) }
+    fn count() int { return self.items.len() }
+}
+fn main() {
+    var h = Holder { items: List<int>.new([]) }
+    h.add(10)
+    h.add(20)
+    h.add(30)
+    print(h.count())
+}"#;
+    let abc_sp = run(self_push.as_bytes()).expect("self_list_push MIR");
+    assert!(!abc_sp.is_empty());
+    assert!(ace_av_core::decode_abc(&abc_sp).is_ok());
+
+    let self_push_val = r#"type Holder {
+    items List<int>
+    mut fn add(x int) void { self.items.push(x) }
+    fn count() int { return self.items.len() }
+}
+fn main() int {
+    var h = Holder { items: List<int>.new([]) }
+    h.add(10)
+    h.add(20)
+    h.add(30)
+    if h.count() != 3 { return 1 }
+    return 42
+}"#;
+    let abc_sp_val = run(self_push_val.as_bytes()).expect("self_list_push_val MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_sp_val),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let churn = r#"var patterns = ["*.tmp", "*.bak", "*.log"]
+var found = ""
+for p in patterns {
+    var r = "res " + p + " \n "
+    if r.trim().len() > 0 { found = found + r.trim() + "|" }
+}
+print(found)"#;
+    let abc_ch = run(churn.as_bytes()).expect("loop_concat_churn MIR");
+    assert!(!abc_ch.is_empty());
+    assert!(ace_av_core::decode_abc(&abc_ch).is_ok());
+
+    let churn_val = r#"fn main() int {
+    var patterns = ["*.tmp", "*.bak", "*.log"]
+    var found = ""
+    for p in patterns {
+        var r = "res " + p + " \n "
+        if r.trim().len() > 0 { found = found + r.trim() + "|" }
+    }
+    if found != "res *.tmp|res *.bak|res *.log|" { return 1 }
+    return 42
+}"#;
+    let abc_ch_val = run(churn_val.as_bytes()).expect("loop_concat_churn_val MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_ch_val),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let slice = r#"fn main() {
+    let s = "hello world"
+    let s1 = s[0..5]
+    assert_eq(s1, "hello")
+    let s2 = s[6..11]
+    assert_eq(s2, "world")
+    let s3 = s[..5]
+    assert_eq(s3, "hello")
+    let s4 = s[6..]
+    assert_eq(s4, "world")
+    print("99_slice: all assertions passed")
+}"#;
+    let abc_sl = run(slice.as_bytes()).expect("001_slice MIR");
+    assert!(!abc_sl.is_empty());
+    assert!(ace_av_core::decode_abc(&abc_sl).is_ok());
+
+    let slice_val = r#"fn main() int {
+    let s = "hello world"
+    let s1 = s[0..5]
+    assert_eq(s1, "hello")
+    let s2 = s[6..11]
+    assert_eq(s2, "world")
+    let s3 = s[..5]
+    assert_eq(s3, "hello")
+    let s4 = s[6..]
+    assert_eq(s4, "world")
+    return 42
+}"#;
+    let abc_sl_val = run(slice_val.as_bytes()).expect("001_slice_val MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_sl_val),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let view_arr = "let x = 10\nlet y = 20\n[x.view, y.view]";
+    let abc_va = run(view_arr.as_bytes()).expect("008_view_in_array MIR");
+    assert!(!abc_va.is_empty());
+
+    let str_arr = "let s1 = \"hello\"\nlet s2 = \"world\"\n[s1.view, s2.view]";
+    let abc_sa = run(str_arr.as_bytes()).expect("015_str_slice_in_array MIR");
+    assert!(!abc_sa.is_empty());
+}
+
+#[test]
+fn plan1252_t02b6b_option_family_and_nonscalar_globals_in_av() {
+    let opt_fam = r#"fn main() int {
+    let a = Some(42)
+    let b = None
+    is a { Some(v) -> { return v }; None -> { return -1 } }
+    let _ = b
+    return 0
+}"#;
+    let abc_opt = run(opt_fam.as_bytes()).expect("option-family MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_opt),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let glob_str = r#"var title Str = "old".clone()
+fn main() int { title = "hello".clone(); return title.len() }"#;
+    assert!(!run(glob_str.as_bytes()).expect("string-global MIR").is_empty());
+
+    let glob_var = r#"var state ?int = Some(42)
+fn main() int { return is state { Some(n) -> n; None -> 0 } }"#;
+    assert!(!run(glob_var.as_bytes()).expect("variant-global MIR").is_empty());
+
+    let glob_clo = r#"fn make() fn(int) -> int {
+    let owned = "ok".clone()
+    return move (x int) => x + owned.len()
+}
+var f fn(int) -> int = make()
+var hit = 0
+fn main() int { hit = hit + 1; return f(39) + hit }"#;
+    assert!(!run(glob_clo.as_bytes()).expect("closure-global MIR").is_empty());
+
+    let glob_move = r#"type Packet { text Str }
+var packet = Packet("answer".clone())
+fn take(move p Packet) int { if p.text == "answer" { return 42 }; return 0 }
+fn main() int { return take(packet.move) }"#;
+    assert!(!run(glob_move.as_bytes()).expect("owned-global-move MIR").is_empty());
+
+    let glob_read_moved = r#"type Packet { text Str }
+var packet = Packet("answer".clone())
+fn take(move p Packet) int { if p.text == "answer" { return 42 }; return 0 }
+fn main() int { let value = take(packet.move); return packet.text.len() + value }"#;
+    assert!(!run(glob_read_moved.as_bytes()).expect("read-moved-global MIR").is_empty());
+
+    let glob_reassign = r#"type Packet { text Str }
+var packet = Packet("answer".clone())
+fn take(move p Packet) int { if p.text == "answer" { return 42 }; return 0 }
+fn main() int { let value = take(packet.move); packet = Packet("again".clone()); return packet.text.len() + value }"#;
+    assert!(!run(glob_reassign.as_bytes()).expect("reassign-moved-global MIR").is_empty());
+}
+
+#[test]
+fn plan1252_t02b6c_global_take_verify_abc_and_static_objects() {
+    let glob_move = r#"type Packet { text Str }
+var packet = Packet("answer".clone())
+fn take(move p Packet) int { if p.text == "answer" { return 42 }; return 0 }
+fn main() int { return take(packet.move) }"#;
+    let abc_gm = run(glob_move.as_bytes()).expect("owned-global-move MIR");
+    let decoded_gm = ace_av_core::abc::decode_abc(&abc_gm).expect("decode global-take ABC");
+    assert!(decoded_gm
+        .module
+        .capabilities
+        .iter()
+        .any(|c| c == ace_av_core::contract::GLOBAL_TAKE_CAPABILITY));
+    ace_av_core::abc_verify::verify_abc(
+        decoded_gm,
+        &ace_av_core::mir::OwnerScope {
+            schema: ace_av_core::contract::MIR_CLOSURES_SCHEMA.into(),
+            module: "aac.test".into(),
+        },
+    )
+    .expect("verify_abc must accept GlobalTake with av.globals.take/1");
+
+    let static_obj = r#"var arr = [{ x: 1 }, { x: 2 }]
+arr[0].x = 10
+var deep = [[{ x: 5 }, { x: 10 }], [{ x: 15 }, { x: 20 }]]
+deep[0][1].x = 25
+var nested = { a: { b: { c: 100 } } }
+nested.a.b.c = 200
+var g = { n: 40, title: "ok", enabled: true }
+if g["title"] == "ok" && g["enabled"] {
+    arr[0].x + deep[0][1].x + nested.a.b.c + g["n"]
+} else {
+    0
+}"#;
+    let abc_obj = run(static_obj.as_bytes()).expect("static objects + RMW MIR");
+    assert!(matches!(
+        execute_in_wire_family(&abc_obj),
+        ExecOutcome::Success { value: Value::I32(275), .. }
+    ));
+}
+
+#[test]
+fn plan1252_t04a_try_catch_finally_rethrow_in_av() {
+    let cases = [
+        (
+            "catch-callee-fail",
+            r#"fn inner() int { fail("boom") }
+fn main() int {
+    try { return inner() } catch e { if e == "boom" { return 42 }; return 1 }
+}"#,
+        ),
+        (
+            "finally-return-order",
+            r#"type Trace { n int }
+fn inner(mut t Trace) int {
+    try { return 19 } finally { t.n = t.n * 10 + 1 }
+}
+fn main() int {
+    var t = Trace(0)
+    let a = inner(t.mut)
+    try { if a != 19 { return 0 } } finally { t.n = t.n * 10 + 2 }
+    if t.n == 12 { return 42 }; return 0
+}"#,
+        ),
+        (
+            "override",
+            r#"fn leaf() int { fail("original") }
+fn replacement() void { fail("replacement") }
+fn middle() int { try { return leaf() } finally { replacement() } }
+fn main() int {
+    try { return middle() } catch e { if e == "replacement" { return 42 }; return 0 }
+}"#,
+        ),
+        (
+            "catch-index-error",
+            r#"fn main() int {
+    let xs = [1]
+    try { return xs[9] } catch e { return 42 }
+}"#,
+        ),
+        (
+            "local-borrow-unwind",
+            r#"fn leaf() int { fail("leaf") }
+fn main() int {
+    var text = "before".clone()
+    try {
+        let held = text.view
+        let n = leaf()
+        return n + held.len()
+    } catch e { text = "after".clone() }
+    return 37 + text.len()
+}"#,
+        ),
+        (
+            "loop-exits",
+            r#"fn main() int {
+    var n = 0
+    for i in [1, 2, 3, 4] {
+        try {
+            if i == 2 { continue }
+            if i == 4 { break }
+            n = n + 10
+        } finally {
+            n = n + 1
+        }
+    }
+    if n == 24 { return 42 }
+    return n
+}"#,
+        ),
+        (
+            "iterator-finally-and-catch",
+            r#"fn boom() int { fail("iteration error") }
+fn main() int {
+    var n = 0
+    try {
+        let xs = [1, 2]
+        for i in xs {
+            try { n = n + boom() } finally { n = n + i }
+        }
+    } catch e {
+        if e == "iteration error" { return 41 + n }
+    }
+    return 0
+}"#,
+        ),
+    ];
+    for (label, src) in cases {
+        let abc = run(src.as_bytes()).unwrap_or_else(|e| panic!("{label} MIR: {e}"));
+        let out = execute_in_wire_family(&abc);
+        if label == "async-fn-uint" {
+            assert!(
+                matches!(out, ExecOutcome::Success { value: Value::U32(42), .. }),
+                "{label} expected U32(42), got {out:?}"
+            );
+        } else {
+            assert!(
+                matches!(out, ExecOutcome::Success { value: Value::I32(42), .. }),
+                "{label} expected 42, got {out:?}"
+            );
+        }
+    }
+
+    let rethrow_src = r#"fn leaf() int { fail("origin") }
+fn main() int {
+    try { return leaf() } catch e { rethrow() }
+}"#;
+    let rethrow_abc = run(rethrow_src.as_bytes()).expect("rethrow MIR");
+    let rethrow_out = execute_in_wire_family(&rethrow_abc);
+    let rethrow_dbg = format!("{rethrow_out:?}");
+    assert!(
+        rethrow_dbg.contains("origin"),
+        "rethrow expected LangError containing 'origin', got: {rethrow_dbg}"
+    );
+}
+
+#[test]
+fn plan1252_t04b_generators_yield_close_in_av() {
+    let cases = [
+        (
+            "indirect-generator",
+            r#"fn counter() ~Iter<int> { yield 1; yield 2; yield 3 }
+fn make() ~Iter<int> { return counter() }
+fn main() int { var n = 0; for x in make() { n = n + x }; return n + 36 }"#,
+        ),
+        (
+            "owned-string-drain",
+            r#"fn words() ~Iter<Str> { yield "20"; yield "22" }
+fn main() int {
+ var trace = ""
+ for word in words() { trace = trace + word }
+ if trace == "2022" { return 42 }; return 0
+}"#,
+        ),
+        (
+            "borrow-before-loop-suspension",
+            r#"type Number { value int }
+fn series(n Number) ~Iter<int> {
+    let initial = n.value
+    var i = 0
+    for i < 2 {
+        yield initial + i * 2
+        i += 1
+    }
+}
+fn main() int {
+    let n = Number(20)
+    var result = 0
+    for value in series(n) { result += value }
+    return result
+}"#,
+        ),
+        (
+            "close-finally-once",
+            r#"fn values(events List<int>) ~Iter<int> {
+    try { yield 19; yield 23 } finally { events.push(1) }
+}
+fn main() int {
+    var events = List<int>.new()
+    for n in values(events) { break }
+    if events.len() == 1 && events.get(0) == 1 { return 42 }; return 0
+}"#,
+        ),
+        (
+            "close-throws-then-terminal",
+            r#"fn seq(events List<int>) ~Iter<int> {
+    try { yield 40; yield 41 } finally { events.push(2); fail("close!") }
+}
+fn main() int {
+    var events = List<int>.new()
+    var g = seq(events)
+    let initial = g.next() ?? 0
+    try { g.close(); return -1 } catch e { if e != "close!" { return -2 } }
+    try { g.close() } catch e { return -3 }
+    if (g.next() ?? -1) != -1 { return -4 }
+    if events.len() != 1 { return -5 }
+    return initial + events.get(0)
+}"#,
+        ),
+        (
+            "closed-before-first-next",
+            r#"fn seq(events List<int>) ~Iter<int> {
+    events.push(20)
+    try { yield 40; yield 41 } finally { events.push(2) }
+}
+fn main() int {
+    var events = List<int>.new()
+    var g = seq(events)
+    g.close(); g.close()
+    if (g.next() ?? -1) != -1 || events.len() != 0 { return 0 }
+    return 42
+}"#,
+        ),
+        (
+            "nested-close-errors-from-calls",
+            r#"fn leaf(events List<int>) int { events.push(2); fail("inner-call") }
+fn seq(events List<int>) ~Iter<int> {
+    try {
+        try { yield 42; yield 99 } finally { leaf(events) }
+    } finally { events.push(3); fail("outer-wins") }
+}
+fn main() int {
+    var events = List<int>.new()
+    var it = seq(events)
+    let n = it.next() ?? 0
+    try { it.close(); return -1 }
+    catch e { if e != "outer-wins" { return -2 } }
+    it.close()
+    if events.len() != 2 || events[0] != 2 || events[1] != 3 { return -3 }
+    if (it.next() ?? -1) != -1 { return -4 }
+    return n
+}"#,
+        ),
+        (
+            "loop-local",
+            r#"fn seq() ~Iter<int> {
+    var i = 0
+    for i < 10 {
+        yield i * 2
+        i += 1
+        if i == 3 { break }
+        if i == 1 { continue }
+        yield i * 3
+    }
+}
+fn main() int {
+    var n = 0
+    for e in seq() { n = n + e }
+    return n + 30
+}"#,
+        ),
+        (
+            "early-break-outer-finally",
+            r#"fn seq(events List<int>) ~Iter<Str> {
+    try {
+        let before = "kept".clone()
+        yield before.clone()
+        yield before + "!"
+        yield before + "?"
+    } finally {
+        events.push(2)
+    }
+}
+fn main() int {
+    var events = List<int>.new()
+    var n = 0
+    for word in seq(events) {
+        n += word.len()
+        if n == 9 { break }
+    }
+    if n == 9 && events.len() == 1 && events[0] == 2 { return 42 }
+    return 0
+}"#,
+        ),
+        (
+            "cancel-during-suspension",
+            r#"fn seq() ~Iter<Str> {
+    var retained = List<Str>.new()
+    retained.push("twenty".clone())
+    retained.push("twenty-two".clone())
+    yield retained.remove(0)
+    yield retained.remove(0)
+    yield "unexpected-after-cancel".clone()
+}
+fn main() int {
+    var count = 0
+    for text in seq() {
+        count += 1
+        if count == 2 { break }
+    }
+    return 42
+}"#,
+        ),
+        (
+            "borrow-mut-prefix",
+            r#"type Tally { value int }
+fn series(mut tally Tally, limit int) ~Iter<int> {
+    tally.value = tally.value + 2
+    let n = tally.value
+    yield n
+    yield limit
+}
+fn main() int {
+    var tally = Tally(18)
+    var sum = 0
+    for n in series(tally.mut, 2) {
+        sum += n
+        if tally.value != 20 { return -1 }
+    }
+    return sum + tally.value
+}"#,
+        ),
+        (
+            "branch-forwarded-iterator",
+            r#"fn seq(value int) ~Iter<int> {
+    let marker = "x".clone()
+    yield value + marker.len() - 1
+}
+fn choose(move it ~Iter<int>, yes bool) ~Iter<int> {
+    if yes { return it.move }
+    return seq(0)
+}
+fn main() int {
+    let first = seq(42)
+    var var_it = choose(first.move, true)
+    return var_it.next() ?? 0
+}"#,
+        ),
+        (
+            "two-finally-producers-interleaved",
+            r#"fn one(events List<int>) ~Iter<int> {
+    try { yield 19; yield 99 } finally { events.push(1) }
+}
+fn two(events List<int>) ~Iter<int> {
+    try { yield 23; yield 98 } finally { events.push(2) }
+}
+fn main() int {
+    var events = List<int>.new()
+    var a = one(events)
+    var b = two(events)
+    let x = a.next() ?? 0
+    let y = b.next() ?? 0
+    a.close()
+    b.close()
+    if events.len() != 2 || events[0] != 1 || events[1] != 2 { return -1 }
+    return x + y
+}"#,
+        ),
+        (
+            "owned-list-items",
+            r#"fn values() ~Iter<List<Str>> {
+    var first = List<Str>.new()
+    first.push("twenty".clone())
+    yield first
+    var second = List<Str>.new()
+    second.push("twenty-two".clone())
+    yield second
+}
+fn main() int {
+    var it = values()
+    let a = it.next()
+    let b = it.next()
+    let c = it.next()
+    let d = it.next()
+    it.close()
+    let first = is a { Some(xs) -> xs.remove(0) == "twenty"; None -> false }
+    let second = is b { Some(xs) -> xs.remove(0) == "twenty-two"; None -> false }
+    let empty = is c { Some(xs) -> false; None -> true }
+    let empty_again = is d { Some(xs) -> false; None -> true }
+    if first && second && empty && empty_again { return 42 }
+    return 0
+}"#,
+        ),
+        (
+            "payload-owner-early-stop",
+            r#"enum Entry {
+    Row(List<Str>),
+    Other,
+}
+fn records() ~Iter<Entry> {
+    var first = List<Str>.new()
+    first.push("first".clone())
+    yield Entry.Row(first)
+    var second = List<Str>.new()
+    second.push("second".clone())
+    yield Entry.Row(second)
+    fail("third-next-must-not-run")
+}
+fn main() int {
+    var visits = 0
+    for entry in records() {
+        let word = is entry {
+            Entry.Row(xs) -> xs.remove(0),
+            Entry.Other -> "".clone(),
+        }
+        if visits == 0 && word != "first" { return -1 }
+        if visits == 1 && word != "second" { return -2 }
+        visits += 1
+        if visits == 2 { break }
+    }
+    return 40 + visits
+}"#,
+        ),
+    ];
+    for (label, src) in cases {
+        let abc = run(src.as_bytes()).unwrap_or_else(|e| panic!("{label} MIR: {e}"));
+        let out = execute_in_wire_family(&abc);
+        if label == "async-fn-uint" {
+            assert!(
+                matches!(out, ExecOutcome::Success { value: Value::U32(42), .. }),
+                "{label} expected U32(42), got {out:?}"
+            );
+        } else {
+            assert!(
+                matches!(out, ExecOutcome::Success { value: Value::I32(42), .. }),
+                "{label} expected 42, got {out:?}"
+            );
+        }
+    }
+
+    let neg_cases = [
+        (
+            "yield-outside-generator",
+            "fn main() int { yield 42; return 0 }",
+            "source.yield-outside-generator",
+        ),
+        (
+            "borrow-crosses-yield",
+            r#"type Box { value int }
+fn series(box Box) ~Iter<int> { yield 20; yield box.value }
+fn main() int { let box = Box(22); for n in series(box) { return n }; return 0 }"#,
+            "used after suspension",
+        ),
+        (
+            "borrow-escapes-frame",
+            r#"type Box { value int }
+fn series(box Box) ~Iter<int> { yield box.value }
+fn make() ~Iter<int> { let box = Box(42); return series(box) }
+fn main() int { return 0 }"#,
+            "direct for-in consumer",
+        ),
+    ];
+    for (label, src, expected) in neg_cases {
+        let err = run(src.as_bytes()).unwrap_err();
+        assert!(err.contains(expected), "{label}: expected {expected:?}, got: {err}");
+    }
+}
+
+#[test]
+fn plan1252_t04c_tasks_actors_futures_in_av() {
+    let cases = [
+        (
+            "capturing-closure",
+            r#"fn main() int {
+    let base = 40
+    let f = fn() int { return base + 2 }
+    return f()
+}"#,
+        ),
+        (
+            "async-block-await",
+            r#"fn main() int {
+    let fut = ~{ 40 + 2 }
+    return await fut
+}"#,
+        ),
+        (
+            "async-fn-postfix-await",
+            r#"#[async]
+fn work(x int) int {
+    return x + 2
+}
+fn main() int {
+    let fut = work(40)
+    return fut.await
+}"#,
+        ),
+        (
+            "go-and-sleep",
+            r#"fn bg() {
+    sleep(1)
+}
+fn main() int {
+    go bg()
+    sleep(2)
+    return 42
+}"#,
+        ),
+        (
+            "task-spawn-send-ask-reply-stop",
+            r#"task Counter {
+    total = 0
+    on {
+        Add(n) -> {
+            total += n
+        }
+        Get -> {
+            reply(total)
+        }
+    }
+}
+fn main() int {
+    let c = Task.spawn("Counter")
+    c.send(Add(40))
+    let f = c.ask(Get)
+    let got = f.await
+    c.stop()
+    return got + 2
+}"#,
+        ),
+        (
+            "task-ask-inline-await",
+            r#"task Counter {
+    total = 0
+    on {
+        Add(n) -> {
+            total += n
+        }
+        Get -> {
+            reply(total)
+        }
+    }
+}
+fn main() int {
+    let c = Task.spawn("Counter")
+    c.send(Add(40))
+    let got = c.ask(Get).await
+    c.stop()
+    return got + 2
+}"#,
+        ),
+        (
+            "singleton-task",
+            r#"#[single]
+task Registry {
+    v = 40
+    on {
+        Get -> {
+            reply(v)
+        }
+    }
+}
+fn main() int {
+    let got = Registry.ask(Get).await
+    Registry.stop()
+    return got + 2
+}"#,
+        ),
+        (
+            "tilde-async-fn",
+            r#"fn work(n int) ~int {
+    return n + 2
+}
+fn main() int {
+    return work(40).await
+}"#,
+        ),
+        (
+            "task-send-stop-no-await",
+            r#"task Echo {
+    on {
+        n int -> {
+            var acc = n + 1
+        }
+    }
+}
+fn main() int {
+    let h = Task.spawn("Echo", 1)
+    h.send(42)
+    h.stop()
+    return 42
+}"#,
+        ),
+        (
+            "async-block-private-copy-go",
+            r#"fn main() int {
+    var counter int = 0
+    ~{ counter = 99 }.go
+    return 42 - counter
+}"#,
+        ),
+        (
+            "start-stop-hooks",
+            r#"task Worker {
+    acc = 0
+    fn start() ! {
+        acc = 40
+    }
+    fn stop() ! {
+        acc = acc + 1
+    }
+    on {
+        Get -> {
+            reply(acc)
+        }
+    }
+}
+fn main() int {
+    let h = Task.spawn("Worker", 16)
+    let got = h.ask(Get).await
+    h.stop()
+    return got + 2
+}"#,
+        ),
+        (
+            "async-fn-fail-recover",
+            r#"fn leaf() ~int { fail("future failed") }
+fn main() int {
+    try { return leaf().await } catch e {
+        if e == "future failed" { return 42 }
+    }
+    return 0
+}"#,
+        ),
+        (
+            "async-fn-uint",
+            r#"fn f() ~uint {
+    return 42
+}
+fn main() int {
+    let v = f().await
+    return v.to(int)
+}"#,
+        ),
+        (
+            "future-list",
+            r#"fn work(n int) ~int { return n + 1 }
+fn make() List<Future<int>> { return [work(18), work(22)] }
+fn main() int { let xs = make(); return xs[0].await + xs[1].await }"#,
+        ),
+    ];
+    for (label, src) in cases {
+        let abc = run(src.as_bytes()).unwrap_or_else(|e| panic!("{label} MIR: {e}"));
+        let decoded = ace_av_core::decode_abc(&abc).expect("AVAD decode");
+        let loaded = ace_av_core::verify_abc(
+            decoded,
+            &ace_av_core::mir::OwnerScope {
+                schema: ace_av_core::contract::MIR_CLOSURES_SCHEMA.into(),
+                module: "app.main".into(),
+            },
+        )
+        .expect("MIR verify");
+        let out = ace_av_core::av::execute_foreign(
+            &loaded,
+            &Default::default(),
+            &Default::default(),
+            &mut ace_av_core::foreign_exec::ForeignStubTable::new(0),
+        )
+        .expect("host/foreign authorize")
+        .0;
+        if label == "async-fn-uint" {
+            assert!(
+                matches!(out, ExecOutcome::Success { value: Value::U32(42), .. }),
+                "{label} expected U32(42), got {out:?}"
+            );
+        } else {
+            assert!(
+                matches!(out, ExecOutcome::Success { value: Value::I32(42), .. }),
+                "{label} expected 42, got {out:?}"
+            );
+        }
+    }
+
+    let neg = r#"task Worker {
+    on {
+        Ping -> { reply(1) }
+    }
+}
+fn main() int {
+    return Worker.ask(Ping).await
+}"#;
+    let err = run(neg.as_bytes()).unwrap_err();
+    assert!(
+        err.contains("source.sched-singleton"),
+        "expected source.sched-singleton, got: {err}"
+    );
+
+    let neg_cap = r#"fn wait(text str) ~int { print(text); return 42 }
+fn main() int { return wait("x").await }"#;
+    let err_cap = run(neg_cap.as_bytes()).unwrap_err();
+    assert!(
+        err_cap.contains("source.closure-capture-unsupported"),
+        "expected source.closure-capture-unsupported, got: {err_cap}"
+    );
+}

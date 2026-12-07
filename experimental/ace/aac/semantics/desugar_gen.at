@@ -1,0 +1,1641 @@
+// AAC generator desugaring (PLAN-1252 T-04b):
+// Compiles `fn foo(...) ~Iter<T> { ... yield ... }` into a state-machine record
+// `__IterS_<M>`, handle `List<__IterS_<M>>`, `__iter_<M>_next`, `__iter_<M>_close`,
+// and `for-in` consumer loops with `try { ... } finally { __iter_<M>_close(...) }`.
+
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_new
+use app.paged.paged_push
+use app.paged.paged_set
+use app.paged.paged_pop
+use app.binding.bind_budget
+use app.binding.call_args
+use app.binding.call_argument
+use app.binding.call_parameter_slots
+use app.binding.call_postfix
+use app.binding.take_step
+use app.digest.utf8_bytes
+use app.semantic_tree.child_with_kind
+use app.semantic_tree.child_with_role
+use app.semantic_tree.end_of
+use app.semantic_tree.first_child
+use app.semantic_tree.kind
+use app.semantic_tree.next_sibling
+use app.semantic_tree.parent
+use app.semantic_tree.role
+use app.semantic_tree.row_count
+use app.semantic_tree.source_id
+use app.semantic_tree.span_text
+use app.semantic_tree.spelling
+use app.semantic_tree.start_of
+use std.conv.from_int
+
+pub fn gen_yield_outside_error() int { return -191 }
+pub fn gen_borrow_param_error() int { return -192 }
+pub fn gen_borrow_escape_error() int { return -193 }
+
+fn dg_push_str(sarena List<List<int>>, text Str) int {
+    let ofs = paged_len(sarena)
+    let bytes = utf8_bytes(text)
+    var b = 0
+    for (b < bytes.len()) {
+        paged_push(sarena, bytes.get(b))
+        b = b + 1
+    }
+    return ofs
+}
+
+fn dg_push_record(meta List<List<int>>, sarena List<List<int>>, text Str) int {
+    let ofs = dg_push_str(sarena, text.clone())
+    paged_push(meta, ofs)
+    paged_push(meta, text.len())
+    return 0
+}
+
+fn dg_str_at(meta List<List<int>>, sarena List<List<int>>, idx int) Str {
+    let ofs = paged_get(meta, idx * 2)
+    let len = paged_get(meta, idx * 2 + 1)
+    return span_text(sarena, ofs, ofs + len)
+}
+
+fn dg_contains(hay Str, needle Str) bool {
+    let hl = hay.len()
+    let nl = needle.len()
+    if (nl == 0) { return true }
+    if (hl < nl) { return false }
+    var i = 0
+    for (i + nl <= hl) {
+        if (hay.slice(i, i + nl).clone() == needle.clone()) { return true }
+        i = i + 1
+    }
+    return false
+}
+
+fn dg_trim(s Str) Str {
+    var lo = 0
+    var hi = s.len()
+    for (lo < hi && (s.slice(lo, lo + 1) == " " || s.slice(lo, lo + 1) == "\t" || s.slice(lo, lo + 1) == "\n" || s.slice(lo, lo + 1) == "\r")) {
+        lo = lo + 1
+    }
+    for (hi > lo && (s.slice(hi - 1, hi) == " " || s.slice(hi - 1, hi) == "\t" || s.slice(hi - 1, hi) == "\n" || s.slice(hi - 1, hi) == "\r")) {
+        hi = hi - 1
+    }
+    return s.slice(lo, hi).clone()
+}
+
+fn dg_insert_edit(edits List<List<int>>, arena List<List<int>>, start int, end int, text Str, fuel List<int>, deadline i64) int {
+    let ofs = dg_push_str(arena, text.clone())
+    let len = text.len()
+    var at = 0
+    for (at < paged_len(edits)) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        let es = paged_get(edits, at)
+        let ee = paged_get(edits, at + 1)
+        if (es == start && ee == end && start != end) { return 0 }
+        if (es > start) { break }
+        at = at + 4
+    }
+    let tail = paged_len(edits)
+    paged_push(edits, 0)
+    paged_push(edits, 0)
+    paged_push(edits, 0)
+    paged_push(edits, 0)
+    var move_at = tail
+    for (move_at > at) {
+        paged_set(edits, move_at, paged_get(edits, move_at - 4))
+        paged_set(edits, move_at + 1, paged_get(edits, move_at - 3))
+        paged_set(edits, move_at + 2, paged_get(edits, move_at - 2))
+        paged_set(edits, move_at + 3, paged_get(edits, move_at - 1))
+        move_at = move_at - 4
+    }
+    paged_set(edits, at, start)
+    paged_set(edits, at + 1, end)
+    paged_set(edits, at + 2, ofs)
+    paged_set(edits, at + 3, len)
+    return 0
+}
+
+fn dg_append_extra(mod_extras List<List<int>>, extras_arena List<List<int>>, mod_id int, text Str) int {
+    let ofs = dg_push_str(extras_arena, text.clone())
+    paged_push(mod_extras, mod_id)
+    paged_push(mod_extras, ofs)
+    paged_push(mod_extras, text.len())
+    return 0
+}
+
+fn dg_norm_ty(raw Str) Str {
+    let t = dg_trim(raw)
+    if (t == "str") { return "Str" }
+    return t
+}
+
+fn dg_mangle_ty(raw Str) Str {
+    let t = dg_norm_ty(raw)
+    var out = ""
+    var i = 0
+    for (i < t.len()) {
+        let ch = t.slice(i, i + 1)
+        if (ch == "<" || ch == ">" || ch == "," || ch == " " || ch == "(" || ch == ")") {
+            out = out + "_"
+        } else {
+            out = out + ch
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fn dg_iter_elem_text(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, row int) Str {
+    if (row < 0) { return "" }
+    var tilde_row = row
+    if (kind(pg, ast, tilde_row) != "tilde-ty") {
+        let ch = first_child(links, tilde_row)
+        if (ch >= 0 && kind(pg, ast, ch) == "tilde-ty") { tilde_row = ch }
+    }
+    if (kind(pg, ast, tilde_row) != "tilde-ty") { return "" }
+    let raw = dg_trim(span_text(src, start_of(ast, tilde_row), end_of(ast, tilde_row)))
+    if (raw.len() > 7 && raw.slice(0, 6).clone() == "~Iter<" && raw.slice(raw.len() - 1, raw.len()).clone() == ">") {
+        return dg_norm_ty(raw.slice(6, raw.len() - 1).clone())
+    }
+    return ""
+}
+
+fn dg_is_user_type_named(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, nm Str) bool {
+    var r = 0
+    for (r < row_count(ast)) {
+        let rk = kind(pg, ast, r)
+        if (rk == "type-item" || rk == "enum-item") {
+            let tn = child_with_role(pg, ast, links, r, "name")
+            if (tn >= 0 && spelling(src, ast, tn) == nm) { return true }
+        }
+        r = r + 1
+    }
+    return false
+}
+
+fn dg_is_borrowed_param(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, param_row int) bool {
+    var is_mut = false
+    var is_move = false
+    var mc = first_child(links, param_row)
+    for (mc >= 0) {
+        if (role(pg, ast, mc) == "mode") {
+            if (kind(pg, ast, mc) == "mut") { is_mut = true }
+            if (kind(pg, ast, mc) == "move") { is_move = true }
+        }
+        mc = next_sibling(links, mc)
+    }
+    if (is_mut) { return true }
+    if (is_move) { return false }
+    let pty = child_with_role(pg, ast, links, param_row, "ty")
+    if (pty < 0) { return false }
+    let ty_s = dg_trim(span_text(src, start_of(ast, pty), end_of(ast, pty)))
+    if (ty_s == "str") { return true }
+    if (dg_is_user_type_named(pg, ast, links, src, ty_s)) { return true }
+    return false
+}
+
+fn dg_has_direct_yield(pg List<int>, ast List<List<int>>, root int) bool {
+    let lo = start_of(ast, root)
+    let hi = end_of(ast, root)
+    var r = root + 1
+    for (r < row_count(ast)) {
+        if (start_of(ast, r) >= lo && end_of(ast, r) <= hi && kind(pg, ast, r) == "yield-stmt") {
+            var direct = true
+            var anc = parent(ast, r)
+            for (anc >= 0 && anc != root) {
+                let ak = kind(pg, ast, anc)
+                if (ak == "fn-item" || ak == "nested-fn-stmt" || ak == "lambda-expr") { direct = false; break }
+                anc = parent(ast, anc)
+            }
+            if (direct) { return true }
+        }
+        r = r + 1
+    }
+    return false
+}
+
+fn dg_row_uses_ident(pg List<int>, ast List<List<int>>, src List<List<int>>, root int, ident_nm Str) bool {
+    let lo = start_of(ast, root)
+    let hi = end_of(ast, root)
+    var r = root
+    for (r < row_count(ast)) {
+        if (start_of(ast, r) >= lo && end_of(ast, r) <= hi && kind(pg, ast, r) == "ident") {
+            if (spelling(src, ast, r) == ident_nm) { return true }
+        }
+        r = r + 1
+    }
+    return false
+}
+
+fn dg_direct_call_name(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, call_row int) Str {
+    let pf = call_postfix(pg, ast, links, call_row)
+    if (pf < 0) { return "" }
+    let atom = first_child(links, pf)
+    if (atom < 0 || next_sibling(links, atom) >= 0) { return "" }
+    var hd = atom
+    if (kind(pg, ast, hd) == "atom-expr" || kind(pg, ast, hd) == "condition-atom") { hd = first_child(links, hd) }
+    if (hd < 0 || kind(pg, ast, hd) != "ident") { return "" }
+    return spelling(src, ast, hd)
+}
+
+fn dg_is_direct_for_in_iter(pg List<int>, ast List<List<int>>, links List<List<int>>, call_row int) bool {
+    var anc = parent(ast, call_row)
+    var prev = call_row
+    var hops = 0
+    for (anc >= 0 && hops < 12) {
+        let ak = kind(pg, ast, anc)
+        if (ak == "for-in-stmt") {
+            let it_node = child_with_role(pg, ast, links, anc, "iter")
+            if (it_node == prev || (start_of(ast, call_row) >= start_of(ast, it_node) && end_of(ast, call_row) <= end_of(ast, it_node))) {
+                // Ensure the call is the outermost expression of iter (not nested inside another call)
+                var p2 = parent(ast, call_row)
+                for (p2 >= 0 && p2 != it_node) {
+                    let pk = kind(pg, ast, p2)
+                    if (pk != "postfix-expr" && pk != "atom-expr" && pk != "expr" && pk != "paren-expr") { return false }
+                    p2 = parent(ast, p2)
+                }
+                return true
+            }
+            return false
+        }
+        if (ak == "stmt" || ak == "block" || ak == "let-stmt" || ak == "var-stmt" || ak == "return-stmt" || ak == "arg" || ak == "call") {
+            return false
+        }
+        prev = anc
+        anc = parent(ast, anc)
+        hops = hops + 1
+    }
+    return false
+}
+
+fn dg_inner_stmt(pg List<int>, ast List<List<int>>, links List<List<int>>, row int) int {
+    var cur = row
+    var hops = 0
+    for (hops < 4 && cur >= 0 && kind(pg, ast, cur) == "stmt") {
+        let ch = first_child(links, cur)
+        if (ch < 0) { break }
+        cur = ch
+        hops = hops + 1
+    }
+    return cur
+}
+
+fn dg_collect_block_stmts(pg List<int>, ast List<List<int>>, links List<List<int>>, blk int, out List<int>) int {
+    var c = first_child(links, blk)
+    for (c >= 0) {
+        let ck = kind(pg, ast, c)
+        if (ck != "lbrace" && ck != "rbrace" && ck != "semi") {
+            let st = dg_inner_stmt(pg, ast, links, c)
+            if (st >= 0) { out.push(st) }
+        }
+        c = next_sibling(links, c)
+    }
+    return 0
+}
+
+fn dg_infer_local_ty(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, decl_row int) Str {
+    let ty_n = child_with_role(pg, ast, links, decl_row, "ty")
+    if (ty_n >= 0) {
+        return dg_norm_ty(span_text(src, start_of(ast, ty_n), end_of(ast, ty_n)))
+    }
+    let val_n = child_with_role(pg, ast, links, decl_row, "value")
+    if (val_n < 0) { return "int" }
+    let vs = dg_trim(span_text(src, start_of(ast, val_n), end_of(ast, val_n)))
+    if (vs == "true" || vs == "false") { return "bool" }
+    if (dg_contains(vs.clone(), "List<Str>")) { return "List<Str>" }
+    if (dg_contains(vs.clone(), "List<str>")) { return "List<Str>" }
+    if (dg_contains(vs.clone(), "List<int>")) { return "List<int>" }
+    if (dg_contains(vs.clone(), "List<bool>")) { return "List<bool>" }
+    if (vs.len() >= 2 && vs.slice(0, 1) == "\"") { return "Str" }
+    if (dg_contains(vs.clone(), ".clone()")) { return "Str" }
+    return "int"
+}
+
+fn dg_default_val(ty Str) Str {
+    let t = dg_norm_ty(ty)
+    if (t == "int" || t == "i32") { return "0" }
+    if (t == "bool") { return "false" }
+    if (t == "Str") { return "\"\".clone()" }
+    if (t == "i64") { return "0i64" }
+    if (t == "u32") { return "0u32" }
+    if (t == "u64") { return "0u64" }
+    if (t == "f64") { return "0.0" }
+    if (t == "f32") { return "0.0f32" }
+    if (t == "char") { return "'\\0'" }
+    if (t.len() > 5 && t.slice(0, 5) == "List<") { return t + ".new()" }
+    return ""
+}
+
+fn dg_needs_move(ty Str) bool {
+    let t = dg_norm_ty(ty)
+    if (t == "int" || t == "i32" || t == "bool" || t == "i64" || t == "u32" || t == "u64" || t == "f64" || t == "f32" || t == "char") {
+        return false
+    }
+    return true
+}
+
+fn dg_is_ident_char(ch Str, allow_dot bool) bool {
+    let b = utf8_bytes(ch).get(0)
+    if ((b >= 97 && b <= 122) || (b >= 65 && b <= 90) || (b >= 48 && b <= 57) || b == 95) { return true }
+    if (allow_dot && b == 46) { return true }
+    return false
+}
+
+fn dg_is_digit_char(ch Str) bool {
+    let b = utf8_bytes(ch).get(0)
+    return b >= 48 && b <= 57
+}
+
+fn dg_replace_ident(text Str, old_id Str, new_id Str) Str {
+    if (old_id.len() == 0) { return text.clone() }
+    var out = ""
+    let tl = text.len()
+    let ol = old_id.len()
+    var i = 0
+    for (i < tl) {
+        var match_ok = false
+        if (i + ol <= tl && text.slice(i, i + ol).clone() == old_id.clone()) {
+            var left_ok = true
+            if (i > 0) {
+                let lc = text.slice(i - 1, i).clone()
+                if (dg_is_ident_char(lc, true)) {
+                    left_ok = false
+                }
+            }
+            var right_ok = true
+            if (i + ol < tl) {
+                let rc = text.slice(i + ol, i + ol + 1).clone()
+                if (dg_is_ident_char(rc, false)) {
+                    right_ok = false
+                }
+            }
+            if (left_ok && right_ok) { match_ok = true }
+        }
+        if (match_ok) {
+            out = out + new_id
+            i = i + ol
+        } else {
+            out = out + text.slice(i, i + 1)
+            i = i + 1
+        }
+    }
+    return out
+}
+
+// Rewrite `stmt` text for inside state machine:
+// - replaces lifted local `let x ... = e` / `var x ... = e` with `x = e`
+// - replaces `break` -> `__st = <after>; continue` and `continue` -> `__st = <head>; continue`
+fn dg_rewrite_stmt_for_sm(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, st_row int, lifted_names List<List<int>>, lifted_arena List<List<int>>, lifted_count int, loop_head int, loop_after int) Str {
+    let sk = kind(pg, ast, st_row)
+    if ((sk == "break-stmt" || sk == "break") && loop_after >= 0) {
+        return "__st = " + from_int(loop_after) + "; continue"
+    }
+    if ((sk == "continue-stmt" || sk == "continue") && loop_head >= 0) {
+        return "__st = " + from_int(loop_head) + "; continue"
+    }
+    if (sk == "let-stmt" || sk == "var-stmt") {
+        let nm_n = child_with_role(pg, ast, links, st_row, "name")
+        let val_n = child_with_role(pg, ast, links, st_row, "value")
+        if (nm_n >= 0 && val_n >= 0) {
+            let nm = spelling(src, ast, nm_n)
+            var li = 0
+            var is_lifted = false
+            for (li < lifted_count) {
+                if (dg_str_at(lifted_names, lifted_arena, li) == nm) { is_lifted = true; break }
+                li = li + 1
+            }
+            if (is_lifted) {
+                return nm + " = " + span_text(src, start_of(ast, val_n), end_of(ast, val_n))
+            }
+        }
+        return span_text(src, start_of(ast, st_row), end_of(ast, st_row))
+    }
+    if (sk == "if-stmt" && (loop_head >= 0 || loop_after >= 0)) {
+        // Check if it contains break or continue
+        if (has_kw_loop_ctrl(pg, ast, st_row)) {
+            let cond_n = child_with_role(pg, ast, links, st_row, "cond")
+            let then_n = child_with_role(pg, ast, links, st_row, "then")
+            let else_n = child_with_role(pg, ast, links, st_row, "else")
+            var out = "if (" + span_text(src, start_of(ast, cond_n), end_of(ast, cond_n)) + ") { "
+            var t_stmts = List<int>.new()
+            dg_collect_block_stmts(pg, ast, links, then_n, t_stmts)
+            var ti = 0
+            for (ti < t_stmts.len()) {
+                if (ti > 0) { out = out + "; " }
+                out = out + dg_rewrite_stmt_for_sm(pg, ast, links, src, t_stmts.get(ti), lifted_names, lifted_arena, lifted_count, loop_head, loop_after)
+                ti = ti + 1
+            }
+            out = out + " }"
+            if (else_n >= 0) {
+                out = out + " else { "
+                var e_stmts = List<int>.new()
+                dg_collect_block_stmts(pg, ast, links, else_n, e_stmts)
+                var ei = 0
+                for (ei < e_stmts.len()) {
+                    if (ei > 0) { out = out + "; " }
+                    out = out + dg_rewrite_stmt_for_sm(pg, ast, links, src, e_stmts.get(ei), lifted_names, lifted_arena, lifted_count, loop_head, loop_after)
+                    ei = ei + 1
+                }
+                out = out + " }"
+            }
+            return out
+        }
+    }
+    return span_text(src, start_of(ast, st_row), end_of(ast, st_row))
+}
+
+fn has_kw_loop_ctrl(pg List<int>, ast List<List<int>>, root int) bool {
+    let lo = start_of(ast, root)
+    let hi = end_of(ast, root)
+    var r = root + 1
+    for (r < row_count(ast)) {
+        if (start_of(ast, r) >= lo && end_of(ast, r) <= hi) {
+            let rk = kind(pg, ast, r)
+            if (rk == "break-stmt" || rk == "continue-stmt" || rk == "break" || rk == "continue") { return true }
+        }
+        r = r + 1
+    }
+    return false
+}
+
+fn dg_emit_try_fin_wrap(inner_code Str, fin_texts List<List<int>>, fin_arena List<List<int>>, fin_count int) Str {
+    if (fin_count <= 0) { return inner_code.clone() }
+    // Wrap inner_code in try { inner_code } catch __ge { <fin_0>; <fin_1>; ...; rethrow() }
+    // Note: fin_texts[0] is outermost, fin_texts[fin_count-1] is innermost.
+    // On exception, run innermost first, then outer. If inner throws, outer still runs via nested try/finally!
+    var wrap = ""
+    var fi = fin_count - 1
+    var fin_chain = ""
+    if (fin_count == 1) {
+        fin_chain = dg_str_at(fin_texts, fin_arena, 0)
+    } else {
+        // Nested try { <innermost> } finally { <outer> }
+        fin_chain = dg_str_at(fin_texts, fin_arena, fin_count - 1)
+        var fk = fin_count - 2
+        for (fk >= 0) {
+            fin_chain = "try { " + fin_chain + " } finally { " + dg_str_at(fin_texts, fin_arena, fk) + " }"
+            fk = fk - 1
+        }
+    }
+    wrap = "try {\n" + inner_code + "\n} catch __ge { if (true) { " + fin_chain + " }; rethrow() }"
+    return wrap
+}
+
+fn dg_build_close_fin(fin_texts List<List<int>>, fin_arena List<List<int>>, fin_count int) Str {
+    if (fin_count <= 0) { return "" }
+    var res = dg_str_at(fin_texts, fin_arena, fin_count - 1)
+    var fk = fin_count - 2
+    for (fk >= 0) {
+        res = "try { " + res + " } finally { " + dg_str_at(fin_texts, fin_arena, fk) + " }"
+        fk = fk - 1
+    }
+    return res
+}
+
+fn dg_compile_stmts(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, stmts List<int>, start_idx int, end_idx int, mangle Str, elem_ty Str, gen_id int, lifted_names List<List<int>>, lifted_arena List<List<int>>, lifted_tys List<List<int>>, lifted_tys_arena List<List<int>>, lifted_count int, fin_texts List<List<int>>, fin_arena List<List<int>>, fin_count int, loop_head int, loop_after int, cur_st List<int>, states_meta List<List<int>>, states_arena List<List<int>>, close_meta List<List<int>>, close_arena List<List<int>>, buf List<List<int>>, buf_arena List<List<int>>, next_state_id List<int>, has_yield_out List<int>) int {
+    // Emit statements from start_idx..end_idx into current state buffer.
+    // Whenever a yield / try-finally / loop-with-yield is encountered, split states.
+    var i = start_idx
+    for (i < end_idx) {
+        let st = stmts.get(i)
+        let sk = kind(pg, ast, st)
+        if (sk == "yield-stmt") {
+            let val_n = child_with_role(pg, ast, links, st, "value")
+            let val_s = span_text(src, start_of(ast, val_n), end_of(ast, val_n))
+            let cur = cur_st.get(0)
+            let nxt = next_state_id.get(0)
+            next_state_id.set(0, nxt + 1)
+            // Build save ctor args: <gen_id>, <nxt>, <lifted...>
+            var ctor_args = from_int(gen_id) + ", " + from_int(nxt)
+            var li = 0
+            for (li < lifted_count) {
+                let lnm = dg_str_at(lifted_names, lifted_arena, li)
+                ctor_args = ctor_args + ", " + lnm
+                li = li + 1
+            }
+            let prev_code = dg_str_at(buf, buf_arena, 0)
+            var yield_eval = prev_code + "\nlet __yv " + elem_ty + " = " + val_s
+            yield_eval = yield_eval + "\nit.push(__IterS_" + mangle + "(" + ctor_args + "))"
+            yield_eval = yield_eval + "\nreturn Some(__yv)"
+            let state_body = dg_emit_try_fin_wrap(yield_eval, fin_texts, fin_arena, fin_count)
+            let s_ofs = dg_push_str(states_arena, state_body.clone())
+            paged_push(states_meta, cur)
+            paged_push(states_meta, s_ofs)
+            paged_push(states_meta, state_body.len())
+            if (fin_count > 0) {
+                let cfin = dg_build_close_fin(fin_texts, fin_arena, fin_count)
+                let c_ofs = dg_push_str(close_arena, cfin.clone())
+                paged_push(close_meta, nxt)
+                paged_push(close_meta, c_ofs)
+                paged_push(close_meta, cfin.len())
+            }
+            // Start new state `nxt`
+            cur_st.set(0, nxt)
+            paged_set(buf, 0, dg_push_str(buf_arena, ""))
+            paged_set(buf, 1, 0)
+            has_yield_out.set(0, 1)
+            i = i + 1
+            continue
+        }
+        if (sk == "try-stmt" && dg_has_direct_yield(pg, ast, st)) {
+            let try_blk = child_with_role(pg, ast, links, st, "body")
+            let fin_cl = child_with_role(pg, ast, links, st, "finally")
+            var fin_s = ""
+            if (fin_cl >= 0) {
+                let fb = child_with_role(pg, ast, links, fin_cl, "body")
+                if (fb >= 0) {
+                    var f_stmts = List<int>.new()
+                    dg_collect_block_stmts(pg, ast, links, fb, f_stmts)
+                    var fi = 0
+                    for (fi < f_stmts.len()) {
+                        if (fi > 0) { fin_s = fin_s + "; " }
+                        fin_s = fin_s + dg_rewrite_stmt_for_sm(pg, ast, links, src, f_stmts.get(fi), lifted_names, lifted_arena, lifted_count, loop_head, loop_after)
+                        fi = fi + 1
+                    }
+                }
+            }
+            var t_stmts = List<int>.new()
+            dg_collect_block_stmts(pg, ast, links, try_blk, t_stmts)
+            if (fin_s.len() > 0) {
+                let f_ofs = dg_push_str(fin_arena, fin_s.clone())
+                paged_push(fin_texts, f_ofs)
+                paged_push(fin_texts, fin_s.len())
+            }
+            var new_fc = fin_count
+            if (fin_s.len() > 0) { new_fc = fin_count + 1 }
+            dg_compile_stmts(pg, ast, links, src, t_stmts, 0, t_stmts.len(), mangle.clone(), elem_ty.clone(), gen_id, lifted_names, lifted_arena, lifted_tys, lifted_tys_arena, lifted_count, fin_texts, fin_arena, new_fc, loop_head, loop_after, cur_st, states_meta, states_arena, close_meta, close_arena, buf, buf_arena, next_state_id, has_yield_out)
+            if (fin_s.len() > 0) {
+                paged_pop(fin_texts)
+                paged_pop(fin_texts)
+                // Normal completion of try body runs finally before continuing
+                let cur_code = dg_str_at(buf, buf_arena, 0)
+                var next_code = fin_s.clone()
+                if (dg_trim(cur_code.clone()).len() > 0) {
+                    next_code = "try {\n" + cur_code + "\n} finally { " + fin_s + " }"
+                }
+                let nofs = dg_push_str(buf_arena, next_code.clone())
+                paged_set(buf, 0, nofs)
+                paged_set(buf, 1, next_code.len())
+            }
+            i = i + 1
+            continue
+        }
+        if (sk == "aac-for-cond-stmt" && dg_has_direct_yield(pg, ast, st)) {
+            let cond_n = child_with_role(pg, ast, links, st, "cond")
+            let body_n = child_with_role(pg, ast, links, st, "body")
+            let cond_s = span_text(src, start_of(ast, cond_n), end_of(ast, cond_n))
+            let head_st = next_state_id.get(0)
+            let after_st = head_st + 1
+            next_state_id.set(0, after_st + 1)
+            // Finish current state by jumping to head_st
+            let pre_code = dg_str_at(buf, buf_arena, 0)
+            let pre_jump = dg_emit_try_fin_wrap(pre_code + "\n__st = " + from_int(head_st) + "; continue", fin_texts, fin_arena, fin_count)
+            let pj_ofs = dg_push_str(states_arena, pre_jump.clone())
+            paged_push(states_meta, cur_st.get(0))
+            paged_push(states_meta, pj_ofs)
+            paged_push(states_meta, pre_jump.len())
+            // Start head_st
+            cur_st.set(0, head_st)
+            let head_guard = "if (!(" + cond_s + ")) { __st = " + from_int(after_st) + "; continue }"
+            let hofs = dg_push_str(buf_arena, head_guard.clone())
+            paged_set(buf, 0, hofs)
+            paged_set(buf, 1, head_guard.len())
+            var b_stmts = List<int>.new()
+            dg_collect_block_stmts(pg, ast, links, body_n, b_stmts)
+            dg_compile_stmts(pg, ast, links, src, b_stmts, 0, b_stmts.len(), mangle.clone(), elem_ty.clone(), gen_id, lifted_names, lifted_arena, lifted_tys, lifted_tys_arena, lifted_count, fin_texts, fin_arena, fin_count, head_st, after_st, cur_st, states_meta, states_arena, close_meta, close_arena, buf, buf_arena, next_state_id, has_yield_out)
+            // End of loop body jumps back to head_st
+            let end_code = dg_str_at(buf, buf_arena, 0)
+            let back_jump = dg_emit_try_fin_wrap(end_code + "\n__st = " + from_int(head_st) + "; continue", fin_texts, fin_arena, fin_count)
+            let bj_ofs = dg_push_str(states_arena, back_jump.clone())
+            paged_push(states_meta, cur_st.get(0))
+            paged_push(states_meta, bj_ofs)
+            paged_push(states_meta, back_jump.len())
+            // Continue in after_st
+            cur_st.set(0, after_st)
+            paged_set(buf, 0, dg_push_str(buf_arena, ""))
+            paged_set(buf, 1, 0)
+            i = i + 1
+            continue
+        }
+        // Regular statement
+        let st_txt = dg_rewrite_stmt_for_sm(pg, ast, links, src, st, lifted_names, lifted_arena, lifted_count, loop_head, loop_after)
+        let cur_code = dg_str_at(buf, buf_arena, 0)
+        var next_code = st_txt.clone()
+        if (cur_code.len() > 0) { next_code = cur_code + "\n" + st_txt }
+        let nofs = dg_push_str(buf_arena, next_code.clone())
+        paged_set(buf, 0, nofs)
+        paged_set(buf, 1, next_code.len())
+        i = i + 1
+    }
+    return 0
+}
+
+fn dg_strip_iter_moves(expr_txt Str, fn_names List<List<int>>, fn_names_arena List<List<int>>, fn_count int, iter_var_names List<List<int>>, iter_var_arena List<List<int>>, iv_count int) Str {
+    var out = expr_txt.clone()
+    var vi = 0
+    for (vi < iv_count) {
+        let vnm = dg_str_at(iter_var_names, iter_var_arena, vi)
+        out = dg_replace_ident(out, vnm + ".move", vnm)
+        vi = vi + 1
+    }
+    var fi = 0
+    for (fi < fn_count) {
+        let gnm = dg_str_at(fn_names, fn_names_arena, fi)
+        if (dg_contains(out.clone(), gnm + "(")) {
+            var pos = 0
+            for (pos + 6 <= out.len()) {
+                if (out.slice(pos, pos + 6).clone() == ").move") {
+                    var ok_after = true
+                    if (pos + 6 < out.len()) {
+                        let ac = out.slice(pos + 6, pos + 7).clone()
+                        if (dg_is_ident_char(ac, false)) { ok_after = false }
+                    }
+                    if (ok_after) {
+                        out = out.slice(0, pos + 1) + out.slice(pos + 6, out.len())
+                        continue
+                    }
+                }
+                pos = pos + 1
+            }
+            break
+        }
+        fi = fi + 1
+    }
+    return out
+}
+
+pub fn desugar_generators(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, mod_extras List<List<int>>, extras_arena List<List<int>>, fuel List<int>, deadline i64) int {
+    // Quick exit when no `tilde-ty` `~Iter<...>` and no `yield-stmt` exist.
+    var has_any = false
+    var qr = 0
+    for (qr < row_count(ast)) {
+        let qk = kind(pg, ast, qr)
+        if (qk == "yield-stmt") { has_any = true; break }
+        if (qk == "tilde-ty" && dg_iter_elem_text(pg, ast, links, src, qr).len() > 0) { has_any = true; break }
+        qr = qr + 1
+    }
+    if (!has_any) { return 0 }
+
+    // Collect all functions returning `~Iter<E>`:
+    // fn_rows[k], fn_names[k], fn_elem[k], fn_is_gen[k], fn_is_scoped[k], fn_group[k]
+    var fn_rows = List<int>.new()
+    var fn_is_gen = List<int>.new()
+    var fn_is_scoped = List<int>.new()
+    var fn_group = List<int>.new()
+    var fn_mod = List<int>.new()
+    var fn_names = paged_new()
+    var fn_names_arena = paged_new()
+    var fn_elems = paged_new()
+    var fn_elems_arena = paged_new()
+
+    var r = 0
+    for (r < row_count(ast)) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        let rk0 = kind(pg, ast, r)
+        if (rk0 != "fn-item" && rk0 != "nested-fn-stmt") { r = r + 1; continue }
+        let tail = child_with_kind(pg, ast, links, r, "fn-tail")
+        var sig = r
+        if (tail >= 0) { sig = tail }
+        let ret_ty = child_with_role(pg, ast, links, sig, "ty")
+        let nm_tok = child_with_role(pg, ast, links, sig, "name")
+        let body = child_with_role(pg, ast, links, sig, "body")
+        if (ret_ty >= 0 && nm_tok >= 0 && body >= 0) {
+            let elem = dg_iter_elem_text(pg, ast, links, src, ret_ty)
+            if (elem.len() > 0) {
+                let is_g = dg_has_direct_yield(pg, ast, r)
+                fn_rows.push(r)
+                if (is_g) { fn_is_gen.push(1) } else { fn_is_gen.push(0) }
+                fn_is_scoped.push(0)
+                fn_group.push(-1)
+                fn_mod.push(source_id(ast, r))
+                dg_push_record(fn_names, fn_names_arena, spelling(src, ast, nm_tok))
+                dg_push_record(fn_elems, fn_elems_arena, elem)
+            }
+        }
+        r = r + 1
+    }
+
+    // Phase A1: Validate every yield-stmt is directly inside a generator fn.
+    r = 0
+    for (r < row_count(ast)) {
+        if (kind(pg, ast, r) == "yield-stmt") {
+            var anc = parent(ast, r)
+            var enc_fn = -1
+            for (anc >= 0) {
+                let ak = kind(pg, ast, anc)
+                if (ak == "lambda-expr") { return gen_yield_outside_error() }
+                if (ak == "fn-item" || ak == "nested-fn-stmt") { enc_fn = anc; break }
+                anc = parent(ast, anc)
+            }
+            if (enc_fn < 0) { return gen_yield_outside_error() }
+            var found_gen = false
+            var fi = 0
+            for (fi < fn_rows.len()) {
+                if (fn_rows.get(fi) == enc_fn) { found_gen = true; break }
+                fi = fi + 1
+            }
+            if (!found_gen) { return gen_yield_outside_error() }
+        }
+        r = r + 1
+    }
+
+    // Phase A2: Validate borrowed parameters and scoped consumers for generators.
+    var fi = 0
+    for (fi < fn_rows.len()) {
+        if (fn_is_gen.get(fi) == 0) { fi = fi + 1; continue }
+        let frow = fn_rows.get(fi)
+        let tail = child_with_kind(pg, ast, links, frow, "fn-tail")
+        var sig = frow
+        if (tail >= 0) { sig = tail }
+        let fparams = call_parameter_slots(pg, ast, links, sig)
+        let body = child_with_role(pg, ast, links, sig, "body")
+        var borrowed_p = paged_new()
+        var borrowed_arena = paged_new()
+        var bcount = 0
+        var pi = 0
+        for (pi < paged_len(fparams)) {
+            let pr = paged_get(fparams, pi)
+            if (dg_is_borrowed_param(pg, ast, links, src, pr)) {
+                let pnm = child_with_role(pg, ast, links, pr, "name")
+                if (pnm >= 0) {
+                    dg_push_record(borrowed_p, borrowed_arena, spelling(src, ast, pnm))
+                    bcount = bcount + 1
+                }
+            }
+            pi = pi + 1
+        }
+        if (bcount > 0) {
+            fn_is_scoped.set(fi, 1)
+            var stmts = List<int>.new()
+            dg_collect_block_stmts(pg, ast, links, body, stmts)
+            var first_yield_idx = -1
+            var si = 0
+            for (si < stmts.len()) {
+                let s0 = stmts.get(si)
+                if (kind(pg, ast, s0) == "yield-stmt" || dg_has_direct_yield(pg, ast, s0)) {
+                    first_yield_idx = si
+                    break
+                }
+                si = si + 1
+            }
+            if (first_yield_idx < 0) { return gen_borrow_param_error() }
+            // Borrowed params must not appear in statements after first_yield_idx,
+            // nor inside a compound/non-bare yield at first_yield_idx.
+            var bi = 0
+            for (bi < bcount) {
+                let bnm = dg_str_at(borrowed_p, borrowed_arena, bi)
+                if (kind(pg, ast, stmts.get(first_yield_idx)) != "yield-stmt") {
+                    if (dg_row_uses_ident(pg, ast, src, stmts.get(first_yield_idx), bnm.clone())) {
+                        return gen_borrow_param_error()
+                    }
+                }
+                var sj = first_yield_idx + 1
+                for (sj < stmts.len()) {
+                    if (dg_row_uses_ident(pg, ast, src, stmts.get(sj), bnm.clone())) {
+                        return gen_borrow_param_error()
+                    }
+                    sj = sj + 1
+                }
+                bi = bi + 1
+            }
+            // All calls to this scoped generator must be direct `for-in` consumers.
+            let gname = dg_str_at(fn_names, fn_names_arena, fi)
+            var cr = 0
+            for (cr < row_count(ast)) {
+                if (kind(pg, ast, cr) == "call" && dg_direct_call_name(pg, ast, links, src, cr) == gname) {
+                    if (!dg_is_direct_for_in_iter(pg, ast, links, cr)) {
+                        return gen_borrow_escape_error()
+                    }
+                }
+                cr = cr + 1
+            }
+        }
+        fi = fi + 1
+    }
+
+    // Group unique normalized element types E from all `tilde-ty` ~Iter<E>.
+    var grp_elems = paged_new()
+    var grp_elems_arena = paged_new()
+    var grp_mangle = paged_new()
+    var grp_mangle_arena = paged_new()
+    var grp_owner_mod = List<int>.new()
+    var grp_count = 0
+
+    fi = 0
+    for (fi < fn_rows.len()) {
+        let el = dg_str_at(fn_elems, fn_elems_arena, fi)
+        var gi = 0
+        var found_g = -1
+        for (gi < grp_count) {
+            if (dg_str_at(grp_elems, grp_elems_arena, gi) == el) { found_g = gi; break }
+            gi = gi + 1
+        }
+        if (found_g < 0) {
+            found_g = grp_count
+            dg_push_record(grp_elems, grp_elems_arena, el.clone())
+            dg_push_record(grp_mangle, grp_mangle_arena, dg_mangle_ty(el))
+            grp_owner_mod.push(fn_mod.get(fi))
+            grp_count = grp_count + 1
+        } else {
+            if (fn_is_gen.get(fi) == 1) {
+                grp_owner_mod.set(found_g, fn_mod.get(fi))
+            }
+        }
+        fn_group.set(fi, found_g)
+        fi = fi + 1
+    }
+    if (grp_count == 0) { return 0 }
+
+    // Phase B1: For each group, compile all generators in that group, emit `__IterS_<M>`,
+    // `__iter_<M>_next`, `__iter_<M>_close`, and rewrite generator bodies.
+    var gi = 0
+    for (gi < grp_count) {
+        let elem_ty = dg_str_at(grp_elems, grp_elems_arena, gi)
+        let mangle = dg_str_at(grp_mangle, grp_mangle_arena, gi)
+        let owner_mod = grp_owner_mod.get(gi)
+        var rec_fields = "gen_id int; st int"
+        var next_arms = ""
+        var close_arms = ""
+        var total_fields_before = paged_new()
+        var total_fields_arena = paged_new()
+        var total_tys = paged_new()
+        var total_tys_arena = paged_new()
+        var total_fcount = 0
+
+        // First pass over generators in group `gi` to collect all persistent fields
+        var gen_k = 0
+        var gen_field_start = List<int>.new()
+        var gen_field_end = List<int>.new()
+        fi = 0
+        for (fi < fn_rows.len()) {
+            if (fn_group.get(fi) != gi || fn_is_gen.get(fi) == 0) {
+                gen_field_start.push(0)
+                gen_field_end.push(0)
+                fi = fi + 1
+                continue
+            }
+            let fstart = total_fcount
+            let frow = fn_rows.get(fi)
+            let tail = child_with_kind(pg, ast, links, frow, "fn-tail")
+            var sig = frow
+            if (tail >= 0) { sig = tail }
+            let fparams = call_parameter_slots(pg, ast, links, sig)
+            let body = child_with_role(pg, ast, links, sig, "body")
+            let scoped = fn_is_scoped.get(fi) == 1
+            var stmts = List<int>.new()
+            dg_collect_block_stmts(pg, ast, links, body, stmts)
+            var body_start = 0
+            if (scoped) {
+                var si = 0
+                for (si < stmts.len()) {
+                    if (kind(pg, ast, stmts.get(si)) == "yield-stmt" || dg_has_direct_yield(pg, ast, stmts.get(si))) {
+                        body_start = si
+                        break
+                    }
+                    si = si + 1
+                }
+                // Prefix locals before body_start become generator params + fields
+                var psi = 0
+                for (psi < body_start) {
+                    let pst = stmts.get(psi)
+                    let pk = kind(pg, ast, pst)
+                    if (pk == "let-stmt" || pk == "var-stmt") {
+                        let nm_n = child_with_role(pg, ast, links, pst, "name")
+                        if (nm_n >= 0) {
+                            let lnm = spelling(src, ast, nm_n)
+                            let lty = dg_infer_local_ty(pg, ast, links, src, pst)
+                            rec_fields = rec_fields + "; g" + from_int(gen_k) + "_" + lnm + " " + lty
+                            dg_push_record(total_fields_before, total_fields_arena, lnm)
+                            dg_push_record(total_tys, total_tys_arena, lty)
+                            total_fcount = total_fcount + 1
+                        }
+                    }
+                    psi = psi + 1
+                }
+            }
+            // Non-borrowed params
+            var pi = 0
+            for (pi < paged_len(fparams)) {
+                let pr = paged_get(fparams, pi)
+                if (!scoped || !dg_is_borrowed_param(pg, ast, links, src, pr)) {
+                    let pnm_n = child_with_role(pg, ast, links, pr, "name")
+                    let pty_n = child_with_role(pg, ast, links, pr, "ty")
+                    if (pnm_n >= 0 && pty_n >= 0) {
+                        let pnm = spelling(src, ast, pnm_n)
+                        let pty = dg_norm_ty(span_text(src, start_of(ast, pty_n), end_of(ast, pty_n)))
+                        rec_fields = rec_fields + "; g" + from_int(gen_k) + "_" + pnm + " " + pty
+                        dg_push_record(total_fields_before, total_fields_arena, pnm)
+                        dg_push_record(total_tys, total_tys_arena, pty)
+                        total_fcount = total_fcount + 1
+                    }
+                }
+                pi = pi + 1
+            }
+            // Body locals declared in body_start..stmts.len() that cross a yield
+            let b_lo = start_of(ast, body)
+            let b_hi = end_of(ast, body)
+            var prefix_hi = b_lo
+            if (body_start > 0 && body_start <= stmts.len()) {
+                prefix_hi = end_of(ast, stmts.get(body_start - 1))
+            }
+            var lr = body + 1
+            for (lr < row_count(ast)) {
+                if (start_of(ast, lr) > prefix_hi && end_of(ast, lr) <= b_hi) {
+                    let lk = kind(pg, ast, lr)
+                    if (lk == "let-stmt" || lk == "var-stmt") {
+                        let lnm_n = child_with_role(pg, ast, links, lr, "name")
+                        if (lnm_n >= 0) {
+                            let lnm = spelling(src, ast, lnm_n)
+                            // Lift `lr` only if it crosses a suspension point:
+                            // either a subsequent loop-with-yield uses `lnm`, or `lnm` is used after a subsequent `yield-stmt`.
+                            var has_after = false
+                            var first_y_after = -1
+                            var ur = lr + 1
+                            for (ur < row_count(ast)) {
+                                if (start_of(ast, ur) > end_of(ast, lr) && end_of(ast, ur) <= b_hi) {
+                                    let uk = kind(pg, ast, ur)
+                                    if (uk == "aac-for-cond-stmt" && dg_has_direct_yield(pg, ast, ur) && dg_row_uses_ident(pg, ast, src, ur, lnm.clone())) {
+                                        has_after = true
+                                        break
+                                    }
+                                    if (first_y_after < 0 && uk == "yield-stmt") {
+                                        first_y_after = end_of(ast, ur)
+                                    } else {
+                                        if (first_y_after >= 0 && start_of(ast, ur) > first_y_after && uk == "ident" && spelling(src, ast, ur) == lnm) {
+                                            has_after = true
+                                            break
+                                        }
+                                    }
+                                }
+                                ur = ur + 1
+                            }
+                            if (has_after) {
+                                let lty = dg_infer_local_ty(pg, ast, links, src, lr)
+                                // Avoid duplicates if shadowed
+                                var dup = false
+                                var di = fstart
+                                for (di < total_fcount) {
+                                    if (dg_str_at(total_fields_before, total_fields_arena, di) == lnm) { dup = true; break }
+                                    di = di + 1
+                                }
+                                if (!dup && dg_default_val(lty.clone()).len() > 0) {
+                                    rec_fields = rec_fields + "; g" + from_int(gen_k) + "_" + lnm + " " + lty
+                                    dg_push_record(total_fields_before, total_fields_arena, lnm)
+                                    dg_push_record(total_tys, total_tys_arena, lty)
+                                    total_fcount = total_fcount + 1
+                                }
+                            }
+                        }
+                    }
+                }
+                lr = lr + 1
+            }
+            gen_field_start.push(fstart)
+            gen_field_end.push(total_fcount)
+            gen_k = gen_k + 1
+            fi = fi + 1
+        }
+
+        // Second pass: compile state machines and rewrite generator functions
+        gen_k = 0
+        fi = 0
+        for (fi < fn_rows.len()) {
+            if (fn_group.get(fi) != gi || fn_is_gen.get(fi) == 0) {
+                fi = fi + 1
+                continue
+            }
+            let fstart = gen_field_start.get(fi)
+            let fend = gen_field_end.get(fi)
+            let frow = fn_rows.get(fi)
+            let tail = child_with_kind(pg, ast, links, frow, "fn-tail")
+            var sig = frow
+            if (tail >= 0) { sig = tail }
+            let fparams = call_parameter_slots(pg, ast, links, sig)
+            let body = child_with_role(pg, ast, links, sig, "body")
+            let scoped = fn_is_scoped.get(fi) == 1
+            var stmts = List<int>.new()
+            dg_collect_block_stmts(pg, ast, links, body, stmts)
+            var body_start = 0
+            if (scoped) {
+                var si = 0
+                for (si < stmts.len()) {
+                    if (kind(pg, ast, stmts.get(si)) == "yield-stmt" || dg_has_direct_yield(pg, ast, stmts.get(si))) {
+                        body_start = si
+                        break
+                    }
+                    si = si + 1
+                }
+            }
+            // Build local lifted lists for this generator (indices 0..lcount)
+            var lifted_names = paged_new()
+            var lifted_names_arena = paged_new()
+            var lifted_tys = paged_new()
+            var lifted_tys_arena = paged_new()
+            var lcount = 0
+            var li = fstart
+            for (li < fend) {
+                let lnm = dg_str_at(total_fields_before, total_fields_arena, li)
+                let lty = dg_str_at(total_tys, total_tys_arena, li)
+                dg_push_record(lifted_names, lifted_names_arena, lnm)
+                dg_push_record(lifted_tys, lifted_tys_arena, lty)
+                lcount = lcount + 1
+                li = li + 1
+            }
+
+            // Compile states
+            var cur_st = List<int>.new()
+            cur_st.push(0)
+            var next_state_id = List<int>.new()
+            next_state_id.push(1)
+            var has_yield_out = List<int>.new()
+            has_yield_out.push(0)
+            var fin_texts = paged_new()
+            var fin_arena = paged_new()
+            var states_meta = paged_new()
+            var states_arena = paged_new()
+            var close_meta = paged_new()
+            var close_arena = paged_new()
+            var buf = paged_new()
+            var buf_arena = paged_new()
+            paged_push(buf, dg_push_str(buf_arena, ""))
+            paged_push(buf, 0)
+
+            dg_compile_stmts(pg, ast, links, src, stmts, body_start, stmts.len(), mangle.clone(), elem_ty.clone(), gen_k, lifted_names, lifted_names_arena, lifted_tys, lifted_tys_arena, lcount, fin_texts, fin_arena, 0, -1, -1, cur_st, states_meta, states_arena, close_meta, close_arena, buf, buf_arena, next_state_id, has_yield_out)
+
+            // Final terminal state
+            let raw_final = dg_str_at(buf, buf_arena, 0)
+            var final_code = "return None"
+            if (dg_trim(raw_final.clone()).len() > 0) {
+                final_code = "if (true) {\n" + raw_final + "\n}\nreturn None"
+            }
+            let fn_ofs = dg_push_str(states_arena, final_code.clone())
+            paged_push(states_meta, cur_st.get(0))
+            paged_push(states_meta, fn_ofs)
+            paged_push(states_meta, final_code.len())
+
+            // Unpack all fields in `next` & `close`
+            var unpack = ""
+            li = 0
+            for (li < lcount) {
+                let lnm = dg_str_at(lifted_names, lifted_names_arena, li)
+                let lty = dg_str_at(lifted_tys, lifted_tys_arena, li)
+                if (lty == "Str") {
+                    unpack = unpack + "var " + lnm + " Str = __s.g" + from_int(gen_k) + "_" + lnm + ".clone()\n"
+                } else {
+                    unpack = unpack + "var " + lnm + " " + lty + " = __s.g" + from_int(gen_k) + "_" + lnm + "\n"
+                }
+                li = li + 1
+            }
+            var n_arm = "if (__s.gen_id == " + from_int(gen_k) + ") {\n" + unpack + "for (true) {\n"
+            let num_states = paged_len(states_meta) / 3
+            var si2 = 0
+            for (si2 < num_states) {
+                let sid = paged_get(states_meta, si2 * 3)
+                let sofs = paged_get(states_meta, si2 * 3 + 1)
+                let slen = paged_get(states_meta, si2 * 3 + 2)
+                var scode = span_text(states_arena, sofs, sofs + slen)
+                // Expand `__IterS_<M>(gen_k, nxt, <own...>)` if there are other generators in group M
+                if (fstart > 0 || fend < total_fcount) {
+                    var pre_def = ""
+                    var k0 = 0
+                    for (k0 < fstart) {
+                        let dty = dg_str_at(total_tys, total_tys_arena, k0)
+                        pre_def = pre_def + ", " + dg_default_val(dty)
+                        k0 = k0 + 1
+                    }
+                    var post_def = ""
+                    var k1 = fend
+                    for (k1 < total_fcount) {
+                        let dty = dg_str_at(total_tys, total_tys_arena, k1)
+                        post_def = post_def + ", " + dg_default_val(dty)
+                        k1 = k1 + 1
+                    }
+                    // Replace `it.push(__IterS_<M>(gen_k, ` -> insert pre_def after nxt, and post_def before `))`
+                    // Actually, it's cleaner to just do it inside `dg_compile_stmts`? No, string insert on `it.push(__IterS_` is trivial:
+                    let marker = "it.push(__IterS_" + mangle + "(" + from_int(gen_k) + ", "
+                    if (pre_def.len() > 0) {
+                        // find `, ` after nxt
+                        var p = 0
+                        for (p + marker.len() <= scode.len()) {
+                            if (scode.slice(p, p + marker.len()).clone() == marker.clone()) {
+                                var q = p + marker.len()
+                                for (q < scode.len() && dg_is_digit_char(scode.slice(q, q + 1).clone())) { q = q + 1 }
+                                scode = scode.slice(0, q) + pre_def + scode.slice(q, scode.len())
+                                break
+                            }
+                            p = p + 1
+                        }
+                    }
+                    if (post_def.len() > 0) {
+                        let end_m = "))\nreturn Some(__yv)"
+                        var p2 = 0
+                        for (p2 + end_m.len() <= scode.len()) {
+                            if (scode.slice(p2, p2 + end_m.len()).clone() == end_m.clone()) {
+                                scode = scode.slice(0, p2) + post_def + scode.slice(p2, scode.len())
+                                break
+                            }
+                            p2 = p2 + 1
+                        }
+                    }
+                }
+                n_arm = n_arm + "if (__st == " + from_int(sid) + ") {\n" + scode + "\n}\n"
+                si2 = si2 + 1
+            }
+            n_arm = n_arm + "return None\n}\n}\n"
+            next_arms = next_arms + n_arm
+
+            // Close arms for gen_k
+            let num_close = paged_len(close_meta) / 3
+            if (num_close > 0) {
+                var c_arm = "if (__s.gen_id == " + from_int(gen_k) + ") {\n" + unpack
+                var ci2 = 0
+                for (ci2 < num_close) {
+                    let csid = paged_get(close_meta, ci2 * 3)
+                    let cofs = paged_get(close_meta, ci2 * 3 + 1)
+                    let clen = paged_get(close_meta, ci2 * 3 + 2)
+                    let ccode = span_text(close_arena, cofs, cofs + clen)
+                    c_arm = c_arm + "if (__st == " + from_int(csid) + ") { if (true) { " + ccode + " }; return }\n"
+                    ci2 = ci2 + 1
+                }
+                c_arm = c_arm + "return\n}\n"
+                close_arms = close_arms + c_arm
+            }
+
+            // Rewrite generator function signature & body
+            var init_ctor = from_int(gen_k) + ", 0"
+            var ci3 = 0
+            for (ci3 < total_fcount) {
+                if (ci3 >= fstart && ci3 < fend) {
+                    let lnm = dg_str_at(total_fields_before, total_fields_arena, ci3)
+                    let lty = dg_str_at(total_tys, total_tys_arena, ci3)
+                    // Is it a param or scoped prefix var?
+                    var is_in_init = false
+                    var pi3 = 0
+                    for (pi3 < paged_len(fparams)) {
+                        let pr3 = paged_get(fparams, pi3)
+                        if (!scoped || !dg_is_borrowed_param(pg, ast, links, src, pr3)) {
+                            let pn3 = child_with_role(pg, ast, links, pr3, "name")
+                            if (pn3 >= 0 && spelling(src, ast, pn3) == lnm) { is_in_init = true; break }
+                        }
+                        pi3 = pi3 + 1
+                    }
+                    if (scoped && !is_in_init) {
+                        var psi3 = 0
+                        for (psi3 < body_start) {
+                            let pst3 = stmts.get(psi3)
+                            let pk3 = kind(pg, ast, pst3)
+                            if (pk3 == "let-stmt" || pk3 == "var-stmt") {
+                                let nm3 = child_with_role(pg, ast, links, pst3, "name")
+                                if (nm3 >= 0 && spelling(src, ast, nm3) == lnm) { is_in_init = true; break }
+                            }
+                            psi3 = psi3 + 1
+                        }
+                    }
+                    if (is_in_init) {
+                        init_ctor = init_ctor + ", " + lnm
+                    } else {
+                        init_ctor = init_ctor + ", " + dg_default_val(lty)
+                    }
+                } else {
+                    let dty = dg_str_at(total_tys, total_tys_arena, ci3)
+                    init_ctor = init_ctor + ", " + dg_default_val(dty)
+                }
+                ci3 = ci3 + 1
+            }
+
+            if (scoped) {
+                // Rewrite params of scoped generator to `(__sp_<prefix...>, <non_borrowed_params...>)`
+                var new_plist = ""
+                var pcnt = 0
+                var psi4 = 0
+                for (psi4 < body_start) {
+                    let pst4 = stmts.get(psi4)
+                    let pk4 = kind(pg, ast, pst4)
+                    if (pk4 == "let-stmt" || pk4 == "var-stmt") {
+                        let nm4 = child_with_role(pg, ast, links, pst4, "name")
+                        if (nm4 >= 0) {
+                            let lnm4 = spelling(src, ast, nm4)
+                            let lty4 = dg_infer_local_ty(pg, ast, links, src, pst4)
+                            if (pcnt > 0) { new_plist = new_plist + ", " }
+                            var mkw = ""
+                            if (dg_needs_move(lty4.clone()) && !(lty4.len() > 5 && lty4.slice(0, 5) == "List<")) { mkw = "move " }
+                            new_plist = new_plist + mkw + lnm4 + " " + lty4
+                            pcnt = pcnt + 1
+                        }
+                    }
+                    psi4 = psi4 + 1
+                }
+                var pi4 = 0
+                for (pi4 < paged_len(fparams)) {
+                    let pr4 = paged_get(fparams, pi4)
+                    if (!dg_is_borrowed_param(pg, ast, links, src, pr4)) {
+                        if (pcnt > 0) { new_plist = new_plist + ", " }
+                        new_plist = new_plist + span_text(src, start_of(ast, pr4), end_of(ast, pr4))
+                        pcnt = pcnt + 1
+                    }
+                    pi4 = pi4 + 1
+                }
+                if (paged_len(fparams) > 0) {
+                    let p_lo = start_of(ast, paged_get(fparams, 0))
+                    let p_hi = end_of(ast, paged_get(fparams, paged_len(fparams) - 1))
+                    dg_insert_edit(edits, arena, p_lo, p_hi, new_plist, fuel, deadline)
+                }
+            }
+
+            let new_body = "{\nvar __it = List<__IterS_" + mangle + ">.new()\n__it.push(__IterS_" + mangle + "(" + init_ctor + "))\nreturn __it\n}"
+            dg_insert_edit(edits, arena, start_of(ast, body), end_of(ast, body), new_body, fuel, deadline)
+
+            gen_k = gen_k + 1
+            fi = fi + 1
+        }
+
+        // Emit `__IterS_<M>`, `__iter_<M>_next`, `__iter_<M>_close` into owner_mod
+        let type_def = "\npub type __IterS_" + mangle + " { " + rec_fields + " }\n"
+        var next_fn = "\npub fn __iter_" + mangle + "_next(it List<__IterS_" + mangle + ">) Option<" + elem_ty + "> {\n"
+        next_fn = next_fn + "if (it.len() == 0) { return None }\n"
+        next_fn = next_fn + "var __s = it.remove(0)\n"
+        next_fn = next_fn + "var __st = __s.st\n"
+        next_fn = next_fn + next_arms
+        next_fn = next_fn + "return None\n}\n"
+        var close_fn = "\npub fn __iter_" + mangle + "_close(it List<__IterS_" + mangle + ">) void {\n"
+        close_fn = close_fn + "if (it.len() == 0) { return }\n"
+        close_fn = close_fn + "var __s = it.remove(0)\n"
+        close_fn = close_fn + "let __st = __s.st\n"
+        close_fn = close_fn + "if (__st <= 0) { return }\n"
+        close_fn = close_fn + close_arms
+        close_fn = close_fn + "}\n"
+        dg_append_extra(mod_extras, extras_arena, owner_mod, type_def + next_fn + close_fn)
+        gi = gi + 1
+    }
+
+    // Phase B2: Cross-module imports: if module M2 has `use M1.<gen_fn>`, import `__IterS_<M>`, `__iter_<M>_next`, `__iter_<M>_close` from M1.
+    var mod_uses_added = paged_new()
+    r = 0
+    for (r < row_count(ast)) {
+        if (kind(pg, ast, r) == "use-item" || kind(pg, ast, r) == "use-item-p") {
+            let umod = source_id(ast, r)
+            let utxt = span_text(src, start_of(ast, r), end_of(ast, r))
+            fi = 0
+            for (fi < fn_rows.len()) {
+                let gnm = dg_str_at(fn_names, fn_names_arena, fi)
+                let gi2 = fn_group.get(fi)
+                let owner_m = grp_owner_mod.get(gi2)
+                if (owner_m != umod && dg_contains(utxt.clone(), "." + gnm)) {
+                    let mangle = dg_str_at(grp_mangle, grp_mangle_arena, gi2)
+                    // Find module prefix from `use <mod_prefix>.<gnm>`
+                    var dot_at = -1
+                    var di = 0
+                    for (di < utxt.len()) {
+                        if (utxt.slice(di, di + 1) == ".") { dot_at = di; break }
+                        di = di + 1
+                    }
+                    if (dot_at > 4) {
+                        let mod_pfx = dg_trim(utxt.slice(4, dot_at).clone())
+                        let key = umod * 1000 + gi2
+                        var seen = false
+                        var si = 0
+                        for (si < paged_len(mod_uses_added)) {
+                            if (paged_get(mod_uses_added, si) == key) { seen = true; break }
+                            si = si + 1
+                        }
+                        if (!seen) {
+                            paged_push(mod_uses_added, key)
+                            let imp = "use " + mod_pfx + ".__IterS_" + mangle + "\nuse " + mod_pfx + ".__iter_" + mangle + "_next\nuse " + mod_pfx + ".__iter_" + mangle + "_close\n"
+                            dg_insert_edit(edits, arena, start_of(ast, r), start_of(ast, r), imp, fuel, deadline)
+                        }
+                    }
+                }
+                fi = fi + 1
+            }
+        }
+        r = r + 1
+    }
+
+    // Phase B3: Rewrite all `tilde-ty` `~Iter<E>` -> `List<__IterS_<M>>` and strip `move` on `~Iter` params.
+    r = 0
+    for (r < row_count(ast)) {
+        if (kind(pg, ast, r) == "tilde-ty") {
+            let elem = dg_iter_elem_text(pg, ast, links, src, r)
+            if (elem.len() > 0) {
+                let mangle = dg_mangle_ty(elem)
+                dg_insert_edit(edits, arena, start_of(ast, r), end_of(ast, r), "List<__IterS_" + mangle + ">", fuel, deadline)
+                let pr = parent(ast, r)
+                if (pr >= 0 && kind(pg, ast, pr) == "param") {
+                    var mc = first_child(links, pr)
+                    for (mc >= 0) {
+                        if (role(pg, ast, mc) == "mode" && kind(pg, ast, mc) == "move") {
+                            dg_insert_edit(edits, arena, start_of(ast, mc), end_of(ast, mc), "", fuel, deadline)
+                        }
+                        mc = next_sibling(links, mc)
+                    }
+                }
+            }
+        }
+        r = r + 1
+    }
+
+    // Collect all iterator variable names -> group index
+    var iter_var_names = paged_new()
+    var iter_var_arena = paged_new()
+    var iter_var_grp = List<int>.new()
+    var iv_count = 0
+    r = 0
+    for (r < row_count(ast)) {
+        let rk = kind(pg, ast, r)
+        if (rk == "param") {
+            let pty = child_with_role(pg, ast, links, r, "ty")
+            if (pty >= 0 && kind(pg, ast, pty) == "tilde-ty") {
+                let elem = dg_iter_elem_text(pg, ast, links, src, pty)
+                if (elem.len() > 0) {
+                    let pnm = child_with_role(pg, ast, links, r, "name")
+                    if (pnm >= 0) {
+                        var gi2 = 0
+                        for (gi2 < grp_count) {
+                            if (dg_str_at(grp_elems, grp_elems_arena, gi2) == elem) {
+                                dg_push_record(iter_var_names, iter_var_arena, spelling(src, ast, pnm))
+                                iter_var_grp.push(gi2)
+                                iv_count = iv_count + 1
+                                break
+                            }
+                            gi2 = gi2 + 1
+                        }
+                    }
+                }
+            }
+        }
+        if (rk == "let-stmt" || rk == "var-stmt") {
+            let nm_n = child_with_role(pg, ast, links, r, "name")
+            let val_n = child_with_role(pg, ast, links, r, "value")
+            if (nm_n >= 0 && val_n >= 0) {
+                let vtxt = span_text(src, start_of(ast, val_n), end_of(ast, val_n))
+                fi = 0
+                for (fi < fn_rows.len()) {
+                    let gnm = dg_str_at(fn_names, fn_names_arena, fi)
+                    if (dg_contains(vtxt.clone(), gnm + "(")) {
+                        dg_push_record(iter_var_names, iter_var_arena, spelling(src, ast, nm_n))
+                        iter_var_grp.push(fn_group.get(fi))
+                        iv_count = iv_count + 1
+                        break
+                    }
+                    fi = fi + 1
+                }
+            }
+        }
+        r = r + 1
+    }
+
+    // Phase B4: First rewrite `for x in iter_expr { body }` into non-overlapping Header + Footer edits,
+    // then strip `.move` on iterator variables/calls and rewrite `it.next()` / `it.close()` outside rewritten headers!
+    var hdr_los = List<int>.new()
+    var hdr_his = List<int>.new()
+    r = 0
+    for (r < row_count(ast)) {
+        if (kind(pg, ast, r) == "for-in-stmt") {
+            let var_n = child_with_role(pg, ast, links, r, "var")
+            let iter_n = child_with_role(pg, ast, links, r, "iter")
+            let body_n = child_with_role(pg, ast, links, r, "body")
+            if (var_n >= 0 && iter_n >= 0 && body_n >= 0) {
+                let it_txt = dg_trim(span_text(src, start_of(ast, iter_n), end_of(ast, iter_n)))
+                var fgrp = -1
+                var scoped_fi = -1
+                fi = 0
+                for (fi < fn_rows.len()) {
+                    let gnm = dg_str_at(fn_names, fn_names_arena, fi)
+                    if (dg_contains(it_txt.clone(), gnm + "(")) {
+                        fgrp = fn_group.get(fi)
+                        if (fn_is_scoped.get(fi) == 1) { scoped_fi = fi }
+                        break
+                    }
+                    fi = fi + 1
+                }
+                if (fgrp < 0) {
+                    var vi = 0
+                    for (vi < iv_count) {
+                        if (dg_str_at(iter_var_names, iter_var_arena, vi) == it_txt) {
+                            fgrp = iter_var_grp.get(vi)
+                            break
+                        }
+                        vi = vi + 1
+                    }
+                }
+                if (fgrp >= 0) {
+                    let mangle = dg_str_at(grp_mangle, grp_mangle_arena, fgrp)
+                    let var_s = spelling(src, ast, var_n)
+                    let id_s = from_int(r)
+                    var pre_scope = ""
+                    var final_it_expr = dg_strip_iter_moves(it_txt, fn_names, fn_names_arena, fn_rows.len(), iter_var_names, iter_var_arena, iv_count)
+                    if (scoped_fi >= 0) {
+                        let gf_row = fn_rows.get(scoped_fi)
+                        let gtail = child_with_kind(pg, ast, links, gf_row, "fn-tail")
+                        var gsig = gf_row
+                        if (gtail >= 0) { gsig = gtail }
+                        let gfparams = call_parameter_slots(pg, ast, links, gsig)
+                        let gbody = child_with_role(pg, ast, links, gsig, "body")
+                        var gstmts = List<int>.new()
+                        dg_collect_block_stmts(pg, ast, links, gbody, gstmts)
+                        var g_first_y = 0
+                        var gsi = 0
+                        for (gsi < gstmts.len()) {
+                            if (kind(pg, ast, gstmts.get(gsi)) == "yield-stmt" || dg_has_direct_yield(pg, ast, gstmts.get(gsi))) {
+                                g_first_y = gsi
+                                break
+                            }
+                            gsi = gsi + 1
+                        }
+                        var call_n = iter_n
+                        var cr2 = iter_n
+                        for (cr2 < row_count(ast)) {
+                            if (start_of(ast, cr2) >= start_of(ast, iter_n) && end_of(ast, cr2) <= end_of(ast, iter_n) && kind(pg, ast, cr2) == "call") {
+                                call_n = cr2
+                                break
+                            }
+                            cr2 = cr2 + 1
+                        }
+                        let cargs = call_args(pg, ast, links, call_n)
+                        var arg_texts = paged_new()
+                        var arg_texts_arena = paged_new()
+                        var ac = first_child(links, cargs)
+                        for (ac >= 0) {
+                            let arg_n = call_argument(pg, ast, links, ac)
+                            if (arg_n >= 0) {
+                                var atxt = dg_trim(span_text(src, start_of(ast, arg_n), end_of(ast, arg_n)))
+                                if (atxt.len() > 4 && atxt.slice(atxt.len() - 4, atxt.len()) == ".mut") {
+                                    atxt = atxt.slice(0, atxt.len() - 4).clone()
+                                }
+                                dg_push_record(arg_texts, arg_texts_arena, atxt)
+                            }
+                            ac = next_sibling(links, ac)
+                        }
+                        var pfx_names = paged_new()
+                        var pfx_arena = paged_new()
+                        var pfx_cnt = 0
+                        gsi = 0
+                        for (gsi < g_first_y) {
+                            let pst0 = gstmts.get(gsi)
+                            let pk0 = kind(pg, ast, pst0)
+                            if (pk0 == "let-stmt" || pk0 == "var-stmt") {
+                                let nm0 = child_with_role(pg, ast, links, pst0, "name")
+                                if (nm0 >= 0) {
+                                    dg_push_record(pfx_names, pfx_arena, spelling(src, ast, nm0))
+                                    pfx_cnt = pfx_cnt + 1
+                                }
+                            }
+                            gsi = gsi + 1
+                        }
+                        gsi = 0
+                        for (gsi < g_first_y) {
+                            var pst_txt = span_text(src, start_of(ast, gstmts.get(gsi)), end_of(ast, gstmts.get(gsi)))
+                            var pi5 = 0
+                            for (pi5 < paged_len(gfparams)) {
+                                let pr5 = paged_get(gfparams, pi5)
+                                let pnm5 = child_with_role(pg, ast, links, pr5, "name")
+                                if (pnm5 >= 0 && pi5 < paged_len(arg_texts) / 2) {
+                                    pst_txt = dg_replace_ident(pst_txt, spelling(src, ast, pnm5), dg_str_at(arg_texts, arg_texts_arena, pi5))
+                                }
+                                pi5 = pi5 + 1
+                            }
+                            var pk_i = 0
+                            for (pk_i < pfx_cnt) {
+                                let pold = dg_str_at(pfx_names, pfx_arena, pk_i)
+                                pst_txt = dg_replace_ident(pst_txt, pold.clone(), "__sp_" + id_s + "_" + pold)
+                                pk_i = pk_i + 1
+                            }
+                            pre_scope = pre_scope + pst_txt + "\n"
+                            gsi = gsi + 1
+                        }
+                        var new_cargs = ""
+                        var nc = 0
+                        gsi = 0
+                        for (gsi < g_first_y) {
+                            let pst5 = gstmts.get(gsi)
+                            let pk5 = kind(pg, ast, pst5)
+                            if (pk5 == "let-stmt" || pk5 == "var-stmt") {
+                                let nm5 = child_with_role(pg, ast, links, pst5, "name")
+                                if (nm5 >= 0) {
+                                    let lnm5 = spelling(src, ast, nm5)
+                                    let lty5 = dg_infer_local_ty(pg, ast, links, src, pst5)
+                                    var msfx5 = ""
+                                    if (dg_needs_move(lty5.clone()) && !(lty5.len() > 5 && lty5.slice(0, 5) == "List<")) { msfx5 = ".move" }
+                                    if (nc > 0) { new_cargs = new_cargs + ", " }
+                                    new_cargs = new_cargs + "__sp_" + id_s + "_" + lnm5 + msfx5
+                                    nc = nc + 1
+                                }
+                            }
+                            gsi = gsi + 1
+                        }
+                        var pi6 = 0
+                        for (pi6 < paged_len(gfparams)) {
+                            let pr6 = paged_get(gfparams, pi6)
+                            if (!dg_is_borrowed_param(pg, ast, links, src, pr6) && pi6 < paged_len(arg_texts) / 2) {
+                                if (nc > 0) { new_cargs = new_cargs + ", " }
+                                new_cargs = new_cargs + dg_str_at(arg_texts, arg_texts_arena, pi6)
+                                nc = nc + 1
+                            }
+                            pi6 = pi6 + 1
+                        }
+                        final_it_expr = dg_str_at(fn_names, fn_names_arena, scoped_fi) + "(" + new_cargs + ")"
+                    }
+                    var hdr = pre_scope
+                    hdr = hdr + "let __fi_" + id_s + " = " + final_it_expr + "\n"
+                    hdr = hdr + "try {\n"
+                    hdr = hdr + "for (true) {\n"
+                    hdr = hdr + "let __fn_" + id_s + " = __iter_" + mangle + "_next(__fi_" + id_s + ")\n"
+                    hdr = hdr + "var __fd_" + id_s + " = false\n"
+                    hdr = hdr + "is __fn_" + id_s + " {\n"
+                    hdr = hdr + "None -> { __fd_" + id_s + " = true }\n"
+                    hdr = hdr + "Some(" + var_s + ") -> "
+                    let h_lo = start_of(ast, r)
+                    let h_hi = start_of(ast, body_n)
+                    hdr_los.push(h_lo)
+                    hdr_his.push(h_hi)
+                    dg_insert_edit(edits, arena, h_lo, h_hi, hdr, fuel, deadline)
+                    let ftr = "\n}\nif (__fd_" + id_s + ") { break }\n}\n} finally {\n__iter_" + mangle + "_close(__fi_" + id_s + ")\n}"
+                    dg_insert_edit(edits, arena, end_of(ast, body_n), end_of(ast, body_n), ftr, fuel, deadline)
+                }
+            }
+        }
+        r = r + 1
+    }
+
+    r = 0
+    for (r < row_count(ast)) {
+        var in_hdr = false
+        var hi_i = 0
+        for (hi_i < hdr_los.len()) {
+            let rs = start_of(ast, r)
+            if (rs >= hdr_los.get(hi_i) && rs < hdr_his.get(hi_i)) { in_hdr = true; break }
+            hi_i = hi_i + 1
+        }
+        if (in_hdr) { r = r + 1; continue }
+        let rk = kind(pg, ast, r)
+        if (rk == "postfix-expr") {
+            let pa = first_child(links, r)
+            let ps = next_sibling(links, pa)
+            if (pa >= 0 && ps >= 0 && kind(pg, ast, ps) == "postfix-step" && next_sibling(links, ps) < 0) {
+                let mtok = child_with_role(pg, ast, links, ps, "member")
+                if (mtok >= 0 && (kind(pg, ast, mtok) == "move" || kind(pg, ast, mtok) == "r-move")) {
+                    var pid = pa
+                    if (kind(pg, ast, pid) == "atom-expr") { pid = first_child(links, pid) }
+                    var strip_mv = false
+                    if (pid >= 0 && kind(pg, ast, pid) == "ident") {
+                        let vnm = spelling(src, ast, pid)
+                        var vi = 0
+                        for (vi < iv_count) {
+                            if (dg_str_at(iter_var_names, iter_var_arena, vi) == vnm) { strip_mv = true; break }
+                            vi = vi + 1
+                        }
+                    }
+                    if (!strip_mv && pid >= 0 && kind(pg, ast, pid) == "call") {
+                        let cnm = dg_direct_call_name(pg, ast, links, src, pid)
+                        if (cnm.len() > 0) {
+                            fi = 0
+                            for (fi < fn_rows.len()) {
+                                if (dg_str_at(fn_names, fn_names_arena, fi) == cnm) { strip_mv = true; break }
+                                fi = fi + 1
+                            }
+                        }
+                    }
+                    if (strip_mv) {
+                        dg_insert_edit(edits, arena, start_of(ast, ps), end_of(ast, ps), "", fuel, deadline)
+                    }
+                }
+            }
+        }
+        if (rk == "call") {
+            let pf = call_postfix(pg, ast, links, r)
+            if (pf >= 0) {
+                let pa = first_child(links, pf)
+                let ps = next_sibling(links, pa)
+                if (pa >= 0 && ps >= 0 && kind(pg, ast, ps) == "postfix-step" && next_sibling(links, ps) < 0) {
+                    var pid = pa
+                    if (kind(pg, ast, pid) == "atom-expr") { pid = first_child(links, pid) }
+                    if (pid >= 0 && kind(pg, ast, pid) == "ident") {
+                        let vnm = spelling(src, ast, pid)
+                        var vgrp = -1
+                        var vi = 0
+                        for (vi < iv_count) {
+                            if (dg_str_at(iter_var_names, iter_var_arena, vi) == vnm) { vgrp = iter_var_grp.get(vi); break }
+                            vi = vi + 1
+                        }
+                        if (vgrp >= 0) {
+                            let mtok = child_with_role(pg, ast, links, ps, "member")
+                            if (mtok >= 0) {
+                                let mnm = spelling(src, ast, mtok)
+                                let mangle = dg_str_at(grp_mangle, grp_mangle_arena, vgrp)
+                                if (mnm == "next") {
+                                    dg_insert_edit(edits, arena, start_of(ast, r), end_of(ast, r), "__iter_" + mangle + "_next(" + vnm + ")", fuel, deadline)
+                                }
+                                if (mnm == "close") {
+                                    dg_insert_edit(edits, arena, start_of(ast, r), end_of(ast, r), "__iter_" + mangle + "_close(" + vnm + ")", fuel, deadline)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        r = r + 1
+    }
+    return 0
+}

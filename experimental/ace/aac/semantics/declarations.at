@@ -49,8 +49,6 @@ fn deferred_kind(pg List<int>, ast List<List<int>>, row int, node_kind Str) int 
     let compile_time = node_kind == "in-item" || node_kind == "ct-if-item" || node_kind == "ct-is-item" || node_kind == "ct-for-item" || node_kind == "hash-expr"
     let stmt_ct = node_kind == "hash-if-stmt" || node_kind == "hash-is-stmt" || node_kind == "hash-for-stmt" || node_kind == "hash-macro-stmt"
     if (compile_time || stmt_ct) { return pending_compile_time() }
-    let effects = node_kind == "r-await" || node_kind == "yield-stmt" || node_kind == "try-stmt" || node_kind == "task-item" || node_kind == "go-stmt" || node_kind == "reply-stmt"
-    if (effects || (node_kind == "bang" && role(pg, ast, row) == "effect")) { return pending_effects() }
     if (node_kind == "use-rs-item" || node_kind == "use-c-item" || node_kind == "use-py-item") { return pending_foreign() }
     return 0
 }
