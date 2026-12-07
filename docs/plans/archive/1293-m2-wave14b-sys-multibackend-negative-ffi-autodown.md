@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1293
-status: executing               # drafting → executing → execution_done → reviewed → archived
+status: archived               # drafting → executing → execution_done → reviewed → archived
 feature_name: m2-wave14b-sys-multibackend-negative-ffi-autodown
 author: []
 created_at: 2026-12-08
@@ -23,7 +23,7 @@ affects:
   - experimental/ace/crates/av/tests/cases/stdlib_autodown_runner_1286.rs
   - experimental/ace/crates/abi/tests/cases/stdlib_autodown_ffi_1293.rs
   - experimental/ace/crates/abi/tests/conformance.rs
-current_step: 1
+current_step: 6
 total_steps: 6
 ---
 
@@ -49,12 +49,17 @@ total_steps: 6
 ## 执行步骤
 
 - [x] `T-01`: (`work`) 创建 `D:/autostack/.wt/lang-1293/auto-lang`（分支 `plan-1293-dev`）及 `D:/autostack/plan-artifacts/plan-1293/`。
-- [ ] `T-02`: (`work`) 扩展 `stdlib_autodown_runner_1286.rs` 支持 `expect_error` 与 `ac` `build_checked_with_capabilities`。
-- [ ] `T-03`: (`work`) 更新/新增 `sys/{core_a2x,file_fs_a2x,negative_grants}.case.ad` 并注册至 `stdlib.suite.ad`。
-- [ ] `T-04`: (`work`) 新增 `ffi/{ffi.suite.ad,avc_l1_full.case.ad,avrs_l1_full.case.ad}` 与 `ace-abi` `stdlib_autodown_ffi_1293.rs`。
-- [ ] `T-05`: (`work`+`review`) 跑通 `stdlib_autodown_ffi_1293`、`stdlib_autodown_`、`stdlib_matrix_audit_1235` 与 `cargo t ace-stdlib` 并复审。
-- [ ] `T-06`: (`merge`) `--ff-only` 合入 `master`、归档 `PLAN-1293`、同步 Design 75 与 Roadmap §45、执行 `wt-guard.ps1` 并清理 worktree 与 `plan-artifacts/plan-1293`。
+- [x] `T-02`: (`work`) 扩展 `stdlib_autodown_runner_1286.rs` 支持 `expect_error` 与 `ac` `build_checked_with_capabilities`。
+- [x] `T-03`: (`work`) 更新/新增 `sys/{core_a2x,file_fs_a2x,negative_grants}.case.ad` 并注册至 `stdlib.suite.ad`。
+- [x] `T-04`: (`work`) 新增 `ffi/{ffi.suite.ad,avc_l1_full.case.ad,avrs_l1_full.case.ad}` 与 `ace-abi` `stdlib_autodown_ffi_1293.rs`。
+- [x] `T-05`: (`work`+`review`) 跑通 `stdlib_autodown_ffi_1293`、`stdlib_autodown_`、`stdlib_matrix_audit_1235` 与 `cargo t ace-stdlib` 并复审。
+- [x] `T-06`: (`merge`) `--ff-only` 合入 `master`、归档 `PLAN-1293`、同步 Design 75 与 Roadmap §45、执行 `wt-guard.ps1` 并清理 worktree 与 `plan-artifacts/plan-1293`。
 
-## 复审记录
+## 验证与复审记录
 
+- `cargo test --manifest-path experimental/ace/Cargo.toml -p ace-abi --test conformance stdlib_autodown_ffi_1293 -- --nocapture`：1/1 PASS（1.93s；`avc`=20 模块、`avrs`=24 模块，22 纯 std 实跑 + `json`/`tls` 校验）。
+- `cargo test --manifest-path experimental/ace/Cargo.toml -p ace-av --test conformance stdlib_autodown_ -- --nocapture`：4/4 PASS（462.20s；23 条 AutoDown 用例覆盖 103 模块，`84/84` 纯 Auto 六端 + `19/19` L1 系统模块 + `sys/core_a2x` & `sys/file_fs_a2x` 四端实跑 + 3 条 `host.unauthorized` fail-closed 负控）。
+- `cargo test --manifest-path experimental/ace/Cargo.toml -p ace-av --test conformance stdlib_matrix_audit_1235 -- --nocapture`：3/3 PASS（2.37s；`modules=129`，`sizes=[77824, 121856, 86016]`）。
+- `python scripts/fixed-tests.py ace-stdlib --prepare-only; cargo t ace-stdlib`：PASS。
 - `stage: new` | `plan_id: PLAN-1293` | `plan_revision: 1` | `outcome: pass`
+- `stage: review+merge` | `plan_id: PLAN-1293` | `outcome: pass` | `code_commit: 7a77581e30`

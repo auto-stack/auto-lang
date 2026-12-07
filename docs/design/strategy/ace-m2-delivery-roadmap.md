@@ -1265,5 +1265,5 @@ Wave 2–4 方向尚未取号，按 [Design 72](../72-ace-modular-stdlib-evoluti
 | **Wave 13-B** · [PLAN-1290](../../plans/archive/1290-m2-wave13b-avrs-l1-parity.md) | 在 `stdlib/ace/avrs/` 补齐 `thread`/`atomic`/`udp`/`ipc`/`dns`/`dl`/`fsx`/`info`/`signal`/`tty`（12→22 模块，保留 `tls`） | **`archived（6/6 已完成，22 AV/Rust 模块全绿）`** |
 | **Wave 13-C** · [PLAN-1291](../../plans/archive/1291-m2-wave13c-avc-avrs-netpoll-http-parity.md) | 补齐 `AV/C`（20 模块）与 `AV/Rust`（24 模块）的 `netpoll`/`http` 关键路径，三套标准库 L1 能力面全面齐平 | **`archived（6/6 已完成，Wave 13 3/3 收官）`** |
 | **Wave 14-A** · [PLAN-1292](../../plans/archive/1292-m2-wave14a-pure-auto-84-deep-autodown.md) | 全部 84/84 纯 Auto 模块写入真实 `use std.*` 正反例并六端实跑（Runner 自动传递闭包 + `use` 集合 84/84 断言） | **`archived（6/6 已完成，84/84 真实 use 六端全绿）`** |
-| **Wave 14-B** · L1 多端、权限负控与可执行 FFI AutoDown 语料 | `sys/*.case.ad` 扩展 `ac`+`a2r`+`a2py` 与 `host.unauthorized` 负控，新增 `ffi.suite.ad` 实跑 `AV/C` 20 与 `AV/Rust` 24 | `planned` |
+| **Wave 14-B** · [PLAN-1293](../../plans/archive/1293-m2-wave14b-sys-multibackend-negative-ffi-autodown.md) | `sys/*.case.ad` 扩展 `ac`+`a2r`+`a2py` 与 3×`host.unauthorized` 负控，新增 `ffi.suite.ad` 实跑 `AV/C` 20 与 `AV/Rust` 24 | **`archived（sys 四端 + 负控 + FFI 双端全绿）`** |
 | **Wave 14-C** · 统一 `cargo t ace-stdlib-full` 门禁 | `scripts/test-groups.toml` 注册 `ace-stdlib-full` 统一标准库回归入口 | `planned` |
