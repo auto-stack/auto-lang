@@ -62,6 +62,8 @@ pub fn build_direct_ac_linux(
             let snapshot = fnv1a64(src.as_bytes());
             build_module_elf(
                 compiled.checked(),
+                src,
+                "mn.at",
                 snapshot,
                 entry,
                 workdir,
@@ -79,6 +81,8 @@ pub fn build_direct_ac_linux(
             let snapshot = fnv1a64(src.as_bytes());
             build_module_elf(
                 compiled.checked(),
+                src,
+                "mn.at",
                 snapshot,
                 entry,
                 workdir,
@@ -116,7 +120,7 @@ pub fn build_direct_ac_linux_project(
     if total_bytes > config::MAX_INPUT_BYTES {
         return oversized(total_bytes);
     }
-    let Some(entry_src) = files.get(entry_path) else {
+    let Some(entry_src) = files.get(entry_path).cloned() else {
         return LinuxAcBuildOutcome::Error {
             code: "mn.worker.request".into(),
             message: format!("project entry path `{entry_path}` is not among the project files"),
@@ -131,6 +135,8 @@ pub fn build_direct_ac_linux_project(
     };
     build_module_elf(
         compiled.checked(),
+        &entry_src,
+        entry_path,
         snapshot,
         entry,
         workdir,
@@ -148,10 +154,12 @@ fn oversized(bytes: usize) -> LinuxAcBuildOutcome {
     }
 }
 
-fn adapter_error(e: &ace_lowering::AdapterError) -> LinuxAcBuildOutcome {
-    LinuxAcBuildOutcome::Error {
+fn adapter_error(src: &str, path: &str, e: &ace_lowering::AdapterError) -> LinuxAcBuildOutcome {
+    let msg = format!("{e:?}");
+    LinuxAcBuildOutcome::Diagnosed {
         code: "mn.unsupported.adapter".into(),
-        message: format!("{e:?}"),
+        message: msg.clone(),
+        source_error: Some(sd::source_diagnostic_for_adapter_error(src, path, msg)),
     }
 }
 
@@ -164,8 +172,11 @@ fn diagnosed(src: &str, path: &str, failure: sd::CompileFailure) -> LinuxAcBuild
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_module_elf(
     checked: &ace_core::verify::CheckedModule,
+    src: &str,
+    path: &str,
     snapshot: u64,
     entry: &str,
     workdir: &Path,
@@ -176,7 +187,7 @@ fn build_module_elf(
 ) -> LinuxAcBuildOutcome {
     let module = match ace_lowering::lower_checked_auto_language(checked, entry, snapshot) {
         Ok(m) => m,
-        Err(e) => return adapter_error(&e),
+        Err(e) => return adapter_error(src, path, &e),
     };
     // The same three routes the Windows language arm picks, in its order
     // (`driver.rs` `run_arm`): closures, collections/dynamic-value, generic.
@@ -280,12 +291,23 @@ fn build_closures_elf(
             bytes: console::emit_lang_error_shim_elf(false, lang_nonce)?,
         });
     }
+    let report_wide_exit = lang_nonce != 0;
+    if report_wide_exit {
+        objects.push(ObjectInput {
+            name: "mn-lang-exit-shim-elf".into(),
+            bytes: console::emit_lang_exit_shim_elf(lang_nonce)?,
+        });
+    }
     let knobs = WrapperKnobs {
         lang_error: lang_err,
         lang_nonce,
         ..WrapperKnobs::default()
     };
-    let wrapper = collections_lower::emit_wrapper_elf(&entry_meta.symbol, &knobs)?;
+    let wrapper = collections_lower::emit_wrapper_elf_with_wide_exit(
+        &entry_meta.symbol,
+        &knobs,
+        report_wide_exit,
+    )?;
     let linked = link_driver::link_elf_with_libs(
         &objects,
         &wrapper,
@@ -392,8 +414,20 @@ fn build_generic_elf(
             "entry must be zero-param with an i32-family or unit result".into(),
         ));
     }
+    let report_wide_exit = lang_nonce != 0 && !unit_entry;
+    if report_wide_exit {
+        objects.push(ObjectInput {
+            name: "mn-lang-exit-shim-elf".into(),
+            bytes: console::emit_lang_exit_shim_elf(lang_nonce)?,
+        });
+    }
     let entry_symbol = symbols::function_symbol(&checked_mir.module().owner, entry);
-    let wrapper = emit::emit_language_wrapper_elf(&entry_symbol, unit_entry, lang_err)?;
+    let wrapper = emit::emit_language_wrapper_elf_with(
+        &entry_symbol,
+        unit_entry,
+        lang_err,
+        report_wide_exit,
+    )?;
     let support_libs: Vec<PathBuf> = vec![text_lib_linux.to_path_buf()];
     let linked = link_driver::link_elf_with_libs(
         &objects,
@@ -484,6 +518,13 @@ fn build_collections_elf(
             bytes: console::emit_lang_error_shim_elf(false, lang_nonce)?,
         });
     }
+    let report_wide_exit = lang_nonce != 0 && matches!(exit_mode, ExitMode::Cell | ExitMode::DynI32(_));
+    if report_wide_exit {
+        objects.push(ObjectInput {
+            name: "mn-lang-exit-shim-elf".into(),
+            bytes: console::emit_lang_exit_shim_elf(lang_nonce)?,
+        });
+    }
     let entry_symbol = symbols::function_symbol(&entry_unit.owner, entry);
     let knobs = WrapperKnobs {
         lang_error: lang_err,
@@ -491,10 +532,15 @@ fn build_collections_elf(
         ..WrapperKnobs::default()
     };
     let wrapper = match exit_mode {
-        ExitMode::Cell => collections_lower::emit_wrapper_elf(&entry_symbol, &knobs)?,
-        ExitMode::DynI32(words) => {
-            collections_lower::emit_wrapper_elf_dyn_entry(&entry_symbol, &knobs, words)?
+        ExitMode::Cell => {
+            collections_lower::emit_wrapper_elf_with_wide_exit(&entry_symbol, &knobs, report_wide_exit)?
         }
+        ExitMode::DynI32(words) => collections_lower::emit_wrapper_elf_dyn_entry_with_wide_exit(
+            &entry_symbol,
+            &knobs,
+            words,
+            report_wide_exit,
+        )?,
         ExitMode::DynAuto => collections_lower::emit_wrapper_elf_dyn_auto(&entry_symbol, &knobs)?,
     };
     let linked = link_driver::link_elf_with_libs(
@@ -681,4 +727,113 @@ fn build_stdlib_ac_linux_inner(
     )?;
     publish_and_audit(&linked.exe_path, out_elf)?;
     Ok(lang_err)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_workdir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("plan1258-linux-lang-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn d1251_01_adapter_error_emits_verifiable_source_diagnostic() {
+        let src = "fn helper() int { return 1 }";
+        let dir = test_workdir("adapter");
+        let out_elf = dir.join("out.elf");
+        let missing_lib = dir.join("nonexistent.a");
+        let outcome = build_direct_ac_linux(
+            "ac/mir-native-language-v1",
+            src,
+            "d_main",
+            &[],
+            &dir,
+            &out_elf,
+            &missing_lib,
+            &missing_lib,
+            0,
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        match outcome {
+            LinuxAcBuildOutcome::Diagnosed {
+                code,
+                source_error,
+                ..
+            } => {
+                assert_eq!(code, "mn.unsupported.adapter");
+                let se = source_error.expect("must carry mn.source-diagnostic/1");
+                assert_eq!(se.schema, "mn.source-diagnostic/1");
+                assert_eq!(se.source_sha256, sd::sha256_hex(src.as_bytes()));
+                assert_eq!(se.causes[0].stage, "verify");
+                assert_eq!(se.causes[0].code, "mn.unsupported.adapter");
+            }
+            other => panic!("expected Diagnosed, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn d1251_01_non_source_build_failure_remains_error_not_diagnosed() {
+        let src = "fn main() int { return 1 }";
+        let dir = test_workdir("missing-lib");
+        let out_elf = dir.join("out.elf");
+        let missing_lib = dir.join("nonexistent.a");
+        let outcome = build_direct_ac_linux(
+            "ac/mir-native-language-v1",
+            src,
+            "d_main",
+            &[],
+            &dir,
+            &out_elf,
+            &missing_lib,
+            &missing_lib,
+            0,
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            matches!(outcome, LinuxAcBuildOutcome::Error { .. }),
+            "expected Error for missing runtime lib, got {outcome:?}"
+        );
+    }
+
+    #[test]
+    fn oversized_source_remains_error_not_diagnosed() {
+        let big = "a".repeat(config::MAX_INPUT_BYTES + 1);
+        let dir = test_workdir("oversized");
+        let out_elf = dir.join("out.elf");
+        let missing_lib = dir.join("nonexistent.a");
+        let outcome = build_direct_ac_linux(
+            "ac/mir-native-language-v1",
+            &big,
+            "d_main",
+            &[],
+            &dir,
+            &out_elf,
+            &missing_lib,
+            &missing_lib,
+            0,
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        match outcome {
+            LinuxAcBuildOutcome::Error { code, .. } => {
+                assert_eq!(code, "mn.unsupported.input-size");
+            }
+            other => panic!("expected Error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn wide_exit_shim_emits_valid_elf64_symbol() {
+        let bytes = console::emit_lang_exit_shim_elf(0x0123456789abcdef).unwrap();
+        assert!(bytes.starts_with(b"\x7fELF"), "expected ELF object");
+        let parsed = cranelift_object::object::File::parse(&*bytes).unwrap();
+        use cranelift_object::object::Object as _;
+        use cranelift_object::object::ObjectSymbol as _;
+        assert!(parsed
+            .symbols()
+            .any(|s| s.name() == Ok(console::LANG_EXIT_REPORT_SYMBOL)));
+    }
 }

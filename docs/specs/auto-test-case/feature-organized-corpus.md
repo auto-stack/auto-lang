@@ -465,3 +465,14 @@ Windows x64，CPython 3.14.2，torch 2.14.0+cpu，rustc 1.98.0。
 批处理 pilot 从已解析 suite 的 Case/check 取得源位置，兼容原围栏与 document 作者。
 判决仍从该 check 的独立 oracle 解析。变更源或判决各自改变对应的身份，
 删除作者使入口拒绝，原 15 条独立/批处理对照及错误路径保持适用。
+
+## Linux 调用、函数与模式匹配覆盖（PLAN-1258 SD-01，2026-12-07）
+
+- **本批范围**：`05_calls/{binding-pipeline,named-arguments}.case.ad`、`06_functions/{references-closures,source-change}.case.ad`、
+  `09_patterns/nested-match.case.ad`（51 Case / **151 启用 / 0 跳过**：`av` 50、`ac-direct` 51、`a2r` 50），
+  以冻结提交 `64de99ac81` 分两包在 Aunix `x86_64-unknown-linux-musl` 实跑：**151/151 PASS**
+  （`bundle-a` 112/112、`bundle-b` 39/39，去重并集与 v2 清单逐行一致，0 残留）。
+- **兼容回放与关闭项**：`01_controls` + `02_basics`（39 Case / 87 启用）**87/87 PASS**，
+  其中 `lang.02_basics_200_entry_missing/ac-direct` 返回可校验的 `mn.source-diagnostic/1`
+  （`typecheck / mn.unsupported.adapter`），关闭 `D-1251-01`。`av.parity.1079.overflow-is-not-wrap`
+  复核：`av`/`a2r` PASS、`ac-direct` 维持 `D-1144-C4` 具名跳过（owner `PLAN-1068`）。

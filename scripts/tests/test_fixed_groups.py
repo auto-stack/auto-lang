@@ -758,6 +758,18 @@ class FixedGroups(unittest.TestCase):
         cr_guest = b'a\rb\n' + trap_line.encode()
         self.assertEqual(suite._language_transport(70, cr_guest, nonce)[2], b'a\rb\n')
 
+        # PLAN-1258: authenticated 32-bit wide exit frame (MN-LANG-EXIT)
+        wide_603 = f'MN-LANG-EXIT {nonce} 0000025b\n'.encode()
+        wide_neg1 = f'MN-LANG-EXIT {nonce} ffffffff\n'.encode()
+        self.assertEqual(suite._language_wide_exit(91, b'g\n' + wide_603, nonce), (603, None, b'g\n'))
+        self.assertEqual(suite._language_wide_exit(255, wide_neg1, nonce), (-1, None, b''))
+        # kernel exit mismatch is rejected
+        val, err, _ = suite._language_wide_exit(92, wide_603, nonce)
+        self.assertIsNone(val)
+        self.assertIn('wide-exit mismatch', err)
+        # forged wrong nonce is ignored (no wide_exit)
+        self.assertEqual(suite._language_wide_exit(91, wide_603, 'f' * 16)[0], None)
+
         src_sha = hashlib.sha256(b'x').hexdigest()
         base = {'case': 'c', 'check': 'ac-direct', 'backend': 'ac-direct', 'source_sha256': src_sha,
                 'prepared': {'status': 'ready', 'artifact': 'a.elf', 'arm': 'collections',

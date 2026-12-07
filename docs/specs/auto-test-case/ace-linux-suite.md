@@ -99,6 +99,14 @@ python3 /abs/bundle/ace_linux_suite.py --bundle /abs/bundle --revision <修订> 
   不识别该操作）是该行的具名 `FAIL`。A2R 的预期不带 `nodes`，不判定。
 - **兼容承诺**：不带 `project`、`nodes` 或传输行的计划行判定与此前相同；`--stage hello`、`--stage repl`、
   `--stage tests` 不变。
+- **32 位宽退出码认证传输（PLAN-1258 SD-02，2026-12-07）**：
+  - POSIX 内核仅保留退出码低 8 位（`code & 0xff`），导致预期大于 `255` 或为负数的 `i32` 标量退出码
+    （如 `av.parity.1080.pipe-neighbor-binop` 预期 `603`、`posix_exit = 91`）无法单靠 `waitpid` 区分高位。
+  - Linux ELF 包装器在 `lang_nonce != 0` 且为标量 `i32` 入口时，若返回码 `< 0 || > 255`，在 `mn_exit` 前通过
+    `mn_lang_exit_report` 向 stderr 写出带当前链接 nonce 的认证帧
+    `MN-LANG-EXIT <16-hex-nonce> <8-lowercase-hex-u32>\n`；正常 `0..=255` 退出零输出。
+  - `ace_linux_suite.py::_language_wide_exit` 校验 nonce 与 `(wide_exit & 0xff) == posix_exit`
+    并将该行从 guest stderr 剥离，随后对 `expect['exit']` 执行完整 32 位有符号整数比对（错 nonce 忽略、内核低位不符判 FAIL）。
 
 ## 首批迁移义务
 
