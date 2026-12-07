@@ -587,3 +587,16 @@ Windows x64，CPython 3.14.2，torch 2.14.0+cpu，rustc 1.98.0。
   - Aunix `x86_64-unknown-linux-musl` 单包实跑（`t04/bundle-async`）：**105 PASS / 0 FAIL / 19 SKIP**
     （668.16 MiB、准备 70.74s、`tar | ssh` 50.85s、运行 4.01s、清单 `ddf2a60b...`，与 v2 清单 124 项逐行 1:1 一致，`work_leftovers: []`，`--stage hello`/`repl`/`tests` 全部 `exit 0`，Neg 1 `exit 2`、Neg 2 `exit 1`）。
   - Windows 同提交固定组（`run-o66s_z_d`，227.16s）：`case-ac-language-parity`（528/528 PASS，含本批 23 PASS / 19 SKIP）、`case-a2r-language-parity`（544/544 PASS，含本批 40 PASS）、`case-ace-m2-scheduler-968`（11/11 PASS）、`infra-fixed` PASS、`case-av-language-parity` 含本批 42/42 PASS（整组 624 PASS / 0 FAIL / 1 既有范围外 `py.float-args.1129.torch-lr-computed` ERROR）；`ace-native --lib` 42/42 PASS。
+
+## Linux 编译期、属性与普通语言组合覆盖（PLAN-1268 SD-01，2026-12-08）
+
+- **本批范围**：`16_comptime/evaluation-macros.case.ad`（21 Case）、`18_metadata/attributes.case.ad`（18 Case）、`18_metadata/legacy-permission-values.case.ad`（2 仅旧 VM Case）、`21_composition/ordinary-projects.case.ad`（3 Case）与 `21_composition/control-effects.case.ad`（1 Case）= **45 Case / 124 三端启用 / 5 具名跳过 / 2 仅旧 VM**（`av` 43、`ac-direct` 38 + 5 跳过、`a2r` 43；另有 2 仅旧 VM 与历史 `vm-result`/`vm-stdout` 共 46 项维持 `AV-ONLY-1078-1096` owner `PLAN-1078`）。
+  - 5 项 `ac-direct` 跳过全部保留原 `PLAN-1068` 合同：`av.parity.1091.readonly-module-value`（`D-1144-C1`，`Text/source.unsupported`）、`av.parity.1092.singleton-task-reuses-mailbox`（`D-1144-01`，`lower.sched-singleton`）、`av.parity.1092.async-attribute-keeps-future-effect`（`D-1144-01`，`__sched_future_0`）、`av.parity.1095.task-language-composition`（`D-1144-01`，`__sched_port_Q`）、`av.parity.1096.combined-acceptance`（`D-1144-01`，`mir.profile-type Dyn`）。
+  - 2 项仅旧 VM 用例（`legacy.20_permission.001_scalar_mode`、`legacy.20_permission.002_ext_policy`）仅声明 `vm-stdout`（`adapter = avm`、`AV-ONLY-1078-1096`），Linux ACE 三端验证器不含旧 `avm` 阶段，在 Windows 通过 `crates/auto-lang/src/tests/vm_file_tests.rs`（`test_20_permission_001_scalar_mode` / `test_20_permission_002_ext_policy`）实跑 2/2 PASS。
+- **双平台实测（冻结提交 `e10e196edb`，零代码修改）**：
+  - Aunix `x86_64-unknown-linux-musl` 分两包实跑：**124 PASS / 0 FAIL / 5 SKIP**
+    （`bundle-ctfe-meta` 39 Case / 114 PASS / 0 FAIL / 3 SKIP、553.54 MiB、准备 56.66s、`tar | ssh` 36.03s、运行 3.086s、清单 `3bc03236...`；
+    `bundle-composition` 4 Case / 10 PASS / 0 FAIL / 2 SKIP、434.09 MiB、准备 46.68s、`tar | ssh` 29.14s、运行 0.614s、清单 `e622a1d2...`；
+    两包去重并集与 v2 清单 129 项三端检查逐行 1:1 一致，`work_leftovers: []`，`--stage hello`/`repl`/`tests` 全部 `exit 0`，种子包 `V-01..V-04` 9 PASS / 0 FAIL / 3 SKIP、Neg 1 `exit 2`、Neg 2 `exit 1`）。
+  - Windows 同基面固定组（242.56s）：`case-ac-language-parity`（528/528 PASS，含本批 38 PASS / 8 SKIP）、`case-a2r-language-parity`（544/544 PASS，含本批 43 PASS / 8 SKIP）、`ace-comptime`（136 项 PASS）、`case-ace-source-cte-936`（14/14 PASS）、`case-ace-m2-control-effects-965`（15/15 PASS）、`case-av-language-parity` 含本批 43/43 PASS（整组 623 PASS / 8 SKIP / 2 范围外既有 torch ERROR：`py.float-args.1129.torch-lr-computed`、`py.reflected.1137.torch-both-sides`）；`cargo test -p auto-lang --lib tests::vm_file_tests::test_20_permission_ -- --ignored` 2/2 PASS。
+- **核心普通语言跨批收口**：至此 `PLAN-1181`、`PLAN-1251` 及 `PLAN-1258..1268` 普通语言核心全族（`01_controls`..`18_metadata` + `21_composition` + `22_domain` + `23_stdlib`）已在 Windows 与 Aunix 双平台全部闭合；剩余 4 批专项为 `PLAN-1269`（旧标准库 54 仅旧 VM）、`PLAN-1270`（Python 上下文 25 Case）、`PLAN-1271`（Python 数值/第三方库 45 Case）与 `PLAN-1272`（`19_ffi` + 全语料总收口 19 Case）。
