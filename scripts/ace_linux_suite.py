@@ -606,7 +606,7 @@ def judge_language_av(row, bundle, output, work, env, tag):
         if got_kind != row['error_kind']:
             mismatches.append(f'error_kind mismatch: expected {row["error_kind"]!r}, actual {got_kind!r}')
     if row.get('error_span'):
-        got_span = step.get('source_span')
+        got_span = (step.get('language_error') or {}).get('span') or step.get('source_span')
         want_start, want_end = row['error_span']
         if not got_span or got_span.get('start') != want_start or got_span.get('end') != want_end:
             mismatches.append(f'error_span mismatch: expected {want_start}..{want_end}, actual {got_span!r}')
