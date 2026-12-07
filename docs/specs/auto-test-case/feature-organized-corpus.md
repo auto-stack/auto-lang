@@ -576,3 +576,14 @@ Windows x64，CPython 3.14.2，torch 2.14.0+cpu，rustc 1.98.0。
     `bundle-records` 17 Case / 51 PASS / 0 FAIL / 0 SKIP、492.75 MiB、准备 60.25s、`tar | ssh` 35.69s、运行 1.64s、清单 `81edd0dc...`；
     两包去重并集与 v2 清单 149 项逐行 1:1 一致，`work_leftovers: []`，`--stage hello`/`repl`/`tests` 全部 `exit 0`，Neg 1 `exit 2`、Neg 2 `exit 1`）。
   - Windows 同提交固定组（`run-b65x_xf5`）：`case-ac-language-parity`（528/528 PASS，含本批 47 PASS / 2 SKIP）、`case-a2r-language-parity`（544/544 PASS，含本批 50 PASS）、`case-ace-m2-generics-963`（10/10 PASS）、`case-ace-m1-closures-fn-912`（13/13 PASS）、`case-av-language-parity` 含本批 50/50 PASS（整组 624 PASS / 0 FAIL / 1 既有范围外 `py.float-args.1129.torch-lr-computed` ERROR）。
+
+## Linux 异步、任务与 Actor 调度覆盖（PLAN-1267 SD-01，2026-12-08）
+
+- **本批范围**：`17_async/tasks-actors.case.ad`（**42 Case / 105 三端启用 / 19 具名跳过**：`av` 42、`ac-direct` 23 + 19 跳过、`a2r` 40 + 2 未声明；另有 13 项历史 `vm-stdout` 维持 `AV-ONLY-1078-1096` owner `PLAN-1078`）。
+  - 19 项 `ac-direct` 跳过保留原 `PLAN-1068` 合同（`D-1144-01`/`D-1144-C1`：future/await-deferred/detach/`SchedStopping`/record-view callee/type-mismatch）。
+  - 2 项未声明 `a2r` 为 `av.parity.1090.typed-handle-return` 与 `legacy.cookbook.asynchronous.002_timeout`。
+  - **关闭 `D-1181-01`**：补齐 `ace-sched-runtime` 独立 Linux x86-64 裸 syscall 原语层（`libac_sched_runtime.a`）与 `linux_lang.rs` `sched` ELF 臂后，全部 23 项活跃 `ac-direct` 调度与 Actor 用例在 Aunix 原生通过。
+- **双平台实测（冻结提交 `14b9f7b3cf`）**：
+  - Aunix `x86_64-unknown-linux-musl` 单包实跑（`t04/bundle-async`）：**105 PASS / 0 FAIL / 19 SKIP**
+    （668.16 MiB、准备 70.74s、`tar | ssh` 50.85s、运行 4.01s、清单 `ddf2a60b...`，与 v2 清单 124 项逐行 1:1 一致，`work_leftovers: []`，`--stage hello`/`repl`/`tests` 全部 `exit 0`，Neg 1 `exit 2`、Neg 2 `exit 1`）。
+  - Windows 同提交固定组（`run-o66s_z_d`，227.16s）：`case-ac-language-parity`（528/528 PASS，含本批 23 PASS / 19 SKIP）、`case-a2r-language-parity`（544/544 PASS，含本批 40 PASS）、`case-ace-m2-scheduler-968`（11/11 PASS）、`infra-fixed` PASS、`case-av-language-parity` 含本批 42/42 PASS（整组 624 PASS / 0 FAIL / 1 既有范围外 `py.float-args.1129.torch-lr-computed` ERROR）；`ace-native --lib` 42/42 PASS。

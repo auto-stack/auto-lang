@@ -2,7 +2,7 @@
 //! Reads one JSON request on stdin and emits one JSON outcome on stdout.
 
 use ace_native::linux_lang::{
-    build_direct_ac_linux_project, build_direct_ac_linux_with_path,
+    build_direct_ac_linux_project_with_sched, build_direct_ac_linux_with_sched,
 };
 use serde::Deserialize;
 use std::io::Read as _;
@@ -19,6 +19,8 @@ struct Request {
     out_elf: PathBuf,
     text_lib_linux: PathBuf,
     collections_lib_linux: PathBuf,
+    #[serde(default)]
+    sched_lib_linux: Option<PathBuf>,
     #[serde(default = "default_nonce")]
     lang_nonce: u64,
     /// PLAN-1251: a multi-file case — `{"entry_path", "files": [{"path", "text"}]}`.
@@ -61,7 +63,7 @@ fn main() {
             for file in &project.files {
                 files.insert(file.path.clone(), file.text.clone());
             }
-            build_direct_ac_linux_project(
+            build_direct_ac_linux_project_with_sched(
                 &project.entry_path,
                 files,
                 &req.entry,
@@ -70,6 +72,7 @@ fn main() {
                 &req.out_elf,
                 &req.text_lib_linux,
                 &req.collections_lib_linux,
+                req.sched_lib_linux.as_deref(),
                 nonce,
             )
         }
@@ -79,7 +82,7 @@ fn main() {
                 .as_deref()
                 .or_else(|| req.source_path.file_name().and_then(|s| s.to_str()))
                 .unwrap_or("mn.at");
-            build_direct_ac_linux_with_path(
+            build_direct_ac_linux_with_sched(
                 &req.recipe,
                 &src,
                 module_path,
@@ -89,6 +92,7 @@ fn main() {
                 &req.out_elf,
                 &req.text_lib_linux,
                 &req.collections_lib_linux,
+                req.sched_lib_linux.as_deref(),
                 nonce,
             )
         }

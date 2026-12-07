@@ -242,12 +242,14 @@ def _prepare_language_corpus(output, prep, *, modules, cases, win_lld, worker, c
     check_elf(output / AV_WORKER_BINARY)
     prep.checked(
         ['cargo', 'build', '--locked', '--target', TARGET, '--profile', 'runtime-dev',
-         '-p', 'ace-text-runtime', '-p', 'ace-collections-runtime', '--target-dir', ACE / 'target'],
+         '-p', 'ace-text-runtime', '-p', 'ace-collections-runtime', '-p', 'ace-sched-runtime',
+         '--target-dir', ACE / 'target'],
     )
     rt_dir = ACE / 'target' / TARGET / 'runtime-dev'
     text_lib_linux = rt_dir / 'libac_text_runtime.a'
     coll_lib_linux = rt_dir / 'libace_collections_runtime.a'
-    if not text_lib_linux.is_file() or not coll_lib_linux.is_file():
+    sched_lib_linux = rt_dir / 'libac_sched_runtime.a'
+    if not text_lib_linux.is_file() or not coll_lib_linux.is_file() or not sched_lib_linux.is_file():
         raise ValueError('missing prepared Linux no_std runtime staticlibs')
 
     ac_lang_builder = prep.cargo(
@@ -345,6 +347,7 @@ def _prepare_language_corpus(output, prep, *, modules, cases, win_lld, worker, c
                 'out_elf': str(out_elf),
                 'text_lib_linux': str(text_lib_linux),
                 'collections_lib_linux': str(coll_lib_linux),
+                'sched_lib_linux': str(sched_lib_linux),
                 'lang_nonce': nonce_int,
             }
             if project is not None:

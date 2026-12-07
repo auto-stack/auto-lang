@@ -579,7 +579,8 @@ def judge_language_ac(row, bundle, output, work, env, tag):
         code, stdout, stderr, elapsed = invoke([elf], work, env, 10)
         nonce_hex = prepared.get('lang_nonce_hex')
         lang_err_msg = _language_run_error(
-            code, stderr, nonce_hex if prepared.get('lang_error') else None)
+            code, stderr,
+            nonce_hex if (prepared.get('lang_error') or prepared.get('arm') == 'sched') else None)
         trap, result_frame, stderr = _language_transport(code, stderr, nonce_hex)
         wide_exit, wide_exit_err, stderr = _language_wide_exit(code, stderr, nonce_hex)
         if wide_exit_err is not None:
@@ -736,6 +737,9 @@ def judge_language_a2r(row, bundle, output, work, env, tag):
                     mismatches.append(f'stderr mismatch: expected {want_err!r}, actual {got_err!r}')
             elif got_err.strip():
                 mismatches.append(f'stderr mismatch: expected empty, actual {got_err!r}')
+        elif comp['kind'] == 'error' and code != 0:
+            detail = f'stage=run: exit {code}: stdout={got_out!r} stderr={got_err!r}'
+            mismatches.extend(_check_diagnostic_oracle(comp, 'run', 'a2x.program-exit', detail))
         else:
             mismatches.append(f'expected diagnostic {comp.get("stage")}/{comp.get("code")}, actual exit={code}')
         return {
