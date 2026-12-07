@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1255
-status: drafting                 # drafting → executing → execution_done → reviewed → archived
+status: executing                # drafting → executing → execution_done → reviewed → archived
 plan_revision: 1
 feature_name: m2-a2py-l1-157-platform-ops-parity
 author: []
@@ -24,7 +24,7 @@ affects:
   - experimental/ace/crates/a2x-python/tests/a2py_l1_stdlib_1255.rs
   - experimental/ace/crates/av/tests/cases/stdlib_matrix_audit_1235.rs
   - docs/specs/stdlib/design/ace-six-backend-matrix.md
-current_step: 0
+current_step: 1
 total_steps: 7
 ---
 
@@ -68,7 +68,7 @@ total_steps: 7
 
 ## 5. 执行步骤
 
-- [ ] `T-01`: (`work`) 创建 `D:/autostack/.wt/lang-1255/auto-lang`（分支 `plan-1255-dev`）及 `D:/autostack/plan-artifacts/plan-1255/`。
+- [x] `T-01`: (`work`) 创建 `D:/autostack/.wt/lang-1255/auto-lang`（分支 `plan-1255-dev`）及 `D:/autostack/plan-artifacts/plan-1255/`。
 - [ ] `T-02`: (`work`) 新增 `experimental/ace/crates/a2x-python/src/rt_sys_ext.rs` 并补齐 `ports.rs` / `runtime.rs` 中缺失的 47 项平台原语。
 - [ ] `T-03`: (`work`) 编写 `157/157` 覆盖率单测与纯非 `sys` 零膨胀断言。
 - [ ] `T-04`: (`work`) 编写真实 CPython E2E 集成测试 `a2py_l1_stdlib_1255.rs`（覆盖 `mem`/`thread`/`atomic`/`udp`/`ipc`/`dns`/`fsx`/`info`/`dl`）。
