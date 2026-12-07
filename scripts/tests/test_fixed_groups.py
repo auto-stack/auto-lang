@@ -1003,6 +1003,31 @@ class FixedGroups(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'import_module SHA-256 drift'):
                 suite.admit_language_plan(bundle, {'files': {}})
 
+    def test_linux_language_python_reference_checks_drift_and_1ulp_bound(self):
+        import ace_linux_suite as suite
+        self.assertEqual(suite._f32_ulp_distance('0.2370201', '0.23702012'), 1)
+        self.assertGreater(suite._f32_ulp_distance('0.2370201', '0.2370205'), 1)
+        self.assertIsNone(suite._f32_ulp_distance('torch.Size([4, 1])', 'torch.Size([4, 1])'))
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = Path(tmp)
+            ref_text = 'print("ok")\n'
+            ref_sha = hashlib.sha256(ref_text.encode('utf-8')).hexdigest()
+            src_text = 'fn main() int { return 0 }\n'
+            src_sha = hashlib.sha256(src_text.encode('utf-8')).hexdigest()
+            row = {
+                'case': 'c1', 'check': 'av', 'backend': 'av', 'state': 'RUN',
+                'source_text': src_text, 'source_sha256': src_sha,
+                'python_reference': {'path': 'ref.py', 'case_arg': 'x', 'text': ref_text, 'sha256': ref_sha},
+            }
+            plan = {'schema': 'ace-linux-language-plan/1', 'expected_cells': [['c1', 'av', 'av']], 'rows': [row]}
+            (bundle / suite.LANGUAGE_PLAN).write_text(json.dumps(plan), encoding='utf-8')
+            admitted = suite.admit_language_plan(bundle, {'files': {}})
+            self.assertEqual(admitted['rows'][0]['python_reference']['sha256'], ref_sha)
+            row['python_reference']['text'] = 'print("tampered")\n'
+            (bundle / suite.LANGUAGE_PLAN).write_text(json.dumps(plan), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'python_reference SHA-256 drift'):
+                suite.admit_language_plan(bundle, {'files': {}})
+
 
     def test_incompatible_packages_remain_separate(self):
         self.assertEqual(len(fixed.invocations(fixed.select(['lexer', 'parser'], self.value, self.groups))), 2)
