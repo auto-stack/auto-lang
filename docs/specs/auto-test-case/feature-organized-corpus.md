@@ -521,3 +521,12 @@ Windows x64，CPython 3.14.2，torch 2.14.0+cpu，rustc 1.98.0。
   - Windows 同提交固定组（`run-7tq7vpti`）：`case-ac-language-parity`（528/528，含本批 38 PASS / 4 SKIP）、
     `case-a2r-language-parity`（544/544，含本批 42/42）、`case-ace-m2-dynamic-964`（8/8）、`infra-fixed` 全部 PASS，
     `case-av-language-parity` 含本批 42/42 全部 PASS。
+
+## Linux 模块、导入与全局初始化覆盖（PLAN-1262 SD-01，2026-12-07）
+
+- **本批范围**：`11_modules/imports-globals.case.ad`（23 Case / **47 启用 / 13 具名跳过**：`av` 23、`ac-direct` 10 + 13 跳过、`a2r` 14 + 9 未声明）。
+  - 13 项 `ac-direct` 跳过全部保留原 `PLAN-1068` 合同：4 项标量面解析/文本不支持（`D-1144-C1`：`module-global-once`、`diamond-initializer-order`、`same-module-name-in-two-packages`、`read-moved-dependency-global`）、7 项嵌套函数不可捕获外层局部/移动变量（`D-1144-01` ×6、`D-1144-C1` ×1，`Bind/source.nested-fn-no-capture`）与 2 项前向/未定义全局绑定（`D-1144-01`：`string-global-replacement`、`forward-initializer`）。
+  - 9 项未声明 `a2r` 均为静态全局可变/所有权转移用例（`owned-global-move`、`read-moved-global`、`read-moved-dependency-global`、`reassign-moved-global`、`string-global-replacement`、`list-global`、`variant-global`、`closure-global`、`object-global`），按原契约不声明 A2R 静态全局对等检查。
+- **双平台实测与跨批承接（冻结基面 `f5d6d73d20`）**：
+  - Aunix `x86_64-unknown-linux-musl` 单包（459.3 MiB，准备 57.14s，`tar | ssh` 39.22s，清单 `20cbb385...`）实跑：**49 PASS / 0 FAIL / 14 SKIP**（3.22s，`work_leftovers: []`，`--stage hello`/`repl`/`tests` 全部 `exit 0`），其中 `11_modules` **47 PASS / 0 FAIL / 13 SKIP**（与 v2 清单 60 项逐行 1:1 一致；直接 AC `generic: 4`、预期诊断拒绝 `6`），承接复核 `av.parity.1122.legacy-global` 取得 `av`/`a2r` PASS、`ac-direct` 维持 `D-1144-C1` 跳过（owner `PLAN-1068`）。
+  - Windows 同基面固定组（`run-wwlrp4yp`）：`case-ac-language-parity`（528/528，含本批 10 PASS）、`case-a2r-language-parity`（544/544，含本批 14 PASS）、`case-ace-m1-order-layout-914`（18/18）全部 PASS，`case-av-language-parity` 含本批 23/23 全部 PASS。
