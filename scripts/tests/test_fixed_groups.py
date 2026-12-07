@@ -963,6 +963,24 @@ class FixedGroups(unittest.TestCase):
                 wrong_msg = suite.judge_language_a2r(row, out, out, out, {}, 'r2')
             self.assertEqual(wrong_msg['result'], 'FAIL')
 
+    def test_linux_language_admits_providers_and_rejects_bad_so_elf(self):
+        import ace_linux_suite as suite
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = Path(tmp)
+            # Dynamic ELF64 ET_DYN header (e_type=3, e_machine=62)
+            dyn_elf = bytearray(64)
+            dyn_elf[:7] = b'\x7fELF\x02\x01\x01'
+            dyn_elf[16:18] = (3).to_bytes(2, 'little')
+            dyn_elf[18:20] = (62).to_bytes(2, 'little')
+            so_path = bundle / 'providers' / 'py' / 'out' / 'libpy_bridge.so'
+            so_path.parent.mkdir(parents=True, exist_ok=True)
+            so_path.write_bytes(bytes(dyn_elf))
+            suite.check_elf(so_path, static=False)
+            bad_so = bundle / 'providers' / 'py' / 'out' / 'bad.so'
+            bad_so.write_bytes(b'MZ' + b'\x00' * 62)
+            with self.assertRaisesRegex(ValueError, 'not a little-endian ELF64 artifact'):
+                suite.check_elf(bad_so, static=False)
+
 
     def test_incompatible_packages_remain_separate(self):
         self.assertEqual(len(fixed.invocations(fixed.select(['lexer', 'parser'], self.value, self.groups))), 2)

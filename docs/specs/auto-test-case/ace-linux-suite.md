@@ -118,6 +118,10 @@ python3 /abs/bundle/ace_linux_suite.py --bundle /abs/bundle --revision <修订> 
   - `ace_linux_suite.py::judge_language_ac` 对 `arm == 'sched'` 在退出码为 `73` 时同样校验 `MN-LANG-EXIT <nonce>` 尾行并分类为 `run / lang.error`
     （覆盖 `lang_error=false` 但经 `mn_sched_lang_fail` 报告的调度拒绝）。
   - `ace_linux_suite.py::judge_language_a2r` 对 `prepared.status == 'ready'` 且 `expect.completion.kind == 'error'` 时将非零退出按 `run / a2x.program-exit` 匹配原 oracle。
+- **Linux `x86_64-unknown-linux-gnu` 动态 `av-worker-gnu`、`dlopen` 外来 provider 与 CPython 桥接（PLAN-1270 SD-02，2026-12-08）**：
+  - `av/src/foreign_source.rs` 新增原生 Unix（非 musl）`dlopen`/`dlsym`/`dlclose`/`dlerror`（`RTLD_NOW | RTLD_GLOBAL`）动态库加载器及宿主目标校验（`x86_64-unknown-linux-gnu` vs `x86_64-pc-windows-msvc`），静态 `musl` 构建保留 `foreign.platform` 拒绝；`crates/auto-bindgen/src/rust_import.rs` 补充 `F0_LINUX_TARGET = "x86_64-unknown-linux-gnu"`。
+  - `av/examples/ace-linux-foreign-prep.rs` 与 `scripts/prepare_ace_linux.py::_prepare_foreign_providers` 使用 `zig cc -target x86_64-linux-gnu.2.38` 交叉构建 `av-worker-gnu` 及 `providers/<name>/out/lib<name>.so`（Python provider 经 `PYO3_CONFIG_FILE` CPython 3.13 与 `-Wl,--allow-shlib-undefined` 链接），并以 `check_elf(..., static=False)` 校验；`crates/auto-lang-core/src/test_cases/inventory_probe.rs` 与 `prepare_ace_linux.py` 透传 `foreign`、`error_kind` 与 `error_span`。
+  - `scripts/ace_linux_suite.py::admit_bundle` 放行 `providers/` 下静态资产与动态 `.so`（`check_elf(..., static=False)`）；`judge_language_av` 在 `row.get('foreign')` 存在时经 `_gnu_runtime_env` 探测 Aunix `ld-linux-x86-64.so.2`、`LD_PRELOAD=libpython3.13.so` 与 `PYTHONHOME=sys.prefix` 拉起 `av-worker-gnu`，并在 `error_span` 比对中回落读取 `language_error.span`。
 
 ## 首批迁移义务
 

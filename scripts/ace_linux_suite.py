@@ -3,6 +3,7 @@
 
 import argparse
 import base64
+import glob
 import hashlib
 import json
 import os
@@ -28,6 +29,7 @@ EXPECTED_HELLO = b'Hello, world!\n'
 BINARIES = ('ace-native-linux', 'mn-linux-av-runner', 'elf-linker')
 REPL_BINARY = 'av-repl'
 AV_WORKER_BINARY = 'av-worker'
+AV_WORKER_GNU_BINARY = 'av-worker-gnu'
 LANGUAGE_PLAN = 'language-plan.json'
 STDLIB_PLAN = 'stdlib-plan.json'
 HELLO_FILES = ('hello.at', 'hello.abc', 'av-owner.txt', 'hello-ac.elf')
@@ -174,7 +176,7 @@ def admit_bundle(bundle, revision, manifest_sha256):
     for name, digest in files.items():
         parts = Path(name).parts
         if (name in ('.', '..') or '\\' in name or name.startswith('/')
-                or '..' in parts or (len(parts) > 1 and parts[0] != 'stdlib')):
+                or '..' in parts or (len(parts) > 1 and parts[0] not in ('stdlib', 'providers'))):
             raise ValueError(f'invalid bundle file path: {name}')
         path = local_path(bundle / name)
         if not path.is_file() or sha256(path) != digest:
@@ -184,6 +186,11 @@ def admit_bundle(bundle, revision, manifest_sha256):
         path = bundle / name
         check_elf(path, static=name != 'elf-linker')
     check_elf(bundle / 'linux-text.o', relocatable=True)
+    if AV_WORKER_GNU_BINARY in files:
+        check_elf(bundle / AV_WORKER_GNU_BINARY, static=False)
+    for name in files:
+        if name.endswith('.so'):
+            check_elf(bundle / name, static=False)
     if has_lang and LANGUAGE_PLAN in files:
         admit_language_plan(bundle, manifest)
     if has_stdlib:
@@ -468,6 +475,31 @@ def _check_nodes_oracle(want_nodes, observed):
     return mismatches
 
 
+def _gnu_runtime_env(env, *, preload_py=False):
+    import sys
+    import sysconfig
+
+    candidates = ['/lib64/ld-linux-x86-64.so.2', *sorted(glob.glob('/nix/store/*glibc*/lib/ld-linux-x86-64.so.2'))]
+    ld_so = next((p for p in candidates if os.path.exists(p)), None)
+    if not ld_so:
+        raise ValueError('cannot locate ld-linux-x86-64.so.2 on Linux host')
+    lib_dirs = [str(Path(ld_so).parent)]
+    for gdir in sorted(glob.glob('/nix/store/*gcc*-lib/lib')):
+        if os.path.isdir(gdir) and gdir not in lib_dirs:
+            lib_dirs.append(gdir)
+    py_libdir = sysconfig.get_config_var('LIBDIR')
+    py_ldlib = sysconfig.get_config_var('LDLIBRARY')
+    if py_libdir and os.path.isdir(py_libdir) and py_libdir not in lib_dirs:
+        lib_dirs.append(py_libdir)
+    run_env = dict(env)
+    if preload_py and py_libdir and py_ldlib:
+        so_path = str(Path(py_libdir) / py_ldlib)
+        if os.path.exists(so_path):
+            run_env['LD_PRELOAD'] = so_path
+        run_env['PYTHONHOME'] = sys.prefix
+    return ld_so, ':'.join(lib_dirs), run_env
+
+
 def judge_language_av(row, bundle, output, work, env, tag):
     store = work / f'store-{tag}'
     store.mkdir(parents=True, exist_ok=True)
@@ -482,6 +514,13 @@ def judge_language_av(row, bundle, output, work, env, tag):
         'caps': row['caps'],
         'store_root': str(store),
     }
+    foreign = row.get('foreign')
+    if foreign is not None:
+        req['foreign'] = {
+            'kind': foreign['kind'],
+            'provider': foreign['provider'],
+            'artifact_root': str(bundle / 'providers' / foreign['provider']),
+        }
     project = row.get('project')
     if project is not None:
         req['project'] = {
@@ -493,8 +532,14 @@ def judge_language_av(row, bundle, output, work, env, tag):
     req['request_hash'] = hashlib.sha256(
         json.dumps(req, sort_keys=True, separators=(',', ':')).encode('utf-8')
     ).hexdigest()
+    if foreign is not None:
+        ld_so, lib_path, run_env = _gnu_runtime_env(env, preload_py=(foreign.get('provider') == 'py'))
+        argv = [ld_so, '--library-path', lib_path, str(bundle / AV_WORKER_GNU_BINARY), 'case-serve']
+    else:
+        run_env = env
+        argv = [bundle / AV_WORKER_BINARY, 'case-serve']
     code, stdout, stderr, elapsed = invoke(
-        [bundle / AV_WORKER_BINARY, 'case-serve'], work, env, 10,
+        argv, work, run_env, 10,
         input_bytes=(json.dumps(req) + '\n').encode('utf-8'),
     )
     mismatches = []
@@ -556,6 +601,15 @@ def judge_language_av(row, bundle, output, work, env, tag):
             diag = step['diag']
             mismatches.extend(_check_diagnostic_oracle(
                 comp, _corpus_stage(diag.get('stage')), diag.get('code'), diag.get('message')))
+    if row.get('error_kind'):
+        got_kind = (step.get('language_error') or {}).get('kind')
+        if got_kind != row['error_kind']:
+            mismatches.append(f'error_kind mismatch: expected {row["error_kind"]!r}, actual {got_kind!r}')
+    if row.get('error_span'):
+        got_span = (step.get('language_error') or {}).get('span') or step.get('source_span')
+        want_start, want_end = row['error_span']
+        if not got_span or got_span.get('start') != want_start or got_span.get('end') != want_end:
+            mismatches.append(f'error_span mismatch: expected {want_start}..{want_end}, actual {got_span!r}')
     return {
         'result': 'PASS' if not mismatches else 'FAIL',
         'wall_seconds': elapsed,

@@ -611,3 +611,16 @@ Windows x64，CPython 3.14.2，torch 2.14.0+cpu，rustc 1.98.0。
   - Aunix `av.parity.1124.csv-rfc4180` 语言包（`t02/bundle-csv`：412.72 MiB / 432,765,971 B，准备 179.46s，`tar | ssh` 23.4s，清单 `1bd3018b...`）：**2 PASS / 0 FAIL / 1 SKIP**（0.529s，`work_leftovers: []`），Neg 1 `exit 2`、Neg 2 `exit 1`。
   - Aunix `PLAN-1063` 路径 `--stage stdlib` 实跑复验（`t03/bundle-stdlib`：342.71 MiB / 359,359,802 B，准备 378.86s，`tar | ssh` 25.7s，清单 `ac35a921...`）：**13 PASS / 0 FAIL**（77.649s，`work_leftovers: []`，覆盖 `std1269_file_fs` 四端含 `ac-direct`、`std1269_text_char_math` 三端、`std1269_core_math_ac` 三端、`std1269_json_data` 三端）；`--stage hello`/`repl`/`tests` 全部 `exit 0`；与 [PLAN-1063](../../plans/archive/1063-ace-stdlib-linux-deferred-validation.md) 已交 `130/130 PASS` 实证一致。
   - Windows 同基面固定组（332.24s）：`ace-stdlib` PASS、`ace-abi` PASS、`case-ac-language-parity`（528/528 PASS）、`case-a2r-language-parity`（544/544 PASS）、`case-av-language-parity`（625/625 PASS，`av.parity.1124.csv-rfc4180` PASS）。
+
+## Linux Python 调用、上下文与值桥接覆盖（PLAN-1270 SD-01，2026-12-08）
+
+- **本批范围与契约边界**：
+  - `20_script/python-context.case.ad`（14 Case：16 启用 / 13 跳过）+ `20_script/python-mixed.case.ad`（11 Case：15 启用 / 9 跳过）= **25 Case / 31 三端启用 / 22 具名跳过 / 0 仅旧 VM Case**（`av` 25、`ac-direct` 3 + 22 跳过、`a2r` 3；另有 25 项 `a2py` 检查归属独立 A2PY 计划）。
+  - 22 项 `ac-direct` 具名跳过全部保留原 `PLAN-1164` 合同（`AC-SCOPE-PYTHON`，Python foreign provider `use.py` 超出直接原生 AC 范围，由 AV 与 A2PY 车道承接）。
+- **双平台实测（冻结代码提交 `49d83f4541`）**：
+  - Aunix 运行时基线：`PY_ENV=/nix/store/qkjn8a7px0sblbv1x3p7i1gf9q757p6q-python3-3.13.15-env`（`NIX_PATH=nixpkgs=/nix/store/vygrvdb4kblx4vhvhp7j3jvzskx4pnzk-source`，CPython `3.13.15` + `numpy` `2.4.4`）；独立 Aunix Python 预言机探测（`V-01..V-03` 及 `np.array` `len` 分派）通过（`ORACLE_PROBES_OK`）。
+  - Aunix `x86_64-unknown-linux-gnu` `av-worker-gnu` + `providers/py/out/libpy_bridge.so`（`dlopen`）+ `ac-direct`/`a2r` 静态 musl ELF 分两包实跑：**31 PASS / 0 FAIL / 22 SKIP**
+    （`bundle-py-context` 14 Case / 16 PASS / 0 FAIL / 13 SKIP、555.74 MiB、准备 97.42s、`tar | ssh` 35.59s、运行 2.738s、清单 `409675e9...`；
+    `bundle-py-mixed-frozen` 11 Case / 15 PASS / 0 FAIL / 9 SKIP、555.84 MiB / 582,844,297 B、准备 59.67s、`tar | ssh` 35.46s、运行 2.135s、清单 `1ff65ac6...`；
+    两包去重并集与 v2 清单 53 项三端检查逐行 1:1 一致，`work_leftovers: []`；`--stage hello` 4/4 `0.310s`、`--stage repl` 2/2 `0.585s`、`--stage tests` 11+2 `4.170s` 全部 `exit 0`；Neg 1 `exit 2`、Neg 2 `exit 1`）。
+  - Windows 同冻结提交固定组：`ace-python`（4.05s）、`case-ac-language-parity`（87.40s）、`case-a2r-language-parity`（62.62s）、`infra-fixed`（12.10s）全部 PASS；`case-av-language-parity` 本批 **25/25 PASS**（整组 624 PASS / 348 SKIP / 1724 NOT_RUN / 1 既有范围外 `PLAN-1271` torch ERROR：`py.float-args.1129.torch-lr-computed`）；`auto-bindgen` 18/18 PASS；`auto-lang-core` `test_cases::inventory` 7/7 PASS；`scripts/tests/test_fixed_groups.py -k linux_language` 7/7 PASS。

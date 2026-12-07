@@ -7,16 +7,28 @@ use auto_test_case::ir::ResolvedOracle;
 /// Debug string or an `is_some` boolean.
 pub(super) fn options_bindings(options: &Options) -> serde_json::Value {
     serde_json::json!({
-        "av":options.probe_av.as_ref().map(|v| serde_json::json!({
-            "entry":v.entry, "caps":v.caps, "session":v.session, "profile":v.profile,
-            "resource":v.resource.as_ref().map(|r| serde_json::json!({
-                "profile":r.profile, "max_steps":r.max_steps, "wall_ms":r.wall_ms,
-                "cancel_after_ms":r.cancel_after_ms,
-            })),
-            "invalidation":v.invalidation.as_ref().map(|d| serde_json::json!({
-                "stable_defs":d.stable_defs,"rebuilt_defs":d.rebuilt_defs,
-            })),
-        })),
+        "av":options.probe_av.as_ref().map(|v| {
+            let mut obj = serde_json::json!({
+                "entry":v.entry, "caps":v.caps, "session":v.session, "profile":v.profile,
+                "resource":v.resource.as_ref().map(|r| serde_json::json!({
+                    "profile":r.profile, "max_steps":r.max_steps, "wall_ms":r.wall_ms,
+                    "cancel_after_ms":r.cancel_after_ms,
+                })),
+                "invalidation":v.invalidation.as_ref().map(|d| serde_json::json!({
+                    "stable_defs":d.stable_defs,"rebuilt_defs":d.rebuilt_defs,
+                })),
+            });
+            if let Some(f) = &v.foreign {
+                obj["foreign"] = serde_json::json!({"kind": f.kind, "provider": f.provider});
+            }
+            if let Some(ek) = &v.error_kind {
+                obj["error_kind"] = serde_json::json!(ek);
+            }
+            if let Some((start, end)) = v.error_span {
+                obj["error_span"] = serde_json::json!([start, end]);
+            }
+            obj
+        }),
         "native":options.probe_mn.as_ref().map(|v| serde_json::json!({
             "entry":v.entry, "caps":v.caps, "session":v.session, "diagnostics":v.diagnostics,
             "resource":v.resource.as_ref().map(|r| serde_json::json!({
