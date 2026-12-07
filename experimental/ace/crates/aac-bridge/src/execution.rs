@@ -464,27 +464,49 @@ fn native_objects(
             .map_err(native_failure)?;
         }
     }
-    let has_lang_err = units.iter().any(|u| {
-        u.funcs.iter().any(|f| {
-            f.blocks.iter().any(|b| {
-                matches!(
-                    b.term,
-                    ace_av_core::mir::Terminator::LangFail { .. }
-                        | ace_av_core::mir::Terminator::Raise { .. }
-                        | ace_av_core::mir::Terminator::Invoke { .. }
-                )
+    let has_sched = ace_native::sched::module_has_sched_instructions(module);
+    let has_lang_err = has_sched
+        || units.iter().any(|u| {
+            u.funcs.iter().any(|f| {
+                f.blocks.iter().any(|b| {
+                    matches!(
+                        b.term,
+                        ace_av_core::mir::Terminator::LangFail { .. }
+                            | ace_av_core::mir::Terminator::Raise { .. }
+                            | ace_av_core::mir::Terminator::Invoke { .. }
+                    )
+                })
             })
-        })
-    });
+        });
+    let sched_callees: Vec<ace_native::collections_lower::CollSchedCallee> = if has_sched {
+        module
+            .funcs
+            .iter()
+            .map(|f| ace_native::collections_lower::CollSchedCallee {
+                symbol: ace_native::symbols::function_symbol(&module.owner, &f.name),
+                arity: module.sig_of(f.sig).map_or(0, |s| s.params.len()),
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
     let mut payload = Vec::new();
     let mut objects = Vec::with_capacity(units.len());
     for unit in &units {
         let object = if let Some(foreign) = foreign {
             emit::emit_foreign_unit_coff(unit, foreign)
         } else if mode == Mode::NativeHostedCollections {
-            ace_native::collections_lower::emit_hosted_unit_coff_language(unit, has_lang_err)
+            ace_native::collections_lower::emit_hosted_unit_coff_language_with_sched(
+                unit,
+                has_lang_err,
+                &sched_callees,
+            )
         } else if collections {
-            ace_native::collections_lower::emit_unit_coff_language(unit, has_lang_err)
+            ace_native::collections_lower::emit_unit_coff_language_with_sched(
+                unit,
+                has_lang_err,
+                &sched_callees,
+            )
         } else if stateful {
             emit::emit_program_unit_coff(unit)
         } else {
@@ -524,6 +546,7 @@ fn native_objects(
         bind_platform_ledger: mode == Mode::NativeHostedCollections && !module.host_imports.is_empty(),
         lang_error: collections && has_lang_err,
         lang_nonce,
+        sched_drain: collections && has_sched,
         ..Default::default()
     };
     let exit_mode = if lang_result_entry {

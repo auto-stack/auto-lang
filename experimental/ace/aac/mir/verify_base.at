@@ -42,6 +42,21 @@ use app.base_ir.global_take_instruction
 use app.base_ir.create_closure_instruction
 use app.base_ir.env_get_instruction
 use app.base_ir.call_closure_instruction
+use app.base_ir.sched_spawn_instruction
+use app.base_ir.sched_send_instruction
+use app.base_ir.sched_ask_instruction
+use app.base_ir.sched_reply_instruction
+use app.base_ir.sched_stop_instruction
+use app.base_ir.sched_sleep_instruction
+use app.base_ir.sched_await_instruction
+use app.base_ir.sched_go_instruction
+use app.base_ir.sched_recv_instruction
+use app.base_ir.sched_port_instruction
+use app.base_ir.sched_stopping_instruction
+use app.base_ir.sched_future_instruction
+use app.base_ir.sched_detach_instruction
+use app.base_ir.sched_singleton_instruction
+use app.base_ir.is_sched_instruction
 use app.base_ir.place_get_instruction
 use app.base_ir.variant_pack_instruction
 use app.base_ir.neg_detail
@@ -304,6 +319,12 @@ fn check_instruction(functions List<List<int>>, slots List<List<int>>, blocks Li
             let actual = lane_at(slots, owner, paged_get(operands, second + index))
             if (actual != paged_get(recs, shape + 6 + index * 2)) { return invalid_mir_type() }
             index = index + 1
+        }
+        return 0
+    }
+    if (is_sched_instruction(op)) {
+        if (op == sched_spawn_instruction() || op == sched_singleton_instruction() || op == sched_go_instruction()) {
+            if (first < 0 || first >= paged_len(functions) / function_stride()) { return invalid_mir_reference() }
         }
         return 0
     }
@@ -911,6 +932,32 @@ fn verify_initialization(owner int, locals int, functions List<List<int>>, block
                 if (op == call_closure_instruction()) {
                     let err = read_slot_error(paged_get(instrs, at + 3), slot_ids, values, moved)
                     if (err != 0) { return err }
+                }
+                if (op == sched_send_instruction() || op == sched_ask_instruction()) {
+                    let err1 = read_slot_error(paged_get(instrs, at + 3), slot_ids, values, moved)
+                    if (err1 != 0) { return err1 }
+                    let err2 = read_slot_error(paged_get(instrs, at + 4), slot_ids, values, moved)
+                    if (err2 != 0) { return err2 }
+                }
+                if (op == sched_reply_instruction() || op == sched_stop_instruction() || op == sched_sleep_instruction() || op == sched_future_instruction() || op == sched_detach_instruction() || op == sched_await_instruction()) {
+                    let err1 = read_slot_error(paged_get(instrs, at + 3), slot_ids, values, moved)
+                    if (err1 != 0) { return err1 }
+                }
+                if (op == sched_spawn_instruction() || op == sched_singleton_instruction() || op == sched_go_instruction()) {
+                    let begin = paged_get(instrs, at + 4)
+                    let count_args = paged_get(instrs, at + 5)
+                    var off = 0
+                    if (op != sched_go_instruction()) {
+                        let cap_err = read_slot_error(paged_get(operands, begin), slot_ids, values, moved)
+                        if (cap_err != 0) { return cap_err }
+                        off = 1
+                    }
+                    var i = 0
+                    for (i < count_args) {
+                        let err = read_slot_error(paged_get(operands, begin + off + i), slot_ids, values, moved)
+                        if (err != 0) { return err }
+                        i = i + 1
+                    }
                 }
                 if (op == call_instruction() || op == aggregate_instruction() || op == platform_call_instruction() || op == call_closure_instruction()) {
                     let begin = paged_get(instrs, at + 4)

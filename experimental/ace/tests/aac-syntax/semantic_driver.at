@@ -132,6 +132,9 @@ use app.domains.system_target
 use app.desugar_gen.gen_yield_outside_error
 use app.desugar_gen.gen_borrow_param_error
 use app.desugar_gen.gen_borrow_escape_error
+use app.desugar_sched.sched_singleton_error
+use app.desugar_sched.sched_capture_unsupported_error
+use app.desugar_sched.ds_has_sched_syntax
 use app.desugar_source.run_pre_desugar_pass
 use app.desugar_source.run_desugar_pass
 use app.desugar_source.desugar_assemble
@@ -426,6 +429,8 @@ fn diagnostic_name(code int) Str {
     if (code == gen_yield_outside_error()) { return "source.yield-outside-generator" }
     if (code == gen_borrow_param_error()) { return "source.generator-borrow-param" }
     if (code == gen_borrow_escape_error()) { return "source.generator-borrow-escape" }
+    if (code == sched_singleton_error()) { return "source.sched-singleton" }
+    if (code == sched_capture_unsupported_error()) { return "source.closure-capture-unsupported" }
     return "internal.semantic"
 }
 
@@ -688,6 +693,18 @@ fn observe(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<Li
             let document = checked_core_atom(pg, ast, links, src, roots, modules, declarations, uses, mappings, facts, types, layouts, fuel, deadline, errors, control, abc, entry_name, globals_out)
             if (document.len() == 0) {
                 return "ERROR " + diagnostic_name(errors.get( 1)) + " " + location(ast, errors.get( 0), bases) + "\n"
+            }
+            if (caps_stated()) {
+                var r = 0
+                for (r < row_count(ast)) {
+                    if (kind(pg, ast, r) == "ident") {
+                        let sp = spelling(src, ast, r)
+                        if (sp == "eprint" && !cap_granted("console.stderr")) {
+                            return "ERROR host.unauthorized 0 0..0\n"
+                        }
+                    }
+                    r = r + 1
+                }
             }
             if (hir_mode == "ct-mir") {
                 if (paged_len(src) > 60000) { return "ERROR os.write
@@ -1317,7 +1334,7 @@ fn run_desugar_rounds(pg List<int>, src List<List<int>>, ast List<List<int>>, ba
     if (first_res.len() > 0) { return first_res }
     var round = 1
     for (round < max_rounds) {
-        if (!is_pre && round > 1 && !has_unrewritten_mut_method(pg, new_ast)) { break }
+        if (!is_pre && round > 1 && !has_unrewritten_mut_method(pg, new_ast) && !ds_has_sched_syntax(pg, new_ast, new_src)) { break }
         var cur_src = paged_new()
         var cur_ast = paged_new()
         var cur_bases = paged_new()
@@ -1351,7 +1368,7 @@ fn pre_desugar_sources(pg List<int>, src List<List<int>>, ast List<List<int>>, b
 }
 
 fn desugar_mir_sources(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, new_src List<List<int>>, new_ast List<List<int>>, new_bases List<List<int>>, new_roots List<List<int>>, steps int, firsts List<List<int>>, nullable List<List<int>>) Str {
-    return run_desugar_rounds(pg, src, ast, bases, roots, new_src, new_ast, new_bases, new_roots, steps, firsts, nullable, false, 4)
+    return run_desugar_rounds(pg, src, ast, bases, roots, new_src, new_ast, new_bases, new_roots, steps, firsts, nullable, false, 6)
 }
 
 // Everything after compile-time expansion: the instance pass over the

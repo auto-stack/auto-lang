@@ -4,6 +4,7 @@
 // Returns "" when edits were applied, "none" when nothing needed desugaring.
 
 use app.desugar_gen.desugar_generators
+use app.desugar_sched.desugar_scheduler
 use app.paged.paged_get
 use app.paged.paged_len
 use app.paged.paged_new
@@ -2648,7 +2649,7 @@ fn desugar_attributes(pg List<int>, ast List<List<int>>, links List<List<int>>, 
             }
             vc = next_sibling(links, vc)
         }
-        if (!all_valid) { row = row + 1; continue }
+        if (!all_valid || str_contains(seen_attrs.clone(), "|async|") || str_contains(seen_attrs.clone(), "|single|")) { row = row + 1; continue }
         var with_params = ""
         var owner_node = -1
         var c = first_child(links, row)
@@ -5218,6 +5219,9 @@ fn desugar_stateful_filter(pg List<int>, ast List<List<int>>, links List<List<in
 pub fn run_desugar_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, mod_extras List<List<int>>, extras_arena List<List<int>>, fuel List<int>, deadline i64) int {
     let gen_status = desugar_generators(pg, ast, links, src, edits, arena, mod_extras, extras_arena, fuel, deadline)
     if (gen_status != 0) { return gen_status }
+    if (paged_len(edits) > 0 || paged_len(mod_extras) > 0) { return 0 }
+    let sched_status = desugar_scheduler(pg, ast, links, src, edits, arena, mod_extras, extras_arena, fuel, deadline)
+    if (sched_status != 0) { return sched_status }
     if (paged_len(edits) > 0 || paged_len(mod_extras) > 0) { return 0 }
     let sf_status = desugar_stateful_filter(pg, ast, links, src, edits, arena, fuel, deadline)
     if (sf_status != 0) { return sf_status }

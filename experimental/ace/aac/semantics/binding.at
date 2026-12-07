@@ -818,6 +818,41 @@ fn builtin_choice_ref(name Str) int {
 /// declared platform writes.
 pub fn console_print_ref() int { return -110 }
 pub fn console_eprint_ref() int { return -111 }
+
+pub fn sched_intrinsic_ref(name Str) int {
+    if (name == "__sched_spawn") { return -120 }
+    if (name == "__sched_singleton") { return -121 }
+    if (name == "__sched_go") { return -122 }
+    if (name == "__sched_send") { return -123 }
+    if (name == "__sched_ask") { return -124 }
+    if (name == "__sched_reply") { return -125 }
+    if (name == "__sched_stop") { return -126 }
+    if (name == "__sched_sleep") { return -127 }
+    if (name == "__sched_future") { return -128 }
+    if (name == "__sched_detach") { return -129 }
+    if (name == "__sched_recv") { return -130 }
+    if (name == "__sched_port") { return -131 }
+    if (name == "__sched_stopping") { return -132 }
+    if (name == "__sched_await") { return -133 }
+    if (name == "__sched_await_i32") { return -134 }
+    if (name == "__sched_await_u32") { return -135 }
+    if (name == "__sched_await_i64") { return -136 }
+    if (name == "__sched_await_u64") { return -137 }
+    if (name == "__sched_await_bool") { return -138 }
+    if (name == "__sched_await_str") { return -139 }
+    if (name == "__sched_await_f32") { return -140 }
+    if (name == "__sched_await_f64") { return -141 }
+    if (name == "__sched_await_char") { return -142 }
+    if (name == "__sched_await_void") { return -143 }
+    return bind_unresolved()
+}
+
+pub fn sched_intrinsic_kind(reference int) int {
+    if (reference <= -120 && reference >= -143) {
+        return -119 - reference
+    }
+    return 0
+}
 pub fn fail_ref() int { return -199 }
 pub fn rethrow_ref() int { return -198 }
 
@@ -951,6 +986,9 @@ fn bind_occurrences(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
                         target = console_print_name_ref(spelling(src, ast, row))
                     }
                     if (target == bind_unresolved()) {
+                        target = sched_intrinsic_ref(spelling(src, ast, row))
+                    }
+                    if (target == bind_unresolved()) {
                         target = platform_reference(spelling(src, ast, row))
                     }
                     if (target == bind_unresolved()) {
@@ -960,7 +998,7 @@ fn bind_occurrences(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
                 if (type_name && target == bind_unresolved()) {
                     target = -1
                 } else {
-                    if (target != self_ref() && target != fail_ref() && target != rethrow_ref() && external_signature(target) < 0 && platform_signature(target) < 0 && builtin_choice_kind(target) == 0 && type_prefix_kind(target) == 0 && console_print_kind(target) == 0) {
+                    if (target != self_ref() && target != fail_ref() && target != rethrow_ref() && external_signature(target) < 0 && platform_signature(target) < 0 && builtin_choice_kind(target) == 0 && type_prefix_kind(target) == 0 && console_print_kind(target) == 0 && sched_intrinsic_kind(target) == 0) {
                         if (target < 0) { return fail(errors, row, target) }
                         let cat = decl_category(declarations, target)
                         // PLAN-1142 T-05: writing an element through a `let`

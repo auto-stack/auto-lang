@@ -134,13 +134,18 @@ pub(crate) fn admit_layouts_lane(
         // here even without an aggregate capability.
         && !(m.profile == ace_av_core::contract::AV_CLOSURES_PROFILE
             && (hosted || !m.host_imports.is_empty()))
-        // PLAN-1252: closures units with Unit/Str/List/Variant types or LangFail/
-        // Raise/Invoke terminators belong to the collections lane.
+        // PLAN-1252: closures units with Unit/Str/List/Variant/Closure types,
+        // LangFail/Raise/Invoke terminators, EnvGet, or Sched* ops belong to
+        // the collections lane.
         && !(m.profile == ace_av_core::contract::AV_CLOSURES_PROFILE
             && (m.types.iter().any(|ty| {
                 matches!(
                     ty,
-                    MirType::Unit | MirType::Str | MirType::List(_) | MirType::Variant(_)
+                    MirType::Unit
+                        | MirType::Str
+                        | MirType::List(_)
+                        | MirType::Variant(_)
+                        | MirType::Closure(_)
                 )
             }) || m.funcs.iter().any(|f| {
                 f.blocks.iter().any(|b| {
@@ -149,7 +154,27 @@ pub(crate) fn admit_layouts_lane(
                         Terminator::LangFail { .. }
                             | Terminator::Raise { .. }
                             | Terminator::Invoke { .. }
-                    )
+                    ) || b.instrs.iter().any(|i| {
+                        matches!(
+                            i,
+                            MirInstr::EnvGet { .. }
+                                | MirInstr::CreateClosure { .. }
+                                | MirInstr::CallClosure { .. }
+                                | MirInstr::SchedSpawn { .. }
+                                | MirInstr::SchedSend { .. }
+                                | MirInstr::SchedAsk { .. }
+                                | MirInstr::SchedReply { .. }
+                                | MirInstr::SchedStop { .. }
+                                | MirInstr::SchedSleep { .. }
+                                | MirInstr::SchedAwait { .. }
+                                | MirInstr::SchedGo { .. }
+                                | MirInstr::SchedRecv { .. }
+                                | MirInstr::SchedPort { .. }
+                                | MirInstr::SchedStopping { .. }
+                                | MirInstr::SchedFuture { .. }
+                                | MirInstr::SchedDetach { .. }
+                        )
+                    })
                 })
             })))
         // PLAN-1142 T-04: a module cell without a scalar carrier (text, a
@@ -368,6 +393,21 @@ pub(crate) fn admit_layouts_lane(
                     // PLAN-1163 (T-03): console/1 print — formatted by the
                     // runtime helpers above.
                     | MirInstr::HostCall { .. }
+                    // PLAN-1252: capturing closure env + cooperative scheduler ops
+                    | MirInstr::EnvGet { .. }
+                    | MirInstr::SchedSpawn { .. }
+                    | MirInstr::SchedSend { .. }
+                    | MirInstr::SchedAsk { .. }
+                    | MirInstr::SchedReply { .. }
+                    | MirInstr::SchedStop { .. }
+                    | MirInstr::SchedSleep { .. }
+                    | MirInstr::SchedAwait { .. }
+                    | MirInstr::SchedGo { .. }
+                    | MirInstr::SchedRecv { .. }
+                    | MirInstr::SchedPort { .. }
+                    | MirInstr::SchedStopping { .. }
+                    | MirInstr::SchedFuture { .. }
+                    | MirInstr::SchedDetach { .. }
             ) {
                 return Err(unsupported(
                     "instruction",
@@ -472,9 +512,15 @@ fn signature_for(count: usize, call_conv: CallConv) -> Signature {
     }
 }
 
+#[derive(Clone, Debug)]
+pub struct CollSchedCallee {
+    pub symbol: String,
+    pub arity: usize,
+}
+
 pub fn emit_unit_coff(m: &MirModule) -> Result<emit::UnitObject, MnError> {
     let layouts = admit_layouts(m)?;
-    emit_admitted(m, &layouts, emit::make_isa()?, crate::mn_target::MnOsTarget::WinMsvc, false)
+    emit_admitted(m, &layouts, emit::make_isa()?, crate::mn_target::MnOsTarget::WinMsvc, false, &[])
 }
 
 /// PLAN-1170 T-03 (D-1170-04): the ordinary-language route's unit object.
@@ -483,25 +529,55 @@ pub fn emit_unit_coff(m: &MirModule) -> Result<emit::UnitObject, MnError> {
 /// link's language-error record. `false` is the frozen emission, byte for
 /// byte.
 pub fn emit_unit_coff_language(m: &MirModule, lang_err: bool) -> Result<emit::UnitObject, MnError> {
+    emit_unit_coff_language_with_sched(m, lang_err, &[])
+}
+
+pub fn emit_unit_coff_language_with_sched(
+    m: &MirModule,
+    lang_err: bool,
+    sched_callees: &[CollSchedCallee],
+) -> Result<emit::UnitObject, MnError> {
     let layouts = admit_layouts_lane(m, false, true)?;
-    emit_admitted(m, &layouts, emit::make_isa()?, crate::mn_target::MnOsTarget::WinMsvc, lang_err)
+    emit_admitted(
+        m,
+        &layouts,
+        emit::make_isa()?,
+        crate::mn_target::MnOsTarget::WinMsvc,
+        lang_err,
+        sched_callees,
+    )
 }
 
 /// PLAN-1181: Linux System V ELF counterpart of `emit_unit_coff_language`.
 pub fn emit_unit_elf_language(m: &MirModule, lang_err: bool) -> Result<emit::UnitObject, MnError> {
     let layouts = admit_layouts(m)?;
     let target = crate::mn_target::MnOsTarget::LinuxGnu;
-    emit_admitted(m, &layouts, emit::make_isa_for(target)?, target, lang_err)
+    emit_admitted(m, &layouts, emit::make_isa_for(target)?, target, lang_err, &[])
 }
 
 pub fn emit_hosted_unit_coff(m: &MirModule) -> Result<emit::UnitObject, MnError> {
     let layouts = admit_layouts_lane(m, true, false)?;
-    emit_admitted(m, &layouts, emit::make_isa_speed()?, crate::mn_target::MnOsTarget::WinMsvc, false)
+    emit_admitted(m, &layouts, emit::make_isa_speed()?, crate::mn_target::MnOsTarget::WinMsvc, false, &[])
 }
 
 pub fn emit_hosted_unit_coff_language(m: &MirModule, lang_err: bool) -> Result<emit::UnitObject, MnError> {
+    emit_hosted_unit_coff_language_with_sched(m, lang_err, &[])
+}
+
+pub fn emit_hosted_unit_coff_language_with_sched(
+    m: &MirModule,
+    lang_err: bool,
+    sched_callees: &[CollSchedCallee],
+) -> Result<emit::UnitObject, MnError> {
     let layouts = admit_layouts_lane(m, true, true)?;
-    emit_admitted(m, &layouts, emit::make_isa_speed()?, crate::mn_target::MnOsTarget::WinMsvc, lang_err)
+    emit_admitted(
+        m,
+        &layouts,
+        emit::make_isa_speed()?,
+        crate::mn_target::MnOsTarget::WinMsvc,
+        lang_err,
+        sched_callees,
+    )
 }
 pub(crate) fn emit_checked(checked: &CheckedCollectionUnit) -> Result<emit::UnitObject, MnError> {
     emit_admitted(
@@ -510,6 +586,7 @@ pub(crate) fn emit_checked(checked: &CheckedCollectionUnit) -> Result<emit::Unit
         emit::make_isa()?,
         crate::mn_target::MnOsTarget::WinMsvc,
         false,
+        &[],
     )
 }
 fn emit_admitted(
@@ -518,6 +595,7 @@ fn emit_admitted(
     isa: cranelift_codegen::isa::OwnedTargetIsa,
     target: crate::mn_target::MnOsTarget,
     lang_err: bool,
+    sched_callees: &[CollSchedCallee],
 ) -> Result<emit::UnitObject, MnError> {
     let call_conv = target.call_conv();
     let mut om = ObjectModule::new(
@@ -607,6 +685,8 @@ fn emit_admitted(
             lang_under_invoke: false,
             lang_frame: Some(frame),
             lang_raise: None,
+            sched_callees,
+            sched_callee_refs: BTreeMap::new(),
         };
         // PLAN-1170 T-03: a language-error unit stages the index-error
         // message in five cells past the frame's own two.
@@ -674,7 +754,16 @@ fn emit_admitted(
             for instruction in &f.blocks[bi].instrs {
                 let is_call = matches!(
                     instruction,
-                    MirInstr::Call { .. } | MirInstr::CallClosure { .. }
+                    MirInstr::Call { .. }
+                        | MirInstr::CallClosure { .. }
+                        | MirInstr::SchedSpawn { .. }
+                        | MirInstr::SchedSend { .. }
+                        | MirInstr::SchedAsk { .. }
+                        | MirInstr::SchedReply { .. }
+                        | MirInstr::SchedStop { .. }
+                        | MirInstr::SchedDetach { .. }
+                        | MirInstr::SchedAwait { .. }
+                        | MirInstr::SchedRecv { .. }
                 );
                 lower.instruction(instruction)?;
                 if is_call && lower.lang_err.is_some() && !lower.lang_under_invoke {
@@ -866,6 +955,8 @@ struct Lower<'a, 'b> {
     /// first use): leave the frame, then answer zero values.
     lang_frame: Option<Value>,
     lang_raise: Option<Block>,
+    sched_callees: &'b [CollSchedCallee],
+    sched_callee_refs: BTreeMap<u32, FuncRef>,
 }
 
 /// PLAN-1170 T-03: does the (whole) program carry a language-error edge? A
@@ -1112,6 +1203,52 @@ impl Lower<'_, '_> {
         }
         self.fb.switch_to_block(next);
         Ok(())
+    }
+
+    fn coll_sched_callee(&mut self, callee: u32) -> Result<(Value, usize), MnError> {
+        let info = self
+            .sched_callees
+            .get(callee as usize)
+            .ok_or_else(|| {
+                unsupported(
+                    "sched-callee",
+                    format!("scheduler callee index {callee} out of range"),
+                )
+            })?
+            .clone();
+        let func_ref = if let Some(r) = self.sched_callee_refs.get(&callee) {
+            *r
+        } else {
+            let sig = signature_for(info.arity, self.call_conv);
+            let id = self
+                .om
+                .declare_function(&info.symbol, Linkage::Import, &sig)
+                .map_err(backend)?;
+            let r = self.om.declare_func_in_func(id, self.fb.func);
+            self.sched_callee_refs.insert(callee, r);
+            r
+        };
+        let addr = self.fb.ins().func_addr(types::I64, func_ref);
+        Ok((addr, info.arity))
+    }
+
+    fn coll_sched_arg_ptrs(&mut self, args: &[SlotId]) -> (Value, usize) {
+        if args.is_empty() {
+            return (self.i64(0), 0);
+        }
+        let slot = self.fb.create_sized_stack_slot(StackSlotData::new(
+            StackSlotKind::ExplicitSlot,
+            (args.len() * 8) as u32,
+            3,
+        ));
+        let base = self.fb.ins().stack_addr(types::I64, slot, 0);
+        for (i, a) in args.iter().enumerate() {
+            let ptr = self.addr(*a);
+            self.fb
+                .ins()
+                .store(MemFlags::new(), ptr, base, (i * 8) as i32);
+        }
+        (base, args.len())
     }
 
     fn lang_raise_block(&mut self) -> Block {
@@ -2383,23 +2520,204 @@ impl Lower<'_, '_> {
                 let CalleeRef::Import(i) = callee else {
                     return Err(unsupported("callee", "closure creation must use imports"));
                 };
-                if !captures.is_empty() {
-                    return Err(unsupported(
-                        "instruction",
-                        "capturing closures await the mn closure-env unit (PLAN-972)",
-                    ));
-                }
                 let f = self.import_refs[*i as usize];
-                let addr = self.fb.ins().func_addr(types::I64, f);
-                self.word_to(*dst, addr);
+                let fn_addr = self.fb.ins().func_addr(types::I64, f);
+                if captures.is_empty() {
+                    self.word_to(*dst, fn_addr);
+                } else {
+                    let prep_slot = self.fb.create_sized_stack_slot(StackSlotData::new(
+                        StackSlotKind::ExplicitSlot,
+                        8,
+                        3,
+                    ));
+                    let prep_out = self.fb.ins().stack_addr(types::I64, prep_slot, 0);
+                    let cap_len = self.i64(captures.len() as i64);
+                    let zero = self.i64(0);
+                    self.checked(
+                        "mn_coll_env_prepare",
+                        &[
+                            (prep_out, types::I64),
+                            (cap_len, types::I64),
+                            (fn_addr, types::I64),
+                            (zero, types::I64),
+                            (zero, types::I64),
+                        ],
+                    )?;
+                    let prep = self.fb.ins().load(types::I64, MemFlags::new(), prep_out, 0);
+                    for (idx, cap) in captures.iter().enumerate() {
+                        let helper = if cap.kind == CaptureKind::Move {
+                            "mn_coll_env_stage_move"
+                        } else {
+                            "mn_coll_env_stage_clone"
+                        };
+                        let idx_v = self.i64(idx as i64);
+                        let src_v = self.addr(cap.src);
+                        self.checked(
+                            helper,
+                            &[
+                                (prep, types::I64),
+                                (idx_v, types::I64),
+                                (src_v, types::I64),
+                            ],
+                        )?;
+                    }
+                    let dst_v = self.addr(*dst);
+                    self.checked(
+                        "mn_coll_env_commit",
+                        &[(dst_v, types::I64), (prep, types::I64)],
+                    )?;
+                }
             }
             CallClosure { dst, closure, args } => {
-                let ptr = self.bits(*closure);
+                let prev_env_slot = self.fb.create_sized_stack_slot(StackSlotData::new(
+                    StackSlotKind::ExplicitSlot,
+                    8,
+                    3,
+                ));
+                let prev_env_addr = self.fb.ins().stack_addr(types::I64, prev_env_slot, 0);
+                let closure_addr = self.addr(*closure);
+                let fn_ptr = self
+                    .call(
+                        "mn_coll_closure_enter",
+                        &[(closure_addr, types::I64), (prev_env_addr, types::I64)],
+                        Some(types::I64),
+                    )?
+                    .unwrap();
                 let mut pointers: Vec<_> = args.iter().map(|s| self.addr(*s)).collect();
                 pointers.push(self.addr(*dst));
                 let sig = signature_for(args.len(), self.call_conv);
                 let sigref = self.fb.func.import_signature(sig);
-                self.fb.ins().call_indirect(sigref, ptr, &pointers);
+                self.fb.ins().call_indirect(sigref, fn_ptr, &pointers);
+                let prev_env = self
+                    .fb
+                    .ins()
+                    .load(types::I64, MemFlags::new(), prev_env_addr, 0);
+                self.call(
+                    "mn_coll_closure_leave",
+                    &[(closure_addr, types::I64), (prev_env, types::I64)],
+                    None,
+                )?;
+            }
+            EnvGet { dst, field } => {
+                let dst_v = self.addr(*dst);
+                let field_v = self.i64(*field as i64);
+                self.checked(
+                    "mn_coll_cur_env_get",
+                    &[(dst_v, types::I64), (field_v, types::I64)],
+                )?;
+            }
+            SchedSpawn {
+                callee,
+                capacity,
+                args,
+                dst,
+                singleton,
+            } => {
+                let (fn_addr, arity) = self.coll_sched_callee(*callee)?;
+                let (args_ptrs, _) = self.coll_sched_arg_ptrs(args);
+                let cap = self.scalar(*capacity);
+                let sing = self.i32(*singleton as i32);
+                let dst_addr = self.addr(*dst);
+                let arity_v = self.i32(arity as i32);
+                self.call(
+                    "mn_coll_sched_spawn",
+                    &[
+                        (dst_addr, types::I64),
+                        (fn_addr, types::I64),
+                        (arity_v, types::I32),
+                        (cap, types::I32),
+                        (args_ptrs, types::I64),
+                        (sing, types::I32),
+                    ],
+                    Some(types::I32),
+                )?;
+            }
+            SchedGo { callee, args } => {
+                let (fn_addr, arity) = self.coll_sched_callee(*callee)?;
+                let (args_ptrs, _) = self.coll_sched_arg_ptrs(args);
+                let arity_v = self.i32(arity as i32);
+                self.call(
+                    "mn_coll_sched_go",
+                    &[
+                        (fn_addr, types::I64),
+                        (arity_v, types::I32),
+                        (args_ptrs, types::I64),
+                    ],
+                    Some(types::I32),
+                )?;
+            }
+            SchedSend { handle, msg } => {
+                let h = self.scalar(*handle);
+                let m = self.addr(*msg);
+                self.call(
+                    "mn_coll_sched_send",
+                    &[(h, types::I32), (m, types::I64)],
+                    Some(types::I32),
+                )?;
+            }
+            SchedAsk { handle, msg, dst } => {
+                let h = self.scalar(*handle);
+                let m = self.addr(*msg);
+                let d = self.addr(*dst);
+                self.call(
+                    "mn_coll_sched_ask",
+                    &[(d, types::I64), (h, types::I32), (m, types::I64)],
+                    Some(types::I32),
+                )?;
+            }
+            SchedReply { value } => {
+                let v = self.addr(*value);
+                self.call("mn_coll_sched_reply", &[(v, types::I64)], Some(types::I32))?;
+            }
+            SchedStop { handle } => {
+                let h = self.scalar(*handle);
+                self.call("mn_coll_sched_stop", &[(h, types::I32)], Some(types::I32))?;
+            }
+            SchedSleep { ms } => {
+                let v = self.scalar(*ms);
+                self.call("mn_coll_sched_sleep", &[(v, types::I32)], Some(types::I32))?;
+            }
+            SchedFuture { closure, dst } => {
+                let d = self.addr(*dst);
+                let c = self.addr(*closure);
+                self.call(
+                    "mn_coll_sched_future",
+                    &[(d, types::I64), (c, types::I64)],
+                    Some(types::I32),
+                )?;
+            }
+            SchedDetach { future } => {
+                let f = self.scalar(*future);
+                self.call(
+                    "mn_coll_sched_detach",
+                    &[(f, types::I32)],
+                    Some(types::I32),
+                )?;
+            }
+            SchedAwait { future, dst } => {
+                let d = self.addr(*dst);
+                let f = self.scalar(*future);
+                self.call(
+                    "mn_coll_sched_await",
+                    &[(d, types::I64), (f, types::I32)],
+                    Some(types::I32),
+                )?;
+            }
+            SchedRecv { dst } => {
+                let d = self.addr(*dst);
+                self.call("mn_coll_sched_recv", &[(d, types::I64)], Some(types::I32))?;
+            }
+            SchedPort { dst } => {
+                let d = self.addr(*dst);
+                self.call("mn_coll_sched_port", &[(d, types::I64)], Some(types::I32))?;
+            }
+            SchedStopping { dst } => {
+                let d = self.addr(*dst);
+                self.call(
+                    "mn_coll_sched_stopping",
+                    &[(d, types::I64)],
+                    Some(types::I32),
+                )?;
             }
             Bin { op, dst, lhs, rhs } => self.binary(*op, *dst, *lhs, *rhs)?,
             Un { op, dst, operand } => {
@@ -2875,6 +3193,7 @@ pub struct WrapperKnobs {
     /// PLAN-1164: per-request language-lane nonce installed via
     /// `mn_coll_set_lang_nonce` before `entry` (0 outside the language lane).
     pub lang_nonce: u64,
+    pub sched_drain: bool,
 }
 
 /// Adapt the collection internal out-cell ABI to the unchanged zero-argument
@@ -3340,8 +3659,51 @@ fn emit_wrapper(
             fb.ins()
                 .call(bind_ref, &[st_addr, xf_addr, fd_addr, al_addr]);
         }
+        if knobs.sched_drain {
+            let le_addr = if knobs.lang_error {
+                let sig = Signature {
+                    call_conv,
+                    params: vec![],
+                    returns: vec![AbiParam::new(types::I64)],
+                };
+                let f = om
+                    .declare_function(
+                        crate::console::LANG_ERROR_SYMBOL,
+                        Linkage::Import,
+                        &sig,
+                    )
+                    .map_err(backend)?;
+                let r = om.declare_func_in_func(f, fb.func);
+                let call = fb.ins().call(r, &[]);
+                fb.inst_results(call)[0]
+            } else {
+                fb.ins().iconst(types::I64, 0)
+            };
+            let init_sig = Signature {
+                call_conv,
+                params: vec![AbiParam::new(types::I64)],
+                returns: vec![],
+            };
+            let init_id = om
+                .declare_function("mn_coll_sched_init", Linkage::Import, &init_sig)
+                .map_err(backend)?;
+            let init_ref = om.declare_func_in_func(init_id, fb.func);
+            fb.ins().call(init_ref, &[le_addr]);
+        }
         let r = om.declare_func_in_func(entry, fb.func);
         fb.ins().call(r, &[out]);
+        if knobs.sched_drain {
+            let drain_sig = Signature {
+                call_conv,
+                params: vec![],
+                returns: vec![],
+            };
+            let drain_id = om
+                .declare_function("mn_coll_sched_drain", Linkage::Import, &drain_sig)
+                .map_err(backend)?;
+            let drain_ref = om.declare_func_in_func(drain_id, fb.func);
+            fb.ins().call(drain_ref, &[]);
+        }
         // PLAN-1170 T-03: an uncaught language error prints its marker line
         // here (the record clears); the process still leaves through the
         // lane's own exit audit below, with the language-error exit (73).

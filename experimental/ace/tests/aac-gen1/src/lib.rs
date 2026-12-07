@@ -118,6 +118,7 @@ pub fn native_bridge_route_module_with_cells(
         });
         let needs_collections = entry_is_nonscalar
             || cap_needs_collections
+            || ace_native::sched::module_has_sched_instructions(module)
             || module.funcs.iter().any(|f| {
             f.slots.iter().any(|s| {
                 matches!(
@@ -137,6 +138,7 @@ pub fn native_bridge_route_module_with_cells(
                             i,
                             MirInstr::CreateClosure { .. }
                                 | MirInstr::CallClosure { .. }
+                                | MirInstr::EnvGet { .. }
                                 | MirInstr::ListNew { .. }
                                 | MirInstr::VariantPack { .. }
                                 | MirInstr::VariantSwitch { .. }
@@ -274,6 +276,7 @@ pub fn gen1_modules() -> Vec<(String, String)> {
         ("cte.at".into(), include_str!("../../../aac/semantics/cte/cte.at").into()),
         ("domains.at".into(), include_str!("../../../aac/semantics/domains/domains.at").into()),
         ("desugar_gen.at".into(), include_str!("../../../aac/semantics/desugar_gen.at").into()),
+        ("desugar_sched.at".into(), include_str!("../../../aac/semantics/desugar_sched.at").into()),
         ("desugar_source.at".into(), include_str!("../../../aac/semantics/desugar_source.at").into()),
         ("instances_core.at".into(), include_str!("../../../aac/semantics/instances/instances_core.at").into()),
         ("instances_solve.at".into(), include_str!("../../../aac/semantics/instances/instances_solve.at").into()),

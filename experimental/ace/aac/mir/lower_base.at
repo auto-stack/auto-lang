@@ -66,6 +66,34 @@ use app.base_ir.char_to_codepoint_instruction
 use app.base_ir.char_from_codepoint_instruction
 use app.base_ir.str_from_char_instruction
 use app.base_ir.text_display_instruction
+use app.base_ir.sched_spawn_instruction
+use app.base_ir.sched_send_instruction
+use app.base_ir.sched_ask_instruction
+use app.base_ir.sched_reply_instruction
+use app.base_ir.sched_stop_instruction
+use app.base_ir.sched_sleep_instruction
+use app.base_ir.sched_await_instruction
+use app.base_ir.sched_go_instruction
+use app.base_ir.sched_recv_instruction
+use app.base_ir.sched_port_instruction
+use app.base_ir.sched_stopping_instruction
+use app.base_ir.sched_future_instruction
+use app.base_ir.sched_detach_instruction
+use app.base_ir.sched_singleton_instruction
+use app.core_ops.sched_spawn_op
+use app.core_ops.sched_singleton_op
+use app.core_ops.sched_go_op
+use app.core_ops.sched_send_op
+use app.core_ops.sched_ask_op
+use app.core_ops.sched_reply_op
+use app.core_ops.sched_stop_op
+use app.core_ops.sched_sleep_op
+use app.core_ops.sched_future_op
+use app.core_ops.sched_detach_op
+use app.core_ops.sched_await_op
+use app.core_ops.sched_recv_op
+use app.core_ops.sched_port_op
+use app.core_ops.sched_stopping_op
 use app.core_ops.char_from_codepoint_op
 use app.core_ops.text_from_char_op
 use app.core_ops.text_display_op
@@ -481,9 +509,9 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
                 push_expr(work, lhs, 0, 0, 0)
                 continue
             }
-            if (op != create_closure_op() && op != call_op() && op != global_take_op() && op != call_closure_op() && op != platform_call_op() && !binary_op(op) && op != record_constructor_op() && op != record_field_op() && op != record_view_op() && op != text_literal_op() && op != text_length_op() && op != char_at_op() && op != char_to_codepoint_op() && op != len_bytes_op() && op != clone_op() && op != str_upper_op() && op != str_lower_op() && op != slice_op() && op != list_len_op() && op != list_new_op() && op != list_get_op() && op != list_push_op() && op != list_set_op() && op != list_insert_op() && op != field_set_op() && op != option_none_op() && op != option_some_op() && op != list_remove_op() && op != env_get_op() && op != not_op() && op != neg_op() && op != char_from_codepoint_op() && op != text_from_char_op() && op != text_to_owned_op() && op != text_display_op() && op != console_print_op() && op != console_eprint_op() && op != result_ok_pack_op() && op != result_err_pack_op() && op != result_ok_guard_op() && op != result_err_guard_op() && op != result_ok_project_op() && op != result_err_project_op() && !enum_pack_form(op) && !enum_guard_form(op) && !enum_project_form(op)) { return outside_base_profile() }
+            if (op != create_closure_op() && op != call_op() && op != global_take_op() && op != call_closure_op() && op != platform_call_op() && !binary_op(op) && op != record_constructor_op() && op != record_field_op() && op != record_view_op() && op != text_literal_op() && op != text_length_op() && op != char_at_op() && op != char_to_codepoint_op() && op != len_bytes_op() && op != clone_op() && op != str_upper_op() && op != str_lower_op() && op != slice_op() && op != list_len_op() && op != list_new_op() && op != list_get_op() && op != list_push_op() && op != list_set_op() && op != list_insert_op() && op != field_set_op() && op != option_none_op() && op != option_some_op() && op != list_remove_op() && op != env_get_op() && op != not_op() && op != neg_op() && op != char_from_codepoint_op() && op != text_from_char_op() && op != text_to_owned_op() && op != text_display_op() && op != console_print_op() && op != console_eprint_op() && op != result_ok_pack_op() && op != result_err_pack_op() && op != result_ok_guard_op() && op != result_err_guard_op() && op != result_ok_project_op() && op != result_err_project_op() && !enum_pack_form(op) && !enum_guard_form(op) && !enum_project_form(op) && !(op >= sched_spawn_op() && op <= sched_stopping_op())) { return outside_base_profile() }
             push_expr(work, expr, 1, paged_len(results), 0)
-            if (op == list_new_op() || op == option_none_op() || op == global_take_op()) { continue }
+            if (op == list_new_op() || op == option_none_op() || op == global_take_op() || op == sched_recv_op() || op == sched_port_op() || op == sched_stopping_op()) { continue }
             if (op == record_view_op()) {
                 // Borrow views fold to their base expression (the owned
                 // value satisfies the borrowed-view position directly).
@@ -512,8 +540,10 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
             index_range(views, argument_index(), expr, range)
             let count = range.get(1)
             if (!account(fuel, deadline, count)) { return bind_budget() }
+            var min_k = 0
+            if (op == sched_go_op() || op == sched_spawn_op() || op == sched_singleton_op()) { min_k = 1 }
             var k = count
-            for (k > 0) {
+            for (k > min_k) {
                 k = k - 1
                 let at = paged_get(views, range.get(0) + k)
                 push_expr(work, paged_get(args, at + 1), 0, 0, 0)
@@ -888,6 +918,98 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
             for (paged_len(results) > first) { paged_pop(results) }
             paged_push(results, written)
             continue
+        }
+        if (op >= sched_spawn_op() && op <= sched_stopping_op()) {
+            if (op == sched_spawn_op() || op == sched_singleton_op()) {
+                let target = indexed_id(views, function_index(), data, function_stride(), fuel, deadline)
+                if (target < 0) { return target }
+                if (paged_len(results) - first < 1) { return invalid_mir_reference() }
+                let cap_slot = paged_get(results, first)
+                let count = paged_len(results) - first - 1
+                let begin = paged_len(operands)
+                paged_push(operands, cap_slot)
+                var i = 0
+                for (i < count) {
+                    paged_push(operands, paged_get(results, first + 1 + i))
+                    i = i + 1
+                }
+                let dst = temp_slot(slots, owner, integer_type(), spare, bound)
+                var instr = sched_spawn_instruction()
+                if (op == sched_singleton_op()) { instr = sched_singleton_instruction() }
+                add_instruction(instrs, block, instr, dst, target, begin, count, expr)
+                for (paged_len(results) > first) { paged_pop(results) }
+                paged_push(results, dst)
+                continue
+            }
+            if (op == sched_go_op()) {
+                let target = indexed_id(views, function_index(), data, function_stride(), fuel, deadline)
+                if (target < 0) { return target }
+                let count = paged_len(results) - first
+                var begin = -1
+                if (count > 0) {
+                    begin = paged_len(operands)
+                    var i = 0
+                    for (i < count) {
+                        paged_push(operands, paged_get(results, first + i))
+                        i = i + 1
+                    }
+                }
+                let dst = temp_slot(slots, owner, integer_type(), spare, bound)
+                add_instruction(instrs, block, sched_go_instruction(), dst, target, begin, count, expr)
+                for (paged_len(results) > first) { paged_pop(results) }
+                paged_push(results, dst)
+                continue
+            }
+            if (op == sched_send_op() || op == sched_ask_op()) {
+                if (paged_len(results) - first != 2) { return invalid_mir_reference() }
+                let handle = paged_get(results, first)
+                let msg = paged_get(results, first + 1)
+                let dst = temp_slot(slots, owner, integer_type(), spare, bound)
+                var instr = sched_send_instruction()
+                if (op == sched_ask_op()) { instr = sched_ask_instruction() }
+                add_instruction(instrs, block, instr, dst, handle, msg, -1, expr)
+                for (paged_len(results) > first) { paged_pop(results) }
+                paged_push(results, dst)
+                continue
+            }
+            if (op == sched_reply_op() || op == sched_stop_op() || op == sched_sleep_op() || op == sched_detach_op() || op == sched_future_op()) {
+                if (paged_len(results) - first != 1) { return invalid_mir_reference() }
+                let val = paged_get(results, first)
+                let dst = temp_slot(slots, owner, integer_type(), spare, bound)
+                var instr = sched_reply_instruction()
+                if (op == sched_stop_op()) { instr = sched_stop_instruction() }
+                if (op == sched_sleep_op()) { instr = sched_sleep_instruction() }
+                if (op == sched_detach_op()) { instr = sched_detach_instruction() }
+                if (op == sched_future_op()) { instr = sched_future_instruction() }
+                add_instruction(instrs, block, instr, dst, val, -1, -1, expr)
+                for (paged_len(results) > first) { paged_pop(results) }
+                paged_push(results, dst)
+                continue
+            }
+            if (op == sched_await_op()) {
+                if (paged_len(results) - first != 1) { return invalid_mir_reference() }
+                let future = paged_get(results, first)
+                var dst_lane = lane
+                if (dst_lane == unit_type()) { dst_lane = integer_type() }
+                let dst = temp_slot(slots, owner, dst_lane, spare, bound)
+                add_instruction(instrs, block, sched_await_instruction(), dst, future, -1, -1, expr)
+                let inv_st = emit_invoke_if_guarded(owner, current, slots, blocks, instrs, try_ctx, active_hir, block_parents, view_locals, paged_new(), expr)
+                if (inv_st != 0) { return inv_st }
+                for (paged_len(results) > first) { paged_pop(results) }
+                paged_push(results, dst)
+                continue
+            }
+            if (op == sched_recv_op() || op == sched_port_op() || op == sched_stopping_op()) {
+                if (paged_len(results) != first) { return invalid_mir_reference() }
+                let dst = temp_slot(slots, owner, lane, spare, bound)
+                var instr = sched_recv_instruction()
+                if (op == sched_port_op()) { instr = sched_port_instruction() }
+                if (op == sched_stopping_op()) { instr = sched_stopping_instruction() }
+                add_instruction(instrs, block, instr, dst, -1, -1, -1, expr)
+                paged_push(results, dst)
+                continue
+            }
+            return outside_base_profile()
         }
         if (op == char_to_codepoint_op() || op == char_from_codepoint_op() || op == text_from_char_op() || op == text_display_op()) {
             let dst = temp_slot(slots, owner, lane, spare, bound)

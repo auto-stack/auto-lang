@@ -124,6 +124,24 @@ pub fn char_to_codepoint_instruction() int { return 26 }
 pub fn char_from_codepoint_instruction() int { return 27 }
 pub fn str_from_char_instruction() int { return 76 }
 pub fn text_display_instruction() int { return 0x3F }
+pub fn sched_spawn_instruction() int { return 0x41 }
+pub fn sched_send_instruction() int { return 0x42 }
+pub fn sched_ask_instruction() int { return 0x43 }
+pub fn sched_reply_instruction() int { return 0x44 }
+pub fn sched_stop_instruction() int { return 0x45 }
+pub fn sched_sleep_instruction() int { return 0x46 }
+pub fn sched_await_instruction() int { return 0x47 }
+pub fn sched_go_instruction() int { return 0x48 }
+pub fn sched_recv_instruction() int { return 0x49 }
+pub fn sched_port_instruction() int { return 0x4A }
+pub fn sched_stopping_instruction() int { return 0x4B }
+pub fn sched_future_instruction() int { return 0x54 }
+pub fn sched_detach_instruction() int { return 0x55 }
+pub fn sched_singleton_instruction() int { return 0x56 }
+
+pub fn is_sched_instruction(op int) bool {
+    return (op >= 0x41 && op <= 0x4B) || (op >= 0x54 && op <= 0x56)
+}
 pub fn jump_terminator() int { return 16 }
 pub fn branch_terminator() int { return 17 }
 pub fn return_terminator() int { return 18 }

@@ -3782,3 +3782,144 @@ fn main() int { return 0 }"#,
         assert!(err.contains(expected), "{label}: expected {expected:?}, got: {err}");
     }
 }
+
+#[test]
+fn plan1252_t04c_tasks_actors_futures_in_av() {
+    let cases = [
+        (
+            "capturing-closure",
+            r#"fn main() int {
+    let base = 40
+    let f = fn() int { return base + 2 }
+    return f()
+}"#,
+        ),
+        (
+            "async-block-await",
+            r#"fn main() int {
+    let fut = ~{ 40 + 2 }
+    return await fut
+}"#,
+        ),
+        (
+            "async-fn-postfix-await",
+            r#"#[async]
+fn work(x int) int {
+    return x + 2
+}
+fn main() int {
+    let fut = work(40)
+    return fut.await
+}"#,
+        ),
+        (
+            "go-and-sleep",
+            r#"fn bg() {
+    sleep(1)
+}
+fn main() int {
+    go bg()
+    sleep(2)
+    return 42
+}"#,
+        ),
+        (
+            "task-spawn-send-ask-reply-stop",
+            r#"task Counter {
+    total = 0
+    on {
+        Add(n) -> {
+            total += n
+        }
+        Get -> {
+            reply(total)
+        }
+    }
+}
+fn main() int {
+    let c = Task.spawn("Counter")
+    c.send(Add(40))
+    let f = c.ask(Get)
+    let got = f.await
+    c.stop()
+    return got + 2
+}"#,
+        ),
+        (
+            "task-ask-inline-await",
+            r#"task Counter {
+    total = 0
+    on {
+        Add(n) -> {
+            total += n
+        }
+        Get -> {
+            reply(total)
+        }
+    }
+}
+fn main() int {
+    let c = Task.spawn("Counter")
+    c.send(Add(40))
+    let got = c.ask(Get).await
+    c.stop()
+    return got + 2
+}"#,
+        ),
+        (
+            "singleton-task",
+            r#"#[single]
+task Registry {
+    v = 40
+    on {
+        Get -> {
+            reply(v)
+        }
+    }
+}
+fn main() int {
+    let got = Registry.ask(Get).await
+    Registry.stop()
+    return got + 2
+}"#,
+        ),
+    ];
+    for (label, src) in cases {
+        let abc = run(src.as_bytes()).unwrap_or_else(|e| panic!("{label} MIR: {e}"));
+        let decoded = ace_av_core::decode_abc(&abc).expect("AVAD decode");
+        let loaded = ace_av_core::verify_abc(
+            decoded,
+            &ace_av_core::mir::OwnerScope {
+                schema: ace_av_core::contract::MIR_CLOSURES_SCHEMA.into(),
+                module: "app.main".into(),
+            },
+        )
+        .expect("MIR verify");
+        let out = ace_av_core::av::execute_foreign(
+            &loaded,
+            &Default::default(),
+            &Default::default(),
+            &mut ace_av_core::foreign_exec::ForeignStubTable::new(0),
+        )
+        .expect("host/foreign authorize")
+        .0;
+        assert!(
+            matches!(out, ExecOutcome::Success { value: Value::I32(42), .. }),
+            "{label} expected 42, got {out:?}"
+        );
+    }
+
+    let neg = r#"task Worker {
+    on {
+        Ping -> { reply(1) }
+    }
+}
+fn main() int {
+    return Worker.ask(Ping).await
+}"#;
+    let err = run(neg.as_bytes()).unwrap_err();
+    assert!(
+        err.contains("source.sched-singleton"),
+        "expected source.sched-singleton, got: {err}"
+    );
+}

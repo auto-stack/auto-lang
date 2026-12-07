@@ -11,6 +11,8 @@ extern crate ac_text_runtime;
 mod arena;
 mod json;
 mod physical;
+#[cfg(windows)]
+mod sched;
 #[cfg(any(windows, all(target_os = "linux", target_arch = "x86_64")))]
 mod pio_1147;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -4452,4 +4454,77 @@ pub unsafe extern "system" fn mn_coll_dyn_result(
         mn_coll_abort(RESOURCE);
     }
     0
+}
+
+// ---------------------------------------------------------------------------
+// PLAN-1252: Capturing closure enter/leave + cooperative scheduler helpers
+// ---------------------------------------------------------------------------
+
+static mut CURRENT_ENV: u64 = 0;
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_coll_closure_enter(
+    closure: *const Cell,
+    prev_env_out: *mut u64,
+) -> u64 {
+    let cur = *core::ptr::addr_of!(CURRENT_ENV);
+    write(prev_env_out, cur);
+    let c = read(closure);
+    if c.owned == 1 {
+        let Ok(p) = of_kind(c.bits, CLOSURE) else {
+            return 0;
+        };
+        if mn_coll_env_pin(c.bits) != 0 {
+            return 0;
+        }
+        *core::ptr::addr_of_mut!(CURRENT_ENV) = c.bits;
+        (*p).type_fp[0]
+    } else {
+        c.bits
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_coll_closure_leave(closure: *const Cell, prev_env: u64) {
+    *core::ptr::addr_of_mut!(CURRENT_ENV) = prev_env;
+    let c = read(closure);
+    if c.owned == 1 {
+        let _ = mn_coll_env_unpin(c.bits);
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_coll_cur_env_get(dst: *mut Cell, field: u64) -> i32 {
+    let cur = *core::ptr::addr_of!(CURRENT_ENV);
+    mn_coll_env_get(dst, cur, field)
+}
+
+#[cfg(windows)]
+pub(crate) unsafe fn sched_frame_ptr_mut() -> *mut *mut Frame {
+    core::ptr::addr_of_mut!(STATE.frame)
+}
+
+#[cfg(windows)]
+pub(crate) unsafe fn sched_current_env_ptr_mut() -> *mut u64 {
+    core::ptr::addr_of_mut!(CURRENT_ENV)
+}
+
+#[cfg(windows)]
+pub(crate) unsafe fn sched_cell_clone_into(dst: *mut Cell, src: *const Cell) -> i32 {
+    mn_coll_clone(dst, src)
+}
+
+#[cfg(windows)]
+pub(crate) unsafe fn sched_cell_drop_slot(slot: *mut Cell) {
+    mn_coll_drop(slot);
+}
+
+#[cfg(windows)]
+pub(crate) unsafe fn sched_write_out(buf: &[u8]) {
+    write_out(buf);
+}
+
+#[cfg(windows)]
+pub(crate) unsafe fn sched_abort_exit(code: u32) -> ! {
+    ExitProcess(code)
 }

@@ -180,6 +180,10 @@ pub fn semantic_modules() -> Vec<(String, String)> {
             include_str!("../../../aac/semantics/desugar_gen.at").into(),
         ),
         (
+            "desugar_sched.at".into(),
+            include_str!("../../../aac/semantics/desugar_sched.at").into(),
+        ),
+        (
             "desugar_source.at".into(),
             include_str!("../../../aac/semantics/desugar_source.at").into(),
         ),

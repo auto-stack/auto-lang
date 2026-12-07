@@ -161,6 +161,20 @@ pub fn str_upper_op() int { return 67 }
 pub fn str_lower_op() int { return 68 }
 pub fn list_insert_op() int { return 69 }
 pub fn global_take_op() int { return 70 }
+pub fn sched_spawn_op() int { return 71 }
+pub fn sched_singleton_op() int { return 72 }
+pub fn sched_go_op() int { return 73 }
+pub fn sched_send_op() int { return 74 }
+pub fn sched_ask_op() int { return 75 }
+pub fn sched_reply_op() int { return 76 }
+pub fn sched_stop_op() int { return 77 }
+pub fn sched_sleep_op() int { return 78 }
+pub fn sched_future_op() int { return 79 }
+pub fn sched_detach_op() int { return 80 }
+pub fn sched_await_op() int { return 81 }
+pub fn sched_recv_op() int { return 82 }
+pub fn sched_port_op() int { return 83 }
+pub fn sched_stopping_op() int { return 84 }
 
 // Block exits and sequential HIR statements use separate tables.
 pub fn return_exit() int { return -1 }

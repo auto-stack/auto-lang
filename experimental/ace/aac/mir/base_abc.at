@@ -21,6 +21,21 @@ use app.base_ir.global_take_instruction
 use app.base_ir.create_closure_instruction
 use app.base_ir.env_get_instruction
 use app.base_ir.call_closure_instruction
+use app.base_ir.sched_spawn_instruction
+use app.base_ir.sched_send_instruction
+use app.base_ir.sched_ask_instruction
+use app.base_ir.sched_reply_instruction
+use app.base_ir.sched_stop_instruction
+use app.base_ir.sched_sleep_instruction
+use app.base_ir.sched_await_instruction
+use app.base_ir.sched_go_instruction
+use app.base_ir.sched_recv_instruction
+use app.base_ir.sched_port_instruction
+use app.base_ir.sched_stopping_instruction
+use app.base_ir.sched_future_instruction
+use app.base_ir.sched_detach_instruction
+use app.base_ir.sched_singleton_instruction
+use app.base_ir.is_sched_instruction
 use app.base_ir.platform_capability_operations
 use app.base_ir.place_get_instruction
 use app.base_ir.temporary_slot
@@ -626,6 +641,52 @@ fn write_instr(out List<List<int>>, instrs List<List<int>>, at int, slots List<L
         paged_push(out, first / 256)
         return 0
     }
+    if (op == sched_spawn_instruction() || op == sched_singleton_instruction()) {
+        word(out, first, 4)
+        word(out, paged_get(slot_map, paged_get(operands, second)), 4)
+        paged_push(out, detail)
+        var i = 0
+        for (i < detail) {
+            word(out, paged_get(slot_map, paged_get(operands, second + 1 + i)), 4)
+            i = i + 1
+        }
+        word(out, dst, 4)
+        return 0
+    }
+    if (op == sched_send_instruction()) {
+        word(out, paged_get(slot_map, first), 4)
+        word(out, paged_get(slot_map, second), 4)
+        return 0
+    }
+    if (op == sched_ask_instruction()) {
+        word(out, paged_get(slot_map, first), 4)
+        word(out, paged_get(slot_map, second), 4)
+        word(out, dst, 4)
+        return 0
+    }
+    if (op == sched_reply_instruction() || op == sched_stop_instruction() || op == sched_sleep_instruction() || op == sched_detach_instruction()) {
+        word(out, paged_get(slot_map, first), 4)
+        return 0
+    }
+    if (op == sched_await_instruction() || op == sched_future_instruction()) {
+        word(out, paged_get(slot_map, first), 4)
+        word(out, dst, 4)
+        return 0
+    }
+    if (op == sched_go_instruction()) {
+        word(out, first, 4)
+        paged_push(out, detail)
+        var i = 0
+        for (i < detail) {
+            word(out, paged_get(slot_map, paged_get(operands, second + i)), 4)
+            i = i + 1
+        }
+        return 0
+    }
+    if (op == sched_recv_instruction() || op == sched_port_instruction() || op == sched_stopping_instruction()) {
+        word(out, dst, 4)
+        return 0
+    }
     if (op == platform_call_instruction() || op == call_closure_instruction()) {
         var base = -1
         if (op == platform_call_instruction()) {
@@ -1124,12 +1185,14 @@ pub fn encode_base_abc(out List<List<int>>, ast List<List<int>>, src List<List<i
     // closures wire family, like a program with a console effect.
     var has_text_case = false
     var has_global_take = false
+    var has_sched = false
     var ii_case = 0
     for (ii_case < paged_len(instrs)) {
         let iop = paged_get(instrs, ii_case + 1)
         if (iop == str_upper_instruction() || iop == str_lower_instruction()) { has_text_case = true }
         if (iop == global_take_instruction()) { has_global_take = true }
-        if (has_text_case && has_global_take) { break }
+        if (is_sched_instruction(iop)) { has_sched = true }
+        if (has_text_case && has_global_take && has_sched) { break }
         ii_case = ii_case + instruction_stride()
     }
     var has_lang_fail = false
@@ -1142,7 +1205,7 @@ pub fn encode_base_abc(out List<List<int>>, ast List<List<int>>, src List<List<i
     let entry_ret_lane = paged_get(functions, entry * function_stride() + 1)
     let entry_ret_rec = record_at(recs, entry_ret_lane)
     let has_nonscalar_entry = entry_ret_lane == 3 || entry_ret_lane == 4 || (entry_ret_rec >= 0 && paged_get(recs, entry_ret_rec + 2) == list_marker())
-    var closures = platform.len() > 0 || unit_types || cell_family == 1 || has_text_case || has_lang_fail || has_global_take || has_nonscalar_entry
+    var closures = platform.len() > 0 || unit_types || cell_family == 1 || has_text_case || has_lang_fail || has_global_take || has_nonscalar_entry || has_sched
     if (!closures) {
         if (!account(fuel, deadline, paged_len(instrs) / instruction_stride())) { return bind_budget() }
         closures = has_wide_display(instrs, slots, block_indices)

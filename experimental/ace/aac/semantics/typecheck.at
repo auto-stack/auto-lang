@@ -19,6 +19,7 @@ use app.binding.call_mapping_stride
 use app.binding.call_parameter_slots
 use app.binding.call_postfix
 use app.binding.console_print_kind
+use app.binding.sched_intrinsic_kind
 use app.binding.fail_ref
 use app.binding.rethrow_ref
 use app.binding.constant_decl
@@ -114,6 +115,9 @@ use app.types.result_kind
 use app.types.type_kind
 use app.types.type_second
 use app.types.unit_type
+use app.types.u32_type
+use app.types.i64_type
+use app.types.u64_type
 
 pub fn type_unknown() int { return -20 }
 pub fn type_operator() int { return -21 }
@@ -1882,6 +1886,69 @@ fn console_print_call(pg List<int>, ast List<List<int>>, links List<List<int>>, 
     return unit_type()
 }
 
+fn sched_expected_lane(pg List<int>, ast List<List<int>>, links List<List<int>>, declarations List<List<int>>, uses List<List<int>>, facts List<List<int>>, row int, is_await bool) int {
+    var at = parent(ast, row)
+    for (at >= 0) {
+        let k = kind(pg, ast, at)
+        if (k == "expr" || k == "unary-expr" || k == "postfix-expr" || k == "atom-expr" || k == "value" || k == "condition-expr") {
+            at = parent(ast, at)
+            continue
+        }
+        let cat = decl_category(declarations, at)
+        if (initializer_category(cat) && k != "for-in-stmt" && k != "for-range-stmt" && k != "catch-clause") {
+            let ann = child_with_role(pg, ast, links, at, "ty")
+            let known = paged_get(facts, at)
+            if (known != 0) { return known }
+            if (ann >= 0) { return 0 }
+            return integer_type()
+        }
+        if (k == "return-stmt") {
+            let fn_row = enclosing_function(pg, ast, declarations, at)
+            if (fn_row >= 0) {
+                let fn_lane = paged_get(facts, fn_row)
+                if (fn_lane != 0) { return fn_lane }
+                return 0
+            }
+            return integer_type()
+        }
+        if (k == "assign-stmt") {
+            let name = child_with_role(pg, ast, links, at, "name")
+            if (name >= 0) {
+                let target = paged_get(uses, name)
+                if (target >= 0) {
+                    let tlane = paged_get(facts, target)
+                    if (tlane != 0) { return tlane }
+                    return 0
+                }
+            }
+            return integer_type()
+        }
+        if (k == "expr-stmt" && is_await) { return unit_type() }
+        break
+    }
+    return integer_type()
+}
+
+fn sched_intrinsic_call(pg List<int>, ast List<List<int>>, links List<List<int>>, declarations List<List<int>>, uses List<List<int>>, facts List<List<int>>, row int) int {
+    let callee = direct_callee(pg, ast, links, row)
+    if (callee < 0) { return -1 }
+    let sk = sched_intrinsic_kind(paged_get(uses, callee))
+    if (sk == 0) { return -1 }
+    if (sk == 1 || sk == 2 || sk == 5 || sk == 9 || sk == 12 || sk == 15) { return integer_type() }
+    if (sk == 3 || sk == 4 || sk == 6 || sk == 7 || sk == 8 || sk == 10 || sk == 24) { return unit_type() }
+    if (sk == 13) { return boolean_type() }
+    if (sk == 16) { return u32_type() }
+    if (sk == 17) { return i64_type() }
+    if (sk == 18) { return u64_type() }
+    if (sk == 19) { return boolean_type() }
+    if (sk == 20) { return owned_text_type() }
+    if (sk == 21) { return f32_type() }
+    if (sk == 22) { return f64_type() }
+    if (sk == 23) { return char_type() }
+    if (sk == 11 || sk == 14) { return sched_expected_lane(pg, ast, links, declarations, uses, facts, row, sk == 14) }
+    return integer_type()
+}
+
 fn platform_callable(platform int, types List<List<int>>, fuel List<int>, deadline i64) int {
     let shape = platform_args_word(platform)
     if (shape < 0) { return type_unknown() }
@@ -1997,6 +2064,8 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
         if (format_call(pg, ast, links, row)) { return format_type(pg, ast, links, facts, row, fuel, deadline) }
         let printed = console_print_call(pg, ast, links, uses, facts, row)
         if (printed != -1) { return printed }
+        let sched_ty = sched_intrinsic_call(pg, ast, links, declarations, uses, facts, row)
+        if (sched_ty != -1) { return sched_ty }
         let failed_call = fail_call(pg, ast, links, uses, facts, row)
         if (failed_call != -1) { return failed_call }
         let parser = builtin_u64_parse(pg, ast, links, uses, facts, row)
@@ -2189,11 +2258,14 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
                 stmt_row = next_sibling(links, stmt_row)
             }
         }
+        if (body_lane == 0 && declared_result >= 0 && paged_get(facts, declared_result) == unit_type()) {
+            body_lane = unit_type()
+        }
         if (body_lane == 0) { return 0 }
         if (declared_result >= 0) {
             let wanted = paged_get(facts, declared_result)
             if (wanted == 0) { return 0 }
-            if (wanted != body_lane) { return mismatch_closure() }
+            if (wanted != body_lane && !(body_lane == text_view_type() && wanted == owned_text_type())) { return mismatch_closure() }
         }
         let params = child_with_role(pg, ast, links, row, "params")
         var elements = paged_new()
@@ -2702,7 +2774,7 @@ fn validate(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<L
                     // The console builtin has no function type: its call is
                     // validated by `console_print_call` in `derive`.
                     let print_callee = direct_callee(pg, ast, links, row)
-                    let printed = print_callee >= 0 && (console_print_kind(paged_get(uses, print_callee)) > 0 || paged_get(uses, print_callee) == fail_ref() || paged_get(uses, print_callee) == rethrow_ref())
+                    let printed = print_callee >= 0 && (console_print_kind(paged_get(uses, print_callee)) > 0 || sched_intrinsic_kind(paged_get(uses, print_callee)) > 0 || paged_get(uses, print_callee) == fail_ref() || paged_get(uses, print_callee) == rethrow_ref())
                     if (!printed && builtin_member_call(pg, ast, links, src, facts, types, row, fuel, deadline) == -1) {
                         let status = validate_indirect(pg, ast, links, facts, types, row, errors, fuel, deadline)
                         if (status != 0) { return status }

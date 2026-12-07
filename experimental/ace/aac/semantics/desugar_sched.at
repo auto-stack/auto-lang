@@ -1,0 +1,1300 @@
+// AAC scheduler & async desugaring (PLAN-1252 T-04c):
+// Compiles `task`, `#[single]`, `Task.spawn`, `TaskRef<M>`, `Future<T>`,
+// `send`/`ask`/`reply`/`stop`/`sleep`, `~{ ... }`, `fn ... ~T`, `#[async]`,
+// `await`/`go` into `__sched_*` intrinsics and driver functions.
+
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_new
+use app.paged.paged_push
+use app.paged.paged_set
+use app.binding.bind_budget
+use app.binding.call_args
+use app.binding.call_argument
+use app.binding.call_postfix
+use app.binding.take_step
+use app.digest.utf8_bytes
+use app.semantic_tree.child_with_kind
+use app.semantic_tree.child_with_role
+use app.semantic_tree.end_of
+use app.semantic_tree.first_child
+use app.semantic_tree.kind
+use app.semantic_tree.next_sibling
+use app.semantic_tree.parent
+use app.semantic_tree.role
+use app.semantic_tree.row_count
+use app.semantic_tree.span_text
+use app.semantic_tree.spelling
+use app.semantic_tree.start_of
+use std.conv.from_int
+
+pub fn sched_singleton_error() int { return -194 }
+pub fn sched_capture_unsupported_error() int { return -195 }
+
+fn ds_postfix_steps(pg List<int>, ast List<List<int>>, links List<List<int>>, pf int) List<int> {
+    var out = List<int>.new()
+    if (pf < 0) { return out }
+    var ch = first_child(links, pf)
+    if (ch >= 0) { ch = next_sibling(links, ch) }
+    for (ch >= 0) {
+        let ck = kind(pg, ast, ch)
+        if (ck == "postfix-tail") {
+            var sub = first_child(links, ch)
+            for (sub >= 0) {
+                let sk = kind(pg, ast, sub)
+                if (sk == "postfix-step" || sk == "r-await" || sk == "r-go") { out.push(sub) }
+                sub = next_sibling(links, sub)
+            }
+        } else {
+            if (ck == "postfix-step" || ck == "r-await" || ck == "r-go") { out.push(ch) }
+        }
+        ch = next_sibling(links, ch)
+    }
+    return out
+}
+
+fn ds_call_args_list(pg List<int>, ast List<List<int>>, links List<List<int>>, call_row int) List<int> {
+    var out = List<int>.new()
+    if (call_row < 0) { return out }
+    let args_n = call_args(pg, ast, links, call_row)
+    if (args_n < 0) { return out }
+    var ch = first_child(links, args_n)
+    for (ch >= 0) {
+        if (call_argument(pg, ast, links, ch) >= 0) { out.push(ch) }
+        ch = next_sibling(links, ch)
+    }
+    return out
+}
+
+fn ds_descendant_call(pg List<int>, ast List<List<int>>, links List<List<int>>, node int) int {
+    var cur = node
+    var depth = 0
+    for (cur >= 0 && depth < 8) {
+        let k = kind(pg, ast, cur)
+        if (k == "call") { return cur }
+        if (k == "expr" || k == "unary-expr" || k == "postfix-expr" || k == "atom-expr" || k == "value" || k == "condition-expr") {
+            cur = first_child(links, cur)
+            depth = depth + 1
+            continue
+        }
+        break
+    }
+    return -1
+}
+
+fn ds_push_str(sarena List<List<int>>, text Str) int {
+    let ofs = paged_len(sarena)
+    let bytes = utf8_bytes(text)
+    var b = 0
+    for (b < bytes.len()) {
+        paged_push(sarena, bytes.get(b))
+        b = b + 1
+    }
+    return ofs
+}
+
+fn ds_push_record(meta List<List<int>>, sarena List<List<int>>, text Str) int {
+    let ofs = ds_push_str(sarena, text.clone())
+    paged_push(meta, ofs)
+    paged_push(meta, text.len())
+    return 0
+}
+
+fn ds_str_at(meta List<List<int>>, sarena List<List<int>>, idx int) Str {
+    let ofs = paged_get(meta, idx * 2)
+    let len = paged_get(meta, idx * 2 + 1)
+    return span_text(sarena, ofs, ofs + len)
+}
+
+fn ds_trim(s Str) Str {
+    var lo = 0
+    var hi = s.len()
+    for (lo < hi && (s.slice(lo, lo + 1) == " " || s.slice(lo, lo + 1) == "\t" || s.slice(lo, lo + 1) == "\n" || s.slice(lo, lo + 1) == "\r")) {
+        lo = lo + 1
+    }
+    for (hi > lo && (s.slice(hi - 1, hi) == " " || s.slice(hi - 1, hi) == "\t" || s.slice(hi - 1, hi) == "\n" || s.slice(hi - 1, hi) == "\r")) {
+        hi = hi - 1
+    }
+    return s.slice(lo, hi).clone()
+}
+
+fn ds_insert_edit(edits List<List<int>>, arena List<List<int>>, start int, end int, text Str, fuel List<int>, deadline i64) int {
+    let ofs = ds_push_str(arena, text.clone())
+    let len = text.len()
+    var at = 0
+    for (at < paged_len(edits)) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        let es = paged_get(edits, at)
+        let ee = paged_get(edits, at + 1)
+        if (es == start && ee == end && start != end) { return 0 }
+        if (es > start) { break }
+        at = at + 4
+    }
+    var i = 0
+    for (i < 4) {
+        paged_push(edits, 0)
+        i = i + 1
+    }
+    var move_at = paged_len(edits) - 4
+    for (move_at > at) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        var f = 0
+        for (f < 4) {
+            paged_set(edits, move_at + f, paged_get(edits, move_at - 4 + f))
+            f = f + 1
+        }
+        move_at = move_at - 4
+    }
+    paged_set(edits, at, start)
+    paged_set(edits, at + 1, end)
+    paged_set(edits, at + 2, ofs)
+    paged_set(edits, at + 3, len)
+    return 0
+}
+
+fn ds_has_edit_covering(edits List<List<int>>, start int, end int) bool {
+    var i = 0
+    for (i < paged_len(edits)) {
+        let es = paged_get(edits, i)
+        let ee = paged_get(edits, i + 1)
+        if (es <= start && end <= ee) { return true }
+        i = i + 4
+    }
+    return false
+}
+
+fn ds_is_ident_char(ch int) bool {
+    if (ch >= 65 && ch <= 90) { return true }
+    if (ch >= 97 && ch <= 122) { return true }
+    if (ch >= 48 && ch <= 57) { return true }
+    return ch == 95
+}
+
+fn ds_contains_word(hay Str, word Str) bool {
+    let hl = hay.len()
+    let wl = word.len()
+    if (wl == 0 || hl < wl) { return false }
+    var i = 0
+    for (i + wl <= hl) {
+        if (hay.slice(i, i + wl).clone() == word.clone()) {
+            var left_ok = true
+            var right_ok = true
+            if (i > 0) {
+                let lb = utf8_bytes(hay.slice(i - 1, i).clone()).get(0)
+                if (ds_is_ident_char(lb)) { left_ok = false }
+            }
+            if (i + wl < hl) {
+                let rb = utf8_bytes(hay.slice(i + wl, i + wl + 1).clone()).get(0)
+                if (ds_is_ident_char(rb)) { right_ok = false }
+            }
+            if (left_ok && right_ok) { return true }
+        }
+        i = i + 1
+    }
+    return false
+}
+
+pub fn ds_has_sched_syntax(pg List<int>, ast List<List<int>>, src List<List<int>>) bool {
+    let total = row_count(ast)
+    var row = 0
+    for (row < total) {
+        let k = kind(pg, ast, row)
+        if (k == "task-item" || k == "async-block" || k == "go-stmt" || k == "reply-stmt" || k == "r-await" || k == "r-go") {
+            return true
+        }
+        if (k == "tilde") {
+            let pk = kind(pg, ast, parent(ast, row))
+            if (pk == "ret-ty" || pk == "fn-tail") { return true }
+        }
+        if (k == "ident") {
+            let sp = spelling(src, ast, row)
+            if (sp == "TaskRef" || sp == "Future" || sp == "sleep" || sp == "__sched_spawn") { return true }
+            if (sp.len() > 14 && sp.slice(0, 14) == "__single_task_") { return true }
+            if (sp == "async" || sp == "single") {
+                if (kind(pg, ast, parent(ast, row)) == "attribute-entry") { return true }
+            }
+        }
+        row = row + 1
+    }
+    return false
+}
+
+fn ds_fn_has_tilde(pg List<int>, ast List<List<int>>, links List<List<int>>, fn_node int) int {
+    var tail = fn_node
+    if (kind(pg, ast, fn_node) == "fn-item" || kind(pg, ast, fn_node) == "nested-fn-stmt") {
+        let t = child_with_kind(pg, ast, links, fn_node, "fn-tail")
+        if (t >= 0) { tail = t }
+    }
+    let ty_n = child_with_role(pg, ast, links, tail, "ty")
+    if (ty_n >= 0) {
+        let td = child_with_kind(pg, ast, links, ty_n, "tilde")
+        if (td >= 0) { return td }
+    }
+    var ch = first_child(links, tail)
+    for (ch >= 0) {
+        if (kind(pg, ast, ch) == "tilde") { return ch }
+        if (kind(pg, ast, ch) == "ret-ty") {
+            let td = child_with_kind(pg, ast, links, ch, "tilde")
+            if (td >= 0) { return td }
+        }
+        ch = next_sibling(links, ch)
+    }
+    return -1
+}
+
+fn ds_fn_inner_ret_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, fn_node int) Str {
+    var tail = fn_node
+    if (kind(pg, ast, fn_node) == "fn-item" || kind(pg, ast, fn_node) == "nested-fn-stmt") {
+        let t = child_with_kind(pg, ast, links, fn_node, "fn-tail")
+        if (t >= 0) { tail = t }
+    }
+    let ty_n = child_with_role(pg, ast, links, tail, "ty")
+    if (ty_n >= 0) {
+        let raw = ds_trim(span_text(src, start_of(ast, ty_n), end_of(ast, ty_n)))
+        if (raw.len() > 1 && raw.slice(0, 1) == "~") {
+            return ds_trim(raw.slice(1, raw.len()).clone())
+        }
+        return raw
+    }
+    return "void"
+}
+
+fn ds_fn_name(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, fn_node int) Str {
+    var tail = fn_node
+    if (kind(pg, ast, fn_node) == "fn-item" || kind(pg, ast, fn_node) == "nested-fn-stmt") {
+        let t = child_with_kind(pg, ast, links, fn_node, "fn-tail")
+        if (t >= 0) { tail = t }
+    }
+    let nm = child_with_role(pg, ast, links, tail, "name")
+    if (nm >= 0) { return spelling(src, ast, nm) }
+    return ""
+}
+
+fn ds_fn_params(pg List<int>, ast List<List<int>>, links List<List<int>>, fn_node int) int {
+    var tail = fn_node
+    if (kind(pg, ast, fn_node) == "fn-item" || kind(pg, ast, fn_node) == "nested-fn-stmt") {
+        let t = child_with_kind(pg, ast, links, fn_node, "fn-tail")
+        if (t >= 0) { tail = t }
+    }
+    return child_with_role(pg, ast, links, tail, "params")
+}
+
+fn ds_fn_body(pg List<int>, ast List<List<int>>, links List<List<int>>, fn_node int) int {
+    var tail = fn_node
+    if (kind(pg, ast, fn_node) == "fn-item" || kind(pg, ast, fn_node) == "nested-fn-stmt") {
+        let t = child_with_kind(pg, ast, links, fn_node, "fn-tail")
+        if (t >= 0) { tail = t }
+    }
+    return child_with_role(pg, ast, links, tail, "body")
+}
+
+fn ds_attr_has(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, attr_item int, target Str) bool {
+    var ch = first_child(links, attr_item)
+    for (ch >= 0) {
+        if (kind(pg, ast, ch) == "declaration-attribute") {
+            let txt = span_text(src, start_of(ast, ch), end_of(ast, ch))
+            if (ds_contains_word(txt, target.clone())) { return true }
+        }
+        ch = next_sibling(links, ch)
+    }
+    return false
+}
+
+fn ds_unwrap_attr_owner(pg List<int>, ast List<List<int>>, links List<List<int>>, attr_item int) int {
+    var owner = child_with_role(pg, ast, links, attr_item, "owner")
+    if (owner < 0) { owner = child_with_kind(pg, ast, links, attr_item, "attribute-owner") }
+    if (owner < 0) { return -1 }
+    var first = first_child(links, owner)
+    if (first < 0) { return -1 }
+    if (kind(pg, ast, first) == "item") {
+        let sub = first_child(links, first)
+        if (sub >= 0) { first = sub }
+    }
+    if (kind(pg, ast, first) == "public-item") {
+        let b = child_with_role(pg, ast, links, first, "body")
+        if (b >= 0) {
+            var sub2 = first_child(links, b)
+            if (sub2 >= 0 && kind(pg, ast, sub2) == "item") { sub2 = first_child(links, sub2) }
+            return sub2
+        }
+    }
+    return first
+}
+
+fn ds_inside_task(pg List<int>, ast List<List<int>>, node int) bool {
+    var cur = parent(ast, node)
+    for (cur >= 0) {
+        if (kind(pg, ast, cur) == "task-item") { return true }
+        cur = parent(ast, cur)
+    }
+    return false
+}
+
+fn ds_await_helper_name(ty Str) Str {
+    let t = ds_trim(ty.clone())
+    if (t == "int" || t == "i32") { return "__sched_await_i32" }
+    if (t == "uint" || t == "u32") { return "__sched_await_u32" }
+    if (t == "i64") { return "__sched_await_i64" }
+    if (t == "u64") { return "__sched_await_u64" }
+    if (t == "bool") { return "__sched_await_bool" }
+    if (t == "str" || t == "Str") { return "__sched_await_str" }
+    if (t == "f32") { return "__sched_await_f32" }
+    if (t == "f64") { return "__sched_await_f64" }
+    if (t == "char") { return "__sched_await_char" }
+    if (t == "void") { return "__sched_await_void" }
+    return "__sched_await_i32"
+}
+
+fn ds_infer_async_block_ret(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, body_n int) Str {
+    var last_stmt = -1
+    var ch = first_child(links, body_n)
+    for (ch >= 0) {
+        let ck = kind(pg, ast, ch)
+        if (ck == "stmt") {
+            let inner = first_child(links, ch)
+            if (inner >= 0) { last_stmt = inner }
+        } else {
+            if (ck != "lbrace" && ck != "rbrace" && ck != "semi" && ck != "newline") {
+            last_stmt = ch
+        }
+        }
+        ch = next_sibling(links, ch)
+    }
+    if (last_stmt < 0) { return "void" }
+    let lk = kind(pg, ast, last_stmt)
+    if (lk == "assign-stmt" || lk == "path-assign-stmt" || lk == "let-stmt" || lk == "var-stmt") { return "void" }
+    if (lk == "expr-stmt") {
+        let v = child_with_role(pg, ast, links, last_stmt, "value")
+        if (v >= 0) {
+            let txt = ds_trim(span_text(src, start_of(ast, v), end_of(ast, v)))
+            if (txt.len() >= 2 && txt.slice(0, 1) == "\"") { return "Str" }
+            if (txt == "true" || txt == "false") { return "bool" }
+        }
+    }
+    return "int"
+}
+
+fn ds_strip_outer_parens(s Str) Str {
+    let t = ds_trim(s.clone())
+    if (t.len() >= 2 && t.slice(0, 1) == "(" && t.slice(t.len() - 1, t.len()) == ")") {
+        return ds_trim(t.slice(1, t.len() - 1).clone())
+    }
+    return t
+}
+
+fn ds_wrap_async_fn(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, fn_row int, td int, edits List<List<int>>, arena List<List<int>>, fuel List<int>, deadline i64) int {
+    let fname = ds_fn_name(pg, ast, links, src, fn_row)
+    let iret = ds_fn_inner_ret_type(pg, ast, links, src, fn_row)
+    var tail = fn_row
+    let t = child_with_kind(pg, ast, links, fn_row, "fn-tail")
+    if (t >= 0) { tail = t }
+    let ty_n = child_with_role(pg, ast, links, tail, "ty")
+    let body_n = child_with_role(pg, ast, links, tail, "body")
+    if (fname == "main" && iret == "void") {
+        if (ty_n >= 0) {
+            ds_insert_edit(edits, arena, start_of(ast, ty_n), end_of(ast, ty_n), "", fuel, deadline)
+        } else {
+            if (td >= 0) {
+                ds_insert_edit(edits, arena, start_of(ast, td), end_of(ast, td) + 4, "", fuel, deadline)
+            }
+        }
+    } else {
+        if (body_n >= 0) {
+            if (ty_n >= 0) {
+                ds_insert_edit(edits, arena, start_of(ast, ty_n), end_of(ast, ty_n), "int", fuel, deadline)
+            } else {
+                if (td >= 0) {
+                    ds_insert_edit(edits, arena, start_of(ast, td), start_of(ast, body_n), "int ", fuel, deadline)
+                } else {
+                    ds_insert_edit(edits, arena, start_of(ast, body_n), start_of(ast, body_n), "int ", fuel, deadline)
+                }
+            }
+            let btxt = ds_trim(span_text(src, start_of(ast, body_n) + 1, end_of(ast, body_n) - 1))
+            var rty = iret.clone()
+            if (rty == "uint") { rty = "u32" }
+            let wrapped = "{\n    let __fc = fn() " + rty + " {\n        " + btxt + "\n    }\n    return __sched_future(__fc)\n}"
+            ds_insert_edit(edits, arena, start_of(ast, body_n), end_of(ast, body_n), wrapped, fuel, deadline)
+        }
+    }
+    return 0
+}
+
+fn ds_build_task_code(
+    pg List<int>,
+    ast List<List<int>>,
+    links List<List<int>>,
+    src List<List<int>>,
+    task_node int,
+    arm_meta List<List<int>>,
+    arm_sarena List<List<int>>,
+    arm_types List<List<int>>,
+    is_single bool
+) Str {
+    let name_n = child_with_role(pg, ast, links, task_node, "name")
+    let tname = spelling(src, ast, name_n)
+    var fields_code = ""
+    var start_code = ""
+    var stop_code = ""
+    var has_named = false
+    var msg_ty = "int"
+    var on_node = -1
+
+    var member = first_child(links, task_node)
+    for (member >= 0) {
+        if (kind(pg, ast, member) == "task-member") {
+            let hook_n = child_with_role(pg, ast, links, member, "hook")
+            if (hook_n >= 0) {
+                let hname = ds_fn_name(pg, ast, links, src, hook_n)
+                let hbody = ds_fn_body(pg, ast, links, hook_n)
+                if (hbody >= 0) {
+                    let inner = ds_trim(span_text(src, start_of(ast, hbody) + 1, end_of(ast, hbody) - 1))
+                    if (hname == "start") { start_code = inner }
+                    if (hname == "stop") { stop_code = inner }
+                }
+            }
+            let field_n = child_with_role(pg, ast, links, member, "field")
+            if (field_n >= 0) {
+                let fnm = spelling(src, ast, child_with_role(pg, ast, links, field_n, "name"))
+                let fval_n = child_with_role(pg, ast, links, field_n, "value")
+                let fval = span_text(src, start_of(ast, fval_n), end_of(ast, fval_n))
+                fields_code = fields_code + "    var " + fnm + " = " + fval + "\n"
+            }
+            let handler_n = child_with_role(pg, ast, links, member, "handler")
+            if (handler_n >= 0) { on_node = handler_n }
+        }
+        member = next_sibling(links, member)
+    }
+
+    var enum_code = ""
+    if (on_node >= 0) {
+        var arm = first_child(links, on_node)
+        for (arm >= 0) {
+            if (kind(pg, ast, arm) == "task-arm") {
+                let pat = child_with_role(pg, ast, links, arm, "pattern")
+                if (pat >= 0 && child_with_role(pg, ast, links, pat, "fallback") < 0 && child_with_kind(pg, ast, links, pat, "int-lit") < 0 && child_with_kind(pg, ast, links, pat, "str-lit") < 0) {
+                    let ty_n = child_with_role(pg, ast, links, pat, "ty")
+                    if (ty_n >= 0) {
+                        msg_ty = ds_trim(span_text(src, start_of(ast, ty_n), end_of(ast, ty_n)))
+                    } else {
+                        let id_n = child_with_kind(pg, ast, links, pat, "ident")
+                        if (id_n >= 0 && spelling(src, ast, id_n) != "_") {
+                            has_named = true
+                        }
+                    }
+                } else {
+                    if (pat >= 0 && child_with_kind(pg, ast, links, pat, "str-lit") >= 0) {
+                    msg_ty = "Str"
+                }
+                }
+            }
+            arm = next_sibling(links, arm)
+        }
+    }
+
+    if (has_named) {
+        let ename = "__TaskMsg_" + tname
+        msg_ty = ename.clone()
+        enum_code = "enum " + ename + " {\n"
+        var arm = first_child(links, on_node)
+        for (arm >= 0) {
+            if (kind(pg, ast, arm) == "task-arm") {
+                let pat = child_with_role(pg, ast, links, arm, "pattern")
+                if (pat >= 0 && child_with_role(pg, ast, links, pat, "fallback") < 0) {
+                    let id_n = child_with_kind(pg, ast, links, pat, "ident")
+                    if (id_n >= 0) {
+                        let aname = spelling(src, ast, id_n)
+                        let payload_n = child_with_role(pg, ast, links, pat, "payload")
+                        if (payload_n >= 0) {
+                            var pty = "int"
+                            var ai = 0
+                            for (ai < paged_len(arm_meta) / 2) {
+                                if (ds_str_at(arm_meta, arm_sarena, ai) == tname + "." + aname) {
+                                    let t_idx = paged_get(arm_types, ai)
+                                    pty = ds_str_at(arm_meta, arm_sarena, t_idx)
+                                    break
+                                }
+                                ai = ai + 1
+                            }
+                            enum_code = enum_code + "    " + aname + "(" + pty + ")\n"
+                        } else {
+                            enum_code = enum_code + "    " + aname + "\n"
+                        }
+                    }
+                }
+            }
+            arm = next_sibling(links, arm)
+        }
+        enum_code = enum_code + "}\n"
+    }
+
+    var dispatch_code = ""
+    if (on_node >= 0) {
+        if (has_named) {
+            dispatch_code = "        is __sched_msg {\n"
+            var has_else = false
+            var arm = first_child(links, on_node)
+            for (arm >= 0) {
+                if (kind(pg, ast, arm) == "task-arm") {
+                    let pat = child_with_role(pg, ast, links, arm, "pattern")
+                    let body_n = child_with_role(pg, ast, links, arm, "body")
+                    let btxt = ds_trim(span_text(src, start_of(ast, body_n) + 1, end_of(ast, body_n) - 1))
+                    if (child_with_role(pg, ast, links, pat, "fallback") >= 0) {
+                        has_else = true
+                        dispatch_code = dispatch_code + "            else -> { " + btxt + " }\n"
+                    } else {
+                        let id_n = child_with_kind(pg, ast, links, pat, "ident")
+                        let aname = spelling(src, ast, id_n)
+                        let payload_n = child_with_role(pg, ast, links, pat, "payload")
+                        if (payload_n >= 0) {
+                            let bind_txt = ds_strip_outer_parens(span_text(src, start_of(ast, payload_n), end_of(ast, payload_n)))
+                            dispatch_code = dispatch_code + "            " + msg_ty + "." + aname + "(" + bind_txt + ") -> { " + btxt + " }\n"
+                        } else {
+                            dispatch_code = dispatch_code + "            " + msg_ty + "." + aname + " -> { " + btxt + " }\n"
+                        }
+                    }
+                }
+                arm = next_sibling(links, arm)
+            }
+            if (!has_else) {
+                dispatch_code = dispatch_code + "            else -> { }\n"
+            }
+            dispatch_code = dispatch_code + "        }\n"
+        } else {
+            dispatch_code = "        var __sched_matched = false\n"
+            var arm = first_child(links, on_node)
+            for (arm >= 0) {
+                if (kind(pg, ast, arm) == "task-arm") {
+                    let pat = child_with_role(pg, ast, links, arm, "pattern")
+                    let guard_n = child_with_role(pg, ast, links, arm, "guard")
+                    var guard_txt = ""
+                    if (guard_n >= 0) {
+                        let cond_n = child_with_role(pg, ast, links, guard_n, "cond")
+                        if (cond_n >= 0) { guard_txt = span_text(src, start_of(ast, cond_n), end_of(ast, cond_n)) }
+                    }
+                    let body_n = child_with_role(pg, ast, links, arm, "body")
+                    let btxt = ds_trim(span_text(src, start_of(ast, body_n) + 1, end_of(ast, body_n) - 1))
+                    let int_n = child_with_kind(pg, ast, links, pat, "int-lit")
+                    let str_n = child_with_kind(pg, ast, links, pat, "str-lit")
+                    if (child_with_role(pg, ast, links, pat, "fallback") >= 0) {
+                        if (guard_txt.len() > 0) {
+                            dispatch_code = dispatch_code + "        if (!__sched_matched) {\n            if (" + guard_txt + ") {\n                __sched_matched = true\n                " + btxt + "\n            }\n        }\n"
+                        } else {
+                            dispatch_code = dispatch_code + "        if (!__sched_matched) {\n            __sched_matched = true\n            " + btxt + "\n        }\n"
+                        }
+                    } else {
+                        if (int_n >= 0) {
+                        let lit = spelling(src, ast, int_n)
+                        dispatch_code = dispatch_code + "        if (!__sched_matched && __sched_msg == " + lit + ") {\n            __sched_matched = true\n            " + btxt + "\n        }\n"
+                    } else {
+                        if (str_n >= 0) {
+                        let lit = span_text(src, start_of(ast, str_n), end_of(ast, str_n))
+                        dispatch_code = dispatch_code + "        if (!__sched_matched && __sched_msg == " + lit + ") {\n            __sched_matched = true\n            " + btxt + "\n        }\n"
+                        } else {
+                        let id_n = child_with_kind(pg, ast, links, pat, "ident")
+                        let bname = spelling(src, ast, id_n)
+                        let ty_n = child_with_role(pg, ast, links, pat, "ty")
+                        if (ty_n >= 0) {
+                            let bty = ds_trim(span_text(src, start_of(ast, ty_n), end_of(ast, ty_n)))
+                            var inner_exec = "__sched_matched = true\n                " + btxt
+                            if (guard_txt.len() > 0) {
+                                inner_exec = "if (" + guard_txt + ") {\n                __sched_matched = true\n                " + btxt + "\n            }"
+                            }
+                            dispatch_code = dispatch_code + "        if (!__sched_matched) {\n            let " + bname + " " + bty + " = __sched_msg\n            " + inner_exec + "\n        }\n"
+                        } else {
+                            dispatch_code = dispatch_code + "        if (!__sched_matched) {\n            __sched_matched = true\n            " + btxt + "\n        }\n"
+                        }
+                    }
+                    }
+                    }
+                }
+                arm = next_sibling(links, arm)
+            }
+        }
+    }
+
+    var fn_prefix = "fn __task_"
+    if (is_single) { fn_prefix = "fn __single_task_" }
+    var out = enum_code + fn_prefix + tname + "() {\n" + fields_code
+    if (start_code.len() > 0) {
+        out = out + "    " + start_code + "\n"
+    }
+    out = out + "    loop {\n        let __sched_msg " + msg_ty + " = __sched_recv()\n        if (__sched_stopping()) { break }\n" + dispatch_code + "    }\n"
+    if (stop_code.len() > 0) {
+        out = out + "    " + stop_code + "\n"
+    }
+    out = out + "}\n"
+    return out
+}
+
+fn ds_collect_assigned_outer_vars(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, block_n int, out_meta List<List<int>>, out_sarena List<List<int>>) int {
+    let b_start = start_of(ast, block_n)
+    let b_end = end_of(ast, block_n)
+    var locals_meta = paged_new()
+    var locals_sarena = paged_new()
+    let total = row_count(ast)
+    var r = 0
+    for (r < total) {
+        if (start_of(ast, r) >= b_start && end_of(ast, r) <= b_end) {
+            let k = kind(pg, ast, r)
+            if (k == "let-stmt" || k == "var-stmt") {
+                let nm = child_with_role(pg, ast, links, r, "name")
+                if (nm >= 0) { ds_push_record(locals_meta, locals_sarena, spelling(src, ast, nm)) }
+            }
+        }
+        r = r + 1
+    }
+    r = 0
+    for (r < total) {
+        if (start_of(ast, r) >= b_start && end_of(ast, r) <= b_end) {
+            if (kind(pg, ast, r) == "assign-stmt") {
+                let nm = child_with_role(pg, ast, links, r, "name")
+                if (nm >= 0) {
+                    let vname = spelling(src, ast, nm)
+                    var is_local = false
+                    var li = 0
+                    for (li < paged_len(locals_meta) / 2) {
+                        if (ds_str_at(locals_meta, locals_sarena, li) == vname) { is_local = true; break }
+                        li = li + 1
+                    }
+                    if (!is_local) {
+                        var seen = false
+                        var oi = 0
+                        for (oi < paged_len(out_meta) / 2) {
+                            if (ds_str_at(out_meta, out_sarena, oi) == vname) { seen = true; break }
+                            oi = oi + 1
+                        }
+                        if (!seen) { ds_push_record(out_meta, out_sarena, vname) }
+                    }
+                }
+            }
+        }
+        r = r + 1
+    }
+    return 0
+}
+
+fn ds_enclosing_stmt(pg List<int>, ast List<List<int>>, node int) int {
+    var cur = node
+    for (cur >= 0) {
+        if (kind(pg, ast, cur) == "stmt") { return cur }
+        cur = parent(ast, cur)
+    }
+    return -1
+}
+
+fn ds_lookup_kv(meta List<List<int>>, sarena List<List<int>>, key Str) Str {
+    var i = 0
+    for (i < paged_len(meta) / 2) {
+        if (ds_str_at(meta, sarena, i) == key) {
+            return ds_str_at(meta, sarena, i + 1)
+        }
+        i = i + 2
+    }
+    return ""
+}
+
+fn ds_put_kv(meta List<List<int>>, sarena List<List<int>>, key Str, val Str) int {
+    ds_push_record(meta, sarena, key)
+    ds_push_record(meta, sarena, val)
+    return 0
+}
+
+fn ds_infer_future_inner(
+    pg List<int>,
+    ast List<List<int>>,
+    links List<List<int>>,
+    src List<List<int>>,
+    expr_n int,
+    afn_meta List<List<int>>,
+    afn_sarena List<List<int>>,
+    fvar_meta List<List<int>>,
+    fvar_sarena List<List<int>>,
+    tmsg_meta List<List<int>>,
+    tmsg_sarena List<List<int>>
+) Str {
+    let raw = ds_trim(span_text(src, start_of(ast, expr_n), end_of(ast, expr_n)))
+    let lk = ds_lookup_kv(fvar_meta, fvar_sarena, raw.clone())
+    if (lk.len() > 0) { return lk }
+    // Check call callee: foo(...) -> afn_meta
+    let pf = child_with_kind(pg, ast, links, expr_n, "postfix-expr")
+    var target_pf = expr_n
+    if (pf >= 0) { target_pf = pf }
+    let head = first_child(links, target_pf)
+    if (head >= 0) {
+        let htxt = ds_trim(span_text(src, start_of(ast, head), end_of(ast, head)))
+        let fret = ds_lookup_kv(afn_meta, afn_sarena, htxt.clone())
+        if (fret.len() > 0) { return fret }
+        // Check h.ask(...) -> tmsg_meta
+        let recv_msg = ds_lookup_kv(tmsg_meta, tmsg_sarena, htxt.clone())
+        if (recv_msg.len() > 0) { return recv_msg }
+    }
+    // Check xs[0] -> fvar_meta["xs"]
+    var bi = 0
+    for (bi < raw.len()) {
+        if (raw.slice(bi, bi + 1) == "[") {
+            let base = ds_trim(raw.slice(0, bi).clone())
+            let lv = ds_lookup_kv(fvar_meta, fvar_sarena, base)
+            if (lv.len() > 0) { return lv }
+            break
+        }
+        if (raw.slice(bi, bi + 1) == ".") {
+            let rest = ds_trim(raw.slice(bi + 1, raw.len()).clone())
+            let fv = ds_lookup_kv(fvar_meta, fvar_sarena, rest)
+            if (fv.len() > 0) { return fv }
+        }
+        bi = bi + 1
+    }
+    return "int"
+}
+
+pub fn desugar_scheduler(
+    pg List<int>,
+    ast List<List<int>>,
+    links List<List<int>>,
+    src List<List<int>>,
+    edits List<List<int>>,
+    arena List<List<int>>,
+    mod_extras List<List<int>>,
+    extras_arena List<List<int>>,
+    fuel List<int>,
+    deadline i64
+) int {
+    if (!ds_has_sched_syntax(pg, ast, src)) { return 0 }
+
+    var task_meta = paged_new()
+    var task_sarena = paged_new()
+    var afn_meta = paged_new()
+    var afn_sarena = paged_new()
+    var fvar_meta = paged_new()
+    var fvar_sarena = paged_new()
+    var tvar_meta = paged_new()
+    var tvar_sarena = paged_new()
+    var tmsg_meta = paged_new()
+    var tmsg_sarena = paged_new()
+    var arm_meta = paged_new()
+    var arm_sarena = paged_new()
+    var arm_types = paged_new()
+
+    let total = row_count(ast)
+
+    // Pass 1: collect tasks (singleton or not), async fns, handle vars, future vars.
+    var row = 0
+    for (row < total) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        let k = kind(pg, ast, row)
+        if (k == "task-item") {
+            let nm = spelling(src, ast, child_with_role(pg, ast, links, row, "name"))
+            var is_single = "0"
+            var up = parent(ast, row)
+            var hops = 0
+            for (up >= 0 && hops < 3) {
+                if (kind(pg, ast, up) == "attributed-item") {
+                    if (ds_attr_has(pg, ast, links, src, up, "single")) { is_single = "1" }
+                    break
+                }
+                up = parent(ast, up)
+                hops = hops + 1
+            }
+            ds_put_kv(task_meta, task_sarena, nm.clone(), is_single)
+            ds_put_kv(tmsg_meta, tmsg_sarena, nm.clone(), "int")
+        }
+        if (k == "fn-item" || k == "nested-fn-stmt") {
+            let fname = ds_fn_name(pg, ast, links, src, row)
+            if (fname.len() > 14 && fname.slice(0, 14) == "__single_task_") {
+                let sname = fname.slice(14, fname.len()).clone()
+                ds_put_kv(task_meta, task_sarena, sname.clone(), "1")
+                ds_put_kv(tmsg_meta, tmsg_sarena, sname, "int")
+            }
+            let td = ds_fn_has_tilde(pg, ast, links, row)
+            var is_async_attr = false
+            let p = parent(ast, row)
+            if (p >= 0 && kind(pg, ast, parent(ast, p)) == "attributed-item") {
+                if (ds_attr_has(pg, ast, links, src, parent(ast, p), "async")) { is_async_attr = true }
+            }
+            if (td >= 0 || is_async_attr) {
+                let iret = ds_fn_inner_ret_type(pg, ast, links, src, row)
+                if (fname != "main") {
+                    ds_put_kv(afn_meta, afn_sarena, fname.clone(), iret)
+                }
+            } else {
+                // Check if return type is Future<T> or TaskRef<M>
+                var tail = row
+                let t = child_with_kind(pg, ast, links, row, "fn-tail")
+                if (t >= 0) { tail = t }
+                let ty_n = child_with_role(pg, ast, links, tail, "ty")
+                if (ty_n >= 0) {
+                    let rtxt = ds_trim(span_text(src, start_of(ast, ty_n), end_of(ast, ty_n)))
+                    if (rtxt.len() > 8 && rtxt.slice(0, 8) == "TaskRef<") {
+                        ds_put_kv(tvar_meta, tvar_sarena, fname.clone(), "TaskRef")
+                        let inner_m = ds_trim(rtxt.slice(8, rtxt.len() - 1).clone())
+                        ds_put_kv(tmsg_meta, tmsg_sarena, fname.clone(), inner_m)
+                    } else {
+                        if (rtxt.len() > 12 && rtxt.slice(0, 12) == "List<Future<") {
+                        let inner_t = ds_trim(rtxt.slice(12, rtxt.len() - 2).clone())
+                        ds_put_kv(afn_meta, afn_sarena, fname.clone(), inner_t)
+                    } else {
+                        if (rtxt.len() > 7 && rtxt.slice(0, 7) == "Future<") {
+                        let inner_t = ds_trim(rtxt.slice(7, rtxt.len() - 1).clone())
+                        ds_put_kv(afn_meta, afn_sarena, fname.clone(), inner_t)
+                    }
+                    }
+                    }
+                }
+            }
+        }
+        if (k == "param" || k == "field-member") {
+            let nm_n = child_with_role(pg, ast, links, row, "name")
+            let ty_n = child_with_role(pg, ast, links, row, "ty")
+            if (nm_n >= 0 && ty_n >= 0) {
+                let pnm = spelling(src, ast, nm_n)
+                let pty = ds_trim(span_text(src, start_of(ast, ty_n), end_of(ast, ty_n)))
+                if (pty.len() > 8 && pty.slice(0, 8) == "TaskRef<") {
+                    ds_put_kv(tvar_meta, tvar_sarena, pnm.clone(), "TaskRef")
+                } else {
+                    if (pty.len() > 7 && pty.slice(0, 7) == "Future<") {
+                    let inner_t = ds_trim(pty.slice(7, pty.len() - 1).clone())
+                    ds_put_kv(fvar_meta, fvar_sarena, pnm, inner_t)
+                }
+                }
+            }
+        }
+        if (k == "let-stmt" || k == "var-stmt") {
+            let nm_n = child_with_role(pg, ast, links, row, "name")
+            let val_n = child_with_role(pg, ast, links, row, "value")
+            if (nm_n >= 0 && val_n >= 0) {
+                let vnm = spelling(src, ast, nm_n)
+                let vtxt = ds_trim(span_text(src, start_of(ast, val_n), end_of(ast, val_n)))
+                if ((vtxt.len() > 11 && vtxt.slice(0, 11) == "Task.spawn(") || (vtxt.len() > 21 && vtxt.slice(0, 21) == "__sched_spawn(\"__task")) {
+                    // Extract task name from first string arg
+                    var q1 = 11
+                    var prefix_strip = 0
+                    if (vtxt.slice(0, 14) == "__sched_spawn(") {
+                        q1 = 14
+                        prefix_strip = 7
+                    }
+                    for (q1 < vtxt.len() && vtxt.slice(q1, q1 + 1) != "\"") { q1 = q1 + 1 }
+                    var q2 = q1 + 1
+                    for (q2 < vtxt.len() && vtxt.slice(q2, q2 + 1) != "\"") { q2 = q2 + 1 }
+                    if (q2 > q1 + 1 + prefix_strip && q2 < vtxt.len()) {
+                        let ttarget = vtxt.slice(q1 + 1 + prefix_strip, q2).clone()
+                        ds_put_kv(tvar_meta, tvar_sarena, vnm.clone(), ttarget)
+                    } else {
+                        ds_put_kv(tvar_meta, tvar_sarena, vnm.clone(), "TaskRef")
+                    }
+                } else {
+                    if (vtxt.len() >= 2 && vtxt.slice(0, 2) == "~{") {
+                    let ab = child_with_kind(pg, ast, links, val_n, "async-block")
+                    if (ab >= 0) {
+                        let abody = child_with_role(pg, ast, links, ab, "body")
+                        if (abody >= 0) {
+                            let iret = ds_infer_async_block_ret(pg, ast, links, src, abody)
+                            ds_put_kv(fvar_meta, fvar_sarena, vnm.clone(), iret)
+                        }
+                    }
+                    } else {
+                    // Check if RHS calls an async fn or returns TaskRef
+                    var pi = 0
+                    for (pi < vtxt.len() && vtxt.slice(pi, pi + 1) != "(") { pi = pi + 1 }
+                    if (pi < vtxt.len()) {
+                        let cname = ds_trim(vtxt.slice(0, pi).clone())
+                        let af = ds_lookup_kv(afn_meta, afn_sarena, cname.clone())
+                        if (af.len() > 0) { ds_put_kv(fvar_meta, fvar_sarena, vnm.clone(), af) }
+                        let tf = ds_lookup_kv(tvar_meta, tvar_sarena, cname)
+                        if (tf.len() > 0) { ds_put_kv(tvar_meta, tvar_sarena, vnm.clone(), tf) }
+                    }
+                }
+                }
+            }
+        }
+        row = row + 1
+    }
+
+    // Pass 1b: collect named-variant payload types from send/ask calls on task handles
+    row = 0
+    for (row < total) {
+        if (kind(pg, ast, row) == "call") {
+            let pf = call_postfix(pg, ast, links, row)
+            let steps = ds_postfix_steps(pg, ast, links, pf)
+            if (steps.len() > 0) {
+                let last_step = steps.get(steps.len() - 1)
+                let mname_n = child_with_role(pg, ast, links, last_step, "member")
+                if (mname_n >= 0) {
+                    let mname = spelling(src, ast, mname_n)
+                    if (mname == "send" || mname == "ask") {
+                        let recv_txt = ds_trim(span_text(src, start_of(ast, pf), start_of(ast, last_step)))
+                        let tname = ds_lookup_kv(tvar_meta, tvar_sarena, recv_txt)
+                        if (tname.len() > 0 && tname != "TaskRef") {
+                            let args = ds_call_args_list(pg, ast, links, row)
+                            if (args.len() > 0) {
+                                let arg0 = call_argument(pg, ast, links, args.get(0))
+                                let atxt = ds_trim(span_text(src, start_of(ast, arg0), end_of(ast, arg0)))
+                                var pi = 0
+                                for (pi < atxt.len() && atxt.slice(pi, pi + 1) != "(") { pi = pi + 1 }
+                                if (pi < atxt.len()) {
+                                    let arm_nm = ds_trim(atxt.slice(0, pi).clone())
+                                    let inner_a = ds_trim(atxt.slice(pi + 1, atxt.len() - 1).clone())
+                                    var pty = "int"
+                                    if (inner_a.len() >= 2 && inner_a.slice(0, 1) == "\"") { pty = "Str" }
+                                    if (inner_a == "true" || inner_a == "false") { pty = "bool" }
+                                    ds_push_record(arm_meta, arm_sarena, tname + "." + arm_nm)
+                                    let tidx = paged_len(arm_meta) / 2
+                                    ds_push_record(arm_meta, arm_sarena, pty)
+                                    paged_push(arm_types, tidx)
+                                    paged_push(arm_types, 0)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        row = row + 1
+    }
+
+    // Pass 2: validate negative controls and emit edits.
+    // 2a: check borrowed params on async functions (`390-borrowed-async`)
+    row = 0
+    for (row < total) {
+        let k = kind(pg, ast, row)
+        if (k == "fn-item" || k == "nested-fn-stmt") {
+            let td = ds_fn_has_tilde(pg, ast, links, row)
+            var is_async_attr = false
+            let p = parent(ast, row)
+            if (p >= 0 && kind(pg, ast, parent(ast, p)) == "attributed-item") {
+                if (ds_attr_has(pg, ast, links, src, parent(ast, p), "async")) { is_async_attr = true }
+            }
+            if (td >= 0 || is_async_attr) {
+                let params_n = ds_fn_params(pg, ast, links, row)
+                if (params_n >= 0) {
+                    var ch = first_child(links, params_n)
+                    for (ch >= 0) {
+                        if (kind(pg, ast, ch) == "param") {
+                            let ty_n = child_with_role(pg, ast, links, ch, "ty")
+                            if (ty_n >= 0) {
+                                let pty = ds_trim(span_text(src, start_of(ast, ty_n), end_of(ast, ty_n)))
+                                if (pty == "str") {
+                                    return sched_capture_unsupported_error()
+                                }
+                            }
+                        }
+                        ch = next_sibling(links, ch)
+                    }
+                }
+            }
+        }
+        row = row + 1
+    }
+
+    // 2b: check ordinary task static access (`120-ordinary-task-rejects-static-access`)
+    row = 0
+    for (row < total) {
+        if (kind(pg, ast, row) == "call" && !ds_inside_task(pg, ast, row)) {
+            let pf = call_postfix(pg, ast, links, row)
+            let steps = ds_postfix_steps(pg, ast, links, pf)
+            if (steps.len() > 0) {
+                let last_step = steps.get(steps.len() - 1)
+                let mname_n = child_with_role(pg, ast, links, last_step, "member")
+                if (mname_n >= 0) {
+                    let mname = spelling(src, ast, mname_n)
+                    if (mname == "send" || mname == "ask" || mname == "stop") {
+                        let recv_txt = ds_trim(span_text(src, start_of(ast, pf), start_of(ast, last_step)))
+                        let sing = ds_lookup_kv(task_meta, task_sarena, recv_txt.clone())
+                        if (sing == "0") {
+                            return sched_singleton_error()
+                        }
+                    }
+                }
+            }
+        }
+        row = row + 1
+    }
+
+    // 2c: task-item, attributed-item, and async fn definitions
+    row = 0
+    for (row < total) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        let k = kind(pg, ast, row)
+        if (k == "attributed-item") {
+            let inner = ds_unwrap_attr_owner(pg, ast, links, row)
+            let is_single = ds_attr_has(pg, ast, links, src, row, "single")
+            let is_async = ds_attr_has(pg, ast, links, src, row, "async")
+            if (inner >= 0 && (is_single || is_async)) {
+                ds_insert_edit(edits, arena, start_of(ast, row), start_of(ast, inner), "", fuel, deadline)
+                if (is_async && (kind(pg, ast, inner) == "fn-item" || kind(pg, ast, inner) == "nested-fn-stmt")) {
+                    ds_wrap_async_fn(pg, ast, links, src, inner, -1, edits, arena, fuel, deadline)
+                }
+            }
+        }
+        if (k == "task-item") {
+            let tnm = spelling(src, ast, child_with_role(pg, ast, links, row, "name"))
+            let is_sing = ds_lookup_kv(task_meta, task_sarena, tnm) == "1"
+            let code = ds_build_task_code(pg, ast, links, src, row, arm_meta, arm_sarena, arm_types, is_sing)
+            ds_insert_edit(edits, arena, start_of(ast, row), end_of(ast, row), code, fuel, deadline)
+        }
+        if ((k == "fn-item" || k == "nested-fn-stmt") && !ds_inside_task(pg, ast, row)) {
+            let td = ds_fn_has_tilde(pg, ast, links, row)
+            if (td >= 0) {
+                ds_wrap_async_fn(pg, ast, links, src, row, td, edits, arena, fuel, deadline)
+            }
+        }
+        row = row + 1
+    }
+
+    if (paged_len(edits) > 0) { return 0 }
+
+    // 2d: TaskRef<M> and Future<T> type annotations -> int
+    row = 0
+    for (row < total) {
+        let k = kind(pg, ast, row)
+        if ((k == "ann-ty" || k == "ret-ty") && !ds_inside_task(pg, ast, row)) {
+            let txt = ds_trim(span_text(src, start_of(ast, row), end_of(ast, row)))
+            if ((txt.len() > 8 && txt.slice(0, 8) == "TaskRef<") || (txt.len() > 7 && txt.slice(0, 7) == "Future<")) {
+                ds_insert_edit(edits, arena, start_of(ast, row), end_of(ast, row), "int", fuel, deadline)
+            }
+        }
+        row = row + 1
+    }
+    if (paged_len(edits) > 0) { return 0 }
+
+    // 2e: async-block `~{ ... }`, `go-stmt`, `reply-stmt`, `sleep(...)`, `Task.spawn`, handle methods, `.await`, `.go`, `await ...`
+    row = 0
+    for (row < total) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        if (ds_inside_task(pg, ast, row) || ds_has_edit_covering(edits, start_of(ast, row), end_of(ast, row))) {
+            row = row + 1
+            continue
+        }
+        let k = kind(pg, ast, row)
+        if (k == "async-block") {
+            let body_n = child_with_role(pg, ast, links, row, "body")
+            if (body_n >= 0) {
+                var iret = ds_infer_async_block_ret(pg, ast, links, src, body_n)
+                var cap_meta = paged_new()
+                var cap_sarena = paged_new()
+                ds_collect_assigned_outer_vars(pg, ast, links, src, body_n, cap_meta, cap_sarena)
+                var pre_snap = ""
+                var in_bind = ""
+                var ci = 0
+                for (ci < paged_len(cap_meta) / 2) {
+                    let vn = ds_str_at(cap_meta, cap_sarena, ci)
+                    let snap = "__ac_" + from_int(row) + "_" + vn
+                    pre_snap = pre_snap + "let " + snap + " = " + vn + "\n    "
+                    in_bind = in_bind + "var " + vn + " = " + snap + "\n        "
+                    ci = ci + 1
+                }
+                if (pre_snap.len() > 0) {
+                    let st = ds_enclosing_stmt(pg, ast, row)
+                    if (st >= 0) {
+                        ds_insert_edit(edits, arena, start_of(ast, st), start_of(ast, st), pre_snap, fuel, deadline)
+                    }
+                }
+                // Check if last stmt in body_n is expr-stmt and iret != "void"
+                var last_expr_stmt = -1
+                var ch = first_child(links, body_n)
+                for (ch >= 0) {
+                    let ck = kind(pg, ast, ch)
+                    if (ck == "stmt") {
+                        let inner = first_child(links, ch)
+                        if (inner >= 0) { last_expr_stmt = inner }
+                    } else {
+                        if (ck != "lbrace" && ck != "rbrace" && ck != "semi" && ck != "newline") {
+                        last_expr_stmt = ch
+                    }
+                    }
+                    ch = next_sibling(links, ch)
+                }
+                var btxt = ""
+                if (iret != "void" && last_expr_stmt >= 0 && kind(pg, ast, last_expr_stmt) == "expr-stmt") {
+                    let prefix_txt = span_text(src, start_of(ast, body_n) + 1, start_of(ast, last_expr_stmt))
+                    let val_n = child_with_role(pg, ast, links, last_expr_stmt, "value")
+                    let vtxt = span_text(src, start_of(ast, val_n), end_of(ast, val_n))
+                    btxt = prefix_txt + "return " + vtxt
+                } else {
+                    btxt = ds_trim(span_text(src, start_of(ast, body_n) + 1, end_of(ast, body_n) - 1))
+                }
+                let rep = "__sched_future(fn() " + iret + " {\n        " + in_bind + btxt + "\n    })"
+                ds_insert_edit(edits, arena, start_of(ast, row), end_of(ast, row), rep, fuel, deadline)
+            }
+        } else {
+            if (k == "go-stmt") {
+            let val_n = child_with_role(pg, ast, links, row, "value")
+            if (val_n >= 0) {
+                let call_n = ds_descendant_call(pg, ast, links, val_n)
+                if (call_n >= 0) {
+                    let pf = call_postfix(pg, ast, links, call_n)
+                    if (pf >= 0) {
+                        let cname = ds_trim(span_text(src, start_of(ast, pf), end_of(ast, pf)))
+                        let args = ds_call_args_list(pg, ast, links, call_n)
+                        var arg_txt = ""
+                        var ai = 0
+                        for (ai < args.len()) {
+                            let a = call_argument(pg, ast, links, args.get(ai))
+                            arg_txt = arg_txt + ", " + span_text(src, start_of(ast, a), end_of(ast, a))
+                            ai = ai + 1
+                        }
+                        let rep = "__sched_go(\"" + cname + "\"" + arg_txt + ")"
+                        ds_insert_edit(edits, arena, start_of(ast, row), end_of(ast, row), rep, fuel, deadline)
+                    }
+                } else {
+                    let vtxt = ds_trim(span_text(src, start_of(ast, val_n), end_of(ast, val_n)))
+                    ds_insert_edit(edits, arena, start_of(ast, row), end_of(ast, row), "__sched_detach(" + vtxt + ")", fuel, deadline)
+                }
+            }
+        } else {
+            if (k == "reply-stmt") {
+            let val_n = child_with_role(pg, ast, links, row, "value")
+            if (val_n >= 0) {
+                let vtxt = span_text(src, start_of(ast, val_n), end_of(ast, val_n))
+                ds_insert_edit(edits, arena, start_of(ast, row), end_of(ast, row), "__sched_reply(" + vtxt + ")", fuel, deadline)
+            }
+        } else {
+            if (k == "unary-expr") {
+            let aw = child_with_kind(pg, ast, links, row, "r-await")
+            if (aw >= 0) {
+                let op_n = next_sibling(links, aw)
+                if (op_n >= 0) {
+                    let inner_txt = ds_trim(span_text(src, start_of(ast, op_n), end_of(ast, row)))
+                    let iret = ds_infer_future_inner(pg, ast, links, src, op_n, afn_meta, afn_sarena, fvar_meta, fvar_sarena, tmsg_meta, tmsg_sarena)
+                    let h = ds_await_helper_name(iret)
+                    ds_insert_edit(edits, arena, start_of(ast, row), end_of(ast, row), h + "(" + inner_txt + ")", fuel, deadline)
+                }
+            } else {
+                let go_kw = child_with_kind(pg, ast, links, row, "r-go")
+                if (go_kw >= 0) {
+                    let op_n = next_sibling(links, go_kw)
+                    if (op_n >= 0) {
+                        let call_n = ds_descendant_call(pg, ast, links, op_n)
+                        if (call_n >= 0) {
+                            let pf = call_postfix(pg, ast, links, call_n)
+                            if (pf >= 0) {
+                                let cname = ds_trim(span_text(src, start_of(ast, pf), end_of(ast, pf)))
+                                let args = ds_call_args_list(pg, ast, links, call_n)
+                                var arg_txt = ""
+                                var ai = 0
+                                for (ai < args.len()) {
+                                    let a = call_argument(pg, ast, links, args.get(ai))
+                                    arg_txt = arg_txt + ", " + span_text(src, start_of(ast, a), end_of(ast, a))
+                                    ai = ai + 1
+                                }
+                                let rep = "__sched_go(\"" + cname + "\"" + arg_txt + ")"
+                                ds_insert_edit(edits, arena, start_of(ast, row), end_of(ast, row), rep, fuel, deadline)
+                            }
+                        } else {
+                            let inner_txt = ds_trim(span_text(src, start_of(ast, op_n), end_of(ast, row)))
+                            ds_insert_edit(edits, arena, start_of(ast, row), end_of(ast, row), "__sched_detach(" + inner_txt + ")", fuel, deadline)
+                        }
+                    }
+                }
+            }
+        } else {
+            if (k == "postfix-expr" || k == "postfix") {
+            let steps = ds_postfix_steps(pg, ast, links, row)
+            if (steps.len() > 0) {
+                let last_step = steps.get(steps.len() - 1)
+                let aw_tok = child_with_kind(pg, ast, links, last_step, "r-await")
+                let go_tok = child_with_kind(pg, ast, links, last_step, "r-go")
+                if (aw_tok >= 0) {
+                    let recv_txt = ds_trim(span_text(src, start_of(ast, row), start_of(ast, last_step)))
+                    let iret = ds_infer_future_inner(pg, ast, links, src, row, afn_meta, afn_sarena, fvar_meta, fvar_sarena, tmsg_meta, tmsg_sarena)
+                    let h = ds_await_helper_name(iret)
+                    ds_insert_edit(edits, arena, start_of(ast, row), end_of(ast, row), h + "(" + recv_txt + ")", fuel, deadline)
+                } else {
+                    if (go_tok >= 0) {
+                        let recv_txt = ds_trim(span_text(src, start_of(ast, row), start_of(ast, last_step)))
+                        ds_insert_edit(edits, arena, start_of(ast, row), end_of(ast, row), "__sched_detach(" + recv_txt + ")", fuel, deadline)
+                    }
+                }
+            }
+        } else {
+            if (k == "call") {
+            let pf = call_postfix(pg, ast, links, row)
+            if (pf >= 0) {
+                let steps = ds_postfix_steps(pg, ast, links, pf)
+                let args = ds_call_args_list(pg, ast, links, row)
+                if (steps.len() > 0) {
+                    let last_step = steps.get(steps.len() - 1)
+                    let mname_n = child_with_role(pg, ast, links, last_step, "member")
+                    if (mname_n >= 0) {
+                        let mname = spelling(src, ast, mname_n)
+                        let recv_txt = ds_trim(span_text(src, start_of(ast, pf), start_of(ast, last_step)))
+                        if (recv_txt == "Task" && mname == "spawn") {
+                            if (args.len() >= 1) {
+                                let a0 = call_argument(pg, ast, links, args.get(0))
+                                var tlit = ds_trim(span_text(src, start_of(ast, a0), end_of(ast, a0)))
+                                if (tlit.len() >= 2 && tlit.slice(0, 1) == "\"") {
+                                    tlit = "\"__task_" + tlit.slice(1, tlit.len())
+                                }
+                                var rest = ""
+                                if (args.len() == 1) {
+                                    rest = ", 16"
+                                } else {
+                                    var ai = 1
+                                    for (ai < args.len()) {
+                                        let ax = call_argument(pg, ast, links, args.get(ai))
+                                        rest = rest + ", " + span_text(src, start_of(ast, ax), end_of(ast, ax))
+                                        ai = ai + 1
+                                    }
+                                }
+                                ds_insert_edit(edits, arena, start_of(ast, row), end_of(ast, row), "__sched_spawn(" + tlit + rest + ")", fuel, deadline)
+                            }
+                        } else {
+                            if (mname == "send" || mname == "ask" || mname == "stop") {
+                                let sing = ds_lookup_kv(task_meta, task_sarena, recv_txt.clone())
+                                let tname = ds_lookup_kv(tvar_meta, tvar_sarena, recv_txt.clone())
+                                var recv_expr = recv_txt.clone()
+                                var qualify_t = ""
+                                if (sing == "1") {
+                                    recv_expr = "__sched_singleton(\"__single_task_" + recv_txt + "\", 16)"
+                                    qualify_t = recv_txt.clone()
+                                } else {
+                                    if (tname.len() > 0 && tname != "TaskRef") {
+                                        qualify_t = tname.clone()
+                                    }
+                                }
+                                if (sing == "1" || tname.len() > 0 || (recv_txt.len() > 11 && recv_txt.slice(0, 11) == "Task.spawn(")) {
+                                    var arg_txt = ""
+                                    var ai = 0
+                                    for (ai < args.len()) {
+                                        let ax = call_argument(pg, ast, links, args.get(ai))
+                                        var atxt = ds_trim(span_text(src, start_of(ast, ax), end_of(ast, ax)))
+                                        if (ai == 0 && qualify_t.len() > 0) {
+                                            let ch0 = utf8_bytes(atxt.slice(0, 1).clone()).get(0)
+                                            if (ch0 >= 65 && ch0 <= 90 && !ds_contains_word(atxt.clone(), ".")) {
+                                                var has_dot = false
+                                                var di = 0
+                                                for (di < atxt.len()) {
+                                                    if (atxt.slice(di, di + 1) == ".") { has_dot = true; break }
+                                                    di = di + 1
+                                                }
+                                                if (!has_dot) {
+                                                    atxt = "__TaskMsg_" + qualify_t + "." + atxt
+                                                }
+                                            }
+                                        }
+                                        arg_txt = arg_txt + ", " + atxt
+                                        ai = ai + 1
+                                    }
+                                    ds_insert_edit(edits, arena, start_of(ast, row), end_of(ast, row), "__sched_" + mname + "(" + recv_expr + arg_txt + ")", fuel, deadline)
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    let cname = ds_trim(span_text(src, start_of(ast, pf), end_of(ast, pf)))
+                    if (cname == "sleep" && args.len() == 1) {
+                        let a0 = call_argument(pg, ast, links, args.get(0))
+                        let atxt = span_text(src, start_of(ast, a0), end_of(ast, a0))
+                        ds_insert_edit(edits, arena, start_of(ast, row), end_of(ast, row), "__sched_sleep(" + atxt + ")", fuel, deadline)
+                    }
+                }
+            }
+        }
+        }
+        }
+        }
+        }
+        }
+        row = row + 1
+    }
+    return 0
+}

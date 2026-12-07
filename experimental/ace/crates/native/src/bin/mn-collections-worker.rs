@@ -365,6 +365,7 @@ fn serve() -> Result<(), String> {
                 bind_platform_ledger: false,
                 net_drain: false,
                 lang_nonce: 0,
+                sched_drain: false,
             };
             let mut driver =
                 MnDriver::with_store(store, "mn-collections-case").map_err(|e| e.message())?;

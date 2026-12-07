@@ -113,6 +113,21 @@ use app.core_ops.text_from_char_op
 use app.core_ops.text_display_op
 use app.core_ops.console_print_op
 use app.core_ops.console_eprint_op
+use app.core_ops.sched_spawn_op
+use app.core_ops.sched_singleton_op
+use app.core_ops.sched_go_op
+use app.core_ops.sched_send_op
+use app.core_ops.sched_ask_op
+use app.core_ops.sched_reply_op
+use app.core_ops.sched_stop_op
+use app.core_ops.sched_sleep_op
+use app.core_ops.sched_future_op
+use app.core_ops.sched_detach_op
+use app.core_ops.sched_await_op
+use app.core_ops.sched_recv_op
+use app.core_ops.sched_port_op
+use app.core_ops.sched_stopping_op
+use app.binding.sched_intrinsic_kind
 use app.core_ops.str_upper_op
 use app.core_ops.str_lower_op
 use app.binding.console_print_kind
@@ -201,6 +216,7 @@ use app.semantic_tree.role
 use app.semantic_tree.source_id
 use app.semantic_tree.row_count
 use app.semantic_tree.spelling
+use app.semantic_tree.span_text
 use app.semantic_tree.start_of
 use app.syntax_fstr.format_text_flag
 use app.syntax_cst.join_rows
@@ -788,11 +804,20 @@ fn owned_text_position(rows int, facts List<List<int>>, exprs List<List<int>>, e
     return wrapped
 }
 
+fn sched_effect_op(op int) bool {
+    return op == sched_go_op() || op == sched_send_op() || op == sched_reply_op() || op == sched_stop_op() || op == sched_sleep_op() || op == sched_detach_op() || op == sched_await_op()
+}
+
+fn sched_any_op(op int) bool {
+    return op >= sched_spawn_op() && op <= sched_stopping_op()
+}
+
 fn eval_result(op int, lane int) bool {
     if (list_mutation_op(op) || op == field_set_op()) { return lane == unit_type() }
     // PLAN-1142 T-04/T-07: the console builtins are unit-valued effects; the
     // MIR expansion writes through the declared platform calls.
     if (op == console_print_op() || op == console_eprint_op()) { return lane == unit_type() }
+    if (sched_effect_op(op)) { return lane == unit_type() }
     if (op == platform_call_op()) { return lane == integer_type() }
     // Discarding an owned element removed from a list would lose its
     // transfer. Copyable scalar elements have no owned payload.
@@ -935,6 +960,131 @@ fn lower_console_print(pg List<int>, ast List<List<int>>, links List<List<int>>,
     paged_push(args, row)
     paged_push(args, value)
     paged_push(args, 0)
+    return 0
+}
+
+fn find_function_decl_by_name(pg List<int>, ast List<List<int>>, src List<List<int>>, declarations List<List<int>>, target_name Str) int {
+    var d = 0
+    for (d < row_count(ast)) {
+        if (decl_category(declarations, d) == function_decl()) {
+            let nm = decl_name(declarations, d)
+            if (nm >= 0 && spelling(src, ast, nm) == target_name) { return d }
+        }
+        d = d + 1
+    }
+    return -1
+}
+
+fn extract_str_lit_name(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, node int) Str {
+    if (node < 0) { return "".clone() }
+    let raw = span_text(src, start_of(ast, node), end_of(ast, node))
+    var q1 = 0
+    for (q1 < raw.len() && raw.slice(q1, q1 + 1) != "\"") { q1 = q1 + 1 }
+    var q2 = q1 + 1
+    for (q2 < raw.len() && raw.slice(q2, q2 + 1) != "\"") { q2 = q2 + 1 }
+    if (q2 > q1 + 1 && q2 < raw.len()) { return raw.slice(q1 + 1, q2).clone() }
+    return raw.clone()
+}
+
+fn nth_call_arg_expr(pg List<int>, ast List<List<int>>, links List<List<int>>, expressions List<List<int>>, row int, index int) int {
+    let arguments = call_args(pg, ast, links, row)
+    if (arguments < 0) { return -1 }
+    var child = first_child(links, arguments)
+    var at = 0
+    for (child >= 0) {
+        let arg = call_argument(pg, ast, links, child)
+        if (arg >= 0) {
+            if (at == index) {
+                var v = paged_get(expressions, arg)
+                if (v < 0) { v = descendant_expression(links, expressions, arg) }
+                return v
+            }
+            at = at + 1
+        }
+        child = next_sibling(links, child)
+    }
+    return -1
+}
+
+fn nth_call_arg_node(pg List<int>, ast List<List<int>>, links List<List<int>>, row int, index int) int {
+    let arguments = call_args(pg, ast, links, row)
+    if (arguments < 0) { return -1 }
+    var child = first_child(links, arguments)
+    var at = 0
+    for (child >= 0) {
+        let arg = call_argument(pg, ast, links, child)
+        if (arg >= 0) {
+            if (at == index) { return arg }
+            at = at + 1
+        }
+        child = next_sibling(links, child)
+    }
+    return -1
+}
+
+fn count_call_args(pg List<int>, ast List<List<int>>, links List<List<int>>, row int) int {
+    let arguments = call_args(pg, ast, links, row)
+    if (arguments < 0) { return 0 }
+    var child = first_child(links, arguments)
+    var count = 0
+    for (child >= 0) {
+        if (call_argument(pg, ast, links, child) >= 0) { count = count + 1 }
+        child = next_sibling(links, child)
+    }
+    return count
+}
+
+fn lower_sched_intrinsic(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, expressions List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, row int, owner int, sk int, t int) int {
+    let total_args = count_call_args(pg, ast, links, row)
+    var op = 0
+    var data = 0
+    var arg_start = 0
+    var arg_count = 0
+    if (sk == 1) {
+        op = sched_spawn_op()
+        arg_start = 0
+        arg_count = total_args
+    }
+    if (sk == 2) {
+        op = sched_singleton_op()
+        arg_start = 0
+        arg_count = total_args
+    }
+    if (sk == 3) {
+        op = sched_go_op()
+        arg_start = 0
+        arg_count = total_args
+    }
+    if (arg_count < 0) { arg_count = 0 }
+    if (sk == 1 || sk == 2 || sk == 3) {
+        let name_node = nth_call_arg_node(pg, ast, links, row, 0)
+        if (name_node < 0) { return hir_reference_error() }
+        let fn_name = extract_str_lit_name(pg, ast, links, src, name_node)
+        data = find_function_decl_by_name(pg, ast, src, declarations, fn_name)
+        if (data < 0) { return hir_reference_error() }
+    }
+    if (sk == 4) { op = sched_send_op(); arg_count = 2 }
+    if (sk == 5) { op = sched_ask_op(); arg_count = 2 }
+    if (sk == 6) { op = sched_reply_op(); arg_count = 1 }
+    if (sk == 7) { op = sched_stop_op(); arg_count = 1 }
+    if (sk == 8) { op = sched_sleep_op(); arg_count = 1 }
+    if (sk == 9) { op = sched_future_op(); arg_count = 1 }
+    if (sk == 10) { op = sched_detach_op(); arg_count = 1 }
+    if (sk == 11) { op = sched_recv_op(); arg_count = 0 }
+    if (sk == 12) { op = sched_port_op(); arg_count = 0 }
+    if (sk == 13) { op = sched_stopping_op(); arg_count = 0 }
+    if (sk >= 14 && sk <= 24) { op = sched_await_op(); arg_count = 1 }
+    if (op == 0) { return hir_unsupported() }
+    add_expression(exprs, expr_pos, expressions, row, owner, op, t, data)
+    var i = 0
+    for (i < arg_count) {
+        let a = nth_call_arg_expr(pg, ast, links, expressions, row, arg_start + i)
+        if (a < 0) { return hir_reference_error() }
+        paged_push(args, row)
+        paged_push(args, a)
+        paged_push(args, i)
+        i = i + 1
+    }
     return 0
 }
 
@@ -1937,6 +2087,13 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                         var console_op = console_print_op()
                         if (console_kind == 2) { console_op = console_eprint_op() }
                         let status = lower_console_print(pg, ast, links, expressions, exprs, expr_pos, args, texts, row, owner, console_op, fuel, deadline)
+                        if (status != 0) { return failed(errors, row, status) }
+                        row = row - 1
+                        continue
+                    }
+                    let sched_k = sched_intrinsic_kind(paged_get(uses, console))
+                    if (sched_k > 0) {
+                        let status = lower_sched_intrinsic(pg, ast, links, src, declarations, expressions, exprs, expr_pos, args, row, owner, sched_k, t)
                         if (status != 0) { return failed(errors, row, status) }
                         row = row - 1
                         continue
@@ -3445,7 +3602,7 @@ fn arm_block(pg List<int>, ast List<List<int>>, links List<List<int>>, expressio
     let op = paged_get(exprs, position + 2)
     // The value of a statement-position arm is discarded: only an effect may
     // stand there, as in any other discarded statement.
-    if (op != console_print_op() && op != console_eprint_op() && op != platform_call_op() && !list_mutation_op(op) && op != list_remove_op() && op != field_set_op()) { return hir_unsupported() }
+    if (op != console_print_op() && op != console_eprint_op() && !sched_effect_op(op) && op != platform_call_op() && !list_mutation_op(op) && op != list_remove_op() && op != field_set_op()) { return hir_unsupported() }
     if (binding >= 0) { append_statement(statements, synthetic, initialize_op(), binding, binding, -1) }
     append_statement(statements, synthetic, eval_statement(), -1, expression, -1)
     append_block(blocks, synthetic, owner, fallthrough_exit(), -1, -1)
@@ -4023,7 +4180,7 @@ fn enum_arm_block(pg List<int>, ast List<List<int>>, links List<List<int>>, expr
     let op = paged_get(exprs, position + 2)
     // The value of a statement-position arm is discarded: only an effect may
     // stand there, as in any other discarded statement.
-    if (op != console_print_op() && op != console_eprint_op() && op != platform_call_op() && !list_mutation_op(op) && op != list_remove_op() && op != field_set_op()) { return hir_unsupported() }
+    if (op != console_print_op() && op != console_eprint_op() && !sched_effect_op(op) && op != platform_call_op() && !list_mutation_op(op) && op != list_remove_op() && op != field_set_op()) { return hir_unsupported() }
     if (dup > 0) {
         expression = clone_effect(exprs, expr_pos, args, owner, clone, expression)
         if (expression < 0) { return hir_unsupported() }
@@ -6761,11 +6918,11 @@ fn verify(defs List<List<int>>, parameters List<List<int>>, exprs List<List<int>
         let type_id = paged_get(exprs, position + 3)
         let data = paged_get(exprs, position + 4)
         var status = hir_reference_error()
-        if (op == constant_op() || op == read_op() || op == call_op() || op == env_get_op() || op == global_take_op()) { status = 0 }
+        if (op == constant_op() || op == read_op() || op == call_op() || op == env_get_op() || op == global_take_op() || sched_any_op(op)) { status = 0 }
         if (!core_value_type(records, type_id)) { status = hir_type_error() }
         // The console builtins state a unit result; every other op states a
         // core value lane.
-        if ((op == console_print_op() || op == console_eprint_op() || op == field_set_op()) && type_id == unit_type()) { status = 0 }
+        if ((op == console_print_op() || op == console_eprint_op() || op == field_set_op() || sched_effect_op(op)) && type_id == unit_type()) { status = 0 }
         if (op == console_print_op() || op == console_eprint_op()) {
             let input = owned_input(views, exprs, position)
             status = hir_reference_error()
