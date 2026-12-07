@@ -248,6 +248,65 @@ fn scratch(tag: &str) -> PathBuf {
     dir
 }
 
+fn extract_std_uses(src: &str) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for line in src.lines() {
+        let t = line.trim();
+        if t.starts_with("//") {
+            continue;
+        }
+        if let Some(rest) = t.strip_prefix("use std.") {
+            let mod_id = rest.split('.').next().unwrap_or("").trim();
+            if !mod_id.is_empty() {
+                out.insert(mod_id.to_string());
+            }
+        }
+    }
+    out
+}
+
+fn extract_std_refs(src: &str) -> BTreeSet<String> {
+    let mut out = extract_std_uses(src);
+    let mut rest = src;
+    while let Some(pos) = rest.find("std.") {
+        let after = &rest[pos + 4..];
+        let mod_id: String = after
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .collect();
+        if !mod_id.is_empty() && after[mod_id.len()..].starts_with('.') {
+            out.insert(mod_id);
+        }
+        rest = &rest[pos + 4..];
+    }
+    out
+}
+
+fn retain_transitive_stdlib(
+    inputs: &mut Vec<ace_core::source::packages::PackageModuleInput>,
+    seed_src: &str,
+    extra_seeds: &[String],
+) {
+    let mut needed = extract_std_refs(seed_src);
+    for s in extra_seeds {
+        needed.insert(s.strip_prefix("std.").unwrap_or(s).to_string());
+    }
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for m in inputs.iter() {
+            if m.package != "app" && needed.contains(&m.id) {
+                for dep in extract_std_refs(&m.source) {
+                    if needed.insert(dep) {
+                        changed = true;
+                    }
+                }
+            }
+        }
+    }
+    inputs.retain(|m| m.package == "app" || needed.contains(&m.id));
+}
+
 fn assemble_case(backend: AssemblyBackend, case: &StdlibAdCase) -> PackageProduct {
     let mut ctx = PackageAssemblyContext::new(backend, ProviderChoice::Auto, TargetOs::Windows);
     let files = [("main.at".to_string(), case.source.clone())];
@@ -255,6 +314,8 @@ fn assemble_case(backend: AssemblyBackend, case: &StdlibAdCase) -> PackageProduc
         let mut ins = assemble_stdlib_aggregates_inputs(&files, "app::main", &mut ctx).unwrap();
         if !case.modules.is_empty() {
             ins.retain(|m| m.package == "app" || case.modules.iter().any(|k| k == &m.id));
+        } else {
+            retain_transitive_stdlib(&mut ins, &case.source, &[]);
         }
         ins
     } else if case.profile == "cli" {
@@ -267,6 +328,8 @@ fn assemble_case(backend: AssemblyBackend, case: &StdlibAdCase) -> PackageProduc
         .unwrap();
         if !case.modules.is_empty() {
             ins.retain(|m| m.package == "app" || case.modules.iter().any(|k| k == &m.id));
+        } else {
+            retain_transitive_stdlib(&mut ins, &case.source, &[]);
         }
         ins
     } else if case.profile == "server" {
@@ -279,12 +342,22 @@ fn assemble_case(backend: AssemblyBackend, case: &StdlibAdCase) -> PackageProduc
         .unwrap();
         if !case.modules.is_empty() {
             ins.retain(|m| m.package == "app" || case.modules.iter().any(|k| k == &m.id));
+        } else {
+            retain_transitive_stdlib(&mut ins, &case.source, &[]);
         }
         ins
     } else {
         let mut ins = assemble_stdlib_sys_inputs(&files, "app::main", &mut ctx).unwrap();
         if !case.modules.is_empty() {
             ins.retain(|m| m.package == "app" || case.modules.iter().any(|k| k == &m.id));
+        } else {
+            let plat_seeds = [
+                "syscommon".to_string(),
+                "sysplat_win".to_string(),
+                "sysplat_lnx".to_string(),
+                "sysplat_mac".to_string(),
+            ];
+            retain_transitive_stdlib(&mut ins, &case.source, &plat_seeds);
         }
         ins
     };
@@ -536,10 +609,17 @@ fn stdlib_autodown_1286_run_universal_corpus() {
 #[test]
 fn stdlib_autodown_1287_pure_coverage_exact() {
     let cases = load_stdlib_suite_cases();
-    let covered: BTreeSet<String> = cases
+    let pure_cases: Vec<_> = cases
         .iter()
         .filter(|c| c.profile == "bare-metal" || c.profile == "pure")
+        .collect();
+    let covered: BTreeSet<String> = pure_cases
+        .iter()
         .flat_map(|c| c.covers.iter().cloned())
+        .collect();
+    let actually_used: BTreeSet<String> = pure_cases
+        .iter()
+        .flat_map(|c| extract_std_uses(&c.source))
         .collect();
     let expected: BTreeSet<String> = ace_core::source::packages::stdlib_assembled_files()
         .into_iter()
@@ -550,9 +630,13 @@ fn stdlib_autodown_1287_pure_coverage_exact() {
         covered, expected,
         "AutoDown pure/*.case.ad covers must match 100% of stdlib_assembled_files"
     );
+    assert_eq!(
+        actually_used, expected,
+        "AutoDown pure/*.case.ad source `use std.<mod>.*` must exercise 100% of stdlib_assembled_files"
+    );
     eprintln!(
-        "[stdlib_autodown_1287] pure AutoDown corpus covers {}/{} stdlib_assembled_files",
-        covered.len(),
+        "[stdlib_autodown_1287] pure AutoDown corpus covers & genuinely executes {}/{} stdlib_assembled_files",
+        actually_used.len(),
         expected.len()
     );
 }

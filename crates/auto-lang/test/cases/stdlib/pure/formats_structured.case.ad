@@ -1,0 +1,49 @@
+# Wave 14-A Domain 6: Structured Formats (`jsonstream`, `jsonwriter`, `csvstream`, `yaml`, `xml`, `toml`, `mime`)
+
+## Case: pure-formats-structured
+id: "ace.stdlib.pure.formats_structured"
+tags: ["stdlib", "pure", "wave-14"]
+links: ["PLAN-1292"]
+
+### Auto
+path: "main.at"
+
+```auto
+use std.jsonstream.json_is_exact_u64
+use std.jsonwriter.jw_new
+use std.jsonwriter.jw_last_err
+use std.csvstream.csv_stream_new_state
+use std.yaml.yaml_parse
+use std.yaml.yaml_has
+use std.xml.xml_parse_events
+use std.xml.xml_event_count
+use std.toml.toml_parse
+use std.toml.toml_has
+use std.mime.mime_by_ext
+use std.mime.mime_is_text
+
+fn main() int {
+    if (!json_is_exact_u64("42") || json_is_exact_u64("-1")) { return 1 }
+    let jw = jw_new()
+    if (jw_last_err(jw) != 0) { return 2 }
+    let csv = csv_stream_new_state(44)
+    if (csv.len() == 0) { return 3 }
+    var ytbl = List<int>.new()
+    if (yaml_parse("name: auto\n", ytbl) != 0 || !yaml_has(ytbl, "name")) { return 4 }
+    var xev = List<int>.new()
+    if (xml_parse_events("<root>ok</root>", xev) != 0 || xml_event_count(xev) < 1) { return 5 }
+    var ttbl = List<int>.new()
+    if (toml_parse("port = 8080\n", ttbl) != 0 || !toml_has(ttbl, "port")) { return 6 }
+    if (mime_by_ext(".json") != "application/json") { return 7 }
+    if (!mime_is_text("text/plain") || mime_is_text("application/octet-stream")) { return 8 }
+    return 0
+}
+```
+
+### Probe stdlib-multi
+backends: ["av", "ac", "a2r", "a2py", "a2c", "a2ts"]
+profile: "bare-metal"
+max_pe_bytes: 524288
+zero_os_dlls: true
+exit: 0
+covers: ["jsonstream", "jsonwriter", "csvstream", "yaml", "xml", "toml", "mime"]

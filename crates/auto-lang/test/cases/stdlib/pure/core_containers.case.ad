@@ -1,0 +1,58 @@
+# Wave 14-A Domain 2: Core Containers & Utilities (`map`, `bits`, `mathx`, `fmt`, `prng`, `error`, `testing`)
+
+## Case: pure-core-containers
+id: "ace.stdlib.pure.core_containers"
+tags: ["stdlib", "pure", "wave-14"]
+links: ["PLAN-1292"]
+
+### Auto
+path: "main.at"
+
+```auto
+use std.map.map_new
+use std.map.map_put
+use std.map.map_has
+use std.bits.bit_and16
+use std.bits.BITS_ERR_INVALID_ARG
+use std.mathx.MATH_PI
+use std.fmt.format_hex_u16
+use std.prng.prng_new
+use std.prng.prng_next_u31
+use std.error.err_chain_new
+use std.error.err_root
+use std.error.ERR_KIND_INVALID_ARG
+use std.testing.suite_new
+use std.testing.suite_case_begin
+use std.testing.suite_case_end
+use std.testing.suite_passed_count
+
+fn main() int {
+    var m = map_new()
+    let _p = map_put(m, 7, 99)
+    if (!map_has(m, 7) || map_has(m, 8)) { return 1 }
+    if (bit_and16(15, 6) != 6) { return 2 }
+    if (BITS_ERR_INVALID_ARG() >= 0) { return 3 }
+    let pi double = 3.14d
+    if (MATH_PI() < pi) { return 4 }
+    if (format_hex_u16(255, true) != "FF") { return 5 }
+    var rng = prng_new(1, 42)
+    let r1 = prng_next_u31(rng)
+    if (r1 < 0) { return 6 }
+    var ec = err_chain_new()
+    let eid = err_root(ec, ERR_KIND_INVALID_ARG(), -7, "core", "bad")
+    if (eid < 0) { return 7 }
+    var ts = suite_new("pure")
+    let _b = suite_case_begin(ts)
+    let _e = suite_case_end(ts)
+    if (suite_passed_count(ts) != 1) { return 8 }
+    return 0
+}
+```
+
+### Probe stdlib-multi
+backends: ["av", "ac", "a2r", "a2py", "a2c", "a2ts"]
+profile: "bare-metal"
+max_pe_bytes: 524288
+zero_os_dlls: true
+exit: 0
+covers: ["map", "bits", "mathx", "fmt", "prng", "error", "testing"]

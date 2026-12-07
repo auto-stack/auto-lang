@@ -1,0 +1,47 @@
+# Wave 14-A Domain 3: Text & Terminal (`unicode`, `ansi`, `memstorage`, `regex`, `glob`, `diff`, `wcwidth`)
+
+## Case: pure-text-terminal
+id: "ace.stdlib.pure.text_terminal"
+tags: ["stdlib", "pure", "wave-14"]
+links: ["PLAN-1292"]
+
+### Auto
+path: "main.at"
+
+```auto
+use std.unicode.is_valid_scalar
+use std.unicode.scalar_count
+use std.ansi.ansi_bold
+use std.memstorage.fixed_new
+use std.memstorage.fixed_cap
+use std.regex.regex_validate
+use std.regex.regex_is_match
+use std.glob.glob_match
+use std.diff.diff_lines
+use std.diff.diff_eq_count
+use std.wcwidth.wcswidth_str
+
+fn main() int {
+    if (!is_valid_scalar(65) || is_valid_scalar(-1)) { return 1 }
+    if (scalar_count("ace") != 3) { return 2 }
+    if (ansi_bold("hi").len() <= 2) { return 3 }
+    var fs = fixed_new(16)
+    if (fixed_cap(fs) != 16) { return 4 }
+    if (regex_validate("[a-z]+") != 0) { return 5 }
+    if (regex_is_match("[a-z]+", "abc") != 1) { return 6 }
+    if (regex_is_match("[0-9]+", "abc") != 0) { return 7 }
+    if (!glob_match("*.at", "main.at") || glob_match("*.at", "main.rs")) { return 8 }
+    let dops = diff_lines("a\nb", "a\nc")
+    if (diff_eq_count(dops) != 1) { return 9 }
+    if (wcswidth_str("hello") != 5) { return 10 }
+    return 0
+}
+```
+
+### Probe stdlib-multi
+backends: ["av", "ac", "a2r", "a2py", "a2c", "a2ts"]
+profile: "bare-metal"
+max_pe_bytes: 524288
+zero_os_dlls: true
+exit: 0
+covers: ["unicode", "ansi", "memstorage", "regex", "glob", "diff", "wcwidth"]
