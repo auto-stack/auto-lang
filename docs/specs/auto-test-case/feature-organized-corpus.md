@@ -554,3 +554,13 @@ Windows x64，CPython 3.14.2，torch 2.14.0+cpu，rustc 1.98.0。
     `bundle-generators` 86 PASS / 0 FAIL / 1 SKIP、601.74 MiB、准备 69.23s、`tar | ssh` 45.27s、运行 2.65s、清单 `b1bbdf32...`；
     两包去重并集与 v2 清单 159 项逐行 1:1 一致，`work_leftovers: []`，`--stage hello`/`repl`/`tests` 全部 `exit 0`，Neg 1 `exit 2`、Neg 2 `exit 1`）。
   - Windows 同提交固定组（`run-pku_qdqj`）：`case-ac-language-parity`（528/528 PASS）、`case-a2r-language-parity`（544/544 PASS，含本批 53 PASS）、`case-ace-m2-control-effects-965`（15/15 PASS）、`case-ace-m1-resource-events-919`（11/11 PASS）、`case-av-language-parity` 含本批 53/53 PASS（整组 624 PASS / 0 FAIL / 1 既有范围外 `py.float-args.1129.torch-lr-computed` ERROR）。
+
+## Linux 泛型实例化与模板方法覆盖（PLAN-1265 SD-01，2026-12-07）
+
+- **本批范围**：`15_generics/spec-methods.case.ad`（**61 Case / 183 三端启用 / 0 具名跳过**：`av` 61、`ac-direct` 61、`a2r` 61，零未声明后端；另有 3 项历史 `vm-stdout` 维持 `AV-ONLY-1078-1096` owner `PLAN-1078`）。
+- **双平台实测（冻结提交 `0579c16da1`，零代码修改）**：
+  - Aunix `x86_64-unknown-linux-musl` 分两包实跑：**183 PASS / 0 FAIL / 0 SKIP**
+    （`bundle-a` 31 Case / 93/93 PASS、542.02 MiB、准备 63.77s、`tar | ssh` 45.71s、运行 2.39s、清单 `4696e05f...`；
+    `bundle-b` 30 Case / 90/90 PASS、556.36 MiB、准备 64.89s、`tar | ssh` 42.75s、运行 2.37s、清单 `423554a4...`；
+    两包去重并集与 v2 清单 183 项逐行 1:1 一致，`work_leftovers: []`，`--stage hello`/`repl`/`tests` 全部 `exit 0`，Neg 1 `exit 2`、Neg 2 `exit 1`）。
+  - Windows 同提交固定组（`run-dqn1rdn7`）：`case-ac-language-parity`（528/528 PASS，含本批 61 PASS）、`case-a2r-language-parity`（544/544 PASS，含本批 61 PASS）、`case-ace-m2-generics-963`（10/10 PASS）、`case-ace-source-instances-935`（12/12 PASS）、`case-av-language-parity` 含本批 61/61 PASS（整组 624 PASS / 0 FAIL / 1 既有范围外 `py.float-args.1129.torch-lr-computed` ERROR）。
