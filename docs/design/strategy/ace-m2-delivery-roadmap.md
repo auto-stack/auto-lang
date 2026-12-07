@@ -2,24 +2,30 @@
 
 <a id="ace-m2-delivered-and-next"></a>
 
-## 2026-12-07 · ACE M2 已签章与后续顺序
+## 2026-12-07 · ACE M2 已交收据与 Windows 退役余项
 
-ACE M2 已按 Windows 生产范围完成 `REP-01..11` 和 `V06-ACE-01..05`。原路线 959–987 全部归档。下方 A/B 段落保留实施时的依赖和状态快照，当前交付以本节及归档收据为准。
+原路线 959–987 全部归档。987 的签章记录绑定当时的 Windows 冻结候选。后续逐入口核对确认仍有 Windows 生产路径可达旧 VM、旧 Rust emitter 及默认 Vue 的旧生成链，原 `V06-ACE-04` 尚须补齐。下方 A/B 段落保留实施时的依赖和状态快照。
 
 | 计划 | 状态 | 正式交付 |
 |---|---|---|
 | [985](../../plans/archive/985-ace-m2-certification.md) | 已归档 14/14 | A 正式出口与 B 六仓同版候选认证已交付，落主 `3319bf5b57`。 |
 | [986](../../plans/archive/986-ace-m2-release.md) | 已归档 9/9 | 安装、升级、回滚和默认切换完成，六仓落主，关闭 9 条发行义务。[交付报告](../../plans/reports/986-delivery.md) |
-| [987](../../plans/archive/987-ace-m2-retirement.md) | 已归档 9/9 | 旧链退役、冻结重建、仓外 E2E、独立复审及四仓落主完成。AutoLang 交付 `e963353073`，关闭最后 7 条本版义务。[交付报告](../../plans/reports/987-delivery.md) · [最终签章规范](../../specs/ace-migration/m2-retirement.md) |
+| [987](../../plans/archive/987-ace-m2-retirement.md) | 已归档 9/9 | 独立 auto-vm crate、旧测试组及具名旧链已移除，冻结候选仓外 E2E 已验。AutoLang 交付 `e963353073`。后续发现的 Windows 生产差额由 1274/1275 接收。[交付报告](../../plans/reports/987-delivery.md) · [原签章收据](../../specs/ace-migration/m2-retirement.md) |
+| [1274](../../plans/1274-windows-ace-cli-legacy-retirement.md) | 草案 0/7 | 通用 CLI、配置、服务、Shell 与 Rust 生成默认切换。交正式接缝及剩余 UI 调用。 |
+| [1275](../../plans/1275-windows-ace-ui-vue-retirement.md) | 草案 0/8 | 默认 Vue、Iced/动态 UI 与桌面后端迁移。收口 Windows default/all-features、实际生产/发行闭包及冻结包重装验收。 |
 
-义务账本为 **159 已落地、3 已裁定延期、0 在途**。延期项是 `B-04` Godot、`B-06` SCENE 和 `C-05` Jet/Ark，归 v0.7/M3。本地主检出截至核对时尚无 ACE M2 标签，签章收据和发布标签分别记录。
+987 的冻结义务账本为 **159 已落地、3 已裁定延期、0 在途**。延期项是 `B-04` Godot、`B-06` SCENE 和 `C-05` Jet/Ark，归 v0.7/M3。本地阶段标签 `v0.6-ACE-M2` 指向 `58a1046b52`。已从该标签固定的 AutoMan、AutoUI 和 AutoOS 仓提交确认 Rust 默认旧分支、split 后端的旧 VM 构造及默认 Vue 入口仍在，按原 V06-ACE-04 收口。
 
-1. **先补到期批量回归。** 985 和 987 的命名里程碑交付纳入同一次主检出单实例 `cargo t all`，覆盖到至少包含 `e963353073` 的冻结提交。现有正式[批量收据](../../plans/.last-batch-regression.json)覆盖至 PLAN-1180。记录首跑结果和定向复验，真实差额交原责任方修复。Windows 继续执行 Linux/WSL 排除裁定，正式压力使用独立入口。
+<a id="windows-m2-retirement-sequence"></a>
+
+### Windows 退役与版本验收顺序
+
+1. **先交 1274，再收 1275。** 1275 可先行冻结默认 Vue、Iced、App 和后端现有证据。1274 已验正式切片就绪后，1275 按实际接口迁移 UI 并在各支持的 Windows 构建与安装形态核旧链不可达，随后从无旧链提交重建、重装、复审和归档。共享文件按实际接口交接保持单一写入者。[实施边界](../55-ace-m2-complete-language-and-product-replacement.md#windows-m2-retirement-followup)
 2. **产品补证可并行。** [1273](../../plans/1273-age-source-backend-wiring.md) 实施中 1/6，承接 015 Notes 的 `--source` 后端接入。用原页和实际 handler 回放关闭 `D-1254-01`。联合发布候选采用相关改动时，对受影响的入口补验。
 3. **按专用 Linux 环境推进平台覆盖。** 1251 已归档 7/7，1258–1272 当前均为草案。先 1258，再按依赖推进 1259–1268 的普通语言批次，随后并行推进 1269 旧标准库与 1270→1271 Python，最后由 1272 汇合 FFI 和总验收。共享前门、运行时和测试运行器保持单一写入者。[逐批分母与退出条件](../testing/ace-feature-organized-autodown-corpus.md#已立项的实施顺序)
-4. **标准库和 AAC 按各自合同推进。** 标准库 Wave 8-A/B 的 1255、1256 已归档，1257 实施中，之后按 §45 推进 Wave 9–11。AAC 1252 实施中 4/9，向 1143 的完整三代认证交付语言差额。1143 已签发 Gen2，Gen3 仍待完成。两条演进线独立验收。[标准库三期](#45-三期标准库演进wave-8--wave-11design-752026-12-07) · [AAC 1252](../../plans/1252-aac-cl-completeness.md) · [AAC 1143](../../plans/1143-aac-cl-three-generation-certification.md)
+4. **使用最终候选开展联验。** 已有[批量收据](../../plans/.last-batch-regression.json)覆盖 987 的交付基线，32 组通过、2 组有已知失败、2 组条件排除。两包正式交付后核到期批量回归和实际影响面，在主检出单实例补覆盖最终候选，逐条复核已知失败和新增结果。与专用 Linux 环境的 ACE、AGE、AutoOS 桌面已验收据汇合后，进入 [v0.6-M2 打标关口](../../roadmap-v0.6.md#v06-m2-tag-gate)。
 
-正式 v0.6 汇合 ACE 与 AGE 已交收据、AutoUI 余项、Linux 发行/App、ROS2 及批量回归结果。当前版本级顺序见 [v0.6 联合验收](../../roadmap-v0.6.md#v06-joint-acceptance)。
+标准库 Wave 8–11 与 AAC 各有独立交付合同。[标准库三期](#45-三期标准库演进wave-8--wave-11design-752026-12-07) · [AAC 1252](../../plans/1252-aac-cl-completeness.md) · [AAC 1143](../../plans/1143-aac-cl-three-generation-certification.md)
 
 ## 早期实施记录
 
@@ -1243,7 +1249,7 @@ Wave 2–4 方向尚未取号，按 [Design 72](../72-ace-modular-stdlib-evoluti
 | **Wave 8-A** · [PLAN-1255](../../plans/archive/1255-m2-a2py-l1-157-platform-ops-parity.md) | 补齐 `ace-a2x-python` 全部 157 项 `PLATFORM_SOURCE_OPS`（覆盖 43 个 L1 系统/线程/网络/FSX/DL 模块），升级 `ace-six-backend-matrix.md §2` 纳入 `A2PY` 列与 `stdlib_matrix_audit_1235` | `archived（7/7 已完成，157/157 全绿）` |
 | **Wave 8-B** · [PLAN-1256](../../plans/archive/1256-m2-a2c-a2ts-stdlib-matrix-and-debt-closure.md) | 清理 `CERTIFICATION_C_RUNTIME_SHA256`（`ace-a2x-c`）与 `D-1066-A2TS-GOLDEN`（`a2ts`），将 54 个纯 Auto 模块扩展验证至 `A2C`（C11）与 `A2TS`（TypeScript/Node） | `archived（7/7 已完成，54/54 纯 Auto 模块 A2C+A2TS 全绿）` |
 | **Wave 8-C** · [PLAN-1257](../../plans/archive/1257-m2-macos-darwin-leg-and-avc-l1-expansion.md) | 新增 `std.sysplat_mac`（Darwin 平台腿）与 `AV/C` 扩展至 12 模块（`thread`/`udp`/`ipc`/`dns`/`dl`） | `archived（7/7 已完成，99 模块 & 12 AV/C 全绿）` |
-| **Wave 9-A** · 主流文本/文档格式 | `std.yaml`、`std.xml`、`std.toml`（完整 v1.0）、`std.mime`（MIME / `multipart/form-data`） | `planned` |
+| **Wave 9-A** · [PLAN-1276](../../plans/archive/1276-m2-wave9a-yaml-xml-toml-mime.md) | `std.yaml`、`std.xml`、`std.toml`（完整 v1.0）、`std.mime`（MIME / `multipart/form-data`） | `archived（7/7 已完成，103 模块六端全绿）` |
 | **Wave 9-B** · 精确数值与科学计算 | `std.bigint`、`std.decimal`、`std.stats` / `std.linalg`（基础统计、复数、小矩阵、FFT） | `planned` |
 | **Wave 9-C** · 现代传输与认证协议 | `std.protobuf` v3、`std.http2` + `std.hpack`、`std.lz4` / `std.zstd`、`std.jwt` / `std.totp` | `planned` |
 | **Wave 10-A** · MCU 零堆子集 | `FixedVec`/`FixedRing`/`FixedStr`/`StaticPool` 真 `no_alloc` 集合与 `< 64 KiB` 微体积门禁 | `planned` |
