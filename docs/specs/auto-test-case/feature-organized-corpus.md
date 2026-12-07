@@ -543,3 +543,14 @@ Windows x64，CPython 3.14.2，torch 2.14.0+cpu，rustc 1.98.0。
     两包去重并集与 v2 清单 191 项逐行 1:1 一致，`work_leftovers: []`，`--stage hello`/`repl`/`tests` 全部 `exit 0`）。
   - Windows 同提交固定组（`run-t7a5v7fl`）：`case-ac-language-parity`（528/528，含本批 63 PASS）、`case-a2r-language-parity`（544/544，含本批 63 PASS）、`case-ace-m1-native-resource-923`（9/9）、`infra-fixed` 全部 PASS，`case-av-language-parity` 含本批 64/64 全部 PASS。
   - 注：Windows `case-ace-m1-resource-915` 在 T-01 基线与主线存在 5 项既有的 `av/resource-run-v1 infra failure`（非本批引入）。
+
+## Linux 错误传播与生成器清理覆盖（PLAN-1264 SD-01，2026-12-07）
+
+- **本批范围**：`13_errors/{catch-finally,uncaught}.case.ad`（24 Case / 72 启用 / 0 跳过）+ `14_generators/yield-close.case.ad`（29 Case / 86 启用 / 1 跳过）= **53 Case / 158 启用 / 1 具名跳过**（`av` 53、`ac-direct` 52 + 1 跳过、`a2r` 53，零未声明后端）。
+  - 1 项 `ac-direct` 跳过保留原 `PLAN-1068` 合同：`av.parity.1089.close-finally-once`（`D-1144-01`，`mn.unsupported.frontend: Bind/source.nested-fn-no-capture: nested fn __nested_main_values cannot capture outer local closed; nested fn items are not closures`）；另有 12 项历史 `vm-result`/`vm-stdout`/`legacy-reference`（`AV-ONLY-1078-1096`，owner `PLAN-1078`）继续保持跳过。
+- **双平台实测（冻结提交 `7edcf71f4f`，零代码修改）**：
+  - Aunix `x86_64-unknown-linux-musl` 分两包实跑：**158 PASS / 0 FAIL / 1 SKIP**
+    （`bundle-errors` 72/72 PASS、571.84 MiB、准备 56.88s、`tar | ssh` 48.65s、运行 2.10s、清单 `31bac6ed...`；
+    `bundle-generators` 86 PASS / 0 FAIL / 1 SKIP、601.74 MiB、准备 69.23s、`tar | ssh` 45.27s、运行 2.65s、清单 `b1bbdf32...`；
+    两包去重并集与 v2 清单 159 项逐行 1:1 一致，`work_leftovers: []`，`--stage hello`/`repl`/`tests` 全部 `exit 0`，Neg 1 `exit 2`、Neg 2 `exit 1`）。
+  - Windows 同提交固定组（`run-pku_qdqj`）：`case-ac-language-parity`（528/528 PASS）、`case-a2r-language-parity`（544/544 PASS，含本批 53 PASS）、`case-ace-m2-control-effects-965`（15/15 PASS）、`case-ace-m1-resource-events-919`（11/11 PASS）、`case-av-language-parity` 含本批 53/53 PASS（整组 624 PASS / 0 FAIL / 1 既有范围外 `py.float-args.1129.torch-lr-computed` ERROR）。
