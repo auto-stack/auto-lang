@@ -319,3 +319,54 @@ widget App {
         Err(e) => assert!(e.contains("source.age.component-unsupported") && e.contains(WALL3), "{e}"),
     }
 }
+
+const NOTE: &str = "type Note {\n    id int\n    title Str\n}\n";
+
+/// ⑥ 合同方言（auto-ui prep 在调用点内联后端调用）的三种形态在带类型化记录列表
+/// 字段的 store 上都走得通：读端点的 JSON 数组直接赋给 `[]Note`、循环读记录、
+/// 写端点丢弃结果。015 的 `list_notes` / `update_note` / 遍历笔记即是这三种。
+#[test]
+fn plan1273_call_site_dialect_shapes_run_on_a_record_list_store() {
+    type Step = (&'static str, &'static str, &'static str, &'static str);
+    let cases: &[Step] = &[
+        (
+            "read into []Note",
+            "store S {\n    model {\n        var notes []Note = []\n        var n int = 0\n    }\n    on {\n        .Init -> {\n            .notes = Http.get_json(\"auto:back:/api/notes\")\n            .n = .notes.len()\n        }\n    }\n}",
+            "[{\"id\":1,\"title\":\"a\"},{\"id\":2,\"title\":\"b\"}]",
+            "auto.http.get-json.v1",
+        ),
+        (
+            "write, discard",
+            "store S {\n    model {\n        var title str = \"\"\n        var ok int = 0\n    }\n    on {\n        .Init -> {\n            let _ = json.parse(Http.put_json(\"auto:back:/api/notes/1\", json.stringify({ title: .title })))\n            .ok = 1\n        }\n    }\n}",
+            "{\"ok\":true}",
+            "auto.http.put-json.v1",
+        ),
+        (
+            "loop over []Note",
+            "store S {\n    model {\n        var notes []Note = []\n        var total int = 0\n    }\n    on {\n        .Init -> {\n            .notes = Http.get_json(\"auto:back:/api/notes\")\n            for n in .notes {\n                .total = .total + n.id\n            }\n        }\n    }\n}",
+            "[{\"id\":1,\"title\":\"a\"},{\"id\":2,\"title\":\"b\"}]",
+            "auto.http.get-json.v1",
+        ),
+    ];
+    let expected = [("st_n", 2i32), ("st_ok", 1), ("st_total", 3)];
+    for (i, (name, store, body, verb)) in cases.iter().enumerate() {
+        let leaf = &expected[i].0.trim_start_matches("st_");
+        let src = format!("{NOTE}{store}\nwidget App {{\n    msg {{ Go }}\n    on {{ .Go -> {{ store.Init() }} }}\n    view {{ text .store.{leaf} {{}} }}\n}}\n");
+        let program = ComponentEventSessionProgram::compile(&src, &format!("plan1273.dialect.{i}"), LegacyWidgetAlias::Accept)
+            .unwrap_or_else(|e| panic!("{name}: compile: {e}"));
+        let rig = Rig::new();
+        let mut session = program.open_session(&[]).unwrap();
+        rig.attach(&mut session);
+        assert!(suspended(&session.dispatch_state("Go", &[])), "{name}");
+        rig.finish(1, body);
+        let states = resume(&mut session).unwrap_or_else(|| panic!("{name}: the handler did not complete"));
+        assert_eq!(rig.calls().len(), 1, "{name}");
+        assert_eq!(rig.calls()[0].0, *verb, "{name}");
+        assert!(rig.calls()[0].1.starts_with("auto:back:/api/notes"), "{name}: {}", rig.calls()[0].1);
+        let (field, value) = expected[i];
+        assert!(
+            states.iter().any(|(n, v)| n == field && matches!(v, ComponentFieldValue::Int(x) if *x == value)),
+            "{name}: expected {field} == {value}, got {states:?}"
+        );
+    }
+}
