@@ -37,3 +37,8 @@
 
 - **Linux 标准库验证**：`deferred-required / NOT_RUN (owner=PLAN-1063)`
 - **Godot / Jet / Ark**：延期至 v0.7/M3（`ab-obligations.tsv` 仅余 `B-04`/`B-06`/`C-05` `pending`）
+
+## 5. T-07 清理收据（2026-12-07）
+
+- **Worktree 守卫与移除**：`D:/autostack/.wt/lang-987/` 下全部 9 个 worktree（`auto-ai`、`auto-down`、`auto-lang`、`auto-man`、`auto-musk`、`auto-os`、`auto-shell`、`auto-ui`、`auto-web`）均经 `wt-guard.ps1` 检验输出 `clean`，随后全数移除并删除已合入的 4 个 `plan-987-dev` 分支及空组目录 `.wt/lang-987/`。
+- **暂存与本机清理**：已删除 `D:/autostack/plan-artifacts/plan-987/` 并刷新 `D:/autostack/plan-artifacts/.retention/policy.json`；已移除本机 `C:/Users/zhaop/.auto/libs/stdlib` Junction（保留源仓库 `D:/autostack/auto-lang/stdlib/ace`）与 `auto-ui` 未跟踪 `.sdk-source/`。
