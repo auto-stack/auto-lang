@@ -141,7 +141,7 @@ Rust原生节点（rclrs 0.8.0）对独立官方headless对端。oracle为独立
 5. **资源终态有限。** 80轮“建节点＋pub/sub/client/service/action client/action server＋两种析构顺序”后fd数21→21、线程13→13；5次额外context初始化/销毁后同样不变，主context仍可用。VmRSS从约28MB升至35–37MB：fd/线程不泄漏已核，内存增长是否为分配器/DDS历史驻留未定，不据此宣称无内存泄漏。
 6. 首轮前向探针（Rust服务端＋Python客户端，14项）当日重放通过，结果文件SHA256与11-12记录一致（`79eefa89…`）。
 
-7. **官方客户端→Rust服务端两条方向通过。** 官方 `add_two_ints_client` 得到 `5`（Humble该客户端发2+3）；官方 `fibonacci_action_client` 收到10条反馈和结果 `0 1 1 2 3 5 8 13 21 34 55`（Humble该客户端写死order=10，`-p order:=5` 被忽略），Rust侧记录goal终态succeeded、外部停止后进程exit 0。**未解决：** 官方带取消的 `examples_rclcpp_minimal_action_client/action_client_not_composable_with_cancel` 在3次运行中都报“Action server not available after waiting”，而同样用rclcpp的 `fibonacci_action_client` 能连上同一Rust服务端；原因未定，“官方客户端取消Rust action”这条方向仍未验证。
+7. **官方客户端→Rust服务端两条方向通过。** 官方 `add_two_ints_client` 得到 `5`（Humble该客户端发2+3）；官方 `fibonacci_action_client` 收到10条反馈和结果 `0 1 1 2 3 5 8 13 21 34 55`（Humble该客户端写死order=10，`-p order:=5` 被忽略），Rust侧记录goal终态succeeded、外部停止后进程exit 0。**未解决：** 官方带取消的 `examples_rclcpp_minimal_action_client/action_client_not_composable_with_cancel` 在3次运行中都报“Action server not available after waiting”，而同样用rclcpp的 `fibonacci_action_client` 能连上同一Rust服务端。对照实验：该客户端对官方cpp和官方py fibonacci服务端同样报“not available”（`logs/control-cancel-client.json`），因此失败在该示例或本机环境，不在Rust服务端；具体原因未查，“官方客户端取消Rust action”这条方向仍未验证。
 
 未测方向与范围：官方客户端取消Rust action服务端（见观察7）；长稳、饱和、真实设备性能；内存泄漏剖析；进程内重复close（Rust所有权下无法对同一句柄二次释放，AV侧仍需单独验证）；`use_sim_time` 运行期切换。
 
