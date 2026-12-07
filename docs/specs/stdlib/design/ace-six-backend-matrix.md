@@ -177,3 +177,10 @@
   - `v02_iter`（`bytes + text + collections_ext + iter`）：`224,256` B（`219.0 KiB`，零 `sys.*`，零 `ws2_32/advapi32/bcrypt`）
 - **CAP 声明式弹性装配 Profile（PLAN-1282，对接 Design 46）**：
   - `assemble_stdlib_for_cap_profile(profile, app_files, entry, ctx)` 支持五大 Profile：`mcu-static@1`（仅 `mcu.noalloc`/`mcu.hal`，`< 64 KiB` PE 门禁）、`bare-metal@1`（纯 Auto `<= 512 KiB`，零 `sys.*`）、`wasm-sandbox@1`（零 OS 沙箱）、`cli-tool@1`（基础 `sys.*`，禁止 `io.http`/`io.netpoll`/`io.signal`/`os.dl`）与 `server@1`（完整 L1 + opt-in 集合），跨域调用 fail-closed 返回 `cap.profile-forbidden`。
+
+## 5. Wave 14 标准库 AutoDown 全量测试矩阵与统一门禁（`cargo t ace-stdlib-full`）
+
+- **统一门禁入口**（`scripts/test-groups.toml`）：`cargo t ace-stdlib-full` 串联 `ace-stdlib-conformance`、`ace-av`（`stdlib_autodown_` + `stdlib_matrix_audit_1235`）与 `ace-abi`（`avc_1219` + `wave13` + `stdlib_autodown_ffi_1293`）。
+- **纯 Auto 六端深度语料（PLAN-1292，Wave 14-A）**：`crates/auto-lang/test/cases/stdlib/pure/*.case.ad`（13 个用例）真实 `use std.<mod>.*` 覆盖并实跑全部 `84/84` `stdlib_assembled_files`（`av`/`ac`/`a2r`/`a2py`/`a2c`/`a2ts`），Runner 自动校验传递依赖裁剪与 `PE <= 512 KiB` + 零 OS DLL。
+- **L1 系统能力多端 + 负控（PLAN-1293，Wave 14-B）**：`crates/auto-lang/test/cases/stdlib/sys/*.case.ad` 覆盖全部 `19/19` L1 系统模块；`sys/core_a2x.case.ad` 与 `sys/file_fs_a2x.case.ad` 实跑 `av`+`ac`+`a2r`+`a2py` 四端（含文件缺失反例）；`sys/negative_grants.case.ad` 验证 3 条无授权 `host.unauthorized` fail-closed 拦截。
+- **可执行 FFI AutoDown（PLAN-1293，Wave 14-B）**：`crates/auto-lang/test/cases/stdlib/ffi/ffi.suite.ad`（`avc_l1_full.case.ad` + `avrs_l1_full.case.ad`）由 `stdlib_autodown_ffi_1293` 直接加载并实跑 `AV/C`（20/20 模块）与 `AV/Rust`（22 纯 std 模块实跑 + `json`/`tls` 共 24/24 模块校验，含 NUL/空串/超长/未设环境变量反例）。

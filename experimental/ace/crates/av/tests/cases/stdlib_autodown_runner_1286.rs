@@ -507,12 +507,12 @@ pub fn run_case(case: &StdlibAdCase) {
                     std::fs::write(fp, bytes).unwrap();
                 }
                 let exe = dir.join("app.exe");
-                let comp = Command::new("rustc")
+                let mut rustc_cmd = Command::new("rustc");
+                rustc_cmd
                     .args(["--edition", "2021", "main.rs", "-o"])
                     .arg(&exe)
-                    .current_dir(&dir)
-                    .output()
-                    .unwrap();
+                    .current_dir(&dir);
+                let comp = ace_core::link::run_contained_output(&mut rustc_cmd).unwrap();
                 assert!(comp.status.success(), "rustc {}: {}", case.id, String::from_utf8_lossy(&comp.stderr));
                 let out = Command::new(&exe).output().unwrap();
                 assert!(out.status.success(), "{} A2R exit={:?}", case.id, out.status.code());
