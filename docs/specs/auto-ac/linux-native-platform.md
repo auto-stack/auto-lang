@@ -79,6 +79,12 @@
   已知未交：lowering 的适配器拒绝（如 `lower.entry`）在 Linux 构建器记为构建错误，而 Windows 父侧将其判为
   `typecheck/mn.unsupported.adapter` 诊断——`lang.02_basics_200_entry_missing` 因此在 Linux 为 `FAIL`，见
   [PLAN-1251](../../plans/archive/1251-ace-linux-language-numbers-text-data.md)。
+  - **2026-12-07 PLAN-1258 已关闭 `D-1251-01`（SD-03）**：`linux_lang::adapter_error` 通过
+    `source_diagnostics::source_diagnostic_for_adapter_error` 发射绑定源码 SHA-256 的
+    `mn.source-diagnostic/1` 信封（`stage: "verify"` → 语料 `"typecheck"`，`code: "mn.unsupported.adapter"`），
+    仅用于 `lower_checked_auto_language` 的适配器拒绝；非源码构建/链接/运行时库缺失错误仍保持 `Error`（不伪作诊断）。
+    同时 `console::emit_lang_exit_shim_elf`（`mn_lang_exit_report`）与 `emit_language_wrapper_elf_with` /
+    `emit_wrapper_elf_with_wide_exit` 为 `generic`、`collections`、`closures` 三臂提供认证 32 位 `MN-LANG-EXIT` 报告。
 - console 车道 ELF 源含浮点 `%`（fmod CRT 引用）时链接失败关闭——不支持而非静默；
   完整跨平台 runtime/线程/信号/动态加载非本包目标。
 - AV 宿主进程本身可为 musl/glibc 程序（依赖分账第③级）；guest 平台原语链零 libc。
