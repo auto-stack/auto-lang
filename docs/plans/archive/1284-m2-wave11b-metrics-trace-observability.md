@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1284
-status: executing                # drafting → executing → execution_done → reviewed → archived
+status: archived                 # drafting → executing → execution_done → reviewed → archived
 plan_revision: 1
 feature_name: m2-wave11b-metrics-trace-observability
 author: []
@@ -51,12 +51,19 @@ total_steps: 6
 ## 3. 执行步骤
 
 - [x] `T-01`: (`work`) 创建 `D:/autostack/.wt/lang-1284/auto-lang`（分支 `plan-1284-dev`）及 `D:/autostack/plan-artifacts/plan-1284/`。
-- [ ] `T-02`: (`work`) 编写 `stdlib/ace/asm/{metrics,trace}.at`。
-- [ ] `T-03`: (`work`) 接线 `stdlib.rs`、`source-query`、`ace-six-backend-matrix.md`、`stdlib_a2c_a2ts_1256.rs`，并运行 `gen_ace_stdlib_api_docs.py`。
-- [ ] `T-04`: (`work`) 编写 `wave11b_observability_1284.rs` 并跑通全量验证门禁。
-- [ ] `T-05`: (`review`) 独立复审。
-- [ ] `T-06`: (`merge`) `--ff-only` 合入 `master`、归档 `PLAN-1284`、同步 Design 75 与 Roadmap §45、执行 `wt-guard.ps1` 并清理 worktree 与 `plan-artifacts/plan-1284`。
+- [x] `T-02`: (`work`) 编写 `stdlib/ace/asm/{metrics,trace}.at`。
+- [x] `T-03`: (`work`) 接线 `stdlib.rs`、`source-query`、`ace-six-backend-matrix.md`、`stdlib_a2c_a2ts_1256.rs`，并运行 `gen_ace_stdlib_api_docs.py`。
+- [x] `T-04`: (`work`) 编写 `wave11b_observability_1284.rs` 并跑通全量验证门禁。
+- [x] `T-05`: (`review`) 独立复审。
+- [x] `T-06`: (`merge`) `--ff-only` 合入 `master`、归档 `PLAN-1284`、同步 Design 75 与 Roadmap §45、执行 `wt-guard.ps1` 并清理 worktree 与 `plan-artifacts/plan-1284`。
 
 ## 4. 复审与验证记录
 
 - `stage: new` | `plan_id: PLAN-1284` | `plan_revision: 1` | `outcome: pass`
+- `stage: work/review/merge` | 代码提交 `9d6da42b21`（`--ff-only` 合入 `master`）：
+  - `gen_ace_stdlib_api_docs.py --check`：OK（`132762 bytes`）。
+  - `cargo test -p ace-core stdlib::tests`：4/4 PASS。
+  - `wave11b_observability_1284`：PASS（`wave11b_obs AC PE_BYTES=228864 <= 524288`、`AV`/`AC`/`A2R`/`A2PY`/`A2C`/`A2TS` 六端全绿，零 OS DLL）。
+  - `stdlib_matrix_audit_1235`：3/3 PASS（`modules=128`）。
+  - `stdlib_1256_all_`：PASS（`83/83` `stdlib_assembled_files`）。
+  - `cargo t ace-stdlib`：PASS。

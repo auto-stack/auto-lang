@@ -1256,7 +1256,7 @@ Wave 2–4 方向尚未取号，按 [Design 72](../72-ace-modular-stdlib-evoluti
 | **Wave 10-B** · [PLAN-1281](../../plans/archive/1281-m2-wave10b-embedded-protocols-hal-specs.md) | `std.crc`、`std.cobs`/`std.slip`、`std.mqtt`/`std.modbus`、`std.hal_specs`（`Gpio`/`Uart`/`Spi`/`I2c`/`Pwm`/`Timer`） | `archived（7/7 已完成，122 模块六端全绿）` |
 | **Wave 10-C** · [PLAN-1282](../../plans/archive/1282-m2-wave10c-cap-driven-stdlib-assembly.md) | 对接 [Design 46](../46-context-profile-capability-cross-ecosystem.md)，实现 5 大 `CapProfile`、`compose_profiles` 与 `assemble_stdlib_for_cap_profile` fail-closed 求解 | `archived（7/7 已完成，Wave 10 3/3 收官）` |
 | **Wave 11-A** · [PLAN-1283](../../plans/archive/1283-m2-wave11a-glob-diff-template-wcwidth.md) | `std.glob`、`std.diff`（LCS diff + unified patch）、`std.template`、`std.wcwidth` | `archived（6/6 已完成，126 模块六端全绿）` |
-| **Wave 11-B** · 原生可观测性 | `std.metrics`（Counter/Gauge/Histogram + Prometheus 导出）与 `std.trace`（W3C `traceparent` + Span 树） | `planned` |
+| **Wave 11-B** · [PLAN-1284](../../plans/archive/1284-m2-wave11b-metrics-trace-observability.md) | `std.metrics`（Counter/Gauge/Histogram + Prometheus 导出）与 `std.trace`（W3C `traceparent` + Span 树） | `archived（6/6 已完成，128 模块六端全绿）` |
 | **Wave 11-C** · 真实 DB 与仓外发行 | SQLite `use.c` 实装 + 纯 Auto PostgreSQL v3 客户端（SCRAM-SHA-256），清零仓外安装/重定位阻塞 | `planned` |
 | **Wave 12-A** · 标准库 AutoDown 语料规范与多端 Runner | 建立 `stdlib.suite.ad`、按模块域组织的 `.case.ad` 规范与统一同源多端适配器（AV/native、AC PE、A2R、A2PY、A2C、A2TS、AV/C、AV/Rust） | `planned` |
 | **Wave 12-B** · 纯 Auto 模块 AutoDown 语料迁移 | 将 Wave 1–11 全部纯 Auto 零 OS 模块按能力域沉淀为共享 `.case.ad` 正反例与裸机体积/零 OS 声明 | `planned` |
