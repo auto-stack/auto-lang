@@ -110,8 +110,8 @@ Action保留goal ID、接受/拒绝、反馈和最终状态；请求取消、取
 
 | 官方对端 | headless | 原生覆盖 | 停止点 |
 |---|---|---|---|
-| demo_nodes_cpp `add_two_ints_server` | 是 | Rust客户端→服务端：已运行（§9） | Rust服务端←官方 `add_two_ints_client` 方向未测 |
-| action_tutorials_py / _cpp `fibonacci_action_server` | 是 | Rust客户端→服务端：已运行（§9） | Rust服务端←官方action client方向未测 |
+| demo_nodes_cpp `add_two_ints_server` / `add_two_ints_client` | 是 | Rust客户端→官方服务端、官方客户端→Rust服务端：均已运行（§9） | |
+| action_tutorials_py / _cpp `fibonacci_action_server` / action_tutorials_cpp `fibonacci_action_client` | 是 | Rust客户端→官方服务端、官方客户端→Rust服务端：均已运行（§9） | 官方带取消的 `examples_rclcpp_minimal_action_client` 对Rust服务端报“不可用”（见§9观察7） |
 | demo_nodes_py `talker` / demo_nodes_cpp `listener` | 是 | Rust订阅←talker、Rust发布→listener：已运行 | |
 | turtlesim_node、turtle_teleop_key | 否（Qt5 GUI/键盘） | 仅接口库存 | 未启动。turtlesim Pose/Spawn/RotateAbsolute的原生运行必须先有具名运行环境与授权，本次不以offscreen等方式绕过 |
 | rosbag2、lifecycle、quality_of_service_demo、composition等 | 部分为CLI | 未运行 | 仅列入库存，不宣称覆盖 |
@@ -141,7 +141,9 @@ Rust原生节点（rclrs 0.8.0）对独立官方headless对端。oracle为独立
 5. **资源终态有限。** 80轮“建节点＋pub/sub/client/service/action client/action server＋两种析构顺序”后fd数21→21、线程13→13；5次额外context初始化/销毁后同样不变，主context仍可用。VmRSS从约28MB升至35–37MB：fd/线程不泄漏已核，内存增长是否为分配器/DDS历史驻留未定，不据此宣称无内存泄漏。
 6. 首轮前向探针（Rust服务端＋Python客户端，14项）当日重放通过，结果文件SHA256与11-12记录一致（`79eefa89…`）。
 
-未测方向与范围：Rust服务端对官方客户端/官方action client；长稳、饱和、真实设备性能；内存泄漏剖析；进程内重复close（Rust所有权下无法对同一句柄二次释放，AV侧仍需单独验证）；`use_sim_time` 运行期切换。
+7. **官方客户端→Rust服务端两条方向通过。** 官方 `add_two_ints_client` 得到 `5`（Humble该客户端发2+3）；官方 `fibonacci_action_client` 收到10条反馈和结果 `0 1 1 2 3 5 8 13 21 34 55`（Humble该客户端写死order=10，`-p order:=5` 被忽略），Rust侧记录goal终态succeeded、外部停止后进程exit 0。**未解决：** 官方带取消的 `examples_rclcpp_minimal_action_client/action_client_not_composable_with_cancel` 在3次运行中都报“Action server not available after waiting”，而同样用rclcpp的 `fibonacci_action_client` 能连上同一Rust服务端；原因未定，“官方客户端取消Rust action”这条方向仍未验证。
+
+未测方向与范围：官方客户端取消Rust action服务端（见观察7）；长稳、饱和、真实设备性能；内存泄漏剖析；进程内重复close（Rust所有权下无法对同一句柄二次释放，AV侧仍需单独验证）；`use_sim_time` 运行期切换。
 
 ## 10. 传感器数据路径的原生计量（T-A08）
 
