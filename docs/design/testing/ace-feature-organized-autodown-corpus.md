@@ -192,6 +192,7 @@ FC-01..07按当前门的目标范围执行：AV计划只做AV和共同结构/义
 | [PLAN-1263](../../plans/archive/1263-ace-linux-language-ownership.md#8-执行步骤) | 借用、移动与资源所有权，64 个 Case，190 启用 / 1 跳过 | 190 PASS / 0 FAIL / 1 SKIP（`D-1144-01` owner `PLAN-1068`）；1 未声明 `a2r`（`legacy.14_borrow.017_str_slice_mixed`）；修复 `verify_mir` pre-arm 源诊断、`ac/mir-native-scalar-v1` `Arm::Owned`、`ac-av/collections-source-run-v1` 配方及 A2R 结构化诊断；分两包 605.0+611.0 MiB、`tar\|ssh` 44.73+45.08s、Aunix 2.44+3.50s |
 | [PLAN-1264](../../plans/archive/1264-ace-linux-language-errors-generators.md#8-执行步骤) | 错误传播与生成器清理，53 个 Case，158 启用 / 1 跳过 | 158 PASS / 0 FAIL / 1 SKIP（`D-1144-01` owner `PLAN-1068`）；零代码修改；分两包 571.84+601.74 MiB、`tar\|ssh` 48.65+45.27s、Aunix 2.10+2.65s |
 | [PLAN-1265](../../plans/archive/1265-ace-linux-language-generic-instances-methods.md#8-执行步骤) | 泛型实例化与模板方法，61 个 Case，183 启用 / 0 跳过 | 183 PASS / 0 FAIL / 0 SKIP；零代码修改；分两包 542.02+556.36 MiB、`tar\|ssh` 45.71+42.75s、Aunix 2.39+2.37s |
+| [PLAN-1266](../../plans/archive/1266-ace-linux-language-generic-collections-dispatch.md#8-执行步骤) | 泛型集合、Spec 分派与记录模板，50 个 Case，147 启用 / 2 跳过 | 147 PASS / 0 FAIL / 2 SKIP（`D-1144-01` owner `PLAN-1068`）；1 未声明 `ac-direct`（`closure-shared-capture-counts`）；零代码修改；分两包 616.69+492.75 MiB、`tar\|ssh` 52.01+35.69s、Aunix 2.89+1.64s |
 
 本轮用现行 `auto-case migration-inventory --schema-version 2` 对 `language.suite.ad` 做只读投影。全量 715 个 Case、1812 项已声明三端检查，包含 115 项具名跳过。过去两批触达的当前作者范围含 72 个 Case，现行检查数 178。其余 **643 个 Case、1522 项已启用三端检查、112 项具名跳过**。其中 70 个 Case 只有旧 VM 检查，纳入权限、旧标准库及 FFI 专项。各 Plan 在开工时按冻结修订重算，不能以历史分母覆盖新增义务。
 
@@ -211,7 +212,7 @@ FC-01..07按当前门的目标范围执行：AV计划只做AV和共同结构/义
 | [PLAN-1263](../../plans/archive/1263-ace-linux-language-ownership.md) | 借用、移动与资源所有权（已归档，`cca7ff1abc`） | 64 | 64 / 63 / 63 | 1 | 0 |
 | [PLAN-1264](../../plans/archive/1264-ace-linux-language-errors-generators.md) | 错误传播与生成器清理（已归档，`0a29b438c6`） | 53 | 53 / 52 / 53 | 1 | 0 |
 | [PLAN-1265](../../plans/archive/1265-ace-linux-language-generic-instances-methods.md) | 泛型实例化与模板方法（已归档，`2a8b6ae456`） | 61 | 61 / 61 / 61 | 0 | 0 |
-| [PLAN-1266](../../plans/1266-ace-linux-language-generic-collections-dispatch.md) | 泛型集合、Spec 分派与记录模板 | 50 | 50 / 47 / 50 | 2 | 0 |
+| [PLAN-1266](../../plans/archive/1266-ace-linux-language-generic-collections-dispatch.md) | 泛型集合、Spec 分派与记录模板（已归档，`22d6df1613`） | 50 | 50 / 47 / 50 | 2 | 0 |
 | [PLAN-1267](../../plans/1267-ace-linux-language-async-scheduler.md) | 异步、任务与 Actor 调度 | 42 | 42 / 23 / 40 | 19 | 0 |
 | [PLAN-1268](../../plans/1268-ace-linux-language-comptime-metadata-composition.md) | 编译期、属性与普通语言组合 | 45 | 43 / 38 / 43 | 5 | 2 |
 | [PLAN-1269](../../plans/1269-ace-linux-language-legacy-stdlib.md) | 旧标准库语言兼容 | 54 | 0 / 0 / 0 | 0 | 54 |
