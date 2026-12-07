@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1273
-status: drafting               # drafting → executing → execution_done → reviewed → archived
+status: executing              # drafting → executing → execution_done → reviewed → archived
 feature_name: age-source-backend-wiring
 author: []
 created_at: 2026-12-07
@@ -12,7 +12,7 @@ new_spec_components: []
 touched_goals: []             # 引用 docs/specs/goals.md 的 GOAL-NNN
 
 affects: [ace-migration/m2-autoui.md]   # 受影响的 specs 路径，如 [auto-lang/vm]
-current_step: 0
+current_step: 1
 total_steps: 6
 ---
 
