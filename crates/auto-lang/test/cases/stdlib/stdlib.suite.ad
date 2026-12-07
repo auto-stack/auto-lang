@@ -1,7 +1,12 @@
-# PLAN-1286 (Wave 12-A) — ACE Stdlib Universal Cross-Backend AutoDown Corpus
-# Single source of truth for stdlib conformance across AV/native, AC PE, A2R, A2PY, A2C, A2TS, AV/C, and AV/Rust.
+# PLAN-1286 / PLAN-1287 — ACE Stdlib Universal Cross-Backend AutoDown Corpus
 ```test-suite
 suite { schema: "autolang.suite/2", id: "ace-stdlib-universal", include: [
   "pure/smoke.case.ad",
+  "pure/core_math_text.case.ad",
+  "pure/collections_algo.case.ad",
+  "pure/encoding_formats.case.ad",
+  "pure/crypto_net_wire.case.ad",
+  "pure/mcu_embedded.case.ad",
+  "pure/devtools_observability.case.ad",
 ] }
 ```

@@ -522,3 +522,27 @@ fn stdlib_autodown_1286_run_universal_corpus() {
         covered.len()
     );
 }
+
+#[test]
+fn stdlib_autodown_1287_pure_coverage_exact() {
+    let cases = load_stdlib_suite_cases();
+    let covered: BTreeSet<String> = cases
+        .iter()
+        .filter(|c| c.profile == "bare-metal" || c.profile == "pure")
+        .flat_map(|c| c.covers.iter().cloned())
+        .collect();
+    let expected: BTreeSet<String> = ace_core::source::packages::stdlib_assembled_files()
+        .into_iter()
+        .map(|(name, _)| name.strip_suffix(".at").unwrap().to_string())
+        .collect();
+    assert_eq!(expected.len(), 84);
+    assert_eq!(
+        covered, expected,
+        "AutoDown pure/*.case.ad covers must match 100% of stdlib_assembled_files"
+    );
+    eprintln!(
+        "[stdlib_autodown_1287] pure AutoDown corpus covers {}/{} stdlib_assembled_files",
+        covered.len(),
+        expected.len()
+    );
+}
