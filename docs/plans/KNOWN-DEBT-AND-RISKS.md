@@ -7886,10 +7886,11 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 
 - **owner**：auto-kanban（已退役）/ auto-ui `global.shared-store` 跨组件字段类型校验。**关闭条件**：随退役处置具名关闭，或修复后入口进入运行期。
 
-## D-1251-01 — 直接 AC Linux 把 lowering 适配器拒绝记成构建错误，与 Windows 父侧诊断不同（OPEN，2026-12-06 PLAN-1251 首批兼容回放）
+## D-1251-01 — 直接 AC Linux 把 lowering 适配器拒绝记成构建错误，与 Windows 父侧诊断不同（CLOSED，2026-12-07 PLAN-1258）
 
 - **现象**：首批（`01_controls`+`02_basics`）兼容交付包 87 条检查中 86 PASS、1 FAIL：`lang.02_basics_200_entry_missing` 在 AV 与 A2R 通过，直接 AC 判 `FAIL`。Windows 父侧对同一源给出 `typecheck / mn.unsupported.adapter` 前端诊断；`linux_lang.rs::build_direct_ac_linux` 的适配器返回拒绝时走构建错误出口，没有产出可绑定阶段与 code 的 `mn.source-diagnostic/1` 信封，判定器读不到预期诊断。本批四模块（`03_numbers`+`04_text`+`22_domain`+`23_stdlib`）不含该形状，88 PASS / 0 FAIL / 3 SKIP 不受影响。
 
 - **owner**：ACE Linux 后续语言批次（与 D-1181-01 同批）。
 
 - **关闭条件**：`build_direct_ac_linux` 对 lowering 适配器拒绝产出带 `stage`/`code` 的源诊断信封（与 `ac_mn.rs` 的映射一致），`lang.02_basics_200_entry_missing` 在 Aunix 直接 AC 通过，首批兼容回放 87 PASS / 0 FAIL。
+- **关闭记录（2026-12-07 PLAN-1258，合并提交 ac0afcb9edf2d3d203ce23e9f3883d3381c85d3a）**：提交 `86f8bc441f` 通过 `source_diagnostics::source_diagnostic_for_adapter_error` 使 `linux_lang::adapter_error` 仅对 `lower_checked_auto_language` 适配器拒绝产出绑定源码 SHA-256 的 `mn.source-diagnostic/1` 信封（`verify` → `typecheck / mn.unsupported.adapter`），非源码构建失败仍维持 `Error`（`linux_lang` 3 项单测通过）。冻结修订 `64de99ac81` 在 Aunix 实跑 `t04/bundle-compat`（`01_controls`+`02_basics`）取得 87 PASS / 0 FAIL / 0 SKIP，`lang.02_basics_200_entry_missing` 直接 AC 通过。

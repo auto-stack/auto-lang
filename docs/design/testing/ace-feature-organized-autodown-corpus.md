@@ -176,14 +176,45 @@ FC-01..07按当前门的目标范围执行：AV计划只做AV和共同结构/义
 
 ## 7 Linux 普通语言后续批次
 
-2026-12-06。第一批 `01_controls`、`02_basics` 已由 [PLAN-1181](../../plans/archive/1181-ace-linux-language-basics-controls.md#8-执行步骤) 交付。后续继续以相同的 canonical AutoDown 源验证 AV、直接 AC、A2R，保留独立预期、实际执行和 Windows/Aunix 矩阵。Linux 标准库与 SDK 专项沿用 [PLAN-1063](../../plans/archive/1063-ace-stdlib-linux-deferred-validation.md) 的合同，普通语言语料保留每行验收。
+2026-12-07。后续按同一份 canonical AutoDown 源验证 AV、直接 AC 和 A2R。每个后端沿用其独立预期，Windows 原生交叉构建，经 SCP 到 Aunix 原生实跑，再对照 Windows 原入口。普通包复用 1061/1181/1251 的交付链，AV REPL 随受影响的验收链复跑。专用运行时按批冻结目标依赖。
 
-| 顺序 | 候选模块 | 划分条件 |
+### 已交付与划分依据
+
+| 计划 | 当时交付规模 | 实测 |
 | --- | --- | --- |
-| 已交付（第二批） | `03_numbers`、`04_text`、`22_domain`、`23_stdlib` | [PLAN-1251](../../plans/archive/1251-ace-linux-language-numbers-text-data.md) 33 Case / 91 检查，Aunix 三端 88 PASS / 0 FAIL / 3 具名跳过；Windows 暖机准备约 1m45s–2m13s、包 596.4 MiB、SCP 15–31s、Aunix 语言矩阵 9–12s |
-| 当前立项 | `05_calls`、`06_functions`、`09_patterns` | 静态复点 51 Case / 152 检查，估算包约 770 MiB，单包可行；开工先以 `06_functions/references-closures` 代表行探明闭包与调度路径（闭包路径已通，`sched-runtime` 的 Linux 臂仍未适配，见 D-1181-01） |
-| 随后 | `07_collections`、`08_types`、`10_dynamic` | 从集合和类型原语进入动态行为，按共享运行时与实际产物体积划分 |
-| 随后 | `12_ownership`、`13_errors`、`14_generators` | 先区分所有权和错误传播的共同缺口，再根据生成器路径单独探测 |
-| 进阶 | `11_modules`、`15_generics`、`16_comptime`、`17_async`、`18_metadata`、`20_script`、`21_composition` | 先探模块/包与调度器实际入口，按语言机制和产物大小继续分批 |
+| [PLAN-1181](../../plans/archive/1181-ace-linux-language-basics-controls.md#8-执行步骤) | 基础控制流与表达式，24 个 Case，72 项检查 | 69 PASS、3 SKIP。包约 518 MiB，SCP 约 16–50 秒，Aunix 约 2 秒 |
+| [PLAN-1251](../../plans/archive/1251-ace-linux-language-numbers-text-data.md#8-执行步骤) | 数值、文本、Node、JSON/CSV，33 个 Case，91 项检查 | 88 PASS、3 SKIP。包约 596 MiB，SCP 约 15–31 秒，Aunix 约 9–12 秒 |
+| [PLAN-1258](../../plans/archive/1258-ace-linux-language-calls-functions-patterns.md#8-执行步骤) | 调用、函数与模式匹配，51 个 Case，151 项启用 | 151 PASS / 0 FAIL / 0 SKIP；兼容 `01_controls`+`02_basics` 87/87 PASS 关闭 `D-1251-01`；分两包 579.4+483.6 MiB、`tar\|ssh` 88.2+47.5s、Aunix 2.9+1.1s |
 
-候选批次在前一批交付后复点语料再取号。普通语言适用必验项齐备后，再安排 `19_ffi` 的 Rust FFI 验收，随后验证 Iced/wgpu Hello World 和 AGE。已交付的 Linux provider 能力按各自合同复用。
+本轮用现行 `auto-case migration-inventory --schema-version 2` 对 `language.suite.ad` 做只读投影。全量 715 个 Case、1812 项已声明三端检查，包含 115 项具名跳过。过去两批触达的当前作者范围含 72 个 Case，现行检查数 178。其余 **643 个 Case、1522 项已启用三端检查、112 项具名跳过**。其中 70 个 Case 只有旧 VM 检查，纳入权限、旧标准库及 FFI 专项。各 Plan 在开工时按冻结修订重算，不能以历史分母覆盖新增义务。
+
+后续以通常 23–53 个 Case 为一项计划，单一作者文件内 61–64 个 Case 的密集族由同一个计划分阶段复验。分包优先选择约 20–40 个 A2R 用例，使用 1251 的约 406 MiB 固定产物、约 6 MiB/A2R ELF 和约 1.28 MiB/AC ELF 估算。重点看共享修复面、运行时依赖和独立复验成本。检查数较少但需要调度器、Python 或 FFI provider 的技术族单独设计划。
+
+### 已立项的实施顺序
+
+下表统计新增主要归属，既有模块中明确承接的回归项单列。每个计划的实际依赖见 frontmatter，变更共享 runner、runtime 或路由时保持单一写入者。
+
+| 计划 | 批次 | Case | AV / AC / A2R 启用 | 跳过 | 仅旧 VM |
+| --- | --- | ---: | --- | ---: | ---: |
+| [PLAN-1258](../../plans/archive/1258-ace-linux-language-calls-functions-patterns.md) | 调用、函数与模式匹配（已归档） | 51 | 50 / 51 / 50 | 0 | 0 |
+| [PLAN-1259](../../plans/1259-ace-linux-language-collections-places.md) | 集合与可写位置 | 26 | 26 / 25 / 26 | 0 | 0 |
+| [PLAN-1260](../../plans/1260-ace-linux-language-types-operators.md) | 类型、变体与运算符方法 | 43 | 43 / 43 / 43 | 0 | 0 |
+| [PLAN-1261](../../plans/1261-ace-linux-language-dynamic-null.md) | 动态对象、别名与空值 | 42 | 42 / 38 / 42 | 4 | 0 |
+| [PLAN-1262](../../plans/1262-ace-linux-language-modules-globals.md) | 模块、导入与全局初始化 | 23 | 23 / 10 / 14 | 13 | 0 |
+| [PLAN-1263](../../plans/1263-ace-linux-language-ownership.md) | 借用、移动与资源所有权 | 64 | 64 / 63 / 63 | 1 | 0 |
+| [PLAN-1264](../../plans/1264-ace-linux-language-errors-generators.md) | 错误传播与生成器清理 | 53 | 53 / 52 / 53 | 1 | 0 |
+| [PLAN-1265](../../plans/1265-ace-linux-language-generic-instances-methods.md) | 泛型实例化与模板方法 | 61 | 61 / 61 / 61 | 0 | 0 |
+| [PLAN-1266](../../plans/1266-ace-linux-language-generic-collections-dispatch.md) | 泛型集合、Spec 分派与记录模板 | 50 | 50 / 47 / 50 | 2 | 0 |
+| [PLAN-1267](../../plans/1267-ace-linux-language-async-scheduler.md) | 异步、任务与 Actor 调度 | 42 | 42 / 23 / 40 | 19 | 0 |
+| [PLAN-1268](../../plans/1268-ace-linux-language-comptime-metadata-composition.md) | 编译期、属性与普通语言组合 | 45 | 43 / 38 / 43 | 5 | 2 |
+| [PLAN-1269](../../plans/1269-ace-linux-language-legacy-stdlib.md) | 旧标准库语言兼容 | 54 | 0 / 0 / 0 | 0 | 54 |
+| [PLAN-1270](../../plans/1270-ace-linux-language-python-context.md) | Python 调用、上下文与值桥接 | 25 | 25 / 3 / 3 | 22 | 0 |
+| [PLAN-1271](../../plans/1271-ace-linux-language-python-numerics.md) | Python 数值、切片与第三方库 | 45 | 45 / 0 / 0 | 45 | 0 |
+| [PLAN-1272](../../plans/1272-ace-linux-language-ffi-closeout.md) | Rust/C FFI 与语言语料总收口 | 19 | 5 / 5 / 3 | 0 | 14 |
+| 合计 | 剩余 canonical 语料 | 643 | 572 / 459 / 491 | 112 | 70 |
+
+### 跨批义务与退出
+
+- PLAN-1258 已归档（`ac0afcb9ed`），完成 `D-1251-01` 关闭、基础模块 87 项兼容回跑（87/87 PASS）与 `av.parity.1079.overflow-is-not-wrap` 复核（`av`/`a2r` PASS、`ac-direct` 维持 `D-1144-C4` 具名跳过，owner `PLAN-1068`）。PLAN-1262 承接旧全局绑定跳过，PLAN-1269 承接 CSV RFC4180 跳过。PLAN-1267 承接 `D-1181-01` 中未交付的 Linux 调度器。
+- PLAN-1268 收口普通语言组合及核心矩阵。Python 两批先校验目标运行时桥接，再校验数值和库依赖。旧标准库批复用 [PLAN-1063](../../plans/archive/1063-ace-stdlib-linux-deferred-validation.md) 的已交证据并补 canonical 旧 VM 差额。
+- PLAN-1272 在普通语言、旧标准库和 Python 专项交付后接入 Rust/C FFI。最终在同一冻结语料上逐项对账已交回执、补查新增义务，并关闭所有适用必验项。旧 VM 用例以原声明的兼容义务验收，缺少 AV/AC/A2R 声明的后端须按合同核定适用性。具名跳过、平台支持边界及未执行状态须各有证据。完成后交给独立的 Iced/wgpu Hello World、AGE 验证。
