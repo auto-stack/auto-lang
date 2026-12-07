@@ -1,7 +1,7 @@
 {
   "last_covered_plan_id": 1255,
   "timestamp": "2026-12-07T06:40:46Z",
-  "covered_commit": "3f9a9926f30c9dfabb7336ef70ba24b43f217d",
+  "covered_commit": "3f9a9926f30c9dfabb7336ef70ba24b4363f217d",
   "command": "python scripts/fixed-tests.py all --prepare-only --out <TEMP>/ace-m2-batch-regress/prep; python scripts/fixed-tests.py all --run-prepared <TEMP>/ace-m2-batch-regress/prep/prepared.json --out <TEMP>/ace-m2-batch-regress/run",
   "legs": [
     "language-fixed-groups"
