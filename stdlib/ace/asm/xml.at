@@ -1,0 +1,443 @@
+// ACE assembled stdlib L3 module: std.xml (PLAN-1276, Wave 9-A).
+// Streaming XML 1.0 event parser with namespace splitting, entity escape/unescape,
+// comment/PI/CDATA support, and balanced tag-stack verification (max depth 64).
+// Zero OS/platform imports; compatible with AV, AC PE, A2R, A2PY, A2C, A2TS.
+
+use std.bytes.utf8_len
+use std.bytes.byte_of
+use std.bytes.decode_utf8
+
+pub fn XML_OK() int { return 0 }
+pub fn XML_ERR_SYNTAX() int { return -1 }
+pub fn XML_ERR_UNCLOSED() int { return -2 }
+pub fn XML_ERR_MISMATCH() int { return -3 }
+pub fn XML_ERR_DEPTH() int { return -4 }
+
+pub fn XML_EV_START() int { return 1 }
+pub fn XML_EV_END() int { return 2 }
+pub fn XML_EV_TEXT() int { return 3 }
+pub fn XML_EV_COMMENT() int { return 4 }
+pub fn XML_EV_PI() int { return 5 }
+
+fn MAX_DEPTH() int { return 64 }
+
+fn str_to_bytes(s Str) List<int> {
+    var bs = List<int>.new()
+    let n = s.len()
+    var ci = 0
+    for (ci < n) {
+        let cp = s.char_at(ci).to_codepoint()
+        let nb = utf8_len(cp)
+        var k = 0
+        for (k < nb) {
+            bs.push(byte_of(cp, k))
+            k = k + 1
+        }
+        ci = ci + 1
+    }
+    return bs
+}
+
+fn decode_slice(bs List<int>, off int, blen int) Str {
+    if (blen <= 0) { return "" }
+    var sub = List<int>.new()
+    var i = 0
+    for (i < blen) {
+        sub.push(bs.get(off + i))
+        i = i + 1
+    }
+    let dec = decode_utf8(sub)
+    var out = ""
+    is dec {
+        Some(s) -> { out = s + "" }
+        None -> {}
+    }
+    return out
+}
+
+fn push_str_bytes(buf List<int>, s Str) int {
+    let bs = str_to_bytes(s)
+    buf.push(bs.len())
+    var i = 0
+    for (i < bs.len()) {
+        buf.push(bs.get(i))
+        i = i + 1
+    }
+    return 0
+}
+
+fn push_event(out_ev List<int>, kind int, name_s Str, val_s Str) int {
+    out_ev.push(kind)
+    push_str_bytes(out_ev, name_s)
+    push_str_bytes(out_ev, val_s)
+    out_ev.set(0, out_ev.get(0) + 1)
+    return 0
+}
+
+fn match_at(bs List<int>, pos int, pat List<int>) bool {
+    let n = bs.len()
+    let pn = pat.len()
+    if (pos + pn > n) { return false }
+    var i = 0
+    for (i < pn) {
+        if (bs.get(pos + i) != pat.get(i)) { return false }
+        i = i + 1
+    }
+    return true
+}
+
+fn is_ws(b int) bool {
+    return b == 32 || b == 9 || b == 10 || b == 13
+}
+
+fn is_name_char(b int) bool {
+    if (b >= 65 && b <= 90) { return true }
+    if (b >= 97 && b <= 122) { return true }
+    if (b >= 48 && b <= 57) { return true }
+    return b == 95 || b == 45 || b == 46 || b == 58
+}
+
+fn xml_parse_step(
+    bs List<int>,
+    n int,
+    pos_in int,
+    cmt_open List<int>,
+    cmt_close List<int>,
+    cdata_open List<int>,
+    cdata_close List<int>,
+    sbuf List<int>,
+    soffs List<int>,
+    slens List<int>,
+    out_ev List<int>,
+    out_next List<int>
+) int {
+    var pos = pos_in
+    if (bs.get(pos) != 60) {
+        let start = pos
+        for (pos < n && bs.get(pos) != 60) {
+            pos = pos + 1
+        }
+        var has_nw = false
+        var k = start
+        for (k < pos) {
+            if (!is_ws(bs.get(k))) {
+                has_nw = true
+                break
+            }
+            k = k + 1
+        }
+        if (has_nw) {
+            push_event(out_ev, XML_EV_TEXT(), "", xml_unescape(decode_slice(bs, start, pos - start)))
+        }
+        out_next.set(0, pos)
+        return XML_OK()
+    }
+
+    if (match_at(bs, pos, cmt_open)) {
+        var end = pos + 4
+        var found = false
+        for (end + 3 <= n) {
+            if (match_at(bs, end, cmt_close)) {
+                found = true
+                break
+            }
+            end = end + 1
+        }
+        if (!found) { return XML_ERR_UNCLOSED() }
+        push_event(out_ev, XML_EV_COMMENT(), "", decode_slice(bs, pos + 4, end - (pos + 4)))
+        out_next.set(0, end + 3)
+        return XML_OK()
+    }
+
+    if (match_at(bs, pos, cdata_open)) {
+        var end = pos + 9
+        var found = false
+        for (end + 3 <= n) {
+            if (match_at(bs, end, cdata_close)) {
+                found = true
+                break
+            }
+            end = end + 1
+        }
+        if (!found) { return XML_ERR_UNCLOSED() }
+        push_event(out_ev, XML_EV_TEXT(), "", decode_slice(bs, pos + 9, end - (pos + 9)))
+        out_next.set(0, end + 3)
+        return XML_OK()
+    }
+
+    if (pos + 1 < n && bs.get(pos + 1) == 63) {
+        var end = pos + 2
+        var found = false
+        for (end + 1 < n) {
+            if (bs.get(end) == 63 && bs.get(end + 1) == 62) {
+                found = true
+                break
+            }
+            end = end + 1
+        }
+        if (!found) { return XML_ERR_UNCLOSED() }
+        push_event(out_ev, XML_EV_PI(), "", decode_slice(bs, pos + 2, end - (pos + 2)))
+        out_next.set(0, end + 2)
+        return XML_OK()
+    }
+
+    if (pos + 1 < n && bs.get(pos + 1) == 47) {
+        var cur = pos + 2
+        let ns = cur
+        for (cur < n && is_name_char(bs.get(cur))) { cur = cur + 1 }
+        if (cur == ns) { return XML_ERR_SYNTAX() }
+        let tag_name = decode_slice(bs, ns, cur - ns)
+        for (cur < n && is_ws(bs.get(cur))) { cur = cur + 1 }
+        if (cur >= n || bs.get(cur) != 62) { return XML_ERR_SYNTAX() }
+        if (soffs.len() == 0) { return XML_ERR_MISMATCH() }
+        let top_off = soffs.remove(soffs.len() - 1)
+        let top_len = slens.remove(slens.len() - 1)
+        let top = decode_slice(sbuf, top_off, top_len)
+        if (top != tag_name) { return XML_ERR_MISMATCH() }
+        push_event(out_ev, XML_EV_END(), tag_name, "")
+        out_next.set(0, cur + 1)
+        return XML_OK()
+    }
+
+    var cur = pos + 1
+    let ns = cur
+    for (cur < n && is_name_char(bs.get(cur))) { cur = cur + 1 }
+    if (cur == ns) { return XML_ERR_SYNTAX() }
+    let tag_name = decode_slice(bs, ns, cur - ns)
+    let attr_start = cur
+    var in_dq = false
+    var in_sq = false
+    var gt = -1
+    for (cur < n) {
+        let b = bs.get(cur)
+        if (b == 34 && !in_sq) {
+            in_dq = !in_dq
+        } else {
+            if (b == 39 && !in_dq) {
+                in_sq = !in_sq
+            } else {
+                if (b == 62 && !in_dq && !in_sq) {
+                    gt = cur
+                    break
+                }
+            }
+        }
+        cur = cur + 1
+    }
+    if (gt < 0) { return XML_ERR_UNCLOSED() }
+    var self_close = false
+    var attr_end = gt
+    if (gt > attr_start && bs.get(gt - 1) == 47) {
+        self_close = true
+        attr_end = gt - 1
+    }
+    let attrs = decode_slice(bs, attr_start, attr_end - attr_start)
+    push_event(out_ev, XML_EV_START(), tag_name + "", attrs)
+    if (self_close) {
+        push_event(out_ev, XML_EV_END(), tag_name, "")
+    } else {
+        if (soffs.len() >= MAX_DEPTH()) { return XML_ERR_DEPTH() }
+        let tbs = str_to_bytes(tag_name)
+        soffs.push(sbuf.len())
+        slens.push(tbs.len())
+        var ti = 0
+        for (ti < tbs.len()) {
+            sbuf.push(tbs.get(ti))
+            ti = ti + 1
+        }
+    }
+    out_next.set(0, gt + 1)
+    return XML_OK()
+}
+
+pub fn xml_parse_events(src Str, out_ev List<int>) int {
+    out_ev.clear()
+    out_ev.push(0)
+    let bs = str_to_bytes(src)
+    let n = bs.len()
+    var sbuf = List<int>.new()
+    var soffs = List<int>.new()
+    var slens = List<int>.new()
+    var pos = 0
+    let cmt_open = str_to_bytes("<!--")
+    let cmt_close = str_to_bytes("-->")
+    let cdata_open = str_to_bytes("<![CDATA[")
+    let cdata_close = str_to_bytes("]]>")
+    var next_box = List<int>.new()
+    next_box.push(0)
+
+    for (pos < n) {
+        let rc = xml_parse_step(
+            bs, n, pos,
+            cmt_open, cmt_close, cdata_open, cdata_close,
+            sbuf, soffs, slens, out_ev, next_box
+        )
+        if (rc != XML_OK()) { return rc }
+        pos = next_box.get(0)
+    }
+
+    if (soffs.len() != 0) { return XML_ERR_UNCLOSED() }
+    return XML_OK()
+}
+
+fn event_offset(ev List<int>, idx int) int {
+    if (ev.len() < 1 || idx < 0 || idx >= ev.get(0)) { return -1 }
+    var pos = 1
+    var i = 0
+    for (i < idx && pos < ev.len()) {
+        let nlen = ev.get(pos + 1)
+        let vpos = pos + 2 + nlen
+        if (vpos >= ev.len()) { return -1 }
+        let vlen = ev.get(vpos)
+        pos = vpos + 1 + vlen
+        i = i + 1
+    }
+    if (pos >= ev.len()) { return -1 }
+    return pos
+}
+
+pub fn xml_event_count(ev List<int>) int {
+    if (ev.len() < 1) { return 0 }
+    return ev.get(0)
+}
+
+pub fn xml_event_kind(ev List<int>, idx int) int {
+    let pos = event_offset(ev, idx)
+    if (pos < 0) { return -1 }
+    return ev.get(pos)
+}
+
+pub fn xml_event_name(ev List<int>, idx int) Str {
+    let pos = event_offset(ev, idx)
+    if (pos < 0) { return "" }
+    return decode_slice(ev, pos + 2, ev.get(pos + 1))
+}
+
+pub fn xml_event_val(ev List<int>, idx int) Str {
+    let pos = event_offset(ev, idx)
+    if (pos < 0) { return "" }
+    let vpos = pos + 2 + ev.get(pos + 1)
+    if (vpos >= ev.len()) { return "" }
+    return decode_slice(ev, vpos + 1, ev.get(vpos))
+}
+
+pub fn xml_ns_prefix(qname Str) Str {
+    let bs = str_to_bytes(qname)
+    var i = 0
+    for (i < bs.len()) {
+        if (bs.get(i) == 58) { return decode_slice(bs, 0, i) }
+        i = i + 1
+    }
+    return ""
+}
+
+pub fn xml_local_name(qname Str) Str {
+    let bs = str_to_bytes(qname + "")
+    var i = 0
+    for (i < bs.len()) {
+        if (bs.get(i) == 58) { return decode_slice(bs, i + 1, bs.len() - i - 1) }
+        i = i + 1
+    }
+    return qname + ""
+}
+
+pub fn xml_escape(s Str) Str {
+    let bs = str_to_bytes(s)
+    var out = ""
+    var i = 0
+    let n = bs.len()
+    var seg_start = 0
+    for (i < n) {
+        let b = bs.get(i)
+        var rep = ""
+        if (b == 38) { rep = "&amp;" }
+        if (b == 60) { rep = "&lt;" }
+        if (b == 62) { rep = "&gt;" }
+        if (b == 34) { rep = "&quot;" }
+        if (b == 39) { rep = "&apos;" }
+        if (rep != "") {
+            if (i > seg_start) { out = out + decode_slice(bs, seg_start, i - seg_start) }
+            out = out + rep
+            seg_start = i + 1
+        }
+        i = i + 1
+    }
+    if (n > seg_start) { out = out + decode_slice(bs, seg_start, n - seg_start) }
+    return out
+}
+
+pub fn xml_unescape(s Str) Str {
+    let bs = str_to_bytes(s)
+    let n = bs.len()
+    var res = List<int>.new()
+    var i = 0
+    let e_amp = str_to_bytes("&amp;")
+    let e_lt = str_to_bytes("&lt;")
+    let e_gt = str_to_bytes("&gt;")
+    let e_quot = str_to_bytes("&quot;")
+    let e_apos = str_to_bytes("&apos;")
+    for (i < n) {
+        if (bs.get(i) == 38) {
+            if (match_at(bs, i, e_amp)) {
+                res.push(38)
+                i = i + 5
+                continue
+            }
+            if (match_at(bs, i, e_lt)) {
+                res.push(60)
+                i = i + 4
+                continue
+            }
+            if (match_at(bs, i, e_gt)) {
+                res.push(62)
+                i = i + 4
+                continue
+            }
+            if (match_at(bs, i, e_quot)) {
+                res.push(34)
+                i = i + 6
+                continue
+            }
+            if (match_at(bs, i, e_apos)) {
+                res.push(39)
+                i = i + 6
+                continue
+            }
+        }
+        res.push(bs.get(i))
+        i = i + 1
+    }
+    return decode_slice(res, 0, res.len())
+}
+
+pub fn xml_attr_add(attrs_tbl List<int>, key Str, val Str) int {
+    if (attrs_tbl.len() == 0) { attrs_tbl.push(0) }
+    push_str_bytes(attrs_tbl, key)
+    push_str_bytes(attrs_tbl, val)
+    attrs_tbl.set(0, attrs_tbl.get(0) + 1)
+    return 0
+}
+
+pub fn xml_format_element(tag_name Str, attrs_tbl List<int>, text Str) Str {
+    var out = "<" + tag_name
+    if (attrs_tbl.len() >= 1) {
+        let count = attrs_tbl.get(0)
+        var pos = 1
+        var i = 0
+        for (i < count && pos < attrs_tbl.len()) {
+            let klen = attrs_tbl.get(pos)
+            let k = decode_slice(attrs_tbl, pos + 1, klen)
+            let vpos = pos + 1 + klen
+            if (vpos >= attrs_tbl.len()) { break }
+            let vlen = attrs_tbl.get(vpos)
+            let v = decode_slice(attrs_tbl, vpos + 1, vlen)
+            out = out + " " + k + "=\"" + xml_escape(v) + "\""
+            pos = vpos + 1 + vlen
+            i = i + 1
+        }
+    }
+    if (text == "") {
+        return out + "/>"
+    }
+    return out + ">" + xml_escape(text) + "</" + tag_name + ">"
+}

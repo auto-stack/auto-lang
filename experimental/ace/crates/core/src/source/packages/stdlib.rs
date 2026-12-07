@@ -388,6 +388,14 @@ const ASM_JSONWRITER_PUBLIC: &str = include_str!("../../../../../../../stdlib/ac
 const ASM_DB_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/db.at");
 /// PLAN-1247: pure-Auto zero-OS standard spec adapters & contract helpers.
 const ASM_SPECS_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/specs.at");
+/// PLAN-1276: pure-Auto zero-OS YAML 1.2 core subset parser/emitter.
+const ASM_YAML_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/yaml.at");
+/// PLAN-1276: pure-Auto zero-OS streaming XML 1.0 + namespace parser/escaper.
+const ASM_XML_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/xml.at");
+/// PLAN-1276: pure-Auto zero-OS TOML v1.0 parser/emitter.
+const ASM_TOML_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/toml.at");
+/// PLAN-1276: pure-Auto zero-OS MIME & multipart/form-data codec.
+const ASM_MIME_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/mime.at");
 
 /// 装配标准库集的平铺文件闭包（discover/assemble 消费；按名排序由调用方
 /// 的 assemble 逻辑负责）。纯 Auto 模块无来源候选（provider 选择面允许
@@ -448,6 +456,10 @@ pub fn stdlib_assembled_files() -> Vec<(String, String)> {
         ("jsonwriter.at".to_string(), ASM_JSONWRITER_PUBLIC.to_string()),
         ("db.at".to_string(), ASM_DB_PUBLIC.to_string()),
         ("specs.at".to_string(), ASM_SPECS_PUBLIC.to_string()),
+        ("yaml.at".to_string(), ASM_YAML_PUBLIC.to_string()),
+        ("xml.at".to_string(), ASM_XML_PUBLIC.to_string()),
+        ("toml.at".to_string(), ASM_TOML_PUBLIC.to_string()),
+        ("mime.at".to_string(), ASM_MIME_PUBLIC.to_string()),
     ]
 }
 
@@ -689,6 +701,10 @@ pub fn is_frozen_std_assembled_module(
         || matches!(id, "jsonwriter" if source == ASM_JSONWRITER_PUBLIC)
         || matches!(id, "db" if source == ASM_DB_PUBLIC)
         || matches!(id, "specs" if source == ASM_SPECS_PUBLIC)
+        || matches!(id, "yaml" if source == ASM_YAML_PUBLIC)
+        || matches!(id, "xml" if source == ASM_XML_PUBLIC)
+        || matches!(id, "toml" if source == ASM_TOML_PUBLIC)
+        || matches!(id, "mime" if source == ASM_MIME_PUBLIC)
 }
 
 #[cfg(test)]

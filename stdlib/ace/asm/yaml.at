@@ -1,0 +1,372 @@
+// ACE assembled stdlib L3 module: std.yaml (PLAN-1276, Wave 9-A).
+// YAML 1.2 core subset parser/emitter: mappings, sequences, nested indentation,
+// comments, quoted/unquoted scalars, document markers (`---` / `...`).
+// Zero OS/platform imports; compatible with AV, AC PE, A2R, A2PY, A2C, A2TS.
+
+use std.bytes.utf8_len
+use std.bytes.byte_of
+use std.bytes.decode_utf8
+use std.conv.to_int
+use std.conv.from_int
+
+pub fn YAML_OK() int { return 0 }
+pub fn YAML_ERR_SYNTAX() int { return -1 }
+pub fn YAML_ERR_INDENT() int { return -2 }
+
+fn str_to_bytes(s Str) List<int> {
+    var bs = List<int>.new()
+    let n = s.len()
+    var ci = 0
+    for (ci < n) {
+        let cp = s.char_at(ci).to_codepoint()
+        let nb = utf8_len(cp)
+        var k = 0
+        for (k < nb) {
+            bs.push(byte_of(cp, k))
+            k = k + 1
+        }
+        ci = ci + 1
+    }
+    return bs
+}
+
+fn decode_slice(bs List<int>, off int, blen int) Str {
+    if (blen <= 0) { return "" }
+    var sub = List<int>.new()
+    var i = 0
+    for (i < blen) {
+        sub.push(bs.get(off + i))
+        i = i + 1
+    }
+    let dec = decode_utf8(sub)
+    var out = ""
+    is dec {
+        Some(s) -> { out = s + "" }
+        None -> {}
+    }
+    return out
+}
+
+fn push_str_bytes(tbl List<int>, s Str) int {
+    let bs = str_to_bytes(s)
+    tbl.push(bs.len())
+    var i = 0
+    for (i < bs.len()) {
+        tbl.push(bs.get(i))
+        i = i + 1
+    }
+    return 0
+}
+
+fn tbl_find(tbl List<int>, path Str) int {
+    if (tbl.len() < 1) { return -1 }
+    let count = tbl.get(0)
+    let pbs = str_to_bytes(path)
+    var pos = 1
+    var idx = 0
+    for (idx < count && pos < tbl.len()) {
+        let klen = tbl.get(pos)
+        let kstart = pos + 1
+        let vpos = kstart + klen
+        if (vpos >= tbl.len()) { return -1 }
+        let vlen = tbl.get(vpos)
+        if (klen == pbs.len()) {
+            var eq = true
+            var j = 0
+            for (j < klen) {
+                if (tbl.get(kstart + j) != pbs.get(j)) {
+                    eq = false
+                    break
+                }
+                j = j + 1
+            }
+            if (eq) { return vpos }
+        }
+        pos = vpos + 1 + vlen
+        idx = idx + 1
+    }
+    return -1
+}
+
+fn trim_bounds(bs List<int>, start int, end int) List<int> {
+    var a = start
+    var b = end
+    for (a < b && (bs.get(a) == 32 || bs.get(a) == 9 || bs.get(a) == 13)) { a = a + 1 }
+    for (b > a && (bs.get(b - 1) == 32 || bs.get(b - 1) == 9 || bs.get(b - 1) == 13)) { b = b - 1 }
+    var r = List<int>.new()
+    r.push(a)
+    r.push(b)
+    return r
+}
+
+fn strip_comment(bs List<int>, start int, end int) int {
+    var i = start
+    var in_dq = false
+    var in_sq = false
+    var esc = false
+    for (i < end) {
+        let b = bs.get(i)
+        if (esc) {
+            esc = false
+        } else {
+            if (in_dq) {
+                if (b == 92) { esc = true } else { if (b == 34) { in_dq = false } }
+            } else {
+                if (in_sq) {
+                    if (b == 39) { in_sq = false }
+                } else {
+                    if (b == 34) { in_dq = true } else {
+                        if (b == 39) { in_sq = true } else {
+                            if (b == 35 && (i == start || bs.get(i - 1) == 32 || bs.get(i - 1) == 9)) { return i }
+                        }
+                    }
+                }
+            }
+        }
+        i = i + 1
+    }
+    return end
+}
+
+fn unquote_scalar(bs List<int>, a int, b int, out_str List<Str>) int {
+    if (b <= a) {
+        out_str.push("")
+        return YAML_OK()
+    }
+    let first = bs.get(a)
+    if (first == 34) {
+        if (b - a < 2 || bs.get(b - 1) != 34) { return YAML_ERR_SYNTAX() }
+        var res = List<int>.new()
+        var i = a + 1
+        let lim = b - 1
+        for (i < lim) {
+            let ch = bs.get(i)
+            if (ch == 92) {
+                i = i + 1
+                if (i >= lim) { return YAML_ERR_SYNTAX() }
+                let e = bs.get(i)
+                var pushed = false
+                if (e == 110) { res.push(10); pushed = true }
+                if (!pushed && e == 114) { res.push(13); pushed = true }
+                if (!pushed && e == 116) { res.push(9); pushed = true }
+                if (!pushed) { res.push(e) }
+            } else {
+                res.push(ch)
+            }
+            i = i + 1
+        }
+        out_str.push(decode_slice(res, 0, res.len()))
+        return YAML_OK()
+    }
+    if (first == 39) {
+        if (b - a < 2 || bs.get(b - 1) != 39) { return YAML_ERR_SYNTAX() }
+        out_str.push(decode_slice(bs, a + 1, b - a - 2))
+        return YAML_OK()
+    }
+    out_str.push(decode_slice(bs, a, b - a))
+    return YAML_OK()
+}
+
+fn join_prefix_buf(pbuf List<int>, poffs List<int>, plens List<int>, leaf Str) Str {
+    if (poffs.len() == 0) { return leaf + "" }
+    var out = ""
+    var i = 0
+    for (i < poffs.len()) {
+        if (i > 0) { out = out + "." }
+        out = out + decode_slice(pbuf, poffs.get(i), plens.get(i))
+        i = i + 1
+    }
+    return out + "." + leaf
+}
+
+fn yaml_parse_line(
+    bs List<int>,
+    a int,
+    b int,
+    indent int,
+    indents List<int>,
+    pbuf List<int>,
+    poffs List<int>,
+    plens List<int>,
+    seq_counts List<int>,
+    out_tbl List<int>
+) int {
+    let line_s = decode_slice(bs, a, b - a)
+    if (line_s == "---" || line_s == "...") { return YAML_OK() }
+
+    for (indents.len() > 0 && indent < indents.get(indents.len() - 1)) {
+        indents.remove(indents.len() - 1)
+        poffs.remove(poffs.len() - 1)
+        plens.remove(plens.len() - 1)
+        seq_counts.remove(seq_counts.len() - 1)
+    }
+
+    if (bs.get(a) == 45 && (a + 1 == b || bs.get(a + 1) == 32)) {
+        let item_tb = trim_bounds(bs, a + 1, b)
+        var tmp = List<Str>.new()
+        let uq = unquote_scalar(bs, item_tb.get(0), item_tb.get(1), tmp)
+        if (uq != YAML_OK()) { return uq }
+        var idx = 0
+        if (seq_counts.len() > 0) {
+            idx = seq_counts.get(seq_counts.len() - 1)
+            seq_counts.set(seq_counts.len() - 1, idx + 1)
+        }
+        let k = join_prefix_buf(pbuf, poffs, plens, from_int(idx))
+        push_str_bytes(out_tbl, k)
+        push_str_bytes(out_tbl, tmp.remove(0))
+        out_tbl.set(0, out_tbl.get(0) + 1)
+        return YAML_OK()
+    }
+
+    var colon = -1
+    var ci = a
+    var in_dq = false
+    var in_sq = false
+    for (ci < b) {
+        let ch = bs.get(ci)
+        if (ch == 34 && !in_sq) {
+            in_dq = !in_dq
+        } else {
+            if (ch == 39 && !in_dq) {
+                in_sq = !in_sq
+            } else {
+                if (ch == 58 && !in_dq && !in_sq) {
+                    if (ci + 1 == b || bs.get(ci + 1) == 32) {
+                        colon = ci
+                        break
+                    }
+                }
+            }
+        }
+        ci = ci + 1
+    }
+    if (colon < 0) { return YAML_ERR_SYNTAX() }
+    let kt = trim_bounds(bs, a, colon)
+    if (kt.get(0) >= kt.get(1)) { return YAML_ERR_SYNTAX() }
+    var ktmp = List<Str>.new()
+    let krc = unquote_scalar(bs, kt.get(0), kt.get(1), ktmp)
+    if (krc != YAML_OK()) { return krc }
+    let key = ktmp.remove(0)
+
+    let vt = trim_bounds(bs, colon + 1, b)
+    if (vt.get(0) >= vt.get(1)) {
+        indents.push(indent + 1)
+        let kbs = str_to_bytes(key)
+        poffs.push(pbuf.len())
+        plens.push(kbs.len())
+        var pi = 0
+        for (pi < kbs.len()) {
+            pbuf.push(kbs.get(pi))
+            pi = pi + 1
+        }
+        seq_counts.push(0)
+    } else {
+        var vtmp = List<Str>.new()
+        let vrc = unquote_scalar(bs, vt.get(0), vt.get(1), vtmp)
+        if (vrc != YAML_OK()) { return vrc }
+        let fk = join_prefix_buf(pbuf, poffs, plens, key)
+        push_str_bytes(out_tbl, fk)
+        push_str_bytes(out_tbl, vtmp.remove(0))
+        out_tbl.set(0, out_tbl.get(0) + 1)
+    }
+    return YAML_OK()
+}
+
+pub fn yaml_parse(src Str, out_tbl List<int>) int {
+    out_tbl.clear()
+    out_tbl.push(0)
+    let bs = str_to_bytes(src)
+    let n = bs.len()
+    var pos = 0
+    var indents = List<int>.new()
+    var pbuf = List<int>.new()
+    var poffs = List<int>.new()
+    var plens = List<int>.new()
+    var seq_counts = List<int>.new()
+
+    for (pos < n) {
+        var line_end = pos
+        for (line_end < n && bs.get(line_end) != 10) {
+            line_end = line_end + 1
+        }
+        let line_start = pos
+        pos = line_end + 1
+
+        var indent = 0
+        var cur = line_start
+        for (cur < line_end) {
+            let b = bs.get(cur)
+            if (b == 9) { return YAML_ERR_INDENT() }
+            if (b != 32) { break }
+            indent = indent + 1
+            cur = cur + 1
+        }
+        let content_end = strip_comment(bs, cur, line_end)
+        let tb = trim_bounds(bs, cur, content_end)
+        let a = tb.get(0)
+        let b = tb.get(1)
+        if (a < b) {
+            let rc = yaml_parse_line(bs, a, b, indent, indents, pbuf, poffs, plens, seq_counts, out_tbl)
+            if (rc != YAML_OK()) { return rc }
+        }
+    }
+    return YAML_OK()
+}
+
+pub fn yaml_count(tbl List<int>) int {
+    if (tbl.len() < 1) { return 0 }
+    return tbl.get(0)
+}
+
+pub fn yaml_has(tbl List<int>, path Str) bool {
+    return tbl_find(tbl, path) >= 0
+}
+
+pub fn yaml_get(tbl List<int>, path Str) Str {
+    let vpos = tbl_find(tbl, path)
+    if (vpos < 0) { return "" }
+    let vlen = tbl.get(vpos)
+    return decode_slice(tbl, vpos + 1, vlen)
+}
+
+pub fn yaml_get_int(tbl List<int>, path Str, fallback int) int {
+    let vpos = tbl_find(tbl, path)
+    if (vpos < 0) { return fallback }
+    let vlen = tbl.get(vpos)
+    let parsed = to_int(decode_slice(tbl, vpos + 1, vlen))
+    is parsed {
+        Some(v) -> { return v }
+        None -> { return fallback }
+    }
+}
+
+pub fn yaml_get_bool(tbl List<int>, path Str, fallback bool) bool {
+    let vpos = tbl_find(tbl, path)
+    if (vpos < 0) { return fallback }
+    let vlen = tbl.get(vpos)
+    let v = decode_slice(tbl, vpos + 1, vlen)
+    if (v == "true" || v == "True" || v == "TRUE" || v == "yes") { return true }
+    if (v == "false" || v == "False" || v == "FALSE" || v == "no") { return false }
+    return fallback
+}
+
+pub fn yaml_emit(tbl List<int>) Str {
+    if (tbl.len() < 1) { return "" }
+    let count = tbl.get(0)
+    var out = ""
+    var pos = 1
+    var idx = 0
+    for (idx < count && pos < tbl.len()) {
+        let klen = tbl.get(pos)
+        let k = decode_slice(tbl, pos + 1, klen)
+        let vpos = pos + 1 + klen
+        if (vpos >= tbl.len()) { break }
+        let vlen = tbl.get(vpos)
+        let v = decode_slice(tbl, vpos + 1, vlen)
+        if (idx > 0) { out = out + "\n" }
+        out = out + k + ": " + v
+        pos = vpos + 1 + vlen
+        idx = idx + 1
+    }
+    return out
+}

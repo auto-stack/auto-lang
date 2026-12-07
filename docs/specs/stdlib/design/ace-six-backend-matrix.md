@@ -1,6 +1,6 @@
 # ACE 标准库六端支持矩阵与裸机体积基线（PLAN-1235）
 
-> **状态**：已验证基线（PLAN-1235，`master` 同步校验；PLAN-1248 补齐 A2R 157/157 `PLATFORM_SOURCE_OPS` 与 `use.c` C provider 接线；PLAN-1255 补齐 A2PY 157/157 `PLATFORM_SOURCE_OPS` 并纳入 §2 L1 全量支持；PLAN-1256 完成 54/54 纯 Auto 模块 A2C (`cl`) 与 A2TS (`node`) 实跑闭环并纳入 §1；**PLAN-1257 新增 `std.sysplat_mac` / `std.sysplat_mac_proc` Darwin 平台腿并将 `AV/C` 扩展至 12 模块，共 99 模块**）；由 `stdlib_matrix_audit_1235` 程序化核对 `stdlib.rs` 全量注册模块 100% 覆盖与裸机 PE `<= 512 KiB` 零 OS 门禁。
+> **状态**：已验证基线（PLAN-1235，`master` 同步校验；PLAN-1248 补齐 A2R 157/157 `PLATFORM_SOURCE_OPS` 与 `use.c` C provider 接线；PLAN-1255 补齐 A2PY 157/157 `PLATFORM_SOURCE_OPS` 并纳入 §2 L1 全量支持；PLAN-1256 完成 54/54 纯 Auto 模块 A2C (`cl`) 与 A2TS (`node`) 实跑闭环并纳入 §1；PLAN-1257 新增 `std.sysplat_mac` / `std.sysplat_mac_proc` Darwin 平台腿并将 `AV/C` 扩展至 12 模块；**PLAN-1276 新增 Wave 9-A `std.yaml`/`std.xml`/`std.toml`/`std.mime`，共 103 模块**）；由 `stdlib_matrix_audit_1235` 程序化核对 `stdlib.rs` 全量注册模块 100% 覆盖与裸机 PE `<= 512 KiB` 零 OS 门禁。
 
 ## 1. L0 / L2 / L3 纯 Auto 装配模块（`stdlib_assembled_files`，零 OS 依赖）
 
@@ -60,6 +60,10 @@
 | `std.jsonwriter` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | 流式严格状态机 JSON Writer（PLAN-1246） |
 | `std.db` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | 数据库契约、线编码与纯 Auto 内存 SQL 子集/事务（PLAN-1246） |
 | `std.specs` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | 七大标准 Spec 契约与纯 Auto 适配器（PLAN-1247） |
+| `std.yaml` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | YAML 1.2 核心子集解析与发射（PLAN-1276） |
+| `std.xml` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | 流式 XML 1.0 事件解析、命名空间与实体转义（PLAN-1276） |
+| `std.toml` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | 完整 TOML v1.0 读写与表/数组表（PLAN-1276） |
+| `std.mime` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | MIME 类型解析、扩展名映射与 `multipart/form-data`（PLAN-1276） |
 
 ## 2. L1 系统与宿主服务模块（`stdlib_sys_files` + 按需 opt-in 集合）
 

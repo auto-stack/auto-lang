@@ -171,6 +171,10 @@ pub fn assemble_auto_package_stdlib_inputs(
             "std.jsonwriter",
             "std.db",
             "std.specs",
+            "std.yaml",
+            "std.xml",
+            "std.toml",
+            "std.mime",
         ]
         .iter()
         .any(|m| mentions(m));

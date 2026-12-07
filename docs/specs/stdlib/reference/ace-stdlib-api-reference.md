@@ -2,7 +2,7 @@
 
 > 由 `scripts/gen_ace_stdlib_api_docs.py` 从 `stdlib/ace/{asm,sys,avc}/*.at` 确定性生成；
 > `python scripts/gen_ace_stdlib_api_docs.py --check` 强制校验零漂移（PLAN-1235）。
-> 统计：共 **125** 个模块文件、**1839** 个公开导出函数/原型。
+> 统计：共 **129** 个模块文件、**1901** 个公开导出函数/原型。
 
 
 ## 1. L0/L2/L3 纯 Auto 装配模块（`stdlib/ace/asm/`，零 OS 依赖）
@@ -1028,6 +1028,27 @@ pub fn storage_read_slice(st List<int>, off int, n int, dst List<int>) int
 pub fn storage_clear(st List<int>) int
 ```
 
+### `std.mime` (`stdlib/ace/asm/mime.at`)
+
+> ACE assembled stdlib L3 module: std.mime (PLAN-1276, Wave 9-A). MIME Content-Type parser, extension-to-MIME lookup, and multipart/form-data builder/parser.
+
+```auto
+pub fn MIME_OK() int
+pub fn MIME_ERR_SYNTAX() int
+pub fn MIME_ERR_BOUNDARY() int
+pub fn mime_parse_type(header Str, out_parts List<Str>) int
+pub fn mime_by_ext(file_ext Str) Str
+pub fn mime_is_text(media_type Str) bool
+pub fn mime_part_add(parts List<int>, name Str, filename Str, ctype Str, body Str) int
+pub fn mime_part_count(parts List<int>) int
+pub fn mime_part_name(parts List<int>, idx int) Str
+pub fn mime_part_filename(parts List<int>, idx int) Str
+pub fn mime_part_ctype(parts List<int>, idx int) Str
+pub fn mime_part_body(parts List<int>, idx int) Str
+pub fn mime_multipart_build(boundary Str, parts List<int>) Str
+pub fn mime_multipart_parse(boundary Str, payload Str, out_parts List<int>) int
+```
+
 ### `std.netaddr` (`stdlib/ace/asm/netaddr.at`)
 
 > ACE standard library — pure-Auto zero-OS IPv4/IPv6, SocketAddr & CIDR (PLAN-1242).
@@ -1370,6 +1391,30 @@ pub fn split(s Str, sep Str) List<Str>
 pub fn lines(s Str) List<Str>
 ```
 
+### `std.toml` (`stdlib/ace/asm/toml.at`)
+
+> ACE assembled stdlib L3 module: std.toml (PLAN-1276, Wave 9-A). TOML v1.0 parser and emitter: tables `[sec]`, array-of-tables `[[arr]]`,
+
+```auto
+pub fn TOML_OK() int
+pub fn TOML_ERR_SYNTAX() int
+pub fn TOML_ERR_DUPLICATE() int
+pub fn TOML_ERR_UNTERMINATED() int
+pub fn TOML_STR() int
+pub fn TOML_INT() int
+pub fn TOML_FLOAT() int
+pub fn TOML_BOOL() int
+pub fn TOML_DATETIME() int
+pub fn TOML_ARRAY() int
+pub fn toml_parse(src Str, out_tbl List<int>) int
+pub fn toml_count(tbl List<int>) int
+pub fn toml_has(tbl List<int>, path Str) bool
+pub fn toml_get(tbl List<int>, path Str) Str
+pub fn toml_get_int(tbl List<int>, path Str, fallback int) int
+pub fn toml_encode_str(s Str) Str
+pub fn toml_emit(tbl List<int>) Str
+```
+
 ### `std.tz` (`stdlib/ace/asm/tz.at`)
 
 > ACE standard library — pure-Auto zero-OS timezone, POSIX TZ DST, IANA aliases & strftime/strptime (PLAN-1243).
@@ -1496,6 +1541,51 @@ pub fn der_read_str(buf List<int>, val_off int, val_len int) Str
 pub fn x509_parse_der(der List<int>, out_fields List<Str>, out_tbs_bounds List<int>, out_spki_pk List<int>, out_sig List<int>, out_sans List<Str>) int
 pub fn x509_parse_pem(pem_text Str, out_fields List<Str>, out_tbs_bounds List<int>, out_spki_pk List<int>, out_sig List<int>, out_sans List<Str>) int
 pub fn x509_verify_ed25519_self_signed(der List<int>) int
+```
+
+### `std.xml` (`stdlib/ace/asm/xml.at`)
+
+> ACE assembled stdlib L3 module: std.xml (PLAN-1276, Wave 9-A). Streaming XML 1.0 event parser with namespace splitting, entity escape/unescape,
+
+```auto
+pub fn XML_OK() int
+pub fn XML_ERR_SYNTAX() int
+pub fn XML_ERR_UNCLOSED() int
+pub fn XML_ERR_MISMATCH() int
+pub fn XML_ERR_DEPTH() int
+pub fn XML_EV_START() int
+pub fn XML_EV_END() int
+pub fn XML_EV_TEXT() int
+pub fn XML_EV_COMMENT() int
+pub fn XML_EV_PI() int
+pub fn xml_parse_events(src Str, out_ev List<int>) int
+pub fn xml_event_count(ev List<int>) int
+pub fn xml_event_kind(ev List<int>, idx int) int
+pub fn xml_event_name(ev List<int>, idx int) Str
+pub fn xml_event_val(ev List<int>, idx int) Str
+pub fn xml_ns_prefix(qname Str) Str
+pub fn xml_local_name(qname Str) Str
+pub fn xml_escape(s Str) Str
+pub fn xml_unescape(s Str) Str
+pub fn xml_attr_add(attrs_tbl List<int>, key Str, val Str) int
+pub fn xml_format_element(tag_name Str, attrs_tbl List<int>, text Str) Str
+```
+
+### `std.yaml` (`stdlib/ace/asm/yaml.at`)
+
+> ACE assembled stdlib L3 module: std.yaml (PLAN-1276, Wave 9-A). YAML 1.2 core subset parser/emitter: mappings, sequences, nested indentation,
+
+```auto
+pub fn YAML_OK() int
+pub fn YAML_ERR_SYNTAX() int
+pub fn YAML_ERR_INDENT() int
+pub fn yaml_parse(src Str, out_tbl List<int>) int
+pub fn yaml_count(tbl List<int>) int
+pub fn yaml_has(tbl List<int>, path Str) bool
+pub fn yaml_get(tbl List<int>, path Str) Str
+pub fn yaml_get_int(tbl List<int>, path Str, fallback int) int
+pub fn yaml_get_bool(tbl List<int>, path Str, fallback bool) bool
+pub fn yaml_emit(tbl List<int>) Str
 ```
 
 ### `std.zipwrite` (`stdlib/ace/asm/zipwrite.at`)
