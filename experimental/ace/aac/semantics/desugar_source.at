@@ -1323,9 +1323,24 @@ fn fn_returns_opt_int(pg List<int>, ast List<List<int>>, links List<List<int>>, 
 
 fn collect_opt_int_locals(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>) Str {
     var names = ""
+    var opt_int_fns = ""
+    var has_unann_call = false
     var r = 0
     for (r < row_count(ast)) {
         let rk = kind(pg, ast, r)
+        if (rk == "fn-item" || rk == "view-method" || rk == "static-method") {
+            var sig = r
+            let tail = child_with_kind(pg, ast, links, r, "fn-tail")
+            if (tail >= 0) { sig = tail }
+            let fnm = child_with_role(pg, ast, links, sig, "name")
+            let rty = child_with_role(pg, ast, links, sig, "ty")
+            if (fnm >= 0 && rty >= 0) {
+                let rtxt = span_text(src, start_of(ast, rty), end_of(ast, rty))
+                if (rtxt == "?int" || rtxt == "?i32") {
+                    opt_int_fns = opt_int_fns + "|" + spelling(src, ast, fnm) + "|"
+                }
+            }
+        }
         if (rk == "let-stmt" || rk == "var-stmt" || rk == "age-let-item" || rk == "var-item" || rk == "auto-var-item") {
             let nm = child_with_role(pg, ast, links, r, "name")
             if (nm >= 0) {
@@ -1336,24 +1351,36 @@ fn collect_opt_int_locals(pg List<int>, ast List<List<int>>, links List<List<int
                         names = names + "|" + spelling(src, ast, nm) + "|"
                     }
                 } else {
-                    let val = child_with_role(pg, ast, links, r, "value")
-                    if (val >= 0) {
-                        let uval = unwrap_atom_node(pg, ast, links, val)
-                        if (uval >= 0 && kind(pg, ast, uval) == "call") {
-                            let pf = call_postfix(pg, ast, links, uval)
-                            if (pf >= 0) {
-                                let step = last_postfix_step(pg, ast, links, pf)
-                                var fnm = ""
-                                if (step >= 0) {
-                                    let mem = child_with_role(pg, ast, links, step, "member")
-                                    if (mem >= 0) { fnm = spelling(src, ast, mem) }
-                                } else {
-                                    let hd = unwrap_atom_node(pg, ast, links, first_child(links, pf))
-                                    if (hd >= 0 && kind(pg, ast, hd) == "ident") { fnm = spelling(src, ast, hd) }
-                                }
-                                if (fnm.len() > 0 && fn_returns_opt_int(pg, ast, links, src, fnm)) {
-                                    names = names + "|" + spelling(src, ast, nm) + "|"
-                                }
+                    has_unann_call = true
+                }
+            }
+        }
+        r = r + 1
+    }
+    if (!has_unann_call || opt_int_fns.len() == 0) { return names }
+    r = 0
+    for (r < row_count(ast)) {
+        let rk = kind(pg, ast, r)
+        if (rk == "let-stmt" || rk == "var-stmt" || rk == "age-let-item" || rk == "var-item" || rk == "auto-var-item") {
+            let nm = child_with_role(pg, ast, links, r, "name")
+            if (nm >= 0 && child_with_role(pg, ast, links, r, "ann") < 0) {
+                let val = child_with_role(pg, ast, links, r, "value")
+                if (val >= 0) {
+                    let uval = unwrap_atom_node(pg, ast, links, val)
+                    if (uval >= 0 && kind(pg, ast, uval) == "call") {
+                        let pf = call_postfix(pg, ast, links, uval)
+                        if (pf >= 0) {
+                            let step = last_postfix_step(pg, ast, links, pf)
+                            var fnm = ""
+                            if (step >= 0) {
+                                let mem = child_with_role(pg, ast, links, step, "member")
+                                if (mem >= 0) { fnm = spelling(src, ast, mem) }
+                            } else {
+                                let hd = unwrap_atom_node(pg, ast, links, first_child(links, pf))
+                                if (hd >= 0 && kind(pg, ast, hd) == "ident") { fnm = spelling(src, ast, hd) }
+                            }
+                            if (fnm.len() > 0 && str_contains(opt_int_fns.clone(), "|" + fnm + "|")) {
+                                names = names + "|" + spelling(src, ast, nm) + "|"
                             }
                         }
                     }
@@ -1363,6 +1390,116 @@ fn collect_opt_int_locals(pg List<int>, ast List<List<int>>, links List<List<int
         r = r + 1
     }
     return names
+}
+
+fn collect_b5b_tables(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, fn_rows List<List<int>>, type_rows List<List<int>>) bool {
+    var has_obj = false
+    var r = 0
+    for (r < row_count(ast)) {
+        let rk = kind(pg, ast, r)
+        if (rk == "fn-item") { paged_push(fn_rows, r) }
+        if (rk == "object-lit") { has_obj = true }
+        if (rk == "type-item") {
+            paged_push(type_rows, r)
+            if (!has_obj) {
+                let tn = child_with_role(pg, ast, links, r, "name")
+                if (tn >= 0) {
+                    let s = spelling(src, ast, tn)
+                    if (s.len() >= 6 && s.slice(0, 6) == "__Obj_") { has_obj = true }
+                }
+            }
+        }
+        r = r + 1
+    }
+    return has_obj
+}
+
+fn is_type_in_rows(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, type_rows List<List<int>>, nm Str) bool {
+    var i = 0
+    for (i < paged_len(type_rows)) {
+        let r = paged_get(type_rows, i)
+        let d = child_with_role(pg, ast, links, r, "name")
+        if (d >= 0 && spelling(src, ast, d) == nm) { return true }
+        i = i + 1
+    }
+    return false
+}
+
+fn type_in_rows_has_static_new(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, type_rows List<List<int>>, ty_nm Str) bool {
+    var i = 0
+    for (i < paged_len(type_rows)) {
+        let r = paged_get(type_rows, i)
+        let nm = child_with_role(pg, ast, links, r, "name")
+        if (nm >= 0 && spelling(src, ast, nm) == ty_nm) {
+            var cr = r + 1
+            for (cr < row_count(ast) && start_of(ast, cr) < end_of(ast, r)) {
+                if (kind(pg, ast, cr) == "static-method") {
+                    let tail = child_with_kind(pg, ast, links, cr, "fn-tail")
+                    var sig = cr
+                    if (tail >= 0) { sig = tail }
+                    let mnm = child_with_role(pg, ast, links, sig, "name")
+                    if (mnm >= 0 && spelling(src, ast, mnm) == "new") { return true }
+                }
+                cr = cr + 1
+            }
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn guess_expr_type_text_fast(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, expr int, fn_rows List<List<int>>) Str {
+    var cur = expr
+    var uw = 0
+    for (cur >= 0 && uw < 8) {
+        let ck = kind(pg, ast, cur)
+        if (ck == "expr" || ck == "unary-expr" || ck == "postfix-expr" || ck == "atom-expr" || ck == "auto-array-elem") {
+            let fc = first_child(links, cur)
+            if (fc < 0) { break }
+            cur = fc
+            uw = uw + 1
+            continue
+        }
+        break
+    }
+    if (cur < 0) { return "int" }
+    let nk = kind(pg, ast, cur)
+    if (nk == "str-lit") { return "Str" }
+    if (nk == "true-kw" || nk == "false-kw") { return "bool" }
+    if (nk == "array-lit" || nk == "auto-array-lit") {
+        let elems = child_with_role(pg, ast, links, cur, "elems")
+        var e0 = -1
+        if (elems >= 0) { e0 = child_with_role(pg, ast, links, elems, "head") }
+        if (e0 < 0) { e0 = child_with_kind(pg, ast, links, cur, "array-elem") }
+        if (e0 >= 0) {
+            return "List<" + guess_expr_type_text_fast(pg, ast, links, src, e0, fn_rows) + ">"
+        }
+    }
+    if (nk == "call") {
+        let pf = call_postfix(pg, ast, links, cur)
+        if (pf >= 0) {
+            var hd = first_child(links, pf)
+            if (hd >= 0 && kind(pg, ast, hd) == "atom-expr") { hd = first_child(links, hd) }
+            if (hd >= 0 && kind(pg, ast, hd) == "ident") {
+                let fnm = spelling(src, ast, hd)
+                if (fnm.len() >= 6 && fnm.slice(0, 6) == "__Obj_") { return fnm }
+                var fi = 0
+                for (fi < paged_len(fn_rows)) {
+                    let r = paged_get(fn_rows, fi)
+                    var sig = r
+                    let tail = child_with_kind(pg, ast, links, r, "fn-tail")
+                    if (tail >= 0) { sig = tail }
+                    let nm = child_with_role(pg, ast, links, sig, "name")
+                    if (nm >= 0 && spelling(src, ast, nm) == fnm) {
+                        let rty = child_with_role(pg, ast, links, sig, "ty")
+                        if (rty >= 0) { return spelling(src, ast, rty) }
+                    }
+                    fi = fi + 1
+                }
+            }
+        }
+    }
+    return "int"
 }
 
 fn find_enclosing_stmt_for_hoist(pg List<int>, ast List<List<int>>, links List<List<int>>, row int) int {
@@ -1392,6 +1529,9 @@ fn desugar_b5b_sugar(pg List<int>, ast List<List<int>>, links List<List<int>>, s
     var need_str_slice1 = ""
     var need_opt_int_str = ""
     let opt_int_vars = collect_opt_int_locals(pg, ast, links, src)
+    var b5b_fn_rows = paged_new()
+    var b5b_type_rows = paged_new()
+    let has_obj_lit = collect_b5b_tables(pg, ast, links, src, b5b_fn_rows, b5b_type_rows)
     var row = 0
     for (row < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
@@ -1897,7 +2037,7 @@ fn desugar_b5b_sugar(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                             if (child_with_role(pg, ast, links, st_r, "index") >= 0) { last_idx_pos = si2 }
                             si2 = si2 + 1
                         }
-                        if (last_idx_pos >= 0 && last_idx_pos < sn - 1 && module_has_object_lit(pg, ast, links, src, source_id(ast, row))) {
+                        if (has_obj_lit && last_idx_pos >= 0 && last_idx_pos < sn - 1 && module_has_object_lit(pg, ast, links, src, source_id(ast, row))) {
                             let pseq2 = seq
                             seq = seq + 1
                             var hoists2 = ""
@@ -2017,7 +2157,7 @@ fn desugar_b5b_sugar(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                 let wd = child_with_role(pg, ast, links, last_step, "word")
                 if (wd >= 0 && (spelling(src, ast, wd) == "int" || spelling(src, ast, wd) == "i32")) {
                     let recv_txt = span_text(src, start_of(ast, row), start_of(ast, last_step))
-                    let r_ty = guess_expr_type_text(pg, ast, links, src, first_child(links, row))
+                    let r_ty = guess_expr_type_text_fast(pg, ast, links, src, first_child(links, row), b5b_fn_rows)
                     if ((recv_txt.len() > 0 && recv_txt.slice(0, 1) == "\"") || r_ty == "Str") {
                         let sid = source_id(ast, row)
                         let key = "|" + from_int(sid) + "|"
@@ -2077,7 +2217,7 @@ fn desugar_b5b_sugar(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                         let cargs = call_args(pg, ast, links, row)
                         if (mnm == "new" && hd >= 0 && kind(pg, ast, hd) == "ident" && spelling(src, ast, hd) != "List") {
                             let tnm = spelling(src, ast, hd)
-                            if (is_type_item_named(pg, ast, links, src, tnm.clone()) && !type_has_static_new(pg, ast, links, src, tnm.clone())) {
+                            if (is_type_in_rows(pg, ast, links, src, b5b_type_rows, tnm.clone()) && !type_in_rows_has_static_new(pg, ast, links, src, b5b_type_rows, tnm.clone())) {
                                 var arg_txt = ""
                                 if (cargs >= 0) { arg_txt = span_text(src, start_of(ast, cargs), end_of(ast, cargs)) }
                                 let rep = tnm + "(" + arg_txt + ")"
@@ -2144,7 +2284,7 @@ fn desugar_b5b_sugar(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                             if (a0 >= 0 && child_with_kind(pg, ast, links, cargs, "arg-tail") < 0) {
                                 let ua0 = unwrap_atom_node(pg, ast, links, first_child(links, a0))
                                 if (ua0 >= 0 && kind(pg, ast, ua0) != "lambda-expr") {
-                                    let r_ty = guess_expr_type_text(pg, ast, links, src, first_child(links, pf))
+                                    let r_ty = guess_expr_type_text_fast(pg, ast, links, src, first_child(links, pf), b5b_fn_rows)
                                     if ((recv_txt.len() > 0 && recv_txt.slice(0, 1) == "\"") || r_ty == "Str" || r_ty == "int") {
                                         let sid = source_id(ast, row)
                                         let key = "|" + from_int(sid) + "|"
@@ -4093,7 +4233,37 @@ fn enum_arm_has_payload(pg List<int>, ast List<List<int>>, links List<List<int>>
     return false
 }
 
+fn collect_enum_index(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, enum_rows List<List<int>>) Str {
+    var names = ""
+    var r = 0
+    for (r < row_count(ast)) {
+        if (kind(pg, ast, r) == "enum-item") {
+            let nm = child_with_role(pg, ast, links, r, "name")
+            if (nm >= 0) {
+                paged_push(enum_rows, r)
+                names = names + "|" + spelling(src, ast, nm) + "|"
+            }
+        }
+        r = r + 1
+    }
+    return names
+}
+
+fn lookup_enum_row(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, enum_rows List<List<int>>, enum_names Str, name Str) int {
+    if (enum_names.len() == 0 || !str_contains(enum_names, "|" + name + "|")) { return -1 }
+    var i = 0
+    for (i < paged_len(enum_rows)) {
+        let r = paged_get(enum_rows, i)
+        let nm = child_with_role(pg, ast, links, r, "name")
+        if (nm >= 0 && spelling(src, ast, nm) == name) { return r }
+        i = i + 1
+    }
+    return -1
+}
+
 fn desugar_option_result_sugar(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, fuel List<int>, deadline i64) int {
+    var enum_rows = paged_new()
+    let enum_names = collect_enum_index(pg, ast, links, src, enum_rows)
     var seq = 0
     var row = 0
     for (row < row_count(ast)) {
@@ -4214,7 +4384,7 @@ fn desugar_option_result_sugar(pg List<int>, ast List<List<int>>, links List<Lis
                                                 }
                                                 if (e_ident >= 0 && kind(pg, ast, e_ident) == "ident") {
                                                     let cand = spelling(src, ast, e_ident)
-                                                    if (find_enum_named(pg, ast, links, src, cand.clone()) >= 0) { enum_nm = cand; break }
+                                                    if (lookup_enum_row(pg, ast, links, src, enum_rows, enum_names.clone(), cand.clone()) >= 0) { enum_nm = cand; break }
                                                 }
                                             }
                                         }
@@ -4699,6 +4869,8 @@ fn desugar_script_entry_wrap(pg List<int>, ast List<List<int>>, links List<List<
 }
 
 fn desugar_match_and_tuples(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, mod_extras List<List<int>>, extras_arena List<List<int>>, fuel List<int>, deadline i64) int {
+    var enum_rows = paged_new()
+    let enum_names = collect_enum_index(pg, ast, links, src, enum_rows)
     var seq = 0
     var seen_tuples = ""
     var row = 0
@@ -5070,7 +5242,7 @@ fn desugar_match_and_tuples(pg List<int>, ast List<List<int>>, links List<List<i
                     if (qual >= 0 && p_tok >= 0 && pay < 0) {
                         let q_id = child_with_kind(pg, ast, links, qual, "ident")
                         if (q_id >= 0) {
-                            let erow = find_enum_named(pg, ast, links, src, spelling(src, ast, q_id))
+                            let erow = lookup_enum_row(pg, ast, links, src, enum_rows, enum_names.clone(), spelling(src, ast, q_id))
                             if (erow >= 0 && enum_arm_has_payload(pg, ast, links, src, erow, spelling(src, ast, p_tok))) {
                                 let rep = "(__u_" + from_int(seq) + ")"
                                 seq = seq + 1
@@ -5087,7 +5259,7 @@ fn desugar_match_and_tuples(pg List<int>, ast List<List<int>>, links List<List<i
                 let hd = unwrap_atom_node(pg, ast, links, first_child(links, row))
                 let step0 = child_with_kind(pg, ast, links, row, "postfix-step")
                 if (hd >= 0 && kind(pg, ast, hd) == "ident" && step0 >= 0 && next_sibling(links, step0) >= 0) {
-                    let erow = find_enum_named(pg, ast, links, src, spelling(src, ast, hd))
+                    let erow = lookup_enum_row(pg, ast, links, src, enum_rows, enum_names.clone(), spelling(src, ast, hd))
                     if (erow >= 0) {
                         let mem0 = child_with_role(pg, ast, links, step0, "member")
                         if (mem0 >= 0 && !enum_arm_has_payload(pg, ast, links, src, erow, spelling(src, ast, mem0))) {
