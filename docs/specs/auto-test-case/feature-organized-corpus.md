@@ -564,3 +564,15 @@ Windows x64，CPython 3.14.2，torch 2.14.0+cpu，rustc 1.98.0。
     `bundle-b` 30 Case / 90/90 PASS、556.36 MiB、准备 64.89s、`tar | ssh` 42.75s、运行 2.37s、清单 `423554a4...`；
     两包去重并集与 v2 清单 183 项逐行 1:1 一致，`work_leftovers: []`，`--stage hello`/`repl`/`tests` 全部 `exit 0`，Neg 1 `exit 2`、Neg 2 `exit 1`）。
   - Windows 同提交固定组（`run-dqn1rdn7`）：`case-ac-language-parity`（528/528 PASS，含本批 61 PASS）、`case-a2r-language-parity`（544/544 PASS，含本批 61 PASS）、`case-ace-m2-generics-963`（10/10 PASS）、`case-ace-source-instances-935`（12/12 PASS）、`case-av-language-parity` 含本批 61/61 PASS（整组 624 PASS / 0 FAIL / 1 既有范围外 `py.float-args.1129.torch-lr-computed` ERROR）。
+
+## Linux 泛型集合、Spec 分派与记录模板覆盖（PLAN-1266 SD-01，2026-12-08）
+
+- **本批范围**：`15_generics/{list-methods,spec-dispatch,record-templates}.case.ad`（**50 Case / 147 三端启用 / 2 具名跳过**：`av` 50、`ac-direct` 47 + 2 跳过 + 1 未声明、`a2r` 50；另有 5 项历史 `vm-stdout` 维持 `AV-ONLY-1078-1096` owner `PLAN-1078`）。
+  - 2 项 `ac-direct` 跳过保留原 `PLAN-1068` 合同：`av.parity.1088.filter-order-calls`（`D-1144-01`，`mn.unsupported.place: place element must be Copy (i32/bool)`）与 `av.parity.1088.dispatch-borrowed-implementation`（`D-1144-01`，`mn.admit.runtime-value: invalid native collection value/layout`）。
+  - 1 项未声明 `ac-direct` 为 `av.parity.1168.closure-shared-capture-counts`（仅 `av`/`a2r`/`a2py`，`ac-direct` 闭包共享捕获不在本批范围）。
+- **双平台实测（冻结提交 `fa62c8dd3d`，零代码修改）**：
+  - Aunix `x86_64-unknown-linux-musl` 分两包实跑：**147 PASS / 0 FAIL / 2 SKIP**
+    （`bundle-list-dispatch` 33 Case / 96 PASS / 0 FAIL / 2 SKIP、616.69 MiB、准备 68.08s、`tar | ssh` 52.01s、运行 2.89s、清单 `135d0f11...`；
+    `bundle-records` 17 Case / 51 PASS / 0 FAIL / 0 SKIP、492.75 MiB、准备 60.25s、`tar | ssh` 35.69s、运行 1.64s、清单 `81edd0dc...`；
+    两包去重并集与 v2 清单 149 项逐行 1:1 一致，`work_leftovers: []`，`--stage hello`/`repl`/`tests` 全部 `exit 0`，Neg 1 `exit 2`、Neg 2 `exit 1`）。
+  - Windows 同提交固定组（`run-b65x_xf5`）：`case-ac-language-parity`（528/528 PASS，含本批 47 PASS / 2 SKIP）、`case-a2r-language-parity`（544/544 PASS，含本批 50 PASS）、`case-ace-m2-generics-963`（10/10 PASS）、`case-ace-m1-closures-fn-912`（13/13 PASS）、`case-av-language-parity` 含本批 50/50 PASS（整组 624 PASS / 0 FAIL / 1 既有范围外 `py.float-args.1129.torch-lr-computed` ERROR）。
