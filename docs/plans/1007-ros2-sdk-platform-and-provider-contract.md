@@ -4,9 +4,9 @@ status: executing
 feature_name: ROS2 SDK平台、真实任务与provider合同
 author: [Codex]
 created_at: 2026-11-12
-updated_at: 2026-11-13
-plan_revision: 5
-current_step: 2
+updated_at: 2026-12-07
+plan_revision: 6
+current_step: 7
 total_steps: 17
 depends_on: [PLAN-967, PLAN-968, PLAN-969, PLAN-978]
 supersedes_spec_components: []
@@ -17,6 +17,8 @@ touched_goals: []
 # [PLAN-1007] ROS2 SDK平台、真实任务与provider合同
 
 ## 0. 变更摘要
+
+2026-12-07 r6：用户要求继续完成本计划。A批新增完成A03（反向原生互操作）、A05（静态补充）、A07（官方示例库存）、A08（原生数据路径计量）、A06（A交接汇总），进度2/17→7/17；A02仍等待设备/业务信息。B进入门经只读核查后判定为能力未齐：外部线程回调、语言级等待外部事件、可保活大缓冲视图、Linux原生FFI构建均无已审已落主来源，按§2停止条件记为B待办并停B腿。未修改ACE核心/标准库/根构建，未合并。实施树已变基到master `084c51355a`，新提交 `7a78a7d5b5`（仅2份设计/索引文档）。
 
 2026-11-13 r5：纠正整体依赖元数据。原depends_on为空只适用于A的独立原生准备，不能表示整Plan无ACE前置；现登记967/968/969/978，§2/§8保留A可提前开工、B逐切片核正式来源的规则。此修订不增加功能/任务，不改原2/17进度，不扩大A授权、不授权B或merge。
 
@@ -136,12 +138,12 @@ A runner在材料scope内显式限定进程超时、消息次数、ROS_DOMAIN_ID
 |---|---|---|---|---|
 | [x] T-A01 | A/work | 当前授权 | 建唯一worktree、核branch/base、登记材料scope并盘点WSL/ROS/工具/包/RMW；不碰ACE/根构建 | AC-A/01；V-A01 |
 | [ ] T-A02 | A/work | 用户业务/设备信息 | 冻结传感器任务、现有节点/设备/架构、首消息/处理流程、最终预算依据与缺项；用户信息不足保持pending | AC-01；具名业务合同 |
-| [ ] T-A03 | A/work | A01；不依赖A02最终设备决定 | 锁定rclrs候选并实现原生Topic/Service/Action/参数/时间/关闭及QoS正负控，与独立原生对端运行；依赖缺失准确记账 | AC-A/02/04；V-A02/03 |
+| [x] T-A03 | A/work | A01；不依赖A02最终设备决定 | 锁定rclrs候选并实现原生Topic/Service/Action/参数/时间/关闭及QoS正负控，与独立原生对端运行；依赖缺失准确记账 | AC-A/02/04；V-A02/03 |
 | [x] T-A04 | A/work | A01；可与A03并行 | 研究ROSIDL与sensor_msgs类型/缓冲布局，形成生成输入/类型身份/拒绝/复制预算候选，不生成正式Auto类型 | AC-A/01/04；V-A04 |
-| [ ] T-A07 | A/work | A01；本轮只规划 | 冻结官方包/可执行/真实接口与调用方向库存、源/版本/类型hash、OF/TS样本反例及GUI停止点；传感器研究不被替代，原生运行留A03后续，不生成Auto类型/不改ACE | AC-A/07；V-A07 |
-| [ ] T-A08 | A/work | A01及A03已有原生来源；本轮仅规划 | 调查并设计Image/PointCloud2原生buffer/表示转换/loan能力与copy/alloc/encode计量及加一次复制负控；原生有限试验依原授权，超范围/改ACE/系统配置停该腿；不以现有schema/小消息结果核销 | AC-DATA；V-DATA、DP-01/06/07 |
-| [ ] T-A05 | A/work | A01；不依赖ACE | 核Autonix锁定ROS userspace/原生Nix方案、host/container/设备/网络/GUI与更新恢复，具名指出哪些只有静态证据及所缺候选 | AC-A/03；V-A05 |
-| [ ] T-A06 | A/work | A01..05/A07/A08结果逐项核对 | 汇总来源/命令/反例/结果、API与sensor数据路径候选、缺项和B进入条件；分支保留，不交正式已合入依赖，不将未完成A项核销 | AC-A；范围/路径与证据检查 |
+| [x] T-A07 | A/work | A01；本轮只规划 | 冻结官方包/可执行/真实接口与调用方向库存、源/版本/类型hash、OF/TS样本反例及GUI停止点；传感器研究不被替代，原生运行留A03后续，不生成Auto类型/不改ACE | AC-A/07；V-A07 |
+| [x] T-A08 | A/work | A01及A03已有原生来源；本轮仅规划 | 调查并设计Image/PointCloud2原生buffer/表示转换/loan能力与copy/alloc/encode计量及加一次复制负控；原生有限试验依原授权，超范围/改ACE/系统配置停该腿；不以现有schema/小消息结果核销 | AC-DATA；V-DATA、DP-01/06/07 |
+| [x] T-A05 | A/work | A01；不依赖ACE | 核Autonix锁定ROS userspace/原生Nix方案、host/container/设备/网络/GUI与更新恢复，具名指出哪些只有静态证据及所缺候选 | AC-A/03；V-A05 |
+| [x] T-A06 | A/work | A01..05/A07/A08结果逐项核对 | 汇总来源/命令/反例/结果、API与sensor数据路径候选、缺项和B进入条件；分支保留，不交正式已合入依赖，不将未完成A项核销 | AC-A；范围/路径与证据检查 |
 | [ ] T-B01 | B/work | 新授权、M1正式tag/交付、所需967正式来源 | 检验Linux自动binding/shim、目标/ABI/资源/callback合同，不手写旁路 | AC-02；V-B01 |
 | [ ] T-B02 | B/work | B01、968/969/978等已交切片 | 真实Auto源接缝与AV/A2R必要路径验证；没有能力不得补进ACE核心绕原owner | AC-02/04；V-B01 |
 | [ ] T-B05 | B/work | B01/B02、A03/A07；仍需B实施授权 | 冻结官方样例所需实验平台/公共API/SDK仓/类型/资源和ACE正式来源；形成有限输入，不等待最终设备/Autonix合同 | AC-08；实际接口/普通消费者与反例 |
@@ -155,6 +157,30 @@ A runner在材料scope内显式限定进程超时、消息次数、ROS_DOMAIN_ID
 原T-01→A01/A02/A04/B03；原T-02→A03/B01/B02；原T-03→A05/B04；原T-04→A06/B03/B04。原AC/required不减少，A/B不增加Plan状态。不把后续B/T-05/06勾上来制造A完成。
 
 ## 9. 复审记录与执行证据
+
+2026-12-07 r6交接：stage=work；outcome=in_progress；execution_authorized仍为A-only，merge_authorized=false；Plan保持executing 7/17。B腿因能力缺口停止（见下方B进入门核查），B/T-05/T-06未实施，不进入execution_done/reviewed。next=A02等待用户提供设备/业务信息；B等待下列ACE能力的已审已落主来源与B实施授权。
+
+### 1007-A r6执行收据（2026-12-07）
+
+- 实施树：`D:/autostack/.wt/lang-1007/auto-lang`，branch=plan-1007-dev；原提交394af104d9变基到master `084c51355a`，当前code_commit=`7a78a7d5b5`（基于master 084c51355a）。变更仅 `docs/design/ros2/provider-feasibility.md`（SHA256 `453092f17ca6ff6fac17a4552b44c1505043c6d1b26753030c2ca7779caf3d06`）与 `docs/design/00-intro.md` 一行索引；crates/experimental/stdlib/scripts/根Cargo零diff。未合并、未push。`wt-guard` clean（无reparse point），未删树。设计文档提交前由当前实现者自检，非独立review。
+- 环境复核：WSL Ubuntu22.04.5 x86_64、Humble、`rmw_fastrtps_cpp` 6.2.10、rclrs 0.8.0（Cargo.lock SHA256仍为 `ca005141…4be5`，未新增依赖）；官方示例包已装（demo_nodes 0.20.9、examples_rclcpp/py 0.15.5、action_tutorials 0.20.9、turtlesim 1.4.3）；仍无docker/podman/bwrap/proot/qemu。
+- T-A03完成（原生功能范围）：`native/run_reverse.sh` exit0，Rust原生节点对官方headless对端，独立rclpy oracle观察，`logs/reverse-results.json` SHA256 `a345564ca0cb07e01bdec15a0bec17656b993930e2641b680934022a425e9a6c`。16项=15 pass＋1 observed：Rust客户端→官方`add_two_ints_server`（42/-12/2147483647）；不存在的服务1.5秒内未就绪且未调用；Rust action client→官方py fibonacci（Succeeded、结果[0,1,1,2,3]）与→官方cpp fibonacci；取消官方cpp服务端返回Accept约2ms、终态Cancelled；Rust订阅←官方talker计数连续（Python独立见39个连续计数）；Rust发布→官方cpp listener stdout 5/5；有界队列50条突发/深度2收到16或26条且保留最新；80轮建/销节点（含全部primitive与两种析构顺序）fd 21→21、线程13→13；5次额外context同样不变。
+- T-A03观察（非失败、非已解决）：(a) 进程内发往官方py服务端的首个goal请求在到达该腿的12次运行中有8次无应答，重发后才应答，而服务端日志显示首个goal照样执行——重试会导致重复执行；官方cpp服务端在有记录的至少8次运行中全部首次应答；rclrs无超时/重试。(b) 官方py服务端同步execute阻塞单线程executor：执行中的取消约10.0–10.1秒后才返回GoalTerminated、终态Succeeded；cpp服务端可即时取消。(c) `-r fibonacci:=/x`重映射的py服务端：可用性恒false且goal无应答，根因未定，改用默认名顺序切换。(d) VmRSS 80轮后约28MB→35–37MB，fd/线程不泄漏已核，内存是否泄漏未定。
+- T-A07完成（静态库存）：`native/official_inventory.py` exit0，`logs/official-inventory.json` SHA256 `eff9d396c6ac9ce233070091b816aa4282348d8478f2477c4c7a1c3c38aca16c`。清单内22包全装、86个可执行入口、15个接口取得IDL SHA256；Humble无type hash边车，身份=发行版＋包版本＋IDL SHA256。turtlesim仅库存接口，未启动Qt节点；`turtlesim/srv/Reset`在Humble不存在（清单误列，已更正）；test_msgs未装。
+- T-A08完成（原生有限计量）：`native/run_datapath.sh` exit0，`logs/datapath-results.json` SHA256 `ca274abd9acf5b4abdeaa296b3723f6dc4d6ac291a6932fdefd46515f2f14d1a`。计数分配器量Rust侧≥payload一半的分配；C侧分配为unknown不记0。接收方向每条消息Rust侧payload分配：idiomatic 1.0、Box 1.0、RMW原生0（64KiB/1MiB/4MiB一致，校验和全对）；受控多复制一次负控：idiomatic 2.0、RMW原生1.0，计量增量可见。loan：`rmw::Image`与POD `rmw::Vector3`的`can_loan_messages`均false，borrow/take均Unsupported（`rmw_take.cpp:493`），带loan回调的订阅使spin抛错退出——不支持腿具名fail-closed。发布方向两种构造Rust侧均只有应用暂存缓冲1.00次，C侧转换复制为unknown；发布保真仅64KiB被独立验证，1MiB/4MiB为unknown。序列化/RMW传输复制/队列驻留/延迟均unknown。观察值不倒设阈值。
+- T-A05完成（静态研究范围）：本机仍非NixOS，无容器/虚拟机运行时；`auto-stack/auto-os-distro`匿名访问404、raw被重置，11-12的blob证据本次未复核；本地auto-os main `4abef0ad`不是发行仓，其088软件基线计划仍drafting且无ROS/容器条目；APT候选`ros-humble-ros-base 0.10.0-…20261110`高于本机已装版本，未升级。三种部署候选仍只有静态证据，真实Autonix安装/容器/设备运行留B04/1012。
+- T-A06完成（A交接汇总）：上述来源/命令/反例/结果与缺口汇总于设计文档§8–§11；A02未完成，未核销；分支不作为下游已合入依赖。
+- T-A02保持pending：传感器/数据类型、实际硬件/架构/ROS环境、采集/处理目的与频率/体积/延迟、可用样本、Autonix目标角色均待用户提供。
+- 原红与更正保留：`ros2 run`包装进程被中断后留下官方节点孤儿，三组并存曾造成“反馈三倍/取消异常”的假象——已清理12个孤儿进程，改为直接启动官方可执行并按进程组终止，oracle前置检查发现残留即拒绝运行；更正探针注释里“首条反馈因晚加入丢失”的错误推断（教程每个goal只发长度3/4/5三条，独立订阅者同样如此）；更正清单里的`turtlesim/srv/Reset`；早先未加超时的两次运行在py腿挂到90秒总超时，随后为所有action等待加预算与一次重发计数。历史r2证据文件保持原哈希（`logs/native-results.json`=`79eefa89…`），首轮前向14项当日重放通过且哈希一致（`logs/native-results.replay-2026-12-07.json`）。各次首红日志保留在 `logs/reverse-*-run*` 与 `logs/datapath-*-rust.log`。
+- 口径说明：本批原生探针依本计划r2授权在本机WSL运行，是计划实验而非语言仓测试组用例；2026-11-14“Windows环境不执行Linux/WSL用例”裁定针对固定组/全量回归，本批未运行任何 `cargo t` 组，也未据此判红或充PASS。若该裁定应扩展到计划实验，需用户裁定后改由专用Linux环境重跑。
+- 路径对账：全部输出在scope内（`native/`、`native/src/`、`logs/`、`targets/native`约738MB、`cargo-home`约105MB，均为可删除计划缓存）；未产生仓内log目录、`D:/autostack-build`或其他散落目录；系统临时文件已删。收尾时WSL无残留ROS/探针进程。
+
+### B进入门核查（2026-12-07，只读；B未授权、未实施）
+
+- `v0.6-ACE-M1`=`b923362f47`（2026-11-13）。967/968/969/978落主提交 `d9439e32af`/`2fe30f52f1`/`6fd48b4f1c`/`b8f80afcf` 均为master祖先，但均不在M1 tag内（位于 `v0.6-ACE-M2`=`58a1046b52`）。“tag身份＋已审已落主来源”事实成立，依据是master/M2。
+- 已交付可消费：`use.rs <provider>`前门与`auto-bindgen`自动binding/shim；同步逐调用FFI（标量/借用文本/`{ptr,len}`缓冲/句柄）；逐调用同步回调；完成端口（值仅I32/Status）；`task`/`on`协作调度与`sleep`；可重定位SDK构建。
+- 缺口（B待办，owner不在本计划，禁止在ROS包内旁路）：①外部线程回调进入Auto为具名拒绝；②语言级等待外部事件不存在，调度器对完成端口的消费UNVERIFIED；③可跨语句/跨await保活的大容量只读缓冲视图不存在（现借用逐调用不可逃逸、输出帧在1MiB量级预算内），而A08表明idiomatic表示已占掉一次物化，所需正是该表示；④Linux上使用原生FFI的ACE构建/运行无正式来源（provider装载与宿主facade为`#[cfg(windows)]`，`ac-build`无Linux目标）；⑤ROS2 provider/接口生成面零实现。
+- 依§2 A停止条件，B腿停止；B01/B02/B05/B06/B07/B03/B04与T-05/T-06保持未执行。`v0.6-ACE-M2` tag的存在不改变上述能力缺口。
 
 2026-11-13 r5依赖纠正：stage=new，仅文档；补depends_on四项，A/B任务/AC/范围/既有证据与2/17进度不变。next=A按已授范围继续；B等待M1-TAG、所需正式接口与授权；最终review/merge仍pending。
 
@@ -183,6 +209,8 @@ r2授权：本轮开始A；stage=work，outcome=in_progress，execution_authoriz
 - next_responsible_role=当前work实现者继续A。A02等待设备/负载等事实，但用户明确先通用数据路径，不追加阻塞确认；A03反向/资源/队列反例与A05真实部署环境仍pending。A06已有首轮摘要，完整A交接尚未完成。B/T-05/T-06未实施，不进入execution_done/reviewed，不合并、不签章。
 
 ## 10. 待澄清事项与停止点
+
+2026-12-07待用户决定：(1) A02所需的真实设备/传感器类型/数据类型/架构/ROS环境/采集与处理目标/频率体积延迟/可用样本/Autonix角色；(2) 是否仍允许A类原生实验在本机WSL运行（见§9口径说明）；(3) B批待办①–⑤交由哪些owner/计划补齐，以及是否授权在来源齐备前先做不依赖它们的B子项（目前判定没有这样的子项）。未合并、不归档、不清理实施树与材料scope。
 
 用户已确认本机WSL ROS2，并选择传感器采集与数据处理。待补：传感器/数据类型、实际硬件/架构/ROS环境、采集/处理目的及频率/体积/延迟、可用样本/现有节点、Autonix目标角色。A02负责询问与冻结；A03/A04通用功能研究不依赖这些答案。缺实际候选/设备的A05只交有界结论，最终部署/业务预算不冒PASS。
 
