@@ -131,6 +131,14 @@ def admit_language_plan(bundle, manifest):
                 paths.append(extra['path'])
             if len(set(paths)) != len(paths):
                 raise ValueError(f"PREPARATION_REQUIRED: duplicate project path for {row['case']}/{row['check']}")
+        im = row.get('import_module')
+        if im is not None:
+            if hashlib.sha256(im['text'].encode('utf-8')).hexdigest() != im['sha256']:
+                raise ValueError(f"PREPARATION_REQUIRED: import_module SHA-256 drift for {row['case']}/{row['check']}")
+        pyref = row.get('python_reference')
+        if pyref is not None:
+            if hashlib.sha256(pyref['text'].encode('utf-8')).hexdigest() != pyref['sha256']:
+                raise ValueError(f"PREPARATION_REQUIRED: python_reference SHA-256 drift for {row['case']}/{row['check']}")
         if row['state'] != 'RUN':
             continue
 
@@ -500,6 +508,58 @@ def _gnu_runtime_env(env, *, preload_py=False):
     return ld_so, ':'.join(lib_dirs), run_env
 
 
+def _f32_ulp_distance(a_str, b_str):
+    import math
+    import struct
+
+    try:
+        a = float(a_str)
+        b = float(b_str)
+    except ValueError:
+        return None
+    if not (math.isfinite(a) and math.isfinite(b)):
+        return None
+    try:
+        ia = struct.unpack('>i', struct.pack('>f', a))[0]
+        ib = struct.unpack('>i', struct.pack('>f', b))[0]
+    except OverflowError:
+        return None
+    oa = (0x80000000 - ia) if ia < 0 else ia
+    ob = (0x80000000 - ib) if ib < 0 else ib
+    return abs(oa - ob)
+
+
+def _check_python_reference_stdout(raw_stdout, want_out, ref_spec, work, env, tag):
+    import sys
+
+    pyref_dir = work / f'pyref-{tag}'
+    pyref_dir.mkdir(parents=True, exist_ok=True)
+    ref_file = pyref_dir / Path(ref_spec['path']).name
+    ref_file.write_text(ref_spec['text'], encoding='utf-8')
+    ref_env = {**env, 'TORCHINDUCTOR_CACHE_DIR': str(pyref_dir / 'torchinductor')}
+    rc, ref_stdout, ref_stderr, _ = invoke(
+        [sys.executable, '-I', '-B', str(ref_file), ref_spec['case_arg']],
+        pyref_dir, ref_env, 45,
+    )
+    if rc != 0:
+        return [f'python reference failed ({rc}): {ref_stderr.decode("utf-8", "replace")[:300]}']
+    mismatches = []
+    if raw_stdout != ref_stdout:
+        mismatches.append(f'stdout mismatch vs live python reference: expected {ref_stdout!r}, actual {raw_stdout!r}')
+    ref_lines = ref_stdout.decode('utf-8', 'replace').splitlines()
+    want_lines = want_out.decode('utf-8', 'replace').splitlines()
+    if len(ref_lines) != len(want_lines):
+        mismatches.append(f'oracle line count mismatch vs live python reference: expected {len(want_lines)}, actual {len(ref_lines)}')
+    else:
+        for idx, (rl, wl) in enumerate(zip(ref_lines, want_lines), 1):
+            if rl == wl:
+                continue
+            ulp = _f32_ulp_distance(rl, wl)
+            if ulp is None or ulp > 1:
+                mismatches.append(f'oracle drift line {idx} beyond 1-ULP f32 bound: expected {wl!r}, reference {rl!r} (ulp={ulp})')
+    return mismatches
+
+
 def judge_language_av(row, bundle, output, work, env, tag):
     store = work / f'store-{tag}'
     store.mkdir(parents=True, exist_ok=True)
@@ -521,6 +581,15 @@ def judge_language_av(row, bundle, output, work, env, tag):
             'provider': foreign['provider'],
             'artifact_root': str(bundle / 'providers' / foreign['provider']),
         }
+    im = row.get('import_module')
+    if im is not None:
+        imp_dir = work / f'import-{tag}'
+        imp_dir.mkdir(parents=True, exist_ok=True)
+        (imp_dir / Path(im['path']).name).write_text(im['text'], encoding='utf-8')
+        req['import_module'] = {
+            'path': im['path'],
+            'dir': str(imp_dir),
+        }
     project = row.get('project')
     if project is not None:
         req['project'] = {
@@ -534,12 +603,13 @@ def judge_language_av(row, bundle, output, work, env, tag):
     ).hexdigest()
     if foreign is not None:
         ld_so, lib_path, run_env = _gnu_runtime_env(env, preload_py=(foreign.get('provider') == 'py'))
+        run_env['TORCHINDUCTOR_CACHE_DIR'] = str(store / 'torchinductor')
         argv = [ld_so, '--library-path', lib_path, str(bundle / AV_WORKER_GNU_BINARY), 'case-serve']
     else:
         run_env = env
         argv = [bundle / AV_WORKER_BINARY, 'case-serve']
     code, stdout, stderr, elapsed = invoke(
-        argv, work, run_env, 10,
+        argv, work, run_env, 45 if foreign is not None else 10,
         input_bytes=(json.dumps(req) + '\n').encode('utf-8'),
     )
     mismatches = []
@@ -585,7 +655,11 @@ def judge_language_av(row, bundle, output, work, env, tag):
                     mismatches.append(f'result mismatch: expected {want_text!r}, actual {step.get("value_text")!r}')
             want_out = (expect['stdout']['text'].encode('utf-8') if expect.get('stdout') else b'')
             want_err = (expect['stderr']['text'].encode('utf-8') if expect.get('stderr') else b'')
-            if raw_stdout != want_out:
+            if row.get('python_reference') is not None:
+                mismatches.extend(_check_python_reference_stdout(
+                    raw_stdout, want_out, row['python_reference'], work, env, tag,
+                ))
+            elif raw_stdout != want_out:
                 mismatches.append(f'stdout mismatch: expected {want_out!r}, actual {raw_stdout!r}')
             if raw_stderr != want_err:
                 mismatches.append(f'stderr mismatch: expected {want_err!r}, actual {raw_stderr!r}')
@@ -1281,7 +1355,11 @@ def run_bundle(bundle, revision, manifest_sha256, output, *, stage, test_name=No
                                         for row in receipt['tests'] + receipt.get('repl', []))
     finally:
         for child in list(work.iterdir()):
-            if child.is_dir() and child.name.startswith('store-lang-'):
+            if child.is_dir() and (
+                child.name.startswith('store-lang-')
+                or child.name.startswith('import-')
+                or child.name.startswith('pyref-')
+            ):
                 shutil.rmtree(child, ignore_errors=True)
         receipt['work_leftovers'] = sorted(path.name for path in work.iterdir())
         if not receipt['work_leftovers']:

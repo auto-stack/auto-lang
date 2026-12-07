@@ -164,10 +164,10 @@ def _prepare_foreign_providers(output, prep, *, zig, providers):
             '--rustc-identity', rustc_id,
             '--pyo3-path', pyo3_matches[0],
         ]))
-        cfg_path = prep.work / 'pyo3-linux-313.cfg'
+        cfg_path = prep.work / 'pyo3-linux-314.cfg'
         cfg_path.write_text(
-            'implementation=CPython\nversion=3.13\nshared=true\nabi3=false\n'
-            'lib_name=python3.13\nsuppress_build_script_link_lines=true\n'
+            'implementation=CPython\nversion=3.14\nshared=true\nabi3=false\n'
+            'lib_name=python3.14\nsuppress_build_script_link_lines=true\n'
             'pointer_width=64\nbuild_flags=\n',
             encoding='ascii',
         )
@@ -390,6 +390,28 @@ def _prepare_language_corpus(output, prep, *, modules, cases, zig, win_lld, work
             row_entry['error_kind'] = av_b['error_kind']
         if av_b.get('error_span') is not None:
             row_entry['error_span'] = av_b['error_span']
+        im = case.get('import_module')
+        if im is not None:
+            row_entry['import_module'] = {
+                'path': im['virtual_path'],
+                'text': im['text'],
+                'sha256': im['sha256'],
+            }
+        python_ref_cases = {
+            'py.float-args.1129.torch-lr-computed': (
+                'crates/auto-lang/test/cases/ace-m2/python-1129/float_args_ref.py',
+                '340-torch-lr-computed',
+            ),
+        }
+        if case['id'] in python_ref_cases and backend == 'av':
+            ref_rel, ref_arg = python_ref_cases[case['id']]
+            ref_text = (ROOT / ref_rel).read_text(encoding='utf-8')
+            row_entry['python_reference'] = {
+                'path': ref_rel,
+                'case_arg': ref_arg,
+                'text': ref_text,
+                'sha256': hashlib.sha256(ref_text.encode('utf-8')).hexdigest(),
+            }
         if state == 'SKIP':
             row_entry['prepared'] = {'status': 'skipped'}
             plan_rows.append(row_entry)

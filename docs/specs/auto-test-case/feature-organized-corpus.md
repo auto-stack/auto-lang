@@ -624,3 +624,17 @@ Windows x64，CPython 3.14.2，torch 2.14.0+cpu，rustc 1.98.0。
     `bundle-py-mixed-frozen` 11 Case / 15 PASS / 0 FAIL / 9 SKIP、555.84 MiB / 582,844,297 B、准备 59.67s、`tar | ssh` 35.46s、运行 2.135s、清单 `1ff65ac6...`；
     两包去重并集与 v2 清单 53 项三端检查逐行 1:1 一致，`work_leftovers: []`；`--stage hello` 4/4 `0.310s`、`--stage repl` 2/2 `0.585s`、`--stage tests` 11+2 `4.170s` 全部 `exit 0`；Neg 1 `exit 2`、Neg 2 `exit 1`）。
   - Windows 同冻结提交固定组：`ace-python`（4.05s）、`case-ac-language-parity`（87.40s）、`case-a2r-language-parity`（62.62s）、`infra-fixed`（12.10s）全部 PASS；`case-av-language-parity` 本批 **25/25 PASS**（整组 624 PASS / 348 SKIP / 1724 NOT_RUN / 1 既有范围外 `PLAN-1271` torch ERROR：`py.float-args.1129.torch-lr-computed`）；`auto-bindgen` 18/18 PASS；`auto-lang-core` `test_cases::inventory` 7/7 PASS；`scripts/tests/test_fixed_groups.py -k linux_language` 7/7 PASS。
+
+## Linux Python 数值、切片与第三方库覆盖（PLAN-1271 SD-01，2026-12-08）
+
+- **本批范围与契约边界**：
+  - `20_script/python-libraries.case.ad`（3 Case）+ `20_script/python-slicing.case.ad`（7 Case）+ `20_script/python-float-args.case.ad`（14 Case）+ `20_script/python-operators.case.ad`（2 Case）+ `20_script/python-reflected-arithmetic.case.ad`（19 Case，含 17 项 `import-module: "ace-m2/python-1137/pyops_1137.py"`）= **45 Case / 45 启用 / 45 具名跳过 / 0 仅旧 VM Case**（`av` 45、`ac-direct` 0 + 45 跳过、`a2r` 0；另有 45 项 `a2py` 检查归属独立 A2PY 计划）。
+  - 45 项 `ac-direct` 具名跳过全部保留原 `PLAN-1164` 合同（`AC-SCOPE-PYTHON`，Python foreign provider `use.py` 超出直接原生 AC 范围，由 AV 与 A2PY 车道承接）。
+- **跨 OS 科学证据与双平台实测（冻结代码提交 `c797596eea`）**：
+  - Aunix 纯签名 Nix 运行时：`PY314_ENV=/nix/store/sz12db08vzcrgll5va9gh6v9kgzgp97w-python3-3.14.7-env`（`NIX_PATH=nixpkgs=/nix/store/vygrvdb4kblx4vhvhp7j3jvzskx4pnzk-source`，CPython `3.14.7` + `numpy` `2.4.4` + `torch` `2.11.0` CPU、`cuda: False`、冷导入 `0.74s`、暖重导入 `2e-06s`）。CPython `3.14.7` 原生匹配 5 项 `math.sqrt(-x)` 异常文本（`expected a nonnegative input, got -4.0`）。
+  - 对 `py.float-args.1129.torch-lr-computed`，Aunix 独立对照实测证明 Nix `torch 2.11.0` 与官方 Linux CPU wheel `torch-2.14.0+cpu-cp314-cp314-manylinux_2_28_x86_64.whl`（SHA-256 `f152f41dc5dc462afe0de780e451ebb47ea8b4451f8f919f9537aa8e2cbe1d7e`）的 `float_args_ref.py 340-torch-lr-computed` 输出完全一致，首步 `loss0 = 0.23702012`（`0x3e72b567`），与 Windows MSVC `torch 2.14.0+cpu`（`0.2370201` / `0x3e72b566`）存在正好 1 ULP 的上游 IEEE-754 `f32` 跨 OS 归约差；Linux 判定器实跑本机独立参考并与静态 oracle 核对 1-ULP 边界，100% 字节一致。
+  - Aunix `x86_64-unknown-linux-gnu` `av-worker-gnu` + `providers/py/out/libpy_bridge.so`（CPython 3.14 `dlopen`）分两包实跑：**45 PASS / 0 FAIL / 45 SKIP**
+    （`bundle-a` 24 Case / 24 PASS / 0 FAIL / 24 SKIP、547.93 MiB / 574,548,868 B、准备 81.90s、`tar | ssh` 34.73s、运行 10.233s、清单 `79cf0975...`；
+    `bundle-b` 21 Case / 21 PASS / 0 FAIL / 21 SKIP、548.12 MiB / 574,743,952 B、准备 84.72s、`tar | ssh` 33.48s、运行 8.093s、清单 `4f71c4ee...`；
+    两包去重并集与 v2 清单 90 项三端格逐行 1:1 一致，`work_leftovers: []`；`t02/bundle-seeds` `V-01..V-03` 3 PASS / 0 FAIL / 3 SKIP、`1.655s`；`--stage hello` 4/4 `0.545s`、`--stage repl` 2/2 `0.560s`、`--stage tests` 11+2 `4.092s` 全部 `exit 0`；Neg 1 `exit 2`、Neg 2 `exit 1`）。
+  - Windows 同冻结提交固定组：`ace-python`、`case-ac-language-parity`、`case-a2r-language-parity`、`infra-fixed` 全部 PASS；`case-av-language-parity` 本批 **44/45 PASS**（唯一非通过为既有 Windows `torch` `infra failure`：`py.float-args.1129.torch-lr-computed`，整组 624 PASS / 348 SKIP / 1724 NOT_RUN / 1 ERROR）；`auto-lang-core` `test_cases::inventory` 7/7 PASS；`scripts/tests/test_fixed_groups.py -k linux_language` 9/9 PASS。
