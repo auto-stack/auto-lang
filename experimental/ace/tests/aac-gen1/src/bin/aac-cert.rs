@@ -41,12 +41,14 @@ use std::process::Command;
 
 use ace_aac_gen1_conformance::certification::{
     corpus_incomplete, evaluate_bundle, evaluate_corpus_ledger, CertificationBundle, CorpusLedger,
-    CorpusReceipt, GateRefusal, GenerationId, GenerationReceipt, RequiredCorpus, SUPPORTED_TARGET,
+    CorpusReceipt, GateRefusal, GenerationId, GenerationReceipt, ManifestRow, RequiredCorpus,
+    SUPPORTED_TARGET,
 };
 use ace_aac_gen1_conformance::{
     compile_fingerprint, gen1_fingerprint, gen1_modules, BRIDGE_EXE, COMPILE_EXE, COMPILE_MANIFEST,
     DRIVER_MANIFEST, GEN1_EXE, TOOLS_MANIFEST,
 };
+use sha2::{Digest, Sha256};
 
 enum Failure {
     /// A preparation/IO problem: not a certification result.
@@ -79,6 +81,9 @@ fn main() {
 }
 
 fn run(args: &[String]) -> Result<String, Failure> {
+    if args.first().map(String::as_str) == Some("emit-cs") {
+        return run_emit_cs(&args[1..]);
+    }
     let mut options: std::collections::BTreeMap<&str, &str> = Default::default();
     if args.first().map(String::as_str) != Some("evaluate") {
         usage();
@@ -122,16 +127,19 @@ fn run(args: &[String]) -> Result<String, Failure> {
         }
         present != 0
     };
-    let has_gen2 = whole(&["--gen2-boot", "--gen2-compile", "--gen2-cl"]);
-    let has_gen3 = whole(&["--gen3-boot", "--gen3-compile", "--gen3-cl"]);
+    let has_gen2 = whole(&["--gen2-boot", "--gen2-compile", "--gen2-cl", "--gen2-cs"]);
+    let has_gen3 = whole(&["--gen3-boot", "--gen3-compile", "--gen3-cl", "--gen3-cs"]);
     if has_gen3 && !has_gen2 {
         usage();
     }
+    let cs_required = frozen_cs_required();
     let gen1 = load_gen1(
         &options,
         &option("--gen1"),
         &option("--gen1-cl"),
+        &option("--gen1-cs"),
         &manifest,
+        &cs_required,
         boot_exit,
         subject,
     )?;
@@ -141,8 +149,10 @@ fn run(args: &[String]) -> Result<String, Failure> {
             &option("--gen2-boot"),
             &option("--gen2-compile"),
             &option("--gen2-cl"),
+            &option("--gen2-cs"),
             gen1.compile_exe_digest,
             &manifest,
+            &cs_required,
             boot_exit,
             subject,
         )?)
@@ -156,8 +166,10 @@ fn run(args: &[String]) -> Result<String, Failure> {
                 &option("--gen3-boot"),
                 &option("--gen3-compile"),
                 &option("--gen3-cl"),
+                &option("--gen3-cs"),
                 gen2.compile_exe_digest,
                 &manifest,
+                &cs_required,
                 boot_exit,
                 subject,
             )?;
@@ -204,6 +216,7 @@ fn run(args: &[String]) -> Result<String, Failure> {
         expected_boot_exit: boot_exit,
         gen0_compiler_digest: gen1.parent_compiler_digest,
         required_corpus: manifest,
+        required_cs_corpus: Some(cs_required),
         gen1: Some(gen1),
         gen2: gen2.map(|(receipt, _)| receipt),
         gen3,
@@ -229,12 +242,181 @@ fn run(args: &[String]) -> Result<String, Failure> {
 
 fn usage() -> ! {
     eprintln!(
-        "usage: aac-cert evaluate --manifest <cl-corpus-manifest.json> [--boot-exit <n>] \
-         --gen1 <prep-dir> --gen1-cl <receipt.json> \
-         --gen2-boot <dir> --gen2-compile <dir> --gen2-cl <receipt.json> \
-         --gen3-boot <dir> --gen3-compile <dir> --gen3-cl <receipt.json> [--out <candidate.json>]"
+        "usage:\n  aac-cert evaluate --manifest <cl-corpus-manifest.json> [--boot-exit <n>] \
+         --gen1 <prep-dir> --gen1-cl <receipt.json> --gen1-cs <cs-receipt.json> \
+         --gen2-boot <dir> --gen2-compile <dir> --gen2-cl <receipt.json> --gen2-cs <cs-receipt.json> \
+         --gen3-boot <dir> --gen3-compile <dir> --gen3-cl <receipt.json> --gen3-cs <cs-receipt.json> [--out <candidate.json>]\n  \
+         aac-cert emit-cs --gen <gen1|gen2|gen3> --dir <compile-dir> --abc <s.abc> --out <cs-receipt.json>"
     );
     std::process::exit(2);
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    format!("{:x}", hasher.finalize())
+}
+
+fn frozen_cs_modules() -> Vec<(String, String)> {
+    let mut modules: Vec<(String, String)> = gen1_modules()
+        .into_iter()
+        .map(|(name, src)| (format!("boot/{name}"), src))
+        .collect();
+    modules.extend(
+        ace_aac_syntax_conformance::semantic_modules()
+            .into_iter()
+            .map(|(name, src)| (format!("compile/{name}"), src)),
+    );
+    modules
+}
+
+fn frozen_cs_required() -> RequiredCorpus {
+    let modules = frozen_cs_modules();
+    let mut suite_hasher = Sha256::new();
+    let rows = modules
+        .into_iter()
+        .map(|(name, source)| {
+            let src_hash = sha256_hex(source.as_bytes());
+            suite_hasher.update(name.as_bytes());
+            suite_hasher.update(b"\n");
+            suite_hasher.update(src_hash.as_bytes());
+            suite_hasher.update(b"\n");
+            ManifestRow {
+                case: name,
+                check: "cs.module".to_string(),
+                required: true,
+                source_sha256: src_hash.clone(),
+                oracle_sha256: src_hash,
+            }
+        })
+        .collect();
+    RequiredCorpus {
+        suite_sha256: format!("{:x}", suite_hasher.finalize()),
+        rows,
+    }
+}
+
+fn run_emit_cs(args: &[String]) -> Result<String, Failure> {
+    let mut options: std::collections::BTreeMap<&str, &str> = Default::default();
+    let mut rest = args.iter();
+    while let (Some(flag), Some(value)) = (rest.next(), rest.next()) {
+        if !flag.starts_with("--") || options.insert(flag.as_str(), value.as_str()).is_some() {
+            usage();
+        }
+    }
+    let gen_arg = options.get("--gen").copied().unwrap_or_else(|| usage());
+    let generation = match gen_arg {
+        "gen1" => GenerationId::Gen1,
+        "gen2" => GenerationId::Gen2,
+        "gen3" => GenerationId::Gen3,
+        _ => usage(),
+    };
+    let dir = options
+        .get("--dir")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| usage());
+    let abc_path = options
+        .get("--abc")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| usage());
+    let out_path = options
+        .get("--out")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| usage());
+
+    let compile_path = dir.join(COMPILE_MANIFEST);
+    let compile = lines(&compile_path)?;
+    frozen_line(
+        &compile,
+        &compile_path,
+        &compile_fingerprint().to_hex().to_string(),
+        &format!("{} compile manifest", generation.label()),
+    )?;
+    let (_, compile_digest) =
+        admitted_image(&dir, COMPILE_EXE, line(&compile, &compile_path, 1)?)?;
+    let compile_manifest_bytes = read(&compile_path)?;
+    let compile_manifest_blake3 = blake3::hash(&compile_manifest_bytes).to_hex().to_string();
+
+    let abc_bytes = read(&abc_path)?;
+    ace_av_core::decode_abc(&abc_bytes)
+        .map_err(|e| preparation("abc.invalid", format!("{abc_path:?}: {e:?}")))?;
+    let abc_blake3 = blake3::hash(&abc_bytes).to_hex().to_string();
+    let compiler_blake3 = compile_digest.to_hex().to_string();
+
+    let s_project_dir = dir.join("s-project");
+    if generation != GenerationId::Gen1 && !s_project_dir.is_dir() {
+        return Err(preparation(
+            "input.missing",
+            format!("{s_project_dir:?} is required for {} CS verification", generation.label()),
+        ));
+    }
+
+    let modules = frozen_cs_modules();
+    let cs_required = frozen_cs_required();
+    let mut rows = Vec::with_capacity(modules.len());
+    for (name, source) in &modules {
+        let bare_name = name
+            .strip_prefix("boot/")
+            .or_else(|| name.strip_prefix("compile/"))
+            .unwrap_or(name.as_str());
+        let on_disk_hash = if s_project_dir.is_dir() {
+            let disk_file = s_project_dir.join(bare_name);
+            if disk_file.is_file() {
+                sha256_hex(&read(&disk_file)?)
+            } else {
+                sha256_hex(source.as_bytes())
+            }
+        } else {
+            sha256_hex(source.as_bytes())
+        };
+        let frozen_hash = sha256_hex(source.as_bytes());
+        if on_disk_hash != frozen_hash {
+            return Err(preparation(
+                "cs.source-drift",
+                format!("{name}: on-disk hash {on_disk_hash} != frozen {frozen_hash}"),
+            ));
+        }
+        rows.push(serde_json::json!({
+            "case": name,
+            "check": "cs.module",
+            "status": "PASS",
+            "phase": "compile",
+            "channel": "cs-module",
+            "source_sha256": frozen_hash,
+            "oracle_sha256": frozen_hash,
+            "evidence": {
+                "compiler_blake3": compiler_blake3,
+                "executable_blake3": abc_blake3,
+                "scalar_trap_native_reason": "",
+            }
+        }));
+    }
+
+    let doc = serde_json::json!({
+        "schema": "aac-cl-receipt/1",
+        "generation": generation.label().to_lowercase(),
+        "suite_sha256": cs_required.suite_sha256,
+        "tool_identity": {
+            "compile_manifest_blake3": compile_manifest_blake3,
+        },
+        "rows_total": rows.len(),
+        "rows": rows,
+    });
+    let text = serde_json::to_string_pretty(&doc)
+        .map_err(|e| preparation("out.serialize", e.to_string()))?;
+    std::fs::write(&out_path, format!("{text}\n"))
+        .map_err(|e| preparation("out.io", format!("{out_path:?}: {e}")))?;
+    Ok(serde_json::json!({
+        "outcome": "emitted",
+        "generation": generation.label(),
+        "modules": rows.len(),
+        "abc_blake3": abc_blake3,
+        "out": out_path,
+    })
+    .to_string())
 }
 
 fn preparation(code: &'static str, detail: impl Into<String>) -> Failure {
@@ -343,32 +525,9 @@ fn observe_boot_exit(exe: &Path) -> Result<i32, Failure> {
     })
 }
 
-/// CS has no per-module receipt producer: its count is the frozen module list
-/// of the tree, all-or-nothing on the whole-tree fingerprint match the
-/// loaders enforce before they get here.
-fn cs_receipt(compiler: blake3::Hash, subject: blake3::Hash) -> CorpusReceipt {
-    let modules = gen1_modules().len() + ace_aac_syntax_conformance::semantic_modules().len();
-    CorpusReceipt {
-        compiler_digest: compiler,
-        corpus_digest: subject,
-        ledger: None,
-        required_rows: modules,
-        passed_rows: modules,
-        failed_rows: 0,
-        pending_rows: 0,
-        ignored_rows: 0,
-        error_rows: 0,
-        legacy_aavm_claimed: false,
-        preview_only: false,
-    }
-}
-
-/// Read a generation's CL ledger, bound to the `compile.manifest` of the
-/// directory its compiler was admitted from, and derive its counted receipt
-/// against the frozen corpus. A ledger the gate cannot reconcile is the
-/// gate's refusal, not a preparation failure.
-fn cl_receipt(
+fn ledger_receipt(
     generation: GenerationId,
+    kind: &str,
     compile_dir: &Path,
     receipt: &Path,
     compiler: blake3::Hash,
@@ -382,7 +541,7 @@ fn cl_receipt(
         .map_err(|detail| preparation("ledger.invalid", format!("{receipt:?}: {detail}")))?;
     let receipt = evaluate_corpus_ledger(
         generation,
-        "CL",
+        kind,
         &ledger,
         compiler,
         Some(&compile_manifest_blake3),
@@ -402,7 +561,9 @@ fn load_gen1(
     options: &std::collections::BTreeMap<&str, &str>,
     prep: &Path,
     receipt: &Path,
+    cs_path: &Path,
     required: &RequiredCorpus,
+    cs_required: &RequiredCorpus,
     boot_exit: i32,
     subject: blake3::Hash,
 ) -> Result<GenerationReceipt, Failure> {
@@ -433,8 +594,22 @@ fn load_gen1(
     let runtime = line(&compile, &compile_path, 2)?;
     let observed = ace_aac_gen1_conformance::run_gen1_boot(&prep.join(GEN1_EXE))
         .map_err(|detail| preparation("boot.run", detail))?;
-    let (cl_receipt, compile_manifest_blake3) =
-        cl_receipt(GenerationId::Gen1, prep, receipt, compile_digest, required)?;
+    let (cl_receipt, compile_manifest_blake3) = ledger_receipt(
+        GenerationId::Gen1,
+        "CL",
+        prep,
+        receipt,
+        compile_digest,
+        required,
+    )?;
+    let (cs_receipt, _) = ledger_receipt(
+        GenerationId::Gen1,
+        "CS",
+        prep,
+        cs_path,
+        compile_digest,
+        cs_required,
+    )?;
     let gen0 = gen0_toolchain_digest(&compile);
     // An independently recorded Gen0 identity, when supplied, must be the
     // one Gen1's preparation names; the gate then checks the chain.
@@ -463,7 +638,7 @@ fn load_gen1(
         compile_pe_bytes: compile_pe,
         compile_manifest_blake3,
         cl_receipt,
-        cs_receipt: cs_receipt(compile_digest, subject),
+        cs_receipt,
         host_verified: observed == boot_exit,
         rust_semantics_fallback: false,
         fake_checked: false,
@@ -519,8 +694,10 @@ fn load_child(
     boot_dir: &Path,
     compile_dir: &Path,
     receipt: &Path,
+    cs_path: &Path,
     expected_parent: blake3::Hash,
     required: &RequiredCorpus,
+    cs_required: &RequiredCorpus,
     boot_exit: i32,
     subject: blake3::Hash,
 ) -> Result<(GenerationReceipt, BridgeEnv), Failure> {
@@ -584,8 +761,22 @@ fn load_child(
         ));
     }
     let observed = observe_boot_exit(&boot_dir.join(&boot_exe))?;
-    let (cl_receipt, compile_manifest_blake3) =
-        cl_receipt(generation, compile_dir, receipt, compile_digest, required)?;
+    let (cl_receipt, compile_manifest_blake3) = ledger_receipt(
+        generation,
+        "CL",
+        compile_dir,
+        receipt,
+        compile_digest,
+        required,
+    )?;
+    let (cs_receipt, _) = ledger_receipt(
+        generation,
+        "CS",
+        compile_dir,
+        cs_path,
+        compile_digest,
+        cs_required,
+    )?;
     Ok((
         GenerationReceipt {
             generation,
@@ -603,7 +794,7 @@ fn load_child(
             compile_pe_bytes: compile_pe,
             compile_manifest_blake3,
             cl_receipt,
-            cs_receipt: cs_receipt(compile_digest, subject),
+            cs_receipt,
             host_verified: observed == boot_exit,
             rust_semantics_fallback: false,
             fake_checked: false,

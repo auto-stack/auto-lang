@@ -399,6 +399,7 @@ fn valid_bundle() -> CertificationBundle {
         expected_boot_exit: 1957214666,
         gen0_compiler_digest: gen0,
         required_corpus: corpus,
+        required_cs_corpus: None,
         gen1: Some(gen1),
         gen2: Some(gen2),
         gen3: Some(gen3),
@@ -1047,5 +1048,137 @@ fn cert_live_gen1_state_refuses_incomplete_generational_chain() {
     let prep = std::env::var_os("AAC1053_GEN1_DIR").map(std::path::PathBuf::from);
     let refusal = probe_live_preparation(prep.as_deref());
     assert_eq!(refusal.code, "cert.missing-generation");
+    assert!(started.elapsed().as_secs_f64() <= 10.0);
+}
+
+#[test]
+fn cert_t07_cs_per_module_ledger_and_controls() {
+    use ace_aac_gen1_conformance::certification::{LedgerRow, ManifestRow};
+    let started = Instant::now();
+    let mut bundle = valid_bundle();
+    let sha_a = "a".repeat(64);
+    let sha_b = "b".repeat(64);
+    let cs_required = RequiredCorpus {
+        suite_sha256: "cs-suite-sha256".into(),
+        rows: vec![
+            ManifestRow {
+                case: "boot/core_hir.at".into(),
+                check: "cs.module".into(),
+                required: true,
+                source_sha256: sha_a.clone(),
+                oracle_sha256: sha_a.clone(),
+            },
+            ManifestRow {
+                case: "compile/core_hir.at".into(),
+                check: "cs.module".into(),
+                required: true,
+                source_sha256: sha_b.clone(),
+                oracle_sha256: sha_b.clone(),
+            },
+        ],
+    };
+
+    let make_cs_receipt = |gen: GenerationId, receipt: &GenerationReceipt| {
+        let comp_hex = receipt.compile_exe_digest.to_hex().to_string();
+        let ledger = CorpusLedger {
+            generation: gen.label().to_lowercase(),
+            suite_sha256: cs_required.suite_sha256.clone(),
+            compile_manifest_blake3: receipt.compile_manifest_blake3.clone(),
+            rows_total: 2,
+            rows: vec![
+                LedgerRow {
+                    case: "boot/core_hir.at".into(),
+                    check: "cs.module".into(),
+                    status: "PASS".into(),
+                    phase: "compile".into(),
+                    channel: "cs-module".into(),
+                    source_sha256: sha_a.clone(),
+                    oracle_sha256: sha_a.clone(),
+                    compiler_blake3: comp_hex.clone(),
+                    executable_blake3: "abc".into(),
+                    scalar_trap_native_reason: String::new(),
+                },
+                LedgerRow {
+                    case: "compile/core_hir.at".into(),
+                    check: "cs.module".into(),
+                    status: "PASS".into(),
+                    phase: "compile".into(),
+                    channel: "cs-module".into(),
+                    source_sha256: sha_b.clone(),
+                    oracle_sha256: sha_b.clone(),
+                    compiler_blake3: comp_hex.clone(),
+                    executable_blake3: "abc".into(),
+                    scalar_trap_native_reason: String::new(),
+                },
+            ],
+        };
+        CorpusReceipt {
+            compiler_digest: receipt.compile_exe_digest,
+            corpus_digest: blake3::hash(cs_required.suite_sha256.as_bytes()),
+            ledger: Some(ledger),
+            required_rows: 2,
+            passed_rows: 2,
+            failed_rows: 0,
+            pending_rows: 0,
+            ignored_rows: 0,
+            error_rows: 0,
+            legacy_aavm_claimed: false,
+            preview_only: false,
+        }
+    };
+
+    bundle.required_cs_corpus = Some(cs_required.clone());
+    if let Some(g1) = bundle.gen1.as_mut() {
+        g1.cs_receipt = make_cs_receipt(GenerationId::Gen1, g1);
+    }
+    if let Some(g2) = bundle.gen2.as_mut() {
+        g2.cs_receipt = make_cs_receipt(GenerationId::Gen2, g2);
+    }
+    if let Some(g3) = bundle.gen3.as_mut() {
+        g3.cs_receipt = make_cs_receipt(GenerationId::Gen3, g3);
+    }
+
+    // 1. Valid 3-generation per-module CS ledgers pass.
+    assert!(matches!(
+        evaluate_bundle(&bundle).expect("valid 3-gen CS ledgers must pass"),
+        CertificationOutcome::UnsignedCandidate { .. }
+    ));
+
+    // 2. Missing CS ledger is refused as cert.ledger-missing.
+    let mut missing = bundle.clone();
+    missing.gen2.as_mut().unwrap().cs_receipt.ledger = None;
+    assert_eq!(evaluate_bundle(&missing).unwrap_err().code, "cert.ledger-missing");
+
+    // 3. Dropped CS module is refused as cert.cs-incomplete.
+    let mut dropped = bundle.clone();
+    let g2 = dropped.gen2.as_mut().unwrap();
+    let ledger = g2.cs_receipt.ledger.as_mut().unwrap();
+    ledger.rows.pop();
+    ledger.rows_total = 1;
+    g2.cs_receipt.passed_rows = 1;
+    assert_eq!(evaluate_bundle(&dropped).unwrap_err().code, "cert.cs-incomplete");
+
+    // 4. Duplicate CS module row is refused as cert.duplicate-row.
+    let mut dup = bundle.clone();
+    let g2 = dup.gen2.as_mut().unwrap();
+    let ledger = g2.cs_receipt.ledger.as_mut().unwrap();
+    ledger.rows[1] = ledger.rows[0].clone();
+    assert_eq!(evaluate_bundle(&dup).unwrap_err().code, "cert.duplicate-row");
+
+    // 5. Drifted source_sha256 is refused as cert.source-mismatch.
+    let mut drifted = bundle.clone();
+    let g2 = drifted.gen2.as_mut().unwrap();
+    g2.cs_receipt.ledger.as_mut().unwrap().rows[0].source_sha256 = "wrong-src".into();
+    assert_eq!(evaluate_bundle(&drifted).unwrap_err().code, "cert.source-mismatch");
+
+    // 6. Wrong generation in CS ledger is refused as cert.stale-generation-report.
+    let mut stale = bundle.clone();
+    let g2 = stale.gen2.as_mut().unwrap();
+    g2.cs_receipt.ledger.as_mut().unwrap().generation = "gen1".into();
+    assert_eq!(
+        evaluate_bundle(&stale).unwrap_err().code,
+        "cert.stale-generation-report"
+    );
+
     assert!(started.elapsed().as_secs_f64() <= 10.0);
 }

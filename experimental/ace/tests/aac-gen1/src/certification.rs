@@ -283,6 +283,10 @@ pub struct CertificationBundle {
     /// The frozen required CL list every generation's ledger is reconciled
     /// against (PLAN-1143). Fixed from the corpus before any result exists.
     pub required_corpus: RequiredCorpus,
+    /// Optional per-module CS required list (PLAN-1143 T-07). When `Some`,
+    /// every generation must supply a ledger-backed `cs_receipt` reconciled
+    /// against this frozen module list.
+    pub required_cs_corpus: Option<RequiredCorpus>,
     pub gen1: Option<GenerationReceipt>,
     pub gen2: Option<GenerationReceipt>,
     pub gen3: Option<GenerationReceipt>,
@@ -574,6 +578,7 @@ fn verify_corpus_receipt(
     expected_compiler: blake3::Hash,
     expected_compile_manifest_blake3: Option<&str>,
     required: &RequiredCorpus,
+    expected_ledger_required: Option<&RequiredCorpus>,
 ) -> Result<(), GateRefusal> {
     if receipt.legacy_aavm_claimed {
         return Err(GateRefusal::new(
@@ -607,8 +612,9 @@ fn verify_corpus_receipt(
             ),
         ));
     }
-    if kind == "CL" {
-        // PLAN-1143: a CL receipt is only as trustworthy as its row ledger.
+    if kind == "CL" || expected_ledger_required.is_some() || receipt.ledger.is_some() {
+        let ledger_required = expected_ledger_required.unwrap_or(required);
+        // PLAN-1143: a ledger-backed CL/CS receipt is only as trustworthy as its row ledger.
         let ledger = receipt.ledger.as_ref().ok_or_else(|| {
             GateRefusal::new(
                 "cert.ledger-missing",
@@ -624,7 +630,7 @@ fn verify_corpus_receipt(
             ledger,
             expected_compiler,
             expected_compile_manifest_blake3,
-            required,
+            ledger_required,
         )?;
         if derived.passed_rows != receipt.passed_rows
             || derived.failed_rows != receipt.failed_rows
@@ -710,6 +716,7 @@ fn verify_generation(
     expected_subject: blake3::Hash,
     expected_boot_exit: i32,
     required: &RequiredCorpus,
+    required_cs: Option<&RequiredCorpus>,
 ) -> Result<(), GateRefusal> {
     if receipt.generation != expected_id {
         return Err(GateRefusal::new(
@@ -816,6 +823,7 @@ fn verify_generation(
         receipt.compile_exe_digest,
         Some(compile_manifest),
         required,
+        Some(required),
     )?;
     verify_corpus_receipt(
         expected_id,
@@ -824,6 +832,7 @@ fn verify_generation(
         receipt.compile_exe_digest,
         Some(compile_manifest),
         required,
+        required_cs,
     )?;
     Ok(())
 }
@@ -913,6 +922,7 @@ pub fn evaluate_bundle(bundle: &CertificationBundle) -> Result<CertificationOutc
         bundle.expected_subject_digest,
         bundle.expected_boot_exit,
         &bundle.required_corpus,
+        bundle.required_cs_corpus.as_ref(),
     )?;
     verify_generation(
         gen2,
@@ -921,6 +931,7 @@ pub fn evaluate_bundle(bundle: &CertificationBundle) -> Result<CertificationOutc
         bundle.expected_subject_digest,
         bundle.expected_boot_exit,
         &bundle.required_corpus,
+        bundle.required_cs_corpus.as_ref(),
     )?;
     verify_generation(
         gen3,
@@ -929,6 +940,7 @@ pub fn evaluate_bundle(bundle: &CertificationBundle) -> Result<CertificationOutc
         bundle.expected_subject_digest,
         bundle.expected_boot_exit,
         &bundle.required_corpus,
+        bundle.required_cs_corpus.as_ref(),
     )?;
 
     check_shared_env(gen1, gen2)?;
@@ -961,6 +973,11 @@ pub fn evaluate_bundle(bundle: &CertificationBundle) -> Result<CertificationOutc
     for ledger in [&bundle.gen1, &bundle.gen2, &bundle.gen3]
         .into_iter()
         .filter_map(|receipt| receipt.as_ref()?.cl_receipt.ledger.as_ref())
+        .chain(
+            [&bundle.gen1, &bundle.gen2, &bundle.gen3]
+                .into_iter()
+                .filter_map(|receipt| receipt.as_ref()?.cs_receipt.ledger.as_ref()),
+        )
     {
         for row in &ledger.rows {
             for part in [
