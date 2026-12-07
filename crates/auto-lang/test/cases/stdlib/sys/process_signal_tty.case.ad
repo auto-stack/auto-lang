@@ -1,0 +1,30 @@
+## Case: ace.stdlib.sys.process_signal_tty
+id: ace.stdlib.sys.process_signal_tty
+
+### Probe stdlib-multi
+backends: ["av"]
+profile: "sys"
+zero_os_dlls: false
+max_pe_bytes: none
+grants: ["platform.io.stdout", "platform.io.stderr", "platform.io.stdin", "platform.io.write", "platform.mem", "platform.file", "platform.file.path", "platform.file.advanced", "platform.env", "platform.clock", "platform.entropy", "platform.process", "platform.process.argv", "platform.signal", "platform.thread", "platform.atomic", "platform.sys.info", "platform.dl", "platform.net.connect", "platform.net.write", "platform.net.read", "platform.net.close", "platform.net.listen", "platform.net.udp", "platform.net.ipc", "platform.net.dns", "platform.net.tls_server"]
+covers: ["std.process", "std.signal", "std.tty"]
+modules: []
+exit: 0
+
+```auto
+use std.process.current_dir
+use std.signal.SIG_INT
+use std.signal.signal_poll
+use std.signal.signal_has
+use std.tty.STREAM_STDOUT
+use std.tty.is_tty
+
+fn main() int {
+    let cwd = current_dir()
+    if (cwd.len() == 0) { return 1 }
+    let mask = signal_poll()
+    if (signal_has(mask, SIG_INT())) { return 2 }
+    let _t = is_tty(STREAM_STDOUT())
+    return 0
+}
+```

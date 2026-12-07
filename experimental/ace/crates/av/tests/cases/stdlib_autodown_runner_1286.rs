@@ -258,25 +258,35 @@ fn assemble_case(backend: AssemblyBackend, case: &StdlibAdCase) -> PackageProduc
         }
         ins
     } else if case.profile == "cli" {
-        let (ins, _) = assemble_stdlib_for_cap_profile(
+        let (mut ins, _) = assemble_stdlib_for_cap_profile(
             CapProfile::Cli,
             &files,
             "app::main",
             &mut ctx,
         )
         .unwrap();
+        if !case.modules.is_empty() {
+            ins.retain(|m| m.package == "app" || case.modules.iter().any(|k| k == &m.id));
+        }
         ins
     } else if case.profile == "server" {
-        let (ins, _) = assemble_stdlib_for_cap_profile(
+        let (mut ins, _) = assemble_stdlib_for_cap_profile(
             CapProfile::Server,
             &files,
             "app::main",
             &mut ctx,
         )
         .unwrap();
+        if !case.modules.is_empty() {
+            ins.retain(|m| m.package == "app" || case.modules.iter().any(|k| k == &m.id));
+        }
         ins
     } else {
-        assemble_stdlib_sys_inputs(&files, "app::main", &mut ctx).unwrap()
+        let mut ins = assemble_stdlib_sys_inputs(&files, "app::main", &mut ctx).unwrap();
+        if !case.modules.is_empty() {
+            ins.retain(|m| m.package == "app" || case.modules.iter().any(|k| k == &m.id));
+        }
+        ins
     };
     compile_assembled_aggregates_inputs(&inputs, "app::main", FrontBudget::WORK_OWNED_64MIB, &ctx)
         .unwrap_or_else(|ds| {
@@ -542,6 +552,49 @@ fn stdlib_autodown_1287_pure_coverage_exact() {
     );
     eprintln!(
         "[stdlib_autodown_1287] pure AutoDown corpus covers {}/{} stdlib_assembled_files",
+        covered.len(),
+        expected.len()
+    );
+}
+
+#[test]
+fn stdlib_autodown_1288_sys_coverage_exact() {
+    let cases = load_stdlib_suite_cases();
+    let covered: BTreeSet<String> = cases
+        .iter()
+        .filter(|c| c.id.starts_with("ace.stdlib.sys."))
+        .flat_map(|c| c.covers.iter().cloned())
+        .collect();
+    let expected: BTreeSet<String> = [
+        "std.atomic",
+        "std.dl",
+        "std.dns",
+        "std.env",
+        "std.file",
+        "std.fs",
+        "std.fsx",
+        "std.http",
+        "std.info",
+        "std.ipc",
+        "std.netpoll",
+        "std.path",
+        "std.process",
+        "std.rand",
+        "std.signal",
+        "std.thread",
+        "std.time",
+        "std.tty",
+        "std.udp",
+    ]
+    .into_iter()
+    .map(str::to_string)
+    .collect();
+    assert_eq!(
+        covered, expected,
+        "AutoDown sys/*.case.ad covers must match all 19 L1 system modules"
+    );
+    eprintln!(
+        "[stdlib_autodown_1288] sys AutoDown corpus covers {}/{} L1 system modules",
         covered.len(),
         expected.len()
     );
