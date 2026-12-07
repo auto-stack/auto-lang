@@ -67,3 +67,11 @@ PLAN-986 FINAL 在六仓（`auto-lang` / `auto-man` / `auto-web` / `auto-musk` /
 **移交边界**：
 - **Linux 标准库验证（`SD-LINUX-PHASE`）**：按 2026-11-14 用户裁定，Windows 环境不运行 Linux/WSL 用例，记为 `deferred-required / NOT_RUN (owner=PLAN-1063)`。
 - **M2 最终签章与旧链退役（`PLAN-987`）**：剩余 7 项可执行分母义务（`S-25`、`A-11`、`B-10`、`C-08`、`F-15`、`K-02`、`K-03`）及 `C:/Users/zhaop/.auto` 实机清理、`D-984-10`（`auto-vm` 与旧执行器退役）全部移交 `PLAN-987`；3 项用户延期项（`B-04`、`B-06`、`C-05`）保持 `pending` 至 v0.7。
+
+## 7. PLAN-1274 / PLAN-1275 Windows 候选与默认 UI/CLI/服务切换增量（`SD-RELEASE`）
+
+- **PLAN-1274 落地基线**（2026-12-07，已归档）：`auto-man@659ac25`、`auto-shell@e5aea62`、`auto-web@9f2f1d4`、`auto-lang@bbce37e9fd`。默认 `auto.exe` 在 Windows 全面切换至 ACE CLI/配置/Rust 转译/Web A2R 与 `ash` AV 默认入口，并对 `AUTO_ACE_CANDIDATE=0|legacy` 与旧 VM 服务入口具名拒绝。
+- **PLAN-1275 落地基线**（2026-12-07，已归档）：`auto-ui@c5f66863`、`auto-man@5ad481d6`、`auto-os@4abef0ad`、`auto-lang`（本规范提交）。
+  - 同一 Windows 候选二进制对（`auto.exe` + `auto-ui-tool.exe`）在无任何用户环境变量开关下驱动 `desktop.ps1 -Track vue`（`AUTO_UI_ACE_VUE=1`）与 Iced A2R（`AUTO_UI_ENGINE=a2r`），`test_vue_desktop_track.py` **4/4 PASS**（`64.638s`）。
+  - `auto-man` `plan005_av_ui_cli` 11/11、`plan982_default_switch_cli` 5/5、`plan982_iced_ui_cli` 4/4、`plan982_vue_ui_cli` 4/4、`plan982_ace_watch_fastpath` 1/1 全部在同源候选上通过。
+- **整库物理删码与 `experimental/` 扶正边界**：按 2026-12-07 r4 用户裁定，在途 worktree（`1252` / `1143` / `1273` / `1279`）合并前保留 `auto-lang-core/src/{vm,trans,interpreter}`、`test_cases/` 与 `auto-ui-runtime`，整库退役替换与 `experimental/` 扶正统一由 [PLAN-1277](../../plans/1277-ace-age-experimental-promotion.md) 执行。

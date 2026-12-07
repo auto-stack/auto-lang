@@ -1518,3 +1518,21 @@ Tauri 桌面工程（`render: "tauri"`）的生成、构建、启动、权限与
   - `rt.rs` / `module.rs` / `provider.rs` 按需追加 `RT_TEXT_SCAN` 运行时助手（仅在 `has_text_scan()` 为真时追加，其余产物字节不变）。
 - **模块缓存身份（`auto-ui-runtime/src/ui/ace_a2r_guest.rs`）**：`AceA2rGuestEngine::package_stem()` 将包图 SHA-256 前 16 位十六进制摘要并入模块 stem（`load_package` 与 `build_package_module` 共用），避免同名 `app::app` 入口互相覆盖或误拒。
 - **验证门**：`cargo t ace-a2x` PASS（`run-9_m8h_bc`）；`ace-a2x-core` + `ace-a2x-rust` 55/56 PASS（唯一红 `p11_depth_budget_named_rejection` 经主干基线对照同为默认 `nextest` 栈深基线红）；`auto-ui-runtime` 4/4 PASS（3.12s）。
+
+### 2026-12-07 PLAN-1275 Windows 默认 Vue/Iced/Tool ACE 切换与旧 UI 入口退役（`SD-UI`）
+
+- **落地提交**：`auto-ui master @ c5f66863ce20dba767ba88ae5870fda1975889ea`、`auto-man master @ 5ad481d6b5e4e6ebabaf183202e6b40bfa3f4168`、`auto-os main @ 4abef0ad12a426fbf9a2aeba03a7a3287b13c3dc`（承接 [PLAN-1275](../../plans/archive/1275-windows-ace-ui-vue-retirement.md) r4）。
+- **Windows 默认 ACE 车道（无需用户环境变量开关）**：
+  - `auto-man` `propagate_candidate_ui_lane` / `rebuild_front_file`：在 `cfg!(windows)` 下默认向 `auto-ui-tool` 传播 `AUTO_UI_ACE_VUE=1`（Vue）与 `AUTO_UI_ENGINE=a2r`（Iced），并默认走 ACE watch fastpath。
+  - `auto-ui-tools/src/vue.rs` (`ace_front` / `ace_vue_sfcs`)：在 `AUTO_UI_ACE_VUE` 缺省时按 `cfg!(windows)` 默认启用 ACE A2TS；修复 `lane_list_spelling` 对 `var x []str = List<Str>.new()` 还原为 `[]`（不再误写出 `= []Str = []`）。
+- **Windows 退役入口具名拒绝（零静默回退）**：
+  - `AUTO_UI_ACE_VUE=0|false|no|legacy|vm` → `ace.vue/legacy-retired`；
+  - `AUTO_ACE_CANDIDATE=0|false|no|legacy|vm` → `ace.engine/legacy-retired`；未知值 → `ace.engine/unknown-engine`；
+  - `-r vm` / `render: "vm"` / `auto_ui_runtime::run_file_dynamic_ui`（裸 UI 脚本） → `ace.ui/vm-retired`；
+  - `auto-ui-tool --internal-vm-exec` 未设 `AUTO_UI_ENGINE=ace|a2r|ac` → `ace.ui/vm-retired`；`--internal-vm-http-server` → `ace.ui/vm-http-retired`；
+  - `AUTO_BACKEND_IMPL=vm` / split-mode VM HTTP / `desktop_backends` `managed_process()` 与 `profile == "vm"` → `ace.backend/vm-retired`。
+- **实测范围与诚实边界**：
+  - `auto-ui`：`plan1072_vue_web` 8/8、`plan1073_tauri_wiring -- --test-threads=1` 3/3、`plan124_ace_vue_routes` 3/3、`plan1275_windows_ui_retirement` 2/2、`plan980_010_form_short` 1/1、`web_consumers` 1/1 PASS；`plan980_ace_vue_tool_wiring` 在步骤 `⑨c` 因外部仓 `auto-notes/src/front/components/fp_editor.at`（`notes-008` `08bec1b`/`d8a8c29` 新增 `.TogglePreview`）未在 ACE Vue lane 支持而失败（步骤 `①`–`⑨b` PASS）。
+  - `auto-man`：`plan005_av_ui_cli -- --test-threads=1` 11/11、`plan982_default_switch_cli` 5/5、`plan982_iced_ui_cli` 4/4、`plan982_vue_ui_cli` 4/4、`plan982_ace_watch_fastpath p982_watch_never_spawns_cargo_or_rustc` 1/1 PASS。
+  - `auto-os`：`test_vue_desktop_track.py` 4/4 PASS（`64.638s`；`038-minesweeper` 经 `desktop.ps1 -Track vue` 无环境变量开关产出含 `a2x_rt` 的 `App.vue` 与 `a2x_rt.mjs`，`AUTO_UI_ACE_VUE=0` 具名拒绝）。尚未迁至 ACE Vue lane 的应用（如 `011-calculator`、`012-clock`）在 Windows 默认下诚实拒绝 `ace.vue-lane-unsupported`，不静默回退旧 Vue。
+  - **交接 `PLAN-1277`**：`auto-ui-runtime`（含 `back_proxy` split AV）与 `auto-lang-core/src/{vm,trans,interpreter}` 整库退役替换按 r4 用户裁定留待在途计划合入后由 [PLAN-1277](../../plans/1277-ace-age-experimental-promotion.md) 执行。

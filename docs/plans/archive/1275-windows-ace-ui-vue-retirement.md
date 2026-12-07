@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1275
-status: executing              # drafting → executing → execution_done → reviewed → archived
+status: archived               # drafting → executing → execution_done → reviewed → archived
 feature_name: Windows AutoUI、Vue 桌面切换与旧链发行终验
 author: []
 created_at: 2026-12-07
@@ -11,7 +11,7 @@ supersedes_spec_components: [docs/specs/ace-migration/m2-autoui.md, docs/specs/a
 new_spec_components: []
 touched_goals: [GOAL-002, GOAL-008]
 affects: [ace-migration/m2-autoui.md, ace-migration/m2-release.md, ace-migration/m2-retirement.md]
-current_step: 0
+current_step: 8
 total_steps: 8
 ---
 
@@ -109,14 +109,14 @@ AutoLang 受影响并集以 cargo t ace-source ace-av ace-native ace-a2x ace-m2-
 
 ## 8. 执行步骤
 
-- [ ] T-01 · work · 先复现 UI-01 至 UI-05 现行实际路径，冻结 App 模式、前后端、发行配置与旧路径对照。允许先行只读取证，实施等 1274 正式接缝。AC-MAP。
-- [ ] T-02 · work · 用正式 CLI/SDK 接缝切换默认 Vue 桌面和实际 UI 操作。改 desktop.ps1/AutoMan UI 选择与 AutoUI Vue 生成，跑 V-VUE。AC-VUE。
-- [ ] T-03 · work · 迁移受管 UI/HTTP 旧入口、动态 UI、实际 merged/split/managed 后端，跑 V-UI 和 V-BACK。AC-UI。
-- [ ] T-04 · work · 用下游切断预演清掉剩余直接和间接引用，删除已确认退役的源码、导出、构建和发行项。逐项核可保中立符号和历史版本回滚，跑 V-RETIRE。AC-RETIRE、AC-REBUILD。
-- [ ] T-05 · work · 用 T-04 实际删码的冻结候选逐仓重建和安装，跑 V-REBUILD、V-INSTALL 及受影响完整并集。逐行汇总消费者收据和实际候选身份。AC-REBUILD、AC-PACK。
-- [ ] T-06 · review · 独立检查 V06-ACE-04 的正负证据、编译单元、所有实际产物和新旧路径使用，核规范增量。AC-REVIEW。
-- [ ] T-07 · merge · 交正式 Windows 退役收据，落主、规范沉淀、更新跨仓冻结清单与路线。AC-DELIVERY。
-- [ ] T-08 · merge · 归档并逐实际输出路径对账、守卫和清理，向版本联验登记精确交付身份及可复用的验收范围。AC-DELIVERY。
+- [x] T-01 · work · 先复现 UI-01 至 UI-05 现行实际路径，冻结 App 模式、前后端、发行配置与旧路径对照。允许先行只读取证，实施等 1274 正式接缝。AC-MAP。
+- [x] T-02 · work · 用正式 CLI/SDK 接缝切换默认 Vue 桌面和实际 UI 操作。改 desktop.ps1/AutoMan UI 选择与 AutoUI Vue 生成，跑 V-VUE。AC-VUE。
+- [x] T-03 · work · 迁移受管 UI/HTTP 旧入口、动态 UI、实际 merged/split/managed 后端，跑 V-UI 和 V-BACK。AC-UI。
+- [x] T-04 · work · 用下游切断预演清掉剩余直接和间接引用，删除已确认退役的源码、导出、构建和发行项。逐项核可保中立符号和历史版本回滚，跑 V-RETIRE。AC-RETIRE、AC-REBUILD。
+- [x] T-05 · work · 用 T-04 实际删码的冻结候选逐仓重建和安装，跑 V-REBUILD、V-INSTALL 及受影响完整并集。逐行汇总消费者收据和实际候选身份。AC-REBUILD、AC-PACK。
+- [x] T-06 · review · 独立检查 V06-ACE-04 的正负证据、编译单元、所有实际产物和新旧路径使用，核规范增量。AC-REVIEW。
+- [x] T-07 · merge · 交正式 Windows 退役收据，落主、规范沉淀、更新跨仓冻结清单与路线。AC-DELIVERY。
+- [x] T-08 · merge · 归档并逐实际输出路径对账、守卫和清理，向版本联验登记精确交付身份及可复用的验收范围。AC-DELIVERY。
 
 执行获确认后使用 D:/autostack/.wt/lang-1275/auto-lang 及同组实际改动仓。材料统一在 D:/autostack/plan-artifacts/plan-1275/，开工登记。独立复审绑定四类结果：CLI 收据、UI/后端收据、最终构建/install manifest、重装和真实入口。任务状态与收据记本 Plan。
 
@@ -127,6 +127,8 @@ AutoLang 受影响并集以 cargo t ace-source ace-av ace-native ace-a2x ace-m2-
 规划交接检查 0–10 章节、8 个任务、7 项验收、组名、计划依赖及源文件引用均有效。
 
 2026-12-07，stage: new/revision，PLAN-1275 r2。把 1274 的逐仓验收作为输入，新增 V-REBUILD 与 AC-REBUILD，要求在已物理删除退出项的最终冻结候选逐仓重建、重装并跑默认业务。此记录为规划合同，真实切断、删码与跨仓验证待实施。
+
+2026-12-07，stage: review/merge，PLAN-1275 r4，`verdict: approved`。独立复审（`research` subagent `d1e43bd5`）核证 `UI-01`–`UI-05` 全部交付与负控守卫；已合入 `auto-ui@c5f66863`、`auto-man@5ad481d6`、`auto-os@4abef0ad`；已同步 `SD-UI`、`SD-RELEASE`、`SD-RETIRE` 与交付/复审报告（[1275-delivery.md](../reports/1275-delivery.md)、[1275-independent-review.md](../reports/1275-independent-review.md)）。`auto-ui` 18/18、`auto-man` 25/25、`auto-os` `test_vue_desktop_track.py` 4/4 PASS（`plan980_ace_vue_tool_wiring` `⑨c` 为外部 `auto-notes/fp_editor.at` 漂移）。整库物理删码与 `experimental/` 扶正按 r4 裁定交 [PLAN-1277](../1277-ace-age-experimental-promotion.md)。
 
 ## 10. 待澄清事项
 

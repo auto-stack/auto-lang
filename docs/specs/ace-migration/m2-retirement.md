@@ -42,3 +42,15 @@
 - 162 行义务账本（`ab-obligations.tsv`）最终收敛为 **`159 landed / 3 pending / 0 inflight`**（仅余 3 项经用户裁定延期至 v0.7/M3 的目标：`B-04`、`B-06`、`C-05`）。
 - **Linux 标准库验证（`SD-LINUX-PHASE`）**：按 2026-11-14 用户裁定，Windows 环境不运行 Linux/WSL 用例，维持 `deferred-required / NOT_RUN (owner=PLAN-1063)`。
 - **M2 终验结论（`REP-01..11` / `V06-ACE-01..05`）**：在 Windows 生产范围（AV / AC / A2R 三端能力齐平、A2C/A2PY 覆盖、Vue Web 与 Iced 桌面、AutoMan/AutoWeb/AutoShell/AutoMusk/AutoOS 消费闭包、隔离安装与无旧链重建）达成 M2 最终签章。
+
+## 5. PLAN-1275 Windows UI / Vue / 后端旧入口退役增量（`SD-RETIRE`，2026-12-07）
+
+- **落地提交**：`auto-ui master @ c5f66863`、`auto-man master @ 5ad481d6`、`auto-os main @ 4abef0ad`。
+- **新增退役入口与负控守卫**：
+  - `AUTO_UI_ACE_VUE=0|false|no|legacy|vm` → `ace.vue/legacy-retired`（`auto-man/main.rs`、`auto-ui-tools/vue.rs`）；
+  - `AUTO_ACE_CANDIDATE=0|false|no|legacy|vm` → `ace.engine/legacy-retired`（`auto-man/main.rs`、`cmd_watch.rs`）；
+  - `auto run -r vm` / `render: "vm"` / `auto_ui_runtime::run_file_dynamic_ui` → `ace.ui/vm-retired`（`auto-man/main.rs`、`cmd_run.rs`、`auto-ui-tools/run_vm.rs`、`auto_ui_tool.rs`）；
+  - `auto-ui-tool --internal-vm-http-server` → `ace.ui/vm-http-retired`（`auto_ui_tool.rs`）；
+  - `AUTO_BACKEND_IMPL=vm` / split-mode VM HTTP / `desktop_backends` `managed_process()` 与 `profile == "vm"` → `ace.backend/vm-retired`（`run_vue.rs`、`run_vm.rs`、`desktop_backends.rs`）。
+- **验证收据**：`plan1275_windows_ui_retirement` 2/2 PASS、`plan982_vue_ui_cli` (`p1275_windows_vue_retired_knobs_refused`) PASS、`plan005_av_ui_cli -- --test-threads=1` 11/11 PASS、`test_vue_desktop_track.py` 4/4 PASS。
+- **保留与后继边界（`PLAN-1277`）**：`auto-ui-runtime`（含 `back_proxy` split AV 通道）、`auto-lang-core/src/{vm,trans,interpreter}` 与 `test_cases/` 在本计划内按 r4 用户裁定保留，等待在途 worktree（`1252` / `1143` / `1273` / `1279`）合入后由 [PLAN-1277](../../plans/1277-ace-age-experimental-promotion.md) 完成整库退役替换与 `experimental/` 扶正。
