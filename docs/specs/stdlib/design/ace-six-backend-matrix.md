@@ -1,65 +1,65 @@
 # ACE 标准库六端支持矩阵与裸机体积基线（PLAN-1235）
 
-> **状态**：已验证基线（PLAN-1235，`master` 同步校验；PLAN-1248 补齐 A2R 157/157 `PLATFORM_SOURCE_OPS` 与 `use.c` C provider 接线；PLAN-1255 补齐 A2PY 157/157 `PLATFORM_SOURCE_OPS` 并纳入 §2 L1 全量支持）；由 `stdlib_matrix_audit_1235` 程序化核对 `stdlib.rs` 全量注册模块 100% 覆盖与裸机 PE `<= 512 KiB` 零 OS 门禁。
+> **状态**：已验证基线（PLAN-1235，`master` 同步校验；PLAN-1248 补齐 A2R 157/157 `PLATFORM_SOURCE_OPS` 与 `use.c` C provider 接线；PLAN-1255 补齐 A2PY 157/157 `PLATFORM_SOURCE_OPS` 并纳入 §2 L1 全量支持；PLAN-1256 完成 54/54 纯 Auto 模块 A2C (`cl`) 与 A2TS (`node`) 实跑闭环并纳入 §1）；由 `stdlib_matrix_audit_1235` 程序化核对 `stdlib.rs` 全量注册模块 100% 覆盖与裸机 PE `<= 512 KiB` 零 OS 门禁。
 
 ## 1. L0 / L2 / L3 纯 Auto 装配模块（`stdlib_assembled_files`，零 OS 依赖）
 
-| 模块 | 层级 | AV/native | AV/C | AV/Rust | AC/Win32 | AC/Linux | A2R | A2PY | 说明 |
-|---|---|---|---|---|---|---|---|---|---|
-| `std.list` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | supported | 冻结 `List<int>`/`List<Str>` 算法辅助 |
-| `std.math` | L0 | supported | pure-auto | pure-auto | supported | supported | supported | supported | 基础整数数学 |
-| `std.text` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | supported | 字符串切片/查找/匹配 |
-| `std.char` | L0 | supported | pure-auto | pure-auto | supported | supported | supported | supported | 字符分类与转换 |
-| `std.conv` | L0 | supported | pure-auto | pure-auto | supported | supported | supported | supported | 十进制/进制文本转换 |
-| `std.hash` | L0 | supported | pure-auto | pure-auto | supported | supported | supported | supported | 基础非加密哈希 |
-| `std.bytes` | L0 | supported | pure-auto | pure-auto | supported | supported | supported | supported | UTF-8 编解码与字节表 |
-| `std.map` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | supported | 字符串/整数映射 |
-| `std.url` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | RFC 3986 URL 解析与编码 |
-| `std.digest` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | SHA-256 / IEEE CRC-32 |
-| `std.gzip` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | RFC 1951/1952 流式压缩与解压 |
-| `std.datetime` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | `Duration` / UTC `DateTime` / RFC 3339 |
-| `std.unicode` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | Unicode 16.0.0 分类/折叠/NFC/NFD |
-| `std.jsonstream` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | 流式 JSON 分词与精确整数解析 |
-| `std.csvstream` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | 流式 RFC 4180 CSV 解析 |
-| `std.regex` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | 有界 Thompson NFA 正则引擎 |
-| `std.ffi_frame` | L0 | supported | supported | supported | supported | supported | supported | supported | FFI 帧描述符、C-string 检查与错误归一 |
-| `std.memstorage` | L0 | supported | pure-auto | pure-auto | supported | supported | supported | supported | `Fixed`/`Arena`/`Pool`/`Heap` 策略存储 |
-| `std.streamio` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | supported | `Reader`/`Writer`/`Seek`/`Buf`/`Tee`/`Limit` |
-| `std.digest_io` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | supported | `TeeReader` + CRC-32/SHA-256 组合流 |
-| `std.collections` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | supported | `RingBuf`/`ByteVec`/`IntVec`/`HashMap`/`HashSet` |
-| `std.algo` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | supported | 稳定归并排序与二分查找 |
-| `std.crypto` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | `ct_eq` / HMAC / HKDF / ChaCha20-Poly1305 |
-| `std.cancel` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | supported | `CancelScope` 树与分裂单调 `Deadline` |
-| `std.sync` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | supported | `Mutex`/`RwLock`/`Condvar`/有界 `Channel` |
-| `std.cli` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | POSIX/GNU CLI 解析与子命令分发 |
-| `std.log` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | 分级结构化日志（logfmt/JSON + `BufWriter`） |
-| `std.config` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | `.env` 与 TOML-lite 内存解析 |
-| `std.archive` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | 流式解压链与纯 Auto ZIP 读取 |
-| `std.ansi` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | supported | 零 OS ANSI 转义序列与剥离 |
-| `std.reactor` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | supported | 事件反应器状态机与 TimerWheel |
-| `std.taskgroup` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | supported | 结构化 `TaskGroup`（联动 `CancelScope`） |
-| `std.collections_ext` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | supported | `BinaryHeap`/`BitSet`/`BTreeMap`/`LruCache`/`StrMap` |
-| `std.iter` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | supported | 序列管道、`top_k`、集合运算、字符串排序与 KMP |
-| `std.bits` | L0 | supported | pure-auto | pure-auto | supported | supported | supported | supported | 16/32 位位运算、大小端、ULEB128/ZigZag 与饱和算术 |
-| `std.mathx` | L0 | supported | pure-auto | pure-auto | supported | supported | supported | supported | 舍入、初等超越函数、`hypot` 与整数 `gcd`/`isqrt`/`ipow` |
-| `std.fmt` | L0 | supported | pure-auto | pure-auto | supported | supported | supported | supported | `format_f64`/`parse_f64`、进制/填充与位置模板 |
-| `std.prng` | L0 | supported | pure-auto | pure-auto | supported | supported | supported | supported | 零 OS 确定性 PRNG 与 RFC 9562 UUID v4/v7 |
-| `std.error` | L0 | supported | pure-auto | pure-auto | supported | supported | supported | supported | 统一错误类别、因果链包装与链路格式化 |
-| `std.testing` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | supported | 结构化断言 diff、JSON 报告、基准统计与模糊生成 |
-| `std.netaddr` | L0 | supported | pure-auto | pure-auto | supported | supported | supported | supported | IPv4/IPv6/CIDR/SocketAddr 纯 Auto 解析与分类 |
-| `std.wsframe` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | RFC 6455 WebSocket SHA-1 握手与帧编解码 |
-| `std.httprouter` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | `:param`/`*wildcard` 路由、Query 与 Cookie 编解码 |
-| `std.tz` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | 固定偏移、POSIX TZ 夏令时、IANA 别名与 `strftime`/`strptime` |
-| `std.cryptox` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | SHA-512/384、HMAC-SHA512、BLAKE3 与 AES-128/256-GCM |
-| `std.kdf` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | BLAKE2b-512、PBKDF2-SHA256/512 与 Argon2id |
-| `std.ecc` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | X25519 ECDH 与 Ed25519 签名/验签 |
-| `std.x509` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | PEM、ASN.1 DER 与 X.509 v3 解析及 Ed25519 验签 |
-| `std.tar` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | POSIX USTAR 读写、路径遍历拒绝与 `.tar.gz` 流（PLAN-1246） |
-| `std.zipwrite` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | ZIP Stored + Deflated（LZ77/Fixed Huffman）写入（PLAN-1246） |
-| `std.binenc` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | Base32、Base64URL、CBOR 与 MessagePack 编解码（PLAN-1246） |
-| `std.jsonwriter` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | 流式严格状态机 JSON Writer（PLAN-1246） |
-| `std.db` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | 数据库契约、线编码与纯 Auto 内存 SQL 子集/事务（PLAN-1246） |
-| `std.specs` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | 七大标准 Spec 契约与纯 Auto 适配器（PLAN-1247） |
+| 模块 | 层级 | AV/native | AV/C | AV/Rust | AC/Win32 | AC/Linux | A2R | A2PY | A2C | A2TS | 说明 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| `std.list` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | 冻结 `List<int>`/`List<Str>` 算法辅助 |
+| `std.math` | L0 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | 基础整数数学 |
+| `std.text` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | 字符串切片/查找/匹配 |
+| `std.char` | L0 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | 字符分类与转换 |
+| `std.conv` | L0 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | 十进制/进制文本转换 |
+| `std.hash` | L0 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | 基础非加密哈希 |
+| `std.bytes` | L0 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | UTF-8 编解码与字节表 |
+| `std.map` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | 字符串/整数映射 |
+| `std.url` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | RFC 3986 URL 解析与编码 |
+| `std.digest` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | SHA-256 / IEEE CRC-32 |
+| `std.gzip` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | RFC 1951/1952 流式压缩与解压 |
+| `std.datetime` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | `Duration` / UTC `DateTime` / RFC 3339 |
+| `std.unicode` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | Unicode 16.0.0 分类/折叠/NFC/NFD |
+| `std.jsonstream` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | 流式 JSON 分词与精确整数解析 |
+| `std.csvstream` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | 流式 RFC 4180 CSV 解析 |
+| `std.regex` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | 有界 Thompson NFA 正则引擎 |
+| `std.ffi_frame` | L0 | supported | supported | supported | supported | supported | supported | supported | supported | supported | FFI 帧描述符、C-string 检查与错误归一 |
+| `std.memstorage` | L0 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | `Fixed`/`Arena`/`Pool`/`Heap` 策略存储 |
+| `std.streamio` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | `Reader`/`Writer`/`Seek`/`Buf`/`Tee`/`Limit` |
+| `std.digest_io` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | `TeeReader` + CRC-32/SHA-256 组合流 |
+| `std.collections` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | `RingBuf`/`ByteVec`/`IntVec`/`HashMap`/`HashSet` |
+| `std.algo` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | 稳定归并排序与二分查找 |
+| `std.crypto` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | `ct_eq` / HMAC / HKDF / ChaCha20-Poly1305 |
+| `std.cancel` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | `CancelScope` 树与分裂单调 `Deadline` |
+| `std.sync` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | `Mutex`/`RwLock`/`Condvar`/有界 `Channel` |
+| `std.cli` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | POSIX/GNU CLI 解析与子命令分发 |
+| `std.log` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | 分级结构化日志（logfmt/JSON + `BufWriter`） |
+| `std.config` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | `.env` 与 TOML-lite 内存解析 |
+| `std.archive` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | 流式解压链与纯 Auto ZIP 读取 |
+| `std.ansi` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | 零 OS ANSI 转义序列与剥离 |
+| `std.reactor` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | 事件反应器状态机与 TimerWheel |
+| `std.taskgroup` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | 结构化 `TaskGroup`（联动 `CancelScope`） |
+| `std.collections_ext` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | `BinaryHeap`/`BitSet`/`BTreeMap`/`LruCache`/`StrMap` |
+| `std.iter` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | 序列管道、`top_k`、集合运算、字符串排序与 KMP |
+| `std.bits` | L0 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | 16/32 位位运算、大小端、ULEB128/ZigZag 与饱和算术 |
+| `std.mathx` | L0 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | 舍入、初等超越函数、`hypot` 与整数 `gcd`/`isqrt`/`ipow` |
+| `std.fmt` | L0 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | `format_f64`/`parse_f64`、进制/填充与位置模板 |
+| `std.prng` | L0 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | 零 OS 确定性 PRNG 与 RFC 9562 UUID v4/v7 |
+| `std.error` | L0 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | 统一错误类别、因果链包装与链路格式化 |
+| `std.testing` | L2 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | 结构化断言 diff、JSON 报告、基准统计与模糊生成 |
+| `std.netaddr` | L0 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | IPv4/IPv6/CIDR/SocketAddr 纯 Auto 解析与分类 |
+| `std.wsframe` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | RFC 6455 WebSocket SHA-1 握手与帧编解码 |
+| `std.httprouter` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | `:param`/`*wildcard` 路由、Query 与 Cookie 编解码 |
+| `std.tz` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | 固定偏移、POSIX TZ 夏令时、IANA 别名与 `strftime`/`strptime` |
+| `std.cryptox` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | SHA-512/384、HMAC-SHA512、BLAKE3 与 AES-128/256-GCM |
+| `std.kdf` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | BLAKE2b-512、PBKDF2-SHA256/512 与 Argon2id |
+| `std.ecc` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | X25519 ECDH 与 Ed25519 签名/验签 |
+| `std.x509` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | PEM、ASN.1 DER 与 X.509 v3 解析及 Ed25519 验签 |
+| `std.tar` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | POSIX USTAR 读写、路径遍历拒绝与 `.tar.gz` 流（PLAN-1246） |
+| `std.zipwrite` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | ZIP Stored + Deflated（LZ77/Fixed Huffman）写入（PLAN-1246） |
+| `std.binenc` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | Base32、Base64URL、CBOR 与 MessagePack 编解码（PLAN-1246） |
+| `std.jsonwriter` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | 流式严格状态机 JSON Writer（PLAN-1246） |
+| `std.db` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | 数据库契约、线编码与纯 Auto 内存 SQL 子集/事务（PLAN-1246） |
+| `std.specs` | L3 | supported | pure-auto | pure-auto | supported | supported | supported | supported | supported | supported | 七大标准 Spec 契约与纯 Auto 适配器（PLAN-1247） |
 
 ## 2. L1 系统与宿主服务模块（`stdlib_sys_files` + 按需 opt-in 集合）
 

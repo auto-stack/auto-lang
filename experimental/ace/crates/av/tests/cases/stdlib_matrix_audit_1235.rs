@@ -301,11 +301,11 @@ fn stdlib_matrix_audit_1235_v03_matrix_and_api_reference_completeness_gate() {
         );
     }
 
-    // PLAN-1247 T-05: Section 1 must include A2PY column and every stdlib_assembled_files()
-    // module must have a non-empty A2PY support cell ("supported").
+    // PLAN-1247 T-05 + PLAN-1256 T-05: Section 1 must include A2PY, A2C, A2TS columns
+    // and every stdlib_assembled_files() module must have "supported" for all three.
     assert!(
-        matrix.contains("| 模块 | 层级 | AV/native | AV/C | AV/Rust | AC/Win32 | AC/Linux | A2R | A2PY | 说明 |"),
-        "ace-six-backend-matrix.md Section 1 missing A2PY column header"
+        matrix.contains("| 模块 | 层级 | AV/native | AV/C | AV/Rust | AC/Win32 | AC/Linux | A2R | A2PY | A2C | A2TS | 说明 |"),
+        "ace-six-backend-matrix.md Section 1 missing A2PY/A2C/A2TS column header"
     );
     for (name, _) in stdlib_assembled_files() {
         let id = name.trim_end_matches(".at");
@@ -315,10 +315,11 @@ fn stdlib_matrix_audit_1235_v03_matrix_and_api_reference_completeness_gate() {
             .find(|l| l.starts_with(&needle))
             .unwrap_or_else(|| panic!("missing Section 1 row for `std.{id}`"));
         let cols: Vec<&str> = line.split('|').map(str::trim).collect();
-        // Leading/trailing '|' produce empty outer elements: ["", 模块, 层级, AV/native, AV/C, AV/Rust, AC/Win32, AC/Linux, A2R, A2PY, 说明, ""]
+        // Leading/trailing '|' produce empty outer elements:
+        // ["", 模块, 层级, AV/native, AV/C, AV/Rust, AC/Win32, AC/Linux, A2R, A2PY, A2C, A2TS, 说明, ""]
         assert!(
-            cols.len() >= 12 && cols[9] == "supported",
-            "Section 1 row for `std.{id}` missing A2PY=supported: {line}"
+            cols.len() >= 14 && cols[9] == "supported" && cols[10] == "supported" && cols[11] == "supported",
+            "Section 1 row for `std.{id}` missing A2PY/A2C/A2TS=supported: {line}"
         );
     }
 
