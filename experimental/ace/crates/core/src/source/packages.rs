@@ -649,6 +649,11 @@ pub use provider_sources::{
     ProviderSourceError, TargetOs, PROVIDER_SOURCE_SCHEMA,
 };
 pub(crate) mod stdlib;
+pub mod cap_profile;
+pub use cap_profile::{
+    compose_profiles, module_required_cap, solve_stdlib_for_profile, CapProfile, CapProfileSpec,
+    CapSolveError, CapSolveOutcome,
+};
 pub use stdlib::{
     is_frozen_std_assembled_module, is_frozen_std_module, is_frozen_std_sys_module,
     auto_csv_input, auto_json_input, stdlib_aggregates_inputs, stdlib_assembled_files,

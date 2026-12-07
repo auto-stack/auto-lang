@@ -559,6 +559,8 @@ mod wave9c_protocols_1279;
 mod wave10a_noalloc_1280;
 #[path = "cases/wave10b_embedded_1281.rs"]
 mod wave10b_embedded_1281;
+#[path = "cases/wave10c_cap_assembly_1282.rs"]
+mod wave10c_cap_assembly_1282;
 #[path = "cases/stdlib_a2c_a2ts_1256.rs"]
 mod stdlib_a2c_a2ts_1256;
 #[path = "cases/plan1273_called_fn_http.rs"]

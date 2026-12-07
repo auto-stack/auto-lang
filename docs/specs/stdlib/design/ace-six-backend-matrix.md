@@ -165,3 +165,5 @@
   - `bm_reactor_taskgroup`（`cancel + reactor + taskgroup`）：`86,016` B（`84.0 KiB`，零 `sys.*`，零 `ws2_32/advapi32/bcrypt`）
   - `v01_collections_ext`（`bytes + conv + text + collections_ext`）：`422,400` B（`412.5 KiB`，零 `sys.*`，零 `ws2_32/advapi32/bcrypt`）
   - `v02_iter`（`bytes + text + collections_ext + iter`）：`224,256` B（`219.0 KiB`，零 `sys.*`，零 `ws2_32/advapi32/bcrypt`）
+- **CAP 声明式弹性装配 Profile（PLAN-1282，对接 Design 46）**：
+  - `assemble_stdlib_for_cap_profile(profile, app_files, entry, ctx)` 支持五大 Profile：`mcu-static@1`（仅 `mcu.noalloc`/`mcu.hal`，`< 64 KiB` PE 门禁）、`bare-metal@1`（纯 Auto `<= 512 KiB`，零 `sys.*`）、`wasm-sandbox@1`（零 OS 沙箱）、`cli-tool@1`（基础 `sys.*`，禁止 `io.http`/`io.netpoll`/`io.signal`/`os.dl`）与 `server@1`（完整 L1 + opt-in 集合），跨域调用 fail-closed 返回 `cap.profile-forbidden`。

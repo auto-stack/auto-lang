@@ -1192,3 +1192,30 @@ pub fn compile_assembled_aggregates_inputs_with_foreign(
 fn convert_asm_diag(d: AsmPackageDiagnostic) -> PackageDiagnostic {
     d
 }
+
+/// PLAN-1282 (Wave 10-C): Declarative CAP-driven stdlib assembly entry point.
+/// Solves capability constraints against `profile` (failing closed with
+/// `cap.profile-forbidden`) and selects the minimal legal stdlib module closure.
+pub fn assemble_stdlib_for_cap_profile(
+    profile: ace_core::source::packages::CapProfile,
+    app_files: &[(String, String)],
+    entry: &str,
+    ctx: &mut PackageAssemblyContext,
+) -> Result<(Vec<AsmInput>, ace_core::source::packages::CapSolveOutcome), String> {
+    let outcome = ace_core::source::packages::solve_stdlib_for_profile(profile, app_files)
+        .map_err(|e| format!("{}: {}", e.code, e.message))?;
+    let spec = profile.spec();
+    let mut inputs = if spec.allows_os_sys {
+        assemble_stdlib_sys_inputs(app_files, entry, ctx)?
+    } else {
+        assemble_stdlib_aggregates_inputs(app_files, entry, ctx)?
+    };
+    inputs.retain(|m| {
+        if m.package != ace_core::source::packages::STDLIB_PACKAGE {
+            return true;
+        }
+        let req = ace_core::source::packages::module_required_cap(&m.id);
+        !spec.forbidden_caps.contains(req) && spec.allowed_caps.contains(req)
+    });
+    Ok((inputs, outcome))
+}
