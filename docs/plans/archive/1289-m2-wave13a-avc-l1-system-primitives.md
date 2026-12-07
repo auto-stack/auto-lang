@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1289
-status: executing               # drafting → executing → execution_done → reviewed → archived
+status: archived               # drafting → executing → execution_done → reviewed → archived
 feature_name: m2-wave13a-avc-l1-system-primitives
 author: []
 created_at: 2026-12-07
@@ -27,7 +27,7 @@ affects:
   - stdlib/ace/avc/process.c.at
   - experimental/ace/crates/abi/tests/cases/avc_1219.rs
   - docs/specs/stdlib/design/ace-six-backend-matrix.md
-current_step: 1
+current_step: 6
 total_steps: 6
 ---
 
@@ -51,12 +51,16 @@ total_steps: 6
 ## 执行步骤
 
 - [x] `T-01`: (`work`) 创建 `D:/autostack/.wt/lang-1289/auto-lang`（分支 `plan-1289-dev`）及 `D:/autostack/plan-artifacts/plan-1289/`。
-- [ ] `T-02`: (`work`) 在 `stdlib/ace/avc/` 新增 `fsx`/`info`/`tty`/`signal`/`atomic`（`.at` + `.c.at`）并扩展 `process.{at,c.at}`。
-- [ ] `T-03`: (`work`) 更新 `experimental/ace/crates/abi/tests/cases/avc_1219.rs`（18 模块清单 + `wave13a_avc_l1_1289`）与 `ace-six-backend-matrix.md §2`。
-- [ ] `T-04`: (`work`) 跑通 `ace-abi`（`avc_1219`、`wave13a_avc_l1_1289`）、`stdlib_matrix_audit_1235` 与 `cargo t ace-stdlib`。
-- [ ] `T-05`: (`review`) 独立复审。
-- [ ] `T-06`: (`merge`) `--ff-only` 合入 `master`、归档 `PLAN-1289`、同步 Design 75 与 Roadmap §45、执行 `wt-guard.ps1` 并清理 worktree 与 `plan-artifacts/plan-1289`。
+- [x] `T-02`: (`work`) 在 `stdlib/ace/avc/` 新增 `fsx`/`info`/`tty`/`signal`/`atomic`（`.at` + `.c.at`）并扩展 `process.{at,c.at}`。
+- [x] `T-03`: (`work`) 更新 `experimental/ace/crates/abi/tests/cases/avc_1219.rs`（18 模块清单 + `wave13a_avc_l1_1289`）与 `ace-six-backend-matrix.md §2`。
+- [x] `T-04`: (`work`) 跑通 `ace-abi`（`avc_1219`、`wave13a_avc_l1_1289`）、`stdlib_matrix_audit_1235` 与 `cargo t ace-stdlib`。
+- [x] `T-05`: (`review`) 独立复审。
+- [x] `T-06`: (`merge`) `--ff-only` 合入 `master`、归档 `PLAN-1289`、同步 Design 75 与 Roadmap §45、执行 `wt-guard.ps1` 并清理 worktree 与 `plan-artifacts/plan-1289`。
 
 ## 复审记录
 
 - `stage: new` | `plan_id: PLAN-1289` | `plan_revision: 1` | `outcome: pass`
+- `stage: work/review` | `commit: dc7d790b03`:
+  - `avc_1219` (3/3: `avc_1219_v01` 18 modules, `avc_1219_v02`, `wave13a_avc_l1_1289`): PASS (`1.29s`)
+  - `stdlib_matrix_audit_1235`: PASS (3/3, `modules=129`, `gen_ace_stdlib_api_docs.py --check` `136859 bytes`)
+  - `cargo t ace-stdlib`: PASS
