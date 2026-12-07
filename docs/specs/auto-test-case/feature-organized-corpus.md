@@ -476,3 +476,17 @@ Windows x64，CPython 3.14.2，torch 2.14.0+cpu，rustc 1.98.0。
   其中 `lang.02_basics_200_entry_missing/ac-direct` 返回可校验的 `mn.source-diagnostic/1`
   （`typecheck / mn.unsupported.adapter`），关闭 `D-1251-01`。`av.parity.1079.overflow-is-not-wrap`
   复核：`av`/`a2r` PASS、`ac-direct` 维持 `D-1144-C4` 具名跳过（owner `PLAN-1068`）。
+
+## Linux 集合与可写位置覆盖（PLAN-1259 SD-01，2026-12-07）
+
+- **本批范围**：`07_collections/list-places.case.ad`（26 Case / **77 启用 / 0 跳过**：`av` 26、`ac-direct` 25、`a2r` 26），
+  以冻结基面 `a712234cb2` 单包（574.8 MiB，准备 93.06s，`tar | ssh` 51.41s）在 Aunix `x86_64-unknown-linux-musl`
+  实跑：**77/77 PASS**（2.59s，`work_leftovers: []`，`--stage hello`/`repl`/`tests` 全部 `exit 0`），
+  直接 AC 路由分布为 `collections` 12、`closures` 8、`generic` 2、预期诊断拒绝 3；
+  Windows 同提交固定组（`run-0_if9rfg`）：`case-ac-language-parity`（528/528，含本批 25/25）、
+  `case-a2r-language-parity`（544/544，含本批 27/27 `1082/1168`）、`case-ace-m1-collections-864`（17/17）、
+  `case-ace-m1-native-collections-889`（40/40）全部 PASS，`case-av-language-parity` 含本批 27/27 PASS。
+- **缺检查合同结论**：`av.parity.1168.nested-index-place-sequence` 由 `PLAN-1168`（`bf5da88f3a`）
+  专为闭合 `D-1145-01`（AV/A2R 嵌套下标位置写对等）立项，仅声明 `av` / `a2py` / `a2r`；
+  直接 AC 的嵌套位置与嵌套下标写由同文件 `av.parity.1082.nested-place` 与
+  `av.parity.1082.nested-index-place` 覆盖，保持 `list-places.case.ad` 原契约不改动。
