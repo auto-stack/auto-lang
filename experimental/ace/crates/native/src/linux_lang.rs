@@ -718,7 +718,7 @@ fn build_generic_elf(
     };
     let mut libs = vec![support_lib];
     libs.extend(extra_libs.iter().cloned());
-    let linked = link_driver::link_elf_with_libs(
+    let linked = link_driver::link_elf_with_libs_opts(
         &objects,
         &wrapper,
         MnOsTarget::LinuxGnu.link_entry(),
@@ -729,6 +729,7 @@ fn build_generic_elf(
         } else {
             "plan1181-linux-language-generic"
         },
+        foreign_env.is_some(),
     )?;
     publish_and_audit(&linked.exe_path, out_elf)?;
     Ok((if sched_lane { "sched" } else { "generic" }, lang_err))
