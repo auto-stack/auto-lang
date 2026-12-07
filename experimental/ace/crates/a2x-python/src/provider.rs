@@ -155,6 +155,9 @@ impl TargetProvider for PythonTargetProvider {
         if view_has_sched_calls(view) {
             src.push_str(crate::sched::PY_SCHED_RUNTIME);
         }
+        if view.has_platform_ops() {
+            src.push_str(crate::rt_sys_ext::PY_PLATFORM_RT_EXT);
+        }
         let bridge = crate::foreign_bridge::bridge_source(view)?;
         if !bridge.is_empty() {
             src.push_str(

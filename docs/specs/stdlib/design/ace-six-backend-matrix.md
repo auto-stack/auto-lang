@@ -1,6 +1,6 @@
 # ACE 标准库六端支持矩阵与裸机体积基线（PLAN-1235）
 
-> **状态**：已验证基线（PLAN-1235，`master` 同步校验；PLAN-1248 补齐 A2R 157/157 `PLATFORM_SOURCE_OPS` 与 `use.c` C provider 接线）；由 `stdlib_matrix_audit_1235` 程序化核对 `stdlib.rs` 全量注册模块 100% 覆盖与裸机 PE `<= 512 KiB` 零 OS 门禁。
+> **状态**：已验证基线（PLAN-1235，`master` 同步校验；PLAN-1248 补齐 A2R 157/157 `PLATFORM_SOURCE_OPS` 与 `use.c` C provider 接线；PLAN-1255 补齐 A2PY 157/157 `PLATFORM_SOURCE_OPS` 并纳入 §2 L1 全量支持）；由 `stdlib_matrix_audit_1235` 程序化核对 `stdlib.rs` 全量注册模块 100% 覆盖与裸机 PE `<= 512 KiB` 零 OS 门禁。
 
 ## 1. L0 / L2 / L3 纯 Auto 装配模块（`stdlib_assembled_files`，零 OS 依赖）
 
@@ -63,51 +63,51 @@
 
 ## 2. L1 系统与宿主服务模块（`stdlib_sys_files` + 按需 opt-in 集合）
 
-| 模块 | 装配集合 | AV/native | AV/C | AV/Rust | AC/Win32 | AC/Linux | A2R | 能力门 |
-|---|---|---|---|---|---|---|---|---|
-| `std.syscommon` | `sys` | supported | — | — | supported | supported | supported | 内存/UTF-8 工具 |
-| `std.sysplat_win` | `sys` | supported | — | — | supported | — | supported | Win32 宿主胶水 |
-| `std.sysplat_lnx` | `sys` | supported | — | — | — | supported | — | Linux 宿主胶水 |
-| `std.sysplat_win_proc` | `sys` | supported | — | — | supported | — | supported | Win32 流式管道胶水 |
-| `std.sysplat_lnx_proc` | `sys` | supported | — | — | — | supported | — | Linux 流式管道胶水 |
-| `std.path` | `sys` | supported | — | — | supported | supported | supported | `platform.file.path` |
-| `std.file` | `sys` | supported | `avc/fs` | `avrs` | supported | supported | supported | `platform.file` |
-| `std.io` | `sys` | supported | `avc/io` | — | supported | supported | supported | `platform.io.*` |
-| `std.env` | `sys` | supported | `avc/env` | `avrs` | supported | supported | supported | `platform.env` |
-| `std.process` | `sys` | supported | `avc/process` | `avrs` | supported | supported | supported | `platform.process` |
-| `std.time` | `sys` | supported | `avc/time` | `avrs` | supported | supported | supported | `platform.clock` |
-| `std.rand` | `sys` | supported | `avc/rand` | `avrs/entropy` | supported | supported | supported | `platform.entropy` |
-| `std.storage` | `sys` | supported | — | — | supported | supported | supported | `platform.file` |
-| `std.zip` | `sys` | supported | — | — | supported | supported | supported | `platform.file` |
-| `std.fs` | `sys` | supported | `avc/fs` | `avrs` | supported | supported | supported | `platform.file` |
-| `std.filedigest` | `sys` | supported | — | — | supported | supported | supported | `platform.file` |
-| `std.gzipfile` | `sys` | supported | — | — | supported | supported | supported | `platform.file` |
-| `std.buffer` | `sys` | supported | — | — | supported | supported | supported | `platform.mem` |
-| `std.bytestream` | `sys` | supported | — | — | supported | supported | supported | `platform.io.*` |
-| `std.tty` | `sys` | supported | — | — | supported | supported | supported | `platform.io.*` |
-| `std.httpwire` | `http` (opt-in) | supported | — | — | supported | supported | supported | `platform.net.*` |
-| `std.httpfile` | `http` (opt-in) | supported | — | — | supported | supported | supported | `platform.net.*` |
-| `std.httpclient` | `http` (opt-in) | supported | — | — | supported | supported | supported | `platform.net.*` |
-| `std.httpserver` | `http` (opt-in) | supported | — | — | supported | supported | supported | `platform.net.*` |
-| `std.http` | `http` (opt-in) | supported | — | — | supported | supported | supported | `platform.net.*` |
-| `std.sysplat_sig` | `signal` (opt-in) | supported | — | — | supported | supported | supported | `platform.signal` |
-| `std.signal` | `signal` (opt-in) | supported | — | — | supported | supported | supported | `platform.signal` |
-| `std.sysplat_netpoll` | `netpoll` (opt-in) | supported | — | — | supported | supported | supported | `platform.net.read` |
-| `std.netpoll` | `netpoll` (opt-in) | supported | — | — | supported | supported | supported | `platform.net.read` |
-| `std.sysplat_thread` | `thread` (opt-in) | supported | — | — | supported | supported | supported | `platform.thread` |
-| `std.sysplat_atomic` | `thread` (opt-in) | supported | — | — | supported | supported | supported | `platform.atomic` |
-| `std.atomic` | `thread` (opt-in) | supported | — | — | supported | supported | supported | `platform.atomic` |
-| `std.thread` | `thread` (opt-in) | supported | — | — | supported | supported | supported | `platform.thread` |
-| `std.sysplat_netx` | `netx` (opt-in) | supported | — | — | supported | supported | supported | `platform.net.*` |
-| `std.udp` | `netx` (opt-in) | supported | — | — | supported | supported | supported | `platform.net.*` |
-| `std.ipc` | `netx` (opt-in) | supported | — | — | supported | supported | supported | `platform.net.*` |
-| `std.dns` | `netx` (opt-in) | supported | — | — | supported | supported | supported | `platform.net.*` |
-| `std.sysplat_fsx` | `sysx` (opt-in) | supported | — | — | supported | supported | supported | `platform.file.advanced` |
-| `std.sysplat_info` | `sysx` (opt-in) | supported | — | — | supported | supported | supported | `platform.sys.info` |
-| `std.fsx` | `sysx` (opt-in) | supported | — | — | supported | supported | supported | `platform.file.advanced` |
-| `std.info` | `sysx` (opt-in) | supported | — | — | supported | supported | supported | `platform.sys.info` |
-| `std.sysplat_dl` | `dl` (opt-in) | supported | — | — | supported | supported | supported | `platform.dl` |
-| `std.dl` | `dl` (opt-in) | supported | — | — | supported | supported | supported | `platform.dl` |
+| 模块 | 装配集合 | AV/native | AV/C | AV/Rust | AC/Win32 | AC/Linux | A2R | A2PY | 能力门 |
+|---|---|---|---|---|---|---|---|---|---|
+| `std.syscommon` | `sys` | supported | — | — | supported | supported | supported | supported | 内存/UTF-8 工具 |
+| `std.sysplat_win` | `sys` | supported | — | — | supported | — | supported | supported | Win32 宿主胶水 |
+| `std.sysplat_lnx` | `sys` | supported | — | — | — | supported | — | — | Linux 宿主胶水 |
+| `std.sysplat_win_proc` | `sys` | supported | — | — | supported | — | supported | supported | Win32 流式管道胶水 |
+| `std.sysplat_lnx_proc` | `sys` | supported | — | — | — | supported | — | — | Linux 流式管道胶水 |
+| `std.path` | `sys` | supported | — | — | supported | supported | supported | supported | `platform.file.path` |
+| `std.file` | `sys` | supported | `avc/fs` | `avrs` | supported | supported | supported | supported | `platform.file` |
+| `std.io` | `sys` | supported | `avc/io` | — | supported | supported | supported | supported | `platform.io.*` |
+| `std.env` | `sys` | supported | `avc/env` | `avrs` | supported | supported | supported | supported | `platform.env` |
+| `std.process` | `sys` | supported | `avc/process` | `avrs` | supported | supported | supported | supported | `platform.process` |
+| `std.time` | `sys` | supported | `avc/time` | `avrs` | supported | supported | supported | supported | `platform.clock` |
+| `std.rand` | `sys` | supported | `avc/rand` | `avrs/entropy` | supported | supported | supported | supported | `platform.entropy` |
+| `std.storage` | `sys` | supported | — | — | supported | supported | supported | supported | `platform.file` |
+| `std.zip` | `sys` | supported | — | — | supported | supported | supported | supported | `platform.file` |
+| `std.fs` | `sys` | supported | `avc/fs` | `avrs` | supported | supported | supported | supported | `platform.file` |
+| `std.filedigest` | `sys` | supported | — | — | supported | supported | supported | supported | `platform.file` |
+| `std.gzipfile` | `sys` | supported | — | — | supported | supported | supported | supported | `platform.file` |
+| `std.buffer` | `sys` | supported | — | — | supported | supported | supported | supported | `platform.mem` |
+| `std.bytestream` | `sys` | supported | — | — | supported | supported | supported | supported | `platform.io.*` |
+| `std.tty` | `sys` | supported | — | — | supported | supported | supported | supported | `platform.io.*` |
+| `std.httpwire` | `http` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.net.*` |
+| `std.httpfile` | `http` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.net.*` |
+| `std.httpclient` | `http` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.net.*` |
+| `std.httpserver` | `http` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.net.*` |
+| `std.http` | `http` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.net.*` |
+| `std.sysplat_sig` | `signal` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.signal` |
+| `std.signal` | `signal` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.signal` |
+| `std.sysplat_netpoll` | `netpoll` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.net.read` |
+| `std.netpoll` | `netpoll` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.net.read` |
+| `std.sysplat_thread` | `thread` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.thread` |
+| `std.sysplat_atomic` | `thread` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.atomic` |
+| `std.atomic` | `thread` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.atomic` |
+| `std.thread` | `thread` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.thread` |
+| `std.sysplat_netx` | `netx` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.net.*` |
+| `std.udp` | `netx` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.net.*` |
+| `std.ipc` | `netx` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.net.*` |
+| `std.dns` | `netx` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.net.*` |
+| `std.sysplat_fsx` | `sysx` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.file.advanced` |
+| `std.sysplat_info` | `sysx` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.sys.info` |
+| `std.fsx` | `sysx` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.file.advanced` |
+| `std.info` | `sysx` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.sys.info` |
+| `std.sysplat_dl` | `dl` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.dl` |
+| `std.dl` | `dl` (opt-in) | supported | — | — | supported | supported | supported | supported | `platform.dl` |
 
 ## 3. L1 AV/C 与 AV/Rust 原生 Provider 骨架（`stdlib/ace/avc/` & `stdlib/ace/avrs/`）
 

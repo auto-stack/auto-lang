@@ -322,6 +322,40 @@ fn stdlib_matrix_audit_1235_v03_matrix_and_api_reference_completeness_gate() {
         );
     }
 
+    // PLAN-1255 T-05: Section 2 L1 matrix must include A2PY column and every non-Linux-only
+    // L1 module must have A2PY == "supported".
+    assert!(
+        matrix.contains("| 模块 | 装配集合 | AV/native | AV/C | AV/Rust | AC/Win32 | AC/Linux | A2R | A2PY | 能力门 |"),
+        "ace-six-backend-matrix.md Section 2 missing A2PY column header"
+    );
+    for (name, _) in stdlib_sys_files()
+        .into_iter()
+        .chain(stdlib_http_files())
+        .chain(stdlib_signal_files())
+        .chain(stdlib_netpoll_files())
+        .chain(stdlib_thread_files())
+        .chain(stdlib_netx_files())
+        .chain(stdlib_sysx_files())
+        .chain(stdlib_dl_files())
+    {
+        let id = name.trim_end_matches(".at");
+        let needle = format!("| `std.{id}` |");
+        let line = matrix
+            .lines()
+            .find(|l| l.starts_with(&needle))
+            .unwrap_or_else(|| panic!("missing Section 2 row for `std.{id}`"));
+        let cols: Vec<&str> = line.split('|').map(str::trim).collect();
+        let expected = if matches!(id, "sysplat_lnx" | "sysplat_lnx_proc") {
+            "—"
+        } else {
+            "supported"
+        };
+        assert!(
+            cols.len() >= 12 && cols[9] == expected,
+            "Section 2 row for `std.{id}` expected A2PY={expected}: {line}"
+        );
+    }
+
     let script = root.join("scripts/gen_ace_stdlib_api_docs.py");
     let out = std::process::Command::new("python")
         .arg(&script)

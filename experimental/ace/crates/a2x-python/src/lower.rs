@@ -3122,7 +3122,7 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
 /// PLAN-1041: map a platform-operation symbol to its runtime port id
 /// (`auto.platform.io.write_some_slice.v1` -> `io.write_some_slice`).
 /// Unknown platform symbols are named rejects, never silent fallbacks.
-fn platform_port_id(symbol: &str) -> Result<String, A2xReject> {
+pub(crate) fn platform_port_id(symbol: &str) -> Result<String, A2xReject> {
     let tail = symbol.strip_prefix("auto.platform.").ok_or_else(|| {
         A2xReject::new("a2x.internal", format!("not a platform symbol: {symbol}"))
     })?;
@@ -3244,6 +3244,54 @@ fn platform_port_id(symbol: &str) -> Result<String, A2xReject> {
         "tty.is_tty" => "tty.is_tty",
         "tty.size" => "tty.size",
         "tty.set_raw" => "tty.set_raw",
+        // PLAN-1255 T-02: remaining 47 ops for 157/157 PLATFORM_SOURCE_OPS parity.
+        "mem.page_size" => "mem.page_size",
+        "mem.alloc_granularity" => "mem.alloc_granularity",
+        "mem.mapped_len" => "mem.mapped_len",
+        "mem.borrow" => "mem.borrow",
+        "mem.unborrow" => "mem.unborrow",
+        "probe.openat" => "probe.openat",
+        "probe.write_fd" => "probe.write_fd",
+        "probe.close" => "probe.close",
+        "thread.query" => "thread.query",
+        "thread.park_timeout" => "thread.park_timeout",
+        "thread.unpark" => "thread.unpark",
+        "thread.spawn_work" => "thread.spawn_work",
+        "thread.join" => "thread.join",
+        "thread.is_finished" => "thread.is_finished",
+        "thread.release" => "thread.release",
+        "atomic.new" => "atomic.new",
+        "atomic.load" => "atomic.load",
+        "atomic.store" => "atomic.store",
+        "atomic.swap" => "atomic.swap",
+        "atomic.cas" => "atomic.cas",
+        "atomic.fetch_add" => "atomic.fetch_add",
+        "atomic.wait" => "atomic.wait",
+        "atomic.wake" => "atomic.wake",
+        "atomic.release" => "atomic.release",
+        "net.udp_bind" => "net.udp_bind",
+        "net.udp_send_to" => "net.udp_send_to",
+        "net.udp_recv_from" => "net.udp_recv_from",
+        "net.udp_ctrl" => "net.udp_ctrl",
+        "net.ipc_open" => "net.ipc_open",
+        "net.ipc_accept" => "net.ipc_accept",
+        "net.ipc_io" => "net.ipc_io",
+        "net.dns_resolve" => "net.dns_resolve",
+        "net.sock_opt" => "net.sock_opt",
+        "net.tls_srv_open" => "net.tls_srv_open",
+        "net.tls_srv_io" => "net.tls_srv_io",
+        "file.link_op" => "file.link_op",
+        "file.attr_op" => "file.attr_op",
+        "file.lock_op" => "file.lock_op",
+        "file.mmap_open" => "file.mmap_open",
+        "file.mmap_ctrl" => "file.mmap_ctrl",
+        "file.watch_op" => "file.watch_op",
+        "sys.info_str" => "sys.info_str",
+        "sys.info_i32" => "sys.info_i32",
+        "dl.open" => "dl.open",
+        "dl.sym" => "dl.sym",
+        "dl.call" => "dl.call",
+        "dl.close" => "dl.close",
         other => {
             return Err(A2xReject::unsupported_expr(format!(
                 "platform operation `{other}` has no python port"
