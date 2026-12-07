@@ -937,6 +937,32 @@ class FixedGroups(unittest.TestCase):
             self.assertEqual(stale['result'], 'FAIL')
             self.assertTrue(any('no node report' in m for m in stale['mismatches']))
 
+    def test_linux_language_a2r_judges_nonzero_runtime_exit_as_program_exit(self):
+        import ace_linux_suite as suite
+        row = {
+            'case': 'av.parity.1090.closed-send',
+            'check': 'a2r',
+            'backend': 'a2r',
+            'prepared': {'status': 'ready', 'artifact': 'lang-000-a2r.elf'},
+            'expect': {
+                'completion': {'kind': 'error', 'stage': 'run', 'code': 'a2x.program-exit', 'message': {'contains': 'closed'}},
+                'exit': None,
+                'stdout': None,
+                'stderr': None,
+            },
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            with mock.patch.object(suite, 'invoke', return_value=(70, b'', b'send on closed task\n', 0.01)):
+                ok = suite.judge_language_a2r(row, out, out, out, {}, 'r0')
+            self.assertEqual(ok['result'], 'PASS', ok)
+            with mock.patch.object(suite, 'invoke', return_value=(0, b'', b'closed\n', 0.01)):
+                zero_exit = suite.judge_language_a2r(row, out, out, out, {}, 'r1')
+            self.assertEqual(zero_exit['result'], 'FAIL')
+            with mock.patch.object(suite, 'invoke', return_value=(70, b'', b'other failure\n', 0.01)):
+                wrong_msg = suite.judge_language_a2r(row, out, out, out, {}, 'r2')
+            self.assertEqual(wrong_msg['result'], 'FAIL')
+
 
     def test_incompatible_packages_remain_separate(self):
         self.assertEqual(len(fixed.invocations(fixed.select(['lexer', 'parser'], self.value, self.groups))), 2)
