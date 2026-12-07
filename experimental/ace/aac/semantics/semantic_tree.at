@@ -217,3 +217,36 @@ pub fn append_source(src List<List<int>>, rows List<List<int>>, project_bytes Li
     }
     return true
 }
+
+pub fn copy_unchanged_module(src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, module int, new_src List<List<int>>, new_ast List<List<int>>, new_bases List<List<int>>, new_roots List<List<int>>) bool {
+    let lo = paged_get(bases, module)
+    var hi = paged_len(src)
+    if (module + 1 < paged_len(bases)) { hi = paged_get(bases, module + 1) }
+    let old_row_lo = paged_get(roots, module)
+    var old_row_hi = row_count(ast)
+    if (module + 1 < paged_len(roots)) { old_row_hi = paged_get(roots, module + 1) }
+    let src_len = hi - lo
+    let row_len = old_row_hi - old_row_lo
+    let byte_base = paged_len(new_src)
+    let row_base = row_count(new_ast)
+    if (src_len > 67108864 - byte_base || row_len > 16777216 - row_base) { return false }
+    paged_push(new_bases, byte_base)
+    paged_push(new_roots, row_base)
+    var i = lo
+    for (i < hi) {
+        paged_push(new_src, paged_get(src, i))
+        i = i + 1
+    }
+    let stride = ast_stride()
+    var j = old_row_lo * stride
+    let j_hi = old_row_hi * stride
+    for (j < j_hi) {
+        let field = j % stride
+        var value = paged_get(ast, j)
+        if (field == ast_parent() && value >= 0) { value = value - old_row_lo + row_base }
+        if (field == ast_start() || field == ast_end()) { value = value - lo + byte_base }
+        paged_push(new_ast, value)
+        j = j + 1
+    }
+    return true
+}

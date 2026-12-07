@@ -1425,19 +1425,30 @@ fn desugar_b5b_sugar(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                 if (nm >= 0 && vtxt.len() > 4 && vtxt.slice(vtxt.len() - 4, vtxt.len()) == ".mut") {
                     let base_nm = vtxt.slice(0, vtxt.len() - 4).clone()
                     let m_nm = spelling(src, ast, nm)
+                    let mut_mod = source_id(ast, row)
+                    let mut_fn = enclosing_fn_row(pg, ast, row)
+                    var mut_fn_start = -1
+                    var mut_fn_end = -1
+                    if (mut_fn >= 0) {
+                        mut_fn_start = mut_fn
+                        mut_fn_end = end_of(ast, mut_fn)
+                    }
                     var dr = 0
+                    if (mut_fn_start >= 0) { dr = mut_fn_start }
                     for (dr < row) {
-                        let drk = kind(pg, ast, dr)
-                        if (drk == "var-stmt" || drk == "var-item" || drk == "auto-var-item") {
-                            let dnm = child_with_role(pg, ast, links, dr, "name")
-                            let dval = child_with_role(pg, ast, links, dr, "value")
-                            if (dnm >= 0 && dval >= 0 && spelling(src, ast, dnm) == base_nm && child_with_role(pg, ast, links, dr, "ann") < 0) {
-                                let udv = unwrap_atom_node(pg, ast, links, dval)
-                                if (udv >= 0 && kind(pg, ast, udv) == "str-lit") {
-                                    let drep = "var " + base_nm + " Str = " + span_text(src, start_of(ast, udv), end_of(ast, udv)) + ".clone()"
-                                    insert_edit(edits, start_of(ast, dr), end_of(ast, dr), push_bytes(arena, drep.clone()), drep.len(), fuel, deadline)
+                        if (source_id(ast, dr) == mut_mod) {
+                            let drk = kind(pg, ast, dr)
+                            if (drk == "var-stmt" || drk == "var-item" || drk == "auto-var-item") {
+                                let dnm = child_with_role(pg, ast, links, dr, "name")
+                                let dval = child_with_role(pg, ast, links, dr, "value")
+                                if (dnm >= 0 && dval >= 0 && spelling(src, ast, dnm) == base_nm && child_with_role(pg, ast, links, dr, "ann") < 0) {
+                                    let udv = unwrap_atom_node(pg, ast, links, dval)
+                                    if (udv >= 0 && kind(pg, ast, udv) == "str-lit") {
+                                        let drep = "var " + base_nm + " Str = " + span_text(src, start_of(ast, udv), end_of(ast, udv)) + ".clone()"
+                                        insert_edit(edits, start_of(ast, dr), end_of(ast, dr), push_bytes(arena, drep.clone()), drep.len(), fuel, deadline)
+                                    }
+                                    break
                                 }
-                                break
                             }
                         }
                         dr = dr + 1
@@ -1445,6 +1456,8 @@ fn desugar_b5b_sugar(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                     insert_edit(edits, start_of(ast, row), end_of(ast, row), 0, 0, fuel, deadline)
                     var ar = row + 1
                     for (ar < row_count(ast)) {
+                        if (source_id(ast, ar) != mut_mod) { break }
+                        if (mut_fn_end >= 0 && start_of(ast, ar) >= mut_fn_end) { break }
                         if (kind(pg, ast, ar) == "call") {
                             let apf = call_postfix(pg, ast, links, ar)
                             if (apf >= 0) {
@@ -1470,10 +1483,15 @@ fn desugar_b5b_sugar(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                     if (uval >= 0 && kind(pg, ast, uval) == "str-lit") {
                         let v_nm = spelling(src, ast, nm)
                         let mod_r = source_id(ast, row)
+                        let fnr_p = enclosing_fn_row(pg, ast, row)
+                        var fn_end_p = -1
+                        if (fnr_p >= 0) { fn_end_p = end_of(ast, fnr_p) }
                         var promoted = false
                         var ar2 = row + 1
                         for (ar2 < row_count(ast)) {
-                            if (source_id(ast, ar2) == mod_r && kind(pg, ast, ar2) == "assign-stmt") {
+                            if (source_id(ast, ar2) != mod_r) { break }
+                            if (fn_end_p >= 0 && start_of(ast, ar2) >= fn_end_p) { break }
+                            if (kind(pg, ast, ar2) == "assign-stmt") {
                                 let anm2 = child_with_role(pg, ast, links, ar2, "name")
                                 let aval2 = child_with_role(pg, ast, links, ar2, "value")
                                 if (anm2 >= 0 && aval2 >= 0 && spelling(src, ast, anm2) == v_nm) {
@@ -3027,6 +3045,17 @@ fn desugar_implicit_returns(pg List<int>, ast List<List<int>>, links List<List<i
 }
 
 fn desugar_implicit_fields(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, fuel List<int>, deadline i64) int {
+    var type_rows = paged_new()
+    var has_view = false
+    var pre_r = 0
+    for (pre_r < row_count(ast)) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        let prk = kind(pg, ast, pre_r)
+        if (prk == "type-item") { paged_push(type_rows, pre_r) }
+        if (prk == "view-method") { has_view = true }
+        pre_r = pre_r + 1
+    }
+    if (!has_view || paged_len(type_rows) == 0) { return 0 }
     var row = 0
     for (row < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
@@ -3043,23 +3072,22 @@ fn desugar_implicit_fields(pg List<int>, ast List<List<int>>, links List<List<in
         }
         if (ty_nm.len() == 0) { row = row + 1; continue }
         var fields_set = ""
-        var tr = 0
-        for (tr < row_count(ast)) {
-            if (kind(pg, ast, tr) == "type-item") {
-                let d = child_with_role(pg, ast, links, tr, "name")
-                if (d >= 0 && spelling(src, ast, d) == ty_nm) {
-                    var fc = tr + 1
-                    for (fc < row_count(ast) && start_of(ast, fc) < end_of(ast, tr)) {
-                        if (kind(pg, ast, fc) == "field-member") {
-                            let fnm = child_with_role(pg, ast, links, fc, "name")
-                            if (fnm >= 0) { fields_set = fields_set + "|" + spelling(src, ast, fnm) + "|" }
-                        }
-                        fc = fc + 1
+        var ti = 0
+        for (ti < paged_len(type_rows)) {
+            let tr = paged_get(type_rows, ti)
+            let d = child_with_role(pg, ast, links, tr, "name")
+            if (d >= 0 && spelling(src, ast, d) == ty_nm) {
+                var fc = tr + 1
+                for (fc < row_count(ast) && start_of(ast, fc) < end_of(ast, tr)) {
+                    if (kind(pg, ast, fc) == "field-member") {
+                        let fnm = child_with_role(pg, ast, links, fc, "name")
+                        if (fnm >= 0) { fields_set = fields_set + "|" + spelling(src, ast, fnm) + "|" }
                     }
-                    break
+                    fc = fc + 1
                 }
+                break
             }
-            tr = tr + 1
+            ti = ti + 1
         }
         if (fields_set.len() == 0) { row = row + 1; continue }
         let tail = child_with_kind(pg, ast, links, row, "fn-tail")
@@ -3229,10 +3257,10 @@ fn desugar_str_record_fields(pg List<int>, ast List<List<int>>, links List<List<
     for (row < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
         if (kind(pg, ast, row) == "field-member") {
-            let owner = find_owner_of_type_or_ext(pg, ast, links, row)
-            if (owner >= 0 && kind(pg, ast, owner) == "type-item" && type_has_mut_method(pg, ast, links, src, owner)) {
-                let fty = child_with_role(pg, ast, links, row, "ty")
-                if (fty >= 0 && spelling(src, ast, fty) == "str") {
+            let fty = child_with_role(pg, ast, links, row, "ty")
+            if (fty >= 0 && spelling(src, ast, fty) == "str") {
+                let owner = find_owner_of_type_or_ext(pg, ast, links, row)
+                if (owner >= 0 && kind(pg, ast, owner) == "type-item" && type_has_mut_method(pg, ast, links, src, owner)) {
                     let rep = "Str"
                     insert_edit(edits, start_of(ast, fty), end_of(ast, fty), push_bytes(arena, rep), rep.len(), fuel, deadline)
                 }
@@ -3449,6 +3477,17 @@ fn spec_has_unclaimed_call_arg(pg List<int>, ast List<List<int>>, links List<Lis
 }
 
 fn desugar_spec_dispatch(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, mod_extras List<List<int>>, extras_arena List<List<int>>, fuel List<int>, deadline i64) int {
+    var all_specs = ""
+    var sp_r = 0
+    for (sp_r < row_count(ast)) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        if (kind(pg, ast, sp_r) == "spec-item") {
+            let d = child_with_role(pg, ast, links, sp_r, "name")
+            if (d >= 0) { all_specs = all_specs + "|" + spelling(src, ast, d) + "|" }
+        }
+        sp_r = sp_r + 1
+    }
+    if (all_specs.len() == 0) { return 0 }
     var used_specs = ""
     var row = 0
     for (row < row_count(ast)) {
@@ -3460,7 +3499,7 @@ fn desugar_spec_dispatch(pg List<int>, ast List<List<int>>, links List<List<int>
             else { ann = child_with_role(pg, ast, links, row, "ty") }
             if (ann >= 0) {
                 let sp = spelling(src, ast, ann)
-                if (sp.len() > 0 && find_spec_row_by_name(pg, ast, links, src, sp.clone()) >= 0) {
+                if (sp.len() > 0 && str_contains(all_specs.clone(), "|" + sp + "|")) {
                     let key = "|" + sp + "|"
                     if (!str_contains(used_specs.clone(), key.clone())) { used_specs = used_specs + key }
                 }

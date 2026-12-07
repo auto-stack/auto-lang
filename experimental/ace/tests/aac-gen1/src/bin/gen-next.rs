@@ -433,12 +433,15 @@ fn run(
     .map_err(|e| ("gen-next.link", format!("{e:?}")))?;
     // Validate the entry before making its image and identity manifest visible.
     let (target_exe, manifest_name, fingerprint, validation) = match entry {
-        Entry::Boot => (
-            "aac1054-gen2.exe",
-            "gen2.manifest",
-            ace_aac_gen1_conformance::gen1_fingerprint(),
-            format!("boot-exit={}", check_boot_image(&image.exe_path, budget)?),
-        ),
+        Entry::Boot => {
+            let (target_exe, manifest_name) = boot_child_names(parent);
+            (
+                target_exe,
+                manifest_name,
+                ace_aac_gen1_conformance::gen1_fingerprint(),
+                format!("boot-exit={}", check_boot_image(&image.exe_path, budget)?),
+            )
+        }
         Entry::Compiler => {
             let validation =
                 check_compiler_image(&image.exe_path, &child.join("compiler-smoke"), budget)?;
@@ -486,6 +489,17 @@ fn run(
         objects.len(),
         child_exe.display(),
     ))
+}
+
+fn boot_child_names(parent: &Path) -> (&'static str, &'static str) {
+    if parent
+        .join(ace_aac_gen1_conformance::DRIVER_MANIFEST)
+        .is_file()
+    {
+        ("aac1054-gen2.exe", "gen2.manifest")
+    } else {
+        ("aac1054-gen3.exe", "gen3.manifest")
+    }
 }
 
 fn compile_project(
@@ -950,6 +964,29 @@ mod tests {
         let boot = root.join(ace_aac_gen1_conformance::GEN1_EXE);
         let failure = super::check_compiler_image(&boot, &output.join("boot"), budget).unwrap_err();
         assert_eq!(failure.0, "gen-next.compile");
+    }
+
+    #[test]
+    fn boot_child_names_distinguishes_gen1_and_gen2_parents() {
+        let root = ace_aac_gen1_conformance::scratch("gen-next-boot-child-names");
+        let gen1_parent = root.join("gen1");
+        let gen2_parent = root.join("gen2");
+        std::fs::create_dir_all(&gen1_parent).expect("create gen1 parent");
+        std::fs::create_dir_all(&gen2_parent).expect("create gen2 parent");
+        std::fs::write(
+            gen1_parent.join(ace_aac_gen1_conformance::DRIVER_MANIFEST),
+            b"driver",
+        )
+        .expect("write driver manifest");
+        assert_eq!(
+            super::boot_child_names(&gen1_parent),
+            ("aac1054-gen2.exe", "gen2.manifest")
+        );
+        assert_eq!(
+            super::boot_child_names(&gen2_parent),
+            ("aac1054-gen3.exe", "gen3.manifest")
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

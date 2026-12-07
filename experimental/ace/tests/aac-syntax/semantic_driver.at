@@ -159,6 +159,7 @@ use app.semantic_tree.append_source
 use app.semantic_tree.build_child_index
 use app.semantic_tree.child_with_kind
 use app.semantic_tree.child_with_role
+use app.semantic_tree.copy_unchanged_module
 use app.semantic_tree.end_of
 use app.semantic_tree.find_module_name
 use app.semantic_tree.first_child
@@ -996,6 +997,21 @@ fn expand_instances(pg List<int>, src List<List<int>>, ast List<List<int>>, base
         let lo = paged_get(bases, module)
         var hi = paged_len(src)
         if (module + 1 < paged_len(bases)) { hi = paged_get(bases, module + 1) }
+        var inst_count = 0
+        if (paged_len(mod_insts) > 0) {
+            var cursor = 0
+            var mi = 0
+            for (mi < module) {
+                cursor = cursor + 1 + paged_get(mod_insts, cursor)
+                mi = mi + 1
+            }
+            inst_count = paged_get(mod_insts, cursor)
+        }
+        if (inst_count == 0 && !module_has_range_edits(edits, lo, hi)) {
+            if (!copy_unchanged_module(src, ast, bases, roots, module, new_src, new_ast, new_bases, new_roots)) { return "ERROR resource.source\n" }
+            module = module + 1
+            continue
+        }
         var text = rewrite_range(src, lo, hi, edits, arena)
         if (paged_len(mod_insts) > 0) {
             var cursor = 0
@@ -1292,6 +1308,35 @@ fn contains_hash_expr(pg List<int>, ast List<List<int>>) bool {
     return false
 }
 
+fn module_has_range_edits(edits List<List<int>>, lo int, hi int) bool {
+    var i = 0
+    for (i < paged_len(edits) / 4) {
+        let start = paged_get(edits, i * 4)
+        let end = paged_get(edits, i * 4 + 1)
+        if (start >= hi) { return false }
+        if (end > lo) { return true }
+        i = i + 1
+    }
+    return false
+}
+
+fn module_has_desugar_edits(edits List<List<int>>, mod_extras List<List<int>>, lo int, hi int, src_len int, module int) bool {
+    var j = 0
+    for (j < paged_len(mod_extras)) {
+        if (paged_get(mod_extras, j) == module) { return true }
+        j = j + 3
+    }
+    var i = 0
+    for (i < paged_len(edits) / 4) {
+        let start = paged_get(edits, i * 4)
+        let end = paged_get(edits, i * 4 + 1)
+        if (start > hi || (start == hi && (end > hi || hi < src_len))) { return false }
+        if (end > lo || (end == lo && start >= lo)) { return true }
+        i = i + 1
+    }
+    return false
+}
+
 fn run_desugar_once(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, new_src List<List<int>>, new_ast List<List<int>>, new_bases List<List<int>>, new_roots List<List<int>>, steps int, firsts List<List<int>>, nullable List<List<int>>, is_pre bool) Str {
     var links = paged_new()
     if (!build_child_index(ast, links)) { return "ERROR resource.ast\n" }
@@ -1317,11 +1362,17 @@ fn run_desugar_once(pg List<int>, src List<List<int>>, ast List<List<int>>, base
     if (status == sched_capture_unsupported_error()) { return "ERROR source.closure-capture-unsupported 0 0..0 resolve borrowed parameter cannot cross async suspension\n" }
     if (status != 0) { return "ERROR " + diagnostic_name(status) + "\n" }
     if (paged_len(edits) == 0 && paged_len(mod_extras) == 0) { return "none" }
+    let src_len = paged_len(src)
     var module = 0
     for (module < paged_len(roots)) {
         let lo = paged_get(bases, module)
-        var hi = paged_len(src)
+        var hi = src_len
         if (module + 1 < paged_len(bases)) { hi = paged_get(bases, module + 1) }
+        if (!module_has_desugar_edits(edits, mod_extras, lo, hi, src_len, module)) {
+            if (!copy_unchanged_module(src, ast, bases, roots, module, new_src, new_ast, new_bases, new_roots)) { return "ERROR resource.source\n" }
+            module = module + 1
+            continue
+        }
         let text = desugar_assemble(src, lo, hi, edits, arena, mod_extras, extras_arena, module)
         if (text.len() == 0) { return "ERROR resource.semantic\n" }
         let bytes = paged_from_flat(utf8_bytes(text))
