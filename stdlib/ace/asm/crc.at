@@ -1,0 +1,171 @@
+// ACE assembled stdlib L0 module: std.crc (PLAN-1281, Wave 10-B).
+// Pure-Auto zero-import CRC-8/SMBUS, CRC-8/MAXIM, CRC-16/CCITT-FALSE,
+// CRC-16/MODBUS, CRC-32C (Castagnoli), and CRC-32 (IEEE 802.3).
+// Zero OS/platform imports; compatible with AV, AC PE, A2R, A2PY, A2C, A2TS.
+
+pub fn CRC_OK() int { return 0 }
+
+fn xor8(a int, b int) int {
+    var out = 0
+    var p = 1
+    var i = 0
+    for (i < 8) {
+        let ba = (a / p) % 2
+        let bb = (b / p) % 2
+        if (ba != bb) { out = out + p }
+        p = p * 2
+        i = i + 1
+    }
+    return out
+}
+
+fn xor16(a int, b int) int {
+    var out = 0
+    var p = 1
+    var i = 0
+    for (i < 16) {
+        let ba = (a / p) % 2
+        let bb = (b / p) % 2
+        if (ba != bb) { out = out + p }
+        p = p * 2
+        i = i + 1
+    }
+    return out
+}
+
+fn xor32_i64(a i64, b i64) i64 {
+    var out = 0i64
+    var p = 1i64
+    var i = 0
+    for (i < 32) {
+        let ba = (a / p) % 2i64
+        let bb = (b / p) % 2i64
+        if (ba != bb) { out = out + p }
+        p = p * 2i64
+        i = i + 1
+    }
+    return out
+}
+
+pub fn crc8_smbus(data List<int>) int {
+    var c = 0
+    var i = 0
+    let n = data.len()
+    for (i < n) {
+        let b = ((data.get(i) % 256) + 256) % 256
+        c = xor8(c, b)
+        var k = 0
+        for (k < 8) {
+            let msb = c / 128
+            let sh = (c % 128) * 2
+            if (msb == 1) {
+                c = xor8(sh, 7)
+            } else {
+                c = sh
+            }
+            k = k + 1
+        }
+        i = i + 1
+    }
+    return c
+}
+
+pub fn crc8_maxim(data List<int>) int {
+    var c = 0
+    var i = 0
+    let n = data.len()
+    for (i < n) {
+        let b = ((data.get(i) % 256) + 256) % 256
+        c = xor8(c, b)
+        var k = 0
+        for (k < 8) {
+            let lsb = c % 2
+            let sh = c / 2
+            if (lsb == 1) {
+                c = xor8(sh, 0x8c)
+            } else {
+                c = sh
+            }
+            k = k + 1
+        }
+        i = i + 1
+    }
+    return c
+}
+
+pub fn crc16_ccitt_false(data List<int>) int {
+    var c = 0xffff
+    var i = 0
+    let n = data.len()
+    for (i < n) {
+        let b = ((data.get(i) % 256) + 256) % 256
+        c = xor16(c, b * 256)
+        var k = 0
+        for (k < 8) {
+            let msb = c / 32768
+            let sh = (c % 32768) * 2
+            if (msb == 1) {
+                c = xor16(sh, 0x1021)
+            } else {
+                c = sh
+            }
+            k = k + 1
+        }
+        i = i + 1
+    }
+    return c
+}
+
+pub fn crc16_modbus(data List<int>) int {
+    var c = 0xffff
+    var i = 0
+    let n = data.len()
+    for (i < n) {
+        let b = ((data.get(i) % 256) + 256) % 256
+        c = xor16(c, b)
+        var k = 0
+        for (k < 8) {
+            let lsb = c % 2
+            let sh = c / 2
+            if (lsb == 1) {
+                c = xor16(sh, 0xa001)
+            } else {
+                c = sh
+            }
+            k = k + 1
+        }
+        i = i + 1
+    }
+    return c
+}
+
+fn crc32_reflected(data List<int>, poly i64) i64 {
+    var c = 4294967295i64
+    var i = 0
+    let n = data.len()
+    for (i < n) {
+        let b = (((data.get(i) % 256) + 256) % 256).to(i64)
+        c = xor32_i64(c, b)
+        var k = 0
+        for (k < 8) {
+            let lsb = c % 2i64
+            let sh = c / 2i64
+            if (lsb == 1i64) {
+                c = xor32_i64(sh, poly)
+            } else {
+                c = sh
+            }
+            k = k + 1
+        }
+        i = i + 1
+    }
+    return xor32_i64(c, 4294967295i64)
+}
+
+pub fn crc32c_castagnoli(data List<int>) i64 {
+    return crc32_reflected(data, 2197175160i64)
+}
+
+pub fn crc32_ieee(data List<int>) i64 {
+    return crc32_reflected(data, 3988292384i64)
+}

@@ -2,7 +2,7 @@
 
 > 由 `scripts/gen_ace_stdlib_api_docs.py` 从 `stdlib/ace/{asm,sys,avc}/*.at` 确定性生成；
 > `python scripts/gen_ace_stdlib_api_docs.py --check` 强制校验零漂移（PLAN-1235）。
-> 统计：共 **142** 个模块文件、**2135** 个公开导出函数/原型。
+> 统计：共 **148** 个模块文件、**2235** 个公开导出函数/原型。
 
 
 ## 1. L0/L2/L3 纯 Auto 装配模块（`stdlib/ace/asm/`，零 OS 依赖）
@@ -289,6 +289,20 @@ pub fn cli_pos_count(res List<int>) int
 pub fn cli_pos_get(res List<int>, idx int) Str
 ```
 
+### `std.cobs` (`stdlib/ace/asm/cobs.at`)
+
+> ACE assembled stdlib L0 module: std.cobs (PLAN-1281, Wave 10-B). Consistent Overhead Byte Stuffing (COBS) encoder/decoder and 0x00-delimited
+
+```auto
+pub fn COBS_OK() int
+pub fn COBS_ERR_INVALID() int
+pub fn COBS_ERR_TRUNCATED() int
+pub fn cobs_encode(src List<int>, out List<int>) int
+pub fn cobs_decode(src List<int>, out List<int>) int
+pub fn cobs_encode_framed(src List<int>, out List<int>) int
+pub fn cobs_decode_framed(src List<int>, out List<int>) int
+```
+
 ### `std.collections` (`stdlib/ace/asm/collections.at`)
 
 > ACE assembled stdlib L2 Storage-bound Collections module (PLAN-1228): Pure-Auto RingBuf, ByteVec, IntVec, open-addressing HashMap, and HashSet
@@ -454,6 +468,20 @@ pub fn from_uint(n int) Str
 pub fn from_int(n int) Str
 pub fn parse_u64(s Str) ?u64
 pub fn from_u64(n u64) Str
+```
+
+### `std.crc` (`stdlib/ace/asm/crc.at`)
+
+> ACE assembled stdlib L0 module: std.crc (PLAN-1281, Wave 10-B). Pure-Auto zero-import CRC-8/SMBUS, CRC-8/MAXIM, CRC-16/CCITT-FALSE,
+
+```auto
+pub fn CRC_OK() int
+pub fn crc8_smbus(data List<int>) int
+pub fn crc8_maxim(data List<int>) int
+pub fn crc16_ccitt_false(data List<int>) int
+pub fn crc16_modbus(data List<int>) int
+pub fn crc32c_castagnoli(data List<int>) i64
+pub fn crc32_ieee(data List<int>) i64
 ```
 
 ### `std.crypto` (`stdlib/ace/asm/crypto.at`)
@@ -775,6 +803,50 @@ pub fn gzip_reader_finish(r List<int>) int
 pub fn gzip_reader_read(r List<int>, out List<int>, max_n int) int
 pub fn gzip_reader_eof(r List<int>) bool
 pub fn gzip_reader_total_out(r List<int>) int
+```
+
+### `std.hal_specs` (`stdlib/ace/asm/hal_specs.at`)
+
+> ACE assembled stdlib L0 module: std.hal_specs (PLAN-1281, Wave 10-B). Pure-Auto HAL contracts and virtual loopback adapters for embedded peripherals:
+
+```auto
+pub fn HAL_SPEC_VERSION() int
+pub fn HAL_OK() int
+pub fn HAL_ERR_PIN() int
+pub fn HAL_ERR_MODE() int
+pub fn HAL_ERR_FULL() int
+pub fn HAL_ERR_EMPTY() int
+pub fn HAL_ERR_NACK() int
+pub fn HAL_ERR_INVALID() int
+pub fn HAL_GPIO_INPUT() int
+pub fn HAL_GPIO_OUTPUT() int
+pub fn HAL_GPIO_PULLUP() int
+pub fn gpio_new(pin int, mode int) List<int>
+pub fn gpio_set_mode(g List<int>, mode int) int
+pub fn gpio_write(g List<int>, high bool) int
+pub fn gpio_read(g List<int>) int
+pub fn gpio_toggle(g List<int>) int
+pub fn uart_new(baud int, cap int) List<int>
+pub fn uart_baud(u List<int>) int
+pub fn uart_tx_push(u List<int>, b int) int
+pub fn uart_loopback_step(u List<int>) int
+pub fn uart_rx_pop(u List<int>, out_byte List<int>) int
+pub fn spi_new(hz int, mode int) List<int>
+pub fn spi_set_cs(s List<int>, active bool) int
+pub fn spi_transfer_loopback(s List<int>, tx List<int>, rx List<int>) int
+pub fn i2c_bus_new() List<int>
+pub fn i2c_register_dev(b List<int>, addr int) int
+pub fn i2c_write_reg(b List<int>, addr int, reg int, val int) int
+pub fn i2c_read_reg(b List<int>, addr int, reg int, out_val List<int>) int
+pub fn pwm_new(freq_hz int) List<int>
+pub fn pwm_set_duty(p List<int>, duty_permille int) int
+pub fn pwm_duty_permille(p List<int>) int
+pub fn pwm_enable(p List<int>, on bool) int
+pub fn pwm_is_enabled(p List<int>) bool
+pub fn timer_new(period_us int) List<int>
+pub fn timer_tick(t List<int>, delta_us int) bool
+pub fn timer_elapsed(t List<int>) int
+pub fn timer_reset(t List<int>) int
 ```
 
 ### `std.hash` (`stdlib/ace/asm/hash.at`)
@@ -1247,6 +1319,60 @@ pub fn mime_multipart_build(boundary Str, parts List<int>) Str
 pub fn mime_multipart_parse(boundary Str, payload Str, out_parts List<int>) int
 ```
 
+### `std.modbus` (`stdlib/ace/asm/modbus.at`)
+
+> ACE assembled stdlib L3 module: std.modbus (PLAN-1281, Wave 10-B). Modbus RTU (CRC-16/MODBUS via std.crc) and Modbus TCP (MBAP header) framing.
+
+```auto
+pub fn MODBUS_OK() int
+pub fn MODBUS_ERR_CRC() int
+pub fn MODBUS_ERR_LEN() int
+pub fn MODBUS_ERR_EXCEPTION() int
+pub fn MODBUS_ERR_INVALID() int
+pub fn MODBUS_FC_READ_COILS() int
+pub fn MODBUS_FC_READ_HOLDING() int
+pub fn MODBUS_FC_WRITE_SINGLE_COIL() int
+pub fn MODBUS_FC_WRITE_SINGLE_REG() int
+pub fn MODBUS_FC_WRITE_MULTI_REGS() int
+pub fn modbus_rtu_read_holding_req(unit_id int, start_addr int, qty int, out List<int>) int
+pub fn modbus_rtu_write_reg_req(unit_id int, reg_addr int, value int, out List<int>) int
+pub fn modbus_rtu_read_holding_resp(unit_id int, regs List<int>, out List<int>) int
+pub fn modbus_rtu_verify_crc(frame List<int>) bool
+pub fn modbus_rtu_parse(frame List<int>, out_meta List<int>, out_data List<int>) int
+pub fn modbus_tcp_wrap(tx_id int, unit_id int, pdu List<int>, out List<int>) int
+pub fn modbus_tcp_parse(frame List<int>, out_meta List<int>, out_pdu List<int>) int
+```
+
+### `std.mqtt` (`stdlib/ace/asm/mqtt.at`)
+
+> ACE assembled stdlib L3 module: std.mqtt (PLAN-1281, Wave 10-B). MQTT 3.1.1 wire packet encoder/decoder (CONNECT, CONNACK, PUBLISH,
+
+```auto
+pub fn MQTT_OK() int
+pub fn MQTT_ERR_TRUNCATED() int
+pub fn MQTT_ERR_PROTOCOL() int
+pub fn MQTT_ERR_OVERFLOW() int
+pub fn MQTT_CONNECT() int
+pub fn MQTT_CONNACK() int
+pub fn MQTT_PUBLISH() int
+pub fn MQTT_PUBACK() int
+pub fn MQTT_SUBSCRIBE() int
+pub fn MQTT_SUBACK() int
+pub fn MQTT_PINGREQ() int
+pub fn MQTT_PINGRESP() int
+pub fn MQTT_DISCONNECT() int
+pub fn mqtt_encode_varlen(val int, out List<int>) int
+pub fn mqtt_decode_varlen(buf List<int>, pos int, out_val List<int>, out_next List<int>) int
+pub fn mqtt_build_connect(client_id Str, keep_alive int, clean_session bool, out List<int>) int
+pub fn mqtt_build_connack(session_present bool, return_code int, out List<int>) int
+pub fn mqtt_build_publish(topic Str, payload List<int>, qos int, pkt_id int, retain bool, out List<int>) int
+pub fn mqtt_build_subscribe(pkt_id int, topic Str, qos int, out List<int>) int
+pub fn mqtt_build_pingreq(out List<int>) int
+pub fn mqtt_build_disconnect(out List<int>) int
+pub fn mqtt_parse_header(buf List<int>, pos int, out_hdr List<int>) int
+pub fn mqtt_parse_publish(buf List<int>, pos int, out_topic List<Str>, out_payload List<int>) int
+```
+
 ### `std.netaddr` (`stdlib/ace/asm/netaddr.at`)
 
 > ACE standard library — pure-Auto zero-OS IPv4/IPv6, SocketAddr & CIDR (PLAN-1242).
@@ -1403,6 +1529,22 @@ pub fn regex_find_all(pattern Str, text Str, out_spans List<int>) int
 pub fn regex_replace_first(pattern Str, text Str, repl Str) Str
 pub fn regex_replace_all(pattern Str, text Str, repl Str) Str
 pub fn regex_match(pattern Str, text Str) int
+```
+
+### `std.slip` (`stdlib/ace/asm/slip.at`)
+
+> ACE assembled stdlib L0 module: std.slip (PLAN-1281, Wave 10-B). RFC 1055 Serial Line IP (SLIP) framing encoder/decoder.
+
+```auto
+pub fn SLIP_OK() int
+pub fn SLIP_ERR_ESCAPE() int
+pub fn SLIP_ERR_FRAME() int
+pub fn SLIP_END() int
+pub fn SLIP_ESC() int
+pub fn SLIP_ESC_END() int
+pub fn SLIP_ESC_ESC() int
+pub fn slip_encode(src List<int>, out List<int>) int
+pub fn slip_decode(src List<int>, out List<int>) int
 ```
 
 ### `std.specs` (`stdlib/ace/asm/specs.at`)

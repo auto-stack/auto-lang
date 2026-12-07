@@ -1,0 +1,72 @@
+// ACE assembled stdlib L0 module: std.slip (PLAN-1281, Wave 10-B).
+// RFC 1055 Serial Line IP (SLIP) framing encoder/decoder.
+// Zero OS/platform imports; compatible with AV, AC PE, A2R, A2PY, A2C, A2TS.
+
+pub fn SLIP_OK() int { return 0 }
+pub fn SLIP_ERR_ESCAPE() int { return -1 }
+pub fn SLIP_ERR_FRAME() int { return -2 }
+
+pub fn SLIP_END() int { return 192 }
+pub fn SLIP_ESC() int { return 219 }
+pub fn SLIP_ESC_END() int { return 220 }
+pub fn SLIP_ESC_ESC() int { return 221 }
+
+pub fn slip_encode(src List<int>, out List<int>) int {
+    out.clear()
+    out.push(SLIP_END())
+    var i = 0
+    let n = src.len()
+    for (i < n) {
+        let b = ((src.get(i) % 256) + 256) % 256
+        if (b == SLIP_END()) {
+            out.push(SLIP_ESC())
+            out.push(SLIP_ESC_END())
+        } else {
+            if (b == SLIP_ESC()) {
+                out.push(SLIP_ESC())
+                out.push(SLIP_ESC_ESC())
+            } else {
+                out.push(b)
+            }
+        }
+        i = i + 1
+    }
+    out.push(SLIP_END())
+    return SLIP_OK()
+}
+
+pub fn slip_decode(src List<int>, out List<int>) int {
+    out.clear()
+    let n = src.len()
+    if (n == 0) { return SLIP_ERR_FRAME() }
+    var i = 0
+    if (src.get(0) == SLIP_END()) { i = 1 }
+    var saw_end = false
+    for (i < n) {
+        let b = src.get(i)
+        if (b == SLIP_END()) {
+            saw_end = true
+            break
+        }
+        if (b == SLIP_ESC()) {
+            if (i + 1 >= n) { return SLIP_ERR_ESCAPE() }
+            let nx = src.get(i + 1)
+            if (nx == SLIP_ESC_END()) {
+                out.push(SLIP_END())
+            } else {
+                if (nx == SLIP_ESC_ESC()) {
+                    out.push(SLIP_ESC())
+                } else {
+                    return SLIP_ERR_ESCAPE()
+                }
+            }
+            i = i + 2
+        } else {
+            if (b < 0 || b > 255) { return SLIP_ERR_FRAME() }
+            out.push(b)
+            i = i + 1
+        }
+    }
+    if (!saw_end) { return SLIP_ERR_FRAME() }
+    return SLIP_OK()
+}

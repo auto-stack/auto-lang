@@ -409,6 +409,12 @@ const ASM_JWT_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/j
 const ASM_TOTP_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/totp.at");
 const ASM_MCU_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/mcu.at");
 const ASM_NOALLOC_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/noalloc.at");
+const ASM_CRC_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/crc.at");
+const ASM_COBS_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/cobs.at");
+const ASM_SLIP_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/slip.at");
+const ASM_MQTT_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/mqtt.at");
+const ASM_MODBUS_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/modbus.at");
+const ASM_HAL_SPECS_PUBLIC: &str = include_str!("../../../../../../../stdlib/ace/asm/hal_specs.at");
 
 /// 装配标准库集的平铺文件闭包（discover/assemble 消费；按名排序由调用方
 /// 的 assemble 逻辑负责）。纯 Auto 模块无来源候选（provider 选择面允许
@@ -486,6 +492,12 @@ pub fn stdlib_assembled_files() -> Vec<(String, String)> {
         ("totp.at".to_string(), ASM_TOTP_PUBLIC.to_string()),
         ("mcu.at".to_string(), ASM_MCU_PUBLIC.to_string()),
         ("noalloc.at".to_string(), ASM_NOALLOC_PUBLIC.to_string()),
+        ("crc.at".to_string(), ASM_CRC_PUBLIC.to_string()),
+        ("cobs.at".to_string(), ASM_COBS_PUBLIC.to_string()),
+        ("slip.at".to_string(), ASM_SLIP_PUBLIC.to_string()),
+        ("mqtt.at".to_string(), ASM_MQTT_PUBLIC.to_string()),
+        ("modbus.at".to_string(), ASM_MODBUS_PUBLIC.to_string()),
+        ("hal_specs.at".to_string(), ASM_HAL_SPECS_PUBLIC.to_string()),
     ]
 }
 
@@ -744,6 +756,12 @@ pub fn is_frozen_std_assembled_module(
         || matches!(id, "totp" if source == ASM_TOTP_PUBLIC)
         || matches!(id, "mcu" if source == ASM_MCU_PUBLIC)
         || matches!(id, "noalloc" if source == ASM_NOALLOC_PUBLIC)
+        || matches!(id, "crc" if source == ASM_CRC_PUBLIC)
+        || matches!(id, "cobs" if source == ASM_COBS_PUBLIC)
+        || matches!(id, "slip" if source == ASM_SLIP_PUBLIC)
+        || matches!(id, "mqtt" if source == ASM_MQTT_PUBLIC)
+        || matches!(id, "modbus" if source == ASM_MODBUS_PUBLIC)
+        || matches!(id, "hal_specs" if source == ASM_HAL_SPECS_PUBLIC)
 }
 
 #[cfg(test)]

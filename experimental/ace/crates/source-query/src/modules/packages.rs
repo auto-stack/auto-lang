@@ -188,6 +188,12 @@ pub fn assemble_auto_package_stdlib_inputs(
             "std.totp",
             "std.mcu",
             "std.noalloc",
+            "std.crc",
+            "std.cobs",
+            "std.slip",
+            "std.mqtt",
+            "std.modbus",
+            "std.hal_specs",
         ]
         .iter()
         .any(|m| mentions(m));
