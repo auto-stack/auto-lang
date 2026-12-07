@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1290
-status: executing               # drafting → executing → execution_done → reviewed → archived
+status: archived               # drafting → executing → execution_done → reviewed → archived
 feature_name: m2-wave13b-avrs-l1-parity
 author: []
 created_at: 2026-12-07
@@ -37,7 +37,7 @@ affects:
   - experimental/ace/crates/abi/tests/conformance.rs
   - docs/specs/stdlib/design/ace-six-backend-matrix.md
   - docs/specs/stdlib/reference/ace-stdlib-api-reference.md
-current_step: 1
+current_step: 6
 total_steps: 6
 ---
 
@@ -61,12 +61,17 @@ total_steps: 6
 ## 执行步骤
 
 - [x] `T-01`: (`work`) 创建 `D:/autostack/.wt/lang-1290/auto-lang`（分支 `plan-1290-dev`）及 `D:/autostack/plan-artifacts/plan-1290/`。
-- [ ] `T-02`: (`work`) 在 `stdlib/ace/avrs/` 新增 `thread`/`atomic`/`udp`/`ipc`/`dns`/`dl`/`fsx`/`info`/`signal`/`tty`（`.at` + `.rs.at`）。
-- [ ] `T-03`: (`work`) 新增 `avrs_l1_1290.rs`（注册至 `conformance.rs`）、更新 `ace-six-backend-matrix.md` 并重新生成 `ace-stdlib-api-reference.md`。
-- [ ] `T-04`: (`work`) 跑通 `ace-abi`（`wave13b_avrs_l1_1290`、`avrs_stdlib_1114`）、`stdlib_matrix_audit_1235` 与 `cargo t ace-stdlib`。
-- [ ] `T-05`: (`review`) 独立复审。
-- [ ] `T-06`: (`merge`) `--ff-only` 合入 `master`、归档 `PLAN-1290`、同步 Design 75 与 Roadmap §45、执行 `wt-guard.ps1` 并清理 worktree 与 `plan-artifacts/plan-1290`。
+- [x] `T-02`: (`work`) 在 `stdlib/ace/avrs/` 新增 `thread`/`atomic`/`udp`/`ipc`/`dns`/`dl`/`fsx`/`info`/`signal`/`tty`（`.at` + `.rs.at`）。
+- [x] `T-03`: (`work`) 新增 `avrs_l1_1290.rs`（注册至 `conformance.rs`）、更新 `ace-six-backend-matrix.md` 并重新生成 `ace-stdlib-api-reference.md`。
+- [x] `T-04`: (`work`) 跑通 `ace-abi`（`wave13b_avrs_l1_1290`、`avrs_stdlib_1114`）、`stdlib_matrix_audit_1235` 与 `cargo t ace-stdlib`。
+- [x] `T-05`: (`review`) 独立复审。
+- [x] `T-06`: (`merge`) `--ff-only` 合入 `master`、归档 `PLAN-1290`、同步 Design 75 与 Roadmap §45、执行 `wt-guard.ps1` 并清理 worktree 与 `plan-artifacts/plan-1290`。
 
 ## 复审记录
 
 - `stage: new` | `plan_id: PLAN-1290` | `plan_revision: 1` | `outcome: pass`
+- `stage: work/review` | `commit: a04f8c1c6c`:
+  - `wave13b_avrs_l1_1290`: PASS (22/22 `avrs` modules including `tls`, `.at` parity + real Rust cdylib execution)
+  - `avrs_stdlib_1114`: PASS (12/12)
+  - `stdlib_matrix_audit_1235`: PASS (3/3, `modules=129`)
+  - `cargo t ace-stdlib`: PASS

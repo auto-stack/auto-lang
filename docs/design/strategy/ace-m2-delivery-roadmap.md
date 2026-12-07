@@ -1262,5 +1262,5 @@ Wave 2–4 方向尚未取号，按 [Design 72](../72-ace-modular-stdlib-evoluti
 | **Wave 12-B** · [PLAN-1287](../../plans/archive/1287-m2-wave12b-pure-auto-autodown-corpus.md) | 将 Wave 1–11 全部纯 Auto 零 OS 模块按能力域沉淀为 6 域共享 `.case.ad`（`84/84` 覆盖 + 裸机 PE `<= 512 KiB` & 六端实跑全绿） | **`archived（6/6 已完成，84/84 6 端全绿）`** |
 | **Wave 12-C** · [PLAN-1288](../../plans/archive/1288-m2-wave12c-l1-sys-autodown-corpus.md) | 19/19 L1 系统/网络/并发模块沉淀为 `sys/*.case.ad` 语料（`av` 全量 + `core_a2x` 跨 `av`/`a2r`/`a2py` 全绿） | **`archived（6/6 已完成，Wave 12 3/3 收官）`** |
 | **Wave 13-A** · [PLAN-1289](../../plans/archive/1289-m2-wave13a-avc-l1-system-primitives.md) | 在 `stdlib/ace/avc/` 补齐 `fsx`/`info`/`tty`/`signal`/`atomic` 与 `process` 管道（13→18 模块真实 C DLL 全绿） | **`archived（6/6 已完成，18 AV/C 模块全绿）`** |
-| **Wave 13-B** · `AV/Rust` L1 并发/网络/系统齐平 | 在 `stdlib/ace/avrs/` 补齐 `thread`、`atomic`、`udp`、`ipc`、`dns`、`dl`、`fsx`、`info`、`signal`、`tty`（保留独有 `tls` 优势） | `planned` |
+| **Wave 13-B** · [PLAN-1290](../../plans/archive/1290-m2-wave13b-avrs-l1-parity.md) | 在 `stdlib/ace/avrs/` 补齐 `thread`/`atomic`/`udp`/`ipc`/`dns`/`dl`/`fsx`/`info`/`signal`/`tty`（12→22 模块，保留 `tls`） | **`archived（6/6 已完成，22 AV/Rust 模块全绿）`** |
 | **Wave 13-C** · `AV/C` & `AV/Rust` 网络/HTTP 闭环与矩阵齐平 | 补齐 `netpoll` 与 `http`（Client/Server）关键路径，接入 Wave 12 `stdlib.suite.ad` 同源验证并升级 `ace-six-backend-matrix.md §2` | `planned` |
