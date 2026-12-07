@@ -337,6 +337,7 @@ def _prepare_language_corpus(output, prep, *, modules, cases, win_lld, worker, c
             ac_req = {
                 'recipe': recipe,
                 'source_path': str(src_path),
+                'virtual_path': entry_path,
                 'entry': entry_name,
                 'caps': caps,
                 'workdir': str(cdir / 'work'),
