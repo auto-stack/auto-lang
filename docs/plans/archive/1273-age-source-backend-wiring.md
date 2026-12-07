@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1273
-status: reviewed                # drafting → executing → execution_done → reviewed → archived
+status: archived                # drafting → executing → execution_done → reviewed → archived
 feature_name: age-source-backend-wiring
 author: []
 created_at: 2026-12-07
@@ -239,3 +239,14 @@ auto-ui `--lib plan1273` **7/7**；015 `--source` 退出 0、42 帧。
   独立承载这类应用，另开计划。
 - 判定按文本匹配端点名：注释/字符串字面量里出现的 `name(` 也会命中（只会多分流，不会漏）；
   本地定义写成 `fn name (`（带空格）时会被当成端点调用。
+
+## 合入与清理
+
+- auto-lang：merge 提交 `4b5ec13072`（`--no-ff`；分支提交 `a36b29ffa4`、`ebf5e9481a`、`506a5c940c`）。
+  `conformance.rs` 的测试注册与同期归档的计划各自追加、冲突一次，两边都保留后合入。
+- auto-ui：merge 提交 `e908b1c1`（`--no-ff`；分支提交 `7edeb83c`、`c69d3f02`）。
+- 规范沉淀（`m2-autoui.md` 的 PLAN-1273 关闭记录、KNOWN-DEBT D-1254-01 关闭与 D-1273-01/02 登记）
+  **不在本计划自己的提交里**：master 主检出的索引由多个会话共享，暂存后被同期另一个会话的提交
+  `5b55a2fd7b`（归档 PLAN-1278）一并带走。内容逐字完整（已对 HEAD 核对），仅归属说明不在此。
+- 计划材料目录 `D:/autostack/plan-artifacts/plan-1273/` 与 worktree 组
+  `D:/autostack/.wt/lang-1273/{auto-lang,auto-ui,auto-down,auto-web}` 在收尾时删除（wt-guard 先过）。
