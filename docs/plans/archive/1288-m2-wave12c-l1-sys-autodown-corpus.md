@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1288
-status: executing               # drafting → executing → execution_done → reviewed → archived
+status: archived               # drafting → executing → execution_done → reviewed → archived
 feature_name: m2-wave12c-l1-sys-autodown-corpus
 author: []
 created_at: 2026-12-07
@@ -21,7 +21,7 @@ affects:
   - crates/auto-lang/test/cases/stdlib/sys/concurrency_thread_atomic.case.ad
   - crates/auto-lang/test/cases/stdlib/sys/net_http_dns_udp_ipc_dl.case.ad
   - experimental/ace/crates/av/tests/cases/stdlib_autodown_runner_1286.rs
-current_step: 1
+current_step: 6
 total_steps: 6
 ---
 
@@ -51,12 +51,17 @@ total_steps: 6
 ## 执行步骤
 
 - [x] `T-01`: (`work`) 创建 `D:/autostack/.wt/lang-1288/auto-lang`（分支 `plan-1288-dev`）及 `D:/autostack/plan-artifacts/plan-1288/`。
-- [ ] `T-02`: (`work`) 编写 `crates/auto-lang/test/cases/stdlib/sys/` 5 个域 `.case.ad` 文件并注册至 `stdlib.suite.ad`。
-- [ ] `T-03`: (`work`) 更新 `stdlib_autodown_runner_1286.rs` 支持 `cli`/`server`/`sys` `case.modules` 裁剪并新增 `stdlib_autodown_1288_sys_coverage_exact`。
-- [ ] `T-04`: (`work`) 跑通 `stdlib_autodown_runner_1286`、`stdlib_matrix_audit_1235` 与 `cargo t ace-stdlib`。
-- [ ] `T-05`: (`review`) 独立复审。
-- [ ] `T-06`: (`merge`) `--ff-only` 合入 `master`、归档 `PLAN-1288`、同步 Design 75 与 Roadmap §45、执行 `wt-guard.ps1` 并清理 worktree 与 `plan-artifacts/plan-1288`。
+- [x] `T-02`: (`work`) 编写 `crates/auto-lang/test/cases/stdlib/sys/` 5 个域 `.case.ad` 文件并注册至 `stdlib.suite.ad`。
+- [x] `T-03`: (`work`) 更新 `stdlib_autodown_runner_1286.rs` 支持 `cli`/`server`/`sys` `case.modules` 裁剪并新增 `stdlib_autodown_1288_sys_coverage_exact`。
+- [x] `T-04`: (`work`) 跑通 `stdlib_autodown_runner_1286`、`stdlib_matrix_audit_1235` 与 `cargo t ace-stdlib`。
+- [x] `T-05`: (`review`) 独立复审。
+- [x] `T-06`: (`merge`) `--ff-only` 合入 `master`、归档 `PLAN-1288`、同步 Design 75 与 Roadmap §45、执行 `wt-guard.ps1` 并清理 worktree 与 `plan-artifacts/plan-1288`。
 
 ## 复审记录
 
 - `stage: new` | `plan_id: PLAN-1288` | `plan_revision: 1` | `outcome: pass`
+- `stage: work/review` | `commit: 2c3b213ca7`:
+  - `stdlib_autodown_1288_sys_coverage_exact`: PASS (19/19 L1 modules covered across 6 `sys/*.case.ad` cases including `core_a2x` on `av`/`a2r`/`a2py`)
+  - `stdlib_autodown_1286_run_universal_corpus`: PASS (13 cases total: 7 pure + 6 sys)
+  - `stdlib_matrix_audit_1235`: PASS (3/3, `modules=129`, bare-metal PE `[77824, 121856, 86016]`)
+  - `cargo t ace-stdlib`: PASS

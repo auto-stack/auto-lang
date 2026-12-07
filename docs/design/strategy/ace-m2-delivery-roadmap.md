@@ -1260,7 +1260,7 @@ Wave 2–4 方向尚未取号，按 [Design 72](../72-ace-modular-stdlib-evoluti
 | **Wave 11-C** · [PLAN-1285](../../plans/archive/1285-m2-wave11c-db-drivers-standalone-readiness.md) | `std.pgwire`（PG v3 + SCRAM-SHA-256）+ `avc/sqlite_c` C-FFI + `loader.rs` 仓外独立就绪 | `archived（7/7 已完成，129 模块，Wave 11 3/3 收官）` |
 | **Wave 12-A** · [PLAN-1286](../../plans/archive/1286-m2-wave12a-stdlib-autodown-corpus-runner.md) | 建立 `stdlib.suite.ad`（`autolang.suite/2`）与 `stdlib_autodown_runner_1286.rs` 统一多端 Runner | `archived（6/6 已完成，6 端种子语料全绿）` |
 | **Wave 12-B** · [PLAN-1287](../../plans/archive/1287-m2-wave12b-pure-auto-autodown-corpus.md) | 将 Wave 1–11 全部纯 Auto 零 OS 模块按能力域沉淀为 6 域共享 `.case.ad`（`84/84` 覆盖 + 裸机 PE `<= 512 KiB` & 六端实跑全绿） | **`archived（6/6 已完成，84/84 6 端全绿）`** |
-| **Wave 12-C** · L1 系统与宿主模块 AutoDown 语料迁移 | 将全部 L1 系统/网络/并发模块沉淀为带能力门与平台矩阵标记的 `.case.ad` 语料，统一 Native/A2R/A2PY/AV/C/AV/Rust 验收标准 | `planned` |
+| **Wave 12-C** · [PLAN-1288](../../plans/archive/1288-m2-wave12c-l1-sys-autodown-corpus.md) | 19/19 L1 系统/网络/并发模块沉淀为 `sys/*.case.ad` 语料（`av` 全量 + `core_a2x` 跨 `av`/`a2r`/`a2py` 全绿） | **`archived（6/6 已完成，Wave 12 3/3 收官）`** |
 | **Wave 13-A** · `AV/C` L1 高级系统原语补齐 | 在 `stdlib/ace/avc/` 补齐 `fsx`、`info`、`tty`、`signal`、`atomic` 与流式 `process` 管道，升级现有 12 个探针骨架为完整语义 | `planned` |
 | **Wave 13-B** · `AV/Rust` L1 并发/网络/系统齐平 | 在 `stdlib/ace/avrs/` 补齐 `thread`、`atomic`、`udp`、`ipc`、`dns`、`dl`、`fsx`、`info`、`signal`、`tty`（保留独有 `tls` 优势） | `planned` |
 | **Wave 13-C** · `AV/C` & `AV/Rust` 网络/HTTP 闭环与矩阵齐平 | 补齐 `netpoll` 与 `http`（Client/Server）关键路径，接入 Wave 12 `stdlib.suite.ad` 同源验证并升级 `ace-six-backend-matrix.md §2` | `planned` |
