@@ -3883,6 +3883,39 @@ fn main() int {
     return got + 2
 }"#,
         ),
+        (
+            "tilde-async-fn",
+            r#"fn work(n int) ~int {
+    return n + 2
+}
+fn main() int {
+    return work(40).await
+}"#,
+        ),
+        (
+            "task-send-stop-no-await",
+            r#"task Echo {
+    on {
+        n int -> {
+            var acc = n + 1
+        }
+    }
+}
+fn main() int {
+    let h = Task.spawn("Echo", 1)
+    h.send(42)
+    h.stop()
+    return 42
+}"#,
+        ),
+        (
+            "async-block-private-copy-go",
+            r#"fn main() int {
+    var counter int = 0
+    ~{ counter = 99 }.go
+    return 42 - counter
+}"#,
+        ),
     ];
     for (label, src) in cases {
         let abc = run(src.as_bytes()).unwrap_or_else(|e| panic!("{label} MIR: {e}"));
@@ -3921,5 +3954,13 @@ fn main() int {
     assert!(
         err.contains("source.sched-singleton"),
         "expected source.sched-singleton, got: {err}"
+    );
+
+    let neg_cap = r#"fn wait(text str) ~int { print(text); return 42 }
+fn main() int { return wait("x").await }"#;
+    let err_cap = run(neg_cap.as_bytes()).unwrap_err();
+    assert!(
+        err_cap.contains("source.closure-capture-unsupported"),
+        "expected source.closure-capture-unsupported, got: {err_cap}"
     );
 }

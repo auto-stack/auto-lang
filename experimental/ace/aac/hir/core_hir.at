@@ -5309,7 +5309,7 @@ fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
         } else {
             if (category == local_let_decl() || category == local_var_decl() || category == pattern_binding_decl()) {
                 var owner = parent(ast, row)
-                for (owner >= 0 && kind(pg, ast, owner) != "lambda-body" && decl_category(declarations, owner) != function_decl() && decl_category(declarations, owner) != method_decl()) {
+                for (owner >= 0 && kind(pg, ast, owner) != "lambda-body" && kind(pg, ast, owner) != "lambda-expr" && decl_category(declarations, owner) != function_decl() && decl_category(declarations, owner) != method_decl()) {
                     if (!take_step(fuel, deadline)) { return failed(errors, row, bind_budget()) }
                     owner = parent(ast, owner)
                 }

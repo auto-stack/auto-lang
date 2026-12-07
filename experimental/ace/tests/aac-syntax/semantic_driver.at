@@ -1286,8 +1286,11 @@ fn run_desugar_once(pg List<int>, src List<List<int>>, ast List<List<int>>, base
     } else {
         status = run_desugar_pass(pg, ast, links, src, edits, arena, mod_extras, extras_arena, fuel, deadline)
     }
-    if (status == gen_borrow_param_error()) { return "ERROR source.generator-borrow-param 0 0..0 borrowed parameter is used after suspension\n" }
-    if (status == gen_borrow_escape_error()) { return "ERROR source.generator-borrow-escape 0 0..0 an iterator with borrowed inputs requires a direct for-in consumer\n" }
+    if (status == gen_yield_outside_error()) { return "ERROR source.yield-outside-generator 0 0..0 resolve yield is only valid inside a generator function\n" }
+    if (status == gen_borrow_param_error()) { return "ERROR source.generator-borrow-param 0 0..0 resolve borrowed parameter is used after suspension\n" }
+    if (status == gen_borrow_escape_error()) { return "ERROR source.generator-borrow-escape 0 0..0 resolve an iterator with borrowed inputs requires a direct for-in consumer\n" }
+    if (status == sched_singleton_error()) { return "ERROR source.sched-singleton 0 0..0 resolve ordinary task cannot be accessed statically without #[single]\n" }
+    if (status == sched_capture_unsupported_error()) { return "ERROR source.closure-capture-unsupported 0 0..0 resolve borrowed parameter cannot cross async suspension\n" }
     if (status != 0) { return "ERROR " + diagnostic_name(status) + "\n" }
     if (paged_len(edits) == 0 && paged_len(mod_extras) == 0) { return "none" }
     var module = 0

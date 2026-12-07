@@ -202,13 +202,14 @@ pub fn ds_has_sched_syntax(pg List<int>, ast List<List<int>>, src List<List<int>
         if (k == "task-item" || k == "async-block" || k == "go-stmt" || k == "reply-stmt" || k == "r-await" || k == "r-go") {
             return true
         }
-        if (k == "tilde") {
-            let pk = kind(pg, ast, parent(ast, row))
-            if (pk == "ret-ty" || pk == "fn-tail") { return true }
+        if (k == "tilde-ty") {
+            let raw = ds_trim(span_text(src, start_of(ast, row), end_of(ast, row)))
+            if (!(raw.len() > 6 && raw.slice(0, 6) == "~Iter<")) { return true }
         }
         if (k == "ident") {
             let sp = spelling(src, ast, row)
-            if (sp == "TaskRef" || sp == "Future" || sp == "sleep" || sp == "__sched_spawn") { return true }
+            if (sp == "TaskRef" || sp == "Future" || sp == "sleep" || sp == "Task" || sp == "__sched_spawn") { return true }
+            if (sp.len() > 7 && sp.slice(0, 7) == "__task_") { return true }
             if (sp.len() > 14 && sp.slice(0, 14) == "__single_task_") { return true }
             if (sp == "async" || sp == "single") {
                 if (kind(pg, ast, parent(ast, row)) == "attribute-entry") { return true }
@@ -219,7 +220,7 @@ pub fn ds_has_sched_syntax(pg List<int>, ast List<List<int>>, src List<List<int>
     return false
 }
 
-fn ds_fn_has_tilde(pg List<int>, ast List<List<int>>, links List<List<int>>, fn_node int) int {
+fn ds_fn_has_tilde(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, fn_node int) int {
     var tail = fn_node
     if (kind(pg, ast, fn_node) == "fn-item" || kind(pg, ast, fn_node) == "nested-fn-stmt") {
         let t = child_with_kind(pg, ast, links, fn_node, "fn-tail")
@@ -227,14 +228,17 @@ fn ds_fn_has_tilde(pg List<int>, ast List<List<int>>, links List<List<int>>, fn_
     }
     let ty_n = child_with_role(pg, ast, links, tail, "ty")
     if (ty_n >= 0) {
-        let td = child_with_kind(pg, ast, links, ty_n, "tilde")
+        if (kind(pg, ast, ty_n) == "tilde-ty") { return ty_n }
+        let td = child_with_kind(pg, ast, links, ty_n, "tilde-ty")
         if (td >= 0) { return td }
+        let rtxt = ds_trim(span_text(src, start_of(ast, ty_n), end_of(ast, ty_n)))
+        if (rtxt.len() > 1 && rtxt.slice(0, 1) == "~") { return ty_n }
     }
     var ch = first_child(links, tail)
     for (ch >= 0) {
-        if (kind(pg, ast, ch) == "tilde") { return ch }
+        if (kind(pg, ast, ch) == "tilde-ty" || kind(pg, ast, ch) == "tilde") { return ch }
         if (kind(pg, ast, ch) == "ret-ty") {
-            let td = child_with_kind(pg, ast, links, ch, "tilde")
+            let td = child_with_kind(pg, ast, links, ch, "tilde-ty")
             if (td >= 0) { return td }
         }
         ch = next_sibling(links, ch)
@@ -805,7 +809,7 @@ pub fn desugar_scheduler(
                 ds_put_kv(task_meta, task_sarena, sname.clone(), "1")
                 ds_put_kv(tmsg_meta, tmsg_sarena, sname, "int")
             }
-            let td = ds_fn_has_tilde(pg, ast, links, row)
+            let td = ds_fn_has_tilde(pg, ast, links, src, row)
             var is_async_attr = false
             let p = parent(ast, row)
             if (p >= 0 && kind(pg, ast, parent(ast, p)) == "attributed-item") {
@@ -957,7 +961,7 @@ pub fn desugar_scheduler(
     for (row < total) {
         let k = kind(pg, ast, row)
         if (k == "fn-item" || k == "nested-fn-stmt") {
-            let td = ds_fn_has_tilde(pg, ast, links, row)
+            let td = ds_fn_has_tilde(pg, ast, links, src, row)
             var is_async_attr = false
             let p = parent(ast, row)
             if (p >= 0 && kind(pg, ast, parent(ast, p)) == "attributed-item") {
@@ -1032,7 +1036,7 @@ pub fn desugar_scheduler(
             ds_insert_edit(edits, arena, start_of(ast, row), end_of(ast, row), code, fuel, deadline)
         }
         if ((k == "fn-item" || k == "nested-fn-stmt") && !ds_inside_task(pg, ast, row)) {
-            let td = ds_fn_has_tilde(pg, ast, links, row)
+            let td = ds_fn_has_tilde(pg, ast, links, src, row)
             if (td >= 0) {
                 ds_wrap_async_fn(pg, ast, links, src, row, td, edits, arena, fuel, deadline)
             }
@@ -1112,7 +1116,13 @@ pub fn desugar_scheduler(
                 } else {
                     btxt = ds_trim(span_text(src, start_of(ast, body_n) + 1, end_of(ast, body_n) - 1))
                 }
-                let rep = "__sched_future(fn() " + iret + " {\n        " + in_bind + btxt + "\n    })"
+                var ab_ret = iret.clone()
+                var ab_tail = ""
+                if (ab_ret == "void") {
+                    ab_ret = "int"
+                    ab_tail = "\n        return 0"
+                }
+                let rep = "__sched_future(fn() " + ab_ret + " {\n        " + in_bind + btxt + ab_tail + "\n    })"
                 ds_insert_edit(edits, arena, start_of(ast, row), end_of(ast, row), rep, fuel, deadline)
             }
         } else {
