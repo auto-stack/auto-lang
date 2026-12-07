@@ -490,3 +490,19 @@ Windows x64，CPython 3.14.2，torch 2.14.0+cpu，rustc 1.98.0。
   专为闭合 `D-1145-01`（AV/A2R 嵌套下标位置写对等）立项，仅声明 `av` / `a2py` / `a2r`；
   直接 AC 的嵌套位置与嵌套下标写由同文件 `av.parity.1082.nested-place` 与
   `av.parity.1082.nested-index-place` 覆盖，保持 `list-places.case.ad` 原契约不改动。
+
+## Linux 类型、变体与运算符方法覆盖（PLAN-1260 SD-01，2026-12-07）
+
+- **本批范围**：`08_types/variants.case.ad`（32 Case / 96 启用）与 `08_types/operator-methods.case.ad`
+  （11 Case / 33 启用），合计 **43 Case / 129 启用 / 0 跳过**（`av` 43、`ac-direct` 43、`a2r` 43）。
+- **双平台实测（冻结基面 `918cd3b173`）**：
+  - Aunix `x86_64-unknown-linux-musl` 分两包实跑：**129/129 PASS / 0 FAIL / 0 SKIP**
+    （`bundle-variants` 96/96 PASS、638.2 MiB、准备 77.30s、`tar | ssh` 56.72s、运行 2.56s；
+    `bundle-ops` 33/33 PASS、431.3 MiB、准备 64.20s、`tar | ssh` 41.79s、运行 0.97s；`work_leftovers: []`；
+    `--stage hello`/`repl`/`tests` 全部 `exit 0`）。
+  - 直接 AC 路由分布：`collections: 25`、`generic: 11`（`variants` 7 + `ops` 4）、预期诊断拒绝 `7`；
+    `MN-LANG-EXIT` 32 位宽退出码帧覆盖 `av.parity.1083.option-none-match`（`-1`, `posix_exit=255`）
+    与 `av.parity.1083.result-family`（`-2`, `posix_exit=254`）。
+  - Windows 同基面固定组（`run-wp_7naq0`）：`case-ac-language-parity`（528/528，含本批 43/43）、
+    `case-a2r-language-parity`（544/544，含本批 43/43）、`case-ace-m1-typed-native-891`（12/12）全部 PASS，
+    `case-av-language-parity` 含本批 43/43 全部 PASS。
