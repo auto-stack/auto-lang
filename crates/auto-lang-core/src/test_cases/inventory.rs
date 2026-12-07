@@ -622,30 +622,46 @@ fn suite_migration_inventory_impl(
                         })
                     })
                     .collect();
+                let import_module_json = if v2 {
+                    case.import_module.as_ref().map(|m| {
+                        serde_json::json!({
+                            "virtual_path": m.virtual_path,
+                            "bytes": m.bytes.len(),
+                            "sha256": m.sha256,
+                            "text": std::str::from_utf8(&m.bytes).ok(),
+                        })
+                    })
+                } else {
+                    None
+                };
+                let mut case_json = serde_json::json!({
+                    "id": spec.id,
+                    "tags": spec.tags,
+                    "links": spec.links,
+                    "entry_mode": entry_mode_str(spec.entry),
+                    "status_skip": spec.status_skip.as_ref().map(skip_json),
+                    "source": {
+                        "syntax": spec.source.syntax.as_str(),
+                        "virtual_path": entry_file.virtual_path,
+                        "bytes": entry_file.bytes.len(),
+                        "sha256": entry_file.sha256,
+                        // PLAN-1062: the /2 projection carries the
+                        // resolved payload text (file and inline
+                        // inputs treated alike); /1 stays unchanged.
+                        "text": if v2 {
+                            std::str::from_utf8(&entry_file.bytes).ok()
+                        } else {
+                            None
+                        },
+                    },
+                    "files": extra_files,
+                });
+                if let Some(im) = import_module_json {
+                    case_json["import_module"] = im;
+                }
                 rows.push(serde_json::json!({
                     "semantic": {
-                        "case": {
-                            "id": spec.id,
-                            "tags": spec.tags,
-                            "links": spec.links,
-                            "entry_mode": entry_mode_str(spec.entry),
-                            "status_skip": spec.status_skip.as_ref().map(skip_json),
-                            "source": {
-                                "syntax": spec.source.syntax.as_str(),
-                                "virtual_path": entry_file.virtual_path,
-                                "bytes": entry_file.bytes.len(),
-                                "sha256": entry_file.sha256,
-                                // PLAN-1062: the /2 projection carries the
-                                // resolved payload text (file and inline
-                                // inputs treated alike); /1 stays unchanged.
-                                "text": if v2 {
-                                    std::str::from_utf8(&entry_file.bytes).ok()
-                                } else {
-                                    None
-                                },
-                            },
-                            "files": extra_files,
-                        },
+                        "case": case_json,
                         "check": {
                             "id": effective.id,
                             "ordinal": ordinal,

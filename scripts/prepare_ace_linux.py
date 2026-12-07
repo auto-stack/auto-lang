@@ -390,6 +390,13 @@ def _prepare_language_corpus(output, prep, *, modules, cases, zig, win_lld, work
             row_entry['error_kind'] = av_b['error_kind']
         if av_b.get('error_span') is not None:
             row_entry['error_span'] = av_b['error_span']
+        im = case.get('import_module')
+        if im is not None:
+            row_entry['import_module'] = {
+                'path': im['virtual_path'],
+                'text': im['text'],
+                'sha256': im['sha256'],
+            }
         if state == 'SKIP':
             row_entry['prepared'] = {'status': 'skipped'}
             plan_rows.append(row_entry)

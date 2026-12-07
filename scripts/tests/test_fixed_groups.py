@@ -981,6 +981,28 @@ class FixedGroups(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'not a little-endian ELF64 artifact'):
                 suite.check_elf(bad_so, static=False)
 
+    def test_linux_language_admits_and_rejects_drifted_import_module(self):
+        import ace_linux_suite as suite
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = Path(tmp)
+            mod_text = 'x = 42\n'
+            mod_sha = hashlib.sha256(mod_text.encode('utf-8')).hexdigest()
+            src_text = 'fn main() int { return 0 }\n'
+            src_sha = hashlib.sha256(src_text.encode('utf-8')).hexdigest()
+            row = {
+                'case': 'c1', 'check': 'av', 'backend': 'av', 'state': 'RUN',
+                'source_text': src_text, 'source_sha256': src_sha,
+                'import_module': {'path': 'm/mod.py', 'text': mod_text, 'sha256': mod_sha},
+            }
+            plan = {'schema': 'ace-linux-language-plan/1', 'expected_cells': [['c1', 'av', 'av']], 'rows': [row]}
+            (bundle / suite.LANGUAGE_PLAN).write_text(json.dumps(plan), encoding='utf-8')
+            admitted = suite.admit_language_plan(bundle, {'files': {}})
+            self.assertEqual(admitted['rows'][0]['import_module']['sha256'], mod_sha)
+            row['import_module']['text'] = 'x = 99\n'
+            (bundle / suite.LANGUAGE_PLAN).write_text(json.dumps(plan), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'import_module SHA-256 drift'):
+                suite.admit_language_plan(bundle, {'files': {}})
+
 
     def test_incompatible_packages_remain_separate(self):
         self.assertEqual(len(fixed.invocations(fixed.select(['lexer', 'parser'], self.value, self.groups))), 2)

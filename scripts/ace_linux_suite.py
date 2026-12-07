@@ -131,6 +131,10 @@ def admit_language_plan(bundle, manifest):
                 paths.append(extra['path'])
             if len(set(paths)) != len(paths):
                 raise ValueError(f"PREPARATION_REQUIRED: duplicate project path for {row['case']}/{row['check']}")
+        im = row.get('import_module')
+        if im is not None:
+            if hashlib.sha256(im['text'].encode('utf-8')).hexdigest() != im['sha256']:
+                raise ValueError(f"PREPARATION_REQUIRED: import_module SHA-256 drift for {row['case']}/{row['check']}")
         if row['state'] != 'RUN':
             continue
 
@@ -521,6 +525,15 @@ def judge_language_av(row, bundle, output, work, env, tag):
             'provider': foreign['provider'],
             'artifact_root': str(bundle / 'providers' / foreign['provider']),
         }
+    im = row.get('import_module')
+    if im is not None:
+        imp_dir = work / f'import-{tag}'
+        imp_dir.mkdir(parents=True, exist_ok=True)
+        (imp_dir / Path(im['path']).name).write_text(im['text'], encoding='utf-8')
+        req['import_module'] = {
+            'path': im['path'],
+            'dir': str(imp_dir),
+        }
     project = row.get('project')
     if project is not None:
         req['project'] = {
@@ -539,7 +552,7 @@ def judge_language_av(row, bundle, output, work, env, tag):
         run_env = env
         argv = [bundle / AV_WORKER_BINARY, 'case-serve']
     code, stdout, stderr, elapsed = invoke(
-        argv, work, run_env, 10,
+        argv, work, run_env, 45 if foreign is not None else 10,
         input_bytes=(json.dumps(req) + '\n').encode('utf-8'),
     )
     mismatches = []
@@ -1281,7 +1294,7 @@ def run_bundle(bundle, revision, manifest_sha256, output, *, stage, test_name=No
                                         for row in receipt['tests'] + receipt.get('repl', []))
     finally:
         for child in list(work.iterdir()):
-            if child.is_dir() and child.name.startswith('store-lang-'):
+            if child.is_dir() and (child.name.startswith('store-lang-') or child.name.startswith('import-')):
                 shutil.rmtree(child, ignore_errors=True)
         receipt['work_leftovers'] = sorted(path.name for path in work.iterdir())
         if not receipt['work_leftovers']:
