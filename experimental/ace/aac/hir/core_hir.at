@@ -7853,7 +7853,7 @@ fn supported_source_item(pg List<int>, ast List<List<int>>, links List<List<int>
                 if (entry < 0) { return false }
                 let entry_form = kind(pg, ast, entry)
                 let declared = global_entry(pg, ast, links, declarations, entry)
-                let item_form = entry_form == "semi" || entry_form == "fn-item" || entry_form == "nested-fn-stmt" || entry_form == "type-item" || entry_form == "use-item-p" || entry_form == "use-rs-item" || entry_form == "use-c-item" || entry_form == "enum-item" || entry_form == "spec-item" || entry_form == "ext-item" || entry_form == "public-item" || entry_form == "age-node-item" || entry_form == "age-node-c-item" || entry_form == "age-pub-node-item"
+                let item_form = entry_form == "semi" || entry_form == "fn-item" || entry_form == "nested-fn-stmt" || entry_form == "type-item" || entry_form == "use-item" || entry_form == "use-item-p" || entry_form == "use-rs-item" || entry_form == "use-c-item" || entry_form == "enum-item" || entry_form == "spec-item" || entry_form == "ext-item" || entry_form == "public-item" || entry_form == "age-node-item" || entry_form == "age-node-c-item" || entry_form == "age-pub-node-item"
                 if (!declared && !item_form) { return false }
                 if (declared) { globals = globals + 1 }
             }
@@ -7861,7 +7861,7 @@ fn supported_source_item(pg List<int>, ast List<List<int>>, links List<List<int>
         }
         return globals > 0
     }
-    return node_kind == "fn-item" || node_kind == "type-item" || node_kind == "use-item-p" || node_kind == "use-rs-item" || node_kind == "use-c-item"
+    return node_kind == "fn-item" || node_kind == "type-item" || node_kind == "use-item" || node_kind == "use-item-p" || node_kind == "use-rs-item" || node_kind == "use-c-item"
 }
 
 // Global declarations keep their module initialization order. A single
@@ -7931,7 +7931,7 @@ fn script_tail(pg List<int>, ast List<List<int>>, links List<List<int>>, declara
                     continue
                 }
                 let item_form = kind(pg, ast, entry)
-                if (item_form == "fn-item" || item_form == "nested-fn-stmt" || item_form == "type-item" || item_form == "use-item-p" || item_form == "use-rs-item" || item_form == "use-c-item" || item_form == "enum-item" || item_form == "public-item") {
+                if (item_form == "fn-item" || item_form == "nested-fn-stmt" || item_form == "type-item" || item_form == "use-item" || item_form == "use-item-p" || item_form == "use-rs-item" || item_form == "use-c-item" || item_form == "enum-item" || item_form == "public-item") {
                     statement = next_sibling(links, statement)
                     continue
                 }

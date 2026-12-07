@@ -385,6 +385,7 @@ pub fn run_check_observed(
             // never an unowned adapter error.
             let closure_env = code == "gen1.bridge"
                 && (detail.contains("closure-env unit") || detail.contains("EnvGet"));
+            let foreign_python = code == "gen1.scope.foreign-python";
             let (phase, gap) = if resource {
                 (
                     Some("compile"),
@@ -422,6 +423,16 @@ pub fn run_check_observed(
                         family: "native",
                         code: "gen1.native-closure-env".into(),
                         owner: "PLAN-972",
+                        detail: format!("{code}: {detail}"),
+                    }),
+                )
+            } else if foreign_python {
+                (
+                    Some("foreign"),
+                    Some(GapNote {
+                        family: "ffi",
+                        code: "AC-SCOPE-PYTHON".into(),
+                        owner: "PLAN-1164",
                         detail: format!("{code}: {detail}"),
                     }),
                 )

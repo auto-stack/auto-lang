@@ -1649,6 +1649,7 @@ pub fn builtin_member_call(pg List<int>, ast List<List<int>>, links List<List<in
         if (arg < 0 || child_with_kind(pg, ast, links, args, "arg-tail") >= 0) { return -1 }
         let value = first_child(links, arg)
         if (value >= 0 && fits_argument_lane(pg, ast, links, facts, value, element)) { return unit_type() }
+        if (value >= 0 && paged_get(facts, value) > 0) { return mismatch_list_element() }
         return -1
     }
     if (name == "len") {

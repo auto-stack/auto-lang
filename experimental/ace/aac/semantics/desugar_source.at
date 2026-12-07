@@ -4202,12 +4202,15 @@ fn desugar_option_result_sugar(pg List<int>, ast List<List<int>>, links List<Lis
                     if (last_step >= 0 && child_with_kind(pg, ast, links, last_step, "dotquestion") >= 0 && child_with_role(pg, ast, links, last_step, "fallback") < 0) {
                         let recv_txt = span_text(src, start_of(ast, uval), start_of(ast, last_step))
                         if (enclosing_fn_row(pg, ast, row) < 0) {
-                            let vname = spelling(src, ast, nm)
-                            let vn = "__v_" + from_int(seq)
-                            let en = "__e_" + from_int(seq)
-                            seq = seq + 1
-                            let rep = "var " + vname + " = 0\n    is " + recv_txt + " {\n        Ok(" + vn + ") -> { " + vname + " = " + vn + " }\n        Err(" + en + ") -> { fail(" + en + ") }\n    }"
-                            insert_edit(edits, start_of(ast, row), end_of(ast, row), push_bytes(arena, rep.clone()), rep.len(), fuel, deadline)
+                            let full_s_p = span_text(src, 0, paged_len(src))
+                            if (str_contains(full_s_p.clone(), "Err(") || str_contains(full_s_p, "Ok(")) {
+                                let vname = spelling(src, ast, nm)
+                                let vn = "__v_" + from_int(seq)
+                                let en = "__e_" + from_int(seq)
+                                seq = seq + 1
+                                let rep = "var " + vname + " = 0\n    is " + recv_txt + " {\n        Ok(" + vn + ") -> { " + vname + " = " + vn + " }\n        Err(" + en + ") -> { fail(" + en + ") }\n    }"
+                                insert_edit(edits, start_of(ast, row), end_of(ast, row), push_bytes(arena, rep.clone()), rep.len(), fuel, deadline)
+                            }
                         } else {
                             let hd = unwrap_atom_node(pg, ast, links, first_child(links, uval))
                             if (hd >= 0 && kind(pg, ast, hd) == "call") {
