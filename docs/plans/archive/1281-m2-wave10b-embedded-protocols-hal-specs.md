@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1281
-status: executing                # drafting → executing → execution_done → reviewed → archived
+status: archived                # drafting → executing → execution_done → reviewed → archived
 plan_revision: 1
 feature_name: m2-wave10b-embedded-protocols-hal-specs
 author: []
@@ -35,7 +35,7 @@ affects:
   - experimental/ace/crates/av/tests/conformance.rs
   - docs/specs/stdlib/design/ace-six-backend-matrix.md
   - docs/specs/stdlib/reference/ace-stdlib-api-reference.md
-current_step: 1
+current_step: 7
 total_steps: 7
 ---
 
@@ -64,13 +64,24 @@ total_steps: 7
 ## 3. 执行步骤
 
 - [x] `T-01`: (`work`) 创建 `D:/autostack/.wt/lang-1281/auto-lang`（分支 `plan-1281-dev`）及 `D:/autostack/plan-artifacts/plan-1281/`。
-- [ ] `T-02`: (`work`) 实现 `stdlib/ace/asm/{crc,cobs,slip,mqtt,modbus,hal_specs}.at`。
-- [ ] `T-03`: (`work`) 接入 `stdlib.rs`、`packages.rs`、`ace-six-backend-matrix.md §1` 与 `stdlib_a2c_a2ts_1256.rs`，重生成 API 文档并校验 `--check`。
-- [ ] `T-04`: (`work`) 编写 `wave10b_embedded_1281.rs` 覆盖六端实跑与裸机 PE 门禁。
-- [ ] `T-05`: (`work`) 跑通 `ace-core stdlib::tests`、`wave10b_embedded_1281`、`stdlib_matrix_audit_1235`、`stdlib_1256_all_` 与 `cargo t ace-stdlib`。
-- [ ] `T-06`: (`review`) 独立复审。
-- [ ] `T-07`: (`merge`) `--ff-only` 合入 `master`、归档 `PLAN-1281`、同步 Design 75 与 Roadmap §45、执行 `wt-guard.ps1` 并清理 worktree 与 `plan-artifacts/plan-1281`。
+- [x] `T-02`: (`work`) 实现 `stdlib/ace/asm/{crc,cobs,slip,mqtt,modbus,hal_specs}.at`。
+- [x] `T-03`: (`work`) 接入 `stdlib.rs`、`packages.rs`、`ace-six-backend-matrix.md §1` 与 `stdlib_a2c_a2ts_1256.rs`，重生成 API 文档并校验 `--check`。
+- [x] `T-04`: (`work`) 编写 `wave10b_embedded_1281.rs` 覆盖六端实跑与裸机 PE 门禁。
+- [x] `T-05`: (`work`) 跑通 `ace-core stdlib::tests`、`wave10b_embedded_1281`、`stdlib_matrix_audit_1235`、`stdlib_1256_all_` 与 `cargo t ace-stdlib`。
+- [x] `T-06`: (`review`) 独立复审。
+- [x] `T-07`: (`merge`) `--ff-only` 合入 `master`、归档 `PLAN-1281`、同步 Design 75 与 Roadmap §45、执行 `wt-guard.ps1` 并清理 worktree 与 `plan-artifacts/plan-1281`。
 
 ## 4. 复审与验证记录
 
 - `stage: new` | `plan_id: PLAN-1281` | `plan_revision: 1` | `outcome: pass`
+- `stage: verify`（全量在冻结代码 `d20dbfa63d` 运行）：
+  - `python scripts/gen_ace_stdlib_api_docs.py --check` → `OK`（`129,393` bytes）
+  - `cargo test --manifest-path experimental/ace/Cargo.toml -p ace-core stdlib::tests -- --nocapture` → `4 passed; 0 failed`
+  - `wave10b_embedded_1281`（AV / AC PE / A2R / A2PY / A2C / A2TS 六端全绿，零额外 OS DLL）：
+    - `wave10b_crc_cobs_slip`: `AC PE_BYTES=109568`
+    - `wave10b_mqtt_modbus`: `AC PE_BYTES=220160`
+    - `wave10b_hal_specs`: `AC PE_BYTES=116224`
+  - `stdlib_matrix_audit_1235` → `3 passed; 0 failed`（`V-03 completeness PASS modules=122`）
+  - `stdlib_1256_all_` → `1 passed; 0 failed`（`77/77` 纯 Auto 模块全覆盖）
+  - `cargo t ace-stdlib` → `PASS: ace-stdlib`
+- `stage: review` | `outcome: approved` | 6/6 模块、六端门禁、`<= 512 KiB` 裸机 PE 门禁与 API 文档 100% 达标，无 workaround/遗留债务。
