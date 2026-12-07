@@ -47,6 +47,15 @@ pub struct CProviderHeader {
 /// annotation). The TARGET is an admission axis: a header for another
 /// target is a named rejection, never a reinterpretation.
 pub fn parse_provider_header(header: &str) -> Result<CProviderHeader, ImportError> {
+    parse_provider_header_for_target(header, C_TARGET)
+}
+
+/// Target-parameterized twin of `parse_provider_header` for Linux cross-prep
+/// and Linux-hosted workers (`C_LINUX_TARGET`).
+pub fn parse_provider_header_for_target(
+    header: &str,
+    expected_target: &str,
+) -> Result<CProviderHeader, ImportError> {
     let mut found: Option<CProviderHeader> = None;
     for (idx, line) in header.lines().enumerate() {
         let trimmed = line.trim_start();
@@ -101,10 +110,10 @@ pub fn parse_provider_header(header: &str) -> Result<CProviderHeader, ImportErro
                 format!("provider annotation needs target= (line {})", idx + 1),
             )
         })?;
-        if target != C_TARGET && target != C_LINUX_TARGET {
+        if target != expected_target {
             return Err(err(
                 "c-import.target",
-                format!("header target `{target}` is not the frozen import target `{C_TARGET}` or `{C_LINUX_TARGET}`"),
+                format!("header target `{target}` is not the frozen import target `{expected_target}`"),
             ));
         }
         found = Some(CProviderHeader {

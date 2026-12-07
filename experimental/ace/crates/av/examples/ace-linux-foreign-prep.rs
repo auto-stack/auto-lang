@@ -95,8 +95,11 @@ fn main() {
                 "target=x86_64-unknown-linux-gnu",
                 1,
             );
-            let _ = auto_bindgen::c_import::parse_provider_header(&header_source)
-                .unwrap_or_else(|e| panic!("auto_bindgen c_import header failed: {}: {}", e.code, e.message));
+            let _ = auto_bindgen::c_import::parse_provider_header_for_target(
+                &header_source,
+                auto_bindgen::c_import::C_LINUX_TARGET,
+            )
+            .unwrap_or_else(|e| panic!("auto_bindgen c_import header failed: {}: {}", e.code, e.message));
             let entries = auto_bindgen::c_import::parse_annotations(&header_source)
                 .unwrap_or_else(|e| panic!("auto_bindgen c_import annotations failed: {}: {}", e.code, e.message));
             auto_bindgen::c_import::audit_shapes(&header_source)
