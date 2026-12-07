@@ -1498,6 +1498,76 @@ fn tag_qualified_store_calls(stmts: &mut [ComponentStmt], store: &str, tag: Opti
     }
 }
 
+/// PLAN-1254（墙③）：store handler 体里**不带限定**的自调用 `.Msg(…)` /
+/// `Msg(…)`——`Msg` 是本 store 声明的消息（非 helper 函数）——归一成限定拼写
+/// `<Store>.<Msg>(…)`，随后与作者手写的 `Store.<Msg>(…)`（PLAN-116）走同一条
+/// 内联展开。只认本 store 的消息名；同名的局部绑定/形参遮蔽时不改写
+///（那是作者在调局部量），其它名字原样留给各自的具名拒。
+fn normalize_store_self_calls(
+    stmts: &mut [ComponentStmt],
+    store_name: &str,
+    store_msgs: &std::collections::BTreeSet<String>,
+    bound: &[String],
+) {
+    fn is_bound(name: &str, bound: &[String]) -> bool {
+        bound.iter().any(|b| b == name)
+    }
+    let mut bound = bound.to_vec();
+    for stmt in stmts.iter_mut() {
+        match stmt {
+            ComponentStmt::Call { call, .. } | ComponentStmt::Effect { value: call, .. } => {
+                // 只认语句位的自由调用 `Msg(…)`（位置/具名实参原样保留）。
+                if let ExprKind::Call { callee, .. } = &call.kind {
+                    // 与宿主裸调用同名时宿主优先：`console_log(…)` 这类调用在施工前就按
+                    // 宿主调用放行，不因 store 恰好有同名 handler 而被改写成自调用。
+                    if store_msgs.contains(&callee.name)
+                        && !is_bound(&callee.name, &bound)
+                        && !super::widget_host_ops::is_bare_callee(&callee.name)
+                    {
+                        let span = call.span;
+                        let ExprKind::Call { callee, args, .. } =
+                            std::mem::replace(&mut call.kind, ExprKind::BoolLit(false))
+                        else {
+                            unreachable!("matched Call above")
+                        };
+                        call.kind = ExprKind::MethodCall {
+                            // 接收者写成本 store 的名字：随后的限定自调用归一会按
+                            // 单/多 Store 决定是否给方法名带 Store 名。
+                            recv: Box::new(Expr {
+                                span,
+                                kind: ExprKind::Var(Ident { name: store_name.to_string(), span }),
+                            }),
+                            name: callee,
+                            args,
+                            instance: None,
+                        };
+                    }
+                }
+            }
+            ComponentStmt::Let { name, .. } => bound.push(name.name.clone()),
+            ComponentStmt::If { then, els, .. } => {
+                normalize_store_self_calls(then, store_name, store_msgs, &bound);
+                if let Some(els) = els {
+                    normalize_store_self_calls(els, store_name, store_msgs, &bound);
+                }
+            }
+            ComponentStmt::For { name, body, .. } => {
+                let mut inner = bound.clone();
+                inner.push(name.name.clone());
+                normalize_store_self_calls(body, store_name, store_msgs, &inner);
+            }
+            ComponentStmt::While { body, .. } => {
+                normalize_store_self_calls(body, store_name, store_msgs, &bound);
+            }
+            ComponentStmt::Try { body, catch, .. } => {
+                normalize_store_self_calls(body, store_name, store_msgs, &bound);
+                normalize_store_self_calls(catch, store_name, store_msgs, &bound);
+            }
+            _ => {}
+        }
+    }
+}
+
 fn qualify_store_messages(stmts: &mut [ComponentStmt]) {
     qualify_store_messages_with(stmts, &|_, msg: &str| msg.to_string(), "");
 }
@@ -3032,6 +3102,16 @@ pub(crate) fn inline_store_decl_with_helpers(
                 continue;
             }
             let mut nh = h.clone();
+            // PLAN-1254（墙③）：先归一不带限定的自调用 `.Msg(…)`，再与限定拼写
+            // 同走 PLAN-116 的接收者归一（多 Store 时方法名同样带上 Store 名）。
+            let self_msgs: std::collections::BTreeSet<String> = store
+                .handlers
+                .iter()
+                .filter(|sh| !helper_names.contains(&sh.msg))
+                .map(|sh| sh.msg.clone())
+                .collect();
+            let bound: Vec<String> = h.params.iter().map(|(p, _)| p.clone()).collect();
+            normalize_store_self_calls(&mut nh.stmts, &store_name, &self_msgs, &bound);
             // The Store's own qualified self-calls (`PlayerStore.SelectIndex(…)`).
             tag_qualified_store_calls(&mut nh.stmts, &store_name, multi.then_some(&store_name));
             let key = key_of(&store_name, &h.msg);
